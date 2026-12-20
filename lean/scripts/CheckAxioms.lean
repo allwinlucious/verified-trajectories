@@ -84,3 +84,5 @@ import Trajectories
 #print axioms Trajectories.BlendJerk.jerk_gap_le_jerkRatio
 #print axioms Trajectories.BlendJerk.jerkRate_upper
 #print axioms Trajectories.BlendJerk.jerkRate_bracket2
+#print axioms Trajectories.VelocityState1D.exists_motion
+#print axioms Trajectories.VelocityState1D.fastest_isLeast
