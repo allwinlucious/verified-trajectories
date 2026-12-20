@@ -1,0 +1,160 @@
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, fin
+from RattleFloats.Value use IsFinite, fl, underflow_error, unit_error, val
+from RattleIntegers.Integer use negsuc, pos
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false
+from std.Path use ◌≡◌
+
+abbrev pub Magnitude : Float → ℚ → Type 0
+Magnitude x bound = IsFinite x × (abs (val x) ≤ bound)
+
+abbrev pub magnitude : Float → Prim.Native.Nat.ℕ → Type 0
+magnitude x power = Magnitude x (nat (10 ^ power))
+
+abbrev pub Nonnegative : Float → Type 0
+Nonnegative x = 𝟘 ≤ val x
+
+abbrev pub Ordered : Float → Float → Type 0
+Ordered x y = val x ≤ val y
+
+abbrev pub compensated : ℚ → ℚ → ℚ
+compensated x y =
+    let a = fl binary64 x in
+    let b = fl binary64 y in
+    let ea = fl binary64 (x - a) in
+    let eb = fl binary64 (y - b) in
+    fl binary64 (fl binary64 (a + b) + fl binary64 (ea + eb))
+
+abbrev pub RoundedArea : Float → Float → Float → Float → Float → Bool → Type 0
+RoundedArea v c half j q keeps_sign =
+    let x = val v * val j in
+    let y = val c * val half in
+    val q ≡ compensated (cond keeps_sign x (neg x)) y
+
+abbrev pub exact_area : Float → Float → Float → Bool → ℚ
+exact_area v a j keeps_sign =
+    let x = val v * val j in
+    let y = abs (val a) * (abs (val a) * (1 // 2)) in
+    cond keeps_sign x (neg x) + y
+
+abbrev pub AreaError : Float → Float → Float → Float → Float → Bool → Type 0
+AreaError v a vm j q keeps_sign =
+    let reference = exact_area v a j keeps_sign in
+    let u = unit_error binary64 in
+    let e = underflow_error binary64 in
+    abs (val q - reference) ≤ nat 3 * u * abs reference + nat 10 * u * u * (val j * val vm) + nat 2000000 * e
+
+abbrev pub duration_contraction : ℚ
+duration_contraction = 1 // 1 - nat 8 * unit_error binary64
+
+abbrev pub RampError : ℚ → ℚ → ℚ → Type 0
+RampError shrink expected actual =
+    let e = nat 4000000 * underflow_error binary64 in
+    (expected - actual ≤ nat 11 * unit_error binary64 * expected + e)
+    × (actual ≤ (1 // 1 - shrink * unit_error binary64) * expected + e)
+
+abbrev pub RampTimes : Float → Float → Float → Float → Float → Type 0
+RampTimes p b j t1 t3 =
+    RampError (nat 5) (val p - val b) (val j * val t1)
+    × RampError (nat 6) (val p) (val j * val t3)
+
+abbrev Phase : Type 0
+Phase = Float × Float
+
+abbrev pub Profile : Type 0
+Profile = Phase × Phase × Phase × Phase
+
+abbrev pub zero : Float
+zero = fin false 0 (pos 0)
+
+abbrev pub lower_float : Float
+lower_float = fin false 4722366482869645 (negsuc 71)
+
+abbrev pub upper_float : Float
+upper_float = fin false 15625 (pos 6)
+
+abbrev pub lower_limit : ℚ
+lower_limit = val lower_float
+
+abbrev pub upper_limit : ℚ
+upper_limit = nat 1000000
+
+abbrev pub allowed_limit : Float → Type 0
+allowed_limit x = IsFinite x × (lower_limit ≤ val x) × (val x ≤ upper_limit)
+
+abbrev pub Bounded : Float → Float → Float → Float → Float → Type 0
+Bounded v a vm am j =
+    IsFinite v × IsFinite a × allowed_limit vm × allowed_limit am × allowed_limit j
+    × (abs (val v) ≤ val vm) × (abs (val a) ≤ val am)
+
+abbrev pub Inputs : Float → Float → Float → Float → Float → Type 0
+Inputs v a vm am j =
+    IsFinite v × IsFinite a × allowed_limit vm × allowed_limit am × allowed_limit j
+    × (abs (val v) ≤ val vm) × (abs (val a) ≤ val am)
+    × (val a * val a ≤ nat 2 * val j * (val vm - abs (val v)))
+
+abbrev phase_finite : Phase → Type 0
+phase_finite p = IsFinite p.0 × IsFinite p.1
+
+abbrev pub Finite : Profile → Type 0
+Finite p = phase_finite p.0 × phase_finite p.1 × phase_finite p.2 × phase_finite p.3
+
+abbrev pub Empty : Profile → Type 0
+Empty p = p ≡ ((zero, zero), (zero, zero), (zero, zero), (zero, zero))
+
+abbrev duration : Phase → ℚ
+duration p = val p.0
+
+abbrev accel : ℚ → ℚ → ℚ → ℚ
+accel a j s = a + j * s
+
+abbrev velocity : ℚ → ℚ → ℚ → ℚ → ℚ
+velocity v a j s = v + a * s + j * s * s * (1 // 2)
+
+unfoldable pub finish : (ℚ × ℚ) → Phase → (ℚ × ℚ)
+finish x p = (velocity x.0 x.1 (val p.1) (duration p), accel x.1 (val p.1) (duration p))
+
+abbrev allowance : ℚ
+allowance = 1000000000001 // 1000000000000
+
+-- These are all the extrema of the real polynomials on the closed interval.
+-- A zero jerk gives linear velocity, so there is no interior test in that case.
+unfoldable pub phase_limits : ℚ → ℚ → ℚ → (ℚ × ℚ) → Phase → Type 0
+phase_limits vm am j x p =
+    let k = val p.1 in
+    let end = finish x p in
+    let turn = neg x.1 / k in
+    (abs k ≤ j)
+    × (abs x.1 ≤ allowance * am)
+    × (abs end.1 ≤ allowance * am)
+    × (abs x.0 ≤ allowance * vm)
+    × (abs end.0 ≤ allowance * vm)
+    × (¬ (k ≡ 𝟘) → 𝟘 < turn → turn < duration p →
+         abs (velocity x.0 x.1 k turn) ≤ allowance * vm)
+
+abbrev pub WithinLimits : Float → Float → Float → Float → Float → Profile → Type 0
+WithinLimits v a vm am j p =
+    let x : ℚ × ℚ = (val v, val a) in
+    let x1 = finish x p.0 in
+    let x2 = finish x1 p.1 in
+    let x3 = finish x2 p.2 in
+    phase_limits (val vm) (val am) (val j) x p.0
+    × phase_limits (val vm) (val am) (val j) x1 p.1
+    × phase_limits (val vm) (val am) (val j) x2 p.2
+    × phase_limits (val vm) (val am) (val j) x3 p.3
+
+abbrev pub Duration : Float → Float → Float → Float → Float → Profile → Type 0
+Duration v a vm am j p =
+    let d1 = duration p.0 in let d2 = duration p.1 in
+    let d3 = duration p.2 in let d4 = duration p.3 in
+    let stop_time = val vm / val am + nat 2 * val am / val j in
+    (𝟘 ≤ d1) × (𝟘 ≤ d2) × (𝟘 ≤ d3) × (𝟘 ≤ d4)
+    × (d1 + d2 + d3 + d4 ≤ stop_time)
+    × (stop_time < nat 10000000000000)
+    × (val v ≡ 𝟘 → val a ≡ 𝟘 → (d1 ≡ 𝟘) × (d2 ≡ 𝟘) × (d3 ≡ 𝟘) × (d4 ≡ 𝟘))
+
+abbrev pub Rest : Float → Float → Profile → Type 0
+Rest v a p =
+    let final = finish (finish (finish (finish (val v, val a) p.0) p.1) p.2) p.3 in
+    (abs final.0 < (1 // 100000000)) × (abs final.1 < (1 // 100000000))

@@ -1,0 +1,114 @@
+-- Exact velocity bounds for a three-phase envelope, in the coordinates
+-- where its first jerk is positive.
+use RattleFloats.Solve.Rat as S
+from RattleFloats.Solve.Rat use ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ◌≡◌
+
+abbrev velocity-at : ℚ → ℚ → ℚ → ℚ → ℚ
+velocity-at v a j t = v + a * t + j * t * t * (1 // 2)
+
+abbrev pub after-rise : ℚ → ℚ → ℚ → ℚ → ℚ
+after-rise v b j d = velocity-at v b j d
+
+abbrev pub after-hold : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+after-hold v b j d h = after-rise v b j d + (b + j * d) * h
+
+abbrev pub after-fall : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+after-fall v b j d h f = velocity-at (after-hold v b j d h) (b + j * d) (neg j) f
+
+pub record EnvelopeVelocities (v b j d h f vm : ℚ) : Type 0 where
+    pub rise : abs (after-rise v b j d) ≤ vm
+    pub hold : abs (after-hold v b j d h) ≤ vm
+    pub end : abs (after-fall v b j d h f) ≤ vm
+    pub first-turn : (s : ℚ) → b + j * s ≡ 𝟘 → abs (velocity-at v b j s) ≤ vm
+    pub last-turn : (s : ℚ) → b + j * d - j * s ≡ 𝟘 →
+        abs (velocity-at (after-hold v b j d h) (b + j * d) (neg j) s) ≤ vm
+
+rising-square : (v b j s : ℚ) →
+    (nat 2 * j) * (velocity-at v b j s - v) ≡ (b + j * s) * (b + j * s) - b * b
+rising-square v b j s = S.ring (reify S.atom) unfold S.alike in tt
+
+falling-square : (v p j s : ℚ) →
+    (nat 2 * j) * (velocity-at v p (neg j) s - v) ≡ p * p - (p - j * s) * (p - j * s)
+falling-square v p j s = S.ring (reify S.atom) unfold S.alike in tt
+
+rising-lower : (v b j vm s : ℚ) → 𝟘 < j →
+    b * b ≤ nat 2 * j * (vm - abs v) → neg vm ≤ velocity-at v b j s
+rising-lower v b j vm s jpos headroom =
+    let k = nat 2 * j in
+    let kpos : 𝟘 < k = λ bad. jpos (S.lin bad (reify S.atom) unfold S.follows in tt) in
+    let knn : 𝟘 ≤ k = total _ _ kpos in
+    O.mul_cancel ℚ_algebra _ _ k kpos
+        (S.lin (rising-square v b j s & headroom & S.square (b + j * s) & O.neg-≤-abs ℚ_algebra v ✕ knn)
+            (reify S.atom) unfold S.follows in tt)
+
+-- A small final velocity and acceleration leave room for every possible
+-- extremum after the first ramp. The initial headroom covers the first ramp.
+pub envelope-velocities : (v b j d h f vm : ℚ) →
+    let p = b + j * d in
+    let af = p - j * f in
+    𝟘 < j → abs v ≤ vm → b * b ≤ nat 2 * j * (vm - abs v) →
+    𝟘 ≤ p * h → p * p ≤ j * vm →
+    af * af ≤ (1 // 4) * j * vm → abs (after-fall v b j d h f) ≤ (1 // 4) * vm →
+    EnvelopeVelocities v b j d h f vm
+envelope-velocities v b j d h f vm jpos initial headroom plateau peak final_a final_v =
+    let k = nat 2 * j in
+    let kpos : 𝟘 < k = λ bad. jpos (S.lin bad (reify S.atom) unfold S.follows in tt) in
+    let knn : 𝟘 ≤ k = total _ _ kpos in
+    let vm_nn : 𝟘 ≤ vm =
+        S.lin (initial & O.abs_nonneg ℚ_algebra v) (reify S.atom) unfold S.follows in tt in
+    let p = b + j * d in
+    let af = p - j * f in
+    let v1 = after-rise v b j d in
+    let v2 = after-hold v b j d h in
+    let vf = after-fall v b j d h f in
+    let fall = falling-square v2 p j f in
+    let final_hi : vf ≤ (1 // 4) * vm =
+        S.lin (O.≤-abs ℚ_algebra vf & final_v) (reify S.atom) unfold S.follows in tt in
+    let final_lo : neg vf ≤ (1 // 4) * vm =
+        S.lin (O.neg-≤-abs ℚ_algebra vf & final_v) (reify S.atom) unfold S.follows in tt in
+    let scaled_vm : 𝟘 ≤ vm * k =
+        S.lin (vm_nn ✕ knn) (reify S.atom) unfold S.follows in tt in
+    let high2 : v2 ≤ vm =
+        O.mul_cancel ℚ_algebra _ _ k kpos
+            (S.lin (fall & final_hi ✕ knn & final_a & S.square p & scaled_vm)
+                (reify S.atom) unfold S.follows in tt) in
+    let low2 : neg v2 ≤ vm =
+        O.mul_cancel ℚ_algebra _ _ k kpos
+            (S.lin (fall & final_lo ✕ knn & peak & S.square af & scaled_vm)
+                (reify S.atom) unfold S.follows in tt) in
+    let high1 : v1 ≤ vm =
+        S.lin (high2 & plateau) (reify S.atom) unfold S.follows in tt in
+    let low1 : neg v1 ≤ vm =
+        S.lin (rising-lower v b j vm d jpos headroom) (reify S.atom) unfold S.follows in tt in
+    record {
+        rise = O.abs-≤ ℚ_algebra v1 vm high1 low1;
+        hold = O.abs-≤ ℚ_algebra v2 vm high2 low2;
+        end = S.lin (final_v & vm_nn) (reify S.atom) unfold S.follows in tt;
+        first-turn = λ s at_zero.
+            let vs = velocity-at v b j s in
+            let square_at_zero : (b + j * s) * (b + j * s) ≡ 𝟘 =
+                rw at_zero (S.ring (reify S.atom) unfold S.alike in tt) in
+            let upper : vs ≤ vm = O.mul_cancel ℚ_algebra _ _ k kpos
+                (S.lin (rising-square v b j s & square_at_zero & S.square b & O.≤-abs ℚ_algebra v ✕ knn
+                    & initial ✕ knn) (reify S.atom) unfold S.follows in tt) in
+            let lower : neg vs ≤ vm =
+                S.lin (rising-lower v b j vm s jpos headroom) (reify S.atom) unfold S.follows in tt in
+            O.abs-≤ ℚ_algebra vs vm upper lower;
+        last-turn = λ s at_zero.
+            let vs = velocity-at v2 p (neg j) s in
+            let square_at_zero : (p - j * s) * (p - j * s) ≡ 𝟘 =
+                rw at_zero (S.ring (reify S.atom) unfold S.alike in tt) in
+            let here = falling-square v2 p j s in
+            let upper : vs ≤ vm = O.mul_cancel ℚ_algebra _ _ k kpos
+                (S.lin (here & fall & square_at_zero & final_hi ✕ knn & final_a & scaled_vm)
+                    (reify S.atom) unfold S.follows in tt) in
+            let lower : neg vs ≤ vm = O.mul_cancel ℚ_algebra _ _ k kpos
+                (S.lin (here & fall & square_at_zero & final_lo ✕ knn & S.square af & scaled_vm)
+                    (reify S.atom) unfold S.follows in tt) in
+            O.abs-≤ ℚ_algebra vs vm upper lower;
+    }

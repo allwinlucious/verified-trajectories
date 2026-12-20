@@ -1,0 +1,844 @@
+pub mod Kinematics
+pub mod Arithmetic
+pub mod Time
+pub mod Stationary
+pub mod Velocity
+pub mod Tiny
+pub mod Roundoff
+pub mod Envelope
+pub mod Normal
+pub mod Final
+pub from Rattle.core.specs.Lemmas.Auto use auto as motion-empty-default_tactic
+pub from Rattle.core.specs.Lemmas.Auto use auto as motion-stop-default_tactic
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.brake.crate.proofs.Normal use motion-stop-prove-14, motion-stop-prove-15
+pub from Rattle.brake.crate.proofs.Final use
+    motion-stop-prove-16,
+    motion-stop-returns-clause-within_limits,
+    motion-stop-returns-clause-sensible_duration,
+    motion-stop-returns-clause-reaches_rest
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.needs use
+    motion-check_range-returns-clause-valid-goal, motion-check_range-returns-clause-bounded-goal,
+    motion-stop-returns-then-not-check_range-clause-safe-goal,
+    motion-stop-returns-then-not-check_range-clause-within_limits-goal,
+    motion-stop-returns-then-not-check_range-clause-sensible_duration-goal,
+    motion-stop-returns-then-not-check_range-clause-reaches_rest-goal,
+    motion-stop-returns-then-a0-eq0-clause-safe-goal,
+    motion-stop-returns-then-a0-eq0-clause-within_limits-goal,
+    motion-stop-returns-then-a0-eq0-clause-sensible_duration-goal,
+    motion-stop-returns-then-a0-eq0-clause-reaches_rest-goal,
+    motion-stop-not_nan_mul-u-goal, motion-stop-not_nan_mul-c-goal,
+    motion-stop-not_nan_mul-cap-goal, motion-stop-not_nan_mul-hold-goal,
+    motion-stop-prove-goal, motion-stop-prove-2-goal, motion-stop-prove-3-goal,
+    motion-stop-prove-4-goal, motion-stop-prove-5-goal, motion-stop-prove-6-goal, motion-stop-prove-7-goal,
+    motion-stop-prove-8-goal, motion-stop-prove-9-goal,
+    motion-stop-prove-10-goal, motion-stop-prove-11-goal,
+    motion-stop-prove-12-goal, motion-stop-prove-13-goal,
+    motion-stop-not_nan_mul-accel_area-goal, motion-stop-not_nan_mul-signed_velocity-goal,
+    motion-stop-not_nan_add-ramp_velocity-goal, motion-stop-not_nan_add-ramp_error-goal,
+    motion-stop-not_nan_add-q-goal, motion-stop-not_nan_sub-q-goal,
+    motion-stop-not_nan_sub-q-else-keeps_sign-goal, motion-stop-not_nan_add-q-else-keeps_sign-goal,
+    motion-stop-not_nan_sub-rise-goal,
+    motion-stop-not_nan_div-hold-goal, motion-stop-not_nan_div-t1-goal, motion-stop-not_nan_div-t3-goal,
+    motion-stop-not_nan_mul-t1-goal, motion-stop-not_nan_mul-t3-goal,
+    motion-stop-not_nan_mul-profile-goal, motion-stop-not_nan_mul-profile-2-goal,
+    motion-stop-not_nan_mul-profile-then-small-goal, motion-stop-returns-clause-safe-goal,
+    motion-stop-sqrt-root-requires-goal
+from Rattle.brake.crate.proofs.Arithmetic use
+    difference, difference-value, fused, fused-value, inverse-bound, nan-false, negate, number, product,
+    product-nonnegative, quotient, quotient-nonnegative, square-root, sum, sum-value
+from Rattle.brake.crate.proofs.Roundoff use compensation-negative
+from Rattle.brake.crate.proofs.Stationary use stationary-duration, stationary-limits, stationary-rest
+from Rattle.brake.crate.proofs.Time use limit-positive
+from Rattle.brake.crate.proofs.Tiny use SmallDuration, duration_bound, state_bound, tiny-duration, tiny-limits-rest
+from Rattle.brake.specs use Magnitude, Nonnegative, Profile, allowed_limit, compensated, lower_float, magnitude, upper_float, zero
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T, val_mono, val_strict
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, lt_iff, mul_gives, mul_val, neg_val
+from RattleFloats.Proofs.Rounding use fl_error, fl_mono, fl_nonneg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleSep.Proofs.Ieee.Class use is_finite, is_zero
+from RattleSep.Proofs.Ieee.Nan use finite_mul_finite, sqrt_nonneg
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use abs, computes, inv, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, not, true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+upper-value : val upper_float ≡ nat 1000000
+unfolding val computes
+upper-value = refl
+
+limit-comparison : (x : Float) → IsFinite x → val lower_float ≤ val x → val x ≤ nat 1000000 →
+    (F.le lower_float x ≡ true) × (F.le x upper_float ≡ true)
+limit-comparison x finite lower upper =
+    (true_of_T _ ((le_iff lower_float x tt finite).1 lower),
+     true_of_T _ ((le_iff x upper_float finite tt).1 (lin (upper-value & upper) (reify atom) unfold follows in tt)))
+
+state-comparison : (x b : Float) → IsFinite x → IsFinite b → abs (val x) ≤ val b →
+    (F.le (F.neg b) x ≡ true) × (F.le x b ≡ true)
+state-comparison x b X B h =
+    let (N, sign) = neg_val b B in
+    let low = lin (O.neg-≤-abs ℚ_algebra (val x) & sign & h) (reify atom) unfold follows in tt in
+    let high = lin (O.≤-abs ℚ_algebra (val x) & h) (reify atom) unfold follows in tt in
+    (true_of_T _ ((le_iff (F.neg b) x N X).1 low), true_of_T _ ((le_iff x b X B).1 high))
+
+pub motion-check_range-returns-clause-valid {𝓁} : motion-check_range-returns-clause-valid-goal {𝓁}
+motion-check_range-returns-clause-valid known input =
+    let v = limit-comparison known.args.v_max input.2.0 input.2.1 input.2.2 in
+    let a = limit-comparison known.args.a_max input.3.0 input.3.1 input.3.2 in
+    let j = limit-comparison known.args.j input.4.0 input.4.1 input.4.2 in
+    let V = state-comparison known.args.v0 known.args.v_max input.0 input.2.0 input.5 in
+    let A = state-comparison known.args.a0 known.args.a_max input.1 input.3.0 input.6 in
+    grind_qf (v.0, v.1, a.0, a.1, j.0, j.1, V.0, V.1, A.0, A.1)
+
+limit-bounded : (x : Float) → F.le lower_float x ≡ true → F.le x upper_float ≡ true → allowed_limit x
+limit-bounded x lower upper =
+    let finite = finite_between lower_float upper_float x tt tt lower upper in
+    (finite, val_mono lower_float x tt finite lower,
+      lin (val_mono x upper_float finite tt upper & upper-value) (reify atom) unfold follows in tt)
+
+state-bounded : (x b : Float) → IsFinite b → F.le (F.neg b) x ≡ true → F.le x b ≡ true →
+    IsFinite x × (abs (val x) ≤ val b)
+state-bounded x b finite lower upper =
+    let (N, sign) = neg_val b finite in
+    let X = finite_between (F.neg b) b x N finite lower upper in
+    let low = val_mono (F.neg b) x N X lower in
+    let high = val_mono x b X finite upper in
+    (X, O.abs-≤ ℚ_algebra _ _ high (lin (low & sign) (reify atom) unfold follows in tt))
+
+pub motion-check_range-returns-clause-bounded {𝓁} : motion-check_range-returns-clause-bounded-goal {𝓁}
+motion-check_range-returns-clause-bounded known h =
+    let v = limit-bounded known.args.v_max grind_qf grind_qf in
+    let a = limit-bounded known.args.a_max grind_qf grind_qf in
+    let j = limit-bounded known.args.j grind_qf grind_qf in
+    let (V, hv) = state-bounded known.args.v0 known.args.v_max v.0 grind_qf grind_qf in
+    let (A, ha) = state-bounded known.args.a0 known.args.a_max a.0 grind_qf grind_qf in
+    (V, A, v, a, j, hv, ha)
+
+pub motion-stop-returns-then-not-check_range-clause-safe {𝓁} : motion-stop-returns-then-not-check_range-clause-safe-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-safe known =
+    rw known.empty.ensures.value ((tt, tt), (tt, tt), (tt, tt), (tt, tt))
+
+pub motion-stop-returns-then-not-check_range-clause-within_limits {𝓁} : motion-stop-returns-then-not-check_range-clause-within_limits-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-within_limits known h =
+    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+
+pub motion-stop-returns-then-not-check_range-clause-sensible_duration {𝓁} : motion-stop-returns-then-not-check_range-clause-sensible_duration-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-sensible_duration known h =
+    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+
+pub motion-stop-returns-then-not-check_range-clause-reaches_rest {𝓁} : motion-stop-returns-then-not-check_range-clause-reaches_rest-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-reaches_rest known h =
+    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+
+zero-value : val zero ≡ 𝟘
+unfolding val computes
+zero-value = refl
+
+at-zero : (x : Float) → IsFinite x → F.eq x zero ≡ true → val x ≡ 𝟘
+at-zero x finite h = (eq_iff x zero finite tt).0 (T_of_true _ h) ∙ zero-value
+
+pub motion-stop-returns-then-a0-eq0-clause-safe {𝓁} : motion-stop-returns-then-a0-eq0-clause-safe-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-safe known =
+    rw known.empty-then-a0-eq0.ensures.value ((tt, tt), (tt, tt), (tt, tt), (tt, tt))
+
+pub motion-stop-returns-then-a0-eq0-clause-within_limits {𝓁} : motion-stop-returns-then-a0-eq0-clause-within_limits-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-within_limits known h =
+    rw known.empty-then-a0-eq0.ensures.value (stationary-limits _ _ _ _ _
+        (at-zero _ h.0 known.if-v0-eq0.is) (at-zero _ h.1 known.if-a0-eq0.is) h)
+
+pub motion-stop-returns-then-a0-eq0-clause-sensible_duration {𝓁} : motion-stop-returns-then-a0-eq0-clause-sensible_duration-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-sensible_duration known h =
+    rw known.empty-then-a0-eq0.ensures.value (stationary-duration _ _ _ _ _ h)
+
+pub motion-stop-returns-then-a0-eq0-clause-reaches_rest {𝓁} : motion-stop-returns-then-a0-eq0-clause-reaches_rest-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-reaches_rest known h =
+    rw known.empty-then-a0-eq0.ensures.value (stationary-rest _ _
+        (at-zero _ h.0 known.if-v0-eq0.is) (at-zero _ h.1 known.if-a0-eq0.is))
+
+pub motion-stop-not_nan_mul-u {𝓁} : motion-stop-not_nan_mul-u-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-u known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let finite : IsFinite known.if-a0-lt0-2.v =
+        elim known.if-a0-lt0-2.branch [
+          | inl way ↦ rw (way.v-is, way.v.is) (neg_val _ bounded.0).0
+          | inr way ↦ rw way.v-is bounded.0
+        ] in
+    finite_mul_finite binary64 _ _ finite tt
+
+pub motion-stop-not_nan_mul-c {𝓁} : motion-stop-not_nan_mul-c-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-c known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let finite : IsFinite known.abs-a.result =
+        rw known.abs-a.ensures.value (abs_val _ bounded.1).0 in
+    finite_mul_finite binary64 _ _ finite tt
+
+pub motion-stop-not_nan_mul-cap {𝓁} : motion-stop-not_nan_mul-cap-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-cap known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    finite_mul_finite binary64 _ _ bounded.3.0 tt
+
+pub motion-stop-not_nan_mul-hold {𝓁} : motion-stop-not_nan_mul-hold-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-hold known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    finite_mul_finite binary64 _ _ bounded.4.0 bounded.3.0
+
+abbrev up : Float
+up = F.of_bits binary64 7534522176590839808
+
+up-size : Magnitude up (nat (10 ^ 196))
+unfolding val computes
+up-size = (tt, tt)
+
+abbrev half : Float
+half = F.of_bits binary64 4602678819172646912
+
+half-size : Magnitude half (1 // 2)
+unfolding val computes
+half-size = (tt, tt)
+
+pub motion-stop-prove {𝓁} : motion-stop-prove-goal {𝓁}
+motion-stop-prove known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let v0 : magnitude known.args.v0 6 =
+        (bounded.0, lin (bounded.5 & bounded.2.2) (reify atom) unfold follows in tt) in
+    let v : magnitude known.if-a0-lt0-2.v 6 =
+        elim known.if-a0-lt0-2.branch [
+          | inl way ↦ rw (way.v-is, way.v.is) (negate known.args.v0 _ v0)
+          | inr way ↦ rw way.v-is v0
+        ] in
+    elim known.if-small.branch [
+      | inl way ↦
+          let threshold = F.of_bits binary64 1016313833359795804 in
+          let av = abs_val known.if-a0-lt0-2.v v.0 in
+          let test : F.lt known.abs.result threshold ≡ true =
+              grind_qf only (way.if-small.is, known.small.is) in
+          let low = val_strict known.abs.result threshold
+              (rw known.abs.ensures.value av.0) tt test in
+          let upper : val threshold ≤ 1 // (10 ^ 239) = unfold val computes in tt in
+          let av_value : val known.abs.result ≡ abs (val known.if-a0-lt0-2.v) =
+              rw known.abs.ensures.value av.1 in
+          let tiny : Magnitude known.if-a0-lt0-2.v (1 // (10 ^ 239)) =
+              (v.0, lin (total _ _ low & av_value & upper)
+                        (reify atom) unfold follows in tt) in
+          let scaled = product known.if-a0-lt0-2.v up _ _
+              (1 // (10 ^ 42)) tiny up-size (unfold computes in tt) (unfold computes in tt) in
+          rw (way.u-is, way.u.is)
+              (product (F.mul binary64 known.if-a0-lt0-2.v up) up _ _ (nat (10 ^ 155))
+                  scaled up-size (unfold computes in tt) (unfold computes in tt))
+      | inr way ↦ rw way.u-is (v.0, lin v.1 (reify atom) unfold follows in tt)
+    ]
+
+pub motion-stop-prove-2 {𝓁} : motion-stop-prove-2-goal {𝓁}
+motion-stop-prove-2 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let a : HasVal known.abs-a.result (abs (val known.args.a0)) =
+        rw known.abs-a.ensures.value (abs_val _ bounded.1) in
+    let (a_finite, a_abs) = a in
+    let a_nonneg : 𝟘 ≤ val known.abs-a.result =
+        lin (a_abs & O.abs_nonneg ℚ_algebra (val known.args.a0)) (reify atom) unfold follows in tt in
+    let a_value = O.abs_of_nonneg ℚ_algebra (val known.abs-a.result) a_nonneg in
+    elim known.if-small-2.branch [
+      | inl way ↦
+          let threshold = F.of_bits binary64 2811557277646183863 in
+          let test : F.lt known.abs-a.result threshold ≡ true =
+              grind_qf only (way.if-small-2.is, known.small.is) in
+          let low = val_strict known.abs-a.result threshold a_finite tt test in
+          let upper : val threshold ≤ 1 // (10 ^ 119) = unfold val computes in tt in
+          let tiny : Magnitude known.abs-a.result (1 // (10 ^ 119)) =
+              (a_finite, lin (a_value & total _ _ low & upper) (reify atom) unfold follows in tt) in
+          rw (way.c-is, way.c.is)
+              (product known.abs-a.result up _ _ (nat (10 ^ 78))
+                  tiny up-size (unfold computes in tt) (unfold computes in tt))
+      | inr way ↦ rw way.c-is
+            (a_finite, lin (a_value & a_abs & bounded.6 & bounded.3.2) (reify atom) unfold follows in tt)
+    ]
+
+pub motion-stop-prove-3 {𝓁} : motion-stop-prove-3-goal {𝓁}
+motion-stop-prove-3 known =
+    rw known.half_c.is (product known.if-small-2.c half _ _ _
+        known.prove-2 half-size (unfold computes in tt) (unfold computes in tt))
+
+pub motion-stop-not_nan_mul-accel_area {𝓁} : motion-stop-not_nan_mul-accel_area-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-accel_area known =
+    finite_mul_finite binary64 _ _ known.prove-2.0 known.prove-3.0
+
+pub motion-stop-not_nan_mul-signed_velocity {𝓁} : motion-stop-not_nan_mul-signed_velocity-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-signed_velocity known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    finite_mul_finite binary64 _ _ known.prove.0 bounded.4.0
+
+limit-size : (x : Float) → allowed_limit x → magnitude x 6
+limit-size x a =
+    let lower : 𝟘 ≤ val lower_float = unfold val computes in tt in
+    let nonneg : 𝟘 ≤ val x =
+        lin (a.1 & lower) (reify atom) unfold follows in tt in
+    (a.0, rw (O.abs_of_nonneg ℚ_algebra (val x) nonneg) a.2)
+
+pub motion-stop-prove-4 {𝓁} : motion-stop-prove-4-goal {𝓁}
+motion-stop-prove-4 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    (rw known.accel_area.is (product known.if-small-2.c known.half_c.result _ _ _ known.prove-2 known.prove-3
+        (unfold computes in tt) (unfold computes in tt)),
+     rw known.signed_velocity.is (product known.if-small.u known.args.j _ _ _ known.prove (limit-size _ bounded.4)
+        (unfold computes in tt) (unfold computes in tt)))
+
+pub motion-stop-prove-5 {𝓁} : motion-stop-prove-5-goal {𝓁}
+motion-stop-prove-5 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let c = known.if-small-2.c in
+    let h = known.half_c.result in
+    let u = known.if-small.u in
+    let j = known.args.j in
+    let acc = known.accel_area.result in
+    let vel = known.signed_velocity.result in
+    let a : magnitude (F.mul_add binary64 c h (F.neg acc)) 158 =
+        fused c h (F.neg acc) _ _ _ _ known.prove-2 known.prove-3 (negate acc _ known.prove-4.0)
+            (unfold computes in tt) (unfold computes in tt) in
+    let v : magnitude (F.mul_add binary64 u j (F.neg vel)) 163 =
+        fused u j (F.neg vel) _ _ _ _ known.prove (limit-size j bounded.4) (negate vel _ known.prove-4.1)
+            (unfold computes in tt) (unfold computes in tt) in
+    (rw (known.mul_add-accel_error.ensures.number (nan-false _ a.0)) a,
+     rw (known.mul_add-velocity_error.ensures.number (nan-false _ v.0)) v)
+
+pub motion-stop-not_nan_add-ramp_velocity {𝓁} : motion-stop-not_nan_add-ramp_velocity-goal {𝓁}
+motion-stop-not_nan_add-ramp_velocity known =
+    let h : magnitude (F.add binary64 known.signed_velocity.result known.accel_area.result) 163 =
+        sum known.signed_velocity.result known.accel_area.result _ _ _ known.prove-4.1 known.prove-4.0
+            (unfold computes in tt) (unfold computes in tt) in
+    number _ h.0
+
+pub motion-stop-not_nan_add-ramp_error {𝓁} : motion-stop-not_nan_add-ramp_error-goal {𝓁}
+motion-stop-not_nan_add-ramp_error known =
+    let h : magnitude (F.add binary64 known.mul_add-velocity_error.result known.mul_add-accel_error.result) 164 =
+        sum known.mul_add-velocity_error.result known.mul_add-accel_error.result _ _ _ known.prove-5.1 known.prove-5.0
+            (unfold computes in tt) (unfold computes in tt) in
+    number _ h.0
+
+pub motion-stop-prove-6 {𝓁} : motion-stop-prove-6-goal {𝓁}
+motion-stop-prove-6 known =
+    (rw known.ramp_velocity.is (sum known.signed_velocity.result known.accel_area.result _ _ _
+        known.prove-4.1 known.prove-4.0 (unfold computes in tt) (unfold computes in tt)),
+     rw known.ramp_error.is (sum known.mul_add-velocity_error.result known.mul_add-accel_error.result _ _ _
+        known.prove-5.1 known.prove-5.0 (unfold computes in tt) (unfold computes in tt)))
+
+q-positive-size : (v e : Float) → magnitude v 163 → magnitude e 164 → magnitude (F.add binary64 v e) 165
+q-positive-size v e V E = sum v e _ _ _ V E (unfold computes in tt) (unfold computes in tt)
+
+velocity-difference : (x y : Float) → magnitude x 157 → magnitude y 162 → magnitude (F.sub binary64 x y) 163
+velocity-difference x y X Y = difference x y _ _ _ X Y (unfold computes in tt) (unfold computes in tt)
+
+residual-difference : (x y : Float) → magnitude x 158 → magnitude y 163 → magnitude (F.sub binary64 x y) 164
+residual-difference x y X Y = difference x y _ _ _ X Y (unfold computes in tt) (unfold computes in tt)
+
+pub motion-stop-not_nan_add-q {𝓁} : motion-stop-not_nan_add-q-goal {𝓁}
+motion-stop-not_nan_add-q known =
+    number _ (q-positive-size known.ramp_velocity.result known.ramp_error.result known.prove-6.0 known.prove-6.1).0
+
+pub motion-stop-not_nan_sub-q {𝓁} : motion-stop-not_nan_sub-q-goal {𝓁}
+motion-stop-not_nan_sub-q known =
+    number _ (velocity-difference known.accel_area.result known.signed_velocity.result known.prove-4.0 known.prove-4.1).0
+
+pub motion-stop-not_nan_sub-q-else-keeps_sign {𝓁} : motion-stop-not_nan_sub-q-else-keeps_sign-goal {𝓁}
+motion-stop-not_nan_sub-q-else-keeps_sign known =
+    number _ (residual-difference known.mul_add-accel_error.result known.mul_add-velocity_error.result
+        known.prove-5.0 known.prove-5.1).0
+
+pub motion-stop-not_nan_add-q-else-keeps_sign {𝓁} : motion-stop-not_nan_add-q-else-keeps_sign-goal {𝓁}
+motion-stop-not_nan_add-q-else-keeps_sign known =
+    let a = velocity-difference known.accel_area.result known.signed_velocity.result known.prove-4.0 known.prove-4.1 in
+    let e = residual-difference known.mul_add-accel_error.result known.mul_add-velocity_error.result
+        known.prove-5.0 known.prove-5.1 in
+    number _ (q-positive-size _ _ a e).0
+
+pub motion-stop-prove-7 {𝓁} : motion-stop-prove-7-goal {𝓁}
+motion-stop-prove-7 known =
+    elim known.if-keeps_sign-3.branch [
+      | inl way ↦ rw (way.q-is, way.q.is)
+          (q-positive-size known.ramp_velocity.result known.ramp_error.result known.prove-6.0 known.prove-6.1)
+      | inr way ↦
+          let a = velocity-difference known.accel_area.result known.signed_velocity.result known.prove-4.0 known.prove-4.1 in
+          let e = residual-difference known.mul_add-accel_error.result known.mul_add-velocity_error.result
+              known.prove-5.0 known.prove-5.1 in
+          rw (way.q-is, way.q.is) (q-positive-size _ _ a e)
+    ]
+
+zero-size : (k : Prim.Native.Nat.ℕ) → magnitude zero k
+zero-size k =
+    (tt, rw (zero-value, O.abs_of_nonneg ℚ_algebra 𝟘 (unfold computes in tt))
+        (reals.Rational.RatLaws.//_nonneg _ _))
+
+sqrt-size : (x : Float) → magnitude x 165 → 𝟘 ≤ val x
+    → magnitude (F.sqrt binary64 x) 84 × Nonnegative (F.sqrt binary64 x)
+sqrt-size x X nonneg =
+    square-root x _ (nat (10 ^ 83)) _ X nonneg (unfold computes in tt)
+        (λ bad. lin bad (reify atom) unfold follows in tt)
+        (unfold computes in tt) (unfold computes in tt)
+
+not-less : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+not-less x y X Y branch =
+    elim (≤_dec (val y) (val x)) [
+      | inl below ↦ below
+      | inr above ↦ absurd (false≢true (sym branch ∙ true_of_T _ ((lt_iff x y X Y).1 above)))
+    ]
+
+positive-check : (x : Float) → IsFinite x → F.lt zero x ≡ true → Nonnegative x
+positive-check x X branch =
+    rw (← zero-value) (total _ _ (val_strict zero x tt X branch))
+
+pub motion-stop-prove-8 {𝓁} : motion-stop-prove-8-goal {𝓁}
+motion-stop-prove-8 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let b : magnitude known.if-keeps_sign.b 78 =
+        elim known.if-keeps_sign.branch [
+          | inl way ↦ rw (way.b-is, way.b.is) (negate known.if-small-2.c _ known.prove-2)
+          | inr way ↦ rw way.b-is known.prove-2
+        ] in
+    let root : magnitude known.if-q-gt0.root 84 × Nonnegative known.if-q-gt0.root =
+        elim known.if-q-gt0.branch [
+          | inl way ↦
+              let x = known.if-keeps_sign-3.q in
+              rw (way.root-is, way.sqrt-root.ensures.value)
+                 (sqrt-size x known.prove-7 (positive-check x known.prove-7.0 way.if-q-gt0.is))
+          | inr way ↦ rw way.root-is (zero-size 84, unfold val computes in tt)
+        ] in
+    let am = known.args.a_max in
+    let am_pos : Nonnegative am = total _ _ (limit-positive _ bounded.3.1) in
+    let cap : IsFinite known.if-small-3.cap × Nonnegative known.if-small-3.cap =
+        elim known.if-small-3.branch [
+          | inl way ↦
+              let size : magnitude (F.mul binary64 am up) 203 =
+                  product am up _ _ _ (limit-size _ bounded.3) up-size
+                      (unfold computes in tt) (unfold computes in tt) in
+              rw (way.cap-is, way.cap.is) (size.0, product-nonnegative am up bounded.3.0 tt size.0
+                  am_pos (unfold val computes in tt))
+          | inr way ↦ rw way.cap-is (bounded.3.0, am_pos)
+        ] in
+    let peak : magnitude known.if-root-cap.peak 84 × Nonnegative known.if-root-cap.peak =
+        elim known.if-root-cap.branch [
+          | inl way ↦
+              let bound = val_strict known.if-small-3.cap known.if-q-gt0.root cap.0 root.0.0 way.if-root-cap.is in
+              rw way.peak-is ((cap.0, lin (total _ _ bound & root.0.1
+                  & O.abs_of_nonneg ℚ_algebra _ cap.1 & O.≤-abs ℚ_algebra (val known.if-q-gt0.root))
+                  (reify atom) unfold follows in tt), cap.1)
+          | inr way ↦ rw way.peak-is root
+        ] in
+    elim known.if-peak-b.branch [
+      | inl way ↦
+          let lower = val_strict known.if-root-cap.peak known.if-keeps_sign.b peak.0.0 b.0 way.if-peak-b.is in
+          rw way.p-is ((b.0, lin b.1 (reify atom) unfold follows in tt),
+              b, lin (total _ _ lower & peak.1) (reify atom) unfold follows in tt,
+              lin b.1 (reify atom) unfold follows in tt)
+      | inr way ↦ rw way.p-is (peak.0, b, peak.1,
+          not-less known.if-root-cap.peak known.if-keeps_sign.b peak.0.0 b.0 way.if-peak-b.is)
+    ]
+
+rise-size : (p b : Float) → magnitude p 84 → magnitude b 78 → magnitude (F.sub binary64 p b) 85
+rise-size p b P B = difference p b _ _ _ P B (unfold computes in tt) (unfold computes in tt)
+
+pub motion-stop-not_nan_sub-rise {𝓁} : motion-stop-not_nan_sub-rise-goal {𝓁}
+motion-stop-not_nan_sub-rise known =
+    number _ (rise-size known.if-peak-b.p known.if-keeps_sign.b known.prove-8.0 known.prove-8.1).0
+
+pub motion-stop-prove-9 {𝓁} : motion-stop-prove-9-goal {𝓁}
+motion-stop-prove-9 known =
+    let p = known.if-peak-b.p in
+    let b = known.if-keeps_sign.b in
+    let P = known.prove-8.0 in
+    let B = known.prove-8.1 in
+    let value = difference-value p b _ _ P B (unfold computes in tt) in
+    rw known.rise.is (rise-size p b P B,
+        rw value.1 (fl_nonneg binary64 _ (lin known.prove-8.3 (reify atom) unfold follows in tt)))
+
+limit-lower : (x : Float) → allowed_limit x → 1 // (10 ^ 7) ≤ val x
+limit-lower x X =
+    let lower : 1 // (10 ^ 7) ≤ val lower_float = unfold val computes in tt in
+    lin (X.1 & lower) (reify atom) unfold follows in tt
+
+limit-inverse : (x : Float) → allowed_limit x → inv (val x) ≤ nat (10 ^ 7)
+limit-inverse x X =
+    inverse-bound (val x) (1 // (10 ^ 7)) _ (limit-positive _ X.1) (limit-lower x X)
+        (unfold computes in tt) (ring (reify atom) unfold alike in tt)
+
+hold-denominator : (j a : Float) → allowed_limit j → allowed_limit a
+    → IsFinite (F.mul binary64 j a) × (1 // (10 ^ 15) ≤ val (F.mul binary64 j a))
+hold-denominator j a J A =
+    let jv = val j in
+    let av = val a in
+    let q = jv * av in
+    let lo = 1 // (10 ^ 14) in
+    let low : lo ≤ q =
+        lin (O.mul_mono₂ ℚ_algebra _ _ _ _ (unfold computes in tt) (unfold computes in tt)
+            (limit-lower j J) (limit-lower a A)) (reify atom) unfold follows in tt in
+    let Jb = limit-size j J in
+    let Ab = limit-size a A in
+    let size : abs q ≤ nat (2 ^ 1020) =
+        rw (O.abs-mul ℚ_algebra jv av)
+            (lin (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra jv)
+                (O.abs_nonneg ℚ_algebra av) Jb.1 Ab.1) (reify atom) unfold follows in tt) in
+    let (finite, value) = mul_val binary64 j a J.0 A.0 (in_range q size) in
+    let floor : 1 // (10 ^ 15) ≤ fl binary64 lo =
+        lin ((fl_error binary64 lo).1 & O.abs_of_nonneg ℚ_algebra lo (unfold computes in tt))
+            (reify atom) unfold follows in tt in
+    (finite, lin (floor & fl_mono binary64 lo q low & value) (reify atom) unfold follows in tt)
+
+surplus-size : (a q : Float) → allowed_limit a → magnitude q 165 → magnitude (F.mul_add binary64 (F.neg a) a q) 166
+surplus-size a q A Q =
+    let size = limit-size a A in
+    fused (F.neg a) a q _ _ _ _ (negate a _ size) size Q (unfold computes in tt) (unfold computes in tt)
+
+hold-size : (j a surplus : Float) → allowed_limit j → allowed_limit a → magnitude surplus 166
+    → magnitude (F.div binary64 surplus (F.mul binary64 j a)) 182
+hold-size j a surplus J A S =
+    let d = F.mul binary64 j a in
+    let (finite, lower) = hold-denominator j a J A in
+    let positive : 𝟘 < val d = λ bad. lin (lower & bad) (reify atom) unfold follows in tt in
+    let inverse : inv (val d) ≤ nat (10 ^ 15) =
+        inverse-bound (val d) (1 // (10 ^ 15)) _ positive lower (unfold computes in tt)
+            (ring (reify atom) unfold alike in tt) in
+    quotient surplus d _ _ _ S finite positive inverse (unfold computes in tt) (unfold computes in tt)
+
+hold-nonnegative : (j a surplus : Float) → allowed_limit j → allowed_limit a → magnitude surplus 166
+    → Nonnegative surplus → Nonnegative (F.div binary64 surplus (F.mul binary64 j a))
+hold-nonnegative j a surplus J A S nn =
+    let d = F.mul binary64 j a in
+    let (finite, lower) = hold-denominator j a J A in
+    let positive : 𝟘 < val d = λ bad. lin (lower & bad) (reify atom) unfold follows in tt in
+    let inverse : inv (val d) ≤ nat (10 ^ 15) =
+        inverse-bound (val d) (1 // (10 ^ 15)) _ positive lower (unfold computes in tt)
+            (ring (reify atom) unfold alike in tt) in
+    quotient-nonnegative surplus d _ _ S finite positive inverse (unfold computes in tt) nn
+
+pub motion-stop-not_nan_div-hold {𝓁} : motion-stop-not_nan_div-hold-goal {𝓁}
+motion-stop-not_nan_div-hold known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let a = known.args.a_max in
+    let j = known.args.j in
+    let q = known.if-keeps_sign-3.q in
+    let s = surplus-size a q bounded.3 known.prove-7 in
+    let h = hold-size j a _ bounded.4 bounded.3 s in
+    rw (known.mul_add-surplus.ensures.number (nan-false _ s.0)) (number _ h.0)
+
+pub motion-stop-prove-10 {𝓁} : motion-stop-prove-10-goal {𝓁}
+motion-stop-prove-10 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let a = known.args.a_max in
+    let j = known.args.j in
+    let q = known.if-keeps_sign-3.q in
+    elim known.after-if-not-small.branch [
+      | inl outer ↦ rw outer.hold-is
+          (elim outer.if-surplus-gt0.branch [
+            | inl inner ↦
+                let s = surplus-size a q bounded.3 known.prove-7 in
+                let same = outer.mul_add-surplus.ensures.number (nan-false _ s.0) in
+                let nn : Nonnegative (F.mul_add binary64 (F.neg a) a q) =
+                    rw (← same) (positive-check outer.mul_add-surplus.result (rw same s.0)
+                        inner.if-surplus-gt0.is) in
+                rw (inner.hold-is, inner.hold.is, outer.mul_add-surplus.ensures.number (nan-false _ s.0))
+                    (hold-size j a _ bounded.4 bounded.3 s, hold-nonnegative j a _ bounded.4 bounded.3 s nn)
+            | inr inner ↦ rw inner.hold-is (zero-size 182, unfold val computes in tt)
+          ])
+      | inr way ↦ rw way.hold-is (zero-size 182, unfold val computes in tt)
+    ]
+
+abbrev contraction : Float
+contraction = F.of_bits binary64 4607182418800017400
+
+abbrev down : Float
+down = F.of_bits binary64 1679842661009195008
+
+contraction-size : Magnitude contraction (nat 1)
+unfolding val computes
+contraction-size = (tt, tt)
+
+down-size : Magnitude down (nat 1)
+unfolding val computes
+down-size = (tt, tt)
+
+rise-time-size : (x j : Float) → magnitude x 85 → allowed_limit j → magnitude (F.div binary64 x j) 93
+rise-time-size x j X J = quotient x j _ _ _ X J.0 (limit-positive _ J.1) (limit-inverse j J)
+    (unfold computes in tt) (unfold computes in tt)
+
+fall-time-size : (x j : Float) → magnitude x 84 → allowed_limit j → magnitude (F.div binary64 x j) 92
+fall-time-size x j X J = quotient x j _ _ _ X J.0 (limit-positive _ J.1) (limit-inverse j J)
+    (unfold computes in tt) (unfold computes in tt)
+
+pub motion-stop-not_nan_div-t1 {𝓁} : motion-stop-not_nan_div-t1-goal {𝓁}
+motion-stop-not_nan_div-t1 known =
+    let j = (known.check_range.ensures.bounded known.if-not-check_range.is).4 in
+    number _ (rise-time-size known.rise.result known.args.j known.prove-9.0 j).0
+
+pub motion-stop-not_nan_div-t3 {𝓁} : motion-stop-not_nan_div-t3-goal {𝓁}
+motion-stop-not_nan_div-t3 known =
+    let j = (known.check_range.ensures.bounded known.if-not-check_range.is).4 in
+    number _ (fall-time-size known.if-peak-b.p known.args.j known.prove-8.0 j).0
+
+pub motion-stop-not_nan_mul-t1 {𝓁} : motion-stop-not_nan_mul-t1-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-t1 known =
+    let j = (known.check_range.ensures.bounded known.if-not-check_range.is).4 in
+    finite_mul_finite binary64 _ _ (rise-time-size known.rise.result known.args.j known.prove-9.0 j).0 tt
+
+pub motion-stop-not_nan_mul-t3 {𝓁} : motion-stop-not_nan_mul-t3-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-t3 known =
+    let j = (known.check_range.ensures.bounded known.if-not-check_range.is).4 in
+    finite_mul_finite binary64 _ _ (fall-time-size known.if-peak-b.p known.args.j known.prove-8.0 j).0 tt
+
+pub motion-stop-prove-11 {𝓁} : motion-stop-prove-11-goal {𝓁}
+motion-stop-prove-11 known =
+    let j = known.args.j in
+    let J = (known.check_range.ensures.bounded known.if-not-check_range.is).4 in
+    let rise = known.rise.result in
+    let peak = known.if-peak-b.p in
+    let t1 = rise-time-size rise j known.prove-9.0 J in
+    let t3 = fall-time-size peak j known.prove-8.0 J in
+    let jpos = limit-positive _ J.1 in
+    let jinverse = limit-inverse j J in
+    let nn1 = quotient-nonnegative rise j _ _ known.prove-9.0 J.0 jpos jinverse
+        (unfold computes in tt) known.prove-9.1 in
+    let nn3 = quotient-nonnegative peak j _ _ known.prove-8.0 J.0 jpos jinverse
+        (unfold computes in tt) known.prove-8.2 in
+    let s1 : magnitude (F.mul binary64 (F.div binary64 rise j) contraction) 94 =
+        product _ contraction _ _ _ t1 contraction-size (unfold computes in tt) (unfold computes in tt) in
+    let s3 : magnitude (F.mul binary64 (F.div binary64 peak j) contraction) 93 =
+        product _ contraction _ _ _ t3 contraction-size (unfold computes in tt) (unfold computes in tt) in
+    (rw known.t1.is s1, rw known.t3.is s3,
+     rw known.t1.is (product-nonnegative _ contraction t1.0 tt s1.0 nn1 (unfold val computes in tt)),
+     rw known.t3.is (product-nonnegative _ contraction t3.0 tt s3.0 nn3 (unfold val computes in tt)))
+
+pub motion-stop-not_nan_mul-profile {𝓁} : motion-stop-not_nan_mul-profile-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-profile known = finite_mul_finite binary64 _ _ known.prove-11.0.0 tt
+
+pub motion-stop-not_nan_mul-profile-2 {𝓁} : motion-stop-not_nan_mul-profile-2-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-profile-2 known = finite_mul_finite binary64 _ _ known.prove-10.0.0 tt
+
+pub motion-stop-not_nan_mul-profile-then-small {𝓁} : motion-stop-not_nan_mul-profile-then-small-goal {𝓁}
+unfolding is_finite
+motion-stop-not_nan_mul-profile-then-small known = finite_mul_finite binary64 _ _ known.prove-11.1.0 tt
+
+pub motion-stop-returns-clause-safe {𝓁} : motion-stop-returns-clause-safe-goal {𝓁}
+motion-stop-returns-clause-safe known =
+    let J = (known.check_range.ensures.bounded known.if-not-check_range.is).4.0 in
+    let orient : IsFinite known.if-a0-lt0.orient =
+        elim known.if-a0-lt0.branch [
+          | inl way ↦ rw (way.orient-is, way.orient.is) (neg_val _ J).0
+          | inr way ↦ rw way.orient-is J
+        ] in
+    let cut : IsFinite known.if-keeps_sign-2.cut =
+        elim known.if-keeps_sign-2.branch [
+          | inl way ↦ rw (way.cut-is, way.cut.is) (neg_val _ orient).0
+          | inr way ↦ rw way.cut-is orient
+        ] in
+    let first : IsFinite known.if-small-4.value =
+        elim known.if-small-4.branch [
+          | inl way ↦
+              let size : magnitude (F.mul binary64 known.t1.result down) 214 =
+                  product known.t1.result down _ _ _ known.prove-11.0 down-size
+                      (unfold computes in tt) (unfold computes in tt) in
+              rw way.value-is size.0
+          | inr way ↦ rw way.value-is known.prove-11.0.0
+        ] in
+    let second : magnitude (F.mul binary64 known.after-if-not-small.hold contraction) 183 =
+        product known.after-if-not-small.hold contraction _ _ _ known.prove-10.0 contraction-size
+            (unfold computes in tt) (unfold computes in tt) in
+    let third : IsFinite known.if-small-5.value =
+        elim known.if-small-5.branch [
+          | inl way ↦
+              let size : magnitude (F.mul binary64 known.t3.result down) 213 =
+                  product known.t3.result down _ _ _ known.prove-11.1 down-size
+                      (unfold computes in tt) (unfold computes in tt) in
+              rw way.value-is size.0
+          | inr way ↦ rw way.value-is known.prove-11.1.0
+        ] in
+    ((first, cut), (second.0, tt), (third, (neg_val _ cut).0), (tt, tt))
+
+inverse-at-zero : (x : Float) → IsFinite x → val x ≡ 𝟘 → F.eq x zero ≡ true
+inverse-at-zero x finite h = true_of_T _ ((eq_iff x zero finite tt).1 (h ∙ sym zero-value))
+
+abs-negate : (x : Float) → IsFinite x → abs (val (F.neg x)) ≡ abs (val x)
+abs-negate x X = rw (neg_val x X).1 (O.abs-neg ℚ_algebra (val x))
+
+zero-duration : SmallDuration zero
+unfolding val computes
+zero-duration = (tt, tt)
+
+zero-jerk : (x : Float) → allowed_limit x → abs (val zero) ≤ val x
+zero-jerk x X =
+    rw (zero-value, O.abs_of_nonneg ℚ_algebra 𝟘 (unfold computes in tt)) (total _ _ (limit-positive _ X.1))
+
+unscale-tiny : (x : Float) → magnitude x 94 → Nonnegative x → SmallDuration (F.mul binary64 x down)
+unscale-tiny x X sign =
+    let scale : Magnitude down (1 // (10 ^ 195)) = unfold val computes in (tt, tt) in
+    let size = product x down _ _ duration_bound X scale (unfold computes in tt) (unfold computes in tt) in
+    (product-nonnegative x down X.0 tt size.0 sign (unfold val computes in tt),
+     lin (O.≤-abs ℚ_algebra (val (F.mul binary64 x down)) & size.1) (reify atom) unfold follows in tt)
+
+pub motion-stop-prove-12 {𝓁} : motion-stop-prove-12-goal {𝓁}
+motion-stop-prove-12 known small input =
+    let v0 = known.args.v0 in
+    let a0 = known.args.a0 in
+    let vm = known.args.v_max in
+    let am = known.args.a_max in
+    let j = known.args.j in
+    let v = known.if-a0-lt0-2.v in
+    let orient = known.if-a0-lt0.orient in
+    let cut = known.if-keeps_sign-2.cut in
+    let v_facts : IsFinite v × (abs (val v) ≡ abs (val v0)) =
+        elim known.if-a0-lt0-2.branch [
+          | inl way ↦ rw (way.v-is, way.v.is) ((neg_val v0 input.0).0, abs-negate v0 input.0)
+          | inr way ↦ rw way.v-is (input.0, refl)
+        ] in
+    let (vf, vp) = v_facts in
+    let am_abs : HasVal known.abs-a.result (abs (val a0)) =
+        rw known.abs-a.ensures.value (abs_val a0 input.1) in
+    let v_abs : HasVal known.abs.result (abs (val v0)) =
+        rw (known.abs.ensures.value, ← vp) (abs_val v vf) in
+    let v_threshold = F.of_bits binary64 1016313833359795804 in
+    let a_threshold = F.of_bits binary64 2811557277646183863 in
+    let vtest : F.lt known.abs.result v_threshold ≡ true = grind_qf only (small, known.small.is) in
+    let atest : F.lt known.abs-a.result a_threshold ≡ true = grind_qf only (small, known.small.is) in
+    let v_near : abs (val v0) ≤ state_bound =
+        let low : val v_threshold ≤ state_bound = unfold val computes in tt in
+        lin (total _ _ (val_strict _ _ v_abs.0 tt vtest) & v_abs.1 & low) (reify atom) unfold follows in tt in
+    let a_near : abs (val a0) ≤ state_bound =
+        let low : val a_threshold ≤ state_bound = unfold val computes in tt in
+        lin (total _ _ (val_strict _ _ am_abs.0 tt atest) & am_abs.1 & low) (reify atom) unfold follows in tt in
+    let jnn : 𝟘 ≤ val j = total _ _ (limit-positive _ input.4.1) in
+    let j_abs = O.abs_of_nonneg ℚ_algebra (val j) jnn in
+    let orient_facts : IsFinite orient × (abs (val orient) ≡ val j) =
+        elim known.if-a0-lt0.branch [
+          | inl way ↦ rw (way.orient-is, way.orient.is) ((neg_val j input.4.0).0, abs-negate j input.4.0 ∙ j_abs)
+          | inr way ↦ rw way.orient-is (input.4.0, j_abs)
+        ] in
+    let cut_facts : IsFinite cut × (abs (val cut) ≡ val j) =
+        elim known.if-keeps_sign-2.branch [
+          | inl way ↦ rw (way.cut-is, way.cut.is)
+              ((neg_val orient orient_facts.0).0, abs-negate orient orient_facts.0 ∙ orient_facts.1)
+          | inr way ↦ rw way.cut-is orient_facts
+        ] in
+    let d1 : SmallDuration known.if-small-4.value =
+        elim known.if-small-4.branch [
+          | inl way ↦ rw way.value-is (unscale-tiny known.t1.result known.prove-11.0 known.prove-11.2)
+          | inr way ↦ absurd (false≢true (sym way.if-small-4.is ∙ small))
+        ] in
+    let hold_zero : known.after-if-not-small.hold ≡ zero =
+        elim known.after-if-not-small.branch [
+          | inl way ↦ absurd (false≢true (sym way.if-not-small.is ∙ small))
+          | inr way ↦ way.hold-is
+        ] in
+    let d2 : SmallDuration (F.mul binary64 known.after-if-not-small.hold contraction) =
+        rw hold_zero zero-duration in
+    let t3 : magnitude known.t3.result 94 =
+        (known.prove-11.1.0, lin known.prove-11.1.1 (reify atom) unfold follows in tt) in
+    let d3 : SmallDuration known.if-small-5.value =
+        elim known.if-small-5.branch [
+          | inl way ↦ rw way.value-is (unscale-tiny known.t3.result t3 known.prove-11.3)
+          | inr way ↦ absurd (false≢true (sym way.if-small-5.is ∙ small))
+        ] in
+    let p : Profile = ((known.if-small-4.value, cut),
+        (F.mul binary64 known.after-if-not-small.hold contraction, zero),
+        (known.if-small-5.value, F.neg cut), (zero, zero)) in
+    let j1 : abs (val cut) ≤ val j = lin cut_facts.1 (reify atom) unfold follows in tt in
+    let j3 : abs (val (F.neg cut)) ≤ val j = rw (abs-negate cut cut_facts.0) j1 in
+    let jzero = zero-jerk j input.4 in
+    let (limits, rest) = tiny-limits-rest v0 a0 vm am j p input (v_near, a_near)
+        (d1, j1) (d2, jzero) (d3, j3) (zero-duration, jzero) in
+    let moving : ¬ ((val v0 ≡ 𝟘) × (val a0 ≡ 𝟘)) = λ (vz, az).
+        elim known.not-then-v0-eq0.branch [
+          | inl way ↦ false≢true (sym way.if-v0-eq0.is ∙ inverse-at-zero v0 input.0 vz)
+          | inr way ↦ false≢true (sym way.if-a0-eq0.is ∙ inverse-at-zero a0 input.1 az)
+        ] in
+    (limits, tiny-duration v0 a0 vm am j p input moving d1 d2 d3 zero-duration, rest)
+
+residual-value : (x y r : Float) (a b c : ℚ) → Magnitude x a → Magnitude y b → Magnitude r c
+    → a * b + c ≤ nat (2 ^ 1020)
+    → HasVal (F.mul_add binary64 x y (F.neg r)) (fl binary64 (val x * val y - val r))
+residual-value x y r a b c X Y R broad =
+    let value = (fused-value x y (F.neg r) a b c X Y (negate r c R) broad).0 in
+    rw (← (neg_val r R.0).1) value
+
+pub motion-stop-prove-13 {𝓁} : motion-stop-prove-13-goal {𝓁}
+motion-stop-prove-13 known =
+    let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let v = known.if-small.u in
+    let j = known.args.j in
+    let c = known.if-small-2.c in
+    let h = known.half_c.result in
+    let p = known.signed_velocity.result in
+    let r = known.accel_area.result in
+    let ep = known.mul_add-velocity_error.result in
+    let er = known.mul_add-accel_error.result in
+    let x = val v * val j in
+    let y = val c * val h in
+    let pv : val p ≡ fl binary64 x =
+        rw known.signed_velocity.is
+            (mul_gives binary64 v j known.prove.0 bounded.4.0
+                (inr (rw (← known.signed_velocity.is) known.prove-4.1.0))).1 in
+    let rv : val r ≡ fl binary64 y =
+        rw known.accel_area.is
+            (mul_gives binary64 c h known.prove-2.0 known.prove-3.0
+                (inr (rw (← known.accel_area.is) known.prove-4.0.0))).1 in
+    let pr = residual-value v j p _ _ _ known.prove (limit-size j bounded.4) known.prove-4.1 (unfold computes in tt) in
+    let rr = residual-value c h r _ _ _ known.prove-2 known.prove-3 known.prove-4.0 (unfold computes in tt) in
+    let ev : val ep ≡ fl binary64 (x - fl binary64 x) =
+        rw (known.mul_add-velocity_error.ensures.number (nan-false _ pr.0), ← pv) pr.1 in
+    let av : val er ≡ fl binary64 (y - fl binary64 y) =
+        rw (known.mul_add-accel_error.ensures.number (nan-false _ rr.0), ← rv) rr.1 in
+    elim known.if-keeps_sign-3.branch [
+      | inl way ↦
+          let s = known.ramp_velocity.result in
+          let e = known.ramp_error.result in
+          let sv : val s ≡ fl binary64 (fl binary64 x + fl binary64 y) =
+              rw (known.ramp_velocity.is, ← pv, ← rv)
+                  (sum-value p r _ _ known.prove-4.1 known.prove-4.0 (unfold computes in tt)).0.1 in
+          let se : val e ≡ fl binary64 (fl binary64 (x - fl binary64 x) + fl binary64 (y - fl binary64 y)) =
+              rw (known.ramp_error.is, ← ev, ← av)
+                  (sum-value ep er _ _ known.prove-5.1 known.prove-5.0 (unfold computes in tt)).0.1 in
+          let qv : val (F.add binary64 s e) ≡ fl binary64 (val s + val e) =
+              (sum-value s e _ _ known.prove-6.0 known.prove-6.1 (unfold computes in tt)).0.1 in
+          rw (way.if-keeps_sign-3.is, way.q-is, way.q.is) (qv ∙ ap (fl binary64) (ap₂ ◌+◌ sv se))
+      | inr way ↦
+          let s = F.sub binary64 r p in
+          let e = F.sub binary64 er ep in
+          let sv : val s ≡ fl binary64 (fl binary64 y - fl binary64 x) =
+              rw (← rv, ← pv) (difference-value r p _ _ known.prove-4.0 known.prove-4.1 (unfold computes in tt)).1 in
+          let se : val e ≡ fl binary64 (fl binary64 (y - fl binary64 y) - fl binary64 (x - fl binary64 x)) =
+              rw (← av, ← ev) (difference-value er ep _ _ known.prove-5.0 known.prove-5.1 (unfold computes in tt)).1 in
+          let S = velocity-difference r p known.prove-4.0 known.prove-4.1 in
+          let E = residual-difference er ep known.prove-5.0 known.prove-5.1 in
+          let qv = (sum-value s e _ _ S E (unfold computes in tt)).0.1 in
+          rw (way.if-keeps_sign-3.is, way.q-is, way.q.is)
+              (qv ∙ ap (fl binary64) (ap₂ ◌+◌ sv se) ∙ compensation-negative x y)
+    ]
+
+pub motion-stop-sqrt-root-requires {𝓁} : motion-stop-sqrt-root-requires-goal {𝓁}
+unfolding is_zero
+motion-stop-sqrt-root-requires known =
+    let q = known.if-keeps_sign-3.q in
+    let number = sqrt_nonneg binary64 zero q tt (T_of_true (F.le zero q) (rw known.if-q-gt0.is refl)) in
+    clear_nan (F.is_nan (F.sqrt binary64 q)) number
+  where
+    clear_nan : (b : Bool) → T (not b) → b ≡ false
+    clear_nan false _ = refl
+    clear_nan true never = absurd never

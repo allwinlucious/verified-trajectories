@@ -1,0 +1,78 @@
+-- Identities for the real polynomials represented by the returned phases.
+use RattleFloats.Solve.Real as S
+from RattleFloats.Solve.Real use ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from std.Path use ◌≡◌
+
+abbrev velocity_at : ℝ → ℝ → ℝ → ℝ → ℝ
+velocity_at v a j t = v + a * t + rat (1 Q.// 2) * j * t * t
+
+-- The acceleration square gives a lower bound during the increasing ramp.
+pub rising-ramp : (v b j s : ℝ) →
+    𝟘 ≤ rat (Q.nat 2) * j * (velocity_at v b j s - v) + b * b
+rising-ramp v b j s =
+    S.lin (S.square (b + j * s)) (reify S.atom) unfold S.follows in tt
+
+-- The same identity with the end state bounds the maximum of the falling ramp.
+pub falling-ramp : (v a j s : ℝ) →
+    rat (Q.nat 2) * j * (velocity_at v a (𝟘 - j) s - v) ≤ a * a
+falling-ramp v a j s =
+    S.lin (S.square (a - j * s)) (reify S.atom) unfold S.follows in tt
+
+-- A convex ramp is bounded above by its chord, in a form without division.
+pub rising-chord : (v a j d s : ℝ) →
+    𝟘 ≤ j * s * (d - s) * d →
+    d * velocity_at v a j s ≤
+        (d - s) * v + s * velocity_at v a j d
+rising-chord v a j d s nonneg =
+    S.lin nonneg (reify S.atom) unfold S.follows in tt
+
+-- The time cap for the exact envelope, after multiplying through by jerk.
+-- The plateau case is equality in the first inequality.
+pub envelope-time : (peak cap q b : ℝ) →
+    (peak * peak ≤ q) →
+    rat (Q.nat 2) * peak * cap - b * cap ≤ q + cap * cap - b * cap
+envelope-time peak cap q b q_bound =
+    S.lin (S.square (cap - peak) & q_bound) (reify S.atom) unfold S.follows in tt
+
+-- The input headroom gives half a cap squared of slack in the time bound,
+-- when time is measured in units of acceleration times acceleration.
+-- The area bound can also include a nonzero rounding allowance.
+pub envelope-time-slack : (p cap h b area vj error : ℝ) →
+    p * p + cap * h ≤ area + error →
+    area + rat (1 Q.// 2) * b * b ≤ vj →
+    (rat (Q.nat 2) * p - b + h) * cap
+        ≤ vj + rat (3 Q.// 2) * cap * cap + error
+envelope-time-slack p cap h b area vj error area_bound headroom =
+    S.lin (area_bound & headroom & S.square (cap - p) & S.square (cap + b))
+        (reify S.atom) unfold S.follows in tt
+
+-- Scale velocity changes by the jerk to express the endpoint in terms of
+-- the acceleration at the plateau and the final acceleration.
+pub envelope-end : (v b j rise hold fall : ℝ) →
+    let peak = b + j * rise in
+    let final = peak - j * fall in
+    let after_rise = velocity_at v b j rise in
+    let after_hold = after_rise + peak * hold in
+    let after_fall = velocity_at after_hold peak (𝟘 - j) fall in
+    j * after_fall ≡ j * v + peak * peak + peak * (j * hold)
+        - rat (1 Q.// 2) * (b * b + final * final)
+envelope-end v b j rise hold fall =
+    S.ring (reify S.atom) unfold S.alike in tt
+
+-- At the interior turn of the last ramp, measure the velocity from the end
+-- of that ramp. The excess is controlled by the residual acceleration.
+pub final-turn : (v a j d s : ℝ) → a - j * s ≡ 𝟘 →
+    rat (Q.nat 2) * j * (velocity_at v a (𝟘 - j) s - velocity_at v a (𝟘 - j) d)
+        ≡ (a - j * d) * (a - j * d)
+final-turn v a j d s at_zero =
+    let square_at_zero : (a - j * s) * (a - j * s) ≡ 𝟘 =
+        rw at_zero (S.ring (reify S.atom) unfold S.alike in tt) in
+    let identity :
+        rat (Q.nat 2) * j * (velocity_at v a (𝟘 - j) s - velocity_at v a (𝟘 - j) d)
+        ≡ (a - j * d) * (a - j * d) - (a - j * s) * (a - j * s) =
+        S.ring (reify S.atom) unfold S.alike in tt in
+    simp (identity, square_at_zero) (S.ring (reify S.atom) unfold S.alike in tt)

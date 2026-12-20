@@ -1,0 +1,144 @@
+#![dialect(Rattle)]
+
+use std::marker::Model;
+
+ghost { from RattleFloats.Ieee use Float };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Profile {
+    pub d1: f64,
+    pub j1: f64,
+    pub d2: f64,
+    pub j2: f64,
+    pub d3: f64,
+    pub j3: f64,
+    pub d4: f64,
+    pub j4: f64,
+}
+
+impl Model for Profile {
+    ghost Value = { specs.Profile };
+    ghost Profile = { λ d1 j1 d2 j2 d3 j3 d4 j4. ((d1, j1), (d2, j2), (d3, j3), (d4, j4)) };
+}
+
+// Leave room for the rounding of the envelope calculation.
+const TIME_SCALE: f64 = 0.9999999999999991;
+const UP: f64 = 4.671939192445128e195; // 2^650
+const DOWN: f64 = 2.1404388173910186e-196; // 2^-650
+
+#[total]
+fn empty() -> Profile
+    ensures { specs.Empty result }
+{
+    Profile { d1: 0.0, j1: 0.0, d2: 0.0, j2: 0.0, d3: 0.0, j3: 0.0, d4: 0.0, j4: 0.0 }
+}
+
+#[total]
+fn check_range(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+    ensures valid { specs.Inputs v0 a0 v_max a_max j → result ≡ true }
+    ensures bounded { result ≡ true → specs.Bounded v0 a0 v_max a_max j }
+{
+    (1e-6 <= v_max) & (v_max <= 1e6)
+        & (1e-6 <= a_max) & (a_max <= 1e6)
+        & (1e-6 <= j) & (j <= 1e6)
+        & (-v_max <= v0) & (v0 <= v_max)
+        & (-a_max <= a0) & (a0 <= a_max)
+}
+
+#[total]
+pub fn stop(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Profile
+    ensures safe { specs.Finite result }
+    ensures within_limits { specs.Inputs v0 a0 v_max a_max j → specs.WithinLimits v0 a0 v_max a_max j result }
+    ensures sensible_duration { specs.Inputs v0 a0 v_max a_max j → specs.Duration v0 a0 v_max a_max j result }
+    ensures reaches_rest { specs.Inputs v0 a0 v_max a_max j → specs.Rest v0 a0 result }
+{
+    if !check_range(v0, a0, v_max, a_max, j) {
+        return empty();
+    }
+    if v0 == 0.0 && a0 == 0.0 {
+        return empty();
+    }
+
+    // Work in coordinates in which the initial acceleration is nonnegative.
+    let orient = if a0 < 0.0 { -j } else { j };
+    let v = if a0 < 0.0 { -v0 } else { v0 };
+    let a = a0.abs();
+
+    // Scale velocity by the square of the acceleration scale. The scaled
+    // branch cannot reach the acceleration cap under the supported limits.
+    let small = (v.abs() < 1e-240) & (a < 1e-120);
+    let u = if small { (v * UP) * UP } else { v };
+    let c = if small { a * UP } else { a };
+    let half_c = c * 0.5;
+    prove! { specs.magnitude u 155 };
+    prove! { specs.magnitude c 78 };
+    prove! { specs.magnitude half_c 78 };
+
+    let accel_area = c * half_c;
+    let signed_velocity = u * j;
+    prove! { specs.magnitude accel_area 157 × specs.magnitude signed_velocity 162 };
+    // The FMA residuals matter when cancellation exposes low product bits.
+    let accel_error = c.mul_add(half_c, -accel_area);
+    let velocity_error = u.mul_add(j, -signed_velocity);
+    prove! { specs.magnitude accel_error 158 × specs.magnitude velocity_error 163 };
+    let ramp_velocity = signed_velocity + accel_area;
+    let ramp_error = velocity_error + accel_error;
+    prove! { specs.magnitude ramp_velocity 163 × specs.magnitude ramp_error 164 };
+    let keeps_sign = (ramp_velocity > 0.0) | ((ramp_velocity == 0.0) & (ramp_error >= 0.0));
+
+    let b = if keeps_sign { -c } else { c };
+    let cut = if keeps_sign { -orient } else { orient };
+    let q = if keeps_sign {
+        ramp_velocity + ramp_error
+    } else {
+        (accel_area - signed_velocity) + (accel_error - velocity_error)
+    };
+    prove! { specs.magnitude q 165 };
+    let root = if q > 0.0 { q.sqrt() } else { 0.0 };
+    let cap = if small { a_max * UP } else { a_max };
+    let peak = if root > cap { cap } else { root };
+    let p = if peak < b { b } else { peak };
+    prove! { specs.magnitude p 84 × specs.magnitude b 78 × specs.Nonnegative p × specs.Ordered b p };
+    let rise = p - b;
+    prove! { specs.magnitude rise 85 × specs.Nonnegative rise };
+    let hold = if !small && root > cap {
+        let surplus = (-a_max).mul_add(a_max, q);
+        if surplus > 0.0 { surplus / (j * a_max) } else { 0.0 }
+    } else {
+        0.0
+    };
+    prove! { specs.magnitude hold 182 × specs.Nonnegative hold };
+
+    let t1 = (rise / j) * TIME_SCALE;
+    let t3 = (p / j) * TIME_SCALE;
+    prove! { specs.magnitude t1 94 × specs.magnitude t3 93 × specs.Nonnegative t1 × specs.Nonnegative t3 };
+    let profile = Profile {
+        d1: if small { t1 * DOWN } else { t1 },
+        j1: cut,
+        d2: hold * TIME_SCALE,
+        j2: 0.0,
+        d3: if small { t3 * DOWN } else { t3 },
+        j3: -cut,
+        d4: 0.0,
+        j4: 0.0,
+    };
+    prove! {
+        small ≡ true → specs.Inputs v0 a0 v_max a_max j →
+        specs.WithinLimits v0 a0 v_max a_max j profile
+        × specs.Duration v0 a0 v_max a_max j profile
+        × specs.Rest v0 a0 profile
+    };
+    prove! { specs.RoundedArea u c half_c j q keeps_sign };
+    prove! {
+        small ≡ false → specs.Inputs v0 a0 v_max a_max j →
+        specs.AreaError v a0 v_max j q keeps_sign
+    };
+    prove! { specs.RampTimes p b j t1 t3 };
+    prove! {
+        small ≡ false → specs.Inputs v0 a0 v_max a_max j →
+        specs.WithinLimits v0 a0 v_max a_max j profile
+        × specs.Duration v0 a0 v_max a_max j profile
+        × specs.Rest v0 a0 profile
+    };
+    profile
+}

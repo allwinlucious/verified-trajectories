@@ -1,0 +1,210 @@
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.specs use Magnitude
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Ordered use root_slack
+from RattleFloats.Proofs.FloatOps use add_val, div_val, mul_add_val, mul_gives, mul_val, neg_val, sqrt_val
+from RattleFloats.Proofs.Rounding use abs-fl, fl_error, fl_mono, fl_nonneg
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, root, root_to_round, underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from native.Rat use inv-pos, mul-inv_of_pos, total
+from reals.Rational.Rat use abs, computes, inv, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use false, not
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+pub negate : (x : Float) (bound : ℚ) → Magnitude x bound → Magnitude (F.neg x) bound
+negate x bound h =
+    let (finite, value) = neg_val x h.0 in
+    (finite, rw (value, O.abs-neg ℚ_algebra (val x)) h.1)
+
+pub number : (x : Float) → IsFinite x → T (not (F.is_nan x))
+number (F.fin _ _ _) _ = tt
+number (F.inf _) never = absurd never
+number (F.nan _ _ _) never = absurd never
+
+pub nan-false : (x : Float) → IsFinite x → F.is_nan x ≡ false
+nan-false (F.fin _ _ _) _ = refl
+nan-false (F.inf _) never = absurd never
+nan-false (F.nan _ _ _) never = absurd never
+
+-- A bound on the exact expression gives a bound on the rounded result.
+pub rounded-bound : (x : Float) (q bound output : ℚ) → HasVal x (fl binary64 q)
+    → abs q ≤ bound → bound + unit_error binary64 * bound + underflow_error binary64 ≤ output
+    → Magnitude x output
+rounded-bound x q bound output h size margin =
+    let nonneg : 𝟘 ≤ bound =
+        lin (O.abs_nonneg ℚ_algebra q & size) (reify atom) unfold follows in tt in
+    let direction = O.abs_of_nonneg ℚ_algebra bound nonneg in
+    let error = (fl_error binary64 bound).0 in
+    (h.0, rw (h.1, abs-fl binary64 q)
+        (lin (fl_mono binary64 _ _ size & error & direction & margin) (reify atom) unfold follows in tt))
+
+pub product : (x y : Float) (m n output : ℚ) → Magnitude x m → Magnitude y n
+    → m * n ≤ nat (2 ^ 1020)
+    → m * n + unit_error binary64 * (m * n) + underflow_error binary64 ≤ output
+    → Magnitude (F.mul binary64 x y) output
+product x y m n output X Y broad margin =
+    let p = val x * val y in
+    let size : abs p ≤ m * n =
+        rw (O.abs-mul ℚ_algebra (val x) (val y))
+           (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) X.1 Y.1) in
+    let within : abs p ≤ nat (2 ^ 1020) = lin (size & broad) (reify atom) unfold follows in tt in
+    rounded-bound (F.mul binary64 x y) p (m * n) output
+        (mul_val binary64 x y X.0 Y.0 (in_range p within)) size margin
+
+pub sum-value : (x y : Float) (m n : ℚ) → Magnitude x m → Magnitude y n
+    → m + n ≤ nat (2 ^ 1020)
+    → HasVal (F.add binary64 x y) (fl binary64 (val x + val y))
+      × (abs (val x + val y) ≤ m + n)
+sum-value x y m n X Y broad =
+    let q = val x + val y in
+    let size : abs q ≤ m + n =
+        lin (O.abs-add ℚ_algebra (val x) (val y) & X.1 & Y.1) (reify atom) unfold follows in tt in
+    let within : abs q ≤ nat (2 ^ 1020) = lin (size & broad) (reify atom) unfold follows in tt in
+    (add_val binary64 x y X.0 Y.0 (in_range q within), size)
+
+pub sum : (x y : Float) (m n output : ℚ) → Magnitude x m → Magnitude y n
+    → m + n ≤ nat (2 ^ 1020)
+    → m + n + unit_error binary64 * (m + n) + underflow_error binary64 ≤ output
+    → Magnitude (F.add binary64 x y) output
+sum x y m n output X Y broad margin =
+    let (value, size) = sum-value x y m n X Y broad in
+    rounded-bound (F.add binary64 x y) (val x + val y) (m + n) output value size margin
+
+pub difference-value : (x y : Float) (m n : ℚ) → Magnitude x m → Magnitude y n
+    → m + n ≤ nat (2 ^ 1020)
+    → HasVal (F.sub binary64 x y) (fl binary64 (val x - val y))
+difference-value x y m n X Y broad =
+    let value = (sum-value x (F.neg y) m n X (negate y n Y) broad).0 in
+    rw (← (neg_val y Y.0).1) value
+
+pub difference : (x y : Float) (m n output : ℚ) → Magnitude x m → Magnitude y n
+    → m + n ≤ nat (2 ^ 1020)
+    → m + n + unit_error binary64 * (m + n) + underflow_error binary64 ≤ output
+    → Magnitude (F.sub binary64 x y) output
+difference x y m n output X Y = sum x (F.neg y) m n output X (negate y n Y)
+
+pub fused-value : (x y z : Float) (m n p : ℚ) → Magnitude x m → Magnitude y n → Magnitude z p
+    → m * n + p ≤ nat (2 ^ 1020)
+    → HasVal (F.mul_add binary64 x y z) (fl binary64 (val x * val y + val z))
+      × (abs (val x * val y + val z) ≤ m * n + p)
+fused-value x y z m n p X Y Z broad =
+    let q = val x * val y + val z in
+    let mp : abs (val x * val y) ≤ m * n =
+        rw (O.abs-mul ℚ_algebra (val x) (val y))
+           (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) X.1 Y.1) in
+    let size : abs q ≤ m * n + p =
+        lin (O.abs-add ℚ_algebra (val x * val y) (val z) & mp & Z.1) (reify atom) unfold follows in tt in
+    let within : abs q ≤ nat (2 ^ 1020) = lin (size & broad) (reify atom) unfold follows in tt in
+    (mul_add_val binary64 x y z X.0 Y.0 Z.0 (in_range q within), size)
+
+pub fused : (x y z : Float) (m n p output : ℚ) → Magnitude x m → Magnitude y n → Magnitude z p
+    → m * n + p ≤ nat (2 ^ 1020)
+    → m * n + p + unit_error binary64 * (m * n + p) + underflow_error binary64 ≤ output
+    → Magnitude (F.mul_add binary64 x y z) output
+fused x y z m n p output X Y Z broad margin =
+    let (value, size) = fused-value x y z m n p X Y Z broad in
+    rounded-bound (F.mul_add binary64 x y z) (val x * val y + val z) (m * n + p) output value size margin
+
+pub product-nonnegative : (x y : Float) → IsFinite x → IsFinite y → IsFinite (F.mul binary64 x y)
+    → 𝟘 ≤ val x → 𝟘 ≤ val y → 𝟘 ≤ val (F.mul binary64 x y)
+product-nonnegative x y X Y P xnn ynn =
+    let value = (mul_gives binary64 x y X Y (inr P)).1 in
+    rw value (fl_nonneg binary64 _ (lin (xnn ✕ ynn) (reify atom) unfold follows in tt))
+
+pub square-root : (x : Float) (qmax rmax output : ℚ) → Magnitude x qmax → 𝟘 ≤ val x
+    → 𝟘 ≤ rmax → qmax < rmax * rmax
+    → rmax + root_slack ≤ nat (2 ^ 1020)
+    → rmax + root_slack + unit_error binary64 * (rmax + root_slack) + underflow_error binary64 ≤ output
+    → Magnitude (F.sqrt binary64 x) output × (𝟘 ≤ val (F.sqrt binary64 x))
+square-root x qmax rmax output X Xpos rpos strict broad margin =
+    let q = val x in
+    let r = root q in
+    let t = root_to_round q in
+    let (rt_lo, rt_hi) = root_to_round_near q in
+    let r_nonneg = root_nonneg q in
+    let r_bound : r ≤ rmax =
+        elim (≤_dec r rmax) [
+          | inl bound ↦ bound
+          | inr above ↦
+              let back : rmax ≤ r = total _ _ above in
+              let large = O.mul_mono₂ ℚ_algebra rmax r rmax r rpos rpos back back in
+              absurd (strict (lin (large & (root_squares q Xpos).0 & O.≤-abs ℚ_algebra q & X.1)
+                  (reify atom) unfold follows in tt))
+        ] in
+    let t_nonneg : 𝟘 ≤ t = lin (r_nonneg & rt_lo) (reify atom) unfold follows in tt in
+    let t_abs = O.abs_of_nonneg ℚ_algebra t t_nonneg in
+    let size : abs t ≤ rmax + root_slack = lin (rt_hi & t_abs & r_bound) (reify atom) unfold follows in tt in
+    let within : abs t ≤ nat (2 ^ 1020) = lin (size & broad) (reify atom) unfold follows in tt in
+    let value = sqrt_val binary64 x X.0 Xpos (in_range t within) in
+    (rounded-bound (F.sqrt binary64 x) t (rmax + root_slack) output value size margin,
+     rw value.1 (fl_nonneg binary64 t t_nonneg))
+
+pub sqrt-value : (x : Float) → IsFinite x → 𝟘 ≤ val x → val x ≤ nat (10 ^ 13)
+    → HasVal (F.sqrt binary64 x) (fl binary64 (root_to_round (val x)))
+sqrt-value x X xnn xhi =
+    let q = val x in
+    let r = root q in
+    let t = root_to_round q in
+    let (rt_lo, rt_hi) = root_to_round_near q in
+    let r_nonneg = root_nonneg q in
+    let r_bound : r ≤ nat 4000000 =
+        elim (≤_dec r (nat 4000000)) [
+          | inl bound ↦ bound
+          | inr above ↦
+              let back = total _ _ above in
+              let large = O.mul_mono₂ ℚ_algebra _ _ _ _ (unfold computes in tt) (unfold computes in tt) back back in
+              absurd (lin (large & (root_squares q xnn).0 & xhi) (reify atom) unfold follows in tt)
+        ] in
+    let t_nonneg : 𝟘 ≤ t = lin (r_nonneg & rt_lo) (reify atom) unfold follows in tt in
+    let t_abs = O.abs_of_nonneg ℚ_algebra t t_nonneg in
+    let within : abs t ≤ nat (2 ^ 1020) =
+        lin (rt_hi & t_abs & r_bound) (reify atom) unfold follows in tt in
+    sqrt_val binary64 x X xnn (in_range t within)
+
+pub inverse-bound : (y lo n : ℚ) → 𝟘 < y → lo ≤ y → 𝟘 ≤ n → lo * n ≡ 𝟙 → inv y ≤ n
+inverse-bound y lo n pos lo_y n_nonneg reciprocal =
+    let iy = inv y in
+    let iy_nonneg : 𝟘 ≤ iy = total _ _ (inv-pos y pos) in
+    lin (lo_y ✕ iy_nonneg ✕ n_nonneg & multiple iy reciprocal & multiple n (mul-inv_of_pos y pos))
+        (reify atom) unfold follows in tt
+
+pub quotient-value : (x y : Float) (m n : ℚ)
+    → Magnitude x m → IsFinite y → 𝟘 < val y → inv (val y) ≤ n
+    → m * n ≤ nat (2 ^ 1020)
+    → HasVal (F.div binary64 x y) (fl binary64 (val x / val y)) × (abs (val x / val y) ≤ m * n)
+quotient-value x y m n X Y positive iy_bound broad =
+    let yv = val y in
+    let nonzero : ¬ (yv ≡ 𝟘) = λ z. positive (rw z (unfold computes in tt)) in
+    let iy = inv yv in
+    let iy_positive = inv-pos yv positive in
+    let iy_nonneg : 𝟘 ≤ iy = total _ _ iy_positive in
+    let q = val x / yv in
+    let size : abs q ≤ m * n =
+        rw (O.abs-mul ℚ_algebra (val x) iy, O.abs_of_nonneg ℚ_algebra iy iy_nonneg)
+            (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) iy_nonneg X.1 iy_bound) in
+    let within : abs q ≤ nat (2 ^ 1020) = lin (size & broad) (reify atom) unfold follows in tt in
+    (div_val binary64 x y X.0 Y nonzero (in_range q within), size)
+
+pub quotient : (x y : Float) (m n output : ℚ)
+    → Magnitude x m → IsFinite y → 𝟘 < val y → inv (val y) ≤ n
+    → m * n ≤ nat (2 ^ 1020)
+    → m * n + unit_error binary64 * (m * n) + underflow_error binary64 ≤ output
+    → Magnitude (F.div binary64 x y) output
+quotient x y m n output X Y positive iy_bound broad margin =
+    let (value, size) = quotient-value x y m n X Y positive iy_bound broad in
+    rounded-bound (F.div binary64 x y) (val x / val y) (m * n) output value size margin
+
+pub quotient-nonnegative : (x y : Float) (m n : ℚ)
+    → Magnitude x m → IsFinite y → 𝟘 < val y → inv (val y) ≤ n
+    → m * n ≤ nat (2 ^ 1020) → 𝟘 ≤ val x → 𝟘 ≤ val (F.div binary64 x y)
+quotient-nonnegative x y m n X Y positive iy_bound broad xnn =
+    let (value, _) = quotient-value x y m n X Y positive iy_bound broad in
+    let ynn : 𝟘 ≤ inv (val y) = total _ _ (inv-pos _ positive) in
+    rw value.1 (fl_nonneg binary64 _ (lin (xnn ✕ ynn) (reify atom) unfold follows in tt))

@@ -1,0 +1,206 @@
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.specs use RampError, compensated, duration_contraction
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error, fl_nonneg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, underflow_error, unit_error
+from native.Rat use inv-pos, mul-inv_of_pos, total
+from reals.Rational.Rat use abs, computes, inv, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub u : ℚ
+u = unit_error binary64
+
+abbrev pub eta : ℚ
+eta = underflow_error binary64
+
+abbrev rounded : ℚ → ℚ
+rounded = fl binary64
+
+pub abs-difference : (x y : ℚ) → abs (x - y) ≡ abs (y - x)
+abs-difference x y =
+    let reflect : x - y ≡ reals.Rational.Rat.neg (y - x) =
+        ring (reify atom) unfold alike in tt in
+    rw reflect (O.abs-neg ℚ_algebra (y - x))
+
+pub triangle : (x y z : ℚ) → abs (x - z) ≤ abs (x - y) + abs (y - z)
+triangle x y z =
+    let collect : x - z ≡ (x - y) + (y - z) = ring (reify atom) unfold alike in tt in
+    rw collect (O.abs-add ℚ_algebra (x - y) (y - z))
+
+sum-errors : (a b x y : ℚ) → abs ((a + b) - (x + y)) ≤ abs (a - x) + abs (b - y)
+sum-errors a b x y =
+    let collect : (a + b) - (x + y) ≡ (a - x) + (b - y) = ring (reify atom) unfold alike in tt in
+    rw collect (O.abs-add ℚ_algebra (a - x) (b - y))
+
+pub difference-size : (x y : ℚ) → abs x ≤ abs (x - y) + abs y
+difference-size x y =
+    let recover : (x - y) + y ≡ x = ring (reify atom) unfold alike in tt in
+    subst (λ q. abs q ≤ abs (x - y) + abs y) recover (O.abs-add ℚ_algebra (x - y) y)
+
+pub round-error : (x : ℚ) → abs (rounded x - x) ≤ u * abs x + eta
+round-error x =
+    let (near_hi, near_lo) = fl_error binary64 x in
+    O.abs-≤ ℚ_algebra _ _
+        (lin near_hi (reify atom) unfold follows in tt)
+        (lin near_lo (reify atom) unfold follows in tt)
+
+pub compensation-negative : (x y : ℚ) →
+    rounded (rounded (rounded y - rounded x) + rounded (rounded (y - rounded y) - rounded (x - rounded x)))
+        ≡ compensated (neg x) y
+compensation-negative x y =
+    let flipped = fl-neg binary64 x in
+    let primary : rounded y - rounded x ≡ rounded (neg x) + rounded y =
+        lin flipped (reify atom) unfold follows in tt in
+    let rx : neg x - rounded (neg x) ≡ neg (x - rounded x) =
+        lin flipped (reify atom) unfold follows in tt in
+    let correction : rounded (y - rounded y) - rounded (x - rounded x)
+        ≡ rounded (neg x - rounded (neg x)) + rounded (y - rounded y) =
+        lin (ap rounded rx ∙ fl-neg binary64 (x - rounded x)) (reify atom) unfold follows in tt in
+    ap rounded (ap₂ ◌+◌ (ap rounded primary) (ap rounded correction))
+
+-- Each fused residual rounds the difference between the exact product and
+-- the rounded product. After adding back the residuals, the product errors
+-- contribute only a second-order term and underflow.
+pub compensation-error : (x y m : ℚ) → abs x + abs y ≤ m →
+    abs (compensated x y - (x + y))
+        ≤ (3 // 1) * u * abs (x + y) + (10 // 1) * u * u * m + (10 // 1) * eta
+compensation-error x y m bound =
+    let a = rounded x in
+    let b = rounded y in
+    let ra = x - a in
+    let rb = y - b in
+    let ea = rounded ra in
+    let eb = rounded rb in
+    let s = x + y in
+    let h = rounded (a + b) in
+    let l = rounded (ea + eb) in
+    let unn : 𝟘 ≤ u = unfold computes in tt in
+    let en : 𝟘 ≤ eta = unfold computes in tt in
+    let mnn : 𝟘 ≤ m =
+        lin (O.abs_nonneg ℚ_algebra x & O.abs_nonneg ℚ_algebra y & bound) (reify atom) unfold follows in tt in
+    let prod_error : abs ra + abs rb ≤ u * m + (2 // 1) * eta =
+        lin (round-error x & round-error y & abs-difference x a & abs-difference y b & bound ✕ unn)
+            (reify atom) unfold follows in tt in
+    let terms : abs (a + b) ≤ abs s + u * m + (2 // 1) * eta =
+        let recover : (a + b) - s ≡ reals.Rational.Rat.neg (ra + rb) =
+            ring (reify atom) unfold alike in tt in
+        let delta : abs ((a + b) - s) ≤ u * m + (2 // 1) * eta =
+            rw (recover, O.abs-neg ℚ_algebra (ra + rb)) (lin (O.abs-add ℚ_algebra ra rb & prod_error)
+                (reify atom) unfold follows in tt) in
+        lin (delta & difference-size (a + b) s) (reify atom) unfold follows in tt in
+    let h_error : abs (h - (a + b)) ≤ u * abs s + u * u * m + (2 // 1) * eta =
+        lin (round-error (a + b) & terms ✕ unn & en) (reify atom) unfold follows in tt in
+    let e_error : abs (ea - ra) + abs (eb - rb) ≤ u * u * m + (3 // 1) * eta =
+        lin (round-error ra & round-error rb & prod_error ✕ unn & en) (reify atom) unfold follows in tt in
+    let e_size : abs (ea + eb) ≤ (2 // 1) * u * m + (5 // 1) * eta =
+        lin (O.abs-add ℚ_algebra ea eb & difference-size ea ra & difference-size eb rb & e_error & prod_error & mnn)
+            (reify atom) unfold follows in tt in
+    let l_error : abs (l - (ra + rb)) ≤ (3 // 1) * u * u * m + (5 // 1) * eta =
+        lin (triangle l (ea + eb) (ra + rb) & round-error (ea + eb) & sum-errors ea eb ra rb
+            & e_error & e_size ✕ unn & en) (reify atom) unfold follows in tt in
+    let total_error : abs ((h + l) - s) ≤ u * abs s + (4 // 1) * u * u * m + (7 // 1) * eta =
+        let merge : s ≡ (a + b) + (ra + rb) = ring (reify atom) unfold alike in tt in
+        let steps : abs ((h + l) - s) ≤ abs (h - (a + b)) + abs (l - (ra + rb)) =
+            subst (λ q. abs ((h + l) - q) ≤ abs (h - (a + b)) + abs (l - (ra + rb)))
+                (sym merge) (sum-errors h l (a + b) (ra + rb)) in
+        lin (steps & h_error & l_error) (reify atom) unfold follows in tt in
+    let out_size : abs (h + l) ≤ abs s + (u * abs s + (4 // 1) * u * u * m + (7 // 1) * eta) =
+        lin (difference-size (h + l) s & total_error) (reify atom) unfold follows in tt in
+    lin (triangle (rounded (h + l)) (h + l) s & round-error (h + l) & out_size ✕ unn
+        & total_error & O.abs_nonneg ℚ_algebra s & mnn & en) (reify atom) unfold follows in tt
+
+pub perturbed-compensation : (x y half_product m : ℚ) → abs x + abs y ≤ m →
+    abs (half_product - y) ≤ nat 1000000 * eta →
+    abs (compensated x half_product - (x + y))
+        ≤ nat 3 * u * abs (x + y) + nat 10 * u * u * m + nat 2000000 * eta
+perturbed-compensation x y half_product m bound perturbation =
+    let s = x + y in
+    let r = x + half_product in
+    let delta = nat 1000000 * eta in
+    let distinct : r - s ≡ half_product - y = ring (reify atom) unfold alike in tt in
+    let close : abs (r - s) ≤ delta = rw distinct perturbation in
+    let r_bound : abs r ≤ abs s + delta =
+        lin (difference-size r s & close) (reify atom) unfold follows in tt in
+    let p_bound : abs x + abs half_product ≤ m + delta =
+        lin (difference-size half_product y & bound & perturbation) (reify atom) unfold follows in tt in
+    let err = compensation-error x half_product (m + delta) p_bound in
+    let positive : 𝟘 ≤ nat 3 * u = unfold computes in tt in
+    let en : 𝟘 ≤ eta = unfold computes in tt in
+    lin (triangle (compensated x half_product) r s & close & err & r_bound ✕ positive & en)
+        (reify atom) unfold follows in tt
+
+pub positive-round-error : (x : ℚ) → 𝟘 ≤ x →
+    (x - (u * x + eta) ≤ rounded x) × (rounded x ≤ x + (u * x + eta))
+positive-round-error x sign =
+    let size = O.abs_of_nonneg ℚ_algebra x sign in
+    let (hi, lo) = fl_error binary64 x in
+    (lin (lo & size) (reify atom) unfold follows in tt,
+     lin (hi & size) (reify atom) unfold follows in tt)
+
+pub duration-rounding : (x r j : ℚ) → 𝟘 ≤ x → 𝟘 ≤ r → 𝟘 < j → j ≤ nat 1000000 →
+    x - (u * x + eta) ≤ r → r ≤ x + (u * x + eta) →
+    RampError (nat 5) x (j * rounded (rounded (r / j) * duration_contraction))
+duration-rounding x r j xnn rnn jpos jhi rlo rhi =
+    let jnn : 𝟘 ≤ j = total _ _ jpos in
+    let en : 𝟘 ≤ eta = unfold computes in tt in
+    let inv_pos : 𝟘 ≤ inv j = total _ _ (inv-pos j jpos) in
+    let ratio = r / j in
+    let ratio_nn : 𝟘 ≤ ratio = lin (rnn ✕ inv_pos) (reify atom) unfold follows in tt in
+    let cancel : ratio * j ≡ r =
+        lin (multiple r (mul-inv_of_pos j jpos)) (reify atom) unfold follows in tt in
+    let z = rounded ratio in
+    let (qlo, qhi) = positive-round-error ratio ratio_nn in
+    let lower1 : x - (nat 2 * u * x + nat 1000002 * eta) ≤ j * z =
+        let coeff : 𝟘 ≤ (1 // 1) - u = unfold computes in tt in
+        let lower_r = O.mul_mono ℚ_algebra _ _ _ coeff rlo in
+        lin (qlo ✕ jnn & cancel & multiple u cancel & lower_r & jhi ✕ en & xnn & en)
+            (reify atom) unfold follows in tt in
+    let upper1 : j * z ≤ ((1 // 1) + u) * ((1 // 1) + u) * x + nat 1000002 * eta =
+        let coeff : 𝟘 ≤ (1 // 1) + u = unfold computes in tt in
+        let upper_r = O.mul_mono ℚ_algebra _ _ _ coeff rhi in
+        lin (qhi ✕ jnn & cancel & multiple u cancel & upper_r & jhi ✕ en & en)
+            (reify atom) unfold follows in tt in
+    let scale = duration_contraction in
+    let scale_nn : 𝟘 ≤ scale = unfold computes in tt in
+    let target_nn : 𝟘 ≤ z * scale =
+        lin (fl_nonneg binary64 ratio ratio_nn ✕ scale_nn) (reify atom) unfold follows in tt in
+    let (tlo, thi) = positive-round-error (z * scale) target_nn in
+    let low_scale : 𝟘 ≤ ((1 // 1) - u) * scale = unfold computes in tt in
+    let high_scale : 𝟘 ≤ ((1 // 1) + u) * scale = unfold computes in tt in
+    (lin (tlo ✕ jnn & O.mul_mono ℚ_algebra _ _ _ low_scale lower1 & jhi ✕ en & en & xnn)
+        (reify atom) unfold follows in tt,
+     lin (thi ✕ jnn & O.mul_mono ℚ_algebra _ _ _ high_scale upper1 & jhi ✕ en & en & xnn)
+        (reify atom) unfold follows in tt)
+
+pub exact-duration-rounding : (x j : ℚ) → 𝟘 ≤ x → 𝟘 < j → j ≤ nat 1000000 →
+    RampError (nat 6) x (j * rounded (rounded (x / j) * duration_contraction))
+exact-duration-rounding x j xnn jpos jhi =
+    let jnn : 𝟘 ≤ j = total _ _ jpos in
+    let en : 𝟘 ≤ eta = unfold computes in tt in
+    let inv_pos : 𝟘 ≤ inv j = total _ _ (inv-pos j jpos) in
+    let ratio = x / j in
+    let ratio_nn : 𝟘 ≤ ratio = lin (xnn ✕ inv_pos) (reify atom) unfold follows in tt in
+    let cancel : ratio * j ≡ x =
+        lin (multiple x (mul-inv_of_pos j jpos)) (reify atom) unfold follows in tt in
+    let z = rounded ratio in
+    let (qlo, qhi) = positive-round-error ratio ratio_nn in
+    let lower1 : ((1 // 1) - u) * x - nat 1000000 * eta ≤ j * z =
+        lin (qlo ✕ jnn & cancel & multiple u cancel & jhi ✕ en & en)
+            (reify atom) unfold follows in tt in
+    let upper1 : j * z ≤ ((1 // 1) + u) * x + nat 1000000 * eta =
+        lin (qhi ✕ jnn & cancel & multiple u cancel & jhi ✕ en & en)
+            (reify atom) unfold follows in tt in
+    let scale = duration_contraction in
+    let scale_nn : 𝟘 ≤ scale = unfold computes in tt in
+    let target_nn : 𝟘 ≤ z * scale =
+        lin (fl_nonneg binary64 ratio ratio_nn ✕ scale_nn) (reify atom) unfold follows in tt in
+    let (tlo, thi) = positive-round-error (z * scale) target_nn in
+    let low_scale : 𝟘 ≤ ((1 // 1) - u) * scale = unfold computes in tt in
+    let high_scale : 𝟘 ≤ ((1 // 1) + u) * scale = unfold computes in tt in
+    (lin (tlo ✕ jnn & O.mul_mono ℚ_algebra _ _ _ low_scale lower1 & jhi ✕ en & en & xnn)
+        (reify atom) unfold follows in tt,
+     lin (thi ✕ jnn & O.mul_mono ℚ_algebra _ _ _ high_scale upper1 & jhi ✕ en & en & xnn)
+        (reify atom) unfold follows in tt)
