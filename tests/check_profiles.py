@@ -242,6 +242,7 @@ def main():
     parser.add_argument("program", choices=KINDS)
     parser.add_argument("cases")
     parser.add_argument("results")
+    parser.add_argument("--strict", action="store_true", help="fail on any violation (always enabled)")
     args = parser.parse_args()
     try:
         count = check(args.program, args.cases, args.results)

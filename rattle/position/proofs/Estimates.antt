@@ -1,0 +1,98 @@
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Value use val
+from RattleTriples.Tests use T
+from Rattle.position.specs use Inputs, zero
+from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, ε, cancel, distance, limit, relative, zero-val
+from Rattle.position.crate.proofs.Algebra use rel-times
+from Rattle.position.crate.proofs.Fast use cruise-time, tiny-half, tiny-tight, tiny-time, triangle,
+    triangle-ramp, triangle-time, trapezoid-time, twice
+from Rattle.position.crate.proofs.Profiles use cruise, cutoff, cutoff-val, speed-quotient-rel, tau-bounds, tau-rel
+from Rattle.position.crate.proofs.Times use Estimate, ratios, triangular, trapezoidal
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from reals.Rational.Rat use computes, inv, nat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ◌≡◌
+
+mod _ (d v a : Float) (I : Inputs d v a) where
+  -- Below the cutoff D/v is always smaller than v/a.
+  small-estimate : (t : Float) → val d < val cutoff → 𝟘 ≤ val t
+      → Rel (nat 28 * ε) (val d / val a) (val t * val t * (1 // 4))
+      → Estimate d v a t
+  small-estimate t small time error =
+      let V = limit v I.1 in
+      let g = ratios d v a I in
+      let x = val d / val v in
+      let y = val v / val a in
+      let upper : x ≤ 1 // (2 ^ 42) = O.mul_cancel ℚ_algebra _ _ (val v)
+          (lin V.1 (reify atom) unfold follows in tt)
+          (lin (V.1 & g.2 & small & cutoff-val) (reify atom) unfold follows in tt) in
+      let lower = (tau-bounds v a V (limit a I.2)).0 in
+      (time, λ w regime. triangular x y w _ g.0 g.1 regime
+          (lin (upper & lower) (reify atom) unfold follows in tt)
+          (lin (g.4 & error.0) (reify atom) unfold follows in tt,
+           lin (g.4 & error.1) (reify atom) unfold follows in tt))
+
+  pub zero-estimate : val d ≡ 𝟘 → Estimate d v a zero
+  zero-estimate eq =
+      let q = multiple (inv (val a)) eq in
+      small-estimate zero (lin (eq & cutoff-val) (reify atom) unfold follows in tt)
+          (lin zero-val (reify atom) unfold follows in tt)
+          (rw zero-val (lin q (reify atom) unfold follows in tt, lin q (reify atom) unfold follows in tt))
+
+  pub tiny-estimate : T (F.fits binary64 d) → ¬ (val d ≡ 𝟘)
+      → val d < val cutoff → Estimate d v a (twice (tiny-half d a))
+  tiny-estimate fit nz small =
+      let D = distance d I.0 in
+      let one : Bound d 𝟘 𝟙 = (D.0, D.1, lin (small & cutoff-val) (reify atom) unfold follows in tt) in
+      let A = limit a I.2 in
+      small-estimate _ small (tiny-time d a one A).1 (tiny-tight d a one A fit nz)
+
+  pub triangle-estimate : 1 // (2 ^ 68) ≤ val d
+      → val (cruise d v) ≤ val (cruise v a) → Estimate d v a (twice (triangle-ramp d a))
+  triangle-estimate low branch =
+      let D = distance d I.0 in
+      let V = limit v I.1 in
+      let A = limit a I.2 in
+      let g = ratios d v a I in
+      let x = val d / val v in
+      let y = val v / val a in
+      let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+      let exact : x * y * val a ≡ val d =
+          lin (multiple (val a) g.4 & cancel (val d) (val a) a0) (reify atom) unfold follows in tt in
+      let H = triangle d a D A low in
+      let time = (triangle-time d a H).1 in
+      let s = speed-quotient-rel d v D V low in
+      let r = tau-rel v a V A in
+      (lin (time & H.nonnegative) (reify atom) unfold follows in tt,
+       λ w regime. triangular x y w _ g.0 g.1 regime
+          (lin (s.0 & branch & r.1) (reify atom) unfold follows in tt)
+          (rw time (
+            O.mul_cancel ℚ_algebra _ _ (val a) a0
+              (lin (exact & H.distance-error.0 & D.1) (reify atom) unfold follows in tt),
+            O.mul_cancel ℚ_algebra _ _ (val a) a0
+              (lin (exact & H.distance-error.1 & D.1) (reify atom) unfold follows in tt))))
+
+  pub trapezoid-estimate : 1 // (2 ^ 68) ≤ val d
+      → val (cruise v a) ≤ val (cruise d v) → Estimate d v a (cruise-time d v a)
+  trapezoid-estimate low branch =
+      let D = distance d I.0 in
+      let V = limit v I.1 in
+      let A = limit a I.2 in
+      let g = ratios d v a I in
+      let x = val d / val v in
+      let y = val v / val a in
+      let s = speed-quotient-rel d v D V low in
+      let r = tau-rel v a V A in
+      let t = trapezoid-time d v a I low in
+      let e = relative _ _ t (lin (s.0 & g.0 & r.0 & (tau-bounds v a V A).0) (reify atom) unfold follows in tt) in
+      let pos : 𝟘 ≤ x + y = lin (g.0 & g.1) (reify atom) unfold follows in tt in
+      let error : Rel (nat 5 * ε) (x + y) (val (cruise-time d v a)) =
+          (lin (e.0 & s.0 & r.0 & pos) (reify atom) unfold follows in tt,
+           lin (e.1 & s.1 & r.1 & pos) (reify atom) unfold follows in tt) in
+      let squared = rel-times (nat 5 * ε) (nat 5 * ε) (nat 11 * ε) _ _ _ _
+          (unfold computes in (tt, tt, tt, tt, tt)) pos pos error error in
+      (t.1, λ w regime. trapezoidal x y w _ g.0 g.1 regime
+          (lin (r.0 & branch & s.1) (reify atom) unfold follows in tt) squared)

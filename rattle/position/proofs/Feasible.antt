@@ -1,0 +1,50 @@
+from Rattle.position.specs use Inputs, Duration, RealFeasibility
+from Rattle.position.specs.Motion use Ramp
+from Rattle.position.crate.proofs.Algebra use min-bounds, min-left, min-right
+from Rattle.position.crate.proofs.Arithmetic use duration, limit
+from Rattle.position.crate.proofs.Fixed use ideal-ramp
+from Rattle.position.crate.proofs.Motion use exists_moves_iff
+from Rattle.position.crate.proofs.Optimum use optimum, positive
+from Rattle.position.crate.proofs.Times use ratios
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleFloats.Rounds use real
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from native.Rat use ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+ramp : (t d v a : Float) → Inputs d v a → Duration t
+    → Ramp (real v) (real a) (real t) (rat (ideal-ramp t v a))
+ramp t d v a I T =
+    let h = val t * (1 // 2) in
+    let y = val v / val a in
+    let r = ideal-ramp t v a in
+    let z = ratios d v a I in
+    let a0 : 𝟘 ≤ val a = lin (limit a I.2).1 (reify atom) unfold follows in tt in
+    let m = min-bounds h y 𝟘 (lin (duration t T).1 (reify atom) unfold follows in tt) z.1 in
+    (rat_nonneg _ m.0,
+      rw (← rat-add r r) (rat_mono _ _ (lin m.1 (reify atom) unfold follows in tt)),
+      rw (← rat-mul (val a) r) (rat_mono _ _ (lin (m.2 ✕ a0 & z.3) (reify atom) unfold follows in tt)),
+      elim (≤_dec h y) [
+        | inl short ↦
+          let e : r + r ≡ val t = lin (min-left h y short) (reify atom) unfold follows in tt in
+          inl (sym (rat-add r r) ∙ ap (rat {R = ℝ}) e)
+        | inr long ↦
+          let e = multiple (val a) (min-right h y long) in
+          let full : val a * r ≡ val v = lin (e & z.3) (reify atom) unfold follows in tt in
+          inr (sym (rat-mul (val a) r) ∙ ap (rat {R = ℝ}) full)
+      ])
+
+pub real-feasible : (t d v a : Float) → Inputs d v a → Duration t → RealFeasibility t d v a
+real-feasible t d v a I T =
+    let o = optimum d v a I in
+    let pos = positive d v a I in
+    let r = ideal-ramp t v a in
+    (o.0, o.1, exists_moves_iff _ _ _ _ _ _ _ pos.0 pos.1 o.1 (ramp t d v a I T)
+        (rw (rat-mul (val a * r) (val t - r), rat-mul (val a) r, rat-sub (val t) r) refl))

@@ -36,7 +36,7 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 4. **Time-optimal:** no motion within the limits covers `D` in less than `T*`.
 
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).
-For floats, the computed `T*` must be within a few ulps of the real one (a later Rattle proof).
+The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
 | Constant | Value |
 |---|---|
@@ -93,17 +93,42 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `D > (1 + 1e-12) C`. Either result is allowed in between, and every `Some` satisfies
    items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary.
 
-Phase 2, proved later:
+Phase 2 is proved in AnTT in [the position crate](../rattle/position/NOTES.md).
 
-6. **Real optimality and feasibility:** `Position1D.fastest_isLeast` proves that the `T*`
-   above is attained and is least among all real motions. `Position1D.exists_moves_iff`
-   proves `t_f ≥ T*` iff `D ≤ C` via the maximum-area triangle or trapezoid at `t_f`.
+6. **Real optimality and feasibility:** `Motion.fastest_isLeast` proves that the `T*`
+   above is attained and least among all real motions, and that every longer duration
+   admits a motion. These are Lean's `Position1D.fastest_isLeast` and
+   `Position1D.exists_moves_iff`. For the requested time, `Motion.exists_moves_iff`
+   also proves `t_f ≥ T*` iff `D ≤ C`. The `real_feasibility` clause of `with_duration`
+   uses the same exact capacity as item 5.
 7. **Float optimality:** `fastest` satisfies `|t - T*| ≤ 8·2⁻⁵² T* + η`, where
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
-   exact requested time and the feasibility rule above.
+   exact requested time and the feasibility rule above. The `optimal` clause of
+   `fastest` pairs `Motion.IsLeast` and `Accurate` for one and the same real time.
 
-For example, over the reals, a feasible prescribed duration is met by the profile with `k = a_max` for `D > 0` and
-cruise velocity the smaller root of `v² - a_max t_f v + a_max D = 0` (the one `exists_moves_iff` uses).
+### Real motions in AnTT
+
+[`Motion.Moves`](../rattle/position/specs/Motion.antt) uses position `x` and velocity `u`
+on the Dedekind reals. It imposes Lean's endpoint, speed and Lipschitz conditions,
+and `x(T) − x(0) = D`. To express the integral using interval inequalities, for
+each `0 ≤ r ≤ s ≤ T` put `h = s − r` and `Δx = x(s) − x(r)`. It requires
+
+- `Δx ≤ v_max h`,
+- `|Δx − u(r) h| ≤ a_max h²/2`,
+- `Δx ≤ u(s) h + a_max h²/2`.
+
+Every Lean motion gives such an `x` by integrating its velocity. Integrate the
+speed bound and the Lipschitz bounds from each endpoint to get the three
+inequalities. Conversely, summing the second inequality over `n` equal pieces
+of an interval of length `L` bounds the difference from the left Riemann sum
+by `a_max L²/(2n)`. This tends to zero, and `u` is continuous. Thus the
+displacement agrees with the integral. This correspondence is a mathematical
+explanation of the two models. The AnTT proof works directly with the
+inequalities and constructs both functions for its witnesses.
+
+For a feasible prescribed duration with `D > 0`, Lean uses `k = a_max` and the
+smaller root of `v² − a_max t_f v + a_max D = 0` as cruise velocity. AnTT
+constructs another witness by waiting at rest for `t_f − T*` before the fastest motion.
 
 ## The program, for tests
 
@@ -127,7 +152,7 @@ or 17 significant digits. I/O and parsing are outside the verified functions.
 The tests compare `T*` with Ruckig's duration, through its public API: position interface, one DoF,
 `max_jerk` at its default (infinity), current and target velocity and acceleration 0.
 The Ruckig harness parses the same case lines and reports its fastest result.
-`tests/check_profiles.py position CASES RESULTS` strictly checks the binary's rows, recomputes
+`tests/check_profiles.py position CASES RESULTS --strict` checks the binary's rows, recomputes
 the end values, and checks the real limits, duration, distance, feasibility and optimum
 with rational arithmetic. `tests/cases_duration.py position --profiles` includes the
 range corners, adjacent floats at regime and feasibility boundaries, and subnormal distances.

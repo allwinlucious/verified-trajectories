@@ -1,0 +1,171 @@
+from Rattle.position.specs.Motion use Exact, Ramp, Profile, Moves, IsLeast, Feasible
+from RattleFloats.Proofs.Real use total, ≤_refl, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ½, min, max, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use mul_cancel, ≤_of_squares, ≤_cases, min-≤_left, ≤-min, ≤-max_left, ≤-max_right
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, min-eq_left, min-eq_right
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+-- Cut the path into a pair of outer intervals of length s and the middle.
+abbrev Cuts : ℝ → ℝ → ℝ → ℝ → Type 1
+Cuts d v a t = (𝟘 ≤ t) × ((s : ℝ) → 𝟘 ≤ s → s + s ≤ t → d ≤ a * s * s + v * (t - s - s))
+
+profile-cuts : (d v a t r : ℝ) → 𝟘 ≤ a → 𝟘 ≤ r → r + r ≤ t → a * r ≤ v
+    → d ≤ a * r * (t - r) → Cuts d v a t
+profile-cuts d v a t r a0 r0 time peak area =
+    (lin (r0 & time) (reify atom) unfold follows in tt, λ s _ order.
+      lin (area & a0 ✕ square (s - r) & peak ✕ order) (reify atom) unfold follows in tt)
+
+motion-cuts : (d v a t : ℝ) → Moves d v a t → Cuts d v a t
+motion-cuts d v a t (x, u, t0, area, start, stop, bounds) =
+    (t0, λ s s0 order.
+        let z = t - s in
+        let sz : s ≤ z = lin order (reify atom) unfold follows in tt in
+        let zt : z ≤ t = lin s0 (reify atom) unfold follows in tt in
+        let first = bounds 𝟘 s (≤_refl 𝟘) s0 (lin (sz & zt) (reify atom) unfold follows in tt) in
+        let middle = bounds s z s0 sz zt in
+        let last = bounds z t (lin (s0 & sz) (reify atom) unfold follows in tt) zt (≤_refl t) in
+        lin (first.1 & middle.0 & last.2 & of_≡ area & multiple s (of_≡ start) & multiple s (of_≡ stop))
+            (reify atom) unfold follows in tt)
+
+attained : (d v a best : ℝ) → Exact d v a best → Profile d v a best
+attained d v a best (inl (b, b0, area, peak, time)) =
+    (b, b0, lin (of_≡ time) (reify atom) unfold follows in tt, peak,
+      to_≡ (lin (of_≡ area & multiple (a * b) (of_≡ time)) (reify atom) unfold follows in tt))
+attained d v a best (inr (x, y, y0, order, peak, area, time)) =
+    (y, y0, lin (order & of_≡ time) (reify atom) unfold follows in tt,
+      lin (of_≡ peak) (reify atom) unfold follows in tt,
+      to_≡ (lin (of_≡ area & multiple (a * y) (of_≡ time) & multiple x (of_≡ peak))
+        (reify atom) unfold follows in tt))
+
+least : (d v a best t : ℝ) → 𝟘 < v → 𝟘 < a → Exact d v a best → Cuts d v a t → best ≤ t
+least d v a best t vp ap exact (t0, cut) =
+    let h = ½ * t in
+    let h0 : 𝟘 ≤ h = lin t0 (reify atom) unfold follows in tt in
+    let tri : d ≤ a * h * h =
+        lin (cut h h0 (lin t0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let fits : (b : ℝ) → a * b * b ≤ d → b + b ≤ t = λ b area.
+        let sq = mul_cancel ℝ_algebra (b * b) (h * h) a ap
+            (lin (area & tri) (reify atom) unfold follows in tt) in
+        lin (≤_of_squares ℝ_algebra b h h0 sq) (reify atom) unfold follows in tt in
+    elim exact [
+      | inl (b, _, area, _, time) ↦
+        let short = fits b (lin (of_≡ area) (reify atom) unfold follows in tt) in
+        lin (short & of_≡ time) (reify atom) unfold follows in tt
+      | inr (x, y, y0, order, peak, area, time) ↦
+        let long = fits y (lin (order ✕ total _ _ vp & multiple y (of_≡ peak) & of_≡ area)
+            (reify atom) unfold follows in tt) in
+        mul_cancel ℝ_algebra best t v vp (lin (cut y y0 long & multiple y (of_≡ peak) & of_≡ area
+            & multiple v (of_≡ time)) (reify atom) unfold follows in tt)
+    ]
+
+-- Unit acceleration clipped after r, and the corresponding displacement.
+abbrev speed : ℝ → ℝ → ℝ
+speed r z = min r (max 𝟘 z)
+
+abbrev dist : ℝ → ℝ → ℝ
+dist r z = z * speed r z - ½ * speed r z * speed r z
+
+low : (r z : ℝ) → 𝟘 ≤ r → z ≤ 𝟘 → speed r z ≡ 𝟘
+low r z r0 h = rw (max-eq_left ℝ 𝟘 z h) (min-eq_right ℝ r 𝟘 r0)
+
+high : (r z : ℝ) → r ≤ z → speed r z ≡ r
+high r z h = min-eq_left ℝ r _ (lin (h & ≤-max_right ℝ_algebra 𝟘 z) (reify atom) unfold follows in tt)
+
+range : (r z : ℝ) → 𝟘 ≤ r → (𝟘 ≤ speed r z) × (speed r z ≤ r)
+range r z r0 = (≤-min ℝ_algebra _ _ _ r0 (≤-max_left ℝ_algebra 𝟘 z), min-≤_left ℝ_algebra _ _)
+
+projection : (r z w : ℝ) → 𝟘 ≤ r → (𝟘 ≤ w) × (w ≤ r) → (w - speed r z) * (z - speed r z) ≤ 𝟘
+projection r z w r0 b =
+    ≤_cases ℝ_algebra z 𝟘
+      (λ h. rw (low r z r0 h) (lin (b.0 ✕ h) (reify atom) unfold follows in tt))
+      λ h. ≤_cases ℝ_algebra r z
+        (λ k. rw (high r z k) (lin (b.1 ✕ k) (reify atom) unfold follows in tt))
+        λ k.
+          let e : speed r z ≡ z = rw (max-eq_right ℝ 𝟘 z h) (min-eq_right ℝ r z k) in
+          rw e (lin k (reify atom) unfold follows in tt)
+
+growth : (r x y : ℝ) → 𝟘 ≤ r →
+    let h = y - x in
+    let m = speed r y - speed r x in
+    let e = dist r y - dist r x - speed r x * h in
+    (𝟘 ≤ e) × (e ≤ ½ * h * h) × (m * m ≤ m * h)
+growth r x y r0 =
+    let l = projection r x _ r0 (range r y r0) in
+    let h = projection r y _ r0 (range r x r0) in
+    let m = speed r y - speed r x in
+    (lin (h & square m) (reify atom) unfold follows in tt,
+     lin (l & square (y - x - m)) (reify atom) unfold follows in tt,
+     lin (h & l) (reify atom) unfold follows in tt)
+
+increment : (r x y : ℝ) → 𝟘 ≤ r → x ≤ y →
+    (speed r x ≤ speed r y) × (speed r y - speed r x ≤ y - x)
+increment r x y r0 order =
+    let m = speed r y - speed r x in
+    let h = ½ * (y - x) in
+    let h0 : 𝟘 ≤ h = lin order (reify atom) unfold follows in tt in
+    let g = (growth r x y r0).2 in
+    (lin (≤_of_squares ℝ_algebra (h - m) h h0 (lin g (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt,
+     lin (≤_of_squares ℝ_algebra (m - h) h h0 (lin g (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+-- Start the first ramp after the wait and subtract the second to brake.
+schedule : (d v a active t : ℝ) → 𝟘 ≤ a → Profile d v a active → active ≤ t → Moves d v a t
+schedule d v a active t a0 (r, r0, time, peak, area) fit =
+    let b = t - active in
+    let c = t - r in
+    let x : ℝ → ℝ = λ z. a * (dist r (z - b) - dist r (z - c)) in
+    let u : ℝ → ℝ = λ z. a * (speed r (z - b) - speed r (z - c)) in
+    let b0 = low r (𝟘 - b) r0 (lin fit (reify atom) unfold follows in tt) in
+    let c0 = low r (𝟘 - c) r0 (lin (time & r0 & fit) (reify atom) unfold follows in tt) in
+    let bt = high r (t - b) (lin (time & r0) (reify atom) unfold follows in tt) in
+    let ct = high r (t - c) (lin r0 (reify atom) unfold follows in tt) in
+    (x, u, lin (fit & time & r0) (reify atom) unfold follows in tt,
+     rw (b0, c0, bt, ct) (to_≡ (lin (of_≡ area) (reify atom) unfold follows in tt)),
+     rw (b0, c0) (to_≡ (lin r0 (reify atom) unfold follows in tt)),
+     rw (bt, ct) (to_≡ (lin r0 (reify atom) unfold follows in tt)),
+     λ p q _ order _.
+        let rise = growth r (p - b) (q - b) r0 in
+        let brake = growth r (p - c) (q - c) r0 in
+        let reverse-rise = growth r (q - b) (p - b) r0 in
+        let reverse-brake = growth r (q - c) (p - c) r0 in
+        let du = increment r (p - b) (q - b) r0 (lin order (reify atom) unfold follows in tt) in
+        let dv = increment r (p - c) (q - c) r0 (lin order (reify atom) unfold follows in tt) in
+        let up = range r (p - b) r0 in
+        let vp = range r (p - c) r0 in
+        let uq = range r (q - b) r0 in
+        (lin (reverse-rise.0 ✕ a0 & brake.0 ✕ a0 & uq.1 ✕ a0 ✕ order & vp.0 ✕ a0 ✕ order & peak ✕ order)
+            (reify atom) unfold follows in tt,
+         lin (rise.1 ✕ a0 & brake.0 ✕ a0) (reify atom) unfold follows in tt,
+         lin (reverse-rise.0 ✕ a0 & reverse-brake.1 ✕ a0) (reify atom) unfold follows in tt,
+         lin (rise.0 ✕ a0 & brake.1 ✕ a0) (reify atom) unfold follows in tt,
+         lin (up.1 ✕ a0 & vp.0 ✕ a0 & peak) (reify atom) unfold follows in tt,
+         lin (up.0 ✕ a0 & vp.1 ✕ a0 & peak) (reify atom) unfold follows in tt,
+         lin (du.1 ✕ a0 & dv.0 ✕ a0) (reify atom) unfold follows in tt,
+         lin (dv.1 ✕ a0 & du.0 ✕ a0) (reify atom) unfold follows in tt))
+
+pub fastest_isLeast : (d v a best : ℝ) → 𝟘 < v → 𝟘 < a → Exact d v a best → IsLeast d v a best
+fastest_isLeast d v a best vp ap exact =
+    let profile = attained d v a best exact in
+    let path = schedule d v a best in
+    (path best (total _ _ ap) profile (≤_refl best),
+        λ t m. least d v a best t vp ap exact (motion-cuts d v a t m),
+        λ t. path t (total _ _ ap) profile)
+
+pub exists_moves_iff : (d v a best t r c : ℝ) → 𝟘 < v → 𝟘 < a → Exact d v a best
+    → Ramp v a t r → a * r * (t - r) ≡ c → Feasible d v a best t c
+exists_moves_iff d v a best t r c vp ap exact (r0, time, peak, shape) cap =
+    let optimal = fastest_isLeast d v a best vp ap exact in
+    let a0 = total _ _ ap in
+    (optimal, λ fit.
+        let bound = (motion-cuts d v a t (optimal.2 t fit)).1 r r0 time in
+        elim shape [
+          | inl half ↦ lin (bound & of_≡ cap & multiple (v - a * r) (of_≡ half))
+              (reify atom) unfold follows in tt
+          | inr full ↦ lin (bound & of_≡ cap & multiple (t - r - r) (of_≡ full))
+              (reify atom) unfold follows in tt
+        ],
+      λ fits. least d v a best t vp ap exact (profile-cuts d v a t r a0 r0 time peak
+          (lin (fits & of_≡ cap) (reify atom) unfold follows in tt)))

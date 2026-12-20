@@ -2,6 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod FastGoals ⦃this_target : ThisTarget⦄ where
 
 from Rattle.position.crate.needs use
+    motion-fastest-returns-then-d-eq0-clause-optimal-goal,
+    motion-fastest-returns-then-d-lt-clause-optimal-goal,
+    motion-fastest-returns-then-travel-tau-clause-optimal-goal,
+    motion-fastest-returns-clause-optimal-goal,
     motion-fastest-not_nan_div-half-goal,
     motion-fastest-not_nan_add-t-goal,
     motion-fastest-not_nan_add-t-then-travel-tau-goal,
@@ -21,10 +25,12 @@ from Rattle.position.crate.needs use
     motion-fastest-returns-clause-reaches-goal,
     motion-fastest-returns-clause-zero_distance-goal
 from Rattle.position.crate.proofs.Arithmetic use Bound, finite-number, distance, limit, lt-true, lt-false, le-true, le-false,
-    not-zero, t-hi-val, zero-val
+    eq-zero, not-zero, t-hi-val, zero-val
 from Rattle.position.crate.proofs.Profiles use cruise, cutoff, cutoff-val, stationary, speed-quotient, tau-round, tolerance
 from Rattle.position.crate.proofs.Fast use tiny-quotient, tiny-time, triangle, triangle-time, triangle-profile,
     trapezoid-time, trapezoid-profile, triangle-ramp, twice, Triangle
+from Rattle.position.crate.proofs.Estimates use zero-estimate, tiny-estimate, triangle-estimate, trapezoid-estimate
+from Rattle.position.crate.proofs.Optimum use optimal
 from Rattle.position.specs use Inputs, Limits, Timing, Reaches, zero
 from RattleFloats.Ieee use Float, eq, lt
 from RattleFloats.Value use IsFinite, val
@@ -242,3 +248,47 @@ motion-fastest-returns-clause-zero_distance h =
     let a = h.args in
     let nonzero = not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
     ((λ z. absurd (nonzero z)), λ z. absurd (nonzero z))
+
+pub motion-fastest-returns-then-d-eq0-clause-optimal {𝓁} : motion-fastest-returns-then-d-eq0-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-d-eq0-clause-optimal h =
+    let a = h.args in
+    let eq = eq-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
+    optimal _ _ _ _ h.requires (zero-estimate a.d a.v a.a h.requires eq)
+
+pub motion-fastest-returns-then-d-lt-clause-optimal {𝓁} : motion-fastest-returns-then-d-lt-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-d-lt-clause-optimal h =
+    let a = h.args in
+    let D = distance a.d h.requires.0 in
+    let nz = not-zero a.d D.0 h.if-d-eq0.is in
+    let small = lt-true a.d cutoff D.0 tt h.if-d-lt.is in
+    let e = tiny-estimate a.d a.v a.a h.requires h.ranges.d.0 nz small in
+    rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value)
+      (optimal _ _ _ _ h.requires e)
+
+pub motion-fastest-returns-then-travel-tau-clause-optimal {𝓁} : motion-fastest-returns-then-travel-tau-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-optimal h =
+    let a = h.args in
+    let I = h.requires in
+    let D = distance a.d I.0 in
+    let V = limit a.v I.1 in
+    let X = speed-quotient a.d a.v D V in
+    let R = tau-round a.v a.a V (limit a.a I.2) in
+    let order : val (cruise a.d a.v) ≤ val (cruise a.v a.a) =
+      rw (← h.travel.is, ← h.tau.is) (le-true h.travel.result h.tau.result
+        (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is) in
+    let e = triangle-estimate a.d a.v a.a I (large-input a.d D h.if-d-lt.is) order in
+    rw (h.t.is, h.sqrt-r.ensures.value, h.triangle_size.is) (optimal _ _ _ _ I e)
+
+pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
+motion-fastest-returns-clause-optimal h =
+    let a = h.args in
+    let I = h.requires in
+    let D = distance a.d I.0 in
+    let V = limit a.v I.1 in
+    let X = speed-quotient a.d a.v D V in
+    let R = tau-round a.v a.a V (limit a.a I.2) in
+    let order : val (cruise a.v a.a) ≤ val (cruise a.d a.v) =
+      let lt = le-false h.travel.result h.tau.result (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is in
+      rw (← h.tau.is, ← h.travel.is) (lin lt (reify atom) unfold follows in tt) in
+    let e = trapezoid-estimate a.d a.v a.a I (large-input a.d D h.if-d-lt.is) order in
+    rw (h.t.is, h.tau.is, h.travel.is) (optimal _ _ _ _ I e)

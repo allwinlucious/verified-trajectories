@@ -3,11 +3,13 @@ from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Value use IsFinite, fl, val
 from RattleFloats.Proofs.FloatOps use add_val
 from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Proofs.Exact use val_units, zero_or_step
+from RattleTriples.Tests use T
 from RattleFloats.Proofs.ErrorFree use Good, twice_exact, sqrt-fits, div-fits
 from Rattle.position.specs use Inputs, Finite, Timing, Limits, Reaches, zero
 from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, cancel, distance, limit,
     nonneg-range, quotient, quotient-bounds, relative, sum, t-hi-val
-from Rattle.position.crate.proofs.Algebra use rel-chain, rel-scale, rel-times, square-increasing
+from Rattle.position.crate.proofs.Algebra use rel-chain, rel-scale, rel-times, square-increasing, square-mono
 from Rattle.position.crate.proofs.Profiles use cruise, limit_lo, limit_hi, margin, reaches, speed-quotient,
     speed-quotient-rel, stationary, tau-bounds, tau-round, tau-rel
 from Rattle.position.crate.proofs.Roots use radical, sqrt-normal, sqrt-small
@@ -32,9 +34,16 @@ triangle-ramp d a = radical (cruise d a)
 abbrev pub cruise-time : Float → Float → Float → Float
 cruise-time d v a = F.add binary64 (cruise d v) (cruise v a)
 
-pub tiny-quotient : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi
-    → Round (tiny-half d a) (val (radical d) / val (radical a))
-tiny-quotient d a D A =
+record Tiny (d a : Float) : Type 0 where
+    denominator : 𝟘 < val (radical a)
+    square : Rel (nat 9 * ε) (val a) (val (radical a) * val (radical a))
+    nonnegative : 𝟘 ≤ val (radical d) / val (radical a)
+    rounded : Round (tiny-half d a) (val (radical d) / val (radical a))
+    time : Bound (twice (tiny-half d a)) 𝟘 (nat 100000)
+    doubled : val (twice (tiny-half d a)) ≡ nat 2 * val (tiny-half d a)
+
+tiny : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi → Tiny d a
+tiny d a D A =
     let x = val (radical d) in
     let y = val (radical a) in
     let X = sqrt-small d D in
@@ -43,37 +52,82 @@ tiny-quotient d a D A =
     let yl : 1 // 10000 ≤ y = elim (≤_dec (1 // 10000) y) [
       | inl yes_bound ↦ yes_bound
       | inr high ↦
-          let ys = Rattle.position.crate.proofs.Algebra.square-mono y (1 // 10000) Y.1
+          let ys = square-mono y (1 // 10000) Y.1
               (lin high (reify atom) unfold follows in tt) in
           absurd (lin (ys & Y.2.0 & A.1) (reify atom) unfold follows in tt)
     ] in
     let y0 : 𝟘 < y = lin yl (reify atom) unfold follows in tt in
     let q = quotient-bounds x y 𝟘 (nat 20000) y0
         (lin X.1 (reify atom) unfold follows in tt) (lin (yl & X.2) (reify atom) unfold follows in tt) in
-    quotient _ _ X.0 Y.0 y0 q.0 (lin q.1 (reify atom) unfold follows in tt)
+    let h = quotient _ _ X.0 Y.0 y0 q.0 (lin q.1 (reify atom) unfold follows in tt) in
+    let r = tiny-half d a in
+    let lo : 𝟘 ≤ val r + val r = lin h.1 (reify atom) unfold follows in tt in
+    let t = twice_exact r (h.0, div-fits binary64 (radical d) (radical a))
+        (rw (O.abs_of_nonneg ℚ_algebra _ lo) (lin (q.1 & h.3) (reify atom) unfold follows in tt)) in
+    record {
+      denominator = y0;
+      square = Y.2;
+      nonnegative = q.0;
+      rounded = h;
+      time = (t.0.0, lin (t.1 & lo) (reify atom) unfold follows in tt,
+          lin (t.1 & q.1 & h.3) (reify atom) unfold follows in tt);
+      doubled = lin t.1 (reify atom) unfold follows in tt;
+    }
+
+pub tiny-quotient : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi
+    → Round (tiny-half d a) (val (radical d) / val (radical a))
+tiny-quotient d a D A = (tiny d a D A).rounded
 
 pub tiny-time : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi
     → Bound (twice (tiny-half d a)) 𝟘 (nat 100000)
-tiny-time d a D A =
-    let h = tiny-quotient d a D A in
-    let y = val (radical a) in
-    let x = val (radical d) in
+tiny-time d a D A = (tiny d a D A).time
+
+-- Compare the squared quotient before rounding by clearing the positive denominators.
+ratio-square : (x y d a : ℚ) → 𝟘 ≤ d → 𝟘 < a → 𝟘 < y → 𝟘 ≤ x / y
+    → Rel (nat 9 * ε) d (x * x) → Rel (nat 9 * ε) a (y * y)
+    → Rel (nat 19 * ε) (d / a) (x / y * (x / y))
+ratio-square x y d a d0 a0 y0 q0 X Y =
     let q = x / y in
-    let X = sqrt-small d D in
-    let Y = sqrt-normal a (A.0, lin A.1 (reify atom) unfold follows in tt,
-        lin A.2 (reify atom) unfold follows in tt) in
-    let yl : 1 // 10000 ≤ y = elim (≤_dec (1 // 10000) y) [
-      | inl yes_bound ↦ yes_bound
-      | inr high ↦
-          let ys = Rattle.position.crate.proofs.Algebra.square-mono y (1 // 10000) Y.1
-              (lin high (reify atom) unfold follows in tt) in
-          absurd (lin (ys & Y.2.0 & A.1) (reify atom) unfold follows in tt)
+    let ratio = cancel x y y0 in
+    let exact = cancel d a a0 in
+    let square : q * q * (y * y) ≡ x * x =
+      lin (multiple (q * y + x) ratio) (reify atom) unfold follows in tt in
+    let qq : 𝟘 ≤ q * q = lin (q0 ✕ q0) (reify atom) unfold follows in tt in
+    (O.mul_cancel ℚ_algebra _ _ a a0
+      (lin (Y.1 ✕ qq & square & X.0 & d0 & exact) (reify atom) unfold follows in tt),
+     O.mul_cancel ℚ_algebra _ _ a a0
+      (lin (Y.0 ✕ qq & square & X.1 & d0 & exact) (reify atom) unfold follows in tt))
+
+pub tiny-tight : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi
+    → T (F.fits binary64 d) → ¬ (val d ≡ 𝟘)
+    → Rel (nat 28 * ε) (val d / val a)
+      (val (twice (tiny-half d a)) * val (twice (tiny-half d a)) * (1 // 4))
+tiny-tight d a D A fit nz =
+    let low : 1 // (2 ^ 1074) ≤ val d =
+      elim (zero_or_step binary64 0 _ (val_units binary64 d fit D.0)) [
+        | inl z ↦ absurd (nz z)
+        | inr h ↦ lin (h & O.abs_of_nonneg ℚ_algebra _ D.1) (reify atom) unfold follows in tt
+      ] in
+    let X = sqrt-normal d (D.0, low, lin D.2 (reify atom) unfold follows in tt) in
+    let p = tiny d a D A in
+    let q = val (radical d) / val (radical a) in
+    let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+    let sq = ratio-square _ _ _ _ D.1 a0 p.denominator p.nonnegative X.2 p.square in
+    let lower = (quotient-bounds (val d) (val a) (1 // (2 ^ 1100)) (nat 2000000) a0
+        (lin (low & A.2) (reify atom) unfold follows in tt)
+        (lin (D.2 & A.1) (reify atom) unfold follows in tt)).0 in
+    let qlo : 1 // (2 ^ 800) ≤ q = elim (≤_dec (1 // (2 ^ 800)) q) [
+      | inl enough ↦ enough
+      | inr small ↦
+        let ub = square-mono q (1 // (2 ^ 800)) p.nonnegative (lin small (reify atom) unfold follows in tt) in
+        absurd (lin (ub & sq.0 & lower) (reify atom) unfold follows in tt)
     ] in
-    let cap = (quotient-bounds x y 𝟘 (nat 20000) (lin yl (reify atom) unfold follows in tt)
-        (lin X.1 (reify atom) unfold follows in tt) (lin (yl & X.2) (reify atom) unfold follows in tt)).1 in
-    let ti = sum _ _ h.0 h.0 (lin h.1 (reify atom) unfold follows in tt)
-          (lin (h.3 & cap) (reify atom) unfold follows in tt) in
-    (ti.0, ti.1, lin (ti.3 & cap & h.3) (reify atom) unfold follows in tt)
+    let half = relative _ _ p.rounded qlo in
+    let squared = rel-times (ε + ε) (ε + ε) (nat 5 * ε) q q _ _
+        (unfold computes in (tt, tt, tt, tt, tt)) p.nonnegative p.nonnegative half half in
+    let error = rel-chain (nat 19 * ε) (nat 5 * ε) (nat 28 * ε) _ _ _
+        (unfold computes in (tt, tt, tt, tt, tt)) (lin lower (reify atom) unfold follows in tt) sq squared in
+    rw p.doubled (lin error.0 (reify atom) unfold follows in tt, lin error.1 (reify atom) unfold follows in tt)
 
 pub distance-ratio : (d y : Float) → Bound d 𝟘 (nat 2000) → Bound y limit_lo limit_hi
     → 1 // (2 ^ 68) ≤ val d

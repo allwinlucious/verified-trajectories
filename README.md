@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-20 | **The position binary proves its optimality too.** `Position1D.fastest_isLeast` and `exists_moves_iff` are carried into AnTT inside `rattle/position/`: the duration `fastest` returns is the least over every real motion within the limits, within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats, and `with_duration` succeeds exactly when a motion exists. Halving the tolerance makes the build fail. Output unchanged on all 40,126 cases. |
 | 2026-12-20 | **The first binary that proves it is time-optimal.** The Lean theorem for velocity control is now carried into AnTT inside `rattle/velocity/`: the binary's own proofs show that the duration `fastest` returns is the least over every real velocity path within the limits, and within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of that optimum in floats, and that `with_duration` succeeds at any duration at or above it. A reviewer checked that the build fails when the bound is made one bit too strong. The output is unchanged (byte-identical on all 81,079 cases). The other crates follow. |
 | 2026-12-20 | **P6c: jerk-limited position control between moving states.** `PositionJerkState1D` proves the minimum time from any `(p0, v0, 0)` to any `(pf, vf, 0)` under velocity, acceleration and jerk limits, including moves that leave the wrong way first or overshoot and return: the least root of the displacement envelope, or the cruise time. Against Ruckig on 20,046 moves: 0 unexpected differences, worst relative error 9.4·10⁻¹⁵ outside four cases explained in the [spec](spec/position-jerk-state-1dof.md). Nonzero start and end accelerations come next. |
 | 2026-12-20 | **Speed (R5).** With I/O taken out of the timing on both sides, the five verified solvers take 4.3–31 ns per call on an AMD Ryzen 7 9850X3D, against 29–143 ns for a release-built Ruckig (`-O3 -DNDEBUG`): 2.4–7× faster. Each verified binary solves one problem class in closed form while Ruckig's `calculate` is a general solver, so this is per problem class ([benchmark](docs/benchmark.md)). |
@@ -102,7 +103,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 flowchart LR
     S["spec/<br/>what must be true"] --> L["Lean 4 + Mathlib<br/>time-optimal over ℝ"]
     S --> R["Rattle code + proofs<br/>written from the spec only"]
-    L -. "carried into AnTT (velocity done, the rest next)" .-> R
+    L -. "carried into AnTT (velocity, position; the rest next)" .-> R
     R --> B["x86-64 binary<br/>proved to meet the spec"]
     S --> T["tests/<br/>every guarantee, exact arithmetic"]
     O["Ruckig<br/>public API, pinned commit"] --> T
@@ -381,8 +382,8 @@ On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`r
 - **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and Linux.
   Rattle is a research preview with known holes; see its
   [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
-- For velocity control the Lean theorem is carried into Rattle's logic (AnTT), so the binary itself proves it is
-  time-optimal; the spec says how AnTT's model of motion covers Lean's. For the other phases, until they are carried
+- For velocity and position control the Lean theorems are carried into Rattle's logic (AnTT), so the binaries
+  themselves prove they are time-optimal; the spec says how AnTT's model of motion covers Lean's. For the other phases, until they are carried
   over too, the link is by reading: the two statements have to say the same thing.
 
 ## About
