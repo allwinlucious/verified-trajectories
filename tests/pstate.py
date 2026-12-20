@@ -193,7 +193,7 @@ def check_ruckig(cases_path, results_path, strict):
         if not line.startswith("#") and line.strip():
             i, _, D, v0, vf, v_max, a_max = line.split()[:7]
             cs[i] = tuple(map(float, (D, v0, vf, v_max, a_max)))
-    n = skipped = fails = 0
+    n = skipped = fails = outside_band = 0
     shapes = Counter()
     known = Counter()
     worst = (0.0, None)
@@ -201,7 +201,7 @@ def check_ruckig(cases_path, results_path, strict):
         if not line.strip():
             continue
         i, result, t, v_end, p_end = line.split()
-        D, v0, vf, v_max, a_max = cs[i]
+        D, v0, vf, v_max, a_max = cs.pop(i)
         ts, shape = t_star_with_shape(D, v0, vf, v_max, a_max)
         if float(ts) > RUCKIG_RANGE:
             skipped += 1
@@ -211,7 +211,10 @@ def check_ruckig(cases_path, results_path, strict):
         t_dec = Decimal(t)
         t_f = float(t)
         dr = d_ramp(v0, vf, a_max)
-        near_ramp = abs(Decimal(D) - dr) <= Decimal("1e-12") * max(Decimal(1), abs(dr))
+        delta = Decimal(D) - dr
+        near_ramp = abs(delta) <= Decimal("1e-12") * max(Decimal(1), abs(dr))
+        if not near_ramp:
+            outside_band += 1
         ok_res = int(result) >= 0
         ok_end = (
             abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
@@ -231,10 +234,14 @@ def check_ruckig(cases_path, results_path, strict):
             t_min_tol = Decimal("1e-12") * max(Decimal(1), t_min)
             if abs(t_dec - t_min) <= t_min_tol:
                 if v0 * vf > 0:
-                    known["discontinuity_tol_at_d_ramp"] += 1
-                else:
+                    if delta * Decimal(v0) < 0:
+                        known["discontinuity_tol_at_d_ramp"] += 1
+                    else:
+                        known["continuous_subnormal_at_d_ramp"] += 1
+                    continue
+                elif v0 * vf == 0:
                     known["sqrt_singularity_tol_at_d_ramp"] += 1
-                continue
+                    continue
 
         if math.isfinite(ulps) and ulps > worst[0]:
             worst = (ulps, i)
@@ -246,12 +253,17 @@ def check_ruckig(cases_path, results_path, strict):
                     f"({ulps:.3g} ulp) D={D} v0={v0} vf={vf} v_max={v_max} a_max={a_max} "
                     f"p_end={p_end} v_end={v_end}"
                 )
-    print(f"{n} position-state cases checked ({skipped} beyond Ruckig's 7e3 s range), {fails} unexpected diffs.")
+    print(
+        f"{n} position-state cases checked ({outside_band} outside D ≈ D_ramp band, "
+        f"{skipped} beyond Ruckig's 7e3 s range), {fails} unexpected diffs."
+    )
     print("Shapes:", dict(sorted(shapes.items())))
     if known:
         print("Known differences at D ≈ D_ramp:", dict(sorted(known.items())))
     print(f"Worst distance from T* (excluding known D ≈ D_ramp differences): {worst[0]:.3g} ulp (case {worst[1]}).")
-    sys.exit(1 if strict and fails else 0)
+    if cs:
+        print(f"{len(cs)} cases have no result.")
+    sys.exit(1 if strict and (fails or cs) else 0)
 
 
 def feasible_cases(n=500, seed=2):
@@ -308,7 +320,7 @@ def check_feasible(cases_path, results_path, strict):
         if not line.strip():
             continue
         i, result, t, v_end, p_end = line.split()
-        D, v0, vf, v_max, a_max, md = cs[i]
+        D, v0, vf, v_max, a_max, md = cs.pop(i)
         ts = t_star(D, v0, vf, v_max, a_max)
         blk = blocked_interval(D, v0, vf, v_max, a_max)
         md_d = Decimal(md)
@@ -318,12 +330,21 @@ def check_feasible(cases_path, results_path, strict):
         n += 1
         rel = float(abs(Decimal(t) - expected) / max(expected, Decimal("1e-30")))
         worst = max(worst, rel)
-        if int(result) < 0 or rel > 1e-10:
+        ok_end = (
+            abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
+            and abs(float(v_end) - vf) <= 1e-8 * max(1.0, v_max)
+        )
+        if int(result) < 0 or not ok_end or rel > 1e-10:
             fails += 1
             if fails <= 10:
-                print(f"feas differs: {i} res={result} ruckig={t} expected={float(expected):.17g} rel={rel:.2e}")
+                print(
+                    f"feas differs: {i} res={result} ruckig={t} expected={float(expected):.17g} "
+                    f"rel={rel:.2e} p_end={p_end} v_end={v_end}"
+                )
     print(f"{n} prescribed-duration cases checked against blocked-interval formula, {fails} differ (worst rel {worst:.2e}).")
-    sys.exit(1 if strict and fails else 0)
+    if cs:
+        print(f"{len(cs)} cases have no result.")
+    sys.exit(1 if strict and (fails or cs) else 0)
 
 
 def self_test():
