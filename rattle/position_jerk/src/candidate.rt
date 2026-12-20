@@ -1,0 +1,31 @@
+#![dialect(Rust)]
+
+/// The rounded closed forms for the three bounds on the ramp, followed by
+/// the hold and cruise times if either cap is active.
+#[total]
+pub fn times(distance: f64, v_max: f64, a_max: f64, j_max: f64) -> (f64, f64, f64) {
+    let r_acc = a_max / j_max;
+    let r_vel = (v_max / j_max).sqrt();
+
+    // Scale before division to preserve relative accuracy for subnormal D.
+    let up = f64::from_bits(0x6570_0000_0000_0000); // 2^600
+    let down = f64::from_bits(0x3370_0000_0000_0000); // 2^-200
+    let r_dist = (distance * up / (2.0 * j_max)).cbrt_nearest() * down;
+    if r_dist <= r_acc && r_dist <= r_vel {
+        return (r_dist, 0.0, 0.0);
+    }
+    if r_vel <= r_acc {
+        return (r_vel, 0.0, (distance / v_max - 2.0 * r_vel).max(0.0));
+    }
+
+    // With the acceleration cap active, s = r + h solves s(s+r) = D/a.
+    // The rationalized root avoids cancellation.
+    let q = distance / a_max;
+    let s_dist = (2.0 * q) / (r_acc + (r_acc * r_acc + 4.0 * q).sqrt());
+    let s_cap = v_max / a_max;
+    if s_dist <= s_cap {
+        (r_acc, (s_dist - r_acc).max(0.0), 0.0)
+    } else {
+        (r_acc, (s_cap - r_acc).max(0.0), (distance / v_max - (r_acc + s_cap)).max(0.0))
+    }
+}

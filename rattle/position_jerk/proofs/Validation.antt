@@ -1,0 +1,300 @@
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, le
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T, val_mono
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from Rattle.position_jerk.crate.proofs.Arithmetic use
+    Bound, Close, Nonnegative, bounded, epsilon, product, rounded-error, sub, sum, tiny
+from Rattle.position_jerk.crate.proofs.Enclosure use
+    add-errors, budget, cap, carry, compose, exact, mul-errors, product-pad, widen
+from Rattle.position_jerk.specs use
+    Between, Distance, Inputs, Times, Valid, Velocity, checked_error, checked_time, distance_hi,
+    limit_hi, limit_lo, padding, time_hi, zero
+from RattleTriples.Tests use T
+from Prim.Native.Nat use ◌^◌
+use Prim.Native.Nat as N
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use false, false≢true, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub distance_bound : ℚ
+distance_bound = nat 2000
+
+abbrev pub limit_bound : ℚ
+limit_bound = nat 1000000
+
+abbrev pub duration_bound : ℚ
+duration_bound = nat (10 ^ 13)
+
+abbrev pub min_limit : ℚ
+min_limit = 999999 // (10 ^ 12)
+
+pub distance-input : (d : Float) → Between zero distance_hi d → Nonnegative d distance_bound
+unfolding val ◌//◌
+
+distance-input d h = bounded zero distance_hi d tt tt h
+
+pub limit-input : (a : Float) → Between limit_lo limit_hi a
+    → Nonnegative a limit_bound × (min_limit ≤ val a)
+unfolding val ◌//◌
+
+limit-input a h =
+    let b : Bound a (4722366482869645 // (2 ^ 72)) limit_bound =
+        bounded limit_lo limit_hi a tt tt h in
+    ((b.0, ≤_trans _ _ _ (unfold computes in tt) b.1, b.2),
+     ≤_trans _ _ _ (unfold computes in tt) b.1)
+
+pub time-input : (r : Float) → Between zero time_hi r → Nonnegative r duration_bound
+unfolding val ◌//◌
+
+time-input r h = bounded zero time_hi r tt tt h
+
+pub positive-case : (d : Float) → IsFinite d → F.eq d zero ≡ false → ¬ (val d ≡ 𝟘)
+unfolding val ◌//◌
+
+positive-case d fd test e =
+    let yes = true_of_T _ ((eq_iff d zero fd tt).1 e) in
+    absurd (false≢true (sym test ∙ yes))
+
+abbrev pub p-a : Float → Float → Float
+p-a j r = F.mul binary64 j r
+
+abbrev pub span : Float → Float → Float
+span r h = F.add binary64 r h
+
+abbrev pub rise : Float → Float → Float
+rise r h = F.add binary64 r (span r h)
+
+abbrev pub elapsed : Float → Float → Float → Float
+elapsed r h c = F.add binary64 (rise r h) c
+
+abbrev pub p-v : Float → Float → Float → Float
+p-v j r h = F.mul binary64 (p-a j r) (span r h)
+
+abbrev pub end : Float → Float → Float → Float → Float
+end j r h c = F.mul binary64 (p-v j r h) (elapsed r h c)
+
+abbrev pub duration : Float → Float → Float → Float
+duration r h c = F.add binary64 (rise r h) (elapsed r h c)
+
+abbrev pub padded : Float → Float
+padded x = F.mul binary64 x padding
+
+abbrev pub residual : Float → Float → Float
+residual x d = F.with_sign false (F.sub binary64 x d)
+
+pub rounded-limit : (x p l : Float) (q e t : ℚ)
+    → IsFinite x → Nonnegative l limit_bound → min_limit ≤ val l
+    → p ≡ padded l → T (le x p) → Close (val x) q e t
+    → e ≤ 1 // (10 ^ 14) → t ≤ 1 // (10 ^ 100) → 𝟘 ≤ q
+    → q ≤ (1000000000001 // (10 ^ 12)) * val l
+unfolding val
+
+rounded-limit x p l q e t fx hl lo pe test close er tr nn =
+    let pad : Nonnegative padding (nat 2) =
+        (tt, unfold computes in tt, unfold computes in tt) in
+    let hp = product l padding limit_bound (nat 2) (nat 3000000) hl pad
+                  (unfold computes in tt) (unfold computes in tt) in
+    let upper = val_mono x (padded l) fx hp.0.0 (true_of_T _ (rw pe at test)) in
+    let slack = widen (val x) q e t (1 // (10 ^ 14)) (1 // (10 ^ 100)) nn er tr close in
+    let pad_hi : val padding ≤ 10000000000006 // (10 ^ 13) = unfold computes in tt in
+    let pad_err = pad_hi ✕ hl.1 in
+    let eps_nn : 𝟘 ≤ epsilon = unfold computes in tt in
+    let pad_product : val l * val padding ≤ (10000000000006 // (10 ^ 13)) * val l =
+        lin pad_err (reify atom) unfold follows in tt in
+    let scaled = pad_product ✕ eps_nn in
+
+
+    let pre : (𝟙 - 1 // (10 ^ 14)) * q ≤ (10000000000007 // (10 ^ 13)) * val l
+        = lin (upper & hp.1.1 & slack.0 & pad_err & scaled & lo)
+            (reify atom) unfold follows in tt in
+    lin (pre & hl.1) (reify atom) unfold follows in tt
+
+abbrev measured_error : ℚ
+measured_error = 1 // (10 ^ 14)
+
+abbrev measured_tiny : ℚ
+measured_tiny = 1 // (10 ^ 100)
+
+pub record Measures (j r h c : Float) : Type 0 where
+    pub a-bounds : Nonnegative (p-a j r) (nat (10 ^ 20))
+    pub a-error : Close (val (p-a j r)) (val j * val r) epsilon tiny
+    pub v-bounds : Nonnegative (p-v j r h) (nat (10 ^ 34))
+    pub v-error : Close (val (p-v j r h)) (Velocity (val r) (val h) (val j)) measured_error measured_tiny
+    pub rise-bounds : Nonnegative (rise r h) (nat 50000000000000)
+
+    pub elapsed-bounds : Nonnegative (elapsed r h c) (nat 70000000000000)
+    pub end-bounds : Nonnegative (end j r h c) (nat (10 ^ 48))
+    pub end-error : Close (val (end j r h c)) (Distance (val r) (val h) (val c) (val j)) measured_error measured_tiny
+    pub time-bounds : Nonnegative (duration r h c) (nat 200000000000000)
+    pub time-error : Close (val (duration r h c))
+        (nat 4 * val r + nat 2 * val h + val c) measured_error measured_tiny
+
+pub measurements : (j r h c : Float) → Nonnegative j limit_bound → Times r h c → Measures j r h c
+measurements j r h c jb ht =
+    let mr = time-input r ht.0 in
+    let mh = time-input h ht.1 in
+    let mc = time-input c ht.2 in
+    let ja = val j in
+    let rr = val r in
+    let hh = val h in
+    let cc = val c in
+    let qA = ja * rr in
+    let qS = rr + hh in
+    let qR = rr + qS in
+    let qE = qR + cc in
+    let qW = qA * qS in
+    let qX = qW * qE in
+    let qT = qR + qE in
+    let an : 𝟘 ≤ qA = lin (jb.1 ✕ mr.1) (reify atom) unfold follows in tt in
+    let sn : 𝟘 ≤ qS = lin (mr.1 & mh.1) (reify atom) unfold follows in tt in
+    let rn : 𝟘 ≤ qR = lin (mr.1 & sn) (reify atom) unfold follows in tt in
+    let en : 𝟘 ≤ qE = lin (rn & mc.1) (reify atom) unfold follows in tt in
+    let wn : 𝟘 ≤ qW = lin (an ✕ sn) (reify atom) unfold follows in tt in
+    let xn : 𝟘 ≤ qX = lin (wn ✕ en) (reify atom) unfold follows in tt in
+    let tn : 𝟘 ≤ qT = lin (rn & en) (reify atom) unfold follows in tt in
+    let ec : 𝟘 ≤ epsilon = unfold computes in tt in
+    let tc : 𝟘 ≤ tiny = unfold computes in tt in
+    let nonneg_bound : 𝟘 ≤ limit_bound = unfold computes in tt in
+    let a_cap : qA ≤ cap = lin (jb.2 ✕ mr.1 & mr.2 ✕ nonneg_bound) (reify atom) unfold follows in tt in
+    let a = product j r limit_bound duration_bound (nat (10 ^ 20)) jb mr
+        (unfold computes in tt) (unfold computes in tt) in
+    let s = sum r h duration_bound duration_bound (nat 30000000000000) mr mh
+        (unfold computes in tt) (unfold computes in tt) in
+    let ru = sum r (span r h) duration_bound (nat 30000000000000) (nat 50000000000000) mr s.0
+        (unfold computes in tt) (unfold computes in tt) in
+    let el = sum (rise r h) c (nat 50000000000000) duration_bound (nat 70000000000000) ru.0 mc
+        (unfold computes in tt) (unfold computes in tt) in
+    let w = product (p-a j r) (span r h) (nat (10 ^ 20)) (nat 30000000000000) (nat (10 ^ 34))
+        a.0 s.0 (unfold computes in tt) (unfold computes in tt) in
+    let end_value = product (p-v j r h) (elapsed r h c) (nat (10 ^ 34)) (nat 70000000000000) (nat (10 ^ 48))
+        w.0 el.0 (unfold computes in tt) (unfold computes in tt) in
+    let tm = sum (rise r h) (elapsed r h c) (nat 50000000000000) (nat 70000000000000) (nat 200000000000000)
+        ru.0 el.0 (unfold computes in tt) (unfold computes in tt) in
+    let erA = val (p-a j r) in
+    let erS = val (span r h) in
+    let erR = val (rise r h) in
+    let erE = val (elapsed r h c) in
+    let erW = val (p-v j r h) in
+    let erX = val (end j r h c) in
+    let erT = val (duration r h c) in
+    let ep2 = budget epsilon epsilon in
+    let t2 = carry epsilon (𝟘 + tiny) in
+    let ep3 = budget epsilon ep2 in
+    let t3 = carry epsilon (t2 + 𝟘) in
+    let rr_exact = exact rr epsilon 𝟘 mr.1 ec (unfold computes in tt) in
+    let cc_exact = exact cc ep2 𝟘 mc.1 (unfold computes in tt) (unfold computes in tt) in
+    let pre_rise = add-errors rr erS rr qS epsilon 𝟘 tiny rr_exact s.1 in
+    let near_rise : Close erR qR ep2 t2 =
+        compose erR (rr + erS) qR epsilon (𝟘 + tiny) ru.1 pre_rise in
+    let pre_elapsed = add-errors erR cc qR cc ep2 t2 𝟘 near_rise cc_exact in
+    let near_elapsed : Close erE qE ep3 t3 =
+        compose erE (erR + cc) qE ep2 (t2 + 𝟘) el.1 pre_elapsed in
+    let span_cap : erS ≤ cap = lin s.0.2 (reify atom) unfold follows in tt in
+    let pre_velocity = mul-errors erA erS qA qS epsilon epsilon tiny tiny
+        ec tc tc an a_cap s.0.1 span_cap a.1 s.1 in
+    let velocity_pad = carry epsilon (product-pad epsilon tiny tiny) in
+    let near_velocity = compose erW (erA * erS) qW ep2 (product-pad epsilon tiny tiny) w.1 pre_velocity in
+    let limit_nonneg : 𝟘 ≤ limit_bound = unfold computes in tt in
+    let w_cap : qW ≤ cap =
+        let qA_bound : qA ≤ nat (10 ^ 19) = lin (jb.2 ✕ mr.1 & mr.2 ✕ limit_nonneg) (reify atom) unfold follows in tt in
+        let qS_bound : qS ≤ nat 20000000000000 = lin (mr.2 & mh.2) (reify atom) unfold follows in tt in
+        let a_bound_nn : 𝟘 ≤ nat (10 ^ 19) = unfold computes in tt in
+        lin (qA_bound ✕ sn & qS_bound ✕ a_bound_nn) (reify atom) unfold follows in tt in
+    let el_cap : erE ≤ cap = lin el.0.2 (reify atom) unfold follows in tt in
+    let pre_end = mul-errors erW erE qW qE ep3 ep3 velocity_pad t3
+        (unfold computes in tt) (unfold computes in tt) (unfold computes in tt)
+        wn w_cap el.0.1 el_cap near_velocity near_elapsed in
+    let near_end = compose erX (erW * erE) qX (budget ep3 ep3) (product-pad ep3 velocity_pad t3)
+        end_value.1 pre_end in
+    let rise_wide = widen erR qR ep2 t2 ep3 t3 rn (unfold computes in tt) (unfold computes in tt) near_rise in
+    let pre_time = add-errors erR erE qR qE ep3 t3 t3 rise_wide near_elapsed in
+    let near_time = compose erT (erR + erE) qT ep3 (t3 + t3) tm.1 pre_time in
+    let final_end = widen erX qX (budget epsilon (budget ep3 ep3))
+          (carry epsilon (product-pad ep3 velocity_pad t3)) measured_error measured_tiny xn
+          (unfold computes in tt) (unfold computes in tt) near_end in
+    let final_time = widen erT qT (budget epsilon ep3) (carry epsilon (t3 + t3))
+          measured_error measured_tiny tn (unfold computes in tt) (unfold computes in tt) near_time in
+    let distance_eq : qX ≡ Distance rr hh cc ja = ring (reify atom) (unfold alike in tt) in
+    let duration_eq : qT ≡ nat 4 * rr + nat 2 * hh + cc = ring (reify atom) (unfold alike in tt) in
+    record {
+        a-bounds = a.0; a-error = a.1;
+        v-bounds = w.0;
+        v-error = widen erW qW ep3 velocity_pad measured_error measured_tiny wn
+            (unfold computes in tt) (unfold computes in tt) near_velocity;
+        rise-bounds = ru.0; elapsed-bounds = el.0; end-bounds = end_value.0; end-error = rw distance_eq at final_end;
+        time-bounds = tm.0; time-error = rw duration_eq at final_time;
+    }
+
+pub endpoint-check : (x d : Float) → Nonnegative x (nat (10 ^ 48)) → Nonnegative d distance_bound
+    → T (le (residual x d) checked_error) → abs (val x - val d) ≤ 2 // (10 ^ 9)
+unfolding val
+endpoint-check x d hx hd test =
+    let q = val x - val d in
+    let dif = F.sub binary64 x d in
+    let h = sub x d (nat (10 ^ 48)) distance_bound hx hd (unfold computes in tt) in
+    let av = abs_val dif h.0 in
+    let hlim : val (residual x d) ≤ 4835703278458517 // (2 ^ 82) = val_mono (residual x d) checked_error av.0 tt (true_of_T _ test) in
+    let limit : abs (val dif) ≤ 11 // (10 ^ 10) =
+        lin (rw av.1 at hlim) (reify atom) unfold follows in tt in
+    let er = rounded-error dif q h in
+    let qhi : q ≤ 11 // (10 ^ 10) + (epsilon * abs q + tiny) =
+        lin (O.≤-abs ℚ_algebra (val dif) & er.0 & limit) (reify atom) unfold follows in tt in
+    let nhi : neg q ≤ 11 // (10 ^ 10) + (epsilon * abs q + tiny) =
+        lin (O.neg-≤-abs ℚ_algebra (val dif) & er.1 & limit) (reify atom) unfold follows in tt in
+    lin (O.abs-≤ ℚ_algebra q _ qhi nhi) (reify atom) unfold follows in tt
+
+pub certify : (d v a j r h c : Float)
+    → Inputs d v a j → F.eq d zero ≡ false → Times r h c
+    → T (le (p-a j r) (padded a)) → T (le (p-v j r h) (padded v))
+    → T (le (duration r h c) checked_time) → T (le (residual (end j r h c) d) checked_error)
+    → Valid d v a j (r, h, c, j)
+unfolding val
+certify d v a j r h c domain nonzero times pa pv dt dx =
+    let dd = distance-input d domain.0 in
+    let av = limit-input a domain.2 in
+    let vv = limit-input v domain.1 in
+    let jj = (limit-input j domain.3).0 in
+    let rr = time-input r times.0 in
+    let hh = time-input h times.1 in
+    let cc = time-input c times.2 in
+    let m = measurements j r h c jj times in
+    let qA = val j * val r in
+    let qS = val r + val h in
+    let qW = Velocity (val r) (val h) (val j) in
+    let qR = nat 2 * val r + val h in
+    let qX = Distance (val r) (val h) (val c) (val j) in
+    let an : 𝟘 ≤ qA = lin (jj.1 ✕ rr.1) (reify atom) unfold follows in tt in
+    let sn : 𝟘 ≤ qS = lin (rr.1 & hh.1) (reify atom) unfold follows in tt in
+    let wn : 𝟘 ≤ qW = lin (an ✕ sn) (reify atom) unfold follows in tt in
+    let rn : 𝟘 ≤ qR + val c = lin (rr.1 & hh.1 & cc.1) (reify atom) unfold follows in tt in
+    let xn : 𝟘 ≤ qX = lin (wn ✕ rn) (reify atom) unfold follows in tt in
+    let acceleration_limit = rounded-limit (p-a j r) (padded a) a qA epsilon tiny
+        m.a-bounds.0 av.0 av.1 refl pa m.a-error (unfold computes in tt) (unfold computes in tt) an in
+    let velocity_limit = rounded-limit (p-v j r h) (padded v) v qW measured_error measured_tiny
+        m.v-bounds.0 vv.0 vv.1 refl pv m.v-error (unfold computes in tt) (unfold computes in tt) wn in
+    let time_limit : val (duration r h c) ≤ nat 9000000000000 = val_mono (duration r h c) checked_time m.time-bounds.0 tt (true_of_T _ dt) in
+    let total : nat 4 * val r + nat 2 * val h + val c ≤ duration_bound =
+        lin (time_limit & m.time-error.0) (reify atom) unfold follows in tt in
+    let end_diff = endpoint-check (end j r h c) d m.end-bounds dd dx in
+    let diff_lo : neg (val (end j r h c) - val d) ≤ 2 // (10 ^ 9) =
+        lin (O.neg-≤-abs ℚ_algebra (val (end j r h c) - val d) & end_diff) (reify atom) unfold follows in tt in
+    let diff_hi : val (end j r h c) - val d ≤ 2 // (10 ^ 9) =
+        lin (O.≤-abs ℚ_algebra (val (end j r h c) - val d) & end_diff) (reify atom) unfold follows in tt in
+    let close_lo : neg (qX - val d) ≤ 3 // (10 ^ 9) =
+        lin (diff_lo & m.end-error.1 & m.end-error.0 & diff_hi & dd.2)
+            (reify atom) unfold follows in tt in
+    let close_hi : qX - val d ≤ 3 // (10 ^ 9) =
+        lin (diff_hi & m.end-error.0 & dd.2) (reify atom) unfold follows in tt in
+    let error : abs (qX - val d) < 1 // (10 ^ 8) = λ bad.
+        lin (O.abs-≤ ℚ_algebra (qX - val d) (3 // (10 ^ 9)) close_hi close_lo & bad)
+            (reify atom) unfold follows in tt in
+    ((rr.0, hh.0, cc.0, jj.0),
+     (jj.1, O.≤_refl ℚ_algebra _, acceleration_limit, wn, velocity_limit),
+     (rr.1, hh.1, cc.1, total),
+     λ e. absurd (positive-case d dd.0 nonzero e),
+     error)

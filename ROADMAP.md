@@ -27,7 +27,7 @@ code is planned).
 | P1 | Velocity, acceleration limit | ✅ | ✅ | ✅ guarantees 1–5 | ✅ identical durations; ⬜ speed per call |
 | P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
 | P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ⬜ | ✅ spec (1.54 ulp); ⬜ binary |
-| P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ⬜ | ✅ spec (2.99 ulp); ⬜ binary |
+| P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | P5 | Braking from any state, jerk limit | ✅ | ✅ | ⬜ | ✅ spec (all 20,000 states); ⬜ binary |
 | P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ⬜ | ⬜ | ⬜ | ⬜ |
 | P7 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
