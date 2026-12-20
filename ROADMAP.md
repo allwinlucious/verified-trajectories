@@ -50,7 +50,7 @@ nonzero acceleration, and durations that are feasible only in some intervals (Ru
 | R0 | Build the Rattle compiler | ✅ |
 | R2 | Float error: the computed `T*` is within a few ulps of the real optimum | 🧪 0.92 ulp in tests; proof open |
 | R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ⬜ |
-| R5 | A benchmark: time per call of the verified binary against Ruckig's, on the same cases | ⬜ |
+| R5 | A benchmark: time per call of the verified binary against Ruckig's, on the same cases | ✅ solver-only, native x86-64: 2.4–7× faster than a release-built Ruckig per call ([benchmark](docs/benchmark.md)) |
 
 The stages below are the math track, in the order it was proved.
 
