@@ -36,7 +36,7 @@ the same pattern.
 | Layer | What | Status |
 |---|---|---|
 | Spec | [`spec/velocity-1dof.md`](spec/velocity-1dof.md): inputs, limits, 13 numbered guarantees | ✅ written, revised once by its tests |
-| Math | `fastest_isLeast`: the fastest profile is time-optimal over the reals | ✅ proved in Lean, no `sorry` |
+| Math | `fastest_isLeast`: the fastest profile is time-optimal over the reals<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Tests | 81,077 cases, every guarantee checked against Ruckig | ✅ Ruckig meets the spec in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
@@ -85,7 +85,11 @@ theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
 
 where `tStar = (vf − v0)/aMax` when speeding up and `(vf − v0)/aMin` when slowing down. In words: full
 acceleration (or full braking) reaches the target in `tStar`, and nothing within the limits is faster.
-It depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
+For `with_duration`, `withDuration_within_iff` proves that for `t_f > 0` the one constant acceleration that
+arrives at exactly `t_f` is within the limits **if and only if** `t_f ≥ tStar`. So synchronizing several axes
+to the slowest one always works, and asking for less than an axis's fastest time never does.
+
+Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
 

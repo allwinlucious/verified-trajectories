@@ -2,3 +2,5 @@
 import VelocityControl
 
 #print axioms VelocityControl.fastest_isLeast
+#print axioms VelocityControl.withDuration_within_iff
+#print axioms VelocityControl.withDuration_reaches

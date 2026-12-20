@@ -65,4 +65,24 @@ theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
     IsLeast {T | ∃ u, Reaches v0 vf aMax aMin T u} (tStar v0 vf aMax aMin) :=
   ⟨⟨_, reaches_aStar hmin hmax⟩, fun _ ⟨_, h⟩ => tStar_le hmin hmax h⟩
 
+/-- **spec/velocity-1dof.md, `with_duration`, items 5 and 6, over the reals.** For a duration `tf > 0`,
+the one constant acceleration that arrives at exactly `tf` is within the limits if and only if `tf` is no
+shorter than the fastest time. So synchronizing several axes to the slowest one always succeeds. -/
+theorem withDuration_within_iff (hmin : aMin < 0) (hmax : 0 < aMax) {tf : ℝ} (htf : 0 < tf) :
+    (aMin ≤ (vf - v0) / tf ∧ (vf - v0) / tf ≤ aMax) ↔ tStar v0 vf aMax aMin ≤ tf := by
+  unfold tStar
+  split_ifs with h
+  · rw [div_le_iff₀ hmax, div_le_iff₀ htf, le_div_iff₀ htf]
+    constructor
+    · rintro ⟨_, h2⟩; linarith
+    · intro h2; constructor <;> nlinarith
+  · rw [div_le_iff_of_neg hmin, div_le_iff₀ htf, le_div_iff₀ htf]
+    constructor
+    · rintro ⟨h1, _⟩; linarith
+    · intro h1; constructor <;> nlinarith
+
+/-- The constant acceleration `(vf - v0) / tf`, held for `tf`, reaches `vf`. -/
+theorem withDuration_reaches {tf : ℝ} (htf : 0 < tf) : v0 + (vf - v0) / tf * tf = vf := by
+  rw [div_mul_cancel₀ _ htf.ne']; ring
+
 end VelocityControl
