@@ -10,10 +10,11 @@ The tool is a point moving in the plane. Each segment carries its own limits: `A
 acceleration limit and a jerk limit, and `BC` has its own. Inside the blend, the limits are the **stricter of
 the two segments**:
 
-    V = min(v_AB, v_BC)      A = min(a_AB, a_BC)      (J = min(j_AB, j_BC), not used yet)
+    V = min(v_AB, v_BC)      A = min(a_AB, a_BC)      J = min(j_AB, j_BC)
 
 So at every point of the blend both segments' limits hold. The limits are on magnitudes in the plane: speed
-`|v| ≤ V` and acceleration `|a| ≤ A`. On a straight segment these are the segment's own limits along the line.
+`|v| ≤ V`, acceleration `|a| ≤ A` and jerk `|j| ≤ J`. **The jerk limit applies everywhere**: on the legs, in the
+blend, and across every join between them. On a straight segment these are the segment's own limits along the line.
 On a curve the acceleration also has a sideways part, `u²/radius` at speed `u`, so a fast motion needs a wide
 turn: at full speed the tightest turn has radius
 
@@ -23,8 +24,14 @@ In speed `u` and heading `φ`, `|a|² = u'² + (u φ')²`. The motion cruises at
 is at speed `V` at `A` and at `C`. If a segment's own speed limit is higher than `V`, the motion slows to `V` on
 that segment before the blend, which is the same on every blend and is left out.
 
-Jerk limits are not part of this spec yet. With a jerk limit, curvature must change continuously, the arcs
-become clothoid-like curves, and closed forms are unlikely.
+Because jerk is limited, acceleration is continuous: a motion can't switch its sideways acceleration on at the
+start of a turn, so curvature builds up gradually (clothoid-like entries). The motion cruises with zero
+acceleration at `A` and `C`.
+
+**What the results below cover.** Every jerk-limited motion is also a motion with only the speed and acceleration
+limits. So any lower bound proved without the jerk limit is a lower bound for the real problem. An optimum proved
+without it (the full-speed arcs below switch acceleration on instantly) is not attainable, but it is the limit as
+`J → ∞`. Results proved without `J` say so.
 
 ## Two scenarios
 
@@ -203,4 +210,5 @@ stays proved, but it is not one of the two scenarios.
   (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
   on a fine grid for every pair of knees below 60°.
 - Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
-- Open: the exact optimum for tight zones, a proof of the catenary blend's optimality, and jerk limits.
+- Open: the jerk-limited optimum in both scenarios (the real problem); the exact optimum for tight zones; a proof of
+  the catenary blend's optimality. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.
