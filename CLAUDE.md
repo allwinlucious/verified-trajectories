@@ -11,3 +11,6 @@
   `lean/docker-compose.yml` for Lean. Rattle only runs on x86-64 Linux, so its builds go to a remote host
   (`jobs/`).
 - Rattle's own agent skills are in `.claude/skills/` (`rattle`, `antt`).
+- **Track progress in every commit that changes it:** add a milestone to `docs/status.toml` (the commit, a label, the
+  cells it sets), run `docker compose run --rm py python tools/status_matrix.py`, add a line to the README's Progress
+  log, and add a plot when there is something to see.

@@ -46,7 +46,17 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 
 ## Progress
 
-Newest first. Each entry is a step that changed what is proved, computed or tested.
+<img src="docs/media/status.png" width="900" alt="Progress matrix: seven phases (velocity, position, S-curve, 7-phase, braking, arbitrary states, blends) against five steps (spec, Lean proof, Rattle binary, Ruckig meets the spec, binary vs Ruckig). Velocity is done in all five; position, S-curve, 7-phase and braking have spec, Lean and Ruckig done, with the position binary next; arbitrary states are planned; blends have the spec done and the Lean proof partly">
+
+<details>
+<summary>How the matrix filled in, commit by commit (animation)</summary>
+
+<img src="docs/media/status-history.gif" width="900" alt="Animation of the progress matrix filling in over 14 commits, with the cells each commit changed outlined">
+
+</details>
+
+The matrix is generated from [`docs/status.toml`](docs/status.toml) by
+[`tools/status_matrix.py`](tools/status_matrix.py), in the same commit as the work it records. The log, newest first:
 
 | Date | Step |
 |---|---|
