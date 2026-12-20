@@ -33,11 +33,11 @@ A fresh Docker generation matched all 81,079 staged cases. A separate
 arithmetic check of the formulas on those cases passed the Phase 1 bounds
 with a maximum endpoint error of `3.4924596548080444e-10`.
 
-The strict checker is pending. The successful job logged
-`bazel-bin/velocity`, but its collector filters for `rattle_binary`.
-The pinned Rattle macro creates the Bazel rule `_binary`. The job exported
-only its log and did not run the cases. Work stopped at the job artifact
-collection failure as required by the clean-room brief.
-
-The staging directory was removed. The compute service retains the job
-records and uploaded inputs. No files were left outside the local workspace.
+The strict check then passed. `jobs/prove_job.sh` now collects the binary from
+Bazel's `up-to-date` lines, because the macro's rule is not of kind
+`rattle_binary`. Job `rattle-prove-20261220-054316` on Modal proved and built the
+crate again, then ran all 81,079 cases. `tests/check.py --strict` passed every
+guarantee, including the unproved Phase 2 items. The worst case was 0.92 ulp from
+the exact optimal time. Six cases first failed guarantee 7: their `T*` is below
+the smallest `f64`, so the spec gained an underflow term. Binary sha256:
+`c0d8e7424e263c238a6b5f3ea1a315f9fd537f812801bf23700dfe980304dd16`.
