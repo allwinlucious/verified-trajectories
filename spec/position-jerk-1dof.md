@@ -29,7 +29,7 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 3. **Covers `D`:** within `1e-8` in `f64`.
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
-## Proof plan (Lean, ROADMAP 2.2)
+## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP 2.2)
 
 Let `M = max v` on `[0, T]`.
 

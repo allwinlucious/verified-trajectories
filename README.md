@@ -39,7 +39,7 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
-| Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change | ✅ proved in Lean, no `sorry` |
+| Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change<br/>`PositionJerk1D.fastest_isLeast`: the 7-phase S-curve is time-optimal rest to rest, under velocity, acceleration and jerk limits | ✅ proved in Lean, no `sorry` |
 | Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast`: through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j` | ✅ proved in Lean, no `sorry` |
 | Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
@@ -183,6 +183,24 @@ only analysis it needs is the fundamental theorem of calculus. It also covers bl
 [`tools/blend.py`](tools/blend.py) checks the formulas numerically on 200 random corners: endpoints, time, the
 distance kept from `B`, and the gain over the tangent arc.
 
+### Position under jerk limits: the 7-phase S-curve
+
+[`lean/Trajectories/PositionJerk1D.lean`](lean/Trajectories/PositionJerk1D.lean): rest to rest under velocity,
+acceleration **and** jerk limits, Ruckig's central problem for one axis. The S-curve rise to a peak velocity,
+cruise and S-curve fall is time-optimal, in all its forms (with or without constant acceleration, with or
+without cruise).
+
+```lean
+theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
+    IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (tStar D vMax aMax jMax)
+```
+
+The key step is an envelope. Let `M` be a motion's peak velocity. Then its velocity never exceeds the fastest
+S-curve to `M`, neither from the start nor from the end. If the acceleration is high, the jerk limit makes
+the velocity keep rising for a while, and it must not pass `M`. Otherwise the acceleration stays below the
+S-curve's. So `T ≥ 2 t_r(M)` and `D ≤ M (T − t_r(M))`, and minimizing over `M ≤ v_max` gives `T*`. Ruckig's
+jerk-limited position solver is within 2.99 ulp of this `T*` on 20,048 moves.
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
@@ -211,7 +229,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D Brake Blend; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D PositionJerk1D Brake Blend; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -258,8 +276,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 
 1. **Time-optimal profiles without jerk limits:** velocity ✅, position rest to rest ✅, every duration from
    `T*` on ✅, many axes synchronized ✅.
-2. **Jerk limits:** the S-curve for velocity control ✅; position control with jerk limits next, the core of
-   Ruckig's problem.
+2. **Jerk limits:** the S-curve for velocity control ✅, the 7-phase S-curve rest to rest ✅; many axes and
+   any start state next.
 3. **Braking:** from any state within the limits, a stop within a proved time ✅; the optimal stop next.
 4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a blend radius or a turn rate:
    arc – straight – arc is proved time-optimal ✅; asymmetric corners and slowing down for short legs next.
