@@ -35,11 +35,12 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 
 | Layer | What | Status |
 |---|---|---|
-| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md) | ✅ written; the first was revised once by its tests |
+| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md) | ✅ written; the first was revised once by its tests |
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
-| Tests | 101,140 cases, every guarantee checked against Ruckig | ✅ Ruckig meets both specs in its documented range |
+| Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change | ✅ proved in Lean, no `sorry` |
+| Tests | 121,203 cases, every guarantee checked against Ruckig | ✅ Ruckig meets all three specs in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
 
@@ -128,6 +129,14 @@ theorem allMove_isLeast [NeZero n] (hD : ∀ i, 0 ≤ D i) (hv : ∀ i, 0 < vMax
       (Finset.univ.sup' Finset.univ_nonempty fun i => tStar (D i) (vMax i) (aMax i))
 ```
 
+### Jerk limits
+
+[`lean/Trajectories/Jerk1D.lean`](lean/Trajectories/Jerk1D.lean): changing velocity under acceleration and jerk
+limits is the position problem one derivative higher. Acceleration plays velocity, jerk plays acceleration,
+and the velocity change plays the distance. So the same proof shows that the **S-curve** is time-optimal and
+that every longer duration is possible. Ruckig's jerk-limited velocity solver matches the proved `T*` within
+1.54 ulp on 20,057 cases.
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
@@ -135,7 +144,8 @@ Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choi
 The comparison with Ruckig ([`tests/check.py`](tests/check.py)) checks each numbered guarantee of the spec,
 computing real-number quantities exactly, with fractions or 50-digit decimals. Within Ruckig's documented
 range, Ruckig meets **every guarantee**. Its durations are within **0.92 ulp** of the exact optimum for
-velocity control, and within **1.57 ulp** of the Lean-proved `T*` for position control. Writing the specs and
+velocity control, and within **1.57 ulp** and **1.54 ulp** of the Lean-proved `T*` for position control and
+jerk-limited velocity control. Writing the specs and
 the tests also turned up the following:
 
 | Finding | Where it came from |
@@ -145,6 +155,7 @@ the tests also turned up the following:
 | Ruckig supports durations up to `7e3` s, by its README; the spec's range is wider. Those cases are reported, not compared | Running Ruckig |
 | Given a `t_f` that is too short, Ruckig returns a longer profile (`t_f` is a minimum); the spec returns no profile | Running Ruckig |
 | For a 1-ulp velocity change, Ruckig returns an empty profile; the spec asks for a real one | Running Ruckig |
+| With jerk limits, at the triangle/trapezoid boundary, Ruckig's peak acceleration exceeds `a_max` by `1e-13`, within its documented `1e-12` | Running Ruckig |
 
 ## Try it
 
@@ -153,7 +164,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -161,9 +172,11 @@ mkdir -p build
 docker compose run --rm -T py python tests/cases.py > build/cases.txt
 docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
 docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
-docker compose run --rm -T py python tests/cases_position.py > build/cases_position.txt
-docker compose run --rm -T ruckig < build/cases_position.txt > build/ruckig_position.txt
-docker compose run --rm -T py python tests/check_position.py build/cases_position.txt build/ruckig_position.txt
+for p in position jerk; do
+  docker compose run --rm -T py python tests/cases_duration.py $p > build/cases_$p.txt
+  docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
+  docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
+done
 
 # The animations
 docker compose run --rm py python tools/animate.py
@@ -191,7 +204,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 
 1. **Time-optimal profiles without jerk limits:** velocity ✅, position rest to rest ✅, every duration from
    `T*` on ✅, many axes synchronized ✅.
-2. **Jerk limits:** S-curves, the core of Ruckig's problem.
+2. **Jerk limits:** the S-curve for velocity control ✅; position control with jerk limits next, the core of
+   Ruckig's problem.
 3. **Braking:** from any state within the limits, a stop within a proved time: "stops in at most x ms".
 4. **Blends:** from `A` to `C` past a corner `B` without touching it, constrained by a blend radius or by an
    angular velocity, with the blend shape proved time-optimal under that constraint.

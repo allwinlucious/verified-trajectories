@@ -21,8 +21,8 @@ Real motors and gearboxes need bounded jerk; this is the core of Ruckig's proble
 
 | # | Problem | What gets proved | Status |
 |---|---|---|---|
-| 2.1 | Velocity control with acceleration + jerk limits | The S-curve (jerk up, constant acceleration, jerk down) is time-optimal | 🔜 |
-| 2.2 | Position control, rest to rest, with jerk limits | The 7-phase S-curve is time-optimal, with its 4 shape cases | ⬜ |
+| 2.1 | Velocity control with acceleration + jerk limits | The S-curve (jerk up, constant acceleration, jerk down) is time-optimal; every longer duration is possible | ✅ |
+| 2.2 | Position control, rest to rest, with jerk limits | The 7-phase S-curve is time-optimal, with its 4 shape cases | 🔜 |
 | 2.3 | Synchronization for 2.2 | Which durations are feasible (with jerk limits, not always an interval: a known subtlety) | ⬜ |
 
 ## Stage 3: braking
@@ -75,7 +75,8 @@ acceleration model) decides what "optimal" means.
 |---|---|
 | Velocity, 1 axis (1.1) | ✅ every guarantee met in Ruckig's range; durations within 0.92 ulp |
 | Position, rest to rest (1.2) | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
-| Jerk limits (stage 2) | ⬜ Ruckig's main use case: the strongest comparison |
+| Jerk-limited velocity (2.1) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
+| Jerk-limited position (2.2) | ⬜ Ruckig's main use case: the strongest comparison |
 | Braking, blends | ⬜ Ruckig doesn't blend; blends get their own reference tests |
 
 ## Open questions
