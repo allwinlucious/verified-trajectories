@@ -71,6 +71,10 @@ Integrating, the excess is at least `G(v_C) − G(v_A) = G(u1) − G(u0) = 2 (θ
 meets this bound: its velocity runs along the unit circle from `u0` to `e` and on to `u1`, where `|∇G|` equals the
 weight, and it waits at `e`, where the weight is 0, while it goes straight.
 
+**How close to 120° the proof goes.** This `G` works for knees up to about 59.995°, so for `θ` up to about
+119.99°. Right at the edge its margin vanishes, and a knee of `60° − 0.0003°` breaks it (a counterexample checked in
+Lean). The Lean theorem takes `cos(θ/2) ≥ 0.51`, which is `θ ≤ 118.7°`, leaving room for a clean proof.
+
 **The `θ < 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
 the cost density by `δ (2 cos φ − 1)`, which is negative for `|φ| > 60°`. So for `θ > 120°`, slowing a little in
 the middle of each arc is strictly faster, even when the zone is huge. Numerically (`tools/blend_ocp.py`), the
