@@ -235,6 +235,9 @@ stays proved, but it is not one of the two scenarios.
   allows (`V√(w'² + w⁴) = J`, [`tools/blend_plots.py`](../tools/blend_plots.py)) matches the numerical optimum to
   within the solver's discretization error at every `J` tried, so it is very likely the exact optimum. The linear
   ramps of `jerkZone_upper` cost about 3 % more extra time.
+- Proved in Lean, [`Trajectories.BlendSharp`](../lean/Trajectories/BlendSharp.lean): `zone_not_optimal`, for
+  `120° < θ < 180°` and `(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`, `r ≤ L1, L2`, some allowed trip is strictly faster
+  than `zoneTime` (a mirrored polynomial inward bump on the arc beyond 60°). So the 120° threshold is exact.
 - Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
 - Open: a proof that the full-speed construction is the exact jerk-limited optimum (the real problem; proved to within
   `τ(1 − cos(θ/2))`); the exact optimum for tight zones; a proof of the catenary blend's optimality above 120°. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.

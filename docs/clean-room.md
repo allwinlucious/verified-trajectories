@@ -1,18 +1,19 @@
 # How the Rattle code is written: a clean room
 
-The implementation in `rattle/` is written by an AI agent that starts fresh, without this project's
-history. It gets the spec, Rattle's documentation and the tools to check its work, and nothing about how
+Each crate in `rattle/` (one Bazel package per phase: `velocity/`, `position/`, …) is written by an AI agent that
+starts fresh, without this project's history. It gets the spec, Rattle's documentation and the tools to check its work, and nothing about how
 other libraries solve the problem. This page is its brief, so anyone can see what it was and wasn't given.
 
 ## What the agent gets
 
-- [`spec/velocity-1dof.md`](../spec/velocity-1dof.md), the only description of the problem.
+- Its phase's spec (for the first crate, [`spec/velocity-1dof.md`](../spec/velocity-1dof.md)), the only description
+  of the problem.
 - [`CLAUDE.md`](../CLAUDE.md), the rules of this repository.
 - Rattle's two agent skills, [`rattle`](../.claude/skills/rattle/SKILL.md) and [`antt`](../.claude/skills/antt/SKILL.md),
   and Rattle's own repository at the pinned commit, for its guide, reference and examples.
-- A compiler built by [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh), and
-  [`jobs/prove_job.sh`](../jobs/prove_job.sh), which builds and proves the crate on a remote x86-64 Linux host.
-- [`tests/cases.py`](../tests/cases.py) and [`tests/check.py`](../tests/check.py), to test the program.
+- A compiler built by [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh), and two ways to prove: the `rattle` Docker
+  service, locally, or [`jobs/prove_job.sh`](../jobs/prove_job.sh) on a remote x86-64 Linux host.
+- The case generator and strict checker its spec names, to test the program.
 
 ## What the agent does not get
 
@@ -31,3 +32,6 @@ other libraries solve the problem. This page is its brief, so anyone can see wha
 > no axioms of your own. Then run the binary on `tests/cases.py`'s cases and check it with `tests/check.py
 > --strict`. Where the spec is ambiguous or can't be proved as written, stop and report it rather than
 > weakening a contract.
+
+Later crates get the same brief with their own spec, package and binary name. Several agents work at once, each in
+its own package of the one Bazel workspace in `rattle/`, so the standard library is proved once.

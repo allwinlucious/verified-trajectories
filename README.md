@@ -8,7 +8,7 @@ and tested against an industry motion planner.**
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Ruckig vs spec](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
 [![Lean 4.35 + Mathlib](https://img.shields.io/badge/Lean-4.35%20%2B%20Mathlib-0f4a96)](lean/)
-[![theorems: 82](https://img.shields.io/badge/theorems-82-0f4a96)](lean/scripts/CheckAxioms.lean)
+[![theorems: 82](https://img.shields.io/badge/theorems-83-0f4a96)](lean/scripts/CheckAxioms.lean)
 [![sorry: 0](https://img.shields.io/badge/sorry-0-00b894)](.github/workflows/lean.yml)
 [![Rattle](https://img.shields.io/badge/Rattle-research%20preview-f47230)](https://github.com/anthropics/rattle)
 [![License: MIT](https://img.shields.io/badge/license-MIT-666666)](LICENSE)
@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-20 | **The 120° threshold is exact.** Above 120°, a slight inward slowdown is strictly faster than the full-speed blend whenever the zone has room (`BlendSharp.zone_not_optimal`); with `zone_isLeast` (up to 118.7°) the threshold is proved from both sides. **Rattle runs on a laptop** now (x86-64 emulation in Docker: the standard library proves once in 15 min, a crate in under a minute), so the crates for position, the S-curve, the 7-phase profile and braking are being written in parallel, one clean-room agent each. |
 | 2026-12-20 | **Jerk-limited blends, bracketed.** A blend that never slows down, its turn rate ramped up and down within the jerk limit, is proved feasible (`BlendJerkUpper.jerkZone_upper`). With the proved lower bound, the fastest jerk-limited blend lies between `zoneTime` and `zoneTime + τ(1 − cos(θ/2))`, with `τ ≈ A/J` (`jerkZone_bracket2`, `jerk_gap_le`); the same for the turn-rate scenario. Numerically, the construction with the fastest possible ramp *is* the optimum. [Figure](#with-the-jerk-limit-everywhere) |
 | 2026-12-20 | **Comparison with Ruckig**, in one place, with plots: every problem both solve, and the closest Ruckig baseline for blends, stopping at `B`, which takes 30–55 % longer. [Section](#comparison-with-ruckig) |
 | 2026-12-20 | **Above 120°**, plotted: how much the fastest blend slows down and what it saves. [Figure](#the-blend-zone) |
@@ -103,7 +104,7 @@ Proofs show that the code meets the spec. They cannot show that the spec means w
 of the tests: an established planner, run on tens of thousands of inputs, has to satisfy the same spec.
 
 Every theorem below depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). CI checks
-all 82 of them with [`CheckAxioms.lean`](lean/scripts/CheckAxioms.lean).
+all 83 of them with [`CheckAxioms.lean`](lean/scripts/CheckAxioms.lean).
 
 ## One axis
 
@@ -186,7 +187,8 @@ motion. It needs no analysis beyond the fundamental theorem of calculus, and it 
   path enters the circle, is fastest (`zone_isLeast`):
   `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in *velocity space*,
   `G(v) = q²(2 − q)² K̃(φ)`, which [`tools/blend_calib.py`](tools/blend_calib.py) also checks numerically.
-- **Above 120° that blend is no longer fastest**, however large the zone. The threshold is exact: more than 60° from
+- **Above 120° that blend is no longer fastest**, however large the zone (`BlendSharp.zone_not_optimal`: a slight
+  inward slowdown is strictly faster). The threshold is exact: more than 60° from
   the bisector, slowing down a little changes the time by `δ(2 cos φ − 1) < 0`. The fastest blend brakes slightly on
   the leg and turns along a **catenary** in velocity space, `1 − v_x = C cosh((v_y − y0)/C)`, before rejoining full
   speed ([`tools/blend_fast.py`](tools/blend_fast.py)). It never stops. This is computed two independent ways, but not
@@ -277,7 +279,7 @@ binary64 and exact rationals:
 - `with_duration`: `t = t_f` exactly; the limits hold up to a relative `1e-12`; the target is reached; and it returns a
   profile whenever the exact quotient `(vf − v0)/t_f` is within the limits.
 
-The proofs ([`rattle/proofs/`](rattle/proofs/), about 740 lines of AnTT) bound every rounding, underflow included.
+The proofs ([`rattle/velocity/proofs/`](rattle/velocity/proofs/), about 740 lines of AnTT) bound every rounding, underflow included.
 `bazel build //...` checks them and builds the binary (sha256 `c0d8e742…04dd16`). On all 81,079 cases the binary
 meets every guarantee of the spec, including the Phase 2 ones it doesn't yet prove: its durations are within 0.92 ulp
 of the exact optimum.
@@ -331,8 +333,15 @@ docker compose run --rm py python tools/blend.py
 ```
 
 Rattle runs on x86-64 Linux only, and building its compiler takes 3–6 hours and 32 GB of memory;
-[`jobs/bootstrap_job.sh`](jobs/bootstrap_job.sh) does it on a remote machine. [`jobs/prove_job.sh`](jobs/prove_job.sh)
-then proves and builds [`rattle/`](rattle/) and runs the binary on `cases.txt`. Check its output with
+[`jobs/bootstrap_job.sh`](jobs/bootstrap_job.sh) does it on a remote machine. With the compiler in
+`build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
+(the standard library once, about 15 minutes; then a crate in under a minute):
+
+```sh
+docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //...'
+```
+
+On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`rattle/`](rattle/) and runs the binary on `cases.txt`. Check its output with
 `tests/check.py build/cases.txt results.txt --strict`.
 
 ## Repository layout
@@ -341,7 +350,7 @@ then proves and builds [`rattle/`](rattle/) and runs the binary on `cases.txt`. 
 |---|---|
 | [`spec/`](spec/) | What the code must guarantee. The only input for writing the implementation |
 | [`lean/`](lean/) | The math, in Lean 4 + Mathlib |
-| [`rattle/`](rattle/) | The Rattle crate: code, contracts (`specs/`) and proofs (`proofs/`) |
+| [`rattle/`](rattle/) | The Rattle crates, one package per phase (`velocity/`, …): code, contracts (`specs/`) and proofs (`proofs/`) |
 | [`oracle/ruckig/`](oracle/ruckig/) | A harness for Ruckig's public API; Ruckig is fetched at a pinned commit |
 | [`tests/`](tests/) | Case generators and the guarantee-by-guarantee checkers |
 | [`tools/`](tools/) | Figures, and numerical checks: the blend formulas, the calibration, the optimal-control solvers |

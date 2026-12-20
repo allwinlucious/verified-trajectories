@@ -34,6 +34,7 @@ def snapshots(cfg):
     """The matrix after each milestone: (milestone, {cell: (state, note)}, changed cells)."""
     cells, out = {}, []
     for m in cfg["milestone"]:
+        m = dict(m, commit="this commit" if m["commit"] == "next" else m["commit"])
         changed = set()
         for key, val in m["set"].items():
             state, _, note = (x.strip() for x in val.partition("|"))

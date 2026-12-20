@@ -24,6 +24,7 @@ import Trajectories
 #print axioms Trajectories.BlendZone.calibration_hasDerivWithinAt
 #print axioms Trajectories.BlendZone.zone_lower_bound
 #print axioms Trajectories.BlendZone.zone_isLeast
+#print axioms Trajectories.BlendZone.zone_not_optimal
 #print axioms Trajectories.BlendZone.slowArc_mem
 #print axioms Trajectories.BlendZone.zone_lower_bound_tight
 #print axioms Trajectories.BlendZone.turnAccel_isLeast
