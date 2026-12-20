@@ -27,9 +27,14 @@ hardware, and a wrong answer means a jerk, a limit violation or a crash. This pr
 4. **[Ruckig](https://github.com/pantor/ruckig)**, a widely used open-source trajectory generator, is the
    independent check that the spec says the right thing.
 
-It starts deliberately small, with one axis: **velocity control** under an acceleration limit, then
-**position control** with the classic trapezoidal profile. Jerk limits and many axes follow the same
-pattern: jerk limits, guaranteed braking, and blends through corners are next; see the [roadmap](ROADMAP.md).
+It starts with one axis, **velocity control** under an acceleration limit, and builds up:
+1. Position control with the trapezoid.
+2. Many axes.
+3. Jerk limits, with the S-curve and the 7-phase profile.
+4. Guaranteed braking ("stops within x ms") and the time-optimal stop.
+5. Blends through corners, where the proved optimum is not the usual tangent arc.
+
+Each step is proved time-optimal in Lean and tested against Ruckig; see the [roadmap](ROADMAP.md).
 
 ## Status
 
@@ -139,6 +144,24 @@ and the velocity change plays the distance. So the same proof shows that the **S
 that every longer duration is possible. Ruckig's jerk-limited velocity solver matches the proved `T*` within
 1.54 ulp on 20,057 cases.
 
+### Position under jerk limits: the 7-phase S-curve
+
+[`lean/Trajectories/PositionJerk1D.lean`](lean/Trajectories/PositionJerk1D.lean): rest to rest under velocity,
+acceleration **and** jerk limits, Ruckig's central problem for one axis. The S-curve rise to a peak velocity,
+cruise and S-curve fall is time-optimal, in all its forms (with or without constant acceleration, with or
+without cruise).
+
+```lean
+theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
+    IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (tStar D vMax aMax jMax)
+```
+
+The key step is an envelope. Let `M` be a motion's peak velocity. Then its velocity never exceeds the fastest
+S-curve to `M`, neither from the start nor from the end. If the acceleration is high, the jerk limit makes
+the velocity keep rising for a while, and it must not pass `M`. Otherwise the acceleration stays below the
+S-curve's. So `T ≥ 2 t_r(M)` and `D ≤ M (T − t_r(M))`, and minimizing over `M ≤ v_max` gives `T*`. Ruckig's
+jerk-limited position solver is within 2.99 ulp of this `T*` on 20,048 moves.
+
 ### Braking: "stops within x ms"
 
 [`lean/Trajectories/Brake.lean`](lean/Trajectories/Brake.lean) proves the guarantee behind a protective stop:
@@ -158,8 +181,8 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
 On 20,000 random states, Ruckig's time-optimal stop never exceeds `T_stop`, and the worst uses 99.95 % of it:
 the bound is tight.
 
-`optimal_stop` goes further: the time-optimal stop exists, and its time is the least `T` for which the needed velocity change
-fits between the two acceleration envelopes the jerk limit allows, `max(−a_max, a0 − j s, −j (T − s))` and
+`optimal_stop` goes further: the time-optimal stop exists. Its time is the least `T` for which the needed
+velocity change fits between the two acceleration envelopes the jerk limit allows, `max(−a_max, a0 − j s, −j (T − s))` and
 `min(a_max, a0 + j s, j (T − s))`. One of the envelopes is the optimal stop itself. Computed this way,
 the optimal stop time matches Ruckig's on all 20,000 states.
 
@@ -189,24 +212,6 @@ only analysis it needs is the fundamental theorem of calculus. It also covers bl
 distance kept from `B`, and the gain over the tangent arc. With legs of different lengths the straight tilts: it
 is the outer tangent of the two turning circles, and the fastest time is `(ρ θ + ℓ) / v_max`, with `ℓ` the tangent's
 length.
-
-### Position under jerk limits: the 7-phase S-curve
-
-[`lean/Trajectories/PositionJerk1D.lean`](lean/Trajectories/PositionJerk1D.lean): rest to rest under velocity,
-acceleration **and** jerk limits, Ruckig's central problem for one axis. The S-curve rise to a peak velocity,
-cruise and S-curve fall is time-optimal, in all its forms (with or without constant acceleration, with or
-without cruise).
-
-```lean
-theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
-    IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (tStar D vMax aMax jMax)
-```
-
-The key step is an envelope. Let `M` be a motion's peak velocity. Then its velocity never exceeds the fastest
-S-curve to `M`, neither from the start nor from the end. If the acceleration is high, the jerk limit makes
-the velocity keep rising for a while, and it must not pass `M`. Otherwise the acceleration stays below the
-S-curve's. So `T ≥ 2 t_r(M)` and `D ≤ M (T − t_r(M))`, and minimizing over `M ≤ v_max` gives `T*`. Ruckig's
-jerk-limited position solver is within 2.99 ulp of this `T*` on 20,048 moves.
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
@@ -293,8 +298,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 
 ## What you have to trust
 
-- **The spec,** and that its statements say what you mean. Read [`spec/velocity-1dof.md`](spec/velocity-1dof.md)
-  and the 15 lines of the Lean statement above.
+- **The spec,** and that its statements say what you mean. Read the [`spec/`](spec/) files and the definitions
+  and theorem statements of each Lean module (a few lines each, quoted above); the proofs need no reading.
 - **Lean's kernel and Mathlib's definitions** for the math.
 - **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and
   Linux. Rattle is a research preview with known holes; see its
@@ -304,8 +309,9 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 
 ## About
 
-The proofs and code here are written with an AI agent (Claude), and checked by Lean and Rattle; the checkers,
-not the agent, decide what counts as proved. The project is independent, and not affiliated with Anthropic
+The specs, proofs and code here are written with AI agents: Claude, and Codex for several of the Lean proofs,
+from proof plans in the specs. They are checked by Lean and Rattle. The checkers decide what counts as
+proved, not the agents. The project is independent, and not affiliated with Anthropic
 or with Ruckig's authors. No Ruckig code is in this repository.
 
 MIT licensed. Rattle's skills in `.claude/skills/` are Apache-2.0, with their notice.
