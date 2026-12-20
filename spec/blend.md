@@ -82,6 +82,42 @@ full-speed blend loses 0.9% of `V/A` at 165° and 1.45% at 170°, the same at ev
 optimal velocity curve leaves the circle: in velocity space the cost `(1 − ⟨v, e⟩)|dv|` has catenaries as
 geodesics.
 
+### The fastest blend above 120°
+
+For `θ > 120°` the fastest blend through a zone the turn fits in still crosses at full speed along the bisector,
+but it slows down for the start and end of the turn. In velocity space (units `V = A = 1`):
+
+1. Brake on `AB` to speed `q0`.
+2. Follow the catenary `1 − v_x = C cosh((v_y − y0)/C)` from `q0 u0` until it touches the full-speed circle
+   tangentially at angle `φ1` from the bisector (`φ1 < 60°`, where the circle is again the cheapest path).
+3. Follow the circle to full speed along the bisector, go straight, and mirror steps 1–2 onto `BC`.
+
+The acceleration is at its limit throughout the turn, split between braking and turning. Four equations fix
+`(q0, φ1, C, y0)`: the catenary passes through `q0 u0`, touches the circle at `φ1` (point and slope), and the start
+meets the transversality condition for the braking cost, `(1 − q0 c) ⟨t, u0⟩ = −(1 − q0)` with `t` the catenary's
+unit tangent. The cost along a catenary integrates in closed form, `∫ w ds = C [η/2 + (C/4) sinh(2η/C)]`, so the
+extra time `(V/A) D(θ)` is
+
+| θ | D, fastest | D, full speed | saved | `q0` | `φ1` |
+|---:|---:|---:|---:|---:|---:|
+| 130° | 0.456306 | 0.456312 | 6.7e-6 | 0.9988 | 55.4° |
+| 140° | 0.563886 | 0.564076 | 1.9e-4 | 0.9920 | 51.1° |
+| 150° | 0.684817 | 0.686142 | 1.3e-3 | 0.9760 | 46.9° |
+| 165° | 0.887784 | 0.896904 | 9.1e-3 | 0.9301 | 40.7° |
+| 178° | 1.077024 | 1.106991 | 3.0e-2 | 0.8663 | 35.4° |
+
+([`tools/blend_fast.py`](../tools/blend_fast.py).) Two independent computations agree: the shortest path in
+velocity space on a grid, and the direct minimum-time solution of the whole motion (`tools/blend_ocp.py`). The
+catenary values are below both by about 1e-4, their discretization error.
+
+**Stopping is not faster.** Stopping at `B` is an allowed blend, so the optimum is never slower than it, and it is
+strictly faster: the natural stop-and-go plan costs `1 + θ/2 − sin(θ/2)`, more than `D(θ)` at every angle, and the
+optimum never slows below 0.86 `V`, even at 178°. Only as the zone shrinks to a point does the fastest blend tend to
+a stop.
+
+Not proved: optimality of the catenary blend needs a calibration built from the field of catenaries, which has no
+known closed form. The lower bound `zone_lower_bound` is proved only for `cos(θ/2) ≥ 0.51`.
+
 ### Tight zones: slow down first
 
 If `r < ρ tan(θ/2)`, a full-speed turn doesn't fit in the zone, and the motion must slow down before the corner. At `r = 0` the motion must stop at `B` and turn on the spot. Turning takes time even at rest, because the
@@ -148,9 +184,17 @@ stays proved, but it is not one of the two scenarios.
 
 - Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): speed limit with a turn-rate limit,
   long and short legs, and the turning-radius version.
-- To prove: the zone theorem, the zone lower bound for every `r`, the slow arc's membership (an upper bound),
-  and scenario 2 with the acceleration limit.
+- Proved in Lean, [`Trajectories.BlendZone`](../lean/Trajectories/BlendZone.lean), for `cos(θ/2) ≥ 0.51`
+  (`θ ≤ 118.7°`) where an angle condition applies:
+  - `calibration_inequality`: the velocity-space calibration's two inequalities.
+  - `zone_lower_bound`: every zone blend takes at least `T*`, for every `r ≥ 0`.
+  - `zone_isLeast`: when the turn fits the zone, `T*` is the least time; the witness stays inside the circle.
+  - `slowArc_mem`: the slow arc is an allowed blend, an upper bound for tight zones (any `θ < π`, `r > 0`).
+  - `zone_lower_bound_tight`: the zone-size lower bound for tight zones.
+  - `turnAccel_isLeast`, `turnAccel_isLeast2`: scenario 2 with the acceleration limit, symmetric and asymmetric,
+    with `ρ = max(V/ω, V²/A)`. When the turn rate binds, any `θ < π`.
 - Checked numerically: [`tools/blend_ocp.py`](../tools/blend_ocp.py) solves the minimum-time problem directly
   (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
   on a fine grid for every pair of knees below 60°.
-- Open: the exact optimum for tight zones and for `θ > 120°`, and jerk limits.
+- Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
+- Open: the exact optimum for tight zones, a proof of the catenary blend's optimality, and jerk limits.

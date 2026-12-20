@@ -46,6 +46,7 @@ Each step is proved time-optimal in Lean and tested against Ruckig; see the [roa
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change<br/>`PositionJerk1D.fastest_isLeast`: the 7-phase S-curve is time-optimal rest to rest, under velocity, acceleration and jerk limits | ✅ proved in Lean, no `sorry` |
 | Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast` (`…2` for legs of different lengths, `turnRate_short_isLeast` for short legs): through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
+| Math, blend zone | `BlendZone.zone_isLeast`: in a zone of radius `r` with speed and acceleration limits, full-speed arc – straight – arc from the circle is fastest when the turn fits (`θ ≤ 118.7°`)<br/>`BlendZone.turnAccel_isLeast(2)`: the turn-rate blend with an acceleration limit<br/>`slowArc_mem`, `zone_lower_bound_tight`: bounds for tight zones | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j`<br/>`Brake.optimal_stop`: the time-optimal stop exists and is the least duration the jerk envelopes allow<br/>`BrakeN.all_stop`: `n` axes are all at rest by the largest of their bounds | ✅ proved in Lean, no `sorry` |
 | Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | [`rattle/`](rattle/): `fastest` and `with_duration` in Rattle, proved against the spec's guarantees 1–5 down to IEEE 754 rounding, and compiled to a verified x86-64 binary | ✅ proved by Rattle, no axioms or exemptions; the binary meets every guarantee on 81,079 cases |
@@ -222,16 +223,25 @@ radius at least `V²/A`. The turn-rate scenario gets the same acceleration limit
 minimum-time problem ([`tools/blend_ocp.py`](tools/blend_ocp.py), CasADi and IPOPT) found:
 
 - **When the turn fits the zone** (`r ≥ (V²/A) tan(θ/2)`) and `θ < 120°`, full-speed arc – straight – arc, starting
-  the turn where the path enters the circle, is optimal:
+  the turn where the path enters the circle, is optimal (proved for `θ ≤ 118.7°`, `BlendZone.zone_isLeast`):
   `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in **velocity space**,
   with `G(v) = q²(2 − q)² K̃(φ)`; [`tools/blend_calib.py`](tools/blend_calib.py) checks its inequality.
-- **Above 120° it isn't**, however large the zone: slowing a little in the middle of each arc saves up to 1.45% of
-  `V/A` (at 170°). The threshold is exact: on the full-speed circle in velocity space, the cost of slowing,
-  `δ(2 cos φ − 1)` per unit of turn, is negative past 60° from the bisector.
+- **Above 120° it isn't**, however large the zone. The threshold is exact: on the full-speed circle in velocity
+  space, the cost of slowing, `δ(2 cos φ − 1)` per unit of turn, is negative past 60° from the bisector. The fastest
+  blend then brakes slightly and turns along a **catenary** in velocity space, `1 − v_x = C cosh((v_y − y0)/C)`,
+  saving up to 3% of `V/A` near 180° ([`tools/blend_fast.py`](tools/blend_fast.py)). It never stops: even at 178°
+  its lowest speed is 0.87 `V`. This is computed two independent ways, but not proved.
 - **When the zone is tight**, the motion must slow down. The obvious plan (brake, one arc at the speed that fits,
   speed up) is up to 3.6% slower than the optimum, which carries more speed into the zone and brakes while it turns.
+  Proved: the obvious plan is an upper bound (`slowArc_mem`), and a lower bound from the zone's size
+  (`zone_lower_bound_tight`) reaches 80–99% of the optimum's extra time for small zones.
+- **The turn-rate scenario** with the acceleration limit: arc – straight – arc with `ρ = max(V/ω, V²/A)` is fastest,
+  for symmetric and asymmetric corners (`turnAccel_isLeast`, `turnAccel_isLeast2`).
 
-The Lean proofs of these are in progress.
+All in [`lean/Trajectories/BlendZone.lean`](lean/Trajectories/BlendZone.lean), about 1,500 lines, written by Codex
+from the spec's proof sketch. Codex also found three flaws in the first statements, each with a counterexample: the
+slow arc fails at `r = 0`, the calibration fails within 0.0003° of a 60° knee, and an unbounded angle condition
+admits wrapped angles.
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
@@ -279,7 +289,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D PositionJerk1D Brake BrakeN Blend; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D PositionJerk1D Brake BrakeN Blend BlendZone; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -335,7 +345,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a turn rate or a minimum turning radius:
    arc – straight – arc is proved time-optimal ✅, also for legs of different lengths ✅, and for short legs
    under a turn rate, the single arc at reduced speed ✅. In a blend zone of radius `r`, with acceleration limits:
-   the fastest blend when the turn fits and `θ < 120°` ⏳, bounds when the zone is tight ⏳.
+   the fastest blend when the turn fits and `θ ≤ 118.7°` ✅, the turn-rate blend with an acceleration limit ✅, a proved
+   bracket when the zone is tight ✅, and the fastest blend above 120°, computed 🟡.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust

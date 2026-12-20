@@ -20,3 +20,10 @@ import Trajectories
 #print axioms Trajectories.Brake.optimal_stop
 #print axioms Trajectories.BrakeN.all_stop
 #print axioms Trajectories.Blend.turnRate_short_isLeast
+#print axioms Trajectories.BlendZone.calibration_inequality
+#print axioms Trajectories.BlendZone.zone_lower_bound
+#print axioms Trajectories.BlendZone.zone_isLeast
+#print axioms Trajectories.BlendZone.slowArc_mem
+#print axioms Trajectories.BlendZone.zone_lower_bound_tight
+#print axioms Trajectories.BlendZone.turnAccel_isLeast
+#print axioms Trajectories.BlendZone.turnAccel_isLeast2

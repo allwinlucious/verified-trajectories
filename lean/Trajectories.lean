@@ -5,4 +5,5 @@ import Trajectories.Jerk1D
 import Trajectories.Brake
 import Trajectories.BrakeN
 import Trajectories.Blend
+import Trajectories.BlendZone
 import Trajectories.PositionJerk1D

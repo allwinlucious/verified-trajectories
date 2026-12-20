@@ -38,25 +38,33 @@ time and distance.** This is what an emergency stop or a protective stop relies 
 
 ## Stage 4: blends
 
-Moving from `A` to `C` through a corner `B` without stopping, and without passing through `B`. Two separate
-scenarios, one constraint each (see [`spec/blend.md`](spec/blend.md)):
+Moving from `A` to `C` through a corner `B` without stopping, and without passing through `B`. The motion obeys
+the stricter of the two segments' limits, speed `V` and acceleration `A` (as magnitudes in the plane). Two
+separate scenarios, one constraint each (see [`spec/blend.md`](spec/blend.md)):
 
-- **Blend radius `R`:** the path never turns tighter than radius `R` (a bound on its shape).
-- **Turn rate `ω`:** the direction of motion turns no faster than `ω` (a bound on the motion).
+- **Blend zone `r`:** inside the circle of radius `r` around `B` the path can be anything; outside, it stays on
+  the lines.
+- **Turn rate `ω`:** the direction of motion turns no faster than `ω`; the path can leave the lines anywhere.
 
-At full speed both give a smallest turning radius `ρ` (`R`, or `v_max / ω`), and the same proof covers both.
+Before the acceleration limit, the first proofs used a speed limit with a turn-rate limit or a minimum turning
+radius (4.1–4.6).
 
 | # | Problem | What gets proved | Status |
 |---|---|---|---|
-| 4.1 | The blend problem, stated exactly | The spec: the motion, the two scenarios, and why a radius *zone* alone has no optimum | ✅ |
+| 4.1 | The blend problem, stated exactly | The spec: the motion, the two scenarios, and why a zone needs an acceleration limit to have an optimum | ✅ |
 | 4.2 | A lower bound on every blend | For every direction `ψ` (within `π/2` of the turn), a calibration inequality bounds the time of any blend from below (`Blend.lower_bound`) | ✅ |
 | 4.3 | Time-optimal blend, radius scenario | Arc – straight – arc at full speed is the fastest blend of a symmetric corner (`Blend.radius_isLeast`) | ✅ |
 | 4.4 | Time-optimal blend, turn-rate scenario | The same with `ρ = v_max / ω` (`Blend.turnRate_isLeast`) | ✅ |
 | 4.5 | Asymmetric corners | Legs of different lengths: the straight is the outer tangent of the turning circles at `A` and `C`, and the lower bound for its direction `ψ` is tight (`Blend.radius_isLeast2`, `Blend.turnRate_isLeast2`) | ✅ |
 | 4.6 | Short legs, turn rate | When `L ≤ (v_max / ω) tan(θ/2)` the turn doesn't fit at full speed: the arc tangent at `A` and `C`, at the reduced speed that turns at exactly `ω`, takes `θ / ω` and is fastest (`Blend.turnRate_short_isLeast`) | ✅ |
+| 4.7 | Zone, the turn fits, `θ ≤ 118.7°` | Full-speed arc – straight – arc from the circle is fastest; a calibration in velocity space (`BlendZone.zone_isLeast`, `zone_lower_bound`) | ✅ |
+| 4.8 | Turn rate with an acceleration limit | Arc – straight – arc with `ρ = max(V/ω, V²/A)`, symmetric and asymmetric (`BlendZone.turnAccel_isLeast`, `…2`) | ✅ |
+| 4.9 | Zone, tight | Proved bracket: the slow arc above (`slowArc_mem`), a zone-size bound below (`zone_lower_bound_tight`); the optimum in between, numerically | 🟡 bracket proved, exact optimum open |
+| 4.10 | Zone, `θ > 120°` | Full speed is no longer fastest; the fastest blend follows catenaries in velocity space, computed (`tools/blend_fast.py`) | 🟡 computed, not proved |
 
-The finding: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
-`A`. Otherwise arc – straight – arc is strictly faster.
+The findings: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
+`A`; otherwise arc – straight – arc is strictly faster. With an acceleration limit, that holds up to a 120° turn.
+Past 120° the fastest blend slows down a little to turn, and it never stops.
 
 ## Rattle, alongside
 
