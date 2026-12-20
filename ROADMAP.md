@@ -75,7 +75,7 @@ The finding: the common blend, a single arc tangent to both lines, is fastest on
 | Velocity, 1 axis (1.1) | ✅ every guarantee met in Ruckig's range; durations within 0.92 ulp |
 | Position, rest to rest (1.2) | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | Jerk-limited velocity (2.1) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
-| Jerk-limited position (2.2) | ⬜ Ruckig's main use case: the strongest comparison |
+| Jerk-limited position (2.2) | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proof in progress) |
 | Braking, blends | ⬜ Ruckig doesn't blend; blends get their own reference tests |
 
 ## Open questions

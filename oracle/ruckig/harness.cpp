@@ -2,6 +2,7 @@
 //
 // stdin, one case per line:   id kind v0 vf a_max a_min t_f       (kind: fastest | with_duration)
 //                              id position D v_max a_max 0 0      (rest to rest)
+//                              id position D v_max a_max j_max 0  (rest to rest, jerk-limited)
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 // stdout, one result per line: id result duration a v_end
@@ -75,6 +76,7 @@ int main() {
             input.target_acceleration = {0.0};
             input.max_velocity = {v_max};
             input.max_acceleration = {acc};
+            if (a_min > 0) input.max_jerk = {a_min};  // the fifth column is j_max (0: no jerk limit)
             int result = static_cast<int>(otg.calculate(input, trajectory));
             double duration = trajectory.get_duration();
             std::array<double, 1> p, v, a, p_end, v_end, a_end;

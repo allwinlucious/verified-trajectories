@@ -35,14 +35,14 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 
 | Layer | What | Status |
 |---|---|---|
-| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md), [`brake-1dof.md`](spec/brake-1dof.md), [`blend.md`](spec/blend.md) | ✅ written; the first was revised once by its tests |
+| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md), [`position-jerk-1dof.md`](spec/position-jerk-1dof.md), [`brake-1dof.md`](spec/brake-1dof.md), [`blend.md`](spec/blend.md) | ✅ written; the first was revised once by its tests |
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change | ✅ proved in Lean, no `sorry` |
 | Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast`: through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j` | ✅ proved in Lean, no `sorry` |
-| Tests | 141,203 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
+| Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
 
@@ -201,6 +201,7 @@ the tests also turned up the following:
 | Ruckig supports durations up to `7e3` s, by its README; the spec's range is wider. Those cases are reported, not compared | Running Ruckig |
 | Given a `t_f` that is too short, Ruckig returns a longer profile (`t_f` is a minimum); the spec returns no profile | Running Ruckig |
 | For a 1-ulp velocity change, Ruckig returns an empty profile; the spec asks for a real one | Running Ruckig |
+| Rest to rest under jerk limits (the 7-phase S-curve), Ruckig is within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves | Running Ruckig |
 | With jerk limits, at the triangle/trapezoid boundary, Ruckig's peak acceleration exceeds `a_max` by `1e-13`, within its documented `1e-12` | Running Ruckig |
 
 ## Try it
@@ -223,6 +224,9 @@ for p in position jerk; do
   docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
   docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
 done
+docker compose run --rm -T py python tests/pjerk.py cases > build/cases_pjerk.txt
+docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
+docker compose run --rm -T py python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt
 docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
 docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
 docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
