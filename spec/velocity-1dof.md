@@ -79,6 +79,21 @@ Phase 2:
 
 6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
 
+## The program, for tests
+
+Besides the two functions, the crate has a binary `velocity` that the tests run. It reads lines from stdin
+and writes one line per case to stdout. This wrapper does I/O and parsing, which the contracts above don't
+cover, so it may be written in Rattle's Rust dialect without proofs; the functions it calls are the verified ones.
+
+```
+in:   id kind v0 vf a_max a_min t_f        kind is `fastest` or `with_duration`; t_f is 0 for fastest
+      lines starting with `#` are skipped
+out:  id ok t a v_end                       for a profile; v_end = v0 + a·t, computed in f64
+      id none 0 0 0                         when with_duration returns None
+```
+
+Numbers are written so that they read back as the same `f64` (17 significant digits, or shortest round-trip).
+
 ## Checked by tests, not proofs
 
 The proofs show that the code meets this spec. The tests check that this spec matches an established

@@ -136,7 +136,8 @@ Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours an
 | [`oracle/ruckig/`](oracle/ruckig/) | A harness for Ruckig's public API; Ruckig is fetched at a pinned commit |
 | [`tests/`](tests/) | Case generator and the guarantee-by-guarantee checker |
 | [`tools/`](tools/) | The animations |
-| [`jobs/`](jobs/) | Remote builds (the Rattle compiler) |
+| [`jobs/`](jobs/) | Remote builds: the Rattle compiler, and building and proving the crate |
+| [`docs/clean-room.md`](docs/clean-room.md) | What the agent that writes the Rattle code is and isn't given |
 | [`.claude/skills/`](.claude/skills/) | Rattle's own agent skills, Apache-2.0 |
 
 ## Roadmap
