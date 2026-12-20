@@ -1,10 +1,51 @@
 # Roadmap
 
-Each problem goes through the same steps: a **spec**, the **math in Lean**, **tests against Ruckig** where it
-applies, and later **code in Rattle** that is proved to meet the spec down to floating point. The Lean track
-leads; the Rattle track follows.
+**The goal:** to demonstrate that from a good spec, AI agents can prove the math, translate it into Rattle, and
+build a binary that is proved to meet the spec, and that the result is **on par with or better than the industry
+standard**, Ruckig, on every problem both solve.
 
-Legend: ✅ done · 🔜 next · ⬜ planned
+Every phase goes through the same four steps:
+
+1. **Spec:** what every correct answer must satisfy, in physics terms.
+2. **Lean:** the math, proved: the answer is time-optimal, and the feasible durations are what the spec says.
+3. **Rattle:** the code, written from the spec alone (clean room), proved to meet it down to floating point, and built
+   to a verified x86-64 binary.
+4. **Parity with Ruckig,** on tens of thousands of cases. Parity means: every guarantee of the spec holds; durations
+   equal Ruckig's within a few ulp (both are proved optimal, so neither can be faster); the binary is checked against
+   the same cases; and its speed per call is measured against Ruckig's. "Better" means something Ruckig can't
+   offer: a proof, a fixed spec ambiguity, or a problem it doesn't solve (blends).
+
+Legend: ✅ done · 🟡 partly · 🔜 next · ⬜ planned · — not applicable
+
+## The phases
+
+One axis throughout; many axes are out of scope for now (the math for synchronizing them, `Sync`, is proved, but no
+code is planned).
+
+| # | Phase | Spec | Lean | Rattle binary | Parity with Ruckig |
+|---|---|---|---|---|---|
+| P1 | Velocity, acceleration limit | ✅ | ✅ | ✅ guarantees 1–5 | ✅ identical durations; ⬜ speed per call |
+| P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | 🔜 | ✅ spec (1.57 ulp); ⬜ binary |
+| P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ⬜ | ✅ spec (1.54 ulp); ⬜ binary |
+| P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ⬜ | ✅ spec (2.99 ulp); ⬜ binary |
+| P5 | Braking from any state, jerk limit | ✅ | ✅ | ⬜ | ✅ spec (all 20,000 states); ⬜ binary |
+| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ⬜ | ⬜ | ⬜ | ⬜ |
+| P7 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
+
+P6 is Ruckig's central problem for one axis. It brings in profiles that overshoot and come back, targets with
+nonzero acceleration, and durations that are feasible only in some intervals (Ruckig's "blocked intervals"), so its
+`with_duration` is no longer "every `t ≥ T*`".
+
+**Rattle track, cross-cutting:**
+
+| # | Milestone | Status |
+|---|---|---|
+| R0 | Build the Rattle compiler | ✅ |
+| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | 🧪 0.92 ulp in tests; proof open |
+| R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ⬜ |
+| R5 | A benchmark: time per call of the verified binary against Ruckig's, on the same cases | ⬜ |
+
+The stages below are the math track, in the order it was proved.
 
 ## Stage 1: time-optimal profiles without jerk limits
 
@@ -68,16 +109,6 @@ The findings: the common blend, a single arc tangent to both lines, is fastest o
 `A`; otherwise arc – straight – arc is strictly faster. With an acceleration limit, that holds up to a 120° turn.
 Past 120° the fastest blend slows down a little to turn, and it never stops.
 
-## Rattle, alongside
-
-| # | Milestone | Status |
-|---|---|---|
-| R0 | Build the Rattle compiler | ✅ |
-| R1 | Velocity control (1.1) in Rattle, from the spec alone, with proofs | ✅ guarantees 1–5 of both functions |
-| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | 🧪 0.92 ulp in tests; proof open |
-| R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ⬜ |
-| R4 | Position control and braking (1.2–1.4, 3.x) in Rattle | ⬜ |
-
 ## Tests against Ruckig
 
 | Spec | Status |
@@ -86,12 +117,14 @@ Past 120° the fastest blend slows down a little to turn, and it never stops.
 | Position, rest to rest (1.2) | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | Jerk-limited velocity (2.1) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | Jerk-limited position (2.2) | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |
-| Braking, blends | ⬜ Ruckig doesn't blend; blends get their own reference tests |
+| Braking (3.1, 3.2) | ✅ every stop within the proved bound (up to 99.95 %); the proved optimal stop matches Ruckig's on all 20,000 states |
+| Blends | Ruckig has no blends; the baseline is stopping at `B`, 30–55 % slower than the numerical jerk-limited blend ([comparison](docs/ruckig-comparison.md)) |
 
 ## Open questions
 
-- **Stage 2 and 4 need optimal-control theory Mathlib doesn't have.** The proofs so far bound the velocity
-  pointwise and integrate. Jerk limits may still yield to that method; blends probably need a form of
-  Pontryagin's maximum principle, or a direct argument for this class of curves.
+- **P6 is the hardest Lean step.** The proofs so far bound the motion pointwise by envelopes and integrate, or use
+  calibrations. From arbitrary states, the optimal profile has many shapes, and the set of feasible durations can
+  have gaps; whether the envelope method still works there is open.
+- **Exact blend optima** above 120° and with the jerk limit are research problems (see [`spec/blend.md`](spec/blend.md)).
 - **Can the Lean statements be carried into AnTT mechanically,** with Rattle's translator, or does each need
   a hand-written bridge?

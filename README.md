@@ -28,6 +28,11 @@ and a wrong answer means a jerk, a limit violation or a crash. This project asks
 4. **[Ruckig](https://github.com/pantor/ruckig)**, a widely used open-source trajectory generator, is the
    independent check that the spec says the right thing: [`tests/`](tests/).
 
+The goal is to show that, from a good spec, AI agents can prove the math, translate it into Rattle and build a
+binary that provably meets the spec, and that the result is on par with or better than the industry standard. Each
+phase is compared with Ruckig: the same optimal durations to within a few ulp, every guarantee met, and something
+Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADMAP.md) lists the phases.
+
 ## Contents
 
 - [Progress](#progress)
@@ -60,7 +65,7 @@ Newest first. Each entry is a step that changed what is proved, computed or test
 |---|---|---|---|---|
 | Velocity, acceleration limit | full acceleration | ✅ `Velocity1D` | ✅ within 0.92 ulp | ✅ verified binary |
 | Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ within 1.57 ulp | ⬜ |
-| Many axes, synchronized | the slowest axis's `T*` | ✅ `Sync` | not yet tested | ⬜ |
+| Many axes, synchronized | the slowest axis's `T*` | ✅ `Sync` | not yet tested | out of scope for now |
 | Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ within 1.54 ulp | ⬜ |
 | Position, jerk limit | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ within 2.99 ulp | ⬜ |
 | Braking from any state | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ all 20,000 states | ⬜ |
@@ -68,6 +73,7 @@ Newest first. Each entry is a step that changed what is proved, computed or test
 | Blend zone, acceleration limit, θ ≤ 118.7° | arc – straight – arc from the circle | ✅ `BlendZone` | has no blends | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed | has no blends | ⬜ |
 | Blend zone, tight | carry speed in, brake while turning | 🟡 bracket proved | has no blends | ⬜ |
+| Arbitrary start and target states, jerk limit | Ruckig's central problem | ⬜ planned | — | ⬜ |
 | Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved, gap `≤ τ(1 − cos(θ/2))` | has no blends | ⬜ |
 
 ## How it fits together
@@ -272,8 +278,9 @@ of the exact optimum.
   172° at most; closer to 180° the proof has to use positions too.
 - **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
 - **Tight zones:** find the exact optimum between the proved bounds.
-- **Rattle:** prove the float-optimality bound (tested at 0.92 ulp), carry the Lean theorems into AnTT, and write the
-  position and braking code.
+- **Arbitrary states** (the next phase of the math): from any `(p0, v0, a0)` to any `(pf, vf, af)` under jerk limits.
+- **Rattle:** the binaries for position, jerk limits and braking; prove the float-optimality bound (tested at
+  0.92 ulp); carry the Lean theorems into AnTT; and measure the speed per call against Ruckig.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
