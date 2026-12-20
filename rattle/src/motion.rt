@@ -1,0 +1,73 @@
+#![dialect(Rattle)]
+
+use std::marker::Model;
+
+ghost { from RattleFloats.Ieee use Float, eq, le, lt };
+ghost { from RattleFloats.Value use IsFinite };
+ghost { from RattleTriples.Tests use T };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Profile {
+    pub a: f64,
+    pub t: f64,
+}
+
+impl Model for Profile {
+    ghost Value = { Float × Float };
+    ghost Profile = { λ a t. (a, t) };
+}
+
+#[total]
+pub fn fastest(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Profile
+    requires { specs.Inputs v0 vf a_max a_min }
+    ensures finite { IsFinite result.0 × IsFinite result.1 }
+    ensures limits { T (le a_min result.0) × T (le result.0 a_max) }
+    ensures duration { T (le specs.zero result.1) × T (le result.1 specs.t_hi) }
+    ensures reaches { specs.Reaches v0 vf result.0 result.1 }
+    ensures direction {
+        (T (lt v0 vf) → T (lt specs.zero result.0))
+        × (T (lt vf v0) → T (lt result.0 specs.zero))
+        × (T (eq v0 vf) → T (eq result.1 specs.zero))
+    }
+{
+    let a = if vf < v0 { a_min } else { a_max };
+    let delta = vf - v0;
+    let t = delta / a;
+    Profile { a, t }
+}
+
+#[total]
+pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Option<Profile>
+    requires { specs.Inputs v0 vf a_max a_min }
+    requires { specs.Duration t_f }
+    ensures accepted { specs.Accepted t_f v0 vf a_max a_min result }
+    ensures feasible { specs.Feasible t_f v0 vf a_max a_min → specs.IsSome result }
+{
+    let delta = vf - v0;
+    let a = delta / t_f;
+    let lower = a_min * 1.0000000000005;
+    let upper = a_max * 1.0000000000005;
+    if (lower <= a) & (a <= upper) {
+        Some(Profile { a, t: t_f })
+    } else {
+        None
+    }
+}
+
+// Validate the domain before crossing from the text protocol into the verified API.
+#[total]
+pub fn run_case(fixed: bool, v0: f64, vf: f64, a_max: f64, a_min: f64, t_f: f64) -> Option<Profile> {
+    if !((-1e6 <= v0) & (v0 <= 1e6) & (-1e6 <= vf) & (vf <= 1e6)
+        & (1e-6 <= a_max) & (a_max <= 1e6) & (-1e6 <= a_min) & (a_min <= -1e-6)) {
+        return None;
+    }
+    if fixed {
+        if (1e-9 <= t_f) & (t_f <= 1e13) {
+            with_duration(t_f, v0, vf, a_max, a_min)
+        } else {
+            None
+        }
+    } else {
+        Some(fastest(v0, vf, a_max, a_min))
+    }
+}

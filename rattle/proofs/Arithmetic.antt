@@ -1,0 +1,207 @@
+-- Rational bounds for the rounded subtraction, division and endpoint.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use InRange, div_val, sub_val
+from RattleFloats.Proofs.RoundRat use fl-nat
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error, fl_nonneg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from native.Rat use <_irrefl, ≤_dec, inv-pos, mul-inv, total
+from reals.Rational.Rat use
+    abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+abbrev pub ε : ℚ
+ε = 1 // 5000000000000000
+
+abbrev tiny : ℚ
+tiny = 1 // (2 ^ 150)
+
+abbrev pub carry : ℚ
+carry = 1 // (2 ^ 100)
+
+abbrev pub quotient_error : ℚ
+quotient_error = 1 // 1000000000000000
+
+abbrev pub Size : Float → ℚ → Type 0
+Size x m = IsFinite x × (abs (val x) ≤ m)
+
+abbrev pub Divisor : Float → Type 0
+Divisor b = IsFinite b × (1 // 10000000000 ≤ abs (val b)) × (abs (val b) ≤ nat 10000000000000)
+
+abbrev pub Rounded : Float → ℚ → Type 0
+Rounded r q = IsFinite r × (abs (val r - q) ≤ ε * abs q + tiny)
+
+pub abs-bounds : (x : ℚ) → (x ≤ abs x) × (neg x ≤ abs x)
+abs-bounds x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x)
+
+pub abs-limit : (x m : ℚ) → neg m ≤ x → x ≤ m → abs x ≤ m
+abs-limit x m lo hi = O.abs-≤ ℚ_algebra x m hi (lin lo (reify atom) unfold follows in tt)
+
+pub abs-triangle : (x y z : ℚ) → abs (x - z) ≤ abs (x - y) + abs (y - z)
+abs-triangle x y z =
+    let split : x - z ≡ (x - y) + (y - z) = ring (reify atom) (unfold alike in tt) in
+    rw split (O.abs-add ℚ_algebra (x - y) (y - z))
+
+pub abs-size : (x y : ℚ) → abs x ≤ abs y + abs (x - y)
+abs-size x y =
+    let join : x ≡ y + (x - y) = ring (reify atom) (unfold alike in tt) in
+    subst (λ q. abs q ≤ abs y + abs (x - y)) (sym join)
+      (O.abs-add ℚ_algebra y (x - y))
+
+pub abs-scale : (x y b : ℚ) → abs (x * b - y * b) ≡ abs (x - y) * abs b
+abs-scale x y b =
+    let e : x * b - y * b ≡ (x - y) * b = ring (reify atom) (unfold alike in tt) in
+    ap abs e ∙ O.abs-mul ℚ_algebra (x - y) b
+
+pub round_bound : (r : Float) (q : ℚ) → HasVal r (fl binary64 q) → Rounded r q
+round_bound r q (finite, rounded) =
+    let h = fl_error binary64 q in
+    let size = O.abs_nonneg ℚ_algebra q in
+    let unit : unit_error binary64 ≤ ε = unfold computes in tt in
+    let underflow : underflow_error binary64 ≤ tiny = unfold computes in tt in
+    let lim : abs (fl binary64 q - q) ≤ ε * abs q + tiny =
+      O.abs-≤ ℚ_algebra _ _
+        (lin (h.0 & unit ✕ size & underflow) (reify atom) unfold follows in tt)
+        (lin (h.1 & unit ✕ size & underflow) (reify atom) unfold follows in tt) in
+    (finite, subst (λ x. abs (x - q) ≤ ε * abs q + tiny) (sym rounded) lim)
+
+pub range : (q : ℚ) → abs q ≤ nat 1000000000000000000 →
+    InRange binary64 q
+range q h = in_range q (lin h (reify atom) unfold follows in tt)
+
+pub abs-add : (x y : ℚ) → abs (x + y) ≤ abs x + abs y
+abs-add = O.abs-add ℚ_algebra
+
+pub abs-sub : (x y : ℚ) → abs (x - y) ≤ abs x + abs y
+abs-sub x y =
+    let h = abs-add x (neg y) in
+    lin (h & O.abs-neg ℚ_algebra y) (reify atom) unfold follows in tt
+
+fl_zero : fl binary64 𝟘 ≡ 𝟘
+fl_zero = fl-nat binary64 0 omega
+
+pub fl_nonpos : (q : ℚ) → q ≤ 𝟘 → fl binary64 q ≤ 𝟘
+fl_nonpos q h =
+    let n : 𝟘 ≤ neg q = lin h (reify atom) unfold follows in tt in
+    lin (fl-neg binary64 q & fl_nonneg binary64 (neg q) n) (reify atom) unfold follows in tt
+
+pub subtraction : (x y : Float) → Size x (nat 1000000) → Size y (nat 1000000)
+    → HasVal (F.sub binary64 x y) (fl binary64 (val x - val y))
+subtraction x y hx hy = sub_val binary64 x y hx.0 hy.0
+    (range _ (lin (abs-sub (val x) (val y) & hx.1 & hy.1) (reify atom) unfold follows in tt))
+
+pub divisor-nonzero : (b : Float) → Divisor b → ¬ (val b ≡ 𝟘)
+divisor-nonzero b h is_zero =
+    let e : abs (val b) ≡ 𝟘 = ap abs is_zero ∙ (unfold computes in refl) in
+    lin (h.1 & e) (reify atom) unfold follows in tt
+
+pub cancel_division : (x y : ℚ) → ¬ (y ≡ 𝟘) → (x / y) * y ≡ x
+cancel_division x y nonzero =
+    lin (multiple x (mul-inv y nonzero)) (reify atom) unfold follows in tt
+
+inv-size : (b : Float) → Divisor b → abs (inv (val b)) ≤ nat 10000000000
+inv-size b h =
+    let product : abs (val b) * abs (inv (val b)) ≡ 𝟙 =
+      sym (O.abs-mul ℚ_algebra (val b) (inv (val b)))
+      ∙ ap abs (mul-inv (val b) (divisor-nonzero b h)) ∙ (unfold computes in refl) in
+    lin
+      (h.1 ✕ O.abs_nonneg ℚ_algebra (inv (val b)) & product)
+      (reify atom) unfold follows in tt
+
+-- The certificate retains the rounded values for the separate sign and zero proofs.
+pub record Quotient (x y b : Float) : Type 0 where
+    pub delta : HasVal (F.sub binary64 x y) (fl binary64 (val x - val y))
+    pub rounded : HasVal (F.div binary64 (F.sub binary64 x y) b)
+                        (fl binary64 (val (F.sub binary64 x y) / val b))
+    pub close : abs (val (F.div binary64 (F.sub binary64 x y) b) - (val x - val y) / val b)
+                ≤ quotient_error * abs ((val x - val y) / val b) + carry
+    pub balanced : abs (val (F.div binary64 (F.sub binary64 x y) b) * val b - (val x - val y))
+                   ≤ 21 // 10000000000
+
+pub quotient : (x y b : Float) → Size x (nat 1000000) → Size y (nat 1000000)
+    → Divisor b → Quotient x y b
+quotient x y b hx hy hb =
+    let exact = val x - val y in
+    let delta = F.sub binary64 x y in
+    let d = val delta in
+    let inv_b = inv (val b) in
+    let ideal = exact / val b in
+    let raw = d / val b in
+    let q = F.div binary64 delta b in
+    let hd = subtraction x y hx hy in
+    let he = round_bound delta exact hd in
+    let exact_bound : abs exact ≤ nat 2000000 =
+      lin (abs-sub (val x) (val y) & hx.1 & hy.1) (reify atom) unfold follows in tt in
+    let d_bound : abs d ≤ nat 2000001 =
+      lin (abs-size d exact & he.1 & exact_bound) (reify atom) unfold follows in tt in
+    let inverse_bound = inv-size b hb in
+    let raw_bound : abs raw ≤ nat 1000000000000000000 =
+      lin (d_bound ✕ O.abs_nonneg ℚ_algebra inv_b & inverse_bound & O.abs-mul ℚ_algebra d inv_b)
+        (reify atom) unfold follows in tt in
+    let hq = div_val binary64 delta b hd.0 hb.0 (divisor-nonzero b hb) (range raw raw_bound) in
+    let error = round_bound q raw hq in
+    let drift : abs (raw - ideal) ≤ ε * abs ideal + 1 // (2 ^ 110) =
+      lin
+        (he.1 ✕ O.abs_nonneg ℚ_algebra inv_b & inverse_bound
+          & abs-scale d exact inv_b & O.abs-mul ℚ_algebra exact inv_b)
+        (reify atom) unfold follows in tt in
+    let close : abs (val q - ideal) ≤ quotient_error * abs ideal + carry =
+      lin (abs-triangle (val q) raw ideal & error.1 & drift & abs-size raw ideal
+          & O.abs_nonneg ℚ_algebra ideal)
+        (reify atom) unfold follows in tt in
+    let cancels = cancel_division exact (val b) (divisor-nonzero b hb) in
+    let ideal_scaled : abs ideal * abs (val b) ≡ abs exact =
+      sym (O.abs-mul ℚ_algebra ideal (val b)) ∙ ap abs cancels in
+    let scaled : abs (val q * val b - exact) ≡ abs (val q - ideal) * abs (val b) =
+      rw cancels at (abs-scale (val q) ideal (val b)) in
+    let paired : abs (val q * val b - exact) ≤ 21 // 10000000000 =
+      lin (close ✕ O.abs_nonneg ℚ_algebra (val b) & scaled & ideal_scaled & exact_bound & hb.2)
+        (reify atom) unfold follows in tt in
+    record { delta = hd; rounded = hq; close = close; balanced = paired }
+
+pub quotient-zero : (x y b : Float) → Quotient x y b → val x ≡ val y
+    → val (F.div binary64 (F.sub binary64 x y) b) ≡ 𝟘
+quotient-zero x y b cert same =
+    let exact : val x - val y ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+    let d = cert.delta.1 ∙ ap (fl binary64) exact ∙ fl_zero in
+    let exact_quotient : val (F.sub binary64 x y) / val b ≡ 𝟘 =
+      lin (multiple (inv (val b)) d) (reify atom) unfold follows in tt in
+    cert.rounded.1 ∙ ap (fl binary64) exact_quotient ∙ fl_zero
+
+pub quotient-nonneg : (x y b : Float) → Quotient x y b
+    → ((val y ≤ val x) × (𝟘 < val b)) ⊎ ((val x ≤ val y) × (val b < 𝟘))
+    → 𝟘 ≤ val (F.div binary64 (F.sub binary64 x y) b)
+quotient-nonneg x y b cert signs =
+    let d = val (F.sub binary64 x y) in
+    let delta = val x - val y in
+    let inverse = inv (val b) in
+    let raw_nonneg : 𝟘 ≤ d * inverse =
+      elim signs [
+        | inl (up, positive) ↦
+          let rounded = fl_nonneg binary64 delta (lin up (reify atom) unfold follows in tt) in
+          let dn : 𝟘 ≤ d = lin (rounded & cert.delta.1) (reify atom) unfold follows in tt in
+          lin (dn ✕ total _ _ (inv-pos (val b) positive)) (reify atom) unfold follows in tt
+        | inr (down, negative) ↦
+          let rounded = fl_nonpos delta (lin down (reify atom) unfold follows in tt) in
+          let dn : d ≤ 𝟘 = lin (rounded & cert.delta.1) (reify atom) unfold follows in tt in
+          let b_nonzero : ¬ (val b ≡ 𝟘) =
+            λ eq. <_irrefl 𝟘 (subst (λ z. z < 𝟘) eq negative) in
+          let half : val b ≤ 𝟘 = total _ _ negative in
+          let iv : inverse ≤ 𝟘 =
+            elim (≤_dec inverse 𝟘) [
+              | inl nonpositive ↦ nonpositive
+              | inr clash ↦ absurd (lin (half ✕ total _ _ clash & mul-inv (val b) b_nonzero)
+                                       (reify atom) unfold follows in tt)
+            ] in
+          lin (dn ✕ iv) (reify atom) unfold follows in tt
+      ] in
+    subst (λ z. 𝟘 ≤ z) (sym cert.rounded.1) (fl_nonneg binary64 _ raw_nonneg)

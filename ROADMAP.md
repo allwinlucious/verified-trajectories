@@ -62,9 +62,9 @@ The finding: the common blend, a single arc tangent to both lines, is fastest on
 
 | # | Milestone | Status |
 |---|---|---|
-| R0 | Build the Rattle compiler | ⏳ building |
-| R1 | Velocity control (1.1) in Rattle, from the spec alone, with proofs | ⬜ |
-| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | ⬜ |
+| R0 | Build the Rattle compiler | ✅ |
+| R1 | Velocity control (1.1) in Rattle, from the spec alone, with proofs | ✅ guarantees 1–5 of both functions |
+| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | 🧪 0.92 ulp in tests; proof open |
 | R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ⬜ |
 | R4 | Position control and braking (1.2–1.4, 3.x) in Rattle | ⬜ |
 

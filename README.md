@@ -48,8 +48,8 @@ Each step is proved time-optimal in Lean and tested against Ruckig; see the [roa
 | Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast` (`…2` for legs of different lengths, `turnRate_short_isLeast` for short legs): through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j`<br/>`Brake.optimal_stop`: the time-optimal stop exists and is the least duration the jerk envelopes allow<br/>`BrakeN.all_stop`: `n` axes are all at rest by the largest of their bounds | ✅ proved in Lean, no `sorry` |
 | Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
-| Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
-| Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
+| Code | [`rattle/`](rattle/): `fastest` and `with_duration` in Rattle, proved against the spec's guarantees 1–5 down to IEEE 754 rounding, and compiled to a verified x86-64 binary | ✅ proved by Rattle, no axioms or exemptions; the binary meets every guarantee on 81,079 cases |
+| Float optimality | the computed time is within a few ulps of the real optimum | 🧪 tested (0.92 ulp at worst), not yet proved |
 
 ## How it fits together
 
@@ -215,6 +215,22 @@ length.
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
+## The verified code
+
+[`rattle/`](rattle/) holds `fastest` and `with_duration` in Rattle. A Codex agent wrote it in a clean room: it saw the spec
+and Rattle's own documentation, never Ruckig or any other trajectory library ([`docs/clean-room.md`](docs/clean-room.md)).
+Each function's contract is the spec's Phase 1 guarantees, stated over IEEE 754 binary64 and exact rationals:
+
+- `fastest`: finite results; `a_min ≤ a ≤ a_max` exactly; `0 ≤ t ≤ 1e13`; `|v0 + a·t − vf| < 1e-8` as computed in `f64`;
+  it moves the right way.
+- `with_duration`: `t = t_f` exactly; the limits hold up to a relative `1e-12`; the target is reached; and it returns a
+  profile whenever the exact quotient `(vf − v0)/t_f` is within the limits.
+
+The proofs ([`rattle/proofs/`](rattle/proofs/), about 740 lines of AnTT) bound every rounding, underflow included.
+`bazel build //...` checks them and builds the binary. The build on Modal took 10 minutes, and the binary's sha256 is
+`c0d8e742…04dd16`. Run on all 81,079 cases, it meets every guarantee of the spec, including the Phase 2 ones it doesn't
+yet prove: its durations are within 0.92 ulp of the exact optimum, the same as Ruckig.
+
 ## What the tests found
 
 The comparison with Ruckig ([`tests/check.py`](tests/check.py)) checks each numbered guarantee of the spec,
@@ -229,6 +245,7 @@ the tests also turned up the following:
 | A naive implementation divides by zero for `a_min = 0`, or for `t_f = 0`. The spec rules both out in its preconditions | Writing the spec |
 | The spec's first draft promised durations below `1e12`, but its own inputs allow `2e12`. Fixed to `1e13` | Writing the test generator |
 | `with_duration`'s "fails only when it must" was ambiguous (round the exact quotient, or the `f64` subtraction first?), and its absolute `A_TOL` was below one rounding at large limits. Now exact, with a relative tolerance | The clean-room implementer, before writing code |
+| Guarantee 7, a relative float bound on `fastest`'s time, can't hold under underflow: for `vf − v0 = 5e-324`, `T*` is below the smallest `f64`. Now `ε·T* + 2⁻¹⁰⁷⁴` | The first verified binary, on six cases |
 | Ruckig supports durations up to `7e3` s, by its README; the spec's range is wider. Those cases are reported, not compared | Running Ruckig |
 | Given a `t_f` that is too short, Ruckig returns a longer profile (`t_f` is a minimum); the spec returns no profile | Running Ruckig |
 | For a 1-ulp velocity change, Ruckig returns an empty profile; the spec asks for a real one | Running Ruckig |
@@ -267,8 +284,10 @@ docker compose run --rm py python tools/animate.py
 docker compose run --rm py python tools/blend.py
 ```
 
-Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours and 32 GB of memory;
+Rattle runs on x86-64 Linux only, and building its compiler takes 3–6 hours and 32 GB of memory;
 [`jobs/bootstrap_job.sh`](jobs/bootstrap_job.sh) does it on a remote machine.
+[`jobs/prove_job.sh`](jobs/prove_job.sh) then proves and builds [`rattle/`](rattle/) and runs the binary on `cases.txt`;
+check its output with `tests/check.py build/cases.txt results.txt --strict`.
 
 ## Repository layout
 
@@ -279,6 +298,7 @@ Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours an
 | [`oracle/ruckig/`](oracle/ruckig/) | A harness for Ruckig's public API; Ruckig is fetched at a pinned commit |
 | [`tests/`](tests/) | Case generator and the guarantee-by-guarantee checker |
 | [`tools/`](tools/) | The animations, and the numerical check of the blend formulas |
+| [`rattle/`](rattle/) | The Rattle crate: code, contracts (`specs/`) and proofs (`proofs/`) |
 | [`jobs/`](jobs/) | Remote builds: the Rattle compiler, and building and proving the crate |
 | [`docs/clean-room.md`](docs/clean-room.md) | What the agent that writes the Rattle code is and isn't given |
 | [`.claude/skills/`](.claude/skills/) | Rattle's own agent skills, Apache-2.0 |

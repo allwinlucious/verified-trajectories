@@ -47,15 +47,18 @@ set +e
 # Fixed heap and resources: in some containers (RWTH) the JVM and Bazel see the host's 64 cores and ~750 GB and
 # size themselves to it, and the container's memory limit then kills the build (exit 137).
 bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} build --jobs="$CORES" --local_resources=cpu="$CORES" \
-  --local_resources=memory="${BAZEL_MEM_MB:-12000}" //... 2>&1
-status=$?
+  --local_resources=memory="${BAZEL_MEM_MB:-12000}" //... 2>&1 | tee "$W/build.out"
+status=${PIPESTATUS[0]}
 set -e
 echo "== bazel exit $status $(date -u)"
 [ $status -eq 0 ] || exit $status
 
-for bin in $(bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} cquery 'kind("rattle_binary", //...)' --output=files 2>/dev/null); do
-  install -m 755 "$bin" "$OUT/$(basename "$bin")"
+# Collect the built programs from Bazel's "Target //:x up-to-date:" lines (rattle_binary is a macro; its rule
+# kind is not "rattle_binary", so a cquery by kind finds nothing).
+for bin in $(grep -A1 'up-to-date:$' "$W/build.out" | grep -o 'bazel-bin/[^ ]*'); do
+  [ -f "$bin" ] && [ -x "$bin" ] && install -m 755 "$bin" "$OUT/$(basename "$bin")"
 done
+ls -l "$OUT"
 if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity" ]; then
   "$OUT/velocity" < "$IN/cases.txt" > "$OUT/results.txt"
   wc -l "$OUT/results.txt"
