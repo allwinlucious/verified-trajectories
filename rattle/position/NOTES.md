@@ -20,8 +20,46 @@ The contracts interpret finite binary64 fields as exact rationals. For these pol
 
 The proofs bound the errors in arithmetic and square root, then propagate them through the returned profiles and the capacity comparison. The text protocol runs outside the two verified functions.
 
+## Phase 2 contracts
+
+The `optimal` clause of `fastest` gives a real time satisfying `Motion.Exact`,
+`Motion.IsLeast` and the error bound `Accurate` for the returned field `t`.
+The `real_feasibility` clause of `with_duration` proves that this minimum
+is at most the requested duration exactly when `D ≤ Capacity`. Both functions
+use logic level 1 to quantify over real paths.
+
+`Motion.fastest_isLeast` cuts any motion into two outer intervals of
+length `s` and the middle. Rest at both ends and the speed limit give
+`D ≤ a s² + v (T − 2s)`. Use `s = T/2` for the triangle bound and
+`s = v/a` when the speed cap is reached. For attainment, `schedule`
+subtracts two shifted ramps, each clipped at the same height, and constructs
+their displacements. Delaying the start covers any longer time.
+`Motion.exists_moves_iff` applies the bound at the capacity ramp and
+proves the converse by showing that every cut allows at least that area.
+See [the spec](../../spec/position-1dof.md#real-motions-in-antt) for the
+correspondence with Lean's integral.
+
+`Optimum.optimum` constructs the real minimum and its rational square.
+For `x = D/v` and `y = v/a`, the two squared times are `4xy` and `(x+y)²`.
+Their difference is `(x−y)²`, so `Times.near` also covers a rounded
+comparison that selects the other formula. `Estimates` bounds all four
+return paths. A positive binary64 distance is at least `2⁻¹⁰⁷⁴`, so even
+on the tiny branch the square roots and their quotient are normal.
+The relative error bound on squared times `|t² − T*²| ≤ 30·2⁻⁵³ T*²` gives
+`|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` by comparison of nonnegative squares.
+The absolute term is redundant on this input range.
+
 ## Verification
 
-The full Docker build of `//position/...` exited 0 with all Phase 1 contracts proved and no proof exemptions or added axioms. The strict `tests/check_profiles.py position` checker passed all 40,126 cases from `tests/cases_duration.py position --profiles`.
+The Docker build of `//position/...` checks both phases without proof exemptions or added axioms.
+Halving the relative tolerance makes both inequalities in `Times.bounds` fail.
 
-The checker reports the pass count. A separate comparison of the 20,084 fastest cases used an exact rational regime test and 100-digit decimal evaluation of the spec's optimum. The worst error was **1.139451847 ulps** in case `p10773`, using the ulp of the nearest binary64 value to the real optimum. Phase 2 optimality was checked on the cases.
+Run `tests/cases_duration.py position --profiles` and feed the cases to the
+built binary. `tests/check_profiles.py position CASES RESULTS --strict`
+compares the time exactly by evaluating the rational capacity at both
+rearranged error thresholds. The checker is strict by default.
+
+All 40,126 rows passed with the rebuilt binary and matched Phase 1 byte
+for byte. The 20,084 fastest cases had the same worst error of
+**1.139451847 ulps** at `p10773`. This diagnostic used a rational regime
+test, a 100-digit decimal optimum and the ulp of its nearest binary64 value.

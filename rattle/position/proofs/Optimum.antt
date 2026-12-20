@@ -1,0 +1,93 @@
+from Rattle.position.specs use Inputs, Optimal, Accurate, tolerance
+from Rattle.position.specs.Motion use Exact
+from Rattle.position.crate.proofs.Arithmetic use limit
+from Rattle.position.crate.proofs.Motion use fastest_isLeast
+from Rattle.position.crate.proofs.Times use Regime, Estimate, Close, ratios, bounds
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleFloats.Rounds use real
+from RattleFloats.Proofs.Real use abs_le, rat-add, rat-sub, rat-mul, rat_mono, rat_nonneg, rat_reflects, rat_pos, total, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use ≤_of_squares
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌, ◌/◌, ◌*◌ as ◌*q◌, ◌+◌ as ◌+q◌,
+    ◌-◌ as ◌-q◌, 𝟙 as one, 𝟘 as zero, ◌≤◌ as ◌≤q◌
+from native.Rat use ≤_dec
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+pub positive : (d v a : Float) → Inputs d v a → (𝟘 < real v) × (𝟘 < real a)
+positive d v a i =
+    let lo = rat_pos (9 // 10000000) (unfold computes in (λ h. h)) in
+    (λ h. lo (lin (rat_mono _ _ (limit v i.1).1 & h) (reify atom) unfold follows in tt),
+     λ h. lo (lin (rat_mono _ _ (limit a i.2).1 & h) (reify atom) unfold follows in tt))
+
+pub optimum : (d v a : Float) → Inputs d v a →
+    (best : ℝ) × Exact (real d) (real v) (real a) best × (𝟘 ≤ best)
+    × (w : ℚ) × Regime (val d / val v) (val v / val a) w × (best * best ≡ rat w)
+optimum d v a i =
+    let x = val d / val v in
+    let y = val v / val a in
+    let z = ratios d v a i in
+    let x0 = rat_nonneg _ z.0 in
+    let y0 = rat_nonneg _ z.1 in
+    let travel = sym (rat-mul x (val v)) ∙ ap (rat {R = ℝ}) z.2 in
+    let peak = sym (rat-mul (val a) y) ∙ ap (rat {R = ℝ}) z.3 in
+    elim (≤_dec x y) [
+      | inl xy ↦
+        let b = sqrt (rat (x *q y)) in
+        let b0 = sqrt_nonneg (rat (x *q y)) in
+        let root = sqrt-mul-sqrt_of_nonneg (rat (x *q y))
+            (rw (rat-mul x y) (lin (x0 ✕ y0) (reify atom) unfold follows in tt)) in
+        let sq = root ∙ rat-mul x y in
+        let by = ≤_of_squares ℝ_algebra b (rat y) y0
+            (lin (of_≡ sq & rat_mono _ _ xy ✕ y0) (reify atom) unfold follows in tt) in
+        let a0 = total _ _ (positive d v a i).1 in
+        (b + b, inl (b, b0,
+          to_≡ (lin (multiple (real a) (of_≡ sq) & of_≡ travel & multiple (rat x) (of_≡ peak))
+            (reify atom) unfold follows in tt),
+          lin (by ✕ a0 & of_≡ peak) (reify atom) unfold follows in tt, refl),
+          lin b0 (reify atom) unfold follows in tt,
+          nat 4 *q (x *q y), inl (xy, refl),
+          rw (rat-mul (nat 4) (x *q y))
+            (to_≡ (lin (of_≡ root) (reify atom) unfold follows in tt)))
+      | inr yx ↦
+        let order = native.Rat.total x y yx in
+        (rat x + rat y, inr (rat x, rat y, y0, rat_mono _ _ order, peak, travel, refl),
+          lin (x0 & y0) (reify atom) unfold follows in tt,
+          (x +q y) *q (x +q y), inr (order, refl),
+          rw (rat-mul (x +q y) (x +q y), rat-add x y) refl)
+    ]
+
+accurate : (best : ℝ) (w : ℚ) (t : Float) → 𝟘 ≤ best → best * best ≡ rat w
+    → zero ≤q val t → Close w (val t) → Accurate best t
+accurate best w t best0 sq t0 h =
+    let w0 = rat_reflects zero w (rw (← sq) (square best)) in
+    let e = bounds w (val t) w0 h in
+    let lo = one -q tolerance in
+    let hi = one +q tolerance in
+    let low = ≤_of_squares ℝ_algebra (rat lo * best) (real t) (rat_nonneg _ t0)
+      (lin (of_≡ (rat-mul (lo *q lo) w) & rat_mono _ _ e.0 & of_≡ (rat-mul (val t) (val t))
+        & multiple (rat w) (of_≡ (rat-mul lo lo)) & multiple (rat lo * rat lo) (of_≡ sq))
+        (reify atom) unfold follows in tt) in
+    let hi0 = rat_nonneg hi (unfold computes in tt) in
+    let high = ≤_of_squares ℝ_algebra (real t) (rat hi * best)
+      (lin (hi0 ✕ best0) (reify atom) unfold follows in tt)
+      (lin (of_≡ (rat-mul (hi *q hi) w) & rat_mono _ _ e.1 & of_≡ (rat-mul (val t) (val t))
+        & multiple (rat w) (of_≡ (rat-mul hi hi)) & multiple (rat hi * rat hi) (of_≡ sq))
+        (reify atom) unfold follows in tt) in
+    let eta = rat_nonneg (1 // (2 ^ 1074)) (unfold computes in tt) in
+    abs_le _ _
+      (lin (low & eta & multiple best (of_≡ (rat-sub one tolerance))) (reify atom) unfold follows in tt)
+      (lin (high & eta & multiple best (of_≡ (rat-add one tolerance))) (reify atom) unfold follows in tt)
+
+pub optimal : (d v a t : Float) → Inputs d v a → Estimate d v a t → Optimal d v a t
+optimal d v a t i h =
+    let p = optimum d v a i in
+    let pos = positive d v a i in
+    (p.0, p.1, fastest_isLeast _ _ _ _ pos.0 pos.1 p.1,
+     accurate p.0 p.3 t p.2 p.5 h.0 (h.1 p.3 p.4))
