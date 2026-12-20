@@ -196,40 +196,47 @@ lemma integral_triangle (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hshort :
     up, down, integral_mul_id, integral_mul_sub]
   nlinarith [haD]
 
-/-- The trapezoid: when `vMax` is reached, accelerate for `τ = vMax/aMax`, cruise, brake for `τ`. -/
-lemma integral_trapezoid (hv : 0 < vMax) (ha : 0 < aMax) (hlong : ¬ D ≤ vMax ^ 2 / aMax) :
-    ∫ t in (0)..(D / vMax + vMax / aMax), profile vMax aMax (D / vMax + vMax / aMax) t = D := by
-  set τ := vMax / aMax with hτ
-  set T := D / vMax + τ with hT
-  have hlt : vMax ^ 2 < D * aMax := (div_lt_iff₀ ha).mp (not_le.mp hlong)
-  have hc := profile_continuous vMax aMax T
+/-- A trapezoid that cruises at `vc`, of any duration `T ≥ 2 vc / aMax`, covers `vc T - vc² / aMax`. -/
+lemma integral_profile_long {vc : ℝ} (hv : 0 < vc) (ha : 0 < aMax) (hlong : 2 * (vc / aMax) ≤ T) :
+    ∫ t in (0)..T, profile vc aMax T t = vc * T - vc ^ 2 / aMax := by
+  set τ := vc / aMax with hτ
+  have hc := profile_continuous vc aMax T
   have hτ0 : 0 ≤ τ := div_nonneg hv.le ha.le
-  have hτa : aMax * τ = vMax := by rw [hτ]; field_simp
-  have hcruise : τ ≤ D / vMax := by rw [hτ, div_le_div_iff₀ ha hv]; nlinarith
-  have hTτ : T - τ = D / vMax := by rw [hT]; ring
-  have hDv : vMax * (D / vMax) = D := by field_simp
-  have up : ∫ t in (0)..τ, profile vMax aMax T t = ∫ t in (0)..τ, aMax * t := by
+  have hτa : aMax * τ = vc := by rw [hτ]; field_simp
+  have up : ∫ t in (0)..τ, profile vc aMax T t = ∫ t in (0)..τ, aMax * t := by
     refine integral_congr fun t ht => ?_
     rw [uIcc_of_le hτ0] at ht
     simp only [profile]
     rw [min_eq_left (show aMax * t ≤ aMax * (T - t) by nlinarith [ht.2]),
-      min_eq_right (show aMax * t ≤ vMax by nlinarith [ht.2])]
-  have cruise : ∫ t in τ..(T - τ), profile vMax aMax T t = ∫ _ in τ..(T - τ), vMax := by
+      min_eq_right (show aMax * t ≤ vc by nlinarith [ht.2])]
+  have cruise : ∫ t in τ..(T - τ), profile vc aMax T t = ∫ _ in τ..(T - τ), vc := by
     refine integral_congr fun t ht => ?_
     rw [uIcc_of_le (by linarith)] at ht
     simp only [profile]
     exact min_eq_left (le_min (by nlinarith [ht.1]) (by nlinarith [ht.2]))
-  have down : ∫ t in (T - τ)..T, profile vMax aMax T t = ∫ t in (T - τ)..T, aMax * (T - t) := by
+  have down : ∫ t in (T - τ)..T, profile vc aMax T t = ∫ t in (T - τ)..T, aMax * (T - t) := by
     refine integral_congr fun t ht => ?_
     rw [uIcc_of_le (by linarith)] at ht
     simp only [profile]
     rw [min_eq_right (show aMax * (T - t) ≤ aMax * t by nlinarith [ht.1]),
-      min_eq_right (show aMax * (T - t) ≤ vMax by nlinarith [ht.1])]
+      min_eq_right (show aMax * (T - t) ≤ vc by nlinarith [ht.1])]
   rw [← integral_add_adjacent_intervals (hc.intervalIntegrable 0 τ) (hc.intervalIntegrable τ T),
     ← integral_add_adjacent_intervals (hc.intervalIntegrable τ (T - τ)) (hc.intervalIntegrable (T - τ) T),
     up, cruise, down, integral_mul_id, intervalIntegral.integral_const, smul_eq_mul, integral_mul_sub,
-    show T - (T - τ) = τ by ring, sub_self, hTτ]
-  nlinarith [hτa, hDv]
+    show T - (T - τ) = τ by ring, sub_self]
+  have hsq : vc ^ 2 / aMax = vc * τ := by rw [hτ]; ring
+  rw [hsq]
+  nlinarith [hτa]
+
+/-- The trapezoid: when `vMax` is reached, accelerate for `τ = vMax/aMax`, cruise, brake for `τ`. -/
+lemma integral_trapezoid (hv : 0 < vMax) (ha : 0 < aMax) (hlong : ¬ D ≤ vMax ^ 2 / aMax) :
+    ∫ t in (0)..(D / vMax + vMax / aMax), profile vMax aMax (D / vMax + vMax / aMax) t = D := by
+  have hlt : vMax ^ 2 < D * aMax := (div_lt_iff₀ ha).mp (not_le.mp hlong)
+  have hcruise : vMax / aMax ≤ D / vMax := by rw [div_le_div_iff₀ ha hv]; nlinarith
+  rw [integral_profile_long hv ha (by linarith)]
+  have h1 : vMax * (D / vMax) = D := by field_simp
+  have h2 : vMax * (vMax / aMax) = vMax ^ 2 / aMax := by ring
+  nlinarith [h1, h2]
 
 /-- The trapezoid (or triangle) of duration `tStar` is a motion within the limits that covers `D`. -/
 theorem moves_profile (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
@@ -254,5 +261,104 @@ within the velocity and acceleration limits covers the distance `D`. -/
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
     IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax) :=
   ⟨⟨_, moves_profile hD hv ha⟩, fun _ ⟨_, h⟩ => h.tStar_le hD hv ha⟩
+
+/-! ### Every duration from `tStar` on is possible -/
+
+/-- A trapezoid cruising at `vc ≤ vMax`, long enough to reach `vc`, is a motion within the limits. -/
+lemma moves_profile_of {vc : ℝ} (hvc : 0 < vc) (hle : vc ≤ vMax) (ha : 0 < aMax)
+    (hlong : 2 * (vc / aMax) ≤ T) (hD : vc * T - vc ^ 2 / aMax = D) :
+    Moves D vMax aMax T (profile vc aMax T) := by
+  have hT : 0 ≤ T := le_trans (by positivity) hlong
+  refine ⟨hT, ?_, ?_, fun s hs => ?_, fun r _ s _ => abs_profile_sub ha.le r s, ?_⟩
+  · simp only [profile, mul_zero, sub_zero]
+    rw [min_eq_left (show (0 : ℝ) ≤ aMax * T by positivity), min_eq_right hvc.le]
+  · simp only [profile, sub_self, mul_zero]
+    rw [min_eq_right (show (0 : ℝ) ≤ aMax * T by positivity), min_eq_right hvc.le]
+  · simp only [profile]
+    rw [abs_of_nonneg (le_min hvc.le (le_min (by nlinarith [hs.1]) (by nlinarith [hs.2])))]
+    exact (min_le_left _ _).trans hle
+  · rw [integral_profile_long hvc ha hlong, hD]
+
+/-- `tStar` is at least the triangle's time `2 √(D/aMax)`, in both cases. -/
+lemma two_sqrt_le_tStar (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
+    2 * Real.sqrt (D / aMax) ≤ tStar D vMax aMax := by
+  unfold tStar
+  split_ifs with hshort
+  · exact le_rfl
+  · -- AM-GM: D/vMax + vMax/aMax ≥ 2 √(D/aMax)
+    have hs := Real.sq_sqrt (div_nonneg hD ha.le)
+    have h0 := Real.sqrt_nonneg (D / aMax)
+    have key : (Real.sqrt (D / aMax)) * (2 * vMax) ≤ (D / vMax + vMax / aMax) * vMax := by
+      have e1 : (D / vMax + vMax / aMax) * vMax = D + vMax ^ 2 / aMax := by field_simp
+      have e2 : D = aMax * (D / aMax) := by field_simp
+      rw [e1]
+      have : 2 * vMax * Real.sqrt (D / aMax) ≤ aMax * Real.sqrt (D / aMax) ^ 2 + vMax ^ 2 / aMax := by
+        have : 0 ≤ (aMax * Real.sqrt (D / aMax) - vMax) ^ 2 / aMax := by positivity
+        have e3 : (aMax * Real.sqrt (D / aMax) - vMax) ^ 2 / aMax
+            = aMax * Real.sqrt (D / aMax) ^ 2 - 2 * vMax * Real.sqrt (D / aMax) + vMax ^ 2 / aMax := by
+          field_simp; ring
+        linarith
+      rw [hs] at this
+      nlinarith [e2]
+    nlinarith
+
+/-- **Synchronization.** For every `T ≥ tStar`, some motion within the limits takes exactly `T`: cruise at
+the smaller root `vc` of `v² - aMax T v + aMax D = 0`, which is at most `vMax`. -/
+theorem exists_moves_of_tStar_le (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax)
+    (hT : tStar D vMax aMax ≤ T) : ∃ v, Moves D vMax aMax T v := by
+  have hT0 : 0 ≤ T := (tStar_nonneg hD hv ha).trans hT
+  rcases hD.eq_or_lt with rfl | hDpos
+  · -- nothing to cover: stand still
+    refine ⟨fun _ => 0, hT0, rfl, rfl, fun _ _ => by simpa using hv.le, fun _ _ _ _ => by
+      simp only [sub_self, abs_zero]; positivity, by simp⟩
+  have htri := (two_sqrt_le_tStar hD hv ha).trans hT
+  -- the discriminant is nonnegative: T² ≥ 4 D / aMax
+  set disc := aMax ^ 2 * T ^ 2 - 4 * aMax * D with hdisc
+  have hs := Real.sq_sqrt (div_nonneg hD ha.le)
+  have hdisc0 : 0 ≤ disc := by
+    have : 4 * (D / aMax) ≤ T ^ 2 := by nlinarith [Real.sqrt_nonneg (D / aMax)]
+    have e : aMax * (D / aMax) = D := by field_simp
+    nlinarith [mul_le_mul_of_nonneg_left this (sq_nonneg aMax)]
+  set r := Real.sqrt disc with hr
+  have hr0 : 0 ≤ r := Real.sqrt_nonneg _
+  have hr2 : r ^ 2 = disc := Real.sq_sqrt hdisc0
+  have hraT : r < aMax * T := by
+    have : r ^ 2 < (aMax * T) ^ 2 := by rw [hr2, hdisc]; nlinarith [mul_pos ha hDpos]
+    exact (pow_lt_pow_iff_left₀ hr0 (by positivity) two_ne_zero).mp this
+  set vc := (aMax * T - r) / 2 with hvc
+  have hvc0 : 0 < vc := by rw [hvc]; linarith
+  have hroot : vc ^ 2 - aMax * T * vc + aMax * D = 0 := by rw [hvc]; nlinarith [hr2]
+  have hlong : 2 * (vc / aMax) ≤ T := by
+    rw [mul_div_assoc', div_le_iff₀ ha]; rw [hvc]; nlinarith
+  have hcover : vc * T - vc ^ 2 / aMax = D := by
+    have : vc * T - vc ^ 2 / aMax = (aMax * T * vc - vc ^ 2) / aMax := by field_simp
+    rw [this, show aMax * T * vc - vc ^ 2 = aMax * D by linarith, mul_div_cancel_left₀ _ ha.ne']
+  -- vc ≤ vMax: clear if vMax ≥ aMax T / 2; otherwise vMax lies between the roots
+  have hle : vc ≤ vMax := by
+    by_cases hbig : aMax * T / 2 ≤ vMax
+    · rw [hvc]; linarith
+    · replace hbig := not_le.mp hbig
+      have hq : vMax ^ 2 - aMax * T * vMax + aMax * D ≤ 0 := by
+        unfold tStar at hT
+        split_ifs at hT with hshort
+        · have : aMax * D ≤ vMax ^ 2 := by rw [le_div_iff₀ ha] at hshort; linarith
+          nlinarith
+        · have : D / vMax + vMax / aMax ≤ T := hT
+          have e : (D / vMax + vMax / aMax) * (aMax * vMax) = aMax * D + vMax ^ 2 := by field_simp
+          nlinarith [mul_le_mul_of_nonneg_right this (le_of_lt (mul_pos ha hv))]
+      -- q(v) = (v - vc)(v - (aMax T - vc)), and vMax < aMax T / 2 ≤ aMax T - vc
+      have hfac : vMax ^ 2 - aMax * T * vMax + aMax * D = (vMax - vc) * (vMax - (aMax * T - vc)) := by
+        nlinarith [hroot]
+      have hother : vMax < aMax * T - vc := by rw [hvc]; linarith
+      by_contra hcon
+      replace hcon := not_le.mp hcon
+      nlinarith [mul_pos (sub_pos.mpr hcon) (sub_pos.mpr hother)]
+  exact ⟨_, moves_profile_of hvc0 hle ha hlong hcover⟩
+
+/-- **The feasible durations are exactly `[tStar, ∞)`.** A rest-to-rest motion of duration `T` within the
+limits exists if and only if `T ≥ tStar`. -/
+theorem exists_moves_iff (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
+    (∃ v, Moves D vMax aMax T v) ↔ tStar D vMax aMax ≤ T :=
+  ⟨fun ⟨_, h⟩ => h.tStar_le hD hv ha, exists_moves_of_tStar_le hD hv ha⟩
 
 end Trajectories.Position1D

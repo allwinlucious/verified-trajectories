@@ -29,7 +29,7 @@ hardware, and a wrong answer means a jerk, a limit violation or a crash. This pr
 
 It starts deliberately small, with one axis: **velocity control** under an acceleration limit, then
 **position control** with the classic trapezoidal profile. Jerk limits and many axes follow the same
-pattern; see the [roadmap](ROADMAP.md).
+pattern: jerk limits, guaranteed braking, and blends through corners are next; see the [roadmap](ROADMAP.md).
 
 ## Status
 
@@ -37,7 +37,8 @@ pattern; see the [roadmap](ROADMAP.md).
 |---|---|---|
 | Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md) | ✅ written; the first was revised once by its tests |
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
-| Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest | ✅ proved in Lean, no `sorry` |
+| Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
+| Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Tests | 101,140 cases, every guarantee checked against Ruckig | ✅ Ruckig meets both specs in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
@@ -111,6 +112,22 @@ theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
     IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax)
 ```
 
+`exists_moves_iff` adds the converse: **every** duration from `T*` on is possible, by cruising at the smaller
+root of `v² − aMax·T·v + aMax·D = 0`, which never exceeds `vMax`. So the feasible durations are exactly
+`[T*, ∞)`.
+
+### Many axes
+
+[`lean/Trajectories/Sync.lean`](lean/Trajectories/Sync.lean) follows: when `n` axes, each with its own
+distance and limits, must finish together, the least common duration is the largest of their own `T*`, and
+every axis can meet it.
+
+```lean
+theorem allMove_isLeast [NeZero n] (hD : ∀ i, 0 ≤ D i) (hv : ∀ i, 0 < vMax i) (ha : ∀ i, 0 < aMax i) :
+    IsLeast {T | AllMove D vMax aMax T}
+      (Finset.univ.sup' Finset.univ_nonempty fun i => tStar (D i) (vMax i) (aMax i))
+```
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
@@ -136,7 +153,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -172,12 +189,12 @@ Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours an
 
 The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 
-- **Stage A, time-optimal profiles for one axis:** velocity ✅, position rest to rest ✅, asymmetric limits,
-  any start and target velocity, and a given duration for synchronization.
-- **Stage B, what makes a planner safe in a real-time loop:** replanning every cycle doesn't change the motion,
-  `T*` is continuous in its inputs, limits hold between samples, and a stop is always possible.
-- **Stage C, many axes:** time- and phase-synchronization.
-- **Stage D, jerk limits:** S-curves, the core of Ruckig's problem.
+1. **Time-optimal profiles without jerk limits:** velocity ✅, position rest to rest ✅, every duration from
+   `T*` on ✅, many axes synchronized ✅.
+2. **Jerk limits:** S-curves, the core of Ruckig's problem.
+3. **Braking:** from any state within the limits, a stop within a proved time: "stops in at most x ms".
+4. **Blends:** from `A` to `C` past a corner `B` without touching it, constrained by a blend radius or by an
+   angular velocity, with the blend shape proved time-optimal under that constraint.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust

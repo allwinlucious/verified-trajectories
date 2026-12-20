@@ -5,3 +5,5 @@ import Trajectories
 #print axioms Trajectories.Velocity1D.withDuration_within_iff
 #print axioms Trajectories.Velocity1D.withDuration_reaches
 #print axioms Trajectories.Position1D.fastest_isLeast
+#print axioms Trajectories.Position1D.exists_moves_iff
+#print axioms Trajectories.Sync.allMove_isLeast
