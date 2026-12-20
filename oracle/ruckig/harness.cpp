@@ -13,122 +13,84 @@
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
 //
+// With `--time-solver REPS`, reads all cases into memory first, then times only `otg.calculate`
+// repeated REPS times per case with steady_clock and prints:
+//   solver_time cases=<N> calls=<N*REPS> seconds=<S> checksum=<C>
+//
 // Ruckig is used as any user would: velocity control interface, one DoF, max_jerk left at its default
 // (infinity), which gives acceleration-limited profiles. For with_duration, t_f is the minimum_duration.
 // `a` is the acceleration at the profile's midpoint, `v_end` the velocity at its end.
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <ruckig/ruckig.hpp>
 
-int main() {
-    std::string line;
-    while (std::getline(std::cin, line)) {
-        if (line.empty() || line[0] == '#') continue;
-        std::istringstream in(line);
-        std::string id, kind;
-        in >> id >> kind;
-
-        ruckig::Ruckig<1> otg;
-        ruckig::InputParameter<1> input;
-        ruckig::Trajectory<1> trajectory;
-        if (kind == "vstate") {
-            double v0, a0, vf, af, a_max, j_max;
-            in >> v0 >> a0 >> vf >> af >> a_max >> j_max;
-            input.control_interface = ruckig::ControlInterface::Velocity;
-            input.current_position = {0.0};
-            input.current_velocity = {v0};
-            input.current_acceleration = {a0};
-            input.target_velocity = {vf};
-            input.target_acceleration = {af};
-            input.max_velocity = {1e300};
-            input.max_acceleration = {a_max};
-            input.max_jerk = {j_max};
-            int result = static_cast<int>(otg.calculate(input, trajectory));
-            double duration = trajectory.get_duration();
-            std::array<double, 1> p_end, v_end, a_end;
-            trajectory.at_time(duration, p_end, v_end, a_end);
-            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
-            continue;
-        }
-        double v0, vf, a_max, a_min, t_f;
-        in >> v0 >> vf >> a_max >> a_min >> t_f;
-        if (kind == "brake") {
-            input.control_interface = ruckig::ControlInterface::Velocity;
-            input.current_position = {0.0};
-            input.current_velocity = {v0};
-            input.current_acceleration = {vf};  // the fourth column is a0 for this kind
-            input.target_velocity = {0.0};
-            input.target_acceleration = {0.0};
-            input.max_velocity = {1e300};
-            input.max_acceleration = {a_max};
-            input.max_jerk = {a_min};  // the fifth column is j_max
-            int result = static_cast<int>(otg.calculate(input, trajectory));
-            double duration = trajectory.get_duration();
-            std::array<double, 1> p, v, a, p_end, v_end, a_end;
-            trajectory.at_time(duration, p_end, v_end, a_end);
-            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
-            continue;
-        }
-        if (kind == "jerk") {
-            input.control_interface = ruckig::ControlInterface::Velocity;
-            input.current_position = {0.0};
-            input.current_velocity = {v0};
-            input.current_acceleration = {0.0};
-            input.target_velocity = {vf};
-            input.target_acceleration = {0.0};
-            input.max_velocity = {1e300};
-            input.max_acceleration = {a_max};
-            input.max_jerk = {a_min};  // the fifth column is j_max for this kind
-            int result = static_cast<int>(otg.calculate(input, trajectory));
-            double duration = trajectory.get_duration();
-            std::array<double, 1> p, v, a, p_end, v_end, a_end;
-            trajectory.at_time(duration / 2, p, v, a);
-            trajectory.at_time(duration, p_end, v_end, a_end);
-            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a[0], v_end[0]);
-            continue;
-        }
-        if (kind == "pstate") {
-            const double D = v0, v_init = vf, v_target = a_max, v_max = a_min, acc = t_f;
-            input.control_interface = ruckig::ControlInterface::Position;
-            input.current_position = {0.0};
-            input.current_velocity = {v_init};
-            input.current_acceleration = {0.0};
-            input.target_position = {D};
-            input.target_velocity = {v_target};
-            input.target_acceleration = {0.0};
-            input.max_velocity = {v_max};
-            input.max_acceleration = {acc};
-            double min_dur = 0.0;
-            if (in >> min_dur && min_dur > 0.0) input.minimum_duration = min_dur;
-            int result = static_cast<int>(otg.calculate(input, trajectory));
-            double duration = trajectory.get_duration();
-            std::array<double, 1> p_end, v_end, a_end;
-            trajectory.at_time(duration, p_end, v_end, a_end);
-            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v_end[0], p_end[0]);
-            continue;
-        }
-        if (kind == "position") {
-            const double D = v0, v_max = vf, acc = a_max;
-            input.current_position = {0.0};
-            input.current_velocity = {0.0};
-            input.current_acceleration = {0.0};
-            input.target_position = {D};
-            input.target_velocity = {0.0};
-            input.target_acceleration = {0.0};
-            input.max_velocity = {v_max};
-            input.max_acceleration = {acc};
-            if (a_min > 0) input.max_jerk = {a_min};  // the fifth column is j_max (0: no jerk limit)
-            int result = static_cast<int>(otg.calculate(input, trajectory));
-            double duration = trajectory.get_duration();
-            std::array<double, 1> p, v, a, p_end, v_end, a_end;
-            trajectory.at_time(duration / 2, p, v, a);
-            trajectory.at_time(duration, p_end, v_end, a_end);
-            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v[0], p_end[0]);
-            continue;
-        }
+static bool parse_input(std::istringstream& in, const std::string& kind, ruckig::InputParameter<1>& input) {
+    if (kind == "vstate") {
+        double v0, a0, vf, af, a_max, j_max;
+        if (!(in >> v0 >> a0 >> vf >> af >> a_max >> j_max)) return false;
+        input.control_interface = ruckig::ControlInterface::Velocity;
+        input.current_position = {0.0};
+        input.current_velocity = {v0};
+        input.current_acceleration = {a0};
+        input.target_velocity = {vf};
+        input.target_acceleration = {af};
+        input.max_velocity = {1e300};
+        input.max_acceleration = {a_max};
+        input.max_jerk = {j_max};
+        return true;
+    }
+    double v0, vf, a_max, a_min, t_f;
+    if (!(in >> v0 >> vf >> a_max >> a_min >> t_f)) return false;
+    if (kind == "brake") {
+        input.control_interface = ruckig::ControlInterface::Velocity;
+        input.current_position = {0.0};
+        input.current_velocity = {v0};
+        input.current_acceleration = {vf};  // the fourth column is a0 for this kind
+        input.target_velocity = {0.0};
+        input.target_acceleration = {0.0};
+        input.max_velocity = {1e300};
+        input.max_acceleration = {a_max};
+        input.max_jerk = {a_min};  // the fifth column is j_max
+    } else if (kind == "jerk") {
+        input.control_interface = ruckig::ControlInterface::Velocity;
+        input.current_position = {0.0};
+        input.current_velocity = {v0};
+        input.current_acceleration = {0.0};
+        input.target_velocity = {vf};
+        input.target_acceleration = {0.0};
+        input.max_velocity = {1e300};
+        input.max_acceleration = {a_max};
+        input.max_jerk = {a_min};  // the fifth column is j_max for this kind
+    } else if (kind == "pstate") {
+        const double D = v0, v_init = vf, v_target = a_max, v_max = a_min, acc = t_f;
+        input.control_interface = ruckig::ControlInterface::Position;
+        input.current_position = {0.0};
+        input.current_velocity = {v_init};
+        input.current_acceleration = {0.0};
+        input.target_position = {D};
+        input.target_velocity = {v_target};
+        input.target_acceleration = {0.0};
+        input.max_velocity = {v_max};
+        input.max_acceleration = {acc};
+        double min_dur = 0.0;
+        if (in >> min_dur && min_dur > 0.0) input.minimum_duration = min_dur;
+    } else if (kind == "position") {
+        input.current_position = {0.0};
+        input.current_velocity = {0.0};
+        input.current_acceleration = {0.0};
+        input.target_position = {v0};
+        input.target_velocity = {0.0};
+        input.target_acceleration = {0.0};
+        input.max_velocity = {vf};
+        input.max_acceleration = {a_max};
+        if (a_min > 0) input.max_jerk = {a_min};  // the fifth column is j_max (0: no jerk limit)
+    } else {
         input.control_interface = ruckig::ControlInterface::Velocity;
         input.current_position = {0.0};
         input.current_velocity = {v0};
@@ -139,12 +101,87 @@ int main() {
         input.max_acceleration = {a_max};
         input.min_acceleration = std::array<double, 1>{a_min};
         if (kind == "with_duration") input.minimum_duration = t_f;
+    }
+    return true;
+}
 
+static int run_time_solver(long long reps) {
+    std::vector<ruckig::InputParameter<1>> inputs;
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        std::string id, kind;
+        if (!(in >> id >> kind)) continue;
+        ruckig::InputParameter<1> input;
+        if (!parse_input(in, kind, input)) continue;
+        inputs.push_back(input);
+    }
+
+    ruckig::Ruckig<1> otg;
+    ruckig::Trajectory<1> trajectory;
+    double checksum = 0.0;
+    volatile double sink = 0.0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (long long rep = 0; rep < reps; ++rep) {
+        for (const auto& input : inputs) {
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            checksum += (result >= 0) ? trajectory.get_duration() : static_cast<double>(result);
+        }
+        sink = checksum;
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(t1 - t0).count();
+    const unsigned long long calls =
+        static_cast<unsigned long long>(inputs.size()) * static_cast<unsigned long long>(reps);
+    std::printf("solver_time cases=%zu calls=%llu seconds=%.9f checksum=%.17g\n",
+                inputs.size(), calls, seconds, static_cast<double>(sink));
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--time-solver") {
+        char* end = nullptr;
+        const long long reps = std::strtoll(argv[2], &end, 10);
+        if (!end || *end != '\0' || reps <= 0) {
+            std::fprintf(stderr, "invalid --time-solver reps: %s\n", argv[2]);
+            return 2;
+        }
+        return run_time_solver(reps);
+    }
+    if (argc != 1) {
+        std::fprintf(stderr, "usage: %s [--time-solver REPS]\n", argv[0]);
+        return 2;
+    }
+
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        std::string id, kind;
+        if (!(in >> id >> kind)) continue;
+
+        ruckig::Ruckig<1> otg;
+        ruckig::InputParameter<1> input;
+        if (!parse_input(in, kind, input)) continue;
+        ruckig::Trajectory<1> trajectory;
         int result = static_cast<int>(otg.calculate(input, trajectory));
         double duration = trajectory.get_duration();
         std::array<double, 1> p, v, a, p_end, v_end, a_end;
-        trajectory.at_time(duration / 2, p, v, a);
-        trajectory.at_time(duration, p_end, v_end, a_end);
-        std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a[0], v_end[0]);
+        if (kind == "brake" || kind == "vstate") {
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
+        } else if (kind == "pstate") {
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v_end[0], p_end[0]);
+        } else if (kind == "position") {
+            trajectory.at_time(duration / 2, p, v, a);
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v[0], p_end[0]);
+        } else {
+            trajectory.at_time(duration / 2, p, v, a);
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a[0], v_end[0]);
+        }
     }
 }
