@@ -9,3 +9,4 @@ import Trajectories
 #print axioms Trajectories.Sync.allMove_isLeast
 #print axioms Trajectories.Jerk1D.fastest_isLeast
 #print axioms Trajectories.Jerk1D.exists_changes_iff
+#print axioms Trajectories.Brake.exists_stop

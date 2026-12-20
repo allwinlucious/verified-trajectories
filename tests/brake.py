@@ -1,0 +1,68 @@
+"""Braking (ROADMAP 3.1, 3.2): checks the proved stop-time bound against Ruckig's time-optimal stop.
+
+    python tests/brake.py cases > build/cases_brake.txt        # random states within the limits
+    python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
+
+For a state (v0, a0) within the limits (|v0| ≤ v_max, |a0| ≤ a_max, a0² ≤ 2 j (v_max − |v0|)), the Lean theorem
+Trajectories.Brake.exists_stop gives a stop within the limits of duration at most  v_max/a_max + 2 a_max/j.
+Its construction (ramp the acceleration to 0, then an S-curve to rest) takes  |a0|/j + T*(|v1|).
+Ruckig's velocity interface computes the time-optimal stop, which must be no longer than either.
+"""
+import math
+import random
+import sys
+
+
+def t_star(dv, a_max, j):
+    return 2 * math.sqrt(dv / j) if dv <= a_max ** 2 / j else dv / a_max + a_max / j
+
+
+def construction(v0, a0, a_max, j):
+    v1 = v0 + a0 * abs(a0) / (2 * j)
+    return abs(a0) / j + t_star(abs(v1), a_max, j)
+
+
+def cases(n=20000, seed=1):
+    rng = random.Random(seed)
+    print("# id brake v0 a0 a_max j_max v_max")
+    for k in range(n):
+        v_max = math.exp(rng.uniform(math.log(0.1), math.log(10)))
+        a_max = math.exp(rng.uniform(math.log(0.1), math.log(100)))
+        j = math.exp(rng.uniform(math.log(1), math.log(1e4)))
+        v0 = rng.uniform(-v_max, v_max)
+        a_lim = min(a_max, math.sqrt(2 * j * (v_max - abs(v0))))  # Ruckig's "within limits"
+        a0 = rng.uniform(-a_lim, a_lim) * (1 - 1e-12)
+        print(f"b{k:05d} brake {v0!r} {a0!r} {a_max!r} {j!r} {v_max!r}")
+
+
+def check(cases_path, results_path):
+    cs = {}
+    for line in open(cases_path):
+        if not line.startswith("#"):
+            i, _, v0, a0, a_max, j, v_max = line.split()
+            cs[i] = tuple(map(float, (v0, a0, a_max, j, v_max)))
+    n = fails = errors = 0
+    worst_bound = worst_ours = 0.0
+    for line in open(results_path):
+        i, result, t, a_end, v_end = line.split()
+        v0, a0, a_max, j, v_max = cs[i]
+        if int(result) < 0:
+            errors += 1
+            continue
+        t = float(t)
+        bound = v_max / a_max + 2 * a_max / j
+        ours = construction(v0, a0, a_max, j)
+        n += 1
+        if t > bound * (1 + 1e-12) or ours > bound * (1 + 1e-12):
+            fails += 1
+            print("over the bound:", i, t, ours, bound)
+        worst_bound = max(worst_bound, t / bound)
+        worst_ours = max(worst_ours, ours / t if t > 0 else 1.0)
+    print(f"{n} stops checked, {errors} Ruckig errors, {fails} over the proved bound.")
+    print(f"Ruckig's optimal stop uses at most {100 * worst_bound:.4f}% of the bound.")
+    print(f"The proof's two-phase stop is at most {worst_ours:.3f}x as long as Ruckig's optimal stop.")
+    sys.exit(1 if fails or errors else 0)
+
+
+if __name__ == "__main__":
+    cases() if sys.argv[1] == "cases" else check(sys.argv[2], sys.argv[3])

@@ -279,28 +279,26 @@ lemma moves_profile_of {vc : ℝ} (hvc : 0 < vc) (hle : vc ≤ vMax) (ha : 0 < a
     exact (min_le_left _ _).trans hle
   · rw [integral_profile_long hvc ha hlong, hD]
 
+/-- The AM-GM bound comparing the triangular time to the trapezoidal formula. -/
+lemma two_sqrt_le_add_div (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
+    2 * Real.sqrt (D / aMax) ≤ D / vMax + vMax / aMax := by
+  have hs : aMax * Real.sqrt (D / aMax) ^ 2 = D := by
+    rw [Real.sq_sqrt (div_nonneg hD ha.le)]
+    field_simp
+  refine le_of_mul_le_mul_right ?_ (mul_pos hv ha)
+  have he : (D / vMax + vMax / aMax) * (vMax * aMax) = D * aMax + vMax ^ 2 := by
+    field_simp
+  rw [he]
+  nlinarith [sq_nonneg (aMax * Real.sqrt (D / aMax) - vMax),
+    congrArg (fun x : ℝ => aMax * x) hs]
+
 /-- `tStar` is at least the triangle's time `2 √(D/aMax)`, in both cases. -/
 lemma two_sqrt_le_tStar (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
     2 * Real.sqrt (D / aMax) ≤ tStar D vMax aMax := by
   unfold tStar
-  split_ifs with hshort
+  split_ifs
   · exact le_rfl
-  · -- AM-GM: D/vMax + vMax/aMax ≥ 2 √(D/aMax)
-    have hs := Real.sq_sqrt (div_nonneg hD ha.le)
-    have h0 := Real.sqrt_nonneg (D / aMax)
-    have key : (Real.sqrt (D / aMax)) * (2 * vMax) ≤ (D / vMax + vMax / aMax) * vMax := by
-      have e1 : (D / vMax + vMax / aMax) * vMax = D + vMax ^ 2 / aMax := by field_simp
-      have e2 : D = aMax * (D / aMax) := by field_simp
-      rw [e1]
-      have : 2 * vMax * Real.sqrt (D / aMax) ≤ aMax * Real.sqrt (D / aMax) ^ 2 + vMax ^ 2 / aMax := by
-        have : 0 ≤ (aMax * Real.sqrt (D / aMax) - vMax) ^ 2 / aMax := by positivity
-        have e3 : (aMax * Real.sqrt (D / aMax) - vMax) ^ 2 / aMax
-            = aMax * Real.sqrt (D / aMax) ^ 2 - 2 * vMax * Real.sqrt (D / aMax) + vMax ^ 2 / aMax := by
-          field_simp; ring
-        linarith
-      rw [hs] at this
-      nlinarith [e2]
-    nlinarith
+  · exact two_sqrt_le_add_div hD hv ha
 
 /-- **Synchronization.** For every `T ≥ tStar`, some motion within the limits takes exactly `T`: cruise at
 the smaller root `vc` of `v² - aMax T v + aMax D = 0`, which is at most `vMax`. -/

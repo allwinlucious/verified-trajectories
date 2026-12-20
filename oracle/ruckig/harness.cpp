@@ -3,6 +3,7 @@
 // stdin, one case per line:   id kind v0 vf a_max a_min t_f       (kind: fastest | with_duration)
 //                              id position D v_max a_max 0 0      (rest to rest)
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
+//                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_peak p_end    (position)
 //                              id result duration a_peak v_end    (jerk)
@@ -29,6 +30,23 @@ int main() {
         ruckig::Ruckig<1> otg;
         ruckig::InputParameter<1> input;
         ruckig::Trajectory<1> trajectory;
+        if (kind == "brake") {
+            input.control_interface = ruckig::ControlInterface::Velocity;
+            input.current_position = {0.0};
+            input.current_velocity = {v0};
+            input.current_acceleration = {vf};  // the fourth column is a0 for this kind
+            input.target_velocity = {0.0};
+            input.target_acceleration = {0.0};
+            input.max_velocity = {1e300};
+            input.max_acceleration = {a_max};
+            input.max_jerk = {a_min};  // the fifth column is j_max
+            int result = static_cast<int>(otg.calculate(input, trajectory));
+            double duration = trajectory.get_duration();
+            std::array<double, 1> p, v, a, p_end, v_end, a_end;
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
+            continue;
+        }
         if (kind == "jerk") {
             input.control_interface = ruckig::ControlInterface::Velocity;
             input.current_position = {0.0};

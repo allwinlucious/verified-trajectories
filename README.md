@@ -35,12 +35,13 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 
 | Layer | What | Status |
 |---|---|---|
-| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md) | ✅ written; the first was revised once by its tests |
+| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md), [`brake-1dof.md`](spec/brake-1dof.md), [`blend.md`](spec/blend.md) (draft) | ✅ written; the first was revised once by its tests |
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change | ✅ proved in Lean, no `sorry` |
-| Tests | 121,203 cases, every guarantee checked against Ruckig | ✅ Ruckig meets all three specs in its documented range |
+| Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j` | ✅ proved in Lean, no `sorry` |
+| Tests | 141,203 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
 
@@ -137,6 +138,25 @@ and the velocity change plays the distance. So the same proof shows that the **S
 that every longer duration is possible. Ruckig's jerk-limited velocity solver matches the proved `T*` within
 1.54 ulp on 20,057 cases.
 
+### Braking: "stops within x ms"
+
+[`lean/Trajectories/Brake.lean`](lean/Trajectories/Brake.lean) proves the guarantee behind a protective stop:
+from **any** state `(v0, a0)` within the limits, there is a stop to rest that keeps velocity, acceleration and
+jerk within their limits at every instant, and takes at most
+
+```
+T_stop = v_max / a_max + 2 · a_max / j        e.g. 1 m/s, 10 m/s², 1000 m/s³  →  120 ms
+```
+
+```lean
+theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    ∃ T a, Stops v0 a0 vMax aMax j T a ∧ T ≤ vMax / aMax + 2 * aMax / j
+```
+
+On 20,000 random states, Ruckig's time-optimal stop never exceeds `T_stop`, and the worst uses 99.95 % of it:
+the bound is tight. Built by Codex (gpt-6.2-sol) from a proof plan, checked here.
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
@@ -164,7 +184,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D Brake; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -206,7 +226,7 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
    `T*` on ✅, many axes synchronized ✅.
 2. **Jerk limits:** the S-curve for velocity control ✅; position control with jerk limits next, the core of
    Ruckig's problem.
-3. **Braking:** from any state within the limits, a stop within a proved time: "stops in at most x ms".
+3. **Braking:** from any state within the limits, a stop within a proved time ✅; the optimal stop next.
 4. **Blends:** from `A` to `C` past a corner `B` without touching it, constrained by a blend radius or by an
    angular velocity, with the blend shape proved time-optimal under that constraint.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
