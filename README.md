@@ -228,6 +228,7 @@ the tests also turned up the following:
 |---|---|
 | A naive implementation divides by zero for `a_min = 0`, or for `t_f = 0`. The spec rules both out in its preconditions | Writing the spec |
 | The spec's first draft promised durations below `1e12`, but its own inputs allow `2e12`. Fixed to `1e13` | Writing the test generator |
+| `with_duration`'s "fails only when it must" was ambiguous (round the exact quotient, or the `f64` subtraction first?), and its absolute `A_TOL` was below one rounding at large limits. Now exact, with a relative tolerance | The clean-room implementer, before writing code |
 | Ruckig supports durations up to `7e3` s, by its README; the spec's range is wider. Those cases are reported, not compared | Running Ruckig |
 | Given a `t_f` that is too short, Ruckig returns a longer profile (`t_f` is a minimum); the spec returns no profile | Running Ruckig |
 | For a 1-ulp velocity change, Ruckig returns an empty profile; the spec asks for a real one | Running Ruckig |

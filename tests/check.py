@@ -108,11 +108,11 @@ def check(cases, results):
             else:
                 r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T*", t == 0, i, f"t={t!r} T*=0")
         else:
-            need = (Q(vf) - Q(v0)) / Q(t_f)
-            lo, hi = Q(a_min) - Q(A_TOL), Q(a_max) + Q(A_TOL)
-            margin = abs(need) * Q(4 * ULP)  # "up to the rounding of one division"
-            feasible = lo + margin <= need <= hi - margin
-            infeasible = need < lo - margin or need > hi + margin
+            need = (Q(vf) - Q(v0)) / Q(t_f)  # the exact real acceleration, from the inputs' exact values
+            lo = Q(a_min) - Q(A_TOL) * abs(Q(a_min))  # the limits widened by the relative A_TOL (guarantee 3)
+            hi = Q(a_max) + Q(A_TOL) * abs(Q(a_max))
+            feasible = Q(a_min) <= need <= Q(a_max)  # guarantee 5: then it must succeed
+            infeasible = need < lo or need > hi  # then no answer can meet guarantees 3 and 4
             if feasible:
                 r.check("with_duration 5: succeeds when a profile exists", ok, i, f"code={code} need a={float(need):.6g}")
             elif infeasible:
@@ -126,7 +126,7 @@ def check(cases, results):
             if ok:
                 r.check("with_duration 2: t = t_f", t == t_f or code is not None and abs(t - t_f) <= 1e-12 * t_f,
                         i, f"t={t!r} t_f={t_f!r}")
-                r.check("with_duration 3: limits within A_TOL", a_min - A_TOL <= a <= a_max + A_TOL, i, f"a={a!r}")
+                r.check("with_duration 3: limits within A_TOL (relative)", lo <= Q(a) <= hi, i, f"a={a!r}")
                 reach_f = abs(v0 + a * t_f - vf)
                 r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < V_TOL, i, f"error={reach_f:.3g}")
             if t_f >= float(t_star(v0, vf, a_max, a_min)):

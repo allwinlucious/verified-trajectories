@@ -39,7 +39,7 @@ Every function `requires` all of these, so the implementation never sees anythin
 | `A_LO`, `A_HI` | `1e-6`, `1e6` | Strictly nonzero limits, so nothing divides by zero |
 | `T_LO`, `T_HI` | `1e-9`, `1e13` | Strictly positive duration, so nothing divides by zero; `T_HI ≥ 2V / A_LO`, the longest fastest profile |
 | `V_TOL` | `1e-8` | How close the final velocity must be to `vf` |
-| `A_TOL` | `1e-12` | How far `with_duration` may exceed a limit, to allow for rounding |
+| `A_TOL` | `1e-12` | How far `with_duration` may exceed a limit, relative to it, to allow for rounding |
 
 The bounds are part of the contract: each one rules out a case where a naive formula divides by zero
 or overflows, such as a zero braking limit or a zero duration.
@@ -70,10 +70,19 @@ Phase 1:
 
 1. **Safe:** it terminates, never panics and never produces a NaN or an infinity.
 2. **Exact duration:** on `Some(p)`, `p.t = t_f`.
-3. **Within limits, up to rounding:** on `Some(p)`, `a_min − A_TOL ≤ p.a ≤ a_max + A_TOL`.
+3. **Within limits, up to rounding:** on `Some(p)`, `a_min − A_TOL · |a_min| ≤ p.a ≤ a_max + A_TOL · |a_max|`, compared
+   over the reals (every `f64` is read as the real number it denotes).
 4. **Reaches the target:** on `Some(p)`, `|v0 + p.a · t_f − vf| < V_TOL`.
-5. **Fails only when it must:** it returns `None` only if, over the reals, no acceleration in
-   `[a_min − A_TOL, a_max + A_TOL]` held for `t_f` reaches `vf`, up to the rounding of one division.
+5. **Fails only when it must:** let `a* = (vf − v0) / t_f`, computed over the reals from the inputs' exact values. If
+   `a_min ≤ a* ≤ a_max`, it returns `Some`.
+
+Items 3 and 5 were revised after the clean-room implementer found them ambiguous. Item 5 said "up to the rounding
+of one division", without saying whether the rounding applies to the exact quotient or to the `f64` expression
+`(vf − v0) / t_f`. An exact input shows that the two readings disagree:
+`v0 = −5·2⁻³⁹, vf = 98304, a_max = 32768, t_f = 3`. Item 3's absolute `A_TOL` was also smaller than one rounding of
+the division at large limits: near `a_max = 1e6`, one ulp is about `1.2e-10`. Now the tolerance is relative, and
+item 5 is exact: when an acceleration within the true limits exists, `with_duration` must find one. Computing
+`(vf − v0) / t_f` in `f64` has a relative error below `4.5e-16`, far inside `A_TOL`.
 
 Phase 2:
 

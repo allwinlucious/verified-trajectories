@@ -44,6 +44,11 @@ def cases(n, seed):
                     for t_f in sorted({T_LO, T_HI, min(max(t, T_LO), T_HI)}):
                         add("with_duration", v0, vf, a_max, a_min, t_f)
 
+    # Rounding edges of with_duration 3 and 5, found by the clean-room implementer (spec/velocity-1dof.md):
+    # the exact quotient is within the limits but rounding the subtraction first pushes it past a_max.
+    add("with_duration", -5 * 2.0 ** -39, 98304.0, 32768.0, -1.0, 3.0)
+    add("with_duration", -17 * 2.0 ** -44, 8192.0, 8192.0, -1.0, 1.0)
+
     # Random inputs: half across the whole allowed range, half practical (robot-joint-like magnitudes,
     # inside Ruckig's documented range of limits below 1e9 and durations up to 7e3).
     for k in range(n):
