@@ -66,6 +66,8 @@ faster, by `2 (1 − c)(L − ρ tan(θ/2)) / v_max`.
   (`radius_isLeast`, `turnRate_isLeast`).
 - Checked numerically ([`tools/blend.py`](../tools/blend.py)): the distance from `B`, and the gain over the
   tangent arc.
-- Open: asymmetric corners (the lower bound holds; its tightness is not yet proved).
+- Proved for asymmetric corners too (`radius_isLeast2`, `turnRate_isLeast2`): the straight is the outer tangent of
+  the turning circles centered at `O1 = A + ρ (s, c)` and `O2 = C + ρ (−s, c)`, of length `ℓ = |O2 − O1|` and
+  direction `ψ`. The fastest time is `(ρ θ + ℓ) / v_max` whenever `|ψ| ≤ min(θ/2, π/2 − θ/2)`.
 - Open: in the turn-rate scenario, when `L < ρ tan(θ/2)`, the turn doesn't fit at full speed, and the fastest blend
   slows down to turn tighter.

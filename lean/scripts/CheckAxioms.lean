@@ -14,3 +14,5 @@ import Trajectories
 #print axioms Trajectories.Blend.turnRate_isLeast
 #print axioms Trajectories.Blend.radius_isLeast
 #print axioms Trajectories.PositionJerk1D.fastest_isLeast
+#print axioms Trajectories.Blend.turnRate_isLeast2
+#print axioms Trajectories.Blend.radius_isLeast2

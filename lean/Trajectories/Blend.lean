@@ -1,7 +1,7 @@
 /-
-Time-optimal blends through a symmetric corner (spec/blend.md).
+Time-optimal blends through a corner (spec/blend.md).
 The calibration bounds time in any admissible projection direction. At full
-speed two arcs separated by a straight attain the bound along the bisector.
+speed two arcs separated by a straight attain the bound along the tangent.
 -/
 import Mathlib
 
@@ -23,6 +23,17 @@ def Motion (vMax θ T : ℝ) (u φ φ' : ℝ → ℝ) : Prop :=
 def Corner (L θ T : ℝ) (u φ : ℝ → ℝ) : Prop :=
   (∫ t in (0)..T, u t * Real.cos (φ t)) = 2 * L * Real.cos (θ / 2) ∧
     (∫ t in (0)..T, u t * Real.sin (φ t)) = 0
+
+/-- The displacement from the start to the end of the corner with legs `L1` and `L2`. -/
+def Corner2 (L1 L2 θ T : ℝ) (u φ : ℝ → ℝ) : Prop :=
+  (∫ t in (0)..T, u t * Real.cos (φ t)) = (L1 + L2) * Real.cos (θ / 2) ∧
+    (∫ t in (0)..T, u t * Real.sin (φ t)) = (L2 - L1) * Real.sin (θ / 2)
+
+/-- The tangent between the turning circles has direction `ψ` and length `ℓ`. -/
+def Tangent (L1 L2 θ ρ ψ ℓ : ℝ) : Prop :=
+  0 ≤ ℓ ∧
+    (L1 + L2) * Real.cos (θ / 2) - 2 * ρ * Real.sin (θ / 2) = ℓ * Real.cos ψ ∧
+    (L2 - L1) * Real.sin (θ / 2) = ℓ * Real.sin ψ
 
 def TurnRate (ω T : ℝ) (φ' : ℝ → ℝ) : Prop := ∀ t ∈ Ioo 0 T, |φ' t| ≤ ω
 
@@ -122,7 +133,7 @@ private theorem winding_bound {θ ψ : ℝ} (hψ : |ψ| ≤ θ / 2)
     have habs := neg_le_abs (K (θ / 2 + 2 * π * m - ψ) - K (-(θ / 2) - ψ))
     linarith [Real.pi_lt_four]
 
-variable {L θ ρ vMax ω R T ψ : ℝ} {u φ φ' : ℝ → ℝ}
+variable {L L1 L2 θ ρ vMax ω R T ψ ℓ : ℝ} {u φ φ' : ℝ → ℝ}
 
 /-- The displacement projected along `ψ`, plus the turning cost, bounds `vMax * T` below. -/
 theorem lower_bound (hρ0 : 0 ≤ ρ) (hρ : ∀ t ∈ Ioo 0 T, ρ * |φ' t| ≤ vMax)
@@ -198,33 +209,29 @@ private theorem integral_arc {b e a d v : ℝ} (ha : a ≠ 0) (F : ℝ → ℝ) 
     integral_comp_add_right F d]
   simp [mul_assoc]
 
-private theorem exists_blend (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hρ : 0 < ρ)
-    (hfit : ρ * Real.tan (θ / 2) ≤ L) :
-    ∃ φ φ', Motion vMax θ (tStar L θ ρ vMax) (fun _ => vMax) φ φ' ∧
-      (∀ t, |φ' t| ≤ vMax / ρ) ∧ Corner L θ (tStar L θ ρ vMax) (fun _ => vMax) φ := by
+private theorem exists_blend (hv : 0 < vMax) (hρ : 0 < ρ)
+    (htan : Tangent L1 L2 θ ρ ψ ℓ) (hψ : |ψ| ≤ θ / 2) :
+    ∃ φ φ', Motion vMax θ ((ρ * θ + ℓ) / vMax) (fun _ => vMax) φ φ' ∧
+      (∀ t, |φ' t| ≤ vMax / ρ) ∧ Corner2 L1 L2 θ ((ρ * θ + ℓ) / vMax) (fun _ => vMax) φ := by
+  obtain ⟨hℓ, hx, hy⟩ := htan
+  obtain ⟨hψlo, hψhi⟩ := abs_le.mp hψ
   let a := vMax / ρ
-  let t1 := ρ * θ / (2 * vMax)
-  let ℓ := 2 * L * Real.cos (θ / 2) - 2 * ρ * Real.sin (θ / 2)
+  let t1 := ρ * (ψ + θ / 2) / vMax
   let t2 := t1 + ℓ / vMax
-  let T := t2 + t1
+  let T := t2 + ρ * (θ / 2 - ψ) / vMax
   let φ (t : ℝ) := -(θ / 2) + a * (min t t1 + max 0 (t - t2))
   let φ' (t : ℝ) := if t < t1 ∨ t2 ≤ t then a else 0
   have ha : 0 < a := div_pos hv hρ
-  have ht1 : 0 < t1 := by dsimp [t1]; positivity
-  have hc : 0 < Real.cos (θ / 2) := Real.cos_pos_of_mem_Ioo
-    ⟨by linarith [Real.pi_pos], by linarith⟩
-  have hℓ : 0 ≤ ℓ := by
-    rw [Real.tan_eq_sin_div_cos, ← mul_div_assoc, div_le_iff₀ hc] at hfit
-    dsimp [ℓ]
-    linarith
+  have ht1 : 0 ≤ t1 := div_nonneg (mul_nonneg hρ.le (by linarith)) hv.le
   have h12 : t1 ≤ t2 := le_add_of_nonneg_right (div_nonneg hℓ hv.le)
-  have h2T : t2 ≤ T := le_add_of_nonneg_right ht1.le
-  have hT : 0 ≤ T := ht1.le.trans (h12.trans h2T)
-  have hTstar : T = tStar L θ ρ vMax := by
-    dsimp [T, t2, t1, ℓ, tStar]
+  have h2T : t2 ≤ T :=
+    le_add_of_nonneg_right (div_nonneg (mul_nonneg hρ.le (sub_nonneg.mpr hψhi)) hv.le)
+  have hT : 0 ≤ T := ht1.trans (h12.trans h2T)
+  have hTstar : T = (ρ * θ + ℓ) / vMax := by
+    dsimp [T, t2, t1]
     field_simp [hv.ne']
     ring
-  have ha1 : a * t1 = θ / 2 := by
+  have ha1 : a * t1 = ψ + θ / 2 := by
     dsimp [a, t1]
     field_simp [hv.ne', hρ.ne']
   have harc : vMax * a⁻¹ = ρ := by
@@ -233,12 +240,16 @@ private theorem exists_blend (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (h
   have hstraight : vMax * (t2 - t1) = ℓ := by
     dsimp [t2]
     rw [add_sub_cancel_left, mul_div_cancel₀ _ hv.ne']
-  have hlast : a * (T - t2) = θ / 2 := by simpa [T] using ha1
+  have hlast : a * (T - t2) = θ / 2 - ψ := by
+    dsimp [T, a]
+    rw [add_sub_cancel_left]
+    field_simp [hv.ne', hρ.ne']
   have left (t : ℝ) (ht : t ≤ t1) : φ t = a * t + -(θ / 2) := by
     simp [φ, min_eq_left ht, max_eq_left (sub_nonpos.mpr (ht.trans h12)), add_comm]
-  have middle (t : ℝ) (h1 : t1 ≤ t) (h2 : t ≤ t2) : φ t = 0 := by
-    simp [φ, min_eq_right h1, max_eq_left (sub_nonpos.mpr h2), ha1]
-  have right (t : ℝ) (ht : t2 ≤ t) : φ t = a * (t - t2) := by
+  have middle (t : ℝ) (h1 : t1 ≤ t) (h2 : t ≤ t2) : φ t = ψ := by
+    simp only [φ, min_eq_right h1, max_eq_left (sub_nonpos.mpr h2), add_zero, ha1]
+    ring
+  have right (t : ℝ) (ht : t2 ≤ t) : φ t = a * (t - t2) + ψ := by
     dsimp only [φ]
     rw [min_eq_right (h12.trans ht), max_eq_right (sub_nonneg.mpr ht), mul_add, ha1]
     ring
@@ -256,13 +267,13 @@ private theorem exists_blend (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (h
         Iio t1 ∈ nhdsWithin t (Ioi t))] with x hx using left x (le_of_lt hx)
     · by_cases h2 : t2 ≤ t
       · simp only [φ', ite_eq_left (Or.inr h2)]
-        have hd : HasDerivAt (fun x => a * (x - t2)) a t := by
-          simpa using ((hasDerivAt_id t).sub_const t2).const_mul a
+        have hd : HasDerivAt (fun x => a * (x - t2) + ψ) a t := by
+          simpa using (((hasDerivAt_id t).sub_const t2).const_mul a).add_const ψ
         refine hd.hasDerivWithinAt.congr_of_eventuallyEq ?_ (right t h2)
         filter_upwards [(self_mem_nhdsWithin : Ioi t ∈ nhdsWithin t (Ioi t))] with x hx
         exact right x (h2.trans (le_of_lt hx))
       · simp only [φ', ite_eq_right (not_or.mpr ⟨h1, h2⟩)]
-        refine (hasDerivAt_const t (0 : ℝ)).hasDerivWithinAt.congr_of_eventuallyEq
+        refine (hasDerivAt_const t ψ).hasDerivWithinAt.congr_of_eventuallyEq
           ?_ (middle t (le_of_not_gt h1) (le_of_not_ge h2))
         filter_upwards [(self_mem_nhdsWithin : Ioi t ∈ nhdsWithin t (Ioi t)),
           (nhdsWithin_le_nhds (Iio_mem_nhds (lt_of_not_ge h2)) :
@@ -284,91 +295,151 @@ private theorem exists_blend (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (h
     split_ifs <;> simp [abs_of_pos ha, ha.le]
   have hIntegral (F : ℝ → ℝ) (hF : Continuous F) :
       (∫ t in (0)..T, vMax * F (φ t)) =
-        ρ * (∫ x in (-(θ / 2))..(θ / 2), F x) + ℓ * F 0 := by
+        ρ * (∫ x in (-(θ / 2))..(θ / 2), F x) + ℓ * F ψ := by
     have hcF : Continuous (fun t => vMax * F (φ t)) :=
       continuous_const.mul (hF.comp hφ)
     have hfirst : (∫ t in (0 : ℝ)..t1, vMax * F (φ t)) =
-        ρ * (∫ x in (-(θ / 2))..0, F x) := by
+        ρ * (∫ x in (-(θ / 2))..ψ, F x) := by
       calc
         _ = ∫ t in (0 : ℝ)..t1, vMax * F (a * (t - 0) + -(θ / 2)) := by
           refine integral_congr fun t ht => ?_
-          rw [uIcc_of_le ht1.le] at ht
+          rw [uIcc_of_le ht1] at ht
           rw [left t ht.2, sub_zero]
-        _ = _ := by rw [integral_arc ha.ne', harc, sub_zero, ha1, add_neg_cancel]
-    have hmiddle : (∫ t in t1..t2, vMax * F (φ t)) = ℓ * F 0 := by
+        _ = _ := by rw [integral_arc ha.ne', harc, sub_zero, ha1, add_neg_cancel_right]
+    have hmiddle : (∫ t in t1..t2, vMax * F (φ t)) = ℓ * F ψ := by
       calc
-        _ = ∫ _ in t1..t2, vMax * F 0 := by
+        _ = ∫ _ in t1..t2, vMax * F ψ := by
           refine integral_congr fun t ht => ?_
           rw [uIcc_of_le h12] at ht
           rw [middle t ht.1 ht.2]
         _ = _ := by
           rw [intervalIntegral.integral_const, smul_eq_mul, ← mul_assoc, mul_comm (t2 - t1),
             hstraight]
-    have hsecond : (∫ t in t2..T, vMax * F (φ t)) = ρ * (∫ x in (0 : ℝ)..(θ / 2), F x) := by
+    have hsecond : (∫ t in t2..T, vMax * F (φ t)) = ρ * (∫ x in ψ..(θ / 2), F x) := by
       calc
-        _ = ∫ t in t2..T, vMax * F (a * (t - t2) + 0) := by
+        _ = ∫ t in t2..T, vMax * F (a * (t - t2) + ψ) := by
           refine integral_congr fun t ht => ?_
           rw [uIcc_of_le h2T] at ht
-          rw [right t ht.1, add_zero]
-        _ = _ := by rw [integral_arc ha.ne', harc, add_zero, hlast]
+          rw [right t ht.1]
+        _ = _ := by rw [integral_arc ha.ne', harc, hlast, sub_add_cancel]
     rw [← integral_add_adjacent_intervals (hcF.intervalIntegrable 0 t2)
       (hcF.intervalIntegrable t2 T),
       ← integral_add_adjacent_intervals (hcF.intervalIntegrable 0 t1)
         (hcF.intervalIntegrable t1 t2), hfirst, hmiddle, hsecond,
-      ← integral_add_adjacent_intervals (hF.intervalIntegrable (-(θ / 2)) 0)
-        (hF.intervalIntegrable 0 (θ / 2))]
+      ← integral_add_adjacent_intervals (hF.intervalIntegrable (-(θ / 2)) ψ)
+        (hF.intervalIntegrable ψ (θ / 2))]
     ring
   rw [← hTstar]
   refine ⟨φ, φ', ⟨hT, continuousOn_const, hφ.continuousOn, fun t _ => hderiv t, hi,
     fun _ _ => ⟨hv.le, le_rfl⟩, ?_, ?_⟩, hb, ?_⟩
-  · simpa using left 0 ht1.le
+  · simpa using left 0 ht1
   · exact ⟨0, by simpa [hlast] using right T h2T⟩
   constructor
-  · rw [hIntegral Real.cos Real.continuous_cos, integral_cos, Real.sin_neg, Real.cos_zero]
-    dsimp [ℓ]
+  · rw [hIntegral Real.cos Real.continuous_cos, integral_cos, Real.sin_neg, ← hx]
     ring
-  · rw [hIntegral Real.sin Real.continuous_sin, integral_sin, Real.cos_neg, Real.sin_zero]
+  · rw [hIntegral Real.sin Real.continuous_sin, integral_sin, Real.cos_neg, ← hy]
     ring
 
-private theorem tStar_le (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hρ0 : 0 ≤ ρ)
+private theorem tangent_time_le (hv : 0 < vMax) (hρ0 : 0 ≤ ρ)
     (hρ : ∀ t ∈ Ioo 0 T, ρ * |φ' t| ≤ vMax)
-    (hm : Motion vMax θ T u φ φ') (hc : Corner L θ T u φ) : tStar L θ ρ vMax ≤ T := by
-  have h := lower_bound (ψ := 0) hρ0 hρ (by rw [abs_zero]; linarith)
-    (by rw [abs_zero]; linarith) hm
-  simp only [sub_zero, add_zero] at h
-  rw [hc.1] at h
+    (htan : Tangent L1 L2 θ ρ ψ ℓ) (hψ : |ψ| ≤ θ / 2) (hψ' : |ψ| ≤ π / 2 - θ / 2)
+    (hm : Motion vMax θ T u φ φ') (hc : Corner2 L1 L2 θ T u φ) :
+    (ρ * θ + ℓ) / vMax ≤ T := by
+  have h := lower_bound hρ0 hρ hψ hψ' hm
+  obtain ⟨hT, hu, hφ, _⟩ := hm
+  have hcos : IntervalIntegrable (fun t => u t * Real.cos (φ t)) volume 0 T := by
+    apply ContinuousOn.intervalIntegrable
+    rw [uIcc_of_le hT]
+    exact hu.mul (Real.continuous_cos.comp_continuousOn hφ)
+  have hsin : IntervalIntegrable (fun t => u t * Real.sin (φ t)) volume 0 T := by
+    apply ContinuousOn.intervalIntegrable
+    rw [uIcc_of_le hT]
+    exact hu.mul (Real.continuous_sin.comp_continuousOn hφ)
+  obtain ⟨hx, hy⟩ := hc
+  obtain ⟨_, htx, hty⟩ := htan
+  have hprojection : (∫ t in (0)..T, u t * Real.cos (φ t - ψ)) =
+      ℓ + 2 * ρ * Real.sin (θ / 2) * Real.cos ψ := by
+    calc
+      _ = ∫ t in (0)..T, Real.cos ψ * (u t * Real.cos (φ t)) +
+          Real.sin ψ * (u t * Real.sin (φ t)) := by
+        refine integral_congr fun t _ => ?_
+        rw [Real.cos_sub]
+        ring
+      _ = _ := by
+        rw [integral_add (hcos.const_mul _) (hsin.const_mul _),
+          intervalIntegral.integral_const_mul, intervalIntegral.integral_const_mul, hx, hy,
+          show (L1 + L2) * Real.cos (θ / 2) =
+            ℓ * Real.cos ψ + 2 * ρ * Real.sin (θ / 2) by linarith [htx], hty]
+        linear_combination ℓ * Real.sin_sq_add_cos_sq ψ
+  have hturn : Real.sin (θ / 2 - ψ) + Real.sin (θ / 2 + ψ) =
+      2 * Real.sin (θ / 2) * Real.cos ψ := by
+    rw [Real.sin_sub, Real.sin_add]
+    ring
+  rw [hprojection, sub_sub, hturn] at h
   apply (div_le_iff₀ hv).2
   linarith
+
+-- The strict corner-angle hypotheses match the symmetric API; the direction bounds suffice.
+set_option linter.unusedVariables false in
+/-- The tangent blend attains the least time at the turn-rate limit. -/
+theorem turnRate_isLeast2 (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hω : 0 < ω)
+    (htan : Tangent L1 L2 θ (vMax / ω) ψ ℓ) (hψ : |ψ| ≤ θ / 2) (hψ' : |ψ| ≤ π / 2 - θ / 2) :
+    IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ TurnRate ω T φ' ∧ Corner2 L1 L2 θ T u φ}
+      ((vMax / ω * θ + ℓ) / vMax) := by
+  have hρ : 0 < vMax / ω := div_pos hv hω
+  obtain ⟨φ, φ', hm, hb, hc⟩ := exists_blend hv hρ htan hψ
+  constructor
+  · refine ⟨fun _ => vMax, φ, φ', hm, ?_, hc⟩
+    intro t _
+    simpa [div_div_eq_mul_div, mul_comm vMax ω, mul_div_cancel_right₀ _ hv.ne'] using hb t
+  · rintro T ⟨u, φ, φ', hm, hr, hc⟩
+    refine tangent_time_le hv hρ.le (fun t ht => ?_) htan hψ hψ' hm hc
+    exact (mul_le_mul_of_nonneg_left (hr t ht) hρ.le).trans_eq
+      (div_mul_cancel₀ _ hω.ne')
+
+set_option linter.unusedVariables false in
+/-- The tangent blend attains the least time at the radius limit. -/
+theorem radius_isLeast2 (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hR : 0 < R)
+    (htan : Tangent L1 L2 θ R ψ ℓ) (hψ : |ψ| ≤ θ / 2) (hψ' : |ψ| ≤ π / 2 - θ / 2) :
+    IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ Radius R T u φ' ∧ Corner2 L1 L2 θ T u φ}
+      ((R * θ + ℓ) / vMax) := by
+  obtain ⟨φ, φ', hm, hb, hc⟩ := exists_blend hv hR htan hψ
+  constructor
+  · refine ⟨fun _ => vMax, φ, φ', hm, ?_, hc⟩
+    intro t _
+    exact (mul_le_mul_of_nonneg_left (hb t) hR.le).trans_eq (mul_div_cancel₀ _ hR.ne')
+  · rintro T ⟨u, φ, φ', hm, hr, hc⟩
+    refine tangent_time_le hv hR.le (fun t ht => ?_) htan hψ hψ' hm hc
+    obtain ⟨_, _, _, _, _, hspeed, _, _⟩ := hm
+    exact (hr t ht).trans (hspeed t ⟨ht.1.le, ht.2.le⟩).2
+
+private theorem symmetric_tangent (hθ : 0 < θ) (hθπ : θ < π)
+    (hfit : ρ * Real.tan (θ / 2) ≤ L) :
+    Tangent L L θ ρ 0 (2 * L * Real.cos (θ / 2) - 2 * ρ * Real.sin (θ / 2)) := by
+  have hc : 0 < Real.cos (θ / 2) := Real.cos_pos_of_mem_Ioo
+    ⟨by linarith [Real.pi_pos], by linarith⟩
+  rw [Real.tan_eq_sin_div_cos, ← mul_div_assoc, div_le_iff₀ hc] at hfit
+  refine ⟨by linarith, ?_, by simp⟩
+  simp [two_mul]
 
 /-- At the turn-rate limit, the full-speed arc–straight–arc blend attains the least time. -/
 theorem turnRate_isLeast (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hω : 0 < ω)
     (hfit : vMax / ω * Real.tan (θ / 2) ≤ L) :
     IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ TurnRate ω T φ' ∧ Corner L θ T u φ}
       (tStar L θ (vMax / ω) vMax) := by
-  have hρ : 0 < vMax / ω := div_pos hv hω
-  obtain ⟨φ, φ', hm, hb, hc⟩ := exists_blend hθ hθπ hv hρ hfit
-  constructor
-  · refine ⟨fun _ => vMax, φ, φ', hm, ?_, hc⟩
-    intro t _
-    simpa [div_div_eq_mul_div, mul_comm vMax ω, mul_div_cancel_right₀ _ hv.ne'] using hb t
-  · rintro T ⟨u, φ, φ', hm, hr, hc⟩
-    refine tStar_le hθ hθπ hv hρ.le (fun t ht => ?_) hm hc
-    exact (mul_le_mul_of_nonneg_left (hr t ht) hρ.le).trans_eq
-      (div_mul_cancel₀ _ hω.ne')
+  have h := turnRate_isLeast2 hθ hθπ hv hω (symmetric_tangent hθ hθπ hfit)
+    (by rw [abs_zero]; linarith) (by rw [abs_zero]; linarith)
+  simpa only [Corner, Corner2, ← two_mul, sub_self, zero_mul, tStar,
+    add_comm (vMax / ω * θ)] using h
 
 /-- At the radius limit, the full-speed arc–straight–arc blend attains the least time. -/
 theorem radius_isLeast (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hR : 0 < R)
     (hfit : R * Real.tan (θ / 2) ≤ L) :
     IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ Radius R T u φ' ∧ Corner L θ T u φ}
       (tStar L θ R vMax) := by
-  obtain ⟨φ, φ', hm, hb, hc⟩ := exists_blend hθ hθπ hv hR hfit
-  constructor
-  · refine ⟨fun _ => vMax, φ, φ', hm, ?_, hc⟩
-    intro t _
-    exact (mul_le_mul_of_nonneg_left (hb t) hR.le).trans_eq (mul_div_cancel₀ _ hR.ne')
-  · rintro T ⟨u, φ, φ', hm, hr, hc⟩
-    refine tStar_le hθ hθπ hv hR.le (fun t ht => ?_) hm hc
-    obtain ⟨_, _, _, _, _, hspeed, _, _⟩ := hm
-    exact (hr t ht).trans (hspeed t ⟨ht.1.le, ht.2.le⟩).2
+  have h := radius_isLeast2 hθ hθπ hv hR (symmetric_tangent hθ hθπ hfit)
+    (by rw [abs_zero]; linarith) (by rw [abs_zero]; linarith)
+  simpa only [Corner, Corner2, ← two_mul, sub_self, zero_mul, tStar,
+    add_comm (R * θ)] using h
 
 end Trajectories.Blend

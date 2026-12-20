@@ -69,6 +69,29 @@ def check():
           f"(worst {worst_t:.1e}), misses B by L s - rho (1 - c), and beats the tangent arc by 2 (1 - c)(L - rho tan).")
 
 
+def check_asymmetric():
+    """Legs L1 != L2: the straight is the outer tangent of the turning circles at A and C (ROADMAP 4.5)."""
+    rng = np.random.default_rng(5)
+    n = worst = 0
+    for _ in range(2000):
+        theta = rng.uniform(0.05, pi - 0.05)
+        rho = rng.uniform(0.1, 2)
+        L1, L2 = rho * tan(theta / 2) * rng.uniform(1, 6, 2)
+        c, s = cos(theta / 2), sin(theta / 2)
+        dx, dy = (L1 + L2) * c - 2 * rho * s, (L2 - L1) * s  # O2 - O1
+        ell, psi = float(np.hypot(dx, dy)), float(np.arctan2(dy, dx))
+        if abs(psi) > min(theta / 2, pi / 2 - theta / 2):
+            continue  # outside the theorem's hypotheses
+        n += 1
+        # arc -θ/2 -> ψ, straight ℓ at ψ, arc ψ -> θ/2, all on radius ρ (unit speed)
+        x = -L1 * c + rho * (sin(psi) + s) + ell * cos(psi) + rho * (s - sin(psi))
+        y = L1 * s + rho * (c - cos(psi)) + ell * sin(psi) + rho * (cos(psi) - c)
+        worst = max(worst, abs(x - L2 * c), abs(y - L2 * s))
+        bound = (L1 + L2) * c * cos(psi) + (L2 - L1) * s * sin(psi) + rho * (theta - sin(theta / 2 - psi) - sin(theta / 2 + psi))
+        assert abs(bound - (rho * theta + ell)) < 1e-9, (bound, rho * theta + ell)
+    print(f"{n} asymmetric corners: arc-straight-arc reaches C (worst {worst:.1e}), and its time equals the lower bound.")
+
+
 def gif():
     theta, L, rho, v = 2 * pi / 3, 2.0, 0.6, 1.0
     paths = {k: simulate(theta, L, rho, v, k, n=4000) for k in ("tangent", "optimal")}
@@ -112,4 +135,5 @@ def gif():
 
 if __name__ == "__main__":
     check()
+    check_asymmetric()
     gif()
