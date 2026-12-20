@@ -21,6 +21,7 @@ V_TOL, A_TOL = 1e-8, 1e-12
 # is 7e3." Limits below 1e9 hold for every case here, so only the duration matters.
 RUCKIG_RANGE = 7e3
 ULP = 2.0 ** -52
+ETA = Q(1, 2 ** 1074)  # spec item 7: the smallest positive f64, for underflow
 OPT_ULPS = 4  # spec item 7: "within a few units in the last place"
 
 
@@ -100,13 +101,14 @@ def check(cases, results):
                 continue
             r.check("fastest 5: moves the right way", right_way, i, f"a={a!r} t={t!r}")
             if ts > 0:
-                rel = abs(Q(t) - ts) / ts
+                # Spec item 7: |t − T*| ≤ ε·T* + η, with η = 2⁻¹⁰⁷⁴ for underflow.
+                rel = max(abs(Q(t) - ts) - ETA, 0) / ts
                 ulps = float(rel) / ULP
                 if ulps > worst_opt[0]:
                     worst_opt = (ulps, i)
-                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T*", ulps <= OPT_ULPS, i, f"{ulps:.2f} ulp")
+                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", ulps <= OPT_ULPS, i, f"{ulps:.2f} ulp")
             else:
-                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T*", t == 0, i, f"t={t!r} T*=0")
+                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", t == 0, i, f"t={t!r} T*=0")
         else:
             need = (Q(vf) - Q(v0)) / Q(t_f)  # the exact real acceleration, from the inputs' exact values
             lo = Q(a_min) - Q(A_TOL) * abs(Q(a_min))  # the limits widened by the relative A_TOL (guarantee 3)

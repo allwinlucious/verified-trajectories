@@ -62,7 +62,12 @@ Phase 2, proved later:
 
 6. **Time-optimal over the reals:** for every measurable `u : [0, T] → [a_min, a_max]` with
    `v0 + ∫₀ᵀ u = vf`, `T ≥ T*`, where `T* = (vf − v0)/a_max` if `vf ≥ v0`, and `(vf − v0)/a_min` otherwise.
-7. **Time-optimal in floats:** `|p.t − T*| ≤ ε · T*` for a stated `ε` of a few units in the last place.
+7. **Time-optimal in floats:** `|p.t − T*| ≤ ε · T* + η` for a stated `ε` of a few units in the last place, and
+   `η = 2⁻¹⁰⁷⁴`, the smallest positive `f64`.
+
+The `η` term was added after the first verified build. When `vf − v0` is the smallest subnormal and
+`a_max = 1e6`, `T*` is about `5e-330`. No `f64` lies within any relative distance of it, and the nearest is
+`0`. A relative bound alone can't hold under underflow; one rounding is within `ε·|x| + η/2`.
 
 ## What `with_duration` guarantees
 
