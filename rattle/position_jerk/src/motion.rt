@@ -20,58 +20,18 @@ impl Model for Profile {
 }
 
 #[total]
-fn accepted(r: f64, h: f64, c: f64, d: f64, v: f64, a: f64, j: f64) -> bool
-    requires domain { specs.Inputs d v a j }
-    requires nonzero { eq d specs.zero ≡ false }
-    requires times { specs.Times r h c }
-    ensures { T result → specs.Valid d v a j (r, h, c, j) }
-{
-    let peak_a = j * r;
-    let sum = r + h;
-    let peak_v = peak_a * sum;
-    let rise = r + sum;
-    let elapsed = rise + c;
-    let end = peak_v * elapsed;
-    let duration = rise + elapsed;
-    (peak_a <= a * 1.0000000000005)
-        & (peak_v <= v * 1.0000000000005)
-        & (duration <= 9e12)
-        & ((end - d).abs() <= 1e-9)
-}
-
-#[total]
-fn conservative(d: f64, v: f64, a: f64, j: f64) -> Profile
-    requires domain { specs.Inputs d v a j }
-    requires nonzero { eq d specs.zero ≡ false }
-
-    ensures { specs.Valid d v a j result }
-{
-    // 2^-20 is below each positive input limit. With r = 1 and h = 0,
-    // the same number is the peak acceleration and the peak velocity.
-    let k = 0.00000095367431640625;
-    if d <= 0.0000019073486328125 {
-        Profile { r: 1.0, h: 0.0, c: 0.0, k: d * 0.5 }
-    } else {
-        Profile { r: 1.0, h: 0.0, c: d * 1048576.0 - 2.0, k }
-    }
-}
-
-#[total]
-pub fn fastest(d: f64, v: f64, a: f64, j: f64) -> Profile
+pub fn fastest<level l>(d: f64, v: f64, a: f64, j: f64) -> Profile
+    where l >= 1, logic l
     requires domain { specs.Inputs d v a j }
     ensures phase_one { specs.Valid d v a j result }
     ensures kinematics { specs.ExactMotion result }
+    ensures optimal { specs.Optimal d v a j result }
 {
     if d == 0.0 {
         return Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
     }
     let (r, h, c) = times(d, v, a, j);
-    if (0.0 <= r) & (r <= 1e13) & (0.0 <= h) & (h <= 1e13) & (0.0 <= c) & (c <= 1e13) {
-        if accepted(r, h, c, d, v, a, j) {
-            return Profile { r, h, c, k: j };
-        }
-    }
-    conservative(d, v, a, j)
+    Profile { r, h, c, k: j }
 }
 
 #[total]
