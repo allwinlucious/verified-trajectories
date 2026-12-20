@@ -3,3 +3,4 @@ import Trajectories.Position1D
 import Trajectories.Sync
 import Trajectories.Jerk1D
 import Trajectories.Brake
+import Trajectories.Blend

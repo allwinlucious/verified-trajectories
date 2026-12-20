@@ -10,3 +10,6 @@ import Trajectories
 #print axioms Trajectories.Jerk1D.fastest_isLeast
 #print axioms Trajectories.Jerk1D.exists_changes_iff
 #print axioms Trajectories.Brake.exists_stop
+#print axioms Trajectories.Blend.lower_bound
+#print axioms Trajectories.Blend.turnRate_isLeast
+#print axioms Trajectories.Blend.radius_isLeast

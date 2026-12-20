@@ -38,26 +38,25 @@ time and distance.** This is what an emergency stop or a protective stop relies 
 
 ## Stage 4: blends
 
-Moving from `A` to `C` through a corner `B` without stopping, and without passing through `B`: the path leaves
-segment `AB`, curves, and joins segment `BC`. Two ways to constrain the blend:
+Moving from `A` to `C` through a corner `B` without stopping, and without passing through `B`. Two separate
+scenarios, one constraint each (see [`spec/blend.md`](spec/blend.md)):
 
-- **By a blend radius `r`:** the blend stays within distance `r` of `B` (it starts and ends where the path
-  enters and leaves the ball of radius `r` around `B`), like an industrial robot's blend radius.
-- **By an angular velocity `ω`:** the direction of motion turns no faster than `ω`. At speed `v` this bounds
-  the curvature by `ω / v`.
+- **Blend radius `R`:** the path never turns tighter than radius `R` (a bound on its shape).
+- **Turn rate `ω`:** the direction of motion turns no faster than `ω` (a bound on the motion).
+
+At full speed both give a smallest turning radius `ρ` (`R`, or `v_max / ω`), and the same proof covers both.
 
 | # | Problem | What gets proved | Status |
 |---|---|---|---|
-| 4.1 | The blend problem, stated exactly | The spec: the path class, the speed and acceleration limits, and the two constraints | ⬜ |
-| 4.2 | Shortest blend under a curvature bound | Among curves from line `AB` to line `BC` with curvature at most `κ`, the tangent circular arc is shortest (a Dubins-type result) | ⬜ |
-| 4.3 | Time-optimal blend under the radius constraint | The optimal blend shape and speed profile for a given corner angle and radius, and its time | ⬜ |
-| 4.4 | Time-optimal blend under the angular-velocity constraint | The same with the turning-rate bound, including the trade-off of slowing down to turn tighter | ⬜ |
-| 4.5 | A-B-C end to end | The full path from `A` to `C` is time-optimal given the blend constraint, with straight segments from stage 1 or 2 | ⬜ |
+| 4.1 | The blend problem, stated exactly | The spec: the motion, the two scenarios, and why a radius *zone* alone has no optimum | ✅ |
+| 4.2 | A lower bound on every blend | For every direction `ψ` (within `π/2` of the turn), a calibration inequality bounds the time of any blend from below (`Blend.lower_bound`) | ✅ |
+| 4.3 | Time-optimal blend, radius scenario | Arc – straight – arc at full speed is the fastest blend of a symmetric corner (`Blend.radius_isLeast`) | ✅ |
+| 4.4 | Time-optimal blend, turn-rate scenario | The same with `ρ = v_max / ω` (`Blend.turnRate_isLeast`) | ✅ |
+| 4.5 | Asymmetric corners | Legs of different lengths: the straight is tilted, and the lower bound for its `ψ` is tight | ⬜ |
+| 4.6 | Short legs, turn rate | When `L < (v_max / ω) tan(θ/2)` the turn doesn't fit at full speed: slow down to turn tighter | ⬜ |
 
-A note on 4.3 and 4.4: with only a speed limit, the answer is a circular arc at full speed. With acceleration
-limits, a constant-speed arc is in general **not** time-optimal (a faster path can slow down into the
-corner), so stating 4.1 precisely is part of the research: what is fixed (speed at entry and exit, the
-acceleration model) decides what "optimal" means.
+The finding: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
+`A`. Otherwise arc – straight – arc is strictly faster.
 
 ## Rattle, alongside
 

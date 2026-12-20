@@ -1,49 +1,71 @@
-# Spec (draft): blending through a corner, A → B → C
+# Spec: blending through a corner, A → B → C
 
-**Status: problem formulation.** This file states the blend problem precisely enough to prove theorems about
-it, and ranks the candidate theorems. Making "the optimal blend" well defined turns out to be most of the work:
-some natural versions have no optimum at all.
+The path goes from `A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle
+`θ ∈ (0, π)`. A blend goes from `A`, starting along `AB`, to `C`, arriving along `BC`, **without touching `B`**: the
+motion never stops at the corner. The question is which blend is fastest, and the answer is proved.
 
-## Setting
+## Two scenarios, one constraint each
 
-A path in the plane (or in joint space, where everything below holds in the plane of the corner) goes from
-`A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle `θ ∈ (0, π)`. A
-blend leaves segment `AB` before `B`, follows a curve, and joins segment `BC` after `B`, without passing
-through `B`, so the motion never stops at the corner.
+The motion has speed `0 ≤ u ≤ v_max` (the path speed limit is always there) and heading `φ`. Exactly one blend
+constraint applies:
 
-The motion is a curve `p(t)` with velocity `p'(t)`, speed `|p'(t)| ≤ v_max`, and heading `φ(t)` (the direction of
-`p'`). Its curvature is `κ`, and its heading rate is `φ' = |p'| · κ`.
+1. **Blend radius `R`:** the path never turns tighter than radius `R`, so its curvature is `|φ'| / u ≤ 1 / R`. This is
+   a constraint on the shape, whatever the speed.
+2. **Turn rate `ω`:** the heading turns no faster than `ω`, so `|φ'| ≤ ω` (the angular velocity of the tool's direction).
+   This is a constraint on the motion: going slower allows a tighter turn.
 
-## Two ways to constrain the blend
+Why "radius" means a turning radius here: if it meant a zone of radius `r` around `B` that the blend must stay in,
+with no limit on turning, there would be no fastest blend at all. Paths that turn ever more sharply get ever
+closer to the chord across the zone, but never reach it, because the chord would turn instantly.
 
-1. **Blend radius `r`.** The blend starts where the path enters the ball of radius `r` around `B` and ends where
-   it leaves it. Between those two points `P` (on `AB`) and `Q` (on `BC`), with `|PB| = |QB| = r`, the path stays
-   inside the ball.
-2. **Angular velocity `ω`.** The heading turns no faster than `ω`: `|φ'(t)| ≤ ω` at every instant.
+Both scenarios have the same structure: at full speed the smallest turning radius is
 
-## What "optimal" can mean, and when it exists
+    ρ = R            (radius scenario)
+    ρ = v_max / ω    (turn-rate scenario)
 
-| Constraints | Optimal blend | Exists? |
-|---|---|---|
-| Radius `r`, speed limit only | The straight chord `PQ` is shortest, but it turns instantly (infinite heading rate). Smooth blends get arbitrarily close to it | **No**: an infimum, never reached |
-| Radius `r` + a curvature bound `κ_max` | Shortest curve from `P` to `Q` with the tangents of `AB` and `BC` and curvature `≤ κ_max`, inside the ball | Yes, when `κ_max ≥ 1/R`, where `R = r / tan(θ/2)` is the radius of the arc tangent at `P` and `Q` |
-| Angular velocity `ω` + speed limit | Full speed, turning at full rate `ω`: an arc of radius `v_max / ω` tangent to both lines | Yes (a Dubins-type problem) |
-| Radius or `ω` + a lateral acceleration limit `v² κ ≤ a_max` | Speed and shape trade off: it can pay to slow into the corner | Yes, but a constant-speed arc is in general **not** optimal |
+## The theorem: the fastest blend is arc – straight – arc
 
-## Candidate theorems, from most to least provable
+Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c = cos(θ/2)`, `s = sin(θ/2)`. `AB`
+arrives with heading `−θ/2`, and `BC` leaves with heading `+θ/2`.
 
-1. **Turning time.** Under `|φ'| ≤ ω`, any blend that turns the heading by `θ` takes at least `θ / ω`, whatever
-   the speed. *Elementary; a good first Lean result.*
-2. **The tangent arc fits the radius.** The arc of radius `R = r / tan(θ/2)`, tangent to `AB` at `P` and to `BC`
-   at `Q`, has its center at distance `r / sin(θ/2)` from `B`, stays inside the ball of radius `r` around `B`,
-   and misses `B` by `r · tan(θ/4) > 0`. *Elementary geometry.*
-3. **Least curvature.** Among `C¹` curves from `P` to `Q` with the tangents of `AB` and `BC`, the maximum
-   curvature is at least `1 / R`, with equality only for the tangent arc. *A Schur-type comparison argument;
-   moderate.*
-4. **Time-optimal under `ω` at bounded speed.** From `AB` to `BC`, the fastest motion under `|p'| ≤ v_max` and
-   `|φ'| ≤ ω` runs at `v_max` along the arc of radius `v_max / ω` tangent to both lines, and its time follows.
-   *Needs a Dubins-type argument for this special configuration; hard but within reach.*
-5. **Time-optimal with a lateral acceleration limit.** *Needs optimal-control theory (a maximum principle)
-   that Mathlib doesn't have. Research.*
+**Lower bound.** For every direction `ψ` with `|ψ| ≤ min(θ/2, π/2 − θ/2)`, every blend from `A` to `C` takes
 
-The plan is to prove 1 to 3 first, then 4, and to state 5 as an open problem with numerical evidence.
+    T ≥ ( ⟨C − A, (cos ψ, sin ψ)⟩ + ρ · (θ − sin(θ/2 − ψ) − sin(θ/2 + ψ)) ) / v_max
+
+*Proof (calibration).* Let `k(x) = 1 − max(cos x, 0)` and `K' = k`. Pointwise,
+`v_max ≥ u cos(φ − ψ) + ρ · k(φ − ψ) · φ'`, because `ρ |φ'| ≤ v_max` (turn rate) or `ρ |φ'| ≤ u` (radius), and
+`cos x + k(x) ≤ 1`. Integrate over `[0, T]`: `∫ u cos(φ − ψ)` is the displacement along direction `ψ`, and
+`∫ k(φ − ψ) φ'` is `K(θ/2 − ψ + 2πm) − K(−θ/2 − ψ)`, at least `θ − sin(θ/2 − ψ) − sin(θ/2 + ψ)` for every number
+`m` of extra full turns. For `m ≥ 0` this follows from `K` increasing and `K(x) = x − sin x` on `[−π/2, π/2]`.
+For `m < 0` the heading sweeps `[−π, −π/2]`, where `k = 1`, so the integral is at least `π/2`, which is more than the
+target (at most `π − 2`). The condition on `ψ` keeps `θ/2 ± ψ` within `π/2`. Without it the clipped `k` falls below
+`1 − cos`, and the bound fails: a numerical check found such cases.
+
+**Achieved by the arc–straight–arc path at full speed:**
+1. Turn on radius `ρ` from heading `−θ/2` to `ψ`.
+2. Go straight with heading `ψ`.
+3. Turn on radius `ρ` from `ψ` to `+θ/2`.
+
+The heading `ψ` is the one for which the path reaches `C` exactly. Its time equals the lower bound for that `ψ`,
+so no blend is faster. The path exists when `A` and `C` are far enough from `B` for the two arcs and a straight of
+nonnegative length. For a symmetric corner (`|AB| = |BC| = L`), `ψ = 0` and the condition is `L ≥ ρ tan(θ/2)`.
+The time is
+
+    T* = ( 2 L c − 2 ρ s + ρ θ ) / v_max
+
+**What it overturns.** The usual blend follows the lines and turns on a single arc tangent to both. It is fastest
+only when the arc already starts at `A` (`L = ρ tan(θ/2)`). Otherwise turning early and crossing straight is strictly
+faster, by `2 (1 − c)(L − ρ tan(θ/2)) / v_max`.
+
+**Not touching `B`:** the arc–straight–arc path stays at distance `L s − ρ (1 − c) > 0` from `B` in the symmetric case.
+
+## Status
+
+- Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): the lower bound for every allowed `ψ`
+  (`lower_bound`), and for the symmetric corner the arc–straight–arc path is time-optimal in both scenarios
+  (`radius_isLeast`, `turnRate_isLeast`).
+- Checked numerically ([`tools/blend.py`](../tools/blend.py)): the distance from `B`, and the gain over the
+  tangent arc.
+- Open: asymmetric corners (the lower bound holds; its tightness is not yet proved).
+- Open: in the turn-rate scenario, when `L < ρ tan(θ/2)`, the turn doesn't fit at full speed, and the fastest blend
+  slows down to turn tighter.

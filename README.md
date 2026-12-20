@@ -35,11 +35,12 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 
 | Layer | What | Status |
 |---|---|---|
-| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md), [`brake-1dof.md`](spec/brake-1dof.md), [`blend.md`](spec/blend.md) (draft) | ✅ written; the first was revised once by its tests |
+| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md), [`jerk-velocity-1dof.md`](spec/jerk-velocity-1dof.md), [`brake-1dof.md`](spec/brake-1dof.md), [`blend.md`](spec/blend.md) | ✅ written; the first was revised once by its tests |
 | Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change | ✅ proved in Lean, no `sorry` |
+| Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast`: through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j` | ✅ proved in Lean, no `sorry` |
 | Tests | 141,203 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
@@ -157,6 +158,31 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
 On 20,000 random states, Ruckig's time-optimal stop never exceeds `T_stop`, and the worst uses 99.95 % of it:
 the bound is tight. Built by Codex (gpt-6.2-sol) from a proof plan, checked here.
 
+### Blends through a corner
+
+[`lean/Trajectories/Blend.lean`](lean/Trajectories/Blend.lean): moving from `A` past a corner `B` to `C` at speed
+up to `v_max`, without touching `B`, under one of two constraints: a **blend radius** (never turn tighter than `R`)
+or a **turn rate** (the heading turns no faster than `ω`). The usual blend, one arc tangent to both lines, is
+**not** the fastest. The fastest is **arc – straight – arc** at full speed:
+1. Turn by half the angle at the tightest radius allowed.
+2. Go straight, parallel to the chord.
+3. Turn the other half.
+
+<img src="docs/media/blend.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
+
+```lean
+theorem radius_isLeast (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hR : 0 < R)
+    (hfit : R * Real.tan (θ / 2) ≤ L) :
+    IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ Radius R T u φ' ∧ Corner L θ T u φ}
+      (tStar L θ R vMax)
+```
+
+`tStar = (2 L cos(θ/2) − 2 ρ sin(θ/2) + ρ θ) / v_max`, with `ρ = R` or `ρ = v_max / ω`. The lower bound
+for every blend is a calibration argument, `v_max ≥ u cos(φ − ψ) + ρ k(φ − ψ) φ'`, integrated over the motion: the
+only analysis it needs is the fundamental theorem of calculus. It also covers blends that loop around extra times.
+[`tools/blend.py`](tools/blend.py) checks the formulas numerically on 200 random corners: endpoints, time, the
+distance kept from `B`, and the gain over the tangent arc.
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
@@ -184,7 +210,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D Brake; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D Brake Blend; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
@@ -197,9 +223,13 @@ for p in position jerk; do
   docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
   docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
 done
+docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
+docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
+docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
 
-# The animations
+# The animations, and the blend check
 docker compose run --rm py python tools/animate.py
+docker compose run --rm py python tools/blend.py
 ```
 
 Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours and 32 GB of memory;
@@ -213,7 +243,7 @@ Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours an
 | [`lean/`](lean/) | The math, in Lean 4 + Mathlib |
 | [`oracle/ruckig/`](oracle/ruckig/) | A harness for Ruckig's public API; Ruckig is fetched at a pinned commit |
 | [`tests/`](tests/) | Case generator and the guarantee-by-guarantee checker |
-| [`tools/`](tools/) | The animations |
+| [`tools/`](tools/) | The animations, and the numerical check of the blend formulas |
 | [`jobs/`](jobs/) | Remote builds: the Rattle compiler, and building and proving the crate |
 | [`docs/clean-room.md`](docs/clean-room.md) | What the agent that writes the Rattle code is and isn't given |
 | [`.claude/skills/`](.claude/skills/) | Rattle's own agent skills, Apache-2.0 |
@@ -227,8 +257,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 2. **Jerk limits:** the S-curve for velocity control ✅; position control with jerk limits next, the core of
    Ruckig's problem.
 3. **Braking:** from any state within the limits, a stop within a proved time ✅; the optimal stop next.
-4. **Blends:** from `A` to `C` past a corner `B` without touching it, constrained by a blend radius or by an
-   angular velocity, with the blend shape proved time-optimal under that constraint.
+4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a blend radius or a turn rate:
+   arc – straight – arc is proved time-optimal ✅; asymmetric corners and slowing down for short legs next.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust
