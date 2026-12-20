@@ -1,6 +1,6 @@
 """Jerk-limited position control between moving states (spec/position-jerk-state-1dof.md).
 
-    python tests/pjstate.py              # reference checks + oracle when available
+    python tests/pjstate.py              # reference checks
     python tests/pjstate.py cases > build/cases_pjstate.txt
     docker compose run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
     python tests/pjstate.py check build/cases_pjstate.txt build/ruckig_pjstate.txt --strict
@@ -9,8 +9,6 @@
 import argparse
 import math
 import random
-import shutil
-import subprocess
 from decimal import Decimal, getcontext
 from fractions import Fraction
 from pathlib import Path
@@ -310,15 +308,6 @@ def main():
             fails = compare(cases, results)
         return int(args.strict and fails > 0)
 
-    saved = Path("build/ruckig_pjstate.txt")
-    if harness := shutil.which("ruckig-harness"):
-        output = subprocess.check_output([harness], input="\n".join(case_lines()) + "\n", text=True)
-        return int(compare(case_lines(), output.splitlines()) > 0)
-    if saved.exists():
-        print(f"Checking saved Ruckig results from {saved}.")
-        with saved.open() as results:
-            return int(compare(case_lines(), results) > 0)
-    print("Reference only: run the cases → ruckig → check --strict pipeline for the oracle.")
     return compare(case_lines(), None)
 
 
