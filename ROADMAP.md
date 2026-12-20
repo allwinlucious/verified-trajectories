@@ -61,6 +61,8 @@ radius (4.1–4.6).
 | 4.8 | Turn rate with an acceleration limit | Arc – straight – arc with `ρ = max(V/ω, V²/A)`, symmetric and asymmetric (`BlendZone.turnAccel_isLeast`, `…2`) | ✅ |
 | 4.9 | Zone, tight | Proved bracket: the slow arc above (`slowArc_mem`), a zone-size bound below (`zone_lower_bound_tight`); the optimum in between, numerically | 🟡 bracket proved, exact optimum open |
 | 4.10 | Zone, `θ > 120°` | Full speed is no longer fastest; the fastest blend follows catenaries in velocity space, computed (`tools/blend_fast.py`) | 🟡 computed, not proved |
+| 4.11 | Jerk limit everywhere, lower bounds | The speed-and-acceleration optima bound every jerk-limited blend from below, in a general model with revisits and stops (`BlendJerk.jerkZone_lower`, `jerkRate_lower`) | ✅ |
+| 4.12 | Jerk limit everywhere, the optimum | Numerically full speed with ramped curvature, within about `0.3·A/J` of the bound; upper bounds from `BlendAstra`'s constructions; exact only for matched legs | 🟡 bracket, exact optimum open |
 
 The findings: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
 `A`; otherwise arc – straight – arc is strictly faster. With an acceleration limit, that holds up to a 120° turn.

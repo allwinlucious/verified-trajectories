@@ -570,6 +570,65 @@ private theorem polar_bound {a b x y c A : ℝ} (hc : 0 ≤ c) (hA : 0 ≤ A)
     _ ≤ c ^ 2 * A ^ 2 := mul_le_mul hab hxy (by positivity) (sq_nonneg _)
     _ = _ := by ring
 
+/-- The polar calibration controls the right derivative in velocity space.
+When the angular component of acceleration vanishes the radial bound is stronger. -/
+theorem calibration_hasDerivWithinAt {V A ap am t : ℝ} {u φ u' φ' : ℝ → ℝ}
+    (hV : 0 < V) (hA : 0 < A)
+    (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
+    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
+    (hdu : HasDerivWithinAt u (u' t) (Ioi t) t)
+    (hdφ : HasDerivWithinAt φ (φ' t) (Ioi t) t)
+    (huV : 0 ≤ u t ∧ u t ≤ V) (ha : u' t ^ 2 + (u t * φ' t) ^ 2 ≤ A ^ 2) :
+    ∃ d, HasDerivWithinAt (fun z => V ^ 2 / A * (h (u z / V) * Kt ap am (φ z))) d (Ioi t) t ∧
+      |d| ≤ V - u t * Real.cos (φ t) ∧ (u t * φ' t = 0 → |d| ≤ V - u t) := by
+  obtain ⟨d, hd, hd'⟩ := Kt_comp_deriv hp hm hcp hcm hdφ
+  let q := u t / V
+  have hq : q ∈ Icc (0 : ℝ) 1 :=
+    ⟨div_nonneg huV.1 hV.le, (div_le_one hV).2 huV.2⟩
+  let x := 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t)
+  let y := q * (2 - q) ^ 2 * d
+  let c := 1 - q * Real.cos (φ t)
+  have hc : 0 ≤ c := by
+    dsimp [c]
+    linarith [(mul_le_mul_of_nonneg_left (Real.cos_le_one (φ t)) hq.1).trans
+      (show q * 1 ≤ 1 by simpa only [mul_one] using hq.2)]
+  have hsq : x ^ 2 + y ^ 2 ≤ c ^ 2 := (calibration_inequality hp hm hcp hcm hq hd').1
+  have hdot := polar_bound hc hA.le hsq ha
+  have hdot' := mul_le_mul_of_nonneg_left hdot
+    (show 0 ≤ V / A by positivity)
+  have hder := ((((h_deriv q).comp_hasDerivWithinAt t (hdu.div_const V)).mul hd).const_mul
+    (V ^ 2 / A))
+  have heq : V ^ 2 / A *
+      ((4 * q * (2 - q) * (1 - q) * (u' t / V)) * Kt ap am (φ t) +
+        h q * (d * φ' t)) = V / A * (x * u' t + y * (u t * φ' t)) := by
+    dsimp [h, q, x, y]
+    field_simp [hV.ne']
+  have hcost : V / A * (c * A) = V - u t * Real.cos (φ t) := by
+    dsimp [c, q]
+    field_simp [hV.ne', hA.ne']
+  refine ⟨_, hder, ?_, ?_⟩
+  · change |V ^ 2 / A * (_ + h q * (d * φ' t))| ≤ _
+    rw [heq, ← hcost, abs_mul, abs_of_nonneg (by positivity : 0 ≤ V / A)]
+    exact hdot'
+  · intro hn
+    have hr := (calibration_inequality hp hm hcp hcm hq hd').2
+    have hw : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
+    have hx : |x| ≤ 1 - q := by
+      dsimp [x]
+      rw [show 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t) =
+        (1 - q) * (4 * q * (2 - q)) * Kt ap am (φ t) by ring]
+      rw [abs_mul, abs_mul, abs_of_nonneg hw, abs_of_nonneg (mul_nonneg (mul_nonneg (by norm_num) hq.1)
+        (by linarith [hq.2]) : 0 ≤ 4 * q * (2 - q))]
+      simpa only [mul_assoc, mul_one] using mul_le_mul_of_nonneg_left hr hw
+    have hduA : |u' t| ≤ A := abs_le_of_sq_le_sq
+      (by simpa only [hn, zero_pow (by decide : (2 : ℕ) ≠ 0), add_zero] using ha) hA.le
+    have hrad := mul_le_mul hx hduA (abs_nonneg _) hw
+    change |V ^ 2 / A * (_ + h q * (d * φ' t))| ≤ _
+    rw [heq, hn, mul_zero, add_zero, abs_mul, abs_of_nonneg (by positivity : 0 ≤ V / A), abs_mul]
+    calc
+      _ ≤ V / A * ((1 - q) * A) := mul_le_mul_of_nonneg_left hrad (by positivity)
+      _ = _ := by dsimp [q]; field_simp [hV.ne', hA.ne']
+
 private theorem calibration_increment {V A ap am a b : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A) (hab : a ≤ b)
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
@@ -589,36 +648,9 @@ private theorem calibration_increment {V A ap am a b : ℝ} {u φ u' φ' : ℝ �
   have hweight : ContinuousOn (fun t => V - u t * Real.cos (φ t)) (Icc a b) :=
     continuousOn_const.sub (hu.mul (Real.continuous_cos.comp_continuousOn hφ))
   have hinc := increment_le_integral hab hF hweight (fun t ht => by
-    obtain ⟨d, hd, hd'⟩ := Kt_comp_deriv hp hm hcp hcm (hdφ t ht)
-    let q := u t / V
-    have huV' := huV t ⟨ht.1.le, ht.2.le⟩
-    have hq : q ∈ Icc (0 : ℝ) 1 :=
-      ⟨div_nonneg huV'.1 hV.le, (div_le_one hV).2 huV'.2⟩
-    let x := 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t)
-    let y := q * (2 - q) ^ 2 * d
-    let c := 1 - q * Real.cos (φ t)
-    have hc : 0 ≤ c := by
-      dsimp [c]
-      linarith [(mul_le_mul_of_nonneg_left (Real.cos_le_one (φ t)) hq.1).trans
-        (show q * 1 ≤ 1 by simpa only [mul_one] using hq.2)]
-    have hsq : x ^ 2 + y ^ 2 ≤ c ^ 2 := (calibration_inequality hp hm hcp hcm hq hd').1
-    have hdot := polar_bound hc hA.le hsq (ha t ht)
-    have hdot' := mul_le_mul_of_nonneg_left ((le_abs_self _).trans hdot)
-      (show 0 ≤ V / A by positivity)
-    have hder := ((((h_deriv q).comp_hasDerivWithinAt t ((hdu t ht).div_const V)).mul hd).const_mul
-      (V ^ 2 / A))
-    refine ⟨_, hder, ?_⟩
-    have heq : V ^ 2 / A *
-        ((4 * q * (2 - q) * (1 - q) * (u' t / V)) * Kt ap am (φ t) +
-          h q * (d * φ' t)) = V / A * (x * u' t + y * (u t * φ' t)) := by
-      dsimp [h, q, x, y]
-      field_simp [hV.ne']
-    have hcost : V / A * (c * A) = V - u t * Real.cos (φ t) := by
-      dsimp [c, q]
-      field_simp [hV.ne', hA.ne']
-    change V ^ 2 / A * (_ + h q * (d * φ' t)) ≤ _
-    rw [heq, ← hcost]
-    exact hdot')
+    obtain ⟨d, hd, hb, _⟩ := calibration_hasDerivWithinAt hV hA hp hm hcp hcm (hdu t ht)
+      (hdφ t ht) (huV t ⟨ht.1.le, ht.2.le⟩) (ha t ht)
+    exact ⟨d, hd, (le_abs_self _).trans hb⟩)
   dsimp only [F] at hinc
   linarith only [hinc]
 
@@ -1346,14 +1378,14 @@ theorem zone_lower_bound_tight {V A θ r L1 L2 T : ℝ} {u φ u' φ' : ℝ → �
 
 open private exists_blend tangent_time_le symmetric_tangent from Trajectories.Blend
 
-private theorem accel_tangent_time_le {V A θ L1 L2 T ψ ℓ : ℝ} {u φ u' φ' : ℝ → ℝ}
+private theorem accel_projection_le {V A θ T ψ : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A)
     (hp : θ / 2 - ψ ∈ Icc 0 (π / 2)) (hm : θ / 2 + ψ ∈ Icc 0 (π / 2))
     (hcp : 51 / 100 ≤ Real.cos (θ / 2 - ψ)) (hcm : 51 / 100 ≤ Real.cos (θ / 2 + ψ))
-    (htan : Blend.Tangent L1 L2 θ (V ^ 2 / A) ψ ℓ)
-    (hacc : AccMotion V A T u φ u' φ') (hcorner : Blend.Corner2 L1 L2 θ T u φ)
+    (hacc : AccMotion V A T u φ u' φ')
     (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
-    (V ^ 2 / A * θ + ℓ) / V ≤ T := by
+    (∫ t in (0)..T, u t * Real.cos (φ t - ψ)) +
+      V ^ 2 / A * (θ - Real.sin (θ / 2 - ψ) - Real.sin (θ / 2 + ψ)) ≤ V * T := by
   obtain ⟨hT, hu, hφ, hdu, hdφ, _, _, hspeed, ha, hu0, huT⟩ := hacc
   let g (t : ℝ) := φ t - ψ
   have hg : ContinuousOn g (Icc 0 T) := hφ.sub continuousOn_const
@@ -1362,6 +1394,51 @@ private theorem accel_tangent_time_le {V A θ L1 L2 T ψ ℓ : ℝ} {u φ u' φ'
   obtain ⟨m, hmend⟩ := hend
   have hg0 : g 0 = -(θ / 2 + ψ) := by dsimp [g]; rw [hstart]; ring
   have hgT : g T = (θ / 2 - ψ) + 2 * π * m := by dsimp [g]; rw [hmend]; ring
+  rw [hg0, hgT, Kt_add_turns, Kt_middle hp hm ⟨by linarith [hp.1, hm.1], le_rfl⟩,
+    Kt_middle hp hm ⟨le_rfl, by linarith [hp.1, hm.1]⟩, K_neg, hu0, huT,
+    div_self hV.ne', deficit_integral (f := fun t => u t * Real.cos (g t)) hT
+      (hu.mul (Real.continuous_cos.comp_continuousOn hg)), sub_zero] at h
+  norm_num [Trajectories.BlendZone.h, K] at h
+  linarith only [h]
+
+/-- The combined rate and acceleration lower bound in a chosen projection.
+It applies even when the full-speed tangent blend does not fit. -/
+theorem turnAccel_projection_le {V A θ ω T ψ : ℝ} {u φ u' φ' : ℝ → ℝ}
+    (hV : 0 < V) (hA : 0 < A) (hω : 0 < ω) (hψ : |ψ| ≤ θ / 2)
+    (hrange : (V ^ 2 / A ≤ V / ω ∧ |ψ| ≤ π / 2 - θ / 2) ∨
+      (θ / 2 - ψ ∈ Icc 0 (π / 2) ∧ θ / 2 + ψ ∈ Icc 0 (π / 2) ∧
+        51 / 100 ≤ Real.cos (θ / 2 - ψ) ∧ 51 / 100 ≤ Real.cos (θ / 2 + ψ)))
+    (hacc : AccMotion V A T u φ u' φ') (hrate : Blend.TurnRate ω T φ')
+    (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
+    (∫ t in (0)..T, u t * Real.cos (φ t - ψ)) +
+      max (V / ω) (V ^ 2 / A) * (θ - Real.sin (θ / 2 - ψ) - Real.sin (θ / 2 + ψ)) ≤ V * T := by
+  by_cases hr : V ^ 2 / A ≤ V / ω
+  · have hψ' : |ψ| ≤ π / 2 - θ / 2 := by
+      rcases hrange with h | ⟨hp, hm, _, _⟩
+      · exact h.2
+      · exact abs_le.mpr ⟨by linarith [hp.2], by linarith [hm.2]⟩
+    obtain ⟨hT, hu, hφ, _, hd, _, hi, hspeed, _⟩ := hacc
+    rw [max_eq_left hr]
+    refine Blend.lower_bound (div_pos hV hω).le (fun t ht => ?_)
+      hψ hψ' ⟨hT, hu, hφ, hd, hi, hspeed, hstart, hend⟩
+    exact (mul_le_mul_of_nonneg_left (hrate t ht) (div_pos hV hω).le).trans_eq
+      (div_mul_cancel₀ _ hω.ne')
+  · rw [max_eq_right (le_of_not_ge hr)]
+    rcases hrange with h | ⟨hp, hm, hcp, hcm⟩
+    · exact (hr h.1).elim
+    · exact accel_projection_le hV hA hp hm hcp hcm hacc hstart hend
+
+private theorem accel_tangent_time_le {V A θ L1 L2 T ψ ℓ : ℝ} {u φ u' φ' : ℝ → ℝ}
+    (hV : 0 < V) (hA : 0 < A)
+    (hp : θ / 2 - ψ ∈ Icc 0 (π / 2)) (hm : θ / 2 + ψ ∈ Icc 0 (π / 2))
+    (hcp : 51 / 100 ≤ Real.cos (θ / 2 - ψ)) (hcm : 51 / 100 ≤ Real.cos (θ / 2 + ψ))
+    (htan : Blend.Tangent L1 L2 θ (V ^ 2 / A) ψ ℓ)
+    (hacc : AccMotion V A T u φ u' φ') (hcorner : Blend.Corner2 L1 L2 θ T u φ)
+    (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
+    (V ^ 2 / A * θ + ℓ) / V ≤ T := by
+  have bound := accel_projection_le hV hA hp hm hcp hcm hacc hstart hend
+  obtain ⟨hT, hu, hφ, _⟩ := hacc
+  let g (t : ℝ) := φ t - ψ
   have hcos : ContinuousOn (fun t => u t * Real.cos (φ t)) (Icc 0 T) :=
     hu.mul (Real.continuous_cos.comp_continuousOn hφ)
   have hsin : ContinuousOn (fun t => u t * Real.sin (φ t)) (Icc 0 T) :=
@@ -1387,16 +1464,12 @@ private theorem accel_tangent_time_le {V A θ L1 L2 T ψ ℓ : ℝ} {u φ u' φ'
         linear_combination ℓ * Real.sin_sq_add_cos_sq ψ
   have hs : Real.sin (θ / 2 - ψ) + Real.sin (θ / 2 + ψ) =
       2 * Real.sin (θ / 2) * Real.cos ψ := by rw [Real.sin_sub, Real.sin_add]; ring
-  rw [hg0, hgT, Kt_add_turns, Kt_middle hp hm ⟨by linarith [hp.1, hm.1], le_rfl⟩,
-    Kt_middle hp hm ⟨le_rfl, by linarith [hp.1, hm.1]⟩, K_neg, hu0, huT,
-    div_self hV.ne', deficit_integral (f := fun t => u t * Real.cos (g t)) hT
-      (hu.mul (Real.continuous_cos.comp_continuousOn hg)), hproject, sub_zero] at h
-  norm_num [Trajectories.BlendZone.h, K] at h
+  change (∫ t in (0)..T, u t * Real.cos (g t)) + _ ≤ _ at bound
+  rw [hproject] at bound
+  have he : Real.sin (θ / 2 - ψ) + Real.sin (θ / 2 + ψ) =
+      2 * Real.sin (θ / 2) * Real.cos ψ := by rw [Real.sin_sub, Real.sin_add]; ring
   apply (div_le_iff₀ hV).2
-  have he : θ / 2 - ψ - Real.sin (θ / 2 - ψ) - (Real.sin (θ / 2 + ψ) - (θ / 2 + ψ)) =
-      θ - 2 * Real.sin (θ / 2) * Real.cos ψ := by linarith only [hs]
-  rw [he] at h
-  linarith only [h]
+  linear_combination bound + (V ^ 2 / A) * he
 
 private theorem full_speed_accMotion {V A θ T ρ : ℝ} {φ φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A) (hρ : 0 < ρ) (hr : V ^ 2 / A ≤ ρ)

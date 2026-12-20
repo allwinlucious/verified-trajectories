@@ -21,12 +21,14 @@ import Trajectories
 #print axioms Trajectories.BrakeN.all_stop
 #print axioms Trajectories.Blend.turnRate_short_isLeast
 #print axioms Trajectories.BlendZone.calibration_inequality
+#print axioms Trajectories.BlendZone.calibration_hasDerivWithinAt
 #print axioms Trajectories.BlendZone.zone_lower_bound
 #print axioms Trajectories.BlendZone.zone_isLeast
 #print axioms Trajectories.BlendZone.slowArc_mem
 #print axioms Trajectories.BlendZone.zone_lower_bound_tight
 #print axioms Trajectories.BlendZone.turnAccel_isLeast
 #print axioms Trajectories.BlendZone.turnAccel_isLeast2
+#print axioms Trajectories.BlendZone.turnAccel_projection_le
 #print axioms Trajectories.BlendAstra.angle_of_turn
 #print axioms Trajectories.BlendAstra.transverse_bound
 #print axioms Trajectories.BlendAstra.optimal_pulse
@@ -67,3 +69,11 @@ import Trajectories
 #print axioms Trajectories.BlendAstra.Poly.rolling_trip
 #print axioms Trajectories.BlendAstra.tight_example
 #print axioms Trajectories.BlendAstra.stop_example
+#print axioms Trajectories.BlendJerk.accMotion_of_heading
+#print axioms Trajectories.BlendJerk.corner_of_heading
+#print axioms Trajectories.BlendJerk.corner2_of_heading
+#print axioms Trajectories.BlendJerk.jerkRate_lower
+#print axioms Trajectories.BlendJerk.jerkRate_lower2
+#print axioms Trajectories.BlendJerk.jerkRate_bracket
+#print axioms Trajectories.BlendJerk.jerkZone_lower
+#print axioms Trajectories.BlendJerk.jerkZone_bracket

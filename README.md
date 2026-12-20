@@ -47,6 +47,7 @@ Each step is proved time-optimal in Lean and tested against Ruckig; see the [roa
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change<br/>`PositionJerk1D.fastest_isLeast`: the 7-phase S-curve is time-optimal rest to rest, under velocity, acceleration and jerk limits | ✅ proved in Lean, no `sorry` |
 | Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast` (`…2` for legs of different lengths, `turnRate_short_isLeast` for short legs): through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, blend zone | `BlendZone.zone_isLeast`: in a zone of radius `r` with speed and acceleration limits, full-speed arc – straight – arc from the circle is fastest when the turn fits (`θ ≤ 118.7°`)<br/>`BlendZone.turnAccel_isLeast(2)`: the turn-rate blend with an acceleration limit<br/>`slowArc_mem`, `zone_lower_bound_tight`: bounds for tight zones | ✅ proved in Lean, no `sorry` |
+| Math, blends with jerk | `BlendJerk.jerkZone_lower`, `jerkRate_lower`: the speed-and-acceleration optima are lower bounds for every jerk-limited blend, in a general model (revisits, reversals, stops)<br/>`BlendAstra`: jerk-limited constructions, exact optima for matched legs, forced slowdown in tight zones, `T ≥ θ/ω` | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j`<br/>`Brake.optimal_stop`: the time-optimal stop exists and is the least duration the jerk envelopes allow<br/>`BrakeN.all_stop`: `n` axes are all at rest by the largest of their bounds | ✅ proved in Lean, no `sorry` |
 | Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | [`rattle/`](rattle/): `fastest` and `with_duration` in Rattle, proved against the spec's guarantees 1–5 down to IEEE 754 rounding, and compiled to a verified x86-64 binary | ✅ proved by Rattle, no axioms or exemptions; the binary meets every guarantee on 81,079 cases |
@@ -238,6 +239,21 @@ minimum-time problem ([`tools/blend_ocp.py`](tools/blend_ocp.py), CasADi and IPO
 - **The turn-rate scenario** with the acceleration limit: arc – straight – arc with `ρ = max(V/ω, V²/A)` is fastest,
   for symmetric and asymmetric corners (`turnAccel_isLeast`, `turnAccel_isLeast2`).
 
+#### With the jerk limit, everywhere
+
+Jerk-limited motion can't switch its sideways acceleration on at the start of a turn, so the full-speed arcs above
+are not attainable; they are the limit as `J → ∞`. What holds for the real problem:
+
+- **Proved lower bound** (`BlendJerk.jerkZone_lower`): every jerk-limited blend through the zone takes at least the
+  speed-and-acceleration optimum, in a general model where the path may revisit the zone, reverse or stop. The same
+  for the turn-rate scenario (`jerkRate_lower`, `…2`), together with `T ≥ θ/ω`.
+- **Numerically**, the jerk-limited optimum in a big zone still runs at full speed, ramping the curvature up and
+  down, and is slower than that bound by about `0.1–0.3 · A/J` ([`tools/blend_ocp_jerk.py`](tools/blend_ocp_jerk.py)).
+- **Upper bounds and exact cases** come from an independent attempt by Cursor's GPT-6.3 Astra
+  ([`docs/blend-astra.md`](docs/blend-astra.md), `BlendAstra*.lean`): jerk-limited constructions, a family with
+  matched legs where the optimum is exact, a proof that a tight zone forces a slowdown before it, and, once the
+  heading was made to cost time to turn even at rest, a proof that every turn-rate trip takes at least `θ/ω`.
+
 All in [`lean/Trajectories/BlendZone.lean`](lean/Trajectories/BlendZone.lean), about 1,500 lines, written by Codex
 from the spec's proof sketch. Codex also found three flaws in the first statements, each with a counterexample: the
 slow arc fails at `r = 0`, the calibration fails within 0.0003° of a 60° knee, and an unbounded angle condition
@@ -289,7 +305,7 @@ Everything runs in Docker, on Linux or macOS:
 ```sh
 # The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
 # run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D PositionJerk1D Brake BrakeN Blend BlendZone; do
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D Sync Jerk1D PositionJerk1D Brake BrakeN Blend BlendZone BlendAstra BlendAstraTime BlendAstraBounds BlendAstraJoin BlendAstraUpper BlendAstraRate BlendAstraSharp BlendAstraStop BlendAstraRest BlendAstraPlan BlendAstraPolynomial BlendAstraExamples BlendJerk; do
   lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec

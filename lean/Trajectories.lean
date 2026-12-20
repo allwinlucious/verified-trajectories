@@ -9,3 +9,4 @@ import Trajectories.BlendZone
 import Trajectories.PositionJerk1D
 import Trajectories.BlendAstra
 import Trajectories.BlendAstraExamples
+import Trajectories.BlendJerk

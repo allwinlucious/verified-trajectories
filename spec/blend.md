@@ -209,6 +209,21 @@ stays proved, but it is not one of the two scenarios.
 - Checked numerically: [`tools/blend_ocp.py`](../tools/blend_ocp.py) solves the minimum-time problem directly
   (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
   on a fine grid for every pair of knees below 60°.
+- Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/BlendJerk.lean), in the general
+  model of [`BlendAstra`](../lean/Trajectories/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
+  limits; a zone that allows revisits, reversals and stops; a heading that is rate-limited even at rest):
+  - `jerkZone_lower`: every jerk-limited zone blend takes at least `zoneTime`, the speed-and-acceleration optimum.
+    The proof is the velocity-space calibration, which depends only on the velocity, so revisits don't matter.
+  - `jerkZone_bracket`: the largest of that bound and two from `BlendAstra` (the zone-size bound and the time to
+    reverse the sideways velocity under the jerk limit).
+  - `jerkRate_lower`, `jerkRate_lower2`, `jerkRate_bracket`: the same for the turn-rate scenario, via a bridge
+    from the Cartesian model with a heading to the speed-and-heading model, plus `θ/ω ≤ T`.
+- Independent attempt ([`docs/blend-astra.md`](../docs/blend-astra.md)): exact jerk-limited optima for a family with
+  matched legs, proved slowdown before a tight zone, jerk-limited constructions (upper bounds), and `T ≥ θ/ω` for every
+  turn-rate trip, stops included.
+- Numerically ([`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py)): with the jerk limit, the optimum in a big zone
+  still runs at full speed, and it is slower than `zoneTime` by about `0.1–0.3 · A/J` (at 60°–90°), so the proved
+  lower bound is tight as `J → ∞`.
 - Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
 - Open: the jerk-limited optimum in both scenarios (the real problem); the exact optimum for tight zones; a proof of
   the catenary blend's optimality. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.
