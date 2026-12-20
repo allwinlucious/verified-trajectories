@@ -86,3 +86,7 @@ import Trajectories
 #print axioms Trajectories.BlendJerk.jerkRate_bracket2
 #print axioms Trajectories.VelocityState1D.exists_motion
 #print axioms Trajectories.VelocityState1D.fastest_isLeast
+#print axioms Trajectories.VelocityState1D.tStar_mirror
+#print axioms Trajectories.VelocityState1D.tStar_self_zero
+#print axioms Trajectories.VelocityState1D.tStar_zero_accel
+#print axioms Trajectories.VelocityState1D.tStar_brake_isLeast

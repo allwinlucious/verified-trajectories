@@ -10,8 +10,10 @@ characterization (integrals of G_T and H_T), special cases (rest, braking, S-cur
 boundaries, reversals, saturation), and Ruckig's velocity interface.
 """
 import math
+import os
 import random
 import sys
+import tempfile
 from decimal import Decimal, getcontext
 
 getcontext().prec = 50
@@ -89,7 +91,9 @@ def edge_cases():
         for a0 in (-a_max, -0.4 * a_max, 0.4 * a_max, a_max):
             v0 = -(a0 * abs(a0)) / (2 * j)
             out.append(("brake_direct", v0, a0, 0.0, 0.0, a_max, j))
-    # 3. S-curve (a0 = af = 0): triangle, boundary dv = a_max^2/j, trapezoid, both signs
+    # 3. S-curve (a0 = af = 0): triangle, boundary dv = a_max^2/j, trapezoid, both signs,
+    #    plus a translated move whose float difference (0.1 - 1.0) differs from exact Decimal dv.
+    out.append(("scurve", 1.0, 0.0, 0.1, 0.0, 2.0, 10.0))
     for a_max, j in ((1.0, 1.0), (2.0, 10.0), (10.0, 50.0)):
         thresh = a_max * a_max / j
         for dv in (0.0, 0.25 * thresh, thresh, 2.5 * thresh, -0.25 * thresh, -thresh, -2.5 * thresh):
@@ -100,7 +104,9 @@ def edge_cases():
             for dv in (-5.0, -0.1, 0.0, 0.1, 5.0):
                 out.append(("reversal", 0.0, a0, dv, af, 2.0, 4.0))
     # 5. Shape-case boundaries: exact direct ramp, adjacent to direct ramp (including
-    #    discontinuity when max(a0, af) < 0 or min(a0, af) > 0), and saturation boundary q = a_max^2
+    #    discontinuity when max(a0, af) < 0 or min(a0, af) > 0), zero-duration collapse,
+    #    and saturation boundary q = a_max^2
+    out.append(("zero_collapse", 0.0, 1.0, 1e-16, 1.0, 2.0, 1.0))
     for a0, af, a_max, j in (
         (-2.0, -2.0, 10.0, 1.0),
         (-2.0, -1.0, 10.0, 1.0),
@@ -150,15 +156,29 @@ def emit_cases(n=20000, seed=1):
         print(f"vs{k:05d}_{tag} vstate {v0!r} {a0!r} {vf!r} {af!r} {a_max!r} {j_max!r}")
 
 
-def check_ruckig(cases_path, results_path, strict):
+def evaluate_ruckig(cases_path, results_path, verbose=True):
+    """Compare Ruckig output against T*; returns the number of unexpected failures."""
     cs = {}
+    fails = 0
     for line in open(cases_path):
         if line.startswith("#") or not line.strip():
             continue
         i, _, v0, a0, vf, af, a_max, j_max = line.split()
+        if i in cs:
+            fails += 1
+            if verbose and fails <= 15:
+                print(f"duplicate case id: {i}")
+            continue
         cs[i] = tuple(map(float, (v0, a0, vf, af, a_max, j_max)))
-    n = skipped = fails = 0
+    if not cs:
+        fails += 1
+        if verbose:
+            print(f"no cases found in {cases_path}")
+
+    seen = set()
+    n = skipped = 0
     known_discont = []
+    known_collapse = []
     known_cancel = []
     worst_raw = (0.0, None)
     worst_scaled = (0.0, None)
@@ -167,6 +187,18 @@ def check_ruckig(cases_path, results_path, strict):
         if line.startswith("#") or not line.strip():
             continue
         i, result, t, a_end, v_end = line.split()
+        if i not in cs:
+            fails += 1
+            if verbose and fails <= 15:
+                print(f"unknown result id: {i}")
+            continue
+        if i in seen:
+            fails += 1
+            if verbose and fails <= 15:
+                print(f"duplicate result id: {i}")
+            continue
+        seen.add(i)
+
         v0, a0, vf, af, a_max, j_max = cs[i]
         dv0_d, da0_d, dvf_d, daf_d, da_d, dj_d = map(Decimal, (v0, a0, vf, af, a_max, j_max))
         ts = t_star_dec(v0, a0, vf, af, a_max, j_max)
@@ -191,6 +223,12 @@ def check_ruckig(cases_path, results_path, strict):
             known_discont.append((i, float(ts), t_f, float(abs(dv - dv0))))
             continue
 
+        # Known difference 2: zero-duration collapse when |dv - dv_direct| is tiny and a0 = af != 0,
+        # where Ruckig returns duration 0 instead of T* > 0.
+        if end_ok and ts > 0 and t_f == 0.0 and abs(dv - dv0) <= Decimal("1e-12") * (Decimal(1) + abs(dv0)):
+            known_collapse.append((i, float(ts), float(abs(dv - dv0))))
+            continue
+
         scale = ts + (abs(da0_d) + abs(daf_d)) / dj_d
         scaled_ulps = float(abs(Decimal(t) - ts) / scale) / ULP if scale > 0 else 0.0
         raw_ulps = float(abs(Decimal(t) - ts) / ts) / ULP if ts > 0 else 0.0
@@ -201,38 +239,54 @@ def check_ruckig(cases_path, results_path, strict):
         if "_rand" in i and raw_ulps > worst_rand_raw[0]:
             worst_rand_raw = (raw_ulps, i)
 
-        # Known difference 2: cancellation in 2*sqrt(q) - |a0 + af| when T* << (|a0| + |af|)/j_max.
+        # Known difference 3: cancellation in 2*sqrt(q) - |a0 + af| when T* << (|a0| + |af|)/j_max.
         if end_ok and raw_ulps > 10.0 and scaled_ulps <= 4.0:
             known_cancel.append((i, raw_ulps, scaled_ulps, float(ts), t_f))
             continue
 
-        t_ok = (scaled_ulps <= 4.0 and raw_ulps <= 10.0) if ts > 0 else abs(t_f) <= 1e-12
+        t_ok = (scaled_ulps <= 4.0) if ts > 0 else abs(t_f) <= 1e-12
         if not (end_ok and t_ok):
             fails += 1
-            if fails <= 15:
+            if verbose and fails <= 15:
                 print(
                     f"differs: {i} res={result} ruckig={t_f!r} T*={float(ts)!r} "
                     f"raw={raw_ulps:.3g} ulp scaled={scaled_ulps:.3g} ulp "
                     f"a_end={a_f!r} (af={af!r}) v_end={v_f!r} (vf={vf!r})"
                 )
-    print(
-        f"{n} vstate cases checked against Ruckig ({skipped} beyond {RUCKIG_RANGE} s), "
-        f"{fails} unexpected failures."
-    )
-    print(
-        f"Worst scaled error |T - T*| / (T* + (|a0|+|af|)/j): "
-        f"{worst_scaled[0]:.2f} ulp (case {worst_scaled[1]})."
-    )
-    print(
-        f"Worst raw relative error on random cases: {worst_rand_raw[0]:.2f} ulp (case {worst_rand_raw[1]}); "
-        f"overall (excl. discontinuity): {worst_raw[0]:.3g} ulp (case {worst_raw[1]})."
-    )
-    print(f"Known difference (direct-ramp jump discontinuity): {len(known_discont)} case(s).")
-    for i, ts_f, t_f, ddv in known_discont[:5]:
-        print(f"  {i}: T*={ts_f:.6g}, ruckig={t_f:.6g}, |dv - dv_direct|={ddv:.3g}")
-    print(f"Known difference (cancellation when T* << (|a0|+|af|)/j): {len(known_cancel)} case(s).")
-    for i, ru, su, ts_f, t_f in sorted(known_cancel, key=lambda x: -x[1])[:5]:
-        print(f"  {i}: raw={ru:.3g} ulp, scaled={su:.2f} ulp, T*={ts_f:.6g}, ruckig={t_f:.6g}")
+
+    missing = [i for i in cs if i not in seen]
+    for i in missing:
+        fails += 1
+        if verbose and fails <= 15:
+            print(f"missing result: {i}")
+
+    if verbose:
+        print(
+            f"{n} vstate cases checked against Ruckig ({skipped} beyond {RUCKIG_RANGE} s, "
+            f"{len(missing)} missing), {fails} unexpected failures."
+        )
+        print(
+            f"Worst scaled error |T - T*| / (T* + (|a0|+|af|)/j): "
+            f"{worst_scaled[0]:.2f} ulp (case {worst_scaled[1]})."
+        )
+        print(
+            f"Worst raw relative error on random cases: {worst_rand_raw[0]:.2f} ulp (case {worst_rand_raw[1]}); "
+            f"overall (excl. discontinuity/collapse): {worst_raw[0]:.3g} ulp (case {worst_raw[1]})."
+        )
+        print(f"Known difference (direct-ramp jump discontinuity): {len(known_discont)} case(s).")
+        for i, ts_f, t_f, ddv in known_discont[:5]:
+            print(f"  {i}: T*={ts_f:.6g}, ruckig={t_f:.6g}, |dv - dv_direct|={ddv:.3g}")
+        print(f"Known difference (zero-duration collapse): {len(known_collapse)} case(s).")
+        for i, ts_f, ddv in known_collapse[:5]:
+            print(f"  {i}: T*={ts_f:.6g}, ruckig=0, |dv - dv_direct|={ddv:.3g}")
+        print(f"Known difference (cancellation when T* << (|a0|+|af|)/j): {len(known_cancel)} case(s).")
+        for i, ru, su, ts_f, t_f in sorted(known_cancel, key=lambda x: -x[1])[:5]:
+            print(f"  {i}: raw={ru:.3g} ulp, scaled={su:.2f} ulp, T*={ts_f:.6g}, ruckig={t_f:.6g}")
+    return fails
+
+
+def check_ruckig(cases_path, results_path, strict):
+    fails = evaluate_ruckig(cases_path, results_path, verbose=True)
     sys.exit(1 if strict and fails else 0)
 
 
@@ -283,7 +337,7 @@ def verify_case_math(tag, v0, a0, vf, af, a_max, j_max):
         tb = brake_closed_form_dec(v0, a0, a_max, j_max)
         assert abs(ts - tb) <= tol, f"{tag}: brake mismatch T*={ts} vs brake={tb}"
     if a0 == 0.0 and af == 0.0:
-        tj = scurve_dec(vf - v0, a_max, j_max)
+        tj = scurve_dec(dv, da_d, dj_d)
         assert abs(ts - tj) <= tol, f"{tag}: scurve mismatch T*={ts} vs Jerk1D={tj}"
 
     # Envelope attainment at T*: catches algebraic errors in unsaturated/saturated formulas
@@ -333,8 +387,40 @@ def test_discontinuity_bug():
     assert t_star_dec(0, 1, Decimal("-0.01"), 1, 1, 1) == Decimal("4.01")
 
 
+def test_checker_integrity():
+    """Catches silent passes on empty, truncated, duplicated, unknown, or out-of-range-missing results."""
+    with tempfile.TemporaryDirectory() as tmp:
+        c_empty = os.path.join(tmp, "empty_cases.txt")
+        c_two = os.path.join(tmp, "two_cases.txt")
+        r_empty = os.path.join(tmp, "empty_res.txt")
+        r_ok = os.path.join(tmp, "ok_res.txt")
+        r_trunc = os.path.join(tmp, "trunc_res.txt")
+        r_dup = os.path.join(tmp, "dup_res.txt")
+        r_unk = os.path.join(tmp, "unk_res.txt")
+
+        open(c_empty, "w").write("# empty\n")
+        # c1 is in range (T*=0); c2 exceeds RUCKIG_RANGE (T*=10001) and must still fail if missing.
+        open(c_two, "w").write(
+            "c1 vstate 0.0 0.0 0.0 0.0 1.0 1.0\n"
+            "c2 vstate 0.0 0.0 10000.0 0.0 1.0 1.0\n"
+        )
+        open(r_empty, "w").write("")
+        open(r_ok, "w").write("c1 0 0 0 0\nc2 0 10001 0 10000\n")
+        open(r_trunc, "w").write("c1 0 0 0 0\n")
+        open(r_dup, "w").write("c1 0 0 0 0\nc1 0 0 0 0\nc2 0 10001 0 10000\n")
+        open(r_unk, "w").write("c1 0 0 0 0\nc2 0 10001 0 10000\nc9 0 0 0 0\n")
+
+        assert evaluate_ruckig(c_empty, r_empty, verbose=False) > 0, "empty cases file must fail"
+        assert evaluate_ruckig(c_two, r_empty, verbose=False) == 2, "empty results must fail every missing case"
+        assert evaluate_ruckig(c_two, r_trunc, verbose=False) == 1, "missing out-of-range case must fail"
+        assert evaluate_ruckig(c_two, r_dup, verbose=False) == 1, "duplicate result id must fail"
+        assert evaluate_ruckig(c_two, r_unk, verbose=False) == 1, "unknown result id must fail"
+        assert evaluate_ruckig(c_two, r_ok, verbose=False) == 0, "complete matching results must pass"
+
+
 def self_test():
     test_discontinuity_bug()
+    test_checker_integrity()
     cs = all_cases()
     for tag, v0, a0, vf, af, a_max, j_max in cs:
         verify_case_math(tag, v0, a0, vf, af, a_max, j_max)

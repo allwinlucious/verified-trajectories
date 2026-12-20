@@ -111,19 +111,24 @@ Items 1 to 3 over the reals are proved in Lean: `Trajectories.VelocityState1D.ex
 ## Checked by tests
 
 [`tests/vstate.py`](../tests/vstate.py) evaluates `T*` in 50-digit decimal arithmetic on 20,000 random states
-plus 307 edge cases (zero-time rest, braking, S-curves, acceleration reversals, shape-case and saturation
-boundaries, jump discontinuities, and exact `|a0| = a_max` or `|af| = a_max`):
+plus 309 edge cases (zero-time rest, braking, S-curves including translated float differences, acceleration
+reversals, shape-case and saturation boundaries, jump discontinuities, zero-duration collapse, and exact
+`|a0| = a_max` or `|af| = a_max`):
 
-- **Exact math self-test (`python tests/vstate.py`):** on all 20,307 cases, verifies mirror and time-reversal
+- **Exact math self-test (`python tests/vstate.py`):** on all 20,309 cases, verifies mirror and time-reversal
   symmetry, specialization identities against `Brake` and `Jerk1D`, exact envelope attainment and optimality
-  against `∫ H_T` and `∫ G_T`, and explicit 3-phase ramp–hold–ramp profile reconstruction.
+  against `∫ H_T` and `∫ G_T`, explicit 3-phase ramp–hold–ramp profile reconstruction, and checker integrity
+  against empty, truncated, duplicated, and unknown outputs.
 - **Comparison against Ruckig (`oracle/ruckig` `vstate` kind, velocity interface, one DoF):**
-  - Across 20,306 of 20,307 cases, Ruckig's duration agrees with `T*` within **1.82 ulp** relative to
+  - Across 20,307 of 20,309 cases, Ruckig's duration agrees with `T*` within **1.82 ulp** relative to
     `T* + (|a0| + |af|) / j_max`, and every case reaches `(vf, af)` within `1e-8`.
   - **Known difference — direct-ramp jump discontinuity (1 case):** for `v0 = 0, a0 = 0.5, vf = float(1/3),
     af = 1.5, a_max = 2, j_max = 3`, the exact direct-ramp velocity change is `1/3`, whereas the nearest binary64
     float rounds down by `1.85e-17`. Because `min(a0, af) = 0.5 > 0`, the real `T*` jumps from `1/3` to `1.0` s,
     while Ruckig treats the `1.85e-17` residual as zero and returns the direct ramp (`1/3` s).
+  - **Known difference — zero-duration collapse (1 case):** for `(v0, a0) = (0, 1)` to `(vf, af) = (1e-16, 1)`
+    at `a_max = 2, j_max = 1`, the exact `T* ≈ 1e-16` s, while Ruckig treats the `1e-16` velocity difference as
+    already at the target and returns duration `0` (`v_end = 0`, `a_end = 1`).
   - **Known difference — floating-point cancellation when `T* ≪ (|a0| + |af|) / j_max` (4 cases):** when `a0`
     and `af` share a sign and `T*` is small compared to `|a0 + af| / j_max`, subtracting `|a0 + af|` from `2 √q`
     in binary64 loses relative precision (up to `127 ulp` on the 20,000 random cases and `1.9e6 ulp` on the
