@@ -1,0 +1,173 @@
+"""Checks an implementation's results against spec/velocity-1dof.md, guarantee by guarantee.
+
+    python tests/check.py CASES RESULTS [--ruckig] [--name NAME] [--report FILE] [--strict]
+
+RESULTS has one line per case: `id status t a v_end`, where status is `ok` or `none`.
+With --ruckig, RESULTS is the output of oracle/ruckig (status is Ruckig's result code), read as follows:
+an error code means no profile; for `with_duration`, a duration other than t_f means "no profile of
+exactly t_f", since Ruckig treats t_f as a minimum and returns a longer profile instead.
+
+Real-number quantities (the optimal time, feasibility) are computed exactly with fractions.
+Float quantities (`v0 + a·t`) are computed in binary64, as the spec says.
+"""
+import argparse
+import sys
+from collections import defaultdict
+from fractions import Fraction as Q
+
+V, A_LO, A_HI, T_LO, T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
+V_TOL, A_TOL = 1e-8, 1e-12
+# Ruckig's README: "all kinematic limits should be below 1e9 ... The maximal supported trajectory duration
+# is 7e3." Limits below 1e9 hold for every case here, so only the duration matters.
+RUCKIG_RANGE = 7e3
+ULP = 2.0 ** -52
+OPT_ULPS = 4  # spec item 7: "within a few units in the last place"
+
+
+def read_cases(path):
+    cases = {}
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        i, kind, *xs = line.split()
+        cases[i] = (kind, *map(float, xs))
+    return cases
+
+
+def read_results(path, cases, ruckig):
+    out = {}
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        i, status, t, a, v_end = line.split()
+        t, a, v_end = float(t), float(a), float(v_end)
+        if ruckig:
+            ok = int(status) >= 0
+            kind, *_, t_f = cases[i]
+            if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
+                ok = False  # Ruckig stretched the profile beyond t_f
+            out[i] = (ok, t, a, v_end, int(status))
+        else:
+            out[i] = (status == "ok", t, a, v_end, None)
+    return out
+
+
+def t_star(v0, vf, a_max, a_min):
+    d = Q(vf) - Q(v0)
+    return d / Q(a_max) if d >= 0 else d / Q(a_min)
+
+
+class Report:
+    def __init__(self):
+        self.checked = defaultdict(int)
+        self.failed = defaultdict(list)
+        self.notes = defaultdict(list)
+
+    def check(self, item, ok, case_id, detail):
+        self.checked[item] += 1
+        if not ok:
+            self.failed[item].append((case_id, detail))
+
+    def note(self, item, case_id, detail):
+        self.notes[item].append((case_id, detail))
+
+
+def check(cases, results):
+    r = Report()
+    worst_opt = (0.0, None)
+    for i, (kind, v0, vf, a_max, a_min, t_f) in cases.items():
+        if i not in results:
+            r.check("missing result", False, i, "")
+            continue
+        ok, t, a, v_end, code = results[i]
+        reach = abs(v0 + a * t - vf)
+        if code is not None and max(float(t_star(v0, vf, a_max, a_min)), t_f) > RUCKIG_RANGE:
+            r.note("Outside Ruckig's documented range (a duration above 7e3 s); not compared", i, "")
+            continue
+        if kind == "fastest":
+            ts = t_star(v0, vf, a_max, a_min)
+            r.check("fastest 1: returns a profile", ok, i, f"code={code} T*={float(ts):.6g}")
+            if not ok:
+                continue
+            within = a_min <= a <= a_max or t == 0
+            r.check("fastest 2: a_min ≤ a ≤ a_max", within, i, f"a={a!r}")
+            r.check("fastest 3: 0 ≤ t ≤ T_HI", 0 <= t <= T_HI, i, f"t={t!r}")
+            r.check("fastest 4: |v0 + a·t − vf| < V_TOL", reach < V_TOL, i, f"error={reach:.3g}")
+            right_way = (vf > v0 and a > 0) or (vf < v0 and a < 0) or (vf == v0 and t == 0)
+            if code is not None and not right_way and t == 0 and abs(vf - v0) < V_TOL:
+                r.note("Ruckig returns an empty profile when |vf − v0| is below its precision", i,
+                       f"vf − v0 = {vf - v0:.3g}")
+                continue
+            r.check("fastest 5: moves the right way", right_way, i, f"a={a!r} t={t!r}")
+            if ts > 0:
+                rel = abs(Q(t) - ts) / ts
+                ulps = float(rel) / ULP
+                if ulps > worst_opt[0]:
+                    worst_opt = (ulps, i)
+                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T*", ulps <= OPT_ULPS, i, f"{ulps:.2f} ulp")
+            else:
+                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T*", t == 0, i, f"t={t!r} T*=0")
+        else:
+            need = (Q(vf) - Q(v0)) / Q(t_f)
+            lo, hi = Q(a_min) - Q(A_TOL), Q(a_max) + Q(A_TOL)
+            margin = abs(need) * Q(4 * ULP)  # "up to the rounding of one division"
+            feasible = lo + margin <= need <= hi - margin
+            infeasible = need < lo - margin or need > hi + margin
+            if feasible:
+                r.check("with_duration 5: succeeds when a profile exists", ok, i, f"code={code} need a={float(need):.6g}")
+            elif infeasible:
+                if ok:
+                    r.check("with_duration 5: fails when no profile exists", False, i, f"a={a!r}")
+                elif code is not None and code >= 0:
+                    r.note("Ruckig returns a longer profile when t_f is too short (t_f is a minimum)", i,
+                           f"t_f={t_f:.6g} returned t={t:.6g}")
+                else:
+                    r.check("with_duration 5: fails when no profile exists", True, i, "")
+            if ok:
+                r.check("with_duration 2: t = t_f", t == t_f or code is not None and abs(t - t_f) <= 1e-12 * t_f,
+                        i, f"t={t!r} t_f={t_f!r}")
+                r.check("with_duration 3: limits within A_TOL", a_min - A_TOL <= a <= a_max + A_TOL, i, f"a={a!r}")
+                reach_f = abs(v0 + a * t_f - vf)
+                r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < V_TOL, i, f"error={reach_f:.3g}")
+            if t_f >= float(t_star(v0, vf, a_max, a_min)):
+                r.check("with_duration 6: succeeds when t_f ≥ fastest", ok, i, f"code={code}")
+    return r, worst_opt
+
+
+def markdown(name, r, worst_opt, n_cases):
+    lines = [f"# {name} against spec/velocity-1dof.md", "", f"{n_cases} cases.", "",
+             "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
+    for item in sorted(r.checked):
+        lines.append(f"| {item} | {r.checked[item]} | {len(r.failed[item])} |")
+    lines += ["", f"Worst distance from the exact optimal time: {worst_opt[0]:.2f} ulp (case {worst_opt[1]}).", ""]
+    for item, fails in sorted(r.failed.items()):
+        if fails:
+            lines.append(f"## Failed: {item} ({len(fails)})\n")
+            lines += [f"- `{i}` {d}" for i, d in fails[:8]] + [""]
+    for item, notes in sorted(r.notes.items()):
+        lines.append(f"## Known difference: {item} ({len(notes)})\n")
+        lines += [f"- `{i}` {d}" for i, d in notes[:5]] + [""]
+    return "\n".join(lines)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cases")
+    p.add_argument("results")
+    p.add_argument("--ruckig", action="store_true", help="RESULTS is oracle/ruckig output")
+    p.add_argument("--name", default="Implementation")
+    p.add_argument("--report", help="write the markdown report here")
+    p.add_argument("--strict", action="store_true", help="exit 1 if any guarantee fails")
+    args = p.parse_args()
+    cases = read_cases(args.cases)
+    r, worst = check(cases, read_results(args.results, cases, args.ruckig))
+    text = markdown(args.name, r, worst, len(cases))
+    if args.report:
+        open(args.report, "w").write(text + "\n")
+    print(text)
+    failed = sum(len(f) for f in r.failed.values())
+    sys.exit(1 if args.strict and failed else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,28 @@
+name: Ruckig vs spec
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ruckig:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Ruckig and the test tools
+        run: docker compose build ruckig py
+      - name: Generate cases
+        run: mkdir -p build && docker compose run --rm -T py python tests/cases.py -n 20000 > build/cases.txt
+      - name: Run Ruckig
+        run: docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
+      - name: Check every guarantee of the spec
+        run: |
+          docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt \
+            --ruckig --name "Ruckig" --report build/report-ruckig.md --strict
+          cat build/report-ruckig.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruckig-report
+          path: build/

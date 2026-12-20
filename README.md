@@ -1,0 +1,162 @@
+<div align="center">
+
+# verified-trajectories
+
+**Trajectory generation that is proved correct: the math in Lean, the code in Rattle, both checked by machine,
+and tested against an industry motion planner.**
+
+[![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
+[![Ruckig vs spec](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
+[![Lean 4.35 + Mathlib](https://img.shields.io/badge/Lean-4.35%20%2B%20Mathlib-0f4a96)](lean/)
+[![sorry: 0](https://img.shields.io/badge/sorry-0-00b894)](.github/workflows/lean.yml)
+[![Rattle](https://img.shields.io/badge/Rattle-research%20preview-f47230)](https://github.com/anthropics/rattle)
+[![License: MIT](https://img.shields.io/badge/license-MIT-666666)](LICENSE)
+
+<img src="docs/media/optimal.gif" width="760" alt="Animated plot: the set of reachable velocities grows over time; the full-acceleration profile reaches the target velocity first, at T* = 2.5 s, and six other profiles within the limits arrive later">
+
+</div>
+
+Motion planners decide how a robot joint speeds up and slows down. They run in real-time loops on real
+hardware, and a wrong answer means a jerk, a limit violation or a crash. This project asks how far
+*proof* can replace *testing* for that code, and what it takes when an AI agent writes the code:
+
+1. **A spec** states what every correct answer must satisfy, in physics terms: [`spec/`](spec/).
+2. **The math is proved in Lean 4** with Mathlib: no profile within the limits is faster: [`lean/`](lean/).
+3. **The code is written in [Rattle](https://github.com/anthropics/rattle)** by an AI agent, from the spec
+   alone, with proofs that the compiled program meets it, down to floating point.
+4. **[Ruckig](https://github.com/pantor/ruckig)**, a widely used open-source trajectory generator, is the
+   independent check that the spec says the right thing.
+
+The first problem is deliberately small: **one axis, reaching a target velocity under an acceleration limit**,
+as fast as possible or in a given time. Larger problems (position control, jerk limits, many axes) follow
+the same pattern.
+
+## Status
+
+| Layer | What | Status |
+|---|---|---|
+| Spec | [`spec/velocity-1dof.md`](spec/velocity-1dof.md): inputs, limits, 13 numbered guarantees | ✅ written, revised once by its tests |
+| Math | `fastest_isLeast`: the fastest profile is time-optimal over the reals | ✅ proved in Lean, no `sorry` |
+| Tests | 81,077 cases, every guarantee checked against Ruckig | ✅ Ruckig meets the spec in its documented range |
+| Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
+| Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    S["spec/velocity-1dof.md<br/>what must be true"] --> L["Lean 4 + Mathlib<br/>time-optimal over ℝ"]
+    S --> R["Rattle code + proofs<br/>written from the spec only"]
+    L -. "carried into AnTT (planned)" .-> R
+    R --> B["x86-64 binary<br/>proved to meet the spec"]
+    S --> T["tests/check.py<br/>every guarantee, exact arithmetic"]
+    O["Ruckig<br/>public API, pinned commit"] --> T
+    B --> T
+```
+
+Proofs show that the code meets the spec. They cannot show that the spec means what you wanted. That is the
+job of the tests: an established planner, run on tens of thousands of inputs, has to satisfy the same spec.
+
+## The problem
+
+An axis starts at velocity `v0` and must reach `vf`. Its acceleration must stay within `[a_min, a_max]`, with
+`a_min < 0 < a_max`. Two functions:
+
+- **`fastest(v0, vf, a_max, a_min)`** reaches `vf` as soon as possible.
+- **`with_duration(t_f, v0, vf, a_max, a_min)`** reaches `vf` at exactly `t_f`, or reports that no profile
+  within the limits can. Several axes use it to finish at the same moment:
+
+<div align="center">
+<img src="docs/media/sync.gif" width="700" alt="Animated plot: three joints each change velocity; dashed lines show each joint's fastest profile, solid lines show all three synchronized to finish together at 1.8 s">
+</div>
+
+## What is proved
+
+[`lean/VelocityControl/Optimal.lean`](lean/VelocityControl/Optimal.lean) proves, for every acceleration
+function `u` (no measurability assumed):
+
+```lean
+def Reaches (v0 vf aMax aMin T : ℝ) (u : ℝ → ℝ) : Prop :=
+  0 ≤ T ∧ (∀ s ∈ Set.Icc 0 T, aMin ≤ u s ∧ u s ≤ aMax) ∧ v0 + ∫ s in (0)..T, u s = vf
+
+theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
+    IsLeast {T | ∃ u, Reaches v0 vf aMax aMin T u} (tStar v0 vf aMax aMin)
+```
+
+where `tStar = (vf − v0)/aMax` when speeding up and `(vf − v0)/aMin` when slowing down. In words: full
+acceleration (or full braking) reaches the target in `tStar`, and nothing within the limits is faster.
+It depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
+
+## What the tests found
+
+The comparison with Ruckig ([`tests/check.py`](tests/check.py)) checks each numbered guarantee of the spec,
+computing real-number quantities exactly with fractions. Within Ruckig's documented range, Ruckig meets
+**every guarantee**, and its durations are within **0.92 ulp** of the exact optimum. Writing the spec and the
+tests also turned up the following:
+
+| Finding | Where it came from |
+|---|---|
+| A naive implementation divides by zero for `a_min = 0`, or for `t_f = 0`. The spec rules both out in its preconditions | Writing the spec |
+| The spec's first draft promised durations below `1e12`, but its own inputs allow `2e12`. Fixed to `1e13` | Writing the test generator |
+| Ruckig supports durations up to `7e3` s, by its README; the spec's range is wider. Those cases are reported, not compared | Running Ruckig |
+| Given a `t_f` that is too short, Ruckig returns a longer profile (`t_f` is a minimum); the spec returns no profile | Running Ruckig |
+| For a 1-ulp velocity change, Ruckig returns an empty profile; the spec asks for a real one | Running Ruckig |
+
+## Try it
+
+Everything runs in Docker, on Linux or macOS:
+
+```sh
+# The Lean proof (downloads Mathlib's prebuilt cache, ~5 GB, once)
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && lake build' && cd ..
+
+# Ruckig against the spec
+mkdir -p build
+docker compose run --rm -T py python tests/cases.py > build/cases.txt
+docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
+docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
+
+# The animations
+docker compose run --rm py python tools/animate.py
+```
+
+Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours and 32 GB of memory;
+[`jobs/bootstrap_job.sh`](jobs/bootstrap_job.sh) does it on a remote machine.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| [`spec/`](spec/) | What the code must guarantee. The only input for writing the implementation |
+| [`lean/`](lean/) | The math, in Lean 4 + Mathlib |
+| [`oracle/ruckig/`](oracle/ruckig/) | A harness for Ruckig's public API; Ruckig is fetched at a pinned commit |
+| [`tests/`](tests/) | Case generator and the guarantee-by-guarantee checker |
+| [`tools/`](tools/) | The animations |
+| [`jobs/`](jobs/) | Remote builds (the Rattle compiler) |
+| [`.claude/skills/`](.claude/skills/) | Rattle's own agent skills, Apache-2.0 |
+
+## Roadmap
+
+1. **Velocity control, one axis, acceleration-limited.** Spec, Lean proof and tests done; Rattle code next.
+2. Position control, one axis, velocity- and acceleration-limited (trapezoidal profiles).
+3. Jerk limits.
+4. Many axes, synchronized.
+
+## What you have to trust
+
+- **The spec,** and that its statements say what you mean. Read [`spec/velocity-1dof.md`](spec/velocity-1dof.md)
+  and the 15 lines of the Lean statement above.
+- **Lean's kernel and Mathlib's definitions** for the math.
+- **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and
+  Linux. Rattle is a research preview with known holes; see its
+  [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
+- Until the Lean theorem is carried into Rattle's logic (AnTT), the link between them is by reading: the two
+  statements have to say the same thing.
+
+## About
+
+The proofs and code here are written with an AI agent (Claude), and checked by Lean and Rattle; the checkers,
+not the agent, decide what counts as proved. The project is independent, and not affiliated with Anthropic
+or with Ruckig's authors. No Ruckig code is in this repository.
+
+MIT licensed. Rattle's skills in `.claude/skills/` are Apache-2.0, with their notice.

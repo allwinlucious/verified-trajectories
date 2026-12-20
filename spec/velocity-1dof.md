@@ -1,0 +1,105 @@
+# Spec: velocity control of one axis under an acceleration limit
+
+This spec is the only input for writing the implementation. It describes what any correct answer must
+satisfy, not how to compute it. The implementation and its proofs are written from this file alone.
+
+## The problem
+
+One axis moves with velocity `v(t)`. The controller picks its acceleration `u(t)`, which must stay within
+`[a_min, a_max]`, where `a_min < 0 < a_max`. Starting at velocity `v0` at time 0, the axis must reach the
+target velocity `vf`.
+
+The answer is a **profile**: one constant acceleration `a`, held for a duration `t`:
+
+```
+Profile { a: f64, t: f64 }      v(s) = v0 + a·s   for 0 ≤ s ≤ t
+```
+
+Two functions are asked for:
+
+- `fastest(v0, vf, a_max, a_min) -> Profile` reaches `vf` as soon as possible.
+- `with_duration(t_f, v0, vf, a_max, a_min) -> Option<Profile>` reaches `vf` at exactly `t_f`, or reports
+  that it can't. Several axes use it to finish together, at the slowest axis's time.
+
+## Inputs
+
+Every function `requires` all of these, so the implementation never sees anything else.
+
+| Input | Meaning | Allowed values |
+|---|---|---|
+| `v0` | start velocity | `−V ≤ v0 ≤ V` |
+| `vf` | target velocity | `−V ≤ vf ≤ V` |
+| `a_max` | largest acceleration | `A_LO ≤ a_max ≤ A_HI` |
+| `a_min` | smallest acceleration (braking, negative) | `−A_HI ≤ a_min ≤ −A_LO` |
+| `t_f` | required duration (`with_duration` only) | `T_LO ≤ t_f ≤ T_HI` |
+
+| Constant | Value | Why |
+|---|---|---|
+| `V` | `1e6` | Bounds rounding error and rules out overflow |
+| `A_LO`, `A_HI` | `1e-6`, `1e6` | Strictly nonzero limits, so nothing divides by zero |
+| `T_LO`, `T_HI` | `1e-9`, `1e13` | Strictly positive duration, so nothing divides by zero; `T_HI ≥ 2V / A_LO`, the longest fastest profile |
+| `V_TOL` | `1e-8` | How close the final velocity must be to `vf` |
+| `A_TOL` | `1e-12` | How far `with_duration` may exceed a limit, to allow for rounding |
+
+The bounds are part of the contract: each one rules out a case where a naive formula divides by zero
+or overflows, such as a zero braking limit or a zero duration.
+
+`T_HI` was `1e12` in the first draft. The test generator showed that this broke item 3 of `fastest`: a
+velocity change of `2V` at `A_LO` takes `2e12`. Writing tests against the spec found a bug in the spec.
+
+## What `fastest` guarantees
+
+Phase 1, proved first:
+
+1. **Safe:** it terminates, never panics and never produces a NaN or an infinity (`#[total]`).
+2. **Within limits:** `a_min ≤ p.a ≤ a_max`, exactly, with no tolerance.
+3. **Sensible duration:** `0 ≤ p.t ≤ T_HI`.
+4. **Reaches the target:** `|v0 + p.a · p.t − vf| < V_TOL`, with the left side computed in `f64` as written.
+5. **Moves the right way:** if `vf > v0` then `p.a > 0`, and if `vf < v0` then `p.a < 0`. If `vf = v0`,
+   then `p.t = 0` and `p.a` may be any value within the limits.
+
+Phase 2, proved later:
+
+6. **Time-optimal over the reals:** for every measurable `u : [0, T] → [a_min, a_max]` with
+   `v0 + ∫₀ᵀ u = vf`, `T ≥ T*`, where `T* = (vf − v0)/a_max` if `vf ≥ v0`, and `(vf − v0)/a_min` otherwise.
+7. **Time-optimal in floats:** `|p.t − T*| ≤ ε · T*` for a stated `ε` of a few units in the last place.
+
+## What `with_duration` guarantees
+
+Phase 1:
+
+1. **Safe:** it terminates, never panics and never produces a NaN or an infinity.
+2. **Exact duration:** on `Some(p)`, `p.t = t_f`.
+3. **Within limits, up to rounding:** on `Some(p)`, `a_min − A_TOL ≤ p.a ≤ a_max + A_TOL`.
+4. **Reaches the target:** on `Some(p)`, `|v0 + p.a · t_f − vf| < V_TOL`.
+5. **Fails only when it must:** it returns `None` only if, over the reals, no acceleration in
+   `[a_min − A_TOL, a_max + A_TOL]` held for `t_f` reaches `vf`, up to the rounding of one division.
+
+Phase 2:
+
+6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
+
+## Checked by tests, not proofs
+
+The proofs show that the code meets this spec. The tests check that this spec matches an established
+motion planner. They compare both functions with [Ruckig](https://github.com/pantor/ruckig) through its
+public API, using a velocity control interface with a second-order (jerk-unlimited) profile. Ruckig is
+fetched at a pinned commit when the tests build, and none of its code is in this repository.
+
+- Random inputs across the allowed ranges, plus every corner: `±V`, `A_LO`, `A_HI`, `T_LO`, `T_HI`,
+  `v0 = vf`, and `vf − v0` of one ulp.
+- For each input, both answers must meet this spec. Durations must agree to `1e-12` relative, and
+  `with_duration` must succeed or fail on the same inputs.
+- Every disagreement is listed in the test report with its input. It is then either a gap in this spec,
+  which gets fixed here, or a known difference that gets explained here.
+
+Known differences, from the first run (81,077 cases, Ruckig `4b30fdc`). Within Ruckig's documented range,
+Ruckig meets every guarantee above, and its durations are within 0.92 ulp of the exact optimum.
+
+- **Range.** Ruckig's README supports durations up to `7e3` s. Cases beyond it are reported, not compared.
+- **A `t_f` that is too short.** Ruckig treats `t_f` as a minimum and returns a longer profile, where
+  `with_duration` returns `None`.
+- **A change of one ulp.** For `|vf − v0|` below its precision, Ruckig returns an empty profile (`t = 0`),
+  which reaches the target within `V_TOL` but breaks guarantee 5 of `fastest`. The spec keeps guarantee 5:
+  an exact answer exists, so a verified implementation can give it.
+- When `vf = v0`, any `p.a` within the limits is allowed, so accelerations may differ while both durations are 0.
