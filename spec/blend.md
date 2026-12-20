@@ -37,6 +37,12 @@ Exactly one blend constraint applies.
 2. **Turn rate `ω`.** The heading turns no faster than `ω`, `|φ'| ≤ ω` (the angular velocity of the tool's
    direction). The path may leave the lines anywhere.
 
+   The heading `φ` is the tool's own orientation, and it moves along the path: while the tool moves, `φ` is the
+   direction of motion. It is continuous and obeys `|φ'| ≤ ω` at all times, **including at rest**, so turning on the
+   spot costs time: at least `Δφ / ω`. A stop therefore never buys a free change of direction. (Under the other
+   reading, where a stopped point can leave in any direction instantly, a stop can beat every rolling blend when `ω`
+   is small; an independent attempt proved such a 150° example. That is not this spec's model.)
+
 Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c = cos(θ/2)`, `s = sin(θ/2)`.
 `AB` arrives with heading `−θ/2`, and `BC` leaves with heading `+θ/2`. Legs `L1 = |AB|`, `L2 = |BC|`.
 
