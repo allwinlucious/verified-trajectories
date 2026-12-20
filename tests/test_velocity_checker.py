@@ -19,3 +19,7 @@ class VelocityChecker(unittest.TestCase):
         results = {"w": (False, 0., 0., 0., None), "f": (True, t, 3., 1., None)}
         report, _ = check(cases, results)
         self.assertEqual([item.split(":")[0] for item in report.failed], ["with_duration 6"])
+
+
+if __name__ == "__main__":
+    unittest.main()
