@@ -4,15 +4,17 @@ mod Obligations ⦃this_target : ThisTarget⦄ where
 from Rattle.velocity.crate.needs use
     motion-fastest-at-not_nan_div-t, motion-fastest-not_nan_div-t-goal,
     motion-fastest-returns-clause-direction-goal, motion-fastest-returns-clause-duration-goal,
-    motion-fastest-returns-clause-finite-goal, motion-fastest-returns-clause-reaches-goal,
-    motion-with_duration-at-not_nan_div-a, motion-with_duration-not_nan_div-a-goal,
-    motion-with_duration-returns-clause-accepted-goal, motion-with_duration-returns-clause-feasible-goal
+    motion-fastest-returns-clause-finite-goal, motion-fastest-returns-clause-optimal-goal,
+    motion-fastest-returns-clause-reaches-goal,
+    motion-with_duration-at-not_nan_div-a, motion-with_duration-at-returns-clause-feasible,
+    motion-with_duration-not_nan_div-a-goal, motion-with_duration-returns-clause-accepted-goal,
+    motion-with_duration-returns-clause-agrees-goal, motion-with_duration-returns-clause-feasible-goal
 from Rattle.velocity.crate.proofs.Arithmetic use Quotient
 from Rattle.velocity.crate.proofs.Kinematics use
-    Chosen, Direction, fast-direction, fast-duration, fast-finite, fast-quotient, fast-reaches,
-    padded, quotient_at, requested-feasible, requested-limits, requested-quotient,
-    requested-reaches, time-divisor
-from Rattle.velocity.specs use Accepted, Between, IsSome, Reaches, t_hi, zero
+    Chosen, Direction, Enough, fast-direction, fast-duration, fast-finite, fast-optimal, fast-quotient,
+    fast-reaches, padded, quotient_at, requested-admitted, requested-agrees, requested-feasible,
+    requested-limits, requested-quotient, requested-reaches, time-divisor
+from Rattle.velocity.specs use Accepted, Between, IsSome, Optimal, Reaches, a_star, t_hi, zero
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin, inf, nan
 from RattleFloats.Proofs.Bounds use T_of_true
@@ -51,38 +53,51 @@ motion-fastest-not_nan_div-t known =
     let args = known.args in
     let a = known.if-vf-v0.a in
     let time = quotient_at args.v0 args.vf a in
-    let cert = fast-quotient args.v0 args.vf args.a_max args.a_min a known.requires (fast-choice known) in
+    let cert = fast-quotient args.v0 args.vf args.a_max args.a_min a known.requires (fast-choice {𝓁} known) in
     subst (λ d. NotNan (F.div binary64 d a)) (sym known.delta.is) (finite_number time cert.rounded.0)
 
 pub motion-fastest-returns-clause-finite {𝓁} : motion-fastest-returns-clause-finite-goal {𝓁}
 motion-fastest-returns-clause-finite known =
     let start = known.at-not_nan_div-t in
     let args = start.args in
-    let h = fast-finite args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice start) in
-    (h.0, subst IsFinite (sym (fast-time start known.t.result known.t.is)) h.1)
+    let h = fast-finite args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice {𝓁} start) in
+    (h.0, subst IsFinite (sym (fast-time {𝓁} start known.t.result known.t.is)) h.1)
 
 pub motion-fastest-returns-clause-duration {𝓁} : motion-fastest-returns-clause-duration-goal {𝓁}
 motion-fastest-returns-clause-duration known =
     let start = known.at-not_nan_div-t in
     let args = start.args in
-    let h = fast-duration args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice start) in
-    subst (Between zero t_hi) (sym (fast-time start known.t.result known.t.is)) h
+    let h = fast-duration args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice {𝓁} start) in
+    subst (Between zero t_hi) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
 
 pub motion-fastest-returns-clause-reaches {𝓁} : motion-fastest-returns-clause-reaches-goal {𝓁}
 motion-fastest-returns-clause-reaches known =
     let start = known.at-not_nan_div-t in
     let args = start.args in
     let a = start.if-vf-v0.a in
-    let h = fast-reaches args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice start) in
-    subst (Reaches args.v0 args.vf a) (sym (fast-time start known.t.result known.t.is)) h
+    let h = fast-reaches args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice {𝓁} start) in
+    subst (Reaches args.v0 args.vf a) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
 
 pub motion-fastest-returns-clause-direction {𝓁} : motion-fastest-returns-clause-direction-goal {𝓁}
 motion-fastest-returns-clause-direction known =
     let start = known.at-not_nan_div-t in
     let args = start.args in
     let a = start.if-vf-v0.a in
-    let h = fast-direction args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice start) in
-    subst (Direction args.v0 args.vf a) (sym (fast-time start known.t.result known.t.is)) h
+    let h = fast-direction args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice {𝓁} start) in
+    subst (Direction args.v0 args.vf a) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
+
+pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
+motion-fastest-returns-clause-optimal known =
+    let start = known.at-not_nan_div-t in
+    let a = start.args in
+    let pick : start.if-vf-v0.a ≡ a_star a.v0 a.vf a.a_max a.a_min =
+      elim start.if-vf-v0.branch [
+        | inl way ↦ rw way.if-vf-v0.is way.a-is
+        | inr way ↦ rw way.if-vf-v0.is way.a-is
+      ] in
+    let time = fast-time {𝓁} start known.t.result known.t.is ∙ ap (quotient_at a.v0 a.vf) pick in
+    subst (Optimal a.v0 a.vf a.a_max a.a_min) (sym time)
+      (fast-optimal a.v0 a.vf a.a_max a.a_min start.requires start.ranges.v0.0 start.ranges.vf.0)
 
 requested-proof {𝓁} : (known : motion-with_duration-at-not_nan_div-a {𝓁})
     → Quotient known.args.vf known.args.v0 known.args.t_f
@@ -130,14 +145,15 @@ motion-with_duration-returns-clause-accepted known =
       | inr way ↦ subst accept (sym way.value-is) tt
     ]
 
-pub motion-with_duration-returns-clause-feasible {𝓁} : motion-with_duration-returns-clause-feasible-goal {𝓁}
-motion-with_duration-returns-clause-feasible known feasible =
+success {𝓁} : (known : motion-with_duration-at-returns-clause-feasible {𝓁})
+    → let a = known.args in Enough a.t_f a.v0 a.vf a.a_max a.a_min → IsSome known.if-lower-a.value
+success known feasible =
     let start = known.at-not_nan_div-a in
     let a = start.args in
     elim known.if-lower-a.branch [
       | inl way ↦ subst IsSome (sym way.value-is) tt
       | inr way ↦
-        let best = requested-feasible a.t_f a.v0 a.vf a.a_max a.a_min
+        let best = requested-admitted a.t_f a.v0 a.vf a.a_max a.a_min
               start.requires.unnamed-1 start.requires.unnamed-2 feasible in
         let a_eq = requested-a start known.a.result known.a.is in
         let test : admitted known.lower.result known.a.result known.upper.result
@@ -145,3 +161,14 @@ motion-with_duration-returns-clause-feasible known feasible =
           λ i. admitted (known.lower.is i) (a_eq i) (known.upper.is i) in
         absurd (subst T (sym test ∙ way.if-lower-a.is) (and_i _ _ best.0 best.1))
     ]
+
+pub motion-with_duration-returns-clause-feasible {𝓁} : motion-with_duration-returns-clause-feasible-goal {𝓁}
+motion-with_duration-returns-clause-feasible known feasible =
+    let a = known.args in
+    success known (requested-feasible a.t_f a.v0 a.vf a.a_max a.a_min known.requires.unnamed-1 feasible)
+
+pub motion-with_duration-returns-clause-agrees {𝓁} : motion-with_duration-returns-clause-agrees-goal {𝓁}
+motion-with_duration-returns-clause-agrees known later =
+    let a = known.args in
+    success known (requested-agrees a.t_f a.v0 a.vf a.a_max a.a_min
+      known.requires.unnamed-1 known.requires.unnamed-2 later)

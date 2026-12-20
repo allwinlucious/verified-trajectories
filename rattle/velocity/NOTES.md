@@ -21,7 +21,36 @@ acceleration tolerance is exactly `1 / 1000000000000`.
 `Obligations.antt` connects the lemmas to Rattle's generated goals.
 `velocity` reads and writes the specified text protocol.
 
+## Optimality
+
+The `optimal` clause of `fastest` pairs a real minimum with an error bound on
+the returned time. Its logic level is at least 1 because the minimum
+quantifies over paths on the Dedekind reals. `specs/Motion.antt` bounds
+velocity increments on every subinterval. In `proofs/Motion.antt`,
+`fastest_isLeast` uses the whole interval for the lower bound and
+`reaches_aStar` supplies an affine path attaining it. `least-time` lifts
+the exact rational identity `T* · a* = vf − v0` into that theorem.
+
+`Arithmetic.accurate` uses the generated input format facts: both velocities
+are multiples of `2⁻¹⁰⁷⁴`, so their difference rounds with relative error
+alone, even for cancellation into the subnormal range. Division can
+underflow. `fast-optimal` bounds the total error by `2⁻⁵¹ · T* + 2⁻¹⁰⁷⁴`.
+
+The `agrees` clause uses the same `fast_time` that `optimal` equates to
+the result. `requested-agrees` uses `t_f ≥ T_LO` to absorb the absolute
+rounding error and show `T* ≤ (1 + 10⁻¹⁴) · t_f`. The resulting acceleration
+fits inside the padding even after rounding (`requested-admitted`).
+
 ## Verification
+
+For Phase 2, `bazel build //velocity/...` checked the theorem and verdict
+in Docker. All 81,079 results matched the Phase 1 binary byte for byte
+and passed `tests/check.py --strict` (worst 0.92 ulp). All 20,297 fastest
+times also met the tighter bound above using exact fractions. Run
+`python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`
+from the project root in the Rattle container for the seven edge cases.
+
+### Phase 1
 
 `bazel build //...` passed on Modal in job `rattle-prove-20261220-053050`,
 including the `velocity` theorem and verdict. The built sources match the
@@ -37,7 +66,7 @@ The strict check then passed. `jobs/prove_job.sh` now collects the binary from
 Bazel's `up-to-date` lines, because the macro's rule is not of kind
 `rattle_binary`. Job `rattle-prove-20261220-054316` on Modal proved and built the
 crate again, then ran all 81,079 cases. `tests/check.py --strict` passed every
-guarantee, including the unproved Phase 2 items. The worst case was 0.92 ulp from
+guarantee, including the then-unproved Phase 2 items. The worst case was 0.92 ulp from
 the exact optimal time. Six cases first failed guarantee 7: their `T*` is below
 the smallest `f64`, so the spec gained an underflow term. Binary sha256:
 `c0d8e7424e263c238a6b5f3ea1a315f9fd537f812801bf23700dfe980304dd16`.

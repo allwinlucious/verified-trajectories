@@ -4,12 +4,14 @@ from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T
 from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
 from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.Exact use Multiple-add, Multiple-neg, fl_error_units, val_units
 from RattleFloats.Proofs.FloatOps use InRange, div_val, sub_val
 from RattleFloats.Proofs.RoundRat use fl-nat
 from RattleFloats.Proofs.Rounding use fl-neg, fl_error, fl_nonneg
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use HasVal, IsFinite, fl, underflow_error, unit_error, val
 from RattleTriples.Tests use T
+from Rattle.velocity.specs use Accurate
 from native.Rat use <_irrefl, ≤_dec, inv-pos, mul-inv, total
 from reals.Rational.Rat use
     abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
@@ -167,6 +169,37 @@ quotient x y b hx hy hb =
       lin (close ✕ O.abs_nonneg ℚ_algebra (val b) & scaled & ideal_scaled & exact_bound & hb.2)
         (reify atom) unfold follows in tt in
     record { delta = hd; rounded = hq; close = close; balanced = paired }
+
+-- A difference of binary64 inputs is a whole number of subnormal steps.
+pub accurate : (x y b : Float) → IsFinite x → IsFinite y
+    → T (F.fits binary64 x) → T (F.fits binary64 y) → Quotient x y b
+    → 𝟘 ≤ (val x - val y) / val b
+    → Accurate ((val x - val y) / val b) (F.div binary64 (F.sub binary64 x y) b)
+accurate x y b hx hy fx fy cert nonneg =
+    let exact = val x - val y in
+    let d = val (F.sub binary64 x y) in
+    let c = inv (val b) in
+    let best = exact / val b in
+    let raw = d / val b in
+    let whole = Multiple-add binary64 0 _ _ (val_units binary64 x fx hx)
+          (Multiple-neg binary64 0 _ (val_units binary64 y fy hy)) in
+    let sub = fl_error_units binary64 exact whole in
+    let drift : abs (d - exact) ≤ unit_error binary64 * abs exact =
+      O.abs-≤ ℚ_algebra _ _
+        (lin (sub.0 & cert.delta.1) (reify atom) unfold follows in tt)
+        (lin (sub.1 & cert.delta.1) (reify atom) unfold follows in tt) in
+    let size = O.abs_of_nonneg ℚ_algebra best nonneg in
+    let scaled : abs (raw - best) ≤ unit_error binary64 * best =
+      lin (drift ✕ O.abs_nonneg ℚ_algebra c & abs-scale d exact c
+          & O.abs-mul ℚ_algebra exact c & size) (reify atom) unfold follows in tt in
+    let error = fl_error binary64 raw in
+    let div : abs (fl binary64 raw - raw) ≤ unit_error binary64 * abs raw + underflow_error binary64 =
+      O.abs-≤ ℚ_algebra _ _
+        (lin error.0 (reify atom) unfold follows in tt)
+        (lin error.1 (reify atom) unfold follows in tt) in
+    rw cert.rounded.1 (
+      lin (abs-triangle (fl binary64 raw) raw best & div & scaled & abs-size raw best & size & nonneg)
+        (reify atom) unfold follows in tt)
 
 pub quotient-zero : (x y b : Float) → Quotient x y b → val x ≡ val y
     → val (F.div binary64 (F.sub binary64 x y) b) ≡ 𝟘

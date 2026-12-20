@@ -58,16 +58,24 @@ Phase 1, proved first:
 5. **Moves the right way:** if `vf > v0` then `p.a > 0`, and if `vf < v0` then `p.a < 0`. If `vf = v0`,
    then `p.t = 0` and `p.a` may be any value within the limits.
 
-Phase 2, proved later:
+Phase 2, proved in AnTT by `fast-optimal` (`motion-fastest-returns-clause-optimal`):
 
 6. **Time-optimal over the reals:** for every measurable `u : [0, T] → [a_min, a_max]` with
    `v0 + ∫₀ᵀ u = vf`, `T ≥ T*`, where `T* = (vf − v0)/a_max` if `vf ≥ v0`, and `(vf − v0)/a_min` otherwise.
-7. **Time-optimal in floats:** `|p.t − T*| ≤ ε · T* + η` for a stated `ε` of a few units in the last place, and
-   `η = 2⁻¹⁰⁷⁴`, the smallest positive `f64`.
+   `Motion.fastest_isLeast` proves both the bound and attainment by a constant acceleration. It takes
+   the chosen direction and `T*·a* = vf−v0` instead of assuming decidable order on arbitrary reals.
+   `least-time` supplies both from the binary64 comparison and the exact rational quotient.
+   AnTT uses real velocity paths with `a_min·(t−s) ≤ v(t)−v(s) ≤ a_max·(t−s)` for `0 ≤ s ≤ t ≤ T`.
+   These inequalities avoid a Lebesgue integral in AnTT. Every bounded measurable Lean control gives such a
+   path by integrating the two bounds on each subinterval. Lean also allows nonintegrable controls: its
+   integral then defaults to zero, so the same endpoints and time are covered by the constant velocity path.
+7. **Time-optimal in floats:** `|p.t − T*| ≤ ε · T* + η` for `ε = 2⁻⁵¹` (two units of `2⁻⁵²`), and
+   `η = 2⁻¹⁰⁷⁴`, the smallest positive `f64`. `Arithmetic.accurate` bounds the two roundings
+   against the same `T*` used in item 6.
 
 The `η` term was added after the first verified build. When `vf − v0` is the smallest subnormal and
-`a_max = 1e6`, `T*` is about `5e-330`. No `f64` lies within any relative distance of it, and the nearest is
-`0`. A relative bound alone can't hold under underflow; one rounding is within `ε·|x| + η/2`.
+`a_max = 1e6`, `T*` is about `5e-330`. The nearest `f64` is `0`, a relative error of 100%.
+A relative bound alone can't cover underflow; one rounding is within `2⁻⁵³·|x| + η/2`.
 
 ## What `with_duration` guarantees
 
@@ -89,9 +97,11 @@ the division at large limits: near `a_max = 1e6`, one ulp is about `1.2e-10`. No
 item 5 is exact: when an acceleration within the true limits exists, `with_duration` must find one. Computing
 `(vf − v0) / t_f` in `f64` has a relative error below `4.5e-16`, far inside `A_TOL`.
 
-Phase 2:
+Phase 2, proved in AnTT by `requested-agrees` and `motion-with_duration-returns-clause-agrees`:
 
 6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
+   Both contracts use `fast_time`, which `fastest` proves equal to its returned duration. This
+   threshold can round below `T*`, so the proof uses the padding in the acceptance test, not just item 5.
 
 ## The program, for tests
 
