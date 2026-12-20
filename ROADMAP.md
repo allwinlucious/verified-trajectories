@@ -29,8 +29,15 @@ code is planned).
 | P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | P5 | Braking from any state, jerk limit | ✅ | ✅ | ✅ Phase 1 | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ⬜ | ⬜ | ⬜ | ⬜ |
-| P7 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
+| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | 🟡 P6a | 🟡 P6a `VelocityState1D` | ⬜ | 🟡 P6a: Ruckig within 1.82 ulp |
+| P7 | **Many DoF, time-synchronized:** any number of axes, each with its own limits, from arbitrary states, finishing together | ⬜ | 🟡 rest to rest proved (`Sync`, `BrakeN`) | ⬜ | ⬜ |
+| P8 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
+
+P6 runs in three steps: **P6a** velocity control from any `(v0, a0)` to any `(vf, af)` with a jerk limit
+(`spec/velocity-state-1dof.md`, `VelocityState1D`); **P6b** position from any `(p0, v0)` to any `(pf, vf)` without a
+jerk limit; **P6c** the full jerk-limited problem. P7 then takes any number of axes, time-synchronized, from arbitrary
+states: from there an axis may not be able to stretch to every longer duration, so the common time is the earliest one
+every axis can meet.
 
 P6 is Ruckig's central problem for one axis. It brings in profiles that overshoot and come back, targets with
 nonzero acceleration, and durations that are feasible only in some intervals (Ruckig's "blocked intervals"), so its

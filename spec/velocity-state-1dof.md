@@ -1,0 +1,139 @@
+# Spec: velocity control of one axis from any state, under acceleration and jerk limits
+
+The axis moves from any start state `(v0, a0)` to any target state `(vf, af)` under `|a| ≤ a_max` and
+`|jerk| ≤ j_max`, where `a_max > 0`, `j_max > 0`, `|a0| ≤ a_max` and `|af| ≤ a_max`. There is no velocity
+limit (this matches Ruckig's velocity interface, and generalizes [jerk-velocity-1dof.md](jerk-velocity-1dof.md)
+and the unconstrained optimum of [brake-1dof.md](brake-1dof.md)).
+
+## The problem
+
+A **motion** of duration `T ≥ 0` from `(v0, a0)` to `(vf, af)` is an acceleration `a(t)` on `[0, T]` such that:
+
+- `a(0) = a0` and `a(T) = af`,
+- `|a(s)| ≤ a_max` for every `s ∈ [0, T]`,
+- `|a(s) − a(r)| ≤ j_max · |s − r|` for every `r, s ∈ [0, T]` (the jerk limit, stated without derivatives), and
+- `v0 + ∫₀ᵀ a(s) ds = vf`.
+
+Let `Δv = vf − v0`.
+
+## Envelopes and the direct ramp
+
+Every motion of duration `T` needs at least the time to ramp linearly from `a0` to `af` at full jerk:
+
+    T_min = |af − a0| / j_max
+
+At `T = T_min`, the acceleration is uniquely forced to be the direct full-jerk ramp from `a0` to `af`, whose
+velocity change is
+
+    Δv_direct = (a0 + af) · |af − a0| / (2 j_max) = (2 · max(a0, af)² − a0² − af²) / (2 j_max).
+
+For any `T ≥ T_min`, the jerk limit, the acceleration bound and the two endpoint values confine every motion
+pointwise between two piecewise-linear envelopes:
+
+    H_T(s) = max(−a_max, a0 − j_max · s, af − j_max · (T − s))
+      ≤  a(s)  ≤
+    G_T(s) = min( a_max, a0 + j_max · s, af + j_max · (T − s))
+
+Therefore every motion of duration `T` satisfies `∫₀ᵀ H_T ≤ Δv ≤ ∫₀ᵀ G_T`. Conversely, because there is no
+velocity limit, both `G_T` and `H_T` satisfy all limits and endpoint accelerations whenever `T ≥ T_min`, and
+they are mirror images: `H_T(a0, af) = −G_T(−a0, −af)`.
+
+## The fastest motion: closed-form `T*`
+
+The least duration `T*` is attained by `G_{T*}` (when `Δv ≥ Δv_direct`) or `H_{T*}` (when `Δv ≤ Δv_direct`),
+covering all shape cases (zero-duration, single direct ramp, unsaturated two-ramp triangle, saturated
+ramp–hold–ramp, and acceleration reversals):
+
+1. **Direct ramp (`Δv = Δv_direct`):**
+   A single ramp at full jerk `sign(af − a0) · j_max` (empty when `a0 = af`, so `T* = 0` at `v0 = vf, a0 = af`).
+
+       T* = |af − a0| / j_max
+
+2. **Upper envelope (`Δv > Δv_direct`):**
+   Let `q⁺ = j_max · Δv + (a0² + af²) / 2`. Since `Δv > Δv_direct`, `q⁺ > max(a0, af)² ≥ 0`, so `p = √q⁺ > max(a0, af)`
+   and `p > 0`.
+
+   - **Unsaturated (`q⁺ ≤ a_max²`), two ramps (`+j_max` to `p`, then `−j_max` to `af`):**
+
+         T* = (2 √q⁺ − a0 − af) / j_max = (p − a0) / j_max + (p − af) / j_max
+
+   - **Saturated (`q⁺ > a_max²`), ramp–hold–ramp (`+j_max` to `+a_max`, hold `+a_max`, `−j_max` to `af`):**
+
+         T* = Δv / a_max + ((a_max − a0)² + (a_max − af)²) / (2 j_max · a_max)
+            = (a_max − a0) / j_max + (q⁺ − a_max²) / (j_max · a_max) + (a_max − af) / j_max
+
+3. **Lower envelope (`Δv < Δv_direct`):**
+   Mirror image of case 2 with `(−Δv, −a0, −af)`. Let `q⁻ = −j_max · Δv + (a0² + af²) / 2 > min(a0, af)² ≥ 0`.
+
+   - **Unsaturated (`q⁻ ≤ a_max²`), two ramps (`−j_max` to `−√q⁻`, then `+j_max` to `af`):**
+
+         T* = (2 √q⁻ + a0 + af) / j_max
+
+   - **Saturated (`q⁻ > a_max²`), ramp–hold–ramp (`−j_max` to `−a_max`, hold `−a_max`, `+j_max` to `af`):**
+
+         T* = −Δv / a_max + ((a_max + a0)² + (a_max + af)²) / (2 j_max · a_max)
+
+### Reversals, discontinuity and special cases
+
+- **Acceleration reversals** need no separate branch: when `a0` points away from the desired velocity change
+  (e.g. `a0 < 0` with `Δv > Δv_direct`), the ramp from `a0` to `p > 0` (or `+a_max`) crosses zero acceleration
+  automatically; similarly on the second ramp when `af` has the opposite sign.
+- **Discontinuity at `Δv = Δv_direct` when `a0` and `af` share a strict sign:** if `max(a0, af) < 0`, the peak
+  `(a0 + af + j_max T) / 2` of `G_T` starts negative at `T_min`, so `∫₀ᵀ G_T` first decreases below `Δv_direct`
+  before turning upward and crossing `Δv_direct` again at `T = (−a0 − af + 2|max(a0, af)|) / j_max > T_min`.
+  Consequently, `T*` jumps upward as `Δv` crosses `Δv_direct` from below to above (and symmetrically for
+  `min(a0, af) > 0` as `Δv` crosses `Δv_direct` from above to below). For example, with `a0 = af = −2`, `j_max = 1`,
+  `a_max = 10`: `T* = 0` at `Δv = 0`, `T* → 0` as `Δv → 0⁻`, and `T* → 8` as `Δv → 0⁺`.
+- **Specializations:**
+  - `v0 = vf` and `a0 = af = 0`: `T* = 0`.
+  - `a0 = af = 0`: `T*` reduces to the S-curve optimum of [jerk-velocity-1dof.md](jerk-velocity-1dof.md).
+  - `vf = af = 0`: `T*` reduces to the unconstrained braking optimum `Brake.optimal_stop` of
+    [brake-1dof.md](brake-1dof.md).
+  - **Mirror symmetry:** negating `(v0, a0, vf, af)` leaves `T*` unchanged.
+  - **Time-reversal symmetry:** replacing `(v0, a0, vf, af)` with `(−vf, af, −v0, a0)` leaves `T*` unchanged.
+
+## Guarantees
+
+For every `a_max > 0`, `j_max > 0`, `|a0| ≤ a_max`, `|af| ≤ a_max`, and arbitrary `v0, vf ∈ ℝ`:
+
+1. **Attainment:** a motion of duration `T*` exists within `|a| ≤ a_max` and `|jerk| ≤ j_max`, starting at
+   `(v0, a0)` and ending at `(vf, af)`.
+2. **Time-optimality:** no admissible motion has duration strictly less than `T*`; `T*` is the least element
+   of the set of feasible durations.
+3. **Symmetry and consistency:** `T*` is invariant under state negation, equals `0` at `(v0, 0) → (v0, 0)`,
+   equals `Jerk1D.tStar |vf − v0| a_max j_max` when `a0 = af = 0`, and equals the least duration of
+   `Brake.Allowed` when `vf = af = 0`.
+
+Items 1 to 3 over the reals are proved in Lean: `Trajectories.VelocityState1D.exists_motion`,
+`Trajectories.VelocityState1D.fastest_isLeast`, `tStar_mirror`, `tStar_self_zero`, `tStar_zero_accel`, and
+`tStar_brake_isLeast` in [`VelocityState1D.lean`](../lean/Trajectories/VelocityState1D.lean).
+
+## Checked by tests
+
+[`tests/vstate.py`](../tests/vstate.py) evaluates `T*` with an exact rational direct-ramp branch decision
+followed by 50-digit decimal arithmetic on 20,000 random states plus 310 edge cases (zero-time rest, braking,
+S-curves including translated float differences, acceleration reversals, shape-case and saturation boundaries,
+jump discontinuities including sub-50-digit perturbations, zero-duration collapse, and exact `|a0| = a_max`
+or `|af| = a_max`):
+
+- **Exact math self-test (`python tests/vstate.py`):** on all 20,310 cases, verifies mirror and time-reversal
+  symmetry, specialization identities against `Brake` and `Jerk1D`, exact envelope attainment and optimality
+  against `∫ H_T` and `∫ G_T`, explicit 3-phase ramp–hold–ramp profile reconstruction, and checker integrity
+  against empty, truncated, duplicated, unknown, and nonzero-on-zero outputs.
+- **Comparison against Ruckig (`oracle/ruckig` `vstate` kind, velocity interface, one DoF):**
+  - Across 20,307 of 20,310 cases, Ruckig's duration agrees with `T*` within **1.82 ulp** relative to
+    `T* + (|a0| + |af|) / j_max`, and every case reaches `(vf, af)` within `1e-8`.
+  - **Known difference — direct-ramp jump discontinuity (2 cases):** when `a0` and `af` share a strict sign
+    and `|Δv − Δv_direct|` is below floating-point tolerance, the real `T*` jumps onto the reversed envelope
+    while Ruckig returns the direct ramp `T_min`:
+    - `(0, 0.5) → (float(1/3), 1.5)` at `a_max = 2, j_max = 3` (`|Δv − Δv_direct| = 1.85e-17`, `T* = 1` vs
+      Ruckig `1/3` s);
+    - `(2⁻²⁰⁰, 2) → (1.5, 1)` at `a_max = 10, j_max = 1` (`|Δv − Δv_direct| = 2⁻²⁰⁰`, `T* > 5` vs Ruckig `1` s).
+  - **Known difference — zero-duration collapse (1 case):** for `(v0, a0) = (0, 1)` to `(vf, af) = (1e-16, 1)`
+    at `a_max = 2, j_max = 1`, the exact `T* ≈ 1e-16` s, while Ruckig treats the `1e-16` velocity difference as
+    already at the target and returns duration `0` (`v_end = 0`, `a_end = 1`).
+  - **Known difference — floating-point cancellation when `T* ≪ (|a0| + |af|) / j_max` (4 cases on arm64,
+    6 on x86-64):** when `a0` and `af` share a sign and `T*` is small compared to `|a0 + af| / j_max`,
+    subtracting `|a0 + af|` from `2 √q` in binary64 loses relative precision (up to `127 ulp` on the 20,000
+    random cases and `1.9e6 ulp` on the `Δv = −1e-6` boundary case at `a0 = af = −2`), while remaining within
+    **0.42 ulp** of `T* + (|a0| + |af|) / j_max`.

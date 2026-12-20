@@ -5,9 +5,11 @@
 //                              id position D v_max a_max j_max 0  (rest to rest, jerk-limited)
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
+//                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_peak p_end    (position)
 //                              id result duration a_peak v_end    (jerk)
+//                              id result duration a_end v_end     (brake, vstate)
 //
 // Ruckig is used as any user would: velocity control interface, one DoF, max_jerk left at its default
 // (infinity), which gives acceleration-limited profiles. For with_duration, t_f is the minimum_duration.
@@ -25,12 +27,32 @@ int main() {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream in(line);
         std::string id, kind;
-        double v0, vf, a_max, a_min, t_f;
-        in >> id >> kind >> v0 >> vf >> a_max >> a_min >> t_f;
+        in >> id >> kind;
 
         ruckig::Ruckig<1> otg;
         ruckig::InputParameter<1> input;
         ruckig::Trajectory<1> trajectory;
+        if (kind == "vstate") {
+            double v0, a0, vf, af, a_max, j_max;
+            in >> v0 >> a0 >> vf >> af >> a_max >> j_max;
+            input.control_interface = ruckig::ControlInterface::Velocity;
+            input.current_position = {0.0};
+            input.current_velocity = {v0};
+            input.current_acceleration = {a0};
+            input.target_velocity = {vf};
+            input.target_acceleration = {af};
+            input.max_velocity = {1e300};
+            input.max_acceleration = {a_max};
+            input.max_jerk = {j_max};
+            int result = static_cast<int>(otg.calculate(input, trajectory));
+            double duration = trajectory.get_duration();
+            std::array<double, 1> p_end, v_end, a_end;
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, a_end[0], v_end[0]);
+            continue;
+        }
+        double v0, vf, a_max, a_min, t_f;
+        in >> v0 >> vf >> a_max >> a_min >> t_f;
         if (kind == "brake") {
             input.control_interface = ruckig::ControlInterface::Velocity;
             input.current_position = {0.0};
