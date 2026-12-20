@@ -189,8 +189,8 @@ the optimal stop time matches Ruckig's on all 20,000 states.
 ### Blends through a corner
 
 [`lean/Trajectories/Blend.lean`](lean/Trajectories/Blend.lean): moving from `A` past a corner `B` to `C` at speed
-up to `v_max`, without touching `B`, under one of two constraints: a **blend radius** (never turn tighter than `R`)
-or a **turn rate** (the heading turns no faster than `ω`). The usual blend, one arc tangent to both lines, is
+up to `v_max`, without touching `B`, under a **turn rate** limit (the heading turns no faster than `ω`) or a
+**minimum turning radius** `R`. The usual blend, one arc tangent to both lines, is
 **not** the fastest. The fastest is **arc – straight – arc** at full speed:
 1. Turn by half the angle at the tightest radius allowed.
 2. Go straight, parallel to the chord.
@@ -212,6 +212,26 @@ only analysis it needs is the fundamental theorem of calculus. It also covers bl
 distance kept from `B`, and the gain over the tangent arc. With legs of different lengths the straight tilts: it
 is the outer tangent of the two turning circles, and the fastest time is `(ρ θ + ℓ) / v_max`, with `ℓ` the tangent's
 length.
+
+#### The blend zone, with acceleration limits
+
+The second scenario ([`spec/blend.md`](spec/blend.md)) is a **zone**: inside the circle of radius `r` around `B`
+the path can be anything, and outside it the path stays on the lines. The motion obeys the stricter of the two
+segments' limits, speed `|v| ≤ V` and acceleration `|a| ≤ A` as magnitudes in the plane, so a turn at full speed has
+radius at least `V²/A`. The turn-rate scenario gets the same acceleration limit. A direct numerical solution of the
+minimum-time problem ([`tools/blend_ocp.py`](tools/blend_ocp.py), CasADi and IPOPT) found:
+
+- **When the turn fits the zone** (`r ≥ (V²/A) tan(θ/2)`) and `θ < 120°`, full-speed arc – straight – arc, starting
+  the turn where the path enters the circle, is optimal:
+  `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in **velocity space**,
+  with `G(v) = q²(2 − q)² K̃(φ)`; [`tools/blend_calib.py`](tools/blend_calib.py) checks its inequality.
+- **Above 120° it isn't**, however large the zone: slowing a little in the middle of each arc saves up to 1.45% of
+  `V/A` (at 170°). The threshold is exact: on the full-speed circle in velocity space, the cost of slowing,
+  `δ(2 cos φ − 1)` per unit of turn, is negative past 60° from the bisector.
+- **When the zone is tight**, the motion must slow down. The obvious plan (brake, one arc at the speed that fits,
+  speed up) is up to 3.6% slower than the optimum, which carries more speed into the zone and brakes while it turns.
+
+The Lean proofs of these are in progress.
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
@@ -312,9 +332,10 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
 2. **Jerk limits:** the S-curve for velocity control ✅, the 7-phase S-curve rest to rest ✅; many axes and
    any start state next.
 3. **Braking:** from any state within the limits, a stop within a proved time ✅, and the time-optimal stop ✅.
-4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a blend radius or a turn rate:
+4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a turn rate or a minimum turning radius:
    arc – straight – arc is proved time-optimal ✅, also for legs of different lengths ✅, and for short legs
-   under a turn rate, the single arc at reduced speed ✅.
+   under a turn rate, the single arc at reduced speed ✅. In a blend zone of radius `r`, with acceleration limits:
+   the fastest blend when the turn fits and `θ < 120°` ⏳, bounds when the zone is tight ⏳.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust
