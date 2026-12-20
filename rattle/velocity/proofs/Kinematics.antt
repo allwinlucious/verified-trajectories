@@ -4,21 +4,29 @@ from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use finite_between, true_of_T
 from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
 from RattleFloats.Proofs.FloatOps use abs_val, add_val, mul_val, sub_val
+from RattleFloats.Proofs.Real use rat-mul, rat-sub, rat_mono, rat_pos, rat_reflects
+from RattleFloats.Rounds use real
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from Rattle.velocity.specs use
-    Between, Duration, Feasible, Inputs, Reaches, Tolerated, a_lo, braking_hi, padding,
-    t_hi, t_lo, v_max, v_min, v_tol, zero
+    Between, Duration, Feasible, Inputs, Optimal, Reaches, Tolerated, a_lo, a_star, braking_hi,
+    fast_time, padding, t_hi, t_lo, t_star, v_max, v_min, v_tol, zero
+from Rattle.velocity.specs.Motion use IsLeast
 from Rattle.velocity.crate.proofs.Arithmetic use
     Divisor, Quotient, Size, abs-add, abs-bounds, abs-limit, abs-size, abs-sub, carry,
-    quotient, quotient_error, quotient-nonneg, quotient-zero, range, round_bound
+    accurate, cancel_division, divisor-nonzero, quotient, quotient_error, quotient-nonneg,
+    quotient-zero, range, round_bound
+from Rattle.velocity.crate.proofs.Motion use fastest_isLeast
 from native.Rat use stable, total, ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
 from reals.Rational.Rat use
     abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, cond, false, not, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
@@ -189,6 +197,13 @@ Direction v0 vf a t =
 abbrev pub quotient_at : Float → Float → Float → Float
 quotient_at v0 vf b = F.div binary64 (F.sub binary64 vf v0) b
 
+chosen-star : (v0 vf hi lo : Float) → Chosen v0 vf hi lo (a_star v0 vf hi lo)
+chosen-star v0 vf hi lo = choose (F.lt vf v0)
+  where
+    choose : (b : Bool) → (T b × (cond b lo hi ≡ lo)) ⊎ (T (not b) × (cond b lo hi ≡ hi))
+    choose true = inl (tt, refl)
+    choose false = inr (tt, refl)
+
 pub chosen-side : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
     → Chosen v0 vf a_max a_min a → Between a_lo v_max a ⊎ Between v_min braking_hi a
 chosen-side v0 vf a_max a_min a h pick = elim pick [
@@ -201,6 +216,47 @@ pub fast-quotient : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
 fast-quotient v0 vf a_max a_min a h pick =
     quotient vf v0 a (velocity vf h.1) (velocity v0 h.0)
       (accel-divisor a (chosen-side v0 vf a_max a_min a h pick))
+
+star-equation : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → t_star v0 vf hi lo * val (a_star v0 vf hi lo) ≡ val vf - val v0
+star-equation v0 vf hi lo h =
+    let a = a_star v0 vf hi lo in
+    let side = chosen-side v0 vf hi lo a h (chosen-star v0 vf hi lo) in
+    cancel_division _ _ (divisor-nonzero a (accel-divisor a side))
+
+least-time : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → IsLeast (real v0) (real vf) (real hi) (real lo) (rat (t_star v0 vf hi lo))
+least-time v0 vf hi lo h =
+    let up = (positive_accel hi h.2).1 in
+    let down = (negative_accel lo h.3).2 in
+    let test = lt_iff vf v0 (velocity vf h.1).0 (velocity v0 h.0).0 in
+    let best = t_star v0 vf hi lo in
+    let end = star-equation v0 vf hi lo h in
+    fastest_isLeast (real v0) (real vf) (real hi) (real lo)
+      (rat_pos (val hi) (λ bad. lin (up & bad) (reify atom) unfold follows in tt))
+      (λ bad. lin (down & rat_reflects 𝟘 (val lo) bad) (reify atom) unfold follows in tt)
+      (rat best)
+      (elim (chosen-star v0 vf hi lo) [
+        | inl (fall, e) ↦ inr (rat_mono _ _ (total _ _ (test.0 fall)),
+            sym (rat-mul best (val lo)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym e) ∙ end)
+              ∙ rat-sub (val vf) (val v0))
+        | inr (rise, e) ↦
+          let order = stable (val v0) (val vf)
+                (λ bad. compare_contradiction (F.lt vf v0) rise (test.1 bad)) in
+          inl (rat_mono _ _ order,
+            sym (rat-mul best (val hi)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym e) ∙ end)
+              ∙ rat-sub (val vf) (val v0))
+      ])
+
+pub fast-optimal : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → T (F.fits binary64 v0) → T (F.fits binary64 vf)
+    → Optimal v0 vf hi lo (fast_time v0 vf hi lo)
+fast-optimal v0 vf hi lo h f0 ff =
+    let least = least-time v0 vf hi lo h in
+    let a = a_star v0 vf hi lo in
+    let cert = fast-quotient v0 vf hi lo a h (chosen-star v0 vf hi lo) in
+    (refl, accurate vf v0 a (velocity vf h.1).0 (velocity v0 h.0).0 ff f0 cert
+      (rat_reflects 𝟘 _ least.0.1.0), least)
 
 pub fast-finite : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
     → Chosen v0 vf a_max a_min a → IsFinite a × IsFinite (quotient_at v0 vf a)
@@ -351,10 +407,53 @@ requested-reaches t v0 vf a_max a_min h duration =
     endpoint v0 vf (quotient_at v0 vf t) t (velocity v0 h.0) (velocity vf h.1)
       result.rounded.0 (time-divisor t duration).0 result.balanced
 
-pub requested-feasible : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
-    → Feasible t v0 vf a_max a_min
+-- Leave most of the 4e-13 inner padding for rounding the requested acceleration.
+abbrev slack : ℚ
+slack = 1 // 100000000000000
+
+abbrev pub Enough : Float → Float → Float → Float → Float → Type 0
+Enough t v0 vf hi lo =
+    let ideal = (val vf - val v0) / val t in
+    (val lo + slack * val lo ≤ ideal) × (ideal ≤ val hi + slack * val hi)
+
+pub requested-agrees : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo → Duration t
+    → T (F.le (fast_time v0 vf hi lo) t) → Enough t v0 vf hi lo
+requested-agrees t v0 vf hi lo h duration later =
+    let a = a_star v0 vf hi lo in
+    let best = t_star v0 vf hi lo in
+    let pick = chosen-star v0 vf hi lo in
+    let cert = fast-quotient v0 vf hi lo a h pick in
+    let ht = bounded t t_lo t_hi tt tt duration in
+    let positive : 𝟘 < val t = λ bad. lin (ht.1 & tlo-val & bad) (reify atom) unfold follows in tt in
+    let time = val (fast_time v0 vf hi lo) in
+    let after = (le_iff _ t cert.rounded.0 ht.0).0 later in
+    let nonneg = rat_reflects 𝟘 best (least-time v0 vf hi lo h).0.1.0 in
+    let long : best ≤ val t + slack * val t =
+      lin ((abs-bounds (time - best)).1 & cert.close & O.abs_of_nonneg ℚ_algebra best nonneg
+          & after & ht.1 & tlo-val) (reify atom) unfold follows in tt in
+    let down : val lo ≤ 𝟘 = lin (negative_accel lo h.3).2 (reify atom) unfold follows in tt in
+    let up : 𝟘 ≤ val hi = lin (positive_accel hi h.2).1 (reify atom) unfold follows in tt in
+    let limits : (val lo ≤ val a) × (val a ≤ val hi) = elim pick [
+      | inl (_, e) ↦ lin (ap val e & down & up) (reify atom) unfold follows in tt
+      | inr (_, e) ↦ lin (ap val e & down & up) (reify atom) unfold follows in tt
+    ] in
+    let end = star-equation v0 vf hi lo h in
+    let exact = cancel_division (val vf - val v0) (val t) (divisor-nonzero t (time-divisor t duration)) in
+    (O.mul_cancel ℚ_algebra _ _ (val t) positive
+       (lin (down ✕ long & limits.0 ✕ nonneg & end & exact) (reify atom) unfold follows in tt),
+     O.mul_cancel ℚ_algebra _ _ (val t) positive
+       (lin (up ✕ long & limits.1 ✕ nonneg & end & exact) (reify atom) unfold follows in tt))
+
+pub requested-feasible : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → Feasible t v0 vf hi lo → Enough t v0 vf hi lo
+requested-feasible t v0 vf hi lo h feasible =
+    (lin (feasible.0 & (negative_accel lo h.3).2) (reify atom) unfold follows in tt,
+      lin (feasible.1 & (positive_accel hi h.2).1) (reify atom) unfold follows in tt)
+
+pub requested-admitted : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
+    → Enough t v0 vf a_max a_min
     → T (F.le (padded a_min) (quotient_at v0 vf t)) × T (F.le (quotient_at v0 vf t) (padded a_max))
-requested-feasible t v0 vf a_max a_min h duration feasible =
+requested-admitted t v0 vf a_max a_min h duration feasible =
     let ideal = (val vf - val v0) / val t in
     let q = quotient_at v0 vf t in
     let cert = requested-quotient t v0 vf a_max a_min h duration in

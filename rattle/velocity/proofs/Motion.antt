@@ -1,0 +1,46 @@
+from Rattle.velocity.specs.Motion use IsLeast, Reaches
+from RattleFloats.Proofs.Real use total, ≤_refl, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use mul_cancel
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+mod _ (v0 vf hi lo : ℝ) (up : 𝟘 < hi) (down : lo < 𝟘) where
+  pub reaches_aStar : (a best : ℝ) → lo ≤ a → a ≤ hi → 𝟘 ≤ best → best * a ≡ vf - v0
+      → Reaches v0 vf hi lo best (λ t. v0 + a * t)
+  reaches_aStar a best lower upper time end =
+      (time, to_≡ (lin (≤_refl v0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ end) (reify atom) unfold follows in tt),
+        λ s r _ order _.
+          (lin (lower ✕ order) (reify atom) unfold follows in tt,
+            lin (upper ✕ order) (reify atom) unfold follows in tt))
+
+  -- The product equation states the exact quotient without a partial real division.
+  pub fastest_isLeast : (best : ℝ)
+      → ((v0 ≤ vf) × (best * hi ≡ vf - v0)) ⊎ ((vf ≤ v0) × (best * lo ≡ vf - v0))
+      → IsLeast v0 vf hi lo best
+  fastest_isLeast best direction =
+      let limits : lo ≤ hi = lin (total _ _ down & total _ _ up) (reify atom) unfold follows in tt in
+      let brake : 𝟘 < neg lo = λ bad. down (lin bad (reify atom) unfold follows in tt) in
+      let tStar_le : (t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t =
+        λ t v h.
+          let bounds = h.3 𝟘 t (≤_refl 𝟘) h.0 (≤_refl t) in
+          elim direction [
+            | inl (_, end) ↦ mul_cancel ℝ_algebra best t hi up
+                (lin (bounds.1 & of_≡ h.1 & of_≡ h.2 & of_≡ end) (reify atom) unfold follows in tt)
+            | inr (_, end) ↦ mul_cancel ℝ_algebra best t (neg lo) brake
+                (lin (bounds.0 & of_≡ h.1 & of_≡ h.2 & of_≡ end) (reify atom) unfold follows in tt)
+          ] in
+      (elim direction [
+        | inl (rise, end) ↦
+          let time = mul_cancel ℝ_algebra 𝟘 best hi up
+                (lin (rise & of_≡ end) (reify atom) unfold follows in tt) in
+          (λ t. v0 + hi * t, reaches_aStar hi best limits (≤_refl hi) time end)
+        | inr (fall, end) ↦
+          let time = mul_cancel ℝ_algebra 𝟘 best (neg lo) brake
+                (lin (fall & of_≡ end) (reify atom) unfold follows in tt) in
+          (λ t. v0 + lo * t, reaches_aStar lo best (≤_refl lo) limits time end)
+      ], tStar_le)
