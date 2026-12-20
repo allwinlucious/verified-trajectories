@@ -29,7 +29,7 @@ code is planned).
 | P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | P5 | Braking from any state, jerk limit | ✅ | ✅ | ✅ Phase 1 | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | 🟡 P6a, P6b | 🟡 `VelocityState1D`, `PositionState1D` | ⬜ | 🟡 P6a: within 1.82 ulp; P6b: no unexpected differences |
+| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | 🟡 P6a, P6b, P6c | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D` | ⬜ | 🟡 P6a: within 1.82 ulp; P6b, P6c: no unexpected differences |
 | P7 | **Many DoF, time-synchronized:** any number of axes, each with its own limits, from arbitrary states, finishing together | ⬜ | 🟡 rest to rest proved (`Sync`, `BrakeN`) | ⬜ | ⬜ |
 | P8 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
