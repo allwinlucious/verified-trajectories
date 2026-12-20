@@ -218,12 +218,23 @@ stays proved, but it is not one of the two scenarios.
     reverse the sideways velocity under the jerk limit).
   - `jerkRate_lower`, `jerkRate_lower2`, `jerkRate_bracket`: the same for the turn-rate scenario, via a bridge
     from the Cartesian model with a heading to the speed-and-heading model, plus `θ/ω ≤ T`.
+- Proved in Lean, the upper bound with the jerk limit, [`Trajectories.BlendJerkUpper`](../lean/Trajectories/BlendJerkUpper.lean):
+  - `jerkZone_upper`: a blend that never slows down is feasible. It runs at speed `V` throughout, and in each
+    half-turn its turn rate rises linearly from 0 to `A/V` at slope `k = √((J/V)² − (A/V)⁴)`, holds, and falls back,
+    so `|a| ≤ A` and `|j| = V√(w'² + w⁴) ≤ J`. Hypotheses: `J > A²/V`, the half-turn reaches the cap
+    (`(A/V)·τ ≤ θ/2`, `τ = (A/V)/k`), and the zone has room, `V·(θ/(2A/V) + τ) < r cos(θ/2)`.
+  - `jerkZone_bracket2`: the least time lies in `[zoneTime, zoneTime + E]`, and the upper end is attained.
+  - `jerk_gap_le`: `E ≤ τ(1 − cos(θ/2))`; for `J ≥ 2A²/V` that is at most `(2A/J)(1 − cos(θ/2))`.
+  - `jerkRate_upper`, `jerkRate_bracket2`: the same for the turn-rate scenario, with `ρ = max(V/ω, V²/A)`.
 - Independent attempt ([`docs/blend-astra.md`](../docs/blend-astra.md)): exact jerk-limited optima for a family with
   matched legs, proved slowdown before a tight zone, jerk-limited constructions (upper bounds), and `T ≥ θ/ω` for every
   turn-rate trip, stops included.
 - Numerically ([`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py)): with the jerk limit, the optimum in a big zone
   still runs at full speed, and it is slower than `zoneTime` by about `0.1–0.3 · A/J` (at 60°–90°), so the proved
-  lower bound is tight as `J → ∞`.
+  lower bound is tight as `J → ∞`. The full-speed construction with the turn rate raised as fast as the jerk limit
+  allows (`V√(w'² + w⁴) = J`, [`tools/blend_plots.py`](../tools/blend_plots.py)) matches the numerical optimum to
+  within the solver's discretization error at every `J` tried, so it is very likely the exact optimum. The linear
+  ramps of `jerkZone_upper` cost about 3 % more extra time.
 - Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
-- Open: the jerk-limited optimum in both scenarios (the real problem); the exact optimum for tight zones; a proof of
-  the catenary blend's optimality. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.
+- Open: a proof that the full-speed construction is the exact jerk-limited optimum (the real problem; proved to within
+  `τ(1 − cos(θ/2))`); the exact optimum for tight zones; a proof of the catenary blend's optimality above 120°. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.
