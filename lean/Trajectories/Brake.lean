@@ -4,6 +4,7 @@ Braking one axis within velocity, acceleration, and jerk limits (ROADMAP 3.1/3.2
 First ramp the initial acceleration to zero. Then use a signed S-curve to bring
 the remaining velocity to zero. The initial state condition bounds the velocity
 excursion during the ramp, and the S-curve only decreases the remaining speed.
+The least stopping time is attained by one of the acceleration envelopes.
 -/
 import Trajectories.Jerk1D
 
@@ -17,7 +18,7 @@ def Stops (v0 a0 vMax aMax j T : ℝ) (a : ℝ → ℝ) : Prop :=
     (∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ j * |s - r|) ∧
     (∀ t ∈ Icc 0 T, |v0 + ∫ s in (0)..t, a s| ≤ vMax) ∧ v0 + ∫ s in (0)..T, a s = 0
 
-variable {v0 a0 vMax aMax j : ℝ}
+variable {v0 a0 vMax aMax j T : ℝ} {a : ℝ → ℝ}
 
 /-- Every state satisfying the initial limits and velocity headroom condition admits a stop
 within `vMax / aMax + 2 * aMax / j`. -/
@@ -204,5 +205,275 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
       T ≤ aMax / j + (vMax / aMax + aMax / j) :=
         add_le_add ht1bound (hT2bound.trans (add_le_add hdvbound le_rfl))
       _ = vMax / aMax + 2 * aMax / j := by ring
+
+/-! ### The time-optimal stop -/
+
+/-- The upper envelope for the acceleration of a stop. -/
+noncomputable def G (a0 aMax j T s : ℝ) : ℝ :=
+  min aMax (min (a0 + j * s) (j * (T - s)))
+
+/-- The lower envelope for the acceleration of a stop. -/
+noncomputable def H (a0 aMax j T s : ℝ) : ℝ :=
+  max (-aMax) (max (a0 - j * s) (-(j * (T - s))))
+
+/-- The durations the envelopes allow. -/
+def Allowed (v0 a0 aMax j T : ℝ) : Prop :=
+  |a0| / j ≤ T ∧ (∫ s in (0)..T, H a0 aMax j T s) ≤ -v0 ∧
+    -v0 ≤ ∫ s in (0)..T, G a0 aMax j T s
+
+private theorem continuous_G : Continuous fun p : ℝ × ℝ => G a0 aMax j p.1 p.2 := by
+  unfold G
+  fun_prop
+
+private theorem continuous_H : Continuous fun p : ℝ × ℝ => H a0 aMax j p.1 p.2 := by
+  unfold H
+  fun_prop
+
+/-- Every stop's duration is allowed. -/
+theorem Stops.allowed (hj : 0 < j) (h : Stops v0 a0 vMax aMax j T a) :
+    Allowed v0 a0 aMax j T := by
+  obtain ⟨hT, h0, hend, hbound, hlip, -, harea⟩ := h
+  have zero_mem : (0 : ℝ) ∈ Icc 0 T := ⟨le_rfl, hT⟩
+  have end_mem : T ∈ Icc 0 T := ⟨hT, le_rfl⟩
+  have hduration := hlip 0 zero_mem T end_mem
+  rw [h0, hend, zero_sub, abs_neg, sub_zero, abs_of_nonneg hT] at hduration
+  have hbetween (s : ℝ) (hs : s ∈ Icc 0 T) :
+      H a0 aMax j T s ≤ a s ∧ a s ≤ G a0 aMax j T s := by
+    have hstart := hlip 0 zero_mem s hs
+    have hfinish := hlip T end_mem s hs
+    rw [h0, sub_zero, abs_of_nonneg hs.1, abs_le] at hstart
+    rw [hend, sub_zero, abs_sub_comm s T, abs_of_nonneg (sub_nonneg.mpr hs.2), abs_le] at hfinish
+    obtain ⟨hlo, hhi⟩ := abs_le.mp (hbound s hs)
+    exact ⟨max_le hlo (max_le (by linarith [hstart.1]) hfinish.1),
+      le_min hhi (le_min (by linarith [hstart.2]) hfinish.2)⟩
+  have hc : ContinuousOn a (Icc 0 T) := by
+    have hl : LipschitzOnWith ⟨j, hj.le⟩ a (Icc 0 T) :=
+      LipschitzOnWith.of_dist_le_mul fun s hs r hr => by
+        simp only [Real.dist_eq]
+        exact hlip r hr s hs
+    exact hl.continuousOn
+  have hi : IntervalIntegrable a volume 0 T := by
+    rw [← uIcc_of_le hT] at hc
+    exact hc.intervalIntegrable
+  have htotal : (∫ s in (0)..T, a s) = -v0 := by linarith
+  refine ⟨(div_le_iff₀ hj).2 (by simpa only [mul_comm] using hduration), ?_, ?_⟩ <;>
+    rw [← htotal]
+  · exact integral_mono_on hT
+      ((continuous_H.comp (continuous_const.prodMk continuous_id)).intervalIntegrable 0 T)
+      hi (fun s hs => (hbetween s hs).1)
+  · exact integral_mono_on hT hi
+      ((continuous_G.comp (continuous_const.prodMk continuous_id)).intervalIntegrable 0 T)
+      (fun s hs => (hbetween s hs).2)
+
+private theorem continuous_integral_H :
+    Continuous fun T : ℝ => ∫ s in (0)..T, H a0 aMax j T s :=
+  continuous_parametric_intervalIntegral_of_continuous continuous_H continuous_id
+
+private theorem continuous_integral_G :
+    Continuous fun T : ℝ => ∫ s in (0)..T, G a0 aMax j T s :=
+  continuous_parametric_intervalIntegral_of_continuous continuous_G continuous_id
+
+private theorem isClosed_allowed : IsClosed {T : ℝ | Allowed v0 a0 aMax j T} := by
+  change IsClosed (Ici (|a0| / j) ∩
+    ({T | (∫ s in (0)..T, H a0 aMax j T s) ≤ -v0} ∩
+      {T | -v0 ≤ ∫ s in (0)..T, G a0 aMax j T s}))
+  exact isClosed_Ici.inter ((isClosed_le continuous_integral_H continuous_const).inter
+    (isClosed_le continuous_const continuous_integral_G))
+
+private theorem envelopes_eq_of_min_duration (hj : 0 < j) (ha0 : |a0| ≤ aMax)
+    (hT : T = |a0| / j) {s : ℝ} (hs : s ∈ Icc 0 T) :
+    H a0 aMax j T s = G a0 aMax j T s := by
+  have hjT : j * T = |a0| := by rw [hT, mul_div_cancel₀ _ hj.ne']
+  have hjs := mul_nonneg hj.le hs.1
+  have hjTs := mul_nonneg hj.le (sub_nonneg.mpr hs.2)
+  rcases le_total 0 a0 with hsign | hsign
+  · rw [abs_of_nonneg hsign] at hjT ha0
+    have heq : a0 - j * s = j * (T - s) := by linarith only [hjT]
+    rw [H, G, heq, max_eq_left (show -(j * (T - s)) ≤ j * (T - s) by linarith),
+      max_eq_right (show -aMax ≤ j * (T - s) by linarith),
+      min_eq_right (show j * (T - s) ≤ a0 + j * s by linarith),
+      min_eq_right (show j * (T - s) ≤ aMax by linarith)]
+  · rw [abs_of_nonpos hsign] at hjT ha0
+    have heq : a0 + j * s = -(j * (T - s)) := by linarith only [hjT]
+    rw [H, G, heq, max_eq_right (show a0 - j * s ≤ -(j * (T - s)) by linarith),
+      max_eq_right (show -aMax ≤ -(j * (T - s)) by linarith),
+      min_eq_left (show -(j * (T - s)) ≤ j * (T - s) by linarith),
+      min_eq_right (show -(j * (T - s)) ≤ aMax by linarith)]
+
+private theorem eq_of_isLeast_allowed (hj : 0 < j) (ha0 : |a0| ≤ aMax)
+    (h : IsLeast {T | Allowed v0 a0 aMax j T} T) :
+    (∫ s in (0)..T, H a0 aMax j T s) = -v0 ∨
+      -v0 = ∫ s in (0)..T, G a0 aMax j T s := by
+  obtain ⟨hduration, hlo, hhi⟩ := h.1
+  rcases hduration.eq_or_lt with heq | hlt
+  · have hT : 0 ≤ T := (div_nonneg (abs_nonneg _) hj.le).trans hduration
+    have hint : (∫ s in (0)..T, H a0 aMax j T s) = ∫ s in (0)..T, G a0 aMax j T s := by
+      apply integral_congr
+      rw [uIcc_of_le hT]
+      exact fun _ hs => envelopes_eq_of_min_duration hj ha0 heq.symm hs
+    exact Or.inl (hlo.antisymm (hhi.trans_eq hint.symm))
+  · rcases hlo.eq_or_lt with hlo | hlo
+    · exact Or.inl hlo
+    rcases hhi.eq_or_lt with hhi | hhi
+    · exact Or.inr hhi
+    exfalso
+    let S := Ioi (|a0| / j) ∩
+      ({t | (∫ s in (0)..t, H a0 aMax j t s) < -v0} ∩
+        {t | -v0 < ∫ s in (0)..t, G a0 aMax j t s})
+    have hopen : IsOpen S := isOpen_Ioi.inter
+      ((isOpen_lt continuous_integral_H continuous_const).inter
+        (isOpen_lt continuous_const continuous_integral_G))
+    obtain ⟨ε, hε, hball⟩ := Metric.isOpen_iff.mp hopen T ⟨hlt, hlo, hhi⟩
+    have hmem : T - ε / 2 ∈ S := hball (by
+      rw [Metric.mem_ball, Real.dist_eq, show T - ε / 2 - T = -(ε / 2) by ring,
+        abs_neg, abs_of_nonneg (by positivity)]
+      linarith)
+    exact (not_le_of_gt (show T - ε / 2 < T by linarith))
+      (h.2 (show Allowed v0 a0 aMax j (T - ε / 2) from ⟨hmem.1.le, hmem.2.1.le, hmem.2.2.le⟩))
+
+private theorem stops_H (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|))
+    (hduration : |a0| / j ≤ T) (harea : (∫ s in (0)..T, H a0 aMax j T s) = -v0) :
+    Stops v0 a0 vMax aMax j T (H a0 aMax j T) := by
+  have hT : 0 ≤ T := (div_nonneg (abs_nonneg _) hj.le).trans hduration
+  have haT : |a0| ≤ j * T := by simpa only [mul_comm] using (div_le_iff₀ hj).1 hduration
+  have h0 : H a0 aMax j T 0 = a0 := by
+    rw [H, mul_zero, sub_zero, sub_zero, max_eq_left (abs_le.mp haT).1,
+      max_eq_right (abs_le.mp ha0).1]
+  have hend : H a0 aMax j T T = 0 := by
+    rw [H, sub_self, mul_zero, neg_zero, max_eq_right (sub_nonpos.mpr (abs_le.mp haT).2),
+      max_eq_right (neg_nonpos.mpr ha.le)]
+  have hlip (r s : ℝ) : |H a0 aMax j T s - H a0 aMax j T r| ≤ j * |s - r| := by
+    unfold H
+    refine (abs_max_sub_max_le_max _ _ _ _).trans (max_le ?_ ?_)
+    · simp [mul_nonneg hj.le (abs_nonneg (s - r))]
+    refine (abs_max_sub_max_le_max _ _ _ _).trans (max_le ?_ ?_)
+    · rw [show (a0 - j * s) - (a0 - j * r) = -(j * (s - r)) by ring,
+        abs_neg, abs_mul, abs_of_pos hj]
+    · rw [show -(j * (T - s)) - -(j * (T - r)) = j * (s - r) by ring, abs_mul,
+        abs_of_pos hj]
+  have hc : Continuous (H a0 aMax j T) :=
+    continuous_H.comp (continuous_const.prodMk continuous_id)
+  let t0 := max a0 0 / j
+  have ht0 : 0 ≤ t0 := div_nonneg (le_max_right _ _) hj.le
+  have ht0T : t0 ≤ T :=
+    (div_le_div_of_nonneg_right (max_le (le_abs_self _) (abs_nonneg _)) hj.le).trans hduration
+  have hjt0 : j * t0 = max a0 0 := mul_div_cancel₀ _ hj.ne'
+  -- The lower envelope follows the initial ramp while it is positive.
+  have hfirst (hpos : 0 ≤ a0) (s : ℝ) (hs : s ∈ Icc 0 t0) :
+      H a0 aMax j T s = j * (t0 - s) := by
+    have hlinear : a0 - j * s = j * (t0 - s) := by
+      rw [max_eq_left hpos] at hjt0
+      linarith only [hjt0]
+    have hnonneg : 0 ≤ j * (t0 - s) := mul_nonneg hj.le (sub_nonneg.mpr hs.2)
+    have htail : 0 ≤ j * (T - s) := mul_nonneg hj.le (sub_nonneg.mpr (hs.2.trans ht0T))
+    rw [H, hlinear, max_eq_left (show -(j * (T - s)) ≤ j * (t0 - s) by linarith),
+      max_eq_right (show -aMax ≤ j * (t0 - s) by linarith)]
+  have hsecond (s : ℝ) (hs : s ∈ Icc t0 T) : H a0 aMax j T s ≤ 0 := by
+    have h := mul_le_mul_of_nonneg_left hs.1 hj.le
+    rw [hjt0] at h
+    exact max_le (by linarith) (max_le (sub_nonpos.mpr ((le_max_left _ _).trans h))
+      (neg_nonpos.mpr (mul_nonneg hj.le (sub_nonneg.mpr hs.2))))
+  let v (t : ℝ) := v0 + ∫ s in (0)..t, H a0 aMax j T s
+  have hdiff (r s : ℝ) : v s = v r + ∫ x in r..s, H a0 aMax j T x := by
+    dsimp [v]
+    rw [add_assoc, integral_add_adjacent_intervals (hc.intervalIntegrable 0 r) (hc.intervalIntegrable r s)]
+  have hvzero : v 0 = v0 := by simp [v]
+  have hvend : v T = 0 := by simp [v, harea]
+  have hmono : MonotoneOn v (Icc 0 t0) := by
+    intro r hr s hs hrs
+    by_cases hpos : 0 ≤ a0
+    · rw [hdiff r s]
+      apply le_add_of_nonneg_right
+      exact integral_nonneg hrs (fun x hx => by
+        rw [hfirst hpos x ⟨hr.1.trans hx.1, hx.2.trans hs.2⟩]
+        exact mul_nonneg hj.le (sub_nonneg.mpr (hx.2.trans hs.2)))
+    · have ht : t0 = 0 := by simp [t0, max_eq_right (le_of_not_ge hpos)]
+      have hsr : s ≤ r := (hs.2.trans_eq ht).trans hr.1
+      exact le_of_eq (congrArg v (hrs.antisymm hsr))
+  have hanti : AntitoneOn v (Icc t0 T) := by
+    intro r hr s hs hrs
+    have hnonpos : (∫ x in r..s, H a0 aMax j T x) ≤ 0 := by
+      simpa only [intervalIntegral.integral_zero] using integral_mono_on hrs (hc.intervalIntegrable r s)
+        (continuous_const.intervalIntegrable r s : IntervalIntegrable (fun _ : ℝ => (0 : ℝ)) volume r s)
+        (fun x hx => hsecond x ⟨hr.1.trans hx.1, hx.2.trans hs.2⟩)
+    rw [hdiff r s]
+    exact add_le_of_nonpos_right hnonpos
+  have hpeak : v t0 ≤ vMax := by
+    by_cases hpos : 0 ≤ a0
+    · have harea0 : (∫ s in (0)..t0, H a0 aMax j T s) = a0 ^ 2 / (2 * j) := by
+        calc
+          (∫ s in (0)..t0, H a0 aMax j T s) = ∫ s in (0)..t0, j * (t0 - s) := by
+            apply integral_congr
+            rw [uIcc_of_le ht0]
+            exact hfirst hpos
+          _ = a0 ^ 2 / (2 * j) := by
+            rw [Position1D.integral_mul_sub, sub_zero, sub_self]
+            simp only [zero_pow (by decide : 2 ≠ 0), sub_zero, t0, max_eq_left hpos]
+            field_simp [hj.ne']
+      have hroom : a0 ^ 2 / (2 * j) ≤ vMax - |v0| := (div_le_iff₀ (by positivity)).2
+        (by simpa only [mul_comm] using hstate)
+      dsimp [v]
+      rw [harea0]
+      linarith [le_abs_self v0]
+    · have ht : t0 = 0 := by simp [t0, max_eq_right (le_of_not_ge hpos)]
+      rw [ht, hvzero]
+      exact (abs_le.mp hv0).2
+  refine ⟨hT, h0, hend, ?_, fun r _ s _ => hlip r s, ?_, hvend⟩
+  · intro s hs
+    apply abs_le.mpr
+    refine ⟨le_max_left _ _, max_le (by linarith) (max_le ?_ ?_)⟩
+    · linarith [(abs_le.mp ha0).2, mul_nonneg hj.le hs.1]
+    · linarith [mul_nonneg hj.le (sub_nonneg.mpr hs.2)]
+  · intro t ht
+    apply abs_le.mpr
+    rcases le_total t t0 with htfirst | htsecond
+    · have hlo := hmono ⟨le_rfl, ht0⟩ ⟨ht.1, htfirst⟩ ht.1
+      rw [hvzero] at hlo
+      exact ⟨(abs_le.mp hv0).1.trans hlo, (hmono ⟨ht.1, htfirst⟩ ⟨ht0, le_rfl⟩ htfirst).trans hpeak⟩
+    · have hlo := hanti ⟨htsecond, ht.2⟩ ⟨ht0T, le_rfl⟩ ht.2
+      rw [hvend] at hlo
+      have hv : 0 ≤ vMax := (abs_nonneg v0).trans hv0
+      exact ⟨(neg_nonpos.mpr hv).trans hlo,
+        (hanti ⟨le_rfl, ht0T⟩ ⟨htsecond, ht.2⟩ htsecond).trans hpeak⟩
+
+private theorem Stops.neg (h : Stops v0 a0 vMax aMax j T a) :
+    Stops (-v0) (-a0) vMax aMax j T (fun s => -a s) := by
+  obtain ⟨hT, h0, hend, hbound, hlip, hvel, harea⟩ := h
+  refine ⟨hT, by simp only [h0], by simp only [hend, neg_zero], ?_, ?_, ?_, ?_⟩
+  · simpa only [abs_neg] using hbound
+  · simpa only [neg_sub_neg, abs_sub_comm] using hlip
+  · simpa only [intervalIntegral.integral_neg, ← neg_add, abs_neg] using hvel
+  · simp only [intervalIntegral.integral_neg, ← neg_add, harea, neg_zero]
+
+private theorem G_eq_neg_H : G a0 aMax j T = fun s => -H (-a0) aMax j T s := by
+  funext s
+  simp only [G, H, ← min_neg_neg, neg_neg, neg_sub, sub_neg_eq_add, add_comm]
+
+/-- **The optimal stop.** Under the hypotheses of `exists_stop`, the least stopping time
+exists and is the least allowed duration. -/
+theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
+      IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
+  obtain ⟨T, a, hstop, -⟩ := exists_stop hv ha hj hv0 ha0 hstate
+  let S := {T | Allowed v0 a0 aMax j T}
+  have hne : S.Nonempty := ⟨T, hstop.allowed hj⟩
+  have hbdd : BddBelow S := ⟨|a0| / j, fun _ (ht : Allowed v0 a0 aMax j _) => ht.1⟩
+  have hleast : IsLeast S (sInf S) := isClosed_allowed.isLeast_csInf hne hbdd
+  refine ⟨sInf S, ⟨?_, ?_⟩, hleast⟩
+  · have hduration : |a0| / j ≤ sInf S := hleast.1.1
+    rcases eq_of_isLeast_allowed hj ha0 hleast with hH | hG
+    · exact ⟨_, stops_H ha hj hv0 ha0 hstate hduration hH⟩
+    · have harea : (∫ s in (0)..sInf S, H (-a0) aMax j (sInf S) s) = -(-v0) := by
+        rw [G_eq_neg_H, intervalIntegral.integral_neg] at hG
+        linarith
+      have hmirror := stops_H ha hj (by simpa only [abs_neg] using hv0)
+        (by simpa only [abs_neg] using ha0) (by simpa only [neg_sq, abs_neg] using hstate)
+        (by simpa only [abs_neg] using hduration) harea
+      exact ⟨G a0 aMax j (sInf S), by
+        simpa only [G_eq_neg_H, neg_neg] using hmirror.neg⟩
+  · rintro t ⟨b, hb⟩
+    exact hleast.2 (hb.allowed hj)
 
 end Trajectories.Brake

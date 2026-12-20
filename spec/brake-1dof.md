@@ -41,7 +41,8 @@ end values `a(0) = a0` and `a(T) = 0` force
     H_T(s) = max(−a_max, a0 − j s, −j (T − s))  ≤  a(s)  ≤  G_T(s) = min(a_max, a0 + j s, j (T − s))
 
 So a stop of duration `T` needs `T ≥ |a0| / j` and `∫ H_T ≤ −v0 ≤ ∫ G_T`. **The optimal stop time `T_opt` is the
-least such `T`, and the stop that achieves it is an envelope itself.** At `T_opt` one of the two inequalities is
+least such `T`, and the stop that achieves it is an envelope itself.** Proved in Lean: `Brake.Stops.allowed` and
+`Brake.optimal_stop`. At `T_opt` one of the two inequalities is
 an equality. Its envelope keeps the velocity within `±v_max` because the state is within the limits: the velocity
 rises by at most `a0²/2j` first, then moves monotonically to 0.
 
