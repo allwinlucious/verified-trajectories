@@ -33,6 +33,22 @@ Items 1 to 3 over the reals are proved in Lean: `Trajectories.Brake.exists_stop`
 [`Brake.lean`](../lean/Trajectories/Brake.lean). The proof constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then
 the jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
 
+## The time-optimal stop (ROADMAP 3.1)
+
+From `(v0, a0)`, every stop of duration `T` has its acceleration between two envelopes. The jerk limit and the two
+end values `a(0) = a0` and `a(T) = 0` force
+
+    H_T(s) = max(−a_max, a0 − j s, −j (T − s))  ≤  a(s)  ≤  G_T(s) = min(a_max, a0 + j s, j (T − s))
+
+So a stop of duration `T` needs `T ≥ |a0| / j` and `∫ H_T ≤ −v0 ≤ ∫ G_T`. **The optimal stop time `T_opt` is the
+least such `T`, and the stop that achieves it is an envelope itself.** At `T_opt` one of the two inequalities is
+an equality. Its envelope keeps the velocity within `±v_max` because the state is within the limits: the velocity
+rises by at most `a0²/2j` first, then moves monotonically to 0.
+
+[`tests/stop_opt.py`](../tests/stop_opt.py) finds `T_opt` numerically: exact integrals of the piecewise-linear
+envelopes, then bisection. It matches Ruckig's time-optimal stop on all 20,000 states, to a relative `1.8e-9`,
+which is the bisection's tolerance.
+
 ## Checked by tests
 
 [`tests/brake.py`](../tests/brake.py) draws 20,000 random states within the limits and runs Ruckig's
