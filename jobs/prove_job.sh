@@ -17,10 +17,15 @@ fetch() { if command -v curl >/dev/null; then curl -sSfL -o "$1" "$2"; else pyth
 echo "== toolchain"
 fetch "$W/bin/micromamba" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64
 chmod +x "$W/bin/micromamba"
-MAMBA_ROOT_PREFIX=$W/mamba "$W/bin/micromamba" create -y -q -p "$W/env" -c conda-forge gcc gxx coreutils git make curl
+MAMBA_ROOT_PREFIX=$W/mamba "$W/bin/micromamba" create -y -q -p "$W/env" -c conda-forge gcc gxx binutils coreutils git make curl
 ln -sf "$W/env/bin/gcc" "$W/bin/cc"
+# conda-forge names its binutils x86_64-conda-linux-gnu-ar and so on; Bazel's C toolchain looks for `ar`, `ld`, ...
+for t in "$W"/env/bin/x86_64-conda-linux-gnu-*; do
+  n=${t##*/x86_64-conda-linux-gnu-}; [ -e "$W/env/bin/$n" ] || ln -sf "$t" "$W/bin/$n"
+done
 printf '#!/bin/sh\necho %s\n' "$CORES" > "$W/bin/nproc"; chmod +x "$W/bin/nproc"
 export PATH=$W/bin:$W/env/bin:$PATH
+command -v cc ar ld
 fetch "$W/bin/bazel" "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK/bazelisk-linux-amd64"
 chmod +x "$W/bin/bazel"
 
