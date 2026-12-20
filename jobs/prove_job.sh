@@ -44,13 +44,16 @@ grep -n 'path =' MODULE.bazel
 
 echo "== build and prove $(date -u)"
 set +e
-bazel build --jobs="$CORES" --local_resources=cpu="$CORES" //... 2>&1
+# Fixed heap and resources: in some containers (RWTH) the JVM and Bazel see the host's 64 cores and ~750 GB and
+# size themselves to it, and the container's memory limit then kills the build (exit 137).
+bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} build --jobs="$CORES" --local_resources=cpu="$CORES" \
+  --local_resources=memory="${BAZEL_MEM_MB:-12000}" //... 2>&1
 status=$?
 set -e
 echo "== bazel exit $status $(date -u)"
 [ $status -eq 0 ] || exit $status
 
-for bin in $(bazel cquery 'kind("rattle_binary", //...)' --output=files 2>/dev/null); do
+for bin in $(bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} cquery 'kind("rattle_binary", //...)' --output=files 2>/dev/null); do
   install -m 755 "$bin" "$OUT/$(basename "$bin")"
 done
 if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity" ]; then
