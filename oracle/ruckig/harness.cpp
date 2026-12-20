@@ -1,7 +1,9 @@
 // Runs Ruckig's public API on the cases of tests/cases.py, for comparison with the spec.
 //
 // stdin, one case per line:   id kind v0 vf a_max a_min t_f       (kind: fastest | with_duration)
+//                              id position D v_max a_max 0 0      (rest to rest)
 // stdout, one result per line: id result duration a v_end
+//                              id result duration v_peak p_end    (position)
 //
 // Ruckig is used as any user would: velocity control interface, one DoF, max_jerk left at its default
 // (infinity), which gives acceleration-limited profiles. For with_duration, t_f is the minimum_duration.
@@ -25,6 +27,24 @@ int main() {
         ruckig::Ruckig<1> otg;
         ruckig::InputParameter<1> input;
         ruckig::Trajectory<1> trajectory;
+        if (kind == "position") {
+            const double D = v0, v_max = vf, acc = a_max;
+            input.current_position = {0.0};
+            input.current_velocity = {0.0};
+            input.current_acceleration = {0.0};
+            input.target_position = {D};
+            input.target_velocity = {0.0};
+            input.target_acceleration = {0.0};
+            input.max_velocity = {v_max};
+            input.max_acceleration = {acc};
+            int result = static_cast<int>(otg.calculate(input, trajectory));
+            double duration = trajectory.get_duration();
+            std::array<double, 1> p, v, a, p_end, v_end, a_end;
+            trajectory.at_time(duration / 2, p, v, a);
+            trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v[0], p_end[0]);
+            continue;
+        }
         input.control_interface = ruckig::ControlInterface::Velocity;
         input.current_position = {0.0};
         input.current_velocity = {v0};

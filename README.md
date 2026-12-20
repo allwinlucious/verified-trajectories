@@ -27,17 +27,18 @@ hardware, and a wrong answer means a jerk, a limit violation or a crash. This pr
 4. **[Ruckig](https://github.com/pantor/ruckig)**, a widely used open-source trajectory generator, is the
    independent check that the spec says the right thing.
 
-The first problem is deliberately small: **one axis, reaching a target velocity under an acceleration limit**,
-as fast as possible or in a given time. Larger problems (position control, jerk limits, many axes) follow
-the same pattern.
+It starts deliberately small, with one axis: **velocity control** under an acceleration limit, then
+**position control** with the classic trapezoidal profile. Jerk limits and many axes follow the same
+pattern; see the [roadmap](ROADMAP.md).
 
 ## Status
 
 | Layer | What | Status |
 |---|---|---|
-| Spec | [`spec/velocity-1dof.md`](spec/velocity-1dof.md): inputs, limits, 13 numbered guarantees | ✅ written, revised once by its tests |
-| Math | `fastest_isLeast`: the fastest profile is time-optimal over the reals<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
-| Tests | 81,077 cases, every guarantee checked against Ruckig | ✅ Ruckig meets the spec in its documented range |
+| Spec | [`velocity-1dof.md`](spec/velocity-1dof.md) (13 numbered guarantees), [`position-1dof.md`](spec/position-1dof.md) | ✅ written; the first was revised once by its tests |
+| Math, velocity | `fastest_isLeast`: full acceleration is time-optimal<br/>`withDuration_within_iff`: a synchronized profile exists exactly when `t_f ≥ T*` | ✅ proved in Lean, no `sorry` |
+| Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest | ✅ proved in Lean, no `sorry` |
+| Tests | 101,140 cases, every guarantee checked against Ruckig | ✅ Ruckig meets both specs in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
 | Float optimality | the computed time is within a few ulps of the real optimum | ⏳ after the code |
 
@@ -72,7 +73,9 @@ An axis starts at velocity `v0` and must reach `vf`. Its acceleration must stay 
 
 ## What is proved
 
-[`lean/VelocityControl/Optimal.lean`](lean/VelocityControl/Optimal.lean) proves, for every acceleration
+### Velocity control
+
+[`lean/Trajectories/Velocity1D.lean`](lean/Trajectories/Velocity1D.lean) proves, for every acceleration
 function `u` (no measurability assumed):
 
 ```lean
@@ -89,14 +92,34 @@ For `with_duration`, `withDuration_within_iff` proves that for `t_f > 0` the one
 arrives at exactly `t_f` is within the limits **if and only if** `t_f ≥ tStar`. So synchronizing several axes
 to the slowest one always works, and asking for less than an axis's fastest time never does.
 
+### Position control
+
+[`lean/Trajectories/Position1D.lean`](lean/Trajectories/Position1D.lean) proves that the trapezoid is the
+fastest way to move a distance `D` from rest to rest, under a velocity limit `vMax` and an acceleration limit
+`aMax`, or a triangle if the move is too short to reach `vMax`:
+
+<div align="center">
+<img src="docs/media/trapezoid.gif" width="700" alt="Animated plot: as the distance grows from 0.05 m to 4 m, the fastest velocity profile grows as a triangle until it touches the velocity limit at 1 m, then widens into a trapezoid; the shaded area under it is the distance">
+</div>
+
+A motion is a velocity `v` on `[0, T]` that starts and ends at 0, stays within `±vMax`, and changes no faster
+than `aMax` (`|v s − v r| ≤ aMax · |s − r|`, which needs no derivative). The proof bounds `v` at each instant
+by `min(vMax, aMax·t, aMax·(T − t))`, integrates the bound, and shows that the trapezoid attains it:
+
+```lean
+theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
+    IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax)
+```
+
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), which CI checks.
 
 ## What the tests found
 
 The comparison with Ruckig ([`tests/check.py`](tests/check.py)) checks each numbered guarantee of the spec,
-computing real-number quantities exactly with fractions. Within Ruckig's documented range, Ruckig meets
-**every guarantee**, and its durations are within **0.92 ulp** of the exact optimum. Writing the spec and the
-tests also turned up the following:
+computing real-number quantities exactly, with fractions or 50-digit decimals. Within Ruckig's documented
+range, Ruckig meets **every guarantee**. Its durations are within **0.92 ulp** of the exact optimum for
+velocity control, and within **1.57 ulp** of the Lean-proved `T*` for position control. Writing the specs and
+the tests also turned up the following:
 
 | Finding | Where it came from |
 |---|---|
@@ -111,14 +134,19 @@ tests also turned up the following:
 Everything runs in Docker, on Linux or macOS:
 
 ```sh
-# The Lean proof (downloads Mathlib's prebuilt cache, ~5 GB, once)
-cd lean && docker compose run --rm lean sh -c 'lake exe cache get && lake build' && cd ..
+# The Lean proofs (downloads Mathlib's prebuilt cache, ~5 GB, once). On macOS, Docker's file sharing can
+# run out of file handles when Lean checks modules in parallel; building them one at a time avoids it.
+cd lean && docker compose run --rm lean sh -c 'lake exe cache get && for m in Velocity1D Position1D; do
+  lake build Trajectories.$m; done && lake build' && cd ..
 
 # Ruckig against the spec
 mkdir -p build
 docker compose run --rm -T py python tests/cases.py > build/cases.txt
 docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
 docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
+docker compose run --rm -T py python tests/cases_position.py > build/cases_position.txt
+docker compose run --rm -T ruckig < build/cases_position.txt > build/ruckig_position.txt
+docker compose run --rm -T py python tests/check_position.py build/cases_position.txt build/ruckig_position.txt
 
 # The animations
 docker compose run --rm py python tools/animate.py
@@ -142,10 +170,15 @@ Rattle runs on x86-64 Linux only, and building its compiler takes 4–6 hours an
 
 ## Roadmap
 
-1. **Velocity control, one axis, acceleration-limited.** Spec, Lean proof and tests done; Rattle code next.
-2. Position control, one axis, velocity- and acceleration-limited (trapezoidal profiles).
-3. Jerk limits.
-4. Many axes, synchronized.
+The full plan is in [ROADMAP.md](ROADMAP.md). In short:
+
+- **Stage A, time-optimal profiles for one axis:** velocity ✅, position rest to rest ✅, asymmetric limits,
+  any start and target velocity, and a given duration for synchronization.
+- **Stage B, what makes a planner safe in a real-time loop:** replanning every cycle doesn't change the motion,
+  `T*` is continuous in its inputs, limits hold between samples, and a stop is always possible.
+- **Stage C, many axes:** time- and phase-synchronization.
+- **Stage D, jerk limits:** S-curves, the core of Ruckig's problem.
+- **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust
 

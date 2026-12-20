@@ -158,6 +158,50 @@ def sync_gif():
     plt.close(fig)
 
 
+def position_t_star(D, v_max, a_max):
+    """spec/position-1dof.md: a triangle if v_max is never reached, else a trapezoid."""
+    return 2 * np.sqrt(D / a_max) if D <= v_max ** 2 / a_max else D / v_max + v_max / a_max
+
+
+def trapezoid_gif():
+    v_max, a_max = 1.0, 1.0
+    distances = np.concatenate([np.linspace(0.05, 4.0, int(FPS * 4)), np.full(FPS * 2, 4.0)])
+    horizon = position_t_star(4.0, v_max, a_max) * 1.05
+
+    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
+    fig.subplots_adjust(left=0.09, right=0.97, top=0.85, bottom=0.13)
+    frame_axes(fig, ax, "The fastest move: a triangle, then a trapezoid",
+               "shaded area: the distance covered     proved time-optimal in Lean")
+    ax.set_xlim(0, horizon)
+    ax.set_ylim(0, 1.45)
+    ax.set_xlabel("time [s]")
+    ax.set_ylabel("velocity [m/s]")
+    ax.axhline(v_max, color=TEXT2, linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(horizon * 0.995, v_max + 0.04, "velocity limit", color=TEXT2, ha="right", fontsize=10)
+    fill = [None]
+    (line,) = ax.plot([], [], color=SERIES[0], linewidth=2.5, solid_joinstyle="round")
+    label = ax.text(0, 0, "", color=TEXT, fontsize=10)
+
+    def draw(k):
+        D = distances[k]
+        T = position_t_star(D, v_max, a_max)
+        t = np.linspace(0, T, 300)
+        v = np.minimum(v_max, np.minimum(a_max * t, a_max * (T - t)))
+        if fill[0] is not None:
+            fill[0].remove()
+        fill[0] = ax.fill_between(t, 0, v, color=CONE, alpha=0.8, linewidth=0)
+        line.set_data(t, v)
+        shape = "triangle" if D <= v_max ** 2 / a_max else "trapezoid"
+        label.set_position((0.12, 1.22))
+        label.set_text(f"{shape}\nD = {D:.2f} m, T* = {T:.2f} s")
+        return []
+
+    FuncAnimation(fig, draw, frames=len(distances), interval=1000 / FPS).save(f"{OUT}/trapezoid.gif",
+                                                                              writer=PillowWriter(fps=FPS))
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     optimal_gif()
     sync_gif()
+    trapezoid_gif()

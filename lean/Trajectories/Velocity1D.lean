@@ -11,7 +11,7 @@ need no measurability hypothesis, and they still hold for such a `u`, so they ar
 -/
 import Mathlib
 
-namespace VelocityControl
+namespace Trajectories.Velocity1D
 
 open MeasureTheory intervalIntegral
 
@@ -85,4 +85,4 @@ theorem withDuration_within_iff (hmin : aMin < 0) (hmax : 0 < aMax) {tf : ℝ} (
 theorem withDuration_reaches {tf : ℝ} (htf : 0 < tf) : v0 + (vf - v0) / tf * tf = vf := by
   rw [div_mul_cancel₀ _ htf.ne']; ring
 
-end VelocityControl
+end Trajectories.Velocity1D

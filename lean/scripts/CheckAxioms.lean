@@ -1,6 +1,7 @@
 -- Prints the axioms each main theorem depends on. CI fails if any of them is `sorryAx`.
-import VelocityControl
+import Trajectories
 
-#print axioms VelocityControl.fastest_isLeast
-#print axioms VelocityControl.withDuration_within_iff
-#print axioms VelocityControl.withDuration_reaches
+#print axioms Trajectories.Velocity1D.fastest_isLeast
+#print axioms Trajectories.Velocity1D.withDuration_within_iff
+#print axioms Trajectories.Velocity1D.withDuration_reaches
+#print axioms Trajectories.Position1D.fastest_isLeast
