@@ -22,6 +22,7 @@ PROJECT=${COMPOSE_PROJECT_NAME:-verified-trajectories}
 BIN_DIR=${BIN_DIR:-build}
 N=${N:-20000}
 RUNS=${RUNS:-5}
+REPS=${REPS:-50}
 SEED=${SEED:-1}
 
 mkdir -p build "$BIN_DIR"
@@ -99,7 +100,7 @@ docker compose -p "$PROJECT" run --rm -T \
   --native \
   --ruckig build/ruckig-harness \
   --bin-dir /bins \
-  -n "$N" --seed "$SEED" --runs "$RUNS" \
+  -n "$N" --seed "$SEED" --runs "$RUNS" --reps "$REPS" \
   --json build/benchmark-native.json \
   --plot docs/media/benchmark.png \
   | tee -a build/benchmark-native.md

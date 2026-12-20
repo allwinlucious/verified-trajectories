@@ -36,19 +36,32 @@ class BenchmarkTests(unittest.TestCase):
         reject_every: int = 0,
         reject_offset: int = 0,
         reject_all: bool = False,
+        bad_solver_calls: bool = False,
     ) -> Path:
-        # Logs "<name> <sha256-of-stdin>" so tests verify execution order, empty-input startup, and shared case files.
+        # Logs "<name> <mode> <sha256-of-stdin>" so tests verify alternating order, startup, and shared case files.
         ok_tok = "0" if is_ruckig else "ok"
         rej_tok = "-101" if is_ruckig else "none"
-        py_body = f"""import hashlib, sys
+        py_body = f"""import hashlib, sys, time
 data = sys.stdin.buffer.read()
 digest = hashlib.sha256(data).hexdigest()
+mode = "solver" if len(sys.argv) == 3 and sys.argv[1] == "--time-solver" else "cli"
 with open({str(log_path)!r}, "a") as log:
-    log.write(f"{name} {{digest}}\\n")
+    log.write(f"{name} {{mode}} {{digest}}\\n")
 if {fail!r}:
     sys.stderr.write("simulated solver failure\\n")
     sys.exit(2)
 rows = [line.split()[0] for line in data.decode().splitlines() if line.strip() and not line.lstrip().startswith("#")]
+if mode == "solver":
+    reps = int(sys.argv[2])
+    t0 = time.perf_counter()
+    acc = 0.0
+    for _ in range(reps):
+        for cid in rows:
+            acc += 1.0
+    dt = max(time.perf_counter() - t0, 1e-6)
+    calls = len(rows) * reps + (1 if {bad_solver_calls!r} else 0)
+    print(f"solver_time cases={{len(rows)}} calls={{calls}} seconds={{dt:.9f}} checksum={{acc:.6g}}")
+    sys.exit(0)
 if {drop_last!r} and rows:
     rows = rows[:-1]
 for cid in rows:
@@ -62,7 +75,7 @@ if {extra_row!r}:
         return write_exec(directory / name, py_body)
 
     def test_all_phases_measured_on_same_case_file_and_alternating(self):
-        """Catches skipped phases, mismatched inputs, non-alternating order, missing startup/sha256, or broken plot."""
+        """Catches skipped phases, mismatched inputs, non-alternating order, wrong startup math, or missing solver timing."""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             log = td / "invocations.log"
@@ -76,7 +89,7 @@ if {extra_row!r}:
             out_png = td / "bench.png"
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), *bin_args,
-                 "-n", "25", "--runs", "5", "--json", str(out_json), "--plot", str(out_png)],
+                 "-n", "25", "--runs", "5", "--reps", "4", "--json", str(out_json), "--plot", str(out_png)],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -84,56 +97,66 @@ if {extra_row!r}:
             data = json.loads(out_json.read_text())
             self.assertEqual(data["mode"], "emulated")
             self.assertFalse(data["native"])
+            self.assertEqual(data["reps"], 4)
             self.assertEqual(len(data["ruckig_sha256"]), 64)
             self.assertEqual([p["phase"] for p in data["phases"]], list(ALL_PHASES))
             for entry in data["phases"]:
-                self.assertGreater(entry["cases"], 0)
+                n_cases = entry["cases"]
+                self.assertGreater(n_cases, 0)
                 self.assertEqual(len(entry["binary_sha256"]), 64)
                 self.assertEqual(len(entry["rattle"]["runs_s"]), 5)
                 self.assertEqual(len(entry["ruckig"]["runs_s"]), 5)
                 self.assertEqual(len(entry["passthrough"]["runs_s"]), 5)
                 self.assertEqual(len(entry["rattle_startup"]["runs_s"]), 5)
                 self.assertEqual(len(entry["ruckig_startup"]["runs_s"]), 5)
-                self.assertGreaterEqual(entry["rattle_startup"]["median_ms"], 0.0)
-                self.assertGreaterEqual(entry["ruckig_startup"]["median_ms"], 0.0)
-                self.assertGreaterEqual(entry["rattle_minus_startup_us"], 0.0)
-                self.assertGreaterEqual(entry["ruckig_minus_startup_us"], 0.0)
-                self.assertEqual(entry["counts"]["rattle_ok"], entry["cases"])
+                self.assertEqual(len(entry["rattle_solver"]["runs_s"]), 5)
+                self.assertEqual(len(entry["ruckig_solver"]["runs_s"]), 5)
+                self.assertEqual(entry["rattle_solver"]["calls"], n_cases * 4)
+                self.assertEqual(entry["ruckig_solver"]["calls"], n_cases * 4)
+                self.assertGreater(entry["rattle_solver"]["median_ns"], 0.0)
+                self.assertGreater(entry["ruckig_solver"]["median_ns"], 0.0)
+
+                # Assert exact startup-subtraction formula (catches returning plain median).
+                exp_ra = max(0.0, entry["rattle"]["median_us"] - entry["rattle_startup"]["median_ms"] * 1e3 / n_cases)
+                exp_ru = max(0.0, entry["ruckig"]["median_us"] - entry["ruckig_startup"]["median_ms"] * 1e3 / n_cases)
+                self.assertAlmostEqual(entry["rattle_minus_startup_us"], exp_ra, places=9)
+                self.assertAlmostEqual(entry["ruckig_minus_startup_us"], exp_ru, places=9)
+
+                self.assertEqual(entry["counts"]["rattle_ok"], n_cases)
                 self.assertEqual(entry["counts"]["rattle_rejected"], 0)
-                self.assertEqual(entry["counts"]["ruckig_ok"], entry["cases"])
+                self.assertEqual(entry["counts"]["ruckig_ok"], n_cases)
                 self.assertEqual(entry["counts"]["ruckig_rejected"], 0)
-                self.assertEqual(entry["counts"]["both_ok"], entry["cases"])
+                self.assertEqual(entry["counts"]["both_ok"], n_cases)
 
             self.assertTrue(out_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
             empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
             events = [line.split() for line in log.read_text().splitlines()]
             for phase in ALL_PHASES:
-                non_empty_digests = {d for name, d in events if name == phase and d != empty_sha}
+                non_empty_digests = {d for name, _, d in events if name == phase and d != empty_sha}
                 self.assertEqual(len(non_empty_digests), 1, f"{phase} should see one fixed case file")
                 digest = next(iter(non_empty_digests))
-                phase_events = [name for name, d in events if d == digest]
-                self.assertGreaterEqual(len(phase_events), 10)
-                self.assertEqual(phase_events.count(phase), phase_events.count("ruckig"))
-                for a, b in zip(phase_events, phase_events[1:]):
-                    self.assertNotEqual(a, b, f"runs for {phase} did not alternate: {phase_events}")
-                # Startup runs on empty input also happened for this phase.
-                startup_calls = [name for name, d in events if name == phase and d == empty_sha]
+                for mode in ("cli", "solver"):
+                    mode_events = [name for name, m, d in events if m == mode and d == digest]
+                    self.assertGreaterEqual(len(mode_events), 10)
+                    self.assertEqual(mode_events.count(phase), mode_events.count("ruckig"))
+                    for a, b in zip(mode_events, mode_events[1:]):
+                        self.assertNotEqual(a, b, f"{mode} runs for {phase} did not alternate: {mode_events}")
+                startup_calls = [name for name, m, d in events if name == phase and m == "cli" and d == empty_sha]
                 self.assertGreaterEqual(len(startup_calls), 5)
 
     def test_unequal_work_reports_counts_and_times_both_solved_subset(self):
-        """Catches hiding rejected cases or skipping the second run on the intersection both programs solve."""
+        """Catches hiding rejected cases or skipping the both-solved subset for both solver-only and CLI runs."""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             log = td / "invocations.log"
-            # Rattle rejects every 4th row (offset 0), Ruckig rejects every 5th row (offset 1).
             vel = self._make_echo_solver(td, "velocity", log, reject_every=4, reject_offset=0)
             ruckig = self._make_echo_solver(td, "ruckig", log, is_ruckig=True, reject_every=5, reject_offset=1)
             out_json = td / "subset.json"
             out_png = td / "subset.png"
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--velocity", str(vel),
-                 "-n", "20", "--runs", "3", "--json", str(out_json), "--plot", str(out_png)],
+                 "-n", "20", "--runs", "3", "--reps", "4", "--json", str(out_json), "--plot", str(out_png)],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -151,16 +174,43 @@ if {extra_row!r}:
             self.assertEqual(both["cases"], counts["both_ok"])
             self.assertEqual(len(both["rattle"]["runs_s"]), 3)
             self.assertEqual(len(both["ruckig"]["runs_s"]), 3)
-            self.assertGreaterEqual(both["rattle_minus_startup_us"], 0.0)
-            self.assertGreaterEqual(both["ruckig_minus_startup_us"], 0.0)
+            self.assertEqual(len(both["rattle_solver"]["runs_s"]), 3)
+            self.assertEqual(len(both["ruckig_solver"]["runs_s"]), 3)
+            self.assertEqual(both["rattle_solver"]["calls"], counts["both_ok"] * 4)
+            self.assertEqual(both["ruckig_solver"]["calls"], counts["both_ok"] * 4)
             self.assertIn("both solved", proc.stdout.lower())
             self.assertTrue(out_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
-            # Verify two distinct non-empty case files were run (full corpus + both-solved subset), both alternating.
             empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
             events = [line.split() for line in log.read_text().splitlines()]
-            non_empty = {d for name, d in events if name == "velocity" and d != empty_sha}
+            non_empty = {d for name, _, d in events if name == "velocity" and d != empty_sha}
             self.assertEqual(len(non_empty), 2, "expected full corpus and both-solved subset files")
+
+    def test_clamped_minus_startup_ratio_prints_na_not_zero(self):
+        """Catches printing '0.00x' when startup exceeds total time and minus_startup_us clamps to 0."""
+        sys.path.insert(0, str(ROOT / "tools"))
+        import benchmark
+        ra = {"median_us": 22.42, "min_us": 22.42, "max_us": 22.42}
+        ru = {"median_us": 8.24, "min_us": 8.24, "max_us": 8.24}
+        pa = {"median_us": 0.317}
+        row = benchmark._timing_row("both solved", 5833, ra, ru, pa, 0.0, 7.91, 22.11, 7.92)
+        self.assertIn("2.72× / n/a", row)
+        self.assertNotIn("0.00×", row)
+
+    def test_fails_when_solver_time_calls_mismatch(self):
+        """Catches accepting a --time-solver output whose call count disagrees with cases * reps."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            log = td / "log.txt"
+            ruckig = self._make_echo_solver(td, "ruckig", log, is_ruckig=True)
+            bad_vel = self._make_echo_solver(td, "velocity", log, bad_solver_calls=True)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--velocity", str(bad_vel),
+                 "-n", "10", "--runs", "2", "--reps", "3"],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("calls", (proc.stdout + proc.stderr).lower())
 
     def test_fails_when_binary_rejects_every_case(self):
         """Catches timing a broken binary that returns none on every line as a success."""
@@ -171,7 +221,7 @@ if {extra_row!r}:
             bad_vel = self._make_echo_solver(td, "velocity", log, reject_all=True)
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--velocity", str(bad_vel),
-                 "-n", "10", "--runs", "2"],
+                 "-n", "10", "--runs", "2", "--reps", "2"],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
@@ -187,7 +237,7 @@ if {extra_row!r}:
             out_json = td / "rel.json"
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", "ruckig-harness", "--position", "position-bin",
-                 "-n", "10", "--runs", "2", "--json", str(out_json)],
+                 "-n", "10", "--runs", "2", "--reps", "2", "--json", str(out_json)],
                 cwd=td, capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -204,7 +254,7 @@ if {extra_row!r}:
             bad_vel = self._make_echo_solver(td, "velocity", log, drop_last=True)
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--velocity", str(bad_vel),
-                 "-n", "10", "--runs", "2"],
+                 "-n", "10", "--runs", "2", "--reps", "2"],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
@@ -219,14 +269,14 @@ if {extra_row!r}:
             vel = self._make_echo_solver(td, "velocity", log)
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(bad_ruckig), "--velocity", str(vel),
-                 "-n", "10", "--runs", "2"],
+                 "-n", "10", "--runs", "2", "--reps", "2"],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("row", (proc.stdout + proc.stderr).lower())
 
-    def test_native_flag_and_bin_dir_discovery(self):
-        """Catches broken --native flag or --bin-dir lookup for *-bin binaries."""
+    def test_native_flag_and_bin_dir_discovery_reports_skipped_phases(self):
+        """Catches broken --native flag, --bin-dir lookup, or silently skipping missing phases."""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             log = td / "log.txt"
@@ -235,7 +285,7 @@ if {extra_row!r}:
             out_json = td / "native.json"
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--bin-dir", str(td),
-                 "-n", "15", "--runs", "2", "--native", "--json", str(out_json)],
+                 "-n", "15", "--runs", "2", "--reps", "2", "--native", "--json", str(out_json)],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -243,6 +293,8 @@ if {extra_row!r}:
             self.assertTrue(data["native"])
             self.assertEqual(data["mode"], "native")
             self.assertEqual([p["phase"] for p in data["phases"]], ["position"])
+            self.assertIn("skipped", proc.stderr.lower())
+            self.assertIn("velocity", proc.stderr.lower())
 
     def test_fails_when_solver_exits_nonzero(self):
         """Catches silently ignoring a crashing binary."""
@@ -253,7 +305,7 @@ if {extra_row!r}:
             bad_vel = self._make_echo_solver(td, "velocity", log, fail=True)
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--velocity", str(bad_vel),
-                 "-n", "10", "--runs", "2"],
+                 "-n", "10", "--runs", "2", "--reps", "2"],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
@@ -318,7 +370,6 @@ esac
             write_exec(rattle_bin, "exit 0\n", "/bin/sh")
             bins = repo / "outbins"
             bins.mkdir()
-            # Stub docker simulates the rattle container mounting $BIN_DIR_ABS:/bins and installing binaries there.
             write_exec(stubs / "docker", f"""
 case "$*" in
   *"/usr/local/bin/ruckig-harness"*) printf '#!/bin/sh\\nexit 0\\n' ;;

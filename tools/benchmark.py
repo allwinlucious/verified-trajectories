@@ -1,10 +1,13 @@
 """Speed benchmark of verified Rattle binaries against the Ruckig C++ harness.
 
-For each phase with a verified binary, generates its corpus with the existing generator, measures
-empty-input startup separately, then times the verified binary, Ruckig harness, and a `cat`
-pass-through on the exact same case file over repeated alternating runs. Checks exit codes, row
-counts, and ok/rejected statuses on every run; when either program rejects any cases, also times a
-second run on only the cases both programs solve.
+For each phase with a verified binary, generates its corpus with the existing generator, then
+measures:
+1. Solver-only speed (in-process, no I/O) via `--time-solver REPS` over alternating runs.
+2. End-to-end CLI throughput (text-I/O dominated) plus empty-input startup and `cat` pass-through.
+
+Checks exit codes, row counts, call counts, and ok/rejected statuses on every run; when either
+program rejects any cases, also times a second run (both solver-only and end-to-end) on only the
+cases both programs solve.
 
 Quick run on local binaries in Docker (from the repository root):
     mkdir -p build && docker compose -p verified-trajectories build ruckig py
@@ -22,6 +25,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import platform
 import statistics
@@ -124,6 +128,40 @@ def run_and_check(cmd: list[str], input_path: Path, output_path: Path, expected_
     return elapsed
 
 
+def run_solver_time(cmd: list[str], reps: int, input_path: Path, expected_cases: int, label: str) -> float:
+    """Run cmd --time-solver REPS on input_path, validate cases and calls, return in-process seconds."""
+    with input_path.open("rb") as fin:
+        proc = subprocess.run([*cmd, "--time-solver", str(reps)], stdin=fin, capture_output=True)
+    if proc.returncode != 0:
+        err = proc.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"{label} failed (exit {proc.returncode}): {err}")
+    lines = [line.strip() for line in proc.stdout.decode(errors="replace").splitlines() if line.strip()]
+    if len(lines) != 1 or not lines[0].startswith("solver_time "):
+        preview = lines[:3]
+        raise RuntimeError(f"{label}: expected single 'solver_time ...' line, got {len(lines)} lines ({preview!r})")
+    kv = {}
+    for token in lines[0].split()[1:]:
+        if "=" not in token:
+            raise RuntimeError(f"{label}: malformed token {token!r}")
+        k, v = token.split("=", 1)
+        kv[k] = v
+    try:
+        cases = int(kv["cases"])
+        calls = int(kv["calls"])
+        seconds = float(kv["seconds"])
+        checksum = float(kv["checksum"])
+    except (KeyError, ValueError) as exc:
+        raise RuntimeError(f"{label}: malformed solver_time output {lines[0]!r}") from exc
+    if cases != expected_cases:
+        raise RuntimeError(f"{label} cases mismatch: got {cases}, expected {expected_cases}")
+    expected_calls = expected_cases * reps
+    if calls != expected_calls:
+        raise RuntimeError(f"{label} calls mismatch: got {calls}, expected {expected_calls}")
+    if not (math.isfinite(seconds) and seconds >= 0.0 and math.isfinite(checksum)):
+        raise RuntimeError(f"{label}: non-finite timing or checksum in {lines[0]!r}")
+    return seconds
+
+
 def parse_statuses(output_path: Path, is_ruckig: bool, label: str) -> dict[str, bool]:
     statuses: dict[str, bool] = {}
     with output_path.open("r") as f:
@@ -165,6 +203,21 @@ def summarize_us(runs_s: list[float], n_cases: int) -> dict:
     }
 
 
+def summarize_ns(runs_s: list[float], calls: int, reps: int) -> dict:
+    per_call_ns = [dt * 1e9 / calls for dt in runs_s]
+    med = statistics.median(per_call_ns)
+    lo, hi = min(per_call_ns), max(per_call_ns)
+    return {
+        "runs_s": runs_s,
+        "calls": calls,
+        "reps": reps,
+        "median_ns": med,
+        "min_ns": lo,
+        "max_ns": hi,
+        "spread_ns": hi - lo,
+    }
+
+
 def summarize_ms(runs_s: list[float]) -> dict:
     ms = [dt * 1e3 for dt in runs_s]
     med = statistics.median(ms)
@@ -180,6 +233,12 @@ def summarize_ms(runs_s: list[float]) -> dict:
 
 def minus_startup_us(stats: dict, startup: dict, n_cases: int) -> float:
     return max(0.0, stats["median_us"] - startup["median_ms"] * 1e3 / n_cases)
+
+
+def format_ratio(num: float, den: float) -> str:
+    if num > 0 and den > 0 and math.isfinite(num) and math.isfinite(den):
+        return f"{num / den:.2f}×"
+    return "n/a"
 
 
 def time_startup(rattle_cmd: list[str], ruckig_cmd: list[str], empty_path: Path,
@@ -208,8 +267,20 @@ def time_corpus(rattle_cmd: list[str], ruckig_cmd: list[str], cases_path: Path, 
     return summarize_us(rattle_s, n_cases), summarize_us(ruckig_s, n_cases), summarize_us(cat_s, n_cases)
 
 
+def time_solver_only(rattle_cmd: list[str], ruckig_cmd: list[str], cases_path: Path,
+                     n_cases: int, reps: int, runs: int, label: str) -> tuple[dict, dict]:
+    run_solver_time(rattle_cmd, reps, cases_path, n_cases, f"{label} (rattle solver warmup)")
+    run_solver_time(ruckig_cmd, reps, cases_path, n_cases, f"{label} (ruckig solver warmup)")
+    rattle_s, ruckig_s = [], []
+    for _ in range(runs):
+        rattle_s.append(run_solver_time(rattle_cmd, reps, cases_path, n_cases, f"{label} (rattle solver)"))
+        ruckig_s.append(run_solver_time(ruckig_cmd, reps, cases_path, n_cases, f"{label} (ruckig solver)"))
+    calls = n_cases * reps
+    return summarize_ns(rattle_s, calls, reps), summarize_ns(ruckig_s, calls, reps)
+
+
 def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path, ruckig: Path,
-                    n: int, seed: int, runs: int, tmpdir: Path) -> dict:
+                    n: int, seed: int, runs: int, reps: int, tmpdir: Path) -> dict:
     cases_path = tmpdir / f"cases_{phase}.txt"
     empty_path = tmpdir / "empty.txt"
     empty_path.write_bytes(b"")
@@ -221,6 +292,9 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
     rattle_cmd = [str(binary)]
     ruckig_cmd = [str(ruckig)]
 
+    rattle_solver, ruckig_solver = time_solver_only(
+        rattle_cmd, ruckig_cmd, cases_path, n_cases, reps, runs, phase
+    )
     rattle_startup, ruckig_startup = time_startup(
         rattle_cmd, ruckig_cmd, empty_path, out_rattle, out_ruckig, runs, phase
     )
@@ -246,6 +320,9 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
     if len(both_ok_ids) < n_cases:
         both_path = tmpdir / f"cases_{phase}_both.txt"
         b_cases, b_total = filter_cases(cases_path, both_ok_ids, both_path)
+        b_ra_sol, b_ru_sol = time_solver_only(
+            rattle_cmd, ruckig_cmd, both_path, b_cases, reps, runs, f"{phase} (both solved)"
+        )
         b_ra, b_ru, b_cat = time_corpus(
             rattle_cmd, ruckig_cmd, both_path, b_cases, b_total,
             out_rattle, out_ruckig, out_cat, runs, f"{phase} (both solved)",
@@ -256,6 +333,8 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
             raise RuntimeError(f"{phase}: rejected case appeared inside both-solved subset")
         both_solved = {
             "cases": b_cases,
+            "rattle_solver": b_ra_sol,
+            "ruckig_solver": b_ru_sol,
             "rattle": b_ra,
             "ruckig": b_ru,
             "passthrough": b_cat,
@@ -279,6 +358,8 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
             "ruckig_rejected": n_cases - ruckig_ok,
             "both_ok": len(both_ok_ids),
         },
+        "rattle_solver": rattle_solver,
+        "ruckig_solver": ruckig_solver,
         "rattle_startup": rattle_startup,
         "ruckig_startup": ruckig_startup,
         "rattle": rattle,
@@ -294,6 +375,7 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
 
 def resolve_binaries(args) -> list[tuple[str, str, str, Path]]:
     selected = []
+    skipped = []
     bin_dir = Path(args.bin_dir).resolve() if args.bin_dir else None
     for phase, short_label, table_label in PHASES:
         explicit = getattr(args, phase)
@@ -307,17 +389,28 @@ def resolve_binaries(args) -> list[tuple[str, str, str, Path]]:
                 if candidate.is_file() and os.access(candidate, os.X_OK):
                     path = candidate.resolve()
                     break
+            if path is None:
+                skipped.append(phase)
         if path is not None:
             selected.append((phase, short_label, table_label, path))
+    if skipped:
+        print(f"Skipped phases (no executable binary in {bin_dir}): {', '.join(skipped)}", file=sys.stderr)
     if not selected:
         raise SystemExit("No verified binaries specified. Pass --bin-dir DIR or --velocity/--position/...")
     return selected
 
 
+def _solver_row(label: str, cases: int, ra: dict, ru: dict) -> str:
+    return (
+        f"| {label} | {cases:,} | {ra['calls']:,} | "
+        f"{ra['median_ns']:.1f} ({ra['min_ns']:.1f}–{ra['max_ns']:.1f}) | "
+        f"{ru['median_ns']:.1f} ({ru['min_ns']:.1f}–{ru['max_ns']:.1f}) | "
+        f"{format_ratio(ra['median_ns'], ru['median_ns'])} |"
+    )
+
+
 def _timing_row(label: str, cases: int, ra: dict, ru: dict, pa: dict,
                 ra_net: float, ru_net: float, ra_est: float, ru_est: float) -> str:
-    e2e_ratio = ra["median_us"] / ru["median_us"] if ru["median_us"] > 0 else float("nan")
-    net_ratio = ra_net / ru_net if ru_net > 0 else float("nan")
     return (
         f"| {label} | {cases:,} | "
         f"{ra['median_us']:.2f} ({ra['min_us']:.2f}–{ra['max_us']:.2f}) | "
@@ -325,7 +418,7 @@ def _timing_row(label: str, cases: int, ra: dict, ru: dict, pa: dict,
         f"{ra_net:.2f} / {ru_net:.2f} | "
         f"{pa['median_us']:.3f} | "
         f"{ra_est:.2f} / {ru_est:.2f} | "
-        f"{e2e_ratio:.2f}× / {net_ratio:.2f}× |"
+        f"{format_ratio(ra['median_us'], ru['median_us'])} / {format_ratio(ra_net, ru_net)} |"
     )
 
 
@@ -334,7 +427,23 @@ def print_report(results: dict) -> None:
         f"native ({results['machine']})" if results["native"]
         else f"x86-64 emulated on {results['machine']} (Ruckig native)"
     )
-    print(f"Mode: {mode_desc} | {results['runs']} alternating runs per phase | seed={results['seed']} | -n {results['n_arg']}")
+    print(
+        f"Mode: {mode_desc} | {results['runs']} alternating runs per phase | "
+        f"--reps {results['reps']} | seed={results['seed']} | -n {results['n_arg']}"
+    )
+    print()
+    print("### Solver-only (in-process, no I/O)")
+    print()
+    print("| Phase | Cases | Calls/run | Rattle solver [ns/call] (min–max) | Ruckig solver [ns/call] (min–max) | Ratio (Rattle / Ruckig) |")
+    print("|---|---:|---:|---:|---:|---:|")
+    for p in results["phases"]:
+        print(_solver_row(p["label"], p["cases"], p["rattle_solver"], p["ruckig_solver"]))
+        if p["both_solved"] is not None:
+            b = p["both_solved"]
+            print(_solver_row(f"{p['label']} (both solved)", b["cases"], b["rattle_solver"], b["ruckig_solver"]))
+
+    print()
+    print("### End-to-end CLI (text-I/O dominated)")
     print()
     print("| Phase | Cases | Rattle end-to-end [µs/case] (min–max) | Ruckig end-to-end [µs/case] (min–max) | Minus startup (Rattle / Ruckig) | Pass-through `cat` [µs/case] | Est. minus `cat` (Rattle / Ruckig) | Ratio (end-to-end / minus startup) |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|")
@@ -351,6 +460,9 @@ def print_report(results: dict) -> None:
                 b["rattle_minus_startup_us"], b["ruckig_minus_startup_us"],
                 b["rattle_est_us"], b["ruckig_est_us"],
             ))
+
+    print()
+    print("### Startup on empty input and ok / rejected counts")
     print()
     print("| Phase | Rattle startup [ms] (min–max) | Ruckig startup [ms] (min–max) | Rattle ok / rejected | Ruckig ok / rejected | Both solve |")
     print("|---|---:|---:|---:|---:|---:|")
@@ -376,6 +488,7 @@ def plot_results(results: dict, out_path: Path) -> None:
     for p in results["phases"]:
         entries.append((
             f"{p['short_label']}\n(n = {p['cases']:,})",
+            p["rattle_solver"], p["ruckig_solver"],
             p["rattle"], p["ruckig"], p["passthrough"],
             p["rattle_minus_startup_us"], p["ruckig_minus_startup_us"],
         ))
@@ -384,6 +497,7 @@ def plot_results(results: dict, out_path: Path) -> None:
             base_first = p["short_label"].splitlines()[0]
             entries.append((
                 f"{base_first}\n(both solved)\n(n = {b['cases']:,})",
+                b["rattle_solver"], b["ruckig_solver"],
                 b["rattle"], b["ruckig"], b["passthrough"],
                 b["rattle_minus_startup_us"], b["ruckig_minus_startup_us"],
             ))
@@ -391,65 +505,97 @@ def plot_results(results: dict, out_path: Path) -> None:
     x = np.arange(len(entries), dtype=float)
     width = 0.34
 
-    ra_med = [e[1]["median_us"] for e in entries]
-    ra_net = [e[4] for e in entries]
-    ra_start = [max(0.0, m - n) for m, n in zip(ra_med, ra_net)]
-    ra_err = [[e[1]["median_us"] - e[1]["min_us"] for e in entries],
-              [e[1]["max_us"] - e[1]["median_us"] for e in entries]]
-
-    ru_med = [e[2]["median_us"] for e in entries]
-    ru_net = [e[5] for e in entries]
-    ru_start = [max(0.0, m - n) for m, n in zip(ru_med, ru_net)]
-    ru_err = [[e[2]["median_us"] - e[2]["min_us"] for e in entries],
-              [e[2]["max_us"] - e[2]["median_us"] for e in entries]]
-
-    cat_med = [e[3]["median_us"] for e in entries]
-
-    fig, ax = plt.subplots(figsize=(10.5, 5.5), dpi=140)
-    fig.subplots_adjust(left=0.085, right=0.975, top=0.73, bottom=0.19)
+    fig, (ax_sol, ax_e2e) = plt.subplots(2, 1, figsize=(10.5, 8.2), dpi=140, sharex=True)
+    fig.subplots_adjust(left=0.09, right=0.975, top=0.81, bottom=0.12, hspace=0.30)
 
     title = "Speed: verified Rattle binaries vs. Ruckig"
     if results["native"]:
-        subtitle = (f"Median time per case over {results['runs']} alternating runs (native {results['machine']}). "
-                    f"Solid = minus startup; pale top = startup; whiskers = min–max.")
+        subtitle = (f"Median over {results['runs']} alternating runs (native {results['machine']}; "
+                    f"solver-only: {results['reps']}× repeats in-process). Whiskers show min–max.")
     else:
-        subtitle = (f"Median time per case over {results['runs']} alternating runs (Rattle emulated on {results['machine']}). "
-                    f"Solid = minus startup; pale top = startup; whiskers = min–max.")
-    fig.text(0.085, 0.925, title, color=TEXT, fontsize=18)
-    fig.text(0.085, 0.865, subtitle, color=TEXT2, fontsize=9.8)
-
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-    ax.tick_params(length=3, width=0.7)
+        subtitle = (f"Median over {results['runs']} alternating runs (Rattle x86-64 emulated on {results['machine']}; "
+                    f"solver-only: {results['reps']}× repeats in-process). Whiskers show min–max.")
+    fig.text(0.09, 0.945, title, color=TEXT, fontsize=18)
+    fig.text(0.09, 0.903, subtitle, color=TEXT2, fontsize=9.8)
 
     rattle_label = "Verified binary (Rattle, native x86-64)" if results["native"] else "Verified binary (Rattle, x86-64 emulated)"
     ruckig_label = "Ruckig C++ harness"
-
-    ax.bar(x - width / 2, ra_net, width, color=SERIES[0], label=rattle_label, zorder=3)
-    ax.bar(x - width / 2, ra_start, width, bottom=ra_net, color=SERIES[0], alpha=0.30, zorder=3)
-    ax.bar(x + width / 2, ru_net, width, color=SERIES[1], label=ruckig_label, zorder=3)
-    ax.bar(x + width / 2, ru_start, width, bottom=ru_net, color=SERIES[1], alpha=0.30, zorder=3)
-
     err_kw = dict(fmt="none", ecolor=TEXT, elinewidth=1.1, capsize=3, capthick=1.1, zorder=4)
-    ax.errorbar(x - width / 2, ra_med, yerr=ra_err, **err_kw)
-    ax.errorbar(x + width / 2, ru_med, yerr=ru_err, **err_kw)
+
+    # Top panel: headline solver-only (in-process, no I/O) in ns/call.
+    ax_sol.grid(axis="y", color=GRID, linewidth=0.8)
+    ax_sol.set_axisbelow(True)
+    ax_sol.tick_params(length=3, width=0.7)
+    ax_sol.set_title("Solver only (in-process, no I/O)", loc="left", color=TEXT, fontsize=11.5, pad=8)
+
+    ra_sol_med = [e[1]["median_ns"] for e in entries]
+    ra_sol_err = [[e[1]["median_ns"] - e[1]["min_ns"] for e in entries],
+                  [e[1]["max_ns"] - e[1]["median_ns"] for e in entries]]
+    ru_sol_med = [e[2]["median_ns"] for e in entries]
+    ru_sol_err = [[e[2]["median_ns"] - e[2]["min_ns"] for e in entries],
+                  [e[2]["max_ns"] - e[2]["median_ns"] for e in entries]]
+
+    ax_sol.bar(x - width / 2, ra_sol_med, width, color=SERIES[0], label=rattle_label, zorder=3)
+    ax_sol.bar(x + width / 2, ru_sol_med, width, color=SERIES[1], label=ruckig_label, zorder=3)
+    ax_sol.errorbar(x - width / 2, ra_sol_med, yerr=ra_sol_err, **err_kw)
+    ax_sol.errorbar(x + width / 2, ru_sol_med, yerr=ru_sol_err, **err_kw)
+
+    sol_ymax = max(max(e[1]["max_ns"], e[2]["max_ns"]) for e in entries)
+    ax_sol.set_ylim(0, sol_ymax * 1.20 if sol_ymax > 0 else 1.0)
+    sol_pad = ax_sol.get_ylim()[1] * 0.028
+    for i, e in enumerate(entries):
+        ax_sol.text(x[i] - width / 2, e[1]["max_ns"] + sol_pad, f"{e[1]['median_ns']:.1f}",
+                    ha="center", va="bottom", color=TEXT, fontsize=9)
+        ax_sol.text(x[i] + width / 2, e[2]["max_ns"] + sol_pad, f"{e[2]['median_ns']:.1f}",
+                    ha="center", va="bottom", color=TEXT, fontsize=9)
+    ax_sol.set_ylabel("Median time per call [ns]")
+
+    # Bottom panel: secondary end-to-end CLI (text-I/O dominated) in us/case.
+    ax_e2e.grid(axis="y", color=GRID, linewidth=0.8)
+    ax_e2e.set_axisbelow(True)
+    ax_e2e.tick_params(length=3, width=0.7)
+    ax_e2e.set_title("End-to-end CLI (text-I/O dominated; solid = minus startup, pale top = startup)",
+                     loc="left", color=TEXT, fontsize=11.5, pad=8)
+
+    ra_med = [e[3]["median_us"] for e in entries]
+    ra_net = [e[6] for e in entries]
+    ra_start = [max(0.0, m - n) for m, n in zip(ra_med, ra_net)]
+    ra_err = [[e[3]["median_us"] - e[3]["min_us"] for e in entries],
+              [e[3]["max_us"] - e[3]["median_us"] for e in entries]]
+
+    ru_med = [e[4]["median_us"] for e in entries]
+    ru_net = [e[7] for e in entries]
+    ru_start = [max(0.0, m - n) for m, n in zip(ru_med, ru_net)]
+    ru_err = [[e[4]["median_us"] - e[4]["min_us"] for e in entries],
+              [e[4]["max_us"] - e[4]["median_us"] for e in entries]]
+    cat_med = [e[5]["median_us"] for e in entries]
+
+    ax_e2e.bar(x - width / 2, ra_net, width, color=SERIES[0], zorder=3)
+    ax_e2e.bar(x - width / 2, ra_start, width, bottom=ra_net, color=SERIES[0], alpha=0.30, zorder=3)
+    ax_e2e.bar(x + width / 2, ru_net, width, color=SERIES[1], zorder=3)
+    ax_e2e.bar(x + width / 2, ru_start, width, bottom=ru_net, color=SERIES[1], alpha=0.30, zorder=3)
+    ax_e2e.errorbar(x - width / 2, ra_med, yerr=ra_err, **err_kw)
+    ax_e2e.errorbar(x + width / 2, ru_med, yerr=ru_err, **err_kw)
 
     for i, c in enumerate(cat_med):
-        ax.hlines(c, x[i] - width, x[i] + width, colors=TEXT2, linestyles="--", linewidth=1.2,
-                  label="Pass-through (cat)" if i == 0 else None, zorder=5)
+        ax_e2e.hlines(c, x[i] - width, x[i] + width, colors=TEXT2, linestyles="--", linewidth=1.2,
+                      label="Pass-through (cat)" if i == 0 else None, zorder=5)
 
-    ymax = max(max(e[1]["max_us"], e[2]["max_us"]) for e in entries)
-    ax.set_ylim(0, ymax * 1.18 if ymax > 0 else 1.0)
-    pad = ax.get_ylim()[1] * 0.025
+    e2e_ymax = max(max(e[3]["max_us"], e[4]["max_us"]) for e in entries)
+    ax_e2e.set_ylim(0, e2e_ymax * 1.20 if e2e_ymax > 0 else 1.0)
+    e2e_pad = ax_e2e.get_ylim()[1] * 0.028
     for i, e in enumerate(entries):
-        ax.text(x[i] - width / 2, e[1]["max_us"] + pad, f"{e[1]['median_us']:.2f}",
-                ha="center", va="bottom", color=TEXT, fontsize=9)
-        ax.text(x[i] + width / 2, e[2]["max_us"] + pad, f"{e[2]['median_us']:.2f}",
-                ha="center", va="bottom", color=TEXT, fontsize=9)
+        ax_e2e.text(x[i] - width / 2, e[3]["max_us"] + e2e_pad, f"{e[3]['median_us']:.2f}",
+                    ha="center", va="bottom", color=TEXT, fontsize=9)
+        ax_e2e.text(x[i] + width / 2, e[4]["max_us"] + e2e_pad, f"{e[4]['median_us']:.2f}",
+                    ha="center", va="bottom", color=TEXT, fontsize=9)
+    ax_e2e.set_xticks(x, [e[0] for e in entries])
+    ax_e2e.set_ylabel("Median time per case [µs]")
 
-    ax.set_xticks(x, [e[0] for e in entries])
-    ax.set_ylabel("Median time per case [µs]")
-    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.01, 1.02), ncol=3, fontsize=9.5)
+    h1, l1 = ax_sol.get_legend_handles_labels()
+    h2, l2 = ax_e2e.get_legend_handles_labels()
+    fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 0.892),
+               ncol=3, fontsize=9.5)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, facecolor=SURFACE)
@@ -473,6 +619,8 @@ def parse_args(argv=None):
                    help="random corpus size passed to each generator (default: 20000)")
     p.add_argument("--seed", type=int, default=1, help="RNG seed for case generators (default: 1)")
     p.add_argument("--runs", type=int, default=5, help="timed alternating runs per program (default: 5)")
+    p.add_argument("--reps", type=int, default=50,
+                   help="in-process solver repetitions per case for --time-solver (default: 50)")
     p.add_argument("--native", action="store_true",
                    help="mark results as native x86-64 (default: local emulated run)")
     p.add_argument("--json", dest="json_out", help="write structured results to a JSON file")
@@ -484,6 +632,8 @@ def main(argv=None):
     args = parse_args(argv)
     if args.runs < 1:
         raise SystemExit("--runs must be at least 1")
+    if args.reps < 1:
+        raise SystemExit("--reps must be at least 1")
     ruckig = Path(args.ruckig).resolve()
     if not ruckig.is_file():
         raise SystemExit(f"Ruckig harness binary not found: {ruckig}")
@@ -495,7 +645,7 @@ def main(argv=None):
         for phase, short_label, table_label, binary in selected:
             phase_results.append(
                 benchmark_phase(phase, short_label, table_label, binary, ruckig,
-                                args.cases, args.seed, args.runs, tmpdir)
+                                args.cases, args.seed, args.runs, args.reps, tmpdir)
             )
 
     results = {
@@ -503,6 +653,7 @@ def main(argv=None):
         "native": bool(args.native),
         "machine": platform.machine(),
         "runs": args.runs,
+        "reps": args.reps,
         "seed": args.seed,
         "n_arg": args.cases,
         "ruckig": str(ruckig),
