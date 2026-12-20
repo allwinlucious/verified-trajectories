@@ -1,0 +1,198 @@
+# Spec: position control of one axis from any state, under velocity and acceleration limits
+
+Like [position-1dof.md](position-1dof.md), this file is the contract for the mathematical problem and its
+solution. It covers the real-number specification only; binary64 encodings, tolerances and rounding bounds
+belong to a later implementation stage.
+
+## The problem
+
+One axis starts at position `p0` with velocity `v0` and must reach target position `pf` with velocity `vf`,
+under symmetric velocity and acceleration limits `|v| ≤ v_max` and `|a| ≤ a_max` (no jerk limit), where
+`v_max > 0`, `a_max > 0`, `|v0| ≤ v_max` and `|vf| ≤ v_max`.
+
+Write `D = pf − p0` for the signed displacement. A motion of duration `T ≥ 0` is a velocity function `v(t)` on
+`[0, T]` satisfying:
+
+- **Endpoints:** `v(0) = v0` and `v(T) = vf`.
+- **Velocity limit:** `|v(s)| ≤ v_max` for every `s ∈ [0, T]`.
+- **Acceleration limit:** `|v(s) − v(r)| ≤ a_max · |s − r|` for all `r, s ∈ [0, T]` (Lipschitz continuity
+  with constant `a_max`, which is `|a| ≤ a_max` almost everywhere without assuming a derivative exists).
+- **Displacement:** `p(t) = p0 + ∫₀ᵗ v(s) ds` starts at `p(0) = p0` and reaches `p(T) = pf`, equivalently
+  `∫₀ᵀ v(s) ds = D`.
+
+## Velocity envelopes
+
+For any motion of duration `T`, the acceleration limit at the endpoints forces
+
+    T ≥ T_min := |vf − v0| / a_max,
+
+and at every instant `s ∈ [0, T]` the velocity lies between the lower and upper envelopes
+
+    H_T(s) = max(−v_max, v0 − a_max · s, vf − a_max · (T − s))
+    G_T(s) = min( v_max, v0 + a_max · s, vf + a_max · (T − s))
+
+so `H_T(s) ≤ v(s) ≤ G_T(s)`. Whenever `T ≥ T_min`, both `H_T` and `G_T` satisfy the endpoint, velocity and
+acceleration constraints themselves. Their displacements are
+
+    D_max(T) = ∫₀ᵀ G_T(s) ds =
+      a_max · T² / 4 + (v0 + vf) · T / 2 − (vf − v0)² / (4 a_max)      if T ≤ T_sat⁺,
+      v_max · T − ((v_max − v0)² + (v_max − vf)²) / (2 a_max)           if T ≥ T_sat⁺,
+
+    D_min(T) = ∫₀ᵀ H_T(s) ds = −D_max(T; −v0, −vf),
+
+where `T_sat⁺ = (2 v_max − v0 − vf) / a_max` and `T_sat⁻ = (2 v_max + v0 + vf) / a_max` are the durations at
+which `G_T` first reaches `+v_max` and `H_T` first reaches `−v_max`.
+
+At `T = T_min`, `H_{T_min} = G_{T_min}` is the single full-acceleration ramp from `v0` to `vf`, covering
+
+    D_ramp = (v0 + vf) · |vf − v0| / (2 a_max).
+
+The saturation displacements at `T_sat⁺` and `T_sat⁻` are
+
+    D_sat⁺ = (2 v_max² − v0² − vf²) / (2 a_max),
+    D_sat⁻ = (v0² + vf² − 2 v_max²) / (2 a_max),
+
+with `D_sat⁻ ≤ D_ramp ≤ D_sat⁺` for every state within `|v0|, |vf| ≤ v_max`.
+
+## The fastest motion
+
+Comparing `D` with `D_ramp`, `D_sat⁺` and `D_sat⁻` partitions all states into five shape cases:
+
+1. **Single ramp (`D = D_ramp`):** full acceleration of constant sign from `v0` to `vf` (zero duration if
+   `v0 = vf`, including `D = 0, v0 = vf ≠ 0`, where the axis is already at `(pf, vf)` and the first positive
+   feasible duration is the return loop `4 |v0| / a_max`; see *Feasible durations*).
+
+       T* = T_min = |vf − v0| / a_max.
+
+2. **UP–DOWN triangle (`D_ramp < D ≤ D_sat⁺`):** accelerate at `+a_max` to peak velocity
+   `v_peak = √(a_max · D + (v0² + vf²) / 2) ∈ (|max(v0, vf)|, v_max]`, then decelerate at `−a_max` to `vf`.
+   Attained by `G_{T*}`.
+
+       T* = (2 √(a_max · D + (v0² + vf²) / 2) − v0 − vf) / a_max.
+
+3. **UP–HOLD–DOWN trapezoid (`D > D_sat⁺`):** accelerate at `+a_max` to `+v_max`, cruise at `+v_max`, then
+   decelerate at `−a_max` to `vf`. Attained by `G_{T*}`.
+
+       T* = D / v_max + ((v_max − v0)² + (v_max − vf)²) / (2 a_max · v_max).
+
+4. **DOWN–UP triangle (`D_sat⁻ ≤ D < D_ramp`):** decelerate at `−a_max` to trough velocity
+   `v_trough = −√((v0² + vf²) / 2 − a_max · D) ∈ [−v_max, −|min(v0, vf)|)`, then accelerate at `+a_max` to `vf`.
+   Attained by `H_{T*}`.
+
+       T* = (2 √((v0² + vf²) / 2 − a_max · D) + v0 + vf) / a_max.
+
+5. **DOWN–HOLD–UP trapezoid (`D < D_sat⁻`):** decelerate at `−a_max` to `−v_max`, cruise at `−v_max`, then
+   accelerate at `+a_max` to `vf`. Attained by `H_{T*}`.
+
+       T* = −D / v_max + ((v_max + v0)² + (v_max + vf)²) / (2 a_max · v_max).
+
+Overshoot-and-return moves are not separate formulas: they fall directly into cases 2–5. For example, when
+`v0 > 0`, `vf = 0`, and `0 ≤ D < v0² / (2 a_max)` (so braking to rest covers `D_ramp = v0² / (2 a_max) > D`,
+including `D = 0, v0 > 0, vf = 0`), the optimal motion is case 4 or 5 (`H_{T*}`): it brakes past `pf`,
+reverses to negative velocity `v_trough < 0` (or `−v_max`), and accelerates back to `(pf, 0)`. Likewise,
+starting away from the target (`v0 · D < 0`) falls directly into whichever of cases 1–5 matches the sign of
+`D − D_ramp` (for example, `v0 < 0, D > 0` with `vf ≤ −v0` has `D > D_ramp` and uses case 2 or 3, `G_{T*}`).
+
+**Symmetries and special cases:**
+
+- **Rest to rest (`v0 = vf = 0`, `D ≥ 0`):** `D_ramp = 0` and `D_sat⁺ = v_max² / a_max`, so `T*` reduces to
+  [position-1dof.md](position-1dof.md): `2 √(D / a_max)` for `D ≤ v_max² / a_max` and `D / v_max + v_max / a_max`
+  otherwise.
+- **Mirror symmetry:** negating `(D, v0, vf)` leaves `T*` unchanged and swaps the upper and lower envelopes.
+- **Time reversal:** swapping `(v0, vf)` leaves `T*` unchanged (`v(t) ↦ v(T − t)`).
+- **Discontinuity at `D = D_ramp` for same-sign velocities:** when `v0 > 0` and `vf > 0`, `T*` equals `T_min`
+  at `D = D_ramp`, but as `D → D_ramp⁻` it approaches `(v0 + vf + 2 min(v0, vf)) / a_max > T_min` (the axis
+  must brake through zero, reverse and return). Symmetrically, when `v0 < 0` and `vf < 0`, `T*` jumps up as
+  `D` rises past `D_ramp`.
+
+## Feasible durations
+
+Unlike rest-to-rest moves, **not every duration `T ≥ T*` is feasible.** Because the set of velocity profiles
+satisfying the endpoint and kinematic limits on `[0, T]` is convex and contains `H_T` and `G_T`, a motion of
+duration `T` exists **if and only if**
+
+    T ≥ T_min   and   D_min(T) ≤ D ≤ D_max(T).
+
+Equivalently, the set of all feasible durations is either `[T*, ∞)` or the union of two closed intervals
+`[T*, T_1] ∪ [T_2, ∞)` separated by a single open **blocked interval** `(T_1, T_2)`:
+
+- When `v0 > 0`, `vf > 0` and `D_ramp ≤ D < (v0² + vf²) / (2 a_max)`, the blocked interval is `(T_1, T_2)` with
+
+      T_1 = (v0 + vf − 2 √((v0² + vf²) / 2 − a_max · D)) / a_max,
+      T_2 = (v0 + vf + 2 √((v0² + vf²) / 2 − a_max · D)) / a_max,
+
+  where `T* ≤ T_1 < T_2` (with `T* = T_1 = T_min` when `D = D_ramp`).
+- Symmetrically, when `v0 < 0`, `vf < 0` and `−(v0² + vf²) / (2 a_max) < D ≤ D_ramp`, the blocked interval is
+  `(T_1, T_2)` with
+
+      T_1 = (−(v0 + vf) − 2 √((v0² + vf²) / 2 + a_max · D)) / a_max,
+      T_2 = (−(v0 + vf) + 2 √((v0² + vf²) / 2 + a_max · D)) / a_max.
+
+  In particular, for `D = 0` and `v0 = vf ≠ 0` (either sign), `T* = T_1 = 0` is isolated and the feasible
+  durations are `{0} ∪ [4 |v0| / a_max, ∞)`: the first positive feasible duration is the return loop
+  `4 |v0| / a_max`.
+
+- In all other cases (including whenever `v0 · vf ≤ 0`), every `T ≥ T*` is feasible.
+
+Intuitively, a blocked interval occurs when both `v0` and `vf` have the same strict sign `σ = sign(v0) = sign(vf)`
+and the displacement in that common direction, `σ · D`, is at least the direct-ramp displacement `σ · D_ramp`
+and strictly less than the natural stopping-plus-restarting displacement `(v0² + vf²) / (2 a_max)`: for
+intermediate durations `T ∈ (T_1, T_2)`, even full braking down and full acceleration back up cannot dip low
+enough to avoid covering more than `σ · D`, until `T ≥ T_2` leaves enough time to cross zero and backtrack.
+
+## Guarantees
+
+For every `D, v0, vf ∈ ℝ`, `v_max > 0`, `a_max > 0` with `|v0| ≤ v_max` and `|vf| ≤ v_max`:
+
+1. **Attained within limits:** there exists a motion of duration `T*` satisfying the endpoints, velocity limit
+   `|v| ≤ v_max`, Lipschitz acceleration limit `|v(s) − v(r)| ≤ a_max · |s − r|`, and displacement `∫₀^{T*} v = D`
+   (attained by `G_{T*}` when `D ≥ D_ramp` and `H_{T*}` when `D < D_ramp`).
+2. **Time-optimal:** no motion within the limits covers `D` in less than `T*`.
+3. **Exact duration feasibility:** a motion of duration `T` exists if and only if `T ≥ T_min` and
+   `D_min(T) ≤ D ≤ D_max(T)`, equivalently `T ≥ T*` and `T` is not in the blocked interval `(T_1, T_2)` above.
+4. **Symmetries and rest-to-rest reduction:** `T*` is invariant under `(D, v0, vf) ↦ (−D, −v0, −vf)` and under
+   `(v0, vf) ↦ (vf, v0)`, and agrees with `Position1D.tStar` when `v0 = vf = 0` and `D ≥ 0`.
+
+All four guarantees over the reals are proved in Lean in
+[`Trajectories.PositionState1D`](../lean/Trajectories/PositionState1D.lean):
+`exists_motion`, `fastest_isLeast`, `exists_motion_iff_envelopes`, `exists_motion_iff`, `tStar_neg`,
+`tStar_swap`, and `tStar_rest`.
+
+## Checked by tests
+
+[`tests/pstate.py`](../tests/pstate.py) checks `T*` and the blocked-interval formula against Ruckig's public
+position-control API (`oracle/ruckig/harness.cpp`, kind `pstate D v0 vf v_max a_max`, `max_jerk` left at
+infinity, current and target accelerations 0) on 20,000 random states plus 352 edge cases covering all five
+shapes, rest-to-rest moves, `D = 0`, moving away from the target, overshoot-and-return, exact `±v_max`
+endpoints, regime boundaries, mirror symmetry and time reversal, plus 1,513 prescribed-duration cases probing
+the blocked interval:
+
+- **Main agreement:** of the 20,352 minimum-time cases, 18,273 lie outside the `|D − D_ramp| ≤ 1e-12 · max(1, |D_ramp|)`
+  band and 2,079 lie inside it. Exact counts inside the band depend slightly on platform floating-point contraction
+  (non-FMA on x86-64 vs FMA on arm64): Ruckig agrees with the spec on **19,797** cases on x86-64 (**19,800** on
+  arm64) — all 18,273 outside the band plus 1,524 (1,527 on arm64) inside it — and on all 1,513 prescribed-duration
+  cases around the blocked interval, with **0 unexpected disagreements** on both platforms. Across the agreeing
+  cases the worst relative difference on `T*` is **133 ulp** (82.8 ulp across the 18,273 outside-band cases on
+  both platforms, from binary64 cancellation in `2 √(…) − v0 − vf`), and on the blocked-interval `minimum_duration`
+  check the worst relative difference is `1.22e-15` on x86-64 (`8.72e-16` on arm64) with endpoints within `1e-8`.
+- **Known differences with Ruckig inside `|D − D_ramp| ≤ 1e-12 · max(1, |D_ramp|)`** (555 cases on x86-64; 552 on arm64):
+  1. **Discontinuity tolerance for same-sign velocities (`v0 · vf > 0`, `(D − D_ramp) · v0 < 0`, 524 cases on x86-64 / 526 on arm64):**
+     when `D` lies within binary64 rounding of `D_ramp` on the discontinuous overshoot side (including subnormal
+     `D = ∓5e-324` when `v0 = vf = ±3`), the exact real `T*` jumps discontinuously from `T_min` to
+     `(±(v0 + vf) + 2 min(|v0|, |vf|)) / a_max`, whereas Ruckig returns the single-ramp duration `T_min` with
+     final position `D_ramp` (within its internal position tolerance of `D`).
+  2. **Subnormal underflow on the continuous side (`v0 · vf > 0`, `(D − D_ramp) · v0 ≥ 0`, 6 cases):** when
+     `v0 = vf = ±3` and `D = ±5e-324` on the continuous side of `D_ramp = 0`, the exact real duration is
+     `T* = |D| / |v0| ≈ 1.67e-324` (which rounds to binary64 `0.0`), and Ruckig returns `T = 0` with final
+     position `0`.
+  3. **Square-root singularity tolerance (`v0 = 0` or `vf = 0`, 5 cases):** at `D = nextafter(D_ramp)` on the
+     overshoot side, `T* − T_min` scales as `√|D − D_ramp| ~ 1e-8`, whereas Ruckig returns `T_min` with final
+     position `D_ramp` (1 ulp from `D`).
+  4. **Ruckig calculation failure near `D_ramp` for opposite-sign velocities (`v0 · vf < 0`, 19 cases on x86-64 / 15 on arm64):**
+     when `D` is the binary64-rounded input nearest `D_ramp` (differing from exact `D_ramp` by at most 0.5 ulp,
+     so near a valid single ramp rather than exactly on it) with `v0 · vf < 0`, Ruckig returns error code `-110`
+     (`ErrorExecutionTimeCalculation`), even though a valid motion exists with smooth `T* ≈ T_min`.
+  5. **Long-way return loop on the continuous side (`v0 · vf > 0`, `(D − D_ramp) · v0 ≥ 0`, 1 case on x86-64 / 0 on arm64):**
+     when `D` is the binary64 rounding of `D_ramp` slightly on the continuous side (e.g., `p08836`), non-FMA
+     rounding on x86-64 flips Ruckig's internal side test across `D_ramp` so it returns the valid return-loop
+     duration `(|v0 + vf| + 2 min(|v0|, |vf|)) / a_max` instead of `T_min` (reaching `(D, vf)` accurately).

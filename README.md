@@ -8,7 +8,7 @@ and tested against an industry motion planner.**
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Ruckig vs spec](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
 [![Lean 4.35 + Mathlib](https://img.shields.io/badge/Lean-4.35%20%2B%20Mathlib-0f4a96)](lean/)
-[![theorems: 89](https://img.shields.io/badge/theorems-89-0f4a96)](lean/scripts/CheckAxioms.lean)
+[![theorems: 96](https://img.shields.io/badge/theorems-96-0f4a96)](lean/scripts/CheckAxioms.lean)
 [![sorry: 0](https://img.shields.io/badge/sorry-0-00b894)](.github/workflows/lean.yml)
 [![Rattle](https://img.shields.io/badge/Rattle-research%20preview-f47230)](https://github.com/anthropics/rattle)
 [![License: MIT](https://img.shields.io/badge/license-MIT-666666)](LICENSE)
@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-20 | **P6b: position control from any state (acceleration-limited).** `PositionState1D` proves the closed-form minimum time from any `(p0, v0)` to any `(pf, vf)`, including moves that overshoot and come back, and characterizes exactly which durations are feasible: when both velocities share a sign and the distance is short, there is a gap of impossible durations (Ruckig's "blocked interval"), now proved. Against Ruckig on 20,352 moves and 1,513 prescribed durations: no unexpected differences ([spec](spec/position-state-1dof.md)). |
 | 2026-12-20 | **Arbitrary states begin (P6a): velocity control from any state.** `VelocityState1D` proves the closed-form minimum time from any `(v0, a0)` to any `(vf, af)` under acceleration and jerk limits, including reversals and target accelerations of either sign; on 20,310 cases Ruckig's velocity interface agrees within 1.82 ulp, with 7 listed edge-case differences ([spec](spec/velocity-state-1dof.md)). The roadmap now puts many DoF (time-synchronized) at P7 and blends at P8. |
 | 2026-12-20 | **Fifth verified binary: the guaranteed stop.** `rattle/brake/` was written from the spec by three clean-room agents in turn (Codex twice, then Gemini through agy, as quotas ran out) and proves Phase 1: from every state within the limits, a stop that keeps velocity, acceleration and jerk within the limits at every instant, ends at rest, and takes at most `v_max/a_max + 2a_max/j`. On 20,148 states it passes the strict checker; durations are within 10.6 ulp (5.9·2⁻⁵² relative, inside the spec's 8·2⁻⁵²) of the proved optimum. Ruckig is closer on ordinary states (3.1 ulp) but returns a wrong stop on 35 near-rest states. |
 | 2026-12-20 | **Fourth verified binary: the jerk-limited S-curve** (velocity control). A clean-room Claude agent wrote `rattle/scurve/` from the spec and proved Phase 1, including that `with_duration` returns a profile exactly when one exists (up to the spec's `1e-12` margin). On 40,273 cases it passes the strict checker and is within **2.14 ulp** of the exact optimum; Ruckig is within 2.50 ulp, and returns 0 on 6 subnormal changes. |
@@ -89,7 +90,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 | Blend zone, acceleration limit, θ ≤ 118.7° | arc – straight – arc from the circle | ✅ `BlendZone` | has no blends | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed | has no blends | ⬜ |
 | Blend zone, tight | carry speed in, brake while turning | 🟡 bracket proved | has no blends | ⬜ |
-| Arbitrary start and target states, jerk limit | Ruckig's central problem | 🟡 velocity from any state (`VelocityState1D`) | ✅ velocity: within 1.82 ulp | ⬜ |
+| Arbitrary start and target states | Ruckig's central problem | 🟡 velocity from any state (`VelocityState1D`); position without jerk limit, with blocked intervals (`PositionState1D`); jerk-limited position next | ✅ both: no unexpected differences | ⬜ |
 | Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved, gap `≤ τ(1 − cos(θ/2))` | has no blends | ⬜ |
 
 ## How it fits together
@@ -109,7 +110,7 @@ Proofs show that the code meets the spec. They cannot show that the spec means w
 of the tests: an established planner, run on tens of thousands of inputs, has to satisfy the same spec.
 
 Every theorem below depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). CI checks
-all 89 of them with [`CheckAxioms.lean`](lean/scripts/CheckAxioms.lean).
+all 96 of them with [`CheckAxioms.lean`](lean/scripts/CheckAxioms.lean).
 
 ## One axis
 

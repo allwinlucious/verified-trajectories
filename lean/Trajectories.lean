@@ -13,3 +13,4 @@ import Trajectories.BlendAstraExamples
 import Trajectories.BlendJerk
 import Trajectories.BlendJerkUpper
 import Trajectories.VelocityState1D
+import Trajectories.PositionState1D

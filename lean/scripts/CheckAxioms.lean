@@ -90,3 +90,10 @@ import Trajectories
 #print axioms Trajectories.VelocityState1D.tStar_self_zero
 #print axioms Trajectories.VelocityState1D.tStar_zero_accel
 #print axioms Trajectories.VelocityState1D.tStar_brake_isLeast
+#print axioms Trajectories.PositionState1D.exists_motion
+#print axioms Trajectories.PositionState1D.fastest_isLeast
+#print axioms Trajectories.PositionState1D.exists_motion_iff_envelopes
+#print axioms Trajectories.PositionState1D.exists_motion_iff
+#print axioms Trajectories.PositionState1D.tStar_neg
+#print axioms Trajectories.PositionState1D.tStar_swap
+#print axioms Trajectories.PositionState1D.tStar_rest
