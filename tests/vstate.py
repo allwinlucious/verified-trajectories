@@ -15,10 +15,25 @@ import random
 import sys
 import tempfile
 from decimal import Decimal, getcontext
+from fractions import Fraction as Q
 
 getcontext().prec = 50
 ULP = 2.0 ** -52
 RUCKIG_RANGE = 7e3
+
+
+def direct_branch(v0, a0, vf, af, j):
+    """Exact rational sign of (vf - v0) - dv_direct(a0, af, j): -1, 0, or +1."""
+    v0q, a0q, vfq, afq, jq = map(Q, (v0, a0, vf, af, j))
+    lhs = 2 * jq * (vfq - v0q)
+    rhs = (a0q + afq) * abs(afq - a0q)
+    return 0 if lhs == rhs else (1 if lhs > rhs else -1)
+
+
+def dv_residual_q(v0, a0, vf, af, j):
+    """Exact rational (vf - v0) - dv_direct(a0, af, j)."""
+    v0q, a0q, vfq, afq, jq = map(Q, (v0, a0, vf, af, j))
+    return (vfq - v0q) - (a0q + afq) * abs(afq - a0q) / (2 * jq)
 
 
 def dv_direct(a0, af, j):
@@ -33,12 +48,12 @@ def t_star_pos(dv, a0, af, a_max, j):
 
 
 def t_star_dec(v0, a0, vf, af, a_max, j):
+    branch = direct_branch(v0, a0, vf, af, j)
     v0, a0, vf, af, a_max, j = map(Decimal, (v0, a0, vf, af, a_max, j))
     dv = vf - v0
-    dv0 = dv_direct(a0, af, j)
-    if dv == dv0:
+    if branch == 0:
         return abs(af - a0) / j
-    if dv > dv0:
+    if branch > 0:
         return t_star_pos(dv, a0, af, a_max, j)
     return t_star_pos(-dv, -a0, -af, a_max, j)
 
@@ -58,15 +73,15 @@ def integral_H_dec(a0, af, a_max, j, T):
 
 def profile_phases_dec(v0, a0, vf, af, a_max, j):
     """Return list of (duration, jerk) phases achieving T* over 50-digit Decimals."""
+    branch = direct_branch(v0, a0, vf, af, j)
     v0, a0, vf, af, a_max, j = map(Decimal, (v0, a0, vf, af, a_max, j))
     dv = vf - v0
-    dv0 = dv_direct(a0, af, j)
-    if dv == dv0:
+    if branch == 0:
         if af == a0:
             return []
         sgn = Decimal(1) if af > a0 else Decimal(-1)
         return [(abs(af - a0) / j, sgn * j)]
-    sigma = Decimal(1) if dv > dv0 else Decimal(-1)
+    sigma = Decimal(1) if branch > 0 else Decimal(-1)
     b0, bf, sdv = sigma * a0, sigma * af, sigma * dv
     q = j * sdv + (b0 * b0 + bf * bf) / 2
     if q <= a_max * a_max:
@@ -104,9 +119,10 @@ def edge_cases():
             for dv in (-5.0, -0.1, 0.0, 0.1, 5.0):
                 out.append(("reversal", 0.0, a0, dv, af, 2.0, 4.0))
     # 5. Shape-case boundaries: exact direct ramp, adjacent to direct ramp (including
-    #    discontinuity when max(a0, af) < 0 or min(a0, af) > 0), zero-duration collapse,
-    #    and saturation boundary q = a_max^2
+    #    discontinuity when max(a0, af) < 0 or min(a0, af) > 0, sub-50-digit perturbation),
+    #    zero-duration collapse, and saturation boundary q = a_max^2
     out.append(("zero_collapse", 0.0, 1.0, 1e-16, 1.0, 2.0, 1.0))
+    out.append(("direct_boundary", 2.0 ** -200, 2.0, 1.5, 1.0, 10.0, 1.0))
     for a0, af, a_max, j in (
         (-2.0, -2.0, 10.0, 1.0),
         (-2.0, -1.0, 10.0, 1.0),
@@ -208,25 +224,25 @@ def evaluate_ruckig(cases_path, results_path, verbose=True):
         n += 1
         t_f, a_f, v_f = float(t), float(a_end), float(v_end)
         end_ok = int(result) >= 0 and abs(v_f - vf) < 1e-8 and abs(a_f - af) < 1e-8
-        dv = dvf_d - dv0_d
-        dv0 = dv_direct(da0_d, daf_d, dj_d)
         tmin = abs(daf_d - da0_d) / dj_d
+        ddv_q = abs(dv_residual_q(v0, a0, vf, af, j_max))
+        ddv_tol = Q(1, 10 ** 12) * (1 + abs(Q(a0) + Q(af)) * abs(Q(af) - Q(a0)) / (2 * Q(j_max)))
 
         # Known difference 1: direct-ramp jump discontinuity when a0, af share strict sign
         # and |dv - dv_direct| is within floating-point rounding tolerance (Ruckig returns T_min).
         near_direct_discont = (
-            abs(dv - dv0) <= Decimal("1e-12") * (Decimal(1) + abs(dv0))
+            ddv_q <= ddv_tol
             and ts > tmin + Decimal("1e-6")
             and abs(Decimal(t) - tmin) <= Decimal("1e-12") * (Decimal(1) + tmin)
         )
         if end_ok and near_direct_discont:
-            known_discont.append((i, float(ts), t_f, float(abs(dv - dv0))))
+            known_discont.append((i, float(ts), t_f, float(ddv_q)))
             continue
 
         # Known difference 2: zero-duration collapse when |dv - dv_direct| is tiny and a0 = af != 0,
         # where Ruckig returns duration 0 instead of T* > 0.
-        if end_ok and ts > 0 and t_f == 0.0 and abs(dv - dv0) <= Decimal("1e-12") * (Decimal(1) + abs(dv0)):
-            known_collapse.append((i, float(ts), float(abs(dv - dv0))))
+        if end_ok and ts > 0 and Decimal(t).is_zero() and ddv_q <= ddv_tol:
+            known_collapse.append((i, float(ts), float(ddv_q)))
             continue
 
         scale = ts + (abs(da0_d) + abs(daf_d)) / dj_d
@@ -244,7 +260,7 @@ def evaluate_ruckig(cases_path, results_path, verbose=True):
             known_cancel.append((i, raw_ulps, scaled_ulps, float(ts), t_f))
             continue
 
-        t_ok = (scaled_ulps <= 4.0) if ts > 0 else abs(t_f) <= 1e-12
+        t_ok = (scaled_ulps <= 4.0) if ts > 0 else Decimal(t).is_zero()
         if not (end_ok and t_ok):
             fails += 1
             if verbose and fails <= 15:
@@ -348,7 +364,8 @@ def verify_case_math(tag, v0, a0, vf, af, a_max, j_max):
 
     # Envelope optimality: catches returning a non-minimal root (e.g., past a blocked interval)
     if ts > tmin + tol:
-        for frac in (Decimal("0"), Decimal("0.25"), Decimal("0.5"), Decimal("0.999999")):
+        assert direct_branch(v0, a0, vf, af, j_max) != 0, f"{tag}: T*={ts} > T_min={tmin} at direct ramp"
+        for frac in (Decimal("0.25"), Decimal("0.5"), Decimal("0.999999")):
             t_short = tmin + frac * (ts - tmin)
             ig_s = integral_G_dec(da0_d, daf_d, da_d, dj_d, t_short)
             ih_s = integral_H_dec(da0_d, daf_d, da_d, dj_d, t_short)
@@ -385,10 +402,12 @@ def test_discontinuity_bug():
     assert t_star_dec(0.0, -2.0, -1.499999, -1.0, 10.0, 1.0) > Decimal("5")
     # Limit-corner reversal: a0 = af = a_max = 1, j = 1, dv = -0.01 must saturate at -a_max (T* = 4.01).
     assert t_star_dec(0, 1, Decimal("-0.01"), 1, 1, 1) == Decimal("4.01")
+    # Sub-50-digit perturbation below direct ramp: exact branch is lower (T* > 5), not direct ramp (T = 1).
+    assert t_star_dec(2.0 ** -200, 2.0, 1.5, 1.0, 10.0, 1.0) >= Decimal("5")
 
 
 def test_checker_integrity():
-    """Catches silent passes on empty, truncated, duplicated, unknown, or out-of-range-missing results."""
+    """Catches silent passes on empty, truncated, duplicated, unknown, or nonzero-on-zero results."""
     with tempfile.TemporaryDirectory() as tmp:
         c_empty = os.path.join(tmp, "empty_cases.txt")
         c_two = os.path.join(tmp, "two_cases.txt")
@@ -397,6 +416,7 @@ def test_checker_integrity():
         r_trunc = os.path.join(tmp, "trunc_res.txt")
         r_dup = os.path.join(tmp, "dup_res.txt")
         r_unk = os.path.join(tmp, "unk_res.txt")
+        r_nonzero = os.path.join(tmp, "nonzero_res.txt")
 
         open(c_empty, "w").write("# empty\n")
         # c1 is in range (T*=0); c2 exceeds RUCKIG_RANGE (T*=10001) and must still fail if missing.
@@ -409,12 +429,14 @@ def test_checker_integrity():
         open(r_trunc, "w").write("c1 0 0 0 0\n")
         open(r_dup, "w").write("c1 0 0 0 0\nc1 0 0 0 0\nc2 0 10001 0 10000\n")
         open(r_unk, "w").write("c1 0 0 0 0\nc2 0 10001 0 10000\nc9 0 0 0 0\n")
+        open(r_nonzero, "w").write("c1 0 5e-13 0 0\nc2 0 10001 0 10000\n")
 
         assert evaluate_ruckig(c_empty, r_empty, verbose=False) > 0, "empty cases file must fail"
         assert evaluate_ruckig(c_two, r_empty, verbose=False) == 2, "empty results must fail every missing case"
         assert evaluate_ruckig(c_two, r_trunc, verbose=False) == 1, "missing out-of-range case must fail"
         assert evaluate_ruckig(c_two, r_dup, verbose=False) == 1, "duplicate result id must fail"
         assert evaluate_ruckig(c_two, r_unk, verbose=False) == 1, "unknown result id must fail"
+        assert evaluate_ruckig(c_two, r_nonzero, verbose=False) == 1, "nonzero duration when T*=0 must fail"
         assert evaluate_ruckig(c_two, r_ok, verbose=False) == 0, "complete matching results must pass"
 
 
