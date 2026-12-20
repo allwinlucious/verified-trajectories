@@ -2,8 +2,7 @@
 
 Speed comparison of the five verified `x86-64` Rattle binaries (`velocity`, `position`, `scurve`,
 `position_jerk`, `brake`) against the Ruckig C++ harness on native `x86-64` Linux. Raw per-run timings and
-binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json) (an emulated Apple
-Silicon run is also archived in [`benchmark-local.json`](benchmark-local.json)).
+binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json).
 
 ## Headline: solver-only speed (native x86-64, in-process, no I/O)
 
@@ -32,7 +31,11 @@ solvers take **4.3–31.1 ns/call** versus **32.5–162.1 ns/call** for `ruckig:
 **Fairness caveat:** each Rattle binary solves one fixed 1-DoF problem class in closed form and returns a
 compact profile struct, whereas Ruckig's `calculate` is a general solver (arbitrary initial/final states, many
 DoF, synchronization) that populates a full `Trajectory<1>` object. These ratios therefore compare per-problem
-speed on these five classes, not a claim that Rattle is a faster general-purpose Ruckig.
+speed on these five classes, not a claim that Rattle is a faster general-purpose Ruckig. Compiler flags also
+matter: the table above was measured against Ruckig built with `-O2` (without `-DNDEBUG`), whereas a release
+`-O3 -DNDEBUG` build (now used by [`jobs/bench_job.sh`](../jobs/bench_job.sh) and the reproducing command
+below) is faster for Ruckig (~12–22% on arm64); the Rattle Bazel targets also do not set `o3 = True`, so
+neither side in the table above was built at maximum optimization flags.
 
 ![Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked](media/benchmark.png)
 
@@ -100,13 +103,19 @@ For every phase that has a verified Rattle binary (`velocity`, `position`, `scur
 
 ## Reproducing
 
-Native `x86-64` Linux run without Docker (the command used for the results above, building a static
-`ruckig-harness` at the pinned Ruckig commit and running `tools/benchmark.py --native`):
+**Getting the verified Rattle binaries:** build them on an `x86-64` Linux host via
+[`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) and [`jobs/prove_job.sh`](../jobs/prove_job.sh) (or
+locally with `docker compose run --rm rattle sh -c 'cd rattle && bazel build //...'` once Rattle is in
+`build/rattle-src`, as documented in [`README.md`](../README.md)).
+
+Native `x86-64` Linux run without Docker (building a static release `-O3 -DNDEBUG` `ruckig-harness` at the
+pinned Ruckig commit and running `tools/benchmark.py --native`; the table above used `-O2` before the release
+flag change):
 
 ```bash
 git clone -q https://github.com/pantor/ruckig /tmp/ruckig \
   && git -C /tmp/ruckig checkout -q 4b30fdc917360740092b6a07baa263876d9ba15d
-g++ -std=c++17 -O2 -static -I /tmp/ruckig/include -o "$PWD/ruckig-harness" \
+g++ -std=c++17 -O3 -DNDEBUG -static -I /tmp/ruckig/include -o "$PWD/ruckig-harness" \
   oracle/ruckig/harness.cpp $(ls /tmp/ruckig/src/ruckig/*.cpp | grep -v cloud_client)
 python tools/benchmark.py --native \
   --ruckig "$PWD/ruckig-harness" \
@@ -116,9 +125,9 @@ python tools/benchmark.py --native \
   --plot docs/media/benchmark.png
 ```
 
-Native `x86-64` Linux run with Docker (builds `ruckig` and `py`, builds and installs Rattle binaries inside
-the `rattle` container when present, writes `build/benchmark-native.json`, `build/benchmark-native.md`, and
-updates `docs/media/benchmark.png`):
+Native `x86-64` Linux run with Docker (builds a release `-O3 -DNDEBUG` `ruckig-harness`, builds `py`, builds
+fresh Rattle binaries into `build/bench-bins` when Rattle is present without touching `BIN_DIR`, writes
+`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark.png`):
 
 ```bash
 jobs/bench_job.sh

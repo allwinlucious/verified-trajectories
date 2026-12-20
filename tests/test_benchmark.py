@@ -275,26 +275,37 @@ if {extra_row!r}:
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("row", (proc.stdout + proc.stderr).lower())
 
-    def test_native_flag_and_bin_dir_discovery_reports_skipped_phases(self):
-        """Catches broken --native flag, --bin-dir lookup, or silently skipping missing phases."""
+    def test_native_flag_refused_on_non_x86_and_bin_dir_reports_skipped_phases(self):
+        """Catches accepting --native on non-x86_64 hosts or silently skipping missing phases in --bin-dir."""
+        import platform
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             log = td / "log.txt"
             ruckig = self._make_echo_solver(td, "ruckig", log, is_ruckig=True)
             self._make_echo_solver(td, "position-bin", log)
-            out_json = td / "native.json"
+            out_json = td / "out.json"
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--bin-dir", str(td),
-                 "-n", "15", "--runs", "2", "--reps", "2", "--native", "--json", str(out_json)],
+                 "-n", "15", "--runs", "2", "--reps", "2", "--json", str(out_json)],
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             data = json.loads(out_json.read_text())
-            self.assertTrue(data["native"])
-            self.assertEqual(data["mode"], "native")
+            is_x86 = platform.machine() in ("x86_64", "AMD64")
+            self.assertEqual(data["native"], is_x86)
+            self.assertEqual(data["mode"], "native" if is_x86 else "emulated")
             self.assertEqual([p["phase"] for p in data["phases"]], ["position"])
             self.assertIn("skipped", proc.stderr.lower())
             self.assertIn("velocity", proc.stderr.lower())
+
+            if not is_x86:
+                bad = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--ruckig", str(ruckig), "--bin-dir", str(td),
+                     "-n", "15", "--runs", "2", "--reps", "2", "--native"],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn("x86_64", bad.stdout + bad.stderr)
 
     def test_fails_when_solver_exits_nonzero(self):
         """Catches silently ignoring a crashing binary."""
@@ -314,16 +325,25 @@ if {extra_row!r}:
     def _setup_fake_repo_for_bench_job(self, td: Path) -> tuple[Path, Path, dict]:
         repo = td / "repo"
         (repo / "jobs").mkdir(parents=True)
+        (repo / "oracle" / "ruckig").mkdir(parents=True)
         shutil.copy2(BENCH_JOB, repo / "jobs" / "bench_job.sh")
-        for pkg in ("velocity", "position", "scurve", "position_jerk"):
+        shutil.copy2(ROOT / "oracle" / "ruckig" / "Dockerfile", repo / "oracle" / "ruckig" / "Dockerfile")
+        for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
             (repo / "rattle" / pkg).mkdir(parents=True)
         stubs = td / "stubs"
         stubs.mkdir()
+        docker_log = td / "docker.log"
         write_exec(stubs / "uname", 'if [ "${1:-}" = "-m" ]; then echo x86_64; else echo "Linux x86_64 STUB"; fi\n', "/bin/sh")
         write_exec(stubs / "nproc", "echo 8\n", "/bin/sh")
-        write_exec(stubs / "docker", """
+        write_exec(stubs / "docker", f"""
+echo "ARGS: $*" >> "{docker_log}"
+if [ "$1" = "build" ]; then
+  cat >> "{docker_log}"
+  echo "sha256:stubbenchimg"
+  exit 0
+fi
 case "$*" in
-  *"/usr/local/bin/ruckig-harness"*) printf '#!/bin/sh\\nexit 0\\n' ;;
+  *"/usr/local/bin/ruckig-harness"*) printf '#!/bin/sh\\nif [ "${{1:-}}" = "--time-solver" ]; then echo "solver_time cases=0 calls=0 seconds=0 checksum=0"; fi\\nexit 0\\n' ;;
   *"/RUCKIG_COMMIT"*) echo "deadbeef1234" ;;
   *"benchmark.py"*) echo "| Phase | Cases |" ;;
   *) exit 0 ;;
@@ -333,62 +353,98 @@ esac
         env["PATH"] = f"{stubs}:{env['PATH']}"
         return repo, stubs, env
 
+    def _make_stub_rattle_bin(self, path: Path, supports_time_solver: bool = True, marker: str = "") -> Path:
+        if supports_time_solver:
+            body = f'# {marker}\nif [ "${{1:-}}" = "--time-solver" ]; then echo "solver_time cases=0 calls=0 seconds=0 checksum=0"; fi\nexit 0\n'
+        else:
+            body = f'# {marker}\nexit 0\n'
+        return write_exec(path, body, "/bin/sh")
+
     def test_bench_job_fails_when_any_rattle_phase_binary_missing(self):
         """Catches running a partial benchmark and overwriting benchmark.png when a verified phase binary is absent."""
         with tempfile.TemporaryDirectory() as td:
             repo, _, env = self._setup_fake_repo_for_bench_job(Path(td))
             bins = repo / "onlyvel"
             bins.mkdir()
-            write_exec(bins / "velocity-bin", "exit 0\n", "/bin/sh")
+            self._make_stub_rattle_bin(bins / "velocity-bin")
             env["BIN_DIR"] = str(bins)
             proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("position", proc.stdout + proc.stderr)
 
-    def test_bench_job_writes_host_metadata_and_commit_into_markdown(self):
-        """Catches host metadata and Ruckig commit being printed only to stdout and missing from benchmark-native.md."""
+    def test_bench_job_fails_when_prebuilt_binary_lacks_time_solver(self):
+        """Catches passing stale binaries without --time-solver when Rattle is absent."""
         with tempfile.TemporaryDirectory() as td:
             repo, _, env = self._setup_fake_repo_for_bench_job(Path(td))
+            bins = repo / "oldbins"
+            bins.mkdir()
+            for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
+                self._make_stub_rattle_bin(bins / f"{pkg}-bin", supports_time_solver=(pkg != "brake"))
+            env["BIN_DIR"] = str(bins)
+            proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("--time-solver", proc.stdout + proc.stderr)
+
+    def test_bench_job_builds_ruckig_o3_ndebug_and_writes_host_metadata(self):
+        """Catches missing -O3 -DNDEBUG Ruckig build or missing host metadata in benchmark-native.md."""
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            repo, _, env = self._setup_fake_repo_for_bench_job(td_path)
             bins = repo / "allbins"
             bins.mkdir()
-            for pkg in ("velocity", "position", "scurve", "position_jerk"):
-                write_exec(bins / f"{pkg}-bin", "exit 0\n", "/bin/sh")
+            for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
+                self._make_stub_rattle_bin(bins / f"{pkg}-bin")
             env["BIN_DIR"] = str(bins)
             proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             md = (repo / "build" / "benchmark-native.md").read_text()
             self.assertIn("Linux x86_64 STUB", md)
-            self.assertIn("deadbeef1234", md)
+            self.assertIn("4b30fdc917360740092b6a07baa263876d9ba15d", md)
             self.assertIn("| Phase | Cases |", md)
+            docker_log = (td_path / "docker.log").read_text()
+            self.assertIn("-O3 -DNDEBUG", docker_log)
 
-    def test_bench_job_installs_built_binaries_inside_rattle_container(self):
-        """Catches checking host rattle/bazel-bin (a container-volume symlink) instead of installing inside container."""
+    def test_bench_job_builds_into_owned_dir_and_never_overwrites_user_bin_dir(self):
+        """Catches overwriting a user-supplied BIN_DIR or failing to build inside the rattle container when Rattle is present."""
         with tempfile.TemporaryDirectory() as td:
-            repo, stubs, env = self._setup_fake_repo_for_bench_job(Path(td))
+            td_path = Path(td)
+            repo, stubs, env = self._setup_fake_repo_for_bench_job(td_path)
             rattle_bin = repo / "build" / "rattle-src" / "rattle" / "build" / "rattle"
             rattle_bin.parent.mkdir(parents=True)
             write_exec(rattle_bin, "exit 0\n", "/bin/sh")
-            bins = repo / "outbins"
-            bins.mkdir()
+            user_bins = repo / "user_prebuilt"
+            user_bins.mkdir()
+            for pkg in ("velocity", "position", "scurve", "position_jerk"):
+                self._make_stub_rattle_bin(user_bins / f"{pkg}-bin", supports_time_solver=False, marker=f"USER_PREBUILT_{pkg}")
+            owned_dir = repo / "build" / "bench-bins"
             write_exec(stubs / "docker", f"""
+if [ "$1" = "build" ]; then
+  cat >/dev/null
+  echo "sha256:stubbenchimg"
+  exit 0
+fi
 case "$*" in
-  *"/usr/local/bin/ruckig-harness"*) printf '#!/bin/sh\\nexit 0\\n' ;;
-  *"/RUCKIG_COMMIT"*) echo "deadbeef1234" ;;
-  *"-v {bins}:/bins"*"rattle"*"install -m 755"*)
-    for p in velocity position scurve position_jerk; do
-      printf '#!/bin/sh\\nexit 0\\n' > "{bins}/${{p}}-bin"
-      chmod +x "{bins}/${{p}}-bin"
+  *"/usr/local/bin/ruckig-harness"*) printf '#!/bin/sh\\nif [ "${{1:-}}" = "--time-solver" ]; then echo "solver_time cases=0 calls=0 seconds=0 checksum=0"; fi\\nexit 0\\n' ;;
+  *"-v {owned_dir}:/bins"*"rattle"*"install -m 755"*)
+    for p in velocity position scurve position_jerk brake; do
+      printf '#!/bin/sh\\nif [ "${{1:-}}" = "--time-solver" ]; then echo "solver_time cases=0 calls=0 seconds=0 checksum=0"; fi\\nexit 0\\n' > "{owned_dir}/${{p}}-bin"
+      chmod +x "{owned_dir}/${{p}}-bin"
     done
     ;;
-  *"benchmark.py"*) echo "| Phase | Cases |" ;;
+  *"-v {owned_dir}:/bins:ro"*"benchmark.py"*) echo "| Phase | Cases |" ;;
+  *"benchmark.py"*) echo "ERROR: benchmark.py did not mount owned dir" >&2; exit 9 ;;
   *) exit 0 ;;
 esac
 """, "/bin/sh")
-            env["BIN_DIR"] = str(bins)
+            env["BIN_DIR"] = str(user_bins)
             proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            # User-supplied BIN_DIR must remain completely untouched (no overwrites, no brake-bin created).
             for pkg in ("velocity", "position", "scurve", "position_jerk"):
-                self.assertTrue((bins / f"{pkg}-bin").is_file())
+                self.assertIn(f"USER_PREBUILT_{pkg}", (user_bins / f"{pkg}-bin").read_text())
+            self.assertFalse((user_bins / "brake-bin").exists())
+            for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
+                self.assertTrue((owned_dir / f"{pkg}-bin").is_file())
 
 
 if __name__ == "__main__":

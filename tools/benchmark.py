@@ -622,7 +622,7 @@ def parse_args(argv=None):
     p.add_argument("--reps", type=int, default=50,
                    help="in-process solver repetitions per case for --time-solver (default: 50)")
     p.add_argument("--native", action="store_true",
-                   help="mark results as native x86-64 (default: local emulated run)")
+                   help="require an x86-64 host (refused on non-x86-64; otherwise derived from host architecture)")
     p.add_argument("--json", dest="json_out", help="write structured results to a JSON file")
     p.add_argument("--plot", dest="plot_out", help="save comparison figure (PNG) to this path")
     return p.parse_args(argv)
@@ -634,6 +634,10 @@ def main(argv=None):
         raise SystemExit("--runs must be at least 1")
     if args.reps < 1:
         raise SystemExit("--reps must be at least 1")
+    machine = platform.machine()
+    is_x86 = machine in ("x86_64", "AMD64")
+    if args.native and not is_x86:
+        raise SystemExit(f"--native requires an x86_64 host (got {machine})")
     ruckig = Path(args.ruckig).resolve()
     if not ruckig.is_file():
         raise SystemExit(f"Ruckig harness binary not found: {ruckig}")
@@ -649,9 +653,9 @@ def main(argv=None):
             )
 
     results = {
-        "mode": "native" if args.native else "emulated",
-        "native": bool(args.native),
-        "machine": platform.machine(),
+        "mode": "native" if is_x86 else "emulated",
+        "native": is_x86,
+        "machine": machine,
         "runs": args.runs,
         "reps": args.reps,
         "seed": args.seed,
