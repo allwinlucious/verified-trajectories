@@ -12,6 +12,7 @@ import math
 import random
 import sys
 from decimal import Decimal, getcontext
+from itertools import product
 
 getcontext().prec = 50
 ULP, RUCKIG_RANGE = 2.0 ** -52, 7e3
@@ -33,7 +34,21 @@ def t_star(D, v, a, j):
     return 2 * t_r(vp, a, j), vp
 
 
-def cases(n=20000, seed=1):
+def profile_cases():
+    low, high = 1e-6, 1e6
+    for v, a, j in product((low, 1.0, high), repeat=3):
+        # Distances at which the cruise starts and the acceleration limit is reached.
+        av, aa, aj = map(Decimal, (v, a, j))
+        distances = [0.0, math.ulp(0.0), 2e3]
+        for threshold in (float(av*t_r(av, aa, aj)), float(2*aa**3/aj**2)):
+            distances.extend((math.nextafter(threshold, 0), threshold,
+                              math.nextafter(threshold, math.inf)))
+        for D in distances:
+            if D <= 2e3:
+                yield D, v, a, j
+
+
+def cases(n=20000, seed=1, profiles=False):
     rng = random.Random(seed)
     print("# id position D v_max a_max j_max 0")
     out = []
@@ -45,6 +60,8 @@ def cases(n=20000, seed=1):
     for _ in range(n):
         exp = lambda lo, hi: math.exp(rng.uniform(math.log(lo), math.log(hi)))  # noqa: E731
         out.append((exp(1e-4, 1e3), exp(0.1, 10), exp(0.1, 100), exp(1, 1e4)))
+    if profiles:
+        out.extend(profile_cases())
     for k, (D, v, a, j) in enumerate(out):
         print(f"q{k:05d} position {D!r} {v!r} {a!r} {j!r} 0.0")
 
@@ -81,6 +98,6 @@ def check(cases_path, results_path, strict):
 
 if __name__ == "__main__":
     if sys.argv[1] == "cases":
-        cases()
+        cases(profiles="--profiles" in sys.argv)
     else:
         check(sys.argv[2], sys.argv[3], "--strict" in sys.argv)

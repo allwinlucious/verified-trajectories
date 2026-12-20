@@ -42,7 +42,92 @@ For floats, the computed `T*` must be within a few ulps of the real one (a later
 |---|---|
 | `P_TOL` | `1e-8` |
 
+## The profile
+
+`fastest(D, v_max, a_max) -> Profile` and
+`with_duration(t_f, D, v_max, a_max) -> Option<Profile>` return this binary64 record:
+
+```
+Profile { t: f64, r: f64, k: f64 }
+phase durations (over the reals): r, t - 2r, r
+phase accelerations:              k,      0, -k
+```
+
+The motion starts at `x = v = 0`. In a phase of acceleration `u`, at elapsed time `s`, its
+velocity and position are `v_i + u s` and `x_i + v_i s + u s²/2`, with the next phase starting
+at those end values. Zero-length phases are skipped. The peak velocity is `k r`, the end
+velocity is exactly zero and the distance is `k r (t - r)`. The middle duration is derived
+from the fields over the reals, so rounding a separate cruise field cannot change `t`.
+
+## Inputs
+
+The functions require finite f64 inputs in these inclusive ranges. Range endpoints are the
+binary64 encodings of the literals.
+
+| Input | Range |
+|---|---|
+| `D` | `0 .. 2e3`, including subnormals |
+| `v_max, a_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
+| `t_f` (with_duration only) | `T_LO .. T_HI`, with `T_LO = 1e-9` and `T_HI = 1e13` |
+
+The positive lower bounds keep divisions by the limits or requested time away from zero.
+Squares of the requested time and products with the limits fit easily in binary64.
+On both branches `T* ≤ D/v_max + v_max/a_max` by the arithmetic–geometric mean inequality
+on the triangle branch. The latter is below `1.003e12 < T_HI` throughout the range.
+
+## What the functions guarantee
+
+Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals,
+using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
+
+1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
+2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 1e-12) v_max`. The peak product
+   can round above the limit when a ramp time is rounded at full acceleration. This relative
+   allowance applies only to velocity, and the peak bounds the entire profile.
+3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
+   When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL = 1e-8`. Both endpoint velocities
+   are zero exactly.
+5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
+   `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
+   `D > (1 + 1e-12) C`. Either result is allowed in between, and every `Some` satisfies
+   items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary.
+
+Phase 2, proved later:
+
+6. **Real optimality and feasibility:** `Position1D.fastest_isLeast` proves that the `T*`
+   above is attained and is least among all real motions. `Position1D.exists_moves_iff`
+   proves `t_f ≥ T*` iff `D ≤ C` via the maximum-area triangle or trapezoid at `t_f`.
+7. **Float optimality:** `fastest` satisfies `|t - T*| ≤ 8·2⁻⁵² T* + η`, where
+   `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
+   exact requested time and the feasibility rule above.
+
+Over the reals, a feasible prescribed duration has the profile with `k = a_max` for `D > 0` and cruise
+velocity the smaller root of `v² - a_max t_f v + a_max D = 0` (the one `exists_moves_iff` uses).
+
+## The program, for tests
+
+The binary `position` reads whitespace-separated lines, skips blank lines and lines whose first
+nonwhitespace character is `#`, and writes one result with the same ID per case.
+
+```
+in:   id position D v_max a_max 0 t_f
+out:  id ok t r k x_end v_end
+      id none 0 0 0 0 0
+```
+
+`t_f = 0` dispatches to `fastest`. A positive `t_f` dispatches to `with_duration`.
+Only `with_duration` can return `none`. For `ok`, compute
+`x_end = (k*r)*(t-r)` in f64 with one round-to-nearest, ties-to-even per operation
+and no fused operations, and report `v_end = 0`. Write numbers with shortest round-trip
+or 17 significant digits. I/O and parsing are outside the verified functions.
+
 ## Checked by tests
 
 The tests compare `T*` with Ruckig's duration, through its public API: position interface, one DoF,
 `max_jerk` at its default (infinity), current and target velocity and acceleration 0.
+The Ruckig harness parses the same case lines and reports its fastest result.
+`tests/check_profiles.py position CASES RESULTS` strictly checks the binary's rows, recomputes
+the end values, and checks the real limits, duration, distance, feasibility and optimum
+with rational arithmetic. `tests/cases_duration.py position --profiles` includes the
+range corners, adjacent floats at regime and feasibility boundaries, and subnormal distances.

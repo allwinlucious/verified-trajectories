@@ -42,8 +42,90 @@ Let `M = max v` on `[0, T]`.
 - **Minimizing over `M ≤ v_max`.** `T ≥ max(2 t_r(M), t_r(M) + D/M)`, and that is at least `T*`, because
   `t_r(M)/M` is nonincreasing.
 
+## The profile
+
+`fastest(D, v_max, a_max, j_max) -> Profile` returns this binary64 record:
+
+```
+Profile { r: f64, h: f64, c: f64, k: f64 }
+phase durations: r, h,  r, c,  r, h, r
+phase jerks:     k, 0, -k, 0, -k, 0, k
+```
+
+The start is `x = v = a = 0`. In a phase of jerk `u), at elapsed time `s`,
+`a = a_i + u s`, `v = v_i + a_i s + u s²/2` and
+`x = x_i + v_i s + a_i s²/2 + u s³/6`. Carry the exact end values to the next
+phase and skip zero-length phases. The real total time is `T = 4r + 2h + c`.
+The peak absolute acceleration is `A = k r`, the rise time is `R = 2r + h`,
+the peak velocity is `W = A (r + h)`, and `x_end = W (R + c)`. The mirror
+phases give `v_end = a_end = 0` exactly.
+
+The API exposes `fastest`. The current Lean module proves attainment at `T*`
+and its lower bound without a theorem characterizing all feasible durations.
+
+## Inputs
+
+`fastest` requires finite f64 inputs in these inclusive ranges. Range endpoints are
+the binary64 encodings of the literals.
+
+| Input | Range |
+|---|---|
+| `D` | `0 .. 2e3`, including subnormals |
+| `v_max, a_max, j_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
+
+The positive lower bounds prevent division by zero. The closed-form regime tests
+and their discriminants fit in binary64. Set `T_HI = 1e13`: both branches give
+`T* ≤ 2 t_r(v_max) + D/v_max`, since `t_r` is increasing and the no-cruise peak is at
+most `v_max`. The bound `t_r(v_max) ≤ v_max/a_max + a_max/j_max` gives
+`T* < 4.003e12 < T_HI`.
+
+## What `fastest` guarantees
+
+Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
+
+1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
+2. **Within limits:** `0 ≤ k ≤ j_max` exactly, `A ≤ (1 + 1e-12) a_max` and
+   `0 ≤ W ≤ (1 + 1e-12) v_max`. Rounding ramp and hold times can push the
+   corresponding peak products above the limits. The peaks bound every phase, with
+   velocity nonnegative throughout.
+3. **Sensible duration:** `r, h, c ≥ 0` and `T ≤ T_HI`. For `D = 0` all four fields are zero.
+4. **Reaches the target:** `|W(R + c) - D| < 1e-8`, with exact zero initial and final
+   velocity and acceleration.
+
+Phase 2, proved later:
+
+5. **Real optimality:** `PositionJerk1D.fastest_isLeast` proves that the `T*` above
+   is attained and is least among all real motions.
+6. **Float optimality:** `|T - T*| ≤ 8·2⁻⁵² T* + η`, where `η = 2⁻¹⁰⁷⁴` accounts
+   for absolute error under underflow.
+
+Over the reals, the optimal profile has `k = j_max` for `D > 0`, `r = min(a_max/j_max, sqrt(vp/j_max))`,
+`h = max(0, vp/a_max - r)` and `c = max(0, D/v_max - t_r(v_max))`, where `vp` is the peak velocity of the section
+"The fastest motion".
+
+## The program, for tests
+
+The binary `position_jerk` reads whitespace-separated lines, skips blank lines and lines whose first
+nonwhitespace character is `#`, and writes one result with the same ID per case.
+
+```
+in:   id position D v_max a_max j_max 0
+out:  id ok r h c k x_end v_end a_end
+```
+
+The last input column is reserved and must be zero. Compute `x_end = ((k*r)*(r+h))*((2*r+h)+c)`
+in f64 with one round-to-nearest, ties-to-even per operation and no fused operations.
+Report `v_end = a_end = 0`. Write numbers with shortest round-trip or 17 significant digits.
+I/O and parsing are outside the verified function.
+
 ## Checked by tests
 
 [`tests/pjerk.py`](../tests/pjerk.py) compares `T*` with Ruckig's duration (position interface, one DoF, rest
 to rest, `max_jerk` set). On 20,048 moves Ruckig is within **2.99 ulp** of `T*`, reaches `D` within `1e-8`, and keeps its
 velocity within `v_max`.
+
+`tests/check_profiles.py position_jerk CASES RESULTS` strictly checks the binary's rows, recomputes
+the end values, and checks the real whole-profile limits, total duration, distance and optimum with
+rational arithmetic. `tests/pjerk.py cases --profiles` includes the bound corners, the floats
+adjacent to both kinds of regime boundaries, and subnormal distances.

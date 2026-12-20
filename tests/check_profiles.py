@@ -1,0 +1,256 @@
+"""Strictly check a profile binary: check_profiles.py PROGRAM CASES RESULTS.
+
+Parse binary64 tokens first. Use exact fractions for the profile and for comparing
+its time with the algebraic optimum. Recompute the CLI diagnostics in binary64.
+"""
+
+import argparse
+import math
+import re
+import sys
+from fractions import Fraction as Q
+
+L_LO, L_HI = Q(1e-6), Q(1e6)
+T_LO, T_HI = Q(1e-9), Q(1e13)
+LIMIT_TOL = Q("1e-12")
+END_TOL = Q("1e-8")
+EPS = Q(8, 2**52)
+ETA = Q(1, 2**1074)
+KINDS = {"position": "position", "scurve": "jerk",
+         "position_jerk": "position", "brake": "brake"}
+WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10}
+DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def numbers(tokens):
+    values = tuple(map(float, tokens))
+    require(all(map(math.isfinite, values)), "nonfinite number")
+    require(all(DECIMAL.fullmatch(token) for token in tokens), "expected decimal binary64 tokens")
+    return values
+
+
+def rows(path, skip_input_comments=False):
+    with open(path) as stream:
+        for lineno, line in enumerate(stream, 1):
+            line = line.strip()
+            if skip_input_comments and (not line or line.startswith("#")):
+                continue
+            require(bool(line), f"{path}:{lineno}: blank result row")
+            yield lineno, line.split()
+
+
+def read_cases(path, program):
+    cases = {}
+    for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
+        try:
+            require(case_id not in cases, "duplicate case ID")
+            require(len(tokens) == 6 and tokens[0] == KINDS[program], "incorrect input format")
+            values = tuple(map(Q, numbers(tokens[1:])))
+            x, y, a, j, last = values
+            if program == "brake":
+                require(all(L_LO <= item <= L_HI for item in (a, j, last)), "input limit out of range")
+                require(abs(x) <= last and abs(y) <= a and y*y <= 2*j*(last-abs(x)),
+                        "inadmissible braking state")
+            elif program == "scurve":
+                require(abs(x) <= 2000 and abs(y) <= 2000, "input velocity out of range")
+                require(L_LO <= a <= L_HI and L_LO <= j <= L_HI, "input limit out of range")
+                require(last == 0 or T_LO <= last <= T_HI, "requested duration out of range")
+            else:
+                require(0 <= x <= 2000, "distance out of range")
+                require(L_LO <= y <= L_HI and L_LO <= a <= L_HI, "input limit out of range")
+                if program == "position":
+                    require(j == 0, "expected zero position placeholder")
+                    require(last == 0 or T_LO <= last <= T_HI, "requested duration out of range")
+                else:
+                    require(L_LO <= j <= L_HI and last == 0, "incorrect jerk limit or placeholder")
+            cases[case_id] = values
+        except ValueError as error:
+            raise ValueError(f"{path}:{lineno} ({case_id}): {error}") from error
+    require(bool(cases), f"{path}: no cases")
+    return cases
+
+
+def cmp(left, right):
+    return int(left > right) - int(left < right)
+
+
+def capacity(t, limit, slope):
+    ramp = min(t / 2, limit / slope)
+    return slope * ramp * (t - ramp)
+
+
+def compare_ramp_time(t, amount, limit, slope):
+    """Compare t with the optimum via the maximum area at t."""
+    if t < 0 or amount == 0:
+        return cmp(t, 0)  # Negative t is below any optimum.
+    return cmp(capacity(t, limit, slope), amount)
+
+
+def compare_position_jerk_time(t, distance, v_max, a_max, j_max):
+    """Compare t with T* using the strictly increasing distance formula in each regime."""
+    if t < 0 or distance == 0:
+        return cmp(t, 0)
+    cruise_time_and_rise = distance / v_max
+    if compare_ramp_time(cruise_time_and_rise, v_max, a_max, j_max) >= 0:
+        return compare_ramp_time(t - cruise_time_and_rise, v_max, a_max, j_max)
+    if distance <= 2 * a_max**3 / j_max**2:
+        return cmp(2 * j_max * (t / 4)**3, distance)
+    rise = t / 2
+    return cmp(a_max * (rise - a_max / j_max) * rise, distance) if rise >= 2*a_max/j_max else -1
+
+
+def upper_envelope_area(t, a0, limit, jerk):
+    """Integrate Brake.G exactly as three trapezoids with rational widths."""
+    peak = min(limit, (a0 + jerk*t) / 2)
+    up = (peak - a0) / jerk
+    down = peak / jerk
+    return up * (a0 + peak) / 2 + (t - up - down) * peak + down * peak / 2
+
+
+def compare_brake_time(t, v0, a0, limit, jerk):
+    minimum_ramp = abs(a0) / jerk
+    if t < minimum_ramp:
+        return -1
+    # Above minimum_ramp each upper-envelope area increases strictly. The
+    # reflected upper envelope is the negative of Brake.H.
+    room = min(upper_envelope_area(t, a0, limit, jerk) + v0,
+               upper_envelope_area(t, -a0, limit, jerk) - v0)
+    return cmp(room, 0)
+
+
+def check_optimal(t, compare_to_optimum, underflow=ETA):
+    # Rearrange |t - T*| <= EPS*T* + underflow to bound T*. The
+    # comparator decides both inequalities without rounding an irrational root.
+    require(compare_to_optimum((t - underflow) / (1 + EPS)) <= 0
+            and compare_to_optimum((t + underflow) / (1 - EPS)) >= 0,
+            "duration outside the float optimality bound")
+
+
+def ramp_result(program, case, status, fields):
+    x, y, a, j, requested = case
+    t, r, k, end, rest = map(Q, fields)
+    is_position = program == "position"
+    amount, limit, slope = (x, y, a) if is_position else (abs(y-x), a, j)
+    if status == "none":
+        require(requested > 0 and not any(fields), "invalid none row")
+        require(amount > capacity(requested, limit, slope), "rejected a feasible duration")
+        return
+    require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
+    if requested:
+        require(t == requested, "duration differs from request")
+        require(amount <= (1 + LIMIT_TOL) * capacity(requested, limit, slope),
+                "accepted a duration below the feasibility margin")
+    if amount == 0:
+        require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
+    if is_position:
+        require(0 <= k <= slope, "acceleration over limit")
+        start, target = 0, x
+    else:
+        require(abs(k) <= slope, "jerk over limit")
+        require(amount == 0 or cmp(k, 0) == cmp(y, x), "jerk has the wrong direction")
+        start, target = x, y
+    require(abs(k)*r <= (1 + LIMIT_TOL)*limit, "peak over limit")
+    require(abs(start + k*r*(t-r) - target) < END_TOL, "profile misses its target")
+    ft, fr, fk, _, _ = fields
+    change = (fk * fr) * (ft - fr)
+    expected = change if is_position else float(start) + change
+    require(end == expected and rest == 0, "incorrect reported endpoint")
+    if not requested:
+        check_optimal(t, lambda probe: compare_ramp_time(probe, amount, limit, slope))
+
+
+def position_jerk_result(case, fields):
+    distance, v_max, a_max, j_max, _ = case
+    r, h, c, k, x_end, v_end, a_end = map(Q, fields)
+    t = 4*r + 2*h + c
+    require(min(r, h, c) >= 0 and t <= T_HI, "invalid phase durations")
+    require(0 <= k <= j_max, "jerk over limit")
+    peak_a = k*r
+    peak_v = peak_a*(r+h)
+    require(peak_a <= (1 + LIMIT_TOL)*a_max, "peak acceleration over limit")
+    require(peak_v <= (1 + LIMIT_TOL)*v_max, "peak velocity over limit")
+    require(distance != 0 or (r == h == c == k == 0), "invalid stationary profile")
+    require(abs(peak_v*(2*r+h+c) - distance) < END_TOL, "profile misses its target")
+    fr, fh, fc, fk, *_ = fields
+    require(x_end == ((fk*fr)*(fr+fh))*((2*fr+fh)+fc) and v_end == a_end == 0,
+            "incorrect reported endpoint")
+    check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
+
+
+def brake_result(case, fields):
+    v0, a0, limit, jerk, v_max = case
+    a, v = a0, v0
+    float_a, float_v = float(a0), float(v0)
+    t = 0
+    for fd, fj in zip(fields[:8:2], fields[1:8:2]):
+        d, j = Q(fd), Q(fj)
+        require(d >= 0, "negative phase duration")
+        require(abs(j) <= jerk, "jerk over limit")
+        next_a = a + j*d
+        require(max(abs(a), abs(next_a)) <= (1 + LIMIT_TOL)*limit, "acceleration over limit")
+        next_v = v + (a + next_a)*d/2
+        if j and 0 < -a/j < d:
+            require(abs(v - a*a/(2*j)) <= (1 + LIMIT_TOL)*v_max,
+                    "velocity over limit inside phase")
+        require(max(abs(v), abs(next_v)) <= (1 + LIMIT_TOL)*v_max, "velocity over limit")
+        a, v = next_a, next_v
+        t += d
+        next_float_a = float_a + fj*fd
+        float_v = float_v + (float_a + next_float_a)*(fd*0.5)
+        float_a = next_float_a
+    require(t <= v_max/limit + 2*limit/jerk < T_HI, "stop exceeds the time bound")
+    require(v0 != 0 or a0 != 0 or t == 0, "invalid stationary profile")
+    require(abs(v) < END_TOL and abs(a) < END_TOL, "profile misses rest")
+    require(fields[8:] == (float_v, float_a), "incorrect reported endpoint")
+    check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
+
+
+def check(program, cases_path, results_path):
+    cases = read_cases(cases_path, program)
+    seen = set()
+    for lineno, (case_id, *tokens) in rows(results_path):
+        try:
+            require(case_id in cases, "unexpected result ID")
+            require(case_id not in seen, "duplicate result ID")
+            seen.add(case_id)
+            require(len(tokens) == 1 + WIDTHS[program], "incorrect output width")
+            status = tokens[0]
+            fields = numbers(tokens[1:])
+            if program in ("position", "scurve"):
+                require(status in ("ok", "none"), "invalid result status")
+                ramp_result(program, cases[case_id], status, fields)
+            else:
+                require(status == "ok", "invalid result status")
+                if program == "position_jerk":
+                    position_jerk_result(cases[case_id], fields)
+                else:
+                    brake_result(cases[case_id], fields)
+        except (ValueError, OverflowError) as error:
+            raise ValueError(f"{results_path}:{lineno} ({case_id}): {error}") from error
+    missing = cases.keys() - seen
+    require(not missing, f"{results_path}: missing {len(missing)} result(s), first ID {min(missing) if missing else ''}")
+    return len(cases)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("program", choices=KINDS)
+    parser.add_argument("cases")
+    parser.add_argument("results")
+    args = parser.parse_args()
+    try:
+        count = check(args.program, args.cases, args.results)
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"{args.program}: {count} cases passed all profile checks")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
