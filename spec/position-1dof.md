@@ -102,8 +102,8 @@ Phase 2, proved later:
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
    exact requested time and the feasibility rule above.
 
-Over the reals, a feasible prescribed duration has the profile with `k = a_max` for `D > 0` and cruise
-velocity the smaller root of `v² - a_max t_f v + a_max D = 0` (the one `exists_moves_iff` uses).
+For example, over the reals, a feasible prescribed duration is met by the profile with `k = a_max` for `D > 0` and
+cruise velocity the smaller root of `v² - a_max t_f v + a_max D = 0` (the one `exists_moves_iff` uses).
 
 ## The program, for tests
 

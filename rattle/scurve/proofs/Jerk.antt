@@ -1,0 +1,108 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Jerk ⦃this_target : ThisTarget⦄ where
+
+from Rattle.scurve.crate.needs use motion-jerk-returns-goal
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleIeee.Bits use of_bits
+from Rattle.scurve.specs use Jerk, tiny
+from Rattle.scurve.crate.proofs.Arith use abs-negative, abs-pos
+from Rattle.scurve.crate.proofs.Kin use Lim, lim, test-lt, test-not-lt, zero-finite, zero-val
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+tiny-is : of_bits binary64 118622047889322841 ≡ tiny
+tiny-is = refl
+
+tiny-val : val tiny ≡ 6032057205060441 // (2 ^ 1049)
+unfolding val computes
+tiny-val = refl
+
+abbrev Size : ℚ → ℚ → ℚ → Type 0
+Size m j c =
+    (𝟘 < c) × (c ≤ j)
+    × ((c ≡ m) ⊎ ((c ≡ j) × (j ≤ m)) ⊎ ((c ≡ val tiny) × (m ≡ 𝟘)))
+
+size : (m j c1 c2 : ℚ) → 𝟘 ≤ m → 99 // 100000000 ≤ j
+    → ((c1 ≡ m) × (m < j)) ⊎ ((c1 ≡ j) × (j ≤ m))
+    → ((c2 ≡ c1) × (𝟘 < c1)) ⊎ ((c2 ≡ val tiny) × (c1 ≤ 𝟘))
+    → Size m j c2
+size m j c1 c2 m0 j0 first second =
+    elim first [
+      | inl (e1, lt) ↦
+        elim second [
+          | inl (e2, pos) ↦
+            (lin (e2 & pos) (reify atom) unfold follows in tt, lin (e2 & e1 & lt) (reify atom) unfold follows in tt,
+              inl (e2 ∙ e1))
+          | inr (e2, nonpos) ↦
+            (lin (e2 & tiny-val) (reify atom) unfold follows in tt,
+              lin (e2 & tiny-val & j0) (reify atom) unfold follows in tt,
+              inr (inr (e2, lin (e1 & nonpos & m0) (reify atom) unfold follows in tt)))
+        ]
+      | inr (e1, ge) ↦
+        elim second [
+          | inl (e2, pos) ↦
+            (lin (e2 & pos) (reify atom) unfold follows in tt, lin (e2 & e1) (reify atom) unfold follows in tt,
+              inr (inl (e2 ∙ e1, ge)))
+          | inr (e2, nonpos) ↦ absurd (lin (e1 & nonpos & j0) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+pub motion-jerk-returns {𝓁} : motion-jerk-returns-goal {𝓁}
+motion-jerk-returns known =
+    let m = known.args.m in
+    let j = known.args.j_max in
+    let fm = known.requires.unnamed-1.0 in
+    let hj = lim j known.requires.unnamed-1.1 in
+    let c1 = known.if-m-j_max.c in
+    let f1 : IsFinite c1 = elim known.if-m-j_max.branch [
+      | inl way ↦ subst IsFinite (sym way.c-is) fm
+      | inr way ↦ subst IsFinite (sym way.c-is) hj.0
+    ] in
+    let first : ((val c1 ≡ val m) × (val m < val j)) ⊎ ((val c1 ≡ val j) × (val j ≤ val m)) =
+      elim known.if-m-j_max.branch [
+        | inl way ↦ inl (ap val way.c-is, test-lt m j fm hj.0 way.if-m-j_max.is)
+        | inr way ↦ inr (ap val way.c-is, test-not-lt m j fm hj.0 way.if-m-j_max.is)
+      ] in
+    let c2 = known.if-c.c in
+    let f2 : IsFinite c2 = elim known.if-c.branch [
+      | inl way ↦ subst IsFinite (sym way.c-is) f1
+      | inr way ↦ subst IsFinite (sym (way.c-is ∙ tiny-is)) tt
+    ] in
+    let second : ((val c2 ≡ val c1) × (𝟘 < val c1)) ⊎ ((val c2 ≡ val tiny) × (val c1 ≤ 𝟘)) =
+      elim known.if-c.branch [
+        | inl way ↦ inl (ap val way.c-is,
+            subst (λ z. z < val c1) zero-val (test-lt _ c1 zero-finite f1 way.if-c.is))
+        | inr way ↦ inr (ap val (way.c-is ∙ tiny-is),
+            subst (λ z. val c1 ≤ z) zero-val (test-not-lt _ c1 zero-finite f1 way.if-c.is))
+      ] in
+    let s = size (val m) (val j) (val c1) (val c2) known.requires.unnamed-2 hj.1 first second in
+    let mag : abs (val c2) ≡ val c2 = abs-pos _ (lin s.0 (reify atom) unfold follows in tt) in
+    elim known.if-up.branch [
+      | inl way ↦
+        let k = known.if-up.value in
+        let e : val k ≡ val c2 = ap val way.value-is in
+        let ak : abs (val k) ≡ val c2 = ap abs e ∙ mag in
+        (subst IsFinite (sym way.value-is) f2,
+          lin (ak & s.1) (reify atom) unfold follows in tt,
+          λ _. lin (e & s.0) (reify atom) unfold follows in tt,
+          λ down. absurd (false≢true (sym down ∙ way.if-up.is)),
+          subst (λ z. (z ≡ val m) ⊎ ((z ≡ val j) × (val j ≤ val m)) ⊎ ((z ≡ val tiny) × (val m ≡ 𝟘))) (sym ak) s.2)
+      | inr way ↦
+        let k = known.if-up.value in
+        let hn = neg_val c2 f2 in
+        let e : val k ≡ neg (val c2) = ap val way.value-is ∙ hn.1 in
+        let ak : abs (val k) ≡ val c2 =
+          ap abs e ∙ abs-negative _ (lin s.0 (reify atom) unfold follows in tt) ∙ (ring (reify atom) (unfold alike in tt)) in
+        (subst IsFinite (sym way.value-is) hn.0,
+          lin (ak & s.1) (reify atom) unfold follows in tt,
+          λ up. absurd (false≢true (sym way.if-up.is ∙ up)),
+          λ _. lin (e & s.0) (reify atom) unfold follows in tt,
+          subst (λ z. (z ≡ val m) ⊎ ((z ≡ val j) × (val j ≤ val m)) ⊎ ((z ≡ val tiny) × (val m ≡ 𝟘))) (sym ak) s.2)
+    ]

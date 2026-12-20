@@ -1,0 +1,144 @@
+-- The inputs' ranges as rationals, and the velocity change.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleIeee.Bits use of_bits
+from RattleTriples.Tests use T
+from Rattle.scurve.specs use
+    Amount, Between, Duration, Limit, Velocity, change, l_hi, l_lo, rounded_change, t_hi, t_lo,
+    v_max, v_min
+from Rattle.scurve.crate.proofs.Arith use
+    NearP, abs-bounds, abs-limit, abs-negative, abs-pos, abs_nonneg, cancel, eps, near_pos,
+    quotient-lower, quotient-upper, sub_hv, u
+from native.Rat use stable, total, ≤_dec
+from reals.Rational.Rat use
+    abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Bool use Bool, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+pub zero-val : val (of_bits binary64 0) ≡ 𝟘
+unfolding val computes
+zero-val = refl
+
+pub zero-finite : IsFinite (of_bits binary64 0)
+zero-finite = tt
+
+vmax-val : val v_max ≡ nat 2000
+unfolding val computes
+vmax-val = refl
+
+vmin-val : val v_min ≡ neg (nat 2000)
+unfolding val computes
+vmin-val = refl
+
+llo-val : val l_lo ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+llo-val = refl
+
+lhi-val : val l_hi ≡ nat 1000000
+unfolding val computes
+lhi-val = refl
+
+tlo-val : val t_lo ≡ 4835703278458517 // (2 ^ 82)
+unfolding val computes
+tlo-val = refl
+
+pub thi-val : val t_hi ≡ nat 10000000000000
+unfolding val computes
+thi-val = refl
+
+pub bounded : (x lo hi : Float) → IsFinite lo → IsFinite hi → Between lo hi x
+    → IsFinite x × (val lo ≤ val x) × (val x ≤ val hi)
+bounded x lo hi hlo hhi h =
+    let finite = finite_between lo hi x hlo hhi (true_of_T _ h.0) (true_of_T _ h.1) in
+    (finite, (le_iff lo x hlo finite).0 h.0, (le_iff x hi finite hhi).0 h.1)
+
+abbrev pub Vel : Float → Type 0
+Vel x = IsFinite x × (neg (nat 2000) ≤ val x) × (val x ≤ nat 2000)
+
+abbrev pub lim_lo : ℚ
+lim_lo = 99 // 100000000
+
+abbrev pub Lim : Float → Type 0
+Lim x = IsFinite x × (lim_lo ≤ val x) × (val x ≤ nat 1000000)
+
+abbrev pub dur_lo : ℚ
+dur_lo = 99 // 100000000000
+
+abbrev pub Dur : Float → Type 0
+Dur x = IsFinite x × (dur_lo ≤ val x) × (val x ≤ nat 10000000000000)
+
+pub vel : (x : Float) → Velocity x → Vel x
+vel x h =
+    let b = bounded x v_min v_max tt tt h in
+    (b.0, lin (b.1 & vmin-val) (reify atom) unfold follows in tt,
+      lin (b.2 & vmax-val) (reify atom) unfold follows in tt)
+
+pub lim : (x : Float) → Limit x → Lim x
+lim x h =
+    let b = bounded x l_lo l_hi tt tt h in
+    (b.0, lin (b.1 & llo-val) (reify atom) unfold follows in tt,
+      lin (b.2 & lhi-val) (reify atom) unfold follows in tt)
+
+pub dur : (x : Float) → Duration x → Dur x
+dur x h =
+    let b = bounded x t_lo t_hi tt tt h in
+    (b.0, lin (b.1 & tlo-val) (reify atom) unfold follows in tt,
+      lin (b.2 & thi-val) (reify atom) unfold follows in tt)
+
+pub change-size : (v0 vf : Float) → Vel v0 → Vel vf → (𝟘 ≤ change v0 vf) × (change v0 vf ≤ nat 4000)
+change-size v0 vf h0 hf =
+    let d = val vf - val v0 in
+    (abs_nonneg d, abs-limit d (nat 4000)
+      (lin (h0.2 & hf.1) (reify atom) unfold follows in tt)
+      (lin (h0.1 & hf.2) (reify atom) unfold follows in tt))
+
+-- dv is the rounded change.
+pub amount : (v0 vf dv : Float) → Vel v0 → Vel vf → IsFinite dv → val dv ≡ rounded_change v0 vf
+    → Amount dv × NearP dv (change v0 vf)
+amount v0 vf dv h0 hf fin e =
+    let s = change-size v0 vf h0 hf in
+    let n = near_pos dv (change v0 vf) s.0 (fin, e) in
+    ((fin, n.3, lin (n.1 & s.1) (reify atom) unfold follows in tt), n)
+
+
+-- ---- Tests as facts about values.
+
+pub not-true : (b : Bool) → b ≡ false → T b → ⊥
+not-true b e h = subst T e h
+
+pub test-lt : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
+test-lt x y fx fy e = (lt_iff x y fx fy).0 (T_of_true _ e)
+
+pub test-not-lt : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+test-not-lt x y fx fy e = stable _ _ (λ h. not-true _ e ((lt_iff x y fx fy).1 h))
+
+pub test-le : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ true → val x ≤ val y
+test-le x y fx fy e = (le_iff x y fx fy).0 (T_of_true _ e)
+
+pub test-not-le : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ false → val y < val x
+test-not-le x y fx fy e = λ h. not-true _ e ((le_iff x y fx fy).1 h)
+
+pub test-eq : (x y : Float) → IsFinite x → IsFinite y → F.eq x y ≡ true → val x ≡ val y
+test-eq x y fx fy e = (eq_iff x y fx fy).0 (T_of_true _ e)
+
+pub test-not-eq : (x y : Float) → IsFinite x → IsFinite y → F.eq x y ≡ false → ¬ (val x ≡ val y)
+test-not-eq x y fx fy e = λ h. not-true _ e ((eq_iff x y fx fy).1 h)
+
+-- ---- The quotient a_max / j_max.
+
+pub ratio : (a j : Float) → Lim a → Lim j
+    → (val a / val j * val j ≡ val a) × (𝟘 < val j)
+      × (99 // 100000000000000 ≤ val a / val j) × (val a / val j ≤ nat 2000000000000)
+ratio a j ha hj =
+    let pos : 𝟘 < val j = lin hj.1 (reify atom) unfold follows in tt in
+    let c = cancel (val a) (val j) pos in
+    (c, pos,
+      quotient-lower _ _ _ _ c pos (lin (ha.1 & hj.2) (reify atom) unfold follows in tt),
+      quotient-upper _ _ _ _ c pos (lin (ha.2 & hj.1) (reify atom) unfold follows in tt))

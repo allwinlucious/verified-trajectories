@@ -1,0 +1,124 @@
+-- The rational inequalities behind `with_duration`.
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+from Rattle.scurve.specs use end_tol, peak_tol, ramp_error
+from Rattle.scurve.crate.proofs.Arith use abs-bounds, abs-limit, abs-pos, abs_nonneg, eps, prod-ge, prod-le, u
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+abbrev pub pad : ℚ
+pad = 1125899906843187 // (2 ^ 50)
+
+abbrev pub junk : ℚ
+junk = 1 // (2 ^ 900)
+
+abbrev pub tiny_val : ℚ
+tiny_val = 6032057205060441 // (2 ^ 1049)
+
+-- |k| r within the acceleration limit.
+pub peak : (c r R q j a : ℚ) → c ≤ j → 𝟘 ≤ r → r ≤ (𝟙 + ramp_error) * R → R ≤ q → q * j ≡ a → 𝟘 ≤ j → 𝟘 ≤ a
+    → c * r ≤ (𝟙 + peak_tol) * a
+peak c r R q j a cj r0 rR Rq e j0 a0 =
+    let g1 : 𝟘 ≤ j - c = lin cj (reify atom) unfold follows in tt in
+    let p1 : c * r ≤ j * r = lin (g1 ✕ r0) (reify atom) unfold follows in tt in
+    let g2 : 𝟘 ≤ (𝟙 + ramp_error) * q - r = lin (rR & Rq) (reify atom) unfold follows in tt in
+    let p2 : j * r ≤ (𝟙 + ramp_error) * (q * j) = lin (j0 ✕ g2) (reify atom) unfold follows in tt in
+    lin (p1 & p2 & e & a0) (reify atom) unfold follows in tt
+
+-- The facts that the endpoint and both feasibility directions start from.
+pub record Common (m g dv Δ j cap : ℚ) : Type 0 where
+  pub rate_hi : m * g - dv ≤ 1 // (2 ^ 50) * dv + junk
+  pub rate_lo : dv - m * g ≤ 1 // (2 ^ 50) * dv + junk
+  pub dv_hi : dv ≤ Δ + eps * Δ + u
+  pub dv_lo : Δ ≤ dv + eps * Δ + u
+  pub dv0 : 𝟘 ≤ dv
+  pub Δ0 : 𝟘 ≤ Δ
+  pub Δ1 : Δ ≤ nat 4000
+  pub g0 : 𝟘 ≤ g
+  pub g1 : g ≤ nat 100000000000000000000000000
+  pub j0 : 99 // 100000000 ≤ j
+  pub cap_hi : cap ≤ j * pad + eps * (j * pad)
+  pub cap_lo : j * pad ≤ cap + eps * (j * pad)
+
+pub common : (m g dv Δ j cap : ℚ)
+    → abs (m * g - dv) ≤ 1 // (2 ^ 50) * dv + junk
+    → dv ≤ Δ + eps * Δ + u → Δ ≤ dv + eps * Δ + u → 𝟘 ≤ dv → 𝟘 ≤ Δ → Δ ≤ nat 4000
+    → 𝟘 ≤ g → g ≤ nat 100000000000000000000000000 → 99 // 100000000 ≤ j
+    → cap ≤ j * pad + eps * (j * pad) → j * pad ≤ cap + eps * (j * pad)
+    → Common m g dv Δ j cap
+common m g dv Δ j cap rt d1 d2 d0 Δ0 Δ1 g0 g1 j0 c1 c2 =
+    let b = abs-bounds (m * g - dv) in
+    record {
+      rate_hi = lin (b.0 & rt) (reify atom) unfold follows in tt;
+      rate_lo = lin (b.1 & rt) (reify atom) unfold follows in tt;
+      dv_hi = d1; dv_lo = d2; dv0 = d0; Δ0 = Δ0; Δ1 = Δ1; g0 = g0; g1 = g1; j0 = j0;
+      cap_hi = c1; cap_lo = c2;
+    }
+
+-- The size of k times the ramps' span is the change, to within the tolerance.
+pub reaches : (m g dv Δ j cap c : ℚ) → Common m g dv Δ j cap → m ≤ cap
+    → (c ≡ m) ⊎ ((c ≡ j) × (j ≤ m)) ⊎ ((c ≡ tiny_val) × (m ≡ 𝟘))
+    → abs (c * g - Δ) < end_tol
+reaches m g dv Δ j cap c h mc cases =
+    let mg_hi : m * g ≤ nat 4002 = lin (h.rate_hi & h.dv_hi & h.Δ1 & h.dv0) (reify atom) unfold follows in tt in
+    elim cases [
+      | inl e ↦
+        let s : c * g ≡ m * g = multiple g e in
+        let lt : abs (c * g - Δ) ≤ 1 // 1000000000 =
+          abs-limit _ _ (lin (s & h.rate_lo & h.dv_lo & h.dv_hi & h.Δ1 & h.Δ0 & h.dv0) (reify atom) unfold follows in tt)
+            (lin (s & h.rate_hi & h.dv_hi & h.Δ1 & h.Δ0 & h.dv0) (reify atom) unfold follows in tt) in
+        lin lt (reify atom) unfold follows in tt
+      | inr (inl (e, jm)) ↦
+        let s : c * g ≡ j * g = multiple g e in
+        let gap : 𝟘 ≤ m - j = lin jm (reify atom) unfold follows in tt in
+        let p1 : j * g ≤ m * g = lin (gap ✕ h.g0) (reify atom) unfold follows in tt in
+        let gap2 : 𝟘 ≤ cap - m = lin mc (reify atom) unfold follows in tt in
+        let p2 : m * g ≤ cap * g = lin (gap2 ✕ h.g0) (reify atom) unfold follows in tt in
+        let gap3 : 𝟘 ≤ j * pad + eps * (j * pad) - cap = lin h.cap_hi (reify atom) unfold follows in tt in
+        let p3 : cap * g ≤ (j * pad + eps * (j * pad)) * g = lin (gap3 ✕ h.g0) (reify atom) unfold follows in tt in
+        let lt : abs (c * g - Δ) ≤ 5 // 1000000000 =
+          abs-limit _ _
+            (lin (s & p1 & p2 & p3 & mg_hi & h.rate_lo & h.dv_lo & h.dv_hi & h.Δ1 & h.Δ0 & h.dv0) (reify atom) unfold follows in tt)
+            (lin (s & p1 & p2 & p3 & mg_hi & h.rate_hi & h.rate_lo & h.dv_lo & h.dv_hi & h.Δ1 & h.Δ0 & h.dv0) (reify atom) unfold follows in tt) in
+        lin lt (reify atom) unfold follows in tt
+      | inr (inr (e, m0)) ↦
+        let s : c * g ≡ tiny_val * g = multiple g e in
+        let z : m * g ≡ 𝟘 * g = multiple g m0 in
+        let lt : abs (c * g - Δ) ≤ 1 // 1000000000 =
+          abs-limit _ _ (lin (s & z & h.rate_lo & h.dv_lo & h.Δ0 & h.dv0 & h.g0 & h.g1) (reify atom) unfold follows in tt)
+            (lin (s & z & h.rate_lo & h.dv_lo & h.Δ0 & h.dv0 & h.g0 & h.g1) (reify atom) unfold follows in tt) in
+        lin lt (reify atom) unfold follows in tt
+    ]
+
+-- Some whenever the change fits: a rate above the padded limit means Δ > C.
+pub fits : (m g dv Δ j cap C : ℚ) → Common m g dv Δ j cap
+    → (𝟙 - ramp_error) * C ≤ g → 1 // 10000000000000000000000 ≤ g
+    → cap < m → Δ ≤ j * C → ⊥
+fits m g dv Δ j cap C h span glo cm fit =
+    let j0 : 𝟘 ≤ j = lin h.j0 (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ m - cap = lin cm (reify atom) unfold follows in tt in
+    let p1 : cap * g ≤ m * g = lin (gap ✕ h.g0) (reify atom) unfold follows in tt in
+    let gap3 : 𝟘 ≤ cap - (j * pad - eps * (j * pad)) = lin h.cap_lo (reify atom) unfold follows in tt in
+    let p2 : (j * pad - eps * (j * pad)) * g ≤ cap * g = lin (gap3 ✕ h.g0) (reify atom) unfold follows in tt in
+    let gs : 𝟘 ≤ g - (𝟙 - ramp_error) * C = lin span (reify atom) unfold follows in tt in
+    let p3 : (𝟙 - ramp_error) * (j * C) ≤ j * g = lin (j0 ✕ gs) (reify atom) unfold follows in tt in
+    let jg = prod-ge j g (99 // 100000000) (1 // 10000000000000000000000) (lin h.j0 (reify atom) unfold follows in tt) h.j0
+      (lin glo (reify atom) unfold follows in tt) glo in
+    lin (p1 & p2 & p3 & jg & h.rate_hi & h.dv_hi & fit & h.dv0 & h.Δ0) (reify atom) unfold follows in tt
+
+-- None whenever the change exceeds the padded capacity.
+pub exceeds : (m g dv Δ j cap C : ℚ) → Common m g dv Δ j cap
+    → g ≤ (𝟙 + ramp_error) * C → 1 // 10000000000000000000000 ≤ C
+    → m ≤ cap → (𝟙 + peak_tol) * (j * C) < Δ → ⊥
+exceeds m g dv Δ j cap C h span clo mc over =
+    let j0 : 𝟘 ≤ j = lin h.j0 (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ cap - m = lin mc (reify atom) unfold follows in tt in
+    let p1 : m * g ≤ cap * g = lin (gap ✕ h.g0) (reify atom) unfold follows in tt in
+    let gap3 : 𝟘 ≤ j * pad + eps * (j * pad) - cap = lin h.cap_hi (reify atom) unfold follows in tt in
+    let p2 : cap * g ≤ (j * pad + eps * (j * pad)) * g = lin (gap3 ✕ h.g0) (reify atom) unfold follows in tt in
+    let gs : 𝟘 ≤ (𝟙 + ramp_error) * C - g = lin span (reify atom) unfold follows in tt in
+    let p3 : j * g ≤ (𝟙 + ramp_error) * (j * C) = lin (j0 ✕ gs) (reify atom) unfold follows in tt in
+    let jc = prod-ge j C (99 // 100000000) (1 // 10000000000000000000000) (lin h.j0 (reify atom) unfold follows in tt) h.j0
+      (lin clo (reify atom) unfold follows in tt) clo in
+    lin (p1 & p2 & p3 & jc & h.rate_lo & h.dv_lo & over & h.dv0 & h.Δ0 & h.g0) (reify atom) unfold follows in tt

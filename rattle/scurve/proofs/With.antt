@@ -1,0 +1,267 @@
+from RattleGenerated.Prelude use ThisTarget
+mod With ⦃this_target : ThisTarget⦄ where
+
+from Rattle.scurve.crate.needs use
+    motion-with_duration-rate-m-requires-goal, motion-with_duration-returns-clause-accepted-goal,
+    motion-with_duration-returns-clause-feasible-goal, motion-with_duration-returns-clause-infeasible-goal,
+    motion-with_duration-returns-then-v0-vf-clause-accepted-goal,
+    motion-with_duration-returns-then-v0-vf-clause-infeasible-goal
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleIeee.Bits use of_bits
+from RattleTriples.Tests use T
+from Rattle.scurve.specs use
+    Accepted, Amount, Duration, Guarantees, Inputs, IsNone, IsSome, Jerk, Ramp, Rate, Shape,
+    capacity, change, end_tol, low_ramp, peak_tol, ramp_error, ramp_limit, rounded_change, t_hi,
+    tiny, v_end
+from Rattle.scurve.crate.proofs.Arith use
+    CloseP, NearP, abs-limit, abs-negative, abs-pos, close_pos, eps, mul_hv, prod-ge, prod-le, u
+from Rattle.scurve.crate.proofs.Kin use
+    Dur, Lim, Vel, amount, change-size, dur, lim, test-eq, test-le, test-lt, test-not-eq, test-not-le,
+    test-not-lt, thi-val, vel, zero-val, ratio
+from Rattle.scurve.crate.proofs.Lemmas use a-end-zero, at-rest, endpoint, span-lower, span-upper
+from Rattle.scurve.crate.proofs.Bounds use Common, common, exceeds, fits, pad, peak, reaches, tiny_val
+from Rattle.scurve.crate.proofs.Ramp use limit-cases
+from reals.Rational.Rat use abs, computes, min, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+pad-val : val (of_bits binary64 4607182418800019660) ≡ pad
+unfolding val computes
+pad-val = refl
+
+tiny-val : val tiny ≡ tiny_val
+unfolding val computes
+tiny-val = refl
+
+pub bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+-- R lies in [0, t/2] and below a/j.
+pub limit-facts : (t a j : Float) → Dur t → Lim a → Lim j
+    → (𝟘 ≤ ramp_limit t a j) × (nat 2 * ramp_limit t a j ≤ val t) × (ramp_limit t a j ≤ val a / val j)
+limit-facts t a j ht ha hj =
+    let q0 : 𝟘 ≤ val a / val j = lin (ratio a j ha hj).2 (reify atom) unfold follows in tt in
+    elim (limit-cases (val t) (val a / val j)) [
+      | inl (e, le) ↦ (lin (e & ht.1) (reify atom) unfold follows in tt, lin e (reify atom) unfold follows in tt,
+          lin (e & le) (reify atom) unfold follows in tt)
+      | inr (e, le) ↦ (lin (e & q0) (reify atom) unfold follows in tt, lin (e & le) (reify atom) unfold follows in tt,
+          lin e (reify atom) unfold follows in tt)
+    ]
+
+pub capacity-nonneg : (t a j : Float) → Dur t → Lim a → Lim j → 𝟘 ≤ capacity t a j
+capacity-nonneg t a j ht ha hj =
+    let l = limit-facts t a j ht ha hj in
+    let R = ramp_limit t a j in
+    let j0 : 𝟘 ≤ val j = lin hj.1 (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ val t - R = lin (l.0 & l.1) (reify atom) unfold follows in tt in
+    let p : 𝟘 ≤ val j * R = lin (j0 ✕ l.0) (reify atom) unfold follows in tt in
+    lin (p ✕ s0) (reify atom) unfold follows in tt
+
+-- Everything the main branch knows, as rationals.
+pub record Main (t v0 vf a j dv r m cap : Float) : Type 0 where
+  pub ht : Dur t
+  pub h0 : Vel v0
+  pub hf : Vel vf
+  pub ha : Lim a
+  pub hj : Lim j
+  pub amt : Amount dv × NearP dv (change v0 vf)
+  pub ramp : Ramp t a j r
+  pub rate : Rate dv t r m
+  pub capc : CloseP cap (val j * pad)
+  pub span0 : 𝟘 ≤ val r * (val t - val r)
+  pub span1 : val r * (val t - val r) ≤ nat 100000000000000000000000000
+  pub facts : Common (val m) (val r * (val t - val r)) (val dv) (change v0 vf) (val j) (val cap)
+  pub lim : (𝟘 ≤ ramp_limit t a j) × (nat 2 * ramp_limit t a j ≤ val t) × (ramp_limit t a j ≤ val a / val j)
+
+pub main : (t v0 vf a j dv r m cap : Float)
+    → Inputs v0 vf a j → Duration t
+    → IsFinite dv × (val dv ≡ rounded_change v0 vf)
+    → Ramp t a j r → Rate dv t r m
+    → cap ≡ F.mul binary64 j (of_bits binary64 4607182418800019660)
+    → Main t v0 vf a j dv r m cap
+main t v0 vf a j dv r m cap hin hdur hdv hr hm hcap =
+    let ht = dur t hdur in
+    let h0 = vel v0 hin.0 in
+    let hf = vel vf hin.1 in
+    let ha = lim a hin.2 in
+    let hj = lim j hin.3 in
+    let amt = amount v0 vf dv h0 hf hdv.0 hdv.1 in
+    let sz = change-size v0 vf h0 hf in
+    let r0 : 𝟘 ≤ val r = lin hr.0.1 (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ val t - val r = lin (hr.0.1 & hr.0.2) (reify atom) unfold follows in tt in
+    let span = prod-le (val r) (val t - val r) (nat 10000000000000) (nat 10000000000000) r0
+      (lin (hr.0.2 & ht.2) (reify atom) unfold follows in tt) s0
+      (lin (hr.0.1 & ht.2) (reify atom) unfold follows in tt) in
+    let span1 : val r * (val t - val r) ≤ nat 100000000000000000000000000 = lin span.1 (reify atom) unfold follows in tt in
+    let lit = of_bits binary64 4607182418800019660 in
+    let j0 : 𝟘 ≤ val j = lin hj.1 (reify atom) unfold follows in tt in
+    let prod : HasVal (F.mul binary64 j lit) (fl binary64 (val j * val lit)) =
+      mul_hv j lit hj.0 tt (abs-limit _ _ (lin (hj.2 & multiple (val j) pad-val & j0) (reify atom) unfold follows in tt)
+        (lin (hj.2 & multiple (val j) pad-val) (reify atom) unfold follows in tt)) in
+    let prod2 = subst (λ z. HasVal (F.mul binary64 j lit) (fl binary64 (val j * z))) pad-val prod in
+    let capc : CloseP cap (val j * pad) =
+      close_pos cap _ (lin hj.1 (reify atom) unfold follows in tt) (subst (λ x. HasVal x (fl binary64 (val j * pad))) (sym hcap) prod2) in
+    record {
+      ht = ht; h0 = h0; hf = hf; ha = ha; hj = hj; amt = amt; ramp = hr; rate = hm; capc = capc;
+      span0 = span.0; span1 = span1;
+      facts = common _ _ _ _ _ _ hm.2 amt.1.1 amt.1.2 amt.0.1 sz.0 sz.1 span.0 span1 hj.1 capc.1 capc.2;
+      lim = limit-facts t a j ht ha hj;
+    }
+
+pub main-guarantees : (t v0 vf a j dv r m cap k : Float) → Main t v0 vf a j dv r m cap
+    → Jerk m j (F.lt v0 vf) k → val m ≤ val cap → ¬ (val v0 ≡ val vf)
+    → Guarantees (val v0) (val vf) (val a) (val j) (val t) (val r) (val k)
+main-guarantees t v0 vf a j dv r m cap k M hk mc ne =
+    let r0 : 𝟘 ≤ val r = lin M.ramp.0.1 (reify atom) unfold follows in tt in
+    let j0 : 𝟘 ≤ val j = lin M.hj.1 (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val a = lin M.ha.1 (reify atom) unfold follows in tt in
+    let q = ratio a j M.ha M.hj in
+    let cases : (abs (val k) ≡ val m) ⊎ ((abs (val k) ≡ val j) × (val j ≤ val m))
+                ⊎ ((abs (val k) ≡ tiny_val) × (val m ≡ 𝟘)) =
+      elim hk.4 [
+        | inl e ↦ inl e
+        | inr (inl p) ↦ inr (inl p)
+        | inr (inr (e, z)) ↦ inr (inr (e ∙ tiny-val, z))
+      ] in
+    let near = reaches _ _ _ _ _ _ (abs (val k)) M.facts mc cases in
+    let regroup : abs (val k) * (val r * (val t - val r)) ≡ abs (val k) * val r * (val t - val r) =
+      ring (reify atom) (unfold alike in tt) in
+    let h8 = subst (λ z. abs (z - change v0 vf) < end_tol) regroup near in
+    let side : ((abs (val k) ≡ val k) × (val v0 ≤ val vf)) ⊎ ((abs (val k) ≡ neg (val k)) × (val vf ≤ val v0)) =
+      elim (bool-cases (F.lt v0 vf)) [
+        | inl up ↦
+          inl (abs-pos _ (lin (hk.2 up) (reify atom) unfold follows in tt),
+            lin (test-lt v0 vf M.h0.0 M.hf.0 up) (reify atom) unfold follows in tt)
+        | inr down ↦
+          inr (abs-negative _ (lin (hk.3 down) (reify atom) unfold follows in tt),
+            test-not-lt v0 vf M.h0.0 M.hf.0 down)
+      ] in
+    (hk.1,
+      peak (abs (val k)) (val r) (ramp_limit t a j) (val a / val j) (val j) (val a) hk.1 r0 M.ramp.2 M.lim.2 q.0 j0 a0,
+      lin M.ht.1 (reify atom) unfold follows in tt,
+      lin (M.ht.2 & thi-val) (reify atom) unfold follows in tt,
+      lin M.ramp.0.1 (reify atom) unfold follows in tt,
+      M.ramp.0.2,
+      (λ e. absurd (ne e)),
+      endpoint (val v0) (val vf) (val t) (val r) (val k) side h8,
+      a-end-zero (val t) (val r) (val k),
+      (λ lt. elim (bool-cases (F.lt v0 vf)) [
+        | inl up ↦ hk.2 up
+        | inr down ↦ absurd (lin (lt & test-not-lt v0 vf M.h0.0 M.hf.0 down) (reify atom) unfold follows in tt)
+      ]),
+      (λ lt. elim (bool-cases (F.lt v0 vf)) [
+        | inl up ↦ absurd (lin (lt & test-lt v0 vf M.h0.0 M.hf.0 up) (reify atom) unfold follows in tt)
+        | inr down ↦ hk.3 down
+      ]))
+
+pub motion-with_duration-returns-then-v0-vf-clause-accepted {𝓁} : motion-with_duration-returns-then-v0-vf-clause-accepted-goal {𝓁}
+motion-with_duration-returns-then-v0-vf-clause-accepted known =
+    let A = known.args in
+    let hin = known.requires.unnamed-1 in
+    let ht = dur A.t_f known.requires.unnamed-2 in
+    let h0 = vel A.v0 hin.0 in
+    let hf = vel A.vf hin.1 in
+    let ha = lim A.a_max hin.2 in
+    let hj = lim A.j_max hin.3 in
+    let same = test-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
+    let g = at-rest (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) (val A.t_f) same
+      (lin ha.1 (reify atom) unfold follows in tt) (lin hj.1 (reify atom) unfold follows in tt)
+      (lin ht.1 (reify atom) unfold follows in tt) (lin (ht.2 & thi-val) (reify atom) unfold follows in tt) in
+    (refl, (ht.0, tt, tt,
+      subst (λ w. Guarantees (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) (val A.t_f) w w) (sym zero-val) g))
+
+pub motion-with_duration-returns-then-v0-vf-clause-infeasible {𝓁} : motion-with_duration-returns-then-v0-vf-clause-infeasible-goal {𝓁}
+motion-with_duration-returns-then-v0-vf-clause-infeasible known over =
+    let A = known.args in
+    let hin = known.requires.unnamed-1 in
+    let ht = dur A.t_f known.requires.unnamed-2 in
+    let h0 = vel A.v0 hin.0 in
+    let hf = vel A.vf hin.1 in
+    let same = test-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
+    let zero : change A.v0 A.vf ≡ 𝟘 =
+      ap abs (lin same (reify atom) unfold follows in tt) ∙ abs-pos 𝟘 (lin ht.1 (reify atom) unfold follows in tt) in
+    let c0 = capacity-nonneg A.t_f A.a_max A.j_max ht (lim A.a_max hin.2) (lim A.j_max hin.3) in
+    absurd (lin (over & zero & c0) (reify atom) unfold follows in tt)
+
+pub motion-with_duration-rate-m-requires {𝓁} : motion-with_duration-rate-m-requires-goal {𝓁}
+motion-with_duration-rate-m-requires known =
+    let A = known.args in
+    let hin = known.requires.unnamed-1 in
+    let dv = known.change-dv.ensures.value in
+    ((amount A.v0 A.vf known.change-dv.result (vel A.v0 hin.0) (vel A.vf hin.1) dv.0 dv.1).0,
+      known.requires.unnamed-2, known.ramp_for-r.ensures.value.0)
+
+-- The main branch's facts, from what any of its goals knows.
+abbrev MainOf : Float → Float → Float → Float → Float → Float → Float → Float → Float → Type 0
+MainOf = Main
+
+pub motion-with_duration-returns-clause-accepted {𝓁} : motion-with_duration-returns-clause-accepted-goal {𝓁}
+motion-with_duration-returns-clause-accepted known =
+    let A = known.args in
+    let M = main A.t_f A.v0 A.vf A.a_max A.j_max known.change-dv.result known.ramp_for-r.result
+      known.rate-m.result known.cap.result known.requires.unnamed-1 known.requires.unnamed-2
+      known.change-dv.ensures.value known.ramp_for-r.ensures.value known.rate-m.ensures.value known.cap.is in
+    let ne = test-not-eq A.v0 A.vf M.h0.0 M.hf.0 known.if-v0-vf.is in
+    elim known.if-m-cap.branch [
+      | inl way ↦
+        let hk = way.jerk-k.ensures.value in
+        let mc = test-le known.rate-m.result known.cap.result M.rate.0 M.capc.0 way.if-m-cap.is in
+        subst (Accepted A.t_f A.v0 A.vf A.a_max A.j_max) (sym way.value-is)
+          (refl, (M.ht.0, M.ramp.0.0, hk.0,
+            main-guarantees A.t_f A.v0 A.vf A.a_max A.j_max _ _ _ _ way.jerk-k.result M hk mc ne))
+      | inr way ↦ subst (Accepted A.t_f A.v0 A.vf A.a_max A.j_max) (sym way.value-is) tt
+    ]
+
+pub motion-with_duration-returns-clause-feasible {𝓁} : motion-with_duration-returns-clause-feasible-goal {𝓁}
+motion-with_duration-returns-clause-feasible known fit =
+    let A = known.args in
+    let M = main A.t_f A.v0 A.vf A.a_max A.j_max known.change-dv.result known.ramp_for-r.result
+      known.rate-m.result known.cap.result known.requires.unnamed-1 known.requires.unnamed-2
+      known.change-dv.ensures.value known.ramp_for-r.ensures.value known.rate-m.ensures.value known.cap.is in
+    let r = known.ramp_for-r.result in
+    let t = A.t_f in
+    let R = ramp_limit t A.a_max A.j_max in
+    elim known.if-m-cap.branch [
+      | inl way ↦ subst IsSome (sym way.value-is) tt
+      | inr way ↦
+        let cm = test-not-le known.rate-m.result known.cap.result M.rate.0 M.capc.0 way.if-m-cap.is in
+        let span = span-lower (val t) (val r) R ramp_error M.lim.0 (lin M.lim.0 (reify atom) unfold follows in tt)
+          (lin M.lim.0 (reify atom) unfold follows in tt) M.ramp.0.2 M.lim.1 M.ramp.1 in
+        let glo = prod-ge (val r) (val t - val r) low_ramp (49 // 100000000000) (lin M.ramp.0.1 (reify atom) unfold follows in tt)
+          M.ramp.0.1 (lin M.ramp.0.1 (reify atom) unfold follows in tt)
+          (lin (M.ramp.0.2 & M.ht.1) (reify atom) unfold follows in tt) in
+        let fit2 : change A.v0 A.vf ≤ val A.j_max * (R * (val t - R)) = lin fit (reify atom) unfold follows in tt in
+        absurd (fits _ _ _ _ _ _ (R * (val t - R)) M.facts span (lin glo (reify atom) unfold follows in tt) cm fit2)
+    ]
+
+pub motion-with_duration-returns-clause-infeasible {𝓁} : motion-with_duration-returns-clause-infeasible-goal {𝓁}
+motion-with_duration-returns-clause-infeasible known over =
+    let A = known.args in
+    let M = main A.t_f A.v0 A.vf A.a_max A.j_max known.change-dv.result known.ramp_for-r.result
+      known.rate-m.result known.cap.result known.requires.unnamed-1 known.requires.unnamed-2
+      known.change-dv.ensures.value known.ramp_for-r.ensures.value known.rate-m.ensures.value known.cap.is in
+    let r = known.ramp_for-r.result in
+    let t = A.t_f in
+    let R = ramp_limit t A.a_max A.j_max in
+    elim known.if-m-cap.branch [
+      | inl way ↦
+        let mc = test-le known.rate-m.result known.cap.result M.rate.0 M.capc.0 way.if-m-cap.is in
+        let r0 : 𝟘 ≤ val r = lin M.ramp.0.1 (reify atom) unfold follows in tt in
+        let span = span-upper (val t) (val r) R ramp_error M.lim.0 r0 (lin M.lim.0 (reify atom) unfold follows in tt)
+          M.ramp.0.2 M.lim.1 M.ramp.2 in
+        let Rlo : 45 // 100000000000000 ≤ R = lin (M.ramp.0.1 & M.ramp.2) (reify atom) unfold follows in tt in
+        let clo = prod-ge R (val t - R) (45 // 100000000000000) (49 // 100000000000) (lin Rlo (reify atom) unfold follows in tt)
+          Rlo (lin Rlo (reify atom) unfold follows in tt) (lin (M.lim.1 & M.ht.1) (reify atom) unfold follows in tt) in
+        let over2 : (𝟙 + peak_tol) * (val A.j_max * (R * (val t - R))) < change A.v0 A.vf = lin over (reify atom) unfold follows in tt in
+        absurd (exceeds _ _ _ _ _ _ (R * (val t - R)) M.facts span (lin clo (reify atom) unfold follows in tt) mc over2)
+      | inr way ↦ subst IsNone (sym way.value-is) tt
+    ]

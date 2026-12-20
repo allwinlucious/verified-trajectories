@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-20 | **Fourth verified binary: the jerk-limited S-curve** (velocity control). A clean-room Claude agent wrote `rattle/scurve/` from the spec and proved Phase 1, including that `with_duration` returns a profile exactly when one exists (up to the spec's `1e-12` margin). On 40,273 cases it passes the strict checker and is within **2.14 ulp** of the exact optimum; Ruckig is within 2.50 ulp, and returns 0 on 6 subnormal changes. |
 | 2026-12-20 | **Third verified binary: the jerk-limited 7-phase profile.** A clean-room Codex agent wrote `rattle/position_jerk/` from the spec in 30 minutes and proved Phase 1: limits at every instant of every phase, distance within `1e-8`, zero end velocity and acceleration. On 20,259 cases the binary passes the strict checker and is within **1.90 ulp** of the exact optimum; Ruckig is within 4.56 ulp, and returns 0 on 60 tiny distances. |
 | 2026-12-20 | **Second verified binary: position control.** A clean-room Codex agent wrote `rattle/position/` from the spec alone in 20 minutes, proved locally: every Phase 1 guarantee (limits, exact durations, distance within `1e-8`, feasibility of `with_duration`). On 40,126 cases the binary passes the strict checker; its durations are within **1.14 ulp** of the exact optimum (Ruckig: 1.57 ulp, and 0 instead of the optimum on two subnormal distances), and identical to Ruckig's on 16,211 of 20,062 shared cases. |
 | 2026-12-20 | **The 120° threshold is exact.** Above 120°, a slight inward slowdown is strictly faster than the full-speed blend whenever the zone has room (`BlendSharp.zone_not_optimal`); with `zone_isLeast` (up to 118.7°) the threshold is proved from both sides. **Rattle runs on a laptop** now (x86-64 emulation in Docker: the standard library proves once in 15 min, a crate in under a minute), so the crates for position, the S-curve, the 7-phase profile and braking are being written in parallel, one clean-room agent each. |
@@ -79,7 +80,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 | Velocity, acceleration limit | full acceleration | ✅ `Velocity1D` | ✅ within 0.92 ulp | ✅ verified binary |
 | Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ within 1.57 ulp | ✅ verified binary, 1.14 ulp |
 | Many axes, synchronized | the slowest axis's `T*` | ✅ `Sync` | not yet tested | out of scope for now |
-| Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ within 1.54 ulp | ⬜ |
+| Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ within 1.54 ulp | ✅ verified binary, 2.14 ulp |
 | Position, jerk limit | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ within 2.99 ulp | ✅ verified binary, 1.90 ulp |
 | Braking from any state | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ all 20,000 states | ⬜ |
 | Blend, turning radius or turn rate | arc – straight – arc | ✅ `Blend` | has no blends | ⬜ |
@@ -273,7 +274,8 @@ what a blend is for.
 
 [`rattle/velocity/`](rattle/velocity/) holds `fastest` and `with_duration` for velocity control in Rattle;
 [`rattle/position/`](rattle/position/) the same for position control ([notes](rattle/position/NOTES.md)),
-[`rattle/position_jerk/`](rattle/position_jerk/) the jerk-limited 7-phase profile ([notes](rattle/position_jerk/NOTES.md)), and more
+[`rattle/position_jerk/`](rattle/position_jerk/) the jerk-limited 7-phase profile ([notes](rattle/position_jerk/NOTES.md)),
+[`rattle/scurve/`](rattle/scurve/) the jerk-limited S-curve ([notes](rattle/scurve/NOTES.md)), and more
 packages follow, one per phase. A Codex agent wrote them in a clean room: it saw
 the spec and Rattle's documentation, never Ruckig or another trajectory library
 ([`docs/clean-room.md`](docs/clean-room.md)). Each function's contract is the spec's Phase 1 guarantees, over IEEE 754

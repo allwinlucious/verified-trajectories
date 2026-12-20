@@ -1,0 +1,164 @@
+#![dialect(Rattle)]
+
+use std::marker::Model;
+
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Profile {
+    pub t: f64,
+    pub r: f64,
+    pub k: f64,
+}
+
+impl Model for Profile {
+    ghost Value = { Float × Float × Float };
+    ghost Profile = { λ t r k. (t, r, k) };
+}
+
+// |vf - v0|, rounded once.
+#[total]
+fn change(v0: f64, vf: f64) -> f64
+    requires { specs.Velocity v0 × specs.Velocity vf }
+    ensures { IsFinite result × (val result ≡ specs.rounded_change v0 vf) }
+{
+    if v0 < vf { vf - v0 } else { v0 - vf }
+}
+
+// The ramp time of a profile of duration t: min(t/2, a_max/j_max), rounded down at t/2.
+#[total]
+fn ramp_for(t: f64, a_max: f64, j_max: f64) -> f64
+    requires { specs.Limit a_max × specs.Limit j_max × specs.Duration t }
+    ensures { specs.Ramp t a_max j_max result }
+{
+    let ramp = a_max / j_max;
+    let half = t * 0.49999999999999994;
+    if ramp < half { ramp } else { half }
+}
+
+// The jerk that changes the velocity by dv in t with ramps of r.
+#[total]
+fn rate(dv: f64, t: f64, r: f64) -> f64
+    requires { specs.Amount dv × specs.Duration t × specs.Ramped t r }
+    ensures { specs.Rate dv t r result }
+{
+    let d = r * (t - r);
+    dv / d
+}
+
+// The signed jerk: the rate, at most j_max, and never 0.
+#[total]
+fn jerk(m: f64, j_max: f64, up: bool) -> f64
+    requires { IsFinite m × specs.Limit j_max }
+    requires { specs.Nonneg m }
+    ensures { specs.Jerk m j_max up result }
+{
+    let c = if m < j_max { m } else { j_max };
+    let c = if 0.0 < c { c } else { 1e-300 };
+    if up { c } else { -c }
+}
+
+#[total]
+pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64) -> Option<Profile>
+    requires { specs.Inputs v0 vf a_max j_max }
+    requires { specs.Duration t_f }
+    ensures accepted { specs.Accepted t_f v0 vf a_max j_max result }
+    ensures feasible { specs.Feasible t_f v0 vf a_max j_max → specs.IsSome result }
+    ensures infeasible { specs.Infeasible t_f v0 vf a_max j_max → specs.IsNone result }
+{
+    if v0 == vf {
+        return Some(Profile { t: t_f, r: 0.0, k: 0.0 });
+    }
+    let dv = change(v0, vf);
+    let r = ramp_for(t_f, a_max, j_max);
+    let m = rate(dv, t_f, r);
+    let cap = j_max * 1.0000000000005;
+    if m <= cap {
+        let k = jerk(m, j_max, v0 < vf);
+        Some(Profile { t: t_f, r, k })
+    } else {
+        None
+    }
+}
+
+// The time-optimal profile's duration and ramp, by the closed form. `accepts` checks them.
+#[total]
+fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
+    requires { specs.Amount dv × specs.Limit a_max × specs.Limit j_max }
+    ensures { specs.Sized result.0 × specs.Sized result.1 }
+{
+    let ramp = a_max / j_max;
+    let edge = a_max * ramp;
+    let sj = j_max.sqrt();
+    if (dv <= edge) & (0.0001 <= sj) {
+        let r = dv.sqrt() / sj;
+        (r + r, r)
+    } else {
+        let t = dv / a_max + ramp;
+        let r = if ramp + ramp <= t { ramp } else { t * 0.5 };
+        (t, r)
+    }
+}
+
+// Whether the profile (t, r, ±j_max) is within the limits and changes the velocity by dv.
+#[total]
+fn accepts(dv: f64, a_max: f64, j_max: f64, t: f64, r: f64) -> bool
+    requires { specs.Amount dv × specs.Limit a_max × specs.Limit j_max }
+    requires { specs.Sized t × specs.Sized r }
+    ensures { result ≡ true → specs.Accepts dv a_max j_max t r }
+{
+    let peak = j_max * r;
+    let e = peak * (t - r);
+    (0.0 <= r) & (r + r <= t) & (t <= 1e13) & (peak <= a_max * 1.0000000000005)
+        & (e - dv <= 4e-9) & (dv - e <= 4e-9)
+}
+
+// A duration that is certainly feasible: 4 (dv/a_max + a_max/j_max), at least T_LO.
+#[total]
+fn fallback(v0: f64, vf: f64, dv: f64, a_max: f64, j_max: f64) -> f64
+    requires { specs.Inputs v0 vf a_max j_max }
+    requires { IsFinite dv × (val dv ≡ specs.rounded_change v0 vf) }
+    ensures { specs.Duration result × specs.Feasible result v0 vf a_max j_max }
+{
+    let s = (dv / a_max + a_max / j_max) * 4.0;
+    if s < 1e-9 { 1e-9 } else { s }
+}
+
+#[total]
+pub fn fastest(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Profile
+    requires { specs.Inputs v0 vf a_max j_max }
+    ensures shape { specs.Shape v0 vf a_max j_max result }
+    ensures rest { specs.AtRest v0 vf result }
+{
+    if v0 == vf {
+        return Profile { t: 0.0, r: 0.0, k: 0.0 };
+    }
+    let dv = change(v0, vf);
+    let c = candidate(dv, a_max, j_max);
+    if accepts(dv, a_max, j_max, c.0, c.1) {
+        let k = if v0 < vf { j_max } else { -j_max };
+        return Profile { t: c.0, r: c.1, k };
+    }
+    let t = fallback(v0, vf, dv, a_max, j_max);
+    match with_duration(t, v0, vf, a_max, j_max) {
+        Some(p) => p,
+        None => Profile { t: 0.0, r: 0.0, k: 0.0 },
+    }
+}
+
+// Validate the domain before crossing from the text protocol into the verified API.
+#[total]
+pub fn run_case(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64) -> Option<Profile> {
+    if !((-2e3 <= v0) & (v0 <= 2e3) & (-2e3 <= vf) & (vf <= 2e3)
+        & (1e-6 <= a_max) & (a_max <= 1e6) & (1e-6 <= j_max) & (j_max <= 1e6)) {
+        return None;
+    }
+    if t_f == 0.0 {
+        Some(fastest(v0, vf, a_max, j_max))
+    } else if (1e-9 <= t_f) & (t_f <= 1e13) {
+        with_duration(t_f, v0, vf, a_max, j_max)
+    } else {
+        None
+    }
+}

@@ -88,8 +88,9 @@ Phase 2, proved later:
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
    exact requested time and the feasibility rule above.
 
-Over the reals, for nonzero `Δv` and a feasible `t_f`, the answer has `|k| = j_max` and the ramp time that is the
-smaller root of `j_max r² - j_max t_f r + Δv = 0`.
+For example, over the reals, for nonzero `Δv` and a feasible `t_f`, one answer has `|k| = j_max` and the ramp time
+that is the smaller root of `j_max r² - j_max t_f r + Δv = 0`. Any profile that meets items 1–5 is allowed; a lower
+jerk on the longest ramps is one (the first crate implementer asked, so this is now explicit).
 
 ## The program, for tests
 
