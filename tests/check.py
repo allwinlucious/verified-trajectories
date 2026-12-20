@@ -22,7 +22,7 @@ V_TOL, A_TOL = 1e-8, 1e-12
 RUCKIG_RANGE = 7e3
 ULP = 2.0 ** -52
 ETA = Q(1, 2 ** 1074)  # spec item 7: the smallest positive f64, for underflow
-OPT_ULPS = 4  # spec item 7: "within a few units in the last place"
+OPT_ULPS = 2  # spec item 7: ε = 2⁻⁵¹
 
 
 def read_cases(path):
@@ -76,6 +76,9 @@ class Report:
 def check(cases, results):
     r = Report()
     worst_opt = (0.0, None)
+    # A matching fastest case can come later and its time can round below T*.
+    fastest_t = {case[1:5]: results[i][1] for i, case in cases.items()
+                 if case[0] == "fastest" and i in results and results[i][0]}
     for i, (kind, v0, vf, a_max, a_min, t_f) in cases.items():
         if i not in results:
             r.check("missing result", False, i, "")
@@ -106,7 +109,7 @@ def check(cases, results):
                 ulps = float(rel) / ULP
                 if ulps > worst_opt[0]:
                     worst_opt = (ulps, i)
-                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", ulps <= OPT_ULPS, i, f"{ulps:.2f} ulp")
+                r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", rel <= OPT_ULPS * ULP, i, f"{ulps:.2f} ulp")
             else:
                 r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", t == 0, i, f"t={t!r} T*=0")
         else:
@@ -131,7 +134,10 @@ def check(cases, results):
                 r.check("with_duration 3: limits within A_TOL (relative)", lo <= Q(a) <= hi, i, f"a={a!r}")
                 reach_f = abs(v0 + a * t_f - vf)
                 r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < V_TOL, i, f"error={reach_f:.3g}")
-            if t_f >= float(t_star(v0, vf, a_max, a_min)):
+            fastest = fastest_t.get((v0, vf, a_max, a_min))
+            if fastest is None:
+                fastest = float(t_star(v0, vf, a_max, a_min))
+            if t_f >= fastest:
                 r.check("with_duration 6: succeeds when t_f ≥ fastest", ok, i, f"code={code}")
     return r, worst_opt
 
