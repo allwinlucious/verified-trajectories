@@ -7,3 +7,5 @@ import Trajectories.BrakeN
 import Trajectories.Blend
 import Trajectories.BlendZone
 import Trajectories.PositionJerk1D
+import Trajectories.BlendAstra
+import Trajectories.BlendAstraExamples
