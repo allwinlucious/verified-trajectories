@@ -69,5 +69,9 @@ faster, by `2 (1 − c)(L − ρ tan(θ/2)) / v_max`.
 - Proved for asymmetric corners too (`radius_isLeast2`, `turnRate_isLeast2`): the straight is the outer tangent of
   the turning circles centered at `O1 = A + ρ (s, c)` and `O2 = C + ρ (−s, c)`, of length `ℓ = |O2 − O1|` and
   direction `ψ`. The fastest time is `(ρ θ + ℓ) / v_max` whenever `|ψ| ≤ min(θ/2, π/2 − θ/2)`.
-- Open: in the turn-rate scenario, when `L < ρ tan(θ/2)`, the turn doesn't fit at full speed, and the fastest blend
-  slows down to turn tighter.
+- Proved (`turnRate_short_isLeast`): in the turn-rate scenario, when `L ≤ (v_max/ω) tan(θ/2)` the turn doesn't fit
+  at full speed. The fastest blend is then the single arc tangent at `A` and `C`, run at the constant speed
+  `ω L / tan(θ/2)` that turns at exactly `ω`. It takes `θ / ω`, the least time any blend needs to turn by `θ`. At the
+  threshold this equals the long-leg `T*`.
+- Open: in the radius scenario with `L < R tan(θ/2)`, whether any blend exists. The turn can't be done at radius
+  `R` within the legs, and slowing down doesn't help.

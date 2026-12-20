@@ -53,7 +53,7 @@ At full speed both give a smallest turning radius `ρ` (`R`, or `v_max / ω`), a
 | 4.3 | Time-optimal blend, radius scenario | Arc – straight – arc at full speed is the fastest blend of a symmetric corner (`Blend.radius_isLeast`) | ✅ |
 | 4.4 | Time-optimal blend, turn-rate scenario | The same with `ρ = v_max / ω` (`Blend.turnRate_isLeast`) | ✅ |
 | 4.5 | Asymmetric corners | Legs of different lengths: the straight is the outer tangent of the turning circles at `A` and `C`, and the lower bound for its direction `ψ` is tight (`Blend.radius_isLeast2`, `Blend.turnRate_isLeast2`) | ✅ |
-| 4.6 | Short legs, turn rate | When `L < (v_max / ω) tan(θ/2)` the turn doesn't fit at full speed: slow down to turn tighter | ⬜ |
+| 4.6 | Short legs, turn rate | When `L ≤ (v_max / ω) tan(θ/2)` the turn doesn't fit at full speed: the arc tangent at `A` and `C`, at the reduced speed that turns at exactly `ω`, takes `θ / ω` and is fastest (`Blend.turnRate_short_isLeast`) | ✅ |
 
 The finding: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
 `A`. Otherwise arc – straight – arc is strictly faster.

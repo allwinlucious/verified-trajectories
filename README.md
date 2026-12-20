@@ -40,7 +40,7 @@ pattern: jerk limits, guaranteed braking, and blends through corners are next; s
 | Math, position | `fastest_isLeast`: the trapezoid (or triangle) is time-optimal, rest to rest<br/>`exists_moves_iff`: a motion of duration `T` exists exactly when `T ≥ T*` | ✅ proved in Lean, no `sorry` |
 | Math, many axes | `allMove_isLeast`: the optimal common duration of `n` axes is the slowest axis's `T*` | ✅ proved in Lean, no `sorry` |
 | Math, jerk limits | `Jerk1D.fastest_isLeast`: the S-curve is time-optimal for a velocity change<br/>`PositionJerk1D.fastest_isLeast`: the 7-phase S-curve is time-optimal rest to rest, under velocity, acceleration and jerk limits | ✅ proved in Lean, no `sorry` |
-| Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast` (and `…2` for legs of different lengths): through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
+| Math, blends | `Blend.radius_isLeast`, `Blend.turnRate_isLeast` (`…2` for legs of different lengths, `turnRate_short_isLeast` for short legs): through a corner, arc – straight – arc is the fastest blend, under a turning radius or a turn-rate limit | ✅ proved in Lean, no `sorry` |
 | Math, braking | `Brake.exists_stop`: from any state within the limits, a stop within the limits in at most `v_max/a_max + 2·a_max/j`<br/>`Brake.optimal_stop`: the time-optimal stop exists and is the least duration the jerk envelopes allow<br/>`BrakeN.all_stop`: `n` axes are all at rest by the largest of their bounds | ✅ proved in Lean, no `sorry` |
 | Tests | 161,272 cases, every guarantee checked against Ruckig | ✅ Ruckig meets every spec in its documented range |
 | Code | `fastest` and `with_duration` in Rattle, with proofs | ⏳ the Rattle compiler is being built |
@@ -287,8 +287,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md). In short:
    any start state next.
 3. **Braking:** from any state within the limits, a stop within a proved time ✅, and the time-optimal stop ✅.
 4. **Blends:** from `A` to `C` past a corner `B` without touching it, under a blend radius or a turn rate:
-   arc – straight – arc is proved time-optimal ✅, also for legs of different lengths ✅; slowing down for short
-   legs next.
+   arc – straight – arc is proved time-optimal ✅, also for legs of different lengths ✅, and for short legs
+   under a turn rate, the single arc at reduced speed ✅.
 - **Rattle, alongside:** the same results as verified x86-64 code, down to floating point.
 
 ## What you have to trust

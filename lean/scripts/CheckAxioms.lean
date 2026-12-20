@@ -19,3 +19,4 @@ import Trajectories
 #print axioms Trajectories.Brake.Stops.allowed
 #print axioms Trajectories.Brake.optimal_stop
 #print axioms Trajectories.BrakeN.all_stop
+#print axioms Trajectories.Blend.turnRate_short_isLeast

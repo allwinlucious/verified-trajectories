@@ -442,4 +442,74 @@ theorem radius_isLeast (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hR : 0 
   simpa only [Corner, Corner2, ← two_mul, sub_self, zero_mul, tStar,
     add_comm (R * θ)] using h
 
+-- The short-leg hypotheses already imply positive maximum speed.
+set_option linter.unusedVariables false in
+/-- **Short legs, turn rate.** When the turn doesn't fit at full speed, the fastest blend slows down: the arc
+tangent to both lines at `A` and `C`, at the constant speed that turns at exactly `ω`, takes `θ / ω`, and nothing is
+faster. -/
+theorem turnRate_short_isLeast (hθ : 0 < θ) (hθπ : θ < π) (hv : 0 < vMax) (hω : 0 < ω) (hL : 0 < L)
+    (hshort : L ≤ vMax / ω * Real.tan (θ / 2)) :
+    IsLeast {T | ∃ u φ φ', Motion vMax θ T u φ φ' ∧ TurnRate ω T φ' ∧ Corner L θ T u φ} (θ / ω) := by
+  constructor
+  · let r := L * Real.cos (θ / 2) / Real.sin (θ / 2)
+    let heading (t : ℝ) := ω * t + -(θ / 2)
+    have hc : 0 < Real.cos (θ / 2) := Real.cos_pos_of_mem_Ioo
+      ⟨by linarith [Real.pi_pos], by linarith⟩
+    have hs : 0 < Real.sin (θ / 2) := Real.sin_pos_of_pos_of_lt_pi (by linarith)
+      (by linarith [Real.pi_pos])
+    have hrs : r * Real.sin (θ / 2) = L * Real.cos (θ / 2) :=
+      div_mul_cancel₀ _ hs.ne'
+    have hr : 0 ≤ r := div_nonneg (mul_nonneg hL.le hc.le) hs.le
+    have hspeed : ω * r ≤ vMax := by
+      rw [Real.tan_eq_sin_div_cos, ← mul_div_assoc, le_div_iff₀ hc, ← hrs] at hshort
+      have h := (le_of_mul_le_mul_right hshort hs : r ≤ vMax / ω)
+      simpa only [mul_comm ω, div_mul_cancel₀ _ hω.ne'] using
+        mul_le_mul_of_nonneg_right h hω.le
+    have hend : heading (θ / ω) = θ / 2 := by
+      dsimp [heading]
+      rw [mul_div_cancel₀ _ hω.ne']
+      ring
+    have hIntegral (F : ℝ → ℝ) :
+        (∫ t in (0)..(θ / ω), ω * r * F (heading t)) =
+          r * (∫ x in (-(θ / 2))..(θ / 2), F x) := by
+      have hcoef : ω * r * ω⁻¹ = r := by
+        rw [mul_comm ω r, mul_assoc, mul_inv_cancel₀ hω.ne', mul_one]
+      have hend' : ω * (θ / ω) + -(θ / 2) = θ / 2 := hend
+      simpa only [sub_zero, heading, hend', hcoef] using
+        (integral_arc (b := 0) (e := θ / ω) (d := -(θ / 2)) (v := ω * r) hω.ne' F)
+    refine ⟨fun _ => ω * r, heading, fun _ => ω, ?_, ?_, ?_⟩
+    · refine ⟨(div_pos hθ hω).le, continuousOn_const, ?_, ?_, intervalIntegrable_const,
+        fun _ _ => ⟨mul_nonneg hω.le hr, hspeed⟩, by simp [heading], ⟨0, by simpa using hend⟩⟩
+      · exact ((continuous_const.mul continuous_id).add continuous_const).continuousOn
+      · intro t _
+        exact (by
+          simpa [heading] using ((hasDerivAt_id t).const_mul ω).add_const (-(θ / 2)) :
+            HasDerivAt heading ω t).hasDerivWithinAt
+    · intro t _
+      exact le_of_eq (abs_of_pos hω)
+    · constructor
+      · rw [hIntegral Real.cos, integral_cos, Real.sin_neg]
+        calc
+          r * (Real.sin (θ / 2) - -Real.sin (θ / 2)) = 2 * (r * Real.sin (θ / 2)) := by ring
+          _ = 2 * L * Real.cos (θ / 2) := by rw [hrs]; ring
+      · rw [hIntegral Real.sin, integral_sin, Real.cos_neg, sub_self, mul_zero]
+  · rintro T ⟨u, φ, φ', hm, hrate, _⟩
+    obtain ⟨hT, _, hφ, hd, hi, _, hstart, m, hend⟩ := hm
+    have hFTC : (∫ t in (0)..T, φ' t) = φ T - φ 0 :=
+      integral_eq_sub_of_hasDeriv_right_of_le hT hφ hd hi
+    have hup := integral_mono_on_of_le_Ioo hT hi
+      (intervalIntegrable_const (c := ω) (μ := volume) (a := 0) (b := T))
+      (fun t ht => (abs_le.mp (hrate t ht)).2)
+    have hlo := integral_mono_on_of_le_Ioo hT
+      (intervalIntegrable_const (c := -ω) (μ := volume) (a := 0) (b := T)) hi
+      (fun t ht => (abs_le.mp (hrate t ht)).1)
+    rw [hFTC, hstart, hend, intervalIntegral.integral_const] at hup hlo
+    simp only [sub_zero, smul_eq_mul] at hup hlo
+    apply (div_le_iff₀ hω).2
+    by_cases hm : 0 ≤ m
+    · have hm' : (0 : ℝ) ≤ m := by exact_mod_cast hm
+      linarith [mul_nonneg (show 0 ≤ 2 * π by positivity) hm']
+    · have hm' : (m : ℝ) ≤ -1 := by exact_mod_cast (show m ≤ -1 by omega)
+      linarith [mul_le_mul_of_nonneg_left hm' (show 0 ≤ 2 * π by positivity)]
+
 end Trajectories.Blend
