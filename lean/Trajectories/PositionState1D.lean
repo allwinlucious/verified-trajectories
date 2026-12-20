@@ -107,16 +107,6 @@ lemma dRamp_neg (v0 vf aMax : ℝ) : dRamp (-v0) (-vf) aMax = -dRamp v0 vf aMax 
 lemma dRamp_swap (v0 vf aMax : ℝ) : dRamp vf v0 aMax = dRamp v0 vf aMax := by
   simp only [dRamp, add_comm, abs_sub_comm]
 
-lemma dSatNeg_eq_neg_dSatPos (v0 vf vMax aMax : ℝ) :
-    dSatNeg v0 vf vMax aMax = -dSatPos (-v0) (-vf) vMax aMax := by
-  simp only [dSatNeg, dSatPos]
-  ring
-
-lemma dSatPos_neg (v0 vf vMax aMax : ℝ) :
-    dSatPos (-v0) (-vf) vMax aMax = dSatPos v0 vf vMax aMax := by
-  simp only [dSatPos]
-  ring
-
 lemma dSatPos_swap (v0 vf vMax aMax : ℝ) :
     dSatPos vf v0 vMax aMax = dSatPos v0 vf vMax aMax := by
   simp only [dSatPos]
@@ -275,11 +265,6 @@ private lemma dMax_tMin (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vM
   have hsq : |vf - v0| ^ 2 = (vf - v0) ^ 2 := sq_abs _
   field_simp [ha.ne']
   nlinarith [hsq]
-
-private lemma dMin_tMin (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vMax) :
-    dMin v0 vf vMax aMax (tMin v0 vf aMax) = dRamp v0 vf aMax := by
-  unfold dMin
-  rw [← tMin_neg, dMax_tMin ha (by simpa using hv0) (by simpa using hvf), dRamp_neg, neg_neg]
 
 /-! ### Properties and exact integrals of the velocity envelopes -/
 

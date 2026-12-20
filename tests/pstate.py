@@ -53,11 +53,15 @@ def t_star_with_shape(D, v0, vf, v_max, a_max):
         d_sat_pos = (2 * v_max * v_max - v0 * v0 - vf * vf) / (2 * a_max)
         if D <= d_sat_pos:
             v_peak = (a_max * D + (v0 * v0 + vf * vf) / 2).sqrt()
+            if v0 + vf > 0:
+                return (4 * a_max * D + (vf - v0) ** 2) / (a_max * (2 * v_peak + v0 + vf)), "up_down"
             return (2 * v_peak - v0 - vf) / a_max, "up_down"
         return D / v_max + ((v_max - v0) ** 2 + (v_max - vf) ** 2) / (2 * a_max * v_max), "up_hold_down"
     d_sat_neg = (v0 * v0 + vf * vf - 2 * v_max * v_max) / (2 * a_max)
     if D >= d_sat_neg:
         v_trough_abs = ((v0 * v0 + vf * vf) / 2 - a_max * D).sqrt()
+        if v0 + vf < 0:
+            return ((vf - v0) ** 2 - 4 * a_max * D) / (a_max * (2 * v_trough_abs - v0 - vf)), "down_up"
         return (2 * v_trough_abs + v0 + vf) / a_max, "down_up"
     return -D / v_max + ((v_max + v0) ** 2 + (v_max + vf) ** 2) / (2 * a_max * v_max), "down_hold_up"
 
@@ -220,7 +224,9 @@ def check_ruckig(cases_path, results_path, strict):
             abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
             and abs(float(v_end) - vf) <= 1e-8 * max(1.0, v_max)
         )
-        if ts == 0:
+        if not math.isfinite(t_f):
+            ulps = float("nan")
+        elif ts == 0:
             ulps = 0.0 if t_f == 0.0 else float("inf")
         else:
             ulps = float(abs(t_dec - ts) / ts) / ULP
@@ -229,23 +235,30 @@ def check_ruckig(cases_path, results_path, strict):
         if int(result) == -110 and near_ramp and v0 * vf < 0:
             known["ruckig_-110_at_d_ramp"] += 1
             continue
-        if ok_res and ok_end and near_ramp and ulps > 1e3:
+        if ok_res and ok_end and near_ramp and t_dec.is_finite() and not ulps <= 1e3:
             t_min = abs(Decimal(vf) - Decimal(v0)) / Decimal(a_max)
             t_min_tol = Decimal("1e-12") * max(Decimal(1), t_min)
-            if abs(t_dec - t_min) <= t_min_tol:
-                if v0 * vf > 0:
-                    if delta * Decimal(v0) < 0:
-                        known["discontinuity_tol_at_d_ramp"] += 1
-                    else:
-                        known["continuous_subnormal_at_d_ramp"] += 1
+            if v0 * vf > 0 and delta * Decimal(v0) >= 0:
+                if float(ts) == 0.0 and t_f == 0.0:
+                    known["continuous_subnormal_at_d_ramp"] += 1
                     continue
-                elif v0 * vf == 0:
+                t_long = (
+                    abs(Decimal(v0) + Decimal(vf)) + 2 * min(abs(Decimal(v0)), abs(Decimal(vf)))
+                ) / Decimal(a_max)
+                if abs(t_dec - t_long) <= Decimal("1e-6") * t_long:
+                    known["long_way_at_d_ramp"] += 1
+                    continue
+            if abs(t_dec - t_min) <= t_min_tol:
+                if v0 * vf > 0 and delta * Decimal(v0) < 0:
+                    known["discontinuity_tol_at_d_ramp"] += 1
+                    continue
+                if v0 * vf == 0:
                     known["sqrt_singularity_tol_at_d_ramp"] += 1
                     continue
 
         if math.isfinite(ulps) and ulps > worst[0]:
             worst = (ulps, i)
-        if not ok_res or not ok_end or ulps > 1e3:
+        if not ok_res or not ok_end or not ulps <= 1e3:
             fails += 1
             if fails <= 15:
                 print(
@@ -261,9 +274,11 @@ def check_ruckig(cases_path, results_path, strict):
     if known:
         print("Known differences at D ≈ D_ramp:", dict(sorted(known.items())))
     print(f"Worst distance from T* (excluding known D ≈ D_ramp differences): {worst[0]:.3g} ulp (case {worst[1]}).")
+    if n == 0:
+        print("no cases checked.")
     if cs:
         print(f"{len(cs)} cases have no result.")
-    sys.exit(1 if strict and (fails or cs) else 0)
+    sys.exit(1 if strict and (fails or cs or n == 0) else 0)
 
 
 def feasible_cases(n=500, seed=2):
@@ -328,13 +343,19 @@ def check_feasible(cases_path, results_path, strict):
         if blk is not None and blk[0] < expected < blk[1]:
             expected = blk[1]
         n += 1
-        rel = float(abs(Decimal(t) - expected) / max(expected, Decimal("1e-30")))
-        worst = max(worst, rel)
+        t_dec = Decimal(t)
+        rel = (
+            float(abs(t_dec - expected) / max(expected, Decimal("1e-30")))
+            if t_dec.is_finite()
+            else float("nan")
+        )
+        if math.isfinite(rel):
+            worst = max(worst, rel)
         ok_end = (
             abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
             and abs(float(v_end) - vf) <= 1e-8 * max(1.0, v_max)
         )
-        if int(result) < 0 or not ok_end or rel > 1e-10:
+        if int(result) < 0 or not ok_end or not rel <= 1e-10:
             fails += 1
             if fails <= 10:
                 print(
@@ -342,9 +363,11 @@ def check_feasible(cases_path, results_path, strict):
                     f"rel={rel:.2e} p_end={p_end} v_end={v_end}"
                 )
     print(f"{n} prescribed-duration cases checked against blocked-interval formula, {fails} differ (worst rel {worst:.2e}).")
+    if n == 0:
+        print("no cases checked.")
     if cs:
         print(f"{len(cs)} cases have no result.")
-    sys.exit(1 if strict and (fails or cs) else 0)
+    sys.exit(1 if strict and (fails or cs or n == 0) else 0)
 
 
 def self_test():
@@ -373,6 +396,13 @@ def self_test():
 
     # 3. D = 0 with v0 != 0, vf = 0: must overshoot and return
     assert abs(t_star(0.0, 1.0, 0.0, 2.0, 1.0) - (1 + Decimal(2).sqrt())) < Decimal("1e-60")
+
+    # 3b. Short unsaturated triangle durations (no Decimal cancellation in either direction)
+    d_tiny = Decimal("1e-100")
+    ts_pos = t_star(d_tiny, 0.5, 0.5, 1.0, 1.0)
+    ts_neg = t_star(-d_tiny, -0.5, -0.5, 1.0, 1.0)
+    assert abs(ts_pos / (2 * d_tiny) - 1) < Decimal("1e-60"), ts_pos
+    assert abs(ts_neg / (2 * d_tiny) - 1) < Decimal("1e-60"), ts_neg
 
     # 4. Envelope attainment, optimality, symmetries, and blocked intervals on all edge + 20,000 random cases
     cases = all_cases(n=20000, seed=1)

@@ -134,10 +134,11 @@ Equivalently, the set of all feasible durations is either `[T*, ∞)` or the uni
 
 - In all other cases (including whenever `v0 · vf ≤ 0`), every `T ≥ T*` is feasible.
 
-Intuitively, a blocked interval occurs when both `v0` and `vf` have the same sign and `D` is smaller than the
-natural stopping-plus-restarting displacement `(v0² + vf²) / (2 a_max)`: for intermediate durations `T ∈ (T_1, T_2)`,
-even full braking down and full acceleration back up cannot dip low enough to avoid covering more than `D`,
-until `T ≥ T_2` leaves enough time to cross zero and backtrack.
+Intuitively, a blocked interval occurs when both `v0` and `vf` have the same strict sign `σ = sign(v0) = sign(vf)`
+and the displacement in that common direction, `σ · D`, is at least the direct-ramp displacement `σ · D_ramp`
+and strictly less than the natural stopping-plus-restarting displacement `(v0² + vf²) / (2 a_max)`: for
+intermediate durations `T ∈ (T_1, T_2)`, even full braking down and full acceleration back up cannot dip low
+enough to avoid covering more than `σ · D`, until `T ≥ T_2` leaves enough time to cross zero and backtrack.
 
 ## Guarantees
 
@@ -167,26 +168,31 @@ endpoints, regime boundaries, mirror symmetry and time reversal, plus 1,513 pres
 the blocked interval:
 
 - **Main agreement:** of the 20,352 minimum-time cases, 18,273 lie outside the `|D − D_ramp| ≤ 1e-12 · max(1, |D_ramp|)`
-  band and 2,079 lie inside it. Ruckig agrees with the spec on **19,800** cases in total (all 18,273 outside the
-  band plus 1,527 inside it) and on all 1,513 prescribed-duration cases around the blocked interval, with **0
-  unexpected disagreements**. Across those 19,800 cases the worst relative difference on `T*` is **133 ulp**
-  (82.8 ulp across the 18,273 outside-band cases, from binary64 cancellation in `2 √(…) − v0 − vf`), and on the
-  blocked-interval `minimum_duration` check the worst relative difference is `8.72e-16` with endpoints within
-  `1e-8`.
-- **Known differences with Ruckig inside `|D − D_ramp| ≤ 1e-12 · max(1, |D_ramp|)`** (552 cases):
-  1. **Discontinuity tolerance for same-sign velocities (`v0 · vf > 0`, `(D − D_ramp) · v0 < 0`, 526 cases):**
+  band and 2,079 lie inside it. Exact counts inside the band depend slightly on platform floating-point contraction
+  (non-FMA on x86-64 vs FMA on arm64): Ruckig agrees with the spec on **19,797** cases on x86-64 (**19,800** on
+  arm64) — all 18,273 outside the band plus 1,524 (1,527 on arm64) inside it — and on all 1,513 prescribed-duration
+  cases around the blocked interval, with **0 unexpected disagreements** on both platforms. Across the agreeing
+  cases the worst relative difference on `T*` is **133 ulp** (82.8 ulp across the 18,273 outside-band cases on
+  both platforms, from binary64 cancellation in `2 √(…) − v0 − vf`), and on the blocked-interval `minimum_duration`
+  check the worst relative difference is `1.22e-15` on x86-64 (`8.72e-16` on arm64) with endpoints within `1e-8`.
+- **Known differences with Ruckig inside `|D − D_ramp| ≤ 1e-12 · max(1, |D_ramp|)`** (555 cases on x86-64; 552 on arm64):
+  1. **Discontinuity tolerance for same-sign velocities (`v0 · vf > 0`, `(D − D_ramp) · v0 < 0`, 524 cases on x86-64 / 526 on arm64):**
      when `D` lies within binary64 rounding of `D_ramp` on the discontinuous overshoot side (including subnormal
      `D = ∓5e-324` when `v0 = vf = ±3`), the exact real `T*` jumps discontinuously from `T_min` to
      `(±(v0 + vf) + 2 min(|v0|, |vf|)) / a_max`, whereas Ruckig returns the single-ramp duration `T_min` with
      final position `D_ramp` (within its internal position tolerance of `D`).
-  2. **Subnormal underflow on the continuous side (`v0 · vf > 0`, `(D − D_ramp) · v0 > 0`, 6 cases):** when
+  2. **Subnormal underflow on the continuous side (`v0 · vf > 0`, `(D − D_ramp) · v0 ≥ 0`, 6 cases):** when
      `v0 = vf = ±3` and `D = ±5e-324` on the continuous side of `D_ramp = 0`, the exact real duration is
-     `T* = |D| / |v0| ≈ 1.67e-324` (below the smallest positive binary64 subnormal `5e-324`), so Ruckig returns
-     `T = 0` with final position `0`.
+     `T* = |D| / |v0| ≈ 1.67e-324` (which rounds to binary64 `0.0`), and Ruckig returns `T = 0` with final
+     position `0`.
   3. **Square-root singularity tolerance (`v0 = 0` or `vf = 0`, 5 cases):** at `D = nextafter(D_ramp)` on the
      overshoot side, `T* − T_min` scales as `√|D − D_ramp| ~ 1e-8`, whereas Ruckig returns `T_min` with final
      position `D_ramp` (1 ulp from `D`).
-  4. **Ruckig calculation failure near `D_ramp` for opposite-sign velocities (`v0 · vf < 0`, 15 cases):**
+  4. **Ruckig calculation failure near `D_ramp` for opposite-sign velocities (`v0 · vf < 0`, 19 cases on x86-64 / 15 on arm64):**
      when `D` is the binary64-rounded input nearest `D_ramp` (differing from exact `D_ramp` by at most 0.5 ulp,
      so near a valid single ramp rather than exactly on it) with `v0 · vf < 0`, Ruckig returns error code `-110`
      (`ErrorExecutionTimeCalculation`), even though a valid motion exists with smooth `T* ≈ T_min`.
+  5. **Long-way return loop on the continuous side (`v0 · vf > 0`, `(D − D_ramp) · v0 ≥ 0`, 1 case on x86-64 / 0 on arm64):**
+     when `D` is the binary64 rounding of `D_ramp` slightly on the continuous side (e.g., `p08836`), non-FMA
+     rounding on x86-64 flips Ruckig's internal side test across `D_ramp` so it returns the valid return-loop
+     duration `(|v0 + vf| + 2 min(|v0|, |vf|)) / a_max` instead of `T_min` (reaching `(D, vf)` accurately).
