@@ -80,7 +80,8 @@ geodesics.
 
 ### Tight zones: slow down first
 
-If `r < ρ tan(θ/2)`, a full-speed turn doesn't fit in the zone, and the motion must slow down before the corner.
+If `r < ρ tan(θ/2)`, a full-speed turn doesn't fit in the zone, and the motion must slow down before the corner. At `r = 0` the motion must stop at `B` and turn on the spot. Turning takes time even at rest, because the
+heading is continuous, so the time is an infimum that no motion reaches. So `r > 0` throughout.
 
 **Upper bound (the slow arc).** Brake on `AB` to the speed `q_b = sqrt(A r / tan(θ/2))`, turn on the single arc of
 radius `q_b² / A = r / tan(θ/2)`, tangent to both lines at `P` and `Q`, and speed up on `BC`. With legs long
@@ -89,7 +90,15 @@ enough to brake and to speed up, `L1 − r, L2 − r ≥ (V² − q_b²)/(2A)`:
     T_slow = (L1 + L2 − 2r) / V + (V − q_b)² / (A V) + θ q_b / A
 
 **Lower bound.** The calibration above holds for every motion, whatever `r`, and gives
-`T ≥ (L1 + L2 − 2r + 2 r c)/V + (V/A)(θ − 2s)`. For tight zones it is weak.
+`T ≥ (L1 + L2 − 2r + 2 r c)/V + (V/A)(θ − 2s)`. For tight zones it is weak. A second bound uses the zone's size:
+in the zone the velocity must swing from `q0 u0` to `q1 u1`, which takes at least `|q1 u1 − q0 u0| / A`, while the
+chord is only `2 r c` long. With the braking cost `(V − q)²/(2A)` on each leg, every motion has
+
+    V·T ≥ L1 + L2 − 2r + 2rc + ((V − q0)² + (V − q1)²)/(2A) + max(Gpart, V |q1 u1 − q0 u0|/A − 2rc)
+
+where `q0` and `q1` are its speeds at `P` and `Q`, and `Gpart = (V²/A)(h(q0/V) + h(q1/V))(θ/2 − s)`. Minimized over
+`q0, q1`, this is 80–99% of the optimum's excess time for small zones (`r ≤ 0.1 V²/A`), and 48–70% near the fitting
+radius.
 
 **The true optimum, numerically.** It is faster than the slow arc, by up to 3.6% in the cases tried. It enters the
 zone faster than `q_b`, keeps braking while it turns (the acceleration is always at its limit, split between
