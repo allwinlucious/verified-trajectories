@@ -1,77 +1,143 @@
 # Spec: blending through a corner, A → B → C
 
 The path goes from `A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle
-`θ ∈ (0, π)`. A blend goes from `A`, starting along `AB`, to `C`, arriving along `BC`, **without touching `B`**: the
-motion never stops at the corner. The question is which blend is fastest, and the answer is proved.
+`θ ∈ (0, π)`. A blend replaces the sharp corner: the motion goes from `A` to `C` **without stopping at `B`**. The
+question is which blend is fastest, and the answer is proved.
 
-## Two scenarios, one constraint each
+## The motion and its limits
 
-The motion has speed `0 ≤ u ≤ v_max` (the path speed limit is always there) and heading `φ`. Exactly one blend
-constraint applies:
+The tool is a point moving in the plane. Each segment carries its own limits: `AB` has a speed limit, an
+acceleration limit and a jerk limit, and `BC` has its own. Inside the blend, the limits are the **stricter of
+the two segments**:
 
-1. **Blend radius `R`:** the path never turns tighter than radius `R`, so its curvature is `|φ'| / u ≤ 1 / R`. This is
-   a constraint on the shape, whatever the speed.
-2. **Turn rate `ω`:** the heading turns no faster than `ω`, so `|φ'| ≤ ω` (the angular velocity of the tool's direction).
-   This is a constraint on the motion: going slower allows a tighter turn.
+    V = min(v_AB, v_BC)      A = min(a_AB, a_BC)      (J = min(j_AB, j_BC), not used yet)
 
-Why "radius" means a turning radius here: if it meant a zone of radius `r` around `B` that the blend must stay in,
-with no limit on turning, there would be no fastest blend at all. Paths that turn ever more sharply get ever
-closer to the chord across the zone, but never reach it, because the chord would turn instantly.
+So at every point of the blend both segments' limits hold. The limits are on magnitudes in the plane: speed
+`|v| ≤ V` and acceleration `|a| ≤ A`. On a straight segment these are the segment's own limits along the line.
+On a curve the acceleration also has a sideways part, `u²/radius` at speed `u`, so a fast motion needs a wide
+turn: at full speed the tightest turn has radius
 
-Both scenarios have the same structure: at full speed the smallest turning radius is
+    ρ = V² / A
 
-    ρ = R            (radius scenario)
-    ρ = v_max / ω    (turn-rate scenario)
+In speed `u` and heading `φ`, `|a|² = u'² + (u φ')²`. The motion cruises at full speed along both segments: it
+is at speed `V` at `A` and at `C`. If a segment's own speed limit is higher than `V`, the motion slows to `V` on
+that segment before the blend, which is the same on every blend and is left out.
 
-## The theorem: the fastest blend is arc – straight – arc
+Jerk limits are not part of this spec yet. With a jerk limit, curvature must change continuously, the arcs
+become clothoid-like curves, and closed forms are unlikely.
 
-Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c = cos(θ/2)`, `s = sin(θ/2)`. `AB`
-arrives with heading `−θ/2`, and `BC` leaves with heading `+θ/2`.
+## Two scenarios
 
-**Lower bound.** For every direction `ψ` with `|ψ| ≤ min(θ/2, π/2 − θ/2)`, every blend from `A` to `C` takes
+Exactly one blend constraint applies.
 
-    T ≥ ( ⟨C − A, (cos ψ, sin ψ)⟩ + ρ · (θ − sin(θ/2 − ψ) − sin(θ/2 + ψ)) ) / v_max
+1. **Blend zone, radius `r`.** Inside the circle of radius `r` centered at `B` the path can be anything. Outside
+   it, the path stays on `AB` and `BC`. The motion follows `AB` forward to the circle, at the point `P` at distance
+   `r` from `B`, stays inside the circle, and leaves it at `Q` on `BC`, at distance `r` from `B`, then follows `BC`
+   forward to `C`.
+2. **Turn rate `ω`.** The heading turns no faster than `ω`, `|φ'| ≤ ω` (the angular velocity of the tool's
+   direction). The path may leave the lines anywhere.
 
-*Proof (calibration).* Let `k(x) = 1 − max(cos x, 0)` and `K' = k`. Pointwise,
-`v_max ≥ u cos(φ − ψ) + ρ · k(φ − ψ) · φ'`, because `ρ |φ'| ≤ v_max` (turn rate) or `ρ |φ'| ≤ u` (radius), and
-`cos x + k(x) ≤ 1`. Integrate over `[0, T]`: `∫ u cos(φ − ψ)` is the displacement along direction `ψ`, and
-`∫ k(φ − ψ) φ'` is `K(θ/2 − ψ + 2πm) − K(−θ/2 − ψ)`, at least `θ − sin(θ/2 − ψ) − sin(θ/2 + ψ)` for every number
-`m` of extra full turns. For `m ≥ 0` this follows from `K` increasing and `K(x) = x − sin x` on `[−π/2, π/2]`.
-For `m < 0` the heading sweeps `[−π, −π/2]`, where `k = 1`, so the integral is at least `π/2`, which is more than the
-target (at most `π − 2`). The condition on `ψ` keeps `θ/2 ± ψ` within `π/2`. Without it the clipped `k` falls below
-`1 − cos`, and the bound fails: a numerical check found such cases.
+Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c = cos(θ/2)`, `s = sin(θ/2)`.
+`AB` arrives with heading `−θ/2`, and `BC` leaves with heading `+θ/2`. Legs `L1 = |AB|`, `L2 = |BC|`.
 
-**Achieved by the arc–straight–arc path at full speed:**
-1. Turn on radius `ρ` from heading `−θ/2` to `ψ`.
-2. Go straight with heading `ψ`.
-3. Turn on radius `ρ` from `ψ` to `+θ/2`.
+## Scenario 1: the blend zone
 
-The heading `ψ` is the one for which the path reaches `C` exactly. Its time equals the lower bound for that `ψ`,
-so no blend is faster. The path exists when `A` and `C` are far enough from `B` for the two arcs and a straight of
-nonnegative length. For a symmetric corner (`|AB| = |BC| = L`), `ψ = 0` and the condition is `L ≥ ρ tan(θ/2)`.
-The time is
+### The fastest blend, when the turn fits the zone
 
-    T* = ( 2 L c − 2 ρ s + ρ θ ) / v_max
+**Theorem.** If `θ < 120°`, `r ≥ ρ tan(θ/2)` and both legs reach the circle (`L1, L2 ≥ r`), the fastest blend is: full speed along `AB` to `P`, a full-speed
+arc of radius `ρ`, a straight along the bisector, a full-speed arc of radius `ρ` ending at `Q`, then full speed to `C`.
+Its time is
 
-**What it overturns.** The usual blend follows the lines and turns on a single arc tangent to both. It is fastest
-only when the arc already starts at `A` (`L = ρ tan(θ/2)`). Otherwise turning early and crossing straight is strictly
-faster, by `2 (1 − c)(L − ρ tan(θ/2)) / v_max`.
+    T* = (L1 + L2 − 2r + 2 r c) / V  +  (V / A) · (θ − 2 s)
 
-**Not touching `B`:** the arc–straight–arc path stays at distance `L s − ρ (1 − c) > 0` from `B` in the symmetric case.
+**Proof (calibration in velocity space).** Units with `V = A = 1`; let `q = |v|` and `φ` the heading of `v` from the
+bisector. On the legs, time is distance plus the time lost to slowing: `t_AB = (L1 − r) + ∫(1 − q)`. In the zone,
+measured along the bisector `e`, `t_zone = 2 r c + ∫(1 − ⟨v, e⟩)`, because `Q − P = (2 r c, 0)`. So
+
+    T = (L1 + L2 − 2r + 2 r c) + ∫_AB (1 − q) + ∫_zone (1 − ⟨v, e⟩) + ∫_BC (1 − q)
+
+and the excess is a cost on the **velocity curve**. To bound it, use
+
+    G(v) = q² (2 − q)² · K̃(φ)
+
+where `K̃(φ) = φ − sin φ` for `|φ| ≤ θ/2`, constant from `θ/2` to `π/2` (and from `−π/2` to `−θ/2`), then linear on
+`[π/2, π]` and `[−π, −π/2]`, to the same value at `±π`, so `G` is a function of `v`. It satisfies
+
+- in the zone: `|∇G(v)| ≤ 1 − ⟨v, e⟩` everywhere in the disk `|v| ≤ 1`. In polar form this is
+  `(4q(2−q)(1−q) K̃)² + (q(2−q)² K̃')² ≤ (1 − q cos φ)²`. Since `|a| ≤ 1`, `dG/dt ≤ 1 − ⟨v, e⟩`;
+- on the legs, where the heading is fixed: `|∂G/∂q| = 4q(2−q)(1−q) |K̃| ≤ 1 − q`, because `K̃ ≤ K(π/3) < 1/4`.
+
+Integrating, the excess is at least `G(v_C) − G(v_A) = G(u1) − G(u0) = 2 (θ/2 − s) = θ − 2s`. The full-speed path
+meets this bound: its velocity runs along the unit circle from `u0` to `e` and on to `u1`, where `|∇G|` equals the
+weight, and it waits at `e`, where the weight is 0, while it goes straight.
+
+**The `θ < 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
+the cost density by `δ (2 cos φ − 1)`, which is negative for `|φ| > 60°`. So for `θ > 120°`, slowing a little in
+the middle of each arc is strictly faster, even when the zone is huge. Numerically (`tools/blend_ocp.py`), the
+full-speed blend loses 0.9% of `V/A` at 165° and 1.45% at 170°, the same at every zone radius. In that regime the
+optimal velocity curve leaves the circle: in velocity space the cost `(1 − ⟨v, e⟩)|dv|` has catenaries as
+geodesics.
+
+### Tight zones: slow down first
+
+If `r < ρ tan(θ/2)`, a full-speed turn doesn't fit in the zone, and the motion must slow down before the corner.
+
+**Upper bound (the slow arc).** Brake on `AB` to the speed `q_b = sqrt(A r / tan(θ/2))`, turn on the single arc of
+radius `q_b² / A = r / tan(θ/2)`, tangent to both lines at `P` and `Q`, and speed up on `BC`. With legs long
+enough to brake and to speed up, `L1 − r, L2 − r ≥ (V² − q_b²)/(2A)`:
+
+    T_slow = (L1 + L2 − 2r) / V + (V − q_b)² / (A V) + θ q_b / A
+
+**Lower bound.** The calibration above holds for every motion, whatever `r`, and gives
+`T ≥ (L1 + L2 − 2r + 2 r c)/V + (V/A)(θ − 2s)`. For tight zones it is weak.
+
+**The true optimum, numerically.** It is faster than the slow arc, by up to 3.6% in the cases tried. It enters the
+zone faster than `q_b`, keeps braking while it turns (the acceleration is always at its limit, split between
+braking and turning), and reaches its lowest speed in the middle.
+
+| θ | r (units `V²/A`) | optimum | slow arc | entry speed | lowest speed |
+|---:|---:|---:|---:|---:|---:|
+| 60° | 0.2 | 6.7676 | 6.7856 | 0.626 | 0.558 |
+| 90° | 0.5 | 7.1798 | 7.1965 | 0.773 | 0.668 |
+| 120° | 1.0 | 7.6409 | 7.6491 | 0.816 | 0.742 |
+| 150° | 1.0 | 7.5522 | 7.5878 | 0.616 | 0.488 |
+
+(Legs `L = r + 3`, times in `V/A`.) A closed form for this optimum is unlikely. Open: a lower bound for tight zones
+that is close to it.
+
+## Scenario 2: the turn rate
+
+With speed `|v| ≤ V`, acceleration `|a| ≤ A` and turn rate `|φ'| ≤ ω`, the tightest full-speed turn has radius
+
+    ρ = max(V / ω, V² / A)
+
+**Theorem.** For long enough legs, the fastest blend is arc – straight – arc at full speed with radius `ρ`. The
+straight is the outer tangent of the turning circles at `A` and `C`, with direction `ψ`, and the time is
+`(ρ θ + ℓ) / V`, where `ℓ` is the straight's length. For the symmetric corner, `T* = (2 L c − 2 ρ s + ρ θ) / V`.
+
+- **If the turn rate binds** (`V/ω ≥ V²/A`): the earlier calibration with `K(x) = ∫ 1 − max(cos, 0)`, valid when
+  `|ψ| ≤ min(θ/2, π/2 − θ/2)`. The acceleration limit only removes motions, and the optimal blend turns at `ω`
+  with sideways acceleration `V ω ≤ A`, so the earlier proof carries over.
+- **If the acceleration binds** (`V²/A > V/ω`): the velocity calibration above along direction `ψ`, with knees at
+  `θ/2 − ψ` and `θ/2 + ψ`. It holds when both are below 60°. The turn-rate limit only removes motions, and the optimal
+  blend turns at rate `A/V ≤ ω`.
+
+**Short legs, turn rate binding** (proved earlier, `turnRate_short_isLeast`): when `L ≤ (V/ω) tan(θ/2)` the blend is
+the single arc tangent at `A` and `C`, at the constant speed `ω L / tan(θ/2)`, in time `θ / ω`.
+
+## The earlier result: a minimum turning radius
+
+Before this spec settled on the zone, scenario 1 was a minimum turning radius `R`: `|φ'| ≤ u / R`, with no
+acceleration limit. The same arc–straight–arc shape is optimal there (`radius_isLeast`, `radius_isLeast2`). It
+stays proved, but it is not one of the two scenarios.
 
 ## Status
 
-- Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): the lower bound for every allowed `ψ`
-  (`lower_bound`), and for the symmetric corner the arc–straight–arc path is time-optimal in both scenarios
-  (`radius_isLeast`, `turnRate_isLeast`).
-- Checked numerically ([`tools/blend.py`](../tools/blend.py)): the distance from `B`, and the gain over the
-  tangent arc.
-- Proved for asymmetric corners too (`radius_isLeast2`, `turnRate_isLeast2`): the straight is the outer tangent of
-  the turning circles centered at `O1 = A + ρ (s, c)` and `O2 = C + ρ (−s, c)`, of length `ℓ = |O2 − O1|` and
-  direction `ψ`. The fastest time is `(ρ θ + ℓ) / v_max` whenever `|ψ| ≤ min(θ/2, π/2 − θ/2)`.
-- Proved (`turnRate_short_isLeast`): in the turn-rate scenario, when `L ≤ (v_max/ω) tan(θ/2)` the turn doesn't fit
-  at full speed. The fastest blend is then the single arc tangent at `A` and `C`, run at the constant speed
-  `ω L / tan(θ/2)` that turns at exactly `ω`. It takes `θ / ω`, the least time any blend needs to turn by `θ`. At the
-  threshold this equals the long-leg `T*`.
-- Open: in the radius scenario with `L < R tan(θ/2)`, whether any blend exists. The turn can't be done at radius
-  `R` within the legs, and slowing down doesn't help.
+- Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): speed limit with a turn-rate limit,
+  long and short legs, and the turning-radius version.
+- To prove: the zone theorem, the zone lower bound for every `r`, the slow arc's membership (an upper bound),
+  and scenario 2 with the acceleration limit.
+- Checked numerically: [`tools/blend_ocp.py`](../tools/blend_ocp.py) solves the minimum-time problem directly
+  (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
+  on a fine grid for every pair of knees below 60°.
+- Open: the exact optimum for tight zones and for `θ > 120°`, and jerk limits.
