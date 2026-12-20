@@ -97,3 +97,5 @@ import Trajectories
 #print axioms Trajectories.PositionState1D.tStar_neg
 #print axioms Trajectories.PositionState1D.tStar_swap
 #print axioms Trajectories.PositionState1D.tStar_rest
+#print axioms Trajectories.PositionJerkState1D.exists_motion
+#print axioms Trajectories.PositionJerkState1D.fastest_isLeast

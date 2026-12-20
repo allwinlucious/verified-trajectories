@@ -47,7 +47,7 @@ private lemma profile_moves (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax) :
       (Position1D.profile aMax jMax (tr aMax jMax M)) :=
   Position1D.moves_profile hM ha hj
 
-private lemma continuousOn_of_jerk (hj : 0 ≤ jMax)
+lemma continuousOn_of_jerk (hj : 0 ≤ jMax)
     (hl : ∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ jMax * |s - r|) :
     ContinuousOn a (Icc 0 T) := by
   have h : LipschitzOnWith ⟨jMax, hj⟩ a (Icc 0 T) :=
@@ -56,12 +56,12 @@ private lemma continuousOn_of_jerk (hj : 0 ≤ jMax)
       exact hl r hr s hs
   exact h.continuousOn
 
-private lemma integrableOn_segment (hc : ContinuousOn a (Icc 0 T))
+lemma integrableOn_segment (hc : ContinuousOn a (Icc 0 T))
     {r s : ℝ} (hr : 0 ≤ r) (hrs : r ≤ s) (hs : s ≤ T) :
     IntervalIntegrable a volume r s :=
   (hc.mono (by rw [uIcc_of_le hrs]; exact Icc_subset_Icc hr hs)).intervalIntegrable
 
-private lemma continuousOn_velocity (hc : ContinuousOn a (Icc 0 T)) (hT : 0 ≤ T) :
+lemma continuousOn_velocity (hc : ContinuousOn a (Icc 0 T)) (hT : 0 ≤ T) :
     ContinuousOn (velocity a) (Icc 0 T) := by
   rw [← uIcc_of_le hT]
   exact continuousOn_primitive_interval' (integrableOn_segment hc le_rfl hT le_rfl)
@@ -69,7 +69,8 @@ private lemma continuousOn_velocity (hc : ContinuousOn a (Icc 0 T)) (hT : 0 ≤ 
 
 /-- Even if the acceleration is already large, the velocity must leave enough room for
 the rise forced by the jerk limit before that acceleration can reach zero. -/
-theorem Moves.le_rise (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
+theorem le_rise_of_changes {dv : ℝ} (h : Jerk1D.Changes dv aMax jMax T a)
+    (ha : 0 < aMax) (hj : 0 < jMax)
     (hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M) {t : ℝ} (ht : t ∈ Icc 0 T) :
     velocity a t ≤ rise aMax jMax M t := by
   let R := tr aMax jMax M
@@ -77,7 +78,7 @@ theorem Moves.le_rise (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 <
   have hp := profile_moves hM ha hj
   have harea : velocity p R = M := hp.2.2.2.2.2
   have pc := Position1D.profile_continuous aMax jMax R
-  obtain ⟨hT, h0, hend, habs, hl, -, -, -⟩ := h
+  obtain ⟨hT, h0, hend, habs, hl, -⟩ := h
   have hc := continuousOn_of_jerk hj.le hl
   have hi {r s : ℝ} (hr : 0 ≤ r) (hrs : r ≤ s) (hs : s ≤ T) :=
     integrableOn_segment hc hr hrs hs
@@ -134,7 +135,13 @@ theorem Moves.le_rise (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 <
       (le_min ((le_abs_self _).trans hstart) ?_)
     linarith [lt_of_not_ge hhigh]
 
-private lemma velocity_reverse (hc : ContinuousOn a (Icc 0 T)) {t : ℝ} (ht : t ∈ Icc 0 T) :
+theorem Moves.le_rise (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
+    (hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M) {t : ℝ} (ht : t ∈ Icc 0 T) :
+    velocity a t ≤ rise aMax jMax M t := by
+  obtain ⟨hT, h0, hend, habs, hl, -, hrest, -⟩ := h
+  exact le_rise_of_changes ⟨hT, h0, hend, habs, hl, hrest⟩ ha hj hM hmax ht
+
+lemma velocity_reverse (hc : ContinuousOn a (Icc 0 T)) {t : ℝ} (ht : t ∈ Icc 0 T) :
     velocity (fun s => -a (T - s)) t = velocity a (T - t) - velocity a T := by
   have ht' : 0 ≤ T - t := sub_nonneg.mpr ht.2
   have htT : T - t ≤ T := sub_le_self _ ht.1
@@ -199,7 +206,7 @@ private lemma rise_eq_peak (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
   rw [rise, min_eq_right ht]
   exact (profile_moves hM ha hj).2.2.2.2.2
 
-private lemma rise_lt_peak (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
+lemma rise_lt_peak (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
     {t : ℝ} (ht : 0 ≤ t) (htR : t < tr aMax jMax M) : rise aMax jMax M t < M := by
   let R := tr aMax jMax M
   let p := Position1D.profile aMax jMax R
@@ -213,12 +220,12 @@ private lemma rise_lt_peak (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
   change (∫ s in (0)..t, p s) < M
   linarith
 
-private lemma rise_continuous (aMax jMax M : ℝ) : Continuous (rise aMax jMax M) :=
+lemma rise_continuous (aMax jMax M : ℝ) : Continuous (rise aMax jMax M) :=
   (continuous_primitive
     (fun r s => (Position1D.profile_continuous aMax jMax (tr aMax jMax M)).intervalIntegrable r s) 0).comp
       (continuous_id.min continuous_const)
 
-private lemma integral_rise (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
+lemma integral_rise (hM : 0 ≤ M) (ha : 0 < aMax) (hj : 0 < jMax)
     {x : ℝ} (hx : tr aMax jMax M ≤ x) :
     (∫ t in (0)..x, rise aMax jMax M t) = M * (x - tr aMax jMax M / 2) := by
   let R := tr aMax jMax M
@@ -314,7 +321,7 @@ private lemma tr_nonneg {w : ℝ} (hw : 0 ≤ w) (ha : 0 < aMax) (hj : 0 < jMax)
     0 ≤ tr aMax jMax w :=
   Position1D.tStar_nonneg hw ha hj
 
-private lemma tr_strictMono (ha : 0 < aMax) (hj : 0 < jMax) :
+lemma tr_strictMono (ha : 0 < aMax) (hj : 0 < jMax) :
     StrictMonoOn (tr aMax jMax) (Ici 0) := by
   intro u hu w _ huw
   by_cases hw : w ≤ aMax ^ 2 / jMax
@@ -329,7 +336,7 @@ private lemma tr_strictMono (ha : 0 < aMax) (hj : 0 < jMax) :
   · rw [tr_long (lt_of_not_ge hu')]
     exact hlin
 
-private lemma tr_ratio_antitone (ha : 0 < aMax) (hj : 0 < jMax) :
+lemma tr_ratio_antitone (ha : 0 < aMax) (hj : 0 < jMax) :
     AntitoneOn (fun w => tr aMax jMax w / w) (Ioi 0) := by
   let b := aMax ^ 2 / jMax
   have hb : 0 < b := by dsimp [b]; positivity
