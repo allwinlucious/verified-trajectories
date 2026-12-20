@@ -25,7 +25,7 @@ code is planned).
 | # | Phase | Spec | Lean | Rattle binary | Parity with Ruckig |
 |---|---|---|---|---|---|
 | P1 | Velocity, acceleration limit | ✅ | ✅ | ✅ guarantees 1–5 | ✅ identical durations; ⬜ speed per call |
-| P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | 🔜 | ✅ spec (1.57 ulp); ⬜ binary |
+| P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
 | P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ⬜ | ✅ spec (1.54 ulp); ⬜ binary |
 | P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ⬜ | ✅ spec (2.99 ulp); ⬜ binary |
 | P5 | Braking from any state, jerk limit | ✅ | ✅ | ⬜ | ✅ spec (all 20,000 states); ⬜ binary |

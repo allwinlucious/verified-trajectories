@@ -1,0 +1,296 @@
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin
+from RattleFloats.Value use IsFinite, val
+from RattleIntegers.Integer use negsuc
+from Rattle.position.specs use Accepted, Capacity, Duration, Inputs, minimum
+from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, δ, cancel, difference, distance,
+    duration, limit, product, quotient, quotient-bounds, relative, t-hi-val
+from Rattle.position.crate.proofs.Algebra use min-bounds, min-left, min-right, rel-chain, rel-minimum,
+    rel-scale, rel-times, rel-weaken
+from Rattle.position.crate.proofs.Profiles use cruise, limit_lo, limit_hi, margin, one_half, reaches, tau-bounds,
+    tau-round, tau-rel
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from native.Rat use ≤_dec
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use false
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+abbrev pub inward : Float
+inward = fin false 2251799813685239 (negsuc 51)
+
+abbrev pub padding : Float
+padding = fin false 4503599627370721 (negsuc 51)
+
+inward-val : val inward ≡ 2251799813685239 // (2 ^ 52)
+unfolding val computes
+inward-val = refl
+
+padding-val : val padding ≡ 4503599627370721 // (2 ^ 52)
+unfolding val computes
+padding-val = refl
+
+abbrev pub fixed-half : Float → Float
+fixed-half t = F.mul binary64 inward t
+
+abbrev pub ideal-ramp : Float → Float → Float → ℚ
+ideal-ramp t v a = minimum (val t * one_half) (val v / val a)
+
+abbrev pub shape-area : Float → Float → ℚ
+shape-area t r = val r * (val t - val r)
+
+abbrev pub remain : Float → Float → Float
+remain t r = F.sub binary64 t r
+
+abbrev pub fixed-area : Float → Float → Float
+fixed-area t r = F.mul binary64 r (remain t r)
+
+abbrev pub rounded-capacity : Float → Float → Float → Float
+rounded-capacity t r a = F.mul binary64 a (fixed-area t r)
+
+abbrev pub threshold : Float → Float → Float → Float
+threshold t r a = F.mul binary64 (rounded-capacity t r a) padding
+
+pub record Ramp (t v a r : Float) : Type 0 where
+    finite : IsFinite r
+    positive : 1 // (2 ^ 44) ≤ val r
+    at-most-half : nat 2 * val r ≤ val t
+    peak : val a * val r ≤ margin * val v
+    ideal-lower : 1 // (2 ^ 42) ≤ ideal-ramp t v a
+    ideal-half : nat 2 * ideal-ramp t v a ≤ val t
+    error : Rel (nat 8 * ε) (ideal-ramp t v a) (val r)
+
+pub half-round : (t : Float) → Duration t → Round (fixed-half t) (val inward * val t)
+half-round t T =
+    let h = duration t T in
+    product inward t tt h.0
+      (lin (h.1 & multiple (val t) inward-val) (reify atom) unfold follows in tt)
+      (lin (h.2 & multiple (val t) inward-val) (reify atom) unfold follows in tt)
+
+pub ramp : (t v a r : Float) → Duration t → Bound v limit_lo limit_hi → Bound a limit_lo limit_hi
+    → IsFinite r → val r ≡ minimum (val (fixed-half t)) (val (cruise v a)) → Ramp t v a r
+ramp t v a r T V A R eq =
+    let h = duration t T in
+    let rounded = half-round t T in
+    let hv = val (fixed-half t) in
+    let q = val (cruise v a) in
+    let ht = val t * one_half in
+    let tau = val v / val a in
+    let tv : 𝟘 ≤ val t = lin h.1 (reify atom) unfold follows in tt in
+    let div = tau-bounds v a V A in
+    let hrel : Rel (nat 8 * ε) ht hv =
+      (lin (rounded.2 & multiple ((𝟙 - ε) * val t) inward-val & tv & h.1) (reify atom) unfold follows in tt,
+       lin (rounded.3 & multiple ((𝟙 + ε) * val t) inward-val & tv & h.1) (reify atom) unfold follows in tt) in
+    let qrel = rel-weaken (ε + ε) (nat 8 * ε) tau q
+      (lin div.0 (reify atom) unfold follows in tt) (unfold computes in tt) (tau-rel v a V A) in
+    let rrel : Rel (nat 8 * ε) (minimum ht tau) (val r) = rw eq
+      (rel-minimum _ _ _ _ _ (unfold computes in tt) (unfold computes in tt) hrel qrel) in
+    let ideal = min-bounds ht tau (1 // (2 ^ 42))
+      (lin h.1 (reify atom) unfold follows in tt) div.0 in
+    let approx = min-bounds hv q 𝟘 rounded.1 (tau-round v a V A).1 in
+    let va : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let vv : 𝟘 ≤ val v = lin V.1 (reify atom) unfold follows in tt in
+    let k : q ≤ (𝟙 + ε + ε) * tau = lin (tau-rel v a V A).1 (reify atom) unfold follows in tt in
+    let ratio = cancel (val v) (val a) (lin A.1 (reify atom) unfold follows in tt) in
+    let pad : (𝟙 + ε + ε) * val v ≤ margin * val v = lin vv (reify atom) unfold follows in tt in
+    let half_le : hv ≤ ht = lin (rounded.3 & multiple ((𝟙 + ε) * val t) inward-val & h.1)
+        (reify atom) unfold follows in tt in
+    record {
+      finite = R;
+      positive = lin (rrel.0 & ideal.0) (reify atom) unfold follows in tt;
+      at-most-half = lin (eq & approx.1 & half_le) (reify atom) unfold follows in tt;
+      peak = lin (multiple (val a) eq & approx.2 ✕ va & k ✕ va & multiple (𝟙 + ε + ε) ratio & pad)
+          (reify atom) unfold follows in tt;
+      ideal-lower = ideal.0;
+      ideal-half = lin ideal.1 (reify atom) unfold follows in tt;
+      error = rrel;
+    }
+
+pub rounded-remaining : (t v a r : Float) → Duration t → Ramp t v a r
+    → Round (remain t r) (val t - val r)
+rounded-remaining t v a r T R =
+    let h = duration t T in
+    difference t r h.0 R.finite
+      (lin (R.at-most-half & h.1) (reify atom) unfold follows in tt)
+      (lin (R.positive & h.2) (reify atom) unfold follows in tt)
+
+pub record Area (t v a r : Float) : Type 0 where
+    pub actual : Bound (fixed-area t r) (1 // (2 ^ 80)) (nat (2 ^ 88))
+    pub shape-nonnegative : 𝟘 ≤ shape-area t r
+    pub error : Rel (nat 5 * ε) (shape-area t r) (val (fixed-area t r))
+    pub ideal-error : Rel (nat 23 * ε) (ideal-ramp t v a * (val t - ideal-ramp t v a)) (val (fixed-area t r))
+
+pub area-round : (t v a r : Float) → Duration t → Ramp t v a r → Area t v a r
+area-round t v a r T R =
+    let h = duration t T in
+    let q = shape-area t r in
+    let r0 : 𝟘 ≤ val r = lin R.positive (reify atom) unfold follows in tt in
+    let u = (val t - val r) in
+    let lo : 1 // (2 ^ 31) ≤ u = lin (R.at-most-half & h.1) (reify atom) unfold follows in tt in
+    let hi : u ≤ nat (2 ^ 44) = lin (R.positive & h.2) (reify atom) unfold follows in tt in
+    let u0 : 𝟘 ≤ u = lin lo (reify atom) unfold follows in tt in
+    let rh : val r ≤ nat (2 ^ 43) = lin (R.at-most-half & h.2) (reify atom) unfold follows in tt in
+    let w = rounded-remaining t v a r T R in
+    let wr : Rel (ε + ε) u (val (remain t r)) = relative _ _ w
+          (lin lo (reify atom) unfold follows in tt) in
+    let wl : 1 // (2 ^ 32) ≤ val (remain t r) = lin (wr.0 & lo) (reify atom) unfold follows in tt in
+    let wh : val (remain t r) ≤ nat (2 ^ 45) = lin (wr.1 & hi) (reify atom) unfold follows in tt in
+    let q0 : 𝟘 ≤ q = lin (r0 ✕ u0) (reify atom) unfold follows in tt in
+    let x = val r * val (remain t r) in
+    let rlo : 𝟘 ≤ 1 // (2 ^ 44) = unfold computes in tt in
+    let rhi : 𝟘 ≤ nat (2 ^ 43) = unfold computes in tt in
+    let xl : 1 // (2 ^ 76) ≤ x =
+      lin (R.positive ✕ w.1 & wl ✕ rlo) (reify atom) unfold follows in tt in
+    let xh : x ≤ nat (2 ^ 88) =
+      lin (rh ✕ w.1 & wh ✕ rhi) (reify atom) unfold follows in tt in
+    let p = product r (remain t r) R.finite w.0 (lin xl (reify atom) unfold follows in tt)
+        (lin xh (reify atom) unfold follows in tt) in
+    let pr = relative _ _ p (lin xl (reify atom) unfold follows in tt) in
+    let fl = rel-chain (ε + ε) (ε + ε) (nat 5 * ε) q x _ (unfold computes in (tt, tt, tt, tt, tt)) q0
+        (rel-scale _ _ _ (val r) r0 wr) pr in
+    let m = ideal-ramp t v a in
+    let m0 : 𝟘 ≤ m = lin R.ideal-lower (reify atom) unfold follows in tt in
+    let n0 : 𝟘 ≤ val t - m = lin (R.ideal-half & h.1) (reify atom) unfold follows in tt in
+    let nr : Rel (nat 8 * ε) (val t - m) u =
+      (lin (R.error.1 & R.ideal-half) (reify atom) unfold follows in tt,
+       lin (R.error.0 & R.ideal-half) (reify atom) unfold follows in tt) in
+    let shape = rel-times (nat 8 * ε) (nat 8 * ε) (nat 17 * ε) m (val t - m) _ _
+        (unfold computes in (tt, tt, tt, tt, tt)) m0 n0 R.error nr in
+    let ideal0 : 𝟘 ≤ m * (val t - m) = lin (m0 ✕ n0) (reify atom) unfold follows in tt in
+    let realized_hi : val (remain t r) ≤ nat (2 ^ 44) = lin (wr.1 & R.positive & h.2) (reify atom) unfold follows in tt in
+    let product_hi : val (fixed-area t r) ≤ nat (2 ^ 88) =
+      lin (pr.1 & rh ✕ w.1 & realized_hi ✕ rhi) (reify atom) unfold follows in tt in
+    record {
+      actual = (p.0, lin (pr.0 & xl) (reify atom) unfold follows in tt, product_hi);
+      shape-nonnegative = q0;
+      error = fl;
+      ideal-error = rel-chain (nat 17 * ε) (nat 5 * ε) (nat 23 * ε) _ _ _
+         (unfold computes in (tt, tt, tt, tt, tt)) ideal0 shape fl;
+    }
+
+pub rounded-cap : (t v a r : Float) → Bound a limit_lo limit_hi → Area t v a r
+    → Round (rounded-capacity t r a) (val a * val (fixed-area t r))
+rounded-cap t v a r A E =
+    let c = E.actual in
+    let a0 : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let y0 : 𝟘 ≤ val (fixed-area t r) = lin c.1 (reify atom) unfold follows in tt in
+    let b : 𝟘 ≤ limit_hi = unfold computes in tt in
+    product a (fixed-area t r) A.0 c.0 (lin (a0 ✕ y0) (reify atom) unfold follows in tt)
+        (lin (A.2 ✕ y0 & c.2 ✕ b) (reify atom) unfold follows in tt)
+
+pub record Threshold (t v a r : Float) : Type 0 where
+    pub capacity-finite : IsFinite (rounded-capacity t r a)
+    pub finite : IsFinite (threshold t r a)
+    pub inner : Capacity t v a ≤ val (threshold t r a)
+    pub outer : val (threshold t r a) ≤ margin * Capacity t v a
+    pub actual : val (threshold t r a) ≤ (𝟙 + nat 100 * ε) * (val a * shape-area t r)
+
+pub threshold-round : (t v a r : Float) → Duration t → Bound a limit_lo limit_hi → Ramp t v a r
+    → Area t v a r → Threshold t v a r
+threshold-round t v a r T A R E =
+    let X = duration t T in
+    let m = ideal-ramp t v a in
+    let n = val t - m in
+    let q = val a * val (fixed-area t r) in
+    let c = rounded-capacity t r a in
+    let J = rounded-cap t v a r A E in
+    let ar = E.actual in
+    let a0 : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let y0 : 𝟘 ≤ val (fixed-area t r) = lin ar.1 (reify atom) unfold follows in tt in
+    let a_min : 𝟘 ≤ limit_lo = unfold computes in tt in
+    let a_max : 𝟘 ≤ limit_hi = unfold computes in tt in
+    let ml : 𝟘 ≤ m = lin R.ideal-lower (reify atom) unfold follows in tt in
+    let nl : 𝟘 ≤ n = lin (R.ideal-half & X.1) (reify atom) unfold follows in tt in
+    let mn : 𝟘 ≤ m * n = lin (ml ✕ nl) (reify atom) unfold follows in tt in
+    let c0 : 𝟘 ≤ Capacity t v a = lin (a0 ✕ mn) (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ val a * shape-area t r = lin (a0 ✕ E.shape-nonnegative) (reify atom) unfold follows in tt in
+    let ql : 1 // (2 ^ 101) ≤ q = lin (A.1 ✕ y0 & ar.1 ✕ a_min) (reify atom) unfold follows in tt in
+    let qh : q ≤ nat (2 ^ 108) = lin (A.2 ✕ y0 & ar.2 ✕ a_max) (reify atom) unfold follows in tt in
+    let cr = relative _ q J (lin ql (reify atom) unfold follows in tt) in
+    let more : Round (threshold t r a) (val c * val padding) = product c padding J.0 tt
+        (lin (J.1 & multiple (val c) padding-val) (reify atom) unfold follows in tt)
+        (lin (cr.1 & qh & multiple (val c) padding-val) (reify atom) unfold follows in tt) in
+    let scale : Rel (ε + ε) (val c * val padding) (val (threshold t r a)) = relative _ _ more
+        (lin (cr.0 & ql & multiple (val c) padding-val) (reify atom) unfold follows in tt) in
+    let estimate = rel-scale _ _ _ (val a) a0 E.ideal-error in
+    let physical = rel-scale _ _ _ (val a) a0 E.error in
+    let ch : Rel (nat 26 * ε) (Capacity t v a) (val c) =
+      let ret = rel-chain (nat 23 * ε) (ε + ε) (nat 26 * ε) (val a * (m * n)) q _
+          (unfold computes in (tt, tt, tt, tt, tt))
+          (lin (a0 ✕ mn) (reify atom) unfold follows in tt) estimate cr in
+      (lin ret.0 (reify atom) unfold follows in tt, lin ret.1 (reify atom) unfold follows in tt) in
+    let sh = rel-chain (nat 5 * ε) (ε + ε) (nat 8 * ε) _ q _
+        (unfold computes in (tt, tt, tt, tt, tt)) s0 physical cr in
+    let pad_lo : (𝟙 + nat 47 * ε) * val c ≤ val (threshold t r a) = lin
+      (scale.0 & multiple ((𝟙 - (ε + ε)) * val c) padding-val & J.1) (reify atom) unfold follows in tt in
+    let pad_hi : val (threshold t r a) ≤ (𝟙 + nat 53 * ε) * val c = lin
+      (scale.1 & multiple ((𝟙 + (ε + ε)) * val c) padding-val & J.1) (reify atom) unfold follows in tt in
+    record {
+      capacity-finite = J.0;
+      finite = more.0;
+      inner = lin (pad_lo & ch.0 & c0) (reify atom) unfold follows in tt;
+      outer = lin (pad_hi & ch.1 & c0) (reify atom) unfold follows in tt;
+      actual = lin (pad_hi & sh.1 & s0) (reify atom) unfold follows in tt;
+    }
+
+pub requested-round : (t v a r d : Float) → Bound d 𝟘 (nat 2000) → Area t v a r
+    → Round (cruise d (fixed-area t r)) (val d / val (fixed-area t r))
+requested-round t v a r d D E =
+    let g = E.actual in
+    let y = val (fixed-area t r) in
+    let pos : 𝟘 < y = lin g.1 (reify atom) unfold follows in tt in
+    let q = quotient-bounds (val d) y 𝟘 Wide pos (lin D.1 (reify atom) unfold follows in tt)
+         (lin (D.2 & g.1) (reify atom) unfold follows in tt) in
+    quotient _ _ D.0 g.0 pos q.0 q.1
+
+pub accepted : (t d v a r k : Float) → Duration t → Inputs d v a → ¬ (val d ≡ 𝟘)
+    → Ramp t v a r → Area t v a r → Threshold t v a r → val d ≤ val (threshold t r a)
+    → IsFinite k → val k ≡ minimum (val (cruise d (fixed-area t r))) (val a)
+    → Accepted t d v a (some (t, r, k))
+accepted t d v a r k T I nonzero R E P accept K eq =
+    let X = duration t T in
+    let D = distance d I.0 in
+    let V = limit v I.1 in
+    let A = limit a I.2 in
+    let Z = requested-round t v a r d D E in
+    let y = val (fixed-area t r) in
+    let z = val (cruise d (fixed-area t r)) in
+    let Y = shape-area t r in
+    let r0 : 𝟘 ≤ val r = lin R.positive (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let y0 : 𝟘 ≤ y = lin E.actual.1 (reify atom) unfold follows in tt in
+    let Y0 = E.shape-nonnegative in
+    let z0 = Z.1 in
+    let bk = min-bounds z (val a) 𝟘 z0 a0 in
+    let k0 : 𝟘 ≤ val k = rw eq bk.0 in
+    let ka : val k ≤ val a = rw eq bk.2 in
+    let kz : val k ≤ z = rw eq bk.1 in
+    let exact = cancel (val d) y (lin E.actual.1 (reify atom) unfold follows in tt) in
+    let err = E.error in
+    let top : z * y ≤ (𝟙 + ε) * val d + δ * y = lin
+        (Z.3 ✕ y0 & multiple (𝟙 + ε) exact) (reify atom) unfold follows in tt in
+    let bottom : (𝟙 - ε) * val d - δ * y ≤ z * y = lin
+        (Z.2 ✕ y0 & multiple (𝟙 - ε) exact) (reify atom) unfold follows in tt in
+    let sc : 𝟘 ≤ 𝟙 - nat 100 * ε = unfold computes in tt in
+    let lo : val d - 1 // 1000000000 ≤ val k * Y =
+      elim (≤_dec z (val a)) [
+        | inl optimal ↦
+          lin (multiple Y (eq ∙ min-left z (val a) optimal) & bottom & err.1 ✕ z0 & E.actual.2 &
+              D.2) (reify atom) unfold follows in tt
+        | inr clipped ↦
+          lin (multiple Y (eq ∙ min-right z (val a) clipped) & accept ✕ sc & P.actual ✕ sc & a0 ✕ Y0 & D.2)
+            (reify atom) unfold follows in tt
+      ] in
+    let hi : val k * Y ≤ val d + 1 // 1000000000 =
+      let bound : (𝟙 - nat 5 * ε) * (val k * Y) ≤ z * y =
+        lin (kz ✕ Y0 & err.0 ✕ z0) (reify atom) unfold follows in tt in
+      lin (bound & top & D.2 & E.actual.2) (reify atom) unfold follows in tt in
+    ((X.0, R.finite, K),
+     (k0, ka, lin (ka ✕ r0 & R.peak) (reify atom) unfold follows in tt),
+     (lin X.1 (reify atom) unfold follows in tt, lin (X.2 & t-hi-val) (reify atom) unfold follows in tt,
+      lin R.positive (reify atom) unfold follows in tt, R.at-most-half),
+     reaches t r k d (lin (lo & D.2) (reify atom) unfold follows in tt)
+       (lin hi (reify atom) unfold follows in tt),
+     (λ equal. absurd (nonzero equal)), refl)

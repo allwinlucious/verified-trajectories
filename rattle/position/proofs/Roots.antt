@@ -1,0 +1,76 @@
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Ordered use root_slack
+from RattleFloats.Proofs.FloatOps use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Value use IsFinite, root, root_to_round, val
+from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, ε, δ, relative, sqrt-bound
+from Rattle.position.crate.proofs.Algebra use rel-chain, rel-times, square-mono, square-increasing
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use ≤_dec
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from Prim.Native.Nat use ◌^◌
+
+abbrev pub radical : Float → Float
+radical x = F.sqrt binary64 x
+
+slack-small : root_slack ≤ δ
+unfolding root_slack computes
+slack-small = tt
+
+slack-positive : 𝟘 ≤ root_slack
+unfolding root_slack computes
+slack-positive = tt
+
+pub sqrt-small : (x : Float) → Bound x 𝟘 𝟙 → Bound (radical x) 𝟘 (nat 2)
+sqrt-small x h =
+    let w : Bound x 𝟘 (nat (2 ^ 58)) = (h.0, h.1, lin h.2 (reify atom) unfold follows in tt) in
+    let rounded = sqrt-bound x w in
+    let q = root (val x) in
+    let hq : q ≤ 𝟙 = elim (≤_dec q 𝟙) [
+      | inl le ↦ le
+      | inr gt ↦ absurd (lin (square-increasing 𝟙 q (unfold computes in (λ h. h)) gt &
+            (root_squares (val x) h.1).0 & h.2) (reify atom) unfold follows in tt)
+    ] in
+    let n = (root_to_round_near (val x)).1 in
+    (rounded.0, rounded.1, lin (rounded.3 & n & hq & slack-small) (reify atom) unfold follows in tt)
+
+pub sqrt-normal : (x : Float) → Bound x (1 // (2 ^ 120)) (nat (2 ^ 58))
+    → IsFinite (radical x) × (𝟘 ≤ val (radical x))
+      × Rel (nat 9 * ε) (val x) (val (radical x) * val (radical x))
+sqrt-normal x H =
+    let q = root (val x) in
+    let z = root_to_round (val x) in
+    let x0 : 𝟘 ≤ val x = lin H.1 (reify atom) unfold follows in tt in
+    let q0 = root_nonneg (val x) in
+    let sq = root_squares (val x) x0 in
+    let near = root_to_round_near (val x) in
+    let qlo : 1 // (2 ^ 64) ≤ q = elim (≤_dec (1 // (2 ^ 64)) q) [
+      | inl lower ↦ lower
+      | inr upper ↦
+          let small : q + root_slack ≤ 1 // (2 ^ 63) =
+            lin (upper & slack-small) (reify atom) unfold follows in tt in
+          let s0 : 𝟘 ≤ q + root_slack = lin (q0 & slack-positive) (reify atom) unfold follows in tt in
+          let ub = square-mono _ _ s0 small in
+          absurd (lin (H.1 & sq.1 & ub) (reify atom) unfold follows in tt)
+    ] in
+    let z0 : 𝟘 ≤ z = lin (near.0 & q0) (reify atom) unfold follows in tt in
+    let zlo : 1 // (2 ^ 200) ≤ z = lin (near.0 & qlo) (reify atom) unfold follows in tt in
+    let s = sqrt-bound x (H.0, x0, H.2) in
+    let rounded = relative _ _ s zlo in
+    let squared = rel-times (ε + ε) (ε + ε) (nat 5 * ε) z z _ _
+        (unfold computes in (tt, tt, tt, tt, tt)) z0 z0 rounded rounded in
+    let extend : q + root_slack ≤ (𝟙 + ε) * z =
+      lin (near.0 & qlo & slack-small) (reify atom) unfold follows in tt in
+    let upper : z ≤ q + root_slack = near.1 in
+    let small : q + root_slack ≤ (𝟙 + ε) * q =
+      lin (qlo & slack-small) (reify atom) unfold follows in tt in
+    let left = square-mono (q + root_slack) ((𝟙 + ε) * z) (lin (q0 & slack-positive) (reify atom) unfold follows in tt) extend in
+    let right = square-mono z ((𝟙 + ε) * q) z0 (lin (upper & small) (reify atom) unfold follows in tt) in
+    let zsq = square-mono q z q0 near.0 in
+    let qq0 : 𝟘 ≤ q * q = lin (q0 ✕ q0) (reify atom) unfold follows in tt in
+    let zz0 : 𝟘 ≤ z * z = lin (z0 ✕ z0) (reify atom) unfold follows in tt in
+    let rel : Rel (nat 3 * ε) (val x) (z * z) =
+      (lin (sq.1 & left & zz0 & x0) (reify atom) unfold follows in tt,
+       lin (sq.0 & right & qq0 & x0) (reify atom) unfold follows in tt) in
+    (s.0, s.1, rel-chain (nat 3 * ε) (nat 5 * ε) (nat 9 * ε) _ _ _ (unfold computes in (tt, tt, tt, tt, tt)) x0 rel squared)

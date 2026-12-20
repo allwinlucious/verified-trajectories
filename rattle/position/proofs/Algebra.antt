@@ -1,0 +1,96 @@
+from Rattle.position.crate.proofs.Arithmetic use Rel, ε
+from Rattle.position.specs use minimum
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use ≤_dec
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+abbrev pub budget : ℚ → ℚ → ℚ → Type 0
+budget e f g = (𝟘 ≤ e) × (𝟘 ≤ f) × (e ≤ 𝟙) × (f ≤ 𝟙) × (e + f + e * f ≤ g)
+
+pub rel-times : (e f g x y u v : ℚ) → budget e f g → 𝟘 ≤ x → 𝟘 ≤ y
+    → Rel e x u → Rel f y v → Rel g (x * y) (u * v)
+rel-times e f g x y u v b x0 y0 h j =
+    let x_low : 𝟘 ≤ (𝟙 - e) * x = lin (b.2 ✕ x0) (reify atom) unfold follows in tt in
+    let y_low : 𝟘 ≤ (𝟙 - f) * y = lin (b.3 ✕ y0) (reify atom) unfold follows in tt in
+    let u0 : 𝟘 ≤ u = lin (h.0 & x_low) (reify atom) unfold follows in tt in
+    let v0 : 𝟘 ≤ v = lin (j.0 & y_low) (reify atom) unfold follows in tt in
+    let x_high : 𝟘 ≤ (𝟙 + e) * x = lin (b.0 ✕ x0 & x0) (reify atom) unfold follows in tt in
+    let xy : 𝟘 ≤ x * y = lin (x0 ✕ y0) (reify atom) unfold follows in tt in
+    let ef : 𝟘 ≤ e * f = lin (b.0 ✕ b.1) (reify atom) unfold follows in tt in
+    (lin (h.0 ✕ v0 & j.0 ✕ x_low & b.4 ✕ xy & ef ✕ xy) (reify atom) unfold follows in tt,
+     lin (h.1 ✕ v0 & j.1 ✕ x_high & b.4 ✕ xy) (reify atom) unfold follows in tt)
+
+pub rel-chain : (e f g x y z : ℚ) → budget e f g → 𝟘 ≤ x → Rel e x y → Rel f y z → Rel g x z
+rel-chain e f g x y z b lo h j =
+    let low : 𝟘 ≤ 𝟙 - f = lin b.3 (reify atom) unfold follows in tt in
+    let high : 𝟘 ≤ 𝟙 + f = lin b.1 (reify atom) unfold follows in tt in
+    let ef : 𝟘 ≤ e * f = lin (b.0 ✕ b.1) (reify atom) unfold follows in tt in
+    (lin (h.0 ✕ low & j.0 & b.4 ✕ lo & ef ✕ lo) (reify atom) unfold follows in tt,
+     lin (h.1 ✕ high & j.1 & b.4 ✕ lo) (reify atom) unfold follows in tt)
+
+pub rel-weaken : (e f x y : ℚ) → 𝟘 ≤ x → e ≤ f → Rel e x y → Rel f x y
+rel-weaken _ _ _ _ lo more h =
+    (lin (more ✕ lo & h.0) (reify atom) unfold follows in tt,
+     lin (more ✕ lo & h.1) (reify atom) unfold follows in tt)
+
+pub rel-minimum : (e x y u v : ℚ) → e ≤ 𝟙 → 𝟘 ≤ e → Rel e x u → Rel e y v
+    → Rel e (minimum x y) (minimum u v)
+unfolding minimum
+rel-minimum e x y u v small pos h j =
+    let low : 𝟘 ≤ 𝟙 - e = lin small (reify atom) unfold follows in tt in
+    let high : 𝟘 ≤ 𝟙 + e = lin pos (reify atom) unfold follows in tt in
+    elim (≤_dec x y) as (λ test. Rel e (elim test [ inl _ ↦ x | inr _ ↦ y ]) (minimum u v)) [
+      | inl xy ↦ elim (≤_dec u v) as (λ test. Rel e x (elim test [ inl _ ↦ u | inr _ ↦ v ])) [
+          | inl _ ↦ h
+          | inr vu ↦ (lin (j.0 & xy ✕ low) (reify atom) unfold follows in tt,
+              lin (h.1 & vu) (reify atom) unfold follows in tt)
+        ]
+      | inr yx ↦ elim (≤_dec u v) as (λ test. Rel e y (elim test [ inl _ ↦ u | inr _ ↦ v ])) [
+          | inl uv ↦ (lin (h.0 & yx ✕ low) (reify atom) unfold follows in tt,
+              lin (j.1 & uv) (reify atom) unfold follows in tt)
+          | inr _ ↦ j
+        ]
+    ]
+
+
+pub min-left : (x y : ℚ) → x ≤ y → minimum x y ≡ x
+unfolding minimum
+min-left x y h = elim (≤_dec x y) as (λ test. (elim test [ inl _ ↦ x | inr _ ↦ y ]) ≡ x) [
+  | inl _ ↦ refl
+  | inr yx ↦ absurd (yx h)
+]
+
+pub min-right : (x y : ℚ) → y < x → minimum x y ≡ y
+unfolding minimum
+min-right x y h = elim (≤_dec x y) as (λ test. (elim test [ inl _ ↦ x | inr _ ↦ y ]) ≡ y) [
+  | inl xy ↦ absurd (h xy)
+  | inr _ ↦ refl
+]
+
+pub min-bounds : (x y lo : ℚ) → lo ≤ x → lo ≤ y
+    → (lo ≤ minimum x y) × (minimum x y ≤ x) × (minimum x y ≤ y)
+unfolding minimum
+min-bounds x y lo X Y = elim (≤_dec x y)
+    as (λ test. let m : ℚ = elim test [ inl _ ↦ x | inr _ ↦ y ] in
+      (lo ≤ m) × (m ≤ x) × (m ≤ y)) [
+  | inl xy ↦ (X, lin X (reify atom) unfold follows in tt, xy)
+  | inr yx ↦ (Y, lin yx (reify atom) unfold follows in tt, lin Y (reify atom) unfold follows in tt)
+]
+
+pub rel-scale : (e x y a : ℚ) → 𝟘 ≤ a → Rel e x y → Rel e (a * x) (a * y)
+rel-scale _ _ _ a ha h =
+    (lin (h.0 ✕ ha) (reify atom) unfold follows in tt,
+     lin (h.1 ✕ ha) (reify atom) unfold follows in tt)
+
+pub square-mono : (x y : ℚ) → 𝟘 ≤ x → x ≤ y → x * x ≤ y * y
+square-mono x y x0 xy =
+    let y0 : 𝟘 ≤ y = lin (x0 & xy) (reify atom) unfold follows in tt in
+    lin (xy ✕ x0 & xy ✕ y0) (reify atom) unfold follows in tt
+
+pub square-increasing : (x y : ℚ) → 𝟘 < x → x < y → x * x < y * y
+square-increasing x y x0 xy =
+    let a : 𝟘 ≤ x = lin x0 (reify atom) unfold follows in tt in
+    let b : 𝟘 ≤ y = lin (x0 & xy) (reify atom) unfold follows in tt in
+    lin (xy ✕ x0 & xy ✕ b) (reify atom) unfold follows in tt

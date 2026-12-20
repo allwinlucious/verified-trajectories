@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-20 | **Second verified binary: position control.** A clean-room Codex agent wrote `rattle/position/` from the spec alone in 20 minutes, proved locally: every Phase 1 guarantee (limits, exact durations, distance within `1e-8`, feasibility of `with_duration`). On 40,126 cases the binary passes the strict checker; its durations are within **1.14 ulp** of the exact optimum (Ruckig: 1.57 ulp, and 0 instead of the optimum on two subnormal distances), and identical to Ruckig's on 16,211 of 20,062 shared cases. |
 | 2026-12-20 | **The 120° threshold is exact.** Above 120°, a slight inward slowdown is strictly faster than the full-speed blend whenever the zone has room (`BlendSharp.zone_not_optimal`); with `zone_isLeast` (up to 118.7°) the threshold is proved from both sides. **Rattle runs on a laptop** now (x86-64 emulation in Docker: the standard library proves once in 15 min, a crate in under a minute), so the crates for position, the S-curve, the 7-phase profile and braking are being written in parallel, one clean-room agent each. |
 | 2026-12-20 | **Jerk-limited blends, bracketed.** A blend that never slows down, its turn rate ramped up and down within the jerk limit, is proved feasible (`BlendJerkUpper.jerkZone_upper`). With the proved lower bound, the fastest jerk-limited blend lies between `zoneTime` and `zoneTime + τ(1 − cos(θ/2))`, with `τ ≈ A/J` (`jerkZone_bracket2`, `jerk_gap_le`); the same for the turn-rate scenario. Numerically, the construction with the fastest possible ramp *is* the optimum. [Figure](#with-the-jerk-limit-everywhere) |
 | 2026-12-20 | **Comparison with Ruckig**, in one place, with plots: every problem both solve, and the closest Ruckig baseline for blends, stopping at `B`, which takes 30–55 % longer. [Section](#comparison-with-ruckig) |
@@ -75,7 +76,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 | Problem | The optimum | Proved in Lean | Ruckig | Rattle code |
 |---|---|---|---|---|
 | Velocity, acceleration limit | full acceleration | ✅ `Velocity1D` | ✅ within 0.92 ulp | ✅ verified binary |
-| Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ within 1.57 ulp | ⬜ |
+| Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ within 1.57 ulp | ✅ verified binary, 1.14 ulp |
 | Many axes, synchronized | the slowest axis's `T*` | ✅ `Sync` | not yet tested | out of scope for now |
 | Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ within 1.54 ulp | ⬜ |
 | Position, jerk limit | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ within 2.99 ulp | ⬜ |
@@ -269,7 +270,9 @@ what a blend is for.
 
 ## The verified code
 
-[`rattle/`](rattle/) holds `fastest` and `with_duration` in Rattle. A Codex agent wrote them in a clean room: it saw
+[`rattle/velocity/`](rattle/velocity/) holds `fastest` and `with_duration` for velocity control in Rattle;
+[`rattle/position/`](rattle/position/) the same for position control ([notes](rattle/position/NOTES.md)), and more
+packages follow, one per phase. A Codex agent wrote them in a clean room: it saw
 the spec and Rattle's documentation, never Ruckig or another trajectory library
 ([`docs/clean-room.md`](docs/clean-room.md)). Each function's contract is the spec's Phase 1 guarantees, over IEEE 754
 binary64 and exact rationals:

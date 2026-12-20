@@ -1,0 +1,190 @@
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan
+from RattleFloats.Proofs.Bounds use finite_between, true_of_T, T_of_true
+from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use in_range, Good, twice_exact, add-fits, div-fits, sqrt-fits, mul-fits
+from RattleFloats.Proofs.FloatOps use add_val, div_val, mul_val, sqrt_val, sub_val, root_nonneg, root_squares,
+    root_to_round_near
+from RattleFloats.Proofs.RoundRat use fl-nat
+from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg, fl_mono
+from RattleFloats.Ordered use root_slack
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, root, root_to_round, underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Class use NotNan
+from native.Rat use inv-pos, mul-inv, total, ≤_dec
+from reals.Rational.Rat use
+    abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use true, false, not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.position.specs use Between, zero, d_hi, l_lo, l_hi, t_lo, t_hi
+
+abbrev pub ε : ℚ
+ε = 1 // 1000000000000000
+
+abbrev pub δ : ℚ
+δ = 1 // (2 ^ 300)
+
+abbrev pub Wide : ℚ
+Wide = nat (2 ^ 120)
+
+abbrev pub Bound : Float → ℚ → ℚ → Type 0
+Bound x lo hi = IsFinite x × (lo ≤ val x) × (val x ≤ hi)
+
+abbrev pub Round : Float → ℚ → Type 0
+Round r q = IsFinite r × (𝟘 ≤ val r)
+    × ((𝟙 - ε) * q - δ ≤ val r) × (val r ≤ (𝟙 + ε) * q + δ)
+
+abbrev pub Rel : ℚ → ℚ → ℚ → Type 0
+Rel e q x = ((𝟙 - e) * q ≤ x) × (x ≤ (𝟙 + e) * q)
+
+pub zero-val : val zero ≡ 𝟘
+unfolding val computes
+zero-val = refl
+
+pub d-hi-val : val d_hi ≡ nat 2000
+unfolding val computes
+d-hi-val = refl
+
+pub l-lo-val : val l_lo ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+l-lo-val = refl
+
+pub l-hi-val : val l_hi ≡ nat 1000000
+unfolding val computes
+l-hi-val = refl
+
+pub t-lo-val : val t_lo ≡ 4835703278458517 // (2 ^ 82)
+unfolding val computes
+t-lo-val = refl
+
+pub t-hi-val : val t_hi ≡ nat 10000000000000
+unfolding val computes
+t-hi-val = refl
+
+pub bounded : (x lo hi : Float) → IsFinite lo → IsFinite hi → Between lo hi x
+    → Bound x (val lo) (val hi)
+bounded x lo hi lhs rhs h =
+    let finite = finite_between lo hi x lhs rhs (true_of_T _ h.0) (true_of_T _ h.1) in
+    (finite, (le_iff lo x lhs finite).0 h.0, (le_iff x hi finite rhs).0 h.1)
+
+pub distance : (x : Float) → Between zero d_hi x → Bound x 𝟘 (nat 2000)
+distance x h = rw (← zero-val, ← d-hi-val) (bounded x zero d_hi tt tt h)
+
+pub limit : (x : Float) → Between l_lo l_hi x → Bound x (9 // 10000000) (nat 1000000)
+limit x h =
+    let q = bounded x l_lo l_hi tt tt h in
+    (q.0, lin (q.1 & l-lo-val) (reify atom) unfold follows in tt,
+      lin (q.2 & l-hi-val) (reify atom) unfold follows in tt)
+
+pub duration : (x : Float) → Between t_lo t_hi x → Bound x (1 // 1000000000) (nat 10000000000000)
+duration x h =
+    let q = bounded x t_lo t_hi tt tt h in
+    (q.0, lin (q.1 & t-lo-val) (reify atom) unfold follows in tt,
+      lin (q.2 & t-hi-val) (reify atom) unfold follows in tt)
+
+pub nonneg-range : (q : ℚ) → 𝟘 ≤ q → q ≤ Wide → RattleFloats.Proofs.FloatOps.InRange binary64 q
+nonneg-range q lo hi = in_range q (rw (O.abs_of_nonneg ℚ_algebra q lo)
+    (lin hi (reify atom) unfold follows in tt))
+
+pub round : (r : Float) (q : ℚ) → HasVal r (fl binary64 q) → 𝟘 ≤ q → Round r q
+round r q (finite, e) lo =
+    let h = fl_error binary64 q in
+    let size = O.abs_of_nonneg ℚ_algebra q lo in
+    let unit : unit_error binary64 ≤ ε = unfold computes in tt in
+    let tiny : underflow_error binary64 ≤ δ = unfold computes in tt in
+    (finite, rw e (fl_nonneg binary64 q lo),
+     lin (h.1 & e & multiple (unit_error binary64) size & unit ✕ lo & tiny) (reify atom)
+       unfold follows in tt,
+     lin (h.0 & e & multiple (unit_error binary64) size & unit ✕ lo & tiny) (reify atom)
+       unfold follows in tt)
+
+pub relative : (r : Float) (q : ℚ) → Round r q → 1 // (2 ^ 200) ≤ q → Rel (ε + ε) q (val r)
+relative r q h low =
+    let nonneg : 𝟘 ≤ ε = unfold computes in tt in
+    let d : δ ≤ ε * q = lin (low ✕ nonneg) (reify atom) unfold follows in tt in
+    (lin (h.2 & d) (reify atom) unfold follows in tt,
+     lin (h.3 & d) (reify atom) unfold follows in tt)
+
+pub sum : (x y : Float) → IsFinite x → IsFinite y → 𝟘 ≤ val x + val y → val x + val y ≤ Wide
+    → Round (F.add binary64 x y) (val x + val y)
+sum x y X Y lo hi = round _ _ (add_val binary64 x y X Y (nonneg-range _ lo hi)) lo
+
+pub difference : (x y : Float) → IsFinite x → IsFinite y → 𝟘 ≤ val x - val y → val x - val y ≤ Wide
+    → Round (F.sub binary64 x y) (val x - val y)
+difference x y X Y lo hi = round _ _ (sub_val binary64 x y X Y (nonneg-range _ lo hi)) lo
+
+pub product : (x y : Float) → IsFinite x → IsFinite y → 𝟘 ≤ val x * val y → val x * val y ≤ Wide
+    → Round (F.mul binary64 x y) (val x * val y)
+product x y X Y lo hi = round _ _ (mul_val binary64 x y X Y (nonneg-range _ lo hi)) lo
+
+pub positive-nonzero : (q : ℚ) → 𝟘 < q → ¬ (q ≡ 𝟘)
+positive-nonzero q h z = native.Rat.<_irrefl 𝟘 (rw z at h)
+
+pub cancel : (x y : ℚ) → 𝟘 < y → (x / y) * y ≡ x
+cancel x y h = lin (multiple x (mul-inv y (positive-nonzero y h))) (reify atom) unfold follows in tt
+
+pub quotient-bounds : (x y lo hi : ℚ) → 𝟘 < y → lo * y ≤ x → x ≤ hi * y
+    → (lo ≤ x / y) × (x / y ≤ hi)
+quotient-bounds x y lo hi hy low high =
+    let i = inv-pos y hy in
+    let e = mul-inv y (positive-nonzero y hy) in
+    (lin (low ✕ i & multiple lo e) (reify atom) unfold follows in tt,
+     lin (high ✕ i & multiple hi e) (reify atom) unfold follows in tt)
+
+pub quotient : (x y : Float) → IsFinite x → IsFinite y → 𝟘 < val y
+    → 𝟘 ≤ val x / val y → val x / val y ≤ Wide
+    → Round (F.div binary64 x y) (val x / val y)
+quotient x y X Y pos lo hi = round _ _
+    (div_val binary64 x y X Y (positive-nonzero _ pos) (nonneg-range _ lo hi)) lo
+
+pub sqrt-bound : (x : Float) → Bound x 𝟘 (nat (2 ^ 58))
+    → Round (F.sqrt binary64 x) (root_to_round (val x))
+sqrt-bound x h =
+    let q = root (val x) in
+    let qlo = root_nonneg (val x) in
+    let sq = (root_squares (val x) h.1).0 in
+    let qhi : q ≤ nat (2 ^ 58) = elim (≤_dec q (nat (2 ^ 58))) [
+        | inl within ↦ within
+        | inr big ↦
+            let cap : 𝟘 ≤ nat (2 ^ 58) = unfold computes in tt in
+            absurd (lin (big ✕ qlo & big ✕ cap & sq & h.2) (reify atom) unfold follows in tt)
+      ] in
+    let near = root_to_round_near (val x) in
+    let lo : 𝟘 ≤ root_to_round (val x) = lin (qlo & near.0) (reify atom) unfold follows in tt in
+    let hi : root_to_round (val x) ≤ Wide = lin (near.1 & qhi) (reify atom) unfold follows in tt in
+    round _ _ (sqrt_val binary64 x h.0 h.1 (nonneg-range _ lo hi)) lo
+
+pub le-true : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ true → val x ≤ val y
+le-true x y X Y h = (le_iff x y X Y).0 (T_of_true _ h)
+
+pub le-false : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ false → val y < val x
+le-false x y X Y h = elim (≤_dec (val x) (val y)) [
+  | inl xy ↦ absurd (subst T h ((le_iff x y X Y).1 xy))
+  | inr yx ↦ yx
+]
+
+pub lt-true : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
+lt-true x y X Y h = (lt_iff x y X Y).0 (T_of_true _ h)
+
+pub lt-false : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+lt-false x y X Y h = elim (≤_dec (val y) (val x)) [
+  | inl yx ↦ yx
+  | inr xy ↦ absurd (subst T h ((lt_iff x y X Y).1 xy))
+]
+
+pub eq-zero : (x : Float) → IsFinite x → F.eq x zero ≡ true → val x ≡ 𝟘
+eq-zero x X h = (eq_iff x zero X tt).0 (T_of_true _ h) ∙ zero-val
+
+pub not-zero : (x : Float) → IsFinite x → F.eq x zero ≡ false → ¬ (val x ≡ 𝟘)
+not-zero x X h eq = subst T h ((eq_iff x zero X tt).1 (eq ∙ sym zero-val))
+
+
+pub finite-number : (x : Float) → IsFinite x → NotNan x
+finite-number (fin _ _ _) _ = tt
+finite-number (inf _) _ = tt
+finite-number (nan _ _ _) never = absurd never

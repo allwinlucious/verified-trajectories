@@ -1,0 +1,101 @@
+#![dialect(Rattle)]
+
+use std::marker::Model;
+
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use 𝟘 };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Profile {
+    pub t: f64,
+    pub r: f64,
+    pub k: f64,
+}
+
+impl Model for Profile {
+    ghost Value = { Float × Float × Float };
+    ghost Profile = { λ t r k. (t, r, k) };
+}
+
+#[total]
+fn min_float(x: f64, y: f64) -> f64
+    requires { IsFinite x × IsFinite y }
+    ensures { IsFinite result × (val result ≡ specs.minimum (val x) (val y)) }
+{
+    if x <= y { x } else { y }
+}
+
+#[total]
+pub fn fastest(d: f64, v: f64, a: f64) -> Profile
+    requires { specs.Inputs d v a }
+    ensures finite { specs.Finite result }
+    ensures limits { specs.Limits v a result }
+    ensures duration { specs.Timing result }
+    ensures reaches { specs.Reaches d result }
+    ensures zero_distance { specs.ZeroDistance d result × (val d ≡ 𝟘 → val result.0 ≡ 𝟘) }
+{
+    if d == 0.0 {
+        return Profile { t: 0.0, r: 0.0, k: 0.0 };
+    }
+    // Below this cutoff the distance is smaller than the absolute tolerance.
+    // Take the square root before division to preserve subnormal input distances.
+    if d < 1e-20 {
+        let root_a = a.sqrt();
+        let root_d = d.sqrt();
+        let half = root_d / root_a;
+        let t = half + half;
+        return Profile { t, r: 0.0, k: 0.0 };
+    }
+    let tau = v / a;
+    let travel = d / v;
+    if travel <= tau {
+        let triangle_size = d / a;
+        let r = triangle_size.sqrt();
+        let t = r + r;
+        return Profile { t, r, k: a };
+    }
+    let t = travel + tau;
+    Profile { t, r: tau, k: a }
+}
+
+#[total]
+pub fn with_duration(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
+    requires inputs { specs.Inputs d v a }
+    requires duration { specs.Duration t }
+    ensures accepted { specs.Accepted t d v a result }
+    ensures feasible { specs.Feasibility t d v a result }
+{
+    if d == 0.0 {
+        return Some(Profile { t, r: 0.0, k: 0.0 });
+    }
+    // Use the longest admissible ramp and choose an acceleration for its area.
+    // Round the half-time bound inward even if the multiplication rounds up.
+    let half = 0.499999999999998 * t;
+    let tau = v / a;
+    let r = min_float(half, tau);
+    let remaining = t - r;
+    let area = r * remaining;
+    let capacity = a * area;
+    let upper = capacity * 1.00000000000005;
+    if d > upper {
+        return None;
+    }
+    let requested = d / area;
+    let k = min_float(requested, a);
+    Some(Profile { t, r, k })
+}
+
+#[total]
+pub fn run_case(d: f64, v: f64, a: f64, t: f64) -> Option<Profile> {
+    if !((0.0 <= d) & (d <= 2e3) & (1e-6 <= v) & (v <= 1e6) & (1e-6 <= a) & (a <= 1e6)) {
+        return None;
+    }
+    if t == 0.0 {
+        return Some(fastest(d, v, a));
+    }
+    if (1e-9 <= t) & (t <= 1e13) {
+        return with_duration(t, d, v, a);
+    }
+    None
+}
