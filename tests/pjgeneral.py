@@ -137,6 +137,19 @@ def self_test():
     for tag, args, expected in EXAMPLES:
         actual = t_star(*args)
         assert abs(actual - expected) < Dec("1e-28"), (tag, actual, expected)
+
+    # Exact upper contacts with nonzero endpoint accelerations. Each needs its
+    # own polynomial branch, even if the reflected envelope has other roots.
+    for tag, args, expected in (
+        ("no_hold", (0.25, 0.03125, 0.25, 0.03125, 0.25), 2),
+        ("negative_z", (0.875, 0.5, 1, 1.25, 1), 1),
+        ("left_hold", (6.625, 0.5, 1, 2.25, 1), 4),
+        ("right_hold", (6.625, 2.25, -1, 0.5, -1), 4),
+        ("two_holds", (6, 0.5, 1, 0.5, 1), 6),
+    ):
+        times = upper_times(*map(Dec, (*args, 4, 1)))
+        assert any(abs(t - expected) < Dec("1e-28") for t in times), tag
+        assert abs(t_star(*args, 4, 1, 1) - expected) < Dec("1e-28"), tag
     # Equal nonzero accelerations can leave a gap right after duration zero.
     assert t_star(0.001, 0, 1, 0, 1, 1, 1, 1) >= 4
 

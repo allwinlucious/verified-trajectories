@@ -65,21 +65,32 @@ Without the directional conditions a motion may exist only for some D.
 in their place and gives the same `IsLeast`, since steps 1 and 2 never use
 them.
 
-What Lean proves and what it does not yet: Lean proves that the least time
-exists and is attained, with `tStar` the infimum of the envelope-feasible
-times. The closed-form characterization of `tStar` below (the polynomial
-envelope-contact rules: no hold, one hold, two holds, cruise, reflection) is
-argued in this spec and checked against Ruckig, but not yet proved in Lean.
+### What Lean proves and what it does not yet
+
+Lean proves the closed form below under the directional conditions.
+`tStar_least_root` puts the attained optimum in the set of admissible
+polynomial contacts in either direction and bounds it by every such time.
+Thus the set is nonempty and its infimum `tClosed` is its minimum.
+`tStar_eq_tClosed` identifies this minimum with the variational time,
+`closed_isLeast` proves attainment and optimality over all admissible
+motions, and `tClosed_zero_accel` recovers P6c. These results concern exact
+real roots. They do not certify rounding or root isolation in the Decimal
+reference.
 
 ## Evaluating the envelopes
 
-The following constructive calculation is used by the comparison tests.
-Lean proves the variational characterization above. The polynomial
-evaluation below is derived here and checked numerically.
+The [envelope proof](../lean/Trajectories/PositionJerkContact1D.lean)
+constructs the upper profile (`Domain.upper`) and proves that it maximizes
+displacement (`Upper.greatest`). The [polynomial proof](../lean/Trajectories/PositionJerkRoots1D.lean)
+shows that the equations below are equivalent to contact (`root_iff_upper`).
 
-For this calculation rescale time by J, velocities and V by J, and distances
-by J², keeping acceleration unchanged. Jerk is now bounded by 1. Divide the
-resulting time by J to recover seconds. First ignore the speed cap. Test
+The reference multiplies time, velocities and V by J, and distances by J²,
+keeping acceleration unchanged. Divide the resulting time by J to recover
+seconds. Lean instead divides displacement, velocities, accelerations and
+their limits by J, keeping seconds. Both conventions give jerk bound 1.
+To convert a Lean contact to the reference units, multiply durations and
+accelerations by J, velocities by J² and distances by J³.
+First ignore the speed cap. Test
 `T ≥ |af − a0|` and that `vf − v0` lies between the integrals of
 
     H(t) = max(−A, a0 − t, af − (T − t)),
@@ -148,16 +159,17 @@ and the speed cap. Reverse time for the last ramp.
 
 At a boundary of the P6a time domain, one integrated acceleration
 inequality is tight or `T = |af − a0|`. The acceleration is then unique,
-so both displacements agree. Inside the domain the two envelopes are
-continuous. Indeed on a bounded time neighborhood b can be restricted to
-a compact interval covering both clipping extremes. Along any converging
-sequence of durations take a converging subsequence of b's. Rescaling
-each profile to the unit interval gives convergence by continuity of the
-clamp. Every limiting b with the required integral gives the same profile
-by pointwise ordering and equal integrals. The capped ramps meet this
-profile at zero cruise. Thus strict inclusion between L and U would allow
-an earlier time. The least feasible time must be a contact with at least
-one envelope, including when it is isolated.
+so both displacements agree. If `L(T) < D < U(T)`, the P6a inequalities
+are therefore strict and remain so for nearby durations. At all such
+durations below T+1, the switches lie in [−A,A] and the holds and cruise
+in [0,T+1]. The phase constraints are closed. For the peak test one can
+use `p ≤ 0 or z ≤ 0 or m ≤ V`, since at a zero switch m is already bounded
+by the corresponding endpoint speed. Intersect these constraints with
+upper displacement at most D, then project away the compact parameter
+box. The resulting closed set excludes T, so nearby upper displacements
+still exceed D. Reflection gives the other strict inequality. Interpolation
+would now allow an earlier time. Hence the least feasible time must touch
+at least one envelope, even when it is isolated.
 
 Enumerate **all** real roots on the indicated intervals and check the phase
 and speed restrictions above. With `c = r − l` the equations reduce to

@@ -1,5 +1,4 @@
-import Trajectories.PositionJerkState1D
-import Trajectories.VelocityState1D
+import Trajectories.PositionJerkRoots1D
 
 /-! # Least time between arbitrary jerk-limited position states
 
@@ -271,5 +270,258 @@ theorem tStar_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
   (fastest_isLeast hv ha hj h0 (by simpa using ha.le) hf (by simpa using ha.le)
     (by simpa [settled] using h0) (by simpa [settled] using hf)).unique
     (PositionJerkState1D.fastest_isLeast hv ha hj h0 hf)
+
+/-! ### First contact -/
+
+open VelocityState1D (G H)
+open Filter Topology
+
+theorem reflection (h : Motion D v0 a0 vf af V A J T a) :
+    Motion (-D) (-v0) (-a0) (-vf) (-af) V A J T (fun t => -a t) := by
+  have hv (t) : vel (-v0) (fun s => -a s) t = -vel v0 a t := by
+    simp [vel, velocity, add_comm]
+  refine ⟨h.time_nonneg, ?_, by rw [hv, h.vel_end], by simp [h.acc_start], by simp [h.acc_end],
+    fun t ht => by rw [hv, abs_neg]; exact h.vel_bound t ht,
+    fun t ht => by rw [abs_neg]; exact h.acc_bound t ht,
+    fun s hs t ht => by simpa only [neg_sub_neg, abs_sub_comm] using h.jerk_bound s hs t ht⟩
+  simp_rw [hv, intervalIntegral.integral_neg, h.displacement]
+
+private lemma domain_of_motion (h : Motion D v0 a0 vf af V A 1 T a) :
+    Domain v0 a0 vf af A T := by
+  have m : VelocityState1D.Motion v0 a0 vf af A 1 T a :=
+    ⟨h.time_nonneg, h.acc_start, h.acc_end, h.acc_bound, h.jerk_bound, h.vel_end⟩
+  simpa only [Domain, div_one] using m.allowed zero_lt_one
+
+-- Equality of ordered integrals forces equality even at the endpoints.
+private lemma rigid {g u : ℝ → ℝ} (ht : 0 < T) (hg : ContinuousOn g (Icc 0 T))
+    (hu : ContinuousOn u (Icc 0 T)) (le : ∀ t ∈ Icc 0 T, g t ≤ u t)
+    (eq : (∫ t in (0)..T, g t) = ∫ t in (0)..T, u t) : EqOn g u (Icc 0 T) := by
+  intro t h
+  exact (le t h).eq_or_lt.resolve_right fun lt => ne_of_lt
+    (integral_lt_integral_of_continuousOn_of_le_of_exists_lt ht hg hu
+      (fun s hs => le s (Ioc_subset_Icc_self hs)) ⟨t, h, lt⟩) eq
+
+private lemma interior {U : ℝ} {b : ℝ → ℝ} (h : Motion D v0 a0 vf af V A 1 T a)
+    (u : Motion U v0 a0 vf af V A 1 T b) (ne : D ≠ U) :
+    ∀ᶠ t in 𝓝 T, Domain v0 a0 vf af A t := by
+  obtain ⟨dur, lo, hi⟩ := domain_of_motion h
+  have ht := h.time_nonneg.lt_of_ne (by
+    rintro rfl
+    apply ne
+    rw [← h.displacement, ← u.displacement, integral_same, integral_same])
+  have neq : ¬ EqOn a b (Icc 0 T) := by
+    intro eq
+    apply ne
+    rw [← h.displacement, ← u.displacement]
+    apply integral_congr
+    rw [uIcc_of_le ht.le]
+    intro t hp
+    unfold vel velocity
+    rw [integral_congr (fun s hs => eq (Icc_subset_Icc le_rfl hp.2 (uIcc_of_le hp.1 ▸ hs)))]
+  have bounds {d : ℝ} {g : ℝ → ℝ} (m : Motion d v0 a0 vf af V A 1 T g) (t) (e : t ∈ Icc 0 T) :
+      H a0 af A 1 T t ≤ g t ∧ g t ≤ G a0 af A 1 T t := by
+    have l := m.jerk_bound 0 ⟨le_rfl, ht.le⟩ t e
+    have r := m.jerk_bound T ⟨ht.le, le_rfl⟩ t e
+    rw [m.acc_start, one_mul, sub_zero, abs_of_nonneg e.1, abs_le] at l
+    rw [m.acc_end, one_mul, abs_of_nonpos (sub_nonpos.mpr e.2), abs_le] at r
+    have i := abs_le.mp (m.acc_bound t e)
+    simp only [H, G, one_mul, max_le_iff, le_min_iff]
+    grind
+  have strict := dur.lt_of_ne (by
+    intro e
+    apply neq
+    intro t he
+    have i := bounds h t he
+    have j := bounds u t he
+    unfold H G at i j
+    rw [abs_eq_max_neg] at e
+    simp only [one_mul, max_le_iff, le_min_iff] at i j
+    grind)
+  have changeV {d : ℝ} {g : ℝ → ℝ} (m : Motion d v0 a0 vf af V A 1 T g) :
+      (∫ t in (0)..T, g t) = vf-v0 := by
+    have e := m.vel_end
+    unfold vel velocity at e
+    linarith
+  have ca := continuousOn_of_jerk zero_le_one h.jerk_bound
+  have cb := continuousOn_of_jerk zero_le_one u.jerk_bound
+  have cl : Continuous (H a0 af A 1 T) := by unfold H; fun_prop
+  have cr : Continuous (G a0 af A 1 T) := by unfold G; fun_prop
+  have sl := lo.lt_of_ne fun e => neq
+    ((rigid ht cl.continuousOn ca (fun t x => (bounds h t x).1) (e.trans (changeV h).symm)).symm.trans
+      (rigid ht cl.continuousOn cb (fun t x => (bounds u t x).1) (e.trans (changeV u).symm)))
+  have sr := hi.lt_of_ne fun e => neq
+    ((rigid ht ca cr.continuousOn (fun t x => (bounds h t x).2) ((changeV h).trans e)).trans
+      (rigid ht cb cr.continuousOn (fun t x => (bounds u t x).2) ((changeV u).trans e)).symm)
+  have l : Continuous fun t => ∫ s in (0)..t, H a0 af A 1 t s :=
+    (continuous_parametric_primitive_of_continuous (f := H a0 af A 1)
+      (by unfold H; fun_prop)).comp (continuous_id.prodMk continuous_id)
+  have r : Continuous fun t => ∫ s in (0)..t, G a0 af A 1 t s :=
+    (continuous_parametric_primitive_of_continuous (f := G a0 af A 1)
+      (by unfold G; fun_prop)).comp (continuous_id.prodMk continuous_id)
+  filter_upwards [lt_mem_nhds strict, l.continuousAt.eventually (gt_mem_nhds sl),
+    r.continuousAt.eventually (lt_mem_nhds sr)] with t x y z
+  exact ⟨x.le, y.le, z.le⟩
+
+private lemma closed_phase_set {X : Type} [TopologicalSpace X] {t p z h k c : X → ℝ}
+    (ht : Continuous t) (hp : Continuous p) (hz : Continuous z)
+    (hh : Continuous h) (hk : Continuous k) (hc : Continuous c) :
+    IsClosed {x | Fits v0 a0 vf af V A (t x) (p x) (z x) (h x) (k x) (c x) ∧
+      area v0 a0 vf af (p x) (z x) (h x) (k x) (c x) ≤ D} := by
+  simp only [Fits, Phases, gain, area, ofPred_and, ofPred_or]
+  repeat' first | apply IsClosed.inter | apply IsClosed.union
+  all_goals first | apply isClosed_le | apply isClosed_eq
+  all_goals fun_prop
+
+-- Project the contacts on the wrong side of D from a compact box of phase parameters.
+private lemma above (hv : Safe v0 a0 V A) (hw : Safe vf (-af) V A)
+    (h : Motion D v0 a0 vf af V A 1 T a) (miss : ¬Upper D v0 a0 vf af V A T) :
+    ∀ᶠ t in 𝓝 T, ∃ U, Upper U v0 a0 vf af V A t ∧ D < U := by
+  obtain ⟨U, hu⟩ := (domain_of_motion h).upper hv hw
+  obtain ⟨b, hb⟩ := (hu.greatest hv hw).1
+  have dom := interior h hb (fun e => miss (e ▸ hu))
+  let P := Icc (-A) A
+  let C := Icc 0 (T+1)
+  let Box := ↥P × ↥P × ↥C × ↥C × ↥C
+  let : CompactSpace Box := by unfold Box P C; infer_instance
+  let S : Set (Box × ℝ) := {x |
+    let p : ℝ := x.1.1
+    let z : ℝ := x.1.2.1
+    let h : ℝ := x.1.2.2.1
+    let k : ℝ := x.1.2.2.2.1
+    let c : ℝ := x.1.2.2.2.2
+    Fits v0 a0 vf af V A x.2 p z h k c ∧ area v0 a0 vf af p z h k c ≤ D}
+  have closed : IsClosed S := by
+    unfold S Box P C
+    apply closed_phase_set <;> fun_prop
+  have out : T ∈ (Prod.snd '' S)ᶜ := by
+    rintro ⟨⟨⟨p, z, y, k, c⟩, t⟩, ⟨fit, le⟩, et⟩
+    change t = T at et
+    subst t
+    have hu' : Upper (area v0 a0 vf af p z y k c) v0 a0 vf af V A T :=
+      ⟨p, z, y, k, c, fit, rfl⟩
+    exact miss ((le.antisymm ((hu'.greatest hv hw).2 ⟨a, h⟩)) ▸ hu')
+  filter_upwards [dom, gt_mem_nhds (show T < T+1 by linarith),
+    (isClosedMap_snd_of_compactSpace S closed).isOpen_compl.mem_nhds out] with t hd ht hout
+  obtain ⟨d, p, z, y, k, c, fit, rfl⟩ := hd.upper hv hw
+  refine ⟨_, ⟨p, z, y, k, c, fit, rfl⟩, lt_of_not_ge fun le => hout ?_⟩
+  have box : p ∈ P ∧ z ∈ P ∧ y ∈ C ∧ k ∈ C ∧ c ∈ C := by
+    have ph := fit.1
+    unfold Phases at ph
+    simp only [P, C, mem_Icc]
+    grind
+  obtain ⟨i, j, l, r, s⟩ := box
+  exact ⟨((⟨p, i⟩, ⟨z, j⟩, ⟨y, l⟩, ⟨k, r⟩, ⟨c, s⟩), t), ⟨fit, le⟩, rfl⟩
+
+private lemma safe_neg {v x : ℝ} (h : Safe v x V A) : Safe (-v) (-x) V A := by
+  refine ⟨by simpa using h.1, by simpa using h.2.1, ?_⟩
+  rw [abs_neg x, show -v + -x*|x|/2 = -(v+x*|x|/2) by ring, abs_neg]
+  exact h.2.2
+
+private lemma first_contact (ha : 0 < A) (hv : Safe v0 a0 V A) (hw : Safe vf (-af) V A)
+    (least : IsLeast {t | ∃ b, Motion D v0 a0 vf af V A 1 t b} T) :
+    Upper D v0 a0 vf af V A T ∨ Upper (-D) (-v0) (-a0) (-vf) (-af) V A T := by
+  obtain ⟨a, h⟩ := least.1
+  by_contra! miss
+  have up := above hv hw h miss.1
+  have down := above (safe_neg hv) (safe_neg hw) (reflection h) miss.2
+  obtain ⟨t, ⟨⟨U, hu, du⟩, ⟨L, hl, dl⟩⟩, lt⟩ :=
+    ((show ∀ᶠ s in 𝓝[<] T, _ from (up.and down).filter_mono nhdsWithin_le_nhds).and
+      self_mem_nhdsWithin).exists
+  have high := hu.greatest hv hw
+  have low := hl.greatest (safe_neg hv) (safe_neg hw)
+  obtain ⟨b, hb⟩ := low.1
+  have bot := reflection hb
+  simp only [neg_neg] at bot
+  apply (not_le.mpr lt) (least.2 ?_)
+  have hf : |af| ≤ A := by simpa using hw.2.1
+  apply (exists_motion_iff ha zero_lt_one hv.2.1 hf).mpr
+  refine ⟨((exists_motion_iff ha zero_lt_one hv.2.1 hf).mp high.1).1,
+    -L, U, ⟨⟨_, bot⟩, ?_⟩, high, by linarith, du.le⟩
+  rintro d ⟨c, m⟩
+  exact neg_le.mp (low.2 ⟨_, reflection m⟩)
+
+/-! ### Normalize jerk without changing the time variable -/
+
+private lemma scale {s : ℝ} (hs : 0 < s) (h : Motion D v0 a0 vf af V A J T a) :
+    Motion (s*D) (s*v0) (s*a0) (s*vf) (s*af) (s*V) (s*A) (s*J) T (fun t => s*a t) := by
+  have hv (t) : vel (s*v0) (fun x => s*a x) t = s * vel v0 a t := by
+    simp [vel, velocity, intervalIntegral.integral_const_mul, mul_add]
+  refine ⟨h.time_nonneg, ?_, by rw [hv, h.vel_end], by rw [h.acc_start], by rw [h.acc_end],
+    fun t ht => ?_, fun t ht => ?_, fun t ht u hu => ?_⟩
+  · simp_rw [hv, intervalIntegral.integral_const_mul, h.displacement]
+  · rw [hv, abs_mul, abs_of_pos hs]
+    exact mul_le_mul_of_nonneg_left (h.vel_bound t ht) hs.le
+  · rw [abs_mul, abs_of_pos hs]
+    exact mul_le_mul_of_nonneg_left (h.acc_bound t ht) hs.le
+  · rw [← mul_sub, abs_mul, abs_of_pos hs, mul_assoc]
+    exact mul_le_mul_of_nonneg_left (h.jerk_bound t ht u hu) hs.le
+
+private lemma normalized (hj : 0 < J) (hv : |v0| ≤ V) (ha : |a0| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) : Safe (v0/J) (a0/J) (V/J) (A/J) := by
+  refine ⟨by rw [abs_div, abs_of_pos hj]; gcongr, by rw [abs_div, abs_of_pos hj]; gcongr, ?_⟩
+  rw [abs_div, abs_of_pos hj, show v0/J+a0/J*(|a0|/J)/2 = settled v0 a0 J/J by
+    unfold settled; field_simp, abs_div, abs_of_pos hj]
+  gcongr
+
+/-- All speed- and phase-admissible polynomial contacts, in seconds. -/
+def roots (D v0 a0 vf af V A J : ℝ) : Set ℝ :=
+  {t | Root (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) t ∨
+    Root (-(D/J)) (-(v0/J)) (-(a0/J)) (-(vf/J)) (-(af/J)) (V/J) (A/J) t}
+
+noncomputable def tClosed (D v0 a0 vf af V A J : ℝ) :=
+  sInf (roots D v0 a0 vf af V A J)
+
+section
+variable (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V)
+include hv ha hj h0 ha0 hf haf hs he
+
+theorem tStar_least_root :
+    IsLeast (roots D v0 a0 vf af V A J) (tStar D v0 a0 vf af V A J) := by
+  have least := fastest_isLeast (D := D) hv ha hj h0 ha0 hf haf hs he
+  have back {t : ℝ} {g : ℝ → ℝ}
+      (h : Motion (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) 1 t g) :
+      tStar D v0 a0 vf af V A J ≤ t := by
+    apply least.2
+    exact ⟨_, by simpa only [mul_div_cancel₀ _ hj.ne', mul_one] using scale hj h⟩
+  have l := normalized hj h0 ha0 hs
+  have r : Safe (vf/J) (-(af/J)) (V/J) (A/J) := by
+    simpa only [neg_div] using normalized hj hf (by simpa using haf : |-af| ≤ A) he
+  have pos := div_pos ha hj
+  constructor
+  · obtain ⟨g, hg⟩ := least.1
+    have norm := scale (inv_pos.mpr hj) hg
+    rw [inv_mul_cancel₀ hj.ne'] at norm
+    simp only [← div_eq_inv_mul] at norm
+    refine Or.imp (root_iff_upper pos (div_pos hv hj) l).mpr
+      (root_iff_upper pos (div_pos hv hj) (safe_neg l)).mpr ?_
+    exact first_contact pos l r ⟨⟨_, norm⟩, fun _ ⟨_, h⟩ => back h⟩
+  rintro t (root|root)
+  · obtain ⟨_, h⟩ := (((root_iff_upper pos (div_pos hv hj) l).mp root).greatest l r).1
+    exact back h
+  · obtain ⟨_, h⟩ := (((root_iff_upper pos (div_pos hv hj) (safe_neg l)).mp root).greatest
+      (safe_neg l) (safe_neg r)).1
+    have m := reflection h
+    simp only [neg_neg] at m
+    exact back m
+
+theorem tStar_eq_tClosed :
+    tStar D v0 a0 vf af V A J = tClosed D v0 a0 vf af V A J :=
+  (tStar_least_root hv ha hj h0 ha0 hf haf hs he).csInf_eq.symm
+
+theorem closed_isLeast :
+    IsLeast {T | ∃ a, Motion D v0 a0 vf af V A J T a} (tClosed D v0 a0 vf af V A J) := by
+  rw [← tStar_eq_tClosed hv ha hj h0 ha0 hf haf hs he]
+  exact fastest_isLeast hv ha hj h0 ha0 hf haf hs he
+
+end
+
+theorem tClosed_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (hf : |vf| ≤ V) :
+    tClosed D v0 0 vf 0 V A J = PositionJerkState1D.tStar D v0 vf V A J := by
+  rw [← tStar_eq_tClosed hv ha hj h0 (by simpa using ha.le) hf (by simpa using ha.le)
+    (by simpa [settled] using h0) (by simpa [settled] using hf)]
+  exact tStar_zero_accel hv ha hj h0 hf
 
 end Trajectories.PositionJerkGeneral1D

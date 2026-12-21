@@ -103,3 +103,15 @@ import Trajectories
 #print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast
 #print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast_of_nonempty
 #print axioms Trajectories.PositionJerkGeneral1D.tStar_zero_accel
+#print axioms Trajectories.PositionJerkGeneral1D.no_hold
+#print axioms Trajectories.PositionJerkGeneral1D.one_hold
+#print axioms Trajectories.PositionJerkGeneral1D.two_holds
+#print axioms Trajectories.PositionJerkGeneral1D.cruise
+#print axioms Trajectories.PositionJerkGeneral1D.reflection
+#print axioms Trajectories.PositionJerkGeneral1D.Domain.upper
+#print axioms Trajectories.PositionJerkGeneral1D.Upper.greatest
+#print axioms Trajectories.PositionJerkGeneral1D.root_iff_upper
+#print axioms Trajectories.PositionJerkGeneral1D.tStar_least_root
+#print axioms Trajectories.PositionJerkGeneral1D.tStar_eq_tClosed
+#print axioms Trajectories.PositionJerkGeneral1D.closed_isLeast
+#print axioms Trajectories.PositionJerkGeneral1D.tClosed_zero_accel
