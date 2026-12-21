@@ -15,15 +15,18 @@ noncomputable def vel (v0 : ℝ) (a : ℝ → ℝ) (t : ℝ) : ℝ := v0 + veloc
 
 /-- As in `PositionJerk1D`, acceleration determines velocity and position by integration.
 The position origin cancels out of the displacement `D`. -/
-structure Motion (D v0 vf vMax aMax jMax T : ℝ) (a : ℝ → ℝ) : Prop where
+structure BoundaryMotion (D v0 a0 vf af vMax aMax jMax T : ℝ) (a : ℝ → ℝ) : Prop where
   time_nonneg : 0 ≤ T
   displacement : (∫ t in (0)..T, vel v0 a t) = D
   vel_end : vel v0 a T = vf
-  acc_start : a 0 = 0
-  acc_end : a T = 0
+  acc_start : a 0 = a0
+  acc_end : a T = af
   vel_bound : ∀ t ∈ Icc 0 T, |vel v0 a t| ≤ vMax
   acc_bound : ∀ t ∈ Icc 0 T, |a t| ≤ aMax
   jerk_bound : ∀ s ∈ Icc 0 T, ∀ t ∈ Icc 0 T, |a t - a s| ≤ jMax * |t - s|
+
+abbrev Motion (D v0 vf vMax aMax jMax T : ℝ) :=
+  BoundaryMotion D v0 0 vf 0 vMax aMax jMax T
 
 variable {D v0 vf vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
 
@@ -41,10 +44,11 @@ private lemma Motion.mirror (h : Motion D v0 vf vMax aMax jMax T a) :
     fun s hs t ht => by simpa only [neg_sub_neg, abs_sub_comm] using h.jerk_bound s hs t ht⟩
   simp_rw [hv, intervalIntegral.integral_neg, h.displacement]
 
-private lemma Motion.join {E R S w : ℝ} {b : ℝ → ℝ}
-    (h : Motion D v0 w vMax aMax jMax R a) (k : Motion E w vf vMax aMax jMax S b)
+lemma BoundaryMotion.join {E R S w a0 af : ℝ} {b : ℝ → ℝ}
+    (h : BoundaryMotion D v0 a0 w 0 vMax aMax jMax R a)
+    (k : BoundaryMotion E w 0 vf af vMax aMax jMax S b)
     (hj : 0 ≤ jMax) :
-    ∃ c, Motion (D + E) v0 vf vMax aMax jMax (R + S) c := by
+    ∃ c, BoundaryMotion (D + E) v0 a0 vf af vMax aMax jMax (R + S) c := by
   let c (t : ℝ) := if t ≤ R then a t else b (t - R)
   have hR := h.time_nonneg
   have hS := k.time_nonneg
