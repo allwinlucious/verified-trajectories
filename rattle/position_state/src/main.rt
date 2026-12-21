@@ -1,0 +1,37 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+mod motion;
+mod nat;
+mod check;
+
+fn advance(p: f64, v: f64, d: f64, accel: f64) -> (f64, f64) {
+    let next = v + accel * d;
+    (p + (v + next) * (d * 0.5), next)
+}
+
+fn main() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        assert!(fields.next().unwrap() == "pstate");
+        let disp = fields.next().unwrap().parse::<f64>().unwrap();
+        let v0 = fields.next().unwrap().parse::<f64>().unwrap();
+        let vf = fields.next().unwrap().parse::<f64>().unwrap();
+        let limit = fields.next().unwrap().parse::<f64>().unwrap();
+        let a = fields.next().unwrap().parse::<f64>().unwrap();
+        assert!(fields.next().is_none());
+        assert!(disp.abs() <= 10000.0);
+        assert!(1e-6 <= limit && limit <= 1e6 && 1e-6 <= a && a <= 1e6);
+        assert!(v0.abs() <= limit && vf.abs() <= limit);
+        let p = check::fastest(disp.to_bits(), v0.to_bits(), vf.to_bits(), limit.to_bits(), a.to_bits());
+        let (r, h, s) = (f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2));
+        let k = if p.3 { -a } else { a };
+        let (pos, v) = advance(0.0, v0, r, k);
+        let (pos, v) = advance(pos, v, h, 0.0);
+        let (pos, v) = advance(pos, v, s, -k);
+        println!("{} ok {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, r, h, s, k, pos, v);
+    }
+}

@@ -1,0 +1,448 @@
+from std.Bool use false≢true
+from Rattle.position_state.specs use F, Physical, Bracket, Low, High, Finite, value, top, Picked, Max, Profile, Safe, Fastest, Inputs
+from Rattle.position_state.crate.proofs.Motion use Q, profile, least, reflect
+from Rattle.position_state.specs.Motion use IsLeast, Accurate, Optimal
+from RattleFloats.Proofs.Real use
+    rat-add, rat-mul, rat-sub, rat_mono, rat_pos, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as QR
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, max, 𝟘, 𝟙, ½, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Solver.Order use abs-≤, mul_cancel, ≤_of_squares, ≤-max_left, ≤-max_right
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl
+from Prim.Native.Nat use ℕ, ◌^◌
+use reals.Rational.Rat as R
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleGenerated.Prelude use true, false, Bool, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, leb
+from native.Bool use ltb-eq-true_iff, leb-eq-true_iff, leb-eq-false_iff
+from native.Nat use pow-add
+from RattleFloats.Proofs.Fractions use //_mono, //_same, zero-//, nat-mul-//, add-//
+from RattleFloats.Support.Numbers use pow_pos
+
+abbrev unit : ℝ
+unit = rat (1 // (2 ^ 52))
+
+abbrev tiny : ℝ
+tiny = rat (1 // (2 ^ 1074))
+
+abbrev shift : ℕ → ℕ
+shift n = n / (2 ^ 52) ∸ 1
+
+abbrev mant : ℕ → ℕ
+mant n = n ∸ shift n ⊗ (2 ^ 52)
+
+bits : (n : ℕ) → n ≦ top → value n ≡ mant n // (2 ^ (1074 ∸ shift n))
+bits n h =
+    let e : shift n ∸ 1074 ≡ 0 = omega in
+    rw ((ltb-eq-true_iff n (2 ^ 63)).1 omega, e) (ap (λ i. i // (2 ^ (1074 ∸ shift n))) omega)
+
+cases : (a b : ℕ) → (a ≦ b) ⊎ (b ≪ a)
+cases a b = decide (leb a b) refl
+  where
+    decide : (x : Bool) → leb a b ≡ x → (a ≦ b) ⊎ (b ≪ a)
+    decide true h = inl ((leb-eq-true_iff a b).0 h)
+    decide false h = inr ((leb-eq-false_iff a b).0 h)
+
+-- At a binade boundary the significand halves as the exponent increases.
+next : (n : ℕ) → n ≪ top → value (n ⊕ 1) ≡ (mant n ⊕ 1) // (2 ^ (1074 ∸ shift n))
+next n h =
+    let m = n ⊕ 1 in
+    bits m omega ∙ elim (cases (shift m) (shift n)) [
+      | inl same ↦
+        let e : shift m ≡ shift n = omega in
+        let f : mant m ≡ mant n ⊕ 1 = omega in
+        rw (f, e) refl
+      | inr higher ↦
+        let k = 1074 ∸ shift m in
+        let e : 1074 ∸ shift n ≡ k ⊕ 1 = omega in
+        let f : mant m ≡ 2 ^ 52 = omega in
+        let g : mant n ⊕ 1 ≡ 2 ^ 53 = omega in
+        rw (e, f, g, pow-add 2 k 1)
+          (//_same _ _ _ _ (pow_pos k) (omega only (pow_pos k)) omega)
+    ]
+
+spacing : (n : ℕ) → n ≪ top → (𝟘 ≤ F n) × (F (n ⊕ 1) ≤ F n + unit * F n + tiny)
+spacing n h =
+    let m = mant n in
+    let k = 1074 ∸ shift n in
+    let d = 2 ^ k in
+    let nn : 𝟘 ≤ rat {R = ℝ} (m // d) =
+      lin (rat_mono _ _ (//_mono 0 m d omega) & of_≡ (ap rat (zero-// d))) (reify atom) unfold follows in tt in
+    let u : rat {R = ℝ} (1 // d) ≤ unit * rat (m // d) + tiny = elim (cases (shift n) 0) [
+      | inl sub ↦
+        let e : k ≡ 1074 = omega in
+        lin (nn & of_≡ (ap (λ i. rat (1 // (2 ^ i))) e)) (reify atom) unfold follows in tt
+      | inr normal ↦
+        lin (rat_mono _ _ (//_mono (2 ^ 52) m d omega)
+          & of_≡ (ap rat (nat-mul-// (2 ^ 52) 1 d))
+          & of_≡ (rat-mul (R.nat (2 ^ 52)) (1 // d))) (reify atom) unfold follows in tt
+    ] in
+    rw (next n h, bits n omega, add-// m 1 d, rat-add (m // d) (1 // d))
+      (nn, lin u (reify atom) unfold follows in tt)
+
+abbrev Rounded : ℝ → ℕ → Type 0
+Rounded t n = Finite n × (𝟘 ≤ F n) × (F n ≤ t) × (t ≤ F n + unit * F n + tiny)
+
+rounded : (x y q : ℚ) (root : Bool) (p t : ℝ) (n : ℕ)
+    → Bracket x y q root 0 top n → 𝟘 < rat y → 𝟘 ≤ t → t ≤ rat (10000000000000 // 1)
+    → p ≡ rat x + rat y * t
+    → (root ≡ false → p ≡ rat q) → (root ≡ true → (𝟘 ≤ p) × (p * p ≡ rat q))
+    → Rounded t n
+rounded x y q root p t n (_, small, lo, hi) pos nn cap eq linear radical =
+    let gap = spacing n small in
+    let at : (i : ℕ) → rat (x ⊞ y ⊠ value i) ≡ rat x + rat y * F i =
+      λ i. rat-add x _ ∙ ap (λ z. rat x + z) (rat-mul y _) in
+    let below : (v : ℚ) → Low root v q → rat v ≤ p = lower root linear radical in
+    let above : (v : ℚ) → High root v q → p ≤ rat v = upper root linear radical in
+    let left : F n ≤ t = elim lo [
+      | inl z ↦ rw z (lin nn (reify atom) unfold follows in tt)
+      | inr h ↦ mul_cancel ℝ_algebra _ _ _ pos
+        (lin (below _ h & of_≡ (at n) & of_≡ eq) (reify atom) unfold follows in tt)
+    ] in
+    let right : t ≤ F (n ⊕ 1) = elim hi [
+      | inl e ↦ rw e (lin cap (reify atom) unfold follows in tt)
+      | inr h ↦ mul_cancel ℝ_algebra _ _ _ pos
+        (lin (above _ h & of_≡ (at (n ⊕ 1)) & of_≡ eq) (reify atom) unfold follows in tt)
+    ] in
+    (omega, gap.0, left, ≤_trans _ _ _ right gap.1)
+  where
+    lower : (b : Bool) → (b ≡ false → p ≡ rat q) → (b ≡ true → (𝟘 ≤ p) × (p * p ≡ rat q))
+      → (v : ℚ) → Low b v q → rat v ≤ p
+    lower false e _ v h = rw (e refl) (rat_mono _ _ h)
+    lower true _ e v (inl h) =
+      let negv : rat {R = ℝ} v ≤ 𝟘 = total _ _ (λ back. h (rat_reflects _ _ (lin back (reify atom) unfold follows in tt))) in
+      ≤_trans _ _ _ negv (e refl).0
+    lower true _ e v (inr h) = ≤_of_squares ℝ_algebra _ _ (e refl).0
+      (lin (rat_mono _ _ h & of_≡ (rat-mul v v) & of_≡ (e refl).1) (reify atom) unfold follows in tt)
+
+    upper : (b : Bool) → (b ≡ false → p ≡ rat q) → (b ≡ true → (𝟘 ≤ p) × (p * p ≡ rat q))
+      → (v : ℚ) → High b v q → p ≤ rat v
+    upper false e _ v h = rw (e refl) (total _ _ (λ back. h (rat_reflects _ _ back)))
+    upper true _ e v (v0, h) =
+      let ge : rat {R = ℝ} q ≤ rat (v ⊠ v) = total _ _ (λ back. h (rat_reflects _ _ back)) in
+      ≤_of_squares ℝ_algebra _ _ (rat_mono _ _ v0)
+        (lin (ge & of_≡ (rat-mul v v) & of_≡ (e refl).1) (reify atom) unfold follows in tt)
+
+abbrev Limit : ℝ → Type 0
+Limit x = (rat (4722366482869645 // 4722366482869645213696) ≤ x) × (x ≤ rat (1000000 // 1))
+
+abbrev bounded : ℝ → ℝ → Type 0
+bounded a x = (neg a ≤ x) × (x ≤ a)
+
+abbrev delta : ℝ → ℝ
+delta a = rat (5 // 10000000000000000) * a
+
+-- Difference of squares, with one endpoint perturbed by at most delta.
+squares : (a x y : ℝ) → bounded a x → bounded (delta a) (x - y)
+    → bounded (delta a * (a + a + a)) (x * x - y * y)
+squares a x y (lo, hi) (l, h) =
+    let left : neg (a + a + a) ≤ x + y = lin (lo & hi & h) (reify atom) unfold follows in tt in
+    let right : x + y ≤ a + a + a = lin (lo & hi & l) (reify atom) unfold follows in tt in
+    (lin (left ✕ l & right ✕ h) (reify atom) unfold follows in tt, lin (left ✕ h & right ✕ l) (reify atom) unfold follows in tt)
+
+timeBound : (a j t : ℝ) → Limit a → Limit j → 𝟘 ≤ t → j * t ≤ a + a
+    → t ≤ rat (2200000000000 // 1)
+timeBound a j t ha hj t0 bound = lin (ha.1 & hj.0 ✕ t0 & bound) (reify atom) unfold follows in tt
+
+rampError : (a j x p t : ℝ) (n : ℕ) → Limit a → Limit j → neg a ≤ x
+    → p ≤ a → p ≡ x + j * t → Rounded t n
+    → (𝟘 ≤ p - (x + j * F n)) × (p - (x + j * F n) ≤ delta a)
+rampError a j x p t n ha hj lx cap eq r =
+    let j0 : 𝟘 ≤ j = lin (hj.0) (reify atom) unfold follows in tt in
+    (lin (of_≡ eq & j0 ✕ r.2) (reify atom) unfold follows in tt, lin (of_≡ eq & cap & lx & j0 ✕ r.3 & j0 ✕ r.2 & hj.1 & ha.0) (reify atom) unfold follows in tt)
+
+holdError : (a p u t : ℝ) (n : ℕ) → Limit a → bounded a p → bounded (delta a) (p - u)
+    → a * t ≤ rat (10000 // 1) → Rounded t n
+    → bounded (rat (1 // 100000000000)) (u * F n - p * t)
+holdError a p u t n ha (lp, hp) (lo, hi) cap h =
+    let a0 : 𝟘 ≤ a = lin (ha.0) (reify atom) unfold follows in tt in
+    let miss : a * (t - F n) ≤ rat (3 // 1000000000000) =
+      lin (a0 ✕ h.3 & a0 ✕ h.2 & cap & ha.1) (reify atom) unfold follows in tt in
+    let room : a * F n ≤ rat (10000 // 1) = lin (a0 ✕ h.2 & cap) (reify atom) unfold follows in tt in
+    (lin (hi ✕ h.1 & hp ✕ h.2 & miss & room) (reify atom) unfold follows in tt, lin (lo ✕ h.1 & lp ✕ h.2 & miss & room) (reify atom) unfold follows in tt)
+
+accurate : (r h s : ℝ) (i k l : ℕ) → Rounded r i → Rounded h k → Rounded s l
+    → Accurate (r + h + s) (F i + F k + F l)
+accurate r h s i k l x y z =
+    abs-≤ ℝ_algebra _ _
+      (lin (x.2 & y.2 & z.2 & x.1 & y.1 & z.1) (reify atom) unfold follows in tt)
+      (lin (x.3 & y.3 & z.3 & x.2 & y.2 & z.2 & x.1 & y.1 & z.1) (reify atom) unfold follows in tt)
+
+-- Multiplying velocity by j turns each ramp area into a difference of squares.
+physical : (d b c a j p r h s : ℝ) (i k l : ℕ)
+    → Limit a → Limit j → bounded a b → bounded a c → bounded a p
+    → p ≡ b + j * r → p ≡ c + j * s → a * h ≤ rat (10000 // 1)
+    → Q d b c j ≡ p * p + j * (p * h)
+    → IsLeast d b c a j (r + h + s)
+    → Rounded r i → Rounded h k → Rounded s l
+    → Physical d b c a j (F i) (F k) (F l)
+physical d b c a j p r h s i k l ha hj hb hc hp er es hold end best x y z =
+    let j0 : 𝟘 ≤ j = lin (hj.0) (reify atom) unfold follows in tt in
+    let R = timeBound a j r ha hj (lin (x.1 & x.2) (reify atom) unfold follows in tt) (lin (of_≡ er & hb.0 & hp.1) (reify atom) unfold follows in tt) in
+    let S = timeBound a j s ha hj (lin (z.1 & z.2) (reify atom) unfold follows in tt) (lin (of_≡ es & hc.0 & hp.1) (reify atom) unfold follows in tt) in
+    let H : h ≤ rat (11000000000 // 1) = lin (hold & ha.0 ✕ y.1 & ha.0 ✕ y.2) (reify atom) unfold follows in tt in
+    let u = b + j * F i in
+    let f = u - j * F l in
+    let e = rampError a j b p r i ha hj hb.0 hp.1 er x in
+    let g = rampError a j c p s l ha hj hc.0 hp.1 es z in
+    let du : bounded (delta a) (p - u) = (lin (e.0 & ha.0) (reify atom) unfold follows in tt, e.1) in
+    let df : bounded (delta a) (c - f) = (lin (e.0 & g.1) (reify atom) unfold follows in tt, lin (e.1 & g.0) (reify atom) unfold follows in tt) in
+    let ep = squares a p u hp du in
+    let ef = squares a c f hc df in
+    let eh = holdError a p u h k ha hp du hold y in
+    let tol₁ = rat (1 // 100000000) * j in
+    let tol₂ = rat (3 // 1000000000000000) * a * a in
+    let small = ≤-max_left ℝ_algebra tol₁ tol₂ in
+    let large = ≤-max_right ℝ_algebra tol₁ tol₂ in
+    let still : d ≡ 𝟘 → b ≡ c → F i + F k + F l ≤ 𝟘 = λ dz bc.
+      let zero = ≤_refl (𝟘 {R = ℝ}) in
+      let path = profile d b c a j 𝟘 𝟘 𝟘 j0 hb.0 hc.0 (lin (hb.1) (reify atom) unfold follows in tt) zero zero zero
+        (to_≡ (lin (of_≡ bc) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ dz) (reify atom) unfold follows in tt)) in
+      lin (best.1 𝟘 path & x.2 & y.2 & z.2) (reify atom) unfold follows in tt in
+    (x.1, y.1, z.1, lin (x.2 & y.2 & z.2 & R & S & H) (reify atom) unfold follows in tt, still,
+      lin (du.1 & hp.0 & ha.0) (reify atom) unfold follows in tt, lin (du.0 & hp.1 & ha.0) (reify atom) unfold follows in tt,
+      lin (df.1 & hc.0 & ha.0) (reify atom) unfold follows in tt, lin (df.0 & hc.1 & ha.0) (reify atom) unfold follows in tt,
+      λ bad. lin (df.1 & ha.1 & bad) (reify atom) unfold follows in tt, λ bad. lin (df.0 & ha.1 & bad) (reify atom) unfold follows in tt,
+      λ bad. lin (of_≡ end & ep.1 & ef.0 & j0 ✕ eh.0 & small & large & hj.0 & bad) (reify atom) unfold follows in tt,
+      λ bad. lin (of_≡ end & ep.0 & ef.1 & j0 ✕ eh.1 & small & large & hj.0 & bad) (reify atom) unfold follows in tt)
+
+abbrev Result : ℝ → ℝ → ℝ → ℝ → ℝ → ℕ → ℕ → ℕ → Type 1
+Result d b c a j i k l =
+    (Finite i × Finite k × Finite l × Physical d b c a j (F i) (F k) (F l))
+    × Optimal d b c a j (F i + F k + F l)
+
+abbrev Side : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Side p b c d j = ((p ≡ b) ⊎ (p ≡ c)) ⊎ ((b * b < Q d b c j) ⊎ (c * c < Q d b c j))
+
+abbrev Target : Bool → ℚ → ℝ → Type 1
+Target root q p =
+    (root ≡ false → p ≡ rat q) × (root ≡ true → (𝟘 ≤ p) × (p * p ≡ rat q))
+
+linear : (q : ℚ) → Target false q (rat q)
+linear q = (λ _. refl, λ bad. absurd (false≢true bad))
+
+zero : (n : ℕ) → n ≡ 0 → Rounded 𝟘 n
+zero n e = rw e (omega, lin (tt) (reify atom) unfold follows in tt, lin (tt) (reify atom) unfold follows in tt, lin (tt) (reify atom) unfold follows in tt)
+
+rise : (x j q : ℚ) (a p ij : ℝ) (root : Bool) (n : ℕ)
+    → Limit a → Limit (rat j) → 𝟘 < rat j → rat j * ij ≡ 𝟙
+    → neg a ≤ rat x → rat x ≤ p → p ≤ a → Target root q p
+    → Bracket x j q root 0 top n
+    → let t = (p - rat x) * ij in (p ≡ rat x + rat j * t) × Rounded t n
+rise x j q a p ij root n ha hj pos ji lx xp cap target window =
+    let t = (p - rat x) * ij in
+    let eq : p ≡ rat x + rat j * t = to_≡ (lin (multiple (p - rat x) (of_≡ ji)) (reify atom) unfold follows in tt) in
+    let nn = mul_cancel ℝ_algebra 𝟘 t (rat j) pos (lin (xp & of_≡ eq) (reify atom) unfold follows in tt) in
+    let bound = timeBound a (rat j) t ha hj nn (lin (of_≡ eq & lx & cap) (reify atom) unfold follows in tt) in
+    (eq, rounded x j q root p t n window pos nn (lin (bound) (reify atom) unfold follows in tt) eq target.0 target.1)
+
+finish : (d : ℝ) (b c a j q : ℚ) (p h : ℝ) (root : Bool) (i k l : ℕ)
+    → Limit (rat a) → Limit (rat j) → R.◌<◌ R.𝟘 j
+    → bounded (rat a) (rat b) → bounded (rat a) (rat c)
+    → rat b ≤ p → rat c ≤ p → p ≤ rat a
+    → Q d (rat b) (rat c) (rat j) ≡ p * p + rat j * (p * h)
+    → (h ≡ 𝟘) ⊎ (p ≡ rat a) → Side p (rat b) (rat c) d (rat j)
+    → Target root q p → Bracket b j q root 0 top i → Bracket c j q root 0 top l
+    → rat a * h ≤ rat (10000 // 1) → Rounded h k
+    → Result d (rat b) (rat c) (rat a) (rat j) i k l
+finish d b c a j q p h root i k l ha hj pos hb hc bp cp cap end full side target up down hold y =
+    let J = rat {R = ℝ} j in
+    let A = rat {R = ℝ} a in
+    let ij = inv J (inr (rat-pos ℝ _ pos)) in
+    let ji = mul-inv J (inr (rat-pos ℝ _ pos)) in
+    let ja = rat_pos j pos in
+    let r = (p - rat b) * ij in
+    let s = (p - rat c) * ij in
+    let (er, x) = rise b j q A p ij root i ha hj ja ji hb.0 bp cap target up in
+    let (es, z) = rise c j q A p ij root l ha hj ja ji hc.0 cp cap target down in
+    let h0 : 𝟘 ≤ h = lin (y.1 & y.2) (reify atom) unfold follows in tt in
+    let span : J * (r + h + s) + rat b + rat c ≡ p + p + J * h =
+      to_≡ (lin (of_≡ er & of_≡ es) (reify atom) unfold follows in tt) in
+    let best = least d (rat b) (rat c) A J ij ja ji (r + h + s) p
+      (λ bad. lin (ha.0 & bad) (reify atom) unfold follows in tt) hb.0 hc.0 bp cp cap
+      (lin (of_≡ span & total _ _ ja ✕ h0) (reify atom) unfold follows in tt)
+      (to_≡ (lin (of_≡ end & multiple p (of_≡ span)) (reify atom) unfold follows in tt))
+      (elim full [
+        | inl e ↦ inl (to_≡ (lin (of_≡ span & multiple J (of_≡ e)) (reify atom) unfold follows in tt))
+        | inr e ↦ inr e
+      ]) side in
+    ((x.0, y.0, z.0, physical d (rat b) (rat c) A J p r h s i k l ha hj hb hc
+      (lin (hb.0 & bp) (reify atom) unfold follows in tt, cap) er es hold end best x y z),
+      (r + h + s, best, accurate r h s i k l x y z))
+
+plateau : (d b c : ℝ) (a j q : ℚ) (k : ℕ)
+    → Limit (rat a) → Limit (rat j) → bounded (rat a) b → bounded (rat a) c
+    → d ≤ rat (10000 // 1) → R.◌<◌ R.𝟘 j
+    → rat q ≡ Q d b c (rat j) → rat {R = ℝ} a * rat a ≤ rat q
+    → Bracket R.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top k
+    → (h : ℝ) × (Q d b c (rat j) ≡ rat a * rat a + rat j * (rat a * h))
+      × (rat a * h ≤ rat (10000 // 1)) × Rounded h k
+plateau d b c a j q k ha hj hb hc cap pj eq big window =
+    let A = rat {R = ℝ} a in
+    let J = rat {R = ℝ} j in
+    let y = j ⊠ a in
+    let z = q ⊟ a ⊠ a in
+    let Y = rat {R = ℝ} y in
+    let Z = rat {R = ℝ} z in
+    let pos : R.◌<◌ R.𝟘 y = λ bad. lin (ha.0 ✕ hj.0 & ha.0 & hj.0 & of_≡ (rat-mul j a) & rat_mono _ _ bad) (reify atom) unfold follows in tt in
+    let h = Z * inv Y (inr (rat-pos ℝ _ pos)) in
+    let close : Z ≡ Y * h = to_≡ (lin (multiple Z (of_≡ (mul-inv Y (inr (rat-pos ℝ _ pos))))) (reify atom) unfold follows in tt) in
+    let residual : Z ≡ rat q - A * A = rat-sub q _ ∙ ap (λ x. rat q - x) (rat-mul a a) in
+    let h0 = mul_cancel ℝ_algebra 𝟘 h Y (rat_pos _ pos) (lin (big & of_≡ residual & of_≡ close) (reify atom) unfold follows in tt) in
+    let end : Q d b c J ≡ A * A + J * (A * h) =
+      to_≡ (lin (of_≡ eq & of_≡ residual & of_≡ close & multiple h (of_≡ (rat-mul j a))) (reify atom) unfold follows in tt) in
+    let bound = mul_cancel ℝ_algebra (A * h) (rat (10000 // 1)) J (rat_pos _ pj)
+      (lin (of_≡ end & total _ _ (rat_pos _ pj) ✕ cap & hb.0 ✕ hb.1 & hc.0 ✕ hc.1) (reify atom) unfold follows in tt) in
+    (h, end, bound, rounded R.𝟘 y z false Z h k window (rat_pos _ pos) h0
+      (lin (bound & ha.0 ✕ h0) (reify atom) unfold follows in tt) (to_≡ (lin (of_≡ close) (reify atom) unfold follows in tt)) (λ _. refl) (λ bad. absurd (false≢true bad)))
+
+abbrev Larger : ℝ → ℝ → ℝ → Type 1
+Larger b c m = (b ≤ m) × (c ≤ m) × ((m ≡ b) ⊎ (m ≡ c))
+
+larger : (b c m : ℚ) → Max b c m → Larger (rat b) (rat c) (rat m)
+larger b c m (inl (le, e)) = rw e (rat_mono _ _ le, ≤_refl _, inr refl)
+larger b c m (inr (gt, e)) = rw e (≤_refl _, total _ _ (λ back. gt (rat_reflects _ _ back)), inl refl)
+
+solve : (d : ℝ) (b c a j m q : ℚ) (i k l : ℕ)
+    → Limit (rat a) → Limit (rat j) → bounded (rat a) (rat b) → bounded (rat a) (rat c)
+    → d ≤ rat (10000 // 1) → Larger (rat b) (rat c) (rat m)
+    → rat {R = ℝ} m * rat m ≤ rat q → rat q ≡ Q d (rat b) (rat c) (rat j)
+    → Picked b c a j m q (i, k, l) → Result d (rat b) (rat c) (rat a) (rat j) i k l
+solve d b c a j m q i k l ha hj hb hc bound (bm, cm, side) mm eq picked =
+    let M = rat {R = ℝ} m in
+    let A = rat {R = ℝ} a in
+    let X = rat {R = ℝ} q in
+    let pos : R.◌<◌ R.𝟘 j = λ bad. lin (hj.0 & rat_mono _ _ bad) (reify atom) unfold follows in tt in
+    let cap : M ≤ A = elim side [
+      | inl e ↦ lin (hb.1 & of_≡ e) (reify atom) unfold follows in tt
+      | inr e ↦ lin (hc.1 & of_≡ e) (reify atom) unfold follows in tt
+    ] in
+    let done = finish d b c a j in
+    elim picked [
+      | inl (direct, ramps, z) ↦
+        done m M 𝟘 false i k l ha hj pos hb hc bm cm cap
+          (to_≡ (lin (of_≡ eq & mm & rat_mono _ _ direct & of_≡ (rat-mul m m)) (reify atom) unfold follows in tt))
+          (inl refl) (inl side) (linear m) ramps.0 ramps.1 (lin (tt) (reify atom) unfold follows in tt) (zero k z)
+      | inr (gt, mode) ↦
+        let more : M * M < X = λ back. gt (rat_reflects _ _ (lin (back & of_≡ (rat-mul m m)) (reify atom) unfold follows in tt)) in
+        let branch : (rat b * rat b < Q d (rat b) (rat c) (rat j)) ⊎ (rat c * rat c < Q d (rat b) (rat c) (rat j)) =
+          elim side [
+            | inl e ↦ inl (λ back. more (lin (back & of_≡ eq & multiple (M + rat b) (of_≡ e)) (reify atom) unfold follows in tt))
+            | inr e ↦ inr (λ back. more (lin (back & of_≡ eq & multiple (M + rat c) (of_≡ e)) (reify atom) unfold follows in tt))
+          ] in
+        elim mode [
+          | inl (small, ramps, z) ↦
+            let p = sqrt X in
+            let p0 = sqrt_nonneg X in
+            let pp = sqrt-mul-sqrt_of_nonneg X (lin (mm & square M) (reify atom) unfold follows in tt) in
+            let mp = ≤_of_squares ℝ_algebra M p p0 (lin (mm & of_≡ pp) (reify atom) unfold follows in tt) in
+            let pa = ≤_of_squares ℝ_algebra p A (lin (ha.0) (reify atom) unfold follows in tt)
+              (lin (rat_mono _ _ small & of_≡ pp & of_≡ (rat-mul a a)) (reify atom) unfold follows in tt) in
+            done q p 𝟘 true i k l ha hj pos hb hc (≤_trans _ _ _ bm mp) (≤_trans _ _ _ cm mp) pa
+              (to_≡ (lin (of_≡ eq & of_≡ pp) (reify atom) unfold follows in tt)) (inl refl) (inr branch)
+              (λ bad. absurd (false≢true (sym bad)), λ _. (p0, pp))
+              ramps.0 ramps.1 (lin (tt) (reify atom) unfold follows in tt) (zero k z)
+          | inr (big, ramps, hold) ↦
+            let ge : A * A ≤ X = total _ _ (λ back. big (rat_reflects _ _ (lin (back & of_≡ (rat-mul a a)) (reify atom) unfold follows in tt))) in
+            let (h, end, size, rounded_h) = plateau d (rat b) (rat c) a j q k ha hj hb hc bound pos eq ge hold in
+            done a A h false i k l ha hj pos hb hc (≤_trans _ _ _ bm cap) (≤_trans _ _ _ cm cap)
+              (≤_refl A) end (inr refl) (inr branch) (linear a) ramps.0 ramps.1 size rounded_h
+        ]
+    ]
+
+rat_neg : (q : ℚ) → neg (rat {R = ℝ} q) ≡ rat (R.neg q)
+rat_neg q =
+    ring (reify atom) (unfold alike in tt)
+    ∙ sym (rat-sub R.𝟘 q) ∙ ap rat (QR.ring (reify QR.atom) unfold QR.alike in tt)
+
+-- After reflection the larger endpoint is the negative of the old smaller one.
+swap : (b c m n : ℝ) → Larger b c m → Larger (neg b) (neg c) n
+    → m * m + n * n ≡ b * b + c * c
+swap b c m n (bm, cm, side) (bn, cn, other) =
+    let sum : m - n ≡ b + c = elim side [
+      | inl e ↦ elim other [
+          | inl f ↦ to_≡ (lin (cm & cn & of_≡ e & of_≡ f) (reify atom) unfold follows in tt)
+          | inr f ↦ to_≡ (lin (of_≡ e & of_≡ f) (reify atom) unfold follows in tt)
+        ]
+      | inr e ↦ elim other [
+          | inl f ↦ to_≡ (lin (of_≡ e & of_≡ f) (reify atom) unfold follows in tt)
+          | inr f ↦ to_≡ (lin (bm & bn & of_≡ e & of_≡ f) (reify atom) unfold follows in tt)
+        ]
+    ] in
+    elim side [
+      | inl e ↦ to_≡ (lin (multiple (m + b) (of_≡ e) & multiple (n - c) (of_≡ sum) & multiple (n - c) (of_≡ e)) (reify atom) unfold follows in tt)
+      | inr e ↦ to_≡ (lin (multiple (m + c) (of_≡ e) & multiple (n - b) (of_≡ sum) & multiple (n - b) (of_≡ e)) (reify atom) unfold follows in tt)
+    ]
+
+abbrev Half : ℚ → ℚ → ℚ
+Half b c = (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+
+abbrev Chosen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → Bool → Type 0
+Chosen b c a j m w i k l down =
+    let q = Half b c ⊞ w in
+    let x = R.neg b in
+    let y = R.neg c in
+    ((down ≡ false) × R.◌≤◌ (m ⊠ m) q × Picked b c a j m q (i, k, l))
+    ⊎ ((down ≡ true) × R.◌<◌ q (m ⊠ m) × ((n : ℚ) × Max x y n × Picked x y a j n (Half b c ⊟ w) (i, k, l)))
+
+pub answer : (dd b c a j : ℕ) (p : Profile) (m : ℚ) → Inputs dd b c a j
+    → Max (value b) (value c) m
+    → Chosen (value b) (value c) (value a) (value j) m (value j ⊠ value dd) p.0 p.1 p.2 p.3
+    → Safe dd b c a j p × Fastest dd b c a j p
+answer dd b c a j (i, k, l, down) m input mx choice =
+    let d = F dd in
+    let B = F b in
+    let C = F c in
+    let A = F a in
+    let J = F j in
+    let M = rat {R = ℝ} m in
+    let w = value j ⊠ value dd in
+    let half = Half (value b) (value c) in
+    let q = half ⊞ w in
+    let ha : Limit A = (rat_mono _ _ input.0.0, rat_mono _ _ input.0.1) in
+    let hj : Limit J = (rat_mono _ _ input.1.0, rat_mono _ _ input.1.1) in
+    let hb : bounded A B = (rw (rat_neg (value a)) (rat_mono _ _ input.2.0), rat_mono _ _ input.2.1) in
+    let hc : bounded A C = (rw (rat_neg (value a)) (rat_mono _ _ input.3.0), rat_mono _ _ input.3.1) in
+    let upper = larger _ _ _ mx in
+    let eqw : rat w ≡ J * d = rat-mul _ _ in
+    let eqh : rat half ≡ ½ * (B * B + C * C) =
+      simp (rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
+    let eq : rat q ≡ Q d B C J =
+      to_≡ (lin (of_≡ (rat-add half w) & of_≡ eqw & of_≡ eqh) (reify atom) unfold follows in tt) in
+    elim choice [
+      | inl (up, ge, picked) ↦
+        let bound : d ≤ rat (10000 // 1) =
+          lin (rat_mono _ _ input.4.1) (reify atom) unfold follows in tt in
+        let (safe, opt) = solve d (value b) (value c) (value a) (value j) m q i k l
+          ha hj hb hc bound upper (lin (rat_mono _ _ ge & of_≡ (rat-mul m m)) (reify atom) unfold follows in tt) eq picked in
+        rw up ((safe.0, safe.1, safe.2, input.5, safe.3), opt)
+      | inr (rev, lt, (n, mn, picked)) ↦
+        let x = R.neg (value b) in
+        let y = R.neg (value c) in
+        let N = rat {R = ℝ} n in
+        let g = rat_neg (value b) in
+        let h = rat_neg (value c) in
+        let lower = larger _ _ _ mn in
+        let sum = swap B C M N upper (rw (g, h) lower) in
+        let back : rat {R = ℝ} q ≤ M * M =
+          total _ _ (λ bad. lt (rat_reflects _ _ (lin (bad & of_≡ (rat-mul m m)) (reify atom) unfold follows in tt))) in
+        let mm : N * N ≤ rat (half ⊟ w) =
+          lin (back & of_≡ sum & of_≡ eq & of_≡ eqh & of_≡ eqw & of_≡ (rat-sub half w)) (reify atom) unfold follows in tt in
+        let bound : neg d ≤ rat (10000 // 1) =
+          lin (rat_mono _ _ input.4.0 & of_≡ (rat_neg (10000 // 1))) (reify atom) unfold follows in tt in
+        let e : rat (half ⊟ w) ≡ Q (neg d) (rat x) (rat y) J =
+          rw (← g, ← h) (to_≡ (lin (of_≡ eqh & of_≡ eqw & of_≡ (rat-sub half w)) (reify atom) unfold follows in tt)) in
+        let (safe, (best, opt, acc)) = solve (neg d) x y (value a) (value j) n (half ⊟ w) i k l ha hj
+          (lin (hb.1 & of_≡ g) (reify atom) unfold follows in tt, lin (hb.0 & of_≡ g) (reify atom) unfold follows in tt) (lin (hc.1 & of_≡ h) (reify atom) unfold follows in tt, lin (hc.0 & of_≡ h) (reify atom) unfold follows in tt)
+          bound lower mm e picked in
+        rw rev ((safe.0, safe.1, safe.2, input.5, rw (g, h) safe.3),
+          (best, (reflect _ _ _ _ _ _ _ _ best
+            (ring (reify atom) (unfold alike in tt))
+            (to_≡ (lin (of_≡ g) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ h) (reify atom) unfold follows in tt)) opt.0,
+            λ t path. opt.1 t (reflect _ _ _ _ _ _ _ _ t refl (sym g) (sym h) path)), acc))
+    ]
