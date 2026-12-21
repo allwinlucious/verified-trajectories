@@ -78,15 +78,37 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `Some` satisfies items 1–4. This margin permits rounding in the capacity and velocity
    change at the feasibility boundary.
 
-Phase 2, proved later:
+Phase 2 is proved in AnTT by the `optimal` clause of `fastest`. Its contract
+[`specs.Optimal`](../rattle/scurve/specs/Lib.antt) uses the same real minimum for both guarantees.
 
 6. **Real optimality and feasibility:** `Jerk1D.fastest_isLeast` proves that the `T*`
    above is attained and is least among all real motions. Reflect the acceleration for
    negative velocity changes. `Jerk1D.exists_changes_iff` proves feasibility exactly for
-   `t_f ≥ T*`, equivalently `Δv ≤ C`.
+   `t_f ≥ T*`, equivalently `Δv ≤ C` for nonnegative durations. In AnTT,
+   `Motion.triangle-least` and `Motion.trapezoid-least` prove `Motion.IsLeast`, which includes
+   attainment, the lower bound on every motion and a witness for each longer duration.
 7. **Float optimality:** `fastest` satisfies `|t - T*| ≤ 8·2⁻⁵² T* + η`, where
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
-   exact requested time and the feasibility rule above.
+   exact requested time and the feasibility rule above. `Optimal.optimal` proves
+   `Motion.Accurate` even if the rounded branch test chooses the other regime.
+   `Fastest.motion-fastest-returns-clause-optimal` and
+   `Fastest.motion-fastest-returns-then-v0-vf-clause-optimal` apply it to the returned time.
+
+### Real motions in AnTT
+
+[`Motion.Changes`](../rattle/scurve/specs/Motion.antt) uses an acceleration `f` and a velocity
+`v` on the Dedekind reals. It keeps Lean's acceleration limits, Lipschitz bound and zero
+endpoint accelerations. To express the integral using inequalities, `Motion.Step` requires
+that for every subinterval `[x,y]` and real `w,m,b`, if `w f(s) ≤ m s + b` throughout it, then
+`w (v(y) − v(x)) ≤ (y − x) (m (x + y)/2 + b)`. Negative weights cover lower bounds.
+
+Every Lean motion supplies such a path. The jerk bound makes its acceleration continuous,
+so take `v(s) = ∫₀ˢ f` on the interval and integrate the affine bound. This argument explains
+the correspondence between the two libraries. The AnTT proof itself allows every path
+satisfying the inequalities, without assuming piecewise constant jerk. It constructs
+witnesses with three constant-jerk phases and quadratic velocity on each phase.
+Both models use the magnitude of the change. Reflecting acceleration and velocity
+increments covers decreasing velocities.
 
 For example, over the reals, for nonzero `Δv` and a feasible `t_f`, one answer has `|k| = j_max` and the ramp time
 that is the smaller root of `j_max r² - j_max t_f r + Δv = 0`. Any profile that meets items 1–5 is allowed; a lower
@@ -118,7 +140,7 @@ Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak accele
 `1e-13`, within its documented tolerance of `1e-12`.
 
 The Ruckig harness parses the same case lines and reports its fastest result.
-`tests/check_profiles.py scurve CASES RESULTS` strictly checks the binary's rows, recomputes
+`tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows, recomputes
 the end values, and checks the real limits, duration, direction, endpoint, feasibility and optimum
 with rational arithmetic. `tests/cases_duration.py jerk --profiles` includes signed range
 corners, adjacent floats at regime and feasibility boundaries, and subnormal velocity changes.

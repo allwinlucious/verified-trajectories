@@ -1,0 +1,232 @@
+from Rattle.scurve.specs.Motion use Changes, IsLeast, Segment, Step
+from RattleFloats.Proofs.Real use total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use max, neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Solver.Order use mul_cancel, ≤_cases, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Bound the first and last intervals by jerk and the middle by the acceleration limit.
+area : (d a j t r : ℝ) → Changes d a j t → 𝟘 ≤ r → r + r ≤ t
+    → d ≤ j * r * r + a * (t - r - r)
+area d a j t r (f, v, t0, start, finish, end, path) r0 fits =
+    let mid : r ≤ t - r = lin fits (reify atom) unfold follows in tt in
+    let rt : t - r ≤ t = lin r0 (reify atom) unfold follows in tt in
+    let h = path 𝟘 r (≤_refl 𝟘) r0 (≤_trans _ _ _ mid rt) in
+    let up = h.4 𝟙 j 𝟘 λ s s0 sr.
+      let front = path 𝟘 s (≤_refl 𝟘) s0 (lin (sr & fits & r0) (reify atom) unfold follows in tt) in
+      lin (front.3 & of_≡ start) (reify atom) unfold follows in tt in
+    let hold = (path r (t - r) r0 mid rt).4 𝟙 𝟘 a λ s rs sr.
+      let p = path s s (≤_trans _ _ _ r0 rs) (≤_refl s) (≤_trans _ _ _ sr rt) in
+      lin p.1 (reify atom) unfold follows in tt in
+    let down = (path (t - r) t (≤_trans _ _ _ r0 mid) rt (≤_refl t)).4 𝟙 (neg j) (j * t) λ s rs st.
+      let back = path s t (lin (rs & mid & r0) (reify atom) unfold follows in tt) st (≤_refl t) in
+      lin (back.2 & of_≡ finish) (reify atom) unfold follows in tt in
+    lin (up & hold & down & of_≡ end) (reify atom) unfold follows in tt
+
+least : (d a j t r : ℝ) → 𝟘 < a → 𝟘 < j → 𝟘 ≤ r → r + r ≤ t
+    → d ≡ j * r * (t - r) → (r + r ≡ t) ⊎ (j * r ≡ a)
+    → (u : ℝ) → Changes d a j u → t ≤ u
+least d a j t r ha hj r0 fits end full u path =
+    let j0 = total _ _ hj in
+    let half = ½ * u in
+    let h0 : 𝟘 ≤ half = lin path.2 (reify atom) unfold follows in tt in
+    let cap = area d a j u half path h0 (lin h0 (reify atom) unfold follows in tt) in
+    let sq = mul_cancel ℝ_algebra (r * r) (half * half) j hj
+      (lin (cap & of_≡ end & j0 ✕ r0 ✕ fits) (reify atom) unfold follows in tt) in
+    let order = ≤_of_squares ℝ_algebra r half h0 sq in
+    elim full [
+      | inl triangle ↦ lin (order & of_≡ triangle) (reify atom) unfold follows in tt
+      | inr peak ↦
+        let bound = area d a j u r path r0 (lin order (reify atom) unfold follows in tt) in
+        mul_cancel ℝ_algebra t u a ha
+          (lin (bound & of_≡ end & multiple (t - r - r) (of_≡ peak)) (reify atom) unfold follows in tt)
+    ]
+
+mod _ (a j : ℝ) (f v : ℝ → ℝ) where
+  split : (x y c : ℝ) → (c ≤ x → Step a j f v x y) → (y ≤ c → Step a j f v x y)
+      → (x ≤ c → c ≤ y → Step a j f v x y) → Step a j f v x y
+  split x y c right left across =
+      let cases : (p q : ℝ) → (Step a j f v x y → p ≤ q) → p ≤ q =
+        λ p q pick. ≤_cases ℝ_algebra c x (λ h. pick (right h)) λ xc.
+          ≤_cases ℝ_algebra y c (λ h. pick (left h)) λ cy. pick (across xc cy) in
+      (cases _ _ (λ s. s.0), cases _ _ (λ s. s.1), cases _ _ (λ s. s.2), cases _ _ (λ s. s.3),
+        λ w m b h. cases _ _ (λ s. s.4 w m b h))
+
+  join : (l c h : ℝ) → Segment a j f v l c → Segment a j f v c h → Segment a j f v l h
+  join l c h first last x y lx xy yh =
+      split x y c (λ cx. last x y cx xy yh) (λ yc. first x y lx xy yc) λ xc cy.
+        let u = first x c lx xc (≤_refl c) in
+        let z = last c y (≤_refl c) cy yh in
+        (u.0, u.1, lin (u.2 & z.2) (reify atom) unfold follows in tt,
+          lin (u.3 & z.3) (reify atom) unfold follows in tt,
+          λ w m b above.
+            let p = u.4 w m b λ s xs sc. above s xs (≤_trans _ _ _ sc cy) in
+            let q = z.4 w m b λ s cs sy. above s (≤_trans _ _ _ xc cs) sy in
+            lin (p & q) (reify atom) unfold follows in tt)
+
+  -- A constant-jerk phase, with the exact quadratic primitive.
+  phase : (l h k p q : ℝ) → neg j ≤ k → k ≤ j
+      → ((s : ℝ) → l ≤ s → s ≤ h → (neg a ≤ k * s + p) × (k * s + p ≤ a))
+      → ((s : ℝ) → l ≤ s → s ≤ h → (f s ≡ k * s + p) × (v s ≡ ½ * k * s * s + p * s + q))
+      → Segment a j f v l h
+  phase l h k p q lower upper bound eq x y lx xy yh =
+      let start = eq x lx (≤_trans _ _ _ xy yh) in
+      let finish = eq y (≤_trans _ _ _ lx xy) yh in
+      let limits = bound x lx (≤_trans _ _ _ xy yh) in
+      let inc : v y - v x ≡ ½ * (f x + f y) * (y - x) =
+        to_≡ (lin (of_≡ start.1 & of_≡ finish.1 & multiple (y - x) (of_≡ start.0)
+          & multiple (y - x) (of_≡ finish.0)) (reify atom) unfold follows in tt) in
+      (lin (limits.0 & of_≡ start.0) (reify atom) unfold follows in tt,
+        lin (limits.1 & of_≡ start.0) (reify atom) unfold follows in tt,
+        lin (lower ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        lin (upper ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        λ w m b above.
+          let u = above x (≤_refl x) xy in
+          let z = above y xy (≤_refl y) in
+          lin (u ✕ xy & z ✕ xy & multiple w (of_≡ inc)) (reify atom) unfold follows in tt)
+
+-- ---- The profile: phases r, t - 2r, r of jerk j, 0, -j, as a sum of ramps.
+
+acc : ℝ → ℝ → ℝ → ℝ → ℝ
+acc j r t s = j * (max s 𝟘 - max (s - r) 𝟘 - max (s - (t - r)) 𝟘 + max (s - t) 𝟘)
+
+vel : ℝ → ℝ → ℝ → ℝ → ℝ
+vel j r t s =
+    ½ * j * (max s 𝟘 * max s 𝟘 - max (s - r) 𝟘 * max (s - r) 𝟘
+      - max (s - (t - r)) 𝟘 * max (s - (t - r)) 𝟘 + max (s - t) 𝟘 * max (s - t) 𝟘)
+
+acc-at : (j r t s A B C E : ℝ) → max s 𝟘 ≡ A → max (s - r) 𝟘 ≡ B → max (s - (t - r)) 𝟘 ≡ C
+    → max (s - t) 𝟘 ≡ E
+    → (acc j r t s ≡ j * (A - B - C + E)) × (vel j r t s ≡ ½ * j * (A * A - B * B - C * C + E * E))
+unfolding acc vel
+acc-at j r t s A B C E a b c e = rw (a, b, c, e) (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+on : (x : ℝ) → 𝟘 ≤ x → max x 𝟘 ≡ x
+on x h = max-eq_left ℝ x 𝟘 h
+
+off : (x : ℝ) → x ≤ 𝟘 → max x 𝟘 ≡ 𝟘
+off x h = max-eq_right ℝ x 𝟘 h
+
+pub profile : (d a j t r : ℝ) → 𝟘 ≤ j → 𝟘 ≤ r → r + r ≤ t → j * r ≤ a → d ≡ j * r * (t - r)
+    → Changes d a j t
+profile d a j t r j0 r0 fits peak end =
+    let f = acc j r t in
+    let v = vel j r t in
+    let a0 : 𝟘 ≤ a = lin (peak & j0 ✕ r0) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ t = lin (r0 & fits) (reify atom) unfold follows in tt in
+    let first : (s : ℝ) → 𝟘 ≤ s → s ≤ r
+        → (f s ≡ j * s + 𝟘) × (v s ≡ ½ * j * s * s + 𝟘 * s + 𝟘) = λ s lo hi.
+      let e = acc-at j r t s s 𝟘 𝟘 𝟘 (on s lo) (off _ (lin hi (reify atom) unfold follows in tt))
+        (off _ (lin (hi & fits) (reify atom) unfold follows in tt))
+        (off _ (lin (hi & fits & r0) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt)) in
+    let middle : (s : ℝ) → r ≤ s → s ≤ t - r
+        → (f s ≡ 𝟘 * s + j * r) × (v s ≡ ½ * 𝟘 * s * s + j * r * s + neg (½ * j * r * r)) = λ s lo hi.
+      let e = acc-at j r t s s (s - r) 𝟘 𝟘 (on s (lin (lo & r0) (reify atom) unfold follows in tt))
+        (on _ (lin lo (reify atom) unfold follows in tt))
+        (off _ (lin hi (reify atom) unfold follows in tt))
+        (off _ (lin (hi & r0) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt)) in
+    let last : (s : ℝ) → t - r ≤ s → s ≤ t
+        → (f s ≡ neg j * s + j * t)
+          × (v s ≡ ½ * neg j * s * s + j * t * s + neg (½ * j * (r * r + (t - r) * (t - r)))) = λ s lo hi.
+      let e = acc-at j r t s s (s - r) (s - (t - r)) 𝟘
+        (on s (lin (lo & fits & r0) (reify atom) unfold follows in tt))
+        (on _ (lin (lo & fits) (reify atom) unfold follows in tt))
+        (on _ (lin lo (reify atom) unfold follows in tt))
+        (off _ (lin hi (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt)) in
+    let up = phase a j f v 𝟘 r j 𝟘 𝟘 (lin j0 (reify atom) unfold follows in tt) (≤_refl j)
+      (λ s lo hi. (lin (a0 & j0 ✕ lo) (reify atom) unfold follows in tt,
+        lin (peak & j0 ✕ hi) (reify atom) unfold follows in tt))
+      first in
+    let hold = phase a j f v r (t - r) 𝟘 (j * r) (neg (½ * j * r * r))
+      (lin j0 (reify atom) unfold follows in tt) (lin j0 (reify atom) unfold follows in tt)
+      (λ s _ _. (lin (a0 & j0 ✕ r0) (reify atom) unfold follows in tt, lin peak (reify atom) unfold follows in tt))
+      middle in
+    let down = phase a j f v (t - r) t (neg j) (j * t) (neg (½ * j * (r * r + (t - r) * (t - r))))
+      (≤_refl (neg j)) (lin j0 (reify atom) unfold follows in tt)
+      (λ s lo hi. (lin (a0 & j0 ✕ hi) (reify atom) unfold follows in tt,
+        lin (peak & j0 ✕ lo) (reify atom) unfold follows in tt))
+      last in
+    let mid : r ≤ t - r = lin fits (reify atom) unfold follows in tt in
+    let s0 = first 𝟘 (≤_refl 𝟘) r0 in
+    let s1 = last t (lin r0 (reify atom) unfold follows in tt) (≤_refl t) in
+    (f, v, t0,
+      to_≡ (lin (of_≡ s0.0) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ s1.0) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ s1.1 & of_≡ s0.1 & of_≡ end) (reify atom) unfold follows in tt),
+      join a j f v 𝟘 r t up (join a j f v r (t - r) t hold down))
+
+-- ---- Every duration from the least on: the smaller root of j r² - j t r + d = 0, with q j = d.
+pub longer : (d a j y q t : ℝ) → 𝟘 < j → 𝟘 ≤ d → y * j ≡ a → q * j ≡ d → 𝟘 ≤ t
+    → q + q + q + q ≤ t * t → (y + y ≤ t → d + a * y ≤ a * t)
+    → Changes d a j t
+longer d a j y q t hj d0 ey eq t0 wide cruise =
+    let j0 = total _ _ hj in
+    let q0 : 𝟘 ≤ q = mul_cancel ℝ_algebra 𝟘 q j hj (lin (d0 & of_≡ eq) (reify atom) unfold follows in tt) in
+    let m = t * t - (q + q + q + q) in
+    let m0 : 𝟘 ≤ m = lin wide (reify atom) unfold follows in tt in
+    let s = sqrt m in
+    let ss : s * s ≡ m = sqrt-mul-sqrt_of_nonneg m m0 in
+    let s0 : 𝟘 ≤ s = sqrt_nonneg m in
+    let st : s ≤ t = ≤_of_squares ℝ_algebra s t t0 (lin (of_≡ ss & q0) (reify atom) unfold follows in tt) in
+    let r = ½ * (t - s) in
+    let r0 : 𝟘 ≤ r = lin st (reify atom) unfold follows in tt in
+    let fits : r + r ≤ t = lin s0 (reify atom) unfold follows in tt in
+    let reach : t - (y + y) ≤ s = ≤_cases ℝ_algebra (t - (y + y)) 𝟘
+      (λ below. lin (below & s0) (reify atom) unfold follows in tt)
+      λ above.
+        let far = cruise (lin above (reify atom) unfold follows in tt) in
+        let qb : q ≤ t * y - y * y = mul_cancel ℝ_algebra q (t * y - y * y) j hj
+          (lin (far & of_≡ eq & multiple t (of_≡ ey) & multiple y (of_≡ ey)) (reify atom) unfold follows in tt) in
+        ≤_of_squares ℝ_algebra (t - (y + y)) s s0 (lin (qb & of_≡ ss) (reify atom) unfold follows in tt) in
+    let peak : j * r ≤ a = lin (j0 ✕ reach & of_≡ ey) (reify atom) unfold follows in tt in
+    let end : d ≡ j * r * (t - r) =
+      to_≡ (lin (of_≡ eq & multiple j (of_≡ ss)) (reify atom) unfold follows in tt) in
+    profile d a j t r j0 r0 fits peak end
+
+-- The triangle, d ≤ a y: T* = 2R with R² = q = d / j.
+pub triangle-least : (d a j y q R : ℝ) → 𝟘 < a → 𝟘 < j → 𝟘 ≤ d → y * j ≡ a → q * j ≡ d
+    → R * R ≡ q → 𝟘 ≤ R → d ≤ a * y → IsLeast d a j (R + R)
+triangle-least d a j y q R ha hj d0 ey eq rr R0 low =
+    let a0 = total _ _ ha in
+    let end : d ≡ j * R * ((R + R) - R) =
+      to_≡ (lin (of_≡ eq & multiple j (of_≡ rr)) (reify atom) unfold follows in tt) in
+    let from : (t : ℝ) → R + R ≤ t → Changes d a j t = λ t h.
+      longer d a j y q t hj d0 ey eq (lin (h & R0) (reify atom) unfold follows in tt)
+        (lin (h ✕ h & h ✕ R0 & of_≡ rr) (reify atom) unfold follows in tt)
+        (λ cruise. lin (a0 ✕ cruise & low) (reify atom) unfold follows in tt) in
+    (from (R + R) (≤_refl (R + R)),
+      least d a j (R + R) R ha hj R0 (≤_refl (R + R)) end (inl (to_≡ (lin tt (reify atom) unfold follows in tt))),
+      from)
+
+-- The trapezoid, a y < d: T* = x + y with x a = d.
+pub trapezoid-least : (d a j y x : ℝ) → 𝟘 < a → 𝟘 < j → y * j ≡ a → x * a ≡ d → a * y ≤ d
+    → IsLeast d a j (x + y)
+trapezoid-least d a j y x ha hj ey ex high =
+    let a0 = total _ _ ha in
+    let j0 = total _ _ hj in
+    let y0 : 𝟘 ≤ y = mul_cancel ℝ_algebra 𝟘 y j hj (lin (a0 & of_≡ ey) (reify atom) unfold follows in tt) in
+    let yx : y ≤ x = mul_cancel ℝ_algebra y x a ha (lin (high & of_≡ ex) (reify atom) unfold follows in tt) in
+    let d0 : 𝟘 ≤ d = lin (a0 ✕ y0 & high) (reify atom) unfold follows in tt in
+    let end : d ≡ j * y * ((x + y) - y) =
+      to_≡ (lin (of_≡ ex & multiple x (of_≡ ey)) (reify atom) unfold follows in tt) in
+    let from : (t : ℝ) → x + y ≤ t → Changes d a j t = λ t h.
+      longer d a j y (x * y) t hj d0 ey
+        (to_≡ (lin (of_≡ ex & multiple x (of_≡ ey)) (reify atom) unfold follows in tt))
+        (lin (h & y0 & yx) (reify atom) unfold follows in tt)
+        (lin (h ✕ h & h ✕ y0 & h ✕ yx & square (x - y) & y0 ✕ yx) (reify atom) unfold follows in tt)
+        (λ _. lin (a0 ✕ h & of_≡ ex) (reify atom) unfold follows in tt) in
+    (from (x + y) (≤_refl (x + y)),
+      least d a j (x + y) y ha hj y0 (lin yx (reify atom) unfold follows in tt) end
+        (inr (to_≡ (lin (of_≡ ey) (reify atom) unfold follows in tt))),
+      from)

@@ -1,4 +1,4 @@
-"""Strictly check a profile binary: check_profiles.py PROGRAM CASES RESULTS.
+"""Strictly check a profile binary: check_profiles.py PROGRAM CASES RESULTS [--strict].
 
 Parse binary64 tokens first. Use exact fractions for the profile and for comparing
 its time with the algebraic optimum. Recompute the CLI diagnostics in binary64.
@@ -242,7 +242,8 @@ def main():
     parser.add_argument("program", choices=KINDS)
     parser.add_argument("cases")
     parser.add_argument("results")
-    parser.add_argument("--strict", action="store_true", help="fail on any violation (always enabled)")
+    parser.add_argument("--strict", action="store_true",
+                        help="Accepted for consistency with other checkers. Profile checks are always strict.")
     args = parser.parse_args()
     try:
         count = check(args.program, args.cases, args.results)

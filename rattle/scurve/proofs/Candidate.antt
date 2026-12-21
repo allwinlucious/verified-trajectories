@@ -9,27 +9,29 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
 from RattleFloats.Proofs.Compare use le_iff
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleFloats.Proofs.Exact use val_units, zero_or_step
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, square, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, step, val
 from RattleIeee.Bits use of_bits
-from RattleSep.Proofs.Ieee.Numbers use and_l, and_r
+from RattleSep.Proofs.Ieee.Numbers use and_i, and_l, and_r
 from RattleTriples.Tests use T
-from Rattle.scurve.specs use Amount, Limit, Sized
+from Rattle.scurve.specs use Amount, Fast, Limit, Positive, Sized, peak_tol
 from Rattle.scurve.crate.proofs.Arith use
-    Near, Size, size_of, abs-bounds, abs-limit, abs-pos, add_hv, big, cancel, div_hv, eps, finite-not-nan, finite_number,
-    mul_hv, near, positive-nonzero, quotient-nonneg, quotient-upper, sqrt_near, u
-from Rattle.scurve.crate.proofs.Kin use Lim, lim, ratio
+    Size, size_of, abs-bounds, abs-limit, abs-pos, add_hv, cancel, close_pos, div_hv, eps, finite-not-nan, finite_number,
+    mul_hv, positive-nonzero, prod-ge, prod-le, quotient-nonneg, quotient-upper, sqrt_near, u
+from Rattle.scurve.crate.proofs.Kin use Lim, lim, not-true, ratio, thi-val
+use Rattle.scurve.crate.proofs.Roots as Roots
+from Rattle.scurve.crate.proofs.Trapezoid use Choice, trapezoid
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use ≤_of_squares
 from std.Bool use Bool, true, ◌&&◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
-pub sized : (x : Float) (M : ℚ) → Size x M → M ≤ nat 100000000000000 → Sized x
+sized : (x : Float) (M : ℚ) → Size x M → M ≤ nat 100000000000000 → Sized x
 sized x M h b = (h.0, lin (h.1 & b) (reify atom) unfold follows in tt)
-
-pub size-hv : (x : Float) (M : ℚ) → Size x M → abs (val x) ≤ M
-size-hv x M h = h.1
 
 lit-val : val (of_bits binary64 4547007122018943789) ≡ 7378697629483821 // (2 ^ 66)
 unfolding val computes
@@ -191,32 +193,106 @@ motion-candidate-not_nan_mul-r known =
     let A = known.args in
     finite_number _ (halved _ (trap-t A.dv A.a_max A.j_max _ _ known.requires known.ramp.is known.t.is)).0
 
-ramp-size : (dv a j ramp : Float) → Inputs dv a j → ramp ≡ F.div binary64 a j → Size ramp (nat 3000000000000)
-ramp-size dv a j ramp h e =
-    let B = base dv a j h in
-    subst (λ z. Size z (nat 3000000000000)) (sym e) (B.ramp.0, lin B.ramp.1 (reify atom) unfold follows in tt)
+-- The two rounded operations in the branch threshold cost at most 3ε.
+abbrev Edge : Float → Float → Float → Type 0
+Edge a j e =
+    let b = val a * (val a / val j) in
+    IsFinite e × ((𝟙 - nat 3 * eps) * b ≤ val e) × (val e ≤ (𝟙 + nat 3 * eps) * b)
+
+edge : (a j : Float) → Lim a → Lim j → Edge a j (F.mul binary64 a (F.div binary64 a j))
+edge a j ha hj =
+    let y = val a / val j in
+    let Y = F.div binary64 a j in
+    let q = ratio a j ha hj in
+    let cy = close_pos Y y (lin q.2 (reify atom) unfold follows in tt)
+      (div_hv a j ha.0 hj.0 (positive-nonzero _ q.1)
+        (abs-limit _ _ (lin q.2 (reify atom) unfold follows in tt) (lin q.3 (reify atom) unfold follows in tt))) in
+    let a0 : 𝟘 ≤ val a = lin ha.1 (reify atom) unfold follows in tt in
+    let y0 : 𝟘 ≤ y = lin q.2 (reify atom) unfold follows in tt in
+    let low = prod-ge (val a) (val Y) _ (1 // 10000000000000)
+      (lin tt (reify atom) unfold follows in tt) ha.1
+      (lin tt (reify atom) unfold follows in tt) (lin (cy.2 & q.2) (reify atom) unfold follows in tt) in
+    let high = prod-le (val a) (val Y) _ (nat 3000000000000) a0 ha.2 cy.3
+      (lin (cy.1 & q.3) (reify atom) unfold follows in tt) in
+    let c = close_pos _ _ (lin low (reify atom) unfold follows in tt)
+      (mul_hv a Y ha.0 cy.0 (abs-limit _ _ (lin low (reify atom) unfold follows in tt)
+        (lin high.1 (reify atom) unfold follows in tt))) in
+    (c.0, lin (c.2 & cy.2 ✕ a0 & a0 ✕ y0) (reify atom) unfold follows in tt,
+      lin (c.1 & cy.1 ✕ a0 & a0 ✕ y0) (reify atom) unfold follows in tt)
+
+abbrev Result : Float → Float → Float → Float × Float → Type 0
+Result dv a j p = Sized p.0 × Sized p.1 × (Positive dv → Fast dv a j p)
+
+triangle-fast : (dv a j : Float) → Amount dv → Lim a → Lim j → T (F.fits binary64 dv)
+    → val dv ≤ (𝟙 + nat 3 * eps) * (val a * (val a / val j))
+    → (r : Float) → r ≡ F.div binary64 (F.sqrt binary64 dv) (F.sqrt binary64 j)
+    → Size (F.add binary64 r r) (nat 3000000) → Positive dv → Fast dv a j (F.add binary64 r r, r)
+triangle-fast dv a j hd ha hj fit low r er st pos =
+    let unit : u ≤ step binary64 0 = unfold computes in tt in
+    let lo : u ≤ val dv = elim (zero_or_step binary64 0 _ (val_units binary64 dv fit hd.0)) [
+      | inl z ↦ absurd (positive-nonzero _ pos z)
+      | inr h ↦ lin (h & unit & abs-pos _ hd.1) (reify atom) unfold follows in tt
+    ] in
+    let tri = subst (Roots.Triangle dv j) (sym er) (Roots.triangle dv j hd hj lo) in
+    let q = ratio a j ha hj in
+    let peak = ≤_of_squares ℚ_algebra (val j * val r) ((𝟙 + peak_tol) * val a)
+      (lin ha.1 (reify atom) unfold follows in tt)
+      (lin (tri.2 ✕ q.1 & low ✕ q.1 & multiple (val a) q.0 & square (val a)) (reify atom) unfold follows in tt) in
+    let end = multiple (val j * val r) tri.3 in
+    ((tri.0, lin tri.3 (reify atom) unfold follows in tt,
+       lin ((abs-bounds (val (F.add binary64 r r))).0 & st.1 & thi-val) (reify atom) unfold follows in tt,
+       peak, abs-limit _ _ (lin (tri.1 & hd.2 & end) (reify atom) unfold follows in tt)
+         (lin (tri.2 & hd.2 & end) (reify atom) unfold follows in tt)),
+      inl (tri.0, tri.3, tri.1, tri.2, low))
 
 pub motion-candidate-returns {𝓁} : motion-candidate-returns-goal {𝓁}
 motion-candidate-returns known =
     let A = known.args in
     let h = known.requires in
+    let a = A.a_max in
+    let j = A.j_max in
+    let ha = lim a h.1 in
+    let hj = lim j h.2 in
+    let e = known.edge.result in
+    let E = subst (Edge a j) (sym (known.edge.is ∙ ap (F.mul binary64 a) known.ramp.is)) (edge a j ha hj) in
     elim known.if-dv-sj.branch [
       | inl way ↦
         let sr = tri-r A.dv A.a_max A.j_max _ _ way.r.result h way.sqrt.ensures.value
           known.sqrt-sj.ensures.value way.if-dv-sj.is way.r.is in
-        subst (λ p. Sized p.0 × Sized p.1) (sym way.value-is)
-          (sized _ _ (double _ sr) (lin sr.1 (reify atom) unfold follows in tt),
-            sized _ _ sr (lin sr.1 (reify atom) unfold follows in tt))
+        let st = double _ sr in
+        let test = (le_iff A.dv e h.0.0 E.0).0 (and_l _ _ (T_of_true _ way.if-dv-sj.is)) in
+        let er = way.r.is ∙ ap (λ z. F.div binary64 z known.sqrt-sj.result) way.sqrt.ensures.value
+          ∙ ap (F.div binary64 (F.sqrt binary64 A.dv)) known.sqrt-sj.ensures.value in
+        subst (Result A.dv a j) (sym way.value-is)
+          (sized _ _ st (lin sr.1 (reify atom) unfold follows in tt),
+            sized _ _ sr (lin sr.1 (reify atom) unfold follows in tt),
+            triangle-fast A.dv a j h.0 ha hj known.ranges.dv.0
+              (lin (test & E.2) (reify atom) unfold follows in tt) _ er st)
       | inr way ↦
-        let st = trap-t A.dv A.a_max A.j_max _ _ h known.ramp.is way.t.is in
-        let s1 : Sized way.t.result = sized _ _ st (lin st.1 (reify atom) unfold follows in tt) in
-        let rsz : Size way.if-ramp-t.r (nat 3000000000000) =
+        let sj = Roots.sqrt-limit j hj in
+        let check = subst (λ z. T (F.le (of_bits binary64 4547007122018943789) z))
+          (sym known.sqrt-sj.ensures.value)
+          ((le_iff (of_bits binary64 4547007122018943789) (F.sqrt binary64 j) tt sj.0).1
+            (lin (lit-val & sj.1) (reify atom) unfold follows in tt)) in
+        let high : val e < val A.dv = λ le. not-true _ way.if-dv-sj.is
+          (and_i _ _ ((le_iff A.dv e h.0.0 E.0).1 le) check) in
+        let t = way.t.result in
+        let r = way.if-ramp-t.r in
+        let choice : Choice known.ramp.result t r =
           elim way.if-ramp-t.branch [
-            | inl way2 ↦ subst (λ z. Size z (nat 3000000000000)) (sym way2.r-is) (ramp-size A.dv A.a_max A.j_max _ h known.ramp.is)
-            | inr way2 ↦
-              let hs = halved _ st in
-              subst (λ z. Size z (nat 3000000000000)) (sym (way2.r-is ∙ way2.r.is)) (hs.0, lin hs.1 (reify atom) unfold follows in tt)
+            | inl way2 ↦ inl (way2.if-ramp-t.is, way2.r-is)
+            | inr way2 ↦ inr (way2.if-ramp-t.is, way2.r-is ∙ way2.r.is)
           ] in
-        subst (λ p. Sized p.0 × Sized p.1) (sym way.value-is)
-          (s1, sized _ _ rsz (lin rsz.1 (reify atom) unfold follows in tt))
+        let b : (𝟙 - nat 3 * eps) * (val a * (val a / val j)) ≤ val A.dv =
+          lin (high & E.1) (reify atom) unfold follows in tt in
+        let tr = trapezoid A.dv a j t r h.0 ha hj b
+          (way.t.is ∙ ap (F.add binary64 (F.div binary64 A.dv a)) known.ramp.is)
+          (subst (λ z. Choice z t r) known.ramp.is choice) in
+        let bounds = tr.2.0 & tr.2.1 & tr.2.2 & thi-val in
+        subst (Result A.dv a j) (sym way.value-is)
+          ((tr.0, abs-limit _ _ (lin bounds (reify atom) unfold follows in tt)
+            (lin bounds (reify atom) unfold follows in tt)),
+           (tr.1, abs-limit _ _ (lin bounds (reify atom) unfold follows in tt)
+            (lin bounds (reify atom) unfold follows in tt)),
+           λ _. (tr.2, inr (b, tr.3, tr.4)))
     ]

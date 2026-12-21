@@ -1,0 +1,125 @@
+-- Error bounds when the floating-point branch test picks the trapezoid.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good, add-fits, div-fits, twice_exact
+from RattleFloats.Proofs.Powers use mul_power_exact
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, least_normal, val
+from RattleIeee.Bits use of_bits
+from Rattle.scurve.specs use Accepts, Amount
+from Rattle.scurve.crate.proofs.Arith use
+    CloseP, abs-bounds, abs-limit, add_hv, cancel, close_pos, div_hv, eps, normal,
+    positive-nonzero, prod-ge, prod-le, quotient-lower, quotient-upper
+from Rattle.scurve.crate.proofs.Kin use Lim, ratio, test-le, test-not-le, thi-val
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+abbrev half : Float
+half = of_bits binary64 4602678819172646912
+
+half-val : val half ≡ 1 // 2
+unfolding val computes
+half-val = refl
+
+abbrev pub Choice : Float → Float → Float → Type 0
+Choice y t r =
+    ((F.le (F.add binary64 y y) t ≡ true) × (r ≡ y))
+    ⊎ ((F.le (F.add binary64 y y) t ≡ false) × (r ≡ F.mul binary64 t half))
+
+-- The two operations used to clip the ramp to half the total time are exact.
+clip : (y t r : Float) → Good y → Good t → Choice y t r
+    → 𝟘 ≤ val y → val y ≤ nat 3000000000000
+    → 1 // 10000000000000 ≤ val t → val t ≤ nat 3000000000000
+    → IsFinite r × (nat 2 * val r ≤ val t) × (val r ≤ val y)
+      × ((val r ≡ val y) ⊎ (nat 2 * val r ≡ val t))
+unfolding F.fits
+clip y t r gy gt choice y0 y1 t0 t1 =
+    let twice = twice_exact y gy (abs-limit _ _ (lin y0 (reify atom) unfold follows in tt)
+      (lin y1 (reify atom) unfold follows in tt)) in
+    elim choice [
+      | inl (test, e) ↦
+        let ok = test-le _ t twice.0.0 gt.0 test in
+        let same = ap val e in
+        (subst IsFinite (sym e) gy.0, lin (ok & twice.1 & same) (reify atom) unfold follows in tt,
+          lin same (reify atom) unfold follows in tt, inl same)
+      | inr (test, e) ↦
+        let lt = test-not-le _ t twice.0.0 gt.0 test in
+        let h = ap (λ z. val t * z) half-val in
+        let lo : least_normal binary64 ≤ normal = unfold computes in tt in
+        let b = abs-bounds (val t * val half) in
+        let halved = mul_power_exact t half 1 0 gt (tt, tt) half-val
+          (lin (lo & b.0 & h & t0) (reify atom) unfold follows in tt)
+          (abs-limit _ _ (lin (h & t0) (reify atom) unfold follows in tt)
+            (lin (h & t1) (reify atom) unfold follows in tt)) in
+        let same : nat 2 * val r ≡ val t =
+          lin (ap val e & halved.1 & h) (reify atom) unfold follows in tt in
+        (subst IsFinite (sym e) halved.0.0, lin same (reify atom) unfold follows in tt,
+          lin (lt & twice.1 & same) (reify atom) unfold follows in tt, inr same)
+    ]
+
+pub trapezoid : (dv a j t r : Float) → Amount dv → Lim a → Lim j
+    → (𝟙 - nat 3 * eps) * (val a * (val a / val j)) ≤ val dv
+    → t ≡ F.add binary64 (F.div binary64 dv a) (F.div binary64 a j)
+    → Choice (F.div binary64 a j) t r
+    → let x = val dv / val a + val a / val j in
+      IsFinite t × IsFinite r × Accepts dv a j t r
+      × ((𝟙 - nat 4 * eps) * x ≤ val t) × (val t ≤ (𝟙 + nat 4 * eps) * x)
+trapezoid dv a j t r hd ha hj branch et choice =
+    let x = val dv / val a in
+    let y = val a / val j in
+    let X = F.div binary64 dv a in
+    let Y = F.div binary64 a j in
+    let q = ratio a j ha hj in
+    let pa : 𝟘 < val a = lin ha.1 (reify atom) unfold follows in tt in
+    let xc = cancel (val dv) (val a) pa in
+    let x0 = quotient-lower _ _ _ ((𝟙 - nat 3 * eps) * y) xc pa
+      (lin branch (reify atom) unfold follows in tt) in
+    let x1 = quotient-upper _ _ _ (nat 5000000000) xc pa
+      (lin (hd.2 & ha.1) (reify atom) unfold follows in tt) in
+    let nx : normal ≤ x = lin (x0 & q.2) (reify atom) unfold follows in tt in
+    let cx = close_pos X x nx (div_hv dv a hd.0 ha.0 (positive-nonzero _ pa)
+      (abs-limit _ _ (lin nx (reify atom) unfold follows in tt) (lin x1 (reify atom) unfold follows in tt))) in
+    let cy = close_pos Y y (lin q.2 (reify atom) unfold follows in tt)
+      (div_hv a j ha.0 hj.0 (positive-nonzero _ q.1)
+        (abs-limit _ _ (lin q.2 (reify atom) unfold follows in tt) (lin q.3 (reify atom) unfold follows in tt))) in
+    let s0 : normal ≤ val X + val Y = lin (cx.3 & cy.2 & q.2) (reify atom) unfold follows in tt in
+    let s1 : val X + val Y ≤ nat 2100000000000 =
+      lin (cx.1 & x1 & cy.1 & q.3) (reify atom) unfold follows in tt in
+    let ct = close_pos _ _ s0 (add_hv X Y cx.0 cy.0
+      (abs-limit _ _ (lin s0 (reify atom) unfold follows in tt) (lin s1 (reify atom) unfold follows in tt))) in
+    let gt = subst Good (sym et) (ct.0, add-fits binary64 X Y) in
+    let t0 : (𝟙 - nat 4 * eps) * (x + y) ≤ val t =
+      lin (ap val et & ct.2 & cx.2 & cy.2 & nx & q.2) (reify atom) unfold follows in tt in
+    let t1 : val t ≤ (𝟙 + nat 4 * eps) * (x + y) =
+      lin (ap val et & ct.1 & cx.1 & cy.1 & nx & q.2) (reify atom) unfold follows in tt in
+    let hi : val t ≤ nat 3000000000000 = lin (t1 & x1 & q.3) (reify atom) unfold follows in tt in
+    let cr = clip Y t r (cy.0, div-fits binary64 a j) gt choice cy.3
+      (lin (cy.1 & q.3) (reify atom) unfold follows in tt)
+      (lin (t0 & nx & q.2) (reify atom) unfold follows in tt) hi in
+    -- Even if clipped, r approximates y since x ≥ (1 - 3ε)y on this branch.
+    let r0 : (𝟙 - nat 8 * eps) * y ≤ val r = elim cr.3 [
+      | inl same ↦ lin (same & cy.2 & q.2) (reify atom) unfold follows in tt
+      | inr half_t ↦ lin (half_t & t0 & x0 & q.2) (reify atom) unfold follows in tt
+    ] in
+    let r1 : val r ≤ (𝟙 + eps) * y = lin (cr.2 & cy.1) (reify atom) unfold follows in tt in
+    let p0 : (𝟙 - nat 8 * eps) * val a ≤ val j * val r =
+      lin (r0 ✕ q.1 & q.0) (reify atom) unfold follows in tt in
+    let p1 : val j * val r ≤ (𝟙 + eps) * val a =
+      lin (r1 ✕ q.1 & q.0) (reify atom) unfold follows in tt in
+    let d0 : (𝟙 - nat 20 * eps) * x ≤ val t - val r =
+      lin (t0 & r1 & x0 & q.2) (reify atom) unfold follows in tt in
+    let d1 : val t - val r ≤ (𝟙 + nat 20 * eps) * x =
+      lin (t1 & r0 & x0 & q.2) (reify atom) unfold follows in tt in
+    let low = prod-ge _ _ _ _ (lin ha.1 (reify atom) unfold follows in tt) p0
+      (lin nx (reify atom) unfold follows in tt) d0 in
+    let high = prod-le _ _ _ _ (lin (p0 & ha.1) (reify atom) unfold follows in tt) p1
+      (lin (d0 & nx) (reify atom) unfold follows in tt) d1 in
+    (gt.0, cr.0,
+      (lin (r0 & q.2) (reify atom) unfold follows in tt, cr.1,
+        lin (hi & thi-val) (reify atom) unfold follows in tt,
+        lin (p1 & ha.1) (reify atom) unfold follows in tt,
+        abs-limit _ _ (lin (low & xc & hd.2) (reify atom) unfold follows in tt)
+          (lin (high.1 & xc & hd.2) (reify atom) unfold follows in tt)),
+      t0, t1)
