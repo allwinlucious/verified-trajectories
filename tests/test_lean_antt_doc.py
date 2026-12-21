@@ -43,11 +43,9 @@ class LeanAnTTDoc(unittest.TestCase):
         guide = GUIDE.read_text()
         for crate, (module, *names) in CASES.items():
             with self.subTest(crate=crate):
-                # The README index is published separately from the guide.
-                if crate != "velocity_state" or module in section or crate in section:
-                    self.assertIn(f"[{crate}](docs/lean-to-antt.md#{crate})", section)
-                    for name in names:
-                        self.assertIn(f"{module}.{name}", section)
+                self.assertIn(f"[{crate}](docs/lean-to-antt.md#{crate})", section)
+                for name in names:
+                    self.assertIn(f"{module}.{name}", section)
                 self.assertIn(f"## {crate}\n", guide)
                 part = guide.split(f"## {crate}\n")[1].split("\n## ")[0]
                 self.assertIn(f"lean/Trajectories/{module}.lean:", part)
