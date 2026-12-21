@@ -131,11 +131,11 @@ def compare_brake_time(t, v0, a0, limit, jerk):
     return cmp(room, 0)
 
 
-def check_optimal(t, compare_to_optimum, underflow=ETA):
-    # Rearrange |t - T*| <= EPS*T* + underflow to bound T*. The
+def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
+    # Rearrange |t - T*| <= eps*T* + underflow to bound T*. The
     # comparator decides both inequalities without rounding an irrational root.
-    require(compare_to_optimum((t - underflow) / (1 + EPS)) <= 0
-            and compare_to_optimum((t + underflow) / (1 - EPS)) >= 0,
+    require(compare_to_optimum((t - underflow) / (1 + eps)) <= 0
+            and compare_to_optimum((t + underflow) / (1 - eps)) >= 0,
             "duration outside the float optimality bound")
 
 
@@ -246,7 +246,7 @@ def velocity_state_result(case, fields):
     v_tol = max(END_TOL, Q("3e-15")*limit**2/jerk)
     require(abs(v-vf) < v_tol and abs(a-af) < END_TOL, "profile misses its target")
     require(fields[4:] == reported, "incorrect reported endpoint")
-    check_optimal(t, lambda probe: compare_velocity_state_time(probe, *case), 4*ETA)
+    check_optimal(t, lambda probe: compare_velocity_state_time(probe, *case), 3*ETA, Q(1, 2**52))
 
 
 def check(program, cases_path, results_path):

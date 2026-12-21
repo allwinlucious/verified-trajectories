@@ -181,7 +181,7 @@ it is approximately 3,000 m/s, so the guarantee there permits a large miss.
 
 Phase 2 compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is
-`|T − T*| ≤ ε T* + η`, where `ε = 8 · 2⁻⁵²` and `η = 4 · 2⁻¹⁰⁷⁴`.
+`|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near
 underflow. There is no tolerance on the choice at the direct-ramp jump.
 

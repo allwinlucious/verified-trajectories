@@ -402,7 +402,7 @@ Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × Accurate best t
 
 ```antt
 abbrev pub Accurate : ℝ → ℝ → Type 0
-Accurate best t = abs (t - best) ≤ rat (8 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
+Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
 [rattle/velocity_state/specs/Lib.antt:58-60](../rattle/velocity_state/specs/Lib.antt#L58-L60)

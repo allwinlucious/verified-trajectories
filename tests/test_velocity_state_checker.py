@@ -31,16 +31,16 @@ class VelocityStateChecker(unittest.TestCase):
         self.verify("-5e-324 -2 -1.5 -1 2 1", "3 0 2 1 -1.5 -1")
 
     def test_exact_time_sum_preserves_underflow_allowance(self):
-        for n in (4, 5):
+        for n in (3, 4):
             self.verify("0 1 0.5 0 1 1",
-                        f"{1 + 8*math.ulp(1.)} {n*math.ulp(0.)} 0 -1 0.5 {-8*math.ulp(1.)}",
-                        "optimality" if n > 4 else None)
+                        f"{1 + math.ulp(1.)} {n*math.ulp(0.)} 0 -1 0.5 {-math.ulp(1.)}",
+                        "optimality" if n > 3 else None)
 
     def test_irrational_triangle_boundary_cannot_round_to_one(self):
-        for n in (7, 8):
+        for n in (0, 1):
             d = 1 + n*math.ulp(1.)
             self.verify("0 0 0.9999999999999999 0 2 1", f"{d} 0 {d} 1 {d*d} 0",
-                        "optimality" if n == 8 else None)
+                        "optimality" if n == 1 else None)
 
     def test_plateau_and_diagnostics(self):
         case = "0 0 2 0 1 1"

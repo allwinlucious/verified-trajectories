@@ -47,7 +47,7 @@ successor. `spacing` bounds their difference, including at a change of
 exponent and in the subnormal range. For each phase the returned duration
 t is at most the ideal duration and short by at most
 `2⁻⁵² t + 2⁻¹⁰⁷⁴`. Adding the three inequalities gives the specified bound
-`|T − T*| ≤ 8 · 2⁻⁵² T* + 4 · 2⁻¹⁰⁷⁴`. The solver has no tolerance test.
+`|T − T*| ≤ 2⁻⁵² T* + 3 · 2⁻¹⁰⁷⁴`. The solver has no tolerance test.
 
 ## Verification
 
@@ -72,12 +72,13 @@ python tests/vstate.py check build/cases_vstate.txt build/ruckig_vstate.txt --st
 python tests/velocity_state_optimality.py build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
 ```
 
-Changing the relative allowance in `specs/Motion.antt` from 8 · 2⁻⁵²
+Changing the relative allowance in `specs/Motion.antt` from 2⁻⁵²
 to 2⁻⁵³ with the absolute term unchanged makes the theorem fail at
 `Bridge.accurate`. Case `vs10004_rand` gives a concrete counterexample.
 Its saturated optimum is rational, and its exact relative error is about
-1.5461 · 2⁻⁵³. Restoring the specified allowance gives a passing build
-with no axioms or exempt modules.
+1.5461 · 2⁻⁵³. Lowering the absolute term from 3 · 2⁻¹⁰⁷⁴ to 2 · 2⁻¹⁰⁷⁴
+also makes the theorem fail at `Bridge.accurate`. Restoring the specified
+allowance gives a passing build with no axioms or exempt modules.
 
 All 20,310 P6a profiles passed the strict rational checks, as did the 18
 additional edge cases. For the comparison, `velocity_state_optimality.py`
