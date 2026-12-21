@@ -1,7 +1,11 @@
 """Regression tests for the Phase 2 position_jerk checks."""
 import math
+import subprocess
+import sys
+import tempfile
 import unittest
 from fractions import Fraction as Q
+from pathlib import Path
 
 from check_profiles import EPS, ETA, check_optimal, compare_position_jerk_time, position_jerk_result
 
@@ -51,6 +55,29 @@ class PositionJerkChecker(unittest.TestCase):
                     k_bad = float(case[0]) / (r * (r + h) * (2.0 * r + h + c_bad))
                     with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
                         position_jerk_result(case, make_fields(r, h, c_bad, k_bad))
+
+    def test_cli_enforces_eta_boundary_at_exact_optimum(self):
+        # Exact T* = 4 for D=2, v=2, a=2, j=1 (r=1, h=c=0, k=1).
+        # r = 1 + 8*2^-52 puts 4*r at T* + EPS*T*, so c adds exactly the eta term:
+        # c = eta is on the bound, c = 2*eta is outside it.
+        r = 1.0 + 8 * 2**-52
+        k = 1.0 / r**3
+        script = Path(__file__).with_name("check_profiles.py")
+        with tempfile.TemporaryDirectory() as work:
+            cases = Path(work) / "bound.case"
+            results = Path(work) / "bound.out"
+            cases.write_text("0 position 2.0 2.0 2.0 1.0 0.0\n")
+            for multiple, accepted in ((1, True), (2, False)):
+                fields = make_fields(r, 0.0, float(ETA) * multiple, k)
+                results.write_text("0 ok " + " ".join(map(repr, fields)) + "\n")
+                checked = subprocess.run(
+                    [sys.executable, str(script), "position_jerk", str(cases), str(results)],
+                    capture_output=True, text=True)
+                if accepted:
+                    self.assertEqual(checked.returncode, 0, checked.stderr)
+                else:
+                    self.assertEqual(checked.returncode, 1, checked.stdout)
+                    self.assertIn("duration outside the float optimality bound", checked.stderr)
 
     def test_rejects_just_beyond_eight_ulp_both_sides_on_irrational_optimum(self):
         # D = 1, v = 10, a = 10, j = 1 -> T* = 4 * (1/2)^(1/3) (irrational).
