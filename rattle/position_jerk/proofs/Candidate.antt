@@ -1,0 +1,1764 @@
+-- Proof that `candidate::times` avoids NaN/overflow and satisfies `Nearby` on all four regimes.
+from Prim.Native.Nat use ℕ, ◌^◌
+use Rattle.core.specs.Numbers.Elementary as Elem
+use Rattle.core.specs.Numbers.Elementary.Functions as Functions
+from Rattle.core.specs.Lemmas.Numbers.Elementary.Powers use cbrt_cubed
+from Rattle.core.specs.Numbers.F64.Plain use greatest
+from Rattle.position_jerk.crate.proofs.Optimality use q_le_or_pos
+from Rattle.position_jerk.crate.proofs.Roots use
+    Approx, add_approx, approx_add, approx_inv, approx_mul_nn, approx_scale, approx_sqrt,
+    approx_trans, approx_widen, cbrt_approx, div_approx, down_bits, mul_approx, positive_step,
+    q_in_range, real_of_rat_div, scale_exact, sqrt_approx, sub_good_any, sub_units_approx, u_rat,
+    u_real, u_root, up_bits
+from Rattle.position_jerk.crate.proofs.Validation use distance-input, limit-input, positive-case
+from Rattle.position_jerk.specs use Inputs, Near, Nearby, Optimum, sigma, zero
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, fits, of_bits
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T, val_mono
+from RattleFloats.Proofs.Compare use le_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, rat_reflects, ℝ_algebra, ≤_refl, ≤_trans
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow-add, pow_pos
+from RattleFloats.Value use IsFinite, least_normal, val
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from native.Rat use <_irrefl, inv-pos as q_inv_pos, mul-inv as q_mul_inv
+from reals.Analysis.Exp use exp-pos
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use inv, rat, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos, ≤_of_<, <_of_<_of_≤
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use ℚ_algebra, total
+use reals.Solver.Order as Ord
+from std.Bool use Bool-discrete, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Float literal constants
+
+pub zero_bits : Good (of_bits binary64 0) × (val (of_bits binary64 0) ≡ Q.𝟘)
+zero_bits = ((tt, of_bits-fits binary64 0), val-zero false (pos 0))
+
+pub two_bits : Good (of_bits binary64 4611686018427387904)
+    × (val (of_bits binary64 4611686018427387904) ≡ nat 2)
+two_bits =
+    let (g, v) = of_bits_power 1024 omega omega in
+    (g, v ∙ //_same (2 ^ 1024) (2 ^ 1023) 2 1 (pow_pos 1023) omega (omega only (pow-add 1 1023)))
+
+pub four_bits : Good (of_bits binary64 4616189618054758400)
+    × (val (of_bits binary64 4616189618054758400) ≡ nat 4)
+four_bits =
+    let (g, v) = of_bits_power 1025 omega omega in
+    (g, v ∙ //_same (2 ^ 1025) (2 ^ 1023) 4 1 (pow_pos 1023) omega (omega only (pow-add 2 1023)))
+
+-- ---- Order, max, and rational division helpers
+
+pub le_val : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ true → Q.◌≤◌ (val x) (val y)
+le_val x y fx fy h = val_mono x y fx fy h
+
+pub lt_val_of_le_false : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ false
+    → Q.◌<◌ (val y) (val x)
+lt_val_of_le_false x y fx fy h le =
+    false≢true (sym h ∙ true_of_T _ ((le_iff x y fx fy).1 le))
+
+pub le_val_of_le_false : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ false
+    → Q.◌≤◌ (val y) (val x)
+le_val_of_le_false x y fx fy h = total _ _ (lt_val_of_le_false x y fx fy h)
+
+pub greatest_zero_cases : (x : Float) → IsFinite x
+    → ((greatest x (of_bits binary64 0) ≡ x) × Q.◌<◌ Q.𝟘 (val x))
+      ⊎ ((greatest x (of_bits binary64 0) ≡ of_bits binary64 0) × Q.◌≤◌ (val x) Q.𝟘)
+greatest_zero_cases x fx =
+    let z = of_bits binary64 0 in
+    let vz : val z ≡ Q.𝟘 = zero_bits.1 in
+    let not_nan_z : F.is_nan z ≡ false = refl in
+    elim (Bool-discrete (F.lt z x) true) [
+      | yes lt_t ↦
+          let lt_q : Q.◌<◌ Q.𝟘 (val x) =
+            subst (λ w. Q.◌<◌ w (val x)) vz ((lt_iff z x tt fx).0 (T_of_true _ lt_t)) in
+          let eq : greatest x z ≡ x = rw lt_t refl in
+          inl (eq, lt_q)
+      | no not_t ↦
+          let lt_f : F.lt z x ≡ false = grind_qf only not_t in
+          let le_q : Q.◌≤◌ (val x) Q.𝟘 =
+            elim (q_le_or_pos (val x)) [
+              | inl le ↦ le
+              | inr pos_x ↦
+                  let lt_z : Q.◌<◌ (val z) (val x) = subst (λ w. Q.◌<◌ w (val x)) (sym vz) pos_x in
+                  absurd (false≢true (sym lt_f ∙ true_of_T _ ((lt_iff z x tt fx).1 lt_z)))
+            ] in
+          let eq : greatest x z ≡ z = rw (lt_f, not_nan_z) refl in
+          inr (eq, le_q)
+    ]
+
+approx_to_q : (e q : ℚ) (x : Float) → Approx (rat e) (rat q) (real x)
+    → Q.◌≤◌ (Q.◌-◌ q (Q.◌*◌ e q)) (val x) × Q.◌≤◌ (val x) (Q.◌+◌ q (Q.◌*◌ e q))
+approx_to_q e q x h =
+    (rat_reflects _ _ (lin (h.0 & of_≡ (rat-sub q (Q.◌*◌ e q)) & of_≡ (rat-mul e q))
+       (reify atom) unfold follows in tt),
+     rat_reflects _ _ (lin (h.1 & of_≡ (rat-add q (Q.◌*◌ e q)) & of_≡ (rat-mul e q))
+       (reify atom) unfold follows in tt))
+
+q_div_cancel : (p q : ℚ) → Q.◌<◌ Q.𝟘 q → Q.◌*◌ (Q.◌/◌ p q) q ≡ p
+q_div_cancel p q hq =
+    let qnz : ¬ (q ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hq) in
+    QR.lin (QR.multiple p (q_mul_inv q qnz)) (reify atom) unfold follows in tt
+
+q_div_pos : (p q : ℚ) → Q.◌<◌ Q.𝟘 p → Q.◌<◌ Q.𝟘 q → Q.◌<◌ Q.𝟘 (Q.◌/◌ p q)
+q_div_pos p q hp hq = QR.lin (hp ✕ q_inv_pos q hq) (reify atom) unfold follows in tt
+
+-- Pick max(base, floor) cleanly over ℚ, proving both lower bounds and Near.
+pick_max : (s base fl : ℚ) → Q.◌≤◌ Q.𝟙 s → Q.◌≤◌ Q.𝟘 base → Q.◌≤◌ fl (Q.◌*◌ s base)
+    → (res : ℚ) × (Q.◌≤◌ base res) × (Q.◌≤◌ fl res) × Near s base res
+pick_max s base fl hs1 hb hfl =
+    elim (q_le_or_pos (Q.◌-◌ fl base)) [
+      | inl fl_le ↦
+          (base, Ord.≤_refl ℚ_algebra base,
+           QR.lin fl_le (reify atom) unfold follows in tt,
+           (QR.lin (hb ✕ hs1) (reify atom) unfold follows in tt,
+            QR.lin (hb ✕ hs1) (reify atom) unfold follows in tt))
+      | inr fl_gt ↦
+          let base_le : Q.◌≤◌ base fl = total _ _ (λ le. fl_gt (QR.lin le (reify atom) unfold follows in tt)) in
+          let fl0 : Q.◌≤◌ Q.𝟘 fl = QR.lin (hb & base_le) (reify atom) unfold follows in tt in
+          (fl, base_le, Ord.≤_refl ℚ_algebra fl,
+           (QR.lin (base_le & fl0 ✕ hs1) (reify atom) unfold follows in tt, hfl))
+    ]
+
+scale_exact_left : (p x : Float) (s t : ℕ) → Good p → Good x
+    → val p ≡ (2 ^ t) // (2 ^ s)
+    → Q.◌≤◌ (least_normal binary64) (Q.◌*◌ (val p) (val x))
+    → Q.◌≤◌ (Q.◌*◌ (val p) (val x)) (nat (2 ^ 1020))
+    → Good (F.mul binary64 p x) × (val (F.mul binary64 p x) ≡ Q.◌*◌ (val p) (val x))
+scale_exact_left p x s t P X vp hlo hhi =
+    let comm_q : Q.◌*◌ (val p) (val x) ≡ Q.◌*◌ (val x) (val p) =
+      QR.ring (reify atom) (unfold alike in tt) in
+    let hlo' = subst (Q.◌≤◌ (least_normal binary64)) comm_q hlo in
+    let hhi' = subst (λ z. Q.◌≤◌ z (nat (2 ^ 1020))) comm_q hhi in
+    let (_, ex_r) = scale_exact x p s t X P vp hlo' hhi' in
+    let q0 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ (val p) (val x)) = QR.lin hlo (reify atom) unfold follows in tt in
+    let hv_l = RattleFloats.Proofs.FloatOps.mul_val binary64 p x P.0 X.0 (q_in_range _ q0 hhi) in
+    let hv_r = RattleFloats.Proofs.FloatOps.mul_val binary64 x p X.0 P.0
+          (q_in_range _ (subst (Q.◌≤◌ Q.𝟘) comm_q q0) hhi') in
+    ((hv_l.0, RattleFloats.Proofs.ErrorFree.mul-fits binary64 p x),
+     hv_l.1 ∙ ap (RattleFloats.Value.fl binary64) comm_q ∙ sym hv_r.1 ∙ ex_r ∙ sym comm_q)
+
+sub_pos_ge : (x y : Float)
+    → RattleFloats.Value.HasVal (F.sub binary64 x y) (RattleFloats.Value.fl binary64 (Q.◌-◌ (val x) (val y)))
+    → Q.◌<◌ Q.𝟘 (val (F.sub binary64 x y)) → Q.◌≤◌ (val y) (val x)
+sub_pos_ge x y hv pos_d =
+    elim (q_le_or_pos (Q.◌-◌ (val x) (val y))) [
+      | inr gt ↦ QR.lin (total _ _ gt) (reify atom) unfold follows in tt
+      | inl le ↦
+          let fz = RattleFloats.Proofs.Rounding.fl_mono binary64 _ Q.𝟘 le in
+          let f0 = RattleFloats.Proofs.RoundRat.fl-nat binary64 0 omega in
+          absurd (pos_d (QR.lin (hv.1 & fz & f0) (reify atom) unfold follows in tt))
+    ]
+
+-- If fl(x - y) ≤ 0 for nonnegative Good floats x, y ≤ 2^1000, then x ≤ y.
+sub_nonpos_le : (x y : Float) → Good x → Good y
+    → Q.◌≤◌ Q.𝟘 (val x) → Q.◌≤◌ Q.𝟘 (val y)
+    → Q.◌≤◌ (val x) (nat (2 ^ 1000)) → Q.◌≤◌ (val y) (nat (2 ^ 1000))
+    → Q.◌≤◌ (val (F.sub binary64 x y)) Q.𝟘
+    → Q.◌≤◌ (val x) (val y)
+sub_nonpos_le x y X Y hx0 hy0 hxhi hyhi hle =
+    elim (q_le_or_pos (Q.◌-◌ (val x) (val y))) [
+      | inl d_le ↦ QR.lin d_le (reify atom) unfold follows in tt
+      | inr d_pos ↦
+          let d0 : Q.◌≤◌ Q.𝟘 (Q.◌-◌ (val x) (val y)) = total _ _ d_pos in
+          let dhi : Q.◌≤◌ (Q.◌-◌ (val x) (val y)) (nat (2 ^ 1020)) =
+            QR.lin (hxhi & hy0) (reify atom) unfold follows in tt in
+          let (_, _, a) = sub_units_approx x y X Y d0 dhi in
+          let qa = approx_to_q u_rat (Q.◌-◌ (val x) (val y)) (F.sub binary64 x y)
+                (subst (λ z. Approx u_real z (real (F.sub binary64 x y))) (sym (rat-sub (val x) (val y))) a) in
+          absurd (d_pos (QR.lin (qa.0 & hle) (reify atom) unfold follows in tt))
+    ]
+
+-- ---- Preliminary bounds for r_acc, r_vel, r_dist_div, and r_dist
+
+abbrev e_vel : ℚ
+e_vel = 27 // (2 ^ 56)
+
+abbrev e_dist : ℚ
+e_dist = 35 // (2 ^ 56)
+
+pub record Prep (d v a j : Float) : Type 0 where
+    pub gd : Good d
+    pub gv : Good v
+    pub ga : Good a
+    pub gj : Good j
+    pub d_lo : Q.◌≤◌ (1 // (2 ^ 1074)) (val d)
+    pub d_hi : Q.◌≤◌ (val d) (nat 2000)
+    pub v_lo : Q.◌≤◌ (999999 // (10 ^ 12)) (val v)
+    pub v_hi : Q.◌≤◌ (val v) (nat 1000000)
+    pub a_lo : Q.◌≤◌ (999999 // (10 ^ 12)) (val a)
+    pub a_hi : Q.◌≤◌ (val a) (nat 1000000)
+    pub j_lo : Q.◌≤◌ (999999 // (10 ^ 12)) (val j)
+    pub j_hi : Q.◌≤◌ (val j) (nat 1000000)
+    pub r_acc_good : Good (F.div binary64 a j)
+    pub r_acc_lo_num : Q.◌≤◌ (1 // (2 ^ 41)) (val (F.div binary64 a j))
+    pub r_acc_hi_num : Q.◌≤◌ (val (F.div binary64 a j)) (nat (2 ^ 41))
+    pub r_acc_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val a)) (Q.◌*◌ (val j) (val (F.div binary64 a j)))
+    pub r_acc_hi : Q.◌≤◌ (Q.◌*◌ (val j) (val (F.div binary64 a j))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val a))
+    pub r_vel_good : Good (F.sqrt binary64 (F.div binary64 v j))
+    pub r_vel_lo_num : Q.◌≤◌ (1 // (2 ^ 21)) (val (F.sqrt binary64 (F.div binary64 v j)))
+    pub r_vel_hi_num : Q.◌≤◌ (val (F.sqrt binary64 (F.div binary64 v j))) (nat (2 ^ 21))
+    pub r_vel_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_vel) (val v))
+        (Q.◌*◌ (Q.◌*◌ (val j) (val (F.sqrt binary64 (F.div binary64 v j))))
+               (val (F.sqrt binary64 (F.div binary64 v j))))
+    pub r_vel_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (val j) (val (F.sqrt binary64 (F.div binary64 v j))))
+               (val (F.sqrt binary64 (F.div binary64 v j))))
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_vel) (val v))
+    pub r_dist_div_good : Good (F.div binary64
+        (F.mul binary64 d (of_bits binary64 7309342195222315008))
+        (F.mul binary64 (of_bits binary64 4611686018427387904) j))
+    pub r_dist_div_lo_num : Q.◌≤◌ (1 // (2 ^ 500)) (val (F.div binary64
+        (F.mul binary64 d (of_bits binary64 7309342195222315008))
+        (F.mul binary64 (of_bits binary64 4611686018427387904) j)))
+    pub r_dist_div_hi_num : Q.◌≤◌ (val (F.div binary64
+        (F.mul binary64 d (of_bits binary64 7309342195222315008))
+        (F.mul binary64 (of_bits binary64 4611686018427387904) j))) (nat (2 ^ 650))
+    pub r_dist_div_lo : Q.◌≤◌
+        (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌*◌ (val d) (nat (2 ^ 600))))
+        (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (val (F.div binary64
+          (F.mul binary64 d (of_bits binary64 7309342195222315008))
+          (F.mul binary64 (of_bits binary64 4611686018427387904) j))))
+    pub r_dist_div_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (val (F.div binary64
+          (F.mul binary64 d (of_bits binary64 7309342195222315008))
+          (F.mul binary64 (of_bits binary64 4611686018427387904) j))))
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌*◌ (val d) (nat (2 ^ 600))))
+
+pub make_prep : (d v a j : Float) → Inputs d v a j → F.eq d zero ≡ false
+    → T (fits binary64 d) → T (fits binary64 v) → T (fits binary64 a) → T (fits binary64 j)
+    → Prep d v a j
+make_prep d v a j dom nz fd fv fa fj =
+    let dd = distance-input d dom.0 in
+    let vd = limit-input v dom.1 in
+    let ad = limit-input a dom.2 in
+    let jd = limit-input j dom.3 in
+    let gd : Good d = (dd.0, fd) in
+    let gv : Good v = (vd.0.0, fv) in
+    let ga : Good a = (ad.0.0, fa) in
+    let gj : Good j = (jd.0.0, fj) in
+    let d_lo : Q.◌≤◌ (1 // (2 ^ 1074)) (val d) =
+      positive_step d gd dd.1 (positive-case d dd.0 nz) in
+    let hj : Q.◌<◌ Q.𝟘 (val j) = QR.lin jd.1 (reify atom) unfold follows in tt in
+    let j_inv = q_div_cancel (val a) (val j) hj in
+    let qaj = Q.◌/◌ (val a) (val j) in
+    let qaj_pos : Q.◌<◌ Q.𝟘 qaj =
+      q_div_pos (val a) (val j) (QR.lin ad.1 (reify atom) unfold follows in tt) hj in
+    let qaj_lo : Q.◌≤◌ (least_normal binary64) qaj =
+      QR.lin (ad.1 & qaj_pos ✕ jd.0.2 & j_inv) (reify atom) unfold follows in tt in
+    let qaj_hi : Q.◌≤◌ qaj (nat (2 ^ 1020)) =
+      QR.lin (ad.0.2 & qaj_pos ✕ jd.1 & j_inv) (reify atom) unfold follows in tt in
+    let (r_acc_good, r_acc_ap) = div_approx a j ga gj hj qaj_lo qaj_hi in
+    let r_acc_q = approx_to_q u_rat qaj (F.div binary64 a j) r_acc_ap in
+    let r_acc_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val a)) (Q.◌*◌ (val j) (val (F.div binary64 a j))) =
+      QR.lin (jd.0.1 ✕ r_acc_q.0 & j_inv) (reify atom) unfold follows in tt in
+    let r_acc_hi : Q.◌≤◌ (Q.◌*◌ (val j) (val (F.div binary64 a j))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val a)) =
+      QR.lin (jd.0.1 ✕ r_acc_q.1 & j_inv) (reify atom) unfold follows in tt in
+    let r_acc_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 a j)) =
+      QR.lin (r_acc_q.0 & qaj_pos) (reify atom) unfold follows in tt in
+    let r_acc_lo_num : Q.◌≤◌ (1 // (2 ^ 41)) (val (F.div binary64 a j)) =
+      QR.lin (r_acc_lo & ad.1 & r_acc_nn ✕ jd.0.2) (reify atom) unfold follows in tt in
+    let r_acc_hi_num : Q.◌≤◌ (val (F.div binary64 a j)) (nat (2 ^ 41)) =
+      QR.lin (r_acc_hi & ad.0.2 & r_acc_nn ✕ jd.1) (reify atom) unfold follows in tt in
+    -- r_vel = sqrt(v / j)
+    let qvj = Q.◌/◌ (val v) (val j) in
+    let vj_inv = q_div_cancel (val v) (val j) hj in
+    let qvj_pos : Q.◌<◌ Q.𝟘 qvj =
+      q_div_pos (val v) (val j) (QR.lin vd.1 (reify atom) unfold follows in tt) hj in
+    let qvj_lo : Q.◌≤◌ (least_normal binary64) qvj =
+      QR.lin (vd.1 & qvj_pos ✕ jd.0.2 & vj_inv) (reify atom) unfold follows in tt in
+    let qvj_hi : Q.◌≤◌ qvj (nat (2 ^ 1020)) =
+      QR.lin (vd.0.2 & qvj_pos ✕ jd.1 & vj_inv) (reify atom) unfold follows in tt in
+    let (vj_good, vj_ap) = div_approx v j gv gj hj qvj_lo qvj_hi in
+    let vj_q = approx_to_q u_rat qvj (F.div binary64 v j) vj_ap in
+    let vj_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 v j)) =
+      QR.lin (vj_q.0 & qvj_pos) (reify atom) unfold follows in tt in
+    let vj_lo100 : Q.◌≤◌ (1 // (2 ^ 100)) (val (F.div binary64 v j)) =
+      QR.lin (jd.0.1 ✕ vj_q.0 & vj_inv & vd.1 & vj_nn ✕ jd.0.2) (reify atom) unfold follows in tt in
+    let vj_hi100 : Q.◌≤◌ (val (F.div binary64 v j)) (nat (2 ^ 100)) =
+      QR.lin (jd.0.1 ✕ vj_q.1 & vj_inv & vd.0.2 & vj_nn ✕ jd.1) (reify atom) unfold follows in tt in
+    let (r_vel_good, r_vel_ap) = sqrt_approx (F.div binary64 v j) vj_good vj_lo100 vj_hi100 in
+    let sq_vj = sqrt (real (F.div binary64 v j)) in
+    let sq_vj0 = sqrt_nonneg (real (F.div binary64 v j)) in
+    let sq_eq : sq_vj * sq_vj ≡ real (F.div binary64 v j) =
+      sqrt-mul-sqrt_of_nonneg _ (rat_nonneg _ (QR.lin vj_lo100 (reify atom) unfold follows in tt)) in
+    let rv_r = real (F.sqrt binary64 (F.div binary64 v j)) in
+    let rv_r0 : 𝟘 ≤ rv_r =
+      lin (r_vel_ap.0 & sq_vj0) (reify atom) unfold follows in tt in
+    let rv_sq_ap : Approx (rat (17 // (2 ^ 56))) (sq_vj * sq_vj) (rv_r * rv_r) =
+      approx_mul_nn (rat u_root) (rat u_root) (rat (17 // (2 ^ 56)))
+        sq_vj sq_vj rv_r rv_r sq_vj0 sq_vj0 rv_r0
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) r_vel_ap r_vel_ap in
+    let rv_sq_vj : Approx (rat e_vel) (rat qvj) (rv_r * rv_r) =
+      approx_trans (rat (17 // (2 ^ 56))) u_real (rat e_vel)
+        (rat qvj) (real (F.div binary64 v j)) (rv_r * rv_r)
+        (rat_nonneg _ (QR.lin qvj_pos (reify atom) unfold follows in tt))
+        (rat_nonneg _ (unfold computes in tt))
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)
+        (subst (λ z. Approx (rat (17 // (2 ^ 56))) z (rv_r * rv_r)) sq_eq rv_sq_ap)
+        vj_ap in
+    let rv_val = val (F.sqrt binary64 (F.div binary64 v j)) in
+    let rv2_q_lo : Q.◌≤◌ (Q.◌-◌ qvj (Q.◌*◌ e_vel qvj)) (Q.◌*◌ rv_val rv_val) =
+      rat_reflects _ _ (lin (rv_sq_vj.0 & of_≡ (rat-sub qvj (Q.◌*◌ e_vel qvj))
+                             & of_≡ (rat-mul e_vel qvj) & of_≡ (rat-mul rv_val rv_val))
+        (reify atom) unfold follows in tt) in
+    let rv2_q_hi : Q.◌≤◌ (Q.◌*◌ rv_val rv_val) (Q.◌+◌ qvj (Q.◌*◌ e_vel qvj)) =
+      rat_reflects _ _ (lin (rv_sq_vj.1 & of_≡ (rat-add qvj (Q.◌*◌ e_vel qvj))
+                             & of_≡ (rat-mul e_vel qvj) & of_≡ (rat-mul rv_val rv_val))
+        (reify atom) unfold follows in tt) in
+    let r_vel_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_vel) (val v)) (Q.◌*◌ (Q.◌*◌ (val j) rv_val) rv_val) =
+      QR.lin (jd.0.1 ✕ rv2_q_lo & vj_inv) (reify atom) unfold follows in tt in
+    let r_vel_hi : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (val j) rv_val) rv_val) (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_vel) (val v)) =
+      QR.lin (jd.0.1 ✕ rv2_q_hi & vj_inv) (reify atom) unfold follows in tt in
+    let rv_nn : Q.◌≤◌ Q.𝟘 rv_val = rat_reflects _ _ rv_r0 in
+    let r_vel_lo_num : Q.◌≤◌ (1 // (2 ^ 21)) rv_val =
+      Ord.≤_of_squares ℚ_algebra (1 // (2 ^ 21)) rv_val rv_nn
+        (QR.lin (r_vel_lo & vd.1 & rv_nn ✕ rv_nn ✕ jd.0.2) (reify atom) unfold follows in tt) in
+    let r_vel_hi_num : Q.◌≤◌ rv_val (nat (2 ^ 21)) =
+      Ord.≤_of_squares ℚ_algebra rv_val (nat (2 ^ 21)) (unfold computes in tt)
+        (QR.lin (r_vel_hi & vd.0.2 & rv_nn ✕ rv_nn ✕ jd.1) (reify atom) unfold follows in tt) in
+    -- r_dist_div = (d * 2^600) / (2 * j)
+    let up = of_bits binary64 7309342195222315008 in
+    let two_f = of_bits binary64 4611686018427387904 in
+    let up_v : val up ≡ (2 ^ 600) // (2 ^ 0) = up_bits.1 in
+    let two_v : val two_f ≡ (2 ^ 1) // (2 ^ 0) = two_bits.1 in
+    let (dup_good, dup_val) = scale_exact d up 0 600 gd up_bits.0 up_v
+          (QR.lin (d_lo & QR.multiple (val d) up_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (dd.2 & QR.multiple (val d) up_bits.1) (reify atom) unfold follows in tt) in
+    let (tj_good, tj_val0) = scale_exact_left two_f j 0 1 two_bits.0 gj two_v
+          (QR.lin (jd.1 & QR.multiple (val j) two_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (jd.0.2 & QR.multiple (val j) two_bits.1) (reify atom) unfold follows in tt) in
+    let tj_val : val (F.mul binary64 two_f j) ≡ Q.◌*◌ (nat 2) (val j) =
+      tj_val0 ∙ QR.lin (QR.multiple (val j) two_bits.1) (reify atom) unfold follows in tt in
+    let dup_val_c : val (F.mul binary64 d up) ≡ Q.◌*◌ (val d) (nat (2 ^ 600)) =
+      dup_val ∙ QR.lin (QR.multiple (val d) up_bits.1) (reify atom) unfold follows in tt in
+    let tj_pos : Q.◌<◌ Q.𝟘 (val (F.mul binary64 two_f j)) =
+      QR.lin (jd.1 & tj_val) (reify atom) unfold follows in tt in
+    let qd = Q.◌/◌ (val (F.mul binary64 d up)) (val (F.mul binary64 two_f j)) in
+    let qd_inv = q_div_cancel (val (F.mul binary64 d up)) (val (F.mul binary64 two_f j)) tj_pos in
+    let qd_pos : Q.◌<◌ Q.𝟘 qd =
+      q_div_pos _ _ (QR.lin (d_lo & dup_val_c) (reify atom) unfold follows in tt) tj_pos in
+    let tj_hi : Q.◌≤◌ (val (F.mul binary64 two_f j)) (nat 2000000) =
+      QR.lin (jd.0.2 & tj_val) (reify atom) unfold follows in tt in
+    let tj_lo : Q.◌≤◌ (1 // (10 ^ 6)) (val (F.mul binary64 two_f j)) =
+      QR.lin (jd.1 & tj_val) (reify atom) unfold follows in tt in
+    let qd_lo : Q.◌≤◌ (least_normal binary64) qd =
+      QR.lin (d_lo & dup_val_c & qd_pos ✕ tj_hi & qd_inv) (reify atom) unfold follows in tt in
+    let qd_hi : Q.◌≤◌ qd (nat (2 ^ 1020)) =
+      QR.lin (dd.2 & dup_val_c & qd_pos ✕ tj_lo & qd_inv) (reify atom) unfold follows in tt in
+    let (rdd_good, rdd_ap) = div_approx (F.mul binary64 d up) (F.mul binary64 two_f j)
+          dup_good tj_good tj_pos qd_lo qd_hi in
+    let rdd_q = approx_to_q u_rat qd _ rdd_ap in
+    let tj_nn : Q.◌≤◌ Q.𝟘 (val (F.mul binary64 two_f j)) =
+      QR.lin tj_pos (reify atom) unfold follows in tt in
+    let rdd_v = val (F.div binary64 (F.mul binary64 d up) (F.mul binary64 two_f j)) in
+    let r_dist_div_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌*◌ (val d) (nat (2 ^ 600))))
+        (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) rdd_v) =
+      QR.lin (tj_nn ✕ rdd_q.0 & qd_inv & dup_val_c & QR.multiple rdd_v tj_val)
+        (reify atom) unfold follows in tt in
+    let r_dist_div_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) rdd_v)
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌*◌ (val d) (nat (2 ^ 600)))) =
+      QR.lin (tj_nn ✕ rdd_q.1 & qd_inv & dup_val_c & QR.multiple rdd_v tj_val)
+        (reify atom) unfold follows in tt in
+    let rdd_nn : Q.◌≤◌ Q.𝟘 rdd_v = QR.lin (rdd_q.0 & qd_pos) (reify atom) unfold follows in tt in
+    let r_dist_div_lo_num : Q.◌≤◌ (1 // (2 ^ 500)) rdd_v =
+      QR.lin (r_dist_div_lo & d_lo & rdd_nn ✕ jd.0.2) (reify atom) unfold follows in tt in
+    let r_dist_div_hi_num : Q.◌≤◌ rdd_v (nat (2 ^ 650)) =
+      QR.lin (r_dist_div_hi & dd.2 & rdd_nn ✕ jd.1) (reify atom) unfold follows in tt in
+    record {
+      gd = gd; gv = gv; ga = ga; gj = gj;
+      d_lo = d_lo; d_hi = dd.2;
+      v_lo = vd.1; v_hi = vd.0.2;
+      a_lo = ad.1; a_hi = ad.0.2;
+      j_lo = jd.1; j_hi = jd.0.2;
+      r_acc_good = r_acc_good; r_acc_lo_num = r_acc_lo_num; r_acc_hi_num = r_acc_hi_num;
+      r_acc_lo = r_acc_lo; r_acc_hi = r_acc_hi;
+      r_vel_good = r_vel_good; r_vel_lo_num = r_vel_lo_num; r_vel_hi_num = r_vel_hi_num;
+      r_vel_lo = r_vel_lo; r_vel_hi = r_vel_hi;
+      r_dist_div_good = rdd_good; r_dist_div_lo_num = r_dist_div_lo_num; r_dist_div_hi_num = r_dist_div_hi_num;
+      r_dist_div_lo = r_dist_div_lo; r_dist_div_hi = r_dist_div_hi;
+    }
+
+pub record DistPrep (d v a j cbrt_res : Float) : Type 0 where
+    pub r_dist_good : Good (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))
+    pub r_dist_pos : Q.◌<◌ Q.𝟘 (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    pub r_dist_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_dist) (val d))
+        (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+                      (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+               (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+    pub r_dist_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+                      (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+               (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208))))
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_dist) (val d))
+
+pub make_dist_prep : (d v a j cbrt_res : Float) (p : Prep d v a j)
+    → Elem.Nearest64 (Elem.cbrt (F.div binary64
+        (F.mul binary64 d (of_bits binary64 7309342195222315008))
+        (F.mul binary64 (of_bits binary64 4611686018427387904) j))) cbrt_res
+    → DistPrep d v a j cbrt_res
+make_dist_prep d v a j cbrt_res p nearest =
+    let rdd = F.div binary64
+          (F.mul binary64 d (of_bits binary64 7309342195222315008))
+          (F.mul binary64 (of_bits binary64 4611686018427387904) j) in
+    let (cb_good, cb_ap) = cbrt_approx rdd cbrt_res p.r_dist_div_good
+          p.r_dist_div_lo_num p.r_dist_div_hi_num nearest in
+    let y = Functions.cbrt (val rdd) in
+    let y0 : 𝟘 ≤ y = ≤_of_< 𝟘 y (exp-pos _) in
+    let rdd_pos : Q.◌<◌ Q.𝟘 (val rdd) = QR.lin p.r_dist_div_lo_num (reify atom) unfold follows in tt in
+    let y3 : y * y * y ≡ real rdd = cbrt_cubed (val rdd) rdd_pos in
+    let y_lo : rat (1 // (2 ^ 167)) ≤ y =
+      Rattle.position_jerk.crate.proofs.Roots.le_of_cubes (rat (1 // (2 ^ 167))) y
+        (rat_nonneg _ (unfold computes in tt)) y0
+        (lin (rat_mono _ _ p.r_dist_div_lo_num & of_≡ y3) (reify atom) unfold follows in tt) in
+    let y_hi : y ≤ rat (nat (2 ^ 217)) =
+      Rattle.position_jerk.crate.proofs.Roots.le_of_cubes y (rat (nat (2 ^ 217))) y0
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (rat_mono _ _ p.r_dist_div_hi_num & of_≡ y3) (reify atom) unfold follows in tt) in
+    let cb_r = real cbrt_res in
+    let cb_lo : Q.◌≤◌ (1 // (2 ^ 168)) (val cbrt_res) =
+      rat_reflects _ _ (lin (cb_ap.0 & y_lo) (reify atom) unfold follows in tt) in
+    let cb_hi : Q.◌≤◌ (val cbrt_res) (nat (2 ^ 218)) =
+      rat_reflects _ _ (lin (cb_ap.1 & y_hi) (reify atom) unfold follows in tt) in
+    let down = of_bits binary64 3706462493325918208 in
+    let down_v : val down ≡ (2 ^ 0) // (2 ^ 200) = down_bits.1 in
+    let (rd_good, rd_val0) = scale_exact cbrt_res down 200 0 cb_good down_bits.0 down_v
+          (QR.lin (cb_lo & QR.multiple (val cbrt_res) down_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (cb_hi & QR.multiple (val cbrt_res) down_bits.1) (reify atom) unfold follows in tt) in
+    let rd_val : val (F.mul binary64 cbrt_res down) ≡ Q.◌*◌ (val cbrt_res) (1 // (2 ^ 200)) =
+      rd_val0 ∙ QR.lin (QR.multiple (val cbrt_res) down_bits.1) (reify atom) unfold follows in tt in
+    let cb_r0 : 𝟘 ≤ cb_r = rat_nonneg _ (QR.lin cb_lo (reify atom) unfold follows in tt) in
+    let cb2_ap : Approx (rat (17 // (2 ^ 56))) (y * y) (cb_r * cb_r) =
+      approx_mul_nn (rat u_root) (rat u_root) (rat (17 // (2 ^ 56)))
+        y y cb_r cb_r y0 y0 cb_r0 (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) cb_ap cb_ap in
+    let cb3_ap : Approx (rat (26 // (2 ^ 56))) (real rdd) (cb_r * cb_r * cb_r) =
+      subst (λ z. Approx (rat (26 // (2 ^ 56))) z (cb_r * cb_r * cb_r)) y3
+        (approx_mul_nn (rat (17 // (2 ^ 56))) (rat u_root) (rat (26 // (2 ^ 56)))
+          (y * y) y (cb_r * cb_r) cb_r (lin (y0 ✕ y0) (reify atom) unfold follows in tt) y0 cb_r0
+          (rat_nonneg _ (unfold computes in tt))
+          (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) cb2_ap cb_ap) in
+    let cqv = val cbrt_res in
+    let cb3_eq : rat {R = ℝ} (Q.◌*◌ (Q.◌*◌ cqv cqv) cqv) ≡ cb_r * cb_r * cb_r =
+      rat-mul (Q.◌*◌ cqv cqv) cqv ∙ ap (λ z. z * cb_r) (rat-mul cqv cqv) in
+    let cb3_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (26 // (2 ^ 56))) (val rdd)) (Q.◌*◌ (Q.◌*◌ cqv cqv) cqv) =
+      rat_reflects _ _ (lin (cb3_ap.0 & of_≡ cb3_eq & of_≡ (rat-mul (Q.◌-◌ Q.𝟙 (26 // (2 ^ 56))) (val rdd))
+                             & of_≡ (rat-sub Q.𝟙 (26 // (2 ^ 56))))
+        (reify atom) unfold follows in tt) in
+    let cb3_hi : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ cqv cqv) cqv) (Q.◌*◌ (Q.◌+◌ Q.𝟙 (26 // (2 ^ 56))) (val rdd)) =
+      rat_reflects _ _ (lin (cb3_ap.1 & of_≡ cb3_eq & of_≡ (rat-mul (Q.◌+◌ Q.𝟙 (26 // (2 ^ 56))) (val rdd))
+                             & of_≡ (rat-add Q.𝟙 (26 // (2 ^ 56))))
+        (reify atom) unfold follows in tt) in
+    let rdv = val (F.mul binary64 cbrt_res down) in
+    let scale_cube : Q.◌*◌ (Q.◌*◌ (Q.◌*◌ rdv rdv) rdv) (nat (2 ^ 600)) ≡ Q.◌*◌ (Q.◌*◌ cqv cqv) cqv =
+      let eq1 : Q.◌*◌ rdv (nat (2 ^ 200)) ≡ cqv =
+        QR.lin rd_val (reify atom) unfold follows in tt in
+      QR.lin (QR.multiple (Q.◌*◌ (Q.◌*◌ rdv (nat (2 ^ 200))) (Q.◌*◌ rdv (nat (2 ^ 200)))) eq1
+              & QR.multiple (Q.◌*◌ cqv (Q.◌*◌ rdv (nat (2 ^ 200)))) eq1
+              & QR.multiple (Q.◌*◌ cqv cqv) eq1)
+        (reify atom) unfold follows in tt in
+    let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+    let r_dist_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_dist) (val d))
+        (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) rdv) rdv) rdv) =
+      QR.lin (j0 ✕ cb3_lo & p.r_dist_div_lo & QR.multiple (Q.◌*◌ (nat 2) (val j)) scale_cube & p.d_lo)
+        (reify atom) unfold follows in tt in
+    let r_dist_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) rdv) rdv) rdv)
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_dist) (val d)) =
+      QR.lin (j0 ✕ cb3_hi & p.r_dist_div_hi & QR.multiple (Q.◌*◌ (nat 2) (val j)) scale_cube & p.d_lo)
+        (reify atom) unfold follows in tt in
+    record {
+      r_dist_good = rd_good;
+      r_dist_pos = QR.lin (cb_lo & rd_val) (reify atom) unfold follows in tt;
+      r_dist_lo = r_dist_lo;
+      r_dist_hi = r_dist_hi;
+    }
+
+-- ---- Branch 1: r_dist ≤ r_acc and r_dist ≤ r_vel → (r_dist, 0, 0)
+
+pub branch_dist : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    → Q.◌≤◌ (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+            (val (F.div binary64 a j))
+    → Q.◌≤◌ (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+            (val (F.sqrt binary64 (F.div binary64 v j)))
+    → Nearby d v a j (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208),
+                      of_bits binary64 0, of_bits binary64 0)
+branch_dist d v a j cbrt_res p dp rd_ra rd_rv =
+    let r = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+    let r0 : Q.◌≤◌ Q.𝟘 r = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+    let den = Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) r) r) r in
+    let den_pos : Q.◌<◌ Q.𝟘 den =
+      QR.lin (dp.r_dist_pos ✕ dp.r_dist_pos ✕ dp.r_dist_pos) (reify atom) unfold follows in tt in
+    let j' = Q.◌/◌ (val d) den in
+    let j'_eq : Q.◌*◌ j' den ≡ val d = q_div_cancel (val d) den den_pos in
+    let j'_pos : Q.◌<◌ Q.𝟘 j' =
+      q_div_pos (val d) den (QR.lin p.d_lo (reify atom) unfold follows in tt) den_pos in
+    let s2 = Q.◌*◌ sigma sigma in
+    let s3 = Q.◌*◌ s2 sigma in
+    let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (36 // (2 ^ 56))) (val j)) =
+      let prod : Q.◌≤◌ (Q.◌*◌ j' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (36 // (2 ^ 56))) (val j)) den) =
+        QR.lin (dp.r_dist_lo & j'_eq & p.d_lo) (reify atom) unfold follows in tt in
+      Ord.mul_cancel ℚ_algebra j' _ den den_pos prod in
+    let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+      let prod : Q.◌≤◌ (Q.◌*◌ (val j) den) (Q.◌*◌ (Q.◌*◌ s3 j') den) =
+        QR.lin (dp.r_dist_hi & j'_eq & p.d_lo) (reify atom) unfold follows in tt in
+      Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') den den_pos prod in
+    let near_j : Near s3 (val j) j' =
+      (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+    let jr_le : Q.◌≤◌ (Q.◌*◌ j' r) (Q.◌*◌ s2 (val a)) =
+      let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+      QR.lin (r0 ✕ j'_hi & j0 ✕ rd_ra & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+    let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' r)
+          (unfold computes in tt) (QR.lin p.a_lo (reify atom) unfold follows in tt) jr_le in
+    let jrr_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ j' r) r) (Q.◌*◌ sigma (val v)) =
+      let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+      let rv = val (F.sqrt binary64 (F.div binary64 v j)) in
+      let rv0 : Q.◌≤◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+      let sq_le : Q.◌≤◌ (Q.◌*◌ r r) (Q.◌*◌ rv rv) =
+        QR.lin (r0 ✕ rd_rv & rv0 ✕ rd_rv) (reify atom) unfold follows in tt in
+      QR.lin (r0 ✕ r0 ✕ j'_hi & j0 ✕ sq_le & p.r_vel_hi & p.v_lo) (reify atom) unfold follows in tt in
+    let (v', v_le_v', jrr_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ (Q.◌*◌ j' r) r)
+          (unfold computes in tt) (QR.lin p.v_lo (reify atom) unfold follows in tt) jrr_le in
+    let z0 = zero_bits.1 in
+    let opt : Optimum (val d) v' a' j' r (val (of_bits binary64 0)) (val (of_bits binary64 0)) =
+      (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+       r0,
+       rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘),
+       rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘),
+       jr_le_a',
+       rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+       rw z0 (QR.lin jrr_le_v' (reify atom) unfold follows in tt),
+       rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+       rw z0 (QR.lin j'_eq (reify atom) unfold follows in tt)) in
+    ((dp.r_dist_good.0, tt, tt), (v', a', j', opt, near_v, near_a, near_j))
+
+-- ---- Branch 2: r_vel ≤ r_acc and r_vel < r_dist → (r_vel, 0, max(0, D/v - 2*r_vel))
+
+pub record VelPrep (d v a j : Float) : Type 0 where
+    pub qv_good : Good (F.div binary64 d v)
+    pub qv_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val d)) (Q.◌*◌ (val v) (val (F.div binary64 d v)))
+    pub qv_hi : Q.◌≤◌ (Q.◌*◌ (val v) (val (F.div binary64 d v))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val d))
+    pub qv_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 d v))
+    pub qv_hi_num : Q.◌≤◌ (val (F.div binary64 d v)) (nat (2 ^ 35))
+    pub two_rv_good : Good (F.mul binary64 (of_bits binary64 4611686018427387904)
+        (F.sqrt binary64 (F.div binary64 v j)))
+    pub two_rv_val : val (F.mul binary64 (of_bits binary64 4611686018427387904)
+        (F.sqrt binary64 (F.div binary64 v j)))
+        ≡ Q.◌*◌ (nat 2) (val (F.sqrt binary64 (F.div binary64 v j)))
+    pub diff_good : Good (F.sub binary64 (F.div binary64 d v)
+        (F.mul binary64 (of_bits binary64 4611686018427387904)
+          (F.sqrt binary64 (F.div binary64 v j))))
+
+pub make_vel_prep : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    → Q.◌≤◌ (val (F.sqrt binary64 (F.div binary64 v j)))
+            (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    → VelPrep d v a j
+make_vel_prep d v a j cbrt_res p dp rv_rd =
+    let rv = val (F.sqrt binary64 (F.div binary64 v j)) in
+    let rd = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+    let rv0 : Q.◌≤◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+    let rd0 : Q.◌≤◌ Q.𝟘 rd = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+    let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+    let sq_le : Q.◌≤◌ (Q.◌*◌ rv rv) (Q.◌*◌ rd rd) =
+      QR.lin (rv0 ✕ rv_rd & rd0 ✕ rv_rd) (reify atom) unfold follows in tt in
+    let cu_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ rv rv) rv) (Q.◌*◌ (Q.◌*◌ rd rd) rd) =
+      QR.lin (rv0 ✕ sq_le & rd0 ✕ rd0 ✕ rv_rd) (reify atom) unfold follows in tt in
+    let d_big : Q.◌≤◌ (1 // (2 ^ 85)) (val d) =
+      let rv2_lo : Q.◌≤◌ (1 // (2 ^ 42)) (Q.◌*◌ rv rv) =
+        QR.lin (rv0 ✕ p.r_vel_lo_num & p.r_vel_lo_num) (reify atom) unfold follows in tt in
+      let rv3_lo : Q.◌≤◌ (1 // (2 ^ 63)) (Q.◌*◌ (Q.◌*◌ rv rv) rv) =
+        QR.lin (rv0 ✕ rv2_lo & p.r_vel_lo_num) (reify atom) unfold follows in tt in
+      QR.lin (j0 ✕ cu_le & j0 ✕ rv3_lo & p.j_lo & dp.r_dist_hi) (reify atom) unfold follows in tt in
+    let hv : Q.◌<◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+    let qv = Q.◌/◌ (val d) (val v) in
+    let qv_inv = q_div_cancel (val d) (val v) hv in
+    let qv_pos : Q.◌<◌ Q.𝟘 qv = q_div_pos (val d) (val v) (QR.lin p.d_lo (reify atom) unfold follows in tt) hv in
+    let qv_lo_n : Q.◌≤◌ (least_normal binary64) qv =
+      QR.lin (d_big & qv_pos ✕ p.v_hi & qv_inv) (reify atom) unfold follows in tt in
+    let qv_hi_n : Q.◌≤◌ qv (nat (2 ^ 1020)) =
+      QR.lin (p.d_hi & qv_pos ✕ p.v_lo & qv_inv) (reify atom) unfold follows in tt in
+    let (qv_good, qv_ap) = div_approx d v p.gd p.gv hv qv_lo_n qv_hi_n in
+    let qv_q = approx_to_q u_rat qv (F.div binary64 d v) qv_ap in
+    let v0 : Q.◌≤◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+    let qv_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val d)) (Q.◌*◌ (val v) (val (F.div binary64 d v))) =
+      QR.lin (v0 ✕ qv_q.0 & qv_inv) (reify atom) unfold follows in tt in
+    let qv_hi : Q.◌≤◌ (Q.◌*◌ (val v) (val (F.div binary64 d v))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val d)) =
+      QR.lin (v0 ✕ qv_q.1 & qv_inv) (reify atom) unfold follows in tt in
+    let qv_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 d v)) =
+      QR.lin (qv_q.0 & qv_pos) (reify atom) unfold follows in tt in
+    let qv_hi_num : Q.◌≤◌ (val (F.div binary64 d v)) (nat (2 ^ 35)) =
+      QR.lin (qv_hi & p.d_hi & qv_nn ✕ p.v_lo) (reify atom) unfold follows in tt in
+    let two_f = of_bits binary64 4611686018427387904 in
+    let rv_f = F.sqrt binary64 (F.div binary64 v j) in
+    let two_v : val two_f ≡ (2 ^ 1) // (2 ^ 0) = two_bits.1 in
+    let (two_rv_good, two_rv_val0) = scale_exact_left two_f rv_f 0 1 two_bits.0 p.r_vel_good two_v
+          (QR.lin (p.r_vel_lo_num & QR.multiple rv two_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (p.r_vel_hi_num & QR.multiple rv two_bits.1) (reify atom) unfold follows in tt) in
+    let two_rv_val : val (F.mul binary64 two_f rv_f) ≡ Q.◌*◌ (nat 2) rv =
+      two_rv_val0 ∙ QR.lin (QR.multiple rv two_bits.1) (reify atom) unfold follows in tt in
+    let (diff_good, _) = sub_good_any (F.div binary64 d v) (F.mul binary64 two_f rv_f)
+          qv_good two_rv_good qv_nn
+          (QR.lin (p.r_vel_lo_num & two_rv_val) (reify atom) unfold follows in tt)
+          (QR.lin qv_hi_num (reify atom) unfold follows in tt)
+          (QR.lin (p.r_vel_hi_num & two_rv_val) (reify atom) unfold follows in tt) in
+    record {
+      qv_good = qv_good; qv_lo = qv_lo; qv_hi = qv_hi; qv_nn = qv_nn; qv_hi_num = qv_hi_num;
+      two_rv_good = two_rv_good; two_rv_val = two_rv_val; diff_good = diff_good;
+    }
+
+pub branch_vel : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    (vp : VelPrep d v a j)
+    → Q.◌≤◌ (val (F.sqrt binary64 (F.div binary64 v j))) (val (F.div binary64 a j))
+    → Q.◌≤◌ (val (F.sqrt binary64 (F.div binary64 v j)))
+            (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    → Nearby d v a j
+        (F.sqrt binary64 (F.div binary64 v j),
+         of_bits binary64 0,
+         greatest (F.sub binary64 (F.div binary64 d v)
+           (F.mul binary64 (of_bits binary64 4611686018427387904)
+             (F.sqrt binary64 (F.div binary64 v j))))
+           (of_bits binary64 0))
+branch_vel d v a j cbrt_res p dp vp rv_ra rv_rd =
+    let rv_f = F.sqrt binary64 (F.div binary64 v j) in
+    let rv = val rv_f in
+    let rv0 : Q.◌≤◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+    let rv_pos : Q.◌<◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+    let diff_f = F.sub binary64 (F.div binary64 d v)
+          (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f) in
+    let c_f = greatest diff_f (of_bits binary64 0) in
+    let s2 = Q.◌*◌ sigma sigma in
+    let s3 = Q.◌*◌ s2 sigma in
+    let z0 = zero_bits.1 in
+    elim (greatest_zero_cases diff_f vp.diff_good.0) [
+      | inl (c_eq, diff_pos) ↦
+          -- Case 2a: c = diff > 0
+          let qv_val = val (F.div binary64 d v) in
+          let qv_nn : Q.◌≤◌ Q.𝟘 qv_val = vp.qv_nn in
+          let (_, hv) = sub_good_any (F.div binary64 d v)
+                (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f)
+                vp.qv_good vp.two_rv_good qv_nn
+                (QR.lin (rv0 & vp.two_rv_val) (reify atom) unfold follows in tt)
+                (QR.lin vp.qv_hi_num (reify atom) unfold follows in tt)
+                (QR.lin (p.r_vel_hi_num & vp.two_rv_val) (reify atom) unfold follows in tt) in
+          let two_rv_le : Q.◌≤◌ (Q.◌*◌ (nat 2) rv) qv_val =
+            QR.lin (sub_pos_ge (F.div binary64 d v)
+                      (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f) hv diff_pos
+                    & vp.two_rv_val) (reify atom) unfold follows in tt in
+          let d0 : Q.◌≤◌ Q.𝟘 (Q.◌-◌ qv_val (val (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f))) =
+            QR.lin (two_rv_le & vp.two_rv_val) (reify atom) unfold follows in tt in
+          let (_, _, sub_ap) = sub_units_approx (F.div binary64 d v)
+                (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f)
+                vp.qv_good vp.two_rv_good d0
+                (QR.lin (vp.qv_hi_num & rv0 & vp.two_rv_val) (reify atom) unfold follows in tt) in
+          let sub_q = approx_to_q u_rat (Q.◌-◌ qv_val (val (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f))) diff_f
+                (subst (λ z. Approx u_real z (real diff_f)) (sym (rat-sub _ _)) sub_ap) in
+          let c = val c_f in
+          let cv_eq : c ≡ val diff_f = ap val c_eq in
+          let c_nn : Q.◌≤◌ Q.𝟘 c = QR.lin (diff_pos & cv_eq) (reify atom) unfold follows in tt in
+          let span = Q.◌+◌ (Q.◌*◌ (nat 2) rv) c in
+          let span_pos : Q.◌<◌ Q.𝟘 span = QR.lin (rv_pos & c_nn) (reify atom) unfold follows in tt in
+          let span_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) qv_val) span =
+            QR.lin (sub_q.0 & cv_eq & vp.two_rv_val & rv0) (reify atom) unfold follows in tt in
+          let span_hi : Q.◌≤◌ span (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) qv_val) =
+            QR.lin (sub_q.1 & cv_eq & vp.two_rv_val & rv0) (reify atom) unfold follows in tt in
+          let v' = Q.◌/◌ (val d) span in
+          let v'_eq : Q.◌*◌ v' span ≡ val d = q_div_cancel (val d) span span_pos in
+          let v'_pos : Q.◌<◌ Q.𝟘 v' =
+            q_div_pos (val d) span (QR.lin p.d_lo (reify atom) unfold follows in tt) span_pos in
+          let v0 : Q.◌≤◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+          let v'_hi : Q.◌≤◌ v' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (18 // (2 ^ 56))) (val v)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ v' span) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (18 // (2 ^ 56))) (val v)) span) =
+              QR.lin (v0 ✕ span_lo & vp.qv_lo & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra v' _ span span_pos prod in
+          let v'_lo : Q.◌≤◌ (val v) (Q.◌*◌ sigma v') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val v) span) (Q.◌*◌ (Q.◌*◌ sigma v') span) =
+              QR.lin (v0 ✕ span_hi & vp.qv_hi & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val v) (Q.◌*◌ sigma v') span span_pos prod in
+          let near_v : Near sigma (val v) v' =
+            (v'_lo, QR.lin (v'_hi & p.v_lo) (reify atom) unfold follows in tt) in
+          let rv2 = Q.◌*◌ rv rv in
+          let rv2_pos : Q.◌<◌ Q.𝟘 rv2 = QR.lin (rv_pos ✕ rv_pos) (reify atom) unfold follows in tt in
+          let j' = Q.◌/◌ v' rv2 in
+          let j'_eq : Q.◌*◌ j' rv2 ≡ v' = q_div_cancel v' rv2 rv2_pos in
+          let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (48 // (2 ^ 56))) (val j)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ j' rv2) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (48 // (2 ^ 56))) (val j)) rv2) =
+              QR.lin (j'_eq & v'_hi & p.r_vel_lo & p.v_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra j' _ rv2 rv2_pos prod in
+          let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val j) rv2) (Q.◌*◌ (Q.◌*◌ s3 j') rv2) =
+              QR.lin (j'_eq & v'_lo & p.r_vel_hi & p.v_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') rv2 rv2_pos prod in
+          let near_j : Near s3 (val j) j' =
+            (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+          let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+          let jr_le : Q.◌≤◌ (Q.◌*◌ j' rv) (Q.◌*◌ s2 (val a)) =
+            QR.lin (rv0 ✕ j'_hi & j0 ✕ rv_ra & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+          let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' rv)
+                (unfold computes in tt) (QR.lin p.a_lo (reify atom) unfold follows in tt) jr_le in
+          let opt : Optimum (val d) v' a' j' rv (val (of_bits binary64 0)) c =
+            (v'_pos, rv0, rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘), c_nn,
+             jr_le_a',
+             rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+             rw z0 (QR.lin j'_eq (reify atom) unfold follows in tt),
+             rw z0 (QR.lin (QR.multiple c j'_eq) (reify atom) unfold follows in tt),
+             rw z0 (QR.lin (QR.multiple span j'_eq & v'_eq) (reify atom) unfold follows in tt)) in
+          ((p.r_vel_good.0, tt, subst IsFinite (sym c_eq) vp.diff_good.0),
+           (v', a', j', opt, near_v, near_a, near_j))
+      | inr (c_eq, diff_le0) ↦
+          -- Case 2b: c = 0, so qv ≤ 2*rv AND rv ≤ rd
+          let qv_val = val (F.div binary64 d v) in
+          let qv_nn : Q.◌≤◌ Q.𝟘 qv_val = vp.qv_nn in
+          let qv_le_2rv : Q.◌≤◌ qv_val (Q.◌*◌ (nat 2) rv) =
+            let raw = sub_nonpos_le (F.div binary64 d v)
+                  (F.mul binary64 (of_bits binary64 4611686018427387904) rv_f)
+                  vp.qv_good vp.two_rv_good qv_nn
+                  (QR.lin (rv0 & vp.two_rv_val) (reify atom) unfold follows in tt)
+                  (QR.lin vp.qv_hi_num (reify atom) unfold follows in tt)
+                  (QR.lin (p.r_vel_hi_num & vp.two_rv_val) (reify atom) unfold follows in tt)
+                  diff_le0 in
+            QR.lin (raw & vp.two_rv_val) (reify atom) unfold follows in tt in
+          let den = Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) rv) rv) rv in
+          let den_pos : Q.◌<◌ Q.𝟘 den = QR.lin (rv_pos ✕ rv_pos ✕ rv_pos) (reify atom) unfold follows in tt in
+          let j' = Q.◌/◌ (val d) den in
+          let j'_eq : Q.◌*◌ j' den ≡ val d = q_div_cancel (val d) den den_pos in
+          let v0 : Q.◌≤◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+          let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+          let d_le_2vrv : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val d)) (Q.◌*◌ (Q.◌*◌ (nat 2) (val v)) rv) =
+            QR.lin (v0 ✕ qv_le_2rv & vp.qv_lo) (reify atom) unfold follows in tt in
+          let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (38 // (2 ^ 56))) (val j)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ j' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (38 // (2 ^ 56))) (val j)) den) =
+              QR.lin (j'_eq & d_le_2vrv & rv0 ✕ p.r_vel_lo & p.d_lo & p.v_lo ✕ rv0)
+                (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra j' _ den den_pos prod in
+          let rd = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+          let rd0 : Q.◌≤◌ Q.𝟘 rd = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+          let sq_le : Q.◌≤◌ (Q.◌*◌ rv rv) (Q.◌*◌ rd rd) =
+            QR.lin (rv0 ✕ rv_rd & rd0 ✕ rv_rd) (reify atom) unfold follows in tt in
+          let cu_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ rv rv) rv) (Q.◌*◌ (Q.◌*◌ rd rd) rd) =
+            QR.lin (rv0 ✕ sq_le & rd0 ✕ rd0 ✕ rv_rd) (reify atom) unfold follows in tt in
+          let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val j) den) (Q.◌*◌ (Q.◌*◌ s3 j') den) =
+              QR.lin (j0 ✕ cu_le & dp.r_dist_hi & j'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') den den_pos prod in
+          let near_j : Near s3 (val j) j' =
+            (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+          let jr_le : Q.◌≤◌ (Q.◌*◌ j' rv) (Q.◌*◌ s2 (val a)) =
+            QR.lin (rv0 ✕ j'_hi & j0 ✕ rv_ra & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+          let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' rv)
+                (unfold computes in tt) (QR.lin p.a_lo (reify atom) unfold follows in tt) jr_le in
+          let jrr_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ j' rv) rv) (Q.◌*◌ sigma (val v)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ j' rv) rv) (Q.◌*◌ (nat 2) rv))
+                             (Q.◌*◌ (Q.◌*◌ sigma (val v)) (Q.◌*◌ (nat 2) rv)) =
+              QR.lin (j'_eq & d_le_2vrv & p.d_lo & v0 ✕ rv0) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra _ _ (Q.◌*◌ (nat 2) rv)
+              (QR.lin rv_pos (reify atom) unfold follows in tt) prod in
+          let (v', v_le_v', jrr_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ (Q.◌*◌ j' rv) rv)
+                (unfold computes in tt) (QR.lin p.v_lo (reify atom) unfold follows in tt) jrr_le in
+          let c = val c_f in
+          let cv_eq : c ≡ Q.𝟘 = ap val c_eq ∙ z0 in
+          let opt : Optimum (val d) v' a' j' rv (val (of_bits binary64 0)) c =
+            (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+             rv0,
+             rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘),
+             rw cv_eq (Ord.≤_refl ℚ_algebra Q.𝟘),
+             jr_le_a',
+             rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+             rw z0 (QR.lin jrr_le_v' (reify atom) unfold follows in tt),
+             rw cv_eq (QR.ring (reify atom) (unfold alike in tt)),
+             rw (cv_eq, z0) (QR.lin j'_eq (reify atom) unfold follows in tt)) in
+          ((p.r_vel_good.0, tt, subst IsFinite (sym c_eq) tt),
+           (v', a', j', opt, near_v, near_a, near_j))
+    ]
+
+-- ---- Branches 3 & 4 preparation: q, disc, rt, den, s_dist, s_cap
+
+abbrev e_sdist : ℚ
+e_sdist = 82 // (2 ^ 56)
+
+pub record AccPrep (d v a j : Float) : Type 0 where
+    pub q_good : Good (F.div binary64 d a)
+    pub disc_good : Good (F.add binary64
+        (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+        (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))
+    pub rt_good : Good (F.sqrt binary64 (F.add binary64
+        (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+        (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))
+    pub den_good : Good (F.add binary64 (F.div binary64 a j)
+        (F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+          (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))
+    pub s_dist_good : Good (F.div binary64
+        (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+        (F.add binary64 (F.div binary64 a j)
+          (F.sqrt binary64 (F.add binary64
+            (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+            (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))))
+    pub s_dist_pos : Q.◌<◌ Q.𝟘 (val (F.div binary64
+        (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+        (F.add binary64 (F.div binary64 a j)
+          (F.sqrt binary64 (F.add binary64
+            (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+            (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))))
+    pub s_dist_hi_num : Q.◌≤◌ (val (F.div binary64
+        (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+        (F.add binary64 (F.div binary64 a j)
+          (F.sqrt binary64 (F.add binary64
+            (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+            (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))))) (nat (2 ^ 80))
+    pub s_dist_quad_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_sdist) (val d))
+        (Q.◌*◌ (Q.◌*◌ (val a) (val (F.div binary64
+          (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+          (F.add binary64 (F.div binary64 a j)
+            (F.sqrt binary64 (F.add binary64
+              (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+              (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))))))
+          (Q.◌+◌ (val (F.div binary64
+            (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+            (F.add binary64 (F.div binary64 a j)
+              (F.sqrt binary64 (F.add binary64
+                (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+                (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))))
+            (val (F.div binary64 a j))))
+    pub s_dist_quad_hi : Q.◌≤◌
+        (Q.◌*◌ (Q.◌*◌ (val a) (val (F.div binary64
+          (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+          (F.add binary64 (F.div binary64 a j)
+            (F.sqrt binary64 (F.add binary64
+              (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+              (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))))))
+          (Q.◌+◌ (val (F.div binary64
+            (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+            (F.add binary64 (F.div binary64 a j)
+              (F.sqrt binary64 (F.add binary64
+                (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+                (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))))
+            (val (F.div binary64 a j))))
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_sdist) (val d))
+    pub s_cap_good : Good (F.div binary64 v a)
+    pub s_cap_lo_num : Q.◌≤◌ (1 // (2 ^ 41)) (val (F.div binary64 v a))
+    pub s_cap_hi_num : Q.◌≤◌ (val (F.div binary64 v a)) (nat (2 ^ 41))
+    pub s_cap_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val v)) (Q.◌*◌ (val a) (val (F.div binary64 v a)))
+    pub s_cap_hi : Q.◌≤◌ (Q.◌*◌ (val a) (val (F.div binary64 v a))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val v))
+    pub d_big : Q.◌≤◌ (1 // (2 ^ 150)) (val d)
+
+pub make_acc_prep : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    → Q.◌≤◌ (val (F.div binary64 a j))
+            (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    → AccPrep d v a j
+make_acc_prep d v a j cbrt_res p dp ra_rd =
+    let ra_f = F.div binary64 a j in
+    let ra = val ra_f in
+    let ra0 : Q.◌≤◌ Q.𝟘 ra = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let rd = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+    let rd0 : Q.◌≤◌ Q.𝟘 rd = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+    let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+    let sq_le : Q.◌≤◌ (Q.◌*◌ ra ra) (Q.◌*◌ rd rd) =
+      QR.lin (ra0 ✕ ra_rd & rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+    let cu_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ ra ra) ra) (Q.◌*◌ (Q.◌*◌ rd rd) rd) =
+      QR.lin (ra0 ✕ sq_le & rd0 ✕ rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+    let d_big : Q.◌≤◌ (1 // (2 ^ 150)) (val d) =
+      let ra2_lo : Q.◌≤◌ (1 // (2 ^ 82)) (Q.◌*◌ ra ra) =
+        QR.lin (ra0 ✕ p.r_acc_lo_num & p.r_acc_lo_num) (reify atom) unfold follows in tt in
+      let ra3_lo : Q.◌≤◌ (1 // (2 ^ 123)) (Q.◌*◌ (Q.◌*◌ ra ra) ra) =
+        QR.lin (ra0 ✕ ra2_lo & p.r_acc_lo_num) (reify atom) unfold follows in tt in
+      QR.lin (j0 ✕ cu_le & j0 ✕ ra3_lo & p.j_lo & dp.r_dist_hi) (reify atom) unfold follows in tt in
+    -- q = d / a
+    let ha : Q.◌<◌ Q.𝟘 (val a) = QR.lin p.a_lo (reify atom) unfold follows in tt in
+    let qa = Q.◌/◌ (val d) (val a) in
+    let qa_inv = q_div_cancel (val d) (val a) ha in
+    let qa_pos : Q.◌<◌ Q.𝟘 qa = q_div_pos (val d) (val a) (QR.lin p.d_lo (reify atom) unfold follows in tt) ha in
+    let qa_lo_n : Q.◌≤◌ (least_normal binary64) qa =
+      QR.lin (d_big & qa_pos ✕ p.a_hi & qa_inv) (reify atom) unfold follows in tt in
+    let qa_hi_n : Q.◌≤◌ qa (nat (2 ^ 1020)) =
+      QR.lin (p.d_hi & qa_pos ✕ p.a_lo & qa_inv) (reify atom) unfold follows in tt in
+    let (q_good, q_ap) = div_approx d a p.gd p.ga ha qa_lo_n qa_hi_n in
+    let q_f = F.div binary64 d a in
+    let q_q = approx_to_q u_rat qa q_f q_ap in
+    let a0 : Q.◌≤◌ Q.𝟘 (val a) = QR.lin p.a_lo (reify atom) unfold follows in tt in
+    let q_nn : Q.◌≤◌ Q.𝟘 (val q_f) = QR.lin (q_q.0 & qa_pos) (reify atom) unfold follows in tt in
+    let q_lo_num : Q.◌≤◌ (1 // (2 ^ 175)) (val q_f) =
+      QR.lin (a0 ✕ q_q.0 & qa_inv & d_big & q_nn ✕ p.a_hi) (reify atom) unfold follows in tt in
+    let q_hi_num : Q.◌≤◌ (val q_f) (nat (2 ^ 35)) =
+      QR.lin (a0 ✕ q_q.1 & qa_inv & p.d_hi & q_nn ✕ p.a_lo) (reify atom) unfold follows in tt in
+    -- r2 = r_acc * r_acc
+    let r2_lo_n : Q.◌≤◌ (least_normal binary64) (Q.◌*◌ ra ra) =
+      QR.lin (ra0 ✕ p.r_acc_lo_num & p.r_acc_lo_num) (reify atom) unfold follows in tt in
+    let r2_hi_n : Q.◌≤◌ (Q.◌*◌ ra ra) (nat (2 ^ 1020)) =
+      QR.lin (ra0 ✕ p.r_acc_hi_num & p.r_acc_hi_num) (reify atom) unfold follows in tt in
+    let (r2_good, r2_ap) = mul_approx ra_f ra_f p.r_acc_good p.r_acc_good r2_lo_n r2_hi_n in
+    let r2_f = F.mul binary64 ra_f ra_f in
+    let r2_lo : Q.◌≤◌ (1 // (2 ^ 83)) (val r2_f) =
+      let q2 = approx_to_q u_rat (Q.◌*◌ ra ra) r2_f
+            (subst (λ z. Approx u_real z (real r2_f)) (sym (rat-mul ra ra)) r2_ap) in
+      QR.lin (q2.0 & ra0 ✕ p.r_acc_lo_num & p.r_acc_lo_num) (reify atom) unfold follows in tt in
+    let r2_hi : Q.◌≤◌ (val r2_f) (nat (2 ^ 83)) =
+      let q2 = approx_to_q u_rat (Q.◌*◌ ra ra) r2_f
+            (subst (λ z. Approx u_real z (real r2_f)) (sym (rat-mul ra ra)) r2_ap) in
+      QR.lin (q2.1 & ra0 ✕ p.r_acc_hi_num & p.r_acc_hi_num) (reify atom) unfold follows in tt in
+    -- 4 * q (exact)
+    let four_f = of_bits binary64 4616189618054758400 in
+    let four_v : val four_f ≡ (2 ^ 2) // (2 ^ 0) = four_bits.1 in
+    let fourq_f = F.mul binary64 four_f q_f in
+    let (fourq_good, fourq_val0) = scale_exact_left four_f q_f 0 2 four_bits.0 q_good four_v
+          (QR.lin (q_lo_num & QR.multiple (val q_f) four_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (q_hi_num & QR.multiple (val q_f) four_bits.1) (reify atom) unfold follows in tt) in
+    let fourq_val : val fourq_f ≡ Q.◌*◌ (nat 4) (val q_f) =
+      fourq_val0 ∙ QR.lin (QR.multiple (val q_f) four_bits.1) (reify atom) unfold follows in tt in
+    -- disc = r2 + 4*q
+    let disc_lo_q : Q.◌≤◌ (least_normal binary64) (Q.◌+◌ (val r2_f) (val fourq_f)) =
+      QR.lin (r2_lo & q_lo_num & fourq_val) (reify atom) unfold follows in tt in
+    let disc_hi_q : Q.◌≤◌ (Q.◌+◌ (val r2_f) (val fourq_f)) (nat (2 ^ 1020)) =
+      QR.lin (r2_hi & q_hi_num & fourq_val) (reify atom) unfold follows in tt in
+    let (disc_good, disc_ap0) = add_approx r2_f fourq_f r2_good fourq_good disc_lo_q disc_hi_q in
+    let disc_f = F.add binary64 r2_f fourq_f in
+    let disc_exact : ℝ = real ra_f * real ra_f + whole 4 * real q_f in
+    let disc_exact0 : 𝟘 ≤ disc_exact =
+      lin (rat_nonneg _ ra0 ✕ rat_nonneg _ ra0
+           & rat_nonneg (val q_f) q_nn)
+        (reify atom) unfold follows in tt in
+    let fourq_r : real fourq_f ≡ whole 4 * real q_f = ap rat fourq_val ∙ rat-mul (nat 4) (val q_f) in
+    let sum_ap : Approx u_real disc_exact (real r2_f + real fourq_f) =
+      approx_add u_real (real ra_f * real ra_f) (whole 4 * real q_f) (real r2_f) (real fourq_f)
+        r2_ap
+        (lin (of_≡ fourq_r & rat_nonneg (val q_f) q_nn)
+           (reify atom) unfold follows in tt,
+         lin (of_≡ fourq_r & rat_nonneg (val q_f) q_nn)
+           (reify atom) unfold follows in tt) in
+    let disc_ap : Approx (rat (17 // (2 ^ 56))) disc_exact (real disc_f) =
+      approx_trans u_real u_real (rat (17 // (2 ^ 56)))
+        disc_exact (real r2_f + real fourq_f) (real disc_f) disc_exact0
+        (rat_nonneg _ (unfold computes in tt)) (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) disc_ap0 sum_ap in
+    let disc_q = approx_to_q u_rat (Q.◌+◌ (val r2_f) (val fourq_f)) disc_f
+          (subst (λ z. Approx u_real z (real disc_f)) (sym (rat-add (val r2_f) (val fourq_f))) disc_ap0) in
+    let disc_lo100 : Q.◌≤◌ (1 // (2 ^ 100)) (val disc_f) =
+      QR.lin (disc_q.0 & r2_lo & q_nn & fourq_val) (reify atom) unfold follows in tt in
+    let disc_hi100 : Q.◌≤◌ (val disc_f) (nat (2 ^ 100)) =
+      QR.lin (disc_q.1 & r2_hi & q_hi_num & fourq_val) (reify atom) unfold follows in tt in
+    -- rt = sqrt(disc)
+    let (rt_good, rt_ap0) = sqrt_approx disc_f disc_good disc_lo100 disc_hi100 in
+    let rt_f = F.sqrt binary64 disc_f in
+    let rt_exact : ℝ = sqrt disc_exact in
+    let rt_exact0 : 𝟘 ≤ rt_exact = sqrt_nonneg disc_exact in
+    let rt_ap1 : Approx (rat (51 // 100) * rat (17 // (2 ^ 56))) rt_exact (sqrt (real disc_f)) =
+      approx_sqrt (rat (17 // (2 ^ 56))) disc_exact (real disc_f) disc_exact0
+        (rat_nonneg _ (QR.lin disc_lo100 (reify atom) unfold follows in tt))
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) disc_ap in
+    let rt_ap : Approx (rat (17 // (2 ^ 56))) rt_exact (real rt_f) =
+      approx_trans (rat u_root) (rat (51 // 100) * rat (17 // (2 ^ 56))) (rat (17 // (2 ^ 56)))
+        rt_exact (sqrt (real disc_f)) (real rt_f) rt_exact0
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) rt_ap0 rt_ap1 in
+    let rt_nn : Q.◌≤◌ Q.𝟘 (val rt_f) =
+      rat_reflects _ _ (lin (rt_ap.0 & rt_exact0) (reify atom) unfold follows in tt) in
+    let rt_hi_num : Q.◌≤◌ (val rt_f) (nat (2 ^ 51)) =
+      let rtr0 : 𝟘 ≤ real rt_f = rat_nonneg _ rt_nn in
+      let sq_hi : Q.◌≤◌ (Q.◌*◌ (val rt_f) (val rt_f)) (Q.◌*◌ (nat (2 ^ 51)) (nat (2 ^ 51))) =
+        rat_reflects _ _ (lin (rt_ap0.1 ✕ rtr0 & rt_ap0.1 ✕ sqrt_nonneg (real disc_f)
+                               & of_≡ (sqrt-mul-sqrt_of_nonneg (real disc_f)
+                                   (rat_nonneg _ (QR.lin disc_lo100 (reify atom) unfold follows in tt)))
+                               & rat_mono _ _ disc_hi100 & of_≡ (rat-mul (val rt_f) (val rt_f)))
+          (reify atom) unfold follows in tt) in
+      Ord.≤_of_squares ℚ_algebra (val rt_f) (nat (2 ^ 51)) (unfold computes in tt) sq_hi in
+    -- den = r_acc + rt
+    let den_lo_q : Q.◌≤◌ (least_normal binary64) (Q.◌+◌ ra (val rt_f)) =
+      QR.lin (p.r_acc_lo_num & rt_nn) (reify atom) unfold follows in tt in
+    let den_hi_q : Q.◌≤◌ (Q.◌+◌ ra (val rt_f)) (nat (2 ^ 1020)) =
+      QR.lin (p.r_acc_hi_num & rt_hi_num) (reify atom) unfold follows in tt in
+    let (den_good, den_ap0) = add_approx ra_f rt_f p.r_acc_good rt_good den_lo_q den_hi_q in
+    let den_f = F.add binary64 ra_f rt_f in
+    let den_exact : ℝ = real ra_f + rt_exact in
+    let den_exact_pos : 𝟘 < den_exact =
+      <_of_<_of_≤ 𝟘 (real ra_f) den_exact
+        (rat-pos ℝ ra (QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt))
+        (lin rt_exact0 (reify atom) unfold follows in tt) in
+    let den_exact0 : 𝟘 ≤ den_exact = ≤_of_< 𝟘 den_exact den_exact_pos in
+    let den_sum_ap : Approx (rat (17 // (2 ^ 56))) den_exact (real ra_f + real rt_f) =
+      approx_add (rat (17 // (2 ^ 56))) (real ra_f) rt_exact (real ra_f) (real rt_f)
+        (lin (rat_nonneg _ ra0) (reify atom) unfold follows in tt,
+         lin (rat_nonneg _ ra0) (reify atom) unfold follows in tt) rt_ap in
+    let den_ap : Approx (rat (26 // (2 ^ 56))) den_exact (real den_f) =
+      approx_trans u_real (rat (17 // (2 ^ 56))) (rat (26 // (2 ^ 56)))
+        den_exact (real ra_f + real rt_f) (real den_f) den_exact0
+        (rat_nonneg _ (unfold computes in tt)) (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) den_ap0 den_sum_ap in
+    let den_lo_num : Q.◌≤◌ (1 // (2 ^ 42)) (val den_f) =
+      rat_reflects _ _ (lin (den_ap.0 & rat_mono _ _ p.r_acc_lo_num & rt_exact0)
+        (reify atom) unfold follows in tt) in
+    let den_hi_num : Q.◌≤◌ (val den_f) (nat (2 ^ 53)) =
+      let dq = approx_to_q u_rat (Q.◌+◌ ra (val rt_f)) den_f
+            (subst (λ z. Approx u_real z (real den_f)) (sym (rat-add ra (val rt_f))) den_ap0) in
+      QR.lin (dq.1 & p.r_acc_hi_num & rt_hi_num) (reify atom) unfold follows in tt in
+    -- 2 * q (exact)
+    let two_f = of_bits binary64 4611686018427387904 in
+    let two_v : val two_f ≡ (2 ^ 1) // (2 ^ 0) = two_bits.1 in
+    let twoq_f = F.mul binary64 two_f q_f in
+    let (twoq_good, twoq_val0) = scale_exact_left two_f q_f 0 1 two_bits.0 q_good two_v
+          (QR.lin (q_lo_num & QR.multiple (val q_f) two_bits.1) (reify atom) unfold follows in tt)
+          (QR.lin (q_hi_num & QR.multiple (val q_f) two_bits.1) (reify atom) unfold follows in tt) in
+    let twoq_val : val twoq_f ≡ Q.◌*◌ (nat 2) (val q_f) =
+      twoq_val0 ∙ QR.lin (QR.multiple (val q_f) two_bits.1) (reify atom) unfold follows in tt in
+    -- s_dist = (2 * q) / den
+    let den_pos_q : Q.◌<◌ Q.𝟘 (val den_f) = QR.lin den_lo_num (reify atom) unfold follows in tt in
+    let qsd = Q.◌/◌ (val twoq_f) (val den_f) in
+    let qsd_inv = q_div_cancel (val twoq_f) (val den_f) den_pos_q in
+    let qsd_pos : Q.◌<◌ Q.𝟘 qsd =
+      q_div_pos _ _ (QR.lin (q_lo_num & twoq_val) (reify atom) unfold follows in tt) den_pos_q in
+    let qsd_lo_n : Q.◌≤◌ (least_normal binary64) qsd =
+      QR.lin (q_lo_num & twoq_val & qsd_pos ✕ den_hi_num & qsd_inv) (reify atom) unfold follows in tt in
+    let qsd_hi_n : Q.◌≤◌ qsd (nat (2 ^ 1020)) =
+      QR.lin (q_hi_num & twoq_val & qsd_pos ✕ den_lo_num & qsd_inv) (reify atom) unfold follows in tt in
+    let (s_dist_good, s_dist_ap0) = div_approx twoq_f den_f twoq_good den_good den_pos_q qsd_lo_n qsd_hi_n in
+    let s_dist_f = F.div binary64 twoq_f den_f in
+    -- Connect s_dist to s_q = (2 * real q_f) / den_exact
+    let den_r_pos : 𝟘 < real den_f = rat-pos ℝ (val den_f) den_pos_q in
+    let iden_ex = inv den_exact (inr den_exact_pos) in
+    let iden_f = inv (real den_f) (inr den_r_pos) in
+    let inv_ap : Approx (rat (27 // (2 ^ 56))) iden_ex iden_f =
+      approx_inv (rat (26 // (2 ^ 56))) (rat (27 // (2 ^ 56))) den_exact (real den_f)
+        den_exact_pos den_r_pos
+        (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) den_ap in
+    let sq_ex : ℝ = whole 2 * real q_f * iden_ex in
+    let twoq_r : real twoq_f ≡ whole 2 * real q_f = ap rat twoq_val ∙ rat-mul (nat 2) (val q_f) in
+    let qsd_r : rat {R = ℝ} qsd ≡ whole 2 * real q_f * iden_f =
+      real_of_rat_div (val twoq_f) (val den_f) den_pos_q den_r_pos
+      ∙ ap (λ z. z * iden_f) twoq_r in
+    let qsd_ap : Approx (rat (27 // (2 ^ 56))) sq_ex (rat qsd) =
+      subst (λ z. Approx (rat (27 // (2 ^ 56))) sq_ex z) (sym qsd_r)
+        (approx_scale (rat (27 // (2 ^ 56))) (whole 2 * real q_f) iden_ex iden_f
+          (lin (rat_nonneg (val q_f) q_nn) (reify atom) unfold follows in tt)
+          inv_ap) in
+    let sq_ex0 : 𝟘 ≤ sq_ex =
+      lin (rat_nonneg (val q_f) q_nn
+           ✕ ≤_of_< 𝟘 iden_ex (reals.Field.Strict.inv-pos den_exact (inr den_exact_pos) den_exact_pos))
+        (reify atom) unfold follows in tt in
+    let sd_ap : Approx (rat (36 // (2 ^ 56))) sq_ex (real s_dist_f) =
+      approx_trans u_real (rat (27 // (2 ^ 56))) (rat (36 // (2 ^ 56)))
+        sq_ex (rat qsd) (real s_dist_f) sq_ex0
+        (rat_nonneg _ (unfold computes in tt)) (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) s_dist_ap0 qsd_ap in
+    -- Exact algebraic identity: sq_ex * (sq_ex + real ra_f) = real q_f
+    let rt_sq : rt_exact * rt_exact ≡ disc_exact = sqrt-mul-sqrt_of_nonneg disc_exact disc_exact0 in
+    let den_inv : den_exact * iden_ex ≡ 𝟙 = mul-inv den_exact (inr den_exact_pos) in
+    let sq_quad : sq_ex * (sq_ex + real ra_f) ≡ real q_f =
+      let num_eq : (whole 2 * real q_f) * (whole 2 * real q_f + real ra_f * den_exact)
+                 ≡ den_exact * den_exact * real q_f =
+        to_≡ (lin (multiple (real q_f) (of_≡ rt_sq)) (reify atom) unfold follows in tt) in
+      to_≡ (lin (multiple (iden_ex * iden_ex) (of_≡ num_eq)
+                 & multiple (whole 2 * real q_f * real ra_f * iden_ex) (of_≡ den_inv)
+                 & multiple (den_exact * real q_f * iden_ex) (of_≡ den_inv)
+                 & multiple (real q_f) (of_≡ den_inv))
+        (reify atom) unfold follows in tt) in
+    let sd_r = real s_dist_f in
+    let sd_r0 : 𝟘 ≤ sd_r = lin (sd_ap.0 & sq_ex0) (reify atom) unfold follows in tt in
+    let sum_sd_ap : Approx (rat (36 // (2 ^ 56))) (sq_ex + real ra_f) (sd_r + real ra_f) =
+      approx_add (rat (36 // (2 ^ 56))) sq_ex (real ra_f) sd_r (real ra_f) sd_ap
+        (lin (rat_nonneg _ ra0) (reify atom) unfold follows in tt,
+         lin (rat_nonneg _ ra0) (reify atom) unfold follows in tt) in
+    let prod_sd_ap : Approx (rat (73 // (2 ^ 56))) (real q_f) (sd_r * (sd_r + real ra_f)) =
+      subst (λ z. Approx (rat (73 // (2 ^ 56))) z (sd_r * (sd_r + real ra_f))) sq_quad
+        (approx_mul_nn (rat (36 // (2 ^ 56))) (rat (36 // (2 ^ 56))) (rat (73 // (2 ^ 56)))
+          sq_ex (sq_ex + real ra_f) sd_r (sd_r + real ra_f)
+          sq_ex0 (lin (sq_ex0 & rat_nonneg _ ra0) (reify atom) unfold follows in tt)
+          (lin (sd_r0 & rat_nonneg _ ra0) (reify atom) unfold follows in tt)
+          (rat_nonneg _ (unfold computes in tt))
+          (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) sd_ap sum_sd_ap) in
+    let prod_qa_ap : Approx (rat e_sdist) (rat qa) (sd_r * (sd_r + real ra_f)) =
+      approx_trans (rat (73 // (2 ^ 56))) u_real (rat e_sdist)
+        (rat qa) (real q_f) (sd_r * (sd_r + real ra_f))
+        (rat_nonneg _ (QR.lin qa_pos (reify atom) unfold follows in tt))
+        (rat_nonneg _ (unfold computes in tt)) (rat_nonneg _ (unfold computes in tt))
+        (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) prod_sd_ap q_ap in
+    let sdv = val s_dist_f in
+    let sd_prod_eq : rat {R = ℝ} (Q.◌*◌ sdv (Q.◌+◌ sdv ra)) ≡ sd_r * (sd_r + real ra_f) =
+      rat-mul sdv (Q.◌+◌ sdv ra) ∙ ap (λ z. sd_r * z) (rat-add sdv ra) in
+    let sd_q_lo : Q.◌≤◌ (Q.◌-◌ qa (Q.◌*◌ e_sdist qa)) (Q.◌*◌ sdv (Q.◌+◌ sdv ra)) =
+      rat_reflects _ _ (lin (prod_qa_ap.0 & of_≡ sd_prod_eq
+                             & of_≡ (rat-sub qa (Q.◌*◌ e_sdist qa)) & of_≡ (rat-mul e_sdist qa))
+        (reify atom) unfold follows in tt) in
+    let sd_q_hi : Q.◌≤◌ (Q.◌*◌ sdv (Q.◌+◌ sdv ra)) (Q.◌+◌ qa (Q.◌*◌ e_sdist qa)) =
+      rat_reflects _ _ (lin (prod_qa_ap.1 & of_≡ sd_prod_eq
+                             & of_≡ (rat-add qa (Q.◌*◌ e_sdist qa)) & of_≡ (rat-mul e_sdist qa))
+        (reify atom) unfold follows in tt) in
+    let s_dist_quad_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_sdist) (val d)) (Q.◌*◌ (Q.◌*◌ (val a) sdv) (Q.◌+◌ sdv ra)) =
+      QR.lin (a0 ✕ sd_q_lo & qa_inv) (reify atom) unfold follows in tt in
+    let s_dist_quad_hi : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (val a) sdv) (Q.◌+◌ sdv ra)) (Q.◌*◌ (Q.◌+◌ Q.𝟙 e_sdist) (val d)) =
+      QR.lin (a0 ✕ sd_q_hi & qa_inv) (reify atom) unfold follows in tt in
+    let sd_q_ap = approx_to_q u_rat qsd s_dist_f s_dist_ap0 in
+    let den0 : Q.◌≤◌ Q.𝟘 (val den_f) = QR.lin den_pos_q (reify atom) unfold follows in tt in
+    let s_dist_nn : Q.◌≤◌ Q.𝟘 sdv = QR.lin (sd_q_ap.0 & qsd_pos) (reify atom) unfold follows in tt in
+    let s_dist_pos : Q.◌<◌ Q.𝟘 sdv =
+      QR.lin (den0 ✕ sd_q_ap.0 & qsd_inv & q_lo_num & twoq_val & s_dist_nn ✕ den_hi_num) (reify atom) unfold follows in tt in
+    let s_dist_hi_num : Q.◌≤◌ sdv (nat (2 ^ 80)) =
+      QR.lin (den0 ✕ sd_q_ap.1 & qsd_inv & q_hi_num & twoq_val & s_dist_nn ✕ den_lo_num) (reify atom) unfold follows in tt in
+    -- s_cap = v / a
+    let qva = Q.◌/◌ (val v) (val a) in
+    let va_inv = q_div_cancel (val v) (val a) ha in
+    let qva_pos : Q.◌<◌ Q.𝟘 qva = q_div_pos (val v) (val a) (QR.lin p.v_lo (reify atom) unfold follows in tt) ha in
+    let qva_lo : Q.◌≤◌ (least_normal binary64) qva =
+      QR.lin (p.v_lo & qva_pos ✕ p.a_hi & va_inv) (reify atom) unfold follows in tt in
+    let qva_hi : Q.◌≤◌ qva (nat (2 ^ 1020)) =
+      QR.lin (p.v_hi & qva_pos ✕ p.a_lo & va_inv) (reify atom) unfold follows in tt in
+    let (s_cap_good, s_cap_ap) = div_approx v a p.gv p.ga ha qva_lo qva_hi in
+    let s_cap_q = approx_to_q u_rat qva (F.div binary64 v a) s_cap_ap in
+    let s_cap_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val v)) (Q.◌*◌ (val a) (val (F.div binary64 v a))) =
+      QR.lin (a0 ✕ s_cap_q.0 & va_inv) (reify atom) unfold follows in tt in
+    let s_cap_hi : Q.◌≤◌ (Q.◌*◌ (val a) (val (F.div binary64 v a))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val v)) =
+      QR.lin (a0 ✕ s_cap_q.1 & va_inv) (reify atom) unfold follows in tt in
+    let s_cap_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 v a)) =
+      QR.lin (s_cap_q.0 & qva_pos) (reify atom) unfold follows in tt in
+    let s_cap_lo_num : Q.◌≤◌ (1 // (2 ^ 41)) (val (F.div binary64 v a)) =
+      QR.lin (s_cap_lo & p.v_lo & s_cap_nn ✕ p.a_hi) (reify atom) unfold follows in tt in
+    let s_cap_hi_num : Q.◌≤◌ (val (F.div binary64 v a)) (nat (2 ^ 41)) =
+      QR.lin (s_cap_hi & p.v_hi & s_cap_nn ✕ p.a_lo) (reify atom) unfold follows in tt in
+    record {
+      q_good = q_good; disc_good = disc_good; rt_good = rt_good; den_good = den_good;
+      s_dist_good = s_dist_good; s_dist_pos = s_dist_pos; s_dist_hi_num = s_dist_hi_num;
+      s_dist_quad_lo = s_dist_quad_lo; s_dist_quad_hi = s_dist_quad_hi;
+      s_cap_good = s_cap_good; s_cap_lo_num = s_cap_lo_num; s_cap_hi_num = s_cap_hi_num;
+      s_cap_lo = s_cap_lo; s_cap_hi = s_cap_hi; d_big = d_big;
+    }
+
+-- ---- Branch 3: r_acc < r_vel, r_acc < r_dist, s_dist ≤ s_cap → (r_acc, max(0, s_dist - r_acc), 0)
+
+pub branch_acc_hold : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    (ap_ : AccPrep d v a j)
+    → Q.◌≤◌ (val (F.div binary64 a j)) (val (F.sqrt binary64 (F.div binary64 v j)))
+    → Q.◌≤◌ (val (F.div binary64 a j))
+            (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    → Q.◌≤◌ (val (F.div binary64
+        (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+        (F.add binary64 (F.div binary64 a j)
+          (F.sqrt binary64 (F.add binary64
+            (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+            (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))))
+        (val (F.div binary64 v a))
+    → Nearby d v a j
+        (F.div binary64 a j,
+         greatest (F.sub binary64
+           (F.div binary64
+             (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+             (F.add binary64 (F.div binary64 a j)
+               (F.sqrt binary64 (F.add binary64
+                 (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+                 (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))))
+           (F.div binary64 a j))
+           (of_bits binary64 0),
+         of_bits binary64 0)
+branch_acc_hold d v a j cbrt_res p dp ap_ ra_rv ra_rd sd_sc =
+    let ra_f = F.div binary64 a j in
+    let sd_f = F.div binary64
+          (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+          (F.add binary64 ra_f
+            (F.sqrt binary64 (F.add binary64
+              (F.mul binary64 ra_f ra_f)
+              (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))) in
+    let diff_f = F.sub binary64 sd_f ra_f in
+    let ra = val ra_f in
+    let sd = val sd_f in
+    let ra0 : Q.◌≤◌ Q.𝟘 ra = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let ra_pos : Q.◌<◌ Q.𝟘 ra = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let sd0 : Q.◌≤◌ Q.𝟘 sd = QR.lin ap_.s_dist_pos (reify atom) unfold follows in tt in
+    let (diff_good, diff_hv) = sub_good_any sd_f ra_f ap_.s_dist_good p.r_acc_good
+          sd0 ra0
+          (QR.lin ap_.s_dist_hi_num (reify atom) unfold follows in tt)
+          (QR.lin p.r_acc_hi_num (reify atom) unfold follows in tt) in
+    let h_f = greatest diff_f (of_bits binary64 0) in
+    let s2 = Q.◌*◌ sigma sigma in
+    let s3 = Q.◌*◌ s2 sigma in
+    let z0 = zero_bits.1 in
+    let a0 : Q.◌≤◌ Q.𝟘 (val a) = QR.lin p.a_lo (reify atom) unfold follows in tt in
+    let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+    elim (greatest_zero_cases diff_f diff_good.0) [
+      | inl (h_eq, diff_pos) ↦
+          -- Subcase 3a: h = diff > 0, so ra ≤ sd
+          let ra_le_sd : Q.◌≤◌ ra sd = sub_pos_ge sd_f ra_f diff_hv diff_pos in
+          let (_, _, sub_ap) = sub_units_approx sd_f ra_f ap_.s_dist_good p.r_acc_good
+                (QR.lin ra_le_sd (reify atom) unfold follows in tt)
+                (QR.lin (ap_.s_dist_hi_num & ra0) (reify atom) unfold follows in tt) in
+          let sub_q = approx_to_q u_rat (Q.◌-◌ sd ra) diff_f
+                (subst (λ z. Approx u_real z (real diff_f)) (sym (rat-sub sd ra)) sub_ap) in
+          let h = val h_f in
+          let hv_eq : h ≡ val diff_f = ap val h_eq in
+          let h0 : Q.◌≤◌ Q.𝟘 h = QR.lin (diff_pos & hv_eq) (reify atom) unfold follows in tt in
+          let rh = Q.◌+◌ ra h in
+          let r2h = Q.◌+◌ (Q.◌*◌ (nat 2) ra) h in
+          let rh_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) sd) rh =
+            QR.lin (sub_q.0 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let rh_hi : Q.◌≤◌ rh (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) sd) =
+            QR.lin (sub_q.1 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let r2h_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌+◌ sd ra)) r2h =
+            QR.lin (sub_q.0 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let r2h_hi : Q.◌≤◌ r2h (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌+◌ sd ra)) =
+            QR.lin (sub_q.1 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let rh0 : Q.◌≤◌ Q.𝟘 rh = QR.lin (ra0 & h0) (reify atom) unfold follows in tt in
+          let rh_pos : Q.◌<◌ Q.𝟘 rh = QR.lin (ra_pos & h0) (reify atom) unfold follows in tt in
+          let r2h_pos : Q.◌<◌ Q.𝟘 r2h = QR.lin (ra_pos & h0) (reify atom) unfold follows in tt in
+          let den = Q.◌*◌ rh r2h in
+          let den_pos : Q.◌<◌ Q.𝟘 den = QR.lin (rh_pos ✕ r2h_pos) (reify atom) unfold follows in tt in
+          let a' = Q.◌/◌ (val d) den in
+          let a'_eq : Q.◌*◌ a' den ≡ val d = q_div_cancel (val d) den den_pos in
+          let sdr0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ sd ra) = QR.lin (sd0 & ra0) (reify atom) unfold follows in tt in
+          let prod_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (17 // (2 ^ 56))) (Q.◌*◌ sd (Q.◌+◌ sd ra))) den =
+            QR.lin (rh0 ✕ r2h_lo & sdr0 ✕ rh_lo & sd0 ✕ sdr0) (reify atom) unfold follows in tt in
+          let prod_hi : Q.◌≤◌ den (Q.◌*◌ (Q.◌+◌ Q.𝟙 (17 // (2 ^ 56))) (Q.◌*◌ sd (Q.◌+◌ sd ra))) =
+            QR.lin (rh0 ✕ r2h_hi & sdr0 ✕ rh_hi & sd0 ✕ sdr0) (reify atom) unfold follows in tt in
+          let a'_hi : Q.◌≤◌ a' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (102 // (2 ^ 56))) (val a)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ a' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (102 // (2 ^ 56))) (val a)) den) =
+              QR.lin (a0 ✕ prod_lo & ap_.s_dist_quad_lo & a'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra a' _ den den_pos prod in
+          let a'_lo : Q.◌≤◌ (val a) (Q.◌*◌ s2 a') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val a) den) (Q.◌*◌ (Q.◌*◌ s2 a') den) =
+              QR.lin (a0 ✕ prod_hi & ap_.s_dist_quad_hi & a'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val a) (Q.◌*◌ s2 a') den den_pos prod in
+          let near_a : Near s2 (val a) a' =
+            (a'_lo, QR.lin (a'_hi & p.a_lo) (reify atom) unfold follows in tt) in
+          let j' = Q.◌/◌ a' ra in
+          let j'_eq : Q.◌*◌ j' ra ≡ a' = q_div_cancel a' ra ra_pos in
+          let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (112 // (2 ^ 56))) (val j)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (112 // (2 ^ 56))) (val j)) ra) =
+              QR.lin (j'_eq & a'_hi & p.r_acc_lo & p.a_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra j' _ ra ra_pos prod in
+          let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val j) ra) (Q.◌*◌ (Q.◌*◌ s3 j') ra) =
+              QR.lin (j'_eq & a'_lo & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') ra ra_pos prod in
+          let near_j : Near s3 (val j) j' =
+            (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+          -- v' = max(v, a' * rh)
+          let arh_le : Q.◌≤◌ (Q.◌*◌ a' rh) (Q.◌*◌ sigma (val v)) =
+            let asd_le : Q.◌≤◌ (Q.◌*◌ (val a) sd) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val v)) =
+              QR.lin (a0 ✕ sd_sc & ap_.s_cap_hi) (reify atom) unfold follows in tt in
+            QR.lin (rh0 ✕ a'_hi & a0 ✕ rh_hi & asd_le & p.v_lo) (reify atom) unfold follows in tt in
+          let (v', v_le_v', arh_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ a' rh)
+                (unfold computes in tt) (QR.lin p.v_lo (reify atom) unfold follows in tt) arh_le in
+          let opt : Optimum (val d) v' a' j' ra h (val (of_bits binary64 0)) =
+            (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+             ra0, h0, rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘),
+             QR.lin j'_eq (reify atom) unfold follows in tt,
+             QR.lin (QR.multiple h j'_eq) (reify atom) unfold follows in tt,
+             QR.lin (arh_le_v' & QR.multiple rh j'_eq) (reify atom) unfold follows in tt,
+             rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+             rw z0 (QR.lin (QR.multiple (Q.◌*◌ rh r2h) j'_eq & a'_eq) (reify atom) unfold follows in tt)) in
+          ((p.r_acc_good.0, subst IsFinite (sym h_eq) diff_good.0, tt),
+           (v', a', j', opt, near_v, near_a, near_j))
+      | inr (h_eq, diff_le0) ↦
+          -- Subcase 3b: h = 0, so sd ≤ ra AND ra ≤ rd AND ra ≤ rv
+          let sd_le_ra : Q.◌≤◌ sd ra =
+            sub_nonpos_le sd_f ra_f ap_.s_dist_good p.r_acc_good sd0 ra0
+              (QR.lin ap_.s_dist_hi_num (reify atom) unfold follows in tt)
+              (QR.lin p.r_acc_hi_num (reify atom) unfold follows in tt) diff_le0 in
+          let den = Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) ra) ra) ra in
+          let den_pos : Q.◌<◌ Q.𝟘 den = QR.lin (ra_pos ✕ ra_pos ✕ ra_pos) (reify atom) unfold follows in tt in
+          let j' = Q.◌/◌ (val d) den in
+          let j'_eq : Q.◌*◌ j' den ≡ val d = q_div_cancel (val d) den den_pos in
+          let sd_quad_le : Q.◌≤◌ (Q.◌*◌ sd (Q.◌+◌ sd ra)) (Q.◌*◌ (Q.◌*◌ (nat 2) ra) ra) =
+            QR.lin (sd0 ✕ sd_le_ra & ra0 ✕ sd_le_ra) (reify atom) unfold follows in tt in
+          let d_le_2ara2 : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 e_sdist) (val d)) (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) (val a)) ra) ra) =
+            QR.lin (a0 ✕ sd_quad_le & ap_.s_dist_quad_lo) (reify atom) unfold follows in tt in
+          let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (94 // (2 ^ 56))) (val j)) =
+            let prod : Q.◌≤◌ (Q.◌*◌ j' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (94 // (2 ^ 56))) (val j)) den) =
+              QR.lin (j'_eq & d_le_2ara2 & ra0 ✕ ra0 ✕ p.r_acc_lo & p.d_lo & a0 ✕ ra0 ✕ ra0)
+                (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra j' _ den den_pos prod in
+          let rd = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+          let rd0 : Q.◌≤◌ Q.𝟘 rd = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+          let sq_le : Q.◌≤◌ (Q.◌*◌ ra ra) (Q.◌*◌ rd rd) =
+            QR.lin (ra0 ✕ ra_rd & rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+          let cu_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ ra ra) ra) (Q.◌*◌ (Q.◌*◌ rd rd) rd) =
+            QR.lin (ra0 ✕ sq_le & rd0 ✕ rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+          let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val j) den) (Q.◌*◌ (Q.◌*◌ s3 j') den) =
+              QR.lin (j0 ✕ cu_le & dp.r_dist_hi & j'_eq & p.d_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') den den_pos prod in
+          let near_j : Near s3 (val j) j' =
+            (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+          let jr_le : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ s2 (val a)) =
+            QR.lin (ra0 ✕ j'_hi & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+          let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' ra)
+                (unfold computes in tt) (QR.lin p.a_lo (reify atom) unfold follows in tt) jr_le in
+          let rv = val (F.sqrt binary64 (F.div binary64 v j)) in
+          let rv0 : Q.◌≤◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+          let ra2_le_rv2 : Q.◌≤◌ (Q.◌*◌ ra ra) (Q.◌*◌ rv rv) =
+            QR.lin (ra0 ✕ ra_rv & rv0 ✕ ra_rv) (reify atom) unfold follows in tt in
+          let jrr_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ j' ra) ra) (Q.◌*◌ sigma (val v)) =
+            QR.lin (ra0 ✕ ra0 ✕ j'_hi & j0 ✕ ra2_le_rv2 & p.r_vel_hi & p.v_lo)
+              (reify atom) unfold follows in tt in
+          let (v', v_le_v', jrr_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ (Q.◌*◌ j' ra) ra)
+                (unfold computes in tt) (QR.lin p.v_lo (reify atom) unfold follows in tt) jrr_le in
+          let h = val h_f in
+          let hv_eq : h ≡ Q.𝟘 = ap val h_eq ∙ z0 in
+          let opt : Optimum (val d) v' a' j' ra h (val (of_bits binary64 0)) =
+            (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+             ra0, rw hv_eq (Ord.≤_refl ℚ_algebra Q.𝟘), rw z0 (Ord.≤_refl ℚ_algebra Q.𝟘),
+             jr_le_a',
+             rw hv_eq (QR.ring (reify atom) (unfold alike in tt)),
+             rw hv_eq (QR.lin jrr_le_v' (reify atom) unfold follows in tt),
+             rw z0 (QR.ring (reify atom) (unfold alike in tt)),
+             rw (hv_eq, z0) (QR.lin j'_eq (reify atom) unfold follows in tt)) in
+          ((p.r_acc_good.0, subst IsFinite (sym h_eq) tt, tt),
+           (v', a', j', opt, near_v, near_a, near_j))
+    ]
+
+-- ---- Branch 4: r_acc < r_vel, r_acc < r_dist, s_cap < s_dist
+
+pub record CruisePrep (d v a j : Float) : Type 0 where
+    pub diff_h_good : Good (F.sub binary64 (F.div binary64 v a) (F.div binary64 a j))
+    pub diff_h_hv : RattleFloats.Value.HasVal (F.sub binary64 (F.div binary64 v a) (F.div binary64 a j))
+        (RattleFloats.Value.fl binary64 (Q.◌-◌ (val (F.div binary64 v a)) (val (F.div binary64 a j))))
+    pub sum_good : Good (F.add binary64 (F.div binary64 a j) (F.div binary64 v a))
+    pub sum_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌+◌ (val (F.div binary64 a j)) (val (F.div binary64 v a))))
+        (val (F.add binary64 (F.div binary64 a j) (F.div binary64 v a)))
+    pub sum_hi : Q.◌≤◌ (val (F.add binary64 (F.div binary64 a j) (F.div binary64 v a)))
+        (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌+◌ (val (F.div binary64 a j)) (val (F.div binary64 v a))))
+    pub sum_hi_num : Q.◌≤◌ (val (F.add binary64 (F.div binary64 a j) (F.div binary64 v a))) (nat (2 ^ 43))
+    pub qv_good : Good (F.div binary64 d v)
+    pub qv_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val d)) (Q.◌*◌ (val v) (val (F.div binary64 d v)))
+    pub qv_hi : Q.◌≤◌ (Q.◌*◌ (val v) (val (F.div binary64 d v))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val d))
+    pub qv_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 d v))
+    pub qv_hi_num : Q.◌≤◌ (val (F.div binary64 d v)) (nat (2 ^ 35))
+    pub diff_c_good : Good (F.sub binary64 (F.div binary64 d v)
+        (F.add binary64 (F.div binary64 a j) (F.div binary64 v a)))
+    pub diff_c_hv : RattleFloats.Value.HasVal
+        (F.sub binary64 (F.div binary64 d v) (F.add binary64 (F.div binary64 a j) (F.div binary64 v a)))
+        (RattleFloats.Value.fl binary64 (Q.◌-◌ (val (F.div binary64 d v))
+          (val (F.add binary64 (F.div binary64 a j) (F.div binary64 v a)))))
+
+pub make_cruise_prep : (d v a j : Float) (p : Prep d v a j) (ap_ : AccPrep d v a j)
+    → CruisePrep d v a j
+make_cruise_prep d v a j p ap_ =
+    let ra_f = F.div binary64 a j in
+    let sc_f = F.div binary64 v a in
+    let ra0 : Q.◌≤◌ Q.𝟘 (val ra_f) = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let sc0 : Q.◌≤◌ Q.𝟘 (val sc_f) = QR.lin ap_.s_cap_lo_num (reify atom) unfold follows in tt in
+    let (diff_h_good, diff_h_hv) = sub_good_any sc_f ra_f ap_.s_cap_good p.r_acc_good
+          sc0 ra0
+          (QR.lin ap_.s_cap_hi_num (reify atom) unfold follows in tt)
+          (QR.lin p.r_acc_hi_num (reify atom) unfold follows in tt) in
+    let sum_lo_q : Q.◌≤◌ (least_normal binary64) (Q.◌+◌ (val ra_f) (val sc_f)) =
+      QR.lin (p.r_acc_lo_num & sc0) (reify atom) unfold follows in tt in
+    let sum_hi_q : Q.◌≤◌ (Q.◌+◌ (val ra_f) (val sc_f)) (nat (2 ^ 1020)) =
+      QR.lin (p.r_acc_hi_num & ap_.s_cap_hi_num) (reify atom) unfold follows in tt in
+    let (sum_good, sum_ap) = add_approx ra_f sc_f p.r_acc_good ap_.s_cap_good sum_lo_q sum_hi_q in
+    let sum_f = F.add binary64 ra_f sc_f in
+    let sum_q = approx_to_q u_rat (Q.◌+◌ (val ra_f) (val sc_f)) sum_f
+          (subst (λ z. Approx u_real z (real sum_f)) (sym (rat-add (val ra_f) (val sc_f))) sum_ap) in
+    let sum_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌+◌ (val ra_f) (val sc_f))) (val sum_f) =
+      QR.lin sum_q.0 (reify atom) unfold follows in tt in
+    let sum_hi : Q.◌≤◌ (val sum_f) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌+◌ (val ra_f) (val sc_f))) =
+      QR.lin sum_q.1 (reify atom) unfold follows in tt in
+    let sum_hi_num : Q.◌≤◌ (val sum_f) (nat (2 ^ 43)) =
+      QR.lin (sum_hi & p.r_acc_hi_num & ap_.s_cap_hi_num) (reify atom) unfold follows in tt in
+    let sum_nn : Q.◌≤◌ Q.𝟘 (val sum_f) =
+      QR.lin (sum_lo & ra0 & sc0) (reify atom) unfold follows in tt in
+    -- qv = d / v
+    let hv : Q.◌<◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+    let qv = Q.◌/◌ (val d) (val v) in
+    let qv_inv = q_div_cancel (val d) (val v) hv in
+    let qv_pos : Q.◌<◌ Q.𝟘 qv = q_div_pos (val d) (val v) (QR.lin p.d_lo (reify atom) unfold follows in tt) hv in
+    let qv_lo_n : Q.◌≤◌ (least_normal binary64) qv =
+      QR.lin (ap_.d_big & qv_pos ✕ p.v_hi & qv_inv) (reify atom) unfold follows in tt in
+    let qv_hi_n : Q.◌≤◌ qv (nat (2 ^ 1020)) =
+      QR.lin (p.d_hi & qv_pos ✕ p.v_lo & qv_inv) (reify atom) unfold follows in tt in
+    let (qv_good, qv_ap) = div_approx d v p.gd p.gv hv qv_lo_n qv_hi_n in
+    let qv_q = approx_to_q u_rat qv (F.div binary64 d v) qv_ap in
+    let v0 : Q.◌≤◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+    let qv_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val d)) (Q.◌*◌ (val v) (val (F.div binary64 d v))) =
+      QR.lin (v0 ✕ qv_q.0 & qv_inv) (reify atom) unfold follows in tt in
+    let qv_hi : Q.◌≤◌ (Q.◌*◌ (val v) (val (F.div binary64 d v))) (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (val d)) =
+      QR.lin (v0 ✕ qv_q.1 & qv_inv) (reify atom) unfold follows in tt in
+    let qv_nn : Q.◌≤◌ Q.𝟘 (val (F.div binary64 d v)) =
+      QR.lin (qv_q.0 & qv_pos) (reify atom) unfold follows in tt in
+    let qv_hi_num : Q.◌≤◌ (val (F.div binary64 d v)) (nat (2 ^ 35)) =
+      QR.lin (qv_hi & p.d_hi & qv_nn ✕ p.v_lo) (reify atom) unfold follows in tt in
+    let (diff_c_good, diff_c_hv) = sub_good_any (F.div binary64 d v) sum_f qv_good sum_good
+          qv_nn sum_nn
+          (QR.lin qv_hi_num (reify atom) unfold follows in tt)
+          (QR.lin sum_hi_num (reify atom) unfold follows in tt) in
+    record {
+      diff_h_good = diff_h_good; diff_h_hv = diff_h_hv;
+      sum_good = sum_good; sum_lo = sum_lo; sum_hi = sum_hi; sum_hi_num = sum_hi_num;
+      qv_good = qv_good; qv_lo = qv_lo; qv_hi = qv_hi; qv_nn = qv_nn; qv_hi_num = qv_hi_num;
+      diff_c_good = diff_c_good; diff_c_hv = diff_c_hv;
+    }
+
+pub branch_acc_cruise : (d v a j cbrt_res : Float) (p : Prep d v a j) (dp : DistPrep d v a j cbrt_res)
+    (ap_ : AccPrep d v a j) (cp : CruisePrep d v a j)
+    → Q.◌≤◌ (val (F.div binary64 a j)) (val (F.sqrt binary64 (F.div binary64 v j)))
+    → Q.◌≤◌ (val (F.div binary64 a j))
+            (val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)))
+    → Q.◌≤◌ (val (F.div binary64 v a))
+        (val (F.div binary64
+          (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+          (F.add binary64 (F.div binary64 a j)
+            (F.sqrt binary64 (F.add binary64
+              (F.mul binary64 (F.div binary64 a j) (F.div binary64 a j))
+              (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a)))))))
+    → Nearby d v a j
+        (F.div binary64 a j,
+         greatest (F.sub binary64 (F.div binary64 v a) (F.div binary64 a j)) (of_bits binary64 0),
+         greatest (F.sub binary64 (F.div binary64 d v)
+           (F.add binary64 (F.div binary64 a j) (F.div binary64 v a))) (of_bits binary64 0))
+branch_acc_cruise d v a j cbrt_res p dp ap_ cp ra_rv ra_rd sc_sd =
+    let ra_f = F.div binary64 a j in
+    let sc_f = F.div binary64 v a in
+    let sum_f = F.add binary64 ra_f sc_f in
+    let qv_f = F.div binary64 d v in
+    let diff_h_f = F.sub binary64 sc_f ra_f in
+    let diff_c_f = F.sub binary64 qv_f sum_f in
+    let h_f = greatest diff_h_f (of_bits binary64 0) in
+    let c_f = greatest diff_c_f (of_bits binary64 0) in
+    let ra = val ra_f in
+    let sc = val sc_f in
+    let sum_v = val sum_f in
+    let qv = val qv_f in
+    let ra0 : Q.◌≤◌ Q.𝟘 ra = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let ra_pos : Q.◌<◌ Q.𝟘 ra = QR.lin p.r_acc_lo_num (reify atom) unfold follows in tt in
+    let sc0 : Q.◌≤◌ Q.𝟘 sc = QR.lin ap_.s_cap_lo_num (reify atom) unfold follows in tt in
+    let sum0 : Q.◌≤◌ Q.𝟘 sum_v = QR.lin (cp.sum_lo & ra0 & sc0) (reify atom) unfold follows in tt in
+    let qv0 : Q.◌≤◌ Q.𝟘 qv = cp.qv_nn in
+    let v0 : Q.◌≤◌ Q.𝟘 (val v) = QR.lin p.v_lo (reify atom) unfold follows in tt in
+    let a0 : Q.◌≤◌ Q.𝟘 (val a) = QR.lin p.a_lo (reify atom) unfold follows in tt in
+    let j0 : Q.◌≤◌ Q.𝟘 (val j) = QR.lin p.j_lo (reify atom) unfold follows in tt in
+    let s2 = Q.◌*◌ sigma sigma in
+    let s3 = Q.◌*◌ s2 sigma in
+    let z0 = zero_bits.1 in
+    let sd_f = F.div binary64
+          (F.mul binary64 (of_bits binary64 4611686018427387904) (F.div binary64 d a))
+          (F.add binary64 ra_f
+            (F.sqrt binary64 (F.add binary64
+              (F.mul binary64 ra_f ra_f)
+              (F.mul binary64 (of_bits binary64 4616189618054758400) (F.div binary64 d a))))) in
+    let sd = val sd_f in
+    let sd0 : Q.◌≤◌ Q.𝟘 sd = QR.lin ap_.s_dist_pos (reify atom) unfold follows in tt in
+    elim (greatest_zero_cases diff_h_f cp.diff_h_good.0) [
+      | inl (h_eq, dh_pos) ↦
+          let ra_le_sc : Q.◌≤◌ ra sc = sub_pos_ge sc_f ra_f cp.diff_h_hv dh_pos in
+          let (_, _, sh_ap) = sub_units_approx sc_f ra_f ap_.s_cap_good p.r_acc_good
+                (QR.lin ra_le_sc (reify atom) unfold follows in tt)
+                (QR.lin (ap_.s_cap_hi_num & ra0) (reify atom) unfold follows in tt) in
+          let sh_q = approx_to_q u_rat (Q.◌-◌ sc ra) diff_h_f
+                (subst (λ z. Approx u_real z (real diff_h_f)) (sym (rat-sub sc ra)) sh_ap) in
+          let h = val h_f in
+          let hv_eq : h ≡ val diff_h_f = ap val h_eq in
+          let h0 : Q.◌≤◌ Q.𝟘 h = QR.lin (dh_pos & hv_eq) (reify atom) unfold follows in tt in
+          let rh = Q.◌+◌ ra h in
+          let r2h = Q.◌+◌ (Q.◌*◌ (nat 2) ra) h in
+          let rh_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) sc) rh =
+            QR.lin (sh_q.0 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let rh_hi : Q.◌≤◌ rh (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) sc) =
+            QR.lin (sh_q.1 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let r2h_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (Q.◌+◌ ra sc)) r2h =
+            QR.lin (sh_q.0 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let r2h_hi : Q.◌≤◌ r2h (Q.◌*◌ (Q.◌+◌ Q.𝟙 u_rat) (Q.◌+◌ ra sc)) =
+            QR.lin (sh_q.1 & hv_eq & ra0) (reify atom) unfold follows in tt in
+          let rh_pos : Q.◌<◌ Q.𝟘 rh = QR.lin (ra_pos & h0) (reify atom) unfold follows in tt in
+          let r2h_pos : Q.◌<◌ Q.𝟘 r2h = QR.lin (ra_pos & h0) (reify atom) unfold follows in tt in
+          elim (greatest_zero_cases diff_c_f cp.diff_c_good.0) [
+            | inl (c_eq, dc_pos) ↦
+                -- Subcase 4a: h > 0 and c > 0
+                let sum_le_qv : Q.◌≤◌ sum_v qv = sub_pos_ge qv_f sum_f cp.diff_c_hv dc_pos in
+                let (_, _, sc_ap) = sub_units_approx qv_f sum_f cp.qv_good cp.sum_good
+                      (QR.lin sum_le_qv (reify atom) unfold follows in tt)
+                      (QR.lin (cp.qv_hi_num & sum0) (reify atom) unfold follows in tt) in
+                let sc_q = approx_to_q u_rat (Q.◌-◌ qv sum_v) diff_c_f
+                      (subst (λ z. Approx u_real z (real diff_c_f)) (sym (rat-sub qv sum_v)) sc_ap) in
+                let c = val c_f in
+                let cv_eq : c ≡ val diff_c_f = ap val c_eq in
+                let c0 : Q.◌≤◌ Q.𝟘 c = QR.lin (dc_pos & cv_eq) (reify atom) unfold follows in tt in
+                let span = Q.◌+◌ r2h c in
+                let span_pos : Q.◌<◌ Q.𝟘 span = QR.lin (r2h_pos & c0) (reify atom) unfold follows in tt in
+                -- |r2h - sum_v| ≤ 2.01 * u * sum_v ≤ 2.01 * u * qv, |c - (qv - sum_v)| ≤ u * qv
+                let span_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (26 // (2 ^ 56))) qv) span =
+                  QR.lin (r2h_lo & cp.sum_hi & sc_q.0 & cv_eq & sum_le_qv & ra0 & sc0 & sum0)
+                    (reify atom) unfold follows in tt in
+                let span_hi : Q.◌≤◌ span (Q.◌*◌ (Q.◌+◌ Q.𝟙 (26 // (2 ^ 56))) qv) =
+                  QR.lin (r2h_hi & cp.sum_lo & sc_q.1 & cv_eq & sum_le_qv & ra0 & sc0 & sum0)
+                    (reify atom) unfold follows in tt in
+                let v' = Q.◌/◌ (val d) span in
+                let v'_eq : Q.◌*◌ v' span ≡ val d = q_div_cancel (val d) span span_pos in
+                let v'_pos : Q.◌<◌ Q.𝟘 v' =
+                  q_div_pos (val d) span (QR.lin p.d_lo (reify atom) unfold follows in tt) span_pos in
+                let v'_hi : Q.◌≤◌ v' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (36 // (2 ^ 56))) (val v)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ v' span) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (36 // (2 ^ 56))) (val v)) span) =
+                    QR.lin (v0 ✕ span_lo & cp.qv_lo & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra v' _ span span_pos prod in
+                let v'_lo : Q.◌≤◌ (val v) (Q.◌*◌ sigma v') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val v) span) (Q.◌*◌ (Q.◌*◌ sigma v') span) =
+                    QR.lin (v0 ✕ span_hi & cp.qv_hi & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val v) (Q.◌*◌ sigma v') span span_pos prod in
+                let near_v : Near sigma (val v) v' =
+                  (v'_lo, QR.lin (v'_hi & p.v_lo) (reify atom) unfold follows in tt) in
+                let a' = Q.◌/◌ v' rh in
+                let a'_eq : Q.◌*◌ a' rh ≡ v' = q_div_cancel v' rh rh_pos in
+                let a'_hi : Q.◌≤◌ a' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (54 // (2 ^ 56))) (val a)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ a' rh) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (54 // (2 ^ 56))) (val a)) rh) =
+                    QR.lin (a'_eq & v'_hi & a0 ✕ rh_lo & ap_.s_cap_lo & p.v_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra a' _ rh rh_pos prod in
+                let a'_lo : Q.◌≤◌ (val a) (Q.◌*◌ s2 a') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val a) rh) (Q.◌*◌ (Q.◌*◌ s2 a') rh) =
+                    QR.lin (a'_eq & v'_lo & a0 ✕ rh_hi & ap_.s_cap_hi & p.v_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val a) (Q.◌*◌ s2 a') rh rh_pos prod in
+                let near_a : Near s2 (val a) a' =
+                  (a'_lo, QR.lin (a'_hi & p.a_lo) (reify atom) unfold follows in tt) in
+                let j' = Q.◌/◌ a' ra in
+                let j'_eq : Q.◌*◌ j' ra ≡ a' = q_div_cancel a' ra ra_pos in
+                let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (64 // (2 ^ 56))) (val j)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (64 // (2 ^ 56))) (val j)) ra) =
+                    QR.lin (j'_eq & a'_hi & p.r_acc_lo & p.a_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra j' _ ra ra_pos prod in
+                let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val j) ra) (Q.◌*◌ (Q.◌*◌ s3 j') ra) =
+                    QR.lin (j'_eq & a'_lo & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') ra ra_pos prod in
+                let near_j : Near s3 (val j) j' =
+                  (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+                let opt : Optimum (val d) v' a' j' ra h c =
+                  (v'_pos, ra0, h0, c0,
+                   QR.lin j'_eq (reify atom) unfold follows in tt,
+                   QR.lin (QR.multiple h j'_eq) (reify atom) unfold follows in tt,
+                   QR.lin (QR.multiple rh j'_eq & a'_eq) (reify atom) unfold follows in tt,
+                   QR.lin (QR.multiple (Q.◌*◌ c rh) j'_eq & QR.multiple c a'_eq) (reify atom) unfold follows in tt,
+                   QR.lin (QR.multiple (Q.◌*◌ rh span) j'_eq & QR.multiple span a'_eq & v'_eq)
+                     (reify atom) unfold follows in tt) in
+                ((p.r_acc_good.0, subst IsFinite (sym h_eq) cp.diff_h_good.0,
+                  subst IsFinite (sym c_eq) cp.diff_c_good.0),
+                 (v', a', j', opt, near_v, near_a, near_j))
+            | inr (c_eq, dc_le0) ↦
+                -- Subcase 4b: h > 0 and c = 0, so qv ≤ sum_v AND sc ≤ sd
+                let qv_le_sum : Q.◌≤◌ qv sum_v =
+                  sub_nonpos_le qv_f sum_f cp.qv_good cp.sum_good qv0 sum0
+                    (QR.lin cp.qv_hi_num (reify atom) unfold follows in tt)
+                    (QR.lin cp.sum_hi_num (reify atom) unfold follows in tt) dc_le0 in
+                let den = Q.◌*◌ rh r2h in
+                let den_pos : Q.◌<◌ Q.𝟘 den = QR.lin (rh_pos ✕ r2h_pos) (reify atom) unfold follows in tt in
+                let a' = Q.◌/◌ (val d) den in
+                let a'_eq : Q.◌*◌ a' den ≡ val d = q_div_cancel (val d) den den_pos in
+                let rasc0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ ra sc) = QR.lin (ra0 & sc0) (reify atom) unfold follows in tt in
+                let rh0 : Q.◌≤◌ Q.𝟘 rh = QR.lin rh_pos (reify atom) unfold follows in tt in
+                let r2h0 : Q.◌≤◌ Q.𝟘 r2h = QR.lin r2h_pos (reify atom) unfold follows in tt in
+                -- Upper bound on D / r2h from qv ≤ sum_v ≤ (1+u)(ra+sc)
+                let d_le_v_r2h : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (26 // (2 ^ 56))) (val d)) (Q.◌*◌ (val v) r2h) =
+                  QR.lin (v0 ✕ qv_le_sum & v0 ✕ cp.sum_hi & v0 ✕ r2h_lo & cp.qv_lo & p.d_lo & v0 ✕ rasc0)
+                    (reify atom) unfold follows in tt in
+                let a'_hi : Q.◌≤◌ a' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (46 // (2 ^ 56))) (val a)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ a' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (46 // (2 ^ 56))) (val a)) den) =
+                    QR.lin (a'_eq & d_le_v_r2h & r2h0 ✕ (a0 ✕ rh_lo)
+                            & r2h0 ✕ ap_.s_cap_lo & p.d_lo & v0 ✕ r2h0)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra a' _ den den_pos prod in
+                -- Lower bound on a' from sc ≤ sd
+                let sc_quad_le : Q.◌≤◌ (Q.◌*◌ sc (Q.◌+◌ sc ra)) (Q.◌*◌ sd (Q.◌+◌ sd ra)) =
+                  QR.lin (sc0 ✕ sc_sd & sd0 ✕ sc_sd & ra0 ✕ sc_sd) (reify atom) unfold follows in tt in
+                let den_le_sc : Q.◌≤◌ den (Q.◌*◌ (Q.◌+◌ Q.𝟙 (17 // (2 ^ 56))) (Q.◌*◌ sc (Q.◌+◌ sc ra))) =
+                  QR.lin (rh0 ✕ r2h_hi & rasc0 ✕ rh_hi & sc0 ✕ rasc0)
+                    (reify atom) unfold follows in tt in
+                let a'_lo : Q.◌≤◌ (val a) (Q.◌*◌ s2 a') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val a) den) (Q.◌*◌ (Q.◌*◌ s2 a') den) =
+                    QR.lin (a0 ✕ den_le_sc & a0 ✕ sc_quad_le & ap_.s_dist_quad_hi & a'_eq & p.d_lo)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val a) (Q.◌*◌ s2 a') den den_pos prod in
+                let near_a : Near s2 (val a) a' =
+                  (a'_lo, QR.lin (a'_hi & p.a_lo) (reify atom) unfold follows in tt) in
+                let j' = Q.◌/◌ a' ra in
+                let j'_eq : Q.◌*◌ j' ra ≡ a' = q_div_cancel a' ra ra_pos in
+                let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (56 // (2 ^ 56))) (val j)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (56 // (2 ^ 56))) (val j)) ra) =
+                    QR.lin (j'_eq & a'_hi & p.r_acc_lo & p.a_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra j' _ ra ra_pos prod in
+                let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val j) ra) (Q.◌*◌ (Q.◌*◌ s3 j') ra) =
+                    QR.lin (j'_eq & a'_lo & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') ra ra_pos prod in
+                let near_j : Near s3 (val j) j' =
+                  (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+                let arh_le : Q.◌≤◌ (Q.◌*◌ a' rh) (Q.◌*◌ sigma (val v)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ a' rh) r2h) (Q.◌*◌ (Q.◌*◌ sigma (val v)) r2h) =
+                    QR.lin (a'_eq & d_le_v_r2h & p.d_lo & v0 ✕ r2h0)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra _ _ r2h r2h_pos prod in
+                let (v', v_le_v', arh_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ a' rh)
+                      (unfold computes in tt) v0 arh_le in
+                let c = val c_f in
+                let cv_eq : c ≡ Q.𝟘 = ap val c_eq ∙ z0 in
+                let opt : Optimum (val d) v' a' j' ra h c =
+                  (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+                   ra0, h0, rw cv_eq (Ord.≤_refl ℚ_algebra Q.𝟘),
+                   QR.lin j'_eq (reify atom) unfold follows in tt,
+                   QR.lin (QR.multiple h j'_eq) (reify atom) unfold follows in tt,
+                   QR.lin (arh_le_v' & QR.multiple rh j'_eq) (reify atom) unfold follows in tt,
+                   rw cv_eq (QR.ring (reify atom) (unfold alike in tt)),
+                   rw cv_eq (QR.lin (QR.multiple (Q.◌*◌ rh r2h) j'_eq & a'_eq) (reify atom) unfold follows in tt)) in
+                ((p.r_acc_good.0, subst IsFinite (sym h_eq) cp.diff_h_good.0,
+                  subst IsFinite (sym c_eq) tt),
+                 (v', a', j', opt, near_v, near_a, near_j))
+          ]
+      | inr (h_eq, dh_le0) ↦
+          -- h = 0, so sc ≤ ra AND ra ≤ rv → sc ≤ ra ≤ sc * (1 + 52/2^56)
+          let sc_le_ra : Q.◌≤◌ sc ra =
+            sub_nonpos_le sc_f ra_f ap_.s_cap_good p.r_acc_good sc0 ra0
+              (QR.lin ap_.s_cap_hi_num (reify atom) unfold follows in tt)
+              (QR.lin p.r_acc_hi_num (reify atom) unfold follows in tt) dh_le0 in
+          let rv = val (F.sqrt binary64 (F.div binary64 v j)) in
+          let rv0 : Q.◌≤◌ Q.𝟘 rv = QR.lin p.r_vel_lo_num (reify atom) unfold follows in tt in
+          let ra2_le_rv2 : Q.◌≤◌ (Q.◌*◌ ra ra) (Q.◌*◌ rv rv) =
+            QR.lin (ra0 ✕ ra_rv & rv0 ✕ ra_rv) (reify atom) unfold follows in tt in
+          -- a * ra ≤ (1 + 36/2^56) * v, hence ra ≤ (1 + 45/2^56) * sc
+          let a_ra_le_v : Q.◌≤◌ (Q.◌*◌ (val a) ra) (Q.◌*◌ (Q.◌+◌ Q.𝟙 (36 // (2 ^ 56))) (val v)) =
+            QR.lin (ra0 ✕ p.r_acc_lo & j0 ✕ ra2_le_rv2 & p.r_vel_hi & p.v_lo & a0 ✕ ra0)
+              (reify atom) unfold follows in tt in
+          let v_le_a_ra : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u_rat) (val v)) (Q.◌*◌ (val a) ra) =
+            QR.lin (a0 ✕ sc_le_ra & ap_.s_cap_lo) (reify atom) unfold follows in tt in
+          let ra_le_sc : Q.◌≤◌ ra (Q.◌*◌ (Q.◌+◌ Q.𝟙 (46 // (2 ^ 56))) sc) =
+            let prod : Q.◌≤◌ (Q.◌*◌ (val a) ra) (Q.◌*◌ (val a) (Q.◌*◌ (Q.◌+◌ Q.𝟙 (46 // (2 ^ 56))) sc)) =
+              QR.lin (a_ra_le_v & ap_.s_cap_lo & p.v_lo) (reify atom) unfold follows in tt in
+            Ord.mul_cancel ℚ_algebra ra _ (val a) (QR.lin p.a_lo (reify atom) unfold follows in tt)
+              (QR.lin prod (reify atom) unfold follows in tt) in
+          let h = val h_f in
+          let hv_eq : h ≡ Q.𝟘 = ap val h_eq ∙ z0 in
+          elim (greatest_zero_cases diff_c_f cp.diff_c_good.0) [
+            | inl (c_eq, dc_pos) ↦
+                -- Subcase 4c: h = 0 and c > 0
+                let sum_le_qv : Q.◌≤◌ sum_v qv = sub_pos_ge qv_f sum_f cp.diff_c_hv dc_pos in
+                let (_, _, sc_ap) = sub_units_approx qv_f sum_f cp.qv_good cp.sum_good
+                      (QR.lin sum_le_qv (reify atom) unfold follows in tt)
+                      (QR.lin (cp.qv_hi_num & sum0) (reify atom) unfold follows in tt) in
+                let sc_q = approx_to_q u_rat (Q.◌-◌ qv sum_v) diff_c_f
+                      (subst (λ z. Approx u_real z (real diff_c_f)) (sym (rat-sub qv sum_v)) sc_ap) in
+                let c = val c_f in
+                let cv_eq : c ≡ val diff_c_f = ap val c_eq in
+                let c0 : Q.◌≤◌ Q.𝟘 c = QR.lin (dc_pos & cv_eq) (reify atom) unfold follows in tt in
+                let span = Q.◌+◌ (Q.◌*◌ (nat 2) ra) c in
+                let span_pos : Q.◌<◌ Q.𝟘 span = QR.lin (ra_pos & c0) (reify atom) unfold follows in tt in
+                -- ra + sc ≤ 2*ra ≤ (1 + 24/2^56) * (ra + sc)
+                let span_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (18 // (2 ^ 56))) qv) span =
+                  QR.lin (sc_le_ra & cp.sum_hi & sc_q.0 & cv_eq & sum_le_qv & ra0 & sc0 & sum0)
+                    (reify atom) unfold follows in tt in
+                let span_hi : Q.◌≤◌ span (Q.◌*◌ (Q.◌+◌ Q.𝟙 (42 // (2 ^ 56))) qv) =
+                  QR.lin (ra_le_sc & cp.sum_lo & sc_q.1 & cv_eq & sum_le_qv & ra0 & sc0 & sum0)
+                    (reify atom) unfold follows in tt in
+                let v' = Q.◌/◌ (val d) span in
+                let v'_eq : Q.◌*◌ v' span ≡ val d = q_div_cancel (val d) span span_pos in
+                let v'_pos : Q.◌<◌ Q.𝟘 v' =
+                  q_div_pos (val d) span (QR.lin p.d_lo (reify atom) unfold follows in tt) span_pos in
+                let v'_hi : Q.◌≤◌ v' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (28 // (2 ^ 56))) (val v)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ v' span) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (28 // (2 ^ 56))) (val v)) span) =
+                    QR.lin (v0 ✕ span_lo & cp.qv_lo & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra v' _ span span_pos prod in
+                let v'_lo : Q.◌≤◌ (val v) (Q.◌*◌ sigma v') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val v) span) (Q.◌*◌ (Q.◌*◌ sigma v') span) =
+                    QR.lin (v0 ✕ span_hi & cp.qv_hi & v'_eq & p.d_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val v) (Q.◌*◌ sigma v') span span_pos prod in
+                let near_v : Near sigma (val v) v' =
+                  (v'_lo, QR.lin (v'_hi & p.v_lo) (reify atom) unfold follows in tt) in
+                let ra2 = Q.◌*◌ ra ra in
+                let ra2_pos : Q.◌<◌ Q.𝟘 ra2 = QR.lin (ra_pos ✕ ra_pos) (reify atom) unfold follows in tt in
+                let j' = Q.◌/◌ v' ra2 in
+                let j'_eq : Q.◌*◌ j' ra2 ≡ v' = q_div_cancel v' ra2 ra2_pos in
+                let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (60 // (2 ^ 56))) (val j)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ j' ra2) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (60 // (2 ^ 56))) (val j)) ra2) =
+                    QR.lin (j'_eq & v'_hi & ra0 ✕ p.r_acc_lo & v_le_a_ra & p.v_lo)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra j' _ ra2 ra2_pos prod in
+                let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val j) ra2) (Q.◌*◌ (Q.◌*◌ s3 j') ra2) =
+                    QR.lin (j'_eq & v'_lo & ra0 ✕ p.r_acc_hi & a_ra_le_v & p.v_lo)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') ra2 ra2_pos prod in
+                let near_j : Near s3 (val j) j' =
+                  (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+                let jr_le : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ s2 (val a)) =
+                  QR.lin (ra0 ✕ j'_hi & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+                let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' ra)
+                      (unfold computes in tt) a0 jr_le in
+                let opt : Optimum (val d) v' a' j' ra h c =
+                  (v'_pos, ra0, rw hv_eq (Ord.≤_refl ℚ_algebra Q.𝟘), c0,
+                   jr_le_a',
+                   rw hv_eq (QR.ring (reify atom) (unfold alike in tt)),
+                   rw hv_eq (QR.lin j'_eq (reify atom) unfold follows in tt),
+                   rw hv_eq (QR.lin (QR.multiple c j'_eq) (reify atom) unfold follows in tt),
+                   rw hv_eq (QR.lin (QR.multiple span j'_eq & v'_eq) (reify atom) unfold follows in tt)) in
+                ((p.r_acc_good.0, subst IsFinite (sym h_eq) tt,
+                  subst IsFinite (sym c_eq) cp.diff_c_good.0),
+                 (v', a', j', opt, near_v, near_a, near_j))
+            | inr (c_eq, dc_le0) ↦
+                -- Subcase 4d: h = 0 and c = 0, so sc ≤ ra, qv ≤ sum_v ≤ (1+u)*2*ra, ra ≤ rd
+                let qv_le_sum : Q.◌≤◌ qv sum_v =
+                  sub_nonpos_le qv_f sum_f cp.qv_good cp.sum_good qv0 sum0
+                    (QR.lin cp.qv_hi_num (reify atom) unfold follows in tt)
+                    (QR.lin cp.sum_hi_num (reify atom) unfold follows in tt) dc_le0 in
+                let den = Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) ra) ra) ra in
+                let den_pos : Q.◌<◌ Q.𝟘 den = QR.lin (ra_pos ✕ ra_pos ✕ ra_pos) (reify atom) unfold follows in tt in
+                let j' = Q.◌/◌ (val d) den in
+                let j'_eq : Q.◌*◌ j' den ≡ val d = q_div_cancel (val d) den den_pos in
+                let d_le_2vra : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (17 // (2 ^ 56))) (val d)) (Q.◌*◌ (Q.◌*◌ (nat 2) (val v)) ra) =
+                  QR.lin (v0 ✕ qv_le_sum & v0 ✕ cp.sum_hi & v0 ✕ sc_le_ra & cp.qv_lo & p.d_lo & v0 ✕ ra0)
+                    (reify atom) unfold follows in tt in
+                let j'_hi : Q.◌≤◌ j' (Q.◌*◌ (Q.◌+◌ Q.𝟙 (40 // (2 ^ 56))) (val j)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ j' den) (Q.◌*◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 (40 // (2 ^ 56))) (val j)) den) =
+                    QR.lin (j'_eq & d_le_2vra & ra0 ✕ v_le_a_ra & ra0 ✕ ra0 ✕ p.r_acc_lo & p.d_lo & v0 ✕ ra0)
+                      (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra j' _ den den_pos prod in
+                let rd = val (F.mul binary64 cbrt_res (of_bits binary64 3706462493325918208)) in
+                let rd0 : Q.◌≤◌ Q.𝟘 rd = QR.lin dp.r_dist_pos (reify atom) unfold follows in tt in
+                let sq_le : Q.◌≤◌ (Q.◌*◌ ra ra) (Q.◌*◌ rd rd) =
+                  QR.lin (ra0 ✕ ra_rd & rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+                let cu_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ ra ra) ra) (Q.◌*◌ (Q.◌*◌ rd rd) rd) =
+                  QR.lin (ra0 ✕ sq_le & rd0 ✕ rd0 ✕ ra_rd) (reify atom) unfold follows in tt in
+                let j'_lo : Q.◌≤◌ (val j) (Q.◌*◌ s3 j') =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (val j) den) (Q.◌*◌ (Q.◌*◌ s3 j') den) =
+                    QR.lin (j0 ✕ cu_le & dp.r_dist_hi & j'_eq & p.d_lo) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra (val j) (Q.◌*◌ s3 j') den den_pos prod in
+                let near_j : Near s3 (val j) j' =
+                  (j'_lo, QR.lin (j'_hi & p.j_lo) (reify atom) unfold follows in tt) in
+                let jr_le : Q.◌≤◌ (Q.◌*◌ j' ra) (Q.◌*◌ s2 (val a)) =
+                  QR.lin (ra0 ✕ j'_hi & p.r_acc_hi & p.a_lo) (reify atom) unfold follows in tt in
+                let (a', _, jr_le_a', near_a) = pick_max s2 (val a) (Q.◌*◌ j' ra)
+                      (unfold computes in tt) a0 jr_le in
+                let jrr_le : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ j' ra) ra) (Q.◌*◌ sigma (val v)) =
+                  let prod : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ j' ra) ra) (Q.◌*◌ (nat 2) ra))
+                                   (Q.◌*◌ (Q.◌*◌ sigma (val v)) (Q.◌*◌ (nat 2) ra)) =
+                    QR.lin (j'_eq & d_le_2vra & p.d_lo & v0 ✕ ra0) (reify atom) unfold follows in tt in
+                  Ord.mul_cancel ℚ_algebra _ _ (Q.◌*◌ (nat 2) ra)
+                    (QR.lin ra_pos (reify atom) unfold follows in tt) prod in
+                let (v', v_le_v', jrr_le_v', near_v) = pick_max sigma (val v) (Q.◌*◌ (Q.◌*◌ j' ra) ra)
+                      (unfold computes in tt) v0 jrr_le in
+                let c = val c_f in
+                let cv_eq : c ≡ Q.𝟘 = ap val c_eq ∙ z0 in
+                let opt : Optimum (val d) v' a' j' ra h c =
+                  (QR.lin (v_le_v' & p.v_lo) (reify atom) unfold follows in tt,
+                   ra0, rw hv_eq (Ord.≤_refl ℚ_algebra Q.𝟘),
+                   rw cv_eq (Ord.≤_refl ℚ_algebra Q.𝟘),
+                   jr_le_a',
+                   rw hv_eq (QR.ring (reify atom) (unfold alike in tt)),
+                   rw hv_eq (QR.lin jrr_le_v' (reify atom) unfold follows in tt),
+                   rw cv_eq (QR.ring (reify atom) (unfold alike in tt)),
+                   rw (hv_eq, cv_eq) (QR.lin j'_eq (reify atom) unfold follows in tt)) in
+                ((p.r_acc_good.0, subst IsFinite (sym h_eq) tt,
+                  subst IsFinite (sym c_eq) tt),
+                 (v', a', j', opt, near_v, near_a, near_j))
+          ]
+    ]

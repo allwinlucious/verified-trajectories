@@ -1,0 +1,1601 @@
+-- Real-number optimality for rest-to-rest jerk-limited position control.
+-- Proves attainment by the seven-phase S-curve and the matching lower bound
+-- constructively over the Dedekind reals (no classical axioms).
+from Rattle.position_jerk.specs.Motion use IsLeast, Moves
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Continuous use
+    HasDeriv, HasDeriv-narrow, Uniform, Uniform-after, Uniform-const, Uniform-id, Uniform-narrow,
+    Uniform-neg, Uniform-of_lipschitz
+use reals.Analysis.Deriv as D
+from reals.Analysis.Deriv use Deriv, constant, identity, plus, scaled, times
+from reals.Analysis.Derivative use antiderivative, antiderivative_deriv, ∫-split, ∫_of_deriv
+from reals.Analysis.Integral use fundamental, ∫, ∫-same, ∫_mono
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use
+    In, abs, inv, max, min, neg, rat, whole, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use
+    max-eq_left, max-eq_right, min-eq_left, min-eq_right, mul-inv, not-≤_of_<, rat-pos,
+    ≤_antisymm, ≤_of_<, ≤_stable
+from reals.Field.Size use
+    abs-≤, ≡_stable, ≤_cases, ≤_of_≡, ≤±-abs, ≤±-mul, ≤±-neg, ≤±-sub_comm, ≤±_more, ≤±_nonneg,
+    ≤±_stable, ◌≺◌
+from reals.Field.Stable use Stable, by_cases, ×_stable
+from reals.Field.Strict use In-clamp, clamp, clamp_inside, clamp_lipschitz, inv-pos
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ◌//◌
+from reals.Rational.RatFacts use zero-lt-one
+use reals.Solver.Order as Ord
+from std.Logic use inr, ∥∥₁_map
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- Constructive case split on a zero product of nonnegative reals for any stable goal.
+zero_product {κ} : {G : Type κ} → Stable G → (x y : ℝ) → 𝟘 ≤ x → 𝟘 ≤ y → x * y ≡ 𝟘
+    → (x ≡ 𝟘 → G) → (y ≡ 𝟘 → G) → G
+zero_product s x y hx hy eq fx fy =
+    by_cases (x ≤ 𝟘) s
+      (λ x0. fx (≤_antisymm x 𝟘 x0 hx))
+      (λ xpos. fy (≤_antisymm y 𝟘
+        (Ord.mul_cancel ℝ_algebra y 𝟘 x xpos (lin (of_≡ eq) (reify atom) unfold follows in tt)) hy))
+
+-- ---- Basic integral utilities
+
+∫-irrel : (a b : ℝ) (f : ℝ → ℝ) (h₁ h₂ : a ≤ b) (u₁ u₂ : Uniform a b f)
+    → ∫ a b f h₁ u₁ ≡ ∫ a b f h₂ u₂
+∫-irrel a b f h₁ h₂ u₁ u₂ = ∫-same a b f f h₁ h₂ u₁ u₂ (λ _ _. refl)
+
+∫-bounds_eq : (a a' b b' : ℝ) (f : ℝ → ℝ)
+    → a ≡ a' → b ≡ b'
+    → (h : a ≤ b) (h' : a' ≤ b') (u : Uniform a b f) (u' : Uniform a' b' f)
+    → ∫ a b f h u ≡ ∫ a' b' f h' u'
+∫-bounds_eq a a' b b' f ea eb h h' u u' =
+    subst (λ x. (k : x ≤ b') (v : Uniform x b' f) → ∫ a b f h u ≡ ∫ x b' f k v) ea
+      (subst (λ y. (k : a ≤ y) (v : Uniform a y f) → ∫ a b f h u ≡ ∫ a y f k v) eb
+        (λ k v. ∫-irrel a b f h k u v)) h' u'
+
+antideriv_at : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a) (t : ℝ) (ht : In 𝟘 T t)
+    → antiderivative 𝟘 T a hT ua t ≡ ∫ 𝟘 t a ht.0 (Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua)
+unfolding antiderivative
+antideriv_at T a hT ua t ht =
+    ∫-bounds_eq 𝟘 𝟘 (clamp 𝟘 T t) t a refl (clamp_inside 𝟘 T t ht) _ ht.0 _ _
+
+∫-zero_length : (x : ℝ) (f : ℝ → ℝ) (h : x ≤ x) (u : Uniform x x f) → ∫ x x f h u ≡ 𝟘
+∫-zero_length x f h u =
+    let hd : HasDeriv x x (λ _. 𝟘) f = λ ε e.
+      ∣ (Q.𝟙, zero-lt-one,
+         λ s t hs ht _.
+           let es : s ≡ x = ≤_antisymm s x hs.1 hs.0 in
+           let et : t ≡ x = ≤_antisymm t x ht.1 ht.0 in
+           let z : 𝟘 - 𝟘 - (t - s) * f s ≡ 𝟘 =
+             rw (es, et) (ring (reify atom) (unfold alike in tt)) in
+           let zero_r : 𝟘 ≤ rat ε * abs (t - s) =
+             lin (≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) ✕ Ord.abs_nonneg ℝ_algebra (t - s))
+               (reify atom) unfold follows in tt in
+           (lin (of_≡ z & zero_r) (reify atom) unfold follows in tt,
+            lin (of_≡ z & zero_r) (reify atom) unfold follows in tt)) ∣₁ in
+    ∫_of_deriv x x (λ _. 𝟘) f h u hd ∙ ring (reify atom) (unfold alike in tt)
+
+antideriv_zero : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a)
+    → antiderivative 𝟘 T a hT ua 𝟘 ≡ 𝟘
+antideriv_zero T a hT ua =
+    antideriv_at T a hT ua 𝟘 (≤_refl 𝟘, hT)
+    ∙ ∫-zero_length 𝟘 a (≤_refl 𝟘) (Uniform-narrow 𝟘 T 𝟘 𝟘 a (≤_refl 𝟘) hT ua)
+
+antideriv_diff : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a)
+    (s r : ℝ) (hs : In 𝟘 T s) (hr : In 𝟘 T r) (hsr : s ≤ r) (usr : Uniform s r a)
+    → ∫ s r a hsr usr ≡ antiderivative 𝟘 T a hT ua r - antiderivative 𝟘 T a hT ua s
+antideriv_diff T a hT ua s r hs hr hsr usr =
+    ∫_of_deriv s r (antiderivative 𝟘 T a hT ua) a hsr usr
+      (HasDeriv-narrow 𝟘 T s r _ a hs.0 hr.1 (antiderivative_deriv 𝟘 T a hT ua))
+
+-- Polynomial integral: ∫_s^r (c0 + c1*(t - x0) + c2*(t - x0)^2) dt
+abbrev poly_val : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+poly_val x0 c0 c1 c2 t = c0 + c1 * (t - x0) + c2 * (t - x0) * (t - x0)
+
+abbrev poly_prim : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+poly_prim x0 c0 c1 c2 t =
+    let u = t - x0 in
+    c0 * u + ½ * c1 * u * u + rat (1 // 3) * c2 * u * u * u
+
+poly_deriv : (x0 c0 c1 c2 s r : ℝ)
+    → Deriv s r (poly_prim x0 c0 c1 c2) (poly_val x0 c0 c1 c2)
+poly_deriv x0 c0 c1 c2 s r =
+    let du : Deriv s r (λ t. t - x0) (λ _. 𝟙) =
+      D.same _ _
+        (λ t _. ring (reify atom) (unfold alike in tt))
+        (λ t _. ring (reify atom) (unfold alike in tt))
+        (plus identity (constant (neg x0))) in
+    let d1 = scaled c0 du in
+    let du2 = times du du in
+    let d2 = scaled (½ * c1) du2 in
+    let du3 = times du2 du in
+    let d3 = scaled (rat (1 // 3) * c2) du3 in
+    D.same _ _
+      (λ t _. ring (reify atom) (unfold alike in tt))
+      (λ t _. ring (reify atom) (unfold alike in tt))
+      (plus (plus d1 d2) d3)
+
+∫-poly : (x0 c0 c1 c2 s r : ℝ) (hsr : s ≤ r) (u : Uniform s r (poly_val x0 c0 c1 c2))
+    → ∫ s r (poly_val x0 c0 c1 c2) hsr u ≡ poly_prim x0 c0 c1 c2 r - poly_prim x0 c0 c1 c2 s
+∫-poly x0 c0 c1 c2 s r hsr u = fundamental s r _ _ hsr u (poly_deriv x0 c0 c1 c2 s r)
+
+∫-const : (c s r : ℝ) (hsr : s ≤ r) (u : Uniform s r (λ _. c))
+    → ∫ s r (λ _. c) hsr u ≡ c * (r - s)
+∫-const c s r hsr u =
+    let uf = Uniform-of_lipschitz s r 𝟘 (poly_val 𝟘 c 𝟘 𝟘) (λ x y d _ _ _.
+          let e : poly_val 𝟘 c 𝟘 𝟘 x - poly_val 𝟘 c 𝟘 𝟘 y ≡ 𝟘 =
+            ring (reify atom) (unfold alike in tt) in
+          (lin (of_≡ e) (reify atom) unfold follows in tt,
+           lin (of_≡ e) (reify atom) unfold follows in tt)) in
+    ∫-same s r (λ _. c) (poly_val 𝟘 c 𝟘 𝟘) hsr hsr u uf
+      (λ t _. ring (reify atom) (unfold alike in tt))
+    ∙ ∫-poly 𝟘 c 𝟘 𝟘 s r hsr uf
+    ∙ ring (reify atom) (unfold alike in tt)
+
+∫-linear_down : (k c s r : ℝ) (hsr : s ≤ r) (u : Uniform s r (λ t. k * (c - t)))
+    → ∫ s r (λ t. k * (c - t)) hsr u ≡ ½ * k * ((c - s) * (c - s) - (c - r) * (c - r))
+∫-linear_down k c s r hsr u =
+    let f = poly_val c 𝟘 (neg k) 𝟘 in
+    let uf : Uniform s r f =
+      Uniform-of_lipschitz s r (abs k) f (λ x y d _ _ n.
+        let e : f x - f y ≡ neg k * (x - y) = ring (reify atom) (unfold alike in tt) in
+        let p = ≤±-mul (neg k) (abs k) (x - y) d (≤±-neg k (abs k) (≤±-abs k)) n in
+        subst (λ z. z ≤± abs k * d) (sym e) p) in
+    ∫-same s r (λ t. k * (c - t)) f hsr hsr u uf (λ t _. ring (reify atom) (unfold alike in tt))
+    ∙ ∫-poly c 𝟘 (neg k) 𝟘 s r hsr uf
+    ∙ ring (reify atom) (unfold alike in tt)
+
+∫-neg : (s r : ℝ) (f : ℝ → ℝ) (hsr : s ≤ r) (u : Uniform s r f) (un : Uniform s r (λ t. neg (f t)))
+    → ∫ s r (λ t. neg (f t)) hsr un ≡ neg (∫ s r f hsr u)
+∫-neg s r f hsr u un =
+    let F = antiderivative s r f hsr u in
+    let dF = antiderivative_deriv s r f hsr u in
+    let dG : HasDeriv s r (λ t. neg (F t)) (λ t. neg (f t)) = λ ε e.
+      ∥∥₁_map (dF ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let h = near x y hx hy n in
+          let eq : neg (F y) - neg (F x) - (y - x) * neg (f x)
+                 ≡ neg (F y - F x - (y - x) * f x) = ring (reify atom) (unfold alike in tt) in
+          subst (λ z. z ≤± rat ε * abs (y - x)) (sym eq) (≤±-neg _ _ h)) in
+    ∫_of_deriv s r (λ t. neg (F t)) (λ t. neg (f t)) hsr un dG
+    ∙ (let eq : neg (F r) - neg (F s) ≡ neg (F r - F s) = ring (reify atom) (unfold alike in tt) in
+       eq ∙ ap neg (sym (∫_of_deriv s r F f hsr u dF)))
+
+-- Shift of variable: ∫_s^r f(t - s) dt = ∫_0^(r - s) f(t) dt
+∫-shift : (s r : ℝ) (f : ℝ → ℝ) (hsr : s ≤ r) (h0 : 𝟘 ≤ r - s)
+    (u₁ : Uniform s r (λ t. f (t - s))) (u₂ : Uniform 𝟘 (r - s) f)
+    → ∫ s r (λ t. f (t - s)) hsr u₁ ≡ ∫ 𝟘 (r - s) f h0 u₂
+∫-shift s r f hsr h0 u₁ u₂ =
+    let F = antiderivative 𝟘 (r - s) f h0 u₂ in
+    let dF = antiderivative_deriv 𝟘 (r - s) f h0 u₂ in
+    let inside : (x : ℝ) → In s r x → In 𝟘 (r - s) (x - s) =
+      λ x hx. (lin hx.0 (reify atom) unfold follows in tt,
+               lin hx.1 (reify atom) unfold follows in tt) in
+    let dG : HasDeriv s r (λ t. F (t - s)) (λ t. f (t - s)) = λ ε e.
+      ∥∥₁_map (dF ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let diff : (y - s) - (x - s) ≡ y - x = ring (reify atom) (unfold alike in tt) in
+          let n' : (y - s) - (x - s) ≤± rat δ = subst (λ z. z ≤± rat δ) (sym diff) n in
+          let h = near (x - s) (y - s) (inside x hx) (inside y hy) n' in
+          subst (λ z. F (y - s) - F (x - s) - z * f (x - s) ≤± rat ε * abs z) diff h) in
+    ∫_of_deriv s r (λ t. F (t - s)) (λ t. f (t - s)) hsr u₁ dG
+    ∙ ap₂ ◌-◌ refl (ap F (ring (reify atom) (unfold alike in tt)))
+    ∙ sym (∫_of_deriv 𝟘 (r - s) F f h0 u₂ dF)
+
+-- Time reversal of an integral: ∫_s^r f(T - t) dt = ∫_(T - r)^(T - s) f(t) dt
+∫-reverse : (T s r : ℝ) (f : ℝ → ℝ) (hT : 𝟘 ≤ T) (hs : In 𝟘 T s) (hr : In 𝟘 T r)
+    (hsr : s ≤ r) (hrev : T - r ≤ T - s)
+    (uT : Uniform 𝟘 T f) (u₁ : Uniform s r (λ t. f (T - t))) (u₂ : Uniform (T - r) (T - s) f)
+    → ∫ s r (λ t. f (T - t)) hsr u₁ ≡ ∫ (T - r) (T - s) f hrev u₂
+∫-reverse T s r f hT hs hr hsr hrev uT u₁ u₂ =
+    let F = antiderivative 𝟘 T f hT uT in
+    let dF = antiderivative_deriv 𝟘 T f hT uT in
+    let flip_in : (x : ℝ) → In s r x → In 𝟘 T (T - x) =
+      λ x hx. (lin (hx.1 & hr.1) (reify atom) unfold follows in tt,
+               lin (hs.0 & hx.0) (reify atom) unfold follows in tt) in
+    let dG : HasDeriv s r (λ t. neg (F (T - t))) (λ t. f (T - t)) = λ ε e.
+      ∥∥₁_map (dF ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let step : (T - y) - (T - x) ≡ neg (y - x) = ring (reify atom) (unfold alike in tt) in
+          let n' : (T - y) - (T - x) ≤± rat δ =
+            subst (λ z. z ≤± rat δ) (sym step) (≤±-neg _ _ n) in
+          let h = near (T - x) (T - y) (flip_in x hx) (flip_in y hy) n' in
+          let lhs : neg (F (T - y)) - neg (F (T - x)) - (y - x) * f (T - x)
+                  ≡ neg (F (T - y) - F (T - x) - ((T - y) - (T - x)) * f (T - x)) =
+            ring (reify atom) (unfold alike in tt) in
+          let rhs : abs ((T - y) - (T - x)) ≡ abs (y - x) =
+            ap abs step ∙ Ord.abs-neg ℝ_algebra (y - x) in
+          subst (λ z. z ≤± rat ε * abs (y - x)) (sym lhs)
+            (subst (λ w. neg (F (T - y) - F (T - x) - ((T - y) - (T - x)) * f (T - x)) ≤± rat ε * w)
+              rhs (≤±-neg _ _ h))) in
+    ∫_of_deriv s r (λ t. neg (F (T - t))) (λ t. f (T - t)) hsr u₁ dG
+    ∙ ring (reify atom) (unfold alike in tt)
+    ∙ sym (antideriv_diff T f hT uT (T - r) (T - s)
+        (lin hr.1 (reify atom) unfold follows in tt, lin hr.0 (reify atom) unfold follows in tt)
+        (lin hs.1 (reify atom) unfold follows in tt, lin hs.0 (reify atom) unfold follows in tt)
+        hrev u₂)
+
+-- Uniform continuity of antiderivative when integrand is bounded by M
+antideriv_lip : (T M : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a)
+    → ((s : ℝ) → In 𝟘 T s → a s ≤± M)
+    → (x y d : ℝ) → In 𝟘 T x → In 𝟘 T y → x - y ≤± d
+    → antiderivative 𝟘 T a hT ua x - antiderivative 𝟘 T a hT ua y ≤± M * d
+antideriv_lip T M a hT ua hM x y d hx hy hxy =
+    let m0 : 𝟘 ≤ M = ≤±_nonneg _ _ (hM 𝟘 (≤_refl 𝟘, hT)) in
+    let step : (p q : ℝ) → In 𝟘 T p → In 𝟘 T q → p ≤ q
+        → antiderivative 𝟘 T a hT ua q - antiderivative 𝟘 T a hT ua p ≤± M * (q - p) =
+      λ p q hp hq hpq.
+        let upq = Uniform-narrow 𝟘 T p q a hp.0 hq.1 ua in
+        let e = antideriv_diff T a hT ua p q hp hq hpq upq in
+        let hi : ∫ p q a hpq upq ≤ M * (q - p) =
+          subst (λ z. ∫ p q a hpq upq ≤ z) (∫-const M p q hpq (Uniform-const p q M))
+            (∫_mono p q a (λ _. M) hpq upq (Uniform-const p q M)
+              (λ t ht. (hM t (≤_trans 𝟘 p t hp.0 ht.0, ≤_trans t q T ht.1 hq.1)).1)) in
+        let lo : neg M * (q - p) ≤ ∫ p q a hpq upq =
+          subst (λ z. z ≤ ∫ p q a hpq upq) (∫-const (neg M) p q hpq (Uniform-const p q (neg M)))
+            (∫_mono p q (λ _. neg M) a hpq (Uniform-const p q (neg M)) upq
+              (λ t ht. (hM t (≤_trans 𝟘 p t hp.0 ht.0, ≤_trans t q T ht.1 hq.1)).0)) in
+        (lin (lo & of_≡ e) (reify atom) unfold follows in tt,
+         lin (hi & of_≡ e) (reify atom) unfold follows in tt) in
+    ≤_cases x y (≤±_stable _ _)
+      (λ l.
+        let h = step x y hx hy l in
+        let b : y - x ≤ d = lin hxy.0 (reify atom) unfold follows in tt in
+        (lin (h.1 & m0 ✕ b) (reify atom) unfold follows in tt,
+         lin (h.0 & m0 ✕ b) (reify atom) unfold follows in tt))
+      (λ l.
+        let h = step y x hy hx l in
+        (lin (h.0 & m0 ✕ hxy.1) (reify atom) unfold follows in tt,
+         lin (h.1 & m0 ✕ hxy.1) (reify atom) unfold follows in tt))
+
+-- Lipschitz helpers for min and max
+lip_min : (L : ℝ) (f g : ℝ → ℝ) → 𝟘 ≤ L
+    → ((x y d : ℝ) → x - y ≤± d → f x - f y ≤± L * d)
+    → ((x y d : ℝ) → x - y ≤± d → g x - g y ≤± L * d)
+    → (x y d : ℝ) → x - y ≤± d → min (f x) (g x) - min (f y) (g y) ≤± L * d
+lip_min L f g hL hf hg x y d n =
+    let side : (u v : ℝ) → u - v ≤± d → min (f u) (g u) - min (f v) (g v) ≤ L * d =
+      λ u v m.
+        let fu = (hf u v d m).1 in
+        let gu = (hg u v d m).1 in
+        let lo : min (f u) (g u) - L * d ≤ min (f v) (g v) =
+          Ord.≤-min ℝ_algebra _ _ _
+            (lin (Ord.min-≤_left ℝ_algebra (f u) (g u) & fu) (reify atom) unfold follows in tt)
+            (lin (Ord.min-≤_right ℝ_algebra (f u) (g u) & gu) (reify atom) unfold follows in tt) in
+        lin lo (reify atom) unfold follows in tt in
+    let back = side y x (≤±-sub_comm x y d n) in
+    (lin back (reify atom) unfold follows in tt, side x y n)
+
+lip_max : (L : ℝ) (f g : ℝ → ℝ) → 𝟘 ≤ L
+    → ((x y d : ℝ) → x - y ≤± d → f x - f y ≤± L * d)
+    → ((x y d : ℝ) → x - y ≤± d → g x - g y ≤± L * d)
+    → (x y d : ℝ) → x - y ≤± d → max (f x) (g x) - max (f y) (g y) ≤± L * d
+lip_max L f g hL hf hg x y d n =
+    let side : (u v : ℝ) → u - v ≤± d → max (f u) (g u) - max (f v) (g v) ≤ L * d =
+      λ u v m.
+        let fu = (hf u v d m).1 in
+        let gu = (hg u v d m).1 in
+        let hi : max (f u) (g u) ≤ max (f v) (g v) + L * d =
+          Ord.max-≤ ℝ_algebra _ _ _
+            (lin (Ord.≤-max_left ℝ_algebra (f v) (g v) & fu) (reify atom) unfold follows in tt)
+            (lin (Ord.≤-max_right ℝ_algebra (f v) (g v) & gu) (reify atom) unfold follows in tt) in
+        lin hi (reify atom) unfold follows in tt in
+    let back = side y x (≤±-sub_comm x y d n) in
+    (lin back (reify atom) unfold follows in tt, side x y n)
+
+-- ---- Main theorem module parameterized by limits
+
+mod _ (aMax jMax : ℝ) (ha : 𝟘 < aMax) (hj : 𝟘 < jMax) where
+  abbrev ia : ℝ
+  ia = inv aMax (inr ha)
+
+  abbrev ij : ℝ
+  ij = inv jMax (inr hj)
+
+  ha_inv : aMax * ia ≡ 𝟙
+  ha_inv = mul-inv aMax (inr ha)
+
+  hj_inv : jMax * ij ≡ 𝟙
+  hj_inv = mul-inv jMax (inr hj)
+
+  ha0 : 𝟘 ≤ aMax
+  ha0 = ≤_of_< 𝟘 aMax ha
+
+  hj0 : 𝟘 ≤ jMax
+  hj0 = ≤_of_< 𝟘 jMax hj
+
+  hia0 : 𝟘 ≤ ia
+  hia0 = ≤_of_< 𝟘 ia (inv-pos aMax (inr ha) ha)
+
+  hij0 : 𝟘 ≤ ij
+  hij0 = ≤_of_< 𝟘 ij (inv-pos jMax (inr hj) hj)
+
+  -- Symmetric trapezoid acceleration profile of duration R.
+  abbrev trap : ℝ → ℝ → ℝ
+  trap R t = min aMax (min (jMax * t) (jMax * (R - t)))
+
+  abbrev pulse : ℝ → ℝ → ℝ
+  pulse R t = max 𝟘 (trap R t)
+
+  trap_lip : (R x y d : ℝ) → x - y ≤± d → trap R x - trap R y ≤± jMax * d
+  trap_lip R =
+      lip_min jMax (λ _. aMax) (λ t. min (jMax * t) (jMax * (R - t))) hj0
+        (λ x y d n.
+          let d0 = ≤±_nonneg _ _ n in
+          (lin (hj0 ✕ d0) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ d0) (reify atom) unfold follows in tt))
+        (lip_min jMax (λ t. jMax * t) (λ t. jMax * (R - t)) hj0
+          (λ x y d n.
+            (lin (hj0 ✕ n.0) (reify atom) unfold follows in tt,
+             lin (hj0 ✕ n.1) (reify atom) unfold follows in tt))
+          (λ x y d n.
+            (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+             lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)))
+
+  pulse_lip : (R x y d : ℝ) → x - y ≤± d → pulse R x - pulse R y ≤± jMax * d
+  pulse_lip R =
+      lip_max jMax (λ _. 𝟘) (trap R) hj0
+        (λ x y d n.
+          let d0 = ≤±_nonneg _ _ n in
+          (lin (hj0 ✕ d0) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ d0) (reify atom) unfold follows in tt))
+        (trap_lip R)
+
+  Uniform_trap : (R a b : ℝ) → Uniform a b (trap R)
+  Uniform_trap R a b = Uniform-of_lipschitz a b jMax (trap R) (λ x y d _ _ n. trap_lip R x y d n)
+
+  Uniform_pulse : (R a b : ℝ) → Uniform a b (pulse R)
+  Uniform_pulse R a b = Uniform-of_lipschitz a b jMax (pulse R) (λ x y d _ _ n. pulse_lip R x y d n)
+
+  trap_nonneg : (R t : ℝ) → In 𝟘 R t → 𝟘 ≤ trap R t
+  trap_nonneg R t ht =
+      Ord.≤-min ℝ_algebra _ _ _ ha0
+        (Ord.≤-min ℝ_algebra _ _ _
+          (lin (hj0 ✕ ht.0) (reify atom) unfold follows in tt)
+          (lin (hj0 ✕ ht.1) (reify atom) unfold follows in tt))
+
+  pulse_eq_trap : (R t : ℝ) → In 𝟘 R t → pulse R t ≡ trap R t
+  pulse_eq_trap R t ht = max-eq_right ℝ 𝟘 (trap R t) (trap_nonneg R t ht)
+
+  pulse_zero : (R : ℝ) → 𝟘 ≤ R → pulse R 𝟘 ≡ 𝟘
+  pulse_zero R hR =
+      let le0 : trap R 𝟘 ≤ 𝟘 =
+        ≤_trans _ (min (jMax * 𝟘) (jMax * (R - 𝟘))) 𝟘
+          (Ord.min-≤_right ℝ_algebra _ _)
+          (lin (Ord.min-≤_left ℝ_algebra (jMax * 𝟘) (jMax * (R - 𝟘)))
+            (reify atom) unfold follows in tt) in
+      max-eq_left ℝ 𝟘 (trap R 𝟘) le0
+
+  pulse_late : (R t : ℝ) → R ≤ t → pulse R t ≡ 𝟘
+  pulse_late R t ht =
+      let le0 : trap R t ≤ 𝟘 =
+        ≤_trans _ (min (jMax * t) (jMax * (R - t))) 𝟘
+          (Ord.min-≤_right ℝ_algebra _ _)
+          (lin (Ord.min-≤_right ℝ_algebra (jMax * t) (jMax * (R - t)) & hj0 ✕ ht)
+            (reify atom) unfold follows in tt) in
+      max-eq_left ℝ 𝟘 (trap R t) le0
+
+  -- Canonical ramp and hold for a rise of duration R >= 0.
+  abbrev ramp : ℝ → ℝ
+  ramp R = min (aMax * ij) (½ * R)
+
+  abbrev hold : ℝ → ℝ
+  hold R = R - whole 2 * ramp R
+
+  abbrev capacity : ℝ → ℝ
+  capacity R = jMax * ramp R * (ramp R + hold R)
+
+  ramp_bounds : (R : ℝ) → 𝟘 ≤ R
+      → (𝟘 ≤ ramp R) × (jMax * ramp R ≤ aMax) × (𝟘 ≤ hold R)
+        × (hold R * (aMax - jMax * ramp R) ≡ 𝟘)
+  ramp_bounds R hR =
+      let r = ramp R in
+      let r0 : 𝟘 ≤ r = Ord.≤-min ℝ_algebra _ _ _
+            (lin (ha0 ✕ hij0) (reify atom) unfold follows in tt)
+            (lin hR (reify atom) unfold follows in tt) in
+      let jra : jMax * r ≤ aMax =
+        lin (hj0 ✕ Ord.min-≤_left ℝ_algebra (aMax * ij) (½ * R) & multiple aMax (of_≡ hj_inv))
+          (reify atom) unfold follows in tt in
+      let h0 : 𝟘 ≤ hold R =
+        lin (Ord.min-≤_right ℝ_algebra (aMax * ij) (½ * R)) (reify atom) unfold follows in tt in
+      let comp : hold R * (aMax - jMax * r) ≡ 𝟘 =
+        ≤_cases (aMax * ij) (½ * R) (≡_stable _ _)
+          (λ l.
+            let eq : r ≡ aMax * ij = min-eq_left ℝ _ _ l in
+            let zero_f : aMax - jMax * r ≡ 𝟘 =
+              to_≡ (lin (multiple jMax (of_≡ eq) & multiple aMax (of_≡ hj_inv))
+                (reify atom) unfold follows in tt) in
+            ap (λ z. hold R * z) zero_f ∙ ring (reify atom) (unfold alike in tt))
+          (λ l.
+            let eq : r ≡ ½ * R = min-eq_right ℝ _ _ l in
+            let zero_h : hold R ≡ 𝟘 = to_≡ (lin (of_≡ eq) (reify atom) unfold follows in tt) in
+            ap (λ z. z * (aMax - jMax * r)) zero_h ∙ ring (reify atom) (unfold alike in tt)) in
+      (r0, jra, h0, comp)
+
+  -- Any (r, h) satisfying the complementary slackness equals (ramp R, hold R) for R = 2r + h.
+  canonical_rh : (r h : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → jMax * r ≤ aMax → h * (aMax - jMax * r) ≡ 𝟘
+      → (r ≡ ramp (whole 2 * r + h)) × (h ≡ hold (whole 2 * r + h))
+  canonical_rh r h hr hh jra comp =
+      let R = whole 2 * r + h in
+      let r_le_half : r ≤ ½ * R = lin hh (reify atom) unfold follows in tt in
+      let r_le_aij : r ≤ aMax * ij =
+        lin (hij0 ✕ jra & multiple r (of_≡ hj_inv)) (reify atom) unfold follows in tt in
+      let req : r ≡ ramp R =
+        zero_product (≡_stable {R = ℝ} _ _) h (aMax - jMax * r) hh
+          (lin jra (reify atom) unfold follows in tt) comp
+          (λ h0.
+            let half_eq : ½ * R ≡ r = to_≡ (lin (of_≡ h0) (reify atom) unfold follows in tt) in
+            sym (min-eq_right ℝ (aMax * ij) (½ * R)
+              (subst (λ z. z ≤ aMax * ij) (sym half_eq) r_le_aij) ∙ half_eq))
+          (λ eq.
+            let aij_eq : aMax * ij ≡ r =
+              to_≡ (lin (multiple ij (of_≡ eq) & multiple r (of_≡ hj_inv))
+                (reify atom) unfold follows in tt) in
+            sym (min-eq_left ℝ (aMax * ij) (½ * R)
+              (subst (λ z. z ≤ ½ * R) (sym aij_eq) r_le_half) ∙ aij_eq)) in
+      (req, to_≡ (lin (of_≡ req) (reify atom) unfold follows in tt))
+
+  -- Exact pieces of trap R on [0, r], [r, r + h], [r + h, R] for R = 2r + h.
+  trap_piece1 : (r h t : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → jMax * r ≤ aMax → In 𝟘 r t
+      → trap (whole 2 * r + h) t ≡ jMax * t
+  trap_piece1 r h t hr hh jra ht =
+      let R = whole 2 * r + h in
+      let e1 : min (jMax * t) (jMax * (R - t)) ≡ jMax * t =
+        min-eq_left ℝ _ _ (lin (hj0 ✕ ht.1 & hj0 ✕ hh) (reify atom) unfold follows in tt) in
+      ap (min aMax) e1
+      ∙ min-eq_right ℝ aMax (jMax * t) (lin (hj0 ✕ ht.1 & jra) (reify atom) unfold follows in tt)
+
+  trap_piece2 : (r h t : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → jMax * r ≤ aMax → h * (aMax - jMax * r) ≡ 𝟘
+      → In r (r + h) t → trap (whole 2 * r + h) t ≡ jMax * r
+  trap_piece2 r h t hr hh jra comp ht =
+      let R = whole 2 * r + h in
+      zero_product (≡_stable {R = ℝ} _ _) h (aMax - jMax * r) hh
+        (lin jra (reify atom) unfold follows in tt) comp
+        (λ h0.
+          let teq : t ≡ r =
+            ≤_antisymm t r (lin (ht.1 & of_≡ h0) (reify atom) unfold follows in tt) ht.0 in
+          subst (λ z. trap R z ≡ jMax * r) (sym teq)
+            (trap_piece1 r h r hr hh jra (hr, ≤_refl r)))
+        (λ eq.
+          let jreq : jMax * r ≡ aMax = to_≡ (lin (of_≡ eq) (reify atom) unfold follows in tt) in
+          let lo1 : aMax ≤ jMax * t =
+            lin (hj0 ✕ ht.0 & of_≡ jreq) (reify atom) unfold follows in tt in
+          let lo2 : aMax ≤ jMax * (R - t) =
+            lin (hj0 ✕ ht.1 & of_≡ jreq) (reify atom) unfold follows in tt in
+          min-eq_left ℝ aMax _ (Ord.≤-min ℝ_algebra _ _ _ lo1 lo2) ∙ sym jreq)
+
+  trap_piece3 : (r h t : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → jMax * r ≤ aMax → In (r + h) (whole 2 * r + h) t
+      → trap (whole 2 * r + h) t ≡ jMax * (whole 2 * r + h - t)
+  trap_piece3 r h t hr hh jra ht =
+      let R = whole 2 * r + h in
+      let e1 : min (jMax * t) (jMax * (R - t)) ≡ jMax * (R - t) =
+        min-eq_right ℝ _ _ (lin (hj0 ✕ ht.0 & hj0 ✕ hh) (reify atom) unfold follows in tt) in
+      ap (min aMax) e1
+      ∙ min-eq_right ℝ aMax (jMax * (R - t))
+          (lin (hj0 ✕ ht.0 & jra) (reify atom) unfold follows in tt)
+
+  -- Integral of trap R over [0, R] equals capacity R.
+  ∫-trap_full : (r h : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → jMax * r ≤ aMax → h * (aMax - jMax * r) ≡ 𝟘
+      → (hR : 𝟘 ≤ whole 2 * r + h) → (u : Uniform 𝟘 (whole 2 * r + h) (trap (whole 2 * r + h)))
+      → ∫ 𝟘 (whole 2 * r + h) (trap (whole 2 * r + h)) hR u ≡ jMax * r * (r + h)
+  ∫-trap_full r h hr hh jra comp hR u =
+      let R = whole 2 * r + h in
+      let rh = r + h in
+      let h1 : r ≤ rh = lin hh (reify atom) unfold follows in tt in
+      let h2 : rh ≤ R = lin hr (reify atom) unfold follows in tt in
+      let h0rh : 𝟘 ≤ rh = lin (hr & hh) (reify atom) unfold follows in tt in
+      let u1 = Uniform-narrow 𝟘 R 𝟘 r _ (≤_refl 𝟘) (≤_trans r rh R h1 h2) u in
+      let u2 = Uniform-narrow 𝟘 R r rh _ hr h2 u in
+      let u3 = Uniform-narrow 𝟘 R rh R _ h0rh (≤_refl R) u in
+      let u12 = Uniform-narrow 𝟘 R 𝟘 rh _ (≤_refl 𝟘) h2 u in
+      let p1 : ∫ 𝟘 r (trap R) hr u1 ≡ ½ * jMax * r * r =
+        let g = poly_val 𝟘 𝟘 jMax 𝟘 in
+        let ug = Uniform-of_lipschitz 𝟘 r jMax g (λ x y d _ _ n.
+          let e : g x - g y ≡ jMax * (x - y) = ring (reify atom) (unfold alike in tt) in
+          subst (λ z. z ≤± jMax * d) (sym e)
+            (lin (hj0 ✕ n.0) (reify atom) unfold follows in tt,
+             lin (hj0 ✕ n.1) (reify atom) unfold follows in tt)) in
+        ∫-same 𝟘 r (trap R) g hr hr u1 ug
+          (λ t ht. trap_piece1 r h t hr hh jra ht ∙ ring (reify atom) (unfold alike in tt))
+        ∙ ∫-poly 𝟘 𝟘 jMax 𝟘 𝟘 r hr ug
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let p2 : ∫ r rh (trap R) h1 u2 ≡ jMax * r * h =
+        ∫-same r rh (trap R) (λ _. jMax * r) h1 h1 u2 (Uniform-const r rh (jMax * r))
+          (λ t ht. trap_piece2 r h t hr hh jra comp ht)
+        ∙ ∫-const (jMax * r) r rh h1 (Uniform-const r rh (jMax * r))
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let p3 : ∫ rh R (trap R) h2 u3 ≡ ½ * jMax * r * r =
+        let ug = Uniform-of_lipschitz rh R jMax (λ t. jMax * (R - t)) (λ x y d _ _ n.
+          (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)) in
+        ∫-same rh R (trap R) (λ t. jMax * (R - t)) h2 h2 u3 ug
+          (λ t ht. trap_piece3 r h t hr hh jra ht)
+        ∙ ∫-linear_down jMax R rh R h2 ug
+        ∙ ring (reify atom) (unfold alike in tt) in
+      ∫-split 𝟘 rh R (trap R) h0rh h2 hR u12 u3 u
+      ∙ ap (λ z. z + ∫ rh R (trap R) h2 u3) (∫-split 𝟘 r rh (trap R) hr h1 h0rh u1 u2 u12)
+      ∙ ap₂ ◌+◌ (ap₂ ◌+◌ p1 p2) p3
+      ∙ ring (reify atom) (unfold alike in tt)
+
+  ∫-trap_capacity : (R : ℝ) (hR : 𝟘 ≤ R) (u : Uniform 𝟘 R (trap R))
+      → ∫ 𝟘 R (trap R) hR u ≡ capacity R
+  ∫-trap_capacity R hR u =
+      let b = ramp_bounds R hR in
+      let req : whole 2 * ramp R + hold R ≡ R = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. (hz : 𝟘 ≤ z) (uz : Uniform 𝟘 z (trap z)) → ∫ 𝟘 z (trap z) hz uz ≡ capacity R) req
+        (λ hz uz. ∫-trap_full (ramp R) (hold R) b.0 b.2 b.1 b.3 hz uz) hR u
+
+  -- Monotonicity and injectivity of capacity on [0, ∞).
+  capacity_mono : (R₁ R₂ : ℝ) → 𝟘 ≤ R₁ → R₁ ≤ R₂ → capacity R₁ ≤ capacity R₂
+  capacity_mono R₁ R₂ h1 h12 =
+      let h2 = ≤_trans 𝟘 R₁ R₂ h1 h12 in
+      let u1 = Uniform_trap R₁ 𝟘 R₁ in
+      let u2 = Uniform_trap R₂ 𝟘 R₂ in
+      let u2a = Uniform-narrow 𝟘 R₂ 𝟘 R₁ _ (≤_refl 𝟘) h12 u2 in
+      let u2b = Uniform-narrow 𝟘 R₂ R₁ R₂ _ h1 (≤_refl R₂) u2 in
+      let le_part : ∫ 𝟘 R₁ (trap R₁) h1 u1 ≤ ∫ 𝟘 R₁ (trap R₂) h1 u2a =
+        ∫_mono 𝟘 R₁ (trap R₁) (trap R₂) h1 u1 u2a (λ t ht.
+          Ord.≤-min ℝ_algebra _ _ _ (Ord.min-≤_left ℝ_algebra _ _)
+            (Ord.≤-min ℝ_algebra _ _ _
+              (≤_trans _ _ _ (Ord.min-≤_right ℝ_algebra _ _) (Ord.min-≤_left ℝ_algebra _ _))
+              (≤_trans _ _ _ (Ord.min-≤_right ℝ_algebra _ _)
+                (lin (Ord.min-≤_right ℝ_algebra (jMax * t) (jMax * (R₁ - t)) & hj0 ✕ h12)
+                  (reify atom) unfold follows in tt)))) in
+      let tail_nn : 𝟘 ≤ ∫ R₁ R₂ (trap R₂) h12 u2b =
+        let z = ∫-const 𝟘 R₁ R₂ h12 (Uniform-const R₁ R₂ 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
+        subst (λ w. w ≤ ∫ R₁ R₂ (trap R₂) h12 u2b) z
+          (∫_mono R₁ R₂ (λ _. 𝟘) (trap R₂) h12 (Uniform-const R₁ R₂ 𝟘) u2b
+            (λ t ht. trap_nonneg R₂ t (≤_trans 𝟘 R₁ t h1 ht.0, ht.1))) in
+      let split = ∫-split 𝟘 R₁ R₂ (trap R₂) h1 h12 h2 u2a u2b u2 in
+      lin (le_part & tail_nn & of_≡ split & of_≡ (∫-trap_capacity R₁ h1 u1)
+           & of_≡ (∫-trap_capacity R₂ h2 u2)) (reify atom) unfold follows in tt
+
+  capacity_reflects : (R₁ R₂ : ℝ) → 𝟘 ≤ R₁ → 𝟘 ≤ R₂ → capacity R₁ ≤ capacity R₂ → R₁ ≤ R₂
+  capacity_reflects R₁ R₂ h1 h2 hc =
+      let r1 = ramp R₁ in
+      let r2 = ramp R₂ in
+      let e1 : capacity R₁ ≡ jMax * r1 * (R₁ - r1) = ring (reify atom) (unfold alike in tt) in
+      let e2 : capacity R₂ ≡ jMax * r2 * (R₂ - r2) = ring (reify atom) (unfold alike in tt) in
+      let jpos : 𝟘 ≺ jMax = not-≤_of_< 𝟘 jMax hj in
+      let apos : 𝟘 ≺ aMax = not-≤_of_< 𝟘 aMax ha in
+      ≤_cases (aMax * ij) (½ * R₁) (≤_stable _ _)
+        (λ l1.
+          let eq1 : r1 ≡ aMax * ij = min-eq_left ℝ _ _ l1 in
+          let j1 : jMax * r1 ≡ aMax =
+            to_≡ (lin (multiple jMax (of_≡ eq1) & multiple aMax (of_≡ hj_inv))
+              (reify atom) unfold follows in tt) in
+          ≤_cases (aMax * ij) (½ * R₂) (≤_stable _ _)
+            (λ l2.
+              let eq2 : r2 ≡ aMax * ij = min-eq_left ℝ _ _ l2 in
+              let j2 : jMax * r2 ≡ aMax =
+                to_≡ (lin (multiple jMax (of_≡ eq2) & multiple aMax (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt) in
+              Ord.mul_cancel ℝ_algebra R₁ R₂ aMax apos
+                (lin (hc & of_≡ e1 & of_≡ e2 & multiple (R₁ - r1) (of_≡ j1)
+                      & multiple (R₂ - r2) (of_≡ j2) & multiple aMax (of_≡ eq1)
+                      & multiple aMax (of_≡ eq2))
+                  (reify atom) unfold follows in tt))
+            (λ l2.
+              let eq2 : r2 ≡ ½ * R₂ = min-eq_right ℝ _ _ l2 in
+              let c2 : capacity R₂ ≡ jMax * (½ * R₂) * (½ * R₂) =
+                e2 ∙ ap (λ z. jMax * z * (R₂ - z)) eq2 ∙ ring (reify atom) (unfold alike in tt) in
+              let c1_lo : jMax * (aMax * ij) * (aMax * ij) ≤ capacity R₁ =
+                let ja : jMax * (aMax * ij) ≡ aMax =
+                  to_≡ (lin (multiple aMax (of_≡ hj_inv)) (reify atom) unfold follows in tt) in
+                lin (of_≡ e1 & multiple (R₁ - r1) (of_≡ j1) & multiple aMax (of_≡ eq1)
+                     & multiple (aMax * ij) (of_≡ ja) & ha0 ✕ l1) (reify atom) unfold follows in tt in
+              let sq : (aMax * ij) * (aMax * ij) ≤ (½ * R₂) * (½ * R₂) =
+                Ord.mul_cancel ℝ_algebra _ _ jMax jpos
+                  (lin (hc & c1_lo & of_≡ c2) (reify atom) unfold follows in tt) in
+              let hle : aMax * ij ≤ ½ * R₂ =
+                Ord.≤_of_squares ℝ_algebra (aMax * ij) (½ * R₂)
+                  (lin h2 (reify atom) unfold follows in tt) sq in
+              let eq2' : r2 ≡ aMax * ij =
+                eq2 ∙ ≤_antisymm (½ * R₂) (aMax * ij) l2 hle in
+              let j2 : jMax * r2 ≡ aMax =
+                to_≡ (lin (multiple jMax (of_≡ eq2') & multiple aMax (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt) in
+              Ord.mul_cancel ℝ_algebra R₁ R₂ aMax apos
+                (lin (hc & of_≡ e1 & of_≡ e2 & multiple (R₁ - r1) (of_≡ j1)
+                      & multiple (R₂ - r2) (of_≡ j2) & multiple aMax (of_≡ eq1)
+                      & multiple aMax (of_≡ eq2'))
+                  (reify atom) unfold follows in tt)))
+        (λ l1.
+          let eq1 : r1 ≡ ½ * R₁ = min-eq_right ℝ _ _ l1 in
+          ≤_cases (aMax * ij) (½ * R₂) (≤_stable _ _)
+            (λ l2. lin (l1 & l2) (reify atom) unfold follows in tt)
+            (λ l2.
+              let eq2 : r2 ≡ ½ * R₂ = min-eq_right ℝ _ _ l2 in
+              let c1 : capacity R₁ ≡ jMax * (½ * R₁) * (½ * R₁) =
+                e1 ∙ ap (λ z. jMax * z * (R₁ - z)) eq1 ∙ ring (reify atom) (unfold alike in tt) in
+              let c2 : capacity R₂ ≡ jMax * (½ * R₂) * (½ * R₂) =
+                e2 ∙ ap (λ z. jMax * z * (R₂ - z)) eq2 ∙ ring (reify atom) (unfold alike in tt) in
+              let sq : (½ * R₁) * (½ * R₁) ≤ (½ * R₂) * (½ * R₂) =
+                Ord.mul_cancel ℝ_algebra _ _ jMax jpos
+                  (lin (hc & of_≡ c1 & of_≡ c2) (reify atom) unfold follows in tt) in
+              let hle = Ord.≤_of_squares ℝ_algebra (½ * R₁) (½ * R₂)
+                    (lin h2 (reify atom) unfold follows in tt) sq in
+              lin hle (reify atom) unfold follows in tt))
+
+  -- ---- Time-reversed motion
+
+  reverse_moves : (D vMax T : ℝ) (a : ℝ → ℝ) → Moves D vMax aMax jMax T a
+      → Moves D vMax aMax jMax T (λ s. neg (a (T - s)))
+  reverse_moves D vMax T a (hT, ua, uv, ha0e, haTe, habs, hlip, hvmax, hvT, hD) =
+      let arev : ℝ → ℝ = λ s. neg (a (T - s)) in
+      let flip_in : (s : ℝ) → In 𝟘 T s → In 𝟘 T (T - s) =
+        λ s hs. (lin hs.1 (reify atom) unfold follows in tt,
+                 lin hs.0 (reify atom) unfold follows in tt) in
+      let u_shift : Uniform 𝟘 T (λ s. a (T - s)) =
+        Uniform-after 𝟘 T 𝟘 T a (λ s. T - s) flip_in ua
+          (Uniform-of_lipschitz 𝟘 T 𝟙 (λ s. T - s) (λ x y d _ _ n.
+            let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+            subst (λ z. z ≤± 𝟙 * d) (sym eq)
+              (lin n.1 (reify atom) unfold follows in tt,
+               lin n.0 (reify atom) unfold follows in tt))) in
+      let uarev : Uniform 𝟘 T arev = Uniform-neg 𝟘 T _ u_shift in
+      let v = antiderivative 𝟘 T a hT ua in
+      let vrev = antiderivative 𝟘 T arev hT uarev in
+      let vrev_eq : (t : ℝ) → In 𝟘 T t → vrev t ≡ v (T - t) = λ t ht.
+        let ut = Uniform-narrow 𝟘 T 𝟘 t arev (≤_refl 𝟘) ht.1 uarev in
+        let us = Uniform-narrow 𝟘 T 𝟘 t (λ s. a (T - s)) (≤_refl 𝟘) ht.1 u_shift in
+        let ur = Uniform-narrow 𝟘 T (T - t) T a (flip_in t ht).0 (≤_refl T) ua in
+        let hle : T - t ≤ T = lin ht.0 (reify atom) unfold follows in tt in
+        let eT' : T - 𝟘 ≡ T = ring (reify atom) (unfold alike in tt) in
+        let ur0 = Uniform-narrow 𝟘 T (T - t) (T - 𝟘) a (flip_in t ht).0
+              (lin hT (reify atom) unfold follows in tt) ua in
+        antideriv_at T arev hT uarev t ht
+        ∙ ∫-neg 𝟘 t (λ s. a (T - s)) ht.0 us ut
+        ∙ ap neg (∫-reverse T 𝟘 t a hT (≤_refl 𝟘, hT) ht ht.0
+            (lin ht.0 (reify atom) unfold follows in tt) ua us ur0)
+        ∙ ap neg (∫-bounds_eq (T - t) (T - t) (T - 𝟘) T a refl eT' _ hle ur0 ur
+            ∙ antideriv_diff T a hT ua (T - t) T (flip_in t ht) (hT, ≤_refl T) hle ur)
+        ∙ to_≡ (lin (of_≡ hvT) (reify atom) unfold follows in tt) in
+      let arev_abs : (s : ℝ) → In 𝟘 T s → arev s ≤± aMax =
+        λ s hs. ≤±-neg _ _ (habs (T - s) (flip_in s hs)) in
+      let uvrev : Uniform 𝟘 T vrev =
+        Uniform-of_lipschitz 𝟘 T aMax vrev (antideriv_lip T aMax arev hT uarev arev_abs) in
+      let uv_rev : Uniform 𝟘 T (λ t. v (T - t)) =
+        Uniform-after 𝟘 T 𝟘 T v (λ t. T - t) flip_in uv
+          (Uniform-of_lipschitz 𝟘 T 𝟙 (λ t. T - t) (λ x y d _ _ n.
+            let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+            subst (λ z. z ≤± 𝟙 * d) (sym eq)
+              (lin n.1 (reify atom) unfold follows in tt,
+               lin n.0 (reify atom) unfold follows in tt))) in
+      let e0 : T - T ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let eT : T - 𝟘 ≡ T = ring (reify atom) (unfold alike in tt) in
+      (hT, uarev, uvrev,
+       ap neg (ap a eT ∙ haTe) ∙ ring (reify atom) (unfold alike in tt),
+       ap neg (ap a e0 ∙ ha0e) ∙ ring (reify atom) (unfold alike in tt),
+       arev_abs,
+       λ r s hr hs.
+         let h = hlip (T - s) (T - r) (flip_in s hs) (flip_in r hr) in
+         let lhs : arev s - arev r ≡ a (T - r) - a (T - s) =
+           ring (reify atom) (unfold alike in tt) in
+         let rhs : (T - r) - (T - s) ≡ s - r = ring (reify atom) (unfold alike in tt) in
+         subst (λ z. z ≤± jMax * abs (s - r)) (sym lhs)
+           (subst (λ w. a (T - r) - a (T - s) ≤± jMax * abs w) rhs h),
+       λ t ht. subst (λ z. z ≤± vMax) (sym (vrev_eq t ht)) (hvmax (T - t) (flip_in t ht)),
+       vrev_eq T (hT, ≤_refl T) ∙ ap v e0 ∙ antideriv_zero T a hT ua,
+       ∫-same 𝟘 T vrev (λ t. v (T - t)) hT hT uvrev uv_rev vrev_eq
+         ∙ ∫-reverse T 𝟘 T v hT (≤_refl 𝟘, hT) (hT, ≤_refl T) hT
+             (lin hT (reify atom) unfold follows in tt) uv uv_rev
+             (Uniform-narrow 𝟘 T (T - T) (T - 𝟘) v
+               (lin hT (reify atom) unfold follows in tt)
+               (lin hT (reify atom) unfold follows in tt) uv)
+         ∙ ∫-bounds_eq (T - T) 𝟘 (T - 𝟘) T v e0 eT _ hT _ uv
+         ∙ hD)
+
+  -- ---- Claim 1: Every velocity is at most capacity (T / 2), without EVT!
+
+  vel_le_cap_pos : (D vMax T : ℝ) (a : ℝ → ℝ) (m : Moves D vMax aMax jMax T a)
+      (t : ℝ) (ht : In 𝟘 T t) → 𝟘 ≤ a t
+      → antiderivative 𝟘 T a m.0 m.1 t ≤ capacity (½ * T)
+  vel_le_cap_pos D vMax T a (hT, ua, uv, ha0e, haTe, habs, hlip, hvmax, hvT, hD) t ht hat =
+      let v = antiderivative 𝟘 T a hT ua in
+      let u = t + a t * ij in
+      let htu : t ≤ u = lin (hat ✕ hij0) (reify atom) unfold follows in tt in
+      let huT : u ≤ T =
+        let endb = hlip T t (hT, ≤_refl T) ht in
+        let dT : abs (t - T) ≡ T - t =
+          Ord.abs_of_nonpos ℝ_algebra (t - T) (lin ht.1 (reify atom) unfold follows in tt)
+          ∙ ring (reify atom) (unfold alike in tt) in
+        let at_le : a t ≤ jMax * (T - t) =
+          lin (endb.1 & of_≡ haTe & multiple jMax (of_≡ dT)) (reify atom) unfold follows in tt in
+        lin (hij0 ✕ at_le & multiple (T - t) (of_≡ hj_inv)) (reify atom) unfold follows in tt in
+      let hu0 : 𝟘 ≤ u = ≤_trans 𝟘 t u ht.0 htu in
+      let hu : In 𝟘 T u = (hu0, huT) in
+      ≤_cases u (½ * T) (≤_stable _ _)
+        (λ u_small.
+          let u_at = Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua in
+          let u_tr = Uniform_trap u 𝟘 t in
+          let u_tr_tu = Uniform_trap u t u in
+          let u_tr_full = Uniform_trap u 𝟘 u in
+          let hle : ∫ 𝟘 t a ht.0 u_at ≤ ∫ 𝟘 t (trap u) ht.0 u_tr =
+            ∫_mono 𝟘 t a (trap u) ht.0 u_at u_tr (λ s hs.
+              let hsT : In 𝟘 T s = (hs.0, ≤_trans s t T hs.1 ht.1) in
+              let b0 = hlip 𝟘 s (≤_refl 𝟘, hT) hsT in
+              let ds0 : abs (s - 𝟘) ≡ s =
+                Ord.abs_of_nonneg ℝ_algebra (s - 𝟘) (lin hs.0 (reify atom) unfold follows in tt)
+                ∙ ring (reify atom) (unfold alike in tt) in
+              let b1 : a s ≤ jMax * s =
+                lin (b0.1 & of_≡ ha0e & multiple jMax (of_≡ ds0))
+                  (reify atom) unfold follows in tt in
+              let bt = hlip t s ht hsT in
+              let dst : abs (s - t) ≡ t - s =
+                Ord.abs_of_nonpos ℝ_algebra (s - t) (lin hs.1 (reify atom) unfold follows in tt)
+                ∙ ring (reify atom) (unfold alike in tt) in
+              let b2 : a s ≤ jMax * (u - s) =
+                lin (bt.1 & multiple jMax (of_≡ dst) & multiple (a t) (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt in
+              Ord.≤-min ℝ_algebra _ _ _ (habs s hsT).1 (Ord.≤-min ℝ_algebra _ _ _ b1 b2)) in
+          let tail_nn : 𝟘 ≤ ∫ t u (trap u) htu u_tr_tu =
+            let z = ∫-const 𝟘 t u htu (Uniform-const t u 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
+            subst (λ w. w ≤ ∫ t u (trap u) htu u_tr_tu) z
+              (∫_mono t u (λ _. 𝟘) (trap u) htu (Uniform-const t u 𝟘) u_tr_tu
+                (λ s hs. trap_nonneg u s (≤_trans 𝟘 t s ht.0 hs.0, hs.1))) in
+          let split = ∫-split 𝟘 t u (trap u) ht.0 htu hu0 u_tr u_tr_tu u_tr_full in
+          let cap = ∫-trap_capacity u hu0 u_tr_full in
+          let mono = capacity_mono u (½ * T) hu0 u_small in
+          lin (of_≡ (antideriv_at T a hT ua t ht) & hle & tail_nn & of_≡ split & of_≡ cap & mono)
+            (reify atom) unfold follows in tt)
+        (λ u_large.
+          let u_tu = Uniform-narrow 𝟘 T t u a ht.0 huT ua in
+          let dv_nn : 𝟘 ≤ ∫ t u a htu u_tu =
+            let z = ∫-const 𝟘 t u htu (Uniform-const t u 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
+            subst (λ w. w ≤ ∫ t u a htu u_tu) z
+              (∫_mono t u (λ _. 𝟘) a htu (Uniform-const t u 𝟘) u_tu (λ s hs.
+                let hsT : In 𝟘 T s = (≤_trans 𝟘 t s ht.0 hs.0, ≤_trans s u T hs.1 huT) in
+                let bt = hlip t s ht hsT in
+                let dst : abs (s - t) ≡ s - t =
+                  Ord.abs_of_nonneg ℝ_algebra (s - t) (lin hs.0 (reify atom) unfold follows in tt) in
+                let low : jMax * (u - s) ≤ a s =
+                  lin (bt.0 & multiple jMax (of_≡ dst) & multiple (a t) (of_≡ hj_inv))
+                    (reify atom) unfold follows in tt in
+                lin (low & hj0 ✕ hs.1) (reify atom) unfold follows in tt)) in
+          let v_le_vu : v t ≤ v u =
+            lin (dv_nn & of_≡ (antideriv_diff T a hT ua t u ht hu htu u_tu))
+              (reify atom) unfold follows in tt in
+          let len = T - u in
+          let hlen : 𝟘 ≤ len = lin huT (reify atom) unfold follows in tt in
+          let u_uT = Uniform-narrow 𝟘 T u T a hu0 (≤_refl T) ua in
+          let u_neg = Uniform-neg u T a u_uT in
+          let u_tr = Uniform-after u T 𝟘 len (trap len) (λ s. s - u)
+                (λ s hs. (lin hs.0 (reify atom) unfold follows in tt,
+                          lin hs.1 (reify atom) unfold follows in tt))
+                (Uniform_trap len 𝟘 len)
+                (Uniform-of_lipschitz u T 𝟙 (λ s. s - u) (λ x y d _ _ n.
+                  let e : (x - u) - (y - u) ≡ x - y = ring (reify atom) (unfold alike in tt) in
+                  subst (λ z. z ≤± 𝟙 * d) (sym e)
+                    (lin n.0 (reify atom) unfold follows in tt,
+                     lin n.1 (reify atom) unfold follows in tt))) in
+          let hle : ∫ u T (λ s. neg (a s)) huT u_neg ≤ ∫ u T (λ s. trap len (s - u)) huT u_tr =
+            ∫_mono u T (λ s. neg (a s)) (λ s. trap len (s - u)) huT u_neg u_tr (λ s hs.
+              let hsT : In 𝟘 T s = (≤_trans 𝟘 u s hu0 hs.0, hs.1) in
+              let b0 : neg (a s) ≤ aMax = lin (habs s hsT).0 (reify atom) unfold follows in tt in
+              let bT = hlip T s (hT, ≤_refl T) hsT in
+              let dsT : abs (s - T) ≡ T - s =
+                Ord.abs_of_nonpos ℝ_algebra (s - T) (lin hs.1 (reify atom) unfold follows in tt)
+                ∙ ring (reify atom) (unfold alike in tt) in
+              let b2 : neg (a s) ≤ jMax * (len - (s - u)) =
+                lin (bT.0 & of_≡ haTe & multiple jMax (of_≡ dsT))
+                  (reify atom) unfold follows in tt in
+              let bt = hlip t s ht hsT in
+              let dst : abs (s - t) ≡ s - t =
+                Ord.abs_of_nonneg ℝ_algebra (s - t)
+                  (lin (htu & hs.0) (reify atom) unfold follows in tt) in
+              let b1 : neg (a s) ≤ jMax * (s - u) =
+                lin (bt.0 & multiple jMax (of_≡ dst) & multiple (a t) (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt in
+              Ord.≤-min ℝ_algebra _ _ _ b0 (Ord.≤-min ℝ_algebra _ _ _ b1 b2)) in
+          let vu_eq : v u ≡ ∫ u T (λ s. neg (a s)) huT u_neg =
+            let d = antideriv_diff T a hT ua u T hu (hT, ≤_refl T) huT u_uT in
+            let ng = ∫-neg u T a huT u_uT u_neg in
+            to_≡ (lin (of_≡ hvT & of_≡ d & of_≡ ng) (reify atom) unfold follows in tt) in
+          let sh = ∫-shift u T (trap len) huT hlen u_tr (Uniform_trap len 𝟘 len) in
+          let cap = ∫-trap_capacity len hlen (Uniform_trap len 𝟘 len) in
+          let mono = capacity_mono len (½ * T) hlen (lin u_large (reify atom) unfold follows in tt) in
+          lin (v_le_vu & of_≡ vu_eq & hle & of_≡ sh & of_≡ cap & mono)
+            (reify atom) unfold follows in tt)
+
+  vel_le_capacity_half : (D vMax T : ℝ) (a : ℝ → ℝ) (m : Moves D vMax aMax jMax T a)
+      (t : ℝ) (ht : In 𝟘 T t)
+      → antiderivative 𝟘 T a m.0 m.1 t ≤ capacity (½ * T)
+  vel_le_capacity_half D vMax T a m t ht =
+      ≤_cases 𝟘 (a t) (≤_stable _ _)
+        (λ pos. vel_le_cap_pos D vMax T a m t ht pos)
+        (λ neg_a.
+          let rev = reverse_moves D vMax T a m in
+          let hT = m.0 in
+          let ua = m.1 in
+          let hvT = m.8 in
+          let flip_t : In 𝟘 T (T - t) =
+            (lin ht.1 (reify atom) unfold follows in tt,
+             lin ht.0 (reify atom) unfold follows in tt) in
+          let ett : T - (T - t) ≡ t = ring (reify atom) (unfold alike in tt) in
+          let eT0 : T - 𝟘 ≡ T = ring (reify atom) (unfold alike in tt) in
+          let pos_rev : 𝟘 ≤ neg (a (T - (T - t))) =
+            subst (λ z. 𝟘 ≤ neg (a z)) (sym ett) (lin neg_a (reify atom) unfold follows in tt) in
+          let bound = vel_le_cap_pos D vMax T (λ s. neg (a (T - s))) rev (T - t) flip_t pos_rev in
+          let arev : ℝ → ℝ = λ s. neg (a (T - s)) in
+          let u_shift = Uniform-after 𝟘 T 𝟘 T a (λ s. T - s)
+                (λ s hs. (lin hs.1 (reify atom) unfold follows in tt,
+                          lin hs.0 (reify atom) unfold follows in tt))
+                ua
+                (Uniform-of_lipschitz 𝟘 T 𝟙 (λ s. T - s) (λ x y d _ _ n.
+                  let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+                  subst (λ z. z ≤± 𝟙 * d) (sym eq)
+                    (lin n.1 (reify atom) unfold follows in tt,
+                     lin n.0 (reify atom) unfold follows in tt))) in
+          let us = Uniform-narrow 𝟘 T 𝟘 (T - t) (λ s. a (T - s)) (≤_refl 𝟘) flip_t.1 u_shift in
+          let ut = Uniform-narrow 𝟘 T 𝟘 (T - t) arev (≤_refl 𝟘) flip_t.1 rev.1 in
+          let ur = Uniform-narrow 𝟘 T t T a ht.0 (≤_refl T) ua in
+          let rev_t : antiderivative 𝟘 T arev rev.0 rev.1 (T - t) ≡ antiderivative 𝟘 T a hT ua t =
+            antideriv_at T arev rev.0 rev.1 (T - t) flip_t
+            ∙ ∫-neg 𝟘 (T - t) (λ s. a (T - s)) flip_t.0 us ut
+            ∙ ap neg (∫-reverse T 𝟘 (T - t) a hT (≤_refl 𝟘, hT) flip_t flip_t.0
+                (lin flip_t.0 (reify atom) unfold follows in tt) ua us
+                (Uniform-narrow 𝟘 T (T - (T - t)) (T - 𝟘) a
+                  (lin ht.0 (reify atom) unfold follows in tt)
+                  (lin hT (reify atom) unfold follows in tt) ua))
+            ∙ ap neg (∫-bounds_eq (T - (T - t)) t (T - 𝟘) T a ett eT0 _ ht.1 _ ur
+                ∙ antideriv_diff T a hT ua t T ht (hT, ≤_refl T) ht.1 ur)
+            ∙ to_≡ (lin (of_≡ hvT) (reify atom) unfold follows in tt) in
+          subst (λ z. z ≤ capacity (½ * T)) rev_t bound)
+
+  -- ---- The S-curve rise envelope and its integral
+
+  abbrev rise_fn : (R : ℝ) → 𝟘 ≤ R → ℝ → ℝ
+  rise_fn R hR t = antiderivative 𝟘 R (trap R) hR (Uniform_trap R 𝟘 R) t
+
+  rise_at_R : (R : ℝ) (hR : 𝟘 ≤ R) → rise_fn R hR R ≡ capacity R
+  rise_at_R R hR =
+      antideriv_at R (trap R) hR (Uniform_trap R 𝟘 R) R (hR, ≤_refl R)
+      ∙ ∫-trap_capacity R hR _
+
+  rise_late : (R : ℝ) (hR : 𝟘 ≤ R) (t : ℝ) → R ≤ t → rise_fn R hR t ≡ capacity R
+  unfolding rise_fn antiderivative
+  rise_late R hR t ht =
+      let c_eq : clamp 𝟘 R t ≡ R =
+        unfold clamp in
+        ap (max 𝟘) (min-eq_left ℝ R t ht) ∙ max-eq_right ℝ 𝟘 R hR in
+      ∫-bounds_eq 𝟘 𝟘 (clamp 𝟘 R t) R (trap R) refl c_eq _ hR _ (Uniform_trap R 𝟘 R)
+      ∙ ∫-trap_capacity R hR (Uniform_trap R 𝟘 R)
+
+  rise_lip : (R : ℝ) (hR : 𝟘 ≤ R) (x y d : ℝ) → x - y ≤± d
+      → rise_fn R hR x - rise_fn R hR y ≤± aMax * d
+  rise_lip R hR x y d n =
+      let cx = clamp 𝟘 R x in
+      let cy = clamp 𝟘 R y in
+      let hcx = In-clamp 𝟘 R x hR in
+      let hcy = In-clamp 𝟘 R y hR in
+      let same_cl : (z : ℝ) → rise_fn R hR z ≡ rise_fn R hR (clamp 𝟘 R z) =
+        λ z.
+          let cz = clamp 𝟘 R z in
+          let e = clamp_inside 𝟘 R cz (In-clamp 𝟘 R z hR) in
+          unfold rise_fn antiderivative in
+          ∫-bounds_eq 𝟘 𝟘 cz (clamp 𝟘 R cz) (trap R) refl (sym e) _ _ _ _ in
+      subst₂ (λ u v. u - v ≤± aMax * d) (sym (same_cl x)) (sym (same_cl y))
+        (antideriv_lip R aMax (trap R) hR (Uniform_trap R 𝟘 R)
+          (λ s hs. (lin (trap_nonneg R s hs & ha0) (reify atom) unfold follows in tt,
+                    Ord.min-≤_left ℝ_algebra aMax _))
+          cx cy d hcx hcy (clamp_lipschitz 𝟘 R x y d n))
+
+  Uniform_rise_all : (R : ℝ) (hR : 𝟘 ≤ R) (a b : ℝ) → Uniform a b (rise_fn R hR)
+  Uniform_rise_all R hR a b =
+      Uniform-of_lipschitz a b aMax (rise_fn R hR) (λ x y d _ _ n. rise_lip R hR x y d n)
+
+  -- Integral of rise_fn R hR on [0, x] for R <= x equals capacity R * (x - R / 2).
+  ∫-rise : (R : ℝ) (hR : 𝟘 ≤ R) (x : ℝ) (hRx : R ≤ x) (hx : 𝟘 ≤ x)
+      (u : Uniform 𝟘 x (rise_fn R hR))
+      → ∫ 𝟘 x (rise_fn R hR) hx u ≡ capacity R * (x - ½ * R)
+  ∫-rise R hR x hRx hx u =
+      let b = ramp_bounds R hR in
+      let r = ramp R in
+      let h = hold R in
+      let rh = r + h in
+      let M = capacity R in
+      let R' = whole 2 * r + h in
+      let req : R' ≡ R = ring (reify atom) (unfold alike in tt) in
+      let hr = b.0 in
+      let jra = b.1 in
+      let hh = b.2 in
+      let comp = b.3 in
+      let h1 : r ≤ rh = lin hh (reify atom) unfold follows in tt in
+      let h2 : rh ≤ R = lin (hr & of_≡ req) (reify atom) unfold follows in tt in
+      let h0rh : 𝟘 ≤ rh = lin (hr & hh) (reify atom) unfold follows in tt in
+      let uR = Uniform-narrow 𝟘 x 𝟘 R _ (≤_refl 𝟘) hRx u in
+      let ux = Uniform-narrow 𝟘 x R x _ hR (≤_refl x) u in
+      let u1 = Uniform-narrow 𝟘 R 𝟘 r _ (≤_refl 𝟘) (≤_trans r rh R h1 h2) uR in
+      let u2 = Uniform-narrow 𝟘 R r rh _ hr h2 uR in
+      let u3 = Uniform-narrow 𝟘 R rh R _ h0rh (≤_refl R) uR in
+      let u12 = Uniform-narrow 𝟘 R 𝟘 rh _ (≤_refl 𝟘) h2 uR in
+      let val1 : (t : ℝ) → In 𝟘 r t → rise_fn R hR t ≡ poly_val 𝟘 𝟘 𝟘 (½ * jMax) t = λ t ht.
+        let htR : In 𝟘 R t = (ht.0, ≤_trans t r R ht.1 (≤_trans r rh R h1 h2)) in
+        let g = poly_val 𝟘 𝟘 jMax 𝟘 in
+        let ug = Uniform-of_lipschitz 𝟘 t jMax g (λ p q d _ _ n.
+          let e : g p - g q ≡ jMax * (p - q) = ring (reify atom) (unfold alike in tt) in
+          subst (λ z. z ≤± jMax * d) (sym e)
+            (lin (hj0 ✕ n.0) (reify atom) unfold follows in tt,
+             lin (hj0 ✕ n.1) (reify atom) unfold follows in tt)) in
+        antideriv_at R (trap R) hR (Uniform_trap R 𝟘 R) t htR
+        ∙ ∫-same 𝟘 t (trap R) g ht.0 ht.0 _ ug (λ s hs.
+            subst (λ z. trap z s ≡ g s) req
+              (trap_piece1 r h s hr hh jra (hs.0, ≤_trans s t r hs.1 ht.1)
+                ∙ ring (reify atom) (unfold alike in tt)))
+        ∙ ∫-poly 𝟘 𝟘 jMax 𝟘 𝟘 t ht.0 ug
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let at_r : rise_fn R hR r ≡ ½ * jMax * r * r =
+        val1 r (hr, ≤_refl r) ∙ ring (reify atom) (unfold alike in tt) in
+      let val2 : (t : ℝ) → In r rh t → rise_fn R hR t ≡ poly_val r (½ * jMax * r * r) (jMax * r) 𝟘 t = λ t ht.
+        let htR : In 𝟘 R t = (≤_trans 𝟘 r t hr ht.0, ≤_trans t rh R ht.1 h2) in
+        let hrR : In 𝟘 R r = (hr, ≤_trans r rh R h1 h2) in
+        let urt = Uniform-narrow 𝟘 R r t _ hr htR.1 (Uniform_trap R 𝟘 R) in
+        let diff = antideriv_diff R (trap R) hR (Uniform_trap R 𝟘 R) r t hrR htR ht.0 urt in
+        let seg : ∫ r t (trap R) ht.0 urt ≡ jMax * r * (t - r) =
+          ∫-same r t (trap R) (λ _. jMax * r) ht.0 ht.0 urt (Uniform-const r t (jMax * r))
+            (λ s hs. subst (λ z. trap z s ≡ jMax * r) req
+              (trap_piece2 r h s hr hh jra comp (hs.0, ≤_trans s t rh hs.1 ht.1)))
+          ∙ ∫-const (jMax * r) r t ht.0 (Uniform-const r t (jMax * r)) in
+        let step : rise_fn R hR t ≡ ½ * jMax * r * r + jMax * r * (t - r) =
+          to_≡ (lin (of_≡ diff & of_≡ seg & of_≡ at_r) (reify atom) unfold follows in tt) in
+        step ∙ ring (reify atom) (unfold alike in tt) in
+      let val3 : (t : ℝ) → In rh R t → rise_fn R hR t ≡ poly_val R' M 𝟘 (neg (½ * jMax)) t = λ t ht.
+        let htR : In 𝟘 R t = (≤_trans 𝟘 rh t h0rh ht.0, ht.1) in
+        let utR = Uniform-narrow 𝟘 R t R _ htR.0 (≤_refl R) (Uniform_trap R 𝟘 R) in
+        let diff = antideriv_diff R (trap R) hR (Uniform_trap R 𝟘 R) t R htR (hR, ≤_refl R) ht.1 utR in
+        let ug = Uniform-of_lipschitz t R jMax (λ s. jMax * (R - s)) (λ p q d _ _ n.
+          (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)) in
+        let seg : ∫ t R (trap R) ht.1 utR ≡ ½ * jMax * (R - t) * (R - t) =
+          ∫-same t R (trap R) (λ s. jMax * (R - s)) ht.1 ht.1 utR ug
+            (λ s hs. subst (λ z. trap z s ≡ jMax * (z - s)) req
+              (trap_piece3 r h s hr hh jra (≤_trans rh t s ht.0 hs.0,
+                subst (λ z. s ≤ z) (sym req) hs.1)))
+          ∙ ∫-linear_down jMax R t R ht.1 ug
+          ∙ ring (reify atom) (unfold alike in tt) in
+        let step : rise_fn R hR t ≡ M - ½ * jMax * (R - t) * (R - t) =
+          to_≡ (lin (of_≡ diff & of_≡ seg & of_≡ (rise_at_R R hR))
+            (reify atom) unfold follows in tt) in
+        step
+        ∙ ap (λ z. M - ½ * jMax * (z - t) * (z - t)) (sym req)
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let q1 = poly_val 𝟘 𝟘 𝟘 (½ * jMax) in
+      let uq1 = Uniform-of_lipschitz 𝟘 r (jMax * r) q1 (λ p q d hp hq n.
+        let e : q1 p - q1 q ≡ ½ * jMax * (p + q) * (p - q) = ring (reify atom) (unfold alike in tt) in
+        let b1 : ½ * jMax * (p + q) ≤± jMax * r =
+          (lin (hj0 ✕ hp.0 & hj0 ✕ hq.0 & hj0 ✕ hr) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ hp.1 & hj0 ✕ hq.1) (reify atom) unfold follows in tt) in
+        subst (λ z. z ≤± jMax * r * d) (sym e) (≤±-mul _ _ _ _ b1 n)) in
+      let i1 : ∫ 𝟘 r (rise_fn R hR) hr u1 ≡ rat (1 // 6) * jMax * r * r * r =
+        ∫-same 𝟘 r _ q1 hr hr u1 uq1 val1
+        ∙ ∫-poly 𝟘 𝟘 𝟘 (½ * jMax) 𝟘 r hr uq1
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let q2 = poly_val r (½ * jMax * r * r) (jMax * r) 𝟘 in
+      let uq2 = Uniform-of_lipschitz r rh (jMax * r) q2 (λ p q d _ _ n.
+        let e : q2 p - q2 q ≡ jMax * r * (p - q) = ring (reify atom) (unfold alike in tt) in
+        let jr0 : 𝟘 ≤ jMax * r = lin (hj0 ✕ hr) (reify atom) unfold follows in tt in
+        subst (λ z. z ≤± jMax * r * d) (sym e)
+          (lin (jr0 ✕ n.0) (reify atom) unfold follows in tt,
+           lin (jr0 ✕ n.1) (reify atom) unfold follows in tt)) in
+      let i2 : ∫ r rh (rise_fn R hR) h1 u2 ≡ ½ * jMax * r * r * h + ½ * jMax * r * h * h =
+        ∫-same r rh _ q2 h1 h1 u2 uq2 val2
+        ∙ ∫-poly r (½ * jMax * r * r) (jMax * r) 𝟘 r rh h1 uq2
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let q3 = poly_val R' M 𝟘 (neg (½ * jMax)) in
+      let uq3 = Uniform-of_lipschitz rh R (jMax * r) q3 (λ p q d hp hq n.
+        let e : q3 p - q3 q ≡ neg (½ * jMax * ((p - R') + (q - R'))) * (p - q) =
+          ring (reify atom) (unfold alike in tt) in
+        let hp1 : p ≤ R' = subst (λ z. p ≤ z) (sym req) hp.1 in
+        let hq1 : q ≤ R' = subst (λ z. q ≤ z) (sym req) hq.1 in
+        let b3 : neg (½ * jMax * ((p - R') + (q - R'))) ≤± jMax * r =
+          (lin (hj0 ✕ hp1 & hj0 ✕ hq1 & hj0 ✕ hr) (reify atom) unfold follows in tt,
+           lin (hj0 ✕ hp.0 & hj0 ✕ hq.0) (reify atom) unfold follows in tt) in
+        subst (λ z. z ≤± jMax * r * d) (sym e) (≤±-mul _ _ _ _ b3 n)) in
+      let i3 : ∫ rh R (rise_fn R hR) h2 u3 ≡ M * r - rat (1 // 6) * jMax * r * r * r =
+        ∫-same rh R _ q3 h2 h2 u3 uq3 val3
+        ∙ ∫-poly R' M 𝟘 (neg (½ * jMax)) rh R h2 uq3
+        ∙ ap (λ z. poly_prim R' M 𝟘 (neg (½ * jMax)) z - poly_prim R' M 𝟘 (neg (½ * jMax)) rh) (sym req)
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let i4 : ∫ R x (rise_fn R hR) hRx ux ≡ M * (x - R) =
+        ∫-same R x (rise_fn R hR) (λ _. M) hRx hRx ux (Uniform-const R x M)
+          (λ t ht. rise_late R hR t ht.0)
+        ∙ ∫-const M R x hRx (Uniform-const R x M) in
+      ∫-split 𝟘 R x (rise_fn R hR) hR hRx hx uR ux u
+      ∙ ap (λ z. z + ∫ R x (rise_fn R hR) hRx ux)
+          (∫-split 𝟘 rh R (rise_fn R hR) h0rh h2 hR u12 u3 uR
+           ∙ ap (λ z. z + ∫ rh R (rise_fn R hR) h2 u3)
+               (∫-split 𝟘 r rh (rise_fn R hR) hr h1 h0rh u1 u2 u12))
+      ∙ ap₂ ◌+◌ (ap₂ ◌+◌ (ap₂ ◌+◌ i1 i2) i3) i4
+      ∙ ring (reify atom) (unfold alike in tt)
+
+  -- ---- Envelope bound: if v <= capacity R everywhere, then v(t) <= rise_fn R hR t
+
+  le_rise : (D vMax T : ℝ) (a : ℝ → ℝ) (m : Moves D vMax aMax jMax T a)
+      (R : ℝ) (hR : 𝟘 ≤ R)
+      → ((s : ℝ) → In 𝟘 T s → antiderivative 𝟘 T a m.0 m.1 s ≤ capacity R)
+      → (t : ℝ) → In 𝟘 T t → antiderivative 𝟘 T a m.0 m.1 t ≤ rise_fn R hR t
+  le_rise D vMax T a (hT, ua, uv, ha0e, haTe, habs, hlip, hvmax, hvT, hD) R hR hmax t ht =
+      let v = antiderivative 𝟘 T a hT ua in
+      ≤_cases R t (≤_stable _ _)
+        (λ hRt. subst (λ z. v t ≤ z) (sym (rise_late R hR t hRt)) (hmax t ht))
+        (λ htR.
+          ≤_cases (jMax * (R - t)) (a t) (≤_stable _ _)
+            (λ hhigh.
+              let δ = a t * ij in
+              let hat : 𝟘 ≤ a t = lin (hj0 ✕ htR & hhigh) (reify atom) unfold follows in tt in
+              let hδ : 𝟘 ≤ δ = lin (hat ✕ hij0) (reify atom) unfold follows in tt in
+              let endb = hlip T t (hT, ≤_refl T) ht in
+              let dT : abs (t - T) ≡ T - t =
+                Ord.abs_of_nonpos ℝ_algebra (t - T) (lin ht.1 (reify atom) unfold follows in tt)
+                ∙ ring (reify atom) (unfold alike in tt) in
+              let at_le : a t ≤ jMax * (T - t) =
+                lin (endb.1 & of_≡ haTe & multiple jMax (of_≡ dT))
+                  (reify atom) unfold follows in tt in
+              let huT : t + δ ≤ T =
+                lin (hij0 ✕ at_le & multiple (T - t) (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt in
+              let htu : t ≤ t + δ = lin hδ (reify atom) unfold follows in tt in
+              let hu : In 𝟘 T (t + δ) = (≤_trans 𝟘 t (t + δ) ht.0 htu, huT) in
+              let u_tu = Uniform-narrow 𝟘 T t (t + δ) a ht.0 huT ua in
+              let u_lin = Uniform-of_lipschitz t (t + δ) jMax (λ s. jMax * (t + δ - s)) (λ p q d _ _ n.
+                (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+                 lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)) in
+              let hlin : ∫ t (t + δ) (λ s. jMax * (t + δ - s)) htu u_lin ≤ ∫ t (t + δ) a htu u_tu =
+                ∫_mono t (t + δ) _ a htu u_lin u_tu (λ s hs.
+                  let hsT : In 𝟘 T s = (≤_trans 𝟘 t s ht.0 hs.0, ≤_trans s (t + δ) T hs.1 huT) in
+                  let bt = hlip t s ht hsT in
+                  let dst : abs (s - t) ≡ s - t =
+                    Ord.abs_of_nonneg ℝ_algebra (s - t) (lin hs.0 (reify atom) unfold follows in tt) in
+                  lin (bt.0 & multiple jMax (of_≡ dst) & multiple (a t) (of_≡ hj_inv))
+                    (reify atom) unfold follows in tt) in
+              let hlin_val : ∫ t (t + δ) (λ s. jMax * (t + δ - s)) htu u_lin ≡ ½ * jMax * δ * δ =
+                ∫-linear_down jMax (t + δ) t (t + δ) htu u_lin
+                ∙ ring (reify atom) (unfold alike in tt) in
+              let dv_ge : ½ * jMax * δ * δ ≤ v (t + δ) - v t =
+                lin (hlin & of_≡ hlin_val & of_≡ (antideriv_diff T a hT ua t (t + δ) ht hu htu u_tu))
+                  (reify atom) unfold follows in tt in
+              let utR = Uniform-narrow 𝟘 R t R (trap R) ht.0 (≤_refl R) (Uniform_trap R 𝟘 R) in
+              let u_tR_lin = Uniform-of_lipschitz t R jMax (λ s. jMax * (R - s)) (λ p q d _ _ n.
+                (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+                 lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)) in
+              let htail : ∫ t R (trap R) htR utR ≤ ∫ t R (λ s. jMax * (R - s)) htR u_tR_lin =
+                ∫_mono t R (trap R) _ htR utR u_tR_lin (λ s _.
+                  ≤_trans _ _ _ (Ord.min-≤_right ℝ_algebra _ _) (Ord.min-≤_right ℝ_algebra _ _)) in
+              let htail_val : ∫ t R (λ s. jMax * (R - s)) htR u_tR_lin ≡ ½ * jMax * (R - t) * (R - t) =
+                ∫-linear_down jMax R t R htR u_tR_lin ∙ ring (reify atom) (unfold alike in tt) in
+              let hparea = antideriv_diff R (trap R) hR (Uniform_trap R 𝟘 R) t R (ht.0, htR) (hR, ≤_refl R) htR utR in
+              let hδge : R - t ≤ δ =
+                lin (hij0 ✕ hhigh & multiple (R - t) (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt in
+              let hsq : (R - t) * (R - t) ≤ δ * δ =
+                lin (hδge ✕ htR & hδge ✕ hδ) (reify atom) unfold follows in tt in
+              lin (dv_ge & hmax (t + δ) hu & htail & of_≡ htail_val & of_≡ hparea
+                   & of_≡ (rise_at_R R hR) & hj0 ✕ hsq)
+                (reify atom) unfold follows in tt)
+            (λ hlow.
+              let u_at = Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua in
+              let u_tr = Uniform-narrow 𝟘 R 𝟘 t (trap R) (≤_refl 𝟘) htR (Uniform_trap R 𝟘 R) in
+              let hle : ∫ 𝟘 t a ht.0 u_at ≤ ∫ 𝟘 t (trap R) ht.0 u_tr =
+                ∫_mono 𝟘 t a (trap R) ht.0 u_at u_tr (λ s hs.
+                  let hsT : In 𝟘 T s = (hs.0, ≤_trans s t T hs.1 ht.1) in
+                  let b0 = hlip 𝟘 s (≤_refl 𝟘, hT) hsT in
+                  let ds0 : abs (s - 𝟘) ≡ s =
+                    Ord.abs_of_nonneg ℝ_algebra (s - 𝟘) (lin hs.0 (reify atom) unfold follows in tt)
+                    ∙ ring (reify atom) (unfold alike in tt) in
+                  let b1 : a s ≤ jMax * s =
+                    lin (b0.1 & of_≡ ha0e & multiple jMax (of_≡ ds0))
+                      (reify atom) unfold follows in tt in
+                  let bt = hlip t s ht hsT in
+                  let dst : abs (s - t) ≡ t - s =
+                    Ord.abs_of_nonpos ℝ_algebra (s - t) (lin hs.1 (reify atom) unfold follows in tt)
+                    ∙ ring (reify atom) (unfold alike in tt) in
+                  let b2 : a s ≤ jMax * (R - s) =
+                    lin (bt.1 & multiple jMax (of_≡ dst) & hlow)
+                      (reify atom) unfold follows in tt in
+                  Ord.≤-min ℝ_algebra _ _ _ (habs s hsT).1 (Ord.≤-min ℝ_algebra _ _ _ b1 b2)) in
+              lin (of_≡ (antideriv_at T a hT ua t ht)
+                   & of_≡ (antideriv_at R (trap R) hR (Uniform_trap R 𝟘 R) t (ht.0, htR))
+                   & hle) (reify atom) unfold follows in tt))
+
+  -- ---- Distance bound from the envelope
+
+  distance_bound : (D vMax T : ℝ) (a : ℝ → ℝ) (m : Moves D vMax aMax jMax T a)
+      (R : ℝ) (hR : 𝟘 ≤ R) (hfit : whole 2 * R ≤ T)
+      → ((s : ℝ) → In 𝟘 T s → antiderivative 𝟘 T a m.0 m.1 s ≤ capacity R)
+      → D ≤ capacity R * (T - R)
+  distance_bound D vMax T a m R hR hfit hmax =
+      let hT = m.0 in
+      let ua = m.1 in
+      let uv = m.2 in
+      let v = antiderivative 𝟘 T a hT ua in
+      let mid = ½ * T in
+      let h0m : 𝟘 ≤ mid = lin hT (reify atom) unfold follows in tt in
+      let hmT : mid ≤ T = lin hT (reify atom) unfold follows in tt in
+      let hRm : R ≤ mid = lin hfit (reify atom) unfold follows in tt in
+      let uv1 = Uniform-narrow 𝟘 T 𝟘 mid v (≤_refl 𝟘) hmT uv in
+      let uv2 = Uniform-narrow 𝟘 T mid T v h0m (≤_refl T) uv in
+      let ur1 = Uniform_rise_all R hR 𝟘 mid in
+      let h1 : ∫ 𝟘 mid v h0m uv1 ≤ ∫ 𝟘 mid (rise_fn R hR) h0m ur1 =
+        ∫_mono 𝟘 mid v (rise_fn R hR) h0m uv1 ur1
+          (λ t ht. le_rise D vMax T a m R hR hmax t (ht.0, ≤_trans t mid T ht.1 hmT)) in
+      let rev = reverse_moves D vMax T a m in
+      let ur_full = Uniform_rise_all R hR 𝟘 T in
+      let ur2 = Uniform-after mid T 𝟘 T (rise_fn R hR) (λ t. T - t)
+            (λ t ht. (lin ht.1 (reify atom) unfold follows in tt,
+                      lin (h0m & ht.0) (reify atom) unfold follows in tt))
+            ur_full
+            (Uniform-of_lipschitz mid T 𝟙 (λ t. T - t) (λ x y d _ _ n.
+              let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+              subst (λ z. z ≤± 𝟙 * d) (sym eq)
+                (lin n.1 (reify atom) unfold follows in tt,
+                 lin n.0 (reify atom) unfold follows in tt))) in
+      let v_rev_le : (t : ℝ) → In mid T t → v t ≤ rise_fn R hR (T - t) = λ t ht.
+        let htT : In 𝟘 T t = (≤_trans 𝟘 mid t h0m ht.0, ht.1) in
+        let flip_in : (s : ℝ) → In 𝟘 T s → In 𝟘 T (T - s) =
+          λ s hs. (lin hs.1 (reify atom) unfold follows in tt,
+                   lin hs.0 (reify atom) unfold follows in tt) in
+        let arev : ℝ → ℝ = λ s. neg (a (T - s)) in
+        let u_shift = Uniform-after 𝟘 T 𝟘 T a (λ s. T - s) flip_in ua
+              (Uniform-of_lipschitz 𝟘 T 𝟙 (λ s. T - s) (λ x y d _ _ n.
+                let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+                subst (λ z. z ≤± 𝟙 * d) (sym eq)
+                  (lin n.1 (reify atom) unfold follows in tt,
+                   lin n.0 (reify atom) unfold follows in tt))) in
+        let vrev_eq : (s : ℝ) → In 𝟘 T s → antiderivative 𝟘 T arev rev.0 rev.1 s ≡ v (T - s) = λ s hs.
+          let us = Uniform-narrow 𝟘 T 𝟘 s (λ w. a (T - w)) (≤_refl 𝟘) hs.1 u_shift in
+          let ut = Uniform-narrow 𝟘 T 𝟘 s arev (≤_refl 𝟘) hs.1 rev.1 in
+          let ur = Uniform-narrow 𝟘 T (T - s) T a (flip_in s hs).0 (≤_refl T) ua in
+          let hle : T - s ≤ T = lin hs.0 (reify atom) unfold follows in tt in
+          let eT' : T - 𝟘 ≡ T = ring (reify atom) (unfold alike in tt) in
+          let ur0 = Uniform-narrow 𝟘 T (T - s) (T - 𝟘) a (flip_in s hs).0
+                (lin hT (reify atom) unfold follows in tt) ua in
+          antideriv_at T arev rev.0 rev.1 s hs
+          ∙ ∫-neg 𝟘 s (λ w. a (T - w)) hs.0 us ut
+          ∙ ap neg (∫-reverse T 𝟘 s a hT (≤_refl 𝟘, hT) hs hs.0
+              (lin hs.0 (reify atom) unfold follows in tt) ua us ur0)
+          ∙ ap neg (∫-bounds_eq (T - s) (T - s) (T - 𝟘) T a refl eT' _ hle ur0 ur
+              ∙ antideriv_diff T a hT ua (T - s) T (flip_in s hs) (hT, ≤_refl T) hle ur)
+          ∙ to_≡ (lin (of_≡ m.8) (reify atom) unfold follows in tt) in
+        let hmax_rev : (s : ℝ) → In 𝟘 T s → antiderivative 𝟘 T arev rev.0 rev.1 s ≤ capacity R =
+          λ s hs. subst (λ z. z ≤ capacity R) (sym (vrev_eq s hs)) (hmax (T - s) (flip_in s hs)) in
+        let b = le_rise D vMax T arev rev R hR hmax_rev (T - t) (flip_in t htT) in
+        let eq_t : antiderivative 𝟘 T arev rev.0 rev.1 (T - t) ≡ v t =
+          vrev_eq (T - t) (flip_in t htT) ∙ ap v (ring (reify atom) (unfold alike in tt)) in
+        subst (λ z. z ≤ rise_fn R hR (T - t)) eq_t b in
+      let h2 : ∫ mid T v hmT uv2 ≤ ∫ mid T (λ t. rise_fn R hR (T - t)) hmT ur2 =
+        ∫_mono mid T v (λ t. rise_fn R hR (T - t)) hmT uv2 ur2 v_rev_le in
+      let e0 : T - T ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let em : T - mid ≡ mid = ring (reify atom) (unfold alike in tt) in
+      let h2_rev : ∫ mid T (λ t. rise_fn R hR (T - t)) hmT ur2 ≡ ∫ 𝟘 mid (rise_fn R hR) h0m ur1 =
+        ∫-reverse T mid T (rise_fn R hR) hT (h0m, hmT) (hT, ≤_refl T) hmT
+          (lin hmT (reify atom) unfold follows in tt) ur_full ur2
+          (Uniform-narrow 𝟘 T (T - T) (T - mid) (rise_fn R hR)
+            (lin hT (reify atom) unfold follows in tt)
+            (lin h0m (reify atom) unfold follows in tt) ur_full)
+        ∙ ∫-bounds_eq (T - T) 𝟘 (T - mid) mid (rise_fn R hR) e0 em _ h0m _ ur1 in
+      let area = ∫-rise R hR mid hRm h0m ur1 in
+      let split = ∫-split 𝟘 mid T v h0m hmT hT uv1 uv2 uv in
+      lin (of_≡ m.9 & of_≡ split & h1 & h2 & of_≡ h2_rev & of_≡ area)
+        (reify atom) unfold follows in tt
+
+  -- ---- Attainment: the seven-phase S-curve attains Moves D vMax aMax jMax T
+
+  moves_scurve : (D vMax r h c : ℝ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c
+      → jMax * r ≤ aMax → h * (aMax - jMax * r) ≡ 𝟘
+      → jMax * r * (r + h) ≤ vMax
+      → jMax * r * (r + h) * (whole 2 * r + h + c) ≡ D
+      → Moves D vMax aMax jMax (whole 4 * r + whole 2 * h + c)
+          (λ t. pulse (whole 2 * r + h) t - pulse (whole 2 * r + h) ((whole 4 * r + whole 2 * h + c) - t))
+  moves_scurve D vMax r h c hr hh hc jra comp hMv hD =
+      let R = whole 2 * r + h in
+      let T = whole 4 * r + whole 2 * h + c in
+      let M = jMax * r * (r + h) in
+      let hR : 𝟘 ≤ R = lin (hr & hh) (reify atom) unfold follows in tt in
+      let hT : 𝟘 ≤ T = lin (hr & hh & hc) (reify atom) unfold follows in tt in
+      let mid = ½ * T in
+      let hRm : R ≤ mid = lin hc (reify atom) unfold follows in tt in
+      let h0m : 𝟘 ≤ mid = lin hT (reify atom) unfold follows in tt in
+      let hmT : mid ≤ T = lin hT (reify atom) unfold follows in tt in
+      let (req, heq) = canonical_rh r h hr hh jra comp in
+      let cap_eq : capacity R ≡ M =
+        ap₂ (λ u v. jMax * u * (u + v)) (sym req) (sym heq) in
+      let q = pulse R in
+      let A : ℝ → ℝ = λ t. q t - q (T - t) in
+      let left_eq : (t : ℝ) → t ≤ mid → A t ≡ q t = λ t ht.
+        ap (λ z. q t - z) (pulse_late R (T - t) (lin (hRm & ht) (reify atom) unfold follows in tt))
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let right_eq : (t : ℝ) → mid ≤ t → A t ≡ neg (q (T - t)) = λ t ht.
+        ap (λ z. z - q (T - t)) (pulse_late R t (≤_trans R mid t hRm ht))
+        ∙ ring (reify atom) (unfold alike in tt) in
+      let q_bounds : (s : ℝ) → (𝟘 ≤ q s) × (q s ≤ aMax) = λ s.
+        (Ord.≤-max_left ℝ_algebra 𝟘 (trap R s),
+         Ord.max-≤ ℝ_algebra 𝟘 (trap R s) aMax ha0 (Ord.min-≤_left ℝ_algebra aMax _)) in
+      let A_abs : (s : ℝ) → In 𝟘 T s → A s ≤± aMax = λ s _.
+        ≤_cases s mid (≤±_stable _ _)
+          (λ l. subst (λ z. z ≤± aMax) (sym (left_eq s l))
+            (lin ((q_bounds s).0 & ha0) (reify atom) unfold follows in tt, (q_bounds s).1))
+          (λ l. subst (λ z. z ≤± aMax) (sym (right_eq s l))
+            (lin (q_bounds (T - s)).1 (reify atom) unfold follows in tt,
+             lin ((q_bounds (T - s)).0 & ha0) (reify atom) unfold follows in tt)) in
+      let lip_ordered : (x y : ℝ) → x ≤ y → A y - A x ≤± jMax * (y - x) = λ x y hxy.
+        ≤_cases y mid (≤±_stable _ _)
+          (λ hy.
+            let hx = ≤_trans x y mid hxy hy in
+            subst₂ (λ u v. u - v ≤± jMax * (y - x)) (sym (left_eq y hy)) (sym (left_eq x hx))
+              (pulse_lip R y x (y - x)
+                (lin hxy (reify atom) unfold follows in tt, ≤_refl (y - x))))
+          (λ hy.
+            ≤_cases mid x (≤±_stable _ _)
+              (λ hx.
+                let l = pulse_lip R (T - x) (T - y) (y - x)
+                  (lin hxy (reify atom) unfold follows in tt,
+                   lin hxy (reify atom) unfold follows in tt) in
+                let eq : neg (q (T - y)) - neg (q (T - x)) ≡ q (T - x) - q (T - y) =
+                  ring (reify atom) (unfold alike in tt) in
+                subst₂ (λ u v. u - v ≤± jMax * (y - x)) (sym (right_eq y hy)) (sym (right_eq x hx))
+                  (subst (λ z. z ≤± jMax * (y - x)) (sym eq) l))
+              (λ hx.
+                let p1 : A y - A mid ≤± jMax * (y - mid) =
+                  let l = pulse_lip R (T - mid) (T - y) (y - mid)
+                    (lin hy (reify atom) unfold follows in tt,
+                     lin hy (reify atom) unfold follows in tt) in
+                  let eq : neg (q (T - y)) - neg (q (T - mid)) ≡ q (T - mid) - q (T - y) =
+                    ring (reify atom) (unfold alike in tt) in
+                  subst₂ (λ u v. u - v ≤± jMax * (y - mid)) (sym (right_eq y hy))
+                    (sym (right_eq mid (≤_refl mid)))
+                    (subst (λ z. z ≤± jMax * (y - mid)) (sym eq) l) in
+                let p2 : A mid - A x ≤± jMax * (mid - x) =
+                  subst₂ (λ u v. u - v ≤± jMax * (mid - x)) (sym (left_eq mid (≤_refl mid)))
+                    (sym (left_eq x hx))
+                    (pulse_lip R mid x (mid - x)
+                      (lin hx (reify atom) unfold follows in tt, ≤_refl (mid - x))) in
+                (lin (p1.0 & p2.0) (reify atom) unfold follows in tt,
+                 lin (p1.1 & p2.1) (reify atom) unfold follows in tt))) in
+      let A_lip : (x y : ℝ) → In 𝟘 T x → In 𝟘 T y → A y - A x ≤± jMax * abs (y - x) = λ x y _ _.
+        ≤_cases x y (≤±_stable _ _)
+          (λ l. subst (λ z. A y - A x ≤± jMax * z)
+            (sym (Ord.abs_of_nonneg ℝ_algebra (y - x) (lin l (reify atom) unfold follows in tt)))
+            (lip_ordered x y l))
+          (λ l.
+            let h = lip_ordered y x l in
+            let eq_abs : abs (y - x) ≡ x - y =
+              Ord.abs_of_nonpos ℝ_algebra (y - x) (lin l (reify atom) unfold follows in tt)
+              ∙ ring (reify atom) (unfold alike in tt) in
+            subst (λ z. A y - A x ≤± jMax * z) (sym eq_abs)
+              (lin h.1 (reify atom) unfold follows in tt,
+               lin h.0 (reify atom) unfold follows in tt)) in
+      let uA : Uniform 𝟘 T A = Uniform-of_lipschitz 𝟘 T jMax A (λ x y d hx hy n.
+        ≤±_more _ _ _ (A_lip y x hy hx)
+          (lin (hj0 ✕ abs-≤ (x - y) d n) (reify atom) unfold follows in tt)) in
+      let v = antiderivative 𝟘 T A hT uA in
+      let uv : Uniform 𝟘 T v =
+        Uniform-of_lipschitz 𝟘 T aMax v (antideriv_lip T aMax A hT uA A_abs) in
+      let int_q : (t : ℝ) (ht : 𝟘 ≤ t) (uq : Uniform 𝟘 t q) → ∫ 𝟘 t q ht uq ≡ rise_fn R hR t =
+        λ t ht uq.
+          ≤_cases t R (≡_stable _ _)
+            (λ l.
+              ∫-same 𝟘 t q (trap R) ht ht uq (Uniform-narrow 𝟘 R 𝟘 t (trap R) (≤_refl 𝟘) l (Uniform_trap R 𝟘 R))
+                (λ s hs. pulse_eq_trap R s (hs.0, ≤_trans s t R hs.1 l))
+              ∙ sym (antideriv_at R (trap R) hR (Uniform_trap R 𝟘 R) t (ht, l)))
+            (λ l.
+              let u1 = Uniform-narrow 𝟘 t 𝟘 R q (≤_refl 𝟘) l uq in
+              let u2 = Uniform-narrow 𝟘 t R t q hR (≤_refl t) uq in
+              let p1 : ∫ 𝟘 R q hR u1 ≡ capacity R =
+                ∫-same 𝟘 R q (trap R) hR hR u1 (Uniform_trap R 𝟘 R) (pulse_eq_trap R)
+                ∙ ∫-trap_capacity R hR (Uniform_trap R 𝟘 R) in
+              let p2 : ∫ R t q l u2 ≡ 𝟘 =
+                ∫-same R t q (λ _. 𝟘) l l u2 (Uniform-const R t 𝟘) (λ s hs. pulse_late R s hs.0)
+                ∙ ∫-const 𝟘 R t l (Uniform-const R t 𝟘)
+                ∙ ring (reify atom) (unfold alike in tt) in
+              ∫-split 𝟘 R t q hR l ht u1 u2 uq
+              ∙ ap₂ ◌+◌ p1 p2
+              ∙ ring (reify atom) (unfold alike in tt)
+              ∙ sym (rise_late R hR t l)) in
+      let v_left : (t : ℝ) → In 𝟘 mid t → v t ≡ rise_fn R hR t = λ t ht.
+        let htT : In 𝟘 T t = (ht.0, ≤_trans t mid T ht.1 hmT) in
+        let u1 = Uniform-narrow 𝟘 T 𝟘 t A (≤_refl 𝟘) htT.1 uA in
+        antideriv_at T A hT uA t htT
+        ∙ ∫-same 𝟘 t A q ht.0 ht.0 u1 (Uniform_pulse R 𝟘 t)
+            (λ s hs. left_eq s (≤_trans s t mid hs.1 ht.1))
+        ∙ int_q t ht.0 (Uniform_pulse R 𝟘 t) in
+      let v_mid : v mid ≡ capacity R = v_left mid (h0m, ≤_refl mid) ∙ rise_late R hR mid hRm in
+      let v_right : (t : ℝ) → In mid T t → v t ≡ rise_fn R hR (T - t) = λ t ht.
+        let htT : In 𝟘 T t = (≤_trans 𝟘 mid t h0m ht.0, ht.1) in
+        let u_mt = Uniform-narrow 𝟘 T mid t A h0m ht.1 uA in
+        let diff = antideriv_diff T A hT uA mid t (h0m, hmT) htT ht.0 u_mt in
+        let u_qrev = Uniform-after mid t 𝟘 T q (λ s. T - s)
+              (λ s hs. (lin (≤_trans s t T hs.1 ht.1) (reify atom) unfold follows in tt,
+                        lin (≤_trans 𝟘 mid s h0m hs.0) (reify atom) unfold follows in tt))
+              (Uniform_pulse R 𝟘 T)
+              (Uniform-of_lipschitz mid t 𝟙 (λ s. T - s) (λ x y d _ _ n.
+                let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+                subst (λ z. z ≤± 𝟙 * d) (sym eq)
+                  (lin n.1 (reify atom) unfold follows in tt,
+                   lin n.0 (reify atom) unfold follows in tt))) in
+        let u_neg = Uniform-neg mid t _ u_qrev in
+        let hTtm : T - t ≤ T - mid = lin ht.0 (reify atom) unfold follows in tt in
+        let seg : ∫ mid t A ht.0 u_mt ≡ rise_fn R hR (T - t) - capacity R =
+          ∫-same mid t A (λ s. neg (q (T - s))) ht.0 ht.0 u_mt u_neg
+            (λ s hs. right_eq s hs.0)
+          ∙ ∫-neg mid t (λ s. q (T - s)) ht.0 u_qrev u_neg
+          ∙ ap neg (
+              ∫-reverse T mid t q hT (h0m, hmT) htT ht.0 hTtm
+                (Uniform_pulse R 𝟘 T) u_qrev (Uniform_pulse R (T - t) (T - mid))
+              ∙ (let hTt0 : 𝟘 ≤ T - t = lin ht.1 (reify atom) unfold follows in tt in
+                 let hTm0 : 𝟘 ≤ T - mid = lin hmT (reify atom) unfold follows in tt in
+                 let sp = ∫-split 𝟘 (T - t) (T - mid) q hTt0 hTtm hTm0
+                       (Uniform_pulse R 𝟘 (T - t)) (Uniform_pulse R (T - t) (T - mid))
+                       (Uniform_pulse R 𝟘 (T - mid)) in
+                 let full = int_q (T - mid) hTm0 (Uniform_pulse R 𝟘 (T - mid))
+                       ∙ rise_late R hR (T - mid) (lin hRm (reify atom) unfold follows in tt) in
+                 let part = int_q (T - t) hTt0 (Uniform_pulse R 𝟘 (T - t)) in
+                 let tail : ∫ (T - t) (T - mid) q hTtm (Uniform_pulse R (T - t) (T - mid))
+                          ≡ capacity R - rise_fn R hR (T - t) =
+                   to_≡ (lin (of_≡ sp & of_≡ full & of_≡ part) (reify atom) unfold follows in tt) in
+                 tail))
+          ∙ ring (reify atom) (unfold alike in tt) in
+        to_≡ (lin (of_≡ diff & of_≡ seg & of_≡ v_mid) (reify atom) unfold follows in tt) in
+      let rise_bounds : (s : ℝ) → 𝟘 ≤ s → (𝟘 ≤ rise_fn R hR s) × (rise_fn R hR s ≤ capacity R) = λ s hs.
+        ≤_cases s R (×_stable (≤_stable _ _) (≤_stable _ _))
+          (λ l.
+            let u1 = Uniform-narrow 𝟘 R 𝟘 s (trap R) (≤_refl 𝟘) l (Uniform_trap R 𝟘 R) in
+            let u2 = Uniform-narrow 𝟘 R s R (trap R) hs (≤_refl R) (Uniform_trap R 𝟘 R) in
+            let lo : 𝟘 ≤ ∫ 𝟘 s (trap R) hs u1 =
+              let z = ∫-const 𝟘 𝟘 s hs (Uniform-const 𝟘 s 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
+              subst (λ w. w ≤ ∫ 𝟘 s (trap R) hs u1) z
+                (∫_mono 𝟘 s (λ _. 𝟘) (trap R) hs (Uniform-const 𝟘 s 𝟘) u1
+                  (λ w hw. trap_nonneg R w (hw.0, ≤_trans w s R hw.1 l))) in
+            let tail : 𝟘 ≤ ∫ s R (trap R) l u2 =
+              let z = ∫-const 𝟘 s R l (Uniform-const s R 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
+              subst (λ w. w ≤ ∫ s R (trap R) l u2) z
+                (∫_mono s R (λ _. 𝟘) (trap R) l (Uniform-const s R 𝟘) u2
+                  (λ w hw. trap_nonneg R w (≤_trans 𝟘 s w hs hw.0, hw.1))) in
+            let sp = ∫-split 𝟘 s R (trap R) hs l hR u1 u2 (Uniform_trap R 𝟘 R) in
+            let eq = antideriv_at R (trap R) hR (Uniform_trap R 𝟘 R) s (hs, l) in
+            (lin (lo & of_≡ eq) (reify atom) unfold follows in tt,
+             lin (tail & of_≡ sp & of_≡ eq & of_≡ (∫-trap_capacity R hR (Uniform_trap R 𝟘 R)))
+               (reify atom) unfold follows in tt))
+          (λ l.
+            let e = rise_late R hR s l in
+            let m0 : 𝟘 ≤ M = lin (hj0 ✕ hr ✕ hr & hj0 ✕ hr ✕ hh) (reify atom) unfold follows in tt in
+            (lin (m0 & of_≡ cap_eq & of_≡ e) (reify atom) unfold follows in tt,
+             ≤_of_≡ _ _ e)) in
+      let v_max : (t : ℝ) → In 𝟘 T t → v t ≤± vMax = λ t ht.
+        let vm0 : 𝟘 ≤ vMax =
+          lin (hMv & hj0 ✕ hr ✕ hr & hj0 ✕ hr ✕ hh) (reify atom) unfold follows in tt in
+        ≤_cases t mid (≤±_stable _ _)
+          (λ l.
+            let b = rise_bounds t ht.0 in
+            subst (λ z. z ≤± vMax) (sym (v_left t (ht.0, l)))
+              (lin (b.0 & vm0) (reify atom) unfold follows in tt,
+               lin (b.1 & of_≡ cap_eq & hMv) (reify atom) unfold follows in tt))
+          (λ l.
+            let b = rise_bounds (T - t) (lin ht.1 (reify atom) unfold follows in tt) in
+            subst (λ z. z ≤± vMax) (sym (v_right t (l, ht.1)))
+              (lin (b.0 & vm0) (reify atom) unfold follows in tt,
+               lin (b.1 & of_≡ cap_eq & hMv) (reify atom) unfold follows in tt)) in
+      let e0 : T - T ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let em : T - mid ≡ mid = ring (reify atom) (unfold alike in tt) in
+      let v_end : v T ≡ 𝟘 =
+        v_right T (hmT, ≤_refl T)
+        ∙ ap (rise_fn R hR) e0
+        ∙ antideriv_zero R (trap R) hR (Uniform_trap R 𝟘 R) in
+      let uv1 = Uniform-narrow 𝟘 T 𝟘 mid v (≤_refl 𝟘) hmT uv in
+      let uv2 = Uniform-narrow 𝟘 T mid T v h0m (≤_refl T) uv in
+      let ur1 = Uniform_rise_all R hR 𝟘 mid in
+      let ur_full = Uniform_rise_all R hR 𝟘 T in
+      let ur2 = Uniform-after mid T 𝟘 T (rise_fn R hR) (λ t. T - t)
+            (λ t ht. (lin ht.1 (reify atom) unfold follows in tt,
+                      lin (h0m & ht.0) (reify atom) unfold follows in tt))
+            ur_full
+            (Uniform-of_lipschitz mid T 𝟙 (λ t. T - t) (λ x y d _ _ n.
+              let eq : (T - x) - (T - y) ≡ neg (x - y) = ring (reify atom) (unfold alike in tt) in
+              subst (λ z. z ≤± 𝟙 * d) (sym eq)
+                (lin n.1 (reify atom) unfold follows in tt,
+                 lin n.0 (reify atom) unfold follows in tt))) in
+      let d1 : ∫ 𝟘 mid v h0m uv1 ≡ M * (mid - ½ * R) =
+        ∫-same 𝟘 mid v (rise_fn R hR) h0m h0m uv1 ur1 v_left
+        ∙ ∫-rise R hR mid hRm h0m ur1
+        ∙ ap (λ z. z * (mid - ½ * R)) cap_eq in
+      let d2 : ∫ mid T v hmT uv2 ≡ M * (mid - ½ * R) =
+        ∫-same mid T v (λ t. rise_fn R hR (T - t)) hmT hmT uv2 ur2 v_right
+        ∙ ∫-reverse T mid T (rise_fn R hR) hT (h0m, hmT) (hT, ≤_refl T) hmT
+            (lin hmT (reify atom) unfold follows in tt) ur_full ur2
+            (Uniform-narrow 𝟘 T (T - T) (T - mid) (rise_fn R hR)
+              (lin hT (reify atom) unfold follows in tt)
+              (lin h0m (reify atom) unfold follows in tt) ur_full)
+        ∙ ∫-bounds_eq (T - T) 𝟘 (T - mid) mid (rise_fn R hR) e0 em _ h0m _ ur1
+        ∙ ∫-rise R hR mid hRm h0m ur1
+        ∙ ap (λ z. z * (mid - ½ * R)) cap_eq in
+      let dist : ∫ 𝟘 T v hT uv ≡ D =
+        ∫-split 𝟘 mid T v h0m hmT hT uv1 uv2 uv
+        ∙ ap₂ ◌+◌ d1 d2
+        ∙ to_≡ (lin (of_≡ hD) (reify atom) unfold follows in tt) in
+      (hT, uA, uv,
+       left_eq 𝟘 h0m ∙ pulse_zero R hR,
+       right_eq T hmT ∙ ap neg (ap q e0 ∙ pulse_zero R hR)
+         ∙ ring (reify atom) (unfold alike in tt),
+       A_abs, A_lip, v_max, v_end, dist)
+
+  -- ---- Main optimality theorem: any optimal S-curve (r, h, c) gives IsLeast!
+
+  pub fastest_isLeast : (D vMax r h c : ℝ) → 𝟘 < vMax
+      → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c
+      → jMax * r ≤ aMax → h * (aMax - jMax * r) ≡ 𝟘
+      → jMax * r * (r + h) ≤ vMax → c * (vMax - jMax * r * (r + h)) ≡ 𝟘
+      → jMax * r * (r + h) * (whole 2 * r + h + c) ≡ D
+      → IsLeast D vMax aMax jMax (whole 4 * r + whole 2 * h + c)
+  fastest_isLeast D vMax r h c hv hr hh hc jra comp_a hMv comp_v hD =
+      let R = whole 2 * r + h in
+      let best = whole 4 * r + whole 2 * h + c in
+      let M = jMax * r * (r + h) in
+      let hR : 𝟘 ≤ R = lin (hr & hh) (reify atom) unfold follows in tt in
+      let (req, heq) = canonical_rh r h hr hh jra comp_a in
+      let cap_R : capacity R ≡ M =
+        ap₂ (λ u v. jMax * u * (u + v)) (sym req) (sym heq) in
+      let hv0 : 𝟘 ≤ vMax = ≤_of_< 𝟘 vMax hv in
+      let vpos : 𝟘 ≺ vMax = not-≤_of_< 𝟘 vMax hv in
+      let sq_vj = sqrt (vMax * ij) in
+      let sq_nn : 𝟘 ≤ sq_vj = sqrt_nonneg (vMax * ij) in
+      let sq_eq : sq_vj * sq_vj ≡ vMax * ij =
+        sqrt-mul-sqrt_of_nonneg (vMax * ij) (lin (hv0 ✕ hij0) (reify atom) unfold follows in tt) in
+      let rv = min (aMax * ij) sq_vj in
+      let hv_hold = max 𝟘 (vMax * ia - aMax * ij) in
+      let Rv = whole 2 * rv + hv_hold in
+      let hrv : 𝟘 ≤ rv =
+        Ord.≤-min ℝ_algebra _ _ _ (lin (ha0 ✕ hij0) (reify atom) unfold follows in tt) sq_nn in
+      let hhv : 𝟘 ≤ hv_hold = Ord.≤-max_left ℝ_algebra 𝟘 _ in
+      let hRv : 𝟘 ≤ Rv = lin (hrv & hhv) (reify atom) unfold follows in tt in
+      let jrv_le : jMax * rv ≤ aMax =
+        lin (hj0 ✕ Ord.min-≤_left ℝ_algebra (aMax * ij) sq_vj & multiple aMax (of_≡ hj_inv))
+          (reify atom) unfold follows in tt in
+      let cap_Rv : capacity Rv ≡ vMax =
+        let ja : jMax * (aMax * ij) ≡ aMax =
+          to_≡ (lin (multiple aMax (of_≡ hj_inv)) (reify atom) unfold follows in tt) in
+        let ja2 : (jMax * jMax) * ((aMax * ij) * (aMax * ij)) ≡ aMax * aMax =
+          ring (reify atom) (unfold alike in tt) ∙ ap₂ ◌*◌ ja ja in
+        let aij0 : 𝟘 ≤ aMax * ij = lin (ha0 ✕ hij0) (reify atom) unfold follows in tt in
+        ≤_cases (aMax * ij) sq_vj (≡_stable _ _)
+          (λ l.
+            let eq_r : rv ≡ aMax * ij = min-eq_left ℝ _ _ l in
+            let a2_le : aMax * aMax ≤ vMax * jMax =
+              let sq_le : (aMax * ij) * (aMax * ij) ≤ sq_vj * sq_vj =
+                lin (l ✕ aij0 & l ✕ sq_nn) (reify atom) unfold follows in tt in
+              lin (hj0 ✕ hj0 ✕ sq_le & of_≡ ja2 & multiple (jMax * vMax) (of_≡ hj_inv)
+                   & multiple (jMax * jMax) (of_≡ sq_eq))
+                (reify atom) unfold follows in tt in
+            let h_ge : 𝟘 ≤ vMax * ia - aMax * ij =
+              lin (hia0 ✕ hij0 ✕ a2_le & multiple (aMax * ij) (of_≡ ha_inv)
+                   & multiple (vMax * ia) (of_≡ hj_inv)) (reify atom) unfold follows in tt in
+            let eq_h : hv_hold ≡ vMax * ia - aMax * ij = max-eq_right ℝ 𝟘 _ h_ge in
+            let comp_v_a : hv_hold * (aMax - jMax * rv) ≡ 𝟘 =
+              let zf : aMax - jMax * rv ≡ 𝟘 =
+                to_≡ (lin (multiple jMax (of_≡ eq_r) & multiple aMax (of_≡ hj_inv))
+                  (reify atom) unfold follows in tt) in
+              ap (λ z. hv_hold * z) zf ∙ ring (reify atom) (unfold alike in tt) in
+            let (cr, ch) = canonical_rh rv hv_hold hrv hhv jrv_le comp_v_a in
+            ap₂ (λ u v. jMax * u * (u + v)) (sym cr ∙ eq_r) (sym ch ∙ eq_h)
+            ∙ (let s : aMax * ij + (vMax * ia - aMax * ij) ≡ vMax * ia =
+                 ring (reify atom) (unfold alike in tt) in
+               ap₂ ◌*◌ ja s
+               ∙ to_≡ (lin (multiple vMax (of_≡ ha_inv)) (reify atom) unfold follows in tt)))
+          (λ l.
+            let eq_r : rv ≡ sq_vj = min-eq_right ℝ _ _ l in
+            let vj_le : vMax * jMax ≤ aMax * aMax =
+              let sq_le : sq_vj * sq_vj ≤ (aMax * ij) * (aMax * ij) =
+                lin (l ✕ sq_nn & l ✕ aij0) (reify atom) unfold follows in tt in
+              lin (hj0 ✕ hj0 ✕ sq_le & of_≡ ja2 & multiple (jMax * vMax) (of_≡ hj_inv)
+                   & multiple (jMax * jMax) (of_≡ sq_eq))
+                (reify atom) unfold follows in tt in
+            let h_le : vMax * ia - aMax * ij ≤ 𝟘 =
+              lin (hia0 ✕ hij0 ✕ vj_le & multiple (aMax * ij) (of_≡ ha_inv)
+                   & multiple (vMax * ia) (of_≡ hj_inv)) (reify atom) unfold follows in tt in
+            let eq_h : hv_hold ≡ 𝟘 = max-eq_left ℝ 𝟘 _ h_le in
+            let comp_v_a : hv_hold * (aMax - jMax * rv) ≡ 𝟘 =
+              ap (λ z. z * (aMax - jMax * rv)) eq_h ∙ ring (reify atom) (unfold alike in tt) in
+            let (cr, ch) = canonical_rh rv hv_hold hrv hhv jrv_le comp_v_a in
+            ap₂ (λ u v. jMax * u * (u + v)) (sym cr ∙ eq_r) (sym ch ∙ eq_h)
+            ∙ to_≡ (lin (multiple jMax (of_≡ sq_eq) & multiple vMax (of_≡ hj_inv))
+                (reify atom) unfold follows in tt)) in
+      let lower : (T : ℝ) (a : ℝ → ℝ) → Moves D vMax aMax jMax T a → best ≤ T =
+        λ T a m.
+          let hT = m.0 in
+          let halfT = ½ * T in
+          let hhalfT : 𝟘 ≤ halfT = lin hT (reify atom) unfold follows in tt in
+          let wT = capacity halfT in
+          ≤_cases vMax wT (≤_stable _ _)
+            (λ vw.
+              let Rv_le : Rv ≤ halfT =
+                capacity_reflects Rv halfT hRv hhalfT
+                  (subst (λ z. z ≤ wT) (sym cap_Rv) vw) in
+              let R_le_Rv : R ≤ Rv =
+                capacity_reflects R Rv hR hRv
+                  (subst₂ ◌≤◌ (sym cap_R) (sym cap_Rv) hMv) in
+              let db : D ≤ vMax * (T - Rv) =
+                subst (λ z. D ≤ z * (T - Rv)) cap_Rv
+                  (distance_bound D vMax T a m Rv hRv
+                    (lin Rv_le (reify atom) unfold follows in tt)
+                    (λ s hs. subst (λ z. antiderivative 𝟘 T a m.0 m.1 s ≤ z) (sym cap_Rv) (m.7 s hs).1)) in
+              zero_product (≤_stable _ _) c (vMax - M) hc
+                (lin hMv (reify atom) unfold follows in tt) comp_v
+                (λ c0. lin (R_le_Rv & Rv_le & of_≡ c0) (reify atom) unfold follows in tt)
+                (λ mv0.
+                  let Meq : M ≡ vMax = to_≡ (lin (of_≡ mv0) (reify atom) unfold follows in tt) in
+                  let Req : R ≡ Rv =
+                    ≤_antisymm R Rv R_le_Rv
+                      (capacity_reflects Rv R hRv hR
+                        (subst₂ ◌≤◌ (sym cap_Rv) (sym cap_R) (≤_of_≡ _ _ (sym Meq)))) in
+                  let prod : (R + c) * vMax ≤ (T - R) * vMax =
+                    lin (db & of_≡ hD & multiple (R + c) (of_≡ Meq) & multiple vMax (of_≡ Req))
+                      (reify atom) unfold follows in tt in
+                  let rc_le : R + c ≤ T - R = Ord.mul_cancel ℝ_algebra (R + c) (T - R) vMax vpos prod in
+                  lin rc_le (reify atom) unfold follows in tt))
+            (λ wv.
+              let db : D ≤ wT * halfT =
+                let raw = distance_bound D vMax T a m halfT hhalfT
+                      (lin hT (reify atom) unfold follows in tt)
+                      (vel_le_capacity_half D vMax T a m) in
+                lin raw (reify atom) unfold follows in tt in
+              ≤_cases R halfT (≤_stable _ _)
+                (λ Rh.
+                  zero_product (≤_stable _ _) c (vMax - M) hc
+                    (lin hMv (reify atom) unfold follows in tt) comp_v
+                    (λ c0. lin (Rh & of_≡ c0) (reify atom) unfold follows in tt)
+                    (λ mv0.
+                      let Meq : M ≡ vMax = to_≡ (lin (of_≡ mv0) (reify atom) unfold follows in tt) in
+                      let hR_le : halfT ≤ R =
+                        capacity_reflects halfT R hhalfT hR
+                          (subst (λ z. wT ≤ z) (sym cap_R)
+                            (subst (λ z. wT ≤ z) (sym Meq) wv)) in
+                      let Req : R ≡ halfT = ≤_antisymm R halfT Rh hR_le in
+                      let w_eq : wT ≡ vMax =
+                        sym (ap capacity Req) ∙ cap_R ∙ Meq in
+                      let mc_le : vMax * c ≤ 𝟘 =
+                        lin (db & of_≡ hD & multiple (R + c) (of_≡ Meq) & multiple halfT (of_≡ w_eq)
+                             & multiple vMax (of_≡ Req))
+                          (reify atom) unfold follows in tt in
+                      let c_le : c ≤ 𝟘 =
+                        Ord.mul_cancel ℝ_algebra c 𝟘 vMax vpos
+                          (lin mc_le (reify atom) unfold follows in tt) in
+                      lin (of_≡ Req & c_le) (reify atom) unfold follows in tt))
+                (λ hR_le.
+                  let w_le_M : wT ≤ M =
+                    subst (λ z. wT ≤ z) cap_R (capacity_mono halfT R hhalfT hR_le) in
+                  let M0 : 𝟘 ≤ M =
+                    lin (hj0 ✕ hr ✕ hr & hj0 ✕ hr ✕ hh) (reify atom) unfold follows in tt in
+                  by_cases (M ≤ 𝟘) (≤_stable _ _)
+                    (λ mz.
+                      let M_eq : M ≡ 𝟘 = ≤_antisymm M 𝟘 mz M0 in
+                      let cap0 : capacity 𝟘 ≡ 𝟘 =
+                        let r0_eq : ramp 𝟘 ≡ 𝟘 =
+                          min-eq_right ℝ (aMax * ij) (½ * 𝟘)
+                            (lin (ha0 ✕ hij0) (reify atom) unfold follows in tt)
+                          ∙ ring (reify atom) (unfold alike in tt) in
+                        ap (λ z. jMax * z * (z + (𝟘 - whole 2 * z))) r0_eq
+                        ∙ ring (reify atom) (unfold alike in tt) in
+                      let R_eq : R ≡ 𝟘 =
+                        ≤_antisymm R 𝟘
+                          (capacity_reflects R 𝟘 hR (≤_refl 𝟘)
+                            (subst₂ ◌≤◌ (sym cap_R) (sym cap0)
+                              (lin (of_≡ M_eq) (reify atom) unfold follows in tt)))
+                          hR in
+                      let c_eq : c ≡ 𝟘 =
+                        zero_product (≡_stable {R = ℝ} _ _) c (vMax - M) hc
+                          (lin hMv (reify atom) unfold follows in tt) comp_v
+                          (λ c0. c0)
+                          (λ mv0. absurd (vpos (lin (of_≡ mv0 & of_≡ M_eq)
+                            (reify atom) unfold follows in tt))) in
+                      lin (of_≡ R_eq & of_≡ c_eq & hT) (reify atom) unfold follows in tt)
+                    (λ Mpos.
+                      let prod : (R + c) * M ≤ halfT * M =
+                        lin (db & of_≡ hD & hhalfT ✕ w_le_M) (reify atom) unfold follows in tt in
+                      let rc_le : R + c ≤ halfT =
+                        Ord.mul_cancel ℝ_algebra (R + c) halfT M Mpos prod in
+                      lin (rc_le & hR_le & hc) (reify atom) unfold follows in tt))) in
+      ((λ t. pulse R t - pulse R (best - t),
+        moves_scurve D vMax r h c hr hh hc jra comp_a hMv hD),
+       lower)

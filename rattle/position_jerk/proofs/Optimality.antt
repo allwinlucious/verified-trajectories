@@ -1,0 +1,847 @@
+-- Time-scaling of admissible motions, existence of T*, and lifting Nearby to
+-- both Phase 1 (Valid) and Phase 2 (Optimal) contracts.
+from Prim.Native.Nat use ◌^◌
+use Rattle.core.specs.Numbers.Elementary.Functions as Functions
+from Rattle.core.specs.Lemmas.Numbers.Elementary.Powers use cbrt_cubed
+from Rattle.position_jerk.crate.proofs.Motion use fastest_isLeast
+from Rattle.position_jerk.crate.proofs.Roots use le_of_cubes, real_of_rat_div
+from Rattle.position_jerk.crate.proofs.Validation use distance-input, limit-input, positive-case
+from Rattle.position_jerk.specs use
+    Accurate, Distance, Inputs, Near, Nearby, Optimal, Optimum, Valid, Velocity, sigma, zero
+from Rattle.position_jerk.specs.Motion use IsLeast, Moves
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Real use
+    rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, ℝ_algebra, ≤_refl, ≤_trans
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleIntegers.Integer use pos
+from RattleTriples.Tests use T
+from native.Rat use <_irrefl, inv-pos as q_inv_pos, leb→≤, mul-inv as q_mul_inv, ≤→leb
+from reals.Analysis.Continuous use
+    HasDeriv, HasDeriv-narrow, Uniform, Uniform-after, Uniform-narrow, Uniform-of_lipschitz,
+    Uniform-scale
+from reals.Analysis.Derivative use antiderivative, antiderivative_deriv, ∫_of_deriv
+from reals.Analysis.Exp use exp-pos
+from reals.Analysis.Integral use ∫, ∫-same
+from reals.Analysis.Rules use Uniform-of_HasDeriv
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use
+    In, abs, inv, max, min, neg, rat, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use
+    max-eq_left, max-eq_right, min-eq_left, min-eq_right, mul-inv, not-≤_of_<, rat-pos,
+    ≤_antisymm, ≤_of_<, ≤_stable
+from reals.Field.Size use abs-≤, ≡_stable, ≤_cases, ≤±-abs, ≤±-mul, ≤±_nonneg, ◌≺◌
+from reals.Field.Stable use by_cases, ×_stable
+from reals.Field.Strict use clamp, clamp_inside, inv-pos
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatFacts use zero-lt-one
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Bool use Bool-discrete, false, false≢true, true
+from std.Logic use inl, inr, ∥∥₁_map, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Basic helpers for integrals and antiderivatives
+
+∫-irrel : (a b : ℝ) (f : ℝ → ℝ) (h₁ h₂ : a ≤ b) (u₁ u₂ : Uniform a b f)
+    → ∫ a b f h₁ u₁ ≡ ∫ a b f h₂ u₂
+∫-irrel a b f h₁ h₂ u₁ u₂ = ∫-same a b f f h₁ h₂ u₁ u₂ (λ _ _. refl)
+
+∫-bounds_eq : (a a' b b' : ℝ) (f : ℝ → ℝ)
+    → a ≡ a' → b ≡ b'
+    → (h : a ≤ b) (h' : a' ≤ b') (u : Uniform a b f) (u' : Uniform a' b' f)
+    → ∫ a b f h u ≡ ∫ a' b' f h' u'
+∫-bounds_eq a a' b b' f ea eb h h' u u' =
+    subst (λ x. (k : x ≤ b') (v : Uniform x b' f) → ∫ a b f h u ≡ ∫ x b' f k v) ea
+      (subst (λ y. (k : a ≤ y) (v : Uniform a y f) → ∫ a b f h u ≡ ∫ a y f k v) eb
+        (λ k v. ∫-irrel a b f h k u v)) h' u'
+
+antideriv_at : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a) (t : ℝ) (ht : In 𝟘 T t)
+    → antiderivative 𝟘 T a hT ua t ≡ ∫ 𝟘 t a ht.0 (Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua)
+unfolding antiderivative
+antideriv_at T a hT ua t ht =
+    ∫-bounds_eq 𝟘 𝟘 (clamp 𝟘 T t) t a refl (clamp_inside 𝟘 T t ht) _ ht.0 _ _
+
+∫-zero_length : (x : ℝ) (f : ℝ → ℝ) (h : x ≤ x) (u : Uniform x x f) → ∫ x x f h u ≡ 𝟘
+∫-zero_length x f h u =
+    let hd : HasDeriv x x (λ _. 𝟘) f = λ ε e.
+      ∣ (Q.𝟙, zero-lt-one,
+         λ s t hs ht _.
+           let es : s ≡ x = ≤_antisymm s x hs.1 hs.0 in
+           let et : t ≡ x = ≤_antisymm t x ht.1 ht.0 in
+           let z : 𝟘 - 𝟘 - (t - s) * f s ≡ 𝟘 =
+             rw (es, et) (ring (reify atom) (unfold alike in tt)) in
+           let zero_r : 𝟘 ≤ rat ε * abs (t - s) =
+             lin (≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) ✕ Ord.abs_nonneg ℝ_algebra (t - s))
+               (reify atom) unfold follows in tt in
+           (lin (of_≡ z & zero_r) (reify atom) unfold follows in tt,
+            lin (of_≡ z & zero_r) (reify atom) unfold follows in tt)) ∣₁ in
+    ∫_of_deriv x x (λ _. 𝟘) f h u hd ∙ ring (reify atom) (unfold alike in tt)
+
+antideriv_zero : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a)
+    → antiderivative 𝟘 T a hT ua 𝟘 ≡ 𝟘
+antideriv_zero T a hT ua =
+    antideriv_at T a hT ua 𝟘 (≤_refl 𝟘, hT)
+    ∙ ∫-zero_length 𝟘 a (≤_refl 𝟘) (Uniform-narrow 𝟘 T 𝟘 𝟘 a (≤_refl 𝟘) hT ua)
+
+abs_mul_nonneg_le : (c x : ℝ) → 𝟘 ≤ c → abs (c * x) ≤ c * abs x
+abs_mul_nonneg_le c x hc =
+    let b = ≤±-abs x in
+    Ord.abs-≤ ℝ_algebra (c * x) (c * abs x)
+      (lin (hc ✕ b.1) (reify atom) unfold follows in tt)
+      (lin (hc ✕ b.0) (reify atom) unfold follows in tt)
+
+-- ---- Time-scaling of admissible motions (factor s ≥ 1)
+
+pub Moves-scale : (D v a j v' a' j' T s : ℝ) (f : ℝ → ℝ)
+    → 𝟘 ≤ j → 𝟘 < s → 𝟙 ≤ s
+    → v ≤ s * v' → a ≤ s * s * a' → j ≤ s * s * s * j'
+    → Moves D v a j T f
+    → (g : ℝ → ℝ) × Moves D v' a' j' (s * T) g
+Moves-scale D v a j v' a' j' T s f hj0 hs hs1 hv ha hj m =
+    let hT = m.0 in
+    let uf = m.1 in
+    let uv = m.2 in
+    let fv = antiderivative 𝟘 T f hT uf in
+    let hs0 : 𝟘 ≤ s = ≤_of_< 𝟘 s hs in
+    let is = inv s (inr hs) in
+    let his : 𝟘 < is = inv-pos s (inr hs) hs in
+    let is0 : 𝟘 ≤ is = ≤_of_< 𝟘 is his in
+    let s_inv : s * is ≡ 𝟙 = mul-inv s (inr hs) in
+    let is_le1 : is ≤ 𝟙 =
+      lin (is0 ✕ hs1 & of_≡ s_inv) (reify atom) unfold follows in tt in
+    let is2_le1 : is * is ≤ 𝟙 =
+      lin (is0 ✕ is_le1 & is_le1) (reify atom) unfold follows in tt in
+    let hT' : 𝟘 ≤ s * T = lin (hs0 ✕ hT) (reify atom) unfold follows in tt in
+    let in_orig : (u : ℝ) → In 𝟘 (s * T) u → In 𝟘 T (is * u) =
+      λ u hu.
+        (lin (is0 ✕ hu.0) (reify atom) unfold follows in tt,
+         lin (is0 ✕ hu.1 & multiple T (of_≡ s_inv)) (reify atom) unfold follows in tt) in
+    let g : ℝ → ℝ = λ u. (is * is) * f (is * u) in
+    let is2_0 : 𝟘 ≤ is * is = lin (is0 ✕ is0) (reify atom) unfold follows in tt in
+    let is3_0 : 𝟘 ≤ is * is * is = lin (is2_0 ✕ is0) (reify atom) unfold follows in tt in
+    let is3_j_le : is * is * is * j ≤ j' =
+      lin (is3_0 ✕ hj & multiple (is * is * s * s * j') (of_≡ s_inv)
+           & multiple (is * s * j') (of_≡ s_inv) & multiple j' (of_≡ s_inv))
+        (reify atom) unfold follows in tt in
+    let is2_a_le : is * is * a ≤ a' =
+      lin (is2_0 ✕ ha & multiple (is * s * a') (of_≡ s_inv) & multiple a' (of_≡ s_inv))
+        (reify atom) unfold follows in tt in
+    let is_v_le : is * v ≤ v' =
+      lin (is0 ✕ hv & multiple v' (of_≡ s_inv)) (reify atom) unfold follows in tt in
+    let g_lip : (u w : ℝ) → In 𝟘 (s * T) u → In 𝟘 (s * T) w → g w - g u ≤± j' * abs (w - u) =
+      λ u w hu hw.
+        let fl = m.6 (is * u) (is * w) (in_orig u hu) (in_orig w hw) in
+        let d_eq : is * w - is * u ≡ is * (w - u) = ring (reify atom) (unfold alike in tt) in
+        let ab_le : abs (is * w - is * u) ≤ is * abs (w - u) =
+          subst (λ z. abs z ≤ is * abs (w - u)) (sym d_eq) (abs_mul_nonneg_le is (w - u) is0) in
+        let gw_eq : g w - g u ≡ (is * is) * (f (is * w) - f (is * u)) =
+          ring (reify atom) (unfold alike in tt) in
+        let bnd_le : (is * is) * (j * abs (is * w - is * u)) ≤ j' * abs (w - u) =
+          lin (is2_0 ✕ hj0 ✕ ab_le & Ord.abs_nonneg ℝ_algebra (w - u) ✕ is3_j_le)
+            (reify atom) unfold follows in tt in
+        (lin (is2_0 ✕ fl.0 & bnd_le & of_≡ gw_eq) (reify atom) unfold follows in tt,
+         lin (is2_0 ✕ fl.1 & bnd_le & of_≡ gw_eq) (reify atom) unfold follows in tt) in
+    let ug : Uniform 𝟘 (s * T) g =
+      Uniform-of_lipschitz 𝟘 (s * T) j' g (λ x y d hx hy n.
+        let gl = g_lip y x hy hx in
+        let ab : abs (x - y) ≤ d = abs-≤ (x - y) d n in
+        let j'0 : 𝟘 ≤ j' = lin (is3_0 ✕ hj0 & is3_j_le) (reify atom) unfold follows in tt in
+        (lin (gl.0 & j'0 ✕ ab) (reify atom) unfold follows in tt,
+         lin (gl.1 & j'0 ✕ ab) (reify atom) unfold follows in tt)) in
+    let gv = antiderivative 𝟘 (s * T) g hT' ug in
+    let ugv : Uniform 𝟘 (s * T) gv =
+      Uniform-of_HasDeriv 𝟘 (s * T) gv g hT' (antiderivative_deriv 𝟘 (s * T) g hT' ug) in
+    let d_fv = antiderivative_deriv 𝟘 T f hT uf in
+    let d_scaled_fv : HasDeriv 𝟘 (s * T) (λ w. is * fv (is * w)) g = λ ε e.
+      ∥∥₁_map (d_fv ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let d_eq : is * y - is * x ≡ is * (y - x) = ring (reify atom) (unfold alike in tt) in
+          let n' : is * y - is * x ≤± rat δ =
+            let scaled : is * (y - x) ≤± rat δ =
+              (lin (is0 ✕ n.0 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt,
+               lin (is0 ✕ n.1 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt) in
+            subst (λ z. z ≤± rat δ) (sym d_eq) scaled in
+          let h = near (is * x) (is * y) (in_orig x hx) (in_orig y hy) n' in
+          let lhs : is * fv (is * y) - is * fv (is * x) - (y - x) * g x
+                  ≡ is * (fv (is * y) - fv (is * x) - (is * y - is * x) * f (is * x)) =
+            ring (reify atom) (unfold alike in tt) in
+          let ab_le : abs (is * y - is * x) ≤ is * abs (y - x) =
+            subst (λ z. abs z ≤ is * abs (y - x)) (sym d_eq) (abs_mul_nonneg_le is (y - x) is0) in
+          let eps0 : 𝟘 ≤ rat ε = ≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) in
+          let rhs_le : is * (rat ε * abs (is * y - is * x)) ≤ rat ε * abs (y - x) =
+            lin (is0 ✕ eps0 ✕ ab_le & eps0 ✕ Ord.abs_nonneg ℝ_algebra (y - x) ✕ is2_le1)
+              (reify atom) unfold follows in tt in
+          (lin (is0 ✕ h.0 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt,
+           lin (is0 ✕ h.1 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt)) in
+    let gv_eq : (u : ℝ) → In 𝟘 (s * T) u → gv u ≡ is * fv (is * u) = λ u hu.
+      antideriv_at (s * T) g hT' ug u hu
+      ∙ ∫_of_deriv 𝟘 u (λ w. is * fv (is * w)) g hu.0
+          (Uniform-narrow 𝟘 (s * T) 𝟘 u g (≤_refl 𝟘) hu.1 ug)
+          (HasDeriv-narrow 𝟘 (s * T) 𝟘 u _ g (≤_refl 𝟘) hu.1 d_scaled_fv)
+      ∙ ap₂ ◌-◌ refl (ap (λ z. is * fv z) (ring (reify atom) (unfold alike in tt))
+          ∙ ap (λ z. is * z) (antideriv_zero T f hT uf))
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let g_zero : g 𝟘 ≡ 𝟘 =
+      ap (λ z. (is * is) * f z) (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (is * is) * z) m.3
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let is_sT : is * (s * T) ≡ T =
+      to_≡ (lin (multiple T (of_≡ s_inv)) (reify atom) unfold follows in tt) in
+    let g_end : g (s * T) ≡ 𝟘 =
+      ap (λ z. (is * is) * f z) is_sT
+      ∙ ap (λ z. (is * is) * z) m.4
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let g_abs : (u : ℝ) → In 𝟘 (s * T) u → g u ≤± a' = λ u hu.
+      let fa = m.5 (is * u) (in_orig u hu) in
+      (lin (is2_0 ✕ fa.0 & is2_a_le) (reify atom) unfold follows in tt,
+       lin (is2_0 ✕ fa.1 & is2_a_le) (reify atom) unfold follows in tt) in
+    let gv_abs : (u : ℝ) → In 𝟘 (s * T) u → gv u ≤± v' = λ u hu.
+      let fv_b = m.7 (is * u) (in_orig u hu) in
+      let e = gv_eq u hu in
+      (lin (is0 ✕ fv_b.0 & is_v_le & of_≡ e) (reify atom) unfold follows in tt,
+       lin (is0 ✕ fv_b.1 & is_v_le & of_≡ e) (reify atom) unfold follows in tt) in
+    let gv_end : gv (s * T) ≡ 𝟘 =
+      gv_eq (s * T) (hT', ≤_refl _)
+      ∙ ap (λ z. is * fv z) is_sT
+      ∙ ap (λ z. is * z) m.8
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let v_scaled : ℝ → ℝ = λ w. is * fv (is * w) in
+    let u_lin : Uniform 𝟘 (s * T) (λ w. is * w) =
+      Uniform-of_lipschitz 𝟘 (s * T) is (λ w. is * w) (λ x y d _ _ n.
+        let eq : is * x - is * y ≡ is * (x - y) = ring (reify atom) (unfold alike in tt) in
+        (lin (is0 ✕ n.0 & of_≡ eq) (reify atom) unfold follows in tt,
+         lin (is0 ✕ n.1 & of_≡ eq) (reify atom) unfold follows in tt)) in
+    let u_vs : Uniform 𝟘 (s * T) v_scaled =
+      Uniform-scale 𝟘 (s * T) is (λ w. fv (is * w))
+        (Uniform-after 𝟘 (s * T) 𝟘 T fv (λ w. is * w) in_orig uv u_lin) in
+    let F2 = antiderivative 𝟘 T fv hT uv in
+    let dF2 = antiderivative_deriv 𝟘 T fv hT uv in
+    let dG2 : HasDeriv 𝟘 (s * T) (λ w. F2 (is * w)) v_scaled = λ ε e.
+      ∥∥₁_map (dF2 ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let d_eq : is * y - is * x ≡ is * (y - x) = ring (reify atom) (unfold alike in tt) in
+          let n' : is * y - is * x ≤± rat δ =
+            let scaled : is * (y - x) ≤± rat δ =
+              (lin (is0 ✕ n.0 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt,
+               lin (is0 ✕ n.1 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt) in
+            subst (λ z. z ≤± rat δ) (sym d_eq) scaled in
+          let h = near (is * x) (is * y) (in_orig x hx) (in_orig y hy) n' in
+          let lhs : F2 (is * y) - F2 (is * x) - (y - x) * v_scaled x
+                  ≡ F2 (is * y) - F2 (is * x) - (is * y - is * x) * fv (is * x) =
+            ring (reify atom) (unfold alike in tt) in
+          let ab_le : abs (is * y - is * x) ≤ is * abs (y - x) =
+            subst (λ z. abs z ≤ is * abs (y - x)) (sym d_eq) (abs_mul_nonneg_le is (y - x) is0) in
+          let eps0 : 𝟘 ≤ rat ε = ≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) in
+          let rhs_le : rat ε * abs (is * y - is * x) ≤ rat ε * abs (y - x) =
+            lin (eps0 ✕ ab_le & eps0 ✕ Ord.abs_nonneg ℝ_algebra (y - x) ✕ is_le1)
+              (reify atom) unfold follows in tt in
+          (lin (h.0 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt,
+           lin (h.1 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt)) in
+    let F2_end : F2 T ≡ D =
+      antideriv_at T fv hT uv T (hT, ≤_refl T)
+      ∙ ∫-irrel 𝟘 T fv hT hT _ uv
+      ∙ m.9 in
+    let F2_zero : F2 𝟘 ≡ 𝟘 = antideriv_zero T fv hT uv in
+    let dist_eq : ∫ 𝟘 (s * T) gv hT' ugv ≡ D =
+      ∫-same 𝟘 (s * T) gv v_scaled hT' hT' ugv u_vs gv_eq
+      ∙ ∫_of_deriv 𝟘 (s * T) (λ w. F2 (is * w)) v_scaled hT' u_vs dG2
+      ∙ ap₂ ◌-◌ (ap F2 is_sT ∙ F2_end) (ap F2 (ring (reify atom) (unfold alike in tt)) ∙ F2_zero)
+      ∙ ring (reify atom) (unfold alike in tt) in
+    (g, (hT', ug, ugv, g_zero, g_end, g_abs, g_lip, gv_abs, gv_end, dist_eq))
+
+-- ---- Existence of T* for any rational inputs D ≥ 0, v > 0, a > 0, j > 0
+
+le_of_quad : (r x y : ℝ) → 𝟘 < r → 𝟘 ≤ x → 𝟘 ≤ y → x * (x + r) ≤ y * (y + r) → x ≤ y
+le_of_quad r x y hr hx hy hq =
+    let sum_pos : 𝟘 ≺ x + y + r =
+      λ z. not-≤_of_< 𝟘 r hr (lin (z & hx & hy) (reify atom) unfold follows in tt) in
+    let prod : (x - y) * (x + y + r) ≤ 𝟘 = lin hq (reify atom) unfold follows in tt in
+    let diff : x - y ≤ 𝟘 =
+      Ord.mul_cancel ℝ_algebra (x - y) 𝟘 (x + y + r) sum_pos
+        (lin prod (reify atom) unfold follows in tt) in
+    lin diff (reify atom) unfold follows in tt
+
+exists_isLeast_pos : (D v a j : ℚ) → Q.◌<◌ Q.𝟘 D → Q.◌<◌ Q.𝟘 v → Q.◌<◌ Q.𝟘 a → Q.◌<◌ Q.𝟘 j
+    → (best : ℝ) × IsLeast (rat D) (rat v) (rat a) (rat j) best
+exists_isLeast_pos D v a j hD hv ha hj =
+    let DR : ℝ = rat D in
+    let vR : ℝ = rat v in
+    let aR : ℝ = rat a in
+    let jR : ℝ = rat j in
+    let hDR : 𝟘 < DR = rat-pos ℝ D hD in
+    let hvR : 𝟘 < vR = rat-pos ℝ v hv in
+    let haR : 𝟘 < aR = rat-pos ℝ a ha in
+    let hjR : 𝟘 < jR = rat-pos ℝ j hj in
+    let hDR0 : 𝟘 ≤ DR = ≤_of_< 𝟘 DR hDR in
+    let hvR0 : 𝟘 ≤ vR = ≤_of_< 𝟘 vR hvR in
+    let haR0 : 𝟘 ≤ aR = ≤_of_< 𝟘 aR haR in
+    let hjR0 : 𝟘 ≤ jR = ≤_of_< 𝟘 jR hjR in
+    let iv = inv vR (inr hvR) in
+    let ia = inv aR (inr haR) in
+    let ij = inv jR (inr hjR) in
+    let hiv : 𝟘 < iv = inv-pos vR (inr hvR) hvR in
+    let hia : 𝟘 < ia = inv-pos aR (inr haR) haR in
+    let hij : 𝟘 < ij = inv-pos jR (inr hjR) hjR in
+    let iv0 : 𝟘 ≤ iv = ≤_of_< 𝟘 iv hiv in
+    let ia0 : 𝟘 ≤ ia = ≤_of_< 𝟘 ia hia in
+    let ij0 : 𝟘 ≤ ij = ≤_of_< 𝟘 ij hij in
+    let v_inv : vR * iv ≡ 𝟙 = mul-inv vR (inr hvR) in
+    let a_inv : aR * ia ≡ 𝟙 = mul-inv aR (inr haR) in
+    let j_inv : jR * ij ≡ 𝟙 = mul-inv jR (inr hjR) in
+    -- Exact closed-form components
+    let r_acc : ℝ = aR * ij in
+    let hr_acc : 𝟘 < r_acc =
+      let a_pos : 𝟘 ≺ aR = not-≤_of_< 𝟘 aR haR in
+      -- Build 0 < aR * ij directly from 0 < a / j
+      let jnz : ¬ (j ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hj) in
+      let qaj : Q.◌<◌ Q.𝟘 (Q.◌/◌ a j) =
+        QR.lin (ha ✕ q_inv_pos j hj) (reify atom) unfold follows in tt in
+      subst (λ z. 𝟘 < z) (real_of_rat_div a j hj hjR) (rat-pos ℝ _ qaj) in
+    let r_acc0 : 𝟘 ≤ r_acc = ≤_of_< 𝟘 r_acc hr_acc in
+    let r_vel : ℝ = sqrt (vR * ij) in
+    let r_vel0 : 𝟘 ≤ r_vel = sqrt_nonneg (vR * ij) in
+    let r_vel_sq : r_vel * r_vel ≡ vR * ij =
+      sqrt-mul-sqrt_of_nonneg (vR * ij) (lin (hvR0 ✕ ij0) (reify atom) unfold follows in tt) in
+    let j_rvel2 : jR * r_vel * r_vel ≡ vR =
+      to_≡ (lin (multiple jR (of_≡ r_vel_sq) & multiple vR (of_≡ j_inv))
+        (reify atom) unfold follows in tt) in
+    let q_j : ℚ = Q.◌/◌ D (Q.◌*◌ (Q.nat 2) j) in
+    let h2j : Q.◌<◌ Q.𝟘 (Q.◌*◌ (Q.nat 2) j) = QR.lin hj (reify atom) unfold follows in tt in
+    let hq_j : Q.◌<◌ Q.𝟘 q_j =
+      QR.lin (hD ✕ q_inv_pos (Q.◌*◌ (Q.nat 2) j) h2j) (reify atom) unfold follows in tt in
+    let r_dist : ℝ = Functions.cbrt q_j in
+    let r_dist0 : 𝟘 ≤ r_dist = ≤_of_< 𝟘 r_dist (exp-pos _) in
+    let r_dist3 : r_dist * r_dist * r_dist ≡ rat q_j = cbrt_cubed q_j hq_j in
+    let twoj_nz : ¬ (Q.◌*◌ (Q.nat 2) j ≡ Q.𝟘) =
+      λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z h2j) in
+    let q_j_prod : Q.◌*◌ q_j (Q.◌*◌ (Q.nat 2) j) ≡ D =
+      QR.lin (QR.multiple D (q_mul_inv (Q.◌*◌ (Q.nat 2) j) twoj_nz)) (reify atom) unfold follows in tt in
+    let j_rdist3 : whole 2 * jR * r_dist * r_dist * r_dist ≡ DR =
+      let eq1 : rat {R = ℝ} q_j * (whole 2 * jR) ≡ DR =
+        ap (λ z. rat {R = ℝ} q_j * z) (sym (rat-mul (Q.nat 2) j))
+        ∙ sym (rat-mul q_j (Q.◌*◌ (Q.nat 2) j))
+        ∙ ap rat q_j_prod in
+      to_≡ (lin (multiple (whole 2 * jR) (of_≡ r_dist3) & of_≡ eq1)
+        (reify atom) unfold follows in tt) in
+    let s_cap : ℝ = vR * ia in
+    let s_cap0 : 𝟘 ≤ s_cap = lin (hvR0 ✕ ia0) (reify atom) unfold follows in tt in
+    let q_a : ℝ = DR * ia in
+    let q_a0 : 𝟘 ≤ q_a = lin (hDR0 ✕ ia0) (reify atom) unfold follows in tt in
+    let disc : ℝ = r_acc * r_acc + whole 4 * q_a in
+    let disc0 : 𝟘 ≤ disc = lin (r_acc0 ✕ r_acc0 & q_a0) (reify atom) unfold follows in tt in
+    let rt : ℝ = sqrt disc in
+    let rt0 : 𝟘 ≤ rt = sqrt_nonneg disc in
+    let rt_sq : rt * rt ≡ disc = sqrt-mul-sqrt_of_nonneg disc disc0 in
+    let den : ℝ = r_acc + rt in
+    let den_pos : 𝟘 < den =
+      -- 0 < r_acc ≤ r_acc + rt
+      let sum_gt : 𝟘 < r_acc + rt =
+        reals.Field.FieldLaws.<_of_<_of_≤ 𝟘 r_acc den hr_acc
+          (lin rt0 (reify atom) unfold follows in tt) in
+      sum_gt in
+    let iden : ℝ = inv den (inr den_pos) in
+    let iden0 : 𝟘 ≤ iden = ≤_of_< 𝟘 iden (inv-pos den (inr den_pos) den_pos) in
+    let den_inv : den * iden ≡ 𝟙 = mul-inv den (inr den_pos) in
+    let s_dist : ℝ = whole 2 * q_a * iden in
+    let s_dist0 : 𝟘 ≤ s_dist = lin (q_a0 ✕ iden0) (reify atom) unfold follows in tt in
+    let s_dist_quad : s_dist * (s_dist + r_acc) ≡ q_a =
+      let num_eq : (whole 2 * q_a) * (whole 2 * q_a + r_acc * den) ≡ den * den * q_a =
+        to_≡ (lin (multiple q_a (of_≡ rt_sq)) (reify atom) unfold follows in tt) in
+      to_≡ (lin (multiple (iden * iden) (of_≡ num_eq)
+                 & multiple (whole 2 * q_a * r_acc * iden) (of_≡ den_inv)
+                 & multiple (den * q_a * iden) (of_≡ den_inv)
+                 & multiple q_a (of_≡ den_inv))
+        (reify atom) unfold follows in tt) in
+    let a_sdist_eq : aR * s_dist * (s_dist + r_acc) ≡ DR =
+      to_≡ (lin (multiple aR (of_≡ s_dist_quad) & multiple DR (of_≡ a_inv))
+        (reify atom) unfold follows in tt) in
+    -- Constructive closed-form (r, h, c)
+    let r : ℝ = min r_dist (min r_vel r_acc) in
+    let h : ℝ = max 𝟘 (min s_dist s_cap - r_acc) in
+    let c : ℝ = max 𝟘 (DR * iv - (whole 2 * r + h)) in
+    let hr : 𝟘 ≤ r =
+      Ord.≤-min ℝ_algebra _ _ _ r_dist0 (Ord.≤-min ℝ_algebra _ _ _ r_vel0 r_acc0) in
+    let hh : 𝟘 ≤ h = Ord.≤-max_left ℝ_algebra 𝟘 _ in
+    let hc : 𝟘 ≤ c = Ord.≤-max_left ℝ_algebra 𝟘 _ in
+    let j_racc : jR * r_acc ≡ aR =
+      to_≡ (lin (multiple aR (of_≡ j_inv)) (reify atom) unfold follows in tt) in
+    let a_scap : aR * s_cap ≡ vR =
+      to_≡ (lin (multiple vR (of_≡ a_inv)) (reify atom) unfold follows in tt) in
+    -- Stable conjunction of the remaining 5 conditions for fastest_isLeast (nested pairs for ×_stable)
+    let G =
+      (jR * r ≤ aR) × ((h * (aR - jR * r) ≡ 𝟘)
+      × ((jR * r * (r + h) ≤ vR) × ((c * (vR - jR * r * (r + h)) ≡ 𝟘)
+      × (jR * r * (r + h) * (whole 2 * r + h + c) ≡ DR)))) in
+    let stabG : reals.Field.Stable.Stable G =
+      ×_stable (≤_stable _ _)
+        (×_stable (≡_stable _ _)
+          (×_stable (≤_stable _ _)
+            (×_stable (≡_stable _ _) (≡_stable _ _)))) in
+    let conds : G =
+      ≤_cases r_vel r_acc stabG
+        (λ rv_ra.
+          let min_va : min r_vel r_acc ≡ r_vel = min-eq_left ℝ r_vel r_acc rv_ra in
+          -- s_cap ≤ r_acc since r_vel ≤ r_acc
+          let scap_le : s_cap ≤ r_acc =
+            let sq_le : r_vel * r_vel ≤ r_acc * r_acc =
+              lin (rv_ra ✕ r_vel0 & rv_ra ✕ r_acc0) (reify atom) unfold follows in tt in
+            let v_le : vR ≤ aR * r_acc =
+              lin (hjR0 ✕ sq_le & of_≡ j_rvel2 & multiple r_acc (of_≡ j_racc))
+                (reify atom) unfold follows in tt in
+            lin (ia0 ✕ v_le & multiple r_acc (of_≡ a_inv)) (reify atom) unfold follows in tt in
+          let h_eq : h ≡ 𝟘 =
+            max-eq_left ℝ 𝟘 _
+              (lin (Ord.min-≤_right ℝ_algebra s_dist s_cap & scap_le)
+                (reify atom) unfold follows in tt) in
+          ≤_cases r_dist r_vel stabG
+            (λ rd_rv.
+              -- Regime 1: r = r_dist, h = 0, c = 0
+              let r_eq : r ≡ r_dist =
+                ap (min r_dist) min_va ∙ min-eq_left ℝ r_dist r_vel rd_rv in
+              let jr_le : jR * r_dist ≤ aR =
+                lin (hjR0 ✕ ≤_trans r_dist r_vel r_acc rd_rv rv_ra & of_≡ j_racc)
+                  (reify atom) unfold follows in tt in
+              let jrd2_le : jR * r_dist * r_dist ≤ vR =
+                let sq_le : r_dist * r_dist ≤ r_vel * r_vel =
+                  lin (rd_rv ✕ r_dist0 & rd_rv ✕ r_vel0) (reify atom) unfold follows in tt in
+                lin (hjR0 ✕ sq_le & of_≡ j_rvel2) (reify atom) unfold follows in tt in
+              let d_le_2vr : DR ≤ whole 2 * vR * r_dist =
+                lin (r_dist0 ✕ jrd2_le & of_≡ j_rdist3) (reify atom) unfold follows in tt in
+              let c_le : DR * iv - (whole 2 * r + h) ≤ 𝟘 =
+                lin (iv0 ✕ d_le_2vr & multiple (whole 2 * r_dist) (of_≡ v_inv)
+                     & of_≡ r_eq & of_≡ h_eq)
+                  (reify atom) unfold follows in tt in
+              let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
+              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+               (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
+                (lin (jrd2_le & multiple (jR * r_dist) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq)
+                      & multiple (jR * r) (of_≡ h_eq))
+                   (reify atom) unfold follows in tt,
+                 (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
+                  rw (c_eq, r_eq, h_eq)
+                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))))
+            (λ rv_rd.
+              -- Regime 2: r = r_vel, h = 0, c = D/v - 2*r_vel
+              let r_eq : r ≡ r_vel =
+                ap (min r_dist) min_va ∙ min-eq_right ℝ r_dist r_vel rv_rd in
+              let jr_le : jR * r_vel ≤ aR =
+                lin (hjR0 ✕ rv_ra & of_≡ j_racc) (reify atom) unfold follows in tt in
+              let v_ge_2rv : whole 2 * vR * r_vel ≤ DR =
+                let sq_le : r_vel * r_vel ≤ r_dist * r_dist =
+                  lin (rv_rd ✕ r_vel0 & rv_rd ✕ r_dist0) (reify atom) unfold follows in tt in
+                let cu_le : r_vel * r_vel * r_vel ≤ r_dist * r_dist * r_dist =
+                  lin (r_vel0 ✕ sq_le & r_dist0 ✕ r_dist0 ✕ rv_rd) (reify atom) unfold follows in tt in
+                lin (hjR0 ✕ cu_le & of_≡ j_rdist3 & multiple (whole 2 * r_vel) (of_≡ j_rvel2))
+                  (reify atom) unfold follows in tt in
+              let c_ge : 𝟘 ≤ DR * iv - (whole 2 * r + h) =
+                lin (iv0 ✕ v_ge_2rv & multiple (whole 2 * r_vel) (of_≡ v_inv)
+                     & of_≡ r_eq & of_≡ h_eq)
+                  (reify atom) unfold follows in tt in
+              let c_eq : c ≡ DR * iv - (whole 2 * r + h) = max-eq_right ℝ 𝟘 _ c_ge in
+              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+               (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
+                (rw (r_eq, h_eq) (lin (of_≡ j_rvel2) (reify atom) unfold follows in tt),
+                 (let z : vR - jR * r * (r + h) ≡ 𝟘 =
+                    rw (r_eq, h_eq) (to_≡ (lin (of_≡ j_rvel2) (reify atom) unfold follows in tt)) in
+                  ap (λ w. c * w) z ∙ ring (reify atom) (unfold alike in tt),
+                  rw (c_eq, r_eq, h_eq)
+                    (to_≡ (lin (multiple (DR * iv) (of_≡ j_rvel2) & multiple DR (of_≡ v_inv))
+                      (reify atom) unfold follows in tt))))))))
+        (λ ra_rv.
+          let min_va : min r_vel r_acc ≡ r_acc = min-eq_right ℝ r_vel r_acc ra_rv in
+          let racc_le_scap : r_acc ≤ s_cap =
+            let sq_le : r_acc * r_acc ≤ r_vel * r_vel =
+              lin (ra_rv ✕ r_acc0 & ra_rv ✕ r_vel0) (reify atom) unfold follows in tt in
+            let a_le : aR * r_acc ≤ vR =
+              lin (hjR0 ✕ sq_le & of_≡ j_rvel2 & multiple r_acc (of_≡ j_racc))
+                (reify atom) unfold follows in tt in
+            lin (ia0 ✕ a_le & multiple r_acc (of_≡ a_inv)) (reify atom) unfold follows in tt in
+          ≤_cases r_dist r_acc stabG
+            (λ rd_ra.
+              -- Regime 1b: r = r_dist, h = 0, c = 0
+              let r_eq : r ≡ r_dist =
+                ap (min r_dist) min_va ∙ min-eq_left ℝ r_dist r_acc rd_ra in
+              let sdist_le_racc : s_dist ≤ r_acc =
+                let sq_le : r_dist * r_dist ≤ r_acc * r_acc =
+                  lin (rd_ra ✕ r_dist0 & rd_ra ✕ r_acc0) (reify atom) unfold follows in tt in
+                let cu_le : r_dist * r_dist * r_dist ≤ r_acc * r_acc * r_acc =
+                  lin (r_dist0 ✕ sq_le & r_acc0 ✕ r_acc0 ✕ rd_ra) (reify atom) unfold follows in tt in
+                let d_le : DR ≤ whole 2 * aR * r_acc * r_acc =
+                  lin (hjR0 ✕ cu_le & of_≡ j_rdist3 & multiple (whole 2 * r_acc * r_acc) (of_≡ j_racc))
+                    (reify atom) unfold follows in tt in
+                let q_le : s_dist * (s_dist + r_acc) ≤ r_acc * (r_acc + r_acc) =
+                  lin (ia0 ✕ d_le & of_≡ s_dist_quad & multiple (whole 2 * r_acc * r_acc) (of_≡ a_inv))
+                    (reify atom) unfold follows in tt in
+                le_of_quad r_acc s_dist r_acc hr_acc s_dist0 r_acc0 q_le in
+              let h_eq : h ≡ 𝟘 =
+                max-eq_left ℝ 𝟘 _
+                  (lin (Ord.min-≤_left ℝ_algebra s_dist s_cap & sdist_le_racc)
+                    (reify atom) unfold follows in tt) in
+              let jr_le : jR * r_dist ≤ aR =
+                lin (hjR0 ✕ rd_ra & of_≡ j_racc) (reify atom) unfold follows in tt in
+              let jrd2_le : jR * r_dist * r_dist ≤ vR =
+                let rd_rv : r_dist ≤ r_vel = ≤_trans r_dist r_acc r_vel rd_ra ra_rv in
+                let sq_le : r_dist * r_dist ≤ r_vel * r_vel =
+                  lin (rd_rv ✕ r_dist0 & rd_rv ✕ r_vel0) (reify atom) unfold follows in tt in
+                lin (hjR0 ✕ sq_le & of_≡ j_rvel2) (reify atom) unfold follows in tt in
+              let d_le_2vr : DR ≤ whole 2 * vR * r_dist =
+                lin (r_dist0 ✕ jrd2_le & of_≡ j_rdist3) (reify atom) unfold follows in tt in
+              let c_le : DR * iv - (whole 2 * r + h) ≤ 𝟘 =
+                lin (iv0 ✕ d_le_2vr & multiple (whole 2 * r_dist) (of_≡ v_inv)
+                     & of_≡ r_eq & of_≡ h_eq)
+                  (reify atom) unfold follows in tt in
+              let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
+              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+               (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
+                (rw (r_eq, h_eq) (lin jrd2_le (reify atom) unfold follows in tt),
+                 (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
+                  rw (c_eq, r_eq, h_eq)
+                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))))
+            (λ ra_rd.
+              let r_eq : r ≡ r_acc =
+                ap (min r_dist) min_va ∙ min-eq_right ℝ r_dist r_acc ra_rd in
+              let racc_le_sdist : r_acc ≤ s_dist =
+                let sq_le : r_acc * r_acc ≤ r_dist * r_dist =
+                  lin (ra_rd ✕ r_acc0 & ra_rd ✕ r_dist0) (reify atom) unfold follows in tt in
+                let cu_le : r_acc * r_acc * r_acc ≤ r_dist * r_dist * r_dist =
+                  lin (r_acc0 ✕ sq_le & r_dist0 ✕ r_dist0 ✕ ra_rd) (reify atom) unfold follows in tt in
+                let d_ge : whole 2 * aR * r_acc * r_acc ≤ DR =
+                  lin (hjR0 ✕ cu_le & of_≡ j_rdist3 & multiple (whole 2 * r_acc * r_acc) (of_≡ j_racc))
+                    (reify atom) unfold follows in tt in
+                let q_ge : r_acc * (r_acc + r_acc) ≤ s_dist * (s_dist + r_acc) =
+                  lin (ia0 ✕ d_ge & of_≡ s_dist_quad & multiple (whole 2 * r_acc * r_acc) (of_≡ a_inv))
+                    (reify atom) unfold follows in tt in
+                le_of_quad r_acc r_acc s_dist hr_acc r_acc0 s_dist0 q_ge in
+              ≤_cases s_dist s_cap stabG
+                (λ sd_sc.
+                  -- Regime 3: r = r_acc, h = s_dist - r_acc, c = 0
+                  let h_eq : h ≡ s_dist - r_acc =
+                    ap (λ z. max 𝟘 (z - r_acc)) (min-eq_left ℝ s_dist s_cap sd_sc)
+                    ∙ max-eq_right ℝ 𝟘 _ (lin racc_le_sdist (reify atom) unfold follows in tt) in
+                  let asd_le : aR * s_dist ≤ vR =
+                    lin (haR0 ✕ sd_sc & of_≡ a_scap) (reify atom) unfold follows in tt in
+                  let sdr0 : 𝟘 ≤ s_dist + r_acc = lin (s_dist0 & r_acc0) (reify atom) unfold follows in tt in
+                  let d_le : DR ≤ vR * (s_dist + r_acc) =
+                    lin (sdr0 ✕ asd_le & of_≡ a_sdist_eq)
+                      (reify atom) unfold follows in tt in
+                  let c_le : DR * iv - (whole 2 * r + h) ≤ 𝟘 =
+                    lin (iv0 ✕ d_le & multiple (s_dist + r_acc) (of_≡ v_inv)
+                         & of_≡ r_eq & of_≡ h_eq)
+                      (reify atom) unfold follows in tt in
+                  let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
+                  (rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
+                   (rw r_eq (to_≡ (lin (multiple h (of_≡ j_racc)) (reify atom) unfold follows in tt)),
+                    (rw (r_eq, h_eq)
+                       (lin (asd_le & multiple s_dist (of_≡ j_racc)) (reify atom) unfold follows in tt),
+                     (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
+                      rw (c_eq, r_eq, h_eq)
+                        (to_≡ (lin (multiple (s_dist * (s_dist + r_acc)) (of_≡ j_racc) & of_≡ a_sdist_eq)
+                          (reify atom) unfold follows in tt)))))))
+                (λ sc_sd.
+                  -- Regime 4: r = r_acc, h = s_cap - r_acc, c = D/v - (r_acc + s_cap)
+                  let h_eq : h ≡ s_cap - r_acc =
+                    ap (λ z. max 𝟘 (z - r_acc)) (min-eq_right ℝ s_dist s_cap sc_sd)
+                    ∙ max-eq_right ℝ 𝟘 _ (lin racc_le_scap (reify atom) unfold follows in tt) in
+                  let d_ge : vR * (s_cap + r_acc) ≤ DR =
+                    let q_le : s_cap * (s_cap + r_acc) ≤ s_dist * (s_dist + r_acc) =
+                      lin (sc_sd ✕ s_cap0 & sc_sd ✕ s_dist0 & sc_sd ✕ r_acc0)
+                        (reify atom) unfold follows in tt in
+                    lin (haR0 ✕ q_le & of_≡ a_sdist_eq & multiple (s_cap + r_acc) (of_≡ a_scap))
+                      (reify atom) unfold follows in tt in
+                  let c_ge : 𝟘 ≤ DR * iv - (whole 2 * r + h) =
+                    lin (iv0 ✕ d_ge & multiple (s_cap + r_acc) (of_≡ v_inv)
+                         & of_≡ r_eq & of_≡ h_eq)
+                      (reify atom) unfold follows in tt in
+                  let c_eq : c ≡ DR * iv - (whole 2 * r + h) = max-eq_right ℝ 𝟘 _ c_ge in
+                  (rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
+                   (rw r_eq (to_≡ (lin (multiple h (of_≡ j_racc)) (reify atom) unfold follows in tt)),
+                    (rw (r_eq, h_eq)
+                       (lin (multiple s_cap (of_≡ j_racc) & of_≡ a_scap) (reify atom) unfold follows in tt),
+                     (let z : vR - jR * r * (r + h) ≡ 𝟘 =
+                        rw (r_eq, h_eq) (to_≡ (lin (multiple s_cap (of_≡ j_racc) & of_≡ a_scap) (reify atom) unfold follows in tt)) in
+                      ap (λ w. c * w) z ∙ ring (reify atom) (unfold alike in tt),
+                      rw (c_eq, r_eq, h_eq)
+                        (to_≡ (lin (multiple (s_cap * (DR * iv)) (of_≡ j_racc)
+                                    & multiple (DR * iv) (of_≡ a_scap) & multiple DR (of_≡ v_inv))
+                          (reify atom) unfold follows in tt))))))))) in
+    (whole 4 * r + whole 2 * h + c,
+     fastest_isLeast aR jR haR hjR DR vR r h c hvR hr hh hc
+       conds.0 conds.1.0 conds.1.1.0 conds.1.1.1.0 conds.1.1.1.1)
+
+pub q_le_or_pos : (q : ℚ) → (Q.◌≤◌ q Q.𝟘) ⊎ (Q.◌<◌ Q.𝟘 q)
+q_le_or_pos q =
+    elim (Bool-discrete (Q.leb q Q.𝟘) true) [
+      | yes t ↦ inl (leb→≤ q Q.𝟘 (T_of_true _ t))
+      | no nt ↦
+          let f : Q.leb q Q.𝟘 ≡ false = grind_qf only nt in
+          inr (λ le. false≢true (sym f ∙ true_of_T _ (≤→leb q Q.𝟘 le)))
+    ]
+
+pub exists_isLeast : (D v a j : ℚ) → Q.◌≤◌ Q.𝟘 D → Q.◌<◌ Q.𝟘 v → Q.◌<◌ Q.𝟘 a → Q.◌<◌ Q.𝟘 j
+    → (best : ℝ) × IsLeast (rat D) (rat v) (rat a) (rat j) best
+exists_isLeast D v a j hD hv ha hj =
+    elim (q_le_or_pos D) [
+      | inr dpos ↦ exists_isLeast_pos D v a j dpos hv ha hj
+      | inl D_le0 ↦
+          let D_eq0 : D ≡ Q.𝟘 = reals.Rational.RatLaws.≤_antisymm D Q.𝟘 D_le0 hD in
+          let best_z : whole 4 * 𝟘 + whole 2 * 𝟘 + 𝟘 ≡ 𝟘 =
+            ring (reify atom) (unfold alike in tt) in
+          let is_l = fastest_isLeast (rat a) (rat j) (rat-pos ℝ a ha) (rat-pos ℝ j hj)
+                (rat D) (rat v) 𝟘 𝟘 𝟘 (rat-pos ℝ v hv) (≤_refl 𝟘) (≤_refl 𝟘) (≤_refl 𝟘)
+                (lin (≤_of_< 𝟘 (rat a) (rat-pos ℝ a ha)) (reify atom) unfold follows in tt)
+                (ring (reify atom) (unfold alike in tt))
+                (lin (≤_of_< 𝟘 (rat v) (rat-pos ℝ v hv)) (reify atom) unfold follows in tt)
+                (ring (reify atom) (unfold alike in tt))
+                (ring (reify atom) (unfold alike in tt) ∙ sym (ap rat D_eq0)) in
+          (𝟘, subst (IsLeast (rat D) (rat v) (rat a) (rat j)) best_z is_l)
+    ]
+
+-- ---- Lifting Optimum from ℚ to ℝ
+
+rat_nat_mul : (n : Prim.Native.Nat.ℕ) (q : ℚ)
+    → rat {R = ℝ} (Q.◌*◌ (nat n) q) ≡ whole n * rat q
+rat_nat_mul n q = rat-mul (nat n) q
+
+lift_optimum : (D v a j r h c : ℚ) → Q.◌<◌ Q.𝟘 a → Q.◌<◌ Q.𝟘 j → Optimum D v a j r h c
+    → IsLeast (rat D) (rat v) (rat a) (rat j) (rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) r) (Q.◌*◌ (nat 2) h)) c))
+lift_optimum D v a j r h c ha hj opt =
+    let hvR : 𝟘 < rat v = rat-pos ℝ v opt.0 in
+    let hrR : 𝟘 ≤ rat r = rat_nonneg r opt.1 in
+    let hhR : 𝟘 ≤ rat h = rat_nonneg h opt.2 in
+    let hcR : 𝟘 ≤ rat c = rat_nonneg c opt.3 in
+    let jra : rat j * rat r ≤ rat a =
+      subst (λ z. z ≤ rat a) (rat-mul j r) (rat_mono _ _ opt.4) in
+    let comp_a : rat h * (rat a - rat j * rat r) ≡ 𝟘 =
+      ap (λ z. rat h * (rat a - z)) (sym (rat-mul j r))
+      ∙ ap (λ z. rat h * z) (sym (rat-sub a (Q.◌*◌ j r)))
+      ∙ sym (rat-mul h (Q.◌-◌ a (Q.◌*◌ j r)))
+      ∙ ap rat opt.5 in
+    let rh_eq : rat (Q.◌+◌ r h) ≡ rat r + rat h = rat-add r h in
+    let jrh_eq : rat (Q.◌*◌ (Q.◌*◌ j r) (Q.◌+◌ r h)) ≡ rat j * rat r * (rat r + rat h) =
+      rat-mul (Q.◌*◌ j r) (Q.◌+◌ r h) ∙ ap₂ ◌*◌ (rat-mul j r) rh_eq in
+    let jrh_le : rat j * rat r * (rat r + rat h) ≤ rat v =
+      subst (λ z. z ≤ rat v) jrh_eq (rat_mono _ _ opt.6) in
+    let comp_v : rat c * (rat v - rat j * rat r * (rat r + rat h)) ≡ 𝟘 =
+      ap (λ z. rat c * (rat v - z)) (sym jrh_eq)
+      ∙ ap (λ z. rat c * z) (sym (rat-sub v (Q.◌*◌ (Q.◌*◌ j r) (Q.◌+◌ r h))))
+      ∙ sym (rat-mul c (Q.◌-◌ v (Q.◌*◌ (Q.◌*◌ j r) (Q.◌+◌ r h))))
+      ∙ ap rat opt.7 in
+    let span_eq : rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) r) h) c) ≡ whole 2 * rat r + rat h + rat c =
+      rat-add (Q.◌+◌ (Q.◌*◌ (nat 2) r) h) c
+      ∙ ap (λ z. z + rat c) (rat-add (Q.◌*◌ (nat 2) r) h ∙ ap (λ z. z + rat h) (rat_nat_mul 2 r)) in
+    let dist_eq : rat j * rat r * (rat r + rat h) * (whole 2 * rat r + rat h + rat c) ≡ rat D =
+      sym (ap₂ ◌*◌ jrh_eq span_eq)
+      ∙ sym (rat-mul (Q.◌*◌ (Q.◌*◌ j r) (Q.◌+◌ r h)) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) r) h) c))
+      ∙ ap rat opt.8 in
+    let dur_eq : whole 4 * rat r + whole 2 * rat h + rat c
+               ≡ rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) r) (Q.◌*◌ (nat 2) h)) c) =
+      sym (rat-add (Q.◌+◌ (Q.◌*◌ (nat 4) r) (Q.◌*◌ (nat 2) h)) c
+           ∙ ap (λ z. z + rat c)
+               (rat-add (Q.◌*◌ (nat 4) r) (Q.◌*◌ (nat 2) h)
+                ∙ ap₂ ◌+◌ (rat_nat_mul 4 r) (rat_nat_mul 2 h))) in
+    subst (IsLeast (rat D) (rat v) (rat a) (rat j)) dur_eq
+      (fastest_isLeast (rat a) (rat j) (rat-pos ℝ a ha) (rat-pos ℝ j hj)
+        (rat D) (rat v) (rat r) (rat h) (rat c) hvR hrR hhR hcR jra comp_a jrh_le comp_v dist_eq)
+
+-- ---- Phase 2 (Optimal) from Nearby, and for d = 0
+
+pub optimal_zero : (d v a j : Float) → Inputs d v a j → T (F.eq d zero)
+    → Optimal d v a j (zero, zero, zero, zero)
+optimal_zero d v a j dom eqz =
+    let dd = distance-input d dom.0 in
+    let vd = limit-input v dom.1 in
+    let ad = limit-input a dom.2 in
+    let jd = limit-input j dom.3 in
+    let dz : val d ≡ Q.𝟘 = (eq_iff d zero dd.0 tt).0 eqz ∙ val-zero false (pos 0) in
+    let hv : 𝟘 < real v = rat-pos ℝ (val v) (QR.lin vd.1 (reify atom) unfold follows in tt) in
+    let ha : 𝟘 < real a = rat-pos ℝ (val a) (QR.lin ad.1 (reify atom) unfold follows in tt) in
+    let hj : 𝟘 < real j = rat-pos ℝ (val j) (QR.lin jd.1 (reify atom) unfold follows in tt) in
+    let best_z : whole 4 * 𝟘 + whole 2 * 𝟘 + 𝟘 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let is_l : IsLeast (real d) (real v) (real a) (real j) 𝟘 =
+      subst (IsLeast (real d) (real v) (real a) (real j)) best_z
+        (fastest_isLeast (real a) (real j) ha hj (real d) (real v) 𝟘 𝟘 𝟘 hv
+          (≤_refl 𝟘) (≤_refl 𝟘) (≤_refl 𝟘)
+          (lin (≤_of_< 𝟘 (real a) ha) (reify atom) unfold follows in tt)
+          (ring (reify atom) (unfold alike in tt))
+          (lin (≤_of_< 𝟘 (real v) hv) (reify atom) unfold follows in tt)
+          (ring (reify atom) (unfold alike in tt))
+          (ring (reify atom) (unfold alike in tt) ∙ sym (ap rat dz))) in
+    let t_eq : rat {R = ℝ} (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val zero)) (Q.◌*◌ (nat 2) (val zero))) (val zero)) ≡ 𝟘 =
+      ap rat (rw (val-zero false (pos 0)) (QR.ring (reify atom) (unfold alike in tt))) in
+    let acc : Accurate 𝟘 (zero, zero, zero, zero) =
+      let diff_eq : rat {R = ℝ} (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val zero)) (Q.◌*◌ (nat 2) (val zero))) (val zero)) - 𝟘 ≡ 𝟘 =
+        ap (λ z. z - 𝟘) t_eq ∙ ring (reify atom) (unfold alike in tt) in
+      let eta0 : 𝟘 ≤ rat (1 // (2 ^ 1074)) = rat_nonneg _ (unfold computes in tt) in
+      Ord.abs-≤ ℝ_algebra _ _
+        (lin (of_≡ diff_eq & eta0) (reify atom) unfold follows in tt)
+        (lin (of_≡ diff_eq & eta0) (reify atom) unfold follows in tt) in
+    (𝟘, is_l, acc)
+
+pub optimal_of_nearby : (d v a j r h c : Float) → Inputs d v a j → Nearby d v a j (r, h, c)
+    → Optimal d v a j (r, h, c, j)
+optimal_of_nearby d v a j r h c dom near =
+    let dd = distance-input d dom.0 in
+    let vd = limit-input v dom.1 in
+    let ad = limit-input a dom.2 in
+    let jd = limit-input j dom.3 in
+    let hv : Q.◌<◌ Q.𝟘 (val v) = QR.lin vd.1 (reify atom) unfold follows in tt in
+    let ha : Q.◌<◌ Q.𝟘 (val a) = QR.lin ad.1 (reify atom) unfold follows in tt in
+    let hj : Q.◌<◌ Q.𝟘 (val j) = QR.lin jd.1 (reify atom) unfold follows in tt in
+    let (best, is_orig) = exists_isLeast (val d) (val v) (val a) (val j) dd.1 hv ha hj in
+    let (v', a', j', opt', nv, na, nj) = near.1 in
+    let ha' : Q.◌<◌ Q.𝟘 a' = QR.lin (ha & na.0) (reify atom) unfold follows in tt in
+    let hj' : Q.◌<◌ Q.𝟘 j' = QR.lin (hj & nj.0) (reify atom) unfold follows in tt in
+    let is_near = lift_optimum (val d) v' a' j' (val r) (val h) (val c) ha' hj' opt' in
+    let s : ℝ = rat sigma in
+    let hs : 𝟘 < s = rat-pos ℝ sigma (λ h. unfold computes in h) in
+    let hs1 : 𝟙 ≤ s = rat_mono _ _ (unfold computes in tt) in
+    let s2_eq : rat {R = ℝ} (Q.◌*◌ sigma sigma) ≡ s * s = rat-mul sigma sigma in
+    let s3_eq : rat {R = ℝ} (Q.◌*◌ (Q.◌*◌ sigma sigma) sigma) ≡ s * s * s =
+      rat-mul (Q.◌*◌ sigma sigma) sigma ∙ ap (λ z. z * s) s2_eq in
+    let lift_near : (f : ℚ) (fr : ℝ) → rat f ≡ fr → (x y : ℚ) → Near f x y
+        → (rat x ≤ fr * rat y) × (rat y ≤ fr * rat x) = λ f fr feq x y n.
+      (subst (λ z. rat x ≤ z) (rat-mul f y ∙ ap (λ z. z * rat y) feq) (rat_mono _ _ n.0),
+       subst (λ z. rat y ≤ z) (rat-mul f x ∙ ap (λ z. z * rat x) feq) (rat_mono _ _ n.1)) in
+    let nvr = lift_near sigma s refl (val v) v' nv in
+    let nar = lift_near (Q.◌*◌ sigma sigma) (s * s) s2_eq (val a) a' na in
+    let njr = lift_near (Q.◌*◌ (Q.◌*◌ sigma sigma) sigma) (s * s * s) s3_eq (val j) j' nj in
+    let tp : ℝ = rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val r)) (Q.◌*◌ (nat 2) (val h))) (val c)) in
+    let (g_fwd, m_fwd) = Moves-scale (real d) (real v) (real a) (real j) (rat v') (rat a') (rat j')
+          best s is_orig.0.0 (rat_nonneg (val j) jd.0.1) hs hs1 nvr.0 nar.0 njr.0 is_orig.0.1 in
+    let tp_le : tp ≤ s * best = is_near.1 (s * best) g_fwd m_fwd in
+    let (g_bwd, m_bwd) = Moves-scale (real d) (rat v') (rat a') (rat j') (real v) (real a) (real j)
+          tp s is_near.0.0 (rat_nonneg j' (QR.lin hj' (reify atom) unfold follows in tt))
+          hs hs1 nvr.1 nar.1 njr.1 is_near.0.1 in
+    let best_le : best ≤ s * tp = is_orig.1 (s * tp) g_bwd m_bwd in
+    let best0 : 𝟘 ≤ best = is_orig.0.1.0 in
+    let eps_eq : s - 𝟙 ≡ rat (8 // (2 ^ 52)) =
+      to_≡ (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) in
+    let s_prod : s * (whole 2 - s) ≤ 𝟙 =
+      let q_le : Q.◌≤◌ (Q.◌*◌ sigma (Q.◌-◌ (nat 2) sigma)) Q.𝟙 = unfold computes in tt in
+      subst (λ z. z ≤ 𝟙)
+        (rat-mul sigma (Q.◌-◌ (nat 2) sigma) ∙ ap (λ z. s * z) (rat-sub (nat 2) sigma))
+        (rat_mono _ _ q_le) in
+    let s_mul_lo : s * ((whole 2 - s) * best) ≤ s * tp =
+      lin (best0 ✕ s_prod & best_le) (reify atom) unfold follows in tt in
+    let lo_bound : (whole 2 - s) * best ≤ tp =
+      Ord.mul_cancel ℝ_algebra ((whole 2 - s) * best) tp s (not-≤_of_< 𝟘 s hs)
+        (lin s_mul_lo (reify atom) unfold follows in tt) in
+    let eta0 : 𝟘 ≤ rat (1 // (2 ^ 1074)) = rat_nonneg _ (unfold computes in tt) in
+    let acc : Accurate best (r, h, c, j) =
+      Ord.abs-≤ ℝ_algebra (tp - best) (rat (8 // (2 ^ 52)) * best + rat (1 // (2 ^ 1074)))
+        (lin (tp_le & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt)
+        (lin (lo_bound & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt) in
+    (best, is_orig, acc)
+
+-- ---- Phase 1 (Valid) from Nearby when d ≠ 0
+
+q_zero_right : (x y : ℚ) → Q.◌<◌ Q.𝟘 x → Q.◌*◌ x y ≡ Q.𝟘 → y ≡ Q.𝟘
+q_zero_right x y hx eq =
+    let xnz : ¬ (x ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hx) in
+    QR.lin (QR.multiple (Q.inv x) eq & QR.multiple y (q_mul_inv x xnz))
+      (reify atom) unfold follows in tt
+
+pub valid_of_nearby : (d v a j r h c : Float) → Inputs d v a j → F.eq d zero ≡ false
+    → Nearby d v a j (r, h, c) → Valid d v a j (r, h, c, j)
+valid_of_nearby d v a j r h c dom nz near =
+    let dd = distance-input d dom.0 in
+    let vd = limit-input v dom.1 in
+    let ad = limit-input a dom.2 in
+    let jd = limit-input j dom.3 in
+    let (fr, fh, fc) = near.0 in
+    let (v', a', j', opt', nv, na, nj) = near.1 in
+    let vr = val r in
+    let vh = val h in
+    let vc = val c in
+    let vj = val j in
+    let va = val a in
+    let vv = val v in
+    let vd_q = val d in
+    let hr = opt'.1 in
+    let hh = opt'.2 in
+    let hc = opt'.3 in
+    let s2 = Q.◌*◌ sigma sigma in
+    let s3 = Q.◌*◌ s2 sigma in
+    let ha' : Q.◌<◌ Q.𝟘 a' = QR.lin (ad.1 & na.0) (reify atom) unfold follows in tt in
+    let hj' : Q.◌<◌ Q.𝟘 j' = QR.lin (jd.1 & nj.0) (reify atom) unfold follows in tt in
+    let hv' : Q.◌<◌ Q.𝟘 v' = opt'.0 in
+    let peak_a : Q.◌≤◌ (Q.◌*◌ vj vr) (Q.◌*◌ (1000000000001 // 1000000000000) va) =
+      QR.lin (hr ✕ nj.0 & opt'.4 & na.1 & ad.0.1) (reify atom) unfold follows in tt in
+    let rh0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ vr vh) = QR.lin (hr & hh) (reify atom) unfold follows in tt in
+    let vel0 : Q.◌≤◌ Q.𝟘 (Velocity vr vh vj) =
+      QR.lin (jd.0.1 ✕ hr ✕ rh0) (reify atom) unfold follows in tt in
+    let peak_v : Q.◌≤◌ (Velocity vr vh vj) (Q.◌*◌ (1000000000001 // 1000000000000) vv) =
+      QR.lin (hr ✕ rh0 ✕ nj.0 & opt'.6 & nv.1 & vd.0.1) (reify atom) unfold follows in tt in
+    -- Bound 4r + 2h + c ≤ 10^13 purely over ℚ
+    let ah_le_v : Q.◌≤◌ (Q.◌*◌ a' vh) v' =
+      elim (q_le_or_pos vh) [
+        | inr hpos ↦
+            let a_eq : Q.◌-◌ a' (Q.◌*◌ j' vr) ≡ Q.𝟘 =
+              q_zero_right vh (Q.◌-◌ a' (Q.◌*◌ j' vr)) hpos opt'.5 in
+            QR.lin (QR.multiple (Q.◌+◌ vr vh) a_eq & opt'.6 & ha' ✕ hr)
+              (reify atom) unfold follows in tt
+        | inl h_le0 ↦ QR.lin (ha' ✕ h_le0 & hv') (reify atom) unfold follows in tt
+      ] in
+    let vc_le_d : Q.◌≤◌ (Q.◌*◌ v' vc) vd_q =
+      elim (q_le_or_pos vc) [
+        | inr cpos ↦
+            let v_eq : Q.◌-◌ v' (Q.◌*◌ (Q.◌*◌ j' vr) (Q.◌+◌ vr vh)) ≡ Q.𝟘 =
+              q_zero_right vc _ cpos opt'.7 in
+            let span0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌*◌ (nat 2) vr) vh) =
+              QR.lin (hr & hh) (reify atom) unfold follows in tt in
+            QR.lin (QR.multiple (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) vr) vh) vc) v_eq
+                    & opt'.8 & hv' ✕ span0)
+              (reify atom) unfold follows in tt
+        | inl c_le0 ↦ QR.lin (hv' ✕ c_le0 & dd.1) (reify atom) unfold follows in tt
+      ] in
+    let r_bound : Q.◌≤◌ vr (nat 1500000000000) =
+      QR.lin (hr ✕ jd.1 & hr ✕ nj.0 & opt'.4 & na.1 & ad.0.2) (reify atom) unfold follows in tt in
+    let h_bound : Q.◌≤◌ vh (nat 1500000000000) =
+      QR.lin (hh ✕ ad.1 & hh ✕ na.0 & ah_le_v & nv.1 & vd.0.2) (reify atom) unfold follows in tt in
+    let c_bound : Q.◌≤◌ vc (nat 10000000000) =
+      QR.lin (hc ✕ vd.1 & hc ✕ nv.0 & vc_le_d & dd.2) (reify atom) unfold follows in tt in
+    let dur_bound : Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) vr) (Q.◌*◌ (nat 2) vh)) vc) (nat 10000000000000) =
+      QR.lin (r_bound & h_bound & c_bound) (reify atom) unfold follows in tt in
+    -- Distance error < 10^-8: Distance r h c j = (j / j') * D
+    let dist_q = Distance vr vh vc vj in
+    let dist_rel : Q.◌*◌ j' dist_q ≡ Q.◌*◌ vj vd_q =
+      QR.lin (QR.multiple vj opt'.8) (reify atom) unfold follows in tt in
+    let j'_nz : ¬ (j' ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hj') in
+    let ij' = Q.inv j' in
+    let ij'_pos : Q.◌<◌ Q.𝟘 ij' = q_inv_pos j' hj' in
+    let j'_inv : Q.◌*◌ j' ij' ≡ Q.𝟙 = q_mul_inv j' j'_nz in
+    let dist_hi : Q.◌≤◌ dist_q (Q.◌*◌ s3 vd_q) =
+      QR.lin (ij'_pos ✕ (dd.1 ✕ nj.0 & dist_rel) & QR.multiple dist_q j'_inv & QR.multiple (Q.◌*◌ s3 vd_q) j'_inv)
+        (reify atom) unfold follows in tt in
+    let dist_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ (nat 2) s3) vd_q) dist_q =
+      let d_le : Q.◌≤◌ vd_q (Q.◌*◌ s3 dist_q) =
+        QR.lin (ij'_pos ✕ (dd.1 ✕ nj.1 & dist_rel) & QR.multiple vd_q j'_inv & QR.multiple (Q.◌*◌ s3 dist_q) j'_inv)
+          (reify atom) unfold follows in tt in
+      QR.lin (d_le & dd.1) (reify atom) unfold follows in tt in
+    let diff_hi : Q.◌≤◌ (Q.◌-◌ dist_q vd_q) (1 // (10 ^ 9)) =
+      QR.lin (dist_hi & dd.2) (reify atom) unfold follows in tt in
+    let diff_lo : Q.◌≤◌ (Q.neg (Q.◌-◌ dist_q vd_q)) (1 // (10 ^ 9)) =
+      QR.lin (dist_lo & dd.2) (reify atom) unfold follows in tt in
+    let dist_err : Q.◌<◌ (Q.abs (Q.◌-◌ dist_q vd_q)) (1 // 100000000) =
+      λ bad. QR.lin (Ord.abs-≤ ℚ_algebra (Q.◌-◌ dist_q vd_q) (1 // (10 ^ 9)) diff_hi diff_lo & bad)
+        (reify atom) unfold follows in tt in
+    ((fr, fh, fc, jd.0.0),
+     (jd.0.1, Ord.≤_refl ℚ_algebra vj, peak_a, vel0, peak_v),
+     (hr, hh, hc, dur_bound),
+     λ dz. absurd (positive-case d dd.0 nz dz),
+     dist_err)
