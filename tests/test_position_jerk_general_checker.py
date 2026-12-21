@@ -33,7 +33,8 @@ class GeneralChecker(unittest.TestCase):
     def test_nonminimum_and_nonstationary_loops(self):
         self.verify("0 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0", "stationary")
         self.verify("2 0 0 0 0 2 1 1", "ok 1 0.5 0.5 0 0 7", "optimality")
-        self.verify("2 0 0 0 0 2 1 1", "bridge 4398046511104", "optimality")
+        self.verify("2 0 0 0 0 2 1 1", "fallback 4398046511104", "optimality")
+        self.verify("2 0 0 0 0 2 1 1", "bridge 4398046511104", "invalid result status")
 
     def test_short_cruise_can_pass_position_but_miss_time_bound(self):
         self.verify("2 0 0 0 0 2 1 1", "ok 1 1 1 0 0 4e-15", "optimality")

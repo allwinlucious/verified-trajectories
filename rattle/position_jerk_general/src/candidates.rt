@@ -20,9 +20,9 @@ fn ramp(gap: Pair, a: Pair) -> (Pair, Pair) {
 }
 
 pub fn enumerate(mut d: f64, mut u: f64, mut b: f64, mut w: f64, mut f: f64,
-                 v: f64, a: f64, j: f64) -> Contact {
+                 v: f64, a: f64, j: f64) -> Vec<Contact> {
     if d == 0.0 && b == f && u == w {
-        return Contact { sign: 1.0, p: b, z: -f, h: 0.0, k: 0.0, c: 0.0 };
+        return vec![Contact { sign: 1.0, p: b, z: -f, h: 0.0, k: 0.0, c: 0.0 }];
     }
     // Scale time and acceleration together before squaring tiny velocity gaps.
     // Stop far below even the smallest caps, including at J = 10^6.
@@ -35,8 +35,10 @@ pub fn enumerate(mut d: f64, mut u: f64, mut b: f64, mut w: f64, mut f: f64,
         f *= 2.0;
         unit *= 0.5;
     }
-    let mut best = Contact { sign: 1.0, p: b, z: -f, h: 0.0, k: 0.0, c: 0.0 };
+    let mut offers = Vec::new();
+    let mut best = None;
     let mut shortest = f64::INFINITY;
+    let slack = a / 17592186044416.0; // A · 2⁻⁴⁴
     let zero = num(0.0);
     let one = num(1.0);
     let two = num(2.0);
@@ -54,11 +56,25 @@ pub fn enumerate(mut d: f64, mut u: f64, mut b: f64, mut w: f64, mut f: f64,
         let target = num(sign*d)*j*j + (l*b-r*f) + (b*b*b-f*f*f)/num(6.0);
         let mut offer = |p: Pair, z: Pair, h: Pair, k: Pair, c: Pair| {
             let time = (two*(p+z)+h+k+c+(f-b)).0;
-            if time < 0.0 || time >= shortest || p.0 < b.0 || z.0 < -f.0 || p.0 + z.0 < 0.0
-                || p.0 > a.0 || z.0 > a.0 || h.0 < 0.0 || k.0 < 0.0 || c.0 < 0.0 { return; }
-            if p.0 >= 0.0 && z.0 >= 0.0 && (l+p*(p+h)).0 > v.0 { return; }
-            shortest = time;
-            best = Contact { sign, p: p.0, z: z.0, h: h.0, k: k.0, c: c.0 };
+            if !time.is_finite() { return; }
+            // Preserve the original first choice before relaxing switch boundaries.
+            let preferred = time >= 0.0 && time < shortest && p.0 >= b.0 && z.0 >= -f.0 && p.0 + z.0 >= 0.0
+                && p.0 <= a.0 && z.0 <= a.0 && h.0 >= 0.0 && k.0 >= 0.0 && c.0 >= 0.0
+                && (p.0 < 0.0 || z.0 < 0.0 || (l+p*(p+h)).0 <= v.0);
+            let mut x = p.0.clamp(b.0, a.0);
+            let mut y = z.0.clamp(-f.0, a.0);
+            if h.0 > 0.0 || c.0 > 0.0 { x = x.max(0.0); }
+            if k.0 > 0.0 || c.0 > 0.0 { y = y.max(0.0); }
+            y = y.max(-x);
+            if (x-p.0).abs() > slack || (y-z.0).abs() > slack
+                || h.0 < -slack || k.0 < -slack || c.0 < -slack { return; }
+            let (h,k,c) = (h.0.max(0.0), k.0.max(0.0), c.0.max(0.0));
+            let duration = (x-b.0) + (x+y) + (y+f.0) + h+k+c;
+            if preferred {
+                shortest = time;
+                best = Some(offers.len());
+            }
+            offers.push((duration, Contact { sign, p: x*unit, z: y*unit, h: h*unit, k: k*unit, c: c*unit }));
         };
         if delta.0 == 0.0 && b.0 != f.0 && target.0 == 0.0 { offer(b, zero-b, zero, zero, zero); }
         if delta.0 == 0.0 {
@@ -96,6 +112,11 @@ pub fn enumerate(mut d: f64, mut u: f64, mut b: f64, mut w: f64, mut f: f64,
         let c = (target - ((v+l)*(two*p+h) + (v+r)*(two*z+k))/two)/v;
         offer(p,z,h,k,c);
     }
-    Contact { sign: best.sign, p: best.p*unit, z: best.z*unit,
-              h: best.h*unit, k: best.k*unit, c: best.c*unit }
+    if let Some(i) = best {
+        offers[i].0 = -1.0;
+    } else {
+        offers.push((-1.0, Contact { sign: 1.0, p: b*unit, z: -f*unit, h: 0.0, k: 0.0, c: 0.0 }));
+    }
+    offers.sort_by(|x,y| x.0.total_cmp(&y.0));
+    offers.into_iter().map(|(_,q)| q).collect()
 }

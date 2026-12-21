@@ -293,7 +293,7 @@ def position_state_result(case, fields):
 
 def general_phases(case, status, fields):
     d, u, b, w, f, v, a, j = case
-    if status == "bridge":
+    if status == "fallback":
         require(fields == (2**42,), "incorrect spline width")
         half = Q(fields[0])
         left, right = abs(b)/j, abs(f)/j
@@ -312,9 +312,7 @@ def general_phases(case, status, fields):
             [(p-sign*b, 1), (h, 0), *middle, (k, 0), (z+sign*f, 1)]]
 
 
-def position_jerk_general_result(case, status, fields):
-    from pjgeneral_bounds import bounds
-
+def general_replay(case, status, fields):
     d, u, b, w, f, v, a, j = case
     speed = v * (1 + Q(1, 2**40))
     x, vel, acc, time = Q(0), u, b, Q(0)
@@ -332,6 +330,14 @@ def position_jerk_general_result(case, status, fields):
     require(d or u != w or b != f or time == 0, "invalid stationary profile")
     require(acc == f and abs(vel-w)*2**40 <= v and abs(x-d)*2**40 <= 1 + v*time,
             "profile misses its target")
+    return time
+
+
+def position_jerk_general_result(case, status, fields):
+    from pjgeneral_bounds import bounds
+
+    time = general_replay(case, status, fields)
+    j = case[-1]
     lo, hi = bounds(case)
     require(time-lo <= lo/2**50 + 7*ETA/j and hi-time <= hi/2**50 + 7*ETA/j,
             "duration outside the float optimality bound")

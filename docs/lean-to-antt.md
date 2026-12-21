@@ -530,7 +530,7 @@ Rounded x y =
 abbrev pub Duration : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
 Duration b f p z h k c = p + p + z + z + h + k + c + f - b
 
--- The rounding step is conditional on isolation of the least contact.
+-- Error propagation for any reference sum. No search or minimality premise.
 abbrev pub Timing : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
 Timing b f j p z h k c best =
     (P Z H K C : ℝ) → Duration b f P Z H K C ≡ j * best
@@ -544,12 +544,14 @@ errors with exact dyadic arithmetic. The unconditional time proof covers
 identical states. In that case the interval is a point, so both primitive
 comparisons hold by equality. Zero is a lower bound for every competitor.
 
-For moving states, `ContactTime` takes `IsLeast` as a hypothesis.
-Given a contact at that time with the size and rounding bounds above,
-AnTT sums the five errors with multiplicities 2, 2, 1, 1 and 1. Proving
-that the numerical search always supplies such a contact remains open.
+Phase 2 remains open for moving states. Acceptance proves `Safe` and
+gives no guarantee on time. The former `ContactTime` proof used neither
+acceptance nor `IsLeast`. The standalone
+[`error_sum_bound`](../rattle/position_jerk_general/proofs/Optimality.antt)
+adds five assumed errors with multiplicities 2, 2, 1, 1 and 1 under the
+size bound above. Only the identical-state branch proves optimality.
 
-[rattle/position_jerk_general/specs/Lib.antt:131-143](../rattle/position_jerk_general/specs/Lib.antt#L131-L143)
+[rattle/position_jerk_general/specs/Lib.antt:130-134](../rattle/position_jerk_general/specs/Lib.antt#L130-L134)
 
 ```antt
 abbrev pub Zero : ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
@@ -557,17 +559,9 @@ Zero u b v a j =
     Motion.IsLeast 𝟘 (rat (value u)) (rat (value b)) (rat (value u)) (rat (value b))
         (rat (value v)) (rat (value a)) (rat (value j)) 𝟘
     × Motion.Accurate (rat (value j)) 𝟘 𝟘
-
-abbrev pub F : ℕ → ℝ
-F x = rat (value x)
-
-abbrev pub ContactTime : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
-ContactTime d u b w f v a j p z h k c =
-    (best : ℝ) → Motion.IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) best
-    → Motion.Timing (F b) (F f) (F j) (F p) (F z) (F h) (F k) (F c) best
 ```
 
-[rattle/position_jerk_general/src/motion.rt:99-118](../rattle/position_jerk_general/src/motion.rt#L99-L118)
+[rattle/position_jerk_general/src/motion.rt:99-117](../rattle/position_jerk_general/src/motion.rt#L99-L117)
 
 ```rust
 #[total]
@@ -578,7 +572,6 @@ pub fn solve<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j:
     ensures phase_one {
         specs.Safe d u b w f v a j p z h k c result
     }
-    ensures optimal { result ≡ true → specs.ContactTime d u b w f v a j p z h k c }
 {
     contact(d, u, b, w, f, v, a, j, p, z, h, k, c)
 }

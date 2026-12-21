@@ -235,7 +235,10 @@ All fields after the kind must decode to finite binary64 numbers.
 Require |D| ≤ 10000 and V,A,J in [1e-6,1e6] (binary64 endpoints),
 the endpoint bounds and both directional conditions above, evaluated
 exactly. Allow subnormals, including differences of a single least unit
-δ = 2⁻¹⁰⁷⁴. Use the actual target acceleration af.
+δ = 2⁻¹⁰⁷⁴. Use the actual target acceleration af. The binary checks
+inputs before testing for identical states. A malformed row or failed
+input check gives `id invalid` and processing continues. AnTT proves
+that a successful check implies `Inputs`, only in that direction.
 
 A contact row is `id ok sign p z h k c`. Multiply D, v0, a0, vf and af
 by sign (±1) and use the reference scaling above. The five binary64
@@ -245,9 +248,20 @@ the falling phase into p, c, z with jerks −1, 0, −1. Undo reflection
 and scaling for physical units. This representation preserves the zero
 acceleration on a long cruise. Time is the exact sum divided by J.
 
-A second profile is a spline, `id bridge H`, with H = 2⁴² seconds.
-It gives a constructive safe path even if numerical contact search loses
-a root. In scaled units remove a0 in |a0| and append the reversed removal
+The search submits its original choice first. If rejected, it tries the
+remaining proposals in duration order, clipping p, z, h, k and c to
+their switch bounds for violations up to A·2⁻⁴⁴. Every retry goes
+through the same exact dyadic checks.
+
+`id fallback H` means **no practical contact found**. H = 2⁴² seconds
+is the half-width of a spline pulse. A controller should handle this
+status separately. Even the following robot-scale input reaches it.
+
+```text
+track_edge_25044 pjgeneral -0.0028628417546078914 -2.8629935258528825 0 -2.8625382121179093 0.9106274699460213 2.8629935258528825 1.3466589754458342 910.6274699460213
+```
+
+In scaled units remove a0 in |a0| and append the reversed removal
 of af in |af|. Let u,w be the inner velocities, S = H J, and R the
 remaining displacement. Join u to m and m to w by symmetric triangular
 acceleration pulses of half-width S, separated by a cruise of length 6S.
@@ -262,8 +276,15 @@ where defined, |acceleration| ≤ A and |velocity| ≤ (1+2⁻⁴⁰)V.
 All durations must be nonnegative. Final acceleration is exact, velocity
 error at most 2⁻⁴⁰ V and position error at most
 2⁻⁴⁰ (1 + V T) in the original units. The time-dependent term allows
-for cancellation on long excursions. The spline reaches the target exactly
-but can take over 10¹³ seconds. It supplies no accuracy guarantee on time.
+for cancellation on long excursions. The spline takes at least 10H,
+about 1.4 million years.
+
+AnTT proves the algebraic `Safe` contract. For contacts it checks
+switch and peak inequalities and the integrated end state. For the
+spline it proves only the `Bridge` inequalities. The
+[NOTES](../rattle/position_jerk_general/NOTES.md#proof-boundary)
+argue the limits at every instant and construct the spline motion,
+including its exact end state. These steps are outside the machine proof.
 
 ### Phase 2 target
 
@@ -271,19 +292,26 @@ The comparison time is the attained minimum of
 `PositionJerkGeneral1D.closed_isLeast`. The test threshold for contact
 rows is |T − T*| ≤ ε T* + η with ε = 2⁻⁵⁰ and η = 7δ/J for underflow
 in scaled time. Require zero for identical states. The threshold is a
-numerical target. A uniform rounding theorem would also need to control
-cancellation when subtracting nearly equal acceleration switches, and
-exclude the spline branch.
+numerical target. **Phase 2 is open for moving states.** Only identical
+states have an optimality proof in the binary. Acceptance gives no time
+guarantee. The former solver clause used neither its acceptance premise
+nor `IsLeast`.
 
-AnTT proves this rounding bound conditionally. Suppose an ideal contact
+The standalone AnTT lemma `error_sum_bound` adds errors. Suppose an ideal contact
 at T* has parameters P, Z, H, K, C. Require each returned parameter to
 differ by at most 2⁻⁵² times the magnitude of its ideal value plus δ.
 If 2|P| + 2|Z| + |H| + |K| + |C| ≤ 4 J T*, adding the errors in scaled
 time gives the stated bound. This size condition limits cancellation.
 For example, near a short ramp with nonzero initial acceleration,
 P and a0 can both be much larger than their difference. The condition
-then need not hold. At identical states the binary can use a separate
-zero-time proof.
+then need not hold.
+
+Besides cancellation and the spline, endpoint tolerance is a third
+obstacle. The exact minimum can jump when rounding a target by even
+one bit. A contact within Phase 1 tolerance can finish far too early
+to reach the exact target. For `D v0 a0 vf af V A J` equal to
+`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5`, retrying replaces
+the spline with a 0.02 s contact while T* is about 0.82 s.
 
 The [strict checker](../tests/check_profiles.py) replays each constant
 jerk phase as a rational polynomial and tests interior velocity extrema.
@@ -294,3 +322,23 @@ Inside a derivative box, a bound on the derivative keeps possible
 tangencies in the lower bound. Only roots with proved existence and
 feasibility contribute to the upper bound. An unresolved interval after
 the final refinement fails the check.
+
+### Measurements
+
+The strict suite passed on 20,019 generated rows and 28 edges, with
+zero fallbacks. On 90 review inputs that previously used the spline,
+one still did after retries. Of the 89 contacts, 86 missed the time
+target on the low side. All 90 passed Phase 1 replay.
+
+In the original review's one-tick experiment (constant jerk for 0.1
+to 10 ms), 2,777 of 13,571 `ok` rows with T* > 0 missed the bound.
+640 were reported far below T* (e.g. 0.001 s versus 0.801 s). The
+worst relative excess was 7.3·10⁻¹³. The review did not give a count
+for all low-side misses or a seed.
+
+The [seeded reproduction](../tests/position_jerk_general_optimality.py)
+gave one fallback in 11,565 valid replans after retries, down from 266.
+Of 11,564 contacts, 2,357 missed the bound, 1,535 below (734 below
+half T*) and 822 above. The worst relative excess was 1.57·10⁻¹².
+Tightening endpoint tolerance alone would reject accurate contacts
+before eliminating the short ones. See the [measurements](../rattle/position_jerk_general/NOTES.md#measurements).
