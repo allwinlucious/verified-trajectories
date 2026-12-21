@@ -41,6 +41,7 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 - [One axis](#one-axis) · [Many axes](#many-axes) · [Braking](#braking) · [Blends through a corner](#blends-through-a-corner)
 - [Comparison with Ruckig](#comparison-with-ruckig)
 - [The verified code](#the-verified-code)
+- [From Lean to AnTT](#from-lean-to-antt)
 - [Open problems](#open-problems) · [Try it](#try-it) · [Repository layout](#repository-layout) ·
   [What you have to trust](#what-you-have-to-trust) · [About](#about)
 
@@ -60,6 +61,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries. CI checks the excerpts against their sources. |
 | 2026-12-21 | **All five binaries now prove their optimality: the guaranteed stop joins.** `Brake.optimal_stop` and `exists_stop` are carried into AnTT inside `rattle/brake/`: the stop time is attained by a real motion, no motion within the limits stops sooner, and the returned time is within `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. The binary is byte-identical to before (all 20,148 states unchanged, worst 10.6 ulp). Built by Gemini 4 Neon through OpenCode, then Codex, as quotas ran out; reviewed by Claude Opus. |
 | 2026-12-21 | **The S-curve binary proves its optimality.** `Jerk1D.fastest_isLeast` and `exists_changes_iff` are carried into AnTT inside `rattle/scurve/`: the duration `fastest` returns is the least over every real motion within the acceleration and jerk limits, and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. Halving the bound makes the build fail. Output unchanged on all 40,273 cases, worst 2.14 ulp. Four of five crates now carry their optimality theorem. |
 | 2026-12-21 | **The jerk-limited 7-phase binary proves its optimality.** `PositionJerk1D.fastest_isLeast` is carried into AnTT inside `rattle/position_jerk/`: the duration `fastest` returns is the least over every real motion within the velocity, acceleration and jerk limits (by time-scaling of admissible motions), and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. A stricter bound makes the build fail. Output unchanged on all 20,259 cases, worst 1.90 ulp. |
@@ -303,6 +305,61 @@ AnTT: `fastest`'s duration is the least over every real velocity path within the
 and in floats it is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of that optimum; `with_duration` succeeds at any `t_f` at or above it.
 On all 81,079 cases it meets every guarantee of the spec, within 0.92 ulp of the exact optimum.
 
+## From Lean to AnTT
+
+Lean and AnTT prove the optimality claim independently. A reader compares the statements
+and checks each spec’s argument that the motion models agree. Neither prover checks that translation.
+
+For velocity control, Lean integrates acceleration `u`. AnTT bounds the change in velocity
+`v` on every interval. The two parts of `IsLeast` say a path takes time `best` and every path
+takes at least that long.
+
+[lean/Trajectories/Velocity1D.lean:64-65](lean/Trajectories/Velocity1D.lean#L64-L65)
+
+```lean
+theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
+    IsLeast {T | ∃ u, Reaches v0 vf aMax aMin T u} (tStar v0 vf aMax aMin) :=
+```
+
+[rattle/velocity/specs/Motion.antt:6-15](rattle/velocity/specs/Motion.antt#L6-L15)
+
+```antt
+abbrev pub Reaches : ℝ → ℝ → ℝ → ℝ → ℝ → (ℝ → ℝ) → Type 1
+Reaches v0 vf hi lo t v =
+    (𝟘 ≤ t) × (v 𝟘 ≡ v0) × (v t ≡ vf)
+    × ((s r : ℝ) → 𝟘 ≤ s → s ≤ r → r ≤ t →
+        (lo * (r - s) ≤ v r - v s) × (v r - v s ≤ hi * (r - s)))
+
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast v0 vf hi lo best =
+    ((v : ℝ → ℝ) × Reaches v0 vf hi lo best v)
+    × ((t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t)
+```
+
+[rattle/velocity/specs/Lib.antt:87-94](rattle/velocity/specs/Lib.antt#L87-L94)
+
+```antt
+abbrev pub Accurate : ℚ → Float → Type 0
+Accurate best t = abs (val t - best) ≤ 1 // (2 ^ 51) * best + 1 // (2 ^ 1074)
+
+abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
+Optimal v0 vf hi lo t =
+    let best = t_star v0 vf hi lo in
+    (t ≡ fast_time v0 vf hi lo) × Accurate best t
+    × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
+```
+
+Each crate links to its statements and Rattle contract. The last column bounds the absolute
+error in the returned duration, where `T*` is the minimum over real motions.
+
+| Crate | Lean | AnTT | Float error bound |
+|---|---|---|---|
+| [velocity](docs/lean-to-antt.md#velocity) | `Velocity1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` |
+| [position](docs/lean-to-antt.md#position) | `Position1D.fastest_isLeast`, `Position1D.exists_moves_iff` | `Motion.IsLeast`, `Optimal`, `RealFeasibility` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
+| [scurve](docs/lean-to-antt.md#scurve) | `Jerk1D.fastest_isLeast`, `Jerk1D.exists_changes_iff` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
+| [position_jerk](docs/lean-to-antt.md#position_jerk) | `PositionJerk1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
+| [brake](docs/lean-to-antt.md#brake) | `Brake.optimal_stop`, `Brake.exists_stop` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` |
+
 ## Open problems
 
 - **Blend zone above 120°:** prove the catenary blend optimal. An argument in velocity space alone can reach about
@@ -310,8 +367,6 @@ On all 81,079 cases it meets every guarantee of the spec, within 0.92 ulp of the
 - **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
 - **Tight zones:** find the exact optimum between the proved bounds.
 - **Arbitrary states** (the next phase of the math): from any `(p0, v0, a0)` to any `(pf, vf, af)` under jerk limits.
-- **Rattle:** the binaries for position, jerk limits and braking; prove the float-optimality bound (tested at
-  0.92 ulp); carry the Lean theorems into AnTT; and measure the speed per call against Ruckig.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
@@ -387,8 +442,8 @@ On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`r
   [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
 - For all five verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile
   and the guaranteed stop) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
-  they are time-optimal. What links the two provers is by reading: AnTT models motion by bounded increments rather than
-  Lean's integrals, and each spec argues that the two models agree.
+  they are time-optimal. What links the two provers is by reading: AnTT uses bounded increments or antiderivatives,
+  depending on the crate, and each spec argues that the two models agree.
 
 ## About
 
