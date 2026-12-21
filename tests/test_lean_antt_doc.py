@@ -14,6 +14,7 @@ CASES = {
     "brake": ("Brake", "optimal_stop", "exists_stop"),
     "velocity_state": ("VelocityState1D", "fastest_isLeast"),
     "position_state": ("PositionState1D", "fastest_isLeast"),
+    "position_jerk_general": ("PositionJerkGeneral1D", "closed_isLeast"),
 }
 
 
@@ -44,9 +45,15 @@ class LeanAnTTDoc(unittest.TestCase):
         guide = GUIDE.read_text()
         for crate, (module, *names) in CASES.items():
             with self.subTest(crate=crate):
-                self.assertIn(f"[{crate}](docs/lean-to-antt.md#{crate})", section)
+                # The README table lists crates with a full optimality proof.
+                index = section
+                prefix = ""
+                if crate == "position_jerk_general":
+                    index = (ROOT / "spec/position-jerk-general-1dof.md").read_text()
+                    prefix = "../"
+                self.assertIn(f"[{crate}]({prefix}docs/lean-to-antt.md#{crate})", index)
                 for name in names:
-                    self.assertIn(f"{module}.{name}", section)
+                    self.assertIn(f"{module}.{name}", index)
                 self.assertIn(f"## {crate}\n", guide)
                 part = guide.split(f"## {crate}\n")[1].split("\n## ")[0]
                 self.assertIn(f"lean/Trajectories/{module}.lean:", part)

@@ -224,3 +224,73 @@ the first positive duration allowed by the acceleration integral above.
 Jerk −1 then +1 for two seconds each gives that loop with zero midpoint
 velocity and zero net displacement. The checker accepts only this specific
 exception with those outputs.
+
+## Binary64 solver
+
+See [position_jerk_general](../docs/lean-to-antt.md#position_jerk_general)
+for the correspondence between the Lean statement and the AnTT contracts.
+
+Read `id pjgeneral D v0 a0 vf af V A J` with origin translated to p0.
+All fields after the kind must decode to finite binary64 numbers.
+Require |D| ≤ 10000 and V,A,J in [1e-6,1e6] (binary64 endpoints),
+the endpoint bounds and both directional conditions above, evaluated
+exactly. Allow subnormals, including differences of a single least unit
+δ = 2⁻¹⁰⁷⁴. Use the actual target acceleration af.
+
+A contact row is `id ok sign p z h k c`. Multiply D, v0, a0, vf and af
+by sign (±1) and use the reference scaling above. The five binary64
+parameters specify switches, holds and cruise. Use exact differences
+for durations. With c = 0 use the five phases above. Otherwise split
+the falling phase into p, c, z with jerks −1, 0, −1. Undo reflection
+and scaling for physical units. This representation preserves the zero
+acceleration on a long cruise. Time is the exact sum divided by J.
+
+A second profile is a spline, `id bridge H`, with H = 2⁴² seconds.
+It gives a constructive safe path even if numerical contact search loses
+a root. In scaled units remove a0 in |a0| and append the reversed removal
+of af in |af|. Let u,w be the inner velocities, S = H J, and R the
+remaining displacement. Join u to m and m to w by symmetric triangular
+acceleration pulses of half-width S, separated by a cruise of length 6S.
+A pulse from u to m uses scaled jerks ±(m−u)/S², in that order.
+The interpolation rule is m = (R − S(u+w))/(8S). Interpret the spline
+coefficients as exact ratios, with no intermediate rounding.
+
+### Phase 1
+
+Require a total solver on these inputs. At every instant require |jerk| ≤ J
+where defined, |acceleration| ≤ A and |velocity| ≤ (1+2⁻⁴⁰)V.
+All durations must be nonnegative. Final acceleration is exact, velocity
+error at most 2⁻⁴⁰ V and position error at most
+2⁻⁴⁰ (1 + V T) in the original units. The time-dependent term allows
+for cancellation on long excursions. The spline reaches the target exactly
+but can take over 10¹³ seconds. It supplies no accuracy guarantee on time.
+
+### Phase 2 target
+
+The comparison time is the attained minimum of
+`PositionJerkGeneral1D.closed_isLeast`. The test threshold for contact
+rows is |T − T*| ≤ ε T* + η with ε = 2⁻⁵⁰ and η = 7δ/J for underflow
+in scaled time. Require zero for identical states. The threshold is a
+numerical target. A uniform rounding theorem would also need to control
+cancellation when subtracting nearly equal acceleration switches, and
+exclude the spline branch.
+
+AnTT proves this rounding bound conditionally. Suppose an ideal contact
+at T* has parameters P, Z, H, K, C. Require each returned parameter to
+differ by at most 2⁻⁵² times the magnitude of its ideal value plus δ.
+If 2|P| + 2|Z| + |H| + |K| + |C| ≤ 4 J T*, adding the errors in scaled
+time gives the stated bound. This size condition limits cancellation.
+For example, near a short ramp with nonzero initial acceleration,
+P and a0 can both be much larger than their difference. The condition
+then need not hold. At identical states the binary can use a separate
+zero-time proof.
+
+The [strict checker](../tests/check_profiles.py) replays each constant
+jerk phase as a rational polynomial and tests interior velocity extrema.
+It checks the time target on every row, including a spline. Its
+[root enclosures](../tests/pjgeneral_bounds.py) use integer signs on a
+dyadic grid. Between derivative boxes a sign change brackets a root.
+Inside a derivative box, a bound on the derivative keeps possible
+tangencies in the lower bound. Only roots with proved existence and
+feasibility contribute to the upper bound. An unresolved interval after
+the final refinement fails the check.

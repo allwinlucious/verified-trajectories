@@ -18,9 +18,9 @@ EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 KINDS = {"position": "position", "scurve": "jerk",
          "position_jerk": "position", "brake": "brake", "velocity_state": "vstate",
-         "position_state": "pstate"}
+         "position_state": "pstate", "position_jerk_general": "pjgeneral"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6,
-          "position_state": 6}
+          "position_state": 6, "position_jerk_general": 6}
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -51,9 +51,18 @@ def read_cases(path, program):
     for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
         try:
             require(case_id not in cases, "duplicate case ID")
-            width = 7 if program == "velocity_state" else 6
+            width = {"velocity_state": 7, "position_jerk_general": 9}.get(program, 6)
             require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
             values = tuple(map(Q, numbers(tokens[1:])))
+            if program == "position_jerk_general":
+                d, u, b, w, f, v, a, j = values
+                require(all(L_LO <= x <= L_HI for x in (v, a, j)), "input limit out of range")
+                require(abs(d) <= 10000 and max(abs(u), abs(w)) <= v and max(abs(b), abs(f)) <= a,
+                        "input state out of range")
+                require(max(abs(u + b*abs(b)/(2*j)), abs(w - f*abs(f)/(2*j))) <= v,
+                        "insufficient velocity headroom")
+                cases[case_id] = values
+                continue
             if program == "velocity_state":
                 v0, a0, vf, af, limit, jerk = values
                 require(max(abs(v0), abs(vf)) <= 2000, "input velocity out of range")
@@ -282,6 +291,52 @@ def position_state_result(case, fields):
     check_optimal(t, lambda probe: compare_position_state_time(probe, *case), 3*ETA, Q(1, 2**52))
 
 
+def general_phases(case, status, fields):
+    d, u, b, w, f, v, a, j = case
+    if status == "bridge":
+        require(fields == (2**42,), "incorrect spline width")
+        half = Q(fields[0])
+        left, right = abs(b)/j, abs(f)/j
+        x, y = u + b*left/2, w - f*right/2
+        rest = d - (u + b*left/3)*left - (w - f*right/3)*right
+        mid = (rest/half - x - y)/8
+        up, down = (mid-x)/half**2, (y-mid)/half**2
+        return [(left, -cmp(b, 0)*j), (half, up), (half, -up), (6*half, 0),
+                (half, down), (half, -down), (right, cmp(f, 0)*j)]
+    require(status == "ok", "invalid result status")
+    require(len(fields) == WIDTHS["position_jerk_general"], "incorrect output width")
+    sign, p, z, h, k, c = map(Q, fields)
+    require(abs(sign) == 1, "invalid jerk sign")
+    middle = [(p, -1), (c, 0), (z, -1)] if c else [(p+z, -1)]
+    return [(t/j, sign*j*s) for t, s in
+            [(p-sign*b, 1), (h, 0), *middle, (k, 0), (z+sign*f, 1)]]
+
+
+def position_jerk_general_result(case, status, fields):
+    from pjgeneral_bounds import bounds
+
+    d, u, b, w, f, v, a, j = case
+    speed = v * (1 + Q(1, 2**40))
+    x, vel, acc, time = Q(0), u, b, Q(0)
+    for t, slope in general_phases(case, status, fields):
+        require(t >= 0, "negative phase duration")
+        require(abs(slope) <= j, "jerk over limit")
+        if slope and 0 < -acc/slope < t:
+            require(abs(vel - acc**2/(2*slope)) <= speed, "velocity over limit inside phase")
+        x += t*(vel + t*(acc/2 + t*slope/6))
+        vel += t*(acc + t*slope/2)
+        acc += slope*t
+        time += t
+        require(abs(acc) <= a, "acceleration over limit")
+        require(abs(vel) <= speed, "velocity over limit")
+    require(d or u != w or b != f or time == 0, "invalid stationary profile")
+    require(acc == f and abs(vel-w)*2**40 <= v and abs(x-d)*2**40 <= 1 + v*time,
+            "profile misses its target")
+    lo, hi = bounds(case)
+    require(time-lo <= lo/2**50 + 7*ETA/j and hi-time <= hi/2**50 + 7*ETA/j,
+            "duration outside the float optimality bound")
+
+
 def check(program, cases_path, results_path):
     cases = read_cases(cases_path, program)
     seen = set()
@@ -290,6 +345,10 @@ def check(program, cases_path, results_path):
             require(case_id in cases, "unexpected result ID")
             require(case_id not in seen, "duplicate result ID")
             seen.add(case_id)
+            if program == "position_jerk_general":
+                require(tokens, "missing status")
+                position_jerk_general_result(cases[case_id], tokens[0], numbers(tokens[1:]))
+                continue
             require(len(tokens) == 1 + WIDTHS[program], "incorrect output width")
             status = tokens[0]
             fields = numbers(tokens[1:])

@@ -1,0 +1,101 @@
+#![dialect(Rust)]
+
+use crate::roots::{Pair, num, roots};
+
+#[derive(Clone, Copy)]
+pub struct Contact {
+    pub sign: f64,
+    pub p: f64,
+    pub z: f64,
+    pub h: f64,
+    pub k: f64,
+    pub c: f64,
+}
+
+fn ramp(gap: Pair, a: Pair) -> (Pair, Pair) {
+    if gap.0 > (a*a).0 { return (a, (gap-a*a)/a); }
+    let r = num(gap.0.sqrt());
+    if r.0 == 0.0 { return (r, num(0.0)); }
+    (r + (gap-r*r)/(r+r), num(0.0))
+}
+
+pub fn enumerate(mut d: f64, mut u: f64, mut b: f64, mut w: f64, mut f: f64,
+                 v: f64, a: f64, j: f64) -> Contact {
+    if d == 0.0 && b == f && u == w {
+        return Contact { sign: 1.0, p: b, z: -f, h: 0.0, k: 0.0, c: 0.0 };
+    }
+    // Scale time and acceleration together before squaring tiny velocity gaps.
+    // Stop far below even the smallest caps, including at J = 10^6.
+    let mut unit = 1.0;
+    while d.abs() < 1e-48 && u.abs().max(w.abs()) < 1e-30 && b.abs().max(f.abs()) < 1e-12 {
+        d *= 8.0;
+        u *= 4.0;
+        w *= 4.0;
+        b *= 2.0;
+        f *= 2.0;
+        unit *= 0.5;
+    }
+    let mut best = Contact { sign: 1.0, p: b, z: -f, h: 0.0, k: 0.0, c: 0.0 };
+    let mut shortest = f64::INFINITY;
+    let zero = num(0.0);
+    let one = num(1.0);
+    let two = num(2.0);
+    let four = num(4.0);
+    let a = num(a);
+    let aa = a*a;
+    let j = num(j);
+    let v = num(v)*j;
+    for sign in [1.0, -1.0] {
+        let b = num(sign*b);
+        let f = num(sign*f);
+        let l = num(sign*u)*j - b*b/two;
+        let r = num(sign*w)*j - f*f/two;
+        let delta = r-l;
+        let target = num(sign*d)*j*j + (l*b-r*f) + (b*b*b-f*f*f)/num(6.0);
+        let mut offer = |p: Pair, z: Pair, h: Pair, k: Pair, c: Pair| {
+            let time = (two*(p+z)+h+k+c+(f-b)).0;
+            if time < 0.0 || time >= shortest || p.0 < b.0 || z.0 < -f.0 || p.0 + z.0 < 0.0
+                || p.0 > a.0 || z.0 > a.0 || h.0 < 0.0 || k.0 < 0.0 || c.0 < 0.0 { return; }
+            if p.0 >= 0.0 && z.0 >= 0.0 && (l+p*(p+h)).0 > v.0 { return; }
+            shortest = time;
+            best = Contact { sign, p: p.0, z: z.0, h: h.0, k: k.0, c: c.0 };
+        };
+        if delta.0 == 0.0 && b.0 != f.0 && target.0 == 0.0 { offer(b, zero-b, zero, zero, zero); }
+        if delta.0 == 0.0 {
+            // Deflate x=0 and solve for 2^200 p to keep subnormal D in range.
+            let up = num(f64::from_bits(0x4c70_0000_0000_0000));
+            let cube = up*up*up;
+            let rhs = if b.0 == f.0 { num(sign*d)*cube*j*j } else { target*cube };
+            for y in roots(&[one, zero, two*l*up*up, zero-rhs/two], 0.0, (a*up).0) {
+                if y.0 > 0.0 { offer(y/up, y/up, zero, zero, zero); }
+            }
+        } else {
+            let poly = [one, zero, four*(l+r), zero-four*target, zero-delta*delta];
+            for x in roots(&poly, 0.0, 2.0*a.0) {
+                if x.0 > 0.0 {
+                    offer((x+delta/x)/two, (x-delta/x)/two, zero, zero, zero);
+                }
+            }
+        }
+        for swap in [false, true] {
+            let (left, right) = if swap { (r,l) } else { (l,r) };
+            let q = aa+(right-left);
+            let poly = [one, two*a, q+l+r, four*a*right, (l+r)*q-two*a*target];
+            for y in roots(&poly, -a.0, a.0) {
+                let hold = (right-left+y*y-aa)/a;
+                if swap { offer(y, a, zero, hold, zero); }
+                else { offer(a, y, hold, zero, zero); }
+            }
+        }
+        let constant = aa*(l+r)-l*l-r*r-two*a*target;
+        for m in roots(&[two, two*aa, constant], -v.0, v.0) {
+            offer(a, a, (m-l-aa)/a, (m-r-aa)/a, zero);
+        }
+        let (p,h) = ramp(v-l, a);
+        let (z,k) = ramp(v-r, a);
+        let c = (target - ((v+l)*(two*p+h) + (v+r)*(two*z+k))/two)/v;
+        offer(p,z,h,k,c);
+    }
+    Contact { sign: best.sign, p: best.p*unit, z: best.z*unit,
+              h: best.h*unit, k: best.k*unit, c: best.c*unit }
+}

@@ -491,3 +491,106 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64) -> (u64, u64, 
         specs.Safe d v0 vf a j result × specs.Fastest d v0 vf a j result
     }
 ```
+
+## position_jerk_general
+
+Lean minimizes over all admissible accelerations. Its closed time is the
+minimum of the finite set of signed envelope contacts.
+
+[lean/Trajectories/PositionJerkGeneral1D.lean:530-533](../lean/Trajectories/PositionJerkGeneral1D.lean#L530-L533)
+
+```lean
+theorem closed_isLeast :
+    IsLeast {T | ∃ a, Motion D v0 a0 vf af V A J T a} (tClosed D v0 a0 vf af V A J) := by
+  rw [← tStar_eq_tClosed hv ha hj h0 ha0 hf haf hs he]
+  exact fastest_isLeast hv ha hj h0 ha0 hf haf hs he
+```
+
+AnTT uses two successive primitives, from acceleration to velocity and
+from velocity to position. Each satisfies affine integral comparison
+on every subinterval, including with negative weights. The endpoint
+constraints include the initial and final accelerations.
+
+[rattle/position_jerk_general/specs/Motion.antt:23-45](../rattle/position_jerk_general/specs/Motion.antt#L23-L45)
+
+```antt
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d u b w f v a j best =
+    Motion d u b w f v a j best
+    × ((t : ℝ) → Motion d u b w f v a j t → best ≤ t)
+
+abbrev pub Accurate : ℝ → ℝ → ℝ → Type 0
+Accurate j best t = abs (t - j * best) ≤ rat (1 // (2 ^ 50)) * j * best + rat (7 // (2 ^ 1074))
+
+abbrev pub Rounded : ℝ → ℝ → Type 0
+Rounded x y =
+    let e = rat (1 // (2 ^ 52)) * abs x + rat (1 // (2 ^ 1074)) in
+    (x - e ≤ y) × (y ≤ x + e)
+
+abbrev pub Duration : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+Duration b f p z h k c = p + p + z + z + h + k + c + f - b
+
+-- The rounding step is conditional on isolation of the least contact.
+abbrev pub Timing : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Timing b f j p z h k c best =
+    (P Z H K C : ℝ) → Duration b f P Z H K C ≡ j * best
+    → Duration 𝟘 𝟘 (abs P) (abs Z) (abs H) (abs K) (abs C) ≤ rat (4 // 1) * j * best
+    → Rounded P p → Rounded Z z → Rounded H h → Rounded K k → Rounded C c
+    → Accurate j best (Duration b f p z h k c)
+```
+
+The safety proof checks the switch geometry and the integrated endpoint
+errors with exact dyadic arithmetic. The unconditional time proof covers
+identical states. In that case the interval is a point, so both primitive
+comparisons hold by equality. Zero is a lower bound for every competitor.
+
+For moving states, `ContactTime` takes `IsLeast` as a hypothesis.
+Given a contact at that time with the size and rounding bounds above,
+AnTT sums the five errors with multiplicities 2, 2, 1, 1 and 1. Proving
+that the numerical search always supplies such a contact remains open.
+
+[rattle/position_jerk_general/specs/Lib.antt:131-143](../rattle/position_jerk_general/specs/Lib.antt#L131-L143)
+
+```antt
+abbrev pub Zero : ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Zero u b v a j =
+    Motion.IsLeast 𝟘 (rat (value u)) (rat (value b)) (rat (value u)) (rat (value b))
+        (rat (value v)) (rat (value a)) (rat (value j)) 𝟘
+    × Motion.Accurate (rat (value j)) 𝟘 𝟘
+
+abbrev pub F : ℕ → ℝ
+F x = rat (value x)
+
+abbrev pub ContactTime : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+ContactTime d u b w f v a j p z h k c =
+    (best : ℝ) → Motion.IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) best
+    → Motion.Timing (F b) (F f) (F j) (F p) (F z) (F h) (F k) (F c) best
+```
+
+[rattle/position_jerk_general/src/motion.rt:99-118](../rattle/position_jerk_general/src/motion.rt#L99-L118)
+
+```rust
+#[total]
+pub fn solve<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64,
+                p: u64, z: u64, h: u64, k: u64, c: u64) -> bool
+    where l >= 1, logic l
+    requires domain { specs.Inputs d u b w f v a j }
+    ensures phase_one {
+        specs.Safe d u b w f v a j p z h k c result
+    }
+    ensures optimal { result ≡ true → specs.ContactTime d u b w f v a j p z h k c }
+{
+    contact(d, u, b, w, f, v, a, j, p, z, h, k, c)
+}
+
+#[total]
+pub fn stationary<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
+    where l >= 1, logic l
+    ensures { result ≡ true → (d ≡ 0) × (u ≡ w) × (b ≡ f) }
+    ensures optimal {
+        specs.Inputs d u b w f v a j → result ≡ true → specs.Zero u b v a j
+    }
+```
+
+See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
+for the scaled units and the fallback spline.
