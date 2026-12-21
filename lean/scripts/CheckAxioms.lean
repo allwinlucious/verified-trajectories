@@ -115,6 +115,11 @@ import Trajectories
 #print axioms Trajectories.PositionJerkGeneral1D.tStar_eq_tClosed
 #print axioms Trajectories.PositionJerkGeneral1D.closed_isLeast
 #print axioms Trajectories.PositionJerkGeneral1D.tClosed_zero_accel
+#print axioms Trajectories.PositionJerkGeneral1D.root_finite
+#print axioms Trajectories.PositionJerkGeneral1D.roots_finite
+#print axioms Trajectories.PositionJerkGeneral1D.tClosed_mem_roots
+#print axioms Trajectories.PositionJerkGeneral1D.roots_nonempty
+#print axioms Trajectories.PositionJerkGeneral1D.tClosed_eq_min'
 #print axioms Trajectories.SyncGeneral.feasible_closed
 #print axioms Trajectories.SyncGeneral.common_closed
 #print axioms Trajectories.SyncGeneral.sync_isLeast
