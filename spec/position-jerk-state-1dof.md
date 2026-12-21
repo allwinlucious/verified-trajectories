@@ -130,6 +130,92 @@ root it uses the cruise formula. The lower bound uses `F(M)` and continuity:
 any feasible time below `R(V)` brackets a root with `R(m) ≤ T`. The full
 duration characterization above uses the additional interpolation argument.
 
+## Binary64 inputs and profile
+
+All seven inputs are finite binary64 numbers. The inclusive bounds refer to
+the binary64 encodings of the literals. The displacement `D = pf − p0` lies in
+`[-2000, 2000]` (subnormals included), all three limits `v_max, a_max, j_max`
+lie in `[1e-6, 1e6]`, and `|v0|, |vf| ≤ v_max`. Subnormal differences of
+adjacent velocities and displacements are allowed. The side of the
+direct-ramp jump (`D` against `D₀`) and of every ramp-regime boundary is
+decided on the exact binary64 values, never on rounded quotients.
+
+`fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
+`(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
+profile). Apply the seven phases with durations
+`r1, h1, r1, c, r2, h2, r2` and jerks `k, 0, −k, 0, −k, 0, k`, starting from
+`(0, v0, 0)`. The first three phases are the S-curve ramp from `v0` to the
+peak velocity, `c` cruises there, and the last three ramp down to `vf`.
+A zero duration has no effect. In a phase of jerk `u` and length `s`,
+`a′ = a + u s`, `v′ = v + (a + a′) s/2` and
+`p′ = p + v s + a s²/2 + u s³/6` over the reals. The total time is
+`T = 2r1 + h1 + c + 2r2 + h2`. Set `T_HI = 1e13`: two ramps of at most
+`2v_max/a_max + a_max/j_max` each plus a cruise of at most `2000/1e-6` give
+`T* < 8.01e12 < T_HI` on the whole input range.
+
+The program reads whitespace-separated rows, skipping blank and comment
+(`#`) lines, and writes one row per case with round-trippable binary64 fields:
+
+    id pjstate D v0 vf v_max a_max j_max
+    id ok r1 h1 c r2 h2 k p_end v_end a_end
+
+The last three fields are diagnostics. Replay all seven phases in binary64
+with separate operations per phase: `next_a = a + u*d`,
+`next_v = v + (a + next_a)*(d*0.5)` and
+`next_p = p + (v + next_v)*(d*0.5)`, in that order. The guarantees below use
+exact real propagation of the returned fields. Parsing and printing are
+outside the solver contract.
+
+## Binary64 guarantees
+
+**Safe.** `fastest` is `#[total]`. It terminates without panicking and
+returns a profile satisfying both phases for every valid input. The solver
+uses exact comparisons on the binary64 values (decoded as dyadic rationals)
+to select every duration. There is no runtime acceptance test.
+
+Phase 1 requires finite fields, nonnegative durations and total time
+`T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
+`|jerk| ≤ j_max` (the jerk is `0` or `±j_max`),
+`|a| ≤ (1 + 1e-12) a_max` and `|v| ≤ (1 + 1e-12) v_max`; the peaks bound
+every phase because acceleration is linear and velocity monotone inside
+each ramp. The final acceleration is exactly `0`. The final velocity error
+satisfies `j_max · |v_end − vf| < max(1e-8 · j_max, 3e-15 · a_max²)`, the
+second term accounting for cancellation between velocity excursions of
+order `a_max²/j_max` on reversals. The final position error satisfies
+`|p_end − D| < max(1e-8, 1e-12 · (|D| + v_max · T + a_max²))`. At the range
+corners these scaled allowances are large, so the guarantee there permits
+a large miss, as in the velocity-state spec.
+
+Phase 2 compares `T` with the same attained real minimum `T*` as
+`PositionJerkState1D.fastest_isLeast`. The required bound is
+`|T − T*| ≤ ε·T* + η`, where `ε = 8·2⁻⁵²` and `η = 7·2⁻¹⁰⁷⁴`. The relative
+term covers the rounding of the peak offset and of each of the five
+durations (the two jerk phases of a ramp share one word); the absolute term
+covers rounding those words near underflow. There is no tolerance on the
+choice at the direct-ramp jump: displacements on opposite sides of `D₀`
+have different optima and the solver decides the side exactly.
+
+### Real motions in AnTT
+
+[`Moves`](../rattle/position_jerk_state/specs/Motion.antt) fixes the signed
+displacement `d` and both endpoint velocities. On every subinterval
+`[x, y]` it imposes the acceleration and Lipschitz bounds and relates
+acceleration `f` to velocity `u` and position `p` by affine comparison:
+whenever `w·f(s) ≤ m·s + b` throughout the subinterval,
+`w·(u(y) − u(x)) ≤ (y−x)·(m(x+y)/2 + b)` and
+`w·(p(y) − p(x)) ≤ w·u(x)·(y−x) + m(y−x)²(2x+y)/6 + b(y−x)²/2`.
+
+Every Lean motion gives such a path by taking `u(s) = v0 + ∫₀ˢ f` and
+`p(s) = ∫₀ˢ u`. Lipschitz continuity makes the integrals well-defined, and
+integrating the pointwise inequality twice gives both comparisons,
+including for negative weights. Thus the AnTT lower bound applies to every
+Lean competitor. For attainment AnTT builds a continuous piecewise-linear
+acceleration whose velocity is piecewise quadratic and position piecewise
+cubic on the seven phases, which also gives a motion in the integral
+model. Negating all three functions transfers attainment and the lower
+bound between the two orientations of the direct-ramp jump without
+changing time.
+
 ## Checked by tests
 
 [`tests/pjstate.py`](../tests/pjstate.py) compares `D` with `D₀` exactly on the

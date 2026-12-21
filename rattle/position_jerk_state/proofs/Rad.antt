@@ -1,0 +1,560 @@
+from Rattle.position_jerk_state.specs use D0real
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin
+from reals.Solver.Order use mul_cancel
+from Rattle.position_jerk_state.specs use Bdisp, BLe, RT, Side
+from native.Rat use leb→≤, ≤→leb, total as q_total
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleTriples.Tests use T
+from native.Rat use inv-pos as q_inv_pos, mul-inv as q_mul_inv, mul_nonneg, ≤_antisymm as q_antisymm, ≤_refl as q_le_refl
+from std.Path use subst
+from reals.Rational.Rat use neg as qneg, inv as qinv, ◌/◌ as ◌÷q◌
+from std.Bool use Bool, cond, false, false≢true, true
+from reals.Analysis.Sqrt use sqrt_unique
+use reals.Rational.Rat as Q
+from RattleFloats.Proofs.Real use rat-add, rat-sub
+from RattleFloats.Solve.Rat use alike as qalike, atom as qatom, ring as qring
+from RattleFloats.Proofs.Real use rat-mul, rat_mono, rat_pos, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Solver.Order use ≤_of_squares
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, leb as qleb, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+
+pub sq_le : (u v : ℝ) → 𝟘 ≤ v → u * u ≤ v * v → u ≤ v
+sq_le u v hv h = ≤_of_squares ℝ_algebra u v hv h
+
+pub sq_le_neg : (u v : ℝ) → u ≤ 𝟘 → v ≤ 𝟘 → v * v ≤ u * u → u ≤ v
+sq_le_neg u v hu hv h =
+    let s = sq_le (neg v) (neg u) (lin hu (reify atom) unfold follows in tt)
+        (lin h (reify atom) unfold follows in tt) in
+    lin s (reify atom) unfold follows in tt
+
+pub lt_sq_pos : (x y : ℝ) → 𝟘 ≤ x → 𝟘 ≤ y → x * x < y * y → x < y
+lt_sq_pos x y hx hy hlt hle =
+    let le : x ≤ y = sq_le x y hy (total _ _ hlt) in
+    let eq : y ≡ x = ≤_antisymm y x hle le in
+    hlt (lin (of_≡ (ap (λ z. z * z) eq)) (reify atom) unfold follows in tt)
+
+pub lt_sq_neg : (x y : ℝ) → x ≤ 𝟘 → y ≤ 𝟘 → y * y < x * x → x < y
+lt_sq_neg x y hx hy hlt hle =
+    let le : x ≤ y = sq_le_neg x y hx hy (total _ _ hlt) in
+    let eq : x ≡ y = ≤_antisymm x y le hle in
+    hlt (lin (of_≡ (ap (λ z. z * z) eq)) (reify atom) unfold follows in tt)
+
+abbrev pub CS : ℚ → ℚ → ℝ
+CS c w = rat {R = ℝ} c * sqrt (rat {R = ℝ} w)
+
+-- The square of c·sqrt(w), as a rational, when w ≥ 0.
+pub cs_sq : (c w : ℚ) → (Q0 ≼ w) → CS c w * CS c w ≡ rat {R = ℝ} (c ⊠ c ⊠ w)
+cs_sq c w hw =
+    let s = sqrt (rat {R = ℝ} w) in
+    let ss : s * s ≡ rat {R = ℝ} w =
+      sqrt-mul-sqrt_of_nonneg (rat {R = ℝ} w) (rat_mono _ _ hw) in
+    (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (rat {R = ℝ} c * rat c) * z) ss
+      ∙ ap (λ z. z * rat {R = ℝ} w) (sym (rat-mul c c))
+      ∙ sym (rat-mul (c ⊠ c) w)
+
+pub y_sq : (y : ℚ) → rat {R = ℝ} (y ⊠ y) ≡ (rat {R = ℝ} y) * (rat {R = ℝ} y)
+y_sq y = rat-mul y y
+
+pub rat_lt : (x y : ℚ) → (x ≺ y) → rat {R = ℝ} x < rat y
+rat_lt x y h back = h (rat_reflects _ _ back)
+
+pub term_nonpos : (c w y : ℚ) → (c ≼ Q0) → (Q0 ≼ y) → CS c w ≤ rat y
+term_nonpos c w y hc hy =
+    lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w) & rat_mono _ _ hy) (reify atom) unfold follows in tt
+
+pub term_both_neg : (c w y : ℚ) → (c ≼ Q0) → (y ≼ Q0) → (Q0 ≼ w)
+    → rat {R = ℝ} (y ⊠ y) ≤ rat {R = ℝ} (c ⊠ c ⊠ w) → CS c w ≤ rat y
+term_both_neg c w y hc hy hw hsq =
+    sq_le_neg (CS c w) (rat {R = ℝ} y)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (rat_mono _ _ hy)
+      (lin (hsq & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub term_pos : (c w y : ℚ) → (Q0 ≼ y) → (Q0 ≼ w)
+    → rat {R = ℝ} (c ⊠ c ⊠ w) ≤ rat {R = ℝ} (y ⊠ y) → CS c w ≤ rat y
+term_pos c w y hy hw hsq =
+    sq_le (CS c w) (rat {R = ℝ} y) (rat_mono _ _ hy)
+      (lin (hsq & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub le_nonpos : (c w y : ℚ) → (y ≼ Q0) → (Q0 ≼ c) → rat y ≤ CS c w
+le_nonpos c w y hy hc =
+    lin (rat_mono _ _ hy & rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt
+
+pub le_both_neg : (c w y : ℚ) → (c ≼ Q0) → (y ≼ Q0) → (Q0 ≼ w)
+    → rat {R = ℝ} (c ⊠ c ⊠ w) ≤ rat {R = ℝ} (y ⊠ y) → rat y ≤ CS c w
+le_both_neg c w y hc hy hw hsq =
+    sq_le_neg (rat {R = ℝ} y) (CS c w)
+      (rat_mono _ _ hy)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (lin (hsq & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub le_pos : (c w y : ℚ) → (Q0 ≼ c) → (Q0 ≼ w)
+    → rat {R = ℝ} (y ⊠ y) ≤ rat {R = ℝ} (c ⊠ c ⊠ w) → rat y ≤ CS c w
+le_pos c w y hc hw hsq =
+    sq_le (rat {R = ℝ} y) (CS c w)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (lin (hsq & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub term_lt_neg : (c w y : ℚ) → (c ≼ Q0) → (y ≼ Q0) → (Q0 ≼ w)
+    → rat {R = ℝ} (c ⊠ c ⊠ w) < rat {R = ℝ} (y ⊠ y) → rat y < CS c w
+term_lt_neg c w y hc hy hw hlt =
+    lt_sq_neg (rat {R = ℝ} y) (CS c w)
+      (rat_mono _ _ hy)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (lin (hlt & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub term_lt_pos : (c w y : ℚ) → (Q0 ≼ c) → (Q0 ≼ y) → (Q0 ≼ w)
+    → rat {R = ℝ} (y ⊠ y) < rat {R = ℝ} (c ⊠ c ⊠ w) → rat y < CS c w
+term_lt_pos c w y hc hy hw hlt =
+    lt_sq_pos (rat {R = ℝ} y) (CS c w)
+      (rat_mono _ _ hy)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (lin (hlt & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub le_lt_pos : (c w y : ℚ) → (Q0 ≼ c) → (Q0 ≼ y) → (Q0 ≼ w)
+    → rat {R = ℝ} (c ⊠ c ⊠ w) < rat {R = ℝ} (y ⊠ y) → CS c w < rat y
+le_lt_pos c w y hc hy hw hlt =
+    lt_sq_pos (CS c w) (rat {R = ℝ} y)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (rat_mono _ _ hy)
+      (lin (hlt & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub le_lt_neg : (c w y : ℚ) → (c ≼ Q0) → (y ≼ Q0) → (Q0 ≼ w)
+    → rat {R = ℝ} (y ⊠ y) < rat {R = ℝ} (c ⊠ c ⊠ w) → CS c w < rat y
+le_lt_neg c w y hc hy hw hlt =
+    lt_sq_neg (CS c w) (rat {R = ℝ} y)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt)
+      (rat_mono _ _ hy)
+      (lin (hlt & of_≡ (y_sq y) & of_≡ (cs_sq c w hw)) (reify atom) unfold follows in tt)
+
+pub term_lt_mixed : (c w y : ℚ) → (Q0 ≼ c) → (y ≺ Q0) → rat {R = ℝ} y < CS c w
+term_lt_mixed c w y hc hy back =
+    hy (rat_reflects _ _ (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w) & back) (reify atom) unfold follows in tt))
+
+pub le_lt_mixed : (c w y : ℚ) → (c ≼ Q0) → (Q0 ≺ y) → CS c w < rat {R = ℝ} y
+le_lt_mixed c w y hc hy back =
+    hy (rat_reflects _ _ (lin (back & rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w)) (reify atom) unfold follows in tt))
+
+pub rat_neg_q : (x : ℚ) → neg (rat {R = ℝ} x) ≡ rat {R = ℝ} (Q.neg x)
+rat_neg_q x =
+    (ring (reify atom) (unfold alike in tt))
+      ∙ sym (rat-sub Q.𝟘 x) ∙ ap rat (qring (reify qatom) (unfold qalike in tt))
+
+pub coeff_term : (a b w : ℚ) → rat {R = ℝ} (a ⊠ b) * sqrt (rat {R = ℝ} w)
+    ≡ rat {R = ℝ} a * (rat {R = ℝ} b * sqrt (rat {R = ℝ} w))
+coeff_term a b w =
+    ap (λ z. z * sqrt (rat {R = ℝ} w)) (rat-mul a b)
+      ∙ ring (reify atom) (unfold alike in tt)
+
+pub bound_term : (c1 w1 c2 w2 yq : ℚ) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → rat {R = ℝ} (((c1 ⊠ c1) ⊠ w1 ⊟ (yq ⊠ yq)) ⊟ ((c2 ⊠ c2) ⊠ w2))
+      ≡ CS c1 w1 * CS c1 w1 - (rat {R = ℝ} yq * rat {R = ℝ} yq) - (CS c2 w2 * CS c2 w2)
+bound_term c1 w1 c2 w2 yq h1 h2 =
+    to_≡ (lin (of_≡ (rat-sub (((c1 ⊠ c1) ⊠ w1) ⊟ (yq ⊠ yq)) ((c2 ⊠ c2) ⊠ w2))
+      & of_≡ (rat-sub ((c1 ⊠ c1) ⊠ w1) (yq ⊠ yq))
+      & of_≡ (rat-mul (c1 ⊠ c1) w1) & of_≡ (rat-mul (c2 ⊠ c2) w2)
+      & of_≡ (y_sq yq) & of_≡ (cs_sq c1 w1 h1) & of_≡ (cs_sq c2 w2 h2))
+      (reify atom) unfold follows in tt)
+
+pub bound_term2 : (c1 w1 c2 w2 yq : ℚ) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → rat {R = ℝ} (((yq ⊠ yq) ⊞ ((c2 ⊠ c2) ⊠ w2)) ⊟ ((c1 ⊠ c1) ⊠ w1))
+      ≡ ((rat {R = ℝ} yq * rat {R = ℝ} yq) + (CS c2 w2 * CS c2 w2)) - (CS c1 w1 * CS c1 w1)
+bound_term2 c1 w1 c2 w2 yq h1 h2 =
+    to_≡ (lin (of_≡ (rat-sub ((yq ⊠ yq) ⊞ ((c2 ⊠ c2) ⊠ w2)) ((c1 ⊠ c1) ⊠ w1))
+      & of_≡ (rat-add (yq ⊠ yq) ((c2 ⊠ c2) ⊠ w2))
+      & of_≡ (rat-mul (c1 ⊠ c1) w1) & of_≡ (rat-mul (c2 ⊠ c2) w2)
+      & of_≡ (y_sq yq) & of_≡ (cs_sq c1 w1 h1) & of_≡ (cs_sq c2 w2 h2))
+      (reify atom) unfold follows in tt)
+
+pub sum_sq_neg : (t1 t2 y : ℝ) → t1 ≤ 𝟘 → y < t2
+    → (neg (y + y)) * t2 ≤ t1 * t1 - y * y - t2 * t2 → t1 + t2 ≤ y
+sum_sq_neg t1 t2 y h1 h2 hsq =
+    let both : t1 ≤ y - t2 =
+      sq_le_neg t1 (y - t2) h1
+        (lin h2 (reify atom) unfold follows in tt)
+        (lin hsq (reify atom) unfold follows in tt) in
+    lin both (reify atom) unfold follows in tt
+
+pub sum_sq_neg_lt : (t1 t2 y : ℝ) → t1 ≤ 𝟘 → y < t2
+    → t1 * t1 - y * y - t2 * t2 < (neg (y + y)) * t2 → y < t1 + t2
+sum_sq_neg_lt t1 t2 y h1 h2 hlt =
+    let strict : y - t2 < t1 =
+      lt_sq_neg (y - t2) t1
+        (lin h2 (reify atom) unfold follows in tt) h1
+        (lin hlt (reify atom) unfold follows in tt) in
+    lin strict (reify atom) unfold follows in tt
+
+pub sum_sq_pos : (t1 t2 y : ℝ) → 𝟘 ≤ t1 → t2 ≤ y
+    → (y + y) * t2 ≤ (y * y + t2 * t2) - t1 * t1 → t1 + t2 ≤ y
+sum_sq_pos t1 t2 y h1 h2 hsq =
+    let both : t1 ≤ y - t2 =
+      sq_le t1 (y - t2)
+        (lin h2 (reify atom) unfold follows in tt)
+        (lin hsq (reify atom) unfold follows in tt) in
+    lin both (reify atom) unfold follows in tt
+
+pub sum_sq_pos_lt : (t1 t2 y : ℝ) → 𝟘 ≤ t1 → t2 ≤ y
+    → (y * y + t2 * t2) - t1 * t1 < (y + y) * t2 → y < t1 + t2
+sum_sq_pos_lt t1 t2 y h1 h2 hlt =
+    let strict : y - t2 < t1 =
+      lt_sq_pos (y - t2) t1
+        (lin h2 (reify atom) unfold follows in tt) h1
+        (lin hlt (reify atom) unfold follows in tt) in
+    lin strict (reify atom) unfold follows in tt
+
+pub y_eq : (x q yq : ℚ) → (yq ≡ x ⊟ q) → rat {R = ℝ} yq ≡ rat {R = ℝ} x - rat {R = ℝ} q
+y_eq x q yq e = ap rat e ∙ rat-sub x q
+
+pub coeff_neg_eq : (yq c2 w2 : ℚ)
+    → rat {R = ℝ} ((Q.neg ((2 // 1) ⊠ yq)) ⊠ c2) * sqrt (rat {R = ℝ} w2)
+      ≡ (neg (rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2
+coeff_neg_eq yq c2 w2 =
+    coeff_term (Q.neg ((2 // 1) ⊠ yq)) c2 w2
+      ∙ ap (λ z. z * CS c2 w2)
+          ((sym (rat_neg_q ((2 // 1) ⊠ yq)))
+            ∙ ap (λ z. neg z) (rat-mul (2 // 1) yq)
+            ∙ ring (reify atom) (unfold alike in tt))
+
+pub coeff_pos_eq : (yq c2 w2 : ℚ)
+    → rat {R = ℝ} (((2 // 1) ⊠ yq) ⊠ c2) * sqrt (rat {R = ℝ} w2)
+      ≡ ((rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2
+coeff_pos_eq yq c2 w2 =
+    coeff_term ((2 // 1) ⊠ yq) c2 w2
+      ∙ ap (λ z. z * CS c2 w2)
+          ((rat-mul (2 // 1) yq)
+            ∙ ring (reify atom) (unfold alike in tt))
+
+pub sum2_neg_true : (q c1 w1 c2 w2 x : ℚ) → (c1 ≼ Q0)
+    → CS c2 w2 ≤ (rat {R = ℝ} x - rat {R = ℝ} q)
+    → rat {R = ℝ} q + CS c1 w1 + CS c2 w2 ≤ rat {R = ℝ} x
+sum2_neg_true q c1 w1 c2 w2 x hc h =
+    lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1) & h) (reify atom) unfold follows in tt
+
+pub sum2_neg_sq : (q c1 w1 c2 w2 x yq : ℚ) → (yq ≡ x ⊟ q) → (c1 ≼ Q0) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → (rat {R = ℝ} yq < CS c2 w2)
+    → ((neg (rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2
+        ≤ CS c1 w1 * CS c1 w1 - (rat {R = ℝ} yq * rat {R = ℝ} yq) - (CS c2 w2 * CS c2 w2))
+    → rat {R = ℝ} q + CS c1 w1 + CS c2 w2 ≤ rat {R = ℝ} x
+sum2_neg_sq q c1 w1 c2 w2 x yq e hc h1 h2 hlt hsq =
+    lin (sum_sq_neg (CS c1 w1) (CS c2 w2) (rat {R = ℝ} yq)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1)) (reify atom) unfold follows in tt)
+      hlt hsq & of_≡ (y_eq x q yq e)) (reify atom) unfold follows in tt
+
+pub sum2_neg_sq_lt : (q c1 w1 c2 w2 x yq : ℚ) → (yq ≡ x ⊟ q) → (c1 ≼ Q0) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → (rat {R = ℝ} yq < CS c2 w2)
+    → (CS c1 w1 * CS c1 w1 - (rat {R = ℝ} yq * rat {R = ℝ} yq) - (CS c2 w2 * CS c2 w2)
+        < (neg (rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2)
+    → rat {R = ℝ} x < rat {R = ℝ} q + CS c1 w1 + CS c2 w2
+sum2_neg_sq_lt q c1 w1 c2 w2 x yq e hc h1 h2 hlt hsq =
+    lin (sum_sq_neg_lt (CS c1 w1) (CS c2 w2) (rat {R = ℝ} yq)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1)) (reify atom) unfold follows in tt)
+      hlt hsq & of_≡ (y_eq x q yq e)) (reify atom) unfold follows in tt
+
+pub sum2_pos_sq : (q c1 w1 c2 w2 x yq : ℚ) → (yq ≡ x ⊟ q) → (Q0 ≼ c1) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → (CS c2 w2 ≤ rat {R = ℝ} yq)
+    → (((rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2
+        ≤ ((rat {R = ℝ} yq * rat {R = ℝ} yq) + (CS c2 w2 * CS c2 w2)) - (CS c1 w1 * CS c1 w1))
+    → rat {R = ℝ} q + CS c1 w1 + CS c2 w2 ≤ rat {R = ℝ} x
+sum2_pos_sq q c1 w1 c2 w2 x yq e hc h1 h2 hle hsq =
+    lin (sum_sq_pos (CS c1 w1) (CS c2 w2) (rat {R = ℝ} yq)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1)) (reify atom) unfold follows in tt)
+      hle hsq & of_≡ (y_eq x q yq e)) (reify atom) unfold follows in tt
+
+pub sum2_pos_sq_lt : (q c1 w1 c2 w2 x yq : ℚ) → (yq ≡ x ⊟ q) → (Q0 ≼ c1) → (Q0 ≼ w1) → (Q0 ≼ w2)
+    → (CS c2 w2 ≤ rat {R = ℝ} yq)
+    → (((rat {R = ℝ} yq * rat {R = ℝ} yq) + (CS c2 w2 * CS c2 w2)) - (CS c1 w1 * CS c1 w1)
+        < ((rat {R = ℝ} yq + rat {R = ℝ} yq)) * CS c2 w2)
+    → rat {R = ℝ} x < rat {R = ℝ} q + CS c1 w1 + CS c2 w2
+sum2_pos_sq_lt q c1 w1 c2 w2 x yq e hc h1 h2 hle hlt =
+    lin (sum_sq_pos_lt (CS c1 w1) (CS c2 w2) (rat {R = ℝ} yq)
+      (lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1)) (reify atom) unfold follows in tt)
+      hle hlt & of_≡ (y_eq x q yq e)) (reify atom) unfold follows in tt
+
+pub sum2_pos_false : (q c1 w1 c2 w2 x : ℚ) → (Q0 ≼ c1)
+    → ((rat {R = ℝ} x - rat {R = ℝ} q) < CS c2 w2)
+    → rat {R = ℝ} x < rat {R = ℝ} q + CS c1 w1 + CS c2 w2
+sum2_pos_false q c1 w1 c2 w2 x hc h =
+    lin (rat_mono _ _ hc ✕ sqrt_nonneg (rat {R = ℝ} w1) & h) (reify atom) unfold follows in tt
+
+
+pub qleb_false : (p q : ℚ) → (q ≺ p) → (qleb p q ≡ false)
+qleb_false p q h = decide (qleb p q) refl
+  where
+    decide : (b : Bool) → (qleb p q ≡ b) → (qleb p q ≡ false)
+    decide true e = absurd (h (leb→≤ p q (subst (λ z. T z) (sym e) tt)))
+    decide false e = e
+
+pub rt_tri : (a j w : ℚ) → ((j ⊠ w) ≼ (a ⊠ a)) → RT a j w ≡ rat {R = ℝ} (2 // 1) * sqrt (rat {R = ℝ} (w ÷q j))
+unfolding RT
+rt_tri a j w h = rw (true_of_T _ (≤→leb _ _ h)) refl
+
+pub rt_sat : (a j w : ℚ) → ((a ⊠ a) ≺ (j ⊠ w)) → RT a j w ≡ rat {R = ℝ} ((w ÷q a) ⊞ (a ÷q j))
+unfolding RT
+rt_sat a j w h = rw (qleb_false _ _ h) refl
+
+pub q_div_mul : (j w : ℚ) → ¬ (j ≡ Q0) → j ⊠ (w ÷q j) ≡ w
+q_div_mul j w hj =
+    (qring (reify qatom) (unfold qalike in tt))
+      ∙ ap (λ z. w ⊠ z) (q_mul_inv j hj)
+      ∙ qring (reify qatom) (unfold qalike in tt)
+
+pub q_pos_ne : (j : ℚ) → (Q0 ≺ j) → ¬ (j ≡ Q0)
+q_pos_ne j hj e = hj (subst (λ z. z ≼ Q0) (sym e) (q_le_refl Q0))
+
+pub sqrt_jw : (j w : ℚ) → (Q0 ≺ j) → (Q0 ≼ w) → rat {R = ℝ} j * sqrt (rat {R = ℝ} (w ÷q j)) ≡ sqrt (rat {R = ℝ} (j ⊠ w))
+sqrt_jw j w hj hw =
+    let j0 : 𝟘 ≤ rat {R = ℝ} j = rat_mono _ _ (q_total _ Q0 hj) in
+    let ij : Q0 ≼ (w ÷q j) = mul_nonneg _ _ hw (q_total _ Q0 (q_inv_pos j hj)) in
+    let qe : (j ⊠ j) ⊠ (w ÷q j) ≡ j ⊠ w =
+      (qring (reify qatom) (unfold qalike in tt))
+        ∙ ap (λ z. j ⊠ z) (q_div_mul j w (q_pos_ne j hj)) in
+    let ss : sqrt (rat {R = ℝ} (w ÷q j)) * sqrt (rat {R = ℝ} (w ÷q j)) ≡ rat {R = ℝ} (w ÷q j) =
+      sqrt-mul-sqrt_of_nonneg _ (rat_mono _ _ ij) in
+    let sq : (rat {R = ℝ} j * sqrt (rat {R = ℝ} (w ÷q j))) * (rat {R = ℝ} j * sqrt (rat {R = ℝ} (w ÷q j)))
+        ≡ rat {R = ℝ} (j ⊠ w) =
+      (ring (reify atom) (unfold alike in tt))
+        ∙ ap (λ z. (rat {R = ℝ} j * rat {R = ℝ} j) * z) ss
+        ∙ ap (λ z. z * rat {R = ℝ} (w ÷q j)) (sym (rat-mul j j))
+        ∙ sym (rat-mul (j ⊠ j) (w ÷q j))
+        ∙ ap (rat {R = ℝ}) qe in
+    sym (sqrt_unique (rat {R = ℝ} (j ⊠ w)) (rat {R = ℝ} j * sqrt (rat {R = ℝ} (w ÷q j)))
+      (lin (j0 ✕ sqrt_nonneg (rat {R = ℝ} (w ÷q j))) (reify atom) unfold follows in tt) sq)
+
+pub eq_le : (a a' b : ℝ) → (a ≡ a') → (a ≤ b) → (a' ≤ b)
+eq_le a a' b e h = subst (λ t. t ≤ b) e h
+
+pub eq_le_r : (a b b' : ℝ) → (b ≡ b') → (a ≤ b) → (a ≤ b')
+eq_le_r a b b' e h = subst (λ t. a ≤ t) e h
+
+pub eq_lt : (a a' b : ℝ) → (a ≡ a') → (a < b) → (a' < b)
+eq_lt a a' b e h = subst (λ t. t < b) e h
+
+pub eq_lt_r : (a b b' : ℝ) → (b ≡ b') → (a < b) → (a < b')
+eq_lt_r a b b' e h = subst (λ t. a < t) e h
+
+
+pub q_sub_nonneg : (x y : ℚ) → (y ≼ x) → (Q0 ≼ x ⊟ y)
+q_sub_nonneg x y h = qlin h (reify qatom) unfold qfollows in tt
+
+pub rt_tri_mul : (a j s w : ℚ) → ((j ⊠ w) ≼ (a ⊠ a)) → (Q0 ≺ a) → (Q0 ≺ j) → (Q0 ≼ w)
+    → rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} s * RT a j w)
+      ≡ rat {R = ℝ} ((2 // 1) ⊠ a ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w))
+rt_tri_mul a j s w h ha hj hw =
+    ap (λ z. rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} s * z)) (rt_tri a j w h)
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (rat {R = ℝ} s * rat {R = ℝ} a * rat {R = ℝ} (2 // 1)) * z) (sqrt_jw j w hj hw)
+      ∙ ap (λ z. z * sqrt (rat {R = ℝ} (j ⊠ w)))
+          (sym (((rat-mul ((2 // 1) ⊠ a) s) ∙ ap (λ z. z * rat {R = ℝ} s) (rat-mul (2 // 1) a))
+            ∙ ring (reify atom) (unfold alike in tt)))
+
+pub rt_sat_mul : (a j s w : ℚ) → ((a ⊠ a) ≺ (j ⊠ w)) → ¬ (a ≡ Q0) → ¬ (j ≡ Q0)
+    → rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} s * RT a j w)
+      ≡ rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a)))
+rt_sat_mul a j s w h ha hj =
+    let ea : rat {R = ℝ} a * rat {R = ℝ} (w ÷q a) ≡ rat {R = ℝ} w =
+      sym (rat-mul a (w ÷q a)) ∙ ap (rat {R = ℝ}) (q_div_mul a w ha) in
+    let ej : rat {R = ℝ} j * rat {R = ℝ} (a ÷q j) ≡ rat {R = ℝ} a =
+      sym (rat-mul j (a ÷q j)) ∙ ap (rat {R = ℝ}) (q_div_mul j a hj) in
+    ap (λ z. rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} s * z)) (rt_sat a j w h)
+      ∙ ap (λ z. rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} s * z)) (rat-add (w ÷q a) (a ÷q j))
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. rat {R = ℝ} s * (rat {R = ℝ} j * z) + rat {R = ℝ} s * (rat {R = ℝ} a * (rat {R = ℝ} j * rat {R = ℝ} (a ÷q j)))) ea
+      ∙ ap (λ z. rat {R = ℝ} s * (rat {R = ℝ} j * rat {R = ℝ} w) + rat {R = ℝ} s * (rat {R = ℝ} a * z)) ej
+      ∙ ap (λ z. z + rat {R = ℝ} s * (rat {R = ℝ} a * rat {R = ℝ} a))
+          (ap (λ z. rat {R = ℝ} s * z) (sym (rat-mul j w)))
+      ∙ ap (λ z. rat {R = ℝ} s * rat {R = ℝ} (j ⊠ w) + z)
+          (ap (λ z. rat {R = ℝ} s * z) (sym (rat-mul a a)))
+      ∙ ap (λ z. rat {R = ℝ} s * rat {R = ℝ} (j ⊠ w) + z) (sym (rat-mul s (a ⊠ a)))
+      ∙ ap (λ z. z + rat {R = ℝ} (s ⊠ (a ⊠ a))) (sym (rat-mul s (j ⊠ w)))
+      ∙ sym (rat-add (s ⊠ (j ⊠ w)) (s ⊠ (a ⊠ a)))
+      ∙ ap (rat {R = ℝ}) (qring (reify qatom) (unfold qalike in tt))
+
+pub b_scale : (a j v0 vf m : ℚ)
+    → (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * Bdisp a j v0 vf m
+      ≡ rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} (m ⊞ v0) * RT a j (m ⊟ v0))
+        + rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} (m ⊞ vf) * RT a j (m ⊟ vf))
+unfolding Bdisp
+b_scale a j v0 vf m = ring (reify atom) (unfold alike in tt)
+
+pub two_pos : (Q0 ≺ (2 // 1))
+unfolding ◌≼◌ ◌//◌ qleb
+two_pos bad = omega only (leb→≤ (2 // 1) Q0 bad)
+
+pub d0_two : (s : ℚ) → rat {R = ℝ} (2 // 1) * rat {R = ℝ} (s ÷q (2 // 1)) ≡ rat {R = ℝ} s
+d0_two s =
+    sym (rat-mul (2 // 1) (s ÷q (2 // 1)))
+      ∙ ap (rat {R = ℝ}) (q_div_mul (2 // 1) s (λ e. two_pos (subst (λ z. (2 // 1) ≼ z) e (q_le_refl (2 // 1)))))
+
+pub scale_pos : (a j : ℚ) → (Q0 ≺ a) → (Q0 ≺ j)
+    → 𝟘 < rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j
+scale_pos a j ha hj =
+    lin (rat_pos _ ha ✕ rat_pos _ hj) (reify atom) unfold follows in tt
+
+
+pub rat_2aj : (a j d : ℚ) → rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d))
+    ≡ (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * rat {R = ℝ} d
+rat_2aj a j d =
+    (rat-mul ((2 // 1) ⊠ a) (j ⊠ d))
+      ∙ ap (λ z. z * rat {R = ℝ} (j ⊠ d)) (rat-mul (2 // 1) a)
+      ∙ ap (λ z. (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a) * z) (rat-mul j d)
+      ∙ ring (reify atom) (unfold alike in tt)
+
+pub b_le_of : (d a j v0 vf m qx cx wx qy cy wy : ℚ) → (Q0 ≺ a) → (Q0 ≺ j) → (v0 ≼ m) → (vf ≼ m)
+    → Side a j m v0 (qx, cx, wx) → Side a j m vf (qy, cy, wy)
+    → ((rat {R = ℝ} (qx ⊞ qy) + CS cx wx + CS cy wy ≤ (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * rat {R = ℝ} d)
+        → Bdisp a j v0 vf m ≤ rat {R = ℝ} d)
+      × (((rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * rat {R = ℝ} d
+          < rat {R = ℝ} (qx ⊞ qy) + CS cx wx + CS cy wy)
+        → rat {R = ℝ} d < Bdisp a j v0 vf m)
+b_le_of d a j v0 vf m qx cx wx qy cy wy ha hj hv0 hvf sx sy =
+    let scale = rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j in
+    let pos : 𝟘 < scale = scale_pos a j ha hj in
+    let e0 : rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} (m ⊞ v0) * RT a j (m ⊟ v0))
+        ≡ rat {R = ℝ} qx + CS cx wx = elim sx [
+      | inl p ↦
+        let e : rat {R = ℝ} cx * sqrt (rat {R = ℝ} wx) ≡ rat {R = ℝ} qx + CS cx wx =
+          to_≡ (lin (of_≡ (ap (rat {R = ℝ}) p.1)) (reify atom) unfold follows in tt) in
+        (rt_tri_mul a j (m ⊞ v0) (m ⊟ v0) p.0 ha hj (q_sub_nonneg _ _ hv0))
+          ∙ ap (λ z. z * sqrt (rat {R = ℝ} (j ⊠ (m ⊟ v0)))) (ap (rat {R = ℝ}) (sym p.2))
+          ∙ ap (λ z. rat {R = ℝ} cx * sqrt (rat {R = ℝ} z)) (sym p.3)
+          ∙ e
+      | inr p ↦
+        let e : rat {R = ℝ} ((m ⊞ v0) ⊠ ((j ⊠ (m ⊟ v0)) ⊞ (a ⊠ a))) ≡ rat {R = ℝ} qx + CS cx wx =
+          to_≡ (lin (of_≡ (ap (rat {R = ℝ}) (sym p.1)) & multiple (sqrt (rat {R = ℝ} wx)) (of_≡ (ap (rat {R = ℝ}) p.2)))
+            (reify atom) unfold follows in tt) in
+        (rt_sat_mul a j (m ⊞ v0) (m ⊟ v0) p.0 (q_pos_ne a ha) (q_pos_ne j hj)) ∙ e
+    ] in
+    let e1 : rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} (m ⊞ vf) * RT a j (m ⊟ vf))
+        ≡ rat {R = ℝ} qy + CS cy wy = elim sy [
+      | inl p ↦
+        let e : rat {R = ℝ} cy * sqrt (rat {R = ℝ} wy) ≡ rat {R = ℝ} qy + CS cy wy =
+          to_≡ (lin (of_≡ (ap (rat {R = ℝ}) p.1)) (reify atom) unfold follows in tt) in
+        (rt_tri_mul a j (m ⊞ vf) (m ⊟ vf) p.0 ha hj (q_sub_nonneg _ _ hvf))
+          ∙ ap (λ z. z * sqrt (rat {R = ℝ} (j ⊠ (m ⊟ vf)))) (ap (rat {R = ℝ}) (sym p.2))
+          ∙ ap (λ z. rat {R = ℝ} cy * sqrt (rat {R = ℝ} z)) (sym p.3)
+          ∙ e
+      | inr p ↦
+        let e : rat {R = ℝ} ((m ⊞ vf) ⊠ ((j ⊠ (m ⊟ vf)) ⊞ (a ⊠ a))) ≡ rat {R = ℝ} qy + CS cy wy =
+          to_≡ (lin (of_≡ (ap (rat {R = ℝ}) (sym p.1)) & multiple (sqrt (rat {R = ℝ} wy)) (of_≡ (ap (rat {R = ℝ}) p.2)))
+            (reify atom) unfold follows in tt) in
+        (rt_sat_mul a j (m ⊞ vf) (m ⊟ vf) p.0 (q_pos_ne a ha) (q_pos_ne j hj)) ∙ e
+    ] in
+    let esum : scale * Bdisp a j v0 vf m
+        ≡ rat {R = ℝ} (qx ⊞ qy) + CS cx wx + CS cy wy =
+      (b_scale a j v0 vf m)
+        ∙ ap (λ z. z + rat {R = ℝ} a * rat {R = ℝ} j * (rat {R = ℝ} (m ⊞ vf) * RT a j (m ⊟ vf))) e0
+        ∙ ap (λ z. (rat {R = ℝ} qx + CS cx wx) + z) e1
+        ∙ to_≡ (lin (of_≡ (rat-add qx qy)) (reify atom) unfold follows in tt) in
+    (λ h. mul_cancel ℝ_algebra (Bdisp a j v0 vf m) (rat {R = ℝ} d) scale pos
+        (lin (h & of_≡ esum) (reify atom) unfold follows in tt),
+     λ h bad. h (lin (pos ✕ bad & of_≡ esum) (reify atom) unfold follows in tt))
+
+pub qmax_of : (x y : ℚ) → (y ≼ x) → Q.max x y ≡ x
+unfolding Q.max
+qmax_of x y h = decide (qleb x y) refl
+  where
+    decide : (b : Bool) → (qleb x y ≡ b) → (Q.max x y ≡ x)
+    decide true e = rw e (q_antisymm y x h (leb→≤ x y (subst (λ z. T z) (sym e) tt)))
+    decide false e = rw e refl
+
+pub qmin_of : (x y : ℚ) → (y ≼ x) → Q.min x y ≡ y
+unfolding Q.min
+qmin_of x y h = decide (qleb x y) refl
+  where
+    decide : (b : Bool) → (qleb x y ≡ b) → (Q.min x y ≡ y)
+    decide true e = rw e (q_antisymm x y (leb→≤ x y (subst (λ z. T z) (sym e) tt)) h)
+    decide false e = rw e refl
+
+pub d0_eq_tri : (a j v0 vf s w : ℚ) → (s ≡ v0 ⊞ vf) → (w ≡ (Q.max v0 vf) ⊟ (Q.min v0 vf))
+    → ((j ⊠ w) ≼ (a ⊠ a)) → (Q0 ≺ a) → (Q0 ≺ j) → (Q0 ≼ w)
+    → (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * D0real a j v0 vf
+      ≡ rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w))
+unfolding D0real
+d0_eq_tri a j v0 vf s w hs hw h ha hj hw0 =
+    ap (λ z. (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * (rat {R = ℝ} ((v0 ⊞ vf) ÷q (2 // 1)) * RT a j z)) (sym hw)
+      ∙ ap (λ z. (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * (rat {R = ℝ} (z ÷q (2 // 1)) * RT a j w)) (sym hs)
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (z * (rat {R = ℝ} a * rat {R = ℝ} j)) * RT a j w) (d0_two s)
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ rt_tri_mul a j s w h ha hj hw0
+
+pub d0_eq_sat : (a j v0 vf s w : ℚ) → (s ≡ v0 ⊞ vf) → (w ≡ (Q.max v0 vf) ⊟ (Q.min v0 vf))
+    → ((a ⊠ a) ≺ (j ⊠ w)) → (Q0 ≺ a) → (Q0 ≺ j)
+    → (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * D0real a j v0 vf
+      ≡ rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a)))
+unfolding D0real
+d0_eq_sat a j v0 vf s w hs hw h ha hj =
+    ap (λ z. (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * (rat {R = ℝ} ((v0 ⊞ vf) ÷q (2 // 1)) * RT a j z)) (sym hw)
+      ∙ ap (λ z. (rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j) * (rat {R = ℝ} (z ÷q (2 // 1)) * RT a j w)) (sym hs)
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (z * (rat {R = ℝ} a * rat {R = ℝ} j)) * RT a j w) (d0_two s)
+      ∙ (ring (reify atom) (unfold alike in tt))
+      ∙ rt_sat_mul a j s w h (q_pos_ne a ha) (q_pos_ne j hj)
+
+pub d0_tri_of : (d a j v0 vf s w : ℚ) → (s ≡ v0 ⊞ vf) → (w ≡ (Q.max v0 vf) ⊟ (Q.min v0 vf))
+    → ((j ⊠ w) ≼ (a ⊠ a)) → (Q0 ≺ a) → (Q0 ≺ j) → (Q0 ≼ w)
+    → ((rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w)) ≤ rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d))
+        → D0real a j v0 vf ≤ rat {R = ℝ} d)
+      × (rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d)) ≤ rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w))
+        → rat {R = ℝ} d ≤ D0real a j v0 vf)
+      × (rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w)) < rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d))
+        → D0real a j v0 vf < rat {R = ℝ} d)
+      × (rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d)) < rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ s) * sqrt (rat {R = ℝ} (j ⊠ w))
+        → rat {R = ℝ} d < D0real a j v0 vf))
+d0_tri_of d a j v0 vf s w hs hw hreg ha hj hw0 =
+    let scale = rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j in
+    let pos : 𝟘 < scale = scale_pos a j ha hj in
+    let e = d0_eq_tri a j v0 vf s w hs hw hreg ha hj hw0 in
+    (λ h. mul_cancel ℝ_algebra (D0real a j v0 vf) (rat {R = ℝ} d) scale pos
+        (lin (h & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h. mul_cancel ℝ_algebra (rat {R = ℝ} d) (D0real a j v0 vf) scale pos
+        (lin (h & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h bad. h (lin (pos ✕ bad & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h bad. h (lin (pos ✕ bad & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt))
+
+pub d0_sat_of : (d a j v0 vf s w : ℚ) → (s ≡ v0 ⊞ vf) → (w ≡ (Q.max v0 vf) ⊟ (Q.min v0 vf))
+    → ((a ⊠ a) ≺ (j ⊠ w)) → (Q0 ≺ a) → (Q0 ≺ j)
+    → ((rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a))) ≤ rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d))
+        → D0real a j v0 vf ≤ rat {R = ℝ} d)
+      × (rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d)) ≤ rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a)))
+        → rat {R = ℝ} d ≤ D0real a j v0 vf)
+      × (rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a))) < rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d))
+        → D0real a j v0 vf < rat {R = ℝ} d)
+      × (rat {R = ℝ} (((2 // 1) ⊠ a) ⊠ (j ⊠ d)) < rat {R = ℝ} (s ⊠ ((j ⊠ w) ⊞ (a ⊠ a)))
+        → rat {R = ℝ} d < D0real a j v0 vf))
+d0_sat_of d a j v0 vf s w hs hw hreg ha hj =
+    let scale = rat {R = ℝ} (2 // 1) * rat {R = ℝ} a * rat {R = ℝ} j in
+    let pos : 𝟘 < scale = scale_pos a j ha hj in
+    let e = d0_eq_sat a j v0 vf s w hs hw hreg ha hj in
+    (λ h. mul_cancel ℝ_algebra (D0real a j v0 vf) (rat {R = ℝ} d) scale pos
+        (lin (h & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h. mul_cancel ℝ_algebra (rat {R = ℝ} d) (D0real a j v0 vf) scale pos
+        (lin (h & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h bad. h (lin (pos ✕ bad & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt),
+     λ h bad. h (lin (pos ✕ bad & of_≡ e & of_≡ (rat_2aj a j d)) (reify atom) unfold follows in tt))
+
+pub qmax_of2 : (x y : ℚ) → (x ≼ y) → Q.max x y ≡ y
+unfolding Q.max
+qmax_of2 x y h = rw (true_of_T _ (≤→leb x y h)) refl
+
+pub qmin_of2 : (x y : ℚ) → (x ≼ y) → Q.min x y ≡ x
+unfolding Q.min
+qmin_of2 x y h = rw (true_of_T _ (≤→leb x y h)) refl
+
+pub qmin_le_max : (x y : ℚ) → Q.min x y ≼ Q.max x y
+unfolding Q.min Q.max
+qmin_le_max x y = decide (qleb x y) refl
+  where
+    decide : (b : Bool) → (qleb x y ≡ b) → (Q.min x y ≼ Q.max x y)
+    decide true e = subst (λ z. cond z x y ≼ cond z y x) (sym e)
+      (leb→≤ x y (subst (λ z. T z) (sym e) tt))
+    decide false e = subst (λ z. cond z x y ≼ cond z y x) (sym e)
+      (q_total x y (λ h. false≢true (sym ((sym (true_of_T _ (≤→leb x y h))) ∙ e))))

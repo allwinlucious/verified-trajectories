@@ -1,0 +1,176 @@
+from reals.Analysis.Sqrt use sqrt
+from reals.Rational.Rat use leb as qleb, ◌/◌ as ◌÷◌
+from reals.Field.CompleteField use ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊕◌, ◌≤◌ as ◌≤ℝ◌
+from RattleFloats.Proofs.Real use ◌<◌ as ◌<ℝ◌
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.position_jerk_state.specs.Motion use Optimal
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+pub mod Checks
+pub from Rattle.position_jerk_state.specs.Checks use Physical
+pub mod Motion
+use reals.Rational.Rat as Q
+
+abbrev pub digits : List ℕ → ℕ
+digits [] = 0
+digits (x ∷ xs) = digits xs * 4294967296 + x
+
+abbrev pub number : List ℕ → ℕ
+number xs = digits (reverse xs)
+
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+
+-- Decode the sign, biased exponent and significand directly from a binary64 word.
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+    let exp = bits / (2 ^ 52) in
+    let shift = exp - 1 in
+    let mant = bits - shift * 2 ^ 52 in
+    (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+
+abbrev pub value : ℕ → ℚ
+value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+
+abbrev pub face : Bool → ℝ → ℝ
+face false x = x
+face true x = neg x
+
+abbrev pub F : ℕ → ℝ
+F x = rat (value x)
+
+abbrev pub Profile : Type 0
+Profile = ℕ × ℕ × ℕ × ℕ × ℕ × Bool
+
+abbrev pub Finite : ℕ → Type 0
+Finite bits = bits % (2 ^ 63) < 9218868437227405312
+
+abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Safe d v0 vf v a j p =
+    Finite p.0 × Finite p.1 × Finite p.2 × Finite p.3 × Finite p.4 × Finite j
+    × Physical (F d) (F v0) (F vf) (F v) (F a) (F j)
+        (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
+
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest d v0 vf v a j p =
+    Optimal (F d) (F v0) (F vf) (F v) (F a) (F j)
+        (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
+
+abbrev pub top : ℕ
+top = 4805340802404319232
+
+
+-- The S-curve ramp time over the reals, for a nonnegative velocity change.
+abbrev pub RT : ℚ → ℚ → ℚ → ℝ
+RT a j w = cond (qleb (j ⊠ w) (a ⊠ a))
+    (rat {R = ℝ} (2 // 1) ⊛ sqrt (rat {R = ℝ} (w ÷ j))) (rat {R = ℝ} ((w ÷ a) ⊞ (a ÷ j)))
+
+-- Displacement of the two-ramp profile through peak m, with no cruise.
+abbrev pub Bdisp : ℚ → ℚ → ℚ → ℚ → ℚ → ℝ
+Bdisp a j v0 vf m =
+    ((rat {R = ℝ} (m ⊞ v0) ⊛ RT a j (m ⊟ v0)) ⊕ (rat {R = ℝ} (m ⊞ vf) ⊛ RT a j (m ⊟ vf))) ⊛ rat {R = ℝ} (1 // 2)
+
+-- One side of 2·a·j·B(m), split as q + c·sqrt(w) with w = j·(m − vi).
+abbrev pub Side : ℚ → ℚ → ℚ → ℚ → (ℚ × ℚ × ℚ) → Type 0
+Side a j m vi s =
+    let w = m ⊟ vi in
+    (((j ⊠ w) ≼ (a ⊠ a)) × (s.0 ≡ Q.𝟘) × (s.1 ≡ (2 // 1) ⊠ a ⊠ (m ⊞ vi)) × (s.2 ≡ j ⊠ w))
+    ⊎ (((a ⊠ a) ≺ (j ⊠ w)) × (s.0 ≡ (m ⊞ vi) ⊠ ((j ⊠ w) ⊞ (a ⊠ a))) × (s.1 ≡ Q.𝟘) × (s.2 ≡ Q.𝟘))
+
+abbrev pub BLe : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Type 0
+BLe d a j v0 vf m res =
+    (res ≡ true → Bdisp a j v0 vf m ≤ℝ rat {R = ℝ} d) × (res ≡ false → rat {R = ℝ} d <ℝ Bdisp a j v0 vf m)
+
+abbrev pub TermLe : ℚ → ℚ → ℚ → Bool → Type 0
+TermLe c w y res =
+    (res ≡ true → rat {R = ℝ} c ⊛ sqrt (rat {R = ℝ} w) ≤ℝ rat {R = ℝ} y) × (res ≡ false → rat {R = ℝ} y <ℝ rat {R = ℝ} c ⊛ sqrt (rat {R = ℝ} w))
+
+abbrev pub LeTerm : ℚ → ℚ → ℚ → Bool → Type 0
+LeTerm y c w res =
+    (res ≡ true → rat {R = ℝ} y ≤ℝ rat {R = ℝ} c ⊛ sqrt (rat {R = ℝ} w)) × (res ≡ false → rat {R = ℝ} c ⊛ sqrt (rat {R = ℝ} w) <ℝ rat {R = ℝ} y)
+
+abbrev pub Sum2Le : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Type 0
+Sum2Le q c1 w1 c2 w2 x res =
+    (res ≡ true → rat {R = ℝ} q ⊕ rat {R = ℝ} c1 ⊛ sqrt (rat {R = ℝ} w1) ⊕ rat {R = ℝ} c2 ⊛ sqrt (rat {R = ℝ} w2) ≤ℝ rat {R = ℝ} x)
+    × (res ≡ false → rat {R = ℝ} x <ℝ rat {R = ℝ} q ⊕ rat {R = ℝ} c1 ⊛ sqrt (rat {R = ℝ} w1) ⊕ rat {R = ℝ} c2 ⊛ sqrt (rat {R = ℝ} w2))
+
+abbrev pub BracketSq : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+BracketSq j w lo hi r =
+    (lo ≤ r) × (r < hi)
+    × ((r ≡ lo) ⊎ (j ⊠ value r ⊠ value r ≼ w))
+    × ((r + 1 ≡ hi) ⊎ (w ≺ j ⊠ value (r + 1) ⊠ value (r + 1)))
+
+abbrev pub BracketLin : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+BracketLin y q lo hi r =
+    (lo ≤ r) × (r < hi)
+    × ((r ≡ lo) ⊎ (y ⊠ value r ≼ q))
+    × ((r + 1 ≡ hi) ⊎ (q ≺ y ⊠ value (r + 1)))
+
+abbrev pub BracketPeak : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
+BracketPeak d v0 vf a j hiv lo hi r =
+    (lo ≤ r) × (r < hi)
+    × ((r ≡ lo) ⊎ (Bdisp a j v0 vf (hiv ⊞ value r) ≤ℝ rat {R = ℝ} d))
+    × ((r + 1 ≡ hi) ⊎ (rat {R = ℝ} d <ℝ Bdisp a j v0 vf (hiv ⊞ value (r + 1))))
+
+abbrev pub RampPicked : ℚ → ℚ → ℚ → ℕ → ℕ → Type 0
+RampPicked a j w r h =
+    (((j ⊠ w) ≼ (a ⊠ a)) × BracketSq j w 0 top r × (h ≡ 0))
+    ⊎ (((a ⊠ a) ≺ (j ⊠ w)) × BracketLin j a 0 top r
+        × BracketLin (j ⊠ value r) (w ⊟ (j ⊠ value r ⊠ value r)) 0 top h)
+
+abbrev pub D0real : ℚ → ℚ → ℚ → ℚ → ℝ
+D0real a j v0 vf =
+    rat {R = ℝ} ((v0 ⊞ vf) ÷ (2 // 1)) ⊛ RT a j ((Q.max v0 vf) ⊟ (Q.min v0 vf))
+
+abbrev pub D0Cmp : ℚ → ℚ → ℚ → ℚ → ℚ → (Bool × Bool) → Type 0
+D0Cmp d v0 vf a j r =
+    (r.0 ≡ true → rat {R = ℝ} d ≤ℝ D0real a j v0 vf) × (r.0 ≡ false → D0real a j v0 vf <ℝ rat {R = ℝ} d)
+    × (r.1 ≡ true → D0real a j v0 vf ≤ℝ rat {R = ℝ} d) × (r.1 ≡ false → rat {R = ℝ} d <ℝ D0real a j v0 vf)
+
+-- What solve_upper establishes: a peak target (in one of the three cases of
+-- the spec), two picked ramps, and a bracketed or absent cruise. All values
+-- are the exact dyadic values of the inputs and the returned words.
+abbrev pub Tail : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Tail d v0 vf a j p1 p2 r1 h1 c r2 h2 =
+    ((((p1 ≼ vf) × (r2 ≡ 0) × (h2 ≡ 0)) ⊎ RampPicked a j (p1 ⊟ vf) r2 h2)
+     × (let disp = (((v0 ⊞ p1) ⊠ ((value r1 ⊞ value r1) ⊞ value h1)
+          ⊞ (p1 ⊞ p2) ⊠ ((value r2 ⊞ value r2) ⊞ value h2)) ÷ (2 // 1)) in
+        ((c ≡ 0) × ((p1 ≼ Q.𝟘) ⊎ (d ≼ disp))) ⊎ BracketLin p1 (d ⊟ disp) 0 top c))
+
+abbrev pub Solved : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → (ℕ × ℕ × ℕ × ℕ × ℕ) → Type 1
+Solved d v0 vf v a j p =
+    let hiv = Q.max v0 vf in
+    (mt : ℚ) × (hiv ≼ mt)
+    × (((mt ≡ hiv) × (rat {R = ℝ} d ≡ D0real a j v0 vf))
+        ⊎ ((mt ≡ v) × (Bdisp a j v0 vf v ≤ℝ rat {R = ℝ} d))
+        ⊎ ((x : ℕ) × (mt ≡ hiv ⊞ value x) × BracketPeak d v0 vf a j hiv 0 top x))
+    × RampPicked a j (mt ⊟ v0) p.0 p.1
+    × Tail d v0 vf a j
+        (v0 ⊞ (j ⊠ value p.0 ⊠ (value p.0 ⊞ value p.1)))
+        ((v0 ⊞ (j ⊠ value p.0 ⊠ (value p.0 ⊞ value p.1)))
+          ⊟ (j ⊠ value p.3 ⊠ (value p.3 ⊞ value p.4)))
+        p.0 p.1 p.2 p.3 p.4
+
+abbrev pub SolvedAny : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → (ℕ × ℕ × ℕ × ℕ × ℕ × Bool) → Type 1
+SolvedAny d v0 vf v a j p =
+    ((p.5 ≡ false) × Solved d v0 vf v a j (p.0, p.1, p.2, p.3, p.4))
+    ⊎ ((p.5 ≡ true) × Solved (Q.neg d) (Q.neg v0) (Q.neg vf) v a j (p.0, p.1, p.2, p.3, p.4))
+
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs d v0 vf v a j =
+    -- Exact binary64 encoding of 1e-6.
+    let low = 4722366482869645 // 4722366482869645213696 in
+    let lim : ℕ → Type 0 = λ x. (low ≼ value x) × (value x ≼ 1000000 // 1) in
+    lim v × lim a × lim j
+    × (Q.neg (2000 // 1) ≼ value d) × (value d ≼ 2000 // 1)
+    × (Q.neg (value v) ≼ value v0) × (value v0 ≼ value v)
+    × (Q.neg (value v) ≼ value vf) × (value vf ≼ value v)
+    × Finite j × Finite v × Finite a × Finite d × Finite v0 × Finite vf

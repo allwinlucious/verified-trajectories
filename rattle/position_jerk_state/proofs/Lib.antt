@@ -1,0 +1,854 @@
+pub mod Motion
+pub mod Bridge
+pub mod Rad
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
+from Rattle.position_jerk_state.specs use Bdisp, number, value, magnitude
+use Rattle.position_jerk_state.specs as specs
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.position_jerk_state.crate.needs use
+    motion-zero-returns-goal, motion-sqof-times-requires-goal,
+    motion-term_le-returns-goal, motion-le_term-returns-goal,
+    motion-side-returns-goal, motion-side-returns-clause-size-goal, motion-sum2_le-returns-goal,
+    motion-b_le-returns-goal, motion-d0_cmp-returns-goal, motion-ramp-returns-then-at_most-goal,
+    motion-find_peak-returns-goal, motion-solve_upper-find_peak-x-requires-goal,
+    motion-solve_upper-find_lin-c-requires-goal, motion-solve_upper-returns-goal,
+    motion-copy-returns-goal, motion-copy-returns-clause-size-goal,
+    nat-at_most-returns-goal, nat-at_most-returns-clause-back-goal, nat-magnitude-returns-goal,
+    nat-constant-returns-goal, nat-sub-returns-goal, nat-minus-returns-goal,
+    nat-nonpos-returns-goal, nat-nonpos-returns-clause-back-goal, nat-plus-returns-goal, nat-times-returns-goal
+from RattleGenerated.Prelude use
+    Bool, List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
+from std.List use reverse-append
+from native.Nat use pow-add, mul_comm, mul-le-mul_right
+from std.Path use ap, subst, sym, ◌∙◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from std.Bool use false, false≢true, true
+from RattleFloats.Proofs.Real use rat-add, rat_mono
+from native.Rat use Below-of_≤, mul_nonneg, mul-pos, mul-zero, unit_fraction-pos, ≤_of_≡ as q_le_of_eq, ≤_trans as q_le_trans, ≤_antisymm as q_antisymm, ≤_refl as q_le_refl
+from native.Bool use ltb-eq-true_iff
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Analysis.Sqrt use sqrt
+from reals.Field.CompleteField use OrderedField, neg, rat,
+from reals.Field.FieldLaws use ≤_antisymm as r_antisymm
+from reals.Field.CompleteField use ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊕◌, ◌≤◌ as ◌≤ℝ◌
+from RattleFloats.Proofs.Real use ◌<◌ as ◌<ℝ◌
+from native.Rat use total as q_total
+use reals.Rational.Rat as Q
+from Rattle.position_jerk_state.crate.proofs.Rad use
+    CS, b_le_of, bound_term, bound_term2, coeff_neg_eq, coeff_pos_eq, d0_sat_of, d0_tri_of, le_both_neg, le_lt_mixed, le_lt_neg, le_lt_pos, le_nonpos, le_pos, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, q_sub_nonneg, rat_2aj,
+    eq_le, eq_le_r, eq_lt, eq_lt_r, rat_lt, sum2_neg_sq, sum2_neg_sq_lt, sum2_neg_true, sum2_pos_false, sum2_pos_sq, sum2_pos_sq_lt, term_both_neg, term_lt_mixed, term_lt_neg, term_lt_pos, term_nonpos, term_pos, y_eq
+from RattleFloats.Proofs.Fractions use //_mono, //_le_iff, //_same, add-//, zero-//, nat-mul-//
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Rational.RatLaws use //-mul
+from reals.Rational.Rat use ℚ, inv as qinv, ◌//◌, ◌/◌ as ◌÷◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌-◌ as ◌⊟◌
+
+pub push : (xs : List ℕ) (d : ℕ) → number (xs ++ [ d ]) ≡ number xs * 4294967296 + d
+push xs d = rw (reverse-append xs [ d ]) refl
+
+pub empty : (xs : List ℕ) → length xs ≡ 0 → number xs ≡ 0
+empty [] _ = refl
+empty (x ∷ xs) bad = absurd omega
+
+pub unshift : (k : ℕ) → 32 ≤ k → 2 ^ k ≡ 2 ^ (k - 32) * 4294967296
+unshift k h = let e : k ≡ k - 32 + 32 = omega in ap (λ i. 2 ^ i) e ∙ pow-add 2 (k - 32) 32
+
+pub ruleset default_tactic = (with_powers, with_elements, push, empty, unshift)
+
+product : (a b c d : ℕ) → 0 < c → 0 < d → (a * b) // (c * d) ≡ (a // c) ⊠ (b // d)
+product a b c d hc hd =
+    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
+    let h = //_same (a * d) (c * d) a c cd hc omega in
+    lin (multiple (b // d) h & multiple (a // (c * d)) (//-mul b d hd)
+      & multiple (b // d) (nat-mul-// d a (c * d)) & nat-mul-// b a (c * d)
+      & ap (λ x. x // (c * d)) (mul_comm b a)
+      & multiple (b // d) (ap (λ x. x // (c * d)) (mul_comm d a))) (reify atom) unfold follows in tt
+
+plus : (a b c d : ℕ) → 0 < c → 0 < d → (a * d + b * c) // (c * d) ≡ (a // c) ⊞ (b // d)
+plus a b c d hc hd =
+    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
+    add-// (a * d) (b * c) (c * d) ∙ rw (//_same (a * d) (c * d) a c cd hc omega, //_same (b * c) (c * d) b d cd hd omega) refl
+
+pub nat-minus-returns {𝓁} : nat-minus-returns-goal {𝓁}
+nat-minus-returns k = rw k.fields_of-x.is (ring (reify atom) (unfold alike in tt))
+
+pub nat-nonpos-returns {𝓁} : nat-nonpos-returns-goal {𝓁}
+nat-nonpos-returns k h =
+    let x = k.fields_of-x in
+    let e : number x.p ≤ number x.n = grind (with_elements, k.le.ensures.value h) in
+    rw x.is (lin (//_mono _ _ (2 ^ x.e) e) (reify atom) unfold follows in tt)
+
+pub nat-nonpos-returns-clause-back {𝓁} : nat-nonpos-returns-clause-back-goal {𝓁}
+nat-nonpos-returns-clause-back k h =
+    let x = k.fields_of-x in
+    let p = number x.p in
+    let n = number x.n in
+    let e : n < p = grind (with_elements, k.le.ensures.back h) in
+    let g = pow_pos x.e in
+    rw x.is (λ ge.
+      let back : p // (2 ^ x.e) ≼ n // (2 ^ x.e) = lin ge (reify atom) unfold follows in tt in
+      omega only (g, mul-le-mul_right (2 ^ x.e) e, (//_le_iff _ _ _ _ g g).0 back))
+
+pub nat-plus-returns {𝓁} : nat-plus-returns-goal {𝓁}
+nat-plus-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * 2 ^ y.e + number y.p * 2 ^ x.e = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.n * 2 ^ y.e + number y.n * 2 ^ x.e = grind with_elements in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      plus (number x.p) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e),
+      plus (number x.n) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub nat-times-returns {𝓁} : nat-times-returns-goal {𝓁}
+nat-times-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * number y.p + number x.n * number y.n = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.p * number y.n + number x.n * number y.p = grind with_elements in
+    let d = 2 ^ x.e * 2 ^ y.e in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      add-// (number x.p * number y.p) (number x.n * number y.n) d,
+      add-// (number x.p * number y.n) (number x.n * number y.p) d,
+      product (number x.p) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.n) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.p) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.n) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub nat-sub-returns {𝓁} : nat-sub-returns-goal {𝓁}
+nat-sub-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * 2 ^ y.e + number y.n * 2 ^ x.e = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.n * 2 ^ y.e + number y.p * 2 ^ x.e = grind with_elements in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      plus (number x.p) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      plus (number x.n) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub nat-constant-returns {𝓁} : nat-constant-returns-goal {𝓁}
+nat-constant-returns k = rw (k.word.ensures.value, k.new.ensures.value, zero-// (2 ^ k.args.e))
+    (ring (reify atom) (unfold alike in tt))
+
+pub nat-magnitude-returns {𝓁} : nat-magnitude-returns-goal {𝓁}
+nat-magnitude-returns k =
+    let b = k.args.bits in
+    let s = b / (2 ^ 52) - 1 in
+    let hi : k.if-k-gt1074.high ≡ s - 1074 = grind_qf in
+    let lo : k.if-k-gt1074-2.low ≡ 1074 - s = grind_qf in
+    let m : number k.shift.result ≡ (b - s * 2 ^ 52) * 2 ^ (s - 1074) = grind (with_elements, hi) in
+    rw (m, lo, k.new.ensures.value, zero-// (2 ^ (1074 - s))) (ring (reify atom) (unfold alike in tt))
+
+pub nat-at_most-returns {𝓁} : nat-at_most-returns-goal {𝓁}
+nat-at_most-returns k h = lin (k.sub.ensures.value & k.nonpos.ensures.value h) (reify atom) unfold follows in tt
+
+pub nat-at_most-returns-clause-back {𝓁} : nat-at_most-returns-clause-back-goal {𝓁}
+nat-at_most-returns-clause-back k h ge = k.nonpos.ensures.back h
+    (lin (k.sub.ensures.value & ge) (reify atom) unfold follows in tt)
+
+pub motion-sqof-times-requires {𝓁} : motion-sqof-times-requires-goal {𝓁}
+motion-sqof-times-requires k = omega only (k.requires)
+
+pub motion-zero-returns {𝓁} : motion-zero-returns-goal {𝓁}
+unfolding value magnitude
+motion-zero-returns k = rw (k.constant.ensures.value) ((zero-// 1) ∙ sym (zero-// (2 ^ 1074)))
+
+pub motion-copy-returns {𝓁} : motion-copy-returns-goal {𝓁}
+motion-copy-returns k =
+    rw (k.plus.ensures.value, k.zero.ensures.value)
+      (ring (reify atom) (unfold alike in tt))
+
+pub motion-copy-returns-clause-size {𝓁} : motion-copy-returns-clause-size-goal {𝓁}
+motion-copy-returns-clause-size k =
+    rw (k.plus.ensures.size, k.zero.ensures.size) omega
+
+pub le_zero_of : (x y : ℚ) → (x ≼ y) → (y ≡ Q.𝟘) → (x ≼ Q.𝟘)
+le_zero_of x y h e = subst (λ z. x ≼ z) e h
+
+pub zero_le_of : (x y : ℚ) → (y ≼ x) → (y ≡ Q.𝟘) → (Q.𝟘 ≼ x)
+zero_le_of x y h e = subst (λ z. z ≼ x) e h
+
+pub lt_zero_of : (x y : ℚ) → (x ≺ y) → (y ≡ Q.𝟘) → (x ≺ Q.𝟘)
+lt_zero_of x y h e = subst (λ z. x ≺ z) e h
+
+pub zero_lt_of : (x y : ℚ) → (y ≺ x) → (y ≡ Q.𝟘) → (Q.𝟘 ≺ x)
+zero_lt_of x y h e = subst (λ z. z ≺ x) e h
+
+pub not_false : (b : Bool) → (b ≡ true) → (b ≡ false) → ⊥
+not_false b ht hf = false≢true (sym (sym ht ∙ hf))
+
+pub conv_le : (a b a' b' : ℚ) → (a ≡ a') → (b ≡ b') → (a ≼ b) → (a' ≼ b')
+conv_le a b a' b' e1 e2 h = subst (λ t. a' ≼ t) e2 (subst (λ t. t ≼ b) e1 h)
+
+pub conv_lt : (a b a' b' : ℚ) → (a ≡ a') → (b ≡ b') → (a ≺ b) → (a' ≺ b')
+conv_lt a b a' b' e1 e2 h = subst (λ t. a' ≺ t) e2 (subst (λ t. t ≺ b) e1 h)
+
+pub conv_le_sq : (sy sc w y c : ℚ) → (sy ≡ y ⊠ y) → (sc ≡ c ⊠ c) → (sy ≼ sc ⊠ w) → ((y ⊠ y) ≼ (c ⊠ c) ⊠ w)
+conv_le_sq sy sc w y c e1 e2 h = subst (λ t. (y ⊠ y) ≼ t ⊠ w) e2 (subst (λ t. t ≼ sc ⊠ w) e1 h)
+
+pub conv_lt_sq : (sy sc w y c : ℚ) → (sy ≡ y ⊠ y) → (sc ≡ c ⊠ c) → (sc ⊠ w ≺ sy) → (((c ⊠ c) ⊠ w) ≺ (y ⊠ y))
+conv_lt_sq sy sc w y c e1 e2 h = subst (λ t. t ⊠ w ≺ (y ⊠ y)) e2 (subst (λ t. sc ⊠ w ≺ t) e1 h)
+
+pub conv_le_sq2 : (sc sy w c y : ℚ) → (sc ≡ c ⊠ c) → (sy ≡ y ⊠ y) → (sc ⊠ w ≼ sy) → (((c ⊠ c) ⊠ w) ≼ (y ⊠ y))
+conv_le_sq2 sc sy w c y e1 e2 h = subst (λ t. t ⊠ w ≼ (y ⊠ y)) e1 (subst (λ t. sc ⊠ w ≼ t) e2 h)
+
+pub conv_lt_sq2 : (sc sy w c y : ℚ) → (sc ≡ c ⊠ c) → (sy ≡ y ⊠ y) → (sy ≺ sc ⊠ w) → ((y ⊠ y) ≺ ((c ⊠ c) ⊠ w))
+conv_lt_sq2 sc sy w c y e1 e2 h = subst (λ t. (y ⊠ y) ≺ t ⊠ w) e1 (subst (λ t. t ≺ sc ⊠ w) e2 h)
+
+pub value_zero : value 0 ≡ Q.𝟘
+unfolding value magnitude
+value_zero = zero-// (2 ^ 1074)
+
+pub motion-term_le-returns {𝓁} : motion-term_le-returns-goal {𝓁}
+motion-term_le-returns k hw = elim k.if-at_most.branch [
+  | inl way ↦ elim way.if-at_most-then-at_most.branch [
+    | inl w2 ↦
+      let c0 = le_zero_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      let y0 = zero_le_of _ _ (way.at_most-then-at_most.ensures.value w2.if-at_most-then-at_most.is)
+          (way.zero-then-at_most.ensures.value ∙ value_zero) in
+      (λ _. term_nonpos _ _ _ c0 y0,
+       λ bad. absurd (not_false _ (way.value-is ∙ w2.value-is) bad))
+    | inr w2 ↦
+      let c0 = le_zero_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      let y0 = q_total Q.𝟘 k.args.y.now.0 (lt_zero_of _ _
+          (way.at_most-then-at_most.ensures.back w2.if-at_most-then-at_most.is)
+          (way.zero-then-at_most.ensures.value ∙ value_zero)) in
+      (λ h. term_both_neg _ _ _ c0 y0 hw
+          (rat_mono _ _ (conv_le_sq _ _ _ _ _ w2.sqof.ensures.value w2.sqof-else-at_most.ensures.value
+            (subst (λ t. w2.sqof.result.0 ≼ t) w2.times.ensures.value
+              (w2.at_most-else-at_most.ensures.value (sym (way.value-is ∙ w2.value-is) ∙ h))))),
+       λ bad. term_lt_neg _ _ _ c0 y0 hw
+          (rat_lt _ _ (conv_lt_sq _ _ _ _ _ w2.sqof.ensures.value w2.sqof-else-at_most.ensures.value
+            (subst (λ t. t ≺ w2.sqof.result.0) w2.times.ensures.value
+              (w2.at_most-else-at_most.ensures.back (sym (way.value-is ∙ w2.value-is) ∙ bad))))))
+  ]
+  | inr way ↦ elim way.if-at_most-else-at_most.branch [
+    | inl w2 ↦
+      let y0 = zero_le_of _ _ (way.at_most-else-at_most-2.ensures.value w2.if-at_most-else-at_most.is)
+          (way.zero-else-at_most.ensures.value ∙ value_zero) in
+      (λ h. term_pos _ _ _ y0 hw
+          (rat_mono _ _ (conv_le_sq2 _ _ _ _ _ w2.sqof-then-at_most.ensures.value w2.sqof-then-at_most-2.ensures.value
+            (subst (λ t. t ≼ w2.sqof-then-at_most-2.result.0) w2.times-then-at_most.ensures.value
+              (w2.at_most-then-at_most-2.ensures.value (sym (way.value-is ∙ w2.value-is) ∙ h))))),
+       λ bad. term_lt_pos _ _ _
+          (q_total _ Q.𝟘 (zero_lt_of _ _
+            (k.at_most.ensures.back way.if-at_most.is)
+            (k.zero.ensures.value ∙ value_zero)))
+          y0 hw
+          (rat_lt _ _ (subst (λ t. (k.args.y.now.0 ⊠ k.args.y.now.0) ≺ t ⊠ k.args.w.now.0)
+              w2.sqof-then-at_most.ensures.value
+              (subst (λ t. (k.args.y.now.0 ⊠ k.args.y.now.0) ≺ t) w2.times-then-at_most.ensures.value
+                (subst (λ t. t ≺ w2.times-then-at_most.result.0) w2.sqof-then-at_most-2.ensures.value
+                  (w2.at_most-then-at_most-2.ensures.back (sym (way.value-is ∙ w2.value-is) ∙ bad)))))))
+    | inr w2 ↦
+      (λ h. absurd (not_false _ h (way.value-is ∙ w2.value-is)),
+       λ _. term_lt_mixed _ _ _
+          (q_total _ Q.𝟘 (zero_lt_of _ _
+            (k.at_most.ensures.back way.if-at_most.is)
+            (k.zero.ensures.value ∙ value_zero)))
+          (lt_zero_of _ _
+            (way.at_most-else-at_most-2.ensures.back w2.if-at_most-else-at_most.is)
+            (way.zero-else-at_most.ensures.value ∙ value_zero)))
+  ]
+]
+
+pub motion-le_term-returns {𝓁} : motion-le_term-returns-goal {𝓁}
+motion-le_term-returns k hw = elim k.if-at_most.branch [
+  | inl way ↦ elim way.if-at_most-then-at_most.branch [
+    | inl w2 ↦
+      let c0 = zero_le_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      let y0 = le_zero_of _ _ (way.at_most-then-at_most.ensures.value w2.if-at_most-then-at_most.is)
+          (way.zero-then-at_most.ensures.value ∙ value_zero) in
+      (λ _. le_nonpos _ _ _ y0 c0,
+       λ bad. absurd (not_false _ (way.value-is ∙ w2.value-is) bad))
+    | inr w2 ↦
+      let c0 = zero_le_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      let y0 = q_total _ Q.𝟘 (zero_lt_of _ _
+          (way.at_most-then-at_most.ensures.back w2.if-at_most-then-at_most.is)
+          (way.zero-then-at_most.ensures.value ∙ value_zero)) in
+      (λ h. le_pos _ _ _ c0 hw
+          (rat_mono _ _ (conv_le_sq _ _ _ _ _ w2.sqof.ensures.value w2.sqof-else-at_most.ensures.value
+            (subst (λ t. w2.sqof.result.0 ≼ t) w2.times.ensures.value
+              (w2.at_most-else-at_most.ensures.value (sym (way.value-is ∙ w2.value-is) ∙ h))))),
+       λ bad. le_lt_pos _ _ _ c0 y0 hw
+          (rat_lt _ _ (conv_lt_sq _ _ _ _ _ w2.sqof.ensures.value w2.sqof-else-at_most.ensures.value
+            (subst (λ t. t ≺ w2.sqof.result.0) w2.times.ensures.value
+              (w2.at_most-else-at_most.ensures.back (sym (way.value-is ∙ w2.value-is) ∙ bad))))))
+  ]
+  | inr way ↦ elim way.if-at_most-else-at_most.branch [
+    | inl w2 ↦
+      let c0 = q_total Q.𝟘 _ (lt_zero_of _ _
+          (k.at_most.ensures.back way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero)) in
+      let y0 = le_zero_of _ _ (way.at_most-else-at_most-2.ensures.value w2.if-at_most-else-at_most.is)
+          (way.zero-else-at_most.ensures.value ∙ value_zero) in
+      (λ h. le_both_neg _ _ _ c0 y0 hw
+          (rat_mono _ _ (subst (λ t. (k.args.c.now.0 ⊠ k.args.c.now.0) ⊠ k.args.w.now.0 ≼ t)
+              w2.sqof-then-at_most-2.ensures.value
+              (subst (λ t. t ⊠ k.args.w.now.0 ≼ w2.sqof-then-at_most-2.result.0)
+                w2.sqof-then-at_most.ensures.value
+                (subst (λ t. t ≼ w2.sqof-then-at_most-2.result.0) w2.times-then-at_most.ensures.value
+                  (w2.at_most-then-at_most-2.ensures.value (sym (way.value-is ∙ w2.value-is) ∙ h)))))),
+       λ bad. le_lt_neg _ _ _ c0 y0 hw
+          (rat_lt _ _ (subst (λ t. (k.args.y.now.0 ⊠ k.args.y.now.0) ≺ t ⊠ k.args.w.now.0)
+              w2.sqof-then-at_most.ensures.value
+              (subst (λ t. (k.args.y.now.0 ⊠ k.args.y.now.0) ≺ t) w2.times-then-at_most.ensures.value
+                (subst (λ t. t ≺ w2.times-then-at_most.result.0) w2.sqof-then-at_most-2.ensures.value
+                  (w2.at_most-then-at_most-2.ensures.back (sym (way.value-is ∙ w2.value-is) ∙ bad)))))))
+    | inr w2 ↦
+      (λ h. absurd (not_false _ h (way.value-is ∙ w2.value-is)),
+       λ _. le_lt_mixed _ _ _
+          (q_total Q.𝟘 _ (lt_zero_of _ _
+            (k.at_most.ensures.back way.if-at_most.is)
+            (k.zero.ensures.value ∙ value_zero)))
+          (zero_lt_of _ _
+            (way.at_most-else-at_most-2.ensures.back w2.if-at_most-else-at_most.is)
+            (way.zero-else-at_most.ensures.value ∙ value_zero)))
+  ]
+]
+
+pub motion-side-returns {𝓁} : motion-side-returns-goal {𝓁}
+motion-side-returns k = elim k.if-at_most.branch [
+  | inl way ↦ subst (λ t. specs.Side k.args.a.now.0 k.args.j.now.0 k.args.m.now.0 k.args.vi.now.0 (t.0.0, t.1.0, t.2.0))
+      (sym way.value-is)
+      (inl (
+        subst (λ t. k.args.j.now.0 ⊠ t ≼ k.args.a.now.0 ⊠ k.args.a.now.0) k.sub-w.ensures.value
+          (conv_le _ _ _ _ k.times.ensures.value k.times-2.ensures.value
+            (k.at_most.ensures.value way.if-at_most.is)),
+        way.zero.ensures.value ∙ value_zero,
+        way.times-then-at_most-2.ensures.value
+          ∙ ap (λ t. t ⊠ k.plus-s.result.0) way.times-then-at_most.ensures.value
+          ∙ ap (λ t. (t ⊠ k.args.a.now.0) ⊠ k.plus-s.result.0) way.constant.ensures.value
+          ∙ ap (λ t. ((2 // (2 ^ 0)) ⊠ k.args.a.now.0) ⊠ t) k.plus-s.ensures.value
+          ∙ ring (reify atom) (unfold alike in tt),
+        way.times-then-at_most-3.ensures.value
+          ∙ ap (λ t. k.args.j.now.0 ⊠ t) k.sub-w.ensures.value))
+  | inr way ↦ subst (λ t. specs.Side k.args.a.now.0 k.args.j.now.0 k.args.m.now.0 k.args.vi.now.0 (t.0.0, t.1.0, t.2.0))
+      (sym way.value-is)
+      (inr (
+        subst (λ t. k.args.a.now.0 ⊠ k.args.a.now.0 ≺ k.args.j.now.0 ⊠ t) k.sub-w.ensures.value
+          (conv_lt _ _ _ _ k.times-2.ensures.value k.times.ensures.value
+            (k.at_most.ensures.back way.if-at_most.is)),
+        way.times-q.ensures.value
+          ∙ ap (λ t. t ⊠ way.plus.result.0) k.plus-s.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊞ k.args.vi.now.0) ⊠ t) way.plus.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊞ k.args.vi.now.0) ⊠ (t ⊞ way.times-else-at_most-2.result.0))
+              way.times-else-at_most.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊞ k.args.vi.now.0)
+              ⊠ ((k.args.j.now.0 ⊠ t) ⊞ way.times-else-at_most-2.result.0)) k.sub-w.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊞ k.args.vi.now.0)
+              ⊠ ((k.args.j.now.0 ⊠ (k.args.m.now.0 ⊟ k.args.vi.now.0)) ⊞ t))
+              way.times-else-at_most-2.ensures.value,
+        way.zero-else-at_most.ensures.value ∙ value_zero,
+        way.zero-else-at_most-2.ensures.value ∙ value_zero))
+]
+
+pub motion-side-returns-clause-size {𝓁} : motion-side-returns-clause-size-goal {𝓁}
+motion-side-returns-clause-size k = elim k.if-at_most.branch [
+  | inl way ↦ subst (λ t. (t.0.1 ≤ 12000) × (t.1.1 ≤ 6000) × (t.2.1 ≤ 6000)) (sym way.value-is)
+      (omega only (way.zero.ensures.size),
+       omega only (way.times-then-at_most-2.ensures.size, way.times-then-at_most.ensures.size,
+         way.constant.ensures.size, k.plus-s.ensures.size, k.requires),
+       omega only (way.times-then-at_most-3.ensures.size, k.sub-w.ensures.size, k.requires))
+  | inr way ↦ subst (λ t. (t.0.1 ≤ 12000) × (t.1.1 ≤ 6000) × (t.2.1 ≤ 6000)) (sym way.value-is)
+      (omega only (way.times-q.ensures.size, way.plus.ensures.size, k.plus-s.ensures.size,
+         way.times-else-at_most.ensures.size, way.times-else-at_most-2.ensures.size, k.sub-w.ensures.size, k.requires),
+       omega only (way.zero-else-at_most.ensures.size),
+       omega only (way.zero-else-at_most-2.ensures.size))
+]
+
+pub motion-sum2_le-returns {𝓁} : motion-sum2_le-returns-goal {𝓁}
+motion-sum2_le-returns k hw1 hw2 = elim k.if-at_most.branch [
+  | inl way ↦ elim way.if-term_le.branch [
+    | inl w2 ↦
+      let c0 = le_zero_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      (λ _. sum2_neg_true _ _ _ _ _ _ c0
+          (eq_le_r _ _ _ (y_eq _ _ _ k.sub-y.ensures.value)
+            ((way.term_le.ensures.value hw2).0 w2.if-term_le.is)),
+       λ bad. absurd (not_false _ (way.value-is ∙ w2.value-is) bad))
+    | inr w2 ↦
+      let c0 = le_zero_of _ _ (k.at_most.ensures.value way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero) in
+      let lt = (way.term_le.ensures.value hw2).1 w2.if-term_le.is in
+      let tf = w2.term_le-else-term_le.ensures.value hw2 in
+      let cq : w2.times-coeff.result.0 ≡ (Q.neg ((2 // (2 ^ 0)) ⊠ k.sub-y.result.0)) ⊠ k.args.c2.now.0 =
+        w2.times-coeff.ensures.value
+          ∙ ap (λ z. z ⊠ k.args.c2.now.0) w2.minus.ensures.value
+          ∙ ap (λ z. (Q.neg z) ⊠ k.args.c2.now.0)
+              (w2.times.ensures.value
+                ∙ ap (λ z. z ⊠ k.sub-y.result.0) w2.constant.ensures.value) in
+      let bq : w2.sub-bound.result.0 ≡ (((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0)
+          ⊟ (k.sub-y.result.0 ⊠ k.sub-y.result.0))
+          ⊟ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0) =
+        w2.sub-bound.ensures.value
+          ∙ ap (λ z. w2.sub.result.0 ⊟ z) w2.times-else-term_le-2.ensures.value
+          ∙ ap (λ z. w2.sub.result.0 ⊟ (z ⊠ k.args.w2.now.0)) w2.sqof-else-term_le-2.ensures.value
+          ∙ ap (λ z. z ⊟ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0)) w2.sub.ensures.value
+          ∙ ap (λ z. (z ⊟ w2.sqof-else-term_le.result.0)
+              ⊟ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0))
+              w2.times-else-term_le.ensures.value
+          ∙ ap (λ z. ((z ⊠ k.args.w1.now.0) ⊟ w2.sqof-else-term_le.result.0)
+              ⊟ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0)) w2.sqof.ensures.value
+          ∙ ap (λ z. (((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0) ⊟ z)
+              ⊟ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0))
+              w2.sqof-else-term_le.ensures.value in
+      (λ h. sum2_neg_sq _ _ _ _ _ _ _ k.sub-y.ensures.value c0 hw1 hw2 lt
+          (eq_le_r _ _ _ ((ap (λ z. rat {R = ℝ} z) bq) ∙ (bound_term _ _ _ _ _ hw1 hw2))
+            (eq_le _ _ _ (coeff_neg_eq _ _ _)
+              (eq_le _ _ _ (ap (λ z. z ⊛ sqrt (rat {R = ℝ} k.args.w2.now.0)) (ap (λ z. rat {R = ℝ} z) cq))
+                (tf.0 (sym (way.value-is ∙ w2.value-is) ∙ h))))),
+       λ bad. sum2_neg_sq_lt _ _ _ _ _ _ _ k.sub-y.ensures.value c0 hw1 hw2 lt
+          (eq_lt _ _ _ ((ap (λ z. rat {R = ℝ} z) bq) ∙ (bound_term _ _ _ _ _ hw1 hw2))
+            (eq_lt_r _ _ _ ((ap (λ z. z ⊛ sqrt (rat {R = ℝ} k.args.w2.now.0)) (ap (λ z. rat {R = ℝ} z) cq))
+                ∙ (coeff_neg_eq _ _ _))
+              (tf.1 (sym (way.value-is ∙ w2.value-is) ∙ bad)))))
+  ]
+  | inr way ↦ elim way.if-term_le-else-at_most.branch [
+    | inl w2 ↦
+      let c0 = q_total _ Q.𝟘 (zero_lt_of _ _
+          (k.at_most.ensures.back way.if-at_most.is)
+          (k.zero.ensures.value ∙ value_zero)) in
+      let le = (way.term_le-else-at_most.ensures.value hw2).0 w2.if-term_le-else-at_most.is in
+      let tf = w2.term_le-then-term_le.ensures.value hw2 in
+      let cq : w2.times-coeff-then-term_le.result.0 ≡ ((2 // (2 ^ 0)) ⊠ k.sub-y.result.0) ⊠ k.args.c2.now.0 =
+        w2.times-coeff-then-term_le.ensures.value
+          ∙ ap (λ z. z ⊠ k.args.c2.now.0)
+              (w2.times-then-term_le.ensures.value
+                ∙ ap (λ z. z ⊠ k.sub-y.result.0) w2.constant-then-term_le.ensures.value) in
+      let bq : w2.sub-bound-then-term_le.result.0 ≡ (((k.sub-y.result.0 ⊠ k.sub-y.result.0)
+          ⊞ ((k.args.c2.now.0 ⊠ k.args.c2.now.0) ⊠ k.args.w2.now.0))
+          ⊟ ((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0)) =
+        w2.sub-bound-then-term_le.ensures.value
+          ∙ ap (λ z. w2.plus.result.0 ⊟ z) w2.times-then-term_le-3.ensures.value
+          ∙ ap (λ z. w2.plus.result.0 ⊟ (z ⊠ k.args.w1.now.0)) w2.sqof-then-term_le-3.ensures.value
+          ∙ ap (λ z. z ⊟ ((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0)) w2.plus.ensures.value
+          ∙ ap (λ z. (z ⊞ w2.times-then-term_le-2.result.0)
+              ⊟ ((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0))
+              w2.sqof-then-term_le.ensures.value
+          ∙ ap (λ z. ((k.sub-y.result.0 ⊠ k.sub-y.result.0) ⊞ z)
+              ⊟ ((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0))
+              w2.times-then-term_le-2.ensures.value
+          ∙ ap (λ z. ((k.sub-y.result.0 ⊠ k.sub-y.result.0) ⊞ (z ⊠ k.args.w2.now.0))
+              ⊟ ((k.args.c1.now.0 ⊠ k.args.c1.now.0) ⊠ k.args.w1.now.0))
+              w2.sqof-then-term_le-2.ensures.value in
+      (λ h. sum2_pos_sq _ _ _ _ _ _ _ k.sub-y.ensures.value c0 hw1 hw2 le
+          (eq_le_r _ _ _ ((ap (λ z. rat {R = ℝ} z) bq) ∙ (bound_term2 _ _ _ _ _ hw1 hw2))
+            (eq_le _ _ _ (coeff_pos_eq _ _ _)
+              (eq_le _ _ _ (ap (λ z. z ⊛ sqrt (rat {R = ℝ} k.args.w2.now.0)) (ap (λ z. rat {R = ℝ} z) cq))
+                (tf.0 (sym (way.value-is ∙ w2.value-is) ∙ h))))),
+       λ bad. sum2_pos_sq_lt _ _ _ _ _ _ _ k.sub-y.ensures.value c0 hw1 hw2 le
+          (eq_lt _ _ _ ((ap (λ z. rat {R = ℝ} z) bq) ∙ (bound_term2 _ _ _ _ _ hw1 hw2))
+            (eq_lt_r _ _ _ ((ap (λ z. z ⊛ sqrt (rat {R = ℝ} k.args.w2.now.0)) (ap (λ z. rat {R = ℝ} z) cq))
+                ∙ (coeff_pos_eq _ _ _))
+              (tf.1 (sym (way.value-is ∙ w2.value-is) ∙ bad)))))
+    | inr w2 ↦
+      (λ h. absurd (not_false _ h (way.value-is ∙ w2.value-is)),
+       λ _. sum2_pos_false _ _ _ _ _ _
+          (q_total _ Q.𝟘 (zero_lt_of _ _
+            (k.at_most.ensures.back way.if-at_most.is)
+            (k.zero.ensures.value ∙ value_zero)))
+          (eq_lt _ _ _ (y_eq _ _ _ k.sub-y.ensures.value)
+            ((way.term_le-else-at_most.ensures.value hw2).1 w2.if-term_le-else-at_most.is)))
+  ]
+]
+
+pub motion-b_le-returns {𝓁} : motion-b_le-returns-goal {𝓁}
+motion-b_le-returns k ha hj hv0 hvf =
+    let sx = k.side-x.ensures.value in
+    let sy = k.side-y.ensures.value in
+    let hwx : Q.𝟘 ≼ k.side-x.result.2.0 = elim sx [
+      | inl p ↦ subst (λ z. Q.𝟘 ≼ z) (sym p.3)
+          (mul_nonneg _ _ (q_total _ Q.𝟘 hj) (q_sub_nonneg _ _ hv0))
+      | inr p ↦ subst (λ z. Q.𝟘 ≼ z) (sym p.3) (q_le_refl Q.𝟘)
+    ] in
+    let hwy : Q.𝟘 ≼ k.side-y.result.2.0 = elim sy [
+      | inl p ↦ subst (λ z. Q.𝟘 ≼ z) (sym p.3)
+          (mul_nonneg _ _ (q_total _ Q.𝟘 hj) (q_sub_nonneg _ _ hvf))
+      | inr p ↦ subst (λ z. Q.𝟘 ≼ z) (sym p.3) (q_le_refl Q.𝟘)
+    ] in
+    let sf = k.sum2_le.ensures.value hwx hwy in
+    let bx = b_le_of _ _ _ _ _ _ _ _ _ _ _ _ ha hj hv0 hvf sx sy in
+    let eql : rat {R = ℝ} k.plus.result.0
+        ≡ rat {R = ℝ} (k.side-x.result.0.0 ⊞ k.side-y.result.0.0) =
+      ap (λ z. rat {R = ℝ} z) k.plus.ensures.value in
+    let eqr : rat {R = ℝ} k.times-bound.result.0
+        ≡ (rat {R = ℝ} (2 // 1) ⊛ rat {R = ℝ} k.args.a.now.0 ⊛ rat {R = ℝ} k.args.j.now.0)
+          ⊛ rat {R = ℝ} k.args.d.now.0 =
+      ap (λ z. rat {R = ℝ} z)
+          (k.times-bound.ensures.value
+            ∙ ap (λ z. z ⊠ k.times-2.result.0) k.times.ensures.value
+            ∙ ap (λ z. (z ⊠ k.args.a.now.0) ⊠ k.times-2.result.0) k.constant.ensures.value
+            ∙ ap (λ z. ((2 // (2 ^ 0)) ⊠ k.args.a.now.0) ⊠ z) k.times-2.ensures.value)
+        ∙ rat_2aj _ _ _ in
+    (λ h. bx.0 (eq_le_r _ _ _ eqr
+          (eq_le _ _ _ (ap (λ z. z ⊕ CS k.side-x.result.1.0 k.side-x.result.2.0 ⊕ CS k.side-y.result.1.0 k.side-y.result.2.0) eql) (sf.0 h))),
+     λ bad. bx.1 (eq_lt_r _ _ _ (ap (λ z. z ⊕ CS k.side-x.result.1.0 k.side-x.result.2.0 ⊕ CS k.side-y.result.1.0 k.side-y.result.2.0) eql)
+          (eq_lt _ _ _ eqr (sf.1 bad))))
+
+pub motion-d0_cmp-returns {𝓁} : motion-d0_cmp-returns-goal {𝓁}
+motion-d0_cmp-returns k ha hj =
+    let weq : k.if-at_most.w.0 ≡ (Q.max k.args.v0.now.0 k.args.vf.now.0) ⊟ (Q.min k.args.v0.now.0 k.args.vf.now.0) =
+      elim k.if-at_most.branch [
+        | inl ww ↦ (ap (λ z. z.0) ww.w-is) ∙ ww.sub-w.ensures.value
+            ∙ ap (λ z. z ⊟ k.args.vf.now.0) (sym (qmax_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+            ∙ ap (λ z. (Q.max k.args.v0.now.0 k.args.vf.now.0) ⊟ z) (sym (qmin_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+        | inr ww ↦ (ap (λ z. z.0) ww.w-is) ∙ ww.sub-w-else-at_most.ensures.value
+            ∙ ap (λ z. z ⊟ k.args.v0.now.0) (sym (qmax_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+            ∙ ap (λ z. (Q.max k.args.v0.now.0 k.args.vf.now.0) ⊟ z) (sym (qmin_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+      ] in
+    let hw0 : Q.𝟘 ≼ k.if-at_most.w.0 = subst (λ z. Q.𝟘 ≼ z) (sym weq)
+        (q_sub_nonneg _ _ (qmin_le_max _ _)) in
+    let beq : k.times-scaled.result.0 ≡ ((2 // (2 ^ 0)) ⊠ k.args.a.now.0) ⊠ (k.args.j.now.0 ⊠ k.args.d.now.0) =
+      k.times-scaled.ensures.value
+        ∙ ap (λ z. z ⊠ k.times-2.result.0) k.times.ensures.value
+        ∙ ap (λ z. (z ⊠ k.args.a.now.0) ⊠ k.times-2.result.0) k.constant.ensures.value
+        ∙ ap (λ z. ((2 // (2 ^ 0)) ⊠ k.args.a.now.0) ⊠ z) k.times-2.ensures.value in
+    elim k.if-at_most-2.branch [
+      | inl way ↦
+        let d0 = d0_tri_of _ _ _ _ _ _ _ k.plus-s.ensures.value weq
+            (conv_le _ _ _ _ k.times-3.ensures.value k.times-4.ensures.value
+              (k.at_most-2.ensures.value way.if-at_most-2.is)) ha hj hw0 in
+        let hw_arg : Q.𝟘 ≼ way.times-arg.result.0 =
+          subst (λ z. Q.𝟘 ≼ z) (sym way.times-arg.ensures.value)
+            (mul_nonneg _ _ (q_total _ Q.𝟘 hj) hw0) in
+        let cq : way.times-c.result.0 ≡ ((2 // (2 ^ 0)) ⊠ k.args.a.now.0) ⊠ k.plus-s.result.0 =
+          way.times-c.ensures.value
+            ∙ ap (λ z. z ⊠ k.plus-s.result.0) way.times-then-at_most.ensures.value
+            ∙ ap (λ z. (z ⊠ k.args.a.now.0) ⊠ k.plus-s.result.0) way.constant-then-at_most.ensures.value in
+        let tc : rat {R = ℝ} way.times-c.result.0 ⊛ sqrt (rat {R = ℝ} way.times-arg.result.0)
+            ≡ rat {R = ℝ} (((2 // 1) ⊠ k.args.a.now.0) ⊠ k.plus-s.result.0)
+              ⊛ sqrt (rat {R = ℝ} (k.args.j.now.0 ⊠ k.if-at_most.w.0)) =
+          ap (λ z. z ⊛ sqrt (rat {R = ℝ} way.times-arg.result.0))
+              (ap (λ z. rat {R = ℝ} z) cq)
+            ∙ ap (λ z. rat {R = ℝ} (((2 // 1) ⊠ k.args.a.now.0) ⊠ k.plus-s.result.0) ⊛ sqrt z)
+                (ap (λ z. rat {R = ℝ} z) way.times-arg.ensures.value) in
+        (λ h. d0.1 (eq_le _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+            (eq_le_r _ _ _ tc
+              ((way.le_term.ensures.value hw_arg).0 (sym (ap (λ z. z.0) way.value-is) ∙ h)))),
+         λ bad. d0.2 (eq_lt_r _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+            (eq_lt _ _ _ tc
+              ((way.le_term.ensures.value hw_arg).1 (sym (ap (λ z. z.0) way.value-is) ∙ bad)))),
+         λ h. d0.0 (eq_le_r _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+            (eq_le _ _ _ tc
+              ((way.term_le.ensures.value hw_arg).0 (sym (ap (λ z. z.1) way.value-is) ∙ h)))),
+         λ bad. d0.3 (eq_lt _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+            (eq_lt_r _ _ _ tc
+              ((way.term_le.ensures.value hw_arg).1 (sym (ap (λ z. z.1) way.value-is) ∙ bad)))))
+      | inr way ↦
+        let d0 = d0_sat_of _ _ _ _ _ _ _ k.plus-s.ensures.value weq
+            (conv_lt _ _ _ _ k.times-4.ensures.value k.times-3.ensures.value
+              (k.at_most-2.ensures.back way.if-at_most-2.is)) ha hj in
+        let qc : rat {R = ℝ} way.times-q.result.0
+            ≡ rat {R = ℝ} (k.plus-s.result.0 ⊠ ((k.args.j.now.0 ⊠ k.if-at_most.w.0) ⊞ (k.args.a.now.0 ⊠ k.args.a.now.0))) =
+          ap (λ z. rat {R = ℝ} z)
+            (way.times-q.ensures.value
+              ∙ ap (λ z. k.plus-s.result.0 ⊠ z)
+                  (way.plus.ensures.value
+                    ∙ ap (λ z. z ⊞ way.times-else-at_most-2.result.0) way.times-else-at_most.ensures.value
+                    ∙ ap (λ z. (k.args.j.now.0 ⊠ k.if-at_most.w.0) ⊞ z) way.times-else-at_most-2.ensures.value)) in
+        (λ h. d0.1 (eq_le_r _ _ _ qc
+            (eq_le _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+              (rat_mono _ _ (way.at_most-else-at_most.ensures.value (sym (ap (λ z. z.0) way.value-is) ∙ h))))),
+         λ bad. d0.2 (eq_lt _ _ _ qc
+            (eq_lt_r _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+              (rat_lt _ _ (way.at_most-else-at_most.ensures.back (sym (ap (λ z. z.0) way.value-is) ∙ bad))))),
+         λ h. d0.0 (eq_le _ _ _ qc
+            (eq_le_r _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+              (rat_mono _ _ (way.at_most-else-at_most-2.ensures.value (sym (ap (λ z. z.1) way.value-is) ∙ h))))),
+         λ bad. d0.3 (eq_lt_r _ _ _ qc
+            (eq_lt _ _ _ (ap (λ z. rat {R = ℝ} z) beq)
+              (rat_lt _ _ (way.at_most-else-at_most-2.ensures.back (sym (ap (λ z. z.1) way.value-is) ∙ bad))))))
+    ]
+
+pub value_nonneg : (n : ℕ) → (n < 2 ^ 63) → (Q.𝟘 ≼ value n)
+unfolding value magnitude
+value_nonneg n h = rw ((ltb-eq-true_iff n (2 ^ 63)).1 h)
+    (q_le_trans _ _ _ (q_le_of_eq _ _ (sym (zero-// (2 ^ (1074 - (n / (2 ^ 52) - 1))))))
+      (//_mono 0 ((n - (n / (2 ^ 52) - 1) * (2 ^ 52)) * (2 ^ ((n / (2 ^ 52) - 1) - 1074)))
+        (2 ^ (1074 - (n / (2 ^ 52) - 1))) omega))
+
+pub value_one_pos : (Q.𝟘 ≺ value 1)
+unfolding value magnitude
+value_one_pos = unit_fraction-pos (2 ^ 1074 - 1)
+
+pub motion-ramp-returns-then-at_most {𝓁} : motion-ramp-returns-then-at_most-goal {𝓁}
+motion-ramp-returns-then-at_most k hw ha hj =
+    let wz = le_zero_of _ _ (k.at_most.ensures.value k.if-at_most.is)
+        (k.zero.ensures.value ∙ value_zero) in
+    let weq : k.args.w.now.0 ≡ Q.𝟘 = sym (q_antisymm _ _ hw wz) in
+    let ineq = subst (λ z. k.args.j.now.0 ⊠ z ≼ k.args.a.now.0 ⊠ k.args.a.now.0) (sym weq)
+        (subst (λ z. z ≼ k.args.a.now.0 ⊠ k.args.a.now.0) (sym (mul-zero k.args.j.now.0))
+          (mul_nonneg _ _ (q_total _ Q.𝟘 ha) (q_total _ Q.𝟘 ha))) in
+    inl (ineq,
+      (omega, omega, inl refl,
+        inr (subst (λ z. z ≺ k.args.j.now.0 ⊠ value 1 ⊠ value 1) (sym weq)
+          (mul-pos _ _ (mul-pos _ _ hj value_one_pos) value_one_pos))),
+      refl)
+
+pub motion-find_peak-returns {𝓁} : motion-find_peak-returns-goal {𝓁}
+motion-find_peak-returns k ha hj = elim k.if-b_le.branch [
+  | inl way ↦
+    let r = way.find_peak.ensures.value ha hj in
+    let meq : k.plus.result.0 ≡ k.args.hiv.now.0 ⊞ value k.mid.result =
+      k.plus.ensures.value ∙ ap (λ z. k.args.hiv.now.0 ⊞ z) k.decode.ensures.value in
+    let hv0m = subst (λ z. k.args.v0.now.0 ≼ z) (sym meq)
+        (q_le_trans _ _ _ k.requires.8
+          (lin (value_nonneg k.mid.result (omega only (k.mid.is, k.requires.0, k.requires.1))) (reify atom) unfold follows in tt)) in
+    let hvfm = subst (λ z. k.args.vf.now.0 ≼ z) (sym meq)
+        (q_le_trans _ _ _ k.requires.9
+          (lin (value_nonneg k.mid.result (omega only (k.mid.is, k.requires.0, k.requires.1))) (reify atom) unfold follows in tt)) in
+    (omega only (r.0, k.mid.is, k.requires.0, way.value-is),
+     subst (λ z. z < k.args.hi) (sym way.value-is) r.1,
+     subst (λ z. (z ≡ k.args.lo) ⊎ (Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value z) ≤ℝ rat {R = ℝ} k.args.d.now.0)) (sym way.value-is)
+       (elim r.2 [
+         | inl e ↦ inr (subst (λ z. Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value z) ≤ℝ rat {R = ℝ} k.args.d.now.0)
+             (sym e)
+             (subst (λ z. Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 z ≤ℝ rat {R = ℝ} k.args.d.now.0)
+               meq ((k.b_le.ensures.value ha hj hv0m hvfm).0 way.if-b_le.is)))
+         | inr h ↦ inr h
+       ]),
+     subst (λ z. (z + 1 ≡ k.args.hi) ⊎ (rat {R = ℝ} k.args.d.now.0 <ℝ Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value (z + 1)))) (sym way.value-is) r.3)
+  | inr way ↦
+    let r = way.find_peak-else-b_le.ensures.value ha hj in
+    let meq : k.plus.result.0 ≡ k.args.hiv.now.0 ⊞ value k.mid.result =
+      k.plus.ensures.value ∙ ap (λ z. k.args.hiv.now.0 ⊞ z) k.decode.ensures.value in
+    let hv0m = subst (λ z. k.args.v0.now.0 ≼ z) (sym meq)
+        (q_le_trans _ _ _ k.requires.8
+          (lin (value_nonneg k.mid.result (omega only (k.mid.is, k.requires.0, k.requires.1))) (reify atom) unfold follows in tt)) in
+    let hvfm = subst (λ z. k.args.vf.now.0 ≼ z) (sym meq)
+        (q_le_trans _ _ _ k.requires.9
+          (lin (value_nonneg k.mid.result (omega only (k.mid.is, k.requires.0, k.requires.1))) (reify atom) unfold follows in tt)) in
+    (subst (λ z. k.args.lo ≤ z) (sym way.value-is) r.0,
+     omega only (r.1, k.mid.is, k.requires.0, way.value-is),
+     subst (λ z. (z ≡ k.args.lo) ⊎ (Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value z) ≤ℝ rat {R = ℝ} k.args.d.now.0)) (sym way.value-is) r.2,
+     subst (λ z. (z + 1 ≡ k.args.hi) ⊎ (rat {R = ℝ} k.args.d.now.0 <ℝ Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value (z + 1)))) (sym way.value-is)
+       (elim r.3 [
+         | inl e ↦ inr (subst (λ z. rat {R = ℝ} k.args.d.now.0 <ℝ Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 (k.args.hiv.now.0 ⊞ value z))
+             (sym e)
+             (subst (λ z. rat {R = ℝ} k.args.d.now.0 <ℝ Bdisp k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0 z)
+               meq ((k.b_le.ensures.value ha hj hv0m hvfm).1 way.if-b_le.is)))
+         | inr h ↦ inr h
+       ]))
+]
+
+pub motion-solve_upper-find_peak-x-requires {𝓁} : motion-solve_upper-find_peak-x-requires-goal {𝓁}
+motion-solve_upper-find_peak-x-requires k = elim k.if-at_most.branch [
+  | inl way ↦ (omega, omega,
+      k.requires.0, k.requires.1, k.requires.2, k.requires.4, k.requires.5,
+      omega only (way.copy-hiv.ensures.size, ap (λ z. z.1) way.hiv-is, k.requires),
+      subst (λ z. k.args.v0.now.0 ≼ z) (sym (ap (λ z. z.0) way.hiv-is ∙ way.copy-hiv.ensures.value))
+        (k.at_most.ensures.value way.if-at_most.is),
+      subst (λ z. k.args.vf.now.0 ≼ z) (sym (ap (λ z. z.0) way.hiv-is ∙ way.copy-hiv.ensures.value))
+        (q_le_refl _))
+  | inr way ↦ (omega, omega,
+      k.requires.0, k.requires.1, k.requires.2, k.requires.4, k.requires.5,
+      omega only (way.copy-hiv-else-at_most.ensures.size, ap (λ z. z.1) way.hiv-is, k.requires),
+      subst (λ z. k.args.v0.now.0 ≼ z) (sym (ap (λ z. z.0) way.hiv-is ∙ way.copy-hiv-else-at_most.ensures.value))
+        (q_le_refl _),
+      subst (λ z. k.args.vf.now.0 ≼ z) (sym (ap (λ z. z.0) way.hiv-is ∙ way.copy-hiv-else-at_most.ensures.value))
+        (q_total _ _ (k.at_most.ensures.back way.if-at_most.is)))
+]
+
+pub motion-solve_upper-find_lin-c-requires {𝓁} : motion-solve_upper-find_lin-c-requires-goal {𝓁}
+motion-solve_upper-find_lin-c-requires k = grind
+
+pub inv_two : qinv (2 // 1) ≡ (1 // (2 ^ 1))
+unfolding ◌//◌ qinv
+inv_two = refl
+
+pub half_sum : (x y : ℚ) → ((x ⊞ y) ÷ (2 // 1)) ≡ (x ⊠ (1 // (2 ^ 1))) ⊞ (y ⊠ (1 // (2 ^ 1)))
+unfolding ◌÷◌
+half_sum x y =
+    ap (λ z. (x ⊞ y) ⊠ z) inv_two ∙ ring (reify atom) (unfold alike in tt)
+
+pub motion-solve_upper-returns {𝓁} : motion-solve_upper-returns-goal {𝓁}
+motion-solve_upper-returns k ha hj hv0v hvfv =
+    let p1eq : k.plus-p1.result.0
+        ≡ k.args.v0.now.0 ⊞ (k.args.j.now.0 ⊠ value k.ramp-first.result.0
+            ⊠ (value k.ramp-first.result.0 ⊞ value k.ramp-first.result.1)) =
+      k.plus-p1.ensures.value ∙ ap (λ z. k.args.v0.now.0 ⊞ z) k.change.ensures.value in
+    let hiveq : k.if-at_most.hiv.0 ≡ Q.max k.args.v0.now.0 k.args.vf.now.0 =
+      elim k.if-at_most.branch [
+        | inl ww ↦ (ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv.ensures.value
+            ∙ sym (qmax_of2 _ _ (k.at_most.ensures.value ww.if-at_most.is))
+        | inr ww ↦ (ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv-else-at_most.ensures.value
+            ∙ sym (qmax_of _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is)))
+      ] in
+    let hivge : (k.args.v0.now.0 ≼ k.if-at_most.hiv.0) × (k.args.vf.now.0 ≼ k.if-at_most.hiv.0) =
+      elim k.if-at_most.branch [
+        | inl ww ↦
+          let heq = (ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv.ensures.value in
+          (subst (λ z. k.args.v0.now.0 ≼ z) (sym heq) (k.at_most.ensures.value ww.if-at_most.is),
+           subst (λ z. k.args.vf.now.0 ≼ z) (sym heq) (q_le_refl _))
+        | inr ww ↦
+          let heq = (ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv-else-at_most.ensures.value in
+          (subst (λ z. k.args.v0.now.0 ≼ z) (sym heq) (q_le_refl _),
+           subst (λ z. k.args.vf.now.0 ≼ z) (sym heq) (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is)))
+      ] in
+    let maxge : (k.args.v0.now.0 ≼ Q.max k.args.v0.now.0 k.args.vf.now.0)
+        × (k.args.vf.now.0 ≼ Q.max k.args.v0.now.0 k.args.vf.now.0) =
+      (subst (λ z. k.args.v0.now.0 ≼ z) hiveq hivge.0,
+       subst (λ z. k.args.vf.now.0 ≼ z) hiveq hivge.1) in
+    let dispeq : k.plus-disp.result.0
+        ≡ (((k.args.v0.now.0 ⊞ k.plus-p1.result.0)
+            ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1))
+            ⊠ (1 // (2 ^ 1)))
+          ⊞ (((k.plus-p1.result.0 ⊞ k.sub-p2.result.0)
+            ⊠ ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0)
+              ⊞ value k.if-at_most-2.second-field-1)) ⊠ (1 // (2 ^ 1))) =
+      k.plus-disp.ensures.value
+        ∙ ap (λ z. z ⊞ k.times-4.result.0)
+            (k.times-2.ensures.value
+              ∙ ap (λ z. z ⊠ k.constant.result.0)
+                  (k.times.ensures.value
+                    ∙ ap (λ z. z ⊠ k.plus-r1.result.0) k.plus-3.ensures.value
+                    ∙ ap (λ z. (k.args.v0.now.0 ⊞ k.plus-p1.result.0) ⊠ z)
+                        (k.plus-r1.ensures.value
+                          ∙ ap (λ z. z ⊞ k.decode-4.result.0) k.plus.ensures.value
+                          ∙ ap (λ z. (z ⊞ k.decode-3.result.0) ⊞ k.decode-4.result.0) k.decode-2.ensures.value
+                          ∙ ap (λ z. ((value k.ramp-first.result.0 ⊞ z) ⊞ k.decode-4.result.0)) k.decode-3.ensures.value
+                          ∙ ap (λ z. ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ z)) k.decode-4.ensures.value))
+              ∙ ap (λ z. ((k.args.v0.now.0 ⊞ k.plus-p1.result.0)
+                  ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1)) ⊠ z)
+                  k.constant.ensures.value)
+        ∙ ap (λ z. (((k.args.v0.now.0 ⊞ k.plus-p1.result.0)
+              ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1))
+              ⊠ (1 // (2 ^ 1))) ⊞ z)
+            (k.times-4.ensures.value
+              ∙ ap (λ z. z ⊠ k.constant-2.result.0)
+                  (k.times-3.ensures.value
+                    ∙ ap (λ z. z ⊠ k.plus-r2.result.0) k.plus-4.ensures.value
+                    ∙ ap (λ z. (k.plus-p1.result.0 ⊞ k.sub-p2.result.0) ⊠ z)
+                        (k.plus-r2.ensures.value
+                          ∙ ap (λ z. z ⊞ k.decode-7.result.0) k.plus-2.ensures.value
+                          ∙ ap (λ z. (z ⊞ k.decode-6.result.0) ⊞ k.decode-7.result.0) k.decode-5.ensures.value
+                          ∙ ap (λ z. ((value k.if-at_most-2.second-field-0 ⊞ z) ⊞ k.decode-7.result.0)) k.decode-6.ensures.value
+                          ∙ ap (λ z. ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0) ⊞ z)) k.decode-7.ensures.value))
+              ∙ ap (λ z. ((k.plus-p1.result.0 ⊞ k.sub-p2.result.0)
+                  ⊠ ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0)
+                    ⊞ value k.if-at_most-2.second-field-1)) ⊠ z)
+                  k.constant-2.ensures.value) in
+    let second : ((k.plus-p1.result.0 ≼ k.args.vf.now.0)
+        × (k.if-at_most-2.second-field-0 ≡ 0) × (k.if-at_most-2.second-field-1 ≡ 0))
+        ⊎ specs.RampPicked k.args.a.now.0 k.args.j.now.0
+            (k.plus-p1.result.0 ⊟ k.args.vf.now.0)
+            k.if-at_most-2.second-field-0 k.if-at_most-2.second-field-1 = elim k.if-at_most-2.branch [
+      | inl w3 ↦ inl (
+          lin (k.at_most-2.ensures.value w3.if-at_most-2.is & k.sub-w2.ensures.value
+            & k.zero.ensures.value & value_zero) (reify atom) unfold follows in tt,
+          w3.second-field-0-is, w3.second-field-1-is)
+      | inr w3 ↦ inr (
+          subst (λ z. specs.RampPicked _ _ z k.if-at_most-2.second-field-0 k.if-at_most-2.second-field-1)
+            k.sub-w2.ensures.value
+            (subst (λ z. specs.RampPicked _ _ _ z k.if-at_most-2.second-field-1) (sym w3.second-field-0-is)
+            (subst (λ z. specs.RampPicked _ _ _ w3.ramp-second.result.0 z) (sym w3.second-field-1-is)
+              (w3.ramp-second.ensures.value
+                (q_total _ Q.𝟘 (λ bad. (k.at_most-2.ensures.back w3.if-at_most-2.is)
+                  (subst (λ z. k.sub-w2.result.0 ≼ z) (sym (k.zero.ensures.value ∙ value_zero)) bad)))
+                ha hj))))
+    ] in
+    let cruise : ((k.after-if-at_most.c ≡ 0)
+        × ((k.plus-p1.result.0 ≼ Q.𝟘) ⊎ (k.args.d.now.0 ≼ ((k.args.v0.now.0 ⊞ k.plus-p1.result.0)
+            ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1)
+            ⊞ (k.plus-p1.result.0 ⊞ k.sub-p2.result.0)
+            ⊠ ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0)
+              ⊞ value k.if-at_most-2.second-field-1)) ÷ (2 // 1))))
+        ⊎ specs.BracketLin k.plus-p1.result.0
+            (k.args.d.now.0 ⊟ ((k.args.v0.now.0 ⊞ k.plus-p1.result.0)
+              ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1)
+              ⊞ (k.plus-p1.result.0 ⊞ k.sub-p2.result.0)
+              ⊠ ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0)
+                ⊞ value k.if-at_most-2.second-field-1)) ÷ (2 // 1))
+            0 specs.top k.after-if-at_most.c = elim k.after-if-at_most.branch [
+      | inl w4 ↦ elim w4.after-if-at_most-2.branch [
+        | inl w5 ↦ inl (w4.c-is, inl (le_zero_of _ _ (k.at_most-3.ensures.value w5.if-at_most-3.is)
+            (k.zero-2.ensures.value ∙ value_zero)))
+        | inr w5 ↦ inl (w4.c-is, inr (subst (λ z. k.args.d.now.0 ≼ z)
+            (sym (half_sum _ _))
+            (lin (w5.at_most-else-at_most.ensures.value w5.if-at_most-else-at_most.is
+              & k.sub-rem.ensures.value & w5.zero-else-at_most.ensures.value & value_zero
+              & dispeq) (reify atom) unfold follows in tt)))
+      ]
+      | inr w4 ↦ inr (
+          subst (λ z. specs.BracketLin k.plus-p1.result.0 (k.args.d.now.0 ⊟ ((k.args.v0.now.0 ⊞ k.plus-p1.result.0) ⊠ ((value k.ramp-first.result.0 ⊞ value k.ramp-first.result.0) ⊞ value k.ramp-first.result.1) ⊞ (k.plus-p1.result.0 ⊞ k.sub-p2.result.0) ⊠ ((value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-0) ⊞ value k.if-at_most-2.second-field-1)) ÷ (2 // 1)) 0 specs.top z)
+            (sym w4.c-is)
+            (subst (λ z. specs.BracketLin k.plus-p1.result.0 z 0 specs.top w4.find_lin-c.result)
+              (k.sub-rem.ensures.value ∙ ap (λ z. k.args.d.now.0 ⊟ z) (dispeq ∙ sym (half_sum _ _)))
+              (w4.find_lin-c.ensures.value)))
+    ] in
+    let p2eq : k.sub-p2.result.0
+        ≡ (k.args.v0.now.0 ⊞ (k.args.j.now.0 ⊠ value k.ramp-first.result.0
+            ⊠ (value k.ramp-first.result.0 ⊞ value k.ramp-first.result.1)))
+          ⊟ (k.args.j.now.0 ⊠ value k.if-at_most-2.second-field-0
+            ⊠ (value k.if-at_most-2.second-field-0 ⊞ value k.if-at_most-2.second-field-1)) =
+      k.sub-p2.ensures.value
+        ∙ ap (λ z. z ⊟ k.change-2.result.0) p1eq
+        ∙ ap (λ z. (k.args.v0.now.0 ⊞ (k.args.j.now.0 ⊠ value k.ramp-first.result.0
+            ⊠ (value k.ramp-first.result.0 ⊞ value k.ramp-first.result.1))) ⊟ z)
+            k.change-2.ensures.value in
+    let tail = subst (λ z. specs.Tail k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0
+          k.args.a.now.0 k.args.j.now.0 (k.args.v0.now.0 ⊞ (k.args.j.now.0 ⊠ value k.ramp-first.result.0 ⊠ (value k.ramp-first.result.0 ⊞ value k.ramp-first.result.1))) z
+          k.ramp-first.result.0 k.ramp-first.result.1 k.after-if-at_most.c
+          k.if-at_most-2.second-field-0 k.if-at_most-2.second-field-1)
+        p2eq
+        (subst (λ z. specs.Tail k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0
+            k.args.a.now.0 k.args.j.now.0 z k.sub-p2.result.0
+            k.ramp-first.result.0 k.ramp-first.result.1 k.after-if-at_most.c
+            k.if-at_most-2.second-field-0 k.if-at_most-2.second-field-1)
+          p1eq (second, cruise)) in
+    elim k.after-if-side.branch [
+      | inl wayA ↦
+        let mteq : k.after-if-side.mt.0 ≡ Q.max k.args.v0.now.0 k.args.vf.now.0 =
+          (ap (λ z. z.0) wayA.mt-is) ∙ wayA.copy-mt.ensures.value ∙ hiveq in
+        (k.after-if-side.mt.0,
+         subst (λ z. Q.max k.args.v0.now.0 k.args.vf.now.0 ≼ z) (sym mteq) (q_le_refl _),
+         inl (mteq, r_antisymm _ _
+             ((k.d0_cmp-side.ensures.value ha hj).0 wayA.if-side.is)
+             ((k.d0_cmp-side.ensures.value ha hj).2 wayA.if-side-then-side.is)),
+         subst (λ z. specs.RampPicked _ _ z _ _) k.sub.ensures.value (k.ramp-first.ensures.value
+           (subst (λ z. Q.𝟘 ≼ z) (sym k.sub.ensures.value) (q_sub_nonneg _ _ (subst (λ z. k.args.v0.now.0 ≼ z) (sym mteq) maxge.0))) ha hj),
+         tail)
+      | inr wayA ↦ elim wayA.if-b_le.branch [
+            | inl w2 ↦
+          let mteq : k.after-if-side.mt.0 ≡ k.args.v.now.0 =
+            (ap (λ z. z.0) wayA.mt-is) ∙ (ap (λ z. z.0) w2.mt-is) ∙ w2.copy-mt-then-b_le.ensures.value in
+          (k.after-if-side.mt.0,
+           subst (λ z. Q.max k.args.v0.now.0 k.args.vf.now.0 ≼ z) (sym mteq)
+             (subst (λ z. z ≼ k.args.v.now.0) hiveq
+               (elim k.if-at_most.branch [
+                 | inl ww ↦ subst (λ z. z ≼ k.args.v.now.0)
+                     (sym ((ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv.ensures.value)) hvfv
+                 | inr ww ↦ subst (λ z. z ≼ k.args.v.now.0)
+                     (sym ((ap (λ z. z.0) ww.hiv-is) ∙ ww.copy-hiv-else-at_most.ensures.value)) hv0v
+               ])),
+           inr (inl (mteq,
+             (k.b_le.ensures.value ha hj hv0v hvfv).0 w2.if-b_le.is)),
+           subst (λ z. specs.RampPicked _ _ z _ _) k.sub.ensures.value (k.ramp-first.ensures.value
+             (subst (λ z. Q.𝟘 ≼ z) (sym k.sub.ensures.value) (q_sub_nonneg _ _ (subst (λ z. k.args.v0.now.0 ≼ z) (sym mteq) hv0v))) ha hj),
+           tail)
+            | inr w2 ↦
+          let mteq : k.after-if-side.mt.0 ≡ k.if-at_most.hiv.0 ⊞ value w2.find_peak-x.result =
+            (ap (λ z. z.0) wayA.mt-is) ∙ (ap (λ z. z.0) w2.mt-is) ∙ w2.plus-mt.ensures.value
+              ∙ ap (λ z. k.if-at_most.hiv.0 ⊞ z) w2.decode.ensures.value in
+          (k.after-if-side.mt.0,
+           subst (λ z. Q.max k.args.v0.now.0 k.args.vf.now.0 ≼ z) (sym mteq)
+             (subst (λ z. z ≼ k.if-at_most.hiv.0 ⊞ value w2.find_peak-x.result) hiveq
+               (lin (value_nonneg _ (omega only ((w2.find_peak-x.ensures.value ha hj).1)))
+                 (reify atom) unfold follows in tt)),
+           inr (inr (w2.find_peak-x.result, mteq, w2.find_peak-x.ensures.value ha hj)),
+           subst (λ z. specs.RampPicked _ _ z _ _) k.sub.ensures.value (k.ramp-first.ensures.value
+             (subst (λ z. Q.𝟘 ≼ z) (sym k.sub.ensures.value) (q_sub_nonneg _ _ (subst (λ z. k.args.v0.now.0 ≼ z) (sym mteq)
+               (q_le_trans _ _ _ (subst (λ z. k.args.v0.now.0 ≼ z) (sym hiveq) maxge.0)
+                 (lin (value_nonneg _ (omega only ((w2.find_peak-x.ensures.value ha hj).1)))
+                   (reify atom) unfold follows in tt))))) ha hj),
+           tail)
+      ]
+    ]
