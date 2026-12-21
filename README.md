@@ -61,7 +61,8 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
-| 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries. CI checks the excerpts against their sources. |
+| 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries (six with P6a). CI checks the excerpts against their sources. |
+| 2026-12-21 | **Sixth verified binary: velocity control from any state (P6a).** `rattle/velocity_state/` is written from the spec, total for every valid input, and carries `VelocityState1D.fastest_isLeast` into AnTT. The duration it returns is the least over every real motion from `(v0, a0)` to `(vf, af)` within the acceleration and jerk limits, and within `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. On 20,310 cases it passes the strict checker, worst 1.54 ulp; Ruckig is off by 8·10¹⁵ ulp on one case (0 where about 10⁻¹⁶ s is needed). Built by Codex, finished by Meta's Muse Wonder; two Claude Opus reviews, which made it total and tightened its bound. |
 | 2026-12-21 | **P6's math is complete: the closed form is proved.** `PositionJerkGeneral1D.closed_isLeast` and `tStar_eq_tClosed` prove that the least time from any `(p0, v0, a0)` to any `(pf, vf, af)` is `tClosed`, the least of the polynomial envelope contacts. The candidates come from five branches (no hold, one hold, two holds, cruise, reflection), and each is an explicit quartic, quadratic or cruise formula on an explicit interval (`PositionJerkContact1D`, `PositionJerkRoots1D`). It reduces to P6c at zero acceleration. 114 theorems, only the standard axioms. Ruckig still agrees on all 20,019 cases. |
 | 2026-12-21 | **P6, general: jerk-limited position between arbitrary states.** From any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits, Ruckig's central one-axis problem ([spec](spec/position-jerk-general-1dof.md)). `PositionJerkGeneral1D.fastest_isLeast` proves the least time exists and no admissible motion is faster, and that it equals P6c's when both accelerations are zero. The closed form for that time (polynomial envelope contacts) is checked, not yet proved: against Ruckig on 20,019 cases there are 0 unexpected differences, worst relative error 1.4·10⁻¹⁵. In the one known difference, an identical start and goal, Ruckig plans a 4-second loop where 0 s suffices. |
 | 2026-12-21 | **All five binaries now prove their optimality: the guaranteed stop joins.** `Brake.optimal_stop` and `exists_stop` are carried into AnTT inside `rattle/brake/`: the stop time is attained by a real motion, no motion within the limits stops sooner, and the returned time is within `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. The binary is byte-identical to before (all 20,148 states unchanged, worst 10.6 ulp). Built by Gemini 4 Neon through OpenCode, then Codex, as quotas ran out; reviewed by Claude Opus. |
@@ -290,7 +291,8 @@ what a blend is for.
 [`rattle/position/`](rattle/position/) the same for position control ([notes](rattle/position/NOTES.md)),
 [`rattle/position_jerk/`](rattle/position_jerk/) the jerk-limited 7-phase profile ([notes](rattle/position_jerk/NOTES.md)),
 [`rattle/scurve/`](rattle/scurve/) the jerk-limited S-curve ([notes](rattle/scurve/NOTES.md)),
-[`rattle/brake/`](rattle/brake/) the guaranteed stop ([notes](rattle/brake/NOTES.md)), and more
+[`rattle/brake/`](rattle/brake/) the guaranteed stop ([notes](rattle/brake/NOTES.md)),
+[`rattle/velocity_state/`](rattle/velocity_state/) velocity control from any state ([notes](rattle/velocity_state/NOTES.md)), and more
 packages follow, one per phase. A Codex agent wrote them in a clean room: it saw
 the spec and Rattle's documentation, never Ruckig or another trajectory library
 ([`docs/clean-room.md`](docs/clean-room.md)). Each function's contract is the spec's Phase 1 guarantees, over IEEE 754
@@ -361,6 +363,7 @@ error in the returned duration, where `T*` is the minimum over real motions.
 | [scurve](docs/lean-to-antt.md#scurve) | `Jerk1D.fastest_isLeast`, `Jerk1D.exists_changes_iff` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
 | [position_jerk](docs/lean-to-antt.md#position_jerk) | `PositionJerk1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
 | [brake](docs/lean-to-antt.md#brake) | `Brake.optimal_stop`, `Brake.exists_stop` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` |
+| [velocity_state](docs/lean-to-antt.md#velocity_state) | `VelocityState1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` |
 
 ## Open problems
 
@@ -442,15 +445,15 @@ On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`r
 - **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and Linux.
   Rattle is a research preview with known holes; see its
   [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
-- For all five verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile
-  and the guaranteed stop) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
+- For all six verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile,
+  the guaranteed stop and velocity control from any state) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
   they are time-optimal. What links the two provers is by reading: AnTT uses bounded increments or antiderivatives,
   depending on the crate, and each spec argues that the two models agree.
 
 ## About
 
 The specs, proofs and code are written with AI agents: Claude; Codex for most of the Lean proofs and the Rattle code;
-and Cursor's GPT-6.3 Astra for an independent blend attempt. Lean and Rattle check the results: the checkers decide
+Cursor's GPT-6.3 Astra for an independent blend attempt; Gemini and Meta's Muse Wonder for some builds and fixes. Lean and Rattle check the results: the checkers decide
 what counts as proved, not the agents. The project is independent, and not affiliated with Anthropic or with Ruckig's
 authors. No Ruckig code is in this repository.
 

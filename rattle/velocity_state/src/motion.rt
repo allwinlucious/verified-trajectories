@@ -1,0 +1,45 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, decode, plus, sub, times};
+
+// Bracket x + y*t = q (or sqrt(q)) between adjacent binary64 words.
+#[total]
+fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
+    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    let v = plus(x, &times(y, &decode(mid)));
+    let low = if root {
+        !at_most(&constant(0, 0), &v) || at_most(&times(&v, &v), q)
+    } else {
+        at_most(&v, q)
+    };
+    if low {
+        search(x, y, q, root, mid, hi)
+    } else {
+        search(x, y, q, root, lo, mid)
+    }
+}
+
+#[total]
+pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D) -> (u64, u64, u64)
+    requires {
+        (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (a.now.1 ≤ 1074)
+        × (j.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (q.now.1 ≤ 8000)
+    }
+    ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
+{
+    let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
+    if at_most(q, &times(m, m)) {
+        return (search(b, j, m, false, 0, top), 0, search(c, j, m, false, 0, top));
+    }
+    let aa = times(a, a);
+    if at_most(q, &aa) {
+        (search(b, j, q, true, 0, top), 0, search(c, j, q, true, 0, top))
+    } else {
+        let hold = search(&constant(0, 0), &times(j, a), &sub(q, &aa), false, 0, top);
+        (search(b, j, a, false, 0, top), hold, search(c, j, a, false, 0, top))
+    }
+}

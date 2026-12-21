@@ -1,0 +1,98 @@
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.velocity_state.specs.Motion use Optimal
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+pub mod Checks
+pub from Rattle.velocity_state.specs.Checks use Physical
+pub mod Motion
+use reals.Rational.Rat as Q
+
+abbrev pub digits : List ℕ → ℕ
+digits [] = 0
+digits (x ∷ xs) = digits xs * 4294967296 + x
+
+abbrev pub number : List ℕ → ℕ
+number xs = digits (reverse xs)
+
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+
+-- Decode the sign, biased exponent and significand directly from a binary64 word.
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+    let exp = bits / (2 ^ 52) in
+    let shift = exp - 1 in
+    let mant = bits - shift * 2 ^ 52 in
+    (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+
+abbrev pub value : ℕ → ℚ
+value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+
+abbrev pub face : Bool → ℝ → ℝ
+face false x = x
+face true x = neg x
+
+abbrev pub F : ℕ → ℝ
+F x = rat (value x)
+
+abbrev pub Profile : Type 0
+Profile = ℕ × ℕ × ℕ × Bool
+
+abbrev pub Finite : ℕ → Type 0
+Finite bits = bits % (2 ^ 63) < 9218868437227405312
+
+abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Safe v0 a0 vf af a j p =
+    Finite p.0 × Finite p.1 × Finite p.2 × Finite j
+    × Physical (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af))
+        (F a) (F j) (F p.0) (F p.1) (F p.2)
+
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest v0 a0 vf af a j p =
+    Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+
+abbrev pub Max : ℚ → ℚ → ℚ → Type 0
+Max b c m = ((b ≼ c) × (m ≡ c)) ⊎ ((c ≺ b) × (m ≡ b))
+
+abbrev pub Low : Bool → ℚ → ℚ → Type 0
+Low false v q = v ≼ q
+Low true v q = (v ≺ Q.𝟘) ⊎ (v ⊠ v ≼ q)
+
+abbrev pub High : Bool → ℚ → ℚ → Type 0
+High false v q = q ≺ v
+High true v q = (Q.𝟘 ≼ v) × (q ≺ v ⊠ v)
+
+abbrev pub top : ℕ
+top = 4805340802404319232
+
+abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
+Bracket x y q root lo hi r =
+    (lo ≤ r) × (r < hi)
+    × ((r ≡ lo) ⊎ Low root (x ⊞ y ⊠ value r) q)
+    × ((r + 1 ≡ hi) ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
+
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → (ℕ × ℕ × ℕ) → Type 0
+Picked b c a j m q p =
+    let ramps : ℚ → Bool → Type 0 = λ x root. Bracket b j x root 0 top p.0 × Bracket c j x root 0 top p.2 in
+    ((q ≼ m ⊠ m) × ramps m false × (p.1 ≡ 0))
+    ⊎ ((m ⊠ m ≺ q) × (
+      ((q ≼ a ⊠ a) × ramps q true × (p.1 ≡ 0))
+      ⊎ ((a ⊠ a ≺ q) × ramps a false × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1)))
+
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs v0 b vf c a j =
+    -- Exact binary64 encoding of 1e-6.
+    let low = 4722366482869645 // 4722366482869645213696 in
+    let lim : ℕ → Type 0 = λ x. (low ≼ value x) × (value x ≼ 1000000 // 1) in
+    let bounded : ℕ → ℚ → Type 0 = λ x u. (Q.neg u ≼ value x) × (value x ≼ u) in
+    lim a × lim j × bounded b (value a) × bounded c (value a)
+    × bounded v0 (2000 // 1) × bounded vf (2000 // 1)
+    × Finite j × Finite a × Finite b × Finite c × Finite v0 × Finite vf
