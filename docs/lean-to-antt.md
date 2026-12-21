@@ -356,3 +356,71 @@ Optimal v0 a0 vm am j p =
 ```rt
     ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }
 ```
+
+## velocity_state
+
+Lean fixes both endpoint accelerations and integrates acceleration to
+obtain the velocity change. AnTT's `Changes` fixes the same signed change
+`d = vf − v0`. The velocity increments must respect every affine bound on
+the acceleration over each subinterval. Integrating such a bound gives
+this property for any Lean motion. The attaining AnTT path has a piecewise
+quadratic velocity whose derivative is the specified acceleration.
+
+Lean's positive limits and acceleration bounds become part of
+`specs.Inputs`, together with finiteness and numerical range bounds.
+The total solver takes binary64 words. `F` embeds their values into the
+reals. In `Fastest`, `⊖` and `⊡` denote real subtraction and addition.
+The exact sum of the three returned durations is compared with the
+same attained minimum as in `VelocityState1D.fastest_isLeast`.
+
+[lean/Trajectories/VelocityState1D.lean:442-444](../lean/Trajectories/VelocityState1D.lean#L442-L444)
+
+```lean
+theorem fastest_isLeast (ha : 0 < aMax) (hj : 0 < j)
+    (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax) :
+    IsLeast {T | ∃ a, Motion v0 a0 vf af aMax j T a} (tStar v0 a0 vf af aMax j) := by
+```
+
+[rattle/velocity_state/specs/Motion.antt:23-34](../rattle/velocity_state/specs/Motion.antt#L23-L34)
+
+```antt
+abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Changes d b c a j t =
+    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ b) × (f t ≡ c)
+    × (v t - v 𝟘 ≡ d) × Segment a j f v 𝟘 t
+
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d b c a j best =
+    Changes d b c a j best
+    × ((t : ℝ) → Changes d b c a j t → best ≤ t)
+
+abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × Accurate best t
+```
+
+[rattle/velocity_state/specs/Motion.antt:8-9](../rattle/velocity_state/specs/Motion.antt#L8-L9)
+
+```antt
+abbrev pub Accurate : ℝ → ℝ → Type 0
+Accurate best t = abs (t - best) ≤ rat (8 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
+```
+
+[rattle/velocity_state/specs/Lib.antt:58-60](../rattle/velocity_state/specs/Lib.antt#L58-L60)
+
+```antt
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest v0 a0 vf af a j p =
+    Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+```
+
+[rattle/velocity_state/src/check.rt:14-20](../rattle/velocity_state/src/check.rt#L14-L20)
+
+```rt
+#[total]
+pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> (u64, u64, u64, bool)
+    where l >= 1, logic l
+    ensures optimal {
+        specs.Inputs v0 a0 vf af a j →
+        specs.Safe v0 a0 vf af a j result × specs.Fastest v0 a0 vf af a j result
+    }
+```

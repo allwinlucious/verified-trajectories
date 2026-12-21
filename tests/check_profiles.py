@@ -17,8 +17,8 @@ END_TOL = Q("1e-8")
 EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 KINDS = {"position": "position", "scurve": "jerk",
-         "position_jerk": "position", "brake": "brake"}
-WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10}
+         "position_jerk": "position", "brake": "brake", "velocity_state": "vstate"}
+WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6}
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -49,8 +49,16 @@ def read_cases(path, program):
     for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
         try:
             require(case_id not in cases, "duplicate case ID")
-            require(len(tokens) == 6 and tokens[0] == KINDS[program], "incorrect input format")
+            width = 7 if program == "velocity_state" else 6
+            require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
             values = tuple(map(Q, numbers(tokens[1:])))
+            if program == "velocity_state":
+                v0, a0, vf, af, limit, jerk = values
+                require(max(abs(v0), abs(vf)) <= 2000, "input velocity out of range")
+                require(max(abs(a0), abs(af)) <= limit, "input acceleration out of range")
+                require(all(L_LO <= x <= L_HI for x in (limit, jerk)), "input limit out of range")
+                cases[case_id] = values
+                continue
             x, y, a, j, last = values
             if program == "brake":
                 require(all(L_LO <= item <= L_HI for item in (a, j, last)), "input limit out of range")
@@ -182,32 +190,63 @@ def position_jerk_result(case, fields):
     check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
 
 
-def brake_result(case, fields):
-    v0, a0, limit, jerk, v_max = case
+def replay(v0, a0, limit, jerk, phases, v_max=None):
     a, v = a0, v0
     float_a, float_v = float(a0), float(v0)
     t = 0
-    for fd, fj in zip(fields[:8:2], fields[1:8:2]):
+    for fd, fj in phases:
         d, j = Q(fd), Q(fj)
         require(d >= 0, "negative phase duration")
         require(abs(j) <= jerk, "jerk over limit")
         next_a = a + j*d
         require(max(abs(a), abs(next_a)) <= (1 + LIMIT_TOL)*limit, "acceleration over limit")
         next_v = v + (a + next_a)*d/2
-        if j and 0 < -a/j < d:
+        if v_max is not None and j and 0 < -a/j < d:
             require(abs(v - a*a/(2*j)) <= (1 + LIMIT_TOL)*v_max,
                     "velocity over limit inside phase")
-        require(max(abs(v), abs(next_v)) <= (1 + LIMIT_TOL)*v_max, "velocity over limit")
+        if v_max is not None:
+            require(max(abs(v), abs(next_v)) <= (1 + LIMIT_TOL)*v_max, "velocity over limit")
         a, v = next_a, next_v
         t += d
         next_float_a = float_a + fj*fd
         float_v = float_v + (float_a + next_float_a)*(fd*0.5)
         float_a = next_float_a
+    return t, v, a, (float_v, float_a)
+
+
+def brake_result(case, fields):
+    v0, a0, limit, jerk, v_max = case
+    t, v, a, reported = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max)
     require(t <= v_max/limit + 2*limit/jerk < T_HI, "stop exceeds the time bound")
     require(v0 != 0 or a0 != 0 or t == 0, "invalid stationary profile")
     require(abs(v) < END_TOL and abs(a) < END_TOL, "profile misses rest")
-    require(fields[8:] == (float_v, float_a), "incorrect reported endpoint")
+    require(fields[8:] == reported, "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
+
+
+def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
+    dv = vf - v0
+    side = cmp(2*jerk*dv, (a0 + af)*abs(af - a0))
+    if not side:
+        return cmp(jerk*t, abs(af - a0))
+    q = side*jerk*dv + (a0*a0 + af*af)/2
+    twice_peak = jerk*t + side*(a0 + af)
+    if q > limit*limit:
+        return cmp(limit*twice_peak, q + limit*limit)
+    return cmp(twice_peak**2, 4*q) if twice_peak >= 0 else -1
+
+
+def velocity_state_result(case, fields):
+    v0, a0, vf, af, limit, jerk = case
+    d1, d2, d3, k, *_ = fields
+    phases = ((d1, k), (d2, 0.), (d3, -k))
+    t, v, a, reported = replay(v0, a0, limit, jerk, phases)
+    require(t <= T_HI, "duration over limit")
+    require(v0 != vf or a0 != af or t == 0, "invalid stationary profile")
+    v_tol = max(END_TOL, Q("3e-15")*limit**2/jerk)
+    require(abs(v-vf) < v_tol and abs(a-af) < END_TOL, "profile misses its target")
+    require(fields[4:] == reported, "incorrect reported endpoint")
+    check_optimal(t, lambda probe: compare_velocity_state_time(probe, *case), 4*ETA)
 
 
 def check(program, cases_path, results_path):
@@ -228,6 +267,8 @@ def check(program, cases_path, results_path):
                 require(status == "ok", "invalid result status")
                 if program == "position_jerk":
                     position_jerk_result(cases[case_id], fields)
+                elif program == "velocity_state":
+                    velocity_state_result(cases[case_id], fields)
                 else:
                     brake_result(cases[case_id], fields)
         except (ValueError, OverflowError) as error:

@@ -137,3 +137,68 @@ or `|af| = a_max`):
     subtracting `|a0 + af|` from `2 √q` in binary64 loses relative precision (up to `127 ulp` on the 20,000
     random cases and `1.9e6 ulp` on the `Δv = −1e-6` boundary case at `a0 = af = −2`), while remaining within
     **0.42 ulp** of `T* + (|a0| + |af|) / j_max`.
+
+## Binary64 inputs and profile
+
+All six inputs are finite binary64 numbers. The inclusive bounds refer to the
+binary64 encodings of the literals. Both velocities lie in `[-2000, 2000]`,
+both accelerations in `[-a_max, a_max]`, and both positive limits in
+`[1e-6, 1e6]`. Subnormals are allowed, including differences of adjacent
+velocities. The direct-ramp decision uses the exact values of both velocities.
+
+`fastest(v0, a0, vf, af, a_max, j_max)` returns three durations and a signed
+jerk `k`. Apply jerks `k, 0, -k` for `d1, d2, d3` respectively. A zero duration
+has no effect. For elapsed time s in a phase of jerk u, propagate
+`a' = a + u s`, `v' = v + (a + a') s / 2` from that phase's initial state.
+
+The program reads whitespace-separated rows, skipping blank and comment
+(`#`) lines. It writes one row per case, with round-trippable binary64 fields.
+
+    id vstate v0 a0 vf af a_max j_max
+    id ok d1 d2 d3 k v_end a_end
+
+The last two fields are diagnostics. Replay all three phases with separate
+binary64 operations `next_a = a + u*d`, `next_v = v + (a + next_a)*(d*0.5)`.
+The guarantees below use exact real propagation of the returned fields.
+
+## Binary64 guarantees
+
+**Safe.** `fastest` is `#[total]`. It terminates without panicking and
+returns a profile satisfying both phases for every valid input. The solver
+uses exact comparisons to select binary64 durations. There is no runtime
+acceptance test. Parsing and printing are outside the solver contract.
+
+Phase 1 requires finite fields, nonnegative durations, total time
+`T = d1 + d2 + d3 ≤ 1e13`, and zero time for identical states. At every instant
+`|jerk| ≤ j_max` and `|a| ≤ (1 + 1e-12) a_max`. The latter follows from
+checking each endpoint of each linear phase. The final acceleration error
+is below `1e-8`. The final velocity error is below
+`max(1e-8, 3e-15 a_max² / j_max)`. The second term accounts for cancellation
+between velocity excursions of order `a_max² / j_max` on reversals at large
+acceleration and small jerk. The allowance exceeds `1e-8` when
+`a_max² / j_max > 10⁷ / 3`. At the range corner `a_max = 1e6`, `j_max = 1e-6`
+it is approximately 3,000 m/s, so the guarantee there permits a large miss.
+
+Phase 2 compares T with the same attained real minimum T* as
+`VelocityState1D.fastest_isLeast`. The required bound is
+`|T − T*| ≤ ε T* + η`, where `ε = 8 · 2⁻⁵²` and `η = 4 · 2⁻¹⁰⁷⁴`.
+The absolute allowance covers rounding the three separate durations near
+underflow. There is no tolerance on the choice at the direct-ramp jump.
+
+### Real motions in AnTT
+
+[`Changes`](../rattle/velocity_state/specs/Motion.antt) fixes the signed
+velocity increment `d = vf − v0` and both endpoint accelerations. On every
+subinterval `[x,y]` it imposes the acceleration and Lipschitz bounds above.
+It relates acceleration `f` to velocity `v` by affine comparison. For all
+real `w,m,b`, if `w f(s) ≤ m s + b` throughout that subinterval, then
+`w (v(y) − v(x)) ≤ (y − x) (m (x + y)/2 + b)`.
+
+Every Lean motion gives such a path by taking `v(s) = v0 + ∫₀ˢ f`.
+Lipschitz continuity makes the integral well-defined, and integrating the
+pointwise inequality gives the comparison, including for negative weights.
+Thus the AnTT lower bound applies to every Lean competitor. For attainment
+AnTT constructs a continuous piecewise linear acceleration with a quadratic
+primitive on each phase, which also gives a motion in the integral model.
+Negating both functions transfers attainment and the lower bound between
+the two orientations without changing time.
