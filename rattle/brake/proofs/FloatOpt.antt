@@ -1,0 +1,360 @@
+-- Rounding bounds for the compensated sum of two products.
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.proofs.Envelope use fl-zero
+from Rattle.brake.crate.proofs.Roundoff use
+    abs-difference, difference-size, eta, round-error, triangle, u
+from Rattle.brake.specs use compensated
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val
+from RattleFloats.Proofs.Exact use
+    Multiple, Multiple-add, fl-fl, fl_small_difference, zero_or_step
+from RattleFloats.Proofs.ExactSteps use product_error_held_large
+from RattleFloats.Proofs.Held use
+    Held, Held-neg, Held-power, Multiple-zero_step, fl_nearest, fl_reaches, full
+from RattleFloats.Proofs.Real use
+    rat-mul, rat-sub, rat_mono, rat_nonneg
+from RattleFloats.Proofs.Rounding use fl-neg, fl_mono, fl_nonneg
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Rat use ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ℝ_algebra
+from RattleFloats.Value use fl, step, val
+from native.Rat use mul-inv_of_pos as q_mul_inv, total as q_total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use inv, neg, 𝟘, 𝟙
+from reals.Field.FieldLaws use mul-inv
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev rat : ℚ → ℝ
+rat = R.rat
+
+pub rat_neg : (q : ℚ) → neg (rat q) ≡ rat (Q.neg q)
+rat_neg q =
+    RR.ring (reify RR.atom) (unfold RR.alike in tt)
+    ∙ sym (rat-sub Q.𝟘 q) ∙ ap rat (QR.ring (reify QR.atom) unfold QR.alike in tt)
+
+pub rat_abs : (q : ℚ) → R.abs (rat q) ≡ rat (Q.abs q)
+rat_abs q =
+    elim (≤_dec Q.𝟘 q) [
+      | inl nn ↦
+          O.abs_of_nonneg ℝ_algebra (rat q) (rat_nonneg q nn)
+          ∙ ap rat (sym (O.abs_of_nonneg ℚ_algebra q nn))
+      | inr lt ↦
+          let np : Q.◌≤◌ q Q.𝟘 = q_total Q.𝟘 q lt in
+          let rnp : R.◌≤◌ (rat q) 𝟘 = rat_mono q Q.𝟘 np in
+          O.abs_of_nonpos ℝ_algebra (rat q) rnp
+          ∙ rat_neg q
+          ∙ ap rat (sym (O.abs_of_nonpos ℚ_algebra q np))
+    ]
+
+pub rat_div : (p q : ℚ) → Q.◌<◌ Q.𝟘 q → (hq : R.◌<◌ {R = ℝ} 𝟘 (rat q))
+    → rat (Q.◌/◌ p q) ≡ R.◌*◌ (rat p) (inv (rat q) (inr hq))
+rat_div p q qp hq =
+    let q_mul : Q.◌*◌ (Q.◌/◌ p q) q ≡ p =
+      QR.lin (QR.multiple p (q_mul_inv q qp)) (reify QR.atom) unfold QR.follows in tt in
+    let rq_mul : R.◌*◌ (rat (Q.◌/◌ p q)) (rat q) ≡ rat p =
+      sym (rat-mul (Q.◌/◌ p q) q) ∙ ap rat q_mul in
+    let q_inv : R.◌*◌ (rat q) (inv (rat q) (inr hq)) ≡ 𝟙 = mul-inv (rat q) (inr hq) in
+    RR.to_≡ (RR.lin (RR.multiple (inv (rat q) (inr hq)) (RR.of_≡ rq_mul)
+                     & RR.multiple (rat (Q.◌/◌ p q)) (RR.of_≡ q_inv))
+              (reify RR.atom) unfold RR.follows in tt)
+
+-- ---- Exact sign determination from round-to-nearest
+
+pub fl_sum_pos : (x y : ℚ) → Q.◌<◌ Q.𝟘 (Q.◌+◌ (fl binary64 x) (fl binary64 y)) → Q.◌≤◌ Q.𝟘 (Q.◌+◌ x y)
+fl_sum_pos x y pos =
+    let a = fl binary64 x in
+    let b = fl binary64 y in
+    let na = fl_nearest binary64 x (Q.neg b) (Held-neg binary64 b (fl-fl binary64 y)) in
+    let nb = fl_nearest binary64 y (Q.neg a) (Held-neg binary64 a (fl-fl binary64 x)) in
+    let sq_a : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ a x) (Q.◌-◌ a x)) (Q.◌*◌ (Q.◌-◌ (Q.neg b) x) (Q.◌-◌ (Q.neg b) x)) =
+      QR.lin (O.abs-square ℚ_algebra (Q.◌-◌ a x) & O.abs-square ℚ_algebra (Q.◌-◌ (Q.neg b) x)
+              & O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) na na)
+        (reify QR.atom) unfold QR.follows in tt in
+    let sq_b : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ b y) (Q.◌-◌ b y)) (Q.◌*◌ (Q.◌-◌ (Q.neg a) y) (Q.◌-◌ (Q.neg a) y)) =
+      QR.lin (O.abs-square ℚ_algebra (Q.◌-◌ b y) & O.abs-square ℚ_algebra (Q.◌-◌ (Q.neg a) y)
+              & O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) nb nb)
+        (reify QR.atom) unfold QR.follows in tt in
+    let half_x : Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌-◌ (Q.◌*◌ (nat 2) x) a) b) =
+      O.mul_cancel ℚ_algebra _ _ (Q.◌+◌ a b) pos
+        (QR.lin sq_a (reify QR.atom) unfold QR.follows in tt) in
+    let half_y : Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌-◌ (Q.◌*◌ (nat 2) y) b) a) =
+      O.mul_cancel ℚ_algebra _ _ (Q.◌+◌ a b) pos
+        (QR.lin sq_b (reify QR.atom) unfold QR.follows in tt) in
+    QR.lin (half_x & half_y) (reify QR.atom) unfold QR.follows in tt
+
+pub fl_sum_neg : (x y : ℚ) → Q.◌<◌ (Q.◌+◌ (fl binary64 x) (fl binary64 y)) Q.𝟘 → Q.◌≤◌ (Q.◌+◌ x y) Q.𝟘
+fl_sum_neg x y neg_s =
+    let pos_neg : Q.◌<◌ Q.𝟘 (Q.◌+◌ (fl binary64 (Q.neg x)) (fl binary64 (Q.neg y))) =
+      rw (fl-neg binary64 x, fl-neg binary64 y)
+        (λ bad. neg_s (QR.lin bad (reify QR.atom) unfold QR.follows in tt)) in
+    QR.lin (fl_sum_pos (Q.neg x) (Q.neg y) pos_neg) (reify QR.atom) unfold QR.follows in tt
+
+-- A sum of two binary64-held values is a multiple of step 0, so rounding preserves ≥ 0 and < 0.
+pub held_sum_nonneg_of_fl : (a b : ℚ) → Held binary64 a → Held binary64 b
+    → Q.◌≤◌ Q.𝟘 (fl binary64 (Q.◌+◌ a b)) → Q.◌≤◌ Q.𝟘 (Q.◌+◌ a b)
+held_sum_nonneg_of_fl a b A B hfl =
+    elim (≤_dec Q.𝟘 (Q.◌+◌ a b)) [
+      | inl nn ↦ nn
+      | inr lt ↦
+          let m : Multiple binary64 0 (Q.◌+◌ a b) =
+            Multiple-add binary64 0 a b (Multiple-zero_step binary64 a A) (Multiple-zero_step binary64 b B) in
+          elim (zero_or_step binary64 0 (Q.◌+◌ a b) m) [
+            | inl z ↦ QR.lin z (reify QR.atom) unfold QR.follows in tt
+            | inr big ↦
+                let reached : Q.◌≤◌ (step binary64 0) (Q.abs (fl binary64 (Q.◌+◌ a b))) =
+                  fl_reaches binary64 (step binary64 0) (Q.◌+◌ a b)
+                    (subst (Held binary64) (QR.ring (reify QR.atom) unfold QR.alike in tt)
+                      (Held-power binary64 0 0)) big in
+                let f_le0 : Q.◌≤◌ (fl binary64 (Q.◌+◌ a b)) Q.𝟘 =
+                  rw (← fl-zero) (fl_mono binary64 (Q.◌+◌ a b) Q.𝟘 (q_total Q.𝟘 (Q.◌+◌ a b) lt)) in
+                let fl_eq0 : fl binary64 (Q.◌+◌ a b) ≡ Q.𝟘 =
+                  QR.lin (hfl & f_le0) (reify QR.atom) unfold QR.follows in tt in
+                let step_pos : Q.◌<◌ Q.𝟘 (step binary64 0) = λ bad. QR.lin bad (reify QR.atom) unfold QR.follows in tt in
+                absurd (step_pos (QR.lin (reached & ap Q.abs fl_eq0
+                    & O.abs_of_nonneg ℚ_algebra Q.𝟘 (unfold computes in tt))
+                  (reify QR.atom) unfold QR.follows in tt))
+          ]
+    ]
+
+pub held_sum_nonpos_of_fl_lt : (a b : ℚ)
+    → Q.◌<◌ (fl binary64 (Q.◌+◌ a b)) Q.𝟘 → Q.◌≤◌ (Q.◌+◌ a b) Q.𝟘
+held_sum_nonpos_of_fl_lt a b hfl =
+    elim (≤_dec (Q.◌+◌ a b) Q.𝟘) [
+      | inl np ↦ np
+      | inr pos ↦
+          absurd (hfl (fl_nonneg binary64 (Q.◌+◌ a b) (q_total (Q.◌+◌ a b) Q.𝟘 pos)))
+    ]
+
+-- When fl(u*j) + fl(c*h) = 0 and max(|u*j|, |c*h|) ≥ 2^-900, both FMA residuals are exact,
+-- so the sign of fl(ea + eb) determines the exact sign of u*j + c*h.
+pub zero_sum_exact_residuals : (u_f j_f c_f h_f : Float) → Good u_f → Good j_f → Good c_f → Good h_f
+    → let x = Q.◌*◌ (val u_f) (val j_f) in
+      let y = Q.◌*◌ (val c_f) (val h_f) in
+      Q.◌+◌ (fl binary64 x) (fl binary64 y) ≡ Q.𝟘
+    → ((Q.◌≤◌ (1 // (2 ^ 900)) (Q.abs x)) ⊎ (Q.◌≤◌ (1 // (2 ^ 900)) (Q.abs y)))
+    → let ea = fl binary64 (Q.◌-◌ x (fl binary64 x)) in
+      let eb = fl binary64 (Q.◌-◌ y (fl binary64 y)) in
+      (ea ≡ Q.◌-◌ x (fl binary64 x)) × (eb ≡ Q.◌-◌ y (fl binary64 y))
+zero_sum_exact_residuals u_f j_f c_f h_f U J C H sum0 big =
+    let x = Q.◌*◌ (val u_f) (val j_f) in
+    let y = Q.◌*◌ (val c_f) (val h_f) in
+    let ax_eq_ay : Q.abs (fl binary64 x) ≡ Q.abs (fl binary64 y) =
+      let eq : fl binary64 x ≡ Q.neg (fl binary64 y) =
+        QR.lin sum0 (reify QR.atom) unfold QR.follows in tt in
+      rw eq (O.abs-neg ℚ_algebra (fl binary64 y)) in
+    let transfer : (p q : ℚ) → Q.abs (fl binary64 p) ≡ Q.abs (fl binary64 q)
+        → Q.◌≤◌ (1 // (2 ^ 900)) (Q.abs p) → Q.◌≤◌ (1 // (2 ^ 968)) (Q.abs q) =
+      λ p q same hp.
+        let fp_lo : Q.◌≤◌ (1 // (2 ^ 901)) (Q.abs (fl binary64 p)) =
+          QR.lin (difference-size p (fl binary64 p) & abs-difference p (fl binary64 p)
+                  & round-error p & hp)
+            (reify QR.atom) unfold QR.follows in tt in
+        let fq_lo : Q.◌≤◌ (1 // (2 ^ 901)) (Q.abs (fl binary64 q)) = rw (← same) fp_lo in
+        QR.lin (difference-size (fl binary64 q) q & round-error q & fq_lo)
+          (reify QR.atom) unfold QR.follows in tt in
+    let both_large : (Q.◌≤◌ (1 // (2 ^ 968)) (Q.abs x)) × (Q.◌≤◌ (1 // (2 ^ 968)) (Q.abs y)) =
+      elim big [
+        | inl hx ↦
+            (QR.lin hx (reify QR.atom) unfold QR.follows in tt, transfer x y ax_eq_ay hx)
+        | inr hy ↦
+            (transfer y x (sym ax_eq_ay) hy, QR.lin hy (reify QR.atom) unfold QR.follows in tt)
+      ] in
+    let edge : Q.◌≤◌ (Q.◌*◌ (full binary64) (Q.◌*◌ (full binary64) (step binary64 0))) (1 // (2 ^ 968)) =
+      unfold computes in tt in
+    (product_error_held_large binary64 (val u_f) (val j_f) (Held-val u_f U) (Held-val j_f J)
+       (QR.lin (edge & both_large.0) (reify QR.atom) unfold QR.follows in tt),
+     product_error_held_large binary64 (val c_f) (val h_f) (Held-val c_f C) (Held-val h_f H)
+       (QR.lin (edge & both_large.1) (reify QR.atom) unfold QR.follows in tt))
+
+-- ---- Tight compensated sum bound (Sterbenz-assisted)
+
+sum-errors : (a b x y : ℚ) → Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ a b) (Q.◌+◌ x y))) (Q.◌+◌ (Q.abs (Q.◌-◌ a x)) (Q.abs (Q.◌-◌ b y)))
+sum-errors a b x y =
+    let collect : Q.◌-◌ (Q.◌+◌ a b) (Q.◌+◌ x y) ≡ Q.◌+◌ (Q.◌-◌ a x) (Q.◌-◌ b y) =
+      QR.ring (reify QR.atom) unfold QR.alike in tt in
+    rw collect (O.abs-add ℚ_algebra (Q.◌-◌ a x) (Q.◌-◌ b y))
+
+compensated-no-cancel : (x y m : ℚ) → Q.◌≤◌ (Q.◌+◌ (Q.abs x) (Q.abs y)) m
+    → Q.◌≤◌ (Q.abs (Q.◌-◌ (compensated x y) (Q.◌+◌ x y)))
+        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (201 // 100) u) (Q.abs (Q.◌+◌ x y)))
+                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (501 // 100) u) u) m))
+               (Q.◌*◌ (nat 10) eta))
+compensated-no-cancel x y m bound =
+    let a = fl binary64 x in
+    let b = fl binary64 y in
+    let ra = Q.◌-◌ x a in
+    let rb = Q.◌-◌ y b in
+    let ea = fl binary64 ra in
+    let eb = fl binary64 rb in
+    let s = Q.◌+◌ x y in
+    let h = fl binary64 (Q.◌+◌ a b) in
+    let l = fl binary64 (Q.◌+◌ ea eb) in
+    let unn : Q.◌≤◌ Q.𝟘 u = unfold computes in tt in
+    let en : Q.◌≤◌ Q.𝟘 eta = unfold computes in tt in
+    let mnn : Q.◌≤◌ Q.𝟘 m =
+      QR.lin (O.abs_nonneg ℚ_algebra x & O.abs_nonneg ℚ_algebra y & bound)
+        (reify QR.atom) unfold QR.follows in tt in
+    let prod_error : Q.◌≤◌ (Q.◌+◌ (Q.abs ra) (Q.abs rb)) (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (nat 2) eta)) =
+      QR.lin (round-error x & round-error y & abs-difference x a & abs-difference y b & bound ✕ unn)
+        (reify QR.atom) unfold QR.follows in tt in
+    let terms : Q.◌≤◌ (Q.abs (Q.◌+◌ a b)) (Q.◌+◌ (Q.abs s) (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (nat 2) eta))) =
+      let recover : Q.◌-◌ (Q.◌+◌ a b) s ≡ Q.neg (Q.◌+◌ ra rb) =
+        QR.ring (reify QR.atom) unfold QR.alike in tt in
+      let delta : Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ a b) s)) (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (nat 2) eta)) =
+        rw (recover, O.abs-neg ℚ_algebra (Q.◌+◌ ra rb))
+          (QR.lin (O.abs-add ℚ_algebra ra rb & prod_error) (reify QR.atom) unfold QR.follows in tt) in
+      QR.lin (delta & difference-size (Q.◌+◌ a b) s) (reify QR.atom) unfold QR.follows in tt in
+    let h_error : Q.◌≤◌ (Q.abs (Q.◌-◌ h (Q.◌+◌ a b))) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ u (Q.abs s)) (Q.◌*◌ (Q.◌*◌ u u) m)) (Q.◌*◌ (nat 2) eta)) =
+      QR.lin (round-error (Q.◌+◌ a b) & terms ✕ unn & en) (reify QR.atom) unfold QR.follows in tt in
+    let e_error : Q.◌≤◌ (Q.◌+◌ (Q.abs (Q.◌-◌ ea ra)) (Q.abs (Q.◌-◌ eb rb))) (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ u u) m) (Q.◌*◌ (nat 3) eta)) =
+      QR.lin (round-error ra & round-error rb & prod_error ✕ unn & en) (reify QR.atom) unfold QR.follows in tt in
+    let e_size : Q.◌≤◌ (Q.abs (Q.◌+◌ ea eb)) (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) u) m) (Q.◌*◌ (nat 5) eta)) =
+      QR.lin (O.abs-add ℚ_algebra ea eb & difference-size ea ra & difference-size eb rb
+              & e_error & prod_error & mnn) (reify QR.atom) unfold QR.follows in tt in
+    let l_error : Q.◌≤◌ (Q.abs (Q.◌-◌ l (Q.◌+◌ ra rb))) (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 3) u) u) m) (Q.◌*◌ (nat 5) eta)) =
+      QR.lin (triangle l (Q.◌+◌ ea eb) (Q.◌+◌ ra rb) & round-error (Q.◌+◌ ea eb) & sum-errors ea eb ra rb
+              & e_error & e_size ✕ unn & en) (reify QR.atom) unfold QR.follows in tt in
+    let total_error : Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ h l) s))
+            (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ u (Q.abs s)) (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 4) u) u) m)) (Q.◌*◌ (nat 7) eta)) =
+      let merge : s ≡ Q.◌+◌ (Q.◌+◌ a b) (Q.◌+◌ ra rb) = QR.ring (reify QR.atom) unfold QR.alike in tt in
+      let steps : Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ h l) s))
+              (Q.◌+◌ (Q.abs (Q.◌-◌ h (Q.◌+◌ a b))) (Q.abs (Q.◌-◌ l (Q.◌+◌ ra rb)))) =
+        subst (λ q. Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ h l) q))
+                          (Q.◌+◌ (Q.abs (Q.◌-◌ h (Q.◌+◌ a b))) (Q.abs (Q.◌-◌ l (Q.◌+◌ ra rb)))))
+          (sym merge) (sum-errors h l (Q.◌+◌ a b) (Q.◌+◌ ra rb)) in
+      QR.lin (steps & h_error & l_error) (reify QR.atom) unfold QR.follows in tt in
+    let out_size : Q.◌≤◌ (Q.abs (Q.◌+◌ h l))
+            (Q.◌+◌ (Q.abs s) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ u (Q.abs s)) (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 4) u) u) m)) (Q.◌*◌ (nat 7) eta))) =
+      QR.lin (difference-size (Q.◌+◌ h l) s & total_error) (reify QR.atom) unfold QR.follows in tt in
+    QR.lin (triangle (fl binary64 (Q.◌+◌ h l)) (Q.◌+◌ h l) s & round-error (Q.◌+◌ h l) & out_size ✕ unn
+            & total_error & O.abs_nonneg ℚ_algebra s & mnn & en)
+      (reify QR.atom) unfold QR.follows in tt
+
+compensated-tight : (x y : ℚ) (af bf : Float) → Good af → Good bf
+    → val af ≡ fl binary64 x → val bf ≡ fl binary64 y
+    → Q.◌≤◌ (Q.◌*◌ (nat 100) eta) (Q.◌+◌ (Q.abs x) (Q.abs y))
+    → Q.◌≤◌ (Q.abs (Q.◌-◌ (compensated x y) (Q.◌+◌ x y)))
+        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (202 // 100) u) (Q.abs (Q.◌+◌ x y)))
+                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (202 // 100) u) u) (Q.◌+◌ (Q.abs x) (Q.abs y))))
+               (Q.◌*◌ (nat 10) eta))
+compensated-tight x y af bf A B av bv big_m =
+    let m = Q.◌+◌ (Q.abs x) (Q.abs y) in
+    let s = Q.◌+◌ x y in
+    let mnn : Q.◌≤◌ Q.𝟘 m =
+      QR.lin (O.abs_nonneg ℚ_algebra x & O.abs_nonneg ℚ_algebra y) (reify QR.atom) unfold QR.follows in tt in
+    let unn : Q.◌≤◌ Q.𝟘 u = unfold computes in tt in
+    let en : Q.◌≤◌ Q.𝟘 eta = unfold computes in tt in
+    elim (≤_dec (Q.◌*◌ (nat 4) (Q.abs s)) m) [
+      | inl cancel ↦
+          -- Strong cancellation: 4|x + y| ≤ |x| + |y|, so |fl x + fl y| ≤ min(|fl x|, |fl y|) (Sterbenz).
+          let a = fl binary64 x in
+          let b = fl binary64 y in
+          let ra = Q.◌-◌ x a in
+          let rb = Q.◌-◌ y b in
+          let ea = fl binary64 ra in
+          let eb = fl binary64 rb in
+          let x_lo : Q.◌≤◌ (Q.◌*◌ (3 // 8) m) (Q.abs x) =
+            let y_le : Q.◌≤◌ (Q.abs y) (Q.◌+◌ (Q.abs s) (Q.abs x)) =
+              let rec : Q.◌-◌ s x ≡ y = QR.ring (reify QR.atom) unfold QR.alike in tt in
+              subst (λ z. Q.◌≤◌ (Q.abs z) (Q.◌+◌ (Q.abs s) (Q.abs x))) rec
+                (QR.lin (O.abs-add ℚ_algebra s (Q.neg x) & O.abs-neg ℚ_algebra x)
+                  (reify QR.atom) unfold QR.follows in tt) in
+            QR.lin (cancel & y_le) (reify QR.atom) unfold QR.follows in tt in
+          let y_lo : Q.◌≤◌ (Q.◌*◌ (3 // 8) m) (Q.abs y) =
+            let x_le : Q.◌≤◌ (Q.abs x) (Q.◌+◌ (Q.abs s) (Q.abs y)) =
+              let rec : Q.◌-◌ s y ≡ x = QR.ring (reify QR.atom) unfold QR.alike in tt in
+              subst (λ z. Q.◌≤◌ (Q.abs z) (Q.◌+◌ (Q.abs s) (Q.abs y))) rec
+                (QR.lin (O.abs-add ℚ_algebra s (Q.neg y) & O.abs-neg ℚ_algebra y)
+                  (reify QR.atom) unfold QR.follows in tt) in
+            QR.lin (cancel & x_le) (reify QR.atom) unfold QR.follows in tt in
+          let a_lo : Q.◌≤◌ (Q.◌*◌ (35 // 100) m) (Q.abs a) =
+            QR.lin (difference-size x a & abs-difference x a & round-error x & x_lo & big_m & mnn)
+              (reify QR.atom) unfold QR.follows in tt in
+          let b_lo : Q.◌≤◌ (Q.◌*◌ (35 // 100) m) (Q.abs b) =
+            QR.lin (difference-size y b & abs-difference y b & round-error y & y_lo & big_m & mnn)
+              (reify QR.atom) unfold QR.follows in tt in
+          let prod_error : Q.◌≤◌ (Q.◌+◌ (Q.abs ra) (Q.abs rb)) (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (nat 2) eta)) =
+            QR.lin (round-error x & round-error y & abs-difference x a & abs-difference y b)
+              (reify QR.atom) unfold QR.follows in tt in
+          let ab_hi : Q.◌≤◌ (Q.abs (Q.◌+◌ a b)) (Q.◌*◌ (30 // 100) m) =
+            let recover : Q.◌-◌ (Q.◌+◌ a b) s ≡ Q.neg (Q.◌+◌ ra rb) =
+              QR.ring (reify QR.atom) unfold QR.alike in tt in
+            let delta : Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ a b) s)) (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (nat 2) eta)) =
+              rw (recover, O.abs-neg ℚ_algebra (Q.◌+◌ ra rb))
+                (QR.lin (O.abs-add ℚ_algebra ra rb & prod_error) (reify QR.atom) unfold QR.follows in tt) in
+            QR.lin (difference-size (Q.◌+◌ a b) s & delta & cancel & big_m & mnn)
+              (reify QR.atom) unfold QR.follows in tt in
+          let (NB, nbv) = Good-neg bf B in
+          let diff_eq : Q.◌-◌ (val af) (val (F.neg bf)) ≡ Q.◌+◌ a b =
+            rw (av, nbv, bv) (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+          let h_exact : fl binary64 (Q.◌+◌ a b) ≡ Q.◌+◌ a b =
+            let under_a : Q.◌≤◌ (Q.abs (Q.◌-◌ (val af) (val (F.neg bf)))) (Q.abs (val af)) =
+              rw (diff_eq, av) (QR.lin (ab_hi & a_lo & mnn) (reify QR.atom) unfold QR.follows in tt) in
+            let under_b : Q.◌≤◌ (Q.abs (Q.◌-◌ (val af) (val (F.neg bf)))) (Q.abs (val (F.neg bf))) =
+              rw (diff_eq, nbv, O.abs-neg ℚ_algebra (val bf), bv)
+                (QR.lin (ab_hi & b_lo & mnn) (reify QR.atom) unfold QR.follows in tt) in
+            subst (λ z. fl binary64 z ≡ z) diff_eq
+              (fl_small_difference binary64 af (F.neg bf) A.1 NB.1 A.0 NB.0 under_a under_b) in
+          let l = fl binary64 (Q.◌+◌ ea eb) in
+          let e_error : Q.◌≤◌ (Q.◌+◌ (Q.abs (Q.◌-◌ ea ra)) (Q.abs (Q.◌-◌ eb rb))) (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ u u) m) (Q.◌*◌ (nat 3) eta)) =
+            QR.lin (round-error ra & round-error rb & prod_error ✕ unn & en) (reify QR.atom) unfold QR.follows in tt in
+          let e_size : Q.◌≤◌ (Q.abs (Q.◌+◌ ea eb))
+                  (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ u m) (Q.◌*◌ (Q.◌*◌ u u) m)) (Q.◌*◌ (nat 5) eta)) =
+            QR.lin (O.abs-add ℚ_algebra ea eb & difference-size ea ra & difference-size eb rb
+                    & e_error & prod_error & mnn) (reify QR.atom) unfold QR.follows in tt in
+          let l_error : Q.◌≤◌ (Q.abs (Q.◌-◌ l (Q.◌+◌ ra rb)))
+                  (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (201 // 100) u) u) m) (Q.◌*◌ (nat 5) eta)) =
+            QR.lin (triangle l (Q.◌+◌ ea eb) (Q.◌+◌ ra rb) & round-error (Q.◌+◌ ea eb) & sum-errors ea eb ra rb
+                    & e_error & e_size ✕ unn & mnn & en) (reify QR.atom) unfold QR.follows in tt in
+          let hl_eq : Q.◌-◌ (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l) s ≡ Q.◌-◌ l (Q.◌+◌ ra rb) =
+            rw h_exact (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+          let total_error : Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l) s))
+                  (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (201 // 100) u) u) m) (Q.◌*◌ (nat 5) eta)) =
+            rw hl_eq l_error in
+          let out_size : Q.◌≤◌ (Q.abs (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l))
+                  (Q.◌+◌ (Q.abs s) (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (201 // 100) u) u) m) (Q.◌*◌ (nat 5) eta))) =
+            QR.lin (difference-size (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l) s & total_error)
+              (reify QR.atom) unfold QR.follows in tt in
+          QR.lin (triangle (compensated x y) (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l) s
+                  & round-error (Q.◌+◌ (fl binary64 (Q.◌+◌ a b)) l) & out_size ✕ unn
+                  & total_error & O.abs_nonneg ℚ_algebra s & mnn & en)
+            (reify QR.atom) unfold QR.follows in tt
+      | inr mild ↦
+          let m_le : Q.◌≤◌ m (Q.◌*◌ (nat 4) (Q.abs s)) = q_total _ _ mild in
+          let base = compensated-no-cancel x y m (QR.lin mnn (reify QR.atom) unfold QR.follows in tt) in
+          QR.lin (base & m_le & O.abs_nonneg ℚ_algebra s & mnn) (reify QR.atom) unfold QR.follows in tt
+    ]
+
+pub perturbed-tight : (x y yh : ℚ) (af bf : Float) → Good af → Good bf
+    → val af ≡ fl binary64 x → val bf ≡ fl binary64 yh
+    → Q.◌≤◌ (Q.abs (Q.◌-◌ yh y)) (Q.◌*◌ (nat 1000000) eta)
+    → Q.◌≤◌ (Q.◌*◌ (nat 2000000) eta) (Q.◌+◌ (Q.abs x) (Q.abs y))
+    → Q.◌≤◌ (Q.abs (Q.◌-◌ (compensated x yh) (Q.◌+◌ x y)))
+        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (202 // 100) u) (Q.abs (Q.◌+◌ x y)))
+                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (202 // 100) u) u) (Q.◌+◌ (Q.abs x) (Q.abs y))))
+               (Q.◌*◌ (nat 2000000) eta))
+perturbed-tight x y yh af bf A B av bv pert big_xy =
+    let s = Q.◌+◌ x y in
+    let r = Q.◌+◌ x yh in
+    let delta = Q.◌*◌ (nat 1000000) eta in
+    let distinct : Q.◌-◌ r s ≡ Q.◌-◌ yh y = QR.ring (reify QR.atom) unfold QR.alike in tt in
+    let close : Q.◌≤◌ (Q.abs (Q.◌-◌ r s)) delta = rw distinct pert in
+    let r_bound : Q.◌≤◌ (Q.abs r) (Q.◌+◌ (Q.abs s) delta) =
+      QR.lin (difference-size r s & close) (reify QR.atom) unfold QR.follows in tt in
+    let xyh_hi : Q.◌≤◌ (Q.◌+◌ (Q.abs x) (Q.abs yh)) (Q.◌+◌ (Q.◌+◌ (Q.abs x) (Q.abs y)) delta) =
+      QR.lin (difference-size yh y & pert) (reify QR.atom) unfold QR.follows in tt in
+    let xyh_lo : Q.◌≤◌ (Q.◌*◌ (nat 100) eta) (Q.◌+◌ (Q.abs x) (Q.abs yh)) =
+      QR.lin (difference-size y yh & abs-difference y yh & pert & big_xy)
+        (reify QR.atom) unfold QR.follows in tt in
+    let err = compensated-tight x yh af bf A B av bv xyh_lo in
+    QR.lin (triangle (compensated x yh) r s & close & err & r_bound & xyh_hi)
+      (reify QR.atom) unfold QR.follows in tt

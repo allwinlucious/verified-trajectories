@@ -4,10 +4,10 @@
 
 `rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
 
-- `src/motion.rt`: verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Profile`. Computes the three-phase time-optimal stopping envelope (with a zero-duration fourth phase), using FMA product residuals to preserve sign and area accuracy near the zero-velocity switch, exact power-of-two scaling (`UP = 2^650`, `DOWN = 2^-650`) near the subnormal range (`|v| < 1e-240` and `|a| < 1e-120`), and a `TIME_SCALE = 1 - 8 * 2^-53` duration contraction to keep rounded total times strictly within `T_stop`.
+- `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Profile`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
+  When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
 - `src/main.rt`: Rust CLI wrapper reading `id brake v0 a0 a_max j v_max` lines (skipping blank and `#` lines), invoking `motion::stop`, computing `v_end, a_end` with the prescribed unfused binary64 operations (`next_a = a + jerk * d`, `next_v = v + (a + next_a) * (d * 0.5)`), and printing 17 significant digits (`{:.16e}`).
-- `specs/Lib.antt`: exact rational specifications (`Bounded`, `Inputs`, `Finite`, `Empty`, `WithinLimits`, `Duration`, `Rest`) and helper predicates for intermediate proof assertions.
-- `proofs/`: AnTT proof modules (`Lib.antt`, `Arithmetic.antt`, `Kinematics.antt`, `Time.antt`, `Stationary.antt`, `Velocity.antt`, `Tiny.antt`, `Roundoff.antt`, `Envelope.antt`, `Normal.antt`, `Final.antt`).
+- `specs/Lib.antt` defines the Phase 1 predicates over exact rational values and the Phase 2 contract `Optimal` over Dedekind reals. `specs/Motion.antt` defines a real stop and the least stop time.
 
 ## Contracts (as stated in the code)
 
@@ -21,29 +21,44 @@
   - `ensures within_limits { specs.Inputs v0 a0 v_max a_max j → specs.WithinLimits v0 a0 v_max a_max j result }`
   - `ensures sensible_duration { specs.Inputs v0 a0 v_max a_max j → specs.Duration v0 a0 v_max a_max j result }`
   - `ensures reaches_rest { specs.Inputs v0 a0 v_max a_max j → specs.Rest v0 a0 result }`
+  - `ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }`
 
-All limit, duration, endpoint, and interior velocity extremum comparisons in `specs/Lib.antt` are stated over exact rationals (`ℚ`) using the exact values denoted by the binary64 inputs and returned fields:
+Phase 1 limit, duration, endpoint, and interior velocity extremum comparisons in `specs/Lib.antt` are stated over exact rationals (`ℚ`) using the exact values denoted by the binary64 inputs and returned fields:
 - `Inputs`: finite inputs, `1e-6 ≤ v_max, a_max, j ≤ 1e6` (binary64 literals), `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2 j (v_max - |v0|)`.
 - `WithinLimits`: for each of the four phases, `|ji| ≤ j`, endpoint accelerations within `±(1 + 1e-12) a_max`, endpoint velocities within `±(1 + 1e-12) v_max`, and any interior acceleration zero `turn = -a_i / ji ∈ (0, di)` has velocity within `±(1 + 1e-12) v_max`.
 - `Duration`: `d1, d2, d3, d4 ≥ 0`, `d1 + d2 + d3 + d4 ≤ v_max / a_max + 2 a_max / j < 1e13`, and at `v0 = a0 = 0` all four durations are `0`.
 - `Rest`: after all four phases, `|v_end| < 1e-8` and `|a_end| < 1e-8`.
 
-## Verification status
+## Phase 2 proof
 
-Full proof and build passed with exit code 0:
+For every valid input, `Optimal` supplies one real time `T_opt` with three properties.
+
+- `Motion.IsLeast` gives a real stop of that duration and a lower bound on every admissible stop. In `proofs/Motion.antt`, integrating the jerk and acceleration envelopes bounds the velocity change of any competitor. The attaining envelope respects the velocity limit by the input headroom inequality.
+- `T_opt ≤ T_stop` follows from the same envelope formula, including the zero-time case at rest.
+- `Accurate` compares the exact sum of the four returned durations to that same optimum. The absolute error is at most `8 · 2⁻⁵² T_opt + 4 · 2⁻¹⁰⁷⁴`.
+
+The proof follows the computations in `stop`. `Scale` proves that scaling near rest is exact and gives a lower bound on the magnitude of the two products together. `FloatOpt` and `Area` prove the sign decision and bound the compensated area error. When the rounded products cancel, the FMA residuals are exact. `Modes` relates the chosen peak and hold to the rounded root.
+
+`Accuracy.scaled_time_accurate` combines these facts with the ramp and hold rounding bounds. With `s = sqrt(q)` for the exact area and acceleration cap `A`, the triangular and plateau time formulas differ by `(s − A)² / (j A)`. This controls the error when rounding crosses the cap. The resulting relative bound is `15.5 · 2⁻⁵³` before rescaling. `Bridge.optimal` proves that undoing the scale restores the original real optimum and accounts for underflow in the two returned ramps.
+
+## Verification
+
+Run from the repository root with the Rattle source available in `build/rattle-src`.
 
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //brake/...'
+docker compose run --rm -T py python tests/brake.py cases --profiles > build/cases_brake.txt
+docker compose run --rm -T rattle rattle/bazel-bin/brake/brake < build/cases_brake.txt > build/results_brake.txt
+docker compose run --rm -T py python tests/check_profiles.py brake build/cases_brake.txt build/results_brake.txt --strict
+docker compose run --rm -T rattle python3 -B tests/brake_optimality.py rattle/bazel-bin/brake/brake
+docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_checker.py'
 ```
 
-- Every function (`empty`, `check_range`, `stop`) is proved against all Phase 1 guarantees in `spec/brake-1dof.md`.
-- Zero axioms, zero unproved modules, and zero contract weakenings.
-- Both `//brake:brake` (theorem + verdict + verified executable `rattle/bazel-bin/brake/brake`) and `//brake:brake.tests` passed.
-- Phase 2 optimality guarantees (items 5–6 in `spec/brake-1dof.md`) were not proved in Rattle and are verified by the strict profile checker below.
+The build checks the theorem and verdict for `//brake:brake` and builds `//brake:brake.tests`. The crate uses no axioms or exempt modules. The checker uses rational envelope areas to compare the duration with both tolerance endpoints, including for irrational optima.
 
 ## Checker results (verified binary)
 
-Ran the verified binary `rattle/bazel-bin/brake/brake` on all cases generated by `tests/brake.py cases --profiles` (`build/cases_brake.txt` -> `build/results_brake.txt`) and checked with `tests/check_profiles.py brake`:
+The verified binary produced byte-identical output to the Phase 1 binary on all cases from `tests/brake.py cases --profiles`. The separate edge suite exercises zero and subnormal times, range endpoints, tight velocity headroom, cancellation around the switch between envelopes and a hold lost to rounding at the acceleration cap.
 
 - Strict checker output: `brake: 20148 cases passed all profile checks`
 - High-precision measurement against the exact real envelope `T_opt` over all 20,148 cases:
@@ -51,15 +66,3 @@ Ran the verified binary `rattle/bazel-bin/brake/brake` on all cases generated by
   - Worst relative error (non-tiny `T_opt > 1e-290`): `5.883 × 2^-52` at `b03124` (within the spec bound `8 × 2^-52`)
   - Worst reported `|v_end|`: `4.307e-09` at `b20103` (`< 1e-8`)
   - Worst reported `|a_end|`: `5.821e-10` at `b20120` (`< 1e-8`)
-
-## Progress
-
-- The Rattle trial checked the endpoint identity, final-ramp extremum identity, and time-slack inequality for the envelope.
-- The trial closed the magnitude bounds for the scaled inputs and half acceleration, and the NaN obligations for the two envelope products.
-- The trial closed the bounds for the fused residuals, compensated envelope area, and selected peak and rise.
-- The trial closed the remaining nonzero arithmetic safety and finite-field goals, including the plateau divisor and the rescaled durations.
-- The trial checked nonnegative intermediate durations and all three remaining Phase 1 guarantees for the scaled near-rest branch.
-- The trial checked rational bounds for the envelope's phase endpoints and both possible interior velocity extrema, conditional on bounds for the rounded peak and final state.
-- Fixed the Normal.antt proof of AreaError (`prove-14`) and tightened `RampTimes` (`prove-15`) to include the `5 u` and `6 u` duration contractions; only the three final return clauses remain open.
-- Added `proofs/Envelope.antt` and `proofs/Final.antt` closing the normal-branch `WithinLimits`, `Duration`, and `Rest` guarantees (`prove-16` and all three final return clauses); `//brake:brake.dev` passes its trial with zero open goals.
-- Full `bazel build //brake/...` passed with verdict and built `rattle/bazel-bin/brake/brake`; `tests/check_profiles.py brake` passed all 20,148 cases (`worst_ulp = 10.591` at `b16498`, `worst_rel = 5.883 × 2^-52` at `b03124`).

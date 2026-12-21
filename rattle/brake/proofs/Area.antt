@@ -1,0 +1,207 @@
+from Prim.Native.Nat use zero as nil
+from RattleFloats.Proofs.Held use Held-neg
+from Prim.Native.Nat use ℕ, suc, ◌^◌
+from Rattle.brake.crate.proofs.FloatOpt use
+    fl_sum_pos, fl_sum_neg, held_sum_nonneg_of_fl, held_sum_nonpos_of_fl_lt,
+    zero_sum_exact_residuals, perturbed-tight
+from Rattle.brake.crate.proofs.Roundoff use eta, u
+from Rattle.brake.crate.proofs.Envelope use fl-pos
+from Rattle.brake.specs use compensated, zero
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Exact use
+    Multiple, Short, Multiple_scaled, Short_scaled, fl_of_Multiple, val_steps, step-add, fl-fl
+from RattleFloats.Proofs.FloatOps use le_iff, lt_iff, eq_iff
+from RattleFloats.Proofs.Rounding use fl-neg, fl_nonneg
+from RattleFloats.Proofs.Scaling use fl_error_scaled
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, step, val
+from native.Rat use total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev rnd : ℚ → ℚ
+rnd = fl binary64
+
+zero-value : val zero ≡ 𝟘
+unfolding val computes
+zero-value = refl
+
+split : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+split true = inl refl
+split false = inr refl
+
+not-positive : (x : Float) → IsFinite x → val x ≤ 𝟘 → F.lt zero x ≡ false
+not-positive x X h =
+    elim (split (F.lt zero x)) [
+      | inl set ↦ absurd (((lt_iff zero x tt X).0 (T_of_true _ set)) (rw zero-value h))
+      | inr unset ↦ unset
+    ]
+
+-- If halving is inexact, the acceleration is too small to change the sign.
+half : (c : Float) → Good c →
+    (rnd (val c * (1 // 2)) ≡ val c * (1 // 2)) ⊎ (abs (val c) ≤ 1 // (2 ^ 500))
+half c C =
+    let (i, m, s) = val_steps binary64 c C.1 C.0 in
+    go i m s
+  where
+    go : (i : ℕ) → Multiple binary64 i (val c) → Short binary64 i (val c) →
+        (rnd (val c * (1 // 2)) ≡ val c * (1 // 2)) ⊎ (abs (val c) ≤ 1 // (2 ^ 500))
+    go nil _ s = inr (lin (total _ _ s) (reify atom) unfold follows in tt)
+    go (suc i) m s =
+        let moved : step binary64 (suc i) * (1 // 2) ≡ step binary64 i =
+            let add : suc i ≡ Prim.Native.Nat.◌+◌ 1 i = omega in
+            rw add (lin (step-add binary64 1 i) (reify atom) unfold follows in tt) in
+        inl (fl_of_Multiple binary64 i _
+            (Multiple_scaled binary64 i _ _ _ moved m)
+            (Short_scaled binary64 i _ _ _ (λ bad. lin bad (reify atom) unfold follows in tt)
+                (lin moved (reify atom) unfold follows in tt) s))
+
+abbrev pub Chosen : Bool → ℚ → Type 0
+Chosen keep z = (keep ≡ true → 𝟘 ≤ z) × (keep ≡ false → z ≤ 𝟘)
+
+abbrev pub Decision : Float → Float → Bool
+Decision rv re = F.lt zero rv || (F.eq rv zero && F.le zero re)
+
+-- Only a tie between the rounded products needs the FMA residuals.
+sign : (x y : ℚ) (rv re : Float) → IsFinite rv → IsFinite re →
+    val rv ≡ rnd (rnd x + rnd y) →
+    val re ≡ rnd (rnd (x - rnd x) + rnd (y - rnd y)) →
+    (rnd x + rnd y ≡ 𝟘 → (rnd (x - rnd x) ≡ x - rnd x) × (rnd (y - rnd y) ≡ y - rnd y)) →
+    Chosen (Decision rv re) (x + y)
+sign x y rv re RV RE sv ev exact =
+    let z = zero-value in
+    let a = rnd x in let b = rnd y in
+    let ea = rnd (x - a) in let eb = rnd (y - b) in
+    elim (≤_dec 𝟘 (val rv)) [
+      | inr negv ↦
+          let np : a + b < 𝟘 = λ bad. negv (rw sv (fl_nonneg binary64 _ bad)) in
+          let nl = not-positive rv RV (total _ _ negv) in
+          (λ set.
+            let eq : F.eq rv zero ≡ true = grind_qf only (set, nl) in
+            absurd (negv (lin ((eq_iff rv zero RV tt).0 (T_of_true _ eq) & z) (reify atom) unfold follows in tt)),
+           λ _. fl_sum_neg x y np)
+      | inl nn ↦
+        elim (≤_dec (val rv) 𝟘) [
+          | inr pos ↦
+              let lt = true_of_T _ ((lt_iff zero rv tt RV).1 (rw z pos)) in
+              (λ _. fl_sum_pos x y (fl-pos _ (rw (← sv) pos)),
+               λ unset. absurd (false≢true (sym unset ∙ (grind_qf only (lt)))))
+          | inl np ↦
+              let eq : val rv ≡ 𝟘 = lin (nn & np) (reify atom) unfold follows in tt in
+              let eqb = true_of_T _ ((eq_iff rv zero RV tt).1 (eq ∙ sym z)) in
+              let sum : a + b ≡ 𝟘 =
+                  let low = held_sum_nonneg_of_fl a b (fl-fl binary64 x) (fl-fl binary64 y) (rw (← sv) nn) in
+                  let hi : 𝟘 ≤ rnd (neg a + neg b) =
+                      let m : neg a + neg b ≡ neg (a + b) = ring (reify atom) unfold alike in tt in
+                      rw (m, fl-neg binary64 (a + b), ← sv) (lin np (reify atom) unfold follows in tt) in
+                  lin (low & held_sum_nonneg_of_fl _ _ (Held-neg binary64 a (fl-fl binary64 x)) (Held-neg binary64 b (fl-fl binary64 y)) hi)
+                      (reify atom) unfold follows in tt in
+              let (ex, ey) = exact sum in
+              (λ set.
+                let nl = not-positive rv RV np in
+                let le : F.le zero re ≡ true =
+                    grind_qf only (set, eqb, nl) in
+                let low : 𝟘 ≤ rnd (ea + eb) =
+                    rw (← ev, ← z) ((le_iff zero re tt RE).0 (T_of_true _ le)) in
+                lin (held_sum_nonneg_of_fl ea eb (fl-fl binary64 _) (fl-fl binary64 _) low & sum & ex & ey)
+                    (reify atom) unfold follows in tt,
+               λ unset.
+                let lt : rnd (ea + eb) < 𝟘 = λ bad.
+                    let le = true_of_T _ ((le_iff zero re tt RE).1 (rw (ev, z) bad)) in
+                    false≢true (sym unset ∙ (grind_qf only (eqb, le))) in
+                lin (held_sum_nonpos_of_fl_lt ea eb lt & sum & ex & ey) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+pub choose : (v j c h rv re : Float) → Good v → Good j → Good c → Good h →
+    IsFinite rv → IsFinite re →
+    val h ≡ rnd (val c * (1 // 2)) →
+    let x = val v * val j in
+    let y = (1 // 2) * (val c * val c) in
+    let yh = val c * val h in
+    1 // (2 ^ 850) ≤ abs x + y →
+    val rv ≡ rnd (rnd x + rnd yh) →
+    val re ≡ rnd (rnd (x - rnd x) + rnd (yh - rnd yh)) →
+    Chosen (Decision rv re) (x + y) × (abs (yh - y) ≤ nat 1000000 * eta)
+choose v j c h rv re V J C H RV RE hv large sv ev =
+    let x = val v * val j in
+    let y = (1 // 2) * (val c * val c) in
+    let yh = val c * val h in
+    let cases : (yh ≡ y) ⊎ ((y ≤ 1 // (2 ^ 990)) × (abs (yh - y) ≤ nat 1000000 * eta)) =
+        elim (half c C) [
+          | inl ex ↦ inl (lin (multiple (val c) (hv ∙ ex)) (reify atom) unfold follows in tt)
+          | inr tiny ↦
+              let (hi, lo) = fl_error_scaled binary64 c 0 1 C.1 C.0 in
+              let err : abs (val h - val c * (1 // 2)) ≤ eta =
+                  O.abs-≤ ℚ_algebra _ _ (lin (hv & hi) (reify atom) unfold follows in tt)
+                      (lin (hv & lo) (reify atom) unfold follows in tt) in
+              let fac : yh - y ≡ val c * (val h - val c * (1 // 2)) =
+                  ring (reify atom) unfold alike in tt in
+              let small = O.abs_nonneg ℚ_algebra (val c) in
+              inr (lin (O.abs-square ℚ_algebra (val c) & O.mul_mono₂ ℚ_algebra _ _ _ _ small small tiny tiny)
+                      (reify atom) unfold follows in tt,
+                   rw (fac, O.abs-mul ℚ_algebra (val c) _)
+                     (O.mul_mono₂ ℚ_algebra _ _ _ _ small (O.abs_nonneg ℚ_algebra _)
+                        (lin tiny (reify atom) unfold follows in tt) err))
+        ] in
+    let err : abs (yh - y) ≤ nat 1000000 * eta =
+        elim cases [
+          | inl ex ↦ O.abs-≤ ℚ_algebra _ _ (lin ex (reify atom) unfold follows in tt)
+                         (lin ex (reify atom) unfold follows in tt)
+          | inr pair ↦ pair.1
+        ] in
+    let big : (1 // (2 ^ 900) ≤ abs x) ⊎ (1 // (2 ^ 900) ≤ abs yh) =
+        elim (≤_dec (1 // (2 ^ 900)) (abs x)) [
+          | inl hx ↦ inl hx
+          | inr hx ↦ inr (lin (total _ _ hx & large & err & O.neg-≤-abs ℚ_algebra (yh - y) & O.≤-abs ℚ_algebra yh)
+                               (reify atom) unfold follows in tt)
+        ] in
+    let raw = sign x yh rv re RV RE sv ev (λ eq. zero_sum_exact_residuals v j c h V J C H eq big) in
+    (elim cases [
+       | inl ex ↦ rw (← ex) raw
+       | inr bounds ↦
+           let ynn : 𝟘 ≤ y = lin (square (val c)) (reify atom) unfold follows in tt in
+           let xbig : 1 // (2 ^ 851) ≤ abs x = lin (large & bounds.0) (reify atom) unfold follows in tt in
+           elim (≤_dec 𝟘 x) [
+             | inl nn ↦
+                 (λ _. lin (nn & ynn) (reify atom) unfold follows in tt,
+                  λ f. absurd (lin (raw.1 f & O.abs_of_nonneg ℚ_algebra x nn & xbig & ynn & err
+                       & O.neg-≤-abs ℚ_algebra (yh - y)) (reify atom) unfold follows in tt))
+             | inr lt ↦
+                 let ax = O.abs_of_nonpos ℚ_algebra x (total _ _ lt) in
+                 (λ t. absurd (lin (raw.0 t & ax & xbig & bounds.0 & err & O.≤-abs ℚ_algebra (yh - y))
+                       (reify atom) unfold follows in tt),
+                  λ _. lin (ax & xbig & bounds.0) (reify atom) unfold follows in tt)
+           ]
+     ], err)
+
+abbrev pub Close : ℚ → ℚ → ℚ → Type 0
+Close q q0 c =
+    (1 // (2 ^ 850) ≤ q0 + c * c)
+    × (abs (q - q0) ≤ (203 // 100) * u * q0 + (203 // 100) * u * u * (c * c))
+
+pub area : (x c yh q : ℚ) (a b : Float) → Good a → Good b →
+    val a ≡ rnd x → val b ≡ rnd yh →
+    let y = (1 // 2) * (c * c) in
+    abs (yh - y) ≤ nat 1000000 * eta →
+    1 // (2 ^ 850) ≤ abs x + y →
+    𝟘 ≤ x + y → q ≡ compensated x yh → Close q (x + y) c
+area x c yh q a b A B av bv error large nn eq =
+    let y = (1 // 2) * (c * c) in
+    let ay = O.abs_of_nonneg ℚ_algebra y (lin (square c) (reify atom) unfold follows in tt) in
+    let m : abs x + y ≤ x + y + c * c =
+        let bound : abs x ≤ x + c * c =
+            O.abs-≤ ℚ_algebra _ _ (lin (square c) (reify atom) unfold follows in tt)
+                (lin nn (reify atom) unfold follows in tt) in
+        lin bound (reify atom) unfold follows in tt in
+    let low : 1 // (2 ^ 850) ≤ x + y + c * c = lin (m & large) (reify atom) unfold follows in tt in
+    let tight = perturbed-tight x y yh a b A B av bv error (lin (ay & large) (reify atom) unfold follows in tt) in
+    (low, rw eq (lin (tight & ay & m & low & nn & square c & O.abs_of_nonneg ℚ_algebra (x + y) nn)
+                     (reify atom) unfold follows in tt))

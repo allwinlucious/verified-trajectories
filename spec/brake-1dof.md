@@ -103,13 +103,19 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    downward is one way to preserve the bound on the real sum.
 4. **Reaches rest:** `|v_end| < 1e-8` and `|a_end| < 1e-8`.
 
-Phase 2, proved later:
+Phase 2 is proved in AnTT by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
+[`specs.Optimal`](../rattle/brake/specs/Lib.antt) uses the same real `T_opt` for both guarantees.
 
-5. **Real optimality:** `Brake.optimal_stop` proves that the envelope time `T_opt`
-   above is attained and is least among all real stops. `Brake.exists_stop`
-   bounds it by `T_stop`.
-6. **Float optimality:** `|T - T_opt| ≤ 8·2⁻⁵² T_opt + 4η`, where `η = 2⁻¹⁰⁷⁴`.
-   The additive term allows underflow when several phase durations are rounded separately.
+5. **Real optimality.** [`Motion.IsLeast`](../rattle/brake/specs/Motion.antt) gives an acceleration
+   that stops the axis in time `T_opt` and proves `T_opt ≤ T'` for every real stop of duration `T'`.
+   The contract also gives `T_opt ≤ T_stop`.
+6. **Float optimality.** `specs.Accurate` requires `|T - T_opt| ≤ 8·2⁻⁵² T_opt + 4η`, where
+   `η = 2⁻¹⁰⁷⁴`. The additive term allows underflow when several phase durations are rounded separately.
+
+AnTT's `Motion.Stops` uses Dedekind reals and computes velocity with the integral of acceleration
+from 0 to each `t`. It asks for uniform continuity on `[0, T]` explicitly. Every Lean `Brake.Stops`
+has it by the jerk inequality, so both integrals agree for every such motion. The comparison
+includes accelerations of arbitrary shape, even though the optimal witness is piecewise linear.
 
 The exact envelope can also be constructed from the input state. Let
 `w = v0 + a0 |a0|/(2j)`, the velocity after removing the initial acceleration at full
@@ -119,6 +125,25 @@ Otherwise take `σ = -sign(w)`, `b = σ a0`, `q = -σ j v0 + b²/2` and
 in `(p-b)/j`, hold at `p` for `(q-a_max²)/(j a_max)` if `q > a_max²` (zero
 otherwise), then ramp to zero in `p/j`. The real jerks are `σ j, 0, -σ j`.
 The sum of these durations is `T_opt`.
+
+In [`proofs/Motion.antt`](../rattle/brake/proofs/Motion.antt), `optimal_stop_pos` proves the result
+for `w ≤ 0` using the upper envelope `G` and the duration `T_pos` above. Integrating `a(s) ≤ G_T(s)`
+gives the lower bound on every competing time. `optimal_stop_neg` reflects both velocity and
+acceleration for `w ≥ 0`, and `optimal_stop_zero` gives the zero-time witness at rest.
+This proves the least stop time directly. Lean's `Brake.optimal_stop` also characterizes it
+as the least time satisfying `Allowed`. AnTT bounds the envelope duration itself by `T_stop`
+in `T_pos_le_stop`, giving the existence guarantee of `Brake.exists_stop`.
+
+[`Area.choose`](../rattle/brake/proofs/Area.antt) proves that the rounded branch test selects
+an optimal envelope, even when the rounded products cancel. Either envelope works at a tie.
+[`Accuracy.scaled_time_accurate`](../rattle/brake/proofs/Accuracy.antt) bounds the relative
+duration error by `15.5 · 2⁻⁵³` before undoing any scaling. It covers both sides of the
+acceleration cap, including cases where rounding changes whether the profile has a hold.
+
+[`Bridge.optimal`](../rattle/brake/proofs/Bridge.antt) connects the real witness to the returned
+profile. Near rest the program multiplies acceleration and its limit by `k = 2⁶⁵⁰` and velocity
+by `k²`. The real optimum scales by exactly `k` (`scale-time`). The hold is then zero, and
+`aggregate` bounds the combined rounding error from scaling both ramp times back down by `4η`.
 
 ## The program, for tests
 
@@ -142,12 +167,10 @@ function.
 [`tests/brake.py`](../tests/brake.py) draws 20,000 random states within the limits and runs Ruckig's
 time-optimal stop (velocity interface, target velocity and acceleration 0):
 
-- No optimal stop exceeds `T_stop`, and the worst uses **99.95 %** of it: the bound is tight, so it is the
-  worst-case stopping time and not only a safe overestimate.
-- The two-phase stop of the proof is at most **1.67×** as long as the optimal stop. Proving the optimal stop
-  itself, and the matching lower bound, are next.
+- No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound uses **99.95 %** of it.
+- On these states the two-phase stop of `Brake.exists_stop` is at most **1.67×** as long as the optimal stop.
 
-`tests/check_profiles.py brake CASES RESULTS` strictly checks the binary's rows, recomputes
+`tests/check_profiles.py brake CASES RESULTS --strict` checks the binary's rows, recomputes
 the end values, and checks the real whole-profile limits, total time bound, endpoints and
 optimal envelope time with rational arithmetic. `tests/brake.py cases --profiles` includes
 the limit corners, zero and subnormal states, and states with tight velocity headroom or

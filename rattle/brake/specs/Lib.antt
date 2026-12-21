@@ -1,9 +1,17 @@
+pub mod Motion
+
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float, binary64, fin
-from RattleFloats.Value use IsFinite, fl, underflow_error, unit_error, val
+from RattleFloats.Rounds use real
+from RattleFloats.Value use IsFinite, fl, root_to_round, underflow_error, unit_error, val
 from RattleIntegers.Integer use negsuc, pos
-from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
-from std.Bool use Bool, cond, false
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 abbrev pub Magnitude : Float → ℚ → Type 0
@@ -18,6 +26,14 @@ Nonnegative x = 𝟘 ≤ val x
 abbrev pub Ordered : Float → Float → Type 0
 Ordered x y = val x ≤ val y
 
+abbrev pub Scaled : Float → Float → Float → Float → Float → Float → Float → Bool → Type 0
+Scaled v0 a0 u c cap am j small =
+    (k : ℚ) × (((small ≡ true) × (k ≡ nat (2 ^ 650))) ⊎ ((small ≡ false) × (k ≡ 𝟙)))
+    × IsFinite cap × (val cap ≡ val am * k) × (val c ≡ abs (val a0) * k)
+    × (((val u ≡ val v0 * k * k) × (val c ≡ val a0 * k))
+       ⊎ ((val u ≡ neg (val v0) * k * k) × (val c ≡ neg (val a0) * k)))
+    × (1 // (2 ^ 850) ≤ abs (val u * val j) + (1 // 2) * (val c * val c))
+
 abbrev pub compensated : ℚ → ℚ → ℚ
 compensated x y =
     let a = fl binary64 x in
@@ -25,6 +41,15 @@ compensated x y =
     let ea = fl binary64 (x - a) in
     let eb = fl binary64 (y - b) in
     fl binary64 (fl binary64 (a + b) + fl binary64 (ea + eb))
+
+abbrev pub Products : Float → Float → Float → Float → Float → Float → Float → Float → Type 0
+Products v c half j p r s e =
+    let x = val v * val j in
+    let y = val c * val half in
+    (val p ≡ fl binary64 x)
+    × (val r ≡ fl binary64 y)
+    × (val s ≡ fl binary64 (fl binary64 x + fl binary64 y))
+    × (val e ≡ fl binary64 (fl binary64 (x - fl binary64 x) + fl binary64 (y - fl binary64 y)))
 
 abbrev pub RoundedArea : Float → Float → Float → Float → Float → Bool → Type 0
 RoundedArea v c half j q keeps_sign =
@@ -64,6 +89,25 @@ Phase = Float × Float
 
 abbrev pub Profile : Type 0
 Profile = Phase × Phase × Phase × Phase
+
+abbrev pub Peak : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Peak q root p b cap j d2 =
+    let s = q - cap * cap in
+    let u = unit_error binary64 in
+    let eta = underflow_error binary64 in
+    let e = nat 5000000000000 * eta in
+    ((d2 ≡ 𝟘) × (𝟘 ≤ root) × (root ≤ cap)
+        × (((p ≡ root) × (b ≤ root)) ⊎ ((p ≡ b) × (root < b))))
+    ⊎ ((p ≡ cap) × (cap * cap - eta ≤ q) × (𝟘 < s)
+        × (s - (nat 13 * u * s + e) ≤ j * cap * d2)
+        × (j * cap * d2 ≤ (𝟙 - (7 // 2) * u) * s + e))
+    ⊎ ((p ≡ cap) × (d2 ≡ 𝟘) × (cap * cap - eta ≤ q) × (s ≤ eta))
+
+abbrev pub Mode : Float → Float → Float → Float → Float → Float → Profile → Type 0
+Mode q root p b cap j profile =
+    (((𝟘 < val q) × (val root ≡ fl binary64 (root_to_round (val q))))
+     ⊎ ((val q ≤ 𝟘) × (val root ≡ 𝟘)))
+    × Peak (val q) (val root) (val p) (val b) (val cap) (val j) (val profile.1.0)
 
 abbrev pub zero : Float
 zero = fin false 0 (pos 0)
@@ -158,3 +202,15 @@ abbrev pub Rest : Float → Float → Profile → Type 0
 Rest v a p =
     let final = finish (finish (finish (finish (val v, val a) p.0) p.1) p.2) p.3 in
     (abs final.0 < (1 // 100000000)) × (abs final.1 < (1 // 100000000))
+
+abbrev pub Accurate : ℝ → Profile → Type 0
+Accurate best p =
+    let t = rat (duration p.0 + duration p.1 + duration p.2 + duration p.3) in
+    R.◌≤◌ (R.abs (R.◌-◌ t best)) (R.◌+◌ (R.◌*◌ (rat (8 // (2 ^ 52))) best) (rat (4 // (2 ^ 1074))))
+
+abbrev pub Optimal : Float → Float → Float → Float → Float → Profile → Type 1
+Optimal v0 a0 vm am j p =
+    (best : ℝ)
+    × Motion.IsLeast (real v0) (real a0) (real vm) (real am) (real j) best
+    × R.◌≤◌ best (rat (val vm / val am + nat 2 * val am / val j))
+    × Accurate best p

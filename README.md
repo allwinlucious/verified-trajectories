@@ -46,7 +46,7 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 
 ## Progress
 
-<img src="docs/media/status.png" width="900" alt="Progress matrix: seven phases (velocity, position, S-curve, 7-phase, braking, arbitrary states, blends) against five steps (spec, Lean proof, Rattle binary, Ruckig meets the spec, binary vs Ruckig). Velocity is done in all five; position, S-curve, 7-phase and braking have spec, Lean and Ruckig done, with the position binary next; arbitrary states are planned; blends have the spec done and the Lean proof partly">
+<img src="docs/media/status.png" width="900" alt="Progress matrix: eight phases (velocity, position, S-curve, 7-phase, braking, arbitrary states, many axes, blends) against five steps (spec, Lean proof, Rattle binary, Ruckig meets the spec, binary vs Ruckig). The first five phases are done in all five steps, each binary proving its own optimality; arbitrary states have the spec and Lean proof partly done; many axes are planned; blends have the spec done and the Lean proof partly">
 
 <details>
 <summary>How the matrix filled in, commit by commit (animation)</summary>
@@ -60,6 +60,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-21 | **All five binaries now prove their optimality: the guaranteed stop joins.** `Brake.optimal_stop` and `exists_stop` are carried into AnTT inside `rattle/brake/`: the stop time is attained by a real motion, no motion within the limits stops sooner, and the returned time is within `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. The binary is byte-identical to before (all 20,148 states unchanged, worst 10.6 ulp). Built by Gemini 4 Neon through OpenCode, then Codex, as quotas ran out; reviewed by Claude Opus. |
 | 2026-12-21 | **The S-curve binary proves its optimality.** `Jerk1D.fastest_isLeast` and `exists_changes_iff` are carried into AnTT inside `rattle/scurve/`: the duration `fastest` returns is the least over every real motion within the acceleration and jerk limits, and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. Halving the bound makes the build fail. Output unchanged on all 40,273 cases, worst 2.14 ulp. Four of five crates now carry their optimality theorem. |
 | 2026-12-21 | **The jerk-limited 7-phase binary proves its optimality.** `PositionJerk1D.fastest_isLeast` is carried into AnTT inside `rattle/position_jerk/`: the duration `fastest` returns is the least over every real motion within the velocity, acceleration and jerk limits (by time-scaling of admissible motions), and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. A stricter bound makes the build fail. Output unchanged on all 20,259 cases, worst 1.90 ulp. |
 | 2026-12-20 | **The position binary proves its optimality too.** `Position1D.fastest_isLeast` and `exists_moves_iff` are carried into AnTT inside `rattle/position/`: the duration `fastest` returns is the least over every real motion within the limits, within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats, and `with_duration` succeeds exactly when a motion exists. Halving the tolerance makes the build fail. Output unchanged on all 40,126 cases. |
@@ -105,7 +106,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 flowchart LR
     S["spec/<br/>what must be true"] --> L["Lean 4 + Mathlib<br/>time-optimal over ℝ"]
     S --> R["Rattle code + proofs<br/>written from the spec only"]
-    L -. "carried into AnTT (all but braking; braking next)" .-> R
+    L -. "carried into AnTT" .-> R
     R --> B["x86-64 binary<br/>proved to meet the spec"]
     S --> T["tests/<br/>every guarantee, exact arithmetic"]
     O["Ruckig<br/>public API, pinned commit"] --> T
@@ -384,9 +385,10 @@ On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`r
 - **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and Linux.
   Rattle is a research preview with known holes; see its
   [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
-- For velocity control, position control, the S-curve and the jerk-limited 7-phase profile the Lean theorems are
-  carried into Rattle's logic (AnTT), so the binaries themselves prove they are time-optimal; the spec says how AnTT's model of motion covers Lean's. For the other phases, until they are carried
-  over too, the link is by reading: the two statements have to say the same thing.
+- For all five verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile
+  and the guaranteed stop) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
+  they are time-optimal. What links the two provers is by reading: AnTT models motion by bounded increments rather than
+  Lean's integrals, and each spec argues that the two models agree.
 
 ## About
 
