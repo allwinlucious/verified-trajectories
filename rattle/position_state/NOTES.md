@@ -6,7 +6,13 @@ It reads `id pstate D v0 vf v_max a_max` and prints
 The last two fields let the checker reproduce the CLI's binary64 replay
 from `(p, v) = (0, v0)`. There is no `with_duration` solver; the spec
 explains why a prescribed feasible duration does not fit this profile
-format (blocked intervals and envelope interpolation).
+format (its last acceleration is fixed to `−k`).
+
+The proof is `velocity_state`'s, carried over by the substitution
+`(v, a, jerk) → (p, v, accel)`: position, velocity and acceleration here
+play the roles velocity, acceleration and jerk played there, one
+derivative lower, with the displacement given directly instead of as a
+velocity change.
 
 ## What the proof covers
 

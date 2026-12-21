@@ -43,6 +43,10 @@ class PositionStateChecker(unittest.TestCase):
             with self.subTest(fields=fields):
                 self.verify(case, fields, reason)
 
+    def test_branch_boundaries(self):
+        self.verify("0.5 0 1 1 1", "1 0 0 1 0.5 1")
+        self.verify("1.5 0 0 1 1", "1 0.5 1 1 1.5 0")
+
     def test_reversal_reaches_target_behind(self):
         # Bug caught: refusing or mis-signing a move whose target velocity
         # and displacement require braking through zero velocity.

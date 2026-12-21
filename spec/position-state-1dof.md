@@ -224,15 +224,16 @@ underflow. There is no tolerance on the choice at the single-ramp jump.
 Unlike [position-1dof.md](position-1dof.md), feasible durations here are not
 `[T*, ∞)`: *Feasible durations* above shows they can be
 `[T*, T_1] ∪ [T_2, ∞)` with a blocked interval `(T_1, T_2)`, characterized
-exactly by guarantee 3 and Lean's `exists_motion_iff`. A motion at an
-arbitrary feasible `T > T*` is in general a convex combination of the two
-envelopes `H_T` and `G_T`, whose velocity is piecewise linear with slopes in
-`[−a_max, a_max]` that are not restricted to `{+a_max, 0, −a_max}` in three
-phases, so it cannot be returned in this crate's three-phase fastest-profile
-format. Adding it therefore needs a new profile format and contract, not a
-second entry point returning the same record; it is left out of this crate
-for that reason. The fastest solver's Phase 2 guarantee is unaffected: it
-only claims `T*`, at which the envelope motion is three-phase.
+exactly by guarantee 3 and Lean's `exists_motion_iff`. A feasible `T > T*`
+always has a three-phase motion that ramps to a cruise level `w`, holds it
+and ramps to `vf`. Its two ramps can have the same sign (for example
+`(+a, 0, +a)` for `v0=0, vf=1, v_max=a_max=1, D=1, T=3`). This crate's format
+fixes the last acceleration to `−k`, so it cannot return them. Adding
+`with_duration` needs a format with an independent last sign and a
+feasibility contract matching `exists_motion_iff` (blocked interval
+included); it is left out of this crate. The fastest solver's Phase 2
+guarantee is unaffected: it only claims `T*`, at which the envelope motion
+is three-phase.
 
 ### Real motions in AnTT
 
