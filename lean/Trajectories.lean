@@ -18,3 +18,4 @@ import Trajectories.PositionJerkState1D
 import Trajectories.PositionJerkContact1D
 import Trajectories.PositionJerkRoots1D
 import Trajectories.PositionJerkGeneral1D
+import Trajectories.SyncGeneral
