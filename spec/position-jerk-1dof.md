@@ -93,12 +93,22 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 4. **Reaches the target:** `|W(R + c) - D| < 1e-8`, with exact zero initial and final
    velocity and acceleration.
 
-Phase 2, proved later:
+Phase 2, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
+`motion-fastest-returns-then-d-eq0-clause-optimal`):
 
-5. **Real optimality:** `PositionJerk1D.fastest_isLeast` proves that the `T*` above
-   is attained and is least among all real motions.
-6. **Float optimality:** `|T - T*| ≤ 8·2⁻⁵² T* + η`, where `η = 2⁻¹⁰⁷⁴` accounts
-   for absolute error under underflow.
+5. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with
+   `Optimality.exists_isLeast` (AnTT) prove that `T*` is attained and is least among all real motions
+   (`specs.Motion.IsLeast`). AnTT states `specs.Motion.Moves` over the constructive Dedekind reals `ℝ`
+   with uniformly continuous acceleration `a` and velocity `v = antiderivative 𝟘 T a` and Riemann
+   integral `∫`, avoiding a Lebesgue integral and classical choice. Every Lean `PositionJerk1D.Moves`
+   motion is covered: the jerk bound `|a(s) − a(r)| ≤ j_max |s − r|` makes `a` Lipschitz (hence
+   uniformly continuous), the acceleration bound `|a| ≤ a_max` makes `v` Lipschitz (hence uniformly
+   continuous), and the Riemann and Lebesgue integrals agree on uniformly continuous functions.
+6. **Float optimality:** `|T − T*| ≤ 8·2⁻⁵² T* + η`, where `η = 2⁻¹⁰⁷⁴` accounts for absolute error
+   under underflow (`specs.Accurate`). `Candidate` proves that the rounded times `(r, h, c)` are an
+   exact `Optimum` for the same distance `D` and nearby limits `(v', a', j')` within factors `σ`, `σ²`,
+   `σ³` (`σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`), and `Optimality.Moves-scale` scales admissible motions by `σ`
+   in both directions to bound `|T − T*| ≤ (σ − 1) T*`.
 
 Over the reals, the optimal profile has `k = j_max` for `D > 0`, `r = min(a_max/j_max, sqrt(vp/j_max))`,
 `h = max(0, vp/a_max - r)` and `c = max(0, D/v_max - t_r(v_max))`, where `vp` is the peak velocity of the section

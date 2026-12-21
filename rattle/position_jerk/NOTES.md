@@ -1,43 +1,55 @@
 # Rest-to-rest position with velocity, acceleration, and jerk limits
 
-`fastest` takes the distance and three limits in the inclusive binary64 ranges. It returns the four
-fields of the symmetric seven-phase profile. The solver handles triangular
-ramps, constant acceleration, and cruise. It scales the cube-root operand by
-a power of two for subnormal distances and uses a rationalized quadratic root
-when acceleration is capped. [Specification](../../spec/position-jerk-1dof.md)
+`fastest` takes the distance and three limits in the inclusive binary64 ranges and returns the four
+fields of the symmetric seven-phase profile. For `D = 0` it returns all zeros; otherwise it delegates
+directly to `candidate::times`, which handles triangular ramps, constant acceleration, and cruise,
+scaling the cube-root operand by `2^600` (and the result by `2^-200`) for subnormal distances and
+using a rationalized quadratic root when acceleration is capped. [Specification](../../spec/position-jerk-1dof.md)
 
-The solver checks the rounded candidate before returning it. The check uses
-tighter thresholds than the public contract and accounts for the rounding of
-each arithmetic operation. A conservative profile supplies the same Phase 1
-guarantees if the check declines a candidate. The binary validates the input
-domain at the protocol boundary and evaluates the reported endpoint in the
-operation order required by the specification.
+The binary validates the input domain at the protocol boundary and evaluates the reported endpoint in
+the operation order required by the specification.
 
 ## Contracts and proofs
 
-- `#[total]` on `fastest` requires termination without panicking for every
-  input in the contract's domain. `Valid` requires finite fields.
-- `Valid` states `0 ≤ k ≤ j_max`, `A = k*r ≤ (1 + 1e-12)*a_max`,
-  and `0 ≤ W = A*(r + h) ≤ (1 + 1e-12)*v_max`. The proof in
-  `proofs/Phases.antt` derives the acceleration and velocity bounds at every
-  real elapsed time of each phase from those profile bounds.
-- `Valid` requires nonnegative durations, `4*r + 2*h + c ≤ 1e13`, and four
-  zero fields when `D = 0`.
-- `Valid` requires the exact rational inequality
-  `abs (W * ((2*r + h) + c) - D) < 1 / 100000000`. `ExactMotion` uses exact
-  phase integration to prove the endpoint formula, zero final velocity, and
-  zero final acceleration. The phase integration starts at `(0, 0, 0)`.
+- `#[total]` on `fastest` and `candidate::times` requires termination without panicking or producing
+  NaN/infinity for every input in the contract's domain. `Valid` requires finite fields.
+- `Valid` states `0 ≤ k ≤ j_max`, `A = k*r ≤ (1 + 1e-12)*a_max`, and
+  `0 ≤ W = A*(r + h) ≤ (1 + 1e-12)*v_max`. `proofs/Phases.antt` derives the acceleration and velocity
+  bounds at every real elapsed time of each phase from those profile bounds.
+- `Valid` requires nonnegative durations, `4*r + 2*h + c ≤ 1e13`, four zero fields when `D = 0`, and
+  the exact rational inequality `abs (W * ((2*r + h) + c) - D) < 1 / 100000000`. `ExactMotion`
+  (`proofs/Kinematics.antt`) uses exact phase integration to prove the endpoint formula and exact zero
+  final velocity and acceleration.
+- `Optimal` (`motion-fastest-returns-clause-optimal` and
+  `motion-fastest-returns-then-d-eq0-clause-optimal`) proves Phase 2 at logic level `≥ 1`, with no
+  axioms and no exempt modules:
+  - `specs/Motion.antt` states `Moves` and `IsLeast` over the constructive Dedekind reals `ℝ`.
+  - `proofs/Motion.antt` (`fastest_isLeast`) proves attainment and the lower bound constructively for
+    any S-curve satisfying the complementarity conditions.
+  - `proofs/Optimality.antt` proves `exists_isLeast` (constructing the optimal `(r*, h*, c*)` via
+    `min`, `max`, `sqrt`, and `cbrt`), `Moves-scale` (time-scaling any admissible motion by `σ ≥ 1`),
+    `optimal_zero`, `optimal_of_nearby`, and `valid_of_nearby` (deriving all Phase 1 bounds from
+    `Nearby` without a runtime fallback).
+  - `proofs/Roots.antt` and `proofs/Candidate.antt` verify `candidate::times` directly (`Nearby`):
+    in every regime and boundary subcase, the rounded `(r, h, c)` is an exact `Optimum` for the same
+    distance `D` and limits `(v', a', j')` within factors `σ`, `σ²`, `σ³`, where
+    `σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`. Scaling admissible motions by `σ` in both directions yields
+    `|T − T*| ≤ 8·2⁻⁵² · T* + 2⁻¹⁰⁷⁴`.
 
 ## Validation
 
-The full `bazel build //position_jerk/...` passed in Docker using an isolated
-Bazel output directory after the shared server failed during analysis.
-
-The strict profile checker passed all 20,259 generated cases. An independent
-Decimal calculation at 120 and 200 digits measured a worst duration error of
-1.901837238 ulp at case `q07903`, using one ulp of the binary64 rounding of the
-real optimum. The largest exact-profile distance error was 3.84900348e-13.
-Every nonzero-distance case used the closed-form candidate.
-
-The formal guarantees cover Phase 1. Phase 2 optimality was checked on the
-generated cases.
+- `bazel build //position_jerk/...` passed in Docker (theorem, verdict, and binary), with no axioms
+  and no exempt modules. Tightening `Accurate` by one bit (`8 // 2^52` to `4 // 2^52`) caused
+  `Checking the theorem of //position_jerk:position_jerk` to fail.
+- Removing the dead Phase 1 `accepted`/`conservative` fallback kept the closed-form formulas
+  unchanged; every nonzero-distance case in Phase 1 already took the closed form, and the rebuilt
+  binary reproduces the exact same worst duration error (`1.901837238 ulp` at `q07903`) and largest
+  exact-profile distance error (`3.84900348e-13` at `q20240`) across all 20,259 cases generated by
+  `tests/pjerk.py cases --profiles`.
+- `tests/check_profiles.py position_jerk` passed all 20,259 cases.
+- `python3 tests/position_jerk_optimality.py rattle/bazel-bin/position_jerk/position_jerk` passed all
+  12 edge cases (`D = 0`, subnormal `D = 2⁻¹⁰⁷⁴`, range corners `1e-6`/`1e6`/`2000`, and regime
+  boundaries).
+- `python -m unittest discover -s tests -p 'test_*_checker.py'` (run in CI) verifies that
+  `tests/check_profiles.py` enforces the exact `8·2⁻⁵² · T* + 2⁻¹⁰⁷⁴` bound in all four regimes, on
+  irrational optima, at `D = 0`, under underflow, and on subnormal distances.
