@@ -1,0 +1,513 @@
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg
+from Rattle.brake.crate.proofs.Motion use T_pos
+from Rattle.brake.crate.proofs.Roundoff use eta, round-error, u
+from Rattle.brake.specs use Peak, RampError
+from RattleFloats.Ieee use binary64
+from RattleFloats.Ordered use root_slack
+from RattleFloats.Proofs.Real use
+    rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, ≤_refl
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, root, root_to_round
+from native.Rat use total as q_total
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use inv, max, min, neg, rat, whole, ½, 𝟘, 𝟙, abs, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use
+    max-eq_left, max-eq_right, min-eq_left, min-eq_right, mul-inv, not-≤_of_<, ≤_antisymm,
+    ≤_of_<, ≤_stable
+from reals.Field.Size use ≤_cases, ◌≺◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+
+abbrev embed : ℚ → ℝ
+embed = rat
+
+-- The second term remains meaningful even if cancellation leaves q0 near zero.
+real_sqrt_perturb : (q q0 c : ℝ) → 𝟘 ≤ q0 → 𝟘 ≤ c
+    → abs (q - q0) ≤ embed (2031 // 1000) * embed u * q0 + embed (203 // 100) * embed u * embed u * c * c
+    → let s = sqrt q0 in
+      let r0 = sqrt (max 𝟘 q) in
+      abs (r0 - s) ≤ embed (102 // 100) * embed u * s + embed (145 // 100) * embed u * c
+real_sqrt_perturb q q0 c hq0 hc hdiff =
+    let s = sqrt q0 in
+    let r0 = sqrt (max 𝟘 q) in
+    let s_nn : 𝟘 ≤ s = sqrt_nonneg q0 in
+    let r0_nn : 𝟘 ≤ r0 = sqrt_nonneg (max 𝟘 q) in
+    let s_sq : s * s ≡ q0 = sqrt-mul-sqrt_of_nonneg q0 hq0 in
+    let r0_sq : r0 * r0 ≡ max 𝟘 q =
+      sqrt-mul-sqrt_of_nonneg (max 𝟘 q) (O.≤-max_left ℝ_algebra 𝟘 q) in
+    let eps = embed (102 // 100) * embed u * s + embed (145 // 100) * embed u * c in
+    let eps_nn : 𝟘 ≤ eps = lin (s_nn & hc) (reify atom) unfold follows in tt in
+    let q_hi = O.≤-abs ℝ_algebra (q - q0) in
+    let q_lo = O.neg-≤-abs ℝ_algebra (q - q0) in
+    let upper : (r0 - s) ≤ eps =
+      let sq_hi : r0 * r0 ≤ (s + eps) * (s + eps) =
+        let m_le : max 𝟘 q ≤ (s + eps) * (s + eps) =
+          O.max-≤ ℝ_algebra 𝟘 q _ (square (s + eps))
+            (lin (q_hi & hdiff & of_≡ s_sq & s_nn ✕ hc & square s & square c)
+              (reify atom) unfold follows in tt) in
+        lin (m_le & of_≡ r0_sq) (reify atom) unfold follows in tt in
+      let r0_le : r0 ≤ (s + eps) =
+        O.≤_of_squares ℝ_algebra r0 (s + eps)
+          (lin (s_nn & eps_nn) (reify atom) unfold follows in tt) sq_hi in
+      lin r0_le (reify atom) unfold follows in tt in
+    let lower : neg (r0 - s) ≤ eps =
+      ≤_cases s eps (≤_stable _ _)
+        (λ small_s. lin (small_s & r0_nn) (reify atom) unfold follows in tt)
+        (λ big_s.
+          let sc_le : embed (145 // 100) * embed u * c ≤ s =
+            lin (big_s & s_nn) (reify atom) unfold follows in tt in
+          let c2_le_sc : embed (145 // 100) * embed u * c * c ≤ s * c =
+            lin (sc_le ✕ hc) (reify atom) unfold follows in tt in
+          let sq_lo : (s - eps) * (s - eps) ≤ r0 * r0 =
+            let le_q : (s - eps) * (s - eps) ≤ q =
+              lin (q_lo & hdiff & of_≡ s_sq & square s & c2_le_sc & square c)
+                (reify atom) unfold follows in tt in
+            lin (le_q & O.≤-max_right ℝ_algebra 𝟘 q & of_≡ r0_sq)
+              (reify atom) unfold follows in tt in
+          let le_r0 : (s - eps) ≤ r0 =
+            O.≤_of_squares ℝ_algebra (s - eps) r0 r0_nn sq_lo in
+          lin le_r0 (reify atom) unfold follows in tt) in
+    O.abs-≤ ℝ_algebra (r0 - s) eps upper lower
+
+fl_sqrt_close : (q r : ℚ)
+    → (((Q.◌<◌ Q.𝟘 q) × (r ≡ fl binary64 (root_to_round q)))
+       ⊎ ((Q.◌≤◌ q Q.𝟘) × (r ≡ Q.𝟘)))
+    → let r0 = sqrt (max 𝟘 (embed q)) in
+      abs (embed r - r0) ≤ embed u * r0 + whole 3 * embed eta
+fl_sqrt_close q r rcase =
+    let r0 = sqrt (max 𝟘 (embed q)) in
+    let r0_nn : 𝟘 ≤ r0 = sqrt_nonneg (max 𝟘 (embed q)) in
+    elim rcase [
+      | inl (qpos, rval) ↦
+          let qnn : Q.◌≤◌ Q.𝟘 q = q_total q Q.𝟘 qpos in
+          let rq_nn : 𝟘 ≤ embed q = rat_nonneg q qnn in
+          let m_eq : max 𝟘 (embed q) ≡ embed q = max-eq_right ℝ 𝟘 (embed q) rq_nn in
+          let r0_sq : r0 * r0 ≡ embed q =
+            sqrt-mul-sqrt_of_nonneg (max 𝟘 (embed q)) (O.≤-max_left ℝ_algebra 𝟘 (embed q)) ∙ m_eq in
+          let s_q = root q in
+          let t_q = root_to_round q in
+          let s_nn = root_nonneg q in
+          let (s2_lo, s2_hi) = root_squares q qnn in
+          let (t_lo, t_hi) = root_to_round_near q in
+          let rs_le : embed s_q ≤ r0 =
+            O.≤_of_squares ℝ_algebra (embed s_q) r0 r0_nn
+              (lin (rat_mono _ _ s2_lo & of_≡ (rat-mul s_q s_q) & of_≡ r0_sq)
+                (reify atom) unfold follows in tt) in
+          let r0_le : r0 ≤ embed s_q + embed root_slack =
+            let sl_nn : 𝟘 ≤ embed s_q + embed root_slack =
+              lin (rat_nonneg s_q s_nn) (reify atom) unfold follows in tt in
+            let hi_r : embed q ≤ (embed s_q + embed root_slack) * (embed s_q + embed root_slack) =
+              lin (rat_mono _ _ s2_hi & of_≡ (rat-mul (Q.◌+◌ s_q root_slack) (Q.◌+◌ s_q root_slack))
+                      & multiple (embed (Q.◌+◌ s_q root_slack) + (embed s_q + embed root_slack)) (of_≡ (rat-add s_q root_slack)))
+                (reify atom) unfold follows in tt in
+            O.≤_of_squares ℝ_algebra r0 (embed s_q + embed root_slack) sl_nn
+              (lin (hi_r & of_≡ r0_sq) (reify atom) unfold follows in tt) in
+          let tnn : Q.◌≤◌ Q.𝟘 t_q = QR.lin (s_nn & t_lo) (reify QR.atom) unfold QR.follows in tt in
+          let rt_err : Q.◌≤◌ (Q.abs (Q.◌-◌ r t_q)) (Q.◌+◌ (Q.◌*◌ u t_q) eta) =
+            rw rval (QR.lin (round-error t_q & O.abs_of_nonneg ℚ_algebra t_q tnn)
+              (reify QR.atom) unfold QR.follows in tt) in
+          let r_hi : embed r ≤ embed t_q + embed u * embed t_q + embed eta =
+            let q_hi : Q.◌≤◌ r (Q.◌+◌ t_q (Q.◌+◌ (Q.◌*◌ u t_q) eta)) =
+              QR.lin (O.≤-abs ℚ_algebra (Q.◌-◌ r t_q) & rt_err) (reify QR.atom) unfold QR.follows in tt in
+            lin (rat_mono _ _ q_hi & of_≡ (rat-add t_q (Q.◌+◌ (Q.◌*◌ u t_q) eta))
+                    & of_≡ (rat-add (Q.◌*◌ u t_q) eta) & of_≡ (rat-mul u t_q))
+              (reify atom) unfold follows in tt in
+          let r_lo : embed t_q - (embed u * embed t_q + embed eta) ≤ embed r =
+            let q_lo : Q.◌≤◌ (Q.◌-◌ t_q (Q.◌+◌ (Q.◌*◌ u t_q) eta)) r =
+              QR.lin (O.neg-≤-abs ℚ_algebra (Q.◌-◌ r t_q) & rt_err) (reify QR.atom) unfold QR.follows in tt in
+            lin (rat_mono _ _ q_lo & of_≡ (rat-sub t_q (Q.◌+◌ (Q.◌*◌ u t_q) eta))
+                    & of_≡ (rat-add (Q.◌*◌ u t_q) eta) & of_≡ (rat-mul u t_q))
+              (reify atom) unfold follows in tt in
+          let t_s_hi : embed t_q ≤ embed s_q + embed root_slack =
+            lin (rat_mono _ _ t_hi & of_≡ (rat-add s_q root_slack))
+              (reify atom) unfold follows in tt in
+          let t_s_lo : embed s_q ≤ embed t_q = rat_mono _ _ t_lo in
+          O.abs-≤ ℝ_algebra (embed r - r0) _
+            (lin (r_hi & t_s_hi & rs_le & r0_nn) (reify atom) unfold follows in tt)
+            (lin (r_lo & t_s_lo & t_s_hi & rs_le & r0_le & r0_nn) (reify atom) unfold follows in tt)
+      | inr (qle0, rz) ↦
+          let m_eq : max 𝟘 (embed q) ≡ 𝟘 = max-eq_left ℝ 𝟘 (embed q) (rat_mono q Q.𝟘 qle0) in
+          let r0_z : r0 ≡ 𝟘 =
+            let sq0 : r0 * r0 ≡ 𝟘 =
+              sqrt-mul-sqrt_of_nonneg (max 𝟘 (embed q)) (O.≤-max_left ℝ_algebra 𝟘 (embed q)) ∙ m_eq in
+            ≤_antisymm r0 𝟘
+              (O.≤_of_squares ℝ_algebra r0 𝟘 (≤_refl 𝟘)
+                (lin (of_≡ sq0) (reify atom) unfold follows in tt)) r0_nn in
+          let diff_z : embed r - r0 ≡ 𝟘 =
+            rw (rz, r0_z) (ring (reify atom) unfold alike in tt) in
+          O.abs-≤ ℝ_algebra (embed r - r0) _
+            (lin (of_≡ diff_z & r0_nn) (reify atom) unfold follows in tt)
+            (lin (of_≡ diff_z & r0_nn) (reify atom) unfold follows in tt)
+    ]
+
+abbrev err : ℝ → ℝ → ℝ
+err x c = embed (203 // 100) * embed u * x + embed (203 // 100) * embed u * embed u * c * c
+
+abbrev Close : ℝ → ℝ → ℝ → Type 0
+Close x y e = (x - y ≤ e) × (y - x ≤ e)
+
+root_error : (x q c r : ℝ)
+    → 𝟘 ≤ x → 𝟘 ≤ c
+    → abs (q - x) ≤ embed (2031 // 1000) * embed u * x + embed (203 // 100) * embed u * embed u * c * c
+    → let r0 = sqrt (max 𝟘 q) in
+      abs (r - r0) ≤ embed u * r0 + whole 3 * embed eta
+    → Close r (sqrt x) (embed (203 // 100) * embed u * sqrt x + embed (146 // 100) * embed u * c + whole 3 * embed eta)
+root_error x q c r xn cn diff rounded =
+    let s = sqrt x in
+    let r0 = sqrt (max 𝟘 q) in
+    let perturb = real_sqrt_perturb q x c xn cn diff in
+    let h = O.≤-abs ℝ_algebra (r0 - s) in
+    (lin (h & perturb & O.≤-abs ℝ_algebra (r - r0) & rounded & sqrt_nonneg x & cn)
+        (reify atom) unfold follows in tt,
+     lin (h & perturb & O.neg-≤-abs ℝ_algebra (r0 - s) & O.neg-≤-abs ℝ_algebra (r - r0)
+            & rounded & sqrt_nonneg x & cn) (reify atom) unfold follows in tt)
+
+-- Multiplying through by a*j, the extension of each time formula across
+-- the switch differs from the other by precisely (s-a)².
+time_cases : (a j : ℝ) (ha : R.◌<◌ 𝟘 a) (hj : R.◌<◌ 𝟘 j) (v b x : ℝ)
+    → x ≡ neg (j * v) + ½ * b * b → 𝟘 ≤ x
+    → let s = sqrt x in
+      let t = j * T_pos a j ha hj v b in
+      ((s ≤ a) → t ≡ whole 2 * s - b)
+      × ((a ≤ s) → a * t ≡ x + a * a - b * a)
+time_cases a j ha hj v b x xe xn =
+    let s = sqrt x in
+    let s2 = sqrt-mul-sqrt_of_nonneg x xn in
+    let an = ≤_of_< 𝟘 a ha in
+    let sn = sqrt_nonneg x in
+    let ia = inv a (inr ha) in
+    let t = T_pos a j ha hj v b in
+    let q = max 𝟘 (neg (j * v) + ½ * b * b) in
+    let qe : q ≡ x = rw (← xe) (max-eq_right ℝ 𝟘 x xn) in
+    let p = min a (sqrt q) in
+    let h = max 𝟘 (q - a * a) in
+    let jt : j * t ≡ whole 2 * p - b + h * ia =
+      to_≡ (lin (multiple (whole 2 * p - b + h * ia) (of_≡ (mul-inv j (inr hj))))
+        (reify atom) unfold follows in tt) in
+    ((λ small.
+        let pe : p ≡ s = rw qe (min-eq_right ℝ a s small) in
+        let he : h ≡ 𝟘 = max-eq_left ℝ 𝟘 _
+          (lin (of_≡ qe & of_≡ s2 & O.mul_mono₂ ℝ_algebra _ _ _ _ sn sn small small)
+            (reify atom) unfold follows in tt) in
+        to_≡ (lin (of_≡ jt & of_≡ pe & multiple ia (of_≡ he)) (reify atom) unfold follows in tt)),
+     (λ big.
+        let pe : p ≡ a = rw qe (min-eq_left ℝ a s big) in
+        let he : h ≡ q - a * a = max-eq_right ℝ 𝟘 _
+          (lin (of_≡ qe & of_≡ s2 & O.mul_mono₂ ℝ_algebra _ _ _ _ an an big big)
+            (reify atom) unfold follows in tt) in
+        to_≡ (lin (multiple a (of_≡ jt) & multiple a (of_≡ pe)
+                 & multiple h (of_≡ (mul-inv a (inr ha))) & of_≡ he & of_≡ qe)
+          (reify atom) unfold follows in tt)))
+
+abbrev Rel : ℝ → ℝ → Type 0
+Rel x y = Close x y (embed (155 // 10) * embed u * y)
+
+combine : (x y z : ℝ) → 𝟘 ≤ y → Close x y (embed (154 // 10) * embed u * y)
+    → Close y z (embed (1 // 100) * embed u * y) → Rel x z
+combine x y z yn xy yz =
+    (lin (yn & xy.0 & yz.0) (reify atom) unfold follows in tt,
+     lin (yn & xy.1 & yz.1) (reify atom) unfold follows in tt)
+
+cancel : (a x y : ℝ) → 𝟘 ≺ a → Rel (a * x) (a * y) → Rel x y
+cancel a x y apos h =
+    (O.mul_cancel ℝ_algebra _ _ a apos (lin h.0 (reify atom) unfold follows in tt),
+     O.mul_cancel ℝ_algebra _ _ a apos (lin h.1 (reify atom) unfold follows in tt))
+
+close_stable : (x y e : ℝ) → ¬ ¬ Close x y e → Close x y e
+close_stable x y e nn =
+    (≤_stable _ _ (λ no. nn (λ pair. no pair.0)), ≤_stable _ _ (λ no. nn (λ pair. no pair.1)))
+
+triangular : (a b s r p y t : ℝ)
+    → embed (1 // 10000000) ≤ a → 𝟘 ≤ s → neg a ≤ b → b ≤ s
+    → embed (1 // (2 ^ 430)) ≤ whole 2 * s - b
+    → (s ≤ a → t ≡ whole 2 * s - b)
+    → (a ≤ s → a * t ≡ s * s + a * a - b * a)
+    → r ≤ a → r ≤ p → ((p ≡ r) ⊎ (p ≡ b))
+    → let l = whole 2 * s - b in
+      Close r s (embed (205 // 100) * embed u * l + whole 3 * embed eta)
+    → Close y (whole 2 * p - b) (whole 11 * embed u * (whole 2 * p - b) + whole 8000000 * embed eta)
+    → Rel y t
+triangular a b s r p y t amin sn blo bhi scale tri plat ra rp peak root_error_bd ramps =
+    let l = whole 2 * s - b in
+    let ln : 𝟘 ≤ l = lin scale (reify atom) unfold follows in tt in
+    let ap : 𝟘 ≺ a = λ bad. lin (bad & amin) (reify atom) unfold follows in tt in
+    let an : 𝟘 ≤ a = lin amin (reify atom) unfold follows in tt in
+    let ph : p - s ≤ embed (205 // 100) * embed u * l + whole 3 * embed eta =
+      elim peak [
+        | inl pr ↦ rw pr root_error_bd.0
+        | inr pb ↦ lin (of_≡ pb & bhi & ln) (reify atom) unfold follows in tt
+      ] in
+    let xy : Close y l (embed (154 // 10) * embed u * l) =
+      (lin (ramps.0 & ph & scale) (reify atom) unfold follows in tt,
+       lin (ramps.1 & root_error_bd.1 & rp & scale) (reify atom) unfold follows in tt) in
+    combine y l t ln xy
+      (≤_cases s a (close_stable _ _ _)
+        (λ small.
+          (lin (of_≡ (tri small) & ln) (reify atom) unfold follows in tt,
+           lin (of_≡ (tri small) & ln) (reify atom) unfold follows in tt))
+        (λ big.
+          let d : s - a ≤ whole 7 * embed u * a =
+            lin (root_error_bd.1 & ra & blo & amin) (reify atom) unfold follows in tt in
+          let dn : 𝟘 ≤ s - a = lin big (reify atom) unfold follows in tt in
+          let d2 = O.mul_mono₂ ℝ_algebra _ _ _ _ dn dn d d in
+          let a2 : a * a ≤ a * l = lin (big ✕ an & bhi ✕ an) (reify atom) unfold follows in tt in
+          (O.mul_cancel ℝ_algebra _ _ a ap
+             (lin (of_≡ (plat big) & square (s - a) & ln ✕ an) (reify atom) unfold follows in tt),
+           O.mul_cancel ℝ_algebra _ _ a ap
+             (lin (of_≡ (plat big) & d2 & a2 & square a) (reify atom) unfold follows in tt))))
+
+plateau : (a b s q c ramps hold t : ℝ)
+    → embed (1 // 10000000) ≤ a → 𝟘 ≤ s → b ≤ a → 𝟘 ≤ c → c ≤ a
+    → (s ≤ a → t ≡ whole 2 * s - b)
+    → (a ≤ s → a * t ≡ s * s + a * a - b * a)
+    → abs (q - s * s) ≤ err (s * s) c
+    → a * a - embed eta ≤ q
+    → Close ramps (whole 2 * a - b) (whole 11 * embed u * (whole 2 * a - b) + whole 8000000 * embed eta)
+    → Close (a * hold) (q - a * a) (whole 13 * embed u * (q - a * a) + whole 5000000000001 * embed eta)
+    → Rel (ramps + hold) t
+plateau a b s q c ramps hold t amin sn bhi cn ca tri plat area qlo ramp_bd hold_bd =
+    let f = s * s + a * a - b * a in
+    let ap : 𝟘 ≺ a = λ bad. lin (bad & amin) (reify atom) unfold follows in tt in
+    let an : 𝟘 ≤ a = lin amin (reify atom) unfold follows in tt in
+    let base : embed (1 // 100000000000000) ≤ a * a = lin (amin ✕ an & amin) (reify atom) unfold follows in tt in
+    let cc = O.mul_mono₂ ℝ_algebra _ _ _ _ cn cn ca ca in
+    let high : q - s * s ≤ err (s * s) c =
+      lin (area & O.≤-abs ℝ_algebra (q - s * s)) (reify atom) unfold follows in tt in
+    let low : s * s - q ≤ err (s * s) c =
+      lin (area & O.neg-≤-abs ℝ_algebra (q - s * s)) (reify atom) unfold follows in tt in
+    let near : (𝟙 - whole 3 * embed u) * a * a ≤ s * s =
+      lin (qlo & high & cc & base) (reify atom) unfold follows in tt in
+    let fn : s * s ≤ f = lin (bhi ✕ an) (reify atom) unfold follows in tt in
+    let absorb : whole 8000000 * embed eta * a ≤ embed (1 // 100) * embed u * a * a =
+      lin (amin ✕ an & an) (reify atom) unfold follows in tt in
+    let xy : Close (a * (ramps + hold)) f (embed (154 // 10) * embed u * f) =
+      (lin (ramp_bd.0 ✕ an & hold_bd.0 & high & cc & absorb & fn & near & base)
+        (reify atom) unfold follows in tt,
+       lin (ramp_bd.1 ✕ an & hold_bd.1 & low & cc & absorb & fn & near & base)
+        (reify atom) unfold follows in tt) in
+    cancel a _ t ap (combine _ f _ (lin (fn & square s) (reify atom) unfold follows in tt) xy
+      (≤_cases s a (close_stable _ _ _)
+        (λ small.
+          let d : a - s ≤ whole 3 * embed u * a =
+            O.mul_cancel ℝ_algebra _ _ a ap (lin (near & small ✕ sn) (reify atom) unfold follows in tt) in
+          let dn : 𝟘 ≤ a - s = lin small (reify atom) unfold follows in tt in
+          let d2 = O.mul_mono₂ ℝ_algebra _ _ _ _ dn dn d d in
+          (lin (multiple a (of_≡ (tri small)) & d2 & near & fn & square a) (reify atom) unfold follows in tt,
+           lin (multiple a (of_≡ (tri small)) & square (a - s) & fn & square s) (reify atom) unfold follows in tt))
+        (λ big.
+          (lin (of_≡ (plat big) & fn & square s) (reify atom) unfold follows in tt,
+           lin (of_≡ (plat big) & fn & square s) (reify atom) unfold follows in tt))))
+
+lift_close : (x y m e : ℚ)
+    → Q.◌≤◌ (Q.◌-◌ x y) (Q.◌+◌ (Q.◌*◌ m y) e)
+    → Q.◌≤◌ (Q.◌-◌ y x) (Q.◌+◌ (Q.◌*◌ m y) e)
+    → Close (embed x) (embed y) (embed m * embed y + embed e)
+lift_close x y m e hi lo =
+    (rw (← rat-sub x y, ← rat-mul m y, ← rat-add _ e) (rat_mono _ _ hi),
+     rw (← rat-sub y x, ← rat-mul m y, ← rat-add _ e) (rat_mono _ _ lo))
+
+ramp_close : (p b j t1 t3 : ℚ)
+    → Q.◌≤◌ Q.𝟘 p → Q.◌≤◌ b p
+    → RampError (nat 5) (Q.◌-◌ p b) (Q.◌*◌ j t1)
+    → RampError (nat 6) p (Q.◌*◌ j t3)
+    → let l = whole 2 * embed p - embed b in
+      Close (embed j * (embed t1 + embed t3)) l (whole 11 * embed u * l + whole 8000000 * embed eta)
+ramp_close p b j t1 t3 pn bp r1 r3 =
+    let y = Q.◌-◌ (Q.◌*◌ (nat 2) p) b in
+    let x = Q.◌*◌ j (Q.◌+◌ t1 t3) in
+    let cy = lift_close x y (Q.◌*◌ (nat 11) u) (Q.◌*◌ (nat 8000000) eta)
+      (QR.lin (r1.1 & r3.1 & pn & bp) (reify QR.atom) unfold QR.follows in tt)
+      (QR.lin (r1.0 & r3.0) (reify QR.atom) unfold QR.follows in tt) in
+    let xe : embed x ≡ embed j * (embed t1 + embed t3) =
+      rat-mul j _ ∙ ap (λ z. embed j * z) (rat-add t1 t3) in
+    let ye : embed y ≡ whole 2 * embed p - embed b =
+      rat-sub _ b ∙ ap (λ z. z - embed b) (rat-mul (nat 2) p) in
+    (lin (cy.0 & of_≡ xe & of_≡ ye) (reify atom) unfold follows in tt,
+     lin (cy.1 & of_≡ xe & of_≡ ye) (reify atom) unfold follows in tt)
+
+hold_close : (a q j d : ℚ)
+    → let surplus = Q.◌-◌ q (Q.◌*◌ a a) in
+      let x = Q.◌*◌ (Q.◌*◌ j a) d in
+      let e = Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 13) u) surplus) (Q.◌*◌ (nat 5000000000001) eta) in
+      Q.◌≤◌ (Q.◌-◌ x surplus) e → Q.◌≤◌ (Q.◌-◌ surplus x) e
+    → let l = embed q - embed a * embed a in
+      Close (embed a * (embed j * embed d)) l (whole 13 * embed u * l + whole 5000000000001 * embed eta)
+hold_close a q j d hi lo =
+    let x = Q.◌*◌ (Q.◌*◌ j a) d in
+    let y = Q.◌-◌ q (Q.◌*◌ a a) in
+    let cy = lift_close x y (Q.◌*◌ (nat 13) u) (Q.◌*◌ (nat 5000000000001) eta) hi lo in
+    let xe : embed x ≡ embed a * (embed j * embed d) =
+      rat-mul _ d ∙ ap (λ z. z * embed d) (rat-mul j a) ∙ ring (reify atom) (unfold alike in tt) in
+    let ye : embed y ≡ embed q - embed a * embed a =
+      rat-sub q _ ∙ ap (λ z. embed q - z) (rat-mul a a) in
+    (lin (cy.0 & of_≡ xe & of_≡ ye) (reify atom) unfold follows in tt,
+     lin (cy.1 & of_≡ xe & of_≡ ye) (reify atom) unfold follows in tt)
+
+-- Both branches work in these coordinates before the optional final rescaling.
+pub scaled_time_accurate : (v b c am j q root_v p t1 d2 t3 : ℚ)
+    → (ha : R.◌<◌ 𝟘 (embed am)) → (hj : R.◌<◌ 𝟘 (embed j))
+    → Q.◌≤◌ Q.𝟘 c → Q.◌≤◌ (Q.abs b) am
+    → ((b ≡ Q.neg c) ⊎ (b ≡ c))
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ j v) (Q.◌*◌ (1 // 2) (Q.◌*◌ b (Q.abs b)))) Q.𝟘
+    → let q0 = Q.◌+◌ (Q.◌*◌ (Q.neg j) v) (Q.◌*◌ (1 // 2) (Q.◌*◌ b b)) in
+      let Topt = T_pos (embed am) (embed j) ha hj (embed v) (embed b) in
+      Q.◌≤◌ (1 // 10000000) am
+    → Q.◌≤◌ (1 // (2 ^ 850)) (Q.◌+◌ q0 (Q.◌*◌ c c))
+    → Q.◌≤◌ (Q.abs (Q.◌-◌ q q0))
+        (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (203 // 100) u) q0)
+               (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (203 // 100) u) u) (Q.◌*◌ c c)))
+    → (((Q.◌<◌ Q.𝟘 q) × (root_v ≡ fl binary64 (root_to_round q)))
+       ⊎ ((Q.◌≤◌ q Q.𝟘) × (root_v ≡ Q.𝟘)))
+    → RampError (nat 5) (Q.◌-◌ p b) (Q.◌*◌ j t1)
+    → RampError (nat 6) p (Q.◌*◌ j t3)
+    → Peak q root_v p b am j d2
+    → abs (embed (Q.◌+◌ (Q.◌+◌ t1 d2) t3) - Topt) ≤ embed (Q.◌*◌ (155 // 10) u) * Topt
+scaled_time_accurate v b c am j q root_v p t1 d2 t3 ha hj hc hb_am b_case hsign
+    am_lo scale q_err root_case r1 r3 mode =
+    let q0 = Q.◌+◌ (Q.◌*◌ (Q.neg j) v) (Q.◌*◌ (1 // 2) (Q.◌*◌ b b)) in
+    let x = embed q0 in
+    let a = embed am in
+    let C = embed c in
+    let B = embed b in
+    let J = embed j in
+    let Qv = embed q in
+    let T = T_pos a J ha hj (embed v) B in
+    let s = sqrt x in
+    let r = embed root_v in
+    let z = J * (embed t1 + embed t3) in
+    let h = J * embed d2 in
+    let xe : x ≡ neg (J * embed v) + ½ * B * B =
+      rat-add _ _
+      ∙ ap₂ ◌+◌ (rat-mul (Q.neg j) v ∙ ap (λ k. k * embed v) (sym (rat_neg j)))
+                 (rat-mul (1 // 2) (Q.◌*◌ b b) ∙ ap (λ k. ½ * k) (rat-mul b b))
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let bc : Q.abs b ≡ c =
+      elim b_case [
+        | inl bn ↦ rw bn (O.abs-neg ℚ_algebra c ∙ O.abs_of_nonneg ℚ_algebra c hc)
+        | inr bp ↦ rw bp (O.abs_of_nonneg ℚ_algebra c hc)
+      ] in
+    let ba : Q.◌≤◌ b am = QR.lin (O.≤-abs ℚ_algebra b & hb_am) (reify QR.atom) unfold QR.follows in tt in
+    let amin = rat_mono _ _ am_lo in
+    let cn = rat_nonneg _ hc in
+    let ca : C ≤ a = rat_mono _ _ (rw (← bc) hb_am) in
+    let blo : neg a ≤ B =
+      lin (of_≡ (rat_neg am) & rat_mono (Q.neg am) b
+        (QR.lin (O.neg-≤-abs ℚ_algebra b & hb_am) (reify QR.atom) unfold QR.follows in tt))
+        (reify atom) unfold follows in tt in
+    let sign : Q.◌≤◌ (Q.◌*◌ b c) q0 =
+      elim b_case [
+        | inl bn ↦ QR.lin (hsign & QR.multiple b bc & QR.multiple b bn & QR.square b)
+                     (reify QR.atom) unfold QR.follows in tt
+        | inr bp ↦ QR.lin (hsign & QR.multiple b bc & QR.multiple b bp)
+                     (reify QR.atom) unfold QR.follows in tt
+      ] in
+    let xn : 𝟘 ≤ x = rat_nonneg q0
+      (elim b_case [
+        | inl bn ↦ QR.lin (hsign & QR.multiple b bc & QR.multiple b bn)
+                     (reify QR.atom) unfold QR.follows in tt
+        | inr bp ↦ QR.lin (sign & QR.multiple b bp & QR.square b) (reify QR.atom) unfold QR.follows in tt
+      ]) in
+    let sn = sqrt_nonneg x in
+    let s2 = sqrt-mul-sqrt_of_nonneg x xn in
+    let ts = time_cases a J ha hj (embed v) B x xe xn in
+    let plat : a ≤ s → a * (J * T) ≡ s * s + a * a - B * a = λ big.
+      ts.1 big ∙ ap (λ k. k + a * a - B * a) (sym s2) in
+    let area : abs (Qv - x) ≤ err x C =
+      let lhs : abs (Qv - x) ≡ embed (Q.abs (Q.◌-◌ q q0)) =
+        ap abs (sym (rat-sub q q0)) ∙ rat_abs _ in
+      let k = Q.◌*◌ (203 // 100) u in
+      let k2 = Q.◌*◌ k u in
+      let rhs : embed (Q.◌+◌ (Q.◌*◌ k q0) (Q.◌*◌ k2 (Q.◌*◌ c c))) ≡ err x C =
+        rat-add _ _ ∙ ap₂ ◌+◌ (rat-mul k q0)
+          (rat-mul k2 _ ∙ ap (λ y. embed k2 * y) (rat-mul c c))
+          ∙ ring (reify atom) (unfold alike in tt) in
+      rw (lhs, ← rhs) (rat_mono _ _ q_err) in
+    let result : Rel (z + h) (J * T) =
+      elim mode [
+        | inl (dz, rn, ra, peak) ↦
+            let (rp, bp, pc) : (Q.◌≤◌ root_v p) × (Q.◌≤◌ b p) × ((embed p ≡ r) ⊎ (embed p ≡ B)) =
+              elim peak [
+                | inl (pr, br) ↦ (QR.lin pr (reify QR.atom) unfold QR.follows in tt,
+                                   rw pr br, inl (ap embed pr))
+                | inr (pb, rb) ↦ (rw pb (q_total _ _ rb), QR.lin pb (reify QR.atom) unfold QR.follows in tt,
+                                      inr (ap embed pb))
+              ] in
+            let hc0 = ramp_close p b j t1 t3 (QR.lin (rn & rp) (reify QR.atom) unfold QR.follows in tt) bp r1 r3 in
+            let root = fl_sqrt_close q root_v root_case in
+            let l = whole 2 * s - B in
+            -- If b = c then c² ≤ q0. Otherwise the initial ramp pays for cancellation.
+            let (bs, cl, re) : (B ≤ s) × (C ≤ l)
+                × Close r s (embed (205 // 100) * embed u * l + whole 3 * embed eta) =
+              elim b_case [
+                | inl bn ↦
+                    let be : B ≡ neg C = ap embed bn ∙ sym (rat_neg c) in
+                    let re = root_error x Qv C r xn cn
+                      (lin (area & xn) (reify atom) unfold follows in tt)
+                      root in
+                    (lin (of_≡ be & cn & sn) (reify atom) unfold follows in tt,
+                     lin (of_≡ be & sn) (reify atom) unfold follows in tt,
+                     (lin (re.0 & of_≡ be & cn & sn) (reify atom) unfold follows in tt,
+                      lin (re.1 & of_≡ be & cn & sn) (reify atom) unfold follows in tt))
+                | inr bp0 ↦
+                    let be : B ≡ C = ap embed bp0 in
+                    let c2 : C * C ≤ x = rw (← rat-mul c c)
+                      (rat_mono _ _ (QR.lin (sign & QR.multiple c bp0)
+                                        (reify QR.atom) unfold QR.follows in tt)) in
+                    let cs = O.≤_of_squares ℝ_algebra C s sn (lin (c2 & of_≡ s2) (reify atom) unfold follows in tt) in
+                    let re = root_error x Qv 𝟘 r xn (≤_refl 𝟘)
+                      (lin (area & c2 & xn) (reify atom) unfold follows in tt)
+                      root in
+                    (lin (of_≡ be & cs) (reify atom) unfold follows in tt,
+                     lin (of_≡ be & cs) (reify atom) unfold follows in tt,
+                     (lin (re.0 & of_≡ be & cs & sn) (reify atom) unfold follows in tt,
+                      lin (re.1 & of_≡ be & cs & sn) (reify atom) unfold follows in tt))
+              ] in
+            let sl : s ≤ l = lin bs (reify atom) unfold follows in tt in
+            let ll : embed (1 // (2 ^ 430)) ≤ l =
+              O.≤_of_squares ℝ_algebra _ _ (lin (sl & sn) (reify atom) unfold follows in tt)
+                (lin (rat_mono _ _ scale & of_≡ (rat-add q0 (Q.◌*◌ c c)) & of_≡ (rat-mul c c)
+                      & of_≡ s2 & O.mul_mono₂ ℝ_algebra _ _ _ _ sn sn sl sl
+                      & O.mul_mono₂ ℝ_algebra _ _ _ _ cn cn cl cl) (reify atom) unfold follows in tt) in
+            let zz : z + h ≡ z = rw (ap embed dz) (ring (reify atom) unfold alike in tt) in
+            rw zz (triangular a B s r (embed p) z (J * T) amin sn blo bs ll ts.0 plat
+                      (rat_mono _ _ ra) (rat_mono _ _ rp) pc re hc0)
+        | inr hold ↦
+            let l = Qv - a * a in
+            let (pa, ge, hold_bd) : (p ≡ am) × (Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ am am) eta) q)
+                  × Close (a * h) l (whole 13 * embed u * l + whole 5000000000001 * embed eta) =
+              elim hold [
+                | inl (pa, ge, pos, lo, hi) ↦
+                    (pa, ge, hold_close am q j d2
+                      (QR.lin (hi & q_total _ _ pos) (reify QR.atom) unfold QR.follows in tt)
+                      (QR.lin lo (reify QR.atom) unfold QR.follows in tt))
+                | inr (pa, dz, ge, le) ↦
+                    (pa, ge, hold_close am q j d2
+                      (QR.lin (ge & QR.multiple (Q.◌*◌ j am) dz) (reify QR.atom) unfold QR.follows in tt)
+                      (QR.lin (le & QR.multiple (Q.◌*◌ j am) dz) (reify QR.atom) unfold QR.follows in tt))
+              ] in
+            let rr = ramp_close p b j t1 t3 (QR.lin (pa & am_lo) (reify QR.atom) unfold QR.follows in tt)
+                       (rw pa ba) r1 r3 in
+            plateau a B s Qv C z h (J * T) amin sn (rat_mono _ _ ba) cn ca ts.0 plat
+              (rw s2 area)
+              (rw (← rat-mul am am, ← rat-sub _ eta) (rat_mono _ _ ge))
+              (rw (← ap embed pa) rr) hold_bd
+      ] in
+    let total = embed (Q.◌+◌ (Q.◌+◌ t1 d2) t3) in
+    let e : J * total ≡ z + h =
+      ap (λ k. J * k) (rat-add _ t3 ∙ ap (λ k. k + embed t3) (rat-add t1 d2))
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let rel = cancel J total T (not-≤_of_< 𝟘 J hj) (rw e result) in
+    O.abs-≤ ℝ_algebra _ _
+      (lin rel.0 (reify atom) unfold follows in tt)
+      (lin rel.1 (reify atom) unfold follows in tt)
