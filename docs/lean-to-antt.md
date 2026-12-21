@@ -18,6 +18,10 @@ Lean integrates a bounded acceleration. AnTT takes a velocity path and
 bounds its change between any two times by the acceleration limits times
 the elapsed time. The exact quotient `t_star` supplies `best`. The second
 value returned by `fastest` is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of it.
+On the input side, Lean's `aMin < 0` and `0 < aMax` are not separate
+hypotheses in AnTT: `fastest` requires `specs.Inputs v0 vf a_max a_min`,
+which also bounds `v0` and `vf` and confines `a_max` to a range with a
+positive lower bound and `a_min` to a range with a negative upper bound.
 
 [lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
 
@@ -68,6 +72,10 @@ most `a·h²/2`. The last line of `IsLeast` supplies a motion at every longer
 duration. Together with minimality this gives Lean’s equivalence.
 `Feasible` also relates the time test to the distance capacity `c`.
 The time from `fastest` has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
+On the input side, Lean's `0 ≤ D`, `0 < vMax` and `0 < aMax` become
+`specs.Inputs d v a`, required by `fastest`: `d` lies between zero and an
+upper bound, and `v` and `a` lie between a positive lower bound and an
+upper bound.
 
 [lean/Trajectories/Position1D.lean:261-262](../lean/Trajectories/Position1D.lean#L261-L262)
 
@@ -148,6 +156,10 @@ acceleration bounds the velocity gain by the area under that line.
 Negative weights give the lower bound. The last two clauses of `IsLeast`
 give both directions of `exists_changes_iff`. The duration from `fastest`
 has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
+On the input side, Lean's `0 ≤ dv` needs no separate hypothesis because
+`Optimal` uses `change v0 vf = abs (val vf - val v0)` as its `dv`, and
+`0 < aMax` and `0 < jMax` become the positive lower bound in the `Limit`
+ranges in `specs.Inputs`, required by `fastest`.
 
 [lean/Trajectories/Jerk1D.lean:41-42](../lean/Trajectories/Jerk1D.lean#L41-L42)
 
@@ -215,6 +227,10 @@ antiderivative of acceleration and integrates velocity for distance.
 It asks explicitly for uniform continuity of both functions. The jerk
 and acceleration bounds supply it. The error bound `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` applies
 to the seven phases together, with four ramps, two holds and one cruise.
+On the input side, Lean's `0 ≤ D`, `0 < vMax`, `0 < aMax` and `0 < jMax`
+become `specs.Inputs d v a j`, required by `fastest`: `d` lies between
+zero and an upper bound, and `v`, `a` and `j` lie between a positive
+lower bound and an upper bound.
 
 [lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
 
@@ -275,6 +291,12 @@ from the jerk bound. Lean also minimizes over the envelope condition
 attained minimum with the upper bound from `exists_stop`, so the optimal
 stop itself meets the deadline. For valid inputs the sum of the four
 phase durations is within `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum.
+On the input side, Lean's `0 < vMax`, `0 < aMax` and `0 < j`, `|v0| ≤ vMax`,
+`|a0| ≤ aMax` and `a0 ^ 2 ≤ 2 * j * (vMax - |v0|)` all become
+`specs.Inputs v0 a0 v_max a_max j`, where the limits also have a positive
+lower bound and are finite, and since `stop` has no `requires` they appear
+as the antecedent of the `specs.Inputs … → specs.Optimal …` implication
+on its `ensures` line.
 
 [lean/Trajectories/Brake.lean:455-458](../lean/Trajectories/Brake.lean#L455-L458)
 
