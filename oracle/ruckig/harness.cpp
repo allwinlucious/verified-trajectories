@@ -5,11 +5,12 @@
 //                              id position D v_max a_max j_max 0  (rest to rest, jerk-limited)
 //                              id pstate D v0 vf v_max a_max [t_f] (position from any state, accel-limited)
 //                              id pjstate D v0 vf v_max a_max j_max (position control, zero boundary accelerations)
+//                              id pjgeneral D v0 a0 vf af v_max a_max j_max
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 // stdout, one result per line: id result duration a v_end
-//                              id result duration v_mid p_end     (position, pjstate)
+//                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
@@ -32,18 +33,20 @@
 #include <ruckig/ruckig.hpp>
 
 static bool parse_input(std::istringstream& in, const std::string& kind, ruckig::InputParameter<1>& input) {
-    if (kind == "position" || kind == "pstate" || kind == "pjstate") {
-        double d, v0 = 0.0, vf = 0.0, v_max, a_max;
+    if (kind == "position" || kind == "pstate" || kind == "pjstate" || kind == "pjgeneral") {
+        double d, v0 = 0.0, vf = 0.0, a0 = 0.0, af = 0.0, v_max, a_max;
         if (!(in >> d)) return false;
-        if (kind != "position" && !(in >> v0 >> vf)) return false;
+        if (kind == "pjgeneral") {
+            if (!(in >> v0 >> a0 >> vf >> af)) return false;
+        } else if (kind != "position" && !(in >> v0 >> vf)) return false;
         if (!(in >> v_max >> a_max)) return false;
         input.control_interface = ruckig::ControlInterface::Position;
         input.current_position = {0.0};
         input.current_velocity = {v0};
-        input.current_acceleration = {0.0};
+        input.current_acceleration = {a0};
         input.target_position = {d};
         input.target_velocity = {vf};
-        input.target_acceleration = {0.0};
+        input.target_acceleration = {af};
         input.max_velocity = {v_max};
         input.max_acceleration = {a_max};
         if (kind == "pstate") {
@@ -53,7 +56,7 @@ static bool parse_input(std::istringstream& in, const std::string& kind, ruckig:
             double j_max, unused;
             if (!(in >> j_max)) return false;
             if (kind == "position" && !(in >> unused)) return false;
-            if (kind == "pjstate" || j_max > 0) input.max_jerk = {j_max};
+            if (kind != "position" || j_max > 0) input.max_jerk = {j_max};
         }
         return true;
     }
@@ -169,7 +172,7 @@ int main(int argc, char** argv) {
         if (!parse_input(in, kind, input)) continue;
         ruckig::Trajectory<1> trajectory;
         int result = static_cast<int>(otg.calculate(input, trajectory));
-        if (kind == "pjstate" && result < 0) {
+        if ((kind == "pjstate" || kind == "pjgeneral") && result < 0) {
             std::printf("%s %d 0 0 0\n", id.c_str(), result);
             continue;
         }
@@ -181,7 +184,7 @@ int main(int argc, char** argv) {
         } else if (kind == "pstate") {
             trajectory.at_time(duration, p_end, v_end, a_end);
             std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v_end[0], p_end[0]);
-        } else if (kind == "position" || kind == "pjstate") {
+        } else if (kind == "position" || kind == "pjstate" || kind == "pjgeneral") {
             trajectory.at_time(duration / 2, p, v, a);
             trajectory.at_time(duration, p_end, v_end, a_end);
             std::printf("%s %d %.17g %.17g %.17g\n", id.c_str(), result, duration, v[0], p_end[0]);

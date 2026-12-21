@@ -62,6 +62,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 | Date | Step |
 |---|---|
 | 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries. CI checks the excerpts against their sources. |
+| 2026-12-21 | **P6, general: jerk-limited position between arbitrary states.** From any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits, Ruckig's central one-axis problem ([spec](spec/position-jerk-general-1dof.md)). `PositionJerkGeneral1D.fastest_isLeast` proves the least time exists and no admissible motion is faster, and that it equals P6c's when both accelerations are zero. The closed form for that time (polynomial envelope contacts) is checked, not yet proved: against Ruckig on 20,019 cases there are 0 unexpected differences, worst relative error 1.4·10⁻¹⁵. In the one known difference, an identical start and goal, Ruckig plans a 4-second loop where 0 s suffices. |
 | 2026-12-21 | **All five binaries now prove their optimality: the guaranteed stop joins.** `Brake.optimal_stop` and `exists_stop` are carried into AnTT inside `rattle/brake/`: the stop time is attained by a real motion, no motion within the limits stops sooner, and the returned time is within `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. The binary is byte-identical to before (all 20,148 states unchanged, worst 10.6 ulp). Built by Gemini 4 Neon through OpenCode, then Codex, as quotas ran out; reviewed by Claude Opus. |
 | 2026-12-21 | **The S-curve binary proves its optimality.** `Jerk1D.fastest_isLeast` and `exists_changes_iff` are carried into AnTT inside `rattle/scurve/`: the duration `fastest` returns is the least over every real motion within the acceleration and jerk limits, and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. Halving the bound makes the build fail. Output unchanged on all 40,273 cases, worst 2.14 ulp. Four of five crates now carry their optimality theorem. |
 | 2026-12-21 | **The jerk-limited 7-phase binary proves its optimality.** `PositionJerk1D.fastest_isLeast` is carried into AnTT inside `rattle/position_jerk/`: the duration `fastest` returns is the least over every real motion within the velocity, acceleration and jerk limits (by time-scaling of admissible motions), and within `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` of it in floats. A stricter bound makes the build fail. Output unchanged on all 20,259 cases, worst 1.90 ulp. |
@@ -366,7 +367,7 @@ error in the returned duration, where `T*` is the minimum over real motions.
   172° at most; closer to 180° the proof has to use positions too.
 - **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
 - **Tight zones:** find the exact optimum between the proved bounds.
-- **Arbitrary states** (the next phase of the math): from any `(p0, v0, a0)` to any `(pf, vf, af)` under jerk limits.
+- **Arbitrary states, closed form:** prove in Lean that the least time from any `(p0, v0, a0)` to any `(pf, vf, af)` is the first polynomial envelope contact (no hold, one hold, two holds, cruise, reflection), as the spec argues and Ruckig agrees.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
