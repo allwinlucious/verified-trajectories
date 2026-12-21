@@ -15,4 +15,6 @@ import Trajectories.BlendJerkUpper
 import Trajectories.VelocityState1D
 import Trajectories.PositionState1D
 import Trajectories.PositionJerkState1D
+import Trajectories.PositionJerkContact1D
+import Trajectories.PositionJerkRoots1D
 import Trajectories.PositionJerkGeneral1D
