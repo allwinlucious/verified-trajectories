@@ -43,7 +43,7 @@ private lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 
     (add_le_add_left (q.1.property.2 p.2 q.2) _)) hq
 
 -- Vary time or distance while keeping the other fixed.
-private lemma closed_feasible (hj : 0 < J) {time distance : ℝ → ℝ}
+lemma closed_feasible (hj : 0 < J) {time distance : ℝ → ℝ}
     (htime : Continuous time) (hdist : Continuous distance) :
     IsClosed {x | ∃ a, Motion (distance x) v0 a0 vf af V A J (time x) a} := by
   let clip (T t : ℝ) := min (max t 0) T
