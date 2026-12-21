@@ -68,7 +68,7 @@ class PositionJerkChecker(unittest.TestCase):
             results = Path(work) / "bound.out"
             cases.write_text("0 position 2.0 2.0 2.0 1.0 0.0\n")
             for multiple, accepted in ((1, True), (2, False)):
-                fields = make_fields(r, 0.0, float(ETA) * multiple, k)
+                fields = make_fields(r, 0.0, math.ulp(0.0) * multiple, k)
                 results.write_text("0 ok " + " ".join(map(repr, fields)) + "\n")
                 checked = subprocess.run(
                     [sys.executable, str(script), "position_jerk", str(cases), str(results)],
