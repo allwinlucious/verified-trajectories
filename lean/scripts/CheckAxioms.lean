@@ -101,4 +101,5 @@ import Trajectories
 #print axioms Trajectories.PositionJerkState1D.fastest_isLeast
 #print axioms Trajectories.PositionJerkGeneral1D.exists_motion_iff
 #print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast
+#print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast_of_nonempty
 #print axioms Trajectories.PositionJerkGeneral1D.tStar_zero_accel

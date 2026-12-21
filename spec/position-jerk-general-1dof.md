@@ -60,6 +60,17 @@ all Lipschitz accelerations.
    When `a0 = af = 0`, the admissible set is exactly P6c's, so the two
    least times agree (`tStar_zero_accel`).
 
+Without the directional conditions a motion may exist only for some D.
+`fastest_isLeast_of_nonempty` covers that case: it takes `∃ T a, Motion …`
+in their place and gives the same `IsLeast`, since steps 1 and 2 never use
+them.
+
+What Lean proves and what it does not yet: Lean proves that the least time
+exists and is attained, with `tStar` the infimum of the envelope-feasible
+times. The closed-form characterization of `tStar` below (the polynomial
+envelope-contact rules: no hold, one hold, two holds, cruise, reflection) is
+argued in this spec and checked against Ruckig, but not yet proved in Lean.
+
 ## Evaluating the envelopes
 
 The following constructive calculation is used by the comparison tests.

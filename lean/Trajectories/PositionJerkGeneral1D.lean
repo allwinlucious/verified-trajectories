@@ -248,17 +248,22 @@ theorem exists_motion_iff (ha : 0 < A) (hj : 0 < J) (ha0 : |a0| ≤ A) (haf : |a
 noncomputable def tStar (D v0 a0 vf af V A J : ℝ) :=
   sInf {T | Allowed D v0 a0 vf af V A J T}
 
-/-- The first feasible envelope time is attained and optimal over all motions. -/
-theorem fastest_isLeast (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
-    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
-    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+/-- Whenever any motion exists, the first feasible envelope time is attained and optimal. -/
+theorem fastest_isLeast_of_nonempty (ha : 0 < A) (hj : 0 < J)
+    (ha0 : |a0| ≤ A) (haf : |af| ≤ A) (hne : ∃ T a, Motion D v0 a0 vf af V A J T a) :
     IsLeast {T | ∃ a, Motion D v0 a0 vf af V A J T a} (tStar D v0 a0 vf af V A J) := by
   unfold tStar
   simp_rw [← exists_motion_iff ha hj ha0 haf]
-  refine (closed_feasible hj continuous_id continuous_const).isLeast_csInf
-    (nonempty hv ha hj h0 ha0 hf haf hs he) ⟨0, ?_⟩
+  refine (closed_feasible hj continuous_id continuous_const).isLeast_csInf hne ⟨0, ?_⟩
   rintro T ⟨_, h⟩
   exact h.time_nonneg
+
+/-- With the directional conditions a motion exists for every D, so the time is attained. -/
+theorem fastest_isLeast (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+    IsLeast {T | ∃ a, Motion D v0 a0 vf af V A J T a} (tStar D v0 a0 vf af V A J) :=
+  fastest_isLeast_of_nonempty ha hj ha0 haf (nonempty hv ha hj h0 ha0 hf haf hs he)
 
 theorem tStar_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
     (h0 : |v0| ≤ V) (hf : |vf| ≤ V) :
