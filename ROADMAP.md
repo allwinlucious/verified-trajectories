@@ -19,17 +19,17 @@ Legend: ✅ done · 🟡 partly · 🔜 next · ⬜ planned · — not applicabl
 
 ## The phases
 
-One axis throughout; many axes are out of scope for now (the math for synchronizing them, `Sync`, is proved, but no
-code is planned).
+One axis through P6; P7 is many axes, time-synchronized (the math for synchronizing them, `Sync`, is proved, but no
+code yet).
 
 | # | Phase | Spec | Lean | Rattle binary | Parity with Ruckig |
 |---|---|---|---|---|---|
-| P1 | Velocity, acceleration limit | ✅ | ✅ | ✅ guarantees 1–5 | ✅ identical durations; ⬜ speed per call |
-| P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
-| P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
-| P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
-| P5 | Braking from any state, jerk limit | ✅ | ✅ | ✅ Phase 1 | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | 🟡 P6a, P6b, P6c | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D` | ⬜ | 🟡 P6a: within 1.82 ulp; P6b, P6c: no unexpected differences |
+| P1 | Velocity, acceleration limit | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ identical durations; ✅ speed per call measured (R5) |
+| P2 | Position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
+| P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
+| P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
+| P5 | Braking from any state, jerk limit | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
+| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | 🟡 P6a, P6b, P6c | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; the general case with nonzero `a0`, `af` is in progress | 🔜 P6a crate in progress | 🟡 P6a: within 1.82 ulp; P6b, P6c: no unexpected differences |
 | P7 | **Many DoF, time-synchronized:** any number of axes, each with its own limits, from arbitrary states, finishing together | ⬜ | 🟡 rest to rest proved (`Sync`, `BrakeN`) | ⬜ | ⬜ |
 | P8 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
@@ -48,8 +48,8 @@ nonzero acceleration, and durations that are feasible only in some intervals (Ru
 | # | Milestone | Status |
 |---|---|---|
 | R0 | Build the Rattle compiler | ✅ |
-| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | 🧪 0.92 ulp in tests; proof open |
-| R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ⬜ |
+| R2 | Float error: the computed `T*` is within a few ulps of the real optimum | ✅ proved for all five crates; each crate's spec states its bound: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
+| R3 | Carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ✅ done for all five crates ([From Lean to AnTT](docs/lean-to-antt.md)) |
 | R5 | A benchmark: time per call of the verified binary against Ruckig's, on the same cases | ✅ solver-only, native x86-64: 2.4–7× faster than a release-built Ruckig per call ([benchmark](docs/benchmark.md)) |
 
 The stages below are the math track, in the order it was proved.
