@@ -70,6 +70,8 @@ Define
 
 the least common feasible duration (`Trajectories.SyncGeneral.tSync` is the
 infimum of the intersection; the theorem below says it is a minimum).
+`tSync` is meaningful only when the intersection is nonempty; otherwise it
+is `0` by Mathlib's convention (`sInf ∅ = 0` for the reals).
 
 **Why the minimum exists.** Each `Feasibleᵢ` is closed, and an intersection
 of closed sets is closed, so `⋂ᵢ Feasibleᵢ` is closed
@@ -111,6 +113,16 @@ set, which is later than `M`. Taking the maximum of the individual optima
 would be correct only if every feasible set were upward closed, and from
 arbitrary states it is not.
 
+This case actually occurs (worked out by hand here; it is not proved in
+Lean). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1` and
+`V = A = J = 1`: it is feasible at `T = 0` (so `T*₁ = 0`) and at `T = 4`,
+but at no duration in `(0, 4)`, by the velocity-endpoint gap above. Let
+axis 2 be rest to rest with `D = V = A = J = 1`: its fastest time is
+`T*₂ = 4·(1/2)^{1/3} ≈ 3.17`, and being rest to rest it is feasible at every
+later duration (waiting at rest, as in the next section). So `4` is a common
+duration, no duration in `[T*₂, 4)` is — axis 1 blocks all of it — and
+`T_sync = 4 > maxᵢ T*ᵢ ≈ 3.17`.
+
 ## The rest-to-rest special case
 
 The earlier result [`lean/Trajectories/Sync.lean`](../lean/Trajectories/Sync.lean)
@@ -149,8 +161,9 @@ only the standard axioms (`scripts/CheckAxioms.lean`):
   has a least element, namely `T_sync = sInf ⋂ᵢ Feasibleᵢ`.
 - `sync_attained`: at `T_sync`, every axis has a motion of exactly that
   duration.
-- `max_tStar_le_tSync`: `maxᵢ T*ᵢ ≤ T_sync` (given positive acceleration and
-  jerk limits and in-bounds endpoint accelerations).
+- `max_tStar_le_tSync`: `maxᵢ T*ᵢ ≤ T_sync` (given `n ≥ 1`, a nonempty
+  common feasible set, positive acceleration and jerk limits and in-bounds
+  endpoint accelerations).
 - `sync_isLeast_of_rest` and `tSync_eq_max_of_rest`: rest to rest,
   `T_sync = maxᵢ T*ᵢ`.
 
@@ -158,8 +171,14 @@ Not proved, and not part of this run:
 
 - **When the intersection is nonempty.** No sufficient condition on the
   per-axis data for a common duration to exist is proved here; the results
-  above take nonemptiness as a hypothesis. (Rest to rest is a case where a
-  common duration — the maximum of the fastest times — is constructed.)
+  above except the rest-to-rest ones take nonemptiness as a hypothesis.
+  (Rest to rest is a case where a common duration — the maximum of the
+  fastest times — is constructed.)
+- **That the inequality `maxᵢ T*ᵢ ≤ T_sync` can be strict.** Strictness is
+  shown by example, not proved in Lean: the two-axis example above (an axis
+  feasible at `0` and `4` but not in between, against a rest-to-rest axis
+  with fastest time `≈ 3.17`) gives `T_sync = 4 > maxᵢ T*ᵢ`, worked out by
+  hand only.
 - **A closed form for `T_sync`.** There is no formula, root enumeration or
   algorithm for the least common duration in general, and no claim that it
   is a root of any particular per-axis equation. The one-axis closed form
