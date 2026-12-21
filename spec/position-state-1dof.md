@@ -1,8 +1,8 @@
 # Spec: position control of one axis from any state, under velocity and acceleration limits
 
 Like [position-1dof.md](position-1dof.md), this file is the contract for the mathematical problem and its
-solution. It covers the real-number specification only; binary64 encodings, tolerances and rounding bounds
-belong to a later implementation stage.
+solution. The first sections specify the problem over the reals; *Binary64 inputs and profile* onwards
+specify the verified binary built from them.
 
 ## The problem
 
@@ -157,6 +157,100 @@ All four guarantees over the reals are proved in Lean in
 [`Trajectories.PositionState1D`](../lean/Trajectories/PositionState1D.lean):
 `exists_motion`, `fastest_isLeast`, `exists_motion_iff_envelopes`, `exists_motion_iff`, `tStar_neg`,
 `tStar_swap`, and `tStar_rest`.
+
+## Binary64 inputs and profile
+
+All five inputs are finite binary64 numbers. The inclusive bounds refer to the
+binary64 encodings of the literals. The signed displacement `D` lies in
+`[-10000, 10000]`, both endpoint velocities satisfy `|v0| ≤ v_max` and
+`|vf| ≤ v_max`, and both positive limits lie in `[1e-6, 1e6]`. Subnormals are
+allowed, including a subnormal `D` and subnormal differences `vf − v0`. The
+single-ramp decision at `D = D_ramp` uses the exact binary64 values of all
+inputs: there is no tolerance band around the jump discontinuity there, so a
+subnormal `D` on the overshoot side of `D_ramp` for same-sign velocities
+selects the return loop, not the direct ramp.
+
+`fastest(D, v0, vf, v_max, a_max)` returns three durations `d1, d2, d3` and a
+signed acceleration `k`. Apply accelerations `k, 0, −k` for `d1, d2, d3`
+respectively; `k` is `+a_max` or `−a_max` (or either when all durations are
+zero). A zero duration has no effect. For elapsed time `s` in a phase of
+acceleration `u`, propagate `v' = v + u·s` and
+`p' = p + (v + v')·s/2` from that phase's initial state, starting at
+`(p, v) = (0, v0)`.
+
+The program reads whitespace-separated rows, skipping blank and comment
+(`#`) lines. It writes one row per case, with round-trippable binary64 fields.
+
+    id pstate D v0 vf v_max a_max
+    id ok d1 d2 d3 k p_end v_end
+
+The last two fields are diagnostics. Replay all three phases with separate
+binary64 operations `next_v = v + u*d`, `next_p = p + (v + next_v)*(d*0.5)`,
+starting from `(0, v0)`. The guarantees below use exact real propagation of
+the returned fields.
+
+## Binary64 guarantees
+
+**Safe.** `fastest` is `#[total]`. It terminates without panicking and
+returns a profile satisfying both phases for every valid input. The solver
+uses exact comparisons to select binary64 durations. There is no runtime
+acceptance test, and no `with_duration` solver: see below. Parsing and
+printing are outside the solver contract.
+
+Phase 1 requires finite fields, nonnegative durations, total time
+`T = d1 + d2 + d3 ≤ 1e13`, and zero time when `D = 0` and `v0 = vf` (the axis
+is already at `(pf, vf)`; the return loop of *Feasible durations* is the
+least *positive* feasible duration, not the optimum). At every instant
+`|acceleration| ≤ a_max` (each phase acceleration is `k`, `0` or `−k`) and
+`|velocity| ≤ (1 + 1e-12) v_max`. The latter follows from checking each
+endpoint of each linear phase: the start velocity is within `v_max` by the
+input bounds and the peak and final velocities are within the stated factor.
+The final velocity error is below `1e-8`. The final position (displacement)
+error is below `max(1e-8, 3e-15 v_max² / a_max)`. The second term accounts
+for cancellation between displacement excursions of order `v_max² / a_max`
+on reversals at large velocity limit and small acceleration. The allowance
+exceeds `1e-8` when `v_max² / a_max > 10⁷ / 3`. At the range corner
+`v_max = 1e6`, `a_max = 1e-6` it is approximately 3,000 m, so the guarantee
+there permits a large miss.
+
+Phase 2 compares `T` with the same attained real minimum `T*` as
+`PositionState1D.fastest_isLeast`. The required bound is
+`|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
+The absolute allowance covers rounding the three separate durations near
+underflow. There is no tolerance on the choice at the single-ramp jump.
+
+### No `with_duration` in this crate
+
+Unlike [position-1dof.md](position-1dof.md), feasible durations here are not
+`[T*, ∞)`: *Feasible durations* above shows they can be
+`[T*, T_1] ∪ [T_2, ∞)` with a blocked interval `(T_1, T_2)`, characterized
+exactly by guarantee 3 and Lean's `exists_motion_iff`. A motion at an
+arbitrary feasible `T > T*` is in general a convex combination of the two
+envelopes `H_T` and `G_T`, whose velocity is piecewise linear with slopes in
+`[−a_max, a_max]` that are not restricted to `{+a_max, 0, −a_max}` in three
+phases, so it cannot be returned in this crate's three-phase fastest-profile
+format. Adding it therefore needs a new profile format and contract, not a
+second entry point returning the same record; it is left out of this crate
+for that reason. The fastest solver's Phase 2 guarantee is unaffected: it
+only claims `T*`, at which the envelope motion is three-phase.
+
+### Real motions in AnTT
+
+[`Changes`](../rattle/position_state/specs/Motion.antt) fixes the signed
+displacement `d` and both endpoint velocities. On every subinterval `[x,y]`
+it imposes the velocity and Lipschitz bounds above. It relates velocity `f`
+to position `v` by affine comparison. For all real `w,m,b`, if
+`w f(s) ≤ m s + b` throughout that subinterval, then
+`w (v(y) − v(x)) ≤ (y − x) (m (x + y)/2 + b)`.
+
+Every Lean motion gives such a path by taking velocity `f` as Lean's `v` and
+`v(s) = ∫₀ˢ f`. Lipschitz continuity makes the integral well-defined, and
+integrating the pointwise inequality gives the comparison, including for
+negative weights. Thus the AnTT lower bound applies to every Lean
+competitor. For attainment AnTT constructs a continuous piecewise linear
+velocity with a quadratic primitive on each phase, which also gives a motion
+in the integral model. Negating both functions transfers attainment and the
+lower bound between the two orientations without changing time.
 
 ## Checked by tests
 

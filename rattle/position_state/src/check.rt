@@ -1,0 +1,41 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+#[total]
+fn peak(b: &D, c: &D) -> D
+    requires { (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) }
+    ensures { specs.Max b.now.0 c.now.0 result.0 }
+    ensures size { result.1 ≤ 1074 }
+{
+    if at_most(b, c) { plus(c, &constant(0, 0)) } else { plus(b, &constant(0, 0)) }
+}
+
+#[total]
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64) -> (u64, u64, u64, bool)
+    where l >= 1, logic l
+    ensures optimal {
+        specs.Inputs d v0 vf a j →
+        specs.Safe d v0 vf a j result × specs.Fastest d v0 vf a j result
+    }
+{
+    let b = decode(v0);
+    let c = decode(vf);
+    let cap = decode(a);
+    let jerk = decode(j);
+    let d = decode(d);
+    let m = peak(&b, &c);
+    let half = times(&constant(1, 1), &plus(&times(&b, &b), &times(&c, &c)));
+    let change = times(&jerk, &d);
+    let q = plus(&half, &change);
+    if at_most(&times(&m, &m), &q) {
+        let p = crate::motion::solve(&b, &c, &cap, &jerk, &m, &q);
+        (p.0, p.1, p.2, false)
+    } else {
+        let x = minus(b);
+        let y = minus(c);
+        let n = peak(&x, &y);
+        let p = crate::motion::solve(&x, &y, &cap, &jerk, &n, &sub(&half, &change));
+        (p.0, p.1, p.2, true)
+    }
+}
