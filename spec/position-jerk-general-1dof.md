@@ -73,7 +73,15 @@ polynomial contacts in either direction and bounds it by every such time.
 Thus the set is nonempty and its infimum `tClosed` is its minimum.
 `tStar_eq_tClosed` identifies this minimum with the variational time,
 `closed_isLeast` proves attainment and optimality over all admissible
-motions, and `tClosed_zero_accel` recovers P6c. These results concern exact
+motions, and `tClosed_zero_accel` recovers P6c. Lean also proves that the
+candidate set is finite (`root_finite` for one direction, `roots_finite`
+for both together): the no-hold and one-hold branches are roots of an
+explicit nonzero quartic, the two-hold branch of a nonzero quadratic, the
+cruise duration is a single explicit value with only finitely many
+saturated switch/hold pairs, and the time is a function of those finitely
+many branch variables. Hence `tClosed_mem_roots` and `tClosed_eq_min'`
+exhibit `tClosed` as the minimum (`Finset.min'`) of that finite explicit
+set, not merely its infimum. These results concern exact
 real roots. They do not certify rounding or root isolation in the Decimal
 reference.
 
