@@ -2,27 +2,28 @@ from RattleGenerated.Prelude use ThisTarget
 mod Fastest ⦃this_target : ThisTarget⦄ where
 
 from Rattle.scurve.crate.needs use
-    motion-fastest-accepts-requires-goal, motion-fastest-candidate-c-requires-goal,
-    motion-fastest-returns-clause-rest-goal, motion-fastest-returns-then-accepts-clause-rest-goal,
-    motion-fastest-returns-then-accepts-clause-shape-goal, motion-fastest-returns-then-v0-vf-clause-rest-goal,
+    motion-fastest-candidate-c-requires-goal, motion-fastest-returns-clause-optimal-goal,
+    motion-fastest-returns-clause-rest-goal, motion-fastest-returns-clause-shape-goal,
+    motion-fastest-returns-then-v0-vf-clause-optimal-goal, motion-fastest-returns-then-v0-vf-clause-rest-goal,
     motion-fastest-returns-then-v0-vf-clause-shape-goal
-use RattleFloats.Ieee as F
+from Rattle.scurve.crate.proofs.Close use Rounded
+from Rattle.scurve.crate.proofs.Optimal use optimal
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.FloatOps use neg_val
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
 from RattleIeee.Bits use of_bits
-from Rattle.scurve.specs use Accepts, AtRest, Guarantees, Shape, change, end_tol, peak_tol, t_hi
-from Rattle.scurve.crate.proofs.Arith use NearP, abs-bounds, abs-limit, abs-negative, abs-pos, eps, u
+from Rattle.scurve.specs use Accepts, Guarantees, change, end_tol, peak_tol, t_hi
+from Rattle.scurve.crate.proofs.Arith use abs-bounds, abs-limit, abs-negative, abs-pos
 from Rattle.scurve.crate.proofs.Kin use
-    Lim, Vel, amount, change-size, lim, test-eq, test-lt, test-not-eq, test-not-lt, thi-val, vel, zero-val
+    Lim, Vel, amount, change-size, lim, positive-change, ratio, rounded, test-eq, test-lt, test-not-eq, test-not-lt, thi-val, vel, zero-val
 from Rattle.scurve.crate.proofs.Lemmas use a-end-zero, at-rest, endpoint
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 fast-guarantees : (v0 vf a j dv t r k : Float) → Vel v0 → Vel vf → Lim a → Lim j
-    → NearP dv (change v0 vf) → Accepts dv a j t r
+    → Rounded (change v0 vf) (val dv) → Accepts dv a j t r
     → ((val k ≡ val j) × (val v0 < val vf)) ⊎ ((val k ≡ neg (val j)) × (val vf ≤ val v0))
     → ¬ (val v0 ≡ val vf)
     → Guarantees (val v0) (val vf) (val a) (val j) (val t) (val r) (val k)
@@ -87,18 +88,8 @@ motion-fastest-candidate-c-requires known =
     let dv = known.change-dv.ensures.value in
     ((amount A.v0 A.vf known.change-dv.result (vel A.v0 hin.0) (vel A.vf hin.1) dv.0 dv.1).0, hin.2, hin.3)
 
-pub motion-fastest-accepts-requires {𝓁} : motion-fastest-accepts-requires-goal {𝓁}
-motion-fastest-accepts-requires known =
-    let A = known.args in
-    let hin = known.requires in
-    let dv = known.change-dv.ensures.value in
-    record {
-      unnamed-1 = ((amount A.v0 A.vf known.change-dv.result (vel A.v0 hin.0) (vel A.vf hin.1) dv.0 dv.1).0, hin.2, hin.3);
-      unnamed-2 = known.candidate-c.ensures.value;
-    }
-
-pub motion-fastest-returns-then-accepts-clause-shape {𝓁} : motion-fastest-returns-then-accepts-clause-shape-goal {𝓁}
-motion-fastest-returns-then-accepts-clause-shape known =
+pub motion-fastest-returns-clause-shape {𝓁} : motion-fastest-returns-clause-shape-goal {𝓁}
+motion-fastest-returns-clause-shape known =
     let A = known.args in
     let hin = known.requires in
     let h0 = vel A.v0 hin.0 in
@@ -106,32 +97,59 @@ motion-fastest-returns-then-accepts-clause-shape known =
     let ha = lim A.a_max hin.2 in
     let hj = lim A.j_max hin.3 in
     let dv = known.change-dv.ensures.value in
-    let am = amount A.v0 A.vf known.change-dv.result h0 hf dv.0 dv.1 in
-    let acc = known.accepts.ensures.value known.if-accepts.is in
+    let c = rounded A.v0 A.vf known.change-dv.result h0 hf known.ranges.v0.0 known.ranges.vf.0 dv.1 in
     let ne = test-not-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
-    let k = known.if-v0-vf-then-accepts.k in
-    let fk : IsFinite k = elim known.if-v0-vf-then-accepts.branch [
+    let k = known.if-v0-vf-2.k in
+    let fk : IsFinite k = elim known.if-v0-vf-2.branch [
       | inl way ↦ subst IsFinite (sym way.k-is) hj.0
       | inr way ↦ subst IsFinite (sym (way.k-is ∙ way.k.is)) (neg_val A.j_max hj.0).0
     ] in
     let side : ((val k ≡ val A.j_max) × (val A.v0 < val A.vf)) ⊎ ((val k ≡ neg (val A.j_max)) × (val A.vf ≤ val A.v0)) =
-      elim known.if-v0-vf-then-accepts.branch [
-        | inl way ↦ inl (ap val way.k-is, test-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-then-accepts.is)
+      elim known.if-v0-vf-2.branch [
+        | inl way ↦ inl (ap val way.k-is, test-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-2.is)
         | inr way ↦ inr (ap val (way.k-is ∙ way.k.is) ∙ (neg_val A.j_max hj.0).1,
-            test-not-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-then-accepts.is)
+            test-not-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-2.is)
       ] in
     let C = known.candidate-c.ensures.value in
+    let acc = (C.2 (positive-change A.v0 A.vf known.change-dv.result c ne)).0 in
     (C.0.0, C.1.0, fk,
-      fast-guarantees A.v0 A.vf A.a_max A.j_max known.change-dv.result _ _ k h0 hf ha hj am.1 acc side ne)
-
-pub motion-fastest-returns-then-accepts-clause-rest {𝓁} : motion-fastest-returns-then-accepts-clause-rest-goal {𝓁}
-motion-fastest-returns-then-accepts-clause-rest known same =
-    let A = known.args in
-    let hin = known.requires in
-    absurd (test-not-eq A.v0 A.vf (vel A.v0 hin.0).0 (vel A.vf hin.1).0 known.if-v0-vf.is same)
+      fast-guarantees A.v0 A.vf A.a_max A.j_max known.change-dv.result _ _ k h0 hf ha hj c acc side ne)
 
 pub motion-fastest-returns-clause-rest {𝓁} : motion-fastest-returns-clause-rest-goal {𝓁}
 motion-fastest-returns-clause-rest known same =
     let A = known.args in
     let hin = known.requires in
     absurd (test-not-eq A.v0 A.vf (vel A.v0 hin.0).0 (vel A.vf hin.1).0 known.if-v0-vf.is same)
+
+pub motion-fastest-returns-then-v0-vf-clause-optimal {𝓁} : motion-fastest-returns-then-v0-vf-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-v0-vf-clause-optimal known =
+    let A = known.args in
+    let h = known.requires in
+    let ha = lim A.a_max h.2 in
+    let hj = lim A.j_max h.3 in
+    let same = test-eq A.v0 A.vf (vel A.v0 h.0).0 (vel A.vf h.1).0 known.if-v0-vf.is in
+    let diff : val A.vf - val A.v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+    let z : change A.v0 A.vf ≡ 𝟘 = ap abs diff ∙ (unfold computes in refl) in
+    let y = ratio A.a_max A.j_max ha hj in
+    optimal (change A.v0 A.vf) 𝟘 (val A.a_max) (val A.j_max) (val (of_bits binary64 0)) 𝟘
+      (lin ha.1 (reify atom) unfold follows in tt) y.1
+      (lin z (reify atom) unfold follows in tt, lin z (reify atom) unfold follows in tt,
+        lin z (reify atom) unfold follows in tt)
+      (inl (lin tt (reify atom) unfold follows in tt, lin zero-val (reify atom) unfold follows in tt,
+        lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+        lin (ha.1 ✕ y.2 & ha.1 & y.2) (reify atom) unfold follows in tt))
+
+pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
+motion-fastest-returns-clause-optimal known =
+    let A = known.args in
+    let h = known.requires in
+    let h0 = vel A.v0 h.0 in
+    let hf = vel A.vf h.1 in
+    let dv = known.change-dv.result in
+    let C = known.candidate-c.result in
+    let c = rounded A.v0 A.vf dv h0 hf known.ranges.v0.0 known.ranges.vf.0 known.change-dv.ensures.value.1 in
+    let ne = test-not-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
+    let fast = known.candidate-c.ensures.value.2 (positive-change A.v0 A.vf dv c ne) in
+    optimal (change A.v0 A.vf) (val dv) (val A.a_max) (val A.j_max) (val C.0) (val C.1)
+      (lin (lim A.a_max h.2).1 (reify atom) unfold follows in tt)
+      (lin (lim A.j_max h.3).1 (reify atom) unfold follows in tt) c fast.1

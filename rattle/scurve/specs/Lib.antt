@@ -1,5 +1,10 @@
--- The contract of jerk-limited velocity control, spec/jerk-velocity-1dof.md, phase 1.
--- Every comparison of values is over the rationals, at the exact values of the binary64 inputs and fields.
+pub mod Motion
+
+-- The contract of jerk-limited velocity control, spec/jerk-velocity-1dof.md.
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+-- Phase 1 compares the exact rational values of binary64 inputs and fields.
 from RattleFloats.Ieee use Float, binary64, fin, fits, le
 from RattleFloats.Value use IsFinite, fl, val
 from RattleIntegers.Integer use negsuc, pos
@@ -55,6 +60,11 @@ end_tol = 1 // 100000000
 -- Δv = |vf - v0|.
 abbrev pub change : Float → Float → ℚ
 change v0 vf = abs (val vf - val v0)
+
+abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
+Optimal v0 vf a j t =
+    (best : ℝ) × Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
+    × Motion.Accurate best (rat (val t))
 
 -- R = min(t_f / 2, a_max / j_max) and C = j_max R (t_f - R).
 abbrev pub ramp_limit : Float → Float → Float → ℚ
@@ -166,12 +176,31 @@ Jerk m j_max up k =
        ⊎ ((abs (val k) ≡ val j_max) × (val j_max ≤ val m))
        ⊎ ((abs (val k) ≡ val tiny) × (val m ≡ 𝟘)))
 
--- What `accepts` checks, over the rationals.
+-- The bounds needed for a full-jerk profile, relative to the rounded velocity change.
 abbrev pub Accepts : Float → Float → Float → Float → Float → Type 0
 Accepts dv a_max j_max t r =
     (𝟘 ≤ val r) × (nat 2 * val r ≤ val t) × (val t ≤ val t_hi)
     × (val j_max * val r ≤ (𝟙 + peak_tol) * val a_max)
     × (abs (val j_max * val r * (val t - val r) - val dv) ≤ 5 // 1000000000)
+
+-- What the closed form gives on either branch of its float test, at the values of dv, a_max, j_max, t, r.
+abbrev pub Tri : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Tri d a j t r =
+    (𝟘 ≤ r) × (t ≡ r + r)
+    × ((𝟙 - nat 8 * ε) * d ≤ j * r * r) × (j * r * r ≤ (𝟙 + nat 8 * ε) * d)
+    × (d ≤ (𝟙 + nat 3 * ε) * (a * (a / j)))
+
+abbrev pub Trap : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Trap d a j t r =
+    ((𝟙 - nat 3 * ε) * (a * (a / j)) ≤ d)
+    × ((𝟙 - nat 4 * ε) * (d / a + a / j) ≤ t) × (t ≤ (𝟙 + nat 4 * ε) * (d / a + a / j))
+
+abbrev pub Fast : Float → Float → Float → Float × Float → Type 0
+Fast dv a j (t, r) =
+    Accepts dv a j t r × (Tri (val dv) (val a) (val j) (val t) (val r) ⊎ Trap (val dv) (val a) (val j) (val t) (val r))
+
+abbrev pub Positive : Float → Type 0
+Positive dv = 𝟘 < val dv
 
 abbrev pub Nonneg : Float → Type 0
 Nonneg m = 𝟘 ≤ val m

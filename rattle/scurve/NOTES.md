@@ -16,14 +16,12 @@ This package implements `spec/jerk-velocity-1dof.md`. It was written from that s
     - Otherwise the closed form gives a candidate:
       - triangle: `r = √Δv / √j`, `t = 2r`;
       - trapezoid: `t = Δv/a + a/j`, `r = a/j`, or `t/2` if that is smaller.
-    - A float test `accepts` checks the candidate: `0 ≤ r`, `2r ≤ t`, `t ≤ 1e13`,
-      `j r ≤ a · (1 + 5e-13)`, and `|j r (t − r) − Δv| ≤ 4e-9`, all computed in floats.
-      If it passes, the result is `(t, r, ±j)`.
-    - If it fails, `fastest` calls `with_duration` at the duration `max(4 (Δv/a + a/j), 1e-9)`, which is
-      proved feasible. With that duration, the proofs show that the `None` branch cannot happen.
+    - It returns `(t, r, ±j)`, choosing the sign of the velocity change. The proof of
+      `candidate` now establishes the limits and endpoint bounds directly. This removes
+      the runtime acceptance test and its conservative, potentially slow fallback.
   - `run_case` checks the input ranges, then dispatches: `t_f = 0` goes to `fastest`, a `t_f` in
     `[1e-9, 1e13]` goes to `with_duration`, and anything else gives `None`.
-- `src/main.rs` handles the text protocol (unverified I/O, as the spec allows):
+- `src/main.rt` handles the text protocol (unverified I/O, as the spec allows):
   - It skips blank lines and lines whose first non-whitespace character is `#`.
   - It prints `id ok t r k v_end 0`, with `v_end = v0 + (k*r)*(t-r)` in f64, or `id none 0 0 0 0 0`.
 
@@ -31,7 +29,8 @@ This package implements `spec/jerk-velocity-1dof.md`. It was written from that s
 
 - `Inputs v0 vf a j`: finite, `v0, vf ∈ [-2e3, 2e3]`, and `a, j ∈ [1e-6, 1e6]`, with the bounds being the
   binary64 encodings of the literals. `Duration t`: `t ∈ [1e-9, 1e13]`.
-- `fastest` ensures `Shape v0 vf a j result` and `AtRest v0 vf result` (`v0 = vf → t = 0`).
+- `fastest` ensures `Shape v0 vf a j result`, `AtRest v0 vf result` (`v0 = vf → t = 0`)
+  and `Optimal v0 vf a j result.0` (items 6–7).
 - `with_duration` ensures three things:
   - `Accepted`: on `Some p`, `p.t ≡ t_f` and `Shape … p`.
   - `Feasible → IsSome`, where `Feasible` is `Δv ≤ C`.
@@ -49,33 +48,49 @@ This package implements `spec/jerk-velocity-1dof.md`. It was written from that s
   `#[total]`, the NaN goals and the `IsFinite` fields. Velocity is monotone because `k` has the sign of
   `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`, so every phase's acceleration has that sign.
 
-## What is proved
+## Optimality
 
-- All Phase 1 contracts above, for every function in `motion.rt`, are answered in `proofs/` with no
-  axioms, no `sorry`-like holes and no exemptions.
-- Phase 2 (real optimality and float optimality) is not proved in Rattle. Float optimality is only tested
-  by the checker.
-- `bazel build //scurve/...` passes (verdict included).
+The `optimal` clause of `fastest` quantifies over real paths, so the function uses
+logic level at least 1. `specs/Motion.antt` defines `Changes` using acceleration and
+velocity on every subinterval. The spec explains how integrating any Lean motion
+gives such a path. In `proofs/Motion.antt`, `area` bounds the velocity change by
+integrating affine bounds on three intervals. `least` uses that estimate first at
+half the competing duration and then, for a trapezoid, at the saturation time.
+`longer` takes the smaller quadratic root and `profile` constructs a path at that
+duration. Together `triangle-least` and `trapezoid-least` prove attainment and
+feasibility exactly from the minimum onward.
 
-## Checker
+`Kin.rounded` uses the binary64 input format to prove a relative error bound on
+the change even when subtraction gives a subnormal. `Roots` bounds the squared
+ramp and `Trapezoid` handles clipping at half the total time. `Close` handles
+all four combinations of rounded and exact branch choices. `Optimal.optimal`
+lifts those bounds to the same real minimum `T*`, proving
+`|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴`. The zero-change branch has exact time zero.
 
-- `bazel build //scurve/...` (with the brief's memory flags) exited 0. The theorem and verdict actions ran
-  and passed.
-- `tests/cases_duration.py jerk --profiles` makes 40273 cases. The binary answered all of them.
-- `tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt` printed
-  **`scurve: 40273 cases passed all profile checks`**.
-- Worst distance from the optimum: over the 20112 `fastest` cases with `Δv ≠ 0`, the largest
-  `|t − T*| / ulp(T*)` is **2.14 ulp** (case `j16808`). `T*` was computed in 80-digit decimal from the
-  spec's closed form, with my own script. The spec allows `8·2⁻⁵² T* + η`.
-- Every case is answered by the closed form. The fallback path was never taken (counted on a float mirror
-  of the same algorithm).
+## Verification
 
-## Not done, or ambiguous in the spec
+Run the following inside the respective Docker services from the project root.
+The checker compares exact rational capacities at the two ends of the allowed
+interval for `T*`, avoiding a rounded square root.
 
-- Phase 2 (items 6–7) is not proved, only tested.
-- The spec says: "over the reals, for a feasible `t_f`, the answer has `|k| = j_max` and the smaller root".
-  I read that as a description of one possible answer, not a guarantee. `with_duration` instead keeps the
-  ramp `R = min(t_f/2, a/j)` and lowers the jerk to `Δv / (R (t_f − R))`. That meets items 1–5 exactly
-  as stated, and solving the quadratic in floats would have made the proofs much harder.
-- `fastest`'s fallback answer, which is never taken on the test set, is feasible and within limits but
-  not time-optimal.
+```sh
+# rattle
+(cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //scurve/...)
+# py
+python tests/cases_duration.py jerk --profiles > build/cases_scurve.txt
+# rattle
+rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.txt
+# py
+python tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
+python -m unittest discover -s tests -p 'test_*_checker.py'
+```
+
+The theorem and verdict passed without axioms or exemptions. Halving the relative
+allowance in `Motion.Accurate` made the theorem fail in `Optimal.accurate`.
+All 40,273 results passed the strict checker and matched the previous binary
+byte for byte. Across the 20,112 fastest cases with nonzero change, the largest
+distance from the closed form was 2.14 ulp (`j16808`, 100-digit decimal calculation).
+
+Even the smallest nonzero binary64 change gives a normal `T*` in this domain,
+since the triangle time is at least `2 √(2⁻¹⁰⁷⁴ / 10⁶)`. The checker regression
+uses a rational change of `η²` at unit limits to exercise the allowance at `T* = 2η`.

@@ -4,7 +4,9 @@ from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T
 from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, Multiple-neg, fl_error_units, val_units
+from Rattle.scurve.crate.proofs.Close use Rounded
+from RattleFloats.Value use unit_error, HasVal, IsFinite, fl, val
 from RattleIeee.Bits use of_bits
 from RattleTriples.Tests use T
 from Rattle.scurve.specs use
@@ -107,6 +109,32 @@ amount v0 vf dv h0 hf fin e =
     let n = near_pos dv (change v0 vf) s.0 (fin, e) in
     ((fin, n.3, lin (n.1 & s.1) (reify atom) unfold follows in tt), n)
 
+
+-- Even below the normal range a difference of binary64 values is a whole number of steps.
+pub rounded : (v0 vf dv : Float) → Vel v0 → Vel vf → T (F.fits binary64 v0) → T (F.fits binary64 vf)
+    → val dv ≡ rounded_change v0 vf → Rounded (change v0 vf) (val dv)
+rounded v0 vf dv h0 hf f0 ff e =
+    let x = val vf - val v0 in
+    let D = abs x in
+    let diff = Multiple-add binary64 0 _ _ (val_units binary64 vf ff hf.0)
+      (Multiple-neg binary64 0 _ (val_units binary64 v0 f0 h0.0)) in
+    let whole : Multiple binary64 0 D = elim (≤_dec 𝟘 x) [
+      | inl pos ↦ subst (Multiple binary64 0) (sym (abs-pos x pos)) diff
+      | inr neg ↦ subst (Multiple binary64 0) (sym (abs-negative x (total _ _ neg)))
+          (Multiple-neg binary64 0 x diff)
+    ] in
+    let n = fl_error_units binary64 D whole in
+    let size = abs_nonneg x in
+    let unit : unit_error binary64 ≤ eps = unfold computes in tt in
+    let bound = unit ✕ abs_nonneg D & abs-pos D size & e in
+    (size, lin (n.0 & bound) (reify atom) unfold follows in tt,
+      lin (n.1 & bound) (reify atom) unfold follows in tt)
+
+pub positive-change : (v0 vf dv : Float) → Rounded (change v0 vf) (val dv)
+    → ¬ (val v0 ≡ val vf) → 𝟘 < val dv
+positive-change v0 vf dv close ne nonpos =
+    let b = abs-bounds (val vf - val v0) in
+    ne (lin (b.0 & b.1 & close.2 & nonpos) (reify atom) unfold follows in tt)
 
 -- ---- Tests as facts about values.
 

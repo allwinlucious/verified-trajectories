@@ -82,11 +82,11 @@ pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64) -> Opti
     }
 }
 
-// The time-optimal profile's duration and ramp, by the closed form. `accepts` checks them.
+// The time-optimal profile's duration and ramp, by the closed form.
 #[total]
 fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
     requires { specs.Amount dv × specs.Limit a_max × specs.Limit j_max }
-    ensures { specs.Sized result.0 × specs.Sized result.1 }
+    ensures { specs.Sized result.0 × specs.Sized result.1 × (specs.Positive dv → specs.Fast dv a_max j_max result) }
 {
     let ramp = a_max / j_max;
     let edge = a_max * ramp;
@@ -101,50 +101,21 @@ fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
     }
 }
 
-// Whether the profile (t, r, ±j_max) is within the limits and changes the velocity by dv.
 #[total]
-fn accepts(dv: f64, a_max: f64, j_max: f64, t: f64, r: f64) -> bool
-    requires { specs.Amount dv × specs.Limit a_max × specs.Limit j_max }
-    requires { specs.Sized t × specs.Sized r }
-    ensures { result ≡ true → specs.Accepts dv a_max j_max t r }
-{
-    let peak = j_max * r;
-    let e = peak * (t - r);
-    (0.0 <= r) & (r + r <= t) & (t <= 1e13) & (peak <= a_max * 1.0000000000005)
-        & (e - dv <= 4e-9) & (dv - e <= 4e-9)
-}
-
-// A duration that is certainly feasible: 4 (dv/a_max + a_max/j_max), at least T_LO.
-#[total]
-fn fallback(v0: f64, vf: f64, dv: f64, a_max: f64, j_max: f64) -> f64
-    requires { specs.Inputs v0 vf a_max j_max }
-    requires { IsFinite dv × (val dv ≡ specs.rounded_change v0 vf) }
-    ensures { specs.Duration result × specs.Feasible result v0 vf a_max j_max }
-{
-    let s = (dv / a_max + a_max / j_max) * 4.0;
-    if s < 1e-9 { 1e-9 } else { s }
-}
-
-#[total]
-pub fn fastest(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Profile
+pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Profile
+    where l >= 1, logic l
     requires { specs.Inputs v0 vf a_max j_max }
     ensures shape { specs.Shape v0 vf a_max j_max result }
     ensures rest { specs.AtRest v0 vf result }
+    ensures optimal { specs.Optimal v0 vf a_max j_max result.0 }
 {
     if v0 == vf {
         return Profile { t: 0.0, r: 0.0, k: 0.0 };
     }
     let dv = change(v0, vf);
     let c = candidate(dv, a_max, j_max);
-    if accepts(dv, a_max, j_max, c.0, c.1) {
-        let k = if v0 < vf { j_max } else { -j_max };
-        return Profile { t: c.0, r: c.1, k };
-    }
-    let t = fallback(v0, vf, dv, a_max, j_max);
-    match with_duration(t, v0, vf, a_max, j_max) {
-        Some(p) => p,
-        None => Profile { t: 0.0, r: 0.0, k: 0.0 },
-    }
+    let k = if v0 < vf { j_max } else { -j_max };
+    Profile { t: c.0, r: c.1, k }
 }
 
 // Validate the domain before crossing from the text protocol into the verified API.
