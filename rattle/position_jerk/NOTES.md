@@ -1,5 +1,12 @@
 # Rest-to-rest position with velocity, acceleration, and jerk limits
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `D ∈ [0, 2e3]`, `0 ≤ k ≤ j_max`, `A = k r ≤ (1 + 1e-12) a_max`,
+> `W = A(r + h) ≤ (1 + 1e-12) v_max`, `4r + 2h + c ≤ 1e13`, `|W(R + c) − D| < 1e-8`, and duration bound
+> `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` (proof constant `σ = 1 + 2⁻⁴⁹`). The linked spec now states the target range (limits
+> `[1e-6, 1e9)`, duration at most `7e3 s`, errors otherwise) and relative/ulp bounds; this binary does not yet
+> implement them.
+
 `fastest` takes the distance and three limits in the inclusive binary64 ranges and returns the four
 fields of the symmetric seven-phase profile. For `D = 0` it returns all zeros; otherwise it delegates
 directly to `candidate::times`, which handles triangular ramps, constant acceleration, and cruise,

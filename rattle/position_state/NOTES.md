@@ -1,6 +1,12 @@
 # Position control from any state
 
-The binary implements [the one-axis spec](../../spec/position-state-1dof.md).
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `|D| ≤ 10000`, `|v0|, |vf| ≤ v_max`, `|velocity| ≤ (1 + 1e-12) v_max`, final velocity error
+> `< 1e-8`, final position error `< max(1e-8, 3e-15 v_max²/a_max)`, `T ≤ 1e13`, and duration bound
+> `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`. The linked spec now states the target range and relative/ulp bounds; this binary
+> does not yet implement them.
+
+The binary implements the earlier range and bounds of [the one-axis spec](../../spec/position-state-1dof.md) (see the note above).
 It reads `id pstate D v0 vf v_max a_max` and prints
 `id ok d1 d2 d3 k p_end v_end`. The accelerations are `k, 0, -k`.
 The last two fields let the checker reproduce the CLI's binary64 replay

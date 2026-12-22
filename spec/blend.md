@@ -193,6 +193,22 @@ Before this spec settled on the zone, scenario 1 was a minimum turning radius `R
 acceleration limit. The same arc–straight–arc shape is optimal there (`radius_isLeast`, `radius_isLeast2`). It
 stays proved, but it is not one of the two scenarios.
 
+## Accepted input range and errors (not yet implemented)
+
+The proved results over the reals hold for any positive limits `V, A, J, ω` and finite geometry. A
+future solver accepts those positive limits in `[L_LO, 1e9)` with `L_LO = 1e-6` (kept because the
+finite-arithmetic proofs will need bounded reciprocals and ratios; the real proofs need only
+positivity), finite leg lengths, zone radius, and heading/turn-rate data with `r > 0` in the zone
+scenario, and trajectory durations at most `7e3 s`. Non-finite or out-of-range inputs, non-positive
+limits, or `r ≤ 0` in the zone scenario are `ErrorInvalidInput`; a valid case whose least duration
+exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
+the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
+`docs/wide-limit-bounds.md`). No blend solver or binary exists yet, so nothing accepts this range; the
+current binaries in other crates still have their old range and old bounds. The Lean results and the
+numerical tools in `tools/` work in their stated units over the reals.
+
 ## Status
 
 - Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): speed limit with a turn-rate limit,

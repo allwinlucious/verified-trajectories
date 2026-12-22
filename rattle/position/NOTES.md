@@ -1,5 +1,11 @@
 # Position control, one axis
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `D ∈ [0, 2e3]`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `k r ≤ (1 + 1e-12) v_max`,
+> `|k r (t − r) − D| < 1e-8`, feasibility margin `1 + 1e-12`, code padding `1.00000000000005` and duration bound
+> `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range and relative/ulp bounds; this binary does not
+> yet implement them.
+
 `fastest` selects the triangle or trapezoid by comparing the rounded travel and ramp times. For distances below `1e-20`, it computes the triangular duration as twice `sqrt(D) / sqrt(a_max)` to preserve accuracy on subnormal distances. It returns a stationary profile at that duration. The omitted distance is below `P_TOL` throughout this branch.
 
 `with_duration` uses the smaller of the rounded velocity-limited ramp and an inward-rounded half of the requested time. It chooses the acceleration from the requested distance and the area for that ramp, clamped to `a_max`. The rounded, padded capacity comparison admits every feasible request and uses part of the specified feasibility margin.

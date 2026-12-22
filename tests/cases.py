@@ -49,8 +49,8 @@ def cases(n, seed):
     add("with_duration", -5 * 2.0 ** -39, 98304.0, 32768.0, -1.0, 3.0)
     add("with_duration", -17 * 2.0 ** -44, 8192.0, 8192.0, -1.0, 1.0)
 
-    # Random inputs: half across the whole allowed range, half practical (robot-joint-like magnitudes,
-    # inside Ruckig's documented range of limits below 1e9 and durations up to 7e3).
+    # Random inputs: half across the whole old allowed range, half practical (robot-joint-like magnitudes;
+    # the accepted range is limits below 1e9 and durations up to 7e3, the corpus here still uses the old caps).
     for k in range(n):
         if k % 2:
             v0, vf = velocity(rng), velocity(rng)

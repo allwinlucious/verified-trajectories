@@ -6,7 +6,19 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 [library-and-online-loop.md](library-and-online-loop.md) gives the types, sampling, the loop and the errors, which
 apply to each axis here.
 
-**Status:** only what *What is already proved* lists. No program constructs synchronized motions yet.
+**Status:** only what *What is already proved* lists. No program constructs synchronized motions yet, so no
+binary accepts the new input range below.
+
+**Accepted input range (not yet implemented).** Each enabled axis follows the library spec's range: positive
+`v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
+divisors, reciprocals and rounding terms), finite positions, velocities and
+accelerations obeying the state conditions, and a common trajectory duration `T ≤ 7e3 s`. Anything outside the
+library's range or a disabled axis's finite-state condition is `ErrorInvalidInput`; a valid group whose common
+duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). Accuracy bounds are
+relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
+binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries still
+have their old range and old bounds (stated exactly in each solver spec's status paragraph); no many-axis
+binary exists yet.
 
 ## Input
 
@@ -28,8 +40,9 @@ One trajectory per axis, sharing the time origin, and one duration `T`: the larg
 An axis whose own motion ends at `Tᵢ < T` continues after `Tᵢ` from its **exact target state**, as in the library
 spec's sampling after `T`: in position control `(pfᵢ, vfᵢ, afᵢ)`, in velocity control `(p_endᵢ, vfᵢ, afᵢ)` with the
 exact end position, and constant acceleration `afᵢ` (`0` when `j_maxᵢ = +∞`). Thus an axis finished at rest at its
-target stays exactly there. The step at `Tᵢ` is at most `(E_p, E_v, 1e-8)` (`E_p = 0` in velocity control; the
-acceleration bound only for finite `j_maxᵢ`), the one exception to continuity. Axes in a synchronized group (`Time`,
+target stays exactly there. The step at `Tᵢ` is at most `(E_p, E_v, E_a)` (`E_p = 0` in velocity control; the
+acceleration component only for finite `j_maxᵢ`), with the scale-aware relative/ulp-floored bounds of the
+library and solver specs, the one exception to continuity. Axes in a synchronized group (`Time`,
 and `Phase` with it) share one end `T_S`: each axis's last phase lasts until `T_S` (`= T` when no longer axis sets
 `T`), not until a separately rounded phase sum, and its continuation, if `T_S < T`, starts at `T_S`.
 
@@ -39,12 +52,12 @@ A disabled axis is not planned. It moves at its current acceleration for all `t 
 
     a(t) = a0,   v(t) = v0 + a0 t,   p(t) = p0 + v0 t + a0 t²/2.
 
-Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite with `|v0|, |a0| ≤ 1e6` (the
-current-state range of an enabled axis in either control), and in position control `|p0| ≤ 1e9` (in velocity control
-`p0` has no range bound, as there), else `ErrorInvalidInput`. So disabling an axis whose fed-back state has reached
-`|v| > 1e6` is an error, while a velocity-controlled disabled axis may run `p` without bound. No limit is promised for
-it: with `a0 ≠ 0` its velocity grows without bound. Its `a0` is used whatever its `j_max`, which is not read. Its
-ignored fields are not compared by the loop either. A disabled axis never changes another axis's motion.
+Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite (the accepted current-state
+range of the library, with no separate `1e6` or `1e9` caps), else `ErrorInvalidInput`. A finite fed-back state is
+accepted whatever its magnitude, so disabling an axis never adds a narrower range; a velocity-controlled disabled
+axis may run `p` without bound. No limit is promised for it: with `a0 ≠ 0` its velocity grows without bound. Its
+`a0` is used whatever its `j_max`, which is not read. Its ignored fields are not compared by the loop either. A
+disabled axis never changes another axis's motion.
 
 ## Time synchronization
 
@@ -195,10 +208,10 @@ feasible set. A phase group with mixed interfaces is not collinear.
 |---|---|
 | `n = 0`, or arrays of different lengths | `ErrorInvalidInput` |
 | any enabled axis invalid by the library spec's table (not a current state that recovers under limits-and-durations.md) | `ErrorInvalidInput` for the whole call, naming the lowest such axis |
-| a disabled axis with non-finite `p0, v0, a0`, `|v0|, |a0| > 1e6`, or in position control `|p0| > 1e9` | `ErrorInvalidInput` |
+| a disabled axis with non-finite `p0, v0, a0` | `ErrorInvalidInput` |
 | the synchronized axes have no common duration meeting the call's requirements within the limits (and no recovery applies) | `ErrorInvalidInput` |
 | an axis that ends before `T` would leave its velocity limit (above) | `ErrorSynchronizationCalculation` |
-| `T > 1e13` | `ErrorTrajectoryDuration` |
+| `T > 7e3` (or a required duration above the cap) | `ErrorTrajectoryDuration` |
 
 No partial result: on an error no axis gets a new trajectory.
 
@@ -248,7 +261,7 @@ a group, and every float-level guarantee are unproved.
 | `None` with `vf ≠ 0` on the faster axis | it passes its target, limits hold to `T` |
 | `None`, position, `vf = 0`, `af = 1`, `v_max = 1`, and another axis more than 1 s longer | `ErrorSynchronizationCalculation` |
 | one axis disabled with `a0 ≠ 0` and nonsense limits and target | no error; constant acceleration |
-| disabled axis in velocity control with large `p0`; disabled axis with `|v0| > 1e6` | accepted; `ErrorInvalidInput` |
+| disabled axis in velocity control with large `p0`; disabled axis with large finite `|v0|`; non-finite `v0` | accepted; accepted; `ErrorInvalidInput` |
 | all axes disabled | `T = 0` |
 | one axis, any mode | the one-axis answer |
 | axes permuted | same `T`, motions permuted |

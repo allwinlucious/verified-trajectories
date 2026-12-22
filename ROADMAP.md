@@ -39,8 +39,11 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (not yet implemented): all kinematic limits below `1e9`, duration at most `7e3`, anything
-  else rejected with an error.
+- Accepted input range (our own specification, not yet implemented): all kinematic limits below `1e9`, duration at
+  most `7e3`, anything else rejected with an error; accuracy is relative to the value and ulp-floored, as tight as
+  [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. Current binaries still have the old range and old bounds.
+- The library is released only after the general any-state solver is proved. An importable C++/Python library
+  without a verdict ships beside the verified control program, labelled as such.
 
 ## The problems
 
@@ -54,7 +57,7 @@ binaries so far; the plan above says what comes next.
 | **S-curve** — velocity, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | **7-phase jerk-limited** — position rest to rest, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | **braking** — braking from any state, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | 🟡 velocity from any state, position from any state, jerk-limited moving states: safety + optimality proofs, time-optimal (Lean in AnTT); general case next. The jerk-limited moving states solver takes about 10 ms a case and carries the open long-reversal position limitation from its spec | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
+| **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | 🟡 velocity from any state, position from any state, jerk-limited moving states: safety + optimality proofs, time-optimal (Lean in AnTT); general case next. The jerk-limited moving states solver takes about 10 ms a case; its current binary still has the old range and carries the old long-reversal allowance, while the updated spec caps duration at `7e3 s` and uses relative bounds. The library waits for the general any-state solver's proof | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
 | **many axes** — many DoF, time-synchronized: any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | ⬜ | ✅ 10,000 cases, 0 unexpected differences |
 | **blends** — blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Blends | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
@@ -148,7 +151,7 @@ Past 120° the fastest blend slows down a little to turn, and it never stops.
 
 | Problem | Status |
 |---|---|
-| Velocity control, 1 axis | ✅ every guarantee met in Ruckig's range; durations within 0.92 ulp |
+| Velocity control, 1 axis | ✅ every guarantee met in the old test range; durations within 0.92 ulp |
 | Position control, rest to rest | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | S-curve (jerk-limited velocity) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | 7-phase jerk-limited position | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |

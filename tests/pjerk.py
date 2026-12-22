@@ -90,7 +90,7 @@ def check(cases_path, results_path, strict):
             fails += 1
             if fails <= 10:
                 print("differs:", i, result, t, float(ts), f"{ulps:.3g} ulp", "D v a j =", D, v, a, j)
-    print(f"{n} rest-to-rest moves under jerk limits ({skipped} beyond Ruckig's 7e3 s range), {fails} differ "
+    print(f"{n} rest-to-rest moves under jerk limits ({skipped} beyond the 7e3 s accepted cap), {fails} differ "
           f"from the spec's T* by more than 1e3 ulp or miss the target.")
     print(f"Worst distance from T*: {worst[0]:.3g} ulp (case {worst[1]}).")
     sys.exit(1 if strict and fails else 0)

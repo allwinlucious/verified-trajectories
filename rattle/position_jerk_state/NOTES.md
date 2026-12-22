@@ -1,6 +1,12 @@
 # Position control between moving states
 
-The binary implements [the one-axis spec](../../spec/position-jerk-state-1dof.md).
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `|D| ≤ 2000`, `|v0|, |vf| ≤ v_max`, `|a| ≤ (1 + 1e-12) a_max`,
+> `|v| ≤ (1 + 1e-12) v_max`, `T ≤ 1e13`, final velocity error `≤ 2e-9`, final position error
+> `≤ 1e-9 + 1e-14·v_max·T`, and duration bound `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. The linked spec now states the target
+> range and relative/ulp bounds; this binary does not yet implement them.
+
+The binary implements the earlier range and bounds of [the one-axis spec](../../spec/position-jerk-state-1dof.md) (see the note above).
 It reads `id pjstate D v0 vf v_max a_max j_max` and prints
 `id ok r1 h1 c r2 h2 k p_end v_end a_end`. The jerks are
 `k, 0, -k, 0, -k, 0, k`. The last three fields let the checker reproduce the
