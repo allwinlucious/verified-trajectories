@@ -30,16 +30,17 @@ The jerk limit stays symmetric.
 
 **Errors:** `ErrorInvalidInput` if `v_min ≥ 0` or `a_min ≥ 0`, if either is not finite or outside
 `(−1e9, −1e-6]` (magnitude in `[1e-6, 1e9)`, keeping the lower bound for the proofs), or if the target is
-outside its new limits (`v_min` is ignored, and not validated, in velocity control). A current state outside them
-is section 2. The tolerance `τ` and the effective limits of the library spec apply to each bound separately. A
+outside its new limits: `af ∉ [a_min, a_max]`, and in position control `vf ∉ [v_min, v_max]` (in velocity control
+`vf`, `v_max` and `v_min` are ignored and not validated). A current state outside them is section 2. The tolerance
+`τ` and the effective limits of the library spec apply to each bound separately, with the per-side formulas there. A
 valid input whose required trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
 ### Symmetries
 
-- **Mirror:** negating `(D, v0, a0, vf, af)` and replacing `(v_min, v_max, a_min, a_max)` by
+- **Mirror:** negating `(D, v0, a0, vf, af)` and replacing the limit tuple `(v_min, v_max, a_min, a_max)` by
   `(−v_max, −v_min, −a_max, −a_min)` leaves `T*` unchanged.
 - **Time reversal:** `(D, v0, a0, vf, af) → (D, vf, −af, v0, −a0)`, with velocity limits unchanged and acceleration
-  limits replaced by `(−a_max, −a_min)`, leaves `T*` unchanged.
+  limits replaced by `(a_min', a_max') = (−a_max, −a_min)` in that (lower, upper) order, leaves `T*` unchanged.
 
 Every formula that used a symmetry under symmetric limits must now swap the limits with it.
 
@@ -55,19 +56,24 @@ at `v_max` or `v_min`. The directional conditions become
 
     v_min ≤ v0 + a0|a0|/(2j) ≤ v_max,    v_min ≤ vf − af|af|/(2j) ≤ v_max.
 
-For the closed form of [position-jerk-general-1dof.md](position-jerk-general-1dof.md), upper envelope, in its units
-(`j = 1`, `l = v0 − a0²/2`, `r = vf − af²/2`, `W` as there, `c = r − l`), with `P = a_max` and `N = |a_min|`:
+For the closed form of [position-jerk-general-1dof.md](position-jerk-general-1dof.md), **upper envelope**, in its
+units (`j = 1`) define `D = pf − p0`, `P = a_max`, `N = |a_min|`, `l = v0 − a0²/2`, `r = vf − af²/2`,
+`W = D + l a0 − r af + (a0³ − af³)/6`, `c = r − l`. In its contact notation `p` and `−z` are the accelerations at
+the top and bottom of the falling line (`p ≤ P`, `z ≤ N`), `h` and `k` are hold durations at `P` and `−N`, and
+`m = l + p² + p h = r + z² + z k` is the velocity at acceleration zero. All phase durations are nonnegative and a
+hold is positive only at its full limit.
 
 | Branch | Equation |
 |---|---|
-| no holds | unchanged, `x⁴ + 4(l+r)x² − 4Wx − c² = 0`, with `x ∈ (0, P+N]` and `p ≤ P`, `z ≤ N` |
-| top hold | `p = P`, `y = z ≤ N`: `(l+r+y²)(P²+c+y²) + 2Py(2r+y²) − 2PW = 0`, `h = (c+y²−P²)/P` |
-| bottom hold | the same with `N` for `P`, `l ↔ r`, `p ↔ z`, `h ↔ k` |
-| both holds | `(P+N)m² + PN(P+N)m + PN(Pl+Nr) − N l² − P r² − 2PNW = 0`, `h = (m−l−P²)/P`, `k = (m−r−N²)/N` |
-| cruise at `v_max` | `m = v_max`, first ramp time uses `P`, last ramp time uses `N` |
+| no holds | `x = p+z ∈ (0, P+N]`, `p = (x+c/x)/2`, `z = (x−c/x)/2`: `x⁴ + 4(l+r)x² − 4Wx − c² = 0`; `p ≤ P`, `z ≤ N` |
+| top hold | `p = P`, `y = z ≤ N`, `k = 0`: `(l+r+y²)(P²+c+y²) + 2Py(2r+y²) − 2PW = 0`, `h = (c+y²−P²)/P` |
+| bottom hold | `z = N`, `y = p ≤ P`, `h = 0`: `(l+r+y²)(N²−c+y²) + 2Ny(2l+y²) − 2NW = 0`, `k = (y²−c−N²)/N` |
+| both holds | `p = P`, `z = N`, `m` solves `(P+N)m² + PN(P+N)m + PN(Pl+Nr) − N l² − P r² − 2PNW = 0`, `h = (m−l−P²)/P`, `k = (m−r−N²)/N` |
+| cruise at `v_max` | `m = v_max`; the first extended ramp uses `P` and the last uses `N` (the `R` function of that spec, with that limit in place of `A`); fit the remaining time at `v_max` |
 
-The lower envelope is the mirror of the upper one with mirrored limits. These equations are derived by hand from the
-symmetric ones and **not proved**.
+The **lower envelope** is the mirror of the upper one: apply the mirror map of *Symmetries* to the input and limits,
+compute the upper envelope, and negate its displacement. These equations are derived by hand from the symmetric ones
+and **not proved**.
 
 Phase synchronization: along `pᵢ = p0ᵢ + uᵢ s`, an axis with `uᵢ < 0` bounds `ṡ` from above by `v_minᵢ/uᵢ` and from
 below by `v_maxᵢ/uᵢ`; likewise for acceleration.
@@ -81,13 +87,14 @@ Braking: from a state within the new limits, a stop exists within
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.
 
-**When it happens.** All of this starts from the planning state and uses the effective limits (library spec). A limit
-is exceeded only when no motion within the limits exists at all. An axis recovers in exactly one case, and otherwise
-has `T_r = 0` and the ordinary motion:
+**When it happens.** All of this starts from the planning state. A state accepted within the library spec's
+per-side `τ` tolerance uses its effective limits; an out-of-tolerance current state is itself outside the limits
+and recovers under the given limits. A limit is exceeded only when no motion within the limits exists at all. An axis
+recovers in exactly one case, and otherwise has `T_r = 0` and the ordinary motion:
 
 1. **No motion within limits:** there is no motion from its state to the target satisfying the limits at any duration,
-   and no rest of an old trajectory applies. A current `v` or `a` outside its limits is included, since no motion
-   within limits can start there.
+   and no rest of an old trajectory applies. A current `v` or `a` outside its limits beyond the `τ` acceptance of
+   the library spec is included, since no motion within limits can start there.
 
 If at least one motion within the limits exists, the axis does not recover. When a timing setting (`t_min`,
 `Discrete`, or a common duration in a synchronized group) admits no duration of such a motion, the result is
@@ -95,12 +102,12 @@ If at least one motion within the limits exists, the axis does not recover. When
 but bounded within-limit feasible set: with settled speed `w` past a limit, removing `a` forces the velocity to `w`,
 so each within-limit motion is shorter than `|a|/j`, and a timing setting can rule out all of them. The rest of an
 old trajectory is returned only if the timing settings have not become stricter: `t_min` was not raised and the
-discretization setting is unchanged (same mode, and same `δ` when `Discrete`). Then it is a motion within the limits
-and is returned as before (library spec), `t_min` is not applied again to it, and in `Discrete` its duration is
-`(K − k_cycle) δ` by cycle count (old cycle count minus the current cycle index; the group's own count for a
-synchronized group). If `t_min` is raised or discretization changes, the rest does not qualify: the call is planned
-normally under the new settings and returns a motion meeting them, or `ErrorInvalidInput` when no within-limit motion
-meets them.
+discretization setting is unchanged (same mode, and same `δ` when `Discrete`). Then it is returned as before under
+the library spec's rest exception (old effective limits and unchanged-or-looser given limits), `t_min` is not applied
+again to it, and in `Discrete` its duration is `(K − k_cycle) δ` by cycle count (old cycle count minus the current
+cycle index; the group's own count for a synchronized group). If `t_min` is raised or discretization changes, the
+rest does not qualify: the call is planned normally under the new settings and returns a motion meeting them, or
+`ErrorInvalidInput` when no within-limit motion meets them.
 
 What is proved for this path (to be proved): after recovery every long enough duration is feasible for that axis, so
 provided the target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min` and a multiple of `δ` exist for that axis. A
@@ -127,7 +134,10 @@ With `w0 = v0 + a0|a0|/(2j)`, a recovery of duration `T_r` from `(p0, v0, a0)`:
 
        min(v_min, v0 − max(−a0, 0)²/(2j)) ≤ v(t) ≤ max(v_max, v0 + max(a0, 0)²/(2j)).
 
-   The bracketed terms are the unavoidable excursion while removing `a0`.
+   The bracketed terms are the unavoidable excursion while removing `a0`. They use the full `a0²/(2j)` even
+   when `a0` lies outside `[a_min, a_max]`: removing only the excess to the limit is not enough, because a
+   recovery may have to carry the acceleration through zero to bring the settled speed inside, so the full
+   formula is the valid envelope for every recovery.
 4. **Ends within limits**, at `T_r`.
 5. **Fastest:** `T_r` is the least duration of any motion satisfying 1–4.
 
@@ -139,17 +149,26 @@ follows from compactness, as for the other problems. Neither is in Lean yet.
 
 ### The whole motion
 
-The duration is `T = min (T_r + T*(x_r))`, over the end states `x_r` of the fastest recoveries, where `T*(x_r)` is the
-optimum from `x_r` to the target. After `T_r` every limit holds.
+Let `T_r` be the least duration satisfying conditions 1–4 (one scalar for all fastest recoveries). For each end state
+`x_r` of a fastest recovery, let `T*(x_r)` be the optimum from `x_r` to the target under the limits (undefined if no
+motion exists from `x_r`). The duration is `T = min (T_r + T*(x_r))` over those `x_r` for which `T*(x_r)` exists; if
+there is none, the result is `ErrorInvalidInput`. The calculation returns a fastest recovery of duration `T_r` on
+`[0, T_r]` followed by a time-optimal motion from a minimizing `x_r` on `[T_r, T]`. It reports `T_r` and `T`, so the
+caller knows until when the limits may be exceeded; it does not report `x_r`, and `T_r` need not be a phase boundary
+of the returned phase list. If several `x_r` attain the minimum, any of them may be returned (determinism guarantee 8
+fixes the choice of one binary); `T_r` and `T` are the same. Uniqueness of `x_r` is not needed by the definition; an
+explicit profile attaining `T_r` is proof obligation 2. After `T_r` every limit holds.
 
 This is **not** claimed to be the fastest way from `x0` to the target: a slower recovery could give a shorter total.
 The order of priorities is: get inside the limits as soon as possible, then be time-optimal.
 
-With `j_max = ∞` only the velocity can be outside: decelerate at the limit toward the range until it is reached, so
-`T_r = (v0 − v_max)/|a_min|` or `(v_min − v0)/a_max`. In velocity control only the acceleration can be outside:
-`T_r = (a0 − a_max)/j` or `(a_min − a0)/j`.
-
-The output must report `T_r`, so the caller knows until when the limits may be exceeded.
+In position control with `j_max = ∞` only the velocity state can be outside: decelerate at the limit toward the
+range until it is reached, so `T_r = (v0 − v_max)/|a_min|` when `v0 > v_max`, or `(v_min − v0)/a_max` when
+`v0 < v_min`. In velocity control with finite `j_max` only the acceleration state can be outside: `T_r =
+(a0 − a_max)/j` when `a0 > a_max`, or `(a_min − a0)/j` when `a0 < a_min`; velocity is unrestricted in velocity
+control. In velocity control with `j_max = ∞` nothing can be outside (`a0` is ignored and `af = 0` lies in the
+limits), so `T_r = 0`. In position control with finite `j_max` the general conditions above apply (both velocity
+and acceleration can be outside).
 
 **Range:** the current state is any finite binary64 state (no separate `1e6` cap on `|a0|` or `|v0|` in either
 control); limits are in `[1e-6, 1e9)` and the total trajectory duration must be at most `7e3 s`. Non-finite values,
@@ -159,9 +178,10 @@ state, `ErrorInvalidInput`. The old `1e4` displacement cap is removed, so a long
 `7e3 s` duration cap instead of the displacement range.
 
 With many axes each axis recovers on its own; axis `i` in a synchronized group has the feasible set
-`T_r,i + Feasibleᵢ(x_r,i)`, and the group duration is the least common element. In phase synchronization the fallback
-of many-axes-modes.md applies when any axis of the group needs a recovery. `independent_min_durations` includes the
-axis's own recovery, `T_r,i + T*(x_r,i)`; for a kept rest the library spec's rule applies.
+`T_r,i + Feasibleᵢ(x_r,i)` over its fastest-recovery end states (or the union over them), and the group duration is
+the least common element. In phase synchronization the fallback of many-axes-modes.md applies when any axis of the
+group needs a recovery. `independent_min_durations` includes the axis's own recovery,
+`min_x_r (T_r,i + T*(x_r,i))` over its fastest-recovery end states; for a kept rest the library spec's rule applies.
 
 ## 3. Minimum duration
 
@@ -188,23 +208,34 @@ So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t
 
 `t_min = 0` changes nothing. **Errors:** `t_min` negative, NaN or infinite: `ErrorInvalidInput`; `t_min > 7e3`:
 `ErrorTrajectoryDuration` (the same duration cap also rejects a valid call whose least feasible duration exceeds
-`7e3 s`).
+`7e3 s`). `t_min > 7e3` is a valid input for `validate_input`: it passes rule 1 (which does not check the cap)
+and returns success unless another rule fails.
 
-A slower motion still obeys every limit and reaches the target exactly at `T`. Which of the motions of duration `T`
-is returned is free, except that an axis at rest at its target (defined in many-axes-modes.md) stays there.
+Over the reals a slower motion still obeys every limit and reaches the exact target at `T`. A returned binary64
+trajectory meets the library spec's endpoint bounds `E_p, E_v` at its returned duration, which is within
+`ε T + η` of the real `T` (guarantees 3 and 4); "at `T`" here is the real optimum, not a promise below those bounds.
+Which of the motions of duration `T` is returned is free, except that an axis at rest at its target (defined in
+many-axes-modes.md) stays there.
 
 ## 4. Durations as multiples of the control cycle
 
-With `duration_discretization = Discrete`, the duration must be `T = k δ` for a whole number `k`, so that the target
-is reached exactly at a control cycle. It needs the cycle time `δ`.
+With `duration_discretization = Discrete`, the duration must be the real `T = k δ` for a whole number `k`, so that
+the real target time is a control cycle. It needs the cycle time `δ`; in the online loop that is the controller's
+constructed `δ`, and for standalone planning/validation it is the global input field (ignored in `Continuous`).
 
     k = min { k ∈ ℕ | k δ ∈ Feasible, k δ ≥ t_min }.
 
 Here `δ` is the exact value of the binary64 input (`0.001` is not exactly one thousandth), and `k δ` is the exact
-product. The output gives `k`. In the online loop the result is `Working` while the cycle count is below `k` and
-`Finished` from cycle `k` on; in this mode the count decides, not the sum of the rounded phases, which can differ from
-`k δ` by up to `ε T + η`. `sample` follows its ordinary rules (the phases up to their sum, then the held exact target
-of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the motion's change over that difference.
+product. The output gives `k`. In the online loop the result is `Working` while the loop's cycle count is below `k`
+and `Finished` from cycle `k` on; in this mode the count decides, not the sum of the rounded phases, which can differ
+from `k δ` by up to `ε T + η`. `sample` is **not** overridden by the count: it follows the library spec's ordinary
+rule using the returned trajectory's own phase sum `T = Σ d` (summed over the reals). Thus at a loop cycle with
+count `m`, `sample(trajectory, m δ)` is the motion at `m δ` when `m δ < T`, and the held exact-target continuation
+with `s = m δ − T` when `m δ ≥ T` (and at `t = 0` the library spec's `sample(0)` rule still returns the current
+state as given). For a given returned trajectory that outcome is fixed; it is within `E_p, E_v` of the exact target
+at `m δ` plus the motion's change over `|m δ − T| ≤ ε T + η`, and guarantee 6 of the library spec holds as usual.
+In particular at the target cycle `m = k` (when `k > 0`), `sample` is the held target if the rounded phase sum ends
+at or before `k δ`, and the motion if it ends after `k δ`; the result code is `Finished` either way by the count rule.
 
 - **Existence:** as for `t_min`: when all long enough durations are feasible some multiple is; if a bounded
   within-limit set has no multiple meeting the requirement, `ErrorInvalidInput` (section 2).
@@ -223,10 +254,11 @@ of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the
 For every successful calculation:
 
 1. **Limits:** within `[v_min, v_max]` and `[a_min, a_max]` at every instant of `[T_r, T]`, up to the solver's
-   tight relative allowance from its spec (around `10^-15 · limit`, not the old `10^-12`), plus the state
-   acceptance tolerance `τ` where an effective limit raises a bound; the jerk limit on all of `[0, T]`; bounds 2
-   and 3 of the recovery on `[0, T_r]`.
-2. **Recovery** is as fast as possible, within `ε T_r + η`.
+   tight relative allowance from its spec (around `10^-15 · limit`, not the old `10^-12`), extended only per side by
+   an effective limit raised within the state-acceptance tolerance `τ` (library spec), and at most relative `τ` plus
+   that allowance beyond the given bounds; the jerk limit on all of `[0, T]`; bounds 2 and 3 of the recovery on
+   `[0, T_r]`. A kept rest follows the library spec's rest exception.
+2. **Recovery** is as fast as possible, within `ε_r T_r + η_r`.
 3. **Target** reached at `T`, within the library spec's `E_p, E_v`.
 4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min` (except for a
    kept rest of an old trajectory whose `t_min` was not raised and discretization is unchanged, section 2).
@@ -236,12 +268,20 @@ For every successful calculation:
 6. **Compatibility:** with `v_min = −v_max`, `a_min = −a_max`, a state within limits, `t_min = 0` and continuous
    durations, the result is that of the earlier specs.
 
+`ε, η` are the library spec's proof-target constants (*Error-bound targets* there). `ε_r, η_r` in guarantee 2 are also
+proof targets fixed by the recovery proof, finite explicit scale-aware functions of the input, relative and
+ulp/underflow-floored, never a fixed absolute decimal below one ulp; until fixed, both bounds are proof obligations
+rather than numeric promises. Exact algebraic recovery boundary decisions are not required by the spec beyond the
+tolerant guarantees; until `ε_r, η_r` are fixed, a reference checker may use a numerically converged recovery
+optimum with explicitly stated tolerances.
+
 ## Proof obligations
 
 1. The one-axis theorems again with `(v_min, v_max, a_min, a_max)`: existence under the new directional conditions,
    optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking.
-2. Recovery: the construction satisfies 1–4; the least `T_r` is attained; an explicit profile of that duration, for
-   every case. After `T_r` the limits can be kept.
+2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
+   profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`
+   the limits can be kept.
 3. Minimum and discrete durations: existence, and the finite candidate sets (which needs *every boundary point is a
    candidate root*, many-axes-modes.md).
 4. The binaries: all of the above down to floating point, with exact decisions of `k` and of `t_min` feasibility.
@@ -283,8 +323,9 @@ For every successful calculation:
   bounds 2 and 3 or in the total time; those differences must be listed after running it.
 - **Joint optimality.** Whether the two-part motion can be beaten by a motion satisfying 1–3 throughout with a later
   entry is expected in some cases and not characterized.
-- **Uniqueness** of the state at the end of a fastest recovery is not proved. The definition of `T` takes a minimum
-  over them, so it does not depend on it, but an implementation must find the minimum.
+- **Uniqueness** of the state at the end of a fastest recovery is not proved and is not required: the definition of
+  `T` takes a minimum over them, so `T_r` and `T` do not depend on it; an implementation must find a minimizing end
+  state (determinism fixes its choice).
 - **Noise at a limit.** Past `τ`, a small excess is recovered. `T_r` itself can jump: once the settled speed is past a
   limit and no motion exists, it is at least `|a0|/j`. Near a jump of `T*` the following motion can also differ a lot
   from the one computed from inside. With `t_min`, every recalculation counts `t_min` from now again, so with a
