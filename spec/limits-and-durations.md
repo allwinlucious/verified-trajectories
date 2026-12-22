@@ -1,6 +1,6 @@
 # Spec: limits per direction, states outside the limits, minimum and discrete durations
 
-ROADMAP: Ruckig Community parity. It extends
+ROADMAP: limits per direction, states outside the limits, and duration settings. It extends
 [library-and-online-loop.md](library-and-online-loop.md) and [many-axes-modes.md](many-axes-modes.md): their types,
 errors and guarantees apply except where changed here.
 
@@ -10,7 +10,7 @@ errors and guarantees apply except where changed here.
 
 ## 1. Different limits in each direction
 
-Two optional inputs, as in Ruckig's public README: `v_min` and `a_min`, both negative. If absent,
+Two optional inputs, `v_min` and `a_min`, both negative. If absent,
 `v_min = −v_max` and `a_min = −a_max`. The limits become
 
     v_min ≤ v(t) ≤ v_max,    a_min ≤ a(t) ≤ a_max,    |a(t) − a(s)| ≤ j_max |t − s|.
@@ -139,7 +139,7 @@ axis's own recovery, `T_r,i + T*(x_r,i)`.
 
 ## 3. Minimum duration
 
-Optional input `t_min ≥ 0`, in seconds. Ruckig documents it as a minimum only. Here the answer is exact:
+Optional input `t_min ≥ 0`, in seconds. The answer is exact:
 
     T = min { t ∈ Feasible | t ≥ t_min },
 
@@ -230,9 +230,8 @@ For every successful calculation:
 
 ## Open questions
 
-- **Ruckig comparison of recovery.** Its README says only that limits are not guaranteed throughout when the current
-  state is outside them. What it does instead may differ in bounds 2 and 3 or in the total time; those differences
-  must be listed after running it.
+- **Recovery comparison.** The Ruckig comparison has not been run for recovery. Ruckig's recovery may differ in
+  bounds 2 and 3 or in the total time; those differences must be listed after running it.
 - **Joint optimality.** Whether the two-part motion can be beaten by a motion satisfying 1–3 throughout with a later
   entry is expected in some cases and not characterized.
 - **Uniqueness** of the state at the end of a fastest recovery is not proved. The definition of `T` takes a minimum
@@ -242,5 +241,4 @@ For every successful calculation:
   from the one computed from inside.
 - **Exact decisions** of `k` and of feasibility at `t_min` need comparisons with algebraic numbers; see
   many-axes-modes.md.
-- **Discrete with `None`:** each axis on a multiple of `δ` is our choice; Ruckig documents only that the
-  synchronization duration is a multiple of the cycle.
+- **Discrete with `None`:** each axis on a multiple of `δ` is our choice.

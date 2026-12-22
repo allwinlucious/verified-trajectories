@@ -11,8 +11,8 @@ all positive. The state is **within the limits** when
 - `|v0| ≤ v_max` and `|a0| ≤ a_max`, and
 - `a0² ≤ 2 j (v_max − |v0|)`.
 
-The last condition is Ruckig's: with less room than that, the acceleration can't be brought back to 0 before the
-velocity passes `v_max`, whatever the controller does.
+The last condition says the acceleration can be brought back to 0 before the velocity passes `v_max`: with less room
+than that, it can't, whatever the controller does.
 
 A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| ≤ a_max`, the jerk limit as
 `|a(s) − a(r)| ≤ j · |s − r|`, the velocity `v0 + ∫₀ᵗ a` within `±v_max` at every instant, and velocity 0 at `T`.

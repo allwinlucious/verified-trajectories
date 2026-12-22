@@ -11,15 +11,14 @@ apply to each axis here.
 ## Input
 
 `n ≥ 1` axes. Each axis `i` has the one-axis input (`p0, v0, a0, pf, vf, af, v_max, a_max, j_max`) and three
-settings. A setting given per axis overrides the global one.
+settings. A setting given per axis overrides the global one. Each synchronization mode is defined in its section
+below.
 
 | Setting | Values | Default |
 |---|---|---|
 | `control` | `position`, `velocity` | `position` |
 | `synchronization` | `Time`, `TimeIfNecessary`, `Phase`, `None` | `Time` |
 | `enabled` | yes, no | yes |
-
-The names and their meaning are those of Ruckig's public documentation.
 
 ## The output
 
@@ -105,9 +104,7 @@ phases, the mixture has at most 13, each with constant jerk in `[−j_max, j_max
 ## TimeIfNecessary
 
 An axis with `TimeIfNecessary` runs as `None` if `vf = 0` and `af = 0`, and as `Time` otherwise (the test is
-exact). An axis that ends at rest can wait there; one that ends moving cannot. Ruckig documents this mode as
-"synchronize only when necessary (e.g. for non-zero target velocity or acceleration)"; the exact rule above is our
-reading.
+exact). An axis that ends at rest can wait there; one that ends moving cannot.
 
 ## No synchronization
 
@@ -231,9 +228,7 @@ a group, and every float-level guarantee are unproved.
   The contract must allow the endpoint error this causes, and it is not yet derived.
 - **The candidate set without the directional conditions**, needed for states late in a trajectory.
 - **Exact collinearity** is fragile: a direction computed in floating point is rarely exactly collinear, so it falls
-  back to `Time`. Ruckig's tolerance, if any, is not documented in its README. A tolerance would need a new statement of
-  what "straight" means.
-- **Mixed modes:** whether Ruckig lets a longer `None` axis stretch the synchronized group, and whether it treats a
-  velocity-limit violation of a `None` axis as here, is unknown until compared.
-- **Zero limits.** Ruckig has a result code `ErrorZeroLimits`, so it accepts zero limits in some cases. Here they are
-  invalid on enabled axes.
+  back to `Time`. A tolerance would need a new statement of what "straight" means.
+- **Mixed modes:** whether a longer `None` axis stretches the synchronized group, and how a velocity-limit violation
+  of a `None` axis is treated, are open questions for the tests against Ruckig.
+- **Zero limits.** Zero limits are rejected with `ErrorInvalidInput` on enabled axes.
