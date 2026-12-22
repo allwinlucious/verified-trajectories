@@ -107,11 +107,11 @@ Samples are rounded, and guarantee 1 lets a motion pass a limit by a relative `�
 library from rejecting its own output.
 
 **The stored state.** If the controller recalculates and `p0, v0, a0` (those not ignored) equal the last returned
-sample exactly, the calculation starts from the **exact** state of the stored motion at the time `k δ` that was
-sampled, not from the rounded numbers (for a phase-synchronized group this is the stored scalar state together with
-the stored direction `u`, [many-axes-modes.md](many-axes-modes.md)). Otherwise, and in any calculation without a
-controller, it starts from the numbers as given. Call the result `x`, with settled speed
-`w = x.v + x.a |x.a| / (2 j_max)` (finite `j_max`).
+sample exactly, the calculation starts from the **exact** state at `k δ` that guarantee 6 defines: the motion before
+`T`, the held target continuation from `T` on. It does not start from the rounded numbers (for a phase-synchronized
+group before `T` this is the stored scalar state together with the stored direction `u`,
+[many-axes-modes.md](many-axes-modes.md)). Otherwise, and in any calculation without a controller, it starts from
+the numbers as given. Call the result `x`, with settled speed `w = x.v + x.a |x.a| / (2 j_max)` (finite `j_max`).
 
 **Effective limits.** A calculation uses `a_max' = max(a_max, |x.a|)` (finite `j_max`) and
 `v_max' = max(v_max, |x.v|, |w|)`, where `|x.v|` and `|w|` enter only if they are at most `(1 + τ) v_max`. If `|x.a| > (1 + τ) a_max`, or in position control
@@ -126,14 +126,20 @@ from one replan to the next.
 **The rest of the old trajectory.** A trajectory reaches its target only within `E_p, E_v`, so from a state late in it
 there may be no exact motion to that same target, or only a long detour. So when a recalculation starts from the stored
 state (`k δ` at most the old duration `T_old`), `control` and the target are unchanged, `j_max` is finite before and
-after or `+∞` before and after, and no limit is lower than before, the rest of the stored trajectory satisfies
-guarantees 1–3. The library returns it, with `T = T_old − k δ`, unless the solver finds a motion at least as short.
-Then guarantee 4 reads `T ≤ (1 + ε) T* + η` when `T*` exists. `t_min` is not applied again to this rest.
+after or `+∞` before and after, no limit is lower than before, and the timing settings have not become stricter
+(`t_min` has not been raised, and the discretization setting is unchanged: same mode, and same `δ` when `Discrete`),
+the rest of the stored trajectory satisfies guarantees 1–3. The library returns it, with `T = T_old − k δ`, unless
+the solver finds a motion at least as short. Then guarantee 4 reads `T ≤ (1 + ε) T* + η` when `T*` exists. `t_min` is
+not applied again to this rest. If `t_min` is raised or discretization changes, the rest is not kept: the calculation
+plans normally under the new settings and returns a motion meeting them or the error of limits-and-durations.md.
 
-In a synchronized group, the rests of one old trajectory count together as one common duration, the group's old
-remaining time `T_old − k δ`, each axis's rest ending within `ε T_old + η` of it; the separately rounded phase sums
-do not have to be bitwise equal. In `Discrete` ([limits-and-durations.md](limits-and-durations.md)), the rest's
-duration is `(K − k) δ` by cycle count, where `K` is the old cycle count.
+In a synchronized group, the rests of its axes count together as one common duration, the group's old remaining time
+`T_S,old − k δ` (the group's old synchronized duration minus `k δ`, not the whole trajectory's `T_old`, which a longer
+`None` axis can set), each group axis's rest ending within `ε T_S,old + η` of it; the separately rounded phase sums do
+not have to be bitwise equal. A `None` axis's rest is its own `T_old,i − k δ`, or `0` once that axis has ended. In
+`Discrete` ([limits-and-durations.md](limits-and-durations.md)), a rest lasts `(K − k) δ` by cycle count: a
+synchronized group's rest is `(K_S − k) δ` with the group's old cycle count `K_S`, a `None` axis's rest is
+`(K_i − k) δ` with its own state's old count `K_i`, and a rest is `0` once that axis has ended.
 
 ## Errors
 
@@ -151,7 +157,7 @@ controller's stored trajectory and cycle count are unchanged.
 | position control with `|vf| > v_max` | `ErrorInvalidInput` |
 | position control with `|x.v| > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
-| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a recovery unless the target fails its directional condition (then `ErrorInvalidInput`) |
+| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a recovery; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at construction) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
 | `T*` exists but exceeds `1e13` | `ErrorTrajectoryDuration` |
@@ -177,8 +183,10 @@ common ranges of the general solvers in the table above; the range of positions 
 
 `validate_input(input, check_current_state_within_limits = false, check_target_state_within_limits = true)` returns
 success, or `false` with a **reason**: the first rule broken, the field, and the axis. Rules are numbered and checked
-in order; within one rule the lowest axis is named. It never plans, never changes the controller, and reads the
-numbers as given (no stored state, no `τ`).
+in order. Within a rule, axes are checked lowest first, and on one axis fields are checked in the order
+`p0, v0, a0, pf, vf, af, v_max, a_max, j_max, v_min, a_min`, then the global fields `t_min`, `δ` after all axes;
+ignored fields are skipped. The named axis is the first breaking that rule (none for a global field). It never plans,
+never changes the controller, and reads the numbers as given (no stored state, no `τ`).
 
 | Rule | Checked | Condition |
 |---|---|---|
@@ -245,8 +253,8 @@ Over the reals unless stated. None of these is proved yet.
    motion, then the optimum from `x(t)` to the same target is `T* − t`. Proof sketch: obligation 1 gives `≤`; a
    faster motion from `x(t)`, joined after the first `t` seconds, would beat `T*`. (Joining keeps the jerk bound
    because both sides have the same acceleration at the junction.)
-3. **The loop without new input** returns the states of one motion at `δ, 2δ, …`, reports `Finished` at the first
-   `k δ ≥ T`, and never recalculates.
+3. **The loop without new input** returns the states of one trajectory (guarantee 6) at `δ, 2δ, …`, reports
+   `Finished` at the first `k δ ≥ T`, and never recalculates.
 4. **Extrema:** the candidates above contain a minimizer and a maximizer.
 5. **Tolerance:** under the effective limits, a solver adds no excess of its own beyond `(1 + τ)` times the **given**
    limits. The existing binaries promise `(1 + 1e-12)` times their **input** limit, which is not enough when the input
@@ -276,8 +284,10 @@ Each row is checked in exact arithmetic on the returned phases.
 | the same loop, current position perturbed by 1 ulp | a recalculation |
 | jerk-limited, on the ramp into a cruise at `v_max`, target moved farther | accepted; planned from the stored state |
 | late in a trajectory arriving at `vf = v_max` with `af > 0`, `a_max` doubled, target unchanged | success, `T` at most the old remaining time |
+| late in a trajectory, target unchanged, `t_min` raised or `Discrete` switched on mid-motion | rest not kept; new plan meets new timing or `ErrorInvalidInput` |
 | a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)), then a recovery |
 | `validate_input` with each pair of switches, one broken rule at a time | the reason names that rule, field and axis |
+| `validate_input` with two broken fields on one axis | names the earlier field in the declared field order |
 | `new_calculation` and `time` over a loop with one target change | true on the first and the changed cycle; `time = k δ` |
 | `independent_min_durations`, one axis | equals `T` when there is no `t_min`, discretization or kept rest; for a kept rest, the smaller of `Tᵢ*` (if it exists) and the rest time |
 | `get_first_time_at_position` at a tangency, a repeated position, `pf` itself at `T`, one never reached, after `time_after` | the first time, or nothing; `pf` with no earlier match returns `T` |

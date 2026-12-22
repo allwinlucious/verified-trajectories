@@ -29,7 +29,9 @@ An axis whose own motion ends at `Tᵢ < T` continues after `Tᵢ` from its **ex
 spec's sampling after `T`: in position control `(pfᵢ, vfᵢ, afᵢ)`, in velocity control `(p_endᵢ, vfᵢ, afᵢ)` with the
 exact end position, and constant acceleration `afᵢ` (`0` when `j_maxᵢ = +∞`). Thus an axis finished at rest at its
 target stays exactly there. The step at `Tᵢ` is at most `(E_p, E_v, 1e-8)` (`E_p = 0` in velocity control; the
-acceleration bound only for finite `j_maxᵢ`), the one exception to continuity.
+acceleration bound only for finite `j_maxᵢ`), the one exception to continuity. Axes in a synchronized group (`Time`,
+and `Phase` with it) share one end `T_S`: each axis's last phase lasts until `T_S` (`= T` when no longer axis sets
+`T`), not until a separately rounded phase sum, and its continuation, if `T_S < T`, starts at `T_S`.
 
 ## Disabled axes
 
@@ -37,9 +39,11 @@ A disabled axis is not planned. It moves at its current acceleration for all `t 
 
     a(t) = a0,   v(t) = v0 + a0 t,   p(t) = p0 + v0 t + a0 t²/2.
 
-Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite with `|p0| ≤ 1e9` and
-`|v0|, |a0| ≤ 1e6`, else `ErrorInvalidInput`. No limit is promised for it:
-with `a0 ≠ 0` its velocity grows without bound. Its `a0` is used whatever its `j_max`, which is not read. Its
+Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite with `|v0|, |a0| ≤ 1e6` (the
+current-state range of an enabled axis in either control), and in position control `|p0| ≤ 1e9` (in velocity control
+`p0` has no range bound, as there), else `ErrorInvalidInput`. So disabling an axis whose fed-back state has reached
+`|v| > 1e6` is an error, while a velocity-controlled disabled axis may run `p` without bound. No limit is promised for
+it: with `a0 ≠ 0` its velocity grows without bound. Its `a0` is used whatever its `j_max`, which is not read. Its
 ignored fields are not compared by the loop either. A disabled axis never changes another axis's motion.
 
 ## Time synchronization
@@ -50,8 +54,8 @@ that axis exists (position or velocity control, with its own limits). The common
     T_S = min ⋂_{i ∈ S} Feasibleᵢ,
 
 and every axis in `S` performs some motion of duration exactly `T_S`. Which motion is free: any that satisfies the
-guarantees, except that an axis at rest at its target (`D = v0 = vf = af = 0`, and `a0 = 0` when `j_max` is finite)
-stays there.
+guarantees, except that an axis at rest at its target (`v0 = vf = af = 0`, `a0 = 0` when `j_max` is finite, and in
+position control `D = 0`) stays there.
 
 `T_S` can exceed the largest of the axes' own optima, because a duration can be **blocked** for one axis:
 
@@ -75,13 +79,17 @@ This argument is not yet in Lean. In acceleration-limited position control it fo
 `PositionState1D.exists_motion_iff`.
 
 If a directional condition fails for an axis, its set can be empty, or bounded. Then an empty intersection is
-possible, and the result is `ErrorInvalidInput`. Where the failing condition is that of the current state,
-[limits-and-durations.md](limits-and-durations.md) replaces the error by a recovery.
+possible, and the result is `ErrorInvalidInput`. An axis that has no within-limit motion at any duration recovers
+instead ([limits-and-durations.md](limits-and-durations.md)). An axis that has one never does, so an empty intersection
+stays `ErrorInvalidInput`.
 
-An axis replanned from the stored state with its target unchanged also has the rest of its old trajectory (library
-spec). The rests of the axes of one old group count together as one common duration, the group's old remaining time,
-each ending within `ε T_old + η` of it; in `Discrete` a rest lasts `(K − k) δ` by cycle count. A rest cannot be
-stretched; it is usable when the common duration is that group rest duration.
+An axis replanned from the stored state with its target unchanged also has the rest of its old trajectory under the
+library spec's rest conditions (control, target, limits, and timing not stricter). The rests of the axes of one old
+synchronized group count together as one common duration, the group's old
+remaining time `T_S,old − k δ`, each ending within `ε T_S,old + η` of it; in `Discrete` the group's rest lasts
+`(K_S − k) δ` by the group's own cycle count `K_S`. A `None` axis's rest is its own `T_old,i − k δ`, or `0` once that
+axis has ended, with its own discrete count. A rest cannot be stretched; it is usable when the common duration is that
+group rest duration.
 
 ### Where the common duration is (to be proved)
 
@@ -120,14 +128,15 @@ acceleration until `T`. An axis with `vfᵢ ≠ 0` passes its target and keeps m
 
 ## Axes that end before `T`
 
-A `None` axis can be longer than the synchronized group, so `Time` and `Phase` axes can end before `T` too. In
-position control an axis with `af ≠ 0` then keeps accelerating from its exact target state. Limits must hold on all of
-`[0, T]`, so for **every** enabled position-control axis, of any mode, whose **exact planned motion** ends strictly
-before `T`: if its velocity at `T` under that exact-target continuation (`vf`, or `vf + af (T − Tᵢ)` when `af ≠ 0`) is
-outside `[v_minᵢ, v_maxᵢ]` with the `(1 + τ)` tolerance (per-direction limits of limits-and-durations.md;
-`[−v_maxᵢ, v_maxᵢ]` when symmetric), the result is `ErrorSynchronizationCalculation`. The test is exact. With
-`af = 0` it never fails. Axes sharing `T_S` end together; a gap between their rounded phase sums is not an earlier
-end.
+A `None` axis can be longer than the synchronized group, so `Time` and `Phase` axes can end before `T` too. Group
+axes share one end `T_S`: an axis's last phase lasts until `T_S` (its duration is `T_S` minus the earlier phases),
+and its continuation starts at `T_S`, not at a separately rounded phase sum. In position control an axis with `af ≠ 0`
+then keeps accelerating from its exact target state. Limits must hold on all of `[0, T]`, so for **every** enabled
+position-control axis, of any mode, whose **exact planned motion** ends strictly before `T` (a `None` axis at `Tᵢ*`,
+or a group axis when `T_S < T`): if its velocity at `T` under that exact-target continuation (`vf`, or
+`vf + af (T − Tᵢ)` when `af ≠ 0`, with `Tᵢ = T_S` for a group axis) is outside `[v_minᵢ, v_maxᵢ]` with the
+`(1 + τ)` tolerance (per-direction limits of limits-and-durations.md; `[−v_maxᵢ, v_maxᵢ]` when symmetric), the result
+is `ErrorSynchronizationCalculation`. The test is exact. With `af = 0` it never fails.
 
 ## Phase synchronization
 
@@ -186,7 +195,7 @@ feasible set. A phase group with mixed interfaces is not collinear.
 |---|---|
 | `n = 0`, or arrays of different lengths | `ErrorInvalidInput` |
 | any enabled axis invalid by the library spec's table (not a current state that recovers under limits-and-durations.md) | `ErrorInvalidInput` for the whole call, naming the lowest such axis |
-| a disabled axis with non-finite `p0, v0, a0`, or outside `|p0| ≤ 1e9`, `|v0|, |a0| ≤ 1e6` | `ErrorInvalidInput` |
+| a disabled axis with non-finite `p0, v0, a0`, `|v0|, |a0| > 1e6`, or in position control `|p0| > 1e9` | `ErrorInvalidInput` |
 | the synchronized axes have no common duration meeting the call's requirements within the limits (and no recovery applies) | `ErrorInvalidInput` |
 | an axis that ends before `T` would leave its velocity limit (above) | `ErrorSynchronizationCalculation` |
 | `T > 1e13` | `ErrorTrajectoryDuration` |
@@ -232,12 +241,14 @@ a group, and every float-level guarantee are unproved.
 | collinear scalar set nonempty but bounded, sharing no duration with a `Time` axis, `t_min` or `Discrete` | fallback to `Time`, reported |
 | `Phase` retargeted along the same line from the stored state (`j_max = ∞`, `D = (1, 3)` then `(2, 6)` at `0.5 s`) | stays `Phase`; exact scalar state and stored `u` used |
 | `Time` group replanned from the stored state with nothing new and old rest durations differing in their last bits (`0.30000000000000004` and `0.3`) | rests count as one common duration; no recovery |
-| `Time` group arriving at `vf = v_max = 1`, `af = a_max = 100`, `j_max = 1e4`, `T ≈ 100` | no `ErrorSynchronizationCalculation` from a rounding gap between shared ends |
+| `Time` group arriving at `vf = v_max = 1`, `af = a_max = 100`, `j_max = 1e4`, `T ≈ 100` | all group axes end at shared `T_S`; limits hold on `[0, T]`; no `ErrorSynchronizationCalculation` from rounding |
+| `Time` group of `T_S = 12 s` with a `None` axis of `20 s`, replanned from the stored state at `1 s` with nothing new | group rest `11 s`, not `19 s`; `None` rest `19 s` |
 | a `Time` axis, `D = 0.5` from rest, `vf = 0`, `af = 1`, and a `None` axis `D = 10` rest to rest, all limits `1` | `ErrorSynchronizationCalculation` |
 | `TimeIfNecessary` with one axis at rest target and one moving target | the first at `T₁*`, the second in the group |
 | `None` with `vf ≠ 0` on the faster axis | it passes its target, limits hold to `T` |
 | `None`, position, `vf = 0`, `af = 1`, `v_max = 1`, and another axis more than 1 s longer | `ErrorSynchronizationCalculation` |
 | one axis disabled with `a0 ≠ 0` and nonsense limits and target | no error; constant acceleration |
+| disabled axis in velocity control with large `p0`; disabled axis with `|v0| > 1e6` | accepted; `ErrorInvalidInput` |
 | all axes disabled | `T = 0` |
 | one axis, any mode | the one-axis answer |
 | axes permuted | same `T`, motions permuted |
