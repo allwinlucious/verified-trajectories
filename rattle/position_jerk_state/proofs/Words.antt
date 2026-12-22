@@ -1,0 +1,231 @@
+-- The binary64 words the solver bisects over: their spacing, their order, and
+-- that they are multiples of the smallest one.
+from Rattle.position_jerk_state.specs use F, magnitude, top, value
+from Rattle.position_jerk_state.crate.proofs.Rad use rat_neg_q
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, total
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl, subst
+from std.Bool use false≢true
+from Prim.Native.Nat use ℕ, zero, suc, ◌^◌
+use reals.Rational.Rat as R
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌
+from RattleGenerated.Prelude use cond, ltb, true, false, Bool, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, leb
+from native.Bool use ltb-eq-true_iff, leb-eq-true_iff, leb-eq-false_iff
+from native.Nat use pow-add
+from native.Rat use leb→≤
+from RattleFloats.Proofs.Fractions use //_mono, //_same, zero-//, nat-mul-//, add-//
+from RattleFloats.Support.Numbers use pow_pos
+
+abbrev pub unit : ℝ
+unit = rat (1 // (2 ^ 52))
+
+abbrev pub tiny : ℝ
+tiny = rat (1 // (2 ^ 1074))
+
+abbrev shift : ℕ → ℕ
+shift n = n / (2 ^ 52) ∸ 1
+
+abbrev mant : ℕ → ℕ
+mant n = n ∸ shift n ⊗ (2 ^ 52)
+
+bits : (n : ℕ) → n ≦ top → value n ≡ mant n // (2 ^ (1074 ∸ shift n))
+bits n h =
+    let e : shift n ∸ 1074 ≡ 0 = omega in
+    rw ((ltb-eq-true_iff n (2 ^ 63)).1 omega, e) (ap (λ i. i // (2 ^ (1074 ∸ shift n))) omega)
+
+pub cases : (a b : ℕ) → (a ≦ b) ⊎ (b ≪ a)
+cases a b = decide (leb a b) refl
+  where
+    decide : (x : Bool) → leb a b ≡ x → (a ≦ b) ⊎ (b ≪ a)
+    decide true h = inl ((leb-eq-true_iff a b).0 h)
+    decide false h = inr ((leb-eq-false_iff a b).0 h)
+
+-- At a binade boundary the significand halves as the exponent increases.
+next : (n : ℕ) → n ≪ top → value (n ⊕ 1) ≡ (mant n ⊕ 1) // (2 ^ (1074 ∸ shift n))
+next n h =
+    let m = n ⊕ 1 in
+    bits m omega ∙ elim (cases (shift m) (shift n)) [
+      | inl same ↦
+        let e : shift m ≡ shift n = omega in
+        let f : mant m ≡ mant n ⊕ 1 = omega in
+        rw (f, e) refl
+      | inr higher ↦
+        let k = 1074 ∸ shift m in
+        let e : 1074 ∸ shift n ≡ k ⊕ 1 = omega in
+        let f : mant m ≡ 2 ^ 52 = omega in
+        let g : mant n ⊕ 1 ≡ 2 ^ 53 = omega in
+        rw (e, f, g, pow-add 2 k 1)
+          (//_same _ _ _ _ (pow_pos k) (omega only (pow_pos k)) omega)
+    ]
+
+pub nonneg_frac : (m d : ℕ) → 𝟘 ≤ rat {R = ℝ} (m // d)
+nonneg_frac m d =
+    lin (rat_mono _ _ (//_mono 0 m d omega) & of_≡ (ap rat (zero-// d))) (reify atom) unfold follows in tt
+
+-- The next word is at most one unit in the last place above; above the
+-- subnormals that is a relative step.
+pub spacing : (n : ℕ) → n ≪ top
+    → (𝟘 ≤ F n) × (F n ≤ F (n ⊕ 1)) × (F (n ⊕ 1) ≤ F n + unit * F n + tiny)
+      × (rat (1 // (2 ^ 1000)) ≤ F (n ⊕ 1) → F (n ⊕ 1) ≤ F n + unit * F n)
+spacing n h =
+    let m = mant n in
+    let k = 1074 ∸ shift n in
+    let d = 2 ^ k in
+    let nn = nonneg_frac m d in
+    let step : F (n ⊕ 1) ≡ F n + rat (1 // d) =
+      ap rat (next n h ∙ add-// m 1 d ∙ ap (λ z. R.◌+◌ z (1 // d)) (sym (bits n omega)))
+        ∙ rat-add (value n) (1 // d) in
+    let one : 𝟘 ≤ rat {R = ℝ} (1 // d) = nonneg_frac 1 d in
+    let same : F n ≡ rat (m // d) = ap rat (bits n omega) in
+    let low : 𝟘 ≤ F n = lin (nn & of_≡ same) (reify atom) unfold follows in tt in
+    let up : F n ≤ F (n ⊕ 1) = lin (one & of_≡ step) (reify atom) unfold follows in tt in
+    elim (cases (shift n) 0) [
+      | inl sub ↦
+        let e : k ≡ 1074 = omega in
+        let u : rat {R = ℝ} (1 // d) ≡ tiny = ap (λ i. rat (1 // (2 ^ i))) e in
+        let wide : F (n ⊕ 1) ≤ F n + unit * F n + tiny =
+          lin (low & of_≡ step & of_≡ u) (reify atom) unfold follows in tt in
+        -- a subnormal successor is below the threshold
+        let small : F (n ⊕ 1) ≤ rat (1 // (2 ^ 1001)) =
+          let value_is : value (n ⊕ 1) ≡ (mant n ⊕ 1) // (2 ^ 1074) =
+            next n h ∙ ap (λ i. (mant n ⊕ 1) // (2 ^ i)) e in
+          let le : mant n ⊕ 1 ≦ 2 ^ 53 = omega in
+          lin (rat_mono _ _ (//_mono (mant n ⊕ 1) (2 ^ 53) (2 ^ 1074) le) & of_≡ (ap rat value_is))
+            (reify atom) unfold follows in tt in
+        (low, up, wide, λ big. lin (big & small) (reify atom) unfold follows in tt)
+      | inr normal ↦
+        let rel : rat {R = ℝ} (1 // d) ≤ unit * rat (m // d) =
+          lin (rat_mono _ _ (//_mono (2 ^ 52) m d omega)
+            & of_≡ (ap rat (nat-mul-// (2 ^ 52) 1 d))
+            & of_≡ (rat-mul (R.nat (2 ^ 52)) (1 // d))) (reify atom) unfold follows in tt in
+        let tight : F (n ⊕ 1) ≤ F n + unit * F n =
+          lin (rel & of_≡ step & of_≡ (ap (λ z. unit * z) same)) (reify atom) unfold follows in tt in
+        let t0 : 𝟘 ≤ tiny = nonneg_frac 1 (2 ^ 1074) in
+        (low, up, lin (tight & t0) (reify atom) unfold follows in tt, λ _. tight)
+    ]
+
+pub mono : (i k : ℕ) → i ⊕ k ≦ top → F i ≤ F (i ⊕ k)
+mono i zero h =
+    let e : i ⊕ 0 ≡ i = omega in
+    subst (λ z. F i ≤ F z) (sym e) (lin (tt) (reify atom) unfold follows in tt)
+mono i (suc k) h =
+    let e : (i ⊕ k) ⊕ 1 ≡ i ⊕ suc k = omega in
+    let before = mono i k omega in
+    let step = subst (λ z. F (i ⊕ k) ≤ F z) e (spacing (i ⊕ k) omega).1 in
+    lin (before & step) (reify atom) unfold follows in tt
+
+pub le_mono : (i n : ℕ) → i ≦ n → n ≦ top → F i ≤ F n
+le_mono i n h t =
+    let e : i ⊕ (n ∸ i) ≡ n = omega in
+    subst (λ z. F i ≤ F z) e (mono i (n ∸ i) omega)
+
+pub zero_word : F 0 ≡ 𝟘
+zero_word =
+    let e : value 0 ≡ 0 // (2 ^ 1074) = bits 0 omega in
+    ap rat e ∙ ap rat (zero-// (2 ^ 1074))
+
+pub word_nonneg : (n : ℕ) → n ≦ top → 𝟘 ≤ F n
+word_nonneg n h = lin (le_mono 0 n omega h & of_≡ zero_word) (reify atom) unfold follows in tt
+
+pub top_word : rat (17000000000000 // 1) ≤ F top
+unfolding R.leb ◌//◌
+top_word =
+    let le : R.◌≤◌ (17000000000000 // 1) (value top) = leb→≤ _ _ tt in
+    rat_mono _ _ le
+
+regroup : (m x y z w : ℕ) → x ⊗ y ≡ z ⊗ w → (m ⊗ x) ⊗ y ≡ (m ⊗ z) ⊗ w
+regroup m x y z w p = grind (p)
+
+-- Every word is a whole number of smallest steps.
+units : (n : ℕ) → (k : ℕ) × (magnitude n ≡ k // (2 ^ 1074))
+units n =
+    let s = shift n in
+    let a = s ∸ 1074 in
+    let b = 1074 ∸ s in
+    let e : a ⊕ 1074 ≡ s ⊕ b = omega in
+    let p : 2 ^ a ⊗ 2 ^ 1074 ≡ 2 ^ s ⊗ 2 ^ b = sym (pow-add 2 a 1074) ∙ ap (λ z. 2 ^ z) e ∙ pow-add 2 s b in
+    (mant n ⊗ 2 ^ s,
+     //_same (mant n ⊗ 2 ^ a) (2 ^ b) (mant n ⊗ 2 ^ s) (2 ^ 1074) (pow_pos b) (pow_pos 1074) (regroup (mant n) (2 ^ a) (2 ^ 1074) (2 ^ s) (2 ^ b) p))
+
+abbrev pub steps : ℕ → ℝ
+steps k = rat (k // (2 ^ 1074))
+
+-- A whole number of smallest steps, either sign.
+abbrev pub Lattice : ℝ → Type 1
+Lattice x = (k : ℕ) × ((x ≡ steps k) ⊎ (x ≡ neg (steps k)))
+
+pub lattice : (w : ℕ) → Lattice (F w)
+lattice w = decide (ltb w (2 ^ 63)) refl
+  where
+    decide : (b : Bool) → ltb w (2 ^ 63) ≡ b → (k : ℕ) × ((F w ≡ steps k) ⊎ (F w ≡ neg (steps k)))
+    decide true h =
+      let u = units w in
+      let e : value w ≡ magnitude w = ap (λ c. cond c (magnitude w) (R.neg (magnitude (w ∸ 2 ^ 63)))) h in
+      (u.0, inl (ap rat (e ∙ u.1)))
+    decide false h =
+      let u = units (w ∸ 2 ^ 63) in
+      let e : value w ≡ R.neg (magnitude (w ∸ 2 ^ 63)) =
+        ap (λ c. cond c (magnitude w) (R.neg (magnitude (w ∸ 2 ^ 63)))) h in
+      (u.0, inr (ap rat (e ∙ ap R.neg u.1) ∙ sym (rat_neg_q _)))
+
+pub lattice_neg : (x : ℝ) → Lattice x → Lattice (neg x)
+lattice_neg x u = elim u.1 [
+  | inl h ↦ (u.0, inr (ap neg h))
+  | inr h ↦
+    let back : neg x ≡ steps u.0 = to_≡ (lin (of_≡ h) (reify atom) unfold follows in tt) in
+    (u.0, inl back)
+]
+
+step_up : (i k : ℕ) → i ⊕ 1 ≦ k → steps i + tiny ≤ steps k
+step_up i k h =
+    let d = 2 ^ 1074 in
+    lin (rat_mono _ _ (//_mono (i ⊕ 1) k d h)
+      & of_≡ (ap rat (add-// i 1 d) ∙ rat-add (i // d) (1 // d))) (reify atom) unfold follows in tt
+
+steps_mono : (i k : ℕ) → i ≦ k → steps i ≤ steps k
+steps_mono i k h = rat_mono _ _ (//_mono i k (2 ^ 1074) h)
+
+steps_zero : steps 0 ≡ 𝟘
+steps_zero = ap rat (zero-// (2 ^ 1074))
+
+-- Two different ones differ by at least the smallest step.
+pub gap : (x y : ℝ) → Lattice x → Lattice y → ¬ (y ≤ x) → x + tiny ≤ y
+gap x y u v h =
+    let a = u.0 in
+    let b = v.0 in
+    let na : 𝟘 ≤ steps a = nonneg_frac a (2 ^ 1074) in
+    let nb : 𝟘 ≤ steps b = nonneg_frac b (2 ^ 1074) in
+    elim u.1 [
+      | inl xp ↦ elim v.1 [
+          | inl yp ↦ elim (cases b a) [
+              | inl le ↦ absurd (h (lin (steps_mono b a le & of_≡ xp & of_≡ yp) (reify atom) unfold follows in tt))
+              | inr lt ↦ lin (step_up a b omega & of_≡ xp & of_≡ yp) (reify atom) unfold follows in tt
+            ]
+          | inr ym ↦ absurd (h (lin (na & nb & of_≡ xp & of_≡ ym) (reify atom) unfold follows in tt))
+        ]
+      | inr xm ↦ elim v.1 [
+          | inl yp ↦ elim (cases (a ⊕ b) 0) [
+              | inl none ↦
+                let ea : a ≡ 0 = omega in
+                let eb : b ≡ 0 = omega in
+                let za : steps a ≡ 𝟘 = ap steps ea ∙ steps_zero in
+                let zb : steps b ≡ 𝟘 = ap steps eb ∙ steps_zero in
+                absurd (h (lin (of_≡ za & of_≡ zb & of_≡ xm & of_≡ yp) (reify atom) unfold follows in tt))
+              | inr some ↦
+                let d = 2 ^ 1074 in
+                let sum : steps (a ⊕ b) ≡ steps a + steps b =
+                  ap rat (add-// a b d) ∙ rat-add (a // d) (b // d) in
+                let one = steps_mono 1 (a ⊕ b) omega in
+                lin (one & of_≡ sum & of_≡ xm & of_≡ yp) (reify atom) unfold follows in tt
+            ]
+          | inr ym ↦ elim (cases a b) [
+              | inl le ↦ absurd (h (lin (steps_mono a b le & of_≡ xm & of_≡ ym) (reify atom) unfold follows in tt))
+              | inr lt ↦ lin (step_up b a omega & of_≡ xm & of_≡ ym) (reify atom) unfold follows in tt
+            ]
+        ]
+    ]

@@ -1,0 +1,49 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+mod motion;
+mod nat;
+mod check;
+
+fn main() {
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split(|c: char| c.is_whitespace()).filter(|field| !field.is_empty());
+        let Some(id) = fields.next() else { continue; };
+        if id.starts_with('#') { continue; }
+        assert!(fields.next().unwrap() == "pjstate");
+        let d = fields.next().unwrap().parse::<f64>().unwrap();
+        let v0 = fields.next().unwrap().parse::<f64>().unwrap();
+        let vf = fields.next().unwrap().parse::<f64>().unwrap();
+        let v = fields.next().unwrap().parse::<f64>().unwrap();
+        let a = fields.next().unwrap().parse::<f64>().unwrap();
+        let j = fields.next().unwrap().parse::<f64>().unwrap();
+        assert!(fields.next().is_none());
+        assert!(d.abs() <= 2000.0);
+        assert!(1e-6 <= v && v <= 1e6 && 1e-6 <= a && a <= 1e6 && 1e-6 <= j && j <= 1e6);
+        assert!(v0.abs() <= v && vf.abs() <= v);
+        let p = check::fastest(d.to_bits(), v0.to_bits(), vf.to_bits(), v.to_bits(), a.to_bits(), j.to_bits());
+        let (r1, h1, c, r2, h2) = (f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2),
+                                  f64::from_bits(p.3), f64::from_bits(p.4));
+        let k = if r1 == 0.0 && h1 == 0.0 && c == 0.0 && r2 == 0.0 && h2 == 0.0 {
+            0.0
+        } else if p.5 {
+            -j
+        } else {
+            j
+        };
+        let durations = [r1, h1, r1, c, r2, h2, r2];
+        let jerks = [k, 0.0, -k, 0.0, -k, 0.0, k];
+        let (mut pos, mut vel, mut acc) = (0.0f64, v0, 0.0f64);
+        for i in 0..7 {
+            let (dur, u) = (durations[i], jerks[i]);
+            let next_a = acc + u * dur;
+            let next_v = vel + (acc + next_a) * (dur * 0.5);
+            pos = pos + (vel + next_v) * (dur * 0.5);
+            vel = next_v;
+            acc = next_a;
+        }
+        println!("{} ok {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}",
+                 id, r1, h1, c, r2, h2, k, pos, vel, acc);
+    }
+}
