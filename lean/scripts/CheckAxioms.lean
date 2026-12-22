@@ -1,129 +1,332 @@
--- Prints the axioms each main theorem depends on. CI fails if any of them is `sorryAx`.
+-- Checks the axioms of every public theorem in the Trajectories modules.
+-- Fails if a listed theorem uses any axiom outside the standard three, or if a
+-- public theorem in the Trajectories modules is missing from the hand-written list.
 import Trajectories
+import Lean
 
-#print axioms Trajectories.Velocity1D.fastest_isLeast
-#print axioms Trajectories.Velocity1D.withDuration_within_iff
-#print axioms Trajectories.Velocity1D.withDuration_reaches
-#print axioms Trajectories.Position1D.fastest_isLeast
-#print axioms Trajectories.Position1D.exists_moves_iff
-#print axioms Trajectories.Sync.allMove_isLeast
-#print axioms Trajectories.Jerk1D.fastest_isLeast
-#print axioms Trajectories.Jerk1D.exists_changes_iff
-#print axioms Trajectories.Brake.exists_stop
-#print axioms Trajectories.Blend.lower_bound
-#print axioms Trajectories.Blend.turnRate_isLeast
-#print axioms Trajectories.Blend.radius_isLeast
-#print axioms Trajectories.PositionJerk1D.fastest_isLeast
-#print axioms Trajectories.Blend.turnRate_isLeast2
-#print axioms Trajectories.Blend.radius_isLeast2
-#print axioms Trajectories.Brake.Stops.allowed
-#print axioms Trajectories.Brake.optimal_stop
-#print axioms Trajectories.BrakeN.all_stop
-#print axioms Trajectories.Blend.turnRate_short_isLeast
-#print axioms Trajectories.BlendZone.calibration_inequality
-#print axioms Trajectories.BlendZone.calibration_hasDerivWithinAt
-#print axioms Trajectories.BlendZone.zone_lower_bound
-#print axioms Trajectories.BlendZone.zone_isLeast
-#print axioms Trajectories.BlendZone.zone_not_optimal
-#print axioms Trajectories.BlendZone.slowArc_mem
-#print axioms Trajectories.BlendZone.zone_lower_bound_tight
-#print axioms Trajectories.BlendZone.turnAccel_isLeast
-#print axioms Trajectories.BlendZone.turnAccel_isLeast2
-#print axioms Trajectories.BlendZone.turnAccel_projection_le
-#print axioms Trajectories.BlendAstra.angle_of_turn
-#print axioms Trajectories.BlendAstra.transverse_bound
-#print axioms Trajectories.BlendAstra.optimal_pulse
-#print axioms Trajectories.BlendAstra.sweep_safe
-#print axioms Trajectories.BlendAstra.sweep_disk
-#print axioms Trajectories.BlendAstra.sweep_rate
-#print axioms Trajectories.BlendAstra.disk_isLeast
-#print axioms Trajectories.BlendAstra.rate_isLeast
-#print axioms Trajectories.BlendAstra.equality_accel
-#print axioms Trajectories.BlendAstra.equality_forward
-#print axioms Trajectories.BlendAstra.first_entry
-#print axioms Trajectories.BlendAstra.disk_entry_bound
-#print axioms Trajectories.BlendAstra.tight_disk_slows
-#print axioms Trajectories.BlendAstra.forward_bound
-#print axioms Trajectories.BlendAstra.disk_time_bound
-#print axioms Trajectories.BlendAstra.stop_bound
-#print axioms Trajectories.BlendAstra.Heading.elapsed
-#print axioms Trajectories.BlendAstra.rate_time_bound
-#print axioms Trajectories.BlendAstra.rate_time_le
-#print axioms Trajectories.BlendAstra.Rate.cross
-#print axioms Trajectories.BlendAstra.rate_of_forward
-#print axioms Trajectories.BlendAstra.stop_acceleration
-#print axioms Trajectories.BlendAstra.stopped_strict
-#print axioms Trajectories.BlendAstra.dwell_bound
-#print axioms Trajectories.BlendAstra.rate_or_stop
-#print axioms Trajectories.BlendAstra.join_safe
-#print axioms Trajectories.BlendAstra.pulse_at
-#print axioms Trajectories.BlendAstra.disk_upper
-#print axioms Trajectories.BlendAstra.rate_upper
-#print axioms Trajectories.BlendAstra.turn_in_place
-#print axioms Trajectories.BlendAstra.stopped_upper
-#print axioms Trajectories.BlendAstra.rolling_beats_stops
-#print axioms Trajectories.BlendAstra.equality_legs
-#print axioms Trajectories.BlendAstra.disk_attains_iff
-#print axioms Trajectories.BlendAstra.rate_attains_iff
-#print axioms Trajectories.BlendAstra.rate_peak_isLeast
-#print axioms Trajectories.BlendAstra.rate_rolling_upper
-#print axioms Trajectories.BlendAstra.Poly.rolling_trip
-#print axioms Trajectories.BlendAstra.tight_example
-#print axioms Trajectories.BlendAstra.stop_example
-#print axioms Trajectories.BlendJerk.accMotion_of_heading
-#print axioms Trajectories.BlendJerk.corner_of_heading
-#print axioms Trajectories.BlendJerk.corner2_of_heading
-#print axioms Trajectories.BlendJerk.jerkRate_lower
-#print axioms Trajectories.BlendJerk.jerkRate_lower2
-#print axioms Trajectories.BlendJerk.jerkRate_bracket
-#print axioms Trajectories.BlendJerk.jerkZone_lower
-#print axioms Trajectories.BlendJerk.jerkZone_bracket
-#print axioms Trajectories.BlendJerk.jerkZone_upper
-#print axioms Trajectories.BlendJerk.jerkZone_bracket2
-#print axioms Trajectories.BlendJerk.jerk_gap_le
-#print axioms Trajectories.BlendJerk.jerk_gap_le_jerkRatio
-#print axioms Trajectories.BlendJerk.jerkRate_upper
-#print axioms Trajectories.BlendJerk.jerkRate_bracket2
-#print axioms Trajectories.VelocityState1D.exists_motion
-#print axioms Trajectories.VelocityState1D.fastest_isLeast
-#print axioms Trajectories.VelocityState1D.tStar_mirror
-#print axioms Trajectories.VelocityState1D.tStar_self_zero
-#print axioms Trajectories.VelocityState1D.tStar_zero_accel
-#print axioms Trajectories.VelocityState1D.tStar_brake_isLeast
-#print axioms Trajectories.PositionState1D.exists_motion
-#print axioms Trajectories.PositionState1D.fastest_isLeast
-#print axioms Trajectories.PositionState1D.exists_motion_iff_envelopes
-#print axioms Trajectories.PositionState1D.exists_motion_iff
-#print axioms Trajectories.PositionState1D.tStar_neg
-#print axioms Trajectories.PositionState1D.tStar_swap
-#print axioms Trajectories.PositionState1D.tStar_rest
-#print axioms Trajectories.PositionJerkState1D.exists_motion
-#print axioms Trajectories.PositionJerkState1D.fastest_isLeast
-#print axioms Trajectories.PositionJerkGeneral1D.exists_motion_iff
-#print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast
-#print axioms Trajectories.PositionJerkGeneral1D.fastest_isLeast_of_nonempty
-#print axioms Trajectories.PositionJerkGeneral1D.tStar_zero_accel
-#print axioms Trajectories.PositionJerkGeneral1D.no_hold
-#print axioms Trajectories.PositionJerkGeneral1D.one_hold
-#print axioms Trajectories.PositionJerkGeneral1D.two_holds
-#print axioms Trajectories.PositionJerkGeneral1D.cruise
-#print axioms Trajectories.PositionJerkGeneral1D.reflection
-#print axioms Trajectories.PositionJerkGeneral1D.Domain.upper
-#print axioms Trajectories.PositionJerkGeneral1D.Upper.greatest
-#print axioms Trajectories.PositionJerkGeneral1D.root_iff_upper
-#print axioms Trajectories.PositionJerkGeneral1D.tStar_least_root
-#print axioms Trajectories.PositionJerkGeneral1D.tStar_eq_tClosed
-#print axioms Trajectories.PositionJerkGeneral1D.closed_isLeast
-#print axioms Trajectories.PositionJerkGeneral1D.tClosed_zero_accel
-#print axioms Trajectories.PositionJerkGeneral1D.root_finite
-#print axioms Trajectories.PositionJerkGeneral1D.roots_finite
-#print axioms Trajectories.PositionJerkGeneral1D.tClosed_mem_roots
-#print axioms Trajectories.PositionJerkGeneral1D.roots_nonempty
-#print axioms Trajectories.PositionJerkGeneral1D.tClosed_eq_min'
-#print axioms Trajectories.SyncGeneral.feasible_closed
-#print axioms Trajectories.SyncGeneral.common_closed
-#print axioms Trajectories.SyncGeneral.sync_isLeast
-#print axioms Trajectories.SyncGeneral.sync_attained
-#print axioms Trajectories.SyncGeneral.max_tStar_le_tSync
-#print axioms Trajectories.SyncGeneral.sync_isLeast_of_rest
-#print axioms Trajectories.SyncGeneral.tSync_eq_max_of_rest
+open Lean Elab Command
+
+/-- The only axioms any theorem in this repository may depend on. -/
+def allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
+
+/-- Hand-written list of the public theorems in the `Trajectories` modules. -/
+def listedTheorems : List Name := [
+  `Trajectories.Velocity1D.fastest_isLeast,
+  `Trajectories.Velocity1D.withDuration_within_iff,
+  `Trajectories.Velocity1D.withDuration_reaches,
+  `Trajectories.Position1D.fastest_isLeast,
+  `Trajectories.Position1D.exists_moves_iff,
+  `Trajectories.Sync.allMove_isLeast,
+  `Trajectories.Jerk1D.fastest_isLeast,
+  `Trajectories.Jerk1D.exists_changes_iff,
+  `Trajectories.Brake.exists_stop,
+  `Trajectories.Blend.lower_bound,
+  `Trajectories.Blend.turnRate_isLeast,
+  `Trajectories.Blend.radius_isLeast,
+  `Trajectories.PositionJerk1D.fastest_isLeast,
+  `Trajectories.Blend.turnRate_isLeast2,
+  `Trajectories.Blend.radius_isLeast2,
+  `Trajectories.Brake.Stops.allowed,
+  `Trajectories.Brake.optimal_stop,
+  `Trajectories.BrakeN.all_stop,
+  `Trajectories.Blend.turnRate_short_isLeast,
+  `Trajectories.BlendZone.calibration_inequality,
+  `Trajectories.BlendZone.calibration_hasDerivWithinAt,
+  `Trajectories.BlendZone.zone_lower_bound,
+  `Trajectories.BlendZone.zone_isLeast,
+  `Trajectories.BlendZone.zone_not_optimal,
+  `Trajectories.BlendZone.slowArc_mem,
+  `Trajectories.BlendZone.zone_lower_bound_tight,
+  `Trajectories.BlendZone.turnAccel_isLeast,
+  `Trajectories.BlendZone.turnAccel_isLeast2,
+  `Trajectories.BlendZone.turnAccel_projection_le,
+  `Trajectories.BlendAstra.angle_of_turn,
+  `Trajectories.BlendAstra.transverse_bound,
+  `Trajectories.BlendAstra.optimal_pulse,
+  `Trajectories.BlendAstra.sweep_safe,
+  `Trajectories.BlendAstra.sweep_disk,
+  `Trajectories.BlendAstra.sweep_rate,
+  `Trajectories.BlendAstra.disk_isLeast,
+  `Trajectories.BlendAstra.rate_isLeast,
+  `Trajectories.BlendAstra.equality_accel,
+  `Trajectories.BlendAstra.equality_forward,
+  `Trajectories.BlendAstra.first_entry,
+  `Trajectories.BlendAstra.disk_entry_bound,
+  `Trajectories.BlendAstra.tight_disk_slows,
+  `Trajectories.BlendAstra.forward_bound,
+  `Trajectories.BlendAstra.disk_time_bound,
+  `Trajectories.BlendAstra.stop_bound,
+  `Trajectories.BlendAstra.Heading.elapsed,
+  `Trajectories.BlendAstra.rate_time_bound,
+  `Trajectories.BlendAstra.rate_time_le,
+  `Trajectories.BlendAstra.Rate.cross,
+  `Trajectories.BlendAstra.rate_of_forward,
+  `Trajectories.BlendAstra.stop_acceleration,
+  `Trajectories.BlendAstra.stopped_strict,
+  `Trajectories.BlendAstra.dwell_bound,
+  `Trajectories.BlendAstra.rate_or_stop,
+  `Trajectories.BlendAstra.join_safe,
+  `Trajectories.BlendAstra.pulse_at,
+  `Trajectories.BlendAstra.disk_upper,
+  `Trajectories.BlendAstra.rate_upper,
+  `Trajectories.BlendAstra.turn_in_place,
+  `Trajectories.BlendAstra.stopped_upper,
+  `Trajectories.BlendAstra.rolling_beats_stops,
+  `Trajectories.BlendAstra.equality_legs,
+  `Trajectories.BlendAstra.disk_attains_iff,
+  `Trajectories.BlendAstra.rate_attains_iff,
+  `Trajectories.BlendAstra.rate_peak_isLeast,
+  `Trajectories.BlendAstra.rate_rolling_upper,
+  `Trajectories.BlendAstra.Poly.rolling_trip,
+  `Trajectories.BlendAstra.tight_example,
+  `Trajectories.BlendAstra.stop_example,
+  `Trajectories.BlendJerk.accMotion_of_heading,
+  `Trajectories.BlendJerk.corner_of_heading,
+  `Trajectories.BlendJerk.corner2_of_heading,
+  `Trajectories.BlendJerk.jerkRate_lower,
+  `Trajectories.BlendJerk.jerkRate_lower2,
+  `Trajectories.BlendJerk.jerkRate_bracket,
+  `Trajectories.BlendJerk.jerkZone_lower,
+  `Trajectories.BlendJerk.jerkZone_bracket,
+  `Trajectories.BlendJerk.jerkZone_upper,
+  `Trajectories.BlendJerk.jerkZone_bracket2,
+  `Trajectories.BlendJerk.jerk_gap_le,
+  `Trajectories.BlendJerk.jerk_gap_le_jerkRatio,
+  `Trajectories.BlendJerk.jerkRate_upper,
+  `Trajectories.BlendJerk.jerkRate_bracket2,
+  `Trajectories.VelocityState1D.exists_motion,
+  `Trajectories.VelocityState1D.fastest_isLeast,
+  `Trajectories.VelocityState1D.tStar_mirror,
+  `Trajectories.VelocityState1D.tStar_self_zero,
+  `Trajectories.VelocityState1D.tStar_zero_accel,
+  `Trajectories.VelocityState1D.tStar_brake_isLeast,
+  `Trajectories.PositionState1D.exists_motion,
+  `Trajectories.PositionState1D.fastest_isLeast,
+  `Trajectories.PositionState1D.exists_motion_iff_envelopes,
+  `Trajectories.PositionState1D.exists_motion_iff,
+  `Trajectories.PositionState1D.tStar_neg,
+  `Trajectories.PositionState1D.tStar_swap,
+  `Trajectories.PositionState1D.tStar_rest,
+  `Trajectories.PositionJerkState1D.exists_motion,
+  `Trajectories.PositionJerkState1D.fastest_isLeast,
+  `Trajectories.PositionJerkGeneral1D.exists_motion_iff,
+  `Trajectories.PositionJerkGeneral1D.fastest_isLeast,
+  `Trajectories.PositionJerkGeneral1D.fastest_isLeast_of_nonempty,
+  `Trajectories.PositionJerkGeneral1D.tStar_zero_accel,
+  `Trajectories.PositionJerkGeneral1D.no_hold,
+  `Trajectories.PositionJerkGeneral1D.one_hold,
+  `Trajectories.PositionJerkGeneral1D.two_holds,
+  `Trajectories.PositionJerkGeneral1D.cruise,
+  `Trajectories.PositionJerkGeneral1D.reflection,
+  `Trajectories.PositionJerkGeneral1D.Domain.upper,
+  `Trajectories.PositionJerkGeneral1D.Upper.greatest,
+  `Trajectories.PositionJerkGeneral1D.root_iff_upper,
+  `Trajectories.PositionJerkGeneral1D.tStar_least_root,
+  `Trajectories.PositionJerkGeneral1D.tStar_eq_tClosed,
+  `Trajectories.PositionJerkGeneral1D.closed_isLeast,
+  `Trajectories.PositionJerkGeneral1D.tClosed_zero_accel,
+  `Trajectories.PositionJerkGeneral1D.root_finite,
+  `Trajectories.PositionJerkGeneral1D.roots_finite,
+  `Trajectories.PositionJerkGeneral1D.tClosed_mem_roots,
+  `Trajectories.PositionJerkGeneral1D.roots_nonempty,
+  `Trajectories.PositionJerkGeneral1D.tClosed_eq_min',
+  `Trajectories.SyncGeneral.feasible_closed,
+  `Trajectories.SyncGeneral.common_closed,
+  `Trajectories.SyncGeneral.sync_isLeast,
+  `Trajectories.SyncGeneral.sync_attained,
+  `Trajectories.SyncGeneral.max_tStar_le_tSync,
+  `Trajectories.SyncGeneral.sync_isLeast_of_rest,
+  `Trajectories.SyncGeneral.tSync_eq_max_of_rest,
+  `Trajectories.BlendAstra.turn_of_angle,
+  `Trajectories.BlendAstra.component,
+  `Trajectories.BlendAstra.prim_zero,
+  `Trajectories.BlendAstra.prim_step,
+  `Trajectories.BlendAstra.prim_cont,
+  `Trajectories.BlendAstra.Pulse.area,
+  `Trajectories.BlendAstra.Pulse.reflect,
+  `Trajectories.BlendAstra.Pulse.moment,
+  `Trajectories.BlendAstra.Pulse.positive,
+  `Trajectories.BlendAstra.Pulse.bounds,
+  `Trajectories.BlendAstra.Pulse.mono,
+  `Trajectories.BlendAstra.Pulse.second_pos,
+  `Trajectories.BlendAstra.ramp_kin,
+  `Trajectories.BlendAstra.sweep_trip,
+  `Trajectories.BlendAstra.sweep_box,
+  `Trajectories.BlendAstra.sweep_cross,
+  `Trajectories.BlendAstra.Kinematics.derivative,
+  `Trajectories.BlendAstra.Kinematics.leftSlope,
+  `Trajectories.BlendAstra.velocity_upper,
+  `Trajectories.BlendAstra.floor_brake,
+  `Trajectories.BlendAstra.glue_left,
+  `Trajectories.BlendAstra.glue_right,
+  `Trajectories.BlendAstra.glue_cont,
+  `Trajectories.BlendAstra.glue_evolves,
+  `Trajectories.BlendAstra.join_kin,
+  `Trajectories.BlendAstra.frame_left,
+  `Trajectories.BlendAstra.frame_right,
+  `Trajectories.BlendAstra.join_all,
+  `Trajectories.BlendAstra.plane_triangle,
+  `Trajectories.BlendAstra.join_jerk,
+  `Trajectories.BlendAstra.Plan.append,
+  `Trajectories.BlendAstra.Plan.rate,
+  `Trajectories.BlendAstra.Via.constant,
+  `Trajectories.BlendAstra.still_kin,
+  `Trajectories.BlendAstra.Poly.df,
+  `Trajectories.BlendAstra.Poly.ds,
+  `Trajectories.BlendAstra.Poly.dt,
+  `Trajectories.BlendAstra.Poly.mem,
+  `Trajectories.BlendAstra.Poly.factor,
+  `Trajectories.BlendAstra.Poly.slope_range,
+  `Trajectories.BlendAstra.Poly.bend_range,
+  `Trajectories.BlendAstra.Poly.ratio,
+  `Trajectories.BlendAstra.Poly.acc_cont,
+  `Trajectories.BlendAstra.Poly.area,
+  `Trajectories.BlendAstra.Poly.pulse,
+  `Trajectories.BlendAstra.Poly.cross,
+  `Trajectories.BlendAstra.Kinematics.acceleration,
+  `Trajectories.BlendAstra.Heading.normal,
+  `Trajectories.BlendAstra.earliest_stop,
+  `Trajectories.BlendAstra.outside_dwell,
+  `Trajectories.BlendAstra.equality_vertical,
+  `Trajectories.BlendAstra.peak_cross,
+  `Trajectories.BlendAstra.horizontal,
+  `Trajectories.BlendAstra.chord,
+  `Trajectories.BlendAstra.rev_mem,
+  `Trajectories.BlendAstra.mirror_safe,
+  `Trajectories.BlendAstra.mirror_trip,
+  `Trajectories.BlendAstra.mirror_disk,
+  `Trajectories.BlendAstra.proj_evolves,
+  `Trajectories.BlendAstra.proj_kin,
+  `Trajectories.BlendAstra.proj_abs,
+  `Trajectories.BlendAstra.proj_time,
+  `Trajectories.BlendAstra.velocity_lower,
+  `Trajectories.BlendAstra.braking_loss,
+  `Trajectories.BlendAstra.entry_time,
+  `Trajectories.BlendAstra.initial_stop,
+  `Trajectories.BlendAstra.Via.append,
+  `Trajectories.BlendAstra.straight_frame,
+  `Trajectories.BlendAstra.scaled_sq,
+  `Trajectories.BlendAstra.straight_via,
+  `Trajectories.BlendAstra.inbound,
+  `Trajectories.BlendAstra.outbound,
+  `Trajectories.BlendAstra.Via.trip,
+  `Trajectories.BlendAstra.three_phase,
+  `Trajectories.BlendAstra.flank_fit,
+  `Trajectories.BlendAstra.rate_from_pulse,
+  `Trajectories.Brake.Stops.extend,
+  `Trajectories.Jerk1D.changes_iff_moves,
+  `Trajectories.Jerk1D.tStar_eq,
+  `Trajectories.Position1D.integral_mul_id,
+  `Trajectories.Position1D.integral_mul_sub,
+  `Trajectories.Position1D.ii_mul,
+  `Trajectories.Position1D.ii_mul_sub,
+  `Trajectories.Position1D.Moves.continuousOn,
+  `Trajectories.Position1D.Moves.integrable,
+  `Trajectories.Position1D.Moves.le_bounds,
+  `Trajectories.Position1D.Moves.le_triangle,
+  `Trajectories.Position1D.Moves.le_trapezoid,
+  `Trajectories.Position1D.Moves.tStar_le,
+  `Trajectories.Position1D.profile_continuous,
+  `Trajectories.Position1D.abs_profile_sub,
+  `Trajectories.Position1D.tStar_nonneg,
+  `Trajectories.Position1D.integral_triangle,
+  `Trajectories.Position1D.integral_profile_long,
+  `Trajectories.Position1D.integral_trapezoid,
+  `Trajectories.Position1D.moves_profile,
+  `Trajectories.Position1D.moves_profile_of,
+  `Trajectories.Position1D.two_sqrt_le_add_div,
+  `Trajectories.Position1D.two_sqrt_le_tStar,
+  `Trajectories.Position1D.exists_moves_of_tStar_le,
+  `Trajectories.PositionJerk1D.continuousOn_of_jerk,
+  `Trajectories.PositionJerk1D.integrableOn_segment,
+  `Trajectories.PositionJerk1D.continuousOn_velocity,
+  `Trajectories.PositionJerk1D.le_rise_of_changes,
+  `Trajectories.PositionJerk1D.Moves.le_rise,
+  `Trajectories.PositionJerk1D.velocity_reverse,
+  `Trajectories.PositionJerk1D.Moves.le_rise_reverse,
+  `Trajectories.PositionJerk1D.rise_lt_peak,
+  `Trajectories.PositionJerk1D.rise_continuous,
+  `Trajectories.PositionJerk1D.integral_rise,
+  `Trajectories.PositionJerk1D.Moves.peak_bounds,
+  `Trajectories.PositionJerk1D.tr_strictMono,
+  `Trajectories.PositionJerk1D.tr_ratio_antitone,
+  `Trajectories.PositionJerk1D.vPeak_spec,
+  `Trajectories.PositionJerk1D.Moves.tStar_le,
+  `Trajectories.PositionJerk1D.moves_profile_of,
+  `Trajectories.PositionJerk1D.exists_moves_tStar,
+  `Trajectories.PositionJerkGeneral1D.closed_feasible,
+  `Trajectories.PositionJerkState1D.BoundaryMotion.join,
+  `Trajectories.PositionState1D.tMin_neg,
+  `Trajectories.PositionState1D.tMin_swap,
+  `Trajectories.PositionState1D.dRamp_neg,
+  `Trajectories.PositionState1D.dRamp_swap,
+  `Trajectories.PositionState1D.dSatPos_swap,
+  `Trajectories.PositionState1D.dSatNeg_swap,
+  `Trajectories.PositionState1D.Moves.neg,
+  `Trajectories.PositionState1D.lowerEnv_eq_neg_upperEnv,
+  `Trajectories.PositionState1D.upperEnv_continuous,
+  `Trajectories.PositionState1D.lowerEnv_continuous,
+  `Trajectories.PositionState1D.upperEnv_lip,
+  `Trajectories.PositionState1D.lowerEnv_lip,
+  `Trajectories.PositionState1D.upperEnv_zero,
+  `Trajectories.PositionState1D.upperEnv_end,
+  `Trajectories.PositionState1D.upperEnv_abs_le,
+  `Trajectories.PositionState1D.lowerEnv_zero,
+  `Trajectories.PositionState1D.lowerEnv_end,
+  `Trajectories.PositionState1D.lowerEnv_abs_le,
+  `Trajectories.PositionState1D.integral_upperEnv,
+  `Trajectories.PositionState1D.integral_lowerEnv,
+  `Trajectories.PositionState1D.moves_upperEnv,
+  `Trajectories.PositionState1D.moves_lowerEnv,
+  `Trajectories.PositionState1D.Moves.allowed,
+  `Trajectories.PositionState1D.Moves.tStar_le,
+  `Trajectories.Sync.allMove_iff,
+  `Trajectories.Velocity1D.tStar_le,
+  `Trajectories.Velocity1D.reaches_aStar,
+  `Trajectories.VelocityState1D.Motion.allowed,
+  `Trajectories.VelocityState1D.tStar_le_of_envelopes,
+]
+
+def isTrajectoriesModule (n : Name) : Bool :=
+  n == `Trajectories || (`Trajectories).isPrefixOf n
+
+run_cmd do
+  let env ← getEnv
+  let mut listed : NameSet := {}
+  for n in listedTheorems do
+    if listed.contains n then
+      throwError m!"duplicate theorem in CheckAxioms.lean: {n}"
+    listed := listed.insert n
+    match env.find? n with
+    | none => throwError m!"listed theorem not found: {n}"
+    | some (.thmInfo _) => pure ()
+    | some _ => throwError m!"listed declaration is not a theorem: {n}"
+
+  let publicTheorems ← env.constants.foldM
+    (fun (acc : Array Name) (name : Name) (info : ConstantInfo) => do
+      match info with
+      | .thmInfo _ =>
+        if isPrivateName name || name.isInternalDetail || env.isProjectionFn name then
+          return acc
+        if ← liftCoreM <| isAutoDeclOrPrivate_Internal name then
+          return acc
+        match env.getModuleIdxFor? name with
+        | some idx =>
+          match env.header.moduleNames[idx.toNat]? with
+          | some modName =>
+            if isTrajectoriesModule modName then return acc.push name else return acc
+          | none => return acc
+        | none => return acc
+      | _ => return acc) (#[] : Array Name)
+  let missing := (publicTheorems.qsort Name.lt).filter (fun n => !listed.contains n)
+  if !missing.isEmpty then
+    throwError m!"public theorems missing from CheckAxioms.lean: {String.intercalate ", " (missing.toList.map toString)}"
+
+  for n in listedTheorems do
+    let axioms := (← collectAxioms n).qsort Name.lt
+    let bad := axioms.filter (fun ax => !allowedAxioms.contains ax)
+    if !bad.isEmpty then
+      throwError m!"{n} depends on disallowed axioms: {String.intercalate ", " (bad.toList.map toString)}"
+    let axStr := String.intercalate " " (axioms.toList.map toString)
+    logInfo (if axStr.isEmpty then s!"AXIOM_CHECK {n}" else s!"AXIOM_CHECK {n} {axStr}")
+  logInfo s!"AXIOM_CHECK_DONE {listedTheorems.length}"
