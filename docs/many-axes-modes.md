@@ -32,7 +32,12 @@ check exit nonzero visibly.
   directional condition fails gets the strict upper bound on its duration
   from the acceleration-removal time and uses the envelope contacts inside
   that bound.  No feasible contact raises `NoMotion`, which is caught only
-  where the spec assigns fallback or recovery/unjudged behavior.
+  where the spec assigns fallback or recovery/unjudged behavior.  Candidate
+  feasibility is decided exactly (polynomial sign at algebraic candidates
+  for position-state, velocity-state and acceleration-limited velocity, and
+  contact-interval membership for general jerk-limited position); a case
+  that remains undecided is reported as `ExpectedUnjudged`, never dropped by
+  a precision cutoff.
 - **Current ranges (updated).** Positive limits `v_max, a_max, j_max` in
   `[1e-6, 1e9)` with `j_max = +∞` allowed; positions and velocities are any
   finite binary64 values, with exact `pf - p0` and no position, displacement
@@ -61,7 +66,11 @@ check exit nonzero visibly.
   are not collinear, the scalar problem has no motion, or its feasible set
   shares no duration with the `Time` group.  The bounded scalar Phase set is
   kept as `Phase` when there is no conflicting requirement, and falls back
-  when it shares no duration.
+  when it shares no duration.  The line check takes its scalar reference from
+  the axis with the smallest tolerance divided by `|u|` (with the binary64
+  spacing as tie-breaker), independent of axis order.  For velocity-control
+  Phase, the scalar end position `(p - p0)/u` is also checked against the
+  scalar problem's displacement range at `T_S` and its continuation to `T`.
 - **Position in velocity control.** For a `None` velocity-control axis or a
   single-axis velocity-control case, the end position is integrated from the
   unique time-optimal closed-form profile.  For other velocity-control axes,
@@ -77,10 +86,18 @@ check exit nonzero visibly.
   `T > 0`, an interior sample `0 < t < T`.  `sample(0)` is checked exactly:
   `p0, v0`, and `a0` for finite `j_max` (for `j_max = +inf` its acceleration
   is bounded); disabled axes and rest-at-target axes are checked against
-  their formulas.  Extra samples are checked for limits, continuation,
-  disabled-axis formulas, rest-at-target and the Phase straight line.
-- **Tolerance.** Endpoint/line comparisons use
-  `1e-8 + 4 * ulp(mid)`, never scaling with absolute position `|p|`.
+  their formulas.  For a position-control sample before the axis's own end,
+  `p` must satisfy the reachability bounds `|p - p0| <= V t` and
+  `|p - pf| <= V (T_i - t)`; extra samples are checked for limits,
+  continuation, disabled-axis formulas, rest-at-target and the Phase
+  straight line.
+- **Tolerance.** Position tolerance follows the spec's relative/ulp-floored
+  form, never absolute position: `max(1e-8, 12u |D|, 8*2^-52 V T)` for
+  position control, with velocity and acceleration tolerances scaled by the
+  limits and duration (`max(1e-8, ...)` floors and limit-scaled underflow
+  terms).  Equality also accepts the nearest binary64 rounding of a
+  non-dyadic exact expected value, but not a neighbouring ulp; a one-ulp
+  shift at a binary64 target at large position is rejected.
 - **Result format.** A result line is
 
       id code duration reported [3*n states at T] extra m (t 3*n states)*
@@ -104,8 +121,9 @@ contacts inside it for the tested bounded cases.
 docker compose run --rm -T py python tests/modes.py
 docker compose run --rm -T py python tests/modes.py cases > build/cases_modes.txt
 docker compose run --rm -T ruckig < build/cases_modes.txt > build/ruckig_modes.txt
-docker compose run --rm -T py python tests/modes.py check build/cases_modes.txt build/ruckig_modes.txt --allow-unreported
+docker compose run --rm -T py python tests/modes.py check build/cases_modes.txt build/ruckig_modes.txt --allow-unreported --strict
 docker compose run --rm -T py python -m unittest discover -s tests -p 'test_modes_checker.py'
+docker compose run --rm -T py python -m unittest discover -s tests -p 'test_modes_properties_checker.py'
 ```
 
 `tests/modes.py cases` emits 190 cases runnable by the Ruckig harness (one
@@ -124,15 +142,24 @@ mixing, including a Time axis with a Phase group, a Time axis with a longer
 None axis, and the bounded scalar Phase cases) are checked by the reference
 only: the multi-DoF Ruckig input used by the harness takes one control
 interface and one synchronization mode for all axes.  The unit tests pass
-(34 tests) and all 201 generated cases pass the reference's own valid-result
-lines.
+(40 tests), the four bulk randomised property tests pass (160 axis-duplication
+cases plus 50 each for group-time lower bounds, axis permutation and unit
+scaling, seeded and including tiny and huge magnitudes), and all 201 generated
+cases pass the reference's own valid-result lines.
 
 The review cases are reproduced and covered by unit tests: identical axes at
 a speed-cap contact (`d <= a^2`), the current ranges and `7e3` cap, position
 tolerance at `p = 10^9`, a crashing reference reported as unjudged, effective
 limits at 1 ulp past a limit, velocity-control end positions, `sample(0)` and
-required samples, the Time-group arriving-at-limits case, and a truncated
-`extra` field reported as a failed row.
+required samples, the Time-group arriving-at-limits case, a truncated `extra`
+field reported as a failed row, the narrow feasible window of two identical
+axes, velocity-control Phase scalar range, interior-sample position
+reachability, order-independent Phase rounding, distance/speed-scaled
+tolerance, tiny durations, and tests catching removal of the TimeIfNecessary
+`af` test, interior velocity limit, disabled-axis sample check, full
+duration search, and motion permutation.  Unused helpers and caches were
+removed.  The command line requires `--strict` to make differences fail the
+run (unjudged cases already fail it visibly).
 
 For a cross-check of the exact reference, 80 of the existing
 `tests/sync.py` generated cases (rest and arbitrary states, 2–6 axes) match
@@ -182,8 +209,9 @@ rechecking the list against the updated specs.
 
 1. **No numeric `ε, η, β_line`.** Guarantee 2/4 say they must be stated in
    the contract and proved, but the many-axes spec still gives no numbers.
-   The checker uses the existing `tests/sync.py` relative tolerance
-   `1000·2⁻⁵²` and a `1e-8 + 4 ulp` endpoint/line tolerance.
+   The checker uses the existing `tests/sync.py` relative duration tolerance
+   `1000·2⁻⁵²` and the spec-derived relative/ulp-floored endpoint tolerance
+   described above (with a `1e-8` floor).
 2. **The 1-ulp collinearity case row is still inconsistent with the
    definition.** With the updated tuple, `(D, v0, vf, af)` plus `a0` for
    finite `j_max`, if only `D_i` is nonzero (rest-to-rest axes), changing one

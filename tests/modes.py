@@ -35,8 +35,13 @@ from fractions import Fraction
 # Exact rational arithmetic, rational intervals, square roots, real roots
 # ---------------------------------------------------------------------------
 
+ABS_UNDERFLOW = Fraction(1, 2 ** 1074)
+FLOOR = Fraction(1, 10 ** 8)
+U_EXACT = Fraction(1, 2 ** 53)
+REL52 = Fraction(1, 2 ** 52)
+ETA = ABS_UNDERFLOW
 REL_TOL = 1000 * Fraction(1, 2 ** 52)
-ABSOLUTE_END_TOL = Fraction(1, 10 ** 8)
+ABSOLUTE_END_TOL = FLOOR
 TAU = Fraction(1, 10 ** 12)
 MAX_TIME = Fraction(7000)
 LAST_UNJUDGED = 0
@@ -44,6 +49,35 @@ LAST_UNJUDGED = 0
 
 class NoMotion(Exception):
     """No within-limit motion exists for any duration."""
+
+
+class Undecided(Exception):
+    """The reference could not decide (reported as unjudged)."""
+
+
+def _tight_interval(real, rel=REL_TOL, start_bits=120, max_bits=16384):
+    """Interval enclosure refined relative to its value, or Undecided."""
+    if isinstance(real, Fraction):
+        return real, real
+    if getattr(real, "exact", None) is not None:
+        return real.exact, real.exact
+    bits = start_bits
+    while bits <= max_bits:
+        lo, hi = real.interval(bits)
+        mid = (lo + hi) / 2
+        if hi == lo:
+            return lo, hi
+        if lo == hi == 0:
+            return lo, hi
+        scale = abs(mid)
+        if scale == 0:
+            target = Fraction(1, 2 ** 1074)
+        else:
+            target = max(rel * scale / 128, Fraction(1, 2 ** 1074))
+        if hi - lo <= target:
+            return lo, hi
+        bits *= 2
+    raise Undecided("interval refinement did not converge")
 
 
 class ExpectedUnjudged:
@@ -124,36 +158,6 @@ def iv_div(a, b):
         raise ZeroDivisionError("interval contains zero")
     inv = (Fraction(1, b[1]), Fraction(1, b[0]))
     return iv_mul(a, inv)
-
-
-def iv_min(a, b):
-    # min of two intervals over independent ranges
-    return min(a[0], b[0]), min(a[1], b[1])
-
-
-def iv_max(a, b):
-    return max(a[0], b[0]), max(a[1], b[1])
-
-
-def iv_sqrt(a, bits=64):
-    lo, _ = sqrt_interval(max(a[0], Fraction(0)), bits)
-    _, hi = sqrt_interval(max(a[1], Fraction(0)), bits)
-    return lo, hi
-
-
-def iv_contains_zero(a):
-    return a[0] <= 0 <= a[1]
-
-
-def sign_iv(a):
-    """-1/1 if the interval is strictly signed, 0 if exactly zero, None if mixed."""
-    if a[0] > 0:
-        return 1
-    if a[1] < 0:
-        return -1
-    if a[0] == 0 and a[1] == 0:
-        return 0
-    return None
 
 
 # Polynomials: tuples of Fractions, low degree first: c0 + c1 x + ...
@@ -344,7 +348,11 @@ class Real:
         return (lo + hi) / 2
 
     def as_float(self):
-        return float(self.approx(80))
+        try:
+            lo, hi = _tight_interval(self, start_bits=80)
+            return float((lo + hi) / 2)
+        except Exception:
+            return float(self.approx(400))
 
 
 class Exact(Real):
@@ -476,6 +484,214 @@ class RadVal(Real):
 
     def __repr__(self):
         return f"RadVal({self.c}, {self.terms})"
+
+
+def _sign_fraction(x):
+    return (x > 0) - (x < 0)
+
+
+def _scale_poly(coeffs, c):
+    c = Fraction(c)
+    return [Fraction(a) * (c ** i) for i, a in enumerate(coeffs)]
+
+
+def _sign_a_plus_b_sqrt(A, B, q):
+    A, B, q = Fraction(A), Fraction(B), Fraction(q)
+    if B == 0 or q == 0:
+        return _sign_fraction(A)
+    if A == 0:
+        return _sign_fraction(B)
+    if (A > 0) == (B > 0):
+        return _sign_fraction(A)
+    diff = A * A - B * B * q
+    if diff == 0:
+        return 0
+    return _sign_fraction(A) if diff > 0 else _sign_fraction(B)
+
+
+def _sign_two_roots(A, B, C, D, q1, q2):
+    """Sign of A + B*sqrt(q1) + C*sqrt(q2) + D*sqrt(q1*q2)."""
+    X = _sign_a_plus_b_sqrt(A, B, q1)
+    Y = _sign_a_plus_b_sqrt(C, D, q1)
+    if Y == 0:
+        return X
+    if X == 0:
+        return Y
+    if X == Y:
+        return X
+    diff = _sign_a_plus_b_sqrt(A * A + B * B * q1 - q2 * (C * C + D * D * q1),
+                               2 * A * B - 2 * q2 * C * D, q1)
+    if diff == 0:
+        return 0
+    return X if diff > 0 else Y
+
+
+def _poly_interval_eval(poly, lo, hi):
+    y = (poly[-1], poly[-1])
+    x = (lo, hi)
+    for c in reversed(poly[:-1]):
+        y = iv_add(iv_mul(y, x), (c, c))
+    return y
+
+
+def _algroot_sign_poly(root, poly):
+    poly = ptrim(poly)
+    if poly == (0,):
+        return 0
+    if len(poly) == 1:
+        return _sign_fraction(poly[0])
+    if getattr(root, "exact", None) is not None:
+        return _sign_fraction(pval(poly, root.exact))
+    if isinstance(root, Fraction):
+        return _sign_fraction(pval(poly, root))
+    g = pgcd(root.poly, poly)
+    if len(g) > 1 and isolate_roots(g, root.lo, root.hi):
+        return 0
+    bits = 64
+    while bits <= 8192:
+        root.refine_to(bits)
+        lo, hi = root.lo, root.hi
+        y = _poly_interval_eval(poly, lo, hi)
+        if y[0] > 0:
+            return 1
+        if y[1] < 0:
+            return -1
+        bits *= 2
+    raise Undecided("algebraic root sign did not resolve")
+
+
+def real_sign_poly(coeffs, val):
+    """Exact sign of a rational polynomial at a Real/Fraction value."""
+    coeffs = [Fraction(c) for c in coeffs]
+    if isinstance(val, Fraction):
+        return _sign_fraction(pval(coeffs, val))
+    if isinstance(val, ScaleVal):
+        return real_sign_poly(_scale_poly(coeffs, val.c), val.value)
+    if isinstance(val, Exact) or getattr(val, "exact", None) is not None:
+        return _sign_fraction(pval(coeffs, val.exact))
+    if isinstance(val, SqrtVal):
+        if val.exact is not None:
+            return _sign_fraction(pval(coeffs, val.exact))
+        A = B = Fraction(0)
+        c, k, q = val.c, val.k, val.q
+        for coef in reversed(coeffs):
+            # multiply (A + B sqrt q) by (c + k sqrt q)
+            A, B = A * c + B * k * q + coef, A * k + B * c
+        return _sign_a_plus_b_sqrt(A, B, q)
+    if isinstance(val, RadVal):
+        if val.exact is not None:
+            return _sign_fraction(pval(coeffs, val.exact))
+        terms = val.terms
+        if len(terms) == 1:
+            k, q = terms[0]
+            A = B = Fraction(0)
+            for coef in reversed(coeffs):
+                A, B = A * val.c + B * k * q + coef, A * k + B * val.c
+            return _sign_a_plus_b_sqrt(A, B, q)
+        if len(terms) == 2:
+            (k1, q1), (k2, q2) = terms
+            A = B = C = D = Fraction(0)
+            c = val.c
+            for coef in reversed(coeffs):
+                nA = A * c + B * k1 * q1 + C * k2 * q2 + coef
+                nB = A * k1 + B * c + D * k2 * q2
+                nC = A * k2 + C * c + D * k1 * q1
+                nD = B * k2 + C * k1 + D * c
+                A, B, C, D = nA, nB, nC, nD
+            return _sign_two_roots(A, B, C, D, q1, q2)
+        raise Undecided("too many square-root terms")
+    if isinstance(val, MapRoot):
+        if val.exact is not None:
+            return _sign_fraction(pval(coeffs, val.exact))
+        root = val.root
+        num, den = val.num, val.den
+        if root.exact is not None:
+            x = root.exact
+            return _sign_fraction(pval(coeffs, pval(num, x) / pval(den, x)))
+        deg = len(coeffs) - 1
+        # P(N/D) = sum c_i N^i D^(d-i) / D^d
+        n_pows = [ptrim([Fraction(1)])]
+        d_pows = [ptrim([Fraction(1)])]
+        for _ in range(deg):
+            n_pows.append(pmul(n_pows[-1], num))
+            d_pows.append(pmul(d_pows[-1], den))
+        total = (Fraction(0),)
+        for i, c in enumerate(coeffs):
+            if c == 0:
+                continue
+            term = pmul(n_pows[i], d_pows[deg - i])
+            term = tuple(x * c for x in term)
+            total = ppadd(total, term)
+        sn = _algroot_sign_poly(root, ptrim(total))
+        sd = _algroot_sign_poly(root, ptrim(den))
+        if sd == 0:
+            raise ZeroDivisionError("MapRoot denominator is zero")
+        if sn == 0:
+            return 0
+        return sn * (sd if deg % 2 else 1)
+    if isinstance(val, AlgRoot):
+        return _algroot_sign_poly(val, coeffs)
+    raise Undecided(f"cannot sign polynomial at {type(val).__name__}")
+
+
+def _structural_equal(a, b):
+    if isinstance(a, ScaleVal) and isinstance(b, ScaleVal):
+        return a.c == b.c and _structural_equal(a.value, b.value)
+    if isinstance(a, Exact) or isinstance(b, Exact):
+        ea = a.exact if getattr(a, "exact", None) is not None else None
+        eb = b.exact if getattr(b, "exact", None) is not None else None
+        return ea is not None and eb is not None and ea == eb
+    if getattr(a, "exact", None) is not None or getattr(b, "exact", None) is not None:
+        return (getattr(a, "exact", None) is not None
+                and getattr(b, "exact", None) is not None
+                and a.exact == b.exact)
+    if isinstance(a, SqrtVal) and isinstance(b, SqrtVal):
+        return a.c == b.c and a.k == b.k and a.q == b.q
+    if isinstance(a, RadVal) and isinstance(b, RadVal):
+        return (a.c == b.c
+                and sorted(a.terms) == sorted(b.terms))
+    if isinstance(a, MapRoot) and isinstance(b, MapRoot):
+        if isinstance(a.root, AlgRoot) and isinstance(b.root, AlgRoot):
+            if a.root.poly != b.root.poly:
+                return False
+            if not (a.root.lo <= b.root.hi and b.root.lo <= a.root.hi):
+                return False
+            num = ppsub(pmul(a.num, b.den), pmul(b.num, a.den))
+            return _algroot_sign_poly(a.root, ptrim(num)) == 0
+        return False
+    return False
+
+
+def compare_values_exact(a, b):
+    """-1/0/1 comparison of two Reals; Undecided if unresolved."""
+    if _structural_equal(a, b):
+        return 0
+    if getattr(a, "exact", None) is not None and getattr(b, "exact", None) is not None:
+        return _sign_fraction(a.exact - b.exact)
+    bits = 64
+    while bits <= 2048:
+        alo, ahi = a.interval(bits)
+        blo, bhi = b.interval(bits)
+        if ahi < blo:
+            return -1
+        if bhi < alo:
+            return 1
+        bits *= 2
+    raise Undecided("comparison of two algebraic values did not resolve")
+
+
+def _rational_between(a, b):
+    """A rational strictly between distinct Reals a < b."""
+    bits = 64
+    while bits <= 2048:
+        alo, ahi = a.interval(bits)
+        blo, bhi = b.interval(bits)
+        if ahi < blo:
+            q = (ahi + blo) / 2
+            if ahi < q < blo:
+                return q
+        bits *= 2
+    raise Undecided("could not find rational between durations")
 
 
 def compare_reals(a, b, start_bits=40, max_bits=400):
@@ -702,6 +918,26 @@ class PStateProblem:
         self._cache[T] = ok
         return ok
 
+    def _dmax_poly_at(self, cand, v0, vf):
+        V, A = self.V, self.A
+        t_sat = (2 * V - v0 - vf) / A
+        if real_sign_poly([-t_sat, Fraction(1)], cand) <= 0:
+            return ptrim([-(vf - v0) ** 2 / (4 * A), (v0 + vf) / 2, A / 4])
+        return ptrim([-((V - v0) ** 2 + (V - vf) ** 2) / (2 * A), V])
+
+    def feasible_candidate_exact(self, cand):
+        Tmin = abs(self.vf - self.v0) / self.A
+        if real_sign_poly([-Tmin, Fraction(1)], cand) < 0:
+            return False
+        dmax = self._dmax_poly_at(cand, self.v0, self.vf)
+        dmax_ref = self._dmax_poly_at(cand, -self.v0, -self.vf)
+        dmax = list(dmax) + [Fraction(0)] * 3
+        dmax_ref = list(dmax_ref) + [Fraction(0)] * 3
+        dmax[0] -= self.D
+        dmax_ref[0] += self.D
+        return (real_sign_poly(dmax, cand) >= 0
+                and real_sign_poly(dmax_ref, cand) >= 0)
+
 
 class VStateProblem:
     """Jerk-limited velocity control from (v0, a0) to (vf, af)."""
@@ -774,6 +1010,13 @@ class VStateProblem:
             return (2 * ap * ap - a0 * a0 - af * af) / (2 * j)
         return A * T - ((A - a0) ** 2 + (A - af) ** 2) / (2 * j)
 
+    def _g_poly_at(self, cand, a0, af):
+        A, j = self.A, self.j
+        t_sat = (2 * A - a0 - af) / j
+        if real_sign_poly([-t_sat, Fraction(1)], cand) <= 0:
+            return ptrim([-(af - a0) ** 2 / (4 * j), (a0 + af) / 2, j / 4])
+        return ptrim([-((A - a0) ** 2 + (A - af) ** 2) / (2 * j), A])
+
     def feasible_rational(self, T):
         T = Fraction(T)
         if T in self._cache:
@@ -788,6 +1031,19 @@ class VStateProblem:
         self._cache[T] = ok
         return ok
 
+    def feasible_candidate_exact(self, cand):
+        Tmin = abs(self.af - self.a0) / self.j
+        if real_sign_poly([-Tmin, Fraction(1)], cand) < 0:
+            return False
+        dv = self.vf - self.v0
+        g = list(self._g_poly_at(cand, self.a0, self.af))
+        g += [Fraction(0)] * (3 - len(g))
+        g[0] -= dv
+        gref = list(self._g_poly_at(cand, -self.a0, -self.af))
+        gref += [Fraction(0)] * (3 - len(gref))
+        gref[0] += dv
+        return real_sign_poly(g, cand) >= 0 and real_sign_poly(gref, cand) >= 0
+
     def feasible_candidate(self, cand):
         return problem_feasible_candidate(self, cand)
 
@@ -797,6 +1053,8 @@ def problem_feasible_candidate(prob, cand):
     if getattr(cand, "exact", None) is not None:
         r = prob.feasible_rational(cand.exact)
         return True if r is None else r
+    if hasattr(prob, "feasible_candidate_exact"):
+        return prob.feasible_candidate_exact(cand)
     bits = 48
     while True:
         lo, hi = cand.interval(bits)
@@ -810,9 +1068,7 @@ def problem_feasible_candidate(prob, cand):
         if rlo is False and rhi is False:
             return False
         if bits >= 400:
-            # The candidate is (within arbitrary refinement) on the boundary
-            # of a closed feasible set, unless both sides are outside.
-            return not (rlo is False and rhi is False)
+            raise Undecided("candidate feasibility did not resolve")
         bits *= 2
 
 
@@ -829,6 +1085,10 @@ class VelAccelProblem:
     def feasible_rational(self, T):
         return Fraction(T) >= abs(self.vf - self.v0) / self.A
 
+    def feasible_candidate_exact(self, cand):
+        Tmin = abs(self.vf - self.v0) / self.A
+        return real_sign_poly([-Tmin, Fraction(1)], cand) >= 0
+
 
 class PJProblem:
     """Jerk-limited position control between arbitrary states."""
@@ -839,7 +1099,6 @@ class PJProblem:
         self.D, self.v0, self.a0, self.vf, self.af, self.V, self.A, self.j = map(
             Fraction, (D, v0, a0, vf, af, V, A, j))
         self._cache = {}
-        self._upper_cache = {}
         # A failing settled-speed condition proves every within-limit motion
         # has duration strictly below the corresponding acceleration removal
         # time (limits-and-durations.md section 2; bounded feasible set).
@@ -878,6 +1137,9 @@ class PJProblem:
         if not contacts:
             raise NoMotion("no feasible contact times for pjgeneral axis")
         self.t_star = min_real(contacts)
+        self._sorted_contacts = sorted(
+            contacts, key=functools.cmp_to_key(
+                lambda a, b: compare_reals(a, b, max_bits=320)))
         self.boundaries = [self.t_star]
         for c in contacts:
             if compare_reals(c, self.t_star, max_bits=240) >= 0:
@@ -912,7 +1174,7 @@ class PJProblem:
             blo = bhi = hi_b
         else:
             blo, bhi = lo_b, hi_b
-            target = max(Fraction(1), abs(t), abs(a0), abs(af)) / (1 << bits)
+            target = max(abs(t), abs(a0), abs(af)) / (1 << bits)
             while bhi - blo > target:
                 mid = (blo + bhi) / 2
                 if gap_at(mid) >= 0:
@@ -937,7 +1199,8 @@ class PJProblem:
             # Use interval enclosure of cruise; reject only clearly negative.
             cruise_iv = (t - (2 * (p_iv[1] + z_iv[1]) + h_iv[1] + k_iv[1] + af - a0),
                          t - (2 * (p_iv[0] + z_iv[0]) + h_iv[0] + k_iv[0] + af - a0))
-            if cruise_iv[1] < -max(Fraction(1, 10 ** 30), abs(t) / (1 << 70)):
+            cruise_tol = max(abs(t), abs(a0), abs(af)) / (1 << 70)
+            if cruise_iv[1] < -cruise_tol:
                 return None
             if cruise_iv[0] < 0:
                 cruise_iv = (Fraction(0), max(cruise_iv[1], Fraction(0)))
@@ -1011,6 +1274,36 @@ class PJProblem:
         if up[0] > 0 and lo[0] > 0:
             return True
         return None
+
+    def feasible_candidate_exact(self, cand):
+        if self.directional_bound is not None:
+            if real_sign_poly([-self.directional_bound, Fraction(1)], cand) >= 0:
+                return False
+        prev = None
+        for c in self._sorted_contacts:
+            cmp = compare_values_exact(cand, c)
+            if cmp == 0:
+                return True
+            if cmp < 0:
+                if prev is None:
+                    return False
+                q = _rational_between(prev, cand)
+                r = self.feasible_rational(q)
+                if r is None:
+                    raise Undecided("PJ feasibility at an interval sample")
+                return bool(r)
+            prev = c
+        # cand is above every contact.
+        if prev is None:
+            return False
+        if self.directional_bound is not None:
+            if real_sign_poly([-self.directional_bound, Fraction(1)], cand) >= 0:
+                return False
+        q = _rational_between(prev, cand)
+        r = self.feasible_rational(q)
+        if r is None:
+            raise Undecided("PJ feasibility at an interval sample")
+        return bool(r)
 
     def feasible_rational(self, t):
         t = Fraction(t)
@@ -1264,40 +1557,35 @@ def velocity_displacement_bounds_rational(v0, a0, vf, af, A, j, t, bits=70):
 def velocity_displacement_bounds_real(v0, a0, vf, af, A, j, Treal):
     """Outer bounds for velocity displacement at algebraic duration Treal."""
     v0, a0, vf, af, A = map(Fraction, (v0, a0, vf, af, A))
-    bits = 140
-    for _ in range(8):
-        lo, hi = Treal.interval(bits)
-        width = hi - lo
-        for shift in (Fraction(1, 2), Fraction(1, 4), Fraction(3, 4),
-                      Fraction(0), Fraction(1)):
-            t = lo + width * shift
-            if t < 0:
-                continue
-            got = velocity_displacement_bounds_rational(
-                v0, a0, vf, af, A, j, t, bits=80)
-            if got is not None:
-                max_speed = max(abs(v0), abs(vf)) + A * (t + 1)
-                margin = width * max_speed + Fraction(1, 10 ** 30)
-                low, high = got
-                return (low[0] - margin, high[1] + margin), t
-        if lo == hi == 0:
-            zero = (Fraction(0), Fraction(0))
-            return zero, Fraction(0)
-        bits *= 2
-    raise RuntimeError("velocity displacement bounds undecided")
+    lo, hi = _tight_interval(Treal, REL_TOL)
+    width = hi - lo
+    for shift in (Fraction(1, 2), Fraction(1, 4), Fraction(3, 4),
+                  Fraction(0), Fraction(1)):
+        t = lo + width * shift
+        if t < 0:
+            continue
+        got = velocity_displacement_bounds_rational(
+            v0, a0, vf, af, A, j, t, bits=80)
+        if got is not None:
+            max_speed = max(abs(v0), abs(vf)) + A * (t + 1)
+            margin = width * max_speed + Fraction(1, 10 ** 30)
+            low, high = got
+            return (low[0] - margin, high[1] + margin), t
+    if lo == hi == 0:
+        zero = (Fraction(0), Fraction(0))
+        return zero, Fraction(0)
+    raise Undecided("velocity displacement bounds undecided")
 
 
 def _velocity_bounds_at_duration(v0, a0, vf, af, eff, Treal):
     A = eff["A"]
     j = eff["jmax"]
     if j == float("inf"):
-        # Use a rational approximation of Treal; the duration T is feasible.
-        lo, hi = Treal.interval(180)
+        lo, hi = _tight_interval(Treal, REL_TOL)
         t = (lo + hi) / 2
         got = velocity_displacement_bounds_rational(
             v0, a0, vf, af, A, float("inf"), t, bits=80)
         if got is None:
-            # Boundary of the acceleration-limited feasible set.
             for alt in (hi, lo):
                 got = velocity_displacement_bounds_rational(
                     v0, a0, vf, af, A, float("inf"), alt, bits=80)
@@ -1305,7 +1593,7 @@ def _velocity_bounds_at_duration(v0, a0, vf, af, eff, Treal):
                     t = alt
                     break
         if got is None:
-            raise RuntimeError("j-inf velocity displacement bounds undecided")
+            raise Undecided("j-inf velocity displacement bounds undecided")
         max_speed = max(abs(Fraction(v0)), abs(Fraction(vf))) + A * (t + 1)
         margin = (hi - lo) * max_speed + Fraction(1, 10 ** 30)
         return (got[0][0] - margin, got[1][1] + margin)
@@ -1322,6 +1610,9 @@ class ZeroProblem:
         self.boundaries = [self.t_star]
 
     def feasible_rational(self, T):
+        return True
+
+    def feasible_candidate_exact(self, cand):
         return True
 
 
@@ -1727,7 +2018,7 @@ def _sync_duration(problems):
     return None, max_t
 
 
-def expected(case):
+def _expected(case):
     """Return a Plan or ExpectedError for a ModeCase meaning the spec."""
     if getattr(case, "shape_bad", False):
         return ExpectedError(ERROR_INVALID, "-")
@@ -1905,6 +2196,11 @@ def expected(case):
     return plan
 
 
+def expected(case):
+    try:
+        return _expected(case)
+    except Undecided as exc:
+        return ExpectedUnjudged(str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -1979,12 +2275,95 @@ def parse_result_lines(lines):
     return out
 
 
-def _result_close(actual, expected_iv, scale_hint=0.0):
+def _real_upper(real):
+    if isinstance(real, Fraction):
+        return real
+    return _tight_interval(real, REL_TOL)[1]
+
+
+def _tol_disabled(axis, comp, t):
+    t = Fraction(t)
+    v0, a0 = Fraction(axis.v0), Fraction(axis.a0)
+    if comp == "p":
+        scale = abs(v0) * t + abs(a0) * t * t / 2
+        return max(FLOOR, 8 * REL52 * scale
+                   + 8 * ETA * max(Fraction(1), abs(v0), abs(a0)))
+    if comp == "v":
+        scale = abs(v0) + abs(a0) * t
+        return max(FLOOR, 8 * REL52 * scale
+                   + 8 * ETA * max(Fraction(1), abs(v0), abs(a0)))
+    return max(FLOOR, 8 * REL52 * abs(a0)
+               + 8 * ETA * max(Fraction(1), abs(a0)))
+
+
+def _tol_component(exp, ap, comp, time_bound):
+    axis = ap.axis
+    eff = ap.eff
+    if not axis.enabled:
+        return _tol_disabled(axis, comp, time_bound)
+    T = Fraction(time_bound)
+    if is_rest_at_target(axis):
+        if comp == "p":
+            V = eff["V"] if eff.get("V") is not None else Fraction(0)
+            return max(FLOOR, 8 * REL52 * V * T
+                       + 8 * ETA * max(Fraction(1), V))
+        if comp == "v":
+            return _vel_tol(exp, ap, T)
+        return _acc_tol(exp, ap)
+    if comp == "p":
+        if axis.control == "position":
+            D = abs(Fraction(axis.pf) - Fraction(axis.p0))
+            V = eff["V"]
+            dist = max(FLOOR, 12 * U_EXACT * D)
+            speed = 8 * REL52 * V * T + 8 * ETA * max(Fraction(1), V)
+            return max(dist, speed)
+        A = eff["A"]
+        v0 = abs(Fraction(axis.v0))
+        vf = abs(Fraction(axis.vf))
+        scale = (v0 + vf) * T + A * T * T / 2
+        return max(FLOOR, 8 * REL52 * scale + 8 * ETA * max(Fraction(1), A))
+    if comp == "v":
+        return _vel_tol(exp, ap, T)
+    return _acc_tol(exp, ap)
+
+
+def _vel_tol(exp, ap, time_bound):
+    axis = ap.axis
+    eff = ap.eff
+    T = Fraction(time_bound)
+    if not axis.enabled:
+        return _tol_disabled(axis, "v", T)
+    if axis.control == "position":
+        V = eff["V"]
+        return max(FLOOR, 8 * REL52 * V + 8 * ETA * max(Fraction(1), V))
+    A = eff["A"]
+    return max(FLOOR, 4 * REL52 * A * T + 8 * ETA * max(Fraction(1), A))
+
+
+def _acc_tol(exp, ap):
+    axis = ap.axis
+    eff = ap.eff
+    if not axis.enabled:
+        return _tol_disabled(axis, "a", Fraction(0))
+    A = eff["A"]
+    return max(FLOOR, 2 * REL52 * A + 8 * ETA * max(Fraction(1), A))
+
+
+def _result_close(actual, expected_iv, tol):
     lo, hi = expected_iv
-    mid = (lo + hi) / 2
-    ulp = Fraction(math.ulp(float(mid)))
-    tol = ABSOLUTE_END_TOL + 4 * ulp
-    return lo - tol <= actual <= hi + tol
+    if lo - tol <= actual <= hi + tol:
+        return True
+    # A correct binary64 sample may be the nearest rounded value of a
+    # non-dyadic exact state; accept that representable value, but not its
+    # neighbours or any position-scaled band.
+    for x in (lo, (lo + hi) / 2, hi):
+        try:
+            rounded = Fraction(float(x))
+        except OverflowError:
+            continue
+        if actual == rounded:
+            return True
+    return False
 
 
 def _continuation_p_from_base(base_iv, vf, af_cont, s_iv):
@@ -2010,14 +2389,15 @@ def _velocity_axis_p_interval(exp, ap, sample_t=None):
         if cmp_t < 0:
             return None
         if cmp_t > 0:
-            tlo, thi = ap.own_time.interval(200)
+            tlo, thi = _tight_interval(ap.own_time, REL_TOL)
             s_iv = (sample_t - thi, sample_t - tlo)
         else:
             s_iv = (Fraction(0), Fraction(0))
     else:
         cmp_ti = compare_reals(ap.own_time, T, max_bits=260)
         if cmp_ti < 0:
-            s_iv = iv_sub(T.interval(160), ap.own_time.interval(160))
+            s_iv = iv_sub(_tight_interval(T, REL_TOL),
+                          _tight_interval(ap.own_time, REL_TOL))
         else:
             s_iv = (Fraction(0), Fraction(0))
     if ap.unique_velocity:
@@ -2040,9 +2420,10 @@ def _close_expected_state(exp, ap, sample_t=None):
     ti = ap.own_time
     c = axis.control
     if sample_t is not None:
-        t_iv = (sample_t, sample_t)
+        t_lo, t_hi = sample_t, sample_t
     else:
-        t_iv = T.interval(120)
+        t_lo, t_hi = _tight_interval(T, REL_TOL)
+    t_iv = (t_lo, t_hi)
     if not axis.enabled:
         p0, v0, a0 = Fraction(axis.p0), Fraction(axis.v0), Fraction(axis.a0)
         p = iv_add(iv_add((p0, p0), iv_scale(t_iv, v0)), iv_scale(iv_mul(t_iv, t_iv), a0 / 2))
@@ -2071,11 +2452,11 @@ def _close_expected_state(exp, ap, sample_t=None):
         p_iv = _velocity_axis_p_interval(exp, ap, sample_t)
         return p_iv, (Fraction(axis.vf), Fraction(axis.vf)), (af, af)
     # Continuation after own end at constant acceleration from exact target.
+    ti_iv = _tight_interval(ti, REL_TOL)
     if sample_t is not None:
-        tlo, thi = ti.interval(200)
-        s_iv = (sample_t - thi, sample_t - tlo)
+        s_iv = (sample_t - ti_iv[1], sample_t - ti_iv[0])
     else:
-        s_iv = iv_sub(t_iv, ti.interval(160))
+        s_iv = iv_sub(t_iv, ti_iv)
     af = Fraction(axis.af)
     a_cont = Fraction(0) if (af == 0 or axis.jmax == float("inf")) else af
     vf = Fraction(axis.vf)
@@ -2088,40 +2469,62 @@ def _close_expected_state(exp, ap, sample_t=None):
     return p_iv, v, (a_cont, a_cont)
 
 
-def _check_phase_line(sample_axes, phase_axes, phase_info, tol_scale=0.0):
+def _check_phase_line(exp, states, phase_info, sample_t=None):
     """Check straight-line consistency of active Phase axes at one sample."""
-    if phase_info is None or not phase_axes:
+    if phase_info is None or not exp.phase_axes:
         return True
     u = phase_info["u"]
+    n = len(exp.axes)
+    time_bound = _real_upper(exp.T)
     axes_eval = []
-    for pos, idx in enumerate(phase_axes):
-        axis, state = sample_axes[idx]
-        axes_eval.append((axis, state, u[pos]))
-    ref_s = None
-    ref_v = None
-    ref_a = None
-    for axis, (p, v, a), ui in axes_eval:
+    for pos, idx in enumerate(exp.phase_axes):
+        axis = exp.axes[idx].axis
+        state = tuple(states[idx])
+        axes_eval.append((pos, idx, axis, state, u[pos]))
+    nonzero = [e for e in axes_eval if e[4] != 0]
+    ref_s = ref_v = ref_a = None
+    if nonzero:
+        def ref_key(e):
+            pos, idx, axis, state, ui = e
+            ap = exp.axes[idx]
+            tol = _tol_component(exp, ap, "p", time_bound)
+            try:
+                pu = Fraction(math.ulp(float(state[0])))
+            except (OverflowError, ValueError):
+                pu = Fraction(0)
+            return (tol / abs(ui), pu / abs(ui))
+        ref_pos = min(nonzero, key=ref_key)[0]
+        ref_state = next(e for e in nonzero if e[0] == ref_pos)
+        _, ref_idx, _, ref_st, ref_u = ref_state
+        p0 = Fraction(exp.axes[ref_idx].axis.p0)
+        ref_s = (ref_st[0] - p0) / ref_u
+        ref_v = ref_st[1] / ref_u
+        ref_a = ref_st[2] / ref_u
+    for pos, idx, axis, state, ui in axes_eval:
+        p, v, a = state
+        ap = exp.axes[idx]
+        p0 = Fraction(axis.p0)
         if ui == 0:
-            p0 = Fraction(axis.p0)
-            if not _result_close(p, (p0, p0)):
+            if not _result_close(p, (p0, p0),
+                                 _tol_component(exp, ap, "p", time_bound)):
                 return False
-            if not (_result_close(v, (Fraction(0), Fraction(0))) and
-                    _result_close(a, (Fraction(0), Fraction(0)))):
+            if not (_result_close(v, (Fraction(0), Fraction(0)),
+                                  _tol_component(exp, ap, "v", time_bound)) and
+                    _result_close(a, (Fraction(0), Fraction(0)),
+                                  _tol_component(exp, ap, "a", time_bound))):
                 return False
         else:
-            p0 = Fraction(axis.p0)
-            s_val = (p - p0) / ui
-            v_val = v / ui
-            a_val = a / ui
-            if ref_s is None:
-                ref_s, ref_v, ref_a = s_val, v_val, a_val
-            else:
-                if not _result_close(p, (p0 + ui * ref_s, p0 + ui * ref_s)):
-                    return False
-                if not _result_close(v, (ui * ref_v, ui * ref_v)):
-                    return False
-                if not _result_close(a, (ui * ref_a, ui * ref_a)):
-                    return False
+            if pos == ref_pos:
+                continue
+            if not _result_close(p, (p0 + ui * ref_s, p0 + ui * ref_s),
+                                 _tol_component(exp, ap, "p", time_bound)):
+                return False
+            if not _result_close(v, (ui * ref_v, ui * ref_v),
+                                 _tol_component(exp, ap, "v", time_bound)):
+                return False
+            if not _result_close(a, (ui * ref_a, ui * ref_a),
+                                 _tol_component(exp, ap, "a", time_bound)):
+                return False
     return True
 
 
@@ -2161,6 +2564,46 @@ def _check_sample_zero(exp, states):
     return None
 
 
+def _validate_phase_scalar_velocity(exp, states):
+    if exp.scalar is None:
+        return None
+    sc = exp.scalar
+    if sc["control"] != "velocity" or sc["zero"]:
+        return None
+    tbound = _real_upper(exp.T)
+    choices = []
+    for pos, idx in enumerate(exp.phase_axes):
+        u = sc["u"][pos]
+        if u == 0:
+            continue
+        ap = exp.axes[idx]
+        tol = _tol_component(exp, ap, "p", tbound) / abs(u)
+        try:
+            pu = Fraction(math.ulp(float(states[idx][0]))) / abs(u)
+        except (OverflowError, ValueError):
+            pu = Fraction(0)
+        choices.append((tol, pu, idx, u))
+    if not choices:
+        return None
+    tol_s, _, idx, u = min(choices, key=lambda x: (x[0], x[1]))
+    axes = [exp.axes[k].axis for k in exp.phase_axes]
+    _, _, A, J = _phase_limits(axes, sc["u"])
+    rng = _velocity_bounds_at_duration(
+        sc["sigma0"], sc["alpha0"], sc["sigmaf"], sc["alphaf"],
+        {"A": A, "jmax": J}, exp.T_S)
+    if compare_reals(exp.T_S, exp.T, max_bits=260) < 0:
+        over = iv_sub(_tight_interval(exp.T, REL_TOL),
+                      _tight_interval(exp.T_S, REL_TOL))
+    else:
+        over = (Fraction(0), Fraction(0))
+    acc = Fraction(0) if J == float("inf") else sc["alphaf"]
+    s_iv = _continuation_p_from_base(rng, sc["sigmaf"], acc, over)
+    actual_s = (states[idx][0] - Fraction(exp.axes[idx].axis.p0)) / u
+    if not _result_close(actual_s, s_iv, tol_s):
+        return "phase scalar end position out of range"
+    return None
+
+
 def _validate_success_result(exp, case, toks):
     """Validate states/samples of a successful result; return an error string or None."""
     n = case.n
@@ -2189,24 +2632,29 @@ def _validate_success_result(exp, case, toks):
                    for t, _ in extras):
             return "missing interior sample (0 < t < T)"
     # Endpoint validation at overall T.
+    time_bound = _real_upper(exp.T)
     for ap in exp.axes:
         i = ap.index
         p, v, a = states[i]
         pu, vv, aa = _close_expected_state(exp, ap)
-        if pu is not None and not _result_close(p, pu):
+        if pu is not None and not _result_close(
+                p, pu, _tol_component(exp, ap, "p", time_bound)):
             return f"axis {i} p_end {float(p):.17g} wrong"
-        if vv is not None and not _result_close(v, vv):
+        if vv is not None and not _result_close(
+                v, vv, _tol_component(exp, ap, "v", time_bound)):
             return f"axis {i} v_end {float(v):.17g} wrong"
-        if aa is not None and not _result_close(a, aa):
+        if aa is not None and not _result_close(
+                a, aa, _tol_component(exp, ap, "a", time_bound)):
             return f"axis {i} a_end {float(a):.17g} wrong"
     if exp.scalar is not None:
-        sample_axes = [(exp.axes[i].axis, tuple(states[i])) for i in range(n)]
-        if not _check_phase_line(sample_axes, exp.phase_axes, exp.scalar):
+        if not _check_phase_line(exp, states, exp.scalar):
             return "phase straight-line relation violated at T"
+        bad_s = _validate_phase_scalar_velocity(exp, states)
+        if bad_s is not None:
+            return bad_s
     for t_frac, st in extras:
         if exp.scalar is not None:
-            sample_axes = [(exp.axes[i].axis, tuple(st[i])) for i in range(n)]
-            if not _check_phase_line(sample_axes, exp.phase_axes, exp.scalar):
+            if not _check_phase_line(exp, st, exp.scalar, sample_t=t_frac):
                 return f"phase straight-line relation violated at t={float(t_frac):g}"
         if t_frac == 0:
             bad0 = _check_sample_zero(exp, st)
@@ -2220,7 +2668,9 @@ def _validate_success_result(exp, case, toks):
             if not axis.enabled:
                 res = _close_expected_state(exp, ap, sample_t=t_frac)
                 for got, want, what in zip((p, v, a), res, ("p", "v", "a")):
-                    if not _result_close(got, want):
+                    if not _result_close(
+                            got, want,
+                            _tol_disabled(axis, what, t_frac)):
                         return f"disabled axis {i} {what} wrong at t={float(t_frac):g}"
                 continue
             eff = ap.eff
@@ -2231,12 +2681,28 @@ def _validate_success_result(exp, case, toks):
                 V = eff["V"]
                 if not math.isfinite(float(v)) or abs(v) > V * (1 + TAU):
                     return f"axis {i} velocity limit at t={float(t_frac):g}"
+                if not is_rest_at_target(axis) and compare_reals(
+                        Exact(t_frac), ap.own_time, max_bits=260) < 0:
+                    ti_lo = _tight_interval(ap.own_time, REL_TOL)[0]
+                    left = max(Fraction(0), ti_lo - t_frac)
+                    reach_s = V * (1 + TAU) * t_frac
+                    reach_t = V * (1 + TAU) * left
+                    tol_reach = _tol_component(exp, ap, "p", t_frac)
+                    p0 = Fraction(axis.p0)
+                    pf = Fraction(axis.pf)
+                    if not (_result_close(p, (p0 - reach_s, p0 + reach_s), tol_reach)
+                            and _result_close(p, (pf - reach_t, pf + reach_t), tol_reach)):
+                        return f"axis {i} p unreachable at t={float(t_frac):g}"
             pp, vv, aa = _close_expected_state(exp, ap, sample_t=t_frac)
-            if pp is not None and not _result_close(p, pp):
+            tb = max(t_frac, _real_upper(ap.own_time))
+            if pp is not None and not _result_close(
+                    p, pp, _tol_component(exp, ap, "p", tb)):
                 return f"axis {i} p wrong at t={float(t_frac):g}"
-            if vv is not None and not _result_close(v, vv):
+            if vv is not None and not _result_close(
+                    v, vv, _tol_component(exp, ap, "v", tb)):
                 return f"axis {i} v wrong at t={float(t_frac):g}"
-            if aa is not None and not _result_close(a, aa):
+            if aa is not None and not _result_close(
+                    a, aa, _tol_component(exp, ap, "a", tb)):
                 return f"axis {i} a wrong at t={float(t_frac):g}"
     return None
 
@@ -2308,11 +2774,11 @@ def compare(case_lines, result_lines, verbose=True, allow_unreported=False):
                     if duration != 0:
                         bad = f"duration {float(duration)} != 0"
                 else:
-                    lo, hi = T.interval(140)
+                    lo, hi = _tight_interval(T, REL_TOL / 16)
                     mid = (lo + hi) / 2
                     if not math.isfinite(float(toks[1])) or duration < 0:
                         bad = f"bad duration token {toks[1]}"
-                    elif abs(duration - mid) > REL_TOL * mid:
+                    elif abs(duration - mid) > REL_TOL * mid + ETA:
                         bad = f"duration {float(duration):.17g} != expected {float(mid):.17g}"
                 if bad is None and reported != exp.reported:
                     if not (allow_unreported and reported == "unreported"):
@@ -2870,13 +3336,13 @@ def good_result_line(case, exp=None):
     if exp.scalar is not None and not exp.scalar["zero"]:
         sc = exp.scalar
         if sc["control"] == "position":
-            lo, hi = T.interval(120)
+            lo, hi = _tight_interval(T, REL_TOL)
             if exp.T_S is not None:
                 cmp_t = compare_reals(exp.T_S, T, max_bits=240)
             else:
                 cmp_t = 0
             if cmp_t < 0:
-                s_iv = iv_sub((lo, hi), exp.T_S.interval(120))
+                s_iv = iv_sub((lo, hi), _tight_interval(exp.T_S, REL_TOL))
                 delta = sc["delta"]
                 sf, af = sc["sigmaf"], sc["alphaf"]
                 a_cont = Fraction(0) if af == 0 else af
@@ -2890,31 +3356,23 @@ def good_result_line(case, exp=None):
                 p0 = Fraction(axes[idx].p0)
                 states[idx][0] = p0 + u * s_ref
         else:
-            lo_s = None
-            hi_s = None
+            phase_axes = [axes[k] for k in exp.phase_axes]
+            _, _, A, J = _phase_limits(phase_axes, sc["u"])
+            rng = _velocity_bounds_at_duration(
+                sc["sigma0"], sc["alpha0"], sc["sigmaf"], sc["alphaf"],
+                {"A": A, "jmax": J}, exp.T_S)
+            if compare_reals(exp.T_S, T, max_bits=260) < 0:
+                over = iv_sub(_tight_interval(T, REL_TOL),
+                              _tight_interval(exp.T_S, REL_TOL))
+            else:
+                over = (Fraction(0), Fraction(0))
+            acc = Fraction(0) if J == float("inf") else sc["alphaf"]
+            s_iv = _continuation_p_from_base(rng, sc["sigmaf"], acc, over)
+            s_ref = (s_iv[0] + s_iv[1]) / 2
             for pos, idx in enumerate(exp.phase_axes):
                 u = sc["u"][pos]
-                if u == 0:
-                    continue
-                p_iv = p_intervals[idx]
                 p0 = Fraction(axes[idx].p0)
-                if p_iv is None:
-                    continue
-                if u > 0:
-                    a_s, b_s = (p_iv[0] - p0) / u, (p_iv[1] - p0) / u
-                else:
-                    a_s, b_s = (p_iv[1] - p0) / u, (p_iv[0] - p0) / u
-                lo_s = a_s if lo_s is None else max(lo_s, a_s)
-                hi_s = b_s if hi_s is None else min(hi_s, b_s)
-            if lo_s is None:  # only zero-u axes
-                for pos, idx in enumerate(exp.phase_axes):
-                    states[idx][0] = Fraction(axes[idx].p0)
-            else:
-                s_ref = (lo_s + hi_s) / 2
-                for pos, idx in enumerate(exp.phase_axes):
-                    u = sc["u"][pos]
-                    p0 = Fraction(axes[idx].p0)
-                    states[idx][0] = p0 + u * s_ref
+                states[idx][0] = p0 + u * s_ref
     # Sample at t = 0 is the current state (j=inf acceleration is phase-dep.).
     zero_states = []
     for ap in exp.axes:
@@ -2939,13 +3397,13 @@ def good_result_line(case, exp=None):
     # One interior sample, chosen before the synchronized group's end when
     # possible, so Phase straight-line checks exercise a time inside (0, T).
     if exp.scalar is not None and exp.T_S is not None:
-        t_lo, t_hi = exp.T_S.interval(120)
+        t_lo, t_hi = _tight_interval(exp.T_S, REL_TOL)
         t_mid = (t_lo + t_hi) / 4
     else:
-        t_lo, t_hi = T.interval(120)
+        t_lo, t_hi = _tight_interval(T, REL_TOL)
         t_mid = (t_lo + t_hi) / 4
     if t_mid <= 0:
-        t_lo, t_hi = T.interval(120)
+        t_lo, t_hi = _tight_interval(T, REL_TOL)
         t_mid = (t_lo + t_hi) / 4
     mid_states = []
     for ap in exp.axes:
@@ -2957,13 +3415,35 @@ def good_result_line(case, exp=None):
     if exp.scalar is not None and not exp.scalar["zero"]:
         sc = exp.scalar
         # Keep the Phase line consistent at the interior sample.  Before the
-        # group end, choose scalar position 0, velocity 0, acceleration 0.
+        # group end, choose a scalar position reachable from both ends.
         for pos, idx in enumerate(exp.phase_axes):
             u = sc["u"][pos]
             p0 = Fraction(axes[idx].p0)
             mid_states[idx] = [p0, Fraction(0), Fraction(0)]
-            if u != 0:
-                mid_states[idx][0] = p0
+        if sc["control"] == "position" and compare_reals(
+                Exact(t_mid), exp.T_S, max_bits=240) < 0:
+            phase_axes = [axes[k] for k in exp.phase_axes]
+            _, V, _, _ = _phase_limits(phase_axes, sc["u"])
+            left = max(Fraction(0), _tight_interval(exp.T_S, REL_TOL)[0] - t_mid)
+            lo = max(-V * t_mid, sc["delta"] - V * left)
+            hi = min(V * t_mid, sc["delta"] + V * left)
+            s_mid = (lo + hi) / 2
+            for pos, idx in enumerate(exp.phase_axes):
+                mid_states[idx][0] = Fraction(axes[idx].p0) + sc["u"][pos] * s_mid
+    # Keep placeholder positions reachable from both ends before own end.
+    for i, ap in enumerate(exp.axes):
+        ax = ap.axis
+        if (ax.enabled and ax.control == "position"
+                and not is_rest_at_target(ax)
+                and (exp.scalar is None or i not in exp.phase_axes)
+                and compare_reals(Exact(t_mid), ap.own_time, max_bits=240) < 0):
+            V = ap.eff["V"]
+            left = max(Fraction(0), _tight_interval(ap.own_time, REL_TOL)[0] - t_mid)
+            lo = max(Fraction(ax.p0) - V * t_mid,
+                     Fraction(ax.pf) - V * left)
+            hi = min(Fraction(ax.p0) + V * t_mid,
+                     Fraction(ax.pf) + V * left)
+            mid_states[i][0] = (lo + hi) / 2
     toks += ["%.17g" % float(t_mid)]
     for st in mid_states:
         toks += [repr(float(x)) for x in st]

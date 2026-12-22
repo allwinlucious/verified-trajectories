@@ -574,6 +574,194 @@ class CheckerRejectsWrongAnswers(unittest.TestCase):
         fails = modes.compare([line], [truncated], verbose=False)
         self.assertEqual(fails, 1)
 
+    def test_narrow_feasible_window_two_identical_axes(self):
+        for D in (1e-8, 1e-10, 1e-30):
+            axis = modes.sp(D=D, v0=1, vf=1, V=2, J=float("inf"))
+            for n in (1, 2, 3):
+                case = modes.make_case(f"narrow{n}", [axis] * n)
+                e = modes.expected(case)
+                self.assertIsInstance(e, modes.Plan, (D, n))
+                self.assertAlmostEqual(e.T.as_float() / D, 1.0, places=6)
+                line = modes.format_case_line(case.key, case)[0]
+                good = modes.good_result_line(case, e)
+                self.assertEqual(modes.compare([line], [good],
+                                               verbose=False), 0)
+            # Wrong 4 s answer for the 1e-8 pair must be rejected.
+            if D == 1e-8:
+                case = modes.make_case("narrow2", [axis, axis])
+                line = modes.format_case_line(case.key, case)[0]
+                e = modes.expected(case)
+                bad = modes.good_result_line(case, e).split()
+                bad[2] = "3.99999999"
+                assert_compare_rejects(self, [line], [" ".join(bad)])
+                # Both axes' expected T agrees between one and two copies.
+                one = modes.expected(modes.make_case("narrow1", [axis]))
+                self.assertAlmostEqual(one.T.as_float(), e.T.as_float(), places=20)
+
+    def test_phase_scalar_velocity_range(self):
+        specs = [
+            modes.sp(D=0, vf=1, A=1, J=10, control="velocity", sync="Phase"),
+            modes.sp(D=0, vf=1, A=10, J=1, control="velocity", sync="Phase"),
+            modes.sp(D=0, vf=3, A=1, J=1, control="velocity", sync="Time"),
+        ]
+        case = modes.make_case("phase_scalar", specs, "velocity", "Time",
+                               "overrides")
+        e = modes.expected(case)
+        self.assertEqual(e.reported, "scalar")
+        line = modes.format_case_line(case.key, case)[0]
+        good = modes.good_result_line(case, e)
+        self.assertEqual(modes.compare([line], [good], verbose=False), 0)
+        # A scalar end position above the scalar range (but in each axis's
+        # own wider range) must be rejected.
+        axes = [case.resolved()[0], case.resolved()[1]]
+        _, _, A, J = modes._phase_limits(axes, e.scalar["u"])
+        s_iv = modes._velocity_bounds_at_duration(
+            Fraction(0), Fraction(0), Fraction(1), Fraction(0),
+            {"A": A, "jmax": J}, e.T)
+        wrong = float(s_iv[1] + 0.036)
+        toks = good.split()
+        toks[4] = repr(wrong)
+        toks[7] = repr(wrong)
+        assert_compare_rejects(self, [line], [" ".join(toks)])
+
+    def test_phase_line_order_independent_rounding(self):
+        # Exactly rounded states at p0 = 1e12 must be accepted in either order.
+        for order in ((1e12, 0.0), (0.0, 1e12)):
+            case = modes.make_case("phase_order", [
+                modes.sp(D=2, p0=order[0]), modes.sp(D=2, p0=order[1])],
+                "position", "Phase")
+            e = modes.expected(case)
+            line = modes.format_case_line(case.key, case)[0]
+            toks = modes.good_result_line(case, e).split()
+            t = Fraction(1, 10)
+            s, v, a = t ** 3 / 6, t * t / 2, t
+            idx = toks.index("extra")
+            j = idx + 2 + 1 + 6
+            toks[j] = repr(float(t))
+            vals = []
+            for p0 in order:
+                vals += [repr(float(Fraction(p0) + s)),
+                         repr(float(v)), repr(float(a))]
+            toks[j + 1:] = vals
+            self.assertEqual(modes.compare([line], [" ".join(toks)],
+                                           verbose=False), 0, order)
+
+    def test_tolerance_scales_with_distance_and_speed_not_absolute_position(self):
+        # p0 = -1e9, pf = 0: D = 1e9, P_TOL = 1.33e-6; a 5e-7 error is valid.
+        case = modes.make_case("far", [modes.sp(
+            D=1e9, p0=-1e9, v0=0, vf=0, V=1e6, A=1e6, J=float("inf"))])
+        e = modes.expected(case)
+        line = modes.format_case_line(case.key, case)[0]
+        good = modes.good_result_line(case, e)
+        bad = good.split()
+        bad[4] = repr(-5e-7)
+        self.assertEqual(modes.compare([line], [" ".join(bad)],
+                                       verbose=False), 0)
+        bad2 = good.split()
+        bad2[4] = repr(-1e-4)
+        assert_compare_rejects(self, [line], [" ".join(bad2)])
+        # Absolute position does not inflate the tolerance: one ulp off a
+        # binary64 target at p0 = 1e9 is rejected.
+        case2 = modes.make_case("abspos", [modes.sp(
+            D=1, p0=1e9, v0=0, vf=0, V=1, A=1, J=float("inf"))])
+        line2 = modes.format_case_line(case2.key, case2)[0]
+        good2 = modes.good_result_line(case2)
+        toks = good2.split()
+        pf = float(Fraction(toks[4]))
+        toks[4] = repr(math.nextafter(pf, math.inf))
+        assert_compare_rejects(self, [line2], [" ".join(toks)])
+
+    def test_tiny_duration_correctly_rounded(self):
+        for D in (1e-30, 1e-40):
+            case = modes.make_case("tiny", [modes.sp(
+                D=D, v0=1, vf=1, V=2, J=float("inf"))])
+            e = modes.expected(case)
+            line = modes.format_case_line(case.key, case)[0]
+            good = modes.good_result_line(case, e)
+            self.assertEqual(modes.compare([line], [good], verbose=False), 0)
+            bad = good.split()
+            bad[2] = repr(float(e.T.as_float()) * 1.001)
+            assert_compare_rejects(self, [line], [" ".join(bad)])
+
+    def test_review_breakages_are_caught(self):
+        # TimeIfNecessary must ignore af only when af is zero.
+        c_af = modes.make_case("tifaf", [modes.sp(
+            D=1, v0=0, a0=0, vf=0, af=1, V=1, A=1, J=1)],
+            "position", "TimeIfNecessary")
+        self.assertEqual(modes.expected(c_af).axes[0].effective_mode, "Time")
+        c_rest = modes.make_case("tifrest", [modes.sp(
+            D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1)],
+            "position", "TimeIfNecessary")
+        self.assertEqual(modes.expected(c_rest).axes[0].effective_mode, "None")
+        # Interior velocity-limit check.
+        case = self.cases["rest_to_rest_2"]
+        line = modes.format_case_line(case.key, case)[0]
+        good = modes.good_result_line(case)
+        toks = good.split()
+        idx = sample_token_index(toks, case.n, 1, 0, 1)
+        toks[idx] = "100"
+        assert_compare_rejects(self, [line], [" ".join(toks)])
+        # Disabled-axis interior sample check.
+        case = self.cases["disabled_nonsense"]
+        line = modes.format_case_line(case.key, case)[0]
+        good = modes.good_result_line(case)
+        toks = good.split()
+        idx = sample_token_index(toks, case.n, 1, 1, 0)
+        toks[idx] = repr(float(Fraction(toks[idx]) + 1.0))
+        assert_compare_rejects(self, [line], [" ".join(toks)])
+        # Duration search must check every problem, not just the first two.
+        blocked_case = modes.make_case("three_blocked", [
+            modes.sp(D=0.25, V=1, A=1, J=float("inf")),
+            modes.sp(D=0.5, V=1, A=1, J=float("inf")),
+            modes.sp(D=0, v0=1, vf=1, V=1, A=1, J=float("inf")),
+        ])
+        self.assertAlmostEqual(
+            modes.expected(blocked_case).T.as_float(), 4.0, places=12)
+        # Permutation must permute the motions, not only preserve T.
+        specs = [
+            dict(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+            dict(D=0.4, v0=0.2, a0=0.1, vf=0, af=0, V=1, A=1, J=1),
+            dict(D=-0.3, v0=0, a0=0, vf=0.1, af=0, V=1, A=1, J=1),
+        ]
+        orig = modes.make_case("perm_orig", specs)
+        e = modes.expected(orig)
+        n = 3
+        good = modes.good_result_line(orig, e).split()
+        perm = [2, 0, 1]
+        def perm_states(st):
+            out = []
+            for j in perm:
+                out += st[3 * j:3 * j + 3]
+            return out
+        new = good[:4]
+        new[0] = "perm_new"
+        new += perm_states(good[4:4 + 3 * n])
+        rest = good[4 + 3 * n:]
+        m = int(rest[1])
+        tail = ["extra", str(m)]
+        rpos = 2
+        for _ in range(m):
+            t = rest[rpos]; rpos += 1
+            st = rest[rpos:rpos + 3 * n]; rpos += 3 * n
+            tail += [t] + perm_states(st)
+        permuted = modes.make_case("perm_new", [specs[j] for j in perm])
+        self.assertEqual(modes.compare(
+            [modes.format_case_line("perm_new", permuted)[0]],
+            [" ".join(new + tail)], verbose=False), 0)
+        # Applying the permuted states to the unpermuted axes must fail.
+        wrong = good[:4] + good[4:4 + 3 * n]
+        wrong_tail = []
+        rpos = 2
+        for _ in range(m):
+            t = rest[rpos]; rpos += 1
+            st = rest[rpos:rpos + 3 * n]; rpos += 3 * n
+            wrong_tail += [t] + perm_states(st)
+        # Good unpermuted line as is; now swap labels by feeding original case
+        # the permuted motions.
+        wrong_line = " ".join(["perm_orig"] + good[1:4] + perm_states(good[4:4 + 3 * n]) + rest[0:2] + wrong_tail)
+        assert_compare_rejects(
+            self, [modes.format_case_line("perm_orig", orig)[0]], [wrong_line])
+
     def test_rejects_error_rows_and_partial_trajectory(self):
         # Expected error but success code given.
         case = self.cases["none_sync_error"]
