@@ -1,6 +1,6 @@
 """Blends through a corner (spec/blend.md): a numerical check of the claims, and the README animation.
 
-    docker compose run --rm py python tools/blend.py            # check, then write docs/media/blend.gif
+    docker compose run --rm py python tools/blend.py            # check, then write docs/media/blend-light.gif and blend-dark.gif
 
 Both blends below run at full speed and never turn tighter than radius ρ (= R, or v_max / ω):
 - tangent arc: follow AB, one arc of radius ρ tangent to both lines, follow BC (the usual blend);
@@ -12,8 +12,9 @@ from math import cos, sin, tan, pi
 import numpy as np
 
 sys.path.insert(0, "tools")
-from animate import FPS, GRID, OUT, SERIES, SURFACE, TEXT, TEXT2, frame_axes, plt  # noqa: E402
+from animate import FPS, OUT, frame_axes, plt  # noqa: E402
 from matplotlib.animation import FuncAnimation, PillowWriter  # noqa: E402
+from theme import THEMES, apply_theme  # noqa: E402
 
 
 def simulate(theta, L, rho, v, kind, n=20000):
@@ -92,27 +93,28 @@ def check_asymmetric():
     print(f"{n} asymmetric corners: arc-straight-arc reaches C (worst {worst:.1e}), and its time equals the lower bound.")
 
 
-def gif():
+def gif(theme_name, theme):
     theta, L, rho, v = 2 * pi / 3, 2.0, 0.6, 1.0
     paths = {k: simulate(theta, L, rho, v, k, n=4000) for k in ("tangent", "optimal")}
     T_max = max(p[4] for p in paths.values())
     fig, ax = plt.subplots(figsize=(7.2, 4.6), dpi=90)
     fig.subplots_adjust(top=0.84, bottom=0.06, left=0.06, right=0.97)
     frame_axes(fig, ax, "The fastest blend is arc – straight – arc",
-               "Same speed, same smallest turning radius; the tangent arc arrives later")
+               "Same speed, same smallest turning radius; the tangent arc arrives later", theme)
     c, s = cos(theta / 2), sin(theta / 2)
-    ax.plot([-L * c, 0, L * c], [L * s, 0, L * s], color=GRID, linewidth=2, zorder=1)
-    ax.plot([0], [0], "o", color=TEXT2, markersize=5)
-    ax.annotate("B", (0, 0), xytext=(0, -14), textcoords="offset points", ha="center", color=TEXT2)
-    ax.annotate("A", (-L * c, L * s), xytext=(-12, 0), textcoords="offset points", va="center", color=TEXT2)
-    ax.annotate("C", (L * c, L * s), xytext=(8, 0), textcoords="offset points", va="center", color=TEXT2)
+    ax.plot([-L * c, 0, L * c], [L * s, 0, L * s], color=theme["grid"], linewidth=2, zorder=1)
+    ax.plot([0], [0], "o", color=theme["text2"], markersize=5)
+    ax.annotate("B", (0, 0), xytext=(0, -14), textcoords="offset points", ha="center", color=theme["text2"])
+    ax.annotate("A", (-L * c, L * s), xytext=(-12, 0), textcoords="offset points", va="center", color=theme["text2"])
+    ax.annotate("C", (L * c, L * s), xytext=(8, 0), textcoords="offset points", va="center", color=theme["text2"])
     names = {"tangent": "tangent arc (usual)", "optimal": "arc – straight – arc (proved fastest)"}
     dots, trails = {}, {}
-    for (k, (t, x, y, _, T)), col in zip(paths.items(), SERIES):
+    for (k, (t, x, y, _, T)), col in zip(paths.items(), theme["series"]):
         ax.plot(x, y, color=col, linewidth=2, alpha=0.25)
         trails[k], = ax.plot([], [], color=col, linewidth=2, label=f"{names[k]}: {T:.2f} s")
-        dots[k], = ax.plot([], [], "o", color=col, markersize=9, markeredgecolor=SURFACE, markeredgewidth=2)
-    ax.legend(loc="lower right", frameon=False, labelcolor=TEXT)
+        dots[k], = ax.plot([], [], "o", color=col, markersize=9,
+                           markeredgecolor=theme["surface"], markeredgewidth=2)
+    ax.legend(loc="lower right", frameon=False, labelcolor=theme["text"])
     ax.set_aspect("equal")
     ax.set_xlim(-L * c - 0.3, L * c + 0.3)
     ax.set_ylim(-0.6, L * s + 0.25)
@@ -129,11 +131,15 @@ def gif():
             dots[k].set_data([x[i]], [y[i]])
         return list(dots.values()) + list(trails.values())
 
-    FuncAnimation(fig, draw, frames=frames, blit=True).save(f"{OUT}/blend.gif", writer=PillowWriter(fps=FPS))
-    print(f"wrote {OUT}/blend.gif")
+    FuncAnimation(fig, draw, frames=frames, blit=True).save(
+        f"{OUT}/blend-{theme_name}.gif", writer=PillowWriter(fps=FPS))
+    plt.close(fig)
+    print(f"wrote {OUT}/blend-{theme_name}.gif")
 
 
 if __name__ == "__main__":
     check()
     check_asymmetric()
-    gif()
+    for theme_name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        gif(theme_name, theme)
