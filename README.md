@@ -49,7 +49,7 @@ and the returned duration is within a proved rounding error of that optimum.
 
 The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. Measured on 262,593 cases,
 every answer passed its strict checker and every fastest duration stayed inside its bound
-([measured results](https://github.com/allwinlucious/verified-trajectories/wiki/Measured-Results)).
+([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)).
 
 ## What works, and what does not yet
 
@@ -91,15 +91,14 @@ CI builds and proves all eight Rattle crates too. To build them yourself, see
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
 preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
-[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Guarantees-and-Trust) includes a case
+[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) includes a case
 where an old contract allows a miss of about 181 m.
 
 ## Read more
 
-- [How agents prove and build it](https://github.com/allwinlucious/verified-trajectories/wiki/How-Agents-Prove-and-Build-It): the story, and the mistakes it caught in the specs
-- [Reading a proof](https://github.com/allwinlucious/verified-trajectories/wiki/Reading-a-Proof): one guarantee, from Lean to AnTT to Rattle code
+- [Method](https://github.com/allwinlucious/verified-trajectories/wiki/Method): how agents prove and build it, with one guarantee followed from Lean to AnTT to Rattle code
 - [Robot demos](https://github.com/allwinlucious/verified-trajectories/wiki/Robot-Demos): only the one-joint demo is planned by verified code
-- [Roadmap](https://github.com/allwinlucious/verified-trajectories/wiki/Roadmap) and [progress log](docs/progress.md)
+- [Conclusion and future work](https://github.com/allwinlucious/verified-trajectories/wiki/Conclusion-and-Future-Work) and [progress log](docs/progress.md)
 
 This project is independent, and not affiliated with Anthropic or with Ruckig's authors. It contains no Ruckig code.
 MIT licensed; Rattle's skills in [`.claude/skills/`](.claude/skills/) are Apache-2.0.
