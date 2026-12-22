@@ -1,4 +1,4 @@
-"""Rest-to-rest position control under velocity, acceleration and jerk limits (ROADMAP 2.2, spec/position-jerk-1dof.md).
+"""Rest-to-rest position control under velocity, acceleration and jerk limits (ROADMAP: 7-phase jerk-limited, spec/position-jerk-1dof.md).
 
     python tests/pjerk.py cases > build/cases_pjerk.txt
     python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt [--strict]

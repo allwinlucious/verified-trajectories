@@ -1,4 +1,4 @@
-"""Position control from any state, acceleration-limited, 1 DoF (P6b, spec/position-state-1dof.md).
+"""Position control from any state, acceleration-limited, 1 DoF (position from any state, spec/position-state-1dof.md).
 
     python tests/pstate.py                                            # self-checks (no Ruckig needed)
     python tests/pstate.py cases > .workflow/cases_pstate.txt         # generate cases for Ruckig

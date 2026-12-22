@@ -1,6 +1,6 @@
 # Spec: limits per direction, states outside the limits, minimum and discrete durations
 
-ROADMAP step S5, the rest of Ruckig Community. It extends
+ROADMAP: Ruckig Community parity. It extends
 [library-and-online-loop.md](library-and-online-loop.md) and [many-axes-modes.md](many-axes-modes.md): their types,
 errors and guarantees apply except where changed here.
 

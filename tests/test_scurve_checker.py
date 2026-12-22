@@ -1,4 +1,4 @@
-"""Regression tests for Phase 2 of jerk-limited velocity control."""
+"""Regression tests for the optimality proof of jerk-limited velocity control."""
 import math
 import subprocess
 import sys

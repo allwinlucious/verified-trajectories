@@ -1,5 +1,5 @@
 /-
-Stopping `n` axes by a common deadline (ROADMAP 3.3).
+Stopping `n` axes by a common deadline (ROADMAP: braking, many axes).
 Each axis holds at rest once it has stopped.
 -/
 import Trajectories.Brake

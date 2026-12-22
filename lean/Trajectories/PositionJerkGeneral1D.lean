@@ -173,7 +173,7 @@ private lemma nonempty (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
   rw [show d + (D - d - e) + e = D by ring] at h
   exact ⟨_, h⟩
 
-/-- The P6a lower bound and the attained displacement envelopes at time T. -/
+/-- The velocity-from-any-state lower bound and the attained displacement envelopes at time T. -/
 def Allowed (D v0 a0 vf af V A J T : ℝ) : Prop :=
   let S := {d | ∃ b, Motion d v0 a0 vf af V A J T b}
   VelocityState1D.tStar v0 a0 vf af A J ≤ T ∧

@@ -1,4 +1,4 @@
-"""Regression tests for the Phase 2 brake checks."""
+"""Regression tests for the optimality proof in the brake checks."""
 import math
 import subprocess
 import sys

@@ -77,7 +77,7 @@ on the triangle branch. The latter is below `1.003e12 < T_HI` throughout the ran
 
 ## What the functions guarantee
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals,
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals,
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
@@ -93,7 +93,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `D > (1 + 1e-12) C`. Either result is allowed in between, and every `Some` satisfies
    items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary.
 
-Phase 2 is proved in AnTT in [the position crate](../rattle/position/NOTES.md).
+The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES.md).
 
 6. **Real optimality and feasibility:** `Motion.fastest_isLeast` proves that the `T*`
    above is attained and least among all real motions, and that every longer duration

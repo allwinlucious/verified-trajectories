@@ -92,7 +92,7 @@ to 2⁻⁵³ with the absolute term unchanged makes the theorem fail at
 the specified allowance gives a passing build with no axioms or exempt
 modules.
 
-All 20,352 P6b profiles passed the strict rational checks, as did the 24
+All 20,352 profiles for position from any state passed the strict rational checks, as did the 24
 additional edge cases. For the comparison, `position_state_optimality.py`
 evaluates T* at 80 decimal digits after an exact branch decision. It
 divides the absolute error by the binary64 spacing at T*, including

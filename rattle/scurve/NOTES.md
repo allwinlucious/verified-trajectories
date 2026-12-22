@@ -44,7 +44,7 @@ This package implements `spec/jerk-velocity-1dof.md`. It was written from that s
   - `a_end = k r + 0·(t − 2r) − k r = 0`;
   - `v0 < vf → k > 0` and `vf < v0 → k < 0`.
 
-  Together these are items 2–5 of the spec's Phase 1. Item 1 (safe, total, finite fields) comes from
+  Together these are items 2–5 of the spec's safety proof. Item 1 (safe, total, finite fields) comes from
   `#[total]`, the NaN goals and the `IsFinite` fields. Velocity is monotone because `k` has the sign of
   `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`, so every phase's acceleration has that sign.
 

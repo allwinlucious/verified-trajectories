@@ -60,7 +60,7 @@ triangle branch. For `Δv ≤ 2V` the bound is below `1.005e12 < T_HI`.
 
 ## What the functions guarantee
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
@@ -78,7 +78,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `Some` satisfies items 1–4. This margin permits rounding in the capacity and velocity
    change at the feasibility boundary.
 
-Phase 2 is proved in AnTT by the `optimal` clause of `fastest`. Its contract
+The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contract
 [`specs.Optimal`](../rattle/scurve/specs/Lib.antt) uses the same real minimum for both guarantees.
 
 6. **Real optimality and feasibility:** `Jerk1D.fastest_isLeast` proves that the `T*`

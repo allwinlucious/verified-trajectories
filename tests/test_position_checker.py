@@ -1,4 +1,4 @@
-"""Regression tests for the Phase 2 position time bound."""
+"""Regression tests for the optimality proof of the position time bound."""
 import math
 import subprocess
 import sys

@@ -1,7 +1,7 @@
 # Spec: one library with an online control loop
 
 A program drives a joint by asking, once per control cycle, where the joint should be next. This spec covers
-ROADMAP step S3: one library that validates the input, plans a motion, samples it at any time, replans when the
+ROADMAP: control-loop library. One library that validates the input, plans a motion, samples it at any time, replans when the
 input changes, and reports errors instead of returning a wrong motion. It is stated for one axis. Many axes are
 [many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
@@ -43,7 +43,7 @@ The answer is a motion of the least duration `T*`. Each combination is an existi
 | velocity | `+∞` | any `v0, vf` | [velocity-1dof.md](velocity-1dof.md), with `a_min = −a_max` |
 | velocity | finite | any | [velocity-state-1dof.md](velocity-state-1dof.md) |
 | position | `+∞` | any `v0, vf` | [position-state-1dof.md](position-state-1dof.md) |
-| position | finite | any | [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (binary open, S2) |
+| position | finite | any | [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (binary open, one-axis general binary) |
 
 The library has no other notion of a correct motion. Where a special case has its own verified solver (rest to
 rest, zero boundary accelerations), the library may use it, provided the guarantees below hold.

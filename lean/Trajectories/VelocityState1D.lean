@@ -1,6 +1,6 @@
 /-
 Time-optimal velocity control of one axis from any start state `(v0, a0)` to any target `(vf, af)`
-under acceleration and jerk limits (P6a, spec/velocity-state-1dof.md).
+under acceleration and jerk limits (velocity from any state, spec/velocity-state-1dof.md).
 
 With `|a0|, |af| ≤ aMax`, `aMax > 0`, `j > 0`, a motion of duration `T` is its acceleration `a` on
 `[0, T]` with `a 0 = a0`, `a T = af`, `|a| ≤ aMax`, `|a s - a r| ≤ j * |s - r|`, and

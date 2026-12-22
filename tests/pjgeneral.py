@@ -153,11 +153,11 @@ def self_test():
     # Equal nonzero accelerations can leave a gap right after duration zero.
     assert t_star(0.001, 0, 1, 0, 1, 1, 1, 1) >= 4
 
-    # Regressions at isolated roots and both sides of P6c's direct-ramp jump.
+    # Regressions at isolated roots and both sides of the jerk-limited moving states direct-ramp jump.
     for tag, args in pjstate.all_cases(0):
         d, v0, vf, v, a, j = args
         assert t_star(d, v0, 0, vf, 0, v, a, j) == pjstate.t_star(*args), tag
-    # Exercise the general polynomial equations independently of the P6c fast path.
+    # Exercise the general polynomial equations independently of the jerk-limited moving states fast path.
     for tag, args, _ in pjstate.EXAMPLES:
         d, v0, vf, v, a, j = map(Dec, args)
         t = min(t for s in (j, -j) for t in upper_times(

@@ -197,7 +197,7 @@ uses exact comparisons to select binary64 durations. There is no runtime
 acceptance test, and no `with_duration` solver: see below. Parsing and
 printing are outside the solver contract.
 
-Phase 1 requires finite fields, nonnegative durations, total time
+The safety proof requires finite fields, nonnegative durations, total time
 `T = d1 + d2 + d3 ≤ 1e13`, and zero time when `D = 0` and `v0 = vf` (the axis
 is already at `(pf, vf)`; the return loop of *Feasible durations* is the
 least *positive* feasible duration, not the optimum). At every instant
@@ -213,7 +213,7 @@ exceeds `1e-8` when `v_max² / a_max > 10⁷ / 3`. At the range corner
 `v_max = 1e6`, `a_max = 1e-6` it is approximately 3,000 m, so the guarantee
 there permits a large miss.
 
-Phase 2 compares `T` with the same attained real minimum `T*` as
+The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near
@@ -231,7 +231,7 @@ and ramps to `vf`. Its two ramps can have the same sign (for example
 fixes the last acceleration to `−k`, so it cannot return them. Adding
 `with_duration` needs a format with an independent last sign and a
 feasibility contract matching `exists_motion_iff` (blocked interval
-included); it is left out of this crate. The fastest solver's Phase 2
+included); it is left out of this crate. The fastest solver's optimality proof
 guarantee is unaffected: it only claims `T*`, at which the envelope motion
 is three-phase.
 

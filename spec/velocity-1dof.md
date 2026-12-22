@@ -49,7 +49,7 @@ velocity change of `2V` at `A_LO` takes `2e12`. Writing tests against the spec f
 
 ## What `fastest` guarantees
 
-Phase 1, proved first:
+The safety proof, proved first:
 
 1. **Safe:** it terminates, never panics and never produces a NaN or an infinity (`#[total]`).
 2. **Within limits:** `a_min ≤ p.a ≤ a_max`, exactly, with no tolerance.
@@ -58,7 +58,7 @@ Phase 1, proved first:
 5. **Moves the right way:** if `vf > v0` then `p.a > 0`, and if `vf < v0` then `p.a < 0`. If `vf = v0`,
    then `p.t = 0` and `p.a` may be any value within the limits.
 
-Phase 2, proved in AnTT by `fast-optimal` (`motion-fastest-returns-clause-optimal`):
+The optimality proof, proved in AnTT by `fast-optimal` (`motion-fastest-returns-clause-optimal`):
 
 6. **Time-optimal over the reals:** for every measurable `u : [0, T] → [a_min, a_max]` with
    `v0 + ∫₀ᵀ u = vf`, `T ≥ T*`, where `T* = (vf − v0)/a_max` if `vf ≥ v0`, and `(vf − v0)/a_min` otherwise.
@@ -79,7 +79,7 @@ A relative bound alone can't cover underflow; one rounding is within `2⁻⁵³�
 
 ## What `with_duration` guarantees
 
-Phase 1:
+The safety proof:
 
 1. **Safe:** it terminates, never panics and never produces a NaN or an infinity.
 2. **Exact duration:** on `Some(p)`, `p.t = t_f`.
@@ -97,7 +97,7 @@ the division at large limits: near `a_max = 1e6`, one ulp is about `1.2e-10`. No
 item 5 is exact: when an acceleration within the true limits exists, `with_duration` must find one. Computing
 `(vf − v0) / t_f` in `f64` has a relative error below `4.5e-16`, far inside `A_TOL`.
 
-Phase 2, proved in AnTT by `requested-agrees` and `motion-with_duration-returns-clause-agrees`:
+The optimality proof, proved in AnTT by `requested-agrees` and `motion-with_duration-returns-clause-agrees`:
 
 6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
    Both contracts use `fast_time`, which `fastest` proves equal to its returned duration. This

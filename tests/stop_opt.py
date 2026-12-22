@@ -1,4 +1,4 @@
-"""The time-optimal stop (ROADMAP 3.1, spec/brake-1dof.md): the envelope characterization against Ruckig.
+"""The time-optimal stop (ROADMAP: braking, spec/brake-1dof.md): the envelope characterization against Ruckig.
 
     python tests/stop_opt.py build/cases_brake.txt build/ruckig_brake.txt
 
