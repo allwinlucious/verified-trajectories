@@ -61,19 +61,31 @@ from the fields over the reals, so rounding a separate cruise field cannot chang
 
 ## Inputs
 
-The functions require finite f64 inputs in these inclusive ranges. Range endpoints are the
+The functions require finite f64 inputs in these ranges. Range endpoints are the
 binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `D` | `0 .. 2e3`, including subnormals |
-| `v_max, a_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
-| `t_f` (with_duration only) | `T_LO .. T_HI`, with `T_LO = 1e-9` and `T_HI = 1e13` |
+| `D` | finite and `D ≥ 0`, including subnormals; no separate upper cap |
+| `v_max, a_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `t_f` (with_duration only) | `T_LO ≤ t_f ≤ T_HI`, with `T_LO = 1e-9` and `T_HI = 7e3` |
 
-The positive lower bounds keep divisions by the limits or requested time away from zero.
-Squares of the requested time and products with the limits fit easily in binary64.
-On both branches `T* ≤ D/v_max + v_max/a_max` by the arithmetic–geometric mean inequality
-on the triangle branch. The latter is below `1.003e12 < T_HI` throughout the range.
+`L_LO` is kept because the proof needs the limits bounded away from zero: `Profiles.limit_lo`
+bounds `v/a`, the square-root and quotient bounds stay finite, and `T_LO` is the duration proof's
+positive lower bound (`Arithmetic.duration`). The old upper caps `D ≤ 2e3` and `1e13` are replaced.
+A successful motion has `D ≤ v_max T* < 1e9 · 7e3 = 7e12`; if the least duration exceeds `T_HI`,
+the call is rejected for its duration rather than for its displacement.
+
+**Errors.** Non-finite inputs, `D < 0`, a limit outside `[L_LO, 1e9)`, or a requested `t_f < T_LO`
+are `ErrorInvalidInput`. A valid input whose least trajectory duration exceeds `7e3 s`, or a
+requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
+`[T_LO, T_HI]` for which no profile of exactly that duration exists still returns `None`.
+
+**Range and tolerance status.** The `position` binary does not yet accept this range: it still checks
+`0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, and
+has no error for a duration above `7e3`. Its tolerances were chosen for the old range; at limits up
+to `1e9` some become too loose or too tight (see `docs/input-range-work.md`), so they are not yet
+re-derived here.
 
 ## What the functions guarantee
 

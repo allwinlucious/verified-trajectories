@@ -6,8 +6,9 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 [many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
 
-**Status:** nothing here is built or proved yet. *Proof obligations* lists what must be proved, *Open questions*
-what is not decided. Statements about the existing solvers refer to their own specs.
+**Status:** nothing here is built or proved yet; no binary accepts the new input range below.
+*Proof obligations* lists what must be proved, *Open questions* what is not decided. Statements about
+the existing solvers refer to their own specs.
 
 ## The input
 
@@ -140,7 +141,7 @@ controller's stored trajectory and cycle count are unchanged.
 | no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput` |
 | `δ` not finite or outside its range (at construction) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
-| `T*` exists but exceeds `1e13` | `ErrorTrajectoryDuration` |
+| `T*` exists but exceeds `7e3` | `ErrorTrajectoryDuration` |
 
 The result codes are `Working 0`, `Finished 1`, `ErrorInvalidInput −100`,
 `ErrorTrajectoryDuration −101`. For one axis there is no other failure: `ErrorExecutionTimeCalculation` and
@@ -153,9 +154,16 @@ when `|v0 + a0|a0|/(2 j_max)| ≤ v_max` and `|vf − af|af|/(2 j_max)| ≤ v_ma
 have one and others do not, and the library must decide exactly which. A state late in a trajectory can have
 `v0 + a0|a0|/(2 j_max)` far above `v_max`; the rest of the old trajectory covers the case of an unchanged target.
 
-**Supported range** (values as binary64 encodings of the literals): `v_max, a_max, j_max` in `[1e-6, 1e6]`;
-`|p0|, |pf| ≤ 1e9`; `|pf − p0| ≤ 1e4` in position control; `|v0|, |vf| ≤ 2000` in velocity control; `t ≤ 1e13`.
-These are the common ranges of the general solvers in the table above; the range of positions is new.
+**Supported range** (values as binary64 encodings of the literals): positive limits `v_max, a_max` and finite
+`j_max` in `[1e-6, 1e9)` (upper endpoint exclusive; the old upper cap was `1e6`); positions `p0, pf` and velocities
+`v0, vf` are finite binary64 values with exact finite `pf − p0` in position control, and in position control
+`|v0|, |vf| ≤ v_max`; accelerations obey `|a0|, |af| ≤ a_max` (with the effective limits below); cycle time `δ`
+stays in `[1e-6, 1e3]`; every returned trajectory duration `T` is at most `7e3` s. The old caps `|p0|, |pf| ≤ 1e9`,
+`|pf − p0| ≤ 1e4`, and `|v0|, |vf| ≤ 2000`, and the old duration cap `1e13`, are replaced. Anything outside this
+range is rejected with `ErrorInvalidInput`, and a valid input whose least duration exceeds `7e3 s` is
+`ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the arithmetic
+proofs need bounded nonzero divisors and rounding terms. No binary exists for this library yet, so none accepts
+this range; the existing one-axis binaries still enforce their old narrower ranges in their own specs.
 
 ## Checking input without planning
 
@@ -202,7 +210,7 @@ calculation starts from*:
    extreme limit ratios, and the library must state them, not only `1e-8`).
 4. **Time-optimal:** `|T − T*| ≤ ε T* + η` with the solver's constants, and `T*` is the least duration over all real
    motions.
-5. **Sensible duration:** `d ≥ 0`, `T ≤ 1e13`, and `T = 0` when the current state equals the target state.
+5. **Sensible duration:** `d ≥ 0`, `T ≤ 7e3`, and `T = 0` when the current state equals the target state.
 6. **Samples are accurate:** for `0 ≤ t ≤ T`, `|sample − exact motion| ≤ (β_p, β_v, β_a)`, where the `β` are explicit
    functions of the input, stated in the contract and proved. So sampled velocity and acceleration are within their
    limits up to `β_v, β_a`.
@@ -278,6 +286,9 @@ Each row is checked in exact arithmetic on the returned phases.
 - **Packaging.** Whether Rattle can produce a library callable from C (and so from Python), or only a program, is not
   yet known. A program spoken to over a pipe would not meet the real-time goal.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
-- **Ranges.** The general jerk-limited solver does not exist yet, so its range and error constants are unknown.
-  `|pf − p0| ≤ 1e4` can also fail partway through a valid motion: with `v0 = 200`, `a_max = 1`, `j_max = +∞`, stopping
-  takes `20000`, so replanning there is `ErrorInvalidInput`. The same can happen after a recovery.
+- **Ranges.** The general jerk-limited solver does not exist yet, so its precise error constants are unknown.
+  Under the new range, a state late in a long motion can have a remaining stopping time above `7e3`, making a
+  replan `ErrorTrajectoryDuration`; the same can happen after a recovery. The old `|pf − p0| ≤ 1e4` example is
+  replaced by this duration-cap limit, and the sample error bounds at large positions remain to be derived.
+  At limits near `1e9`, relative limit allowances of `1e-12` become `1e-3` absolute and the old absolute
+  tolerances are below one ulp at `1e9`; `docs/input-range-work.md` lists them.

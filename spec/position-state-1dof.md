@@ -160,15 +160,30 @@ All four guarantees over the reals are proved in Lean in
 
 ## Binary64 inputs and profile
 
-All five inputs are finite binary64 numbers. The inclusive bounds refer to the
-binary64 encodings of the literals. The signed displacement `D` lies in
-`[-10000, 10000]`, both endpoint velocities satisfy `|v0| ≤ v_max` and
-`|vf| ≤ v_max`, and both positive limits lie in `[1e-6, 1e6]`. Subnormals are
-allowed, including a subnormal `D` and subnormal differences `vf − v0`. The
-single-ramp decision at `D = D_ramp` uses the exact binary64 values of all
-inputs: there is no tolerance band around the jump discontinuity there, so a
-subnormal `D` on the overshoot side of `D_ramp` for same-sign velocities
-selects the return loop, not the direct ramp.
+All five inputs are finite binary64 numbers. The signed displacement `D` is
+finite with no separate cap, both endpoint velocities are finite and satisfy
+`|v0| ≤ v_max` and `|vf| ≤ v_max`, and both positive limits lie in
+`[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint exclusive). `L_LO` is kept
+because the exact proof `Limit` and `Bridge` estimates need the limits bounded
+away from zero; the dyadic horizons, `a/j` ratios, and `timeBound` rely on it.
+The old `|D| ≤ 10000`, upper limit `1e6`, and duration cap `1e13` are replaced.
+Subnormals are allowed, including a subnormal `D` and subnormal differences
+`vf − v0`. The single-ramp decision at `D = D_ramp` uses the exact binary64
+values of all inputs: there is no tolerance band around the jump discontinuity
+there, so a subnormal `D` on the overshoot side of `D_ramp` for same-sign
+velocities selects the return loop, not the direct ramp.
+
+**Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
+`|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
+move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
+
+**Range and tolerance status.** The `position_state` binary does not yet accept
+this range: `main` asserts the old `|D| ≤ 10000` and
+`v_max, a_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead of
+returning an error), and it has no duration error. Its tolerances were chosen
+for the old range; near limits of `1e9` some become too loose or too tight (see
+`docs/input-range-work.md`), so they are not yet re-derived here.
 
 `fastest(D, v0, vf, v_max, a_max)` returns three durations `d1, d2, d3` and a
 signed acceleration `k`. Apply accelerations `k, 0, −k` for `d1, d2, d3`
@@ -198,7 +213,7 @@ acceptance test, and no `with_duration` solver: see below. Parsing and
 printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
-`T = d1 + d2 + d3 ≤ 1e13`, and zero time when `D = 0` and `v0 = vf` (the axis
+`T = d1 + d2 + d3 ≤ 7e3`, and zero time when `D = 0` and `v0 = vf` (the axis
 is already at `(pf, vf)`; the return loop of *Feasible durations* is the
 least *positive* feasible duration, not the optimum). At every instant
 `|acceleration| ≤ a_max` (each phase acceleration is `k`, `0` or `−k`) and
@@ -209,9 +224,13 @@ The final velocity error is below `1e-8`. The final position (displacement)
 error is below `max(1e-8, 3e-15 v_max² / a_max)`. The second term accounts
 for cancellation between displacement excursions of order `v_max² / a_max`
 on reversals at large velocity limit and small acceleration. The allowance
-exceeds `1e-8` when `v_max² / a_max > 10⁷ / 3`. At the range corner
-`v_max = 1e6`, `a_max = 1e-6` it is approximately 3,000 m, so the guarantee
-there permits a large miss.
+exceeds `1e-8` when `v_max² / a_max > 10⁷ / 3`. At the new range corner
+`v_max = 1e9`, `a_max = 1e-6` it is approximately `3,000,000,000 m`, so the
+guarantee there permits a very large miss; the absolute floor `1e-8` is also
+below one binary64 ulp at displacement `7e12` (`9.77e-4`). Both are among the
+error bounds that `docs/input-range-work.md` flags for re-derivation. An input
+whose least duration exceeds `7e3 s` is rejected with `ErrorTrajectoryDuration`
+instead of returning a profile.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is

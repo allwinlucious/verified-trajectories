@@ -78,13 +78,27 @@ the inputs.
 
 | Input | Range or condition |
 |---|---|
-| `v_max, a_max, j` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6`, inclusive |
-| `v0, a0` | `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2j(v_max - |v0|)` |
+| `v_max, a_max, j` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `v0, a0` | finite, `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2j(v_max - |v0|)` |
 
-Zero and subnormal state components are allowed. The positive lower bounds avoid division
-by zero in the ramp and time bound. Products and squares for the state and envelope
-formulas fit in binary64, with underflow possible near rest. Throughout the domain,
-`T_stop = v_max/a_max + 2a_max/j < 3.001e12 < T_HI = 1e13`.
+Zero and subnormal state components are allowed. `L_LO` is kept because the proof needs the
+limits bounded away from zero: `limit-positive`, `inv-bound` (`≤ 1000100`), and `hold-denominator`
+bound the reciprocals of the limits and of `j · a`; without a positive lower bound those divisions
+and rounding bounds break. The old upper cap `1e6` and duration cap `1e13` are replaced by limits
+below `1e9` and a maximum output duration of `7e3 s`. The real worst-case bound is now
+`T_stop = v_max/a_max + 2a_max/j < 3.001e15 s`, so it no longer lies below `7e3`.
+
+**Errors.** Non-finite inputs, a limit outside `[L_LO, 1e9)`, or a state outside the condition
+`|v0| ≤ v_max`, `|a0| ≤ a_max`, `a0² ≤ 2j(v_max − |v0|)` are `ErrorInvalidInput`. If the least stop
+duration exceeds `7e3 s`, the call is `ErrorTrajectoryDuration`; a returned profile has duration at
+most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do not depend on the
+duration cap; the cap is an accepted-output rule for the solver.
+
+**Range and tolerance status.** The `brake` binary does not yet accept this range: `check_range`
+still requires `v_max, a_max, j ∈ [1e-6, 1e6]`, an invalid input returns the empty (all-zero)
+profile rather than an error, and there is no duration error for a stop longer than `7e3 s`. Its
+tolerances were chosen for the old range; near `1e9` some become too loose or too tight (see
+`docs/input-range-work.md`), so they are not yet re-derived here.
 
 ## What `stop` guarantees
 

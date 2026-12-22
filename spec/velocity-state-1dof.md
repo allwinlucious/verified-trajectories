@@ -140,11 +140,26 @@ or `|af| = a_max`):
 
 ## Binary64 inputs and profile
 
-All six inputs are finite binary64 numbers. The inclusive bounds refer to the
-binary64 encodings of the literals. Both velocities lie in `[-2000, 2000]`,
-both accelerations in `[-a_max, a_max]`, and both positive limits in
-`[1e-6, 1e6]`. Subnormals are allowed, including differences of adjacent
-velocities. The direct-ramp decision uses the exact values of both velocities.
+All six inputs are finite binary64 numbers. Both velocities are finite with no
+separate cap, both accelerations lie in `[-a_max, a_max]`, and both positive
+limits lie in `[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint exclusive).
+`L_LO` is kept because the exact proof `Limit` and `Bridge` estimates need the
+limits bounded away from zero: the `a/j` ratios, `timeBound`, and the dyadic
+rounding allowance are controlled only with a positive lower bound. The old
+`|v0|, |vf| ≤ 2000` cap, upper limit `1e6`, and duration cap `1e13` are
+replaced. Subnormals are allowed, including differences of adjacent velocities.
+The direct-ramp decision uses the exact values of both velocities.
+
+**Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
+`|a0| > a_max` or `|af| > a_max` are `ErrorInvalidInput`. An input whose least
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range and tolerance status.** The `velocity_state` binary does not yet accept
+this range: `main` asserts the old `|v0|, |vf| ≤ 2000` and
+`a_max, j_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead of
+returning an error), and it has no duration error. Its tolerances were chosen
+for the old range; near limits of `1e9` some become too loose or too tight (see
+`docs/input-range-work.md`), so they are not yet re-derived here.
 
 `fastest(v0, a0, vf, af, a_max, j_max)` returns three durations and a signed
 jerk `k`. Apply jerks `k, 0, -k` for `d1, d2, d3` respectively. A zero duration
@@ -169,15 +184,20 @@ uses exact comparisons to select binary64 durations. There is no runtime
 acceptance test. Parsing and printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
-`T = d1 + d2 + d3 ≤ 1e13`, and zero time for identical states. At every instant
+`T = d1 + d2 + d3 ≤ 7e3`, and zero time for identical states. At every instant
 `|jerk| ≤ j_max` and `|a| ≤ (1 + 1e-12) a_max`. The latter follows from
 checking each endpoint of each linear phase. The final acceleration error
 is below `1e-8`. The final velocity error is below
 `max(1e-8, 3e-15 a_max² / j_max)`. The second term accounts for cancellation
 between velocity excursions of order `a_max² / j_max` on reversals at large
 acceleration and small jerk. The allowance exceeds `1e-8` when
-`a_max² / j_max > 10⁷ / 3`. At the range corner `a_max = 1e6`, `j_max = 1e-6`
-it is approximately 3,000 m/s, so the guarantee there permits a large miss.
+`a_max² / j_max > 10⁷ / 3`. At the new range corner `a_max = 1e9`,
+`j_max = 1e-6` it is approximately `3,000,000,000 m/s`, so the guarantee
+there permits a very large miss; the absolute floor `1e-8` is also below one
+binary64 ulp at velocity `1e9` (`1.19e-7`). Both are among the error bounds
+that `docs/input-range-work.md` flags for re-derivation. An input whose least
+duration exceeds `7e3 s` is rejected with `ErrorTrajectoryDuration` instead
+of returning a profile.
 
 The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is

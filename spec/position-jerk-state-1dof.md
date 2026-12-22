@@ -132,13 +132,29 @@ duration characterization above uses the additional interpolation argument.
 
 ## Binary64 inputs and profile
 
-All six inputs are finite binary64 numbers. The inclusive bounds refer to
-the binary64 encodings of the literals. The displacement `D = pf − p0` lies in
-`[-2000, 2000]` (subnormals included), all three limits `v_max, a_max, j_max`
-lie in `[1e-6, 1e6]`, and `|v0|, |vf| ≤ v_max`. Subnormal differences of
-adjacent velocities and displacements are allowed. The side of the
-direct-ramp jump (`D` against `D₀`) and of every ramp-regime boundary is
-decided on the exact binary64 values, never on rounded quotients.
+All six inputs are finite binary64 numbers. The displacement `D = pf − p0` is
+finite with no separate cap (subnormals included), all three limits
+`v_max, a_max, j_max` lie in `[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint
+exclusive), and `|v0|, |vf| ≤ v_max`. `L_LO` is kept because the proof needs
+the limits bounded away from zero: `Bridge` uses the lower bound for the
+ramp-rate bounds (`α_floor`, `ramp_time`), the exact dyadic operations, and
+the rounding allowances. The old `|D| ≤ 2000`, upper limit `1e6`, and duration
+cap `1e13` are replaced. Subnormal differences of adjacent velocities and
+displacements are allowed. The side of the direct-ramp jump (`D` against `D₀`)
+and of every ramp-regime boundary is decided on the exact binary64 values,
+never on rounded quotients.
+
+**Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
+`|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
+move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
+
+**Range and tolerance status.** The `position_jerk_state` binary does not yet
+accept this range: `main` asserts the old `|D| ≤ 2000` and
+`v_max, a_max, j_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead
+of returning an error), and it has no duration error. Its tolerances were
+chosen for the old range; near limits of `1e9` some become too loose or too
+tight (see `docs/input-range-work.md`), so they are not yet re-derived here.
 
 `fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
 `(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
@@ -149,9 +165,8 @@ peak velocity, `c` cruises there, and the last three ramp down to `vf`.
 A zero duration has no effect. In a phase of jerk `u` and length `s`,
 `a′ = a + u s`, `v′ = v + (a + a′) s/2` and
 `p′ = p + v s + a s²/2 + u s³/6` over the reals. The total time is
-`T = 2r1 + h1 + c + 2r2 + h2`. Set `T_HI = 1e13`: two ramps of at most
-`2v_max/a_max + a_max/j_max` each plus a cruise of at most `2000/1e-6` give
-`T* < 8.01e12 < T_HI` on the whole input range.
+`T = 2r1 + h1 + c + 2r2 + h2`. Set `T_HI = 7e3`; outputs with `T > T_HI` are
+rejected with `ErrorTrajectoryDuration`.
 
 The program reads whitespace-separated rows, skipping blank and comment
 (`#`) lines, and writes one row per case with round-trippable binary64 fields:
@@ -193,10 +208,16 @@ direct ramp reaches both targets exactly. Staying at rest for the same
 time violates both bounds, even with the large acceleration limit.
 
 **Position limitation.** On long reversals the scaled allowance can exceed
-the requested displacement. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`,
-the diagnostic `p_end` is `1`. Exact replay of the returned phases gives
-`p(T) ≈ −180.00755269654547`. The allowance is about 40,000 because
-`T ≈ 4·10¹²`. Even a displacement in the opposite direction meets this bound.
+the requested displacement. The old example
+`pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` had diagnostic `p_end = 1`,
+exact replay `p(T) ≈ −180.00755269654547`, and allowance about 40,000 from
+`T ≈ 4·10¹²`; under the new duration cap it is rejected with
+`ErrorTrajectoryDuration` because `T > 7e3`. At the new extreme
+`v_max = 1e9`, `T = 7e3`, the position allowance is
+`1e-9 + 1e-14 · 1e9 · 7e3 = 0.070000001 m`, while the velocity bound `2e-9`
+is only `0.0168` binary64 ulp at `v = 1e9` (`ulp = 1.19e-7`); the limit
+allowances `(1 + 1e-12) v_max` and `(1 + 1e-12) a_max` are `1e-3` in absolute
+units. `docs/input-range-work.md` lists these bounds for re-derivation.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is

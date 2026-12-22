@@ -27,25 +27,40 @@ Every function `requires` all of these, so the implementation never sees anythin
 
 | Input | Meaning | Allowed values |
 |---|---|---|
-| `v0` | start velocity | `−V ≤ v0 ≤ V` |
-| `vf` | target velocity | `−V ≤ vf ≤ V` |
-| `a_max` | largest acceleration | `A_LO ≤ a_max ≤ A_HI` |
-| `a_min` | smallest acceleration (braking, negative) | `−A_HI ≤ a_min ≤ −A_LO` |
+| `v0` | start velocity | any finite binary64 value |
+| `vf` | target velocity | any finite binary64 value |
+| `a_max` | largest acceleration | `L_LO ≤ a_max < 1e9` |
+| `a_min` | smallest acceleration (braking, negative) | `−1e9 < a_min ≤ −L_LO` |
 | `t_f` | required duration (`with_duration` only) | `T_LO ≤ t_f ≤ T_HI` |
+
+The velocity states have no separate cap: their difference is what enters the problem, and an input
+whose fastest motion takes more than `T_HI` is rejected for its duration instead.
 
 | Constant | Value | Why |
 |---|---|---|
-| `V` | `1e6` | Bounds rounding error and rules out overflow |
-| `A_LO`, `A_HI` | `1e-6`, `1e6` | Strictly nonzero limits, so nothing divides by zero |
-| `T_LO`, `T_HI` | `1e-9`, `1e13` | Strictly positive duration, so nothing divides by zero; `T_HI ≥ 2V / A_LO`, the longest fastest profile |
-| `V_TOL` | `1e-8` | How close the final velocity must be to `vf` |
+| `L_LO` | `1e-6` | Retained lower bound the proof needs: `a_max` and `|a_min|` must stay bounded away from zero so the divisor and reciprocal bounds (`Divisor` needs `≥ 1e-10`, `inv-size ≤ 1e10`) and the rounding bounds remain valid |
+| `L_HI` | `1e9`, exclusive | New upper bound: every acceleration limit is below `1e9` |
+| `T_LO` | `1e-9` | Retained lower bound the proof needs: keeps the duration divisor away from zero and lets the proof absorb the absolute rounding term (`carry`) in the feasibility estimate |
+| `T_HI` | `7e3` | New maximum trajectory duration in seconds |
+| `V_TOL` | `1e-8` | How close the final velocity must be to `vf` (chosen for the old range; see the tolerance note below) |
 | `A_TOL` | `1e-12` | How far `with_duration` may exceed a limit, relative to it, to allow for rounding |
 
-The bounds are part of the contract: each one rules out a case where a naive formula divides by zero
-or overflows, such as a zero braking limit or a zero duration.
+The lower limits are part of the contract: each bounds a division or reciprocal that the proofs
+control. The old numerator cap `V = 1e6` is removed; the proof's arithmetic bounds must instead be
+stated for the new scales, and every input whose least duration exceeds `T_HI` is rejected as
+described under **Errors**.
 
-`T_HI` was `1e12` in the first draft. The test generator showed that this broke item 3 of `fastest`: a
-velocity change of `2V` at `A_LO` takes `2e12`. Writing tests against the spec found a bug in the spec.
+**Errors.** Inputs outside the table are `ErrorInvalidInput`: non-finite values, a non-positive
+limit, or a limit with magnitude outside `[L_LO, 1e9)`; for `with_duration`, `t_f < T_LO` is also
+`ErrorInvalidInput`. A valid input whose least trajectory duration `T*` is above `7e3 s`, and a
+requested `t_f > 7e3 s`, are `ErrorTrajectoryDuration`. A valid `with_duration` request in
+`[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
+
+**Range status.** The `velocity` binary does not yet accept this range: it still checks
+`|v0|, |vf| ≤ 1e6`, `a_max, |a_min| ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
+that old range, and has no error for a duration above `7e3`. Its tolerances were chosen for the old
+range; at limits near `1e9` some become too loose or too tight (see `docs/input-range-work.md`), so
+they are not yet re-derived here.
 
 ## What `fastest` guarantees
 
@@ -125,8 +140,8 @@ motion planner. They compare both functions with [Ruckig](https://github.com/pan
 public API, using a velocity control interface with a second-order (jerk-unlimited) profile. Ruckig is
 fetched at a pinned commit when the tests build, and none of its code is in this repository.
 
-- Random inputs across the allowed ranges, plus every corner: `±V`, `A_LO`, `A_HI`, `T_LO`, `T_HI`,
-  `v0 = vf`, and `vf − v0` of one ulp.
+- Random inputs across the old allowed ranges, plus every corner: `±V`, `A_LO`, `A_HI`, `T_LO`, `T_HI`,
+  `v0 = vf`, and `vf − v0` of one ulp. The test generator has not yet been extended to the new range.
 - For each input, both answers must meet this spec. Durations must agree to `1e-12` relative, and
   `with_duration` must succeed or fail on the same inputs.
 - Every disagreement is listed in the test report with its input. It is then either a gap in this spec,
@@ -135,7 +150,7 @@ fetched at a pinned commit when the tests build, and none of its code is in this
 Known differences, from the first run (81,077 cases, Ruckig `4b30fdc`). Within Ruckig's documented range,
 Ruckig meets every guarantee above, and its durations are within 0.92 ulp of the exact optimum.
 
-- **Range.** Ruckig's README supports durations up to `7e3` s. Cases beyond it are reported, not compared.
+- **Range.** The first comparison was made on the old range; cases with durations beyond `7e3` s were reported, not compared. Under this spec they are outside the accepted range and return `ErrorTrajectoryDuration`.
 - **A `t_f` that is too short.** Ruckig treats `t_f` as a minimum and returns a longer profile, where
   `with_duration` returns `None`.
 - **A change of one ulp.** For `|vf − v0|` below its precision, Ruckig returns an empty profile (`t = 0`),

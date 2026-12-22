@@ -45,18 +45,32 @@ duration is derived over the reals to preserve the requested total.
 
 ## Inputs
 
-The functions require finite f64 inputs in these inclusive ranges. Range endpoints are the
+The functions require finite f64 inputs in these ranges. Range endpoints are the
 binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `v0, vf` | `-V .. V`, with `V = 2e3`, including subnormals |
-| `a_max, j_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
-| `t_f` (with_duration only) | `T_LO .. T_HI`, with `T_LO = 1e-9` and `T_HI = 1e13` |
+| `v0, vf` | any finite binary64 values, including subnormals; no separate velocity cap |
+| `a_max, j_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `t_f` (with_duration only) | `T_LO ≤ t_f ≤ T_HI`, with `T_LO = 1e-9` and `T_HI = 7e3` |
 
-These positive bounds avoid division by zero and bound all time squares and products with the
-limits. On both branches `T* ≤ Δv/a_max + a_max/j_max` by arithmetic–geometric mean on the
-triangle branch. For `Δv ≤ 2V` the bound is below `1.005e12 < T_HI`.
+`L_LO` is kept because the proof needs a positive lower bound: `Kin.Lim` guards the `a/j` ratio,
+the square-root bounds in `Roots` need `sqrt(j)` bounded away from zero, and `T_LO` keeps the
+requested-duration divisor and its rounding term away from zero. The old velocity cap `±2e3`,
+upper limit `1e6`, and duration cap `1e13` are replaced. A successful move satisfies
+`Δv ≤ a_max T* < 1e9 · 7e3 = 7e12`; a larger change needs a duration above the cap and is rejected
+with the duration error.
+
+**Errors.** Non-finite values, a non-positive limit, a limit outside `[L_LO, 1e9)`, or a requested
+`t_f < T_LO` are `ErrorInvalidInput`. A valid input whose least duration exceeds `7e3 s`, or a
+requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
+`[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
+
+**Range and tolerance status.** The `scurve` binary does not yet accept this range: it still checks
+`|v0|, |vf| ≤ 2e3`, `a_max, j_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
+it, and has no error for a duration above `7e3`. Its tolerances were chosen for the old range; near
+`1e9` some become too loose or too tight (see `docs/input-range-work.md`), and they are not yet
+re-derived here.
 
 ## What the functions guarantee
 

@@ -65,19 +65,29 @@ and its lower bound without a theorem characterizing all feasible durations.
 
 ## Inputs
 
-`fastest` requires finite f64 inputs in these inclusive ranges. Range endpoints are
+`fastest` requires finite f64 inputs in these ranges. Range endpoints are
 the binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `D` | `0 .. 2e3`, including subnormals |
-| `v_max, a_max, j_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
+| `D` | finite and `D ≥ 0`, including subnormals; no separate upper cap |
+| `v_max, a_max, j_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| output duration | at most `T_HI = 7e3` seconds |
 
-The positive lower bounds prevent division by zero. The closed-form regime tests
-and their discriminants fit in binary64. Set `T_HI = 1e13`: both branches give
-`T* ≤ 2 t_r(v_max) + D/v_max`, since `t_r` is increasing and the no-cruise peak is at
-most `v_max`. The bound `t_r(v_max) ≤ v_max/a_max + a_max/j_max` gives
-`T* < 4.003e12 < T_HI`.
+`L_LO` is kept because the proof needs strictly positive limits bounded away from zero: it keeps
+the closed-form regime quotients, discriminants, cube-root and square-root bounds (`limit_lo` and
+the `Validation`/`Candidate` arithmetic estimates) finite and their reciprocals controlled. The old
+caps `D ≤ 2e3` and `1e6` are replaced. A successful move has `D ≤ v_max T* < 1e9 · 7e3 = 7e12`.
+The least duration is now required to be at most `7e3 s`; if it is larger, the call is rejected for
+its duration.
+
+**Errors.** Non-finite values, `D < 0`, or a limit outside `[L_LO, 1e9)` are `ErrorInvalidInput`.
+A valid input whose least trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range and tolerance status.** The `position_jerk` binary does not yet accept this range: it still
+checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, and has no duration error. Its
+tolerances were chosen for the old range; near `1e9` some become too loose or too tight (see
+`docs/input-range-work.md`), so they are not yet re-derived here.
 
 ## What `fastest` guarantees
 

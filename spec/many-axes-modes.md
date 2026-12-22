@@ -6,7 +6,16 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 [library-and-online-loop.md](library-and-online-loop.md) gives the types, sampling, the loop and the errors, which
 apply to each axis here.
 
-**Status:** only what *What is already proved* lists. No program constructs synchronized motions yet.
+**Status:** only what *What is already proved* lists. No program constructs synchronized motions yet, so no
+binary accepts the new input range below.
+
+**Accepted input range (not yet implemented).** Each enabled axis follows the library spec's range: positive
+`v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
+divisors, reciprocals and rounding terms), finite positions, velocities and
+accelerations obeying the state conditions, and a common trajectory duration `T ≤ 7e3 s`. Anything outside the
+library's range or a disabled axis's finite-state condition is `ErrorInvalidInput`; a valid group whose common
+duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). The existing one-axis
+binaries still use their old narrower ranges; no many-axis binary exists yet.
 
 ## Input
 
@@ -169,7 +178,7 @@ feasible set. A phase group with mixed interfaces is not collinear.
 | a disabled axis with non-finite `p0, v0, a0` | `ErrorInvalidInput` |
 | the synchronized axes have no common duration | `ErrorInvalidInput` |
 | an axis that ends before `T` would leave its velocity limit (above) | `ErrorSynchronizationCalculation` |
-| `T > 1e13` | `ErrorTrajectoryDuration` |
+| `T > 7e3` (or a required duration above the cap) | `ErrorTrajectoryDuration` |
 
 No partial result: on an error no axis gets a new trajectory.
 

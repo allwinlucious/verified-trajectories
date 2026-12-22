@@ -22,6 +22,25 @@ could end before the violation. This spec assumes both conditions. For
 example, starting at `V` with inward acceleration is permitted if removing
 it does not take velocity below `−V`.
 
+## Accepted input range and errors (not yet built)
+
+For a solver, all kinematic limits are positive and lie in
+`[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint exclusive). `L_LO` is kept
+for the same reason as in [position-jerk-state-1dof.md](position-jerk-state-1dof.md):
+the finite arithmetic and root estimates need limits bounded away from zero,
+whereas the real-number theorems above need only positivity. Positions,
+velocities and accelerations are finite binary64 values; `|a0|, |af| ≤ A` and
+`|v0|, |vf| ≤ V` are required, together with the two directional conditions
+above for reachability of every displacement. Inputs outside these bounds,
+non-finite values, a target outside the limits, or a target for which no
+motion exists are `ErrorInvalidInput`. A valid input whose least duration
+exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range status.** No binary for this general jerk-limited problem exists yet,
+so nothing accepts the new range; the Decimal reference and the test corpora
+still use the old narrower scales and tolerances (`10⁻³⁶` polynomial,
+`10⁻³⁰` phase in the reference) tuned to those ranges.
+
 ## The least envelope root
 
 For a fixed T keep the velocity and acceleration endpoints and all three
