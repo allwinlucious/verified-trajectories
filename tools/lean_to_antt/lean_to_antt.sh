@@ -3,7 +3,7 @@
 #
 #   lean_to_antt.sh THEOREMS_FILE WORK_DIR
 #
-# THEOREMS_FILE: one fully qualified Lean name per line ('#' comments), of a
+# THEOREMS_FILE: one fully qualified ASCII name per line ('#' comments), of a
 # theorem that LEAN_DIR/Trajectories.lean reaches through its imports.
 # Environment:
 #   ANTT_SRC     AnTT source tree (with lib/, Cargo.toml and mathlib/). No default
@@ -23,32 +23,30 @@ die() { echo "lean_to_antt: $*" >&2; exit 2; }
 # --- parse the theorem list -------------------------------------------------
 parse_list() {
   [ -f "$1" ] || die "theorems file not found: $1"
-  _tmp=$(mktemp)
-  # Strip comments and blank lines; reject anything not fully qualified.
-  while IFS= read -r _line || [ -n "$_line" ]; do
-    _line=$(printf '%s' "$_line" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
-    [ -n "$_line" ] || continue
-    case $_line in
-      *.*) ;;
-      *) rm -f "$_tmp"; die "theorem name is not fully qualified (needs a namespace): $_line" ;;
-    esac
-    case $_line in
-      *[!A-Za-z0-9_.\']*|.*|*.) rm -f "$_tmp"; die "bad theorem name: $_line" ;;
-    esac
-    printf '%s\n' "$_line" >> "$_tmp"
-  done < "$1"
-  [ -s "$_tmp" ] || { rm -f "$_tmp"; die "no theorems listed in $1"; }
-  awk '!seen[$0]++' "$_tmp"; rm -f "$_tmp" # check.py refuses a repeated name
+  # Validate the original bytes in one pass. Shell read silently drops NULs.
+  LC_ALL=C awk '
+    function fail(msg) { print "lean_to_antt: " msg > "/dev/stderr"; exit 2 }
+    /\0/ { fail("NUL byte in theorems file") }
+    { sub(/#.*/, ""); sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+    !length { next }
+    !/\./ { fail("theorem name is not fully qualified (needs a namespace): " $0) }
+    /[^A-Za-z0-9_.\047]|^\.|\.$/ { fail("bad theorem name: " $0) }
+    !seen[$0]++ # check.py refuses a repeated name
+  ' < "$1"
 }
 
 [ $# -eq 2 ] || die "usage: lean_to_antt.sh THEOREMS_FILE WORK_DIR"
-THEOREMS_FILE=$1; WORK_IN=$2
-# First, so that no verdict or statement of an earlier run outlives a failed one.
-if [ -e "$WORK_IN/.mathlib-antt" ]; then
-  rm -rf "$WORK_IN/statements" "$WORK_IN/out" "$WORK_IN/check.log" "$WORK_IN/check.time" \
-    "$WORK_IN/lean.dump" "$WORK_IN/left-out.tsv"
+THEOREMS_FILE=$1
+mkdir -p -- "$2"; WORK=$(CDPATH= cd -- "$2" && pwd)
+# Hold the directory lock from cleanup through the final verdict.
+exec 9< "$WORK"
+flock -n 9 || die "cannot lock WORK_DIR (another run may be active): $WORK"
+if [ -e "$WORK/.mathlib-antt" ]; then
+  rm -rf "$WORK/statements" "$WORK/out" "$WORK/check.log" "$WORK/check.time" \
+    "$WORK/lean.dump" "$WORK/left-out.tsv"
 fi
 NAMES=$(parse_list "$THEOREMS_FILE")
+[ -n "$NAMES" ] || die "no theorems listed in $THEOREMS_FILE"
 
 # --- locate inputs ----------------------------------------------------------
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -69,7 +67,6 @@ JOBS=${JOBS:-1}; TASK_MEMORY=${TASK_MEMORY:-6GiB}
 case $JOBS in *[!0-9]*|'') die "JOBS must be a positive integer" ;; esac
 [ "$JOBS" -gt 0 ] || die "JOBS must be a positive integer"
 
-mkdir -p "$WORK_IN"; WORK=$(CDPATH= cd -- "$WORK_IN" && pwd)
 if [ -n "$(ls -A "$WORK")" ] && [ ! -e "$WORK/.mathlib-antt" ]; then
   die "WORK_DIR must be empty, or the folder of an earlier run: $WORK"
 fi
@@ -94,7 +91,7 @@ LEAN_BIN=$LEAN_SYSROOT/bin/lean
 case $("$LEAN_BIN" --version) in *"version 4.35.0,"*) ;; *) die "this needs Lean 4.35.0" ;; esac
 
 # --- build AnTT (binaries land in WORK, ANTT_SRC may be read-only) ----------
-# Always: cargo decides what is stale, so old kernels never judge new sources.
+# Cargo uses timestamps for both builds. Use a fresh WORK_DIR for backdated sources.
 echo "== build antt / antt-core"
 cargo build --release --manifest-path "$ANTT_SRC/Cargo.toml" \
   -p antt -p antt-core --target-dir "$WORK/antt-target"

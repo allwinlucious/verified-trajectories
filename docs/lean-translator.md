@@ -6,12 +6,14 @@ replace the hand-written Lean-to-AnTT rewriting documented in
 `Trajectories.Velocity1D.fastest_isLeast` (Lean 4.35.0, Mathlib v4.35.0).
 
 Tool: [tools/lean_to_antt/](../tools/lean_to_antt/) — a script plus a
-linux/amd64 Dockerfile. The theorem list is an input file: it can name any
-theorem that `lean/Trajectories.lean` reaches. The dump finds all 126 in
-`lean/scripts/CheckAxioms.lean`; besides the trial theorem only
-`BlendAstra.rate_isLeast` and `BlendAstra.Rate.cross` have also been
-translated and checked (one run of the three: PASSED, 37,210 declarations). It
-follows the `grh` target of `mathlib/tools/run.sh` (without its GRH bridge):
+linux/amd64 Dockerfile. The input file lists one fully qualified theorem
+name per line from the imports of `lean/Trajectories.lean`. Names must be
+dotted, with only ASCII letters, digits, underscores and apostrophes in
+each component. The dump found all 126 names in `lean/scripts/CheckAxioms.lean`.
+The trial translated and checked three of them together, `fastest_isLeast`,
+`BlendAstra.rate_isLeast` and `BlendAstra.Rate.cross` (PASSED, 37,210 declarations).
+
+The script follows the `grh` target of `mathlib/tools/run.sh` (without its GRH bridge):
 dump only the listed roots (`-i Mathlib -i Trajectories -r
 Trajectories.Velocity1D.fastest_isLeast`), translate over
 `tools/translate/base`, then check with `mathlib/tools/check.py`, which

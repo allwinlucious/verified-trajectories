@@ -156,6 +156,31 @@ class Run(unittest.TestCase):
         self.assertEqual(self.run_script(JOBS="0").returncode, 2)
         self.assertFalse((self.t / "work/check.log").exists())
 
+    def test_overlapping_run_cannot_replace_the_active_runs_verdict(self):
+        self.write("second.txt", "B.two")
+        self.write("antt/mathlib/tools/check.py", f"""
+import os, subprocess, sys
+from pathlib import Path
+work, name = Path(sys.argv[1]), sys.argv[3]
+if name == "A.one":
+    t = Path(os.environ["T"])
+    (work / "out/draft").write_text(name)
+    second = subprocess.run(["sh", {str(SCRIPT)!r}, t / "second.txt", work], timeout=5)
+    (t / "second.status").write_text(str(second.returncode))
+    sys.exit(1)
+print("PASSED:", name)
+""")
+        first = self.run_script("A.one")
+        self.assert_no_verdict(first)
+        self.assertEqual((self.t / "second.status").read_text(), "2")
+        self.assertEqual((self.t / "work/out/draft").read_text(), "A.one")
+
+    def test_nul_cannot_turn_into_a_valid_name(self):
+        r = self.run_script("Trajectories.Velocity1D.fastest_is\x00Least")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("NUL", r.stderr)
+        self.assertEqual(self.log("check"), [])
+
     def test_theorem_declared_outside_its_namespace_file_is_found(self):
         r = self.run_script()  # rate_isLeast lives in BlendAstraRate.lean
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -9,10 +9,11 @@ translates them over `tools/translate/base`, and checks them with
 any axiom besides `Prim.Axiom.ac`, `Prim.Axiom.lem` and the base's `eps`, and
 prints `PASSED` only if both kernels check every item.
 
-The theorem list is an input: one fully qualified name per line in the theorems
-file, of any theorem that `lean/Trajectories.lean` reaches. Not all of them
-have been translated and checked yet
-([what has](../../docs/lean-translator.md)).
+List one fully qualified theorem name per line from the imports of
+`lean/Trajectories.lean`. Use a dotted name with only ASCII letters, digits,
+underscores and apostrophes in each component. Blank lines and `#` comments
+are ignored. The dump found all 126 names in `lean/scripts/CheckAxioms.lean`.
+The [trial](../../docs/lean-translator.md) translated and checked three.
 
 Run it in Docker (nothing is installed on the host):
 
@@ -35,8 +36,13 @@ machine's 7.8 GiB Docker VM. On a bigger host raise `JOBS` and
 
 Outputs land in `WORK_DIR`: `check.log` (the verdict), `statements/`
 (axioms, and for each theorem the statement as the kernels read it),
-`left-out.tsv`, and the translated drafts under `out/draft`. A rerun removes
-these first, so a failed run leaves no earlier verdict behind.
+`left-out.tsv`, and the translated drafts under `out/draft`. The script locks
+`WORK_DIR` before clearing earlier results and rejects a second run there
+until reporting finishes.
+
+Use a fresh `WORK_DIR` when switching AnTT source trees with preserved
+timestamps (for example, when extracting an archive). Cargo can reuse old
+kernel or translator binaries if the replacement sources look older.
 
 Tests: `python3 tools/lean_to_antt/test_lean_to_antt.py` (input handling, and
 the script's steps with stand-in tools; the end-to-end test is the script
