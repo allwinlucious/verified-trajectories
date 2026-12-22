@@ -268,7 +268,7 @@ def check_ruckig(cases_path, results_path, strict):
                 )
     print(
         f"{n} position-state cases checked ({outside_band} outside D ≈ D_ramp band, "
-        f"{skipped} beyond Ruckig's 7e3 s range), {fails} unexpected diffs."
+        f"{skipped} beyond the 7e3 s accepted cap), {fails} unexpected diffs."
     )
     print("Shapes:", dict(sorted(shapes.items())))
     if known:

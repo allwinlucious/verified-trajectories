@@ -12,7 +12,7 @@ from decimal import Decimal, getcontext
 
 getcontext().prec = 50
 P_TOL, ULP, OPT_ULPS, RUCKIG_RANGE = 1e-8, 2.0 ** -52, 4, 7e3
-LIMIT_TOL = 1e-12  # Ruckig's README: limits hold "within a numerical error of 1e-12"
+LIMIT_TOL = 1e-12  # comparison tolerance for the limit check
 
 
 def t_star(D, v_max, a_max):
@@ -72,7 +72,7 @@ def main():
             check(f"|T − T*| ≤ {OPT_ULPS} ulp · T*", ulps <= OPT_ULPS, i, f"{ulps:.2f} ulp")
     spec = "position-1dof.md" if args.problem == "position" else "jerk-velocity-1dof.md"
     lines = [f"# {args.name} against spec/{spec}", "", f"{len(cases)} cases, {skipped} outside "
-             "Ruckig's documented range (a duration above 7e3 s), not compared.", "",
+             "the accepted range (a duration above 7e3 s), not compared.", "",
              "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
     lines += [f"| {k} | {n} | {len(f)} |" for k, (n, f) in checks.items()]
     lines += ["", f"Worst distance from the exact optimal time: {worst[0]:.2f} ulp (case {worst[1]}).", ""]
@@ -80,7 +80,7 @@ def main():
         if f:
             lines += [f"## Failed: {k} ({len(f)})", ""] + [f"- `{i}` {d}" for i, d in f[:8]] + [""]
     if notes:
-        lines += [f"## Known difference: over the limit, within Ruckig's documented 1e-12 ({len(notes)})", ""]
+        lines += [f"## Known difference: over the limit, within the 1e-12 comparison tolerance ({len(notes)})", ""]
         lines += [f"- `{i}` {d}" for i, d in notes[:8]] + [""]
     text = "\n".join(lines)
     if args.report:

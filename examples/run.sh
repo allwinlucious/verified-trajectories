@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Plans, checks and draws the demos, all in Docker.
+#     examples/run.sh rail                  one demo: rail, two_joint_arm, gantry, franka, humanoid
+#     examples/run.sh all                   all of them
+#     examples/run.sh rail --check          only the checks (any option of demo.py works here)
+#     examples/run.sh --solve               ask the verified binaries again and record their answers for the rail demo
+# For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds
+# Rattle's build cache, as in tools/readme_figures.sh.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ $# -gt 0 ] || { sed -n '2,8p' "$0"; exit 1; }
+demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
+
+if [ "$1" = --solve ]; then
+  BIN=${BIN:-/work/rattle/bazel-bin}
+  demo demo python examples/demo.py rail --requests
+  docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" rattle bash -euc '
+    cd build/examples/solver
+    for t in *.txt; do
+      p=${t%.txt}
+      "$BIN/$p/$p" < "$t" > "$p.out"
+      echo "$p $(sha256sum < "$BIN/$p/$p" | cut -d" " -f1)" >> sha256
+    done'
+  demo demo python examples/demo.py rail --record
+  exit
+fi
+
+name=$1; shift
+names=$name
+[ "$name" = all ] && names="rail two_joint_arm gantry franka humanoid"
+case " $names " in *" franka "*|*" humanoid "*) demo fetch examples/fetch_models.sh ;; esac
+for n in $names; do
+  demo demo python examples/demo.py "$n" "$@"
+done

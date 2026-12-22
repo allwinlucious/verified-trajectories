@@ -6,7 +6,18 @@ errors and guarantees apply except where changed here.
 
 **Status:** only acceleration-limited velocity control with different acceleration limits is proved
 ([velocity-1dof.md](velocity-1dof.md), `Velocity1D`), and braking covers part of the states outside the limits
-([brake-1dof.md](brake-1dof.md)). Everything else here is to be proved.
+([brake-1dof.md](brake-1dof.md)). Everything else here is to be proved. No binary implements this spec, so none
+yet accepts the new input range below; the existing binaries used by its one-axis pieces still validate the old
+ranges `[1e-6, 1e6]` and `1e13` and the old bounds recorded in each solver spec's status paragraph.
+
+**Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
+directional limit lies in `[L_LO, 1e9)` with `L_LO = 1e-6` kept because the proofs need a strictly positive
+lower bound to bound reciprocals and rounding terms; the trajectory duration is at most `7e3 s`. States are
+finite binary64 values obeying the problem's conditions; inputs outside the ranges or conditions are
+`ErrorInvalidInput`, and a valid call whose required trajectory duration exceeds `7e3 s` is
+`ErrorTrajectoryDuration`. Accuracy bounds are relative to the values and ulp-floored, as in the solver
+specs; fixed absolute decimals that binary64 cannot hold at `1e9` are replaced (see
+`docs/wide-limit-bounds.md`). The current binaries still have the old range and old bounds.
 
 ## 1. Different limits in each direction
 
@@ -18,9 +29,10 @@ Two optional inputs, `v_min` and `a_min`, both negative. If absent,
 The jerk limit stays symmetric.
 
 **Errors:** `ErrorInvalidInput` if `v_min ≥ 0` or `a_min ≥ 0`, if either is not finite or outside
-`[−1e6, −1e-6]`, or if the target is outside its new limits (`v_min` is ignored, and not validated, in velocity
-control). A current state outside them is section 2. The tolerance `τ` and the effective limits of the library spec
-apply to each bound separately.
+`(−1e9, −1e-6]` (magnitude in `[1e-6, 1e9)`, keeping the lower bound for the proofs), or if the target is
+outside its new limits (`v_min` is ignored, and not validated, in velocity control). A current state outside them
+is section 2. The tolerance `τ` and the effective limits of the library spec apply to each bound separately. A
+valid input whose required trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
 ### Symmetries
 
@@ -139,11 +151,12 @@ With `j_max = ∞` only the velocity can be outside: decelerate at the limit tow
 
 The output must report `T_r`, so the caller knows until when the limits may be exceeded.
 
-**Range:** `|a0| ≤ 1e6`, and `|v0| ≤ 1e6` in both controls (velocity control accepts the same current-velocity range
-as position control). Beyond that, or non-finite, `ErrorInvalidInput`. If no motion to the target exists from any
-recovery end state, `ErrorInvalidInput`. A recovery that leaves the supported displacement range also returns
-`ErrorInvalidInput`: in position control the main part starts at `p_r`, and `|pf − p_r| ≤ 1e4` must hold (a solver
-with a wider displacement range would remove this).
+**Range:** the current state is any finite binary64 state (no separate `1e6` cap on `|a0|` or `|v0|` in either
+control); limits are in `[1e-6, 1e9)` and the total trajectory duration must be at most `7e3 s`. Non-finite values,
+limits outside the range, or a target outside the limits are `ErrorInvalidInput`; a recovery-plus-motion whose least
+total duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. If no motion to the target exists from any recovery end
+state, `ErrorInvalidInput`. The old `1e4` displacement cap is removed, so a longer main part is limited by the
+`7e3 s` duration cap instead of the displacement range.
 
 With many axes each axis recovers on its own; axis `i` in a synchronized group has the feasible set
 `T_r,i + Feasibleᵢ(x_r,i)`, and the group duration is the least common element. In phase synchronization the fallback
@@ -173,8 +186,9 @@ So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t
 - It is not applied again to a kept rest of an old trajectory with an unchanged target, provided `t_min` was not raised
   and the discretization setting is unchanged (section 2).
 
-`t_min = 0` changes nothing. **Errors:** `t_min` negative, NaN or infinite: `ErrorInvalidInput`; `t_min > 1e13`:
-`ErrorTrajectoryDuration`.
+`t_min = 0` changes nothing. **Errors:** `t_min` negative, NaN or infinite: `ErrorInvalidInput`; `t_min > 7e3`:
+`ErrorTrajectoryDuration` (the same duration cap also rejects a valid call whose least feasible duration exceeds
+`7e3 s`).
 
 A slower motion still obeys every limit and reaches the target exactly at `T`. Which of the motions of duration `T`
 is returned is free, except that an axis at rest at its target (defined in many-axes-modes.md) stays there.
@@ -198,7 +212,8 @@ of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the
   is the least feasible multiple and `(k−1) δ` is at or above the lower bound, then `(k−1) δ` is infeasible for some
   axis, and that axis has a boundary point in `((k−1) δ, k δ]`.
 - With `None`, each axis gets its own `kᵢ`. With a recovery, `T_r + T_main = k δ`.
-- **Errors:** `k > 2⁵³`: `ErrorTrajectoryDuration`. Discretization without a `δ`: `ErrorInvalidInput`.
+- **Errors:** `k > 2⁵³` or `k δ > 7e3`: `ErrorTrajectoryDuration` (with `δ ≥ 1e-6` the old `k > 2⁵³` case is no
+  longer reachable inside the `7e3 s` cap). Discretization without a `δ`: `ErrorInvalidInput`.
 - **Kept rest:** with `t_min` not raised and `Discrete` and `δ` unchanged, a kept rest of an old trajectory lasts
   `(K − k_cycle) δ` by its old cycle count (old count `K` minus old cycle index `k_cycle`), and the returned `k` is
   `K − k_cycle`; otherwise the rest does not qualify and the new setting applies (section 2).
@@ -207,8 +222,10 @@ of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the
 
 For every successful calculation:
 
-1. **Limits:** within `[v_min, v_max]` and `[a_min, a_max]` (up to the relative `1e-12` of the library spec) at every
-   instant of `[T_r, T]`; the jerk limit on all of `[0, T]`; bounds 2 and 3 of the recovery on `[0, T_r]`.
+1. **Limits:** within `[v_min, v_max]` and `[a_min, a_max]` at every instant of `[T_r, T]`, up to the solver's
+   tight relative allowance from its spec (around `10^-15 · limit`, not the old `10^-12`), plus the state
+   acceptance tolerance `τ` where an effective limit raises a bound; the jerk limit on all of `[0, T]`; bounds 2
+   and 3 of the recovery on `[0, T_r]`.
 2. **Recovery** is as fast as possible, within `ε T_r + η`.
 3. **Target** reached at `T`, within the library spec's `E_p, E_v`.
 4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min` (except for a
@@ -250,7 +267,7 @@ For every successful calculation:
 | late in a trajectory, same target, `t_min` raised above the rest | rest not kept; new plan meets the new `t_min` or `ErrorInvalidInput` |
 | late in a trajectory, same target, Continuous switched to `Discrete` mid-motion | rest not kept; new plan gives a multiple of `δ` or `ErrorInvalidInput` |
 | old trajectory in `Discrete`, cycle `k < K`, same target, `Discrete` and `t_min` unchanged | rest lasts `(K − k) δ` by cycle count, no recovery |
-| `j_max = ∞`, `v_max = a_max = 1`, `v0 = 1000`, `D = 1` | `ErrorInvalidInput`: recovery leaves `|pf − p_r| > 1e4` |
+| `j_max = ∞`, `v_max = a_max = 1`, `v0 = 1000`, `D = 1` | `ErrorTrajectoryDuration`: the recovery plus main motion exceeds `7e3 s` (the old `|pf − p_r| ≤ 1e4` cap is removed) |
 | axis at rest at its target, slower duration required (`t_min` or group) | stays at target |
 | target outside the limits | `ErrorInvalidInput` |
 | `j = ∞`, `D = 0`, `v0 = vf = 1`, `v_max = a_max = 1`, `t_min = 1` | `T = 4` |

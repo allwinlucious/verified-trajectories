@@ -17,8 +17,8 @@ from fractions import Fraction as Q
 
 V, A_LO, A_HI, T_LO, T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
 V_TOL, A_TOL = 1e-8, 1e-12
-# Ruckig's README: "all kinematic limits should be below 1e9 ... The maximal supported trajectory duration
-# is 7e3." Limits below 1e9 hold for every case here, so only the duration matters.
+# Our accepted range has kinematic limits below 1e9 and duration at most 7e3. The old corpus here has
+# limits up to 1e6, so only the duration cap is exercised here.
 RUCKIG_RANGE = 7e3
 ULP = 2.0 ** -52
 ETA = Q(1, 2 ** 1074)  # spec item 7: the smallest positive f64, for underflow
@@ -86,7 +86,7 @@ def check(cases, results):
         ok, t, a, v_end, code = results[i]
         reach = abs(v0 + a * t - vf)
         if code is not None and max(float(t_star(v0, vf, a_max, a_min)), t_f) > RUCKIG_RANGE:
-            r.note("Outside Ruckig's documented range (a duration above 7e3 s); not compared", i, "")
+            r.note("Outside the accepted range (a duration above 7e3 s); not compared", i, "")
             continue
         if kind == "fastest":
             ts = t_star(v0, vf, a_max, a_min)

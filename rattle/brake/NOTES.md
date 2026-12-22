@@ -1,8 +1,15 @@
 # Brake
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, state within the limits, `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
+> `T ≤ T_stop < 1e13`, `|v_end| < 1e-8`, `|a_end| < 1e-8`, and duration bound
+> `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴`; invalid input returns the empty profile. The linked spec now states the target
+> range (limits `[1e-6, 1e9)`, duration at most `7e3 s`, errors otherwise) and relative/ulp bounds; this binary
+> does not yet implement them.
+
 ## What is implemented
 
-`rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
+`rattle/brake/` implements the earlier range and bounds of the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
 
 - `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Profile`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.

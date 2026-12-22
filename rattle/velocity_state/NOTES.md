@@ -1,6 +1,12 @@
 # Velocity control from any state
 
-The binary implements [the one-axis spec](../../spec/velocity-state-1dof.md).
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `|v0|, |vf| ≤ 2000`, `|a0|, |af| ≤ a_max`, `|a| ≤ (1 + 1e-12) a_max`, final acceleration error
+> `< 1e-8`, final velocity error `< max(1e-8, 3e-15 a_max²/j_max)`, `T ≤ 1e13`, and duration bound
+> `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`. The linked spec now states the target range and relative/ulp bounds; this binary
+> does not yet implement them.
+
+The binary implements the earlier range and bounds of [the one-axis spec](../../spec/velocity-state-1dof.md) (see the note above).
 It reads `id vstate v0 a0 vf af a_max j_max` and prints
 `id ok d1 d2 d3 k v_end a_end`. The jerks are `k, 0, -k`.
 The last two fields let the checker reproduce the CLI's binary64 replay.
