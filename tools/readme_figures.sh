@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs the eight verified binaries, checks every answer, and redraws the README's figures from the answers.
+#     tools/readme_figures.sh            (about a minute; needs the crates built, see docs/reproduce.md)
+# BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BIN=${BIN:-/work/rattle/bazel-bin}
+dc() { docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T "$@"; }
+
+dc py python tools/readme_figures.py cases
+# position_jerk_state takes about 10 ms a case, so its cases are split into parts that run side by side.
+dc -e BIN="$BIN" rattle bash -euc '
+  cd build/readme && rm -f ./*.out ./*.part.*
+  sha256sum "$BIN"/{velocity,position,scurve,position_jerk,brake,velocity_state,position_state,position_jerk_state}/* \
+    2>/dev/null | awk "{n = split(\$2, p, \"/\"); if (p[n] == p[n-1]) print p[n], \$1}" > sha256
+  test "$(wc -l < sha256)" = 8
+  for t in *.txt; do
+    p=${t%.txt}; n=1; [ "$p" = position_jerk_state ] && n=6
+    split -n "l/$n" -d "$t" "$p.part."
+  done
+  pids=(); for part in *.part.??; do "$BIN/${part%%.*}/${part%%.*}" < "$part" > "$part.res" & pids+=($!); done
+  for pid in "${pids[@]}"; do wait "$pid"; done
+  for t in *.txt; do cat "${t%.txt}".part.??.res > "${t%.txt}.out"; done
+  rm -f ./*.part.*'
+dc py python tools/readme_figures.py measure
+dc py python tools/readme_figures.py plot

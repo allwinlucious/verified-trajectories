@@ -4,6 +4,10 @@ Speed comparison of the five verified `x86-64` Rattle binaries (`velocity`, `pos
 `position_jerk`, `brake`) against the Ruckig C++ harness on native `x86-64` Linux. Raw per-run timings and
 binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json).
 
+The `scurve` and `position_jerk` solvers changed after these runs (2026-12-20), when their optimality proofs were
+added. Their rows describe the earlier builds, whose digests are in the JSON. The three `_state` binaries came later
+and are not benchmarked.
+
 ## Headline: solver-only speed (native x86-64, in-process, no I/O)
 
 - **Host:** AMD Ryzen 7 9850X3D (16 threads), WSL2 (`Linux 6.6.114.1-microsoft-standard-WSL2`, `x86_64`),
@@ -104,7 +108,7 @@ For every phase that has a verified Rattle binary (`velocity`, `position`, `scur
 **Getting the verified Rattle binaries:** build them on an `x86-64` Linux host via
 [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) and [`jobs/prove_job.sh`](../jobs/prove_job.sh) (or
 locally with `docker compose run --rm rattle sh -c 'cd rattle && bazel build //...'` once Rattle is in
-`build/rattle-src`, as documented in [`README.md`](../README.md)).
+`build/rattle-src`, as documented in [Reproduce everything](reproduce.md)).
 
 Native `x86-64` Linux run without Docker (the command used for the results above, building a static release
 `-O3 -DNDEBUG` `ruckig-harness` at the pinned Ruckig commit and running `tools/benchmark.py --native`):
