@@ -90,6 +90,96 @@ the image has no `Python.h` (`python3-dev` absent), so `ctypes` is the zero-depe
 Python caller; a CPython/pybind11 extension would remove most of the ~0.7 µs marshalling
 cost but needs build headers installed in the image.
 
+## Verified loop calling C++ (`tools/bindings_trial/verified_loop/`)
+
+Here the proved Rattle program is in charge: a proved `main` runs a 1,000,000-step control
+loop in one process, calling two C++ functions through the C ABI. `read_state(step) ->
+State { start, target }` returns the start and target velocity for the step, and
+`send_result(step, a, t)` receives the computed profile. Acceleration limits are fixed
+(`A_MAX = 2.0`, `A_MIN = -2.0`). Each step passes the C++ values to velocity's proved
+`run_case` domain guard from `rattle/velocity` (whose `motion.rt`, specs and proofs are
+copied by `run.sh`; only the `Rattle.velocity` namespace becomes `Rattle.verified_loop`),
+which checks `Inputs` before calling `fastest`. The rule is
+
+```starlark
+rattle_binary(
+    name = "verified_loop",
+    axioms = ["verified_loop::read_state", "verified_loop::send_result"],
+    cc_deps = [":loop_cpp"],
+    deps = ["@rattle//library/std"],
+    o3 = True,
+)
+```
+
+`tools/bindings_trial/verified_loop/run.sh` waits for a gap with no other `rattle-run`
+container, stages `rattle/verified_loop/`, builds `//verified_loop:verified_loop`, runs the
+valid, invalid and negative cases, benchmarks, then removes the staged package and restores
+`rattle/MODULE.bazel`. The build gets a `PASSED` verdict; the axiom list it prints (also
+saved as `verified_loop.verdict.axioms` in the ignored `tools/bindings_trial/build/` folder)
+is:
+
+```text
+note: this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
+
+axiom verified_loop::read_state, of the symbol `read_state`
+    // Its type is `fn(u32) -> verified_loop::State`.
+    // It relies on `#[repr(C)] struct verified_loop::State { start: f64, target: f64 }`.
+    #[total]
+    safe fn read_state(step: u32) -> State;
+
+axiom verified_loop::send_result, of the symbol `send_result`
+    // Its type is `fn(u32, f64, f64) -> ()`.
+    #[total]
+    safe fn send_result(step: u32, a: f64, t: f64);
+
+Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.
+No theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.
+```
+
+The C++ contracts are as weak as the total loop allows: no `requires` or `ensures` clauses,
+only `safe` and `#[total]`, so nothing is assumed about the values returned. Every returned
+bit pattern is still validated before `fastest` uses it: an out-of-range velocity or a NaN
+makes `run_case` return `None`, `main` returns status 1, and `send_result` is not called
+(`VERIFIED_LOOP_BAD_INPUT=1` and `=n` exercise those checks). The valid run exits 0 and
+prints the first, falling and last steps: `step=0 a=2 t=5`, `step=3 a=-2 t=10`,
+`step=999999 a=-2 t=84.375`.
+
+Two negative cases fail as expected:
+
+- Calling `motion::fastest` directly on `read_state`'s result without validation
+  (`negative/unvalidated.rt`) fails the theorem with `` `main` has goals that its tactic
+  doesn't prove `` and the open goal `fastest-profile-requires ... ⟦specs.Inputs ...⟧`.
+- Removing `verified_loop::send_result` from `axioms` fails the verdict with "the program
+  takes the contract of `verified_loop::send_result` as an axiom, and no `--axiom` allows
+  that".
+
+Measured in the x86-64 Linux container (Ubuntu 24.04 under OrbStack emulation on Apple
+silicon; `bench.py`, 15 runs, 1,000,000 steps):
+
+| Quantity | Time |
+|---|---:|
+| Valid loop, wall time per process run | 41.0 ms median (38.1–105.2 ms) |
+| Invalid one-step run (startup estimate) | 27.4 ms median (26.1–28.9 ms) |
+| Per loop step including process startup | 41.0 ns |
+| Per loop step, startup-adjusted | 13.6 ns |
+
+A step includes both C++ calls, `run_case` validation, `fastest` and `send_result` (which
+prints at three of the million steps). The container is emulated, so these are not native
+timings.
+
+**What the verdict covers and what is trusted.** The verdict is about the proved Rattle
+program's MIR: `main` terminates, meets `result ≤ 1`, does not panic or have undefined
+behavior, and every call into velocity meets its `requires`, with velocity's contracts
+(including `fastest`'s finite, limits, duration, reaches, direction and optimal clauses and
+`with_duration`'s clauses) proved from the copied specs and proofs. It is conditional on
+the two printed axioms, which assume `read_state` and `send_result` are safe, return without
+exiting or panicking, and give valid values of their types (all `f64` bit patterns, hence
+validation). It does not cover the executable: as printed, it trusts the front end, the
+compiler, backend, proof steps, link, adapters/shims, hosted runtime, system linker, libc,
+the C++ source and compiler, the machine and Linux; and C++'s own memory, threads and
+system calls (including `send_result`'s stdio output) are outside the trace. A false C++
+axiom voids the verdict.
+
 ## What verification survives
 
 - **Verified binary over pipes:** keeps the full Rattle verdict for the standalone
