@@ -268,9 +268,10 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64,
 {
     let hiv = if at_most(v0, vf) { copy(vf) } else { copy(v0) };
     let side = d0_cmp(d, v0, vf, a, j);
+    let at_v = b_le(d, v0, vf, a, j, v);
     let mt = if side.0 && side.1 {
         copy(&hiv)
-    } else if b_le(d, v0, vf, a, j, v) {
+    } else if at_v {
         copy(v)
     } else {
         let x = find_peak(d, v0, vf, a, j, &hiv, 0, 4805340802404319232);
@@ -288,10 +289,22 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64,
         &times(&times(&plus(&p1, &p2), &r2), &constant(1, 1)),
     );
     let rem = sub(d, &disp);
-    let c = if at_most(&p1, &zero()) || at_most(&rem, &zero()) {
+    let cand = if at_most(&p1, &zero()) || at_most(&rem, &zero()) {
         0
     } else {
         find_lin(&p1, &rem, 0, 4805340802404319232)
+    };
+    // Off the cruise branch a long compensation cruise at a near-zero peak
+    // would dwarf the ramps; cap its displacement at 2^-24 of the ramp time.
+    let limit = times(&p1, &times(&plus(&r1, &r2), &constant(1, 24)));
+    let lowp = at_most(&p1, &zero());
+    let lowr = at_most(&rem, &zero());
+    let q = if at_most(&rem, &limit) { rem } else { limit };
+    let uncapped = at_v && !(side.0 && side.1);
+    let c = if uncapped || lowp || lowr {
+        cand
+    } else {
+        find_lin(&p1, &q, 0, 4805340802404319232)
     };
     (first.0, first.1, c, second.0, second.1)
 }
@@ -307,6 +320,7 @@ pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, 
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
         → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → (qzero ≼ v.now.0 ⊞ v0.now.0) → (qzero ≼ v.now.0 ⊞ vf.now.0)
         → specs.SolvedAny d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result
     }
 {

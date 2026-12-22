@@ -1,0 +1,556 @@
+from Rattle.position_jerk_state.specs.Motion use Moves, IsLeast, Segment, Step
+from RattleFloats.Proofs.Real use rat-add, rat_mono, rat_pos, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin
+from RattleFloats.Solve.Rat use alike as qalike, atom as qatom, ring as qring
+from reals.Dedekind.Real use archimedean, some_above
+from reals.Dedekind.CutOrder use ≤_prop as ≤ℝ_prop
+from reals.Field.FieldLaws use add-lt-add, mul-inv as mul_inv_r, not-lt_of_≤, ≤_of_not-lt as le_of_not_lt, <_trans as flt_trans
+from reals.Dedekind.RealField use rat-lt-rat
+from RattleFloats.Proofs.Real use rat-sub
+from std.HLevel use ⊥_prop
+from std.Logic use ∥∥₁_elim
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+use reals.Rational.Rat as Q
+from reals.Rational.RatLaws use nat_mono as qnat_mono, total as qq_total
+from reals.Rational.RatFacts use nat-suc as qnat_suc, steps_pass, zero-lt-one as q_zero_lt_one
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+
+mod _ (a j : ℝ) (f u p : ℝ → ℝ) where
+  split : (x y c : ℝ) → (c ≤ x → Step a j f u p x y) → (y ≤ c → Step a j f u p x y)
+      → (x ≤ c → c ≤ y → Step a j f u p x y) → Step a j f u p x y
+  split x y c right left across =
+      let cases : (q r : ℝ) → (Step a j f u p x y → q ≤ r) → q ≤ r =
+        λ q r pick. ≤_cases ℝ_algebra c x (λ h. pick (right h)) λ xc.
+          ≤_cases ℝ_algebra y c (λ h. pick (left h)) λ cy. pick (across xc cy) in
+      (cases _ _ (λ s. s.0), cases _ _ (λ s. s.1), cases _ _ (λ s. s.2), cases _ _ (λ s. s.3),
+        λ w m b h. cases _ _ (λ s. s.4 w m b h), λ w m b h. cases _ _ (λ s. s.5 w m b h))
+
+  join : (l c h : ℝ) → Segment a j f u p l c → Segment a j f u p c h → Segment a j f u p l h
+  join l c h first last x y lx xy yh =
+      split x y c (λ cx. last x y cx xy yh) (λ yc. first x y lx xy yc) λ xc cy.
+        let s1 = first x c lx xc (≤_refl c) in
+        let s2 = last c y (≤_refl c) cy yh in
+        (s1.0, s1.1, lin (s1.2 & s2.2) (reify atom) unfold follows in tt,
+          lin (s1.3 & s2.3) (reify atom) unfold follows in tt,
+          λ w m b above.
+            let q1 = s1.4 w m b λ s xs sc. above s xs (≤_trans _ _ _ sc cy) in
+            let q2 = s2.4 w m b λ s cs sy. above s (≤_trans _ _ _ xc cs) sy in
+            lin (q1 & q2) (reify atom) unfold follows in tt,
+          λ w m b above.
+            let q1 = s1.5 w m b λ s xs sc. above s xs (≤_trans _ _ _ sc cy) in
+            let q2 = s2.5 w m b λ s cs sy. above s (≤_trans _ _ _ xc cs) sy in
+            let qv = s1.4 w m b λ s xs sc. above s xs (≤_trans _ _ _ sc cy) in
+            let yc : 𝟘 ≤ y - c = lin cy (reify atom) unfold follows in tt in
+            let scaled : (y - c) * (w * (u c - u x)) ≤ (y - c) * ((c - x) * (½ * m * (x + c) + b)) =
+              lin (mul_mono ℝ_algebra _ _ _ yc qv) (reify atom) unfold follows in tt in
+            lin (q1 & q2 & scaled) (reify atom) unfold follows in tt)
+
+  -- A constant-jerk phase, with exact quadratic velocity and cubic position.
+  phase : (l h k d e g : ℝ) → neg j ≤ k → k ≤ j
+      → ((s : ℝ) → l ≤ s → s ≤ h → (neg a ≤ k * s + d) × (k * s + d ≤ a))
+      → ((s : ℝ) → l ≤ s → s ≤ h → (f s ≡ k * s + d) × (u s ≡ ½ * k * s * s + d * s + e)
+          × (p s ≡ rat (1 // 6) * k * s * s * s + ½ * d * s * s + e * s + g))
+      → Segment a j f u p l h
+  phase l h k d e g lower upper bound eq x y lx xy yh =
+      let start = eq x lx (≤_trans _ _ _ xy yh) in
+      let finish = eq y (≤_trans _ _ _ lx xy) yh in
+      let limits = bound x lx (≤_trans _ _ _ xy yh) in
+      let inc : u y - u x ≡ ½ * (f x + f y) * (y - x) =
+        to_≡ (lin (of_≡ start.1 & of_≡ finish.1 & multiple (y - x) (of_≡ start.0)
+          & multiple (y - x) (of_≡ finish.0)) (reify atom) unfold follows in tt) in
+      let pinc : p y - p x ≡ u x * (y - x) + (k * ((y - x) * (y - x)) * (x + x + y) * rat (1 // 6)
+          + d * ((y - x) * (y - x)) * ½) =
+        rw (start.2, finish.2, start.1) (ring (reify atom) (unfold alike in tt)) in
+      let mid : ℝ = (x + x + y) * rat (1 // 3) in
+      let midb : x ≤ mid × mid ≤ y × (k * ((y - x) * (y - x)) * (x + x + y) * rat (1 // 6)
+          + d * ((y - x) * (y - x)) * ½
+          ≡ ((y - x) * (y - x)) * ½ * (k * mid + d)) =
+        (lin xy (reify atom) unfold follows in tt, lin xy (reify atom) unfold follows in tt,
+          ring (reify atom) (unfold alike in tt)) in
+      (lin (limits.0 & of_≡ start.0) (reify atom) unfold follows in tt,
+        lin (limits.1 & of_≡ start.0) (reify atom) unfold follows in tt,
+        lin (lower ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        lin (upper ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        λ w m b above.
+          let s1 = above x (≤_refl x) xy in
+          let s2 = above y xy (≤_refl y) in
+          lin (s1 ✕ xy & s2 ✕ xy & multiple w (of_≡ inc)) (reify atom) unfold follows in tt,
+        λ w m b above.
+          let sm = above mid midb.0 midb.1 in
+          let fe = (eq mid (≤_trans _ _ _ lx midb.0) (≤_trans _ _ _ midb.1 yh)).0 in
+          let a1 : w * (k * mid + d) ≤ m * mid + b =
+            subst (λ z. w * z ≤ m * mid + b) fe sm in
+          let i0 : 𝟘 ≤ ((y - x) * (y - x)) * ½ =
+            lin (square_nonneg ℝ_algebra (y - x)) (reify atom) unfold follows in tt in
+          let a2 : w * (k * ((y - x) * (y - x)) * (x + x + y) * rat (1 // 6) + d * ((y - x) * (y - x)) * ½)
+              ≤ m * ((y - x) * (y - x)) * (x + x + y) * rat (1 // 6) + b * ((y - x) * (y - x)) * ½ =
+            lin (mul_mono ℝ_algebra _ _ _ i0 a1 & of_≡ midb.2) (reify atom) unfold follows in tt in
+          lin (multiple w (of_≡ pinc) & a2) (reify atom) unfold follows in tt)
+
+-- The seven-phase profile as positive-part sums over its breakpoints.
+f7 : (κ t1 t2 t3 t4 t5 t6 t7 s : ℝ) → ℝ
+f7 κ t1 t2 t3 t4 t5 t6 t7 s = κ * (max s 𝟘 - max (s - t1) 𝟘 - max (s - t2) 𝟘 + max (s - t3) 𝟘
+  - max (s - t4) 𝟘 + max (s - t5) 𝟘 + max (s - t6) 𝟘 - max (s - t7) 𝟘)
+
+u7 : (κ v0 t1 t2 t3 t4 t5 t6 t7 s : ℝ) → ℝ
+u7 κ v0 t1 t2 t3 t4 t5 t6 t7 s = v0 + ½ * κ * (max s 𝟘 * max s 𝟘 - max (s - t1) 𝟘 * max (s - t1) 𝟘
+  - max (s - t2) 𝟘 * max (s - t2) 𝟘 + max (s - t3) 𝟘 * max (s - t3) 𝟘
+  - max (s - t4) 𝟘 * max (s - t4) 𝟘 + max (s - t5) 𝟘 * max (s - t5) 𝟘
+  + max (s - t6) 𝟘 * max (s - t6) 𝟘 - max (s - t7) 𝟘 * max (s - t7) 𝟘)
+
+p7 : (κ v0 t1 t2 t3 t4 t5 t6 t7 s : ℝ) → ℝ
+p7 κ v0 t1 t2 t3 t4 t5 t6 t7 s = v0 * s + rat (1 // 6) * κ * (max s 𝟘 * max s 𝟘 * max s 𝟘
+  - max (s - t1) 𝟘 * max (s - t1) 𝟘 * max (s - t1) 𝟘
+  - max (s - t2) 𝟘 * max (s - t2) 𝟘 * max (s - t2) 𝟘
+  + max (s - t3) 𝟘 * max (s - t3) 𝟘 * max (s - t3) 𝟘
+  - max (s - t4) 𝟘 * max (s - t4) 𝟘 * max (s - t4) 𝟘
+  + max (s - t5) 𝟘 * max (s - t5) 𝟘 * max (s - t5) 𝟘
+  + max (s - t6) 𝟘 * max (s - t6) 𝟘 * max (s - t6) 𝟘
+  - max (s - t7) 𝟘 * max (s - t7) 𝟘 * max (s - t7) 𝟘)
+
+at7 : (κ v0 t1 t2 t3 t4 t5 t6 t7 s x0 x1 x2 x3 x4 x5 x6 x7 : ℝ)
+    → max s 𝟘 ≡ x0 → max (s - t1) 𝟘 ≡ x1 → max (s - t2) 𝟘 ≡ x2 → max (s - t3) 𝟘 ≡ x3
+    → max (s - t4) 𝟘 ≡ x4 → max (s - t5) 𝟘 ≡ x5 → max (s - t6) 𝟘 ≡ x6 → max (s - t7) 𝟘 ≡ x7
+    → (f7 κ t1 t2 t3 t4 t5 t6 t7 s ≡ κ * (x0 - x1 - x2 + x3 - x4 + x5 + x6 - x7))
+      × (u7 κ v0 t1 t2 t3 t4 t5 t6 t7 s ≡ v0 + ½ * κ * (x0 * x0 - x1 * x1 - x2 * x2 + x3 * x3
+          - x4 * x4 + x5 * x5 + x6 * x6 - x7 * x7))
+      × (p7 κ v0 t1 t2 t3 t4 t5 t6 t7 s ≡ v0 * s + rat (1 // 6) * κ * (x0 * x0 * x0 - x1 * x1 * x1
+          - x2 * x2 * x2 + x3 * x3 * x3 - x4 * x4 * x4 + x5 * x5 * x5 + x6 * x6 * x6 - x7 * x7 * x7))
+unfolding f7 u7 p7
+at7 κ v0 t1 t2 t3 t4 t5 t6 t7 s x0 x1 x2 x3 x4 x5 x6 x7 e0 e1 e2 e3 e4 e5 e6 e7 =
+  rw (e0, e1, e2, e3, e4, e5, e6, e7) (ring (reify atom) (unfold alike in tt),
+    ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+pub eq_of : (x y : ℝ) → (x ≡ y) → x ≡ y
+eq_of x y h = h
+
+pub affb : (a k d l h s : ℝ) → l ≤ s → s ≤ h
+    → (neg a ≤ k * l + d) × (k * l + d ≤ a) → (neg a ≤ k * h + d) × (k * h + d ≤ a)
+    → (neg a ≤ k * s + d) × (k * s + d ≤ a)
+affb a k d l h s ls sh (b1, b2) (b3, b4) =
+  (≤_cases ℝ_algebra 𝟘 k
+    (λ hk. lin (mul_mono ℝ_algebra l s k hk ls & b1) (reify atom) unfold follows in tt)
+    (λ hk. lin (mul_mono ℝ_algebra s h (neg k) (lin hk (reify atom) unfold follows in tt) sh & b3)
+      (reify atom) unfold follows in tt),
+   ≤_cases ℝ_algebra 𝟘 k
+    (λ hk. lin (mul_mono ℝ_algebra s h k hk sh & b4) (reify atom) unfold follows in tt)
+    (λ hk. lin (mul_mono ℝ_algebra l s (neg k) (lin hk (reify atom) unfold follows in tt) ls & b2)
+      (reify atom) unfold follows in tt))
+
+pub profile : (d v0 vf v a j r1 h1 c r2 h2 κ p1 : ℝ)
+    → 𝟘 ≤ j → 𝟘 ≤ r1 → 𝟘 ≤ h1 → 𝟘 ≤ c → 𝟘 ≤ r2 → 𝟘 ≤ h2
+    → neg j ≤ κ → κ ≤ j
+    → (neg a ≤ κ * r1) × (κ * r1 ≤ a) → (neg a ≤ κ * r2) × (κ * r2 ≤ a)
+    → p1 ≡ v0 + κ * r1 * (r1 + h1)
+    → p1 - κ * r2 * (r2 + h2) ≡ vf
+    → d ≡ (v0 + p1) * (r1 + r1 + h1) * ½ + p1 * c
+        + (p1 + (p1 - κ * r2 * (r2 + h2))) * (r2 + r2 + h2) * ½
+    → (neg v ≤ v0) × (v0 ≤ v) → (neg v ≤ p1) × (p1 ≤ v) → (neg v ≤ vf) × (vf ≤ v)
+    → Moves d v0 vf v a j (r1 + r1 + h1 + c + r2 + r2 + h2)
+profile d v0 vf v a j r1 h1 c r2 h2 κ p1 hj hr1 hh1 hc hr2 hh2 hk1n hk1p hk1 hk2 hp1 hp2 hd hv0 hv1 hvf =
+    let A1 = r1 in
+    let A2 = r1 + h1 in
+    let A3 = r1 + h1 + r1 in
+    let A4 = A3 + c in
+    let A5 = A4 + r2 in
+    let A6 = A5 + h2 in
+    let A7 = A6 + r2 in
+    let f = f7 κ A1 A2 A3 A4 A5 A6 A7 in
+    let u = u7 κ v0 A1 A2 A3 A4 A5 A6 A7 in
+    let p = p7 κ v0 A1 A2 A3 A4 A5 A6 A7 in
+    let dur : (𝟘 ≤ A1) × (A1 ≤ A2) × (A2 ≤ A3) × (A3 ≤ A4) × (A4 ≤ A5) × (A5 ≤ A6) × (A6 ≤ A7) =
+      (lin (hr1) (reify atom) unfold follows in tt, lin (hh1) (reify atom) unfold follows in tt,
+       lin (hr1) (reify atom) unfold follows in tt, lin (hc) (reify atom) unfold follows in tt,
+       lin (hr2) (reify atom) unfold follows in tt, lin (hh2) (reify atom) unfold follows in tt,
+       lin (hr2) (reify atom) unfold follows in tt) in
+    let bnd : (k d l h : ℝ) → (neg a ≤ k * l + d) × (k * l + d ≤ a) → (neg a ≤ k * h + d) × (k * h + d ≤ a)
+        → ((s : ℝ) → l ≤ s → s ≤ h → (neg a ≤ k * s + d) × (k * s + d ≤ a)) =
+      λ k dd l h bl bh s ls sh. affb a k dd l h s ls sh bl bh in
+    let eb : (k d l h : ℝ) → (neg a ≤ k * l + d) × (k * l + d ≤ a) → (neg a ≤ k * h + d) × (k * h + d ≤ a)
+        → ((s : ℝ) → l ≤ s → s ≤ h → (neg a ≤ k * s + d) × (k * s + d ≤ a)) = bnd in
+    let eq1 : (s : ℝ) → 𝟘 ≤ s → s ≤ A1 → (f s ≡ κ * s  + 𝟘) × (u s ≡ ½ * κ * s * s + 𝟘 * s + v0)
+        × (p s ≡ rat (1 // 6) * κ * s * s * s + ½ * 𝟘 * s * s + v0 * s  + 𝟘) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 (max-eq_left ℝ s 𝟘 lo)
+        (max-eq_right ℝ _ _ (lin (hi & dur.1) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2 & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2 & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2 & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.1 & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let eq2 : (s : ℝ) → A1 ≤ s → s ≤ A2 → (f s ≡ 𝟘 * s + κ * A1) × (u s ≡ ½ * 𝟘 * s * s + κ * A1 * s + (v0 - ½ * κ * A1 * A1))
+        × (p s ≡ rat (1 // 6) * 𝟘 * s * s * s + ½ * (κ * A1) * s * s + (v0 - ½ * κ * A1 * A1) * s + rat (1 // 6) * κ * A1 * A1 * A1) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2 & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2 & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2 & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let eq3 : (s : ℝ) → A2 ≤ s → s ≤ A3 → (f s ≡ neg κ * s + κ * (A1 + A2)) × (u s ≡ ½ * neg κ * s * s + κ * (A1 + A2) * s + (v0 - ½ * κ * (A1 * A1 + A2 * A2)))
+        × (p s ≡ rat (1 // 6) * neg κ * s * s * s + ½ * (κ * (A1 + A2)) * s * s + (v0 - ½ * κ * (A1 * A1 + A2 * A2)) * s + rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2)) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) (s - A2) 𝟘 𝟘 𝟘 𝟘 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0 & dur.1) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.1) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let eq4 : (s : ℝ) → A3 ≤ s → s ≤ A4 → (f s ≡ 𝟘 * s  + 𝟘) × (u s ≡ ½ * 𝟘 * s * s + 𝟘 * s + p1)
+        × (p s ≡ rat (1 // 6) * 𝟘 * s * s * s + ½ * 𝟘 * s * s + p1 * s + (v0 * A3 + κ * A1 * A2 * A3 - rat (1 // 6) * κ * (A3 * A3 * A3 - A2 * A2 * A2 - A1 * A1 * A1) - p1 * A3)) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) (s - A2) (s - A3) 𝟘 𝟘 𝟘 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0 & dur.1 & dur.2) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.1 & dur.2) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.2) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1 & of_≡ hp1) (reify atom) unfold follows in tt),
+       (rw (a7.2, hp1) (ring (reify atom) (unfold alike in tt)))) in
+    let eq5 : (s : ℝ) → A4 ≤ s → s ≤ A5 → (f s ≡ neg κ * s + κ * A4) × (u s ≡ ½ * neg κ * s * s + κ * A4 * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4))
+        × (p s ≡ rat (1 // 6) * neg κ * s * s * s + ½ * (κ * A4) * s * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4) * s + rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4)) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) (s - A2) (s - A3) (s - A4) 𝟘 𝟘 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0 & dur.1 & dur.2 & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.1 & dur.2 & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.2 & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.3) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.5 & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.5 & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let eq6 : (s : ℝ) → A5 ≤ s → s ≤ A6 → (f s ≡ 𝟘 * s + κ * (A4 - A5)) × (u s ≡ ½ * 𝟘 * s * s + κ * (A4 - A5) * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5))
+        × (p s ≡ rat (1 // 6) * 𝟘 * s * s * s + ½ * (κ * (A4 - A5)) * s * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5) * s + rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4 - A5 * A5 * A5)) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) (s - A2) (s - A3) (s - A4) (s - A5) 𝟘 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0 & dur.1 & dur.2 & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.1 & dur.2 & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.2 & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.3 & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.4) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.6) (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin (hi & dur.6) (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let eq7 : (s : ℝ) → A6 ≤ s → s ≤ A7 → (f s ≡ κ * s + neg (κ * (A5 - A4 + A6))) × (u s ≡ ½ * κ * s * s + neg (κ * (A5 - A4 + A6)) * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5 + ½ * κ * A6 * A6))
+        × (p s ≡ rat (1 // 6) * κ * s * s * s + ½ * neg (κ * (A5 - A4 + A6)) * s * s + (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5 + ½ * κ * A6 * A6) * s + rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4 - A5 * A5 * A5 - A6 * A6 * A6)) = λ s lo hi.
+      let a7 = at7 κ v0 A1 A2 A3 A4 A5 A6 A7 s s (s - A1) (s - A2) (s - A3) (s - A4) (s - A5) (s - A6) 𝟘 (max-eq_left ℝ s 𝟘 (lin (lo & dur.0 & dur.1 & dur.2 & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.1 & dur.2 & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.2 & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.3 & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.4 & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin (lo & dur.5) (reify atom) unfold follows in tt))
+        (max-eq_left ℝ _ _ (lin lo (reify atom) unfold follows in tt))
+        (max-eq_right ℝ _ _ (lin hi (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ a7.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ a7.1) (reify atom) unfold follows in tt),
+       (rw (a7.2) (ring (reify atom) (unfold alike in tt)))) in
+    let seg1 = phase a j f u p 𝟘 A1 κ 𝟘 v0 𝟘 hk1n hk1p (bnd κ 𝟘 𝟘 A1 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq1 in
+    let seg2 = phase a j f u p A1 A2 𝟘 (κ * A1) (v0 - ½ * κ * A1 * A1) (rat (1 // 6) * κ * A1 * A1 * A1)
+      (lin hj (reify atom) unfold follows in tt) (lin hj (reify atom) unfold follows in tt) (bnd 𝟘 (κ * A1) A1 A2 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq2 in
+    let seg3 = phase a j f u p A2 A3 (neg κ) (κ * (A1 + A2)) (v0 - ½ * κ * (A1 * A1 + A2 * A2))
+      (rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2))
+      (lin (hk1n & hk1p) (reify atom) unfold follows in tt) (lin (hk1n & hk1p) (reify atom) unfold follows in tt) (bnd (neg κ) (κ * (A1 + A2)) A2 A3 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq3 in
+    let seg4 = phase a j f u p A3 A4 𝟘 𝟘 p1 (v0 * A3 + κ * A1 * A2 * A3 - rat (1 // 6) * κ * (A3 * A3 * A3 - A2 * A2 * A2 - A1 * A1 * A1) - p1 * A3)
+      (lin hj (reify atom) unfold follows in tt) (lin hj (reify atom) unfold follows in tt) (bnd 𝟘 𝟘 A3 A4 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq4 in
+    let seg5 = phase a j f u p A4 A5 (neg κ) (κ * A4) (v0 + κ * A1 * A2 - ½ * κ * A4 * A4)
+      (rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4))
+      (lin (hk1n & hk1p) (reify atom) unfold follows in tt) (lin (hk1n & hk1p) (reify atom) unfold follows in tt) (bnd (neg κ) (κ * A4) A4 A5 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq5 in
+    let seg6 = phase a j f u p A5 A6 𝟘 (κ * (A4 - A5)) (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5)
+      (rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4 - A5 * A5 * A5))
+      (lin hj (reify atom) unfold follows in tt) (lin hj (reify atom) unfold follows in tt) (bnd 𝟘 (κ * (A4 - A5)) A5 A6 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq6 in
+    let seg7 = phase a j f u p A6 A7 κ (neg (κ * (A5 - A4 + A6))) (v0 + κ * A1 * A2 - ½ * κ * A4 * A4 + ½ * κ * A5 * A5 + ½ * κ * A6 * A6)
+      (rat (1 // 6) * κ * (A1 * A1 * A1 + A2 * A2 * A2 - A3 * A3 * A3 + A4 * A4 * A4 - A5 * A5 * A5 - A6 * A6 * A6))
+      hk1n hk1p (bnd κ (neg (κ * (A5 - A4 + A6))) A6 A7 (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt) (lin (hk1 & hk2) (reify atom) unfold follows in tt, lin (hk1 & hk2) (reify atom) unfold follows in tt)) eq7 in
+    let seg = join a j f u p 𝟘 A6 A7 (join a j f u p 𝟘 A5 A6 (join a j f u p 𝟘 A4 A5
+      (join a j f u p 𝟘 A3 A4 (join a j f u p 𝟘 A2 A3 (join a j f u p 𝟘 A1 A2 seg1 seg2) seg3) seg4) seg5) seg6) seg7 in
+    let e0 = eq1 𝟘 (≤_refl 𝟘) dur.0 in
+    let eT = eq7 A7 (lin (dur.0 & dur.1 & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt) (≤_refl A7) in
+        let uble : (s : ℝ) → 𝟘 ≤ s → s ≤ A7 → u s ≤ v = λ s s0 sT. ≤_cases ℝ_algebra 𝟘 κ
+      (λ hκ. ≤_cases ℝ_algebra s A1
+        (λ hs. let ue = (eq1 s s0 hs).1 in
+          let wnn : 𝟘 ≤ A1 * A2 + A1 * A2 - s * s =
+            lin (mul_mono ℝ_algebra s A1 s s0 hs & mul_mono ℝ_algebra s A2 A1 dur.0 (≤_trans _ _ _ hs dur.1)
+              & mul_mono ℝ_algebra 𝟘 A2 A1 dur.0 (≤_trans _ _ _ dur.0 dur.1))
+              (reify atom) unfold follows in tt in
+          lin (of_≡ (eq_of (p1 - u s) (½ * κ * (A1 * A2 + A1 * A2 - s * s)) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.1)
+            (reify atom) unfold follows in tt)
+        (λ hs. ≤_cases ℝ_algebra s A2
+          (λ hs2. let ue = (eq2 s hs hs2).1 in
+            let wnn : 𝟘 ≤ A1 * (A2 + A2 - s - s + A1) =
+              lin (mul_mono ℝ_algebra 𝟘 (A2 + A2 - s - s + A1) A1 dur.0 (lin (hs2 & dur.0) (reify atom) unfold follows in tt))
+                (reify atom) unfold follows in tt in
+            lin (of_≡ (eq_of (p1 - u s) (½ * κ * (A1 * (A2 + A2 - s - s + A1))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.1)
+              (reify atom) unfold follows in tt)
+          (λ hs2. ≤_cases ℝ_algebra s A3
+            (λ hs3. let ue = (eq3 s hs2 hs3).1 in
+              lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A3 - s) * (A3 - s))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (A3 - s) & hv1.1)
+                (reify atom) unfold follows in tt)
+            (λ hs3. ≤_cases ℝ_algebra s A4
+              (λ hs4. lin (of_≡ (eq4 s hs3 hs4).1 & hv1.1) (reify atom) unfold follows in tt)
+              (λ hs4. ≤_cases ℝ_algebra s A5
+                (λ hs5. let ue = (eq5 s hs4 hs5).1 in
+                  lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((s - A4) * (s - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (s - A4) & hv1.1)
+                    (reify atom) unfold follows in tt)
+                (λ hs5. ≤_cases ℝ_algebra s A6
+                  (λ hs6. let ue = (eq6 s hs5 hs6).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (s + s - A5 - A4) =
+                      lin (mul_mono ℝ_algebra 𝟘 (s + s - A5 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                        (lin (hs5 & dur.4) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A5 - A4) * (s + s - A5 - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.1)
+                      (reify atom) unfold follows in tt)
+                  (λ hs6. let ue = (eq7 s hs6 sT).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A7) * (s - A7) =
+                      let m1 : (A7 - s) * (A7 - s) ≤ (A5 - A4) * (A7 - s) =
+                        mul_mono ℝ_algebra (A7 - s) (A5 - A4) (A7 - s) (lin (sT) (reify atom) unfold follows in tt)
+                          (lin (hs6 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt) in
+                      let m2 : (A7 - s) * (A5 - A4) ≤ (A6 - A4) * (A5 - A4) =
+                        mul_mono ℝ_algebra (A7 - s) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                          (lin (hs6 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt) in
+                      lin (m1 & m2 & mul_mono ℝ_algebra 𝟘 (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                          (lin (dur.4 & dur.5) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A7) * (s - A7))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.1)
+                      (reify atom) unfold follows in tt)))))))
+      (λ hκ. ≤_cases ℝ_algebra s A1
+        (λ hs. let ue = (eq1 s s0 hs).1 in
+          lin (of_≡ (eq_of (u s - v0) (½ * κ * (s * s)) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra s & hv0.1)
+            (reify atom) unfold follows in tt)
+        (λ hs. ≤_cases ℝ_algebra s A2
+          (λ hs2. let ue = (eq2 s hs hs2).1 in
+            let wnn : 𝟘 ≤ A1 * (s + s - A1) =
+              lin (mul_mono ℝ_algebra 𝟘 (s + s - A1) A1 dur.0 (lin (hs & dur.0) (reify atom) unfold follows in tt))
+                (reify atom) unfold follows in tt in
+            lin (of_≡ (eq_of (u s - v0) (½ * κ * (A1 * (s + s - A1))) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv0.1)
+              (reify atom) unfold follows in tt)
+          (λ hs2. ≤_cases ℝ_algebra s A3
+            (λ hs3. let ue = (eq3 s hs2 hs3).1 in
+              let wnn : 𝟘 ≤ (s - A2) * (A3 - s) + A1 * (s - A1 + A2) =
+                lin (mul_mono ℝ_algebra 𝟘 (A3 - s) (s - A2) (lin (hs2) (reify atom) unfold follows in tt) (lin (hs3) (reify atom) unfold follows in tt)
+                  & mul_mono ℝ_algebra 𝟘 (s - A1 + A2) A1 dur.0 (lin (hs2 & dur.0 & dur.1) (reify atom) unfold follows in tt))
+                  (reify atom) unfold follows in tt in
+              lin (of_≡ (eq_of (u s - v0) (½ * κ * ((s - A2) * (A3 - s) + A1 * (s - A1 + A2))) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv0.1)
+                (reify atom) unfold follows in tt)
+            (λ hs3. ≤_cases ℝ_algebra s A4
+              (λ hs4. lin (of_≡ (eq4 s hs3 hs4).1 & hv1.1) (reify atom) unfold follows in tt)
+              (λ hs4. ≤_cases ℝ_algebra s A5
+                (λ hs5. let ue = (eq5 s hs4 hs5).1 in
+                  let wnn : 𝟘 ≤ (A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A4) * (s - A4) =
+                    lin (mul_mono ℝ_algebra (s - A4) (A5 - A4) (s - A4) (lin (hs4 & dur.4) (reify atom) unfold follows in tt) (lin (hs5 & dur.4) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra (A5 - A4) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (dur.4 & dur.5) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra (s - A4) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (hs5 & dur.4 & dur.5) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra 𝟘 (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (dur.4 & dur.5) (reify atom) unfold follows in tt))
+                      (reify atom) unfold follows in tt in
+                  lin (of_≡ (eq_of (u s - vf) (½ * κ * ((A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A4) * (s - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hvf.1)
+                    (reify atom) unfold follows in tt)
+                (λ hs5. ≤_cases ℝ_algebra s A6
+                  (λ hs6. let ue = (eq6 s hs5 hs6).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (A6 + A6 + A5 - A4 - s - s) =
+                      lin (mul_mono ℝ_algebra 𝟘 (A6 + A6 + A5 - A4 - s - s) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                        (lin (hs6 & dur.4 & dur.5) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (u s - vf) (½ * κ * ((A5 - A4) * (A6 + A6 + A5 - A4 - s - s))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hvf.1)
+                      (reify atom) unfold follows in tt)
+                  (λ hs6. let ue = (eq7 s hs6 sT).1 in
+                    lin (of_≡ (eq_of (u s - vf) (½ * κ * ((s - A7) * (s - A7))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (s - A7) & hvf.1)
+                      (reify atom) unfold follows in tt))))))) in
+    let ugbe : (s : ℝ) → 𝟘 ≤ s → s ≤ A7 → neg v ≤ u s = λ s s0 sT. ≤_cases ℝ_algebra 𝟘 κ
+      (λ hκ. ≤_cases ℝ_algebra s A1
+        (λ hs. let ue = (eq1 s s0 hs).1 in
+          lin (of_≡ (eq_of (u s - v0) (½ * κ * (s * s)) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra s & hv0.0)
+            (reify atom) unfold follows in tt)
+        (λ hs. ≤_cases ℝ_algebra s A2
+          (λ hs2. let ue = (eq2 s hs hs2).1 in
+            let wnn : 𝟘 ≤ A1 * (s + s - A1) =
+              lin (mul_mono ℝ_algebra 𝟘 (s + s - A1) A1 dur.0 (lin (hs & dur.0) (reify atom) unfold follows in tt))
+                (reify atom) unfold follows in tt in
+            lin (of_≡ (eq_of (u s - v0) (½ * κ * (A1 * (s + s - A1))) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv0.0)
+              (reify atom) unfold follows in tt)
+          (λ hs2. ≤_cases ℝ_algebra s A3
+            (λ hs3. let ue = (eq3 s hs2 hs3).1 in
+              let wnn : 𝟘 ≤ (s - A2) * (A3 - s) + A1 * (s - A1 + A2) =
+                lin (mul_mono ℝ_algebra 𝟘 (A3 - s) (s - A2) (lin (hs2) (reify atom) unfold follows in tt) (lin (hs3) (reify atom) unfold follows in tt)
+                  & mul_mono ℝ_algebra 𝟘 (s - A1 + A2) A1 dur.0 (lin (hs2 & dur.0 & dur.1) (reify atom) unfold follows in tt))
+                  (reify atom) unfold follows in tt in
+              lin (of_≡ (eq_of (u s - v0) (½ * κ * ((s - A2) * (A3 - s) + A1 * (s - A1 + A2))) (to_≡ (lin (of_≡ ue) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv0.0)
+                (reify atom) unfold follows in tt)
+            (λ hs3. ≤_cases ℝ_algebra s A4
+              (λ hs4. lin (of_≡ (eq4 s hs3 hs4).1 & hv1.0) (reify atom) unfold follows in tt)
+              (λ hs4. ≤_cases ℝ_algebra s A5
+                (λ hs5. let ue = (eq5 s hs4 hs5).1 in
+                  let wnn : 𝟘 ≤ (A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A4) * (s - A4) =
+                    lin (mul_mono ℝ_algebra (s - A4) (A5 - A4) (s - A4) (lin (hs4 & dur.4) (reify atom) unfold follows in tt) (lin (hs5 & dur.4) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra (A5 - A4) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (dur.4 & dur.5) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra (s - A4) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (hs5 & dur.4 & dur.5) (reify atom) unfold follows in tt)
+                      & mul_mono ℝ_algebra 𝟘 (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt) (lin (dur.4 & dur.5) (reify atom) unfold follows in tt))
+                      (reify atom) unfold follows in tt in
+                  lin (of_≡ (eq_of (u s - vf) (½ * κ * ((A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A4) * (s - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hvf.0)
+                    (reify atom) unfold follows in tt)
+                (λ hs5. ≤_cases ℝ_algebra s A6
+                  (λ hs6. let ue = (eq6 s hs5 hs6).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (A6 + A6 + A5 - A4 - s - s) =
+                      lin (mul_mono ℝ_algebra 𝟘 (A6 + A6 + A5 - A4 - s - s) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                        (lin (hs6 & dur.4 & dur.5) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (u s - vf) (½ * κ * ((A5 - A4) * (A6 + A6 + A5 - A4 - s - s))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hvf.0)
+                      (reify atom) unfold follows in tt)
+                  (λ hs6. let ue = (eq7 s hs6 sT).1 in
+                    lin (of_≡ (eq_of (u s - vf) (½ * κ * ((s - A7) * (s - A7))) (to_≡ (lin (of_≡ ue & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (s - A7) & hvf.0)
+                      (reify atom) unfold follows in tt)))))))
+      (λ hκ. ≤_cases ℝ_algebra s A1
+        (λ hs. let ue = (eq1 s s0 hs).1 in
+          let wnn : 𝟘 ≤ A1 * A2 + A1 * A2 - s * s =
+            lin (mul_mono ℝ_algebra s A1 s s0 hs & mul_mono ℝ_algebra s A2 A1 dur.0 (≤_trans _ _ _ hs dur.1)
+              & mul_mono ℝ_algebra 𝟘 A2 A1 dur.0 (≤_trans _ _ _ dur.0 dur.1))
+              (reify atom) unfold follows in tt in
+          lin (of_≡ (eq_of (p1 - u s) (½ * κ * (A1 * A2 + A1 * A2 - s * s)) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.0)
+            (reify atom) unfold follows in tt)
+        (λ hs. ≤_cases ℝ_algebra s A2
+          (λ hs2. let ue = (eq2 s hs hs2).1 in
+            let wnn : 𝟘 ≤ A1 * (A2 + A2 - s - s + A1) =
+              lin (mul_mono ℝ_algebra 𝟘 (A2 + A2 - s - s + A1) A1 dur.0 (lin (hs2 & dur.0) (reify atom) unfold follows in tt))
+                (reify atom) unfold follows in tt in
+            lin (of_≡ (eq_of (p1 - u s) (½ * κ * (A1 * (A2 + A2 - s - s + A1))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.0)
+              (reify atom) unfold follows in tt)
+          (λ hs2. ≤_cases ℝ_algebra s A3
+            (λ hs3. let ue = (eq3 s hs2 hs3).1 in
+              lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A3 - s) * (A3 - s))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (A3 - s) & hv1.0)
+                (reify atom) unfold follows in tt)
+            (λ hs3. ≤_cases ℝ_algebra s A4
+              (λ hs4. lin (of_≡ (eq4 s hs3 hs4).1 & hv1.0) (reify atom) unfold follows in tt)
+              (λ hs4. ≤_cases ℝ_algebra s A5
+                (λ hs5. let ue = (eq5 s hs4 hs5).1 in
+                  lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((s - A4) * (s - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ square_nonneg ℝ_algebra (s - A4) & hv1.0)
+                    (reify atom) unfold follows in tt)
+                (λ hs5. ≤_cases ℝ_algebra s A6
+                  (λ hs6. let ue = (eq6 s hs5 hs6).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (s + s - A5 - A4) =
+                      lin (mul_mono ℝ_algebra 𝟘 (s + s - A5 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                        (lin (hs5 & dur.4) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A5 - A4) * (s + s - A5 - A4))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.0)
+                      (reify atom) unfold follows in tt)
+                  (λ hs6. let ue = (eq7 s hs6 sT).1 in
+                    let wnn : 𝟘 ≤ (A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A7) * (s - A7) =
+                      let m1 : (A7 - s) * (A7 - s) ≤ (A5 - A4) * (A7 - s) =
+                        mul_mono ℝ_algebra (A7 - s) (A5 - A4) (A7 - s) (lin (sT) (reify atom) unfold follows in tt)
+                          (lin (hs6 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt) in
+                      let m2 : (A7 - s) * (A5 - A4) ≤ (A6 - A4) * (A5 - A4) =
+                        mul_mono ℝ_algebra (A7 - s) (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                          (lin (hs6 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt) in
+                      lin (m1 & m2 & mul_mono ℝ_algebra 𝟘 (A6 - A4) (A5 - A4) (lin (dur.4) (reify atom) unfold follows in tt)
+                          (lin (dur.4 & dur.5) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+                    lin (of_≡ (eq_of (p1 - u s) (½ * κ * ((A5 - A4) * (A6 - A4) + (A5 - A4) * (A6 - A4) - (s - A7) * (s - A7))) (to_≡ (lin (of_≡ ue & of_≡ hp1) (reify atom) unfold follows in tt))) & hκ ✕ wnn & hv1.0)
+                      (reify atom) unfold follows in tt))))))) in
+    let velb : (s : ℝ) → 𝟘 ≤ s → s ≤ A7 → (neg v ≤ u s) × (u s ≤ v) =
+      λ s s0 sT. (ugbe s s0 sT, uble s s0 sT) in
+
+    let Teq : A7 ≡ r1 + r1 + h1 + c + r2 + r2 + h2 = ring (reify atom) (unfold alike in tt) in
+    subst (λ z. Moves d v0 vf v a j z) Teq
+      (f, u, p, lin (dur.0 & dur.1 & dur.2 & dur.3 & dur.4 & dur.5 & dur.6) (reify atom) unfold follows in tt,
+       to_≡ (lin (of_≡ e0.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ eT.0) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ e0.1) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ eT.1 & of_≡ hp1 & of_≡ hp2) (reify atom) unfold follows in tt),
+       (rw (eT.2, e0.2, hd, hp1) (ring (reify atom) (unfold alike in tt))),
+       velb, seg)
+
+-- Natural numbers as reals, and their basic laws.
+nre : ℕ → ℝ
+nre n = rat (Q.nat n)
+
+nre_one : nre 1 ≡ 𝟙
+unfolding nre
+nre_one = refl
+
+nre_suc : (k : ℕ) → nre (suc k) ≡ nre k + 𝟙
+unfolding nre
+nre_suc k = ap rat (qnat_suc k) ∙ rat-add Q.𝟙 (Q.nat k) ∙ ap (λ z. z + rat (Q.nat k)) nre_one
+  ∙ ring (reify atom) (unfold alike in tt)
+
+nre_nonneg : (k : ℕ) → 𝟘 ≤ nre k
+unfolding nre
+nre_nonneg k = rat_mono _ _ (qnat_mono 0 k omega)
+
+sq_lt : (s q : ℚ) → rat s < rat q → Q.◌<◌ s q
+unfolding ℝ_field
+sq_lt s q h = (rat-lt-rat s q).1 h
+
+pub le_eps_q : (x y : ℝ) → ((r : ℚ) → Q.◌<◌ Q.𝟘 r → x ≤ y + rat r) → x ≤ y
+le_eps_q x y h = le_of_not_lt x y (λ yx.
+  ∥∥₁_elim (archimedean y x yx) ⊥_prop (λ (q, hy, hx).
+    ∥∥₁_elim (archimedean y (rat q) hy) ⊥_prop (λ (s, hs, hsq).
+      let r = Q.◌-◌ q s in
+      let hr : Q.◌<◌ Q.𝟘 r = qlin (sq_lt s q hsq) (reify qatom) unfold qfollows in tt in
+      let bound : y + rat r < x =
+        flt_trans _ _ _ (subst (λ z. y + z < rat q) (rat-sub q s)
+          ((add-lt-add (y - rat s) 𝟘 (rat q)).0
+            (subst (λ z. z < 𝟘) (ring (reify atom) (unfold alike in tt)) hs))) hx in
+      not-lt_of_≤ x (y + rat r) (h r hr) bound)))
+
+pub le_eps : (x y : ℝ) → ((ε : ℝ) → 𝟘 < ε → x ≤ y + ε) → x ≤ y
+le_eps x y h = le_eps_q x y (λ r hr. h (rat r) (rat_pos r hr))
+
+psum : (ℝ → ℝ) → ℝ → ℝ → ℕ → ℝ
+psum E x h zero = 𝟘
+psum E x h (suc k) = psum E x h k + E (x + nre k * h) * h
+
+part1 : (a j : ℝ) (f u p E : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
+    → Segment a j f u p x y → ((s : ℝ) → x ≤ s → s ≤ y → u s ≤ E s)
+    → (k : ℕ) → x + nre k * h ≤ y
+    → p (x + nre k * h) - p x ≤ psum E x h k + nre k * (a * (h * h) * ½)
+unfolding psum nre
+part1 a j f u p E x y h hh seg hu zero hky =
+    let e2 : x + nre zero * h ≡ x = rw (eq_of (nre zero) 𝟘 refl) (ring (reify atom) (unfold alike in tt)) in
+    subst (λ z. p z - p x ≤ 𝟘 + nre zero * (a * (h * h) * ½)) e2
+      (lin (of_≡ (eq_of (nre zero) 𝟘 refl)) (reify atom) unfold follows in tt)
+part1 a j f u p E x y h hh seg hu (suc k) hky =
+    let xk = x + nre k * h in
+    let hk : x ≤ xk = lin (nre_nonneg k & hh) (reify atom) unfold follows in tt in
+    let hk1 : xk + h ≤ y = lin (hky & nre_suc k) (reify atom) unfold follows in tt in
+    let ih = part1 a j f u p E x y h hh seg hu k (lin (hk1 & hh) (reify atom) unfold follows in tt) in
+    let st = seg xk (xk + h) hk (lin (hh) (reify atom) unfold follows in tt) hk1 in
+    let inc : p (xk + h) - p xk ≤ u xk * h + a * (h * h) * ½ =
+      lin (st.5 𝟙 𝟘 a (λ s xs sy. lin ((seg s s (≤_trans _ _ _ hk xs) (≤_refl s) (≤_trans _ _ _ sy hk1)).1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let eu : u xk * h ≤ E xk * h = mul_mono ℝ_algebra _ _ _ hh (hu xk hk (≤_trans _ _ _ (lin (hh) (reify atom) unfold follows in tt) hk1)) in
+    lin (ih & inc & eu & nre_suc k) (reify atom) unfold follows in tt
+
+part2 : (a j : ℝ) (g E P : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
+    → Segment a j g E P x y
+    → (k : ℕ) → x + nre k * h ≤ y
+    → psum E x h k ≤ (P (x + nre k * h) - P x) + nre k * (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6))
+unfolding psum nre
+part2 a j g E P x y h hh seg zero hky =
+    let e2 : x + nre zero * h ≡ x = rw (eq_of (nre zero) 𝟘 refl) (ring (reify atom) (unfold alike in tt)) in
+    subst (λ z. psum E x h zero ≤ (P z - P x) + nre zero * (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6))) e2
+      (lin (of_≡ (eq_of (nre zero) 𝟘 refl)) (reify atom) unfold follows in tt)
+part2 a j g E P x y h hh seg (suc k) hky =
+    let xk = x + nre k * h in
+    let hk : x ≤ xk = lin (nre_nonneg k & hh) (reify atom) unfold follows in tt in
+    let hk1 : xk + h ≤ y = lin (hky & nre_suc k) (reify atom) unfold follows in tt in
+    let ih = part2 a j g E P x y h hh seg k (lin (hk1 & hh) (reify atom) unfold follows in tt) in
+    let st = seg xk (xk + h) hk (lin (hh) (reify atom) unfold follows in tt) hk1 in
+    let inc : E xk * h - (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6)) ≤ P (xk + h) - P xk =
+      lin (st.5 (neg 𝟙) j (neg (g xk) - j * xk)
+        (λ s xs sy. lin ((seg xk s hk xs (≤_trans _ _ _ sy hk1)).2) (reify atom) unfold follows in tt) & (seg xk xk hk (≤_refl xk) (lin (hh) (reify atom) unfold follows in tt)).0)
+        (reify atom) unfold follows in tt in
+    lin (ih & inc & nre_suc k) (reify atom) unfold follows in tt
