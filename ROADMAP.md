@@ -17,10 +17,45 @@ Every phase goes through the same four steps:
 
 Legend: ✅ done · 🟡 partly · 🔜 next · ⬜ planned · — not applicable
 
+## The plan from here (2026-12-22)
+
+**Rule: everything is proved.** A feature counts as done only when its guarantees are machine-checked. Passing tests
+is not enough, and anything only argued stays listed as open.
+
+| # | Step | Done when | Status |
+|---|---|---|---|
+| S1 | **Lean → AnTT by translator.** Use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🔜 trial on one theorem |
+| S2 | **One axis, any state to any state:** binaries for P6c and the general case | optimal and within limits at every instant, proved | 🟡 in progress |
+| S3 | **One library with an online control loop:** sample position, velocity and acceleration at time `t`, replan every cycle, validate input, report errors | a C++ or Python program can drive a simulated joint with it | ⬜ |
+| S4 | **Many axes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 math partly proved, reference compared |
+| S5 | **The rest of Ruckig Community:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | every row of the parity table below is ✅ | ⬜ |
+| S6 | **Robots:** MuJoCo on a laptop for quick tests; Isaac Sim for the demos in this repository. An industrial arm, a collaborative arm and a humanoid | videos and a script that reproduces them | ⬜ (starts after S5) |
+| S7 | **Ruckig Pro parity and beyond:** intermediate waypoints, position limits, tracking a moving target | proved, and compared where a comparison is possible | ⬜ |
+| S8 | **Blends and other features** | | ⬜ (deferred) |
+
+### Parity with Ruckig
+
+The list comes from Ruckig's public README. "Community" is the free version; "Pro" the paid one.
+
+| Ruckig feature | Version | Here | Step |
+|---|---|---|---|
+| Velocity and position control from any state (one axis) | Community | 🟡 math proved; P6c and general binaries open | S2 |
+| Time-synchronized axes | Community | 🟡 math partly proved; no binary | S4 |
+| Phase synchronization, no synchronization, per-axis settings, disabled axes | Community | ⬜ | S4 |
+| Different limits in each direction (`min_velocity`, `min_acceleration`) | Community | ⬜ | S5 |
+| Current state outside the limits | Community | 🟡 braking covers part | S5 |
+| Minimum duration | Community | 🟡 some one-axis binaries | S5 |
+| Durations as multiples of the control cycle | Community | ⬜ | S5 |
+| Online update loop, sampling at any time, position extrema | Community | ⬜ | S3 |
+| Input validation and error codes; one library | Community | ⬜ | S3 |
+| Intermediate waypoints | Pro (Community uses a cloud service) | ⬜ | S7 |
+| Position limits | Pro | ⬜ | S7 |
+| Tracking interface | Pro | ⬜ | S7 |
+
 ## The phases
 
-One axis through P6; P7 is many axes, time-synchronized (the math for synchronizing them, `Sync`, is proved, but no
-code yet).
+One axis through P6; P7 is many axes, time-synchronized. P1–P8 are the record of the math and the binaries so
+far; the plan above says what comes next.
 
 | # | Phase | Spec | Lean | Rattle binary | Parity with Ruckig |
 |---|---|---|---|---|---|

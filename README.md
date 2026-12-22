@@ -35,7 +35,7 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 
 ## Contents
 
-- [Progress](#progress)
+- [The plan](#the-plan) · [Progress](#progress)
 - [Results at a glance](#results-at-a-glance)
 - [How it fits together](#how-it-fits-together)
 - [One axis](#one-axis) · [Many axes](#many-axes) · [Braking](#braking) · [Blends through a corner](#blends-through-a-corner)
@@ -44,6 +44,22 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 - [From Lean to AnTT](#from-lean-to-antt)
 - [Open problems](#open-problems) · [Try it](#try-it) · [Repository layout](#repository-layout) ·
   [What you have to trust](#what-you-have-to-trust) · [About](#about)
+
+## The plan
+
+The goal is everything Ruckig does, and more, with every guarantee machine-checked. In order:
+
+1. Replace the hand-written Lean → AnTT versions with [Rattle's translator](https://github.com/anthropics/rattle), so a
+   machine, not a reader, links the two provers.
+2. Finish the one-axis binaries (any state to any state).
+3. One library with an online control loop.
+4. Many synchronized axes, then the rest of Ruckig Community.
+5. Robot demos: an industrial arm, a collaborative arm and a humanoid (MuJoCo for quick tests, Isaac Sim for the
+   demos here).
+6. Ruckig Pro's features, then blends.
+
+A feature counts as done only when it is proved; passing tests is not enough. The
+[roadmap](ROADMAP.md#the-plan-from-here-2026-12-22) has the steps and the feature-by-feature parity table.
 
 ## Progress
 
