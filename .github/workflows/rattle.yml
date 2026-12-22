@@ -28,25 +28,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Restore Bazel cache
+      - name: Restore Bazel downloads
         id: bazel-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/bazel
-            ~/.cache/bazelisk
-          key: rattle-bazel-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-${{ hashFiles('rattle/**') }}
+          path: ~/.cache/rattle-downloads/content_addressable
+          key: rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-${{ hashFiles('rattle/MODULE.bazel.lock') }}
           restore-keys: |
-            rattle-bazel-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-
+            rattle-downloads-${{ runner.os }}-9.3.1-${{ env.RATTLE_COMMIT }}-
 
-      - name: Install Bazelisk
+      - name: Install Bazel 9.3.1
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin"
           curl -fsSL --retry 3 -o "$HOME/.local/bin/bazel" \
-            https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64
-          echo "fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4  $HOME/.local/bin/bazel" | sha256sum -c -
+            https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64
+          echo "7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c  $HOME/.local/bin/bazel" | sha256sum -c -
           chmod +x "$HOME/.local/bin/bazel"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -93,21 +91,42 @@ jobs:
             targets+=("//$crate:$crate")
           done
 
-          (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 "${targets[@]}")
+          cd rattle
+          bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
+          deps=(--lockfile_mode=error --repository_cache="$HOME/.cache/rattle-downloads"
+                --override_module=rattle="$PWD/../build/rattle-src/rattle")
+
+          # query includes manual targets. Only the generated NAME.tests libraries keep tests.
+          rules='kind("^(_binary|_library|_conditional_binary|_hosted_binary) rule$", //...) except attr(keeps_tests, 1, //...)'
+          # A local rule can reuse the same action names, so check the defining module too.
+          found=$("${bazel[@]}" query "${deps[@]}" "$rules" --output=streamed_jsonproto --proto:rule_classes |
+            python3 -c '
+          import json, sys
+          for line in sys.stdin:
+              rule = json.loads(line)["rule"]
+              print(rule["name"], rule["ruleClassKey"])
+          ' | LC_ALL=C sort)
+          expected=$(printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${targets[@]}" | LC_ALL=C sort)
+          diff -u <(echo "$expected") <(echo "$found")
+
+          options=("${deps[@]}" --local_resources=memory=5000)
+          expected=$(printf '%s\n' "${targets[@]}" | LC_ALL=C sort)
+          proved=$("${bazel[@]}" cquery "${options[@]}" "set(${targets[*]})" \
+            --output=starlark --starlark:file=../.github/rattle.cquery | LC_ALL=C sort)
+          diff -u <(echo "$expected") <(echo "$proved")
+          "${bazel[@]}" build "${options[@]}" "${targets[@]}"
 
           for crate in "${crates[@]}"; do
-            binary="rattle/bazel-bin/$crate/$crate"
-            verdict="rattle/bazel-bin/$crate/$crate.verdict"
+            binary="bazel-bin/$crate/$crate"
+            verdict="$binary.verdict"
             test -s "$verdict" || { echo "::error::missing proof verdict: $verdict" >&2; exit 1; }
             test -x "$binary" || { echo "::error::missing built binary: $binary" >&2; exit 1; }
           done
           echo "Built and proved: ${crates[*]}"
 
-      - name: Save Bazel cache
+      - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/bazel
-            ~/.cache/bazelisk
+          path: ~/.cache/rattle-downloads/content_addressable
           key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
