@@ -1,7 +1,7 @@
 # Spec: rest-to-rest position control under velocity, acceleration and jerk limits
 
 The axis moves a distance `D ≥ 0`, starting and ending at rest with zero acceleration, under `|v| ≤ v_max`,
-`|a| ≤ a_max` and `|jerk| ≤ j_max`. This is Ruckig's central problem, for one axis and symmetric limits.
+`|a| ≤ a_max` and `|jerk| ≤ j_max`. This is the central one-axis problem, with symmetric limits.
 
 A motion is its acceleration `a(t)` on `[0, T]`: `a(0) = a(T) = 0`, `|a| ≤ a_max`, `|a(s) − a(r)| ≤ j_max |s − r|`,
 velocity `v(t) = ∫₀ᵗ a` with `|v| ≤ v_max` and `v(T) = 0`, and `∫₀ᵀ v = D`.

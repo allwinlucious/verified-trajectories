@@ -137,7 +137,7 @@ The tests compare `T*` with Ruckig's duration through its public API: velocity i
 and target acceleration 0, `max_jerk = j_max`. This is Ruckig's third-order velocity solver.
 
 Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak acceleration exceeds `a_max` by about
-`1e-13`, within its documented tolerance of `1e-12`.
+`1e-13`, within the `1e-12` tolerance.
 
 The Ruckig harness parses the same case lines and reports its fastest result.
 `tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows, recomputes

@@ -4,7 +4,7 @@ under acceleration and jerk limits (velocity from any state, spec/velocity-state
 
 With `|a0|, |af| ≤ aMax`, `aMax > 0`, `j > 0`, a motion of duration `T` is its acceleration `a` on
 `[0, T]` with `a 0 = a0`, `a T = af`, `|a| ≤ aMax`, `|a s - a r| ≤ j * |s - r|`, and
-`v0 + ∫₀ᵀ a = vf` (no velocity limit, as in Ruckig's velocity interface).
+`v0 + ∫₀ᵀ a = vf` (no velocity limit).
 
 Any admissible motion on `[0, T]` satisfies `T ≥ |af - a0| / j` and lies pointwise between the two
 piecewise-linear envelopes

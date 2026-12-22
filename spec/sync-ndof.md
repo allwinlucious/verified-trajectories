@@ -1,9 +1,8 @@
 # Time-synchronized motion of many axes, from arbitrary states
 
 Any number of axes move at the same time, each with its own limits and its own
-start and target states, and all of them finish at the same time. This is the
-problem Ruckig solves for many degrees of freedom through its public API. Here
-it is specified over the reals and its core is proved in Lean. A numerical
+start and target states, and all of them finish at the same time. Here the
+problem is specified over the reals and its core is proved in Lean. A numerical
 reference and a Ruckig comparison are built (see the end); no program that
 constructs the synchronized motions is built.
 

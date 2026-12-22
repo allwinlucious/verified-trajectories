@@ -1,8 +1,7 @@
 # Roadmap
 
 **The goal:** to demonstrate that from a good spec, AI agents can prove the math, translate it into Rattle, and
-build a binary that is proved to meet the spec, and that the result is **on par with or better than the industry
-standard**, Ruckig, on every problem both solve.
+build a binary that is proved to meet the spec.
 
 Every phase goes through the same four steps:
 
@@ -10,10 +9,10 @@ Every phase goes through the same four steps:
 2. **Lean:** the math, proved: the answer is time-optimal, and the feasible durations are what the spec says.
 3. **Rattle:** the code, written from the spec alone (clean room), proved to meet it down to floating point, and built
    to a verified x86-64 binary.
-4. **Parity with Ruckig,** on tens of thousands of cases. Parity means: every guarantee of the spec holds; durations
-   equal Ruckig's within a few ulp (both are proved optimal, so neither can be faster); the binary is checked against
-   the same cases; and its speed per call is measured against Ruckig's. "Better" means something Ruckig can't
-   offer: a proof, a fixed spec ambiguity, or a problem it doesn't solve (blends).
+4. **Tests and comparison:** every guarantee of the spec checked on tens of thousands of cases, with
+   [Ruckig](https://github.com/pantor/ruckig) run as an independent check that the spec says the right thing; the
+   binary checked against the same cases, and its duration and speed per call compared with Ruckig's where the
+   problems match.
 
 Legend: ✅ done · 🟡 partly · 🔜 next · ⬜ planned · — not applicable
 
@@ -28,36 +27,27 @@ is not enough, and anything only argued stays listed as open.
 | **One-axis general binary:** one axis, any state to any state, a binary for the general case (jerk-limited moving states done) | optimal and within limits at every instant, proved | 🟡 in progress |
 | **Control-loop library:** one library with an online control loop that samples position, velocity and acceleration at time `t`, replans every cycle, validates input and reports errors | a C++ or Python program can drive a simulated joint with it | ⬜ spec written ([`spec/library-and-online-loop.md`](spec/library-and-online-loop.md)); nothing built or proved |
 | **Many-axes modes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 spec written for the modes ([`spec/many-axes-modes.md`](spec/many-axes-modes.md)); nothing built or proved for the modes — the time-synchronization core was already partly proved and compared (many axes) |
-| **Ruckig Community parity:** the rest of Ruckig Community: different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | every row of the parity table below is ✅ | ⬜ spec written ([`spec/limits-and-durations.md`](spec/limits-and-durations.md)); nothing built or proved for it yet, beyond the one-axis pieces it builds on |
-| **Robot demos:** MuJoCo on a laptop for quick tests; Isaac Sim for the demos in this repository. An industrial arm, a collaborative arm and a humanoid | videos and a script that reproduces them | ⬜ (starts after Ruckig Community parity) |
-| **Ruckig Pro parity:** Ruckig Pro parity and beyond: intermediate waypoints, position limits, tracking a moving target | proved, and compared where a comparison is possible | ⬜ |
+| **Limits per direction, states outside the limits, and duration settings:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | proved and built, with the guarantees of its spec met | ⬜ spec written ([`spec/limits-and-durations.md`](spec/limits-and-durations.md)); nothing built or proved for it yet, beyond the one-axis pieces it builds on |
+| **Robot demos:** MuJoCo on a laptop for quick tests; Isaac Sim for the demos in this repository. An industrial arm, a collaborative arm and a humanoid | videos and a script that reproduces them | ⬜ (starts after the limits and duration settings) |
+| **Intermediate waypoints, position limits, tracking:** intermediate waypoints, position limits, tracking a moving target | proved, and compared where a comparison is possible | ⬜ |
 | **Blends and other features:** | | ⬜ (deferred) |
 
-### Parity with Ruckig
+## Quality bar
 
-The list comes from Ruckig's public README. "Community" is the free version; "Pro" the paid one.
-
-| Ruckig feature | Version | Here | Step |
-|---|---|---|---|
-| Velocity and position control from any state (one axis) | Community | 🟡 math proved; general binary open (jerk-limited moving states done) | one-axis general binary |
-| Time-synchronized axes | Community | 🟡 math partly proved; no binary | many-axes modes |
-| Phase synchronization, no synchronization, per-axis settings, disabled axes | Community | ⬜ | many-axes modes |
-| Different limits in each direction (`min_velocity`, `min_acceleration`) | Community | ⬜ | Ruckig Community parity |
-| Current state outside the limits | Community | 🟡 braking covers part | Ruckig Community parity |
-| Minimum duration | Community | 🟡 some one-axis binaries | Ruckig Community parity |
-| Durations as multiples of the control cycle | Community | ⬜ | Ruckig Community parity |
-| Online update loop, sampling at any time, position extrema | Community | ⬜ | control-loop library |
-| Input validation and error codes; one library | Community | ⬜ | control-loop library |
-| Intermediate waypoints | Pro (Community uses a cloud service) | ⬜ | Ruckig Pro parity |
-| Position limits | Pro | ⬜ | Ruckig Pro parity |
-| Tracking interface | Pro | ⬜ | Ruckig Pro parity |
+- One library with one interface, and its shared math and proofs written once.
+- Code readable by a robotics engineer, with no copied or dead code.
+- A short README with the proofs explained and the history elsewhere.
+- C++ and Python bindings, clear errors, and examples.
+- Verified binaries are x86-64 only (accepted limitation).
+- Accepted input range (not yet implemented): all kinematic limits below `1e9`, duration at most `7e3`, anything
+  else rejected with an error.
 
 ## The problems
 
 One axis through arbitrary states; many axes is time-synchronized. The table is the record of the math and the
 binaries so far; the plan above says what comes next.
 
-| Step | Spec | Lean | Rattle binary | Parity with Ruckig |
+| Step | Spec | Lean | Rattle binary | Test evidence |
 |---|---|---|---|---|
 | **velocity control** — velocity, acceleration limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ identical durations; ✅ speed per call measured (benchmark) |
 | **position control** — position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
@@ -77,9 +67,9 @@ limitation; the general nonzero-acceleration case is next. Many axes then takes 
 time-synchronized, from arbitrary states: from there an axis may not be able to stretch to every longer duration, so
 the common time is the earliest one every axis can meet.
 
-The arbitrary-states problem is Ruckig's central problem for one axis. It brings in profiles that overshoot and come
-back, targets with nonzero acceleration, and durations that are feasible only in some intervals (Ruckig's "blocked
-intervals"), so its `with_duration` is no longer "every `t ≥ T*`".
+The arbitrary-states problem for one axis brings in profiles that overshoot and come back, targets with nonzero
+acceleration, and durations that are feasible only in some intervals (blocked intervals), so its `with_duration` is
+no longer "every `t ≥ T*`".
 
 **Rattle track, cross-cutting:**
 
@@ -103,7 +93,7 @@ The sections below are the math track, in the order it was proved.
 
 ## Jerk limits
 
-Real motors and gearboxes need bounded jerk; this is the core of Ruckig's problem.
+Real motors and gearboxes need bounded jerk; this is the core one-axis jerk-limited problem.
 
 | Problem | What gets proved | Status |
 |---|---|---|
