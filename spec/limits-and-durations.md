@@ -18,7 +18,9 @@ Two optional inputs, as in Ruckig's public README: `v_min` and `a_min`, both neg
 The jerk limit stays symmetric.
 
 **Errors:** `ErrorInvalidInput` if `v_min ≥ 0` or `a_min ≥ 0`, if either is not finite or outside
-`[−1e6, −1e-6]`, or if the target is outside its new limits. A current state outside them is section 2.
+`[−1e6, −1e-6]`, or if the target is outside its new limits (`v_min` is ignored, and not validated, in velocity
+control). A current state outside them is section 2. The tolerance `τ` and the effective limits of the library spec
+apply to each bound separately.
 
 ### Symmetries
 
@@ -67,9 +69,23 @@ Braking: from a state within the new limits, a stop exists within
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.
 
-**When it happens.** A recovery is used exactly when no motion from the current state to the target keeps every
-limit on all of `[0, T]`. Otherwise `T_r = 0` and the motion is the ordinary one. So a state late in a trajectory
-is replanned as before, even if `v + a|a|/(2j)` is already past a velocity limit.
+**When it happens.** All of this starts from the planning state and uses the effective limits (library spec). An axis
+recovers in two cases, and otherwise has `T_r = 0` and the ordinary motion:
+
+1. **No motion:** there is no motion from its state to the target at any duration, and no rest of an old trajectory
+   applies.
+2. **No acceptable duration:** its settled speed `w` is past a velocity limit, and the call's requirements cannot be
+   met without a recovery: no duration satisfies `t_min`, `Discrete` and, in a synchronized group, is common to all its
+   axes. Then every axis with `w` past a limit, among those the failed requirement covers, recovers.
+
+The second case exists because such an axis cannot stretch: removing `a` forces the velocity to `w`, so each of its
+motions is shorter than `|a|/j`. The rest of an old trajectory counts only if it meets the requirements too. So a
+state late in a trajectory, replanned with nothing new to satisfy, continues as before.
+
+What is proved for this path (to be proved): after recovery every long enough duration is feasible, so provided the
+target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min`, a multiple of `δ` and a common duration all exist. The
+limits hold on `[T_r, T]`, the recovery bounds on `[0, T_r]`, and `T` is least **given** the fastest recovery, not over
+all motions. If the target fails that condition and no duration qualifies, the result is `ErrorInvalidInput`.
 
 A recovery ends in a state from which the limits can be kept for any valid target. A state `(v, a)` is
 **within limits** in this sense when `a ∈ [a_min, a_max]`, `v ∈ [v_min, v_max]` and
@@ -112,12 +128,14 @@ With `j_max = ∞` only the velocity can be outside: decelerate at the limit tow
 
 The output must report `T_r`, so the caller knows until when the limits may be exceeded.
 
-**Range:** `|v0|, |a0| ≤ 1e6`; beyond that, or non-finite, `ErrorInvalidInput`. If no motion to the target exists from
+**Range:** `|a0| ≤ 1e6`, and `|v0| ≤ 1e6` in position control; velocity control keeps the library's range for `v0`.
+Beyond that, or non-finite, `ErrorInvalidInput`. If no motion to the target exists from
 any recovery end state, `ErrorInvalidInput`.
 
 With many axes each axis recovers on its own; axis `i` in a synchronized group has the feasible set
 `T_r,i + Feasibleᵢ(x_r,i)`, and the group duration is the least common element. In phase synchronization the fallback
-of many-axes-modes.md applies when any axis of the group needs a recovery.
+of many-axes-modes.md applies when any axis of the group needs a recovery. `independent_min_durations` includes the
+axis's own recovery, `T_r,i + T*(x_r,i)`.
 
 ## 3. Minimum duration
 
@@ -128,8 +146,8 @@ Optional input `t_min ≥ 0`, in seconds. Ruckig documents it as a minimum only.
 the least feasible duration that is at least `t_min`, with `Feasible` the set for the axis or the synchronized group.
 So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t_min` is blocked or below `T*`.
 
-- It exists under the conditions of *A common duration always exists* (many-axes-modes.md): every long enough
-  duration is feasible, and feasible sets are closed.
+- It exists when the target passes its directional condition, after a recovery where section 2 calls for one: every
+  long enough duration is then feasible, and feasible sets are closed.
 - It is `t_min` or a boundary point of a feasible set above `t_min`, so it is among `t_min` and the same finite
   candidates as the synchronized duration.
 - With `None`, it applies to each axis on its own: `Tᵢ ≥ t_min`. It does not apply to disabled axes. With no enabled
@@ -150,10 +168,12 @@ is reached exactly at a control cycle. It needs the cycle time `δ`.
     k = min { k ∈ ℕ | k δ ∈ Feasible, k δ ≥ t_min }.
 
 Here `δ` is the exact value of the binary64 input (`0.001` is not exactly one thousandth), and `k δ` is the exact
-product. The output gives `k`. In the online loop, `Finished` is first reported at cycle `k`, and that sample is the
-target state.
+product. The output gives `k`. In the online loop the result is `Working` while the cycle count is below `k` and
+`Finished` from cycle `k` on; in this mode the count decides, not the sum of the rounded phases, which can differ from
+`k δ` by up to `ε T + η`. `sample` follows its ordinary rules (the phases up to their sum, then the end state), so at
+cycle `k` it is on target within `E_p, E_v` plus the motion's change over that difference.
 
-- **Existence:** all long enough durations are feasible, so some multiple is.
+- **Existence:** as for `t_min`: all long enough durations are feasible, so some multiple is.
 - **Finite search:** `k` is `⌈x/δ⌉` for `x` equal to `t_min`, some `Tᵢ*`, or a right end of a blocked interval: if `k δ`
   is the least feasible multiple and `(k−1) δ` is at or above the lower bound, then `(k−1) δ` is infeasible for some
   axis, and that axis has a boundary point in `((k−1) δ, k δ]`.
@@ -196,8 +216,10 @@ For every successful calculation:
 | `v0 = 0`, `a0 = 2`, same limits | `T_r = 3.5`, ending at `v = 1`, `a = −1`, peak velocity `2` |
 | very narrow `[v_min, v_max]` with large `a_max` | recovery does not overshoot the other side |
 | current state outside both velocity and acceleration limits, opposite signs | passes guarantee 1 |
-| `v = v_max` or `a = a_max` with a motion to the target; the same 1 ulp outside | `T_r = 0`; tiny positive `T_r` |
-| replanning late in a trajectory that arrives at `v_max` with `af > 0`, same target | `T_r = 0`, the rest of the old motion |
+| settled speed inside the limits: `v = v_max` or `a = a_max`; 1 ulp outside; `1e-9` relative outside | `T_r = 0`; `T_r = 0`; tiny positive `T_r` |
+| `v0 = 0.9`, `a0 = 1`, `v_max = a_max = j = 1`, target `0.05 s` ahead on the jerk `−1` ramp, `t_min = 2` | recovery, `T_r = 1 + √0.8 ≈ 1.894`, `T ≥ 2` |
+| that axis late in its motion, in a `Time` group whose other axis gets a longer target | recovery of that axis, a common duration |
+| late in a trajectory that arrives at `v_max` with `af > 0`, `a_max` doubled, same target | `T_r = 0`, no longer than the rest of the old motion |
 | target outside the limits | `ErrorInvalidInput` |
 | `j = ∞`, `D = 0`, `v0 = vf = 1`, `v_max = a_max = 1`, `t_min = 1` | `T = 4` |
 | the same, `t_min = 0`, `Discrete`, `δ = 0.75` | `T = 0`, `k = 0` |
@@ -215,8 +237,9 @@ For every successful calculation:
   entry is expected in some cases and not characterized.
 - **Uniqueness** of the state at the end of a fastest recovery is not proved. The definition of `T` takes a minimum
   over them, so it does not depend on it, but an implementation must find the minimum.
-- **Noise at a limit.** A state one ulp outside is recovered in a tiny `T_r`; near a jump of `T*` the following motion
-  can differ a lot from the one computed from inside.
+- **Noise at a limit.** Past `τ`, a small excess is recovered. `T_r` itself can jump: once the settled speed is past a
+  limit and no motion exists, it is at least `|a0|/j`. Near a jump of `T*` the following motion can also differ a lot
+  from the one computed from inside.
 - **Exact decisions** of `k` and of feasibility at `t_min` need comparisons with algebraic numbers; see
   many-axes-modes.md.
 - **Discrete with `None`:** each axis on a multiple of `δ` is our choice; Ruckig documents only that the

@@ -27,7 +27,9 @@ One trajectory per axis, sharing the time origin, and one duration `T`: the larg
 (`0` if no axis is enabled). `sample(t)` returns all axes at the same `t`.
 
 An axis whose own motion ends at `Tᵢ < T` continues after `Tᵢ` at constant acceleration from its end state, as in
-the library spec's sampling after `T`.
+the library spec's sampling after `T`, with one difference: when `af = 0` the continuation has acceleration exactly
+`0`, so the computed end acceleration (within `1e-8` of `0`) does not build up velocity. That is a step of at most
+`1e-8` in acceleration at `Tᵢ`, the one exception to continuity.
 
 ## Disabled axes
 
@@ -36,8 +38,8 @@ A disabled axis is not planned. It moves at its current acceleration for all `t 
     a(t) = a0,   v(t) = v0 + a0 t,   p(t) = p0 + v0 t + a0 t²/2.
 
 Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite. No limit is promised for it:
-with `a0 ≠ 0` its velocity grows without bound. (With `j_max = ∞` the `a0 = 0` rule of the library spec does not
-apply to it.) A disabled axis never changes another axis's motion.
+with `a0 ≠ 0` its velocity grows without bound. Its `a0` is used whatever its `j_max`, which is not read. Its
+ignored fields are not compared by the loop either. A disabled axis never changes another axis's motion.
 
 ## Time synchronization
 
@@ -71,7 +73,11 @@ This argument is not yet in Lean. In acceleration-limited position control it fo
 `PositionState1D.exists_motion_iff`.
 
 If a directional condition fails for an axis, its set can be empty, or bounded. Then an empty intersection is
-possible, and the result is `ErrorInvalidInput`.
+possible, and the result is `ErrorInvalidInput`. Where the failing condition is that of the current state,
+[limits-and-durations.md](limits-and-durations.md) replaces the error by a recovery.
+
+An axis replanned from the stored state with its target unchanged also has the rest of its old trajectory (library
+spec), usable when the common duration equals the time that rest still takes. It cannot be stretched.
 
 ### Where the common duration is (to be proved)
 
@@ -81,7 +87,8 @@ possible, and the result is `ErrorInvalidInput`.
   candidate roots of [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (position control). In velocity
   control the boundaries are `|af − a0|/j` and the roots of `∫H_T = vf − v0` and `∫G_T = vf − v0`
   ([velocity-state-1dof.md](velocity-state-1dof.md)).
-- **Acceleration-limited:** the only boundaries above `Tᵢ*` are the right ends `T₂` of the blocked intervals.
+- **Acceleration-limited:** the only boundaries above `Tᵢ*` that are infeasible just below are the right ends `T₂` of
+  the blocked intervals.
 
 So `T_S` is the least element of an explicit finite set of candidates that is feasible for every axis in `S`. For
 acceleration-limited position control the candidates are the `Tᵢ*` and the `T₂ᵢ`.
@@ -105,11 +112,16 @@ reading.
 ## No synchronization
 
 Each axis with `None` performs its own time-optimal motion, of duration `Tᵢ*`. Afterwards it continues at constant
-acceleration until `T`.
+acceleration until `T`. An axis with `vfᵢ ≠ 0` passes its target and keeps moving; that is what the target asks for.
 
-In position control an axis with `afᵢ ≠ 0` would keep accelerating. The guarantee is that limits hold on all of
-`[0, T]`, so: if `|vfᵢ + afᵢ (T − Tᵢ*)| > v_maxᵢ`, the result is `ErrorSynchronizationCalculation`. An axis with
-`vfᵢ ≠ 0` passes its target and keeps moving; that is what the target asks for.
+## Axes that end before `T`
+
+A `None` axis can be longer than the synchronized group, so `Time` and `Phase` axes can end before `T` too. In
+position control an axis with `af ≠ 0` then keeps accelerating. Limits must hold on all of `[0, T]`, so for **every**
+enabled position-control axis, of any mode, whose own motion ends at `Tᵢ < T`: if its velocity
+at `T` under that continuation (`v_end`, or `v_end + a_end (T − Tᵢ)` when `af ≠ 0`) is outside
+`[−(1 + τ) v_maxᵢ, (1 + τ) v_maxᵢ]` (with the limits per direction of limits-and-durations.md, outside `[v_minᵢ, v_maxᵢ]` with the same tolerance), the result is
+`ErrorSynchronizationCalculation`. The test is exact. With `af = 0` it never fails.
 
 ## Phase synchronization
 
@@ -159,7 +171,7 @@ feasible set. A phase group with mixed interfaces is not collinear.
 | any enabled axis invalid by the library spec's table | `ErrorInvalidInput` for the whole call, naming the lowest such axis |
 | a disabled axis with non-finite `p0, v0, a0` | `ErrorInvalidInput` |
 | the synchronized axes have no common duration | `ErrorInvalidInput` |
-| a `None` axis would leave its velocity limit before `T` (above) | `ErrorSynchronizationCalculation` |
+| an axis that ends before `T` would leave its velocity limit (above) | `ErrorSynchronizationCalculation` |
 | `T > 1e13` | `ErrorTrajectoryDuration` |
 
 No partial result: on an error no axis gets a new trajectory.
@@ -167,8 +179,8 @@ No partial result: on an error no axis gets a new trajectory.
 ## Guarantees
 
 1. **Each enabled axis:** guarantees 1–3 of the library spec (limits at every instant, continuity, target), the
-   target being reached at `T` for `Time` and `Phase` axes and at `Tᵢ*` for `None` axes, and limits holding on all of
-   `[0, T]`.
+   target being reached at `T_S` for `Time` and `Phase` axes and at `Tᵢ*` for `None` axes, and limits holding on all of
+   `[0, T]`. The reports and `validate_input` of the library spec apply per axis.
 2. **Time:** `|T_computed − T_S| ≤ ε T_S + η`, and no motion of all axes in `S` with a shorter common duration exists.
 3. **None:** `|Tᵢ_computed − Tᵢ*| ≤ ε Tᵢ* + η`.
 4. **Phase:** every sample satisfies `|pᵢ(t) − p0ᵢ − uᵢ s(t)| ≤ β_line`, and `s` is time-optimal as in 2.
@@ -199,7 +211,8 @@ a group, and every float-level guarantee are unproved.
 | the phase example above, `Time` and `Phase` | `10.1` and `12`; with `Phase`, `p₁(t) = p₂(t)` |
 | collinear input with a negative `uᵢ` and one `uᵢ = 0` | straight line; the zero axis stays |
 | collinear input, one component changed by 1 ulp | fallback to `Time`, reported |
-| collinear, but the scalar directional condition fails | fallback to `Time`, reported |
+| collinear, but the scalar problem has no motion at any duration | fallback to `Time`, reported |
+| a `Time` axis, `D = 0.5` from rest, `vf = 0`, `af = 1`, and a `None` axis `D = 10` rest to rest, all limits `1` | `ErrorSynchronizationCalculation` |
 | `TimeIfNecessary` with one axis at rest target and one moving target | the first at `T₁*`, the second in the group |
 | `None` with `vf ≠ 0` on the faster axis | it passes its target, limits hold to `T` |
 | `None`, position, `vf = 0`, `af = 1`, `v_max = 1`, and another axis more than 1 s longer | `ErrorSynchronizationCalculation` |
