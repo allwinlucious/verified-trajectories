@@ -19,6 +19,9 @@ or crashes. Tests can only sample its answers. This project shows another way: *
 prove the math, translate it into [Rattle](https://github.com/anthropics/rattle), and build a binary that is proved
 to meet the spec it was written from.**
 
+> The specs now ask for a wider input range than today's binaries accept. Each spec's status paragraph says what its
+> binary's proof covers until it is proved again.
+
 ```mermaid
 flowchart LR
     S["<b>Spec</b><br/>what must be true,<br/>in physics terms"]
