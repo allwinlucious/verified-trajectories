@@ -130,6 +130,40 @@ class ReferenceDurations(unittest.TestCase):
         self.assertEqual(self.exp["all_disabled_valid"].T.exact, 0)
         self.assertEqual(self.exp["phase_zero_u"].T.exact, 0)
         self.assertEqual(self.exp["phase_zero_u"].reported, "scalar")
+        # New disabled-axis ranges and unbounded finite p0 in velocity control.
+        self.assertAlmostEqual(
+            self.exp["disabled_velocity_large_p0"].T.as_float(), 2.0, places=12)
+        self.assertEqual(self.exp["disabled_velocity_large_p0"].reported, "none")
+        for key in ("disabled_v0_too_large", "disabled_a0_too_large",
+                    "disabled_position_p0_too_large"):
+            self.assertIsInstance(self.exp[key], modes.ExpectedError, key)
+            self.assertEqual(self.exp[key].code, modes.ERROR_INVALID, key)
+            self.assertEqual(self.exp[key].reported, "axis=1", key)
+        # New supported velocity range and p0 bound; 5000 is accepted.
+        self.assertAlmostEqual(
+            self.exp["velocity_large_state_accepted"].T.as_float(), 5000.0,
+            places=9)
+        self.assertEqual(self.exp["invalid_velocity_range"].code,
+                         modes.ERROR_INVALID)
+
+    def test_updated_phase_rules(self):
+        # a0 is ignored in Phase collinearity when j_max is infinite.
+        plan = self.exp["phase_infinite_jerk_a0_ignored"]
+        self.assertEqual(plan.reported, "scalar")
+        self.assertAlmostEqual(plan.T.as_float(), 3.0, places=12)
+        # Nonempty bounded scalar set: stays Phase without a Time axis, and
+        # falls back to Time when it shares no duration with a Time axis.
+        bounded = self.exp["phase_bounded_scalar_no_time"]
+        self.assertEqual(bounded.reported, "scalar")
+        self.assertAlmostEqual(bounded.T.as_float(), 0.25, places=12)
+        fb = self.exp["phase_bounded_scalar_fallback"]
+        self.assertEqual(fb.reported, "fallback")
+        self.assertGreater(fb.T.as_float(), 3.0)
+
+    def test_rest_at_target_stays(self):
+        plan = self.exp["rest_at_target_in_time_group"]
+        self.assertEqual(plan.reported, "none")
+        self.assertAlmostEqual(plan.T.as_float(), 3.17480210394, places=9)
 
     def test_synchronization_errors(self):
         for key in ("none_sync_error", "time_and_none_sync_error"):
@@ -277,6 +311,25 @@ class CheckerRejectsWrongAnswers(unittest.TestCase):
         t = good.split()
         for idx in range(4, 10):
             t[idx] = "0"
+        assert_compare_rejects(self, [line], [" ".join(t)])
+
+    def test_rejects_moving_rest_at_target(self):
+        case = self.cases["rest_at_target_in_time_group"]
+        line = modes.format_case_line(case.key, case)[0]
+        plan = modes.expected(case)
+        good = modes.good_result_line(case, plan)
+        n = case.n
+        # extra sample at T/2: rest axis 0 must stay at p0=1, v=0, a=0.
+        extra = " extra 1 1.5 1 0 0 0.5 0 0"
+        full = good + extra
+        self.assertEqual(modes.compare([line], [full], verbose=False), 0)
+        t = full.split()
+        pos = t.index("extra")
+        t[pos + 3] = "1.25"  # rest axis 0 moved
+        assert_compare_rejects(self, [line], [" ".join(t)])
+        # The same detour at the final T: endpoint p of axis0 must stay 1.
+        t = good.split()
+        t[4] = "1.25"
         assert_compare_rejects(self, [line], [" ".join(t)])
 
     def test_rejects_bad_extra_sample(self):

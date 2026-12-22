@@ -17,7 +17,7 @@ times. Counts below distinguish the inputs sent to Ruckig from the cases checked
 
 The many-axis synchronization modes and per-axis settings have a separate
 exact reference and oracle run: see the [many-axes modes report](many-axes-modes.md)
-for the 12 disagreements found on 178 cases.
+for the 14 disagreements found on 184 cases.
 
 The comparisons from any state are in their specs, each with its known differences:
 [velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),

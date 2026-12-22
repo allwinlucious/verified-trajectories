@@ -831,6 +831,17 @@ class PJProblem:
             Fraction, (D, v0, a0, vf, af, V, A, j))
         self._cache = {}
         self._upper_cache = {}
+        # A failing settled-speed condition proves every within-limit motion
+        # has duration strictly below the corresponding acceleration removal
+        # time (limits-and-durations.md section 2; bounded feasible set).
+        w0 = self.v0 + self.a0 * abs(self.a0) / (2 * self.j)
+        wf = self.vf - self.af * abs(self.af) / (2 * self.j)
+        bounds = []
+        if abs(w0) > self.V and self.a0 != 0:
+            bounds.append(abs(self.a0) / self.j)
+        if abs(wf) > self.V and self.af != 0:
+            bounds.append(abs(self.af) / self.j)
+        self.directional_bound = min(bounds) if bounds else None
         contacts = []
         seen = []
         for sign in (1, -1):
@@ -849,9 +860,14 @@ class PJProblem:
                 if hi < 0:
                     continue
                 contacts.append(tval)
+        if self.directional_bound is not None:
+            bound = Exact(self.directional_bound)
+            contacts = [c for c in contacts
+                        if compare_reals(c, bound, max_bits=240) < 0]
+            contacts = [c for c in contacts if problem_feasible_candidate(self, c)]
         self.contacts = contacts
         if not contacts:
-            raise ValueError("no contact times for pjgeneral axis")
+            raise ValueError("no feasible contact times for pjgeneral axis")
         self.t_star = min_real(contacts)
         self.boundaries = [self.t_star]
         for c in contacts:
@@ -992,6 +1008,9 @@ class PJProblem:
         got = self._cache.get(t, "miss")
         if got != "miss":
             return got
+        if self.directional_bound is not None and t >= self.directional_bound:
+            self._cache[t] = False
+            return False
         res = None
         for bits in (60, 120, 220, 360):
             res = self._feasible_bits(t, bits)
@@ -1258,19 +1277,22 @@ def validate_axis(axis):
         return False
 
     # State fields that are not ignored.
-    if not _finite(axis.p0) or not _in_range(axis.p0, -1e9, 1e9):
+    if not _finite(axis.p0):
         return False
     if c == "position":
+        if not _in_range(axis.p0, -1e9, 1e9):
+            return False
         if not _finite(axis.pf) or not _in_range(axis.pf, -1e9, 1e9):
             return False
         if abs(Fraction(axis.pf) - Fraction(axis.p0)) > Fraction(1e4):
             return False
+    # Velocity control's p0 has no range bound beyond finiteness (new spec).
     if not _finite(axis.v0) or not _finite(axis.vf):
         return False
     if c == "velocity":
-        # a0 ignored when j_max = +inf; af is checked to be 0 below.
-        if not _in_range(axis.v0, -2000, 2000) or not _in_range(axis.vf, -2000, 2000):
+        if not _in_range(axis.v0, -1e6, 1e6) or not _in_range(axis.vf, -1e6, 1e6):
             return False
+        # a0 ignored when j_max = +inf; af is checked to be 0 below.
         if not jinf:
             if not (_finite(axis.a0) and _finite(axis.af)):
                 return False
@@ -1284,7 +1306,10 @@ def validate_axis(axis):
     if jinf and (not _finite(axis.af) or Fraction(axis.af) != 0):
         return False
 
-    # Within limits / directional conditions (no recovery or effective limits here).
+    # Within limits.  Directional settled-speed failures are allowed here:
+    # the new spec says such an axis can have a nonempty bounded feasible set
+    # and does not recover; no motion at all is handled when building the
+    # problem (recovery itself is not implemented by this reference).
     if c == "position":
         V = Fraction(axis.vmax)
         A = Fraction(axis.amax)
@@ -1293,19 +1318,38 @@ def validate_axis(axis):
         if jinf:
             pass  # a0 is ignored
         else:
-            j = Fraction(axis.jmax)
             a0, af = Fraction(axis.a0), Fraction(axis.af)
             if abs(a0) > A or abs(af) > A:
-                return False
-            w0 = Fraction(axis.v0) + a0 * abs(a0) / (2 * j)
-            wf = Fraction(axis.vf) - af * abs(af) / (2 * j)
-            if abs(w0) > V or abs(wf) > V:
                 return False
     else:  # velocity control
         if not jinf:
             A = Fraction(axis.amax)
             if abs(Fraction(axis.a0)) > A or abs(Fraction(axis.af)) > A:
                 return False
+    return True
+
+
+def validate_disabled_axis(axis):
+    """A disabled axis validates only its current state, with the new ranges."""
+    if not all(_finite(axis.fields[k]) for k in ("p0", "v0", "a0")):
+        return False
+    if abs(Fraction(axis.v0)) > Fraction(10 ** 6) or abs(Fraction(axis.a0)) > Fraction(10 ** 6):
+        return False
+    if axis.control == "position" and abs(Fraction(axis.p0)) > Fraction(10 ** 9):
+        return False
+    return True
+
+
+def is_rest_at_target(axis):
+    """Whether an enabled axis is at rest at its target (many-axes spec)."""
+    if not axis.enabled:
+        return False
+    if Fraction(axis.v0) != 0 or Fraction(axis.vf) != 0 or Fraction(axis.af) != 0:
+        return False
+    if axis.jmax != float("inf") and Fraction(axis.a0) != 0:
+        return False
+    if axis.control == "position":
+        return Fraction(axis.pf) == Fraction(axis.p0)
     return True
 
 
@@ -1323,13 +1367,80 @@ def _build_problem(axis):
                              axis.amax, axis.jmax)
 
 
-def _axis_tuple_for_phase(axis):
-    if axis.control == "position":
-        D = Fraction(axis.pf) - Fraction(axis.p0)
-        return (D, Fraction(axis.v0), Fraction(axis.a0),
-                Fraction(axis.vf), Fraction(axis.af))
-    return (Fraction(axis.v0), Fraction(axis.a0),
-            Fraction(axis.vf), Fraction(axis.af))
+def _phase_analysis(paxes):
+    """Exact collinearity analysis according to the updated Phase definition.
+
+    Common components are (D, v0, vf, af) in position control (or
+    (v0, vf, af) in velocity control), plus a0 = u_i * alpha0 for axes with
+    finite j_max.  a0 is ignored when j_max = +inf.
+    """
+    controls = {a.control for a in paxes}
+    if len(controls) != 1:
+        return None
+    control = next(iter(controls))
+    commons = []
+    for axis in paxes:
+        if control == "position":
+            commons.append((Fraction(axis.pf) - Fraction(axis.p0),
+                            Fraction(axis.v0), Fraction(axis.vf),
+                            Fraction(axis.af)))
+        else:
+            commons.append((Fraction(axis.v0), Fraction(axis.vf),
+                            Fraction(axis.af)))
+    finite = [i for i, a in enumerate(paxes) if a.jmax != float("inf")]
+    ref = next((k for k, t in enumerate(commons) if any(x != 0 for x in t)), None)
+    alpha0 = Fraction(0)
+    zero = False
+    if ref is not None:
+        scalar_common = commons[ref]
+        j0 = next(j for j, x in enumerate(scalar_common) if x != 0)
+        u = []
+        for t in commons:
+            ui = t[j0] / scalar_common[j0]
+            if any(t[k] != ui * scalar_common[k] for k in range(len(t))):
+                return None
+            u.append(ui)
+        if finite:
+            fk = next((k for k in finite if u[k] != 0), None)
+            if fk is None:
+                if any(Fraction(paxes[k].a0) != 0 for k in finite):
+                    return None
+                alpha0 = Fraction(0)
+            else:
+                alpha0 = Fraction(paxes[fk].a0) / u[fk]
+                for k in finite:
+                    if Fraction(paxes[k].a0) != u[k] * alpha0:
+                        return None
+    else:
+        scalar_common = tuple(Fraction(0) for _ in commons[0])
+        if finite:
+            fk = next((k for k in finite
+                       if Fraction(paxes[k].a0) != 0), None)
+            if fk is not None:
+                alpha0 = Fraction(paxes[fk].a0)
+                u = []
+                finite_set = set(finite)
+                for k, axis in enumerate(paxes):
+                    if k in finite_set:
+                        u.append(Fraction(axis.a0) / alpha0)
+                    else:
+                        u.append(Fraction(0))
+            else:
+                u = [Fraction(0)] * len(paxes)
+                zero = True
+        else:
+            u = [Fraction(0)] * len(paxes)
+            zero = True
+    if control == "position":
+        scalar = (scalar_common[0], scalar_common[1], alpha0,
+                  scalar_common[2], scalar_common[3])
+    else:
+        scalar = (scalar_common[0], alpha0,
+                  scalar_common[1], scalar_common[2])
+    if all(x == 0 for x in scalar):
+        zero = True
+    return {"control": control, "u": tuple(u), "scalar": scalar,
+            "zero": zero, "alpha0": alpha0}
 
 
 def _phase_limits(axes, u):
@@ -1338,7 +1449,7 @@ def _phase_limits(axes, u):
         return None
     control = next(iter(controls))
     A = None
-    V = None if control == "velocity" else None
+    V = None
     J = None
     any_j_finite = False
     for axis, ui in zip(axes, u):
@@ -1359,32 +1470,30 @@ def _phase_limits(axes, u):
     return control, V, A, J
 
 
-def _scalar_problem(axes, u, scalar, control, V, A, J):
+def _scalar_problem(control, scalar, V, A, J):
     """Build the scalar feasible-duration problem; None if it has no motion."""
-    if all(x == 0 for x in scalar):
-        z = Fraction(0)
-        return ZeroProblem(), z, z, z, z, z
     if control == "position":
         delta, s0, a0, sf, af = scalar
-        if J == float("inf"):
-            return PStateProblem(delta, s0, sf, V, A), delta, s0, sf, af, a0
-        # Scalar directional conditions (spec: their failure combines the
-        # tightest velocity and jerk limits and counts as no motion here).
-        w0 = s0 + a0 * abs(a0) / (2 * J)
-        wf = sf - af * abs(af) / (2 * J)
-        if abs(w0) > V or abs(wf) > V:
-            return None, delta, s0, sf, af, a0
-        try:
-            prob = PJProblem(delta, s0, a0, sf, af, V, A, J)
-        except Exception:
-            return None, delta, s0, sf, af, a0
-        return prob, delta, s0, sf, af, a0
     else:
         s0, a0, sf, af = scalar
         delta = None
+    meta = {
+        "control": control, "delta": delta, "sigma0": s0, "alpha0": a0,
+        "sigmaf": sf, "alphaf": af, "zero": all(x == 0 for x in scalar),
+    }
+    if meta["zero"]:
+        return ZeroProblem(), meta
+    if control == "position":
         if J == float("inf"):
-            return VelAccelProblem(s0, sf, A), delta, s0, sf, af, a0
-        return VStateProblem(s0, a0, sf, af, A, J), delta, s0, sf, af, a0
+            return PStateProblem(delta, s0, sf, V, A), meta
+        try:
+            return PJProblem(delta, s0, a0, sf, af, V, A, J), meta
+        except Exception:
+            return None, meta
+    else:
+        if J == float("inf"):
+            return VelAccelProblem(s0, sf, A), meta
+        return VStateProblem(s0, a0, sf, af, A, J), meta
 
 
 def _compare_affine_velocity(Treal, Tireal, vf, a_cont, lower, upper):
@@ -1454,8 +1563,7 @@ def expected(case):
     # 1. Input validation, naming the lowest invalid axis.
     for i, axis in enumerate(axes):
         if not axis.enabled:
-            # Only p0, v0, a0 must be finite; target and limits are ignored.
-            if not all(_finite(axis.fields[k]) for k in ("p0", "v0", "a0")):
+            if not validate_disabled_axis(axis):
                 return ExpectedError(ERROR_INVALID, f"axis={i}")
             continue
         if not validate_axis(axis):
@@ -1487,71 +1595,67 @@ def expected(case):
     phase_info = None
     scalar_problem = None
     scalar_axes = []
-    if phase_idx:
-        paxes = [axes[i] for i in phase_idx]
-        controls = {a.control for a in paxes}
-        collinear = len(controls) == 1
-        u = None
-        scalar = None
-        if collinear:
-            tuples = [_axis_tuple_for_phase(a) for a in paxes]
-            first = next((k for k, t in enumerate(tuples) if any(x != 0 for x in t)), None)
-            if first is None:
-                # All tuples zero: u = 0, nothing moves.
-                u = [Fraction(0)] * len(paxes)
-                scalar = tuple(Fraction(0) for _ in tuples[0])
-            else:
-                ref = tuples[first]
-                j0 = next(j for j, x in enumerate(ref) if x != 0)
-                scalar = ref
-                u = []
-                for t in tuples:
-                    ui = t[j0] / ref[j0]
-                    if any(t[k] != ui * scalar[k] for k in range(len(t))):
-                        collinear = False
-                        break
-                    u.append(ui)
-        if collinear:
-            control, V, A, J = _phase_limits(paxes, u)
-            built = _scalar_problem(paxes, u, scalar, control, V, A, J)
-            if isinstance(built[0], ZeroProblem):
-                scalar_problem = built[0]
-                phase_info = {
-                    "u": tuple(u), "control": control, "delta": Fraction(0),
-                    "sigma0": Fraction(0), "alpha0": Fraction(0),
-                    "sigmaf": Fraction(0), "alphaf": Fraction(0), "zero": True,
-                }
-            elif built[0] is not None:
-                scalar_problem = built[0]
-                _, delta, s0, sf, af, a0 = built
-                phase_info = {
-                    "u": tuple(u), "control": control, "delta": delta,
-                    "sigma0": s0, "alpha0": a0, "sigmaf": sf, "alphaf": af,
-                    "zero": False,
-                }
-            else:
-                collinear = False
-        if collinear:
-            reported = "scalar"
-            scalar_axes = phase_idx
+    phase_indices = list(phase_idx)
+    scalar_candidate = False
+    fallback_needed = False
+    if phase_indices:
+        paxes = [axes[i] for i in phase_indices]
+        analysis = _phase_analysis(paxes)
+        if analysis is None:
+            fallback_needed = True
         else:
-            # Fallback: every Phase axis is treated as Time.
-            reported = "fallback"
-            for i in phase_idx:
-                effective[i] = "Time"
-            time_idx.extend(phase_idx)
-            phase_idx = []
+            control = analysis["control"]
+            u = analysis["u"]
+            _, V, A, J = _phase_limits(paxes, u)
+            prob, meta = _scalar_problem(control, analysis["scalar"], V, A, J)
+            if prob is None:
+                fallback_needed = True
+            else:
+                scalar_problem = prob
+                scalar_candidate = True
+                phase_info = dict(meta)
+                phase_info["u"] = u
 
-    # 3. Synchronized group: Time axes plus the scalar phase problem.
-    group_problems = [problems[i] for i in time_idx]
-    if scalar_problem is not None and reported == "scalar":
-        group_problems.append(scalar_problem)
-    if group_problems:
-        T_S, _ = _sync_duration(group_problems)
-        if T_S is None:
-            return ExpectedError(ERROR_INVALID, "-")
-    else:
-        T_S = None
+    # 3. Synchronized group: Time axes plus the scalar phase problem; the new
+    # spec falls back to the full Time group when the scalar set meets no
+    # common duration with the Time axes.
+    T_S = None
+    if not fallback_needed:
+        group_problems = [problems[i] for i in time_idx]
+        if scalar_candidate:
+            group_problems.append(scalar_problem)
+        if group_problems:
+            T_S_try, _ = _sync_duration(group_problems)
+            if T_S_try is None:
+                if scalar_candidate:
+                    fallback_needed = True
+                else:
+                    return ExpectedError(ERROR_INVALID, "-")
+            else:
+                T_S = T_S_try
+        if not fallback_needed:
+            if scalar_candidate:
+                reported = "scalar"
+                scalar_axes = phase_indices
+                phase_idx = phase_indices
+            else:
+                reported = "none"
+                scalar_axes = []
+                phase_idx = []
+    if fallback_needed:
+        reported = "fallback"
+        scalar_problem = None
+        phase_info = None
+        scalar_axes = []
+        for i in phase_indices:
+            effective[i] = "Time"
+        time_idx.extend(phase_indices)
+        phase_idx = []
+        group_problems = [problems[i] for i in time_idx]
+        if group_problems:
+            T_S, _ = _sync_duration(group_problems)
+            if T_S is None:
+                return ExpectedError(ERROR_INVALID, "-")
 
     # 4. Own end time for every enabled axis and overall T.
     axis_plans = [None] * n
@@ -1723,6 +1827,9 @@ def _close_expected_state(axis, T, ti, sample_t=None, at_final=True):
         p = iv_add(iv_add((p0, p0), iv_scale(t_iv, v0)), iv_scale(iv_mul(t_iv, t_iv), a0 / 2))
         v = iv_add((v0, v0), iv_scale(t_iv, a0))
         return p, v, (a0, a0)
+    if is_rest_at_target(axis):
+        p0 = Fraction(axis.p0)
+        return (p0, p0), (Fraction(0), Fraction(0)), (Fraction(0), Fraction(0))
     # Determine whether the sample is after the axis's own motion ends.
     if sample_t is not None:
         cmp_t = compare_reals(Exact(sample_t), ti, max_bits=260)
@@ -2129,10 +2236,14 @@ def oracle_cases():
         sp(D=1, V=0, A=1, J=1)])
     add("invalid_target_af_inf_jerk", [
         sp(D=1, v0=0, vf=0, af=1, V=1, A=1, J=float("inf"))])
-    add("invalid_settled_speed", [
-        sp(D=1, v0=0.4, a0=1, vf=0, af=0, V=0.5, A=1, J=1)])
     add("invalid_velocity_range", [
-        sp(D=0, v0=3000, a0=0, vf=0, af=0, V=1, A=1, J=1, control="velocity")],
+        sp(D=0, v0=2_000_000, a0=0, vf=0, af=0, V=1, A=1, J=1,
+           control="velocity")],
+        "velocity", "Time")
+    # New supported range: velocity states up to 1e6 and unbounded finite p0.
+    add("velocity_large_state_accepted", [
+        sp(D=0, p0=1e12, v0=5000, a0=0, vf=0, af=0, V=1, A=1,
+           J=float("inf"), control="velocity")],
         "velocity", "Time")
 
     # Random time-synchronized jerk-limited position cases (same shape as sync.py).
@@ -2251,6 +2362,18 @@ def oracle_cases():
         sp(D=0, p0=-3, V=2, A=2, J=2),
     ], "position", "Phase")
 
+    # a0 is ignored in Phase collinearity when j_max = +inf.
+    add("phase_infinite_jerk_a0_ignored", [
+        sp(D=2, v0=0, a0=1, vf=0, af=0, V=1, A=1, J=float("inf")),
+        sp(D=2, v0=0, a0=-2, vf=0, af=0, V=1, A=1, J=float("inf")),
+    ], "position", "Phase")
+
+    # An axis at rest at its target stays there in a Time group.
+    add("rest_at_target_in_time_group", [
+        sp(D=0, p0=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+    ])
+
     # All axes disabled with valid fields (T = 0; state at 0 is the current state).
     add("all_disabled_valid", [
         sp(p0=1, D=5, v0=2, a0=1, vf=0, af=0, V=1, A=1, J=1, enabled=False),
@@ -2261,6 +2384,27 @@ def oracle_cases():
         sp(p0=1, D=998, v0=2, a0=1, vf=0, af=0, V=1, A=0, J=0,
            enabled=False),
     ])
+    add("disabled_v0_too_large", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=1, D=0, v0=2_000_000, a0=0, vf=0, af=0, V=1, A=1, J=1,
+           enabled=False),
+    ])
+    add("disabled_a0_too_large", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=1, D=0, v0=0, a0=2_000_000, vf=0, af=0, V=1, A=1, J=1,
+           enabled=False),
+    ])
+    add("disabled_position_p0_too_large", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=2e9, D=0, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1,
+           enabled=False),
+    ])
+    # Disabled velocity-control axis: p0 has no range bound beyond finiteness.
+    add("disabled_velocity_large_p0", [
+        sp(D=0, v0=0, a0=0, vf=1, af=0, V=1, A=1, J=1, control="velocity"),
+        sp(p0=1e12, D=0, v0=0.5, a0=0.25, vf=0, af=0, V=1, A=1, J=1,
+           control="velocity", enabled=False),
+    ], "velocity", "Time")
 
     # TimeIfNecessary variations: rest axis faster than moving axis, and all rest.
     add("time_if_necessary_rest_faster", [
@@ -2343,6 +2487,19 @@ def override_cases():
            sync="TimeIfNecessary"),
         sp(D=0.2, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1, sync="Time"),
     ])
+
+    # Nonempty bounded scalar Phase set sharing no duration with a Time axis
+    # falls back to Time (new spec fallback case).
+    bounded_phase = [
+        sp(D=1 / 32, v0=0, a0=1, vf=0.25, af=1, V=0.25, A=1, J=2,
+           sync="Phase"),
+        sp(D=1 / 32, v0=0, a0=1, vf=0.25, af=1, V=10, A=1, J=1,
+           sync="Phase"),
+    ]
+    add("phase_bounded_scalar_fallback", bounded_phase + [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, sync="Time"),
+    ])
+    add("phase_bounded_scalar_no_time", bounded_phase)
 
     # Disabled axis with non-finite current state (ErrorInvalidInput, axis 0).
     bad = sp(D=0, p0=float("nan"), v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1,
@@ -2478,6 +2635,20 @@ def self_test(verbose=False):
     assert exp["mixed_controls_phase_fallback"].reported == "fallback"
     assert exp["phase_collinear_moving_0"].reported == "scalar"
     assert exp["phase_zero_u"].reported == "scalar"
+    # Updated text: ignored a0 at infinity, rest-at-target, new ranges,
+    # bounded scalar Phase fallback.
+    assert exp["phase_infinite_jerk_a0_ignored"].reported == "scalar"
+    assert abs(exp["phase_infinite_jerk_a0_ignored"].T.as_float() - 3.0) < 1e-12
+    assert abs(exp["rest_at_target_in_time_group"].T.as_float()
+               - 3.1748021039363987) < 1e-9
+    assert isinstance(exp["disabled_v0_too_large"], ExpectedError)
+    assert isinstance(exp["disabled_position_p0_too_large"], ExpectedError)
+    assert exp["disabled_position_p0_too_large"].reported == "axis=1"
+    assert abs(exp["velocity_large_state_accepted"].T.as_float() - 5000.0) < 1e-9
+    assert not isinstance(exp["disabled_velocity_large_p0"], ExpectedError)
+    assert exp["phase_bounded_scalar_fallback"].reported == "fallback"
+    assert exp["phase_bounded_scalar_no_time"].reported == "scalar"
+    assert abs(exp["phase_bounded_scalar_no_time"].T.as_float() - 0.25) < 1e-12
     if verbose:
         print(f"{len(exp)} expected plans computed.")
     return exp
