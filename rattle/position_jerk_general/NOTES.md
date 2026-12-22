@@ -133,5 +133,6 @@ replay, `tick3704` took 0.0005 s against T* ≈ 0.01432 s with normalized
 endpoint error only 7.92·10⁻²¹ (the larger of |Δv|/V and |Δx|/(1+VT)).
 A 2⁻⁵² cutoff would retain 1,420 short misses and reject 169 of the
 9,207 contacts meeting the time bound. At 2⁻⁷⁰ it would reject all
-short misses but also 9,199 of those 9,207. These counts apply to the
-returned contacts before any further retries. We kept 2⁻⁴⁰.
+short misses but also 9,199 of those 9,207. These counts filter the
+contacts returned with retries; they do not model the further retries a
+tighter cutoff would cause. We kept 2⁻⁴⁰.
