@@ -6,12 +6,16 @@ replace the hand-written Lean-to-AnTT rewriting documented in
 `Trajectories.Velocity1D.fastest_isLeast` (Lean 4.35.0, Mathlib v4.35.0).
 
 Tool: [tools/lean_to_antt/](../tools/lean_to_antt/) — a script plus a
-linux/amd64 Dockerfile. The theorem list is an input file, so it later covers
-every theorem. It follows the `grh` target of `mathlib/tools/run.sh` (without
-its GRH bridge): dump only the listed roots
-(`-i Mathlib -i Trajectories.Velocity1D -r Trajectories.Velocity1D.fastest_isLeast`),
-translate over `tools/translate/base`, then check with
-`mathlib/tools/check.py`, which finishes with `antt-core --kernel both`.
+linux/amd64 Dockerfile. The theorem list is an input file: it can name any
+theorem that `lean/Trajectories.lean` reaches. The dump finds all 126 in
+`lean/scripts/CheckAxioms.lean`; besides the trial theorem only
+`BlendAstra.rate_isLeast` and `BlendAstra.Rate.cross` have also been
+translated and checked (one run of the three: PASSED, 37,210 declarations). It
+follows the `grh` target of `mathlib/tools/run.sh` (without its GRH bridge):
+dump only the listed roots (`-i Mathlib -i Trajectories -r
+Trajectories.Velocity1D.fastest_isLeast`), translate over
+`tools/translate/base`, then check with `mathlib/tools/check.py`, which
+finishes with `antt-core --kernel both`.
 
 ## Verdict: PASSED
 
@@ -30,15 +34,19 @@ PASSED: 30186 of 30186 declarations; each kernel checked 38331 items.
   of `eps`; `check.py` refuses any shown theorem resting on `ac`, and none
   did.) 13,298 of the items it rests on took an answer from the native
   `nat` extension, as documented upstream.
-- Cost: 816 s end to end on the first run, of which 675 s was building
-  AnTT itself under amd64 emulation; with binaries cached the
-  dump–translate–check rerun took 118 s (dump 35,825 constants,
-  translation 19 s for 36,112 items / 84 MB of drafts, `check.py` 44 s).
-  Measured peak RSS of the check invocation: 734 MB. So `JOBS=1` fits the
-  7.8 GiB Docker VM comfortably for this theorem; Anthropic's 26 GiB figure
-  was for all of GRH at high parallelism. Work folder: 1.3 GB, including
-  83 MB of kernel statement output (it lists everything the statement
-  mentions).
+- Cost: 880 s end to end from an empty work folder (Mathlib and most of our
+  modules already compiled), of which 590 s was building AnTT itself under
+  amd64 emulation; a rerun with everything cached took 224 s, since cargo and
+  lake are asked every time what is stale (dump 35,825 constants, translation
+  19 s for 36,112 items / 84 MB of drafts, `check.py` about 44 s). Work
+  folder: 1.3 GB, including 83 MB of kernel statement output (it lists
+  everything the statement mentions).
+- Memory, peak RSS by step: dump 6.3 GB (that includes the compiled Lean files
+  it maps), translate 836 MB, check 730 MB (its largest single process). The
+  AnTT build is heavier than the last two: its container peaked at 6.7 GiB of
+  anonymous memory (10 cores, cargo's default parallelism). `JOBS=1` finishes
+  in the 7.8 GiB Docker VM for this theorem; Anthropic's 26 GiB figure was for
+  all of GRH at high parallelism.
 
 ## The translated statement
 
@@ -71,8 +79,8 @@ ml.Trajectories.Velocity1D.fastest_IsLeast :
 Not as a drop-in proof, for two reasons; the AnTT version is not one of them.
 
 - **Version match: yes.** Rattle builds against the very same AnTT tree
-  (`rattle/MODULE.bazel`'s `antt_src` symlinks `build/rattle-src/antt`,
-  nightly-2026-08-15; the translator produced `antt 0.0.0`, build
+  (`build/rattle-src/rattle/MODULE.bazel`'s `antt_src` symlinks
+  `build/rattle-src/antt`, nightly-2026-08-15; the translator produced `antt 0.0.0`, build
   `src-84206f36…`). The translated library `ml` is ordinary AnTT source and
   could be mounted in a crate's project.
 - **Different reals.** The crate's contracts state optimality over
@@ -88,11 +96,14 @@ Not as a drop-in proof, for two reasons; the AnTT version is not one of them.
   importing it also imports 30k declarations of translated Mathlib into
   the crate's cache, to use one theorem.
 
-So the translator replaces the *trust* in a hand translation (both kernels
-check the translated proof from Lean's own proof term), but not the
-*bridge*: a crate can cite the translated theorem only behind a hand-proved
-statement over `lib/reals`, exactly the pattern `grh/src/Statement.antt`
-uses. The next trial worth running is the upstream `client` mode
-(translating over the prebuilt `mathlib` library, whose ℝ is AnTT's
-Dedekind reals copied into `Type 0`), which removes one layer of that
-bridge but not the `Reaches` correspondence.
+So with the translator the *proof* no longer needs trust (both kernels check
+what was translated from Lean's own proof term), but the translated statement
+and its definitions still have to be read against Lean's: the kernels do not
+compare the two, and upstream says that "nothing proves that these mean what
+Lean's mean". `antt/mathlib/DETAILS.md` ("What a pass rests on") lists the
+known differences. Nor does it give the *bridge*: a crate can cite the
+translated theorem only behind a hand-proved statement over `lib/reals`,
+exactly the pattern `grh/src/Statement.antt` uses. The next trial worth
+running is the upstream `client` mode (translating over the prebuilt `mathlib`
+library, whose ℝ is AnTT's Dedekind reals copied into `Type 0`), which removes
+one layer of that bridge but not the `Reaches` correspondence.

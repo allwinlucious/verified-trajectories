@@ -1,15 +1,18 @@
 # Lean to AnTT, by Rattle's own translator
 
-`lean_to_antt.sh THEOREMS_FILE WORK_DIR` builds AnTT, builds the listed Lean
-modules one at a time, dumps only the listed theorems and everything they use
-(the `grh` shape in `antt/mathlib/tools/run.sh`: `-i Mathlib -i <module>
--r <name>`), translates them over `tools/translate/base`, and checks them
-with `antt/mathlib/tools/check.py`. That ends in `antt-core --kernel both`,
-refuses any axiom besides `Prim.Axiom.ac`, `Prim.Axiom.lem` and the base's
-`eps`, and prints `PASSED` only if both kernels check every item.
+`lean_to_antt.sh THEOREMS_FILE WORK_DIR` builds AnTT, builds the Lean modules
+that `lean/Trajectories.lean` imports one at a time (then `Trajectories`),
+dumps only the listed theorems and everything they use (the `grh` shape in
+`antt/mathlib/tools/run.sh`: `-i Mathlib -i Trajectories -r <name>`),
+translates them over `tools/translate/base`, and checks them with
+`antt/mathlib/tools/check.py`. That ends in `antt-core --kernel both`, refuses
+any axiom besides `Prim.Axiom.ac`, `Prim.Axiom.lem` and the base's `eps`, and
+prints `PASSED` only if both kernels check every item.
 
-The theorem list is an input, so the same script covers every theorem later:
-one fully qualified name per line in the theorems file.
+The theorem list is an input: one fully qualified name per line in the theorems
+file, of any theorem that `lean/Trajectories.lean` reaches. Not all of them
+have been translated and checked yet
+([what has](../../docs/lean-translator.md)).
 
 Run it in Docker (nothing is installed on the host):
 
@@ -32,7 +35,9 @@ machine's 7.8 GiB Docker VM. On a bigger host raise `JOBS` and
 
 Outputs land in `WORK_DIR`: `check.log` (the verdict), `statements/`
 (axioms, and for each theorem the statement as the kernels read it),
-`left-out.tsv`, and the translated drafts under `out/draft`.
+`left-out.tsv`, and the translated drafts under `out/draft`. A rerun removes
+these first, so a failed run leaves no earlier verdict behind.
 
-Tests: `python3 tools/lean_to_antt/test_lean_to_antt.py` (input handling;
-the end-to-end test is the script itself, above).
+Tests: `python3 tools/lean_to_antt/test_lean_to_antt.py` (input handling, and
+the script's steps with stand-in tools; the end-to-end test is the script
+itself, above).

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tests for lean_to_antt.sh input handling.
+"""Tests for lean_to_antt.sh: input handling, and the run with stand-in tools.
 
 Each test names the bug it catches: accepting an empty or malformed theorem
 list would start an hours-long Lean/AnTT build and only then fail, and a
-wrong module derivation would dump the wrong Lean module.
+step that reuses old output could print PASSED for sources that no longer
+hold.
 Run: python3 tools/lean_to_antt/test_lean_to_antt.py
 """
 import os
@@ -45,19 +46,6 @@ class InputHandling(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("fully qualified", r.stderr)
 
-    def test_print_modules_derives_module_from_name(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
-            f.write("# trial\nTrajectories.Velocity1D.fastest_isLeast\n")
-            f.write("Trajectories.Position1D.fastest_isLeast\n")
-            name = f.name
-        r = run("--print-modules", name)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # Sorted unique modules: order is irrelevant to the dump.
-        self.assertEqual(
-            r.stdout.split(),
-            ["Trajectories.Position1D", "Trajectories.Velocity1D"],
-        )
-
     def test_missing_antt_source_is_rejected_before_any_build(self):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
             f.write("Trajectories.Velocity1D.fastest_isLeast\n")
@@ -65,6 +53,128 @@ class InputHandling(unittest.TestCase):
         r = run(name, "/tmp/work-unused", env={"ANTT_SRC": "/nonexistent/antt"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("ANTT_SRC", r.stderr)
+
+
+# Stand-ins for lean, lake, cargo and the translator: each logs its call, and a
+# file named after a step in the temporary folder makes that step fail.
+FAKES = {
+    "bin/lean": """
+case $1 in
+  --version) echo "Lean (version 4.35.0, fake)" ;;
+  --print-prefix) echo "$T/sysroot" ;;
+esac""",
+    "bin/lake": """
+echo "lake $*" >> "$T/log"
+[ ! -e "$T/fail-lake" ]""",
+    "bin/cargo": """
+echo "cargo $*" >> "$T/log"
+case "$*" in
+  *antt-core*) [ ! -e "$T/fail-cargo" ] || exit 101; bins="antt antt-core" ;;
+  *) bins=tr ;;
+esac
+while [ "$1" != --target-dir ]; do shift; done
+mkdir -p "$2/release"
+for x in $bins; do
+  printf '#!/bin/sh\\n' > "$2/release/$x"; chmod +x "$2/release/$x"
+done""",
+    "sysroot/bin/lean": 'exec "$T/bin/lean" "$@"',
+    "sysroot/bin/leanc": """
+while [ "$1" != -o ]; do shift; done
+cp "$T/dump" "$2"; chmod +x "$2\"""",
+    "dump": """
+echo "dump $*" >> "$T/log"
+[ ! -e "$T/fail-dump" ] || exit 1
+: > "$1\"""",
+}
+CHECK_PY = """
+import os, sys
+work, names = sys.argv[1], sys.argv[3:]
+with open(os.environ["T"] + "/log", "a") as log:
+    print("check", *names, file=log)
+os.makedirs(work + "/statements", exist_ok=True)
+print("PASSED: fake")
+"""
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t = t = Path(tmp.name)
+        for path, body in FAKES.items():
+            self.write(path, "#!/bin/sh\n" + body + "\n")
+            (t / path).chmod(0o755)
+        for path in ("antt/Cargo.toml", "antt/lib/x", "antt/mathlib/tools/translate/base/TrOv.lean",
+                     "antt/mathlib/tools/translate/lean/Dump.lean", "lean/lakefile.toml"):
+            self.write(path, "")
+        self.write("antt/mathlib/tools/check.py", CHECK_PY)
+        self.write("lean/Trajectories.lean",
+                   "import Trajectories.BlendAstra\nimport Trajectories.BlendAstraRate\n")
+        (t / "lean/.lake/packages/mathlib").mkdir(parents=True)
+        # Left over from an earlier build of every module.
+        for m in ("BlendAstra", "BlendAstraRate"):
+            self.write(f"lean/.lake/build/lib/lean/Trajectories/{m}.olean", "")
+
+    def write(self, path, text):
+        (self.t / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.t / path).write_text(text)
+
+    def run_script(self, *names, **env):
+        self.write("theorems.txt", "\n".join(names or ["Trajectories.BlendAstra.rate_isLeast"]))
+        self.write("log", "")
+        t = self.t
+        return run(str(t / "theorems.txt"), str(t / "work"), env={
+            "T": str(t), "PATH": f"{t}/bin:{os.environ['PATH']}", "ANTT_SRC": str(t / "antt"),
+            "LEAN_DIR": str(t / "lean"), "JOBS": "1", **env})
+
+    def log(self, step):
+        return [c for c in (self.t / "log").read_text().splitlines() if c.startswith(step + " ")]
+
+    def assert_no_verdict(self, r):
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("PASSED", r.stdout)
+
+    def test_source_that_no_longer_builds_is_not_passed_from_old_oleans(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        (self.t / "fail-lake").touch()
+        self.assert_no_verdict(self.run_script())
+
+    def test_antt_that_no_longer_builds_does_not_leave_old_kernels_to_judge(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        (self.t / "fail-cargo").touch()
+        self.assert_no_verdict(self.run_script())
+
+    def test_failed_rerun_leaves_no_earlier_verdict(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        (self.t / "fail-dump").touch()
+        self.assert_no_verdict(self.run_script())
+        for old in ("check.log", "statements", "lean.dump"):
+            self.assertFalse((self.t / "work" / old).exists(), old)
+
+    def test_rerun_rejected_at_the_inputs_leaves_no_earlier_verdict(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.run_script(JOBS="0").returncode, 2)
+        self.assertFalse((self.t / "work/check.log").exists())
+
+    def test_theorem_declared_outside_its_namespace_file_is_found(self):
+        r = self.run_script()  # rate_isLeast lives in BlendAstraRate.lean
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.log("lake"), [
+            "lake build Trajectories.BlendAstra", "lake build Trajectories.BlendAstraRate",
+            "lake build Trajectories"])
+        self.assertIn(" -i Mathlib -i Trajectories -r Trajectories.BlendAstra.rate_isLeast",
+                      self.log("dump")[-1])
+
+    def test_repeated_name_reaches_the_checker_once(self):
+        r = self.run_script("Trajectories.B.b", "Trajectories.A.a", "Trajectories.B.b")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.log("check"), ["check Trajectories.B.b Trajectories.A.a"])
+
+    def test_zero_jobs_is_rejected_before_any_build(self):
+        r = self.run_script(JOBS="0")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("JOBS", r.stderr)
+        self.assertEqual(self.log("cargo") + self.log("lake"), [])
 
 
 if __name__ == "__main__":

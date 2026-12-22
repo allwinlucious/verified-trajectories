@@ -2,9 +2,9 @@
 # Translates listed Lean theorems to AnTT and checks them with both kernels.
 #
 #   lean_to_antt.sh THEOREMS_FILE WORK_DIR
-#   lean_to_antt.sh --print-modules THEOREMS_FILE   (parse only, no builds)
 #
-# THEOREMS_FILE: one fully qualified Lean name per line ('#' comments).
+# THEOREMS_FILE: one fully qualified Lean name per line ('#' comments), of a
+# theorem that LEAN_DIR/Trajectories.lean reaches through its imports.
 # Environment:
 #   ANTT_SRC     AnTT source tree (with lib/, Cargo.toml and mathlib/). No default
 #                is guessed on a compute host; locally pass the rattle-src copy.
@@ -12,7 +12,7 @@
 #   JOBS         threads for dump/translate/check (default 1: one AnTT task can
 #                take several GiB, so raise this only with the RAM to match)
 #   TASK_MEMORY  per-task memory limit passed to AnTT (default 6GiB)
-#   SKIP_LEAN_BUILD=1  use existing .lake oleans as-is
+#   SKIP_LEAN_BUILD=1  use existing .lake oleans as-is, even if older than the sources
 # Adapted from mathlib/tools/run.sh (target `grh`, minus its grh bridge):
 # dump only the listed roots, translate them over translate/base, check with
 # mathlib/tools/check.py, which ends in antt-core --kernel both.
@@ -30,7 +30,7 @@ parse_list() {
     [ -n "$_line" ] || continue
     case $_line in
       *.*) ;;
-      *) rm -f "$_tmp"; die "theorem name is not fully qualified (needs a module): $_line" ;;
+      *) rm -f "$_tmp"; die "theorem name is not fully qualified (needs a namespace): $_line" ;;
     esac
     case $_line in
       *[!A-Za-z0-9_.\']*|.*|*.) rm -f "$_tmp"; die "bad theorem name: $_line" ;;
@@ -38,23 +38,17 @@ parse_list() {
     printf '%s\n' "$_line" >> "$_tmp"
   done < "$1"
   [ -s "$_tmp" ] || { rm -f "$_tmp"; die "no theorems listed in $1"; }
-  cat "$_tmp"; rm -f "$_tmp"
+  awk '!seen[$0]++' "$_tmp"; rm -f "$_tmp" # check.py refuses a repeated name
 }
-
-modules_of() { # unique modules = name minus its last component
-  printf '%s\n' "$1" | sed 's/\.[^.]*$//' | sort -u
-}
-
-if [ "${1:-}" = "--print-modules" ]; then
-  [ $# -eq 2 ] || die "usage: lean_to_antt.sh --print-modules THEOREMS_FILE"
-  modules_of "$(parse_list "$2")"
-  exit 0
-fi
 
 [ $# -eq 2 ] || die "usage: lean_to_antt.sh THEOREMS_FILE WORK_DIR"
 THEOREMS_FILE=$1; WORK_IN=$2
+# First, so that no verdict or statement of an earlier run outlives a failed one.
+if [ -e "$WORK_IN/.mathlib-antt" ]; then
+  rm -rf "$WORK_IN/statements" "$WORK_IN/out" "$WORK_IN/check.log" "$WORK_IN/check.time" \
+    "$WORK_IN/lean.dump" "$WORK_IN/left-out.tsv"
+fi
 NAMES=$(parse_list "$THEOREMS_FILE")
-MODULES=$(modules_of "$NAMES")
 
 # --- locate inputs ----------------------------------------------------------
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -73,6 +67,7 @@ MATHLIB_TOOLS=$ANTT_SRC/mathlib
 
 JOBS=${JOBS:-1}; TASK_MEMORY=${TASK_MEMORY:-6GiB}
 case $JOBS in *[!0-9]*|'') die "JOBS must be a positive integer" ;; esac
+[ "$JOBS" -gt 0 ] || die "JOBS must be a positive integer"
 
 mkdir -p "$WORK_IN"; WORK=$(CDPATH= cd -- "$WORK_IN" && pwd)
 if [ -n "$(ls -A "$WORK")" ] && [ ! -e "$WORK/.mathlib-antt" ]; then
@@ -99,24 +94,22 @@ LEAN_BIN=$LEAN_SYSROOT/bin/lean
 case $("$LEAN_BIN" --version) in *"version 4.35.0,"*) ;; *) die "this needs Lean 4.35.0" ;; esac
 
 # --- build AnTT (binaries land in WORK, ANTT_SRC may be read-only) ----------
-if [ ! -x "$WORK/antt-target/release/antt" ] || [ ! -x "$WORK/antt-target/release/antt-core" ]; then
-  echo "== build antt / antt-core"
-  cargo build --release --manifest-path "$ANTT_SRC/Cargo.toml" \
-    -p antt -p antt-core --target-dir "$WORK/antt-target"
-fi
+# Always: cargo decides what is stale, so old kernels never judge new sources.
+echo "== build antt / antt-core"
+cargo build --release --manifest-path "$ANTT_SRC/Cargo.toml" \
+  -p antt -p antt-core --target-dir "$WORK/antt-target"
 PATH=$WORK/antt-target/release:$PATH; export PATH
 antt --version
 
 # --- build the Lean project, one module at a time ---------------------------
 if [ "${SKIP_LEAN_BUILD:-}" != "1" ]; then
   cd "$LEAN_DIR"
-  for m in $MODULES; do
-    olean=.lake/build/lib/lean/$(printf '%s' "$m" | tr . /).olean
-    if [ ! -f "$olean" ]; then
-      [ -d .lake/packages/mathlib ] || lake exe cache get
-      echo "== lake build $m"
-      lake build "$m"
-    fi
+  [ -d .lake/packages/mathlib ] || lake exe cache get
+  # Always: lake decides what is stale. The root comes last, after its imports.
+  for m in $(sed -n 's/^import[[:space:]]*\(Trajectories\.[A-Za-z0-9_.]*\).*/\1/p' Trajectories.lean) \
+      Trajectories; do
+    echo "== lake build $m"
+    lake build "$m"
   done
 fi
 
@@ -137,10 +130,9 @@ done
 export LEAN_PATH LEAN_SYSROOT LEAN_STACK_SIZE_KB=2000000 TR_THREADS=$JOBS
 DUMP=$WORK/lean/dump
 "$DUMP" "$WORK/overrides.dump" -a TrOv
-DUMP_ARGS="-i Mathlib"
-for m in $MODULES; do DUMP_ARGS="$DUMP_ARGS -i $m"; done
+DUMP_ARGS="-i Mathlib -i Trajectories"
 for n in $NAMES; do DUMP_ARGS="$DUMP_ARGS -r $n"; done
-# Intentional word splitting: module/theorem names are validated above.
+# Intentional word splitting: theorem names are validated above.
 # shellcheck disable=SC2086
 "$DUMP" "$WORK/lean.dump" $DUMP_ARGS
 
