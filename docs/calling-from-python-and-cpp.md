@@ -10,34 +10,38 @@ is always built with `--unproved` and has **no verdict**.
   into a shared object with `rattle_join`, and call it from C++ (direct call) or Python
   (`ctypes`). In this trial the solver call itself is ~3.5 ns; the C++ call took ~12 ns and
   Python `ctypes` ~0.76 µs per call.
-- `rattle_join`'s own docs say "No verdict covers the result", and a `proved = False` build
-  has no guarantee. If you need Rattle's end-to-end guarantee, keep the verified standalone
-  binary and drive it over stdin/stdout pipes in one long-running process (~11 µs/call
-  round-trip in this container; ~0.72 µs/case file throughput on native x86-64 per
-  `docs/benchmark.md`). Spawning one process per call costs milliseconds.
-- If the unproved joined library is acceptable, keep the Rattle-side contract and input
-  validation inside the Rattle wrapper (the caller must still meet `requires`, type
-  invariants and float mode). Setting `proved = True` on the `rattle_library` checks the
-  crate's function proofs, but does not give the joined object a verdict.
+- To retain the standalone executable's safety verdict and solver proofs, drive it over
+  stdin/stdout pipes (~11 µs/call in one long-running process, ~0.72 µs/case native file
+  throughput per `docs/benchmark.md`). The verdict gives no service or protocol guarantee.
+  Spawning one process per call costs milliseconds.
+- For a joined library, validate inputs in the Rattle wrapper. To check function proofs,
+  supply the specs and proofs, set `proved = True` and explicitly build the library target.
+  Building only the joins requests code even when that flag is set.
 
 ## What Rattle can emit
 
-Compiler steps (`rattle --help`): `object`/`bodies` (machine-code objects from MIR),
-`imports` (an ELF object containing `main`/jumps for imports and exports), `link --image`
-(joins the compiled program to a foreign ELF image), and `build`/`verdict` (unproved or
-proved executable with `main`). Under Bazel, `rattle_library` produces interfaces (`.rti`),
+The CLI's `bodies` writes MIR. `export` writes generic and inline bodies for other crates,
+and `object` emits machine code. `imports` writes an ELF object naming foreign functions
+for an image. `link --image` joins code to that foreign image. `build` compiles and links
+without proofs, while `verdict` links the theorems and compiles their MIR.
+Under Bazel, `rattle_library` produces interfaces (`.rti`),
 layouts (`.rtc`), bodies (`.rtb`), objects (`.rto`/`.rts`) and a whole-program object;
 `rattle_exports` builds a static `cc_library` holding only the exported names; `rattle_join`
 splices the crate's code into an executable or shared-object image.
 
 - **C ABI/FFI:** `extern "C"` blocks and `#[unsafe(no_mangle)] pub extern "C" fn` exports;
   the linker writes an adapter between Rattle's and C's calling conventions (the trial
-  binary has `velocity_lib::velocity_fastest::adapter`). C-compatible types are numbers,
-  `bool`, raw pointers/references, `extern "C" fn`, `Option` of pointer-like values, and
-  `#[repr(C)]` structs without `align`/enums with integer repr. Slices are passed as
-  address + length. `bool` is masked on entry; enums are not. Duplicate exports and names the
-  hosted runtime reserves (`exit`, `mprotect`, `pthread_*`, or `main` in a non-library) are
-  rejected.
+  binary has `velocity_lib::velocity_fastest::adapter`). The FFI accepts numbers, `bool`,
+  `char`, raw pointers, references, `NonNull` and `extern "C" fn`. Only references,
+  `NonNull` and C function pointers may be wrapped in `Option`. It also accepts
+  `#[repr(C)]` structs without `align` and enums with integer `repr`. Fields may include
+  these types, arrays or slices. Another crate's private fields go unchecked. A
+  `#[repr(transparent)]` wrapper is allowed only as a field and must wrap `MaybeUninit`
+  if its field is private to another crate. A slice parameter takes two C arguments
+  (address and length). Rattle masks incoming `bool` values and leaves enums unmasked.
+  The hosted runtime rejects duplicate exports and reserves `exit`, `mprotect`,
+  `pthread_create`, `pthread_detach`, `pthread_getspecific`, `pthread_key_create`,
+  `pthread_self`, `pthread_setspecific` and, outside libraries, `main`.
 - **Runtime/startup:** `cc_binary(linkshared=True)` + `rattle_join` gives a shared object
   that needs only libc (`NEEDED libc.so.6`) and is linked `-z nodelete` (verified with
   `readelf`; `FLAGS_1 NOW NODELETE`). A library starts first in the image's `.init_array`;
@@ -60,11 +64,14 @@ splices the crate's code into an executable or shared-object image.
 
 ## Prototype (`tools/bindings_trial/`)
 
-`run.sh` stages a temporary Bazel package `rattle/bindings_trial/` (copying
-`rattle/velocity/src/motion.rt` and the C shim `velocity_lib/src/lib.rt`), builds two
-targets with the existing rattle-src Bzlmod override, copies the joined artifacts, and runs
-the callers in the x86-64 `rattle` container. It waits for other `rattle-run` containers
-before invoking Bazel. The shim is `proved = False` and exports:
+Both scripts expect the compiler at `build/rattle-src/rattle/build/rattle`. In a worktree
+without that checkout, set `RATTLE_SRC` to its absolute path (the directory containing
+`rattle/`). Each script stages a private Bazel workspace with its own `MODULE.bazel`
+and waits for other `rattle-run` containers before invoking Bazel.
+
+`run.sh` builds both joins and `//velocity:velocity` together, copies all three outputs
+into `tools/bindings_trial/build/` and runs the callers there in the x86-64 container.
+The shim uses `proved = False` and exports:
 
 - `ProfileOut velocity_fastest(v0, vf, a_max, a_min)`
 - `bool velocity_with_duration(t_f, v0, vf, a_max, a_min, ProfileOut *out)`
@@ -111,12 +118,10 @@ rattle_binary(
 )
 ```
 
-`tools/bindings_trial/verified_loop/run.sh` waits for a gap with no other `rattle-run`
-container, stages `rattle/verified_loop/`, builds `//verified_loop:verified_loop`, runs the
-valid, invalid and negative cases, benchmarks, then removes the staged package and restores
-`rattle/MODULE.bazel`. The build gets a `PASSED` verdict; the axiom list it prints (also
-saved as `verified_loop.verdict.axioms` in the ignored `tools/bindings_trial/build/` folder)
-is:
+`tools/bindings_trial/verified_loop/run.sh` builds `//verified_loop:verified_loop`,
+runs the valid, invalid and negative cases, benchmarks, then removes its workspace.
+The build passes and saves the following verdict in
+`tools/bindings_trial/build/verified_loop/verified_loop.verdict.axioms`.
 
 ```text
 note: this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
@@ -158,46 +163,57 @@ silicon; `bench.py`, 15 runs, 1,000,000 steps):
 
 | Quantity | Time |
 |---|---:|
-| Valid loop, wall time per process run | 41.0 ms median (38.1–105.2 ms) |
-| Invalid one-step run (startup estimate) | 27.4 ms median (26.1–28.9 ms) |
-| Per loop step including process startup | 41.0 ns |
-| Per loop step, startup-adjusted | 13.6 ns |
+| Valid loop, wall time per process run | 41.1 ms median (37.9–101.2 ms) |
+| Invalid one-step run (startup estimate) | 27.8 ms median (27.0–30.9 ms) |
+| Per loop step including process startup | 41.1 ns |
+| Per loop step, startup-adjusted | 13.3 ns |
 
-A step includes both C++ calls, `run_case` validation, `fastest` and `send_result` (which
-prints at three of the million steps). The container is emulated, so these are not native
-timings.
+A step includes both C++ calls, `run_case` validation and `fastest`. The process timing
+also includes reporting three samples at process exit.
 
-**What the verdict covers and what is trusted.** The verdict is about the proved Rattle
-program's MIR: `main` terminates, meets `result ≤ 1`, does not panic or have undefined
-behavior, and every call into velocity meets its `requires`, with velocity's contracts
-(including `fastest`'s finite, limits, duration, reaches, direction and optimal clauses and
-`with_duration`'s clauses) proved from the copied specs and proofs. It is conditional on
-the two printed axioms, which assume `read_state` and `send_result` are safe, return without
-exiting or panicking, and give valid values of their types (all `f64` bit patterns, hence
-validation). It does not cover the executable: as printed, it trusts the front end, the
-compiler, backend, proof steps, link, adapters/shims, hosted runtime, system linker, libc,
-the C++ source and compiler, the machine and Linux; and C++'s own memory, threads and
-system calls (including `send_result`'s stdio output) are outside the trace. A false C++
-axiom voids the verdict.
+### Scope of the loop verdict
+
+The conditional verdict covers Rattle's MIR. The proof checks that `main` is total,
+returns a status at most 1, avoids panic and undefined behavior, and meets the solver
+preconditions. The copied proofs establish `fastest`'s finite, limits, duration, reaches,
+direction and optimal clauses and the contracts of `with_duration`. Neither the status
+bound nor `run_case`'s totality specifies which profile reaches `send_result`.
+
+- The two printed axioms require safe calls for all arguments, including concurrent calls.
+  Both imports must return once with valid typed values, without panic or process exit.
+  Neither promises a particular value. A false axiom invalidates the conclusion.
+- Progress assumes no thread starvation, returning runtime calls and sufficient resources.
+  Stack, heap, thread or generic table exhaustion can still abort a run. C++ reads the test
+  mode at startup and saves three samples in lock-free memory. A C++ destructor reports
+  them after `main` returns. A full pipe can delay process exit at that point.
+- Foreign code must stay within its stack allowance, preserve round-to-nearest with
+  subnormals enabled and traps disabled, and never unwind or jump across Rattle frames.
+  Its own memory, threads and system calls fall outside the trace.
+- The threat model goes beyond the printed imports. It trusts the front end, logic and
+  specs, compiler implementation, backend in the foreign setting, adapters, shims, hosted
+  runtime, second link, system linker and loader, libc, C++ and its compiler, other loaded
+  code, Linux and the machine. No theorem covers this foreign-linked executable.
 
 ## What verification survives
 
-- **Verified binary over pipes:** keeps the full Rattle verdict for the standalone
-  executable (its `main`, text parsing and solver). The Python/C++ wrapper, the pipe
-  protocol and the OS are outside the proof. No proof checks the wrapper's interpretation
-  of the output. Cost: ~11 µs/call latency, or file-batch throughput ~0.72 µs/case native.
-- **Exported shared object / `rattle_join`:** loses the verdict. The rules force an
-  unproved build (`--unproved`) and the threat model states a `proved = False` build
-  guarantees nothing (safe code in it can corrupt memory); `rattle_join` checks no proof
-  even if the crate does not set `proved = False`. At best, if the `rattle_library` is
-  `proved = True`, the crate's function contracts are checked about MIR; the result still
-  trusts the front end, backend objects, linker/join step, FFI adapters, hosted runtime,
-  libc and the foreign caller. C/Python callers do not prove the exported functions'
-  `requires`, type invariants or float-mode assumptions (round-to-nearest, no traps), and
-  must keep calls off signal handlers and not unwind across Rattle frames. The trial sets
-  `proved = False`, so even those library proofs were not checked; only the source matches
-  the earlier verified velocity crate.
+- **Standalone velocity over pipes** retains its executable safety verdict and solver
+  proofs. Its Rust-dialect `main` is unconfined and has no I/O contract. Parsing correctness,
+  continued service, termination and correspondence between input and printed profile
+  are unspecified. For example, an unknown case kind panics and ends the process. The
+  wrapper and its interpretation of the output are outside the proof.
+- **Joined exports** have no verdict. Both joins use unproved objects, even if the
+  library enables proofs. The staged `velocity_lib` omits velocity's specs and proofs,
+  and the shim never establishes the solver preconditions. With only `proved = True`
+  changed, both joins built while the library build failed on missing definitions
+  including `specs.Inputs`. Checking the contracts would require
+  adding the missing specs and proofs, establishing those preconditions, enabling proofs
+  and building `//bindings_trial:velocity_lib` explicitly. Library theorems remain
+  conditional until a program verdict checks their assumptions and dependencies.
+  The current `proved = False` build gives no memory safety guarantee. Callers must
+  satisfy type invariants and any `requires`, use round-to-nearest with subnormals
+  enabled and traps disabled, avoid signal-handler calls and never unwind or jump
+  across Rattle frames.
 
-Sources in the read-only compiler tree: `compiler/backend/abi/ffi/README.md`,
-`docs/THREAT_MODEL.md`, `docs/THREAT_MODEL_DETAILS.md`, `docs/GUIDE.md`, `bazel/rules.bzl`,
-and `compiler/backend/abi/ffi/hosted/src/enter.rt`.
+Sources in the compiler tree include `rattle --help`, `compiler/backend/abi/ffi/README.md`,
+`docs/REFERENCE.md`, `docs/THREAT_MODEL.md`, `docs/THREAT_MODEL_DETAILS.md`,
+`docs/GUIDE.md`, `bazel/rules.bzl` and `compiler/backend/abi/ffi/hosted/src/boundary.rt`.

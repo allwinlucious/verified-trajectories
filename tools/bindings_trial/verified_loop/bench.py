@@ -13,16 +13,22 @@ import subprocess
 import time
 
 
-def timed(binary, env_extra, runs):
+def timed(binary, runs, bad_input=False):
     env = dict(os.environ)
-    env.update(env_extra)
+    if bad_input:
+        env["VERIFIED_LOOP_BAD_INPUT"] = "1"
+    expected = 1 if bad_input else 0
     samples = []
-    last = None
     for _ in range(runs):
         start = time.perf_counter()
         last = subprocess.run([binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        samples.append(time.perf_counter() - start)
-    return samples, last
+        elapsed = time.perf_counter() - start
+        if last.returncode != expected:
+            raise SystemExit(f"run exited {last.returncode}, expected {expected}: {last.stderr!r}")
+        if bad_input and last.stdout:
+            raise SystemExit("bad-input run sent a result; it should stop before solving")
+        samples.append(elapsed)
+    return samples, last.stdout
 
 
 def main():
@@ -32,15 +38,8 @@ def main():
     parser.add_argument("--runs", type=int, default=7)
     args = parser.parse_args()
 
-    good, good_last = timed(args.binary, {}, args.runs)
-    bad, bad_last = timed(args.binary, {"VERIFIED_LOOP_BAD_INPUT": "1"}, args.runs)
-
-    if good_last.returncode != 0:
-        raise SystemExit(f"valid run exited {good_last.returncode}: {good_last.stderr!r}")
-    if bad_last.returncode != 1:
-        raise SystemExit(f"bad-input run exited {bad_last.returncode}, expected 1")
-    if bad_last.stdout:
-        raise SystemExit("bad-input run sent a result; it should stop before solving")
+    good, output = timed(args.binary, args.runs)
+    bad, _ = timed(args.binary, args.runs, bad_input=True)
 
     good_med = statistics.median(good)
     bad_med = statistics.median(bad)
@@ -53,7 +52,7 @@ def main():
     print(f"per_step_ns_including_startup={per_step * 1e9:.3f}")
     print(f"per_step_ns_startup_adjusted={adjusted * 1e9:.3f}")
     print("valid_output:")
-    print(good_last.stdout.decode(), end="")
+    print(output.decode(), end="")
 
 
 if __name__ == "__main__":

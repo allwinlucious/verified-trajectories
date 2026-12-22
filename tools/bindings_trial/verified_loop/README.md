@@ -8,17 +8,20 @@ through the C ABI:
   velocity's `run_case` before `fastest`, then sends the profile.
 - `loop.cpp`: the two C++ functions (`read_state(step) -> State { start, target }` and
   `send_result(step, a, t)`), with `VERIFIED_LOOP_BAD_INPUT=1`/`n` hooks for out-of-range
-  and NaN runtime checks.
+  and NaN runtime checks. The callbacks use memory only. C++ prints the three saved
+  samples at normal process exit.
 - `proofs/Invariants.antt`: the loop invariant and decreasing measure.
 - `negative/unvalidated.rt`: the unvalidated variant that fails the theorem.
 - `BUILD.bazel`: `rattle_binary(name = "verified_loop", axioms = [...], cc_deps = [...],
   deps = ["@rattle//library/std"], o3 = True)`.
 - `bench.py`: wall-clock timing of 1,000,000-step valid runs and one-step invalid runs.
-- `run.sh`: waits for a gap with no `rattle-run` container, stages `rattle/verified_loop/`
+- `run.sh`: waits for a gap with no `rattle-run` container, stages a private Bazel workspace
   (copying `rattle/velocity/src/motion.rt`, its specs and proofs, renaming only
   `Rattle.velocity` to `Rattle.verified_loop` for the crate namespace), builds and proves
-  with Bazel, runs the valid/invalid/negative cases, benchmarks, and cleans up the staged
-  package and temporary `rules_cc` module dependency.
+  with Bazel, runs the valid/invalid/negative cases, benchmarks and removes its workspace.
+
+The default compiler checkout is `build/rattle-src` under the repository root. In a
+worktree, set `RATTLE_SRC` to the absolute path of the checkout containing `rattle/`.
 
 Everything runs in Docker (the x86-64 `rattle` service); generated outputs go to the ignored
 `tools/bindings_trial/build/verified_loop/` folder. See the section in
