@@ -12,7 +12,7 @@ from std.Logic use ∥∥₁_elim
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.CompleteField use ◌<◌ as ◌<c◌, inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from reals.Field.FieldLaws use max-eq_left, max-eq_right
 from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares
 from std.Logic use inl, inr, ◌⊎◌
@@ -55,7 +55,7 @@ mod _ (a j : ℝ) (f u p : ℝ → ℝ) where
             lin (q1 & q2 & scaled) (reify atom) unfold follows in tt)
 
   -- A constant-jerk phase, with exact quadratic velocity and cubic position.
-  phase : (l h k d e g : ℝ) → neg j ≤ k → k ≤ j
+  pub phase : (l h k d e g : ℝ) → neg j ≤ k → k ≤ j
       → ((s : ℝ) → l ≤ s → s ≤ h → (neg a ≤ k * s + d) × (k * s + d ≤ a))
       → ((s : ℝ) → l ≤ s → s ≤ h → (f s ≡ k * s + d) × (u s ≡ ½ * k * s * s + d * s + e)
           × (p s ≡ rat (1 // 6) * k * s * s * s + ½ * d * s * s + e * s + g))
@@ -475,25 +475,32 @@ profile d v0 vf v a j r1 h1 c r2 h2 κ p1 hj hr1 hh1 hc hr2 hh2 hk1n hk1p hk1 hk
        velb, seg)
 
 -- Natural numbers as reals, and their basic laws.
-nre : ℕ → ℝ
+pub nre : ℕ → ℝ
 nre n = rat (Q.nat n)
 
 nre_one : nre 1 ≡ 𝟙
 unfolding nre
 nre_one = refl
 
-nre_suc : (k : ℕ) → nre (suc k) ≡ nre k + 𝟙
+pub nre_is : (n : ℕ) → nre n ≡ rat (Q.nat n)
+unfolding nre
+nre_is n = refl
+
+pub nre_suc : (k : ℕ) → nre (suc k) ≡ nre k + 𝟙
 unfolding nre
 nre_suc k = ap rat (qnat_suc k) ∙ rat-add Q.𝟙 (Q.nat k) ∙ ap (λ z. z + rat (Q.nat k)) nre_one
   ∙ ring (reify atom) (unfold alike in tt)
 
-nre_nonneg : (k : ℕ) → 𝟘 ≤ nre k
+nre_zero : nre zero ≡ 𝟘
+unfolding nre
+nre_zero = refl
+
+pub nre_nonneg : (k : ℕ) → 𝟘 ≤ nre k
 unfolding nre
 nre_nonneg k = rat_mono _ _ (qnat_mono 0 k omega)
 
-sq_lt : (s q : ℚ) → rat s < rat q → Q.◌<◌ s q
-unfolding ℝ_field
-sq_lt s q h = (rat-lt-rat s q).1 h
+sq_lt : (s q : ℚ) → rat {R = ℝ} s <c rat q → Q.◌<◌ s q
+sq_lt s q h back = not-lt_of_≤ (rat {R = ℝ} q) (rat s) (rat_mono _ _ back) h
 
 pub le_eps_q : (x y : ℝ) → ((r : ℚ) → Q.◌<◌ Q.𝟘 r → x ≤ y + rat r) → x ≤ y
 le_eps_q x y h = le_of_not_lt x y (λ yx.
@@ -501,56 +508,62 @@ le_eps_q x y h = le_of_not_lt x y (λ yx.
     ∥∥₁_elim (archimedean y (rat q) hy) ⊥_prop (λ (s, hs, hsq).
       let r = Q.◌-◌ q s in
       let hr : Q.◌<◌ Q.𝟘 r = qlin (sq_lt s q hsq) (reify qatom) unfold qfollows in tt in
-      let bound : y + rat r < x =
-        flt_trans _ _ _ (subst (λ z. y + z < rat q) (rat-sub q s)
-          ((add-lt-add (y - rat s) 𝟘 (rat q)).0
-            (subst (λ z. z < 𝟘) (ring (reify atom) (unfold alike in tt)) hs))) hx in
+      let bound : y + rat r <c x =
+        let shifted : y + (rat q - rat s) <c rat q =
+          subst (λ z. y + (rat q - rat s) <c z) (ring (reify atom) (unfold alike in tt))
+            ((add-lt-add y (rat s) (rat q - rat s)).0 hs) in
+        flt_trans _ _ _ (subst (λ z. y + z <c rat q) (sym (rat-sub q s)) shifted) hx in
       not-lt_of_≤ x (y + rat r) (h r hr) bound)))
 
 pub le_eps : (x y : ℝ) → ((ε : ℝ) → 𝟘 < ε → x ≤ y + ε) → x ≤ y
 le_eps x y h = le_eps_q x y (λ r hr. h (rat r) (rat_pos r hr))
 
-psum : (ℝ → ℝ) → ℝ → ℝ → ℕ → ℝ
+pub psum : (ℝ → ℝ) → ℝ → ℝ → ℕ → ℝ
 psum E x h zero = 𝟘
 psum E x h (suc k) = psum E x h k + E (x + nre k * h) * h
 
-part1 : (a j : ℝ) (f u p E : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
+pub part1 : (a j : ℝ) (f u p E : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
     → Segment a j f u p x y → ((s : ℝ) → x ≤ s → s ≤ y → u s ≤ E s)
     → (k : ℕ) → x + nre k * h ≤ y
     → p (x + nre k * h) - p x ≤ psum E x h k + nre k * (a * (h * h) * ½)
 unfolding psum nre
 part1 a j f u p E x y h hh seg hu zero hky =
-    let e2 : x + nre zero * h ≡ x = rw (eq_of (nre zero) 𝟘 refl) (ring (reify atom) (unfold alike in tt)) in
-    subst (λ z. p z - p x ≤ 𝟘 + nre zero * (a * (h * h) * ½)) e2
-      (lin (of_≡ (eq_of (nre zero) 𝟘 refl)) (reify atom) unfold follows in tt)
+    let e2 : x + 𝟘 * h ≡ x = ring (reify atom) (unfold alike in tt) in
+    rw (nre_zero, e2) (lin (tt) (reify atom) unfold follows in tt)
 part1 a j f u p E x y h hh seg hu (suc k) hky =
     let xk = x + nre k * h in
-    let hk : x ≤ xk = lin (nre_nonneg k & hh) (reify atom) unfold follows in tt in
-    let hk1 : xk + h ≤ y = lin (hky & nre_suc k) (reify atom) unfold follows in tt in
+    let hk : x ≤ xk = lin (nre_nonneg k ✕ hh & hh) (reify atom) unfold follows in tt in
+    let hk1 : xk + h ≤ y = lin (hky & of_≡ (ap (λ z. z * h) (nre_suc k))) (reify atom) unfold follows in tt in
     let ih = part1 a j f u p E x y h hh seg hu k (lin (hk1 & hh) (reify atom) unfold follows in tt) in
     let st = seg xk (xk + h) hk (lin (hh) (reify atom) unfold follows in tt) hk1 in
     let inc : p (xk + h) - p xk ≤ u xk * h + a * (h * h) * ½ =
       lin (st.5 𝟙 𝟘 a (λ s xs sy. lin ((seg s s (≤_trans _ _ _ hk xs) (≤_refl s) (≤_trans _ _ _ sy hk1)).1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
     let eu : u xk * h ≤ E xk * h = mul_mono ℝ_algebra _ _ _ hh (hu xk hk (≤_trans _ _ _ (lin (hh) (reify atom) unfold follows in tt) hk1)) in
-    lin (ih & inc & eu & nre_suc k) (reify atom) unfold follows in tt
+    let step : x + nre (suc k) * h ≡ xk + h =
+      to_≡ (lin (of_≡ (ap (λ z. z * h) (nre_suc k))) (reify atom) unfold follows in tt) in
+    rw step (lin (ih & inc & eu & of_≡ (ap (λ z. z * (a * (h * h) * ½)) (nre_suc k))) (reify atom) unfold follows in tt)
 
-part2 : (a j : ℝ) (g E P : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
+pub part2 : (a j : ℝ) (g E P : ℝ → ℝ) (x y h : ℝ) → 𝟘 ≤ h
     → Segment a j g E P x y
     → (k : ℕ) → x + nre k * h ≤ y
     → psum E x h k ≤ (P (x + nre k * h) - P x) + nre k * (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6))
 unfolding psum nre
 part2 a j g E P x y h hh seg zero hky =
-    let e2 : x + nre zero * h ≡ x = rw (eq_of (nre zero) 𝟘 refl) (ring (reify atom) (unfold alike in tt)) in
-    subst (λ z. psum E x h zero ≤ (P z - P x) + nre zero * (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6))) e2
-      (lin (of_≡ (eq_of (nre zero) 𝟘 refl)) (reify atom) unfold follows in tt)
+    let e2 : x + 𝟘 * h ≡ x = ring (reify atom) (unfold alike in tt) in
+    rw (nre_zero, e2) (lin (tt) (reify atom) unfold follows in tt)
 part2 a j g E P x y h hh seg (suc k) hky =
     let xk = x + nre k * h in
-    let hk : x ≤ xk = lin (nre_nonneg k & hh) (reify atom) unfold follows in tt in
-    let hk1 : xk + h ≤ y = lin (hky & nre_suc k) (reify atom) unfold follows in tt in
+    let hk : x ≤ xk = lin (nre_nonneg k ✕ hh & hh) (reify atom) unfold follows in tt in
+    let hk1 : xk + h ≤ y = lin (hky & of_≡ (ap (λ z. z * h) (nre_suc k))) (reify atom) unfold follows in tt in
     let ih = part2 a j g E P x y h hh seg k (lin (hk1 & hh) (reify atom) unfold follows in tt) in
     let st = seg xk (xk + h) hk (lin (hh) (reify atom) unfold follows in tt) hk1 in
     let inc : E xk * h - (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6)) ≤ P (xk + h) - P xk =
       lin (st.5 (neg 𝟙) j (neg (g xk) - j * xk)
-        (λ s xs sy. lin ((seg xk s hk xs (≤_trans _ _ _ sy hk1)).2) (reify atom) unfold follows in tt) & (seg xk xk hk (≤_refl xk) (lin (hh) (reify atom) unfold follows in tt)).0)
+        (λ s xs sy. lin ((seg xk s hk xs (≤_trans _ _ _ sy hk1)).2) (reify atom) unfold follows in tt)
+        & mul_mono ℝ_algebra (neg a) (g xk) (h * h * ½)
+            (lin (square_nonneg ℝ_algebra h) (reify atom) unfold follows in tt)
+            (seg xk xk hk (≤_refl xk) (lin (hk1 & hh) (reify atom) unfold follows in tt)).0)
         (reify atom) unfold follows in tt in
-    lin (ih & inc & nre_suc k) (reify atom) unfold follows in tt
+    let step : x + nre (suc k) * h ≡ xk + h =
+      to_≡ (lin (of_≡ (ap (λ z. z * h) (nre_suc k))) (reify atom) unfold follows in tt) in
+    rw step (lin (ih & inc & of_≡ (ap (λ z. z * (a * (h * h) * ½ + j * (h * h * h) * rat (1 // 6))) (nre_suc k))) (reify atom) unfold follows in tt)

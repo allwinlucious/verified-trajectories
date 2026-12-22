@@ -424,3 +424,79 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> (
         specs.Safe v0 a0 vf af a j result × specs.Fastest v0 a0 vf af a j result
     }
 ```
+
+## position_jerk_state
+
+Lean fixes both endpoint velocities, takes zero acceleration at both ends and
+integrates a Lipschitz acceleration. AnTT's `Moves` fixes the same signed
+displacement `d` and velocities `v0` and `vf`, and carries acceleration `f`,
+velocity `u` and position `p` together. On every subinterval an affine bound on
+the acceleration must bound the change of velocity by its integral and the
+change of position by its double integral. Integrating a Lean motion twice
+gives both, and the attaining AnTT path is piecewise cubic in position. The
+spec spells out this correspondence.
+
+Lean's positive limits and endpoint bounds become part of `specs.Inputs`,
+together with finiteness and numerical ranges. The total solver takes binary64
+words, which `F` embeds into the reals. In `Fastest`, `⊡` denotes real
+addition. The exact sum of the seven phase durations of the returned profile is
+compared with the attained minimum of `PositionJerkState1D.fastest_isLeast`.
+
+AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
+two-ramp profile with a cruise and shows that no admissible motion is shorter,
+and `Bridge.antt` places the solver's words next to it.
+
+[lean/Trajectories/PositionJerkState1D.lean:434-436](../lean/Trajectories/PositionJerkState1D.lean#L434-L436)
+
+```lean
+theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
+    (h0 : |v0| ≤ vMax) (hf : |vf| ≤ vMax) :
+    IsLeast {T | ∃ a, Motion D v0 vf vMax aMax jMax T a} (tStar D v0 vf vMax aMax jMax) := by
+```
+
+[rattle/position_jerk_state/specs/Motion.antt:28-41](../rattle/position_jerk_state/specs/Motion.antt#L28-L41)
+
+```antt
+abbrev pub Moves : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Moves d v0 vf v a j t =
+    (f u p : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ 𝟘) × (f t ≡ 𝟘)
+    × (u 𝟘 ≡ v0) × (u t ≡ vf) × (p t - p 𝟘 ≡ d)
+    × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg v ≤ u s) × (u s ≤ v))
+    × Segment a j f u p 𝟘 t
+
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d v0 vf v a j best =
+    Moves d v0 vf v a j best
+    × ((t : ℝ) → Moves d v0 vf v a j t → best ≤ t)
+
+abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Optimal d v0 vf v a j t = (best : ℝ) × IsLeast d v0 vf v a j best × Accurate best t
+```
+
+[rattle/position_jerk_state/specs/Motion.antt:8-9](../rattle/position_jerk_state/specs/Motion.antt#L8-L9)
+
+```antt
+abbrev pub Accurate : ℝ → ℝ → Type 0
+Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
+```
+
+[rattle/position_jerk_state/specs/Lib.antt:62-65](../rattle/position_jerk_state/specs/Lib.antt#L62-L65)
+
+```antt
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest d v0 vf v a j p =
+    Optimal (F d) (F v0) (F vf) (F v) (F a) (F j)
+        (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
+```
+
+[rattle/position_jerk_state/src/check.rt:5-11](../rattle/position_jerk_state/src/check.rt#L5-L11)
+
+```rt
+#[total]
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u64, u64, u64, bool)
+    where l >= 1, logic l
+    ensures optimal {
+        specs.Inputs d v0 vf v a j →
+        specs.Safe d v0 vf v a j result × specs.Fastest d v0 vf v a j result
+    }
+```

@@ -1,0 +1,461 @@
+-- The two-ramp profile through peak m: its duration R and displacement B over
+-- the reals, why B keeps rising once it is above its start, and the peaks that
+-- have a given duration or displacement.
+from Rattle.position_jerk_state.crate.proofs.Rad use q_div_mul, q_pos_ne, q_sub_nonneg, rt_sat, rt_tri
+from Rattle.position_jerk_state.crate.proofs.Scurve use
+    <_of_gap, Ramp, Shape, tm, j, α, pj, pos_left, pos_right, prod_nonneg, rs, rt, rt_mono,
+    rt_nonneg, rt_of, rt_pos, rt_ratio, rt_rise, rt_steps, rt_strict, rt_sup, rt_tan, rt_uniform,
+    slope, weak, work_uniform, α
+from Rattle.position_jerk_state.specs use Bdisp, RT
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Continuous use Pointwise-of_Uniform, Uniform, Uniform-add, Uniform-after, Uniform-const, Uniform-id, Uniform-max, Uniform-neg, Uniform-scale
+from reals.Analysis.Root use Increasing, root
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_field
+from reals.Field.CompleteField use In, inv, max, neg, rat, ½, 𝟘, 𝟙, ◌#◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, rat-pos, <_cotrans, <_irrefl, <_of_<_of_≤, <_of_≤_of_<, <_prop, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use <-min, <_of_same_gap, inv-pos, max-<, sub-pos
+from reals.Solver.Order use max-≤, mul_cancel, mul_mono, square_nonneg, ≤-max_left, ≤-max_right, ≤_of_≡, ≤_of_squares
+from reals.Rational.Rat use ℚ, leb as qleb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌÷q◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+use reals.Rational.Rat as Q
+from native.Rat use unit_fraction-pos
+from reals.Rational.RatFacts use zero-lt-one
+from native.Rat use leb→≤, ≤→leb, total as q_total, inv-pos as q_inv_pos, mul_nonneg
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleTriples.Tests use T
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Choice : ℝ → ℝ → ℝ → Type 1
+Choice h0 v0 vf = (h0 ≤ 𝟘) ⊎ ((𝟘 < h0) × ((v0 ≡ h0) ⊎ (vf ≡ h0)))
+
+pub two_half : Q.◌<◌ Q.𝟘 (1 // 2)
+two_half = unit_fraction-pos 1
+
+pub lt_add : (x y u v : ℝ) → x < y → u ≤ v → x + u < y + v
+lt_add x y u v h k = <_of_same_gap x y _ _ h (lin k (reify atom) unfold follows in tt)
+
+mod _ (K : Ramp) where
+
+  pub side : ℝ → ℝ → ℝ
+  side v m = (m - v) * rt K (m - v) + (v + v) * rt K (m - v)
+
+  -- With h the larger velocity and h > 0, the two sides together keep rising.
+  rise_high : (h l x y : ℝ) → 𝟘 < h → l ≤ h → h ≤ x → x < y → side h x + side l x < side h y + side l y
+  unfolding side
+  rise_high h l x y ph lh hx xy =
+      let p = x - h in
+      let q = x - l in
+      let d = y - x in
+      let pd : 𝟘 < d = sub-pos _ _ xy in
+      let d0 = ≤_of_< _ _ pd in
+      let p0 : 𝟘 ≤ p = lin hx (reify atom) unfold follows in tt in
+      let pq : p ≤ q = lin lh (reify atom) unfold follows in tt in
+      let q0 : 𝟘 ≤ q = lin (p0 & pq) (reify atom) unfold follows in tt in
+      let rp = rt K p in
+      let rpd = rt K (p + d) in
+      let rq = rt K q in
+      let rqd = rt K (q + d) in
+      let dh : 𝟘 ≤ rpd - rp = lin (rt_mono K p (p + d) p0 (lin d0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      let dl : 𝟘 ≤ rqd - rq = lin (rt_mono K q (q + d) q0 (lin d0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      let less : 𝟘 ≤ (rpd - rp) - (rqd - rq) = lin (rt_steps K p q d p0 pq pd) (reify atom) unfold follows in tt in
+      let ratio = rt_ratio K q d q0 d0 in
+      let c = x + x + h + l in
+      let qd : 𝟘 < q + d = <_of_<_of_≤ 𝟘 d _ pd (lin q0 (reify atom) unfold follows in tt) in
+      let big : 𝟘 ≤ x + x + x + h + d = lin (hx & ≤_of_< _ _ ph & d0) (reify atom) unfold follows in tt in
+      let t1 : 𝟘 ≤ (x + x + x + h + d) * ((rqd - rq) * (q + d)) =
+        prod_nonneg _ _ big (prod_nonneg _ _ dl (≤_of_< _ _ qd)) in
+      let t2 : 𝟘 ≤ (q + d) * (d * rqd - (rqd - rq) * (q + d)) =
+        prod_nonneg _ _ (≤_of_< _ _ qd) (lin ratio (reify atom) unfold follows in tt) in
+      let low : 𝟘 ≤ c * (rqd - rq) + d * rqd =
+        mul_cancel ℝ_algebra 𝟘 _ (q + d) (weak _ _ qd) (lin (t1 & t2) (reify atom) unfold follows in tt) in
+      let xh : 𝟘 ≤ x + h = lin (hx & ≤_of_< _ _ ph) (reify atom) unfold follows in tt in
+      let t3 : 𝟘 ≤ (x + h) * ((rpd - rp) - (rqd - rq)) = prod_nonneg _ _ xh less in
+      let top : 𝟘 < d * rpd =
+        mul-pos _ _ pd (<_of_<_of_≤ 𝟘 (rt K d) rpd
+          (rt_pos K d pd)
+          (rt_mono K d (p + d) d0 (lin p0 (reify atom) unfold follows in tt))) in
+      let ey : y - h ≡ p + d = ring (reify atom) (unfold alike in tt) in
+      let fy : y - l ≡ q + d = ring (reify atom) (unfold alike in tt) in
+      <_of_gap _ _ (d * rpd) top
+        (rw (ey, fy) (lin (low & t3) (reify atom) unfold follows in tt))
+
+mod _ (K : Ramp) (v0 vf : ℝ) where
+
+  abbrev pub R : ℝ → ℝ
+  R m = rt K (m - v0) + rt K (m - vf)
+
+  pub B : ℝ → ℝ
+  B m = ½ * (side K v0 m + side K vf m)
+
+  -- One side of the tangent below B at x, for a velocity that is not positive.
+  one : (x z y v : ℝ) → v ≤ 𝟘 → v ≤ z → v ≤ y → 𝟘 < x - v
+      → (S : ℝ) × ((z - x) * S ≤ side K v z - side K v x) × ((y - x) * S ≤ side K v y - side K v x)
+  unfolding side
+  one x z y v nv vz vy pv =
+      let w = x - v in
+      let w0 = ≤_of_< _ _ pv in
+      let s = rs K w in
+      let js = j K * s in
+      let pjs : 𝟘 < js = mul-pos _ _ (pj K) (rt_rise K w pv) in
+      let is = inv js (inr pjs) in
+      let e : js * is ≡ 𝟙 = mul-inv js (inr pjs) in
+      let is0 : 𝟘 ≤ is = ≤_of_< _ _ (inv-pos js (inr pjs) pjs) in
+      let at : (t : ℝ) → v ≤ t
+          → (t - x) * (slope K w + (v + v) * is) ≤ side K v t - side K v x = λ t vt.
+        let u = t - v in
+        let u0 : 𝟘 ≤ u = lin vt (reify atom) unfold follows in tt in
+        let sup = rt_sup K u w u0 w0 in
+        let tan = mul_mono ℝ_algebra _ _ is is0 (rt_tan K u w u0 w0) in
+        let dr = rt K u - rt K w in
+        let step : dr ≤ (u - w) * is = lin (tan & multiple dr (of_≡ e)) (reify atom) unfold follows in tt in
+        let both : (neg v + neg v) * dr ≤ (neg v + neg v) * ((u - w) * is) =
+          lin (mul_mono ℝ_algebra _ _ (neg v + neg v) (lin nv (reify atom) unfold follows in tt) step)
+            (reify atom) unfold follows in tt in
+        lin (sup & both) (reify atom) unfold follows in tt in
+      (slope K w + (v + v) * is, at z vz, at y vy)
+
+  pub B_eq : (m : ℝ) → B m ≡ ((m + v0) * rt K (m - v0) + (m + vf) * rt K (m - vf)) * ½
+  unfolding B side
+  B_eq m = to_≡ (lin (tt) (reify atom) unfold follows in tt)
+
+  -- With no positive velocity, B is convex: it lies above its tangents.
+  support : (x z y : ℝ) → v0 ≤ 𝟘 → vf ≤ 𝟘 → v0 ≤ z → vf ≤ z → v0 ≤ y → vf ≤ y → 𝟘 < x - v0 → 𝟘 < x - vf
+      → (S : ℝ) × ((z - x) * S ≤ B z - B x) × ((y - x) * S ≤ B y - B x)
+  unfolding B
+  support x z y n0 nf z0 zf y0 yf p0 pf =
+      let a = one x z y v0 n0 z0 y0 p0 in
+      let b = one x z y vf nf zf yf pf in
+      (½ * (a.0 + b.0), lin (a.1 & b.1) (reify atom) unfold follows in tt,
+       lin (a.2 & b.2) (reify atom) unfold follows in tt)
+
+  halved : (p q : ℝ) → p < q → ½ * p < ½ * q
+  halved p q h =
+      <_of_gap _ _ (½ * (q - p)) (mul-pos _ _ (rat-pos ℝ (1 // 2) two_half) (sub-pos _ _ h))
+        (lin (tt) (reify atom) unfold follows in tt)
+
+  rise_positive : (h0 x y : ℝ) → 𝟘 < h0 → (v0 ≡ h0) ⊎ (vf ≡ h0) → v0 ≤ h0 → vf ≤ h0 → h0 ≤ x → x < y → B x < B y
+  unfolding B
+  rise_positive h0 x y ph which l0 lf hx xy = elim which [
+    | inl e ↦
+      let s = rise_high K h0 vf x y ph lf hx xy in
+      let s' : side K v0 x + side K vf x < side K v0 y + side K vf y =
+        subst (λ h. side K h x + side K vf x < side K h y + side K vf y) (sym e) s in
+      halved _ _ s'
+    | inr e ↦
+      let s = rise_high K h0 v0 x y ph l0 hx xy in
+      let s' : side K vf x + side K v0 x < side K vf y + side K v0 y =
+        subst (λ h. side K h x + side K v0 x < side K h y + side K v0 y) (sym e) s in
+      halved _ _ (<_of_same_gap _ _ _ _ s' (lin (tt) (reify atom) unfold follows in tt))
+  ]
+
+  -- B(x) > B(h0) is only possible strictly past h0.
+  above_start : (h0 x : ℝ) → v0 ≤ 𝟘 → vf ≤ 𝟘 → v0 ≤ h0 → vf ≤ h0 → h0 ≤ x → B h0 < B x → 𝟘 < x - h0
+  unfolding B side
+  above_start h0 x n0 nf l0 lf hx up =
+      let one : (v : ℝ) → v ≤ 𝟘 → v ≤ h0
+          → side K v x - side K v h0 ≤ slope K (x - v) * (x - h0) =
+        λ v nv vh.
+          let u0 : 𝟘 ≤ h0 - v = lin vh (reify atom) unfold follows in tt in
+          let w0 : 𝟘 ≤ x - v = lin (vh & hx) (reify atom) unfold follows in tt in
+          let sup = rt_sup K (h0 - v) (x - v) u0 w0 in
+          let m = rt_mono K (h0 - v) (x - v) u0 (lin hx (reify atom) unfold follows in tt) in
+          let t : (neg v + neg v) * rt K (h0 - v) ≤ (neg v + neg v) * rt K (x - v) =
+            lin (mul_mono ℝ_algebra _ _ (neg v + neg v) (lin nv (reify atom) unfold follows in tt) m)
+              (reify atom) unfold follows in tt in
+          lin (sup & t) (reify atom) unfold follows in tt in
+      let c = ½ * (slope K (x - v0) + slope K (x - vf)) in
+      let lip : B x - B h0 ≤ c * (x - h0) =
+        lin (one v0 n0 l0 & one vf nf lf) (reify atom) unfold follows in tt in
+      let prod : 𝟘 < c * (x - h0) = <_of_<_of_≤ 𝟘 _ _ (sub-pos _ _ up) lip in
+      pos_right c _ (lin hx (reify atom) unfold follows in tt) prod
+
+  rise_convex : (h0 x y : ℝ) → h0 ≤ 𝟘 → v0 ≤ h0 → vf ≤ h0 → h0 ≤ x → x < y → B h0 < B x → B x < B y
+  rise_convex h0 x y low l0 lf hx xy up =
+      let n0 : v0 ≤ 𝟘 = lin (l0 & low) (reify atom) unfold follows in tt in
+      let nf : vf ≤ 𝟘 = lin (lf & low) (reify atom) unfold follows in tt in
+      let gap : 𝟘 < x - h0 = above_start h0 x n0 nf l0 lf hx up in
+      let p0 : 𝟘 < x - v0 = <_of_<_of_≤ 𝟘 _ _ gap (lin l0 (reify atom) unfold follows in tt) in
+      let pf : 𝟘 < x - vf = <_of_<_of_≤ 𝟘 _ _ gap (lin lf (reify atom) unfold follows in tt) in
+      let y0 : v0 ≤ y = lin (l0 & hx & ≤_of_< _ _ xy) (reify atom) unfold follows in tt in
+      let yf : vf ≤ y = lin (lf & hx & ≤_of_< _ _ xy) (reify atom) unfold follows in tt in
+      -- one slope for both points
+      let both = support x h0 y n0 nf l0 lf y0 yf p0 pf in
+      let S = both.0 in
+      let prod : 𝟘 < (x - h0) * S =
+        <_of_<_of_≤ 𝟘 (B x - B h0) _ (sub-pos _ _ up) (lin (both.1) (reify atom) unfold follows in tt) in
+      let S0 : 𝟘 ≤ S = le_of_not_lt _ _ (λ neg_slope.
+          let bad : (x - h0) * S ≤ 𝟘 =
+            lin (mul_mono ℝ_algebra _ _ (x - h0) (≤_of_< _ _ gap) (≤_of_< _ _ neg_slope)) (reify atom) unfold follows in tt in
+          not-lt_of_≤ _ _ bad prod) in
+      let pS : 𝟘 < S = pos_right _ S S0 prod in
+      <_of_gap _ _ ((y - x) * S) (mul-pos _ _ (sub-pos _ _ xy) pS)
+        (lin (both.2) (reify atom) unfold follows in tt)
+
+  -- B keeps rising once it is above its value at the larger velocity h0.
+  pub rise : (h0 x y : ℝ) → Choice h0 v0 vf → v0 ≤ h0 → vf ≤ h0 → h0 ≤ x → x < y → B h0 < B x → B x < B y
+  rise h0 x y choice l0 lf hx xy up = elim choice [
+    | inr (ph, which) ↦ rise_positive h0 x y ph which l0 lf hx xy
+    | inl low ↦ rise_convex h0 x y low l0 lf hx xy up
+  ]
+
+  -- Continuity on [h0, hi].
+  mod _ (h0 hi : ℝ) (l0 : v0 ≤ h0) (lf : vf ≤ h0) where
+
+    shift : (c : ℝ) → Uniform h0 hi (λ m. m - c)
+    shift c = Uniform-add h0 hi (λ x. x) (λ x. neg c) (Uniform-id h0 hi) (Uniform-const h0 hi (neg c))
+
+    into : (v : ℝ) → v ≤ h0 → (x : ℝ) → In h0 hi x → In 𝟘 (hi - v) (x - v)
+    into v vh x i =
+        (lin (vh & i.0) (reify atom) unfold follows in tt, lin (i.1) (reify atom) unfold follows in tt)
+
+    time_of : (v : ℝ) → v ≤ h0 → Uniform h0 hi (λ m. rt K (m - v))
+    time_of v vh =
+        Uniform-after h0 hi 𝟘 (hi - v) (rt K) (λ m. m - v) (into v vh) (rt_uniform K (hi - v)) (shift v)
+
+    side_of : (v : ℝ) → v ≤ h0 → Uniform h0 hi (side K v)
+    unfolding side
+    side_of v vh =
+        let work = Uniform-after h0 hi 𝟘 (hi - v) (λ w. w * rt K w) (λ m. m - v) (into v vh)
+            (work_uniform K (hi - v)) (shift v) in
+        Uniform-add h0 hi _ _ work (Uniform-scale h0 hi (v + v) _ (time_of v vh))
+
+    pub R_uniform : Uniform h0 hi R
+    R_uniform = Uniform-add h0 hi _ _ (time_of v0 l0) (time_of vf lf)
+
+    pub B_uniform : Uniform h0 hi B
+    unfolding B
+    B_uniform = Uniform-scale h0 hi ½ _ (Uniform-add h0 hi _ _ (side_of v0 l0) (side_of vf lf))
+
+  pub R_mono : (x y : ℝ) → v0 ≤ x → vf ≤ x → x ≤ y → R x ≤ R y
+  R_mono x y a b h =
+      let p = rt_mono K (x - v0) (y - v0) (lin a (reify atom) unfold follows in tt) (lin h (reify atom) unfold follows in tt) in
+      let q = rt_mono K (x - vf) (y - vf) (lin b (reify atom) unfold follows in tt) (lin h (reify atom) unfold follows in tt) in
+      lin (p & q) (reify atom) unfold follows in tt
+
+  pub R_strict : (x y : ℝ) → v0 ≤ x → vf ≤ x → x < y → R x < R y
+  R_strict x y a b h =
+      let p = rt_strict K (x - v0) (y - v0) (lin a (reify atom) unfold follows in tt)
+          (<_of_same_gap _ _ _ _ h (lin (tt) (reify atom) unfold follows in tt)) in
+      let q = rt_mono K (x - vf) (y - vf) (lin b (reify atom) unfold follows in tt)
+          (lin (≤_of_< _ _ h) (reify atom) unfold follows in tt) in
+      lt_add _ _ _ _ p q
+
+  -- The peak whose two ramps last t.
+  pub time_root : (h0 hi t : ℝ) → v0 ≤ h0 → vf ≤ h0 → h0 ≤ hi → R h0 ≤ t → t ≤ R hi
+      → (m : ℝ) × In h0 hi m × (R m ≡ t)
+  time_root h0 hi t l0 lf le start end =
+      let f = λ (m : ℝ). R m - t in
+      let up : Increasing h0 hi f = λ x y i k xy.
+        let s = R_strict x y (≤_trans' v0 h0 x l0 i.0) (≤_trans' vf h0 x lf i.0) xy in
+        <_of_same_gap _ _ _ _ s (lin (tt) (reify atom) unfold follows in tt) in
+      let cont = Pointwise-of_Uniform h0 hi f
+          (Uniform-add h0 hi R (λ x. neg t) (R_uniform h0 hi l0 lf) (Uniform-const h0 hi (neg t))) in
+      let found = root h0 hi f cont up le (lin start (reify atom) unfold follows in tt)
+          (lin end (reify atom) unfold follows in tt) in
+      (found.0, found.1, to_≡ (lin (of_≡ found.2) (reify atom) unfold follows in tt))
+    where
+      ≤_trans' : (x y z : ℝ) → x ≤ y → y ≤ z → x ≤ z
+      ≤_trans' x y z a b = lin (a & b) (reify atom) unfold follows in tt
+
+  -- The peak whose two ramps cover D, when the direct ramp covers less and a
+  -- ramp to V covers more.
+  pub peak_root : (h0 V D : ℝ) → Choice h0 v0 vf → v0 ≤ h0 → vf ≤ h0 → h0 ≤ V → B h0 < D → D ≤ B V
+      → (m : ℝ) × In h0 V m × (B m ≡ D)
+  peak_root h0 V D choice l0 lf le low high =
+      let span = V - h0 + 𝟙 in
+      let pspan : 𝟘 < span =
+        <_of_<_of_≤ 𝟘 𝟙 span (rat-pos ℝ Q.𝟙 zero-lt-one) (lin le (reify atom) unfold follows in tt) in
+      let is = inv span (inr pspan) in
+      let e : span * is ≡ 𝟙 = mul-inv span (inr pspan) in
+      let pis : 𝟘 < is = inv-pos span (inr pspan) pspan in
+      let k = ½ * is in
+      let pk : 𝟘 < k = mul-pos _ _ (rat-pos ℝ (1 // 2) two_half) pis in
+      let k0 = ≤_of_< _ _ pk in
+      let gain = D - B h0 in
+      let pgain : 𝟘 < gain = sub-pos _ _ low in
+      let lam = λ (m : ℝ). neg gain * (𝟙 + neg (k * (m + neg h0))) in
+      let g = λ (m : ℝ). max (B m + neg D) (lam m) in
+      -- the factor of lam stays between a half and one on [h0, V]
+      let half_left : (m : ℝ) → m ≤ V → ½ ≤ 𝟙 + neg (k * (m + neg h0)) = λ m mv.
+        let a = mul_mono ℝ_algebra (m - h0) (V - h0) k k0 (lin mv (reify atom) unfold follows in tt) in
+        lin (a & of_≡ e & ≤_of_< _ _ pis) (reify atom) unfold follows in tt in
+      let at_least : (m : ℝ) → h0 ≤ m → neg gain ≤ lam m = λ m hm.
+        let m0 : 𝟘 ≤ m - h0 = lin hm (reify atom) unfold follows in tt in
+        let a = prod_nonneg _ _ (≤_of_< _ _ pgain) (prod_nonneg _ _ m0 k0) in
+        lin a (reify atom) unfold follows in tt in
+      let up : Increasing h0 V g = λ x y i l xy.
+        let lx : lam x < lam y =
+          <_of_gap _ _ (gain * k * (y - x))
+            (mul-pos _ _ (mul-pos _ _ pgain pk) (sub-pos _ _ xy))
+            (lin (tt) (reify atom) unfold follows in tt) in
+        let second : lam x < g y = <_of_<_of_≤ (lam x) (lam y) (g y) lx (≤-max_right ℝ_algebra (B y + neg D) (lam y)) in
+        let first : B x + neg D < g y =
+          ∥∥₁_elim (<_cotrans (lam x) (g y) (B x + neg D) second) (<_prop _ _) (λ c. elim c [
+            | inr done ↦ done
+            | inl over ↦
+              let above : B h0 < B x =
+                <_of_same_gap (lam x) (B x + neg D) (B h0) (B x) over (lin (at_least x i.0) (reify atom) unfold follows in tt) in
+              let rose = rise h0 x y choice l0 lf i.0 xy above in
+              <_of_<_of_≤ (B x + neg D) (B y + neg D) (g y)
+                (<_of_same_gap _ _ _ _ rose (lin (tt) (reify atom) unfold follows in tt))
+                (≤-max_left ℝ_algebra (B y + neg D) (lam y))
+          ]) in
+        max-< _ _ _ first second in
+      let cont = Pointwise-of_Uniform h0 V g
+          (Uniform-max h0 V _ _
+            (Uniform-add h0 V B (λ x. neg D) (B_uniform h0 V l0 lf) (Uniform-const h0 V (neg D)))
+            (Uniform-scale h0 V (neg gain) _
+              (Uniform-add h0 V (λ x. 𝟙) _ (Uniform-const h0 V 𝟙)
+                (Uniform-neg h0 V _ (Uniform-scale h0 V k _
+                  (Uniform-add h0 V (λ x. x) (λ x. neg h0) (Uniform-id h0 V) (Uniform-const h0 V (neg h0)))))))) in
+      let start : g h0 ≤ 𝟘 =
+        max-≤ ℝ_algebra _ _ _ (lin (≤_of_< _ _ low) (reify atom) unfold follows in tt)
+          (lin (≤_of_< _ _ pgain) (reify atom) unfold follows in tt) in
+      let end : 𝟘 ≤ g V =
+        let a : 𝟘 ≤ B V + neg D = lin high (reify atom) unfold follows in tt in
+        lin (a & ≤-max_left ℝ_algebra (B V + neg D) (lam V)) (reify atom) unfold follows in tt in
+      let found = root h0 V g cont up le start end in
+      let m = found.0 in
+      let inside = found.1 in
+      let zero : g m ≡ 𝟘 = found.2 in
+      let at : B m ≡ D = ≤_antisymm _ _
+          (lin (≤-max_left ℝ_algebra (B m + neg D) (lam m) & of_≡ zero) (reify atom) unfold follows in tt)
+          (le_of_not_lt _ _ (λ short.
+            let first : B m + neg D < 𝟘 =
+              <_of_same_gap _ _ _ _ short (lin (tt) (reify atom) unfold follows in tt) in
+            let factor : 𝟘 < 𝟙 + neg (k * (m + neg h0)) =
+              <_of_<_of_≤ 𝟘 ½ _ (rat-pos ℝ (1 // 2) two_half) (half_left m inside.1) in
+            let second : lam m < 𝟘 =
+              <_of_gap _ _ _ (mul-pos _ _ pgain factor) (lin (tt) (reify atom) unfold follows in tt) in
+            <_irrefl 𝟘 (subst (λ z. z < 𝟘) zero (max-< _ _ _ first second)))) in
+      (m, inside, at)
+
+
+-- The ramps of rational limits, and the solver's test on rational peaks.
+pub K_of : (a j : ℚ) → Q.𝟘 ≺ a → Q.𝟘 ≺ j → Ramp
+K_of a j ha hj =
+    let ra = rat {R = ℝ} a in
+    let rj = rat {R = ℝ} j in
+    let pa = rat-pos ℝ a ha in
+    let pj = rat-pos ℝ j hj in
+    let ij = inv rj (inr pj) in
+    let ia = inv ra (inr pa) in
+    let ei : rj * ij ≡ 𝟙 = mul-inv rj (inr pj) in
+    let ea : ra * ia ≡ 𝟙 = mul-inv ra (inr pa) in
+    let pij = inv-pos rj (inr pj) pj in
+    let pia = inv-pos ra (inr pa) pa in
+    record {
+      j = rj;
+      α = ra * ij;
+      ij = ij;
+      ia = ia;
+      pj = pj;
+      pα = mul-pos _ _ pa pij;
+      eij = ei;
+      eia = to_≡ (lin (multiple (ra * ia) (of_≡ ei) & of_≡ ea) (reify atom) unfold follows in tt);
+      pij = ≤_of_< _ _ pij;
+      pia = ≤_of_< _ _ pia;
+    }
+
+rt_is_tri : (a j w : ℚ) → (ha : Q.𝟘 ≺ a) → (hj : Q.𝟘 ≺ j) → Q.𝟘 ≼ w → (j ⊠ w) ≼ (a ⊠ a)
+    → RT a j w ≡ rt (K_of a j ha hj) (rat w)
+unfolding K_of
+rt_is_tri a j w ha hj hw h =
+    let K = K_of a j ha hj in
+    let ra = rat {R = ℝ} a in
+    let rj = rat {R = ℝ} j in
+    let rw' = rat {R = ℝ} w in
+    let q = rat {R = ℝ} (w ÷q j) in
+    let s = sqrt q in
+    let q0 : Q.𝟘 ≼ (w ÷q j) = mul_nonneg _ _ hw (q_total _ Q.𝟘 (q_inv_pos j hj)) in
+    let ss : s * s ≡ q = sqrt-mul-sqrt_of_nonneg q (rat_mono _ _ q0) in
+    let jq : rj * q ≡ rw' = sym (rat-mul j (w ÷q j)) ∙ ap rat (q_div_mul j w (q_pos_ne j hj)) in
+    let le2 : rj * rw' ≤ ra * ra =
+      lin (rat_mono _ _ h & of_≡ (rat-mul j w) & of_≡ (rat-mul a a)) (reify atom) unfold follows in tt in
+    let scaled = mul_mono ℝ_algebra _ _ (K.ij * K.ij) (square_nonneg ℝ_algebra K.ij) le2 in
+    let sa : s ≤ K.α = ≤_of_squares ℝ_algebra s K.α (≤_of_< _ _ K.pα)
+        (lin (scaled & of_≡ ss & multiple K.ij (of_≡ jq) & multiple q (of_≡ K.eij) & multiple (rw' * K.ij) (of_≡ K.eij))
+          (reify atom) unfold follows in tt) in
+    let zero : 𝟘 * (K.α - s) ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let change : rw' ≡ K.j * s * (s + 𝟘) =
+      to_≡ (lin (of_≡ jq & of_≡ (ap (λ z. rj * z) ss)) (reify atom) unfold follows in tt) in
+    let shape : Shape K.j K.α rw' s 𝟘 =
+      (sqrt_nonneg q, sa, ≤_of_≡ ℝ_algebra 𝟘 𝟘 refl, zero, change) in
+    let e : tm s 𝟘 ≡ rt K rw' = rt_of K rw' s 𝟘 shape (rat_mono _ _ hw) in
+    rt_tri a j w h
+      ∙ to_≡ (lin (of_≡ e & multiple s (of_≡ (rat-add Q.𝟙 Q.𝟙))) (reify atom) unfold follows in tt)
+
+rt_is_sat : (a j w : ℚ) → (ha : Q.𝟘 ≺ a) → (hj : Q.𝟘 ≺ j) → Q.𝟘 ≼ w → (a ⊠ a) ≺ (j ⊠ w)
+    → RT a j w ≡ rt (K_of a j ha hj) (rat w)
+unfolding K_of
+rt_is_sat a j w ha hj hw h =
+    let K = K_of a j ha hj in
+    let ra = rat {R = ℝ} a in
+    let rj = rat {R = ℝ} j in
+    let rw' = rat {R = ℝ} w in
+    let ea : ra * K.ia ≡ 𝟙 = mul-inv ra (inr (rat-pos ℝ a ha)) in
+    let le2 : ra * ra ≤ rj * rw' =
+      lin (rat_mono _ _ (q_total _ _ h) & of_≡ (rat-mul j w) & of_≡ (rat-mul a a)) (reify atom) unfold follows in tt in
+    let one : ra * ra * K.ij ≤ rw' =
+      let m = mul_mono ℝ_algebra _ _ K.ij K.pij le2 in
+      lin (m & multiple rw' (of_≡ K.eij)) (reify atom) unfold follows in tt in
+    let two : K.α ≤ rw' * K.ia =
+      let m = mul_mono ℝ_algebra _ _ K.ia K.pia one in
+      lin (m & multiple (ra * K.ij) (of_≡ ea)) (reify atom) unfold follows in tt in
+    let hold = rw' * K.ia - K.α in
+    let h0 : 𝟘 ≤ hold = lin two (reify atom) unfold follows in tt in
+    let zero : hold * (K.α - K.α) ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let change : rw' ≡ K.j * K.α * (K.α + hold) =
+      to_≡ (lin (multiple rw' (of_≡ K.eia)) (reify atom) unfold follows in tt) in
+    let shape : Shape K.j K.α rw' K.α hold =
+      (≤_of_< _ _ K.pα, ≤_of_≡ ℝ_algebra K.α K.α refl, h0, zero, change) in
+    let e : tm K.α hold ≡ rt K rw' = rt_of K rw' K.α hold shape (rat_mono _ _ hw) in
+    let qa : rat {R = ℝ} (w ÷q a) ≡ rw' * K.ia =
+      let back : ra * rat (w ÷q a) ≡ rw' = sym (rat-mul a (w ÷q a)) ∙ ap rat (q_div_mul a w (q_pos_ne a ha)) in
+      to_≡ (lin (multiple K.ia (of_≡ back) & multiple (rat (w ÷q a)) (of_≡ ea)) (reify atom) unfold follows in tt) in
+    let qj : rat {R = ℝ} (a ÷q j) ≡ K.α =
+      let back : rj * rat (a ÷q j) ≡ ra = sym (rat-mul j (a ÷q j)) ∙ ap rat (q_div_mul j a (q_pos_ne j hj)) in
+      to_≡ (lin (multiple K.ij (of_≡ back) & multiple (rat (a ÷q j)) (of_≡ K.eij)) (reify atom) unfold follows in tt) in
+    rt_sat a j w h
+      ∙ rat-add (w ÷q a) (a ÷q j)
+      ∙ to_≡ (lin (of_≡ e & of_≡ qa & of_≡ qj) (reify atom) unfold follows in tt)
+
+pub K_j : (x y : ℚ) → (hx : Q.𝟘 ≺ x) → (hy : Q.𝟘 ≺ y) → j (K_of x y hx hy) ≡ rat y
+unfolding K_of
+K_j x y hx hy = refl
+
+pub K_a : (x y : ℚ) → (hx : Q.𝟘 ≺ x) → (hy : Q.𝟘 ≺ y) → j (K_of x y hx hy) * α (K_of x y hx hy) ≡ rat x
+unfolding K_of
+K_a x y hx hy =
+    let ra = rat {R = ℝ} x in
+    let iy = inv (rat {R = ℝ} y) (inr (rat-pos ℝ y hy)) in
+    let e : rat {R = ℝ} y * iy ≡ 𝟙 = mul-inv (rat {R = ℝ} y) (inr (rat-pos ℝ y hy)) in
+    to_≡ (lin (multiple ra (of_≡ e)) (reify atom) unfold follows in tt)
+
+pub rt_is : (a j w : ℚ) → (ha : Q.𝟘 ≺ a) → (hj : Q.𝟘 ≺ j) → Q.𝟘 ≼ w → RT a j w ≡ rt (K_of a j ha hj) (rat w)
+unfolding K_of
+rt_is a j w ha hj hw = decide (qleb (j ⊠ w) (a ⊠ a)) refl
+  where
+    decide : (b : Bool) → (qleb (j ⊠ w) (a ⊠ a) ≡ b) → RT a j w ≡ rt (K_of a j ha hj) (rat w)
+    decide true e = rt_is_tri a j w ha hj hw (leb→≤ _ _ (subst (λ z. T z) (sym e) tt))
+    decide false e = rt_is_sat a j w ha hj hw
+        (λ le. false≢true (sym ((sym (true_of_T _ (≤→leb _ _ le))) ∙ e)))
+
+pub B_is : (a j v0 vf m : ℚ) → (ha : Q.𝟘 ≺ a) → (hj : Q.𝟘 ≺ j) → v0 ≼ m → vf ≼ m
+    → Bdisp a j v0 vf m ≡ B (K_of a j ha hj) (rat v0) (rat vf) (rat m)
+unfolding Bdisp B side
+B_is a j v0 vf m ha hj h0 hf =
+    let K = K_of a j ha hj in
+    let one : (v : ℚ) → v ≼ m → rat {R = ℝ} (m ⊞ v) * RT a j (m ⊟ v) ≡ side K (rat v) (rat m) = λ v hv.
+      let w0 : Q.𝟘 ≼ (m ⊟ v) = q_sub_nonneg m v hv in
+      let t : RT a j (m ⊟ v) ≡ rt K (rat m - rat v) =
+        rt_is a j (m ⊟ v) ha hj w0 ∙ ap (rt K) (rat-sub m v) in
+      to_≡ (lin (multiple (rat (m ⊞ v)) (of_≡ t) & multiple (rt K (rat m - rat v)) (of_≡ (rat-add m v)))
+        (reify atom) unfold follows in tt) in
+    to_≡ (lin (of_≡ (ap (λ z. z * rat (1 // 2)) (ap (λ z. z + rat (m ⊞ vf) * RT a j (m ⊟ vf)) (one v0 h0)))
+          & of_≡ (ap (λ z. z * rat (1 // 2)) (ap (λ z. side K (rat v0) (rat m) + z) (one vf hf))))
+      (reify atom) unfold follows in tt)

@@ -21,8 +21,8 @@ KINDS = {"position": "position", "scurve": "jerk",
          "position_jerk_state": "pjstate"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6,
           "position_jerk_state": 9}
-EPS_STATE = Q(8, 2**52)
-ETA_STATE = Q(7, 2**1074)
+EPS_STATE = Q(1, 2**52)
+ETA_STATE = Q(4, 2**1074)
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 

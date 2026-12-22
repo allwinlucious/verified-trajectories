@@ -188,12 +188,49 @@ a large miss, as in the velocity-state spec.
 
 Phase 2 compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
-`|T − T*| ≤ ε·T* + η`, where `ε = 8·2⁻⁵²` and `η = 7·2⁻¹⁰⁷⁴`. The relative
-term covers the rounding of the peak offset and of each of the five
-durations (the two jerk phases of a ramp share one word); the absolute term
-covers rounding those words near underflow. There is no tolerance on the
-choice at the direct-ramp jump: displacements on opposite sides of `D₀`
-have different optima and the solver decides the side exactly.
+`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. There is no
+tolerance on the choice at the direct-ramp jump: displacements on opposite
+sides of `D₀` have different optima and the solver decides the side exactly.
+
+Neither constant can be lowered this way:
+
+- `D = 3 + 2⁻⁵¹`, `v0 = vf = v_max = 3`, `a_max = j_max = 1` has a relative
+  error above `2⁻⁵³`;
+- `D = 2⁻¹⁰⁷⁴`, `v0 = vf = 0.2501`, `v_max = a_max = j_max = 1` has an error
+  above `ε·T* + 3·2⁻¹⁰⁷⁴`.
+
+## Algorithm
+
+Every duration is the largest binary64 word that does not exceed its exact
+value, found by bisecting over the words themselves and deciding each probe
+exactly. The peak velocity is never rounded: rounding it first and then
+rounding the durations computed from it compounds two errors in each ramp,
+and near a ramp-regime boundary the second is a square root of the first.
+
+In the orientation `D ≥ D₀` let `m*` be the optimal peak. There are three
+cases: the direct ramp (`D = D₀`, `m* = max(v0, vf)`), a cruise
+(`D ≥ B(V)`, `m* = V`), and otherwise the root of `B(m) = D`. A trial peak
+`m` is at most `m*` exactly when `m ≤ cap`, or, in the root case only, when
+`B(m) ≤ D`; `cap` is `V` for a cruise and `max(v0, vf)` otherwise. For each
+end velocity `vᵢ`:
+
+- `full` is the last word with `j_max · full ≤ a_max`;
+- `r` is the last word up to `full` whose peak `vᵢ + j_max r²` is at most `m*`;
+- `h` is, when `r = full`, the last word whose peak `vᵢ + j_max r (r + h)`
+  is at most `m*`, and `0` otherwise.
+
+`c` is the last word with `B(V) ≤ D − V c` in the cruise case and `0`
+otherwise.
+
+Why the bound holds. Write `w = m* − vᵢ`, and `σ, κ` for the exact jerk and
+hold durations of that ramp, so `w = j σ (σ + κ)`. When the ramp saturates,
+`r` and `σ` differ by less than one unit of `r`, and the identity
+`j r (r + h) ≤ j σ (σ + κ)` turns that into `|2r + h − (2σ + κ)| ≤ ε (2σ + κ)`
+plus at most one smallest step for `h`. Otherwise `2r` is short of `2σ` by at
+most `ε·2σ` and two smallest steps. In the cruise case `w` is a difference of
+two binary64 numbers, so it is zero or at least `2⁻¹⁰⁷⁴`, which makes `σ` a
+normal number: the ramps then cost at most one step each and `c` one more.
+Either way the absolute term is at most four steps.
 
 ### Real motions in AnTT
 

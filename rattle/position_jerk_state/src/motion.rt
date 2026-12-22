@@ -95,12 +95,12 @@ pub fn sum2_le(q: &D, c1: &D, w1: &D, c2: &D, w2: &D, x: &D) -> bool
 #[total]
 fn side(m: &D, vi: &D, a: &D, j: &D) -> (D, D, D)
     requires {
-        (m.now.1 ≤ 3222) × (vi.now.1 ≤ 1074)
+        (m.now.1 ≤ 6000) × (vi.now.1 ≤ 1074)
         × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
     }
     ensures { specs.Side a.now.0 j.now.0 m.now.0 vi.now.0 (result.0.0, result.1.0, result.2.0) }
     ensures size {
-        (result.0.1 ≤ 12000) × (result.1.1 ≤ 6000) × (result.2.1 ≤ 6000)
+        (result.0.1 ≤ 40000) × (result.1.1 ≤ 12000) × (result.2.1 ≤ 12000)
     }
 {
     let w = sub(m, vi);
@@ -117,8 +117,8 @@ fn side(m: &D, vi: &D, a: &D, j: &D) -> (D, D, D)
 #[total]
 pub fn b_le(d: &D, v0: &D, vf: &D, a: &D, j: &D, m: &D) -> bool
     requires {
-        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
-        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (m.now.1 ≤ 3222)
+        (d.now.1 ≤ 4000) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (m.now.1 ≤ 6000)
     }
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
@@ -157,22 +157,6 @@ pub fn d0_cmp(d: &D, v0: &D, vf: &D, a: &D, j: &D) -> (bool, bool)
     }
 }
 
-// Bracket the largest word whose square, scaled by j, is at most w.
-#[total]
-pub fn find_sq(j: &D, w: &D, lo: u64, hi: u64) -> u64
-    requires { (lo < hi) × (hi ≤ specs.top) × (j.now.1 ≤ 1074) × (w.now.1 ≤ 8000) }
-    ensures { specs.BracketSq j.now.0 w.now.0 lo hi result }
-{
-    if hi == lo + 1 { return lo; }
-    let mid = (lo + hi) / 2;
-    let v = decode(mid);
-    if at_most(&times(&times(j, &v), &v), w) {
-        find_sq(j, w, mid, hi)
-    } else {
-        find_sq(j, w, lo, mid)
-    }
-}
-
 // Bracket the largest word whose product with y is at most q.
 #[total]
 pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64) -> u64
@@ -188,47 +172,113 @@ pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64) -> u64
     }
 }
 
-// Bracket the largest peak offset from hiv whose no-cruise displacement is at most D.
+// Whether the peak m is at most the optimal one: m ≤ cap, or, when the peak
+// is the root of B, B(m) ≤ D.
 #[total]
-pub fn find_peak(d: &D, v0: &D, vf: &D, a: &D, j: &D, hiv: &D, lo: u64, hi: u64) -> u64
+pub fn reaches(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, m: &D) -> bool
     requires {
-        (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074)
-        × (vf.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (hiv.now.1 ≤ 2148)
-        × (v0.now.0 ≼ hiv.now.0) × (vf.now.0 ≼ hiv.now.0)
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (m.now.1 ≤ 6000)
     }
     ensures {
-        (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
-        → specs.BracketPeak d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 hiv.now.0 lo hi result
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Reaches d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search m.now.0 result
+    }
+{
+    if at_most(m, cap) {
+        true
+    } else if search {
+        b_le(d, v0, vf, a, j, m)
+    } else {
+        false
+    }
+}
+
+// Bracket the largest rise word r of the ramp from vi: vi + j·r² reaches.
+#[total]
+pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Last d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.riseAt vi.now.0 j.now.0 x) lo hi result
     }
 {
     if hi == lo + 1 { return lo; }
     let mid = (lo + hi) / 2;
-    if b_le(d, v0, vf, a, j, &plus(hiv, &decode(mid))) {
-        find_peak(d, v0, vf, a, j, hiv, mid, hi)
+    let r = decode(mid);
+    if reaches(d, v0, vf, a, j, cap, search, &plus(vi, &times(&times(j, &r), &r))) {
+        find_rise(d, v0, vf, a, j, cap, search, vi, mid, hi)
     } else {
-        find_peak(d, v0, vf, a, j, hiv, lo, mid)
+        find_rise(d, v0, vf, a, j, cap, search, vi, lo, mid)
     }
 }
 
-// The two jerk-phase words of one S-curve ramp with velocity change w ≥ 0.
+// Bracket the largest hold word h after the full rise r: vi + j·r·(r + h) reaches.
 #[total]
-pub fn ramp(a: &D, j: &D, w: &D) -> (u64, u64)
-    requires { (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (w.now.1 ≤ 8000) }
+pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, r: u64, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (r < specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
     ensures {
-        (qzero ≼ w.now.0) → (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
-        → specs.RampPicked a.now.0 j.now.0 w.now.0 result.0 result.1
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Last d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.holdAt vi.now.0 j.now.0 r x) lo hi result
     }
 {
-    if at_most(w, &zero()) {
-        return (0, 0);
-    }
-    if at_most(&times(j, w), &times(a, a)) {
-        (find_sq(j, w, 0, 4805340802404319232), 0)
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    let m = plus(vi, &times(&times(j, &decode(r)), &plus(&decode(r), &decode(mid))));
+    if reaches(d, v0, vf, a, j, cap, search, &m) {
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, mid, hi)
     } else {
-        let r = find_lin(j, a, 0, 4805340802404319232);
-        let jr = times(j, &decode(r));
-        let rem = sub(w, &times(&jr, &decode(r)));
-        (r, find_lin(&jr, &rem, 0, 4805340802404319232))
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, lo, mid)
+    }
+}
+
+// The two jerk-phase words of the ramp from vi to the optimal peak, each the
+// exact duration rounded down.
+#[total]
+pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D) -> (u64, u64)
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.RampPicked d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search vi.now.0 result.0 result.1
+    }
+{
+    let full = find_lin(j, a, 0, 4805340802404319232);
+    let r = find_rise(d, v0, vf, a, j, cap, search, vi, 0, full + 1);
+    let h = if r == full {
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, 0, 4805340802404319232)
+    } else {
+        0
+    };
+    (r, h)
+}
+
+// Bracket the largest cruise word c at the limit v: B(v) ≤ D − v·c.
+#[total]
+pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → specs.CruiseLast d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 lo hi result
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    if b_le(&sub(d, &times(v, &decode(mid))), v0, vf, a, j, v) {
+        find_cruise(d, v0, vf, v, a, j, mid, hi)
+    } else {
+        find_cruise(d, v0, vf, v, a, j, lo, mid)
     }
 }
 
@@ -239,17 +289,6 @@ fn copy(x: &D) -> D
     ensures size { result.1 ≡ x.now.1 }
 {
     plus(x, &zero())
-}
-
-#[total]
-fn change(j: &D, r: u64, h: u64) -> D
-    requires { j.now.1 ≤ 1074 }
-    ensures {
-        result.0 ≡ j.now.0 ⊠ specs.value r ⊠ (specs.value r ⊞ specs.value h)
-    }
-    ensures size { result.1 ≤ 4296 }
-{
-    times(&times(j, &decode(r)), &plus(&decode(r), &decode(h)))
 }
 
 // Solve the upper case D ≥ D₀. Returns (r1, h1, c, r2, h2).
@@ -263,49 +302,18 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64,
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
         → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → specs.Upper d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0
         → specs.Solved d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result
     }
 {
-    let hiv = if at_most(v0, vf) { copy(vf) } else { copy(v0) };
     let side = d0_cmp(d, v0, vf, a, j);
-    let at_v = b_le(d, v0, vf, a, j, v);
-    let mt = if side.0 && side.1 {
-        copy(&hiv)
-    } else if at_v {
-        copy(v)
-    } else {
-        let x = find_peak(d, v0, vf, a, j, &hiv, 0, 4805340802404319232);
-        plus(&hiv, &decode(x))
-    };
-    let first = ramp(a, j, &sub(&mt, v0));
-    let p1 = plus(v0, &change(j, first.0, first.1));
-    let w2 = sub(&p1, vf);
-    let second = if at_most(&w2, &zero()) { (0, 0) } else { ramp(a, j, &w2) };
-    let p2 = sub(&p1, &change(j, second.0, second.1));
-    let r1 = plus(&plus(&decode(first.0), &decode(first.0)), &decode(first.1));
-    let r2 = plus(&plus(&decode(second.0), &decode(second.0)), &decode(second.1));
-    let disp = plus(
-        &times(&times(&plus(v0, &p1), &r1), &constant(1, 1)),
-        &times(&times(&plus(&p1, &p2), &r2), &constant(1, 1)),
-    );
-    let rem = sub(d, &disp);
-    let cand = if at_most(&p1, &zero()) || at_most(&rem, &zero()) {
-        0
-    } else {
-        find_lin(&p1, &rem, 0, 4805340802404319232)
-    };
-    // Off the cruise branch a long compensation cruise at a near-zero peak
-    // would dwarf the ramps; cap its displacement at 2^-24 of the ramp time.
-    let limit = times(&p1, &times(&plus(&r1, &r2), &constant(1, 24)));
-    let lowp = at_most(&p1, &zero());
-    let lowr = at_most(&rem, &zero());
-    let q = if at_most(&rem, &limit) { rem } else { limit };
-    let uncapped = at_v && !(side.0 && side.1);
-    let c = if uncapped || lowp || lowr {
-        cand
-    } else {
-        find_lin(&p1, &q, 0, 4805340802404319232)
-    };
+    let direct = side.0 && side.1;
+    let cruise = if direct { false } else { b_le(d, v0, vf, a, j, v) };
+    let cap = if cruise { copy(v) } else if at_most(v0, vf) { copy(vf) } else { copy(v0) };
+    let search = !direct && !cruise;
+    let first = ramp(d, v0, vf, a, j, &cap, search, v0);
+    let second = ramp(d, v0, vf, a, j, &cap, search, vf);
+    let c = if cruise { find_cruise(d, v0, vf, v, a, j, 0, 4805340802404319232) } else { 0 };
     (first.0, first.1, c, second.0, second.1)
 }
 
