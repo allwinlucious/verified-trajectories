@@ -1,0 +1,42 @@
+// Negative case for the verified loop trial: call velocity's `fastest`
+// directly on the raw C++ result, without validation. The theorem must fail
+// to prove `specs.Inputs` (the solver's precondition) for `state.start` and
+// `state.target`.
+
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+
+mod motion;
+
+const A_MAX: f64 = 2.0;
+const A_MIN: f64 = -2.0;
+pub const STEPS: u32 = 1_000_000;
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct State {
+    pub start: f64,
+    pub target: f64,
+}
+
+unsafe extern "C" {
+    #[total]
+    safe fn read_state(step: u32) -> State;
+
+    #[total]
+    safe fn send_result(step: u32, a: f64, t: f64);
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≤ 1 }
+{
+    let mut step: u32 = 0;
+    while step < STEPS {
+        let state = read_state(step);
+        let profile = motion::fastest(state.start, state.target, A_MAX, A_MIN);
+        send_result(step, profile.a, profile.t);
+        step += 1;
+    }
+    0
+}
