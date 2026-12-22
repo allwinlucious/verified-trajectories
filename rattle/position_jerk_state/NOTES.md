@@ -4,13 +4,18 @@ The binary implements [the one-axis spec](../../spec/position-jerk-state-1dof.md
 It reads `id pjstate D v0 vf v_max a_max j_max` and prints
 `id ok r1 h1 c r2 h2 k p_end v_end a_end`. The jerks are
 `k, 0, -k, 0, -k, 0, k`. The last three fields let the checker reproduce the
-CLI's binary64 replay. The position guarantee applies to exact integration
-of the returned phases. The diagnostic `p_end` uses binary64 trapezoidal sums.
+CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapezoidal sums.
+Exact integration of the returned phases gives `|v(T) − vf| ≤ 2e-9` and
+`|p(T) − D| ≤ 1e-9 + 1e-14 · v_max · T`.
 
-On long reversals, the scaled position allowance can permit travel in the
-opposite direction. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` the
+For `pjstate 0.5 0 0.015625 1 1e6 0.0000152587890625`, the solver takes
+64 seconds and reaches both targets exactly. A 64-second wait at rest
+would fail both bounds despite having the optimal duration.
+
+**Open limitation.** On long reversals, the position allowance can permit
+travel in the opposite direction. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` the
 CLI prints `p_end = 1`, while exact integration gives about −180.00755269654547.
-The allowance is about 4,000,000 for this input.
+The allowance is about 40,000 for this input.
 
 ## What the proof covers
 
@@ -81,9 +86,10 @@ has no axioms or exempt modules.
 All 20,046 P6c profiles passed the strict rational checks, as did 424 edge
 cases. The checker compares rational time probes with T* exactly by evaluating
 the displacement envelope at each probe. For the ulp report,
-`position_jerk_state_optimality.py` evaluates T* at 80 decimal digits
-after an exact branch decision and divides the absolute error by the binary64
-spacing at T*. The largest error of this binary was 1.725251 ulp
+`position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic
+after an exact branch decision. For both binaries the report uses the spacing
+at T* rounded to binary64. Just below a power of two, rounding up
+can double the spacing. The largest error of this binary was 1.725251 ulp
 (`pj18363_random`). Ruckig's largest, outside the four known differences in the
 spec, was 50.720733 ulp (`pj17296_random`). Among the four is a zero T* where
 Ruckig returns a loop, which makes its error in ulps about 10³²⁴.

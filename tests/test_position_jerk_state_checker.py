@@ -2,11 +2,12 @@
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from decimal import Underflow, localcontext
 from fractions import Fraction
 from io import StringIO
 from pathlib import Path
 
-from check_profiles import check, compare_position_jerk_state_time
+from check_profiles import _t_star_dec, check, compare_position_jerk_state_time
 from position_jerk_state_optimality import compare
 
 
@@ -53,17 +54,40 @@ class PositionJerkStateChecker(unittest.TestCase):
             self.assertIn("Ruckig worst of 1", output.getvalue())
             self.assertNotIn("worst outside", output.getvalue())
 
-    def test_rejects_nonoptimal_and_mistargeted_profiles(self):
-        # A shorter second ramp reaches another state, not the target in time.
-        self.verify("2 0 0 2 1 1", "1 0 0 0.5 0 1 1.875 0.75 0", "target|optimality")
+    def test_rejects_wrong_velocity(self):
+        self.verify("2 0 0 2 1 1", "1 0 0 0.5 0 1 1.875 0.75 0", "target velocity")
+
+    def test_rejects_wrong_position(self):
+        self.verify("2 0 0 2 1 1", "1 0 0 1 0 -1 -2 0 0", "target position")
+
+    def test_rejects_wrong_diagnostic(self):
+        self.verify("2 0 0 2 1 1", "1 0 0 1 0 1 3 0 0", "incorrect reported endpoint")
+
+    def test_rejects_stationary_direct_ramp(self):
+        self.verify("0.5 0 0.015625 1 1e6 0.0000152587890625",
+                    "0 0 64 0 0 0.0000152587890625 0 0 0", "target velocity")
+
+    def test_large_acceleration_limit_does_not_hide_position_error(self):
+        # Correct duration and final velocity, but the cruise leaves us short.
+        self.verify("2 0 0 2 1e6 1", "0.75 0 1 0.75 0 1 1.40625 0 0", "target position")
+
+    def test_rejects_nonoptimal_profile(self):
         # A lower peak with a cruise reaches the target but is not time-optimal.
         self.verify("2 0 0 2 1 1", "0.5 0.5 2.5 0.5 0.5 1 2 0 0", "optimality")
 
     def test_rejects_limit_violations(self):
-        # Peak acceleration 2 exceeds a_max=1 on the first ramp.
-        self.verify("2 0 0 2 1 1", "1 0 0 1 0 2 2 0 0", "acceleration|jerk")
+        # Peak acceleration 1 exceeds a_max=0.5 on the first ramp.
+        self.verify("2 0 0 2 0.5 1", "1 0 0 1 0 1 2 0 0", "acceleration over limit")
         # Peak velocity 1 exceeds v_max=0.5.
-        self.verify("2 0 0 0.5 1 1", "1 0 0 1 0 1 2 0 0", "velocity")
+        self.verify("2 0 0 0.5 1 1", "1 0 0 1 0 1 2 0 0", "velocity over limit")
+
+    def test_decimal_time_near_direct_ramp(self):
+        # The rounded displacement at zero peak increment already exceeds D.
+        with localcontext() as ctx:
+            ctx.Emin = -1000
+            ctx.traps[Underflow] = True
+            t = _t_star_dec(2**-120, -5e-324, 2**-80, 1, 2, 1)
+            self.assertEqual(float(t), 2**-39)
 
     def test_comparator_signs(self):
         args = (2, 0, 0, 2, 1, 1)  # D, v0, vf, v_max, a_max, j_max; T* = 4

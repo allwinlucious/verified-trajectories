@@ -276,19 +276,6 @@ def _t_star_dec(d, v0, vf, v, a, j):
             rise, fall = t_r((hi - lo) + x), t_r(x)
             return rise + fall, ((lo + hi + x) * rise + (2 * hi + x) * fall) / 2
 
-        def crossing(cap, value, target):
-            lo, hi = Decimal(0), cap
-            while hi - lo > hi * Decimal("1e-70"):
-                mid = (lo + hi) / 2
-                y = value(mid)
-                if y == target:
-                    return mid
-                if y < target:
-                    lo = mid
-                else:
-                    hi = mid
-            return hi
-
         lo_f, hi_f = sorted((float(v0), float(vf)))
         side = _direct_side(float(d), lo_f, hi_f, float(a), float(j))
         d, lo, hi, v, a, j = (Decimal(float(x)) for x in (d, lo_f, hi_f, v, a, j))
@@ -300,8 +287,21 @@ def _t_star_dec(d, v0, vf, v, a, j):
         t_cap, d_cap = two_ramps(cap, lo, hi)
         if d >= d_cap:
             return +(t_cap + (d - d_cap) / v)
-        x = crossing(cap, lambda x: two_ramps(x, lo, hi)[1], d)
-        return +two_ramps(x, lo, hi)[0]
+        lower, upper = Decimal(0), cap
+        direct, tol = t_r(hi - lo), Decimal("1e-70")
+        while upper - lower > upper * tol:
+            mid = (lower + upper) / 2
+            time, disp = two_ramps(mid, lo, hi)
+            if disp == d:
+                return time
+            if disp < d:
+                lower = mid
+            else:
+                # Rounding can keep lower at zero even after the times agree.
+                if lower == 0 and time - direct <= time * tol:
+                    return time
+                upper = mid
+        return two_ramps(upper, lo, hi)[0]
 
 
 def _compare_root_sum(x, y, z):
@@ -383,10 +383,8 @@ def position_jerk_state_result(case, fields):
         next_v = float_v + (float_a + next_a) * (fd * 0.5)
         float_p, float_v, float_a = float_p + (float_v + next_v) * (fd * 0.5), next_v, next_a
     require(a == 0, "final acceleration is not zero")
-    v_tol = max(END_TOL, Q("3e-15") * a_max**2 / j_max)
-    p_tol = max(END_TOL, Q("1e-12") * (abs(d) + v_max * t + a_max**2))
-    require(abs(v - vf) < v_tol, "profile misses its target velocity")
-    require(abs(p - d) < p_tol, "profile misses its target position")
+    require(abs(v - vf) <= Q("2e-9"), "profile misses its target velocity")
+    require(abs(p - d) <= Q("1e-9") + Q("1e-14") * v_max * t, "profile misses its target position")
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *case),
                   ETA_STATE, EPS_STATE)

@@ -170,8 +170,9 @@ are outside the solver contract.
 
 ## Binary64 guarantees
 
-**Safe.** `fastest` is `#[total]`. It terminates without panicking and
-returns a profile satisfying both phases for every valid input. The solver
+**Safe.** `fastest` is `#[total]` and terminates without panicking for all
+input words. Callers can invoke it without proving `Inputs`. Its postcondition
+guarantees both phases when `Inputs` holds. The solver
 uses exact comparisons on the binary64 values (decoded as dyadic rationals)
 to select every duration. There is no runtime acceptance test.
 
@@ -180,16 +181,21 @@ Phase 1 requires finite fields, nonnegative durations and total time
 `|jerk| ≤ j_max` (the jerk is `0` or `±j_max`),
 `|a| ≤ (1 + 1e-12) a_max` and `|v| ≤ (1 + 1e-12) v_max`; the peaks bound
 every phase because acceleration is linear and velocity monotone inside
-each ramp. The final acceleration is exactly `0`. The final velocity error
-satisfies `j_max · |v(T) − vf| < max(1e-8 · j_max, 3e-15 · a_max²)`, the
-second term accounting for cancellation between velocity excursions of
-order `a_max²/j_max` on reversals. The final position error satisfies
-`|p(T) − D| < max(1e-8, 1e-12 · (|D| + v_max · T + a_max²))`.
+each ramp. Exact integration of the returned phases gives
+
+- `a(T) = 0`
+- `|v(T) − vf| ≤ 2e-9`
+- `|p(T) − D| ≤ 1e-9 + 1e-14 · v_max · T`.
+
+These bounds are independent of unused acceleration capacity. For example,
+`pjstate 0.5 0 0.015625 1 1e6 0.0000152587890625` takes 64 seconds. The
+direct ramp reaches both targets exactly. Staying at rest for the same
+time violates both bounds, even with the large acceleration limit.
 
 **Position limitation.** On long reversals the scaled allowance can exceed
 the requested displacement. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`,
 the diagnostic `p_end` is `1`. Exact replay of the returned phases gives
-`p(T) ≈ −180.00755269654547`. The allowance is about 4,000,000 because
+`p(T) ≈ −180.00755269654547`. The allowance is about 40,000 because
 `T ≈ 4·10¹²`. Even a displacement in the opposite direction meets this bound.
 
 Phase 2 compares `T` with the same attained real minimum `T*` as
@@ -204,6 +210,11 @@ Neither constant can be lowered this way:
   error above `2⁻⁵³`;
 - `D = 2⁻¹⁰⁷⁴`, `v0 = vf = 0.2501`, `v_max = a_max = j_max = 1` has an error
   above `ε·T* + 3·2⁻¹⁰⁷⁴`.
+
+The ulp report divides the absolute time error by the spacing at `T*`
+rounded to binary64. For `pjstate 1.9999999999999998 0 0 2 1 1`, `T*`
+rounds up to 4, where the spacing doubles. The returned time is the
+predecessor of 4, so the report gives about 0.33333333 ulp.
 
 ## Algorithm
 

@@ -96,6 +96,7 @@ def edges(binary):
 
 
 def compare(source, profiles, oracle):
+    """Measure errors in ulps at the reference optimum rounded to binary64."""
     cases = read_cases(source, "position_jerk_state")
     with localcontext() as ctx:
         ctx.prec = 80
