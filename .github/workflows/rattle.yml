@@ -60,7 +60,8 @@ jobs:
           test "$(git -C build/rattle-src rev-parse HEAD)" = "$RATTLE_COMMIT"
 
           # Bootstrapping Rattle takes 4-6 hours and 32 GB, so use the checksum-pinned
-          # community toolchain archive built from the same upstream commit.
+          # community toolchain archive: its compiler SHA-256 equals the one from our own
+          # from-source bootstrap, so compare the hashes again on a version bump.
           archive="build/rattle-${RATTLE_TOOLCHAIN_VERSION}-linux-x86_64.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \
             "https://github.com/rattle-tools/rattle-toolchain/releases/download/v${RATTLE_TOOLCHAIN_VERSION}/rattle-${RATTLE_TOOLCHAIN_VERSION}-linux-x86_64.tar.gz"
@@ -108,6 +109,10 @@ jobs:
           ' | LC_ALL=C sort)
           expected=$(printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${targets[@]}" | LC_ALL=C sort)
           diff -u <(echo "$expected") <(echo "$found")
+
+          loose=$("${bazel[@]}" query "${deps[@]}" \
+            'attr(unproved, "\[.+\]", //...) + attr(axioms, "\[.+\]", //...) + attr(proves_on_build, 0, //...) + attr(proved, 0, //...)')
+          [ -z "$loose" ] || { echo "::error::unproved modules, axioms or proof-skipping targets in: $loose" >&2; exit 1; }
 
           options=("${deps[@]}" --local_resources=memory=5000)
           expected=$(printf '%s\n' "${targets[@]}" | LC_ALL=C sort)
