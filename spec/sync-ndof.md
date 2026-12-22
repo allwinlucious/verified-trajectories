@@ -3,8 +3,9 @@
 Any number of axes move at the same time, each with its own limits and its own
 start and target states, and all of them finish at the same time. This is the
 problem Ruckig solves for many degrees of freedom through its public API. Here
-it is specified over the reals and its core is proved in Lean. No program and
-no Ruckig comparison are built in this run (see the end).
+it is specified over the reals and its core is proved in Lean. A numerical
+reference and a Ruckig comparison are built (see the end); no program that
+constructs the synchronized motions is built.
 
 ## The problem
 
@@ -92,8 +93,10 @@ accelerations in bounds, and the settled-speed conditions
 `|v0ᵢ + a0ᵢ|a0ᵢ|/(2Jᵢ)| ≤ Vᵢ`, `|vfᵢ − afᵢ|afᵢ|/(2Jᵢ)| ≤ Vᵢ`) give each axis
 *some* feasible duration (`PositionJerkGeneral1D.fastest_isLeast`), but no
 single duration that works for all axes at once; with blocked intervals,
-whether the feasible sets meet is a genuine question about the data. This
-run does not decide it (see "What is proved and what is not").
+whether the feasible sets meet is a genuine question about the data. It is
+not decided in Lean (see "What is proved and what is not"); the reference
+below finds a common duration for every generated case, which is evidence,
+not a condition.
 
 **Why `T_sync` can exceed `maxᵢ T*ᵢ`.** Since `T_sync` is feasible for axis
 `i`, and `T*ᵢ` is the least duration feasible for that axis,
@@ -111,7 +114,9 @@ but not at `M` — then `M` is not a common duration, and the least common
 duration is the first time at or after `M` that lies in *every* feasible
 set, which is later than `M`. Taking the maximum of the individual optima
 would be correct only if every feasible set were upward closed, and from
-arbitrary states it is not.
+arbitrary states it is not. The reference below finds such cases in
+practice: 600 of the 10,000 generated cases have `T_sync > maxᵢ T*ᵢ`
+(largest excess ≈ 28.29 s), and Ruckig agrees on all of them.
 
 This case actually occurs (worked out by hand here; it is not proved in
 Lean). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1` and
@@ -167,7 +172,7 @@ only the standard axioms (`scripts/CheckAxioms.lean`):
 - `sync_isLeast_of_rest` and `tSync_eq_max_of_rest`: rest to rest,
   `T_sync = maxᵢ T*ᵢ`.
 
-Not proved, and not part of this run:
+Not proved:
 
 - **When the intersection is nonempty.** No sufficient condition on the
   per-axis data for a common duration to exist is proved here; the results
@@ -178,43 +183,82 @@ Not proved, and not part of this run:
   shown by example, not proved in Lean: the two-axis example above (an axis
   feasible at `0` and `4` but not in between, against a rest-to-rest axis
   with fastest time `≈ 3.17`) gives `T_sync = 4 > maxᵢ T*ᵢ`, worked out by
-  hand only.
-- **A closed form for `T_sync`.** There is no formula, root enumeration or
-  algorithm for the least common duration in general, and no claim that it
-  is a root of any particular per-axis equation. The one-axis closed form
-  (`tClosed`, the least envelope root) does not by itself give a common
-  closed form, precisely because of blocked intervals.
-- **Anything numerical.** No Rattle crate, no float bounds, no reference
-  implementation, and no Ruckig comparison (next section) are built here.
+  hand and now also checked by the reference and Ruckig (next section).
+- **A closed form for `T_sync`.** There is no formula for the least common
+  duration in general, and no claim that it is a root of any particular
+  per-axis equation. The one-axis closed form (`tClosed`, the least
+  envelope root) does not by itself give a common closed form, precisely
+  because of blocked intervals. The reference in the next section is a
+  numerical candidate scan, not a closed form and not a proved algorithm.
+- **A Rattle crate or float bounds.** None is built for this phase. A
+  numerical reference implementation and a Ruckig comparison are built
+  (next section).
 
-## Ruckig comparison (future, not built in this run)
+## Ruckig comparison
 
-Ruckig's public API solves exactly this problem for many degrees of freedom:
-one `Ruckig<DoFs>` with a position-control `InputParameter<DoFs>` whose
-current and target positions, velocities and accelerations and whose
-`max_velocity`, `max_acceleration` and `max_jerk` are vectors with one entry
-per axis. It time-synchronizes the axes and `Trajectory::get_duration()`
-returns the synchronized duration — a single number for the whole input, not
-the per-axis optima. (The existing harness in `oracle/ruckig/` uses only
-`Ruckig<1>`; nothing multi-axis is added in this run.)
+Ruckig's public API solves exactly this problem for many degrees of freedom.
+The harness in `oracle/ruckig/` has a `sync` kind that feeds each case to
+Ruckig **once, as one multi-DoF input** (`Ruckig<DynamicDOFs>` with a
+position-control `InputParameter<DynamicDOFs>`, one entry per axis in the
+current and target positions, velocities and accelerations and in
+`max_velocity`, `max_acceleration` and `max_jerk`) — never as `n` separate
+one-DoF calls, whose maximum duration would only reproduce `maxᵢ T*ᵢ` and
+miss synchronization. It uses Ruckig's default (time) synchronization and
+records the result value, `Trajectory::get_duration()` — a single number
+for the whole input, not the per-axis optima — and every axis's final
+position, velocity and acceleration sampled through `at_time`.
 
-When the comparison is built, it will work like the one-axis comparisons:
+The reference [`tests/sync.py`](../tests/sync.py) mirrors the Lean
+statement. Per axis it evaluates exactly the feasibility test of
+`PositionJerkGeneral1D.exists_motion_iff` (its `Allowed`): the
+velocity-endpoint lower bound (`VelocityState1D.tStar ≤ T`, checked through
+the envelope construction) and `D ∈ [L(T), U(T)]` for the attained
+displacement envelopes, with `U` built as in
+`PositionJerkContact1D.Domain.upper` (the falling line's intercept is
+chosen so the extended peak velocities from both ends agree; a physical
+peak above the speed cap is shortened to a cruise at the cap) and `L` by
+reflection. This is `SyncGeneral.Feasible i` at duration `T`. Each axis's
+`T*ᵢ` is the one-axis reference (`pjgeneral.t_star`, the Decimal envelope
+roots). `T_sync` is then the least `T ≥ maxᵢ T*ᵢ` feasible for every axis —
+the least element of `⋂ᵢ Feasibleᵢ`, i.e. `SyncGeneral.tSync` as shown to
+be a minimum by `sync_isLeast`. The scan is finite: the least such `T` is
+either `maxᵢ T*ᵢ` itself or the end of a blocked interval of some axis, and
+a blocked interval ends where an envelope meets `D`, so the reference
+verifies, in increasing order, `maxᵢ T*ᵢ` and every axis's envelope-contact
+times (`pjgeneral.upper_times`, both envelopes) at or above it, and takes
+the first time feasible for all axes. Rest to rest this reduces to
+`maxᵢ T*ᵢ`, as `tSync_eq_max_of_rest` proves; the reference's self-test
+also asserts that special case directly. The envelope test itself is evaluated in binary64
+(bisection on the falling line's intercept), so near an envelope contact
+it is a numerical test at the tested scales, not an exact decision
+procedure; the contact times and per-axis optima it is anchored to are
+the 50-digit Decimal ones of the one-axis reference.
 
-1. Generate seeded many-axis cases: a number of axes, each with its own
-   `(D, v0, a0, vf, af, V, A, J)` drawn in the ranges of the one-axis
-   `pjgeneral` cases, plus edge cases built to put one axis's fastest
-   candidate inside another axis's blocked interval.
-2. Feed each case to Ruckig **once, as one multi-DoF input** — never as `n`
-   separate one-DoF calls, whose maximum duration would only reproduce
-   `maxᵢ T*ᵢ` and miss synchronization — and record the result value and
-   `get_duration()`.
-3. Compare against an independent reference for `T_sync` implementing this
-   spec (the least element of the intersection of the per-axis feasible
-   sets), and check that at the returned duration every axis's final
-   position, velocity and acceleration match its target (sampled through
-   `at_time`, as the one-axis harness does), with the strict checker and
-   tolerances of the one-axis runs, and with any disagreement recorded here
-   as a known difference rather than silently accepted.
+CI generates 10,000 seeded cases (`random.Random(7)`): 2 to 6 axes each,
+3,000 rest-to-rest, 4,000 with arbitrary states drawn in the ranges of the
+one-axis `pjgeneral` cases (endpoint states sampled so the settled-speed
+conditions hold), 2,000 mixed rest/arbitrary with mixed limits, 994 built
+to put a rest axis's fastest time inside the worked example's blocked
+interval `(0, 4)`, and the worked example itself, its swapped and
+three-axis forms, and identical-state cases. It then runs the harness and
+`tests/sync.py check --strict`. The checker requires success, every axis's
+final position, velocity and acceleration within `10⁻⁸` of its target, and
+the duration within P6c's relative tolerance `1000 · 2⁻⁵²` of `T_sync`
+(exact zero at zero time). On the 10,000 cases: 3 known differences, 0
+unexpected differences, worst relative error `8.50222 × 10⁻¹⁶` for
+`T_sync > 0`. 600 cases have `T_sync > maxᵢ T*ᵢ` (largest excess
+≈ 28.29 s) and Ruckig agrees on all of them; the worked example gives
+`T_sync = 4 > maxᵢ T*ᵢ ≈ 3.17` in both the reference and Ruckig.
 
-That comparison, the harness extension it needs and any reference solver are
-future work; this run only fixes the statement they will be checked against.
+The one known difference is carried over from the one-axis general phase.
+An axis with `D = v0 = vf = 0`, `a0 = af = V = A = J = 1` is already at its
+target state, so its optimum is zero; Ruckig instead returns 4 s, the
+first positive duration allowed by the acceleration integral (jerk −1
+then +1 for two seconds each, with zero final position and velocity and
+final acceleration 1). The three generated cases built only from such
+identical-state axes (alone, with a rest axis at zero displacement, and
+duplicated) have `T_sync = 0` in the reference and 4 s in Ruckig, with
+every axis ending on target. The checker accepts only this exact form —
+zero synchronized optimum, Ruckig duration exactly 4, every axis an
+identical state (`D = 0`, `v0 = vf`, `a0 = af`) including the axis above,
+and all endpoints on target — and counts anything else as unexpected.

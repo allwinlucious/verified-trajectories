@@ -35,7 +35,7 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 
 ## Contents
 
-- [Progress](#progress)
+- [The plan](#the-plan) · [Progress](#progress)
 - [Results at a glance](#results-at-a-glance)
 - [How it fits together](#how-it-fits-together)
 - [One axis](#one-axis) · [Many axes](#many-axes) · [Braking](#braking) · [Blends through a corner](#blends-through-a-corner)
@@ -44,6 +44,22 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 - [From Lean to AnTT](#from-lean-to-antt)
 - [Open problems](#open-problems) · [Try it](#try-it) · [Repository layout](#repository-layout) ·
   [What you have to trust](#what-you-have-to-trust) · [About](#about)
+
+## The plan
+
+The goal is everything Ruckig does, and more, with every guarantee machine-checked. In order:
+
+1. Replace the hand-written Lean → AnTT versions with [Rattle's translator](https://github.com/anthropics/rattle), so a
+   machine, not a reader, links the two provers.
+2. Finish the one-axis binaries (any state to any state).
+3. One library with an online control loop.
+4. Many synchronized axes, then the rest of Ruckig Community.
+5. Robot demos: an industrial arm, a collaborative arm and a humanoid (MuJoCo for quick tests, Isaac Sim for the
+   demos here).
+6. Ruckig Pro's features, then blends.
+
+A feature counts as done only when it is proved; passing tests is not enough. The
+[roadmap](ROADMAP.md#the-plan-from-here-2026-12-22) has the steps and the feature-by-feature parity table.
 
 ## Progress
 
@@ -61,7 +77,12 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
-| 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries (six with P6a). CI checks the excerpts against their sources. |
+| 2026-12-22 | **Eighth verified binary: jerk-limited position control between moving states (P6c).** `rattle/position_jerk_state/` is total, carries `PositionJerkState1D.fastest_isLeast` into AnTT, and is within `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum in floats. Tightening either constant (`2⁻⁵²` to `2⁻⁵³`, or 4 to 3) makes the proof fail. It solves position control from `(p0, v0, 0)` to `(pf, vf, 0)` under velocity, acceleration and jerk limits, including moves that leave the wrong way first or overshoot and return. On 20,046 cases (and 424 edge cases) it passes the strict checker, worst 1.73 ulp; Ruckig's largest outside the four known differences is 50.72 ulp. Open limitation: on long reversals the position allowance can permit travel in the opposite direction — for `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` exact replay gives about −180.01 against an allowance of about 40,000. It is also slow: about 10 ms a case (the 20,046-case run took 209 s including container startup). |
+| 2026-12-22 | **Lean → AnTT translator trial (S1).** Rattle's translator translated one theorem, `Velocity1D.fastest_isLeast`, and both AnTT kernels checked it ([trial](docs/lean-translator.md)). The `rattle/velocity` crate cannot use it yet without a bridge proof. |
+| 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries (eight with P6a, P6b and P6c). CI checks the excerpts against their sources. |
+| 2026-12-21 | **P6's closed form is a minimum over a finite list.** `PositionJerkGeneral1D.roots_finite` and `tClosed_eq_min'`: the candidate times are finite (each branch is the image of an explicit nonzero quartic or quadratic's roots, or a single value), so the least time is the `min` of a finite set. Written by Muse Wonder; reviewed by Claude Sonnet. |
+| 2026-12-21 | **P7 meets Ruckig.** On 10,000 synchronized cases with 2–6 axes from arbitrary states, Ruckig's common duration agrees with the reference `T_sync` (`tests/sync.py`, built on the envelope test of `exists_motion_iff`): 0 unexpected differences, worst relative error 8.5·10⁻¹⁶. In 600 cases, blocked intervals push `T_sync` past the slowest axis's own optimum, by up to 28 s, and Ruckig agrees there too. The three known differences carry over P6's identical-state case. Written by Muse Wonder; reviewed by Claude Sonnet. |
+| 2026-12-21 | **Seventh verified binary: position control from any state (P6b).** `rattle/position_state/` is total, carries `PositionState1D.fastest_isLeast` into AnTT, and is within `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` of the optimum in floats. Tightening either constant fails the build. P6b is P6a one derivative down: position, velocity and acceleration take the places of velocity, acceleration and jerk. The proof carries over by that substitution, which the reviewer checked term by term. On 20,352 cases and 26,940 extra extreme ones it passes the strict checker, worst 1.56 ulp; Ruckig 133 ulp. `with_duration` comes later: a feasible longer duration can need two ramps of the same sign, which this profile format cannot express. Written by Muse Wonder; reviewed by Claude Opus. |
 | 2026-12-21 | **P7 begins: many axes, synchronized, from arbitrary states.** [`spec/sync-ndof.md`](spec/sync-ndof.md) and `SyncGeneral`: each axis's set of feasible durations is closed. When the axes share any duration, the earliest common one `T_sync` exists, and every axis has a motion of exactly that length. It is at least the slowest axis's own optimum, and can be strictly later because of blocked intervals; the spec gives a worked example with `T_sync = 4 > 3.17`. Rest to rest, it equals the slowest axis's optimum. Written by Meta's Muse Wonder; reviewed by Claude Opus, which found no errors in the proofs. |
 | 2026-12-21 | **Sixth verified binary: velocity control from any state (P6a).** `rattle/velocity_state/` is written from the spec, total for every valid input, and carries `VelocityState1D.fastest_isLeast` into AnTT. The duration it returns is the least over every real motion from `(v0, a0)` to `(vf, af)` within the acceleration and jerk limits, and within `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` of it in floats. Tightening either constant makes the build fail. On 20,310 cases it passes the strict checker, worst 1.54 ulp; Ruckig is off by 8·10¹⁵ ulp on one case (0 where about 10⁻¹⁶ s is needed). Built by Codex, finished by Meta's Muse Wonder; two Claude Opus reviews, which made it total and tightened its bound. |
 | 2026-12-21 | **P6's math is complete: the closed form is proved.** `PositionJerkGeneral1D.closed_isLeast` and `tStar_eq_tClosed` prove that the least time from any `(p0, v0, a0)` to any `(pf, vf, af)` is `tClosed`, the least of the polynomial envelope contacts. The candidates come from five branches (no hold, one hold, two holds, cruise, reflection), and each is an explicit quartic, quadratic or cruise formula on an explicit interval (`PositionJerkContact1D`, `PositionJerkRoots1D`). It reduces to P6c at zero acceleration. 114 theorems, only the standard axioms. Ruckig still agrees on all 20,019 cases. |
@@ -293,7 +314,9 @@ what a blend is for.
 [`rattle/position_jerk/`](rattle/position_jerk/) the jerk-limited 7-phase profile ([notes](rattle/position_jerk/NOTES.md)),
 [`rattle/scurve/`](rattle/scurve/) the jerk-limited S-curve ([notes](rattle/scurve/NOTES.md)),
 [`rattle/brake/`](rattle/brake/) the guaranteed stop ([notes](rattle/brake/NOTES.md)),
-[`rattle/velocity_state/`](rattle/velocity_state/) velocity control from any state ([notes](rattle/velocity_state/NOTES.md)), and more
+[`rattle/velocity_state/`](rattle/velocity_state/) velocity control from any state ([notes](rattle/velocity_state/NOTES.md)),
+[`rattle/position_state/`](rattle/position_state/) position control from any state ([notes](rattle/position_state/NOTES.md)),
+[`rattle/position_jerk_state/`](rattle/position_jerk_state/) jerk-limited position control between moving states ([notes](rattle/position_jerk_state/NOTES.md)), and more
 packages follow, one per phase. A Codex agent wrote them in a clean room: it saw
 the spec and Rattle's documentation, never Ruckig or another trajectory library
 ([`docs/clean-room.md`](docs/clean-room.md)). Each function's contract is the spec's Phase 1 guarantees, over IEEE 754
@@ -365,6 +388,8 @@ error in the returned duration, where `T*` is the minimum over real motions.
 | [position_jerk](docs/lean-to-antt.md#position_jerk) | `PositionJerk1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` |
 | [brake](docs/lean-to-antt.md#brake) | `Brake.optimal_stop`, `Brake.exists_stop` | `Motion.IsLeast`, `Optimal` | `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` |
 | [velocity_state](docs/lean-to-antt.md#velocity_state) | `VelocityState1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` |
+| [position_state](docs/lean-to-antt.md#position_state) | `PositionState1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴` |
+| [position_jerk_state](docs/lean-to-antt.md#position_jerk_state) | `PositionJerkState1D.fastest_isLeast` | `Motion.IsLeast`, `Optimal` | `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` |
 
 ## Open problems
 
@@ -372,7 +397,6 @@ error in the returned duration, where `T*` is the minimum over real motions.
   172° at most; closer to 180° the proof has to use positions too.
 - **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
 - **Tight zones:** find the exact optimum between the proved bounds.
-- **Arbitrary states, finite candidates:** the least time is proved to be the least polynomial contact; proving the candidate set finite (at most 16 per direction) would make it a min over an explicit list.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
@@ -446,8 +470,9 @@ On a remote host, [`jobs/prove_job.sh`](jobs/prove_job.sh) proves and builds [`r
 - **Rattle's trusted base** for the code: its unverified front end, its MIR semantics and its model of x86 and Linux.
   Rattle is a research preview with known holes; see its
   [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
-- For all six verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile,
-  the guaranteed stop and velocity control from any state) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
+- For all eight verified binaries (velocity control, position control, the S-curve, the jerk-limited 7-phase profile,
+  the guaranteed stop, velocity and position control from any state, and jerk-limited position control between
+  moving states) the Lean theorems are carried into Rattle's logic (AnTT), so the binaries themselves prove
   they are time-optimal. What links the two provers is by reading: AnTT uses bounded increments or antiderivatives,
   depending on the crate, and each spec argues that the two models agree.
 

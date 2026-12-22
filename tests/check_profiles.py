@@ -18,9 +18,9 @@ EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 KINDS = {"position": "position", "scurve": "jerk",
          "position_jerk": "position", "brake": "brake", "velocity_state": "vstate",
-         "position_jerk_state": "pjstate"}
+         "position_jerk_state": "pjstate", "position_state": "pstate"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6,
-          "position_jerk_state": 9}
+          "position_jerk_state": 9, "position_state": 6}
 EPS_STATE = Q(1, 2**52)
 ETA_STATE = Q(4, 2**1074)
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -69,6 +69,13 @@ def read_cases(path, program):
                 require(max(abs(v0), abs(vf)) <= 2000, "input velocity out of range")
                 require(max(abs(a0), abs(af)) <= limit, "input acceleration out of range")
                 require(all(L_LO <= x <= L_HI for x in (limit, jerk)), "input limit out of range")
+                cases[case_id] = values
+                continue
+            if program == "position_state":
+                disp, v0, vf, v_max, a_max = values
+                require(abs(disp) <= 10000, "input displacement out of range")
+                require(max(abs(v0), abs(vf)) <= v_max, "input velocity out of range")
+                require(all(L_LO <= x <= L_HI for x in (v_max, a_max)), "input limit out of range")
                 cases[case_id] = values
                 continue
             x, y, a, j, last = values
@@ -403,6 +410,30 @@ def velocity_state_result(case, fields):
     check_optimal(t, lambda probe: compare_velocity_state_time(probe, *case), 3*ETA, Q(1, 2**52))
 
 
+def compare_position_state_time(t, disp, v0, vf, v_max, a_max):
+    side = cmp(2*a_max*disp, (v0 + vf)*abs(vf - v0))
+    if not side:
+        return cmp(a_max*t, abs(vf - v0))
+    q = side*a_max*disp + (v0*v0 + vf*vf)/2
+    twice_peak = a_max*t + side*(v0 + vf)
+    if q > v_max*v_max:
+        return cmp(v_max*twice_peak, q + v_max*v_max)
+    return cmp(twice_peak**2, 4*q) if twice_peak >= 0 else -1
+
+
+def position_state_result(case, fields):
+    disp, v0, vf, v_max, a_max = case
+    d1, d2, d3, k, *_ = fields
+    phases = ((d1, k), (d2, 0.), (d3, -k))
+    t, pos, vel, reported = replay(0, v0, v_max, a_max, phases)
+    require(t <= T_HI, "duration over limit")
+    require(disp != 0 or v0 != vf or t == 0, "invalid stationary profile")
+    disp_tol = max(END_TOL, Q("3e-15")*v_max**2/a_max)
+    require(abs(pos-disp) < disp_tol and abs(vel-vf) < END_TOL, "profile misses its target")
+    require(fields[4:] == reported, "incorrect reported endpoint")
+    check_optimal(t, lambda probe: compare_position_state_time(probe, *case), 3*ETA, Q(1, 2**52))
+
+
 def check(program, cases_path, results_path):
     cases = read_cases(cases_path, program)
     seen = set()
@@ -425,6 +456,8 @@ def check(program, cases_path, results_path):
                     position_jerk_state_result(cases[case_id], fields)
                 elif program == "velocity_state":
                     velocity_state_result(cases[case_id], fields)
+                elif program == "position_state":
+                    position_state_result(cases[case_id], fields)
                 else:
                     brake_result(cases[case_id], fields)
         except (ValueError, OverflowError) as error:

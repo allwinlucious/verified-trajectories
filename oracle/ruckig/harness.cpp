@@ -9,11 +9,13 @@
 //                              id jerk v0 vf a_max j_max 0         (velocity control, jerk-limited)
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
+//                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
+//                              id result duration (p_end v_end a_end) per axis (sync)
 //
 // With `--time-solver REPS`, reads all cases into memory first, then times only `otg.calculate`
 // repeated REPS times per case with steady_clock and prints:
@@ -166,6 +168,43 @@ int main(int argc, char** argv) {
         std::istringstream in(line);
         std::string id, kind;
         if (!(in >> id >> kind)) continue;
+
+        if (kind == "sync") {
+            size_t dofs;
+            if (!(in >> dofs) || dofs == 0) continue;
+            std::vector<double> d(dofs), v0(dofs), a0(dofs), vf(dofs), af(dofs),
+                v_max(dofs), a_max(dofs), j_max(dofs);
+            bool ok = true;
+            for (size_t i = 0; i < dofs; ++i) {
+                ok = ok && (in >> d[i] >> v0[i] >> a0[i] >> vf[i] >> af[i]
+                               >> v_max[i] >> a_max[i] >> j_max[i]);
+            }
+            if (!ok) continue;
+            ruckig::Ruckig<ruckig::DynamicDOFs> otg(dofs);
+            ruckig::InputParameter<ruckig::DynamicDOFs> input(dofs);
+            ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(dofs);
+            input.control_interface = ruckig::ControlInterface::Position;
+            input.current_position.assign(dofs, 0.0);
+            input.current_velocity = v0;
+            input.current_acceleration = a0;
+            input.target_position = d;
+            input.target_velocity = vf;
+            input.target_acceleration = af;
+            input.max_velocity = v_max;
+            input.max_acceleration = a_max;
+            input.max_jerk = j_max;
+            // Default (time) synchronization, as a user gets it.
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            const double duration = (result >= 0) ? trajectory.get_duration() : 0.0;
+            std::vector<double> p_end(dofs), v_end(dofs), a_end(dofs);
+            if (result >= 0) trajectory.at_time(duration, p_end, v_end, a_end);
+            std::printf("%s %d %.17g", id.c_str(), result, duration);
+            for (size_t i = 0; i < dofs; ++i) {
+                std::printf(" %.17g %.17g %.17g", p_end[i], v_end[i], a_end[i]);
+            }
+            std::printf("\n");
+            continue;
+        }
 
         ruckig::Ruckig<1> otg;
         ruckig::InputParameter<1> input;

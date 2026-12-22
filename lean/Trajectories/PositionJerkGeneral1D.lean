@@ -471,6 +471,23 @@ def roots (D v0 a0 vf af V A J : ℝ) : Set ℝ :=
 noncomputable def tClosed (D v0 a0 vf af V A J : ℝ) :=
   sInf (roots D v0 a0 vf af V A J)
 
+/-- The candidate set of the closed form is finite in both directions, so
+`tClosed` is the minimum of a finite explicit set, not merely an infimum. -/
+theorem roots_finite (ha : 0 < A) (hj : 0 < J) :
+    (roots D v0 a0 vf af V A J).Finite := by
+  have h1 : Set.Finite {t | Root (D / J) (v0 / J) (a0 / J) (vf / J) (af / J)
+      (V / J) (A / J) t} := root_finite (div_pos ha hj)
+  have h2 : Set.Finite {t | Root (-(D / J)) (-(v0 / J)) (-(a0 / J)) (-(vf / J))
+      (-(af / J)) (V / J) (A / J) t} := root_finite (div_pos ha hj)
+  have hunion : roots D v0 a0 vf af V A J =
+      {t | Root (D / J) (v0 / J) (a0 / J) (vf / J) (af / J) (V / J) (A / J) t} ∪
+      {t | Root (-(D / J)) (-(v0 / J)) (-(a0 / J)) (-(vf / J)) (-(af / J))
+        (V / J) (A / J) t} := by
+    ext t
+    simp only [roots, Set.mem_ofPred_eq, Set.mem_union]
+  rw [hunion]
+  exact h1.union h2
+
 section
 variable (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
     (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
@@ -514,6 +531,32 @@ theorem closed_isLeast :
     IsLeast {T | ∃ a, Motion D v0 a0 vf af V A J T a} (tClosed D v0 a0 vf af V A J) := by
   rw [← tStar_eq_tClosed hv ha hj h0 ha0 hf haf hs he]
   exact fastest_isLeast hv ha hj h0 ha0 hf haf hs he
+
+theorem tClosed_mem_roots :
+    tClosed D v0 a0 vf af V A J ∈ roots D v0 a0 vf af V A J := by
+  rw [← tStar_eq_tClosed hv ha hj h0 ha0 hf haf hs he]
+  exact (tStar_least_root hv ha hj h0 ha0 hf haf hs he).1
+
+theorem roots_nonempty : (roots D v0 a0 vf af V A J).Nonempty :=
+  ⟨tClosed D v0 a0 vf af V A J,
+    tClosed_mem_roots hv ha hj h0 ha0 hf haf hs he⟩
+
+/-- `tClosed` is the minimum of the finite candidate set. -/
+theorem tClosed_eq_min' :
+    tClosed D v0 a0 vf af V A J =
+      (roots_finite ha hj).toFinset.min'
+        ⟨tClosed D v0 a0 vf af V A J, by
+          rw [Set.Finite.mem_toFinset]
+          exact tClosed_mem_roots hv ha hj h0 ha0 hf haf hs he⟩ := by
+  apply le_antisymm
+  · apply Finset.le_min'
+    intro y hy
+    rw [Set.Finite.mem_toFinset] at hy
+    rw [← tStar_eq_tClosed hv ha hj h0 ha0 hf haf hs he]
+    exact (tStar_least_root hv ha hj h0 ha0 hf haf hs he).2 hy
+  · apply Finset.min'_le
+    rw [Set.Finite.mem_toFinset]
+    exact tClosed_mem_roots hv ha hj h0 ha0 hf haf hs he
 
 end
 
