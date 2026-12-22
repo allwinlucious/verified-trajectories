@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
+PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*", "examples", "examples/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
 LINK = re.compile(r"""\]\(([^()\s]+)\)|(?:src|srcset|href)="([^"]+)\"""")
 
 

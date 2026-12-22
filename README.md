@@ -10,6 +10,8 @@
 [![verified binaries: 8](https://img.shields.io/badge/verified%20binaries-8-f47230)](rattle/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-666666)](LICENSE)
 
+
+<a href="examples/README.md"><img src="examples/media/rail.gif" width="900" alt="A camera carriage on a linear rail, moved by the verified one-joint binaries. Beside it: the camera's path in 3D, and position, velocity, acceleration and jerk within their limits"></a>
 </div>
 
 A motion planner decides how a robot joint speeds up and slows down. If it is wrong, the robot jerks, breaks a limit
