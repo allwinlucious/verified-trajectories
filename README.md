@@ -65,7 +65,9 @@ optimum. [From Lean to AnTT](#from-lean-to-antt) follows that guarantee down to 
 **Not done yet:**
 
 - **No library.** The binaries are test programs that read text, one per problem. You can't yet call them from a
-  robot controller; the [control-loop library](spec/library-and-online-loop.md) is only a spec.
+  robot controller; the [control-loop library](spec/library-and-online-loop.md) is only a spec. It is released only
+  after the general any-state solver is proved. An importable C++/Python library without a verdict will then ship
+  too, labelled as such, beside the verified control program.
 - **No binary for the general move**, from any state to any state under a jerk limit. Its math is
   [proved](lean/Trajectories/PositionJerkGeneral1D.lean).
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md), and no
@@ -89,8 +91,8 @@ The bounds are tiny: at most 8 parts in 2⁵², about 2 femtoseconds on a one-se
 the worst case nearly reaches the bound, so the proofs promise little more error than really occurs.
 
 A proof can't tell you that the *spec* is wrong. So [Ruckig](https://github.com/pantor/ruckig), an established
-open-source trajectory generator, runs against the same specs in CI as an independent check. Within its
-documented range the two agree, apart from known differences, listed in the specs, the
+open-source trajectory generator, runs against the same specs in CI as an independent check. Within the old test
+range the two agree, apart from known differences, listed in the specs, the
 [comparison](docs/ruckig-comparison.md) and the [progress log](docs/progress.md). There is also a
 [speed benchmark](docs/benchmark.md) of the first five binaries; two of them have changed since.
 
@@ -196,13 +198,20 @@ to trust:
 
 And know the limits of what is proved:
 
-- The contracts hold for the input ranges in each spec, and cover the solver functions. The text input and output
-  around them is not verified, and neither is speed.
-- Rounding is allowed for: velocity and acceleration may exceed a limit by up to one part in 10¹², and the target is
-  normally reached to within 10⁻⁸.
-- The three `_state` binaries may miss the target by more on extreme inputs. For example, on a reversal lasting
-  4·10¹² s, `position_jerk_state` ends
-  [about 181 m from its target](spec/position-jerk-state-1dof.md#binary64-guarantees), and its contract allows it.
+- The accepted input range in the specs is our own: positive kinematic limits in `[1e-6, 1e9)`, trajectory duration at
+  most `7e3 s`, anything else an error. Accuracy bounds in the specs are relative to the values, ulp-floored, and as
+  tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. **The current binaries still have the old range
+  and old bounds** (limits up to `1e6`, durations up to `1e13`, fixed decimal tolerances); the specs and the binaries
+  must be brought together by the work in [input-range-work.md](docs/input-range-work.md) and the proof changes.
+- The contracts hold for the input ranges each binary implements, and cover the solver functions. The text input and
+  output around them is not verified, and neither is speed.
+- In the current binaries' old contracts, rounding is allowed for: velocity and acceleration may exceed a limit by up
+  to one part in 10¹², and the target is normally reached to within 10⁻⁸. The updated specs replace those loose or
+  impossible decimals with relative/ulp-floored bounds.
+- The three `_state` binaries currently still carry the old fixed allowances on extreme inputs. For example, on a
+  reversal lasting 4·10¹² s, `position_jerk_state` ends
+  [about 181 m from its target](spec/position-jerk-state-1dof.md#binary64-guarantees), and its old contract allows it;
+  the updated spec rejects that duration above `7e3 s` and uses relative bounds instead.
 - `position_jerk_state` is slow: about 10 ms per call, too slow for a fast control loop.
 
 ## How the agents worked

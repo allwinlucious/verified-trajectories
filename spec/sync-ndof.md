@@ -16,10 +16,13 @@ most `7e3 s`. Non-finite values, limits outside the range, endpoint states outsi
 inputs for which the common feasible set is empty are `ErrorInvalidInput`; a valid group whose least
 common duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range status.** No program or binary constructs synchronized motions yet, so nothing accepts this
-range. The numerical reference and its generated cases still use the old narrower scales (for
-example limits up to `1e6` from the one-axis general reference); extending them is part of the work
-in `docs/input-range-work.md`.
+**Range and accuracy status.** Accuracy bounds inherit the relative/ulp-floored rule of the one-axis
+specs: fixed absolute decimals that binary64 cannot hold at `1e9` are replaced by bounds relative to
+the values and duration, as classified in `docs/wide-limit-bounds.md`. No program or binary
+constructs synchronized motions yet, so nothing accepts this range; the current one-axis binaries
+still have the old range and old bounds. The numerical reference and its generated cases still use
+the old narrower scales (for example limits up to `1e6` from the one-axis general reference);
+extending them is part of the work in `docs/input-range-work.md`.
 
 ## The problem
 

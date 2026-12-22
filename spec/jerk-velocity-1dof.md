@@ -18,7 +18,7 @@ The acceleration is `min(a_max, j_max · t, j_max · (T* − t))` (with the sign
 
 1. **Within limits:** `|a| ≤ a_max` and `|jerk| ≤ j_max` throughout.
 2. **Cruise to cruise:** the acceleration is 0 at the start and the end.
-3. **Reaches the target:** the velocity changes by exactly `vf − v0` over the reals, within `1e-8` in `f64`.
+3. **Reaches the target:** the velocity changes by exactly `vf − v0` over the reals, and in `f64` by less than `EndTol(Δv) = 2⁻⁵⁰·Δv + 2⁻⁹⁰⁰` (relative to the change, with an underflow term).
 4. **Time-optimal:** no motion within the limits does it in less than `T*`.
 5. **Every longer duration is possible:** for every `T ≥ T*` a motion within the limits takes exactly `T`.
 
@@ -66,11 +66,14 @@ with the duration error.
 requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
 `[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
 
-**Range and tolerance status.** The `scurve` binary does not yet accept this range: it still checks
+**Range and bound status.** The `scurve` binary still has the old range and the old bounds: it checks
 `|v0|, |vf| ≤ 2e3`, `a_max, j_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
-it, and has no error for a duration above `7e3`. Its tolerances were chosen for the old range; near
-`1e9` some become too loose or too tight (see `docs/input-range-work.md`), and they are not yet
-re-derived here.
+it, has no error for a duration above `7e3`, and uses the old fixed `end_tol = 1e-8`, `peak_tol = 1e-12`,
+feasibility margin `1 + 1e-12`, and capacity padding `1.0000000000005`. The new accuracy bounds below
+are relative to the values (with `u = 2⁻⁵³`, the peak/feasibility allowance is `8u = 2⁻⁵⁰`, and the endpoint
+bound is relative with an underflow term); they follow
+`docs/wide-limit-bounds.md` and require the padding change there and new proof constants. The current
+binary does not yet accept either the range or the new bounds.
 
 ## What the functions guarantee
 
@@ -78,19 +81,20 @@ The safety proof, proved first. Comparisons of polynomials and tolerances below 
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
-2. **Within limits:** `|k| ≤ j_max` exactly and `|k| r ≤ (1 + 1e-12) a_max`. Rounding a
-   ramp time at full jerk can make this peak product exceed the limit. The relative
-   allowance applies only to acceleration, and the peak bounds the entire profile.
+2. **Within limits:** `|k| ≤ j_max` exactly and `|k| r ≤ (1 + 8·2⁻⁵³) a_max` (the bound
+   `2⁻⁵⁰`). Rounding a ramp time at full jerk can make this peak product exceed the limit.
+   The relative allowance applies only to acceleration, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `v0 = vf`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|v0 + k r (t - r) - vf| < 1e-8`, and both endpoint
-   accelerations are zero exactly. For nonzero velocity change, `k` has the sign of
-   `vf - v0`, and velocity is monotone in that direction.
+4. **Reaches the target:** `|v0 + k r (t - r) - vf| < EndTol(Δv)`, where
+   `EndTol(Δv) = 2⁻⁵⁰·Δv + 2⁻⁹⁰⁰`, and both endpoint accelerations are zero exactly. For
+   nonzero velocity change, `k` has the sign of `vf - v0`, and velocity is monotone in that direction.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, a_max/j_max)` and
    `C = j_max R (t_f - R)`. It returns `Some` whenever the exact `Δv ≤ C`, and
-   `None` whenever `Δv > (1 + 1e-12) C`. Either result is allowed in between, and every
+   `None` whenever `Δv > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every
    `Some` satisfies items 1–4. This margin permits rounding in the capacity and velocity
-   change at the feasibility boundary.
+   change at the feasibility boundary; the old `1e-12` allowances are replaced per
+   `docs/wide-limit-bounds.md`.
 
 The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contract
 [`specs.Optimal`](../rattle/scurve/specs/Lib.antt) uses the same real minimum for both guarantees.
@@ -151,7 +155,7 @@ The tests compare `T*` with Ruckig's duration through its public API: velocity i
 and target acceleration 0, `max_jerk = j_max`. This is Ruckig's third-order velocity solver.
 
 Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak acceleration exceeds `a_max` by about
-`1e-13`, within the `1e-12` tolerance.
+`1e-13`, within the old `1e-12` allowance (but above the new `8·2⁻⁵³` allowance).
 
 The Ruckig harness parses the same case lines and reports its fastest result.
 `tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows, recomputes

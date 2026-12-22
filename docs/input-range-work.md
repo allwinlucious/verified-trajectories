@@ -1,6 +1,6 @@
 # Accepted input range: what changes in code and proofs
 
-The new accepted input range for every solver is:
+The accepted input range for every solver is our own specification:
 
 - every positive velocity, acceleration and jerk limit, and the magnitude of every negative
   directional limit, is in `[L_LO, 1e9)` with `L_LO = 1e-6` retained;
@@ -11,6 +11,14 @@ The new accepted input range for every solver is:
   no separate old cap (`1e6`, `2000`, `2e3`, `1e4`, `1e9` positions). A successful position move has
   `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`, and a successful velocity move has
   `|Δv| ≤ a_max T* < 7e12`; larger requests naturally fall under the duration error.
+
+**Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
+ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
+absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
+bounds, while the current binaries still enforce the old range and old bounds. The tables and
+per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
+where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
+formulas from `docs/wide-limit-bounds.md`.
 
 The lower bounds are kept because the existing proofs need them:
 

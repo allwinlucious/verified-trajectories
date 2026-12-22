@@ -154,12 +154,19 @@ The direct-ramp decision uses the exact values of both velocities.
 `|a0| > a_max` or `|af| > a_max` are `ErrorInvalidInput`. An input whose least
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range and tolerance status.** The `velocity_state` binary does not yet accept
-this range: `main` asserts the old `|v0|, |vf| ≤ 2000` and
-`a_max, j_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead of
-returning an error), and it has no duration error. Its tolerances were chosen
-for the old range; near limits of `1e9` some become too loose or too tight (see
-`docs/input-range-work.md`), so they are not yet re-derived here.
+**Range and bound status.** The `velocity_state` binary still has the old
+range and the old bounds: `main` asserts `|v0|, |vf| ≤ 2000` and
+`a_max, j_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of returning
+an error), has no duration error, and its contract uses the old `1 + 1e-12`
+acceleration allowance, fixed `1e-8` final acceleration allowance, and
+`max(1e-8, 3e-15 a_max²/j_max)` velocity allowance. The new accuracy bounds
+below are relative/ulp-floored (write `u = 2⁻⁵³`): acceleration at most
+`a_max` exactly (the `5·2⁻⁵³` bracket scale is the fallback proof constant),
+final acceleration error at most `2⁻⁵¹·a_max = 4u·a_max`, and final velocity
+error at most `4·2⁻⁵²·a_max·T = 8u·a_max·T` plus an underflow term, with `T`
+the returned total duration. They follow `docs/wide-limit-bounds.md` and need
+the marked proof changes; the current binary does not yet accept either the
+range or the new bounds.
 
 `fastest(v0, a0, vf, af, a_max, j_max)` returns three durations and a signed
 jerk `k`. Apply jerks `k, 0, -k` for `d1, d2, d3` respectively. A zero duration
@@ -185,19 +192,19 @@ acceptance test. Parsing and printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
 `T = d1 + d2 + d3 ≤ 7e3`, and zero time for identical states. At every instant
-`|jerk| ≤ j_max` and `|a| ≤ (1 + 1e-12) a_max`. The latter follows from
-checking each endpoint of each linear phase. The final acceleration error
-is below `1e-8`. The final velocity error is below
-`max(1e-8, 3e-15 a_max² / j_max)`. The second term accounts for cancellation
-between velocity excursions of order `a_max² / j_max` on reversals at large
-acceleration and small jerk. The allowance exceeds `1e-8` when
-`a_max² / j_max > 10⁷ / 3`. At the new range corner `a_max = 1e9`,
-`j_max = 1e-6` it is approximately `3,000,000,000 m/s`, so the guarantee
-there permits a very large miss; the absolute floor `1e-8` is also below one
-binary64 ulp at velocity `1e9` (`1.19e-7`). Both are among the error bounds
-that `docs/input-range-work.md` flags for re-derivation. An input whose least
-duration exceeds `7e3 s` is rejected with `ErrorTrajectoryDuration` instead
-of returning a profile.
+`|jerk| ≤ j_max` and `|a| ≤ a_max` exactly; the latter follows from checking
+each endpoint of each linear phase and the exact bracket inequalities (the
+old `1 + 1e-12` allowance was proof slack). The final acceleration error is at
+most `2⁻⁵¹·a_max` (`4u·a_max` with `u = 2⁻⁵³`). The final velocity error is at
+most `4·2⁻⁵²·a_max·T + 4·2⁻¹⁰⁷⁴` (`8u·a_max·T`), with `T` the returned total
+duration. The duration term replaces the old `max(1e-8, 3e-15 a_max²/j_max)`
+formula: long holds and ramps at large scales accumulate binary64 grid
+quantization of order `a_max·T`, which that old formula missed by up to
+thousands of times in the wide-limit sample; at `a_max = 1e9, T = 7e3` the new
+allowance is about `0.00622 m/s`.
+An input whose least duration exceeds `7e3 s` is rejected with
+`ErrorTrajectoryDuration` instead of returning a profile. The current binary
+still uses the old bounds above (`docs/wide-limit-bounds.md`).
 
 The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is

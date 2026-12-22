@@ -20,14 +20,23 @@ another trajectory library. Which agent built and which reviewed each crate is i
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts.
 
+The current binaries still enforce the old range (limits up to `1e6`, durations up to `1e13`, fixed decimal
+tolerances). The updated specs accept positive limits in `[1e-6, 1e9)`, durations at most `7e3 s`, reject anything
+else with an error, and use relative/ulp-floored accuracy bounds as classified in
+[wide-limit-bounds.md](wide-limit-bounds.md); the binaries must be reproved and recoded to match.
+
 ## One contract in words: velocity control
 
-Each function's contract is its spec's guarantees, over IEEE 754 binary64 and exact rationals:
+The current binary's contract is the old spec's guarantee; the updated spec in
+[`spec/velocity-1dof.md`](../spec/velocity-1dof.md) widens the range and tightens the bounds as noted below. Over
+IEEE 754 binary64 and exact rationals:
 
-- `fastest`: finite results; `a_min ≤ a ≤ a_max` exactly; `0 ≤ t ≤ 1e13`; `|v0 + a·t − vf| < 1e-8` as computed in
-  `f64`; and it moves the right way.
-- `with_duration`: `t = t_f` exactly; the limits hold up to a relative `1e-12`; the target is reached; and it returns a
-  profile whenever the exact quotient `(vf − v0)/t_f` is within the limits.
+- Current binary `fastest`: finite results; `a_min ≤ a ≤ a_max` exactly; `0 ≤ t ≤ 1e13`;
+  `|v0 + a·t − vf| < 1e-8` as computed in `f64`; and it moves the right way. Updated spec: `0 ≤ t ≤ 7e3` or
+  `ErrorTrajectoryDuration`, and `|v0 + a·t − vf| < max(1e-8, 4·2⁻⁵³·max(|v0|, |vf|))`.
+- Current binary `with_duration`: `t = t_f` exactly; the limits hold up to a relative `1e-12`; the target is reached;
+  and it returns a profile whenever the exact quotient `(vf − v0)/t_f` is within the limits. Updated spec:
+  `t_f ∈ [1e-9, 7e3]`, relative allowance `A_TOL = 2⁻⁵⁰`, and the same relative/ulp endpoint bound.
 
 The proofs ([`rattle/velocity/proofs/`](../rattle/velocity/proofs/)) bound every rounding, underflow included.
 `bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem carried into

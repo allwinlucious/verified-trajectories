@@ -26,7 +26,7 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 
 1. **Within limits:** velocity, acceleration and jerk stay within their limits.
 2. **Rest to rest:** velocity and acceleration are 0 at both ends.
-3. **Covers `D`:** within `1e-8` in `f64`.
+3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)` in `f64` (relative to `D`, with a `1e-8` floor for small moves).
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
 ## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP: 7-phase jerk-limited)
@@ -84,10 +84,13 @@ its duration.
 **Errors.** Non-finite values, `D < 0`, or a limit outside `[L_LO, 1e9)` are `ErrorInvalidInput`.
 A valid input whose least trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range and tolerance status.** The `position_jerk` binary does not yet accept this range: it still
-checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, and has no duration error. Its
-tolerances were chosen for the old range; near `1e9` some become too loose or too tight (see
-`docs/input-range-work.md`), so they are not yet re-derived here.
+**Range and bound status.** The `position_jerk` binary still has the old range and the old bounds: it
+checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, has no duration error, uses fixed
+distance tolerance `1e-8`, and allows `(1 + 1e-12)` for both peak limits with the old nearby-limit
+proof constant. The new accuracy bounds below are relative to the values, ulp-floored: the peak
+targets `1 + 5·2⁻⁵³` and the distance target `max(1e-8, 8·2⁻⁵³·D)` follow
+`docs/wide-limit-bounds.md` (after tightening the `Candidate`/`Roots` estimates); the current binary
+does not yet accept either the range or the new bounds.
 
 ## What `fastest` guarantees
 
@@ -95,12 +98,12 @@ The safety proof, proved first. Comparisons of polynomials and tolerances below 
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
-2. **Within limits:** `0 ≤ k ≤ j_max` exactly, `A ≤ (1 + 1e-12) a_max` and
-   `0 ≤ W ≤ (1 + 1e-12) v_max`. Rounding ramp and hold times can push the
+2. **Within limits:** `0 ≤ k ≤ j_max` exactly, `A ≤ (1 + 5·2⁻⁵³) a_max` and
+   `0 ≤ W ≤ (1 + 5·2⁻⁵³) v_max`. Rounding ramp and hold times can push the
    corresponding peak products above the limits. The peaks bound every phase, with
    velocity nonnegative throughout.
 3. **Sensible duration:** `r, h, c ≥ 0` and `T ≤ T_HI`. For `D = 0` all four fields are zero.
-4. **Reaches the target:** `|W(R + c) - D| < 1e-8`, with exact zero initial and final
+4. **Reaches the target:** `|W(R + c) - D| < max(1e-8, 8·2⁻⁵³·D)`, with exact zero initial and final
    velocity and acceleration.
 
 The optimality proof, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and

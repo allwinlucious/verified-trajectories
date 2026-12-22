@@ -6,9 +6,11 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 [many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
 
-**Status:** nothing here is built or proved yet; no binary accepts the new input range below.
-*Proof obligations* lists what must be proved, *Open questions* what is not decided. Statements about
-the existing solvers refer to their own specs.
+**Status:** nothing here is built or proved yet; no binary accepts the new input range below. The
+existing one-axis binaries still have the old range and old bounds. The library is released only after
+the general any-state solver ([position-jerk-general-1dof.md](position-jerk-general-1dof.md)) is
+proved. *Proof obligations* lists what must be proved, *Open questions* what is not decided.
+Statements about the existing solvers refer to their own specs.
 
 ## The input
 
@@ -72,7 +74,8 @@ about its distance to the returned floating-point samples.
   `a = af` (`0` when `j_max = +∞`), `v = vf + af s`, and `p = pf + vf s + af s²/2` in position control, or
   `p = p_end + vf s + af s²/2` in velocity control, where `p_end` is the exact position of the motion at `T`. So a
   finished trajectory holds its exact target and nothing drifts. The step from the motion's limit at `T` to this
-  state is at most `(E_p, E_v, 1e-8)`, with the acceleration bound only for finite `j_max`; guarantee 2 allows it.
+  state is at most `(E_p, E_v, E_a)`, with the acceleration component `E_a` only for finite `j_max`; guarantee 2
+  allows it. These bounds are relative/ulp-floored from the solver's spec, not fixed decimals.
 
 **No limit is promised after `T`.** If `af ≠ 0`, the velocity leaves the limits eventually; if `vf ≠ 0` in position
 control, the axis moves past `pf`. A caller that keeps moving must give a new target.
@@ -182,9 +185,9 @@ every returned trajectory duration `T` is at most `7e3` s. Anything outside this
 `ErrorInvalidInput`, and a valid input whose least duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. The lower
 limit `1e-6` and the cycle-time lower bound are kept because the arithmetic proofs need bounded nonzero divisors and
 rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤ 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and
-the old duration cap `1e13` are replaced. This accepted range is our own specification, not inherited from another
-planner. No binary exists for this library yet, so none accepts this range; the existing one-axis binaries still
-enforce their old narrower ranges and old error bounds in their own specs.
+the old duration cap `1e13` are replaced. This accepted range is our own specification. No binary exists for this
+library yet, so none accepts this range; the existing one-axis binaries still enforce their old narrower ranges
+and old error bounds in their own specs.
 
 ## Checking input without planning
 
@@ -227,15 +230,19 @@ non-finite `position`, a negative or non-finite `time_after`, or an axis out of 
 For every successful calculation from a valid input, with the effective limits and the exceptions of *The state a
 calculation starts from*:
 
-1. **Within limits at every instant** of `[0, T]`: `|a(t)| ≤ (1 + 1e-12) a_max`; every phase jerk satisfies
-   `|j| ≤ j_max`; in position control `|v(t)| ≤ (1 + 1e-12) v_max`. Each solver may promise a tighter bound.
+1. **Within limits at every instant** of `[0, T]`: a state already within the limits follows the solver's tight
+   relative allowance from its own spec (around `10^-15 · limit`, not the old `10^-12`); where the effective-limit
+   rule raises a limit, the motion uses that effective limit up to the same tight allowance and is at most the
+   relative `τ` above the given limit. In position control `|v(t)|` obeys the analogous bound; every phase jerk
+   satisfies `|j| ≤ j_max`. Each solver may promise a tighter bound.
 2. **Continuity:** on `[0, T)` position and velocity are continuous; for finite `j_max` the acceleration is too. At `T`
-   the trajectory changes to the held exact target of the sampling rule above, a step of at most `(E_p, E_v, 1e-8)`
-   (`E_p = 0` in velocity control; acceleration only for finite `j_max`), the one exception. The motion starts at the
-   planning state `x` exactly.
-3. **Target reached:** `v(T)` is within `E_v` of `vf`, `a(T)` within `1e-8` of `af` (finite `j_max`), and in position
-   control `p(T)` within `E_p` of `pf`. `E_v` and `E_p` are those of the solver's spec (at least `1e-8`; they grow at
-   extreme limit ratios, and the library must state them, not only `1e-8`).
+   the trajectory changes to the held exact target of the sampling rule above, a step of at most `(E_p, E_v, E_a)`
+   (`E_p = 0` in velocity control; acceleration component `E_a` only for finite `j_max`), the one exception. The
+   motion starts at the planning state `x` exactly.
+3. **Target reached:** `v(T)` is within `E_v` of `vf`, `a(T)` within `E_a` of `af` (finite `j_max`), and in position
+   control `p(T)` within `E_p` of `pf`. `E_v, E_p, E_a` are scale-aware relative/ulp-floored bounds from the
+   solver's spec (no fixed decimal such as `1e-8` that binary64 cannot hold at `1e9`; they grow with the values and
+   extreme limit ratios and are stated in the contract).
 4. **Time-optimal:** `|T − T*| ≤ ε T* + η` with the solver's constants, and `T*` is the least duration over all real
    motions.
 5. **Sensible duration:** `d ≥ 0`, `T ≤ 7e3`, and `T = 0` when the current state equals the target state.
@@ -263,9 +270,9 @@ Over the reals unless stated. None of these is proved yet.
 3. **The loop without new input** returns the states of one trajectory (guarantee 6) at `δ, 2δ, …`, reports
    `Finished` at the first `k δ ≥ T`, and never recalculates.
 4. **Extrema:** the candidates above contain a minimizer and a maximizer.
-5. **Tolerance:** under the effective limits, a solver adds no excess of its own beyond `(1 + τ)` times the **given**
-   limits. The existing binaries promise `(1 + 1e-12)` times their **input** limit, which is not enough when the input
-   is already an effective limit.
+5. **Tolerance:** under the effective limits, a solver adds no excess of its own beyond its tight relative
+   allowance from its spec (rather than the old `(1 + 1e-12)` times its input limit, which was not enough when the
+   input is already an effective limit); only the state-acceptance tolerance `τ` permits a state past a given limit.
 6. **The rest of a trajectory** satisfies guarantees 1–3 under limits that are no lower.
 7. **Stored state:** the solvers must start from it exactly. It is not binary64, and the existing binaries take only
    binary64.
@@ -274,8 +281,12 @@ Over the reals unless stated. None of these is proved yet.
 
 ## What must be trusted
 
-The C++ and Python bindings, the C calling convention, and the caller's use of the result are outside the proofs
-unless proved otherwise. The README's trust section must list exactly which code is unverified.
+Two deliverables ship side by side: the verified control program, with a verdict on its MIR, and an
+importable C++/Python library that carries the proved contracts of `motion` but **no verdict on the shared
+library**. The latter is labelled as such, so users know which artifact has the whole-program proof. The C
+and C++ wrappers, the Python `ctypes` binding, the C calling convention, and the caller's use of the result
+are outside the proofs unless proved otherwise. The README's trust section must list exactly which code is
+unverified.
 
 ## Cases to test
 
@@ -316,10 +327,12 @@ Each row is checked in exact arithmetic on the returned phases.
   long run. How to keep it in bounded memory, and give it to a solver, is not known.
 - **After `T`.** Constant acceleration is simple and exact, but leaves the limits if `af ≠ 0`. Returning a braking
   motion instead is possible with [brake-1dof.md](brake-1dof.md). This behavior has not been compared with Ruckig.
-- **The bounds `β`, `E_p`, `E_v` with large positions** are not yet derived. A position near `1e9` has an ulp of about
-  `1.2e-7`, so the sample bound `β_p` cannot be `1e-8` there.
-- **Packaging.** Whether Rattle can produce a library callable from C (and so from Python), or only a program, is not
-  yet known. A program spoken to over a pipe would not meet the real-time goal.
+- **The bounds `β`, `E_p`, `E_v`, `E_a` with large positions** are not yet derived in the contracts. They must be
+  relative/ulp-floored: a position near `1e9` has an ulp of about `1.2e-7`, so `β_p` cannot be a fixed `1e-8`
+  there; `docs/wide-limit-bounds.md` gives achievable forms for the existing solvers.
+- **Packaging (decided).** The importable C++/Python library ships without a verdict, labelled as such, beside
+  the verified control program; see *What must be trusted* and `docs/calling-from-python-and-cpp.md`. A program
+  spoken to over a pipe alone would not meet the real-time goal.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
 - **Ranges.** The general jerk-limited solver does not exist yet, so its precise error constants are unknown.
   Under the accepted range, a state late in a long motion can have a remaining stopping time above `7e3`, making a

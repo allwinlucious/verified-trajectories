@@ -1,5 +1,12 @@
 # Wide-limit error bounds: proof slack, rounding, and unavoidable resolution
 
+> **Decisions applied.** The accepted range is our own specification: limits in `[1e-6, 1e9)`,
+> duration at most `7e3 s`, anything else an error. The specs now replace the fixed/loose bounds
+> classified here with the relative/ulp-floored bounds proposed below, while the current binaries
+> still have the old range and old bounds. The library is released only after the general
+> any-state solver is proved, and an importable C++/Python library without a verdict ships beside
+> the verified control program, labelled as such.
+
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`
 with durations at most `7e3 s` (the range specified on branch `workflow/input-range-a`). It reads the
 specifications, the Rattle sources and the AnTT proofs in this checkout, and reports exact computations on

@@ -36,10 +36,16 @@ non-finite values, a target outside the limits, or a target for which no
 motion exists are `ErrorInvalidInput`. A valid input whose least duration
 exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range status.** No binary for this general jerk-limited problem exists yet,
-so nothing accepts the new range; the Decimal reference and the test corpora
-still use the old narrower scales and tolerances (`10⁻³⁶` polynomial,
-`10⁻³⁰` phase in the reference) tuned to those ranges.
+**Accuracy and range status.** A future solver uses the same rule as the
+other specs: fixed absolute decimals that binary64 cannot hold are replaced by
+relative, ulp-floored bounds (velocity/position errors scaling with the
+limits, velocity scale and duration; see `docs/wide-limit-bounds.md` for the
+achievable reference forms). No binary for this general jerk-limited problem
+exists yet, so nothing accepts the new range; the Decimal reference and the
+test corpora still use the old narrower scales and tolerances (`10⁻³⁶`
+polynomial, `10⁻³⁰` phase in the reference) tuned to those ranges. The
+current binaries in the other crates still have their old ranges and old
+bounds.
 
 ## The least envelope root
 

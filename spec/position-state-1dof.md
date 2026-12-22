@@ -178,12 +178,19 @@ velocities selects the return loop, not the direct ramp.
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
-**Range and tolerance status.** The `position_state` binary does not yet accept
-this range: `main` asserts the old `|D| ≤ 10000` and
-`v_max, a_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead of
-returning an error), and it has no duration error. Its tolerances were chosen
-for the old range; near limits of `1e9` some become too loose or too tight (see
-`docs/input-range-work.md`), so they are not yet re-derived here.
+**Range and bound status.** The `position_state` binary still has the old range
+and the old bounds: `main` asserts `|D| ≤ 10000` and
+`v_max, a_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of returning
+an error), has no duration error, and its contract uses the old
+`1 + 1e-12` velocity allowance, fixed `1e-8` final velocity allowance, and
+`max(1e-8, 3e-15 v_max²/a_max)` position allowance. The new accuracy bounds
+below are relative/ulp-floored (write `u = 2⁻⁵³`): velocity at most `v_max`
+exactly, final velocity error at most `2⁻⁵¹·v_max = 4u·v_max` (plus an
+underflow term), and final position error at most
+`4·2⁻⁵²·v_max·T = 8u·v_max·T` (plus an underflow term), with `T` the returned
+total duration. They follow `docs/wide-limit-bounds.md` and need the marked
+proof changes; the current binary does not yet accept either the range or the
+new bounds.
 
 `fastest(D, v0, vf, v_max, a_max)` returns three durations `d1, d2, d3` and a
 signed acceleration `k`. Apply accelerations `k, 0, −k` for `d1, d2, d3`
@@ -217,20 +224,19 @@ The safety proof requires finite fields, nonnegative durations, total time
 is already at `(pf, vf)`; the return loop of *Feasible durations* is the
 least *positive* feasible duration, not the optimum). At every instant
 `|acceleration| ≤ a_max` (each phase acceleration is `k`, `0` or `−k`) and
-`|velocity| ≤ (1 + 1e-12) v_max`. The latter follows from checking each
-endpoint of each linear phase: the start velocity is within `v_max` by the
-input bounds and the peak and final velocities are within the stated factor.
-The final velocity error is below `1e-8`. The final position (displacement)
-error is below `max(1e-8, 3e-15 v_max² / a_max)`. The second term accounts
-for cancellation between displacement excursions of order `v_max² / a_max`
-on reversals at large velocity limit and small acceleration. The allowance
-exceeds `1e-8` when `v_max² / a_max > 10⁷ / 3`. At the new range corner
-`v_max = 1e9`, `a_max = 1e-6` it is approximately `3,000,000,000 m`, so the
-guarantee there permits a very large miss; the absolute floor `1e-8` is also
-below one binary64 ulp at displacement `7e12` (`9.77e-4`). Both are among the
-error bounds that `docs/input-range-work.md` flags for re-derivation. An input
-whose least duration exceeds `7e3 s` is rejected with `ErrorTrajectoryDuration`
-instead of returning a profile.
+`|velocity| ≤ v_max` exactly; the latter follows from checking each endpoint
+of each linear phase, and the old `1 + 1e-12` allowance was proof slack. The
+final velocity error is at most `2⁻⁵¹·v_max + 4·2⁻¹⁰⁷⁴` (`4u·v_max` with
+`u = 2⁻⁵³`). The final position (displacement) error is at most
+`4·2⁻⁵²·v_max·T + 4·2⁻¹⁰⁷⁴` (`8u·v_max·T`), with `T` the returned total
+duration. This duration term replaces the old
+`max(1e-8, 3e-15 v_max²/a_max)` formula, which missed the long-hold/ramp
+quantization by up to thousands of times in the wide-limit sample; at
+`v_max = 1e9, T = 7e3` the new allowance is about `0.00622 m`. The old fixed
+`1e-8` floor is also below one binary64 ulp at displacement `7e12` (`9.77e-4`).
+An input whose least duration exceeds `7e3 s` is rejected with
+`ErrorTrajectoryDuration` instead of returning a profile. The current binary
+still uses the old bounds above (`docs/wide-limit-bounds.md`).
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is

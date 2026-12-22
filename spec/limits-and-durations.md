@@ -15,8 +15,9 @@ directional limit lies in `[L_LO, 1e9)` with `L_LO = 1e-6` kept because the proo
 lower bound to bound reciprocals and rounding terms; the trajectory duration is at most `7e3 s`. States are
 finite binary64 values obeying the problem's conditions; inputs outside the ranges or conditions are
 `ErrorInvalidInput`, and a valid call whose required trajectory duration exceeds `7e3 s` is
-`ErrorTrajectoryDuration`. Current tolerances were fixed for the old range; at limits near `1e9` relative
-allowances become `1e-3` absolute and some absolute bounds fall below one ulp (`docs/input-range-work.md`).
+`ErrorTrajectoryDuration`. Accuracy bounds are relative to the values and ulp-floored, as in the solver
+specs; fixed absolute decimals that binary64 cannot hold at `1e9` are replaced (see
+`docs/wide-limit-bounds.md`). The current binaries still have the old range and old bounds.
 
 ## 1. Different limits in each direction
 
@@ -221,8 +222,10 @@ of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the
 
 For every successful calculation:
 
-1. **Limits:** within `[v_min, v_max]` and `[a_min, a_max]` (up to the relative `1e-12` of the library spec) at every
-   instant of `[T_r, T]`; the jerk limit on all of `[0, T]`; bounds 2 and 3 of the recovery on `[0, T_r]`.
+1. **Limits:** within `[v_min, v_max]` and `[a_min, a_max]` at every instant of `[T_r, T]`, up to the solver's
+   tight relative allowance from its spec (around `10^-15 · limit`, not the old `10^-12`), plus the state
+   acceptance tolerance `τ` where an effective limit raises a bound; the jerk limit on all of `[0, T]`; bounds 2
+   and 3 of the recovery on `[0, T_r]`.
 2. **Recovery** is as fast as possible, within `ε T_r + η`.
 3. **Target** reached at `T`, within the library spec's `E_p, E_v`.
 4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min` (except for a
@@ -264,7 +267,7 @@ For every successful calculation:
 | late in a trajectory, same target, `t_min` raised above the rest | rest not kept; new plan meets the new `t_min` or `ErrorInvalidInput` |
 | late in a trajectory, same target, Continuous switched to `Discrete` mid-motion | rest not kept; new plan gives a multiple of `δ` or `ErrorInvalidInput` |
 | old trajectory in `Discrete`, cycle `k < K`, same target, `Discrete` and `t_min` unchanged | rest lasts `(K − k) δ` by cycle count, no recovery |
-| `j_max = ∞`, `v_max = a_max = 1`, `v0 = 1000`, `D = 1` | `ErrorInvalidInput`: recovery leaves `|pf − p_r| > 1e4` |
+| `j_max = ∞`, `v_max = a_max = 1`, `v0 = 1000`, `D = 1` | `ErrorTrajectoryDuration`: the recovery plus main motion exceeds `7e3 s` (the old `|pf − p_r| ≤ 1e4` cap is removed) |
 | axis at rest at its target, slower duration required (`t_min` or group) | stays at target |
 | target outside the limits | `ErrorInvalidInput` |
 | `j = ∞`, `D = 0`, `v0 = vf = 1`, `v_max = a_max = 1`, `t_min = 1` | `T = 4` |

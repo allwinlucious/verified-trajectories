@@ -38,9 +38,11 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).
 The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
-| Constant | Value |
-|---|---|
-| `P_TOL` | `1e-8` |
+| Constant | Value | Why |
+|---|---|---|
+| `P_TOL(D)` | `max(1e-8, 4·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12` |
+| peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
+| feasibility margin | `1 + 16·2⁻⁵³` | Tightened capacity margin after the padding fix described in `docs/wide-limit-bounds.md`; replaces `1 + 1e-12` |
 
 ## The profile
 
@@ -81,11 +83,14 @@ are `ErrorInvalidInput`. A valid input whose least trajectory duration exceeds `
 requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
 `[T_LO, T_HI]` for which no profile of exactly that duration exists still returns `None`.
 
-**Range and tolerance status.** The `position` binary does not yet accept this range: it still checks
-`0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, and
-has no error for a duration above `7e3`. Its tolerances were chosen for the old range; at limits up
-to `1e9` some become too loose or too tight (see `docs/input-range-work.md`), so they are not yet
-re-derived here.
+**Range and bound status.** The `position` binary still has the old range and the old bounds: it checks
+`0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, has no
+error for a duration above `7e3`, uses fixed `P_TOL = 1e-8`, and allows `(1 + 1e-12)` in its peak and
+feasibility checks (code padding `1.00000000000005` and inward-rounded half-time). The new relative,
+ulp-floored accuracy bounds above replace those fixed/loose bounds and require widening the proof
+bounds, changing the half-time factor to `0.5 · t`, and replacing the capacity padding by
+`1 + 2⁻⁴⁹`, as documented in `docs/wide-limit-bounds.md`; the current binary does not yet accept
+either the range or the new bounds.
 
 ## What the functions guarantee
 
@@ -93,17 +98,19 @@ The safety proof, proved first. Comparisons of polynomials and tolerances below 
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
-2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 1e-12) v_max`. The peak product
+2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 10·2⁻⁵³) v_max`. The peak product
    can round above the limit when a ramp time is rounded at full acceleration. This relative
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL = 1e-8`. Both endpoint velocities
-   are zero exactly.
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 4·2⁻⁵³·D)`.
+   Both endpoint velocities are zero exactly.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
    `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
-   `D > (1 + 1e-12) C`. Either result is allowed in between, and every `Some` satisfies
-   items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary.
+   `D > (1 + 16·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
+   items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary; the
+   old `1 + 1e-12` and the old padding literal are replaced by the tightened bounds and padding fix
+   described in `docs/wide-limit-bounds.md`.
 
 The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES.md).
 

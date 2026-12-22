@@ -203,8 +203,11 @@ scenario, and trajectory durations at most `7e3 s`. Non-finite or out-of-range i
 limits, or `r ≤ 0` in the zone scenario are `ErrorInvalidInput`; a valid case whose least duration
 exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range status.** No blend solver or binary exists yet, so nothing accepts this range; the Lean
-results and the numerical tools in `tools/` work in their stated units over the reals.
+**Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
+the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
+`docs/wide-limit-bounds.md`). No blend solver or binary exists yet, so nothing accepts this range; the
+current binaries in other crates still have their old range and old bounds. The Lean results and the
+numerical tools in `tools/` work in their stated units over the reals.
 
 ## Status
 

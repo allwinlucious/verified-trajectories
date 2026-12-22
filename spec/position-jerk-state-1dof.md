@@ -149,12 +149,19 @@ never on rounded quotients.
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
-**Range and tolerance status.** The `position_jerk_state` binary does not yet
-accept this range: `main` asserts the old `|D| ≤ 2000` and
-`v_max, a_max, j_max ∈ [1e-6, 1e6]` bounds (out-of-range inputs panic instead
-of returning an error), and it has no duration error. Its tolerances were
-chosen for the old range; near limits of `1e9` some become too loose or too
-tight (see `docs/input-range-work.md`), so they are not yet re-derived here.
+**Range and bound status.** The `position_jerk_state` binary still has the old
+range and the old bounds: `main` asserts `|D| ≤ 2000` and
+`v_max, a_max, j_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of
+returning an error), has no duration error, and its contract uses the old
+`(1 + 1e-12)` peak allowances, fixed `2e-9` final velocity bound, and
+`1e-9 + 1e-14·v_max·T` position bound. The new accuracy bounds below are
+relative/ulp-floored (write `u_52 = 2⁻⁵²`): acceleration at most `a_max`
+exactly, velocity at most `(1 + 8·2⁻⁵²) v_max`, final velocity error at most
+`8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴`, and final position error at most
+`8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴`; the old fixed `2e-9` and the `1e-14` coefficient
+are replaced. They follow `docs/wide-limit-bounds.md` and need the marked
+proof/defect-bound changes; the current binary does not yet accept either the
+range or the new bounds.
 
 `fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
 `(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
@@ -194,13 +201,14 @@ to select every duration. There is no runtime acceptance test.
 The safety proof requires finite fields, nonnegative durations and total time
 `T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
 `|jerk| ≤ j_max` (the jerk is `0` or `±j_max`),
-`|a| ≤ (1 + 1e-12) a_max` and `|v| ≤ (1 + 1e-12) v_max`; the peaks bound
-every phase because acceleration is linear and velocity monotone inside
-each ramp. Exact integration of the returned phases gives
+`|a| ≤ a_max` exactly and `|v| ≤ (1 + 8·2⁻⁵²) v_max`; the peaks bound every
+phase because acceleration is linear and velocity monotone inside each ramp
+(the old `1 + 1e-12` allowances were proof slack). Exact integration of the
+returned phases gives
 
 - `a(T) = 0`
-- `|v(T) − vf| ≤ 2e-9`
-- `|p(T) − D| ≤ 1e-9 + 1e-14 · v_max · T`.
+- `|v(T) − vf| ≤ 8·2⁻⁵² · v_max + 1e7 · 2⁻¹⁰⁷⁴`
+- `|p(T) − D| ≤ 8·2⁻⁵² · v_max · T + 8 · 2⁻¹⁰⁷⁴`.
 
 These bounds are independent of unused acceleration capacity. For example,
 `pjstate 0.5 0 0.015625 1 1e6 0.0000152587890625` takes 64 seconds. The
@@ -213,11 +221,11 @@ the requested displacement. The old example
 exact replay `p(T) ≈ −180.00755269654547`, and allowance about 40,000 from
 `T ≈ 4·10¹²`; under the new duration cap it is rejected with
 `ErrorTrajectoryDuration` because `T > 7e3`. At the new extreme
-`v_max = 1e9`, `T = 7e3`, the position allowance is
-`1e-9 + 1e-14 · 1e9 · 7e3 = 0.070000001 m`, while the velocity bound `2e-9`
-is only `0.0168` binary64 ulp at `v = 1e9` (`ulp = 1.19e-7`); the limit
-allowances `(1 + 1e-12) v_max` and `(1 + 1e-12) a_max` are `1e-3` in absolute
-units. `docs/input-range-work.md` lists these bounds for re-derivation.
+`v_max = 1e9`, `T = 7e3`, the new relative allowance
+`8·2⁻⁵² · v_max · T` is about `0.0124 m` (observed worst `3.6·2⁻⁵²·v_max·T`);
+the velocity allowance `8·2⁻⁵²·v_max ≈ 1.78e-6` replaces the fixed `2e-9`
+that is only `0.0168` binary64 ulp at `v = 1e9`. `docs/wide-limit-bounds.md`
+gives the evidence and proof changes.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
