@@ -89,11 +89,14 @@ parts: a **recovery** back into the limits, then the time-optimal motion to the 
 
 **When it happens.** All of this starts from the planning state. A state accepted within the library spec's
 per-side `τ` tolerance uses its effective limits; an out-of-tolerance current state is itself outside the limits
-and recovers under the given limits. A limit is exceeded only when no motion within the limits exists at all. An axis
-recovers in exactly one case, and otherwise has `T_r = 0` and the ordinary motion:
+and recovers under the given limits. A limit is exceeded only when no motion within the limits exists at all. **The
+decision whether a motion within the limits exists from the planning state to the target at any duration is exact,
+with no tolerance**: if one exists the axis never recovers; if none exists it recovers unless a kept rest is chosen
+by the library rest rule. An axis uses a fresh recovery in exactly one case, and otherwise has `T_r = 0` and the
+ordinary motion (a kept rest begun during its old recovery retains the old remaining recovery, library spec):
 
 1. **No motion within limits:** there is no motion from its state to the target satisfying the limits at any duration,
-   and no rest of an old trajectory applies. A current `v` or `a` outside its limits beyond the `τ` acceptance of
+   and no rest of an old trajectory is kept. A current `v` or `a` outside its limits beyond the `τ` acceptance of
    the library spec is included, since no motion within limits can start there.
 
 If at least one motion within the limits exists, the axis does not recover. When a timing setting (`t_min`,
@@ -101,13 +104,16 @@ If at least one motion within the limits exists, the axis does not recover. When
 `ErrorInvalidInput` (no common duration for a group), never a recovery past a limit. Such an axis can have a nonempty
 but bounded within-limit feasible set: with settled speed `w` past a limit, removing `a` forces the velocity to `w`,
 so each within-limit motion is shorter than `|a|/j`, and a timing setting can rule out all of them. The rest of an
-old trajectory is returned only if the timing settings have not become stricter: `t_min` was not raised and the
-discretization setting is unchanged (same mode, and same `δ` when `Discrete`). Then it is returned as before under
-the library spec's rest exception (old effective limits and unchanged-or-looser given limits), `t_min` is not applied
-again to it, and in `Discrete` its duration is `(K − k_cycle) δ` by cycle count (old cycle count minus the current
-cycle index; the group's own count for a synchronized group). If `t_min` is raised or discretization changes, the
-rest does not qualify: the call is planned normally under the new settings and returns a motion meeting them, or
-`ErrorInvalidInput` when no within-limit motion meets them.
+old trajectory is eligible only if the timing settings have not become stricter: `t_min` was not raised and the
+discretization setting is unchanged (same mode, and same `δ` when `Discrete`). Then the library rest rule compares it
+with a fresh plan made **without `t_min`** (for an unchanged target, `t_min` is never applied again when not raised)
+and chooses the one back within limits sooner, then the shorter total (ties within the duration tolerance keep the
+rest). A kept rest is returned under the library spec's rest exception (old effective limits and unchanged-or-looser
+given limits); in `Discrete` its duration is `(K − k_cycle) δ` by cycle count (old cycle count minus the current
+cycle index; the group's own count for a synchronized group). If the rest is not kept and `t_min` was not raised, the
+fresh plan chosen in its place also ignores `t_min`; if `t_min` is raised or discretization changes, the rest does
+not qualify and the call is planned under the new settings (still ignoring `t_min` if it was not raised; applying a
+raised `t_min`) and returns a motion meeting them, or `ErrorInvalidInput` when no within-limit motion meets them.
 
 What is proved for this path (to be proved): after recovery every long enough duration is feasible for that axis, so
 provided the target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min` and a multiple of `δ` exist for that axis. A
@@ -119,7 +125,8 @@ fastest recovery, not over all motions. If the target fails that condition and n
 
 A recovery ends in a state from which the limits can be kept for any valid target. A state `(v, a)` is
 **within limits** in this sense when `a ∈ [a_min, a_max]`, `v ∈ [v_min, v_max]` and
-`v + a|a|/(2j) ∈ [v_min, v_max]`. In velocity control only the condition on `a` applies.
+`v + a|a|/(2j) ∈ [v_min, v_max]`. In velocity control only the condition on `a` applies (finite `j_max`; with
+`j_max = ∞` the acceleration is not part of the state and every state is within limits in this sense).
 
 Only the **current** state may be outside. A target outside the limits stays an error.
 
@@ -190,8 +197,8 @@ Optional input `t_min ≥ 0`, in seconds. The answer is exact:
     T = min { t ∈ Feasible | t ≥ t_min },
 
 the least feasible duration that is at least `t_min`, with `Feasible` the set for the axis or the synchronized group
-(except for a kept rest of an old trajectory with an unchanged target whose timing settings have not become stricter,
-where `t_min` is not applied again; section 2).
+(except for a controller recalculating from its stored state with `control` and target unchanged and `t_min` not
+raised: then `t_min` is not applied again, whether a rest is kept or a fresh plan replaces it; section 2).
 So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t_min` is blocked or below `T*`.
 
 - It exists if a recovery applies (section 2, case 1) and the target passes its directional condition, or if the
@@ -203,8 +210,9 @@ So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t
 - With `None`, it applies to each axis on its own: `Tᵢ ≥ t_min`. It does not apply to disabled axes. With no enabled
   axis, `T = t_min`.
 - With a recovery, it bounds the total: the main part is at least `max(0, t_min − T_r)`.
-- It is not applied again to a kept rest of an old trajectory with an unchanged target, provided `t_min` was not raised
-  and the discretization setting is unchanged (section 2).
+- For an unchanged target, it is not applied again when the controller recalculates from the stored state and `t_min`
+  was not raised: both a kept rest and a fresh plan chosen in its place ignore `t_min`, so an unchanged target always
+  arrives; a raised `t_min` applies as a new setting (section 2).
 
 `t_min = 0` changes nothing. **Errors:** `t_min` negative, NaN or infinite: `ErrorInvalidInput`; `t_min > 7e3`:
 `ErrorTrajectoryDuration` (the same duration cap also rejects a valid call whose least feasible duration exceeds
@@ -247,7 +255,9 @@ at or before `k δ`, and the motion if it ends after `k δ`; the result code is 
   longer reachable inside the `7e3 s` cap). Discretization without a `δ`: `ErrorInvalidInput`.
 - **Kept rest:** with `t_min` not raised and `Discrete` and `δ` unchanged, a kept rest of an old trajectory lasts
   `(K − k_cycle) δ` by its old cycle count (old count `K` minus old cycle index `k_cycle`), and the returned `k` is
-  `K − k_cycle`; otherwise the rest does not qualify and the new setting applies (section 2).
+  `K − k_cycle`; if the library rest rule returns the fresh plan instead, that plan's `k` is the fresh plan's count
+  (made without `t_min` if the target is unchanged and `t_min` was not raised). If `t_min` is raised or `Discrete` or
+  `δ` changes, the rest does not qualify and the new setting applies (section 2).
 
 ## Guarantees
 
@@ -258,22 +268,25 @@ For every successful calculation:
    an effective limit raised within the state-acceptance tolerance `τ` (library spec), and at most relative `τ` plus
    that allowance beyond the given bounds; the jerk limit on all of `[0, T]`; bounds 2 and 3 of the recovery on
    `[0, T_r]`. A kept rest follows the library spec's rest exception.
-2. **Recovery** is as fast as possible, within `ε_r T_r + η_r`.
+2. **Recovery** is as fast as possible, within `ε_r T_r + η_r` for a fresh recovery; a kept rest begun during an old
+   recovery retains its old remaining `T_r` as chosen by the library back-in-limits rule.
 3. **Target** reached at `T`, within the library spec's `E_p, E_v`.
-4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min` (except for a
-   kept rest of an old trajectory whose `t_min` was not raised and discretization is unchanged, section 2).
-5. **Discrete:** for a newly planned motion the returned `k` is exactly the `k` above; for a kept rest under unchanged
-   `Discrete` settings it is the rest's count `K − k_cycle` (old cycle count minus old cycle index). There is no
-   tolerance on `k`.
+4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above (for a kept rest, the library
+   spec's rest bound when its back-in-limits time ties the fresh plan), and `T ≥ t_min` (except for an unchanged
+   target recalculation from the stored state with `t_min` not raised, which ignores `t_min`, section 2).
+5. **Discrete:** for a newly planned motion (including a fresh plan chosen in place of a rest) the returned `k` is
+   exactly the `k` above; for a kept rest under unchanged `Discrete` settings it is the rest's count `K − k_cycle` (old
+   cycle count minus old cycle index). There is no tolerance on `k`.
 6. **Compatibility:** with `v_min = −v_max`, `a_min = −a_max`, a state within limits, `t_min = 0` and continuous
    durations, the result is that of the earlier specs.
 
 `ε, η` are the library spec's proof-target constants (*Error-bound targets* there). `ε_r, η_r` in guarantee 2 are also
 proof targets fixed by the recovery proof, finite explicit scale-aware functions of the input, relative and
 ulp/underflow-floored, never a fixed absolute decimal below one ulp; until fixed, both bounds are proof obligations
-rather than numeric promises. Exact algebraic recovery boundary decisions are not required by the spec beyond the
-tolerant guarantees; until `ε_r, η_r` are fixed, a reference checker may use a numerically converged recovery
-optimum with explicitly stated tolerances.
+rather than numeric promises. **The decision whether a within-limit motion exists is exact, never a tolerance**: a
+recovery is never returned (fresh or compared against a kept rest) when a within-limit motion exists. Once the
+recovery branch is fixed, its duration is only required to meet the `ε_r T_r + η_r` bound; until those constants are
+fixed, a reference checker may use a numerically converged recovery optimum with explicitly stated tolerances.
 
 ## Proof obligations
 
@@ -284,7 +297,8 @@ optimum with explicitly stated tolerances.
    the limits can be kept.
 3. Minimum and discrete durations: existence, and the finite candidate sets (which needs *every boundary point is a
    candidate root*, many-axes-modes.md).
-4. The binaries: all of the above down to floating point, with exact decisions of `k` and of `t_min` feasibility.
+4. The binaries: all of the above down to floating point, with exact decisions of whether a within-limit motion
+   exists, of `k` and of `t_min` feasibility.
 
 ## Cases to test
 
@@ -328,8 +342,9 @@ optimum with explicitly stated tolerances.
   state (determinism fixes its choice).
 - **Noise at a limit.** Past `τ`, a small excess is recovered. `T_r` itself can jump: once the settled speed is past a
   limit and no motion exists, it is at least `|a0|/j`. Near a jump of `T*` the following motion can also differ a lot
-  from the one computed from inside. With `t_min`, every recalculation counts `t_min` from now again, so with a
-  measured state that changes each cycle the axis can be held back forever and never arrive.
-- **Exact decisions** of `k` and of feasibility at `t_min` need comparisons with algebraic numbers; see
-  many-axes-modes.md.
+  from the one computed from inside. With `t_min`, a changed target or a raised `t_min` restarts `t_min`; an unchanged
+  target with `t_min` not raised ignores it (library rest rule), while a measured state that keeps changing with a
+  target/`t_min` that keeps requiring it can hold the axis back forever and never arrive.
+- **Exact decisions** of whether a within-limit motion exists, of `k` and of feasibility at `t_min` need comparisons
+  with algebraic numbers; see many-axes-modes.md.
 - **Discrete with `None`:** each axis on a multiple of `δ` is our choice.

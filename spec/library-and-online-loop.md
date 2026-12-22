@@ -163,21 +163,34 @@ For a state within the limits they do not differ. Guarantee 1 stays relative to 
 does not grow from one replan to the next.
 
 **The rest of the old trajectory.** A trajectory reaches its target only within `E_p, E_v`, so from a state late in it
-there may be no exact motion to that same target, or only a long detour. So when a recalculation starts from the stored
-state (`k δ` at most the old duration `T_old`), `control` is unchanged, the active target is unchanged (`(pf, vf, af)`
-in position control, `(vf, af)` in velocity control; ignored `pf` does not count), `j_max` is finite before and after
-or `+∞` before and after, no **given** active limit is stricter than before (`v_max, a_max, j_max` and the magnitudes
-`|v_min|, |a_min|` are no smaller; ignored bounds skipped), and the timing settings have not become stricter (`t_min`
-has not been raised, and the discretization setting is unchanged: same mode, and same `δ` when `Discrete`), the rest
-of the stored trajectory satisfies guarantees 1–3, using the effective limits of the old calculation (they are not
-re-raised from the stored state) and the unchanged-or-looser given limits. Let `T_rest = T_old − k δ` (exact). The
-library returns the rest whenever `T_rest ≤ T*` (ties keep the rest), where `T*` is the least duration of any motion
-from the planning state under the effective limits to the unchanged target. If `T*` exists and `T* < T_rest`, it
-plans normally and returns an ordinary optimal motion. Then guarantee 4 reads `T_rest ≤ (1 + ε) T* + η`. If `T*`
-does not exist, the rest is the only successful outcome and guarantee 4 is vacuous; when no rest applies, the error
-table (or recovery) decides. `t_min` is not applied again to this rest. If `t_min` is raised or discretization
-changes, the rest is not kept: the calculation plans normally under the new settings and returns a motion meeting
-them or the error of limits-and-durations.md.
+there may be no exact motion to that same target, or only a long detour. A rest is eligible when a recalculation starts
+from the stored state (`k δ` at most the old duration `T_old`), `control` is unchanged, the active target is unchanged
+(`(pf, vf, af)` in position control, `(vf, af)` in velocity control; ignored `pf` does not count), `j_max` is finite
+before and after or `+∞` before and after, no **given** active limit is stricter than before (`v_max, a_max, j_max`
+and the magnitudes `|v_min|, |a_min|` are no smaller; ignored bounds skipped), and the timing settings have not become
+stricter (`t_min` has not been raised, and the discretization setting is unchanged: same mode, and same `δ` when
+`Discrete`). Whenever a controller recalculates from the stored state with `control` and target unchanged and `t_min`
+not raised, `t_min` is not applied again: the calculation plans without `t_min` whether it keeps an eligible rest or
+returns a fresh plan (including when discretization changes); if `t_min` is raised, the new setting applies.
+
+Form the fresh ordinary plan `P_fresh` from the same planning state to the unchanged target under the current settings,
+**without `t_min`** (using current `Discrete` mode and `δ` if Discrete), starting from the stored exact state; include a
+fresh recovery if the exact existence decision of limits-and-durations.md says no within-limit motion exists from it to
+the target. Let `T_r,fresh` be its recovery duration (`0` without recovery) and `T_fresh` its total computed duration;
+`P_fresh` may not exist (no motion to the target exists, or no discrete multiple exists). The rest has time back within
+limits `T_r,rest = max(0, T_r,old − k δ)`, where `T_r,old` is the old trajectory's reported recovery duration, and total
+duration `T_rest = T_old − k δ` in `Continuous`, or `T_rest = (K − k) δ` by cycle count in `Discrete` (old total count
+`K` minus old cycle count `k`). The library keeps the rest if `P_fresh` does not exist, or if `T_r,rest < T_r,fresh`;
+if `T_r,fresh < T_r,rest` it returns `P_fresh`; if the times back within limits are equal it compares totals and keeps
+the rest when `T_rest ≤ (1 + ε) T_fresh + η` (ties within the duration tolerance keep the rest), otherwise returns
+`P_fresh`. A fresh plan chosen here is itself made without `t_min`. A kept rest is a tail of the stored trajectory: on
+`[0, T_r,rest]` its remaining old recovery satisfies recovery conditions 1–3 from the stored state (proof obligation
+6), on `[T_r,rest, T_rest]` it satisfies guarantees 1–3 using the old calculation's effective limits (not re-raised
+from the stored state) and the unchanged-or-looser given limits. If `P_fresh` does not exist, the rest is the only
+successful outcome and guarantee 4 is vacuous; when no rest applies or is kept, the error table or fresh recovery
+decides. If `t_min` is raised or discretization changes, the rest is not eligible: the calculation plans under the
+new settings (without `t_min` if it was not raised) and returns a motion meeting them or the error of
+limits-and-durations.md.
 
 A rest with `T_rest = 0` (old `k δ = T_old`, and in `Discrete` old `K = k`) returns `Finished` on the recalculating
 update itself: rule 1 resets `k = 0`, rule 2 sets `k = 1`, so `k δ = δ ≥ 0` (and in `Discrete` the returned count
@@ -209,8 +222,8 @@ controller's stored trajectory, expected input and cycle count are unchanged. Th
 | current acceleration out of tolerance: `x.a < (1 + τ) a_min` or `x.a > (1 + τ) a_max` (finite `j_max`) | `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)); then a recovery |
 | position control with `x.v < (1 + τ) v_min` or `x.v > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
-| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a recovery; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
-| `δ` not finite or outside its range (at controller construction, or in a `Discrete` input) | `ErrorInvalidInput` |
+| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a fresh recovery unless the library rest rule keeps a rest; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
+| `δ` not finite or outside its range (at controller construction, or in a standalone `Discrete` input; the loop ignores input `δ`) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
 | `sample` at a finite `t` whose exact state is not finite in binary64 (overflow, defined under *Sampling at any time*) | `ErrorInvalidInput` |
 | `T*` exists and exceeds `7e3`, or `t_min > 7e3` (limits-and-durations.md) | `ErrorTrajectoryDuration` |
@@ -293,12 +306,14 @@ non-finite `position`, a negative or non-finite `time_after`, or an axis out of 
 For every successful calculation from a valid input, with the effective limits and the exceptions of *The state a
 calculation starts from*:
 
-1. **Within limits at every instant** of `[0, T]` (and recovery bounds 2–3 of limits-and-durations.md on `[0, T_r]`):
-   every phase lies within the effective bounds `[a_min', a_max']` and, in position control, `[v_min', v_max']`, up
-   to the solver's tight relative allowance from its own spec (around `10^-15 · limit`, not the old `10^-12`); hence
-   any motion is at most relative `τ` (plus that allowance) beyond the **given** limits. A kept rest uses the old
-   effective limits and the unchanged-or-looser given limits (rest paragraph). Every phase jerk satisfies
-   `|j| ≤ j_max`. Each solver may promise a tighter bound.
+1. **Within limits at every instant** of `[T_r, T]` (`T_r = 0` without recovery), and recovery bounds 2–3 of
+   limits-and-durations.md on `[0, T_r]`: every phase on `[T_r, T]` lies within the effective bounds
+   `[a_min', a_max']` and, in position control, `[v_min', v_max']`, up to the solver's tight relative allowance
+   from its own spec (around `10^-15 · limit`, not the old `10^-12`); hence on `[T_r, T]` the motion is at most
+   relative `τ` (plus that allowance) beyond the **given** limits. A kept rest uses the old effective limits and
+   the unchanged-or-looser given limits (rest paragraph), with `T_r = T_r,rest`; its remaining recovery on
+   `[0, T_r]` satisfies recovery bounds 2–3 from the stored state. Every phase jerk satisfies `|j| ≤ j_max` on all
+   of `[0, T]`. Each solver may promise a tighter bound.
 2. **Continuity:** on `[0, T)` position and velocity are continuous; for finite `j_max` the acceleration is too. At `T`
    the trajectory changes to the held exact target of the sampling rule above, a step of at most `(E_p, E_v, E_a)`
    (`E_p = 0` in velocity control; acceleration component `E_a` only for finite `j_max`), the one exception. For
@@ -309,9 +324,11 @@ calculation starts from*:
    solver's spec (no fixed decimal such as `1e-8` that binary64 cannot hold at `1e9`; they grow with the values and
    extreme limit ratios); their explicit constants are targets fixed by the proof (below).
 4. **Time-optimal:** `|T − T*| ≤ ε T* + η` with the row constants below, and `T*` is the least duration over all real
-   motions under the effective limits. For a kept rest, guarantee 4 reads `T_rest ≤ (1 + ε) T* + η` when `T*`
-   exists; when `T*` does not exist and a rest is returned it is vacuous. Recovery is excepted as stated in
-   limits-and-durations.md; when no motion and no rest exist, the error table decides.
+   motions under the effective limits. For a kept rest with equal back-in-limits time to the fresh plan
+   (`T_r,rest = T_r,fresh`), guarantee 4 reads `T_rest ≤ (1 + ε) T_fresh + η`; if the rest is kept with
+   `T_r,rest < T_r,fresh`, its recovery-priority duration is as defined in the rest rule, and if `P_fresh` does not
+   exist guarantee 4 is vacuous. Recovery is excepted as stated in limits-and-durations.md; when no motion and no
+   rest exist, the error table decides.
 5. **Sensible duration:** `d ≥ 0`, `T ≤ 7e3`, and `T = 0` when the current state equals the target state.
 6. **Samples are accurate:** for every finite `t ≥ 0` where `sample` succeeds, `|sample − exact state| ≤
    (β_p, β_v, β_a)`, where the exact state is `x` at `t = 0`, the motion on `0 < t < T`, and the held exact-target
@@ -351,13 +368,18 @@ Over the reals unless stated. None of these is proved yet.
 5. **Tolerance:** under the per-side effective limits, a solver adds no excess of its own beyond its tight relative
    allowance from its spec (rather than the old `(1 + 1e-12)` times its input limit, which was not enough when the
    input is already an effective limit); only the state-acceptance tolerance `τ` permits a state past a given limit.
-6. **The rest of a trajectory** satisfies guarantees 1–3 using the old effective limits, when the given limits are
-   no stricter and the target and timing conditions hold; the tie rule `T_rest ≤ T*` and zero-rest rule hold.
+6. **The rest of a trajectory** satisfies guarantees 1–3 using the old effective limits on `[T_r,rest, T_rest]` when
+   the given limits are no stricter and the target and timing conditions hold; a tail of the old recovery satisfies
+   recovery bounds 2–3 from the stored state on `[0, T_r,rest]`; the fresh plan without `t_min`, the back-in-limits
+   priority, the duration-tolerance tie rule and the zero-rest rule hold. The rest comparison uses the computed fresh
+   duration within its `ε T + η` guarantee, not an exact comparison with an algebraic `T*`; `t_min` is never applied
+   again for an unchanged target when not raised, so an unchanged target always arrives.
 7. **Stored state:** the solvers must start from it exactly at the old `k δ` (or the held target); `k` is unchanged by
    errors, and no previous successful sample means no stored state. It is not binary64, and the existing binaries take
    only binary64.
 8. **Float level:** guarantees 1–9 for the compiled library, with the explicit target constants fixed, including the
-   exact `pf − p0`, sampling, extrema and totality over all bit patterns.
+   exact `pf − p0`, sampling, extrema, exact existence decisions for within-limit motions and `k`/`t_min` feasibility,
+   and totality over all bit patterns.
 
 ## What must be trusted
 
@@ -400,9 +422,9 @@ Each row is checked in exact arithmetic on the returned phases.
 
 - **Noise.** A measured state differs from the expected one in the last bits or by sensor noise. The library then
   recalculates, and near a jump of `T*` may command a long detour, or, past a limit by more than `τ` or with no motion
-  left, an error. Only exact feedback of the samples is protected. With `t_min`, every recalculation counts `t_min`
-  from now again, so with a measured state that keeps changing each cycle the axis can be held back forever and never
-  arrive.
+  left, an error. Only exact feedback of the samples is protected. With `t_min`, a changed target or a raised `t_min`
+  restarts `t_min` from now; with a measured state that keeps changing each cycle and a target/`t_min` that keeps
+  requiring it, the axis can be held back forever and never arrive.
 - **Size of the stored state.** Each replan from the stored state adds digits to the exact numbers, without bound over a
   long run. How to keep it in bounded memory, and give it to a solver, is not known.
 - **After `T`.** Constant acceleration is simple and exact, but leaves the limits if `af ≠ 0`. Returning a braking
