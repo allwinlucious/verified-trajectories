@@ -1,7 +1,9 @@
 # Reproduce everything
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
-the specs on every push. It does not build the Rattle crates: they need a compiler that takes hours to build.
+the specs. It also builds and proves the eight Rattle crates on pull requests and pushes to `main`, with a
+checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); it does not run the case
+files on the binaries.
 
 ## The Lean proofs
 
@@ -68,9 +70,9 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
 `tests/check.py build/cases.txt results.txt --strict`.
 
-## The README's figures
+## The measured figures
 
 With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 262,593
-cases, checks every answer strictly, compares every duration with the exact optimum, and redraws the README's figures
+cases, checks every answer strictly, compares every duration with the exact optimum, and redraws the figures of the README and the wiki
 (about a minute). The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
