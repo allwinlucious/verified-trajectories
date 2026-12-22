@@ -1,6 +1,9 @@
 # Three axes: a pick-and-place gantry
 
-![A three-axis gantry picks three boxes and stacks them. Beside it: the gripper's path in 3D and the three axes' motion as shares of their limits. Planned by Ruckig, not by verified code.](../media/gantry.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../media/gantry-dark.gif">
+  <img src="../media/gantry-light.gif" alt="A three-axis gantry picks three boxes and stacks them. Beside it: the gripper's path in 3D and the three axes' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+</picture>
 
 **Planned by Ruckig, not by verified code.** Ruckig also synchronises the axes. The gripper doesn't stop above the
 boxes: it passes those points while already moving up or down, which rounds the corners of its path.

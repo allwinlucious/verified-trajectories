@@ -23,12 +23,12 @@ def joints_at(x, y):
 POINTS = [(0.43 + 0.15 * cos(2 * pi * k * 2 / 5), 0.15 * sin(2 * pi * k * 2 / 5)) for k in range(5)]
 
 
-def build():
+def build(theme="light"):
     states = [State(joints_at(*p)) for p in POINTS]
     return Demo(
         name="two_joint_arm", title="Two-joint arm",
         subtitle="Five points of a star; both joints arrive together",
-        planner=RuckigPlanner(), model=load(HERE / "arm.xml"),
+        planner=RuckigPlanner(), model=load(HERE / "arm.xml", theme),
         joints=["shoulder", "elbow"], labels=["shoulder", "elbow"], limits=LIMITS, start=states[0],
         moves=[Move(s, hold=0.25) for s in states[1:] + states[:1]],
         tools=[Tool("outer", (0.275, 0, -0.335), "tool tip")],

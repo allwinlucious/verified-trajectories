@@ -25,7 +25,7 @@ def axes(x, y, top):
     return x - OFFSET, y, top - HEIGHT
 
 
-def build():
+def build(theme="light"):
     picks = {"box one": (-0.32, -0.17), "box two": (-0.32, 0.0), "box three": (-0.32, 0.17)}
     home = State((0.0, 0.0, SAFE))
     moves = []
@@ -44,7 +44,7 @@ def build():
     joints = ["x", "y", "z"]
     return Demo(
         name="gantry", title="Three-axis gantry", subtitle="Picks three boxes and stacks them",
-        planner=RuckigPlanner(), model=load(HERE / "gantry.xml"), joints=joints, labels=joints, limits=LIMITS,
+        planner=RuckigPlanner(), model=load(HERE / "gantry.xml", theme), joints=joints, labels=joints, limits=LIMITS,
         start=home, moves=moves, tools=[TOOL],
         camera=dict(lookat=(0, 0, 0.27), distance=1.75, azimuth=62, elevation=-24), view=(24, -60),
         playback=boxes_playback(first, TOOL, BOX / 2, joints, set_joints))

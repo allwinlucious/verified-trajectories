@@ -1,6 +1,9 @@
 # One joint: a camera carriage on a linear rail
 
-![A camera carriage moves along a rail above a row of parts. Beside it: the camera's path in 3D with its velocity drawn as a curtain, and the joint's position, velocity, acceleration and jerk, which stay within their limits.](../media/rail.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../media/rail-dark.gif">
+  <img src="../media/rail-light.gif" alt="A camera carriage moves along a rail above a row of parts. Beside it: the camera's path in 3D with its velocity drawn as a curtain, and the joint's position, velocity, acceleration and jerk, which stay within their limits.">
+</picture>
 
 **Planned by this repository's verified binaries.** Each move is one call:
 

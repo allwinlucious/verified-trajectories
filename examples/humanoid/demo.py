@@ -53,12 +53,12 @@ for angle in (0.4, -0.4, 0.4, -0.4):
 POSES.append((STAND, 0.4))
 
 
-def model():
-    return environment(mujoco.MjSpec.from_file(str(MENAGERIE / "unitree_g1" / "g1.xml"))).compile()
+def model(theme="light"):
+    return environment(mujoco.MjSpec.from_file(str(MENAGERIE / "unitree_g1" / "g1.xml")), theme).compile()
 
 
-def build():
-    m = model()
+def build(theme="light"):
+    m = model(theme)
     foot = m.body("left_ankle_roll_link").id
     data = mujoco.MjData(m)
     mujoco.mj_kinematics(m, data)
