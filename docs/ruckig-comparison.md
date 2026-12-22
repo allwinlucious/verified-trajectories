@@ -15,6 +15,10 @@ times. Counts below distinguish the inputs sent to Ruckig from the cases checked
 | Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. The numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
 | Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
 
+The many-axis synchronization modes and per-axis settings have a separate
+exact reference and oracle run: see the [many-axes modes report](many-axes-modes.md)
+for the 12 disagreements found on 190 cases.
+
 The comparisons from any state are in their specs, each with its known differences:
 [velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),
 [jerk-limited moving states](../spec/position-jerk-state-1dof.md) and

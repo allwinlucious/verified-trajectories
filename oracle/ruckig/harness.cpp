@@ -206,6 +206,94 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        if (kind == "modes") {
+            size_t dofs = 0;
+            std::string control, sync, mask;
+            if (!(in >> dofs >> control >> sync >> mask)) continue;
+            if (dofs == 0) {
+                std::printf("%s -100 0 unreported\n", id.c_str());
+                continue;
+            }
+            if (mask == "-") mask = std::string(dofs, '1');
+            if (mask.size() != dofs) continue;
+            auto read_num = [&](double& out) -> bool {
+                std::string tok;
+                if (!(in >> tok)) return false;
+                char* endp = nullptr;
+                out = std::strtod(tok.c_str(), &endp);
+                return endp && *endp == '\0';
+            };
+            std::vector<double> p0(dofs), v0(dofs), a0(dofs), pf(dofs), vf(dofs),
+                af(dofs), v_max(dofs), a_max(dofs), j_max(dofs);
+            bool ok = true;
+            for (size_t i = 0; i < dofs; ++i) {
+                ok = ok && read_num(p0[i]) && read_num(v0[i]) && read_num(a0[i])
+                         && read_num(pf[i]) && read_num(vf[i]) && read_num(af[i])
+                         && read_num(v_max[i]) && read_num(a_max[i]) && read_num(j_max[i]);
+            }
+            if (!ok) continue;
+            ruckig::Ruckig<ruckig::DynamicDOFs> otg(dofs);
+            ruckig::InputParameter<ruckig::DynamicDOFs> input(dofs);
+            ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(dofs);
+            if (control == "velocity") {
+                input.control_interface = ruckig::ControlInterface::Velocity;
+            } else {
+                input.control_interface = ruckig::ControlInterface::Position;
+            }
+            if (sync == "TimeIfNecessary") {
+                input.synchronization = ruckig::Synchronization::TimeIfNecessary;
+            } else if (sync == "Phase") {
+                input.synchronization = ruckig::Synchronization::Phase;
+            } else if (sync == "None") {
+                input.synchronization = ruckig::Synchronization::None;
+            } else {
+                input.synchronization = ruckig::Synchronization::Time;
+            }
+            input.enabled.assign(dofs, true);
+            for (size_t i = 0; i < dofs; ++i) input.enabled[i] = (mask[i] == '1');
+            input.current_position = p0;
+            input.current_velocity = v0;
+            input.current_acceleration = a0;
+            input.target_position = pf;
+            input.target_velocity = vf;
+            input.target_acceleration = af;
+            input.max_velocity = v_max;
+            input.max_acceleration = a_max;
+            input.max_jerk = j_max;
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            const double duration = (result >= 0) ? trajectory.get_duration() : 0.0;
+            std::printf("%s %d %.17g unreported", id.c_str(), result, duration);
+            if (result >= 0) {
+                std::vector<double> p(dofs), v(dofs), a(dofs);
+                trajectory.at_time(duration, p, v, a);
+                for (size_t i = 0; i < dofs; ++i) {
+                    std::printf(" %.17g %.17g %.17g", p[i], v[i], a[i]);
+                }
+                std::vector<double> pz(dofs), vz(dofs), az(dofs);
+                trajectory.at_time(0.0, pz, vz, az);
+                if (duration > 0.0) {
+                    std::vector<double> pm(dofs), vm(dofs), am(dofs);
+                    const double tm = duration / 2.0;
+                    trajectory.at_time(tm, pm, vm, am);
+                    std::printf(" extra 2 0");
+                    for (size_t i = 0; i < dofs; ++i) {
+                        std::printf(" %.17g %.17g %.17g", pz[i], vz[i], az[i]);
+                    }
+                    std::printf(" %.17g", tm);
+                    for (size_t i = 0; i < dofs; ++i) {
+                        std::printf(" %.17g %.17g %.17g", pm[i], vm[i], am[i]);
+                    }
+                } else {
+                    std::printf(" extra 1 0");
+                    for (size_t i = 0; i < dofs; ++i) {
+                        std::printf(" %.17g %.17g %.17g", pz[i], vz[i], az[i]);
+                    }
+                }
+            }
+            std::printf("\n");
+            continue;
+        }
+
         ruckig::Ruckig<1> otg;
         ruckig::InputParameter<1> input;
         if (!parse_input(in, kind, input)) continue;
