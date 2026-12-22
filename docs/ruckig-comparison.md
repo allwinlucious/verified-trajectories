@@ -1,4 +1,4 @@
-## Comparison with Ruckig
+# Comparison with Ruckig
 
 The [harness](../oracle/ruckig/) calls Ruckig's public API at a pinned commit. The tests compare its durations
 and selected profile values with the specs, using exact fractions or 50-digit decimals for the reference
@@ -13,9 +13,14 @@ times. Counts below distinguish the inputs sent to Ruckig from the cases checked
 | Jerk-limited velocity | 20,063 inputs, 20,057 in range | Final velocity and peak acceleration passed within the numerical tolerances. The worst duration error against the Lean-proved S-curve was **1.54 ulp**. |
 | Rest-to-rest position, jerk limited | 20,090 inputs, 20,069 in range | Final position and midpoint velocity passed the checks. The worst duration error against the Lean-proved 7-phase S-curve was **2.99 ulp**. |
 | Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. The numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
-| Synchronized rest-to-rest axes | 0 multi-axis cases | The harness uses one axis. A multi-axis test would request Ruckig time synchronization with continuous duration and jerk limits disabled, use the same per-axis distances and bounds as the Lean model, check each axis's final state, and compare the common duration with the proved `max_i T*_i`. |
+| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
 
-The verified x86-64 **Rattle binary** was run on the same **81,079 velocity inputs**. It passed
+The comparisons from any state are in their specs, each with its known differences:
+[velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),
+[jerk-limited moving states](../spec/position-jerk-state-1dof.md) and
+[the general case](../spec/position-jerk-general-1dof.md).
+
+The verified x86-64 **velocity binary** was run on the same **81,079 velocity inputs**. It passed
 [`tests/check.py --strict`](../tests/check.py) on the full spec range, with a worst `fastest` duration error
 of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were identical. Of the **33,575**
 `with_duration` cases where both implementations met the requested time within tolerance, **33,573**
