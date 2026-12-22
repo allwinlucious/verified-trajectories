@@ -519,7 +519,7 @@ The acceleration is Lipschitz, so both sums converge to its integral.
 The resulting velocity is continuous and the same argument applies to
 position.
 
-[rattle/position_jerk_general/specs/Motion.antt:23-29](../rattle/position_jerk_general/specs/Motion.antt#L23-L29)
+[rattle/position_jerk_general/specs/Motion.antt:24-30](../rattle/position_jerk_general/specs/Motion.antt#L24-L30)
 
 ```antt
 abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -541,7 +541,7 @@ time for the exact input. The representatives must include a time no
 later than any competitor. For several roots in one interval choose the
 earliest one.
 
-[rattle/position_jerk_general/specs/Lib.antt:106-119](../rattle/position_jerk_general/specs/Lib.antt#L106-L119)
+[rattle/position_jerk_general/specs/Lib.antt:105-118](../rattle/position_jerk_general/specs/Lib.antt#L105-L118)
 
 ```antt
 -- For coincident words take the earliest represented real contact.

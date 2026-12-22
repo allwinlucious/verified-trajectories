@@ -87,6 +87,12 @@ def edges(binary):
     cases.append((7.944630754938178, 0.12370009290386419, -0.0026209585306311567,
                   0.4126231274086418, -0.757161306300012, 0.5445889542970745,
                   2.658772157400625, 17.95125036388621))
+    # Reflection must preserve zero acceleration. A one-word speed deficit
+    # or travel against the velocity must leave the cruise branch.
+    cases += [(-7, -3, -0., -3, 0, 3, 2, 5),
+              (10000, 1e-6, 0, 1e-6, 0, 1e-6, 1, 1e6),
+              (2, math.nextafter(1., 0.), 0, 1, 0, 1, 1, 1),
+              (-1, 1, 0, 1, 0, 1, 1, 1)]
     # At the speed cap the exact optimum is D/V. Halving either allowance fails.
     cases += [(math.nextafter(3., 4.), 3, 0, 3, 0, 3, 1, 1),
               (tiny, 1.25, 0, 1.25, 0, 1.25, 1, 1)]

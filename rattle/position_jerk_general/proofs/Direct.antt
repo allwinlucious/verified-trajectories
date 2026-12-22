@@ -1,9 +1,10 @@
-from Rattle.position_jerk_general.specs use Inputs, value, F, Rise, Certified, Linear, top, Finite, Timed, Contact, Cover, shortest
+from Rattle.position_jerk_general.specs use Inputs, value, F, Rise, Certified, Linear, top, Finite, Timed, Contact, Cover, shortest, Within, Cruise
+from Rattle.position_jerk_general.crate.proofs.Cruise use cruise_cover, gap
 from Rattle.position_jerk_general.crate.proofs.Rise use attain
 from Rattle.position_jerk_general.crate.proofs.Minimum use from_cover
 from RattleFloats.Solve.Rat use alike, atom, lin, ring, follows, ◌&◌, ◌✕◌
 from RattleFloats.Proofs.Fractions use zero-//
-from reals.Rational.Rat use 𝟘, neg, ◌≤◌, ◌//◌, ◌*◌, ◌-◌
+from reals.Rational.Rat use 𝟘, neg, ◌≤◌, ◌//◌, ◌*◌, ◌-◌, ◌+◌
 from native.Rat use ≤_dec, total, leb→≤
 from Prim.Native.Nat use ℕ, ◌^◌
 from std.Logic use inl, inr
@@ -69,3 +70,51 @@ certify d u b w f v a j z q domain ramp finite flip (_, small, lo, hi) =
       ], λ s path. (q, inl refl, least.1 s path)) in
     (cover, checked d u b w f v a j z domain ramp finite flip, close,
      from_cover d u b w f v a j b z 0 0 0 [ q ] domain close cover)
+
+room_cruise : 100000000000000000 // 1 ≤ value top
+unfolding R.leb ◌//◌
+room_cruise = leb→≤ _ _ tt
+
+cruise : (d v a j q : ℕ) → Inputs d v 0 v 0 v a j → 𝟘 ≤ value d
+    → Linear (value v) (value d * value j) 0 top q → Certified d v 0 v 0 v a j 0 0 0 0 q q
+cruise d v a j q domain dn (_, small, lo, hi) =
+    let jp : 𝟘 ≤ value j = lin domain.2.0 (reify atom) unfold follows in tt in
+    let vp : 𝟘 ≤ value v = lin domain.0.0 (reify atom) unfold follows in tt in
+    let an : 𝟘 ≤ value a = lin domain.1.0 (reify atom) unfold follows in tt in
+    let low : value v * value q ≤ value d * value j = elim lo [
+      | inl edge ↦ rw (edge, zero) (lin (dn ✕ jp) (reify atom) unfold follows in tt)
+      | inr h ↦ h
+    ] in
+    let high : value d * value j ≤ value v * value (q ⊕ 1) = elim hi [
+      | inl edge ↦ rw edge
+        (lin (domain.3.1 ✕ jp & domain.2.1 & room_cruise ✕ vp & domain.0.0) (reify atom) unfold follows in tt)
+      | inr h ↦ total _ _ h
+    ] in
+    let (nn, ordered, step) = gap q small in
+    let tiny : value v * (1 // (2 ^ 1074)) ≤ (1 // (2 ^ 52)) * value j =
+      lin (domain.0.1 & domain.2.0) (reify atom) unfold follows in tt in
+    let cap : 𝟘 ≤ value v * value j = lin (vp ✕ jp) (reify atom) unfold follows in tt in
+    let bound : Within (value v * value j * value q - value d * value j * value j)
+        ((1 // (2 ^ 40)) * (value j * value j + value v * value j * value q)) =
+      (lin (high ✕ jp & step ✕ vp ✕ jp & tiny ✕ jp & jp ✕ jp & cap ✕ nn) (reify atom) unfold follows in tt,
+       lin (low ✕ jp & jp ✕ jp & cap ✕ nn) (reify atom) unfold follows in tt) in
+    let zz : 𝟘 ≤ 𝟘 = lin tt (reify atom) unfold follows in tt in
+    let contact : Contact d v 0 v 0 v a j 0 0 0 0 q = rw zero
+      (omega, omega, omega, omega, omega,
+       (zz, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+        an, an, zz, zz, nn, inl zz, inl zz, inr (zz, zz)),
+       ((lin cap (reify atom) unfold follows in tt, lin cap (reify atom) unfold follows in tt), inl zz,
+        (lin bound.0 (reify atom) unfold follows in tt, lin bound.1 (reify atom) unfold follows in tt)),
+       (ring (reify atom) unfold alike in tt,
+        (lin cap (reify atom) unfold follows in tt, lin cap (reify atom) unfold follows in tt),
+        (lin bound.0 (reify atom) unfold follows in tt, lin bound.1 (reify atom) unfold follows in tt))) in
+    let first : shortest [ q ] ≡ q = min-eq_left omega in
+    let close : Timed 0 0 0 0 0 0 q (shortest [ q ]) = rw (first, zero)
+      (small, lin tt (reify atom) unfold follows in tt, lin ordered (reify atom) unfold follows in tt) in
+    let cover = cruise_cover d v a j q domain dn small low high in
+    (cover, contact, close, from_cover d v 0 v 0 v a j 0 0 0 0 q [ q ] domain close cover)
+
+pub certify_cruise : (d u b w f v a j q : ℕ) → Inputs d u b w f v a j → Cruise d u b w f v
+    → Linear (value v) (value d * value j) 0 top q → Certified d u b w f v a j 0 0 0 0 q q
+certify_cruise d u b w f v a j q domain (dn, uv, wv, bz, fz) window =
+    rw (uv, wv, bz, fz) (cruise d v a j q (rw (uv, wv, bz, fz) at domain) dn window)

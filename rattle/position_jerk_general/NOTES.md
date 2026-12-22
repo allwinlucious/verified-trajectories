@@ -71,6 +71,28 @@ acceptance theorem therefore rules out rejection for this proposal.
 Reflection covers the other jerk sign. The CLI chooses the orientation
 and passes the singleton list in Rust.
 
+### Joining phases and travelling at the speed limit
+
+[The phase proof](proofs/Pieces.antt) constructs a real `Motion` from
+any nonempty finite sequence satisfying [`Pieces`](specs/Motion.antt).
+Each constant-jerk piece supplies exact endpoint equations, nonnegative
+time, bounds on jerk and endpoint states, and a common weak sign for its
+two endpoint accelerations. Split at zero acceleration to use this
+criterion. The proof joins the two primitives and checks the jerk bound
+even on intervals that cross a join. Constructing such sequences for
+arbitrary isolated roots remains open.
+
+For D ≥ 0, u = w = V and b = f = 0, [the cruise proof](proofs/Cruise.antt)
+uses one piece of length D/V. The position primitive bounds any other
+displacement by VT, so this motion is least. It gives `Cover` for a
+singleton word q below `top` given V·F(q) ≤ DJ ≤ V·F(q+1).
+`matches_cruise` decides the signed input condition on canonical zeros.
+[The word proof](proofs/Direct.antt) derives both bracket inequalities
+from `Linear`, including the two endpoints of the bisection. The spacing
+of q bounds the rounded displacement error even at underflow. This proves
+`Certified` for the actual word returned by `direct::cruise`. The CLI
+still needs to select this branch.
+
 ### Remaining branches
 
 [The search](src/candidates.rt) works in the scaled units of the
