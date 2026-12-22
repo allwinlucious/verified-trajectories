@@ -69,23 +69,34 @@ Braking: from a state within the new limits, a stop exists within
 A measured state, or a limit lowered while moving, can leave the axis outside its limits. The motion then has two
 parts: a **recovery** back into the limits, then the time-optimal motion to the target.
 
-**When it happens.** All of this starts from the planning state and uses the effective limits (library spec). An axis
-recovers in two cases, and otherwise has `T_r = 0` and the ordinary motion:
+**When it happens.** All of this starts from the planning state and uses the effective limits (library spec). A limit
+is exceeded only when no motion within the limits exists at all. An axis recovers in exactly one case, and otherwise
+has `T_r = 0` and the ordinary motion:
 
-1. **No motion:** there is no motion from its state to the target at any duration, and no rest of an old trajectory
-   applies.
-2. **No acceptable duration:** its settled speed `w` is past a velocity limit, and the call's requirements cannot be
-   met without a recovery: no duration satisfies `t_min`, `Discrete` and, in a synchronized group, is common to all its
-   axes. Then every axis with `w` past a limit, among those the failed requirement covers, recovers.
+1. **No motion within limits:** there is no motion from its state to the target satisfying the limits at any duration,
+   and no rest of an old trajectory applies. A current `v` or `a` outside its limits is included, since no motion
+   within limits can start there.
 
-The second case exists because such an axis cannot stretch: removing `a` forces the velocity to `w`, so each of its
-motions is shorter than `|a|/j`. The rest of an old trajectory counts only if it meets the requirements too. So a
-state late in a trajectory, replanned with nothing new to satisfy, continues as before.
+If at least one motion within the limits exists, the axis does not recover. When a timing setting (`t_min`,
+`Discrete`, or a common duration in a synchronized group) admits no duration of such a motion, the result is
+`ErrorInvalidInput` (no common duration for a group), never a recovery past a limit. Such an axis can have a nonempty
+but bounded within-limit feasible set: with settled speed `w` past a limit, removing `a` forces the velocity to `w`,
+so each within-limit motion is shorter than `|a|/j`, and a timing setting can rule out all of them. The rest of an
+old trajectory is returned only if the timing settings have not become stricter: `t_min` was not raised and the
+discretization setting is unchanged (same mode, and same `δ` when `Discrete`). Then it is a motion within the limits
+and is returned as before (library spec), `t_min` is not applied again to it, and in `Discrete` its duration is
+`(K − k_cycle) δ` by cycle count (old cycle count minus the current cycle index; the group's own count for a
+synchronized group). If `t_min` is raised or discretization changes, the rest does not qualify: the call is planned
+normally under the new settings and returns a motion meeting them, or `ErrorInvalidInput` when no within-limit motion
+meets them.
 
-What is proved for this path (to be proved): after recovery every long enough duration is feasible, so provided the
-target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min`, a multiple of `δ` and a common duration all exist. The
-limits hold on `[T_r, T]`, the recovery bounds on `[0, T_r]`, and `T` is least **given** the fastest recovery, not over
-all motions. If the target fails that condition and no duration qualifies, the result is `ErrorInvalidInput`.
+What is proved for this path (to be proved): after recovery every long enough duration is feasible for that axis, so
+provided the target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min` and a multiple of `δ` exist for that axis. A
+guaranteed common duration exists only if every other axis of the group also has all long durations; otherwise the
+intersection with the other axes' feasible sets may still be nonempty, but if it is empty the result is
+`ErrorInvalidInput`. The limits hold on `[T_r, T]`, the recovery bounds on `[0, T_r]`, and `T` is least **given** the
+fastest recovery, not over all motions. If the target fails that condition and no duration qualifies, the result is
+`ErrorInvalidInput`.
 
 A recovery ends in a state from which the limits can be kept for any valid target. A state `(v, a)` is
 **within limits** in this sense when `a ∈ [a_min, a_max]`, `v ∈ [v_min, v_max]` and
@@ -128,14 +139,16 @@ With `j_max = ∞` only the velocity can be outside: decelerate at the limit tow
 
 The output must report `T_r`, so the caller knows until when the limits may be exceeded.
 
-**Range:** `|a0| ≤ 1e6`, and `|v0| ≤ 1e6` in position control; velocity control keeps the library's range for `v0`.
-Beyond that, or non-finite, `ErrorInvalidInput`. If no motion to the target exists from
-any recovery end state, `ErrorInvalidInput`.
+**Range:** `|a0| ≤ 1e6`, and `|v0| ≤ 1e6` in both controls (velocity control accepts the same current-velocity range
+as position control). Beyond that, or non-finite, `ErrorInvalidInput`. If no motion to the target exists from any
+recovery end state, `ErrorInvalidInput`. A recovery that leaves the supported displacement range also returns
+`ErrorInvalidInput`: in position control the main part starts at `p_r`, and `|pf − p_r| ≤ 1e4` must hold (a solver
+with a wider displacement range would remove this).
 
 With many axes each axis recovers on its own; axis `i` in a synchronized group has the feasible set
 `T_r,i + Feasibleᵢ(x_r,i)`, and the group duration is the least common element. In phase synchronization the fallback
 of many-axes-modes.md applies when any axis of the group needs a recovery. `independent_min_durations` includes the
-axis's own recovery, `T_r,i + T*(x_r,i)`.
+axis's own recovery, `T_r,i + T*(x_r,i)`; for a kept rest the library spec's rule applies.
 
 ## 3. Minimum duration
 
@@ -143,22 +156,28 @@ Optional input `t_min ≥ 0`, in seconds. The answer is exact:
 
     T = min { t ∈ Feasible | t ≥ t_min },
 
-the least feasible duration that is at least `t_min`, with `Feasible` the set for the axis or the synchronized group.
+the least feasible duration that is at least `t_min`, with `Feasible` the set for the axis or the synchronized group
+(except for a kept rest of an old trajectory with an unchanged target whose timing settings have not become stricter,
+where `t_min` is not applied again; section 2).
 So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t_min` is blocked or below `T*`.
 
-- It exists when the target passes its directional condition, after a recovery where section 2 calls for one: every
-  long enough duration is then feasible, and feasible sets are closed.
+- It exists if a recovery applies (section 2, case 1) and the target passes its directional condition, or if the
+  state and target both pass theirs without recovery: every long enough duration is then feasible, and feasible sets
+  are closed. If the state's directional condition fails while a motion within the limits exists and `t_min` rules
+  out all of them, the result is `ErrorInvalidInput` (section 2).
 - It is `t_min` or a boundary point of a feasible set above `t_min`, so it is among `t_min` and the same finite
   candidates as the synchronized duration.
 - With `None`, it applies to each axis on its own: `Tᵢ ≥ t_min`. It does not apply to disabled axes. With no enabled
   axis, `T = t_min`.
 - With a recovery, it bounds the total: the main part is at least `max(0, t_min − T_r)`.
+- It is not applied again to a kept rest of an old trajectory with an unchanged target, provided `t_min` was not raised
+  and the discretization setting is unchanged (section 2).
 
 `t_min = 0` changes nothing. **Errors:** `t_min` negative, NaN or infinite: `ErrorInvalidInput`; `t_min > 1e13`:
 `ErrorTrajectoryDuration`.
 
 A slower motion still obeys every limit and reaches the target exactly at `T`. Which of the motions of duration `T`
-is returned is free.
+is returned is free, except that an axis at rest at its target (defined in many-axes-modes.md) stays there.
 
 ## 4. Durations as multiples of the control cycle
 
@@ -170,15 +189,19 @@ is reached exactly at a control cycle. It needs the cycle time `δ`.
 Here `δ` is the exact value of the binary64 input (`0.001` is not exactly one thousandth), and `k δ` is the exact
 product. The output gives `k`. In the online loop the result is `Working` while the cycle count is below `k` and
 `Finished` from cycle `k` on; in this mode the count decides, not the sum of the rounded phases, which can differ from
-`k δ` by up to `ε T + η`. `sample` follows its ordinary rules (the phases up to their sum, then the end state), so at
-cycle `k` it is on target within `E_p, E_v` plus the motion's change over that difference.
+`k δ` by up to `ε T + η`. `sample` follows its ordinary rules (the phases up to their sum, then the held exact target
+of the library spec), so at cycle `k` it is on target within `E_p, E_v` plus the motion's change over that difference.
 
-- **Existence:** as for `t_min`: all long enough durations are feasible, so some multiple is.
+- **Existence:** as for `t_min`: when all long enough durations are feasible some multiple is; if a bounded
+  within-limit set has no multiple meeting the requirement, `ErrorInvalidInput` (section 2).
 - **Finite search:** `k` is `⌈x/δ⌉` for `x` equal to `t_min`, some `Tᵢ*`, or a right end of a blocked interval: if `k δ`
   is the least feasible multiple and `(k−1) δ` is at or above the lower bound, then `(k−1) δ` is infeasible for some
   axis, and that axis has a boundary point in `((k−1) δ, k δ]`.
 - With `None`, each axis gets its own `kᵢ`. With a recovery, `T_r + T_main = k δ`.
 - **Errors:** `k > 2⁵³`: `ErrorTrajectoryDuration`. Discretization without a `δ`: `ErrorInvalidInput`.
+- **Kept rest:** with `t_min` not raised and `Discrete` and `δ` unchanged, a kept rest of an old trajectory lasts
+  `(K − k_cycle) δ` by its old cycle count (old count `K` minus old cycle index `k_cycle`), and the returned `k` is
+  `K − k_cycle`; otherwise the rest does not qualify and the new setting applies (section 2).
 
 ## Guarantees
 
@@ -188,8 +211,11 @@ For every successful calculation:
    instant of `[T_r, T]`; the jerk limit on all of `[0, T]`; bounds 2 and 3 of the recovery on `[0, T_r]`.
 2. **Recovery** is as fast as possible, within `ε T_r + η`.
 3. **Target** reached at `T`, within the library spec's `E_p, E_v`.
-4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min`.
-5. **Discrete:** the returned `k` is exactly the `k` above. There is no tolerance on `k`.
+4. **Duration:** the returned `T` is within `ε T + η` of the real value defined above, and `T ≥ t_min` (except for a
+   kept rest of an old trajectory whose `t_min` was not raised and discretization is unchanged, section 2).
+5. **Discrete:** for a newly planned motion the returned `k` is exactly the `k` above; for a kept rest under unchanged
+   `Discrete` settings it is the rest's count `K − k_cycle` (old cycle count minus old cycle index). There is no
+   tolerance on `k`.
 6. **Compatibility:** with `v_min = −v_max`, `a_min = −a_max`, a state within limits, `t_min = 0` and continuous
    durations, the result is that of the earlier specs.
 
@@ -217,9 +243,15 @@ For every successful calculation:
 | very narrow `[v_min, v_max]` with large `a_max` | recovery does not overshoot the other side |
 | current state outside both velocity and acceleration limits, opposite signs | passes guarantee 1 |
 | settled speed inside the limits: `v = v_max` or `a = a_max`; 1 ulp outside; `1e-9` relative outside | `T_r = 0`; `T_r = 0`; tiny positive `T_r` |
-| `v0 = 0.9`, `a0 = 1`, `v_max = a_max = j = 1`, target `0.05 s` ahead on the jerk `−1` ramp, `t_min = 2` | recovery, `T_r = 1 + √0.8 ≈ 1.894`, `T ≥ 2` |
-| that axis late in its motion, in a `Time` group whose other axis gets a longer target | recovery of that axis, a common duration |
+| `v0 = 0.9`, `a0 = 1`, `v_max = a_max = j = 1`, target `0.05 s` ahead on the jerk `−1` ramp, `t_min = 2` | `ErrorInvalidInput`: a motion within limits exists (`0.05 s`), so no recovery past the limit for a timing setting |
+| an axis late in its motion with settled speed past a limit, in a `Time` group whose other axis gets a longer target and no common duration within limits | `ErrorInvalidInput`; no recovery past the limit for the group requirement |
 | late in a trajectory that arrives at `v_max` with `af > 0`, `a_max` doubled, same target | `T_r = 0`, no longer than the rest of the old motion |
+| late in a trajectory, same target, `t_min` unchanged and rest shorter than `t_min` | rest returned; `t_min` not applied again |
+| late in a trajectory, same target, `t_min` raised above the rest | rest not kept; new plan meets the new `t_min` or `ErrorInvalidInput` |
+| late in a trajectory, same target, Continuous switched to `Discrete` mid-motion | rest not kept; new plan gives a multiple of `δ` or `ErrorInvalidInput` |
+| old trajectory in `Discrete`, cycle `k < K`, same target, `Discrete` and `t_min` unchanged | rest lasts `(K − k) δ` by cycle count, no recovery |
+| `j_max = ∞`, `v_max = a_max = 1`, `v0 = 1000`, `D = 1` | `ErrorInvalidInput`: recovery leaves `|pf − p_r| > 1e4` |
+| axis at rest at its target, slower duration required (`t_min` or group) | stays at target |
 | target outside the limits | `ErrorInvalidInput` |
 | `j = ∞`, `D = 0`, `v0 = vf = 1`, `v_max = a_max = 1`, `t_min = 1` | `T = 4` |
 | the same, `t_min = 0`, `Discrete`, `δ = 0.75` | `T = 0`, `k = 0` |
@@ -238,7 +270,8 @@ For every successful calculation:
   over them, so it does not depend on it, but an implementation must find the minimum.
 - **Noise at a limit.** Past `τ`, a small excess is recovered. `T_r` itself can jump: once the settled speed is past a
   limit and no motion exists, it is at least `|a0|/j`. Near a jump of `T*` the following motion can also differ a lot
-  from the one computed from inside.
+  from the one computed from inside. With `t_min`, every recalculation counts `t_min` from now again, so with a
+  measured state that changes each cycle the axis can be held back forever and never arrive.
 - **Exact decisions** of `k` and of feasibility at `t_min` need comparisons with algebraic numbers; see
   many-axes-modes.md.
 - **Discrete with `None`:** each axis on a multiple of `δ` is our choice.
