@@ -77,6 +77,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
+| 2026-12-22 | **Lean → AnTT translator trial (S1).** Rattle's translator translated one theorem, `Velocity1D.fastest_isLeast`, and both AnTT kernels checked it ([trial](docs/lean-translator.md)). The `rattle/velocity` crate cannot use it yet without a bridge proof. |
 | 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries (seven with P6a and P6b). CI checks the excerpts against their sources. |
 | 2026-12-21 | **P6's closed form is a minimum over a finite list.** `PositionJerkGeneral1D.roots_finite` and `tClosed_eq_min'`: the candidate times are finite (each branch is the image of an explicit nonzero quartic or quadratic's roots, or a single value), so the least time is the `min` of a finite set. Written by Muse Wonder; reviewed by Claude Sonnet. |
 | 2026-12-21 | **P7 meets Ruckig.** On 10,000 synchronized cases with 2–6 axes from arbitrary states, Ruckig's common duration agrees with the reference `T_sync` (`tests/sync.py`, built on the envelope test of `exists_motion_iff`): 0 unexpected differences, worst relative error 8.5·10⁻¹⁶. In 600 cases, blocked intervals push `T_sync` past the slowest axis's own optimum, by up to 28 s, and Ruckig agrees there too. The three known differences carry over P6's identical-state case. Written by Muse Wonder; reviewed by Claude Sonnet. |
