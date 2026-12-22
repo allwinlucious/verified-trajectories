@@ -63,7 +63,8 @@ with the value:
 Duration-accuracy bounds become **tighter** thanks to the cap, not looser: at `T* = 7e3`,
 `2⁻⁵¹·T* = 3.1086244689504383e-12`, `2⁻⁵²·T* = 1.5543122344752192e-12`, and
 `8·2⁻⁵²·T* = 1.2434497875801753e-11` (the old `1e13` cap allowed `4.4e-3`, `2.2e-3`, and `1.8e-2`
-seconds respectively). The `η` underflow terms stay as they are.
+seconds respectively). Duration-accuracy `η` terms stay as they are; endpoint underflow terms now
+scale with `max(1, limit)` (review found fixed `4η`/`8η` miss subnormal durations by `10⁴`–`10⁵`).
 
 ## Per crate
 

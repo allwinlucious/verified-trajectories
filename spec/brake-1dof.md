@@ -98,10 +98,14 @@ duration cap; the cap is an accepted-output rule for the solver.
 **Range and bound status.** The `brake` binary still has the old range and the old bounds:
 `check_range` requires `v_max, a_max, j ∈ [1e-6, 1e6]`, an invalid input returns the empty
 (all-zero) profile rather than an error, there is no duration error for a stop longer than `7e3 s`,
-and its spec/contract uses the old `1 + 1e-12` limit allowance and fixed `1e-8` rest tolerances.
-The new accuracy bounds below are relative/ulp-floored (with `u = 2⁻⁵³`); they follow
-`docs/wide-limit-bounds.md` and require the downward-bias proof and relative rest estimates
-described there. The current binary does not yet accept either the range or the new bounds.
+and its old contract gives `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
+`T ≤ T_stop < 1e13`, `|v_end| < 1e-8`, `|a_end| < 1e-8`, and
+`|T − T_opt| ≤ 8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴`.
+The new accuracy bounds below are relative/ulp-floored (with `u = 2⁻⁵³`); the rest bounds use the
+derived constants `75u` and `22u` (the tighter `42u`/`11u`, or `44u`/`12u`, are targets that need
+the proof/code tightened; `44u`/`12u` fail on the wide sample). `docs/wide-limit-bounds.md` proposes
+the downward-bias proof and relative rest estimates, not yet written. The current binary does not
+yet accept either the range or the new bounds.
 
 ## What `stop` guarantees
 
@@ -109,10 +113,10 @@ The safety proof, proved first. Comparisons of polynomials and tolerances below 
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
-2. **Within limits:** every `|ji| ≤ j` exactly. At every instant
-   `|a(s)| ≤ a_max` and `|v(s)| ≤ v_max`, exactly with no positive allowance (the downward
-   contraction `TIME_SCALE` absorbs the rounding; `docs/wide-limit-bounds.md` gives the sign and
-   monotonicity proof). Rounded phase times can move an acceleration switch and change the
+2. **Within limits:** every `|ji| ≤ j` exactly. The required bound is
+   `|a(s)| ≤ a_max` and `|v(s)| ≤ v_max` exactly (a target; the existing proof allows
+   `1 + 22·2⁻⁵³` times each limit, and `docs/wide-limit-bounds.md` proposes a sign and monotonicity
+   proof, not yet written). Rounded phase times can move an acceleration switch and change the
    integrated velocity, including at a state with zero headroom; the proof must handle this without
    the old `1 + 1e-12` slack. Acceleration extrema are at phase endpoints. Velocity extrema are at
    endpoints or interior zeros of acceleration.
@@ -120,10 +124,12 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `T ≤ T_HI = 7e3`. At `v0 = a0 = 0` all durations are zero. Rounding each exact construction
    duration downward is one way to preserve the bound on the real sum; if the least stop exceeds
    `T_HI`, the call returns `ErrorTrajectoryDuration` instead.
-4. **Reaches rest:** `|v_end| ≤ 44·2⁻⁵³·v_max + 4·2⁻¹⁰⁷⁴` and
-   `|a_end| ≤ 12·2⁻⁵³·a_max + 4·2⁻¹⁰⁷⁴`, relative to the limits with underflow terms.
-   These replace the fixed `1e-8` bounds, which are below one ulp at `1e9`; the observed worst
-   cases are about `42·2⁻⁵³·v_max` and `11·2⁻⁵³·a_max` (`docs/wide-limit-bounds.md`).
+4. **Reaches rest:** `|v_end| ≤ 75·2⁻⁵³·v_max + 4·2⁻¹⁰⁷⁴·max(1, v_max)` and
+   `|a_end| ≤ 22·2⁻⁵³·a_max + 4·2⁻¹⁰⁷⁴·max(1, a_max)`, relative to the limits with
+   limit-scaled underflow terms. These derived constants replace the fixed `1e-8` bounds, which
+   are below one ulp at `1e9`; the observed worst cases are about `48u·v_max` and `13u·a_max`, and
+   `42u`/`11u` (or `44u`/`12u`) are tighter targets for later proof/code tightening
+   (`docs/wide-limit-bounds.md`).
 
 The optimality proof is in AnTT, by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
 [`specs.Optimal`](../rattle/brake/specs/Lib.antt) uses the same real `T_opt` for both guarantees.

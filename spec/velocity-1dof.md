@@ -42,7 +42,7 @@ whose fastest motion takes more than `T_HI` is rejected for its duration instead
 | `L_HI` | `1e9`, exclusive | New upper bound: every acceleration limit is below `1e9` |
 | `T_LO` | `1e-9` | Retained lower bound the proof needs: keeps the duration divisor away from zero and lets the proof absorb the absolute rounding term (`carry`) in the feasibility estimate |
 | `T_HI` | `7e3` | New maximum trajectory duration in seconds |
-| `V_TOL(v0, vf)` | `max(1e-8, 4·2⁻⁵³·max(|v0|, |vf|))` | Relative, ulp-floored final-velocity tolerance; replaces the fixed `1e-8` that binary64 cannot hold near `1e9` |
+| `V_TOL(v0, vf)` | `max(1e-8, 8·2⁻⁵³·max(|v0|, |vf|))` | Relative, ulp-floored final-velocity tolerance; replaces the fixed `1e-8` that binary64 cannot hold near `1e9`. The factor is `8u` because subtraction, division and multiplication each cost at most `u·|Δv| ≤ 2u·V` and the final sum at most `u·V`; `4u` fails on 196 of 10⁶ wide cases (worst `5.5u`) |
 | `A_TOL` | `2⁻⁵⁰` (8 units of `2⁻⁵³`) | How far `with_duration` may exceed a limit, relative to it, to allow for rounding; replaces the loose `1e-12` |
 
 The lower limits are part of the contract: each bounds a division or reciprocal that the proofs
@@ -60,10 +60,11 @@ requested `t_f > 7e3 s`, are `ErrorTrajectoryDuration`. A valid `with_duration` 
 
 **Range and bound status.** The `velocity` binary still has the old range and the old bounds: it checks
 `|v0|, |vf| ≤ 1e6`, `a_max, |a_min| ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
-that old range, has no error for a duration above `7e3`, uses `V_TOL = 1e-8` and `A_TOL = 1e-12`, and
-pads limits by `1.0000000000005`. Reaching the new range and bounds also needs the code padding
-tightened to about `1 + 2⁻⁵¹` and the proof bounds widened; the current binary does not yet accept
-either.
+that old range, has no error for a duration above `7e3`, proves `0 ≤ p.t ≤ 1e13` for `fastest`,
+uses `V_TOL = 1e-8` and `A_TOL = 1e-12`, and pads limits by `1.0000000000005`. The old proof's
+duration-accuracy bound is `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` (unchanged). Reaching the new range and bounds also
+needs the code padding tightened to about `1 + 2⁻⁵¹` and the proof bounds widened; the current binary
+does not yet accept either.
 
 ## What `fastest` guarantees
 

@@ -85,10 +85,11 @@ its duration.
 A valid input whose least trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
 **Range and bound status.** The `position_jerk` binary still has the old range and the old bounds: it
-checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, has no duration error, uses fixed
-distance tolerance `1e-8`, and allows `(1 + 1e-12)` for both peak limits with the old nearby-limit
-proof constant. The new accuracy bounds below are relative to the values, ulp-floored: the peak
-targets `1 + 5·2⁻⁵³` and the distance target `max(1e-8, 8·2⁻⁵³·D)` follow
+checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, has no duration error, proves
+`4r + 2h + c ≤ 1e13` and `|T − T*| ≤ 8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`, uses the old peak bounds
+`A ≤ (1 + 1e-12) a_max` and `W ≤ (1 + 1e-12) v_max`, and the fixed distance tolerance `1e-8` (with
+old nearby-limit constant `σ = 1 + 2⁻⁴⁹`). The new accuracy bounds below are relative to the values,
+ulp-floored: the peak targets `1 + 5·2⁻⁵³` and the distance target `max(1e-8, 8·2⁻⁵³·D)` follow
 `docs/wide-limit-bounds.md` (after tightening the `Candidate`/`Roots` estimates); the current binary
 does not yet accept either the range or the new bounds.
 

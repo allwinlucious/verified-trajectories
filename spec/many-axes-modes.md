@@ -17,7 +17,8 @@ library's range or a disabled axis's finite-state condition is `ErrorInvalidInpu
 duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). Accuracy bounds are
 relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
 binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries still
-have their old range and old bounds; no many-axis binary exists yet.
+have their old range and old bounds (stated exactly in each solver spec's status paragraph); no many-axis
+binary exists yet.
 
 ## Input
 

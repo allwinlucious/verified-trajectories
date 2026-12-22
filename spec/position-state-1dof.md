@@ -181,16 +181,19 @@ move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 **Range and bound status.** The `position_state` binary still has the old range
 and the old bounds: `main` asserts `|D| ≤ 10000` and
 `v_max, a_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of returning
-an error), has no duration error, and its contract uses the old
-`1 + 1e-12` velocity allowance, fixed `1e-8` final velocity allowance, and
-`max(1e-8, 3e-15 v_max²/a_max)` position allowance. The new accuracy bounds
-below are relative/ulp-floored (write `u = 2⁻⁵³`): velocity at most `v_max`
-exactly, final velocity error at most `2⁻⁵¹·v_max = 4u·v_max` (plus an
-underflow term), and final position error at most
-`4·2⁻⁵²·v_max·T = 8u·v_max·T` (plus an underflow term), with `T` the returned
-total duration. They follow `docs/wide-limit-bounds.md` and need the marked
-proof changes; the current binary does not yet accept either the range or the
-new bounds.
+an error), has no duration error, proves `T ≤ 1e13`, and its contract uses the
+old `(1 + 1e-12) v_max` allowance, fixed `< 1e-8` final velocity allowance,
+and `max(1e-8, 3e-15 v_max²/a_max)` position allowance (with duration
+accuracy `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`). The new accuracy bounds below are
+relative/ulp-floored (write `u = 2⁻⁵³`): velocity at most
+`(1 + 2⁻⁵¹) v_max` (`(1 + 4u) v_max`; exact `v_max` fails because each ramp
+time can round down by one ulp, exceeding it by up to `2.41u` in the sample),
+final velocity error at most `2⁻⁵¹·v_max + 8·2⁻¹⁰⁷⁴·max(1, v_max)`, and final
+position error at most
+`4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`, with `T` the returned total
+duration. They follow `docs/wide-limit-bounds.md` and the owner's
+relative-allowance decision, and need the marked proof changes; the current
+binary does not yet accept either the range or the new bounds.
 
 `fastest(D, v0, vf, v_max, a_max)` returns three durations `d1, d2, d3` and a
 signed acceleration `k`. Apply accelerations `k, 0, −k` for `d1, d2, d3`
@@ -224,12 +227,15 @@ The safety proof requires finite fields, nonnegative durations, total time
 is already at `(pf, vf)`; the return loop of *Feasible durations* is the
 least *positive* feasible duration, not the optimum). At every instant
 `|acceleration| ≤ a_max` (each phase acceleration is `k`, `0` or `−k`) and
-`|velocity| ≤ v_max` exactly; the latter follows from checking each endpoint
-of each linear phase, and the old `1 + 1e-12` allowance was proof slack. The
-final velocity error is at most `2⁻⁵¹·v_max + 4·2⁻¹⁰⁷⁴` (`4u·v_max` with
-`u = 2⁻⁵³`). The final position (displacement) error is at most
-`4·2⁻⁵²·v_max·T + 4·2⁻¹⁰⁷⁴` (`8u·v_max·T`), with `T` the returned total
-duration. This duration term replaces the old
+`|velocity| ≤ (1 + 2⁻⁵¹) v_max` (`(1 + 4u) v_max` with `u = 2⁻⁵³`). The
+relative allowance is needed because each ramp time is rounded down by up to
+one ulp; when the end state sits at `±v_max`, the exact end velocity can pass
+the limit, by up to `2.41u·v_max` in the sample, and the old `1 + 1e-12`
+allowance was looser proof slack. The final velocity error is at most
+`2⁻⁵¹·v_max + 8·2⁻¹⁰⁷⁴·max(1, v_max)` (`4u·v_max` with the limit-scaled
+underflow term). The final position (displacement) error is at most
+`4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)` (`8u·v_max·T`), with `T` the
+returned total duration. This duration term replaces the old
 `max(1e-8, 3e-15 v_max²/a_max)` formula, which missed the long-hold/ramp
 quantization by up to thousands of times in the wide-limit sample; at
 `v_max = 1e9, T = 7e3` the new allowance is about `0.00622 m`. The old fixed

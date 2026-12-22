@@ -1,11 +1,19 @@
 # Wide-limit error bounds: proof slack, rounding, and unavoidable resolution
 
-> **Decisions applied.** The accepted range is our own specification: limits in `[1e-6, 1e9)`,
-> duration at most `7e3 s`, anything else an error. The specs now replace the fixed/loose bounds
-> classified here with the relative/ulp-floored bounds proposed below, while the current binaries
-> still have the old range and old bounds. The library is released only after the general
-> any-state solver is proved, and an importable C++/Python library without a verdict ships beside
-> the verified control program, labelled as such.
+> **Decisions applied (including review corrections).** The accepted range is our own
+> specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
+> specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, while the
+> current binaries still have the old range and old bounds. Lead decisions: the state crates use
+> the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
+> because ramp times round down separately, observed excess up to `2.93u`/`2.41u`); position uses
+> a `4u` code padding, an `8u` spec feasibility margin above it, and `P_TOL = 12u·D` (at least the
+> margin, so `None whenever` and the target guarantee are compatible). Where a proof is not yet
+> written the specs use derived looser constants and mark tighter values as targets (brake
+> `75u`/`22u` with `42u`/`11u` targets; scurve endpoint `2⁻⁴⁹` with `2⁻⁵⁰` target). Underflow
+> terms in endpoint bounds scale with the limit (`·max(1, limit)`), because a duration near the
+> resolution `2⁻¹⁰⁷⁴` leaves error about `limit·2⁻¹⁰⁷⁴`. The library is released only after the
+> general any-state solver is proved, and an importable C++/Python library without a verdict ships
+> beside the verified control program, labelled as such.
 
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`
 with durations at most `7e3 s` (the range specified on branch `workflow/input-range-a`). It reads the
@@ -68,7 +76,7 @@ The three verdicts used below are:
 | Bound in the current specs | Crate(s) | Actual worst seen at wide scale (`EXACT reference`) | Verdict | Tightest justified replacement |
 |---|---|---:|---|---|
 | `1e-12 · limit` limit allowance (several names) | all | velocity output `1+5.00044e-13` (padding literal); exact-feasible output `1+1.16e-16`; position peak `1+1.06e-16`; scurve peak `1+1.02e-16`; position_jerk peaks `1+1.06e-16` / `1+3.02e-16`; brake and three state crates `1+0` | proof slack, or code padding in `velocity`/`scurve` | per-crate bounds below; `velocity`/`scurve` padding literal is the actual floor |
-| feasibility margin `1e-12 · C` | `position`, `scurve` | position boundary accepted at `+5e-14`, rejected at `+1e-13`; scurve accepted at `+5e-13`, rejected at `+1e-12` | proof slack (code uses `5e-14` / `5e-13` padding) | position `1+550u` with current code, `1+16u` after code padding fix; scurve `1+16u` after code padding fix |
+| feasibility margin `1e-12 · C` | `position`, `scurve` | position boundary accepted at `+5e-14`, rejected at `+1e-13`; scurve accepted at `+5e-13`, rejected at `+1e-12` | proof slack (code uses `5e-14` / `5e-13` padding) | lead decision for position: spec margin `1+8u`, code padding `1+4u`, `P_TOL = 12u·D`; scurve: spec margin `1+8u`, code padding `1+4u`, endpoint tolerance `2⁻⁴⁹Δv = 16uΔv` (`2⁻⁵⁰Δv` target) |
 | `max(1e-8, 3e-15 v²/a)` position allowance | `position_state` | max `1.896e-3 m` at `D=4.48e12`; old tolerance failed in 2791/3000 wide cases (up to 6128×) | algorithm/quantization + missing duration term | `4·2^-52·v_max·T` (observed `2.64·2^-52 v_max T`); uniform at `T≤7e3`: `0.00622 m` |
 | `max(1e-8, 3e-15 a²/j)` velocity allowance | `velocity_state` | max `1.930e-3 m/s` at `T=5829.8`; old tolerance failed in 1805/2864 cases (up to 5074×) | algorithm/quantization + missing duration term | `4·2^-52·a_max·T` (observed `2.13·2^-52 a_max T`); uniform: `0.00622 m/s` |
 | `1e-9 + 1e-14 v_max T` position allowance | `position_jerk_state` | max `1.853e-3 m`, relative `7.16e-16` (6.45u), `3.59·2^-52 v_max T`; no violation of old ptol, but ptol max `0.07 m` | proof slack (coefficient 45·2^-52) | `8·2^-52·v_max·T` (0.0124 m at max); observed lower bound `3.6·2^-52 v_max T` |
@@ -119,11 +127,12 @@ also `2.5146e-4`). At `1e12` one ulp is already `2.4e-4`, so `1e-8` is about `0.
 much less at the largest accepted displacement/velocity change.
 
 Verdict: unavoidable binary64 resolution. Proposed replacement: a scale-aware tolerance in
-`specs/Lib.antt` (`Reaches`) and `proofs/Kinematics.antt` (`endpoint`), for example
-`|v0 + p.a·p.t - vf| < max(1e-8, 4u·max(|v0|, |vf|))`, with the underflow term `Cη` retained; the
+`specs/Lib.antt` (`Reaches`) and `proofs/Kinematics.antt` (`endpoint`), namely
+`|v0 + p.a·p.t - vf| < max(1e-8, 8u·max(|v0|, |vf|))`, with the underflow term `Cη` retained; the
 proof's `balanced` bound in `proofs/Arithmetic.antt` changes from the absolute `21/1e10` to a relative
-multiple of `|vf-v0|` (plus tiny). The observed residual is `1.17u·|vf|`, so `4u` has useful margin while
-removing the unusable fixed decimal.
+multiple of `|vf-v0|` (plus tiny). The earlier `4u` proposal fails on 196 of 1,000,000 wide cases
+(worst `5.5u`): subtraction, division and multiplication each cost at most `u·|Δv| ≤ 2u·V`, and the
+last sum at most `u·V`. `8u` covers that while removing the unusable fixed decimal.
 
 ### `position` (rest-to-rest, velocity/acceleration limits)
 
@@ -156,14 +165,16 @@ binary accepted `D=C(1+5e-14)` and rejected `D=C(1+1e-13)`; exact reconstruction
 operations on that case gives `upper/C - 1 = 4.995133233319045e-14`. The old `1e-12` margin is 20× larger
 than the code's actual boundary; `C·1e-12 = 6.999 m`, while the observed boundary is about `0.35 m`.
 
-Verdict: primarily proof slack, with a further code-side bias. Proposed no-code-change tightening: replace
-the `1e-12` feasibility constant in `specs/Lib.antt` and `proofs/Profiles.antt` by the exact proof outer
-constant `(1+90u)(1+460u)` (about `1+6.11e-14`). To get near the rounding floor, change the code:
-`half = 0.5 * t` (exact halving; this removes the `40ε` inward bias budget), and replace the capacity
-padding literal by `1 + 2^-49` (`1 + 16u ≈ 1 + 1.78e-15`); redo `Area`/`Threshold` estimates with the
-then-small `Half` error. The resulting margin is about `1+2e-15` (`0.014 m` at the extreme `C`) instead of
-`6.999 m`. A zero-margin exact dyadic comparison of `D` against `C` is possible in principle but is a new
-algorithm and proof, not a constant tweak.
+Verdict: primarily proof slack, with a further code-side bias. Review found the earlier proposal
+(margin `1+16u`, `P_TOL = 4u·D`, code padding `1+2^-49`) inconsistent: it accepts `D=C(1+12u)`
+and then misses it by more than `4u·D`. **Lead decision:** use a smaller code padding with a wider
+spec margin above it and `P_TOL` at least that margin, so `None whenever` holds: change the code to
+`half = 0.5 * t` and padding `1 + 2^-51` (`1 + 4u ≈ 1 + 4.44e-16`), set the spec feasibility margin
+to `1 + 8u = 1 + 2^-50`, and set `P_TOL(D) = max(1e-8, 12u·D)`. With padding `4u` the actual
+acceptance boundary at the extreme is `C(1+3.44u)`, below the `8u` margin (so `None` holds whenever
+`D > (1+8u)C`), and the largest accepted error is below `8u·C < 12u·D`. Redo `Area`/`Threshold`
+estimates with the small `Half` error. A zero-margin exact dyadic comparison of `D` against `C` is
+possible in principle but is a new algorithm and proof, not a constant tweak.
 
 #### Distance tolerance `P_TOL = 1e-8` in `Reaches`
 
@@ -182,8 +193,10 @@ The proof `Fast.antt` already has internal relative distance estimates (for exam
 tightened contract is `|k r (t-r) - D| < max(1e-8, 12·2^-53·D)` (about `0.0093 m` at `D=7e12`). The
 observed worst relative `2.73u` is below `4u`, so after tightening the `Roots`/`Speed-quotient` error
 constants in `Profiles.antt`/`Roots.antt` (the current sqrt estimate uses `9u`; correctly rounded sqrt
-needs about `u`) a clean target is `max(1e-8, 4u·D)`. The `with_duration` proof `Fixed.antt` `accepted`
-uses the same absolute `1e-8`; update its `Reaches` tolerance too.
+needs about `u`) a faster-move target is `max(1e-8, 4u·D)`; the combined `with_duration` bound needs
+at least the `8u` feasibility margin and uses `max(1e-8, 12u·D)` per the lead decision. The
+`with_duration` proof `Fixed.antt` `accepted` uses the same absolute `1e-8`; update its `Reaches`
+tolerance too.
 
 Verdict: the old fixed absolute tolerance is unusable at the new scale (too tight), while the arithmetic
 error is genuine binary64 rounding (not a bad algorithm). `1e-8` must become relative/floored.
@@ -215,12 +228,14 @@ extreme `t_f=7000, a=1e9, j=1e6` (`C=6e12`, scaled with `V_s=2^-32,A_s=2^-16,J_s
 binary accepted `dv=C(1+5e-13)` and rejected `dv=C(1+1e-12)`; the code's actual margin is the padding
 literal `5.00044e-13`, i.e. `~3 m/s` at `C=6e12`, versus the spec's `6 m/s`.
 
-Verdict: proof slack plus an unnecessarily large code padding literal. Proposed change in
-`motion.rt`: replace `1.0000000000005` by `1 + 2^-50` (`1+8.88e-16`; covers the rounding chain of
-`change`, `t-r`, product, division, limit multiply with margin), and set the spec `Feasible`/`Infeasible`
-margin to the same `1+8u` (or `1+16u` if the proof keeps the extra safety rounding). Recalibrate `Rate`,
-`Bounds`, `Candidate` constants accordingly. The resulting margin is `~0.006–0.01 m/s` at `C=6e12`,
-instead of `6 m/s` (and the current `1.0000000000005` `3 m/s`).
+Verdict: proof slack plus an unnecessarily large code padding literal. Lead decision (same shape as
+position): change `motion.rt` padding to `1 + 2^-51` (`1 + 4u`; covers the rounding chain with margin
+below the spec margin), set the spec `Feasible`/`Infeasible` margin to `1 + 8u` (`1 + 2^-50`), and
+recalibrate `Rate`, `Bounds`, `Candidate`. The review noted that margin `8u` equals the old endpoint
+tolerance `2^-50·Δv`, leaving no room when `k` is clamped at the boundary; the spec therefore uses the
+looser derived endpoint tolerance `2^-49·Δv = 16u·Δv` (plus the underflow term) and marks
+`2^-50·Δv` as a tighter target for later proof/parameter tightening. The resulting margin is
+`~0.006–0.01 m/s` at `C=6e12`, instead of `6 m/s` (and the current `1.0000000000005` `3 m/s`).
 
 #### Endpoint tolerance `end_tol = 1e-8` and internal `Accepts ≤ 5e-9`
 
@@ -233,10 +248,9 @@ about `1.0e-5 ulp`.
 
 The proof already knows the relative bound: `proofs/Rate.antt` proves
 `|m·(r(t-r)) - dv| ≤ 2^-50·dv + 2^-900` (`2^-50 = 8u`), which is only 1.8× the observed `4.51u`.
-Verdict: fixed absolute tolerance is unusable; the needed replacement is the existing relative `Rate`
-bound. Change `specs/Lib.antt` `end_tol` to a relative formula
-`|v0 + k r(t-r) - vf| < 2^-50·|vf-v0| + 2^-900` (or a floor `max(1e-8, …)` for small changes; the old
-`1e-8` can be dropped once the underflow `2^-900`/η term is kept) and replace `Accepts`'s absolute
+Verdict: fixed absolute tolerance is unusable; the needed replacement is relative. Change `specs/Lib.antt`
+`end_tol` to `|v0 + k r(t-r) - vf| < 2^-49·|vf-v0| + 2^-900` (`16u·Δv`; `2^-50·Δv` is a tighter
+target) so the `8u` feasibility margin plus boundary rounding fits, and replace `Accepts`'s absolute
 `5/1e9` by the same formula. The proof fields `Rate`, `Accepts`, `Bounds`, `Candidate`, `Optimal` then
 use the relative inequality; no arithmetic code change is needed for the endpoint, only the new duration
 rejection/result protocol.
@@ -297,7 +311,8 @@ Verdict: proof slack; the tightest observable bound is `1` (no overshoot). Propo
 `Normal.antt`/`Final.antt` use the downward bias of `TIME_SCALE` (the multiplication path has
 `TIME_SCALE < 1 - 8u` against at most two `u` roundings) to prove `p_eff ≤ p ≤ a_max` and the monotone
 velocity envelope; if one wants to avoid redoing that sign/monotonicity step, the existing estimate
-`1 + 22u` (`≈1+2.44e-15`) still cuts the `1e-12` slack by ~400×.
+`1 + 22u` (`≈1+2.44e-15`) still cuts the `1e-12` slack by ~400×. The exact `1` bound remains a target
+until that proof is written (the spec says it is proposed, not yet written).
 
 #### Rest tolerances `|v_end| < 1e-8`, `|a_end| < 1e-8`
 
@@ -314,10 +329,14 @@ ulp is `1.19e-7`, and the proof already derives the relative terms `75u·v` and 
 replacement is what forced the constant to be fixed).
 
 Verdict: unavoidable fixed decimal is too tight; the residual is real contraction/rounding scale.
-Proposed change: in `specs/Lib.antt` `Rest` replace `1e-8` by scale-aware limits, e.g.
-`|v_end| ≤ 75u·v_max + 2e-10` and `|a_end| ≤ 22u·a_max + tiny` (or tighten the proof constants toward
-`42u·v_max` and `11u·a_max`); update `Normal.antt`/`Envelope.antt` `normal-rest` to pass the relative
-bounds, and keep the near-rest `k=2^650` scaling proof with its `4η` absolute term.
+Review verified that the tighter constants `44u·v_max` and `12u·a_max` fail on a wider sample
+(102/144,662 and 12/144,662 valid states, up to about `48u` and `13u`). Proposed change: in
+`specs/Lib.antt` `Rest` replace `1e-8` by the derived looser scale-aware limits
+`|v_end| ≤ 75u·v_max + 4η·max(1, v_max)` and `|a_end| ≤ 22u·a_max + 4η·max(1, a_max)` (the
+limit-scaled underflow terms cover subnormal durations), and mark `42u·v_max`/`44u·v_max` and
+`11u·a_max`/`12u·a_max` as tighter targets for later proof/code tightening; update
+`Normal.antt`/`Envelope.antt` `normal-rest` to pass the relative bounds, and keep the near-rest
+`k=2^650` scaling proof with its `4η` absolute term.
 
 #### Duration cap and `T_stop`
 
@@ -347,13 +366,13 @@ fixed checks in `specs/Checks.antt`).
 
 #### Acceleration cap `(1+1e-12) a_max`
 
-Across 2864 wide accepted cases (`v_s=2^-32, a_s=2^-22, j_s=2^-12`), exact rational replay found zero
-positive excess over `a_max` at every acceleration endpoint/peak. `Checks.Physical` uses
-`cap=(1+1e-12)a_max` because `Bridge.antt` allowed `delta=5e-16 a` in `p²-u²` estimates before comparing;
-the exact `Picked`/`Bracket` properties already bound the chosen endpoints by the target/limit. Verdict:
-proof slack; proposed change `Checks.Physical` `cap=a_max` and `Bridge.physical` remove the `cap` widening
-(using the exact bracket inequalities; if a conservative algebraic proof is preferred, `1+5e-16` is the
-already-proved `delta` scale, 2000× tighter than `1e-12`).
+Review corrected this section's earlier exact-`a_max` proposal: exact `|a| ≤ a_max` is **false**.
+Each ramp time is rounded down separately, so when the end state sits at `±a_max` the exact end state
+passes the limit if the first ramp loses more than the last; the built binary violated it on 163/2226
+wide cases, worst excess `2.93u·a_max`. **Lead decision:** the state crates use the relative allowance
+`(1 + 2⁻⁵¹)·limit` (`1 + 4u`; each ramp time is within one ulp) on both `|a|` and `|v|`. Keep the code,
+change `Checks.Physical` `cap` to `(1+2^-51) a_max`, and update `Bridge.physical`/proof estimates to
+justify it (the old `1+1e-12` was loose proof slack, not the true bound).
 
 #### Final acceleration error `< 1e-8`
 
@@ -381,12 +400,15 @@ short ramps and the old proof had an explicit `a·h≤4000` hold cap (removed by
 The observed error is a real long-hold/ramp quantization error.
 
 Verdict: algorithm/binary64 quantization; the proof lacked the duration-capped term. Proposed change:
-replace the `tol` in `specs/Checks.antt` (`Physical`) and `Bridge.physical` by a scale-aware bound such as
-`|v(T)-vf| ≤ 4·2^-52·a_max·T` (`8u·a_max·T`; `0.00622 m/s` at the extreme `a_max=1e9,T=7e3`) or the
-per-instance `4·2^-52·a_max·T_returned`. In `Bridge.antt` replace `holdError`'s old `a*t≤4000`/absolute
-`1e-10` and `squares`' `a+a+a` with `2a` and use `Rounded`: each ramp contributes at most `u·a·r`,
-hold at most `u·a·h`, and total phase time is bounded by the new `T_HI=7e3` (update `timeBound` from
-`2.2e12` accordingly). Code only gains the duration rejection/error result.
+replace the `tol` in `specs/Checks.antt` (`Physical`) and `Bridge.physical` by a scale-aware bound
+`|v(T)-vf| ≤ 4·2^-52·a_max·T + 8·2^-1074·max(1, a_max)` (`8u·a_max·T` with a limit-scaled underflow
+term; `0.00622 m/s` at the extreme `a_max=1e9,T=7e3`) or the per-instance returned duration. Review
+found the fixed `4η` underflow term fails for subnormal durations (`vstate 0 700000 1e-310 700000
+700000 1` has final velocity error `2.13e-318`, about `10⁵×` the fixed term), because the error is
+`a_max·2^-1074`. In `Bridge.antt` replace `holdError`'s old `a*t≤4000`/absolute `1e-10` and `squares`'
+`a+a+a` with `2a` and use `Rounded`: each ramp contributes at most `u·a·r`, hold at most `u·a·h`, and
+total phase time is bounded by the new `T_HI=7e3` (update `timeBound` from `2.2e12` accordingly).
+Code only gains the duration rejection/error result.
 
 ### `position_state` (acceleration-limited position from any state)
 
@@ -394,9 +416,12 @@ The solver has the same exact dyadic search structure and the same three bounds 
 
 #### Velocity cap `(1+1e-12) v_max`
 
-Zero positive excess in 3000 wide cases (`D_s=2^-40,V_s=2^-30,A_s=2^-20`); identical proof slack as
-`velocity_state`. Change `Checks.Physical` `cap=v_max` and `Bridge.physical` to use exact bracket
-limits (or at worst the proved `delta` scale `5e-16 v_max` instead of `1e-12`).
+Review corrected this section's earlier exact-`v_max` proposal: exact `|v| ≤ v_max` is **false**.
+Separately rounded ramp times make the exact end velocity pass `±v_max` when the start sits at the
+limit; the built binary violated it on 195/2336 wide cases, worst excess `2.41u·v_max`. **Lead
+decision:** use the relative allowance `(1 + 2⁻⁵¹)·limit` (`1 + 4u`) on both `|a|` and `|v|`. Change
+`Checks.Physical` `cap` to `(1+2^-51) v_max` and update `Bridge.physical` to justify it (the
+old `1+1e-12` was loose proof slack).
 
 #### Final velocity error `< 1e-8`
 
@@ -419,10 +444,14 @@ relative error was `4.23e-16` at the worst absolute case (`2.64·2^-52·v_max·T
 sample).
 
 Verdict: algorithm/binary64 quantization plus missing duration cap; same proof fix as
-`velocity_state`: replace `tol` in `Checks.Physical` by `4·2^-52·v_max·T` (or per-instance
-`T_returned`; `0.00622 m` uniform at `T=7e3`), and in `Bridge.antt` replace `holdError` old
-`a*t≤10000`, absolute `1e-10`/`3e-12`, `H≤1.1e10`, `timeBound≤2.2e12` with relative duration-capped
-bounds (`h,r,s≤7e3`, `2a` in `squares`). Code only gains the duration error/result.
+`velocity_state`: replace `tol` in `Checks.Physical` by
+`4·2^-52·v_max·T + 8·2^-1074·max(1, v_max)` (or per-instance returned duration; `0.00622 m` uniform
+at `T=7e3`), and in `Bridge.antt` replace `holdError` old `a*t≤10000`, absolute `1e-10`/`3e-12`,
+`H≤1.1e10`, `timeBound≤2.2e12` with relative duration-capped bounds (`h,r,s≤7e3`, `2a` in `squares`).
+Review found the fixed `4η` term fails for subnormal durations (`pstate 1e-310 700000 700000 700000 1`
+has position error `2.13e-318`, about `10⁵×` the fixed term), so the underflow term must scale with
+the limit. The final velocity bound likewise uses the scaled term `8·2^-1074·max(1, v_max)`. Code
+only gains the duration error/result.
 
 ### `position_jerk_state` (jerk-limited position between moving states)
 
@@ -431,12 +460,11 @@ proof defect bounds in `Bridge.antt` (`unit=1/2^52` in `Words.antt`).
 
 #### Acceleration/velocity caps `(1+1e-12)`
 
-Across 1000 wide cases (`D_s=2^-40,V_s=2^-30,A_s=2^-20,J_s=2^-10`), exact rational replay found zero
-excess for both `|k r|/a_max` and the peak velocity. `Core` already proves the acceleration products
-`-a≤kFp0,kFp3≤a` and velocity `-v≤q1≤v`; the `1+1e-12` enters only through `physical`'s `widen`/`capv`
-and `q2`'s `stop_hi/lo` (derived from `Δ=8unit V` with `unit=2^-52`). Verdict: proof slack. Change
-`Checks.Physical` `cap=a_max`, `capv=v_max` where exact bounds suffice (or replace `capv` by `1+8·2^-52`
-proof bound for the final velocity); `Bridge.physical` should stop widening `Core`'s exact interval.
+Review corrected this section's earlier exact proposal: exact `|a| ≤ a_max` and `|v| ≤ v_max` are
+**false** because ramp times are rounded separately. **Lead decision:** the state crates use the
+relative allowance `(1 + 2⁻⁵¹)·limit` (`1 + 4u`) on both `|a|` and `|v|`. Change `Checks.Physical`
+`cap` and `capv` to `(1+2^-51) a_max` and `(1+2^-51) v_max`, and update `Bridge.physical` widening and
+`q2`'s bounds to justify them. The old `1+1e-12` was loose proof slack.
 
 #### Final velocity tolerance `2e-9`
 
@@ -448,10 +476,11 @@ j_max=14998494.2326`, scaled output `c981 ok 1.0113410333627358e-2 0 2.863672757
 1.84·2^-52·v_max`. The proof `Bridge.antt` proves `|q2-vf| ≤ Δ = 8·2^-52·v_max + 1e7 tiny` (using
 `unit=2^-52`; old `Δsmall` converted this to `2e-9` using the old `v_max≤1e6`). Verdict: fixed decimal
 is too tight; error is real binary64 grid quantization of the rounded rise/hold/cruise words. Proposed
-change: in `specs/Checks.antt` replace `vtol=2e-9` by `8·2^-52·v_max + 1e7 tiny` (about `1.78e-15·v_max`,
-`1.78e-6` at `1e9`), and in `Bridge.antt` delete `Δsmall`/`end_lo/end_hi`'s fixed `2e-9`; if the
-proof's `Δ=8unit V` defect factor is tightened to `2unit V` (the observed `1.84unit` is already below2),
-the bound becomes `2·2^-52·v_max = 4.44e-16·v_max` (`4.44e-7` at `1e9`), matching observation.
+change: in `specs/Checks.antt` replace `vtol=2e-9` by
+`8·2^-52·v_max + 1e7·2^-1074·max(1, v_max)` (about `1.78e-15·v_max`, `1.78e-6` at `1e9`, with the
+underflow term scaled by the limit), and in `Bridge.antt` delete `Δsmall`/`end_lo/end_hi`'s fixed
+`2e-9`; if the proof's `Δ=8unit V` defect factor is tightened to `2unit V` (the observed `1.84unit` is
+already below 2), the bound becomes `2·2^-52·v_max + 1e7·2^-1074·max(1, v_max)`, matching observation.
 
 #### Position tolerance `1e-9 + 1e-14·v_max·T`
 
@@ -469,19 +498,24 @@ Verdict: proof slack/proof crude constant. In `Bridge.antt`, `slack = (1/1e14)·
 `δ≤8unit V` defect terms and the very loose `best≤2t` step (`Core` c15/c16); with the defect tightened to
 `2unit V` and `unit·v·best` used directly, the slack can be reduced to `8·2^-52·v_max·T` (about
 `0.0124 m` at max; the observed lower bound `3.6·2^-52·v_max·T` says no valid bound can be much below
-`4·2^-52·v_max·T = 0.0062 m`). Remove the `1e-9` floor or replace it by a few underflow `tiny` terms;
-change `specs/Checks.antt` `ptol` and `Bridge.antt` `Core`/`physical` to this relative formula. Code
-needs only the new duration rejection (and parser error protocol); its exact search itself already gives
-the returned fields.
+`4·2^-52·v_max·T = 0.0062 m`). Remove the `1e-9` floor and use the limit-scaled underflow term
+`8·2^-1074·max(1, v_max)`; review showed the fixed `8η` fails for subnormal durations (`pjstate
+1e-310 700000 700000 700000 1 1` has position error `2.13e-318`, about `5×10⁴×` the fixed term), since
+the error is `v_max·2^-1074`. Change `specs/Checks.antt` `ptol` and `Bridge.antt` `Core`/`physical` to
+`8·2^-52·v_max·T + 8·2^-1074·max(1, v_max)`. Code needs only the new duration rejection (and parser
+error protocol); its exact search itself already gives the returned fields.
 
 ## Shared specs and crates without binaries
 
 - **`library-and-online-loop` / `limits-and-durations`:** the `(1+1e-12)` limit allowance in their
-  guarantees should use the per-solver tight constants derived above; the library spec already notes that
-  `(1+1e-12)` times an *input* limit is not enough when the input is already an effective limit, and
-  that `E_v`/`E_p` must be stated functions rather than `1e-8`. The capacity feasibility margin in the
-  library text should carry the same `position`/`scurve` scale-aware margin (`~1e-15` after code
-  padding fixes, `6.11e-14`/`5e-13` with current code).
+  guarantees uses the per-solver tight relative allowances from the solver specs (state crates
+  `(1+2⁻⁵¹)·limit`; position `1+10u` peak; scurve `1+8u` peak; brake target `1`); the library spec notes
+  that `(1+1e-12)` times an *input* limit is not enough when the input is already an effective limit, and
+  that `E_v`/`E_p`/`E_a` are stated scale-aware functions rather than `1e-8`. The capacity feasibility
+  margin in the library text carries the same `position`/`scurve` scale-aware margin (position `1+8u`
+  with `4u` padding and `P_TOL=12u·D`; scurve `1+8u` with `4u` padding and endpoint `16u`). Sample
+  times whose exact state overflows binary64 return `ErrorInvalidInput` instead of leaving an unbounded
+  `t` range.
 - **`position-jerk-general` / `sync-ndof` / `many-axes-modes`:** no verified binary yet. Their prose
   should inherit the same rules: no fixed `1e-8`/`2e-9` endpoint decimal at wide scales; use
   `max(1e-8, c·u·scale)` or the relative terms above, and the same `ErrorInvalidInput` /

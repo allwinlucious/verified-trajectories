@@ -66,7 +66,9 @@ about its distance to the returned floating-point samples.
 
 ## Sampling at any time
 
-`sample(trajectory, t)` accepts a finite `t ≥ 0` and returns `(p, v, a)`.
+`sample(trajectory, t)` accepts a finite `t ≥ 0` and returns `(p, v, a)`. If the exact state at
+`t` is not finite in binary64 (for example, the constant-acceleration continuation after `T`
+overflows), it returns `ErrorInvalidInput` instead.
 
 - For `0 ≤ t < T`: the motion of the trajectory at `t`, within an error bound (guarantee 6). With `j_max = +∞`, the
   acceleration at a boundary between phases is that of the later phase.
@@ -164,6 +166,7 @@ controller's stored trajectory and cycle count are unchanged.
 | no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a recovery; `ErrorInvalidInput` if the target fails its directional condition and no duration qualifies |
 | `δ` not finite or outside its range (at construction) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
+| `sample` at a finite `t` whose exact state is not finite in binary64 (overflow) | `ErrorInvalidInput` |
 | `T*` exists but exceeds `7e3` | `ErrorTrajectoryDuration` |
 
 The result codes are `Working 0`, `Finished 1`, `ErrorInvalidInput −100`,
@@ -187,7 +190,7 @@ limit `1e-6` and the cycle-time lower bound are kept because the arithmetic proo
 rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤ 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and
 the old duration cap `1e13` are replaced. This accepted range is our own specification. No binary exists for this
 library yet, so none accepts this range; the existing one-axis binaries still enforce their old narrower ranges
-and old error bounds in their own specs.
+and old error bounds in their own specs, whose status paragraphs state those earlier ranges and bounds exactly.
 
 ## Checking input without planning
 

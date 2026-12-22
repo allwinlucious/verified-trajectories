@@ -40,9 +40,9 @@ The Rattle contract bounds the returned binary64 time against the same real opti
 
 | Constant | Value | Why |
 |---|---|---|
-| `P_TOL(D)` | `max(1e-8, 4·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12` |
+| `P_TOL(D)` | `max(1e-8, 12·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12`. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
 | peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
-| feasibility margin | `1 + 16·2⁻⁵³` | Tightened capacity margin after the padding fix described in `docs/wide-limit-bounds.md`; replaces `1 + 1e-12` |
+| feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Wider spec margin above the intended code padding `1 + 2⁻⁵¹` (`4u`), so `None` holds whenever `D > (1 + 8u) C` |
 
 ## The profile
 
@@ -85,12 +85,13 @@ requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` r
 
 **Range and bound status.** The `position` binary still has the old range and the old bounds: it checks
 `0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, has no
-error for a duration above `7e3`, uses fixed `P_TOL = 1e-8`, and allows `(1 + 1e-12)` in its peak and
-feasibility checks (code padding `1.00000000000005` and inward-rounded half-time). The new relative,
+error for a duration above `7e3`, proves `0 ≤ t ≤ 1e13` for `fastest`, uses fixed `P_TOL = 1e-8`, and
+allows `(1 + 1e-12)` in its peak and feasibility checks (code padding `1.00000000000005` and
+inward-rounded half-time); its old duration-accuracy bound is `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The new relative,
 ulp-floored accuracy bounds above replace those fixed/loose bounds and require widening the proof
 bounds, changing the half-time factor to `0.5 · t`, and replacing the capacity padding by
-`1 + 2⁻⁴⁹`, as documented in `docs/wide-limit-bounds.md`; the current binary does not yet accept
-either the range or the new bounds.
+`1 + 2⁻⁵¹` (`4u`), which is below the `8u` spec margin and gives `P_TOL` of `12u·D`; the current
+binary does not yet accept either the range or the new bounds.
 
 ## What the functions guarantee
 
@@ -103,14 +104,16 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 4·2⁻⁵³·D)`.
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 12·2⁻⁵³·D)`.
    Both endpoint velocities are zero exactly.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
    `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
-   `D > (1 + 16·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
-   items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary; the
-   old `1 + 1e-12` and the old padding literal are replaced by the tightened bounds and padding fix
-   described in `docs/wide-limit-bounds.md`.
+   `D > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
+   items 1–4. The spec margin `8u` lies above the intended code padding `4u`, so `None` holds
+   whenever stated; an accepted `D` can exceed `C` by at most the margin, so the profile ending at
+   it misses `D` by at most the margin times `D`, below `P_TOL(D) = 12u·D` (which also leaves room
+   for rounding). This replaces the old inconsistent `4u·D`/`16u` pair; `docs/wide-limit-bounds.md`
+   records the padding and proof changes.
 
 The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES.md).
 

@@ -1,5 +1,11 @@
 # Velocity crate
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, velocities `|v0|, |vf| ≤ 1e6`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `|v0 + a·t − vf| < 1e-8`,
+> relative acceleration allowance `1e-12` (padding `1.0000000000005`), and duration bound
+> `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range (limits `[1e-6, 1e9)`, duration at most `7e3 s`,
+> errors otherwise) and relative/ulp bounds; this binary does not yet implement them.
+
 `fastest` selects the acceleration limit by direction and divides the rounded
 velocity change by that limit. `with_duration` divides by the requested time
 and compares the candidate acceleration with binary64 limits scaled by

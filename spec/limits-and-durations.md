@@ -8,7 +8,7 @@ errors and guarantees apply except where changed here.
 ([velocity-1dof.md](velocity-1dof.md), `Velocity1D`), and braking covers part of the states outside the limits
 ([brake-1dof.md](brake-1dof.md)). Everything else here is to be proved. No binary implements this spec, so none
 yet accepts the new input range below; the existing binaries used by its one-axis pieces still validate the old
-ranges `[1e-6, 1e6]` and `1e13`.
+ranges `[1e-6, 1e6]` and `1e13` and the old bounds recorded in each solver spec's status paragraph.
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
 directional limit lies in `[L_LO, 1e9)` with `L_LO = 1e-6` kept because the proofs need a strictly positive

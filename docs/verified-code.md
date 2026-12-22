@@ -20,10 +20,14 @@ another trajectory library. Which agent built and which reviewed each crate is i
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts.
 
-The current binaries still enforce the old range (limits up to `1e6`, durations up to `1e13`, fixed decimal
-tolerances). The updated specs accept positive limits in `[1e-6, 1e9)`, durations at most `7e3 s`, reject anything
-else with an error, and use relative/ulp-floored accuracy bounds as classified in
-[wide-limit-bounds.md](wide-limit-bounds.md); the binaries must be reproved and recoded to match.
+The current binaries are proved against the earlier specs, not the updated target specs: positive limits in
+`[1e-6, 1e6]`, durations at most `1e13`, velocity caps `±1e6` (velocity control) or `±2000` (jerk-limited velocity and
+the two state crates), displacements at most `2000` (`position_jerk`, `position_jerk_state`) or `10000`
+(`position_state`), and each crate's old fixed bounds recorded exactly in its spec's status paragraph and its
+`NOTES.md` (for example velocity `V_TOL = 1e-8`, `A_TOL = 1e-12`; the fixed `1e-8` and `1e-12` bounds of the other
+crates, plus brake's `T_stop < 1e13`). The updated specs accept our own range of positive limits in `[1e-6, 1e9)`
+and durations at most `7e3 s`, reject anything else with an error, and use relative/ulp-floored accuracy bounds as
+classified in [wide-limit-bounds.md](wide-limit-bounds.md); the binaries must be reproved and recoded to match.
 
 ## One contract in words: velocity control
 
@@ -33,7 +37,7 @@ IEEE 754 binary64 and exact rationals:
 
 - Current binary `fastest`: finite results; `a_min ≤ a ≤ a_max` exactly; `0 ≤ t ≤ 1e13`;
   `|v0 + a·t − vf| < 1e-8` as computed in `f64`; and it moves the right way. Updated spec: `0 ≤ t ≤ 7e3` or
-  `ErrorTrajectoryDuration`, and `|v0 + a·t − vf| < max(1e-8, 4·2⁻⁵³·max(|v0|, |vf|))`.
+  `ErrorTrajectoryDuration`, and `|v0 + a·t − vf| < max(1e-8, 8·2⁻⁵³·max(|v0|, |vf|))`.
 - Current binary `with_duration`: `t = t_f` exactly; the limits hold up to a relative `1e-12`; the target is reached;
   and it returns a profile whenever the exact quotient `(vf − v0)/t_f` is within the limits. Updated spec:
   `t_f ∈ [1e-9, 7e3]`, relative allowance `A_TOL = 2⁻⁵⁰`, and the same relative/ulp endpoint bound.
@@ -42,5 +46,5 @@ The proofs ([`rattle/velocity/proofs/`](../rattle/velocity/proofs/)) bound every
 `bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem carried into
 AnTT: `fastest`'s duration is the least over every real velocity path within the limits (`Motion.fastest_isLeast`),
 and in floats it is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of that optimum; `with_duration` succeeds at any `t_f` at or above it.
-On all 81,079 cases it meets every guarantee of the spec, within 0.92 ulp of the exact optimum.
+On all 81,079 cases it meets every guarantee of the old spec, within 0.92 ulp of the exact optimum.
 

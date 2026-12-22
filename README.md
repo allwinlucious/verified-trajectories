@@ -17,7 +17,7 @@
 A motion planner decides how a robot joint speeds up and slows down. If it is wrong, the robot jerks, breaks a limit
 or crashes. Tests can only sample its answers. This project shows another way: **given a good spec, AI agents can
 prove the math, translate it into [Rattle](https://github.com/anthropics/rattle), and build a binary that is proved
-to meet the spec too.**
+to meet the spec it was written from.**
 
 ```mermaid
 flowchart LR
@@ -47,6 +47,13 @@ Each move pushes against its limits because it is the fastest one possible. That
 optimum. [From Lean to AnTT](#from-lean-to-antt) follows that guarantee down to the code.
 
 ## What works today
+
+**Note on the specs.** The linked specs now state the target range (limits in `[1e-6, 1e9)`, duration at
+most `7e3 s`, errors otherwise) and relative/ulp-floored bounds. The eight binaries are still proved against
+the earlier specs: limits in `[1e-6, 1e6]`, durations at most `1e13`, the old velocity/displacement caps and
+fixed bounds recorded exactly in each crate's `specs/` and each spec's status paragraph (for example
+`V_TOL = 1e-8`, `A_TOL = 1e-12`, `P_TOL = 1e-8`, and brake `T_stop < 1e13`). They do not yet implement the
+updated range or bounds.
 
 | The binary computes the fastest… | Limits | Spec | Lean | Code | Cases passed |
 |---|---|---|---|---|---:|
@@ -189,6 +196,8 @@ You don't have to trust the agents, or read their 24,000 lines of AnTT proofs: a
 to trust:
 
 - **The statements.** Read the [specs](spec/), the Lean definitions and theorem statements, and the Rattle contracts.
+  Each spec's status paragraph states the earlier range and bounds the current binary's proof actually covers; the
+  other sections state the updated target range and bounds.
 - **The step from Lean to AnTT.** Agents restated each theorem by hand and proved it again. No machine checks that
   the two statements mean the same; [the guide](docs/lean-to-antt.md) lets you compare them. Rattle's automatic
   translator has [worked on a trial theorem](docs/lean-translator.md), but no binary uses it yet.
@@ -201,8 +210,10 @@ And know the limits of what is proved:
 - The accepted input range in the specs is our own: positive kinematic limits in `[1e-6, 1e9)`, trajectory duration at
   most `7e3 s`, anything else an error. Accuracy bounds in the specs are relative to the values, ulp-floored, and as
   tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. **The current binaries still have the old range
-  and old bounds** (limits up to `1e6`, durations up to `1e13`, fixed decimal tolerances); the specs and the binaries
-  must be brought together by the work in [input-range-work.md](docs/input-range-work.md) and the proof changes.
+  and old bounds**: limits up to `1e6`, durations up to `1e13`, old caps (`±1e6`/`±2000` velocities, `2000`/`10000`
+  displacements) and fixed tolerances (e.g. `1e-8` distances/velocities, `1e-12` limit allowances, brake
+  `T_stop < 1e13`), recorded exactly in each crate's `specs/` and `NOTES.md`. The specs and binaries must be brought
+  together by the work in [input-range-work.md](docs/input-range-work.md) and the proof changes.
 - The contracts hold for the input ranges each binary implements, and cover the solver functions. The text input and
   output around them is not verified, and neither is speed.
 - In the current binaries' old contracts, rounding is allowed for: velocity and acceleration may exceed a limit by up
