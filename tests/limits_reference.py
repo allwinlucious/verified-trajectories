@@ -1,22 +1,34 @@
 """Reference for spec/limits-and-durations.md and one-axis library spec.
 
-EXACT: binary64 inputs are read as exact rationals (Fraction(float));
-validation ranges, phase replay, finite sums of durations, sample overflow
-thresholds, rational feasibility (velocity control and acceleration-limited
-position control) and exact within-limit existence for those rows use exact
-arithmetic.
+EXACT JUDGED (exact Fractions over binary64 inputs):
+  * validation ranges, signs and field order;
+  * phase replay, finite sums of durations, sample overflow thresholds, the
+    t=0 binary64-state exactness rule;
+  * velocity-control timing (j=infinity and finite j, with exact rational
+    offsets, snapping the no-jerk duration to dv/a_max and blocked-interval
+    detection -> Unjudged when undecided);
+  * acceleration-limited position-control timing and exact within-limit
+    existence;
+  * closed-form recovery profiles: velocity-control acceleration outside,
+    position-control j=infinity velocity outside, and position-control
+    finite-jerk recoveries already within limits or with a forced full-jerk
+    prefix ending in the within-limits end set;
+  * exact rational Sturm root isolation for first-time-at-position;
+  * exact directional-duration bound |a|/j.
 
-NUMERIC (explicitly not exact spec constants):
-  * jerk-limited position envelope contacts are algebraic roots located by
-    Decimal root isolation; near an unresolved existence/boundary comparison
-    motion_exists_within_limits raises Unjudged instead of guessing;
-  * the fastest-recovery optimum is solved numerically by CasADi multiple
-    shooting plus Decimal active-set polishing with the explicit tolerance
-    RECOVERY_NUMERIC_REL_TOL (the spec's recovery constants are unfixed proof
-    targets);
-  * duration/endpoint/limit/sample error bounds are proof targets not fixed
-    numerically by the specs; checkers use explicitly stated numeric
-    tolerances for those, while exact geometry is replayed with Fractions.
+NOT JUDGED / NUMERIC or UNJUDGED:
+  * general finite-jerk position recovery (no numeric optimiser; raises
+    Unjudged instead of accepting an error or a proposed plan);
+  * velocity-control finite-jerk blocked duration intervals that are not
+    decided by exact evaluation (raises Unjudged, never invalid/duration
+    error), and general finite-jerk position duration constants (explicit
+    numeric proof-target stand-ins only);
+  * jerk-limited position envelope contacts located by Decimal root isolation,
+    which raise Unjudged near an unresolved boundary;
+  * the spec's unfixed proof targets (recovery epsilon_r/eta_r, sample beta,
+    endpoint E, first-time epsilon/eta, solver limit allowances) are never
+    claimed exact; checkers use explicitly stated relative tolerances and
+    raise Unjudged when a comparison lands in an undecidable numeric band.
 
 A reference solver failure or unsupported case raises Unjudged; it is never
 converted into an expected error result.  No code from Ruckig is used.
@@ -44,11 +56,15 @@ ETA = Q(1, 2**1074)
 DEC_PREC = 100
 DEC_TOL = Decimal("1e-24")
 ROOT_TOL = Decimal("1e-55")
-# The recovery reference is numeric (CasADi shooting + Decimal active-set
-# polish); the spec's recovery constants epsilon_r, eta_r are unfixed proof
-# targets.  This explicitly stated numeric tolerance is for the reference's
-# recovery optimum comparisons, not a claim about the spec's exact bound.
-RECOVERY_NUMERIC_REL_TOL = Q(1, 10**8)
+
+
+def rel_tol(*values) -> Decimal:
+    """Relative Decimal tolerance, never an absolute 1 near zero."""
+    scale = max((abs(v) for v in values), default=Decimal(0))
+    if scale == 0:
+        return Decimal(0)
+    return DEC_TOL * scale
+
 
 CODE_WORKING = 0
 CODE_FINISHED = 1
@@ -70,6 +86,19 @@ class Unjudged(RuntimeError):
     unsupported case into an expected result.  Callers treat this as a
     visible failure/unjudged outcome.
     """
+
+
+def _precise(func):
+    """Run Decimal-heavy reference functions at fixed 100-digit precision."""
+    from functools import wraps
+
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with localcontext() as ctx:
+            ctx.prec = DEC_PREC
+            return func(*args, **kwargs)
+
+    return wrapper
 
 
 def q(value) -> Q:
@@ -263,6 +292,14 @@ def velocity_control_feasible(problem: Problem, duration: Q) -> bool:
     return bounds[0] <= dv <= bounds[1]
 
 
+def velocity_no_jerk_t_star_exact(problem: Problem) -> Q:
+    """Exact T* for velocity control with j_max = +infinity (rational)."""
+    dv = problem.vf - problem.v0
+    if dv == 0:
+        return Q(0)
+    return dv / problem.a_max if dv > 0 else dv / problem.a_min
+
+
 # ---------------------------------------------------------------------------
 # Acceleration-limited position control (j_max = infinity)
 
@@ -364,7 +401,8 @@ def _upper_displacement_scaled_dec(ts: Decimal, v0s: Decimal, a0: Decimal,
 
     lo, hi = a0, ts + af
     g_lo, g_hi = gap(lo), gap(hi)
-    scale = Decimal(1) + abs(left) + abs(right) + abs(a0) + abs(af) + abs(ts)
+    scale = max(abs(left), abs(right), abs(a0), abs(af), abs(ts),
+                Decimal("1e-300"))
     tol = DEC_TOL * scale
     root_tol = ROOT_TOL * scale
     if g_lo > tol or g_hi < -tol:
@@ -418,6 +456,7 @@ def _upper_displacement_scaled_dec(ts: Decimal, v0s: Decimal, a0: Decimal,
         + cruise_term - offset(left, a0) + offset(right, af)
 
 
+@_precise
 def position_jerk_bounds_dec(problem: Problem, duration: Decimal):
     """(L, U) displacement bounds of jerk-limited position at a Decimal time."""
     if duration < 0:
@@ -445,6 +484,7 @@ def position_jerk_bounds_dec(problem: Problem, duration: Decimal):
     return (-lower_s / denom, upper_s / denom)
 
 
+@_precise
 def position_jerk_feasible_number(problem: Problem, duration) -> bool:
     """Feasibility of jerk-limited position control at Fraction/Decimal time."""
     if isinstance(duration, Q):
@@ -459,7 +499,7 @@ def position_jerk_feasible_number(problem: Problem, duration) -> bool:
     if bounds is None:
         return False
     D = dec(problem.pf - problem.p0)
-    tol = DEC_TOL * (Decimal(1) + abs(D) + abs(bounds[0]) + abs(bounds[1]))
+    tol = rel_tol(D, bounds[0], bounds[1])
     return bounds[0] - tol <= D <= bounds[1] + tol
 
 
@@ -477,10 +517,13 @@ def _poly_value(coeffs, x):
 def decimal_roots(coeffs, lo, hi):
     """All real roots in [lo, hi] of a polynomial (high-order coefficient first)."""
     coeffs = [c if isinstance(c, Decimal) else dec(c) for c in coeffs]
-    scale = max(abs(c) for c in coeffs) or Decimal(1)
+    scale = max(abs(c) for c in coeffs)
+    if scale == 0:
+        return
     coeffs = [c / scale for c in coeffs]
-    span = max(Decimal(1), abs(lo), abs(hi))
+    span = max(abs(lo), abs(hi), Decimal("1e-300"))
     eps = ROOT_TOL * span
+    value_tol = ROOT_TOL * (Decimal(1) + span) ** (len(coeffs) + 2)
     if len(coeffs) == 2:
         x = -coeffs[1] / coeffs[0]
         if lo <= x <= hi:
@@ -489,13 +532,13 @@ def decimal_roots(coeffs, lo, hi):
     derivative = [c * (len(coeffs) - i - 1) for i, c in enumerate(coeffs[:-1])]
     left = lo
     f = _poly_value(coeffs, left)
-    if abs(f) <= DEC_TOL:
+    if abs(f) <= value_tol:
         yield lo
     crit = sorted(set(decimal_roots(derivative, lo, hi))) if len(coeffs) > 2 else []
     points = [p for p in crit if lo < p < hi] + [hi]
     for right in points:
         g = _poly_value(coeffs, right)
-        if abs(g) <= DEC_TOL:
+        if abs(g) <= value_tol:
             yield right
         if f * g < 0:
             lower, upper = left, right
@@ -524,8 +567,8 @@ def _upper_contact_times_scaled(ds, v0s, a0, vfs, af, V, P, N):
     right = vfs - af * af / 2
     W = ds + left * a0 - right * af + (a0 ** 3 - af ** 3) / 6
     c = right - left
-    tol = DEC_TOL * (Decimal(1) + abs(left) + abs(right) + abs(W)
-                     + abs(P) + abs(N) + abs(V))
+    tol = DEC_TOL * max(abs(left), abs(right), abs(W), abs(P), abs(N),
+                        abs(V), Decimal("1e-300"))
     times = []
 
     def valid(p, z, h, k):
@@ -606,6 +649,7 @@ def _upper_contact_times_scaled(ds, v0s, a0, vfs, af, V, P, N):
     return out
 
 
+@_precise
 def upper_contact_times(problem: Problem):
     """Upper- and lower-envelope contact durations (in seconds, Decimal)."""
     if not problem.finite_jerk:
@@ -626,7 +670,8 @@ def upper_contact_times(problem: Problem):
     times.sort()
     out = []
     for t in times:
-        if t >= 0 and (not out or abs(t - out[-1]) > DEC_TOL * (Decimal(1) + abs(t)) * 100):
+        if t >= 0 and (not out or abs(t - out[-1]) >
+                       DEC_TOL * max(abs(t), abs(out[-1]), Decimal("1e-300")) * 100):
             out.append(t)
     return out
 
@@ -639,6 +684,7 @@ def position_jerk_feasible(problem: Problem, duration) -> bool:
 # Reference optimal duration T*
 
 
+@_precise
 def t_star_dec(problem: Problem) -> Optional[Decimal]:
     """Exact least feasible duration T* (Decimal), or None if no motion exists.
 
@@ -707,7 +753,7 @@ def _position_no_jerk_upper_root(problem: Problem, v0: Q, vf: Q, v_cap: Q,
     if V > 0:
         offset = (V - v0d) ** 2 / (2 * A) + (V - vfd) ** 2 / (2 * N)
         t_sat_root = (targetd + offset) / V
-        if t_sat_root >= Tsat - DEC_TOL * (Decimal(1) + abs(Tsat)):
+        if t_sat_root >= Tsat - rel_tol(Tsat, Decimal("1e-300")):
             roots.append(max(t_sat_root, Tsat))
     # Unsaturated quadratic.
     dv = vfd - v0d
@@ -717,9 +763,10 @@ def _position_no_jerk_upper_root(problem: Problem, v0: Q, vf: Q, v_cap: Q,
     c2 = A * s1 * s1 / 2 + N * u1 * u1 / 2
     c1 = v0d * s1 + vfd * u1 + A * s0 * s1 + N * u0 * u1
     c0 = v0d * s0 + vfd * u0 + A * s0 * s0 / 2 + N * u0 * u0 / 2
+    Tmin_d = dec(Tmin)
     roots.extend(t for t in _quadratic_roots(c2, c1, c0 - targetd)
-                 if t >= dec(Tmin) - DEC_TOL * (Decimal(1) + abs(dec(Tmin)))
-                 and t <= Tsat + DEC_TOL * (Decimal(1) + abs(Tsat)))
+                 if t >= Tmin_d - rel_tol(Tmin_d)
+                 and t <= Tsat + rel_tol(Tsat))
     return sorted(max(t, Decimal(0)) for t in roots)
 
 
@@ -729,7 +776,9 @@ def _quadratic_roots(a2: Decimal, a1: Decimal, a0: Decimal):
     disc = a1 * a1 - 4 * a2 * a0
     if disc < 0:
         return []
-    scale = Decimal(1) + abs(a1 * a1) + abs(4 * a2 * a0)
+    scale = max(abs(a1 * a1), abs(4 * a2 * a0))
+    if scale == 0:
+        return [-a1 / (2 * a2)]
     if abs(disc) <= DEC_TOL * scale:
         return [-a1 / (2 * a2)]
     root = disc.sqrt()
@@ -807,30 +856,28 @@ def _feasible_dec(problem: Problem, t: Decimal, slack: bool = False) -> bool:
         if bounds is None:
             return False
         dv = dec(problem.vf - problem.v0)
-        tol = DEC_TOL * (Decimal(1) + abs(dv)) if slack else Decimal(0)
+        tol = rel_tol(dv, bounds[0], bounds[1])
         return bounds[0] - tol <= dv <= bounds[1] + tol
     if not problem.finite_jerk:
         bounds = _position_no_jerk_bounds_dec(problem, t)
         if bounds is None:
             return False
         D = dec(problem.pf - problem.p0)
-        tol = DEC_TOL * (Decimal(1) + abs(D) + abs(bounds[0]) + abs(bounds[1])) \
-            if slack else Decimal(0)
+        tol = rel_tol(D, bounds[0], bounds[1])
         return bounds[0] - tol <= D <= bounds[1] + tol
     bounds = position_jerk_bounds_dec(problem, t)
     if bounds is None:
         return False
     D = dec(problem.pf - problem.p0)
-    tol = DEC_TOL * (Decimal(1) + abs(D) + abs(bounds[0]) + abs(bounds[1]))
+    tol = rel_tol(D, bounds[0], bounds[1])
     return bounds[0] - tol <= D <= bounds[1] + tol
 
 
 def _velocity_integral_bounds_dec(problem: Problem, t: Decimal):
     j = dec(problem.j_max)
     a0, af = dec(problem.a0), dec(problem.af)
-    if t * j < abs(af - a0) - DEC_TOL * (Decimal(1) + abs(af) + abs(a0)):
-        if t * j < abs(af - a0) - Decimal("1e-80"):
-            return None
+    if t * j < abs(af - a0) - rel_tol(af, a0, t * j):
+        return None
     amin, amax = dec(problem.a_min), dec(problem.a_max)
     T = t
     lower_lines = [(Decimal(0), amin), (-j, a0), (j, af - j * T)]
@@ -869,7 +916,7 @@ def _position_no_jerk_bounds_dec(problem: Problem, t: Decimal):
             tmin = (vf - v0) / aup
         else:
             tmin = (v0 - vf) / adown
-        if t < tmin - DEC_TOL * (Decimal(1) + abs(tmin)):
+        if t < tmin - rel_tol(tmin, t):
             return None
         Tsat = (cap - v0) / aup + (cap - vf) / adown
         if t >= Tsat:
@@ -891,6 +938,7 @@ def _position_no_jerk_bounds_dec(problem: Problem, t: Decimal):
     return (-low, up)
 
 
+@_precise
 def feasible_duration(problem: Problem, duration) -> bool:
     """Feasibility at a Fraction (exact paths) or Decimal time."""
     if isinstance(duration, Q):
@@ -917,7 +965,7 @@ def feasible_duration(problem: Problem, duration) -> bool:
         if bounds is None:
             return False
         D = dec(problem.pf - problem.p0)
-        tol = DEC_TOL * (Decimal(1) + abs(D))
+        tol = rel_tol(D, bounds[0], bounds[1])
         return bounds[0] - tol <= D <= bounds[1] + tol
     return _feasible_dec(problem, duration)
 
@@ -938,6 +986,7 @@ def critical_times_dec(problem: Problem):
     return sorted(set(times) | {Decimal(0)})
 
 
+@_precise
 def motion_exists_within_limits(problem: Problem) -> bool:
     """Whether any duration admits a motion within the given limits.
 
@@ -978,9 +1027,15 @@ def motion_exists_within_limits(problem: Problem) -> bool:
     for t in sorted(candidates):
         if t < 0:
             continue
-        if not uniq or abs(t - uniq[-1]) > DEC_TOL * (Decimal(1) + abs(t)):
+        if not uniq or abs(t - uniq[-1]) > DEC_TOL * max(abs(t), abs(uniq[-1]),
+                                                         Decimal("1e-300")):
             uniq.append(t)
     for t in uniq:
+        if t == 0:
+            # Exact at T=0: the only motion is the point equal to both states.
+            if D == 0 and problem.v0 == problem.vf and problem.a0 == problem.af:
+                return True
+            continue
         try:
             bounds = position_jerk_bounds_dec(problem, t)
         except Exception as exc:  # numerical failure is not a negative answer
@@ -989,7 +1044,7 @@ def motion_exists_within_limits(problem: Problem) -> bool:
             continue
         L, U = bounds
         Dd = dec(D)
-        scale = Decimal(1) + abs(Dd) + abs(L) + abs(U)
+        scale = max(abs(Dd), abs(L), abs(U), Decimal("1e-300"))
         # The contact roots are algebraic and resolved numerically.  A contact
         # candidate whose residual is within the Decimal root-resolution band
         # is taken as the exact envelope equality; an intermediate residual is
@@ -1007,109 +1062,202 @@ def motion_exists_within_limits(problem: Problem) -> bool:
     return False
 
 
+@_precise
 def select_duration(problem: Problem, offset=Decimal(0), offset_q: Optional[Q] = None):
-    """Least duration (Decimal) and optional discrete count k meeting t_min/timing.
+    """Least duration and optional discrete count k meeting timing.
 
     offset is a fixed recovery duration T_r added before the main motion.
-    Returns (kind, duration, k) where kind is 'ok', 'duration_error', 'invalid'.
+    Returns (kind, duration, k) with kind 'ok', 'duration_error' or 'invalid'.
+    Cases whose timing search needs an underived blocked-duration interval end
+    raise Unjudged instead of returning invalid/duration_error.
     """
     t_min_q = problem.t_min
     if t_min_q > T_HI:
         return ("duration_error", None, None)
+    offset_f = q(offset_q) if offset_q is not None else q(offset)
+    offset_d = dec(offset_f)
+    if offset_f > T_HI:
+        return ("duration_error", None, None)
     delta_q = problem.delta
-    t_min_dec = dec(t_min_q)
-    offset_d = dec(offset_q) if offset_q is not None else dec(offset)
+    lower_total_q = max(t_min_q, offset_f)
+    main_lower_q = max(Q(0), t_min_q - offset_f)
+    main_lower_d = dec(main_lower_q)
+    motion_exists = motion_exists_within_limits(problem)
+
+    def directional_duration_bounds():
+        """Exact upper bounds (< |a|/j) on within-limit motions when a
+        directional condition fails (limits-and-durations.md section 2)."""
+        if (problem.control != "position" or not problem.finite_jerk):
+            return []
+        j = problem.j_max
+        vmin, vmax = problem.v_min, problem.v_max
+        bounds = []
+        a0 = problem.a0
+        w0 = problem.v0 + a0 * abs(a0) / (2 * j)
+        if not (vmin <= w0 <= vmax) and a0 != 0:
+            bounds.append(abs(a0) / j)
+        af = problem.af
+        wf = problem.vf - af * abs(af) / (2 * j)
+        if not (vmin <= wf <= vmax) and af != 0:
+            bounds.append(abs(af) / j)
+        return bounds
+
+    bound_list = directional_duration_bounds()
+
+    def duration_below_bound_impossible():
+        return bool(bound_list) and main_lower_q >= min(bound_list)
+
+    def ok_exact(main_q: Q, k=None):
+        total_q = offset_f + main_q
+        if total_q > T_HI:
+            return ("duration_error", None, None)
+        return ("ok", dec(total_q), k)
+
+    def ok_dec(main_d: Decimal, k=None):
+        total_d = offset_d + main_d
+        if total_d > dec(T_HI):
+            return ("duration_error", None, None)
+        return ("ok", total_d, k)
 
     if not problem.discrete:
-        lower_total = max(t_min_dec, offset_d)
-        main_lower = max(Decimal(0), lower_total - offset_d)
-        if feasible_duration(problem, main_lower):
-            total = offset_d + main_lower
-            if total > dec(T_HI):
+        # Already at or above the timing lower bound and feasible.
+        if feasible_duration(problem, main_lower_q):
+            return ok_exact(main_lower_q)
+        if problem.control == "velocity" and not problem.finite_jerk:
+            t_star = velocity_no_jerk_t_star_exact(problem)
+            return ok_exact(max(t_star, main_lower_q))
+        if problem.control == "velocity":
+            t_star_d = _velocity_t_star_dec(problem)
+            if t_star_d is None:
+                raise Unjudged("velocity control T* is unavailable")
+            if offset_d + t_star_d > dec(T_HI):
                 return ("duration_error", None, None)
-            return ("ok", total, None)
-        # Find the next feasible boundary point or interval start above
-        # main_lower.  A critical boundary itself can be an isolated feasible
-        # point (for example T* immediately before a blocked interval).
-        crit = sorted(set(critical_times_dec(problem)) |
-                      {Decimal(0), main_lower})
+            if main_lower_d < t_star_d:
+                return ok_dec(t_star_d)
+            # main_lower is above T* and infeasible: inside an underived
+            # velocity-control blocked interval.
+            raise Unjudged("velocity-control blocked duration interval above T* "
+                           "has not been derived exactly")
+
+        # Position control rows (no-jerk critical roots are derived; finite
+        # jerk contacts are algebraic and judged with relative Decimal bands).
+        t_star_d = t_star_dec(problem)
+        if t_star_d is None:
+            raise Unjudged("position-control T* reference failed")
+        if offset_d + t_star_d > dec(T_HI):
+            return ("duration_error", None, None)
+        if main_lower_d < t_star_d:
+            return ok_dec(t_star_d)
+        # main_lower >= T* but infeasible: search exact derived boundaries.
+        crit = sorted(set(critical_times_dec(problem)) | {Decimal(0), main_lower_d})
         candidates = []
         for t in crit:
-            if t >= main_lower and feasible_duration(problem, t):
+            if t >= main_lower_d and feasible_duration(problem, t):
                 candidates.append(t)
         for a, b in zip(crit, crit[1:]):
-            if b <= main_lower:
+            if b <= main_lower_d:
                 continue
             mid = (a + b) / 2
             if feasible_duration(problem, mid):
-                candidates.append(max(a, main_lower))
+                candidates.append(max(a, main_lower_d))
         tail_start = crit[-1]
         if feasible_duration(problem, tail_start * 2 + 1):
-            candidates.append(max(tail_start, main_lower))
+            candidates.append(max(tail_start, main_lower_d))
         if candidates:
-            candidate = min(candidates)
-            # Ensure an approximate algebraic root is accepted at its boundary.
-            if not feasible_duration(problem, candidate):
-                for shift in (Decimal("1e-70"), Decimal("-1e-70"),
-                              Decimal("1e-50")):
-                    probe = candidate + shift
-                    if probe >= main_lower and feasible_duration(problem, probe):
-                        candidate = probe
-                        break
-            total = offset_d + candidate
-            if total > dec(T_HI):
-                return ("duration_error", None, None)
-            return ("ok", total, None)
-        # No feasible duration at or above lower.
-        return ("invalid", None, None)
+            return ok_dec(min(candidates))
+        if not motion_exists or duration_below_bound_impossible():
+            return ("invalid", None, None)
+        # Long durations are feasible for position rows; not finding a
+        # boundary means the search is incomplete.
+        raise Unjudged("position-control blocked duration boundary search did not "
+                       "find a feasible duration")
 
-    # Discrete durations: total = k * delta.
-    if delta_q is None:
+    # Discrete durations: total = k * delta, main = total - offset.
+    if delta_q is None or delta_q <= 0:
         return ("invalid", None, None)
-    if delta_q <= 0:
-        return ("invalid", None, None)
-    lower_k = max(0, _ceil_q(t_min_q / delta_q))
-    candidates = {lower_k}
-    crit = critical_times_dec(problem)
-    for t in crit:
-        # Consider k near t (including with recovery offset: k*delta ~ offset + t).
-        for base in (t, t + offset_d):
-            for shift in range(-3, 4):
-                val = base / dec(delta_q) + Decimal(shift)
-                for n in (math.floor(val), math.ceil(val), math.floor(val) + 1):
-                    if n >= lower_k:
-                        candidates.add(n)
-    # Also consider the lower bound with offset.
-    for t in (Decimal(0), t_min_dec):
-        base = t + offset_d
-        val = base / dec(delta_q)
-        for n in (math.floor(val), math.ceil(val), math.floor(val) + 1):
-            if n >= lower_k:
+    lower_k = max(0, _ceil_q(lower_total_q / delta_q))
+    cap_k = min(2**53, (T_HI // delta_q))
+
+    def k_feasible(k: int):
+        total_q = k * delta_q
+        if total_q < offset_f:
+            return None
+        main_q = total_q - offset_f
+        return feasible_duration(problem, main_q)
+
+    if problem.control == "velocity" and not problem.finite_jerk:
+        t_star = velocity_no_jerk_t_star_exact(problem)
+        k = max(lower_k, _ceil_q((offset_f + t_star) / delta_q))
+        if k > 2**53 or k * delta_q > T_HI:
+            return ("duration_error", None, None)
+        return ("ok", dec(k * delta_q), k)
+    if problem.control == "velocity":
+        t_star_d = _velocity_t_star_dec(problem)
+        if t_star_d is None:
+            raise Unjudged("velocity control T* is unavailable")
+        if offset_d + t_star_d > dec(T_HI):
+            return ("duration_error", None, None)
+        if lower_k * delta_q > T_HI or lower_k > 2**53:
+            return ("duration_error", None, None)
+        candidates = {lower_k}
+        if lower_k + 1 <= cap_k:
+            candidates.add(lower_k + 1)
+        threshold = (offset_d + t_star_d) / dec(delta_q)
+        base = math.floor(threshold)
+        for shift in range(-4, 6):
+            n = base + shift
+            if lower_k <= n <= cap_k:
                 candidates.add(n)
-    for k in sorted(candidates):
-        if k < 0:
-            continue
-        if k > 2**53:
+        for k in sorted(candidates):
+            if k_feasible(k):
+                return ("ok", dec(k * delta_q), k)
+        if lower_k * delta_q > T_HI:
             return ("duration_error", None, None)
-        total = dec(delta_q) * k
-        if total > dec(T_HI):
-            return ("duration_error", None, None)
-        main = total - offset_d
-        if main < -DEC_TOL:
-            continue
-        if main < 0:
-            main = Decimal(0)
-        if feasible_duration(problem, main):
-            return ("ok", total, k)
-    # No candidate multiple works.  Distinguish duration cap from invalid.
-    # If some feasible duration exists but its least grid point exceeds the cap:
-    # candidate construction included the boundaries, so report invalid unless
-    # a feasible main duration above 7e3 s exists.
-    if feasible_duration(problem, Decimal(7000) + Decimal(1)):
+        raise Unjudged("velocity-control Discrete timing needs an underived "
+                       "blocked duration interval end")
+
+    # Position rows discrete.
+    t_star_d = t_star_dec(problem)
+    if t_star_d is None:
+        raise Unjudged("position-control T* reference failed")
+    if offset_d + t_star_d > dec(T_HI):
         return ("duration_error", None, None)
+    if lower_k * delta_q > T_HI or lower_k > 2**53:
+        return ("duration_error", None, None)
+    candidates = {lower_k}
+    if lower_k + 1 <= cap_k:
+        candidates.add(lower_k + 1)
+    crit = critical_times_dec(problem)
+    threshold0 = (offset_d + t_star_d) / dec(delta_q)
+    for shift in range(-4, 6):
+        n = math.floor(threshold0) + shift
+        if lower_k <= n <= cap_k:
+            candidates.add(n)
+    for t in crit:
+        for base_t in (t, t + offset_d):
+            val = base_t / dec(delta_q)
+            for shift in range(-3, 4):
+                for n in (math.floor(val) + shift, math.ceil(val) + shift):
+                    if lower_k <= n <= cap_k:
+                        candidates.add(n)
+    found = []
+    for k in sorted(candidates):
+        if k_feasible(k):
+            found.append(k)
+    if found:
+        k = min(found)
+        return ("ok", dec(k * delta_q), k)
+    # No candidate multiple.  Determine bounded/invalid vs unjudged.
+    if not motion_exists or duration_below_bound_impossible():
+        return ("invalid", None, None)
+    # Check whether long durations are feasible (then an undetected boundary
+    # is a reference limitation -> Unjudged), otherwise a bounded feasible set
+    # may genuinely contain no multiple.
+    long_probe = Decimal(7001)
+    if feasible_duration(problem, long_probe):
+        raise Unjudged("position-control Discrete timing boundary search missed "
+                       "a feasible multiple")
     return ("invalid", None, None)
-
-
 def _ceil_q(value: Q) -> int:
     return -((-value.numerator) // value.denominator)
 
@@ -1118,267 +1266,92 @@ def _ceil_q(value: Q) -> int:
 # Recovery from out-of-limit states
 
 
-@dataclass(frozen=True)
-class RecoverySolution:
-    t_r: Decimal
-    end_state: tuple[Decimal, Decimal, Decimal]  # (p, v, a)
-    phases: list[tuple[Decimal, Decimal]]         # (duration, jerk)
-    discrete_k: Optional[int] = None
-    total: Optional[Decimal] = None
-    main_problem: Optional[Problem] = None
-    main_trajectory: object = None
+def _integrate_jerk(p, v, a, duration, jerk):
+    p1 = p + v * duration + a * duration * duration / 2 + jerk * duration ** 3 / 6
+    v1 = v + a * duration + jerk * duration * duration / 2
+    a1 = a + jerk * duration
+    return p1, v1, a1
 
 
-def _forced_recovery_prefix(problem: Problem, v0: Decimal, a0: Decimal,
-                            p0: Decimal) -> tuple[Decimal, Decimal, Decimal, Decimal, list]:
-    """Forced full-jerk ramp from an acceleration outside the limits."""
-    j = dec(problem.j_max)
-    P, N = dec(problem.a_max), dec(-problem.a_min)
-    if a0 > P:
-        tf = (a0 - P) / j
-        jerk = -j
-    elif a0 < -N:
-        tf = (-N - a0) / j  # time for a0 to rise to -N at jerk +j
-        jerk = j
-    else:
-        return Decimal(0), p0, v0, a0, []
-    # a(t) = a0 + jerk*t; integrate position and velocity exactly.
-    p1 = p0 + v0 * tf + a0 * tf * tf / 2 + jerk * tf ** 3 / 6
-    v1 = v0 + a0 * tf + jerk * tf * tf / 2
-    a1 = a0 + jerk * tf
-    return tf, p1, v1, a1, [(tf, jerk)]
-
-
+@_precise
 def _recovery_search_dec(problem: Problem):
-    """Fastest recovery to the within-limits state set.
+    """Exact closed-form recoveries for the cases the spec defines in closed form.
 
-    Returns (T_r, p_end, v_end, a_end, phases) with Decimal values and phases
-    (duration, jerk) in Decimal.  For position control with finite jerk the
-    post-prefix problem is a time-optimal control of (v, a) with jerk bound
-    and box/terminal constraints, solved by direct multiple shooting in
-    CasADi; the active control sequence is snapped to the bang-bang/boundary
-    arcs {-j, 0, +j} and re-solved with tight tolerances.
+    Returns (T_r, p_end, v_end, a_end, phases) as exact Fractions (despite the
+    historical name).  Cases:
+      * velocity control, finite j: acceleration outside [a_min, a_max];
+      * velocity control, j=inf: nothing can be outside (T_r=0);
+      * position control, j=inf: velocity outside [v_min, v_max];
+      * position control, finite j: initial state already within the recovery
+        end set, or the forced full-jerk prefix alone ends within it (the
+        prefix is forced by recovery condition 2 and is therefore fastest).
+    Every other finite-j position recovery needs an unproved optimisation; it
+    raises Unjudged rather than using a numeric optimiser or guessing.
     """
-    p0d, v0d = dec(problem.p0), dec(problem.v0)
-    a0d = dec(problem.a0) if problem.a0 is not None else Decimal(0)
+    p0, v0 = problem.p0, problem.v0
     if problem.control == "velocity":
-        # Velocity control has no velocity limit or recovery velocity bounds.
         if not problem.finite_jerk:
-            # With j_max = infinity acceleration is not state and af = 0.
-            return Decimal(0), p0d, v0d, Decimal(0), []
-        j = dec(problem.j_max)
-        P, N = dec(problem.a_max), dec(-problem.a_min)
-        if a0d > P:
-            tf = (a0d - P) / j
+            # j_max = infinity: acceleration is not state and af = 0.
+            return Q(0), p0, v0, Q(0), []
+        a0 = problem.a0
+        j = problem.j_max
+        P, N = problem.a_max, -problem.a_min
+        if a0 > P:
+            duration = (a0 - P) / j
             jerk = -j
-        elif a0d < -N:
-            tf = (a0d + N) / j
+        elif a0 < -N:
+            duration = (-N - a0) / j
             jerk = j
         else:
-            return Decimal(0), p0d, v0d, a0d, []
-        p1, v1 = p0d, v0d
-        phases = [(tf, jerk)]
-        p1 = p0d + v0d * tf + a0d * tf * tf / 2 + jerk * tf ** 3 / 6
-        v1 = v0d + a0d * tf + jerk * tf * tf / 2
-        a1 = a0d + jerk * tf
-        return tf, p1, v1, a1, phases
+            return Q(0), p0, v0, a0, []
+        p1, v1, a1 = _integrate_jerk(p0, v0, a0, duration, jerk)
+        return duration, p1, v1, a1, [(duration, jerk)]
 
     if not problem.finite_jerk:
-        # Only velocity can be outside.  Jump acceleration to the limit.
-        vmax, vmin = dec(problem.v_max), dec(problem.v_min)
-        if v0d > vmax:
-            a = dec(problem.a_min)
-            T = (v0d - vmax) / (-a)
-        elif v0d < vmin:
-            a = dec(problem.a_max)
-            T = (vmin - v0d) / a
+        vmax, vmin = problem.v_max, problem.v_min
+        if v0 > vmax:
+            acc = problem.a_min
+            duration = (v0 - vmax) / (-acc)
+        elif v0 < vmin:
+            acc = problem.a_max
+            duration = (vmin - v0) / acc
         else:
-            return Decimal(0), p0d, v0d, Decimal(0), []
-        p_end = p0d + v0d * T + a * T * T / 2
-        v_end = v0d + a * T
-        return T, p_end, v_end, Decimal(0), [(T, a)]
+            return Q(0), p0, v0, Q(0), []
+        p_end = p0 + v0 * duration + acc * duration * duration / 2
+        v_end = v0 + acc * duration
+        return duration, p_end, v_end, Q(0), [(duration, acc)]
 
-    j = dec(problem.j_max)
-    P, N = dec(problem.a_max), dec(-problem.a_min)
-    vmin, vmax = dec(problem.v_min), dec(problem.v_max)
-    tf, ps, vs, as_, prefix = _forced_recovery_prefix(problem, v0d, a0d, p0d)
-    Vlo = min(vmin, v0d - max(-a0d, Decimal(0)) ** 2 / (2 * j))
-    Vhi = max(vmax, v0d + max(a0d, Decimal(0)) ** 2 / (2 * j))
+    # Position control, finite jerk.
+    a0 = problem.a0
+    j = problem.j_max
+    P, N = problem.a_max, -problem.a_min
+    vmin, vmax = problem.v_min, problem.v_max
+    if a0 > P:
+        tf = (a0 - P) / j
+        forced_jerk = -j
+    elif a0 < -N:
+        tf = (-N - a0) / j
+        forced_jerk = j
+    else:
+        tf = Q(0)
+        forced_jerk = Q(0)
 
-    def inside(v, a):
-        if not (-N <= a <= P and vmin <= v <= vmax):
+    def inside(state_v, state_a):
+        if not (problem.a_min <= state_a <= problem.a_max and
+                vmin <= state_v <= vmax):
             return False
-        w = v + (a * abs(a)) / (2 * j)
-        return vmin - DEC_TOL <= w <= vmax + DEC_TOL
+        w = state_v + state_a * abs(state_a) / (2 * j)
+        return vmin <= w <= vmax
 
-    if inside(vs, as_):
-        # The forced full-jerk prefix (possibly empty) already ends inside.
-        return tf, ps, vs, as_, prefix
-
-    modes, durations = _solve_recovery_modes(problem, float(vs), float(as_),
-                                             float(Vlo), float(Vhi))
-    # Build exact phases in Decimal from the refined modes/durations.
-    phases = list(prefix)
-    T_total = tf
-    p_d, v_d, a_d = ps, vs, as_
-    for dur, mode in zip(durations, modes):
-        dd = dec(float(dur))
-        uu = dec(mode)
-        if dd <= Decimal("1e-18"):
-            continue
-        # integrate one constant-jerk phase exactly in Decimal
-        p_d = p_d + v_d * dd + a_d * dd * dd / 2 + uu * dd ** 3 / 6
-        v_d = v_d + a_d * dd + uu * dd * dd / 2
-        a_d = a_d + uu * dd
-        T_total += dd
-        phases.append((dd, uu))
-    return T_total, p_d, v_d, a_d, phases
-
-
-def _eval_modes(v0, a0, modes, durations):
-    v, a = v0, a0
-    for u, d in zip(modes, durations):
-        v = v + a * d + u * d * d / 2
-        a = a + u * d
-    return v, a
-
-
-def _solve_recovery_modes(problem: Problem, vs: float, as_: float,
-                          Vlo: float, Vhi: float):
-    """Return (modes, durations) of a fastest recovery from (vs, as_)."""
-    import casadi as ca
-    j = float(dec(problem.j_max))
-    P, N = float(dec(problem.a_max)), float(dec(-problem.a_min))
-    vmin, vmax = float(dec(problem.v_min)), float(dec(problem.v_max))
-
-    def run_free(M, u0, Tguess, tol):
-        opti = ca.Opti()
-        d = opti.variable(M)
-        u = opti.variable(M)
-        opti.subject_to(d >= 0)
-        opti.subject_to(opti.bounded(-j, u, j))
-        opti.set_initial(d, Tguess / M)
-        opti.set_initial(u, u0)
-        v, a = vs, as_
-        for k in range(M):
-            h, uk = d[k], u[k]
-            a_next = a + uk * h
-            v_next = v + a * h + uk * h * h / 2
-            opti.subject_to(opti.bounded(-N, a_next, P))
-            opti.subject_to(opti.bounded(Vlo, v_next, Vhi))
-            v, a = v_next, a_next
-        opti.subject_to(opti.bounded(vmin, v, vmax))
-        opti.subject_to(opti.bounded(-N, a, P))
-        w = v + a * ca.fabs(a) / (2 * j)
-        opti.subject_to(opti.bounded(vmin, w, vmax))
-        opti.minimize(ca.sum1(d))
-        opti.solver("ipopt", {
-            "ipopt.print_level": 0, "print_time": False, "ipopt.sb": "yes",
-            "ipopt.tol": tol, "ipopt.acceptable_tol": max(tol * 100, 1e-10),
-            "ipopt.max_iter": 1000, "ipopt.bound_relax_factor": 0,
-            "ipopt.constr_viol_tol": tol,
-        })
-        sol = opti.solve()
-        ds = [float(sol.value(d[k])) for k in range(M)]
-        us = [float(sol.value(u[k])) for k in range(M)]
-        return ds, us
-
-    def run_fixed(modes, d0, tol=1e-14):
-        M = len(modes)
-        opti = ca.Opti()
-        d = opti.variable(M)
-        opti.subject_to(d >= 0)
-        opti.set_initial(d, d0)
-        v, a = vs, as_
-        for k in range(M):
-            h, uk = d[k], modes[k]
-            a_next = a + uk * h
-            v_next = v + a * h + uk * h * h / 2
-            opti.subject_to(opti.bounded(-N, a_next, P))
-            opti.subject_to(opti.bounded(Vlo, v_next, Vhi))
-            v, a = v_next, a_next
-        opti.subject_to(opti.bounded(vmin, v, vmax))
-        opti.subject_to(opti.bounded(-N, a, P))
-        w = v + a * ca.fabs(a) / (2 * j)
-        opti.subject_to(opti.bounded(vmin, w, vmax))
-        opti.minimize(ca.sum1(d))
-        opti.solver("ipopt", {
-            "ipopt.print_level": 0, "print_time": False, "ipopt.sb": "yes",
-            "ipopt.tol": tol, "ipopt.acceptable_tol": max(tol * 100, 1e-12),
-            "ipopt.max_iter": 1000, "ipopt.bound_relax_factor": 0,
-            "ipopt.constr_viol_tol": tol,
-        })
-        sol = opti.solve()
-        return [float(sol.value(d[k])) for k in range(M)]
-
-    # Candidate mode sequences from free-control solves.  Try a few
-    # initial guesses; the convex shooting problem is small.
-    best = None
-    guesses = []
-    # A reasonable duration scale from the state and limits.
-    dv = abs(vs - max(vmin, min(vmax, vs))) if vs < vmin or vs > vmax else 0.0
-    accel = abs(as_ - max(-N, min(P, as_)))
-    jj = max(j, 1e-30)
-    base = max(1e-6, dv / max(P, N, 1e-12) + accel / jj + 1.0)
-    for M in (2, 3, 4):
-        for u0 in (-j, j, 0.0):
-            for scale in (1.0, 0.5, 2.0):
-                guesses.append((M, u0, max(1e-6, base * scale)))
-    for M, u0, Tguess in guesses:
-        try:
-            ds, us = run_free(M, u0, Tguess, 1e-10)
-        except Exception:
-            continue
-        # Extract significant arcs, snapping controls to {-j, 0, j}.
-        total = sum(ds)
-        modes = []
-        durations = []
-        for d, u in zip(ds, us):
-            if d <= max(1e-7 * total, 1e-10):
-                continue
-            snapped = min((-j, 0.0, j), key=lambda val: abs(val - u))
-            if abs(snapped - u) > 0.05 * j and j > 0:
-                # Keep an interior control only if it is substantial; it is
-                # usually a numerical artifact near a switch.
-                if d < 0.05 * total:
-                    continue
-            # Merge adjacent equal modes.
-            if modes and abs(modes[-1] - snapped) <= 1e-12 * max(1.0, j):
-                durations[-1] += d
-            else:
-                modes.append(snapped)
-                durations.append(d)
-        if not modes:
-            continue
-        # Refine fixed modes at tight tolerance.
-        try:
-            refined = run_fixed(modes, durations, 1e-14)
-        except Exception:
-            refined = durations
-        try:
-            polished = _polish_fixed_modes(vs, as_, modes, refined, Vlo, Vhi,
-                                           P, N, j, vmin, vmax)
-            if abs(sum(polished) - sum(refined)) < 1e-5 * max(1.0, sum(refined)):
-                refined = polished
-        except Exception:
-            pass
-        v_end, a_end = _eval_modes(vs, as_, modes, refined)
-        T_ref = sum(refined)
-        # Validity check with a small tolerance.
-        scale = max(1.0, abs(vmin), abs(vmax), P, N, j)
-        tol = 1e-6 * scale
-        if not (-N - tol <= a_end <= P + tol and vmin - tol <= v_end <= vmax + tol):
-            continue
-        w_end = v_end + a_end * abs(a_end) / (2 * j)
-        if not (vmin - tol <= w_end <= vmax + tol):
-            continue
-        if best is None or T_ref < best[0] - 1e-9 * max(1.0, T_ref):
-            best = (T_ref, modes, refined)
-    if best is None:
-        raise Unjudged("numeric recovery solver could not find a fastest recovery")
-    return best[1], best[2]
-
-
+    if tf == 0 and inside(v0, a0):
+        return Q(0), p0, v0, a0, []
+    if tf > 0:
+        ps, vs, as_ = _integrate_jerk(p0, v0, a0, tf, forced_jerk)
+        prefix = [(tf, forced_jerk)]
+        if inside(vs, as_):
+            return tf, ps, vs, as_, prefix
+    raise Unjudged("general finite-jerk position recovery has no proved exact "
+                   "closed form; a numeric recovery optimum is not judged")
 # ---------------------------------------------------------------------------
 # Reference phase construction at a chosen duration
 
@@ -1404,12 +1377,25 @@ def _envelope_value(lines, s: Q, take_min: bool) -> Q:
 def velocity_control_phases_exact(problem: Problem, duration: Q):
     """Jerk phases for velocity control at a feasible exact duration."""
     if not problem.finite_jerk:
+        dv = problem.vf - problem.v0
         if duration == 0:
-            return []
-        a = (problem.vf - problem.v0) / duration
-        if not (problem.a_min <= a <= problem.a_max):
+            if dv == 0:
+                return []
             raise ValueError("infeasible velocity motion")
-        return [(duration, a)]
+        a = dv / duration
+        if problem.a_min <= a <= problem.a_max:
+            return [(duration, a)]
+        # Decimal approximation of the exact duration dv/limit can move a off
+        # the limit by a relative ~1e-100; snap within 1e-60 and use the exact
+        # duration dv/limit.
+        snap = Q(1, 10**60)
+        if dv > 0 and abs(a - problem.a_max) <= abs(problem.a_max) * snap:
+            duration_exact = dv / problem.a_max
+            return [(duration_exact, problem.a_max)]
+        if dv < 0 and abs(a - problem.a_min) <= abs(problem.a_min) * snap:
+            duration_exact = dv / problem.a_min
+            return [(duration_exact, problem.a_min)]
+        raise ValueError("infeasible velocity motion")
     j = problem.j_max
     T = duration
     dv = problem.vf - problem.v0
@@ -1417,7 +1403,7 @@ def velocity_control_phases_exact(problem: Problem, duration: Q):
     upper_lines = [(Q(0), problem.a_max), (j, problem.a0), (-j, problem.af + j * T)]
     L = integrate_envelope(lower_lines, T, False)
     U = integrate_envelope(upper_lines, T, True)
-    tol = Q(1, 10**30) * (Q(1) + abs(dv) + abs(L) + abs(U))
+    tol = Q(1, 10**30) * max(abs(dv), abs(L), abs(U), Q(1, 10**300))
     if dv < L - tol or dv > U + tol:
         raise ValueError("infeasible velocity motion")
     pts = sorted(set(_line_points(lower_lines, T)) |
@@ -1460,7 +1446,7 @@ def position_no_jerk_phases_exact(problem: Problem, duration: Q):
     upper_lines = [(Q(0), vmax), (problem.a_max, v0), (problem.a_min, vf - problem.a_min * T)]
     L = integrate_envelope(lower_lines, T, False)
     U = integrate_envelope(upper_lines, T, True)
-    tol = Q(1, 10**30) * (Q(1) + abs(D) + abs(L) + abs(U))
+    tol = Q(1, 10**30) * max(abs(D), abs(L), abs(U), Q(1, 10**300))
     if D < L - tol or D > U + tol:
         raise ValueError("infeasible position motion")
     pts = sorted(set(_line_points(lower_lines, T)) |
@@ -1523,7 +1509,8 @@ def _upper_profile_jerk_dec(problem: Problem, duration: Decimal):
         return (left + p * p + p * h) - (right + z * z + z * k)
 
     lo, hi = a0, ts + af
-    scale = Decimal(1) + abs(left) + abs(right) + abs(a0) + abs(af) + abs(ts)
+    scale = max(abs(left), abs(right), abs(a0), abs(af), abs(ts),
+                Decimal("1e-300"))
     tol = DEC_TOL * scale
     root_tol = ROOT_TOL * scale
     if gap(lo) > tol or gap(hi) < -tol:
@@ -1603,6 +1590,7 @@ def _profile_accel_at(phases, t: Decimal, a_start: Decimal) -> Decimal:
     return a
 
 
+@_precise
 def position_jerk_phases_dec(problem: Problem, duration: Decimal):
     """Phases (duration, jerk) in Decimal for jerk-limited position control."""
     if duration == 0:
@@ -1632,7 +1620,7 @@ def position_jerk_phases_dec(problem: Problem, duration: Decimal):
     lower_phases = [(d, -u) for d, u in lower_phases_m]
     L = -U_m
     D = dec(problem.pf - problem.p0)
-    tol = DEC_TOL * (Decimal(1) + abs(D) + abs(U) + abs(L))
+    tol = rel_tol(D, L, U)
     if D < L - tol or D > U + tol:
         raise ValueError("infeasible position motion")
     if U - L <= tol:
@@ -1653,7 +1641,7 @@ def position_jerk_phases_dec(problem: Problem, duration: Decimal):
     # Merge times closer than a small tolerance.
     merged = []
     for t in times:
-        if not merged or t - merged[-1] > DEC_TOL * max(Decimal(1), duration):
+        if not merged or t - merged[-1] > DEC_TOL * max(abs(duration), Decimal("1e-300")):
             merged.append(t)
     if merged[-1] != duration:
         merged.append(duration)
@@ -1664,192 +1652,15 @@ def position_jerk_phases_dec(problem: Problem, duration: Decimal):
         al = _profile_accel_at(lower_phases, min(t, duration), a0)
         acc_vals.append(al + weight * (au - al))
     phases = []
-    tiny = DEC_TOL * max(Decimal(1), duration)
+    tiny = DEC_TOL * max(abs(duration), Decimal("1e-300"))
     for i in range(len(merged) - 1):
         dt = merged[i + 1] - merged[i]
         if dt <= tiny:
             continue
         jerk = (acc_vals[i + 1] - acc_vals[i]) / dt
-        if phases and abs(phases[-1][1] - jerk) <= DEC_TOL * max(Decimal(1), abs(jerk)):
+        if phases and abs(phases[-1][1] - jerk) <= rel_tol(jerk, phases[-1][1]):
             phases[-1] = (phases[-1][0] + dt, phases[-1][1])
         else:
             phases.append((dt, jerk))
     return phases
 
-
-def _state_after_modes_float(v0, a0, modes, durations):
-    v, a = v0, a0
-    nodes = [(v, a)]
-    for u, d in zip(modes, durations):
-        v = v + a * d + u * d * d / 2
-        a = a + u * d
-        nodes.append((v, a))
-    return nodes
-
-
-def _polish_fixed_modes(vs, as_, modes, durations, Vlo, Vhi, P, N, j, vmin, vmax):
-    """Refine durations by solving active constraints in high-precision Decimal.
-
-    Float evaluation of v(d) loses the sign near a limit (Sterbenz rounding);
-    residuals and feasibility here use exact Decimal dynamics from the exact
-    binary64 values of the inputs, while scipy's root adjusts the float
-    durations.
-    """
-    from itertools import combinations
-    from scipy.optimize import root
-
-    M = len(modes)
-    if M == 0:
-        return durations
-    Dvs, Das = Decimal(vs), Decimal(as_)
-    Dj = Decimal(j)
-    DVlo, DVhi = Decimal(Vlo), Decimal(Vhi)
-    DP, DN = Decimal(P), Decimal(N)
-    Dvmin, Dvmax = Decimal(vmin), Decimal(vmax)
-    Dmodes = [Decimal(m) for m in modes]
-
-    def nodes_dec(durs):
-        v, a = Dvs, Das
-        nodes = [(v, a)]
-        for u, d in zip(Dmodes, durs):
-            dd = d if isinstance(d, Decimal) else Decimal(d)
-            v = v + a * dd + u * dd * dd / 2
-            a = a + u * dd
-            nodes.append((v, a))
-        return nodes
-
-    def make_constraints(durs):
-        nodes = nodes_dec(durs)
-        vals = []
-        for k in range(1, len(nodes)):
-            v, a = nodes[k]
-            vals.append((f"node{k}_a_upper", DP - a,
-                         lambda d, k=k: DP - nodes_dec(d)[k][1]))
-            vals.append((f"node{k}_a_lower", a + DN,
-                         lambda d, k=k: nodes_dec(d)[k][1] + DN))
-            vals.append((f"node{k}_v_upper", DVhi - v,
-                         lambda d, k=k: DVhi - nodes_dec(d)[k][0]))
-            vals.append((f"node{k}_v_lower", v - DVlo,
-                         lambda d, k=k: nodes_dec(d)[k][0] - DVlo))
-        v, a = nodes[-1]
-        w = v + a * abs(a) / (2 * Dj)
-        vals.append(("end_v_upper", Dvmax - v,
-                     lambda d: Dvmax - nodes_dec(d)[-1][0]))
-        vals.append(("end_v_lower", v - Dvmin,
-                     lambda d: nodes_dec(d)[-1][0] - Dvmin))
-        vals.append(("end_w_upper", Dvmax - w,
-                     lambda d: Dvmax - (nodes_dec(d)[-1][0] +
-                                        nodes_dec(d)[-1][1] *
-                                        abs(nodes_dec(d)[-1][1]) / (2 * Dj))))
-        vals.append(("end_w_lower", w - Dvmin,
-                     lambda d: (nodes_dec(d)[-1][0] +
-                                nodes_dec(d)[-1][1] *
-                                abs(nodes_dec(d)[-1][1]) / (2 * Dj)) - Dvmin))
-        for k in range(M):
-            vals.append((f"d{k}_zero",
-                         durs[k] if isinstance(durs[k], Decimal) else Decimal(durs[k]),
-                         lambda d, k=k: d[k] if isinstance(d[k], Decimal) else Decimal(d[k])))
-        return vals
-
-    def solve_linear(matrix, rhs):
-        n = len(rhs)
-        aug = [list(row) + [rhs[i]] for i, row in enumerate(matrix)]
-        for col in range(n):
-            pivot = max(range(col, n), key=lambda r: abs(aug[r][col]))
-            if aug[pivot][col] == 0:
-                return None
-            aug[col], aug[pivot] = aug[pivot], aug[col]
-            pv = aug[col][col]
-            for r in range(col + 1, n):
-                factor = aug[r][col] / pv
-                if factor:
-                    for c in range(col, n + 1):
-                        aug[r][c] -= factor * aug[col][c]
-        out = [Decimal(0)] * n
-        for r in range(n - 1, -1, -1):
-            total = aug[r][n] - sum(aug[r][c] * out[c] for c in range(r + 1, n))
-            out[r] = total / aug[r][r]
-        return out
-
-    approx = [float(x) for x in durations]
-    T_approx = sum(approx)
-    Dscale = max(Decimal(1), abs(Dvs), abs(Das), abs(DVlo), abs(DVhi), DP, DN, Dj)
-    scale = float(Dscale)
-    active = [(name, fn, val) for name, val, fn in make_constraints(approx)
-              if abs(val) <= Decimal("1e-5") * Dscale and name != "d0_zero"]
-    active.sort(key=lambda item: abs(item[2]))
-    best = list(approx)
-    best_T = T_approx
-    pool = active[:min(len(active), M + 4)]
-    found_polish = False
-    for subset in combinations(pool, M):
-        names = [item[0] for item in subset]
-        if names and all(n.endswith("_zero") and not n.startswith("d0")
-                         for n in names):
-            continue
-        fns = [item[1] for item in subset]
-
-        def residual(d):
-            return [float(fn(d)) for fn in fns]
-
-        try:
-            sol = root(residual, approx, method="hybr", tol=1e-14)
-        except Exception:
-            continue
-        if not sol.success:
-            continue
-        dd = [Decimal(float(x)) for x in sol.x]
-        # Decimal Newton refinement of the selected equations.
-        refined_ok = False
-        for _ in range(30):
-            r = [fn(dd) for fn in fns]
-            if max(abs(x) for x in r) <= Decimal("1e-70") * Dscale:
-                refined_ok = True
-                break
-            jac = [[Decimal(0)] * M for _ in range(M)]
-            for col in range(M):
-                h = Decimal("1e-40") * max(Decimal(1), abs(dd[col]))
-                dp = list(dd); dp[col] += h
-                dm = list(dd); dm[col] -= h
-                rp = [fn(dp) for fn in fns]
-                rm = [fn(dm) for fn in fns]
-                for row in range(M):
-                    jac[row][col] = (rp[row] - rm[row]) / (2 * h)
-            delta = solve_linear(jac, [-x for x in r])
-            if delta is None:
-                break
-            dd = [max(Decimal(0), dd[i] + delta[i]) for i in range(M)]
-        durs = [float(x) for x in dd]
-        if any(d < -1e-12 * scale for d in durs):
-            continue
-        durs = [max(0.0, d) for d in durs]
-        # Check all constraints in Decimal with the float-representable durations.
-        tol_feas = Decimal("1e-11") * Dscale
-        vals = make_constraints([Decimal(d) for d in durs])
-        ok = True
-        for _, val, fn in vals:
-            if val < -tol_feas:
-                ok = False
-                break
-        if not ok:
-            continue
-        T_new = sum(durs)
-        if T_new > T_approx + 1e-5 * scale:
-            continue
-        if not found_polish or T_new < best_T - 1e-14 * max(1.0, T_new):
-            best = durs
-            best_T = T_new
-            found_polish = True
-    return best
-
-
-# Cache the expensive recovery optimum for identical exact Problems.
-try:
-    from functools import lru_cache as _lru_cache
-    _recovery_search_uncached = _recovery_search_dec
-
-    @_lru_cache(maxsize=256)
-    def _recovery_search_dec(problem: Problem):
-        return _recovery_search_uncached(problem)
-except Exception:  # pragma: no cover
-    pass

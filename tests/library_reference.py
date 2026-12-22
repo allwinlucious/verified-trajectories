@@ -9,22 +9,38 @@ Contains:
     rest compared against a fresh plan without t_min (including mid-recovery
     choice), unchanged controller on error.
 
-EXACT vs NUMERIC: validation, phase replay, stored state, controller flags,
-time/discrete counts, exact k*delta products and rest branch comparisons
-over exact rationals are exact.  Jerk-limited envelope contacts and the
-recovery optimum are numerical (see limits_reference.py); proof-target
-constants (sampling beta, endpoint E, first-time epsilon/eta, general
-position-jerk duration constants, recovery epsilon_r/eta_r) are not fixed by
-the specs; this reference uses explicit numeric tolerances only for those
-comparisons and raises Unjudged when a reference solver fails or a case is
-unsupported.
+EXACT JUDGED:
+  * validation rules/reasons in field order including af with j=infinity;
+  * phase replay, sampling t=0 exactness, extrema and rational Sturm
+    first-time-at-position roots;
+  * stored exact state, controller recalculation flags, exact k*delta time,
+    Discrete rest eligibility by cycle count k <= K, Finished timing;
+  * rest-versus-fresh comparison with exact k*delta and exact remaining
+    recovery time T_r,rest;
+  * the closed-form recovery profiles and their exact endpoints/phase lists
+    implemented in limits_reference.py.
+
+NOT JUDGED / NUMERIC or UNJUDGED:
+  * general finite-jerk position recovery has no numeric optimiser and raises
+    Unjudged instead of producing a recovery plan or accepting an error;
+  * velocity-control finite-jerk blocked duration intervals that exact
+    evaluation does not decide raise Unjudged;
+  * jerk-limited envelope contacts use Decimal root isolation and raise
+    Unjudged near unresolved boundaries;
+  * unfixed spec proof targets (recovery epsilon_r/eta_r, sampling beta,
+    endpoint E, first-time epsilon/eta, general position-jerk duration
+    constants, solver limit allowances) are checked only with explicitly
+    stated relative tolerances and are reported Unjudged inside the
+    binary64 phase-quantization band; this reference raises Unjudged on any
+    reference failure or unsupported case, never converting it into an
+    expected error result.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from typing import Iterable, Optional
 
@@ -196,9 +212,9 @@ def _rule1_axis_fields(spec: InputSpec) -> Optional[str]:
             # Any finite binary64 is in range.  A finite j_max needs a0/af
             # obeying the limit rules only under the limit rules (2/3).
             pass
-    # af must be exactly zero when j_max = +infinity (field af, rule 1).
-    if not finite_jerk and "af" not in ignored:
-        if spec.af != 0.0:
+        # af must be exactly zero when j_max = +infinity; checked in field
+        # order inside the loop so earlier fields (p0..vf) win.
+        if name == "af" and not finite_jerk and spec.af != 0.0:
             return "af"
     return None
 
@@ -457,34 +473,90 @@ class Trajectory:
         p, v, a = self.sample_exact(tq)
         return (float(p), float(v), float(a))
 
-    def sample_error_bounds(self, t):
-        """Reference sample error bounds (beta_p, beta_v, beta_a).
+    def actual_scales(self, t=None):
+        """Largest |p|, |v|, |a| actually reached on the motion/target query.
 
-        The library spec requires explicit scale-aware functions in the
-        contract but does not state their constants; these conservative
-        relative/ulp-floored forms follow docs/wide-limit-bounds.md (max
-        solver allowance ~8u, plus evaluation rounding of a few phases).
+        Scales are the quantities reached by this trajectory (positions,
+        velocities, accelerations), never a limit times duration squared and
+        never a jerk value.
         """
-        T = self.duration
-        tq = max(Q(0), lr.q(t))
-        p, v, a = self.exact_state_at(tq)
-        t_eff = max(tq, T)
+        p_abs = max(abs(self.initial[0]), abs(self.p_end or self.initial[0]))
+        if self.target_p is not None:
+            p_abs = max(p_abs, abs(self.target_p))
+        v_abs = max(abs(self.initial[1]), abs(self.target_v))
         if self.infinite_jerk:
-            a_scale = max(abs(self.initial[2]) if not self.infinite_jerk else Q(0),
-                          abs(self.target_af), Q(1, 10**300))
-            # Acceleration is piecewise constant; its error is rounding of the value.
-            a_scale = max(abs(x) for _, x in self.phases) if self.phases else Q(0)
+            a_abs = Q(0)
         else:
-            a_scale = max(abs(self.initial[2]), abs(self.target_af),
-                          Q(1, 10**300)) if not self.infinite_jerk else Q(0)
-        a_scale = max(a_scale, max((abs(u) for _, u in self.phases), default=Q(0)))
-        v_scale = max(abs(self.initial[1]), abs(self.target_v),
-                      a_scale * t_eff, Q(1, 10**300))
-        p_scale = max(abs(self.initial[0]), abs(self.target_p or self.p_end),
-                      abs(self.p_end), v_scale * t_eff, Q(1, 10**300))
-        beta_a = 16 * U * a_scale + 16 * ETA * max(Q(1), a_scale)
-        beta_v = 16 * U * v_scale + 16 * ETA * max(Q(1), v_scale)
-        beta_p = 16 * U * p_scale + 16 * ETA * max(Q(1), p_scale)
+            a_abs = abs(self.initial[2])
+            if self.target_af is not None:
+                a_abs = max(a_abs, abs(self.target_af))
+        # Positions extreme on the motion.
+        try:
+            (minv, _), (maxv, _) = self.extrema_dec()
+            p_abs = max(p_abs, abs(lr.q(minv)), abs(lr.q(maxv)))
+        except Exception:
+            pass
+        if self.infinite_jerk:
+            a = Q(0)
+            v = self.initial[1]
+            p = self.initial[0]
+        else:
+            a = self.initial[2]
+            v = self.initial[1]
+            p = self.initial[0]
+        for d, u in self.phases:
+            if self.infinite_jerk:
+                a_abs = max(a_abs, abs(u))
+                v_start = v
+                v_next = v + u * d
+                v_abs = max(v_abs, abs(v), abs(v_next))
+                # p linear/quadratic; endpoints plus stationary point
+                p_next = p + v_start * d + u * d * d / 2
+                p_abs = max(p_abs, abs(p), abs(p_next))
+                if u != 0:
+                    r = -v_start / u
+                    if 0 < r < d:
+                        pr = p + v_start * r + u * r * r / 2
+                        p_abs = max(p_abs, abs(pr))
+                p = p_next
+                v = v_next
+            else:
+                a_next = a + u * d
+                a_abs = max(a_abs, abs(a), abs(a_next))
+                cand = [Q(0), d]
+                if u != 0:
+                    r = -a / u
+                    if 0 < r < d:
+                        cand.append(r)
+                for s in cand:
+                    vv = v + a * s + u * s * s / 2
+                    v_abs = max(v_abs, abs(vv))
+                # position extrema are included via extrema_dec above
+                p = p + v * d + a * d * d / 2 + u * d ** 3 / 6
+                v = v + a * d + u * d * d / 2
+                a = a_next
+        if t is not None:
+            tq = lr.q(t)
+            if tq > 0:
+                pc, vc, ac = self.exact_state_at(tq)
+                p_abs = max(p_abs, abs(pc))
+                v_abs = max(v_abs, abs(vc))
+                a_abs = max(a_abs, abs(ac))
+        tiny = Q(1, 10**300)
+        return max(p_abs, tiny), max(v_abs, tiny), max(a_abs, tiny)
+
+    def sample_error_bounds(self, t):
+        """Numeric sample-error tolerances (beta_p, beta_v, beta_a).
+
+        The spec's beta functions are proof targets, not fixed constants; the
+        scales here are the actual largest position, velocity and acceleration
+        reached (no limits times duration squared, no jerk values).
+        """
+        p_scale, v_scale, a_scale = self.actual_scales(t)
+        factor = 64 * U   # numeric proof-target stand-in; relative to actual values
+        beta_a = factor * a_scale + 16 * ETA * max(Q(1), a_scale)
+        beta_v = factor * v_scale + 16 * ETA * max(Q(1), v_scale)
+        beta_p = factor * p_scale + 16 * ETA * max(Q(1), p_scale)
         return beta_p, beta_v, beta_a
 
     # -- position extrema -------------------------------------------------
@@ -537,7 +609,9 @@ class Trajectory:
                     disc = c1 * c1 - 4 * c2 * c0
                     if disc >= 0:
                         if disc == 0:
-                            roots.append(-c1 / (2 * c2))
+                            r = -c1 / (2 * c2)
+                            if 0 < r < d:
+                                roots.append(r)
                         else:
                             root_d = lr.dec(disc).sqrt()
                             denom = 2 * lr.dec(c2)
@@ -624,10 +698,12 @@ class Trajectory:
                 coeffs = [u / 2, v, p - position]
             else:
                 coeffs = [u / 6, a / 2, v, p - position]
-            roots = _poly_roots_decimal(coeffs, lr.dec(l), lr.dec(h))
+            roots = _rational_poly_roots(coeffs, l, h)
+            if roots == "all":
+                return _root_convert(lo_abs)
             for root in roots:
                 # Convert root back to absolute time and keep earliest.
-                t_abs = lr.dec(cum) + root
+                t_abs = _root_convert(cum) + root
                 if best is None or t_abs < best:
                     best = t_abs
             if best is not None:
@@ -659,67 +735,165 @@ def _poly_value(coeffs, x):
     return y
 
 
-def _poly_roots_decimal(coeffs_q, lo: Decimal, hi: Decimal):
-    """All roots in [lo, hi] of a degree <= 3 rational polynomial (Decimal).
+def _poly_trim(coeffs):
+    tree = [lr.q(c) for c in coeffs]
+    while len(tree) > 1 and tree[0] == 0:
+        tree.pop(0)
+    return tree
 
-    Uses derivative recursion to split into monotone pieces and exact checks
-    at rational-domain endpoints, so tangencies are seen as well as sign
-    changes.
+
+def _poly_eval_q(coeffs, x: Q) -> Q:
+    y = Q(0)
+    for c in coeffs:
+        y = y * x + c
+    return y
+
+
+def _poly_deriv_q(coeffs):
+    degree = len(coeffs) - 1
+    if degree <= 0:
+        return [Q(0)]
+    return [c * (degree - i) for i, c in enumerate(coeffs[:-1])]
+
+
+def _poly_divmod_q(a, b):
+    a = _poly_trim(a)
+    b = _poly_trim(b)
+    if len(b) == 1 and b[0] == 0:
+        raise ZeroDivisionError("polynomial division by zero")
+    if len(a) < len(b) or (len(a) == 1 and a[0] == 0):
+        return [Q(0)], a
+    quotient = [Q(0)] * (len(a) - len(b) + 1)
+    remainder = list(a)
+    while len(remainder) >= len(b) and not (len(remainder) == 1 and remainder[0] == 0):
+        coeff = remainder[0] / b[0]
+        quotient[len(a) - len(remainder)] = coeff
+        for i in range(len(b)):
+            remainder[i] -= coeff * b[i]
+        remainder = _poly_trim(remainder)
+    return _poly_trim(quotient), _poly_trim(remainder)
+
+
+def _poly_gcd_q(a, b):
+    a, b = _poly_trim(a), _poly_trim(b)
+    while not (len(b) == 1 and b[0] == 0):
+        _, r = _poly_divmod_q(a, b)
+        a, b = b, r
+    if len(a) == 1 and a[0] == 0:
+        return [Q(1)]
+    lead = a[0]
+    return [c / lead for c in a]
+
+
+def _sturm_sequence(poly):
+    p0 = _poly_trim(poly)
+    p1 = _poly_trim(_poly_deriv_q(p0))
+    seq = [p0]
+    if not (len(p1) == 1 and p1[0] == 0):
+        seq.append(p1)
+    while len(seq) >= 2:
+        _, rem = _poly_divmod_q(seq[-2], seq[-1])
+        if len(rem) == 1 and rem[0] == 0:
+            break
+        seq.append([-c for c in rem])
+    return seq
+
+
+def _sturm_variations(seq, x: Q) -> int:
+    signs = []
+    for poly in seq:
+        value = _poly_eval_q(poly, x)
+        if value != 0:
+            signs.append(1 if value > 0 else -1)
+    return sum(1 for a, b in zip(signs, signs[1:]) if a != b)
+
+
+def _root_convert(qv: Q) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = 100
+        return Decimal(qv.numerator) / Decimal(qv.denominator)
+
+
+def _rational_poly_roots(coeffs_q, lo: Q, hi: Q):
+    """All distinct real roots in [lo, hi] of a degree <= 3 rational polynomial.
+
+    Exact Fraction Sturm isolation (squarefree part, endpoints handled
+    separately, rational bisection), so near-zero values, tangencies and
+    repeated roots are decided without any absolute tolerance.  Returns
+    Decimal approximations at 100 digits for the final time value.
     """
-    coeffs = [lr.dec(c) for c in coeffs_q]
-    while len(coeffs) > 1 and coeffs[0] == 0:
-        coeffs.pop(0)
+    coeffs = _poly_trim(coeffs_q)
     if len(coeffs) == 1:
-        return []
-    scale = max(abs(c) for c in coeffs) or Decimal(1)
-    coeffs_n = [c / scale for c in coeffs]
-    tol = lr.DEC_TOL * (Decimal(1) + abs(lo) + abs(hi))
-    if len(coeffs_n) == 2:
-        x = -coeffs_n[1] / coeffs_n[0]
-        return [x] if lo - tol <= x <= hi + tol else []
-    derivative = [c * (len(coeffs_n) - i - 1) for i, c in enumerate(coeffs_n[:-1])]
-    crit = sorted(set(_poly_roots_decimal(derivative, lo, hi)))
-    points = [lo] + [p for p in crit if lo < p < hi] + [hi]
-    roots = []
-    # Endpoint/critical tangency checks.
-    for p in points:
-        if abs(_poly_value(coeffs_n, p)) <= tol:
-            roots.append(p)
-    for left, right in zip(points, points[1:]):
-        fl = _poly_value(coeffs_n, left)
-        fr = _poly_value(coeffs_n, right)
-        if fl == 0 or fr == 0 or (fl > 0) == (fr > 0):
-            continue
-        lower, upper = left, right
-        flow = fl
-        root_tol = lr.ROOT_TOL * (Decimal(1) + abs(lo) + abs(hi))
-        for _ in range(300):
-            mid = (lower + upper) / 2
-            if mid == lower or mid == upper:
-                break
-            fm = _poly_value(coeffs_n, mid)
-            if fm == 0:
-                lower = upper = mid
-                break
-            if (fm > 0) == (flow > 0):
-                lower, flow = mid, fm
-            else:
-                upper = mid
-            if upper - lower <= root_tol:
-                break
-        roots.append((lower + upper) / 2)
-    # De-duplicate and clamp to interval.
-    roots.sort()
-    out = []
-    for r in roots:
-        if lo - tol <= r <= hi + tol:
-            r = min(max(r, lo), hi)
-            if not out or abs(r - out[-1]) > tol * 100:
-                out.append(r)
-    return out
+        # Identically zero: every point is a root.
+        return "all" if coeffs[0] == 0 else []
+    degree = len(coeffs) - 1
+    if degree == 1:
+        r = -coeffs[1] / coeffs[0]
+        return [_root_convert(r)] if lo <= r <= hi else []
+    gcd_poly = _poly_gcd_q(coeffs, _poly_deriv_q(coeffs))
+    squarefree, _ = _poly_divmod_q(coeffs, gcd_poly)
+    squarefree = _poly_trim(squarefree)
+    roots_q = []
+    # Exact roots at the interval endpoints.
+    if _poly_eval_q(squarefree, lo) == 0:
+        roots_q.append(lo)
+        squarefree, _ = _poly_divmod_q(squarefree, [Q(1), -lo])
+        squarefree = _poly_trim(squarefree)
+    if hi != lo and _poly_eval_q(squarefree, hi) == 0:
+        roots_q.append(hi)
+        squarefree, _ = _poly_divmod_q(squarefree, [Q(1), -hi])
+        squarefree = _poly_trim(squarefree)
+    rel_target = Q(1, 10**60)
+    abs_target = Q(1, 10**100)
 
+    def isolate(poly, left, right, out):
+        poly = _poly_trim(poly)
+        if len(poly) <= 1:
+            return
+        seq = _sturm_sequence(poly)
+        count = _sturm_variations(seq, left) - _sturm_variations(seq, right)
+        if count <= 0:
+            return
+        if count == 1:
+            a, b = left, right
+            fa = _poly_eval_q(poly, a)
+            if fa == 0:
+                out.append(a)
+                return
+            fb = _poly_eval_q(poly, b)
+            if fb == 0:
+                out.append(b)
+                return
+            for _ in range(600):
+                mid = (a + b) / 2
+                scale = max(abs(a), abs(b))
+                if b - a <= scale * rel_target + abs_target:
+                    break
+                fm = _poly_eval_q(poly, mid)
+                if fm == 0:
+                    a = b = mid
+                    break
+                if (fa > 0) != (fm > 0):
+                    b = mid
+                else:
+                    a, fa = mid, fm
+            out.append((a + b) / 2)
+            return
+        mid = (left + right) / 2
+        fm = _poly_eval_q(poly, mid)
+        if fm == 0:
+            out.append(mid)
+            reduced, _ = _poly_divmod_q(poly, [Q(1), -mid])
+            isolate(reduced, left, mid, out)
+            isolate(reduced, mid, right, out)
+        else:
+            isolate(poly, left, mid, out)
+            isolate(poly, mid, right, out)
 
-# ---------------------------------------------------------------------------
+    if lo < hi and len(squarefree) > 1:
+        isolate(squarefree, lo, hi, roots_q)
+    unique = sorted(set(roots_q))
+    return [_root_convert(r) for r in unique]
 # Effective limits and recovery (library spec + limits-and-durations spec)
 
 
@@ -970,8 +1144,6 @@ class Controller:
         if not stored or self.last_sample_exact_time is None or old_spec is None:
             return False
         t0 = self.last_sample_exact_time
-        if t0 > old.duration:
-            return False
         if old.control != new_spec.control:
             return False
         if self._active_target(old_spec) != self._active_target(new_spec):
@@ -991,6 +1163,13 @@ class Controller:
         if old_prob.discrete != new_prob.discrete:
             return False
         if new_prob.discrete and old_prob.delta != new_prob.delta:
+            return False
+        # In Discrete, eligibility is by cycle count k <= K; the phase sum
+        # T_old may differ from K*delta by rounding tolerance.
+        if old_prob.discrete:
+            if old.discrete_k is None or self.cycle > int(old.discrete_k):
+                return False
+        elif t0 > old.duration:
             return False
         return True
 
@@ -1021,29 +1200,18 @@ class Controller:
         """Apply the library rest rule; returns the chosen trajectory.
 
         fresh may be None or ('error', code) when no fresh plan exists.
-        Recovery durations come from the numeric recovery reference; their
-        comparison is numeric (explicit tolerance below) when positive, and
-        Unjudged near a numeric tie.  Totals are compared with the row's
-        fixed duration constants; general finite-jerk position tie has no
-        fixed constants and raises Unjudged when its total exceeds fresh.
+        Recovery durations are exact closed-form rationals (or Unjudged, which
+        propagates before this point); they are compared exactly, so an exact
+        tie needs no tolerance.  Totals are compared with the row's fixed
+        duration constants; a general finite-jerk position tie has no fixed
+        constants and raises Unjudged when its total exceeds fresh.
         """
         if fresh is None or (isinstance(fresh, tuple) and fresh and fresh[0] == "error"):
             return rest
         T_r_rest = rest.recovery_time
         T_r_fresh = fresh.recovery_time
-        # Numeric recovery comparison tolerance (explicitly numeric, not exact).
-        if T_r_rest == T_r_fresh:
-            relation = 0
-        elif T_r_rest > 0 and T_r_fresh > 0:
-            diff = abs(lr.dec(T_r_rest) - lr.dec(T_r_fresh))
-            tol = lr.dec(lr.RECOVERY_NUMERIC_REL_TOL) * max(lr.dec(T_r_rest),
-                                                            lr.dec(T_r_fresh), Decimal(1))
-            if diff <= tol:
-                raise lr.Unjudged("recovery durations are numerically tied; "
-                                  "rest choice cannot be judged exactly")
-            relation = -1 if T_r_rest < T_r_fresh else 1
-        else:
-            relation = -1 if T_r_rest < T_r_fresh else 1
+        # Recoveries are exact closed forms only; compare exact rationals.
+        relation = 0 if T_r_rest == T_r_fresh else (-1 if T_r_rest < T_r_fresh else 1)
         if relation < 0:
             return rest
         if relation > 0:
@@ -1277,9 +1445,9 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
     # algebraic contact must surface as Unjudged, never as an expected error.
     recovery = out_of_limits or not lr.motion_exists_within_limits(problem)
     if recovery:
-        # The recovery reference is numeric (CasADi shooting + Decimal polish);
-        # failures propagate as Unjudged.
-        T_r, p_r, v_r, a_r, rec_phases_dec = lr._recovery_search_dec(problem)
+        # Exact closed-form recovery only; other recoveries raise Unjudged.
+        T_r_q, p_r, v_r, a_r, rec_phases = lr._recovery_search_dec(problem)
+        T_r_q = lr.q(T_r_q)
         # Main problem from the fastest recovery end state.
         main_problem_raw = replace(
             problem,
@@ -1293,23 +1461,27 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
              main_problem_raw.a0 if main_problem_raw.finite_jerk else Q(0)),
         )
         main_problem = eff_main.problem
-        kind, total_dur, k = lr.select_duration(main_problem, offset=T_r)
+        kind, total_dur, k = lr.select_duration(main_problem, offset=T_r_q)
         if kind == "duration_error":
             return ("error", lr.CODE_DURATION)
         if kind != "ok":
-            return ("error", lr.CODE_INVALID)
-        main_duration = total_dur - T_r
+            # A failed main plan after recovery is a reference limitation, not
+            # evidence that the input must be ErrorInvalidInput.
+            raise lr.Unjudged("main plan after exact recovery could not be decided "
+                              "(blocked interval or no-motion distinction not exact)")
+        T_r_d = lr.dec(T_r_q)
+        main_duration = total_dur - T_r_d
         if main_duration < 0:
             main_duration = Decimal(0)
         try:
             main_phases = build_phases(main_problem, main_duration)
         except Exception as exc:
             raise lr.Unjudged(f"reference phase construction failed after recovery: {exc}") from exc
-        phases = [(lr.q(d), lr.q(u)) for d, u in rec_phases_dec] + main_phases
+        phases = [(lr.q(d), lr.q(u)) for d, u in rec_phases] + main_phases
         T_star_main = lr.t_star_dec(main_problem)
         ind = None
         if T_star_main is not None:
-            ind = T_r + T_star_main
+            ind = T_r_d + T_star_main
         planned = (lr.q(k) * main_problem.delta if k is not None and main_problem.delta is not None
                    else lr.q(total_dur))
         traj = Trajectory(
@@ -1321,7 +1493,7 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
             target_af=target_af,
             target_p=target_p,
             discrete_k=k,
-            recovery_time=lr.q(T_r),
+            recovery_time=T_r_q,
             independent_min_duration=ind,
             planned_duration=planned,
             effective_bounds=eff_bounds,

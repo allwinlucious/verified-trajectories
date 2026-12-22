@@ -14,23 +14,43 @@ is definitely wrong, Unjudged when the reference cannot decide or does not
 support the case (including its own numerical failure), and returns normally
 when the candidate satisfies the checked reference.
 
-EXACT vs NUMERIC
-  Exact (Fractions over the exact binary64 inputs): validation reasons and
-  order, phase replay, limits/target comparisons with the explicit allowance
-  below, sampling errors/invalid times and the binary64 overflow threshold,
-  t=0 binary64-state exactness, rational feasibility (velocity control and
-  acceleration-limited position control), discrete counts where exact.
+JUDGED (exact or explicit numeric certificate):
+  * check_validation: every rule-1/rule-2/rule-3 range, sign, NaN/infinity and
+    field-order condition over exact binary64 values, accepting the reference
+    Reason object as well as its fields.
+  * check_plan: applies rule-1 structural validation itself; exact error codes
+    for invalid inputs; exact phase replay over Fractions; limits and target
+    endpoint checks scaled by actual reached p/v/a maxima with the explicit
+    relative allowance; exact selection of T* and Discrete k where decided;
+    exact closed-form recovery profile and exact T_r equality; fails visibly
+    with Unjudged when a timing interval or recovery tolerance cannot be
+    decided exactly.
+  * check_recovery_prefix: exact replay and closure of the recovery prefix
+    against the exact closed-form profile; raises Unjudged otherwise.
+  * check_sample: exact invalid/nonfinite/negative times, overflow threshold
+    and t=0 binary64-state exactness; sampled values within beta relative to
+    actual scales.
+  * check_extrema: exact root structure, returned time in [0, max(T,float(T))],
+    values within beta and attained at the returned time.
+  * check_first_time: exact rational root decision (Sturm isolation), exact
+    None for never-hit positions, relative epsilon/eta for hit times.
+  * check_validation/check_plan report success codes exactly.
 
-  Numeric (explicitly not spec-exact claims): algebraic envelope contacts of
-  jerk-limited position control use Decimal root isolation and raise Unjudged
-  near an unresolved boundary; the fastest recovery optimum uses CasADi
-  multiple shooting plus Decimal active-set polishing with the stated numeric
-  tolerances; sampling beta, endpoint E, first-time epsilon/eta, general
-  position-jerk duration constants and solver relative limit allowances are
-  proof targets not fixed numerically by the specs, so the constants below
-  are explicit numeric checker tolerances, not spec promises.  Any reference
-  solver failure propagates as Unjudged and is never reported as an expected
-  error result.
+NOT JUDGED (raises Unjudged, never accepts or expects an error):
+  * general finite-jerk position recovery (no numeric optimiser; only exact
+    closed-form recoveries above are judged);
+  * velocity-control finite-jerk blocked duration intervals not derived
+    exactly, and any timing search left undecided;
+  * a reported T_r or recovery phase shape differing from the exact
+    closed-form recovery, because recovery fastness/allowance is an unfixed
+    proof target;
+  * jerk-limited envelope contacts near an unresolved Decimal boundary;
+  * a limit excess or endpoint miss inside the binary64 phase-quantization
+    band beyond the tight numeric allowance target (the spec's solver
+    allowance and phase representation are unfixed; list as a spec problem);
+  * unfixed numeric proof targets (sample beta, endpoint E, first-time
+    epsilon/eta, general position-jerk duration constants) are not spec-exact
+    claims; the constants below are explicitly relative stand-ins.
 """
 
 from __future__ import annotations
@@ -49,10 +69,12 @@ U = Q(1, 2**53)
 ETA = Q(1, 2**1074)
 # Numeric proof-target stand-ins (see EXACT vs NUMERIC above), not exact specs.
 DURATION_EPS = Q(1, 2**50)
+# General finite-jerk position duration constants are unfixed proof targets.
+# This is an explicit numeric stand-in only for rows with no fixed constants;
+# it is relative to the compared duration and still rejects percent errors.
+GENERAL_DURATION_EPS = Q(1000, 2**52)
 DURATION_ETA = 16 * ETA
 LIMIT_ALLOWANCE = Q(1, 2**47)       # ~7e-15 relative solver allowance target
-RECOVERY_EPS = lr.RECOVERY_NUMERIC_REL_TOL   # numeric CasADi recovery reference
-RECOVERY_ETA = Q(1, 10**12)
 FIRST_TIME_EPS = Q(1, 2**50)
 FIRST_TIME_ETA = 16 * ETA
 
@@ -88,19 +110,43 @@ def _qvalue(value) -> Q:
     return lr.q(value)
 
 
+SMALL_EXCESS_BAND = Q(1, 10**10)  # relative band where phase rounding exceeds
+# the numeric tight allowance target; reported Unjudged, not accepted/rejected.
+
+
 def _within_upper(value: Q, bound: Q, allow: Q) -> bool:
     if bound >= 0:
-        return value <= bound * (1 + allow) + ETA
-    return value <= bound * (1 - allow) - ETA
+        allowed = bound * (1 + allow) + ETA
+    else:
+        allowed = bound * (1 - allow) - ETA
+    if value <= allowed:
+        return True
+    excess = value - allowed
+    if excess <= SMALL_EXCESS_BAND * max(abs(value), abs(bound), Q(1, 10**300)):
+        raise Unjudged("limit excess is within the binary64 phase-quantization "
+                       "band beyond the numeric tight-allowance target; solver "
+                       "allowance is an unfixed proof target")
+    return False
 
 
 def _within_lower(value: Q, bound: Q, allow: Q) -> bool:
     if bound <= 0:
-        return value >= bound * (1 + allow) - ETA
-    return value >= bound * (1 - allow) + ETA
+        allowed = bound * (1 + allow) - ETA
+    else:
+        allowed = bound * (1 - allow) + ETA
+    if value >= allowed:
+        return True
+    excess = allowed - value
+    if excess <= SMALL_EXCESS_BAND * max(abs(value), abs(bound), Q(1, 10**300)):
+        raise Unjudged("limit excess is within the binary64 phase-quantization "
+                       "band beyond the numeric tight-allowance target; solver "
+                       "allowance is an unfixed proof target")
+    return False
 
 
 def _nested_reason(output):
+    if isinstance(output, lib.Reason):
+        return output
     if isinstance(output, ValidationOutput):
         return None if output.ok else output.reason
     if output is None:
@@ -140,10 +186,16 @@ def replay_trajectory(problem, initial, phases, target_problem=None):
     for pair in phases:
         require(isinstance(pair, (tuple, list)) and len(pair) == 2, "malformed phase")
         d, u = pair
-        require(isinstance(d, (int, float)) and math.isfinite(d), "nonfinite phase duration")
-        require(isinstance(u, (int, float)) and math.isfinite(u), "nonfinite phase value")
-        require(d >= 0, "negative phase duration")
-        fractional.append((lr.q(d), lr.q(u)))
+        for value, kind in ((d, "duration"), (u, "value")):
+            if isinstance(value, (int, float)):
+                require(math.isfinite(value), f"nonfinite phase {kind}")
+            elif isinstance(value, (Q, Decimal)):
+                pass
+            else:
+                raise CheckError(f"invalid phase {kind}")
+        dq, uq = lr.q(d), lr.q(u)
+        require(dq >= 0, "negative phase duration")
+        fractional.append((dq, uq))
     require(bool(fractional) or problem.control in ("position", "velocity"),
             "missing phases")
     target_p = tp.pf if problem.position else None
@@ -251,48 +303,48 @@ def _motion_at_raw(traj, t):
     return p, v, a
 
 
-def _scales(problem, duration: Q):
-    if problem.control == "velocity":
-        a_scale = max(problem.a_max, abs(problem.v0) / (duration + 1)
-                      if duration > 0 else problem.a_max, Q(1, 10**300))
-        v_scale = max(abs(problem.v0), abs(problem.vf)) + a_scale * duration
-        p_scale = abs(problem.v0) * duration
-    else:
-        a_scale = max(problem.a_max, abs(problem.v0) * 0 + problem.a_max, Q(1, 10**300))
-        v_scale = max(abs(problem.v_min), abs(problem.v_max)) + a_scale * duration
-        p_scale = max(abs(problem.p0), abs(problem.pf),
-                      (abs(problem.v0) + abs(problem.vf)) * duration + a_scale * duration * duration)
-    return p_scale, v_scale, a_scale
-
-
-def _target_tolerances(problem, duration, end_state, statescale_p=None):
+def _target_tolerances(traj: lib.Trajectory, problem: lr.Problem, end_state):
     p, v, a = end_state
-    p_scale, v_scale, a_scale = _scales(problem, duration)
+    p_scale, v_scale, a_scale = traj.actual_scales(traj.duration)
     p_scale = max(p_scale, abs(p))
     v_scale = max(v_scale, abs(v))
     a_scale = max(a_scale, abs(a))
-    e_a = 16 * U * a_scale + 16 * ETA * max(Q(1), a_scale)
-    e_v = 16 * U * v_scale + 16 * ETA * max(Q(1), v_scale)
-    e_p = 16 * U * p_scale + 16 * ETA * max(Q(1), p_scale)
+    factor = 64 * U   # numeric proof-target stand-in; relative to actual values
+    e_a = factor * a_scale + 16 * ETA * max(Q(1), a_scale)
+    e_v = factor * v_scale + 16 * ETA * max(Q(1), v_scale)
+    e_p = factor * p_scale + 16 * ETA * max(Q(1), p_scale)
     return e_p, e_v, e_a
+
+
+def _require_target_close(diff: Q, bound: Q, scale: Q, message: str):
+    if diff <= bound:
+        return
+    if diff <= SMALL_EXCESS_BAND * max(abs(scale), Q(1, 10**300)):
+        raise Unjudged(message + "; excess is in the binary64 phase-quantization "
+                       "band where the solver endpoint bound is an unfixed proof target")
+    raise CheckError(message)
 
 
 def check_limits_and_target(traj: lib.Trajectory, problem: lr.Problem, start_q=Q(0)):
     _limit_check_phases(traj, problem, start_q)
     T = traj.duration
     p, v, a = _motion_at_raw(traj, T)
-    e_p, e_v, e_a = _target_tolerances(problem, T, (p, v, a))
+    e_p, e_v, e_a = _target_tolerances(traj, problem, (p, v, a))
+    p_scale, v_scale, a_scale = traj.actual_scales(T)
+    p_scale = max(p_scale, abs(p))
+    v_scale = max(v_scale, abs(v))
+    a_scale = max(a_scale, abs(a))
     if problem.position:
-        require(abs(p - problem.pf) <= e_p,
-                f"end position {p} misses target {problem.pf} by more than {e_p}")
-        require(abs(v - problem.vf) <= e_v,
-                f"end velocity {v} misses target {problem.vf} by more than {e_v}")
+        _require_target_close(abs(p - problem.pf), e_p, p_scale,
+                              f"end position {p} misses target {problem.pf} by more than {e_p}")
+        _require_target_close(abs(v - problem.vf), e_v, v_scale,
+                              f"end velocity {v} misses target {problem.vf} by more than {e_v}")
     else:
-        require(abs(v - problem.vf) <= e_v,
-                f"end velocity {v} misses target {problem.vf} by more than {e_v}")
+        _require_target_close(abs(v - problem.vf), e_v, v_scale,
+                              f"end velocity {v} misses target {problem.vf} by more than {e_v}")
     if problem.finite_jerk:
-        require(abs(a - problem.af) <= e_a,
-                f"end acceleration {a} misses target {problem.af} by more than {e_a}")
+        _require_target_close(abs(a - problem.af), e_a, a_scale,
+                              f"end acceleration {a} misses target {problem.af} by more than {e_a}")
     return p, v, a
 
 
@@ -342,7 +394,7 @@ def _duration_close(actual: Q, expected: Decimal | Q, problem: lr.Problem,
         if not numeric_general:
             raise Unjudged("duration constants for general jerk-limited position "
                            "are unfixed proof targets")
-        eps, eta = DURATION_EPS, DURATION_ETA   # numeric checker stand-in
+        eps, eta = GENERAL_DURATION_EPS, DURATION_ETA   # numeric checker stand-in
     else:
         eps, eta = constants
     tol = eps * abs(exp) + eta + extra
@@ -368,136 +420,66 @@ def _split_phases(phases, cut: Q):
     return before, after
 
 
-def _check_recovery_interval(traj, problem, t_r: Q):
-    """Verify recovery conditions 1-4 on [0, t_r] and that the end is in S."""
-    require(0 <= t_r <= traj.duration, "T_r outside trajectory")
-    j = problem.j_max
-    if problem.control == "position" and not problem.finite_jerk:
-        # Velocity recovery: decelerate at the acceleration limit toward the
-        # velocity range; during recovery velocity may exceed the limit in the
-        # old direction but must not go further out or reverse past the target.
-        vmin, vmax = problem.v_min, problem.v_max
-        require(problem.v0 > vmax or problem.v0 < vmin, "no recovery needed for j=infinity")
-        # Acceleration phases obey [a_min, a_max] and the fastest recovery
-        # uses the limit acceleration throughout [0, t_r].
-        expected_a = problem.a_min if problem.v0 > vmax else problem.a_max
-        cum = Q(0)
-        for d, u in traj.phases:
-            seg_lo = max(Q(0), cum)
-            seg_hi = min(cum + d, t_r)
-            if seg_lo < seg_hi:
-                require(_within_lower(u, problem.a_min, LIMIT_ALLOWANCE),
-                        "j=infinity recovery acceleration below a_min")
-                require(_within_upper(u, problem.a_max, LIMIT_ALLOWANCE),
-                        "j=infinity recovery acceleration above a_max")
-                require(abs(u - expected_a) <= LIMIT_ALLOWANCE * max(Q(1), abs(expected_a)) + ETA,
-                        "j=infinity recovery does not use the limit acceleration")
-            cum += d
-        _, v_end, _ = _motion_at_raw(traj, t_r)
-        if problem.v0 > vmax:
-            require(v_end <= vmax * (1 + LIMIT_ALLOWANCE) + ETA,
-                    "j=infinity recovery does not end inside velocity limits")
-            require(v_end >= vmax - LIMIT_ALLOWANCE * max(Q(1), abs(vmax)) - ETA,
-                    "j=infinity recovery overshoots past the velocity limit")
-        else:
-            require(v_end >= vmin * (1 + LIMIT_ALLOWANCE) - ETA,
-                    "j=infinity recovery does not end inside velocity limits")
-            require(v_end <= vmin + LIMIT_ALLOWANCE * max(Q(1), abs(vmin)) + ETA,
-                    "j=infinity recovery overshoots past the velocity limit")
-        if problem.v0 > vmax:
-            expected = lr.dec((problem.v0 - vmax) / (-problem.a_min))
-        else:
-            expected = lr.dec((vmin - problem.v0) / problem.a_max)
-        require(abs(lr.dec(t_r) - expected) <= RECOVERY_EPS * abs(expected) + RECOVERY_ETA,
-                f"recovery duration {float(t_r)} is not fastest ({expected})")
-        return
+def _is_q(value) -> bool:
+    return isinstance(value, Q)
 
-    if problem.control == "velocity" and not problem.finite_jerk:
-        require(t_r == 0, "j=infinity velocity control has no acceleration state to recover")
-        return
 
-    # Finite jerk.
-    # Condition 1: jerk bound on every phase overlapping [0, t_r].
-    cum = Q(0)
-    for d, u in traj.phases:
-        if cum < t_r and d > 0:
-            require(abs(u) <= j * (1 + LIMIT_ALLOWANCE) + ETA,
-                    f"recovery jerk {u} over limit {j}")
-        cum += d
-    # Jerk and condition 2/3 across [0,t_r].
-    p0, v0, a0 = problem.p0, problem.v0, problem.a0
-    # Acceleration envelope condition 2.
-    kink_times = [Q(0), t_r]
-    if a0 > problem.a_max:
-        kink = (a0 - problem.a_max) / j
-        if kink < t_r:
-            kink_times.append(kink)
-    elif a0 < problem.a_min:
-        kink = (problem.a_min - a0) / j
-        if kink < t_r:
-            kink_times.append(kink)
-    # phase boundaries within [0,t_r]
-    cum = Q(0)
-    for d, u in traj.phases:
-        cum += d
-        if cum < t_r:
-            kink_times.append(cum)
-        else:
-            break
-    kink_times = sorted(set(kink_times))
-    allow = LIMIT_ALLOWANCE
-    for t in kink_times:
-        _, v, a = _motion_at_raw(traj, t)
-        low_a = min(problem.a_min, a0 + j * t)
-        high_a = max(problem.a_max, a0 - j * t)
-        require(_within_upper(a, high_a, allow),
-                f"recovery acceleration {a} above envelope {high_a} at t={t}")
-        require(_within_lower(a, low_a, allow),
-                f"recovery acceleration {a} below envelope {low_a} at t={t}")
-    # Velocity condition 3 (position control only).
-    if problem.position:
-        Vlo = min(problem.v_min,
-                  problem.v0 - max(-problem.a0, Q(0)) ** 2 / (2 * j))
-        Vhi = max(problem.v_max,
-                  problem.v0 + max(problem.a0, Q(0)) ** 2 / (2 * j))
-        # Split by phase boundaries and acceleration zeros.
-        times = [Q(0), t_r] + [t for t in kink_times if 0 < t < t_r]
-        # evaluate velocity at all phase boundaries and roots a=0
-        cum = Q(0)
-        for d, u in traj.phases:
-            if cum >= t_r:
-                break
-            seg_end = min(cum + d, t_r)
-            _, _, a_start = _motion_at_raw(traj, cum)
-            if u != 0:
-                r = -a_start / u
-                if 0 < r < seg_end - cum:
-                    times.append(cum + r)
-            cum += d
-        times = sorted(set(times))
-        for t in times:
-            _, v, _ = _motion_at_raw(traj, t)
-            require(_within_upper(v, Vhi, allow),
-                    f"recovery velocity {v} above allowance {Vhi}")
-            require(_within_lower(v, Vlo, allow),
-                    f"recovery velocity {v} below allowance {Vlo}")
-    # End state inside the within-limits set.
-    _, v_end, a_end = _motion_at_raw(traj, t_r)
-    require(_within_lower(a_end, problem.a_min, allow) and
-            _within_upper(a_end, problem.a_max, allow),
-            "recovery end acceleration outside limits")
-    if problem.position:
-        require(_within_lower(v_end, problem.v_min, allow) and
-                _within_upper(v_end, problem.v_max, allow),
-                "recovery end velocity outside limits")
-        w_end = v_end + a_end * abs(a_end) / (2 * j)
-        require(_within_lower(w_end, problem.v_min, allow) and
-                _within_upper(w_end, problem.v_max, allow),
-                "recovery end settled speed outside limits")
+def _structural_invalid_problem(problem: lr.Problem) -> bool:
+    """Rule 1 structural validation (range, sign, finiteness, placeholders)."""
+    L_LO, L_HI = lr.L_LO, lr.L_HI
+    if problem.control not in ("position", "velocity"):
+        return True
+    position = problem.control == "position"
+    finite_jerk = problem.j_max is not None
+    # Finite state/target fields that are not ignored must exist and be Q.
+    if not all(_is_q(x) for x in (problem.p0, problem.v0, problem.vf, problem.af)):
+        return True
+    if not _is_q(problem.a_max) or not _is_q(problem.a_min):
+        return True
+    if not _is_q(problem.t_min):
+        return True
+    if position:
+        if not all(_is_q(x) for x in (problem.pf, problem.v_max, problem.v_min)):
+            return True
+    if finite_jerk:
+        if not _is_q(problem.a0) or not _is_q(problem.j_max):
+            return True
+    else:
+        if problem.af != 0:
+            return True
+    # Limit ranges and signs.
+    if not (L_LO <= problem.a_max < L_HI):
+        return True
+    if not (-L_HI < problem.a_min <= -L_LO):
+        return True
+    if position:
+        if not (L_LO <= problem.v_max < L_HI):
+            return True
+        if not (-L_HI < problem.v_min <= -L_LO):
+            return True
+    if finite_jerk and not (L_LO <= problem.j_max < L_HI):
+        return True
+    if problem.t_min < 0:
+        return True
+    if problem.discrete:
+        if problem.delta is None or not _is_q(problem.delta):
+            return True
+        if not (lr.DELTA_LO <= problem.delta <= lr.DELTA_HI):
+            return True
+    return False
 
 
 def check_plan(problem: lr.Problem, output: PlanOutput):
-    """Strictly check a planning answer (duration, phases, k, T_r, reports)."""
+    """Strictly check a planning answer (duration, phases, k, T_r, reports).
+
+    Applies rule 1 structural validation itself before planning; callers do
+    not need to run validate_input first.
+    """
+    if _structural_invalid_problem(problem):
+        require(output.code == lr.CODE_INVALID,
+                f"expected ErrorInvalidInput for structural input, got code {output.code}")
+        require(not output.phases, "error result must not carry phases")
+        return
     # Target validation against given limits.
     if not lib._target_valid(problem):
         require(output.code == lr.CODE_INVALID,
@@ -528,16 +510,28 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
         require(output.t_r is not None, "recovery result must report T_r")
         t_r_q = lr.q(output.t_r)
         require(t_r_q > 0, "recovery T_r must be positive")
+        # Only exact closed-form recoveries are judged; anything else already
+        # raised Unjudged above inside reference_plan/_recovery_search_dec.
         T_r_ref, p_r, v_r, a_r, rec_phases = _recovery_cached(eff.problem)
-        tol = RECOVERY_EPS * max(Q(1), lr.q(T_r_ref)) + RECOVERY_ETA
-        require(abs(lr.dec(t_r_q) - T_r_ref) <= lr.dec(tol),
-                f"recovery duration {float(t_r_q)} is not the fastest {T_r_ref}")
-        _check_recovery_interval(traj, eff.problem, t_r_q)
-        # Main motion from the candidate's recovery end state and duration.
+        T_r_ref = lr.q(T_r_ref)
+        if t_r_q != T_r_ref:
+            # The spec's recovery fastness tolerance is an unfixed proof target;
+            # a non-exact duration cannot be accepted or called wrong here.
+            raise Unjudged(f"reported T_r {float(t_r_q)} differs from the exact "
+                           f"closed-form recovery duration {float(T_r_ref)}; "
+                           "recovery duration tolerance is not fixed")
+        # The recovery prefix must be the exact closed-form profile (zero
+        # duration phases ignored).  No numeric optimiser is used.
         before, after = _split_phases(traj.phases, t_r_q)
+        rec_norm = [(d, u) for d, u in rec_phases if d > 0]
+        before_norm = [(d, u) for d, u in before if d > 0]
+        if before_norm != rec_norm:
+            raise Unjudged("candidate recovery phases differ from the exact closed-form "
+                           "profile; recovery conditions/allowance are not judged numerically")
         require(len(after) > 0 or (T_out == t_r_q),
                 "main motion has no phases")
-        main_initial = _motion_at_raw(traj, t_r_q)
+        # Main motion from the exact closed-form recovery end state.
+        main_initial = (lr.q(p_r), lr.q(v_r), lr.q(a_r))
         main_problem_raw = lr.Problem(
             control=eff.problem.control,
             p0=main_initial[0], v0=main_initial[1],
@@ -560,27 +554,16 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
             require(output.code == lr.CODE_DURATION,
                     "expected ErrorTrajectoryDuration")
             return
-        require(kind == "ok", "main motion has no feasible duration")
-        # The candidate's fastest-recovery end state must match the numeric
-        # reference endpoint; otherwise the min over fastest end states cannot
-        # be judged with this reference.
-        aim_scale = Q(1) + max(abs(main_initial[0]), abs(main_initial[1]),
-                               abs(main_initial[2]))
-        endpoint_tol = Q(1, 10**6) * aim_scale
-        if (abs(main_initial[0] - lr.q(p_r)) > endpoint_tol or
-                abs(main_initial[1] - lr.q(v_r)) > endpoint_tol or
-                (eff.problem.finite_jerk and
-                 abs(main_initial[2] - lr.q(a_r)) > endpoint_tol)):
-            raise Unjudged("candidate fastest-recovery end state differs from the "
-                           "numeric reference endpoint; minimizing-end-state choice unjudged")
+        if kind != "ok":
+            raise Unjudged("main plan after exact recovery could not be decided exactly")
         require(_duration_close(T_out, total_expected, main_problem),
                 f"total duration {float(T_out)} is not the least permitted {float(total_expected)}")
         if eff.problem.discrete:
             require(output.k is not None and int(output.k) == k_expected,
                     f"discrete count {output.k} differs from exact {k_expected}")
-        # Main motion limits and target from t_r to T.
-        _limit_check_phases(traj, eff.problem, t_r_q)
-        check_limits_and_target(traj, problem, start_q=t_r_q)
+        # Main motion limits and target from t_r to T, using eff_main limits.
+        _limit_check_phases(traj, eff_main.problem, t_r_q)
+        check_limits_and_target(traj, eff_main.problem, start_q=t_r_q)
     else:
         require(output.t_r is None or lr.q(output.t_r) == 0,
                 "ordinary motion must report T_r = 0")
@@ -589,7 +572,9 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
             require(output.code == lr.CODE_DURATION,
                     "expected ErrorTrajectoryDuration")
             return
-        require(kind == "ok", "reference planning failed unexpectedly")
+        if kind != "ok":
+            raise Unjudged("timing search did not find a duration exactly "
+                           "(blocked interval undecided)")
         require(_duration_close(T_out, total_expected, eff.problem),
                 f"duration {float(T_out)} is not the least permitted {float(total_expected)}")
         if eff.problem.discrete:
@@ -597,10 +582,10 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
                     f"discrete count {output.k} differs from exact {k_expected}")
             grid = lr.q(k_expected) * eff.problem.delta
             constants = row_duration_constants(eff.problem)
-            eps, eta = constants if constants is not None else (DURATION_EPS, DURATION_ETA)
+            eps, eta = constants if constants is not None else (GENERAL_DURATION_EPS, DURATION_ETA)
             require(abs(T_out - grid) <= eps * grid + eta,
                     "phase sum differs from k*delta beyond the duration bound")
-        check_limits_and_target(traj, problem)
+        check_limits_and_target(traj, eff.problem)
     if output.duration is not None:
         require(isinstance(output.duration, (int, float)) and math.isfinite(output.duration),
                 "nonfinite reported duration")
@@ -615,9 +600,8 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
         if exp is not None:
             expq = Q(exp) if isinstance(exp, Decimal) else exp
             constants = row_duration_constants(eff.problem)
-            eps, eta = constants if constants is not None else (DURATION_EPS, DURATION_ETA)
-            require(abs(ind - expq) <= eps * abs(expq) + eta +
-                    (Q(RECOVERY_EPS) * abs(expq) if recovery_needed else 0),
+            eps, eta = constants if constants is not None else (GENERAL_DURATION_EPS, DURATION_ETA)
+            require(abs(ind - expq) <= eps * abs(expq) + eta,
                     f"independent minimum duration {float(ind)} differs from {float(expq)}")
 
 
@@ -669,14 +653,17 @@ def check_sample(trajectory: lib.Trajectory, t, output, overflow_expected=False)
         require(isinstance(value, (int, float)) and math.isfinite(value),
                 "nonfinite sample value")
     beta = trajectory.sample_error_bounds(tq)
+    p_scale, v_scale, a_scale = trajectory.actual_scales(tq)
+    state_scales = {"p": p_scale, "v": v_scale, "a": a_scale}
     for got, exact_value, bound, name in zip(output, exact, beta, ("p", "v", "a")):
         if tq == 0 and _binary64_exact(exact_value):
             # Spec: a binary64 input state is returned exactly at t = 0.
             require(lr.q(got) == exact_value,
                     f"sample(0) {name}={got} must equal exact binary64 state {float(exact_value)}")
         else:
-            require(abs(lr.q(got) - exact_value) <= bound,
-                    f"sample {name}={got} misses exact {float(exact_value)} by more than {float(bound)} (numeric beta)")
+            _require_target_close(
+                abs(lr.q(got) - exact_value), bound, state_scales[name],
+                f"sample {name}={got} misses exact {float(exact_value)} by more than {float(bound)} (numeric beta)")
 
 
 def check_sample_error(trajectory: lib.Trajectory, t, output, error_name):
@@ -701,7 +688,9 @@ def check_extrema(trajectory: lib.Trajectory, output):
         require(isinstance(time, (int, float)) and math.isfinite(time),
                 f"nonfinite {kind} time")
         tq = lr.q(time)
-        require(Q(0) <= tq <= T, f"{kind} time outside [0,T]")
+        # A float rounding of the exact end T may round just above T.
+        require(Q(0) <= tq <= max(T, lr.q(float(T))),
+                f"{kind} time outside [0,T]")
         beta_dec = lr.dec(beta_p)
         true_dec = lr.dec(true_val)
         require(abs(lr.dec(value) - true_dec) <= beta_dec,

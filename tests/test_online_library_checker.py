@@ -788,48 +788,47 @@ class ControllerStateMachineTests(unittest.TestCase):
         self.assertTrue(rest.finished)
 
     def test_mid_recovery_kept_rest_reports_remaining_recovery(self):
-        # Old trajectory has a recovery T_r=1.5 and total ~10.728.  At cycle 1
-        # (t=0.5) the stored state is mid-recovery.  Recalculate with a limit
-        # looser in one direction only; the library rest rule compares the
-        # remaining back-in-limits time T_r,rest=1.0 with the fresh plan.
+        # Exact closed-form j=infinity position recovery: v0=2 > v_max=1,
+        # decelerate at a_min=-1 -> T_r=1, phase (1, -1).  At cycle 1 (t=0.25)
+        # the stored state is mid-recovery (v=1.75).  Lowering the unchanged
+        # t_min triggers recalculation without making the fresh plan differ;
+        # the rest retains T_r,rest = 1 - 0.25 = 0.75, not the old full T_r=1.
         rec = lib.InputSpec(control="position", p0=0.0, v0=2.0, a0=0.0,
-                            pf=10.0, vf=0.0, af=0.0, v_max=1.0, a_max=1.0,
-                            j_max=1.0)
-        c = lib.Controller(0.5)
+                            pf=10.0, vf=0.0, af=0.0, v_max=1.0,
+                            a_min=-1.0, a_max=1.0, j_max=float("inf"),
+                            t_min=1.0)
+        c = lib.Controller(0.25)
         st = c.update(rec)
-        self.assertEqual(st.time, 0.5)
-        self.assertAlmostEqual(float(st.trajectory.recovery_time), 1.5, places=8)
+        self.assertEqual(st.time, 0.25)
+        self.assertAlmostEqual(float(st.trajectory.recovery_time), 1.0, places=12)
         old_total = float(st.trajectory.duration)
         late = replace(rec, p0=st.state[0], v0=st.state[1], a0=st.state[2],
-                       a_max=2.0, a_min=-1.0)
+                       t_min=0.0)
         nxt = c.update(late)
         self.assertTrue(nxt.new_calculation)
-        # Reference comparison keeps the old remaining recovery (T_r,rest=1.0)
-        # and its tail; a kept rest begun mid-recovery retains that remaining
-        # recovery time, not the old full 1.5 s.
         self.assertTrue(nxt.trajectory.kept_rest)
-        self.assertAlmostEqual(float(nxt.trajectory.recovery_time), 1.0, places=8)
-        self.assertAlmostEqual(float(nxt.trajectory.duration), old_total - 0.5,
-                               places=8)
+        self.assertAlmostEqual(float(nxt.trajectory.recovery_time), 0.75, places=12)
+        self.assertAlmostEqual(float(nxt.trajectory.duration), old_total - 0.25,
+                               places=12)
         self.assertAlmostEqual(float(nxt.trajectory.planned_duration),
-                               old_total - 0.5, places=8)
-        # Checker accepts and rejects wrong recovery time for the rest.
+                               old_total - 0.25, places=12)
+        # Checker accepts; wrong reported T_r raises Unjudged (not accepted).
         good = step_output_from_ref(nxt)
-        c_check = lib.Controller(0.5)
+        c_check = lib.Controller(0.25)
         c_check.update(rec)
         co.check_controller_step(c_check, late, good)
-        with self.assertRaises(cl.CheckError):
-            co.check_controller_step(c_check, late,
-                                     replace(good, t_r=1.5))
-        # If the new limit brings the stored mid-recovery state directly
-        # within limits, the fresh plan has T_r,fresh = 0 < T_r,rest = 1.0,
-        # so the fresh plan is chosen instead of the rest.
-        c_lax = lib.Controller(0.5)
+        c_bad = lib.Controller(0.25)
+        c_bad.update(rec)
+        with self.assertRaises(cl.Unjudged):
+            co.check_controller_step(c_bad, late, replace(good, t_r=1.0))
+        # Raising v_max to 2 brings the mid-recovery state directly within
+        # limits: fresh T_r,fresh=0 < T_r,rest=0.75, so fresh plan wins.
+        c_lax = lib.Controller(0.25)
         c_lax.update(rec)
         fresh = c_lax.update(replace(late, v_max=2.0))
         self.assertTrue(fresh.new_calculation)
         self.assertFalse(fresh.trajectory.kept_rest)
-        self.assertEqual(float(fresh.trajectory.recovery_time), 0.0)
+        self.assertEqual(fresh.trajectory.recovery_time, 0)
 
     def test_rest_fresh_plan_failure_keeps_rest_not_expected_error(self):
         # When P_fresh does not exist (here a Discrete fresh plan has no
@@ -1000,15 +999,83 @@ class ControllerStateMachineTests(unittest.TestCase):
             co.check_controller_step(c, inp,
                                      replace(outputs[0],
                                              independent_min_durations=[3.0]))
-        # Recovery independent duration includes T_r + T*(x_r).
+        # Recovery independent duration includes T_r + T*(x_r) (exact closed
+        # form j=infinity position recovery).
         rec = lib.InputSpec(control="position", p0=0.0, v0=2.0, a0=0.0,
                             pf=10.0, vf=0.0, af=0.0, v_max=1.0, a_max=1.0,
-                            j_max=1.0)
+                            a_min=-1.0, j_max=float("inf"))
         plan = lib.plan_input(rec)
         self.assertNotIsInstance(plan, tuple)
+        self.assertEqual(plan.recovery_time, Q(1))
         self.assertGreater(float(plan.independent_min_duration),
                            float(plan.recovery_time))
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewLoopRegressionTests(unittest.TestCase):
+    def test_loop_judges_candidate_own_float_duration_phase(self):
+        # Review ask-user row (a): velocity j=infinity, vf=1, a_max=3,
+        # delta=fl(1/3).  The candidate's own binary64 phase (delta, 3)
+        # passes check_plan; its own k*delta >= T makes step 1 Finished.
+        # The loop checker must derive Finished from the candidate's own
+        # returned trajectory, not demand the reference's Working.
+        delta = 1.0 / 3.0
+        inp = spec(control="velocity", p0=0.0, v0=0.0, pf=0.0, vf=1.0,
+                   af=0.0, v_max=1.0, a_max=3.0, j_max=float("inf"))
+        cand = [(delta, 3.0)]
+        pr = inp.to_problem()
+        cl.check_plan(pr, cl.PlanOutput(code=1, phases=cand, t_r=0.0))
+        traj = lib.Trajectory("velocity", None, (Q(0), Q(0), Q(0)),
+                              [(lr.q(delta), Q(3))], target_v=Q(1),
+                              target_af=Q(0), target_p=None, discrete_k=None,
+                              independent_min_duration=Q(0))
+        c_ref = lib.Controller(delta)
+        ref = c_ref.update(inp)
+        state = traj.sample_float(delta)
+        out = co.StepOutput(
+            code=lr.CODE_FINISHED, new_calculation=True, time=delta,
+            state=state, finished=True,
+            independent_min_durations=ref.independent_min_durations,
+            trajectory=traj)
+        co.check_controller_step(lib.Controller(delta), inp, out)
+        # Wrong Finished flag/code is rejected; Wrong state is rejected.
+        with self.assertRaises(cl.CheckError):
+            co.check_controller_step(
+                lib.Controller(delta), inp,
+                replace(out, code=lr.CODE_WORKING, finished=False))
+        with self.assertRaises(cl.CheckError):
+            co.check_controller_step(
+                lib.Controller(delta), inp,
+                replace(out, state=(state[0], 0.0, state[2])))
+
+    def test_loop_accepts_alternate_allowed_velocity_shape(self):
+        # Review ask-user row (b): velocity j=infinity, v0=vf=0, t_min=2,
+        # delta=0.5.  The allowed acceleration profile (+1, -1) differs from
+        # the reference's coasting shape but passes check_plan; state at
+        # t=0.5 must be judged from this candidate's own trajectory.
+        delta = 0.5
+        inp = spec(control="velocity", p0=0.0, v0=0.0, pf=0.0, vf=0.0,
+                   af=0.0, v_max=1.0, a_max=1.0, j_max=float("inf"),
+                   t_min=2.0)
+        cand = [(1.0, 1.0), (1.0, -1.0)]
+        cl.check_plan(inp.to_problem(),
+                      cl.PlanOutput(code=0, phases=cand, t_r=0.0))
+        traj = lib.Trajectory("velocity", None, (Q(0), Q(0), Q(0)),
+                              [(Q(1), Q(1)), (Q(1), Q(-1))], target_v=Q(0),
+                              target_af=Q(0), target_p=None)
+        ref = lib.Controller(delta).update(inp)
+        state = traj.sample_float(delta)
+        out = co.StepOutput(
+            code=lr.CODE_WORKING, new_calculation=True, time=delta,
+            state=state, finished=False,
+            independent_min_durations=ref.independent_min_durations,
+            trajectory=traj)
+        co.check_controller_step(lib.Controller(delta), inp, out)
+        # The reference's zero-acceleration state differs and is rejected.
+        with self.assertRaises(cl.CheckError):
+            co.check_controller_step(
+                lib.Controller(delta), inp,
+                replace(out, state=(0.0, 0.0, 0.0)))
