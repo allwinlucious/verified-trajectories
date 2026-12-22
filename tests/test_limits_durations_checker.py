@@ -327,5 +327,106 @@ class RecoveryTests(unittest.TestCase):
             ch.check_plan(p, ch.PlanOutput(code=0, phases=[(1.0, 0.0)]))
 
 
+class EffectiveLimitsAndExistenceTests(unittest.TestCase):
+    def test_per_side_effective_limits_and_w_tolerance(self):
+        # Acceleration just above a_max within tau raises a_max' to x.a.
+        inp = lib.InputSpec(control="position", p0=0.0, v0=0.0,
+                            a0=math.nextafter(1.0, 2.0), pf=10.0, vf=0.0,
+                            af=0.0, v_max=1.0, a_max=1.0, j_max=1.0)
+        p = inp.to_problem()
+        eff = lib.effective_limits(p, (p.p0, p.v0, p.a0))
+        self.assertFalse(eff.current_out_of_limits)
+        self.assertEqual(eff.problem.a_max, p.a0)
+        plan = lib.plan_input(inp)
+        self.assertNotIsInstance(plan, tuple)
+        self.assertEqual(float(plan.recovery_time), 0.0)
+        # Beyond tau: out of tolerance -> recovery under given limits.
+        inp_bad = replace(inp, a0=1.0 + 1e-9)
+        p_bad = inp_bad.to_problem()
+        eff_bad = lib.effective_limits(p_bad, (p_bad.p0, p_bad.v0, p_bad.a0))
+        self.assertTrue(eff_bad.current_out_of_limits)
+        self.assertEqual(eff_bad.problem.a_max, p_bad.a_max)
+        plan_bad = lib.plan_input(inp_bad)
+        self.assertNotIsInstance(plan_bad, tuple)
+        self.assertGreater(float(plan_bad.recovery_time), 0.0)
+
+        # w outside tolerance neither raises v_max nor is an error by itself;
+        # the exact existence test decides.  A dyadic state/target on the
+        # jerk -1 ramp at t=3/64 has w > v_max but a valid short motion.
+        t = Q(3, 64)
+        v0, a0 = Q(15, 16), Q(1)
+        af = 1 - t
+        vf = v0 + a0 * t - t * t / 2
+        pf = v0 * t + a0 * t * t / 2 - t ** 3 / 6
+        ramp = lib.InputSpec(control="position", p0=0.0, v0=float(v0),
+                             a0=float(a0), pf=float(pf), vf=float(vf),
+                             af=float(af), v_max=1.0, a_max=1.0, j_max=1.0)
+        rp = ramp.to_problem()
+        self.assertGreater(rp.v0 + rp.a0 * abs(rp.a0) / (2 * rp.j_max),
+                           rp.v_max)
+        eff_ramp = lib.effective_limits(rp, (rp.p0, rp.v0, rp.a0))
+        self.assertFalse(eff_ramp.current_out_of_limits)
+        self.assertEqual(eff_ramp.problem.v_max, rp.v_max)  # not raised by w
+        self.assertTrue(lr.motion_exists_within_limits(eff_ramp.problem))
+        plan_ramp = lib.plan_input(ramp)
+        self.assertNotIsInstance(plan_ramp, tuple)
+        self.assertEqual(float(plan_ramp.recovery_time), 0.0)
+
+        # An out-of-tolerance state does not get partial effective raises.
+        both = replace(inp, v0=math.nextafter(1.0, 2.0), a0=1.0 + 1e-9)
+        bp = both.to_problem()
+        eff_both = lib.effective_limits(bp, (bp.p0, bp.v0, bp.a0))
+        self.assertTrue(eff_both.current_out_of_limits)
+        self.assertEqual(eff_both.problem.v_max, bp.v_max)
+        self.assertEqual(eff_both.problem.a_max, bp.a_max)
+
+    def test_exact_within_limit_existence_no_duration_tolerance(self):
+        # Instantaneous limits hold but directional w > v_max; a long target
+        # has no within-limit motion, so recovery is required.
+        inp = lib.InputSpec(control="position", p0=0.0, v0=1.0, a0=1.0,
+                            pf=10.0, vf=0.0, af=0.0, v_max=1.0, a_max=1.0,
+                            j_max=1.0)
+        p = inp.to_problem()
+        self.assertTrue(p.v_min <= p.v0 <= p.v_max)
+        self.assertTrue(p.a_min <= p.a0 <= p.a_max)
+        self.assertGreater(p.v0 + p.a0 * abs(p.a0) / (2 * p.j_max),
+                           p.v_max)
+        self.assertFalse(lr.motion_exists_within_limits(p))
+        plan = lib.plan_input(inp)
+        self.assertNotIsInstance(plan, tuple)
+        self.assertGreater(float(plan.recovery_time), 0.0)
+
+        # Same failure of the directional condition with a target exactly on
+        # the 3/64 ramp has a within-limit motion and never recovers.
+        t = Q(3, 64)
+        v0, a0 = Q(15, 16), Q(1)
+        af = 1 - t
+        vf = v0 + a0 * t - t * t / 2
+        pf = v0 * t + a0 * t * t / 2 - t ** 3 / 6
+        exact_in = lib.InputSpec(control="position", p0=0.0, v0=float(v0),
+                                 a0=float(a0), pf=float(pf), vf=float(vf),
+                                 af=float(af), v_max=1.0, a_max=1.0,
+                                 j_max=1.0)
+        ep = exact_in.to_problem()
+        self.assertTrue(lr.motion_exists_within_limits(ep))
+        self.assertEqual(float(lib.plan_input(exact_in).recovery_time), 0.0)
+
+    def test_reference_failure_is_unjudged_not_an_expected_error(self):
+        original = lib.build_phases
+
+        def broken(problem, duration):
+            raise ValueError("synthetic reference phase failure")
+
+        lib.build_phases = broken
+        try:
+            inp = lib.InputSpec(control="position", p0=0.0, v0=0.0, a0=0.0,
+                                pf=1.0, vf=0.0, af=0.0, v_max=1.0,
+                                a_max=1.0, j_max=float("inf"))
+            with self.assertRaises(lr.Unjudged):
+                lib.plan_input(inp)
+        finally:
+            lib.build_phases = original
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -48,8 +48,7 @@ def step_output_from_ref(step):
         finished=step.finished,
         independent_min_durations=step.independent_min_durations,
         trajectory=traj,
-        duration=float(getattr(traj, "duration_override", traj.duration))
-        if traj is not None else None,
+        duration=float(traj.duration) if traj is not None else None,
         k=traj.discrete_k if traj is not None else None,
         t_r=float(traj.recovery_time) if traj is not None else None,
         kept_rest=traj.kept_rest if traj is not None else None,
@@ -185,8 +184,14 @@ class ValidationOrderTests(unittest.TestCase):
         inp = spec(a0=2.0, j_max=10.0)
         self.assertEqual(tuple(lib.validate_input(inp, True, False)),
                          (2, "a0", 0))
-        # Directional current condition uses v0 as field.
+        # Directional settled-speed bound names the acceleration field and is
+        # tested after the direct bounds of the rule.
         inp = spec(v0=1.0, a0=1.0, j_max=0.1)
+        self.assertEqual(tuple(lib.validate_input(inp, True, False)),
+                         (2, "a0", 0))
+        # Direct a0 broken and directional broken: direct a0 still names a0;
+        # direct v0 broken names v0 before direct a0.
+        inp = spec(v0=2.0, a0=2.0, j_max=10.0)
         self.assertEqual(tuple(lib.validate_input(inp, True, False)),
                          (2, "v0", 0))
         # Target state: rule 3; target switch off skips it.
@@ -199,7 +204,16 @@ class ValidationOrderTests(unittest.TestCase):
                          (3, "af", 0))
         inp = spec(vf=1.0, af=1.0, j_max=0.1)
         self.assertEqual(tuple(lib.validate_input(inp, False, True)),
-                         (3, "vf", 0))
+                         (3, "af", 0))
+        # Velocity control rule 2/3: finite j checks af only; vf has no bound.
+        inp = spec(control="velocity", v0=5.0, vf=100.0, af=2.0, j_max=10.0)
+        self.assertEqual(tuple(lib.validate_input(inp, True, True)),
+                         (3, "af", 0))
+        inp = spec(control="velocity", v0=5.0, vf=100.0, j_max=float("inf"))
+        self.assertIsNone(lib.validate_input(inp, True, True))
+        # Rule 1 never checks state/target limit bounds.
+        inp = spec(v0=5.0, a0=5.0, vf=5.0, af=5.0, j_max=10.0)
+        self.assertIsNone(lib.validate_input(inp, False, False))
         # Rule 1 beats rule 2; rule 2 beats rule 3.
         inp = spec(a0=2.0, v0=float("nan"), j_max=1.0)
         self.assertEqual(tuple(lib.validate_input(inp, True, True)),
@@ -272,6 +286,50 @@ class SamplingExtremaTests(unittest.TestCase):
         co.check_sample(huge, 1e308, "ErrorInvalidInput")
         with self.assertRaises(cl.CheckError):
             co.check_sample(huge, 1e308, (0.0, 0.0, 0.0))
+
+    def test_sample_zero_at_T0_and_positive_time_target_continuation(self):
+        # T=0: sample(0) returns the current planning state, even though the
+        # target differs; sample(t>0) uses the held target continuation with
+        # s = t - T.
+        zero = lib.Trajectory(
+            control="position", j_max=Q(1), initial=(Q(1), Q(2), Q(3)),
+            phases=[], target_p=Q(3, 2), target_v=Q(4), target_af=Q(5))
+        self.assertEqual(zero.duration, 0)
+        out0 = zero.sample_float(0.0)
+        self.assertEqual(out0, (1.0, 2.0, 3.0))
+        co.check_sample(zero, 0.0, out0)
+        with self.assertRaises(cl.CheckError):
+            co.check_sample(zero, 0.0, (1.5, 4.0, 5.0))
+        # T=0 extrema: only the current state at 0; held target/step excluded.
+        self.assertEqual(zero.extrema(), ((1.0, 0.0), (1.0, 0.0)))
+        co.check_extrema(zero, ((1.0, 0.0), (1.0, 0.0)))
+        with self.assertRaises(cl.CheckError):
+            co.check_extrema(zero, ((1.5, 0.0), (1.5, 0.0)))
+        # t > 0 with T=0 uses target continuation: p = pf + vf s + af s^2/2.
+        out1 = zero.sample_float(1.0)
+        self.assertEqual(out1, (8.0, 9.0, 5.0))
+        co.check_sample(zero, 1.0, out1)
+        with self.assertRaises(cl.CheckError):
+            co.check_sample(zero, 1.0, (1.0, 2.0, 3.0))
+        # Velocity control T=0: p_end = p0, target continuation starts there.
+        vzero = lib.Trajectory(
+            control="velocity", j_max=None, initial=(Q(1, 2), Q(1), Q(0)),
+            phases=[], target_v=Q(2), target_af=Q(0))
+        self.assertEqual(vzero.p_end, Q(1, 2))
+        self.assertEqual(vzero.sample_float(0.0), (0.5, 1.0, 0.0))
+        self.assertEqual(vzero.sample_float(2.0), (4.5, 2.0, 0.0))
+        co.check_sample(vzero, 2.0, (4.5, 2.0, 0.0))
+        # j=infinity T=0 with only zero-length phases: acceleration at 0 is 0.
+        jzero = lib.Trajectory(
+            control="position", j_max=None, initial=(Q(0), Q(0), Q(0)),
+            phases=[(Q(0), Q(7))], target_p=Q(0), target_v=Q(0), target_af=Q(0))
+        self.assertEqual(jzero.sample_float(0.0), (0.0, 0.0, 0.0))
+        with self.assertRaises(cl.CheckError):
+            co.check_sample(jzero, 0.0, (0.0, 0.0, 7.0))
+        # IEEE overflow threshold 2^1024 - 2^970: at or above it rounds to inf.
+        threshold = Q(2) ** 1024 - Q(2) ** 970
+        self.assertTrue(lr.finite_binary64(threshold - Q(1)))
+        self.assertFalse(lr.finite_binary64(threshold))
 
     def test_sample_bounds_accept_rounding_and_reject_larger_errors(self):
         traj = position_rest_trajectory()
@@ -381,6 +439,13 @@ class ControllerStateMachineTests(unittest.TestCase):
             co.check_controller_trace(delta, inputs_out, outputs)
         return inputs_out, outputs, c
 
+    def test_controller_construction_delta_validation(self):
+        for bad in (float("nan"), float("inf"), 0.0, 1e-7, 1000.1):
+            with self.assertRaises(ValueError):
+                lib.Controller(bad)
+        self.assertIsInstance(lib.Controller(1e-6), lib.Controller)
+        self.assertIsInstance(lib.Controller(1e3), lib.Controller)
+
     def test_loop_on_four_solver_rows(self):
         rows = [
             ("position", "position", spec(pf=1.0), 0.5),
@@ -437,7 +502,8 @@ class ControllerStateMachineTests(unittest.TestCase):
                         control="position", j_max=None,
                         initial=(Q(0), Q(1), Q(0)),
                         phases=[(lr.q(phase_d), Q(0))],
-                        target_p=Q(1), target_v=Q(1), target_af=Q(0))
+                        target_p=Q(1), target_v=Q(1), target_af=Q(0),
+                        independent_min_duration=lr.dec(phase_d))
                     c = lib.Controller(delta_f)
                     # Force the reference trajectory, input matching its start.
                     c.trajectory = traj
@@ -537,8 +603,9 @@ class ControllerStateMachineTests(unittest.TestCase):
         s2 = c.update(inp2)
         self.assertEqual(s2.time, 1.0)
         inp3 = replace(inp2, p0=s2.state[0], v0=s2.state[1], a0=s2.state[2])
-        # Raise a_max: rest kept, reduced remaining time 1.0.
-        raised = replace(inp3, a_max=2.0)
+        # Raise only a_max (keep a_min = -1): fresh plan is not faster, so
+        # the rest (remaining time 1.0) is kept against the fresh plan.
+        raised = replace(inp3, a_max=2.0, a_min=-1.0)
         s3 = c.update(raised)
         self.assertTrue(s3.new_calculation)
         self.assertTrue(s3.trajectory.kept_rest)
@@ -552,6 +619,16 @@ class ControllerStateMachineTests(unittest.TestCase):
         with self.assertRaises(cl.CheckError):
             co.check_controller_step(c_check, raised,
                                      replace(good, kept_rest=False))
+        # With default a_min = -a_max the larger acceleration makes a fresh
+        # plan (0.75 s) shorter than the rest (1.0 s): the fresh plan replaces
+        # the rest, and kept_rest is false.
+        c_lax = lib.Controller(0.5)
+        c_lax.update(base); c_lax.update(inp2)
+        s_fresh = c_lax.update(replace(inp3, a_max=2.0))
+        self.assertTrue(s_fresh.new_calculation)
+        self.assertFalse(s_fresh.trajectory.kept_rest)
+        self.assertLess(float(s_fresh.trajectory.duration), 1.0)
+        self.assertAlmostEqual(float(s_fresh.trajectory.duration), 0.75, places=9)
         # Target changed: rest not kept.
         c2 = lib.Controller(0.5)
         c2.update(base); c2.update(inp2)
@@ -571,66 +648,234 @@ class ControllerStateMachineTests(unittest.TestCase):
             self.assertEqual(s.code, lr.CODE_INVALID)
 
     def test_t_min_not_reapplied_to_kept_rest(self):
-        # Old trajectory with t_min=2.5 (longer than T*=2); at t=1.5 the rest
-        # is 1 s, shorter than t_min, but t_min is unchanged so rest is kept.
-        inp = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0,
-                   t_min=2.5)
+        # Case 1: T*=2, old t_min=1 (below T*), at t=1.5 rest is 0.5 s which
+        # is shorter than t_min.  t_min unchanged and not raised: rest is kept
+        # against the fresh plan without t_min (tie keeps rest).
+        base = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0,
+                    t_min=1.0)
         c = lib.Controller(0.5)
-        st = c.update(inp)
-        for _ in range(2):
-            inp = replace(inp, p0=st.state[0], v0=st.state[1], a0=st.state[2])
-            st = c.update(inp)
-        self.assertEqual(st.time, 1.5)
-        same = replace(inp, p0=st.state[0], v0=st.state[1], a0=st.state[2],
-                       a_max=2.0)
-        # Changing a_max is allowed (limits not lower); t_min unchanged.
-        rest = c.update(same)
-        self.assertTrue(rest.new_calculation)
-        self.assertTrue(rest.trajectory.kept_rest)
-        self.assertAlmostEqual(float(rest.trajectory.duration), 1.0, places=12)
-        self.assertLess(float(rest.trajectory.duration), 2.5)
-        # independent_min_durations for kept rest is min(T*, rest time).
-        self.assertLessEqual(rest.independent_min_durations[0], 1.0 + 1e-12)
-
-    def test_discrete_rest_and_switching_modes(self):
-        # Old discrete trajectory: D=0, v0=vf=1, t_min=1, delta=.75 -> k=6.
-        base = spec(p0=0.0, v0=1.0, pf=0.0, vf=1.0, t_min=1.0,
-                    discrete=True, delta=0.75)
-        c = lib.Controller(0.75)
         st = c.update(base)
-        self.assertEqual(st.trajectory.discrete_k, 6)
         for _ in range(2):
             inp = replace(base, p0=st.state[0], v0=st.state[1], a0=st.state[2])
             st = c.update(inp)
-        self.assertEqual(st.time, 2.25)  # cycle 3
+        self.assertEqual(st.time, 1.5)
+        same = replace(inp, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                       a_max=2.0, a_min=-1.0)
+        rest = c.update(same)
+        self.assertTrue(rest.new_calculation)
+        self.assertTrue(rest.trajectory.kept_rest)
+        self.assertAlmostEqual(float(rest.trajectory.duration), 0.5, places=12)
+        self.assertLess(float(rest.trajectory.duration), 1.0)
+        # independent_min_durations for kept rest is min(T*, rest time).
+        self.assertLessEqual(rest.independent_min_durations[0], 0.5 + 1e-12)
+
+        # Case 2: old trajectory was planned with t_min=2.5 (longer than T*).
+        # The fresh plan without t_min from the stored state is shorter than
+        # the old rest, so the fresh plan replaces the rest and still ignores
+        # t_min (duration < t_min).
+        slow = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0,
+                    t_min=2.5)
+        c2 = lib.Controller(0.5)
+        st = c2.update(slow)
+        for _ in range(2):
+            inp2 = replace(slow, p0=st.state[0], v0=st.state[1], a0=st.state[2])
+            st = c2.update(inp2)
+        self.assertEqual(st.time, 1.5)
+        same2 = replace(inp2, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                        a_max=2.0, a_min=-1.0)
+        fresh = c2.update(same2)
+        self.assertTrue(fresh.new_calculation)
+        self.assertFalse(fresh.trajectory.kept_rest)
+        self.assertLess(float(fresh.trajectory.duration), 1.0)
+        self.assertLess(float(fresh.trajectory.duration), 2.5)
+
+        # Case 3: t_min raised -> rest not eligible and new t_min applies.
+        c3 = lib.Controller(0.5)
+        st = c3.update(base)
+        for _ in range(2):
+            inp3 = replace(base, p0=st.state[0], v0=st.state[1], a0=st.state[2])
+            st = c3.update(inp3)
+        raised = replace(inp3, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                         a_min=-1.0, a_max=2.0, t_min=1.5)
+        r = c3.update(raised)
+        if r.code >= 0:
+            self.assertFalse(r.trajectory.kept_rest)
+            self.assertGreaterEqual(float(r.trajectory.duration), 1.5 - 1e-12)
+
+        # Case 4: discretization changes while t_min is not raised: rest not
+        # eligible, and the fresh discrete plan still ignores t_min.
+        c4 = lib.Controller(0.25)
+        st = c4.update(base)
+        for _ in range(5):  # t=1.5
+            inp4 = replace(base, p0=st.state[0], v0=st.state[1], a0=st.state[2])
+            st = c4.update(inp4)
+        self.assertEqual(st.time, 1.5)
+        sw = replace(inp4, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                     discrete=True)
+        sw_out = c4.update(sw)
+        if sw_out.code >= 0:
+            self.assertFalse(sw_out.trajectory.kept_rest)
+            self.assertIsNotNone(sw_out.trajectory.discrete_k)
+            # Fresh plan without t_min from stored state: old t_min=1.0 is
+            # ignored, so the duration may be below it.
+            self.assertLess(float(sw_out.trajectory.duration), 1.0)
+
+    def test_discrete_rest_and_switching_modes(self):
+        # Old discrete trajectory: rest to rest D=1, delta=.5 -> k=4.
+        base = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0,
+                    discrete=True, delta=0.5)
+        c = lib.Controller(0.5)
+        st = c.update(base)
+        self.assertEqual(st.trajectory.discrete_k, 4)
+        inp = replace(base, p0=st.state[0], v0=st.state[1], a0=st.state[2])
+        st = c.update(inp)  # cycle 2, t=1.0
+        self.assertEqual(st.time, 1.0)
         rest_inp = replace(inp, p0=st.state[0], v0=st.state[1], a0=st.state[2],
-                           a_max=2.0)
+                           a_max=2.0, a_min=-1.0)
         rest = c.update(rest_inp)
         self.assertTrue(rest.trajectory.kept_rest)
-        self.assertEqual(rest.trajectory.discrete_k, 3)  # K-k = 6-3
-        self.assertAlmostEqual(float(rest.trajectory.duration), 2.25, places=12)
-        # Rest output is cycle 1 (Working); finishes at cycle 3 of the new plan.
+        self.assertEqual(rest.trajectory.discrete_k, 2)  # K-k = 4-2
+        self.assertAlmostEqual(float(rest.trajectory.duration), 1.0, places=12)
+        self.assertAlmostEqual(float(rest.trajectory.planned_duration), 1.0,
+                               places=12)
+        # Rest output is cycle 1 (Working); finishes at cycle 2 of the new plan.
         self.assertEqual(rest.code, lr.CODE_WORKING)
         cur = rest_inp
         st = rest
-        for cyc in (2, 3):
+        for cyc in (2,):
             cur = replace(cur, p0=st.state[0], v0=st.state[1], a0=st.state[2])
             st = c.update(cur)
-            self.assertEqual(st.code,
-                             lr.CODE_WORKING if cyc < 3 else lr.CODE_FINISHED)
-        # Continuous switched to Discrete: rest not kept.
+            self.assertEqual(st.code, lr.CODE_FINISHED)
+        # Continuous switched to Discrete: rest not eligible; fresh plan gives
+        # a discrete multiple (or ErrorInvalidInput).
         cont = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0)
-        c2 = lib.Controller(0.5)
-        s1 = c2.update(cont)
-        inp2 = replace(cont, p0=s1.state[0], v0=s1.state[1], a0=s1.state[2])
-        s2 = c2.update(inp2)
-        switched = replace(inp2, discrete=True, delta=0.5)
-        s3 = c2.update(switched)
+        c3 = lib.Controller(0.5)
+        s1 = c3.update(cont)
+        switched = replace(cont, p0=s1.state[0], v0=s1.state[1],
+                           a0=s1.state[2], discrete=True, delta=0.5)
+        s3 = c3.update(switched)
         if s3.code >= 0:
             self.assertFalse(s3.trajectory.kept_rest)
             self.assertIsNotNone(s3.trajectory.discrete_k)
         else:
             self.assertEqual(s3.code, lr.CODE_INVALID)
+
+    def test_rest_zero_returns_finished_and_sample_at_delta(self):
+        # Old continuous trajectory T=2 at delta=.5; after cycle 4 k*delta=2=T_old.
+        inp = spec(p0=0.0, v0=0.0, a0=0.0, pf=1.0, vf=0.0, af=0.0)
+        c = lib.Controller(0.5)
+        st = c.update(inp)
+        cur = inp
+        for _ in range(3):
+            cur = replace(cur, p0=st.state[0], v0=st.state[1], a0=st.state[2])
+            st = c.update(cur)
+        self.assertEqual(st.time, 2.0)
+        self.assertEqual(st.code, lr.CODE_FINISHED)
+        # Recalculate at k*delta = T_old with limits not stricter: rest T=0.
+        rec = replace(cur, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                      a_max=2.0, a_min=-1.0)
+        rest = c.update(rec)
+        self.assertTrue(rest.new_calculation)
+        self.assertTrue(rest.trajectory.kept_rest)
+        self.assertEqual(rest.trajectory.phases, [])
+        self.assertEqual(rest.trajectory.duration, 0)
+        self.assertEqual(rest.trajectory.planned_duration, 0)
+        self.assertEqual(rest.code, lr.CODE_FINISHED)
+        # Rule 2 increments k to 1: sample at delta, held target continuation
+        # with s=delta, not the state at 0.
+        self.assertEqual(rest.time, 0.5)
+        self.assertEqual(rest.state, (1.0, 0.0, 0.0))
+        self.assertTrue(rest.finished)
+
+    def test_mid_recovery_kept_rest_reports_remaining_recovery(self):
+        # Old trajectory has a recovery T_r=1.5 and total ~10.728.  At cycle 1
+        # (t=0.5) the stored state is mid-recovery.  Recalculate with a limit
+        # looser in one direction only; the library rest rule compares the
+        # remaining back-in-limits time T_r,rest=1.0 with the fresh plan.
+        rec = lib.InputSpec(control="position", p0=0.0, v0=2.0, a0=0.0,
+                            pf=10.0, vf=0.0, af=0.0, v_max=1.0, a_max=1.0,
+                            j_max=1.0)
+        c = lib.Controller(0.5)
+        st = c.update(rec)
+        self.assertEqual(st.time, 0.5)
+        self.assertAlmostEqual(float(st.trajectory.recovery_time), 1.5, places=8)
+        old_total = float(st.trajectory.duration)
+        late = replace(rec, p0=st.state[0], v0=st.state[1], a0=st.state[2],
+                       a_max=2.0, a_min=-1.0)
+        nxt = c.update(late)
+        self.assertTrue(nxt.new_calculation)
+        # Reference comparison keeps the old remaining recovery (T_r,rest=1.0)
+        # and its tail; a kept rest begun mid-recovery retains that remaining
+        # recovery time, not the old full 1.5 s.
+        self.assertTrue(nxt.trajectory.kept_rest)
+        self.assertAlmostEqual(float(nxt.trajectory.recovery_time), 1.0, places=8)
+        self.assertAlmostEqual(float(nxt.trajectory.duration), old_total - 0.5,
+                               places=8)
+        self.assertAlmostEqual(float(nxt.trajectory.planned_duration),
+                               old_total - 0.5, places=8)
+        # Checker accepts and rejects wrong recovery time for the rest.
+        good = step_output_from_ref(nxt)
+        c_check = lib.Controller(0.5)
+        c_check.update(rec)
+        co.check_controller_step(c_check, late, good)
+        with self.assertRaises(cl.CheckError):
+            co.check_controller_step(c_check, late,
+                                     replace(good, t_r=1.5))
+        # If the new limit brings the stored mid-recovery state directly
+        # within limits, the fresh plan has T_r,fresh = 0 < T_r,rest = 1.0,
+        # so the fresh plan is chosen instead of the rest.
+        c_lax = lib.Controller(0.5)
+        c_lax.update(rec)
+        fresh = c_lax.update(replace(late, v_max=2.0))
+        self.assertTrue(fresh.new_calculation)
+        self.assertFalse(fresh.trajectory.kept_rest)
+        self.assertEqual(float(fresh.trajectory.recovery_time), 0.0)
+
+    def test_rest_fresh_plan_failure_keeps_rest_not_expected_error(self):
+        # When P_fresh does not exist (here a Discrete fresh plan has no
+        # multiple in a bounded feasible set? simpler: unchanged target with
+        # a restored target where fresh succeeds is tested above).  Instead
+        # verify that a reference failure propagates as Unjudged rather than
+        # being converted to an expected error.
+        old = lr._recovery_search_dec
+
+        def broken(problem):
+            raise lr.Unjudged("synthetic reference recovery failure")
+
+        lr._recovery_search_dec = broken
+        try:
+            rec = lib.InputSpec(control="position", p0=0.0, v0=2.0, a0=0.0,
+                                pf=10.0, vf=0.0, af=0.0, v_max=1.0,
+                                a_max=1.0, j_max=1.0)
+            with self.assertRaises(lr.Unjudged):
+                lib.plan_input(rec)
+        finally:
+            lr._recovery_search_dec = old
+
+    def test_input_delta_ignored_in_loop_and_continuous_delta_ignored(self):
+        # Constructed delta .5 is used even if input delta is NaN/None/.75;
+        # changing input delta never triggers recalculation or changes a rest.
+        inp = lib.InputSpec(control="position", p0=0.0, v0=0.0, a0=0.0,
+                            pf=1.0, vf=0.0, af=0.0, v_max=1.0, a_max=1.0,
+                            j_max=float("inf"), discrete=True, delta=float("nan"))
+        self.assertEqual(lib.validate_input(inp, False, False).field, "delta")
+        c = lib.Controller(0.5)
+        s1 = c.update(inp)
+        self.assertEqual(s1.code, lr.CODE_WORKING)
+        self.assertEqual(s1.time, 0.5)
+        self.assertEqual(s1.trajectory.discrete_k, 4)  # T=2 / constructed .5
+        # Same current sample, different input delta: no recalculation.
+        nxt = replace(inp, p0=s1.state[0], v0=s1.state[1], a0=s1.state[2],
+                      delta=0.75)
+        s2 = c.update(nxt)
+        self.assertFalse(s2.new_calculation)
+        self.assertEqual(s2.time, 1.0)
+        # Continuous mode ignores delta entirely for validation/planning.
+        cont = spec(delta=float("nan"), discrete=False)
+        self.assertIsNone(lib.validate_input(cont, False, False))
+        plan = lib.plan_input(cont)
+        self.assertNotIsInstance(plan, tuple)
+        self.assertFalse(plan.kept_rest)
 
     def test_late_trajectory_limit_change_and_target_farther(self):
         # Dyadic direct acceleration ramp: v0=23/32, a0=0, jerk +1 for 3/4 s

@@ -1,15 +1,23 @@
-"""Exact reference for spec/library-and-online-loop.md (one axis).
+"""Reference for spec/library-and-online-loop.md (one axis).
 
 Contains:
-  * raw input records and the ordered validate_input rules and reasons;
-  * exact trajectories (phases, duration, held exact target), sampling with
-    overflow errors, position extrema and first-time-at-position queries;
-  * effective limits and the stored exact state used by replanning;
-  * the Controller state machine (recalculation, cycle count, exact k*delta
-    sampling, kept rests, unchanged controller on error).
+  * raw input records and the ordered validate_input rules/reasons;
+  * trajectories (phases, held exact target), sampling including sample(0) at
+    T=0 and t>0 target continuation, extrema, first-time-at-position;
+  * per-side effective limits, stored exact state, and the online Controller
+    state machine: recalculation comparison, exact k*delta sampling, kept
+    rest compared against a fresh plan without t_min (including mid-recovery
+    choice), unchanged controller on error.
 
-Inputs are binary64 values; every real-number decision uses their exact
-rational values (Fraction(float)).
+EXACT vs NUMERIC: validation, phase replay, stored state, controller flags,
+time/discrete counts, exact k*delta products and rest branch comparisons
+over exact rationals are exact.  Jerk-limited envelope contacts and the
+recovery optimum are numerical (see limits_reference.py); proof-target
+constants (sampling beta, endpoint E, first-time epsilon/eta, general
+position-jerk duration constants, recovery epsilon_r/eta_r) are not fixed by
+the specs; this reference uses explicit numeric tolerances only for those
+comparisons and raises Unjudged when a reference solver fails or a case is
+unsupported.
 """
 
 from __future__ import annotations
@@ -121,11 +129,11 @@ class InputSpec:
     def expected_matches(self, other: "InputSpec") -> bool:
         """Whether all non-ignored fields compare bitwise-equal (NaN != NaN)."""
         ignored = self.ignored_fields()
-        for name in ("control", *FIELD_ORDER):
+        for name in ("control", "discrete", *FIELD_ORDER):
             if name in ignored:
                 continue
             a, b = self.raw_value(name), other.raw_value(name)
-            if name == "control":
+            if name in ("control", "discrete"):
                 if a != b:
                     return False
             else:
@@ -221,25 +229,30 @@ def _state_limits(spec: InputSpec, target: bool) -> Optional[str]:
     v = spec.vf if target else spec.v0
     v_name = "vf" if target else "v0"
     a_name = "af" if target else "a0"
-    # Declared field order: v (v0/vf) before a (a0/af).
+    # Direct bounds first, in declared field order (v0/vf before a0/af).
     if position:
         v_min = lr.q(spec.resolved_v_min())
         v_max = lr.q(spec.v_max)
         vq = lr.q(v)
         if not (v_min <= vq <= v_max):
             return v_name
-        if finite_jerk:
-            aq = lr.q(a)
-            jq = lr.q(spec.j_max)
-            if target:
-                w = vq - aq * abs(aq) / (2 * jq)
-            else:
-                w = vq + aq * abs(aq) / (2 * jq)
-            if not (v_min <= w <= v_max):
-                return v_name
     if finite_jerk:
         aq = lr.q(a)
         if not (a_min <= aq <= a_max):
+            return a_name
+    # The settled-speed bound is tested after the direct bounds of the rule
+    # and names the acceleration field (a0 in rule 2, af in rule 3).
+    if position and finite_jerk:
+        vq = lr.q(v)
+        aq = lr.q(a)
+        jq = lr.q(spec.j_max)
+        v_min = lr.q(spec.resolved_v_min())
+        v_max = lr.q(spec.v_max)
+        if target:
+            w = vq - aq * abs(aq) / (2 * jq)
+        else:
+            w = vq + aq * abs(aq) / (2 * jq)
+        if not (v_min <= w <= v_max):
             return a_name
     return None
 
@@ -313,6 +326,14 @@ class Trajectory:
     kept_rest: bool = False
     old_duration: Optional[Q] = None
     independent_min_duration: Optional[Decimal] = None
+    # Selected/nominal total duration (for Discrete, k*delta; for a kept rest,
+    # T_old-k*delta or (K-k)*delta).  The motion duration itself is always
+    # sum(phases), as in the spec; planned_duration is only the reported or
+    # rest-comparison nominal value.
+    planned_duration: Optional[Q] = None
+    # Effective bounds of the calculation that created this trajectory:
+    # (v_min, v_max, a_min, a_max); v entries are None for velocity control.
+    effective_bounds: Optional[tuple] = None
 
     def __post_init__(self):
         # Ensure exact types.
@@ -714,11 +735,13 @@ class EffectiveState:
 
 
 def effective_limits(problem: lr.Problem, x: tuple[Q, Q, Q]) -> EffectiveState:
-    """Apply the effective-limit rules to planning state x.
+    """Apply the per-side effective-limit rules to planning state x.
 
-    The rules raise a limit only when the state is within the relative tau
-    tolerance of that bound.  Directional limits are handled on their own
-    side (the library text states the symmetric absolute-value form).
+    Each bound is treated separately with tolerance tau relative to that
+    bound.  x.v and the settled speed w raise a bound only when within tau of
+    it; w outside tolerance is neither an error nor a raise.  An
+    out-of-tolerance current state recovers under the given limits, so no
+    bound is raised in that case.
     """
     p0, v0, a0 = x
     control = problem.control
@@ -772,6 +795,10 @@ def effective_limits(problem: lr.Problem, x: tuple[Q, Q, Q]) -> EffectiveState:
         if w is not None and w < v_min:
             if w >= v_min * (1 + TAU):
                 v_eff_min = min(v_eff_min, w)
+    if out_of_limits:
+        # Recovery starts from an out-of-tolerance state under the given limits.
+        a_eff_max, a_eff_min = a_max, a_min
+        v_eff_max, v_eff_min = problem.v_max, problem.v_min
     p_eff_problem = replace(
         problem,
         p0=p0,
@@ -838,6 +865,10 @@ class Controller:
 
     # -- helpers ---------------------------------------------------------
 
+    def _normalize_input(self, input_spec: InputSpec) -> InputSpec:
+        """Loop input: input delta is ignored; constructed delta is used."""
+        return replace(input_spec, delta=self.delta_float)
+
     def expected_input(self) -> Optional[InputSpec]:
         """Last calculation input with current state replaced by last sample."""
         if self.last_calculation_input is None or self.last_returned_state is None:
@@ -860,114 +891,195 @@ class Controller:
         assert self.trajectory is not None and self.last_sample_exact_time is not None
         return self.trajectory.exact_state_at(self.last_sample_exact_time, for_sampling=True)
 
-    def _restriction(self, trajectory: Trajectory) -> Trajectory:
-        """Rest of an old trajectory from the last returned exact time k*delta."""
-        assert self.last_sample_exact_time is not None
-        t0 = self.last_sample_exact_time
-        T_old = trajectory.duration
-        x = trajectory.exact_state_at(t0, for_sampling=True)
-        if t0 >= T_old:
-            new_phases = []
-            new_T = Q(0)
-        else:
-            # Cut the phases at t0.
-            remaining = t0
-            new_phases = []
-            for d, u in trajectory.phases:
-                if remaining >= d:
-                    remaining -= d
-                    continue
-                phase_d = d - remaining
-                remaining = Q(0)
-                if phase_d > 0:
-                    new_phases.append((phase_d, u))
-            new_T = sum((d for d, _ in new_phases), Q(0))
-        total_old = trajectory.duration
-        discrete = trajectory.discrete_k is not None and self.trajectory.discrete_k is not None
-        if trajectory.discrete_k is not None:
-            old_count = int(trajectory.discrete_k)
-            cycle_at = int(self.cycle) if self.last_sample_exact_time is not None else 0
+    @staticmethod
+    def _active_target(spec: InputSpec):
+        if spec.control == "position":
+            return (spec.pf, spec.vf, spec.af)
+        return (spec.vf, spec.af)
+
+    @staticmethod
+    def _given_limits_not_stricter(old_spec: InputSpec, new_spec: InputSpec) -> bool:
+        old_p = old_spec.to_problem()
+        new_p = new_spec.to_problem()
+        if new_p.a_max < old_p.a_max or new_p.a_min > old_p.a_min:
+            return False
+        if old_p.position and new_p.position:
+            if new_p.v_max < old_p.v_max or new_p.v_min > old_p.v_min:
+                return False
+        # ignored velocity bounds in velocity control are skipped
+        return True
+
+    def _cut_phases(self, trajectory: Trajectory, t0: Q):
+        if t0 >= trajectory.duration:
+            return []
+        remaining = t0
+        new_phases = []
+        for d, u in trajectory.phases:
+            if remaining >= d:
+                remaining -= d
+                continue
+            phase_d = d - remaining
+            remaining = Q(0)
+            if phase_d > 0:
+                new_phases.append((phase_d, u))
+        return new_phases
+
+    def _rest_trajectory(self, old: Trajectory, eff: EffectiveState,
+                         t0: Q) -> Trajectory:
+        """Tail of the stored trajectory from old k*delta, with rest reports."""
+        x = old.exact_state_at(t0, for_sampling=True)
+        new_phases = self._cut_phases(old, t0)
+        if old.discrete_k is not None:
+            old_count = int(old.discrete_k)
+            cycle_at = int(self.cycle)
             rest_count = max(0, old_count - cycle_at)
-            new_T = lr.q(rest_count) * self.delta
+            T_rest = lr.q(rest_count) * self.delta
+            rest_k = rest_count
+        else:
+            T_rest = old.duration - t0
+            rest_k = None
+        T_r_rest = old.recovery_time - t0
+        if T_r_rest < 0:
+            T_r_rest = Q(0)
         rest = Trajectory(
-            control=trajectory.control,
-            j_max=trajectory.j_max,
+            control=old.control,
+            j_max=old.j_max,
             initial=x,
             phases=new_phases,
-            target_v=trajectory.target_v,
-            target_af=trajectory.target_af,
-            target_p=trajectory.target_p,
-            p_end=trajectory.p_end if t0 == 0 else None,
-            discrete_k=(max(0, int(trajectory.discrete_k) - int(self.cycle))
-                        if trajectory.discrete_k is not None else None),
-            recovery_time=trajectory.recovery_time,
+            target_v=old.target_v,
+            target_af=old.target_af,
+            target_p=old.target_p,
+            p_end=old.p_end,
+            discrete_k=rest_k,
+            recovery_time=T_r_rest,
             kept_rest=True,
-            old_duration=trajectory.duration,
+            old_duration=old.duration,
+            planned_duration=T_rest,
+            effective_bounds=old.effective_bounds,
         )
-        # For a rest, the motion is the old motion shifted by t0; if discrete,
-        # force the exact phase length to the count*delta only if phases are
-        # the old phases (the guarantee allows endpoint rounding tolerance).
-        if rest.discrete_k is not None:
-            rest.duration_override = lr.q(rest.discrete_k) * self.delta
+        # independent_min_durations for a kept rest: min(T*, rest time).
+        t_star = lr.t_star_dec(eff.problem)
+        rest_time = lr.dec(T_rest)
+        rest.independent_min_duration = (rest_time if t_star is None
+                                         else min(t_star, rest_time))
         return rest
 
-    def _rest_applies(self, old: Trajectory, new_problem: lr.Problem,
-                      new_input: InputSpec) -> bool:
-        """Whether the rest of the old trajectory may be returned."""
-        if self.last_sample_exact_time is None:
+    def _rest_eligible(self, old: Trajectory, old_spec: InputSpec,
+                       new_spec: InputSpec, stored: bool,
+                       t_min_not_raised: bool) -> bool:
+        if not stored or self.last_sample_exact_time is None or old_spec is None:
             return False
         t0 = self.last_sample_exact_time
         if t0 > old.duration:
             return False
-        if old.control != new_problem.control:
+        if old.control != new_spec.control:
             return False
-        # target unchanged exactly
-        if old.target_v != new_problem.vf or old.target_af != new_problem.af:
-            return False
-        if old.position and old.target_p != new_problem.pf:
-            return False
-        # j_max both finite or both infinite
-        if (old.j_max is None) != (new_problem.j_max is None):
-            return False
-        if old.j_max is not None and new_problem.j_max is not None:
-            if new_problem.j_max < old.j_max:
-                return False
-        # Compare against old problem limits stored on the last input.
-        old_spec = self.last_calculation_input
-        if old_spec is None:
+        if self._active_target(old_spec) != self._active_target(new_spec):
             return False
         old_prob = old_spec.to_problem()
-        if new_problem.a_max < old_prob.a_max or new_problem.a_min > old_prob.a_min:
+        new_prob = new_spec.to_problem()
+        if (old_prob.finite_jerk != new_prob.finite_jerk):
             return False
-        if new_problem.position:
-            if new_problem.v_max < old_prob.v_max or new_problem.v_min > old_prob.v_min:
+        if old_prob.finite_jerk and new_prob.j_max is not None:
+            if new_prob.j_max < old_prob.j_max:
                 return False
-        # Timing settings have not become stricter.
-        if new_problem.t_min > old_prob.t_min:
+        if not self._given_limits_not_stricter(old_spec, new_spec):
             return False
-        if new_problem.discrete != old_prob.discrete:
+        # Timing settings must not become stricter.
+        if not t_min_not_raised:
             return False
-        if new_problem.discrete:
-            if new_problem.delta != old_prob.delta:
-                return False
+        if old_prob.discrete != new_prob.discrete:
+            return False
+        if new_prob.discrete and old_prob.delta != new_prob.delta:
+            return False
         return True
+
+    def _plan_from_state(self, eff: EffectiveState, input_spec: InputSpec,
+                         stored: bool, without_t_min: bool):
+        problem = eff.problem
+        if without_t_min:
+            problem = replace(problem, t_min=Q(0))
+        return self.planner(problem, state=eff.state,
+                            out_of_limits=eff.current_out_of_limits,
+                            input_spec=input_spec, stored=stored)
+
+    def _duration_constants(self, problem: lr.Problem):
+        """Fixed row duration constants from the library spec, or None.
+
+        Position with finite j_max has constants to be fixed by the general
+        solver's proof (None -> decisions needing a tolerance are Unjudged).
+        """
+        if problem.control == "velocity" and not problem.finite_jerk:
+            return (Q(1, 2**51), ETA)
+        if problem.control == "velocity" and problem.finite_jerk:
+            return (Q(1, 2**52), 3 * ETA)
+        if problem.control == "position" and not problem.finite_jerk:
+            return (Q(1, 2**52), 3 * ETA)
+        return None
+
+    def _choose_rest(self, rest: Trajectory, fresh, eff: EffectiveState):
+        """Apply the library rest rule; returns the chosen trajectory.
+
+        fresh may be None or ('error', code) when no fresh plan exists.
+        Recovery durations come from the numeric recovery reference; their
+        comparison is numeric (explicit tolerance below) when positive, and
+        Unjudged near a numeric tie.  Totals are compared with the row's
+        fixed duration constants; general finite-jerk position tie has no
+        fixed constants and raises Unjudged when its total exceeds fresh.
+        """
+        if fresh is None or (isinstance(fresh, tuple) and fresh and fresh[0] == "error"):
+            return rest
+        T_r_rest = rest.recovery_time
+        T_r_fresh = fresh.recovery_time
+        # Numeric recovery comparison tolerance (explicitly numeric, not exact).
+        if T_r_rest == T_r_fresh:
+            relation = 0
+        elif T_r_rest > 0 and T_r_fresh > 0:
+            diff = abs(lr.dec(T_r_rest) - lr.dec(T_r_fresh))
+            tol = lr.dec(lr.RECOVERY_NUMERIC_REL_TOL) * max(lr.dec(T_r_rest),
+                                                            lr.dec(T_r_fresh), Decimal(1))
+            if diff <= tol:
+                raise lr.Unjudged("recovery durations are numerically tied; "
+                                  "rest choice cannot be judged exactly")
+            relation = -1 if T_r_rest < T_r_fresh else 1
+        else:
+            relation = -1 if T_r_rest < T_r_fresh else 1
+        if relation < 0:
+            return rest
+        if relation > 0:
+            return fresh
+        # Equal time back within limits: compare total durations.
+        T_rest = rest.planned_duration if rest.planned_duration is not None else rest.duration
+        T_fresh = fresh.planned_duration if fresh.planned_duration is not None else fresh.duration
+        constants = self._duration_constants(eff.problem)
+        if T_rest <= T_fresh:
+            return rest
+        if constants is None:
+            raise lr.Unjudged("duration tolerance for general jerk-limited "
+                              "position is an unfixed proof target; rest tie unjudged")
+        eps, eta = constants
+        if T_rest <= (1 + eps) * T_fresh + eta:
+            return rest
+        return fresh
 
     def update(self, input_spec: InputSpec) -> StepResult:
         snapshot = (self.trajectory, self.cycle, self.last_calculation_input,
                     self.last_returned_state, self.last_sample_exact_time)
-        # Step 1: recalculate when no trajectory or non-ignored fields differ.
+        # In the loop any input delta is ignored; the constructed delta is used.
+        normalized = self._normalize_input(input_spec)
         expected = self.expected_input()
         recalc = self.trajectory is None or expected is None or \
-            not input_spec.expected_matches(expected)
+            not normalized.expected_matches(expected)
         new_calc = recalc
-        eff = None
         if recalc:
-            reason = validate_input(input_spec, False, False)
+            reason = validate_input(normalized, False, False)
             if reason is not None:
                 return StepResult(lr.CODE_INVALID, False, self._rounded_time(), None, False)
-            problem = input_spec.to_problem()
-            # Current matches the last returned sample exactly -> stored state.
-            if self.trajectory is not None and self._same_state_as_last_sample(input_spec):
+            problem = normalized.to_problem()
+            old_spec = self.last_calculation_input
+            # Stored state requires exact match to the last returned sample and
+            # a previous successful update (last_sample_exact_time is old k*delta).
+            if self.trajectory is not None and self._same_state_as_last_sample(normalized):
                 x = self._exact_stored_state_at_last_cycle()
                 stored = True
             else:
@@ -975,37 +1087,68 @@ class Controller:
                      problem.a0 if problem.a0 is not None else Q(0))
                 stored = False
             eff = effective_limits(problem, x)
-            target_reason = _validate_target_for_calculation(input_spec, problem)
+            target_reason = _validate_target_for_calculation(normalized, problem)
             if target_reason is not None:
                 return StepResult(lr.CODE_INVALID, False, self._rounded_time(), None, False)
-            rest = None
-            if stored and self.trajectory is not None and self._rest_applies(
-                    self.trajectory, eff.problem, input_spec):
-                rest = self._restriction(self.trajectory)
-                # independent_min_durations for a kept rest: min(T*, rest time)
-                t_star = lr.t_star_dec(eff.problem)
-                if rest.discrete_k is not None:
-                    rest_time = lr.q(rest.discrete_k) * self.delta
-                else:
-                    rest_time = self.trajectory.duration - self.last_sample_exact_time
-                if t_star is None:
-                    ind = lr.dec(rest_time)
-                else:
-                    ind = min(t_star, lr.dec(rest_time))
-                rest.independent_min_duration = ind
-            plan_result = None
-            if rest is not None:
-                plan_result = rest
+
+            control_target_same = (old_spec is not None and
+                                   old_spec.control == normalized.control and
+                                   self._active_target(old_spec) == self._active_target(normalized))
+            if old_spec is not None:
+                old_tmin = lr.q(old_spec.t_min)
+                new_tmin = lr.q(normalized.t_min)
+                t_min_not_raised = new_tmin <= old_tmin
             else:
-                plan_result = self._plan_eff(eff, input_spec, stored)
+                t_min_not_raised = True
+            # For an unchanged target from the stored state with t_min not
+            # raised, t_min is not applied again (kept rest or fresh plan).
+            ignore_t_min = stored and control_target_same and t_min_not_raised
+
+            rest_possible = (stored and self.trajectory is not None and
+                             self._rest_eligible(self.trajectory, old_spec,
+                                                 normalized, stored,
+                                                 t_min_not_raised))
+            plan_result = None
+            if rest_possible:
+                assert old_spec is not None
+                rest = self._rest_trajectory(self.trajectory, eff,
+                                             self.last_sample_exact_time)
+                # independent_min_durations for a kept rest: min(T_i*, rest
+                # time), with T_i* computed without synchronization, t_min or
+                # discretization (including a recovery if one is needed).
+                rest_time = rest.planned_duration if rest.planned_duration is not None else rest.duration
+                eff_cont = replace(
+                    eff,
+                    problem=replace(eff.problem, t_min=Q(0), discrete=False,
+                                    delta=None),
+                )
+                ind_plan = self._plan_from_state(eff_cont, normalized, stored,
+                                                 without_t_min=True)
+                if isinstance(ind_plan, tuple) and ind_plan and ind_plan[0] == "error":
+                    rest.independent_min_duration = lr.dec(rest_time)
+                elif ind_plan is None:
+                    rest.independent_min_duration = lr.dec(rest_time)
+                else:
+                    ind_dur = (ind_plan.planned_duration
+                               if ind_plan.planned_duration is not None
+                               else ind_plan.duration)
+                    rest.independent_min_duration = min(lr.dec(ind_dur),
+                                                        lr.dec(rest_time))
+                # P_fresh is always made without t_min.
+                fresh = self._plan_from_state(eff, normalized, stored,
+                                              without_t_min=True)
+                plan_result = self._choose_rest(rest, fresh, eff)
+            else:
+                plan_result = self._plan_from_state(eff, normalized, stored,
+                                                    without_t_min=ignore_t_min)
             if isinstance(plan_result, tuple) and plan_result and plan_result[0] == "error":
                 return StepResult(plan_result[1], False, self._rounded_time(), None, False)
             if plan_result is None:
-                return StepResult(lr.CODE_INVALID, False, self._rounded_time(), None, False)
+                raise lr.Unjudged("planner returned no result and no error")
             # Commit the calculation.
             self.trajectory = plan_result
             self.cycle = 0
-            self.last_calculation_input = input_spec
+            self.last_calculation_input = normalized
             self.last_returned_state = None
             self.last_sample_exact_time = None
         # Step 2: k := k+1 and sample at exact k*delta.
@@ -1025,10 +1168,7 @@ class Controller:
         if traj.discrete_k is not None:
             finished = self.cycle >= int(traj.discrete_k)
         else:
-            T_eff = getattr(traj, "duration_override", None)
-            if T_eff is None:
-                T_eff = traj.duration
-            finished = t_exact >= T_eff
+            finished = t_exact >= traj.duration
         code = lr.CODE_FINISHED if finished else lr.CODE_WORKING
         return StepResult(
             code=code,
@@ -1047,12 +1187,7 @@ class Controller:
         val = traj.independent_min_duration
         if val is not None:
             return [float(val)]
-        return [float(traj.duration)]
-
-    def _plan_eff(self, eff: EffectiveState, input_spec: InputSpec, stored: bool):
-        return self.planner(eff.problem, state=eff.state,
-                            out_of_limits=eff.current_out_of_limits,
-                            input_spec=input_spec, stored=stored)
+        raise lr.Unjudged("no independent_min_durations reference value for trajectory")
 
 
 def _validate_target_for_calculation(input_spec: InputSpec, problem: lr.Problem) -> Optional[str]:
@@ -1098,6 +1233,8 @@ def build_phases(problem: lr.Problem, duration: Decimal):
 
 def _target_valid(problem: lr.Problem, target_problem: Optional[lr.Problem] = None) -> bool:
     tp = target_problem or problem
+    if not tp.finite_jerk and tp.af != 0:
+        return False
     if tp.finite_jerk and not (tp.a_min <= tp.af <= tp.a_max):
         return False
     if tp.position and not (tp.v_min <= tp.vf <= tp.v_max):
@@ -1134,13 +1271,15 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
     target_v = problem.vf
     target_af = problem.af if problem.finite_jerk else Q(0)
 
-    # Recovery needed when no within-(effective)-limits motion exists at all.
+    eff_bounds = (problem.v_min, problem.v_max, problem.a_min, problem.a_max)
+
+    # Exact within-limit existence decision.  A numerical failure or ambiguous
+    # algebraic contact must surface as Unjudged, never as an expected error.
     recovery = out_of_limits or not lr.motion_exists_within_limits(problem)
     if recovery:
-        try:
-            T_r, p_r, v_r, a_r, rec_phases_dec = lr._recovery_search_dec(problem)
-        except Exception:
-            return ("error", lr.CODE_INVALID)
+        # The recovery reference is numeric (CasADi shooting + Decimal polish);
+        # failures propagate as Unjudged.
+        T_r, p_r, v_r, a_r, rec_phases_dec = lr._recovery_search_dec(problem)
         # Main problem from the fastest recovery end state.
         main_problem_raw = replace(
             problem,
@@ -1164,14 +1303,15 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
             main_duration = Decimal(0)
         try:
             main_phases = build_phases(main_problem, main_duration)
-        except Exception:
-            return ("error", lr.CODE_INVALID)
+        except Exception as exc:
+            raise lr.Unjudged(f"reference phase construction failed after recovery: {exc}") from exc
         phases = [(lr.q(d), lr.q(u)) for d, u in rec_phases_dec] + main_phases
-        # exact main end position computed by Trajectory
         T_star_main = lr.t_star_dec(main_problem)
         ind = None
         if T_star_main is not None:
             ind = T_r + T_star_main
+        planned = (lr.q(k) * main_problem.delta if k is not None and main_problem.delta is not None
+                   else lr.q(total_dur))
         traj = Trajectory(
             control=problem.control,
             j_max=problem.j_max,
@@ -1183,6 +1323,8 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
             discrete_k=k,
             recovery_time=lr.q(T_r),
             independent_min_duration=ind,
+            planned_duration=planned,
+            effective_bounds=eff_bounds,
         )
         return traj
 
@@ -1196,9 +1338,11 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
         return ("error", lr.CODE_DURATION)
     try:
         phases = build_phases(problem, total_dur)
-    except Exception:
-        return ("error", lr.CODE_INVALID)
+    except Exception as exc:
+        raise lr.Unjudged(f"reference phase construction failed: {exc}") from exc
     tstar = lr.t_star_dec(problem)
+    planned = (lr.q(k) * problem.delta if k is not None and problem.delta is not None
+               else lr.q(total_dur))
     traj = Trajectory(
         control=problem.control,
         j_max=problem.j_max,
@@ -1210,6 +1354,8 @@ def reference_plan(problem: lr.Problem, state=None, out_of_limits: bool = False,
         discrete_k=k,
         recovery_time=Q(0),
         independent_min_duration=tstar,
+        planned_duration=planned,
+        effective_bounds=eff_bounds,
     )
     return traj
 

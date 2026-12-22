@@ -10,10 +10,27 @@ Public Python API:
   check_first_time(trajectory, position, time_after, output)
 
 Each check raises CheckError with a concrete reason when the candidate answer
-is wrong and returns normally when it satisfies the reference.  All numeric
-decisions use exact Fractions except the algebraic envelope contacts and the
-recovery optimal control value, whose tolerances are stated below and are far
-below any binary64 comparison that distinguishes one answer from another.
+is definitely wrong, Unjudged when the reference cannot decide or does not
+support the case (including its own numerical failure), and returns normally
+when the candidate satisfies the checked reference.
+
+EXACT vs NUMERIC
+  Exact (Fractions over the exact binary64 inputs): validation reasons and
+  order, phase replay, limits/target comparisons with the explicit allowance
+  below, sampling errors/invalid times and the binary64 overflow threshold,
+  t=0 binary64-state exactness, rational feasibility (velocity control and
+  acceleration-limited position control), discrete counts where exact.
+
+  Numeric (explicitly not spec-exact claims): algebraic envelope contacts of
+  jerk-limited position control use Decimal root isolation and raise Unjudged
+  near an unresolved boundary; the fastest recovery optimum uses CasADi
+  multiple shooting plus Decimal active-set polishing with the stated numeric
+  tolerances; sampling beta, endpoint E, first-time epsilon/eta, general
+  position-jerk duration constants and solver relative limit allowances are
+  proof targets not fixed numerically by the specs, so the constants below
+  are explicit numeric checker tolerances, not spec promises.  Any reference
+  solver failure propagates as Unjudged and is never reported as an expected
+  error result.
 """
 
 from __future__ import annotations
@@ -30,13 +47,16 @@ import limits_reference as lr
 
 U = Q(1, 2**53)
 ETA = Q(1, 2**1074)
+# Numeric proof-target stand-ins (see EXACT vs NUMERIC above), not exact specs.
 DURATION_EPS = Q(1, 2**50)
 DURATION_ETA = 16 * ETA
-LIMIT_ALLOWANCE = Q(1, 2**47)       # ~7e-15 relative (above the 4u/8u solver allowances)
-RECOVERY_EPS = Q(1, 10**8)         # relative tolerance of the numeric recovery optimum
+LIMIT_ALLOWANCE = Q(1, 2**47)       # ~7e-15 relative solver allowance target
+RECOVERY_EPS = lr.RECOVERY_NUMERIC_REL_TOL   # numeric CasADi recovery reference
 RECOVERY_ETA = Q(1, 10**12)
 FIRST_TIME_EPS = Q(1, 2**50)
 FIRST_TIME_ETA = 16 * ETA
+
+Unjudged = lr.Unjudged
 
 
 class CheckError(ValueError):
@@ -297,11 +317,35 @@ def _expected_plan(problem: lr.Problem):
                               target_problem=problem)
 
 
-def _duration_close(actual: Q, expected: Decimal | Q, extra=Q(0)) -> bool:
+def row_duration_constants(problem: lr.Problem):
+    """Fixed duration constants from the library spec, or None if unfixed.
+
+    velocity j=inf: eps=2^-51, eta=2^-1074
+    velocity finite: eps=2^-52, eta=3*2^-1074
+    position j=inf: eps=2^-52, eta=3*2^-1074
+    position finite: constants to be fixed by the general solver proof.
+    """
+    if problem.control == "velocity" and not problem.finite_jerk:
+        return (Q(1, 2**51), ETA)
+    if problem.control == "velocity" and problem.finite_jerk:
+        return (Q(1, 2**52), 3 * ETA)
+    if problem.control == "position" and not problem.finite_jerk:
+        return (Q(1, 2**52), 3 * ETA)
+    return None
+
+
+def _duration_close(actual: Q, expected: Decimal | Q, problem: lr.Problem,
+                    extra=Q(0), numeric_general: bool = True) -> bool:
     exp = lr.q(expected) if not isinstance(expected, Decimal) else Q(expected)
-    tol = DURATION_EPS * max(abs(actual), abs(exp), Q(1, 10**300)) + DURATION_ETA + extra
-    # Spec bound is relative to T*; for tiny T use both relative and eta.
-    tol = DURATION_EPS * abs(exp) + DURATION_ETA + extra
+    constants = row_duration_constants(problem)
+    if constants is None:
+        if not numeric_general:
+            raise Unjudged("duration constants for general jerk-limited position "
+                           "are unfixed proof targets")
+        eps, eta = DURATION_EPS, DURATION_ETA   # numeric checker stand-in
+    else:
+        eps, eta = constants
+    tol = eps * abs(exp) + eta + extra
     return abs(actual - exp) <= tol
 
 
@@ -329,20 +373,37 @@ def _check_recovery_interval(traj, problem, t_r: Q):
     require(0 <= t_r <= traj.duration, "T_r outside trajectory")
     j = problem.j_max
     if problem.control == "position" and not problem.finite_jerk:
-        # Velocity recovery: constant acceleration limit toward [vmin,vmax].
+        # Velocity recovery: decelerate at the acceleration limit toward the
+        # velocity range; during recovery velocity may exceed the limit in the
+        # old direction but must not go further out or reverse past the target.
         vmin, vmax = problem.v_min, problem.v_max
         require(problem.v0 > vmax or problem.v0 < vmin, "no recovery needed for j=infinity")
-        Vlo = min(vmin, problem.v0)
-        Vhi = max(vmax, problem.v0)
-        p0, v0, _ = _motion_at_raw(traj, Q(0))
-        _limit_check_phases(traj, problem, Q(0), t_r)
-        # Condition 3 for j=infinity is the velocity range including the target.
-        # End within limits:
+        # Acceleration phases obey [a_min, a_max] and the fastest recovery
+        # uses the limit acceleration throughout [0, t_r].
+        expected_a = problem.a_min if problem.v0 > vmax else problem.a_max
+        cum = Q(0)
+        for d, u in traj.phases:
+            seg_lo = max(Q(0), cum)
+            seg_hi = min(cum + d, t_r)
+            if seg_lo < seg_hi:
+                require(_within_lower(u, problem.a_min, LIMIT_ALLOWANCE),
+                        "j=infinity recovery acceleration below a_min")
+                require(_within_upper(u, problem.a_max, LIMIT_ALLOWANCE),
+                        "j=infinity recovery acceleration above a_max")
+                require(abs(u - expected_a) <= LIMIT_ALLOWANCE * max(Q(1), abs(expected_a)) + ETA,
+                        "j=infinity recovery does not use the limit acceleration")
+            cum += d
         _, v_end, _ = _motion_at_raw(traj, t_r)
-        require((problem.v0 > vmax and v_end <= vmax * (1 + LIMIT_ALLOWANCE) + ETA) or
-                (problem.v0 < vmin and v_end >= vmin * (1 + LIMIT_ALLOWANCE) - ETA),
-                "j=infinity recovery does not end inside velocity limits")
-        # fastest: constant deceleration/acceleration at the limit.
+        if problem.v0 > vmax:
+            require(v_end <= vmax * (1 + LIMIT_ALLOWANCE) + ETA,
+                    "j=infinity recovery does not end inside velocity limits")
+            require(v_end >= vmax - LIMIT_ALLOWANCE * max(Q(1), abs(vmax)) - ETA,
+                    "j=infinity recovery overshoots past the velocity limit")
+        else:
+            require(v_end >= vmin * (1 + LIMIT_ALLOWANCE) - ETA,
+                    "j=infinity recovery does not end inside velocity limits")
+            require(v_end <= vmin + LIMIT_ALLOWANCE * max(Q(1), abs(vmin)) + ETA,
+                    "j=infinity recovery overshoots past the velocity limit")
         if problem.v0 > vmax:
             expected = lr.dec((problem.v0 - vmax) / (-problem.a_min))
         else:
@@ -356,6 +417,13 @@ def _check_recovery_interval(traj, problem, t_r: Q):
         return
 
     # Finite jerk.
+    # Condition 1: jerk bound on every phase overlapping [0, t_r].
+    cum = Q(0)
+    for d, u in traj.phases:
+        if cum < t_r and d > 0:
+            require(abs(u) <= j * (1 + LIMIT_ALLOWANCE) + ETA,
+                    f"recovery jerk {u} over limit {j}")
+        cum += d
     # Jerk and condition 2/3 across [0,t_r].
     p0, v0, a0 = problem.p0, problem.v0, problem.a0
     # Acceleration envelope condition 2.
@@ -493,7 +561,19 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
                     "expected ErrorTrajectoryDuration")
             return
         require(kind == "ok", "main motion has no feasible duration")
-        require(_duration_close(T_out, total_expected),
+        # The candidate's fastest-recovery end state must match the numeric
+        # reference endpoint; otherwise the min over fastest end states cannot
+        # be judged with this reference.
+        aim_scale = Q(1) + max(abs(main_initial[0]), abs(main_initial[1]),
+                               abs(main_initial[2]))
+        endpoint_tol = Q(1, 10**6) * aim_scale
+        if (abs(main_initial[0] - lr.q(p_r)) > endpoint_tol or
+                abs(main_initial[1] - lr.q(v_r)) > endpoint_tol or
+                (eff.problem.finite_jerk and
+                 abs(main_initial[2] - lr.q(a_r)) > endpoint_tol)):
+            raise Unjudged("candidate fastest-recovery end state differs from the "
+                           "numeric reference endpoint; minimizing-end-state choice unjudged")
+        require(_duration_close(T_out, total_expected, main_problem),
                 f"total duration {float(T_out)} is not the least permitted {float(total_expected)}")
         if eff.problem.discrete:
             require(output.k is not None and int(output.k) == k_expected,
@@ -510,19 +590,22 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
                     "expected ErrorTrajectoryDuration")
             return
         require(kind == "ok", "reference planning failed unexpectedly")
-        require(_duration_close(T_out, total_expected),
+        require(_duration_close(T_out, total_expected, eff.problem),
                 f"duration {float(T_out)} is not the least permitted {float(total_expected)}")
         if eff.problem.discrete:
             require(output.k is not None and int(output.k) == k_expected,
                     f"discrete count {output.k} differs from exact {k_expected}")
             grid = lr.q(k_expected) * eff.problem.delta
-            require(abs(T_out - grid) <= DURATION_EPS * grid + DURATION_ETA,
+            constants = row_duration_constants(eff.problem)
+            eps, eta = constants if constants is not None else (DURATION_EPS, DURATION_ETA)
+            require(abs(T_out - grid) <= eps * grid + eta,
                     "phase sum differs from k*delta beyond the duration bound")
         check_limits_and_target(traj, problem)
     if output.duration is not None:
         require(isinstance(output.duration, (int, float)) and math.isfinite(output.duration),
                 "nonfinite reported duration")
-        require(abs(lr.q(output.duration) - T_out) <= DURATION_EPS * max(T_out, Q(1, 10**300)) + DURATION_ETA,
+        require(abs(lr.q(output.duration) - T_out) <=
+                LIMIT_ALLOWANCE * max(T_out, Q(1, 10**300)) + DURATION_ETA,
                 "reported duration differs from the exact phase sum")
     if output.independent_min_duration is not None:
         ind = lr.q(output.independent_min_duration)
@@ -531,7 +614,9 @@ def check_plan(problem: lr.Problem, output: PlanOutput):
         exp = ref.independent_min_duration
         if exp is not None:
             expq = Q(exp) if isinstance(exp, Decimal) else exp
-            require(abs(ind - expq) <= DURATION_EPS * abs(expq) + DURATION_ETA +
+            constants = row_duration_constants(eff.problem)
+            eps, eta = constants if constants is not None else (DURATION_EPS, DURATION_ETA)
+            require(abs(ind - expq) <= eps * abs(expq) + eta +
                     (Q(RECOVERY_EPS) * abs(expq) if recovery_needed else 0),
                     f"independent minimum duration {float(ind)} differs from {float(expq)}")
 
@@ -545,8 +630,22 @@ def _is_error_output(output):
             (isinstance(output, tuple) and output and output[0] == "error"))
 
 
+def _binary64_exact(qv: Q) -> bool:
+    """True when the exact rational is exactly a finite binary64 value."""
+    try:
+        f = float(qv)
+    except (OverflowError, ValueError):
+        return False
+    return math.isfinite(f) and lr.q(f) == qv
+
+
 def check_sample(trajectory: lib.Trajectory, t, output, overflow_expected=False):
-    """Check sample(trajectory, t): output is (p,v,a) or an error marker."""
+    """Check sample(trajectory, t): output is (p,v,a) or an error marker.
+
+    t=0 is exact where the spec requires it (binary64 input state returned
+    exactly); for other components the beta comparison is numeric because the
+    spec's beta functions are proof targets not fixed constants.
+    """
     if isinstance(t, (int, float)) and not math.isfinite(t):
         require(_is_error_output(output),
                 "expected ErrorInvalidInput for nonfinite sample time")
@@ -571,8 +670,13 @@ def check_sample(trajectory: lib.Trajectory, t, output, overflow_expected=False)
                 "nonfinite sample value")
     beta = trajectory.sample_error_bounds(tq)
     for got, exact_value, bound, name in zip(output, exact, beta, ("p", "v", "a")):
-        require(abs(lr.q(got) - exact_value) <= bound,
-                f"sample {name}={got} misses exact {float(exact_value)} by more than {float(bound)}")
+        if tq == 0 and _binary64_exact(exact_value):
+            # Spec: a binary64 input state is returned exactly at t = 0.
+            require(lr.q(got) == exact_value,
+                    f"sample(0) {name}={got} must equal exact binary64 state {float(exact_value)}")
+        else:
+            require(abs(lr.q(got) - exact_value) <= bound,
+                    f"sample {name}={got} misses exact {float(exact_value)} by more than {float(bound)} (numeric beta)")
 
 
 def check_sample_error(trajectory: lib.Trajectory, t, output, error_name):

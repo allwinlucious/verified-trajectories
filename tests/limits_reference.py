@@ -1,14 +1,25 @@
-"""Exact reference for spec/limits-and-durations.md and the one-axis parts of
-spec/library-and-online-loop.md.
+"""Reference for spec/limits-and-durations.md and one-axis library spec.
 
-All binary64 inputs are read as the exact rational numbers they denote
-(Fraction(float)).  Decisions that the specs call exact (validation order,
-range ends, feasibility at a rational duration, a finite sum of phase
-durations, sample overflow) are made with Fractions.  Envelope contacts of
-the jerk-limited position problem are algebraic numbers; those are located in
-high-precision Decimal arithmetic and compared with a tolerance far below any
-binary64 step, so boundary decisions in the accepted input range are exact in
-practice.  No code from Ruckig is used.
+EXACT: binary64 inputs are read as exact rationals (Fraction(float));
+validation ranges, phase replay, finite sums of durations, sample overflow
+thresholds, rational feasibility (velocity control and acceleration-limited
+position control) and exact within-limit existence for those rows use exact
+arithmetic.
+
+NUMERIC (explicitly not exact spec constants):
+  * jerk-limited position envelope contacts are algebraic roots located by
+    Decimal root isolation; near an unresolved existence/boundary comparison
+    motion_exists_within_limits raises Unjudged instead of guessing;
+  * the fastest-recovery optimum is solved numerically by CasADi multiple
+    shooting plus Decimal active-set polishing with the explicit tolerance
+    RECOVERY_NUMERIC_REL_TOL (the spec's recovery constants are unfixed proof
+    targets);
+  * duration/endpoint/limit/sample error bounds are proof targets not fixed
+    numerically by the specs; checkers use explicitly stated numeric
+    tolerances for those, while exact geometry is replayed with Fractions.
+
+A reference solver failure or unsupported case raises Unjudged; it is never
+converted into an expected error result.  No code from Ruckig is used.
 """
 
 from __future__ import annotations
@@ -33,6 +44,11 @@ ETA = Q(1, 2**1074)
 DEC_PREC = 100
 DEC_TOL = Decimal("1e-24")
 ROOT_TOL = Decimal("1e-55")
+# The recovery reference is numeric (CasADi shooting + Decimal active-set
+# polish); the spec's recovery constants epsilon_r, eta_r are unfixed proof
+# targets.  This explicitly stated numeric tolerance is for the reference's
+# recovery optimum comparisons, not a claim about the spec's exact bound.
+RECOVERY_NUMERIC_REL_TOL = Q(1, 10**8)
 
 CODE_WORKING = 0
 CODE_FINISHED = 1
@@ -45,6 +61,15 @@ RESULT_CODES = {
     "ErrorInvalidInput": CODE_INVALID,
     "ErrorTrajectoryDuration": CODE_DURATION,
 }
+
+
+class Unjudged(RuntimeError):
+    """The reference cannot decide or does not support this case.
+
+    A checker must never convert its own failure, numeric ambiguity or an
+    unsupported case into an expected result.  Callers treat this as a
+    visible failure/unjudged outcome.
+    """
 
 
 def q(value) -> Q:
@@ -914,10 +939,19 @@ def critical_times_dec(problem: Problem):
 
 
 def motion_exists_within_limits(problem: Problem) -> bool:
-    """Whether any duration admits a motion within the (effective) limits."""
+    """Whether any duration admits a motion within the given limits.
+
+    The decision is exact for the rational cases (velocity control and
+    acceleration-limited position control).  For jerk-limited position control
+    the candidate boundaries are algebraic envelope contacts; Decimal root
+    isolation is used and an unresolved near-boundary evaluation raises
+    Unjudged instead of guessing.
+    """
     if problem.control == "velocity":
         if not problem.finite_jerk:
-            return True
+            # af must be 0 with j_max = infinity (target validity is checked
+            # separately); acceleration can jump freely and any dv is possible.
+            return problem.af == 0
         a0, af = problem.a0, problem.af
         return problem.a_min <= a0 <= problem.a_max and \
             problem.a_min <= af <= problem.a_max
@@ -931,20 +965,45 @@ def motion_exists_within_limits(problem: Problem) -> bool:
     if not (problem.v_min <= problem.v0 <= problem.v_max and
             problem.v_min <= problem.vf <= problem.v_max):
         return False
-    times = upper_contact_times(problem)
-    times = sorted(set(times) | {Decimal(0)})
-    # Check every contact plus a midpoint of each gap and a point past the last.
-    probes = list(times)
-    for a, b in zip(times, times[1:]):
-        probes.append((a + b) / 2)
-    if times:
-        tail = times[-1] * 2 + Decimal(1)
-        probes.extend([tail, tail * 2 + 1])
-    else:
-        probes.append(Decimal(1))
-    for t in probes:
-        if t >= 0 and _feasible_dec(problem, t, slack=True):
+    D = problem.pf - problem.p0
+    if D == 0 and problem.v0 == problem.vf and a0 == af:
+        return True
+    # At the minimum velocity-profile duration T_min = |af-a0|/j the feasible
+    # set can be a single point; include it and all envelope contacts (T=0 is
+    # included above only when the states coincide).
+    t_min = abs(af - a0) / problem.j_max
+    candidates = [dec(t_min)] + list(upper_contact_times(problem))
+    # Remove duplicates, keeping order.
+    uniq = []
+    for t in sorted(candidates):
+        if t < 0:
+            continue
+        if not uniq or abs(t - uniq[-1]) > DEC_TOL * (Decimal(1) + abs(t)):
+            uniq.append(t)
+    for t in uniq:
+        try:
+            bounds = position_jerk_bounds_dec(problem, t)
+        except Exception as exc:  # numerical failure is not a negative answer
+            raise Unjudged(f"within-limit existence evaluation failed at {t}: {exc}") from exc
+        if bounds is None:
+            continue
+        L, U = bounds
+        Dd = dec(D)
+        scale = Decimal(1) + abs(Dd) + abs(L) + abs(U)
+        # The contact roots are algebraic and resolved numerically.  A contact
+        # candidate whose residual is within the Decimal root-resolution band
+        # is taken as the exact envelope equality; an intermediate residual is
+        # ambiguous and reported as Unjudged; a binary64-scale difference is
+        # clearly outside.
+        margin = max(L - Dd, Dd - U)
+        eq_band = Decimal("1e-35") * scale
+        ambiguous_band = Decimal("1e-20") * scale
+        if margin <= eq_band:
             return True
+        if margin <= ambiguous_band:
+            raise Unjudged("within-limit existence is numerically ambiguous "
+                           f"at candidate duration {t}")
+        # Otherwise clearly infeasible at this candidate.
     return False
 
 
@@ -1104,9 +1163,11 @@ def _recovery_search_dec(problem: Problem):
     a0d = dec(problem.a0) if problem.a0 is not None else Decimal(0)
     if problem.control == "velocity":
         # Velocity control has no velocity limit or recovery velocity bounds.
+        if not problem.finite_jerk:
+            # With j_max = infinity acceleration is not state and af = 0.
+            return Decimal(0), p0d, v0d, Decimal(0), []
         j = dec(problem.j_max)
         P, N = dec(problem.a_max), dec(-problem.a_min)
-        # For j_max = infinity acceleration is not a state: no recovery case.
         if a0d > P:
             tf = (a0d - P) / j
             jerk = -j
@@ -1314,7 +1375,7 @@ def _solve_recovery_modes(problem: Problem, vs: float, as_: float,
         if best is None or T_ref < best[0] - 1e-9 * max(1.0, T_ref):
             best = (T_ref, modes, refined)
     if best is None:
-        raise RuntimeError("could not solve fastest recovery")
+        raise Unjudged("numeric recovery solver could not find a fastest recovery")
     return best[1], best[2]
 
 

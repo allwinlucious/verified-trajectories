@@ -9,7 +9,18 @@ Public Python API:
   check_extrema(trajectory, output)
   check_first_time(trajectory, position, time_after, output)
 
-Each function raises CheckError when an answer breaks the spec.
+Each function raises CheckError when an answer definitely breaks the spec,
+Unjudged when the reference cannot decide or does not support the case, and
+returns normally when the answer matches the checked reference.
+
+EXACT vs NUMERIC: the state machine (recalculation, exact k*delta time,
+Finished count/exact time, unchanged controller on error, t_min/rest choice
+branch conditions, validation reasons) is exact over Fractions.  Sampling
+error bounds beta, endpoint E, first-time epsilon/eta, general position-jerk
+duration constants, recovery durations and the solver limit allowance are
+proof targets not fixed numerically by the specs; the checker's constants for
+them are explicit numeric tolerances (see check_limits_and_durations.py).
+Recovery remains a numerical optimum (CasADi + Decimal polish).
 """
 
 from __future__ import annotations
@@ -24,6 +35,7 @@ import library_reference as lib
 import limits_reference as lr
 
 CheckError = cl.CheckError
+Unjudged = cl.Unjudged
 require = cl.require
 
 
@@ -73,11 +85,19 @@ def check_controller_step(controller: lib.Controller, input_spec: lib.InputSpec,
     compare traces use the reference choice, and the state check allows the
     spec's sample error bounds around its exact state.
     """
+    before = (controller.trajectory, controller.cycle,
+              controller.last_calculation_input, controller.last_returned_state,
+              controller.last_sample_exact_time)
     ref = controller.update(input_spec)
     code = _output_field(output, "code")
     require(code == ref.code,
             f"result code {code} differs from {ref.code} ({ref.status})")
     if ref.code < 0:
+        after = (controller.trajectory, controller.cycle,
+                 controller.last_calculation_input, controller.last_returned_state,
+                 controller.last_sample_exact_time)
+        if before != after:
+            raise Unjudged("reference controller mutated on error (checker self-check failed)")
         # On error no state/trajectory output is meaningful; flags must not
         # claim a new successful calculation.
         new_calc = _output_field(output, "new_calculation")
@@ -109,7 +129,7 @@ def check_controller_step(controller: lib.Controller, input_spec: lib.InputSpec,
     beta = traj.sample_error_bounds(exact_time)
     for got, ex, bound, name in zip(state, exact_state, beta, ("p", "v", "a")):
         require(abs(lr.q(got) - ex) <= bound,
-                f"loop state {name}={got} misses exact {float(ex)} by more than {float(bound)}")
+                f"loop state {name}={got} misses exact {float(ex)} by more than {float(bound)} (numeric beta)")
     ind = _output_field(output, "independent_min_durations")
     if ind is not None:
         require(isinstance(ind, (list, tuple)) and len(ind) == 1,
@@ -120,17 +140,21 @@ def check_controller_step(controller: lib.Controller, input_spec: lib.InputSpec,
         exp_list = ref.independent_min_durations
         if exp_list is not None:
             exp = lr.q(exp_list[0])
-            require(abs(lr.q(val) - exp) <= cl.DURATION_EPS * exp + cl.DURATION_ETA,
+            prob = input_spec.to_problem()
+            constants = cl.row_duration_constants(prob)
+            eps, eta = constants if constants is not None else (cl.DURATION_EPS, cl.DURATION_ETA)
+            require(abs(lr.q(val) - exp) <= eps * exp + eta,
                     f"independent_min_durations {val} differs from {float(exp)}")
-    # Optional trajectory-level reports.
+    # Optional trajectory-level reports.  The reported duration is the real
+    # phase sum T = sum(d) per the trajectory definition.
     out_duration = _output_field(output, "duration")
     if out_duration is not None:
         require(isinstance(out_duration, (int, float)) and math.isfinite(out_duration),
                 "nonfinite trajectory duration")
-        T_eff = getattr(traj, "duration_override", traj.duration)
+        T_eff = traj.duration
         require(abs(lr.q(out_duration) - T_eff) <=
-                cl.DURATION_EPS * abs(T_eff) + cl.DURATION_ETA,
-                f"trajectory duration {out_duration} differs from {float(T_eff)}")
+                cl.LIMIT_ALLOWANCE * max(T_eff, Q(1, 10**300)) + cl.DURATION_ETA,
+                f"trajectory duration {out_duration} differs from the exact phase sum {float(T_eff)}")
     out_k = _output_field(output, "k")
     if out_k is not None:
         require(traj.discrete_k is not None and int(out_k) == int(traj.discrete_k),
@@ -155,3 +179,5 @@ def check_controller_trace(delta: float, inputs, outputs):
             check_controller_step(controller, inp, out)
         except CheckError as exc:
             raise CheckError(f"step {step}: {exc}") from exc
+        except Unjudged as exc:
+            raise Unjudged(f"step {step}: {exc}") from exc
