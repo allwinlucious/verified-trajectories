@@ -168,6 +168,23 @@ One move per commit: `git mv`, rename namespaces and imports, then all of:
 
 An old copy is deleted in the commit that replaces it. Old binaries go only when `motion_cli` passes their cases.
 
+### What each crate needs before it can go
+
+Every row also waits for the target range and relative/ulp bounds to be proved in the newer code, and for
+`motion_cli` to pass that crate's case file with byte-identical answers. The old crate may go only once the newer
+code contains every function and proof listed here, proved and on `main`.
+
+| Crate | Functions and proofs a newer crate must already contain |
+|---|---|
+| [`velocity`](../rattle/velocity/) | `fastest` and `with_duration`, with the safety, rounding, feasibility and `Velocity1D.fastest_isLeast` optimality proofs. Goes into `solve/velocity` and `motion`; `velocity` stays after the special-case crates according to the open decision. |
+| [`position`](../rattle/position/) | `fastest` and `with_duration` for rest-to-rest position without a jerk limit, including the `with_duration` feasibility proof and `Position1D` optimality. `position_state` covers the planning case with `v0 = vf = 0`; the prescribed-duration function and its proof must join it in the shared three-phase solver and `motion` before `position` can go. |
+| [`scurve`](../rattle/scurve/) | `fastest` and `with_duration` for velocity under a jerk limit, with `Jerk1D.fastest_isLeast` and `exists_changes_iff`. `velocity_state` covers planning with `a0 = af = 0`; the prescribed-duration function and proof must join it in the shared three-phase solver and `motion`. |
+| [`position_jerk`](../rattle/position_jerk/) | `fastest` and `candidate::times` for rest-to-rest position under a jerk limit, with `PositionJerk1D.fastest_isLeast`. Goes only after the speed measurement decides whether it stays a fast path inside `solve/jerk` and `motion` or the general jerk solver absorbs it. |
+| [`brake`](../rattle/brake/) | `stop`, with the safety proof (`Brake.exists_stop`), the optimal-stop proof (`Brake.optimal_stop`), the four-phase profile and its contracts. Goes into `motion::stop` (and later many axes through `BrakeN.all_stop`). |
+| [`velocity_state`](../rattle/velocity_state/) | `fastest` from any velocity state, its exact dyadic arithmetic and bisection search, and the safety, optimality and rounding proofs for `VelocityState1D.fastest_isLeast`. Goes into the shared exact arithmetic and `solve/ramps`, then `motion`. |
+| [`position_state`](../rattle/position_state/) | `fastest` from any position state, its exact arithmetic and search, and the safety, optimality, rounding and blocked-interval proofs for `PositionState1D.fastest_isLeast`. Shares one code and proof with `velocity_state` one derivative apart in `solve/ramps`, then `motion`. |
+| [`position_jerk_state`](../rattle/position_jerk_state/) | `fastest` between moving states with zero end accelerations, its exact dyadic arithmetic and word search, and the safety and optimality proofs for `PositionJerkState1D.fastest_isLeast`. Goes into the shared exact arithmetic and the jerk solver in `solve/jerk` and `motion`; the library still waits for the general any-state jerk proof. |
+
 ## Order of steps
 
 | Step | Done when |
