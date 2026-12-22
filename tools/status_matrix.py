@@ -1,4 +1,4 @@
-"""The progress matrix for the README, from docs/status.toml.
+"""The progress matrix for the progress log, from docs/status.toml.
 
     docker compose run --rm py python tools/status_matrix.py
 
