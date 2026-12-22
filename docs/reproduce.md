@@ -1,0 +1,76 @@
+# Reproduce everything
+
+Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
+the specs on every push. It does not build the Rattle crates: they need a compiler that takes hours to build.
+
+## The Lean proofs
+
+```sh
+cd lean
+docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache, ~5 GB, once
+docker compose run --rm lean lake build
+docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every main theorem
+```
+
+On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
+at a time first avoids it:
+
+```sh
+docker compose run --rm lean sh -c 'for f in Trajectories/*.lean; do lake build Trajectories.$(basename $f .lean); done'
+```
+
+## The tests
+
+```sh
+docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py'
+
+# Ruckig against the spec
+mkdir -p build
+docker compose run --rm -T py python tests/cases.py > build/cases.txt
+docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
+docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
+for p in position jerk; do
+  docker compose run --rm -T py python tests/cases_duration.py $p > build/cases_$p.txt
+  docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
+  docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
+done
+docker compose run --rm -T py python tests/pjerk.py cases > build/cases_pjerk.txt
+docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
+docker compose run --rm -T py python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt
+docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
+docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
+docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
+```
+
+The other problems (`vstate`, `pstate`, `pjstate`, `pjgeneral`, `sync`) follow the same pattern; the exact commands
+are the steps of [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
+
+## Figures, and the numerical blend checks
+
+```sh
+docker compose run --rm py python tools/animate.py
+docker compose run --rm py python tools/ruckig_plots.py
+docker compose run --rm py python tools/blend_plots.py
+docker compose run --rm py python tools/blend.py
+```
+
+## The Rattle binaries
+
+Rattle runs on x86-64 Linux only, and building its compiler takes 3–6 hours and 32 GB of memory;
+[`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote machine. With the compiler in
+`build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
+(the standard library once, about 15 minutes; then a crate in under a minute):
+
+```sh
+docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //...'
+```
+
+On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
+`tests/check.py build/cases.txt results.txt --strict`.
+
+## The README's figures
+
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 262,593
+cases, checks every answer strictly, compares every duration with the exact optimum, and redraws the README's figures
+(about a minute). The measurements, with the SHA-256 of each binary, are in
+[`readme-figures.json`](readme-figures.json).
