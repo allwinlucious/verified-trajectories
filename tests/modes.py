@@ -1,0 +1,2511 @@
+"""Reference checker for many-axis synchronization modes (spec/many-axes-modes.md).
+
+The reference is written from the spec alone.  All arithmetic on inputs is
+exact (binary64 inputs become Fractions, the exact reals they encode) and
+all interval enclosures below are rational intervals.  Algebraic times (one
+axis optima and envelope-contact roots) are represented by rational
+polynomials with exact Sturm root isolation, optionally mapped by a rational
+function or a square root, and are refined until a comparison is decided.
+
+    python tests/modes.py                    # self-tests
+    python tests/modes.py cases > build/cases_modes.txt
+    docker compose run --rm -T ruckig < build/cases_modes.txt > build/ruckig_modes.txt
+    python tests/modes.py check build/cases_modes.txt build/ruckig_modes.txt --strict
+
+Result lines are
+
+    id code duration reported [3*n end states at T] [extra m (t 3*n states)*]
+
+where `reported` is one of `none`, `scalar`, `fallback`, `axis=k` (lowest
+invalid axis, zero based), `-`, or `unreported` (Ruckig has no report field).
+A successful code is 0 or 1; errors are -100 (invalid input), -101
+(trajectory too long), -111 (synchronization calculation).
+"""
+
+import argparse
+import functools
+import math
+import random
+from decimal import Decimal as Dec
+from fractions import Fraction
+
+import pjgeneral
+import pjstate
+import pstate
+import vstate
+
+# ---------------------------------------------------------------------------
+# Exact rational arithmetic, rational intervals, square roots, real roots
+# ---------------------------------------------------------------------------
+
+REL_TOL = 1000 * Fraction(1, 2 ** 52)
+ABSOLUTE_END_TOL = Fraction(1, 10 ** 8)
+TAU = Fraction(1, 10 ** 12)
+MAX_TIME = Fraction(10 ** 13)
+
+ERROR_INVALID = -100
+ERROR_DURATION = -101
+ERROR_SYNC = -111
+
+
+def frac(x):
+    """Exact binary64 value of a number or token (NaN/inf are not Fractions)."""
+    if isinstance(x, Fraction):
+        return x
+    return Fraction(float(x))
+
+
+def _sqrt_bounds_exact(q, bits=64):
+    """Outward rational interval [lo, hi] for sqrt(q), q >= 0."""
+    q = Fraction(q)
+    if q < 0:
+        raise ValueError("sqrt of negative")
+    if q == 0:
+        return Fraction(0), Fraction(0)
+    n, d = q.numerator, q.denominator
+    sn, sd = math.isqrt(n), math.isqrt(d)
+    if sn * sn == n and sd * sd == d:
+        root = Fraction(sn, sd)
+        return root, root
+    # Approximate exponent of sqrt(q) to choose a relative precision scale.
+    e = (n.bit_length() - d.bit_length()) // 2
+    k = max(0, bits - e + 2)
+    scaled = (n << (2 * k)) // d
+    s = math.isqrt(scaled)
+    lo = Fraction(s, 1 << k)
+    hi = Fraction(s + 1, 1 << k)
+    # Guard against the floor division by d losing the last unit.
+    while hi * hi < q:
+        s += 1
+        hi = Fraction(s, 1 << k)
+    return lo, hi
+
+
+_SQRT_CACHE = {}
+
+
+def sqrt_interval(q, bits=64):
+    key = (q, bits)
+    got = _SQRT_CACHE.get(key)
+    if got is None:
+        got = _sqrt_bounds_exact(q, bits)
+        _SQRT_CACHE[key] = got
+    return got
+
+
+def iv_add(a, b):
+    return a[0] + b[0], a[1] + b[1]
+
+
+def iv_neg(a):
+    return -a[1], -a[0]
+
+
+def iv_sub(a, b):
+    return a[0] - b[1], a[1] - b[0]
+
+
+def iv_mul(a, b):
+    xs = (a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1])
+    return min(xs), max(xs)
+
+
+def iv_div(a, b):
+    if b[0] <= 0 <= b[1]:
+        raise ZeroDivisionError("interval contains zero")
+    inv = (Fraction(1, b[1]), Fraction(1, b[0]))
+    return iv_mul(a, inv)
+
+
+def iv_min(a, b):
+    # min of two intervals over independent ranges
+    return min(a[0], b[0]), min(a[1], b[1])
+
+
+def iv_max(a, b):
+    return max(a[0], b[0]), max(a[1], b[1])
+
+
+def iv_sqrt(a, bits=64):
+    lo, _ = sqrt_interval(max(a[0], Fraction(0)), bits)
+    _, hi = sqrt_interval(max(a[1], Fraction(0)), bits)
+    return lo, hi
+
+
+def iv_contains_zero(a):
+    return a[0] <= 0 <= a[1]
+
+
+def sign_iv(a):
+    """-1/1 if the interval is strictly signed, 0 if exactly zero, None if mixed."""
+    if a[0] > 0:
+        return 1
+    if a[1] < 0:
+        return -1
+    if a[0] == 0 and a[1] == 0:
+        return 0
+    return None
+
+
+# Polynomials: tuples of Fractions, low degree first: c0 + c1 x + ...
+def ptrim(p):
+    p = list(map(Fraction, p))
+    while len(p) > 1 and p[-1] == 0:
+        p.pop()
+    return tuple(p)
+
+
+def pval(p, x):
+    y = Fraction(0)
+    for c in reversed(p):
+        y = y * x + c
+    return y
+
+
+def pderiv(p):
+    return ptrim([p[i] * i for i in range(1, len(p))] or [Fraction(0)])
+
+
+def pdivmod(a, b):
+    a, b = list(ptrim(a)), ptrim(b)
+    if b == (0,):
+        raise ZeroDivisionError
+    if len(a) < len(b):
+        return (Fraction(0),), tuple(a)
+    q = [Fraction(0)] * (len(a) - len(b) + 1)
+    for k in range(len(a) - len(b), -1, -1):
+        c = a[k + len(b) - 1] / b[-1]
+        q[k] = c
+        for j in range(len(b)):
+            a[k + j] -= c * b[j]
+    return ptrim(q), ptrim(a)
+
+
+def pmul(a, b):
+    out = [Fraction(0)] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            out[i + j] += x * y
+    return ptrim(out)
+
+
+def pgcd(a, b):
+    a, b = ptrim(a), ptrim(b)
+    while b != (0,):
+        _, r = pdivmod(a, b)
+        a, b = b, r
+    if a == (0,):
+        return (Fraction(0),)
+    return ptrim([c / a[-1] for c in a])
+
+
+def psquarefree(p):
+    p = ptrim(p)
+    if len(p) <= 1:
+        return p
+    g = pgcd(p, pderiv(p))
+    q, _ = pdivmod(p, g)
+    return ptrim([c / q[-1] for c in q])
+
+
+def pdiv_linear(p, root):
+    """Divide p by (x - root); root is a root of p."""
+    p = list(ptrim(p))
+    n = len(p) - 1
+    q = [Fraction(0)] * n
+    carry = Fraction(0)
+    for k in range(n - 1, -1, -1):
+        carry = p[k + 1] + carry * root
+        q[k] = carry
+    assert p[0] + carry * root == 0
+    return ptrim(q)
+
+
+def sturm_sequence(q):
+    seq = [ptrim(q), pderiv(q)]
+    while seq[-1] != (0,):
+        _, r = pdivmod(seq[-2], seq[-1])
+        if r == (0,):
+            break
+        seq.append(ptrim([-c for c in r]))
+    return seq
+
+
+def sturm_variations(seq, x):
+    signs = []
+    for p in seq:
+        v = pval(p, x)
+        if v > 0:
+            signs.append(1)
+        elif v < 0:
+            signs.append(-1)
+    return sum(1 for a, b in zip(signs, signs[1:]) if a != b)
+
+
+class AlgRoot:
+    """A real root of a squarefree rational polynomial, in a rational bracket."""
+
+    def __init__(self, poly, lo, hi):
+        self.poly = psquarefree(poly)
+        self.lo = Fraction(lo)
+        self.hi = Fraction(hi)
+        self.exact = None
+        if self.lo == self.hi:
+            self.exact = self.lo
+        else:
+            fl, fh = pval(self.poly, self.lo), pval(self.poly, self.hi)
+            if fl == 0:
+                self.exact = self.lo
+            elif fh == 0:
+                self.exact = self.hi
+            elif fl * fh > 0:
+                raise ValueError("bracket does not isolate a simple root")
+
+    def refine_to(self, bits):
+        if self.exact is not None:
+            return self.exact, self.exact
+        target = max(Fraction(1), abs(self.lo), abs(self.hi)) / (1 << bits)
+        while self.hi - self.lo > target:
+            mid = (self.lo + self.hi) / 2
+            v = pval(self.poly, mid)
+            if v == 0:
+                self.exact = self.lo = self.hi = mid
+                return mid, mid
+            vlo = pval(self.poly, self.lo)
+            if (vlo < 0) != (v < 0):
+                self.hi = mid
+            else:
+                self.lo = mid
+        return self.lo, self.hi
+
+    def interval(self, bits):
+        return self.refine_to(bits)
+
+
+def isolate_roots(poly, lo, hi):
+    """All distinct real roots of poly in closed [lo, hi] as Fraction/AlgRoot."""
+    p = psquarefree(ptrim(poly))
+    lo, hi = Fraction(lo), Fraction(hi)
+    if p == (0,) or len(p) <= 1:
+        return []
+    if lo == hi:
+        return [lo] if pval(p, lo) == 0 else []
+    out = []
+    # Remove exact rational roots at the interval ends.
+    if pval(p, lo) == 0:
+        out.append(lo)
+        p = pdiv_linear(p, lo)
+    if len(p) > 1 and pval(p, hi) == 0:
+        out.append(hi)
+        p = pdiv_linear(p, hi)
+    if len(p) <= 1:
+        return out
+
+    def rec(q, a, b):
+        if len(q) <= 1:
+            return []
+        if pval(q, a) == 0 or pval(q, b) == 0:
+            raise ValueError("endpoint root leaked into isolation")
+        seq = sturm_sequence(q)
+        count = sturm_variations(seq, a) - sturm_variations(seq, b)
+        if count <= 0:
+            return []
+        if count == 1:
+            return [AlgRoot(q, a, b)]
+        mid = (a + b) / 2
+        if pval(q, mid) == 0:
+            # Exact rational root inside; factor it out and recurse on both sides.
+            rest = pdiv_linear(q, mid)
+            return ([mid] + rec(rest, a, mid) + rec(rest, mid, b))
+        return rec(q, a, mid) + rec(q, mid, b)
+
+    return out + rec(p, lo, hi)
+
+
+class Real:
+    """Base class for an exactly represented real number with rational enclosures."""
+
+    exact = None
+
+    def interval(self, bits=64):
+        raise NotImplementedError
+
+    def approx(self, bits=80):
+        lo, hi = self.interval(bits)
+        return (lo + hi) / 2
+
+    def as_float(self):
+        return float(self.approx(80))
+
+
+class Exact(Real):
+    def __init__(self, value):
+        self.exact = Fraction(value)
+
+    def interval(self, bits=0):
+        return self.exact, self.exact
+
+    def __repr__(self):
+        return f"Exact({self.exact})"
+
+
+class SqrtVal(Real):
+    """c + k * sqrt(q)."""
+
+    def __init__(self, c, k, q):
+        self.c = Fraction(c)
+        self.k = Fraction(k)
+        self.q = Fraction(q)
+        if self.q < 0:
+            raise ValueError("negative radicand")
+        if self.k == 0 or self.q == 0:
+            self.exact = self.c
+        else:
+            lo, hi = sqrt_interval(self.q, 2)
+            if lo == hi:
+                self.exact = self.c + self.k * lo
+
+    def interval(self, bits=64):
+        if self.exact is not None:
+            return self.exact, self.exact
+        lo, hi = sqrt_interval(self.q, bits)
+        if self.k >= 0:
+            return self.c + self.k * lo, self.c + self.k * hi
+        return self.c + self.k * hi, self.c + self.k * lo
+
+    def __repr__(self):
+        return f"SqrtVal({self.c} + {self.k}*sqrt({self.q}))"
+
+
+class MapRoot(Real):
+    """A rational function num(root)/den(root) of an AlgRoot."""
+
+    def __init__(self, root, num, den=(Fraction(1),)):
+        self.root = root
+        self.num = ptrim(num)
+        self.den = ptrim(den)
+        self.exact = None
+        if isinstance(root, Fraction):
+            self.root_exact = True
+            v = pval(self.num, root) / pval(self.den, root)
+            self.exact = v
+        else:
+            self.root_exact = False
+            # A linear map of a rational root is rational once the root is found.
+            if root.exact is not None:
+                self.exact = pval(self.num, root.exact) / pval(self.den, root.exact)
+
+    def interval(self, bits=64):
+        if self.exact is not None:
+            return self.exact, self.exact
+        if self.root_exact:
+            raise AssertionError
+        xlo, xhi = self.root.interval(bits)
+        if self.root.exact is not None:
+            self.exact = pval(self.num, self.root.exact) / pval(self.den, self.root.exact)
+            return self.exact, self.exact
+        # Polynomial interval by Horner with exact rational endpoints.
+        def poly_iv(p, x):
+            y = (p[-1], p[-1])
+            for c in reversed(p[:-1]):
+                y = iv_add(iv_mul(y, x), (c, c))
+            return y
+        n = poly_iv(self.num, (xlo, xhi))
+        d = poly_iv(self.den, (xlo, xhi))
+        if d[0] <= 0 <= d[1]:
+            # Refine the root until the denominator's sign is decided.
+            if bits < 512:
+                return self.interval(bits + 24)
+            raise ZeroDivisionError("denominator interval contains zero")
+        return iv_div(n, d)
+
+
+class RadVal(Real):
+    """c + sum(coeff_i * sqrt(q_i)) with nonnegative rational radicands."""
+
+    def __init__(self, c, terms):
+        self.c = Fraction(c)
+        acc = {}
+        for coeff, q in terms:
+            coeff, q = Fraction(coeff), Fraction(q)
+            if q < 0:
+                raise ValueError("negative radicand")
+            if coeff == 0 or q == 0:
+                continue
+            acc[q] = acc.get(q, Fraction(0)) + coeff
+        self.terms = tuple((coeff, q) for q, coeff in acc.items() if coeff != 0)
+        if not self.terms:
+            self.exact = self.c
+        else:
+            # Combine terms with perfect-square radicands into the rational part.
+            rest = []
+            c = self.c
+            for coeff, q in self.terms:
+                lo, hi = sqrt_interval(q, 2)
+                if lo == hi:
+                    c += coeff * lo
+                else:
+                    rest.append((coeff, q))
+            self.c = c
+            self.terms = tuple(rest)
+            if not self.terms:
+                self.exact = c
+
+    def interval(self, bits=64):
+        if self.exact is not None:
+            return self.exact, self.exact
+        lo = hi = self.c
+        for coeff, q in self.terms:
+            slo, shi = sqrt_interval(q, bits)
+            if coeff >= 0:
+                lo += coeff * slo
+                hi += coeff * shi
+            else:
+                lo += coeff * shi
+                hi += coeff * slo
+        return lo, hi
+
+    def __repr__(self):
+        return f"RadVal({self.c}, {self.terms})"
+
+
+def compare_reals(a, b, start_bits=40, max_bits=400):
+    """Compare a and b: -1, 0, or 1.  Overlapping intervals count as equal at max."""
+    if a.exact is not None and b.exact is not None:
+        return (a.exact > b.exact) - (a.exact < b.exact)
+    bits = start_bits
+    while True:
+        alo, ahi = a.interval(bits)
+        blo, bhi = b.interval(bits)
+        if ahi < blo:
+            return -1
+        if bhi < alo:
+            return 1
+        if bits >= max_bits:
+            # Both enclosures share points; for our algebraic numbers this means
+            # they are equal to the refined precision.
+            return 0
+        bits = min(bits * 2, max_bits)
+
+
+def max_real(values):
+    if not values:
+        return None
+    best = values[0]
+    for v in values[1:]:
+        if compare_reals(v, best) > 0:
+            best = v
+    return best
+
+
+# ---------------------------------------------------------------------------
+# A few expression helpers over an algebraic root
+# ---------------------------------------------------------------------------
+
+def rconst(c):
+    return (ptrim([Fraction(c)]), (Fraction(1),))
+
+
+def rvar():
+    return ((Fraction(0), Fraction(1)), (Fraction(1),))
+
+
+def ppadd(a, b):
+    n = max(len(a), len(b))
+    out = [Fraction(0)] * n
+    for i in range(len(a)):
+        out[i] += a[i]
+    for i in range(len(b)):
+        out[i] += b[i]
+    return ptrim(out)
+
+
+def ppsub(a, b):
+    n = max(len(a), len(b))
+    out = [Fraction(0)] * n
+    for i in range(len(a)):
+        out[i] += a[i]
+    for i in range(len(b)):
+        out[i] -= b[i]
+    return ptrim(out)
+
+
+def r_add(a, b):
+    an, ad = a
+    bn, bd = b
+    return (ppadd(pmul(an, bd), pmul(bn, ad)), pmul(ad, bd))
+
+
+def r_sub(a, b):
+    an, ad = a
+    bn, bd = b
+    return (ppsub(pmul(an, bd), pmul(bn, ad)), pmul(ad, bd))
+
+
+def r_mul(a, b):
+    return (pmul(a[0], b[0]), pmul(a[1], b[1]))
+
+
+def r_div(a, b):
+    return (pmul(a[0], b[1]), pmul(a[1], b[0]))
+
+
+def r_scale(a, c):
+    return (ptrim([x * Fraction(c) for x in a[0]]), a[1])
+
+
+def r_eval(root, expr):
+    num, den = expr
+    if root is None:
+        return Exact(num[0] / den[0])
+    if isinstance(root, Fraction):
+        return Exact(pval(num, root) / pval(den, root))
+    return MapRoot(root, num, den)
+
+
+def expr_ge_zero(val, max_bits=400):
+    """Whether an algebraic value is >= 0, refined to max_bits for equality."""
+    if isinstance(val, Fraction):
+        return val >= 0
+    if val.exact is not None:
+        return val.exact >= 0
+    bits = 40
+    while True:
+        lo, hi = val.interval(bits)
+        if lo >= 0:
+            return True
+        if hi < 0:
+            return False
+        if bits >= max_bits:
+            # The value is zero up to arbitrary refinement: a closed boundary.
+            return hi >= 0
+        bits = min(bits * 2, max_bits)
+
+
+def expr_le_const(val, c):
+    """Whether an algebraic value is <= c."""
+    bits = 40
+    while True:
+        lo, hi = val.interval(bits)
+        if hi <= c:
+            return True
+        if lo > c:
+            return False
+        if bits >= 400:
+            return lo <= c
+        bits = min(bits * 2, 400)
+
+
+class ScaleVal(Real):
+    """c * value with c > 0."""
+
+    def __init__(self, value, c):
+        self.value = value
+        self.c = Fraction(c)
+        if self.c <= 0:
+            raise ValueError("positive scale expected")
+        if self.exact is None and value.exact is not None:
+            self.exact = value.exact * self.c
+
+    def interval(self, bits=64):
+        if self.exact is not None:
+            return self.exact, self.exact
+        lo, hi = self.value.interval(bits)
+        return lo * self.c, hi * self.c
+
+
+def rad_add(a, b):
+    return RadVal(a.c + b.c, list(a.terms) + list(b.terms))
+
+
+def rad_scale(a, k):
+    k = Fraction(k)
+    return RadVal(a.c * k, [(coeff * k, q) for coeff, q in a.terms])
+
+
+# ---------------------------------------------------------------------------
+# One-axis feasible-duration problems, one per combination of control/limits
+# ---------------------------------------------------------------------------
+
+class PStateProblem:
+    """Acceleration-limited position control (j_max = +inf), exact rationals."""
+
+    kind = "pstate"
+
+    def __init__(self, D, v0, vf, V, A):
+        self.D, self.v0, self.vf, self.V, self.A = map(Fraction, (D, v0, vf, V, A))
+        self._cache = {}
+        self.t_star, self.blocked_t2 = self._optimal_and_boundaries()
+        self.boundaries = [self.t_star]
+        if self.blocked_t2 is not None:
+            self.boundaries.append(self.blocked_t2)
+
+    def _d_ramp(self):
+        return (self.v0 + self.vf) * abs(self.vf - self.v0) / (2 * self.A)
+
+    def _d_max(self, T, v0=None, vf=None):
+        v0 = self.v0 if v0 is None else v0
+        vf = self.vf if vf is None else vf
+        V, A = self.V, self.A
+        t_sat = (2 * V - v0 - vf) / A
+        if T <= t_sat:
+            return A * T * T / 4 + (v0 + vf) * T / 2 - (vf - v0) ** 2 / (4 * A)
+        return V * T - ((V - v0) ** 2 + (V - vf) ** 2) / (2 * A)
+
+    def _optimal_and_boundaries(self):
+        D, v0, vf, V, A = self.D, self.v0, self.vf, self.V, self.A
+        dr = self._d_ramp()
+        t_min = abs(vf - v0) / A
+        if D == dr:
+            t_star = Exact(t_min)
+        elif D > dr:
+            d_sat_pos = (2 * V * V - v0 * v0 - vf * vf) / (2 * A)
+            if D <= d_sat_pos:
+                q = A * D + (v0 * v0 + vf * vf) / 2
+                t_star = SqrtVal(-(v0 + vf) / A, Fraction(2) / A, q)
+            else:
+                t_star = Exact(D / V + ((V - v0) ** 2 + (V - vf) ** 2) / (2 * A * V))
+        else:
+            d_sat_neg = (v0 * v0 + vf * vf - 2 * V * V) / (2 * A)
+            if D >= d_sat_neg:
+                q = (v0 * v0 + vf * vf) / 2 - A * D
+                t_star = SqrtVal((v0 + vf) / A, Fraction(2) / A, q)
+            else:
+                t_star = Exact(-D / V + ((V + v0) ** 2 + (V + vf) ** 2) / (2 * A * V))
+        t2 = None
+        half_sq = (v0 * v0 + vf * vf) / 2
+        if v0 > 0 and vf > 0 and dr <= D < half_sq / A:
+            t2 = SqrtVal((v0 + vf) / A, Fraction(2) / A, half_sq - A * D)
+        elif v0 < 0 and vf < 0 and -half_sq / A < D <= dr:
+            t2 = SqrtVal(-(v0 + vf) / A, Fraction(2) / A, half_sq + A * D)
+        return t_star, t2
+
+    def feasible_rational(self, T):
+        T = Fraction(T)
+        if T in self._cache:
+            return self._cache[T]
+        if T < abs(self.vf - self.v0) / self.A:
+            ok = False
+        else:
+            dmin = -self._d_max(T, -self.v0, -self.vf)
+            dmax = self._d_max(T)
+            ok = dmin <= self.D <= dmax
+        self._cache[T] = ok
+        return ok
+
+
+class VStateProblem:
+    """Jerk-limited velocity control from (v0, a0) to (vf, af)."""
+
+    kind = "vstate"
+
+    def __init__(self, v0, a0, vf, af, A, j):
+        self.v0, self.a0, self.vf, self.af, self.A, self.j = map(
+            Fraction, (v0, a0, vf, af, A, j))
+        self._cache = {}
+        self.t_star = self._t_star()
+        self.boundaries = [self.t_star] + self._extra_boundaries()
+
+    def _direct_branch(self):
+        v0, a0, vf, af, j = self.v0, self.a0, self.vf, self.af, self.j
+        lhs = 2 * j * (vf - v0)
+        rhs = (a0 + af) * abs(af - a0)
+        return 0 if lhs == rhs else (1 if lhs > rhs else -1)
+
+    def _t_star(self):
+        v0, a0, vf, af, A, j = self.v0, self.a0, self.vf, self.af, self.A, self.j
+        branch = self._direct_branch()
+        if branch == 0:
+            return Exact(abs(af - a0) / j)
+        if branch < 0:
+            v0, a0, vf, af = -v0, -a0, -vf, -af
+        dv = vf - v0
+        q = j * dv + (a0 * a0 + af * af) / 2
+        if q <= A * A:
+            return SqrtVal(-(a0 + af) / j, Fraction(2) / j, q)
+        return Exact(dv / A + ((A - a0) ** 2 + (A - af) ** 2) / (2 * j * A))
+
+    def _g_roots(self, a0, af, dv):
+        """All nonnegative roots of integral_G(T) = dv, as Reals (may be extra)."""
+        A, j = self.A, self.j
+        out = []
+        # Unsaturated piece: peak ap = (a0 + af + j T)/2; ap^2 = j dv + (a0^2+af^2)/2.
+        q = j * dv + (a0 * a0 + af * af) / 2
+        if q >= 0:
+            for sign in (1, -1):
+                # T = (-(a0+af) + 2*sign*sqrt(q)) / j
+                out.append(SqrtVal(-(a0 + af) / j, Fraction(2 * sign) / j, q))
+        # Saturated piece: A T - ((A-a0)^2+(A-af)^2)/(2j) = dv.
+        root = (dv + ((A - a0) ** 2 + (A - af) ** 2) / (2 * j)) / A
+        out.append(Exact(root))
+        # Piece boundary T_sat.
+        out.append(Exact((2 * A - a0 - af) / j))
+        return out
+
+    def _extra_boundaries(self):
+        dv = self.vf - self.v0
+        roots = self._g_roots(self.a0, self.af, dv)
+        roots += self._g_roots(-self.a0, -self.af, -dv)
+        out = []
+        for r in roots:
+            lo, hi = r.interval(64)
+            if hi < 0:
+                continue
+            # Keep only boundary candidates that this axis itself admits.
+            if self.feasible_candidate(r):
+                out.append(r)
+        return out
+
+    def _integral_g(self, T, a0=None, af=None):
+        a0 = self.a0 if a0 is None else a0
+        af = self.af if af is None else af
+        A, j = self.A, self.j
+        ap = (a0 + af + j * T) / 2
+        if ap <= A:
+            return (2 * ap * ap - a0 * a0 - af * af) / (2 * j)
+        return A * T - ((A - a0) ** 2 + (A - af) ** 2) / (2 * j)
+
+    def feasible_rational(self, T):
+        T = Fraction(T)
+        if T in self._cache:
+            return self._cache[T]
+        if T < abs(self.af - self.a0) / self.j:
+            ok = False
+        else:
+            dv = self.vf - self.v0
+            g = self._integral_g(T)
+            h = -self._integral_g(T, -self.a0, -self.af)
+            ok = h <= dv <= g
+        self._cache[T] = ok
+        return ok
+
+    def feasible_candidate(self, cand):
+        return problem_feasible_candidate(self, cand)
+
+
+def problem_feasible_candidate(prob, cand):
+    """Exact membership of algebraic cand in prob's closed feasible set."""
+    if getattr(cand, "exact", None) is not None:
+        r = prob.feasible_rational(cand.exact)
+        return True if r is None else r
+    bits = 48
+    while True:
+        lo, hi = cand.interval(bits)
+        if lo == hi:
+            r = prob.feasible_rational(lo)
+            return True if r is None else r
+        rlo = prob.feasible_rational(lo)
+        rhi = prob.feasible_rational(hi)
+        if rlo is True and rhi is True:
+            return True
+        if rlo is False and rhi is False:
+            return False
+        if bits >= 400:
+            # The candidate is (within arbitrary refinement) on the boundary
+            # of a closed feasible set, unless both sides are outside.
+            return not (rlo is False and rhi is False)
+        bits *= 2
+
+
+class VelAccelProblem:
+    """Acceleration-limited velocity control (j_max = +inf, af = 0)."""
+
+    kind = "velaccel"
+
+    def __init__(self, v0, vf, A):
+        self.v0, self.vf, self.A = map(Fraction, (v0, vf, A))
+        self.t_star = Exact(abs(self.vf - self.v0) / self.A)
+        self.boundaries = [self.t_star]
+
+    def feasible_rational(self, T):
+        return Fraction(T) >= abs(self.vf - self.v0) / self.A
+
+
+class PJProblem:
+    """Jerk-limited position control between arbitrary states."""
+
+    kind = "pjgeneral"
+
+    def __init__(self, D, v0, a0, vf, af, V, A, j):
+        self.D, self.v0, self.a0, self.vf, self.af, self.V, self.A, self.j = map(
+            Fraction, (D, v0, a0, vf, af, V, A, j))
+        self._cache = {}
+        self._upper_cache = {}
+        contacts = []
+        seen = []
+        for sign in (1, -1):
+            scaled_times = upper_times_exact(
+                sign * self.D * self.j * self.j, sign * self.v0 * self.j,
+                sign * self.a0, sign * self.vf * self.j, sign * self.af,
+                self.V * self.j, self.A)
+            for t in scaled_times:
+                if isinstance(t, Fraction):
+                    tval = Exact(t / self.j)
+                elif t.exact is not None:
+                    tval = Exact(t.exact / self.j)
+                else:
+                    tval = ScaleVal(t, Fraction(1) / self.j)
+                lo, hi = tval.interval(80)
+                if hi < 0:
+                    continue
+                contacts.append(tval)
+        self.contacts = contacts
+        if not contacts:
+            raise ValueError("no contact times for pjgeneral axis")
+        self.t_star = min_real(contacts)
+        self.boundaries = [self.t_star]
+        for c in contacts:
+            if compare_reals(c, self.t_star, max_bits=240) >= 0:
+                self.boundaries.append(c)
+
+    def _upper_scaled_iv(self, t, v0s, a0, vfs, af, vs, a, bits=70):
+        """Rational interval enclosing the scaled upper displacement U(t), or None."""
+        j2 = None
+        if t < abs(af - a0):
+            return None
+        l = v0s - a0 * a0 / 2
+        r = vfs - af * af / 2
+
+        def phases_at(b):
+            p = min(a, (a0 + b) / 2)
+            z = min(a, (t - b - af) / 2)
+            h = b + a0 - 2 * p
+            k = t - b - af - 2 * z
+            return p, z, h, k
+
+        def gap_at(b):
+            p, z, h, k = phases_at(b)
+            return l + p * p + p * h - (r + z * z + z * k)
+
+        lo_b, hi_b = a0, t + af
+        glo, ghi = gap_at(lo_b), gap_at(hi_b)
+        if glo > 0 or ghi < 0:
+            return None
+        if glo == 0:
+            blo = bhi = lo_b
+        elif ghi == 0:
+            blo = bhi = hi_b
+        else:
+            blo, bhi = lo_b, hi_b
+            target = max(Fraction(1), abs(t), abs(a0), abs(af)) / (1 << bits)
+            while bhi - blo > target:
+                mid = (blo + bhi) / 2
+                if gap_at(mid) >= 0:
+                    bhi = mid
+                else:
+                    blo = mid
+        bmid = (blo + bhi) / 2
+        p0, z0, h0, k0 = phases_at(bmid)
+        m0 = l + p0 * p0 + p0 * h0
+
+        def offset(base, acc):
+            return base * acc + acc * acc * acc / 6
+
+        # Cruise branch: a physical peak above the speed cap is shortened to cruise.
+        if not (p0 <= 0 or z0 <= 0 or m0 <= vs):
+            # Represent p and z as rational intervals; p_sqrt is a sqrt interval.
+            p_iv, h_iv = self._shortened_values(l, p0, vs, a, bits + 40)
+            z_iv, k_iv = self._shortened_values(r, z0, vs, a, bits + 40)
+            if p_iv is None or z_iv is None:
+                return None
+            cruise = t - (2 * (p_iv[0] + z_iv[0]) + h_iv[0] + k_iv[0] + af - a0)
+            # Use interval enclosure of cruise; reject only clearly negative.
+            cruise_iv = (t - (2 * (p_iv[1] + z_iv[1]) + h_iv[1] + k_iv[1] + af - a0),
+                         t - (2 * (p_iv[0] + z_iv[0]) + h_iv[0] + k_iv[0] + af - a0))
+            if cruise_iv[1] < -max(Fraction(1, 10 ** 30), abs(t) / (1 << 70)):
+                return None
+            if cruise_iv[0] < 0:
+                cruise_iv = (Fraction(0), max(cruise_iv[1], Fraction(0)))
+            m_iv = (vs, vs)
+            res = iv_mul(iv_add((vs, vs), (l, l)), iv_add(iv_scale(p_iv, 2), h_iv))
+            res = iv_add(res, iv_mul(iv_add((vs, vs), (r, r)), iv_add(iv_scale(z_iv, 2), k_iv)))
+            res = iv_scale(res, Fraction(1, 2))
+            res = iv_add(res, iv_mul(m_iv, cruise_iv))
+            res = iv_sub(res, (offset(l, a0), offset(l, a0)))
+            res = iv_add(res, (offset(r, af), offset(r, af)))
+            return res
+
+        # Non-cruise: propagate the b bracket through phases and the U formula.
+        b_iv = (blo, bhi)
+        p_raw = ((a0 + blo) / 2, (a0 + bhi) / 2)
+        p_iv = (min(a, p_raw[0]), min(a, p_raw[1]))
+        z_raw = ((t - bhi - af) / 2, (t - blo - af) / 2)
+        z_iv = (min(a, z_raw[0]), min(a, z_raw[1]))
+        h_iv = iv_sub(iv_add(b_iv, (a0, a0)), iv_scale(p_iv, 2))
+        k_iv = iv_sub(iv_sub((t, t), b_iv), iv_add((af, af), iv_scale(z_iv, 2)))
+        p2 = iv_mul(p_iv, p_iv)
+        m_iv = iv_add((l, l), iv_add(p2, iv_mul(p_iv, h_iv)))
+        res = iv_mul(iv_add(m_iv, (l, l)), iv_add(iv_scale(p_iv, 2), h_iv))
+        res = iv_add(res, iv_mul(iv_add(m_iv, (r, r)), iv_add(iv_scale(z_iv, 2), k_iv)))
+        res = iv_scale(res, Fraction(1, 2))
+        res = iv_sub(res, (offset(l, a0), offset(l, a0)))
+        res = iv_add(res, (offset(r, af), offset(r, af)))
+        return res
+
+    def _shortened_values(self, base, peak, vs, a, bits=64):
+        d = vs - base
+        if d < 0:
+            return None, None
+        if d <= peak * peak:
+            slo, shi = sqrt_interval(d, bits)
+            return (slo, shi), (Fraction(0), Fraction(0))
+        hold = (d - a * a) / a
+        return (a, a), (hold, hold)
+
+    def _bounds_scaled_iv(self, t, bits=70):
+        # Return (L_iv, U_iv) in scaled displacement units, or None if no profile.
+        ts = t * self.j
+        v0s = self.v0 * self.j
+        vfs = self.vf * self.j
+        vs = self.V * self.j
+        upper = self._upper_scaled_iv(ts, v0s, self.a0, vfs, self.af, vs, self.A, bits)
+        if upper is None:
+            return None
+        ref = self._upper_scaled_iv(ts, -v0s, -self.a0, -vfs, -self.af, vs, self.A, bits)
+        if ref is None:
+            return None
+        lower = (-ref[1], -ref[0])
+        return lower, upper
+
+    def _feasible_bits(self, t, bits):
+        D, v0, a0, vf, af, V, A, j = (
+            self.D, self.v0, self.a0, self.vf, self.af, self.V, self.A, self.j)
+        if t == 0:
+            return D == 0 and v0 == vf and a0 == af
+        if t < abs(af - a0) / j:
+            return False
+        Ds = D * j * j
+        bounds = self._bounds_scaled_iv(t, bits)
+        if bounds is None:
+            return False
+        lower, upper = bounds
+        up = iv_sub(upper, (Ds, Ds))
+        lo = iv_sub((Ds, Ds), lower)
+        if up[1] < 0 or lo[1] < 0:
+            return False
+        if up[0] > 0 and lo[0] > 0:
+            return True
+        return None
+
+    def feasible_rational(self, t):
+        t = Fraction(t)
+        got = self._cache.get(t, "miss")
+        if got != "miss":
+            return got
+        res = None
+        for bits in (60, 120, 220, 360):
+            res = self._feasible_bits(t, bits)
+            if res is not None:
+                break
+        self._cache[t] = res
+        return res
+
+
+def iv_scale(a, k):
+    k = Fraction(k)
+    if k >= 0:
+        return a[0] * k, a[1] * k
+    return a[1] * k, a[0] * k
+
+
+def min_real(values):
+    if not values:
+        raise ValueError("min of empty set")
+    best = values[0]
+    for v in values[1:]:
+        if compare_reals(v, best) < 0:
+            best = v
+    return best
+
+
+def _real_val(root, expr):
+    return r_eval(root, expr)
+
+
+def upper_times_exact(d, v0, a0, vf, af, v, a):
+    """Exact counterpart of pjgeneral.upper_times; scaled time (jerk = 1).
+
+    Inputs are exact Fractions; returns Reals (some may be exact rationals or
+    mapped algebraic roots) whose intervals are rigorous enclosures.
+    """
+    d, v0, a0, vf, af, v, a = map(Fraction, (d, v0, a0, vf, af, v, a))
+    l = v0 - a0 * a0 / 2
+    r = vf - af * af / 2
+    W = d + l * a0 - r * af + (a0 ** 3 - af ** 3) / 6
+    c = r - l
+    aa = a * a
+    out = []
+
+    def accept(root, p_e, z_e, h_e, k_e, t_e):
+        pv = _real_val(root, p_e)
+        zv = _real_val(root, z_e)
+        m_e = r_add(rconst(l), r_add(r_mul(p_e, p_e), r_mul(p_e, h_e)))
+        mv = _real_val(root, m_e)
+        checks = [
+            r_sub(p_e, rconst(a0)), r_add(z_e, rconst(af)), r_add(p_e, z_e),
+            r_sub(rconst(a), p_e), r_sub(rconst(a), z_e), h_e, k_e,
+        ]
+        for ex in checks:
+            if not expr_ge_zero(_real_val(root, ex)):
+                return
+        if expr_ge_zero(pv) and expr_ge_zero(zv):
+            if not expr_le_const(mv, v):
+                return
+        out.append(_real_val(root, t_e))
+
+    # 0. Direct single ramp.
+    if c == 0 and W == 0 and af >= a0:
+        accept(None, rconst(a0), rconst(-a0), rconst(0), rconst(0), rconst(af - a0))
+
+    # 1. No holds: x = p + z solves the quartic.
+    X = rvar()
+    P = ptrim([-c * c, -4 * W, 4 * (l + r), Fraction(0), Fraction(1)])
+    for x in isolate_roots(P, Fraction(0), 2 * a):
+        if isinstance(x, Fraction) and x == 0:
+            continue
+        p_e = r_div(r_add(r_mul(X, X), rconst(c)), r_scale(X, 2))
+        z_e = r_div(r_sub(r_mul(X, X), rconst(c)), r_scale(X, 2))
+        t_e = r_add(r_scale(X, 2), rconst(af - a0))
+        accept(x, p_e, z_e, rconst(0), rconst(0), t_e)
+
+    # 2. One hold.
+    for u, b, swap in ((l, r, False), (r, l, True)):
+        kcoef = aa + b - u
+        P = ptrim([(u + b) * kcoef - 2 * a * W, 4 * a * b,
+                   kcoef + u + b, 2 * a, Fraction(1)])
+        for y in isolate_roots(P, -a, a):
+            Y = rvar()
+            hold_e = r_div(r_add(rconst(b - u - aa), r_mul(Y, Y)), rconst(a))
+            if not swap:
+                p_e, z_e = rconst(a), Y
+                h_e, k_e = hold_e, rconst(0)
+            else:
+                p_e, z_e = Y, rconst(a)
+                h_e, k_e = rconst(0), hold_e
+            t_e = r_add(
+                r_add(r_scale(r_add(p_e, z_e), 2), r_add(h_e, k_e)),
+                rconst(af - a0))
+            accept(y, p_e, z_e, h_e, k_e, t_e)
+
+    # 3. Two holds.
+    constant = aa * (l + r) - l * l - r * r - 2 * a * W
+    P = ptrim([constant, 2 * aa, Fraction(2)])
+    for m in isolate_roots(P, -v, v):
+        M = rvar()
+        p_e = z_e = rconst(a)
+        h_e = r_div(r_sub(r_sub(M, rconst(l)), rconst(aa)), rconst(a))
+        k_e = r_div(r_sub(r_sub(M, rconst(r)), rconst(aa)), rconst(a))
+        t_e = r_add(
+            r_add(r_scale(r_add(p_e, z_e), 2), r_add(h_e, k_e)),
+            rconst(af - a0))
+        accept(m, p_e, z_e, h_e, k_e, t_e)
+
+    # 4. Speed-limit plateau.
+    def ramp_rad(gap):
+        if gap < 0:
+            return None
+        if gap <= aa:
+            return RadVal(0, [(2, gap)])
+        return RadVal(a + gap / a, [])
+
+    rise = ramp_rad(v - l)
+    fall = ramp_rad(v - r)
+    if rise is not None and fall is not None and v > 0:
+        # W - ((v+l) rise + (v+r) fall)/2
+        combo = rad_add(rad_scale(rise, (v + l) / 2), rad_scale(fall, (v + r) / 2))
+        cruise_num = rad_add(RadVal(W, []), rad_scale(combo, -1))
+        if expr_ge_zero(cruise_num):
+            cruise = rad_scale(cruise_num, Fraction(1) / v)
+            t = rad_add(rad_add(rise, fall), rad_add(cruise, RadVal(af - a0, [])))
+            out.append(t)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Case model, validation, and expected plans
+# ---------------------------------------------------------------------------
+
+class ZeroProblem:
+    """The scalar motion when u = 0: nothing moves, every duration is feasible."""
+    kind = "zero"
+
+    def __init__(self):
+        self.t_star = Exact(0)
+        self.boundaries = [self.t_star]
+
+    def feasible_rational(self, T):
+        return True
+
+
+class InputAxis:
+    def __init__(self, p0, v0, a0, pf, vf, af, vmax, amax, jmax,
+                 control="position", sync="Time", enabled=True):
+        self.fields = {
+            "p0": float(p0), "v0": float(v0), "a0": float(a0),
+            "pf": float(pf), "vf": float(vf), "af": float(af),
+            "vmax": float(vmax), "amax": float(amax), "jmax": float(jmax),
+        }
+        self.control = control
+        self.sync = sync
+        self.enabled = bool(enabled)
+
+    def __getattr__(self, name):
+        try:
+            return self.fields[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+    def copy_with(self, **changes):
+        fields = dict(self.fields)
+        fields.update(changes)
+        return InputAxis(**fields, control=self.control, sync=self.sync,
+                         enabled=self.enabled)
+
+    def __repr__(self):
+        return (f"InputAxis({self.fields!r}, control={self.control!r}, "
+                f"sync={self.sync!r}, enabled={self.enabled!r})")
+
+
+class ModeCase:
+    def __init__(self, key, axes, global_control="position", global_sync="Time",
+                 line_kind="modes", shape_bad=False):
+        self.key = key
+        self.axes = list(axes)
+        self.global_control = global_control
+        self.global_sync = global_sync
+        self.line_kind = line_kind
+        self.shape_bad = shape_bad
+
+    @property
+    def n(self):
+        return len(self.axes)
+
+    def resolved(self):
+        axes = []
+        for a in self.axes:
+            c = a.control if a.control not in ("-", "", "default") else self.global_control
+            s = a.sync if a.sync not in ("-", "", "default") else self.global_sync
+            axes.append(InputAxis(**a.fields, control=c, sync=s, enabled=a.enabled))
+        return axes
+
+
+class ExpectedError:
+    def __init__(self, code, reported):
+        self.code = code
+        self.reported = reported
+
+
+class AxisPlan:
+    def __init__(self, index, axis, effective_mode, problem=None,
+                 own_time=None, disabled=False, phase_u=None):
+        self.index = index
+        self.axis = axis
+        self.effective_mode = effective_mode
+        self.problem = problem
+        self.own_time = own_time
+        self.disabled = disabled
+        self.phase_u = phase_u
+
+
+class Plan:
+    def __init__(self, T, reported, axes, scalar=None, phase_axes=(), sync_time=None):
+        self.T = T
+        self.reported = reported
+        self.axes = axes
+        self.scalar = scalar            # dict with u, delta, sigma, alpha or None
+        self.phase_axes = tuple(phase_axes)
+        self.sync_time = sync_time
+
+
+def _finite(x):
+    return math.isfinite(x)
+
+
+def _frac_of(x):
+    return Fraction(x)
+
+
+def _in_range(x, lo, hi):
+    fx = Fraction(x)
+    return Fraction(lo) <= fx <= Fraction(hi)
+
+
+def _positive_limit(x, allow_inf=False):
+    if math.isnan(x) or x == float("-inf"):
+        return False
+    if x == float("inf"):
+        return allow_inf
+    return _in_range(x, 1e-6, 1e6)
+
+
+def validate_axis(axis):
+    """Return True if an enabled axis passes the base library-spec table."""
+    c = axis.control
+    jinf = axis.jmax == float("inf")
+    if math.isnan(axis.jmax) or axis.jmax == float("-inf"):
+        return False
+    if not jinf and not _positive_limit(axis.jmax):
+        return False
+    # Limits that are not ignored.
+    if not _positive_limit(axis.amax):
+        return False
+    if c == "position":
+        if not _positive_limit(axis.vmax):
+            return False
+    elif c == "velocity":
+        pass  # v_max is ignored and not validated in velocity control
+    else:
+        return False
+
+    # State fields that are not ignored.
+    if not _finite(axis.p0) or not _in_range(axis.p0, -1e9, 1e9):
+        return False
+    if c == "position":
+        if not _finite(axis.pf) or not _in_range(axis.pf, -1e9, 1e9):
+            return False
+        if abs(Fraction(axis.pf) - Fraction(axis.p0)) > Fraction(1e4):
+            return False
+    if not _finite(axis.v0) or not _finite(axis.vf):
+        return False
+    if c == "velocity":
+        # a0 ignored when j_max = +inf; af is checked to be 0 below.
+        if not _in_range(axis.v0, -2000, 2000) or not _in_range(axis.vf, -2000, 2000):
+            return False
+        if not jinf:
+            if not (_finite(axis.a0) and _finite(axis.af)):
+                return False
+    else:
+        if not jinf:
+            if not (_finite(axis.a0) and _finite(axis.af)):
+                return False
+        else:
+            if not _finite(axis.af):
+                return False
+    if jinf and (not _finite(axis.af) or Fraction(axis.af) != 0):
+        return False
+
+    # Within limits / directional conditions (no recovery or effective limits here).
+    if c == "position":
+        V = Fraction(axis.vmax)
+        A = Fraction(axis.amax)
+        if abs(Fraction(axis.v0)) > V or abs(Fraction(axis.vf)) > V:
+            return False
+        if jinf:
+            pass  # a0 is ignored
+        else:
+            j = Fraction(axis.jmax)
+            a0, af = Fraction(axis.a0), Fraction(axis.af)
+            if abs(a0) > A or abs(af) > A:
+                return False
+            w0 = Fraction(axis.v0) + a0 * abs(a0) / (2 * j)
+            wf = Fraction(axis.vf) - af * abs(af) / (2 * j)
+            if abs(w0) > V or abs(wf) > V:
+                return False
+    else:  # velocity control
+        if not jinf:
+            A = Fraction(axis.amax)
+            if abs(Fraction(axis.a0)) > A or abs(Fraction(axis.af)) > A:
+                return False
+    return True
+
+
+def _build_problem(axis):
+    if axis.control == "position":
+        D = Fraction(axis.pf) - Fraction(axis.p0)
+        if axis.jmax == float("inf"):
+            return PStateProblem(D, axis.v0, axis.vf, axis.vmax, axis.amax)
+        return PJProblem(D, axis.v0, axis.a0, axis.vf, axis.af,
+                         axis.vmax, axis.amax, axis.jmax)
+    else:
+        if axis.jmax == float("inf"):
+            return VelAccelProblem(axis.v0, axis.vf, axis.amax)
+        return VStateProblem(axis.v0, axis.a0, axis.vf, axis.af,
+                             axis.amax, axis.jmax)
+
+
+def _axis_tuple_for_phase(axis):
+    if axis.control == "position":
+        D = Fraction(axis.pf) - Fraction(axis.p0)
+        return (D, Fraction(axis.v0), Fraction(axis.a0),
+                Fraction(axis.vf), Fraction(axis.af))
+    return (Fraction(axis.v0), Fraction(axis.a0),
+            Fraction(axis.vf), Fraction(axis.af))
+
+
+def _phase_limits(axes, u):
+    controls = {a.control for a in axes}
+    if len(controls) != 1:
+        return None
+    control = next(iter(controls))
+    A = None
+    V = None if control == "velocity" else None
+    J = None
+    any_j_finite = False
+    for axis, ui in zip(axes, u):
+        if ui == 0:
+            continue
+        au = abs(ui)
+        ai = Fraction(axis.amax) / au
+        A = ai if A is None else min(A, ai)
+        if control == "position":
+            vi = Fraction(axis.vmax) / au
+            V = vi if V is None else min(V, vi)
+        if axis.jmax != float("inf"):
+            any_j_finite = True
+            ji = Fraction(axis.jmax) / au
+            J = ji if J is None else min(J, ji)
+    if not any_j_finite:
+        J = float("inf")
+    return control, V, A, J
+
+
+def _scalar_problem(axes, u, scalar, control, V, A, J):
+    """Build the scalar feasible-duration problem; None if it has no motion."""
+    if all(x == 0 for x in scalar):
+        z = Fraction(0)
+        return ZeroProblem(), z, z, z, z, z
+    if control == "position":
+        delta, s0, a0, sf, af = scalar
+        if J == float("inf"):
+            return PStateProblem(delta, s0, sf, V, A), delta, s0, sf, af, a0
+        # Scalar directional conditions (spec: their failure combines the
+        # tightest velocity and jerk limits and counts as no motion here).
+        w0 = s0 + a0 * abs(a0) / (2 * J)
+        wf = sf - af * abs(af) / (2 * J)
+        if abs(w0) > V or abs(wf) > V:
+            return None, delta, s0, sf, af, a0
+        try:
+            prob = PJProblem(delta, s0, a0, sf, af, V, A, J)
+        except Exception:
+            return None, delta, s0, sf, af, a0
+        return prob, delta, s0, sf, af, a0
+    else:
+        s0, a0, sf, af = scalar
+        delta = None
+        if J == float("inf"):
+            return VelAccelProblem(s0, sf, A), delta, s0, sf, af, a0
+        return VStateProblem(s0, a0, sf, af, A, J), delta, s0, sf, af, a0
+
+
+def _compare_affine_velocity(Treal, Tireal, vf, a_cont, lower, upper):
+    """Decision: is vf + a_cont*(T - Ti) outside [lower, upper]? Exact ref binary."""
+    bits = 48
+    while True:
+        Tlo, Thi = Treal.interval(bits)
+        tilo, tihi = Tireal.interval(bits)
+        slo, shi = Tlo - tihi, Thi - tilo
+        if a_cont >= 0:
+            vlo, vhi = vf + a_cont * slo, vf + a_cont * shi
+        else:
+            vlo, vhi = vf + a_cont * shi, vf + a_cont * slo
+        if vlo > upper or vhi < lower:
+            return True
+        if vlo >= lower and vhi <= upper:
+            return False
+        if bits >= 400:
+            return False  # equality at the tolerance boundary is not outside
+        bits *= 2
+
+
+def _sync_duration(problems):
+    """Least duration feasible for all problems, as a Real (closed intersection)."""
+    if not problems:
+        return None, None
+    max_t = max_real([p.t_star for p in problems])
+    entries = []
+    for idx, prob in enumerate(problems):
+        vals = list(prob.boundaries)
+        if not any(compare_reals(v, prob.t_star, max_bits=240) == 0 for v in vals):
+            vals.append(prob.t_star)
+        for v in vals:
+            entries.append((v, idx))
+
+    def cmp_entry(a, b):
+        c = compare_reals(a[0], b[0], max_bits=320)
+        if c:
+            return c
+        return (a[1] > b[1]) - (a[1] < b[1])
+
+    entries.sort(key=functools.cmp_to_key(cmp_entry))
+    for cand, owner in entries:
+        if compare_reals(cand, max_t, max_bits=300) < 0:
+            continue
+        ok = True
+        for idx, prob in enumerate(problems):
+            if idx == owner:
+                # The candidate was built from this axis's boundary or optimum.
+                continue
+            if not problem_feasible_candidate(prob, cand):
+                ok = False
+                break
+        if ok:
+            return cand, max_t
+    return None, max_t
+
+
+def expected(case):
+    """Return a Plan or ExpectedError for a ModeCase meaning the spec."""
+    if getattr(case, "shape_bad", False):
+        return ExpectedError(ERROR_INVALID, "-")
+    axes = case.resolved()
+    n = len(axes)
+    if n == 0:
+        return ExpectedError(ERROR_INVALID, "-")
+    # 1. Input validation, naming the lowest invalid axis.
+    for i, axis in enumerate(axes):
+        if not axis.enabled:
+            # Only p0, v0, a0 must be finite; target and limits are ignored.
+            if not all(_finite(axis.fields[k]) for k in ("p0", "v0", "a0")):
+                return ExpectedError(ERROR_INVALID, f"axis={i}")
+            continue
+        if not validate_axis(axis):
+            return ExpectedError(ERROR_INVALID, f"axis={i}")
+
+    problems = {}
+    for i, axis in enumerate(axes):
+        if axis.enabled:
+            try:
+                problems[i] = _build_problem(axis)
+            except Exception:
+                return ExpectedError(ERROR_INVALID, f"axis={i}")
+
+    # 2. Resolve TimeIfNecessary exactly.
+    effective = {}
+    for i, axis in enumerate(axes):
+        if not axis.enabled:
+            continue
+        m = axis.sync
+        if m == "TimeIfNecessary":
+            m = "None" if (Fraction(axis.vf) == 0 and Fraction(axis.af) == 0) else "Time"
+        effective[i] = m
+
+    time_idx = [i for i in effective if effective[i] == "Time"]
+    none_idx = [i for i in effective if effective[i] == "None"]
+    phase_idx = [i for i in effective if effective[i] == "Phase"]
+
+    reported = "none"
+    phase_info = None
+    scalar_problem = None
+    scalar_axes = []
+    if phase_idx:
+        paxes = [axes[i] for i in phase_idx]
+        controls = {a.control for a in paxes}
+        collinear = len(controls) == 1
+        u = None
+        scalar = None
+        if collinear:
+            tuples = [_axis_tuple_for_phase(a) for a in paxes]
+            first = next((k for k, t in enumerate(tuples) if any(x != 0 for x in t)), None)
+            if first is None:
+                # All tuples zero: u = 0, nothing moves.
+                u = [Fraction(0)] * len(paxes)
+                scalar = tuple(Fraction(0) for _ in tuples[0])
+            else:
+                ref = tuples[first]
+                j0 = next(j for j, x in enumerate(ref) if x != 0)
+                scalar = ref
+                u = []
+                for t in tuples:
+                    ui = t[j0] / ref[j0]
+                    if any(t[k] != ui * scalar[k] for k in range(len(t))):
+                        collinear = False
+                        break
+                    u.append(ui)
+        if collinear:
+            control, V, A, J = _phase_limits(paxes, u)
+            built = _scalar_problem(paxes, u, scalar, control, V, A, J)
+            if isinstance(built[0], ZeroProblem):
+                scalar_problem = built[0]
+                phase_info = {
+                    "u": tuple(u), "control": control, "delta": Fraction(0),
+                    "sigma0": Fraction(0), "alpha0": Fraction(0),
+                    "sigmaf": Fraction(0), "alphaf": Fraction(0), "zero": True,
+                }
+            elif built[0] is not None:
+                scalar_problem = built[0]
+                _, delta, s0, sf, af, a0 = built
+                phase_info = {
+                    "u": tuple(u), "control": control, "delta": delta,
+                    "sigma0": s0, "alpha0": a0, "sigmaf": sf, "alphaf": af,
+                    "zero": False,
+                }
+            else:
+                collinear = False
+        if collinear:
+            reported = "scalar"
+            scalar_axes = phase_idx
+        else:
+            # Fallback: every Phase axis is treated as Time.
+            reported = "fallback"
+            for i in phase_idx:
+                effective[i] = "Time"
+            time_idx.extend(phase_idx)
+            phase_idx = []
+
+    # 3. Synchronized group: Time axes plus the scalar phase problem.
+    group_problems = [problems[i] for i in time_idx]
+    if scalar_problem is not None and reported == "scalar":
+        group_problems.append(scalar_problem)
+    if group_problems:
+        T_S, _ = _sync_duration(group_problems)
+        if T_S is None:
+            return ExpectedError(ERROR_INVALID, "-")
+    else:
+        T_S = None
+
+    # 4. Own end time for every enabled axis and overall T.
+    axis_plans = [None] * n
+    own_times = {}
+    for i, axis in enumerate(axes):
+        if not axis.enabled:
+            axis_plans[i] = AxisPlan(i, axis, None, disabled=True)
+            continue
+        m = effective[i]
+        if m == "None":
+            ti = problems[i].t_star
+        else:  # Time, or Phase scalar / fallback Time
+            ti = T_S
+        own_times[i] = ti
+    overall_parts = []
+    if T_S is not None:
+        overall_parts.append(T_S)
+    for i in none_idx:
+        overall_parts.append(problems[i].t_star)
+    if overall_parts:
+        T = max_real(overall_parts)
+    else:
+        T = Exact(0)
+
+    for i, axis in enumerate(axes):
+        if not axis.enabled:
+            continue
+        u_val = None
+        if phase_info is not None and i in scalar_axes:
+            u_val = phase_info["u"][scalar_axes.index(i)]
+        axis_plans[i] = AxisPlan(
+            i, axis, effective[i], problem=problems[i], own_time=own_times[i],
+            phase_u=u_val)
+
+    # 5. Continuation velocity-limit test for enabled position-control axes
+    #    whose own motion ends before T.
+    for ap in axis_plans:
+        if ap.disabled or ap.axis.control != "position":
+            continue
+        Ti = ap.own_time
+        if compare_reals(Ti, T, max_bits=300) < 0:
+            vf = Fraction(ap.axis.vf)
+            af = Fraction(ap.axis.af)
+            a_cont = Fraction(0) if af == 0 else af
+            V = Fraction(ap.axis.vmax)
+            if _compare_affine_velocity(T, Ti, vf, a_cont,
+                                        -(V * (1 + TAU)), V * (1 + TAU)):
+                return ExpectedError(ERROR_SYNC, "-")
+
+    # 6. Overall duration limit.
+    if T.interval(120)[0] > MAX_TIME:
+        return ExpectedError(ERROR_DURATION, "-")
+    if compare_reals(T, Exact(MAX_TIME), max_bits=300) > 0:
+        return ExpectedError(ERROR_DURATION, "-")
+
+    scalar_out = None
+    if phase_info is not None:
+        scalar_out = dict(phase_info)
+        scalar_out["problem"] = scalar_problem
+        scalar_out["T_S"] = T_S
+    plan = Plan(T, reported, axis_plans, scalar=scalar_out,
+                phase_axes=scalar_axes, sync_time=T_S)
+    plan.T_S = T_S
+    return plan
+
+
+
+
+# ---------------------------------------------------------------------------
+# Result comparison
+# ---------------------------------------------------------------------------
+
+def _parse_float(token):
+    return float(token)
+
+
+def _parse_axis_values(vals):
+    p0, v0, a0, pf, vf, af, vmax, amax, jmax = map(float, vals)
+    return InputAxis(p0, v0, a0, pf, vf, af, vmax, amax, jmax)
+
+
+def parse_case_lines(lines):
+    cases = {}
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        tok = line.split()
+        key, kind = tok[0], tok[1]
+        if key in cases:
+            raise ValueError(f"duplicate case id: {key}")
+        if kind == "modes":
+            n = int(tok[2])
+            control, sync, mask = tok[3], tok[4], tok[5]
+            vals = list(map(float, tok[6:]))
+            if n < 0 or len(vals) != 9 * n:
+                cases[key] = ModeCase(key, [], control, sync, shape_bad=True)
+                continue
+            if mask == "-":
+                mask = "1" * n
+            if len(mask) != n or set(mask) - {"0", "1"}:
+                raise ValueError(f"bad enabled mask: {key}")
+            axes = []
+            for i in range(n):
+                base = _parse_axis_values(vals[9 * i:9 * i + 9])
+                axes.append(InputAxis(
+                    **base.fields, control=control, sync=sync,
+                    enabled=(mask[i] == "1")))
+            cases[key] = ModeCase(key, axes, control, sync)
+        elif kind == "overrides":
+            n = int(tok[2])
+            vals = tok[3:]
+            if n < 0 or len(vals) != 12 * n:
+                cases[key] = ModeCase(key, [], shape_bad=True, line_kind="overrides")
+                continue
+            axes = []
+            for i in range(n):
+                chunk = vals[12 * i:12 * i + 12]
+                base = _parse_axis_values(chunk[:9])
+                control, sync, en = chunk[9], chunk[10], chunk[11]
+                if en not in ("0", "1"):
+                    raise ValueError(f"bad enabled flag: {key}")
+                axes.append(InputAxis(
+                    **base.fields, control=control, sync=sync, enabled=(en == "1")))
+            cases[key] = ModeCase(key, axes)
+        else:
+            raise ValueError(f"wrong kind for modes checker: {key}")
+    return cases
+
+
+def parse_result_lines(lines):
+    out = {}
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        tok = line.split()
+        key = tok[0]
+        if key in out:
+            raise ValueError(f"duplicate result id: {key}")
+        if len(tok) < 4:
+            raise ValueError(f"malformed result row: {line.strip()}")
+        out[key] = tok[1:]
+    return out
+
+
+def _result_close(actual, expected_iv, scale_hint=0.0):
+    lo, hi = expected_iv
+    mid = (lo + hi) / 2
+    tol = ABSOLUTE_END_TOL * max(Fraction(1), abs(mid), Fraction(scale_hint))
+    return lo - tol <= actual <= hi + tol
+
+
+def _poly_iv_at_real(Treal, c0, c1, c2=Fraction(0), bits=120):
+    lo, hi = Treal.interval(bits)
+    t = (lo, hi)
+    t2 = iv_mul(t, t)
+    res = iv_add(iv_add((c0, c0), iv_scale(t, c1)), iv_scale(t2, c2))
+    return res
+
+
+def _close_expected_state(axis, T, ti, sample_t=None, at_final=True):
+    """Return expected intervals (p, v, a) or None for free components."""
+    c = axis.control
+    if sample_t is not None:
+        t_iv = (sample_t, sample_t)
+    else:
+        t_iv = T.interval(120)
+    if not axis.enabled:
+        p0, v0, a0 = Fraction(axis.p0), Fraction(axis.v0), Fraction(axis.a0)
+        p = iv_add(iv_add((p0, p0), iv_scale(t_iv, v0)), iv_scale(iv_mul(t_iv, t_iv), a0 / 2))
+        v = iv_add((v0, v0), iv_scale(t_iv, a0))
+        return p, v, (a0, a0)
+    # Determine whether the sample is after the axis's own motion ends.
+    if sample_t is not None:
+        cmp_t = compare_reals(Exact(sample_t), ti, max_bits=260)
+        after = cmp_t > 0
+        equal_end = cmp_t == 0
+    else:
+        cmp_ti = compare_reals(ti, T, max_bits=260)
+        after = cmp_ti < 0
+        equal_end = not after
+    if not after:
+        # At (or before) own end: only endpoint is predictable exactly at own end/final.
+        if sample_t is not None and not equal_end:
+            return None, None, None
+        if c == "position":
+            af = Fraction(0) if axis.jmax == float("inf") else Fraction(axis.af)
+            return (Fraction(axis.pf), Fraction(axis.pf)), \
+                (Fraction(axis.vf), Fraction(axis.vf)), (af, af)
+        else:
+            af = Fraction(0) if axis.jmax == float("inf") else Fraction(axis.af)
+            return None, (Fraction(axis.vf), Fraction(axis.vf)), (af, af)
+    # Continuation after own end at constant acceleration.
+    if sample_t is not None:
+        s_iv = (sample_t - ti.interval(120)[1], sample_t - ti.interval(120)[0])
+    else:
+        s_iv = iv_sub(t_iv, ti.interval(120))
+    af = Fraction(axis.af)
+    a_cont = Fraction(0) if af == 0 else af
+    if axis.jmax == float("inf"):
+        a_cont = Fraction(0)
+    vf = Fraction(axis.vf)
+    v = iv_add((vf, vf), iv_scale(s_iv, a_cont))
+    if c == "position":
+        pf = Fraction(axis.pf)
+        p = iv_add(iv_add((pf, pf), iv_scale(s_iv, vf)),
+                   iv_scale(iv_mul(s_iv, s_iv), a_cont / 2))
+        return p, v, (a_cont, a_cont)
+    return None, v, (a_cont, a_cont)
+
+
+def _check_phase_line(sample_axes, phase_axes, phase_info, tol_scale=0.0):
+    """Check straight-line consistency of active Phase axes at one sample."""
+    if phase_info is None or not phase_axes:
+        return True
+    u = phase_info["u"]
+    axes_eval = []
+    for pos, idx in enumerate(phase_axes):
+        axis, state = sample_axes[idx]
+        axes_eval.append((axis, state, u[pos]))
+    ref_s = None
+    ref_v = None
+    ref_a = None
+    for axis, (p, v, a), ui in axes_eval:
+        if ui == 0:
+            p0 = Fraction(axis.p0)
+            if not _result_close(p, (p0, p0)):
+                return False
+            if not (_result_close(v, (Fraction(0), Fraction(0))) and
+                    _result_close(a, (Fraction(0), Fraction(0)))):
+                return False
+        else:
+            p0 = Fraction(axis.p0)
+            s_val = (p - p0) / ui
+            v_val = v / ui
+            a_val = a / ui
+            if ref_s is None:
+                ref_s, ref_v, ref_a = s_val, v_val, a_val
+            else:
+                if not _result_close(p, (p0 + ui * ref_s, p0 + ui * ref_s)):
+                    return False
+                if not _result_close(v, (ui * ref_v, ui * ref_v)):
+                    return False
+                if not _result_close(a, (ui * ref_a, ui * ref_a)):
+                    return False
+    return True
+
+
+def _parse_result_states(tokens, n, start):
+    need = 3 * n
+    if len(tokens) < start + need:
+        raise ValueError("truncated result states")
+    vals = list(map(float, tokens[start:start + need]))
+    if not all(math.isfinite(x) for x in vals):
+        raise ValueError("non-finite result state")
+    states = [[Fraction(v) for v in vals[3 * i:3 * i + 3]] for i in range(n)]
+    return states, start + need
+
+
+def _validate_success_result(exp, case, toks):
+    """Validate states/samples of a successful result; return an error string or None."""
+    n = case.n
+    states, pos = _parse_result_states(toks, n, 3)
+    extras = []
+    if pos < len(toks):
+        if toks[pos] != "extra":
+            raise ValueError(f"unexpected result fields for {case.key}")
+        m = int(toks[pos + 1])
+        pos += 2
+        for _ in range(m):
+            t_tok = float(toks[pos])
+            if not math.isfinite(t_tok) or t_tok < 0:
+                raise ValueError(f"bad sample time for {case.key}")
+            t_frac = Fraction(t_tok)
+            pos += 1
+            st, pos = _parse_result_states(toks, n, pos)
+            extras.append((t_frac, st))
+    if pos != len(toks):
+        raise ValueError(f"trailing result fields for {case.key}")
+    # Endpoint validation at overall T.
+    for ap in exp.axes:
+        i = ap.index
+        p, v, a = states[i]
+        res = _close_expected_state(ap.axis, exp.T,
+                                    ap.own_time if ap.own_time is not None else Exact(0))
+        pu, vv, aa = res
+        if pu is not None and not _result_close(p, pu):
+            return f"axis {i} p_end {float(p):.17g} wrong"
+        if vv is not None and not _result_close(v, vv):
+            return f"axis {i} v_end {float(v):.17g} wrong"
+        if aa is not None and not _result_close(a, aa):
+            return f"axis {i} a_end {float(a):.17g} wrong"
+    if exp.scalar is not None:
+        sample_axes = [(exp.axes[i].axis, tuple(states[i])) for i in range(n)]
+        if not _check_phase_line(sample_axes, exp.phase_axes, exp.scalar):
+            return "phase straight-line relation violated at T"
+    for t_frac, st in extras:
+        if exp.scalar is not None:
+            sample_axes = [(exp.axes[i].axis, tuple(st[i])) for i in range(n)]
+            if not _check_phase_line(sample_axes, exp.phase_axes, exp.scalar):
+                return f"phase straight-line relation violated at t={float(t_frac):g}"
+        for i in range(n):
+            ap = exp.axes[i]
+            axis = ap.axis
+            p, v, a = st[i]
+            if not axis.enabled:
+                res = _close_expected_state(axis, exp.T, Exact(0), sample_t=t_frac)
+                for got, want, what in zip((p, v, a), res, ("p", "v", "a")):
+                    if not _result_close(got, want):
+                        return f"disabled axis {i} {what} wrong at t={float(t_frac):g}"
+                continue
+            A = Fraction(axis.amax)
+            if not math.isfinite(float(a)) or abs(a) > A * (1 + TAU):
+                return f"axis {i} acceleration limit at t={float(t_frac):g}"
+            if axis.control == "position":
+                V = Fraction(axis.vmax)
+                if not math.isfinite(float(v)) or abs(v) > V * (1 + TAU):
+                    return f"axis {i} velocity limit at t={float(t_frac):g}"
+            res = _close_expected_state(axis, exp.T, ap.own_time, sample_t=t_frac)
+            pp, vv, aa = res
+            if pp is not None and not _result_close(p, pp):
+                return f"axis {i} p wrong at t={float(t_frac):g}"
+            if vv is not None and not _result_close(v, vv):
+                return f"axis {i} v wrong at t={float(t_frac):g}"
+            if aa is not None and not _result_close(a, aa):
+                return f"axis {i} a wrong at t={float(t_frac):g}"
+    return None
+
+
+def compare(case_lines, result_lines, verbose=True, allow_unreported=False):
+    """Validate result lines against expected many-axis plans.
+
+    Returns the number of unexpected differences (0 when all pass).
+    Raises ValueError for empty/malformed files, mismatched ids, or bad syntax.
+    """
+    cases = parse_case_lines(case_lines) if isinstance(case_lines, (list, tuple)) else None
+    if cases is None:
+        cases = parse_case_lines(case_lines)
+    results = parse_result_lines(result_lines)
+    if not cases:
+        raise ValueError("empty case file")
+    if cases.keys() != results.keys():
+        missing = sorted(cases.keys() - results.keys())[:5]
+        extra = sorted(results.keys() - cases.keys())[:5]
+        raise ValueError(f"mismatched result ids (missing {missing}, unknown {extra})")
+    failures = 0
+    for key, case in cases.items():
+        exp = expected(case)
+        toks = results[key]
+        n = case.n
+        bad = None
+        try:
+            code = int(toks[0])
+            duration = Fraction(float(toks[1]))
+            reported = toks[2]
+        except Exception:
+            failures += 1
+            if verbose:
+                print(f"differs: {key} malformed result {toks}")
+            continue
+        if not allow_unreported and reported == "unreported":
+            bad = f"unreported mode (expected {getattr(exp, 'reported', '?')})"
+        elif isinstance(exp, ExpectedError):
+            if code != exp.code:
+                bad = f"code {code} != expected {exp.code}"
+            elif reported != exp.reported:
+                if not (allow_unreported and reported == "unreported"):
+                    bad = f"reported {reported} != expected {exp.reported}"
+            if len(toks) > 3 and code < 0:
+                # A failed call must not return a trajectory.
+                bad = bad or "error result carries state fields"
+        else:
+            if code not in (0, 1):
+                bad = f"code {code} is not success"
+            else:
+                # Duration.
+                T = exp.T
+                if T.exact is not None and T.exact == 0:
+                    if duration != 0:
+                        bad = f"duration {float(duration)} != 0"
+                else:
+                    lo, hi = T.interval(140)
+                    mid = (lo + hi) / 2
+                    if not math.isfinite(float(toks[1])) or duration < 0:
+                        bad = f"bad duration token {toks[1]}"
+                    elif abs(duration - mid) > REL_TOL * mid:
+                        bad = f"duration {float(duration):.17g} != expected {float(mid):.17g}"
+                if bad is None and reported != exp.reported:
+                    if not (allow_unreported and reported == "unreported"):
+                        bad = f"reported {reported} != expected {exp.reported}"
+                if bad is None:
+                    try:
+                        bad = _validate_success_result(exp, case, toks)
+                    except ValueError as exc:
+                        bad = str(exc)
+        if bad is not None:
+            failures += 1
+            if verbose and failures <= 15:
+                print(f"differs: {key} {toks[:4]} :: {bad}")
+    if verbose:
+        print(f"{len(cases)} mode cases, {failures} unexpected differences.")
+    return failures
+
+
+# ---------------------------------------------------------------------------
+# Case generator and edge cases
+# ---------------------------------------------------------------------------
+
+def make_axis(p0, v0, a0, pf, vf, af, V, A, J,
+              control="position", sync="Time", enabled=True):
+    return InputAxis(p0, v0, a0, pf, vf, af, V, A, J,
+                     control=control, sync=sync, enabled=enabled)
+
+
+def sp(D=0.0, v0=0.0, a0=0.0, vf=0.0, af=0.0, V=1.0, A=1.0, J=1.0,
+       p0=0.0, control="position", sync="Time", enabled=True, pf=None):
+    if pf is None:
+        pf = p0 + D
+    return make_axis(p0, v0, a0, pf, vf, af, V, A, J, control, sync, enabled)
+
+
+def make_case(key, specs, control="position", sync="Time", kind="modes"):
+    axes = []
+    for s in specs:
+        if isinstance(s, InputAxis):
+            if kind == "modes":
+                axes.append(InputAxis(
+                    **s.fields, control=control, sync=sync, enabled=s.enabled))
+            else:
+                axes.append(s)
+            continue
+        s = dict(s)
+        c = s.pop("control", control)
+        sy = s.pop("sync", sync)
+        en = s.pop("enabled", True)
+        if kind == "modes":
+            c, sy = control, sync
+        p0 = s.pop("p0", 0.0)
+        if "pf" in s:
+            pf = s.pop("pf")
+        else:
+            pf = p0 + s.pop("D", 0.0)
+        axes.append(InputAxis(p0=p0, v0=s.pop("v0"), a0=s.pop("a0"),
+                              pf=pf, vf=s.pop("vf"), af=s.pop("af"),
+                              vmax=s.pop("V"), amax=s.pop("A"), jmax=s.pop("J"),
+                              control=c, sync=sy, enabled=en))
+    return ModeCase(key, axes, control, sync, line_kind=kind)
+
+
+def oracle_cases():
+    """Cases whose settings fit one Ruckig multi-DoF input (global mode, enabled mask)."""
+    cases = []
+
+    def add(key, specs, control="position", sync="Time"):
+        cases.append(make_case(key, specs, control, sync, "modes"))
+
+    # Blocked examples (time synchronization).
+    add("blocked_accel", [
+        sp(D=0, v0=1, vf=1, V=1, A=1, J=float("inf")),
+        sp(D=1, v0=0, vf=0, V=1, A=1, J=float("inf"))])
+    add("blocked_accel_swapped", [
+        sp(D=1, v0=0, vf=0, V=1, A=1, J=float("inf")),
+        sp(D=0, v0=1, vf=1, V=1, A=1, J=float("inf"))])
+    add("blocked_jerk", [
+        sp(D=0, v0=0, a0=1, vf=0, af=1, V=1, A=1, J=1),
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1)])
+    add("blocked_jerk_swapped", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(D=0, v0=0, a0=1, vf=0, af=1, V=1, A=1, J=1)])
+
+    # Rest to rest, 2 to 8 axes.
+    for n in range(2, 9):
+        specs = []
+        for k in range(n):
+            D = (-1) ** k * (0.5 + 0.37 * k)
+            specs.append(sp(D=D, V=0.5 + 0.2 * (k % 3), A=0.4 + 0.25 * (k % 4),
+                            J=0.8 + 0.3 * (k % 5)))
+        add(f"rest_to_rest_{n}", specs)
+
+    # Phase example in Time and Phase modes.
+    example = [sp(D=10, V=1, A=10, J=float("inf")),
+               sp(D=10, V=100, A=0.5, J=float("inf"))]
+    add("phase_example_time", example, "position", "Time")
+    add("phase_example_phase", example, "position", "Phase")
+
+    # Collinear with a negative u and one u = 0.
+    add("collinear_negative_zero_phase", [
+        sp(D=2, p0=1, V=1, A=1, J=float("inf")),
+        sp(D=-2, p0=-2, V=5, A=0.5, J=float("inf")),
+        sp(D=0, p0=5, V=1, A=1, J=float("inf")),
+    ], "position", "Phase")
+
+    # Rest-to-rest displacement-only tuples remain collinear with rescaled u
+    # even after one displacement changes by 1 ulp (spec's row is ambiguous).
+    d_ulp = math.nextafter(10.0, math.inf)
+    add("collinear_rest_one_ulp", [
+        sp(D=10, V=1, A=10, J=float("inf")),
+        sp(D=d_ulp, V=100, A=0.5, J=float("inf")),
+    ], "position", "Phase")
+
+    # Moving collinear input, one velocity component changed by 1 ulp -> fallback.
+    v_ulp = math.nextafter(0.5, math.inf)
+    add("collinear_one_ulp_fallback", [
+        sp(D=1, v0=0.5, a0=0.25, vf=0.5, af=0, V=1, A=1, J=1),
+        sp(D=1, v0=v_ulp, a0=0.25, vf=0.5, af=0, V=1, A=1, J=1),
+    ], "position", "Phase")
+
+    # Collinear, scalar problem has no motion at any duration -> fallback to Time.
+    add("scalar_no_motion_fallback", [
+        sp(D=1, v0=0, a0=1, vf=0, af=0, V=1, A=10, J=10),
+        sp(D=1, v0=0, a0=1, vf=0, af=0, V=10, A=1, J=0.1),
+    ], "position", "Phase")
+
+    # TimeIfNecessary: one rest target, one moving target.
+    add("time_if_necessary_mixed", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(D=0.2, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1),
+    ], "position", "TimeIfNecessary")
+
+    # None: a faster axis with vf != 0 passes its target; limits hold to T.
+    add("none_moving_target", [
+        sp(D=1, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1),
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+    ], "position", "None")
+
+    # None: continuation leaves the velocity limit -> ErrorSynchronizationCalculation.
+    add("none_sync_error", [
+        sp(D=0.5, v0=0, a0=0, vf=0, af=1, V=1, A=1, J=1),
+        sp(D=10, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+    ], "position", "None")
+
+    # Disabled axis with nonsense limits and target; plus all disabled.
+    add("disabled_nonsense", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=1, D=1000, v0=2, a0=1, vf=-7, af=3, V=-1, A=0, J=-2,
+           enabled=False),
+    ])
+    add("all_disabled", [
+        sp(p0=1, D=5, v0=2, a0=1, vf=0, af=0, V=-1, A=-1, J=-1, enabled=False),
+        sp(p0=-2, D=3, v0=-1, a0=0.5, vf=0, af=0, V=0, A=0, J=0, enabled=False),
+    ])
+    add("disabled_with_a0_nonzero_time", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=0, D=0, v0=0.25, a0=1.5, vf=0, af=0, V=-2, A=0, J=0,
+           enabled=False),
+    ])
+
+    # One axis in every mode and control/limit kind.
+    one = sp(D=1, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1)
+    for sync in ("Time", "TimeIfNecessary", "Phase", "None"):
+        add(f"one_axis_{sync.lower()}", [dict(D=1, v0=0, a0=0, vf=0.5, af=0,
+                                              V=1, A=1, J=1, sync=sync)],
+            "position", sync)
+    add("one_axis_pstate_time", [sp(D=1, v0=0, vf=0, V=1, A=1, J=float("inf"))])
+    add("one_axis_vstate_time", [sp(D=0, v0=0.5, a0=0.25, vf=1.0, af=0.0,
+                                     V=1, A=1, J=1, control="velocity")],
+        "velocity", "Time")
+    add("one_axis_vaccel_time", [sp(D=0, v0=0.5, a0=0.25, vf=1.0, af=0.0,
+                                     V=1, A=1, J=float("inf"), control="velocity")],
+        "velocity", "Time")
+
+    # Permuted axes.
+    spec3 = [
+        dict(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        dict(D=-0.4, v0=0.2, a0=-0.1, vf=-0.2, af=0.1, V=0.8, A=0.7, J=1.2),
+        dict(D=0.7, v0=0.1, a0=0.2, vf=0, af=-0.3, V=1.2, A=0.5, J=2.0),
+    ]
+    add("permuted_base", spec3)
+    add("permuted_reverse", spec3[::-1])
+    add("permuted_rotated", [spec3[1], spec3[2], spec3[0]])
+
+    # Error table rows representable globally.
+    add("invalid_limit_lowest", [
+        sp(D=1, V=1, A=1, J=1),
+        sp(D=1, V=-1, A=1, J=1),
+        sp(D=1, V=0, A=1, J=1)])
+    add("invalid_target_af_inf_jerk", [
+        sp(D=1, v0=0, vf=0, af=1, V=1, A=1, J=float("inf"))])
+    add("invalid_settled_speed", [
+        sp(D=1, v0=0.4, a0=1, vf=0, af=0, V=0.5, A=1, J=1)])
+    add("invalid_velocity_range", [
+        sp(D=0, v0=3000, a0=0, vf=0, af=0, V=1, A=1, J=1, control="velocity")],
+        "velocity", "Time")
+
+    # Random time-synchronized jerk-limited position cases (same shape as sync.py).
+    rng = random.Random(11)
+
+    def rest_axis():
+        return dict(D=rng.uniform(-12, 12), v0=0, a0=0, vf=0, af=0,
+                    V=rng.uniform(0.5, 5), A=rng.uniform(0.3, 5),
+                    J=rng.uniform(0.5, 20))
+
+    def general_axis():
+        V, A, J = rng.uniform(0.5, 5), rng.uniform(0.3, 5), rng.uniform(0.5, 20)
+
+        def state():
+            u = rng.uniform(-V, V)
+            return u, rng.uniform(-min(A, math.sqrt(2 * J * (V + u))),
+                                  min(A, math.sqrt(2 * J * (V - u))))
+
+        v0, a0 = state()
+        vf, back = state()
+        return dict(D=rng.uniform(-12, 12), v0=v0, a0=a0, vf=vf, af=-back,
+                    V=V, A=A, J=J)
+
+    for k in range(60):
+        if k % 3 == 0:
+            specs = [rest_axis() for _ in range(rng.randint(2, 8))]
+            tag = "time_random_rest"
+        elif k % 3 == 1:
+            specs = [general_axis() for _ in range(rng.randint(2, 8))]
+            tag = "time_random_general"
+        else:
+            specs = [rest_axis() if rng.random() < 0.5 else general_axis()
+                     for _ in range(rng.randint(2, 8))]
+            tag = "time_random_mixed"
+        add(f"{tag}_{k}", specs)
+
+    # Random acceleration-limited position cases.
+    for k in range(25):
+        specs = []
+        for _ in range(rng.randint(2, 5)):
+            V = rng.uniform(0.5, 5)
+            A = rng.uniform(0.5, 5)
+            v0 = rng.uniform(-V, V)
+            vf = rng.uniform(-V, V)
+            specs.append(sp(D=rng.uniform(-8, 8), v0=v0, vf=vf, V=V, A=A,
+                            J=float("inf")))
+        add(f"pstate_random_{k}", specs)
+
+    # Random jerk-limited velocity-control cases.
+    for k in range(25):
+        specs = []
+        for _ in range(rng.randint(2, 5)):
+            A = rng.uniform(0.5, 5)
+            J = rng.uniform(0.5, 20)
+            specs.append(sp(D=0, v0=rng.uniform(-10, 10), a0=rng.uniform(-A, A),
+                            vf=rng.uniform(-10, 10), af=rng.uniform(-A, A),
+                            V=1, A=A, J=J, control="velocity"))
+        add(f"vstate_random_{k}", specs, "velocity", "Time")
+
+    # Random acceleration-limited velocity-control cases.
+    for k in range(10):
+        specs = []
+        for _ in range(rng.randint(2, 4)):
+            A = rng.uniform(0.5, 5)
+            specs.append(sp(D=0, v0=rng.uniform(-20, 20), a0=0,
+                            vf=rng.uniform(-20, 20), af=0, V=1, A=A,
+                            J=float("inf"), control="velocity"))
+        add(f"vaccel_random_{k}", specs, "velocity", "Time")
+
+    # Random collinear phase cases (dyadic values ensure exact collinearity).
+    u_sets = [(1, -1), (1, 2), (1, -0.5, 0), (0.5, 0.5), (2, -1, 0.5),
+              (0, 1, -1)]
+    for k, us in enumerate(u_sets):
+        specs = []
+        for idx, ui in enumerate(us):
+            if ui == 0:
+                specs.append(sp(D=0, p0=0.5 + idx, V=1, A=1, J=1))
+            else:
+                specs.append(sp(D=2 * ui, p0=idx * 0.25, V=abs(ui) * 2 + 1,
+                                A=abs(ui) * 1 + 0.5, J=abs(ui) * 2 + 1))
+        add(f"phase_collinear_rest_{k}", specs, "position", "Phase")
+
+    # Random collinear phase with moving boundary states (dyadic).
+    for k in range(4):
+        specs = []
+        us = (1, -2, 1) if k % 2 == 0 else (0.5, 1)
+        for idx, ui in enumerate(us):
+            if ui == 0:
+                specs.append(sp(D=0, p0=idx, V=1, A=1, J=1))
+            else:
+                specs.append(sp(D=ui * 1, v0=ui * 0.25, a0=ui * 0.25,
+                                vf=ui * 0.5, af=-ui * 0.25,
+                                p0=idx * 0.5,
+                                V=abs(ui) * 2, A=abs(ui) * 2, J=abs(ui) * 2))
+        add(f"phase_collinear_moving_{k}", specs, "position", "Phase")
+
+    # Phase velocity control with collinear dyadic velocities/accelerations.
+    for k in range(3):
+        us = (1, -2, 0) if k == 0 else ((0.5, 1) if k == 1 else (1,))
+        specs = []
+        for idx, ui in enumerate(us):
+            p0 = idx * 1.25
+            if ui == 0:
+                specs.append(sp(D=0, p0=p0, v0=0, a0=0, vf=0, af=0,
+                                V=1, A=1, J=1, control="velocity"))
+            else:
+                specs.append(sp(D=0, p0=p0, v0=ui * 0.5, a0=ui * 0.25,
+                                vf=ui * 1.0, af=-ui * 0.25,
+                                V=1, A=abs(ui) * 1 + 1, J=abs(ui) * 1 + 1,
+                                control="velocity"))
+        add(f"phase_velocity_collinear_{k}", specs, "velocity", "Phase")
+
+    # Phase zero vector u = 0.
+    add("phase_zero_u", [
+        sp(D=0, p0=1, V=1, A=1, J=1),
+        sp(D=0, p0=-3, V=2, A=2, J=2),
+    ], "position", "Phase")
+
+    # All axes disabled with valid fields (T = 0; state at 0 is the current state).
+    add("all_disabled_valid", [
+        sp(p0=1, D=5, v0=2, a0=1, vf=0, af=0, V=1, A=1, J=1, enabled=False),
+        sp(p0=-2, D=3, v0=-1, a0=0.5, vf=0, af=0, V=1, A=1, J=1, enabled=False),
+    ])
+    add("disabled_valid_nonsense_target", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(p0=1, D=998, v0=2, a0=1, vf=0, af=0, V=1, A=0, J=0,
+           enabled=False),
+    ])
+
+    # TimeIfNecessary variations: rest axis faster than moving axis, and all rest.
+    add("time_if_necessary_rest_faster", [
+        sp(D=0.01, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(D=0.2, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1),
+    ], "position", "TimeIfNecessary")
+    add("time_if_necessary_all_rest", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+        sp(D=0.1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1),
+    ], "position", "TimeIfNecessary")
+
+    # Phase cases where straight-line Phase is slower than Time (cross limits).
+    add("phase_cross_limits_a", [
+        sp(D=4, V=1, A=5, J=float("inf")),
+        sp(D=4, V=10, A=0.25, J=float("inf")),
+    ], "position", "Phase")
+    add("phase_cross_limits_b", [
+        sp(D=10, V=2, A=10, J=float("inf")),
+        sp(D=10, V=100, A=0.5, J=float("inf")),
+    ], "position", "Phase")
+
+    # No axes at all (n = 0 -> ErrorInvalidInput).
+    cases.append(ModeCase("no_axes", [], "position", "Time", "modes"))
+
+    # Phase with a Time axis is in override cases below.
+    # Phase fallback mixed control is in override cases below.
+    return cases
+
+
+def override_cases():
+    """Cases with per-axis control/synchronization overrides (checker-only)."""
+    cases = []
+
+    def add(key, specs):
+        cases.append(make_case(key, specs, "position", "Time", "overrides"))
+
+    # Spec error case: a Time axis and a longer None axis.
+    add("time_and_none_sync_error", [
+        sp(D=0.5, v0=0, a0=0, vf=0, af=1, V=1, A=1, J=1, sync="Time"),
+        sp(D=10, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, sync="None"),
+    ])
+
+    # Phase scalar group together with a Time axis.
+    add("phase_with_time", [
+        sp(D=2, V=1, A=1, J=1, sync="Phase"),
+        sp(D=-2, V=3, A=0.5, J=2, sync="Phase"),
+        sp(D=1, V=1, A=1, J=1, sync="Time"),
+    ])
+    add("phase_with_time_slower_time", [
+        sp(D=2, V=1, A=1, J=1, sync="Phase"),
+        sp(D=-2, V=3, A=0.5, J=2, sync="Phase"),
+        sp(D=5, V=1, A=1, J=1, sync="Time"),
+    ])
+
+    # Mixed control interfaces in a Time group.
+    add("mixed_controls_time", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, control="position",
+           sync="Time"),
+        sp(D=0, v0=0.5, a0=0.25, vf=1.0, af=0, V=1, A=1, J=1,
+           control="velocity", sync="Time"),
+    ])
+
+    # Mixed control interfaces in a Phase group fall back to Time.
+    add("mixed_controls_phase_fallback", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, control="position",
+           sync="Phase"),
+        sp(D=0, v0=0.5, a0=0.25, vf=1.0, af=0, V=1, A=1, J=1,
+           control="velocity", sync="Phase"),
+    ])
+
+    # Per-axis Time/None mixing with no error.
+    add("per_axis_mix_time_none", [
+        sp(D=0.5, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, sync="Time"),
+        sp(D=1, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1, sync="None"),
+    ])
+
+    # Per-axis TimeIfNecessary overrides with a Time axis.
+    add("per_axis_time_if_necessary", [
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1,
+           sync="TimeIfNecessary"),
+        sp(D=0.2, v0=0, a0=0, vf=0.5, af=0, V=1, A=1, J=1, sync="Time"),
+    ])
+
+    # Disabled axis with non-finite current state (ErrorInvalidInput, axis 0).
+    bad = sp(D=0, p0=float("nan"), v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1,
+             enabled=False)
+    add("disabled_nonfinite_state", [
+        bad,
+        sp(D=1, v0=0, a0=0, vf=0, af=0, V=1, A=1, J=1, sync="Time"),
+    ])
+    # Invalid ignored fields are accepted (velocity pf/vmax, position j=inf a0).
+    add("ignored_fields_accepted", [
+        sp(D=0, p0=0, pf=float("nan"), v0=0.5, a0=0.25, vf=1.0, af=0,
+           V=-3, A=1, J=1, control="velocity", sync="Time"),
+        sp(D=1, p0=0, v0=0, a0=float("nan"), pf=1, vf=0, af=0,
+           V=1, A=1, J=float("inf"), control="position", sync="Time"),
+    ])
+    return cases
+
+
+def all_cases():
+    return oracle_cases() + override_cases()
+
+
+def format_case_line(key, case):
+    lines = []
+    if case.line_kind == "modes":
+        mask = "".join("1" if a.enabled else "0" for a in case.axes) or "-"
+        tok = [key, "modes", str(len(case.axes)), case.global_control,
+               case.global_sync, mask]
+        for a in case.axes:
+            for name in ("p0", "v0", "a0", "pf", "vf", "af", "vmax", "amax", "jmax"):
+                tok.append(repr(float(getattr(a, name))))
+        lines.append(" ".join(tok))
+    else:
+        tok = [key, "overrides", str(len(case.axes))]
+        for a in case.axes:
+            for name in ("p0", "v0", "a0", "pf", "vf", "af", "vmax", "amax", "jmax"):
+                tok.append(repr(float(getattr(a, name))))
+            tok += [a.control, a.sync, "1" if a.enabled else "0"]
+        lines.append(" ".join(tok))
+    return lines
+
+
+def case_lines(which="all"):
+    if which == "oracle":
+        cases = oracle_cases()
+    elif which == "overrides":
+        cases = override_cases()
+    else:
+        cases = all_cases()
+    yield "# id kind ... (many-axis modes reference cases)"
+    for case in cases:
+        yield from format_case_line(case.key, case)
+
+
+def good_result_line(case, exp=None):
+    """Build a valid result line for a Plan (for self-tests and checker tests)."""
+    if exp is None:
+        exp = expected(case)
+    key = case.key
+    axes = case.resolved()
+    if isinstance(exp, ExpectedError):
+        return f"{key} {exp.code} 0 {exp.reported}"
+    n = len(axes)
+    T = exp.T
+    # Compute one shared scalar position for active Phase axes where p is free.
+    phase_s_ref = None
+    if exp.scalar is not None and not exp.scalar["zero"]:
+        sc = exp.scalar
+        if sc["control"] == "position":
+            # Target scalar position plus continuation after T_S if overall T > T_S.
+            lo, hi = T.interval(120)
+            if exp.T_S is not None:
+                cmp_t = compare_reals(exp.T_S, T, max_bits=240)
+            else:
+                cmp_t = 0
+            if cmp_t < 0:
+                s_iv = iv_sub((lo, hi), exp.T_S.interval(120))
+                delta = sc["delta"]
+                sf, af = sc["sigmaf"], sc["alphaf"]
+                a_cont = Fraction(0) if af == 0 else af
+                s_iv = iv_add(iv_add((delta, delta), iv_scale(s_iv, sf)),
+                              iv_scale(iv_mul(s_iv, s_iv), a_cont / 2))
+                phase_s_ref = (s_iv[0] + s_iv[1]) / 2
+            else:
+                phase_s_ref = sc["delta"]
+        else:
+            phase_s_ref = Fraction(0)
+    states = []
+    for i, ap in enumerate(exp.axes):
+        axis = ap.axis
+        ti = ap.own_time if ap.own_time is not None else Exact(0)
+        p_iv, v_iv, a_iv = _close_expected_state(axis, T, ti)
+        p = (p_iv[0] + p_iv[1]) / 2 if p_iv is not None else None
+        v = (v_iv[0] + v_iv[1]) / 2 if v_iv is not None else None
+        a = (a_iv[0] + a_iv[1]) / 2 if a_iv is not None else None
+        if exp.scalar is not None and i in exp.phase_axes:
+            pos = exp.phase_axes.index(i)
+            u = exp.scalar["u"][pos]
+            if phase_s_ref is not None:
+                p = Fraction(axis.p0) + u * phase_s_ref
+        if p is None:
+            p = Fraction(axis.p0)
+        states.extend([p, v, a])
+    toks = [key, "0", repr(float(T.as_float())), exp.reported]
+    toks += [repr(float(x)) for x in states]
+    return " ".join(toks)
+
+
+# ---------------------------------------------------------------------------
+# Self-test and command line
+# ---------------------------------------------------------------------------
+
+def self_test(verbose=False):
+    exp = {}
+    for case in all_cases():
+        e = expected(case)
+        exp[case.key] = e
+    # Worked examples from the spec.
+    e = exp["blocked_accel"]
+    assert not isinstance(e, ExpectedError) and abs(e.T.as_float() - 4.0) < 1e-12
+    e = exp["blocked_jerk"]
+    assert not isinstance(e, ExpectedError) and abs(e.T.as_float() - 4.0) < 1e-12
+    assert abs(exp["phase_example_time"].T.as_float() - 10.1) < 1e-12
+    assert abs(exp["phase_example_phase"].T.as_float() - 12.0) < 1e-12
+    assert exp["phase_example_phase"].reported == "scalar"
+    assert exp["collinear_one_ulp_fallback"].reported == "fallback"
+    assert exp["scalar_no_motion_fallback"].reported == "fallback"
+    assert exp["all_disabled"].T.exact == 0
+    assert isinstance(exp["none_sync_error"], ExpectedError)
+    assert exp["none_sync_error"].code == ERROR_SYNC
+    assert isinstance(exp["time_and_none_sync_error"], ExpectedError)
+    assert exp["time_and_none_sync_error"].code == ERROR_SYNC
+    assert exp["mixed_controls_phase_fallback"].reported == "fallback"
+    assert exp["phase_collinear_moving_0"].reported == "scalar"
+    assert exp["phase_zero_u"].reported == "scalar"
+    if verbose:
+        print(f"{len(exp)} expected plans computed.")
+    return exp
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command")
+    cases_cmd = commands.add_parser("cases")
+    cases_cmd.add_argument("--which", choices=("all", "oracle", "overrides"),
+                           default="oracle")
+    check = commands.add_parser("check")
+    check.add_argument("cases", type=argparse.FileType())
+    check.add_argument("results", type=argparse.FileType())
+    check.add_argument("--strict", action="store_true")
+    check.add_argument("--allow-unreported", action="store_true")
+    args = parser.parse_args()
+    if args.command == "cases":
+        for line in case_lines(args.which):
+            print(line)
+        return 0
+    self_test()
+    if args.command == "check":
+        fails = compare(args.cases, args.results, verbose=True,
+                        allow_unreported=args.allow_unreported)
+        return int(args.strict and fails > 0)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
