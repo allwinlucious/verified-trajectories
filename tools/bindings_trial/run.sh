@@ -20,7 +20,7 @@ if [ -x "$OUT/bazel-x86_64" ]; then
 fi
 
 wait_for_gap
-docker compose -p verified-trajectories run --rm -T "$@" \
+docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T "$@" \
     -v "$WORKSPACE:/work/rattle" \
     -v "$RATTLE_SRC:/work/build/rattle-src:ro" \
     rattle sh -c 'cd /work/rattle &&
@@ -31,7 +31,7 @@ docker compose -p verified-trajectories run --rm -T "$@" \
         cp --remove-destination bazel-bin/bindings_trial/velocity_shared "$out/libvelocity_bindings.so" &&
         cp --remove-destination bazel-bin/velocity/velocity "$out/velocity"'
 
-docker compose -p verified-trajectories run --rm -T \
+docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
     rattle sh -c 'cd /work/tools/bindings_trial/build &&
         ./velocity_cpp &&
         python3 ../python/caller.py --lib ./libvelocity_bindings.so --velocity ./velocity'

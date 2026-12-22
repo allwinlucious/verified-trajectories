@@ -56,18 +56,18 @@ splices the crate's code into an executable or shared-object image.
   cannot be called from a signal handler.
 - **Threads:** foreign code may call Rattle on any thread. A foreign thread gets its thread
   locals at its first call and loses them at thread end; a call must return on the thread
-  that made it, and otherwise borrows a Rattle stack of the default size. Nothing prevents
-  two threads from calling at once; pure exported functions such as velocity's have no
-  mutable shared state. Foreign code has a 100 KiB default stack guarantee
-  (`--foreign-stack`); the trial's exported functions are pure arithmetic with no shared
-  mutable state.
+  that made it, and otherwise borrows a Rattle stack of the default size. Calls can overlap.
+  `velocity_fastest` returns by value, while `velocity_with_duration` writes to caller-owned
+  storage. Foreign code has a 100 KiB default stack guarantee (`--foreign-stack`).
 
 ## Prototype (`tools/bindings_trial/`)
 
 Both scripts expect the compiler at `build/rattle-src/rattle/build/rattle`. In a worktree
 without that checkout, set `RATTLE_SRC` to its absolute path (the directory containing
 `rattle/`). Each script stages a private Bazel workspace with its own `MODULE.bazel`
-and waits for other `rattle-run` containers before invoking Bazel.
+and waits for other `rattle-run` containers before invoking Bazel. Run trials one at a time
+across checkouts sharing the cache. Simultaneous starts can both pass the poll, and two
+runs of the same script in one checkout also share output files.
 
 `run.sh` builds both joins and `//velocity:velocity` together, copies all three outputs
 into `tools/bindings_trial/build/` and runs the callers there in the x86-64 container.
@@ -75,6 +75,12 @@ The shim uses `proved = False` and exports:
 
 - `ProfileOut velocity_fastest(v0, vf, a_max, a_min)`
 - `bool velocity_with_duration(t_f, v0, vf, a_max, a_min, ProfileOut *out)`
+
+Rattle receives `out` as `&mut ProfileOut`. Every call, even one that returns false,
+requires a non-null, properly aligned pointer to an initialized `ProfileOut` (two doubles,
+`a` then `t`). Give the function exclusive writable access for the entire call. Use a
+separate output for each concurrent call and read the result only on true. In Python,
+create `q = Profile()` and pass `ctypes.byref(q)`. Passing `None` can crash Python.
 
 The trial does **not** call velocity's `run_case` domain guard, and its exports have no
 `requires`, so arbitrary C/Python inputs are not checked.
@@ -189,12 +195,17 @@ bound nor `run_case`'s totality specifies which profile reaches `send_result`.
 - Foreign code must stay within its stack allowance, preserve round-to-nearest with
   subnormals enabled and traps disabled, and never unwind or jump across Rattle frames.
   Its own memory, threads and system calls fall outside the trace.
-- The threat model goes beyond the printed imports. It trusts the front end, logic and
-  specs, compiler implementation, backend in the foreign setting, adapters, shims, hosted
-  runtime, second link, system linker and loader, libc, C++ and its compiler, other loaded
-  code, Linux and the machine. No theorem covers this foreign-linked executable.
+- Even with only `cc_deps`, the loop uses the Rust toolchain and links Rust's standard
+  library. The loop also trusts the backend in the foreign setting, adapters, shims,
+  hosted runtime, second link, system linker and loader, libc, C++ and its compiler,
+  and other loaded code. No theorem covers this foreign-linked executable.
 
 ## What verification survives
+
+Both the standalone and loop verdicts trust the logic and specs, AnTT's kernel,
+elaborator and cache, the Rattle front end, driver, compiler binary and bootstrap,
+Bazel, its build rules and caches, Linux and the machine. A stale proof or incorrect
+build can invalidate either verdict independently of the loop's two foreign axioms.
 
 - **Standalone velocity over pipes** retains its executable safety verdict and solver
   proofs. Its Rust-dialect `main` is unconfined and has no I/O contract. Parsing correctness,

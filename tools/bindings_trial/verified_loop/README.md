@@ -20,6 +20,9 @@ through the C ABI:
   `Rattle.velocity` to `Rattle.verified_loop` for the crate namespace), builds and proves
   with Bazel, runs the valid/invalid/negative cases, benchmarks and removes its workspace.
 
+Run only one trial at a time. The quiet period cannot prevent simultaneous launches
+from sharing the Bazel cache or overwriting the same results.
+
 The default compiler checkout is `build/rattle-src` under the repository root. In a
 worktree, set `RATTLE_SRC` to the absolute path of the checkout containing `rattle/`.
 

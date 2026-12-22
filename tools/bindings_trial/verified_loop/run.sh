@@ -13,7 +13,7 @@ PACKAGE="$WORKSPACE/verified_loop"
 build_package() {
     log=$1
     wait_for_gap
-    docker compose -p verified-trajectories run --rm -T \
+    docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
         -v "$WORKSPACE:/work/rattle" \
         -v "$RATTLE_SRC:/work/build/rattle-src:ro" \
         rattle sh -c 'cd /work/rattle &&
@@ -34,7 +34,7 @@ cp "$TRIAL/proofs/Invariants.antt" "$PACKAGE/proofs/Invariants.antt"
 
 # Positive: the proved binary and its printed axiom list.
 wait_for_gap
-docker compose -p verified-trajectories run --rm -T \
+docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
     -v "$WORKSPACE:/work/rattle" \
     -v "$RATTLE_SRC:/work/build/rattle-src:ro" \
     rattle sh -c 'cd /work/rattle &&
@@ -53,7 +53,7 @@ grep -q '^axiom verified_loop::send_result' "$OUT/verified_loop.verdict.axioms"
 echo "PASS: proved verdict built; axiom list copied to $OUT/verified_loop.verdict.axioms"
 
 # Valid run.
-docker compose -p verified-trajectories run --rm -T \
+docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
     rattle sh -c 'cd /work && ./tools/bindings_trial/build/verified_loop/verified_loop' \
     > "$OUT/valid.out"
 grep -q '^step=0 a=2 t=5$' "$OUT/valid.out"
@@ -64,7 +64,7 @@ cat "$OUT/valid.out"
 
 # Invalid C++ input (out of domain and NaN) must stop before solving/sending.
 for mode in 1 n; do
-    docker compose -p verified-trajectories run --rm -T \
+    docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
         rattle sh -c '
             status=0
             VERIFIED_LOOP_BAD_INPUT="$1" /work/tools/bindings_trial/build/verified_loop/verified_loop || status=$?
@@ -99,7 +99,7 @@ echo "PASS: removed-axiom variant rejected by the verdict"
 cp "$TRIAL/BUILD.bazel" "$PACKAGE/BUILD.bazel"
 
 # Cost per loop step (external wall clock, inside the emulated x86-64 container).
-docker compose -p verified-trajectories run --rm -T \
+docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
     rattle python3 /work/tools/bindings_trial/verified_loop/bench.py \
         /work/tools/bindings_trial/build/verified_loop/verified_loop \
         --steps 1000000 --runs 15 > "$OUT/bench.txt"

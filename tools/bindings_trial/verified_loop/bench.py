@@ -2,7 +2,7 @@
 """Measure wall-clock cost per control-loop step of the verified loop binary.
 
 Runs inside the x86-64 rattle container (never on the host). The valid run
-executes `steps` iterations; the VERIFIED_LOOP_BAD_INPUT=1 run stops at the
+executes 1,000,000 iterations. The VERIFIED_LOOP_BAD_INPUT=1 run stops at the
 first iteration (read_state + validation), so its median estimates process
 startup and can be subtracted for a startup-adjusted per-step figure.
 """
@@ -11,6 +11,8 @@ import os
 import statistics
 import subprocess
 import time
+
+STEPS = 1_000_000
 
 
 def timed(binary, runs, bad_input=False):
@@ -27,6 +29,10 @@ def timed(binary, runs, bad_input=False):
             raise SystemExit(f"run exited {last.returncode}, expected {expected}: {last.stderr!r}")
         if bad_input and last.stdout:
             raise SystemExit("bad-input run sent a result; it should stop before solving")
+        if not bad_input:
+            final = last.stdout.rstrip().rpartition(b"\n")[2]
+            if not final.startswith(f"step={STEPS - 1} ".encode()):
+                raise SystemExit(f"expected final step {STEPS - 1}, got {final!r}")
         samples.append(elapsed)
     return samples, last.stdout
 
@@ -34,7 +40,7 @@ def timed(binary, runs, bad_input=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
-    parser.add_argument("--steps", type=int, required=True)
+    parser.add_argument("--steps", type=int, choices=[STEPS], required=True)
     parser.add_argument("--runs", type=int, default=7)
     args = parser.parse_args()
 

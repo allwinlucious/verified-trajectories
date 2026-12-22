@@ -6,6 +6,7 @@ Run inside the x86-64 `rattle` container:
 
 import argparse
 import ctypes
+import math
 import subprocess
 import time
 
@@ -59,10 +60,15 @@ def bench_ctypes_overhead(calls):
 
 def bench_spawn(binary, calls=20):
     line = b"1 fastest 0 10 2 -2 0\n"
+    expected = subprocess.check_output([binary], input=line)
+    fields = expected.split()
+    if fields[:2] != [b"1", b"ok"] or tuple(map(float, fields[2:])) != (5.0, 2.0, 10.0):
+        raise SystemExit(f"unexpected velocity profile or endpoint: {expected!r}")
     start = time.perf_counter()
     for _ in range(calls):
-        out = subprocess.run([binary], input=line, stdout=subprocess.PIPE, check=True)
-        assert out.stdout.startswith(b"1 ok ")
+        answer = subprocess.check_output([binary], input=line)
+        if answer != expected:
+            raise SystemExit(f"unexpected velocity response: {answer!r}")
     elapsed = time.perf_counter() - start
     return elapsed * 1e6 / calls
 
@@ -86,6 +92,8 @@ def bench_pipe(binary, calls=2000):
     proc.stdin.close()
     proc.wait()
     assert proc.returncode == 0
+    if checksum != 5.0 * calls:
+        raise SystemExit(f"unexpected streaming checksum: {checksum}")
     return elapsed * 1e9 / calls, checksum
 
 
@@ -98,12 +106,19 @@ def bench_solver(binary, cases=1000, reps=1000):
         stdout=subprocess.PIPE,
         check=True,
     )
-    text = out.stdout.decode()
-    for word in text.split():
-        if word.startswith("seconds="):
-            seconds = float(word.split("=", 1)[1])
-            return seconds * 1e9 / (cases * reps)
-    raise AssertionError(text)
+    words = out.stdout.decode().split()
+    calls = cases * reps
+    if len(words) != 5 or words[0] != "solver_time":
+        raise SystemExit(f"unexpected solver output: {out.stdout!r}")
+    try:
+        stats = dict(word.split("=", 1) for word in words[1:])
+        seconds = float(stats["seconds"])
+        reported = int(stats["cases"]), int(stats["calls"]), float(stats["checksum"])
+    except (KeyError, ValueError) as exc:
+        raise SystemExit(f"malformed solver timing: {out.stdout!r}") from exc
+    if reported != (cases, calls, 5.0 * calls) or not 0 <= seconds < math.inf:
+        raise SystemExit(f"inconsistent solver timing: {out.stdout!r}")
+    return seconds * 1e9 / calls
 
 
 def main():

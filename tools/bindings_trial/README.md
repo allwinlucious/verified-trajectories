@@ -12,7 +12,11 @@ Reproducible prototype for `docs/calling-from-python-and-cpp.md`.
 - `run.sh` builds both joins and the standalone velocity fallback together in a private
   Bazel workspace, then runs the callers against the copies in the ignored `build/` folder.
 
-Both trial scripts use the x86-64 `rattle` container and wait for other `rattle-run`
-containers before building. They expect `build/rattle-src/rattle/build/rattle` under the
-repository root. For a worktree, set `RATTLE_SRC` to the absolute path of the compiler
+Run the trials one at a time, even across checkouts sharing the Bazel cache. Both scripts
+poll for active `rattle-run` containers, but simultaneous launches can both pass that check.
+Repeating a trial in the same checkout also replaces its output files.
+
+Both scripts use the x86-64 `rattle` container. They expect the compiler at
+`build/rattle-src/rattle/build/rattle` under the repository root.
+For a worktree, set `RATTLE_SRC` to the absolute path of the compiler
 checkout containing `rattle/`. Each run adds `rules_cc` only to its private module copy.
