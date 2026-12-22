@@ -339,7 +339,7 @@ def position_jerk_general_result(case, status, fields):
     time = general_replay(case, status, fields)
     j = case[-1]
     lo, hi = bounds(case)
-    require(time-lo <= lo/2**50 + 7*ETA/j and hi-time <= hi/2**50 + 7*ETA/j,
+    require(time-lo <= lo/2**52 + ETA/j and hi-time <= hi/2**52 + ETA/j,
             "duration outside the float optimality bound")
 
 

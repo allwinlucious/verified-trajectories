@@ -1,15 +1,22 @@
 pub mod Optimality
+pub mod Words
+pub mod Residual
+pub mod Minimum
 pub mod Bridge
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
 from Rattle.position_jerk_general.crate.proofs.Optimality use zero
+from Rattle.position_jerk_general.crate.proofs.Minimum use from_cover
 from Rattle.position_jerk_general.crate.proofs.Bridge use safe, bridge
-from Rattle.position_jerk_general.specs use number, Endpoints
+from Rattle.position_jerk_general.crate.proofs.Residual use filled
+from Rattle.position_jerk_general.specs use number, Endpoints, Scaled, value
 from std.Logic use inl, inr
+from std.Bool use Bool, true, false
 from Rattle.position_jerk_general.crate.needs use
-    motion-endpoints-returns-clause-integrated-goal,
-    motion-run_case-returns-goal,
+    nat-at_most-returns-clause-accepts-goal, motion-within-returns-clause-accepts-goal,
+    motion-endpoints-returns-clause-integrated-goal, motion-fill-returns-goal,
+    motion-run_case-returns-goal, motion-run_case-returns-clause-optimal-goal,
     motion-magnitude-returns-goal,
     motion-stationary-returns-clause-optimal-goal,
     motion-within-returns-goal, motion-solve-returns-clause-phase_one-goal,
@@ -134,11 +141,25 @@ pub nat-at_most-returns-clause-back {𝓁} : nat-at_most-returns-clause-back-goa
 nat-at_most-returns-clause-back k h ge = k.nonpos.ensures.back h
     (lin (k.sub.ensures.value & ge) (reify atom) unfold follows in tt)
 
+pub nat-at_most-returns-clause-accepts {𝓁} : nat-at_most-returns-clause-accepts-goal {𝓁}
+nat-at_most-returns-clause-accepts k le = decide k.nonpos.result refl
+  where
+    decide : (b : Bool) → k.nonpos.result ≡ b → k.nonpos.result ≡ true
+    decide true h = h
+    decide false h = absurd (k.nonpos.ensures.back h
+        (lin (k.sub.ensures.value & le) (reify atom) unfold follows in tt))
 
 pub motion-within-returns {𝓁} : motion-within-returns-goal {𝓁}
 motion-within-returns k h =
     (lin (k.at_most.ensures.value (grind_qf) & k.minus.ensures.value & k.plus.ensures.value & k.constant.ensures.value)
        (reify atom) unfold follows in tt, grind_qf)
+
+pub motion-within-returns-clause-accepts {𝓁} : motion-within-returns-clause-accepts-goal {𝓁}
+motion-within-returns-clause-accepts k (lo, hi) =
+    let lower = k.at_most.ensures.accepts
+      (lin (lo & k.minus.ensures.value & k.plus.ensures.value & k.constant.ensures.value)
+         (reify atom) unfold follows in tt) in
+    rw (lower, k.at_most-2.ensures.accepts hi) refl
 
 pub motion-solve-returns-clause-phase_one {𝓁} : motion-solve-returns-clause-phase_one-goal {𝓁}
 motion-solve-returns-clause-phase_one k =
@@ -169,13 +190,43 @@ motion-magnitude-returns k =
           & O.abs_of_nonneg ℚ_algebra x h) (reify atom) unfold follows in tt)
     ]
 
+pub motion-fill-returns {𝓁} : motion-fill-returns-goal {𝓁}
+motion-fill-returns k (small, nn, cap) left right =
+    let a = k.args in
+    let base = Scaled a.b a.f a.p a.z a.h a.k 0 in
+    let bounds = filled base a.q k.residual-last.result small (k.residual-last.ensures.value small) nn cap in
+    let z : value 0 ≡ Q.𝟘 = zero-// (2 ^ 1074) in
+    elim k.if-cruise.branch [
+      | inl w ↦ rw w.value-is
+        (small, lin (bounds.0 & z) (reify atom) unfold follows in tt, lin (bounds.1 & z) (reify atom) unfold follows in tt)
+      | inr w ↦ elim w.if-left.branch [
+        | inl u ↦
+          let free = ap value (left w.if-cruise.is u.if-left.is) in
+          rw (w.value-is, u.value-is)
+            (small, lin (bounds.0 & free & z) (reify atom) unfold follows in tt,
+             lin (bounds.1 & free & z) (reify atom) unfold follows in tt)
+        | inr u ↦
+          let free = ap value (right w.if-cruise.is u.if-left.is) in
+          rw (w.value-is, u.value-is)
+            (small, lin (bounds.0 & free & z) (reify atom) unfold follows in tt,
+             lin (bounds.1 & free & z) (reify atom) unfold follows in tt)
+      ]
+    ]
+
 pub motion-run_case-returns {𝓁} : motion-run_case-returns-goal {𝓁}
 motion-run_case-returns k domain =
     let a = k.args in
-    elim k.if-inputs.branch [
+    elim k.if-inputs-close.branch [
       | inl w ↦ rw w.value-is w.solve.ensures.phase_one
       | inr w ↦ rw w.value-is (bridge a.d a.u a.b a.w a.f a.v a.a a.j domain)
     ]
+
+pub motion-run_case-returns-clause-optimal {𝓁} : motion-run_case-returns-clause-optimal-goal {𝓁}
+motion-run_case-returns-clause-optimal k domain accepted cover =
+    let a = k.args in
+    let checked = k.timed-close.ensures.value (grind_qf) in
+    from_cover a.d a.u a.b a.w a.f a.v a.a a.j a.p a.z a.h a.k a.c a.words.now
+      domain (rw k.shortest.ensures.value at checked) cover
 
 pub motion-endpoints-returns-clause-integrated {𝓁} : motion-endpoints-returns-clause-integrated-goal {𝓁}
 motion-endpoints-returns-clause-integrated k accepted =

@@ -2,8 +2,9 @@
 #![dialect(Rust)]
 
 mod nat;
+mod dyadic;
+mod isolation;
 mod motion;
-mod roots;
 mod candidates;
 
 fn main() {
@@ -13,7 +14,11 @@ fn main() {
         let Some(id) = fields.next() else { continue; };
         if id.starts_with('#') { continue; }
         let kind = fields.next();
-        let mut read = || fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN);
+        let mut read = || {
+            let x = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN);
+            // The identical-state test compares words.
+            if x == 0.0 { 0.0 } else { x }
+        };
         let (d, u, b, w, f) = (read(), read(), read(), read(), read());
         let (v, a, j) = (read(), read(), read());
         if kind != Some("pjgeneral") || fields.next().is_some()
@@ -27,11 +32,15 @@ fn main() {
             println!("{} ok 1 {:.16e} {:.16e} 0 0 0", id, b, -f);
             continue;
         }
-        for q in candidates::enumerate(d, u, b, w, f, v, a, j) {
+        let offers = candidates::enumerate(d, u, b, w, f, v, a, j);
+        let words: Vec<u64> = offers.iter().map(|q| q.time.to_bits()).collect();
+        let best = motion::shortest(&words);
+        for q in offers {
+            if q.time.to_bits() != best { continue; }
             let s = q.sign;
             if motion::run_case((s*d).to_bits(), (s*u).to_bits(), (s*b).to_bits(), (s*w).to_bits(), (s*f).to_bits(),
                                 v.to_bits(), a.to_bits(), j.to_bits(), q.p.to_bits(), q.z.to_bits(),
-                                q.h.to_bits(), q.k.to_bits(), q.c.to_bits()) {
+                                q.h.to_bits(), q.k.to_bits(), q.c.to_bits(), &words) {
                 println!("{} ok {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, s, q.p, q.z, q.h, q.k, q.c);
                 continue 'rows;
             }

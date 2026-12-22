@@ -73,7 +73,8 @@ def contacts(d, u, b, w, f, v, a, scale):
             yield f-b, f-b, True
         poly = [1, 0, 4*(l+r), -4*target, -delta**2]
         for x, y, sure in boxes(poly, 0, 2*a, scale):
-            if not y:
+            # Even a box containing zero must allow |delta| = |p-z| (p+z).
+            if not y or abs(delta) > 2*a*y:
                 continue
             if not x and delta:
                 yield max(Q(0), f-b), 2*y+f-b, False

@@ -238,7 +238,8 @@ exactly. Allow subnormals, including differences of a single least unit
 δ = 2⁻¹⁰⁷⁴. Use the actual target acceleration af. The binary checks
 inputs before testing for identical states. A malformed row or failed
 input check gives `id invalid` and processing continues. AnTT proves
-that a successful check implies `Inputs`, only in that direction.
+that the word-level input check succeeds exactly when `Inputs` holds.
+The parser canonicalizes signed zeros before the identical-state test.
 
 A contact row is `id ok sign p z h k c`. Multiply D, v0, a0, vf and af
 by sign (±1) and use the reference scaling above. The five binary64
@@ -248,18 +249,35 @@ the falling phase into p, c, z with jerks −1, 0, −1. Undo reflection
 and scaling for physical units. This representation preserves the zero
 acceleration on a long cruise. Time is the exact sum divided by J.
 
-The search submits its original choice first. If rejected, it tries the
-remaining proposals in duration order, clipping p, z, h, k and c to
-their switch bounds for violations up to A·2⁻⁴⁴. Every retry goes
-through the same exact dyadic checks.
+### Exact contact selection
+
+Use the binary64 inputs as dyadic rationals. For both orientations
+isolate the distinct polynomial roots on the closed branch intervals,
+including endpoints and even multiplicities. Decide each phase, peak and
+cruise inequality at the real contact, before rounding. In particular
+a negative hold or cruise disqualifies that root however small the
+violation. The endpoint replay tolerances below apply only after selection.
+
+For each feasible contact take the binary64 floor of its scaled duration
+S. Let q be the least such word and F its exact decoding. Select a contact
+with that word. Require the exact sum of the returned scaled phases to
+lie in [F(q), F(q+1)]. This also handles two real roots sharing a word.
+
+Round the switches down. If their sum would be negative, set z to −p.
+The five-phase duration sum then uses zero for the central fall, the
+lower bound on that duration. The two outer ramps remain nonnegative
+because their lower switch bounds are representable. Round remaining
+fixed holds down. Reserve one phase for the residual, using the cruise
+on a cruise branch, the right hold for two holds, the active hold for
+one, or a hold at a nonnegative switch on the no-hold branch. Such a
+hold need not be at A in the emitted approximation. With B the exact
+sum excluding this phase, round max(0,F(q)−B) **up**. A single rising
+line already has an exact duration as a difference of two input words.
 
 `id fallback H` means **no practical contact found**. H = 2⁴² seconds
 is the half-width of a spline pulse. A controller should handle this
-status separately. Even the following robot-scale input reaches it.
-
-```text
-track_edge_25044 pjgeneral -0.0028628417546078914 -2.8629935258528825 0 -2.8625382121179093 0.9106274699460213 2.8629935258528825 1.3466589754458342 910.6274699460213
-```
+status separately. It fails the optimality test. The binary retains
+this safety path if no minimum-word contact passes the checks.
 
 In scaled units remove a0 in |a0| and append the reversed removal
 of af in |af|. Let u,w be the inner velocities, S = H J, and R the
@@ -286,32 +304,29 @@ spline it proves only the `Bridge` inequalities. The
 argue the limits at every instant and construct the spline motion,
 including its exact end state. These steps are outside the machine proof.
 
-### Phase 2 target
+### Time optimality
 
-The comparison time is the attained minimum of
-`PositionJerkGeneral1D.closed_isLeast`. The test threshold for contact
-rows is |T − T*| ≤ ε T* + η with ε = 2⁻⁵⁰ and η = 7δ/J for underflow
-in scaled time. Require zero for identical states. The threshold is a
-numerical target. **Phase 2 is open for moving states.** Only identical
-states have an optimality proof in the binary. Acceptance gives no time
-guarantee. The former solver clause used neither its acceptance premise
-nor `IsLeast`.
+The comparison time T* is the attained minimum of
+`PositionJerkGeneral1D.closed_isLeast` for the supplied displacement
+and both supplied endpoint states. Require zero for identical states.
+For every valid input the target is
 
-The standalone AnTT lemma `error_sum_bound` adds errors. Suppose an ideal contact
-at T* has parameters P, Z, H, K, C. Require each returned parameter to
-differ by at most 2⁻⁵² times the magnitude of its ideal value plus δ.
-If 2|P| + 2|Z| + |H| + |K| + |C| ≤ 4 J T*, adding the errors in scaled
-time gives the stated bound. This size condition limits cancellation.
-For example, near a short ramp with nonzero initial acceleration,
-P and a0 can both be much larger than their difference. The condition
-then need not hold.
+    |T − T*| ≤ 2⁻⁵² T* + δ/J.
 
-Besides cancellation and the spline, endpoint tolerance is a third
-obstacle. The exact minimum can jump when rounding a target by even
-one bit. A contact within Phase 1 tolerance can finish far too early
-to reach the exact target. For `D v0 a0 vf af V A J` equal to
-`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5`, retrying replaces
-the spline with a 0.02 s contact while T* is about 0.82 s.
+This tightens the previous test threshold of 2⁻⁵⁰ T* + 7δ/J.
+The absolute term allows underflow in scaled time.
+
+**The general AnTT proof remains conditional.** The binary proves
+`Timed` on acceptance and `Safe` on either outcome of the selector
+for valid inputs. It proves that `Contact` and `Timed` together suffice
+for acceptance. If the generated words satisfy `Cover`, AnTT proves
+attainment, minimality against every `Motion`, reflection, and the time
+bound for accepted profiles. `Cover` requires a feasible real time in
+each reported interval and a representative no later than each
+competitor. The proof uses the minimum word, its successor spacing
+and the actual encoded sum. It has no parameterwise rounding or
+cancellation hypothesis. The [proof notes](../rattle/position_jerk_general/NOTES.md#time)
+describe the open steps from search to `Cover` and acceptance.
 
 The [strict checker](../tests/check_profiles.py) replays each constant
 jerk phase as a rational polynomial and tests interior velocity extrema.
@@ -323,22 +338,15 @@ tangencies in the lower bound. Only roots with proved existence and
 feasibility contribute to the upper bound. An unresolved interval after
 the final refinement fails the check.
 
-### Measurements
+### Regressions
 
-The strict suite passed on 20,019 generated rows and 28 edges, with
-zero fallbacks. On 90 review inputs that previously used the spline,
-one still did after retries. Of the 89 contacts, 86 missed the time
-target on the low side. All 90 passed Phase 1 replay.
-
-In the original review's one-tick experiment (constant jerk for 0.1
-to 10 ms), 2,777 of 13,571 `ok` rows with T* > 0 missed the bound.
-640 were reported far below T* (e.g. 0.001 s versus 0.801 s). The
-worst relative excess was 7.3·10⁻¹³. The review did not give a count
-for all low-side misses or a seed.
-
-The [seeded reproduction](../tests/position_jerk_general_optimality.py)
-gave one fallback in 11,565 valid replans after retries, down from 266.
-Of 11,564 contacts, 2,357 missed the bound, 1,535 below (734 below
-half T*) and 822 above. The worst relative excess was 1.57·10⁻¹².
-Tightening endpoint tolerance alone would reject accurate contacts
-before eliminating the short ones. See the [measurements](../rattle/position_jerk_general/NOTES.md#measurements).
+For `D v0 a0 vf af V A J` equal to
+`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5`, the old search
+clipped a negative cruise and returned 0.02 s. The exact branch tests
+give about 0.82 s. For `-1/128 -31/128 7/8 25/128 7/8 1 1.5 1` the
+no-hold quartic touches zero at p+z = 1/4. The optimum is 0.5 s.
+Increasing D by one binary64 step removes this root and raises the
+minimum above 3 s. Both jumps are in the
+[compiled-binary tests](../tests/position_jerk_general_optimality.py).
+See the [measurements](../rattle/position_jerk_general/NOTES.md#measurements)
+for the generated cases, one-tick replans and review inputs.

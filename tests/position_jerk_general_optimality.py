@@ -51,6 +51,41 @@ def edges(binary):
                0.0030909166386831046, 4.401230947212526, 4.540316968200775, 30.909166386831046),
               (-0.0002317177441827061, -2.3171780608159396, 0, -2.317176203849303,
                0.037139332727961244, 2.3171780608159396, 2.761051489175535, 371.39332727961244)]
+    # A negative cruise, even below one ulp, can precede a gap in feasible times.
+    jump = (-0.0019933333333333335, -0.1, 0, -0.099, 0.1, 0.1, 1, 5)
+    cases += [jump, (*(-x for x in jump[:5]), *jump[5:]),
+              (math.nextafter(jump[0], -math.inf), *jump[1:]),
+              (math.nextafter(jump[0], math.inf), *jump[1:]),
+              (-0.0004895833333333333, -0.1, 0, -0.09375, 2.5, 0.1, 10, 500),
+              (-0.002377807281587995, -1.1890107625821256, 0, -1.1886893972177415,
+               0.3213653643840813, 1.1890107625821256, 11.866290150963785, 160.68268219204066),
+              (-0.0028628417546078914, -2.8629935258528825, 0, -2.8625382121179093,
+               0.9106274699460213, 2.8629935258528825, 1.3466589754458342, 910.6274699460213)]
+    # Independent switch rounding loses the short time when p and z nearly cancel.
+    cases += [(-8.109624285376666e-05, -0.8101984623894128, -15.2793229650753, -0.8117263946859203,
+               -15.2793229650753, 1.2888616402170534, 15.2793229650753, 527.2017430447977),
+              (0.00011577644135042592, 1.1575025527815406, 5.261492431062086, 1.1580250603281432,
+               5.188658500990983, 3.1422352891524463, 12.339594684797591, 806.4932549727596)]
+    # A double root at p+z = 1/4 disappears one distance step above the tangent.
+    cases += [(x, -0.2421875, 0.875, 0.1953125, 0.875, 1, 1.5, 1)
+              for x in (-1/128, math.nextafter(-1/128, 0.), math.nextafter(-1/128, -1.))]
+    # Scaled times above 2^52 and a subnormal in just one coordinate.
+    cases += [(0, -1e6, 1e-6, 1e6, 1e-6, 1e6, 1e-6, 1e6),
+              (10000, 1e6, 0, -1e6, 0, 1e6, 1e-6, 1e6),
+              (tiny, 1, 0, 1, 0, 1, 1, 1),
+              (tiny, 1, tiny, 1, tiny, 2, 1, 1),
+              (0, 1, tiny, 1, 0, 2, 1, 1),
+              (-1, 0, tiny, 0, 0, 1, 1, 1),
+              (tiny, 0, 0, tiny, 0, 1, 1, 1),
+              (tiny, 1, 0, 1, 0, 1, 1e6, 1e6),
+              (-0., -0., -0., 0, 0, 1, 1, 1)]
+    # Rounding both the total and the cruise down can lose two spacings.
+    cases.append((7.944630754938178, 0.12370009290386419, -0.0026209585306311567,
+                  0.4126231274086418, -0.757161306300012, 0.5445889542970745,
+                  2.658772157400625, 17.95125036388621))
+    # At the speed cap the exact optimum is D/V. Halving either allowance fails.
+    cases += [(math.nextafter(3., 4.), 3, 0, 3, 0, 3, 1, 1),
+              (tiny, 1.25, 0, 1.25, 0, 1.25, 1, 1)]
     data = "".join(f"{i} pjgeneral " + " ".join(map(str, case)) + "\n"
                    for i, case in enumerate(cases))
     with tempfile.TemporaryDirectory() as work:
@@ -58,23 +93,13 @@ def edges(binary):
         source.write_text(data)
         output.write_text(subprocess.check_output([binary], input=data, text=True))
         print(check("position_jerk_general", source, output), "edge cases passed")
-
-    # These rounded targets straddle a jump in the exact minimum time.
-    for status, case in (
-        ("ok", (-0.0019933333333333335, -0.1, 0, -0.099, 0.1, 0.1, 1, 5)),
-        ("ok", (-0.0004895833333333333, -0.1, 0, -0.09375, 2.5, 0.1, 10, 500)),
-        ("ok", (-0.002377807281587995, -1.1890107625821256, 0, -1.1886893972177415,
-                0.3213653643840813, 1.1890107625821256, 11.866290150963785, 160.68268219204066)),
-        ("fallback", (-0.0028628417546078914, -2.8629935258528825, 0, -2.8625382121179093,
-                      0.9106274699460213, 2.8629935258528825, 1.3466589754458342, 910.6274699460213)),
-    ):
-        data = "review pjgeneral " + " ".join(map(str, case)) + "\n"
-        row = subprocess.check_output([binary], input=data, text=True).split()
-        if row[:2] != ["review", status]:
-            raise ValueError(f"expected {status}: {row}")
-        exact = tuple(map(Q, case))
-        time = general_replay(exact, status, numbers(row[2:]))
-        print(f"review {status} T={float(time):.9g}, T*≈{float(bounds(exact)[0]):.9g}")
+        for (_, (i, status, *fields)), eps, eta in zip(
+                list(rows(output))[-2:], (Q(1, 2**53), Q(1, 2**52)), (ETA, ETA/2)):
+            case = tuple(map(Q, cases[int(i)]))
+            time = general_replay(case, status, numbers(fields))
+            best = case[0]/case[5]
+            if abs(time-best) <= eps*best + eta:
+                raise ValueError(f"{i} no longer witnesses tightness")
 
 
 def ticks():
@@ -113,15 +138,17 @@ def report_ticks(source, profiles):
             fallback += 1
             continue
         lo, hi = bounds(case)
-        eta = 7*ETA/case[-1]
-        below += time < lo - lo/2**50 - eta
+        eta = ETA/case[-1]
+        below += hi-time > hi/2**52 + eta
         far += 2*time < lo
-        above += time > hi + hi/2**50 + eta
+        above += time-lo > lo/2**52 + eta
         worst = max(worst, (time-lo)/lo)
     if cases:
         raise ValueError("incomplete tick results")
     print(f"{total-fallback} ok, {fallback} fallback, {below+above} misses ({below} below, {far} below half, "
           f"{above} above), worst relative excess {float(worst):.6g}")
+    if fallback or below or above:
+        raise ValueError("one-tick replans failed the time bound")
 
 
 def compare(source, profiles, oracle):

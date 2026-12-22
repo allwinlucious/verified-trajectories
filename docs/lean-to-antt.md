@@ -511,7 +511,15 @@ from velocity to position. Each satisfies affine integral comparison
 on every subinterval, including with negative weights. The endpoint
 constraints include the initial and final accelerations.
 
-[rattle/position_jerk_general/specs/Motion.antt:23-45](../rattle/position_jerk_general/specs/Motion.antt#L23-L45)
+The comparison with Lean uses the following argument by hand. Ordinary
+integrals satisfy the affine bounds by monotonicity. Conversely, use
+weights 1 and −1 with constant bounds on each piece of a partition.
+Summing puts the primitive change between the lower and upper sums.
+The acceleration is Lipschitz, so both sums converge to its integral.
+The resulting velocity is continuous and the same argument applies to
+position.
+
+[rattle/position_jerk_general/specs/Motion.antt:23-29](../rattle/position_jerk_general/specs/Motion.antt#L23-L29)
 
 ```antt
 abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -520,70 +528,77 @@ IsLeast d u b w f v a j best =
     × ((t : ℝ) → Motion d u b w f v a j t → best ≤ t)
 
 abbrev pub Accurate : ℝ → ℝ → ℝ → Type 0
-Accurate j best t = abs (t - j * best) ≤ rat (1 // (2 ^ 50)) * j * best + rat (7 // (2 ^ 1074))
-
-abbrev pub Rounded : ℝ → ℝ → Type 0
-Rounded x y =
-    let e = rat (1 // (2 ^ 52)) * abs x + rat (1 // (2 ^ 1074)) in
-    (x - e ≤ y) × (y ≤ x + e)
-
-abbrev pub Duration : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
-Duration b f p z h k c = p + p + z + z + h + k + c + f - b
-
--- Error propagation for any reference sum. No search or minimality premise.
-abbrev pub Timing : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Timing b f j p z h k c best =
-    (P Z H K C : ℝ) → Duration b f P Z H K C ≡ j * best
-    → Duration 𝟘 𝟘 (abs P) (abs Z) (abs H) (abs K) (abs C) ≤ rat (4 // 1) * j * best
-    → Rounded P p → Rounded Z z → Rounded H h → Rounded K k → Rounded C c
-    → Accurate j best (Duration b f p z h k c)
+Accurate j best t = abs (t - j * best) ≤ rat (1 // (2 ^ 52)) * j * best + rat (1 // (2 ^ 1074))
 ```
 
-The safety proof checks the switch geometry and the integrated endpoint
-errors with exact dyadic arithmetic. The unconditional time proof covers
-identical states. In that case the interval is a point, so both primitive
-comparisons hold by equality. Zero is a lower bound for every competitor.
+For identical states, the [zero-duration proof](../rattle/position_jerk_general/proofs/Optimality.antt)
+constructs both primitives on a point. Every other duration is nonnegative.
 
-Phase 2 remains open for moving states. Acceptance proves `Safe` and
-gives no guarantee on time. The former `ContactTime` proof used neither
-acceptance nor `IsLeast`. The standalone
-[`error_sum_bound`](../rattle/position_jerk_general/proofs/Optimality.antt)
-adds five assumed errors with multiplicities 2, 2, 1, 1 and 1 under the
-size bound above. Only the identical-state branch proves optimality.
+For moving states, each candidate word n represents the interval from
+F(n) to F(n+1) in units of J times seconds. The following **premise remains
+unproved for the search**. Each listed interval must contain a feasible
+time for the exact input. The representatives must include a time no
+later than any competitor. For several roots in one interval choose the
+earliest one.
 
-[rattle/position_jerk_general/specs/Lib.antt:130-134](../rattle/position_jerk_general/specs/Lib.antt#L130-L134)
+[rattle/position_jerk_general/specs/Lib.antt:106-119](../rattle/position_jerk_general/specs/Lib.antt#L106-L119)
 
 ```antt
-abbrev pub Zero : ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
-Zero u b v a j =
-    Motion.IsLeast 𝟘 (rat (value u)) (rat (value b)) (rat (value u)) (rat (value b))
-        (rat (value v)) (rat (value a)) (rat (value j)) 𝟘
-    × Motion.Accurate (rat (value j)) 𝟘 𝟘
+-- For coincident words take the earliest represented real contact.
+abbrev pub Cover : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 1
+Cover d u b w f v a j words =
+    let path = Motion.Motion (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) in
+    (time : ℕ → ℝ)
+    × ((n : ℕ) → Listed n words → (n < top) × path (time n)
+        × (F n ≤ℝ F j ⊛ time n) × (F j ⊛ time n ≤ℝ F (n + 1)))
+    × ((t : ℝ) → path t → (n : ℕ) × Listed n words × (time n ≤ℝ t))
+
+abbrev pub Optimal : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Optimal d u b w f v a j p z h k c =
+    (best : ℝ) × Motion.IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) best
+    × Motion.IsLeast (neg (F d)) (neg (F u)) (neg (F b)) (neg (F w)) (neg (F f)) (F v) (F a) (F j) best
+    × Motion.Accurate (F j) best (rat (Scaled b f p z h k c))
 ```
 
-[rattle/position_jerk_general/src/motion.rt:99-117](../rattle/position_jerk_general/src/motion.rt#L99-L117)
+[Minimum.antt](../rattle/position_jerk_general/proofs/Minimum.antt)
+shows that the least word belongs to any accepted list. Its representative
+is no later than any other representative, since successive intervals
+share just one endpoint. Applying the second part of `Cover` gives
+`IsLeast`. Negating both integrands and their primitives carries the result
+back through reflection. The time check puts the exact duration sum
+in the same interval as the real minimum. The
+[word spacing proof](../rattle/position_jerk_general/proofs/Words.antt)
+bounds the width by 2⁻⁵² times the lower endpoint plus 2⁻¹⁰⁷⁴,
+even when the switches nearly cancel.
+
+For the reserved phase, [the rounding proof](../rattle/position_jerk_general/proofs/Residual.antt)
+uses the monotonicity of the gaps between consecutive words. If the
+other phases sum to a value between zero and the upper endpoint,
+`fill` puts the total inside the interval by rounding the remaining
+time up. The validator accepts every profile satisfying both the
+algebraic safety checks and the time interval check.
+
+[rattle/position_jerk_general/src/motion.rt:249-262](../rattle/position_jerk_general/src/motion.rt#L249-L262)
 
 ```rust
 #[total]
-pub fn solve<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64,
-                p: u64, z: u64, h: u64, k: u64, c: u64) -> bool
+pub fn run_case<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64,
+                p: u64, z: u64, h: u64, k: u64, c: u64, words: &[u64]) -> bool
     where l >= 1, logic l
-    requires domain { specs.Inputs d u b w f v a j }
-    ensures phase_one {
-        specs.Safe d u b w f v a j p z h k c result
+    ensures { specs.Inputs d u b w f v a j → specs.Safe d u b w f v a j p z h k c result }
+    ensures accepts {
+        specs.Inputs d u b w f v a j → specs.Contact d u b w f v a j p z h k c
+        → specs.Timed b f p z h k c (specs.shortest words.now) → result ≡ true
     }
-{
-    contact(d, u, b, w, f, v, a, j, p, z, h, k, c)
-}
-
-#[total]
-pub fn stationary<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
-    where l >= 1, logic l
-    ensures { result ≡ true → (d ≡ 0) × (u ≡ w) × (b ≡ f) }
+    ensures timing { result ≡ true → specs.Timed b f p z h k c (specs.shortest words.now) }
     ensures optimal {
-        specs.Inputs d u b w f v a j → result ≡ true → specs.Zero u b v a j
+        specs.Inputs d u b w f v a j → result ≡ true → specs.Cover d u b w f v a j words.now
+        → specs.Optimal d u b w f v a j p z h k c
     }
 ```
 
-See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
+The safety conclusion needs no search premise. The optimality conclusion
+also needs acceptance. The binary still lacks an AnTT proof that a
+valid moving input always produces a list satisfying `Cover` and an
+accepted profile. See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
 for the scaled units and the fallback spline.

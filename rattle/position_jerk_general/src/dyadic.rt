@@ -1,0 +1,93 @@
+#![dialect(Rust)]
+
+use crate::nat::{add_mul, mul, shift, word};
+use core::ops::{Add, Mul, Sub};
+
+// Signed magnitude times 2^exp. Remainder chains need compact coefficients:
+// keeping both sides of each subtraction would grow even for a zero remainder.
+#[derive(Clone)]
+pub struct D {
+    pub sign: i32,
+    limbs: Vec<u32>,
+    exp: i32,
+}
+
+fn compact(sign: i32, mut limbs: Vec<u32>, mut exp: i32) -> D {
+    while limbs.last() == Some(&0) {
+        limbs.pop();
+        exp += 32;
+    }
+    if limbs.is_empty() { return zero(); }
+    let mut start = 0;
+    while limbs[start] == 0 { start += 1; }
+    limbs.drain(..start);
+    D { sign, limbs, exp }
+}
+
+pub fn zero() -> D { D { sign: 0, limbs: Vec::new(), exp: 0 } }
+
+pub fn num(x: f64) -> D {
+    let bits = x.abs().to_bits();
+    let shift = (bits >> 52).max(1) - 1;
+    let mant = bits - (shift << 52);
+    compact(if x < 0.0 { -1 } else { 1 }, word(mant), shift as i32 - 1074)
+}
+
+impl D {
+    pub fn neg(&self) -> D {
+        D { sign: -self.sign, limbs: self.limbs.clone(), exp: self.exp }
+    }
+
+    pub fn square(&self) -> D { self * self }
+
+    pub fn half(mut self) -> D {
+        self.exp -= 1;
+        self
+    }
+
+    pub fn scale(&self, n: u32) -> D {
+        compact(self.sign, add_mul(&self.limbs, n, &[], 0), self.exp)
+    }
+
+    fn combine(&self, other: &D, sign: i32) -> D {
+        if other.sign == 0 { return self.clone(); }
+        if self.sign == 0 { return if sign > 0 { other.clone() } else { other.neg() }; }
+        let exp = self.exp.min(other.exp);
+        let x = shift(&self.limbs, (self.exp - exp) as u64);
+        let y = shift(&other.limbs, (other.exp - exp) as u64);
+        if self.sign == sign * other.sign {
+            return compact(self.sign, add_mul(&x, 1, &y, 0), exp);
+        }
+        let len = x.len().max(y.len());
+        let mut out = vec![0u32; len];
+        let mut borrow = 0i64;
+        for i in 0..len {
+            let a = if i < x.len() { x[x.len()-1-i] } else { 0 };
+            let b = if i < y.len() { y[y.len()-1-i] } else { 0 };
+            let t = a as i64 - b as i64 + borrow;
+            out[len-1-i] = t as u32;
+            borrow = t >> 32;
+        }
+        if borrow == 0 { return compact(self.sign, out, exp); }
+        for digit in &mut out { *digit = !*digit; }
+        compact(-self.sign, add_mul(&out, 1, &[], 1), exp)
+    }
+}
+
+impl Add for &D {
+    type Output = D;
+    fn add(self, y: &D) -> D { self.combine(y, 1) }
+}
+
+impl Sub for &D {
+    type Output = D;
+    fn sub(self, y: &D) -> D { self.combine(y, -1) }
+}
+
+impl Mul for &D {
+    type Output = D;
+    fn mul(self, y: &D) -> D {
+        if self.sign == 0 || y.sign == 0 { return zero(); }
+        compact(self.sign * y.sign, mul(&self.limbs, &y.limbs), self.exp + y.exp)
+    }
+}

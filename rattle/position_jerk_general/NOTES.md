@@ -6,35 +6,21 @@ Read `id pjgeneral D v0 a0 vf af V A J`. Each successful contact row is
 `id ok sign p z h k c`. The two switch accelerations are p and −z in
 the selected direction. Holds and cruise are in units of J times seconds.
 `id invalid` signals a malformed row or a failed domain check, even for
-identical states. The proof covers `inputs = true → Inputs` only.
-`id fallback 4398046511104` means **no practical contact found**. Decode
-the spline with the original input. Its duration exceeds 4.39·10¹³ s.
-This realistic case still reaches it after retries.
-
-```text
-track_edge_25044 pjgeneral -0.0028628417546078914 -2.8629935258528825 0 -2.8625382121179093 0.9106274699460213 2.8629935258528825 1.3466589754458342 910.6274699460213
-```
+identical states.
+`id fallback 4398046511104` signals failure to emit a checked minimum-time
+contact. The spline duration exceeds 4.39·10¹³ s. This outcome fails the
+time requirement.
 
 ## Proof boundary
 
-[The search](src/candidates.rt) enumerates both orientations and the
-no-hold, one-hold, two-hold and cruise families. It uses a pair of floats
-to keep the rounding residual during polynomial evaluation and a Newton
-correction after bisection. The search, parsing, reflection and formatting
-are in the Rust dialect. Search is a source of proposals outside the
-total solver contract. Its comparisons can lose close or repeated roots.
-After a rejected first choice, the search retries in time order. It clips
-switch and hold parameters up to A·2⁻⁴⁴ outside their bounds. Every
-attempt must pass the same solver checks.
-
 [The total solver](src/motion.rt) works on binary64 words in the selected
-orientation. For every valid input and **any** proposed contact, it selects
-a contact or a spline and proves `Safe`. The input adapter also gives
-`Inputs → Safe`. The solver uses the same dyadic integer arithmetic as
-`velocity_state`. AnTT proves the algebraic switch, peak and integrated
-endpoint conditions for contacts, and only the `Bridge` inequalities
-for splines. The pointwise bounds and spline construction below are
-arguments by hand.
+orientation. AnTT proves the input test in both directions. For valid
+inputs and **any** proposed contact and word list, `run_case` proves
+`Safe`. It accepts exactly when both `Contact` and `Timed` hold. The
+contact checks use the same dyadic integer arithmetic as `velocity_state`.
+AnTT proves the algebraic switch, peak and integrated endpoint conditions
+for contacts, and only the `Bridge` inequalities for splines. The
+pointwise bounds and spline construction below are arguments by hand.
 
 * For a contact, `Shape` checks nonnegative durations, the sign of a held
   acceleration and the switch limits. Linear interpolation bounds the
@@ -56,19 +42,151 @@ arguments by hand.
   bounded by one in scaled units. Both meet the pulses at zero acceleration,
   so the full motion reaches the prescribed final state.
 
+## Exact search
+
+[The search](src/candidates.rt) works in the scaled units of the
+[contact equations](../../spec/position-jerk-general-1dof.md#integrating-a-contact).
+It tries both orientations. Write b and f for the signed endpoint
+accelerations, B = VJ, Δ = r − l and W₆ = 6W. Multiplying the polynomial
+equations by three clears all odd denominators. [Compact dyadics](src/dyadic.rt)
+reuse the integer addition, multiplication and shifts from [nat](src/nat.rt).
+The following argument for the search is by hand.
+
+* [Isolation](src/isolation.rt) starts with P and the remainder of P′Q
+  modulo P, followed by negated remainders. Each division scales by
+  positive factors, so signs are unchanged. The drop in variations
+  over an open interval is the sum of sign Q over distinct roots of P.
+  Indeed, cancel the common polynomial factor throughout the chain.
+  At an interior zero of a middle term its neighbors have opposite signs.
+  At a root t of multiplicity k, P′Q/P has principal part kQ(t)/(x−t).
+  This gives the signed jump at the first term, or no jump if Q(t) = 0.
+  Use the first nonzero Taylor coefficient for one-sided signs. Test
+  endpoints and dyadic split points separately.
+* Taking Q = 1 counts roots even at tangencies. Split until each open
+  interval contains at most one. This terminates since the nonzero
+  quartics and quadratic have finitely many distinct roots. When the end
+  signs differ a sign test suffices to refine. Otherwise count again.
+  For a quadratic query, Bernstein coefficients of one sign with strict
+  endpoint signs decide the sign throughout that interval. After 16
+  inconclusive steps the variation test with that Q decides the sign at
+  the isolated root, including equality.
+* On the no-hold branch x = p+z > 0. Multiply the switch tests by 2x.
+  Substitution of the quartic gives
+  12x²(m−B) = −6(l+r+2B)x² + 2W₆x + 6Δ².
+  At x = 0 test Δ = W₆ = 0 and f ≥ b directly. For one hold,
+  intersect the free switch interval with its endpoint constraint.
+  For two holds require m ≥ A² + max(l,r). In all cases test the peak
+  when both switches are positive. At a zero switch the corresponding
+  extended endpoint speed already bounds it.
+* For cruise use the two extended ramp times at B. Their gaps are
+  nonnegative, and the directional conditions ensure p ≥ b and z ≥ −f.
+  The sign of 2W − (B+l)R(B−l) − (B+r)R(B−r) decides feasibility.
+  For a sum of two radicals and a constant, first find the sign of the
+  partial sum with one radical. Square only opposite-sign terms, reducing
+  the comparison to at most one radical. This also decides equality.
+* The same comparisons with a trial binary64 value subtracted give the
+  floor by bisection on magnitude words. For a negative switch choose
+  the smallest magnitude at least as large as its absolute value.
+  The scaled times are nonnegative. Compare them before converting back
+  to seconds to avoid rounding in division by J.
+
+The Lean [least-root theorem](../../lean/Trajectories/PositionJerkGeneral1D.lean)
+puts the exact optimum among these contacts. Each contact describes
+an admissible motion for the exact input. In the definition of `Cover`
+one may thus take the earliest contact for each distinct time word.
+This reasoning uses the equivalence of the real motion descriptions.
+Neither the Lean theorem nor that equivalence has been ported to AnTT.
+
 ## Time
 
-[Optimality.antt](proofs/Optimality.antt) proves the real minimum and
-float bound only for identical states. Phase 2 is open for moving states.
-Acceptance gives no time guarantee. The former solver proof ignored
-both acceptance and `IsLeast`. The standalone `error_sum_bound` lemma
-adds five assumed rounding errors under a bound on cancellation for
-any reference sum. The binary still lacks proofs of root isolation,
-least feasible choice and those rounding hypotheses.
+Let S be a contact's exact scaled time, q its binary64 floor word and
+F the exact decoding. Let S′ be the scaled sum of the emitted phases,
+e = 2⁻⁵² and δ = 2⁻¹⁰⁷⁴.
 
-Halving ε to 2⁻⁵¹ with η unchanged, and separately reducing η to 6δ/J,
-each failed at the upper inequality of `error_sum_bound`. Restoring 2⁻⁵⁰ and
-7δ/J passed. These experiments concern the conditional rounding theorem.
+1. For the single rising line S′ = f − b = S. Otherwise floor the switches
+   and fixed holds. If the rounded switches have negative sum, raise z to
+   −p. The middle duration is then zero. Since b and −f are representable,
+   both outer durations remain nonnegative. The corrected switch sum is
+   at most the ideal sum. This gives 0 ≤ base ≤ S ≤ F(q+1) for the phase
+   sum with the reserved phase set to zero.
+2. [The residual proof](proofs/Residual.antt) and `motion::fill` give
+   F(q) ≤ S′ ≤ F(q+1) under these base bounds and an empty reserved phase.
+   The solver puts the ceiling of max(0,F(q)−base) into that phase.
+   Its rounding error cannot exceed the spacing at q, since spacings are
+   nondecreasing. This step uses the full sum even when p and z nearly
+   cancel. AnTT checks all three placements.
+3. [Minimum](proofs/Minimum.antt) proves that the least word belongs to
+   the list whenever it is below the sentinel. Distinct word intervals
+   are ordered and may share an endpoint. Given `Cover`, the representative
+   of this least word therefore attains the real minimum. The
+   [reflection proof](proofs/Optimality.antt) transports this result to
+   the other orientation. The actual sum must pass `timed` for the
+   minimum word, even if several candidates tie.
+4. [Word spacing](proofs/Words.antt) gives
+   |S′ − JT*| ≤ F(q+1) − F(q) ≤ e F(q) + δ ≤ e JT* + δ.
+   Dividing by J gives the requested bound, including subnormal times.
+   The [edge tests](../../tests/position_jerk_general_optimality.py)
+   show why neither term can be halved for this algorithm. With
+   J = A = 1, equal speeds V and zero accelerations, T* = D/V. At V = 3
+   and D the successor of 3 the binary returns 1, losing ⅔ ulp. At
+   V = 1.25 and D = δ it returns 0, losing 0.8δ.
+
+**What remains open in AnTT.** The proof of `IsLeast` for identical states
+needs no search premise. For moving states `run_case` requires acceptance
+and `Cover` for optimality. The Rust search, including compact arithmetic,
+root isolation, feasibility and word bisection, has no totality or
+correctness theorem. Neither its coverage of all competitors nor the
+bounds on the rounded proposals below are machine checked. A universal
+proof that fallback is unreachable on valid inputs is therefore missing.
+Parsing, sign selection and formatting are also outside AnTT.
+
+### Bounds behind the search and acceptance
+
+Here is the rounding argument by hand. Put M = √B. The endpoint
+conditions give |b|, |f| ≤ 2M, hence |l|, |r| ≤ 3B. The extended peak m
+is at most B for two nonnegative switches. If z < 0 then k = 0 and
+|z| ≤ f, so m = r + z² ≤ vf J + f²/2 ≤ 3B. The other case is symmetric.
+Thus p² + ph and z² + zk are each at most 6B, |p|, |z| ≤ √6 M,
+and A(h+k) ≤ 12B because exact positive holds are saturated.
+
+The ramp durations sum to at most 16M. Without cruise S ≤ 16M + 12B/A.
+For cruise, |W| ≤ 10000 J² + 15MB, and the two extended ramps together
+take at most 12M + 12B/A. As |B+l| and |B+r| are at most 4B, the cruise
+takes at most |W|/B + 2(12M + 12B/A). These bounds and the input ranges
+give S < 2⁸⁰, the word search sentinel.
+
+Each switch moves by at most 3eM + δ < 4eM, and stays within 3M.
+When z is raised to −p, its excess over the ideal z is at most the
+rounding loss on p. Any reserved hold is at a nonnegative switch in
+the p,z convention. The resulting phases therefore satisfy `Shape`.
+
+Match equal fractions of corresponding phases, even if a phase shrinks
+to zero. Keep the two halves of the falling line separate on the cruise
+branch even when the rounded cruise vanishes. The sum of absolute changes
+in ramp lengths is at most 16eM. Fixed holds change by at most eS + 2δ
+in total. The reserved phase changes by at most this plus 16eM and
+|S′−S| ≤ eS + δ. Thus the sum R of absolute changes of all lengths
+is at most 34eM + 3eS.
+
+* At matching points the acceleration discrepancy on a ramp is at most
+  4eM by interpolation. On every positive ideal hold or cruise it is
+  zero. Integrating over the original lengths costs at most 64eB in
+  velocity. The changed ramp lengths cost at most 3M · 16eM = 48eB.
+  Without cruise the holds cost at most
+  min(A,3M)(18eM + 3eS) ≤ 234eB by the bound on S. With cruise they
+  cost at most A(e(h+k) + 2δ) ≤ 13eB, and the cruise costs zero.
+  This bounds the velocity discrepancy everywhere by 400eB, including
+  at the final state and at the physical peak.
+* For position, integrate that velocity discrepancy over the rounded
+  lengths to get at most 400eB S′. In the remaining length terms,
+  subtract the common initial velocity. Its contribution is at most
+  B|S′−S|, and the rest costs at most min(2B,3MS)R ≤ 108eB S.
+  Together these give 400eB S′ + 109eB S + Bδ. Since S ≤ 2(S′+δ) and
+  Bδ ≤ eJ² on this domain, this is within 2⁻⁴⁰(J² + B S′).
+
+These estimates concern rounding of an already feasible exact contact.
+An endpoint residual alone cannot decide feasibility. The minimum may
+jump with a change of one binary64 step in the target.
 
 ## Reproduction
 
@@ -100,39 +218,26 @@ python tests/position_jerk_general_optimality.py ticks build/ticks build/replans
 
 ## Measurements
 
-The strict replay passed on 20,019 generated profiles and 28 additional
-edge cases. None used the spline. For positive
-optima the largest errors, bounded using both ends of a rational
-enclosure and divided by binary64 spacing at T*, were approximately
-1.27900621 ulp here (`pg13202_random`) and 10.3953441 ulp for Ruckig
-(`pg04038_random`). At `pg00006_identical` the solver returned zero
-and Ruckig returned four seconds, about 8.09609 × 10³²³ ulp at zero.
+The strict replay passed on 20,019 generated profiles, 52 edge cases,
+90 review inputs and 11,565 one-tick replans. None used the spline.
+The binary also rejected 12 invalid rows and continued processing.
+On the generated positive optima the largest errors, bounded using both
+ends of a rational enclosure and divided by binary64 spacing at T*, were
+approximately 1.91176340 ulp here (`pg11624_random`) and 10.3953441 ulp
+for Ruckig (`pg04038_random`). At `pg00006_identical` the solver returned
+zero and Ruckig returned four seconds.
 
-On the 90 supplied spline cases, retries produced 89 contacts and one
-fallback. All passed Phase 1 replay. Of the contacts, 86 fell below
-the time bound. Both orientations of
-`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5` have slightly
-negative cruise proposals. Clipping admits a 0.02 s contact before
-the 0.82 s one, while T* is about 0.82 s.
+The old search clipped a negative cruise to zero for
+`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5`, giving 0.02 s.
+The exact search returns about 0.82 s in both orientations. The old
+search returned 86 contacts below the time bound and one fallback on
+the 90 review inputs.
 
-The review measured 2,777 misses among 13,571 positive-optimum `ok`
-rows one control tick ahead (0.1 to 10 ms of constant jerk). It reported
-640 far below T* (e.g. 0.001 s versus 0.801 s) and a worst relative
-excess of 7.3·10⁻¹³. It supplied neither the total low-side count nor
-the seed. The separate `ticks` run above uses seed 20261221 and measures
-the time bound while requiring Phase 1 on every row.
+The `ticks` run uses seed 20261221 and targets one constant-jerk interval
+ahead. The old counts use the previous, looser time bound.
 
 | 11,565 valid replans | Fallback | Contacts | Time misses | Below bound | T < T*/2 | Above bound | Worst relative excess |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Before retries | 266 | 11,299 | 2,112 | 1,290 | 489 | 822 | 1.57·10⁻¹² |
 | After retries | 1 | 11,564 | 2,357 | 1,535 | 734 | 822 | 1.57·10⁻¹² |
-
-Alongside cancellation and fallback, endpoint tolerance is a third
-obstacle. The exact minimum can jump across nearby targets. In rational
-replay, `tick3704` took 0.0005 s against T* ≈ 0.01432 s with normalized
-endpoint error only 7.92·10⁻²¹ (the larger of |Δv|/V and |Δx|/(1+VT)).
-A 2⁻⁵² cutoff would retain 1,420 short misses and reject 169 of the
-9,207 contacts meeting the time bound. At 2⁻⁷⁰ it would reject all
-short misses but also 9,199 of those 9,207. These counts filter the
-contacts returned with retries; they do not model the further retries a
-tighter cutoff would cause. We kept 2⁻⁴⁰.
+| Exact search | 0 | 11,565 | 0 | 0 | 0 | 0 | 9.28·10⁻¹⁷ |
