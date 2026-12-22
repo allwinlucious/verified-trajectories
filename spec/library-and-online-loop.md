@@ -19,8 +19,8 @@ what is not decided. Statements about the existing solvers refer to their own sp
 | `v_max, a_max` | positive limits on `|v|` and `|a|` |
 | `j_max` | positive limit on `|jerk|`, or `+∞` for none |
 
-Velocity control ignores `p0` as a constraint (it is only where the sampled position starts), and ignores `pf` and
-`v_max`.
+Velocity control ignores `p0` as a constraint (it is only where the sampled position starts; it has no range bound
+beyond being finite), and ignores `pf` and `v_max`.
 
 With `j_max = +∞` the acceleration may jump. It is then not part of the state: `a0` is ignored, so the sampled
 acceleration can be passed back as it is, and `af` must be `0`.
@@ -65,17 +65,19 @@ about its distance to the returned floating-point samples.
 
 `sample(trajectory, t)` accepts a finite `t ≥ 0` and returns `(p, v, a)`.
 
-- For `0 ≤ t ≤ T`: the motion of the trajectory at `t`, within an error bound (guarantee 6). With `j_max = +∞`, the
-  acceleration at a boundary between phases is that of the later phase, and at `t = T` it is `0`, as after `T`.
-- For `t > T`: constant acceleration from the motion's end state: `a = a_end`, `v = v_end + a_end s`,
-  `p = p_end + v_end s + a_end s²/2`, with `s = t − T`. (`a_end` is `af` up to guarantee 3, and `0` when
-  `j_max = +∞`.)
+- For `0 ≤ t < T`: the motion of the trajectory at `t`, within an error bound (guarantee 6). With `j_max = +∞`, the
+  acceleration at a boundary between phases is that of the later phase.
+- For `t ≥ T`: the **exact target state** at `T`, continued at constant acceleration with `s = t − T`:
+  `a = af` (`0` when `j_max = +∞`), `v = vf + af s`, and `p = pf + vf s + af s²/2` in position control, or
+  `p = p_end + vf s + af s²/2` in velocity control, where `p_end` is the exact position of the motion at `T`. So a
+  finished trajectory holds its exact target and nothing drifts. The step from the motion's limit at `T` to this
+  state is at most `(E_p, E_v, 1e-8)`, with the acceleration bound only for finite `j_max`; guarantee 2 allows it.
 
-**No limit is promised after `T`.** If `a_end ≠ 0`, the velocity leaves `±v_max` eventually; if `vf ≠ 0` in position
+**No limit is promised after `T`.** If `af ≠ 0`, the velocity leaves the limits eventually; if `vf ≠ 0` in position
 control, the axis moves past `pf`. A caller that keeps moving must give a new target.
 
-`sample(trajectory, 0)` returns the current state as it was given (with `j_max = +∞`, `p0, v0` and the first
-phase's acceleration, or `0` if there is no phase).
+`sample(trajectory, 0)` returns the current state as it was given (with `j_max = +∞`, `p0, v0` and the acceleration
+of the first phase of positive length, or `0` if there is none).
 
 ## Position extrema
 
@@ -91,8 +93,9 @@ success the state for the next cycle.
 1. The controller **recalculates** when it has no trajectory, or when the input differs, in any field that is not
    ignored, from the expected one: the input of the last calculation, with `p0, v0, a0` replaced by the last returned
    state. Numbers are compared for equality, with no tolerance. After a recalculation, the cycle count `k` is `0`.
-2. It then sets `k := k + 1` and returns `sample(trajectory, k δ)`. The time is computed from `k`, never by adding
-   `δ` repeatedly, so rounding does not accumulate.
+2. It then sets `k := k + 1` and returns `sample(trajectory, k δ)`, sampled at the **exact** product `k δ`, not its
+   rounded binary64 value. The time is computed from `k`, never by adding `δ` repeatedly, so rounding does not
+   accumulate.
 3. The result is `Working` while `k δ < T` and `Finished` once `k δ ≥ T` (exact comparison).
 
 So an input passed back unchanged is never replanned. This matters: replanning from a rounded sample can return a
@@ -105,12 +108,15 @@ library from rejecting its own output.
 
 **The stored state.** If the controller recalculates and `p0, v0, a0` (those not ignored) equal the last returned
 sample exactly, the calculation starts from the **exact** state of the stored motion at the time `k δ` that was
-sampled, not from the rounded numbers. Otherwise, and in any calculation without a controller, it starts from the
-numbers as given. Call the result `x`, with settled speed `w = x.v + x.a |x.a| / (2 j_max)` (finite `j_max`).
+sampled, not from the rounded numbers (for a phase-synchronized group this is the stored scalar state together with
+the stored direction `u`, [many-axes-modes.md](many-axes-modes.md)). Otherwise, and in any calculation without a
+controller, it starts from the numbers as given. Call the result `x`, with settled speed
+`w = x.v + x.a |x.a| / (2 j_max)` (finite `j_max`).
 
 **Effective limits.** A calculation uses `a_max' = max(a_max, |x.a|)` (finite `j_max`) and
 `v_max' = max(v_max, |x.v|, |w|)`, where `|x.v|` and `|w|` enter only if they are at most `(1 + τ) v_max`. If `|x.a| > (1 + τ) a_max`, or in position control
-`|x.v| > (1 + τ) v_max`, the state is an error. Targets get no tolerance.
+`|x.v| > (1 + τ) v_max`, the state is an error (with recovery built, [limits-and-durations.md](limits-and-durations.md)
+replaces this error by a recovery). Targets get no tolerance.
 
 What is proved then: guarantees 2–5 hold with `v_max', a_max'` in place of `v_max, a_max`. In particular `T*` is the
 optimum under the **effective** limits, which can be shorter than under the given ones when they differ. For a state
@@ -119,9 +125,15 @@ from one replan to the next.
 
 **The rest of the old trajectory.** A trajectory reaches its target only within `E_p, E_v`, so from a state late in it
 there may be no exact motion to that same target, or only a long detour. So when a recalculation starts from the stored
-state (`k δ` at most the old duration `T_old`), `control` and the target are unchanged, and no limit is lower than
-before, the rest of the stored trajectory satisfies guarantees 1–3. The library returns it, with `T = T_old − k δ`,
-unless the solver finds a motion at least as short. Then guarantee 4 reads `T ≤ (1 + ε) T* + η` when `T*` exists.
+state (`k δ` at most the old duration `T_old`), `control` and the target are unchanged, `j_max` is finite before and
+after or `+∞` before and after, and no limit is lower than before, the rest of the stored trajectory satisfies
+guarantees 1–3. The library returns it, with `T = T_old − k δ`, unless the solver finds a motion at least as short.
+Then guarantee 4 reads `T ≤ (1 + ε) T* + η` when `T*` exists. `t_min` is not applied again to this rest.
+
+In a synchronized group, the rests of one old trajectory count together as one common duration, the group's old
+remaining time `T_old − k δ`, each axis's rest ending within `ε T_old + η` of it; the separately rounded phase sums
+do not have to be bitwise equal. In `Discrete` ([limits-and-durations.md](limits-and-durations.md)), the rest's
+duration is `(K − k) δ` by cycle count, where `K` is the old cycle count.
 
 ## Errors
 
@@ -134,10 +146,12 @@ controller's stored trajectory and cycle count are unchanged.
 | any NaN or infinity in a state field, `v_max`, `a_max` or `t`; `j_max` NaN or `−∞` (ignored fields excepted) | `ErrorInvalidInput` |
 | `v_max`, `a_max` or a finite `j_max` not positive (`v_max` is ignored in velocity control) | `ErrorInvalidInput` |
 | a value outside the supported range (below) | `ErrorInvalidInput` |
-| `|x.a| > (1 + τ) a_max` (finite `j_max`) or `|af| > a_max` | `ErrorInvalidInput` |
-| position control with `|x.v| > (1 + τ) v_max` or `|vf| > v_max` | `ErrorInvalidInput` |
+| `|af| > a_max` | `ErrorInvalidInput` |
+| `|x.a| > (1 + τ) a_max` (finite `j_max`) | `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)); then a recovery |
+| position control with `|vf| > v_max` | `ErrorInvalidInput` |
+| position control with `|x.v| > (1 + τ) v_max` | `ErrorInvalidInput` until recovery is built; then a recovery |
 | `j_max = +∞` with `af ≠ 0` | `ErrorInvalidInput` |
-| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput` |
+| no motion within the effective limits exists, for any duration, and no rest of an old trajectory applies | `ErrorInvalidInput`; with recovery built, a recovery unless the target fails its directional condition (then `ErrorInvalidInput`) |
 | `δ` not finite or outside its range (at construction) | `ErrorInvalidInput` |
 | `t < 0` | `ErrorInvalidInput` |
 | `T*` exists but exceeds `1e13` | `ErrorTrajectoryDuration` |
@@ -154,26 +168,29 @@ have one and others do not, and the library must decide exactly which. A state l
 `v0 + a0|a0|/(2 j_max)` far above `v_max`; the rest of the old trajectory covers the case of an unchanged target.
 
 **Supported range** (values as binary64 encodings of the literals): `v_max, a_max, j_max` in `[1e-6, 1e6]`;
-`|p0|, |pf| ≤ 1e9`; `|pf − p0| ≤ 1e4` in position control; `|v0|, |vf| ≤ 2000` in velocity control; `t ≤ 1e13`.
-These are the common ranges of the general solvers in the table above; the range of positions is new.
+in position control `|p0|, |pf| ≤ 1e9` and `|pf − p0| ≤ 1e4`; in velocity control `p0` has no range bound beyond
+finiteness and `|v0|, |vf| ≤ 1e6`; `t ≤ 1e13`. `velocity-1dof.md` already proves the `1e6` velocity range;
+`velocity-state-1dof.md` proves `[-2000, 2000]` and its binary64 proofs must be widened to `1e6`. These are the
+common ranges of the general solvers in the table above; the range of positions is new.
 
 ## Checking input without planning
 
 `validate_input(input, check_current_state_within_limits = false, check_target_state_within_limits = true)` returns
-success, or `false` with a **reason**: the first rule broken, the field, and the axis (the lowest one). It never plans,
-never changes the controller, and reads the numbers as given (no stored state, no `τ`).
+success, or `false` with a **reason**: the first rule broken, the field, and the axis. Rules are numbered and checked
+in order; within one rule the lowest axis is named. It never plans, never changes the controller, and reads the
+numbers as given (no stored state, no `τ`).
 
-| Checked | Rules |
-|---|---|
-| always | finiteness, positive limits, supported ranges, `af = 0` when `j_max = +∞`, ignored fields excepted |
-| current switch on | `|a0| ≤ a_max`; in position control `|v0| ≤ v_max` and `|v0 + a0|a0|/(2 j_max)| ≤ v_max` |
-| target switch on | `|af| ≤ a_max`; in position control `|vf| ≤ v_max` and `|vf − af|af|/(2 j_max)| ≤ v_max` |
+| Rule | Checked | Condition |
+|---|---|---|
+| 1 | always | finiteness, positive limits, supported ranges, `af = 0` when `j_max = +∞`, and the input rules of [limits-and-durations.md](limits-and-durations.md): `v_min, a_min` negative and in range (`v_min` excepted in velocity control), `t_min` finite and `≥ 0`, and with `Discrete` a finite `δ` in `[1e-6, 1e3]`; ignored fields excepted |
+| 2 | current switch on | `a_min ≤ a0 ≤ a_max`; in position control `v_min ≤ v0 ≤ v_max` and `v_min ≤ v0 + a0|a0|/(2 j_max) ≤ v_max` (finite `j_max`) |
+| 3 | target switch on | `a_min ≤ af ≤ a_max`; in position control `v_min ≤ vf ≤ v_max` and `v_min ≤ vf − af|af|/(2 j_max) ≤ v_max` (finite `j_max`) |
 
-With both switches on, success means a calculation from the numbers as given does not return
-`ErrorInvalidInput` and every limit holds on all of `[0, T]` (to be proved). With a switch off, a calculation may
-still reject what `validate_input` accepted. A stricter, two-sided current-state condition
-`|a| ≤ √(2 j_max (v_max − |v|))` rejects more states than the rule above; the comparison with Ruckig lists it as a
-known difference.
+With symmetric limits these are the absolute bounds; `v_min = −v_max` and `a_min = −a_max` by default. With both
+switches on, success means a calculation from the numbers as given does not return `ErrorInvalidInput` and every limit
+holds on all of `[0, T]` (to be proved). With a switch off, a calculation may still reject what `validate_input`
+accepted. A stricter, two-sided current-state condition `|a| ≤ √(2 j_max (v_max − |v|))` rejects more states than rule
+2; the comparison with Ruckig lists it as a known difference.
 
 ## What a calculation reports
 
@@ -181,12 +198,14 @@ known difference.
 |---|---|
 | `new_calculation` | true exactly when this `update` recalculated (rule 1) |
 | `time` | `k δ`, rounded to nearest: the time since the last calculation |
-| `independent_min_durations` | per axis, its own least duration `Tᵢ*` from the planning state, without synchronization, `t_min` or discretization; `0` for a disabled axis |
+| `independent_min_durations` | per axis, its own least duration `Tᵢ*` from the planning state, without synchronization, `t_min` or discretization; `0` for a disabled axis. For an axis that keeps a rest of an old trajectory: the smaller of `Tᵢ*`, if it exists, and the time that rest still takes (the rest time if `Tᵢ*` does not exist) |
 
 `get_first_time_at_position(trajectory, axis, position, time_after = 0)` returns the first time
 `s = min { t ∈ [time_after, T] | p(t) = position }` of the trajectory's motion, or nothing if there is none. Whether
-that set is empty is decided exactly, including a tangency; the returned time is within `ε s + η` of `s`. A non-finite
-`position`, a negative or non-finite `time_after`, or an axis out of range is `ErrorInvalidInput`.
+that set is empty is decided exactly, including a tangency; the returned time is within `ε s + η` of `s`. In position
+control, if `position` equals `pf` exactly, `time_after ≤ T`, and no earlier time in `[time_after, T]` matches, the
+result is the end time `T` (within the same error), even when the motion's `p(T)` is only within `E_p` of `pf`. A
+non-finite `position`, a negative or non-finite `time_after`, or an axis out of range is `ErrorInvalidInput`.
 
 ## Guarantees
 
@@ -195,21 +214,25 @@ calculation starts from*:
 
 1. **Within limits at every instant** of `[0, T]`: `|a(t)| ≤ (1 + 1e-12) a_max`; every phase jerk satisfies
    `|j| ≤ j_max`; in position control `|v(t)| ≤ (1 + 1e-12) v_max`. Each solver may promise a tighter bound.
-2. **Continuity:** position and velocity are continuous; for finite `j_max` the acceleration is too. The motion starts
-   at the planning state `x` exactly.
+2. **Continuity:** on `[0, T)` position and velocity are continuous; for finite `j_max` the acceleration is too. At `T`
+   the trajectory changes to the held exact target of the sampling rule above, a step of at most `(E_p, E_v, 1e-8)`
+   (`E_p = 0` in velocity control; acceleration only for finite `j_max`), the one exception. The motion starts at the
+   planning state `x` exactly.
 3. **Target reached:** `v(T)` is within `E_v` of `vf`, `a(T)` within `1e-8` of `af` (finite `j_max`), and in position
    control `p(T)` within `E_p` of `pf`. `E_v` and `E_p` are those of the solver's spec (at least `1e-8`; they grow at
    extreme limit ratios, and the library must state them, not only `1e-8`).
 4. **Time-optimal:** `|T − T*| ≤ ε T* + η` with the solver's constants, and `T*` is the least duration over all real
    motions.
 5. **Sensible duration:** `d ≥ 0`, `T ≤ 1e13`, and `T = 0` when the current state equals the target state.
-6. **Samples are accurate:** for `0 ≤ t ≤ T`, `|sample − exact motion| ≤ (β_p, β_v, β_a)`, where the `β` are explicit
-   functions of the input, stated in the contract and proved. So sampled velocity and acceleration are within their
-   limits up to `β_v, β_a`.
+6. **Samples are accurate:** for every `t ≥ 0`, `|sample − exact state| ≤ (β_p, β_v, β_a)`, where the exact state is
+   the motion on `[0, T)` and the held exact-target continuation on `[T, ∞)`, and the `β` are explicit functions of
+   the input and `t`, stated in the contract and proved. So while the motion is on `[0, T)`, sampled velocity and
+   acceleration are within their limits up to `β_v, β_a`.
 7. **Extrema are true:** the returned minimum and maximum bound `p(t)` for every `t` in `[0, T]`, within `β_p`, and each
    is attained, within `β_p`, at the returned time.
 8. **Deterministic:** equal inputs and equal stored state give bitwise equal outputs on the same binary.
-9. **Reports:** `independent_min_durations` within `ε Tᵢ* + η`; `new_calculation`, `time`,
+9. **Reports:** `independent_min_durations` within `ε` times its value defined above `+ η` (for a kept rest, the
+   smaller of `Tᵢ*` and the rest time, or the rest time when `Tᵢ*` does not exist); `new_calculation`, `time`,
    `get_first_time_at_position` and `validate_input` as defined above.
 
 ## Proof obligations
@@ -253,14 +276,15 @@ Each row is checked in exact arithmetic on the returned phases.
 | the same loop, current position perturbed by 1 ulp | a recalculation |
 | jerk-limited, on the ramp into a cruise at `v_max`, target moved farther | accepted; planned from the stored state |
 | late in a trajectory arriving at `vf = v_max` with `af > 0`, `a_max` doubled, target unchanged | success, `T` at most the old remaining time |
-| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; `ErrorInvalidInput` |
+| a current state past a limit by less than `τ` relative; by `1e-9` relative | accepted; `ErrorInvalidInput` until recovery is built ([limits-and-durations.md](limits-and-durations.md)), then a recovery |
 | `validate_input` with each pair of switches, one broken rule at a time | the reason names that rule, field and axis |
 | `new_calculation` and `time` over a loop with one target change | true on the first and the changed cycle; `time = k δ` |
-| `independent_min_durations`, one axis | equals `T` when there is no `t_min` or discretization |
-| `get_first_time_at_position` at a tangency, a repeated position, one never reached, after `time_after` | the first time, or nothing |
-| `sample` at `0`, at every phase boundary, at `T`, beyond `T` | matches the rules above |
+| `independent_min_durations`, one axis | equals `T` when there is no `t_min`, discretization or kept rest; for a kept rest, the smaller of `Tᵢ*` (if it exists) and the rest time |
+| `get_first_time_at_position` at a tangency, a repeated position, `pf` itself at `T`, one never reached, after `time_after` | the first time, or nothing; `pf` with no earlier match returns `T` |
+| `sample` at `0` (including a zero-length first phase), at every phase boundary, at `T`, beyond `T` | matches the rules above; after `T` the exact target continuation, with no drift |
 | every row of the error table, plus NaN, `±∞`, `−0.0`, subnormals, range ends | the listed code; output unchanged |
-| random bit patterns in every field | an error or a success that passes guarantees 1–5; never a crash |
+| random bit patterns in every field | an error or a success that passes the applicable guarantees (with recovery built, limits-and-durations.md's where it recovers); never a crash |
+| velocity control from `v0 = 5000` to `vf = 0`, and a large finite `p0` | accepted, no `ErrorInvalidInput` |
 | `p0 = 1`, `pf = 1e-20`, whose f64 difference is inexact | planned for the exact `pf − p0` |
 | acceptance: a C++ and a Python program drive a simulated joint | every commanded state passes guarantees 1 and 3 |
 
@@ -268,7 +292,9 @@ Each row is checked in exact arithmetic on the returned phases.
 
 - **Noise.** A measured state differs from the expected one in the last bits or by sensor noise. The library then
   recalculates, and near a jump of `T*` may command a long detour, or, past a limit by more than `τ` or with no motion
-  left, an error. Only exact feedback of the samples is protected.
+  left, an error. Only exact feedback of the samples is protected. With `t_min`, every recalculation counts `t_min`
+  from now again, so with a measured state that keeps changing each cycle the axis can be held back forever and never
+  arrive.
 - **Size of the stored state.** Each replan from the stored state adds digits to the exact numbers, without bound over a
   long run. How to keep it in bounded memory, and give it to a solver, is not known.
 - **After `T`.** Constant acceleration is simple and exact, but leaves the limits if `af ≠ 0`. Returning a braking
@@ -280,4 +306,5 @@ Each row is checked in exact arithmetic on the returned phases.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
 - **Ranges.** The general jerk-limited solver does not exist yet, so its range and error constants are unknown.
   `|pf − p0| ≤ 1e4` can also fail partway through a valid motion: with `v0 = 200`, `a_max = 1`, `j_max = +∞`, stopping
-  takes `20000`, so replanning there is `ErrorInvalidInput`. The same can happen after a recovery.
+  takes `20000`, so replanning there is `ErrorInvalidInput`. The same can happen after a recovery, which then returns
+  `ErrorInvalidInput` if it leaves `|pf − p_r| > 1e4` ([limits-and-durations.md](limits-and-durations.md)).

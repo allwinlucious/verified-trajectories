@@ -25,10 +25,11 @@ below.
 One trajectory per axis, sharing the time origin, and one duration `T`: the largest duration of an enabled axis
 (`0` if no axis is enabled). `sample(t)` returns all axes at the same `t`.
 
-An axis whose own motion ends at `Tᵢ < T` continues after `Tᵢ` at constant acceleration from its end state, as in
-the library spec's sampling after `T`, with one difference: when `af = 0` the continuation has acceleration exactly
-`0`, so the computed end acceleration (within `1e-8` of `0`) does not build up velocity. That is a step of at most
-`1e-8` in acceleration at `Tᵢ`, the one exception to continuity.
+An axis whose own motion ends at `Tᵢ < T` continues after `Tᵢ` from its **exact target state**, as in the library
+spec's sampling after `T`: in position control `(pfᵢ, vfᵢ, afᵢ)`, in velocity control `(p_endᵢ, vfᵢ, afᵢ)` with the
+exact end position, and constant acceleration `afᵢ` (`0` when `j_maxᵢ = +∞`). Thus an axis finished at rest at its
+target stays exactly there. The step at `Tᵢ` is at most `(E_p, E_v, 1e-8)` (`E_p = 0` in velocity control; the
+acceleration bound only for finite `j_maxᵢ`), the one exception to continuity.
 
 ## Disabled axes
 
@@ -36,7 +37,8 @@ A disabled axis is not planned. It moves at its current acceleration for all `t 
 
     a(t) = a0,   v(t) = v0 + a0 t,   p(t) = p0 + v0 t + a0 t²/2.
 
-Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite. No limit is promised for it:
+Its target and limits are ignored and **not validated**; `p0, v0, a0` must be finite with `|p0| ≤ 1e9` and
+`|v0|, |a0| ≤ 1e6`, else `ErrorInvalidInput`. No limit is promised for it:
 with `a0 ≠ 0` its velocity grows without bound. Its `a0` is used whatever its `j_max`, which is not read. Its
 ignored fields are not compared by the loop either. A disabled axis never changes another axis's motion.
 
@@ -48,7 +50,8 @@ that axis exists (position or velocity control, with its own limits). The common
     T_S = min ⋂_{i ∈ S} Feasibleᵢ,
 
 and every axis in `S` performs some motion of duration exactly `T_S`. Which motion is free: any that satisfies the
-guarantees.
+guarantees, except that an axis at rest at its target (`D = v0 = vf = af = 0`, and `a0 = 0` when `j_max` is finite)
+stays there.
 
 `T_S` can exceed the largest of the axes' own optima, because a duration can be **blocked** for one axis:
 
@@ -76,15 +79,18 @@ possible, and the result is `ErrorInvalidInput`. Where the failing condition is 
 [limits-and-durations.md](limits-and-durations.md) replaces the error by a recovery.
 
 An axis replanned from the stored state with its target unchanged also has the rest of its old trajectory (library
-spec), usable when the common duration equals the time that rest still takes. It cannot be stretched.
+spec). The rests of the axes of one old group count together as one common duration, the group's old remaining time,
+each ending within `ε T_old + η` of it; in `Discrete` a rest lasts `(K − k) δ` by cycle count. A rest cannot be
+stretched; it is usable when the common duration is that group rest duration.
 
 ### Where the common duration is (to be proved)
 
 - At `T_S`, either `T_S = maxᵢ Tᵢ*`, or some axis is infeasible at times arbitrarily close below `T_S`, so `T_S` is
   on the boundary of that axis's feasible set.
-- **Jerk-limited:** every boundary point of `Feasibleᵢ` is an envelope contact, so it is among the finitely many
-  candidate roots of [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (position control). In velocity
-  control the boundaries are `|af − a0|/j` and the roots of `∫H_T = vf − v0` and `∫G_T = vf − v0`
+- **Jerk-limited:** under the directional conditions, every boundary point of `Feasibleᵢ` is an envelope contact, so
+  it is among the finitely many candidate roots of
+  [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (position control). In velocity control the boundaries
+  are `|af − a0|/j` and the roots of `∫H_T = vf − v0` and `∫G_T = vf − v0`
   ([velocity-state-1dof.md](velocity-state-1dof.md)).
 - **Acceleration-limited:** the only boundaries above `Tᵢ*` that are infeasible just below are the right ends `T₂` of
   the blocked intervals.
@@ -97,9 +103,10 @@ directional conditions.
 
 ### The motion at a given duration (to be proved)
 
-At `T ∈ Feasibleᵢ`, mixing the lower and upper envelope accelerations with weight `(D − L)/(U − L)` gives a motion
-of duration `T` (`PositionJerkGeneral1D.exists_motion_iff` proves this exists). If each envelope has at most 7
-phases, the mixture has at most 13, each with constant jerk in `[−j_max, j_max]`. The phase bound is not yet proved.
+At `T ∈ Feasibleᵢ`, if `L < U`, mixing the lower and upper envelope accelerations with weight `(D − L)/(U − L)`
+gives a motion of duration `T`; if `L = U`, either extremal profile suffices (`PositionJerkGeneral1D.exists_motion_iff`
+proves this exists). If each envelope has at most 7 phases, the mixture has at most 13, each with constant jerk in
+`[−j_max, j_max]`. The phase bound is not yet proved.
 
 ## TimeIfNecessary
 
@@ -114,25 +121,30 @@ acceleration until `T`. An axis with `vfᵢ ≠ 0` passes its target and keeps m
 ## Axes that end before `T`
 
 A `None` axis can be longer than the synchronized group, so `Time` and `Phase` axes can end before `T` too. In
-position control an axis with `af ≠ 0` then keeps accelerating. Limits must hold on all of `[0, T]`, so for **every**
-enabled position-control axis, of any mode, whose own motion ends at `Tᵢ < T`: if its velocity
-at `T` under that continuation (`v_end`, or `v_end + a_end (T − Tᵢ)` when `af ≠ 0`) is outside
-`[−(1 + τ) v_maxᵢ, (1 + τ) v_maxᵢ]` (with the limits per direction of limits-and-durations.md, outside `[v_minᵢ, v_maxᵢ]` with the same tolerance), the result is
-`ErrorSynchronizationCalculation`. The test is exact. With `af = 0` it never fails.
+position control an axis with `af ≠ 0` then keeps accelerating from its exact target state. Limits must hold on all of
+`[0, T]`, so for **every** enabled position-control axis, of any mode, whose **exact planned motion** ends strictly
+before `T`: if its velocity at `T` under that exact-target continuation (`vf`, or `vf + af (T − Tᵢ)` when `af ≠ 0`) is
+outside `[v_minᵢ, v_maxᵢ]` with the `(1 + τ)` tolerance (per-direction limits of limits-and-durations.md;
+`[−v_maxᵢ, v_maxᵢ]` when symmetric), the result is `ErrorSynchronizationCalculation`. The test is exact. With
+`af = 0` it never fails. Axes sharing `T_S` end together; a gap between their rounded phase sums is not an earlier
+end.
 
 ## Phase synchronization
 
 The enabled axes with `Phase` move along a **straight line** in joint space. Let `P` be that set.
 
 `P` is **collinear** if all its axes use the same control interface and there are a vector `u ∈ ℝ^P` and numbers
-`δ, σ0, α0, σf, αf` with, for every `i ∈ P`,
+`d, σ0, σf, αf` — and `α0` when some axis has finite `j_max` — with, for every `i ∈ P`,
 
-    (Dᵢ, v0ᵢ, a0ᵢ, vfᵢ, afᵢ) = uᵢ · (δ, σ0, α0, σf, αf)
+    (Dᵢ, v0ᵢ, vfᵢ, afᵢ) = uᵢ · (d, σ0, σf, αf)
 
-exactly over the reals (in velocity control, `Dᵢ` and `δ` are left out). Then `pᵢ(t) = p0ᵢ + uᵢ s(t)` for one scalar
-motion `s` from `(0, σ0, α0)` to `(δ, σf, αf)` under
+exactly over the reals (in velocity control, `Dᵢ` and `d` are left out), and `a0ᵢ = uᵢ α0` for every axis with finite
+`j_max`. (`a0` is ignored when `j_max = +∞`; if none has finite `j_max`, `α0` is left out.) Then
+`pᵢ(t) = p0ᵢ + uᵢ s(t)` for one scalar motion `s` from `(0, σ0)` to `(d, σf)` under
 
-    V = min v_maxᵢ / |uᵢ|,   A = min a_maxᵢ / |uᵢ|,   J = min j_maxᵢ / |uᵢ|    over uᵢ ≠ 0.
+    V = min v_maxᵢ / |uᵢ|,   A = min a_maxᵢ / |uᵢ|,   J = min j_maxᵢ / |uᵢ|    over uᵢ ≠ 0,
+
+with acceleration starting at `α0` and ending at `αf` when `J` is finite; when `J = +∞` acceleration is ignored.
 
 Axes with `uᵢ = 0` stay at their state, which is zero velocity and acceleration. If `u = 0`, nothing moves.
 
@@ -141,15 +153,23 @@ The line is straight, but `s` may leave the interval between start and target (o
 **Straight-line motions are exactly scalar motions.** `|uᵢ ṡ| ≤ v_maxᵢ` for all `i` is `|ṡ| ≤ V`, and likewise for
 acceleration and jerk. So the fastest straight-line motion is the fastest scalar motion. (To be proved in Lean.)
 
+**Replanning along the same line.** The trajectory keeps the direction `u` and the scalar motion `s`. When a
+calculation starts from the stored state and the new target stays on the same line in direction `u`, it replans the
+scalar motion from the stored exact scalar state at `k δ` and keeps `u`, rather than testing collinearity on the
+rounded per-axis states.
+
 **Together with `Time`.** The phase group and the time group finish together. The phase group enters the
 intersection as one more axis, with the scalar problem's feasible set:
 
     T_S = min (Feasible_scalar ∩ ⋂_{i ∈ Time} Feasibleᵢ).
 
-**Fallback.** If `P` is not collinear, or the scalar problem has no motion at any duration, every axis in `P` is
-treated as `Time`. The second case can happen even when every axis alone has a motion: the scalar directional
-conditions combine the tightest velocity and jerk limits, which may come from different axes. The trajectory must
-report which mode was used.
+**Fallback.** If `P` is not collinear, or the scalar problem has no motion at any duration, or the scalar problem
+has no duration meeting the call's requirements (a common duration with the `Time` axes, `t_min`, `Discrete`), every
+axis in `P` is treated as `Time`. The scalar feasible set can be nonempty but bounded, with no duration meeting those
+requirements (for example, no duration as long as a `Time` axis needs); the `Time` fallback then supplies a common
+duration only if the full `Time` group has one. The no-motion case can happen even when every axis alone has a
+motion: the scalar directional conditions combine the tightest velocity and jerk limits, which may come from
+different axes. The trajectory must report which mode was used.
 
 Phase synchronization can be slower than time synchronization, never faster: a straight-line motion is a
 synchronized motion. Example with `j_max = ∞`, rest to rest, `D = (10, 10)`, `v_max = (1, 100)`, `a_max = (10, 0.5)`:
@@ -165,9 +185,9 @@ feasible set. A phase group with mixed interfaces is not collinear.
 | Input or event | Result |
 |---|---|
 | `n = 0`, or arrays of different lengths | `ErrorInvalidInput` |
-| any enabled axis invalid by the library spec's table | `ErrorInvalidInput` for the whole call, naming the lowest such axis |
-| a disabled axis with non-finite `p0, v0, a0` | `ErrorInvalidInput` |
-| the synchronized axes have no common duration | `ErrorInvalidInput` |
+| any enabled axis invalid by the library spec's table (not a current state that recovers under limits-and-durations.md) | `ErrorInvalidInput` for the whole call, naming the lowest such axis |
+| a disabled axis with non-finite `p0, v0, a0`, or outside `|p0| ≤ 1e9`, `|v0|, |a0| ≤ 1e6` | `ErrorInvalidInput` |
+| the synchronized axes have no common duration meeting the call's requirements within the limits (and no recovery applies) | `ErrorInvalidInput` |
 | an axis that ends before `T` would leave its velocity limit (above) | `ErrorSynchronizationCalculation` |
 | `T > 1e13` | `ErrorTrajectoryDuration` |
 
@@ -181,7 +201,7 @@ No partial result: on an error no axis gets a new trajectory.
 2. **Time:** `|T_computed − T_S| ≤ ε T_S + η`, and no motion of all axes in `S` with a shorter common duration exists.
 3. **None:** `|Tᵢ_computed − Tᵢ*| ≤ ε Tᵢ* + η`.
 4. **Phase:** every sample satisfies `|pᵢ(t) − p0ᵢ − uᵢ s(t)| ≤ β_line`, and `s` is time-optimal as in 2.
-5. **Disabled:** the formulas above, within the sampling error.
+5. **Disabled:** the formulas above are finite and hold within the sampling error.
 6. **Deterministic**, and permuting the axes leaves `T` unchanged and permutes the motions the same way.
 
 `ε, η, β_line` must be stated in the contract and proved.
@@ -209,6 +229,10 @@ a group, and every float-level guarantee are unproved.
 | collinear input with a negative `uᵢ` and one `uᵢ = 0` | straight line; the zero axis stays |
 | collinear input, one component changed by 1 ulp | fallback to `Time`, reported |
 | collinear, but the scalar problem has no motion at any duration | fallback to `Time`, reported |
+| collinear scalar set nonempty but bounded, sharing no duration with a `Time` axis, `t_min` or `Discrete` | fallback to `Time`, reported |
+| `Phase` retargeted along the same line from the stored state (`j_max = ∞`, `D = (1, 3)` then `(2, 6)` at `0.5 s`) | stays `Phase`; exact scalar state and stored `u` used |
+| `Time` group replanned from the stored state with nothing new and old rest durations differing in their last bits (`0.30000000000000004` and `0.3`) | rests count as one common duration; no recovery |
+| `Time` group arriving at `vf = v_max = 1`, `af = a_max = 100`, `j_max = 1e4`, `T ≈ 100` | no `ErrorSynchronizationCalculation` from a rounding gap between shared ends |
 | a `Time` axis, `D = 0.5` from rest, `vf = 0`, `af = 1`, and a `None` axis `D = 10` rest to rest, all limits `1` | `ErrorSynchronizationCalculation` |
 | `TimeIfNecessary` with one axis at rest target and one moving target | the first at `T₁*`, the second in the group |
 | `None` with `vf ≠ 0` on the faster axis | it passes its target, limits hold to `T` |
@@ -227,8 +251,10 @@ a group, and every float-level guarantee are unproved.
 - **Tolerances near a contact.** At a contact the only motion is an extremal one; a rounded duration may have none.
   The contract must allow the endpoint error this causes, and it is not yet derived.
 - **The candidate set without the directional conditions**, needed for states late in a trajectory.
-- **Exact collinearity** is fragile: a direction computed in floating point is rarely exactly collinear, so it falls
-  back to `Time`. A tolerance would need a new statement of what "straight" means.
+- **Exact collinearity** of a caller's direction computed in floating point is fragile: it is rarely exactly
+  collinear, so it falls back to `Time`. A replan from a stored `Phase` trajectory keeps the stored direction and
+  scalar state (above), so it is not affected. A tolerance for new directions would need a new statement of what
+  "straight" means.
 - **Mixed modes:** whether a longer `None` axis stretches the synchronized group, and how a velocity-limit violation
   of a `None` axis is treated, are open questions for the tests against Ruckig.
 - **Zero limits.** Zero limits are rejected with `ErrorInvalidInput` on enabled axes.
