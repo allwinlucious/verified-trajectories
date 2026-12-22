@@ -1,6 +1,12 @@
 # scurve: velocity control of one axis under acceleration and jerk limits
 
-This package implements `spec/jerk-velocity-1dof.md`. It was written from that spec alone (clean room).
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `v0, vf ∈ [-2e3, 2e3]`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `|k| r ≤ (1 + 1e-12) a_max`,
+> `|v0 + k r (t − r) − vf| < 1e-8`, feasibility margin `1 + 1e-12`, code padding `1.0000000000005`, and duration
+> bound `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range (limits `[1e-6, 1e9)`, duration at most
+> `7e3 s`, errors otherwise) and relative/ulp bounds; this binary does not yet implement them.
+
+This package implements the earlier range and bounds of `spec/jerk-velocity-1dof.md` (see the note above). It was written from that spec alone (clean room).
 
 ## What is implemented
 
@@ -44,7 +50,7 @@ This package implements `spec/jerk-velocity-1dof.md`. It was written from that s
   - `a_end = k r + 0·(t − 2r) − k r = 0`;
   - `v0 < vf → k > 0` and `vf < v0 → k < 0`.
 
-  Together these are items 2–5 of the spec's Phase 1. Item 1 (safe, total, finite fields) comes from
+  Together these are items 2–5 of the spec's safety proof. Item 1 (safe, total, finite fields) comes from
   `#[total]`, the NaN goals and the `IsFinite` fields. Velocity is monotone because `k` has the sign of
   `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`, so every phase's acceleration has that sign.
 

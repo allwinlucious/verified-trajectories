@@ -22,6 +22,31 @@ could end before the violation. This spec assumes both conditions. For
 example, starting at `V` with inward acceleration is permitted if removing
 it does not take velocity below `−V`.
 
+## Accepted input range and errors (not yet built)
+
+For a solver, all kinematic limits are positive and lie in
+`[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint exclusive). `L_LO` is kept
+for the same reason as in [position-jerk-state-1dof.md](position-jerk-state-1dof.md):
+the finite arithmetic and root estimates need limits bounded away from zero,
+whereas the real-number theorems above need only positivity. Positions,
+velocities and accelerations are finite binary64 values; `|a0|, |af| ≤ A` and
+`|v0|, |vf| ≤ V` are required, together with the two directional conditions
+above for reachability of every displacement. Inputs outside these bounds,
+non-finite values, a target outside the limits, or a target for which no
+motion exists are `ErrorInvalidInput`. A valid input whose least duration
+exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Accuracy and range status.** A future solver uses the same rule as the
+other specs: fixed absolute decimals that binary64 cannot hold are replaced by
+relative, ulp-floored bounds (velocity/position errors scaling with the
+limits, velocity scale and duration; see `docs/wide-limit-bounds.md` for the
+achievable reference forms). No binary for this general jerk-limited problem
+exists yet, so nothing accepts the new range; the Decimal reference and the
+test corpora still use the old narrower scales and tolerances (`10⁻³⁶`
+polynomial, `10⁻³⁰` phase in the reference) tuned to those ranges. The
+current binaries in the other crates still have their old ranges and old
+bounds.
+
 ## The least envelope root
 
 For a fixed T keep the velocity and acceleration endpoints and all three
@@ -54,10 +79,10 @@ all Lipschitz accelerations.
    directions (`exists_motion_iff`).
 3. Remove the start and reversed target accelerations by the two ramps
    above. Join their zero-acceleration ends with a
-   [P6c motion](position-jerk-state-1dof.md) covering the remaining signed
+   [motion of jerk-limited moving states](position-jerk-state-1dof.md) covering the remaining signed
    displacement. This supplies a finite feasible time. Closedness and the
    lower bound give attainment and optimality (`fastest_isLeast`).
-   When `a0 = af = 0`, the admissible set is exactly P6c's, so the two
+   When `a0 = af = 0`, the admissible set is exactly that of jerk-limited moving states, so the two
    least times agree (`tStar_zero_accel`).
 
 Without the directional conditions a motion may exist only for some D.
@@ -73,7 +98,7 @@ polynomial contacts in either direction and bounds it by every such time.
 Thus the set is nonempty and its infimum `tClosed` is its minimum.
 `tStar_eq_tClosed` identifies this minimum with the variational time,
 `closed_isLeast` proves attainment and optimality over all admissible
-motions, and `tClosed_zero_accel` recovers P6c. Lean also proves that the
+motions, and `tClosed_zero_accel` recovers the jerk-limited moving states result. Lean also proves that the
 candidate set is finite (`root_finite` for one direction, `roots_finite`
 for both together): the no-hold and one-hold branches are roots of an
 explicit nonzero quartic, the two-hold branch of a nonzero quadratic, the
@@ -104,7 +129,7 @@ First ignore the speed cap. Test
     H(t) = max(−A, a0 − t, af − (T − t)),
     G(t) = min( A, a0 + t, af + (T − t)).
 
-These are the P6a bounds. Clamp `b − t` to `[H(t),G(t)]` and choose b so
+These are the velocity-from-any-state bounds. Clamp `b − t` to `[H(t),G(t)]` and choose b so
 the integral is `vf − v0`. The integral varies continuously and monotonically
 from the lower to the upper bound. The resulting acceleration is 1-Lipschitz.
 It follows the rising start line, possibly holds A, falls with slope −1,
@@ -165,9 +190,9 @@ and the speed cap. Reverse time for the last ramp.
 
 ### Finding the first root without assuming monotonicity
 
-At a boundary of the P6a time domain, one integrated acceleration
+At a boundary of the velocity-from-any-state time domain, one integrated acceleration
 inequality is tight or `T = |af − a0|`. The acceleration is then unique,
-so both displacements agree. If `L(T) < D < U(T)`, the P6a inequalities
+so both displacements agree. If `L(T) < D < U(T)`, the velocity-from-any-state inequalities
 are therefore strict and remain so for nearby durations. At all such
 durations below T+1, the switches lie in [−A,A] and the holds and cruise
 in [0,T+1]. The phase constraints are closed. For the peak test one can
@@ -199,8 +224,8 @@ and speed restrictions above. With `c = r − l` the equations reduce to
 
 Take the shortest candidate over both the original and reflected inputs.
 For zero endpoint accelerations l and r are the actual velocities, W is D,
-and both switches have nonnegative p and z. These are precisely P6c's
-ramps, cruise and reflected trough.
+and both switches have nonnegative p and z. These are precisely the
+ramps, cruise and reflected trough of jerk-limited moving states.
 
 ## Ruckig comparison
 
@@ -210,12 +235,12 @@ to catch repeated roots. Its absolute polynomial and root tolerance is
 `10⁻³⁶` and its phase tolerance is `10⁻³⁰` in scaled units. These numerical
 thresholds are for the tested scales. Near a discontinuity the reference
 is not an exact decision procedure for arbitrarily close inputs. Zero
-endpoint accelerations use P6c's exact direct-side comparison.
+endpoint accelerations use the exact direct-side comparison of jerk-limited moving states.
 
 CI generates 20,000 seeded general states and 19 edge cases, calls the
 [public API harness](../oracle/ruckig/harness.cpp) in position mode, then
 runs `check --strict`. It checks success, midpoint speed, final position
-and duration with P6c's relative tolerance `1000 · 2⁻⁵²` (exact zero at
+and duration with the relative tolerance of jerk-limited moving states `1000 · 2⁻⁵²` (exact zero at
 zero time).
 
 The known difference is `D = v0 = vf = 0`, `a0 = af = V = A = J = 1`.

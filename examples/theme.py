@@ -1,0 +1,41 @@
+"""Colour themes for the demo figures and their 3D scenes, matching GitHub's light and dark pages."""
+THEMES = {
+    "light": {  # surface, text, secondary text, grid, faint line, limit, series, diverging
+        "surface": "#ffffff",
+        "text": "#1f2328",
+        "text2": "#59636e",
+        "grid": "#e4e7eb",
+        "faint": "#c9ced4",
+        "limit": "#59636e",
+        "series": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"],
+        "diverging": ["#ec4647", "#efefef", "#257de0"],
+        "pane": (0.97, 0.975, 0.98),
+        "scene": {
+            "headlight": (0.42, 0.35, 0.1),
+            "haze": [0.86, 0.89, 0.92, 1],
+            "sky": ([0.93, 0.95, 0.97], [0.80, 0.85, 0.90]),
+            "floor": [0.86, 0.89, 0.92],
+            "floor_mark": [0.76, 0.80, 0.84],
+            "light": 0.55,
+        },
+    },
+    "dark": {
+        "surface": "#0d1117",
+        "text": "#f0f6fc",
+        "text2": "#9198a1",
+        "grid": "#2a313c",
+        "faint": "#4b5563",
+        "limit": "#f0883e",
+        "series": ["#5aa2f7", "#f0883e", "#2dcc9f", "#e3b341", "#f778ba", "#3fb950", "#a371f7"],
+        "diverging": ["#f85149", "#21262d", "#5aa2f7"],
+        "pane": (0.086, 0.106, 0.133),
+        "scene": {
+            "headlight": (0.55, 0.42, 0.15),
+            "haze": [0.051, 0.067, 0.09, 1],
+            "sky": ([0.051, 0.067, 0.09], [0.086, 0.106, 0.133]),
+            "floor": [0.086, 0.106, 0.133],
+            "floor_mark": [0.17, 0.20, 0.24],
+            "light": 0.55,
+        },
+    },
+}

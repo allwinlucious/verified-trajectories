@@ -18,7 +18,7 @@ Quick run on local binaries in Docker (from the repository root):
 
 Native x86-64 run without Docker (using absolute or relative paths):
     python tools/benchmark.py --native --ruckig /abs/path/to/ruckig-harness \\
-        --bin-dir /abs/path/to/bins -n 20000 --json benchmark-native.json --plot benchmark.png
+        --bin-dir /abs/path/to/bins -n 20000 --json benchmark-native.json --plot benchmark-light.png
 """
 import argparse
 import contextlib
@@ -482,7 +482,8 @@ def plot_results(results: dict, out_path: Path) -> None:
     import numpy as np
     if str(Path(__file__).resolve().parent) not in sys.path:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from animate import GRID, SERIES, SURFACE, TEXT, TEXT2, plt
+    from animate import plt
+    from theme import THEMES, apply_theme
 
     entries = []
     for p in results["phases"]:
@@ -505,9 +506,6 @@ def plot_results(results: dict, out_path: Path) -> None:
     x = np.arange(len(entries), dtype=float)
     width = 0.34
 
-    fig, (ax_sol, ax_e2e) = plt.subplots(2, 1, figsize=(10.5, 8.2), dpi=140, sharex=True)
-    fig.subplots_adjust(left=0.09, right=0.975, top=0.81, bottom=0.12, hspace=0.30)
-
     title = "Speed: verified Rattle binaries vs. Ruckig"
     if results["native"]:
         subtitle = (f"Median over {results['runs']} alternating runs (native {results['machine']}; "
@@ -515,18 +513,9 @@ def plot_results(results: dict, out_path: Path) -> None:
     else:
         subtitle = (f"Median over {results['runs']} alternating runs (Rattle x86-64 emulated on {results['machine']}; "
                     f"solver-only: {results['reps']}× repeats in-process). Whiskers show min–max.")
-    fig.text(0.09, 0.945, title, color=TEXT, fontsize=18)
-    fig.text(0.09, 0.903, subtitle, color=TEXT2, fontsize=9.8)
 
     rattle_label = "Verified binary (Rattle, native x86-64)" if results["native"] else "Verified binary (Rattle, x86-64 emulated)"
     ruckig_label = "Ruckig C++ harness"
-    err_kw = dict(fmt="none", ecolor=TEXT, elinewidth=1.1, capsize=3, capthick=1.1, zorder=4)
-
-    # Top panel: headline solver-only (in-process, no I/O) in ns/call.
-    ax_sol.grid(axis="y", color=GRID, linewidth=0.8)
-    ax_sol.set_axisbelow(True)
-    ax_sol.tick_params(length=3, width=0.7)
-    ax_sol.set_title("Solver only (in-process, no I/O)", loc="left", color=TEXT, fontsize=11.5, pad=8)
 
     ra_sol_med = [e[1]["median_ns"] for e in entries]
     ra_sol_err = [[e[1]["median_ns"] - e[1]["min_ns"] for e in entries],
@@ -534,28 +523,6 @@ def plot_results(results: dict, out_path: Path) -> None:
     ru_sol_med = [e[2]["median_ns"] for e in entries]
     ru_sol_err = [[e[2]["median_ns"] - e[2]["min_ns"] for e in entries],
                   [e[2]["max_ns"] - e[2]["median_ns"] for e in entries]]
-
-    ax_sol.bar(x - width / 2, ra_sol_med, width, color=SERIES[0], label=rattle_label, zorder=3)
-    ax_sol.bar(x + width / 2, ru_sol_med, width, color=SERIES[1], label=ruckig_label, zorder=3)
-    ax_sol.errorbar(x - width / 2, ra_sol_med, yerr=ra_sol_err, **err_kw)
-    ax_sol.errorbar(x + width / 2, ru_sol_med, yerr=ru_sol_err, **err_kw)
-
-    sol_ymax = max(max(e[1]["max_ns"], e[2]["max_ns"]) for e in entries)
-    ax_sol.set_ylim(0, sol_ymax * 1.20 if sol_ymax > 0 else 1.0)
-    sol_pad = ax_sol.get_ylim()[1] * 0.028
-    for i, e in enumerate(entries):
-        ax_sol.text(x[i] - width / 2, e[1]["max_ns"] + sol_pad, f"{e[1]['median_ns']:.1f}",
-                    ha="center", va="bottom", color=TEXT, fontsize=9)
-        ax_sol.text(x[i] + width / 2, e[2]["max_ns"] + sol_pad, f"{e[2]['median_ns']:.1f}",
-                    ha="center", va="bottom", color=TEXT, fontsize=9)
-    ax_sol.set_ylabel("Median time per call [ns]")
-
-    # Bottom panel: secondary end-to-end CLI (text-I/O dominated) in us/case.
-    ax_e2e.grid(axis="y", color=GRID, linewidth=0.8)
-    ax_e2e.set_axisbelow(True)
-    ax_e2e.tick_params(length=3, width=0.7)
-    ax_e2e.set_title("End-to-end CLI (text-I/O dominated; solid = minus startup, pale top = startup)",
-                     loc="left", color=TEXT, fontsize=11.5, pad=8)
 
     ra_med = [e[3]["median_us"] for e in entries]
     ra_net = [e[6] for e in entries]
@@ -570,36 +537,89 @@ def plot_results(results: dict, out_path: Path) -> None:
               [e[4]["max_us"] - e[4]["median_us"] for e in entries]]
     cat_med = [e[5]["median_us"] for e in entries]
 
-    ax_e2e.bar(x - width / 2, ra_net, width, color=SERIES[0], zorder=3)
-    ax_e2e.bar(x - width / 2, ra_start, width, bottom=ra_net, color=SERIES[0], alpha=0.30, zorder=3)
-    ax_e2e.bar(x + width / 2, ru_net, width, color=SERIES[1], zorder=3)
-    ax_e2e.bar(x + width / 2, ru_start, width, bottom=ru_net, color=SERIES[1], alpha=0.30, zorder=3)
-    ax_e2e.errorbar(x - width / 2, ra_med, yerr=ra_err, **err_kw)
-    ax_e2e.errorbar(x + width / 2, ru_med, yerr=ru_err, **err_kw)
+    out_path = Path(out_path)
+    suffix = out_path.suffix or ".png"
+    if out_path.stem.endswith(("-light", "-dark")):
+        base = out_path.with_name(out_path.stem[:-6])
+        targets = {theme: base.with_name(f"{base.name}-{theme}{suffix}") for theme in THEMES}
+        extra_light = None
+    else:
+        base = out_path.with_name(out_path.stem)
+        targets = {theme: base.with_name(f"{base.name}-{theme}{suffix}") for theme in THEMES}
+        extra_light = out_path
+    targets["light"].parent.mkdir(parents=True, exist_ok=True)
 
-    for i, c in enumerate(cat_med):
-        ax_e2e.hlines(c, x[i] - width, x[i] + width, colors=TEXT2, linestyles="--", linewidth=1.2,
-                      label="Pass-through (cat)" if i == 0 else None, zorder=5)
+    for theme_name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        surface, text, text2, grid, series = (theme["surface"], theme["text"], theme["text2"],
+                                              theme["grid"], theme["series"])
+        fig, (ax_sol, ax_e2e) = plt.subplots(2, 1, figsize=(10.5, 8.2), dpi=140, sharex=True)
+        fig.subplots_adjust(left=0.09, right=0.975, top=0.81, bottom=0.12, hspace=0.30)
 
-    e2e_ymax = max(max(e[3]["max_us"], e[4]["max_us"]) for e in entries)
-    ax_e2e.set_ylim(0, e2e_ymax * 1.20 if e2e_ymax > 0 else 1.0)
-    e2e_pad = ax_e2e.get_ylim()[1] * 0.028
-    for i, e in enumerate(entries):
-        ax_e2e.text(x[i] - width / 2, e[3]["max_us"] + e2e_pad, f"{e[3]['median_us']:.2f}",
-                    ha="center", va="bottom", color=TEXT, fontsize=9)
-        ax_e2e.text(x[i] + width / 2, e[4]["max_us"] + e2e_pad, f"{e[4]['median_us']:.2f}",
-                    ha="center", va="bottom", color=TEXT, fontsize=9)
-    ax_e2e.set_xticks(x, [e[0] for e in entries])
-    ax_e2e.set_ylabel("Median time per case [µs]")
+        fig.text(0.09, 0.945, title, color=text, fontsize=18)
+        fig.text(0.09, 0.903, subtitle, color=text2, fontsize=9.8)
 
-    h1, l1 = ax_sol.get_legend_handles_labels()
-    h2, l2 = ax_e2e.get_legend_handles_labels()
-    fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 0.892),
-               ncol=3, fontsize=9.5)
+        err_kw = dict(fmt="none", ecolor=text, elinewidth=1.1, capsize=3, capthick=1.1, zorder=4)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, facecolor=SURFACE)
-    plt.close(fig)
+        # Top panel: headline solver-only (in-process, no I/O) in ns/call.
+        ax_sol.grid(axis="y", color=grid, linewidth=0.8)
+        ax_sol.set_axisbelow(True)
+        ax_sol.tick_params(length=3, width=0.7)
+        ax_sol.set_title("Solver only (in-process, no I/O)", loc="left", color=text, fontsize=11.5, pad=8)
+
+        ax_sol.bar(x - width / 2, ra_sol_med, width, color=series[0], label=rattle_label, zorder=3)
+        ax_sol.bar(x + width / 2, ru_sol_med, width, color=series[1], label=ruckig_label, zorder=3)
+        ax_sol.errorbar(x - width / 2, ra_sol_med, yerr=ra_sol_err, **err_kw)
+        ax_sol.errorbar(x + width / 2, ru_sol_med, yerr=ru_sol_err, **err_kw)
+
+        sol_ymax = max(max(e[1]["max_ns"], e[2]["max_ns"]) for e in entries)
+        ax_sol.set_ylim(0, sol_ymax * 1.20 if sol_ymax > 0 else 1.0)
+        sol_pad = ax_sol.get_ylim()[1] * 0.028
+        for i, e in enumerate(entries):
+            ax_sol.text(x[i] - width / 2, e[1]["max_ns"] + sol_pad, f"{e[1]['median_ns']:.1f}",
+                        ha="center", va="bottom", color=text, fontsize=9)
+            ax_sol.text(x[i] + width / 2, e[2]["max_ns"] + sol_pad, f"{e[2]['median_ns']:.1f}",
+                        ha="center", va="bottom", color=text, fontsize=9)
+        ax_sol.set_ylabel("Median time per call [ns]")
+
+        # Bottom panel: secondary end-to-end CLI (text-I/O dominated) in us/case.
+        ax_e2e.grid(axis="y", color=grid, linewidth=0.8)
+        ax_e2e.set_axisbelow(True)
+        ax_e2e.tick_params(length=3, width=0.7)
+        ax_e2e.set_title("End-to-end CLI (text-I/O dominated; solid = minus startup, pale top = startup)",
+                         loc="left", color=text, fontsize=11.5, pad=8)
+
+        ax_e2e.bar(x - width / 2, ra_net, width, color=series[0], zorder=3)
+        ax_e2e.bar(x - width / 2, ra_start, width, bottom=ra_net, color=series[0], alpha=0.30, zorder=3)
+        ax_e2e.bar(x + width / 2, ru_net, width, color=series[1], zorder=3)
+        ax_e2e.bar(x + width / 2, ru_start, width, bottom=ru_net, color=series[1], alpha=0.30, zorder=3)
+        ax_e2e.errorbar(x - width / 2, ra_med, yerr=ra_err, **err_kw)
+        ax_e2e.errorbar(x + width / 2, ru_med, yerr=ru_err, **err_kw)
+
+        for i, c in enumerate(cat_med):
+            ax_e2e.hlines(c, x[i] - width, x[i] + width, colors=text2, linestyles="--", linewidth=1.2,
+                          label="Pass-through (cat)" if i == 0 else None, zorder=5)
+
+        e2e_ymax = max(max(e[3]["max_us"], e[4]["max_us"]) for e in entries)
+        ax_e2e.set_ylim(0, e2e_ymax * 1.20 if e2e_ymax > 0 else 1.0)
+        e2e_pad = ax_e2e.get_ylim()[1] * 0.028
+        for i, e in enumerate(entries):
+            ax_e2e.text(x[i] - width / 2, e[3]["max_us"] + e2e_pad, f"{e[3]['median_us']:.2f}",
+                        ha="center", va="bottom", color=text, fontsize=9)
+            ax_e2e.text(x[i] + width / 2, e[4]["max_us"] + e2e_pad, f"{e[4]['median_us']:.2f}",
+                        ha="center", va="bottom", color=text, fontsize=9)
+        ax_e2e.set_xticks(x, [e[0] for e in entries])
+        ax_e2e.set_ylabel("Median time per case [µs]")
+
+        h1, l1 = ax_sol.get_legend_handles_labels()
+        h2, l2 = ax_e2e.get_legend_handles_labels()
+        fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 0.892),
+                   ncol=3, fontsize=9.5, labelcolor=text)
+
+        fig.savefig(targets[theme_name], facecolor=surface)
+        if theme_name == "light" and extra_light is not None:
+            fig.savefig(extra_light, facecolor=surface)
+        plt.close(fig)
 
 
 def parse_args(argv=None):
@@ -624,7 +644,9 @@ def parse_args(argv=None):
     p.add_argument("--native", action="store_true",
                    help="require an x86-64 host (refused on non-x86-64; otherwise derived from host architecture)")
     p.add_argument("--json", dest="json_out", help="write structured results to a JSON file")
-    p.add_argument("--plot", dest="plot_out", help="save comparison figure (PNG) to this path")
+    p.add_argument("--plot", dest="plot_out",
+                   help="save the light and dark comparison figures (PNG); a -light or -dark suffix names the pair, "
+                        "otherwise the path is the light version and its sibling gets -dark")
     return p.parse_args(argv)
 
 

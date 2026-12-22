@@ -1,0 +1,79 @@
+"""The rail demo's recorded answers of the verified binaries: within limits, on target, and never replaced silently."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "examples"))
+
+from planner import Limits, State, VerifiedPlanner  # noqa: E402
+from timeline import Move, Timeline  # noqa: E402
+
+ANSWERS = ROOT / "examples" / "rail" / "answers.json"
+
+
+def problem(line):
+    """The move a recorded request line describes, starting at 0."""
+    kind, distance, *rest = line.split()
+    numbers = list(map(float, rest))
+    if kind == "position":
+        v0, vf, bounds = 0.0, 0.0, numbers[:3]
+    else:
+        v0, vf, *bounds = numbers
+    return State((0.0,), (v0,)), State((float(distance),), (vf,)), Limits(*[(b,) for b in bounds])
+
+
+class RecordedAnswers(unittest.TestCase):
+    def setUp(self):
+        self.recorded = json.loads(ANSWERS.read_text())
+        self.lines = [(p, line) for p, rows in self.recorded["answers"].items() for line in rows]
+
+    def check(self, planner, line):
+        start, target, limits = problem(line)
+        return Timeline(planner, start, [Move(target)], limits).check([(-10, 10)])
+
+    def test_every_answer_is_within_limits_and_on_target(self):
+        self.assertEqual({p for p, _ in self.lines}, {"position_jerk", "position_jerk_state"})
+        for program, line in self.lines:
+            with self.subTest(program=program, line=line):
+                self.check(VerifiedPlanner(ANSWERS), line)
+
+    def test_answers_come_from_the_measured_binaries(self):
+        measured = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["programs"]
+        for program, digest in self.recorded["sha256"].items():
+            self.assertEqual(digest, measured[program]["sha256"])
+
+    def test_a_changed_answer_is_rejected(self):
+        for field, factor in ((1, 1.001), (3, 1.001), (4, 1.001)):       # a rise, the cruise, the jerk or second rise
+            planner = VerifiedPlanner(ANSWERS)
+            for program, line in self.lines:
+                words = planner.answers[program][line].split()
+                if float(words[field]) == 0:
+                    continue
+                words[field] = repr(float(words[field]) * factor)
+                planner.answers[program][line] = " ".join(words)
+                with self.subTest(program=program, line=line, field=field), self.assertRaises(AssertionError):
+                    self.check(planner, line)
+
+    def test_a_missing_answer_or_a_second_joint_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            planner = VerifiedPlanner(Path(folder) / "none.json")
+            with self.assertRaises(LookupError):
+                planner.plan(State((0,)), State((1,)), Limits((1,), (1,), (1,)))
+            with self.assertRaises(NotImplementedError):
+                planner.plan(State((0, 0)), State((1, 1)), Limits((1, 1), (1, 1), (1, 1)))
+
+    def test_backward_moves_mirror_forward_ones(self):
+        line = next(line for p, line in self.lines if p == "position_jerk")
+        _, target, limits = problem(line)
+        planner, there = VerifiedPlanner(ANSWERS), target.position[0]
+        forward = planner.plan(State((0,)), target, limits).sample([0.4])
+        backward = planner.plan(State((there,)), State((0,)), limits).sample([0.4])
+        self.assertAlmostEqual(forward[0, 0, 0], there - backward[0, 0, 0], places=12)
+        self.assertEqual(list(forward[1:, 0, 0]), list(-backward[1:, 0, 0]))
+
+
+if __name__ == "__main__":
+    unittest.main()

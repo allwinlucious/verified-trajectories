@@ -1,4 +1,4 @@
-"""Position control from any state, acceleration-limited, 1 DoF (P6b, spec/position-state-1dof.md).
+"""Position control from any state, acceleration-limited, 1 DoF (position from any state, spec/position-state-1dof.md).
 
     python tests/pstate.py                                            # self-checks (no Ruckig needed)
     python tests/pstate.py cases > .workflow/cases_pstate.txt         # generate cases for Ruckig
@@ -268,7 +268,7 @@ def check_ruckig(cases_path, results_path, strict):
                 )
     print(
         f"{n} position-state cases checked ({outside_band} outside D ≈ D_ramp band, "
-        f"{skipped} beyond Ruckig's 7e3 s range), {fails} unexpected diffs."
+        f"{skipped} beyond the 7e3 s accepted cap), {fails} unexpected diffs."
     )
     print("Shapes:", dict(sorted(shapes.items())))
     if known:

@@ -1,11 +1,28 @@
 # Time-synchronized motion of many axes, from arbitrary states
 
 Any number of axes move at the same time, each with its own limits and its own
-start and target states, and all of them finish at the same time. This is the
-problem Ruckig solves for many degrees of freedom through its public API. Here
-it is specified over the reals and its core is proved in Lean. A numerical
+start and target states, and all of them finish at the same time. Here the
+problem is specified over the reals and its core is proved in Lean. A numerical
 reference and a Ruckig comparison are built (see the end); no program that
 constructs the synchronized motions is built.
+
+## Accepted input range and errors (not yet implemented)
+
+The real-number theorems in this file hold for any positive limits. A finite solver and the reference
+must accept each axis's limits in `[L_LO, 1e9)` with `L_LO = 1e-6` (retained because the one-axis
+arithmetic and root proofs need limits bounded away from zero), finite states satisfying the
+problem's state conditions and directional conditions, and a common trajectory duration `T_sync` at
+most `7e3 s`. Non-finite values, limits outside the range, endpoint states outside the limits, or
+inputs for which the common feasible set is empty are `ErrorInvalidInput`; a valid group whose least
+common duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range and accuracy status.** Accuracy bounds inherit the relative/ulp-floored rule of the one-axis
+specs: fixed absolute decimals that binary64 cannot hold at `1e9` are replaced by bounds relative to
+the values and duration, as classified in `docs/wide-limit-bounds.md`. No program or binary
+constructs synchronized motions yet, so nothing accepts this range; the current one-axis binaries
+still have the old range and old bounds. The numerical reference and its generated cases still use
+the old narrower scales (for example limits up to `1e6` from the one-axis general reference);
+extending them is part of the work in `docs/input-range-work.md`.
 
 ## The problem
 
@@ -243,7 +260,7 @@ interval `(0, 4)`, and the worked example itself, its swapped and
 three-axis forms, and identical-state cases. It then runs the harness and
 `tests/sync.py check --strict`. The checker requires success, every axis's
 final position, velocity and acceleration within `10⁻⁸` of its target, and
-the duration within P6c's relative tolerance `1000 · 2⁻⁵²` of `T_sync`
+the duration within the relative tolerance of jerk-limited moving states `1000 · 2⁻⁵²` of `T_sync`
 (exact zero at zero time). On the 10,000 cases: 3 known differences, 0
 unexpected differences, worst relative error `8.50222 × 10⁻¹⁶` for
 `T_sync > 0`. 600 cases have `T_sync > maxᵢ T*ᵢ` (largest excess

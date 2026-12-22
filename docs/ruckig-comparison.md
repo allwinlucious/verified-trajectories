@@ -1,6 +1,6 @@
-## Comparison with Ruckig
+# Comparison with Ruckig
 
-The [harness](oracle/ruckig/) calls Ruckig's public API at a pinned commit. The tests compare its durations
+The [harness](../oracle/ruckig/) calls Ruckig's public API at a pinned commit. The tests compare its durations
 and selected profile values with the specs, using exact fractions or 50-digit decimals for the reference
 times. Counts below distinguish the inputs sent to Ruckig from the cases checked within its documented
 7,000 s duration range.
@@ -13,35 +13,50 @@ times. Counts below distinguish the inputs sent to Ruckig from the cases checked
 | Jerk-limited velocity | 20,063 inputs, 20,057 in range | Final velocity and peak acceleration passed within the numerical tolerances. The worst duration error against the Lean-proved S-curve was **1.54 ulp**. |
 | Rest-to-rest position, jerk limited | 20,090 inputs, 20,069 in range | Final position and midpoint velocity passed the checks. The worst duration error against the Lean-proved 7-phase S-curve was **2.99 ulp**. |
 | Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. The numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
-| Synchronized rest-to-rest axes | 0 multi-axis cases | The harness uses one axis. A multi-axis test would request Ruckig time synchronization with continuous duration and jerk limits disabled, use the same per-axis distances and bounds as the Lean model, check each axis's final state, and compare the common duration with the proved `max_i T*_i`. |
+| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
 
-The verified x86-64 **Rattle binary** was run on the same **81,079 velocity inputs**. It passed
-[`tests/check.py --strict`](tests/check.py) on the full spec range, with a worst `fastest` duration error
+The many-axis synchronization modes and per-axis settings have a separate
+exact reference and oracle run: see the [many-axes modes report](many-axes-modes.md)
+for the 12 disagreements found on 190 cases.
+
+The comparisons from any state are in their specs, each with its known differences:
+[velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),
+[jerk-limited moving states](../spec/position-jerk-state-1dof.md) and
+[the general case](../spec/position-jerk-general-1dof.md).
+
+The verified x86-64 **velocity binary** was run on the same **81,079 velocity inputs**. It passed
+[`tests/check.py --strict`](../tests/check.py) on the full spec range, with a worst `fastest` duration error
 of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were identical. Of the **33,575**
 `with_duration` cases where both implementations met the requested time within tolerance, **33,573**
 durations were identical and two differed by at most **1 ulp**. The strict check also confirmed that Rattle rejects the infeasible
 requests for which Ruckig returns a longer trajectory.
 
-![Six histograms of Ruckig duration error by problem, in relative binary64 epsilon units](docs/media/ruckig-duration-error.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-duration-error-dark.png">
+  <img src="media/ruckig-duration-error-light.png" alt="Six histograms of Ruckig duration error by problem, in relative binary64 epsilon units">
+</picture>
 
 The plots use the checkers' ulp convention, where one unit is `2^-52` times the reference duration.
 The optimum panels omit zero reference times and the six empty `fastest` profiles. The `with_duration`
 panel uses accepted requests and measures error against `t_f`. The braking error panel evaluates the proved
 optimal envelope directly at 50-digit precision and uses a symmetric log horizontal scale to show the tail
-up to **15.14 ulp**. The separate [envelope search test](tests/stop_opt.py) uses a relative tolerance of `1e-8`.
+up to **15.14 ulp**. The separate [envelope search test](../tests/stop_opt.py) uses a relative tolerance of `1e-8`.
 
-![Histogram of Ruckig stop time divided by the proved bound for 20,000 admissible states](docs/media/ruckig-braking-bound.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-braking-bound-dark.png">
+  <img src="media/ruckig-braking-bound-light.png" alt="Histogram of Ruckig stop time divided by the proved bound for 20,000 admissible states">
+</picture>
 
 The braking harness asks for zero terminal velocity and acceleration using Ruckig's velocity interface.
 `v_max` defines the admissible initial states and the bound in the test. The harness compares stop times
-and leaves continuous limit satisfaction to the [braking proof](lean/Trajectories/Brake.lean).
+and leaves continuous limit satisfaction to the [braking proof](../lean/Trajectories/Brake.lean).
 To regenerate both plots after running the harness, run
-`docker compose run --rm py python tools/ruckig_plots.py`. [Plot script](tools/ruckig_plots.py)
+`docker compose run --rm py python tools/ruckig_plots.py`. [Plot script](../tools/ruckig_plots.py)
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
 which the harness omits. A waypoint specifies a position to reach, while the
-[blend spec](spec/blend.md) defines a zone around `B` that permits cutting the corner and bounds the
+[blend spec](../spec/blend.md) defines a zone around `B` that permits cutting the corner and bounds the
 Euclidean magnitudes of speed, acceleration and jerk. [Ruckig tutorial](https://docs.ruckig.com/tutorial.html#intermediate-waypoints)
 
 The closest local Ruckig baseline is two straight rest-to-rest moves, `A → B` and `B → C`. For the three
@@ -59,8 +74,8 @@ and uses the Euclidean limits directly. Those differences in the task and limits
 | 90° | 3 | 12.39922 | 12.46909 | 16.50000 |
 
 The proved time without a jerk limit is a lower bound for the jerk-limited blend. The numerical blend
-times come from the discretized problem in [`tools/blend_ocp_jerk.py`](tools/blend_ocp_jerk.py). The
-proved values use the zone formula and were cross-checked with [`tools/blend.py`](tools/blend.py).
+times come from the discretized problem in [`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py). The
+proved values use the zone formula and were cross-checked with [`tools/blend.py`](../tools/blend.py).
 
 **Discrepancies found while writing and testing the specs**
 

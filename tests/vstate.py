@@ -1,5 +1,5 @@
 """Velocity control from any state (v0, a0) to any (vf, af) under acceleration and jerk limits
-(P6a, spec/velocity-state-1dof.md).
+(velocity from any state, spec/velocity-state-1dof.md).
 
     python tests/vstate.py                                   # self-test T* on edge cases + 20,000 random cases
     python tests/vstate.py cases > build/cases_vstate.txt    # emit cases for oracle/ruckig

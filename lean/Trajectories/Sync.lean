@@ -1,5 +1,5 @@
 /-
-Time synchronization of `n` axes, rest to rest (ROADMAP 1.4).
+Time synchronization of `n` axes, rest to rest (ROADMAP: many axes).
 
 Every axis `i` moves its own distance `D i` under its own limits, and all of them must finish at the same
 time `T`. The least such `T` is the largest of the axes' own fastest times, and every axis can meet it.

@@ -1,0 +1,345 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+#[total]
+fn sqof(x: &D) -> D
+    requires { x.now.1 ≤ 40000000 }
+    ensures { result.0 ≡ x.now.0 ⊠ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 + x.now.1 }
+{
+    times(x, x)
+}
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, 𝟘 as qzero };
+
+#[total]
+fn zero() -> D
+    ensures { result.0 ≡ specs.value 0 }
+    ensures size { result.1 ≡ 0 }
+{
+    constant(0, 0)
+}
+
+// c·sqrt(w) ≤ y, for w ≥ 0.
+#[total]
+pub fn term_le(c: &D, w: &D, y: &D) -> bool
+    requires { (c.now.1 ≤ 20000000) × (w.now.1 ≤ 20000000) × (y.now.1 ≤ 20000000) }
+    ensures { (qzero ≼ w.now.0) → specs.TermLe c.now.0 w.now.0 y.now.0 result }
+{
+    if at_most(c, &zero()) {
+        if at_most(&zero(), y) {
+            true
+        } else {
+            at_most(&sqof(y), &times(&sqof(c), w))
+        }
+    } else if at_most(&zero(), y) {
+        at_most(&times(&sqof(c), w), &sqof(y))
+    } else {
+        false
+    }
+}
+
+// y ≤ c·sqrt(w), for w ≥ 0.
+#[total]
+pub fn le_term(y: &D, c: &D, w: &D) -> bool
+    requires { (c.now.1 ≤ 20000000) × (w.now.1 ≤ 20000000) × (y.now.1 ≤ 20000000) }
+    ensures { (qzero ≼ w.now.0) → specs.LeTerm y.now.0 c.now.0 w.now.0 result }
+{
+    if at_most(&zero(), c) {
+        if at_most(y, &zero()) {
+            true
+        } else {
+            at_most(&sqof(y), &times(&sqof(c), w))
+        }
+    } else if at_most(y, &zero()) {
+        at_most(&times(&sqof(c), w), &sqof(y))
+    } else {
+        false
+    }
+}
+
+// q + c1·sqrt(w1) + c2·sqrt(w2) ≤ x, for w1, w2 ≥ 0.
+#[total]
+pub fn sum2_le(q: &D, c1: &D, w1: &D, c2: &D, w2: &D, x: &D) -> bool
+    requires {
+        (q.now.1 ≤ 1000000) × (c1.now.1 ≤ 1000000) × (w1.now.1 ≤ 1000000)
+        × (c2.now.1 ≤ 1000000) × (w2.now.1 ≤ 1000000) × (x.now.1 ≤ 1000000)
+    }
+    ensures {
+        (qzero ≼ w1.now.0) → (qzero ≼ w2.now.0)
+        → specs.Sum2Le q.now.0 c1.now.0 w1.now.0 c2.now.0 w2.now.0 x.now.0 result
+    }
+{
+    let y = sub(x, q);
+    if at_most(c1, &zero()) {
+        if term_le(c2, w2, &y) {
+            true
+        } else {
+            // Both sides are nonpositive: compare squares.
+            let coeff = times(&minus(times(&constant(2, 0), &y)), c2);
+            let bound = sub(&sub(&times(&sqof(c1), w1), &sqof(&y)), &times(&sqof(c2), w2));
+            term_le(&coeff, w2, &bound)
+        }
+    } else if term_le(c2, w2, &y) {
+        let coeff = times(&times(&constant(2, 0), &y), c2);
+        let bound = sub(&plus(&sqof(&y), &times(&sqof(c2), w2)), &times(&sqof(c1), w1));
+        term_le(&coeff, w2, &bound)
+    } else {
+        false
+    }
+}
+
+// One side of the two-ramp displacement at peak m: the rational part and the
+// radical part of 2·a·j·(that side's displacement), as (q, c, w) for q + c·sqrt(w).
+#[total]
+fn side(m: &D, vi: &D, a: &D, j: &D) -> (D, D, D)
+    requires {
+        (m.now.1 ≤ 6000) × (vi.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { specs.Side a.now.0 j.now.0 m.now.0 vi.now.0 (result.0.0, result.1.0, result.2.0) }
+    ensures size {
+        (result.0.1 ≤ 40000) × (result.1.1 ≤ 12000) × (result.2.1 ≤ 12000)
+    }
+{
+    let w = sub(m, vi);
+    let s = plus(m, vi);
+    if at_most(&times(j, &w), &times(a, a)) {
+        (zero(), times(&times(&constant(2, 0), a), &s), times(j, &w))
+    } else {
+        let q = times(&s, &plus(&times(j, &w), &times(a, a)));
+        (q, zero(), zero())
+    }
+}
+
+// B(m) ≤ D for the no-cruise displacement B at peak m, decided exactly.
+#[total]
+pub fn b_le(d: &D, v0: &D, vf: &D, a: &D, j: &D, m: &D) -> bool
+    requires {
+        (d.now.1 ≤ 4000) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (m.now.1 ≤ 6000)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
+        → (v0.now.0 ≼ m.now.0) → (vf.now.0 ≼ m.now.0)
+        → specs.BLe d.now.0 a.now.0 j.now.0 v0.now.0 vf.now.0 m.now.0 result
+    }
+{
+    let x = side(m, v0, a, j);
+    let y = side(m, vf, a, j);
+    let bound = times(&times(&constant(2, 0), a), &times(j, d));
+    sum2_le(&plus(&x.0, &y.0), &x.1, &x.2, &y.1, &y.2, &bound)
+}
+
+// (D ≤ D₀, D₀ ≤ D) for the direct-ramp displacement D₀, decided exactly.
+#[total]
+pub fn d0_cmp(d: &D, v0: &D, vf: &D, a: &D, j: &D) -> (bool, bool)
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
+        → specs.D0Cmp d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 result
+    }
+{
+    let w = if at_most(vf, v0) { sub(v0, vf) } else { sub(vf, v0) };
+    let s = plus(v0, vf);
+    let scaled = times(&times(&constant(2, 0), a), &times(j, d));
+    if at_most(&times(j, &w), &times(a, a)) {
+        let c = times(&times(&constant(2, 0), a), &s);
+        let arg = times(j, &w);
+        (le_term(&scaled, &c, &arg), term_le(&c, &arg, &scaled))
+    } else {
+        let q = times(&s, &plus(&times(j, &w), &times(a, a)));
+        (at_most(&scaled, &q), at_most(&q, &scaled))
+    }
+}
+
+// Bracket the largest word whose product with y is at most q.
+#[total]
+pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (y.now.1 ≤ 8000) × (q.now.1 ≤ 40000) }
+    ensures { specs.BracketLin y.now.0 q.now.0 lo hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    if at_most(&times(y, &decode(mid)), q) {
+        find_lin(y, q, mid, hi)
+    } else {
+        find_lin(y, q, lo, mid)
+    }
+}
+
+// Whether the peak m is at most the optimal one: m ≤ cap, or, when the peak
+// is the root of B, B(m) ≤ D.
+#[total]
+pub fn reaches(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, m: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (m.now.1 ≤ 6000)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Reaches d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search m.now.0 result
+    }
+{
+    if at_most(m, cap) {
+        true
+    } else if search {
+        b_le(d, v0, vf, a, j, m)
+    } else {
+        false
+    }
+}
+
+// Bracket the largest rise word r of the ramp from vi: vi + j·r² reaches.
+#[total]
+pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Last d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.riseAt vi.now.0 j.now.0 x) lo hi result
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    let r = decode(mid);
+    if reaches(d, v0, vf, a, j, cap, search, &plus(vi, &times(&times(j, &r), &r))) {
+        find_rise(d, v0, vf, a, j, cap, search, vi, mid, hi)
+    } else {
+        find_rise(d, v0, vf, a, j, cap, search, vi, lo, mid)
+    }
+}
+
+// Bracket the largest hold word h after the full rise r: vi + j·r·(r + h) reaches.
+#[total]
+pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, r: u64, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (r < specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.Last d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.holdAt vi.now.0 j.now.0 r x) lo hi result
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    let m = plus(vi, &times(&times(j, &decode(r)), &plus(&decode(r), &decode(mid))));
+    if reaches(d, v0, vf, a, j, cap, search, &m) {
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, mid, hi)
+    } else {
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, lo, mid)
+    }
+}
+
+// The rounded rise can leave room for a hold even at the saturation boundary.
+#[total]
+pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D) -> (u64, u64)
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
+        → specs.RampPicked d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search vi.now.0 result.0 result.1
+    }
+{
+    let full = find_lin(j, a, 0, 4805340802404319232);
+    let r = find_rise(d, v0, vf, a, j, cap, search, vi, 0, full + 1);
+    let h = if r == full {
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, 0, 4805340802404319232)
+    } else {
+        0
+    };
+    (r, h)
+}
+
+// Bracket the largest cruise word c at the limit v: B(v) ≤ D − v·c.
+#[total]
+pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64) -> u64
+    requires {
+        (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
+        × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → specs.CruiseLast d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 lo hi result
+    }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    if b_le(&sub(d, &times(v, &decode(mid))), v0, vf, a, j, v) {
+        find_cruise(d, v0, vf, v, a, j, mid, hi)
+    } else {
+        find_cruise(d, v0, vf, v, a, j, lo, mid)
+    }
+}
+
+#[total]
+fn copy(x: &D) -> D
+    requires { x.now.1 ≤ 20000 }
+    ensures { result.0 ≡ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+{
+    plus(x, &zero())
+}
+
+// Solve the upper case D ≥ D₀. Returns (r1, h1, c, r2, h2).
+#[total]
+pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, u64, u64, u64)
+    where l >= 1, logic l
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (v.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
+        → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → specs.Upper d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0
+        → specs.Solved d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result
+    }
+{
+    let side = d0_cmp(d, v0, vf, a, j);
+    let direct = side.0 && side.1;
+    let cruise = if direct { false } else { b_le(d, v0, vf, a, j, v) };
+    let cap = if cruise { copy(v) } else if at_most(v0, vf) { copy(vf) } else { copy(v0) };
+    let search = !direct && !cruise;
+    let first = ramp(d, v0, vf, a, j, &cap, search, v0);
+    let second = ramp(d, v0, vf, a, j, &cap, search, vf);
+    let c = if cruise { find_cruise(d, v0, vf, v, a, j, 0, 4805340802404319232) } else { 0 };
+    (first.0, first.1, c, second.0, second.1)
+}
+
+// Solve either side of the direct-ramp jump. The flag is true when mirrored.
+#[total]
+pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, u64, u64, u64, bool)
+    where l >= 1, logic l
+    requires {
+        (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (v.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures {
+        (qzero ≺ a.now.0) → (qzero ≺ j.now.0)
+        → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
+        → (qzero ≼ v.now.0 ⊞ v0.now.0) → (qzero ≼ v.now.0 ⊞ vf.now.0)
+        → specs.SolvedAny d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result
+    }
+{
+    let side = d0_cmp(d, v0, vf, a, j);
+    if side.1 {
+        let p = solve_upper(d, v0, vf, v, a, j);
+        (p.0, p.1, p.2, p.3, p.4, false)
+    } else {
+        let md = minus(copy(d));
+        let mv0 = minus(copy(v0));
+        let mvf = minus(copy(vf));
+        let p = solve_upper(&md, &mv0, &mvf, v, a, j);
+        (p.0, p.1, p.2, p.3, p.4, true)
+    }
+}

@@ -11,8 +11,8 @@ all positive. The state is **within the limits** when
 - `|v0| ≤ v_max` and `|a0| ≤ a_max`, and
 - `a0² ≤ 2 j (v_max − |v0|)`.
 
-The last condition is Ruckig's: with less room than that, the acceleration can't be brought back to 0 before the
-velocity passes `v_max`, whatever the controller does.
+The last condition says the acceleration can be brought back to 0 before the velocity passes `v_max`: with less room
+than that, it can't, whatever the controller does.
 
 A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| ≤ a_max`, the jerk limit as
 `|a(s) − a(r)| ≤ j · |s − r|`, the velocity `v0 + ∫₀ᵗ a` within `±v_max` at every instant, and velocity 0 at `T`.
@@ -33,7 +33,7 @@ Items 1 to 3 over the reals are proved in Lean: `Trajectories.Brake.exists_stop`
 [`Brake.lean`](../lean/Trajectories/Brake.lean). The proof constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then
 the jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
 
-## The time-optimal stop (ROADMAP 3.1)
+## The time-optimal stop (ROADMAP: braking)
 
 From `(v0, a0)`, every stop of duration `T` has its acceleration between two envelopes. The jerk limit and the two
 end values `a(0) = a0` and `a(T) = 0` force
@@ -78,32 +78,60 @@ the inputs.
 
 | Input | Range or condition |
 |---|---|
-| `v_max, a_max, j` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6`, inclusive |
-| `v0, a0` | `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2j(v_max - |v0|)` |
+| `v_max, a_max, j` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `v0, a0` | finite, `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2j(v_max - |v0|)` |
 
-Zero and subnormal state components are allowed. The positive lower bounds avoid division
-by zero in the ramp and time bound. Products and squares for the state and envelope
-formulas fit in binary64, with underflow possible near rest. Throughout the domain,
-`T_stop = v_max/a_max + 2a_max/j < 3.001e12 < T_HI = 1e13`.
+Zero and subnormal state components are allowed. `L_LO` is kept because the proof needs the
+limits bounded away from zero: `limit-positive`, `inv-bound` (`≤ 1000100`), and `hold-denominator`
+bound the reciprocals of the limits and of `j · a`; without a positive lower bound those divisions
+and rounding bounds break. The old upper cap `1e6` and duration cap `1e13` are replaced by limits
+below `1e9` and a maximum output duration of `7e3 s`. The real worst-case bound is now
+`T_stop = v_max/a_max + 2a_max/j < 2.001e15 s` (the crude `3.001e15` bound is superseded; both are
+far above `7e3`).
+
+**Errors.** Non-finite inputs, a limit outside `[L_LO, 1e9)`, or a state outside the condition
+`|v0| ≤ v_max`, `|a0| ≤ a_max`, `a0² ≤ 2j(v_max − |v0|)` are `ErrorInvalidInput`. If the least stop
+duration exceeds `7e3 s`, the call is `ErrorTrajectoryDuration`; a returned profile has duration at
+most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do not depend on the
+duration cap; the cap is an accepted-output rule for the solver.
+
+**Range and bound status.** The `brake` binary still has the old range and the old bounds:
+`check_range` requires `v_max, a_max, j ∈ [1e-6, 1e6]`, an invalid input returns the empty
+(all-zero) profile rather than an error, there is no duration error for a stop longer than `7e3 s`,
+and its old contract gives `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
+`T ≤ T_stop < 1e13`, `|v_end| < 1e-8`, `|a_end| < 1e-8`, and
+`|T − T_opt| ≤ 8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴`.
+The new accuracy bounds below are relative/ulp-floored (with `u = 2⁻⁵³`); the rest bounds use the
+derived constants `75u` and `22u` (the tighter `42u`/`11u`, or `44u`/`12u`, are targets that need
+the proof/code tightened; `44u`/`12u` fail on the wide sample). `docs/wide-limit-bounds.md` proposes
+the downward-bias proof and relative rest estimates, not yet written. The current binary does not
+yet accept either the range or the new bounds.
 
 ## What `stop` guarantees
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
-2. **Within limits:** every `|ji| ≤ j` exactly. At every instant
-   `|a(s)| ≤ (1 + 1e-12)a_max` and `|v(s)| ≤ (1 + 1e-12)v_max`. Rounded phase
-   times can move an acceleration switch and change the integrated velocity, including
-   at a state with zero headroom. The relative allowances cover these effects. Acceleration
-   extrema are at phase endpoints. Velocity extrema are at endpoints or interior zeros
-   of acceleration.
-3. **Sensible duration:** every `di ≥ 0` and `T ≤ T_stop < T_HI`, exactly. At
-   `v0 = a0 = 0` all durations are zero. Rounding each exact construction duration
-   downward is one way to preserve the bound on the real sum.
-4. **Reaches rest:** `|v_end| < 1e-8` and `|a_end| < 1e-8`.
+2. **Within limits:** every `|ji| ≤ j` exactly. The required bound is
+   `|a(s)| ≤ a_max` and `|v(s)| ≤ v_max` exactly (a target; the existing proof allows
+   `1 + 22·2⁻⁵³` times each limit, and `docs/wide-limit-bounds.md` proposes a sign and monotonicity
+   proof, not yet written). Rounded phase times can move an acceleration switch and change the
+   integrated velocity, including at a state with zero headroom; the proof must handle this without
+   the old `1 + 1e-12` slack. Acceleration extrema are at phase endpoints. Velocity extrema are at
+   endpoints or interior zeros of acceleration.
+3. **Sensible duration:** every `di ≥ 0` and `T ≤ T_stop`, exactly; on an accepted output
+   `T ≤ T_HI = 7e3`. At `v0 = a0 = 0` all durations are zero. Rounding each exact construction
+   duration downward is one way to preserve the bound on the real sum; if the least stop exceeds
+   `T_HI`, the call returns `ErrorTrajectoryDuration` instead.
+4. **Reaches rest:** `|v_end| ≤ 75·2⁻⁵³·v_max + 4·2⁻¹⁰⁷⁴·max(1, v_max)` and
+   `|a_end| ≤ 22·2⁻⁵³·a_max + 4·2⁻¹⁰⁷⁴·max(1, a_max)`, relative to the limits with
+   limit-scaled underflow terms. These derived constants replace the fixed `1e-8` bounds, which
+   are below one ulp at `1e9`; the observed worst cases are about `48u·v_max` and `13u·a_max`, and
+   `42u`/`11u` (or `44u`/`12u`) are tighter targets for later proof/code tightening
+   (`docs/wide-limit-bounds.md`).
 
-Phase 2 is proved in AnTT by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
+The optimality proof is in AnTT, by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
 [`specs.Optimal`](../rattle/brake/specs/Lib.antt) uses the same real `T_opt` for both guarantees.
 
 5. **Real optimality.** [`Motion.IsLeast`](../rattle/brake/specs/Motion.antt) gives an acceleration

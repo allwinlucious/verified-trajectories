@@ -1,5 +1,11 @@
 # Velocity crate
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, velocities `|v0|, |vf| ≤ 1e6`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `|v0 + a·t − vf| < 1e-8`,
+> relative acceleration allowance `1e-12` (padding `1.0000000000005`), and duration bound
+> `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range (limits `[1e-6, 1e9)`, duration at most `7e3 s`,
+> errors otherwise) and relative/ulp bounds; this binary does not yet implement them.
+
 `fastest` selects the acceleration limit by direction and divides the rounded
 velocity change by that limit. `with_duration` divides by the requested time
 and compares the candidate acceleration with binary64 limits scaled by
@@ -43,14 +49,14 @@ fits inside the padding even after rounding (`requested-admitted`).
 
 ## Verification
 
-For Phase 2, `bazel build //velocity/...` checked the theorem and verdict
-in Docker. All 81,079 results matched the Phase 1 binary byte for byte
+For the optimality proof, `bazel build //velocity/...` checked the theorem and verdict
+in Docker. All 81,079 results matched the safety-proof binary byte for byte
 and passed `tests/check.py --strict` (worst 0.92 ulp). All 20,297 fastest
 times also met the tighter bound above using exact fractions. Run
 `python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`
 from the project root in the Rattle container for the seven edge cases.
 
-### Phase 1
+### Safety proof
 
 `bazel build //...` passed on Modal in job `rattle-prove-20261220-053050`,
 including the `velocity` theorem and verdict. The built sources match the
@@ -59,14 +65,14 @@ Four prove jobs were used in total, one earlier RWTH attempt and three Modal
 jobs. The successful log is in `build/out-4/out/prove.log`.
 
 A fresh Docker generation matched all 81,079 staged cases. A separate
-arithmetic check of the formulas on those cases passed the Phase 1 bounds
+arithmetic check of the formulas on those cases passed the safety-proof bounds
 with a maximum endpoint error of `3.4924596548080444e-10`.
 
 The strict check then passed. `jobs/prove_job.sh` now collects the binary from
 Bazel's `up-to-date` lines, because the macro's rule is not of kind
 `rattle_binary`. Job `rattle-prove-20261220-054316` on Modal proved and built the
 crate again, then ran all 81,079 cases. `tests/check.py --strict` passed every
-guarantee, including the then-unproved Phase 2 items. The worst case was 0.92 ulp from
+guarantee, including the then-unproved optimality-proof items. The worst case was 0.92 ulp from
 the exact optimal time. Six cases first failed guarantee 7: their `T*` is below
 the smallest `f64`, so the spec gained an underflow term. Binary sha256:
 `c0d8e7424e263c238a6b5f3ea1a315f9fd537f812801bf23700dfe980304dd16`.

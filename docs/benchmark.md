@@ -4,6 +4,10 @@ Speed comparison of the five verified `x86-64` Rattle binaries (`velocity`, `pos
 `position_jerk`, `brake`) against the Ruckig C++ harness on native `x86-64` Linux. Raw per-run timings and
 binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json).
 
+The `scurve` and `position_jerk` solvers changed after these runs (2026-12-20), when their optimality proofs were
+added. Their rows describe the earlier builds, whose digests are in the JSON. The three `_state` binaries came later
+and are not benchmarked.
+
 ## Headline: solver-only speed (native x86-64, in-process, no I/O)
 
 - **Host:** AMD Ryzen 7 9850X3D (16 threads), WSL2 (`Linux 6.6.114.1-microsoft-standard-WSL2`, `x86_64`),
@@ -35,7 +39,10 @@ speed on these five classes, not a claim that Rattle is a faster general-purpose
 Ruckig harness here is built as a release build (`-O3 -DNDEBUG`, whereas `oracle/ruckig/Dockerfile` stays at
 `-O2` for the spec tests); the Rattle Bazel targets do not set `o3 = True`.
 
-![Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked](media/benchmark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/benchmark-dark.png">
+  <img src="media/benchmark-light.png" alt="Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked">
+</picture>
 
 ## Secondary: end-to-end CLI throughput and startup (text-I/O dominated)
 
@@ -89,7 +96,7 @@ For every phase that has a verified Rattle binary (`velocity`, `position`, `scur
 
 ## Caveats
 
-- **Problem-class scope vs. general solver:** Each Rattle binary solves one fixed 1-DoF Phase 1 class in closed
+- **Problem-class scope vs. general solver:** Each Rattle binary solves one fixed 1-DoF problem class in closed
   form, while Ruckig's `calculate` handles arbitrary initial/final states, multiple DoF, and time
   synchronization, and builds a full `Trajectory<1>` object (its `--time-solver` mode omits `at_time` sampling
   and `InputParameter` construction from the timed loop).
@@ -104,7 +111,7 @@ For every phase that has a verified Rattle binary (`velocity`, `position`, `scur
 **Getting the verified Rattle binaries:** build them on an `x86-64` Linux host via
 [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) and [`jobs/prove_job.sh`](../jobs/prove_job.sh) (or
 locally with `docker compose run --rm rattle sh -c 'cd rattle && bazel build //...'` once Rattle is in
-`build/rattle-src`, as documented in [`README.md`](../README.md)).
+`build/rattle-src`, as documented in [Reproduce everything](reproduce.md)).
 
 Native `x86-64` Linux run without Docker (the command used for the results above, building a static release
 `-O3 -DNDEBUG` `ruckig-harness` at the pinned Ruckig commit and running `tools/benchmark.py --native`):
@@ -119,12 +126,13 @@ python tools/benchmark.py --native \
   --bin-dir "$PWD/bins" \
   -n 20000 --seed 1 --runs 5 --reps 50 \
   --json docs/benchmark-native.json \
-  --plot docs/media/benchmark.png
+  --plot docs/media/benchmark-light.png
 ```
 
 Native `x86-64` Linux run with Docker (builds a release `-O3 -DNDEBUG` `ruckig-harness`, builds `py`, builds
 fresh Rattle binaries into `build/bench-bins` when Rattle is present without touching `BIN_DIR`, writes
-`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark.png`):
+`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark-light.png` and
+`docs/media/benchmark-dark.png`):
 
 ```bash
 jobs/bench_job.sh

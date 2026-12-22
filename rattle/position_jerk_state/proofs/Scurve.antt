@@ -1,0 +1,467 @@
+-- The time of a jerk-limited ramp as a function of its velocity change.
+--
+-- A ramp is a "shape": a rise time s ≤ α = a/j and a hold time h, with h = 0
+-- unless s = α. It changes velocity by w = j·s·(s + h) and takes 2s + h.
+-- Every property below is a polynomial identity in shapes, without a case split
+-- on the branch.
+from reals.Analysis.Continuous use Uniform, Uniform-add, Uniform-after, Uniform-const, Uniform-id, Uniform-max, Uniform-neg, Uniform-of_lipschitz, Uniform-scale
+from reals.Analysis.Sqrt use Uniform-sqrt, sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_field
+from reals.Field.CompleteField use In, max, min, neg, rat, ½, 𝟘, 𝟙, ◌#◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, mul-pos, not-lt_of_≤, <_of_<_of_≤, <_of_≤_of_<, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use <_of_same_gap, apart_of_mul_apart, pos_of_apart, sub-pos
+from reals.Solver.Order use max-≤, ≤_of_≡, mul_cancel, mul_mono, square_nonneg, ≤-max_left, ≤-max_right, ≤_cases, ≤_of_squares
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from std.Logic use inl, inr
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Strict order.
+pub pos_left : (x y : ℝ) → 𝟘 ≤ x → 𝟘 < x * y → 𝟘 < x
+pos_left x y hx h = pos_of_apart x hx (apart_of_mul_apart x y (inr h))
+
+pub pos_right : (x y : ℝ) → 𝟘 ≤ y → 𝟘 < x * y → 𝟘 < y
+pos_right x y hy h =
+    pos_left y x hy (subst (λ z. 𝟘 < z) (to_≡ (lin (tt) (reify atom) unfold follows in tt)) h)
+
+pub lt_le : (x y : ℝ) → x < y → x ≤ y
+lt_le x y h = ≤_of_< x y h
+
+pub <_of_gap : (x y d : ℝ) → 𝟘 < d → x + d ≤ y → x < y
+<_of_gap x y d pd h = <_of_same_gap 𝟘 d x y pd (lin h (reify atom) unfold follows in tt)
+
+pub eq_either : (x y a b : ℝ) → (x ≤ y → a ≡ b) → (y ≤ x → a ≡ b) → a ≡ b
+eq_either x y a b f g =
+    ≤_antisymm a b
+      (≤_cases ℝ_algebra x y (λ h. lin (of_≡ (f h)) (reify atom) unfold follows in tt)
+        (λ h. lin (of_≡ (g h)) (reify atom) unfold follows in tt))
+      (≤_cases ℝ_algebra x y (λ h. lin (of_≡ (f h)) (reify atom) unfold follows in tt)
+        (λ h. lin (of_≡ (g h)) (reify atom) unfold follows in tt))
+
+-- What the solvers read of a strict bound.
+pub weak : (x y : ℝ) → x < y → ¬ (y ≤ x)
+weak x y h back = not-lt_of_≤ y x back h
+
+pub prod_nonneg : (x y : ℝ) → 𝟘 ≤ x → 𝟘 ≤ y → 𝟘 ≤ x * y
+prod_nonneg x y hx hy = lin (hx ✕ hy) (reify atom) unfold follows in tt
+
+pub sq_zero : (x : ℝ) → 𝟘 ≤ x → x * x ≤ 𝟘 → x ≤ 𝟘
+sq_zero x hx h = ≤_of_squares ℝ_algebra x 𝟘 (lin (tt) (reify atom) unfold follows in tt)
+    (lin h (reify atom) unfold follows in tt)
+
+pub mn : ℝ → ℝ → ℝ
+mn x c = neg (max (neg x) (neg c))
+
+pub mn_left : (x c : ℝ) → x ≤ c → mn x c ≡ x
+unfolding mn
+mn_left x c h =
+    ap neg (max-eq_left ℝ (neg x) (neg c) (lin h (reify atom) unfold follows in tt))
+    ∙ ring (reify atom) (unfold alike in tt)
+
+pub mn_right : (x c : ℝ) → c ≤ x → mn x c ≡ c
+unfolding mn
+mn_right x c h =
+    ap neg (max-eq_right ℝ (neg x) (neg c) (lin h (reify atom) unfold follows in tt))
+    ∙ ring (reify atom) (unfold alike in tt)
+
+pub mn_le_left : (x c : ℝ) → mn x c ≤ x
+unfolding mn
+mn_le_left x c = lin (≤-max_left ℝ_algebra (neg x) (neg c)) (reify atom) unfold follows in tt
+
+pub mn_le_right : (x c : ℝ) → mn x c ≤ c
+unfolding mn
+mn_le_right x c = lin (≤-max_right ℝ_algebra (neg x) (neg c)) (reify atom) unfold follows in tt
+
+pub le_mn : (l x c : ℝ) → l ≤ x → l ≤ c → l ≤ mn x c
+unfolding mn
+le_mn l x c hx hc =
+    let h : max (neg x) (neg c) ≤ neg l =
+      max-≤ ℝ_algebra _ _ _ (lin hx (reify atom) unfold follows in tt) (lin hc (reify atom) unfold follows in tt) in
+    lin h (reify atom) unfold follows in tt
+
+abbrev pub tm : ℝ → ℝ → ℝ
+tm s h = s + s + h
+
+abbrev pub Shape : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Shape j α w s h = (𝟘 ≤ s) × (s ≤ α) × (𝟘 ≤ h) × (h * (α - s) ≡ 𝟘) × (w ≡ j * s * (s + h))
+
+-- j > 0 and α > 0, with the inverses of j and of a = j·α.
+pub record Ramp : Type 1 where
+  pub j : ℝ
+  pub α : ℝ
+  pub ij : ℝ
+  pub ia : ℝ
+  pub pj : 𝟘 < j
+  pub pα : 𝟘 < α
+  pub eij : j * ij ≡ 𝟙
+  pub eia : j * α * ia ≡ 𝟙
+  pub pij : 𝟘 ≤ ij
+  pub pia : 𝟘 ≤ ia
+
+mod _ (K : Ramp) where
+
+  abbrev pub j : ℝ
+  j = K.j
+
+  abbrev pub α : ℝ
+  α = K.α
+
+  abbrev pub ij : ℝ
+  ij = K.ij
+
+  abbrev pub ia : ℝ
+  ia = K.ia
+
+  pub pj : 𝟘 < j
+  pj = K.pj
+
+  pub pα : 𝟘 < α
+  pα = K.pα
+
+  eij : j * ij ≡ 𝟙
+  eij = K.eij
+
+  eia : j * α * ia ≡ 𝟙
+  eia = K.eia
+
+  pij : 𝟘 ≤ ij
+  pij = K.pij
+
+  pia : 𝟘 ≤ ia
+  pia = K.pia
+
+  pub j0 : 𝟘 ≤ j
+  j0 = lt_le _ _ pj
+
+  pub α0 : 𝟘 ≤ α
+  α0 = lt_le _ _ pα
+
+  -- The tangent line of the ramp time at w' lies above it (concavity).
+  tan : (w s h w' s' h' : ℝ) → Shape j α w s h → Shape j α w' s' h'
+      → j * s' * (tm s h - tm s' h') ≤ w - w'
+  tan w s h w' s' h' x y =
+      let t' : 𝟘 ≤ α - s' = lin y.1 (reify atom) unfold follows in tt in
+      let hn : 𝟘 ≤ h * (α - s') = prod_nonneg _ _ x.2 t' in
+      let q : 𝟘 ≤ j * (h * (α - s')) = prod_nonneg _ _ j0 hn in
+      let sq : 𝟘 ≤ j * ((s - s') * (s - s')) = prod_nonneg _ _ j0 (square_nonneg ℝ_algebra (s - s')) in
+      lin (q & sq & multiple j (of_≡ x.3) & of_≡ x.4 & of_≡ y.4) (reify atom) unfold follows in tt
+
+  -- The tangent line of w·time at w' lies below it (convexity).
+  sup : (w s h w' s' h' : ℝ) → Shape j α w s h → Shape j α w' s' h'
+      → (s' + s' + s' + h' + h') * (w - w') ≤ w * tm s h - w' * tm s' h'
+  sup w s h w' s' h' x y =
+      let t : 𝟘 ≤ α - s = lin x.1 (reify atom) unfold follows in tt in
+      let t' : 𝟘 ≤ α - s' = lin y.1 (reify atom) unfold follows in tt in
+      let js : 𝟘 ≤ j * s = prod_nonneg _ _ j0 x.0 in
+      let js' : 𝟘 ≤ j * s' = prod_nonneg _ _ j0 y.0 in
+      let q = square_nonneg ℝ_algebra (s - s') in
+      let p1 : 𝟘 ≤ j * s * ((s - s') * (s - s')) = prod_nonneg _ _ js q in
+      let p2 : 𝟘 ≤ j * s' * ((s - s') * (s - s')) = prod_nonneg _ _ js' q in
+      let p3 : 𝟘 ≤ j * s * (h * (α - s')) = prod_nonneg _ _ js (prod_nonneg _ _ x.2 t') in
+      let p4 : 𝟘 ≤ j * s * (h' * (α - s)) = prod_nonneg _ _ js (prod_nonneg _ _ y.2 t) in
+      let p5 : 𝟘 ≤ j * s' * (h' * (α - s)) = prod_nonneg _ _ js' (prod_nonneg _ _ y.2 t) in
+      let p6 : 𝟘 ≤ j * s * ((h - h') * (h - h')) = prod_nonneg _ _ js (square_nonneg ℝ_algebra (h - h')) in
+      let p7 : 𝟘 ≤ j * (h' * h') * (α - s) = prod_nonneg _ _ (prod_nonneg _ _ j0 (square_nonneg ℝ_algebra h')) t in
+      lin (p1 & p2 & p3 & p4 & p5 & p6 & p7
+          & multiple (j * s) (of_≡ x.3) & multiple (j * s) (of_≡ y.3) & multiple (j * s') (of_≡ y.3)
+          & multiple (j * h') (of_≡ y.3)
+          & multiple (tm s h) (of_≡ x.4) & multiple (tm s' h') (of_≡ y.4)
+          & multiple (s' + s' + s' + h' + h') (of_≡ x.4) & multiple (s' + s' + s' + h' + h') (of_≡ y.4))
+        (reify atom) unfold follows in tt
+
+  -- A ramp that changes nothing takes no time.
+  still : (w s h : ℝ) → Shape j α w s h → w ≤ 𝟘 → (s ≤ 𝟘) × (h ≤ 𝟘)
+  still w s h x hw =
+      let s0 : s ≤ 𝟘 = le_of_not_lt _ _ (λ ps.
+          let p = mul-pos _ _ pj (mul-pos _ _ ps ps) in
+          let q : 𝟘 ≤ j * s * h = prod_nonneg _ _ (prod_nonneg _ _ j0 x.0) x.2 in
+          let pos : 𝟘 < w = <_of_gap 𝟘 w _ p (lin (q & of_≡ x.4) (reify atom) unfold follows in tt) in
+          not-lt_of_≤ w 𝟘 hw pos) in
+      let h0 : h ≤ 𝟘 = le_of_not_lt _ _ (λ ph.
+          let z : s ≡ 𝟘 = to_≡ (lin (s0 & x.0) (reify atom) unfold follows in tt) in
+          let p = mul-pos _ _ ph pα in
+          let e : h * α ≡ 𝟘 = to_≡ (lin (of_≡ x.3 & multiple h (of_≡ z)) (reify atom) unfold follows in tt) in
+          not-lt_of_≤ (h * α) 𝟘 (lin (of_≡ e) (reify atom) unfold follows in tt) p) in
+      (s0, h0)
+
+  rise_pos : (w s h : ℝ) → Shape j α w s h → 𝟘 < w → 𝟘 < s
+  rise_pos w s h x hw =
+      let p : 𝟘 < s * (j * (s + h)) =
+        <_of_<_of_≤ 𝟘 w _ hw (lin (of_≡ x.4) (reify atom) unfold follows in tt) in
+      pos_left _ _ x.0 p
+
+  mono : (w s h w' s' h' : ℝ) → Shape j α w s h → Shape j α w' s' h' → 𝟘 ≤ w → w ≤ w'
+      → tm s h ≤ tm s' h'
+  mono w s h w' s' h' x y w0 ww = le_of_not_lt _ _ (λ worse.
+      let flat : s' ≤ 𝟘 = le_of_not_lt _ _ (λ ps.
+          let slope = mul-pos _ _ pj ps in
+          let p = mul-pos _ _ slope (sub-pos _ _ worse) in
+          let pos : 𝟘 < w - w' = <_of_<_of_≤ 𝟘 _ _ p (tan w s h w' s' h' x y) in
+          not-lt_of_≤ (w - w') 𝟘 (lin (ww) (reify atom) unfold follows in tt) pos) in
+      let z : s' ≡ 𝟘 = to_≡ (lin (flat & y.0) (reify atom) unfold follows in tt) in
+      let w'0 : w' ≤ 𝟘 =
+        lin (of_≡ y.4 & multiple (j * (s' + h')) (of_≡ z)) (reify atom) unfold follows in tt in
+      let a = still w s h x (lin (ww & w'0) (reify atom) unfold follows in tt) in
+      let b : 𝟘 ≤ tm s' h' = lin (y.0 & y.2) (reify atom) unfold follows in tt in
+      not-lt_of_≤ (tm s h) (tm s' h') (lin (a.0 & a.1 & b) (reify atom) unfold follows in tt) worse)
+
+  -- The shape of w, and the ramp time, by one formula each.
+  pub rs : ℝ → ℝ
+  rs w = sqrt (mn (w * ij) (α * α))
+
+  pub rh : ℝ → ℝ
+  rh w = (w - j * mn (w * ij) (α * α)) * ia
+
+  pub rt : ℝ → ℝ
+  rt w = tm (rs w) (rh w)
+
+  under_nonneg : (w : ℝ) → 𝟘 ≤ w → 𝟘 ≤ mn (w * ij) (α * α)
+  under_nonneg w hw = le_mn _ _ _ (prod_nonneg _ _ hw pij) (square_nonneg ℝ_algebra α)
+
+  pub rs_sq : (w : ℝ) → 𝟘 ≤ w → rs w * rs w ≡ mn (w * ij) (α * α)
+  unfolding rs
+  rs_sq w hw = sqrt-mul-sqrt_of_nonneg _ (under_nonneg w hw)
+
+  pub rs_nonneg : (w : ℝ) → 𝟘 ≤ rs w
+  unfolding rs
+  rs_nonneg w = sqrt_nonneg _
+
+  pub shape_of : (w : ℝ) → 𝟘 ≤ w → Shape j α w (rs w) (rh w)
+  unfolding rh
+  shape_of w hw =
+      let m = mn (w * ij) (α * α) in
+      let s = rs w in
+      let ss : s * s ≡ m = rs_sq w hw in
+      let le : s ≤ α = ≤_of_squares ℝ_algebra s α α0
+          (lin (of_≡ ss & mn_le_right (w * ij) (α * α)) (reify atom) unfold follows in tt) in
+      let jm : j * m ≤ w = lin (j0 ✕ mn_le_left (w * ij) (α * α) & of_≡ (ap (λ z. z * w) eij))
+          (reify atom) unfold follows in tt in
+      let hn : 𝟘 ≤ (w - j * m) * ia =
+        prod_nonneg _ _ (lin jm (reify atom) unfold follows in tt) pia in
+      let full : (w - j * m) * ia * (α - s) ≡ 𝟘 =
+        eq_either (w * ij) (α * α) _ _
+          (λ low.
+            let e : m ≡ w * ij = mn_left _ _ low in
+            let z : w - j * m ≡ 𝟘 = to_≡ (lin (of_≡ (ap (λ z. j * z) e) & of_≡ (ap (λ z. z * w) eij))
+                (reify atom) unfold follows in tt) in
+            to_≡ (lin (multiple (ia * (α - s)) (of_≡ z)) (reify atom) unfold follows in tt))
+          (λ high.
+            let e : m ≡ α * α = mn_right _ _ high in
+            let sa : α ≤ s = ≤_of_squares ℝ_algebra α s (rs_nonneg w)
+                (lin (of_≡ ss & of_≡ e) (reify atom) unfold follows in tt) in
+            let z : α - s ≡ 𝟘 = to_≡ (lin (sa & le) (reify atom) unfold follows in tt) in
+            to_≡ (lin (multiple ((w - j * m) * ia) (of_≡ z)) (reify atom) unfold follows in tt)) in
+      let change : w ≡ j * s * (s + (w - j * m) * ia) =
+        to_≡ (lin (of_≡ (ap (λ z. j * z) ss) & multiple (j * α * ia) (of_≡ full)
+            & multiple (j * α) (of_≡ full) & multiple (w - j * m) (of_≡ eia)
+            & multiple j (of_≡ full)) (reify atom) unfold follows in tt) in
+      (rs_nonneg w, le, hn, full, change)
+
+  -- The ramp time of any shape of w is rt w.
+  pub rt_of : (w s h : ℝ) → Shape j α w s h → 𝟘 ≤ w → tm s h ≡ rt w
+  unfolding rt
+  rt_of w s h x w0 =
+      let y = shape_of w w0 in
+      ≤_antisymm _ _
+        (mono w s h w (rs w) (rh w) x y w0 (≤_of_≡ ℝ_algebra w w refl))
+        (mono w (rs w) (rh w) w s h y x w0 (≤_of_≡ ℝ_algebra w w refl))
+
+  pub rt_mono : (w w' : ℝ) → 𝟘 ≤ w → w ≤ w' → rt w ≤ rt w'
+  unfolding rt
+  rt_mono w w' w0 ww =
+      mono w (rs w) (rh w) w' (rs w') (rh w') (shape_of w w0)
+        (shape_of w' (lin (w0 & ww) (reify atom) unfold follows in tt)) w0 ww
+
+  pub rt_nonneg : (w : ℝ) → 𝟘 ≤ w → 𝟘 ≤ rt w
+  unfolding rt
+  rt_nonneg w w0 =
+      let x = shape_of w w0 in
+      lin (x.0 & x.2) (reify atom) unfold follows in tt
+
+  pub rt_zero : (w : ℝ) → w ≡ 𝟘 → rt w ≡ 𝟘
+  unfolding rt
+  rt_zero w e =
+      let w0 : 𝟘 ≤ w = lin (of_≡ e) (reify atom) unfold follows in tt in
+      let x = shape_of w w0 in
+      let z = still w (rs w) (rh w) x (lin (of_≡ e) (reify atom) unfold follows in tt) in
+      ≤_antisymm _ _ (lin (z.0 & z.1) (reify atom) unfold follows in tt) (lin (x.0 & x.2) (reify atom) unfold follows in tt)
+
+  -- A nonzero change takes time.
+  pub rt_pos : (w : ℝ) → 𝟘 < w → 𝟘 < rt w
+  unfolding rt
+  rt_pos w pw =
+      let x = shape_of w (lt_le _ _ pw) in
+      let p = rise_pos w (rs w) (rh w) x pw in
+      <_of_gap 𝟘 (rs w + rs w + rh w) (rs w) p (lin (≤_of_< _ _ p & x.2) (reify atom) unfold follows in tt)
+
+  -- j·rs(x)·(rt w − rt x) ≤ w − x
+  pub rt_tan : (w x : ℝ) → 𝟘 ≤ w → 𝟘 ≤ x → j * rs x * (rt w - rt x) ≤ w - x
+  unfolding rt
+  rt_tan w x w0 x0 = tan w (rs w) (rh w) x (rs x) (rh x) (shape_of w w0) (shape_of x x0)
+
+  pub slope : ℝ → ℝ
+  slope x = rs x + rs x + rs x + rh x + rh x
+
+  pub rt_sup : (w x : ℝ) → 𝟘 ≤ w → 𝟘 ≤ x → slope x * (w - x) ≤ w * rt w - x * rt x
+  unfolding rt slope
+  rt_sup w x w0 x0 = sup w (rs w) (rh w) x (rs x) (rh x) (shape_of w w0) (shape_of x x0)
+
+  pub rt_rise : (w : ℝ) → 𝟘 < w → 𝟘 < rs w
+  rt_rise w pw = rise_pos w (rs w) (rh w) (shape_of w (lt_le _ _ pw)) pw
+
+  pub rt_strict : (w w' : ℝ) → 𝟘 ≤ w → w < w' → rt w < rt w'
+  unfolding rt
+  rt_strict w w' w0 ww =
+      let w'0 : 𝟘 ≤ w' = lin (w0 & ≤_of_< _ _ ww) (reify atom) unfold follows in tt in
+      let x = shape_of w w0 in
+      let y = shape_of w' w'0 in
+      let k = j * rs w' in
+      let d = rt w' - rt w in
+      let slope = mul-pos _ _ pj (rt_rise w' (<_of_≤_of_< 𝟘 w w' w0 ww)) in
+      let t = rt_tan w w' w0 w'0 in
+      let p : 𝟘 < k * d =
+        <_of_<_of_≤ 𝟘 _ _ (sub-pos _ _ ww) (lin (t) (reify atom) unfold follows in tt) in
+      let d0 : 𝟘 ≤ d = lin (rt_mono w w' w0 (lt_le _ _ ww)) (reify atom) unfold follows in tt in
+      <_of_gap _ _ d (pos_right k d d0 p) (lin (tt) (reify atom) unfold follows in tt)
+
+  -- The chord of the ramp time lies below it.
+  pub chord : (u v z : ℝ) → 𝟘 ≤ u → u ≤ v → v ≤ z
+      → (z - v) * rt u + (v - u) * rt z ≤ (z - u) * rt v
+  chord u v z u0 uv vz =
+      let v0 : 𝟘 ≤ v = lin (u0 & uv) (reify atom) unfold follows in tt in
+      let z0 : 𝟘 ≤ z = lin (v0 & vz) (reify atom) unfold follows in tt in
+      le_of_not_lt _ _ (λ over.
+        let s = rs v in
+        let flat : s ≤ 𝟘 = le_of_not_lt _ _ (λ ps.
+            let k = j * s in
+            let pk = mul-pos _ _ pj ps in
+            let x = (z - v) * rt u + (v - u) * rt z - (z - u) * rt v in
+            let xp : 𝟘 < x = sub-pos _ _ over in
+            let px = mul-pos _ _ pk xp in
+            let l = mul_mono ℝ_algebra _ _ (z - v) (lin (vz) (reify atom) unfold follows in tt) (rt_tan u v u0 v0) in
+            let r = mul_mono ℝ_algebra _ _ (v - u) (lin (uv) (reify atom) unfold follows in tt) (rt_tan z v z0 v0) in
+            not-lt_of_≤ (k * x) 𝟘 (lin (l & r) (reify atom) unfold follows in tt) px) in
+        let x = shape_of v v0 in
+        let zs : s ≡ 𝟘 = to_≡ (lin (flat & x.0) (reify atom) unfold follows in tt) in
+        let vz0 : v ≤ 𝟘 =
+          lin (of_≡ x.4 & multiple (j * (s + rh v)) (of_≡ zs)) (reify atom) unfold follows in tt in
+        let ev : v ≡ 𝟘 = to_≡ (lin (vz0 & v0) (reify atom) unfold follows in tt) in
+        let eu : u ≡ 𝟘 = to_≡ (lin (vz0 & uv & u0) (reify atom) unfold follows in tt) in
+        let rv = rt_zero v ev in
+        let ru = rt_zero u eu in
+        let same : (z - v) * rt u + (v - u) * rt z ≤ (z - u) * rt v =
+          lin (multiple (z - v) (of_≡ ru) & multiple (z - u) (of_≡ rv) & multiple (rt z) (of_≡ ev) & multiple (rt z) (of_≡ eu))
+            (reify atom) unfold follows in tt in
+        not-lt_of_≤ _ _ same over)
+
+  -- Equal steps gain less time the higher they start.
+  pub rt_steps : (p q d : ℝ) → 𝟘 ≤ p → p ≤ q → 𝟘 < d → rt p + rt (q + d) ≤ rt q + rt (p + d)
+  rt_steps p q d p0 pq pd =
+      let d0 = lt_le _ _ pd in
+      let first = chord p q (q + d) p0 pq (lin d0 (reify atom) unfold follows in tt) in
+      let second = chord p (p + d) (q + d) p0 (lin d0 (reify atom) unfold follows in tt) (lin pq (reify atom) unfold follows in tt) in
+      let span = q + d - p in
+      let ps : 𝟘 < span = <_of_<_of_≤ 𝟘 d span pd (lin (pq) (reify atom) unfold follows in tt) in
+      mul_cancel ℝ_algebra (rt p + rt (q + d)) (rt q + rt (p + d)) span (weak _ _ ps)
+        (lin (first & second) (reify atom) unfold follows in tt)
+
+  -- rt(w)/w does not increase.
+  pub rt_ratio : (q d : ℝ) → 𝟘 ≤ q → 𝟘 ≤ d → (rt (q + d) - rt q) * (q + d) ≤ d * rt (q + d)
+  rt_ratio q d q0 d0 =
+      let c = chord 𝟘 q (q + d) (lin (tt) (reify atom) unfold follows in tt) q0 (lin d0 (reify atom) unfold follows in tt) in
+      lin (c & multiple d (of_≡ (rt_zero 𝟘 refl))) (reify atom) unfold follows in tt
+
+  -- The longest ramp that fits in time T changes velocity by at least V whenever rt V ≤ T fails.
+  pub rt_within : (v s h : ℝ) → 𝟘 ≤ v → 𝟘 ≤ s → s ≤ α → 𝟘 ≤ h → h * (α - s) ≡ 𝟘
+      → v ≤ j * s * (s + h) → rt v ≤ tm s h
+  rt_within v s h v0 s0 sa h0 full le =
+      let w = j * s * (s + h) in
+      let x : Shape j α w s h = (s0, sa, h0, full, refl) in
+      let w0 : 𝟘 ≤ w = lin (v0 & le) (reify atom) unfold follows in tt in
+      let m = rt_mono v w v0 le in
+      lin (m & of_≡ (rt_of w s h x w0)) (reify atom) unfold follows in tt
+
+  -- The longest ramp of duration t: rise half of it, or α, and hold the rest.
+  pub half : ℝ → ℝ
+  half t = mn (½ * t) α
+
+  pub half_shape : (t : ℝ) → 𝟘 ≤ t
+      → (𝟘 ≤ half t) × (half t ≤ α) × (𝟘 ≤ t - half t - half t) × ((t - half t - half t) * (α - half t) ≡ 𝟘)
+  unfolding half
+  half_shape t t0 =
+      let s = mn (½ * t) α in
+      let s0 : 𝟘 ≤ s = le_mn _ _ _ (lin t0 (reify atom) unfold follows in tt) α0 in
+      let k : 𝟘 ≤ t - s - s = lin (mn_le_left (½ * t) α) (reify atom) unfold follows in tt in
+      let full : (t - s - s) * (α - s) ≡ 𝟘 = eq_either (½ * t) α _ _
+          (λ low.
+            let e : s ≡ ½ * t = mn_left _ _ low in
+            let z : t - s - s ≡ 𝟘 = to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt) in
+            to_≡ (lin (multiple (α - s) (of_≡ z)) (reify atom) unfold follows in tt))
+          (λ high.
+            let z : α - s ≡ 𝟘 = to_≡ (lin (of_≡ (mn_right (½ * t) α high)) (reify atom) unfold follows in tt) in
+            to_≡ (lin (multiple (t - s - s) (of_≡ z)) (reify atom) unfold follows in tt)) in
+      (s0, mn_le_right (½ * t) α, k, full)
+
+  pub rt_eq : (w : ℝ) → rt w ≡ rs w + rs w + rh w
+  unfolding rt
+  rt_eq w = refl
+
+  pub le_half : (x t : ℝ) → x ≤ ½ * t → x ≤ α → x ≤ half t
+  unfolding half
+  le_half x t a b = le_mn x (½ * t) α a b
+
+  -- Continuity on [0, big].
+  under : (big : ℝ) → Uniform 𝟘 big (λ w. mn (w * ij) (α * α))
+  unfolding mn
+  under big =
+      let lin_u : Uniform 𝟘 big (λ w. ij * w) = Uniform-scale 𝟘 big ij (λ x. x) (Uniform-id 𝟘 big) in
+      let u = Uniform-neg 𝟘 big _ (Uniform-max 𝟘 big _ _ (Uniform-neg 𝟘 big _ lin_u) (Uniform-const 𝟘 big (neg (α * α)))) in
+      subst (λ g. Uniform 𝟘 big g)
+        (fun_ext (λ w. ap (λ z. neg (max (neg z) (neg (α * α)))) (ring (reify atom) (unfold alike in tt)))) u
+
+  pub rt_uniform : (big : ℝ) → Uniform 𝟘 big rt
+  unfolding rt rs rh
+  rt_uniform big =
+      let g = λ (w : ℝ). mn (w * ij) (α * α) in
+      let into : (x : ℝ) → In 𝟘 big x → In 𝟘 (α * α) (g x) =
+        λ x i. (under_nonneg x i.0, mn_le_right (x * ij) (α * α)) in
+      let root = Uniform-after 𝟘 big 𝟘 (α * α) sqrt g into (Uniform-sqrt 𝟘 (α * α)) (under big) in
+      let two = Uniform-add 𝟘 big _ _ root root in
+      let rest = Uniform-add 𝟘 big _ _ (Uniform-id 𝟘 big) (Uniform-neg 𝟘 big _ (Uniform-scale 𝟘 big j g (under big))) in
+      let hold = Uniform-scale 𝟘 big ia _ rest in
+      let all = Uniform-add 𝟘 big _ _ two hold in
+      subst (λ f. Uniform 𝟘 big f)
+        (fun_ext (λ w. ap (λ z. sqrt (g w) + sqrt (g w) + z) (ring (reify atom) (unfold alike in tt)))) all
+
+  slope_bounds : (big x : ℝ) → 𝟘 ≤ x → x ≤ big → (𝟘 ≤ slope x) × (slope x ≤ α + α + α + big * ia + big * ia)
+  unfolding slope
+  slope_bounds big x x0 xb =
+      let s = shape_of x x0 in
+      let sh : j * α * rh x ≤ x =
+        let p : 𝟘 ≤ j * (rs x * rs x) = prod_nonneg _ _ j0 (square_nonneg ℝ_algebra (rs x)) in
+        lin (p & multiple j (of_≡ s.3) & of_≡ s.4) (reify atom) unfold follows in tt in
+      let h : rh x ≤ big * ia =
+        let le : j * α * rh x ≤ big = lin (sh & xb) (reify atom) unfold follows in tt in
+        let scaled = mul_mono ℝ_algebra _ _ ia pia le in
+        lin (scaled & of_≡ (ap (λ z. z * rh x) eia)) (reify atom) unfold follows in tt in
+      (lin (s.0 & s.2) (reify atom) unfold follows in tt,
+       lin (s.1 & h) (reify atom) unfold follows in tt)
+
+  -- w·rt(w) is Lipschitz on [0, big].
+  pub work_uniform : (big : ℝ) → Uniform 𝟘 big (λ w. w * rt w)
+  work_uniform big =
+      let top = α + α + α + big * ia + big * ia in
+      Uniform-of_lipschitz 𝟘 big top (λ w. w * rt w) (λ x y d i k near.
+        let sx = slope_bounds big x i.0 i.1 in
+        let sy = slope_bounds big y k.0 k.1 in
+        let d0 : 𝟘 ≤ d = lin (near.0 & near.1) (reify atom) unfold follows in tt in
+        let below = rt_sup x y i.0 k.0 in
+        let above = rt_sup y x k.0 i.0 in
+        let cx = slope x in
+        let cy = slope y in
+        let ux : cx * (x - y) ≤ cx * d = lin (mul_mono ℝ_algebra _ _ cx sx.0 near.1) (reify atom) unfold follows in tt in
+        let uy : neg (cy * d) ≤ cy * (x - y) = lin (mul_mono ℝ_algebra _ _ cy sy.0 near.0) (reify atom) unfold follows in tt in
+        let tx : cx * d ≤ top * d = mul_mono ℝ_algebra _ _ d d0 sx.1 in
+        let ty : cy * d ≤ top * d = mul_mono ℝ_algebra _ _ d d0 sy.1 in
+        (lin (below & uy & ty) (reify atom) unfold follows in tt,
+         lin (above & ux & tx) (reify atom) unfold follows in tt))

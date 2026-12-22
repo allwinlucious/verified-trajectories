@@ -38,9 +38,11 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).
 The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
-| Constant | Value |
-|---|---|
-| `P_TOL` | `1e-8` |
+| Constant | Value | Why |
+|---|---|---|
+| `P_TOL(D)` | `max(1e-8, 12·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12`. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
+| peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
+| feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Wider spec margin above the intended code padding `1 + 2⁻⁵¹` (`4u`), so `None` holds whenever `D > (1 + 8u) C` |
 
 ## The profile
 
@@ -61,39 +63,59 @@ from the fields over the reals, so rounding a separate cruise field cannot chang
 
 ## Inputs
 
-The functions require finite f64 inputs in these inclusive ranges. Range endpoints are the
+The functions require finite f64 inputs in these ranges. Range endpoints are the
 binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `D` | `0 .. 2e3`, including subnormals |
-| `v_max, a_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
-| `t_f` (with_duration only) | `T_LO .. T_HI`, with `T_LO = 1e-9` and `T_HI = 1e13` |
+| `D` | finite and `D ≥ 0`, including subnormals; no separate upper cap |
+| `v_max, a_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `t_f` (with_duration only) | `T_LO ≤ t_f ≤ T_HI`, with `T_LO = 1e-9` and `T_HI = 7e3` |
 
-The positive lower bounds keep divisions by the limits or requested time away from zero.
-Squares of the requested time and products with the limits fit easily in binary64.
-On both branches `T* ≤ D/v_max + v_max/a_max` by the arithmetic–geometric mean inequality
-on the triangle branch. The latter is below `1.003e12 < T_HI` throughout the range.
+`L_LO` is kept because the proof needs the limits bounded away from zero: `Profiles.limit_lo`
+bounds `v/a`, the square-root and quotient bounds stay finite, and `T_LO` is the duration proof's
+positive lower bound (`Arithmetic.duration`). The old upper caps `D ≤ 2e3` and `1e13` are replaced.
+A successful motion has `D ≤ v_max T* < 1e9 · 7e3 = 7e12`; if the least duration exceeds `T_HI`,
+the call is rejected for its duration rather than for its displacement.
+
+**Errors.** Non-finite inputs, `D < 0`, a limit outside `[L_LO, 1e9)`, or a requested `t_f < T_LO`
+are `ErrorInvalidInput`. A valid input whose least trajectory duration exceeds `7e3 s`, or a
+requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
+`[T_LO, T_HI]` for which no profile of exactly that duration exists still returns `None`.
+
+**Range and bound status.** The `position` binary still has the old range and the old bounds: it checks
+`0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, has no
+error for a duration above `7e3`, proves `0 ≤ t ≤ 1e13` for `fastest`, uses fixed `P_TOL = 1e-8`, and
+allows `(1 + 1e-12)` in its peak and feasibility checks (code padding `1.00000000000005` and
+inward-rounded half-time); its old duration-accuracy bound is `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The new relative,
+ulp-floored accuracy bounds above replace those fixed/loose bounds and require widening the proof
+bounds, changing the half-time factor to `0.5 · t`, and replacing the capacity padding by
+`1 + 2⁻⁵¹` (`4u`), which is below the `8u` spec margin and gives `P_TOL` of `12u·D`; the current
+binary does not yet accept either the range or the new bounds.
 
 ## What the functions guarantee
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals,
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals,
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
-2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 1e-12) v_max`. The peak product
+2. **Within limits:** `0 ≤ k ≤ a_max` exactly, and `k r ≤ (1 + 10·2⁻⁵³) v_max`. The peak product
    can round above the limit when a ramp time is rounded at full acceleration. This relative
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL = 1e-8`. Both endpoint velocities
-   are zero exactly.
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 12·2⁻⁵³·D)`.
+   Both endpoint velocities are zero exactly.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
    `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
-   `D > (1 + 1e-12) C`. Either result is allowed in between, and every `Some` satisfies
-   items 1–4. This margin permits a rounded capacity comparison at the feasibility boundary.
+   `D > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
+   items 1–4. The spec margin `8u` lies above the intended code padding `4u`, so `None` holds
+   whenever stated; an accepted `D` can exceed `C` by at most the margin, so the profile ending at
+   it misses `D` by at most the margin times `D`, below `P_TOL(D) = 12u·D` (which also leaves room
+   for rounding). This replaces the old inconsistent `4u·D`/`16u` pair; `docs/wide-limit-bounds.md`
+   records the padding and proof changes.
 
-Phase 2 is proved in AnTT in [the position crate](../rattle/position/NOTES.md).
+The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES.md).
 
 6. **Real optimality and feasibility:** `Motion.fastest_isLeast` proves that the `T*`
    above is attained and least among all real motions, and that every longer duration

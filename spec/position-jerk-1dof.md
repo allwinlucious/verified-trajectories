@@ -1,7 +1,7 @@
 # Spec: rest-to-rest position control under velocity, acceleration and jerk limits
 
 The axis moves a distance `D ≥ 0`, starting and ending at rest with zero acceleration, under `|v| ≤ v_max`,
-`|a| ≤ a_max` and `|jerk| ≤ j_max`. This is Ruckig's central problem, for one axis and symmetric limits.
+`|a| ≤ a_max` and `|jerk| ≤ j_max`. This is the central one-axis problem, with symmetric limits.
 
 A motion is its acceleration `a(t)` on `[0, T]`: `a(0) = a(T) = 0`, `|a| ≤ a_max`, `|a(s) − a(r)| ≤ j_max |s − r|`,
 velocity `v(t) = ∫₀ᵗ a` with `|v| ≤ v_max` and `v(T) = 0`, and `∫₀ᵀ v = D`.
@@ -26,10 +26,10 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 
 1. **Within limits:** velocity, acceleration and jerk stay within their limits.
 2. **Rest to rest:** velocity and acceleration are 0 at both ends.
-3. **Covers `D`:** within `1e-8` in `f64`.
+3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)` in `f64` (relative to `D`, with a `1e-8` floor for small moves).
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
-## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP 2.2)
+## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP: 7-phase jerk-limited)
 
 Let `M = max v` on `[0, T]`.
 
@@ -65,35 +65,49 @@ and its lower bound without a theorem characterizing all feasible durations.
 
 ## Inputs
 
-`fastest` requires finite f64 inputs in these inclusive ranges. Range endpoints are
+`fastest` requires finite f64 inputs in these ranges. Range endpoints are
 the binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `D` | `0 .. 2e3`, including subnormals |
-| `v_max, a_max, j_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
+| `D` | finite and `D ≥ 0`, including subnormals; no separate upper cap |
+| `v_max, a_max, j_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| output duration | at most `T_HI = 7e3` seconds |
 
-The positive lower bounds prevent division by zero. The closed-form regime tests
-and their discriminants fit in binary64. Set `T_HI = 1e13`: both branches give
-`T* ≤ 2 t_r(v_max) + D/v_max`, since `t_r` is increasing and the no-cruise peak is at
-most `v_max`. The bound `t_r(v_max) ≤ v_max/a_max + a_max/j_max` gives
-`T* < 4.003e12 < T_HI`.
+`L_LO` is kept because the proof needs strictly positive limits bounded away from zero: it keeps
+the closed-form regime quotients, discriminants, cube-root and square-root bounds (`limit_lo` and
+the `Validation`/`Candidate` arithmetic estimates) finite and their reciprocals controlled. The old
+caps `D ≤ 2e3` and `1e6` are replaced. A successful move has `D ≤ v_max T* < 1e9 · 7e3 = 7e12`.
+The least duration is now required to be at most `7e3 s`; if it is larger, the call is rejected for
+its duration.
+
+**Errors.** Non-finite values, `D < 0`, or a limit outside `[L_LO, 1e9)` are `ErrorInvalidInput`.
+A valid input whose least trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+
+**Range and bound status.** The `position_jerk` binary still has the old range and the old bounds: it
+checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, has no duration error, proves
+`4r + 2h + c ≤ 1e13` and `|T − T*| ≤ 8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`, uses the old peak bounds
+`A ≤ (1 + 1e-12) a_max` and `W ≤ (1 + 1e-12) v_max`, and the fixed distance tolerance `1e-8` (with
+old nearby-limit constant `σ = 1 + 2⁻⁴⁹`). The new accuracy bounds below are relative to the values,
+ulp-floored: the peak targets `1 + 5·2⁻⁵³` and the distance target `max(1e-8, 8·2⁻⁵³·D)` follow
+`docs/wide-limit-bounds.md` (after tightening the `Candidate`/`Roots` estimates); the current binary
+does not yet accept either the range or the new bounds.
 
 ## What `fastest` guarantees
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
-2. **Within limits:** `0 ≤ k ≤ j_max` exactly, `A ≤ (1 + 1e-12) a_max` and
-   `0 ≤ W ≤ (1 + 1e-12) v_max`. Rounding ramp and hold times can push the
+2. **Within limits:** `0 ≤ k ≤ j_max` exactly, `A ≤ (1 + 5·2⁻⁵³) a_max` and
+   `0 ≤ W ≤ (1 + 5·2⁻⁵³) v_max`. Rounding ramp and hold times can push the
    corresponding peak products above the limits. The peaks bound every phase, with
    velocity nonnegative throughout.
 3. **Sensible duration:** `r, h, c ≥ 0` and `T ≤ T_HI`. For `D = 0` all four fields are zero.
-4. **Reaches the target:** `|W(R + c) - D| < 1e-8`, with exact zero initial and final
+4. **Reaches the target:** `|W(R + c) - D| < max(1e-8, 8·2⁻⁵³·D)`, with exact zero initial and final
    velocity and acceleration.
 
-Phase 2, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
+The optimality proof, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
 `motion-fastest-returns-then-d-eq0-clause-optimal`):
 
 5. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with

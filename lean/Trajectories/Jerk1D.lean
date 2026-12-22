@@ -1,5 +1,5 @@
 /-
-Velocity control of one axis under an acceleration and a jerk limit (ROADMAP 2.1).
+Velocity control of one axis under an acceleration and a jerk limit (ROADMAP: S-curve).
 
 The axis changes its velocity by `dv ≥ 0`, starting and ending at zero acceleration (at constant velocity),
 with `|acceleration| ≤ aMax` and `|jerk| ≤ jMax`. A motion is its acceleration `a` on `[0, T]`: `a 0 = 0`,

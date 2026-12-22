@@ -18,7 +18,7 @@ The acceleration is `min(a_max, j_max · t, j_max · (T* − t))` (with the sign
 
 1. **Within limits:** `|a| ≤ a_max` and `|jerk| ≤ j_max` throughout.
 2. **Cruise to cruise:** the acceleration is 0 at the start and the end.
-3. **Reaches the target:** the velocity changes by exactly `vf − v0` over the reals, within `1e-8` in `f64`.
+3. **Reaches the target:** the velocity changes by exactly `vf − v0` over the reals, and in `f64` by less than `EndTol(Δv) = 2⁻⁴⁹·Δv + 2⁻⁹⁰⁰` (relative to the change, with an underflow term). The looser `2⁻⁴⁹ = 16u` leaves room above the `8u` feasibility margin when `k` is clamped; `2⁻⁵⁰` is a tighter target for later proof/parameter tightening.
 4. **Time-optimal:** no motion within the limits does it in less than `T*`.
 5. **Every longer duration is possible:** for every `T ≥ T*` a motion within the limits takes exactly `T`.
 
@@ -45,40 +45,61 @@ duration is derived over the reals to preserve the requested total.
 
 ## Inputs
 
-The functions require finite f64 inputs in these inclusive ranges. Range endpoints are the
+The functions require finite f64 inputs in these ranges. Range endpoints are the
 binary64 encodings of the literals.
 
 | Input | Range |
 |---|---|
-| `v0, vf` | `-V .. V`, with `V = 2e3`, including subnormals |
-| `a_max, j_max` | `L_LO .. L_HI`, with `L_LO = 1e-6` and `L_HI = 1e6` |
-| `t_f` (with_duration only) | `T_LO .. T_HI`, with `T_LO = 1e-9` and `T_HI = 1e13` |
+| `v0, vf` | any finite binary64 values, including subnormals; no separate velocity cap |
+| `a_max, j_max` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
+| `t_f` (with_duration only) | `T_LO ≤ t_f ≤ T_HI`, with `T_LO = 1e-9` and `T_HI = 7e3` |
 
-These positive bounds avoid division by zero and bound all time squares and products with the
-limits. On both branches `T* ≤ Δv/a_max + a_max/j_max` by arithmetic–geometric mean on the
-triangle branch. For `Δv ≤ 2V` the bound is below `1.005e12 < T_HI`.
+`L_LO` is kept because the proof needs a positive lower bound: `Kin.Lim` guards the `a/j` ratio,
+the square-root bounds in `Roots` need `sqrt(j)` bounded away from zero, and `T_LO` keeps the
+requested-duration divisor and its rounding term away from zero. The old velocity cap `±2e3`,
+upper limit `1e6`, and duration cap `1e13` are replaced. A successful move satisfies
+`Δv ≤ a_max T* < 1e9 · 7e3 = 7e12`; a larger change needs a duration above the cap and is rejected
+with the duration error.
+
+**Errors.** Non-finite values, a non-positive limit, a limit outside `[L_LO, 1e9)`, or a requested
+`t_f < T_LO` are `ErrorInvalidInput`. A valid input whose least duration exceeds `7e3 s`, or a
+requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
+`[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
+
+**Range and bound status.** The `scurve` binary still has the old range and the old bounds: it checks
+`|v0|, |vf| ≤ 2e3`, `a_max, j_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
+it, has no error for a duration above `7e3`, proves `0 ≤ t ≤ 1e13` for `fastest`, and uses the old
+fixed `end_tol = 1e-8`, `peak_tol = 1e-12`, feasibility margin `1 + 1e-12`, and capacity padding
+`1.0000000000005`; the old duration-accuracy bound is `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
+The new accuracy bounds below are relative to the values (with `u = 2⁻⁵³`, the peak allowance is
+`8u = 2⁻⁵⁰`, the feasibility margin is `8u` with intended code padding `4u = 2⁻⁵¹`, and the endpoint
+bound is `2⁻⁴⁹·Δv + 2⁻⁹⁰⁰ = 16u·Δv + 2⁻⁹⁰⁰`, leaving room above the margin; `2⁻⁵⁰·Δv` is a tighter
+target). They follow `docs/wide-limit-bounds.md` and require the padding change and new proof
+constants. The current binary does not yet accept either the range or the new bounds.
 
 ## What the functions guarantee
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** both functions are `#[total]`, terminate without panicking and return finite fields.
-2. **Within limits:** `|k| ≤ j_max` exactly and `|k| r ≤ (1 + 1e-12) a_max`. Rounding a
-   ramp time at full jerk can make this peak product exceed the limit. The relative
-   allowance applies only to acceleration, and the peak bounds the entire profile.
+2. **Within limits:** `|k| ≤ j_max` exactly and `|k| r ≤ (1 + 8·2⁻⁵³) a_max` (the bound
+   `2⁻⁵⁰`). Rounding a ramp time at full jerk can make this peak product exceed the limit.
+   The relative allowance applies only to acceleration, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `v0 = vf`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|v0 + k r (t - r) - vf| < 1e-8`, and both endpoint
-   accelerations are zero exactly. For nonzero velocity change, `k` has the sign of
-   `vf - v0`, and velocity is monotone in that direction.
+4. **Reaches the target:** `|v0 + k r (t - r) - vf| < EndTol(Δv)`, where
+   `EndTol(Δv) = 2⁻⁴⁹·Δv + 2⁻⁹⁰⁰`, and both endpoint accelerations are zero exactly. For
+   nonzero velocity change, `k` has the sign of `vf - v0`, and velocity is monotone in that direction.
+   `2⁻⁵⁰·Δv` is a tighter target; the looser `2⁻⁴⁹` leaves room above the feasibility margin.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, a_max/j_max)` and
    `C = j_max R (t_f - R)`. It returns `Some` whenever the exact `Δv ≤ C`, and
-   `None` whenever `Δv > (1 + 1e-12) C`. Either result is allowed in between, and every
-   `Some` satisfies items 1–4. This margin permits rounding in the capacity and velocity
-   change at the feasibility boundary.
+   `None` whenever `Δv > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every
+   `Some` satisfies items 1–4. The spec margin `8u` lies above the intended code padding `4u`;
+   the wider `2⁻⁴⁹` endpoint bound covers the margin plus rounding when `k` is clamped.
+   The old `1e-12` allowances are replaced per `docs/wide-limit-bounds.md`.
 
-Phase 2 is proved in AnTT by the `optimal` clause of `fastest`. Its contract
+The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contract
 [`specs.Optimal`](../rattle/scurve/specs/Lib.antt) uses the same real minimum for both guarantees.
 
 6. **Real optimality and feasibility:** `Jerk1D.fastest_isLeast` proves that the `T*`
@@ -137,7 +158,8 @@ The tests compare `T*` with Ruckig's duration through its public API: velocity i
 and target acceleration 0, `max_jerk = j_max`. This is Ruckig's third-order velocity solver.
 
 Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak acceleration exceeds `a_max` by about
-`1e-13`, within its documented tolerance of `1e-12`.
+`1e-13`, within the old `1e-12` allowance (but above the new `8·2⁻⁵³` allowance; the old binary's proof is
+for that old allowance).
 
 The Ruckig harness parses the same case lines and reports its fastest result.
 `tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows, recomputes

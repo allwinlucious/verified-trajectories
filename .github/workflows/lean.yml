@@ -20,5 +20,57 @@ jobs:
       - name: No sorry, only the standard axioms
         shell: bash
         run: |
+          set -euo pipefail
           lake env lean scripts/CheckAxioms.lean | tee axioms.txt
-          ! grep -q sorryAx axioms.txt
+          seen=" "
+          count=0
+          done_count=0
+          done_line=
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            case "$line" in
+              "AXIOM_CHECK_DONE "*)
+                done_count=$((done_count + 1))
+                done_line="$line"
+                ;;
+              "AXIOM_CHECK "*)
+                read -r -a parts <<< "$line"
+                if (( ${#parts[@]} < 2 )); then
+                  echo "::error::malformed axiom line: $line" >&2
+                  exit 1
+                fi
+                name="${parts[1]}"
+                if [[ "$seen" == *" $name "* ]]; then
+                  echo "::error::duplicate theorem line: $name" >&2
+                  exit 1
+                fi
+                seen="$seen$name "
+                count=$((count + 1))
+                for ax in "${parts[@]:2}"; do
+                  case "$ax" in
+                    propext|Classical.choice|Quot.sound) ;;
+                    *)
+                      echo "::error::$name depends on disallowed axiom: $ax" >&2
+                      exit 1
+                      ;;
+                  esac
+                done
+                ;;
+              "AXIOM_CHECK"*)
+                echo "::error::malformed axiom line: $line" >&2
+                exit 1
+                ;;
+            esac
+          done < axioms.txt
+          if (( count == 0 )); then
+            echo "::error::no theorem axiom lines found" >&2
+            exit 1
+          fi
+          if (( done_count != 1 )); then
+            echo "::error::expected one completion line, got $done_count" >&2
+            exit 1
+          fi
+          if [[ "$done_line" != "AXIOM_CHECK_DONE $count" ]]; then
+            echo "::error::completion line does not match parsed count $count: $done_line" >&2
+            exit 1
+          fi
+          echo "Checked axioms of $count theorems"

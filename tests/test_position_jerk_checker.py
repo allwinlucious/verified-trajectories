@@ -1,4 +1,4 @@
-"""Regression tests for the Phase 2 position_jerk checks."""
+"""Regression tests for the optimality proof in the position_jerk checks."""
 import math
 import subprocess
 import sys
