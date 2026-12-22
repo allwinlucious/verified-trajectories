@@ -24,8 +24,8 @@ is not enough, and anything only argued stays listed as open.
 
 | # | Step | Done when | Status |
 |---|---|---|---|
-| S1 | **Lean → AnTT by translator.** Use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🔜 trial on one theorem |
-| S2 | **One axis, any state to any state:** binaries for P6c and the general case | optimal and within limits at every instant, proved | 🟡 in progress |
+| S1 | **Lean → AnTT by translator.** Use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
+| S2 | **One axis, any state to any state:** a binary for the general case (P6c done) | optimal and within limits at every instant, proved | 🟡 in progress |
 | S3 | **One library with an online control loop:** sample position, velocity and acceleration at time `t`, replan every cycle, validate input, report errors | a C++ or Python program can drive a simulated joint with it | ⬜ |
 | S4 | **Many axes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 math partly proved, reference compared |
 | S5 | **The rest of Ruckig Community:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | every row of the parity table below is ✅ | ⬜ |
@@ -39,7 +39,7 @@ The list comes from Ruckig's public README. "Community" is the free version; "Pr
 
 | Ruckig feature | Version | Here | Step |
 |---|---|---|---|
-| Velocity and position control from any state (one axis) | Community | 🟡 math proved; P6c and general binaries open | S2 |
+| Velocity and position control from any state (one axis) | Community | 🟡 math proved; general binary open (P6c done) | S2 |
 | Time-synchronized axes | Community | 🟡 math partly proved; no binary | S4 |
 | Phase synchronization, no synchronization, per-axis settings, disabled axes | Community | ⬜ | S4 |
 | Different limits in each direction (`min_velocity`, `min_acceleration`) | Community | ⬜ | S5 |
@@ -64,13 +64,16 @@ far; the plan above says what comes next.
 | P3 | Velocity, jerk limit (S-curve) | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | P4 | Position rest to rest, jerk limit (7-phase) | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | P5 | Braking from any state, jerk limit | ✅ | ✅ | ✅ Phase 1 + 2: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ P6a, P6b, P6c, general | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | 🟡 P6a, P6b: Phase 1 + 2, time-optimal (Lean in AnTT); P6c next | 🟡 P6a: within 1.82 ulp; P6b, P6c: no unexpected differences |
+| P6 | **Arbitrary states:** from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ P6a, P6b, P6c, general | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | 🟡 P6a, P6b, P6c: Phase 1 + 2, time-optimal (Lean in AnTT); general case next. P6c takes about 10 ms a case and carries the open long-reversal position limitation from its spec | 🟡 P6a: within 1.82 ulp; P6b, P6c: no unexpected differences; P6c binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
 | P7 | **Many DoF, time-synchronized:** any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | ⬜ | ✅ 10,000 cases, 0 unexpected differences |
 | P8 | Blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Stage 4 | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
 P6 runs in three steps: **P6a** velocity control from any `(v0, a0)` to any `(vf, af)` with a jerk limit
 (`spec/velocity-state-1dof.md`, `VelocityState1D`); **P6b** position from any `(p0, v0)` to any `(pf, vf)` without a
-jerk limit; **P6c** the full jerk-limited problem. P7 then takes any number of axes, time-synchronized, from arbitrary
+jerk limit; **P6c** jerk-limited position from any `(p0, v0, 0)` to any `(pf, vf, 0)`
+(`spec/position-jerk-state-1dof.md`, `PositionJerkState1D`), whose binary is done — Phase 1 + 2, worst
+1.73 ulp, about 10 ms a case, with the spec's open long-reversal position limitation; the general
+nonzero-acceleration case is next. P7 then takes any number of axes, time-synchronized, from arbitrary
 states: from there an axis may not be able to stretch to every longer duration, so the common time is the earliest one
 every axis can meet.
 

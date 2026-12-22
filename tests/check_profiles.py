@@ -18,9 +18,11 @@ EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 KINDS = {"position": "position", "scurve": "jerk",
          "position_jerk": "position", "brake": "brake", "velocity_state": "vstate",
-         "position_state": "pstate"}
+         "position_jerk_state": "pjstate", "position_state": "pstate"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity_state": 6,
-          "position_state": 6}
+          "position_jerk_state": 9, "position_state": 6}
+EPS_STATE = Q(1, 2**52)
+ETA_STATE = Q(4, 2**1074)
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -51,9 +53,17 @@ def read_cases(path, program):
     for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
         try:
             require(case_id not in cases, "duplicate case ID")
-            width = 7 if program == "velocity_state" else 6
+            width = 7 if program in ("velocity_state", "position_jerk_state") else 6
             require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
             values = tuple(map(Q, numbers(tokens[1:])))
+            if program == "position_jerk_state":
+                d, v0, vf, v_max, a_max, j_max = values
+                require(abs(d) <= 2000, "input displacement out of range")
+                require(all(L_LO <= x <= L_HI for x in (v_max, a_max, j_max)),
+                        "input limit out of range")
+                require(max(abs(v0), abs(vf)) <= v_max, "input velocity out of range")
+                cases[case_id] = values
+                continue
             if program == "velocity_state":
                 v0, a0, vf, af, limit, jerk = values
                 require(max(abs(v0), abs(vf)) <= 2000, "input velocity out of range")
@@ -245,6 +255,148 @@ def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
     return cmp(twice_peak**2, 4*q) if twice_peak >= 0 else -1
 
 
+def _direct_side(d, lo, hi, a, j):
+    """Compare D and D0 exactly (see tests/pjstate.py)."""
+    d, lo, hi, a, j = map(Q, (d, lo, hi, a, j))
+    mean, gap = (lo + hi) / 2, hi - lo
+    if gap > a * a / j:
+        diff = d - mean * (gap / a + a / j)
+    elif gap == 0 or mean == 0:
+        diff = d
+    elif d * mean <= 0:
+        diff = d - mean
+    else:
+        diff = (d * d - 4 * mean * mean * gap / j) * (1 if mean > 0 else -1)
+    return (diff > 0) - (diff < 0)
+
+
+def _t_star_dec(d, v0, vf, v, a, j):
+    """The spec optimum in 80-digit Decimal arithmetic (see tests/pjstate.py)."""
+    from decimal import Decimal, localcontext
+    with localcontext() as ctx:
+        ctx.prec = 80
+
+        def t_r(w):
+            return 2 * (w / j).sqrt() if w <= a * a / j else w / a + a / j
+
+        def two_ramps(x, lo, hi):
+            rise, fall = t_r((hi - lo) + x), t_r(x)
+            return rise + fall, ((lo + hi + x) * rise + (2 * hi + x) * fall) / 2
+
+        lo_f, hi_f = sorted((float(v0), float(vf)))
+        side = _direct_side(float(d), lo_f, hi_f, float(a), float(j))
+        d, lo, hi, v, a, j = (Decimal(float(x)) for x in (d, lo_f, hi_f, v, a, j))
+        if side == 0:
+            return +t_r(hi - lo)
+        if side < 0:
+            d, lo, hi = -d, -hi, -lo
+        cap = v - hi
+        t_cap, d_cap = two_ramps(cap, lo, hi)
+        if d >= d_cap:
+            return +(t_cap + (d - d_cap) / v)
+        lower, upper = Decimal(0), cap
+        direct, tol = t_r(hi - lo), Decimal("1e-70")
+        while upper - lower > upper * tol:
+            mid = (lower + upper) / 2
+            time, disp = two_ramps(mid, lo, hi)
+            if disp == d:
+                return time
+            if disp < d:
+                lower = mid
+            else:
+                # Rounding can keep lower at zero even after the times agree.
+                if lower == 0 and time - direct <= time * tol:
+                    return time
+                upper = mid
+        return two_ramps(upper, lo, hi)[0]
+
+
+def _compare_root_sum(x, y, z):
+    """Compare x with sqrt(y) + sqrt(z), checking signs before each squaring."""
+    if x < 0:
+        return -1
+    rest = x*x - y - z
+    return cmp(rest*rest, 4*y*z) if rest >= 0 else -1
+
+
+def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
+    """Compare a rational probe with T* via the spec's upper envelope U(t)."""
+    t, d, v0, vf, v, a, j = map(Q, (t, d, v0, vf, v_max, a_max, j_max))
+    if v0 == vf == 0:
+        return compare_position_jerk_time(t, abs(d), v, a, j)
+    lo, hi = sorted((v0, vf))
+    gap = hi - lo
+    side = _direct_side(d, lo, hi, a, j)
+    direct = compare_ramp_time(t, gap, a, j)
+    if not side:
+        return direct
+    if direct <= 0:
+        return -1
+    if side < 0:
+        d, lo, hi = -d, -hi, -lo
+
+    # D > D0, so U(t) crosses D exactly once, even if it falls initially.
+    def ramp_squared(w):
+        return 4*w/j if w*j <= a*a else (w/a + a/j)**2
+
+    x, y = v - lo, v - hi
+    rx, ry = ramp_squared(x), ramp_squared(y)
+    if _compare_root_sum(t, rx, ry) >= 0:
+        # At the cap, 2U = 2Vt - x r(x) - y r(y).
+        return _compare_root_sum(2*(v*t - d), x*x*rx, y*y*ry)
+
+    # Invert R(m) = t. With s = r(m - hi), 2U = (m + lo)t + gap s.
+    s = t/2 - 2*gap/(j*t)
+    if t - s <= 2*a/j:  # Both ramps triangular.
+        m = hi + j*s*s/4
+    elif (t - gap/a)/2 >= 2*a/j:  # Both saturated.
+        s = (t - gap/a)/2
+        m = hi + a*(s - a/j)
+    else:
+        # Only the longer ramp saturates. Substitute m = lo + a(t - s - a/j)
+        # and s = 2(sqrt(q/j) - a/j) to eliminate the single radical.
+        q = a*t - gap
+        left = (2*lo + a*(t - a/j))*t - 2*d + 2*q*a/j
+        return cmp(left*left, 4*q**3/j) if left >= 0 else -1
+    return cmp((m + lo)*t + gap*s, 2*d)
+
+
+def position_jerk_state_result(case, fields):
+    d, v0, vf, v_max, a_max, j_max = case
+    r1, h1, c, r2, h2, k = map(Q, fields[:6])
+    durations = (r1, h1, r1, c, r2, h2, r2)
+    jerks = (k, Q(0), -k, Q(0), -k, Q(0), k)
+    require(min(durations) >= 0, "negative phase duration")
+    t = sum(durations, Q(0))
+    require(t <= T_HI, "duration over limit")
+    require(abs(k) == (j_max if t else 0), "invalid jerk for profile duration")
+    require(d != 0 or v0 != vf or t == 0, "invalid stationary profile")
+    # Exact rational replay, with position integrated per phase.
+    p, v, a = Q(0), v0, Q(0)
+    float_p, float_v, float_a = 0.0, float(v0), 0.0
+    for dd, u in zip(durations, jerks):
+        fd, fj = float(dd), float(u)
+        require(max(abs(a), abs(a + u * dd)) <= (1 + LIMIT_TOL) * a_max,
+                "acceleration over limit")
+        require(max(abs(v), abs(v + a * dd + u * dd * dd / 2)) <= (1 + LIMIT_TOL) * v_max,
+                "velocity over limit")
+        if u and 0 < -a / u < dd:
+            s = -a / u
+            require(abs(v + a * s + u * s * s / 2) <= (1 + LIMIT_TOL) * v_max,
+                    "velocity over limit inside phase")
+        p, v, a = (p + v * dd + a * dd * dd / 2 + u * dd**3 / 6,
+                   v + a * dd + u * dd * dd / 2, a + u * dd)
+        next_a = float_a + fj * fd
+        next_v = float_v + (float_a + next_a) * (fd * 0.5)
+        float_p, float_v, float_a = float_p + (float_v + next_v) * (fd * 0.5), next_v, next_a
+    require(a == 0, "final acceleration is not zero")
+    require(abs(v - vf) <= Q("2e-9"), "profile misses its target velocity")
+    require(abs(p - d) <= Q("1e-9") + Q("1e-14") * v_max * t, "profile misses its target position")
+    require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
+    check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *case),
+                  ETA_STATE, EPS_STATE)
+
+
 def velocity_state_result(case, fields):
     v0, a0, vf, af, limit, jerk = case
     d1, d2, d3, k, *_ = fields
@@ -300,6 +452,8 @@ def check(program, cases_path, results_path):
                 require(status == "ok", "invalid result status")
                 if program == "position_jerk":
                     position_jerk_result(cases[case_id], fields)
+                elif program == "position_jerk_state":
+                    position_jerk_state_result(cases[case_id], fields)
                 elif program == "velocity_state":
                     velocity_state_result(cases[case_id], fields)
                 elif program == "position_state":
