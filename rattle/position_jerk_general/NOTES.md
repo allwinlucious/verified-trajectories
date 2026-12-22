@@ -44,6 +44,35 @@ pointwise bounds and spline construction below are arguments by hand.
 
 ## Exact search
 
+### Single ramp
+
+[The direct branch](src/direct.rt) tests whether jerk +J connects the
+signed endpoints in scaled time S = f − b ≥ 0. For initial and final
+speeds u and w, the exact tests are
+
+    J(w−u) = S(b+f)/2
+    6J²D = S(6Ju + S(2b+f)).
+
+[The motion proof](proofs/Rise.antt) constructs acceleration b + Jt,
+its quadratic velocity and cubic position. Endpoint quadrature for the
+linear acceleration and Simpson's rule for the quadratic velocity prove
+both primitive inequalities on every subinterval. Velocity is bounded
+above by the larger endpoint speed. For negative b the forward headroom
+test bounds the minimum by completing the square. For any competitor
+the jerk condition on its full interval gives f−b ≤ JT. The constructed
+motion attains equality.
+
+[The word proof](proofs/Direct.antt) uses the verified bisection of the
+scaled duration to build `Cover` for the one returned word. Switches b
+and −b make the first rise and central fall empty, leaving exactly S on
+the last rise. The proof gives `Contact`, `Timed` and `Optimal` from the
+original word inputs and the two equations. The existing `run_case`
+acceptance theorem therefore rules out rejection for this proposal.
+Reflection covers the other jerk sign. The CLI chooses the orientation
+and passes the singleton list in Rust.
+
+### Remaining branches
+
 [The search](src/candidates.rt) works in the scaled units of the
 [contact equations](../../spec/position-jerk-general-1dof.md#integrating-a-contact).
 It tries both orientations. Write b and f for the signed endpoint
@@ -73,7 +102,7 @@ The following argument for the search is by hand.
 * On the no-hold branch x = p+z > 0. Multiply the switch tests by 2x.
   Substitution of the quartic gives
   12x²(m−B) = −6(l+r+2B)x² + 2W₆x + 6Δ².
-  At x = 0 test Δ = W₆ = 0 and f ≥ b directly. For one hold,
+  The direct branch covers x = 0. For one hold,
   intersect the free switch interval with its endpoint constraint.
   For two holds require m ≥ A² + max(l,r). In all cases test the peak
   when both switches are positive. At a zero switch the corresponding
@@ -131,8 +160,8 @@ e = 2⁻⁵² and δ = 2⁻¹⁰⁷⁴.
    and D the successor of 3 the binary returns 1, losing ⅔ ulp. At
    V = 1.25 and D = δ it returns 0, losing 0.8δ.
 
-**What remains open in AnTT.** The proof of `IsLeast` for identical states
-needs no search premise. For moving states `run_case` requires acceptance
+**What remains open in AnTT.** Identical states and the single ramp need
+no search premise. For the other inputs `run_case` requires acceptance
 and `Cover` for optimality. The Rust search, including compact arithmetic,
 root isolation, feasibility and word bisection, has no totality or
 correctness theorem. Neither its coverage of all competitors nor the
@@ -218,7 +247,7 @@ python tests/position_jerk_general_optimality.py ticks build/ticks build/replans
 
 ## Measurements
 
-The strict replay passed on 20,019 generated profiles, 52 edge cases,
+The strict replay passed on 20,019 generated profiles, 56 edge cases,
 90 review inputs and 11,565 one-tick replans. None used the spline.
 The binary also rejected 12 invalid rows and continued processing.
 On the generated positive optima the largest errors, bounded using both

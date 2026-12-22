@@ -1,0 +1,120 @@
+from Rattle.position_jerk_general.specs use Inputs, value, F, Rise, Inner
+from Rattle.position_jerk_general.crate.proofs.Optimality use rat_neg
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Proofs.Real use rat_reflects
+from std.Path use ◌∙◌
+from reals.Rational.Rat use ◌*◌ as ◌⊠◌
+from native.Rat use ≤_trans as trans
+from Prim.Native.Nat use ℕ
+use reals.Rational.Rat as R
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from Rattle.position_jerk_general.specs.Motion use Primitive, Motion, IsLeast
+from RattleFloats.Proofs.Real use rat-add, rat-sub, rat-mul, rat_mono, rat_pos, total, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, ½, neg, rat, inv, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos, ≤_antisymm
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_cases
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, sym, ◌≡◌, refl
+from std.Logic use inl, inr
+
+-- The two moment inequalities on one constant-jerk phase are exact
+-- by the trapezoid rule for acceleration and Simpson's rule for velocity.
+abbrev pub speed : ℝ → ℝ → ℝ → ℝ → ℝ
+speed u b j s = u + b * s + ½ * j * s * s
+
+abbrev pub distance : ℝ → ℝ → ℝ → ℝ → ℝ
+distance u b j s = u * s + ½ * b * s * s + rat (1 // 6) * j * s * s * s
+
+pub velocity : (u b j t : ℝ) → Primitive t (λ s. b + j * s) (speed u b j)
+velocity u b j t x y _ xy _ w m c above =
+    lin (above x (≤_refl _) xy ✕ xy & above y xy (≤_refl _) ✕ xy) (reify atom) unfold follows in tt
+
+pub position : (u b j t : ℝ) → Primitive t (speed u b j) (distance u b j)
+position u b j t x y _ xy _ w m c above =
+    let mid = ½ * (x + y) in
+    let at = above mid (lin xy (reify atom) unfold follows in tt) (lin xy (reify atom) unfold follows in tt) in
+    lin (above x (≤_refl _) xy ✕ xy & at ✕ xy & above y xy (≤_refl _) ✕ xy)
+      (reify atom) unfold follows in tt
+
+-- The jerk bound gives the same lower bound for every competitor,
+-- independently of the shape of its acceleration.
+pub lower : (d u b w f v a j t : ℝ) → Motion d u b w f v a j t → f - b ≤ j * t
+lower d u b w f v a j t path =
+    let slope = path.10 𝟘 t (≤_refl _) path.3 (≤_refl _) in
+    lin (slope.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt
+
+pub least : (d u b w f v a j t : ℝ) → (j ≤ 𝟘 → ⊥) → 𝟘 ≤ t
+    → neg a ≤ b → f ≤ a → neg v ≤ u → u ≤ v → w ≤ v
+    → (b ≤ 𝟘 → neg (v * j) ≤ u * j - ½ * b * b)
+    → b + j * t ≡ f → speed u b j t ≡ w → distance u b j t ≡ d
+    → IsLeast d u b w f v a j t
+least d u b w f v a j t jp nn start stop low high last headroom accel vel pos =
+    let j0 = total _ _ jp in
+    let limits : (s : ℝ) → 𝟘 ≤ s → s ≤ t →
+        (neg a ≤ b + j * s) × (b + j * s ≤ a) × (neg v ≤ speed u b j s) × (speed u b j s ≤ v) =
+      λ s lo hi.
+        let up : 𝟘 ≤ j * s = lin (j0 ✕ lo) (reify atom) unfold follows in tt in
+        let lower_speed : neg v ≤ speed u b j s = ≤_cases ℝ_algebra 𝟘 b
+          (λ plus. lin (low & plus ✕ lo & up ✕ lo) (reify atom) unfold follows in tt)
+          (λ minus. mul_cancel ℝ_algebra _ _ j jp
+             (lin (headroom minus & square_nonneg ℝ_algebra (b + j * s)) (reify atom) unfold follows in tt)) in
+        let upper_speed : speed u b j s ≤ v = ≤_cases ℝ_algebra (b + j * s) 𝟘
+          (λ down. lin (high & down ✕ lo & up ✕ lo) (reify atom) unfold follows in tt)
+          (λ rise. lin (last & of_≡ vel & rise ✕ hi & j0 ✕ hi ✕ hi) (reify atom) unfold follows in tt) in
+        (lin (start & up) (reify atom) unfold follows in tt,
+         lin (stop & of_≡ accel & j0 ✕ hi) (reify atom) unfold follows in tt, lower_speed, upper_speed) in
+    ((λ s. b + j * s, speed u b j, distance u b j, nn,
+      ring (reify atom) unfold alike in tt, accel, ring (reify atom) unfold alike in tt, vel,
+      to_≡ (lin (of_≡ pos) (reify atom) unfold follows in tt), limits,
+      λ x y _ xy _. (lin (j0 ✕ xy) (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt),
+      velocity u b j t, position u b j t),
+     λ s other. mul_cancel ℝ_algebra _ _ j jp
+       (lin (of_≡ accel & lower d u b w f v a j s other) (reify atom) unfold follows in tt))
+
+pub attain : (d u b w f v a j : ℕ) → Inputs d u b w f v a j → Rise d u b w f j
+    → (t : ℝ) × (F j * t ≡ F f - F b) × IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) t
+attain d u b w f v a j domain (bf, change, travel) =
+    let J = F j in
+    let B = F b in
+    let H = F f in
+    let pos : R.◌<◌ R.𝟘 (value j) = λ bad.
+        //_pos 4722366482869645 4722366482869645213696 omega omega (trans _ _ _ domain.2.0 bad) in
+    let jp = rat_pos (value j) pos in
+    let i = inv J (inr (rat-pos ℝ (value j) pos)) in
+    let t = (H - B) * i in
+    let eq : J * t ≡ H - B =
+      to_≡ (lin (multiple (H - B) (of_≡ (mul-inv J (inr (rat-pos ℝ (value j) pos))))) (reify atom) unfold follows in tt) in
+    let nn = mul_cancel ℝ_algebra 𝟘 t J jp
+      (lin (of_≡ eq & rat_mono _ _ bf) (reify atom) unfold follows in tt) in
+    let end : H ≡ B + J * t = to_≡ (lin (of_≡ eq) (reify atom) unfold follows in tt) in
+    let step : F w * J - F u * J ≡ (H - B) * ((B + H) * ½) =
+      sym (rat-sub _ _ ∙ ap (λ x. x - rat (value u ⊠ value j)) (rat-mul _ _)
+        ∙ ap (λ x. F w * J - x) (rat-mul _ _)) ∙ ap rat change ∙
+      simp (rat-sub, rat-mul, rat-add) (ring (reify atom) (unfold alike in tt)) in
+    let area : rat (6 // 1) * (F d * J * J)
+        ≡ (H - B) * (rat (6 // 1) * (F u * J) + (H - B) * (B + B + H)) =
+      sym (rat-mul _ _ ∙ ap (λ x. rat (6 // 1) * x)
+        (rat-mul _ _ ∙ ap (λ x. x * J) (rat-mul _ _))) ∙ ap rat travel ∙
+      simp (rat-sub, rat-mul, rat-add) (ring (reify atom) (unfold alike in tt)) in
+    let cancel : (x y : ℝ) → x * J ≡ y * J → x ≡ y = λ x y e.
+      ≤_antisymm x y (mul_cancel ℝ_algebra _ _ J jp (lin (of_≡ e) (reify atom) unfold follows in tt))
+                     (mul_cancel ℝ_algebra _ _ J jp (lin (of_≡ e) (reify atom) unfold follows in tt)) in
+    let vel : speed (F u) B J t ≡ F w =
+      cancel _ _ (to_≡ (lin (of_≡ (rw end at step)) (reify atom) unfold follows in tt)) in
+    let dist : distance (F u) B J t ≡ F d =
+      cancel _ _ (cancel _ _ (to_≡ (lin (of_≡ (rw end at area)) (reify atom) unfold follows in tt))) in
+    let head : B ≤ 𝟘 → neg (F v * J) ≤ F u * J - ½ * B * B = λ down.
+      let h : R.◌≤◌ (value b) R.𝟘 = rat_reflects _ _ (lin down (reify atom) unfold follows in tt) in
+      let absb = O.abs_of_nonpos ℚ_algebra (value b) h in
+      let level = rat_mono _ _ domain.8.0 in
+      let at_b : rat {R = ℝ} (Inner (value u) (value b) (value j)) ≡ F u * J - ½ * B * B =
+        simp (rat-add, rat-mul, absb, ← rat_neg) (ring (reify atom) (unfold alike in tt)) in
+      rw (← at_b, ← rat-mul (value v) (value j), rat_neg _) level in
+    (t, eq, least (F d) (F u) B (F w) H (F v) (F a) J t jp nn
+      (rw (rat_neg (value a)) (rat_mono _ _ domain.4.0)) (rat_mono _ _ domain.5.1)
+      (rw (rat_neg (value v)) (rat_mono _ _ domain.6.0)) (rat_mono _ _ domain.6.1)
+      (rat_mono _ _ domain.7.1) head (sym end) vel dist)

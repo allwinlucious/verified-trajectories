@@ -1,0 +1,157 @@
+from Rattle.position_jerk_general.specs.Motion use Piece, Pieces, Primitive, Motion
+from Rattle.position_jerk_general.crate.proofs.Rise use velocity, position, speed, distance
+from RattleFloats.Proofs.Real use ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, ½, neg, max, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right
+from reals.Solver.Order use ≤_cases
+from std.Path use sym, ◌≡◌, refl, ◌∙◌
+from std.Logic use inl, inr
+from Prim.Native.Nat use ℕ, zero, suc
+
+between : (k b s t lo hi : ℝ) → 𝟘 ≤ s → s ≤ t → lo ≤ b → b ≤ hi
+    → lo ≤ b + k * t → b + k * t ≤ hi → (lo ≤ b + k * s) × (b + k * s ≤ hi)
+between k b s t lo hi nn st lb ub lf uf =
+    (≤_cases ℝ_algebra 𝟘 k
+       (λ pos. lin (lb & pos ✕ nn) (reify atom) unfold follows in tt)
+       (λ minus. lin (lf & minus ✕ st) (reify atom) unfold follows in tt),
+     ≤_cases ℝ_algebra 𝟘 k
+       (λ pos. lin (uf & pos ✕ st) (reify atom) unfold follows in tt)
+       (λ minus. lin (ub & minus ✕ nn) (reify atom) unfold follows in tt))
+
+single : (d u b w f v a j t : ℝ) → Piece d u b w f v a j t → Motion d u b w f v a j t
+single d u b w f v a j t (k, nn, kl, kh, bl, bh, fl, fh, ul, uh, wl, wh, sign, ef, ew, ed) =
+    let limits : (s : ℝ) → 𝟘 ≤ s → s ≤ t →
+        (neg a ≤ b + k * s) × (b + k * s ≤ a) × (neg v ≤ speed u b k s) × (speed u b k s ≤ v) =
+      λ s lo hi.
+        let acc = between k b s t (neg a) a lo hi bl bh (rw ef fl) (rw ef fh) in
+        let vel : (neg v ≤ speed u b k s) × (speed u b k s ≤ v) = elim sign [
+          | inl (left, right) ↦
+            let pos = (between k b s t 𝟘 a lo hi left bh (rw ef right) (rw ef fh)).0 in
+            (lin (ul & left ✕ lo & pos ✕ lo) (reify atom) unfold follows in tt,
+             lin (wh & of_≡ ew & pos ✕ hi & (rw (← ef) at right) ✕ hi) (reify atom) unfold follows in tt)
+          | inr (left, right) ↦
+            let down = (between k b s t (neg a) 𝟘 lo hi bl left (rw ef fl) (rw ef right)).1 in
+            (lin (wl & of_≡ ew & down ✕ hi & (rw (← ef) at right) ✕ hi) (reify atom) unfold follows in tt,
+             lin (uh & left ✕ lo & down ✕ lo) (reify atom) unfold follows in tt)
+        ] in
+        (acc.0, acc.1, vel.0, vel.1) in
+    (λ s. b + k * s, speed u b k, distance u b k, nn,
+     ring (reify atom) unfold alike in tt, ef, ring (reify atom) unfold alike in tt, ew,
+     to_≡ (lin (of_≡ ed) (reify atom) unfold follows in tt), limits,
+     λ x y _ xy _. (lin (kl ✕ xy) (reify atom) unfold follows in tt, lin (kh ✕ xy) (reify atom) unfold follows in tt),
+     velocity u b k t, position u b k t)
+
+-- The first coordinate runs until c. The second starts at c.
+abbrev glue : ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ
+glue c l r s =
+    let y = max (s - c) 𝟘 in
+    l (s - y) + (r y - r 𝟘)
+
+before : (c : ℝ) (l r : ℝ → ℝ) (s : ℝ) → s ≤ c → glue c l r s ≡ l s
+before c l r s h =
+    let e : s - 𝟘 ≡ s = ring (reify atom) (unfold alike in tt) in
+    rw (max-eq_right ℝ (s - c) 𝟘 (lin h (reify atom) unfold follows in tt), e)
+      (ring (reify atom) (unfold alike in tt))
+
+after : (c : ℝ) (l r : ℝ → ℝ) (s : ℝ) → c ≤ s → glue c l r s ≡ l c + (r (s - c) - r 𝟘)
+after c l r s h =
+    let e : s - (s - c) ≡ c = ring (reify atom) (unfold alike in tt) in
+    rw (max-eq_left ℝ (s - c) 𝟘 (lin h (reify atom) unfold follows in tt), e) refl
+
+second : (c : ℝ) (l r : ℝ → ℝ) → l c ≡ r 𝟘 → (s : ℝ) → c ≤ s → glue c l r s ≡ r (s - c)
+second c l r eq s h = rw (after c l r s h, eq) (ring (reify atom) (unfold alike in tt))
+
+abbrev span : (ℝ → ℝ) → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+span g w m b x y = w * (g y - g x) ≤ (y - x) * (½ * m * (x + y) + b)
+
+split : (g : ℝ → ℝ) (w m b x y c : ℝ) → x ≤ y
+    → ((r : ℝ) → x ≤ r → r ≤ y → r ≤ c → span g w m b x r)
+    → ((l : ℝ) → x ≤ l → l ≤ y → c ≤ l → span g w m b l y)
+    → span g w m b x y
+split g w m b x y c xy left right =
+    ≤_cases ℝ_algebra y c (left y xy (≤_refl _)) λ cy.
+      ≤_cases ℝ_algebra c x (right x (≤_refl _) xy) λ xc.
+        lin (left c xc cy (≤_refl _) & right c xc cy (≤_refl _)) (reify atom) unfold follows in tt
+
+-- Translate the affine majorant along with the second primitive.
+combine : (c t : ℝ) (l r p q : ℝ → ℝ) → l c ≡ r 𝟘 → Primitive c l p → Primitive (t - c) r q
+    → Primitive t (glue c l r) (glue c p q)
+combine c t l r p q eq first last x y lo xy hi w m b above =
+    split (glue c p q) w m b x y c xy
+      (λ h xh hy hc.
+        let bound = first x h lo xh hc w m b λ s xs sh.
+          let sc : s ≤ c = lin (sh & hc) (reify atom) unfold follows in tt in
+          rw (← before c l r s sc) (above s xs (lin (sh & hy) (reify atom) unfold follows in tt)) in
+        let xc : x ≤ c = lin (xh & hc) (reify atom) unfold follows in tt in
+        rw (before c p q x xc, before c p q h hc) bound)
+      (λ h xh hy ch.
+        let low : 𝟘 ≤ h - c = lin ch (reify atom) unfold follows in tt in
+        let order : h - c ≤ y - c = lin hy (reify atom) unfold follows in tt in
+        let high : y - c ≤ t - c = lin hi (reify atom) unfold follows in tt in
+        let bound = last (h - c) (y - c) low order high w m (b + m * c) λ s hs sy.
+          let cs : c ≤ s + c = lin (low & hs) (reify atom) unfold follows in tt in
+          let e : s + c - c ≡ s = ring (reify atom) (unfold alike in tt) in
+          let point = above (s + c) (lin (xh & hs) (reify atom) unfold follows in tt)
+            (lin sy (reify atom) unfold follows in tt) in
+          lin (rw (second c l r eq (s + c) cs, e) at point) (reify atom) unfold follows in tt in
+        let cy : c ≤ y = lin (ch & hy) (reify atom) unfold follows in tt in
+        rw (after c p q h ch, after c p q y cy) (lin bound (reify atom) unfold follows in tt))
+
+bounded : (c t a : ℝ) (l r : ℝ → ℝ) → l c ≡ r 𝟘
+    → ((s : ℝ) → 𝟘 ≤ s → s ≤ c → (neg a ≤ l s) × (l s ≤ a))
+    → ((s : ℝ) → 𝟘 ≤ s → s ≤ t - c → (neg a ≤ r s) × (r s ≤ a))
+    → (s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg a ≤ glue c l r s) × (glue c l r s ≤ a)
+bounded c t a l r eq first last s lo hi =
+    let left = first s lo in
+    let right = λ (cs : c ≤ s). last (s - c) (lin cs (reify atom) unfold follows in tt)
+        (lin hi (reify atom) unfold follows in tt) in
+    (≤_cases ℝ_algebra s c (λ sc. rw (before c l r s sc) (left sc).0)
+       (λ cs. rw (second c l r eq s cs) (right cs).0),
+     ≤_cases ℝ_algebra s c (λ sc. rw (before c l r s sc) (left sc).1)
+       (λ cs. rw (second c l r eq s cs) (right cs).1))
+
+abbrev Slope : ℝ → ℝ → (ℝ → ℝ) → Type 1
+Slope t j g =
+    (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → (neg (j * (y - x)) ≤ g y - g x) × (g y - g x ≤ j * (y - x))
+
+join_slope : (c t j : ℝ) (l r : ℝ → ℝ) → Slope c j l → Slope (t - c) j r → Slope t j (glue c l r)
+join_slope c t j l r first last x y lo xy hi =
+    let bound : (w : ℝ) → ((p q : ℝ) → (neg q ≤ p) × (p ≤ q) → w * p ≤ q)
+        → span (glue c l r) w 𝟘 j x y = λ w pick.
+      split (glue c l r) w 𝟘 j x y c xy
+        (λ h xh hy hc.
+          let step = pick _ _ (first x h lo xh hc) in
+          let xc : x ≤ c = lin (xh & hc) (reify atom) unfold follows in tt in
+          rw (before c l r x xc, before c l r h hc) (lin step (reify atom) unfold follows in tt))
+        (λ h xh hy ch.
+          let step = pick _ _ (last (h - c) (y - c)
+            (lin ch (reify atom) unfold follows in tt) (lin hy (reify atom) unfold follows in tt)
+            (lin hi (reify atom) unfold follows in tt)) in
+          let cy : c ≤ y = lin (ch & hy) (reify atom) unfold follows in tt in
+          rw (after c l r h ch, after c l r y cy) (lin step (reify atom) unfold follows in tt)) in
+    (lin (bound (neg 𝟙) (λ p q h. lin h.0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt,
+     lin (bound 𝟙 (λ p q h. lin h.1 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+pub realize : (n : ℕ) (d u b w f v a j t : ℝ) → Pieces n d u b w f v a j t → Motion d u b w f v a j t
+realize zero d u b w f v a j t piece = single d u b w f v a j t piece
+realize (suc n) d u b w f v a j t (c, x, r, g, start, rest) =
+    let l = single x u b r g v a j c start in
+    let h = realize n (d - x) r g w f v a j (t - c) rest in
+    let ac = l.5 ∙ sym h.4 in
+    let vc = l.7 ∙ sym h.6 in
+    let ct : c ≤ t = lin h.3 (reify atom) unfold follows in tt in
+    let acc = bounded c t a l.0 h.0 ac
+        (λ s z e. ((l.9 s z e).0, (l.9 s z e).1)) (λ s z e. ((h.9 s z e).0, (h.9 s z e).1)) in
+    let vel = bounded c t v l.1 h.1 vc
+        (λ s z e. ((l.9 s z e).2, (l.9 s z e).3)) (λ s z e. ((h.9 s z e).2, (h.9 s z e).3)) in
+    (glue c l.0 h.0, glue c l.1 h.1, glue c l.2 h.2, lin (l.3 & ct) (reify atom) unfold follows in tt,
+     before c l.0 h.0 𝟘 l.3 ∙ l.4, second c l.0 h.0 ac t ct ∙ h.5,
+     before c l.1 h.1 𝟘 l.3 ∙ l.6, second c l.1 h.1 vc t ct ∙ h.7,
+     rw (before c l.2 h.2 𝟘 l.3, after c l.2 h.2 t ct)
+       (to_≡ (lin (of_≡ l.8 & of_≡ h.8) (reify atom) unfold follows in tt)),
+     λ s z e. ((acc s z e).0, (acc s z e).1, (vel s z e).0, (vel s z e).1),
+     join_slope c t j l.0 h.0 l.10 h.10,
+     combine c t l.0 h.0 l.1 h.1 ac l.11 h.11, combine c t l.1 h.1 l.2 h.2 vc l.12 h.12)

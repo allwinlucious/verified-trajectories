@@ -1,0 +1,75 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, decode, plus, sub, times};
+
+#[total]
+fn same(x: &D, y: &D) -> bool
+    requires { (x.now.1 ≤ 32000) × (y.now.1 ≤ 32000) }
+    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+    ensures accepts { x.now.0 ≡ y.now.0 → result ≡ true }
+{
+    at_most(x, y) & at_most(y, x)
+}
+
+#[total]
+fn matches_rise(d: u64, u: u64, b: u64, w: u64, f: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Rise d u b w f j }
+    ensures accepts { specs.Rise d u b w f j → result ≡ true }
+{
+    let b = decode(b);
+    let f = decode(f);
+    let s = sub(&f, &b);
+    let j = decode(j);
+    let x = times(&decode(u), &j);
+    let y = times(&decode(w), &j);
+    let six = constant(6, 0);
+    at_most(&b, &f)
+        & same(&sub(&y, &x), &times(&s, &times(&plus(&b, &f), &constant(1, 1))))
+        & same(&times(&six, &times(&times(&decode(d), &j), &j)),
+               &times(&s, &plus(&times(&six, &x), &times(&s, &plus(&plus(&b, &b), &f)))))
+}
+
+#[total]
+fn opposite(x: u64) -> u64
+    ensures { specs.value result ≡ specs.opposite x }
+    ensures finite { specs.Finite x → specs.Finite result }
+{
+    if x < 9223372036854775808 { x + 9223372036854775808 }
+    else { x - 9223372036854775808 }
+}
+
+// Bisect y * F(word) ≤ x without dividing the dyadics.
+#[total]
+fn floor(y: &D, x: &D, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (y.now.1 ≤ 8000) × (x.now.1 ≤ 40000) }
+    ensures { specs.Linear y.now.0 x.now.0 lo hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let mid = (lo + hi) / 2;
+    if at_most(&times(y, &decode(mid)), x) {
+        floor(y, x, mid, hi)
+    } else {
+        floor(y, x, lo, mid)
+    }
+}
+
+#[total]
+pub fn rise<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> (bool, u64, u64)
+    where l >= 1, logic l
+    ensures accepts { specs.Inputs d u b w f v a j → specs.Rise d u b w f j → result.0 ≡ true }
+    ensures fastest {
+        specs.Inputs d u b w f v a j → result.0 ≡ true → specs.Certified d u b w f v a j b result.1 0 0 0 result.2
+    }
+{
+    if !matches_rise(d, u, b, w, f, j) { return (false, 0, 0); }
+    let q = floor(&constant(1, 0), &sub(&decode(f), &decode(b)), 0, 4967470388989657088);
+    (true, opposite(b), q)
+}
+
+#[total]
+fn matches_cruise(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64) -> bool
+    ensures { result ≡ true → specs.Cruise d u b w f v }
+    ensures accepts { specs.Cruise d u b w f v → result ≡ true }
+{
+    (u == v) & (w == v) & (b == 0) & (f == 0) & at_most(&constant(0, 0), &decode(d))
+}

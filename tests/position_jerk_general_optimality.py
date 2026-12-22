@@ -61,6 +61,10 @@ def edges(binary):
                0.3213653643840813, 1.1890107625821256, 11.866290150963785, 160.68268219204066),
               (-0.0028628417546078914, -2.8629935258528825, 0, -2.8625382121179093,
                0.9106274699460213, 2.8629935258528825, 1.3466589754458342, 910.6274699460213)]
+    # A full-jerk ramp through zero has exactly one admissible displacement
+    # at its minimum duration. A one-bit miss must go through the search.
+    cases += [(s*d, s*0.25, -s*0.5, s*0.625, s, 1, 1, 1)
+              for s in (1, -1) for d in (0.375, math.nextafter(0.375, 1.))]
     # Independent switch rounding loses the short time when p and z nearly cancel.
     cases += [(-8.109624285376666e-05, -0.8101984623894128, -15.2793229650753, -0.8117263946859203,
                -15.2793229650753, 1.2888616402170534, 15.2793229650753, 527.2017430447977),
