@@ -78,13 +78,27 @@ ml.Trajectories.Velocity1D.fastest_IsLeast :
 
 ## Can `rattle/velocity` use it?
 
-Not as a drop-in proof, for two reasons; the AnTT version is not one of them.
+Using this proof would require a bridge between the two statements and
+would change the axioms the velocity verdict assumes.
 
-- **Version match: yes.** Rattle builds against the very same AnTT tree
-  (`build/rattle-src/rattle/MODULE.bazel`'s `antt_src` symlinks
-  `build/rattle-src/antt`, nightly-2026-08-15; the translator produced `antt 0.0.0`, build
-  `src-84206f36…`). The translated library `ml` is ordinary AnTT source and
-  could be mounted in a crate's project.
+- **AnTT versions match.** Rattle's `antt_src` in
+  `build/rattle-src/rattle/MODULE.bazel` points to the same
+  `build/rattle-src/antt` tree the translator built with nightly-2026-08-15
+  (`antt 0.0.0`, build `src-84206f36…`).
+- **Library.** Rattle's `bazel/check_antt.sh` allows only `Prim.Axiom.lem`
+  and `Prim.Axiom.ac` by default. It rejected the generated `ml` manifest
+  (`WORK_DIR/tree/antt-project.json`) before invoking AnTT because it also
+  lists `ml.Base.Choice.eps`. With that extra axiom allowed, the check passed
+  on the full library using its original `/src/antt` mounts. In Bazel this
+  requires `axioms = ["ml.Base.Choice.eps"]` on `antt_library`.
+- **Logic.** The `rattle_logic` that includes `ml` must list every axiom the
+  library declares or uses, including `Prim.Axiom.ac` for `eps_exists`.
+  This requires `axioms = ["Prim.Axiom.lem", "Prim.Axiom.ac", "ml.Base.Choice.eps"]`.
+- **Crate opt-in.** The `rattle_binary` in
+  [velocity/BUILD.bazel](../rattle/velocity/BUILD.bazel) allows no axioms.
+  Even with a bridge, it would have to select that `logic` and explicitly
+  allow the theorem's two axioms with
+  `axioms = ["Prim.Axiom.lem", "ml.Base.Choice.eps"]`.
 - **Different reals.** The crate's contracts state optimality over
   `reals.Dedekind.Real` (ℝ), with floats embedded by `rat`/`real`. The
   translated theorem speaks about translated Mathlib `Real`. These are
@@ -98,13 +112,11 @@ Not as a drop-in proof, for two reasons; the AnTT version is not one of them.
   importing it also imports 30k declarations of translated Mathlib into
   the crate's cache, to use one theorem.
 
-So with the translator the *proof* no longer needs trust (both kernels check
-what was translated from Lean's own proof term), but the translated statement
-and its definitions still have to be read against Lean's: the kernels do not
-compare the two, and upstream says that "nothing proves that these mean what
-Lean's mean". `antt/mathlib/DETAILS.md` ("What a pass rests on") lists the
-known differences. Nor does it give the *bridge*: a crate can cite the
-translated theorem only behind a hand-proved statement over `lib/reals`,
+Both kernels check the translated proof term under the stated axioms.
+They do not compare the translated statement and its definitions with
+Lean's. That comparison still needs human review. See
+`antt/mathlib/DETAILS.md` ("What a pass rests on") for known differences.
+The crate would still need a hand-proved statement over `lib/reals`,
 exactly the pattern `grh/src/Statement.antt` uses. The next trial worth
 running is the upstream `client` mode (translating over the prebuilt `mathlib`
 library, whose ℝ is AnTT's Dedekind reals copied into `Type 0`), which removes

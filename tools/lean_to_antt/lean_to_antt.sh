@@ -42,7 +42,8 @@ mkdir -p -- "$2"; WORK=$(CDPATH= cd -- "$2" && pwd)
 exec 9< "$WORK"
 flock -n 9 || die "cannot lock WORK_DIR (another run may be active): $WORK"
 if [ -e "$WORK/.mathlib-antt" ]; then
-  rm -rf "$WORK/statements" "$WORK/out" "$WORK/check.log" "$WORK/check.time" \
+  rm -f "$WORK/check.log"
+  rm -rf "$WORK/statements" "$WORK/out" "$WORK/check.time" \
     "$WORK/lean.dump" "$WORK/left-out.tsv"
 fi
 NAMES=$(parse_list "$THEOREMS_FILE")

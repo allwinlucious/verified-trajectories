@@ -151,6 +151,23 @@ class Run(unittest.TestCase):
         for old in ("check.log", "statements", "lean.dump"):
             self.assertFalse((self.t / "work" / old).exists(), old)
 
+    def test_interrupted_draft_cleanup_leaves_no_earlier_verdict(self):
+        self.assertEqual(self.run_script("A.one").returncode, 0)
+        self.write("work/out/draft", "A.one")
+        self.write("bin/rm", """#!/bin/sh
+for path in "$@"; do
+  if [ "$path" = "$T/work/out" ]; then
+    /bin/rm "$path/draft"
+    kill -KILL "$$"
+  fi
+done
+exec /bin/rm "$@"
+""")
+        (self.t / "bin/rm").chmod(0o755)
+        r = self.run_script("B.two")
+        self.assertEqual(r.returncode, 137, r.stdout + r.stderr)
+        self.assertFalse((self.t / "work/check.log").exists())
+
     def test_rerun_rejected_at_the_inputs_leaves_no_earlier_verdict(self):
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.run_script(JOBS="0").returncode, 2)
