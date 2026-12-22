@@ -1,4 +1,4 @@
-"""Tests for the P7 synchronized many-axis reference and checker (tests/sync.py)."""
+"""Tests for the many-axes synchronized reference and checker (tests/sync.py)."""
 import unittest
 from decimal import Decimal
 

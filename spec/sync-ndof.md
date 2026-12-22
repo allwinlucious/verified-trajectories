@@ -243,7 +243,7 @@ interval `(0, 4)`, and the worked example itself, its swapped and
 three-axis forms, and identical-state cases. It then runs the harness and
 `tests/sync.py check --strict`. The checker requires success, every axis's
 final position, velocity and acceleration within `10⁻⁸` of its target, and
-the duration within P6c's relative tolerance `1000 · 2⁻⁵²` of `T_sync`
+the duration within the relative tolerance of jerk-limited moving states `1000 · 2⁻⁵²` of `T_sync`
 (exact zero at zero time). On the 10,000 cases: 3 known differences, 0
 unexpected differences, worst relative error `8.50222 × 10⁻¹⁶` for
 `T_sync > 0`. 600 cases have `T_sync > maxᵢ T*ᵢ` (largest excess

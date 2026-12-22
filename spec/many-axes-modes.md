@@ -1,6 +1,6 @@
 # Spec: many axes, synchronization modes and per-axis settings
 
-ROADMAP step S4. This builds on [sync-ndof.md](sync-ndof.md), which defines time synchronization of jerk-limited
+ROADMAP: many-axes modes. This builds on [sync-ndof.md](sync-ndof.md), which defines time synchronization of jerk-limited
 position control and proves in Lean that the earliest common duration exists whenever any common duration does.
 This file adds the other modes, per-axis settings, what each axis does, and what still has to be proved.
 [library-and-online-loop.md](library-and-online-loop.md) gives the types, sampling, the loop and the errors, which
@@ -64,8 +64,8 @@ directional conditions, the following shows that it always holds.
 
 Each axis can: remove `a0` at full jerk, stop, **wait at rest for any time `W ≥ 0`**, start again, and add `af`.
 Concretely, in jerk-limited position control, join the initial ramp, a
-[P6c motion](position-jerk-state-1dof.md) to rest covering any distance, a wait, a P6c motion from rest covering
-the remaining distance, and the final ramp. P6c exists for every distance, so the durations of this family are
+[motion of jerk-limited moving states](position-jerk-state-1dof.md) to rest covering any distance, a wait, a motion of jerk-limited moving states from rest covering
+the remaining distance, and the final ramp. The jerk-limited moving states problem is solvable for every distance, so the durations of this family are
 `Bᵢ + W`. Hence `[Bᵢ, ∞) ⊆ Feasibleᵢ`, the intersection contains `[maxᵢ Bᵢ, ∞)`, and every blocked duration is
 below `Bᵢ`. Velocity control is the same with a hold at zero acceleration in place of the wait.
 

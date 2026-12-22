@@ -1,4 +1,4 @@
-"""Braking (ROADMAP 3.1, 3.2): checks the proved stop-time bound against Ruckig's time-optimal stop.
+"""Braking (ROADMAP: braking): checks the proved stop-time bound against Ruckig's time-optimal stop.
 
     python tests/brake.py cases > build/cases_brake.txt        # random states within the limits
     python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt

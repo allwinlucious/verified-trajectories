@@ -80,7 +80,7 @@ Its saturated optimum is rational, and its exact relative error is about
 also makes the theorem fail at `Bridge.accurate`. Restoring the specified
 allowance gives a passing build with no axioms or exempt modules.
 
-All 20,310 P6a profiles passed the strict rational checks, as did the 18
+All 20,310 profiles for velocity from any state passed the strict rational checks, as did the 18
 additional edge cases. For the comparison, `velocity_state_optimality.py`
 evaluates T* at 100 decimal digits after an exact branch decision. It divides
 the absolute error by the binary64 spacing at T*, including discontinuities

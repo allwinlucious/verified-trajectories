@@ -70,7 +70,7 @@ def check():
 
 
 def check_asymmetric():
-    """Legs L1 != L2: the straight is the outer tangent of the turning circles at A and C (ROADMAP 4.5)."""
+    """Legs L1 != L2: the straight is the outer tangent of the turning circles at A and C (ROADMAP: asymmetric corners)."""
     rng = np.random.default_rng(5)
     n = worst = 0
     for _ in range(2000):

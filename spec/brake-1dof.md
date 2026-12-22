@@ -33,7 +33,7 @@ Items 1 to 3 over the reals are proved in Lean: `Trajectories.Brake.exists_stop`
 [`Brake.lean`](../lean/Trajectories/Brake.lean). The proof constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then
 the jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
 
-## The time-optimal stop (ROADMAP 3.1)
+## The time-optimal stop (ROADMAP: braking)
 
 From `(v0, a0)`, every stop of duration `T` has its acceleration between two envelopes. The jerk limit and the two
 end values `a(0) = a0` and `a(T) = 0` force
@@ -88,7 +88,7 @@ formulas fit in binary64, with underflow possible near rest. Throughout the doma
 
 ## What `stop` guarantees
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
@@ -103,7 +103,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    downward is one way to preserve the bound on the real sum.
 4. **Reaches rest:** `|v_end| < 1e-8` and `|a_end| < 1e-8`.
 
-Phase 2 is proved in AnTT by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
+The optimality proof is in AnTT, by the `ensures optimal` clause of [`stop`](../rattle/brake/src/motion.rt).
 [`specs.Optimal`](../rattle/brake/specs/Lib.antt) uses the same real `T_opt` for both guarantees.
 
 5. **Real optimality.** [`Motion.IsLeast`](../rattle/brake/specs/Motion.antt) gives an acceleration

@@ -1,4 +1,4 @@
-"""Check P6b edges, or measure both binaries on the same pstate case file."""
+"""Check position from any state edges, or measure both binaries on the same pstate case file."""
 import math
 import subprocess
 import sys

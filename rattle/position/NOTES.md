@@ -4,7 +4,7 @@
 
 `with_duration` uses the smaller of the rounded velocity-limited ramp and an inward-rounded half of the requested time. It chooses the acceleration from the requested distance and the area for that ramp, clamped to `a_max`. The rounded, padded capacity comparison admits every feasible request and uses part of the specified feasibility margin.
 
-## Phase 1 contracts
+## Safety proof contracts
 
 The contracts interpret finite binary64 fields as exact rationals. For these polynomial and order conditions the rational statements agree with the corresponding real statements.
 
@@ -20,7 +20,7 @@ The contracts interpret finite binary64 fields as exact rationals. For these pol
 
 The proofs bound the errors in arithmetic and square root, then propagate them through the returned profiles and the capacity comparison. The text protocol runs outside the two verified functions.
 
-## Phase 2 contracts
+## Optimality proof contracts
 
 The `optimal` clause of `fastest` gives a real time satisfying `Motion.Exact`,
 `Motion.IsLeast` and the error bound `Accurate` for the returned field `t`.
@@ -59,7 +59,7 @@ built binary. `tests/check_profiles.py position CASES RESULTS --strict`
 compares the time exactly by evaluating the rational capacity at both
 rearranged error thresholds. The checker is strict by default.
 
-All 40,126 rows passed with the rebuilt binary and matched Phase 1 byte
+All 40,126 rows passed with the rebuilt binary and matched the safety-proof binary byte
 for byte. The 20,084 fastest cases had the same worst error of
 **1.139451847 ulps** at `p10773`. This diagnostic used a rational regime
 test, a 100-digit decimal optimum and the ulp of its nearest binary64 value.

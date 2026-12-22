@@ -1,4 +1,4 @@
-"""Regression tests for the Phase 2 velocity checks."""
+"""Regression tests for the optimality proof in the velocity checks."""
 import unittest
 
 from check import check

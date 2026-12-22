@@ -5,6 +5,7 @@
 Writes docs/media/status.png (the current status) and docs/media/status-history.gif (the matrix filling in, one
 frame per milestone, with the cells that changed outlined).
 """
+import textwrap
 import tomllib
 
 import matplotlib
@@ -49,28 +50,29 @@ def draw(ax, cfg, cells, changed, title, subtitle):
     ax.clear()
     ax.set_axis_off()
     cols, phases = cfg["columns"], [p for p in cfg["phase"] if any(f"{p['id']}.{c}" in cells for c in cfg["columns"])]
-    W, H = 17.0, 1.25 + 0.62 * 7 + 0.9
+    W, row_h = 21.0, 0.95
+    H = 1.25 + row_h * len(cfg["phase"]) + 0.9
     ax.set_xlim(0, W)
     ax.set_ylim(0, H)
     ax.text(0.1, H - 0.28, title, fontsize=15, color=TEXT, va="center")
     ax.text(0.1, H - 0.68, subtitle, fontsize=10.5, color=TEXT2, va="center")
-    x0, cw, top = 4.0, 2.6, H - 1.25
+    x0, cw, top = 4.4, (W - 4.5) / len(cols), H - 1.25
     for j, t in enumerate(cfg["column_titles"]):
         ax.text(x0 + j * cw + cw / 2, top, t, fontsize=11, color=TEXT2, ha="center", va="center")
     for i, p in enumerate(phases):
-        y = top - 0.62 * (i + 1)
-        ax.text(0.1, y, p["id"], fontsize=11, color=TEXT2, va="center")
-        ax.text(0.55, y, p["name"], fontsize=11, color=TEXT, va="center")
+        y = top - row_h * (i + 1)
+        ax.text(0.1, y, p["name"], fontsize=10.5, color=TEXT, va="center")
         for j, c in enumerate(cols):
             state, note = cells.get(f"{p['id']}.{c}", ("planned", ""))
             fill, ink, glyph, _ = STATES[state]
             key = f"{p['id']}.{c}"
-            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, y - 0.25), cw - 0.12, 0.5,
+            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, y - 0.38), cw - 0.12, 0.76,
                                         boxstyle="round,pad=0,rounding_size=0.08", facecolor=fill,
                                         edgecolor=TEXT if key in changed else (GRID if state == "na" else fill),
                                         linewidth=2.2 if key in changed else 1))
             ax.text(x0 + j * cw + 0.22, y, glyph, fontsize=13, color=ink, va="center", fontweight="bold")
-            ax.text(x0 + j * cw + 0.5, y, note, fontsize=9.5, color=TEXT, va="center")
+            ax.text(x0 + j * cw + 0.5, y, textwrap.fill(note, width=40),
+                    fontsize=8.5, color=TEXT, va="center", linespacing=1.15)
     lx = x0
     for state in ("done", "partial", "next", "planned"):
         fill, ink, glyph, label = STATES[state]
@@ -83,7 +85,8 @@ def draw(ax, cfg, cells, changed, title, subtitle):
 def main():
     cfg = load()
     snaps = snapshots(cfg)
-    fig = plt.figure(figsize=(17, 6.55), dpi=100)
+    W, H = 21.0, 1.25 + 0.95 * len(cfg["phase"]) + 0.9
+    fig = plt.figure(figsize=(W, H), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
     last, cells, changed = snaps[-1]
     draw(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → parity with Ruckig",

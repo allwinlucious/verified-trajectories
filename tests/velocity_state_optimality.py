@@ -1,4 +1,4 @@
-"""Check P6a edges, or measure both binaries on the same vstate case file."""
+"""Check velocity from any state edges, or measure both binaries on the same vstate case file."""
 import math
 import subprocess
 import sys

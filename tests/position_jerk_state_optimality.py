@@ -1,4 +1,4 @@
-"""Check P6c edges, or measure both binaries on the same pjstate case file.
+"""Check jerk-limited moving states edges, or measure both binaries on the same pjstate case file.
 
     python tests/position_jerk_state_optimality.py BINARY
     python tests/position_jerk_state_optimality.py CASES PROFILES RUCKIG

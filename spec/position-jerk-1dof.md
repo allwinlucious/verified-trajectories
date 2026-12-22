@@ -29,7 +29,7 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 3. **Covers `D`:** within `1e-8` in `f64`.
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
-## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP 2.2)
+## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP: 7-phase jerk-limited)
 
 Let `M = max v` on `[0, T]`.
 
@@ -81,7 +81,7 @@ most `v_max`. The bound `t_r(v_max) ≤ v_max/a_max + a_max/j_max` gives
 
 ## What `fastest` guarantees
 
-Phase 1, proved first. Comparisons of polynomials and tolerances below are over the reals
+The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals
 using the exact values denoted by the binary64 inputs and fields. Decimal tolerances are exact.
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
@@ -93,7 +93,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 4. **Reaches the target:** `|W(R + c) - D| < 1e-8`, with exact zero initial and final
    velocity and acceleration.
 
-Phase 2, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
+The optimality proof, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
 `motion-fastest-returns-then-d-eq0-clause-optimal`):
 
 5. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with

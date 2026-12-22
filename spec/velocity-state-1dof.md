@@ -168,7 +168,7 @@ returns a profile satisfying both phases for every valid input. The solver
 uses exact comparisons to select binary64 durations. There is no runtime
 acceptance test. Parsing and printing are outside the solver contract.
 
-Phase 1 requires finite fields, nonnegative durations, total time
+The safety proof requires finite fields, nonnegative durations, total time
 `T = d1 + d2 + d3 ≤ 1e13`, and zero time for identical states. At every instant
 `|jerk| ≤ j_max` and `|a| ≤ (1 + 1e-12) a_max`. The latter follows from
 checking each endpoint of each linear phase. The final acceleration error
@@ -179,7 +179,7 @@ acceleration and small jerk. The allowance exceeds `1e-8` when
 `a_max² / j_max > 10⁷ / 3`. At the range corner `a_max = 1e6`, `j_max = 1e-6`
 it is approximately 3,000 m/s, so the guarantee there permits a large miss.
 
-Phase 2 compares T with the same attained real minimum T* as
+The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near

@@ -83,7 +83,7 @@ a_max = j_max = 1` exceeds the first, and `D = 2⁻¹⁰⁷⁴, v0 = vf = 0.2501
 v_max = a_max = j_max = 1` the second. The edge script checks both. The crate
 has no axioms or exempt modules.
 
-All 20,046 P6c profiles passed the strict rational checks, as did 424 edge
+All 20,046 profiles for jerk-limited moving states passed the strict rational checks, as did 424 edge
 cases. The checker compares rational time probes with T* exactly by evaluating
 the displacement envelope at each probe. For the ulp report,
 `position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic

@@ -176,7 +176,7 @@ guarantees both phases when `Inputs` holds. The solver
 uses exact comparisons on the binary64 values (decoded as dyadic rationals)
 to select every duration. There is no runtime acceptance test.
 
-Phase 1 requires finite fields, nonnegative durations and total time
+The safety proof requires finite fields, nonnegative durations and total time
 `T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
 `|jerk| ≤ j_max` (the jerk is `0` or `±j_max`),
 `|a| ≤ (1 + 1e-12) a_max` and `|v| ≤ (1 + 1e-12) v_max`; the peaks bound
@@ -198,7 +198,7 @@ the diagnostic `p_end` is `1`. Exact replay of the returned phases gives
 `p(T) ≈ −180.00755269654547`. The allowance is about 40,000 because
 `T ≈ 4·10¹²`. Even a displacement in the opposite direction meets this bound.
 
-Phase 2 compares `T` with the same attained real minimum `T*` as
+The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. There is no
 tolerance on the choice at the direct-ramp jump: displacements on opposite

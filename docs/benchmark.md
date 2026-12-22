@@ -89,7 +89,7 @@ For every phase that has a verified Rattle binary (`velocity`, `position`, `scur
 
 ## Caveats
 
-- **Problem-class scope vs. general solver:** Each Rattle binary solves one fixed 1-DoF Phase 1 class in closed
+- **Problem-class scope vs. general solver:** Each Rattle binary solves one fixed 1-DoF problem class in closed
   form, while Ruckig's `calculate` handles arbitrary initial/final states, multiple DoF, and time
   synchronization, and builds a full `Trajectory<1>` object (its `--time-solver` mode omits `at_time` sampling
   and `InputParameter` construction from the timed loop).

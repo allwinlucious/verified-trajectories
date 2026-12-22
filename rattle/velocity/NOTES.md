@@ -43,14 +43,14 @@ fits inside the padding even after rounding (`requested-admitted`).
 
 ## Verification
 
-For Phase 2, `bazel build //velocity/...` checked the theorem and verdict
-in Docker. All 81,079 results matched the Phase 1 binary byte for byte
+For the optimality proof, `bazel build //velocity/...` checked the theorem and verdict
+in Docker. All 81,079 results matched the safety-proof binary byte for byte
 and passed `tests/check.py --strict` (worst 0.92 ulp). All 20,297 fastest
 times also met the tighter bound above using exact fractions. Run
 `python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`
 from the project root in the Rattle container for the seven edge cases.
 
-### Phase 1
+### Safety proof
 
 `bazel build //...` passed on Modal in job `rattle-prove-20261220-053050`,
 including the `velocity` theorem and verdict. The built sources match the
@@ -59,14 +59,14 @@ Four prove jobs were used in total, one earlier RWTH attempt and three Modal
 jobs. The successful log is in `build/out-4/out/prove.log`.
 
 A fresh Docker generation matched all 81,079 staged cases. A separate
-arithmetic check of the formulas on those cases passed the Phase 1 bounds
+arithmetic check of the formulas on those cases passed the safety-proof bounds
 with a maximum endpoint error of `3.4924596548080444e-10`.
 
 The strict check then passed. `jobs/prove_job.sh` now collects the binary from
 Bazel's `up-to-date` lines, because the macro's rule is not of kind
 `rattle_binary`. Job `rattle-prove-20261220-054316` on Modal proved and built the
 crate again, then ran all 81,079 cases. `tests/check.py --strict` passed every
-guarantee, including the then-unproved Phase 2 items. The worst case was 0.92 ulp from
+guarantee, including the then-unproved optimality-proof items. The worst case was 0.92 ulp from
 the exact optimal time. Six cases first failed guarantee 7: their `T*` is below
 the smallest `f64`, so the spec gained an underflow term. Binary sha256:
 `c0d8e7424e263c238a6b5f3ea1a315f9fd537f812801bf23700dfe980304dd16`.
