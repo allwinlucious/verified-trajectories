@@ -24,7 +24,7 @@ is not enough, and anything only argued stays listed as open.
 
 | # | Step | Done when | Status |
 |---|---|---|---|
-| S1 | **Lean → AnTT by translator.** Use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🔜 trial on one theorem |
+| S1 | **Lean → AnTT by translator.** Use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
 | S2 | **One axis, any state to any state:** binaries for P6c and the general case | optimal and within limits at every instant, proved | 🟡 in progress |
 | S3 | **One library with an online control loop:** sample position, velocity and acceleration at time `t`, replan every cycle, validate input, report errors | a C++ or Python program can drive a simulated joint with it | ⬜ |
 | S4 | **Many axes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 math partly proved, reference compared |
