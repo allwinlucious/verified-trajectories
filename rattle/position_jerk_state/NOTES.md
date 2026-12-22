@@ -4,18 +4,28 @@ The binary implements [the one-axis spec](../../spec/position-jerk-state-1dof.md
 It reads `id pjstate D v0 vf v_max a_max j_max` and prints
 `id ok r1 h1 c r2 h2 k p_end v_end a_end`. The jerks are
 `k, 0, -k, 0, -k, 0, k`. The last three fields let the checker reproduce the
-CLI's binary64 replay.
+CLI's binary64 replay. The position guarantee applies to exact integration
+of the returned phases. The diagnostic `p_end` uses binary64 trapezoidal sums.
+
+On long reversals, the scaled position allowance can permit travel in the
+opposite direction. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` the
+CLI prints `p_end = 1`, while exact integration gives about −180.00755269654547.
+The allowance is about 4,000,000 for this input.
 
 ## What the proof covers
 
 [`fastest`](src/check.rt) is total. It takes six binary64 words and returns
 five duration words and a bit selecting the sign of the jerk limit.
-For every `Inputs` tuple it proves both `Safe` and `Fastest`. Parsing,
-printing and the diagnostic replay are outside this contract.
+Following [velocity_state](../velocity_state/src/check.rt), `Inputs` is the
+antecedent of `ensures`. Totality holds for all words. Callers need an
+`Inputs` proof to use `Safe` and `Fastest`, with no proof obligation at the
+call site. Parsing, printing and the diagnostic replay are outside this contract.
 
 * `Safe` gives finite fields, nonnegative phases, the time cap, zero time for
   identical states, the acceleration limit, the velocity limit at the peak and
-  at the end, and both final state errors.
+  at the end, and both final state errors. Its [`safe_motion` corollary](proofs/Bridge.antt)
+  applies the seven-phase proof to the returned durations and computed endpoints.
+  This establishes the tolerated limits throughout and zero final acceleration.
 * `Fastest` compares the exact duration sum T with the attained real
   minimum T*. [Envelope.antt](proofs/Envelope.antt) integrates the bounds on
   an arbitrary competitor, [Optimum.antt](proofs/Optimum.antt) attains the
@@ -30,7 +40,8 @@ printing and the diagnostic replay are outside this contract.
 `velocity_state`. [motion.rt](src/motion.rt) compares the input displacement with
 the direct ramp's exactly, including its square roots, then bisects over the
 binary64 words for every duration: the rise and hold of each ramp, and the
-cruise. Each probe is decided exactly, so the solver has no tolerance test.
+cruise. The hold uses the rounded rise, so a zero hold in the real optimum
+can become positive. Each probe is decided exactly, so the solver has no tolerance test.
 The peak velocity is never rounded to a float first; the spec says why.
 
 The price is speed. The 20,046 case run took 209 s including container startup,
@@ -68,7 +79,9 @@ v_max = a_max = j_max = 1` the second. The edge script checks both. The crate
 has no axioms or exempt modules.
 
 All 20,046 P6c profiles passed the strict rational checks, as did 424 edge
-cases. `position_jerk_state_optimality.py` evaluates T* at 80 decimal digits
+cases. The checker compares rational time probes with T* exactly by evaluating
+the displacement envelope at each probe. For the ulp report,
+`position_jerk_state_optimality.py` evaluates T* at 80 decimal digits
 after an exact branch decision and divides the absolute error by the binary64
 spacing at T*. The largest error of this binary was 1.725251 ulp
 (`pj18363_random`). Ruckig's largest, outside the four known differences in the

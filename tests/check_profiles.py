@@ -304,15 +304,54 @@ def _t_star_dec(d, v0, vf, v, a, j):
         return +two_ramps(x, lo, hi)[0]
 
 
+def _compare_root_sum(x, y, z):
+    """Compare x with sqrt(y) + sqrt(z), checking signs before each squaring."""
+    if x < 0:
+        return -1
+    rest = x*x - y - z
+    return cmp(rest*rest, 4*y*z) if rest >= 0 else -1
+
+
 def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
-    """Compare t with T* (Decimal optimum at 80 digits, far below any float probe)."""
-    from decimal import Decimal, localcontext
-    star = _t_star_dec(d, v0, vf, v_max, a_max, j_max)
-    with localcontext() as ctx:
-        ctx.prec = 80
-        t = Q(t)
-        t = Decimal(t.numerator) / Decimal(t.denominator)
-        return int(t > star) - int(t < star)
+    """Compare a rational probe with T* via the spec's upper envelope U(t)."""
+    t, d, v0, vf, v, a, j = map(Q, (t, d, v0, vf, v_max, a_max, j_max))
+    if v0 == vf == 0:
+        return compare_position_jerk_time(t, abs(d), v, a, j)
+    lo, hi = sorted((v0, vf))
+    gap = hi - lo
+    side = _direct_side(d, lo, hi, a, j)
+    direct = compare_ramp_time(t, gap, a, j)
+    if not side:
+        return direct
+    if direct <= 0:
+        return -1
+    if side < 0:
+        d, lo, hi = -d, -hi, -lo
+
+    # D > D0, so U(t) crosses D exactly once, even if it falls initially.
+    def ramp_squared(w):
+        return 4*w/j if w*j <= a*a else (w/a + a/j)**2
+
+    x, y = v - lo, v - hi
+    rx, ry = ramp_squared(x), ramp_squared(y)
+    if _compare_root_sum(t, rx, ry) >= 0:
+        # At the cap, 2U = 2Vt - x r(x) - y r(y).
+        return _compare_root_sum(2*(v*t - d), x*x*rx, y*y*ry)
+
+    # Invert R(m) = t. With s = r(m - hi), 2U = (m + lo)t + gap s.
+    s = t/2 - 2*gap/(j*t)
+    if t - s <= 2*a/j:  # Both ramps triangular.
+        m = hi + j*s*s/4
+    elif (t - gap/a)/2 >= 2*a/j:  # Both saturated.
+        s = (t - gap/a)/2
+        m = hi + a*(s - a/j)
+    else:
+        # Only the longer ramp saturates. Substitute m = lo + a(t - s - a/j)
+        # and s = 2(sqrt(q/j) - a/j) to eliminate the single radical.
+        q = a*t - gap
+        left = (2*lo + a*(t - a/j))*t - 2*d + 2*q*a/j
+        return cmp(left*left, 4*q**3/j) if left >= 0 else -1
+    return cmp((m + lo)*t + gap*s, 2*d)
 
 
 def position_jerk_state_result(case, fields):
@@ -323,7 +362,7 @@ def position_jerk_state_result(case, fields):
     require(min(durations) >= 0, "negative phase duration")
     t = sum(durations, Q(0))
     require(t <= T_HI, "duration over limit")
-    require(abs(k) <= j_max, "jerk over limit")
+    require(abs(k) == (j_max if t else 0), "invalid jerk for profile duration")
     require(d != 0 or v0 != vf or t == 0, "invalid stationary profile")
     # Exact rational replay, with position integrated per phase.
     p, v, a = Q(0), v0, Q(0)

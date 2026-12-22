@@ -1,12 +1,11 @@
--- From the solver's words to the optimum: the words it picked give a profile
--- within one unit in the last place per duration, and physically sound.
+-- From the solver's words to a physically sound profile with a bounded total time error.
 from Rattle.position_jerk_state.specs use
     Bdisp, Beyond, BracketLin, CruiseLast, D0real, F, Profile, Finite, Inputs, Last, RT, RampPicked, Safe, Fastest, Solved, SolvedAny, Within, face, holdAt, riseAt, top, value
 from Rattle.position_jerk_state.specs.Motion use Accurate, IsLeast, Moves, Optimal
 from Rattle.position_jerk_state.specs.Checks use Physical
 from Rattle.position_jerk_state.crate.proofs.Optimum use attain, least
 from Rattle.position_jerk_state.crate.proofs.Peak use B, B_eq, B_is, Choice, K_a, K_j, K_of, R, peak_root, rise, rt_is
-from Rattle.position_jerk_state.crate.proofs.Motion use phase
+from Rattle.position_jerk_state.crate.proofs.Motion use phase, profile
 from Rattle.position_jerk_state.crate.proofs.Rad use
     q_div_mul, q_le_cases, q_pos_ne, q_sub_nonneg, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, rat_neg_q, rt_sat, rt_tri
 from Rattle.position_jerk_state.crate.proofs.Scurve use
@@ -1141,6 +1140,32 @@ room v w x y lx ly ex ey = elim (qdec v w) [
     let apart : ¬ (y ≤ x) = λ le. gt (rat_reflects v w (lin (le & of_≡ ex & of_≡ ey) (reify atom) unfold follows in tt)) in
     inr (lin (gap x y lx ly apart & of_≡ ex & of_≡ ey) (reify atom) unfold follows in tt)
 ]
+
+face_bounds : (b : Bool) (x : ℝ) → 𝟘 ≤ x → (neg x ≤ face b x) × (face b x ≤ x)
+face_bounds false x h = (lin h (reify atom) unfold follows in tt, ≤_of_≡ ℝ_algebra _ _ refl)
+face_bounds true x h = (≤_of_≡ ℝ_algebra _ _ refl, lin h (reify atom) unfold follows in tt)
+
+-- Apply the seven-phase construction at the returned words and their actual endpoints.
+pub safe_motion : (d v0 vf v a j : ℕ) (p : Profile) → Inputs d v0 vf v a j → Safe d v0 vf v a j p →
+    let k = face p.5 (F j) in
+    let m = F v0 + k * F p.0 * (F p.0 + F p.1) in
+    let end = m - k * F p.3 * (F p.3 + F p.4) in
+    let disp = (F v0 + m) * (F p.0 + F p.0 + F p.1) * ½ + m * F p.2
+        + (m + end) * (F p.3 + F p.3 + F p.4) * ½ in
+    let scale = rat {R = ℝ} (1000000000001 // 1000000000000) in
+    Moves disp (F v0) end (F v * scale) (F a * scale) (F j)
+        (F p.0 + F p.0 + F p.1 + F p.2 + F p.3 + F p.3 + F p.4)
+safe_motion d v0 vf v a j p inputs (_, _, _, _, _, _, h) =
+    let j0 : 𝟘 ≤ F j = ≤_of_< _ _ (rat-pos ℝ (value j) (limit _ inputs.2.0 inputs.2.1).0) in
+    let bounds = face_bounds p.5 (F j) j0 in
+    let lo : neg (F v) ≤ F v0 =
+      lin (rat_mono _ _ inputs.5 & of_≡ (rat_neg_q (value v))) (reify atom) unfold follows in tt in
+    let hi : F v0 ≤ F v = rat_mono _ _ inputs.6 in
+    let scale = rat {R = ℝ} (1000000000001 // 1000000000000) in
+    profile _ (F v0) _ (F v * scale) (F a * scale) (F j) (F p.0) (F p.1) (F p.2) (F p.3) (F p.4)
+      (face p.5 (F j)) _ j0 h.0 h.1 h.2 h.3 h.4 bounds.0 bounds.1 (h.7, h.8) (h.9, h.10) refl refl refl
+      (lin (lo & hi) (reify atom) unfold follows in tt, lin (lo & hi) (reify atom) unfold follows in tt)
+      (h.11, h.12) (h.13, h.14)
 
 pub answer : (d v0 vf v a j : ℕ) (p : Profile)
     → Inputs d v0 vf v a j

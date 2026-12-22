@@ -12,7 +12,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from pathlib import Path
 
-from check_profiles import _t_star_dec, check, read_cases, rows
+from check_profiles import _t_star_dec, check, compare_position_jerk_state_time, read_cases, rows
 from pjstate import KNOWN
 
 TINY = math.ulp(0.)
@@ -89,10 +89,8 @@ def edges(binary):
     count, times = run(binary, cases)
     print(f"{count} position_jerk_state edge cases passed")
     for (name, case, eps, eta), t in zip(TIGHT, times[len(EDGES):]):
-        with localcontext() as ctx:
-            ctx.prec = 80
-            best = Fraction(_t_star_dec(*case))
-        if not abs(t - best) > eps*best + eta:
+        # Both witnesses are too short under the tighter bound.
+        if compare_position_jerk_state_time((t + eta)/(1 - eps), *case) >= 0:
             raise ValueError(f"not tight: {name}")
         print(f"tight: {name} fails on {case}")
 
@@ -119,6 +117,8 @@ def compare(source, profiles, oracle):
             worst = max(errors, key=errors.get)
             print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
             rest = [i for i, case in cases.items() if tuple(map(float, case)) not in KNOWN]
+            if not rest:
+                continue
             worst = max(rest, key=errors.get)
             print(f"{name} worst outside the {len(errors) - len(rest)} known differences:"
                   f" {errors[worst]:.8g} ulp at {worst}")

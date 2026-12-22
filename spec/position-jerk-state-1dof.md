@@ -132,7 +132,7 @@ duration characterization above uses the additional interpolation argument.
 
 ## Binary64 inputs and profile
 
-All seven inputs are finite binary64 numbers. The inclusive bounds refer to
+All six inputs are finite binary64 numbers. The inclusive bounds refer to
 the binary64 encodings of the literals. The displacement `D = pf − p0` lies in
 `[-2000, 2000]` (subnormals included), all three limits `v_max, a_max, j_max`
 lie in `[1e-6, 1e6]`, and `|v0|, |vf| ≤ v_max`. Subnormal differences of
@@ -162,9 +162,11 @@ The program reads whitespace-separated rows, skipping blank and comment
 The last three fields are diagnostics. Replay all seven phases in binary64
 with separate operations per phase: `next_a = a + u*d`,
 `next_v = v + (a + next_a)*(d*0.5)` and
-`next_p = p + (v + next_v)*(d*0.5)`, in that order. The guarantees below use
-exact real propagation of the returned fields. Parsing and printing are
-outside the solver contract.
+`next_p = p + (v + next_v)*(d*0.5)`, in that order. The position diagnostic
+`p_end` uses trapezoidal integration even on phases with quadratic velocity.
+The guarantees below refer to `p(T), v(T), a(T)` obtained by exact real
+propagation of the returned phases. Parsing, printing and the diagnostics
+are outside the solver contract.
 
 ## Binary64 guarantees
 
@@ -179,12 +181,16 @@ Phase 1 requires finite fields, nonnegative durations and total time
 `|a| ≤ (1 + 1e-12) a_max` and `|v| ≤ (1 + 1e-12) v_max`; the peaks bound
 every phase because acceleration is linear and velocity monotone inside
 each ramp. The final acceleration is exactly `0`. The final velocity error
-satisfies `j_max · |v_end − vf| < max(1e-8 · j_max, 3e-15 · a_max²)`, the
+satisfies `j_max · |v(T) − vf| < max(1e-8 · j_max, 3e-15 · a_max²)`, the
 second term accounting for cancellation between velocity excursions of
 order `a_max²/j_max` on reversals. The final position error satisfies
-`|p_end − D| < max(1e-8, 1e-12 · (|D| + v_max · T + a_max²))`. At the range
-corners these scaled allowances are large, so the guarantee there permits
-a large miss, as in the velocity-state spec.
+`|p(T) − D| < max(1e-8, 1e-12 · (|D| + v_max · T + a_max²))`.
+
+**Position limitation.** On long reversals the scaled allowance can exceed
+the requested displacement. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`,
+the diagnostic `p_end` is `1`. Exact replay of the returned phases gives
+`p(T) ≈ −180.00755269654547`. The allowance is about 4,000,000 because
+`T ≈ 4·10¹²`. Even a displacement in the opposite direction meets this bound.
 
 Phase 2 compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
@@ -201,9 +207,9 @@ Neither constant can be lowered this way:
 
 ## Algorithm
 
-Every duration is the largest binary64 word that does not exceed its exact
-value, found by bisecting over the words themselves and deciding each probe
-exactly. The peak velocity is never rounded: rounding it first and then
+The solver bisects over binary64 words and decides each probe exactly.
+It rounds the rises and cruise down, then computes each hold using the
+already rounded rise. The peak velocity is never rounded. Rounding it first and then
 rounding the durations computed from it compounds two errors in each ramp,
 and near a ramp-regime boundary the second is a square root of the first.
 
@@ -220,7 +226,11 @@ end velocity `vᵢ`:
   is at most `m*`, and `0` otherwise.
 
 `c` is the last word with `B(V) ≤ D − V c` in the cruise case and `0`
-otherwise.
+otherwise. At the saturation boundary the rounded rise can leave room
+for a positive hold even when the real optimum has none. For
+`pjstate 1 0 0 1 3 9` both exact rises are `1/3` and both exact holds
+are zero. With `r = 0.33333333333333331`, each hold is
+`3.7007434154171883e-17`. The time bound applies to the sum of the phases.
 
 Why the bound holds. Write `w = m* − vᵢ`, and `σ, κ` for the exact jerk and
 hold durations of that ramp, so `w = j σ (σ + κ)`. When the ramp saturates,
