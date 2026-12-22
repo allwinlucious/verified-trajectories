@@ -89,7 +89,7 @@ def main():
     fig = plt.figure(figsize=(W, H), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
     last, cells, changed = snaps[-1]
-    draw(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → parity with Ruckig",
+    draw(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
          f"latest: {last['commit']} · {last['label']}")
     fig.savefig("docs/media/status.png")
 

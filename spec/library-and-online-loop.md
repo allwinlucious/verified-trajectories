@@ -19,8 +19,8 @@ what is not decided. Statements about the existing solvers refer to their own sp
 | `v_max, a_max` | positive limits on `|v|` and `|a|` |
 | `j_max` | positive limit on `|jerk|`, or `+∞` for none |
 
-As in Ruckig's public documentation, velocity control ignores `p0` as a constraint (it is only where the sampled
-position starts), and ignores `pf` and `v_max`.
+Velocity control ignores `p0` as a constraint (it is only where the sampled position starts), and ignores `pf` and
+`v_max`.
 
 With `j_max = +∞` the acceleration may jump. It is then not part of the state: `a0` is ignored, so the sampled
 acceleration can be passed back as it is, and `af` must be `0`.
@@ -142,7 +142,7 @@ controller's stored trajectory and cycle count are unchanged.
 | `t < 0` | `ErrorInvalidInput` |
 | `T*` exists but exceeds `1e13` | `ErrorTrajectoryDuration` |
 
-The codes are those of Ruckig's public API: `Working 0`, `Finished 1`, `ErrorInvalidInput −100`,
+The result codes are `Working 0`, `Finished 1`, `ErrorInvalidInput −100`,
 `ErrorTrajectoryDuration −101`. For one axis there is no other failure: `ErrorExecutionTimeCalculation` and
 `ErrorSynchronizationCalculation` must never be returned, and that is part of the totality proof. With many axes one
 case returns `ErrorSynchronizationCalculation`: an axis that would leave its velocity limit between the end of its own
@@ -170,9 +170,10 @@ never changes the controller, and reads the numbers as given (no stored state, n
 | target switch on | `|af| ≤ a_max`; in position control `|vf| ≤ v_max` and `|vf − af|af|/(2 j_max)| ≤ v_max` |
 
 With both switches on, success means a calculation from the numbers as given does not return
-`ErrorInvalidInput` and every limit holds on all of `[0, T]` (to be proved). With a switch off, a calculation may still reject what `validate_input` accepted. Ruckig's
-README gives the current-state condition as `|a| ≤ √(2 j_max (v_max − |v|))`, which is two-sided and rejects more than
-the rule above; this is a known difference.
+`ErrorInvalidInput` and every limit holds on all of `[0, T]` (to be proved). With a switch off, a calculation may
+still reject what `validate_input` accepted. A stricter, two-sided current-state condition
+`|a| ≤ √(2 j_max (v_max − |v|))` rejects more states than the rule above; the comparison with Ruckig lists it as a
+known difference.
 
 ## What a calculation reports
 
@@ -271,7 +272,7 @@ Each row is checked in exact arithmetic on the returned phases.
 - **Size of the stored state.** Each replan from the stored state adds digits to the exact numbers, without bound over a
   long run. How to keep it in bounded memory, and give it to a solver, is not known.
 - **After `T`.** Constant acceleration is simple and exact, but leaves the limits if `af ≠ 0`. Returning a braking
-  motion instead is possible with [brake-1dof.md](brake-1dof.md). Ruckig's behavior here has not been compared.
+  motion instead is possible with [brake-1dof.md](brake-1dof.md). This behavior has not been compared with Ruckig.
 - **The bounds `β`, `E_p`, `E_v` with large positions** are not yet derived. A position near `1e9` has an ulp of about
   `1.2e-7`, so the sample bound `β_p` cannot be `1e-8` there.
 - **Packaging.** Whether Rattle can produce a library callable from C (and so from Python), or only a program, is not

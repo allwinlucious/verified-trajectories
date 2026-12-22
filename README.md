@@ -29,9 +29,8 @@ and a wrong answer means a jerk, a limit violation or a crash. This project asks
    independent check that the spec says the right thing: [`tests/`](tests/).
 
 The goal is to show that, from a good spec, AI agents can prove the math, translate it into Rattle and build a
-binary that provably meets the spec, and that the result is on par with or better than the industry standard. Each
-phase is compared with Ruckig: the same optimal durations to within a few ulp, every guarantee met, and something
-Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADMAP.md) lists the phases.
+binary that provably meets the spec. Each phase is checked against the spec on tens of thousands of cases, with
+Ruckig as an independent check that the spec says the right thing. The [roadmap](ROADMAP.md) lists the phases.
 
 ## Contents
 
@@ -47,19 +46,19 @@ Ruckig can't offer (a proof, or a problem it doesn't solve). The [roadmap](ROADM
 
 ## The plan
 
-The goal is everything Ruckig does, and more, with every guarantee machine-checked. In order:
+The goal is a complete library of proved trajectory generators, with every guarantee machine-checked. In order:
 
 1. Replace the hand-written Lean → AnTT versions with [Rattle's translator](https://github.com/anthropics/rattle), so a
    machine, not a reader, links the two provers.
 2. Finish the one-axis binaries (any state to any state).
 3. One library with an online control loop.
-4. Many synchronized axes, then the rest of Ruckig Community.
+4. Many synchronized axes, then limits in each direction, states outside the limits, and duration settings.
 5. Robot demos: an industrial arm, a collaborative arm and a humanoid (MuJoCo for quick tests, Isaac Sim for the
    demos here).
-6. Ruckig Pro's features, then blends.
+6. Intermediate waypoints, position limits, tracking a moving target, then blends.
 
 A feature counts as done only when it is proved; passing tests is not enough. The
-[roadmap](ROADMAP.md#the-plan-from-here-2026-12-22) has the steps and the feature-by-feature parity table.
+[roadmap](ROADMAP.md#the-plan-from-here-2026-12-22) has the steps.
 
 ## Progress
 
@@ -77,8 +76,8 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 
 | Date | Step |
 |---|---|
-| 2026-12-22 | **Roadmap: never worse than Ruckig.** Added the requirement (not worse than Ruckig in any way), a table of current gaps (speed, precision, input ranges, features, the general jerk-limited position binary and platforms) with how each is closed, and the decision that the accepted input range is Ruckig's documented one (all kinematic limits below `1e9`, duration at most `7e3`, reject otherwise), not yet implemented. |
-| 2026-12-22 | **Specs written for the control-loop library, many-axes modes and Ruckig Community parity.** [`spec/library-and-online-loop.md`](spec/library-and-online-loop.md) (one library with an online control loop), [`spec/many-axes-modes.md`](spec/many-axes-modes.md) (many-axis synchronization modes and per-axis settings), and [`spec/limits-and-durations.md`](spec/limits-and-durations.md) (limits per direction, states outside the limits, minimum and discrete durations). Specs written only: nothing built or proved from them yet. |
+| 2026-12-22 | **Docs: quality bar, self-contained specs.** Added the roadmap's Quality bar (one library with one interface and shared math and proofs; readable code; a short README; C++ and Python bindings; x86-64 verified binaries) and its accepted input range (all kinematic limits below `1e9`, duration at most `7e3`, reject otherwise, not yet implemented). Removed statements of an aim to match another planner, restated the specs in their own words, and kept the measured comparisons. |
+| 2026-12-22 | **Specs written for the control-loop library, many-axes modes, and limits and durations.** [`spec/library-and-online-loop.md`](spec/library-and-online-loop.md) (one library with an online control loop), [`spec/many-axes-modes.md`](spec/many-axes-modes.md) (many-axis synchronization modes and per-axis settings), and [`spec/limits-and-durations.md`](spec/limits-and-durations.md) (limits per direction, states outside the limits, minimum and discrete durations). Specs written only: nothing built or proved from them yet. |
 | 2026-12-22 | **Eighth verified binary: jerk-limited moving states.** `rattle/position_jerk_state/` is total, carries `PositionJerkState1D.fastest_isLeast` into AnTT, and is within `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum in floats. Tightening either constant (`2⁻⁵²` to `2⁻⁵³`, or 4 to 3) makes the proof fail. It solves position control from `(p0, v0, 0)` to `(pf, vf, 0)` under velocity, acceleration and jerk limits, including moves that leave the wrong way first or overshoot and return. On 20,046 cases (and 424 edge cases) it passes the strict checker, worst 1.73 ulp; Ruckig's largest outside the four known differences is 50.72 ulp. Open limitation: on long reversals the position allowance can permit travel in the opposite direction — for `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` exact replay gives about −180.01 against an allowance of about 40,000. It is also slow: about 10 ms a case (the 20,046-case run took 209 s including container startup). |
 | 2026-12-22 | **Translator trial.** Rattle's translator translated one theorem, `Velocity1D.fastest_isLeast`, and both AnTT kernels checked it ([trial](docs/lean-translator.md)). The `rattle/velocity` crate cannot use it yet without a bridge proof. |
 | 2026-12-21 | [From Lean to AnTT](#from-lean-to-antt) pairs the Lean statements with the contracts of all five binaries (eight with velocity from any state, position from any state and jerk-limited moving states). CI checks the excerpts against their sources. |
@@ -126,7 +125,7 @@ The matrix is generated from [`docs/status.toml`](docs/status.toml) by
 | Blend zone, acceleration limit, θ ≤ 118.7° | arc – straight – arc from the circle | ✅ `BlendZone` | has no blends | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed | has no blends | ⬜ |
 | Blend zone, tight | carry speed in, brake while turning | 🟡 bracket proved | has no blends | ⬜ |
-| Arbitrary start and target states | Ruckig's central problem | 🟡 velocity from any state (`VelocityState1D`); position without jerk limit, with blocked intervals (`PositionState1D`); jerk-limited position between moving states (`PositionJerkState1D`); nonzero end accelerations next | ✅ all three: no unexpected differences | ⬜ |
+| Arbitrary start and target states | any state to any state under velocity, acceleration and jerk limits | 🟡 velocity from any state (`VelocityState1D`); position without jerk limit, with blocked intervals (`PositionState1D`); jerk-limited position between moving states (`PositionJerkState1D`); nonzero end accelerations next | ✅ all three: no unexpected differences | ⬜ |
 | Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved, gap `≤ τ(1 − cos(θ/2))` | has no blends | ⬜ |
 
 ## How it fits together
