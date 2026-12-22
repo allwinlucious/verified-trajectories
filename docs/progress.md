@@ -1,13 +1,21 @@
 # Progress log
 
-The [status picture](media/status.png) is generated from [`status.toml`](status.toml) by
+The status picture is generated from [`status.toml`](status.toml) by
 [`tools/status_matrix.py`](../tools/status_matrix.py), in the same commit as the work it records.
 Entries describe the state on their date, so older numbers may have been superseded.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/status-dark.png">
+  <img src="media/status-light.png" width="900" alt="The progress matrix: spec, Lean proof, Rattle binary, Ruckig compatibility and binary accuracy for each problem">
+</picture>
 
 <details>
 <summary>How the matrix filled in, commit by commit (animation)</summary>
 
-<img src="media/status-history.gif" width="900" alt="Animation of the progress matrix filling in, one frame per milestone, with the cells each commit changed outlined">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/status-history-dark.gif">
+  <img src="media/status-history-light.gif" width="900" alt="Animation of the progress matrix filling in, one frame per milestone, with the cells each commit changed outlined">
+</picture>
 
 </details>
 

@@ -30,11 +30,17 @@ fastest, against every acceleration function, measurable or not; and a profile o
 `t_f ≥ T*` (`fastest_isLeast`, `withDuration_within_iff`). That is what lets several axes finish together.
 
 <div align="center">
-<img src="media/optimal.gif" width="700" alt="Animated plot: the set of reachable velocities grows over time; the full-acceleration profile reaches the target velocity first, at T* = 2.5 s, and six other profiles within the limits arrive later">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/optimal-dark.gif">
+  <img src="media/optimal-light.gif" width="700" alt="Animated plot: the set of reachable velocities grows over time; the full-acceleration profile reaches the target velocity first, at T* = 2.5 s, and six other profiles within the limits arrive later">
+</picture>
 </div>
 
 <div align="center">
-<img src="media/sync.gif" width="700" alt="Animated plot: three joints each change velocity; dashed lines show each joint's fastest profile, solid lines show all three synchronized to finish together at 1.8 s">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/sync-dark.gif">
+  <img src="media/sync-light.gif" width="700" alt="Animated plot: three joints each change velocity; dashed lines show each joint's fastest profile, solid lines show all three synchronized to finish together at 1.8 s">
+</picture>
 </div>
 
 ```lean
@@ -48,7 +54,10 @@ fastest, and the feasible durations are exactly `[T*, ∞)`. The proof bounds th
 `min(v_max, a_max·t, a_max·(T − t))` and integrates.
 
 <div align="center">
-<img src="media/trapezoid.gif" width="700" alt="Animated plot: as the distance grows from 0.05 m to 4 m, the fastest velocity profile grows as a triangle until it touches the velocity limit at 1 m, then widens into a trapezoid; the shaded area under it is the distance">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/trapezoid-dark.gif">
+  <img src="media/trapezoid-light.gif" width="700" alt="Animated plot: as the distance grows from 0.05 m to 4 m, the fastest velocity profile grows as a triangle until it touches the velocity limit at 1 m, then widens into a trapezoid; the shaded area under it is the distance">
+</picture>
 </div>
 
 **Jerk limits** ([spec](../spec/jerk-velocity-1dof.md), [`Jerk1D.lean`](../lean/Trajectories/Jerk1D.lean),
@@ -94,7 +103,10 @@ to both lines is **not** fastest. Arc – straight – arc at full speed is: tur
 cross straight, then turn the other half (`radius_isLeast`, `turnRate_isLeast`, and `…2` for legs of different
 lengths).
 
-<img src="media/blend.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-dark.gif">
+  <img src="media/blend-light.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
+</picture>
 
 The lower bound for every blend is a calibration, `v_max ≥ u cos(φ − ψ) + ρ k(φ − ψ) φ'`, integrated over the
 motion. It needs no analysis beyond the fundamental theorem of calculus, and it also covers blends that loop.
@@ -114,7 +126,10 @@ motion. It needs no analysis beyond the fundamental theorem of calculus, and it 
   speed ([`tools/blend_fast.py`](../tools/blend_fast.py)). It never stops. This is computed two independent ways, but not
   proved:
 
-<img src="media/blend-above-120.png" width="900" alt="Left: speed through the turn against the direction of motion for corners of 150, 165 and 178 degrees; each dips below full speed near the ends, to about 0.976, 0.926 and 0.857 V. Right: time saved over the full-speed blend, zero at 120 degrees and rising to 0.03 V/A at 178 degrees">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-above-120-dark.png">
+  <img src="media/blend-above-120-light.png" width="900" alt="Left: speed through the turn against the direction of motion for corners of 150, 165 and 178 degrees; each dips below full speed near the ends, to about 0.976, 0.926 and 0.857 V. Right: time saved over the full-speed blend, zero at 120 degrees and rising to 0.03 V/A at 178 degrees">
+</picture>
 
 - **Tight zones** force a slowdown. The obvious plan (brake, one arc at the speed that fits, speed up) is a proved
   upper bound (`slowArc_mem`), and the zone's size gives a lower bound (`zone_lower_bound_tight`). The optimum
@@ -137,7 +152,10 @@ limit `J → ∞`. For the real problem:
 - **Numerically** ([`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py)), the optimum is that construction, with the
   turn rate ramped as fast as the jerk limit allows. Whether it is exactly optimal is open:
 
-<img src="media/blend-jerk.png" width="900" alt="Two panels, for 60 and 90 degree corners: time above the no-jerk optimum against the jerk limit, on a log scale. The full-speed construction's curve falls from 0.09 and 0.21 toward zero as J grows; the points of the direct numerical optimum lie on it">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-jerk-dark.png">
+  <img src="media/blend-jerk-light.png" width="900" alt="Two panels, for 60 and 90 degree corners: time above the no-jerk optimum against the jerk limit, on a log scale. The full-speed construction's curve falls from 0.09 and 0.21 toward zero as J grows; the points of the direct numerical optimum lie on it">
+</picture>
 
 An independent attempt by another agent (Cursor's GPT-6.3 Astra, [`docs/blend-astra.md`](blend-astra.md),
 `BlendAstra*.lean`) adds three results: exact jerk-limited optima for a family with matched legs, a proof that a

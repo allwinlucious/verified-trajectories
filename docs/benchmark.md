@@ -39,7 +39,10 @@ speed on these five classes, not a claim that Rattle is a faster general-purpose
 Ruckig harness here is built as a release build (`-O3 -DNDEBUG`, whereas `oracle/ruckig/Dockerfile` stays at
 `-O2` for the spec tests); the Rattle Bazel targets do not set `o3 = True`.
 
-![Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked](media/benchmark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/benchmark-dark.png">
+  <img src="media/benchmark-light.png" alt="Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked">
+</picture>
 
 ## Secondary: end-to-end CLI throughput and startup (text-I/O dominated)
 
@@ -123,12 +126,13 @@ python tools/benchmark.py --native \
   --bin-dir "$PWD/bins" \
   -n 20000 --seed 1 --runs 5 --reps 50 \
   --json docs/benchmark-native.json \
-  --plot docs/media/benchmark.png
+  --plot docs/media/benchmark-light.png
 ```
 
 Native `x86-64` Linux run with Docker (builds a release `-O3 -DNDEBUG` `ruckig-harness`, builds `py`, builds
 fresh Rattle binaries into `build/bench-bins` when Rattle is present without touching `BIN_DIR`, writes
-`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark.png`):
+`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark-light.png` and
+`docs/media/benchmark-dark.png`):
 
 ```bash
 jobs/bench_job.sh
