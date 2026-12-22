@@ -269,13 +269,24 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < dofs; ++i) {
                     std::printf(" %.17g %.17g %.17g", p[i], v[i], a[i]);
                 }
+                std::vector<double> pz(dofs), vz(dofs), az(dofs);
+                trajectory.at_time(0.0, pz, vz, az);
                 if (duration > 0.0) {
                     std::vector<double> pm(dofs), vm(dofs), am(dofs);
                     const double tm = duration / 2.0;
                     trajectory.at_time(tm, pm, vm, am);
-                    std::printf(" extra 1 %.17g", tm);
+                    std::printf(" extra 2 0");
+                    for (size_t i = 0; i < dofs; ++i) {
+                        std::printf(" %.17g %.17g %.17g", pz[i], vz[i], az[i]);
+                    }
+                    std::printf(" %.17g", tm);
                     for (size_t i = 0; i < dofs; ++i) {
                         std::printf(" %.17g %.17g %.17g", pm[i], vm[i], am[i]);
+                    }
+                } else {
+                    std::printf(" extra 1 0");
+                    for (size_t i = 0; i < dofs; ++i) {
+                        std::printf(" %.17g %.17g %.17g", pz[i], vz[i], az[i]);
                     }
                 }
             }
