@@ -1,8 +1,9 @@
 """Plan, check and draw one demo. Called by run.sh inside the demo image:
 
-    python examples/demo.py NAME              check every sample, then write examples/media/NAME.gif
+    python examples/demo.py NAME              check every sample, then write media/NAME-light.gif and NAME-dark.gif
     python examples/demo.py NAME --check      only the checks
-    python examples/demo.py NAME --still 1.5  one frame as a PNG in build/examples/
+    python examples/demo.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
+    python examples/demo.py NAME --theme dark only render the dark version (light, dark or both)
     python examples/demo.py rail --requests   the lines for the verified binaries, into build/examples/solver/
     python examples/demo.py rail --record     their answers, into examples/rail/answers.json
 """
@@ -24,8 +25,8 @@ NAMES = ["rail", "two_joint_arm", "gantry", "franka", "humanoid"]
 SOLVER = HERE.parent / "build" / "examples" / "solver"
 
 
-def prepare(name):
-    demo = importlib.import_module(f"{name}.demo").build()
+def prepare(name, theme="light"):
+    demo = importlib.import_module(f"{name}.demo").build(theme)
     return demo, Timeline(demo.planner, demo.start, demo.moves, demo.limits)
 
 
@@ -73,6 +74,7 @@ def main():
     parser.add_argument("--requests", action="store_true")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--still", type=float, nargs="+")
+    parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
     options = parser.parse_args()
     if options.requests:
         return write_requests(options.name)
@@ -86,12 +88,16 @@ def main():
     if options.check:
         return
     import render
+    themes = ("light", "dark") if options.theme == "both" else (options.theme,)
     if options.still:
-        return render.stills(options.name, options.still, HERE.parent / "build" / "examples" / options.name)
+        for theme in themes:
+            render.stills(options.name, options.still, HERE.parent / "build" / "examples" / options.name, theme)
+        return
     workers = min(6, os.cpu_count() or 1)
-    out = HERE / "media" / f"{options.name}.gif"
-    size = render.gif(options.name, timeline.duration, out, workers)
-    print(f"{out.relative_to(HERE.parent)}: {size / 1e6:.1f} MB")
+    for theme in themes:
+        out = HERE / "media" / f"{options.name}-{theme}.gif"
+        size = render.gif(options.name, timeline.duration, out, workers, theme)
+        print(f"{out.relative_to(HERE.parent)}: {size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

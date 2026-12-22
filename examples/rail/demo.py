@@ -21,11 +21,11 @@ MOVES = [
 ]
 
 
-def build():
+def build(theme="light"):
     return Demo(
         name="rail", title="One joint on a linear rail",
         subtitle="The curves are the binaries' constant-jerk phases, in closed form",
-        planner=VerifiedPlanner(HERE / "answers.json"), model=load(HERE / "rail.xml"),
+        planner=VerifiedPlanner(HERE / "answers.json"), model=load(HERE / "rail.xml", theme),
         joints=["rail"], labels=["rail"], limits=LIMITS, start=State((-0.7,)), moves=MOVES,
         tools=[Tool("carriage", (0, -0.17, -0.254), "camera")],
         camera=dict(lookat=(0, -0.05, 0.46), distance=1.95, azimuth=103, elevation=-15), view=(20, -62))

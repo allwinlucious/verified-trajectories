@@ -23,8 +23,8 @@ CUBE = 0.05
 LEFT, RIGHT = (0.42, 0.34, 0.20), (0.42, -0.34, 0.32)      # pedestal positions; the last number is the height
 
 
-def model():
-    spec = environment(mujoco.MjSpec.from_file(str(MENAGERIE / "franka_emika_panda" / "panda.xml")))
+def model(theme="light"):
+    spec = environment(mujoco.MjSpec.from_file(str(MENAGERIE / "franka_emika_panda" / "panda.xml")), theme)
     world, box = spec.worldbody, mujoco.mjtGeom.mjGEOM_BOX
     for x, y, height in (LEFT, RIGHT):
         world.add_geom(type=box, pos=[x, y, height / 2], size=[0.085, 0.085, height / 2], rgba=[.93, .94, .96, 1])
@@ -65,8 +65,8 @@ def inverse_kinematics(m, target, seed):
     raise ValueError(f"no joint positions found for {target}")
 
 
-def build():
-    m = model()
+def build(theme="light"):
+    m = model(theme)
     moves, seed = [], HOME
 
     def go(x, y, z, **options):

@@ -1,6 +1,9 @@
 # Seven joints: a Franka arm
 
-![A Franka arm moves two cubes between two pedestals. Beside it: the fingertips' path in 3D and seven joints' motion as shares of their limits. Planned by Ruckig, not by verified code.](../media/franka.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../media/franka-dark.gif">
+  <img src="../media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the fingertips' path in 3D and seven joints' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+</picture>
 
 **Planned by Ruckig, not by verified code.** Ruckig also synchronises the joints, so all seven arrive together. The
 joint positions at each point come from a small inverse-kinematics solver in [`demo.py`](demo.py), also not verified.

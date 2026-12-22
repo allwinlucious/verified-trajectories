@@ -7,7 +7,10 @@ limits.
 synchronised by [Ruckig](https://github.com/pantor/ruckig), not by verified code, because this repository has no
 verified multi-joint library yet.
 
-![A Franka arm moves two cubes between two pedestals. Beside it: the path of its fingertips in 3D, and the position, velocity, acceleration and jerk of its seven joints as shares of their limits. Planned by Ruckig, not by verified code.](media/franka.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
+  <img src="media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the path of its fingertips in 3D, and the position, velocity, acceleration and jerk of its seven joints as shares of their limits. Planned by Ruckig, not by verified code.">
+</picture>
 
 *Planned by Ruckig, not by verified code.*
 
@@ -27,10 +30,10 @@ models (about 75 MB, into the git-ignored `build/menagerie/`).
 ```sh
 examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, all
 examples/run.sh rail --check    # only plan and check
-examples/run.sh all --still 2   # one frame of each, 2 s in, as a PNG in build/examples/
+examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as PNGs in build/examples/
 ```
 
-Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>.gif`.
+Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
 
 ## What is checked, and what is not
 

@@ -1,6 +1,9 @@
 # Two joints: a horizontal arm
 
-![A two-joint arm visits the five points of a star. Beside it: the tool tip's path in 3D and both joints' motion as shares of their limits. Planned by Ruckig, not by verified code.](../media/two_joint_arm.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../media/two_joint_arm-dark.gif">
+  <img src="../media/two_joint_arm-light.gif" alt="A two-joint arm visits the five points of a star. Beside it: the tool tip's path in 3D and both joints' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+</picture>
 
 **Planned by Ruckig, not by verified code.** Ruckig also synchronises the joints, so both arrive at each point
 together. Between the points the tool's path is curved, because the plan is made for the joints and not for the tool.

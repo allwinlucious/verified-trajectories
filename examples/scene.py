@@ -9,6 +9,7 @@ import mujoco
 import numpy as np
 
 from planner import Limits, Planner, State
+from theme import THEMES
 from timeline import Move
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,30 +42,33 @@ class Demo:
     playback: Callable = field(default=lambda model, data, timeline, t: None)
 
 
-def environment(spec: mujoco.MjSpec):
-    """Floor, light and image size. Only looks."""
+def environment(spec: mujoco.MjSpec, theme: str = "light"):
+    """Floor, light and image size, in the given theme. Only looks."""
+    scene = THEMES[theme]["scene"]
+    ambient, diffuse, specular = scene["headlight"]
+    floor_colour = scene["floor"]
     spec.visual.global_.offwidth, spec.visual.global_.offheight = 1600, 1200
     spec.visual.quality.shadowsize = 8192
-    spec.visual.headlight.ambient = [0.42] * 3
-    spec.visual.headlight.diffuse = [0.35] * 3
-    spec.visual.headlight.specular = [0.1] * 3
+    spec.visual.headlight.ambient = [ambient] * 3
+    spec.visual.headlight.diffuse = [diffuse] * 3
+    spec.visual.headlight.specular = [specular] * 3
     spec.visual.map.znear = 0.01
-    spec.visual.rgba.haze = [0.86, 0.89, 0.92, 1]
+    spec.visual.rgba.haze = scene["haze"]
     spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
-                     rgb1=[0.93, 0.95, 0.97], rgb2=[0.80, 0.85, 0.90], width=256, height=1536)
+                     rgb1=scene["sky"][0], rgb2=scene["sky"][1], width=256, height=1536)
     spec.add_texture(name="floor", type=mujoco.mjtTexture.mjTEXTURE_2D, builtin=mujoco.mjtBuiltin.mjBUILTIN_FLAT,
-                     mark=mujoco.mjtMark.mjMARK_EDGE, rgb1=[0.86, 0.89, 0.92], rgb2=[0.86, 0.89, 0.92],
-                     markrgb=[0.76, 0.80, 0.84], width=512, height=512)
+                     mark=mujoco.mjtMark.mjMARK_EDGE, rgb1=floor_colour, rgb2=floor_colour,
+                     markrgb=scene["floor_mark"], width=512, height=512)
     floor = spec.add_material(name="floor", texrepeat=[4, 4], texuniform=True)
     floor.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "floor"
     spec.worldbody.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], material="floor")
-    spec.worldbody.add_light(pos=[1.2, -2.0, 3.5], dir=[-0.3, 0.5, -0.9], castshadow=True, diffuse=[0.55] * 3,
+    spec.worldbody.add_light(pos=[1.2, -2.0, 3.5], dir=[-0.3, 0.5, -0.9], castshadow=True, diffuse=[scene["light"]] * 3,
                              type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
     return spec
 
 
-def load(path: Path) -> mujoco.MjModel:
-    return environment(mujoco.MjSpec.from_file(str(path))).compile()
+def load(path: Path, theme: str = "light") -> mujoco.MjModel:
+    return environment(mujoco.MjSpec.from_file(str(path)), theme).compile()
 
 
 def set_joints(model, data, joints, q):
