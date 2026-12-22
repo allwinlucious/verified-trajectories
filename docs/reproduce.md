@@ -56,6 +56,8 @@ docker compose run --rm py python tools/blend_plots.py
 docker compose run --rm py python tools/blend.py
 ```
 
+Each figure script writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
+
 ## The Rattle binaries
 
 Rattle runs on x86-64 Linux only, and building its compiler takes 3–6 hours and 32 GB of memory;

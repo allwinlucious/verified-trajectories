@@ -1,4 +1,4 @@
-"""Animations for the README (docs/media/*.gif).
+"""Animations for the README (docs/media/*-{light,dark}.gif).
 
     docker compose run --rm py python tools/animate.py
 
@@ -12,18 +12,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.animation import FuncAnimation, PillowWriter  # noqa: E402
 
-# Validated default palette (light surface): categorical slots 1-3, text inks, recessive grid.
-SURFACE, TEXT, TEXT2, GRID = "#ffffff", "#191919", "#666666", "#e6e6e6"
-SERIES = ["#257de0", "#f47230", "#00b894"]
-CONE = "#cce3fd"
+from theme import THEMES, apply_theme  # noqa: E402
+
 OUT = "docs/media"
 FPS = 20
-
-plt.rcParams.update({
-    "font.family": "DejaVu Sans", "font.size": 11, "axes.edgecolor": GRID, "axes.labelcolor": TEXT2,
-    "xtick.color": TEXT2, "ytick.color": TEXT2, "axes.spines.top": False, "axes.spines.right": False,
-    "figure.facecolor": SURFACE, "axes.facecolor": SURFACE,
-})
 
 
 def fastest(v0, vf, a_max, a_min):
@@ -38,14 +30,14 @@ def with_duration(t_f, v0, vf, a_max, a_min):
     return (a, t_f) if a_min <= a <= a_max else None
 
 
-def frame_axes(fig, ax, title, caption):
-    ax.grid(True, color=GRID, linewidth=0.8)
+def frame_axes(fig, ax, title, caption, theme):
+    ax.grid(True, color=theme["grid"], linewidth=0.8)
     ax.set_axisbelow(True)
-    fig.text(0.09, 0.945, title, color=TEXT, fontsize=13, va="center")
-    fig.text(0.09, 0.895, caption, color=TEXT2, fontsize=10, va="center")
+    fig.text(0.09, 0.945, title, color=theme["text"], fontsize=13, va="center")
+    fig.text(0.09, 0.895, caption, color=theme["text2"], fontsize=10, va="center")
 
 
-def optimal_gif():
+def optimal_gif(theme_name, theme):
     v0, vf, a_max, a_min = -0.5, 2.0, 1.0, -1.5
     a_star, t_star = fastest(v0, vf, a_max, a_min)
     horizon = 2.2 * t_star
@@ -65,22 +57,23 @@ def optimal_gif():
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.97, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "No acceleration within the limits reaches the target sooner",
-               "shaded: every velocity the limits can reach by then     grey: other profiles within the limits")
+               "shaded: every velocity the limits can reach by then     grey: other profiles within the limits", theme)
     ax.set_xlim(0, horizon)
     ax.set_ylim(-3.5, 3.2)
     ax.set_xlabel("time [s]")
     ax.set_ylabel("velocity [m/s]")
-    ax.axhline(vf, color=TEXT2, linewidth=1, linestyle=(0, (4, 3)))
-    ax.text(horizon * 0.995, vf + 0.12, "target velocity", color=TEXT2, ha="right", fontsize=10)
-    ax.axvline(t_star, color=GRID, linewidth=1)
-    ax.text(t_star + 0.04, -3.3, "T*", color=TEXT2, fontsize=11)
+    ax.axhline(vf, color=theme["text2"], linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(horizon * 0.995, vf + 0.12, "target velocity", color=theme["text2"], ha="right", fontsize=10)
+    ax.axvline(t_star, color=theme["grid"], linewidth=1)
+    ax.text(t_star + 0.04, -3.3, "T*", color=theme["text2"], fontsize=11)
 
     cone = [None]
-    lines = [ax.plot([], [], color=TEXT2, linewidth=1.2, alpha=0.55)[0] for _ in others]
-    (best,) = ax.plot([], [], color=SERIES[0], linewidth=2.5, solid_capstyle="round")
-    (dot,) = ax.plot([], [], "o", color=SERIES[0], markersize=9, markeredgecolor=SURFACE, markeredgewidth=2)
-    label = ax.text(0, 0, "", color=TEXT, fontsize=10)
-    arrivals = [ax.plot([], [], "o", color=TEXT2, markersize=6)[0] for _ in others]
+    lines = [ax.plot([], [], color=theme["text2"], linewidth=1.2, alpha=0.55)[0] for _ in others]
+    (best,) = ax.plot([], [], color=theme["series"][0], linewidth=2.5, solid_capstyle="round")
+    (dot,) = ax.plot([], [], "o", color=theme["series"][0], markersize=9,
+                     markeredgecolor=theme["surface"], markeredgewidth=2)
+    label = ax.text(0, 0, "", color=theme["text"], fontsize=10)
+    arrivals = [ax.plot([], [], "o", color=theme["text2"], markersize=6)[0] for _ in others]
     v_best = np.where(t <= t_star, v0 + a_star * t, vf)
 
     n = int(FPS * 4.5)
@@ -91,7 +84,7 @@ def optimal_gif():
         if cone[0] is not None:
             cone[0].remove()
         cone[0] = ax.fill_between(t[: i + 1], v0 + a_min * t[: i + 1], v0 + a_max * t[: i + 1],
-                                  color=CONE, alpha=0.6, linewidth=0)
+                                  color=theme["cone"], alpha=0.6, linewidth=0)
         for line, arrival, (v, t_hit) in zip(lines, arrivals, others):
             line.set_data(t[: i + 1], v[: i + 1])
             if t_hit is not None and t[i] >= t_hit:
@@ -104,12 +97,12 @@ def optimal_gif():
             label.set_text(f"fastest: full acceleration, T* = {t_star:.2f} s")
         return []
 
-    FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(f"{OUT}/optimal.gif",
-                                                                      writer=PillowWriter(fps=FPS))
+    FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(
+        f"{OUT}/optimal-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
 
 
-def sync_gif():
+def sync_gif(theme_name, theme):
     axes = [  # (name, v0, vf, a_max, a_min)
         ("joint 1", 0.0, 1.5, 2.0, -2.0),
         ("joint 2", 1.0, -0.8, 1.5, -1.0),
@@ -124,22 +117,23 @@ def sync_gif():
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.86, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "Three axes, synchronized to finish together",
-               "dashed: each axis alone, as fast as possible     solid: synchronized with with_duration")
+               "dashed: each axis alone, as fast as possible     solid: synchronized with with_duration", theme)
     ax.set_xlim(0, horizon)
     ax.set_ylim(-1.3, 2.0)
     ax.set_xlabel("time [s]")
     ax.set_ylabel("velocity [m/s]")
-    ax.axvline(t_sync, color=GRID, linewidth=1)
-    ax.text(t_sync + 0.03, -1.22, "all done", color=TEXT2, fontsize=10)
+    ax.axvline(t_sync, color=theme["grid"], linewidth=1)
+    ax.text(t_sync + 0.03, -1.22, "all done", color=theme["text2"], fontsize=10)
 
     profiles = []
-    for (name, v0, vf, *_), (a_f, t_f), (a_s, _), color in zip(axes, fast, sync, SERIES):
+    for (name, v0, vf, *_), (a_f, t_f), (a_s, _), color in zip(axes, fast, sync, theme["series"]):
         vfast = np.where(t <= t_f, v0 + a_f * t, vf)
         vsync = np.where(t <= t_sync, v0 + a_s * t, vf)
         (lf,) = ax.plot([], [], color=color, linewidth=1.5, linestyle=(0, (3, 3)), alpha=0.7)
         (ls,) = ax.plot([], [], color=color, linewidth=2.5, solid_capstyle="round")
-        (dot,) = ax.plot([], [], "o", color=color, markersize=8, markeredgecolor=SURFACE, markeredgewidth=2)
-        ax.text(horizon * 1.01, vf, name, color=TEXT, va="center", fontsize=10, clip_on=False)
+        (dot,) = ax.plot([], [], "o", color=color, markersize=8,
+                         markeredgecolor=theme["surface"], markeredgewidth=2)
+        ax.text(horizon * 1.01, vf, name, color=theme["text"], va="center", fontsize=10, clip_on=False)
         profiles.append((vfast, vsync, lf, ls, dot))
 
     n = int(FPS * 4)
@@ -153,8 +147,8 @@ def sync_gif():
             dot.set_data([t[i]], [vsync[i]])
         return []
 
-    FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(f"{OUT}/sync.gif",
-                                                                      writer=PillowWriter(fps=FPS))
+    FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(
+        f"{OUT}/sync-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
 
 
@@ -163,7 +157,7 @@ def position_t_star(D, v_max, a_max):
     return 2 * np.sqrt(D / a_max) if D <= v_max ** 2 / a_max else D / v_max + v_max / a_max
 
 
-def trapezoid_gif():
+def trapezoid_gif(theme_name, theme):
     v_max, a_max = 1.0, 1.0
     distances = np.concatenate([np.linspace(0.05, 4.0, int(FPS * 4)), np.full(FPS * 2, 4.0)])
     horizon = position_t_star(4.0, v_max, a_max) * 1.05
@@ -171,16 +165,16 @@ def trapezoid_gif():
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.97, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "The fastest move: a triangle, then a trapezoid",
-               "shaded area: the distance covered     proved time-optimal in Lean")
+               "shaded area: the distance covered     proved time-optimal in Lean", theme)
     ax.set_xlim(0, horizon)
     ax.set_ylim(0, 1.45)
     ax.set_xlabel("time [s]")
     ax.set_ylabel("velocity [m/s]")
-    ax.axhline(v_max, color=TEXT2, linewidth=1, linestyle=(0, (4, 3)))
-    ax.text(horizon * 0.995, v_max + 0.04, "velocity limit", color=TEXT2, ha="right", fontsize=10)
+    ax.axhline(v_max, color=theme["text2"], linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(horizon * 0.995, v_max + 0.04, "velocity limit", color=theme["text2"], ha="right", fontsize=10)
     fill = [None]
-    (line,) = ax.plot([], [], color=SERIES[0], linewidth=2.5, solid_joinstyle="round")
-    label = ax.text(0, 0, "", color=TEXT, fontsize=10)
+    (line,) = ax.plot([], [], color=theme["series"][0], linewidth=2.5, solid_joinstyle="round")
+    label = ax.text(0, 0, "", color=theme["text"], fontsize=10)
 
     def draw(k):
         D = distances[k]
@@ -189,19 +183,21 @@ def trapezoid_gif():
         v = np.minimum(v_max, np.minimum(a_max * t, a_max * (T - t)))
         if fill[0] is not None:
             fill[0].remove()
-        fill[0] = ax.fill_between(t, 0, v, color=CONE, alpha=0.8, linewidth=0)
+        fill[0] = ax.fill_between(t, 0, v, color=theme["cone"], alpha=0.8, linewidth=0)
         line.set_data(t, v)
         shape = "triangle" if D <= v_max ** 2 / a_max else "trapezoid"
         label.set_position((0.12, 1.22))
         label.set_text(f"{shape}\nD = {D:.2f} m, T* = {T:.2f} s")
         return []
 
-    FuncAnimation(fig, draw, frames=len(distances), interval=1000 / FPS).save(f"{OUT}/trapezoid.gif",
-                                                                              writer=PillowWriter(fps=FPS))
+    FuncAnimation(fig, draw, frames=len(distances), interval=1000 / FPS).save(
+        f"{OUT}/trapezoid-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
 
 
 if __name__ == "__main__":
-    optimal_gif()
-    sync_gif()
-    trapezoid_gif()
+    for theme_name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        optimal_gif(theme_name, theme)
+        sync_gif(theme_name, theme)
+        trapezoid_gif(theme_name, theme)

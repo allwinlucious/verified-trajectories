@@ -13,9 +13,9 @@
 # Outputs:
 #   build/benchmark-native.json  (structured timings, startup, counts, and binary sha256s)
 #   build/benchmark-native.md    (host metadata, Ruckig commit, and markdown tables)
-#   docs/media/benchmark.png     (updated figure, marked native x86-64)
+#   docs/media/benchmark-{light,dark}.png  (updated figures, marked native x86-64)
 #
-# When committing native numbers, update docs/benchmark.md in the same commit as docs/media/benchmark.png.
+# When committing native numbers, update docs/benchmark.md in the same commit as docs/media/benchmark-{light,dark}.png.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -134,5 +134,5 @@ docker compose -p "$PROJECT" run --rm -T \
   --bin-dir /bins \
   -n "$N" --seed "$SEED" --runs "$RUNS" --reps "$REPS" \
   --json build/benchmark-native.json \
-  --plot docs/media/benchmark.png \
+  --plot docs/media/benchmark-light.png \
   | tee -a build/benchmark-native.md

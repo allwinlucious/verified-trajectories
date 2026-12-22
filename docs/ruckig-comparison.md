@@ -27,7 +27,10 @@ of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were id
 durations were identical and two differed by at most **1 ulp**. The strict check also confirmed that Rattle rejects the infeasible
 requests for which Ruckig returns a longer trajectory.
 
-![Six histograms of Ruckig duration error by problem, in relative binary64 epsilon units](media/ruckig-duration-error.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-duration-error-dark.png">
+  <img src="media/ruckig-duration-error-light.png" alt="Six histograms of Ruckig duration error by problem, in relative binary64 epsilon units">
+</picture>
 
 The plots use the checkers' ulp convention, where one unit is `2^-52` times the reference duration.
 The optimum panels omit zero reference times and the six empty `fastest` profiles. The `with_duration`
@@ -35,7 +38,10 @@ panel uses accepted requests and measures error against `t_f`. The braking error
 optimal envelope directly at 50-digit precision and uses a symmetric log horizontal scale to show the tail
 up to **15.14 ulp**. The separate [envelope search test](../tests/stop_opt.py) uses a relative tolerance of `1e-8`.
 
-![Histogram of Ruckig stop time divided by the proved bound for 20,000 admissible states](media/ruckig-braking-bound.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-braking-bound-dark.png">
+  <img src="media/ruckig-braking-bound-light.png" alt="Histogram of Ruckig stop time divided by the proved bound for 20,000 admissible states">
+</picture>
 
 The braking harness asks for zero terminal velocity and acceleration using Ruckig's velocity interface.
 `v_max` defines the admissible initial states and the bound in the test. The harness compares stop times
