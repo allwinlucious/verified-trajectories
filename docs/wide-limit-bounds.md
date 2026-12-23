@@ -3,8 +3,9 @@
 > **Decisions applied (including review corrections).** The accepted range is our own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
 > specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, while the
-> current binaries, apart from `velocity`, `position`, `scurve`, `position_jerk` and `brake` (reproved for the new
-> ones), still have the old range and old bounds. The measurements of those five below describe their earlier
+> current binaries, apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
+> `position_state` (reproved for the new
+> ones), still have the old range and old bounds. The measurements of those seven below describe their earlier
 > binaries. Lead decisions: the state crates use
 > the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
 > because ramp times round down separately, observed excess up to `2.93u`/`2.41u`); position uses
@@ -22,6 +23,8 @@
 > [notes](../rattle/position/NOTES.md).
 > `scurve` has also been re-proved for the new range (2026-12-23); its [notes](../rattle/scurve/NOTES.md) describe
 > the code as it is now.
+> `velocity_state` has been re-proved too (2026-12-23), with the bounds proposed below; its
+> [notes](../rattle/velocity_state/NOTES.md) describe the code as it is now.
 > `brake` has been re-proved too (2026-12-23), with the exact limit `1` and the `75u`/`22u` rest bounds below.
 > Its [notes](../rattle/brake/NOTES.md) describe the code as it is now.
 
