@@ -1,10 +1,11 @@
-"""The two pictures at the top of the README. Run through run.sh, inside the demo image:
+"""The three pictures at the top of the README. Run through run.sh, inside the demo image:
 
-    examples/run.sh front-page                  media/banner-{light,dark}.gif and media/rail-profile-{light,dark}.png
-    examples/run.sh front-page --still 0 7      frames of the banner as PNGs in build/examples/front-page/
+    examples/run.sh front-page                  media/{banner,fastest}-{light,dark}.gif and media/rail-profile-{light,dark}.png
+    examples/run.sh front-page --still 0 7      frames of all three as PNGs in build/examples/front-page/
+    examples/run.sh front-page --only fastest   only one of them: banner, fastest or rail-profile
 
 The banner shows every demo planned by this repository's code, all moving at once: the robot and the path of its
-tool, nothing else. The other picture is the rail's motion against its limits. Each demo's own page keeps the full
+tool, nothing else. fastest.py draws the second picture. The third is the rail's motion against its limits. Each demo's own page keeps the full
 animation.
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
+from shared import fastest  # noqa: E402
 from shared.render import QUANTITIES, UNITS, encode, pose, snapshot, tool_paths  # noqa: E402
 from shared.scene import prepare, ranges  # noqa: E402
 from shared.theme import THEMES  # noqa: E402
@@ -190,22 +192,33 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--still", type=float, nargs="+", help="banner frames at these seconds of the loop")
     parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
+    parser.add_argument("--only", choices=["banner", "fastest", "rail-profile"])
     options = parser.parse_args()
     themes = ("light", "dark") if options.theme == "both" else (options.theme,)
-    durations = [prepare(name)[1].duration for name in ORDER]
-    loop = Loop(durations)
-    print(f"loop of {loop.length} s at {FPS} frames a second; played slower by " +
-          ", ".join(f"{name} {100 * (factor - 1):.1f} %" for name, factor in zip(ORDER, loop.slower)))
+    wanted = [options.only] if options.only else ["fastest", "rail-profile", "banner"]
+    if "banner" in wanted:
+        loop = Loop([prepare(name)[1].duration for name in ORDER])
+        print(f"loop of {loop.length} s at {FPS} frames a second; played slower by " +
+              ", ".join(f"{name} {100 * (factor - 1):.1f} %" for name, factor in zip(ORDER, loop.slower)))
+    if "fastest" in wanted:
+        _, limits, reached = fastest.check()
+        print(f"{100 * fastest.SOONER:g} % sooner by raising one limit: " +
+              ", ".join(f"{n} {r:.4g} (limit {l:g})" for n, r, l in zip(fastest.NAMES, reached, limits)))
     for theme in themes:
         if options.still:
             folder = EXAMPLES.parent / "build" / "examples" / "front-page"
             folder.mkdir(parents=True, exist_ok=True)
-            draw_frames([int(s * FPS) % loop.frames for s in options.still], folder, theme, loop, f"{theme}-")
-            rail_profile(theme, folder / f"rail-profile-{theme}.png")
+            if "banner" in wanted:
+                draw_frames([int(s * FPS) % loop.frames for s in options.still], folder, theme, loop, f"{theme}-")
+            if "fastest" in wanted:
+                fastest.stills(theme, folder)
+            if "rail-profile" in wanted:
+                rail_profile(theme, folder / f"rail-profile-{theme}.png")
             continue
-        for out, draw in ((EXAMPLES / "media" / f"rail-profile-{theme}.png", lambda o: rail_profile(theme, o)),
-                          (EXAMPLES / "media" / f"banner-{theme}.gif", lambda o: banner(theme, o, loop))):
-            size = draw(out)
+        for name in wanted:
+            out = EXAMPLES / "media" / f"{name}-{theme}.{'png' if name == 'rail-profile' else 'gif'}"
+            size = {"banner": lambda: banner(theme, out, loop), "fastest": lambda: fastest.draw(theme, out),
+                    "rail-profile": lambda: rail_profile(theme, out)}[name]()
             print(f"{out.relative_to(EXAMPLES.parent)}: {size / 1e6:.1f} MB")
 
 
