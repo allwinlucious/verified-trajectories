@@ -7,7 +7,8 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** nothing here is built or proved yet; no binary accepts the new input range below. The
-existing one-axis binaries, apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk` and `velocity_state`,
+existing one-axis binaries, apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
+`position_state`,
 still have the old range and old bounds. The library is released only after
 the general any-state solver ([position-jerk-general-1dof.md](position-jerk-general-1dof.md)) is
 proved. *Proof obligations* lists what must be proved, *Open questions* what is not decided.
@@ -253,7 +254,8 @@ structural range is rejected with `ErrorInvalidInput`; a valid input whose least
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and the old duration cap `1e13` are replaced. This accepted range is
 our own specification. No binary exists for this library yet, so none accepts this range; the existing one-axis
-binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk` and `velocity_state` still enforce their old narrower ranges and old error bounds in their own specs, whose status paragraphs
+binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state`
+still enforce their old narrower ranges and old error bounds in their own specs, whose status paragraphs
 state those earlier ranges and bounds exactly.
 
 ## Checking input without planning
@@ -444,4 +446,5 @@ Each row is checked in exact arithmetic on the returned phases.
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The current binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk` and `velocity_state` still have the old range and the old bounds.
+  (see `docs/wide-limit-bounds.md`). The current binaries apart from `velocity`, `position`, `scurve`, `brake`,
+  `position_jerk`, `velocity_state` and `position_state` still have the old range and the old bounds.

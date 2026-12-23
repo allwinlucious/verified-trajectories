@@ -1,4 +1,5 @@
 """Regressions for the arbitrary-state position profile format and bounds."""
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,11 +8,11 @@ from check_profiles import check, compare_position_state_time
 
 
 class PositionStateChecker(unittest.TestCase):
-    def verify(self, case, result, error=None):
+    def verify(self, case, result, error=None, status="ok"):
         with tempfile.TemporaryDirectory() as work:
             cases, results = Path(work)/"cases", Path(work)/"results"
             cases.write_text(f"# cases\n\nx pstate {case}\n")
-            results.write_text(f"x ok {result}\n")
+            results.write_text(f"x {status} {result}\n")
             if error:
                 with self.assertRaisesRegex(ValueError, error):
                     check("position_state", cases, results)
@@ -52,16 +53,39 @@ class PositionStateChecker(unittest.TestCase):
         # and displacement require braking through zero velocity.
         self.verify("1 2 0 5 1", "3 0 1 -1 1 0")
 
+    def test_position_error_allowance_grows_with_the_duration(self):
+        case = "6998 0 0 1 1"
+        self.verify(case, "1 6997 1 1 6998 0")
+        # 4 * 2^-52 * v_max * T is about 7 ulps of 6998.
+        short = 6997 - 16 * math.ulp(6997.)
+        self.verify(case, f"1 {short!r} 1 1 {6998 - 16 * math.ulp(6998.)!r} 0", "target")
+
+    def test_end_velocity_may_pass_the_limit_by_a_rounding_only(self):
+        # The direct ramp 0 -> v_max, its time rounded up: the excess may be 2^-51 v_max, not more.
+        for ulps, error in ((1, None), (4, "over limit")):
+            r = 1 + ulps * math.ulp(1.)
+            self.verify("0.5 0 1 1 1", f"{r!r} 0 0 1 {r * r / 2!r} {r!r}", error)
+
+    def test_refuse_a_move_longer_than_7000_seconds(self):
+        refusal = ("0 0 0 0 0 0", None, "ErrorTrajectoryDuration")
+        # T* = 6999 + 1 = 7000 is accepted, one ulp more is not.
+        self.verify("6999 0 0 1 1", "1 6998 1 1 6999 0")
+        self.verify(f"{math.nextafter(6999., 1e9)!r} 0 0 1 1", *refusal)
+        self.verify("-1e308 0 0 1 1", *refusal)
+        self.verify("6999 0 0 1 1", refusal[0], "status", refusal[2])
+
     def test_total_time_cap_includes_all_three_phases(self):
-        self.verify("1 0 0 1 1", "1 1e13 1 0 0 0", "duration over limit")
+        self.verify("1 0 0 1 1", "1 7000 1 0 0 0", "duration over limit")
 
     def test_negative_twice_peak_is_below_the_positive_root(self):
         self.assertEqual(compare_position_state_time(1, 0, -2, -1, 10, 1), -1)
 
     def test_reject_out_of_range_input(self):
-        for case in ("10001 0 0 1 1", "0 2 0 1 1", "0 0 0 0 1",
-                     "0 0 0 1e7 1", "0 0 0 1 0"):
-            self.verify(case, "0 0 0 0 0 0", "range")
+        for case in ("0 2 0 1 1", "0 0 -2 1 1", "0 0 0 0 1", "0 0 0 1 0", "0 0 0 1e9 1",
+                     "0 0 0 1 9e-7", "nan 0 0 1 1", "0 0 inf 1 1", "inf 0 0 1 1"):
+            with self.subTest(case=case):
+                self.verify(case, "0 0 0 0 0 0", status="ErrorInvalidInput")
+                self.verify(case, "0 0 0 0 0 0", "Invalid|invalid|expected")
 
 
 if __name__ == "__main__":
