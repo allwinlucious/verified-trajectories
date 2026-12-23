@@ -1,0 +1,612 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+
+// Every function here computes the one of the same name in specs/Model.antt.
+#[total]
+pub fn leq(x: &D, y: &D) -> bool
+    requires { (x.now.1 ≤ 4000000000000) × (y.now.1 ≤ 4000000000000) }
+    ensures { result ≡ qleb x.now.0 y.now.0 }
+{
+    at_most(x, y)
+}
+
+#[total]
+pub fn num(n: u64) -> D
+    ensures { result.0 ≡ n // 1 }
+    ensures size { result.1 ≡ 0 }
+{
+    constant(n, 0)
+}
+
+#[total]
+pub fn half() -> D
+    ensures { result.0 ≡ 1 // 2 }
+    ensures size { result.1 ≡ 1 }
+{
+    constant(1, 1)
+}
+
+#[total]
+pub fn sq(x: &D) -> D
+    requires { x.now.1 ≤ 4000000000000 }
+    ensures { result.0 ≡ x.now.0 ⊠ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 + x.now.1 }
+{
+    times(x, x)
+}
+
+#[total]
+pub fn atleast(q: &D, s: &D, w: &D) -> bool
+    requires { (q.now.1 ≤ 400000000000) × (s.now.1 ≤ 400000000000) × (w.now.1 ≤ 400000000000) }
+    ensures { result ≡ specs.atleast q.now.0 s.now.0 w.now.0 }
+{
+    let z = num(0);
+    if leq(&z, q) {
+        if leq(&z, s) { true } else { leq(&times(&sq(s), w), &sq(q)) }
+    } else if leq(&z, s) {
+        leq(&sq(q), &times(&sq(s), w))
+    } else {
+        false
+    }
+}
+
+#[total]
+pub fn ramp_ge(w: &D, l: &D, r: &D, y: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ramp_ge w.now.0 l.now.0 r.now.0 y.now.0 }
+{
+    let yy = sq(y);
+    let m = plus(r, &yy);
+    atleast(&sub(&times(&plus(&m, r), y), w), &plus(&m, l), &plus(&sub(r, l), &yy))
+}
+
+#[total]
+fn held_area(l: &D, r: &D, a: &D, y: &D) -> D
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.held_area l.now.0 r.now.0 a.now.0 y.now.0 }
+    ensures size { result.1 ≤ 100000000 }
+{
+    let yy = sq(y);
+    plus(&times(&plus(&plus(l, r), &yy), &plus(&plus(&sq(a), &sub(r, l)), &yy)),
+         &times(&times(&times(&num(2), a), y), &plus(&plus(r, r), &yy)))
+}
+
+#[total]
+fn flat_area(l: &D, r: &D, a: &D, y: &D) -> D
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.flat_area l.now.0 r.now.0 a.now.0 y.now.0 }
+    ensures size { result.1 ≤ 100000000 }
+{
+    let ay = times(a, y);
+    let m = plus(r, &ay);
+    plus(&times(&plus(&m, l), &plus(&plus(&sq(a), &sub(r, l)), &ay)),
+         &times(&times(&plus(&m, r), a), &plus(a, y)))
+}
+
+#[total]
+fn twice(a: &D, w: &D) -> D
+    requires { (a.now.1 ≤ 100000000) × (w.now.1 ≤ 100000000) }
+    ensures { result.0 ≡ specs.twice a.now.0 w.now.0 }
+    ensures size { result.1 ≡ a.now.1 + w.now.1 }
+{
+    times(&times(&num(2), a), w)
+}
+
+#[total]
+pub fn area_ge(w: &D, l: &D, r: &D, a: &D, y: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.area_ge w.now.0 l.now.0 r.now.0 a.now.0 y.now.0 }
+{
+    if leq(y, a) {
+        if leq(&plus(&sub(r, l), &sq(y)), &sq(a)) {
+            ramp_ge(w, l, r, y)
+        } else {
+            leq(&twice(a, w), &held_area(l, r, a, y))
+        }
+    } else {
+        leq(&twice(a, w), &flat_area(l, r, a, y))
+    }
+}
+
+#[total]
+fn edge_ge(w: &D, l: &D, r: &D, p: &D, s: &D, g: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (p.now.1 ≤ 1000000) × (s.now.1 ≤ 1000000) × (g.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.edge_ge w.now.0 l.now.0 r.now.0 p.now.0 s.now.0 g.now.0 }
+{
+    let m = plus(r, g);
+    atleast(&sub(&times(&plus(&m, l), p), w), &times(s, &plus(&m, r)), g)
+}
+
+#[total]
+fn held_past(r: &D, a: &D, y: &D) -> bool
+    requires { (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.held_past r.now.0 a.now.0 y.now.0 }
+{
+    leq(&plus(&plus(&sq(y), &times(&times(&half(), a), y)), r), &num(0)) || leq(&num(0), &plus(&times(&num(4), y), a))
+}
+
+#[total]
+fn held_past_edge(r: &D, a: &D, g: &D) -> bool
+    requires { (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (g.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.held_past_edge r.now.0 a.now.0 g.now.0 }
+{
+    atleast(&minus(plus(g, r)), &times(&half(), a), g) || atleast(a, &minus(num(4)), g)
+}
+
+#[total]
+fn ramp_past(l: &D, r: &D, y: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (y.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ramp_past l.now.0 r.now.0 y.now.0 }
+{
+    let yy = sq(y);
+    let g = plus(&sub(r, l), &yy);
+    atleast(&minus(plus(r, &yy)), &minus(times(&half(), y)), &g) || atleast(&plus(&g, &yy), &times(&num(4), y), &g)
+}
+
+#[total]
+fn ramp_past_edge(r: &D, p: &D, g: &D) -> bool
+    requires { (r.now.1 ≤ 1000000) × (p.now.1 ≤ 1000000) × (g.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.ramp_past_edge r.now.0 p.now.0 g.now.0 }
+{
+    atleast(&minus(plus(r, g)), &times(&half(), p), g) || atleast(&plus(&sq(p), g), &minus(times(&num(4), p)), g)
+}
+
+#[total]
+fn held_top(w: &D, l: &D, r: &D, a: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.held_top w.now.0 l.now.0 r.now.0 a.now.0 }
+{
+    let d = sub(&times(&times(&constant(1, 4), a), a), r);
+    if !leq(&num(0), &d) {
+        return false;
+    }
+    let inner = sub(&plus(&plus(&times(&times(&times(a, a), a), a), &times(&times(&times(&num(32), a), a), l)),
+        &times(&times(&times(&num(8), a), a), r)), &times(&times(&num(32), l), l));
+    atleast(&sub(&times(&constant(1, 5), &inner), &twice(a, w)), &times(&times(&num(2), a), &d), &d)
+}
+
+#[total]
+fn ramp_top(w: &D, l: &D, r: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ramp_top w.now.0 l.now.0 r.now.0 }
+{
+    let s = plus(l, r);
+    let c = sub(r, l);
+    let n = sub(&times(&times(&num(4), &s), &s), &times(&times(&num(3), &c), &c));
+    if !leq(&s, &num(0)) || !leq(&num(0), &n) || !leq(w, &num(0)) {
+        return false;
+    }
+    let q = sub(&plus(&times(&times(&num(27), w), w), &times(&times(&times(&num(32), &s), &s), &s)), &times(&times(&num(6), &s), &n));
+    atleast(&q, &n, &n)
+}
+
+#[total]
+pub fn junction(l: &D, r: &D, a: &D) -> D
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.junction l.now.0 r.now.0 a.now.0 }
+    ensures size { result.1 ≤ 4000000 }
+{
+    sub(&sq(a), &sub(r, l))
+}
+
+#[total]
+pub fn hollow(l: &D, r: &D, b: &D) -> D
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) }
+    ensures { result.0 ≡ specs.hollow l.now.0 r.now.0 b.now.0 }
+    ensures size { result.1 ≤ 4000000 }
+{
+    sub(&sq(b), &sub(r, l))
+}
+
+#[total]
+pub fn hill(l: &D, r: &D, b: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.hill l.now.0 r.now.0 b.now.0 }
+{
+    let z = num(0);
+    if leq(b, &z) {
+        false
+    } else if leq(&hollow(l, r, b), &z) {
+        false
+    } else {
+        true
+    }
+}
+
+#[total]
+fn low_start(l: &D, r: &D, b: &D, f: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.low_start l.now.0 r.now.0 b.now.0 f.now.0 }
+{
+    if hill(l, r, b) { leq(&hollow(l, r, b), &sq(f)) } else { true }
+}
+
+#[total]
+pub fn copy(x: &D) -> D
+    requires { x.now.1 ≤ 4000000000000 }
+    ensures { result.0 ≡ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+{
+    times(&num(1), x)
+}
+
+#[total]
+pub fn negated(x: &D) -> D
+    requires { x.now.1 ≤ 4000000000000 }
+    ensures { result.0 ≡ qneg x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+{
+    minus(copy(x))
+}
+
+#[total]
+fn held_early(w: &D, l: &D, r: &D, a: &D, f: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.held_early w.now.0 l.now.0 r.now.0 a.now.0 f.now.0 }
+{
+    if held_past(r, a, &negated(f)) {
+        return false;
+    }
+    let j = junction(l, r, a);
+    let edge = if leq(&j, &num(0)) { true } else { held_past_edge(r, a, &j) };
+    edge && held_top(w, l, r, a)
+}
+
+#[total]
+fn held_end(w: &D, l: &D, r: &D, a: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.held_end w.now.0 l.now.0 r.now.0 a.now.0 }
+{
+    let j = junction(l, r, a);
+    let z = num(0);
+    if leq(&j, &z) {
+        leq(&twice(a, w), &held_area(l, r, a, &z))
+    } else {
+        edge_ge(w, l, r, a, &minus(num(1)), &j)
+    }
+}
+
+#[total]
+fn starts_held(l: &D, r: &D, a: &D, f: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.starts_held l.now.0 r.now.0 a.now.0 f.now.0 }
+{
+    !leq(&plus(&sub(r, l), &sq(f)), &sq(a))
+}
+
+#[total]
+fn ramp_early(w: &D, l: &D, r: &D, a: &D, b: &D, f: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ramp_early w.now.0 l.now.0 r.now.0 a.now.0 b.now.0 f.now.0 }
+{
+    if leq(&sub(r, l), &num(0)) {
+        return false;
+    }
+    let started = if starts_held(l, r, a, f) {
+        ramp_past_edge(r, a, &junction(l, r, a))
+    } else {
+        ramp_past(l, r, &negated(f))
+    };
+    if started {
+        return false;
+    }
+    let turned = if hill(l, r, b) { ramp_past_edge(r, b, &hollow(l, r, b)) } else { true };
+    turned && ramp_top(w, l, r)
+}
+
+#[total]
+fn ramp_end(w: &D, l: &D, r: &D, b: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.ramp_end w.now.0 l.now.0 r.now.0 b.now.0 }
+{
+    if hill(l, r, b) {
+        edge_ge(w, l, r, b, &minus(num(1)), &hollow(l, r, b))
+    } else {
+        ramp_ge(w, l, r, &num(0))
+    }
+}
+
+#[total]
+fn pick(w: &D, l: &D, r: &D, a: &D, b: &D, f: &D) -> u64
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (f.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.pick w.now.0 l.now.0 r.now.0 a.now.0 b.now.0 f.now.0 }
+{
+    if !low_start(l, r, b, f) || leq(f, &num(0)) {
+        return 2;
+    }
+    let held = starts_held(l, r, a, f);
+    if held && held_early(w, l, r, a, f) {
+        return 4;
+    }
+    if held && held_end(w, l, r, a) {
+        return 3;
+    }
+    if leq(&junction(l, r, a), &num(0)) {
+        return 2;
+    }
+    if ramp_early(w, l, r, a, b, f) {
+        return 6;
+    }
+    if ramp_end(w, l, r, b) {
+        return 5;
+    }
+    if hill(l, r, b) { 0 } else { 2 }
+}
+
+use std::marker::Model;
+
+// One direction of the problem. The size e bounds those of the parts.
+#[derive(Drop)]
+#[total]
+pub struct Side {
+    pub w: D,
+    pub l: D,
+    pub r: D,
+    pub b: D,
+    pub f: D,
+    pub e: u64,
+    ghost within: { (w.1 ≤ e) × (l.1 ≤ e) × (r.1 ≤ e) × (b.1 ≤ e) × (f.1 ≤ e) },
+}
+
+impl Model for Side {
+    ghost Value = { specs.Side × ℕ };
+    ghost Side = { λ w l r b f e. ((w.0, l.0, r.0, b.0, f.0), e) };
+}
+
+#[total]
+pub fn back(l: &D, r: &D, b: &D) -> bool
+    requires { (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.back l.now.0 r.now.0 b.now.0 }
+{
+    if leq(r, l) { !(leq(l, r) && leq(&num(0), b)) } else { false }
+}
+
+#[total]
+pub fn oriented(w: D, l: D, r: D, b: D, f: D) -> (Side, bool)
+    requires { (w.1 ≤ 40000) × (l.1 ≤ 40000) × (r.1 ≤ 40000) × (b.1 ≤ 40000) × (f.1 ≤ 40000) }
+    ensures { result.0.0 ≡ specs.oriented (w.0, l.0, r.0, b.0, f.0) }
+    ensures turned { result.1 ≡ specs.back l.0 r.0 b.0 }
+    ensures size { result.0.1 ≡ 40000 }
+{
+    if back(&l, &r, &b) {
+        (Side { w, l: r, r: l, b: minus(f), f: minus(b), e: 40000 }, true)
+    } else {
+        (Side { w, l, r, b, f, e: 40000 }, false)
+    }
+}
+
+#[total]
+fn asked_other(w: &D, l: &D, r: &D, b: &D, f: &D) -> D
+    requires { (w.now.1 ≤ 40000) × (l.now.1 ≤ 40000) × (r.now.1 ≤ 40000) × (b.now.1 ≤ 40000) × (f.now.1 ≤ 40000) }
+    ensures { result.0 ≡ specs.asked_other w.now.0 l.now.0 r.now.0 b.now.0 f.now.0 }
+    ensures size { result.1 ≤ 1000000 }
+{
+    sub(&sub(&times(b, &plus(&plus(l, l), &sq(b))), &times(f, &plus(&plus(r, r), &sq(f)))), w)
+}
+
+#[total]
+pub fn other(s: &Side) -> (Side, bool)
+    requires { s.now.1 ≤ 40000 }
+    ensures { result.0.0 ≡ specs.other s.now.0 }
+    ensures turned {
+        result.1 ≡ specs.back (qneg (s.now.0.1 ⊞ s.now.0.3 ⊠ s.now.0.3)) (qneg (s.now.0.2 ⊞ s.now.0.4 ⊠ s.now.0.4)) (qneg s.now.0.3)
+    }
+    ensures size { result.0.1 ≡ 1000000 }
+{
+    let q = asked_other(&s.w, &s.l, &s.r, &s.b, &s.f);
+    let m = minus(plus(&s.l, &sq(&s.b)));
+    let n = minus(plus(&s.r, &sq(&s.f)));
+    let c = negated(&s.b);
+    if back(&m, &n, &c) {
+        (Side { w: q, l: n, r: m, b: copy(&s.f), f: copy(&s.b), e: 1000000 }, true)
+    } else {
+        (Side { w: q, l: m, r: n, b: c, f: negated(&s.f), e: 1000000 }, false)
+    }
+}
+
+#[total]
+fn gap_ge(s: &Side) -> bool
+    requires { s.now.1 ≤ 1000000 }
+    ensures { result ≡ specs.gap_ge s.now.0.0 s.now.0.1 s.now.0.2 s.now.0.3 }
+{
+    edge_ge(&s.w, &s.l, &s.r, &s.b, &num(1), &hollow(&s.l, &s.r, &s.b))
+}
+
+#[total]
+fn start_ge(s: &Side, a: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.start_ge s.now.0.0 s.now.0.1 s.now.0.2 a.now.0 s.now.0.3 s.now.0.4 }
+{
+    if low_start(&s.l, &s.r, &s.b, &s.f) {
+        area_ge(&s.w, &s.l, &s.r, a, &negated(&s.f))
+    } else {
+        gap_ge(s)
+    }
+}
+
+#[total]
+fn follow(a: &D, s: &Side, t: &Side) -> (bool, u64)
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.follow a.now.0 s.now.0 t.now.0 }
+{
+    let n = pick(&s.w, &s.l, &s.r, a, &s.b, &s.f);
+    if n == 0 {
+        if gap_ge(s) {
+            if gap_ge(t) { (false, 7) } else { (true, 2) }
+        } else {
+            (false, 2)
+        }
+    } else {
+        (false, n)
+    }
+}
+
+#[total]
+pub fn decide(a: &D, s: &Side, t: &Side) -> (bool, u64)
+    requires { (s.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.decide a.now.0 s.now.0 t.now.0 }
+{
+    if start_ge(s, a) {
+        if start_ge(t, a) {
+            (false, if low_start(&s.l, &s.r, &s.b, &s.f) { 1 } else { 7 })
+        } else {
+            let k = follow(a, t, s);
+            (!k.0, k.1)
+        }
+    } else {
+        follow(a, s, t)
+    }
+}
+
+#[total]
+fn two_ge(q: &D, s: &D, g: &D, t: &D, h: &D) -> bool
+    requires { (q.now.1 ≤ 100000000) × (s.now.1 ≤ 100000000) × (g.now.1 ≤ 100000000) × (t.now.1 ≤ 100000000) × (h.now.1 ≤ 100000000) }
+    ensures { result ≡ specs.two_ge q.now.0 s.now.0 g.now.0 t.now.0 h.now.0 }
+{
+    if !leq(&num(0), q) {
+        return false;
+    }
+    atleast(&sub(&sub(&sq(q), &times(&sq(s), g)), &times(&sq(t), h)), &minus(times(&times(&num(2), s), t)), &times(g, h))
+}
+
+#[total]
+fn gain_flat(a: &D, g: &D) -> D
+    requires { (a.now.1 ≤ 1000000) × (g.now.1 ≤ 4000000) }
+    ensures { result.0 ≡ specs.gain_flat a.now.0 g.now.0 }
+    ensures size { result.1 ≤ 14000000 }
+{
+    if leq(g, &sq(a)) { num(0) } else { plus(&times(&times(g, a), a), &sq(g)) }
+}
+
+#[total]
+fn gain_root(a: &D, g: &D) -> D
+    requires { (a.now.1 ≤ 1000000) × (g.now.1 ≤ 4000000) }
+    ensures { result.0 ≡ specs.gain_root a.now.0 g.now.0 }
+    ensures size { result.1 ≤ 14000000 }
+{
+    if leq(g, &sq(a)) { times(&times(&num(2), a), g) } else { num(0) }
+}
+
+#[total]
+fn cruise_ge(w: &D, l: &D, r: &D, v: &D, a: &D, s: &D) -> bool
+    requires { (w.now.1 ≤ 1000000) × (l.now.1 ≤ 1000000) × (r.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (s.now.1 ≤ 4000000) }
+    ensures { result ≡ specs.cruise_ge w.now.0 l.now.0 r.now.0 v.now.0 a.now.0 s.now.0 }
+{
+    let g = sub(v, l);
+    let h = sub(v, r);
+    let q = sub(&sub(&twice(a, &sub(&times(v, s), w)), &gain_flat(a, &g)), &gain_flat(a, &h));
+    two_ge(&q, &gain_root(a, &g), &g, &gain_root(a, &h), &h)
+}
+
+#[total]
+fn answer(n: u64, start: bool, up: bool, far: bool, quick: bool, hit: bool, run: bool, near: bool, loose: bool, past: bool) -> bool
+    ensures { result ≡ specs.answer n start up far quick hit run near loose past }
+{
+    if n == 1 {
+        start
+    } else if n == 2 {
+        start && up && far && (if quick { run } else { hit })
+    } else if n == 7 {
+        start && up && far
+    } else if n < 5 {
+        start && (up || loose || hit || n == 4 && past)
+    } else {
+        start && (up || loose && (near || hit || n == 6 && past))
+    }
+}
+
+#[total]
+fn arrive_flat(n: u64, s: &Side, v: &D, a: &D, tau: &D, q: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.arrive_flat n s.now.0 v.now.0 a.now.0 tau.now.0 q.now.0 }
+{
+    if n != 2 {
+        return true;
+    }
+    let m = sub(&plus(&s.r, &times(&half(), q)), &sq(a));
+    if leq(v, &m) {
+        return cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
+    }
+    leq(&plus(&plus(&twice(a, &s.w), &sq(&s.l)), &sq(&s.r)),
+        &plus(&times(&times(&num(2), &m), &m), &times(&sq(a), &plus(&plus(&plus(&m, &m), &s.l), &s.r))))
+}
+
+#[total]
+fn arrive_held(n: u64, s: &Side, v: &D, a: &D, tau: &D, q: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) }
+    ensures { result ≡ specs.arrive_held n s.now.0 v.now.0 a.now.0 tau.now.0 q.now.0 }
+{
+    let aa = sq(a);
+    let up = leq(&aa, q);
+    let start = leq(&sq(&sub(a, &s.f)), q);
+    let quick = up && atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q);
+    let known = plus(&sq(q), &times(&plus(&plus(&aa, &s.r), &s.r), q));
+    let asked = plus(&plus(&times(&aa, &sub(&s.r, &s.l)), &sq(&s.l)), &twice(a, &s.w));
+    let hit = atleast(&sub(&plus(&known, &sq(&s.r)), &asked), &minus(times(&times(&num(2), a), q)), q);
+    let run = cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
+    let past = atleast(&minus(plus(&plus(q, &times(&half(), &aa)), &s.r)), &times(&constant(3, 1), a), q)
+        || leq(&times(&num(9), &aa), &times(&num(16), q));
+    answer(n, start, up, true, quick, hit, run, false, false, past)
+}
+
+#[total]
+fn arrive_ramp(n: u64, s: &Side, v: &D, a: &D, tau: &D, x: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (x.now.1 ≤ 4000001) }
+    ensures { result ≡ specs.arrive_ramp n s.now.0 v.now.0 a.now.0 tau.now.0 x.now.0 }
+{
+    let c = sub(&s.r, &s.l);
+    let cc = sq(&c);
+    let xx = sq(x);
+    let e = sub(&xx, &c);
+    let u = plus(&xx, &c);
+    let sum = times(&times(&num(4), &plus(&s.l, &s.r)), &xx);
+    let quart = sq(&xx);
+    let steep = hill(&s.l, &s.r, &s.b);
+    let edge = times(&times(&num(2), &s.b), x);
+    let z = num(0);
+    let start = leq(&minus(times(&times(&num(2), &s.f), x)), &e);
+    let up = leq(&z, &e);
+    let far = !steep || leq(&edge, &u);
+    let quick = up && leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e));
+    let hit = leq(&plus(&times(&times(&num(4), &s.w), x), &cc), &plus(&quart, &sum));
+    let run = cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
+    let near = steep && leq(&u, &edge);
+    let past = leq(&plus(&plus(&times(&num(3), &quart), &sum), &cc), &z) || leq(&cc, &times(&num(3), &quart));
+    answer(n, start, up, far, quick, hit, run, near, true, past)
+}
+
+#[total]
+fn arrive_still(n: u64, s: &Side, v: &D, a: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.arrive_still n s.now.0 v.now.0 a.now.0 }
+{
+    let steep = hill(&s.l, &s.r, &s.b);
+    let z = num(0);
+    answer(n, leq(&z, &s.f), true, !steep, leq(v, &s.r), leq(&s.w, &z), cruise_ge(&s.w, &s.l, &s.r, v, a, &z), steep, true, false)
+}
+
+// Whether the least time is at most t.
+#[total]
+pub fn arrive(n: u64, s: &Side, v: &D, a: &D, t: &D) -> bool
+    requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { result ≡ specs.arrive n s.now.0 v.now.0 a.now.0 t.now.0 }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    let c = sub(&s.r, &s.l);
+    let z = num(0);
+    if leq(&tau, &z) {
+        return leq(&z, &tau) && leq(&c, &z) && arrive_still(n, s, v, a);
+    }
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    if leq(&plus(&sq(&x), &c), &times(&times(&num(2), a), &x)) {
+        arrive_ramp(n, s, v, a, &tau, &x)
+    } else if leq(&q, &times(&num(4), &sq(a))) {
+        leq(&z, &q) && arrive_held(n, s, v, a, &tau, &q)
+    } else {
+        arrive_flat(n, s, v, a, &tau, &q)
+    }
+}

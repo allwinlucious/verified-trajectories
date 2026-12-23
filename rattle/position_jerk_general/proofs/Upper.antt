@@ -1,0 +1,153 @@
+-- How far an arbitrary motion can travel in a given time, for unit jerk. The
+-- profile below rises for p - b, holds p for h, falls to -z, holds that for k and
+-- rises to f. No choice of regime is needed: velocity plus s^2/2 is convex in the
+-- time s, whatever the motion does between the holds.
+from Rattle.position_jerk_general.specs.Motion use Primitive, Motion
+from Rattle.position_jerk_general.crate.proofs.Phase use speed, distance
+from Rattle.position_jerk_general.crate.proofs.Compete use integrate, times_nonneg
+from RattleFloats.Proofs.Real use ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm, ≤_of_not-lt as le_of_not_lt, not-lt_of_≤, ≤_of_<
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- Inequalities of reals may be proved by cases on any statement.
+pub classical {ℓ} : (P : Type ℓ) (x y : ℝ) → (P → x ≤ y) → ((P → ⊥) → x ≤ y) → x ≤ y
+classical P x y left right =
+    le_of_not_lt x y (λ lt. not-lt_of_≤ x y (right (λ p. not-lt_of_≤ x y (left p) lt)) lt)
+
+pub reverse : (d u b w f v a j t : ℝ) → Motion d u b w f v a j t → Motion d w (neg f) u (neg b) v a j t
+reverse d u b w f v a j t (g, r, x, nn, g0, gt, r0, rt, dx, lim, slope, Pg, Pr) =
+    let start : t - 𝟘 ≡ t = ring (reify atom) (unfold alike in tt) in
+    let stop : t - t ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let twice : (s : ℝ) → t - (t - s) ≡ s = λ s. ring (reify atom) (unfold alike in tt) in
+    (λ s. neg (g (t - s)), λ s. r (t - s), λ s. neg (x (t - s)), nn,
+     ap (λ y. neg (g y)) start ∙ ap neg gt, ap (λ y. neg (g y)) stop ∙ ap neg g0,
+     ap r start ∙ rt, ap r stop ∙ r0,
+     rw (start, stop) (to_≡ (lin (of_≡ dx) (reify atom) unfold follows in tt)),
+     λ s lo hi.
+       let l = lim (t - s) (lin hi (reify atom) unfold follows in tt) (lin lo (reify atom) unfold follows in tt) in
+       (lin l.1 (reify atom) unfold follows in tt, lin l.0 (reify atom) unfold follows in tt, l.2, l.3),
+     λ s q lo sq hi.
+       let l = slope (t - q) (t - s) (lin hi (reify atom) unfold follows in tt)
+         (lin sq (reify atom) unfold follows in tt) (lin lo (reify atom) unfold follows in tt) in
+       (lin l.0 (reify atom) unfold follows in tt, lin l.1 (reify atom) unfold follows in tt),
+     λ s q lo sq hi c m k under.
+       let h = Pg (t - q) (t - s) (lin hi (reify atom) unfold follows in tt)
+         (lin sq (reify atom) unfold follows in tt) (lin lo (reify atom) unfold follows in tt)
+         (neg c) (neg m) (k + m * t) (λ y yl yh.
+           let u = under (t - y) (lin yh (reify atom) unfold follows in tt) (lin yl (reify atom) unfold follows in tt) in
+           lin (rw (twice y) at u) (reify atom) unfold follows in tt) in
+       lin h (reify atom) unfold follows in tt,
+     λ s q lo sq hi c m k under.
+       let h = Pr (t - q) (t - s) (lin hi (reify atom) unfold follows in tt)
+         (lin sq (reify atom) unfold follows in tt) (lin lo (reify atom) unfold follows in tt)
+         c (neg m) (k + m * t) (λ y yl yh.
+           let u = under (t - y) (lin yh (reify atom) unfold follows in tt) (lin yl (reify atom) unfold follows in tt) in
+           lin (rw (twice y) at u) (reify atom) unfold follows in tt) in
+       lin h (reify atom) unfold follows in tt)
+
+mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where
+
+  abbrev g : ℝ → ℝ
+  g = path.0
+  abbrev r : ℝ → ℝ
+  r = path.1
+  abbrev x : ℝ → ℝ
+  x = path.2
+
+  one0 : 𝟘 ≤ 𝟙 {R = ℝ}
+  one0 = lin tt (reify atom) unfold follows in tt
+
+  -- Velocity while the acceleration rises at the jerk limit, then at the limit a.
+  pub rising : (s : ℝ) → 𝟘 ≤ s → s ≤ t → r s ≤ u + b * s + ½ * s * s
+  rising s lo hi =
+      let h = path.11 𝟘 s (≤_refl _) lo hi 𝟙 𝟙 b (λ y yl yh.
+        let l = path.10 𝟘 y (≤_refl _) yl (lin (yh & hi) (reify atom) unfold follows in tt) in
+        lin (l.1 & of_≡ path.4) (reify atom) unfold follows in tt) in
+      lin (h & of_≡ path.6) (reify atom) unfold follows in tt
+
+  pub holding : (s q : ℝ) → 𝟘 ≤ s → s ≤ q → q ≤ t → r q ≤ r s + a * (q - s)
+  holding s q lo sq hi =
+      let h = path.11 s q lo sq hi 𝟙 𝟘 a (λ y yl yh.
+        let l = path.9 y (lin (yl & lo) (reify atom) unfold follows in tt) (lin (yh & hi) (reify atom) unfold follows in tt) in
+        lin l.1 (reify atom) unfold follows in tt) in
+      lin h (reify atom) unfold follows in tt
+
+  -- The first two phases.
+  pub first : (p h : ℝ) → b ≤ p → 𝟘 ≤ h → p - b + h ≤ t → a * h ≡ p * h
+      → (r (p - b + h) ≤ u + ½ * (p * p - b * b) + p * h)
+        × (x (p - b + h) - x 𝟘 ≤ distance u b 𝟙 (p - b) + (u + ½ * (p * p - b * b)) * h + ½ * p * h * h)
+  first p h bp h0 inside full =
+      let α = p - b in
+      let α0 : 𝟘 ≤ α = lin bp (reify atom) unfold follows in tt in
+      let αt : α ≤ t = lin (inside & h0) (reify atom) unfold follows in tt in
+      let e : (τ : ℝ) → 𝟘 + τ ≡ τ = λ τ. ring (reify atom) (unfold alike in tt) in
+      let top = rising α α0 αt in
+      let after = holding α (α + h) α0 (lin h0 (reify atom) unfold follows in tt) inside in
+      let one = integrate r x t path.12 u b 𝟙 𝟙 𝟘 (lin tt (reify atom) unfold follows in tt) (≤_refl _) one0 (≤_refl _)
+        α α0 (rw (e α) αt) (λ τ lo hi. rw (e τ)
+          (lin (rising τ lo (lin (hi & αt) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)) in
+      let two = integrate r x t path.12 (u + ½ * (p * p - b * b)) a 𝟘 𝟙 α (lin tt (reify atom) unfold follows in tt) one0 one0 α0
+        h h0 inside (λ τ lo hi.
+          let s = holding α (α + τ) α0 (lin lo (reify atom) unfold follows in tt)
+            (lin (hi & inside) (reify atom) unfold follows in tt) in
+          lin (s & top) (reify atom) unfold follows in tt) in
+      (lin (after & top & of_≡ full) (reify atom) unfold follows in tt,
+       lin ((rw (e α) at one) & two & multiple (½ * h) (of_≡ full)) (reify atom) unfold follows in tt)
+
+  -- Between two instants the velocity stays below the chord plus τ (L - τ) / 2.
+  chord : (s L τ : ℝ) → 𝟘 ≤ s → 𝟘 ≤ τ → τ ≤ L → s + L ≤ t
+      → L * r (s + τ) ≤ (L - τ) * r s + τ * r (s + L) + ½ * L * τ * (L - τ)
+  chord s L τ s0 τ0 τL hi =
+      let G = g (s + τ) in
+      let q = s + τ in
+      let left = path.11 s q s0 (lin τ0 (reify atom) unfold follows in tt)
+        (lin (τL & hi) (reify atom) unfold follows in tt) 𝟙 (neg 𝟙) (G + q) (λ y yl yh.
+          let l = path.10 y q (lin (s0 & yl) (reify atom) unfold follows in tt) yh
+            (lin (τL & hi) (reify atom) unfold follows in tt) in
+          lin l.0 (reify atom) unfold follows in tt) in
+      let right = path.11 q (s + L) (lin (s0 & τ0) (reify atom) unfold follows in tt)
+        (lin τL (reify atom) unfold follows in tt) hi (neg 𝟙) 𝟙 (neg G - q) (λ y yl yh.
+          let l = path.10 q y (lin (s0 & τ0) (reify atom) unfold follows in tt) yl
+            (lin (yh & hi) (reify atom) unfold follows in tt) in
+          lin l.0 (reify atom) unfold follows in tt) in
+      let m1 = mul_mono ℝ_algebra _ _ (L - τ) (lin τL (reify atom) unfold follows in tt) left in
+      let m2 = mul_mono ℝ_algebra _ _ τ τ0 right in
+      lin (m1 & m2) (reify atom) unfold follows in tt
+
+  pub middle : (s L : ℝ) → 𝟘 ≤ s → 𝟘 ≤ L → s + L ≤ t
+      → x (s + L) - x s ≤ ½ * L * (r s + r (s + L)) + rat (1 // 12) * L * L * L
+  middle s L s0 L0 hi =
+      classical (L ≤ 𝟘) _ _
+        (λ none.
+          let e : L ≡ 𝟘 = ≤_antisymm _ _ none L0 in
+          let z : s + 𝟘 ≡ s = ring (reify atom) (unfold alike in tt) in
+          rw (e, z) (lin tt (reify atom) unfold follows in tt))
+        (λ pos. mul_cancel ℝ_algebra _ _ L pos
+          (let scaled : Primitive t (λ s. L * r s) (λ s. L * x s) = λ y z lo yz hi c m k under.
+             let h = path.12 y z lo yz hi (c * L) m k (λ q ql qh.
+               lin (under q ql qh) (reify atom) unfold follows in tt) in
+             lin h (reify atom) unfold follows in tt in
+           let whole = integrate (λ s. L * r s) (λ s. L * x s) t scaled
+             (L * r s) (r (s + L) - r s + ½ * L * L) (neg L) L s
+             (≤_refl _) (lin L0 (reify atom) unfold follows in tt) L0 s0 L L0 hi
+             (λ τ lo le. lin (chord s L τ s0 lo le hi) (reify atom) unfold follows in tt) in
+           lin whole (reify atom) unfold follows in tt))
+
+-- The last two phases, read backwards.
+pub last : (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) (z k : ℝ)
+    → neg f ≤ z → 𝟘 ≤ k → z - neg f + k ≤ t → a * k ≡ z * k
+    → (path.1 (t - (z - neg f + k)) ≤ w + ½ * (z * z - neg f * neg f) + z * k)
+      × (path.2 t - path.2 (t - (z - neg f + k))
+          ≤ distance w (neg f) 𝟙 (z - neg f) + (w + ½ * (z * z - neg f * neg f)) * k + ½ * z * k * k)
+unfolding reverse
+last d u b w f v a t path z k fz k0 inside full =
+    let two = first d w (neg f) u (neg b) v a t (reverse d u b w f v a 𝟙 t path) z k fz k0 inside full in
+    let end : t - 𝟘 ≡ t = ring (reify atom) (unfold alike in tt) in
+    let whole = ap (λ y. path.2 y) end in
+    (two.0, lin (two.1 & of_≡ whole) (reify atom) unfold follows in tt)

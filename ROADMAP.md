@@ -24,7 +24,7 @@ is not enough, and anything only argued stays listed as open.
 | Step | Done when | Status |
 |---|---|---|
 | **Translator:** use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
-| **One-axis general binary:** one axis, any state to any state, a binary for the general case (jerk-limited moving states done) | optimal and within limits at every instant, proved | 🟡 in progress |
+| **One-axis general binary:** one axis, any state to any state, a binary for the general case | optimal and within limits at every instant, proved | ✅ [`position_jerk_general`](rattle/position_jerk_general/NOTES.md#what-is-proved): proved for every valid input; 1 to 5 ms a call on average, so slow for a control loop |
 | **Control-loop library:** one library with an online control loop that samples position, velocity and acceleration at time `t`, replans every cycle, validates input and reports errors | a C++ or Python program can drive a simulated joint with it | ⬜ spec written ([`spec/library-and-online-loop.md`](spec/library-and-online-loop.md)); nothing built or proved |
 | **Many-axes modes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 spec written for the modes ([`spec/many-axes-modes.md`](spec/many-axes-modes.md)); nothing built or proved for the modes — the time-synchronization core was already partly proved and compared (many axes) |
 | **Limits per direction, states outside the limits, and duration settings:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | proved and built, with the guarantees of its spec met | ⬜ spec written ([`spec/limits-and-durations.md`](spec/limits-and-durations.md)); nothing built or proved for it yet, beyond the one-axis pieces it builds on |
@@ -39,10 +39,10 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (our own specification, implemented by all eight verified binaries): all kinematic limits below
+- Accepted input range (our own specification, implemented by all nine verified binaries): all kinematic limits below
   `1e9`, duration at most `7e3`, anything else rejected with an error; accuracy is relative to the value and
   ulp-floored, as tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows.
-- The library is released only after the general any-state solver is proved. An importable C++/Python library
+- The library is released only after the general any-state solver is proved (done, 2026-12-23). An importable C++/Python library
   without a verdict ships beside the verified control program, labelled as such.
 
 ## The problems
@@ -57,16 +57,17 @@ binaries so far; the plan above says what comes next.
 | **S-curve** — velocity, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | **7-phase jerk-limited** — position rest to rest, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
 | **braking** — braking from any state, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
-| **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | 🟡 velocity from any state, position from any state, jerk-limited moving states: safety + optimality proofs, time-optimal (Lean in AnTT); general case next. The jerk-limited moving states solver takes under 0.1 ms a case on average and has the wider range and relative bounds. The library waits for the general any-state solver's proof | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
+| **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | ✅ velocity from any state, position from any state, jerk-limited moving states, general case: safety + optimality proofs, time-optimal (the general case proves its own optimum in AnTT). The jerk-limited moving states solver takes under 0.1 ms a case on average and has the wider range and relative bounds. The general solver takes 1 to 5 ms | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
 | **many axes** — many DoF, time-synchronized: any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | ⬜ | ✅ 10,000 cases, 0 unexpected differences |
 | **blends** — blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Blends | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
-Arbitrary states runs in three steps: **velocity from any state** velocity control from any `(v0, a0)` to any
+Arbitrary states ran in four steps: **velocity from any state** velocity control from any `(v0, a0)` to any
 `(vf, af)` with a jerk limit (`spec/velocity-state-1dof.md`, `VelocityState1D`); **position from any state** position
 from any `(p0, v0)` to any `(pf, vf)` without a jerk limit; **jerk-limited moving states** jerk-limited position from
 any `(p0, v0, 0)` to any `(pf, vf, 0)` (`spec/position-jerk-state-1dof.md`, `PositionJerkState1D`), whose binary is
 done — safety + optimality proofs, worst 1.73 ulp, under 0.1 ms a case on average, with the wider
-input range; the general nonzero-acceleration case is next. Many axes then takes any number of axes,
+input range; **the general case** any `(p0, v0, a0)` to any `(pf, vf, af)`
+(`spec/position-jerk-general-1dof.md`, `position_jerk_general`), proved too. Many axes then takes any number of axes,
 time-synchronized, from arbitrary states: from there an axis may not be able to stretch to every longer duration, so
 the common time is the earliest one every axis can meet.
 

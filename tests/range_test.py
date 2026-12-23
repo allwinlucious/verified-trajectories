@@ -30,8 +30,9 @@ from pathlib import Path
 
 import cases
 import check
-from common import (L_LO, T_HI, T_LO, WIDE_L_HI, _t_star_dec, brake_error, down,
-                    jerk_t_r, jerk_t_star, log_uniform, position_jerk_state_t_star_dec,
+from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, _t_star_dec,
+                    brake_error, down, jerk_t_r, jerk_t_star, log_uniform, numbers, pjgeneral_replay,
+                    position_jerk_general_error, position_jerk_state_t_star_dec,
                     position_jerk_state_tolerances, position_state_t_star,
                     position_state_tolerances, ramp_t_star, stop_optimum, velocity_error,
                     velocity_state_t_star, velocity_state_tolerances, up)
@@ -1099,6 +1100,337 @@ def range_position_jerk_state(binary, n, seed):
 
 
 # ---------------------------------------------------------------------------
+# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md)
+# ---------------------------------------------------------------------------
+
+PJGENERAL_JUMP = (-0.0019933333333333335, -0.1, 0, -0.099, 0.1, 0.1, 1, 5)
+PJGENERAL_EDGES = [
+    *(args for _, args, _ in PJGENERAL_EXAMPLES),
+    *((*args, 4, 1, 1) for args in (
+        (0.25, 0.03125, 0.25, 0.03125, 0.25), (0.875, 0.5, 1, 1.25, 1), (6.625, 0.5, 1, 2.25, 1),
+        (6.625, 2.25, -1, 0.5, -1), (6, 0.5, 1, 0.5, 1))),
+    (TINY, 1, 0, 1, 0, 2, 1, 1), (-TINY, 1, 0, 1, 0, 2, 1, 1), (TINY, 0, 0, 0, 0, 1, 1, 1),
+    (TINY, 0, 0, 0, 0, 1e-6, 1e-6, 1e-6), (0, TINY, 0, 0, 0, 1, 1, 1),
+    (0, TINY, TINY, 0, 0, 1e6, 1e6, 1e6), (0, 0, TINY, 0, 0, 1, 1, 1), (TINY, 0, 1, 0, 1, 1, 1, 1),
+    (down(3.), 1, 0, 2, 0, 3, 1, 1), (up(3.), 1, 0, 2, 0, 3, 1, 1),
+    (-10000, -1e6, 1e-6, 1e6, 1e-6, 1e6, 1e-6, 1e-6), (10000, 0, 0, 0, 0, 1e-6, 1e-6, 1e-6),
+    (-10000, 0, 0, 0, 0, 1e6, 1e6, 1e6),
+    (-0.0004401230895697249, -4.401230947212526, 0, -4.401230792666694,
+     0.0030909166386831046, 4.401230947212526, 4.540316968200775, 30.909166386831046),
+    (-0.0002317177441827061, -2.3171780608159396, 0, -2.317176203849303,
+     0.037139332727961244, 2.3171780608159396, 2.761051489175535, 371.39332727961244),
+    # A negative cruise, even below one ulp, can precede a gap in feasible times.
+    PJGENERAL_JUMP, (*(-x for x in PJGENERAL_JUMP[:5]), *PJGENERAL_JUMP[5:]),
+    (down(PJGENERAL_JUMP[0]), *PJGENERAL_JUMP[1:]), (up(PJGENERAL_JUMP[0]), *PJGENERAL_JUMP[1:]),
+    (-0.0004895833333333333, -0.1, 0, -0.09375, 2.5, 0.1, 10, 500),
+    (-0.002377807281587995, -1.1890107625821256, 0, -1.1886893972177415,
+     0.3213653643840813, 1.1890107625821256, 11.866290150963785, 160.68268219204066),
+    (-0.0028628417546078914, -2.8629935258528825, 0, -2.8625382121179093,
+     0.9106274699460213, 2.8629935258528825, 1.3466589754458342, 910.6274699460213),
+    # A full-jerk ramp through zero has exactly one admissible displacement at its minimum duration.
+    *((s*d, s*0.25, -s*0.5, s*0.625, s, 1, 1, 1) for s in (1, -1) for d in (0.375, up(0.375))),
+    # Independent switch rounding loses the short time when p and z nearly cancel.
+    (-8.109624285376666e-05, -0.8101984623894128, -15.2793229650753, -0.8117263946859203,
+     -15.2793229650753, 1.2888616402170534, 15.2793229650753, 527.2017430447977),
+    (0.00011577644135042592, 1.1575025527815406, 5.261492431062086, 1.1580250603281432,
+     5.188658500990983, 3.1422352891524463, 12.339594684797591, 806.4932549727596),
+    # A double root at p+z = 1/4 disappears one distance step above the tangent.
+    *((x, -0.2421875, 0.875, 0.1953125, 0.875, 1, 1.5, 1) for x in (-1/128, up(-1/128), down(-1/128))),
+    # Scaled times above 2^52 and a subnormal in just one coordinate.
+    (0, -1e6, 1e-6, 1e6, 1e-6, 1e6, 1e-6, 1e6), (10000, 1e6, 0, -1e6, 0, 1e6, 1e-6, 1e6),
+    (TINY, 1, 0, 1, 0, 1, 1, 1), (TINY, 1, TINY, 1, TINY, 2, 1, 1), (0, 1, TINY, 1, 0, 2, 1, 1),
+    (-1, 0, TINY, 0, 0, 1, 1, 1), (TINY, 0, 0, TINY, 0, 1, 1, 1), (TINY, 1, 0, 1, 0, 1, 1e6, 1e6),
+    (-0., -0., -0., 0, 0, 1, 1, 1),
+    # Rounding both the total and the cruise down can lose two spacings.
+    (7.944630754938178, 0.12370009290386419, -0.0026209585306311567, 0.4126231274086418,
+     -0.757161306300012, 0.5445889542970745, 2.658772157400625, 17.95125036388621),
+    # Reflection must preserve zero acceleration. A one-word speed deficit or travel against the velocity
+    # must leave the cruise branch.
+    (-7, -3, -0., -3, 0, 3, 2, 5), (10000, 1e-6, 0, 1e-6, 0, 1e-6, 1, 1e6),
+    (2, down(1.), 0, 1, 0, 1, 1, 1), (-1, 1, 0, 1, 0, 1, 1, 1),
+    # Identical moving states, and a rising line and a cruise in the mirrored direction.
+    (0, 0.5, -0.25, 0.5, -0.25, 1, 1, 1), (-0.375, -0.25, 0.5, -0.625, -1, 1, 1, 1),
+    (-7, -3, 0, -3, 0, 3, 2, 5), (0, 0, 0, 0, 0, 1, 1, 1),
+    # Travel at the speed limit for a time just above a word, and for less than one unit.
+    (up(3.), 3, 0, 3, 0, 3, 1, 1), (TINY, 1.25, 0, 1.25, 0, 1.25, 1, 1),
+]
+# At the speed cap the exact optimum is D/V. Halving either allowance fails.
+PJGENERAL_TIGHT = [
+    ("half the relative term", (up(up(1.99)), 1.99, 0, 1.99, 0, 1.99, 1, 1), Q(1, 2**53), Q(1, 2**1074)),
+    ("half the absolute term", (TINY, .9, 0, .9, 0, .9, 1, 1), Q(1, 2**52), Q(1, 2**1075)),
+]
+
+
+def pjgeneral_valid(case):
+    return position_jerk_general_error(case) is None
+
+
+def pjgeneral_tick_cases(n=15000):
+    """Targets a single constant-jerk control interval ahead, rounded to binary64."""
+    rng = random.Random(20261221)
+    out = []
+    for i in range(n):
+        v, a, j = rng.uniform(.1, 5), rng.uniform(1, 20), rng.uniform(1, 1000)
+        t = rng.choice((.0001, .0005, .001, .002, .005, .01))
+        sign = rng.choice((-1, 1))
+        u, b = rng.uniform(-v, v), rng.uniform(-a, a)
+        slope = sign*j
+        if i % 5 == 0:
+            u, b = -sign*v, 0
+        elif i % 5 == 1:
+            b, slope = sign*a, 0
+        elif i % 5 == 2:
+            slope = rng.uniform(-j, j)
+        d = u*t + b*t*t/2 + slope*t*t*t/6
+        w, f = u + b*t + slope*t*t/2, b + slope*t
+        case = (d, u, b, w, f, v, a, j)
+        if abs(w) <= v and abs(f) <= a and pjgeneral_valid(case):
+            out.append(case)
+    return out
+
+
+def pjgeneral_random_cases(rng, n):
+    """Random states: same-sign accelerations with a small speed change (gaps in the feasible times), speed
+    saturation, and negative speeds with small displacements."""
+    out = []
+    while len(out) < n:
+        kind = len(out) % 4
+        v, a, j = rng.uniform(.2, 3), rng.uniform(.3, 4), rng.choice((1.0, rng.uniform(.3, 10)))
+        u, w = rng.uniform(-v, v), rng.uniform(-v, v)
+        b, f = rng.uniform(-a, a), rng.uniform(-a, a)
+        d = rng.uniform(-3, 3)
+        if kind == 1:
+            sign = rng.choice((-1, 1))
+            b, f = sign*rng.uniform(a/2, a), sign*rng.uniform(a/2, a)
+            w = max(-v, min(v, u + rng.uniform(-.1, .1)))
+        elif kind == 2:
+            v = rng.uniform(.05, .5)
+            u, w, d = rng.uniform(-v, v), rng.uniform(-v, v), rng.uniform(-20, 20)
+        elif kind == 3:
+            u, w, d = -abs(u), -abs(w), rng.uniform(-.3, .3)
+        case = (d, u, b, w, f, v, a, j)
+        if pjgeneral_valid(case):
+            out.append(case)
+    return out
+
+
+def pjgeneral_wide_state(rng, corners=False):
+    """Limits over the whole accepted range (or at its ends) and end states within them, some at the headroom."""
+    pick = (lambda: rng.choice((LO, up(LO), 1.0, down(HI)))) if corners else (lambda: pjstate_limit(rng))
+    v, a, j = pick(), pick(), pick()
+    if not corners and rng.random() < .3:
+        a = min(max(math.sqrt(v*j)*10**rng.uniform(-1, 1), LO), down(HI))
+    top = min(a, 2*math.sqrt(v*j))
+
+    def value(m):
+        return rng.choice((0., m, -m, rng.uniform(-m, m), rng.uniform(-m, m),
+                           rng.uniform(-m, m)*10**rng.uniform(-9, 0)))
+
+    u, b, w, f = value(v), value(top), value(v), value(top)
+    if rng.random() < .3:  # next to the most acceleration that this speed leaves room for
+        side = rng.choice((-1, 1))
+        b = side*min(a, math.sqrt(2*j*max(0., v - side*u)))
+        b = max(-a, min(a, rng.choice((b, up(b), down(b)))))
+    return u, b, w, f, v, a, j
+
+
+def pjgeneral_wide_cases(rng, n, corners=False):
+    """Some of these are invalid by a unit in the last place."""
+    out = []
+    while len(out) < n:
+        u, b, w, f, v, a, j = pjgeneral_wide_state(rng, corners)
+        t = 10**rng.uniform(-6, 4.2)
+        d = rng.choice((0., TINY, u*t, rng.uniform(-1, 1)*v*t, rng.uniform(-1, 1)*v*(a/j + v/a),
+                        rng.uniform(-1, 1)*10.0**rng.choice((0, 9, 30, 300))))
+        case = (d, u, b, w, f, v, a, j)
+        if pjgeneral_valid(case) or rng.random() < .02:
+            out.append(case)
+    return out
+
+
+def pjgeneral_at_level(l, r, b, f, v, a, y):
+    """(duration, displacement) of the furthest profile with the lower switch and hold y = z + k, for jerk 1 and
+    l <= r. None where there is none. From v on the answer is the shortest one with a cruise."""
+    z = min(y, a)
+    m = min(r + (y*y if y <= a else a*y), v) if y >= 0 else r + y*y
+    if m < l:
+        return None
+
+    def ramp(g):
+        return 2*g.sqrt() if g <= a*a else a + g/a
+
+    rise, fall = ramp(m - l), ramp(m - r) if y >= 0 else 2*z
+    return (rise + fall + f - b,
+            ((m + l)*rise + (m + r)*fall)/2 - l*b + r*f - (b**3 - f**3)/6)
+
+
+def pjgeneral_level_cases(rng, n, wide=False, cap=False):
+    """Targets on the envelope of the furthest profiles, a few units in the last place off: where the regime
+    changes, where the envelope turns (which starts and ends the gaps), or with a least time of 7000 s."""
+    out = []
+    while len(out) < n:
+        if wide or cap:
+            u, b, w, f, v, a, j = pjgeneral_wide_state(rng)
+        else:
+            v, a, j = rng.uniform(.2, 3), rng.uniform(.3, 4), rng.choice((1.0, rng.uniform(.3, 10)))
+            u, b, w, f = rng.uniform(-v, v), rng.uniform(-a, a), rng.uniform(-v, v), rng.uniform(-a, a)
+            if rng.random() < .3:  # the area turns next to its lowest level, at a quarter of a
+                a, j, v = rng.uniform(.5, 2), 1.0, rng.uniform(2, 4)
+                c = a*rng.uniform(.24, .28)
+                r = -c*c + a*c/2 + a*a*rng.uniform(-.002, .002)
+                f, b = rng.uniform(c, a), rng.uniform(-a, a*.5)
+                u, w = r - (a*a - c*c) + b*b/2, r + f*f/2
+        if not pjgeneral_valid((0., u, b, w, f, v, a, j)):
+            continue
+        with localcontext() as ctx:
+            ctx.prec = 60
+            U, B, W, F, V, A, J = map(Decimal, (u, b, w, f, v, a, j))
+            U, W, V = U*J, W*J, V*J
+            if W - F*F/2 < U - B*B/2:  # read it backwards
+                U, B, W, F = W, -F, U, -B
+            l, r = U - B*B/2, W - F*F/2
+            if cap:
+                time, reach = pjgeneral_at_level(l, r, B, F, V, A, (V - r).sqrt() + (V - r)/A)
+                goal = 7000*J
+                if time <= goal:
+                    reach += V*(goal - time)
+                else:
+                    lo, hi = Decimal(0), (V - r).sqrt() + (V - r)/A
+                    for _ in range(190):
+                        mid = (lo + hi)/2
+                        time, reach = pjgeneral_at_level(l, r, B, F, V, A, mid)
+                        lo, hi = (mid, hi) if time < goal else (lo, mid)
+            else:
+                squares = [A*A - (r - l), B*B - (r - l), V - r, A*A/16 - r]
+                levels = [Decimal(0), A, -F, -A/4, (V - r)/A]
+                levels += [s*x.sqrt() for x in squares[:3] if x >= 0 for s in (1, -1)]
+                if squares[3] >= 0:
+                    levels += [-A/4 + s*squares[3].sqrt() for s in (1, -1)]
+                turn = 4*(l + r)**2 - 3*(r - l)**2
+                if turn >= 0:
+                    for s in (1, -1):
+                        x = (-2*(l + r) + s*turn.sqrt())/3
+                        if x > 0:
+                            levels.append((x.sqrt() - (r - l)/x.sqrt())/2)
+                levels = [y for y in levels if y >= -F] or [Decimal(0)]
+                y = rng.choice(levels) if rng.random() < .8 else Decimal(rng.uniform(float(-F), float(2*A)))
+                found = pjgeneral_at_level(l, r, B, F, V, A, y)
+                if found is None:
+                    continue
+                reach = found[1]
+            d = float(reach/(J*J))
+        for _ in range(rng.randrange(3)):
+            d = rng.choice((up, down))(d)
+        if not cap and rng.random() < .15:
+            d += rng.uniform(-1e-4, 1e-4)*abs(d)
+        sign = rng.choice((1, -1))
+        out.append((sign*d, sign*u, sign*b, sign*w, sign*f, v, a, j))
+    return out
+
+
+def pjgeneral_bad_cases():
+    good = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
+    end = [up(1.0), -up(1.0), MAX, INF, -INF, NAN]
+    bad = {0: [INF, -INF, NAN], **{k: end for k in (1, 2, 3, 4)}, **{k: outside for k in (5, 6, 7)}}
+    out = [(*good[:k], x, *good[k+1:]) for k, values in bad.items() for x in values]
+    # No room to take the acceleration away.
+    out += [(1., 9., 0., 0., 0., 1., 1., 1.), (0., 9., 0., 9., 0., 1., 1., 1.), (0., 1., 1., 0., 0., 1., 1., 1.),
+            (0., 0., 0., 1., -1., 1., 1., 1.), (0., 1., TINY, 0., 0., 1., 1., 1.), (0., 0., 0., -1., TINY, 1., 1., 1.)]
+    return out
+
+
+def pjgeneral_chunk(job):
+    """The binary's answers on some cases: statuses, failures and the largest shares of the bounds."""
+    binary, cases_list = job
+    text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
+    lines = invoke(binary, text).splitlines()
+    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
+    statuses, failures, used = Counter(), [], [Q(0)]*4
+    for i, (case, line) in enumerate(zip(cases_list, lines)):
+        name, status, *tokens = line.split()
+        assert name == str(i) and len(tokens) == 6, line
+        statuses[status] += 1
+        try:
+            fields = numbers(tokens)
+            found = check.position_jerk_general_result(case, status, fields)
+        except ValueError as error:
+            failures.append(f"{error}: {case} -> {line}")
+            continue
+        if found is None:
+            continue
+        time, lo, hi = found
+        _, over, speed, place = pjgeneral_replay(case, fields)
+        v, j = Q(case[5]), Q(case[7])
+        shares = (over/(PJGENERAL_SLACK*v), speed/(PJGENERAL_SLACK*v),
+                  place/(PJGENERAL_SLACK*v*(time + Q(1, 2**1022)/j)),
+                  max(time-lo, hi-time)/(lo/2**52 + Q(1, 2**1074)/j))
+        used = list(map(max, used, shares))
+    return statuses, failures, used
+
+
+def pjgeneral_run(binary, cases_list, title):
+    # Spread the slow cases, which come in runs, over the parts.
+    parts = max(1, min(len(cases_list)//50, 256))
+    with ProcessPoolExecutor() as pool:
+        found = list(pool.map(pjgeneral_chunk, [(binary, cases_list[i::parts]) for i in range(parts)]))
+    statuses = sum((s for s, _, _ in found), Counter())
+    failures = [x for _, bad, _ in found for x in bad]
+    used = [max(shares) for shares in zip(*(u for _, _, u in found))]
+    names = ("speed limit", "final speed", "final position", "duration")
+    print(f"{title}: {len(cases_list)} cases, {len(failures)} failures, {dict(sorted(statuses.items()))}; largest share "
+          "of the bounds: " + ", ".join(f"{name} {float(x):.4f}" for name, x in zip(names, used)), flush=True)
+    for failure in failures[:10]:
+        print(failure)
+    return len(failures)
+
+
+def range_position_jerk_general(binary, n, seed):
+    rng = random.Random(seed)
+    failures = 0
+    for title, cases_list in (
+            ("one control interval ahead", pjgeneral_tick_cases()),
+            ("generated states", [args for _, args in cases.position_jerk_general_cases(n, seed)]),
+            ("gaps, speed saturation, small moves", pjgeneral_random_cases(rng, n // 4)),
+            ("changes of regime", pjgeneral_level_cases(rng, n // 4)),
+            ("changes of regime, whole range", pjgeneral_level_cases(rng, n // 8, wide=True)),
+            ("least time of about 7000 s", pjgeneral_level_cases(rng, n // 8, cap=True)),
+            ("whole range", pjgeneral_wide_cases(rng, n // 4)),
+            ("ends of the range", pjgeneral_wide_cases(rng, n // 8, corners=True)),
+            ("invalid input", pjgeneral_bad_cases())):
+        failures += pjgeneral_run(binary, cases_list, title)
+    print(f"position_jerk_general binary: {failures} failures")
+    return 1 if failures else 0
+
+
+def pjgeneral_malformed_rows(binary):
+    """Rows that cannot be read are refused, and the next row is still answered."""
+    bad = ["nan 0 0 0 0 1 1 1", "inf 0 0 0 0 1 1 1", "1 0 0 0 0 -1 1 1", "0 0 0 0 0 0 0 0", "1 0 0",
+           "x 0 0 0 0 1 1 1", "0 0 0 0 0 1 1 1 1", ""]
+    text = "# a comment\n\n" + "".join(f"{i} pjgeneral {row}\n" for i, row in enumerate(bad))
+    text += "kind pjstate 0 0 0 0 0 1 1 1\nlong pjgeneral 1e300 0 0 0 0 1 1 1\nlast pjgeneral 0 0 0 0 0 1 1 1\n"
+    output = invoke(binary, text).splitlines()
+    zeros = " 0"*6
+    if (output[:-2] != [f"{i} ErrorInvalidInput{zeros}" for i in (*range(len(bad)), "kind")]
+            or output[-2] != f"long ErrorTrajectoryDuration{zeros}" or not output[-1].startswith("last ok ")):
+        raise ValueError(f"unexpected response to malformed rows: {output}")
+    print(len(bad) + 1, "malformed or invalid rows refused")
+
+
+def edges_position_jerk_general(binary):
+    failures = pjgeneral_run(binary, PJGENERAL_EDGES + [case for _, case, _, _ in PJGENERAL_TIGHT],
+                             "position_jerk_general edges")
+    pjgeneral_malformed_rows(binary)
+    text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, (_, case, _, _) in enumerate(PJGENERAL_TIGHT))
+    for (name, case, eps, eta), line in zip(PJGENERAL_TIGHT, invoke(binary, text).splitlines()):
+        time, best = pjgeneral_replay(case, numbers(line.split()[2:]))[0], Q(case[0])/Q(case[5])
+        if abs(time - best) <= eps*best + eta:
+            raise ValueError(f"not tight: {name}")
+        print(f"tight: {name} fails on {case}")
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------------------
 # Comparison with Ruckig over the range both accept
 # ---------------------------------------------------------------------------
 
@@ -1402,12 +1734,14 @@ PROGRAMS = {
     "position_state": (range_position_state, edges_position_state),
     "position_jerk": (range_position_jerk, edges_position_jerk),
     "position_jerk_state": (range_position_jerk_state, edges_position_jerk_state),
+    "position_jerk_general": (range_position_jerk_general, edges_position_jerk_general),
     "brake": (range_brake, edges_brake),
 }
 COMPARE = {
     "velocity_state": check.compare_velocity_state_optimality,
     "position_state": check.compare_position_state_optimality,
     "position_jerk_state": check.compare_position_jerk_state_optimality,
+    "position_jerk_general": check.compare_position_jerk_general_optimality,
 }
 
 

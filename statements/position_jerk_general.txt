@@ -1,0 +1,715 @@
+== Rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+== rattle/position_jerk_general/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(
+name = "position_jerk_general",
+o3 = True,
+deps = ["@rattle//library/std"],
+)
+
+== rattle/position_jerk_general/src/check.rt
+#![dialect(Rattle)]
+use crate::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+#[total] pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> Result<(
+  bool,(u64, u64, u64, u64, u64)), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.Answer d u b w f v a j result }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/position_jerk_general/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+fn main()
+calls check::Error, check::fastest
+
+== rattle/position_jerk_general/specs/Contract.antt
+from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
+from Prim.Native.Nat use ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌≪◌
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+abbrev pub real : ℚ → ℝ
+real =
+  rat { R =
+  ℝ }
+abbrev pub signed : Bool → ℝ → ℝ
+signed t x =
+  cond t (neg x) x
+abbrev pub phases : Bool → Words → ℝ → ℝ → ℝ → ℝ → List (ℝ
+  × ℝ)
+phases t (p, z, h, k, c) b f j i =
+  let P =
+  real (value p) in
+  let Z =
+  real (value z) in
+  let β =
+  signed t b in
+  let φ =
+  signed t f in
+  let J =
+  signed t j in
+  cond (leb (value c) Q0) ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * real (
+  value k)) ∷ (J, i * (Z + φ)) ∷ []) ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i *
+  real (value c)) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k)) ∷ (J, i * (Z + φ)) ∷ [])
+abbrev pub total : Bool → Words → ℝ → ℝ → ℝ
+total t (p, z, h, k, c) b f =
+  let P =
+  real (value p) in
+  let Z =
+  real (value z) in
+  (P - signed t b) + real (value h) + (P + Z) + real (value c) + real (value k) + (Z + signed t f)
+abbrev pub slack : ℝ
+slack =
+  rat (1 // (2 ^ 43))
+abbrev pub Arrives : (d w f v i T : ℝ) → ℝ → ℝ → ℝ → Type 1
+Arrives d w f v i T x u b =
+  (abs (x - d) ≤ slack * v * (T + rat (1 // (2 ^ 1022)) * i))
+  × (abs (u - w) ≤ slack * v)
+  × (b ≡ f)
+abbrev pub Safe : (d u b w f v a j : ℝ) → Bool
+  × Words → Type 1
+Safe d u b w f v a j (t, row) =
+  (𝟘 ≤ real (value row.4))
+  × ((i : ℝ) → j * i ≡ 𝟙 → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total
+  t row b f)))
+abbrev pub longest : ℝ
+longest =
+  rat (7000 // 1)
+abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool
+  × Words → Type 1
+Fastest d u b w f v a j (t, row) =
+  (best : ℝ)
+  × IsLeast d u b w f v a j best
+  × (best ≤ longest)
+  × Accurate j best (total t row b f)
+  × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
+TooLong d u b w f v a j =
+  (best : ℝ)
+  × IsLeast d u b w f v a j best
+  × (best ≤ longest → ⊥)
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) ≪ 9218868437227405312
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
+abbrev pub Turns : ℚ → ℚ → ℚ → ℚ → Type 0
+Turns u b v j =
+  let two =
+  (2 // 1) ⊠ j in
+  (Q.𝟘 ≼ b → two ⊠ u ⊞ b ⊠ b ≼ two ⊠ v)
+  × (b ≼ Q.𝟘 → Q.neg (two ⊠ v) ≼ two ⊠ u ⊟ b ⊠ b)
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs d u b w f v a j =
+  Finite d
+  × Finite u
+  × Finite b
+  × Finite w
+  × Finite f
+  × Finite v
+  × Finite a
+  × Finite j
+  × Limit v
+  × Limit a
+  × Limit j
+  × Within u v
+  × Within w v
+  × Within b a
+  × Within f a
+  × Turns (value u) (value b) (value v) (value j)
+  × Turns (value w) (Q.neg (value f)) (value v) (value j)
+
+== rattle/position_jerk_general/specs/Lib.antt
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from std.Option use Option, none, some
+from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+pub mod Model
+pub from Rattle.position_jerk_general.specs.Model use above, answer, area_ge, arrive, arrive_flat, arrive_held
+  , arrive_ramp, arrive_still, asked_other, atleast, back, cruise_ge, decide, edge_ge, fast, flat_area, follow
+  , gain_flat, gain_root, gap_ge, held_area, held_early, held_end, held_past, held_past_edge, held_top, hill,
+  hollow, junction, low_start, oriented, other, pick, ramp_early, ramp_end, ramp_ge, ramp_past, ramp_past_edge
+  , ramp_top, resume, Side, start_ge, starts_held, swap, twice, two_ge
+pub mod Motion
+pub mod Solve
+pub mod Contract
+pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Safe, TooLong,
+  Turns, Within
+pub from Rattle.position_jerk_general.specs.Solve use at, bisect, differ, down, finish, floor, Found, hold_word
+  , least, least_time, magnitude, plain, prepared, rest, row, row_cruise, row_first, row_flat, row_gap,
+  row_held, row_ramp, solve, switch_word, top, turn, value, Words
+use reals.Rational.Rat as Q
+abbrev pub digits : List ℕ → ℕ
+digits [] =
+  0
+digits (x ∷ xs) =
+  digits xs * 18446744073709551616 + x
+abbrev pub number : List ℕ → ℕ
+number xs =
+  digits (reverse xs)
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e =
+  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+abbrev pub Finds : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 0
+Finds d u b w f v a j (Ok p) =
+  Inputs d u b w f v a j
+  × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
+Finds d u b w f v a j (Err InvalidInput) =
+  ¬ (Inputs d u b w f v a j)
+Finds d u b w f v a j (Err TrajectoryDuration) =
+  Inputs d u b w f v a j
+  × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 1
+Answer d u b w f v a j (Ok p) =
+  Inputs d u b w f v a j
+  × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v))
+  (real (value a)) (real (value j)) p
+  × Fastest (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v
+  )) (real (value a)) (real (value j)) p
+Answer d u b w f v a j (Err InvalidInput) =
+  Lift (¬ (Inputs d u b w f v a j))
+Answer d u b w f v a j (Err TrajectoryDuration) =
+  Inputs d u b w f v a j
+  × TooLong (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v
+  )) (real (value a)) (real (value j))
+
+== rattle/position_jerk_general/specs/Model.antt
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+abbrev pub either : Bool → Bool → Bool
+either x y =
+  cond x true y
+abbrev pub also : Bool → Bool → Bool
+also x y =
+  cond x y false
+abbrev pub atleast : ℚ → ℚ → ℚ → Bool
+atleast q s w =
+  cond (leb 𝟘 q) (cond (leb 𝟘 s) true (leb (s * s * w) (q * q))) (cond (leb 𝟘 s) (leb (q * q) (s * s * w))
+  false)
+abbrev pub ramp_ge : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_ge w l r y =
+  let m =
+  r + y * y in
+  atleast ((m + r) * y - w) (m + l) (r - l + y * y)
+abbrev pub held_area : ℚ → ℚ → ℚ → ℚ → ℚ
+held_area l r a y =
+  (l + r + y * y) * (a * a + (r - l) + y * y) + (2 // 1) * a * y * (r + r + y * y)
+abbrev pub flat_area : ℚ → ℚ → ℚ → ℚ → ℚ
+flat_area l r a y =
+  let m =
+  r + a * y in
+  (m + l) * (a * a + (r - l) + a * y) + (m + r) * a * (a + y)
+abbrev pub twice : ℚ → ℚ → ℚ
+twice a w =
+  (2 // 1) * a * w
+abbrev pub area_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+area_ge w l r a y =
+  cond (leb y a) (cond (leb (r - l + y * y) (a * a)) (ramp_ge w l r y) (leb (twice a w) (held_area l r a y))) (
+  leb (twice a w) (flat_area l r a y))
+abbrev pub edge_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+edge_ge w l r p s g =
+  let m =
+  r + g in
+  atleast ((m + l) * p - w) (s * (m + r)) g
+abbrev pub held_past : ℚ → ℚ → ℚ → Bool
+held_past r a y =
+  either (leb (y * y + (1 // 2) * a * y + r) 𝟘) (leb 𝟘 ((4 // 1) * y + a))
+abbrev pub held_past_edge : ℚ → ℚ → ℚ → Bool
+held_past_edge r a g =
+  either (atleast (neg (g + r)) ((1 // 2) * a) g) (atleast a (neg (4 // 1)) g)
+abbrev pub ramp_past : ℚ → ℚ → ℚ → Bool
+ramp_past l r y =
+  let g =
+  r - l + y * y in
+  either (atleast (neg (r + y * y)) (neg ((1 // 2) * y)) g) (atleast (g + y * y) ((4 // 1) * y) g)
+abbrev pub ramp_past_edge : ℚ → ℚ → ℚ → Bool
+ramp_past_edge r p g =
+  either (atleast (neg (r + g)) ((1 // 2) * p) g) (atleast (p * p + g) (neg ((4 // 1) * p)) g)
+abbrev pub held_top : ℚ → ℚ → ℚ → ℚ → Bool
+held_top w l r a =
+  let d =
+  (1 // 16) * a * a - r in
+  also (leb 𝟘 d) (atleast ((1 // 32) * (a * a * a * a + (32 // 1) * a * a * l + (8 // 1) * a * a * r - (32 // 1
+  ) * l * l) - twice a w) ((2 // 1) * a * d) d)
+abbrev pub ramp_top : ℚ → ℚ → ℚ → Bool
+ramp_top w l r =
+  let s =
+  l + r in
+  let n =
+  (4 // 1) * s * s - (3 // 1) * (r - l) * (r - l) in
+  also (leb s 𝟘) (also (leb 𝟘 n) (also (leb w 𝟘) (atleast ((27 // 1) * w * w + (32 // 1) * s * s * s - (6 // 1
+  ) * s * n) n n)))
+abbrev pub junction : ℚ → ℚ → ℚ → ℚ
+junction l r a =
+  a * a - (r - l)
+abbrev pub hollow : ℚ → ℚ → ℚ → ℚ
+hollow l r b =
+  b * b - (r - l)
+abbrev pub hill : ℚ → ℚ → ℚ → Bool
+hill l r b =
+  cond (leb b 𝟘) false (cond (leb (hollow l r b) 𝟘) false true)
+abbrev pub low_start : ℚ → ℚ → ℚ → ℚ → Bool
+low_start l r b f =
+  cond (hill l r b) (leb (hollow l r b) (f * f)) true
+abbrev pub held_early : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+held_early w l r a f =
+  let j =
+  junction l r a in
+  also (not (held_past r a (neg f))) (also (cond (leb j 𝟘) true (held_past_edge r a j)) (held_top w l r a))
+abbrev pub held_end : ℚ → ℚ → ℚ → ℚ → Bool
+held_end w l r a =
+  let j =
+  junction l r a in
+  cond (leb j 𝟘) (leb (twice a w) (held_area l r a 𝟘)) (edge_ge w l r a (neg (1 // 1)) j)
+abbrev pub starts_held : ℚ → ℚ → ℚ → ℚ → Bool
+starts_held l r a f =
+  not (leb (r - l + f * f) (a * a))
+abbrev pub ramp_early : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+ramp_early w l r a b f =
+  also (not (leb (r - l) 𝟘)) (also (not (cond (starts_held l r a f) (ramp_past_edge r a (junction l r a)) (
+  ramp_past l r (neg f)))) (also (cond (hill l r b) (ramp_past_edge r b (hollow l r b)) true) (ramp_top w l r)
+  ))
+abbrev pub ramp_end : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_end w l r b =
+  cond (hill l r b) (edge_ge w l r b (neg (1 // 1)) (hollow l r b)) (ramp_ge w l r 𝟘)
+abbrev pub pick : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
+pick w l r a b f =
+  cond (either (not (low_start l r b f)) (leb f 𝟘)) 2 (cond (also (starts_held l r a f) (held_early w l r a f)
+  ) 4 (cond (also (starts_held l r a f) (held_end w l r a)) 3 (cond (leb (junction l r a) 𝟘) 2 (cond (
+  ramp_early w l r a b f) 6 (cond (ramp_end w l r b) 5 (cond (hill l r b) 0 2))))))
+abbrev pub fast : ℚ → ℚ → ℚ → ℚ → Bool
+fast v r a y =
+  leb v (cond (leb y a) (r + y * y) (r + a * y))
+abbrev pub above : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+above l r b f y =
+  also (leb 𝟘 y) (also (leb (neg f) y) (either (not (hill l r b)) (leb (hollow l r b) (y * y))))
+abbrev pub reach_high : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_high w l r v a b f y =
+  also (above l r b f y) (either (fast v r a y) (area_ge w l r a y))
+abbrev pub within : Bool → Bool → Bool → Bool → Bool → Bool
+within turned inside after hit past =
+  also inside (either after (either hit (also turned past)))
+abbrev pub ramp_inside : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+ramp_inside l r a f y =
+  also (leb (neg f) y) (either (leb 𝟘 y) (leb (y * y) (junction l r a)))
+abbrev pub held_after : ℚ → ℚ → ℚ → ℚ → Bool
+held_after l r a y =
+  either (leb 𝟘 y) (leb (y * y) (junction l r a))
+abbrev pub ramp_after : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_after l r b y =
+  either (leb 𝟘 y) (also (hill l r b) (leb (y * y) (hollow l r b)))
+abbrev pub reach_held : Bool → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_held turned w l r a f y =
+  within turned (leb (neg f) y) (held_after l r a y) (leb (twice a w) (held_area l r a y)) (held_past r a y)
+abbrev pub reach_ramp : Bool → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_ramp turned w l r a b f y =
+  within turned (ramp_inside l r a f y) (ramp_after l r b y) (ramp_ge w l r y) (ramp_past l r y)
+abbrev pub Side : Type 0
+Side =
+  ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+abbrev pub side : ℚ → ℚ → ℚ → ℚ → ℚ → Side
+side d u b w f =
+  let l =
+  u - (1 // 2) * b * b in
+  let r =
+  w - (1 // 2) * f * f in
+  (d + l * b - r * f + (1 // 6) * (b * b * b - f * f * f), l, r, b, f)
+abbrev pub back : ℚ → ℚ → ℚ → Bool
+back l r b =
+  cond (leb r l) (not (also (leb l r) (leb 𝟘 b))) false
+abbrev pub oriented : Side → Side
+oriented s =
+  cond (back s.1 s.2 s.3) (s.0, s.2, s.1, neg s.4, neg s.3) s
+abbrev pub asked_other : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+asked_other w l r b f =
+  b * (l + l + b * b) - f * (r + r + f * f) - w
+abbrev pub other : Side → Side
+other s =
+  let q =
+  asked_other s.0 s.1 s.2 s.3 s.4 in
+  let m =
+  neg (s.1 + s.3 * s.3) in
+  let n =
+  neg (s.2 + s.4 * s.4) in
+  cond (back m n (neg s.3)) (q, n, m, s.4, s.3) (q, m, n, neg s.3, neg s.4)
+abbrev pub gap_ge : ℚ → ℚ → ℚ → ℚ → Bool
+gap_ge w l r b =
+  edge_ge w l r b (1 // 1) (hollow l r b)
+abbrev pub start_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+start_ge w l r a b f =
+  cond (low_start l r b f) (area_ge w l r a (neg f)) (gap_ge w l r b)
+abbrev pub resume : ℕ → Side → Side → Bool
+  × ℕ
+resume n s t =
+  cond (eqb n 0) (cond (gap_ge s.0 s.1 s.2 s.3) (cond (gap_ge t.0 t.1 t.2 t.3) (false, 7) (true, 2)) (false, 2
+  )) (false, n)
+abbrev pub follow : ℚ → Side → Side → Bool
+  × ℕ
+follow a s t =
+  resume (pick s.0 s.1 s.2 a s.3 s.4) s t
+abbrev pub swap : Bool
+  × ℕ → Bool
+  × ℕ
+swap x =
+  (not x.0, x.1)
+unfoldable pub decide : ℚ → Side → Side → Bool
+  × ℕ
+decide a s t =
+  cond (start_ge s.0 s.1 s.2 a s.3 s.4) (cond (start_ge t.0 t.1 t.2 a t.3 t.4) (false, cond (low_start s.1 s.2
+  s.3 s.4) 1 7) (swap (follow a t s))) (follow a s t)
+abbrev pub ask : ℕ → Side → ℚ → ℚ → ℚ → Bool
+ask n s v a y =
+  cond (eqb n 1) (leb (neg s.4) y) (cond (eqb n 2) (reach_high s.0 s.1 s.2 v a s.3 s.4 y) (cond (eqb n 7) (
+  above s.1 s.2 s.3 s.4 y) (cond (ltb n 5) (reach_held (eqb n 4) s.0 s.1 s.2 a s.4 y) (reach_ramp (eqb n 6) s.0
+  s.1 s.2 a s.3 s.4 y))))
+abbrev pub base : ℕ → Side → ℚ
+base n s =
+  cond (eqb n 2) 𝟘 (cond (eqb n 7) 𝟘 (neg s.4))
+abbrev pub two_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+two_ge q s g t h =
+  also (leb 𝟘 q) (atleast (q * q - s * s * g - t * t * h) (neg ((2 // 1) * s * t)) (g * h))
+abbrev pub gain_flat : ℚ → ℚ → ℚ
+gain_flat a g =
+  cond (leb g (a * a)) 𝟘 (g * a * a + g * g)
+abbrev pub gain_root : ℚ → ℚ → ℚ
+gain_root a g =
+  cond (leb g (a * a)) ((2 // 1) * a * g) 𝟘
+abbrev pub cruise_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+cruise_ge w l r v a s =
+  two_ge (twice a (v * s - w) - gain_flat a (v - l) - gain_flat a (v - r)) (gain_root a (v - l)) (v - l) (
+  gain_root a (v - r)) (v - r)
+abbrev pub answer : ℕ → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool
+answer n start up far quick hit run near loose past =
+  cond (eqb n 1) start (cond (eqb n 2) (also start (also up (also far (cond quick run hit)))) (cond (eqb n 7) (
+  also start (also up far)) (cond (ltb n 5) (also start (either up (either loose (either hit (also (eqb n 4)
+  past))))) (also start (either up (also loose (either near (either hit (also (eqb n 6) past)))))))))
+abbrev pub arrive_flat : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_flat n s v a τ q =
+  let m =
+  s.2 + (1 // 2) * q - a * a in
+  answer n true true true (leb v m) (leb (twice a s.0 + s.1 * s.1 + s.2 * s.2) ((2 // 1) * m * m + a * a * (m +
+  m + s.1 + s.2))) (cruise_ge s.0 s.1 s.2 v a τ) false false false
+abbrev pub arrive_held : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_held n s v a τ q =
+  let up =
+  leb (a * a) q in
+  answer n (leb ((a - s.4) * (a - s.4)) q) up true (also up (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a
+  )) q)) (atleast (q * q + (a * a + s.2 + s.2) * q + s.2 * s.2 - (a * a * (s.2 - s.1) + s.1 * s.1 + twice a s.0
+  )) (neg ((2 // 1) * a * q)) q) (cruise_ge s.0 s.1 s.2 v a τ) false false (either (atleast (neg (q + (1 // 2)
+  * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) * q)))
+abbrev pub arrive_ramp : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_ramp n s v a τ x =
+  let c =
+  s.2 - s.1 in
+  let e =
+  x * x - c in
+  let u =
+  x * x + c in
+  let sum =
+  (4 // 1) * (s.1 + s.2) * (x * x) in
+  let quart =
+  (x * x) * (x * x) in
+  let over =
+  not (hill s.1 s.2 s.3) in
+  let edge =
+  (2 // 1) * s.3 * x in
+  answer n (leb (neg ((2 // 1) * s.4 * x)) e) (leb 𝟘 e) (either over (leb edge u)) (also (leb 𝟘 e) (leb ((4 //
+  1) * (x * x) * (v - s.2)) (e * e))) (leb ((4 // 1) * s.0 * x + c * c) (quart + sum)) (cruise_ge s.0 s.1 s.2 v
+  a τ) (also (not over) (leb u edge)) true (either (leb ((3 // 1) * quart + sum + c * c) 𝟘) (leb (c * c) ((3 //
+  1) * quart)))
+abbrev pub arrive_still : ℕ → Side → ℚ → ℚ → Bool
+arrive_still n s v a =
+  let over =
+  not (hill s.1 s.2 s.3) in
+  answer n (leb 𝟘 s.4) true over (leb v s.2) (leb s.0 𝟘) (cruise_ge s.0 s.1 s.2 v a 𝟘) (not over) true false
+unfoldable pub arrive : ℕ → Side → ℚ → ℚ → ℚ → Bool
+arrive n s v a t =
+  let τ =
+  t - s.4 + s.3 in
+  let c =
+  s.2 - s.1 in
+  let x =
+  (1 // 2) * τ in
+  let q =
+  a * τ - c in
+  cond (leb τ 𝟘) (also (leb 𝟘 τ) (also (leb c 𝟘) (arrive_still n s v a))) (cond (leb (x * x + c) ((2 // 1) * a
+  * x)) (arrive_ramp n s v a τ x) (cond (leb q ((4 // 1) * (a * a))) (also (leb 𝟘 q) (arrive_held n s v a τ q)
+  ) (arrive_flat n s v a τ q)))
+
+== rattle/position_jerk_general/specs/Motion.antt
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ½, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌^◌
+from std.Logic use ◌⊎◌
+from reals.Rational.Rat use ◌//◌
+abbrev pub Primitive : ℝ → (ℝ → ℝ) → (ℝ → ℝ) → Type 1
+Primitive t f g =
+  (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → (w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b) → w * (g y
+  - g x) ≤ (y - x) * (½ * m * (x + y) + b)
+abbrev pub Motion : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Motion d u b w f v a j t =
+  (g r x : ℝ → ℝ)
+  × (𝟘 ≤ t)
+  × (g 𝟘 ≡ b)
+  × (g t ≡ f)
+  × (r 𝟘 ≡ u)
+  × (r t ≡ w)
+  × (x t - x 𝟘 ≡ d)
+  × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg a ≤ g s)
+  × (g s ≤ a)
+  × (neg v ≤ r s)
+  × (r s ≤ v))
+  × ((s q : ℝ) → 𝟘 ≤ s → s ≤ q → q ≤ t → (neg (j * (q - s)) ≤ g q - g s)
+  × (g q - g s ≤ j * (q - s)))
+  × Primitive t g r
+  × Primitive t r x
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d u b w f v a j best =
+  Motion d u b w f v a j best
+  × ((t : ℝ) → Motion d u b w f v a j t → best ≤ t)
+abbrev pub Accurate : ℝ → ℝ → ℝ → Type 0
+Accurate j best t =
+  abs (t - j * best) ≤ rat (1 // (2 ^ 52)) * j * best + rat (1 // (2 ^ 1074))
+abbrev pub Piece : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Piece d u b w f v a j t =
+  (k : ℝ)
+  × (𝟘 ≤ t)
+  × (neg j ≤ k)
+  × (k ≤ j)
+  × (neg a ≤ b)
+  × (b ≤ a)
+  × (neg a ≤ f)
+  × (f ≤ a)
+  × (neg v ≤ u)
+  × (u ≤ v)
+  × (neg v ≤ w)
+  × (w ≤ v)
+  × (((𝟘 ≤ b)
+  × (𝟘 ≤ f))
+  ⊎ ((b ≤ 𝟘)
+  × (f ≤ 𝟘)))
+  × (b + k * t ≡ f)
+  × (u + b * t + ½ * k * t * t ≡ w)
+  × (u * t + ½ * b * t * t + rat (1 // 6) * k * t * t * t ≡ d)
+abbrev pub Pieces : ℕ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Pieces zero d u b w f v a j t =
+  Piece d u b w f v a j t
+Pieces (suc n) d u b w f v a j t =
+  (s x r g : ℝ)
+  × Piece x u b r g v a j s
+  × Pieces n (d - x) r g w f v a j (t - s)
+abbrev pub speed : ℝ → ℝ → ℝ → ℝ → ℝ
+speed u b k s =
+  u + b * s + ½ * k * s * s
+abbrev pub distance : ℝ → ℝ → ℝ → ℝ → ℝ
+distance u b k s =
+  u * s + ½ * b * s * s + rat (1 // 6) * k * s * s * s
+abbrev pub Held : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Held v a u b k t =
+  (𝟘 ≤ t)
+  × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg a ≤ b + k * s)
+  × (b + k * s ≤ a)
+  × (neg v ≤ speed u b k s)
+  × (speed u b k s ≤ v))
+abbrev pub Follows : ℝ → ℝ → List (ℝ
+  × ℝ) → ℝ → ℝ → ℝ → (ℝ → ℝ → ℝ → Type 1) → Type 1
+Follows v a [] x u b End =
+  End x u b
+Follows v a ((k, t) ∷ ps) x u b End =
+  Held v a u b k t
+  × Follows v a ps (x + distance u b k t) (speed u b k t) (b + k * t) End
+
+== rattle/position_jerk_general/specs/Solve.antt
+from Rattle.position_jerk_general.specs.Model use also, arrive, atleast, back, decide, either, hill, hollow,
+  oriented, other, Side
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌*◌ as ◌*ℕ◌, ◌^◌, ◌/◌ as ◌/ℕ◌
+from native.Bool use eqb, ltb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+  let exp =
+  bits /ℕ (2 ^ 52) in
+  let shift =
+  exp -ℕ 1 in
+  let mant =
+  bits -ℕ shift *ℕ 2 ^ 52 in
+  (mant *ℕ 2 ^ (shift -ℕ 1074)) // (2 ^ (1074 -ℕ shift))
+abbrev pub value : ℕ → ℚ
+value bits =
+  cond (ltb bits (2 ^ 63)) (magnitude bits) (neg (magnitude (bits -ℕ 2 ^ 63)))
+abbrev pub top : ℕ
+top =
+  4805340802404319232
+unfoldable pub bisect : ℕ → (ℕ → Bool) → ℕ → ℕ → ℕ
+bisect zero test lo hi =
+  lo
+bisect (suc k) test lo hi =
+  let mid =
+  (lo +ℕ hi) /ℕ 2 in
+  cond (eqb hi (lo +ℕ 1)) lo (cond (test mid) (bisect k test mid hi) (bisect k test lo mid))
+unfoldable pub floor : ℚ → ℚ → ℚ → ℚ → ℕ
+floor α β σ g =
+  bisect 64 (λ x. atleast (α - β * value x) σ g) 0 top
+unfoldable pub plain : ℚ → ℕ
+plain α =
+  floor α (3 // 1) 𝟘 𝟘
+unfoldable pub least_time : ℕ → Side → ℚ → ℚ → ℕ
+least_time n s v a =
+  cond (arrive n s v a 𝟘) 0 (bisect 64 (λ x. not (arrive n s v a ((3 // 1) * value x))) 0 top +ℕ 1)
+abbrev pub Words : Type 0
+Words =
+  ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+abbrev pub rest : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ
+rest τ p z h k =
+  plain (τ - (3 // 1) * (value p + value p + value h + value z + value z + value k))
+abbrev pub at : ℚ → ℕ → ℕ → Words
+at τ p z =
+  (p, z, rest τ p z 0 0, 0, 0)
+abbrev pub switch_word : ℚ → ℚ → ℕ
+switch_word a g =
+  cond (leb g (a * a)) (floor 𝟘 (3 // 1) (1 // 1) g) (plain a)
+abbrev pub hold_word : ℚ → ℚ → ℕ
+hold_word a g =
+  cond (leb g (a * a)) 0 (floor (g - a * a) ((3 // 1) * a) 𝟘 𝟘)
+abbrev pub least : ℕ → ℕ → ℕ
+least x y =
+  cond (ltb x y) x y
+abbrev pub down : ℕ → ℕ → ℚ → ℕ
+down m p f =
+  2 ^ 63 +ℕ least (least (m +ℕ 1) p) (plain f)
+unfoldable pub row_cruise : Side → ℚ → ℚ → ℚ → Words
+row_cruise s v a τ =
+  let p =
+  switch_word a (v - s.1) in
+  let h =
+  hold_word a (v - s.1) in
+  let z =
+  switch_word a (v - s.2) in
+  let k =
+  hold_word a (v - s.2) in
+  (p, z, h, k, rest τ p z h k)
+unfoldable pub row_ramp : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_ramp n s v a τ x =
+  let c =
+  s.2 - s.1 in
+  let e =
+  x * x - c in
+  let u =
+  x * x + c in
+  let six =
+  (6 // 1) * x in
+  cond (also (eqb n 2) (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (v - s.2)) (e * e)))) (row_cruise s v a τ) (
+  cond (also (not (eqb n 2)) (also (hill s.1 s.2 s.3) (either (leb 𝟘 e) (leb u ((2 // 1) * s.3 * x))))) (let p
+  =
+  plain s.3 in
+  at τ p (down (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3)) p s.4)) (let p =
+  floor u six 𝟘 𝟘 in
+  at τ p (cond (leb 𝟘 e) (floor e six 𝟘 𝟘) (down (floor (neg e) six 𝟘 𝟘) p s.4))))
+unfoldable pub row_held : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_held n s v a τ q =
+  let up =
+  leb (a * a) q in
+  cond (also (eqb n 2) (also up (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a)) q))) (row_cruise s v a τ
+  ) (let p =
+  plain a in
+  at τ p (cond up (floor (neg a) (3 // 1) (1 // 1) q) (down (floor a (3 // 1) (neg (1 // 1)) q) p s.4)))
+unfoldable pub row_flat : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_flat n s v a τ q =
+  cond (also (eqb n 2) (leb v (s.2 + (1 // 2) * q - a * a))) (row_cruise s v a τ) (let p =
+  plain a in
+  let k =
+  floor (q - (4 // 1) * (a * a)) ((6 // 1) * a) 𝟘 𝟘 in
+  (p, p, rest τ p p 0 k, k, 0))
+abbrev pub row_first : Side → ℚ → ℚ → Words
+row_first s a τ =
+  at τ (switch_word a (s.2 - s.1 + s.4 * s.4)) (cond (leb s.4 𝟘) (plain (neg s.4)) (2 ^ 63 +ℕ plain s.4))
+abbrev pub row_gap : Side → ℚ → Words
+row_gap s τ =
+  at τ (plain s.3) (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3))
+unfoldable pub row : ℕ → Side → ℚ → ℚ → ℚ → Words
+row n s v a t =
+  let τ =
+  t - s.4 + s.3 in
+  let c =
+  s.2 - s.1 in
+  let x =
+  (1 // 2) * τ in
+  let q =
+  a * τ - c in
+  cond (eqb n 1) (row_first s a τ) (cond (eqb n 7) (row_gap s τ) (cond (leb (x * x + c) ((2 // 1) * a * x)) (
+  row_ramp n s v a τ x) (cond (leb q ((4 // 1) * (a * a))) (row_held n s v a τ q) (row_flat n s v a τ q))))
+abbrev pub prepared : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Side
+prepared d u b w f j =
+  let l =
+  (9 // 1) * (j * u) - (9 // 2) * (b * b) in
+  let r =
+  (9 // 1) * (j * w) - (9 // 2) * (f * f) in
+  ((27 // 1) * (j * j * d) + (3 // 1) * (l * b - r * f) + (9 // 2) * (b * b * b - f * f * f), l, r, (3 // 1) *
+  b, (3 // 1) * f)
+abbrev pub differ : Bool → Bool → Bool
+differ x y =
+  cond x (not y) y
+abbrev pub turn : Bool → Words → Words
+turn t p =
+  cond t (p.1, p.0, p.3, p.2, p.4) p
+abbrev pub Found : Type 0
+Found =
+  Option (Bool
+  × Words)
+unfoldable pub finish : ℚ → ℚ → ℚ → Side → Side → Bool → Bool → Found
+finish a v j s t first second =
+  let x =
+  decide a s t in
+  let o =
+  cond x.0 t s in
+  cond (arrive x.1 o v a ((21000 // 1) * j)) (some (x.0, turn (cond x.0 (differ first second) first) (row x.1 o
+  v a ((3 // 1) * value (least_time x.1 o v a))))) none
+unfoldable pub solve : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Found
+solve d u b w f v a j =
+  let s0 =
+  prepared d u b w f j in
+  let s =
+  oriented s0 in
+  finish ((3 // 1) * a) ((9 // 1) * (j * v)) j s (other s) (back s0.1 s0.2 s0.3) (back (neg (s.1 + s.3 * s.3))
+  (neg (s.2 + s.4 * s.4)) (neg s.3))
+

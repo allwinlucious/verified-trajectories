@@ -1,6 +1,6 @@
 # Design: one motion library from the verified crates
 
-A proposal. Nothing here is built or proved. It says how the eight Rattle crates in [`rattle/`](../rattle/) become one
+A proposal. Nothing here is built or proved. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
 library, `motion`, that does what [the library spec](../spec/library-and-online-loop.md) asks. Many axes
 ([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
 ([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.
@@ -10,7 +10,7 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
 control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
-`position_state` have the new range and bounds, and so does `position_jerk_state`.
+`position_state` have the new range and bounds, and so do `position_jerk_state` and `position_jerk_general`.
 
 **Removed reference.** The reference answer keys and checkers for the unbuilt library are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library:
 - `tests/limits_reference.py`, `tests/check_limits_and_durations.py` and `tests/test_limits_durations_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
@@ -26,14 +26,14 @@ time-optimal over its own input range. None has a library interface.
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
-| position, jerk limit | `position_jerk_state` (`a0 = af = 0`, `position_jerk` is rest to rest) | **general `a0`, `af`: solver proof incomplete; library waits for it** |
+| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 1 to 5 ms a call on average |
 | stop | `brake` | not in the library spec |
 
-The general solver is on branch `workflow/position-jerk-general-crate-a`. It proves safety, but optimality only for
-identical states; the owner's decision is that the library is released only after this general any-state solver is
-proved. No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
+The general solver, which the library's release waited for, is proved for every valid input
+([notes](../rattle/position_jerk_general/NOTES.md)). No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
-`position_jerk`, `velocity_state`, `position_state` and `position_jerk_state`, all the binaries, implement them.
+`position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
+implement them.
 
 ### Duplication today
 
@@ -49,10 +49,10 @@ Counting 8-line blocks that appear in more than one crate, once crate names are 
 This is only verbatim copying, so it is a lower bound. 68 of 703 proof definition names also occur in two or more
 crates; same name does not show same statement. The clearest cases:
 
-- `nat.rt`, the exact arithmetic (183 lines), is identical in three crates, and in a fourth on the general branch.
+- `nat.rt`, the exact arithmetic (183 lines), was identical in three crates, and in a fourth on the general branch.
 - `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `proofs/Motion.antt` are
   identical, `proofs/Lib.antt` 126 of 127 lines, `proofs/Bridge.antt` 385 of 408.
-- The eight `main.rt` files (606 lines) are variations of one text reader.
+- The eight `main.rt` files of that count (606 lines) are variations of one text reader.
 
 ## Module layout
 
@@ -70,7 +70,7 @@ rattle/
     brake/      protective stop
   motion/     THE LIBRARY: input, validation, planning, sampling, extrema, controller, errors
   apps/
-    motion_cli/   one text program over `motion`, for the checkers (replaces the eight main.rt)
+    motion_cli/   one text program over `motion`, for the checkers (replaces the nine main.rt)
     motion_loop/  verified control loop calling C++
   ffi/        C ABI shim (unproved build)
 include/motion.h, include/motion.hpp
@@ -202,7 +202,7 @@ code contains every function and proof listed here, proved and on `main`.
 | **Sampling and queries** | `sample`, `extrema`, `first_time_at` proved for every phase shape |
 | **The other solved rows** | velocity with jerk, position without, then position with jerk and `a0 = af = 0` |
 | **Controller** | the replanning rules and the "rest of the old trajectory" rule proved; a simulated joint driven from C++ and Python |
-| **General position row** | after the general solver's optimality proof; independent of the steps above |
+| **General position row** | possible now that the general solver is proved; independent of the steps above |
 | **Cleanup** | old programs removed, README with build, examples and trust section |
 
 The velocity slice comes early on purpose: it meets every new risk (sample proofs, exports, contracts at the C++
@@ -226,7 +226,7 @@ boundary) on the simplest solver.
   [wide-limit-bounds.md](wide-limit-bounds.md)), and the library must report its `E_p`, `E_v`, `E_a`.
 - **Range and accuracy are unified.** The accepted range is limits in `[1e-6, 1e9)` and duration at most `7e3 s`,
   anything else an error; accuracy is relative/ulp-floored as tight as
-  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and all eight verified crates have them.
+  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and all nine verified crates have them.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
 library spec's "Packaging" question is answered by the bindings trial: the importable C++/Python library ships

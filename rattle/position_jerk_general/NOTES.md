@@ -1,0 +1,145 @@
+# Jerk-limited transfer between arbitrary states
+
+[`check::fastest`](src/check.rt) solves the [spec](../../spec/position-jerk-general-1dof.md): the fastest motion from any
+`(p0, v0, a0)` to any `(pf, vf, af)` under limits on speed, acceleration and jerk. It is proved correct, within the limits
+and time-optimal within the spec's bound, for **every** input, with no premise, no fallback, no axioms and no unproved
+modules.
+
+## What is proved
+
+The function is total, so it returns on every eight binary64 words. Its contract is [`Answer`](specs/Lib.antt), whose parts are
+in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` the least time over all motions:
+
+| Result | What is proved |
+|---|---|
+| `Ok` | the input is valid (`Inputs`), and the row is `Safe` and `Fastest` |
+| `ErrorInvalidInput` | the input is not valid; no valid input is refused this way |
+| `ErrorTrajectoryDuration` | the input is valid, a least time `T*` exists, and `T*` is more than 7000 s |
+
+* **`Inputs`.** All eight numbers are finite, `V, A, J` are in `[1e-6, 1e9)`, the end speeds and accelerations are within
+  the limits, and both directional conditions of the spec hold. These are exact comparisons. The displacement can be any
+  finite number.
+* **`Safe`.** The row stands for a list of five or seven phases of constant jerk `±J` or `0` (`phases`). Driven one after the
+  other from the exact start (`Follows`), every phase has a nonnegative length and at **every instant** the acceleration is
+  within `A` and the speed within `(1 + 2⁻⁴³) V`. At the end the acceleration is exactly `af`, the speed is within `2⁻⁴³ V`
+  of `vf`, and the position within `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the target.
+* **`Fastest`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
+  (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
+  is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
+  1.6e-12 s.
+
+There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
+
+Outside the proof, as in the other crates: [`main.rt`](src/main.rt), which parses the numbers and prints the result; the
+Rattle compiler and the AnTT checker; and that `Inputs`, `Safe` and `Fastest` say what the spec means.
+
+## Output
+
+Read `id pjgeneral D v0 a0 vf af V A J`, with positions relative to the start. A row is `id ok sign p z h k c`. After
+multiplying the end accelerations by `sign`, the phases are
+
+    jerk +J for (p − a0)/J,  0 for h/J,  −J for (p + z)/J,  0 for k/J,  +J for (z + af)/J
+
+with `sign` times these jerks; when `c > 0` the phase `−J` is split at acceleration zero by a cruise of `c/J`. The switch
+accelerations are `p` and `−z`, and `h`, `k`, `c` are J times a length. An error is printed as `id ErrorInvalidInput` or
+`id ErrorTrajectoryDuration`, followed by six zeros. A field that is not a number counts as invalid input.
+
+## How it works
+
+Take accelerations three times and times `3J` times as large, so that the jerk limit is 1 and what is asked of the area
+under the acceleration is a dyadic number. Remove the end accelerations by extending the motion to zero acceleration at both ends.
+
+1. **A level for a time.** For each time there is one profile that goes furthest: rise, hold, fall, given by its lower
+   switch (`Level.farthest`). So the least time is the time of the first level that goes far enough and is allowed for the
+   end accelerations. Some levels between are not allowed, which is where the gaps in the feasible times come from.
+2. **Which direction.** [`Model.decide`](specs/Model.antt) finds, by a few exact comparisons, whether the least time
+   comes from a jerk that starts up or down, and from which side of the excluded levels (`Choose.decided`).
+3. **Is t enough?** [`Model.arrive`](specs/Model.antt) decides exactly whether the least time is at most `t`, for a rational
+   `t`. Every comparison is between integers after squaring at most two roots. No polynomial root is isolated.
+4. **Bisect.** Find the least binary64 word whose time is enough (`Solve.least_time`), 64 steps. If 7000 s is not enough,
+   return `ErrorTrajectoryDuration`.
+5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
+   that is left, so the sum of the phases stays within a spacing of the least time.
+
+## The proof
+
+[`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
+input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
+numbers of any size ([`nat.rt`](src/nat.rt)).
+
+| Module | Theorem |
+|---|---|
+| `Level` | `farthest`: no motion goes further than the profile of the same duration, in every regime at once |
+| `Level` | `tangent`: for z ≥ 0 the reached area lies above its tangents as a function of the duration |
+| `Place` | `placed`: every motion has the duration of a profile that is allowed for its end accelerations |
+| `Attain` | `crossing`, `dipping`: that profile is a motion within all the limits |
+| `Cut`, `First` | the first point where a continuous function reaches a level, from a decidable question about rationals |
+| `Choose`, `Orient`, `Rescale` | `answered`, `least_of`, `to_unit`: the choice of direction and search always gives the least time over **every** motion, for the problem as given |
+| `Verdict`, `Judge`, `Cruising`, `Arrive` | `arrive_yes`, `arrive_no`: the exact comparisons of [`Model.arrive`](specs/Model.antt) answer whether that least time is at most t, for every rational t |
+| `Steps`, `Grid` | a bisection over words with such a test ends at the last word that fails it; the words of the row are the last ones at most the lengths they stand for, within 2⁻⁵² of them |
+| `Drift` | how much the area moves between two levels, against the time between them |
+| `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
+| `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
+| `Strict` | a level that takes no more time than another one that takes some is not above it |
+| `Cells`, `Refer`, `Rows` | `row_fine`: for any time t from the least one up to 2⁻⁵² t past it, the row that [`Solve.row`](specs/Solve.antt) gives is one that `Sound` applies to, in every mode and regime |
+| `Timed` | `least_close`: the word that the bisection finds is the least time of its level rounded up, by at most 2⁻⁵² of it and one unit; the exact test never answers no when the time is enough, not even at the least time itself |
+| `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
+| `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
+| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Fastest`, and no row means `TooLong` |
+| `Input` | the same for the input test as the program makes it |
+
+### The rounding argument
+
+`ε = 2⁻⁵²`. The bisected time `t` satisfies `T* ≤ t ≤ T* + ε(T* + tiny)`, with `tiny = 2⁻¹⁰²²` in the units of the words.
+Taking the exact profile of a time up to `t`, each switch and hold is rounded down, and the last hold or the cruise takes up
+what is left of `t`, rounded down. That moves the top speed by at most `230 ε V`, the speed at the end by at most `161 ε V`,
+and the position by at most `342 ε V T` (`Rounding`, `Rows`). A row read backwards starts at the exact start instead of ending at
+the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`. These are proved bounds, not
+measured ones; the largest errors seen are below `16 · 2⁻⁵³`.
+
+### What the row does not say
+
+The row is exact, but a controller that computes phase lengths from it in floating point adds its own rounding.
+
+## Tests
+
+The proof does not rest on these. The compiled binary is replayed exactly (rational polynomials, interior extrema)
+against the proved bounds, and its times are compared with rational enclosures of `T*` that come from the polynomial
+roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in [`tests/common.py`](../../tests/common.py)):
+
+| Cases, seeds 1 to 4 | Count | Failures |
+|---|---:|---:|
+| targets one constant-jerk interval ahead, one step off | 46,260 | 0 |
+| generated states, limits up to `1e6` | 80,076 | 0 |
+| gaps, speed saturation, small moves | 20,000 | 0 |
+| near the changes of regime, a third of them over the whole range | 30,000 | 0 |
+| least times of about 7000 s | 10,000 | 0 |
+| the whole accepted range and its ends | 30,000 | 0 |
+| invalid input | 252 | 0 |
+
+The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
+spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds;
+the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
+
+```sh
+docker compose run --rm -T py python tests/range_test.py edges position_jerk_general build/bin/position_jerk_general
+docker compose run --rm -T py python tests/range_test.py range position_jerk_general build/bin/position_jerk_general --seed 1
+```
+
+## Running time
+
+Measured one row at a time through a pipe, less the round trip of a refused row, on a cloud x86-64 machine (Xeon,
+2.2 GHz):
+
+| Cases | Mean | Median | Slowest |
+|---|---:|---:|---:|
+| generated states | 1.3 ms | 0.9 ms | 10 ms |
+| one constant-jerk interval ahead | 2.0 ms | 1.3 ms | 21 ms |
+| near the changes of regime | 2.9 ms | 2.8 ms | 6.3 ms |
+| the same over the whole range | 4.9 ms | 2.7 ms | 40 ms |
+| the whole accepted range | 2.6 ms | 1.0 ms | 25 ms |
+| ends of the range | 2.1 ms | 0.2 ms | 26 ms |
+
+One minute of random search for slow inputs found 89 ms: subnormal accelerations beside a speed near `1e-160` and a
+displacement near `1e-8`. Nothing here bounds the time of a call. This is much slower than the other crates: every
+comparison is made with exact integers, and exponents far apart make them long.

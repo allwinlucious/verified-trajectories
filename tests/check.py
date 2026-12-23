@@ -39,7 +39,8 @@ from common import (
     position_jerk_state_t_star, position_jerk_state_t_star_dec,
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_t_star, ramp_t_star,
+    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay,
+    pjgeneral_t_star, position_jerk_general_error, ramp_t_star,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
     upper_envelope_area, upper_times, velocity_error, velocity_state_error,
@@ -59,7 +60,7 @@ def read_cases(path, program=None):
     for lineno, (case_id, *tokens) in rows(path, skip_input_comments=True):
         try:
             require(case_id not in cases, "duplicate case ID")
-            width = 7 if program in ("velocity_state", "position_jerk_state") else 6
+            width = {"velocity_state": 7, "position_jerk_state": 7, "position_jerk_general": 9}.get(program, 6)
             require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
             if program == "brake":
                 cases[case_id] = tuple(map(float, tokens[1:]))
@@ -67,7 +68,7 @@ def read_cases(path, program=None):
             if program == "scurve":
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
-            if program in ("velocity_state", "position_state", "position_jerk_state"):
+            if program in ("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"):
                 # Any binary64 is a case: the program has to reject the bad ones.
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
@@ -295,6 +296,26 @@ def position_state_result(case, status, fields):
     check_optimal(t, lambda probe: compare_position_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
 
 
+def position_jerk_general_result(case, status, fields):
+    """Returns the exact duration and the enclosure of T*, or None for a refused case."""
+    error = position_jerk_general_error(case)
+    if error:
+        require(status == error and not any(fields), f"expected {error}")
+        return None
+    exact = tuple(map(Q, case))
+    lo, hi = pjgeneral_bounds(exact)
+    if status == TOO_LONG:
+        require(not any(fields) and hi > T_HI, "duration wrongly refused")
+        return None
+    require(lo <= T_HI, f"expected {TOO_LONG}")
+    require(status == "ok", "invalid result status")
+    time = pjgeneral_replay(exact, fields)[0]
+    eta = ETA/exact[-1]
+    require(time-lo <= lo/2**52 + eta and hi-time <= hi/2**52 + eta,
+            "duration outside the float optimality bound")
+    return time, lo, hi
+
+
 def check_profiles(program, cases_path, results_path):
     cases = read_cases(cases_path, program)
     seen = set()
@@ -318,6 +339,8 @@ def check_profiles(program, cases_path, results_path):
                 velocity_state_result(cases[case_id], status, fields)
             elif program == "position_state":
                 position_state_result(cases[case_id], status, fields)
+            elif program == "position_jerk_general":
+                position_jerk_general_result(cases[case_id], status, fields)
             else:
                 position_jerk_state_result(cases[case_id], status, fields)
         except (ValueError, OverflowError) as error:
@@ -1118,6 +1141,33 @@ def compare_position_jerk_state_optimality(source, profiles, oracle):
                   f" {errors[worst]:.8g} ulp at {worst}")
 
 
+def compare_position_jerk_general_optimality(source, profiles, oracle):
+    """Worst duration errors against the enclosures, as upper bounds in ulps of T*."""
+    cases = read_cases(source, "position_jerk_general")
+    opt = {i: pjgeneral_bounds(tuple(map(Q, case))) for i, case in cases.items()}
+    for name, path in (("position_jerk_general", profiles), ("Ruckig", oracle)):
+        errors = {}
+        for _, (i, status, *fields) in rows(path):
+            if i in errors or (status != "ok" if name != "Ruckig" else int(status) < 0):
+                raise ValueError(f"{name} duplicate or unsuccessful result {i}")
+            if name == "Ruckig":
+                time = Q(float(fields[0]))
+            else:
+                time = pjgeneral_replay(cases[i], tuple(map(float, fields)))[0]
+            lo, hi = opt[i]
+            spacing = math.ulp(float(lo))
+            if spacing != math.ulp(float(hi)):
+                raise ValueError(f"{i} unresolved binade")
+            error = max(abs(time-lo), abs(time-hi))/Q(spacing)
+            errors[i] = Decimal(error.numerator)/error.denominator
+            if not hi:
+                print(f"{name} {i} T* = 0, T = {time}, {errors[i]:.9g} ulp")
+        if errors.keys() != opt.keys():
+            raise ValueError(f"{name} incomplete results")
+        worst = max((i for i in opt if opt[i][1]), key=errors.get)
+        print(f"{name} worst upper bound for T* > 0: {errors[worst]:.9g} ulp at {worst}")
+
+
 # ---------------------------------------------------------------------------
 # Reference-math self-tests (lazy import of cases to avoid an import cycle)
 # ---------------------------------------------------------------------------
@@ -1397,8 +1447,8 @@ SELFTESTS = {
 ALIASES = {"jerk": "scurve", "vstate": "velocity_state", "pstate": "position_state",
            "pjstate": "position_jerk_state", "pjgeneral": "position_jerk_general"}
 STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
-                   "velocity_state", "position_state", "position_jerk_state")
-ORACLE_PROGRAMS = STRICT_PROGRAMS + ("position_jerk_general", "sync", "position_state_feasible")
+                   "velocity_state", "position_state", "position_jerk_state", "position_jerk_general")
+ORACLE_PROGRAMS = STRICT_PROGRAMS + ("sync", "position_state_feasible")
 
 
 def main(argv=None):

@@ -24,6 +24,7 @@ VALID = {
     "velocity_state": ("0 vstate 0 0 0 0 1 1", "0 ok 0 0 0 0 0 0"),
     "position_state": ("0 pstate 0 0 0 1 1", "0 ok 0 0 0 0 0 0"),
     "position_jerk_state": ("0 pjstate 0 0 0 1 1 1", "0 ok 0 0 0 0 0 0 0 0 0"),
+    "position_jerk_general": ("0 pjgeneral 0 0 0 0 0 1 1 1", "0 ok 1 0 0 0 0 0"),
 }
 
 

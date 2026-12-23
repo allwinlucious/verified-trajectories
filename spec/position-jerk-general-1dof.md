@@ -22,9 +22,9 @@ could end before the violation. This spec assumes both conditions. For
 example, starting at `V` with inward acceleration is permitted if removing
 it does not take velocity below `−V`.
 
-## Accepted input range and errors (not yet built)
+## Accepted input range and errors
 
-For a solver, all kinematic limits are positive and lie in
+All kinematic limits are positive and lie in
 `[L_LO, 1e9)` with `L_LO = 1e-6` (upper endpoint exclusive). `L_LO` is kept
 for the same reason as in [position-jerk-state-1dof.md](position-jerk-state-1dof.md):
 the finite arithmetic and root estimates need limits bounded away from zero,
@@ -36,15 +36,13 @@ non-finite values, a target outside the limits, or a target for which no
 motion exists are `ErrorInvalidInput`. A valid input whose least duration
 exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Accuracy and range status.** A future solver uses the same rule as the
-other specs: fixed absolute decimals that binary64 cannot hold are replaced by
-relative, ulp-floored bounds (velocity/position errors scaling with the
-limits, velocity scale and duration; see `docs/wide-limit-bounds.md` for the
-achievable reference forms). No binary for this general jerk-limited problem
-exists yet, so nothing accepts the new range; the Decimal reference and the
-test corpora still use the old narrower scales and tolerances (`10⁻³⁶`
-polynomial, `10⁻³⁰` phase in the reference) tuned to those ranges. The
-eight existing binaries have the new range and bounds, but none solves this problem.
+**Range and bound status.** The [binary64 solver](#binary64-solver) implements this
+range, these errors and the bounds below, and the proof covers them for every
+input ([notes](../rattle/position_jerk_general/NOTES.md), 2026-12-23). The bounds follow the
+same rule as the other specs: relative to the limits and the duration, with an
+allowance for underflow (`docs/wide-limit-bounds.md`). The Decimal reference and
+the Ruckig comparison corpus still use the old narrower scales and tolerances
+(`10⁻³⁶` polynomial, `10⁻³⁰` phase in the reference).
 
 ## The least envelope root
 
@@ -248,3 +246,101 @@ the first positive duration allowed by the acceleration integral above.
 Jerk −1 then +1 for two seconds each gives that loop with zero midpoint
 velocity and zero net displacement. The checker accepts only this specific
 exception with those outputs.
+
+## Binary64 solver
+
+The [solver](../rattle/position_jerk_general/) reads `id pjgeneral D v0 a0 vf af V A J`, with the origin moved
+to p0. See [position_jerk_general](../docs/lean-to-antt.md#position_jerk_general) for how the Lean theorem
+appears in its contracts.
+
+### Answers
+
+Every eight binary64 words get exactly one of three answers.
+
+- `ErrorInvalidInput` exactly when the input is outside the [accepted range](#accepted-input-range-and-errors).
+  All comparisons are exact, those of the directional conditions included. A row that cannot be read is
+  invalid too, but reading is outside the proof.
+- `ErrorTrajectoryDuration` only for a valid input whose least duration T* exceeds 7000 s.
+- A profile only for a valid input with T* ≤ 7000 s.
+
+So the refusal is exact in both directions. It is decided on T*, not on the returned duration T, which can
+exceed 7000 s by the rounding allowed below (at most about 1.6e-12 s).
+
+### Profiles
+
+A row is `id ok sign p z h k c`; the errors are followed by six zeros. The words p, z are accelerations, and
+h, k, c are J times a duration. With `sign` = ±1, `b = sign·a0` and `f = sign·af`, the phases have the jerk
+and duration
+
+    sign·J for (p − b)/J,   0 for h/J,   −sign·J for (p + z)/J,   0 for k/J,   sign·J for (z + f)/J.
+
+When c > 0, the third phase is split at acceleration zero into p/J and z/J with a cruise of c/J between
+them. Differences are exact. Splitting there keeps the acceleration of a long cruise exactly zero. The
+duration T is the exact sum.
+
+### Guarantees
+
+For every profile, driven phase by phase from the exact start state in real arithmetic:
+
+- Every phase duration is nonnegative and c ≥ 0. The jerk is ±J or 0.
+- At **every instant** |a(t)| ≤ A and |v(t)| ≤ (1 + 2⁻⁴³) V.
+- At the end the acceleration is exactly af, the velocity is within 2⁻⁴³ V of vf, and the position within
+  2⁻⁴³ V (T + 2⁻¹⁰²²/J) of the target.
+- T* is attained and no motion within the limits takes less time (`PositionJerkGeneral1D.closed_isLeast`,
+  for the supplied states). With δ = 2⁻¹⁰⁷⁴,
+
+      |T − T*| ≤ 2⁻⁵² T* + δ/J,
+
+  and T = 0 when T* = 0, so for identical states. The absolute term allows underflow in scaled time. Neither
+  term can be halved: [`tests/range_test.py`](../tests/range_test.py) has a witness for each.
+
+There is no other status and no premise: the solver never answers that it found nothing.
+
+**How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
+wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,
+2⁻⁴⁹ at the end). The largest errors measured are about a fiftieth of it. A sharper constant is open.
+
+**Changes from the first version of this section.** The first binary searched for polynomial roots. Its spec
+allowed |D| ≤ 10000 and limits in [1e-6, 1e6], errors of 2⁻⁴⁰ V in speed and 2⁻⁴⁰ (1 + V T) in position, a
+`fallback` answer of about 1.4 million years, and optimality proved only under a premise about the search.
+The present solver replaces all of these by the stronger statements above; no error bound was relaxed. One
+promise is narrower: the first version also answered moves whose least duration is above 7000 s, and these are
+now `ErrorTrajectoryDuration`, by the range rule all the specs share.
+
+### Method
+
+Scale to jerk 1 and remove the end accelerations as in [the integration](#integrating-a-contact). For each
+duration one profile goes furthest. It is given by its **level** y = z + k, and the duration is increasing in
+the level. Levels at which the profile would start above p or end below −z are excluded, which causes the
+gaps in the feasible durations. The least duration belongs to the first allowed level that reaches the target
+(or passes V, where a cruise takes over), in one of the two directions.
+
+A few exact comparisons choose the direction and the side of the excluded levels. A second test decides
+whether the least duration is at most t, for any rational t. Both compare integers after squaring away at
+most two square roots, so no polynomial root is isolated. Bisection over binary64 words then finds the least
+word that is long enough. The row is read off at that duration: switches and holds are rounded down, and one
+hold or the cruise takes the time that is left.
+
+### Tests
+
+The proof does not rest on these. The strict checker ([`tests/check.py`](../tests/check.py)) replays each
+constant-jerk phase as a rational polynomial, tests interior velocity extrema, and applies the bounds above.
+It gets T* independently of the solver, from the contacts of the [least envelope root](#the-least-envelope-root)
+(`pjgeneral_bounds` in [`tests/common.py`](../tests/common.py)): integer signs of the polynomials on a dyadic
+grid enclose their roots. Between derivative boxes a sign change brackets a root. Inside a derivative box, a
+bound on the derivative keeps possible tangencies in the lower bound. Only roots with proved existence and
+feasibility contribute to the upper bound. A contact whose first or last ramp has length zero lies on the edge
+of its interval, so it is decided by an exact comparison. An interval still unresolved after the final
+refinement fails the check.
+
+### Regressions
+
+For `D v0 a0 vf af V A J` equal to
+`-0.0019933333333333335 -0.1 0 -0.099 0.1 0.1 1 5`, an early search
+clipped a negative cruise and returned 0.02 s. The least duration is
+about 0.82 s. For `-1/128 -31/128 7/8 25/128 7/8 1 1.5 1` the
+no-hold quartic touches zero at p+z = 1/4. The optimum is 0.5 s.
+Increasing D by one binary64 step removes this root and raises the
+minimum above 3 s. Both jumps are among the edge cases of
+[`tests/range_test.py`](../tests/range_test.py), run on the compiled binary.
+See the [notes](../rattle/position_jerk_general/NOTES.md#tests) for all measured cases.

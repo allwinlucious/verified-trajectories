@@ -1,0 +1,102 @@
+-- What the answer of the solver means: the motion that a row stands for, and what is
+-- promised of it.
+from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
+from Prim.Native.Nat use ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌≪◌
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub real : ℚ → ℝ
+real = rat {R = ℝ}
+
+abbrev pub signed : Bool → ℝ → ℝ
+signed t x = cond t (neg x) x
+
+-- The row p z h k c with a sign, true for -1, as phases from the acceleration b to the
+-- acceleration f: jerks and lengths, with the jerk limit j and i = 1 / j. The words h, k and c
+-- are j times a length, the words p and z accelerations. With c = 0 the two falls are one.
+abbrev pub phases : Bool → Words → ℝ → ℝ → ℝ → ℝ → List (ℝ × ℝ)
+phases t (p, z, h, k, c) b f j i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let β = signed t b in
+    let φ = signed t f in
+    let J = signed t j in
+    cond (leb (value c) Q0)
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * real (value k)) ∷ (J, i * (Z + φ)) ∷ [])
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * real (value c)) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k))
+        ∷ (J, i * (Z + φ)) ∷ [])
+
+-- The sum of the lengths, times j.
+abbrev pub total : Bool → Words → ℝ → ℝ → ℝ
+total t (p, z, h, k, c) b f =
+    let P = real (value p) in
+    let Z = real (value z) in
+    (P - signed t b) + real (value h) + (P + Z) + real (value c) + real (value k) + (Z + signed t f)
+
+-- 2⁻⁴³, the relative error allowed in the speeds and in the position at the end.
+abbrev pub slack : ℝ
+slack = rat (1 // (2 ^ 43))
+
+-- The state at the end: the acceleration is exact, the speed right up to a part of v, and the
+-- position up to that part of v times the duration T, plus underflow.
+abbrev pub Arrives : (d w f v i T : ℝ) → ℝ → ℝ → ℝ → Type 1
+Arrives d w f v i T x u b =
+    (abs (x - d) ≤ slack * v * (T + rat (1 // (2 ^ 1022)) * i)) × (abs (u - w) ≤ slack * v) × (b ≡ f)
+
+-- Driven from the start, the phases have nonnegative lengths, keep the acceleration within a
+-- and the speed within (1 + 2⁻⁴³) v at every instant, and arrive. The cruise is not negative, so
+-- `total` is the sum of the lengths of `phases`, times j.
+abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Safe d u b w f v a j (t, row) =
+    (𝟘 ≤ real (value row.4))
+    × ((i : ℝ) → j * i ≡ 𝟙
+      → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
+
+-- 7000 s, above which a least time is refused.
+abbrev pub longest : ℝ
+longest = rat (7000 // 1)
+
+-- The least time of all motions, which the row takes up to 2⁻⁵² of it and 2⁻¹⁰⁷⁴ / j. When that
+-- is 0, which it is for a state that is already the one asked for, so is the time of the row.
+abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Fastest d u b w f v a j (t, row) =
+    (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
+    × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+
+-- Every motion takes longer than 7000 s.
+abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
+TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)
+
+-- A word of a finite binary64 number.
+abbrev pub Finite : ℕ → Type 0
+Finite bits = bits % (2 ^ 63) ≪ 9218868437227405312
+
+-- A limit in [1e-6, 1e9). The lower end is the exact binary64 value of 1e-6.
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+    let low = 4722366482869645 // 4722366482869645213696 in
+    (low ≼ value x) × (value x ≺ 1000000000 // 1)
+
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a = (Q.neg (value a) ≼ value x) × (value x ≼ value a)
+
+-- The speed u + b |b| / (2 j) that removing the acceleration b leads to is within v.
+abbrev pub Turns : ℚ → ℚ → ℚ → ℚ → Type 0
+Turns u b v j =
+    let two = (2 // 1) ⊠ j in
+    (Q.𝟘 ≼ b → two ⊠ u ⊞ b ⊠ b ≼ two ⊠ v) × (b ≼ Q.𝟘 → Q.neg (two ⊠ v) ≼ two ⊠ u ⊟ b ⊠ b)
+
+-- The valid inputs; anything else is ErrorInvalidInput.
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs d u b w f v a j =
+    Finite d × Finite u × Finite b × Finite w × Finite f × Finite v × Finite a × Finite j
+    × Limit v × Limit a × Limit j × Within u v × Within w v × Within b a × Within f a
+    × Turns (value u) (value b) (value v) (value j) × Turns (value w) (Q.neg (value f)) (value v) (value j)

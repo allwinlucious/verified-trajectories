@@ -1,0 +1,221 @@
+-- Upper bounds on an arbitrary competitor, from the rising end of a profile.
+from Rattle.position_jerk_general.specs.Motion use Primitive
+from Rattle.position_jerk_general.crate.proofs.Phase use position, speed, distance
+from RattleFloats.Proofs.Real use rat_mono, rat_pos, ≤_refl, ≤_trans, rat-add, rat-sub, rat-mul
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use archimedean, ℝ_archimedean, ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Dedekind.RealField use rat-lt-rat
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin
+from RattleFloats.Solve.Rat use alike as qalike, atom as qatom
+from reals.Field.FieldLaws use add-lt-add, <_trans as flt_trans, mul-inv, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use <_of_same_gap, inv-pos
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_≡
+from Prim.Native.Nat use ℕ, suc, zero
+from reals.Rational.Rat use ℚ, ◌//◌
+use reals.Rational.Rat as Q
+from reals.Rational.RatLaws use nat_mono as qnat_mono
+from reals.Rational.RatFacts use nat-suc as qnat_suc, steps_pass, zero-lt-one
+from native.Rat use total as q_total
+from std.HLevel use ⊥_prop
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Natural numbers as reals.
+pub nre : ℕ → ℝ
+nre n = rat (Q.nat n)
+
+nre_one : nre 1 ≡ 𝟙
+unfolding nre
+nre_one = refl
+
+nre_suc : (k : ℕ) → nre (suc k) ≡ nre k + 𝟙
+unfolding nre
+nre_suc k = ap rat (qnat_suc k) ∙ rat-add Q.𝟙 (Q.nat k) ∙ ap (λ z. z + rat (Q.nat k)) nre_one
+  ∙ ring (reify atom) (unfold alike in tt)
+
+nre_zero : nre zero ≡ 𝟘
+unfolding nre
+nre_zero = refl
+
+nre_nonneg : (k : ℕ) → 𝟘 ≤ nre k
+unfolding nre
+nre_nonneg k = rat_mono _ _ (qnat_mono 0 k omega)
+
+steps_bound : (n : ℕ) (q r : ℚ) → Q.◌<◌ q (Q.◌+◌ Q.𝟘 (Q.◌*◌ (Q.nat n) r)) → rat {R = ℝ} q ≤ nre n * rat r
+unfolding nre
+steps_bound n q r h =
+    let le = q_total _ _ h in
+    lin (rat_mono _ _ le & of_≡ (rat-add Q.𝟘 (Q.◌*◌ (Q.nat n) r)) & of_≡ (rat-mul (Q.nat n) r))
+      (reify atom) unfold follows in tt
+
+-- A nonnegative product, as a fact for the linear solver.
+pub times_nonneg : (x y : ℝ) → 𝟘 ≤ x → 𝟘 ≤ y → 𝟘 ≤ x * y
+times_nonneg x y xn yn = lin (xn ✕ yn) (reify atom) unfold follows in tt
+
+pub le_eps_q : (x y : ℝ) → ((r : ℚ) → Q.◌<◌ Q.𝟘 r → x ≤ y + rat r) → x ≤ y
+le_eps_q x y h = le_of_not_lt x y (λ yx.
+  ∥∥₁_elim (archimedean y x yx) ⊥_prop (λ (q, hy, hx).
+    ∥∥₁_elim (archimedean y (rat q) hy) ⊥_prop (λ (s, hs, hsq).
+      let r = Q.◌-◌ q s in
+      let less : Q.◌<◌ s q = λ back. not-lt_of_≤ (rat {R = ℝ} q) (rat s) (rat_mono _ _ back) hsq in
+      let hr : Q.◌<◌ Q.𝟘 r = qlin less (reify qatom) unfold qfollows in tt in
+      let bound : y + rat r < x =
+        let shifted : y + (rat q - rat s) < rat q =
+          subst (λ z. y + (rat q - rat s) < z) (ring (reify atom) (unfold alike in tt))
+            ((add-lt-add y (rat s) (rat q - rat s)).0 hs) in
+        flt_trans _ _ _ (subst (λ z. y + z < rat q) (sym (rat-sub q s)) shifted) hx in
+      not-lt_of_≤ x (y + rat r) (h r hr) bound)))
+
+pub small : (x y C : ℝ) → 𝟘 ≤ C → ((N i : ℝ) → 𝟙 ≤ N → N * i ≡ 𝟙 → 𝟘 ≤ i → (n : ℕ) → nre n ≡ N → x ≤ y + C * i) → x ≤ y
+small x y C C0 each = le_eps_q x y (λ r hr. le_of_not_lt _ _ (λ bad.
+    let rp = rat-pos ℝ r hr in
+    ∥∥₁_elim (archimedean C (C + 𝟙) (<_of_same_gap 𝟘 𝟙 C (C + 𝟙) (rat-pos ℝ Q.𝟙 zero-lt-one)
+          (lin tt (reify atom) unfold follows in tt))) ⊥_prop (λ (q, above, _).
+      let steps = steps_pass Q.𝟘 q r hr in
+      let n = suc steps.0 in
+      let N = nre n in
+      let one : 𝟙 ≤ N = lin (nre_nonneg steps.0 & of_≡ (nre_suc steps.0)) (reify atom) unfold follows in tt in
+      let pN : 𝟘 < N = <_of_<_of_≤ 𝟘 𝟙 N (rat-pos ℝ Q.𝟙 zero-lt-one) one in
+      let i = inv N (inr pN) in
+      let ei : N * i ≡ 𝟙 = mul-inv N (inr pN) in
+      let i0 : 𝟘 ≤ i = ≤_of_< _ _ (inv-pos N (inr pN) pN) in
+      let bound = each N i one ei i0 n refl in
+      let c : rat {R = ℝ} q ≤ nre steps.0 * rat r = steps_bound steps.0 q r steps.1 in
+      let big : C ≤ N * rat r =
+        lin (≤_of_< _ _ above & c & ≤_of_< _ _ rp & of_≡ (ap (λ z. z * rat r) (nre_suc steps.0)))
+          (reify atom) unfold follows in tt in
+      let shrunk : C * i ≤ rat r =
+        let m = mul_mono ℝ_algebra _ _ i i0 big in
+        lin (m & multiple (rat r) (of_≡ ei)) (reify atom) unfold follows in tt in
+      not-lt_of_≤ x (y + rat r) (lin (bound & shrunk) (reify atom) unfold follows in tt) bad)))
+
+mod _ (r pos : ℝ → ℝ) (s : ℝ) (P : Primitive s r pos)
+      (U B K j x0 : ℝ) (kl : neg j ≤ K) (kh : K ≤ j) (j0 : 𝟘 ≤ j) (x00 : 𝟘 ≤ x0) where
+
+  steps : (h : ℝ) → 𝟘 ≤ h
+      → (L : ℝ) → x0 + L ≤ s
+      → ((τ : ℝ) → 𝟘 ≤ τ → τ ≤ L → r (x0 + τ) ≤ speed U B K τ)
+      → (k : ℕ) → nre k * h ≤ L
+      → pos (x0 + nre k * h) - pos x0 ≤ distance U B K (nre k * h) + nre k * (j * h * h * h)
+  unfolding distance speed
+  steps h hh L inside under zero hk =
+      let z : nre zero * h ≡ 𝟘 = to_≡ (lin (of_≡ (ap (λ y. y * h) nre_zero)) (reify atom) unfold follows in tt) in
+      let e : x0 + 𝟘 ≡ x0 = ring (reify atom) (unfold alike in tt) in
+      rw (z, nre_zero, e) (lin tt (reify atom) unfold follows in tt)
+  steps h hh L inside under (suc k) hk =
+      let τ = nre k * h in
+      let τ0 : 𝟘 ≤ τ = times_nonneg _ _ (nre_nonneg k) hh in
+      let next : nre (suc k) * h ≡ τ + h =
+        to_≡ (lin (of_≡ (ap (λ z. z * h) (nre_suc k))) (reify atom) unfold follows in tt) in
+      let fits : τ + h ≤ L = lin (hk & of_≡ next) (reify atom) unfold follows in tt in
+      let ih = steps h hh L inside under k (lin (fits & hh) (reify atom) unfold follows in tt) in
+      let xk = x0 + τ in
+      let m = B + K * τ in
+      let c = speed U B K τ - m * xk + ½ * j * h * h in
+      let inc = P xk (xk + h) (lin (x00 & τ0) (reify atom) unfold follows in tt)
+          (lin hh (reify atom) unfold follows in tt) (lin (fits & inside) (reify atom) unfold follows in tt)
+          𝟙 m c (λ y lo hi.
+            let σ = y - x0 in
+            let σ0 : 𝟘 ≤ σ = lin (lo & τ0) (reify atom) unfold follows in tt in
+            let σL : σ ≤ L = lin (hi & fits) (reify atom) unfold follows in tt in
+            let back : x0 + σ ≡ y = ring (reify atom) (unfold alike in tt) in
+            let up : r y ≤ speed U B K σ = subst (λ z. r z ≤ speed U B K σ) back (under σ σ0 σL) in
+            let δ = y - xk in
+            let δ0 : 𝟘 ≤ δ = lin lo (reify atom) unfold follows in tt in
+            let δh : δ ≤ h = lin hi (reify atom) unfold follows in tt in
+            let sq : δ * δ ≤ h * h =
+              let p1 : 𝟘 ≤ h - δ = lin δh (reify atom) unfold follows in tt in
+              let p2 : 𝟘 ≤ h + δ = lin (δ0 & hh) (reify atom) unfold follows in tt in
+              lin (times_nonneg _ _ p1 p2) (reify atom) unfold follows in tt in
+            let tall : K * (δ * δ) ≤ j * (h * h) =
+              let q1 = times_nonneg (j - K) (δ * δ) (lin kh (reify atom) unfold follows in tt) (square_nonneg ℝ_algebra δ) in
+              let q2 = mul_mono ℝ_algebra _ _ j j0 sq in
+              lin (q1 & q2) (reify atom) unfold follows in tt in
+            let taylor : speed U B K σ ≡ speed U B K τ + m * δ + ½ * K * δ * δ =
+              ring (reify atom) (unfold speed alike in tt) in
+            lin (up & of_≡ taylor & tall) (reify atom) unfold follows in tt) in
+      let cube : neg (j * (h * h * h)) ≤ K * (h * h * h) =
+        let h3 : 𝟘 ≤ h * h * h = times_nonneg _ _ (times_nonneg _ _ hh hh) hh in
+        let q = times_nonneg (K + j) (h * h * h) (lin kl (reify atom) unfold follows in tt) h3 in
+        lin q (reify atom) unfold follows in tt in
+      let e : x0 + (τ + h) ≡ xk + h = ring (reify atom) (unfold alike in tt) in
+      let jh : 𝟘 ≤ j * (h * h * h) = times_nonneg _ _ j0 (times_nonneg _ _ (times_nonneg _ _ hh hh) hh) in
+      rw (next, e) (lin (ih & inc & cube & jh & of_≡ (ap (λ z. z * (j * h * h * h)) (nre_suc k)))
+        (reify atom) unfold follows in tt)
+
+  -- A velocity below a quadratic covers no more than the quadratic does.
+  pub integrate : (L : ℝ) → 𝟘 ≤ L → x0 + L ≤ s
+      → ((τ : ℝ) → 𝟘 ≤ τ → τ ≤ L → r (x0 + τ) ≤ speed U B K τ)
+      → pos (x0 + L) - pos x0 ≤ distance U B K L
+  integrate L L0 inside under =
+      small _ _ (j * (L * L * L)) (times_nonneg _ _ j0 (times_nonneg _ _ (times_nonneg _ _ L0 L0) L0))
+        λ N i one ei i0 n en.
+          let h = L * i in
+          let h0 : 𝟘 ≤ h = times_nonneg _ _ L0 i0 in
+          let whole : N * h ≡ L = to_≡ (lin (multiple L (of_≡ ei)) (reify atom) unfold follows in tt) in
+          let all : nre n * h ≡ L = ap (λ z. z * h) en ∙ whole in
+          let low = steps h h0 L inside under n (lin (of_≡ all) (reify atom) unfold follows in tt) in
+          let low' : pos (x0 + L) - pos x0 ≤ distance U B K L + N * (j * h * h * h) =
+            rw (all, en) at low in
+          let i1 : i ≤ 𝟙 =
+            let m = mul_mono ℝ_algebra _ _ i i0 one in
+            lin (m & of_≡ ei) (reify atom) unfold follows in tt in
+          let err : N * (j * h * h * h) ≤ j * (L * L * L) * i =
+            let e : N * (j * h * h * h) ≡ j * (L * L * L) * (i * i) =
+              to_≡ (lin (multiple (j * h * h) (of_≡ whole)) (reify atom) unfold follows in tt) in
+            let shrink : i * i ≤ i =
+              lin (mul_mono ℝ_algebra _ _ i i0 i1) (reify atom) unfold follows in tt in
+            let big : 𝟘 ≤ j * (L * L * L) = times_nonneg _ _ j0 (times_nonneg _ _ (times_nonneg _ _ L0 L0) L0) in
+            let m = mul_mono ℝ_algebra _ _ (j * (L * L * L)) big shrink in
+            lin (m & of_≡ e) (reify atom) unfold follows in tt in
+          lin (low' & err) (reify atom) unfold follows in tt
+
+-- The velocity a competitor would reach by removing its acceleration stays
+-- below the cap, as long as that holds at its end.
+pub peak : (g r : ℝ → ℝ) (j v s : ℝ) → 𝟘 < j → Primitive s g r
+    → ((x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ s → neg (j * (y - x)) ≤ g y - g x)
+    → ((z : ℝ) → 𝟘 ≤ z → z ≤ s → r z ≤ v)
+    → (𝟘 ≤ g s → rat (2 // 1) * j * r s + g s * g s ≤ rat (2 // 1) * j * v)
+    → (z : ℝ) → 𝟘 ≤ z → z ≤ s → 𝟘 ≤ g z → rat (2 // 1) * j * r z + g z * g z ≤ rat (2 // 1) * j * v
+peak g r j v s jp P slope cap stop z z0 zs gz =
+    let i = inv j (inr jp) in
+    let ei : j * i ≡ 𝟙 = mul-inv j (inr jp) in
+    let i0 : 𝟘 ≤ i = ≤_of_< _ _ (inv-pos j (inr jp) jp) in
+    let j0 : 𝟘 ≤ j = ≤_of_< _ _ jp in
+    let d = g z in
+    let q = d * i in
+    let jq : j * q ≡ d = to_≡ (lin (multiple d (of_≡ ei)) (reify atom) unfold follows in tt) in
+    let q0 : 𝟘 ≤ q = times_nonneg _ _ gz i0 in
+    let line : (y e : ℝ) → z ≤ y → y ≤ e → e ≤ s → neg 𝟙 * g y ≤ j * y + neg (d + j * z) =
+      λ y e lo hi es.
+        lin (slope z y z0 lo (≤_trans _ _ _ hi es)) (reify atom) unfold follows in tt in
+    let two : 𝟘 ≤ rat (2 // 1) * j = lin j0 (reify atom) unfold follows in tt in
+    ≤_cases ℝ_algebra (z + q) s
+      (λ reach.
+        let step = P z (z + q) z0 (lin q0 (reify atom) unfold follows in tt) reach (neg 𝟙) j (neg (d + j * z))
+            (λ y lo hi. line y (z + q) lo hi reach) in
+        let top = cap (z + q) (lin (z0 & q0) (reify atom) unfold follows in tt) reach in
+        let gain : r z + q * d * ½ ≤ v =
+          lin (step & top & multiple (q * ½) (of_≡ jq)) (reify atom) unfold follows in tt in
+        let scaled = mul_mono ℝ_algebra _ _ (rat (2 // 1) * j) two gain in
+        lin (scaled & multiple d (of_≡ jq)) (reify atom) unfold follows in tt)
+      (λ short.
+        let δ = s - z in
+        let δ0 : 𝟘 ≤ δ = lin zs (reify atom) unfold follows in tt in
+        let step = P z s z0 zs (≤_refl _) (neg 𝟙) j (neg (d + j * z)) (λ y lo hi. line y s lo hi (≤_refl _)) in
+        let rest : 𝟘 ≤ d - j * δ =
+          let m = mul_mono ℝ_algebra δ q j j0 (lin short (reify atom) unfold follows in tt) in
+          lin (m & of_≡ jq) (reify atom) unfold follows in tt in
+        let last : d - j * δ ≤ g s =
+          lin (slope z s z0 zs (≤_refl _)) (reify atom) unfold follows in tt in
+        let gs : 𝟘 ≤ g s = ≤_trans _ _ _ rest last in
+        let sq : (d - j * δ) * (d - j * δ) ≤ g s * g s =
+          let p1 : 𝟘 ≤ g s - (d - j * δ) = lin last (reify atom) unfold follows in tt in
+          let p2 : 𝟘 ≤ g s + (d - j * δ) = lin (gs & rest) (reify atom) unfold follows in tt in
+          lin (times_nonneg _ _ p1 p2) (reify atom) unfold follows in tt in
+        let gain : d * δ - ½ * j * δ * δ ≤ r s - r z =
+          lin step (reify atom) unfold follows in tt in
+        let scaled = mul_mono ℝ_algebra _ _ (rat (2 // 1) * j) two gain in
+        lin (scaled & sq & stop gs) (reify atom) unfold follows in tt)

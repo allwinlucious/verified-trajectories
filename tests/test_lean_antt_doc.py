@@ -14,6 +14,7 @@ CASES = {
     "velocity_state": ("VelocityState1D", "fastest_isLeast"),
     "position_jerk_state": ("PositionJerkState1D", "fastest_isLeast"),
     "position_state": ("PositionState1D", "fastest_isLeast"),
+    "position_jerk_general": ("PositionJerkGeneral1D", "closed_isLeast"),
 }
 
 
@@ -46,7 +47,7 @@ class LeanAnTTDoc(unittest.TestCase):
                     self.assertIn(f"theorem {name} ", part)
                 self.assertIn(f"rattle/{crate}/specs/Motion.antt:", part)
                 self.assertIn("abbrev pub IsLeast ", part)
-                contract = "check.rt" if crate.endswith("_state") else "motion.rt"
+                contract = "check.rt" if crate.endswith(("_state", "_general")) else "motion.rt"
                 self.assertIn(f"rattle/{crate}/src/{contract}:", part)
                 # position_jerk may also refuse, so optimality sits inside its one outcome contract.
                 clause = "outcome" if crate == "position_jerk" else "optimal"

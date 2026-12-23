@@ -1,0 +1,154 @@
+-- The whole solver as a function of the input words: the search for the word of the least
+-- time, and the row read off at that time. The program computes these functions.
+from Rattle.position_jerk_general.specs.Model use also, arrive, atleast, back, decide, either, hill, hollow, oriented, other, Side
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌*◌ as ◌*ℕ◌, ◌^◌, ◌/◌ as ◌/ℕ◌
+from native.Bool use eqb, ltb
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+
+-- Decode the sign, biased exponent and significand directly from a binary64 word.
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+    let exp = bits /ℕ (2 ^ 52) in
+    let shift = exp -ℕ 1 in
+    let mant = bits -ℕ shift *ℕ 2 ^ 52 in
+    (mant *ℕ 2 ^ (shift -ℕ 1074)) // (2 ^ (1074 -ℕ shift))
+
+abbrev pub value : ℕ → ℚ
+value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (neg (magnitude (bits -ℕ 2 ^ 63)))
+
+-- The encoding of 2^44, above every time and acceleration.
+abbrev pub top : ℕ
+top = 4805340802404319232
+
+-- The last word from lo on, and below hi, that passes a test that fails from some word on.
+unfoldable pub bisect : ℕ → (ℕ → Bool) → ℕ → ℕ → ℕ
+bisect zero test lo hi = lo
+bisect (suc k) test lo hi =
+    let mid = (lo +ℕ hi) /ℕ 2 in
+    cond (eqb hi (lo +ℕ 1)) lo (cond (test mid) (bisect k test mid hi) (bisect k test lo mid))
+
+-- The greatest word x with β x ≤ α + σ sqrt(g).
+unfoldable pub floor : ℚ → ℚ → ℚ → ℚ → ℕ
+floor α β σ g = bisect 64 (λ x. atleast (α - β * value x) σ g) 0 top
+
+unfoldable pub plain : ℚ → ℕ
+plain α = floor α (3 // 1) 𝟘 𝟘
+
+-- The least word whose time is enough.
+unfoldable pub least_time : ℕ → Side → ℚ → ℚ → ℕ
+least_time n s v a =
+    cond (arrive n s v a 𝟘) 0 (bisect 64 (λ x. not (arrive n s v a ((3 // 1) * value x))) 0 top +ℕ 1)
+
+abbrev pub Words : Type 0
+Words = ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- What is left of the time τ.
+abbrev pub rest : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ
+rest τ p z h k = plain (τ - (3 // 1) * (value p + value p + value h + value z + value z + value k))
+
+abbrev pub at : ℚ → ℕ → ℕ → Words
+at τ p z = (p, z, rest τ p z 0 0, 0, 0)
+
+-- The switch and the hold of the ramp that gains g.
+abbrev pub switch_word : ℚ → ℚ → ℕ
+switch_word a g = cond (leb g (a * a)) (floor 𝟘 (3 // 1) (1 // 1) g) (plain a)
+
+abbrev pub hold_word : ℚ → ℚ → ℕ
+hold_word a g = cond (leb g (a * a)) 0 (floor (g - a * a) ((3 // 1) * a) 𝟘 𝟘)
+
+abbrev pub least : ℕ → ℕ → ℕ
+least x y = cond (ltb x y) x y
+
+-- A negative switch: its size rounded up, but at most p and f.
+abbrev pub down : ℕ → ℕ → ℚ → ℕ
+down m p f = 2 ^ 63 +ℕ least (least (m +ℕ 1) p) (plain f)
+
+unfoldable pub row_cruise : Side → ℚ → ℚ → ℚ → Words
+row_cruise s v a τ =
+    let p = switch_word a (v - s.1) in
+    let h = hold_word a (v - s.1) in
+    let z = switch_word a (v - s.2) in
+    let k = hold_word a (v - s.2) in
+    (p, z, h, k, rest τ p z h k)
+
+unfoldable pub row_ramp : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_ramp n s v a τ x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let six = (6 // 1) * x in
+    cond (also (eqb n 2) (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (v - s.2)) (e * e)))) (row_cruise s v a τ)
+      (cond (also (not (eqb n 2)) (also (hill s.1 s.2 s.3) (either (leb 𝟘 e) (leb u ((2 // 1) * s.3 * x)))))
+        (let p = plain s.3 in at τ p (down (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3)) p s.4))
+        (let p = floor u six 𝟘 𝟘 in
+          at τ p (cond (leb 𝟘 e) (floor e six 𝟘 𝟘) (down (floor (neg e) six 𝟘 𝟘) p s.4))))
+
+unfoldable pub row_held : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_held n s v a τ q =
+    let up = leb (a * a) q in
+    cond (also (eqb n 2) (also up (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a)) q))) (row_cruise s v a τ)
+      (let p = plain a in
+        at τ p (cond up (floor (neg a) (3 // 1) (1 // 1) q) (down (floor a (3 // 1) (neg (1 // 1)) q) p s.4)))
+
+unfoldable pub row_flat : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Words
+row_flat n s v a τ q =
+    cond (also (eqb n 2) (leb v (s.2 + (1 // 2) * q - a * a))) (row_cruise s v a τ)
+      (let p = plain a in
+       let k = floor (q - (4 // 1) * (a * a)) ((6 // 1) * a) 𝟘 𝟘 in
+       (p, p, rest τ p p 0 k, k, 0))
+
+-- The first level itself, and the upper end of the excluded levels.
+abbrev pub row_first : Side → ℚ → ℚ → Words
+row_first s a τ =
+    at τ (switch_word a (s.2 - s.1 + s.4 * s.4)) (cond (leb s.4 𝟘) (plain (neg s.4)) (2 ^ 63 +ℕ plain s.4))
+
+abbrev pub row_gap : Side → ℚ → Words
+row_gap s τ = at τ (plain s.3) (floor 𝟘 (3 // 1) (1 // 1) (hollow s.1 s.2 s.3))
+
+unfoldable pub row : ℕ → Side → ℚ → ℚ → ℚ → Words
+row n s v a t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let q = a * τ - c in
+    cond (eqb n 1) (row_first s a τ)
+      (cond (eqb n 7) (row_gap s τ)
+        (cond (leb (x * x + c) ((2 // 1) * a * x)) (row_ramp n s v a τ x)
+          (cond (leb q ((4 // 1) * (a * a))) (row_held n s v a τ q) (row_flat n s v a τ q))))
+
+-- The problem with accelerations three times as large and times 3 j times as long. Its jerk
+-- limit is 1, and what it asks of the area is a dyadic number.
+abbrev pub prepared : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Side
+prepared d u b w f j =
+    let l = (9 // 1) * (j * u) - (9 // 2) * (b * b) in
+    let r = (9 // 1) * (j * w) - (9 // 2) * (f * f) in
+    ((27 // 1) * (j * j * d) + (3 // 1) * (l * b - r * f) + (9 // 2) * (b * b * b - f * f * f), l, r, (3 // 1) * b, (3 // 1) * f)
+
+abbrev pub differ : Bool → Bool → Bool
+differ x y = cond x (not y) y
+
+-- A row read backwards.
+abbrev pub turn : Bool → Words → Words
+turn t p = cond t (p.1, p.0, p.3, p.2, p.4) p
+
+-- The sign of the jerk, and the row, or nothing when the least time exceeds 7000 s.
+abbrev pub Found : Type 0
+Found = Option (Bool × Words)
+
+-- The answer from the two directions, given with accelerations 3 and times 3 j times as large.
+unfoldable pub finish : ℚ → ℚ → ℚ → Side → Side → Bool → Bool → Found
+finish a v j s t first second =
+    let x = decide a s t in
+    let o = cond x.0 t s in
+    cond (arrive x.1 o v a ((21000 // 1) * j))
+      (some (x.0, turn (cond x.0 (differ first second) first) (row x.1 o v a ((3 // 1) * value (least_time x.1 o v a)))))
+      none
+
+unfoldable pub solve : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Found
+solve d u b w f v a j =
+    let s0 = prepared d u b w f j in
+    let s = oriented s0 in
+    finish ((3 // 1) * a) ((9 // 1) * (j * v)) j s (other s) (back s0.1 s0.2 s0.3)
+      (back (neg (s.1 + s.3 * s.3)) (neg (s.2 + s.4 * s.4)) (neg s.3))

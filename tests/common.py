@@ -5,6 +5,7 @@ import re
 from contextlib import contextmanager
 from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction as Q
+from math import isqrt, lcm
 
 # Accepted ranges: limits in [L_LO, WIDE_L_HI), durations in [T_LO, T_HI].
 L_LO, WIDE_L_HI = Q(1e-6), Q(1e9)
@@ -27,9 +28,9 @@ REL_TOL = Decimal(1000 * ULP)
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 KINDS = {"position": "position", "scurve": "jerk", "position_jerk": "position",
          "brake": "brake", "velocity_state": "vstate", "position_jerk_state": "pjstate",
-         "position_state": "pstate"}
+         "position_state": "pstate", "position_jerk_general": "pjgeneral"}
 WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
-          "velocity_state": 6, "position_jerk_state": 9, "position_state": 6}
+          "velocity_state": 6, "position_jerk_state": 9, "position_state": 6, "position_jerk_general": 6}
 getcontext().prec = 50
 
 
@@ -814,6 +815,222 @@ def pjgeneral_t_star(d, v0, a0, vf, af, v, a, j):
         return Decimal(0)
     return min(t for sign in (1, -1) for t in upper_times(
         sign*d, sign*v0, sign*a0, sign*vf, sign*af, v, a)) / j
+
+
+
+# Its binary: exact enclosures of T* from integer polynomial signs, independent of the solver's search.
+
+PJGENERAL_SLACK = Q(1, 2**43)
+
+
+def position_jerk_general_error(case):
+    """ErrorInvalidInput where spec/position-jerk-general-1dof.md asks for it, or None.
+
+    ErrorTrajectoryDuration depends on T*, see `pjgeneral_bounds`."""
+    if not all(map(math.isfinite, case)):
+        return INVALID
+    _, u, b, w, f, v, a, j = map(Q, case)
+    if not (all(L_LO <= x < WIDE_L_HI for x in (v, a, j)) and max(abs(u), abs(w)) <= v and max(abs(b), abs(f)) <= a
+            and max(abs(u + b*abs(b)/(2*j)), abs(w - f*abs(f)/(2*j))) <= v):
+        return INVALID
+    return None
+
+
+def pjgeneral_phases(case, fields):
+    """The phases of a row, as (seconds, jerk)."""
+    _, _, b, _, f, _, _, j = map(Q, case)
+    sign, p, z, h, k, c = map(Q, fields)
+    require(abs(sign) == 1, "invalid jerk sign")
+    require(c >= 0, "negative phase duration")
+    middle = [(p, -1), (c, 0), (z, -1)] if c else [(p+z, -1)]
+    return [(t/j, sign*j*s) for t, s in
+            [(p-sign*b, 1), (h, 0), *middle, (k, 0), (z+sign*f, 1)]]
+
+
+def pjgeneral_replay(case, fields):
+    """Drives a row in exact arithmetic within the proved bounds. Returns the duration, the speed over the
+    limit, and the errors of the final speed and position."""
+    d, u, b, w, f, v, a, j = map(Q, case)
+    speed = v * (1 + PJGENERAL_SLACK)
+    x, vel, acc, time, fastest = Q(0), u, b, Q(0), abs(u)
+    for t, slope in pjgeneral_phases(case, fields):
+        require(t >= 0, "negative phase duration")
+        require(abs(slope) <= j, "jerk over limit")
+        if slope and 0 < -acc/slope < t:
+            extreme = abs(vel - acc**2/(2*slope))
+            require(extreme <= speed, "velocity over limit inside phase")
+            fastest = max(fastest, extreme)
+        x += t*(vel + t*(acc/2 + t*slope/6))
+        vel += t*(acc + t*slope/2)
+        acc += slope*t
+        time += t
+        require(abs(acc) <= a, "acceleration over limit")
+        require(abs(vel) <= speed, "velocity over limit")
+        fastest = max(fastest, abs(vel))
+    require(d or u != w or b != f or time == 0, "invalid stationary profile")
+    require(acc == f and abs(vel-w) <= PJGENERAL_SLACK*v
+            and abs(x-d) <= PJGENERAL_SLACK*v*(time + Q(1, 2**1022)/j), "profile misses its target")
+    return time, max(fastest-v, Q(0)), abs(vel-w), abs(x-d)
+
+
+def isolate_roots(poly, low, high):
+    """Cover the roots by integer points and adjacent pairs, flagging proven existence."""
+    degree = len(poly) - 1
+    if degree == 1:
+        x, r = divmod(-poly[1], poly[0])
+        if low <= x and x + bool(r) <= high:
+            yield x, x + bool(r), True
+        return
+
+    def value(x):
+        y = poly[0]
+        for c in poly[1:]:
+            y = y*x + c
+        return y
+
+    derivative = [x*(degree-i) for i, x in enumerate(poly[:-1])]
+    left = low
+    f = value(left)
+    if not f:
+        yield left, left, True
+    cuts = sorted({(x, y) for x, y, _ in isolate_roots(derivative, low, high)})
+    for right, end in (*cuts, (high, high)):
+        if right < left:
+            continue
+        g = value(right)
+        if not g:
+            yield right, right, True
+        if f*g < 0:
+            a, b = left, right
+            while b-a > 1:
+                m = (a+b)//2
+                y = value(m)
+                if not y:
+                    a = b = m
+                elif y*f > 0:
+                    a = m
+                else:
+                    b = m
+            yield a, b, True
+        left, f = end, value(end)
+        if right < end:
+            # Even roots may hide inside a derivative box. Bound the total
+            # variation across its unit width by a bound on |P'|.
+            slope = 0
+            for c in derivative:
+                slope = slope*max(abs(right), abs(end)) + abs(c)
+            if not f:
+                yield end, end, True
+            if abs(g) <= slope:
+                yield right, end, f*g < 0
+
+
+def root_boxes(coeffs, low, high, scale):
+    den = lcm(*(x.denominator for x in coeffs))
+    poly = [int(x*den)*scale**i for i, x in enumerate(coeffs)]
+    for x, y, sure in isolate_roots(poly, int(low*scale), int(high*scale)):
+        yield Q(x, scale), Q(y, scale), sure
+
+
+def pjgeneral_contacts(d, u, b, w, f, v, a, scale):
+    l, r = u-b*b/2, w-f*f/2
+    target = d + l*b - r*f + (b**3-f**3)/6
+    delta, aa = r-l, a*a
+
+    def ramps():
+        if delta == target == 0 and f >= b:
+            yield f-b, f-b, True
+        poly = [1, 0, 4*(l+r), -4*target, -delta**2]
+        for x, y, sure in root_boxes(poly, 0, 2*a, scale):
+            # Even a box containing zero must allow |delta| = |p-z| (p+z).
+            if not y or abs(delta) > 2*a*y:
+                continue
+            if not x and delta:
+                yield max(Q(0), f-b), 2*y+f-b, False
+                continue
+            dl, dh = sorted((delta/x, delta/y)) if delta else (0, 0)
+            p, P = (x+dl)/2, (y+dh)/2
+            z, Z = (x-dh)/2, (y-dl)/2
+            if P < b or Z < -f or p > a or z > a or (min(p, z) > 0 and l+p*p > v):
+                continue
+            feasible = p >= b and z >= -f and max(P, Z) <= a and (min(P, Z) <= 0 or l+P*P <= v)
+            yield 2*x+f-b, 2*y+f-b, sure and feasible
+        for start, stop, lower in ((l, r, -f), (r, l, b)):
+            k = aa+stop-start
+            poly = [1, 2*a, k+l+r, 4*a*stop, (l+r)*k-2*a*target]
+            for x, y, sure in root_boxes(poly, -a, a, scale):
+                # The grid contains zero so the square is monotone in this box.
+                m, M = sorted((stop+x*x, stop+y*y))
+                h, H = (m-start-aa)/a, (M-start-aa)/a
+                if H < 0 or y < lower or (x > 0 and m > v):
+                    continue
+                feasible = h >= 0 and x >= lower and (y <= 0 or M <= v)
+                yield 2*(a+x)+h+f-b, 2*(a+y)+H+f-b, sure and feasible
+        poly = [2, 2*aa, aa*(l+r)-l*l-r*r-2*a*target]
+        for x, y, sure in root_boxes(poly, -v, v, scale):
+            if y >= max(l, r)+aa:
+                t = 2*a+f-b
+                yield t+(2*x-l-r)/a, t+(2*y-l-r)/a, sure and x >= max(l, r)+aa
+
+    yield from ramps()
+
+    def root(g):
+        n = isqrt(g*scale*scale // 1)
+        return Q(n, scale), Q(n + (n*n != g*scale*scale), scale)
+
+    def vanishing(l, r, b, f):
+        """Contacts whose last ramp has length 0, z = -f. No box around such a root shows z >= -f, so decide
+        2 target = (m+l)(2p+h) + (m+r) 2z exactly, where p may be a square root."""
+        z, m = -f, r + f*f
+        g, rest, side = m-l, target - (m+r)*z, m+l
+        if g < 0 or (z > 0 and m > v):
+            return
+        if g > aa:
+            h = (g-aa)/a
+            if 2*rest == side*(2*a+h):
+                yield (2*(a+z)+h,)*2
+            return
+        for s in (1, -1):  # p = s sqrt(g)
+            falls = z >= 0 or g >= z*z if s > 0 else z >= 0 and z*z >= g  # p + z >= 0
+            rises = b <= 0 or g >= b*b if s > 0 else b <= 0 and g <= b*b  # p >= b
+            if falls and rises and s*rest*side >= 0 and rest*rest == side*side*g:
+                n, N = sorted(s*x for x in root(g))
+                yield 2*(n+z), 2*(N+z)
+
+    for ends in ((l, r, b, f), (r, l, -f, -b)):
+        for x, y in vanishing(*ends):
+            yield max(Q(0), x+f-b), y+f-b, True
+
+    def ramp(g):
+        if g > aa:
+            return a+g/a, a+g/a
+        x, y = root(g)
+        return 2*x, 2*y
+
+    x, X = ramp(v-l)
+    y, Y = ramp(v-r)
+    m, M = sorted(((v+l)*x, (v+l)*X))
+    n, N = sorted(((v+r)*y, (v+r)*Y))
+    c, C = (2*target-M-N)/(2*v), (2*target-m-n)/(2*v)
+    if C >= 0:
+        yield x+y+c+f-b, X+Y+C+f-b, c >= 0
+
+
+def pjgeneral_bounds(case):
+    """Rational bounds on T*, from the least real contact of either envelope."""
+    d, u, b, w, f, v, a, j = case
+    if d == 0 and u == w and b == f:
+        return Q(0), Q(0)
+    # Make the polynomial search endpoints exact grid points.
+    for bits in (100, 240, 1200, 2400):
+        scale = max(1 << bits, (v*j).denominator, a.denominator)
+        candidates = [row for s in (1, -1) for row in pjgeneral_contacts(
+            s*d*j*j, s*u*j, s*b, s*w*j, s*f, v*j, a, scale)]
+        lo = max(Q(0), min(x for x, _, _ in candidates))
+        hi = min((y for _, y, sure in candidates if sure), default=None)
+        if hi is not None and 0 <= hi-lo <= hi / 2**80 + Q(1, 2**1100):
+            return lo/j, hi/j
+    raise ValueError("unresolved contact at the root isolation precision limit")
 
 
 # Time-synchronized many axes (spec/sync-ndof.md).

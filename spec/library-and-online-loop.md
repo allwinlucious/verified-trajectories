@@ -7,9 +7,9 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** nothing here is built or proved yet. The existing one-axis binaries take the limits and duration cap
-below, each under its own spec, but none of them is this library. The library is released only after
-the general any-state solver ([position-jerk-general-1dof.md](position-jerk-general-1dof.md)) is
-proved. *Proof obligations* lists what must be proved, *Open questions* what is not decided.
+below, each under its own spec, but none of them is this library. Its release waited for
+the general any-state solver ([position-jerk-general-1dof.md](position-jerk-general-1dof.md)), which is
+now proved. *Proof obligations* lists what must be proved, *Open questions* what is not decided.
 Statements about the existing solvers refer to their own specs.
 
 ## The input
@@ -47,7 +47,7 @@ The answer is a motion of the least duration `T*`. Each combination is an existi
 | velocity | `+∞` | any `v0, vf` | [velocity-1dof.md](velocity-1dof.md), with `a_min = −a_max` |
 | velocity | finite | any | [velocity-state-1dof.md](velocity-state-1dof.md) |
 | position | `+∞` | any `v0, vf` | [position-state-1dof.md](position-state-1dof.md) |
-| position | finite | any | [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (binary open, one-axis general binary) |
+| position | finite | any | [position-jerk-general-1dof.md](position-jerk-general-1dof.md) (`position_jerk_general`) |
 
 The library has no other notion of a correct motion. Where a special case has its own verified solver (rest to
 rest, zero boundary accelerations), the library may use it, provided the guarantees below hold.
@@ -345,9 +345,9 @@ calculation starts from*:
 are **targets to be fixed by the proofs** until fixed in the contracts: each must be a finite, explicit, scale-aware
 function of the input (and of `t` for the `β`), relative to the values and ulp/underflow-floored as in
 [wide-limit-bounds.md](../docs/wide-limit-bounds.md), never a fixed absolute decimal below one ulp. For the four
-solver rows the duration constants are already: velocity with `+∞` uses `ε = 2⁻⁵¹, η = 2⁻¹⁰⁷⁴`; velocity with
+solver rows the duration constants are known: velocity with `+∞` uses `ε = 2⁻⁵¹, η = 2⁻¹⁰⁷⁴`; velocity with
 finite `j_max` uses `ε = 2⁻⁵², η = 3·2⁻¹⁰⁷⁴`; position with `+∞` uses `ε = 2⁻⁵², η = 3·2⁻¹⁰⁷⁴`; position with
-finite `j_max` uses the general solver's constants, to be fixed by its proof. Sampling `β`, endpoints `E` and the
+finite `j_max` uses `ε = 2⁻⁵², η = 2⁻¹⁰⁷⁴/j_max`. Sampling `β`, endpoints `E` and the
 general, rest and first-time constants are targets fixed by the proofs; until fixed, the inequalities are proof
 obligations, not numeric promises.
 
@@ -436,10 +436,10 @@ Each row is checked in exact arithmetic on the returned phases.
   the verified control program; see *What must be trusted* and `docs/calling-from-python-and-cpp.md`. A program
   spoken to over a pipe alone would not meet the real-time goal.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
-- **Ranges.** The general jerk-limited solver does not exist yet, so its precise error constants are unknown.
+- **Ranges.** The general jerk-limited solver keeps speed and end errors within a relative `2⁻⁴³`, not a few `2⁻⁵²`.
   Under the accepted range, a state late in a long motion can have a remaining stopping time above `7e3`, making a
   replan `ErrorTrajectoryDuration`; the same can happen after a recovery. The displacement no longer has the old
   `|pf − p0| ≤ 1e4` cap; the sample error bounds at large positions are targets to be fixed by the proof. Error
   tolerances are now relative/ulp-floored per the related specs: at limits near `1e9`, relative limit allowances are
   around `10^-15 · limit` rather than `10^-12 · limit`, and fixed `1e-8` decimals are replaced by scale-aware bounds
-  (see `docs/wide-limit-bounds.md`). The eight one-axis binaries have the new range and bounds.
+  (see `docs/wide-limit-bounds.md`). The nine one-axis binaries have the new range and bounds.
