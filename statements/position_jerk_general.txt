@@ -158,9 +158,9 @@ pub mod Solve
 pub mod Contract
 pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Safe, TooLong,
   Turns, Within
-pub from Rattle.position_jerk_general.specs.Solve use at, bisect, differ, down, finish, floor, Found, hold_word
-  , least, least_time, magnitude, plain, prepared, rest, row, row_cruise, row_first, row_flat, row_gap,
-  row_held, row_ramp, solve, switch_word, top, turn, value, Words
+pub from Rattle.position_jerk_general.specs.Solve use asked, at, bisect, differ, down, finish, fits, floor,
+  Found, hold_word, Last, late, least, least_time, magnitude, Once, plain, prepared, rest, row, row_cruise,
+  row_first, row_flat, row_gap, row_held, row_ramp, Settles, solve, switch_word, top, turn, value, Words
 use reals.Rational.Rat as Q
 abbrev pub digits : List ℕ → ℕ
 digits [] =
@@ -556,11 +556,13 @@ Follows v a ((k, t) ∷ ps) x u b End =
 == rattle/position_jerk_general/specs/Solve.antt
 from Rattle.position_jerk_general.specs.Model use also, arrive, atleast, back, decide, either, hill, hollow,
   oriented, other, Side
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌*◌ as ◌*ℕ◌, ◌^◌, ◌/◌ as ◌/ℕ◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌*◌ as ◌*ℕ◌, ◌^◌, ◌/◌ as ◌/ℕ◌
 from native.Bool use eqb, ltb
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, false, not, true
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
+from std.Path use ◌≡◌
 abbrev pub magnitude : ℕ → ℚ
 magnitude bits =
   let exp =
@@ -589,6 +591,23 @@ floor α β σ g =
 unfoldable pub plain : ℚ → ℕ
 plain α =
   floor α (3 // 1) 𝟘 𝟘
+abbrev pub Last : (ℕ → Bool) → ℕ → ℕ → ℕ → Type 0
+Last test lo hi x =
+  (lo ≤ x)
+  × (x < hi)
+  × ((x ≡ lo)
+  ⊎ (test x ≡ true))
+  × ((x +ℕ 1 ≡ hi)
+  ⊎ (test (x +ℕ 1) ≡ false))
+abbrev pub Once : (ℕ → Bool) → Type 0
+Once test =
+  (x y : ℕ) → x ≤ y → y ≤ top → test x ≡ false → test y ≡ false
+abbrev pub fits : ℚ → ℚ → ℚ → ℚ → ℕ → Bool
+fits α β σ g x =
+  atleast (α - β * value x) σ g
+abbrev pub late : ℕ → Side → ℚ → ℚ → ℕ → Bool
+late n s v a x =
+  not (arrive n s v a ((3 // 1) * value x))
 unfoldable pub least_time : ℕ → Side → ℚ → ℚ → ℕ
 least_time n s v a =
   cond (arrive n s v a 𝟘) 0 (bisect 64 (λ x. not (arrive n s v a ((3 // 1) * value x))) 0 top +ℕ 1)
@@ -704,6 +723,11 @@ finish a v j s t first second =
   cond x.0 t s in
   cond (arrive x.1 o v a ((21000 // 1) * j)) (some (x.0, turn (cond x.0 (differ first second) first) (row x.1 o
   v a ((3 // 1) * value (least_time x.1 o v a))))) none
+abbrev pub asked : ℚ → ℚ → Side → Side → ℕ → Bool
+asked a v s t =
+  let x =
+  decide a s t in
+  late x.1 (cond x.0 t s) v a
 unfoldable pub solve : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Found
 solve d u b w f v a j =
   let s0 =
@@ -712,4 +736,9 @@ solve d u b w f v a j =
   oriented s0 in
   finish ((3 // 1) * a) ((9 // 1) * (j * v)) j s (other s) (back s0.1 s0.2 s0.3) (back (neg (s.1 + s.3 * s.3))
   (neg (s.2 + s.4 * s.4)) (neg s.3))
+abbrev pub Settles : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Settles d u b w f v a j =
+  let s =
+  oriented (prepared d u b w f j) in
+  Once (asked ((3 // 1) * a) ((9 // 1) * (j * v)) s (other s))
 

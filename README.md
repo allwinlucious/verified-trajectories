@@ -56,7 +56,8 @@ state, is not in these figures; it has its [own tests](rattle/position_jerk_gene
 8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are slower: in that run 38 to 150 µs end to
 end, against about 3 µs. The two that took over 100 µs have since been made 30 to 40 times faster
 ([measured](docs/moving-states-speed.md#velocity-and-position-from-any-state) on another machine). The any-state
-jerk-limited solver is far slower: 1 to 5 ms a call on average, and 89 ms on the slowest input found.
+jerk-limited solver takes 0.1 to 0.4 ms a call on average ([measured](docs/general-solver-speed.md#done-the-first-two-steps)
+on a server), and 14 ms on the slowest input found.
 
 ## What works, and what does not yet
 

@@ -115,7 +115,7 @@ The comparisons from any state are also in their specs, each with its known diff
 [the general case](../spec/position-jerk-general-1dof.md). The verified binary for the general case
 (`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are
 within 1.88 ulp of the optimum and Ruckig's within 10.4, except for one case of identical states, where Ruckig takes 4 s and
-the optimum is 0. It is much slower: about 1.3 ms a call on those cases. The wide range has not been compared.
+the optimum is 0. It is much slower: about 0.1 ms a call on such cases. The wide range has not been compared.
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,

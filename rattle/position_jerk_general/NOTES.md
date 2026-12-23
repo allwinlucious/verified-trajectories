@@ -56,10 +56,24 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
    comes from a jerk that starts up or down, and from which side of the excluded levels (`Choose.decided`).
 3. **Is t enough?** [`Model.arrive`](specs/Model.antt) decides exactly whether the least time is at most `t`, for a rational
    `t`. Every comparison is between integers after squaring at most two roots. No polynomial root is isolated.
-4. **Bisect.** Find the least binary64 word whose time is enough (`Solve.least_time`), 64 steps. If 7000 s is not enough,
-   return `ErrorTrajectoryDuration`.
+4. **Search.** Find the least binary64 word whose time is enough (`Solve.least_time`). If 7000 s is not enough,
+   return `ErrorTrajectoryDuration`. The search tries a floating-point guess and its neighbour first ([below](#guesses)).
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
+
+### Guesses
+
+[`guess.rt`](src/guess.rt) solves the regime's closed form in floating point with about twice double precision. The
+searches `find` and `find_time` in [`solve.rt`](src/solve.rt) probe that word, then step outward, then bisect. **Nothing
+is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
+
+* **What a search promises** is what it finds, `Last` in [`Solve.antt`](specs/Solve.antt): the word passes the test and the
+  next one fails it. The probes do not appear in it.
+* **That is one word only.** Both tests fail from some word on (`Once`), so there is a single last one, the one that the
+  midpoint search `bisect` finds too (`Once.found`). So `specs.solve` still defines the answer by `bisect`, the program is proved
+  to give the same words, and the theorems about `specs.solve` did not change.
+* For the row, `Once` holds because the divisor is not negative (`fits_once`). For the least time it holds because a
+  time after an allowed least time is enough too (`Whole.settles`, for every valid input).
 
 ## The proof
 
@@ -76,6 +90,7 @@ numbers of any size ([`nat.rt`](src/nat.rt)).
 | `Cut`, `First` | the first point where a continuous function reaches a level, from a decidable question about rationals |
 | `Choose`, `Orient`, `Rescale` | `answered`, `least_of`, `to_unit`: the choice of direction and search always gives the least time over **every** motion, for the problem as given |
 | `Verdict`, `Judge`, `Cruising`, `Arrive` | `arrive_yes`, `arrive_no`: the exact comparisons of [`Model.arrive`](specs/Model.antt) answer whether that least time is at most t, for every rational t |
+| `Once` | `found`: a test that fails from some word on has one last word, so a search that finds it agrees with the bisection, whatever it probes |
 | `Steps`, `Grid` | a bisection over words with such a test ends at the last word that fails it; the words of the row are the last ones at most the lengths they stand for, within 2⁻⁵² of them |
 | `Drift` | how much the area moves between two levels, against the time between them |
 | `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
@@ -86,7 +101,7 @@ numbers of any size ([`nat.rt`](src/nat.rt)).
 | `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
 | `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
 | `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Fastest`, and no row means `TooLong` |
-| `Input` | the same for the input test as the program makes it |
+| `Input` | the same for the input test as the program makes it, and `once_right`: the search for the least time has one answer |
 
 ### The rounding argument
 
@@ -128,18 +143,18 @@ docker compose run --rm -T py python tests/range_test.py range position_jerk_gen
 
 ## Running time
 
-Measured one row at a time through a pipe, less the round trip of a refused row, on a cloud x86-64 machine (Xeon,
-2.2 GHz):
+On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), before and after the solver left out the tests that nothing reads
+and probed [guesses](#guesses) first. The output is byte-identical:
 
-| Cases | Mean | Median | Slowest |
-|---|---:|---:|---:|
-| generated states | 1.3 ms | 0.9 ms | 10 ms |
-| one constant-jerk interval ahead | 2.0 ms | 1.3 ms | 21 ms |
-| near the changes of regime | 2.9 ms | 2.8 ms | 6.3 ms |
-| the same over the whole range | 4.9 ms | 2.7 ms | 40 ms |
-| the whole accepted range | 2.6 ms | 1.0 ms | 25 ms |
-| ends of the range | 2.1 ms | 0.2 ms | 26 ms |
+| Cases | Mean before | Mean | Median | Slowest |
+|---|---:|---:|---:|---:|
+| generated states | 1.5 ms | 93 µs | 71 µs | 0.5 ms |
+| one constant-jerk interval ahead | 1.8 ms | 139 µs | 76 µs | 0.9 ms |
+| near the changes of regime | 1.4 ms | 84 µs | 78 µs | 0.1 ms |
+| the same over the whole range | 5.1 ms | 283 µs | 150 µs | 1.7 ms |
+| the whole accepted range | 3.7 ms | 223 µs | 142 µs | 1.1 ms |
+| ends of the range | 2.9 ms | 209 µs | 114 µs | 1.2 ms |
 
-One minute of random search for slow inputs found 89 ms: subnormal accelerations beside a speed near `1e-160` and a
-displacement near `1e-8`. Nothing here bounds the time of a call. This is much slower than the other crates: every
-comparison is made with exact integers, and exponents far apart make them long.
+First 300 cases of each class. One minute of random search for slow inputs found 14 ms: subnormal accelerations and
+displacements. **Nothing here bounds the time of a call.** This is still slower than the other crates: every comparison is made with
+exact integers, and exponents far apart make them long. [Why, and what is left to do](../../docs/general-solver-speed.md).

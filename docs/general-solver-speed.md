@@ -1,8 +1,11 @@
 # The general solver: why it takes milliseconds and how to reach microseconds
 
+**Status, 2026-12-23:** the first two steps of the [recommended order](#recommended-order) are in the proved binary, which is
+now 8 to 18 times faster with the same output: [what was done and measured](#done-the-first-two-steps). The rest of this page is the study
+from before that, so "shipped" means the binary of that time.
+
 This is about the verified binary in [`rattle/position_jerk_general/`](../rattle/position_jerk_general/NOTES.md) and its
-[spec](../spec/position-jerk-general-1dof.md). It is an investigation from 2026-12-23: no shipped code, contract or proof
-changed. The prototypes were plain Rust, unproved, and are not in the repository.
+[spec](../spec/position-jerk-general-1dof.md). It is an investigation from 2026-12-23. The prototypes were plain Rust, unproved, and are not in the repository.
 
 **Short answer.**
 
@@ -19,6 +22,53 @@ changed. The prototypes were plain Rust, unproved, and are not in the repository
   <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-speed-dark.png">
   <img src="media/general-solver-speed-light.png" alt="Mean time per call on a log scale: shipped binary 698 µs, its plain Rust copy 1,461, unused tests left out 1,122, guesses alone 101, faster exact numbers alone 95, guesses with the shared ramps arithmetic 51, guesses with faster exact numbers 9.3, guesses with enclosures first 4.1">
 </picture>
+
+## Done: the first two steps
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-native-dark.png">
+  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well">
+</picture>
+
+Compiled binaries, on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz; [data](general-solver-native.json)):
+
+| Mean µs per call | Before | Unused tests left out | And guesses | Slowest before | Slowest now |
+|---|---:|---:|---:|---:|---:|
+| generated states | 1,481 | 1,103 | **93** | 17,249 | 532 |
+| one constant-jerk interval ahead | 1,769 | 1,489 | **139** | 18,860 | 926 |
+| gaps, speed saturation, small moves | 1,163 | 987 | **81** | 2,288 | 144 |
+| near the changes of regime | 1,418 | 930 | **84** | 2,464 | 131 |
+| the same over the whole range | 5,116 | 3,032 | **283** | 36,877 | 1,666 |
+| least times of about 7000 s | 1,692 | 1,580 | **198** | 19,675 | 1,133 |
+| the whole accepted range | 3,706 | 2,123 | **223** | 38,080 | 1,068 |
+| ends of the range | 2,947 | 1,995 | **209** | 35,434 | 1,203 |
+| edge cases | 4,822 | 3,416 | **359** | 13,297 | 4,824 |
+
+First 300 cases of each class (66 edge cases). This machine is about half as fast as the one of the study. A one-minute
+search for slow inputs on the new binary found 14 ms, with subnormal accelerations; nothing bounds the time of a call.
+
+**Unused tests left out.** The functions of `model.rt` return as soon as the mode has its answer. The specs stayed, and the
+existing automatic proof still went through.
+
+**Guesses first.** The proof was less work than [expected below](#guesses-before-exact-probes). The searches now promise what
+they find (`Last`), but `floor`, `least_time` and the rows did not have to become relations. Both tests fail for good from some word on, so
+there is only one word to find, and it is the word of the old midpoint search (`Once.found`). So the specs still describe the answer
+with `bisect`, the program is proved to give the same words, and `Rows`, `Home` and the theorems about motions did not change.
+For the least time this needs an argument about motions: a time after an allowed least time is enough too. It was already
+proved (`arrive_yes`, `arrive_firm`) and is now stated for the search (`Whole.settles`).
+
+**Recorded statement.** The contract of `fastest`, `Answer`, is unchanged. The [statement](../statements/position_jerk_general.txt) covers
+all of `specs/`, so it gained six definitions, and none was changed or removed:
+
+| Definition | Why it is needed |
+|---|---|
+| `Last` | what a search promises: the last word that passes, whatever was probed |
+| `Once` | the condition under which there is only one such word |
+| `fits`, `late` | names for the two tests, for a length of the row and for the least time |
+| `asked` | `late` for the side and mode that `decide` chooses |
+| `Settles` | `Once` for the least-time search of a whole problem; the solver's inner contract assumes it, and `check.rt` proves it for every valid input |
+
+**Still to do:** steps three and four.
 
 ## How it was measured
 
@@ -227,8 +277,8 @@ row repeats two decodings per probe. These might save another microsecond; that 
 
 ## Recommended order
 
-1. **Leave out the unused tests.** Small, and it makes everything after it cheaper to try.
-2. **State the search by what it finds, and probe guesses first.** The largest gain for its proof work. With the current
+1. **Leave out the unused tests.** *Done.* Small, and it makes everything after it cheaper to try.
+2. **State the search by what it finds, and probe guesses first.** *Done.* The largest gain for its proof work. With the current
    arithmetic about 100 µs in the copy, probably less in the binary.
 3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. About 10 µs.
 4. **Integer enclosures first,** in `ramps` as well. About 4 µs. Decide after step 3 whether the last factor of two is worth
@@ -269,7 +319,7 @@ a measurement far more trustworthy than today's.
 
 ## Not settled
 
-* No prototype was compiled by Rattle, except the small enclosure crate. The proof costs are judgements from reading the proofs.
-* The faster exact numbers and the new search contract were not tried in Rattle.
-* The effect of Rattle's allocator on steps 1 to 3 is not known; the shipped binary is 2.1 times faster than its Rust copy.
+* Steps 3 and 4 were not compiled by Rattle, except for the small enclosure crate. Their proof costs are judgements from reading the
+  proofs.
+* The effect of Rattle's allocator on step 3 is not known; the binary of the study was 2.1 times faster than its Rust copy.
 * The worst inputs come from short random searches, not from an argument.
