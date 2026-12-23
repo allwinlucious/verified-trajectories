@@ -1,12 +1,15 @@
 # Many-axis modes: reference checker and Ruckig comparison
 
+## Removed reference
+
+`tests/modes.py` and its checkers and tests (`tests/test_modes_checker.py`, `tests/test_modes_properties_checker.py`) are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`; they will come back with the library.
+
 The reference for [`spec/many-axes-modes.md`](../spec/many-axes-modes.md),
 [`spec/limits-and-durations.md`](../spec/limits-and-durations.md) and
-[`spec/library-and-online-loop.md`](../spec/library-and-online-loop.md) is
-[`tests/modes.py`](../tests/modes.py), with unit tests in
-[`tests/test_modes_checker.py`](../tests/test_modes_checker.py).  It is written
+[`spec/library-and-online-loop.md`](../spec/library-and-online-loop.md) was
+`tests/modes.py`, with unit tests in `tests/test_modes_checker.py`.  It was written
 from the spec alone and uses the same envelope formulation as the
-synchronized-position reference in [`tests/sync.py`](../tests/sync.py) without
+synchronized-position reference in `tests/check.py` without
 importing it; 80 of that file's generated cases are cross-checked by its
 tests.
 
@@ -117,16 +120,19 @@ contacts inside it for the tested bounded cases.
 
 ## Generated cases and tests
 
+The removed `tests/modes.py` and its tests ran:
+
 ```sh
-docker compose run --rm -T py python tests/modes.py
-docker compose run --rm -T py python tests/modes.py cases > build/cases_modes.txt
-docker compose run --rm -T ruckig < build/cases_modes.txt > build/ruckig_modes.txt
-docker compose run --rm -T py python tests/modes.py check build/cases_modes.txt build/ruckig_modes.txt --allow-unreported --strict
-docker compose run --rm -T py python -m unittest discover -s tests -p 'test_modes_checker.py'
-docker compose run --rm -T py python -m unittest discover -s tests -p 'test_modes_properties_checker.py'
+python tests/modes.py
+python tests/modes.py cases > build/cases_modes.txt
+python tests/modes.py check build/cases_modes.txt build/ruckig_modes.txt --allow-unreported --strict
+python -m unittest discover -s tests -p 'test_modes_checker.py'
+python -m unittest discover -s tests -p 'test_modes_properties_checker.py'
 ```
 
-`tests/modes.py cases` emits 190 cases runnable by the Ruckig harness (one
+They are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
+
+`tests/modes.py cases` emitted 190 cases runnable by the Ruckig harness (one
 global control interface and synchronization mode, with per-axis enabled
 flags).  They cover the updated spec's case table (blocked examples, 2–8 rest
 axes, random Time cases, the Phase example, collinear negative/zero `u`,
@@ -251,7 +257,7 @@ rechecking the list against the updated specs.
    needs recovery is reported unjudged (and fails the run visibly), not
    silently given an expected error.  The updated spec's cases for
    stored-state Phase replanning, group rest durations, timing settings and
-   recovery are not covered by `tests/modes.py`.
+   recovery were not covered by `tests/modes.py` (removed, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 8. **Disabled-axis limits.** The updated spec validates disabled current
    states only for finiteness but still says disabled target and limits are
    ignored and not validated; Ruckig validates negative `max_velocity` on a

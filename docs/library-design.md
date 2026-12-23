@@ -12,6 +12,10 @@ any-state solver is proved, and an importable C++/Python library without a verdi
 control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
 `position_state` have the new range and bounds; the other binary still has the old ones.
 
+**Removed reference.** The reference answer keys and checkers for the unbuilt library are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library:
+- `tests/limits_reference.py`, `tests/check_limits_and_durations.py` and `tests/test_limits_durations_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
+- `tests/library_reference.py`, `tests/check_online_library.py` and `tests/test_online_library_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
+
 ## Where we are
 
 Each crate is a standalone program with its own text protocol. Each proves that its solver is within limits and
