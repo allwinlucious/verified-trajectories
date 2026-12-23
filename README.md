@@ -20,51 +20,38 @@
 
 <table>
 <tr>
-<td width="50%" valign="top">
+<td width="33%" valign="top">
 
 <a href="examples/two_joint_arm/README.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/two_joint_arm-dark.gif">
-  <img src="examples/media/two_joint_arm-light.gif" width="440" alt="A two-joint arm draws the five points of a star. Planned by the proved binary multi_axis">
+  <img src="examples/media/two_joint_arm-light.gif" width="300" alt="A two-joint arm draws the five points of a star. Planned by the proved binary multi_axis">
 </picture>
 </a>
 
 <b>Two-joint arm</b><br>Planned by our proved <code>multi_axis</code>.
 </td>
-<td width="50%" valign="top">
+<td width="33%" valign="top">
 
 <a href="examples/franka/README.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/franka-dark.gif">
-  <img src="examples/media/franka-light.gif" width="440" alt="A Franka arm moves two cubes between two pedestals. Planned by the proved binary multi_axis">
+  <img src="examples/media/franka-light.gif" width="300" alt="A Franka arm moves two cubes between two pedestals. Planned by the proved binary multi_axis">
 </picture>
 </a>
 
 <b>Franka arm, 7 joints</b><br>Planned by our proved <code>multi_axis</code>.
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
+<td width="33%" valign="top">
 
 <a href="examples/humanoid/README.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/humanoid-dark.gif">
-  <img src="examples/media/humanoid-light.gif" width="440" alt="A humanoid raises its arms, squats, turns and waves. Planned by the proved binary multi_axis">
+  <img src="examples/media/humanoid-light.gif" width="300" alt="A humanoid raises its arms, squats, turns and waves. Planned by the proved binary multi_axis">
 </picture>
 </a>
 
 <b>Unitree G1 humanoid, 29 joints</b><br>Planned by our proved <code>multi_axis</code>. It does not balance.
-</td>
-<td width="50%" valign="top">
-
-<a href="examples/gantry/README.md">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/gantry-dark.gif">
-  <img src="examples/media/gantry-light.gif" width="440" alt="A gantry picks three boxes and stacks them. Planned by Ruckig, not by our proved code">
-</picture>
-</a>
-
-<b>Gantry, 3 axes</b><br><b>Planned by Ruckig</b>, our test oracle, not by our proved code.
 </td>
 </tr>
 </table>
