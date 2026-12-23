@@ -1,0 +1,1353 @@
+-- The exact headroom and duration tests of src/check.rt.
+from RattleGenerated.Prelude use ThisTarget, cond, ◌&&◌, ◌||◌
+mod Check ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.needs use
+    check-exact_short-magnitude-a-requires-goal, check-exact_short-magnitude-jerk-requires-goal,
+    check-exact_short-magnitude-requires-goal, check-exact_short-magnitude-v-requires-goal,
+    check-exact_short-returns-clause-back-goal, check-exact_short-returns-goal,
+    check-headroom-magnitude-2-requires-goal, check-headroom-magnitude-3-requires-goal,
+    check-headroom-magnitude-4-requires-goal, check-headroom-magnitude-a-requires-goal,
+    check-headroom-magnitude-requires-goal, check-headroom-not_nan_mul-bound-2-goal,
+    check-headroom-not_nan_mul-bound-goal, check-headroom-returns-clause-back-goal,
+    check-headroom-returns-goal, check-headroom-returns-then-a0-eq0-goal,
+    check-headroom-returns-then-bound-square-goal, check-magnitude-returns-goal,
+    check-magnitude-returns-then-x-eq0-goal, check-short_enough-not_nan_add-v_max-goal,
+    check-short_enough-not_nan_div-a_max-goal, check-short_enough-not_nan_div-v_max-goal,
+    check-short_enough-returns-clause-back-goal, check-short_enough-returns-goal,
+    check-short_enough-returns-then-v_max-le-goal, check-within-returns-clause-back-goal,
+    check-within-returns-goal, check-within-returns-then-not-at_most-clause-back-goal
+from Rattle.brake.crate.proofs.Accuracy use time_cases
+from Rattle.brake.crate.proofs.Arithmetic use
+    difference, difference-value, inverse-bound, number, product, quotient, quotient-value, sum, sum-value
+from Rattle.brake.crate.proofs.Bridge use bounded, headroom, sign-real, stop-bound
+from Rattle.brake.crate.proofs.Exact use value-bits
+from Rattle.brake.crate.proofs.Final use inverse-at-zero, limit-size, zero-value
+from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg
+from Rattle.brake.crate.proofs.Motion use T_pos, optimal_stop_neg, optimal_stop_pos
+from Rattle.brake.crate.proofs.Roundoff use eta, round-error, u
+from Rattle.brake.crate.proofs.Scale use nonzero, scale-up
+from Rattle.brake.crate.proofs.Time use inv-bound, limit-positive
+from Rattle.brake.specs use
+    Beyond, Bounded, Inputs, Long, Magnitude, Normal, Short, Turned, Within, allowed_limit, lower_limit,
+    magnitude, peak_square, units, zero
+from Rattle.brake.specs.Motion use IsLeast
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, to_bits
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T, val_mono, val_strict
+from RattleFloats.Proofs.ErrorFree use Good, in_range
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, mul_val
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Proofs.Rounding use fl_nonneg
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, least_normal, val
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Field.Strict use inv-pos
+from native.Rat use unit_fraction-pos
+from reals.Field.FieldLaws use mul-pos
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use
+    abs, inv, neg, rat as embed, whole, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use <_of_gap, mul-inv, not-≤_of_<, rat-pos, ≤_of_<
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev rat : ℚ → ℝ
+rat = embed
+
+abbrev scale : ℚ
+scale = nat (2 ^ 650)
+
+mag : (x : Float) → allowed_limit x → magnitude x 9
+mag = limit-size
+
+mag-state : (x m : Float) → IsFinite x → allowed_limit m → Q.◌≤◌ (Q.abs (val x)) (val m) → magnitude x 9
+mag-state x m X M h = (X, QR.lin (h & M.2) (reify QR.atom) unfold QR.follows in tt)
+
+at-zero : (x : Float) → IsFinite x → F.eq x zero ≡ true → val x ≡ Q.𝟘
+at-zero x finite h = (eq_iff x zero finite tt).0 (T_of_true _ h) ∙ zero-value
+
+times-value : (x y : Float) (m n : ℚ) → Magnitude x m → Magnitude y n → Q.◌≤◌ (Q.◌*◌ m n) (nat (2 ^ 1020))
+    → val (F.mul binary64 x y) ≡ fl binary64 (Q.◌*◌ (val x) (val y))
+times-value x y m n X Y broad =
+    let p = Q.◌*◌ (val x) (val y) in
+    let size : Q.◌≤◌ (Q.abs p) (Q.◌*◌ m n) =
+        rw (O.abs-mul ℚ_algebra (val x) (val y))
+           (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) X.1 Y.1) in
+    let within : Q.◌≤◌ (Q.abs p) (nat (2 ^ 1020)) = QR.lin (size & broad) (reify QR.atom) unfold QR.follows in tt in
+    (mul_val binary64 x y X.0 Y.0 (in_range p within)).1
+
+abs-squared : (a : ℚ) → Q.◌*◌ (Q.◌*◌ (Q.abs a) scale) (Q.◌*◌ (Q.abs a) scale) ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale)
+abs-squared a =
+    let same : Q.◌*◌ (Q.◌*◌ (Q.abs a) scale) (Q.◌*◌ (Q.abs a) scale) ≡ Q.◌*◌ (Q.◌*◌ (Q.abs a) (Q.abs a)) (Q.◌*◌ scale scale) =
+        QR.ring (reify QR.atom) unfold QR.alike in tt in
+    same ∙ ap (λ z. Q.◌*◌ z (Q.◌*◌ scale scale)) (O.abs-square ℚ_algebra a)
+
+-- ---- magnitude
+
+pub check-magnitude-returns-then-x-eq0 {𝓁} : check-magnitude-returns-then-x-eq0-goal {𝓁}
+check-magnitude-returns-then-x-eq0 known =
+    let x = known.args.x in
+    let xz : val x ≡ Q.𝟘 = at-zero x known.requires.0 known.if-x-eq0.is in
+    let ax : Q.abs (val x) ≡ Q.𝟘 = rw xz (O.abs_of_nonneg ℚ_algebra Q.𝟘 (unfold computes in tt)) in
+    let same : 0 // (2 ^ 0) ≡ Q.◌*◌ (Q.abs (val x)) scale =
+        rw ax (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    known.constant.ensures.value ∙ same
+
+pub check-magnitude-returns {𝓁} : check-magnitude-returns-goal {𝓁}
+check-magnitude-returns known =
+    let x = known.args.x in
+    let X : Good x = (known.requires.0, known.ranges.x.0) in
+    let a = known.abs.result in
+    let A : HasVal a (Q.abs (val x)) = rw known.abs.ensures.value (abs_val x X.0) in
+    let AA : Good a = (A.0, known.abs.range.0) in
+    let ann : Q.◌≤◌ Q.𝟘 (val a) = rw A.1 (O.abs_nonneg ℚ_algebra (val x)) in
+    let bound : Q.◌≤◌ (Q.abs (val a)) (nat 1000000000) =
+        rw (O.abs_of_nonneg ℚ_algebra (val a) ann, A.1) (QR.lin known.requires.1 (reify QR.atom) unfold QR.follows in tt) in
+    let (S, value) = scale-up a AA bound in
+    let scaled = known.scaled.result in
+    let good : Good scaled = rw known.scaled.is S in
+    let sv : val scaled ≡ Q.◌*◌ (Q.abs (val x)) scale =
+        rw known.scaled.is (value ∙ ap (λ z. Q.◌*◌ z scale) A.1) in
+    let low : Q.◌≤◌ (1 // (2 ^ 1074)) (Q.abs (val x)) = nonzero x X known.if-x-eq0.is in
+    let floor : Q.◌≤◌ (least_normal binary64) (1 // (2 ^ 424)) = unfold least_normal computes in tt in
+    let above : Q.◌≤◌ (1 // (2 ^ 424)) (val scaled) =
+        QR.lin (low & sv) (reify QR.atom) unfold QR.follows in tt in
+    let normal : Normal scaled =
+        (good.0, good.1, QR.lin (floor & above) (reify QR.atom) unfold QR.follows in tt) in
+    known.decode.ensures.value
+    ∙ ap Rattle.brake.specs.value known.to_bits.ensures.value
+    ∙ value-bits scaled normal
+    ∙ sv
+
+-- ---- headroom
+
+pub check-headroom-magnitude-a-requires {𝓁} : check-headroom-magnitude-a-requires-goal {𝓁}
+check-headroom-magnitude-a-requires known =
+    mag-state _ _ known.requires.1 known.requires.3 known.requires.6
+
+pub check-headroom-magnitude-requires {𝓁} : check-headroom-magnitude-requires-goal {𝓁}
+check-headroom-magnitude-requires known = mag _ known.requires.4
+
+pub check-headroom-magnitude-2-requires {𝓁} : check-headroom-magnitude-2-requires-goal {𝓁}
+check-headroom-magnitude-2-requires known = mag _ known.requires.4
+
+pub check-headroom-magnitude-3-requires {𝓁} : check-headroom-magnitude-3-requires-goal {𝓁}
+check-headroom-magnitude-3-requires known =
+    mag-state _ _ known.requires.0 known.requires.2 known.requires.5
+
+pub check-headroom-magnitude-4-requires {𝓁} : check-headroom-magnitude-4-requires-goal {𝓁}
+check-headroom-magnitude-4-requires known = mag _ known.requires.2
+
+abbrev tiny : Float
+tiny = F.of_bits binary64 3110860544497550640
+
+abbrev shrink : Float
+shrink = F.of_bits binary64 4607182418800017399
+
+-- The floating-point products of the quick headroom test stay finite.
+fast-sizes : (v0 a0 vm am j av : Float) → Bounded v0 a0 vm am j → HasVal av (Q.abs (val v0))
+    → let s1 = F.add binary64 j j in
+      let df = F.sub binary64 vm av in
+      let bnd = F.mul binary64 s1 df in
+      magnitude s1 10 × magnitude df 10 × magnitude bnd 21 × magnitude (F.mul binary64 bnd shrink) 22
+      × magnitude (F.mul binary64 a0 a0) 19
+fast-sizes v0 a0 vm am j av B AV =
+    let J = mag j B.4 in
+    let VM = mag vm B.2 in
+    let V : magnitude av 9 =
+        (AV.0, rw (AV.1, O.abs_of_nonneg ℚ_algebra (Q.abs (val v0)) (O.abs_nonneg ℚ_algebra (val v0)))
+                  (mag-state v0 vm B.0 B.2 B.5).1) in
+    let A = mag-state a0 am B.1 B.3 B.6 in
+    let S : magnitude (F.add binary64 j j) 10 =
+        sum j j _ _ _ J J (unfold computes in tt) (unfold computes in tt) in
+    let D : magnitude (F.sub binary64 vm av) 10 =
+        difference vm av _ _ _ VM V (unfold computes in tt) (unfold computes in tt) in
+    let P : magnitude (F.mul binary64 (F.add binary64 j j) (F.sub binary64 vm av)) 21 =
+        product _ _ _ _ _ S D (unfold computes in tt) (unfold computes in tt) in
+    let K : Magnitude shrink (nat 1) = unfold val computes in (tt, tt) in
+    (S, D, P,
+     product _ shrink _ _ _ P K (unfold computes in tt) (unfold computes in tt),
+     product a0 a0 _ _ _ A A (unfold computes in tt) (unfold computes in tt))
+
+pub check-headroom-not_nan_mul-bound {𝓁} : check-headroom-not_nan_mul-bound-goal {𝓁}
+check-headroom-not_nan_mul-bound known =
+    let AV : HasVal known.abs.result (Q.abs (val known.args.v0)) =
+        rw known.abs.ensures.value (abs_val _ known.requires.0) in
+    number _ (fast-sizes _ _ _ _ _ _ known.requires AV).2.0
+
+pub check-headroom-not_nan_mul-bound-2 {𝓁} : check-headroom-not_nan_mul-bound-2-goal {𝓁}
+check-headroom-not_nan_mul-bound-2 known =
+    let AV : HasVal known.abs.result (Q.abs (val known.args.v0)) =
+        rw known.abs.ensures.value (abs_val _ known.requires.0) in
+    rw known.bound.is (number _ (fast-sizes _ _ _ _ _ _ known.requires AV).3.0)
+
+-- Rounding in the quick test is outweighed by its factor 1 - 9u, and the
+-- bound is large enough to outweigh underflow.
+fast-rat : (a2 j D s1 df bnd kv sq prod : ℚ)
+    → Q.◌≤◌ Q.𝟘 a2 → Q.◌≤◌ (1 // 10000000) j → Q.◌≤◌ j (nat 1000000000)
+    → Q.◌≤◌ Q.𝟘 D → Q.◌≤◌ D (nat 2000000000)
+    → s1 ≡ fl binary64 (Q.◌+◌ j j) → df ≡ fl binary64 D → bnd ≡ fl binary64 (Q.◌*◌ s1 df)
+    → Q.◌≤◌ Q.𝟘 kv → Q.◌≤◌ kv (Q.◌-◌ Q.𝟙 (Q.◌*◌ (nat 8) u))
+    → prod ≡ fl binary64 (Q.◌*◌ bnd kv) → sq ≡ fl binary64 a2
+    → Q.◌≤◌ (1 // (10 ^ 101)) bnd → Q.◌≤◌ sq prod
+    → Q.◌≤◌ a2 (Q.◌*◌ (Q.◌*◌ (nat 2) j) D)
+fast-rat a2 j D s1 df bnd kv sq prod ann jlo jhi dnn dhi es ed eb knn khi ep esq low test =
+    let un : Q.◌≤◌ Q.𝟘 u = unfold computes in tt in
+    let en : Q.◌≤◌ Q.𝟘 eta = unfold computes in tt in
+    let jnn : Q.◌≤◌ Q.𝟘 j = QR.lin jlo (reify QR.atom) unfold QR.follows in tt in
+    let snn : Q.◌≤◌ Q.𝟘 s1 = rw es (fl_nonneg binary64 _ (QR.lin jnn (reify QR.atom) unfold QR.follows in tt)) in
+    let fnn : Q.◌≤◌ Q.𝟘 df = rw ed (fl_nonneg binary64 _ dnn) in
+    let s_hi : Q.◌≤◌ s1 (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) (Q.◌*◌ (nat 2) j)) eta) =
+        let size : Q.abs (Q.◌+◌ j j) ≡ Q.◌+◌ j j =
+            O.abs_of_nonneg ℚ_algebra _ (QR.lin jnn (reify QR.atom) unfold QR.follows in tt) in
+        QR.lin (es & O.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 (Q.◌+◌ j j)) (Q.◌+◌ j j)) & round-error (Q.◌+◌ j j) & size)
+            (reify QR.atom) unfold QR.follows in tt in
+    let d_hi : Q.◌≤◌ df (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) D) eta) =
+        QR.lin (ed & O.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 D) D) & round-error D
+            & O.abs_of_nonneg ℚ_algebra D dnn) (reify QR.atom) unfold QR.follows in tt in
+    let pm = O.mul_mono₂ ℚ_algebra _ _ _ _ snn fnn s_hi d_hi in
+    let prnn : Q.◌≤◌ Q.𝟘 (Q.◌*◌ s1 df) = QR.lin (snn ✕ fnn) (reify QR.atom) unfold QR.follows in tt in
+    let b_hi : Q.◌≤◌ bnd (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) (Q.◌*◌ s1 df)) eta) =
+        QR.lin (eb & O.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 (Q.◌*◌ s1 df)) (Q.◌*◌ s1 df))
+            & round-error (Q.◌*◌ s1 df) & O.abs_of_nonneg ℚ_algebra _ prnn) (reify QR.atom) unfold QR.follows in tt in
+    let bnn : Q.◌≤◌ Q.𝟘 bnd = QR.lin low (reify QR.atom) unfold QR.follows in tt in
+    let bknn : Q.◌≤◌ Q.𝟘 (Q.◌*◌ bnd kv) = QR.lin (bnn ✕ knn) (reify QR.atom) unfold QR.follows in tt in
+    let p_hi : Q.◌≤◌ prod (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) (Q.◌*◌ bnd kv)) eta) =
+        QR.lin (ep & O.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 (Q.◌*◌ bnd kv)) (Q.◌*◌ bnd kv))
+            & round-error (Q.◌*◌ bnd kv) & O.abs_of_nonneg ℚ_algebra _ bknn) (reify QR.atom) unfold QR.follows in tt in
+    let shrunk : Q.◌≤◌ (Q.◌*◌ bnd kv) (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (nat 8) u)) bnd) =
+        QR.lin (O.mul_mono₂ ℚ_algebra _ _ _ _ bnn knn (O.≤_refl ℚ_algebra bnd) khi) (reify QR.atom) unfold QR.follows in tt in
+    let sq_lo : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) a2) eta) sq =
+        QR.lin (esq & O.neg-≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 a2) a2) & round-error a2
+            & O.abs_of_nonneg ℚ_algebra a2 ann) (reify QR.atom) unfold QR.follows in tt in
+    QR.lin (pm & b_hi & p_hi & shrunk & sq_lo & test & low & jlo & jhi & dnn & dhi)
+        (reify QR.atom) unfold QR.follows in tt
+
+pub check-headroom-returns-then-bound-square {𝓁} : check-headroom-returns-then-bound-square-goal {𝓁}
+check-headroom-returns-then-bound-square known h =
+    let v0 = known.args.v0 in
+    let a0 = known.args.a0 in
+    let vm = known.args.v_max in
+    let j = known.args.j in
+    let B = known.requires in
+    let av = known.abs.result in
+    let AV : HasVal av (Q.abs (val v0)) = rw known.abs.ensures.value (abs_val _ B.0) in
+    let (S, D, P, K, A) = fast-sizes _ _ _ _ _ _ B AV in
+    let s1 = F.add binary64 j j in
+    let df = F.sub binary64 vm av in
+    let bnd = F.mul binary64 s1 df in
+    let prod = F.mul binary64 bnd shrink in
+    let sq = F.mul binary64 a0 a0 in
+    let test1 : F.lt tiny known.bound.result ≡ true = grind_qf only (known.if-bound-square.is) in
+    let test2 : F.le known.square.result (F.mul binary64 known.bound.result shrink) ≡ true =
+        grind_qf only (known.if-bound-square.is) in
+    let t1 : F.lt tiny bnd ≡ true = rw (← known.bound.is) test1 in
+    let t2 : F.le sq prod ≡ true = rw (← known.square.is, ← known.bound.is) test2 in
+    let low = val_strict tiny bnd tt P.0 t1 in
+    let big : Q.◌≤◌ (1 // (10 ^ 101)) (val tiny) = unfold val computes in tt in
+    let low2 : Q.◌≤◌ (1 // (10 ^ 101)) (val bnd) =
+        QR.lin (big & total _ _ low) (reify QR.atom) unfold QR.follows in tt in
+    let test = val_mono sq prod A.0 K.0 t2 in
+    let J = B.4 in
+    let lower : Q.◌≤◌ (1 // 10000000) lower_limit = unfold val computes in tt in
+    let jlo : Q.◌≤◌ (1 // 10000000) (val j) = QR.lin (lower & J.1) (reify QR.atom) unfold QR.follows in tt in
+    let d = Q.◌-◌ (val vm) (Q.abs (val v0)) in
+    let dnn : Q.◌≤◌ Q.𝟘 d = QR.lin B.5 (reify QR.atom) unfold QR.follows in tt in
+    let dhi : Q.◌≤◌ d (nat 2000000000) =
+        QR.lin (B.2.2 & O.abs_nonneg ℚ_algebra (val v0)) (reify QR.atom) unfold QR.follows in tt in
+    let size = mag j J in
+    let es : val s1 ≡ fl binary64 (Q.◌+◌ (val j) (val j)) =
+        (sum-value j j _ _ size size (unfold computes in tt)).0.1 in
+    let VM = mag vm B.2 in
+    let V : magnitude av 9 =
+        (AV.0, rw (AV.1, O.abs_of_nonneg ℚ_algebra (Q.abs (val v0)) (O.abs_nonneg ℚ_algebra (val v0)))
+                  (mag-state v0 vm B.0 B.2 B.5).1) in
+    let ed : val df ≡ fl binary64 d =
+        (difference-value vm av _ _ VM V (unfold computes in tt)).1 ∙ ap (λ z. fl binary64 (Q.◌-◌ (val vm) z)) AV.1 in
+    let eb : val bnd ≡ fl binary64 (Q.◌*◌ (val s1) (val df)) = times-value s1 df _ _ S D (unfold computes in tt) in
+    let K1 : Magnitude shrink (nat 1) = unfold val computes in (tt, tt) in
+    let ep : val prod ≡ fl binary64 (Q.◌*◌ (val bnd) (val shrink)) =
+        times-value bnd shrink _ _ P K1 (unfold computes in tt) in
+    let a = mag-state a0 known.args.a_max B.1 B.3 B.6 in
+    let esq : val sq ≡ fl binary64 (Q.◌*◌ (val a0) (val a0)) = times-value a0 a0 _ _ a a (unfold computes in tt) in
+    let knn : Q.◌≤◌ Q.𝟘 (val shrink) = unfold val computes in tt in
+    let khi : Q.◌≤◌ (val shrink) (Q.◌-◌ Q.𝟙 (Q.◌*◌ (nat 8) u)) = unfold val computes in tt in
+    let ann : Q.◌≤◌ Q.𝟘 (Q.◌*◌ (val a0) (val a0)) = O.square_nonneg ℚ_algebra (val a0) in
+    fast-rat (Q.◌*◌ (val a0) (val a0)) (val j) d (val s1) (val df) (val bnd) (val shrink) (val sq) (val prod)
+        ann jlo J.2 dnn dhi es ed eb knn khi ep esq low2 test
+
+pub check-headroom-returns-then-a0-eq0 {𝓁} : check-headroom-returns-then-a0-eq0-goal {𝓁}
+check-headroom-returns-then-a0-eq0 known h =
+    let B = known.requires in
+    let az : val known.args.a0 ≡ Q.𝟘 =
+        at-zero known.args.a0 B.1 known.if-a0-eq0.is in
+    let jnn : Q.◌≤◌ Q.𝟘 (val known.args.j) = total _ _ (limit-positive _ B.4.1) in
+    let room : Q.◌≤◌ Q.𝟘 (Q.◌-◌ (val known.args.v_max) (Q.abs (val known.args.v0))) =
+        QR.lin B.5 (reify QR.atom) unfold QR.follows in tt in
+    rw az (QR.lin (jnn ✕ room) (reify QR.atom) unfold QR.follows in tt)
+
+-- ---- the exact headroom test
+
+pub check-headroom-returns {𝓁} : check-headroom-returns-goal {𝓁}
+check-headroom-returns known h =
+    let B = known.requires in
+    let v = val known.args.v0 in
+    let a = val known.args.a0 in
+    let vm = val known.args.v_max in
+    let j = val known.args.j in
+    let le = known.at_most.ensures.value h in
+    let absj : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j (total _ _ (limit-positive _ B.4.1)) in
+    let absvm : Q.abs vm ≡ vm = O.abs_of_nonneg ℚ_algebra vm (total _ _ (limit-positive _ B.2.1)) in
+    let mj : known.magnitude.result.0 ≡ Q.◌*◌ j scale =
+        known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
+    let mj2 : known.magnitude-2.result.0 ≡ Q.◌*◌ j scale =
+        known.magnitude-2.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
+    let mm : known.magnitude-4.result.0 ≡ Q.◌*◌ vm scale =
+        known.magnitude-4.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absvm in
+    let twice : known.plus-twice.result.0 ≡ Q.◌*◌ (Q.◌*◌ (nat 2) j) scale =
+        known.plus-twice.ensures.value ∙ ap₂ Q.◌+◌ mj mj2 ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let square : known.times.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
+        known.times.ensures.value
+        ∙ ap₂ Q.◌*◌ known.magnitude-a.ensures.value known.magnitude-a.ensures.value
+        ∙ abs-squared a in
+    let left : known.plus-left.result.0
+            ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
+        known.plus-left.ensures.value
+        ∙ ap₂ Q.◌+◌ square (known.times-2.ensures.value ∙ ap₂ Q.◌*◌ twice known.magnitude-3.ensures.value)
+        ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let right : known.times-3.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale) =
+        known.times-3.ensures.value ∙ ap₂ Q.◌*◌ twice mm ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let both : Q.◌≤◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale))
+            (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale)) =
+        rw (← left, ← right) le in
+    QR.lin both (reify QR.atom) unfold QR.follows in tt
+
+pub check-headroom-returns-clause-back {𝓁} : check-headroom-returns-clause-back-goal {𝓁}
+check-headroom-returns-clause-back known h =
+    λ bad.
+        let B = known.requires in
+        let v = val known.args.v0 in
+        let a = val known.args.a0 in
+        let vm = val known.args.v_max in
+        let j = val known.args.j in
+        let lt = known.at_most.ensures.back h in
+        let absj : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j (total _ _ (limit-positive _ B.4.1)) in
+        let absvm : Q.abs vm ≡ vm = O.abs_of_nonneg ℚ_algebra vm (total _ _ (limit-positive _ B.2.1)) in
+        let mj : known.magnitude.result.0 ≡ Q.◌*◌ j scale =
+            known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
+        let mj2 : known.magnitude-2.result.0 ≡ Q.◌*◌ j scale =
+            known.magnitude-2.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
+        let mm : known.magnitude-4.result.0 ≡ Q.◌*◌ vm scale =
+            known.magnitude-4.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absvm in
+        let twice : known.plus-twice.result.0 ≡ Q.◌*◌ (Q.◌*◌ (nat 2) j) scale =
+            known.plus-twice.ensures.value ∙ ap₂ Q.◌+◌ mj mj2 ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+        let square : known.times.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
+            known.times.ensures.value
+            ∙ ap₂ Q.◌*◌ known.magnitude-a.ensures.value known.magnitude-a.ensures.value
+            ∙ abs-squared a in
+        let left : known.plus-left.result.0
+                ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
+            known.plus-left.ensures.value
+            ∙ ap₂ Q.◌+◌ square (known.times-2.ensures.value ∙ ap₂ Q.◌*◌ twice known.magnitude-3.ensures.value)
+            ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+        let right : known.times-3.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale) =
+            known.times-3.ensures.value ∙ ap₂ Q.◌*◌ twice mm ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+        let le : Q.◌≤◌ known.plus-left.result.0 known.times-3.result.0 =
+            rw (left, right) (QR.lin bad (reify QR.atom) unfold QR.follows in tt) in
+        lt le
+
+-- ---- within: the two duration formulas
+
+zero-pair : 0 // (2 ^ 0) ≡ Q.𝟘
+unfolding computes
+zero-pair = refl
+
+lim-value : (limit seven jv : ℚ) → seven ≡ 7000 // (2 ^ 0) → (j : ℚ) → jv ≡ j
+    → limit ≡ Q.◌*◌ seven jv → limit ≡ Q.◌*◌ (nat 7000) j
+lim-value limit seven jv es j ej el =
+    let same : 7000 // (2 ^ 0) ≡ nat 7000 = unfold computes in refl in
+    el ∙ ap₂ Q.◌*◌ (es ∙ same) ej
+
+narrow-within : (T b am j : ℚ) → Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am))
+    → Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b)
+    → Q.◌≤◌ (Q.◌+◌ T T) (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b))
+    → Within (Q.◌*◌ T (1 // 2)) b am j
+narrow-within T b am j h pos sq =
+    inl (QR.lin h (reify QR.atom) unfold QR.follows in tt, pos,
+         QR.lin sq (reify QR.atom) unfold QR.follows in tt)
+
+narrow-negative : (T b am j : ℚ) → Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am))
+    → Q.◌<◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) Q.𝟘 → Beyond (Q.◌*◌ T (1 // 2)) b am j
+narrow-negative T b am j h neg =
+    inl (QR.lin h (reify QR.atom) unfold QR.follows in tt, inl neg)
+
+narrow-short : (T b am j : ℚ) → Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am))
+    → Q.◌<◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b)) (Q.◌+◌ T T)
+    → Beyond (Q.◌*◌ T (1 // 2)) b am j
+narrow-short T b am j h short =
+    inl (QR.lin h (reify QR.atom) unfold QR.follows in tt,
+         inr (λ le. short (QR.lin le (reify QR.atom) unfold QR.follows in tt)))
+
+wide-within : (T b am j : ℚ) → Q.◌<◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T)
+        (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am) (Q.◌*◌ (Q.◌+◌ am am) b))
+    → Within (Q.◌*◌ T (1 // 2)) b am j
+wide-within T b am j far h =
+    inr (λ le. far (QR.lin le (reify QR.atom) unfold QR.follows in tt),
+         QR.lin h (reify QR.atom) unfold QR.follows in tt)
+
+wide-beyond : (T b am j : ℚ) → Q.◌<◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T
+    → Q.◌<◌ (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am) (Q.◌*◌ (Q.◌+◌ am am) b))
+        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T)
+    → Beyond (Q.◌*◌ T (1 // 2)) b am j
+wide-beyond T b am j far h =
+    inr (λ le. far (QR.lin le (reify QR.atom) unfold QR.follows in tt),
+         λ le. h (QR.lin le (reify QR.atom) unfold QR.follows in tt))
+
+-- The bound of the narrow formula, and what it is made of.
+abbrev BoundValue : ℚ → ℚ → ℚ → Bool → Type 0
+BoundValue total A limit braking = (signed : ℚ) × (cond braking A (Q.neg A) ≡ signed) × (total ≡ Q.◌+◌ limit signed)
+
+pub check-within-returns-then-not-at_most-clause-back {𝓁} : check-within-returns-then-not-at_most-clause-back-goal {𝓁}
+check-within-returns-then-not-at_most-clause-back known h =
+    let T = known.args.twice_q.now.0 in
+    let A = known.args.a.now.0 in
+    let am = known.args.a_max.now.0 in
+    let j = known.args.j.now.0 in
+    let lim : known.times-limit.result.0 ≡ Q.◌*◌ (nat 7000) j =
+        lim-value _ _ j known.constant.ensures.value j refl known.times-limit.ensures.value in
+    let tsq : known.plus-twice_square.result.0 ≡ Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am) =
+        known.plus-twice_square.ensures.value
+        ∙ ap₂ Q.◌+◌ known.times-square.ensures.value known.times-square.ensures.value in
+    let narrow : Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) =
+        rw (← tsq) (known.at_most.ensures.value known.if-at_most.is) in
+    let zero-is : known.constant-then-at_most.result.0 ≡ Q.𝟘 =
+        known.constant-then-at_most.ensures.value ∙ zero-pair in
+    let negative : Q.◌<◌ known.if-braking.bound.0 Q.𝟘 =
+        subst (λ z. Q.◌<◌ known.if-braking.bound.0 z) zero-is
+            (known.at_most-then-at_most.ensures.back known.if-not-at_most.is) in
+    let signed : BoundValue known.if-braking.bound.0 A (Q.◌*◌ (nat 7000) j) known.args.braking =
+        elim known.if-braking.branch [
+          | inl way ↦ (A, rw way.if-braking.is refl,
+              ap (λ d. d.0) way.bound-is ∙ way.plus-bound.ensures.value ∙ ap (λ z. Q.◌+◌ z A) lim)
+          | inr way ↦ (Q.neg A, rw way.if-braking.is refl,
+              ap (λ d. d.0) way.bound-is ∙ way.sub-bound.ensures.value ∙ ap (λ z. Q.◌-◌ z A) lim
+              ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt))
+        ] in
+    let (b, be, bv) = signed in
+    rw be (narrow-negative T b am j narrow (subst (λ z. Q.◌<◌ z Q.𝟘) bv negative))
+
+pub check-within-returns {𝓁} : check-within-returns-goal {𝓁}
+check-within-returns known h =
+    let T = known.args.twice_q.now.0 in
+    let A = known.args.a.now.0 in
+    let am = known.args.a_max.now.0 in
+    let j = known.args.j.now.0 in
+    let lim : known.times-limit.result.0 ≡ Q.◌*◌ (nat 7000) j =
+        lim-value _ _ j known.constant.ensures.value j refl known.times-limit.ensures.value in
+    let tsq : known.plus-twice_square.result.0 ≡ Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am) =
+        known.plus-twice_square.ensures.value
+        ∙ ap₂ Q.◌+◌ known.times-square.ensures.value known.times-square.ensures.value in
+    elim known.if-at_most.branch [
+      | inl way ↦
+          let narrow : Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) =
+              rw (← tsq) (known.at_most.ensures.value way.if-at_most.is) in
+          let zero-is : way.constant-then-at_most.result.0 ≡ Q.𝟘 =
+              way.constant-then-at_most.ensures.value ∙ zero-pair in
+          let nonneg : Q.◌≤◌ Q.𝟘 way.if-braking.bound.0 =
+              subst (λ z. Q.◌≤◌ z way.if-braking.bound.0) zero-is
+                  (way.at_most-then-at_most.ensures.value way.if-not-at_most.is) in
+          let signed : BoundValue way.if-braking.bound.0 A (Q.◌*◌ (nat 7000) j) known.args.braking =
+              elim way.if-braking.branch [
+                | inl w ↦ (A, rw w.if-braking.is refl,
+                    ap (λ d. d.0) w.bound-is ∙ w.plus-bound.ensures.value ∙ ap (λ z. Q.◌+◌ z A) lim)
+                | inr w ↦ (Q.neg A, rw w.if-braking.is refl,
+                    ap (λ d. d.0) w.bound-is ∙ w.sub-bound.ensures.value ∙ ap (λ z. Q.◌-◌ z A) lim
+                    ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              ] in
+          let (b, be, bv) = signed in
+          let le = way.at_most-then-at_most-2.ensures.value (sym way.value-is ∙ h) in
+          let twice : way.plus.result.0 ≡ Q.◌+◌ T T = way.plus.ensures.value in
+          let square : way.times.result.0 ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) =
+              way.times.ensures.value ∙ ap₂ Q.◌*◌ bv bv in
+          rw be (narrow-within T b am j narrow (subst (λ z. Q.◌≤◌ Q.𝟘 z) bv nonneg) (rw (← twice, ← square) le))
+      | inr way ↦
+          let far : Q.◌<◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T =
+              subst (λ z. Q.◌<◌ z T) tsq (known.at_most.ensures.back way.if-at_most.is) in
+          let left : way.plus-left.result.0 ≡ Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T =
+              way.plus-left.ensures.value ∙ ap (λ z. Q.◌+◌ z T) tsq in
+          let cross : way.times-cross.result.0 ≡ Q.◌*◌ (Q.◌+◌ am am) A =
+              way.times-cross.ensures.value ∙ ap (λ z. Q.◌*◌ z A) way.plus-else-at_most.ensures.value in
+          let right : way.times-right.result.0
+                  ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am =
+              way.times-right.ensures.value
+              ∙ ap (λ z. Q.◌*◌ z am) (way.plus-else-at_most-2.ensures.value ∙ ap₂ Q.◌+◌ lim lim) in
+          let result : way.if-braking-else-at_most.value ≡ true = sym way.value-is ∙ h in
+          elim way.if-braking-else-at_most.branch [
+            | inl w ↦
+                let le = w.at_most-then-braking.ensures.value (sym w.value-is ∙ result) in
+                let sum : w.plus-then-braking.result.0
+                        ≡ Q.◌+◌ way.times-right.result.0 way.times-cross.result.0 =
+                    w.plus-then-braking.ensures.value in
+                let raw : Q.◌≤◌ way.plus-left.result.0 (Q.◌+◌ way.times-right.result.0 way.times-cross.result.0) =
+                    subst (λ z. Q.◌≤◌ way.plus-left.result.0 z) sum le in
+                let both : Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T)
+                        (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am) (Q.◌*◌ (Q.◌+◌ am am) A)) =
+                    rw (← left, ← cross, ← right) raw in
+                rw w.if-braking-else-at_most.is (wide-within T A am j far both)
+            | inr w ↦
+                let le = w.at_most-else-braking.ensures.value (sym w.value-is ∙ result) in
+                let sum : w.plus-else-braking.result.0
+                        ≡ Q.◌+◌ way.plus-left.result.0 way.times-cross.result.0 =
+                    w.plus-else-braking.ensures.value in
+                let raw : Q.◌≤◌ (Q.◌+◌ way.plus-left.result.0 way.times-cross.result.0) way.times-right.result.0 =
+                    subst (λ z. Q.◌≤◌ z way.times-right.result.0) sum le in
+                let both : Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T) (Q.◌*◌ (Q.◌+◌ am am) A))
+                        (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am) =
+                    rw (← left, ← cross, ← right) raw in
+                rw w.if-braking-else-at_most.is
+                    (wide-within T (Q.neg A) am j far (QR.lin both (reify QR.atom) unfold QR.follows in tt))
+          ]
+    ]
+
+pub check-within-returns-clause-back {𝓁} : check-within-returns-clause-back-goal {𝓁}
+check-within-returns-clause-back known h =
+    let T = known.args.twice_q.now.0 in
+    let A = known.args.a.now.0 in
+    let am = known.args.a_max.now.0 in
+    let j = known.args.j.now.0 in
+    let lim : known.times-limit.result.0 ≡ Q.◌*◌ (nat 7000) j =
+        lim-value _ _ j known.constant.ensures.value j refl known.times-limit.ensures.value in
+    let tsq : known.plus-twice_square.result.0 ≡ Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am) =
+        known.plus-twice_square.ensures.value
+        ∙ ap₂ Q.◌+◌ known.times-square.ensures.value known.times-square.ensures.value in
+    elim known.if-at_most.branch [
+      | inl way ↦
+          let narrow : Q.◌≤◌ T (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) =
+              rw (← tsq) (known.at_most.ensures.value way.if-at_most.is) in
+          let signed : BoundValue way.if-braking.bound.0 A (Q.◌*◌ (nat 7000) j) known.args.braking =
+              elim way.if-braking.branch [
+                | inl w ↦ (A, rw w.if-braking.is refl,
+                    ap (λ d. d.0) w.bound-is ∙ w.plus-bound.ensures.value ∙ ap (λ z. Q.◌+◌ z A) lim)
+                | inr w ↦ (Q.neg A, rw w.if-braking.is refl,
+                    ap (λ d. d.0) w.bound-is ∙ w.sub-bound.ensures.value ∙ ap (λ z. Q.◌-◌ z A) lim
+                    ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              ] in
+          let (b, be, bv) = signed in
+          let lt = way.at_most-then-at_most-2.ensures.back (sym way.value-is ∙ h) in
+          let twice : way.plus.result.0 ≡ Q.◌+◌ T T = way.plus.ensures.value in
+          let square : way.times.result.0 ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) =
+              way.times.ensures.value ∙ ap₂ Q.◌*◌ bv bv in
+          rw be (narrow-short T b am j narrow (rw (← twice, ← square) lt))
+      | inr way ↦
+          let far : Q.◌<◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T =
+              subst (λ z. Q.◌<◌ z T) tsq (known.at_most.ensures.back way.if-at_most.is) in
+          let left : way.plus-left.result.0 ≡ Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T =
+              way.plus-left.ensures.value ∙ ap (λ z. Q.◌+◌ z T) tsq in
+          let cross : way.times-cross.result.0 ≡ Q.◌*◌ (Q.◌+◌ am am) A =
+              way.times-cross.ensures.value ∙ ap (λ z. Q.◌*◌ z A) way.plus-else-at_most.ensures.value in
+          let right : way.times-right.result.0
+                  ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am =
+              way.times-right.ensures.value
+              ∙ ap (λ z. Q.◌*◌ z am) (way.plus-else-at_most-2.ensures.value ∙ ap₂ Q.◌+◌ lim lim) in
+          let result : way.if-braking-else-at_most.value ≡ false = sym way.value-is ∙ h in
+          elim way.if-braking-else-at_most.branch [
+            | inl w ↦
+                let lt = w.at_most-then-braking.ensures.back (sym w.value-is ∙ result) in
+                let raw : Q.◌<◌ (Q.◌+◌ way.times-right.result.0 way.times-cross.result.0) way.plus-left.result.0 =
+                    subst (λ z. Q.◌<◌ z way.plus-left.result.0) w.plus-then-braking.ensures.value lt in
+                let both : Q.◌<◌ (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am)
+                            (Q.◌*◌ (Q.◌+◌ am am) A))
+                        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T) =
+                    rw (← left, ← cross, ← right) raw in
+                rw w.if-braking-else-at_most.is (wide-beyond T A am j far both)
+            | inr w ↦
+                let lt = w.at_most-else-braking.ensures.back (sym w.value-is ∙ result) in
+                let raw : Q.◌<◌ way.times-right.result.0 (Q.◌+◌ way.plus-left.result.0 way.times-cross.result.0) =
+                    subst (λ z. Q.◌<◌ way.times-right.result.0 z) w.plus-else-braking.ensures.value lt in
+                let both : Q.◌<◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (nat 7000) j) (Q.◌*◌ (nat 7000) j)) am)
+                        (Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ am am) (Q.◌*◌ am am)) T) (Q.◌*◌ (Q.◌+◌ am am) A)) =
+                    rw (← left, ← cross, ← right) raw in
+                rw w.if-braking-else-at_most.is
+                    (wide-beyond T (Q.neg A) am j far
+                        (λ le. both (QR.lin le (reify QR.atom) unfold QR.follows in tt)))
+          ]
+    ]
+
+-- ---- exact_short: the orientation, and the scale
+
+pub check-exact_short-magnitude-v-requires {𝓁} : check-exact_short-magnitude-v-requires-goal {𝓁}
+check-exact_short-magnitude-v-requires known =
+    mag-state _ _ known.requires.0 known.requires.2 known.requires.5
+
+pub check-exact_short-magnitude-a-requires {𝓁} : check-exact_short-magnitude-a-requires-goal {𝓁}
+check-exact_short-magnitude-a-requires known =
+    mag-state _ _ known.requires.1 known.requires.3 known.requires.6
+
+pub check-exact_short-magnitude-jerk-requires {𝓁} : check-exact_short-magnitude-jerk-requires-goal {𝓁}
+check-exact_short-magnitude-jerk-requires known = mag _ known.requires.4
+
+pub check-exact_short-magnitude-requires {𝓁} : check-exact_short-magnitude-requires-goal {𝓁}
+check-exact_short-magnitude-requires known = mag _ known.requires.3
+
+split : (p : Bool) → (p ≡ true) ⊎ (p ≡ false)
+split true = inl refl
+split false = inr refl
+
+le-true : (x y : Float) → IsFinite x → IsFinite y → Q.◌≤◌ (val x) (val y) → F.le x y ≡ true
+le-true x y X Y h = true_of_T _ ((le_iff x y X Y).1 h)
+
+sign-of : (x : Float) → IsFinite x
+    → ((F.le zero x ≡ true) × (Q.◌≤◌ Q.𝟘 (val x))) ⊎ ((F.le zero x ≡ false) × (Q.◌≤◌ (val x) Q.𝟘))
+sign-of x X = elim (≤_dec Q.𝟘 (val x)) [
+  | inl h ↦ inl (le-true zero x tt X (subst (λ z. Q.◌≤◌ z (val x)) (sym zero-value) h), h)
+  | inr n ↦
+      let h : Q.◌≤◌ (val x) Q.𝟘 = total _ _ n in
+      elim (split (F.le zero x)) [
+        | inl high ↦ inr (absurd (n (subst (λ z. Q.◌≤◌ z (val x)) zero-value (val_mono zero x tt X high))), h)
+        | inr low ↦ inr (low, h)
+      ]
+]
+
+other-sign : (x : Float) → IsFinite x
+    → ((F.le x zero ≡ true) × (Q.◌≤◌ (val x) Q.𝟘)) ⊎ ((F.le x zero ≡ false) × (Q.◌≤◌ Q.𝟘 (val x)))
+other-sign x X = elim (≤_dec (val x) Q.𝟘) [
+  | inl h ↦ inl (le-true x zero X tt (subst (λ z. Q.◌≤◌ (val x) z) (sym zero-value) h), h)
+  | inr n ↦
+      let h : Q.◌≤◌ Q.𝟘 (val x) = total _ _ n in
+      elim (split (F.le x zero)) [
+        | inl high ↦ inr (absurd (n (subst (λ z. Q.◌≤◌ (val x) z) zero-value (val_mono x zero X tt high))), h)
+        | inr low ↦ inr (low, h)
+      ]
+]
+
+abbrev Same : ℚ → ℚ → Type 0
+Same v a = ((Q.◌≤◌ Q.𝟘 v) × (Q.◌≤◌ Q.𝟘 a)) ⊎ ((Q.◌≤◌ v Q.𝟘) × (Q.◌≤◌ a Q.𝟘))
+
+abbrev Opposed : ℚ → ℚ → Type 0
+Opposed v a = ((Q.◌≤◌ Q.𝟘 v) × (Q.◌≤◌ a Q.𝟘)) ⊎ ((Q.◌≤◌ v Q.𝟘) × (Q.◌≤◌ Q.𝟘 a))
+
+classify : (v a : Float) → IsFinite v → IsFinite a → (s : Bool)
+    → s ≡ (((F.le zero v) && (F.le zero a)) || ((F.le v zero) && (F.le a zero)))
+    → ((s ≡ true) × Same (val v) (val a)) ⊎ ((s ≡ false) × Opposed (val v) (val a))
+classify v a V A s is = elim (sign-of v V) [
+  | inl (p, pv) ↦ elim (sign-of a A) [
+      | inl (q, qv) ↦ inl (is ∙ rw (p, q) refl, inl (pv, qv))
+      | inr (q, qv) ↦ elim (other-sign v V) [
+          | inl (r, rv) ↦ elim (other-sign a A) [
+              | inl (t, _) ↦ inl (is ∙ rw (p, q, r, t) refl, inr (rv, qv))
+              | inr (t, tv) ↦ inr (is ∙ rw (p, q, r, t) refl, inl (pv, qv))
+            ]
+          | inr (r, _) ↦ inr (is ∙ rw (p, q, r) refl, inl (pv, qv))
+        ]
+    ]
+  | inr (p, pv) ↦ elim (other-sign v V) [
+      | inl (r, _) ↦ elim (other-sign a A) [
+          | inl (t, tv) ↦ inl (is ∙ rw (p, r, t) refl, inr (pv, tv))
+          | inr (t, tv) ↦ inr (is ∙ rw (p, r, t) refl, inr (pv, tv))
+        ]
+      | inr (r, rv) ↦
+          -- v is both at most and at least zero, so it is zero and either order holds.
+          elim (sign-of a A) [
+            | inl (q, qv) ↦ inr (is ∙ rw (p, r) refl, inr (pv, qv))
+            | inr (q, qv) ↦ inr (is ∙ rw (p, r) refl, inl (rv, qv))
+          ]
+    ]
+]
+
+-- The turned state: (x, y) with its sign condition, the square of the peak and
+-- the initial acceleration, both in the units of the integers.
+abbrev Oriented : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Oriented v a j tq b =
+    (x : ℚ) × (y : ℚ)
+    × (((x ≡ v) × (y ≡ a)) ⊎ ((x ≡ Q.neg v) × (y ≡ Q.neg a)))
+    × (Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ j x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y)))) Q.𝟘)
+    × (Q.◌*◌ tq (1 // 2) ≡ Q.◌*◌ (peak_square x y j) (Q.◌*◌ scale scale))
+    × (b ≡ Q.◌*◌ y scale)
+
+turned-state : (v a j x y tq b : ℚ)
+    → ((x ≡ v) × (y ≡ a)) ⊎ ((x ≡ Q.neg v) × (y ≡ Q.neg a))
+    → (ay : ℚ) → Q.abs y ≡ ay
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ j x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y ay))) Q.𝟘
+    → Q.◌*◌ tq (1 // 2) ≡ Q.◌*◌ (peak_square x y j) (Q.◌*◌ scale scale)
+    → b ≡ Q.◌*◌ y scale
+    → Oriented v a j tq b
+turned-state v a j x y tq b way ay eq sign qe be =
+    (x, y, way, rw eq sign, qe, be)
+
+orient : (v a j tq b av aa : ℚ) (braking same : Bool)
+    → Q.abs v ≡ av → Q.abs a ≡ aa → Q.◌≤◌ Q.𝟘 j
+    → (((braking ≡ true) × Opposed v a
+          × Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))
+          × (tq ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a)) (Q.◌*◌ scale scale))
+          × (b ≡ Q.◌*◌ (Q.abs a) scale))
+       ⊎ (Same v a
+          × (tq ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a)) (Q.◌*◌ scale scale))
+          × (b ≡ Q.◌*◌ (Q.neg (Q.abs a)) scale))
+       ⊎ (Opposed v a
+          × Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a)
+          × (tq ≡ Q.◌*◌ (Q.◌-◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale))
+          × (b ≡ Q.◌*◌ (Q.neg (Q.abs a)) scale)))
+    → Oriented v a j tq b
+orient v a j tq b av aa braking same ev ea jnn (inl (_, signs, small, te, be)) =
+    elim signs [
+      | inl (vp, an) ↦
+          let vv : Q.abs v ≡ v = O.abs_of_nonneg ℚ_algebra v vp in
+          let ab : Q.abs a ≡ Q.neg a = O.abs_of_nonpos ℚ_algebra a an in
+          let y = Q.neg a in
+          let ay : Q.abs y ≡ Q.neg a = O.abs_of_nonneg ℚ_algebra y (QR.lin an (reify QR.atom) unfold QR.follows in tt) in
+          let s2 : Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) v) = subst (λ z. Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) z)) vv small in
+          turned-state v a j (Q.neg v) y tq b (inr (refl, refl)) (Q.neg a) ay
+              (QR.lin s2 (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) refl)
+      | inr (vn, ap0) ↦
+          let vv : Q.abs v ≡ Q.neg v = O.abs_of_nonpos ℚ_algebra v vn in
+          let ab : Q.abs a ≡ a = O.abs_of_nonneg ℚ_algebra a ap0 in
+          let s2 : Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.neg v)) = subst (λ z. Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) z)) vv small in
+          turned-state v a j v a tq b (inl (refl, refl)) a ab
+              (QR.lin s2 (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) refl)
+    ]
+orient v a j tq b av aa braking same ev ea jnn (inr (inl (signs, te, be))) =
+    elim signs [
+      | inl (vp, an) ↦
+          let vv : Q.abs v ≡ v = O.abs_of_nonneg ℚ_algebra v vp in
+          let ab : Q.abs a ≡ a = O.abs_of_nonneg ℚ_algebra a an in
+          let y = Q.neg a in
+          let ay : Q.abs y ≡ a = rw (O.abs-neg ℚ_algebra a) ab in
+          turned-state v a j (Q.neg v) y tq b (inr (refl, refl)) a ay
+              (QR.lin (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.≤_refl ℚ_algebra Q.𝟘) (O.≤_refl ℚ_algebra Q.𝟘) jnn vp
+                       & O.square_nonneg ℚ_algebra a) (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) refl)
+      | inr (vn, an) ↦
+          let vv : Q.abs v ≡ Q.neg v = O.abs_of_nonpos ℚ_algebra v vn in
+          let ab : Q.abs a ≡ Q.neg a = O.abs_of_nonpos ℚ_algebra a an in
+          let mv : Q.◌≤◌ Q.𝟘 (Q.neg v) = QR.lin vn (reify QR.atom) unfold QR.follows in tt in
+          turned-state v a j v a tq b (inl (refl, refl)) (Q.neg a) ab
+              (QR.lin (jnn ✕ mv & O.square_nonneg ℚ_algebra a) (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+    ]
+orient v a j tq b av aa braking same ev ea jnn (inr (inr (signs, big, te, be))) =
+    elim signs [
+      | inl (vp, an) ↦
+          let vv : Q.abs v ≡ v = O.abs_of_nonneg ℚ_algebra v vp in
+          let ab : Q.abs a ≡ Q.neg a = O.abs_of_nonpos ℚ_algebra a an in
+          let s2 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) v) (Q.◌*◌ a a) = subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) z) (Q.◌*◌ a a)) vv big in
+          turned-state v a j v a tq b (inl (refl, refl)) (Q.neg a) ab
+              (QR.lin s2 (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+      | inr (vn, ap0) ↦
+          let vv : Q.abs v ≡ Q.neg v = O.abs_of_nonpos ℚ_algebra v vn in
+          let ab : Q.abs a ≡ a = O.abs_of_nonneg ℚ_algebra a ap0 in
+          let y = Q.neg a in
+          let ay : Q.abs y ≡ a = rw (O.abs-neg ℚ_algebra a) ab in
+          let s2 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.neg v)) (Q.◌*◌ a a) = subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) z) (Q.◌*◌ a a)) vv big in
+          turned-state v a j (Q.neg v) y tq b (inr (refl, refl)) a ay
+              (QR.lin s2 (reify QR.atom) unfold QR.follows in tt)
+              (rw (te, vv) (QR.ring (reify QR.atom) unfold QR.alike in tt))
+              (rw (be, ab) refl)
+    ]
+
+-- Both sides of both formulas carry the same power of the scale.
+descale-within : (q b am j qs bs us js : ℚ)
+    → qs ≡ Q.◌*◌ q (Q.◌*◌ scale scale) → bs ≡ Q.◌*◌ b scale → us ≡ Q.◌*◌ am scale → js ≡ Q.◌*◌ j scale
+    → Within qs bs us js → Within q b am j
+descale-within q b am j qs bs us js eq eb ea ej h =
+    cases (subst (λ z. Within z (Q.◌*◌ b scale) (Q.◌*◌ am scale) (Q.◌*◌ j scale)) eq
+        (subst (λ z. Within qs z (Q.◌*◌ am scale) (Q.◌*◌ j scale)) eb
+        (subst (λ z. Within qs bs z (Q.◌*◌ j scale)) ea
+        (subst (λ z. Within qs bs us z) ej h))))
+  where
+    cases : Within (Q.◌*◌ q (Q.◌*◌ scale scale)) (Q.◌*◌ b scale) (Q.◌*◌ am scale) (Q.◌*◌ j scale) → Within q b am j
+    cases (inl (h1, h2, h3)) =
+        inl (QR.lin h1 (reify QR.atom) unfold QR.follows in tt, QR.lin h2 (reify QR.atom) unfold QR.follows in tt,
+             QR.lin h3 (reify QR.atom) unfold QR.follows in tt)
+    cases (inr (h4, h5)) =
+        inr (λ le. h4 (QR.lin le (reify QR.atom) unfold QR.follows in tt),
+             QR.lin h5 (reify QR.atom) unfold QR.follows in tt)
+
+descale-beyond : (q b am j qs bs us js : ℚ)
+    → qs ≡ Q.◌*◌ q (Q.◌*◌ scale scale) → bs ≡ Q.◌*◌ b scale → us ≡ Q.◌*◌ am scale → js ≡ Q.◌*◌ j scale
+    → Beyond qs bs us js → Beyond q b am j
+descale-beyond q b am j qs bs us js eq eb ea ej h =
+    cases (subst (λ z. Beyond z (Q.◌*◌ b scale) (Q.◌*◌ am scale) (Q.◌*◌ j scale)) eq
+        (subst (λ z. Beyond qs z (Q.◌*◌ am scale) (Q.◌*◌ j scale)) eb
+        (subst (λ z. Beyond qs bs z (Q.◌*◌ j scale)) ea
+        (subst (λ z. Beyond qs bs us z) ej h))))
+  where
+    cases : Beyond (Q.◌*◌ q (Q.◌*◌ scale scale)) (Q.◌*◌ b scale) (Q.◌*◌ am scale) (Q.◌*◌ j scale) → Beyond q b am j
+    cases (inl (h1, inl neg)) =
+        inl (QR.lin h1 (reify QR.atom) unfold QR.follows in tt,
+             inl (λ le. neg (QR.lin le (reify QR.atom) unfold QR.follows in tt)))
+    cases (inl (h1, inr short)) =
+        inl (QR.lin h1 (reify QR.atom) unfold QR.follows in tt,
+             inr (λ le. short (QR.lin le (reify QR.atom) unfold QR.follows in tt)))
+    cases (inr (h4, h5)) =
+        inr (λ le. h4 (QR.lin le (reify QR.atom) unfold QR.follows in tt),
+             λ le. h5 (QR.lin le (reify QR.atom) unfold QR.follows in tt))
+
+neg-scaled : (x y : ℚ) → x ≡ Q.◌*◌ y scale → Q.neg x ≡ Q.◌*◌ (Q.neg y) scale
+neg-scaled x y e = ap Q.neg e ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt)
+
+pub check-exact_short-returns {𝓁} : check-exact_short-returns-goal {𝓁}
+check-exact_short-returns known h =
+    let v = val known.args.v0 in
+    let a = val known.args.a0 in
+    let am = val known.args.a_max in
+    let j = val known.args.j in
+    let B = known.requires in
+    let jp = total _ _ (limit-positive _ B.4.1) in
+    let jab : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j jp in
+    let amab : Q.abs am ≡ am = O.abs_of_nonneg ℚ_algebra am (total _ _ (limit-positive _ B.3.1)) in
+    let ev : known.magnitude-v.result.0 ≡ Q.◌*◌ (Q.abs v) scale = known.magnitude-v.ensures.value in
+    let ea : known.magnitude-a.result.0 ≡ Q.◌*◌ (Q.abs a) scale = known.magnitude-a.ensures.value in
+    let ej : known.magnitude-jerk.result.0 ≡ Q.◌*◌ j scale =
+        known.magnitude-jerk.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) jab in
+    let em : known.magnitude.result.0 ≡ Q.◌*◌ am scale =
+        known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) amab in
+    let twice : known.times-twice_jv.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale) =
+        known.times-twice_jv.ensures.value
+        ∙ ap₂ Q.◌*◌ (known.plus.ensures.value ∙ ap₂ Q.◌+◌ ej ej) ev
+        ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let square : known.times-square.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
+        known.times-square.ensures.value ∙ ap₂ Q.◌*◌ ea ea
+        ∙ abs-squared a in
+    let sg = classify known.args.v0 known.args.a0 B.0 B.1 known.same.result known.same.is in
+    let oriented : Oriented v a j known.after-if-braking.twice_q.0
+            (cond known.after-if-not-same.braking known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) =
+        elim known.after-if-braking.branch [
+          | inl way ↦
+              let sum : known.after-if-braking.twice_q.0
+                      ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a)) (Q.◌*◌ scale scale) =
+                  ap (λ d. d.0) way.twice_q-is ∙ way.plus-twice_q.ensures.value ∙ ap₂ Q.◌+◌ twice square
+                  ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+              elim way.after-if-braking-2.branch [
+                | inl w ↦
+                    elim known.after-if-not-same.branch [
+                      | inl n ↦
+                          let small : Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) =
+                              let le = n.at_most.ensures.value n.if-at_most.is in
+                              let both : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale))
+                                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale)) =
+                                  rw (← square, ← twice) le in
+                              QR.lin both (reify QR.atom) unfold QR.follows in tt in
+                          let opposed : Opposed v a =
+                              elim sg [
+                                | inl (t, _) ↦ absurd (false≢true (sym n.if-not-same.is ∙ t))
+                                | inr (_, o) ↦ o
+                              ] in
+                          orient v a j _ _ (Q.abs v) (Q.abs a) true false refl refl jp
+                              (inl (refl, opposed, small, sum,
+                                    ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) w.if-braking.is ∙ ea))
+                      | inr n ↦ absurd (false≢true (sym n.braking-is ∙ w.if-braking.is))
+                    ]
+                | inr w ↦
+                    let same : Same v a =
+                        elim sg [
+                          | inl (_, s) ↦ s
+                          | inr (f, _) ↦ absurd (false≢true (sym f ∙ w.if-same.is))
+                        ] in
+                    orient v a j _ _ (Q.abs v) (Q.abs a) false true refl refl jp
+                        (inr (inl (same, sum, ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) w.if-braking.is
+                                  ∙ neg-scaled _ _ ea)))
+              ]
+          | inr way ↦
+              let difference : known.after-if-braking.twice_q.0
+                      ≡ Q.◌*◌ (Q.◌-◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
+                  ap (λ d. d.0) way.twice_q-is ∙ way.sub-twice_q.ensures.value ∙ ap₂ Q.◌-◌ square twice
+                  ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+              let opposed : Opposed v a =
+                  elim sg [
+                    | inl (t, _) ↦ absurd (false≢true (sym way.if-same.is ∙ t))
+                    | inr (_, o) ↦ o
+                  ] in
+              let big : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a) =
+                  elim known.after-if-not-same.branch [
+                    | inl n ↦ absurd (false≢true (sym way.if-braking.is ∙ n.braking-is))
+                    | inr n ↦ elim n.not-then-not-same.branch [
+                        | inl m ↦ absurd (false≢true (sym way.if-same.is ∙ m.if-not-same.is))
+                        | inr m ↦
+                            let lt = m.at_most.ensures.back m.if-at_most.is in
+                            let both : Q.◌<◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale))
+                                    (Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale)) =
+                                rw (← square, ← twice) lt in
+                            total _ _ (λ le. both (QR.lin le (reify QR.atom) unfold QR.follows in tt))
+                      ]
+                  ] in
+              orient v a j _ _ (Q.abs v) (Q.abs a) false false refl refl jp
+                  (inr (inr (opposed, big, difference, ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) way.if-braking.is
+                      ∙ neg-scaled _ _ ea)))
+        ] in
+    let (x, y, way, sign, qe, be) = oriented in
+    (x, y, way, sign,
+     descale-within (peak_square x y j) y am j _ _ _ _ qe be em ej (known.within.ensures.value h))
+
+pub check-exact_short-returns-clause-back {𝓁} : check-exact_short-returns-clause-back-goal {𝓁}
+check-exact_short-returns-clause-back known h =
+    let v = val known.args.v0 in
+    let a = val known.args.a0 in
+    let am = val known.args.a_max in
+    let j = val known.args.j in
+    let B = known.requires in
+    let jp = total _ _ (limit-positive _ B.4.1) in
+    let jab : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j jp in
+    let amab : Q.abs am ≡ am = O.abs_of_nonneg ℚ_algebra am (total _ _ (limit-positive _ B.3.1)) in
+    let ev : known.magnitude-v.result.0 ≡ Q.◌*◌ (Q.abs v) scale = known.magnitude-v.ensures.value in
+    let ea : known.magnitude-a.result.0 ≡ Q.◌*◌ (Q.abs a) scale = known.magnitude-a.ensures.value in
+    let ej : known.magnitude-jerk.result.0 ≡ Q.◌*◌ j scale =
+        known.magnitude-jerk.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) jab in
+    let em : known.magnitude.result.0 ≡ Q.◌*◌ am scale =
+        known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) amab in
+    let twice : known.times-twice_jv.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale) =
+        known.times-twice_jv.ensures.value
+        ∙ ap₂ Q.◌*◌ (known.plus.ensures.value ∙ ap₂ Q.◌+◌ ej ej) ev
+        ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let square : known.times-square.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
+        known.times-square.ensures.value ∙ ap₂ Q.◌*◌ ea ea
+        ∙ abs-squared a in
+    let sg = classify known.args.v0 known.args.a0 B.0 B.1 known.same.result known.same.is in
+    let oriented : Oriented v a j known.after-if-braking.twice_q.0
+            (cond known.after-if-not-same.braking known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) =
+        elim known.after-if-braking.branch [
+          | inl way ↦
+              let sum : known.after-if-braking.twice_q.0
+                      ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a)) (Q.◌*◌ scale scale) =
+                  ap (λ d. d.0) way.twice_q-is ∙ way.plus-twice_q.ensures.value ∙ ap₂ Q.◌+◌ twice square
+                  ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+              elim way.after-if-braking-2.branch [
+                | inl w ↦
+                    elim known.after-if-not-same.branch [
+                      | inl n ↦
+                          let small : Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) =
+                              let le = n.at_most.ensures.value n.if-at_most.is in
+                              let both : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale))
+                                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale)) =
+                                  rw (← square, ← twice) le in
+                              QR.lin both (reify QR.atom) unfold QR.follows in tt in
+                          let opposed : Opposed v a =
+                              elim sg [
+                                | inl (t, _) ↦ absurd (false≢true (sym n.if-not-same.is ∙ t))
+                                | inr (_, o) ↦ o
+                              ] in
+                          orient v a j _ _ (Q.abs v) (Q.abs a) true false refl refl jp
+                              (inl (refl, opposed, small, sum,
+                                    ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) w.if-braking.is ∙ ea))
+                      | inr n ↦ absurd (false≢true (sym n.braking-is ∙ w.if-braking.is))
+                    ]
+                | inr w ↦
+                    let same : Same v a =
+                        elim sg [
+                          | inl (_, s) ↦ s
+                          | inr (f, _) ↦ absurd (false≢true (sym f ∙ w.if-same.is))
+                        ] in
+                    orient v a j _ _ (Q.abs v) (Q.abs a) false true refl refl jp
+                        (inr (inl (same, sum, ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) w.if-braking.is
+                                  ∙ neg-scaled _ _ ea)))
+              ]
+          | inr way ↦
+              let difference : known.after-if-braking.twice_q.0
+                      ≡ Q.◌*◌ (Q.◌-◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
+                  ap (λ d. d.0) way.twice_q-is ∙ way.sub-twice_q.ensures.value ∙ ap₂ Q.◌-◌ square twice
+                  ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+              let opposed : Opposed v a =
+                  elim sg [
+                    | inl (t, _) ↦ absurd (false≢true (sym way.if-same.is ∙ t))
+                    | inr (_, o) ↦ o
+                  ] in
+              let big : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ a a) =
+                  elim known.after-if-not-same.branch [
+                    | inl n ↦ absurd (false≢true (sym way.if-braking.is ∙ n.braking-is))
+                    | inr n ↦ elim n.not-then-not-same.branch [
+                        | inl m ↦ absurd (false≢true (sym way.if-same.is ∙ m.if-not-same.is))
+                        | inr m ↦
+                            let lt = m.at_most.ensures.back m.if-at_most.is in
+                            let both : Q.◌<◌ (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v)) (Q.◌*◌ scale scale))
+                                    (Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale)) =
+                                rw (← square, ← twice) lt in
+                            total _ _ (λ le. both (QR.lin le (reify QR.atom) unfold QR.follows in tt))
+                      ]
+                  ] in
+              orient v a j _ _ (Q.abs v) (Q.abs a) false false refl refl jp
+                  (inr (inr (opposed, big, difference, ap (λ c. cond c known.magnitude-a.result.0 (Q.neg known.magnitude-a.result.0)) way.if-braking.is
+                      ∙ neg-scaled _ _ ea)))
+        ] in
+    let (x, y, way, sign, qe, be) = oriented in
+    (x, y, way, sign,
+     descale-beyond (peak_square x y j) y am j _ _ _ _ qe be em ej (known.within.ensures.back h))
+
+-- ---- short_enough: the float shortcut
+
+abbrev quick : Float
+quick = F.of_bits binary64 4664418594996013236
+
+fl-low : (x : ℚ) → Q.◌≤◌ Q.𝟘 x → Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) x) eta) (fl binary64 x)
+fl-low x xnn =
+    QR.lin (O.neg-≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 x) x) & round-error x
+        & O.abs_of_nonneg ℚ_algebra x xnn) (reify QR.atom) unfold QR.follows in tt
+
+quick-sizes : (vm am j : Float) → allowed_limit vm → allowed_limit am → allowed_limit j
+    → magnitude (F.div binary64 vm am) 16
+    × magnitude (F.add binary64 am am) 10
+    × magnitude (F.div binary64 (F.add binary64 am am) j) 17
+    × magnitude (F.add binary64 (F.div binary64 vm am) (F.div binary64 (F.add binary64 am am) j)) 18
+quick-sizes vm am j M A J =
+    let VM = mag vm M in
+    let AM = mag am A in
+    let (_, am_inverse) = inv-bound (val am) A.1 in
+    let (_, j_inverse) = inv-bound (val j) J.1 in
+    let first : magnitude (F.div binary64 vm am) 16 =
+        quotient vm am _ _ _ VM A.0 (limit-positive _ A.1) am_inverse (unfold computes in tt) (unfold computes in tt) in
+    let twice : magnitude (F.add binary64 am am) 10 =
+        sum am am _ _ _ AM AM (unfold computes in tt) (unfold computes in tt) in
+    let second : magnitude (F.div binary64 (F.add binary64 am am) j) 17 =
+        quotient _ j _ _ _ twice J.0 (limit-positive _ J.1) j_inverse (unfold computes in tt) (unfold computes in tt) in
+    (first, twice, second,
+     sum _ _ _ _ _ first second (unfold computes in tt) (unfold computes in tt))
+
+pub check-short_enough-not_nan_div-v_max {𝓁} : check-short_enough-not_nan_div-v_max-goal {𝓁}
+check-short_enough-not_nan_div-v_max known =
+    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).0.0
+
+pub check-short_enough-not_nan_div-a_max {𝓁} : check-short_enough-not_nan_div-a_max-goal {𝓁}
+check-short_enough-not_nan_div-a_max known =
+    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).2.0
+
+pub check-short_enough-not_nan_add-v_max {𝓁} : check-short_enough-not_nan_add-v_max-goal {𝓁}
+check-short_enough-not_nan_add-v_max known =
+    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).3.0
+
+quick-rat : (vm am j ia ij q1 d q2 s k : ℚ)
+    → Q.◌≤◌ Q.𝟘 vm → Q.◌≤◌ Q.𝟘 am → Q.◌≤◌ Q.𝟘 ia → Q.◌≤◌ Q.𝟘 ij → Q.◌≤◌ ij (nat 1000100)
+    → q1 ≡ fl binary64 (Q.◌*◌ vm ia) → d ≡ fl binary64 (Q.◌+◌ am am)
+    → q2 ≡ fl binary64 (Q.◌*◌ d ij) → s ≡ fl binary64 (Q.◌+◌ q1 q2)
+    → Q.◌≤◌ s k → Q.◌≤◌ k (6999999999 // 1000000)
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ vm ia) (Q.◌*◌ (Q.◌*◌ (nat 2) am) ij)) (nat 7000)
+quick-rat vm am j ia ij q1 d q2 s k vnn ann iann ijnn ijhi e1 ed e2 es test small =
+    let un : Q.◌≤◌ Q.𝟘 u = unfold computes in tt in
+    let n1 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ vm ia) = QR.lin (vnn ✕ iann) (reify QR.atom) unfold QR.follows in tt in
+    let nd : Q.◌≤◌ Q.𝟘 (Q.◌+◌ am am) = QR.lin ann (reify QR.atom) unfold QR.follows in tt in
+    let dnn : Q.◌≤◌ Q.𝟘 d = rw ed (fl_nonneg binary64 _ nd) in
+    let n2 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ d ij) = QR.lin (dnn ✕ ijnn) (reify QR.atom) unfold QR.follows in tt in
+    let q1nn : Q.◌≤◌ Q.𝟘 q1 = rw e1 (fl_nonneg binary64 _ n1) in
+    let q2nn : Q.◌≤◌ Q.𝟘 q2 = rw e2 (fl_nonneg binary64 _ n2) in
+    let ns : Q.◌≤◌ Q.𝟘 (Q.◌+◌ q1 q2) = QR.lin (q1nn & q2nn) (reify QR.atom) unfold QR.follows in tt in
+    let l1 = fl-low _ n1 in
+    let ld = fl-low _ nd in
+    let l2 = fl-low _ n2 in
+    let ls = fl-low _ ns in
+    let lifted : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ am am)) eta) d =
+        subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ am am)) eta) z) (sym ed) ld in
+    let product : Q.◌≤◌ Q.𝟘 (Q.◌*◌ am ij) = QR.lin (ann ✕ ijnn) (reify QR.atom) unfold QR.follows in tt in
+    QR.lin (l1 & l2 & ls & lifted ✕ ijnn & e1 & e2 & es & ed & test & small & ijhi & vnn & ann & n1 & ijnn
+        & product)
+        (reify QR.atom) unfold QR.follows in tt
+
+-- ---- short_enough: the two duration formulas against the optimum
+
+lift : (x y : ℚ) → Q.◌≤◌ x y → rat x ≤ rat y
+lift x y h = rat_mono _ _ h
+
+below : (s a : ℝ) → 𝟘 ≤ a → s * s ≤ a * a → s ≤ a
+below s a an h = O.≤_of_squares ℝ_algebra s a an h
+
+within-time : (q b am j : ℚ) (T s : ℝ)
+    → 𝟘 < rat am → 𝟘 < rat j → 𝟘 ≤ s → s * s ≡ rat q
+    → (s ≤ rat am → rat j * T ≡ whole 2 * s - rat b)
+    → (rat am ≤ s → rat am * (rat j * T) ≡ rat q + rat am * rat am - rat b * rat am)
+    → Within q b am j → T ≤ rat (nat 7000)
+within-time q b am j T s ap0 jp sn ss narrow wide (inl (small, nonneg, square)) =
+    let an = ≤_of_< 𝟘 (rat am) ap0 in
+    let small' : rat q ≤ rat am * rat am = rw (← rat-mul am am) (lift _ _ small) in
+    let sa : s ≤ rat am = below s (rat am) an (lin (small' & of_≡ ss) (reify atom) unfold follows in tt) in
+    let e : rat (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) ≡ rat (nat 7000) * rat j + rat b =
+        rat-add _ _ ∙ ap (λ z. z + rat b) (rat-mul _ _) in
+    let m = rat (nat 7000) * rat j + rat b in
+    let mnn : 𝟘 ≤ m =
+        lin (lift _ _ nonneg & of_≡ e) (reify atom) unfold follows in tt in
+    let sq : rat (Q.◌*◌ (nat 4) q) ≤ m * m =
+        rw (← e, ← rat-mul (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b) (Q.◌+◌ (Q.◌*◌ (nat 7000) j) b)) (lift _ _ square) in
+    let four : rat (Q.◌*◌ (nat 4) q) ≡ rat (nat 4) * rat q = rat-mul _ _ in
+    let two : whole 2 * s ≤ m =
+        below (whole 2 * s) m mnn (lin (sq & of_≡ four & of_≡ ss) (reify atom) unfold follows in tt) in
+    let t = narrow sa in
+    O.mul_cancel ℝ_algebra _ _ (rat j) (not-≤_of_< _ _ jp)
+        (lin (two & of_≡ t) (reify atom) unfold follows in tt)
+within-time q b am j T s ap0 jp sn ss narrow wide (inr (large, long)) =
+    let an = ≤_of_< 𝟘 (rat am) ap0 in
+    let large' : rat am * rat am ≤ rat q = rw (← rat-mul am am) (lift _ _ (total _ _ large)) in
+    let low_s : rat am ≤ s = below (rat am) s sn (lin (large' & of_≡ ss) (reify atom) unfold follows in tt) in
+    let left : rat (Q.◌+◌ (Q.◌-◌ (Q.◌*◌ am am) (Q.◌*◌ b am)) q) ≡ rat am * rat am - rat b * rat am + rat q =
+        rat-add _ _ ∙ ap (λ z. z + rat q) (rat-sub _ _ ∙ ap₂ (λ x y. x - y) (rat-mul _ _) (rat-mul _ _)) in
+    let right : rat (Q.◌*◌ (Q.◌*◌ (nat 7000) j) am) ≡ rat (nat 7000) * rat j * rat am =
+        rat-mul _ _ ∙ ap (λ z. z * rat am) (rat-mul _ _) in
+    let le = lift _ _ long in
+    let t = wide low_s in
+    O.mul_cancel ℝ_algebra _ _ (rat j) (not-≤_of_< _ _ jp)
+        (O.mul_cancel ℝ_algebra _ _ (rat am) (not-≤_of_< _ _ ap0)
+            (lin (le & of_≡ left & of_≡ right & of_≡ t) (reify atom) unfold follows in tt))
+
+gap : (T g j : ℝ) → 𝟘 < g → (jp : 𝟘 < j) → rat (nat 7000) * j + g ≤ j * T → rat (nat 7000) < T
+gap T g j gp jp h =
+    let ij = inv j (inr jp) in
+    let inverse = mul-inv j (inr jp) in
+    let ijp : 𝟘 < ij = inv-pos j (inr jp) jp in
+    <_of_gap (rat (nat 7000)) T (g * ij) (mul-pos g ij gp ijp)
+        (O.mul_cancel ℝ_algebra _ _ j (not-≤_of_< _ _ jp)
+            (lin (h & multiple g (of_≡ inverse)) (reify atom) unfold follows in tt))
+
+beyond-time : (q b am j : ℚ) (T s : ℝ)
+    → Q.◌≤◌ Q.𝟘 q
+    → 𝟘 < rat am → (jp : 𝟘 < rat j) → 𝟘 ≤ s → s * s ≡ rat q
+    → (s ≤ rat am → rat j * T ≡ whole 2 * s - rat b)
+    → (rat am ≤ s → rat am * (rat j * T) ≡ rat q + rat am * rat am - rat b * rat am)
+    → Beyond q b am j → rat (nat 7000) < T
+beyond-time q b am j T s qnn ap0 jp sn ss narrow wide (inl (small, how)) =
+    let an = ≤_of_< 𝟘 (rat am) ap0 in
+    let small' : rat q ≤ rat am * rat am = rw (← rat-mul am am) (lift _ _ small) in
+    let sa : s ≤ rat am = below s (rat am) an (lin (small' & of_≡ ss) (reify atom) unfold follows in tt) in
+    let t = narrow sa in
+    let m = Q.◌+◌ (Q.◌*◌ (nat 7000) j) b in
+    let e : rat m ≡ rat (nat 7000) * rat j + rat b = rat-add _ _ ∙ ap (λ z. z + rat b) (rat-mul _ _) in
+    let negative : Q.◌<◌ m Q.𝟘 → rat (nat 7000) < T = λ mn.
+        let k = Q.neg m in
+        let kp : Q.◌<◌ Q.𝟘 k = λ le. mn (QR.lin le (reify QR.atom) unfold QR.follows in tt) in
+        let ke : rat k ≡ neg (rat m) = sym (rat_neg m) in
+        gap T (rat k) (rat j) (rat-pos ℝ k kp) jp
+            (lin (sn & of_≡ t & of_≡ ke & of_≡ e) (reify atom) unfold follows in tt) in
+    elim how [
+      | inl mn ↦ negative mn
+      | inr short ↦ elim (≤_dec Q.𝟘 m) [
+          | inr n ↦ negative n
+          | inl mnn ↦
+              let g = Q.◌-◌ (Q.◌*◌ (nat 4) q) (Q.◌*◌ m m) in
+              let gp : Q.◌<◌ Q.𝟘 g = λ le. short (QR.lin le (reify QR.atom) unfold QR.follows in tt) in
+              let ge : rat g ≡ rat (nat 4) * rat q - rat m * rat m =
+                  rat-sub _ _ ∙ ap₂ (λ x y. x - y) (rat-mul _ _) (rat-mul _ _) in
+              let D = Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) q) (nat 3)) m in
+              let De : rat D ≡ rat (nat 2) * rat q + rat (nat 3) + rat m =
+                  rat-add _ _ ∙ ap (λ z. z + rat m) (rat-add _ _ ∙ ap (λ z. z + rat (nat 3)) (rat-mul _ _)) in
+              let one : 𝟘 < rat (1 // 1) = rat-pos ℝ (1 // 1) (unit_fraction-pos 0) in
+              let room : 𝟘 + rat (1 // 1) ≤ rat D =
+                  lin (lift _ _ qnn & lift _ _ mnn & of_≡ De) (reify atom) unfold follows in tt in
+              let Dr : 𝟘 < rat D = <_of_gap 𝟘 (rat D) (rat (1 // 1)) one room in
+              let gr : 𝟘 < rat g = rat-pos ℝ g gp in
+              let mr : 𝟘 ≤ rat m = lin (lift _ _ mnn) (reify atom) unfold follows in tt in
+              let qr : 𝟘 ≤ rat q = lin (lift _ _ qnn) (reify atom) unfold follows in tt in
+              let ms : rat m ≤ whole 2 * s =
+                  below (rat m) (whole 2 * s) (lin sn (reify atom) unfold follows in tt)
+                      (lin (≤_of_< _ _ gr & of_≡ ge & of_≡ ss) (reify atom) unfold follows in tt) in
+              let s_hi : s ≤ rat q + rat (nat 1) =
+                  below s (rat q + rat (nat 1)) (lin qr (reify atom) unfold follows in tt)
+                      (lin (of_≡ ss & qr & qr ✕ qr) (reify atom) unfold follows in tt) in
+              let id = inv (rat D) (inr Dr) in
+              let inverse = mul-inv (rat D) (inr Dr) in
+              let idp : 𝟘 < id = inv-pos (rat D) (inr Dr) Dr in
+              let sum_hi : whole 2 * s + rat m ≤ rat D =
+                  lin (s_hi & of_≡ De) (reify atom) unfold follows in tt in
+              let diff : 𝟘 ≤ whole 2 * s - rat m = lin ms (reify atom) unfold follows in tt in
+              let product : rat g ≤ (whole 2 * s - rat m) * rat D =
+                  lin (diff ✕ sum_hi & of_≡ ge & of_≡ ss) (reify atom) unfold follows in tt in
+              let margin : rat g * id ≤ whole 2 * s - rat m =
+                  O.mul_cancel ℝ_algebra _ _ (rat D) (not-≤_of_< _ _ Dr)
+                      (lin (product & multiple (rat g) (of_≡ inverse)) (reify atom) unfold follows in tt) in
+              gap T (rat g * id) (rat j) (mul-pos _ _ gr idp) jp
+                  (lin (margin & of_≡ t & of_≡ e) (reify atom) unfold follows in tt)
+        ]
+    ]
+beyond-time q b am j T s qnn ap0 jp sn ss narrow wide (inr (large, long)) =
+    let an = ≤_of_< 𝟘 (rat am) ap0 in
+    let large' : rat am * rat am ≤ rat q = rw (← rat-mul am am) (lift _ _ (total _ _ large)) in
+    let low_s : rat am ≤ s = below (rat am) s sn (lin (large' & of_≡ ss) (reify atom) unfold follows in tt) in
+    let t = wide low_s in
+    let left = Q.◌+◌ (Q.◌-◌ (Q.◌*◌ am am) (Q.◌*◌ b am)) q in
+    let right = Q.◌*◌ (Q.◌*◌ (nat 7000) j) am in
+    let le : rat left ≡ rat am * rat am - rat b * rat am + rat q =
+        rat-add _ _ ∙ ap (λ z. z + rat q) (rat-sub _ _ ∙ ap₂ (λ x y. x - y) (rat-mul _ _) (rat-mul _ _)) in
+    let re : rat right ≡ rat (nat 7000) * rat j * rat am =
+        rat-mul _ _ ∙ ap (λ z. z * rat am) (rat-mul _ _) in
+    let g = Q.◌-◌ left right in
+    let gp : Q.◌<◌ Q.𝟘 g = λ n. long (QR.lin n (reify QR.atom) unfold QR.follows in tt) in
+    let gr : 𝟘 < rat g = rat-pos ℝ g gp in
+    let ge : rat g ≡ rat left - rat right = rat-sub _ _ in
+    let ia = inv (rat am) (inr ap0) in
+    let inverse = mul-inv (rat am) (inr ap0) in
+    let iap : 𝟘 < ia = inv-pos (rat am) (inr ap0) ap0 in
+    gap T (rat g * ia) (rat j) (mul-pos _ _ gr iap) jp
+        (O.mul_cancel ℝ_algebra _ _ (rat am) (not-≤_of_< _ _ ap0)
+            (lin (of_≡ ge & of_≡ le & of_≡ re & of_≡ t & multiple (rat g) (of_≡ inverse))
+                (reify atom) unfold follows in tt))
+
+-- ---- short_enough: the answers
+
+-- The optimum of a turned state: it is attained, and its two time formulas.
+abbrev Optimum : (v a vm am j : Float) → ℚ → ℚ → 𝟘 < rat (val am) → 𝟘 < rat (val j) → Type 1
+Optimum v a vm am j x y ha hj =
+    let T = T_pos (rat (val am)) (rat (val j)) ha hj (rat x) (rat y) in
+    IsLeast (rat (val v)) (rat (val a)) (rat (val vm)) (rat (val am)) (rat (val j)) T
+
+turned-optimum : (v a vm am j : Float) → (B : Inputs v a vm am j) → (x y : ℚ)
+    → (((x ≡ val v) × (y ≡ val a)) ⊎ ((x ≡ Q.neg (val v)) × (y ≡ Q.neg (val a))))
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ (val j) x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y)))) Q.𝟘
+    → (ha : 𝟘 < rat (val am)) (hj : 𝟘 < rat (val j))
+    → Optimum v a vm am j x y ha hj
+turned-optimum v a vm am j B x y way sign ha hj =
+    let hv = rat-pos ℝ _ (limit-positive _ B.2.1) in
+    let cv = bounded _ _ B.5 in
+    let ca = bounded _ _ B.6 in
+    let room = headroom _ _ _ _ B.7 in
+    let turned = sign-real (val j) x y sign in
+    elim way [
+      | inl (ex, ey) ↦
+          let h = subst (λ z. rat (val j) * rat (val v) + ½ * rat z * abs (rat z) ≤ 𝟘) ey
+                    (subst (λ z. rat (val j) * rat z + ½ * rat y * abs (rat y) ≤ 𝟘) ex turned) in
+          let found = (optimal_stop_pos (rat (val am)) (rat (val j)) ha hj (rat (val v)) (rat (val a)) (rat (val vm))
+                        hv cv ca room h).0 in
+          subst {A = ℚ × ℚ}
+              (λ p. IsLeast (rat (val v)) (rat (val a)) (rat (val vm)) (rat (val am)) (rat (val j))
+                    (T_pos (rat (val am)) (rat (val j)) ha hj (rat p.0) (rat p.1)))
+              (λ i. (sym ex i, sym ey i)) found
+      | inr (ex, ey) ↦
+          let px : rat x ≡ neg (rat (val v)) = ap rat ex ∙ sym (rat_neg (val v)) in
+          let py : rat y ≡ neg (rat (val a)) = ap rat ey ∙ sym (rat_neg (val a)) in
+          let size : abs (neg (rat (val a))) ≡ abs (rat (val a)) = O.abs-neg ℝ_algebra (rat (val a)) in
+          let h : 𝟘 ≤ rat (val j) * rat (val v) + ½ * rat (val a) * abs (rat (val a)) =
+              let u1 = subst (λ z. rat (val j) * z + ½ * rat y * abs (rat y) ≤ 𝟘) px turned in
+              let u2 = subst (λ z. rat (val j) * neg (rat (val v)) + ½ * z * abs z ≤ 𝟘) py u1 in
+              lin (u2 & multiple (rat (val a)) (of_≡ size)) (reify atom) unfold follows in tt in
+          let found = (optimal_stop_neg (rat (val am)) (rat (val j)) ha hj (rat (val v)) (rat (val a)) (rat (val vm))
+                        hv cv ca room h).0 in
+          subst {A = ℝ × ℝ}
+              (λ p. IsLeast (rat (val v)) (rat (val a)) (rat (val vm)) (rat (val am)) (rat (val j))
+                    (T_pos (rat (val am)) (rat (val j)) ha hj p.0 p.1))
+              (λ i. (sym px i, sym py i)) found
+    ]
+
+peak-facts : (x y j : ℚ)
+    → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ j x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y)))) Q.𝟘
+    → Q.◌≤◌ Q.𝟘 (peak_square x y j) × (rat (peak_square x y j) ≡ neg (rat j * rat x) + ½ * rat y * rat y)
+peak-facts x y j sign =
+    let size = O.abs_nonneg ℚ_algebra y in
+    let room : Q.◌≤◌ Q.𝟘 (Q.◌+◌ y (Q.abs y)) =
+        QR.lin (O.neg-≤-abs ℚ_algebra y) (reify QR.atom) unfold QR.follows in tt in
+    let square : Q.◌*◌ (Q.abs y) (Q.abs y) ≡ Q.◌*◌ y y = O.abs-square ℚ_algebra y in
+    let nonneg : Q.◌≤◌ Q.𝟘 (peak_square x y j) =
+        QR.lin (sign & size ✕ room & square) (reify QR.atom) unfold QR.follows in tt in
+    let cast : rat (peak_square x y j) ≡ neg (rat j * rat x) + ½ * (rat y * rat y) =
+        rat-add _ _ ∙ ap₂ (λ p q. p + q)
+            (sym (rat_neg _) ∙ ap neg (rat-mul _ _))
+            (rat-mul _ _ ∙ ap (λ z. ½ * z) (rat-mul _ _)) in
+    (nonneg, cast ∙ (ring (reify atom) (unfold alike in tt)))
+
+short-turned : (v a vm am j : Float) → Inputs v a vm am j
+    → Turned v a j (λ q b. Within q b (val am) (val j)) → Short v a vm am j
+short-turned v a vm am j B (x, y, way, sign, within) =
+    let ha = rat-pos ℝ _ (limit-positive _ B.3.1) in
+    let hj = rat-pos ℝ _ (limit-positive _ B.4.1) in
+    let least = turned-optimum v a vm am j B x y way sign ha hj in
+    let (qnn, cast) = peak-facts x y (val j) sign in
+    let q = peak_square x y (val j) in
+    let xn : 𝟘 ≤ rat q = lin (lift _ _ qnn) (reify atom) unfold follows in tt in
+    let forms = time_cases (rat (val am)) (rat (val j)) ha hj (rat x) (rat y) (rat q) cast xn in
+    let bound = within-time q y (val am) (val j) _ (sqrt (rat q)) ha hj (sqrt_nonneg (rat q))
+                    (sqrt-mul-sqrt_of_nonneg (rat q) xn) forms.0 forms.1 within in
+    (_, least, bound)
+
+long-turned : (v a vm am j : Float) → Inputs v a vm am j
+    → Turned v a j (λ q b. Beyond q b (val am) (val j)) → Long v a vm am j
+long-turned v a vm am j B (x, y, way, sign, beyond) =
+    let ha = rat-pos ℝ _ (limit-positive _ B.3.1) in
+    let hj = rat-pos ℝ _ (limit-positive _ B.4.1) in
+    let least = turned-optimum v a vm am j B x y way sign ha hj in
+    let (qnn, cast) = peak-facts x y (val j) sign in
+    let q = peak_square x y (val j) in
+    let xn : 𝟘 ≤ rat q = lin (lift _ _ qnn) (reify atom) unfold follows in tt in
+    let forms = time_cases (rat (val am)) (rat (val j)) ha hj (rat x) (rat y) (rat q) cast xn in
+    let bound = beyond-time q y (val am) (val j) _ (sqrt (rat q)) qnn ha hj (sqrt_nonneg (rat q))
+                    (sqrt-mul-sqrt_of_nonneg (rat q) xn) forms.0 forms.1 beyond in
+    (_, least, bound)
+
+pub check-short_enough-returns {𝓁} : check-short_enough-returns-goal {𝓁}
+check-short_enough-returns known h =
+    short-turned _ _ _ _ _ known.requires (known.exact_short.ensures.value h)
+
+pub check-short_enough-returns-clause-back {𝓁} : check-short_enough-returns-clause-back-goal {𝓁}
+check-short_enough-returns-clause-back known h =
+    long-turned _ _ _ _ _ known.requires (known.exact_short.ensures.back h)
+
+pub check-short_enough-returns-then-v_max-le {𝓁} : check-short_enough-returns-then-v_max-le-goal {𝓁}
+check-short_enough-returns-then-v_max-le known h =
+    let B = known.requires in
+    let v = known.args.v0 in
+    let a = known.args.a0 in
+    let vm = known.args.v_max in
+    let am = known.args.a_max in
+    let j = known.args.j in
+    let VM = mag vm B.2 in
+    let AM = mag am B.3 in
+    let (ia_nn, ia_hi) = inv-bound (val am) B.3.1 in
+    let (ij_nn, ij_hi) = inv-bound (val j) B.4.1 in
+    let (first, twice, second, total_size) = quick-sizes vm am j B.2 B.3 B.4 in
+    let q1 = F.div binary64 vm am in
+    let d = F.add binary64 am am in
+    let q2 = F.div binary64 d j in
+    let s = F.add binary64 q1 q2 in
+    let e1 = (quotient-value vm am _ _ VM B.3.0 (limit-positive _ B.3.1) ia_hi (unfold computes in tt)).0.1 in
+    let ed = (sum-value am am _ _ AM AM (unfold computes in tt)).0.1 in
+    let e2 = (quotient-value d j _ _ twice B.4.0 (limit-positive _ B.4.1) ij_hi (unfold computes in tt)).0.1 in
+    let es = (sum-value q1 q2 _ _ first second (unfold computes in tt)).0.1 in
+    let K : magnitude quick 4 = unfold val computes in (tt, tt) in
+    let test : Q.◌≤◌ (val s) (val quick) = val_mono s quick total_size.0 K.0 known.if-v_max-le.is in
+    let small : Q.◌≤◌ (val quick) (6999999999 // 1000000) = unfold val computes in tt in
+    let vnn : Q.◌≤◌ Q.𝟘 (val vm) = total _ _ (limit-positive _ B.2.1) in
+    let ann : Q.◌≤◌ Q.𝟘 (val am) = total _ _ (limit-positive _ B.3.1) in
+    let bound = quick-rat (val vm) (val am) (val j) _ _ (val q1) (val d) (val q2) (val s) (val quick)
+                    vnn ann ia_nn ij_nn ij_hi e1 ed e2 es test small in
+    let aq = limit-positive _ B.3.1 in
+    let jq = limit-positive _ B.4.1 in
+    let ha = rat-pos ℝ _ aq in
+    let hj = rat-pos ℝ _ jq in
+    let normal = stop-bound vm am j aq jq ha hj in
+    let seven : real vm * inv (real am) (inr ha) + whole 2 * real am * inv (real j) (inr hj) ≤ rat (nat 7000) =
+        subst (λ z. z ≤ rat (nat 7000)) (sym normal) (lift _ _ bound) in
+    let hv = rat-pos ℝ _ (limit-positive _ B.2.1) in
+    let cv = bounded _ _ B.5 in
+    let ca = bounded _ _ B.6 in
+    let room = headroom _ _ _ _ B.7 in
+    let x = val v in
+    let y = val a in
+    let turn = Q.◌+◌ (Q.◌*◌ (val j) x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y))) in
+    elim (≤_dec turn Q.𝟘) [
+      | inl sign ↦
+          let found = optimal_stop_pos (real am) (real j) ha hj (real v) (real a) (real vm) hv cv ca room
+                        (sign-real (val j) x y sign) in
+          (_, found.0, ≤_trans _ _ _ found.1 seven)
+      | inr n ↦
+          let up : Q.◌≤◌ Q.𝟘 turn = total _ _ n in
+          let other : 𝟘 ≤ real j * real v + ½ * real a * abs (real a) =
+              let e : rat turn ≡ real j * real v + ½ * real a * abs (real a) =
+                  rat-add _ _ ∙ ap₂ (λ p q. p + q) (rat-mul _ _)
+                      (rat-mul _ _ ∙ ap (λ z. ½ * z) (rat-mul _ _ ∙ ap (λ z. rat y * z) (sym (rat_abs y))))
+                  ∙ (ring (reify atom) (unfold alike in tt)) in
+              lin (lift _ _ up & of_≡ e) (reify atom) unfold follows in tt in
+          let found = optimal_stop_neg (real am) (real j) ha hj (real v) (real a) (real vm) hv cv ca room other in
+          (_, found.0, ≤_trans _ _ _ found.1 seven)
+    ]
+
