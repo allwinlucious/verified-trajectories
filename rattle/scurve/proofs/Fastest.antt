@@ -1,155 +1,119 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Fastest ⦃this_target : ThisTarget⦄ where
 
-from Rattle.scurve.crate.needs use
-    motion-fastest-candidate-c-requires-goal, motion-fastest-returns-clause-optimal-goal,
-    motion-fastest-returns-clause-rest-goal, motion-fastest-returns-clause-shape-goal,
-    motion-fastest-returns-then-v0-vf-clause-optimal-goal, motion-fastest-returns-then-v0-vf-clause-rest-goal,
-    motion-fastest-returns-then-v0-vf-clause-shape-goal
-from Rattle.scurve.crate.proofs.Close use Rounded
-from Rattle.scurve.crate.proofs.Optimal use optimal
+from Rattle.scurve.crate.needs use motion-fastest-returns-clause-outcome-goal
+use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from RattleIeee.Bits use of_bits
-from Rattle.scurve.specs use Accepts, Guarantees, change, end_tol, peak_tol, t_hi
-from Rattle.scurve.crate.proofs.Arith use abs-bounds, abs-limit, abs-negative, abs-pos
-from Rattle.scurve.crate.proofs.Kin use
-    Lim, Vel, amount, change-size, lim, positive-change, ratio, rounded, test-eq, test-lt, test-not-eq, test-not-lt, thi-val, vel, zero-val
+from Rattle.scurve.specs use Accepts, Fastest, Guarantees, Planned, change, end_tol, peak_tol
+from Rattle.scurve.crate.proofs.Arith use abs-bounds, abs-limit, abs-negative, abs-pos, abs_nonneg
+from Rattle.scurve.crate.proofs.Kin use lim, test-eq, test-lt, test-not-eq, test-not-lt, zero-val
 from Rattle.scurve.crate.proofs.Lemmas use a-end-zero, at-rest, endpoint
-from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst₃, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
 
-fast-guarantees : (v0 vf a j dv t r k : Float) → Vel v0 → Vel vf → Lim a → Lim j
-    → Rounded (change v0 vf) (val dv) → Accepts dv a j t r
-    → ((val k ≡ val j) × (val v0 < val vf)) ⊎ ((val k ≡ neg (val j)) × (val vf ≤ val v0))
-    → ¬ (val v0 ≡ val vf)
-    → Guarantees (val v0) (val vf) (val a) (val j) (val t) (val r) (val k)
-fast-guarantees v0 vf a j dv t r k h0 hf ha hj n acc side ne =
-    let j0 : 𝟘 ≤ val j = lin hj.1 (reify atom) unfold follows in tt in
-    let ak : abs (val k) ≡ val j = elim side [
+-- A full-jerk profile with |k| = j meets the guarantees.
+full : (v0 vf a j t r k : ℚ) → 𝟘 ≤ a → 𝟘 < j → t ≤ nat 7000 → ¬ (v0 ≡ vf)
+    → Accepts (nat 10) (abs (vf - v0)) a j t r
+    → ((k ≡ j) × (v0 < vf)) ⊎ ((k ≡ neg j) × (vf ≤ v0))
+    → Guarantees v0 vf a j t r k
+full v0 vf a j t r k a0 jpos top ne acc side =
+    let j0 : 𝟘 ≤ j = lin jpos (reify atom) unfold follows in tt in
+    let ak : abs k ≡ j = elim side [
       | inl (e, _) ↦ ap abs e ∙ abs-pos _ j0
-      | inr (e, _) ↦ ap abs e ∙ abs-negative _ (lin j0 (reify atom) unfold follows in tt) ∙ ring (reify atom) (unfold alike in tt)
+      | inr (e, _) ↦ ap abs e ∙ abs-negative _ (lin j0 (reify atom) unfold follows in tt)
+          ∙ ring (reify atom) (unfold alike in tt)
     ] in
-    let sz = change-size v0 vf h0 hf in
-    let X = val j * val r * (val t - val r) in
-    let ab = abs-bounds (X - val dv) in
-    let b : abs (X - change v0 vf) ≤ 6 // 1000000000 = abs-limit _ _
-      (lin (acc.4 & ab.1 & n.2 & sz.0 & sz.1) (reify atom) unfold follows in tt)
-      (lin (acc.4 & ab.0 & n.1 & sz.0 & sz.1) (reify atom) unfold follows in tt) in
-    let close : abs (X - change v0 vf) < end_tol = lin b (reify atom) unfold follows in tt in
-    let h8 = subst (λ z. abs (z * val r * (val t - val r) - change v0 vf) < end_tol) (sym ak) close in
-    let side2 : ((abs (val k) ≡ val k) × (val v0 ≤ val vf)) ⊎ ((abs (val k) ≡ neg (val k)) × (val vf ≤ val v0)) =
+    let D = abs (vf - v0) in
+    let X = j * r * (t - r) in
+    let D0 = abs_nonneg (vf - v0) in
+    let b = abs-bounds (X - D) in
+    let close : abs (X - D) < end_tol D =
+      let tight : abs (X - D) ≤ (nat 10 * (1 // (2 ^ 53))) * D = acc.3 in
+      lin (tight & D0) (reify atom) unfold follows in tt in
+    let near = subst (λ z. abs (z * r * (t - r) - D) < end_tol D) (sym ak) close in
+    let side2 : ((abs k ≡ k) × (v0 ≤ vf)) ⊎ ((abs k ≡ neg k) × (vf ≤ v0)) =
       elim side [
         | inl (e, lt) ↦ inl (ak ∙ sym e, lin lt (reify atom) unfold follows in tt)
         | inr (e, ge) ↦ inr (lin (ak & e) (reify atom) unfold follows in tt, ge)
       ] in
     (lin (ak & j0) (reify atom) unfold follows in tt,
-      subst (λ z. z * val r ≤ (𝟙 + peak_tol) * val a) (sym ak) acc.3,
+      subst (λ z. z * r ≤ (𝟙 + peak_tol) * a) (sym ak) acc.2,
       lin (acc.0 & acc.1) (reify atom) unfold follows in tt,
-      acc.2,
+      top,
       lin acc.0 (reify atom) unfold follows in tt,
       acc.1,
       (λ e. absurd (ne e)),
-      endpoint (val v0) (val vf) (val t) (val r) (val k) side2 h8,
-      a-end-zero (val t) (val r) (val k),
+      endpoint v0 vf t r k side2 near,
+      a-end-zero t r k,
       (λ lt. elim side [
-        | inl (e, _) ↦ lin (e & hj.1) (reify atom) unfold follows in tt
+        | inl (e, _) ↦ lin (e & jpos) (reify atom) unfold follows in tt
         | inr (_, ge) ↦ absurd (lin (lt & ge) (reify atom) unfold follows in tt)
       ]),
       (λ lt. elim side [
         | inl (_, lt2) ↦ absurd (lin (lt & lt2) (reify atom) unfold follows in tt)
-        | inr (e, _) ↦ lin (e & hj.1) (reify atom) unfold follows in tt
+        | inr (e, _) ↦ lin (e & jpos) (reify atom) unfold follows in tt
       ]))
 
-pub motion-fastest-returns-then-v0-vf-clause-shape {𝓁} : motion-fastest-returns-then-v0-vf-clause-shape-goal {𝓁}
-motion-fastest-returns-then-v0-vf-clause-shape known =
-    let A = known.args in
-    let hin = known.requires in
-    let h0 = vel A.v0 hin.0 in
-    let hf = vel A.vf hin.1 in
-    let ha = lim A.a_max hin.2 in
-    let hj = lim A.j_max hin.3 in
-    let same = test-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
-    let g = at-rest (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) 𝟘 same
-      (lin ha.1 (reify atom) unfold follows in tt) (lin hj.1 (reify atom) unfold follows in tt)
-      (lin ha.1 (reify atom) unfold follows in tt) (lin thi-val (reify atom) unfold follows in tt) in
-    (tt, tt, tt, subst (λ w. Guarantees (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) w w w) (sym zero-val) g)
-
-pub motion-fastest-returns-then-v0-vf-clause-rest {𝓁} : motion-fastest-returns-then-v0-vf-clause-rest-goal {𝓁}
-motion-fastest-returns-then-v0-vf-clause-rest known _ = zero-val
-
-pub motion-fastest-candidate-c-requires {𝓁} : motion-fastest-candidate-c-requires-goal {𝓁}
-motion-fastest-candidate-c-requires known =
-    let A = known.args in
-    let hin = known.requires in
-    let dv = known.change-dv.ensures.value in
-    ((amount A.v0 A.vf known.change-dv.result (vel A.v0 hin.0) (vel A.vf hin.1) dv.0 dv.1).0, hin.2, hin.3)
-
-pub motion-fastest-returns-clause-shape {𝓁} : motion-fastest-returns-clause-shape-goal {𝓁}
-motion-fastest-returns-clause-shape known =
-    let A = known.args in
-    let hin = known.requires in
-    let h0 = vel A.v0 hin.0 in
-    let hf = vel A.vf hin.1 in
-    let ha = lim A.a_max hin.2 in
-    let hj = lim A.j_max hin.3 in
-    let dv = known.change-dv.ensures.value in
-    let c = rounded A.v0 A.vf known.change-dv.result h0 hf known.ranges.v0.0 known.ranges.vf.0 dv.1 in
-    let ne = test-not-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
-    let k = known.if-v0-vf-2.k in
-    let fk : IsFinite k = elim known.if-v0-vf-2.branch [
-      | inl way ↦ subst IsFinite (sym way.k-is) hj.0
-      | inr way ↦ subst IsFinite (sym (way.k-is ∙ way.k.is)) (neg_val A.j_max hj.0).0
-    ] in
-    let side : ((val k ≡ val A.j_max) × (val A.v0 < val A.vf)) ⊎ ((val k ≡ neg (val A.j_max)) × (val A.vf ≤ val A.v0)) =
-      elim known.if-v0-vf-2.branch [
-        | inl way ↦ inl (ap val way.k-is, test-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-2.is)
-        | inr way ↦ inr (ap val (way.k-is ∙ way.k.is) ∙ (neg_val A.j_max hj.0).1,
-            test-not-lt A.v0 A.vf h0.0 hf.0 way.if-v0-vf-2.is)
-      ] in
-    let C = known.candidate-c.ensures.value in
-    let acc = (C.2 (positive-change A.v0 A.vf known.change-dv.result c ne)).0 in
-    (C.0.0, C.1.0, fk,
-      fast-guarantees A.v0 A.vf A.a_max A.j_max known.change-dv.result _ _ k h0 hf ha hj c acc side ne)
-
-pub motion-fastest-returns-clause-rest {𝓁} : motion-fastest-returns-clause-rest-goal {𝓁}
-motion-fastest-returns-clause-rest known same =
-    let A = known.args in
-    let hin = known.requires in
-    absurd (test-not-eq A.v0 A.vf (vel A.v0 hin.0).0 (vel A.vf hin.1).0 known.if-v0-vf.is same)
-
-pub motion-fastest-returns-then-v0-vf-clause-optimal {𝓁} : motion-fastest-returns-then-v0-vf-clause-optimal-goal {𝓁}
-motion-fastest-returns-then-v0-vf-clause-optimal known =
+pub motion-fastest-returns-clause-outcome {𝓁} : motion-fastest-returns-clause-outcome-goal {𝓁}
+motion-fastest-returns-clause-outcome known =
     let A = known.args in
     let h = known.requires in
     let ha = lim A.a_max h.2 in
     let hj = lim A.j_max h.3 in
-    let same = test-eq A.v0 A.vf (vel A.v0 h.0).0 (vel A.vf h.1).0 known.if-v0-vf.is in
-    let diff : val A.vf - val A.v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
-    let z : change A.v0 A.vf ≡ 𝟘 = ap abs diff ∙ (unfold computes in refl) in
-    let y = ratio A.a_max A.j_max ha hj in
-    optimal (change A.v0 A.vf) 𝟘 (val A.a_max) (val A.j_max) (val (of_bits binary64 0)) 𝟘
-      (lin ha.1 (reify atom) unfold follows in tt) y.1
-      (lin z (reify atom) unfold follows in tt, lin z (reify atom) unfold follows in tt,
-        lin z (reify atom) unfold follows in tt)
-      (inl (lin tt (reify atom) unfold follows in tt, lin zero-val (reify atom) unfold follows in tt,
-        lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
-        lin (ha.1 ✕ y.2 & ha.1 & y.2) (reify atom) unfold follows in tt))
-
-pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
-motion-fastest-returns-clause-optimal known =
-    let A = known.args in
-    let h = known.requires in
-    let h0 = vel A.v0 h.0 in
-    let hf = vel A.vf h.1 in
-    let dv = known.change-dv.result in
-    let C = known.candidate-c.result in
-    let c = rounded A.v0 A.vf dv h0 hf known.ranges.v0.0 known.ranges.vf.0 known.change-dv.ensures.value.1 in
-    let ne = test-not-eq A.v0 A.vf h0.0 hf.0 known.if-v0-vf.is in
-    let fast = known.candidate-c.ensures.value.2 (positive-change A.v0 A.vf dv c ne) in
-    optimal (change A.v0 A.vf) (val dv) (val A.a_max) (val A.j_max) (val C.0) (val C.1)
-      (lin (lim A.a_max h.2).1 (reify atom) unfold follows in tt)
-      (lin (lim A.j_max h.3).1 (reify atom) unfold follows in tt) c fast.1
+    let planned = known.plan-found.ensures.planned in
+    elim known.match-found.branch [
+      | inl way ↦
+        let p = subst (Planned A.v0 A.vf A.a_max A.j_max) way.in-Ok.is planned in
+        let t = way.in-Ok.field-0.0 in
+        let r = way.in-Ok.field-0.1 in
+        let k = way.if-v0-vf.k in
+        let facts = p.0 in
+        let kf : IsFinite k × (((val k ≡ 𝟘) × (val A.v0 ≡ val A.vf))
+            ⊎ ((¬ (val A.v0 ≡ val A.vf))
+               × (((val k ≡ val A.j_max) × (val A.v0 < val A.vf))
+                  ⊎ ((val k ≡ neg (val A.j_max)) × (val A.vf ≤ val A.v0))))) =
+          elim way.if-v0-vf.branch [
+            | inl same ↦
+              (subst IsFinite (sym same.k-is) tt,
+                inl (ap val same.k-is ∙ zero-val, test-eq A.v0 A.vf h.0.0 h.1.0 same.if-v0-vf.is))
+            | inr other ↦
+              let ne = test-not-eq A.v0 A.vf h.0.0 h.1.0 other.if-v0-vf.is in
+              elim other.if-v0-vf-else-v0-vf.branch [
+                | inl up ↦
+                  let is : k ≡ A.j_max = other.k-is ∙ up.k-is in
+                  (subst IsFinite (sym is) hj.0,
+                    inr (ne, inl (ap val is, test-lt A.v0 A.vf h.0.0 h.1.0 up.if-v0-vf-else-v0-vf.is)))
+                | inr down ↦
+                  let is : k ≡ down.k.result = other.k-is ∙ down.k-is in
+                  let n = neg_val A.j_max hj.0 in
+                  (subst IsFinite (sym (is ∙ down.k.is)) n.0,
+                    inr (ne, inr (ap val (is ∙ down.k.is) ∙ n.1,
+                      test-not-lt A.v0 A.vf h.0.0 h.1.0 down.if-v0-vf-else-v0-vf.is)))
+              ]
+          ] in
+        let a0 : 𝟘 ≤ val A.a_max = lin ha.1 (reify atom) unfold follows in tt in
+        let j0 : 𝟘 ≤ val A.j_max = lin hj.1 (reify atom) unfold follows in tt in
+        let jpos : 𝟘 < val A.j_max = lin hj.1 (reify atom) unfold follows in tt in
+        let shape : Guarantees (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) (val t) (val r) (val k) =
+          elim kf.1 [
+            | inl (kz, same) ↦
+              let z = facts.3 same in
+              let g = at-rest (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) 𝟘 same a0 j0
+                (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+              subst₃ (λ x y w. Guarantees (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) x y w)
+                (sym z.0) (sym z.1) (sym kz) g
+            | inr (ne, side) ↦
+              full (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) (val t) (val r) (val k) a0 jpos facts.2
+                ne (facts.4 ne) side
+          ] in
+        subst (Fastest A.v0 A.vf A.a_max A.j_max) (sym way.value-is)
+          (record { lower = ((facts.0, facts.1, kf.0, shape), λ same. (facts.3 same).0) })
+      | inr way ↦
+        subst (Fastest A.v0 A.vf A.a_max A.j_max) (sym way.value-is)
+          (subst (Planned A.v0 A.vf A.a_max A.j_max) way.in-Err.is planned)
+    ]

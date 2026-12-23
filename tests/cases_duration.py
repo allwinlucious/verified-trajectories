@@ -11,7 +11,49 @@ import argparse
 import math
 import random
 import sys
+from fractions import Fraction as Q
 from itertools import product
+
+
+def range_cases():
+    """The whole range of spec/jerk-velocity-1dof.md: its edges, its errors and its feasibility window."""
+    low, high = 1e-6, math.nextafter(1e9, 0)
+    top = sys.float_info.max
+    good = (0.0, 1.0, 1.0, 1.0, 3.0)
+    bad = {0: (math.inf, -math.inf, math.nan), 1: (math.inf, -math.inf, math.nan),
+           2: (math.nextafter(low, 0), 1e9, 0.0, -1.0, math.inf, math.nan),
+           3: (math.nextafter(low, 0), 1e9, 0.0, -1.0, math.inf, math.nan),
+           4: (math.nextafter(1e-9, 0), -1.0, math.inf, -math.inf, math.nan, math.nextafter(7e3, math.inf), top)}
+    for k, values in bad.items():
+        for x in values:
+            row = list(good)
+            row[k] = x
+            yield tuple(row)
+            if k < 4:
+                yield (*row[:4], 0.0)
+    for v0, vf in ((-top, top), (top, top), (-top, -top), (top, math.nextafter(top, 0)),
+                   (1e30, math.nextafter(1e30, math.inf)), (math.nextafter(1e30, math.inf),) * 2,
+                   (1e300, -1e300), (1e15, math.nextafter(1e15, math.inf)), (0.0, 7e12)):
+        for limit, slope, duration in product((low, high), (low, high), (0.0, 1e-9, 7e3)):
+            yield (v0, vf, limit, slope, duration)
+    rng = random.Random(7)
+
+    def limit():
+        return rng.choice([low, high, math.exp(rng.uniform(math.log(low), math.log(high)))])
+
+    for _ in range(3000):
+        a, j = limit(), limit()
+        t = rng.choice([1e-9, 7e3, math.exp(rng.uniform(math.log(1e-9), math.log(7e3))),
+                        min(max(2 * a / j, 1e-9), 7e3)])
+        ramp = min(Q(t) / 2, Q(a) / Q(j))
+        reach = float(Q(j) * ramp * (Q(t) - ramp))  # the largest change that fits in t
+        v0 = rng.choice([0.0, rng.uniform(-10, 10), rng.uniform(-1, 1) * reach])
+        change = reach * rng.choice([1.0, 1.0, 1 - 2**-40, 1 + 2**-40, rng.uniform(0, 1), rng.uniform(1, 2)])
+        vf = v0 + rng.choice([-1, 1]) * change
+        for _ in range(rng.randrange(4)):
+            vf = math.nextafter(vf, rng.choice([-math.inf, math.inf]))
+        yield (v0, vf, a, j, t)
+        yield (v0, vf, a, j, 0.0)
 
 
 def position_profile_cases():
@@ -63,8 +105,9 @@ def random_position_cases(rng, count):
 
 def jerk_profile_cases():
     """Extra cases for the verified scurve binary. Zero requested duration means fastest."""
-    low, high = 1e-6, 1e6
-    t_low, t_high = 1e-9, 1e13
+    low, high = 1e-6, math.nextafter(1e9, 0)
+    t_low, t_high = 1e-9, 7e3
+    yield from range_cases()
     tiny = math.ulp(0.0)
     states = list(product((-2000.0, 0.0, 2000.0), repeat=2))
     states += [(0.0, tiny), (tiny, 0.0), (-tiny, tiny), (2000.0, math.nextafter(2000.0, 0))]
@@ -74,8 +117,6 @@ def jerk_profile_cases():
     for limit, slope in ((low, high), (high, low), (1.0, 1.0), (1.0, 4.0)):
         boundary = limit**2/slope
         for amount in (math.nextafter(boundary, 0), boundary, math.nextafter(boundary, math.inf)):
-            if amount > 2000:
-                continue
             optimum = 2*math.sqrt(amount/slope) if amount <= boundary else amount/limit + limit/slope
             durations = (0.0, math.nextafter(optimum, 0), optimum, math.nextafter(optimum, math.inf))
             for duration in durations:

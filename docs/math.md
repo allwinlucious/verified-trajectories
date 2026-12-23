@@ -17,7 +17,7 @@ binaries, see the [README](../README.md); for the statements side by side, [From
 | Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync` | ⬜ |
 | Many axes, any states | the earliest common duration | 🟡 exists and is attained, if the axes share any duration (`SyncGeneral`) | ⬜ |
 | Blend, turning radius or turn rate | arc – straight – arc | ✅ `Blend` | ⬜ |
-| Blend zone, acceleration limit, θ ≤ 118.7° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |
+| Blend zone, acceleration limit, θ ≤ 120° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed, not proved | ⬜ |
 | Blend zone, tight | carry speed in, brake while turning | 🟡 bracket proved | ⬜ |
 | Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved, gap `≤ τ(1 − cos(θ/2))` | ⬜ |
@@ -115,10 +115,10 @@ motion. It needs no analysis beyond the fundamental theorem of calculus, and it 
 
 [`BlendZone.lean`](../lean/Trajectories/BlendZone.lean), with speed and acceleration limits:
 
-- **The turn fits** (`r ≥ (V²/A) tan(θ/2)`) **and `θ ≤ 118.7°`:** full-speed arc – straight – arc, starting where the
+- **The turn fits** (`r ≥ (V²/A) tan(θ/2)`) **and `θ ≤ 120°`:** full-speed arc – straight – arc, starting where the
   path enters the circle, is fastest (`zone_isLeast`):
   `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in *velocity space*,
-  `G(v) = q²(2 − q)² K̃(φ)`, which [`tools/blend_calib.py`](../tools/blend_calib.py) also checks numerically.
+  `G(v) = q²(2 − q)² K̃(φ) + q²(1 − q)² M̃(φ)`, which [`tools/blend_calib.py`](../tools/blend_calib.py) also checks numerically.
 - **Above 120° that blend is no longer fastest**, however large the zone (`BlendSharp.zone_not_optimal`: a slight
   inward slowdown is strictly faster). The threshold is exact: more than 60° from
   the bisector, slowing down a little changes the time by `δ(2 cos φ − 1) < 0`. The fastest blend brakes slightly on
