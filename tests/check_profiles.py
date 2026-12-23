@@ -30,6 +30,8 @@ ETA_STATE = Q(4, 2**1074)
 POSITION_L_HI, POSITION_T_HI = Q(1e9), Q(7000)
 POSITION_PEAK = 1 + 10*U
 POSITION_MARGIN = 1 + 8*U
+# The jerk-limited position spec has the same range (spec/position-jerk-1dof.md).
+PJERK_PEAK = 1 + 5*U
 INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
@@ -73,6 +75,12 @@ def read_cases(path, program):
                 require(j == 0, "expected zero position placeholder")
                 cases[case_id] = (d, v_max, a_max, requested)
                 continue
+            if program == "position_jerk":
+                # Any binary64 is a case: the program has to reject the bad ones.
+                d, v_max, a_max, j_max, last = map(float, tokens[1:])
+                require(last == 0, "expected zero placeholder")
+                cases[case_id] = (d, v_max, a_max, j_max, last)
+                continue
             values = tuple(map(Q, numbers(tokens[1:])))
             if program == "position_jerk_state":
                 d, v0, vf, v_max, a_max, j_max = values
@@ -97,14 +105,11 @@ def read_cases(path, program):
                 cases[case_id] = values
                 continue
             x, y, a, j, last = values
+            require(program == "brake", "unknown program")
             if program == "brake":
                 require(all(L_LO <= item <= L_HI for item in (a, j, last)), "input limit out of range")
                 require(abs(x) <= last and abs(y) <= a and y*y <= 2*j*(last-abs(x)),
                         "inadmissible braking state")
-            else:
-                require(0 <= x <= 2000, "distance out of range")
-                require(L_LO <= y <= L_HI and L_LO <= a <= L_HI, "input limit out of range")
-                require(L_LO <= j <= L_HI and last == 0, "incorrect jerk limit or placeholder")
             cases[case_id] = values
         except ValueError as error:
             raise ValueError(f"{path}:{lineno} ({case_id}): {error}") from error
@@ -252,18 +257,34 @@ def position_result(case, status, fields):
         check_optimal(t, lambda probe: compare_ramp_time(probe, d, v_max, a_max))
 
 
-def position_jerk_result(case, fields):
-    distance, v_max, a_max, j_max, _ = case
+def position_jerk_error(case):
+    """The error the jerk-limited position spec asks for, or None."""
+    d, v_max, a_max, j_max, _ = case
+    if not (math.isfinite(d) and d >= 0 and all(L_LO <= x < POSITION_L_HI for x in (v_max, a_max, j_max))):
+        return INVALID
+    # T* > 7000 s: the move is not complete at 7000 s.
+    if compare_position_jerk_time(POSITION_T_HI, Q(d), Q(v_max), Q(a_max), Q(j_max)) < 0:
+        return TOO_LONG
+    return None
+
+
+def position_jerk_result(case, status, fields):
+    error = position_jerk_error(case)
+    if error:
+        require(status == error and not any(fields), f"expected {error}")
+        return
+    require(status == "ok", "invalid result status")
+    distance, v_max, a_max, j_max = map(Q, case[:4])
     r, h, c, k, x_end, v_end, a_end = map(Q, fields)
     t = 4*r + 2*h + c
-    require(min(r, h, c) >= 0 and t <= T_HI, "invalid phase durations")
+    require(min(r, h, c) >= 0 and t <= POSITION_T_HI, "invalid phase durations")
     require(0 <= k <= j_max, "jerk over limit")
     peak_a = k*r
     peak_v = peak_a*(r+h)
-    require(peak_a <= (1 + LIMIT_TOL)*a_max, "peak acceleration over limit")
-    require(peak_v <= (1 + LIMIT_TOL)*v_max, "peak velocity over limit")
+    require(peak_a <= PJERK_PEAK*a_max, "peak acceleration over limit")
+    require(peak_v <= PJERK_PEAK*v_max, "peak velocity over limit")
     require(distance != 0 or (r == h == c == k == 0), "invalid stationary profile")
-    require(abs(peak_v*(2*r+h+c) - distance) < END_TOL, "profile misses its target")
+    require(abs(peak_v*(2*r+h+c) - distance) < max(END_TOL, 8*U*distance), "profile misses its target")
     fr, fh, fc, fk, *_ = fields
     require(x_end == ((fk*fr)*(fr+fh))*((2*fr+fh)+fc) and v_end == a_end == 0,
             "incorrect reported endpoint")
@@ -510,11 +531,11 @@ def check(program, cases_path, results_path):
                 scurve_result(cases[case_id], status, fields)
             elif program == "position":
                 position_result(cases[case_id], status, fields)
+            elif program == "position_jerk":
+                position_jerk_result(cases[case_id], status, fields)
             else:
                 require(status == "ok", "invalid result status")
-                if program == "position_jerk":
-                    position_jerk_result(cases[case_id], fields)
-                elif program == "position_jerk_state":
+                if program == "position_jerk_state":
                     position_jerk_state_result(cases[case_id], fields)
                 elif program == "velocity_state":
                     velocity_state_result(cases[case_id], fields)
