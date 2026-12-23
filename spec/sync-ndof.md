@@ -20,7 +20,7 @@ common duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 specs: fixed absolute decimals that binary64 cannot hold at `1e9` are replaced by bounds relative to
 the values and duration, as classified in `docs/wide-limit-bounds.md`. No program or binary
 constructs synchronized motions yet, so nothing accepts this range; the current one-axis binaries
-still have the old range and old bounds. The numerical reference and its generated cases still use
+apart from `velocity`, `position`, `scurve` and `position_jerk` still have the old range and old bounds. The numerical reference and its generated cases still use
 the old narrower scales (for example limits up to `1e6` from the one-axis general reference);
 extending them is part of the work in `docs/input-range-work.md`.
 

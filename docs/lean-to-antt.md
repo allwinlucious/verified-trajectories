@@ -247,9 +247,10 @@ It asks explicitly for uniform continuity of both functions. The jerk
 and acceleration bounds supply it. The error bound `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` applies
 to the seven phases together, with four ramps, two holds and one cruise.
 On the input side, Lean's `0 ≤ D`, `0 < vMax`, `0 < aMax` and `0 < jMax`
-become `specs.Inputs d v a j`, required by `fastest`: `d` lies between
-zero and an upper bound, and `v`, `a` and `j` lie between a positive
-lower bound and an upper bound.
+become `specs.Inputs d v a j`, required by `fastest`: `d` is finite and
+at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
+`specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
+least duration is over `7000 s`.
 
 [lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
 
@@ -280,7 +281,9 @@ IsLeast D vMax aMax jMax best =
     × ((T : ℝ) (a : ℝ → ℝ) → Moves D vMax aMax jMax T a → best ≤ T)
 ```
 
-[rattle/position_jerk/specs/Lib.antt:111-120](../rattle/position_jerk/specs/Lib.antt#L111-L120)
+`Least` is `Motion.IsLeast` over the inputs read as reals, and `horizon` is `7000`.
+
+[rattle/position_jerk/specs/Lib.antt:148-156](../rattle/position_jerk/specs/Lib.antt#L148-L156)
 
 ```antt
 abbrev pub Accurate : ℝ → (Float × Float × Float × Float) → Type 0
@@ -288,17 +291,16 @@ Accurate best p =
     let t = rat (nat 4 * val p.0 + nat 2 * val p.1 + val p.2) in
     R.◌≤◌ (R.abs (R.◌-◌ t best)) (R.◌+◌ (R.◌*◌ (rat (8 // (2 ^ 52))) best) (rat (1 // (2 ^ 1074))))
 
+-- The least duration exists, it is at most 7000 s, and the returned duration is close to it.
 abbrev pub Optimal : Float → Float → Float → Float → (Float × Float × Float × Float) → Type 1
 Optimal d v a j p =
-    (best : ℝ)
-    × Motion.IsLeast (real d) (real v) (real a) (real j) best
-    × Accurate best p
+    (best : ℝ) × Least d v a j best × R.◌≤◌ best (rat horizon) × Accurate best p
 ```
 
-[rattle/position_jerk/src/motion.rt:28-28](../rattle/position_jerk/src/motion.rt#L28-L28)
+[rattle/position_jerk/src/motion.rt:37-37](../rattle/position_jerk/src/motion.rt#L37-L37)
 
 ```rt
-    ensures optimal { specs.Optimal d v a j result }
+    ensures outcome { specs.Fastest d v a j result }
 ```
 
 ## brake

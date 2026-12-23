@@ -1,0 +1,793 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Trim ⦃this_target : ThisTarget⦄ where
+
+-- The cut of the times back to 7000 s, src/trim.rt: two error-free sums give the room left over
+-- exactly, and the margin keeps the rounded result under it.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, fits, of_bits
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, add_good, big, mul_good, scale_near, sub_good, two_sum_exact
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, Multiple-neg, fl-val, fl_error_units, fl_scaled, val_units
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Rounding use fl_mono, fl_nonneg
+from RattleFloats.Support.Numbers use pow-add, pow_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from native.Rat use <_irrefl
+use reals.Solver.Order as Ord
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Rattle.position_jerk.specs use Phases3, Rest, Room, Sized, Trimmed, Under, horizon, slack, unit
+from Rattle.position_jerk.crate.proofs.Validation use finite_no_nan, q_le_or_pos, two_lit, within
+from Rattle.position_jerk.crate.needs use
+    trim-rest-not_nan_sub-s_b-goal, trim-rest-not_nan_sub-e1-goal, trim-rest-not_nan_sub-e1-2-goal,
+    trim-rest-not_nan_sub-e1-3-goal, trim-rest-not_nan_add-e1-goal, trim-rest-not_nan_add-t-goal,
+    trim-rest-not_nan_sub-t_b-goal, trim-rest-not_nan_sub-e2-goal,
+    trim-rest-not_nan_sub-e2-2-goal, trim-rest-not_nan_sub-e2-3-goal,
+    trim-rest-not_nan_add-e2-goal, trim-rest-not_nan_add-margin-goal,
+    trim-rest-not_nan_add-w-goal, trim-rest-not_nan_sub-w-goal, trim-rest-not_nan_add-w-2-goal,
+    trim-rest-returns-goal, trim-trim-rest-hold-requires-goal,
+    trim-trim-rest-cruise-requires-goal, trim-trim-returns-goal
+
+-- ---- Comparisons
+
+pub lt_yes : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
+lt_yes x y fx fy h = (lt_iff x y fx fy).0 (T_of_true _ h)
+
+pub lt_no : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+lt_no x y fx fy h =
+    elim (q_le_or_pos (val y - val x)) [
+      | inl le ↦ lin le (reify atom) unfold follows in tt
+      | inr more ↦
+          let less : val x < val y = lin more (reify atom) unfold follows in tt in
+          absurd (false≢true (sym h ∙ true_of_T _ ((lt_iff x y fx fy).1 less)))
+    ]
+
+le_wide : nat 100000 ≤ nat (2 ^ 1020)
+le_wide = lin tt (reify atom) unfold follows in tt
+
+le_big_7001 : nat 7001 ≤ big
+le_big_7001 = lin tt (reify atom) unfold follows in tt
+
+le_big_wide : nat 100000 ≤ big
+le_big_wide = lin tt (reify atom) unfold follows in tt
+
+-- ---- One rounding of a sum of floats
+
+near : (q m : ℚ) → Multiple binary64 0 q → abs q ≤ m
+    → (fl binary64 q ≤ q + unit * m) × (q ≤ fl binary64 q + unit * m)
+near q m whole size =
+    let w = fl_error_units binary64 q whole in
+    (lin (w.0 & size) (reify atom) unfold follows in tt,
+     lin (w.1 & size) (reify atom) unfold follows in tt)
+
+units : (x : Float) → Good x → Multiple binary64 0 (val x)
+units x X = val_units binary64 x X.1 X.0
+
+abbrev Rounded : Float → ℚ → ℚ → Type 0
+Rounded r q m =
+    Good r × (val r ≡ fl binary64 q) × (val r ≤ q + unit * m) × (q ≤ val r + unit * m)
+
+rounded : (r : Float) (q m : ℚ) → Good r → val r ≡ fl binary64 q → Multiple binary64 0 q
+    → abs q ≤ m → Rounded r q m
+rounded r q m R v whole size =
+    let n = near q m whole size in
+    (R, v,
+     subst (λ z. z ≤ q + unit * m) (sym v) n.0,
+     subst (λ z. q ≤ z + unit * m) (sym v) n.1)
+
+huge : (q m : ℚ) → abs q ≤ m → m ≤ nat 100000 → abs q ≤ nat (2 ^ 1020)
+huge q m size small =
+    lin (size & small & le_wide)
+      (reify atom) unfold follows in tt
+
+plus : (x y : Float) → Good x → Good y → (m : ℚ) → abs (val x + val y) ≤ m → m ≤ nat 100000
+    → Rounded (F.add binary64 x y) (val x + val y) m
+plus x y X Y m size small =
+    let (R, v) = add_good x y X Y (huge _ _ size small) in
+    rounded _ _ _ R v (Multiple-add binary64 0 _ _ (units x X) (units y Y)) size
+
+minus : (x y : Float) → Good x → Good y → (m : ℚ) → abs (val x - val y) ≤ m → m ≤ nat 100000
+    → Rounded (F.sub binary64 x y) (val x - val y) m
+minus x y X Y m size small =
+    let (R, v) = sub_good x y X Y (huge _ _ size small) in
+    rounded _ _ _ R v (Multiple-add binary64 0 _ _ (units x X)
+        (Multiple-neg binary64 0 _ (units y Y))) size
+
+-- ---- Literal constants
+
+zero_lit : Good (of_bits binary64 0) × (val (of_bits binary64 0) ≡ 𝟘)
+zero_lit = ((tt, of_bits-fits binary64 0), val-zero false (pos 0))
+
+four_lit : Good (of_bits binary64 4616189618054758400)
+    × (val (of_bits binary64 4616189618054758400) ≡ nat 4)
+four_lit =
+    let (g, v) = of_bits_power 1025 omega omega in
+    (g, v ∙ //_same (2 ^ 1025) (2 ^ 1023) 4 1 (pow_pos 1023) omega (omega only (pow-add 2 1023)))
+
+step_lit : Good (of_bits binary64 4372995238176751616)
+    × (val (of_bits binary64 4372995238176751616) ≡ 1 // (2 ^ 52))
+step_lit =
+    let (g, v) = of_bits_power 971 omega omega in
+    (g, v ∙ //_same (2 ^ 971) (2 ^ 1023) 1 (2 ^ 52) (pow_pos 1023) (pow_pos 52)
+        (omega only (pow-add 52 971)))
+
+floor_lit : Good (of_bits binary64 4246894448610377728)
+    × (val (of_bits binary64 4246894448610377728) ≡ 1 // (2 ^ 80))
+floor_lit =
+    let (g, v) = of_bits_power 943 omega omega in
+    (g, v ∙ //_same (2 ^ 943) (2 ^ 1023) 1 (2 ^ 80) (pow_pos 1023) (pow_pos 80)
+        (omega only (pow-add 80 943)))
+
+pub most_r_lit : Good (of_bits binary64 4655411396840783872)
+    × (val (of_bits binary64 4655411396840783872) ≡ nat 1750)
+unfolding val
+most_r_lit = ((tt, of_bits-fits binary64 4655411396840783872), unfold computes in refl)
+
+pub half_lit : Good (of_bits binary64 4659914996468154368)
+    × (val (of_bits binary64 4659914996468154368) ≡ nat 3500)
+unfolding val
+half_lit = ((tt, of_bits-fits binary64 4659914996468154368), unfold computes in refl)
+
+pub whole_lit : Good (of_bits binary64 4664418596095524864)
+    × (val (of_bits binary64 4664418596095524864) ≡ horizon)
+unfolding val
+whole_lit = ((tt, of_bits-fits binary64 4664418596095524864), unfold computes in refl)
+
+-- ---- The room left over
+
+abbrev Left : ℚ → Float → Type 0
+Left e w =
+    Good w × (val w ≤ e)
+    × (((𝟙 - nat 3 * unit) * e - slack ≤ val w)
+      ⊎ ((val w ≤ 𝟘) × ((𝟙 - nat 3 * unit) * e - slack ≤ 𝟘)))
+
+
+-- ---- The floats of `rest`, as src/trim.rt computes them
+
+sum_of : (x y : Float) → Good x → Good y → (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n
+    → m + n ≤ nat 50000
+    → Good (F.add binary64 x y) × (abs (val (F.add binary64 x y)) ≤ m + n + 𝟙)
+sum_of x y X Y m n p q small =
+    let size : abs (val x + val y) ≤ m + n =
+      lin (Ord.abs-add ℚ_algebra (val x) (val y) & p & q) (reify atom) unfold follows in tt in
+    let wide : m + n ≤ nat 100000 = lin small (reify atom) unfold follows in tt in
+    let r = plus x y X Y (m + n) size wide in
+    (r.0, within _ _
+      (lin (r.2 & size & small & Ord.≤-abs ℚ_algebra (val x + val y)) (reify atom)
+        unfold follows in tt)
+      (lin (r.3 & size & small & Ord.neg-≤-abs ℚ_algebra (val x + val y)) (reify atom)
+        unfold follows in tt))
+
+diff_of : (x y : Float) → Good x → Good y → (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n
+    → m + n ≤ nat 50000
+    → Good (F.sub binary64 x y) × (abs (val (F.sub binary64 x y)) ≤ m + n + 𝟙)
+diff_of x y X Y m n p q small =
+    let size : abs (val x - val y) ≤ m + n =
+      lin (Ord.abs-add ℚ_algebra (val x) (neg (val y)) & Ord.abs-neg ℚ_algebra (val y) & p & q)
+        (reify atom) unfold follows in tt in
+    let wide : m + n ≤ nat 100000 = lin small (reify atom) unfold follows in tt in
+    let r = minus x y X Y (m + n) size wide in
+    (r.0, within _ _
+      (lin (r.2 & size & small & Ord.≤-abs ℚ_algebra (val x - val y)) (reify atom)
+        unfold follows in tt)
+      (lin (r.3 & size & small & Ord.neg-≤-abs ℚ_algebra (val x - val y)) (reify atom)
+        unfold follows in tt))
+
+abbrev pub mx : Float → Float
+mx x = F.neg x
+
+abbrev pub s_of : Float → Float → Float
+s_of total x = F.add binary64 total (mx x)
+
+abbrev pub s_b : Float → Float → Float
+s_b total x = F.sub binary64 (s_of total x) total
+
+abbrev pub e1a : Float → Float → Float
+e1a total x = F.sub binary64 (s_of total x) (s_b total x)
+
+abbrev pub e1b : Float → Float → Float
+e1b total x = F.sub binary64 total (e1a total x)
+
+abbrev pub e1c : Float → Float → Float
+e1c total x = F.sub binary64 (mx x) (s_b total x)
+
+abbrev pub e1 : Float → Float → Float
+e1 total x = F.add binary64 (e1b total x) (e1c total x)
+
+abbrev pub t_of : Float → Float → Float → Float
+t_of total x y = F.add binary64 (s_of total x) (F.neg y)
+
+abbrev pub t_b : Float → Float → Float → Float
+t_b total x y = F.sub binary64 (t_of total x y) (s_of total x)
+
+abbrev pub e2a : Float → Float → Float → Float
+e2a total x y = F.sub binary64 (t_of total x y) (t_b total x y)
+
+abbrev pub e2b : Float → Float → Float → Float
+e2b total x y = F.sub binary64 (s_of total x) (e2a total x y)
+
+abbrev pub e2c : Float → Float → Float → Float
+e2c total x y = F.sub binary64 (F.neg y) (t_b total x y)
+
+abbrev pub e2 : Float → Float → Float → Float
+e2 total x y = F.add binary64 (e2b total x y) (e2c total x y)
+
+abbrev pub margin : Float → Float → Float → Float
+margin total x y =
+    F.add binary64
+      (F.mul binary64 (t_of total x y) (of_bits binary64 4372995238176751616))
+      (of_bits binary64 4246894448610377728)
+
+abbrev pub e12 : Float → Float → Float → Float
+e12 total x y = F.add binary64 (e1 total x) (e2 total x y)
+
+abbrev pub d_of : Float → Float → Float → Float
+d_of total x y = F.sub binary64 (e12 total x y) (margin total x y)
+
+abbrev pub w_of : Float → Float → Float → Float
+w_of total x y = F.add binary64 (t_of total x y) (d_of total x y)
+
+abbrev pub Facts : Float → Float → Float → Type 0
+Facts total x y =
+    Good (s_b total x) × Good (e1a total x) × Good (e1b total x) × Good (e1c total x)
+    × Good (e1 total x) × Good (t_of total x y) × Good (t_b total x y) × Good (e2a total x y)
+    × Good (e2b total x y) × Good (e2c total x y) × Good (e2 total x y)
+    × Good (margin total x y) × Good (e12 total x y) × Good (d_of total x y)
+    × Left (val total - val x - val y) (w_of total x y)
+
+pub facts : (total x y : Float) → Room total x y → Facts total x y
+facts total x y room =
+    let T₀ = room.0.0 in
+    let X = room.0.1 in
+    let Y = room.0.2 in
+    let x0 = room.1 in
+    let y0 = room.2 in
+    let xy = room.3 in
+    let top = room.4 in
+    let tv = val total in
+    let xv = val x in
+    let yv = val y in
+    let E = tv - xv - yv in
+    let big_t : abs tv ≤ nat 7000 =
+      within _ _ top (lin (x0 & y0 & xy) (reify atom) unfold follows in tt) in
+    let big_x : abs xv ≤ nat 7000 =
+      within _ _ (lin (y0 & xy & top) (reify atom) unfold follows in tt)
+        (lin x0 (reify atom) unfold follows in tt) in
+    let big_y : abs yv ≤ nat 7000 =
+      within _ _ (lin (x0 & xy & top) (reify atom) unfold follows in tt)
+        (lin y0 (reify atom) unfold follows in tt) in
+    let (Mx, mxv) = Good-neg x X in
+    let (My, myv) = Good-neg y Y in
+    let big_mx : abs (val (mx x)) ≤ nat 7000 =
+      within _ _ (lin (mxv & x0) (reify atom) unfold follows in tt)
+        (lin (mxv & y0 & xy & top) (reify atom) unfold follows in tt) in
+    let big_my : abs (val (F.neg y)) ≤ nat 7000 =
+      within _ _ (lin (myv & y0) (reify atom) unfold follows in tt)
+        (lin (myv & x0 & xy & top) (reify atom) unfold follows in tt) in
+    -- the first sum
+    let size_s : abs (tv + val (mx x)) ≤ nat 7000 =
+      within _ _ (lin (mxv & x0 & top) (reify atom) unfold follows in tt)
+        (lin (mxv & xy & y0) (reify atom) unfold follows in tt) in
+    let s = plus total (mx x) T₀ Mx (nat 7000) size_s
+          (lin tt (reify atom) unfold follows in tt) in
+    let S = s.0 in
+    let sv = val (s_of total x) in
+    let q_s : 𝟘 ≤ tv + val (mx x) = lin (mxv & xy & y0) (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ sv = subst (λ z. 𝟘 ≤ z) (sym s.1) (fl_nonneg binary64 _ q_s) in
+    let y_under : yv ≤ tv + val (mx x) = lin (mxv & xy) (reify atom) unfold follows in tt in
+    let ys : yv ≤ sv =
+      subst₂ ◌≤◌ (fl-val binary64 y Y.1 Y.0) (sym s.1) (fl_mono binary64 _ _ y_under) in
+    let s_hi : sv ≤ nat 7001 =
+      lin (s.2 & mxv & x0 & top) (reify atom) unfold follows in tt in
+    let big_s : abs sv ≤ nat 7001 =
+      within _ _ s_hi (lin s0 (reify atom) unfold follows in tt) in
+    let room_ : (m n : ℚ) → m + n ≤ nat 50000 → m + n ≤ nat 50000 = λ m n h. h in
+    let sb = diff_of (s_of total x) total S T₀ (nat 7001) (nat 7000) big_s big_t
+          (lin tt (reify atom) unfold follows in tt) in
+    let a1 = diff_of (s_of total x) (s_b total x) S sb.0 (nat 7001) (nat 7001 + nat 7000 + 𝟙)
+          big_s sb.1 (lin tt (reify atom) unfold follows in tt) in
+    let b1 = diff_of total (e1a total x) T₀ a1.0 (nat 7000)
+          (nat 7001 + (nat 7001 + nat 7000 + 𝟙) + 𝟙) big_t a1.1
+          (lin tt (reify atom) unfold follows in tt) in
+    let c1 = diff_of (mx x) (s_b total x) Mx sb.0 (nat 7000) (nat 7001 + nat 7000 + 𝟙)
+          big_mx sb.1 (lin tt (reify atom) unfold follows in tt) in
+    let sum1 = sum_of (e1b total x) (e1c total x) b1.0 c1.0
+          (nat 7000 + (nat 7001 + (nat 7001 + nat 7000 + 𝟙) + 𝟙) + 𝟙)
+          (nat 7000 + (nat 7001 + nat 7000 + 𝟙) + 𝟙) b1.1 c1.1
+          (lin tt (reify atom) unfold follows in tt) in
+    let big1 : (z : ℚ) → abs z ≤ nat 7001 → abs z ≤ big =
+      λ z h. lin (h & le_big_7001)
+        (reify atom) unfold follows in tt in
+    let ex1 = two_sum_exact total (mx x) T₀ Mx
+          (big1 _ (lin big_t (reify atom) unfold follows in tt))
+          (big1 _ (lin big_mx (reify atom) unfold follows in tt)) in
+    let E1 = ex1.0 in
+    let e1v : val (e1 total x) ≡ tv + val (mx x) + neg sv = ex1.1 in
+    -- the second sum
+    let size_t : abs (sv + val (F.neg y)) ≤ nat 7001 =
+      within _ _ (lin (myv & y0 & s_hi) (reify atom) unfold follows in tt)
+        (lin (myv & ys) (reify atom) unfold follows in tt) in
+    let t = plus (s_of total x) (F.neg y) S My (nat 7001) size_t
+          (lin tt (reify atom) unfold follows in tt) in
+    let T₁ = t.0 in
+    let tt_ = val (t_of total x y) in
+    let q_t : 𝟘 ≤ sv + val (F.neg y) = lin (myv & ys) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ tt_ = subst (λ z. 𝟘 ≤ z) (sym t.1) (fl_nonneg binary64 _ q_t) in
+    let t_hi : tt_ ≤ nat 7002 =
+      lin (t.2 & myv & y0 & s_hi) (reify atom) unfold follows in tt in
+    let big_t2 : abs tt_ ≤ nat 7002 =
+      within _ _ t_hi (lin t0 (reify atom) unfold follows in tt) in
+    let tb = diff_of (t_of total x y) (s_of total x) T₁ S (nat 7002) (nat 7001) big_t2 big_s
+          (lin tt (reify atom) unfold follows in tt) in
+    let a2 = diff_of (t_of total x y) (t_b total x y) T₁ tb.0 (nat 7002)
+          (nat 7002 + nat 7001 + 𝟙) big_t2 tb.1 (lin tt (reify atom) unfold follows in tt) in
+    let b2 = diff_of (s_of total x) (e2a total x y) S a2.0 (nat 7001)
+          (nat 7002 + (nat 7002 + nat 7001 + 𝟙) + 𝟙) big_s a2.1
+          (lin tt (reify atom) unfold follows in tt) in
+    let c2 = diff_of (F.neg y) (t_b total x y) My tb.0 (nat 7000) (nat 7002 + nat 7001 + 𝟙)
+          big_my tb.1 (lin tt (reify atom) unfold follows in tt) in
+    let sum2 = sum_of (e2b total x y) (e2c total x y) b2.0 c2.0
+          (nat 7001 + (nat 7002 + (nat 7002 + nat 7001 + 𝟙) + 𝟙) + 𝟙)
+          (nat 7000 + (nat 7002 + nat 7001 + 𝟙) + 𝟙) b2.1 c2.1
+          (lin tt (reify atom) unfold follows in tt) in
+    let ex2 = two_sum_exact (s_of total x) (F.neg y) S My
+          (big1 _ big_s) (big1 _ (lin big_my (reify atom) unfold follows in tt)) in
+    let E2 = ex2.0 in
+    let e2v : val (e2 total x y) ≡ sv + val (F.neg y) + neg tt_ = ex2.1 in
+    let split : E ≡ tt_ + val (e1 total x) + val (e2 total x y) =
+      lin (e1v & e2v & mxv & myv) (reify atom) unfold follows in tt in
+    let r1_lo : neg (unit * nat 7000) ≤ val (e1 total x) =
+      lin (e1v & s.2) (reify atom) unfold follows in tt in
+    let r1_hi : val (e1 total x) ≤ unit * nat 7000 =
+      lin (e1v & s.3) (reify atom) unfold follows in tt in
+    let r2_lo : neg (unit * nat 7001) ≤ val (e2 total x y) =
+      lin (e2v & t.2) (reify atom) unfold follows in tt in
+    let r2_hi : val (e2 total x y) ≤ unit * nat 7001 =
+      lin (e2v & t.3) (reify atom) unfold follows in tt in
+    -- the margin
+    let K = step_lit in
+    let k = of_bits binary64 4372995238176751616 in
+    let product : val (t_of total x y) * val k ≡ tt_ * (1 // (2 ^ 52)) = ap (λ z. tt_ * z) K.1 in
+    let p0 : 𝟘 ≤ val (t_of total x y) * val k =
+      lin (product & t0) (reify atom) unfold follows in tt in
+    let p_size : abs (val (t_of total x y) * val k) ≤ nat 100000 =
+      within _ _ (lin (product & t_hi) (reify atom) unfold follows in tt)
+        (lin p0 (reify atom) unfold follows in tt) in
+    let scaled = scale_near (t_of total x y) k 52 T₁ K.0 (inr K.1)
+          (lin (p_size & le_big_wide)
+            (reify atom) unfold follows in tt) in
+    let M1 = scaled.0 in
+    let m1 = F.mul binary64 (t_of total x y) k in
+    let m1v : val m1 ≡ fl binary64 (val (t_of total x y) * val k) =
+      (mul_good _ _ T₁ K.0 (huge _ _ p_size (lin tt (reify atom) unfold follows in tt))).1 in
+    let m10 : 𝟘 ≤ val m1 = subst (λ z. 𝟘 ≤ z) (sym m1v) (fl_nonneg binary64 _ p0) in
+    let m1_hi : val m1 ≤ tt_ * (1 // (2 ^ 52)) + 1 // (2 ^ 1075) =
+      lin (scaled.1 & product & Ord.≤-abs ℚ_algebra (val m1 - val (t_of total x y) * val k))
+        (reify atom) unfold follows in tt in
+    let m1_lo : tt_ * (1 // (2 ^ 52)) ≤ val m1 + 1 // (2 ^ 1075) =
+      lin (scaled.1 & product & Ord.neg-≤-abs ℚ_algebra (val m1 - val (t_of total x y) * val k))
+        (reify atom) unfold follows in tt in
+    let F₀ = floor_lit in
+    let f = of_bits binary64 4246894448610377728 in
+    let mq = val m1 + val f in
+    let mq0 : 𝟘 ≤ mq = lin (m10 & F₀.1) (reify atom) unfold follows in tt in
+    let mq_hi : mq ≤ 1 // (2 ^ 30) = lin (m1_hi & F₀.1 & t_hi) (reify atom) unfold follows in tt in
+    let mg = plus m1 f M1 F₀.0 mq
+          (within _ _ (lin tt (reify atom) unfold follows in tt)
+            (lin mq0 (reify atom) unfold follows in tt))
+          (lin mq_hi (reify atom) unfold follows in tt) in
+    let G = mg.0 in
+    let gv = val (margin total x y) in
+    let g0 : 𝟘 ≤ gv = subst (λ z. 𝟘 ≤ z) (sym mg.1) (fl_nonneg binary64 _ mq0) in
+    let g_hi : gv ≤ 1 // (2 ^ 29) = lin (mg.2 & mq_hi) (reify atom) unfold follows in tt in
+    -- the two errors less the margin
+    let size_12 : abs (val (e1 total x) + val (e2 total x y)) ≤ 1 // (2 ^ 39) =
+      within _ _ (lin (r1_hi & r2_hi) (reify atom) unfold follows in tt)
+        (lin (r1_lo & r2_lo) (reify atom) unfold follows in tt) in
+    let s12 = plus (e1 total x) (e2 total x y) E1 E2 (1 // (2 ^ 39)) size_12
+          (lin tt (reify atom) unfold follows in tt) in
+    let v12 = val (e12 total x y) in
+    let big_12 : abs v12 ≤ 1 // (2 ^ 38) =
+      within _ _ (lin (s12.2 & r1_hi & r2_hi) (reify atom) unfold follows in tt)
+        (lin (s12.3 & r1_lo & r2_lo) (reify atom) unfold follows in tt) in
+    let B = 1 // (2 ^ 38) + gv in
+    let size_d : abs (v12 - gv) ≤ B =
+      within _ _
+        (lin (big_12 & Ord.≤-abs ℚ_algebra v12 & g0) (reify atom) unfold follows in tt)
+        (lin (big_12 & Ord.neg-≤-abs ℚ_algebra v12) (reify atom) unfold follows in tt) in
+    let d = minus (e12 total x y) (margin total x y) s12.0 G B size_d
+          (lin g_hi (reify atom) unfold follows in tt) in
+    let D = d.0 in
+    let dv = val (d_of total x y) in
+    let q = tt_ + dv in
+    let big_d : (dv ≤ 𝟙) × (neg 𝟙 ≤ dv) =
+      (lin (d.2 & big_12 & Ord.≤-abs ℚ_algebra v12 & g0 & g_hi) (reify atom)
+         unfold follows in tt,
+       lin (d.3 & big_12 & Ord.neg-≤-abs ℚ_algebra v12 & g0 & g_hi) (reify atom)
+         unfold follows in tt) in
+    let q_size : abs q ≤ nat 100000 =
+      within _ _ (lin (big_d.0 & t_hi) (reify atom) unfold follows in tt)
+        (lin (big_d.1 & t0) (reify atom) unfold follows in tt) in
+    let w = plus (t_of total x y) (d_of total x y) T₁ D (abs q)
+          (lin tt (reify atom) unfold follows in tt) q_size in
+    let wv = val (w_of total x y) in
+    let E0 : 𝟘 ≤ E = lin xy (reify atom) unfold follows in tt in
+    let E_hi : E ≤ nat 7000 = lin (top & x0 & y0) (reify atom) unfold follows in tt in
+    let left : Left E (w_of total x y) =
+      elim (q_le_or_pos q) [
+        | inl neg_q ↦
+            let zero_is : fl binary64 𝟘 ≡ 𝟘 =
+              subst (λ z. fl binary64 z ≡ z) zero_lit.1
+                (fl-val binary64 _ zero_lit.0.1 zero_lit.0.0) in
+            let w0 : wv ≤ 𝟘 =
+              subst₂ ◌≤◌ (sym w.1) zero_is (fl_mono binary64 _ _ neg_q) in
+            (w.0, lin (w0 & E0) (reify atom) unfold follows in tt,
+             inr (w0,
+               lin (neg_q & split & d.3 & s12.3 & mg.2 & m1_hi & r1_lo & r1_hi & r2_lo
+                     & r2_hi & t0 & E0 & E_hi & F₀.1)
+                 (reify atom) unfold follows in tt))
+        | inr pos_q ↦
+            let size : abs q ≡ q =
+              Ord.abs_of_nonneg ℚ_algebra q (lin pos_q (reify atom) unfold follows in tt) in
+            let w_hi : wv ≤ q + unit * q = subst (λ z. wv ≤ q + unit * z) size w.2 in
+            let w_lo : q ≤ wv + unit * q = subst (λ z. q ≤ wv + unit * z) size w.3 in
+            (w.0,
+             lin (w_hi & split & d.2 & s12.2 & mg.3 & m1_lo & r1_lo & r1_hi & r2_lo
+                   & r2_hi & t0 & F₀.1 & g0 & mg.2)
+               (reify atom) unfold follows in tt,
+             inl (lin (w_lo & split & d.3 & s12.3 & mg.2 & m1_hi & r1_lo & r1_hi & r2_lo
+                        & r2_hi & t0 & E0 & E_hi & F₀.1 & g0 & mg.3)
+               (reify atom) unfold follows in tt))
+      ] in
+    (sb.0, a1.0, b1.0, c1.0, E1, T₁, tb.0, a2.0, b2.0, c2.0, E2, G, s12.0, D, left)
+
+pub trim-rest-not_nan_sub-s_b {𝓁} : trim-rest-not_nan_sub-s_b-goal {𝓁}
+trim-rest-not_nan_sub-s_b known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.s.is, known.minus_x.is) (finite_no_nan _ f.0.0)
+
+pub trim-rest-not_nan_sub-e1 {𝓁} : trim-rest-not_nan_sub-e1-goal {𝓁}
+trim-rest-not_nan_sub-e1 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.s_b.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.1.0)
+
+pub trim-rest-not_nan_sub-e1-2 {𝓁} : trim-rest-not_nan_sub-e1-2-goal {𝓁}
+trim-rest-not_nan_sub-e1-2 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.s_b.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.2.0)
+
+pub trim-rest-not_nan_sub-e1-3 {𝓁} : trim-rest-not_nan_sub-e1-3-goal {𝓁}
+trim-rest-not_nan_sub-e1-3 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.minus_x.is, known.s_b.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.3.0)
+
+pub trim-rest-not_nan_add-e1 {𝓁} : trim-rest-not_nan_add-e1-goal {𝓁}
+trim-rest-not_nan_add-e1 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.s_b.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.4.0)
+
+pub trim-rest-not_nan_add-t {𝓁} : trim-rest-not_nan_add-t-goal {𝓁}
+trim-rest-not_nan_add-t known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.5.0)
+
+pub trim-rest-not_nan_sub-t_b {𝓁} : trim-rest-not_nan_sub-t_b-goal {𝓁}
+trim-rest-not_nan_sub-t_b known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.6.0)
+
+pub trim-rest-not_nan_sub-e2 {𝓁} : trim-rest-not_nan_sub-e2-goal {𝓁}
+trim-rest-not_nan_sub-e2 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.t_b.is, known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.7.0)
+
+pub trim-rest-not_nan_sub-e2-2 {𝓁} : trim-rest-not_nan_sub-e2-2-goal {𝓁}
+trim-rest-not_nan_sub-e2-2 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.t_b.is, known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.8.0)
+
+pub trim-rest-not_nan_sub-e2-3 {𝓁} : trim-rest-not_nan_sub-e2-3-goal {𝓁}
+trim-rest-not_nan_sub-e2-3 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.minus_y.is, known.t_b.is, known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.9.0)
+
+pub trim-rest-not_nan_add-e2 {𝓁} : trim-rest-not_nan_add-e2-goal {𝓁}
+trim-rest-not_nan_add-e2 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.t_b.is, known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.10.0)
+
+pub trim-rest-not_nan_add-margin {𝓁} : trim-rest-not_nan_add-margin-goal {𝓁}
+trim-rest-not_nan_add-margin known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.t.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.11.0)
+
+pub trim-rest-not_nan_add-w {𝓁} : trim-rest-not_nan_add-w-goal {𝓁}
+trim-rest-not_nan_add-w known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.e2.is, known.e1.is, known.t_b.is, known.t.is, known.s_b.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.12.0)
+
+pub trim-rest-not_nan_sub-w {𝓁} : trim-rest-not_nan_sub-w-goal {𝓁}
+trim-rest-not_nan_sub-w known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.margin.is, known.e2.is, known.e1.is, known.t_b.is, known.t.is, known.s_b.is, known.minus_y.is, known.s.is, known.minus_x.is) (finite_no_nan _ f.13.0)
+
+pub trim-rest-not_nan_add-w-2 {𝓁} : trim-rest-not_nan_add-w-2-goal {𝓁}
+trim-rest-not_nan_add-w-2 known =
+    let a = known.args in
+    let f = facts a.total a.x a.y known.requires in
+    rw (known.margin.is, known.e2.is, known.e1.is, known.t_b.is, known.t.is, known.s_b.is, known.minus_y.is, known.s.is, known.minus_x.is)
+        (finite_no_nan _ f.14.0.0)
+
+not_both : (q : ℚ) → 𝟘 < q → q ≤ 𝟘 → ¬ (𝟘 ≡ 𝟘)
+not_both q p n =
+    let no : 𝟘 < 𝟘 = lin (p & n) (reify atom) unfold follows in tt in
+    absurd (<_irrefl 𝟘 no)
+
+pub trim-rest-returns {𝓁} : trim-rest-returns-goal {𝓁}
+trim-rest-returns known =
+    let a = known.args in
+    let E = val a.total - val a.x - val a.y in
+    let f = facts a.total a.x a.y known.requires in
+    let w_is : known.w.result ≡ w_of a.total a.x a.y =
+      rw (known.w.is, known.margin.is, known.e2.is, known.e1.is, known.t_b.is, known.t.is,
+          known.s_b.is, known.minus_y.is, known.s.is, known.minus_x.is) refl in
+    let left : Left E known.w.result =
+      subst (Left E) (sym w_is) f.14 in
+    let room = known.requires in
+    let E0 : 𝟘 ≤ E = lin room.3 (reify atom) unfold follows in tt in
+    let z = zero_lit in
+    elim known.if-w-gt0.branch [
+      | inl way ↦
+          let pos_w : 𝟘 < val known.w.result =
+            subst (λ q. q < val known.w.result) z.1
+              (lt_yes _ _ z.0.0 left.0.0 way.if-w-gt0.is) in
+          let low : (𝟙 - nat 3 * unit) * E - slack ≤ val known.w.result =
+            elim left.2 [
+              | inl h ↦ h
+              | inr h ↦ absurd (not_both _ pos_w h.0 refl)
+            ] in
+          subst (Rest a.total a.x a.y) (sym way.value-is)
+            (left.0, (lin pos_w (reify atom) unfold follows in tt, left.1, low))
+      | inr way ↦
+          let w0 : val known.w.result ≤ 𝟘 =
+            subst (λ q. val known.w.result ≤ q) z.1
+              (lt_no _ _ z.0.0 left.0.0 way.if-w-gt0.is) in
+          let low : (𝟙 - nat 3 * unit) * E - slack ≤ 𝟘 =
+            elim left.2 [
+              | inl h ↦ lin (h & w0) (reify atom) unfold follows in tt
+              | inr h ↦ h.1
+            ] in
+          subst (Rest a.total a.x a.y) (sym way.value-is)
+            (z.0, subst (Under E) (sym z.1)
+              (lin tt (reify atom) unfold follows in tt, E0, low))
+    ]
+
+-- ---- trim
+
+twice : (r : Float) → Good r → 𝟘 ≤ val r → val r ≤ nat 3500
+    → Good (F.mul binary64 (of_bits binary64 4611686018427387904) r)
+      × (val (F.mul binary64 (of_bits binary64 4611686018427387904) r) ≡ nat 2 * val r)
+twice r R r0 r1 =
+    let (P, vp) = two_lit in
+    let two = of_bits binary64 4611686018427387904 in
+    let product : val two * val r ≡ nat 2 * val r = ap (λ z. z * val r) vp in
+    let bound = huge (val two * val r) (nat 7000)
+          (within _ _ (lin (product & r1) (reify atom) unfold follows in tt)
+            (lin (product & r0) (reify atom) unfold follows in tt))
+          (lin tt (reify atom) unfold follows in tt) in
+    let (G, v) = mul_good two r P R bound in
+    (G, v ∙ ap (fl binary64) product ∙ fl_scaled binary64 r R.1 R.0 1)
+
+fourfold : (r : Float) → Good r → 𝟘 ≤ val r → val r ≤ nat 3500
+    → Good (F.mul binary64 (of_bits binary64 4616189618054758400) r)
+      × (val (F.mul binary64 (of_bits binary64 4616189618054758400) r) ≡ nat 4 * val r)
+fourfold r R r0 r1 =
+    let (P, vp) = four_lit in
+    let four = of_bits binary64 4616189618054758400 in
+    let product : val four * val r ≡ nat 4 * val r = ap (λ z. z * val r) vp in
+    let bound = huge (val four * val r) (nat 14000)
+          (within _ _ (lin (product & r1) (reify atom) unfold follows in tt)
+            (lin (product & r0) (reify atom) unfold follows in tt))
+          (lin tt (reify atom) unfold follows in tt) in
+    let (G, v) = mul_good four r P R bound in
+    (G, v ∙ ap (fl binary64) product ∙ fl_scaled binary64 r R.1 R.0 2)
+
+abbrev CutR : Float → Float → Type 0
+CutR r r' =
+    Good r' × (𝟘 ≤ val r') × (val r' ≤ nat 1750) × (val r' ≤ val r)
+    × ((val r' ≡ val r) ⊎ (val r' ≡ nat 1750))
+
+cut_r : (r r' : Float) → Sized r
+    → ((F.lt (of_bits binary64 4655411396840783872) r ≡ true)
+          × (r' ≡ of_bits binary64 4655411396840783872))
+      ⊎ ((F.lt (of_bits binary64 4655411396840783872) r ≡ false) × (r' ≡ r))
+    → CutR r r'
+cut_r r r' S side =
+    let L = most_r_lit in
+    elim side [
+      | inl way ↦
+          let over : nat 1750 < val r =
+            subst (λ z. z < val r) L.1 (lt_yes _ _ L.0.0 S.0.0 way.0) in
+          let v : val r' ≡ nat 1750 = ap val way.1 ∙ L.1 in
+          (subst Good (sym way.1) L.0,
+           lin v (reify atom) unfold follows in tt,
+           lin v (reify atom) unfold follows in tt,
+           lin (v & over) (reify atom) unfold follows in tt,
+           inr v)
+      | inr way ↦
+          let under : val r ≤ nat 1750 =
+            subst (λ z. val r ≤ z) L.1 (lt_no _ _ L.0.0 S.0.0 way.0) in
+          let v : val r' ≡ val r = ap val way.1 in
+          (subst Good (sym way.1) S.0,
+           lin (v & S.1) (reify atom) unfold follows in tt,
+           lin (v & under) (reify atom) unfold follows in tt,
+           lin v (reify atom) unfold follows in tt,
+           inl v)
+    ]
+
+abbrev CutBy : ℚ → Float → Float → Type 0
+CutBy E x y =
+    Good y × (𝟘 ≤ val y) × (val y ≤ val x) × (val y ≤ E)
+    × ((val y ≡ val x) ⊎ ((𝟙 - nat 3 * unit) * E - slack ≤ val y))
+
+cut : (E : ℚ) (x m y : Float) → Sized x → Good m → Under E (val m)
+    → ((F.lt m x ≡ true) × (y ≡ m)) ⊎ ((F.lt m x ≡ false) × (y ≡ x))
+    → CutBy E x y
+cut E x m y S M U side =
+    elim side [
+      | inl way ↦
+          let below : val m < val x = lt_yes _ _ M.0 S.0.0 way.0 in
+          let v : val y ≡ val m = ap val way.1 in
+          (subst Good (sym way.1) M,
+           lin (v & U.0) (reify atom) unfold follows in tt,
+           lin (v & below) (reify atom) unfold follows in tt,
+           lin (v & U.1) (reify atom) unfold follows in tt,
+           inr (lin (v & U.2) (reify atom) unfold follows in tt))
+      | inr way ↦
+          let above : val x ≤ val m = lt_no _ _ M.0 S.0.0 way.0 in
+          let v : val y ≡ val x = ap val way.1 in
+          (subst Good (sym way.1) S.0,
+           lin (v & S.1) (reify atom) unfold follows in tt,
+           lin v (reify atom) unfold follows in tt,
+           lin (v & above & U.1) (reify atom) unfold follows in tt,
+           inl v)
+    ]
+
+hold_room : (r' : Float) → Good r' → 𝟘 ≤ val r' → val r' ≤ nat 1750
+    → Room (of_bits binary64 4659914996468154368)
+        (F.mul binary64 (of_bits binary64 4611686018427387904) r')
+        (of_bits binary64 0)
+hold_room r' R r0 r1 =
+    let (G, v2) = twice r' R r0 (lin r1 (reify atom) unfold follows in tt) in
+    let H = half_lit in
+    let z = zero_lit in
+    ((H.0, G, z.0),
+     lin (v2 & r0) (reify atom) unfold follows in tt,
+     lin z.1 (reify atom) unfold follows in tt,
+     lin (v2 & r1 & z.1 & H.1) (reify atom) unfold follows in tt,
+     lin H.1 (reify atom) unfold follows in tt)
+
+cruise_room : (r' h' : Float) → Good r' → 𝟘 ≤ val r' → val r' ≤ nat 1750
+    → Good h' → 𝟘 ≤ val h' → val h' ≤ nat 3500 - nat 2 * val r'
+    → Room (of_bits binary64 4664418596095524864)
+        (F.mul binary64 (of_bits binary64 4616189618054758400) r')
+        (F.mul binary64 (of_bits binary64 4611686018427387904) h')
+      × (val (F.mul binary64 (of_bits binary64 4616189618054758400) r') ≡ nat 4 * val r')
+      × (val (F.mul binary64 (of_bits binary64 4611686018427387904) h') ≡ nat 2 * val h')
+cruise_room r' h' R r0 r1 H₀ h0 h1 =
+    let (G4, v4) = fourfold r' R r0 (lin r1 (reify atom) unfold follows in tt) in
+    let (G2, v2) = twice h' H₀ h0 (lin (h1 & r0) (reify atom) unfold follows in tt) in
+    let W = whole_lit in
+    (((W.0, G4, G2),
+      lin (v4 & r0) (reify atom) unfold follows in tt,
+      lin (v2 & h0) (reify atom) unfold follows in tt,
+      lin (v4 & v2 & h1 & W.1) (reify atom) unfold follows in tt,
+      lin W.1 (reify atom) unfold follows in tt),
+     v4, v2)
+
+pub trim-trim-rest-hold-requires {𝓁} : trim-trim-rest-hold-requires-goal {𝓁}
+trim-trim-rest-hold-requires known =
+    let a = known.args in
+    let c = cut_r a.r known.if-r-gt.r known.requires.0 (elim known.if-r-gt.branch [
+          | inl way ↦ inl (way.if-r-gt.is, way.r-is)
+          | inr way ↦ inr (way.if-r-gt.is, way.r-is)
+        ]) in
+    hold_room known.if-r-gt.r c.0 c.1 c.2
+
+pub trim-trim-rest-cruise-requires {𝓁} : trim-trim-rest-cruise-requires-goal {𝓁}
+trim-trim-rest-cruise-requires known =
+    let a = known.args in
+    let c = cut_r a.r known.if-r-gt.r known.requires.0 (elim known.if-r-gt.branch [
+          | inl way ↦ inl (way.if-r-gt.is, way.r-is)
+          | inr way ↦ inr (way.if-r-gt.is, way.r-is)
+        ]) in
+    let H = half_lit in
+    let z = zero_lit in
+    let room = hold_room known.if-r-gt.r c.0 c.1 c.2 in
+    let two = twice known.if-r-gt.r c.0 c.1 (lin c.2 (reify atom) unfold follows in tt) in
+    let left : val (of_bits binary64 4659914996468154368)
+             - val (F.mul binary64 (of_bits binary64 4611686018427387904) known.if-r-gt.r)
+             - val (of_bits binary64 0)
+             ≡ nat 3500 - nat 2 * val known.if-r-gt.r =
+      let v2 : val (F.mul binary64 (of_bits binary64 4611686018427387904) known.if-r-gt.r)
+             ≡ nat 2 * val known.if-r-gt.r = two.1 in
+      lin (H.1 & v2 & z.1) (reify atom) unfold follows in tt in
+    let U = known.rest-hold.ensures.value in
+    let h = cut _ a.h known.rest-hold.result known.if-h-hold.h known.requires.1 U.0
+          (subst (λ e. Under e (val known.rest-hold.result)) left U.1)
+          (elim known.if-h-hold.branch [
+            | inl way ↦ inl (way.if-h-hold.is, way.h-is)
+            | inr way ↦ inr (way.if-h-hold.is, way.h-is)
+          ]) in
+    (cruise_room known.if-r-gt.r known.if-h-hold.h c.0 c.1 c.2 h.0 h.1 h.3).0
+
+pub trim-trim-returns {𝓁} : trim-trim-returns-goal {𝓁}
+trim-trim-returns known =
+    let a = known.args in
+    let c = cut_r a.r known.if-r-gt.r known.requires.0 (elim known.if-r-gt.branch [
+          | inl way ↦ inl (way.if-r-gt.is, way.r-is)
+          | inr way ↦ inr (way.if-r-gt.is, way.r-is)
+        ]) in
+    let H = half_lit in
+    let z = zero_lit in
+    let two = twice known.if-r-gt.r c.0 c.1 (lin c.2 (reify atom) unfold follows in tt) in
+    let v2r : val (F.mul binary64 (of_bits binary64 4611686018427387904) known.if-r-gt.r)
+            ≡ nat 2 * val known.if-r-gt.r = two.1 in
+    let left : val (of_bits binary64 4659914996468154368)
+             - val (F.mul binary64 (of_bits binary64 4611686018427387904) known.if-r-gt.r)
+             - val (of_bits binary64 0)
+             ≡ nat 3500 - nat 2 * val known.if-r-gt.r =
+      lin (H.1 & v2r & z.1) (reify atom) unfold follows in tt in
+    let U = known.rest-hold.ensures.value in
+    let h = cut _ a.h known.rest-hold.result known.if-h-hold.h known.requires.1 U.0
+          (subst (λ e. Under e (val known.rest-hold.result)) left U.1)
+          (elim known.if-h-hold.branch [
+            | inl way ↦ inl (way.if-h-hold.is, way.h-is)
+            | inr way ↦ inr (way.if-h-hold.is, way.h-is)
+          ]) in
+    let room = cruise_room known.if-r-gt.r known.if-h-hold.h c.0 c.1 c.2 h.0 h.1 h.3 in
+    let W = whole_lit in
+    let rv = val known.if-r-gt.r in
+    let hv = val known.if-h-hold.h in
+    let left_c : val (of_bits binary64 4664418596095524864)
+             - val (F.mul binary64 (of_bits binary64 4616189618054758400) known.if-r-gt.r)
+             - val (F.mul binary64 (of_bits binary64 4611686018427387904) known.if-h-hold.h)
+             ≡ nat 7000 - nat 4 * rv - nat 2 * hv =
+      lin (W.1 & room.1 & room.2) (reify atom) unfold follows in tt in
+    let V = known.rest-cruise.ensures.value in
+    let s = cut _ a.c known.rest-cruise.result known.if-c-cruise.c known.requires.2 V.0
+          (subst (λ e. Under e (val known.rest-cruise.result)) left_c V.1)
+          (elim known.if-c-cruise.branch [
+            | inl way ↦ inl (way.if-c-cruise.is, way.c-is)
+            | inr way ↦ inr (way.if-c-cruise.is, way.c-is)
+          ]) in
+    ((c.0, h.0, s.0),
+     (c.1, h.1, s.1),
+     (c.3, h.2, s.2),
+     lin s.3 (reify atom) unfold follows in tt,
+     c.4, h.4, s.4)

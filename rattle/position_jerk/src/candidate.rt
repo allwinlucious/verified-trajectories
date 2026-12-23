@@ -6,9 +6,9 @@ ghost { from RattleFloats.Ieee use eq };
 /// the hold and cruise times if either cap is active.
 #[total]
 pub fn times(distance: f64, v_max: f64, a_max: f64, j_max: f64) -> (f64, f64, f64)
-    requires domain { specs.Inputs distance v_max a_max j_max }
+    requires domain { specs.Domain distance v_max a_max j_max }
     requires nonzero { eq distance specs.zero ≡ false }
-    ensures { specs.Nearby distance v_max a_max j_max result }
+    ensures { specs.Times distance v_max a_max j_max result.0 result.1 result.2 }
 {
     let r_acc = a_max / j_max;
     let r_vel = (v_max / j_max).sqrt();
@@ -26,8 +26,11 @@ pub fn times(distance: f64, v_max: f64, a_max: f64, j_max: f64) -> (f64, f64, f6
 
     // With the acceleration cap active, s = r + h solves s(s+r) = D/a.
     // The rationalized root avoids cancellation.
+    // The positive root of s (s + r_acc) = q, then one Newton step on the fused residual.
     let q = distance / a_max;
-    let s_dist = (2.0 * q) / (r_acc + (r_acc * r_acc + 4.0 * q).sqrt());
+    let s_first = (2.0 * q) / (r_acc + (r_acc * r_acc + 4.0 * q).sqrt());
+    let residual = s_first.mul_add(s_first, -q) + s_first * r_acc;
+    let s_dist = s_first - residual / (2.0 * s_first + r_acc);
     let s_cap = v_max / a_max;
     if s_dist <= s_cap {
         (r_acc, (s_dist - r_acc).max(0.0), 0.0)

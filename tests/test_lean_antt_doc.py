@@ -48,4 +48,6 @@ class LeanAnTTDoc(unittest.TestCase):
                 self.assertIn("abbrev pub IsLeast ", part)
                 contract = "check.rt" if crate.endswith("_state") else "motion.rt"
                 self.assertIn(f"rattle/{crate}/src/{contract}:", part)
-                self.assertIn("ensures optimal ", part)
+                # position_jerk may also refuse, so optimality sits inside its one outcome contract.
+                clause = "outcome" if crate == "position_jerk" else "optimal"
+                self.assertIn(f"ensures {clause} ", part)

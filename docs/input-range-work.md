@@ -15,7 +15,7 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds. `velocity`, `position`, `scurve` and `brake` now implement their new ranges and bounds (2026-12-23);
+bounds. `velocity`, `position`, `scurve`, `position_jerk` and `brake` now implement their new ranges and bounds (2026-12-23);
 the other binaries still enforce the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
@@ -32,8 +32,8 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity`, `position`, `scurve` and `brake` crates now implement and prove them. Every other binary still
-validates its old range and has no error behaviour.
+The `velocity`, `position`, `scurve`, `position_jerk` and `brake` crates now implement and prove them. Every other
+binary still validates its old range and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
 
@@ -162,6 +162,11 @@ the feasibility margin reaches `6.999`; duration accuracy at `7e3` is `1.2434e-1
 accuracy at `7e3` is `1.2434e-11`.
 
 ### position_jerk (jerk-limited rest-to-rest position)
+
+**Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
+[notes](../rattle/position_jerk/NOTES.md). One Newton step on a fused residual tightens the longitudinal root, the edge
+of `7e3 s` is decided in exact arithmetic, and times that rounding carries past it are cut back. The rest of this
+section is the plan that was made from the old code.
 
 **Old domain:** `D ∈ [0, 2e3]`, `v_max, a_max, j_max ∈ [1e-6, 1e6]`.
 
@@ -361,7 +366,7 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
    branch.
 4. **S-curve (jerk-limited velocity) crate.** Add the `a/j` and `√Δv` bounds, then the S-curve
    frontier formulas that the jerk-limited state crate needs.
-5. **7-phase jerk-limited position crate.** Reuse the new S-curve bounds; update validation,
+5. **7-phase jerk-limited position crate (done).** Reuse the new S-curve bounds; update validation,
    candidate/optimality constants, and the `T* ≤ 7e3` rejection.
 6. **Brake crate.** Independent of the others, but touches many proof modules; keep the lower
    bound and near-rest scaling, replace all upper-limit hypotheses and the `T_stop`/`Duration`

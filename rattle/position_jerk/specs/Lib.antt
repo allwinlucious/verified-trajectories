@@ -1,53 +1,74 @@
+pub mod Exact
+pub from Rattle.position_jerk.specs.Exact use digits, dyad, magnitude, number, value
 pub mod Kinematics
 pub mod Motion
 pub mod Phases
 
 
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float, fin, le, lt
+from RattleFloats.Ieee use Float, binary64, fin, fits
 from RattleFloats.Rounds use real
 from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result
 from RattleIntegers.Integer use negsuc, pos
 from RattleTriples.Tests use T
+from Rattle.position_jerk.types use motion-Error, InvalidInput, TrajectoryDuration
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as R
 from reals.Field.CompleteField use rat
-from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Bool use cond, false
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
+
+-- ---- Canonical binary64 encodings of the decimal literals in the contract
 
 abbrev pub zero : Float
 zero = fin false 0 (pos 0)
 
-abbrev pub distance_hi : Float
-distance_hi = fin false 125 (pos 4)
-
+-- 1e-6, the least limit.
 abbrev pub limit_lo : Float
 limit_lo = fin false 4722366482869645 (negsuc 71)
 
+-- 1e9, exclusive.
 abbrev pub limit_hi : Float
-limit_hi = fin false 15625 (pos 6)
+limit_hi = fin false 1953125 (pos 9)
 
-abbrev pub time_hi : Float
-time_hi = fin false 1220703125 (pos 13)
+-- ---- Inputs
 
-abbrev pub Between : Float → Float → Float → Type 0
-Between lo hi x = T (le lo x) × T (le x hi)
+abbrev pub Distance : Float → Type 0
+Distance d = IsFinite d × (𝟘 ≤ val d)
+
+abbrev pub Limit : Float → Type 0
+Limit x = IsFinite x × (val limit_lo ≤ val x) × (val x < val limit_hi)
 
 abbrev pub Inputs : Float → Float → Float → Float → Type 0
-Inputs d v a j =
-    Between zero distance_hi d × Between limit_lo limit_hi v
-    × Between limit_lo limit_hi a × Between limit_lo limit_hi j
+Inputs d v a j = Distance d × Limit v × Limit a × Limit j
 
-abbrev pub Times : Float → Float → Float → Type 0
-Times r h c = Between zero time_hi r × Between zero time_hi h × Between zero time_hi c
+-- What `times` is asked: no accepted move is longer than 7000 v < 7e12.
+abbrev pub Domain : Float → Float → Float → Float → Type 0
+Domain d v a j = Inputs d v a j × (val d ≤ nat 7000000000000)
+
+-- ---- The returned profile
 
 abbrev pub Velocity : ℚ → ℚ → ℚ → ℚ
 Velocity r h k = (k * r) * (r + h)
 
-abbrev pub Distance : ℚ → ℚ → ℚ → ℚ → ℚ
-Distance r h c k = Velocity r h k * ((nat 2 * r + h) + c)
+abbrev pub Travel : ℚ → ℚ → ℚ → ℚ → ℚ
+Travel r h c k = Velocity r h k * ((nat 2 * r + h) + c)
+
+-- The unit roundoff 2⁻⁵³.
+abbrev pub unit : ℚ
+unit = 1 // (2 ^ 53)
+
+-- T_HI
+abbrev pub horizon : ℚ
+horizon = nat 7000
+
+-- `< max(1e-8, 8·2⁻⁵³·D)`: below a maximum is below one of its members.
+abbrev pub Small : ℚ → ℚ → Type 0
+Small d x = (x < 1 // 100000000) ⊎ (x < (8 // (2 ^ 53)) * d)
 
 abbrev pub Valid : Float → Float → Float → Float → (Float × Float × Float × Float) → Type 0
 Valid d v a j p =
@@ -55,34 +76,24 @@ Valid d v a j p =
     let h = val p.1 in
     let c = val p.2 in
     let k = val p.3 in
-    let tolerance = 1000000000001 // 1000000000000 in
+    let tolerance = 𝟙 + nat 5 * unit in
     (IsFinite p.0 × IsFinite p.1 × IsFinite p.2 × IsFinite p.3)
     × (𝟘 ≤ k × k ≤ val j × k * r ≤ tolerance * val a
         × 𝟘 ≤ Velocity r h k × Velocity r h k ≤ tolerance * val v)
-    × (𝟘 ≤ r × 𝟘 ≤ h × 𝟘 ≤ c × nat 4 * r + nat 2 * h + c ≤ nat 10000000000000)
+    × (𝟘 ≤ r × 𝟘 ≤ h × 𝟘 ≤ c × nat 4 * r + nat 2 * h + c ≤ horizon)
     × (val d ≡ 𝟘 → (r ≡ 𝟘) × (h ≡ 𝟘) × (c ≡ 𝟘) × (k ≡ 𝟘))
-    × (abs (Distance r h c k - val d) < 1 // 100000000)
+    × Small (val d) (abs (Travel r h c k - val d))
 
-abbrev pub padding : Float
-padding = fin false 1125899906843187 (negsuc 49)
+abbrev pub ExactMotion : (Float × Float × Float × Float) → Type 0
+ExactMotion p =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let k = val p.3 in
+    let final = Kinematics.finish r h c k in
+    (final.0 ≡ Travel r h c k) × (final.1 ≡ 𝟘) × (final.2 ≡ 𝟘)
 
-abbrev pub checked_time : Float
-checked_time = fin false 2197265625 (pos 12)
-
-abbrev pub checked_error : Float
-checked_error = fin false 4835703278458517 (negsuc 81)
-
-abbrev pub one : Float
-one = fin false 1 (pos 0)
-
-abbrev pub two : Float
-two = fin false 1 (pos 1)
-
-abbrev pub four : Float
-four = fin false 1 (pos 2)
-
-abbrev pub nonneg : Float → Float
-nonneg x = cond (lt zero x) x zero
+-- ---- What the closed forms guarantee
 
 -- The S-curve (r, h, c) with jerk j is a fastest motion over D under the limits v, a, j: the
 -- conditions of `Motion.fastest_isLeast`, over the rationals.
@@ -108,34 +119,132 @@ Nearby d v a j p =
     × ((v' a' j' : ℚ) × Optimum (val d) v' a' j' (val p.0) (val p.1) (val p.2)
         × Near sigma (val v) v' × Near (sigma * sigma) (val a) a' × Near (sigma * sigma * sigma) (val j) j')
 
+-- The peaks and the distance of the rounded times, directly, and which limit a hold or a cruise
+-- runs at: what cutting the times back to 7000 s needs.
+abbrev pub Tight : Float → Float → Float → Float → (Float × Float × Float) → Type 0
+Tight d v a j p =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let J = val j in
+    (𝟘 ≤ r × 𝟘 ≤ h × 𝟘 ≤ c)
+    × (J * r ≤ (𝟙 + nat 5 * unit) * val a)
+    × (J * r * (r + h) ≤ (𝟙 + nat 5 * unit) * val v)
+    × ((𝟙 - (63 // 8) * unit) * val d ≤ J * r * (r + h) * (nat 2 * r + h + c))
+    × (J * r * (r + h) * (nat 2 * r + h + c) ≤ (𝟙 + (63 // 8) * unit) * val d)
+    × ((h ≡ 𝟘) ⊎ ((𝟙 - unit) * val a ≤ J * r))
+    × ((c ≡ 𝟘)
+        ⊎ (((h ≡ 𝟘) × ((𝟙 - nat 4 * unit) * val v ≤ J * r * r))
+          ⊎ (((𝟙 - nat 4 * unit) * val v ≤ J * r * (r + h)) × ((𝟙 - unit) * val a ≤ J * r))))
+
+abbrev pub Times : Float → Float → Float → Float → Float → Float → Float → Type 0
+Times d v a j r h c = Nearby d v a j (r, h, c) × Tight d v a j (r, h, c)
+
+-- ---- Optimality
+
+abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
+Least d v a j best = Motion.IsLeast (real d) (real v) (real a) (real j) best
+
 abbrev pub Accurate : ℝ → (Float × Float × Float × Float) → Type 0
 Accurate best p =
     let t = rat (nat 4 * val p.0 + nat 2 * val p.1 + val p.2) in
     R.◌≤◌ (R.abs (R.◌-◌ t best)) (R.◌+◌ (R.◌*◌ (rat (8 // (2 ^ 52))) best) (rat (1 // (2 ^ 1074))))
 
+-- The least duration exists, it is at most 7000 s, and the returned duration is close to it.
 abbrev pub Optimal : Float → Float → Float → Float → (Float × Float × Float × Float) → Type 1
 Optimal d v a j p =
-    (best : ℝ)
-    × Motion.IsLeast (real d) (real v) (real a) (real j) best
-    × Accurate best p
+    (best : ℝ) × Least d v a j best × R.◌≤◌ best (rat horizon) × Accurate best p
 
-abbrev pub half : Float
-half = fin false 1 (negsuc 0)
+-- A refusal is for the duration, and only when the least duration is not within 7000 s.
+abbrev pub Refused : Float → Float → Float → Float → motion-Error → Type 1
+Refused d v a j e =
+    (e ≡ TrajectoryDuration)
+    × ((best : ℝ) × Least d v a j best × ¬ (R.◌≤◌ best (rat horizon)))
 
-abbrev pub fallback_jerk : Float
-fallback_jerk = fin false 1 (negsuc 19)
+abbrev pub Fastest : Float → Float → Float → Float → Result (Float × Float × Float × Float) motion-Error → Type 1
+Fastest d v a j (Ok p) = Valid d v a j p × ExactMotion p × Optimal d v a j p
+Fastest d v a j (Err e) = Refused d v a j e
 
-abbrev pub fallback_boundary : Float
-fallback_boundary = fin false 1 (negsuc 18)
+abbrev pub Answer : Float → Float → Float → Float → Result (Float × Float × Float × Float) motion-Error → Type 1
+Answer d v a j (Ok p) = Inputs d v a j × Fastest d v a j (Ok p)
+Answer d v a j (Err InvalidInput) = Lift (¬ (Inputs d v a j))
+Answer d v a j (Err TrajectoryDuration) = Inputs d v a j × Refused d v a j TrajectoryDuration
 
-abbrev pub fallback_inverse : Float
-fallback_inverse = fin false 1 (pos 20)
+-- ---- The exact decision of src/exact.rt
 
-abbrev pub ExactMotion : (Float × Float × Float × Float) → Type 0
-ExactMotion p =
-    let r = val p.0 in
-    let h = val p.1 in
-    let c = val p.2 in
-    let k = val p.3 in
-    let final = Kinematics.finish r h c k in
-    (final.0 ≡ Distance r h c k) × (final.1 ≡ 𝟘) × (final.2 ≡ 𝟘)
+abbrev pub Readable : Float → Type 0
+Readable x = IsFinite x × T (fits binary64 x)
+
+-- `Fits` states that a motion of 7000 s covers D, over the rationals: D <= V (7000 - R) with R
+-- the time to reach V if R <= 3500, and otherwise D within two ramps of 3500 s.
+abbrev pub FitsQ : ℚ → ℚ → ℚ → ℚ → Type 0
+FitsQ D V A J =
+    ((V * J ≤ A * A)
+        × (((V ≤ nat 3062500 * J) × (D ≤ nat 7000 * V)
+              × (nat 4 * (V * V * V) ≤ J * ((nat 7000 * V - D) * (nat 7000 * V - D))))
+          ⊎ ((nat 3062500 * J < V) × (D ≤ nat 10718750000 * J))))
+    ⊎ ((A * A < V * J)
+        × (((V * J + A * A ≤ nat 3500 * (A * J))
+              × (D * A * J + V * (V * J) + V * (A * A) ≤ nat 7000 * (V * A * J)))
+          ⊎ ((nat 3500 * (A * J) < V * J + A * A)
+              × (((nat 1750 * J ≤ A) × (D ≤ nat 10718750000 * J))
+                ⊎ ((A < nat 1750 * J) × (D * J + nat 3500 * (A * A) ≤ nat 12250000 * (A * J)))))))
+
+abbrev pub OverQ : ℚ → ℚ → ℚ → ℚ → Type 0
+OverQ D V A J =
+    ((V * J ≤ A * A)
+        × (((V ≤ nat 3062500 * J)
+              × ((nat 7000 * V < D)
+                ⊎ ((D ≤ nat 7000 * V)
+                  × (J * ((nat 7000 * V - D) * (nat 7000 * V - D)) < nat 4 * (V * V * V)))))
+          ⊎ ((nat 3062500 * J < V) × (nat 10718750000 * J < D))))
+    ⊎ ((A * A < V * J)
+        × (((V * J + A * A ≤ nat 3500 * (A * J))
+              × (nat 7000 * (V * A * J) < D * A * J + V * (V * J) + V * (A * A)))
+          ⊎ ((nat 3500 * (A * J) < V * J + A * A)
+              × (((nat 1750 * J ≤ A) × (nat 10718750000 * J < D))
+                ⊎ ((A < nat 1750 * J) × (nat 12250000 * (A * J) < D * J + nat 3500 * (A * A)))))))
+
+abbrev pub Fits : Float → Float → Float → Float → Type 0
+Fits d v a j = FitsQ (val d) (val v) (val a) (val j)
+
+abbrev pub Over : Float → Float → Float → Float → Type 0
+Over d v a j = OverQ (val d) (val v) (val a) (val j)
+
+-- ---- The cut back to 7000 s, for src/trim.rt
+
+-- x, y >= 0 with x + y <= total <= 7000.
+abbrev pub Room : Float → Float → Float → Type 0
+Room total x y =
+    (Readable total × Readable x × Readable y)
+    × (𝟘 ≤ val x) × (𝟘 ≤ val y) × (val x + val y ≤ val total) × (val total ≤ horizon)
+
+abbrev pub slack : ℚ
+slack = 1 // (2 ^ 78)
+
+abbrev pub Under : ℚ → ℚ → Type 0
+Under e x = (𝟘 ≤ x) × (x ≤ e) × ((𝟙 - nat 3 * unit) * e - slack ≤ x)
+
+abbrev pub Rest : Float → Float → Float → Float → Type 0
+Rest total x y w = Readable w × Under (val total - val x - val y) (val w)
+
+abbrev pub Sized : Float → Type 0
+Sized x = Readable x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
+
+abbrev pub Phases3 : Float → Float → Float → Type 0
+Phases3 r h c = Sized r × Sized h × Sized c
+
+-- The cut-back times: none grows, the duration is at most 7000 s, and one that is cut lands
+-- just under the room left for it.
+abbrev pub Trimmed : Float → Float → Float → (Float × Float × Float) → Type 0
+Trimmed r h c p =
+    let r' = val p.0 in
+    let h' = val p.1 in
+    let c' = val p.2 in
+    (Readable p.0 × Readable p.1 × Readable p.2)
+    × (𝟘 ≤ r' × 𝟘 ≤ h' × 𝟘 ≤ c')
+    × (r' ≤ val r × h' ≤ val h × c' ≤ val c)
+    × (nat 4 * r' + nat 2 * h' + c' ≤ horizon)
+    × ((r' ≡ val r) ⊎ (r' ≡ nat 1750))
+    × ((h' ≡ val h) ⊎ ((𝟙 - nat 3 * unit) * (nat 3500 - nat 2 * r') - slack ≤ h'))
+    × ((c' ≡ val c) ⊎ ((𝟙 - nat 3 * unit) * (nat 7000 - nat 4 * r' - nat 2 * h') - slack ≤ c'))
