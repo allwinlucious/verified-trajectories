@@ -148,6 +148,7 @@ theorem lineFeasible_eq (hu : (support u).Nonempty) (hV : ∀ i, 0 ≤ V i) (hA 
   Set.ext fun T => exists_congr fun b =>
     line_motion_iff (d := d) (s0 := s0) (c0 := c0) (sf := sf) (cf := cf) (T := T) (b := b) hu hV hA hJ
 
+omit [Fintype ι] in
 /-- **Phase synchronization is never faster than time synchronization:** a straight-line motion is a
 synchronized motion. -/
 theorem line_subset_common :

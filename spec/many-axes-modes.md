@@ -123,12 +123,13 @@ Proved in Lean: `Durations.exists_leftEdge_of_isLeast_common` (the infeasible du
 (at most seven explicit durations), `ManyAxes.tSync_mem_roots` and `ManyAxes.accel_leftEdge`. The results above
 need the directional conditions, and comparing candidates exactly in floating point is still open.
 
-### The motion at a given duration (to be proved)
+### The motion at a given duration
 
 At `T ∈ Feasibleᵢ`, if `L < U`, mixing the lower and upper envelope accelerations with weight `(D − L)/(U − L)`
 gives a motion of duration `T`; if `L = U`, either extremal profile suffices (`PositionJerkGeneral1D.exists_motion_iff`
 proves this exists). If each envelope has at most 7 phases, the mixture has at most 13, each with constant jerk in
-`[−j_max, j_max]`. The phase bound is not yet proved.
+`[−j_max, j_max]`. Proved under the directional conditions (`PositionJerkGeneral1D.exists_phased_motion`: at most
+12 breakpoints).
 
 ## TimeIfNecessary
 
@@ -241,6 +242,7 @@ No partial result: on an error no axis gets a new trajectory.
 - `Trajectories.PhaseSync`: straight-line motions are scalar motions and are never faster than time
   synchronization; the example takes `10.1` and `12`; the collinear scalar problem can have no motion although
   each axis has one.
+- `PositionJerkGeneral1D.exists_phased_motion`: at every feasible duration some motion has at most 13 phases.
 - Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). No other mode has been
   compared.
 

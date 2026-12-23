@@ -330,6 +330,8 @@ def listedTheorems : List Name := [
   `Trajectories.VelocityState1D.frontier_feasible_subset_candidates,
   `Trajectories.Durations.LeftEdge.mem_frontier,
   `Trajectories.ManyAxes.Valid.eventuallyAll,
+  `Trajectories.PositionJerkGeneral1D.exists_phased_motion,
+  `Trajectories.PositionJerkGeneral1D.Upper.exists_phased,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=
