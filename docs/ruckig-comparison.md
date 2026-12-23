@@ -71,8 +71,10 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   that much. On the CI cases neither side misses at all.
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
-- **Speed for moving states.** The three moving-state binaries are 11 to 54 times slower end to end
-  ([benchmark.md](benchmark.md)).
+- **Speed for moving states.** In the [full benchmark](benchmark.md) the three moving-state binaries are 11 to 54 times
+  slower end to end. `velocity_state` and `position_state` have since been made faster: 7.6 and 6.8 µs a case
+  against the harness's 8.0 and 6.7 µs ([measured](moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
+  `position_jerk_state` is unchanged.
 
 ## Where Ruckig differs from the spec
 

@@ -52,8 +52,9 @@ emulated on an ARM Mac, every answer passed its strict checker and every fastest
 ([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)).
 
 **Speed**, on a native x86-64 PC ([benchmark](docs/benchmark.md)): the five solvers without a general start state take
-8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are much slower than Ruckig: 38 to 150 µs end to
-end, against about 3 µs.
+8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are slower: in that run 38 to 150 µs end to
+end, against about 3 µs. The two that took over 100 µs have since been made 30 to 40 times faster
+([measured](docs/moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
 
 ## What works, and what does not yet
 

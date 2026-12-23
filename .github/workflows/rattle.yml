@@ -78,7 +78,9 @@ jobs:
         run: |
           set -euo pipefail
           crates=(brake position position_jerk position_jerk_state position_state scurve velocity velocity_state)
-          expected=$(printf '%s\n' "${crates[@]}" | LC_ALL=C sort)
+          # Shared by velocity_state and position_state; their verdicts cover it.
+          libraries=(ramps)
+          expected=$(printf '%s\n' "${crates[@]}" "${libraries[@]}" | LC_ALL=C sort)
           found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
           if [ "$found" != "$expected" ]; then
             echo "::error::rattle/ crate directories do not match the workflow's explicit list" >&2
@@ -107,7 +109,12 @@ jobs:
               rule = json.loads(line)["rule"]
               print(rule["name"], rule["ruleClassKey"])
           ' | LC_ALL=C sort)
-          expected=$(printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${targets[@]}" | LC_ALL=C sort)
+          expected=$({
+            printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${targets[@]}"
+            for library in "${libraries[@]}"; do
+              printf '//%s:%s @@rattle+//bazel:rules.bzl%%_library\n' "$library" "$library"
+            done
+          } | LC_ALL=C sort)
           diff -u <(echo "$expected") <(echo "$found")
 
           loose=$("${bazel[@]}" query "${deps[@]}" \

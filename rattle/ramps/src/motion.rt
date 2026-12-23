@@ -1,0 +1,88 @@
+#![dialect(Rattle)]
+
+use crate::nat::{D, at_most, constant, decode, plus, sub, times};
+
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a
+// growing step from the end it lies beyond, else the midpoint. Any word strictly
+// inside keeps the search correct, so nothing is assumed about the guess.
+#[total]
+fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ specs.top }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
+// Bracket x + y*t = q (or sqrt(q)) between adjacent binary64 words.
+#[total]
+fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
+    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
+    let v = plus(x, &times(y, &decode(mid)));
+    let low = if root {
+        !at_most(&constant(0, 0), &v) || at_most(&times(&v, &v), q)
+    } else {
+        at_most(&v, q)
+    };
+    if low {
+        search(x, y, q, root, mid, hi, guess, next.1)
+    } else {
+        search(x, y, q, root, lo, mid, guess, next.1)
+    }
+}
+
+// The ideal phases of a move, or None when they sum to more than 7000 s. The comparison is exact.
+#[total]
+pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given: (u64, u64, u64, u64, u64, u64, bool)) -> Option<(u64, u64, u64)>
+    requires {
+        (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (a.now.1 ≤ 1074)
+        × (j.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (q.now.1 ≤ 8000)
+    }
+    ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
+{
+    let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
+    let span = times(&constant(7000, 0), j);
+    if at_most(q, &times(m, m)) {
+        // j T* = 2m - b - c
+        if !at_most(&sub(&sub(&plus(m, m), b), c), &span) {
+            return None;
+        }
+        let guess = crate::guess::guesses(0, given);
+        return Some((search(b, j, m, false, 0, top, guess.0, 1), 0, search(c, j, m, false, 0, top, guess.2, 1)));
+    }
+    let aa = times(a, a);
+    if at_most(q, &aa) {
+        // j T* = 2 sqrt(q) - b - c
+        let w = plus(&plus(&span, b), c);
+        if !at_most(&constant(0, 0), &w) {
+            return None;
+        }
+        if !at_most(&times(&constant(4, 0), q), &times(&w, &w)) {
+            return None;
+        }
+        let guess = crate::guess::guesses(1, given);
+        Some((search(b, j, q, true, 0, top, guess.0, 1), 0, search(c, j, q, true, 0, top, guess.2, 1)))
+    } else {
+        // j a T* = a^2 - a (b + c) + q
+        if !at_most(&plus(&sub(&aa, &times(a, &plus(b, c))), q), &times(&span, a)) {
+            return None;
+        }
+        let guess = crate::guess::guesses(2, given);
+        let hold = search(&constant(0, 0), &times(j, a), &sub(q, &aa), false, 0, top, guess.1, 1);
+        Some((search(b, j, a, false, 0, top, guess.0, 1), hold, search(c, j, a, false, 0, top, guess.2, 1)))
+    }
+}
