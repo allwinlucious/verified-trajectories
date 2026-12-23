@@ -62,11 +62,13 @@ the table above. They replace the missing `Cover` argument (unit jerk, `l = u - 
 | `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
 | `Strict` | a level that takes no more time than another one that takes some is not above it |
 | `Cells`, `Refer`, `Rows` | `row_fine`: for any time t from the least one up to 2⁻⁵² t past it, the row that [`Solve.row`](specs/Solve.antt) gives is one that `Sound` applies to, in every mode and regime |
+| `Timed` | `least_close`: the word that the bisection finds is the least time of its level rounded up, by at most 2⁻⁵² of it and one unit; the exact test never answers no when the time is enough, not even at the least time itself |
+| `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
+| `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
 
 [`Solve.antt`](specs/Solve.antt) states the whole new solver: bisect for the least word whose time is enough, then
-read the row off at that time. Still to prove: that the word found
-by the bisection is close enough to the least time for `row_fine`, the rows that are read backwards, and the change of
-units back to those of the input. Then the new program replaces the one described below.
+read the row off at that time. Still to prove: the one statement
+that puts these together for the input words, in the units of the input. Then the new program replaces the one described below.
 
 [`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
 they are for.
