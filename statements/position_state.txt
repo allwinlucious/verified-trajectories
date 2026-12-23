@@ -53,15 +53,18 @@ calls check::Error, check::fastest
 
 == rattle/ramps/src/nat.rt
 #![dialect(Rattle)]
-ghost { from Rattle.ramps.specs use number };
+use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
 use std::marker::Model;
+ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
 ghost
   { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-#[derive(Drop)] #[total] pub struct D { p: Vec<u64>, n: Vec<u64>, r: u64, e: u64, ghost within: { r ≤ e }, }
+#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
+  { (up ≤ e)
+  × (down ≤ e) }, }
 impl Model for D { ghost Value =
    { ℚ
   × ℕ }; ghost D =
-   { λ p n r e. (specs.dyad p n r, e) }; }
+   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
 
 == rattle/position_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -119,7 +122,7 @@ pub mod Checks
 pub from Rattle.position_state.specs.Checks use Physical
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
+pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -254,7 +257,6 @@ TooLong d b c a j =
 
 == rattle/ramps/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
-from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
@@ -263,17 +265,28 @@ from RattleGenerated.Prelude use ◌≤◌
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 use reals.Rational.Rat as Q
+abbrev pub base : ℕ
+base =
+  18446744073709551616
 abbrev pub digits : List ℕ → ℕ
 digits [] =
   0
 digits (x ∷ xs) =
   digits xs * 18446744073709551616 + x
-abbrev pub number : List ℕ → ℕ
-number xs =
-  digits (reverse xs)
-abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
-dyad p n e =
-  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+abbrev pub signed : Bool → ℚ → ℚ
+signed minus x =
+  cond minus (Q.neg x) x
+abbrev pub scaled : Bool → List ℕ → ℕ → ℕ → ℚ
+scaled minus m up down =
+  signed minus ((digits m * base ^ up) // (base ^ down))
+abbrev pub Order : ℕ → ℕ → ℕ → Type 0
+Order x y r =
+  ((r ≡ 0)
+  × (x < y))
+  ⊎ ((r ≡ 1)
+  × (x ≡ y))
+  ⊎ ((r ≡ 2)
+  × (y < x))
 abbrev pub magnitude : ℕ → ℚ
 magnitude bits =
   let exp =

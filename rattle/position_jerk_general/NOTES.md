@@ -79,7 +79,7 @@ is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
 
 [`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
 input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
-numbers of any size ([`nat.rt`](src/nat.rt)).
+numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)).
 
 | Module | Theorem |
 |---|---|
@@ -143,18 +143,18 @@ docker compose run --rm -T py python tests/range_test.py range position_jerk_gen
 
 ## Running time
 
-On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), before and after the solver left out the tests that nothing reads
-and probed [guesses](#guesses) first. The output is byte-identical:
+On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), printing included. The first column is the binary before the solver left out the tests that
+nothing reads and probed [guesses](#guesses) first; the second, before it used the numbers of [`ramps`](../ramps/NOTES.md#arithmetic). The output is
+byte-identical throughout:
 
-| Cases | Mean before | Mean | Median | Slowest |
+| Cases | First | Before `ramps` | Mean | Median |
 |---|---:|---:|---:|---:|
-| generated states | 1.5 ms | 93 µs | 71 µs | 0.5 ms |
-| one constant-jerk interval ahead | 1.8 ms | 139 µs | 76 µs | 0.9 ms |
-| near the changes of regime | 1.4 ms | 84 µs | 78 µs | 0.1 ms |
-| the same over the whole range | 5.1 ms | 283 µs | 150 µs | 1.7 ms |
-| the whole accepted range | 3.7 ms | 223 µs | 142 µs | 1.1 ms |
-| ends of the range | 2.9 ms | 209 µs | 114 µs | 1.2 ms |
+| generated states | 1.5 ms | 104 µs | 26 µs | 20 µs |
+| one constant-jerk interval ahead | 1.8 ms | 166 µs | 26 µs | 20 µs |
+| near the changes of regime | 1.4 ms | 94 µs | 27 µs | 20 µs |
+| the same over the whole range | 5.1 ms | 292 µs | 24 µs | 18 µs |
+| the whole accepted range | 3.7 ms | 244 µs | 23 µs | 17 µs |
+| ends of the range | 2.9 ms | 232 µs | 22 µs | 14 µs |
 
-First 300 cases of each class. One minute of random search for slow inputs found 14 ms: subnormal accelerations and
-displacements. **Nothing here bounds the time of a call.** This is still slower than the other crates: every comparison is made with
-exact integers, and exponents far apart make them long. [Why, and what is left to do](../../docs/general-solver-speed.md).
+First 300 cases of each class. One minute of random search for slow inputs found 0.23 ms: subnormal accelerations. **Nothing here bounds the time of a call.** Every comparison is made with exact
+integers. [Why, and what is left to do](../../docs/general-solver-speed.md).

@@ -1,8 +1,8 @@
 # The general solver: why it takes milliseconds and how to reach microseconds
 
-**Status, 2026-12-23:** the first two steps of the [recommended order](#recommended-order) are in the proved binary, which is
-now 8 to 18 times faster with the same output: [what was done and measured](#done-the-first-two-steps). The rest of this page is the study
-from before that, so "shipped" means the binary of that time.
+**Status, 2026-12-23:** the first three steps of the [recommended order](#recommended-order) are in the proved binary. It went from
+1.2–5.1 ms a call to 81–359 µs with the [first two](#done-the-first-two-steps), and to 20–27 µs with the [third](#done-the-shared-faster-numbers), on
+the same type of machine and with the same output. The rest of this page is the study from before that, so "shipped" means the binary of that time.
 
 This is about the verified binary in [`rattle/position_jerk_general/`](../rattle/position_jerk_general/NOTES.md) and its
 [spec](../spec/position-jerk-general-1dof.md). It is an investigation from 2026-12-23. The prototypes were plain Rust, unproved, and are not in the repository.
@@ -27,7 +27,7 @@ This is about the verified binary in [`rattle/position_jerk_general/`](../rattle
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-native-dark.png">
-  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well">
+  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well, 20 to 27 µs with the shared faster numbers">
 </picture>
 
 Compiled binaries, on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz; [data](general-solver-native.json)):
@@ -68,7 +68,42 @@ all of `specs/`, so it gained six definitions, and none was changed or removed:
 | `asked` | `late` for the side and mode that `decide` chooses |
 | `Settles` | `Once` for the least-time search of a whole problem; the solver's inner contract assumes it, and `check.rt` proves it for every valid input |
 
-**Still to do:** steps three and four.
+## Done: the shared faster numbers
+
+The numbers of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) are now a sign, one limb vector without zero limbs at the start, and an exponent that counts
+whole limbs, as proposed [below](#faster-exact-numbers). `position_jerk_general` and `position_jerk_state` gave up their own copies, so all four
+state solvers use them. Compiled and proved binaries before and after, Xeon Gold 5218, 2.3 GHz ([data](general-solver-native.json)):
+
+| General solver, mean µs per call | Before | Now | Median now |
+|---|---:|---:|---:|
+| generated states | 104 | **26** | 20 |
+| one constant-jerk interval ahead | 166 | **26** | 20 |
+| gaps, speed saturation, small moves | 93 | **25** | 20 |
+| near the changes of regime | 94 | **27** | 20 |
+| the same over the whole range | 292 | **24** | 18 |
+| least times of about 7000 s | 233 | **20** | 11 |
+| the whole accepted range | 244 | **23** | 17 |
+| ends of the range | 232 | **22** | 14 |
+| edge cases (129, not the 66 of the first table) | 204 | **16** | 5 |
+
+| Other solvers, mean µs per call | Before | Now |
+|---|---:|---:|
+| `position_jerk_state`, generated / whole range | 141 / 189 | **26 / 21** |
+| `position_state`, generated / whole range | 9.8 / 14.2 | **5.9 / 5.1** |
+| `velocity_state`, generated / whole range | 10.3 / 15.9 | **6.3 / 5.1** |
+
+* **What is timed.** 300 cases of each class (129 edge cases), whole process less the same number of refused rows, best of 7 runs. So printing the
+  answer is included. "Before" was measured again in the same run; the means of the first table differ from it by up to 20%, which is
+  the noise between runs on this shared machine. The median is of single rows, each repeated 40 times, which flatters them.
+* **The 10 µs expected below** were for a machine about twice as fast. There (Modal, CPU not reported), an unproved copy of this step took
+  12 µs on generated states, printing included.
+* **Slow inputs.** A one-minute random search for slow inputs found 6.6 ms in the binary before and 0.23 ms in this one, again with
+  subnormal accelerations. Nothing bounds the time of a call.
+* **Same output.** Byte-identical on 23,497 cases of the general solver and 152,090 of the other three.
+* **Proof.** The contracts of the arithmetic did not change, so no proof above it did, except for one copied number. No contract of a solver
+  changed. The recorded [statements](../statements/position_jerk_general.txt) differ in how a number is stored: `scaled` in place of `dyad`.
+
+**Still to do:** step four.
 
 ## How it was measured
 
@@ -280,7 +315,7 @@ row repeats two decodings per probe. These might save another microsecond; that 
 1. **Leave out the unused tests.** *Done.* Small, and it makes everything after it cheaper to try.
 2. **State the search by what it finds, and probe guesses first.** *Done.* The largest gain for its proof work. With the current
    arithmetic about 100 µs in the copy, probably less in the binary.
-3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. About 10 µs.
+3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. *Done.* About 10 µs on the machine of the study.
 4. **Integer enclosures first,** in `ramps` as well. About 4 µs. Decide after step 3 whether the last factor of two is worth
    a second set of model functions.
 

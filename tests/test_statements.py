@@ -80,8 +80,8 @@ class Lock(unittest.TestCase):
         self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", *OVER)
 
     def test_edited_shared_spec(self):
-        self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub number", "abbrev pub numbers",
-                          "position_state", "velocity_state", *OVER)
+        self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
+                          "position_state", "velocity_state", "position_jerk_state", "position_jerk_general", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")

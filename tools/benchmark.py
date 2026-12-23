@@ -1281,26 +1281,26 @@ def general_speed_main():
         fig.text(.02, .93, "General jerk-limited solver: mean time per call", fontsize=16)
         fig.text(.02, .88, "Same output at each step. Native x86-64, log scale. Further left is faster.", color=theme["text2"], fontsize=10)
         series = [("before", "before", theme["faint"], "s"), ("tests", "unused tests left out", theme["series"][1], "D"),
-                  ("guesses", "and guesses probed first", theme["series"][0], "o")]
+                  ("guesses", "and guesses probed first", theme["series"][0], "o"), ("numbers", "and shared faster numbers", theme["series"][2], "^")]
         for i, row in enumerate(rows):
-            ax.plot([row["mean_us"]["guesses"], row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
+            ax.plot([min(row["mean_us"].values()), row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
         for key, label, colour, marker in series:
-            ax.scatter([row["mean_us"][key] for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
+            ax.scatter([row["mean_us"].get(key, np.nan) for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
                        edgecolor=theme["surface"], linewidth=1.5, zorder=3)
         for i, row in enumerate(rows):
-            for key, side, align in (("before", 9, "left"), ("guesses", -9, "right")):
+            for key, side, align in (("before", 9, "left"), (min(row["mean_us"], key=row["mean_us"].get), -9, "right")):
                 value = row["mean_us"][key]
                 ax.annotate(f"{value/1000:.1f} ms" if value >= 1000 else f"{value:.0f} \u00b5s", (value, i), (side, 0),
                             textcoords="offset points", ha=align, va="center", fontsize=9)
         ax.set_xscale("log")
-        ax.set_xlim(30, 14000)
-        ax.set_xticks([100, 1000, 10000], ["100 \u00b5s", "1 ms", "10 ms"])
+        ax.set_xlim(9, 14000)
+        ax.set_xticks([10, 100, 1000, 10000], ["10 \u00b5s", "100 \u00b5s", "1 ms", "10 ms"])
         ax.grid(axis="x", color=theme["grid"], linewidth=.6)
         ax.set_axisbelow(True)
         ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
         ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
         ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=3, frameon=False, fontsize=10)
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=4, frameon=False, fontsize=9, columnspacing=1.2, handletextpad=.3)
         save(fig, f"general-solver-native-{name}.png", theme)
 
 

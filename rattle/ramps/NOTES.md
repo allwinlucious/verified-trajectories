@@ -1,24 +1,38 @@
-# ramps: what velocity_state and position_state share
+# ramps: what the state solvers share
 
 Velocity from any state and position from any state are the same problem one derivative apart, so their exact
-arithmetic and their search for the three phase durations are one library. Both binaries depend on it, and building
-either of them proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
+arithmetic and their search for the three phase durations are one library. The jerk-limited solvers `position_jerk_state` and
+`position_jerk_general` use its arithmetic. Building any of the four proves it too. It has no theorem about motions; each crate keeps its own spec and proofs.
 
 | File | What it holds |
 |---|---|
-| [src/nat.rt](src/nat.rt) | dyadic rationals over 64-bit limbs, proved |
+| [src/nat.rt](src/nat.rt) | exact dyadic rationals, proved |
+| [src/limbs.rt](src/limbs.rt) | sums, differences, products and comparisons of vectors of 64-bit limbs, proved |
 | [src/motion.rt](src/motion.rt) | the exact 7000 s test and the search for each phase duration, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
 | [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked` |
 
 ## Arithmetic
 
-Each input is a dyadic rational `(positive − negative) / 2^r` with two big-endian vectors of 64-bit limbs, so every
-finite binary64 value adds and multiplies exactly. A sum aligns both numerators to the larger exponent; the old
-arithmetic of these two crates added the exponents instead, which made every sum longer than the last. Operations
-create no leading zero limbs, a sum with a zero side is not copied, and vectors are sized before they are filled.
-The file is `position_jerk_state`'s [nat.rt](../position_jerk_state/src/nat.rt) with those last two changes.
-`position_jerk_state` still has its own copy.
+A number is `± m · 2^(64 up) / 2^(64 down)`: a sign, one vector `m` of 64-bit limbs with the least one first, and an
+exponent that counts whole limbs. Every finite binary64 value adds and multiplies exactly. Compared with the former pair
+of vectors `(positive − negative) / 2^r`:
+
+* sums and differences need no bit shifts, only a place to start, and build one vector;
+* zero limbs at the start go into the exponent (`tidy`), so a number near `1e-300` has as many limbs as one near 1;
+* a comparison looks at signs and then at the limbs from the top (`order_at`), without computing a difference;
+* a product adds each row in place into one buffer.
+
+`up` and `down` are not cancelled against each other. The size `e` bounds both and adds up where they could, so
+the overflow bounds of the callers are those of the former numbers, and so are the contracts of `plus`, `sub`, `times`,
+`decode`, `constant`, `minus` and `at_most`. `difference` and `copy` are new here, and `lead` hands leading digits to the
+guesses, with nothing claimed.
+
+`velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` all use it.
+[Times before and after](../../docs/general-solver-speed.md#done-the-shared-faster-numbers).
+
+The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,
+[Values.antt](proofs/Values.antt) says what these mean for rationals, and [Lib.antt](proofs/Lib.antt) applies both to the program.
 
 ## Search
 

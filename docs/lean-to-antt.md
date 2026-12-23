@@ -517,7 +517,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:64-67](../rattle/position_jerk_state/specs/Lib.antt#L64-L67)
+[rattle/position_jerk_state/specs/Lib.antt:53-56](../rattle/position_jerk_state/specs/Lib.antt#L53-L56)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -526,7 +526,7 @@ Fastest d v0 vf v a j p =
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:332-335](../rattle/position_jerk_state/specs/Lib.antt#L332-L335)
+[rattle/position_jerk_state/specs/Lib.antt:321-324](../rattle/position_jerk_state/specs/Lib.antt#L321-L324)
 
 ```antt
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
@@ -672,7 +672,7 @@ exactly when the words are not `Inputs`, `ErrorTrajectoryDuration` only when
 the attained minimum is above 7000 s, and a row only when it is at most
 7000 s. There is no other premise and no fallback.
 
-[rattle/position_jerk_general/specs/Lib.antt:47-55](../rattle/position_jerk_general/specs/Lib.antt#L47-L55)
+[rattle/position_jerk_general/specs/Lib.antt:36-44](../rattle/position_jerk_general/specs/Lib.antt#L36-L44)
 
 ```antt
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
