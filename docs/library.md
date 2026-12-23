@@ -44,10 +44,13 @@ and for what `sample` returns, rounding included:
 - The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
   target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
 
-`plan` answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact
-state of the planned phases, rounded toward zero. Not covered: there is no control loop yet, no position limit, and
-the jerk limit is not stated for the differences of rounded samples. The tests check the limits and the end state at
-about a hundred times of each motion they plan, and a test is not a proof. The
+`plan` answers as the solver for that input does, under that solver's proved contract. So the motion is also proved to be
+the fastest, within [that solver's bound](verified-code.md#how-close-to-the-least-time), with one exception: for position
+control from rest to rest without a jerk limit, the contract that `plan` uses (`specs.Checked` of
+[`position`](../rattle/position/specs/Lib.antt)) leaves that clause out, although `position`'s own `fastest` has it.
+`sample` returns the exact state of the planned phases, rounded toward zero. Not covered: there is no control loop yet,
+no position limit, and the jerk limit is not stated for the differences of rounded samples. The tests check the limits
+and the end state at about a hundred times of each motion they plan, and a test is not a proof. The
 [spec](../spec/library-and-online-loop.md#the-first-version) lists what differs from the full library design.
 
 ## What no proof covers

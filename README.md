@@ -2,7 +2,10 @@
 
 # verified-trajectories
 
-**AI agents wrote this robot motion code, and machine-checked proofs say what it does.**
+### The fastest move your robot's limits allow. Proved, not just benchmarked.
+
+For every input a solver accepts, it returns a motion, and a machine-checked proof says that<br>
+**no motion within the speed, acceleration and jerk limits is faster**, beyond a proved rounding error.
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
@@ -14,9 +17,39 @@
   <img src="examples/media/banner-light.gif" width="900" alt="Four robots moving at once, each with the path of its tool: a camera carriage on a linear rail, a two-joint arm, a Franka arm moving two cubes between two pedestals, and a Unitree G1 humanoid raising its arms, squatting, turning and waving">
 </picture>
 
-[**Camera rail**](examples/rail/README.md): planned by the proved binaries `position_jerk` and `position_jerk_state`.<br>
-[**Two-joint arm**](examples/two_joint_arm/README.md), [**Franka arm**](examples/franka/README.md) and
-[**Unitree G1 humanoid**](examples/humanoid/README.md): planned by the proved `multi_axis`. The humanoid does not balance.
+[Camera rail](examples/rail/README.md) · [Two-joint arm](examples/two_joint_arm/README.md) ·
+[Franka arm](examples/franka/README.md) · [Unitree G1 humanoid](examples/humanoid/README.md)<br>
+<sub>Planned by the proved binaries (all but the Franka's fingers) and drawn in MuJoCo. No physics, no collision checks, and
+the humanoid does not balance.<br>So that the banner loops, some robots play up to 11 % slower than planned.</sub>
+
+</div>
+
+## "Fastest" is a theorem here
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="examples/media/fastest-dark.gif">
+  <img src="examples/media/fastest-light.gif" width="900" alt="Speed, acceleration and jerk of a 1 m move that takes 1.483 s, each touching its dashed limit. Three attempts then try to arrive 2 % sooner, in 1.454 s: with more speed the move reaches 1.05 m/s against a limit of 1, with more acceleration 3.77 m/s² against 3, with more jerk 24.9 m/s³ against 20">
+</picture>
+
+Blue is a proved binary's answer for a 1 m move. Red is three tries at arriving 2 % sooner. Each breaks a limit.
+
+Three tries prove nothing. The [theorem](lean/Trajectories/PositionJerk1D.lean) covers **every** motion: none within these
+limits takes less than 89/60 s. The [contract](rattle/position_jerk/NOTES.md#contracts-and-proofs) covers the code,
+rounding included: it puts this answer within **3 femtoseconds** of that least time.
+
+Tests sample a planner's answers. A proof covers them all.
+
+## Numbers you can check
+
+| | |
+|---:|---|
+| **714,391** | test cases for eight of the ten solvers, and every answer passes a strict checker ([data](docs/readme-figures.json), [rerun it](docs/reproduce.md#the-measured-figures)) |
+| **2.3&nbsp;in&nbsp;10¹⁵** | the most by which any solver's duration can exceed the least time for its problem, underflow aside: proved, not measured ([bounds](docs/verified-code.md#how-close-to-the-least-time)) |
+| **8&nbsp;to&nbsp;31&nbsp;ns** | per solve for the five closed-form solvers, measured on one desktop processor ([benchmark](docs/benchmark.md)) |
+| **10,468** | of 407,285 inputs that the same eight solvers answer get no answer from Ruckig: an error on 10,455, a crash on 13. Most are far from ordinary robotics ([comparison](docs/ruckig-comparison.md#where-ruckig-differs-from-the-spec)) |
+| **352** | theorems in Lean, with no gaps: CI rejects an unfinished proof or an added axiom ([check](lean/scripts/CheckAxioms.lean)) |
+
+## Five moves, inside their limits
 
 <a href="examples/rail/README.md">
 <picture>
@@ -25,51 +58,14 @@
 </picture>
 </a>
 
-</div>
+The camera rail from the banner. Four of the five moves start or end in motion, and each is the fastest between its two
+states, within the bound above. The points in between were chosen by hand. The limits on speed, acceleration and jerk are proved to hold, up to
+rounding; the position range is only [checked](examples/shared/timeline.py).
 
-Kinematic playback in MuJoCo: nothing is simulated and collisions are not checked. The proofs cover the solver
-functions, not the playback or the plots. Each demo has one [short script](examples/README.md): robot, limits, moves.
-Each demo's page has its full animation. So that the banner can loop, some of its robots play up to 11 % slower than
-planned, which stays within the limits.
+## Plan a move in three lines
 
-## What this is
-
-A motion planner decides how a robot joint speeds up and slows down. If it is wrong, the robot jerks, breaks a limit
-or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
-[Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
-
-```mermaid
-flowchart LR
-    S["<b>Spec</b><br/>what must be true,<br/>in physics terms"]
-    L["<b>Lean proof</b><br/>no motion within the<br/>limits is faster"]
-    R["<b>Rattle code + AnTT proof</b><br/>the code finds that motion,<br/>rounding included"]
-    B["<b>x86-64 binary</b><br/>proved to do<br/>what the code says"]
-    T["<b>Tests</b><br/>714,391 cases,<br/>exact reference times"]
-    S --> L -->|"theorem restated<br/>and proved again"| R -->|"Rattle's verified<br/>backend"| B
-    S -->|"written from<br/>the spec alone"| R
-    S --> T
-    B --> T
-```
-
-## Fastest, as a theorem
-
-Each of these moves, computed by the binaries, pushes against its limits. **No motion within the limits is faster**,
-and the returned duration is within a proved rounding error of that optimum.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/moves-dark.png">
-  <img src="docs/media/moves-light.png" width="900" alt="Velocity, acceleration and jerk over time for three moves computed by the proved binaries, each with its limits as dashed lines: 1 m from rest to rest in 1.483 s; a joint moving forward that must reach a target behind it in 1.084 s; an emergency stop while still speeding up in 0.517 s. Every curve stays within its limits">
-</picture>
-
-Eight of the binaries also pass 714,391 test cases against exact reference times
-([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)). The any-state jerk-limited
-one and the several-joint one [have](rattle/position_jerk_general/NOTES.md#tests)
-[their own](rattle/multi_axis/NOTES.md#tests).
-
-## Call it from Python, C++ or Rust
-
-[`rattle/motion`](rattle/motion/) is one library over the solvers, for one joint: `plan` a motion, then `sample` it.
-The same move in all three, built and run by CI:
+One library, [`motion`](docs/library.md), for one joint: `plan` a motion, then `sample` it at any time. CI builds and runs
+the same move in all three languages.
 
 <details open>
 <summary><b>Python</b> (<a href="examples/library/move.py">move.py</a>)</summary>
@@ -145,26 +141,31 @@ fn main() {
 
 </details>
 
-All three get a duration of 1.3833333333333333 s and, at 0.5 s, position 0.3083333333333333, velocity
-0.9999999999999999 and acceleration 0.
+The library's contract covers the samples too: in position control they keep the speed and acceleration limits until the
+motion ends, up to 2 parts in 10¹², and the motion ends on the target within a stated tolerance
+([what is proved](docs/library.md#what-is-proved)).
 
-**What is proved** about every motion that `plan` returns (the `safe` contract of
-[`plan`](rattle/motion/src/plan.rt), spelled out in [`specs.Safe`](rattle/motion/specs/Lib.antt)), for every time and
-for what `sample` returns, rounding included:
+## AI agents wrote it. Proof checkers judge it.
 
-- `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
-  holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
-- With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
-- The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
-  target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
+AI agents proved the math, wrote the programs in [Rattle](https://github.com/anthropics/rattle) and proved them against
+the specs. No agent decides what counts as proved: a missing proof fails the build.
 
-Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
-rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
-[Build and use the library](docs/library.md).
+```mermaid
+flowchart LR
+    S["<b>Spec</b><br/>what must be true,<br/>in physics terms"]
+    L["<b>Lean proof</b><br/>no motion within the<br/>limits is faster"]
+    R["<b>Rattle code + AnTT proof</b><br/>the code finds that motion,<br/>rounding included"]
+    B["<b>x86-64 binary</b><br/>proved to do<br/>what the code says"]
+    T["<b>Tests</b><br/>714,391 cases,<br/>exact reference times"]
+    S --> L -->|"theorem restated<br/>and proved again"| R -->|"Rattle's verified<br/>backend"| B
+    S -->|"written from<br/>the spec alone"| R
+    S --> T
+    B --> T
+```
 
-## What works, and what does not yet
+## What it solves
 
-Nine proved binaries each solve one problem for **one joint**:
+Nine solvers for **one joint**:
 
 | The binary computes the fastest… | No jerk limit | Jerk limit |
 |---|---|---|
@@ -173,20 +174,23 @@ Nine proved binaries each solve one problem for **one joint**:
 | move, between moving states | [`position_state`](rattle/position_state/) (from any state) | [`position_jerk_general`](rattle/position_jerk_general/) (from any state), [`position_jerk_state`](rattle/position_jerk_state/) (zero end accelerations) |
 | emergency stop | | [`brake`](rattle/brake/) |
 
-A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits,
-finishing together: on a straight line in joint space with the same phase times, or each on its own path with proved
-durations that agree within a factor `1 + 2⁻⁵²`, not exactly. All ten take limits below `1e9` and moves of at most
-`7e3 s`, and refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
+A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest so that they finish
+together, to within rounding: each on its own path, or all on a straight line in joint space, where "fastest" means the
+fastest on that line. All ten take limits from `1e-6` to below `1e9` and moves of at most `7000 s`, and answer
+anything else with an error.
 
-**Not yet:**
+## What is missing, and what is slower
 
-- **No control loop.** The library plans and samples; it does not replan from cycle to cycle
-  ([spec](spec/library-and-online-loop.md#the-first-version)).
-- **Several axes only from rest to rest.** No synchronizing of moving axes and no blends through a corner
-  ([math, partly proved](docs/math.md)).
-- **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)): the jerk-limited solvers for moving
-  states are slower, the stop's duration is less accurate, and at very large limits end states miss the target by
-  more (up to 0.002, inside the proved tolerance). Nothing is proved about running time.
+- **No control loop, position limits or collision checks.** The library plans and samples one joint. It does not replan
+  from cycle to cycle.
+- **Several joints only from rest to rest.** No moving starts, no blends through a corner.
+- **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
+  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
+  timed only under emulation. No running time is proved.
+- **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits, off by up to
+  0.002 but inside the proved tolerance ([comparison](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
+- **One clause short:** for rest-to-rest moves without a jerk limit, "fastest" is proved of the solver but not yet
+  carried into the library's contract.
 
 ## Try it
 
@@ -200,28 +204,27 @@ cd lean && docker compose run --rm lean sh -c \
     'lake exe cache get && lake build && lake env lean scripts/CheckAxioms.lean'
 ```
 
-The demos replay recorded answers of the binaries. To build and prove those yourself, see
-[reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It).
+The demos replay recorded answers. There is no package to install yet: the library and the binaries run on x86-64 Linux
+and are [built with the Rattle compiler](docs/reproduce.md#the-rattle-binaries).
 
 ## What you have to trust
 
-The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
-contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
-preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
-Each binary's and the library's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a
-definition it uses changes without the record ([what that leaves out](tools/statements.py)).
+Not the agents, and not the proofs: checkers read those. You do have to trust
 
-Calling the [library](docs/library.md#what-no-proof-covers) adds things no proof covers: the step that joins the
-proved crates into `libmotion.so` (`rattle_join`), the hand-written [header](include/motion.h) and
-[Python wrapper](python/motion/__init__.py), and the pointers and structs a caller passes in.
-[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
-else is assumed.
+- the **statements**: specs, theorems and contracts. CI fails if a recorded contract changes unnoticed
+  ([`statements/`](statements/));
+- the **step from Lean to AnTT**, Rattle's proof language, where the theorems are restated by hand and proved again;
+- the **tools**: Lean's kernel, and Rattle, a research preview;
+- the **code around the solvers**: text input and output, and for the library
+  [the parts that join and wrap it](docs/library.md#what-no-proof-covers).
+
+[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what else is assumed.
 
 ## Read more
 
-- [Method](https://github.com/allwinlucious/verified-trajectories/wiki/Method): how agents prove and build it, with one guarantee followed from Lean to AnTT to Rattle code
-- [Robot demos](https://github.com/allwinlucious/verified-trajectories/wiki/Robot-Demos) and [their code](examples/README.md), [speed against Ruckig](docs/benchmark.md)
-- [Conclusion and future work](https://github.com/allwinlucious/verified-trajectories/wiki/Conclusion-and-Future-Work) and [progress log](docs/progress.md)
+- [Method](https://github.com/allwinlucious/verified-trajectories/wiki/Method): one guarantee followed from the spec to the binary
+- [Evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation), [speed](docs/benchmark.md) and [comparison with Ruckig](docs/ruckig-comparison.md)
+- [Robot demos](examples/README.md), [progress log](docs/progress.md) and [roadmap](ROADMAP.md)
 
 This project is independent, and not affiliated with Anthropic or with Ruckig's authors. It contains no Ruckig code.
 Free for noncommercial use under [PolyForm Noncommercial](LICENSE); [commercial use needs a paid license](COMMERCIAL.md). Rattle's skills in [`.claude/skills/`](.claude/skills/) are Apache-2.0.
