@@ -1,17 +1,67 @@
 #![dialect(Rust)]
 
-// Floating-point guesses for the five duration words. Nothing is claimed about them.
+// Floating-point guesses for the duration words, used only to choose where the exact
+// searches probe. Nothing is claimed about them: a poor guess costs time, never accuracy.
+
+// An unevaluated sum hi + lo, about twice the precision of f64.
+type Twice = (f64, f64);
+
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+#[total]
+fn divide(x: Twice, y: f64) -> Twice {
+    let q = x.0 / y;
+    (q, ((-q).mul_add(y, x.0) + x.1) / y)
+}
+
+#[total]
+fn root(x: Twice) -> Twice {
+    let s = x.0.sqrt();
+    if s > 0.0 { (s, ((-s).mul_add(s, x.0) + x.1) / (2.0 * s)) } else { (0.0, 0.0) }
+}
+
+// D − D₀ for the direct ramp's displacement D₀ = mean · T(|vf − v0|).
+#[total]
+fn excess(d: f64, v0: f64, vf: f64, a: f64, j: f64) -> f64 {
+    let mean = two_sum(0.5 * v0, 0.5 * vf);
+    let w = if v0 <= vf { two_sum(vf, -v0) } else { two_sum(v0, -vf) };
+    let time = if j * w.0 <= a * a {
+        let s = root(divide(w, j));
+        (2.0 * s.0, 2.0 * s.1)
+    } else {
+        let x = divide(w, a);
+        let y = divide((a, 0.0), j);
+        let s = two_sum(x.0, y.0);
+        (s.0, s.1 + x.1 + y.1)
+    };
+    let p = mean.0 * time.0;
+    let low = mean.0.mul_add(time.0, -p) + mean.0 * time.1 + mean.1 * time.0;
+    (d - p) - low
+}
 
 #[total]
 fn ramp_time(w: f64, a: f64, j: f64) -> f64 {
     if j * w <= a * a { 2.0 * (w / j).sqrt() } else { w / a + a / j }
 }
 
+// (m + vi)·T(m − vi) at peak m = cap + q, less its value at cap, where g = cap − vi.
+// Written so that a small q is not lost against cap.
 #[total]
-fn bdisp(a: f64, j: f64, v0: f64, vf: f64, g0: f64, gf: f64) -> f64 {
-    let m0 = v0 + g0;
-    let mf = vf + gf;
-    ((m0 + v0) * ramp_time(g0, a, j) + (mf + vf) * ramp_time(gf, a, j)) * 0.5
+fn growth(cap: f64, vi: f64, g: f64, q: f64, a: f64, j: f64) -> f64 {
+    let more = if j * (g + q) <= a * a {
+        let s = ((g + q) / j).sqrt() + (g / j).sqrt();
+        if s > 0.0 { 2.0 * q / (j * s) } else { 0.0 }
+    } else if j * g > a * a {
+        q / a
+    } else {
+        ramp_time(g + q, a, j) - ramp_time(g, a, j)
+    };
+    q * ramp_time(g + q, a, j) + (cap + vi) * more
 }
 
 #[total]
@@ -19,12 +69,18 @@ fn word(x: f64) -> u64 {
     if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
 }
 
+// The rise and hold words of one ramp, from the velocity gap g + p² to its peak.
 #[total]
-fn ramp(g: f64, a: f64, j: f64) -> (u64, u64) {
-    if j * g <= a * a {
-        (word((g / j).sqrt()), 0)
+fn ramp(g: f64, p: f64, a: f64, j: f64) -> (u64, u64) {
+    let q = p * p;
+    let w = g + q;
+    // j·(gap) − a², keeping a q too small to change g + q.
+    if j.mul_add(g, -(a * a)) + j * q <= 0.0 {
+        // With no gap at cap, sqrt(p²/j) would underflow for a tiny p.
+        let r = if g > 0.0 { (w / j).sqrt() } else { p / j.sqrt() };
+        (word(r), 0)
     } else {
-        (word(a / j), word(g / a - a / j))
+        (word(a / j), word((g - a * a / j + q) / a))
     }
 }
 
@@ -36,38 +92,52 @@ pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u
     let v = f64::from_bits(v);
     let a = f64::from_bits(a);
     let j = f64::from_bits(j);
-    let w = (vf - v0).abs();
-    if d < (v0 + vf) * 0.5 * ramp_time(w, a, j) {
+    let mut e = excess(d, v0, vf, a, j);
+    if e < 0.0 {
         d = -d;
         v0 = -v0;
         vf = -vf;
+        e = excess(d, v0, vf, a, j);
     }
     let hi = if v0 < vf { vf } else { v0 };
-    let top = bdisp(a, j, v0, vf, v - v0, v - vf);
+    let g0 = hi - v0;
+    let gf = hi - vf;
+    let room = v - hi;
+    let top = 0.5 * (growth(hi, v0, g0, room, a, j) + growth(hi, vf, gf, room, a, j));
     let mut cap = hi;
-    let mut x = 0.0;
+    let mut p = 0.0;
     let mut c = 0;
-    if top < d {
+    if e > 0.0 && top < e {
         cap = v;
-        c = word((d - top) / v);
-    } else if d > (v0 + vf) * 0.5 * ramp_time(w, a, j) {
-        // Bisect the words of p, where the peak is hi + p².
+        let full = 0.5 * ((v + v0) * ramp_time(v - v0, a, j) + (v + vf) * ramp_time(v - vf, a, j));
+        c = word((d - full) / v);
+    } else if e > 0.0 {
+        // The peak is hi + p². Bisect the words of p.
+        // At rest with a tiny D, the gain is 2·p³/sqrt(j): scale p and e to keep it normal.
+        let rest = hi == 0.0 && g0 == 0.0 && gf == 0.0;
+        let scale = if rest && e < 1e-200 { f64::from_bits(1323u64 << 52) } else { 1.0 };
+        let target = e * scale * scale * scale;
         let mut low: u64 = 0;
-        let mut high: u64 = (v - hi).sqrt().to_bits();
+        let mut high: u64 = room.sqrt().to_bits();
         for _ in 0..64 {
             let mid = low / 2 + high / 2 + (low % 2) * (high % 2);
-            let p = f64::from_bits(mid);
-            let q = p * p;
-            if bdisp(a, j, v0, vf, (hi - v0) + q, (hi - vf) + q) <= d {
-                low = mid;
+            let x = f64::from_bits(mid);
+            // sqrt(x²/j) is x/sqrt(j), which does not underflow.
+            let q = x * x;
+            let tiny = g0 == 0.0 && gf == 0.0 && j * q <= a * a;
+            let gain = if rest && j * q <= a * a {
+                let y = x * scale;
+                2.0 * y / j.sqrt() * y * y
+            } else if tiny {
+                2.0 * x / j.sqrt() * (2.0 * hi + q)
             } else {
-                high = mid;
-            }
+                0.5 * (growth(hi, v0, g0, q, a, j) + growth(hi, vf, gf, q, a, j))
+            };
+            if gain <= target { low = mid; } else { high = mid; }
         }
-        let p = f64::from_bits(low);
-        x = p * p;
+        p = f64::from_bits(low);
     }
-    let first = ramp((cap - v0) + x, a, j);
-    let second = ramp((cap - vf) + x, a, j);
+    let first = ramp(cap - v0, p, a, j);
+    let second = ramp(cap - vf, p, a, j);
     (first.0, first.1, c, second.0, second.1, word(a / j))
 }
