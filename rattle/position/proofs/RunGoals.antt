@@ -1,0 +1,232 @@
+-- The contract of the entry point: which inputs are rejected, with which error.
+from RattleGenerated.Prelude use ThisTarget
+mod RunGoals ⦃this_target : ThisTarget⦄ where
+
+from Rattle.position.crate.needs use
+    motion-run_case-returns-then-not-d-a-clause-checked-goal,
+    motion-run_case-fastest-requires-goal,
+    motion-run_case-returns-then-t-eq0-clause-checked-goal,
+    motion-run_case-returns-then-not-t-is_finite-clause-checked-goal,
+    motion-run_case-returns-then-t-gt-clause-checked-goal,
+    motion-run_case-with_duration-requires-clause-inputs-goal,
+    motion-run_case-with_duration-requires-clause-duration-goal,
+    motion-run_case-fits-requires-clause-inputs-goal,
+    motion-run_case-fits-requires-clause-duration-goal,
+    motion-run_case-returns-then-not-fits-clause-checked-goal,
+    motion-run_case-returns-clause-checked-goal
+from Rattle.position.crate.proofs.Arithmetic use eq-zero, le-true, le-false, lt-true, lt-false, not-zero, zero-val
+from Rattle.position.crate.proofs.Fast use hi-duration
+from Rattle.position.specs use Accepted, Capacity, Checked, Decision, Duration, Feasibility, Finite, Limits, Reaches, Timing, ZeroDistance,
+    Inputs, OnOk,
+    Request, l_hi, l_lo, t_hi, t_lo, zero
+from RattleFloats.Ieee use Float
+use RattleFloats.Ieee as F
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from reals.Rational.Rat use ℚ, 𝟘, ◌<◌, ◌≤◌
+from native.Rat use ≤_dec
+from std.Bool use Bool, false, true, ◌&&◌, true≢false, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What the comparisons say
+
+both : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+both true true _ = (refl, refl)
+both true false e = absurd (false≢true e)
+both false _ e = absurd (false≢true e)
+
+and-true : (x y : Bool) → x ≡ true → y ≡ true → (x && y) ≡ true
+and-true true true _ _ = refl
+and-true true false _ e = absurd (false≢true e)
+and-true false _ e _ = absurd (false≢true e)
+
+decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+decide true = inl refl
+decide false = inr refl
+
+le-holds : (x y : Float) → IsFinite x → IsFinite y → val x ≤ val y → F.le x y ≡ true
+le-holds x y X Y h = elim (decide (F.le x y)) [
+  | inl hit ↦ hit
+  | inr miss ↦ absurd (lin (h & le-false x y X Y miss) (reify atom) unfold follows in tt)
+]
+
+lt-holds : (x y : Float) → IsFinite x → IsFinite y → val x < val y → F.lt x y ≡ true
+lt-holds x y X Y h = elim (decide (F.lt x y)) [
+  | inl hit ↦ hit
+  | inr miss ↦ absurd (lin (h & lt-false x y X Y miss) (reify atom) unfold follows in tt)
+]
+
+finite-flag : (x : Float) → IsFinite x → is_finite x ≡ true
+finite-flag (F.fin _ _ _) _ = refl
+finite-flag (F.inf _) never = absurd never
+finite-flag (F.nan _ _ _) never = absurd never
+
+flag-finite : (x : Float) → is_finite x ≡ true → IsFinite x
+flag-finite (F.fin _ _ _) _ = tt
+flag-finite (F.inf _) e = absurd (false≢true e)
+flag-finite (F.nan _ _ _) e = absurd (false≢true e)
+
+-- A value inside the limits is finite.
+within-finite : (x : Float) → F.le l_lo x ≡ true → F.lt x l_hi ≡ true → IsFinite x
+within-finite (F.fin _ _ _) _ _ = tt
+within-finite (F.inf false) _ h = absurd (false≢true h)
+within-finite (F.inf true) h _ = absurd (false≢true h)
+within-finite (F.nan _ _ _) h _ = absurd (false≢true h)
+
+within : (x : Float) → F.le l_lo x ≡ true → F.lt x l_hi ≡ true
+    → IsFinite x × (val l_lo ≤ val x) × (val x < val l_hi)
+within x lo hi =
+    let X = within-finite x lo hi in
+    (X, le-true l_lo x tt X lo, lt-true x l_hi X tt hi)
+
+-- ---- The range check
+
+abbrev passed : (d v a : Float) → Bool → Bool
+passed d v a finite =
+    (((((F.le zero d) && finite) && (F.le l_lo v)) && (F.lt v l_hi)) && (F.le l_lo a)) && (F.lt a l_hi)
+
+checked : (d v a : Float) → (finite : Bool) → finite ≡ is_finite d → passed d v a finite ≡ true → Inputs d v a
+checked d v a finite is h =
+    let p5 = both _ _ h in
+    let p4 = both _ _ p5.0 in
+    let p3 = both _ _ p4.0 in
+    let p2 = both _ _ p3.0 in
+    let p1 = both _ _ p2.0 in
+    let D = flag-finite d (sym is ∙ p1.1) in
+    let nonneg : 𝟘 ≤ val d = subst (λ z. z ≤ val d) zero-val (le-true zero d tt D p1.0) in
+    ((D, nonneg), within v p2.1 p3.1, within a p4.1 p5.1)
+
+passes : (d v a : Float) → (finite : Bool) → finite ≡ is_finite d → Inputs d v a → passed d v a finite ≡ true
+passes d v a finite is I =
+    let D = I.0.0 in
+    let V = I.1.0 in
+    let A = I.2.0 in
+    let first = le-holds zero d tt D (subst (λ z. z ≤ val d) (sym zero-val) I.0.1) in
+    and-true _ _ (and-true _ _ (and-true _ _ (and-true _ _ (and-true _ _ first (is ∙ finite-flag d D))
+        (le-holds l_lo v tt V I.1.1)) (lt-holds v l_hi V tt I.1.2))
+        (le-holds l_lo a tt A I.2.1)) (lt-holds a l_hi A tt I.2.2)
+
+-- ---- Answers
+
+answered : (d v a t : Float) → (o : Option (Float × Float × Float)) → Inputs d v a → Duration t
+    → val d ≤ Capacity t_hi v a → Accepted t d v a o → Feasibility t d v a o → Checked d v a t (RattleGenerated.Prelude.Ok o)
+answered d v a t none I D L _ F =
+    (I, D, L, elim (≤_dec (val d) (Capacity t v a)) [
+      | inl fits ↦ absurd (F.0 fits)
+      | inr over ↦ over
+    ])
+answered d v a t (some p) I D L A _ = (I, L, inr (D, A))
+
+pub motion-run_case-returns-then-not-d-a-clause-checked {𝓁}
+    : motion-run_case-returns-then-not-d-a-clause-checked-goal {𝓁}
+motion-run_case-returns-then-not-d-a-clause-checked h R =
+    let a = h.args in
+    true≢false (sym (passes a.d a.v a.a h.is_finite.result h.is_finite.ensures.value R.0) ∙ h.if-not-d-a.is)
+
+pub motion-run_case-fastest-requires {𝓁} : motion-run_case-fastest-requires-goal {𝓁}
+motion-run_case-fastest-requires h =
+    let a = h.args in
+    checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is
+
+eq-zero-finite : (t : Float) → F.eq t zero ≡ true → IsFinite t
+eq-zero-finite (F.fin _ _ _) _ = tt
+eq-zero-finite (F.inf false) e = absurd (false≢true e)
+eq-zero-finite (F.inf true) e = absurd (false≢true e)
+eq-zero-finite (F.nan _ _ _) e = absurd (false≢true e)
+
+pub motion-run_case-returns-then-t-eq0-clause-checked {𝓁}
+    : motion-run_case-returns-then-t-eq0-clause-checked-goal {𝓁}
+motion-run_case-returns-then-t-eq0-clause-checked h =
+    let a = h.args in
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    let T = eq-zero-finite a.t h.if-t-eq0.is in
+    let still = eq-zero a.t T h.if-t-eq0.is in
+    let F = h.fastest.ensures in
+    elim h.match-fastest.branch [
+      | inl way ↦
+          let is = way.in-Ok.is in
+          let p = way.in-Ok.field-0 in
+          rw way.value-is (I, subst (λ r. Decision a.d a.v a.a r) is F.decision, inl (still,
+              (subst (λ r. OnOk (λ q. Finite q) r) is F.finite,
+               subst (λ r. OnOk (λ q. Limits a.v a.a q) r) is F.limits,
+               subst (λ r. OnOk (λ q. Timing q) r) is F.duration,
+               subst (λ r. OnOk (λ q. Reaches a.d q) r) is F.reaches,
+               (subst (λ r. OnOk (λ q. ZeroDistance a.d q × (val a.d ≡ 𝟘 → val q.0 ≡ 𝟘)) r)
+                   is F.zero_distance).0)))
+      | inr way ↦
+          let why = subst (λ r. Decision a.d a.v a.a r) way.in-Err.is F.decision in
+          let goal : Checked a.d a.v a.a a.t
+              (RattleGenerated.Prelude.Err Rattle.position.types.TrajectoryDuration) =
+            ((I, (T, inl still)), inl why.1) in
+          rw way.value-is (subst (λ e. Checked a.d a.v a.a a.t (RattleGenerated.Prelude.Err e)) (sym why.0) goal)
+    ]
+
+pub motion-run_case-returns-then-not-t-is_finite-clause-checked {𝓁}
+    : motion-run_case-returns-then-not-t-is_finite-clause-checked-goal {𝓁}
+motion-run_case-returns-then-not-t-is_finite-clause-checked h R =
+    let t = h.args.t in
+    let T = R.1.0 in
+    let low : val t_lo ≤ val t = elim R.1.1 [
+      | inl still ↦ absurd (not-zero t T h.if-t-eq0.is still)
+      | inr low ↦ low
+    ] in
+    let passes = and-true _ _ (le-holds t_lo t tt T low) (h.is_finite-2.ensures.value ∙ finite-flag t T) in
+    true≢false (sym passes ∙ h.if-not-t-is_finite.is)
+
+-- A duration the second check lets through.
+admitted : (t : Float) → (finite : Bool) → finite ≡ is_finite t → (F.le t_lo t && finite) ≡ true
+    → IsFinite t × (val t_lo ≤ val t)
+admitted t finite is h =
+    let p = both _ _ h in
+    let T = flag-finite t (sym is ∙ p.1) in
+    (T, le-true t_lo t tt T p.0)
+
+pub motion-run_case-returns-then-t-gt-clause-checked {𝓁}
+    : motion-run_case-returns-then-t-gt-clause-checked-goal {𝓁}
+motion-run_case-returns-then-t-gt-clause-checked h =
+    let a = h.args in
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    ((I, (T.0, inr T.1)), inr (lt-true t_hi a.t tt T.0 h.if-t-gt.is))
+
+pub motion-run_case-with_duration-requires-clause-inputs {𝓁}
+    : motion-run_case-with_duration-requires-clause-inputs-goal {𝓁}
+motion-run_case-with_duration-requires-clause-inputs h =
+    let a = h.args in
+    checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is
+
+pub motion-run_case-with_duration-requires-clause-duration {𝓁}
+    : motion-run_case-with_duration-requires-clause-duration-goal {𝓁}
+motion-run_case-with_duration-requires-clause-duration h =
+    let t = h.args.t in
+    let T = admitted t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    (T.0, T.1, lt-false t_hi t tt T.0 h.if-t-gt.is)
+
+pub motion-run_case-returns-clause-checked {𝓁} : motion-run_case-returns-clause-checked-goal {𝓁}
+motion-run_case-returns-clause-checked h =
+    let a = h.args in
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    let D : Duration a.t = (T.0, T.1, lt-false t_hi a.t tt T.0 h.if-t-gt.is) in
+    let W = h.with_duration.ensures in
+    let long = h.fits.ensures.value.0 h.if-not-fits.is in
+    answered a.d a.v a.a a.t h.with_duration.result I D long W.accepted W.feasible
+
+pub motion-run_case-fits-requires-clause-inputs {𝓁} : motion-run_case-fits-requires-clause-inputs-goal {𝓁}
+motion-run_case-fits-requires-clause-inputs h =
+    let a = h.args in
+    checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is
+
+pub motion-run_case-fits-requires-clause-duration {𝓁} : motion-run_case-fits-requires-clause-duration-goal {𝓁}
+motion-run_case-fits-requires-clause-duration _ = hi-duration
+
+pub motion-run_case-returns-then-not-fits-clause-checked {𝓁}
+    : motion-run_case-returns-then-not-fits-clause-checked-goal {𝓁}
+motion-run_case-returns-then-not-fits-clause-checked h =
+    let a = h.args in
+    let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
+    let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    ((I, (T.0, inr T.1)), inl (h.fits.ensures.value.1 h.if-not-fits.is))
