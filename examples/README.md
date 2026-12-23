@@ -27,6 +27,8 @@ verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md
 Each demo is one short script, `NAME/demo.py`: the robot, its limits and the list of moves. Start with
 [the rail](rail/demo.py). Planning, checking, drawing and recording are shared and live in [`shared/`](shared/).
 
+[`library/`](library/) is not a demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
+
 ## Run them
 
 You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their

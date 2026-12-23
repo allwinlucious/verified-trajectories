@@ -1,4 +1,4 @@
-//! Plan the fastest 1 m move from rest to rest, then sample it half a second in, through include/motion.h.
+//! The fastest 1 m move from rest to rest, sampled at 0.5 s, through include/motion.h.
 #[repr(C)] struct State { p: f64, v: f64, a: f64 }
 #[repr(C)] struct Limits { v_max: f64, a_max: f64, j_max: f64 }
 #[repr(C)] struct Input { control: u32, current: State, target: State, limits: Limits }
