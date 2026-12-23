@@ -1,17 +1,24 @@
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Ieee use Float, binary64, fin
 from RattleFloats.Value use IsFinite, fl, val
-from RattleFloats.Proofs.FloatOps use add_val
-from RattleFloats.Proofs.Rounding use fl_mono
 from RattleFloats.Proofs.Exact use val_units, zero_or_step
-from RattleTriples.Tests use T
+from RattleFloats.Proofs.RoundRat use fl-nat
+from RattleFloats.Proofs.FloatOps use add_val, div_val
+from RattleFloats.Proofs.Rounding use fl_mono
 from RattleFloats.Proofs.ErrorFree use Good, twice_exact, sqrt-fits, div-fits
-from Rattle.position.specs use Inputs, Finite, Timing, Limits, Reaches, zero
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from Rattle.position.specs use Inputs, Duration, Finite, Timing, Limits, Reaches, Capacity, minimum,
+    zero, t_hi
 from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, cancel, distance, limit,
-    nonneg-range, quotient, quotient-bounds, relative, sum, t-hi-val
-from Rattle.position.crate.proofs.Algebra use rel-chain, rel-scale, rel-times, square-increasing, square-mono
-from Rattle.position.crate.proofs.Profiles use cruise, limit_lo, limit_hi, margin, reaches, speed-quotient,
-    speed-quotient-rel, stationary, tau-bounds, tau-round, tau-rel
+    nonneg-range, quotient, quotient-bounds, relative, sum, t-lo-val, t-hi-val
+from Rattle.position.crate.proofs.Algebra use min-bounds, min-left, min-right, rel-chain, rel-scale,
+    rel-times, square-increasing, square-mono
+from Rattle.position.crate.proofs.Profiles use cruise, limit_lo, limit_hi, margin, ramp_square, reaches,
+    slack, speed-quotient, speed-quotient-rel, stationary, tau-bounds, tau-round, tau-rel
+from Rattle.position.crate.proofs.Fixed use Area, Ramp, area-round, fixed-half, half-exact, ramp,
+    shape-area
 from Rattle.position.crate.proofs.Roots use radical, sqrt-normal, sqrt-small
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from native.Rat use ≤_dec
@@ -19,7 +26,8 @@ from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, neg, ◌*◌, �
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Bool use false
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
 abbrev pub twice : Float → Float
@@ -28,18 +36,42 @@ twice x = F.add binary64 x x
 abbrev pub tiny-half : Float → Float → Float
 tiny-half d a = cruise (radical d) (radical a)
 
-abbrev pub triangle-ramp : Float → Float → Float
-triangle-ramp d a = radical (cruise d a)
+abbrev pub raw-ramp : Float → Float → Float
+raw-ramp d a = radical (cruise d a)
+
+-- 3.5e3, half of the longest duration.
+abbrev pub half_time : Float
+half_time = fin false 875 (pos 2)
+
+pub half-time-val : val half_time ≡ nat 3500
+unfolding val computes
+half-time-val = refl
 
 abbrev pub cruise-time : Float → Float → Float → Float
 cruise-time d v a = F.add binary64 (cruise d v) (cruise v a)
+
+-- A distance that is not tiny and that some motion of at most t_hi covers.
+pub record Fitted (d v a : Float) : Type 0 where
+    pub lower : 1 // (2 ^ 74) ≤ val d
+    pub upper : val d ≤ nat (2 ^ 43)
+    pub fits : val d ≤ Capacity t_hi v a
+    pub linear : val d ≤ val v * nat 7000
+    pub square : val d ≤ val a * ramp_square
+
+-- The bits of 7e3, as the code has them.
+pub hi-fits : T (F.fits binary64 t_hi)
+hi-fits = of_bits-fits binary64 4664418596095524864
+
+pub hi-duration : Duration t_hi
+hi-duration = (tt, lin (t-lo-val & t-hi-val) (reify atom) unfold follows in tt,
+    lin t-hi-val (reify atom) unfold follows in tt)
 
 record Tiny (d a : Float) : Type 0 where
     denominator : 𝟘 < val (radical a)
     square : Rel (nat 9 * ε) (val a) (val (radical a) * val (radical a))
     nonnegative : 𝟘 ≤ val (radical d) / val (radical a)
     rounded : Round (tiny-half d a) (val (radical d) / val (radical a))
-    time : Bound (twice (tiny-half d a)) 𝟘 (nat 100000)
+    time : Bound (twice (tiny-half d a)) 𝟘 (nat 7000)
     doubled : val (twice (tiny-half d a)) ≡ nat 2 * val (tiny-half d a)
 
 tiny : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi → Tiny d a
@@ -49,15 +81,15 @@ tiny d a D A =
     let X = sqrt-small d D in
     let Y = sqrt-normal a (A.0, lin A.1 (reify atom) unfold follows in tt,
         lin A.2 (reify atom) unfold follows in tt) in
-    let yl : 1 // 10000 ≤ y = elim (≤_dec (1 // 10000) y) [
+    let yl : 9 // 10000 ≤ y = elim (≤_dec (9 // 10000) y) [
       | inl yes_bound ↦ yes_bound
       | inr high ↦
-          let ys = square-mono y (1 // 10000) Y.1
+          let ys = square-mono y (9 // 10000) Y.1
               (lin high (reify atom) unfold follows in tt) in
           absurd (lin (ys & Y.2.0 & A.1) (reify atom) unfold follows in tt)
     ] in
     let y0 : 𝟘 < y = lin yl (reify atom) unfold follows in tt in
-    let q = quotient-bounds x y 𝟘 (nat 20000) y0
+    let q = quotient-bounds x y 𝟘 (nat 2500) y0
         (lin X.1 (reify atom) unfold follows in tt) (lin (yl & X.2) (reify atom) unfold follows in tt) in
     let h = quotient _ _ X.0 Y.0 y0 q.0 (lin q.1 (reify atom) unfold follows in tt) in
     let r = tiny-half d a in
@@ -79,7 +111,7 @@ pub tiny-quotient : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo lim
 tiny-quotient d a D A = (tiny d a D A).rounded
 
 pub tiny-time : (d a : Float) → Bound d 𝟘 𝟙 → Bound a limit_lo limit_hi
-    → Bound (twice (tiny-half d a)) 𝟘 (nat 100000)
+    → Bound (twice (tiny-half d a)) 𝟘 (nat 7000)
 tiny-time d a D A = (tiny d a D A).time
 
 -- Compare the squared quotient before rounding by clearing the positive denominators.
@@ -113,7 +145,7 @@ tiny-tight d a D A fit nz =
     let q = val (radical d) / val (radical a) in
     let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
     let sq = ratio-square _ _ _ _ D.1 a0 p.denominator p.nonnegative X.2 p.square in
-    let lower = (quotient-bounds (val d) (val a) (1 // (2 ^ 1100)) (nat 2000000) a0
+    let lower = (quotient-bounds (val d) (val a) (1 // (2 ^ 1110)) (nat 2000000) a0
         (lin (low & A.2) (reify atom) unfold follows in tt)
         (lin (D.2 & A.1) (reify atom) unfold follows in tt)).0 in
     let qlo : 1 // (2 ^ 800) ≤ q = elim (≤_dec (1 // (2 ^ 800)) q) [
@@ -129,70 +161,97 @@ tiny-tight d a D A fit nz =
         (unfold computes in (tt, tt, tt, tt, tt)) (lin lower (reify atom) unfold follows in tt) sq squared in
     rw p.doubled (lin error.0 (reify atom) unfold follows in tt, lin error.1 (reify atom) unfold follows in tt)
 
-pub distance-ratio : (d y : Float) → Bound d 𝟘 (nat 2000) → Bound y limit_lo limit_hi
-    → 1 // (2 ^ 68) ≤ val d
-    → (1 // (2 ^ 89) ≤ val d / val y) × (val d / val y ≤ nat 2300000000)
-distance-ratio d y D Y lo =
-    quotient-bounds _ _ _ _ (lin Y.1 (reify atom) unfold follows in tt)
-        (lin (lo & Y.2) (reify atom) unfold follows in tt)
-        (lin (D.2 & Y.1) (reify atom) unfold follows in tt)
+pub record Triangle (d a r : Float) : Type 0 where
+    pub good : Good r
+    pub root : IsFinite (raw-ramp d a)
+    pub nonnegative : 𝟘 ≤ val r
+    pub ramp-bound : val r ≤ nat 3500
+    pub distance-error : Rel ((23 // 2) * ε) (val d) (val a * val r * val r)
 
-pub record Triangle (d a : Float) : Type 0 where
-    pub ramp : Good (triangle-ramp d a)
-    pub nonnegative : 𝟘 ≤ val (triangle-ramp d a)
-    pub ramp-bound : val (triangle-ramp d a) ≤ nat 100000
-    pub distance-error : Rel (nat 12 * ε) (val d) (val a * val (triangle-ramp d a) * val (triangle-ramp d a))
+-- The root that sizes a triangle is finite.
+pub size-finite : (d a : Float) → Bound d 𝟘 (nat (2 ^ 43)) → Bound a limit_lo limit_hi
+    → 1 // (2 ^ 74) ≤ val d → val d ≤ val a * ramp_square → IsFinite (raw-ramp d a)
+size-finite d a D A low square =
+    let x = cruise d a in
+    let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+    let bounds = quotient-bounds (val d) (val a) (1 // (2 ^ 104)) ramp_square a0
+        (lin (low & A.2) (reify atom) unfold follows in tt)
+        (lin square (reify atom) unfold follows in tt) in
+    let rd = speed-quotient d a D A in
+    let rr = speed-quotient-rel d a D A low in
+    (sqrt-normal x (rd.0,
+        lin (rr.0 & bounds.0) (reify atom) unfold follows in tt,
+        lin (rr.1 & bounds.1) (reify atom) unfold follows in tt)).0
 
-pub triangle : (d a : Float) → Bound d 𝟘 (nat 2000) → Bound a limit_lo limit_hi
-    → 1 // (2 ^ 68) ≤ val d → Triangle d a
-triangle d a D A low =
+pub triangle : (d a r : Float) → Bound d 𝟘 (nat (2 ^ 43)) → Bound a limit_lo limit_hi
+    → 1 // (2 ^ 74) ≤ val d → val d ≤ val a * ramp_square
+    → Good r → val r ≡ minimum (val (raw-ramp d a)) (val half_time)
+    → Triangle d a r
+triangle d a r D A low square good eq =
     let x = cruise d a in
     let q = val d / val a in
-    let r = val (triangle-ramp d a) in
-    let bounds = distance-ratio d a D A low in
+    let s = val (raw-ramp d a) in
+    let H = nat 3500 in
+    let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+    let av : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let bounds = quotient-bounds (val d) (val a) (1 // (2 ^ 104)) ramp_square a0
+        (lin (low & A.2) (reify atom) unfold follows in tt)
+        (lin square (reify atom) unfold follows in tt) in
     let rd = speed-quotient d a D A in
     let rr = speed-quotient-rel d a D A low in
     let sqrt = sqrt-normal x (rd.0,
         lin (rr.0 & bounds.0) (reify atom) unfold follows in tt,
         lin (rr.1 & bounds.1) (reify atom) unfold follows in tt) in
-    let upper : r ≤ nat 100000 = elim (≤_dec r (nat 100000)) [
-      | inl small ↦ small
-      | inr large ↦
-        let power = square-increasing (nat 100000) r (unfold computes in (λ h. h)) large in
-        absurd (lin (power & sqrt.2.1 & rr.1 & bounds.1) (reify atom) unfold follows in tt)
-    ] in
-    let rel = rel-chain (ε + ε) (nat 9 * ε) (nat 12 * ε) q (val x) (r * r)
+    let rel = rel-chain (ε + ε) (nat 9 * ε) ((23 // 2) * ε) q (val x) (s * s)
         (unfold computes in (tt, tt, tt, tt, tt)) (lin bounds.0 (reify atom) unfold follows in tt) rr sqrt.2 in
-    let scaled = rel-scale _ q (r * r) (val a) (lin A.1 (reify atom) unfold follows in tt) rel in
-    let e = cancel (val d) (val a) (lin A.1 (reify atom) unfold follows in tt) in
+    let scaled = rel-scale _ q (s * s) (val a) av rel in
+    let e = cancel (val d) (val a) a0 in
+    let error : Rel ((23 // 2) * ε) (val d) (val a * s * s) =
+        (lin (scaled.0 & multiple (𝟙 - (23 // 2) * ε) e) (reify atom) unfold follows in tt,
+         lin (scaled.1 & multiple (𝟙 + (23 // 2) * ε) e) (reify atom) unfold follows in tt) in
+    let value : val r ≡ minimum s H = eq ∙ ap (minimum s) half-time-val in
+    let s0 : 𝟘 ≤ s = sqrt.1 in
+    let H0 : 𝟘 ≤ H = unfold computes in tt in
+    let m = min-bounds s H 𝟘 s0 H0 in
+    let close : Rel ((23 // 2) * ε) (val d) (val a * val r * val r) = elim (≤_dec s H) [
+      | inl short ↦
+          let is : val r ≡ s = value ∙ min-left s H short in
+          rw is error
+      | inr long ↦
+          let is : val r ≡ H = value ∙ min-right s H long in
+          let ss = square-mono H s H0 (lin long (reify atom) unfold follows in tt) in
+          let top : val a * H * H ≤ val a * s * s = lin (ss ✕ av) (reify atom) unfold follows in tt in
+          let bottom : val d ≤ val a * H * H = lin square (reify atom) unfold follows in tt in
+          let d0 : 𝟘 ≤ val d = lin low (reify atom) unfold follows in tt in
+          let small : 𝟘 ≤ (23 // 2) * ε = unfold computes in tt in
+          rw is (lin (bottom & small ✕ d0) (reify atom) unfold follows in tt,
+                 lin (top & error.1) (reify atom) unfold follows in tt)
+    ] in
     record {
-      ramp = (sqrt.0, sqrt-fits binary64 x);
-      nonnegative = sqrt.1;
-      ramp-bound = upper;
-      distance-error =
-        (lin (scaled.0 & multiple (𝟙 - nat 12 * ε) e) (reify atom) unfold follows in tt,
-         lin (scaled.1 & multiple (𝟙 + nat 12 * ε) e) (reify atom) unfold follows in tt);
+      good = good;
+      root = sqrt.0;
+      nonnegative = lin (value & m.0) (reify atom) unfold follows in tt;
+      ramp-bound = lin (value & m.2) (reify atom) unfold follows in tt;
+      distance-error = close;
     }
 
-pub triangle-time : (d a : Float) → Triangle d a
-    → Good (twice (triangle-ramp d a)) × (val (twice (triangle-ramp d a)) ≡ nat 2 * val (triangle-ramp d a))
-triangle-time d a H =
-    let r = triangle-ramp d a in
+pub triangle-time : (d a r : Float) → Triangle d a r
+    → Good (twice r) × (val (twice r) ≡ nat 2 * val r)
+triangle-time d a r H =
     let lo : 𝟘 ≤ val r + val r = lin H.nonnegative (reify atom) unfold follows in tt in
-    let t = twice_exact r H.ramp
+    let t = twice_exact r H.good
         (rw (O.abs_of_nonneg ℚ_algebra _ lo) (lin H.ramp-bound (reify atom) unfold follows in tt)) in
     (t.0, lin t.1 (reify atom) unfold follows in tt)
 
-pub triangle-profile : (d v a : Float) → Inputs d v a → 1 // (2 ^ 68) ≤ val d → Triangle d a
+pub triangle-profile : (d v a r : Float) → Inputs d v a → 1 // (2 ^ 74) ≤ val d
+    → val d ≤ val v * nat 7000 → Triangle d a r
     → val (cruise d v) ≤ val (cruise v a)
-    → Limits v a (twice (triangle-ramp d a), triangle-ramp d a, a)
-      × Timing (twice (triangle-ramp d a), triangle-ramp d a, a)
-      × Reaches d (twice (triangle-ramp d a), triangle-ramp d a, a)
-triangle-profile d v a I lo H branch =
+    → Limits v a (twice r, r, a) × Timing (twice r, r, a) × Reaches d (twice r, r, a)
+triangle-profile d v a r I lo linear H branch =
     let D = distance d I.0 in
     let V = limit v I.1 in
     let A = limit a I.2 in
-    let r = triangle-ramp d a in
+    let DB : Bound d 𝟘 (nat (2 ^ 43)) = (D.0, D.1, lin (linear & V.2) (reify atom) unfold follows in tt) in
     let t = twice r in
     let av = val a in
     let vv = val v in
@@ -202,7 +261,7 @@ triangle-profile d v a I lo H branch =
     let vp : 𝟘 < vv = lin V.1 (reify atom) unfold follows in tt in
     let v0 : 𝟘 ≤ vv = lin V.1 (reify atom) unfold follows in tt in
     let vs : 𝟘 ≤ vv * vv = lin (v0 ✕ v0) (reify atom) unfold follows in tt in
-    let s = speed-quotient-rel d v D V lo in
+    let s = speed-quotient-rel d v DB V lo in
     let c = tau-rel v a V A in
     let speed = cancel (val d) vv vp in
     let tau = cancel vv av (lin A.1 (reify atom) unfold follows in tt) in
@@ -212,10 +271,10 @@ triangle-profile d v a I lo H branch =
         lin (c.1 ✕ a0) (reify atom) unfold follows in tt in
     let drive : (𝟙 - (ε + ε)) * (av * val d) ≤ (𝟙 + ε + ε) * (vv * vv) = lin
         (b ✕ a0 & cv ✕ v0 & multiple ((𝟙 + ε + ε) * vv) tau) (reify atom) unfold follows in tt in
-    let peak2 : peak * peak ≤ (𝟙 + nat 12 * ε) * (av * val d) = lin
+    let peak2 : peak * peak ≤ (𝟙 + (23 // 2) * ε) * (av * val d) = lin
         (H.distance-error.1 ✕ a0) (reify atom) unfold follows in tt in
     let shrink : 𝟘 < 𝟙 - (ε + ε) = unfold computes in (λ h. h) in
-    let swell : 𝟘 ≤ 𝟙 + nat 12 * ε = unfold computes in tt in
+    let swell : 𝟘 ≤ 𝟙 + (23 // 2) * ε = unfold computes in tt in
     let max_peak : peak ≤ margin * vv = elim (≤_dec peak (margin * vv)) [
       | inl ok ↦ ok
       | inr too_high ↦
@@ -224,62 +283,100 @@ triangle-profile d v a I lo H branch =
         absurd (lin (overspeed ✕ shrink & drive ✕ swell & peak2 ✕ shrink & vs)
           (reify atom) unfold follows in tt)
     ] in
-    let te = (triangle-time d a H).1 in
+    let te = (triangle-time d a r H).1 in
     let area : val a * val r * (val t - val r) ≡ val a * val r * val r =
       lin (multiple (val a * val r) te) (reify atom) unfold follows in tt in
+    let e0 : 𝟘 ≤ (23 // 2) * ε = unfold computes in tt in
     ((a0, lin a0 (reify atom) unfold follows in tt, max_peak),
      (lin (te & H.nonnegative) (reify atom) unfold follows in tt,
       lin (te & H.ramp-bound & t-hi-val) (reify atom) unfold follows in tt,
       lin H.nonnegative (reify atom) unfold follows in tt,
       lin te (reify atom) unfold follows in tt),
-     reaches t r a d (lin (area & H.distance-error.0 & D.2) (reify atom) unfold follows in tt)
-       (lin (area & H.distance-error.1 & D.2) (reify atom) unfold follows in tt))
+     reaches t r a d D.1 (lin (area & H.distance-error.0) (reify atom) unfold follows in tt)
+       (lin (area & H.distance-error.1) (reify atom) unfold follows in tt))
 
-pub trapezoid-time : (d v a : Float) → Inputs d v a → 1 // (2 ^ 68) ≤ val d
+pub trapezoid-time : (d v a : Float) → Inputs d v a → Fitted d v a
     → Round (cruise-time d v a) (val (cruise d v) + val (cruise v a))
-trapezoid-time d v a I lo =
+trapezoid-time d v a I F =
     let D = distance d I.0 in
     let V = limit v I.1 in
     let A = limit a I.2 in
-    let X = speed-quotient d v D V in
+    let DB : Bound d 𝟘 (nat (2 ^ 43)) = (D.0, D.1, F.upper) in
+    let X = speed-quotient d v DB V in
     let R = tau-round v a V A in
-    let xr = speed-quotient-rel d v D V lo in
+    let xr = speed-quotient-rel d v DB V F.lower in
     let tr = tau-rel v a V A in
+    let ratio = quotient-bounds (val d) (val v) 𝟘 (nat 7000) (lin V.1 (reify atom) unfold follows in tt)
+        (lin D.1 (reify atom) unfold follows in tt) (lin F.linear (reify atom) unfold follows in tt) in
     sum (cruise d v) (cruise v a) X.0 R.0 (lin (X.1 & R.1) (reify atom) unfold follows in tt)
-     (lin (xr.1 & tr.1 & (distance-ratio d v D V lo).1 & (tau-bounds v a V A).1)
-       (reify atom) unfold follows in tt)
+     (lin (xr.1 & tr.1 & ratio.1 & (tau-bounds v a V A).1) (reify atom) unfold follows in tt)
 
-pub trapezoid-profile : (d v a : Float) → Inputs d v a → 1 // (2 ^ 68) ≤ val d
-    → val (cruise v a) ≤ val (cruise d v)
-    → Limits v a (cruise-time d v a, cruise v a, a)
-      × Timing (cruise-time d v a, cruise v a, a)
-      × Reaches d (cruise-time d v a, cruise v a, a)
-trapezoid-profile d v a I lo branch =
+-- In the trapezoid branch the rounded ramp fits in half of the longest duration.
+pub short-tau : (d v a : Float) → Inputs d v a → Fitted d v a
+    → val (cruise v a) ≤ val (cruise d v) → val (cruise v a) ≤ nat 3500
+short-tau d v a I F branch =
     let D = distance d I.0 in
     let V = limit v I.1 in
     let A = limit a I.2 in
+    let H = nat 3500 in
+    let a0 : 𝟘 < val a = lin A.1 (reify atom) unfold follows in tt in
+    let v0 : 𝟘 < val v = lin V.1 (reify atom) unfold follows in tt in
+    let held : fl binary64 H ≡ H = fl-nat binary64 3500 omega in
+    let tb = tau-bounds v a V A in
+    let tv = div_val binary64 v a V.0 A.0 (λ z. native.Rat.<_irrefl 𝟘 (rw z at a0))
+        (nonneg-range (val v / val a) (lin tb.0 (reify atom) unfold follows in tt)
+          (lin tb.1 (reify atom) unfold follows in tt)) in
+    elim (≤_dec (val v / val a) H) [
+      | inl short ↦
+          lin (tv.1 & held & fl_mono binary64 (val v / val a) H short) (reify atom) unfold follows in tt
+      | inr long ↦
+          let av : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+          let fast : H * val a ≤ val v = lin (long ✕ av & cancel (val v) (val a) a0)
+              (reify atom) unfold follows in tt in
+          let x = quotient-bounds (val d) (val v) 𝟘 H v0 (lin D.1 (reify atom) unfold follows in tt)
+              (lin (F.square & fast) (reify atom) unfold follows in tt) in
+          let dv = div_val binary64 d v D.0 V.0 (λ z. native.Rat.<_irrefl 𝟘 (rw z at v0))
+              (nonneg-range (val d / val v) x.0 (lin x.1 (reify atom) unfold follows in tt)) in
+          lin (branch & dv.1 & held & fl_mono binary64 (val d / val v) H x.1)
+              (reify atom) unfold follows in tt
+    ]
+
+pub trapezoid-profile : (d v a t : Float) → Inputs d v a → Fitted d v a
+    → val (cruise v a) ≤ val (cruise d v)
+    → IsFinite t → val t ≡ minimum (val (cruise-time d v a)) (val t_hi)
+    → Limits v a (t, cruise v a, a)
+      × Timing (t, cruise v a, a)
+      × Reaches d (t, cruise v a, a)
+trapezoid-profile d v a t I F branch finite eq =
+    let D = distance d I.0 in
+    let V = limit v I.1 in
+    let A = limit a I.2 in
+    let DB : Bound d 𝟘 (nat (2 ^ 43)) = (D.0, D.1, F.upper) in
+    let lo = F.lower in
     let r = cruise v a in
     let x = cruise d v in
-    let t = cruise-time d v a in
+    let raw = cruise-time d v a in
     let rv = val r in
     let xv = val x in
     let av = val a in
     let vv = val v in
-    let tv = val t in
-    let u = tv - rv in
+    let T = val raw in
+    let H = nat 7000 in
+    let u = T - rv in
     let a0 : 𝟘 ≤ av = lin A.1 (reify atom) unfold follows in tt in
     let v0 : 𝟘 ≤ vv = lin V.1 (reify atom) unfold follows in tt in
-    let ratios = distance-ratio d v D V lo in
+    let ratio = quotient-bounds (val d) vv (1 // (2 ^ 104)) H (lin V.1 (reify atom) unfold follows in tt)
+        (lin (lo & V.2) (reify atom) unfold follows in tt) (lin F.linear (reify atom) unfold follows in tt) in
     let tb = tau-bounds v a V A in
     let c = tau-round v a V A in
-    let s = speed-quotient d v D V in
+    let s = speed-quotient d v DB V in
     let tr = tau-rel v a V A in
-    let sr = speed-quotient-rel d v D V lo in
-    let ts = trapezoid-time d v a I lo in
-    let xr : 1 // (2 ^ 90) ≤ xv = lin (sr.0 & ratios.0) (reify atom) unfold follows in tt in
-    let xplusr : xv + rv ≤ Wide = lin (sr.1 & tr.1 & ratios.1 & tb.1) (reify atom) unfold follows in tt in
+    let sr = speed-quotient-rel d v DB V lo in
+    let ts = trapezoid-time d v a I F in
+    let xr : 1 // (2 ^ 105) ≤ xv = lin (sr.0 & ratio.0) (reify atom) unfold follows in tt in
+    let xplusr : xv + rv ≤ Wide = lin (sr.1 & tr.1 & ratio.1 & tb.1) (reify atom) unfold follows in tt in
     let re = relative _ _ ts (lin (xr & c.1) (reify atom) unfold follows in tt) in
-    let T = add_val binary64 x r s.0 c.0
+    let TV = add_val binary64 x r s.0 c.0
       (nonneg-range _ (lin (s.1 & c.1) (reify atom) unfold follows in tt) xplusr) in
     let rd = twice_exact r (c.0, div-fits binary64 v a)
       (rw (O.abs_of_nonneg ℚ_algebra _ (lin c.1 (reify atom) unfold follows in tt))
@@ -305,9 +402,52 @@ trapezoid-profile d v a I lo branch =
         (unfold computes in (tt, tt, tt, tt, tt)) v0 s.1 vp urel in
     let g = rel-chain (ε + ε) (nat 7 * ε) (nat 10 * ε) (val d) (vv * xv) _
         (unfold computes in (tt, tt, tt, tt, tt)) D.1 vxp y in
+    let short = short-tau d v a I F branch in
+    let hv = t-hi-val in
+    let value : val t ≡ minimum T H = eq ∙ ap (minimum T) hv in
+    let r0 : 𝟘 ≤ rv = c.1 in
+    let H0 : 𝟘 ≤ H = unfold computes in tt in
+    let t0 : 𝟘 ≤ T = lin ts.1 (reify atom) unfold follows in tt in
+    let bounds = min-bounds T H 𝟘 t0 H0 in
+    let twice : rv + rv ≤ T = lin (rd.1 & rround.1 & mono & TV.1) (reify atom) unfold follows in tt in
+    let double : nat 2 * rv ≤ minimum T H = elim (≤_dec T H) [
+      | inl under ↦ rw (min-left T H under) (lin twice (reify atom) unfold follows in tt)
+      | inr over ↦ rw (min-right T H over) (lin short (reify atom) unfold follows in tt)
+    ] in
+    let small : 𝟘 ≤ (23 // 2) * ε = unfold computes in tt in
+    let slop : 𝟘 ≤ (23 // 2) * ε - nat 10 * ε = unfold computes in tt in
+    let rest : (neg (slack (val d)) ≤ av * rv * (val t - rv) - val d)
+        × (av * rv * (val t - rv) - val d ≤ slack (val d)) = elim (≤_dec T H) [
+      | inl under ↦
+          let is : val t ≡ T = value ∙ min-left T H under in
+          (lin (multiple (av * rv) is & g.0 & slop ✕ D.1) (reify atom) unfold follows in tt,
+           lin (multiple (av * rv) is & g.1 & slop ✕ D.1) (reify atom) unfold follows in tt)
+      | inr over ↦
+          let is : val t ≡ H = value ∙ min-right T H over in
+          let halved = half-exact t_hi hi-duration hi-fits in
+          let half : val (fixed-half t_hi) ≡ nat 3500 =
+            lin (halved.1 & hv) (reify atom) unfold follows in tt in
+          let ramp_is : rv ≡ minimum (val (fixed-half t_hi)) rv =
+            sym (ap (λ h. minimum h rv) half ∙ elim (≤_dec (nat 3500) rv) [
+              | inl tie ↦
+                  let e : nat 3500 ≡ rv = lin (tie & short) (reify atom) unfold follows in tt in
+                  ap (minimum (nat 3500)) (sym e) ∙ min-left (nat 3500) (nat 3500)
+                      (lin (tie & short) (reify atom) unfold follows in tt) ∙ e
+              | inr below ↦ min-right (nat 3500) rv (lin below (reify atom) unfold follows in tt)
+            ]) in
+          let R = ramp t_hi v a r hi-duration hi-fits V A c.0 ramp_is in
+          let E = area-round t_hi v a r hi-duration R in
+          let ar : 𝟘 ≤ av * rv = lin (a0 ✕ r0) (reify atom) unfold follows in tt in
+          let below : av * rv * (H - rv) ≤ av * rv * u =
+            lin (over ✕ ar) (reify atom) unfold follows in tt in
+          let five : 𝟘 ≤ (23 // 2) * ε - nat 5 * ε = unfold computes in tt in
+          (lin (multiple (av * rv) is & E.shape-error.0 ✕ a0 & F.fits & five ✕ D.1 & hv
+              & multiple (av * rv) hv) (reify atom) unfold follows in tt,
+           lin (multiple (av * rv) is & below & g.1 & slop ✕ D.1) (reify atom) unfold follows in tt)
+    ] in
     ((a0, lin a0 (reify atom) unfold follows in tt, lin (vp.1 & v0) (reify atom) unfold follows in tt),
-     (ts.1, lin (re.1 & sr.1 & tr.1 & ratios.1 & tb.1 & t-hi-val) (reify atom) unfold follows in tt,
+     (lin (value & bounds.0) (reify atom) unfold follows in tt,
+      lin (value & bounds.2 & hv) (reify atom) unfold follows in tt,
       lin c.1 (reify atom) unfold follows in tt,
-      lin (rd.1 & rround.1 & mono & T.1) (reify atom) unfold follows in tt),
-     reaches t r a d (lin (D.2 & g.0) (reify atom) unfold follows in tt)
-       (lin (D.2 & g.1) (reify atom) unfold follows in tt))
+      lin (value & double) (reify atom) unfold follows in tt),
+     reaches t r a d D.1 rest.0 rest.1)

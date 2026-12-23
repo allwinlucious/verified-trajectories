@@ -1,179 +1,376 @@
+-- The contracts of the feasibility test and of with_duration.
 from RattleGenerated.Prelude use ThisTarget
 mod FixedGoals ⦃this_target : ThisTarget⦄ where
 
 from Rattle.position.crate.proofs.Feasible use real-feasible
 from Rattle.position.crate.needs use
+    motion-exact_fits-returns-goal,
+    motion-fits-not_nan_div-tau-goal,
+    motion-fits-min_float-r-requires-goal,
+    motion-fits-not_nan_mul-area-goal,
+    motion-fits-not_nan_mul-capacity-goal,
+    motion-fits-not_nan_mul-capacity-2-goal,
+    motion-fits-returns-then-d-capacity-goal,
+    motion-fits-not_nan_mul-capacity-3-goal,
+    motion-fits-returns-then-d-capacity-2-goal,
+    motion-fits-exact_fits-requires-goal,
+    motion-with_duration-returns-then-not-fits-clause-real_feasibility-goal,
     motion-with_duration-returns-then-d-eq0-clause-real_feasibility-goal,
-    motion-with_duration-returns-then-d-upper-clause-real_feasibility-goal,
     motion-with_duration-returns-clause-real_feasibility-goal,
+    motion-with_duration-not_nan_div-tau-goal,
     motion-with_duration-min_float-r-requires-goal,
     motion-with_duration-not_nan_mul-area-goal,
-    motion-with_duration-not_nan_mul-capacity-goal,
-    motion-with_duration-not_nan_mul-upper-goal,
-    motion-with_duration-returns-then-d-upper-clause-feasible-goal,
     motion-with_duration-not_nan_div-requested-goal,
     motion-with_duration-min_float-k-requires-goal,
     motion-with_duration-returns-clause-accepted-goal,
     motion-with_duration-returns-clause-feasible-goal
-from Rattle.position.crate.proofs.Arithmetic use finite-number, distance, limit, lt-true, lt-false, not-zero
-from Rattle.position.crate.proofs.Profiles use cruise, margin, tau-round
-from Rattle.position.crate.proofs.Fixed use accepted, Area, area-round, fixed-area, fixed-half, half-round,
-    ramp, Ramp, rounded-cap, rounded-remaining, threshold, threshold-round, requested-round
-from Rattle.position.specs use Capacity, Duration, Inputs, minimum
-from RattleFloats.Ieee use Float
-from RattleFloats.Value use IsFinite, val
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from reals.Rational.Rat use ◌*◌, ◌≤◌
-from std.Path use refl, ◌≡◌
+from Rattle.position.crate.proofs.Arithmetic use finite-number, distance, duration, limit, le-true, le-false,
+    lt-true, not-zero, cancel
+from Rattle.position.crate.proofs.Algebra use min-left, min-right
+from Rattle.position.crate.proofs.Exact use value-bits
+from Rattle.position.crate.proofs.Profiles use cruise, capacity-nonneg, tau-round
+from Rattle.position.crate.proofs.Fixed use accepted, Area, area-round, fixed-area, fixed-half, half-exact,
+    ramp, Ramp, Test, test-round, requested-round
+from Rattle.position.specs use Capacity, Duration, Fits, Inputs, Normal, minimum, unit, value
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Value use IsFinite, least_normal, val
+from RattleTriples.Tests use T
+use RattleFloats.Ieee as F
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use mul_cancel
+from native.Rat use ≤_dec
+from std.Bool use true≢false
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+positive : (x : Float) → Normal x → 𝟘 < val x
+positive x h =
+    let low : 𝟘 < least_normal binary64 = unfold computes in (λ h. h) in
+    lin (low & h.2) (reify atom) unfold follows in tt
+
+pub motion-exact_fits-returns {𝓁} : motion-exact_fits-returns-goal {𝓁}
+motion-exact_fits-returns h =
+    let a = h.args in
+    let Nt = h.requires.0 in
+    let Nd = h.requires.1 in
+    let Nv = h.requires.2 in
+    let Na = h.requires.3 in
+    let T : h.decode-t.result.0 ≡ val a.t =
+      h.decode-t.ensures.value ∙ ap value h.to_bits.ensures.value ∙ value-bits a.t Nt in
+    let D : h.decode-d.result.0 ≡ val a.d =
+      h.decode-d.ensures.value ∙ ap value h.to_bits-2.ensures.value ∙ value-bits a.d Nd in
+    let V : h.decode-v.result.0 ≡ val a.v =
+      h.decode-v.ensures.value ∙ ap value h.to_bits-3.ensures.value ∙ value-bits a.v Nv in
+    let A : h.decode-a.result.0 ≡ val a.a =
+      h.decode-a.ensures.value ∙ ap value h.to_bits-4.ensures.value ∙ value-bits a.a Na in
+    let half = val a.t * (1 // 2) in
+    let H : h.times-half.result.0 ≡ half =
+      h.times-half.ensures.value
+      ∙ lin (multiple h.constant.result.0 T & multiple (val a.t) h.constant.ensures.value)
+          (reify atom) unfold follows in tt in
+    let AH : h.times.result.0 ≡ val a.a * half =
+      h.times.ensures.value
+      ∙ lin (multiple h.times-half.result.0 A & multiple (val a.a) H) (reify atom) unfold follows in tt in
+    let tau = val a.v / val a.a in
+    let a0 : 𝟘 < val a.a = positive a.a Na in
+    let av : 𝟘 ≤ val a.a = lin a0 (reify atom) unfold follows in tt in
+    let ratio = cancel (val a.v) (val a.a) a0 in
+    elim h.if-at_most.branch [
+      | inl way ↦
+          let small : val a.a * half ≤ val a.v =
+            lin (h.at_most.ensures.value way.if-at_most.is & AH & V) (reify atom) unfold follows in tt in
+          let order : half ≤ tau = mul_cancel ℚ_algebra _ _ (val a.a) a0
+              (lin (small & ratio) (reify atom) unfold follows in tt) in
+          let squared : way.times-then-at_most.result.0 ≡ half * half =
+            way.times-then-at_most.ensures.value
+            ∙ lin (multiple h.times-half.result.0 H & multiple half H) (reify atom) unfold follows in tt in
+          let right : way.times-then-at_most-2.result.0 ≡ val a.a * (half * half) =
+            way.times-then-at_most-2.ensures.value
+            ∙ lin (multiple way.times-then-at_most.result.0 A & multiple (val a.a) squared)
+                (reify atom) unfold follows in tt in
+          let cap : Capacity a.t a.v a.a ≡ val a.a * (half * half) =
+            ap (λ r. val a.a * r * (val a.t - r)) (min-left half tau order)
+            ∙ ring (reify atom) (unfold alike in tt) in
+          (λ e. lin (way.at_most-then-at_most.ensures.value (sym way.value-is ∙ e) & D & right & cap)
+              (reify atom) unfold follows in tt,
+           λ e. lin (way.at_most-then-at_most.ensures.back (sym way.value-is ∙ e) & D & right & cap)
+              (reify atom) unfold follows in tt)
+      | inr way ↦
+          let large : val a.v < val a.a * half =
+            lin (h.at_most.ensures.back way.if-at_most.is & AH & V) (reify atom) unfold follows in tt in
+          let order : tau < half = λ back.
+            lin (large & back ✕ av & ratio) (reify atom) unfold follows in tt in
+          let cap : Capacity a.t a.v a.a * val a.a ≡ val a.v * (val a.a * val a.t - val a.v) =
+            ap (λ r. val a.a * r * (val a.t - r) * val a.a) (min-right half tau order)
+            ∙ lin (multiple (val a.a * val a.t - val a.a * tau - val a.v) ratio
+                & multiple (val a.v) ratio) (reify atom) unfold follows in tt in
+          let left : way.plus-left.result.0 ≡ val a.a * val a.d + val a.v * val a.v =
+            way.plus-left.ensures.value
+            ∙ lin (way.times-else-at_most.ensures.value & way.times-else-at_most-2.ensures.value
+                & multiple h.decode-a.result.0 D & multiple (val a.d) A
+                & multiple h.decode-v.result.0 V & multiple (val a.v) V)
+                (reify atom) unfold follows in tt in
+          let av-product : way.times-else-at_most-3.result.0 ≡ val a.a * val a.v =
+            way.times-else-at_most-3.ensures.value
+            ∙ lin (multiple h.decode-a.result.0 V & multiple (val a.v) A) (reify atom) unfold follows in tt in
+          let right : way.times-else-at_most-4.result.0 ≡ val a.a * val a.v * val a.t =
+            way.times-else-at_most-4.ensures.value
+            ∙ lin (multiple way.times-else-at_most-3.result.0 T & multiple (val a.t) av-product)
+                (reify atom) unfold follows in tt in
+          (λ e.
+             let le = way.at_most-else-at_most.ensures.value (sym way.value-is ∙ e) in
+             mul_cancel ℚ_algebra _ _ (val a.a) a0
+                 (lin (le & left & right & cap) (reify atom) unfold follows in tt),
+           λ e.
+             let lt = way.at_most-else-at_most.ensures.back (sym way.value-is ∙ e) in
+             λ back. lin (lt & left & right & cap & back ✕ av) (reify atom) unfold follows in tt)
+    ]
+
+pub motion-fits-not_nan_div-tau {𝓁} : motion-fits-not_nan_div-tau-goal {𝓁}
+motion-fits-not_nan_div-tau h =
+    let I = h.requires.inputs in
+    finite-number _ (tau-round h.args.v h.args.a (limit h.args.v I.1) (limit h.args.a I.2)).0
+
+pub motion-fits-min_float-r-requires {𝓁} : motion-fits-min_float-r-requires-goal {𝓁}
+motion-fits-min_float-r-requires h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let half = half-exact a.t h.requires.duration h.ranges.t.0 in
+    let tau = tau-round a.v a.a (limit a.v I.1) (limit a.a I.2) in
+    (rw h.half.is half.0, rw h.tau.is tau.0)
+
+ramp-proof : (t d v a r : Float) → Inputs d v a → Duration t → T (F.fits binary64 t)
+    → IsFinite r → val r ≡ minimum (val (fixed-half t)) (val (cruise v a)) → Ramp t v a r
+ramp-proof t d v a r I D fit R eq = ramp t v a r D fit (limit v I.1) (limit a I.2) R eq
+
+pub motion-fits-not_nan_mul-area {𝓁} : motion-fits-not_nan_mul-area-goal {𝓁}
+motion-fits-not_nan_mul-area h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    rw h.remaining.is (finite-number _ E.actual.0)
+
+pub motion-fits-not_nan_mul-capacity {𝓁} : motion-fits-not_nan_mul-capacity-goal {𝓁}
+motion-fits-not_nan_mul-capacity h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    rw (h.area.is, h.remaining.is) (finite-number _ P.finite)
+
+pub motion-fits-not_nan_mul-capacity-2 {𝓁} : motion-fits-not_nan_mul-capacity-2-goal {𝓁}
+motion-fits-not_nan_mul-capacity-2 h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    rw (h.capacity.is, h.area.is, h.remaining.is) (finite-number _ P.low-finite)
+
+pub motion-fits-not_nan_mul-capacity-3 {𝓁} : motion-fits-not_nan_mul-capacity-3-goal {𝓁}
+motion-fits-not_nan_mul-capacity-3 h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    rw (h.capacity.is, h.area.is, h.remaining.is) (finite-number _ P.high-finite)
+
+pub motion-fits-returns-then-d-capacity {𝓁} : motion-fits-returns-then-d-capacity-goal {𝓁}
+motion-fits-returns-then-d-capacity h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let below : val a.d ≤ val (F.mul binary64 h.capacity.result (F.of_bits binary64 4607182418800017344)) =
+        le-true _ _ (distance a.d I.0).0 (rw (h.capacity.is, h.area.is, h.remaining.is) P.low-finite)
+          h.if-d-capacity.is in
+    let low : val (F.mul binary64 h.capacity.result (F.of_bits binary64 4607182418800017344))
+        ≤ Capacity a.t a.v a.a = rw (h.capacity.is, h.area.is, h.remaining.is) P.below in
+    (λ _. lin (below & low) (reify atom) unfold follows in tt, λ e. absurd (true≢false e))
+
+pub motion-fits-returns-then-d-capacity-2 {𝓁} : motion-fits-returns-then-d-capacity-2-goal {𝓁}
+motion-fits-returns-then-d-capacity-2 h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let above : val (F.mul binary64 h.capacity.result (F.of_bits binary64 4607182418800017440)) < val a.d =
+        lt-true _ _ (rw (h.capacity.is, h.area.is, h.remaining.is) P.high-finite) (distance a.d I.0).0
+          h.if-d-capacity-2.is in
+    let high : Capacity a.t a.v a.a
+        ≤ val (F.mul binary64 h.capacity.result (F.of_bits binary64 4607182418800017440)) =
+        rw (h.capacity.is, h.area.is, h.remaining.is) P.above in
+    (λ e. absurd (true≢false (sym e)), λ _. lin (above & high) (reify atom) unfold follows in tt)
+
+pub motion-fits-exact_fits-requires {𝓁} : motion-fits-exact_fits-requires-goal {𝓁}
+motion-fits-exact_fits-requires h =
+    let a = h.args in
+    let I = h.requires.inputs in
+    let D = h.requires.duration in
+    let r = h.min_float-r.result in
+    let claim = h.min_float-r.ensures.value in
+    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
+        rw (← h.half.is, ← h.tau.is) claim.1 in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let above = le-false _ _ (distance a.d I.0).0 (rw (h.capacity.is, h.area.is, h.remaining.is) P.low-finite)
+        h.if-d-capacity.is in
+    let low : 1 // (2 ^ 200) ≤ val (F.mul binary64 h.capacity.result (F.of_bits binary64 4607182418800017344)) =
+        rw (h.capacity.is, h.area.is, h.remaining.is) P.positive in
+    let floor : least_normal binary64 ≤ 1 // (2 ^ 200) = unfold computes in tt in
+    let T = duration a.t D in
+    let V = limit a.v I.1 in
+    let A = limit a.a I.2 in
+    let tiny : least_normal binary64 ≤ 1 // (2 ^ 40) = unfold computes in tt in
+    ((T.0, h.ranges.t.0, lin (tiny & T.1) (reify atom) unfold follows in tt),
+     ((distance a.d I.0).0, h.ranges.d.0, lin (floor & low & above) (reify atom) unfold follows in tt),
+     (V.0, h.ranges.v.0, lin (tiny & V.1) (reify atom) unfold follows in tt),
+     (A.0, h.ranges.a.0, lin (tiny & A.1) (reify atom) unfold follows in tt))
+
+pub motion-with_duration-returns-then-d-eq0-clause-real_feasibility {𝓁}
+    : motion-with_duration-returns-then-d-eq0-clause-real_feasibility-goal {𝓁}
+motion-with_duration-returns-then-d-eq0-clause-real_feasibility h =
+    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
+
+pub motion-with_duration-returns-then-not-fits-clause-real_feasibility {𝓁}
+    : motion-with_duration-returns-then-not-fits-clause-real_feasibility-goal {𝓁}
+motion-with_duration-returns-then-not-fits-clause-real_feasibility h =
+    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
+
+pub motion-with_duration-returns-clause-real_feasibility {𝓁}
+    : motion-with_duration-returns-clause-real_feasibility-goal {𝓁}
+motion-with_duration-returns-clause-real_feasibility h =
+    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
+
+pub motion-with_duration-not_nan_div-tau {𝓁} : motion-with_duration-not_nan_div-tau-goal {𝓁}
+motion-with_duration-not_nan_div-tau h =
+    let I = h.requires.inputs in
+    finite-number _ (tau-round h.args.v h.args.a (limit h.args.v I.1) (limit h.args.a I.2)).0
 
 pub motion-with_duration-min_float-r-requires {𝓁} : motion-with_duration-min_float-r-requires-goal {𝓁}
 motion-with_duration-min_float-r-requires h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
-    let half = half-round a.t T in
+    let half = half-exact a.t h.requires.duration h.ranges.t.0 in
     let tau = tau-round a.v a.a (limit a.v I.1) (limit a.a I.2) in
     (rw h.half.is half.0, rw h.tau.is tau.0)
-
-ramp-proof : (t d v a r : Float) → Inputs d v a → Duration t
-    → IsFinite r → val r ≡ minimum (val (fixed-half t)) (val (cruise v a)) → Ramp t v a r
-ramp-proof t d v a r I T R eq = ramp t v a r T (limit v I.1) (limit a I.2) R eq
 
 pub motion-with_duration-not_nan_mul-area {𝓁} : motion-with_duration-not_nan_mul-area-goal {𝓁}
 motion-with_duration-not_nan_mul-area h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
+    let D = h.requires.duration in
     let r = h.min_float-r.result in
     let claim = h.min_float-r.ensures.value in
     let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
         rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
     rw h.remaining.is (finite-number _ E.actual.0)
-
-pub motion-with_duration-not_nan_mul-capacity {𝓁} : motion-with_duration-not_nan_mul-capacity-goal {𝓁}
-motion-with_duration-not_nan_mul-capacity h =
-    let a = h.args in
-    let I = h.requires.inputs in
-    let T = h.requires.duration in
-    let r = h.min_float-r.result in
-    let claim = h.min_float-r.ensures.value in
-    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
-        rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let J = rounded-cap a.t a.v a.a r (limit a.a I.2) E in
-    rw (h.area.is, h.remaining.is) (finite-number _ J.0)
-
-pub motion-with_duration-not_nan_mul-upper {𝓁} : motion-with_duration-not_nan_mul-upper-goal {𝓁}
-motion-with_duration-not_nan_mul-upper h =
-    let a = h.args in
-    let I = h.requires.inputs in
-    let T = h.requires.duration in
-    let r = h.min_float-r.result in
-    let claim = h.min_float-r.ensures.value in
-    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
-        rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let P = threshold-round a.t a.v a.a r T (limit a.a I.2) R E in
-    rw (h.capacity.is, h.area.is, h.remaining.is) (finite-number _ P.finite)
-
-pub motion-with_duration-returns-then-d-upper-clause-feasible {𝓁} : motion-with_duration-returns-then-d-upper-clause-feasible-goal {𝓁}
-motion-with_duration-returns-then-d-upper-clause-feasible h =
-    let a = h.args in
-    let I = h.requires.inputs in
-    let T = h.requires.duration in
-    let r = h.min_float-r.result in
-    let claim = h.min_float-r.ensures.value in
-    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
-        rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let P = threshold-round a.t a.v a.a r T (limit a.a I.2) R E in
-    let finite : IsFinite h.upper.result = rw (h.upper.is, h.capacity.is, h.area.is, h.remaining.is) P.finite in
-    let lower : Capacity a.t a.v a.a ≤ val h.upper.result =
-        rw (h.upper.is, h.capacity.is, h.area.is, h.remaining.is) P.inner in
-    let exceeds = lt-true h.upper.result a.d finite (distance a.d I.0).0 h.if-d-upper.is in
-    (λ feasible. exceeds (lin (lower & feasible) (reify atom) unfold follows in tt), λ _. refl)
 
 pub motion-with_duration-not_nan_div-requested {𝓁} : motion-with_duration-not_nan_div-requested-goal {𝓁}
 motion-with_duration-not_nan_div-requested h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
+    let D = h.requires.duration in
     let r = h.min_float-r.result in
     let claim = h.min_float-r.ensures.value in
     let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
         rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let Q = requested-round a.t a.v a.a r a.d (distance a.d I.0) E in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let fits = h.fits.ensures.value.0 h.if-not-fits.is in
+    let Dd = distance a.d I.0 in
+    let Q = requested-round a.t a.v a.a r a.d Dd.0 Dd.1 (limit a.a I.2) E fits P in
     rw (h.area.is, h.remaining.is) (finite-number _ Q.0)
 
 pub motion-with_duration-min_float-k-requires {𝓁} : motion-with_duration-min_float-k-requires-goal {𝓁}
 motion-with_duration-min_float-k-requires h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
+    let D = h.requires.duration in
     let r = h.min_float-r.result in
     let claim = h.min_float-r.ensures.value in
     let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
         rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let Q = requested-round a.t a.v a.a r a.d (distance a.d I.0) E in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let fits = h.fits.ensures.value.0 h.if-not-fits.is in
+    let Dd = distance a.d I.0 in
+    let Q = requested-round a.t a.v a.a r a.d Dd.0 Dd.1 (limit a.a I.2) E fits P in
     (rw (h.requested.is, h.area.is, h.remaining.is) Q.0, (limit a.a I.2).0)
 
 pub motion-with_duration-returns-clause-accepted {𝓁} : motion-with_duration-returns-clause-accepted-goal {𝓁}
 motion-with_duration-returns-clause-accepted h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
+    let D = h.requires.duration in
     let r = h.min_float-r.result in
     let claim = h.min_float-r.ensures.value in
     let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
         rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let P = threshold-round a.t a.v a.a r T (limit a.a I.2) R E in
-    let finite : IsFinite h.upper.result = rw (h.upper.is, h.capacity.is, h.area.is, h.remaining.is) P.finite in
-    let below : val a.d ≤ val (threshold a.t r a.a) =
-        rw (← h.remaining.is, ← h.area.is, ← h.capacity.is, ← h.upper.is)
-          (lt-false h.upper.result a.d finite (distance a.d I.0).0 h.if-d-upper.is) in
+    let R = ramp-proof a.t a.d a.v a.a r I D h.ranges.t.0 claim.0 eq in
+    let E = area-round a.t a.v a.a r D R in
+    let P = test-round a.t a.v a.a r D (limit a.a I.2) E in
+    let fits = h.fits.ensures.value.0 h.if-not-fits.is in
+    let Dd = distance a.d I.0 in
+    let nonzero = not-zero a.d Dd.0 h.if-d-eq0.is in
+    let pos : 𝟘 < val a.d = λ back. nonzero (reals.Rational.RatLaws.≤_antisymm _ _ back Dd.1) in
     let k = h.min_float-k.result in
     let K = h.min_float-k.ensures.value in
     let selected : val k ≡ minimum (val (cruise a.d (fixed-area a.t r))) (val a.a) =
         rw (← h.remaining.is, ← h.area.is, ← h.requested.is) K.1 in
-    accepted a.t a.d a.v a.a r k T I (not-zero a.d (distance a.d I.0).0 h.if-d-eq0.is) R E P below K.0 selected
+    accepted a.t a.d a.v a.a r k D I pos R E P fits K.0 selected
 
 pub motion-with_duration-returns-clause-feasible {𝓁} : motion-with_duration-returns-clause-feasible-goal {𝓁}
 motion-with_duration-returns-clause-feasible h =
     let a = h.args in
     let I = h.requires.inputs in
-    let T = h.requires.duration in
-    let r = h.min_float-r.result in
-    let claim = h.min_float-r.ensures.value in
-    let eq : val r ≡ minimum (val (fixed-half a.t)) (val (cruise a.v a.a)) =
-        rw (← h.half.is, ← h.tau.is) claim.1 in
-    let R = ramp-proof a.t a.d a.v a.a r I T claim.0 eq in
-    let E = area-round a.t a.v a.a r T R in
-    let P = threshold-round a.t a.v a.a r T (limit a.a I.2) R E in
-    let finite : IsFinite h.upper.result = rw (h.upper.is, h.capacity.is, h.area.is, h.remaining.is) P.finite in
-    let bound : val h.upper.result ≤ margin * Capacity a.t a.v a.a =
-        rw (h.upper.is, h.capacity.is, h.area.is, h.remaining.is) P.outer in
-    let below = lt-false h.upper.result a.d finite (distance a.d I.0).0 h.if-d-upper.is in
-    (λ _. tt, λ exceeds. absurd (exceeds (lin (below & bound) (reify atom) unfold follows in tt)))
-
-pub motion-with_duration-returns-then-d-eq0-clause-real_feasibility {𝓁} : motion-with_duration-returns-then-d-eq0-clause-real_feasibility-goal {𝓁}
-motion-with_duration-returns-then-d-eq0-clause-real_feasibility h =
-    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
-
-pub motion-with_duration-returns-then-d-upper-clause-real_feasibility {𝓁} : motion-with_duration-returns-then-d-upper-clause-real_feasibility-goal {𝓁}
-motion-with_duration-returns-then-d-upper-clause-real_feasibility h =
-    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
-
-pub motion-with_duration-returns-clause-real_feasibility {𝓁} : motion-with_duration-returns-clause-real_feasibility-goal {𝓁}
-motion-with_duration-returns-clause-real_feasibility h =
-    real-feasible _ _ _ _ h.requires.inputs h.requires.duration
+    let D = h.requires.duration in
+    let fits = h.fits.ensures.value.0 h.if-not-fits.is in
+    let V = limit a.v I.1 in
+    let A = limit a.a I.2 in
+    let c0 = capacity-nonneg a.t a.v a.a D V A in
+    let m0 : 𝟘 ≤ nat 8 * unit = unfold computes in tt in
+    (λ _. tt, λ exceeds. absurd (lin (exceeds & fits & m0 ✕ c0) (reify atom) unfold follows in tt))

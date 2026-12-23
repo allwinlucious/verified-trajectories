@@ -2,8 +2,9 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin
 from RattleFloats.Value use IsFinite, val
 from RattleIntegers.Integer use negsuc
-from Rattle.position.specs use Inputs, Duration, Timing, Limits, Reaches, Capacity, minimum, zero, t_hi
-from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, δ, bounded, cancel, distance, duration,
+from Rattle.position.specs use Inputs, Duration, Timing, Limits, Reaches, Capacity, P_TOL, maximum,
+    minimum, unit, zero, t_hi
+from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, δ, cancel, duration,
     limit, quotient, quotient-bounds, relative, zero-val, t-hi-val
 from Rattle.position.crate.proofs.Algebra use min-bounds
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
@@ -19,43 +20,58 @@ from Prim.Native.Nat use ◌^◌
 abbrev pub one_half : ℚ
 one_half = 1 // 2
 
+-- The allowance of the velocity limit.
 abbrev pub margin : ℚ
-margin = 1000000000001 // 1000000000000
+margin = nat 1 + nat 10 * unit
 
-abbrev pub tolerance : ℚ
-tolerance = 1 // 100000000
+-- What the profiles miss the distance by, at most.
+abbrev pub slack : ℚ → ℚ
+slack d = (23 // 2) * ε * d + 1 // 10000000000
 
 abbrev pub limit_lo : ℚ
 limit_lo = 9 // 10000000
 
 abbrev pub limit_hi : ℚ
-limit_hi = nat 1000000
+limit_hi = nat 1000000000
+
+-- The square of half of the longest duration.
+abbrev pub ramp_square : ℚ
+ramp_square = nat 12250000
 
 abbrev pub cruise : Float → Float → Float
 cruise x y = F.div binary64 x y
 
+-- 2^-74
 abbrev pub cutoff : Float
-cutoff = fin false 6646139978924579 (negsuc 118)
+cutoff = fin false 1 (negsuc 73)
 
-pub cutoff-val : val cutoff ≡ 6646139978924579 // (2 ^ 119)
+pub cutoff-val : val cutoff ≡ 1 // (2 ^ 74)
 unfolding val computes
 cutoff-val = refl
 
-pub reaches : (t r k d : Float)
-    → neg tolerance < val k * val r * (val t - val r) - val d
-    → val k * val r * (val t - val r) - val d < tolerance
+pub reaches : (t r k d : Float) → 𝟘 ≤ val d
+    → neg (slack (val d)) ≤ val k * val r * (val t - val r) - val d
+    → val k * val r * (val t - val r) - val d ≤ slack (val d)
     → Reaches d (t, r, k)
-reaches t r k d lo hi =
+unfolding maximum
+reaches t r k d d0 lo hi =
     let x = val k * val r * (val t - val r) - val d in
-    let close : abs x < tolerance = elim (≤_dec 𝟘 x) [
+    let close : abs x ≤ slack (val d) = elim (≤_dec 𝟘 x) [
       | inl nonneg ↦ rw (O.abs_of_nonneg ℚ_algebra x nonneg) hi
       | inr nonpos ↦ rw (O.abs_of_nonpos ℚ_algebra x (lin nonpos (reify atom) unfold follows in tt))
           (lin lo (reify atom) unfold follows in tt)
     ] in
-    (close, ring (reify atom) unfold alike in tt)
+    let p = 1 // 100000000 in
+    let q = nat 12 * unit * val d in
+    let under : abs x < maximum p q = elim (≤_dec p q)
+        as (λ test. abs x < (elim test [ inl _ ↦ q | inr _ ↦ p ])) [
+      | inl big ↦ lin (close & big) (reify atom) unfold follows in tt
+      | inr small ↦ lin (close & small & d0) (reify atom) unfold follows in tt
+    ] in
+    (under, ring (reify atom) unfold alike in tt)
 
 pub stationary : (t d v a : Float)
-    → 𝟘 ≤ val t → val t ≤ val t_hi → 𝟘 ≤ val a → 𝟘 ≤ val v → 𝟘 ≤ val d → val d < tolerance
+    → 𝟘 ≤ val t → val t ≤ val t_hi → 𝟘 ≤ val a → 𝟘 ≤ val v → 𝟘 ≤ val d → val d ≤ 1 // 10000000000
     → Limits v a (t, zero, zero) × Timing (t, zero, zero) × Reaches d (t, zero, zero)
 stationary t d v a t0 tmax a0 v0 d0 close =
     let z = zero-val in
@@ -63,14 +79,15 @@ stationary t d v a t0 tmax a0 v0 d0 close =
     let area : val zero * val zero * (val t - val zero) ≡ 𝟘 =
       lin (multiple (val t - val zero) peak) (reify atom) unfold follows in tt in
     let m0 : 𝟘 ≤ margin = unfold computes in tt in
+    let e0 : 𝟘 ≤ (23 // 2) * ε = unfold computes in tt in
     ((lin z (reify atom) unfold follows in tt, lin (z & a0) (reify atom) unfold follows in tt,
       lin (peak & m0 ✕ v0) (reify atom) unfold follows in tt),
      (lin t0 (reify atom) unfold follows in tt, tmax,
       lin z (reify atom) unfold follows in tt, lin (t0 & z) (reify atom) unfold follows in tt),
-     reaches t zero zero d (lin (area & close) (reify atom) unfold follows in tt)
-       (lin (area & d0) (reify atom) unfold follows in tt))
+     reaches t zero zero d d0 (lin (area & close & e0 ✕ d0) (reify atom) unfold follows in tt)
+       (lin (area & d0 & e0 ✕ d0) (reify atom) unfold follows in tt))
 
-pub speed-quotient : (x y : Float) → Bound x 𝟘 (nat 2000) → Bound y limit_lo limit_hi
+pub speed-quotient : (x y : Float) → Bound x 𝟘 (nat (2 ^ 43)) → Bound y limit_lo limit_hi
     → Round (cruise x y) (val x / val y)
 speed-quotient x y X Y =
     let pos : 𝟘 < val y = lin Y.1 (reify atom) unfold follows in tt in
@@ -79,8 +96,8 @@ speed-quotient x y X Y =
           (lin X.1 (reify atom) unfold follows in tt) upper in
     quotient x y X.0 Y.0 pos b.0 b.1
 
-pub speed-quotient-rel : (x y : Float) → Bound x 𝟘 (nat 2000) → Bound y limit_lo limit_hi
-    → 1 // (2 ^ 68) ≤ val x → Rel (ε + ε) (val x / val y) (val (cruise x y))
+pub speed-quotient-rel : (x y : Float) → Bound x 𝟘 (nat (2 ^ 43)) → Bound y limit_lo limit_hi
+    → 1 // (2 ^ 74) ≤ val x → Rel (ε + ε) (val x / val y) (val (cruise x y))
 speed-quotient-rel x y X Y lo =
     let pos : 𝟘 < val y = lin Y.1 (reify atom) unfold follows in tt in
     let lower : 1 // (2 ^ 800) * val y ≤ val x = lin (Y.2 & lo) (reify atom) unfold follows in tt in
@@ -88,7 +105,7 @@ speed-quotient-rel x y X Y lo =
     relative _ _ (speed-quotient x y X Y) (quotient-bounds _ _ _ _ pos lower upper).0
 
 pub tau-bounds : (v a : Float) → Bound v limit_lo limit_hi → Bound a limit_lo limit_hi
-    → (1 // (2 ^ 42) ≤ val v / val a) × (val v / val a ≤ nat 1200000000000)
+    → (1 // (2 ^ 50) ≤ val v / val a) × (val v / val a ≤ nat (2 ^ 50))
 tau-bounds v a V A =
     quotient-bounds _ _ _ _ (lin A.1 (reify atom) unfold follows in tt)
       (lin (V.1 & A.2) (reify atom) unfold follows in tt)
@@ -120,3 +137,28 @@ capacity-nonneg t v a T V A =
         (reify atom) unfold follows in tt in
     let right : 𝟘 ≤ val t - minimum h tau = lin (m.1 & H.1) (reify atom) unfold follows in tt in
     lin (left ✕ right) (reify atom) unfold follows in tt
+
+-- The capacity is at most v t, and at most a t² / 4.
+pub capacity-bounds : (t v a : Float) → Duration t → Bound v limit_lo limit_hi → Bound a limit_lo limit_hi
+    → (Capacity t v a ≤ val v * val t) × (Capacity t v a ≤ val a * (val t * one_half * (val t * one_half)))
+capacity-bounds t v a T V A =
+    let H = duration t T in
+    let h = val t * one_half in
+    let tau = val v / val a in
+    let hb : 𝟘 ≤ h = lin H.1 (reify atom) unfold follows in tt in
+    let tb : 𝟘 ≤ tau = lin (tau-bounds v a V A).0 (reify atom) unfold follows in tt in
+    let m = min-bounds h tau 𝟘 hb tb in
+    let r = minimum h tau in
+    let a0 : 𝟘 ≤ val a = lin A.1 (reify atom) unfold follows in tt in
+    let e = cancel (val v) (val a) (lin A.1 (reify atom) unfold follows in tt) in
+    let peak : val a * r ≤ val v = lin (m.2 ✕ a0 & e) (reify atom) unfold follows in tt in
+    let ar : 𝟘 ≤ val a * r = lin (m.0 ✕ a0) (reify atom) unfold follows in tt in
+    let rest : 𝟘 ≤ val t - r = lin (m.1 & H.1) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ val t = lin H.1 (reify atom) unfold follows in tt in
+    let short : val t - r ≤ val t = lin m.0 (reify atom) unfold follows in tt in
+    let linear : val a * r * (val t - r) ≤ val v * val t =
+      lin (peak ✕ rest & short ✕ ar & peak ✕ t0) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ h - r = lin m.1 (reify atom) unfold follows in tt in
+    let shape : r * (val t - r) ≤ h * h =
+      lin (gap ✕ gap) (reify atom) unfold follows in tt in
+    (linear, lin (shape ✕ a0) (reify atom) unfold follows in tt)

@@ -1,53 +1,67 @@
 # Velocity crate
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, velocities `|v0|, |vf| ≤ 1e6`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `|v0 + a·t − vf| < 1e-8`,
-> relative acceleration allowance `1e-12` (padding `1.0000000000005`), and duration bound
-> `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range (limits `[1e-6, 1e9)`, duration at most `7e3 s`,
-> errors otherwise) and relative/ulp bounds; this binary does not yet implement them.
+The crate meets [the spec](../../spec/velocity-1dof.md) over its whole range: any finite velocities, limits of
+magnitude in `[1e-6, 1e9)`, durations of at most `7e3 s`, and everything else rejected with
+`ErrorInvalidInput` or `ErrorTrajectoryDuration`.
 
-`fastest` selects the acceleration limit by direction and divides the rounded
-velocity change by that limit. `with_duration` divides by the requested time
-and compares the candidate acceleration with binary64 limits scaled by
-`1.0000000000005`. This padding covers rounding near the exact feasibility
-boundary. The allowed input bounds are the binary64 encodings of the spec's
-decimal literals.
+## Code
 
-Both functions are `#[total]`. The `fastest` contract proves finite outputs,
-exact acceleration limits, a duration in `[0, T_HI]`, the stipulated
-binary64 endpoint error bound, and the directional and zero-change
-guarantees. The `with_duration` contract proves finite outputs, exact
-duration, the relative acceleration limits, and the same endpoint error
-bound on success. It also proves success whenever the rational quotient of
-the exact input values is inside the acceleration limits. The real
-acceleration tolerance is exactly `1 / 1000000000000`.
+`fastest` picks the limit by direction and divides the rounded velocity change by it. It returns
+`Result<Profile, Error>`; `with_duration` returns `Result<Option<Profile>, Error>`, where `Ok(None)` is a valid
+request with no profile of exactly that duration. `run_case` validates the inputs for the text protocol.
 
-`Arithmetic.antt` bounds IEEE 754 rounding, including underflow.
-`Kinematics.antt` uses those bounds for the profile contracts, and
-`Obligations.antt` connects the lemmas to Rattle's generated goals.
-`velocity` reads and writes the specified text protocol.
+Three details carry the edges of the range:
 
-## Optimality
+- **The refusal of long moves is decided over the reals.** `too_long` asks whether `(vf − v0)/a > 7000`. It
+  compares `vf − v0` with `7000·a`, both rounded. When the two rounded values are equal, it compares their exact
+  rounding errors (a two-sum for the subtraction, a fused multiply-add for the product). A rounded quotient
+  alone would accept some moves above 7000 s and refuse some at or below it.
+- **The returned duration is capped at 7000.** For an accepted move, rounding the subtraction and then the
+  division can give one step above 7000. The cap keeps `0 ≤ t ≤ 7e3` and only moves `t` towards `T*`.
+- **Huge velocities.** Beyond `±1e30`, two different velocities differ by at least `2^46`, so any such move is
+  too long. It is refused before any arithmetic that could overflow.
 
-The `optimal` clause of `fastest` pairs a real minimum with an error bound on
-the returned time. Its logic level is at least 1 because the minimum
-quantifies over paths on the Dedekind reals. `specs/Motion.antt` bounds
-velocity increments on every subinterval. In `proofs/Motion.antt`,
-`fastest_isLeast` uses the whole interval for the lower bound and
-`reaches_aStar` supplies an affine path attaining it. `least-time` lifts
-the exact rational identity `T* · a* = vf − v0` into that theorem.
+`with_duration` divides the velocity change by `t_f` and compares the result with each limit scaled by
+`1 + 2⁻⁵¹`. `A_TOL = 2⁻⁵⁰` covers that padding and the rounding of the scaled limit.
 
-`Arithmetic.accurate` uses the generated input format facts: both velocities
-are multiples of `2⁻¹⁰⁷⁴`, so their difference rounds with relative error
-alone, even for cancellation into the subnormal range. Division can
-underflow. `fast-optimal` bounds the total error by `2⁻⁵¹ · T* + 2⁻¹⁰⁷⁴`.
+## Proof
 
-The `agrees` clause uses the same `fast_time` that `optimal` equates to
-the result. `requested-agrees` uses `t_f ≥ T_LO` to absorb the absolute
-rounding error and show `T* ≤ (1 + 10⁻¹⁴) · t_f`. The resulting acceleration
-fits inside the padding even after rounding (`requested-admitted`).
+Both functions are `#[total]`. There are no `sorry`s, axioms or unproved modules.
+
+- `specs/Lib.antt` states the guarantees: `Fastest`, `Timed` (`with_duration`) and `Answer` (`run_case`,
+  including which error each rejected input gets).
+- `proofs/Arithmetic.antt` bounds the roundings of the subtraction, division and multiplication for any
+  velocities, relative to the velocity change, underflow included.
+- `proofs/Kinematics.antt` proves the refusal test exact, then the profile guarantees: the endpoint bound
+  `max(1e-8, 8·2⁻⁵³·max(|v0|, |vf|))`, the duration bound `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴`, the limits, and success of
+  `with_duration` whenever the exact quotient `(vf − v0)/t_f` is within them or `t_f` is at least the fastest
+  duration.
+- `proofs/Obligations.antt` connects the lemmas to Rattle's generated goals.
+
+The `optimal` clause of `fastest` pairs a real minimum with the error bound on the returned time. Its logic
+level is at least 1 because the minimum quantifies over paths on the Dedekind reals. `specs/Motion.antt` bounds
+velocity increments on every subinterval, and `proofs/Motion.antt` proves `fastest_isLeast`. The `agrees` clause
+of `with_duration` says it succeeds at any `t_f` at or above the duration `fastest` returns.
 
 ## Verification
+
+`bazel build //velocity:velocity` passes on x86-64 Linux with the pinned Rattle commit, compiler and Bazel of
+`.github/workflows/rattle.yml`, run directly rather than on a CI runner. The query for unproved modules,
+axioms and proof-skipping targets is empty. Removing the duration cap, or replacing the tie comparison with a
+comparison of the rounded values, makes the build fail.
+
+Tests on the built binary, using exact fractions:
+
+- `python3 tests/velocity_range.py rattle/bazel-bin/velocity/velocity`: 93,002 cases at the edges of the range
+  and across it, no failures; worst duration 0.88 units of `2⁻⁵²` from the exact optimum.
+- `tests/check.py --strict` on the 81,079 cases of `tests/cases.py`: no failures; worst 0.92.
+- `python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`: seven edge cases.
+
+The comparison with Ruckig has not been run on the new range.
+
+## History: verification of the earlier range
+
+These runs were of the earlier code (limits and velocities up to `1e6`, durations up to `1e13`).
 
 For the optimality proof, `bazel build //velocity/...` checked the theorem and verdict
 in Docker. All 81,079 results matched the safety-proof binary byte for byte
@@ -56,7 +70,7 @@ times also met the tighter bound above using exact fractions. Run
 `python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`
 from the project root in the Rattle container for the seven edge cases.
 
-### Safety proof
+### Safety proof of the earlier range
 
 `bazel build //...` passed on Modal in job `rattle-prove-20261220-053050`,
 including the `velocity` theorem and verdict. The built sources match the
