@@ -18,7 +18,8 @@ use crate::input::{Error, State};
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Trajectory {
-    /// Which solver: 0 velocity, 1 velocity under a jerk limit, 2 position, 3 position under one.
+    /// Which solver's phases these words are: 0 velocity, 1 velocity_state, 2 position_state,
+    /// 3 position_jerk_general, 4 position_jerk and position_jerk_state, 5 position, 6 scurve.
     pub row: u32,
     /// Whether the solver solved the mirrored move.
     pub flip: u32,
@@ -164,6 +165,94 @@ fn general_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
     }
 }
 
+// Row 4: the two ramps w0 (jerk) and w1 (hold), a cruise w2, then the ramps w3 and w4 the
+// other way; the whole the other way round when flipped.
+#[total]
+fn symmetric_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.symmetric_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let j = decode(tr.j);
+    let first: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let last: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 0 {
+        jerking(times(&j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        jerking(times(&j, &decode(tr.w1)), 0)
+    } else if i == 2 {
+        jerking(times(&j, &decode(tr.w0)), last)
+    } else if i == 3 {
+        jerking(times(&j, &decode(tr.w2)), 0)
+    } else if i == 4 {
+        jerking(times(&j, &decode(tr.w3)), last)
+    } else if i == 5 {
+        jerking(times(&j, &decode(tr.w4)), 0)
+    } else if i == 6 {
+        jerking(times(&j, &decode(tr.w3)), first)
+    } else {
+        rest()
+    }
+}
+
+// Row 5: accelerate at w2 for w0, cruise to the time w1 - w0, brake for w0; the other way
+// round when flipped.
+#[total]
+fn trapezoid_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.trapezoid_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let down = tr.flip == 1;
+    if i == 0 {
+        accelerating(decode(tr.w0), signed(down, tr.w2))
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        accelerating(sub(&decode(tr.w1), &ramps), constant(0, 0))
+    } else if i == 2 {
+        accelerating(decode(tr.w0), signed(!down, tr.w2))
+    } else {
+        rest()
+    }
+}
+
+// The sign of the jerk k as a code, or of -k when reversed.
+#[total]
+fn code_of(k: &D, reversed: bool) -> u32
+    requires { k.now.1 ≤ 1074 }
+    ensures { result ≡ cond reversed (specs.opposite k.now.0) (specs.code k.now.0) }
+{
+    let below = at_most(k, &constant(0, 0));
+    let above = at_most(&constant(0, 0), k);
+    if !below {
+        if reversed { 2 } else { 1 }
+    } else if above {
+        0
+    } else {
+        if reversed { 1 } else { 2 }
+    }
+}
+
+// Row 6: the jerk of the sign of w2 for w0, hold to the time w1 - w0, the opposite jerk for w0.
+#[total]
+fn swept_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.swept_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let j = decode(tr.j);
+    let k = decode(tr.w2);
+    let first = code_of(&k, false);
+    let last = code_of(&k, true);
+    if i == 0 {
+        jerking(times(&j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        jerking(times(&j, &sub(&decode(tr.w1), &ramps)), 0)
+    } else if i == 2 {
+        jerking(times(&j, &decode(tr.w0)), last)
+    } else {
+        rest()
+    }
+}
+
 #[total]
 fn phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
     ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
@@ -175,8 +264,14 @@ fn phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
         ramp_phase(tr, i)
     } else if tr.row == 2 {
         position_phase(tr, i)
-    } else {
+    } else if tr.row == 3 {
         general_phase(tr, i)
+    } else if tr.row == 4 {
+        symmetric_phase(tr, i)
+    } else if tr.row == 5 {
+        trapezoid_phase(tr, i)
+    } else {
+        swept_phase(tr, i)
     }
 }
 
@@ -226,6 +321,14 @@ fn step(p: (D, bool, D, u32), a: D, w: D, q: D, left: D, done: bool, m: u64) -> 
     }
 }
 
+// Rows 0, 1 and 6 control the velocity alone.
+#[total]
+fn velocity_row(row: u32) -> bool
+    ensures { result ≡ specs.velocity_row row }
+{
+    row < 2 || row == 6
+}
+
 // The exact state at the time t ≥ 0: within the motion, at its start, or on the target
 // that is held after it.
 #[total]
@@ -256,7 +359,7 @@ fn at(tr: &Trajectory, j: &D, t: &D) -> (D, D, D)
     // After the motion the target is held: a position, or the position that was reached.
     let target_a = decode(tr.af);
     let target_w = times(j, &decode(tr.vf));
-    let target_q = if tr.row < 2 { s6.2 } else { times(&six, &times(&times(j, j), &decode(tr.pf))) };
+    let target_q = if velocity_row(tr.row) { s6.2 } else { times(&six, &times(&times(j, j), &decode(tr.pf))) };
     advance(&target_a, &target_w, &target_q, 0, &s6.3, 2199023255552)
 }
 

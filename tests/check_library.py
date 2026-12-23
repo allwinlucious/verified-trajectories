@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
-KINDS = ("fastest", "jerk", "vstate", "pstate", "position", "pjstate", "pjgeneral")
+KINDS = ("fastest", "jerk", "vstate", "pstate", "position", "pjstate", "pjgeneral", "shifted")
 PER_KIND = 150
 SAMPLES = 97
 
@@ -28,7 +28,7 @@ def between(rng, low, high):
 
 
 def cases():
-    """(id, kind, arguments of motion.plan); p is 0 at the start, so target p is the move."""
+    """(id, kind, arguments of motion.plan); p is 0 at the start, except for "shifted"."""
     rng = random.Random(20261223)
     for kind in KINDS:
         for i in range(PER_KIND):
@@ -47,14 +47,28 @@ def cases():
             if kind == "position" and i % 2:
                 jerk = math.inf
             control = "velocity" if kind in ("fastest", "jerk", "vstate") else "position"
-            target_p = d if control == "position" else 0.0
+            p0 = 0.0
+            if kind == "shifted":
+                # A start away from zero: the difference of the positions is exact in binary64
+                # for some cases and not for others. Every second one is rest to rest.
+                p0 = rng.choice((rng.uniform(-100, 100), float(rng.randrange(-100, 100))))
+                jerk = math.inf if i % 4 < 2 else j
+                if i % 2:
+                    v0 = vf = 0.0
+            target_p = p0 + d if control == "position" else 0.0
             yield f"{kind}-{i}", kind, dict(
-                current=(0.0, v0, a0), target=(target_p, vf, af),
+                current=(p0, v0, a0), target=(target_p, vf, af),
                 v_max=v, a_max=a, j_max=jerk, control=control)
 
 
 def oracle_line(name, kind, c):
-    (_, v0, a0), (d, vf, af), v, a, j = c["current"], c["target"], c["v_max"], c["a_max"], c["j_max"]
+    (p0, v0, a0), (pf, vf, af), v, a, j = c["current"], c["target"], c["v_max"], c["a_max"], c["j_max"]
+    d = pf - p0
+    if kind == "shifted":
+        if v0 == vf == 0:
+            kind = "position"
+        else:
+            kind = "pstate" if math.isinf(j) else "pjstate"
     if kind == "fastest":
         values = (v0, vf, a, -a, 0)
     elif kind == "jerk":
