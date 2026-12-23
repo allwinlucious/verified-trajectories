@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use crate::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -68,21 +68,20 @@ fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     true
 }
 
-// The answer that the exact solver gives, or the reason why there is none.
+// The checks on everything but the displacement.
 #[total]
-fn find<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
-    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
-    where l >= 1, logic l
-    ensures found { specs.Finds d u b w f v a j result }
+fn admit(u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Rest u b w f v a j }
+    ensures back { result ≡ false → ¬ (specs.Rest u b w f v a j) }
 {
-    if !finite(d) || !finite(u) || !finite(b) || !finite(w) || !finite(f) || !finite(v) || !finite(a) || !finite(j) {
-        return Err(Error::InvalidInput);
+    if !finite(u) || !finite(b) || !finite(w) || !finite(f) || !finite(v) || !finite(a) || !finite(j) {
+        return false;
     }
     if !limit(v) || !limit(a) || !limit(j) {
-        return Err(Error::InvalidInput);
+        return false;
     }
     if !within(u, v) || !within(w, v) || !within(b, a) || !within(f, a) {
-        return Err(Error::InvalidInput);
+        return false;
     }
     let du = decode(u);
     let db = decode(b);
@@ -90,10 +89,46 @@ fn find<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
     let df = decode(f);
     let dv = decode(v);
     let dj = decode(j);
-    if !turns(&du, &db, &dv, &dj) || !turns(&dw, &minus(decode(f)), &dv, &dj) {
+    turns(&du, &db, &dv, &dj) && turns(&dw, &minus(decode(f)), &dv, &dj)
+}
+
+// The exact solver on the words of an accepted input, over the displacement d.
+#[total]
+fn run(d: &D, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> Option<(bool, (u64, u64, u64, u64, u64))>
+    requires { d.now.1 ≤ 1074 }
+    ensures same { result ≡ specs.solve d.now.0 (specs.value u) (specs.value b) (specs.value w) (specs.value f) (specs.value v) (specs.value a) (specs.value j) }
+{
+    crate::solve::solve(d, &decode(u), &decode(b), &decode(w), &decode(f), &decode(v), &decode(a), &decode(j))
+}
+
+// The answer that the exact solver gives, or the reason why there is none.
+#[total]
+fn find<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures found { specs.Finds d u b w f v a j result }
+{
+    if !finite(d) || !admit(u, b, w, f, v, a, j) {
         return Err(Error::InvalidInput);
     }
-    match crate::solve::solve(&decode(d), &du, &db, &dw, &df, &dv, &decode(a), &dj) {
+    match run(&decode(d), u, b, w, f, v, a, j) {
+        Some(p) => Ok(p),
+        None => Err(Error::TrajectoryDuration),
+    }
+}
+
+// The same over the exact difference of two positions.
+#[total]
+fn find_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures found { specs.FindsBetween p0 pf u b w f v a j result }
+{
+    if !finite(p0) || !finite(pf) || !admit(u, b, w, f, v, a, j) {
+        return Err(Error::InvalidInput);
+    }
+    let d = difference(&decode(pf), &decode(p0));
+    match run(&d, u, b, w, f, v, a, j) {
         Some(p) => Ok(p),
         None => Err(Error::TrajectoryDuration),
     }
@@ -107,4 +142,14 @@ pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, 
     ensures optimal { specs.Answer d u b w f v a j result }
 {
     find(d, u, b, w, f, v, a, j)
+}
+
+/// The same from the position p0 to the position pf, whose difference need not be a binary64 number.
+#[total]
+pub fn fastest_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.AnswerBetween p0 pf u b w f v a j result }
+{
+    find_between(p0, pf, u, b, w, f, v, a, j)
 }
