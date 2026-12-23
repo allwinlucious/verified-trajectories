@@ -80,9 +80,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          crates=(brake position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
+          crates=(brake multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
           # Shared by velocity_state and position_state; their verdicts cover it.
           libraries=(ramps)
+          # position_jerk as a library, for multi_axis: the same files, through links.
+          nested=(multi_axis/onejoint:position_jerk)
           expected=$(printf '%s\n' "${crates[@]}" "${libraries[@]}" | LC_ALL=C sort)
           found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
           if [ "$found" != "$expected" ]; then
@@ -117,6 +119,7 @@ jobs:
             for library in "${libraries[@]}"; do
               printf '//%s:%s @@rattle+//bazel:rules.bzl%%_library\n' "$library" "$library"
             done
+            printf '//%s @@rattle+//bazel:rules.bzl%%_library\n' "${nested[@]}"
           } | LC_ALL=C sort)
           diff -u <(echo "$expected") <(echo "$found")
 
@@ -138,6 +141,14 @@ jobs:
             test -x "$binary" || { echo "::error::missing built binary: $binary" >&2; exit 1; }
           done
           echo "Built and proved: ${crates[*]}"
+
+      - name: Check the answers of multi_axis with exact arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_multi_axis.py cases > build/multi_axis.txt
+          rattle/bazel-bin/multi_axis/multi_axis < build/multi_axis.txt > build/multi_axis.out
+          python3 tests/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
 
       - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'

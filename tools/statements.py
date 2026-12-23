@@ -178,7 +178,8 @@ def with_dependencies(root, crate):
     for name in found:
         build = re.sub(r"#.*", "", (root / "rattle" / name / "BUILD.bazel").read_text())
         deps = " ".join(re.findall(r"\bdeps *= *\[([^\]]*)\]", build))
-        found += [d for d in re.findall(r'"//(\w+)(?::\w+)?"', deps) if d not in found]
+        # A label is //DIRECTORY:NAME, and the directory may be nested, such as //multi_axis/onejoint.
+        found += [d for d in re.findall(r'"//(\w+(?:/\w+)*)(?::\w+)?"', deps) if d not in found]
     return found
 
 
