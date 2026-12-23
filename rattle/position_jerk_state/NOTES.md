@@ -47,16 +47,26 @@ call site. Parsing, printing and the diagnostic replay are outside this contract
 
 ## Arithmetic and search
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational, as in
-`velocity_state`. [motion.rt](src/motion.rt) compares the input displacement with
-the direct ramp's exactly, including its square roots, then bisects over the
-binary64 words for every duration: the rise and hold of each ramp, and the
-cruise. The hold uses the rounded rise, so a zero hold in the real optimum
-can become positive. Each probe is decided exactly, so the solver has no tolerance test.
-The peak velocity is never rounded to a float first; the spec says why.
+[nat.rt](src/nat.rt) decodes each input as a dyadic rational over 64-bit limbs. A sum aligns both numerators to the
+larger denominator exponent `r`, and the operations create no leading zero limbs. The `size` clauses still state the
+sum of the operands' sizes; the type invariant `r ≤ e` ties the stored exponent to that bound, which is what rules out
+overflow.
 
-The price is speed. The 20,046 case run took 209 s including container startup,
-about 10 ms a case.
+[motion.rt](src/motion.rt) compares the input displacement with the direct ramp's exactly, including its square roots,
+then searches the binary64 words for every duration: the rise and hold of each ramp, and the cruise. The hold uses the
+rounded rise, so a zero hold in the real optimum can become positive. Each probe is decided exactly, so the solver has
+no tolerance test. The peak velocity is never rounded to a float first; the spec says why.
+
+[guess.rt](src/guess.rt) estimates the words in floating point, and `pick` probes the estimate first, then takes
+growing steps away from it, then bisects. The searches' contracts hold for any probe strictly inside the bracket, so
+nothing is claimed about the estimates, and a wrong one costs only time. The estimates work in gap coordinates and
+double-double next to the direct-ramp jump, and on a scaled copy of the problem for motions that would underflow.
+
+On a native x86-64 cloud machine the 20,046 generated cases take about 90 µs each on average (9.6 ms before this
+search and arithmetic), and the slowest of 2,024 edge and extreme inputs takes a few ms. These are measurements, not
+proved bounds.
+
+![Time per case by input class, before and after](../../docs/media/pjstate-speed-light.png)
 
 ## Verification
 
