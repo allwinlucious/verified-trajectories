@@ -29,14 +29,17 @@ spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`,
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
 [`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits,
 limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
+[`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
+any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
+stated errors and relative bounds.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
-`[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds. The other two binaries
-are proved against the earlier specs, not the updated target specs: positive limits in `[1e-6, 1e6]`, durations at
-most `1e13`, velocity caps `±2000`, displacements at most `2000` (`position_jerk_state`), and each crate's old fixed
-bounds recorded exactly in its spec's status paragraph and its `NOTES.md` (fixed `1e-8` and `1e-12` bounds). The
-updated specs accept our own range of positive limits in `[1e-6, 1e9)` and durations at most `7e3 s`, reject
-anything else with an error, and use relative/ulp-floored accuracy bounds as classified in
-[wide-limit-bounds.md](wide-limit-bounds.md); those two must be reproved and recoded to match.
+`[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds. The other binary
+(`position_jerk_state`) is proved against the earlier spec, not the updated target spec: positive limits in
+`[1e-6, 1e6]`, durations at most `1e13`, displacements at most `2000`, and its old fixed bounds recorded exactly in
+its spec's status paragraph and its `NOTES.md`. The updated spec accepts our own range of positive limits in
+`[1e-6, 1e9)` and durations at most `7e3 s`, rejects anything else with an error, and uses relative/ulp-floored
+accuracy bounds as classified in [wide-limit-bounds.md](wide-limit-bounds.md); it must be reproved and recoded to
+match.
 
 ## One contract in words: velocity control
 

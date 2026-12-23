@@ -15,9 +15,9 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds. `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `position_state` now implement their new ranges
-and bounds (2026-12-23);
-the other binaries still enforce the old range and old bounds. The tables and
+bounds. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` now implement
+their new ranges and bounds (2026-12-23);
+the other binary still enforces the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
 formulas from `docs/wide-limit-bounds.md`.
@@ -33,9 +33,8 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `position_state` crates now implement and prove them.
-Every other
-binary still validates its old range and has no error behaviour.
+The `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` crates now
+implement and prove them. The other binary still validates its old range and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
 
@@ -243,6 +242,11 @@ section is the plan that was made from the old code.
 duration accuracy at `7e3` is `1.2434e-11`.
 
 ### velocity_state (velocity from any state, jerk-limited)
+
+**Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
+[notes](../rattle/velocity_state/NOTES.md). The duration refusal is decided exactly in the dyadic arithmetic the
+solver already had, and no post-check or new search cap was needed. The rest of this section is the plan that was
+made from the old code.
 
 **Old domain:** `|v0|, |vf| ≤ 2000`, `a_max, j_max ∈ [1e-6, 1e6]`, `|a0|, |af| ≤ a_max`.
 
