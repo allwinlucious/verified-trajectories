@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+
+abbrev pub digits : List ℕ → ℕ
+digits [] = 0
+digits (x ∷ xs) = digits xs * 18446744073709551616 + x
+
+abbrev pub number : List ℕ → ℕ
+number xs = digits (reverse xs)
+
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+
+-- Decode the sign, biased exponent and significand directly from a binary64 word.
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+    let exp = bits / (2 ^ 52) in
+    let shift = exp - 1 in
+    let mant = bits - shift * 2 ^ 52 in
+    (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+
+abbrev pub value : ℕ → ℚ
+value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+
+abbrev pub Low : Bool → ℚ → ℚ → Type 0
+Low false v q = v ≼ q
+Low true v q = (v ≺ Q.𝟘) ⊎ (v ⊠ v ≼ q)
+
+abbrev pub High : Bool → ℚ → ℚ → Type 0
+High false v q = q ≺ v
+High true v q = (Q.𝟘 ≼ v) × (q ≺ v ⊠ v)
+
+abbrev pub top : ℕ
+top = 4805340802404319232
+
+abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
+Bracket x y q root lo hi r =
+    (lo ≤ r) × (r < hi)
+    × ((r ≡ lo) ⊎ Low root (x ⊞ y ⊠ value r) q)
+    × ((r + 1 ≡ hi) ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
+
+-- What `solve` answers in one of its three cases: the longer-than-7000-s fact, or it is not and the phases are good.
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ × ℕ × ℕ) → Type 0) → Option (ℕ × ℕ × ℕ) → Type 0
+Outcome short long good none = long
+Outcome short long good (some p) = short × good p
+
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ × ℕ) → Type 0
+Picked b c a j m q r =
+    let s = (7000 // 1) ⊠ j in
+    let ramps : ℚ → Bool → (ℕ × ℕ × ℕ) → Type 0 =
+      λ x root p. Bracket b j x root 0 top p.0 × Bracket c j x root 0 top p.2 in
+    let direct = m ⊞ m ⊟ b ⊟ c in
+    let w = s ⊞ b ⊞ c in
+    let four = (4 // 1) ⊠ q in
+    let long = a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+    ((q ≼ m ⊠ m) × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p × (p.1 ≡ 0)) r)
+    ⊎ ((m ⊠ m ≺ q) × (
+      ((q ≼ a ⊠ a) × Outcome ((Q.𝟘 ≼ w) × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘) ⊎ (w ⊠ w ≺ four))
+        (λ p. ramps q true p × (p.1 ≡ 0)) r)
+      ⊎ ((a ⊠ a ≺ q) × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long)
+        (λ p. ramps a false p × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
