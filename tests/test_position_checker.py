@@ -11,11 +11,12 @@ from check_profiles import check_optimal, compare_ramp_time
 
 
 class PositionChecker(unittest.TestCase):
-    def verify(self, distance, limit, slope, t, r, k, error=None):
+    def verify(self, distance, limit, slope, t, r, k, error=None, requested=0, status="ok"):
         with tempfile.TemporaryDirectory() as work:
             cases, results = Path(work) / "cases", Path(work) / "results"
-            cases.write_text(f"p position {distance} {limit} {slope} 0 0\n")
-            results.write_text(f"p ok {t} {r} {k} {(k*r)*(t-r)} 0\n")
+            cases.write_text(f"p position {distance} {limit} {slope} 0 {requested}\n")
+            fields = f"{t} {r} {k} {(k*r)*(t-r)} 0" if status == "ok" else "0 0 0 0 0"
+            results.write_text(f"p {status} {fields}\n")
             checked = subprocess.run([sys.executable, "tests/check_profiles.py", "position",
                                       cases, results, "--strict"], text=True, capture_output=True)
             self.assertEqual(checked.returncode, int(error is not None), checked.stderr)
@@ -41,7 +42,35 @@ class PositionChecker(unittest.TestCase):
 
     def test_subnormal_distance_and_slow_cruise_at_range_limits(self):
         self.verify(math.ulp(0.), 1e6, 2**18, 2**-545, 0, 0)
-        self.verify(2000, 1e-6, 1e6, 2e9, 1e-12, 1e6)
+        self.verify(0.006, 1e-6, 1e6, 6000 + 1e-12, 1e-12, 1e6)
+        self.verify(0.006, 1e-6, 1e6, 7001.0, 1e-12, 1e6, "invalid phase durations")
+
+    def rejected(self, distance, limit, slope, status, requested=0, error=None):
+        self.verify(distance, limit, slope, 0, 0, 0, error, requested, status)
+
+    def test_inputs_outside_the_range_must_be_rejected_with_the_stated_error(self):
+        invalid, too_long = "ErrorInvalidInput", "ErrorTrajectoryDuration"
+        for d, v, a in [(-1, 1, 1), ("inf", 1, 1), ("nan", 1, 1), (1, 1e9, 1), (1, 1, 9.99e-7), (1, "nan", 1)]:
+            with self.subTest(d=d, v=v, a=a):
+                self.rejected(d, v, a, invalid)
+                self.rejected(d, v, a, too_long, error="expected ErrorInvalidInput")
+        for requested in (-1, 9.99e-10, "inf", "nan"):
+            self.rejected(1, 1, 1, invalid, requested)
+        self.rejected(1, 1, 1, too_long, 7000.000000001)
+        self.rejected(6999.000000000001, 1, 1, too_long)
+        self.rejected(6999.000000000001, 1, 1, too_long, 100)
+        self.rejected(6999.000000000001, 1, 1, "none", 100, "expected ErrorTrajectoryDuration")
+        self.rejected(1, 1, 1, "none", 1)
+        self.rejected(1, 1, 1, "none", 2, "rejected a feasible duration")
+
+    def test_distance_and_peak_tolerances_are_relative(self):
+        v = 999999999.0
+        d = v * 6000
+        t = d/v + 1
+        self.verify(d, v, v, t, 1, v)
+        self.verify(d, v, v, t, 1, math.nextafter(v, 0))
+        self.verify(d, v, v, t, 1, v * (1 - 2**-48), "profile misses its target")
+        self.verify(d, v, 999999999.5, t, 1, v * (1 + 2**-49), "peak over limit")
 
     def test_underflow_allowance_is_one_smallest_float(self):
         # A nonzero binary64 distance cannot give subnormal T*, so use a rational distance.

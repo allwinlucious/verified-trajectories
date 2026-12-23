@@ -20,14 +20,16 @@ another trajectory library. Which agent built and which reviewed each crate is i
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts.
 
-The current binaries are proved against the earlier specs, not the updated target specs: positive limits in
+[`position`](../rattle/position/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
+`[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds. The other seven binaries are proved
+against the earlier specs, not the updated target specs: positive limits in
 `[1e-6, 1e6]`, durations at most `1e13`, velocity caps `±1e6` (velocity control) or `±2000` (jerk-limited velocity and
 the two state crates), displacements at most `2000` (`position_jerk`, `position_jerk_state`) or `10000`
 (`position_state`), and each crate's old fixed bounds recorded exactly in its spec's status paragraph and its
 `NOTES.md` (for example velocity `V_TOL = 1e-8`, `A_TOL = 1e-12`; the fixed `1e-8` and `1e-12` bounds of the other
 crates, plus brake's `T_stop < 1e13`). The updated specs accept our own range of positive limits in `[1e-6, 1e9)`
 and durations at most `7e3 s`, reject anything else with an error, and use relative/ulp-floored accuracy bounds as
-classified in [wide-limit-bounds.md](wide-limit-bounds.md); the binaries must be reproved and recoded to match.
+classified in [wide-limit-bounds.md](wide-limit-bounds.md); those seven must be reproved and recoded to match.
 
 ## One contract in words: velocity control
 

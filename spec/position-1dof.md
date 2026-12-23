@@ -42,7 +42,7 @@ The Rattle contract bounds the returned binary64 time against the same real opti
 |---|---|---|
 | `P_TOL(D)` | `max(1e-8, 12·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12`. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
 | peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
-| feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Wider spec margin above the intended code padding `1 + 2⁻⁵¹` (`4u`), so `None` holds whenever `D > (1 + 8u) C` |
+| feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Room for a padded floating-point capacity test: `None` must hold whenever `D > (1 + 8u) C` |
 
 ## The profile
 
@@ -85,15 +85,9 @@ error takes precedence over `None`, so that "too long for any accepted duration"
 as "no profile of this duration". A valid `with_duration` request in `[T_LO, T_HI]` whose least
 duration is within `7e3 s`, but for which no profile of exactly that duration exists, returns `None`.
 
-**Range and bound status.** The `position` binary still has the old range and the old bounds: it checks
-`0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, has no
-error for a duration above `7e3`, proves `0 ≤ t ≤ 1e13` for `fastest`, uses fixed `P_TOL = 1e-8`, and
-allows `(1 + 1e-12)` in its peak and feasibility checks (code padding `1.00000000000005` and
-inward-rounded half-time); its old duration-accuracy bound is `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The new relative,
-ulp-floored accuracy bounds above replace those fixed/loose bounds and require widening the proof
-bounds, changing the half-time factor to `0.5 · t`, and replacing the capacity padding by
-`1 + 2⁻⁵¹` (`4u`), which is below the `8u` spec margin and gives `P_TOL` of `12u·D`; the current
-binary does not yet accept either the range or the new bounds.
+**Range and bound status.** The [`position` crate](../rattle/position/NOTES.md) implements and proves this spec: the
+accepted range, both errors, and guarantees 1 to 7 with the bounds above. It decides `D ≤ C` exactly, so
+`with_duration` returns `Some` exactly when `D ≤ C`.
 
 ## What the functions guarantee
 
@@ -111,11 +105,11 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
    `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
    `D > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
-   items 1–4. The spec margin `8u` lies above the intended code padding `4u`, so `None` holds
-   whenever stated; an accepted `D` can exceed `C` by at most the margin, so the profile ending at
-   it misses `D` by at most the margin times `D`, below `P_TOL(D) = 12u·D` (which also leaves room
-   for rounding). This replaces the old inconsistent `4u·D`/`16u` pair; `docs/wide-limit-bounds.md`
-   records the padding and proof changes.
+   items 1–4. An implementation may pad a floating-point capacity test by less than the margin `8u`;
+   an accepted `D` can exceed `C` by at most the margin, so the profile ending at it misses `D` by at
+   most the margin times `D`, below `P_TOL(D) = 12u·D` (which also leaves room for rounding). This
+   replaces the old inconsistent `4u·D`/`16u` pair; `docs/wide-limit-bounds.md` records how the
+   bounds were derived.
 
 The optimality proof is in AnTT in [the position crate](../rattle/position/NOTES.md).
 
@@ -163,10 +157,13 @@ nonwhitespace character is `#`, and writes one result with the same ID per case.
 in:   id position D v_max a_max 0 t_f
 out:  id ok t r k x_end v_end
       id none 0 0 0 0 0
+      id ErrorInvalidInput 0 0 0 0 0
+      id ErrorTrajectoryDuration 0 0 0 0 0
 ```
 
-`t_f = 0` dispatches to `fastest`. A positive `t_f` dispatches to `with_duration`.
-Only `with_duration` can return `none`. For `ok`, compute
+`t_f = 0` dispatches to `fastest`. Any other accepted `t_f` dispatches to `with_duration`.
+Only `with_duration` can return `none`. The input numbers are any binary64 values, `inf` and
+`nan` included, so that the rejections can be tested. For `ok`, compute
 `x_end = (k*r)*(t-r)` in f64 with one round-to-nearest, ties-to-even per operation
 and no fused operations, and report `v_end = 0`. Write numbers with shortest round-trip
 or 17 significant digits. I/O and parsing are outside the verified functions.
@@ -179,4 +176,5 @@ The Ruckig harness parses the same case lines and reports its fastest result.
 `tests/check_profiles.py position CASES RESULTS --strict` checks the binary's rows, recomputes
 the end values, and checks the real limits, duration, distance, feasibility and optimum
 with rational arithmetic. `tests/cases_duration.py position --profiles` includes the
-range corners, adjacent floats at regime and feasibility boundaries, and subnormal distances.
+range corners, adjacent floats at regime and feasibility boundaries, subnormal distances and every
+kind of rejected input.

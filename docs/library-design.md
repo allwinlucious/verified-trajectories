@@ -9,7 +9,8 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
-control program, labelled as such. Current binaries still have the old range and old bounds.
+control program, labelled as such. `position` has the new range and bounds; the other binaries still have the old
+ones.
 
 ## Where we are
 
@@ -27,8 +28,8 @@ time-optimal over its own input range. None has a library interface.
 The general solver is on branch `workflow/position-jerk-general-crate-a`. It proves safety, but optimality only for
 identical states; the owner's decision is that the library is released only after this general any-state solver is
 proved. No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
-new accepted range and relative/ulp-floored bounds are in the specs; current binaries still have the old range and
-old bounds.
+new accepted range and relative/ulp-floored bounds are in the specs; only `position` implements them so far, and the
+other binaries still have the old range and old bounds.
 
 ### Duplication today
 
@@ -218,10 +219,10 @@ boundary) on the simplest solver.
   long reversals, and the old fixed decimals are below one ulp at wide values. The updated spec uses relative,
   ulp-floored bounds (`8·2⁻⁵²·v_max·T` for position, `8·2⁻⁵²·v_max` for velocity; see
   [wide-limit-bounds.md](wide-limit-bounds.md)), and the library must report its `E_p`, `E_v`, `E_a`.
-- **Range and accuracy are unified in the specs, not yet in code.** The accepted range is limits in `[1e-6, 1e9)`
+- **Range and accuracy are unified in the specs, not yet in most of the code.** The accepted range is limits in `[1e-6, 1e9)`
   and duration at most `7e3 s`, anything else an error; accuracy is relative/ulp-floored as tight as
-  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The current crates still have their old ranges and old fixed
-  bounds, and must be reproved and recoded.
+  [wide-limit-bounds.md](wide-limit-bounds.md) shows. `position` is done; the other crates still have their old ranges
+  and old fixed bounds, and must be reproved and recoded.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
 library spec's "Packaging" question is answered by the bindings trial: the importable C++/Python library ships

@@ -14,6 +14,10 @@
 > resolution `2⁻¹⁰⁷⁴` leaves error about `limit·2⁻¹⁰⁷⁴`. The library is released only after the
 > general any-state solver is proved, and an importable C++/Python library without a verdict ships
 > beside the verified control program, labelled as such.
+>
+> **Since then:** `position` has been re-proved for the new range (2026-12-23). It decides `D ≤ C` exactly instead of
+> using the `4u` padding, so what this note says about the old `position` code is history; see its
+> [notes](../rattle/position/NOTES.md).
 
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`
 with durations at most `7e3 s` (the range specified on branch `workflow/input-range-a`). It reads the

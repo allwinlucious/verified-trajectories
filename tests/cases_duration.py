@@ -10,25 +10,66 @@ Add --profiles for the full input-range corners and prescribed-duration cases.
 import argparse
 import math
 import random
+import sys
 from itertools import product
 
 
-def profile_cases(problem):
-    """Extra cases for the verified binary. Zero requested duration means fastest."""
+def position_profile_cases():
+    """Corners of the position spec's range, and every kind of rejected input."""
+    low, high = 1e-6, math.nextafter(1e9, 0)
+    t_low, t_high = 1e-9, 7e3
+    tiny = math.ulp(0.0)
+    huge = sys.float_info.max
+    distances = (0.0, tiny, 1e-22, 1.0, 2e3, 12e6, 1e9, 6.999e12, huge)
+    for d, v, a, t in product(distances, (low, 1.0, high), (low, 1.0, high), (0.0, t_low, 1.0, t_high)):
+        yield (d, v, a, 0.0, t)
+    # Both regime boundaries, the longest duration and the feasibility of a request, one float each way.
+    near = lambda x: (math.nextafter(x, 0), x, math.nextafter(x, math.inf))
+    for v, a in ((low, high), (high, low), (1.0, 1.0), (1.0, 4.0), (high, high), (low, low), (3.0, 7.0)):
+        boundary = v*v/a
+        longest = v*(t_high - v/a) if t_high >= 2*v/a else a*(t_high/2)**2
+        for centre in (boundary, longest):
+            for d in near(centre):
+                optimum = 2*math.sqrt(d/a) if d <= boundary else d/v + v/a
+                for t in (0.0, *near(optimum), 0.5*optimum, t_high):
+                    if t and not t_low <= t <= t_high:
+                        continue
+                    yield (d, v, a, 0.0, t)
+    # Rejected: each input outside its range.
+    for d in (-tiny, -1.0, math.inf, -math.inf, math.nan):
+        yield (d, 1.0, 1.0, 0.0, 0.0)
+    for limit in (0.0, -1.0, math.nextafter(low, 0), 1e9, huge, math.inf, math.nan):
+        yield (1.0, limit, 1.0, 0.0, 0.0)
+        yield (1.0, 1.0, limit, 0.0, 0.0)
+    for t in (tiny, math.nextafter(t_low, 0), -1.0, math.nextafter(t_high, math.inf), 1e13, huge,
+              math.inf, -math.inf, math.nan):
+        yield (1.0, 1.0, 1.0, 0.0, t)
+
+
+def random_position_cases(rng, count):
+    """Log-uniform over the whole accepted range, fastest and prescribed durations."""
+    def log_uniform(lo, hi):
+        return math.exp(rng.uniform(math.log(lo), math.log(hi)))
+    for _ in range(count):
+        v, a = log_uniform(1e-6, 1e9), log_uniform(1e-6, 1e9)
+        boundary = v*v/a
+        d = log_uniform(1e-12, 7e12) if rng.random() < 0.5 else boundary * log_uniform(1e-3, 1e3)
+        optimum = 2*math.sqrt(d/a) if d <= boundary else d/v + v/a
+        yield (d, v, a, 0.0, 0.0)
+        duration = optimum * rng.uniform(0.5, 1.5)
+        if duration >= 1e-9:
+            yield (d, v, a, 0.0, duration)
+
+
+def jerk_profile_cases():
+    """Extra cases for the verified scurve binary. Zero requested duration means fastest."""
     low, high = 1e-6, 1e6
     t_low, t_high = 1e-9, 1e13
     tiny = math.ulp(0.0)
-    if problem == "position":
-        states = [(d,) for d in (0.0, tiny, 2e3)]
-    else:
-        states = list(product((-2000.0, 0.0, 2000.0), repeat=2))
-        states += [(0.0, tiny), (tiny, 0.0), (-tiny, tiny),
-                   (2000.0, math.nextafter(2000.0, 0))]
+    states = list(product((-2000.0, 0.0, 2000.0), repeat=2))
+    states += [(0.0, tiny), (tiny, 0.0), (-tiny, tiny), (2000.0, math.nextafter(2000.0, 0))]
     for state, limit, slope, duration in product(states, (low, high), (low, high), (0.0, t_low, t_high)):
-        if problem == "position":
-            yield (*state, limit, slope, 0.0, duration)
-        else:
-            yield (*state, limit, slope, duration)
+        yield (*state, limit, slope, duration)
     # Exact trapezoid and triangle boundaries, and nearest floats on both sides.
     for limit, slope in ((low, high), (high, low), (1.0, 1.0), (1.0, 4.0)):
         boundary = limit**2/slope
@@ -40,11 +81,8 @@ def profile_cases(problem):
             for duration in durations:
                 if duration and not t_low <= duration <= t_high:
                     continue
-                if problem == "position":
-                    yield (amount, limit, slope, 0.0, duration)
-                else:
-                    yield (0.0, amount, limit, slope, duration)
-                    yield (0.0, -amount, limit, slope, duration)
+                yield (0.0, amount, limit, slope, duration)
+                yield (0.0, -amount, limit, slope, duration)
 
 
 def main():
@@ -87,7 +125,11 @@ def main():
             optimum = 2*math.sqrt(amount/slope) if amount <= limit**2/slope else amount/limit + limit/slope
             duration = optimum * rng.uniform(0.5, 1.5)
             lines.append((*values[:4], duration))
-        lines.extend(profile_cases(args.problem))
+        if args.problem == "position":
+            lines.extend(random_position_cases(rng, args.n))
+            lines.extend(position_profile_cases())
+        else:
+            lines.extend(jerk_profile_cases())
     for k, values in enumerate(lines):
         print(f"{prefix}{k:05d} {args.problem}", *values)
 
