@@ -3,7 +3,8 @@
 > **Decisions applied (including review corrections).** The accepted range is our own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
 > specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, while the
-> current binaries still have the old range and old bounds. Lead decisions: the state crates use
+> current binaries, apart from `velocity` and `position` (reproved for the new ones), still have the old range and old
+> bounds. The `velocity` and `position` measurements below describe their earlier binaries. Lead decisions: the state crates use
 > the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
 > because ramp times round down separately, observed excess up to `2.93u`/`2.41u`); position uses
 > a `4u` code padding, an `8u` spec feasibility margin above it, and `P_TOL = 12u·D` (at least the
@@ -15,8 +16,8 @@
 > general any-state solver is proved, and an importable C++/Python library without a verdict ships
 > beside the verified control program, labelled as such.
 >
-> **Since then:** `position` has been re-proved for the new range (2026-12-23). It decides `D ≤ C` exactly instead of
-> using the `4u` padding, so what this note says about the old `position` code is history; see its
+> **Since then:** `position` has also been re-proved for the new range (2026-12-23). It decides `D ≤ C` exactly
+> instead of using the `4u` padding, so what this note says about the old `position` code is history; see its
 > [notes](../rattle/position/NOTES.md).
 
 This note examines the error bounds that stop being useful when the accepted limits grow to `[1e-6, 1e9)`
@@ -45,8 +46,8 @@ back with round-trip decimal printing): exact real profile polynomials, exact en
 exact distance/velocity residuals, and exact rational ratios. The binaries were not used as a black-box
 oracle for the bounds themselves; their returned fields were the inputs to those exact rational checks.
 
-The current binaries still enforce their old input guards (`limits ≤ 1e6`, `|D| ≤ 2000/10000`,
-`|v| ≤ 2000`, etc.). To exercise the new range, wide inputs were mapped into the old domain through
+The measurements below were made on the earlier binaries, which enforced their old input guards (`limits ≤ 1e6`,
+`|D| ≤ 2000/10000`, `|v| ≤ 2000`, etc.). To exercise the new range, wide inputs were mapped into the old domain through
 exact power-of-two similarity transformations. Multiplication by a power of two only shifts binary64
 exponents, so every arithmetic operation and every rounding decision is preserved, and the returned
 fields can be mapped back with the inverse powers. This was checked bit-for-bit in the overlap domain for

@@ -15,8 +15,8 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds. `position` now implements its new range and bounds (2026-12-23); the other binaries still enforce the old
-range and old bounds. The tables and
+bounds. `velocity` and `position` now implement their new ranges and bounds (2026-12-23); the other binaries still
+enforce the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
 formulas from `docs/wide-limit-bounds.md`.
@@ -32,8 +32,8 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-Apart from `position`, these are specification and work-plan changes only: the other binaries still validate their
-old ranges and have no error results.
+The `velocity` and `position` crates now implement and prove them. Every other binary still validates its old range
+and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
 
@@ -71,42 +71,10 @@ scale with `max(1, limit)` (review found fixed `4η`/`8η` miss subnormal durati
 
 ### velocity
 
-**Old domain:** `|v0|, |vf| ≤ 1e6`, `a_max, |a_min| ∈ [1e-6, 1e6]`, `t_f ∈ [1e-9, 1e13]`.
-
-**Code (`rattle/velocity/src/motion.rt`, `main.rt`):**
-
-- `run_case` still hard-codes those old comparisons and returns `Option<Profile>` with `None` for
-  both invalid input and `with_duration` infeasibility. It must accept finite velocities, limits in
-  `[1e-6, 1e9)`, and `t_f ≤ 7e3`, and return separate error results: `ErrorInvalidInput` versus
-  `ErrorTrajectoryDuration`.
-- `fastest` must reject `T* > 7e3` before returning a profile; `with_duration` must reject
-  `t_f > 7e3` and keep `None` only for a valid request with no profile at that exact duration. This
-  changes the verified API from `Profile`/`Option<Profile>` to an error-carrying result and changes
-  `main.rt`'s text protocol and timing loop to print the new error status rather than `none`.
-
-**Proofs:**
-
-- `specs/Lib.antt`: replace the binary64 literals `v_max/v_min = ±1e6`, `a_lo/braking_hi`
-  lower-bound encodings are kept, and change `t_hi = 1e13` to the encoding of `7e3`; remove the
-  velocity-bound part of `Inputs`, add the error-result predicates, and review `v_tol`/`Accurate`
-  against the new scale.
-- `proofs/Arithmetic.antt`: `Size` is bounded by `1e6` (`velocity`, `quotient`, `subtraction`),
-  `Divisor` has lower `1e-10`/upper `1e10` (kept if the limit lower bound stays), `quotient` has
-  `exact_bound ≤ 2e6`, `d_bound ≤ 2e6+1`, `raw_bound ≤ 1e18` (must become at least `2e19`),
-  `paired`/`balanced ≤ 21/1e10` (must grow to about `2e-6` because rounding the difference scales
-  with `V`), and the `carry`/`quotient_error` reasoning needs rechecking.
-- `proofs/Kinematics.antt`: `Velocity` is `Bound 1e6`; `vmax-val/vmin-val/thi-val`, `min_accel`,
-  `positive_accel`/`negative_accel`/`accel-size`, `pad-certificate` `raw-size 1e18`, `endpoint`
-  `raw-size 2000001`/`sum-size 3000002`/`error-size 4e-9`, and `fast-duration` `abs(a*t) ≤ 2000001`
-  all need new bounds. `duration-bounded` currently proves `t ≤ t_hi` for every input; it must now
-  split the `T* > 7e3` rejection branch (or derive the success branch from it). `time-divisor`
-  still needs `t_lo = 1e-9` for the `with_duration` proof; `requested-agrees` also uses `t_f ≥ t_lo`
-  to absorb `carry`.
-- `proofs/Obligations.antt` regenerates the contract goals for the error-returning functions.
-
-**Bounds:** relative `A_TOL` gives `1e-3`; `V_TOL = 1e-8` is `0.084` ulp at `1e9`; the `quotient`
-balanced bound grows from about `2e-9` to about `2e-6`; duration accuracy at `7e3` is
-`3.11e-12` (`fastest`) with the underflow term.
+**Done.** The code and proofs cover the whole range and the new bounds; see
+[the crate's notes](../rattle/velocity/NOTES.md). Two things the plan did not foresee: an accepted move's rounded
+duration can land one step above `7e3`, so the code caps it, and the refusal of a long move needs the exact
+rounding errors at a tie. The Ruckig comparison has not been extended to the new range.
 
 ### position
 
@@ -379,7 +347,7 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
    used by every verified crate and the text-protocol error lines; replace the fixed absolute
    `1e-8`/`2e-9` tolerances and document the relative/ulp-floored formulas for every spec. This
    avoids repeated spec changes in each crate.
-2. **Velocity crate.** It has the smallest arithmetic proof and establishes the pattern: range
+2. **Velocity crate (done).** It has the smallest arithmetic proof and establishes the pattern: range
    constants, error branch, scaled `Arithmetic`/`Kinematics` bounds, and the `with_duration`
    `T_LO` role. Update its case generator and checker cases at the same time.
 3. **Position crate.** Same arithmetic template with square roots and a capacity/feasibility

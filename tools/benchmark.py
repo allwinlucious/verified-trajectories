@@ -182,10 +182,10 @@ def parse_statuses(output_path: Path, is_ruckig: bool, label: str) -> dict[str, 
             else:
                 if tok == "ok":
                     ok = True
-                elif tok == "none":
+                elif tok in ("none", "ErrorInvalidInput", "ErrorTrajectoryDuration"):
                     ok = False
                 else:
-                    raise RuntimeError(f"{label}:{lineno}: expected 'ok' or 'none', got {tok!r}")
+                    raise RuntimeError(f"{label}:{lineno}: expected 'ok', 'none' or an error, got {tok!r}")
             statuses[cid] = ok
     return statuses
 
