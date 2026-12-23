@@ -5,9 +5,10 @@ use Rattle.core.specs.Numbers.Elementary.Functions as Functions
 from Rattle.core.specs.Lemmas.Numbers.Elementary.Powers use cbrt_cubed
 from Rattle.position_jerk.crate.proofs.Motion use fastest_isLeast
 from Rattle.position_jerk.crate.proofs.Roots use le_of_cubes, real_of_rat_div
-from Rattle.position_jerk.crate.proofs.Validation use distance-input, limit-input, positive-case
+from Rattle.position_jerk.crate.proofs.Reach use Side, Solved
+from Rattle.position_jerk.crate.proofs.Validation use limit-bounds, q_le_or_pos
 from Rattle.position_jerk.specs use
-    Accurate, Distance, Inputs, Near, Nearby, Optimal, Optimum, Valid, Velocity, sigma, zero
+    Accurate, Inputs, Least, Near, Nearby, Optimal, Optimum, horizon, sigma, zero
 from Rattle.position_jerk.specs.Motion use IsLeast, Moves
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float
@@ -40,7 +41,7 @@ from reals.Field.FieldLaws use
     max-eq_left, max-eq_right, min-eq_left, min-eq_right, mul-inv, not-≤_of_<, rat-pos,
     ≤_antisymm, ≤_of_<, ≤_stable
 from reals.Field.Size use abs-≤, ≡_stable, ≤_cases, ≤±-abs, ≤±-mul, ≤±_nonneg, ◌≺◌
-from reals.Field.Stable use by_cases, ×_stable
+from reals.Field.Stable use by_cases, ¬_stable, ×_stable
 from reals.Field.Strict use clamp, clamp_inside, inv-pos
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
@@ -276,8 +277,14 @@ le_of_quad r x y hr hx hy hq =
         (lin prod (reify atom) unfold follows in tt) in
     lin diff (reify atom) unfold follows in tt
 
+abbrev pub Attained : ℚ → ℚ → ℚ → ℚ → Type 1
+Attained D v a j =
+    (best : ℝ) × IsLeast (rat D) (rat v) (rat a) (rat j) best
+    × ((r h c : ℝ) × (best ≡ whole 4 * r + whole 2 * h + c)
+        × Solved (rat D) (rat v) (rat a) (rat j) r h c)
+
 exists_isLeast_pos : (D v a j : ℚ) → Q.◌<◌ Q.𝟘 D → Q.◌<◌ Q.𝟘 v → Q.◌<◌ Q.𝟘 a → Q.◌<◌ Q.𝟘 j
-    → (best : ℝ) × IsLeast (rat D) (rat v) (rat a) (rat j) best
+    → Attained D v a j
 exists_isLeast_pos D v a j hD hv ha hj =
     let DR : ℝ = rat D in
     let vR : ℝ = rat v in
@@ -387,12 +394,15 @@ exists_isLeast_pos D v a j hD hv ha hj =
       (jR * r ≤ aR) × ((h * (aR - jR * r) ≡ 𝟘)
       × ((jR * r * (r + h) ≤ vR) × ((c * (vR - jR * r * (r + h)) ≡ 𝟘)
       × (jR * r * (r + h) * (whole 2 * r + h + c) ≡ DR)))) in
-    let stabG : reals.Field.Stable.Stable G =
-      ×_stable (≤_stable _ _)
-        (×_stable (≡_stable _ _)
-          (×_stable (≤_stable _ _)
-            (×_stable (≡_stable _ _) (≡_stable _ _)))) in
-    let conds : G =
+    let H = G × ¬ ¬ Side vR aR jR r h c in
+    let stabG : reals.Field.Stable.Stable H =
+      ×_stable
+        (×_stable (≤_stable _ _)
+          (×_stable (≡_stable _ _)
+            (×_stable (≤_stable _ _)
+              (×_stable (≡_stable _ _) (≡_stable _ _)))))
+        ¬_stable in
+    let conds : H =
       ≤_cases r_vel r_acc stabG
         (λ rv_ra.
           let min_va : min r_vel r_acc ≡ r_vel = min-eq_left ℝ r_vel r_acc rv_ra in
@@ -427,14 +437,18 @@ exists_isLeast_pos D v a j hD hv ha hj =
                      & of_≡ r_eq & of_≡ h_eq)
                   (reify atom) unfold follows in tt in
               let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
-              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+              ((lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
                (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
                 (lin (jrd2_le & multiple (jR * r_dist) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq)
                       & multiple (jR * r) (of_≡ h_eq))
                    (reify atom) unfold follows in tt,
                  (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
                   rw (c_eq, r_eq, h_eq)
-                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))))
+                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))),
+               λ k. k (inl (h_eq, lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+                  lin (jrd2_le & multiple (jR * r_dist) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq))
+                    (reify atom) unfold follows in tt,
+                  inl c_eq))))
             (λ rv_rd.
               -- Regime 2: r = r_vel, h = 0, c = D/v - 2*r_vel
               let r_eq : r ≡ r_vel =
@@ -453,7 +467,7 @@ exists_isLeast_pos D v a j hD hv ha hj =
                      & of_≡ r_eq & of_≡ h_eq)
                   (reify atom) unfold follows in tt in
               let c_eq : c ≡ DR * iv - (whole 2 * r + h) = max-eq_right ℝ 𝟘 _ c_ge in
-              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+              ((lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
                (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
                 (rw (r_eq, h_eq) (lin (of_≡ j_rvel2) (reify atom) unfold follows in tt),
                  (let z : vR - jR * r * (r + h) ≡ 𝟘 =
@@ -461,7 +475,12 @@ exists_isLeast_pos D v a j hD hv ha hj =
                   ap (λ w. c * w) z ∙ ring (reify atom) (unfold alike in tt),
                   rw (c_eq, r_eq, h_eq)
                     (to_≡ (lin (multiple (DR * iv) (of_≡ j_rvel2) & multiple DR (of_≡ v_inv))
-                      (reify atom) unfold follows in tt))))))))
+                      (reify atom) unfold follows in tt)))))),
+               λ k. k (inl (h_eq, lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+                  lin (of_≡ j_rvel2 & multiple (jR * r_vel) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq))
+                    (reify atom) unfold follows in tt,
+                  inr (to_≡ (lin (of_≡ j_rvel2 & multiple (jR * r_vel) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq))
+                    (reify atom) unfold follows in tt)))))))
         (λ ra_rv.
           let min_va : min r_vel r_acc ≡ r_acc = min-eq_right ℝ r_vel r_acc ra_rv in
           let racc_le_scap : r_acc ≤ s_cap =
@@ -506,12 +525,16 @@ exists_isLeast_pos D v a j hD hv ha hj =
                      & of_≡ r_eq & of_≡ h_eq)
                   (reify atom) unfold follows in tt in
               let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
-              (lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+              ((lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
                (ap (λ z. z * (aR - jR * r)) h_eq ∙ ring (reify atom) (unfold alike in tt),
                 (rw (r_eq, h_eq) (lin jrd2_le (reify atom) unfold follows in tt),
                  (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
                   rw (c_eq, r_eq, h_eq)
-                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))))
+                    (to_≡ (lin (of_≡ j_rdist3) (reify atom) unfold follows in tt)))))),
+               λ k. k (inl (h_eq, lin (jr_le & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt,
+                  lin (jrd2_le & multiple (jR * r_dist) (of_≡ r_eq) & multiple (jR * r) (of_≡ r_eq))
+                    (reify atom) unfold follows in tt,
+                  inl c_eq))))
             (λ ra_rd.
               let r_eq : r ≡ r_acc =
                 ap (min r_dist) min_va ∙ min-eq_right ℝ r_dist r_acc ra_rd in
@@ -544,14 +567,17 @@ exists_isLeast_pos D v a j hD hv ha hj =
                          & of_≡ r_eq & of_≡ h_eq)
                       (reify atom) unfold follows in tt in
                   let c_eq : c ≡ 𝟘 = max-eq_left ℝ 𝟘 _ c_le in
-                  (rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
+                  ((rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
                    (rw r_eq (to_≡ (lin (multiple h (of_≡ j_racc)) (reify atom) unfold follows in tt)),
                     (rw (r_eq, h_eq)
                        (lin (asd_le & multiple s_dist (of_≡ j_racc)) (reify atom) unfold follows in tt),
                      (ap (λ z. z * (vR - jR * r * (r + h))) c_eq ∙ ring (reify atom) (unfold alike in tt),
                       rw (c_eq, r_eq, h_eq)
                         (to_≡ (lin (multiple (s_dist * (s_dist + r_acc)) (of_≡ j_racc) & of_≡ a_sdist_eq)
-                          (reify atom) unfold follows in tt)))))))
+                          (reify atom) unfold follows in tt)))))),
+                   λ k. k (inr (to_≡ (lin (of_≡ j_racc & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt),
+                      lin (asd_le & multiple aR (of_≡ r_eq) & multiple aR (of_≡ h_eq)) (reify atom) unfold follows in tt,
+                      inl c_eq))))
                 (λ sc_sd.
                   -- Regime 4: r = r_acc, h = s_cap - r_acc, c = D/v - (r_acc + s_cap)
                   let h_eq : h ≡ s_cap - r_acc =
@@ -568,7 +594,7 @@ exists_isLeast_pos D v a j hD hv ha hj =
                          & of_≡ r_eq & of_≡ h_eq)
                       (reify atom) unfold follows in tt in
                   let c_eq : c ≡ DR * iv - (whole 2 * r + h) = max-eq_right ℝ 𝟘 _ c_ge in
-                  (rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
+                  ((rw r_eq (lin (of_≡ j_racc) (reify atom) unfold follows in tt),
                    (rw r_eq (to_≡ (lin (multiple h (of_≡ j_racc)) (reify atom) unfold follows in tt)),
                     (rw (r_eq, h_eq)
                        (lin (multiple s_cap (of_≡ j_racc) & of_≡ a_scap) (reify atom) unfold follows in tt),
@@ -578,22 +604,19 @@ exists_isLeast_pos D v a j hD hv ha hj =
                       rw (c_eq, r_eq, h_eq)
                         (to_≡ (lin (multiple (s_cap * (DR * iv)) (of_≡ j_racc)
                                     & multiple (DR * iv) (of_≡ a_scap) & multiple DR (of_≡ v_inv))
-                          (reify atom) unfold follows in tt))))))))) in
+                          (reify atom) unfold follows in tt)))))),
+                   λ k. k (inr (to_≡ (lin (of_≡ j_racc & multiple jR (of_≡ r_eq)) (reify atom) unfold follows in tt),
+                      lin (of_≡ a_scap & multiple aR (of_≡ r_eq) & multiple aR (of_≡ h_eq)) (reify atom) unfold follows in tt,
+                      inr (to_≡ (lin (of_≡ a_scap & multiple aR (of_≡ r_eq) & multiple aR (of_≡ h_eq))
+                        (reify atom) unfold follows in tt)))))))) in
+    let ok = conds.0 in
     (whole 4 * r + whole 2 * h + c,
      fastest_isLeast aR jR haR hjR DR vR r h c hvR hr hh hc
-       conds.0 conds.1.0 conds.1.1.0 conds.1.1.1.0 conds.1.1.1.1)
-
-pub q_le_or_pos : (q : ℚ) → (Q.◌≤◌ q Q.𝟘) ⊎ (Q.◌<◌ Q.𝟘 q)
-q_le_or_pos q =
-    elim (Bool-discrete (Q.leb q Q.𝟘) true) [
-      | yes t ↦ inl (leb→≤ q Q.𝟘 (T_of_true _ t))
-      | no nt ↦
-          let f : Q.leb q Q.𝟘 ≡ false = grind_qf only nt in
-          inr (λ le. false≢true (sym f ∙ true_of_T _ (≤→leb q Q.𝟘 le)))
-    ]
+       ok.0 ok.1.0 ok.1.1.0 ok.1.1.1.0 ok.1.1.1.1,
+     (r, h, c, refl, (hr, hh, hc, ok.1.1.1.1, conds.1)))
 
 pub exists_isLeast : (D v a j : ℚ) → Q.◌≤◌ Q.𝟘 D → Q.◌<◌ Q.𝟘 v → Q.◌<◌ Q.𝟘 a → Q.◌<◌ Q.𝟘 j
-    → (best : ℝ) × IsLeast (rat D) (rat v) (rat a) (rat j) best
+    → Attained D v a j
 exists_isLeast D v a j hD hv ha hj =
     elim (q_le_or_pos D) [
       | inr dpos ↦ exists_isLeast_pos D v a j dpos hv ha hj
@@ -608,7 +631,15 @@ exists_isLeast D v a j hD hv ha hj =
                 (lin (≤_of_< 𝟘 (rat v) (rat-pos ℝ v hv)) (reify atom) unfold follows in tt)
                 (ring (reify atom) (unfold alike in tt))
                 (ring (reify atom) (unfold alike in tt) ∙ sym (ap rat D_eq0)) in
-          (𝟘, subst (IsLeast (rat D) (rat v) (rat a) (rat j)) best_z is_l)
+          let side : ¬ ¬ Side (rat v) (rat a) (rat j) 𝟘 𝟘 𝟘 =
+            λ k. k (inl (refl,
+              lin (≤_of_< 𝟘 (rat a) (rat-pos ℝ a ha)) (reify atom) unfold follows in tt,
+              lin (≤_of_< 𝟘 (rat v) (rat-pos ℝ v hv)) (reify atom) unfold follows in tt,
+              inl refl)) in
+          let dist : rat j * 𝟘 * (𝟘 + 𝟘) * (whole 2 * 𝟘 + 𝟘 + 𝟘) ≡ rat D =
+            ring (reify atom) (unfold alike in tt) ∙ sym (ap rat D_eq0) in
+          (𝟘, subst (IsLeast (rat D) (rat v) (rat a) (rat j)) best_z is_l,
+           (𝟘, 𝟘, 𝟘, sym best_z, (≤_refl 𝟘, ≤_refl 𝟘, ≤_refl 𝟘, dist, side)))
     ]
 
 -- ---- Lifting Optimum from ℚ to ℝ
@@ -663,11 +694,10 @@ lift_optimum D v a j r h c ha hj opt =
 pub optimal_zero : (d v a j : Float) → Inputs d v a j → T (F.eq d zero)
     → Optimal d v a j (zero, zero, zero, zero)
 optimal_zero d v a j dom eqz =
-    let dd = distance-input d dom.0 in
-    let vd = limit-input v dom.1 in
-    let ad = limit-input a dom.2 in
-    let jd = limit-input j dom.3 in
-    let dz : val d ≡ Q.𝟘 = (eq_iff d zero dd.0 tt).0 eqz ∙ val-zero false (pos 0) in
+    let vd = limit-bounds v dom.1 in
+    let ad = limit-bounds a dom.2 in
+    let jd = limit-bounds j dom.3 in
+    let dz : val d ≡ Q.𝟘 = (eq_iff d zero dom.0.0 tt).0 eqz ∙ val-zero false (pos 0) in
     let hv : 𝟘 < real v = rat-pos ℝ (val v) (QR.lin vd.1 (reify atom) unfold follows in tt) in
     let ha : 𝟘 < real a = rat-pos ℝ (val a) (QR.lin ad.1 (reify atom) unfold follows in tt) in
     let hj : 𝟘 < real j = rat-pos ℝ (val j) (QR.lin jd.1 (reify atom) unfold follows in tt) in
@@ -690,19 +720,30 @@ optimal_zero d v a j dom eqz =
       Ord.abs-≤ ℝ_algebra _ _
         (lin (of_≡ diff_eq & eta0) (reify atom) unfold follows in tt)
         (lin (of_≡ diff_eq & eta0) (reify atom) unfold follows in tt) in
-    (𝟘, is_l, acc)
+    let soon : 𝟘 ≤ rat horizon = rat_nonneg horizon (unfold computes in tt) in
+    (𝟘, is_l, soon, acc)
 
-pub optimal_of_nearby : (d v a j r h c : Float) → Inputs d v a j → Nearby d v a j (r, h, c)
-    → Optimal d v a j (r, h, c, j)
-optimal_of_nearby d v a j r h c dom near =
-    let dd = distance-input d dom.0 in
-    let vd = limit-input v dom.1 in
-    let ad = limit-input a dom.2 in
-    let jd = limit-input j dom.3 in
+-- The least duration, the times that attain it, and how close the duration of a profile that is
+-- optimal for nearby limits is to it.
+abbrev pub Bracket : Float → Float → Float → Float → ℚ → Type 1
+Bracket d v a j total =
+    (best : ℝ) × Least d v a j best
+    × (rat total ≤ rat sigma * best)
+    × ((whole 2 - rat sigma) * best ≤ rat total)
+    × ((r h c : ℝ) × (best ≡ whole 4 * r + whole 2 * h + c)
+        × Solved (real d) (real v) (real a) (real j) r h c)
+
+pub bracket : (d v a j r h c : Float) → Inputs d v a j → Nearby d v a j (r, h, c)
+    → Bracket d v a j
+        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val r)) (Q.◌*◌ (nat 2) (val h))) (val c))
+bracket d v a j r h c dom near =
+    let vd = limit-bounds v dom.1 in
+    let ad = limit-bounds a dom.2 in
+    let jd = limit-bounds j dom.3 in
     let hv : Q.◌<◌ Q.𝟘 (val v) = QR.lin vd.1 (reify atom) unfold follows in tt in
     let ha : Q.◌<◌ Q.𝟘 (val a) = QR.lin ad.1 (reify atom) unfold follows in tt in
     let hj : Q.◌<◌ Q.𝟘 (val j) = QR.lin jd.1 (reify atom) unfold follows in tt in
-    let (best, is_orig) = exists_isLeast (val d) (val v) (val a) (val j) dd.1 hv ha hj in
+    let (best, is_orig, times) = exists_isLeast (val d) (val v) (val a) (val j) dom.0.1 hv ha hj in
     let (v', a', j', opt', nv, na, nj) = near.1 in
     let ha' : Q.◌<◌ Q.𝟘 a' = QR.lin (ha & na.0) (reify atom) unfold follows in tt in
     let hj' : Q.◌<◌ Q.𝟘 j' = QR.lin (hj & nj.0) (reify atom) unfold follows in tt in
@@ -741,107 +782,20 @@ optimal_of_nearby d v a j r h c dom near =
     let lo_bound : (whole 2 - s) * best ≤ tp =
       Ord.mul_cancel ℝ_algebra ((whole 2 - s) * best) tp s (not-≤_of_< 𝟘 s hs)
         (lin s_mul_lo (reify atom) unfold follows in tt) in
+    (best, is_orig, tp_le, lo_bound, times)
+
+pub accurate : (d v a j : Float) (p : Float × Float × Float × Float) (best : ℝ) → 𝟘 ≤ best
+    → rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val p.0)) (Q.◌*◌ (nat 2) (val p.1))) (val p.2))
+        ≤ rat sigma * best
+    → (whole 2 - rat sigma) * best
+        ≤ rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val p.0)) (Q.◌*◌ (nat 2) (val p.1))) (val p.2))
+    → Accurate best p
+accurate d v a j p best best0 up down =
+    let tp = rat (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) (val p.0)) (Q.◌*◌ (nat 2) (val p.1))) (val p.2)) in
+    let s : ℝ = rat sigma in
+    let eps_eq : s - 𝟙 ≡ rat (8 // (2 ^ 52)) =
+      to_≡ (lin (≤_refl 𝟘) (reify atom) unfold follows in tt) in
     let eta0 : 𝟘 ≤ rat (1 // (2 ^ 1074)) = rat_nonneg _ (unfold computes in tt) in
-    let acc : Accurate best (r, h, c, j) =
-      Ord.abs-≤ ℝ_algebra (tp - best) (rat (8 // (2 ^ 52)) * best + rat (1 // (2 ^ 1074)))
-        (lin (tp_le & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt)
-        (lin (lo_bound & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt) in
-    (best, is_orig, acc)
-
--- ---- Safety proof (Valid) from Nearby when d ≠ 0
-
-q_zero_right : (x y : ℚ) → Q.◌<◌ Q.𝟘 x → Q.◌*◌ x y ≡ Q.𝟘 → y ≡ Q.𝟘
-q_zero_right x y hx eq =
-    let xnz : ¬ (x ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hx) in
-    QR.lin (QR.multiple (Q.inv x) eq & QR.multiple y (q_mul_inv x xnz))
-      (reify atom) unfold follows in tt
-
-pub valid_of_nearby : (d v a j r h c : Float) → Inputs d v a j → F.eq d zero ≡ false
-    → Nearby d v a j (r, h, c) → Valid d v a j (r, h, c, j)
-valid_of_nearby d v a j r h c dom nz near =
-    let dd = distance-input d dom.0 in
-    let vd = limit-input v dom.1 in
-    let ad = limit-input a dom.2 in
-    let jd = limit-input j dom.3 in
-    let (fr, fh, fc) = near.0 in
-    let (v', a', j', opt', nv, na, nj) = near.1 in
-    let vr = val r in
-    let vh = val h in
-    let vc = val c in
-    let vj = val j in
-    let va = val a in
-    let vv = val v in
-    let vd_q = val d in
-    let hr = opt'.1 in
-    let hh = opt'.2 in
-    let hc = opt'.3 in
-    let s2 = Q.◌*◌ sigma sigma in
-    let s3 = Q.◌*◌ s2 sigma in
-    let ha' : Q.◌<◌ Q.𝟘 a' = QR.lin (ad.1 & na.0) (reify atom) unfold follows in tt in
-    let hj' : Q.◌<◌ Q.𝟘 j' = QR.lin (jd.1 & nj.0) (reify atom) unfold follows in tt in
-    let hv' : Q.◌<◌ Q.𝟘 v' = opt'.0 in
-    let peak_a : Q.◌≤◌ (Q.◌*◌ vj vr) (Q.◌*◌ (1000000000001 // 1000000000000) va) =
-      QR.lin (hr ✕ nj.0 & opt'.4 & na.1 & ad.0.1) (reify atom) unfold follows in tt in
-    let rh0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ vr vh) = QR.lin (hr & hh) (reify atom) unfold follows in tt in
-    let vel0 : Q.◌≤◌ Q.𝟘 (Velocity vr vh vj) =
-      QR.lin (jd.0.1 ✕ hr ✕ rh0) (reify atom) unfold follows in tt in
-    let peak_v : Q.◌≤◌ (Velocity vr vh vj) (Q.◌*◌ (1000000000001 // 1000000000000) vv) =
-      QR.lin (hr ✕ rh0 ✕ nj.0 & opt'.6 & nv.1 & vd.0.1) (reify atom) unfold follows in tt in
-    -- Bound 4r + 2h + c ≤ 10^13 purely over ℚ
-    let ah_le_v : Q.◌≤◌ (Q.◌*◌ a' vh) v' =
-      elim (q_le_or_pos vh) [
-        | inr hpos ↦
-            let a_eq : Q.◌-◌ a' (Q.◌*◌ j' vr) ≡ Q.𝟘 =
-              q_zero_right vh (Q.◌-◌ a' (Q.◌*◌ j' vr)) hpos opt'.5 in
-            QR.lin (QR.multiple (Q.◌+◌ vr vh) a_eq & opt'.6 & ha' ✕ hr)
-              (reify atom) unfold follows in tt
-        | inl h_le0 ↦ QR.lin (ha' ✕ h_le0 & hv') (reify atom) unfold follows in tt
-      ] in
-    let vc_le_d : Q.◌≤◌ (Q.◌*◌ v' vc) vd_q =
-      elim (q_le_or_pos vc) [
-        | inr cpos ↦
-            let v_eq : Q.◌-◌ v' (Q.◌*◌ (Q.◌*◌ j' vr) (Q.◌+◌ vr vh)) ≡ Q.𝟘 =
-              q_zero_right vc _ cpos opt'.7 in
-            let span0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌*◌ (nat 2) vr) vh) =
-              QR.lin (hr & hh) (reify atom) unfold follows in tt in
-            QR.lin (QR.multiple (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) vr) vh) vc) v_eq
-                    & opt'.8 & hv' ✕ span0)
-              (reify atom) unfold follows in tt
-        | inl c_le0 ↦ QR.lin (hv' ✕ c_le0 & dd.1) (reify atom) unfold follows in tt
-      ] in
-    let r_bound : Q.◌≤◌ vr (nat 1500000000000) =
-      QR.lin (hr ✕ jd.1 & hr ✕ nj.0 & opt'.4 & na.1 & ad.0.2) (reify atom) unfold follows in tt in
-    let h_bound : Q.◌≤◌ vh (nat 1500000000000) =
-      QR.lin (hh ✕ ad.1 & hh ✕ na.0 & ah_le_v & nv.1 & vd.0.2) (reify atom) unfold follows in tt in
-    let c_bound : Q.◌≤◌ vc (nat 10000000000) =
-      QR.lin (hc ✕ vd.1 & hc ✕ nv.0 & vc_le_d & dd.2) (reify atom) unfold follows in tt in
-    let dur_bound : Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 4) vr) (Q.◌*◌ (nat 2) vh)) vc) (nat 10000000000000) =
-      QR.lin (r_bound & h_bound & c_bound) (reify atom) unfold follows in tt in
-    -- Distance error < 10^-8: Distance r h c j = (j / j') * D
-    let dist_q = Distance vr vh vc vj in
-    let dist_rel : Q.◌*◌ j' dist_q ≡ Q.◌*◌ vj vd_q =
-      QR.lin (QR.multiple vj opt'.8) (reify atom) unfold follows in tt in
-    let j'_nz : ¬ (j' ≡ Q.𝟘) = λ z. <_irrefl Q.𝟘 (subst (Q.◌<◌ Q.𝟘) z hj') in
-    let ij' = Q.inv j' in
-    let ij'_pos : Q.◌<◌ Q.𝟘 ij' = q_inv_pos j' hj' in
-    let j'_inv : Q.◌*◌ j' ij' ≡ Q.𝟙 = q_mul_inv j' j'_nz in
-    let dist_hi : Q.◌≤◌ dist_q (Q.◌*◌ s3 vd_q) =
-      QR.lin (ij'_pos ✕ (dd.1 ✕ nj.0 & dist_rel) & QR.multiple dist_q j'_inv & QR.multiple (Q.◌*◌ s3 vd_q) j'_inv)
-        (reify atom) unfold follows in tt in
-    let dist_lo : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ (nat 2) s3) vd_q) dist_q =
-      let d_le : Q.◌≤◌ vd_q (Q.◌*◌ s3 dist_q) =
-        QR.lin (ij'_pos ✕ (dd.1 ✕ nj.1 & dist_rel) & QR.multiple vd_q j'_inv & QR.multiple (Q.◌*◌ s3 dist_q) j'_inv)
-          (reify atom) unfold follows in tt in
-      QR.lin (d_le & dd.1) (reify atom) unfold follows in tt in
-    let diff_hi : Q.◌≤◌ (Q.◌-◌ dist_q vd_q) (1 // (10 ^ 9)) =
-      QR.lin (dist_hi & dd.2) (reify atom) unfold follows in tt in
-    let diff_lo : Q.◌≤◌ (Q.neg (Q.◌-◌ dist_q vd_q)) (1 // (10 ^ 9)) =
-      QR.lin (dist_lo & dd.2) (reify atom) unfold follows in tt in
-    let dist_err : Q.◌<◌ (Q.abs (Q.◌-◌ dist_q vd_q)) (1 // 100000000) =
-      λ bad. QR.lin (Ord.abs-≤ ℚ_algebra (Q.◌-◌ dist_q vd_q) (1 // (10 ^ 9)) diff_hi diff_lo & bad)
-        (reify atom) unfold follows in tt in
-    ((fr, fh, fc, jd.0.0),
-     (jd.0.1, Ord.≤_refl ℚ_algebra vj, peak_a, vel0, peak_v),
-     (hr, hh, hc, dur_bound),
-     λ dz. absurd (positive-case d dd.0 nz dz),
-     dist_err)
+    Ord.abs-≤ ℝ_algebra (tp - best) (rat (8 // (2 ^ 52)) * best + rat (1 // (2 ^ 1074)))
+      (lin (up & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt)
+      (lin (down & multiple best (of_≡ eps_eq) & eta0) (reify atom) unfold follows in tt)

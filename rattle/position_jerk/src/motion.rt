@@ -2,6 +2,8 @@
 
 use std::marker::Model;
 use crate::candidate::times;
+use crate::exact::reaches;
+use crate::trim::trim;
 
 ghost { from RattleFloats.Ieee use Float, eq, le };
 ghost { from RattleTriples.Tests use T };
@@ -19,27 +21,50 @@ impl Model for Profile {
     ghost Profile = { λ r h c k. (r, h, c, k) };
 }
 
-#[total]
-pub fn fastest<level l>(d: f64, v: f64, a: f64, j: f64) -> Profile
-    where l >= 1, logic l
-    requires domain { specs.Inputs d v a j }
-    ensures phase_one { specs.Valid d v a j result }
-    ensures kinematics { specs.ExactMotion result }
-    ensures optimal { specs.Optimal d v a j result }
-{
-    if d == 0.0 {
-        return Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
-    }
-    let (r, h, c) = times(d, v, a, j);
-    Profile { r, h, c, k: j }
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// A non-finite input, `d < 0` or a limit outside `[1e-6, 1e9)`.
+    InvalidInput,
+    /// The fastest motion takes more than `7e3` seconds.
+    TrajectoryDuration,
 }
 
 #[total]
-pub fn run_case(d: f64, v: f64, a: f64, j: f64) -> Option<Profile> {
-    if (0.0 <= d) & (d <= 2000.0) & (1e-6 <= v) & (v <= 1e6)
-        & (1e-6 <= a) & (a <= 1e6) & (1e-6 <= j) & (j <= 1e6) {
-        Some(fastest(d, v, a, j))
-    } else {
-        None
+pub fn fastest<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires domain { specs.Inputs d v a j }
+    ensures outcome { specs.Fastest d v a j result }
+{
+    if d == 0.0 {
+        return Ok(Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 });
     }
+    // No accepted move exceeds 7000 v < 7e12.
+    if d > 7e12 {
+        return Err(Error::TrajectoryDuration);
+    }
+    let (r, h, c) = times(d, v, a, j);
+    // The closed form is within a few roundings of the least duration.
+    let total = (4.0 * r + 2.0 * h) + c;
+    if total <= 6999.0 {
+        return Ok(Profile { r, h, c, k: j });
+    }
+    // Near 7000 s, decide exactly.
+    if !reaches(d, v, a, j) {
+        return Err(Error::TrajectoryDuration);
+    }
+    let (r, h, c) = trim(r, h, c);
+    Ok(Profile { r, h, c, k: j })
+}
+
+#[total]
+pub fn run_case<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Answer d v a j result }
+{
+    if !((0.0 <= d) & d.is_finite() & (1e-6 <= v) & (v < 1e9)
+        & (1e-6 <= a) & (a < 1e9) & (1e-6 <= j) & (j < 1e9)) {
+        return Err(Error::InvalidInput);
+    }
+    fastest(d, v, a, j)
 }
