@@ -23,8 +23,9 @@ fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64) -> u64
     }
 }
 
+// The ideal phases of a move, or None when they sum to more than 7000 s. The comparison is exact.
 #[total]
-pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D) -> (u64, u64, u64)
+pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D) -> Option<(u64, u64, u64)>
     requires {
         (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (a.now.1 ≤ 1074)
         × (j.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (q.now.1 ≤ 8000)
@@ -32,14 +33,31 @@ pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D) -> (u64, u64, u64)
     ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
 {
     let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
+    let span = times(&constant(7000, 0), j);
     if at_most(q, &times(m, m)) {
-        return (search(b, j, m, false, 0, top), 0, search(c, j, m, false, 0, top));
+        // j T* = 2m - b - c
+        if !at_most(&sub(&sub(&plus(m, m), b), c), &span) {
+            return None;
+        }
+        return Some((search(b, j, m, false, 0, top), 0, search(c, j, m, false, 0, top)));
     }
     let aa = times(a, a);
     if at_most(q, &aa) {
-        (search(b, j, q, true, 0, top), 0, search(c, j, q, true, 0, top))
+        // j T* = 2 sqrt(q) - b - c
+        let w = plus(&plus(&span, b), c);
+        if !at_most(&constant(0, 0), &w) {
+            return None;
+        }
+        if !at_most(&times(&constant(4, 0), q), &times(&w, &w)) {
+            return None;
+        }
+        Some((search(b, j, q, true, 0, top), 0, search(c, j, q, true, 0, top)))
     } else {
+        // j a T* = a^2 - a (b + c) + q
+        if !at_most(&plus(&sub(&aa, &times(a, &plus(b, c))), q), &times(&span, a)) {
+            return None;
+        }
         let hold = search(&constant(0, 0), &times(j, a), &sub(q, &aa), false, 0, top);
-        (search(b, j, a, false, 0, top), hold, search(c, j, a, false, 0, top))
+        Some((search(b, j, a, false, 0, top), hold, search(c, j, a, false, 0, top)))
     }
 }
