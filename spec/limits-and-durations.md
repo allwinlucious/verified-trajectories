@@ -352,4 +352,4 @@ fixed, a reference checker may use a numerically converged recovery optimum with
   target/`t_min` that keeps requiring it can hold the axis back forever and never arrive.
 - **Exact decisions** of whether a within-limit motion exists, of `k` and of feasibility at `t_min` need comparisons
   with algebraic numbers; see many-axes-modes.md.
-- **Discrete with `None`:** each axis on a multiple of `δ` is our choice.
+- **Discrete with `None`:** each axis on a multiple of `δ` is a choice of this spec.

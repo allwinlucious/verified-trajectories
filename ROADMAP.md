@@ -23,7 +23,7 @@ is not enough, and anything only argued stays listed as open.
 
 | Step | Done when | Status |
 |---|---|---|
-| **Translator:** use Rattle's translator (`antt/mathlib/tools/translate`) on our theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
+| **Translator:** use Rattle's translator (`antt/mathlib/tools/translate`) on this repository's theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
 | **One-axis general binary:** one axis, any state to any state, a binary for the general case | optimal and within limits at every instant, proved | ✅ [`position_jerk_general`](rattle/position_jerk_general/NOTES.md#what-is-proved): proved for every valid input; 0.1 to 0.4 ms a call on average, but 14 ms on the slowest input found |
 | **Control-loop library:** one library with an online control loop that samples position, velocity and acceleration at time `t`, replans every cycle, validates input and reports errors | a C++ or Python program can drive a simulated joint with it | ⬜ spec written ([`spec/library-and-online-loop.md`](spec/library-and-online-loop.md)); nothing built or proved |
 | **Many-axes modes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 from rest to rest, time and straight-line synchronization are built and proved ([`multi_axis`](rattle/multi_axis/NOTES.md), [spec](spec/multi-axis-rest.md)), time synchronization with durations equal within a factor `1 + 2⁻⁵²` and not exactly; the other modes and moving states have a spec ([`spec/many-axes-modes.md`](spec/many-axes-modes.md)) and nothing built or proved |
@@ -39,7 +39,7 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (our own specification, implemented by all ten verified binaries): all kinematic limits below
+- Accepted input range (this repository's own specification, implemented by all ten verified binaries): all kinematic limits below
   `1e9`, duration at most `7e3`, anything else rejected with an error; accuracy is relative to the value and
   ulp-floored, as tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows.
 - The library is released only after the general any-state solver is proved (done, 2026-12-23). An importable C++/Python library

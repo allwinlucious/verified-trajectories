@@ -16,7 +16,7 @@
 </picture>
 </a>
 
-**Camera rail, 1 joint.** Planned by our proved binaries `position_jerk` and `position_jerk_state`.
+**Camera rail, 1 joint.** Planned by the proved binaries `position_jerk` and `position_jerk_state`.
 
 <table>
 <tr>
@@ -29,7 +29,7 @@
 </picture>
 </a>
 
-<b>Two-joint arm</b><br>Planned by our proved <code>multi_axis</code>.
+<b>Two-joint arm</b><br>Planned by the proved <code>multi_axis</code>.
 </td>
 <td width="33%" valign="top">
 
@@ -40,7 +40,7 @@
 </picture>
 </a>
 
-<b>Franka arm, 7 joints</b><br>Planned by our proved <code>multi_axis</code>.
+<b>Franka arm, 7 joints</b><br>Planned by the proved <code>multi_axis</code>.
 </td>
 <td width="33%" valign="top">
 
@@ -51,7 +51,7 @@
 </picture>
 </a>
 
-<b>Unitree G1 humanoid, 29 joints</b><br>Planned by our proved <code>multi_axis</code>. It does not balance.
+<b>Unitree G1 humanoid, 29 joints</b><br>Planned by the proved <code>multi_axis</code>. It does not balance.
 </td>
 </tr>
 </table>
