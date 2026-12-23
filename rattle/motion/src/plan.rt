@@ -84,10 +84,15 @@ fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error>
     }
     let a = input.limits.a_max;
     match velocity::motion::run_case(false, input.current.v, input.target.v, a, -a, 0.0) {
-        Ok(Some(q)) => Ok(Trajectory {
-            row: 0, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(), af,
-            j: ONE, lim: 0, w0: q.a.to_bits(), w1: q.t.to_bits(), w2: 0, w3: 0, w4: 0,
-        }),
+        // The answer's contract bounds its acceleration but does not name it; `plan`'s does. It
+        // is the same computation, so it gives the same profile.
+        Ok(Some(_)) => match velocity::motion::plan(input.current.v, input.target.v, a, -a) {
+            Ok(q) => Ok(Trajectory {
+                row: 0, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(), af,
+                j: ONE, lim: 0, w0: q.a.to_bits(), w1: q.t.to_bits(), w2: 0, w3: 0, w4: 0,
+            }),
+            Err(_) => Err(Error::TrajectoryDuration),
+        },
         Ok(None) => Err(Error::InvalidInput),
         Err(velocity::motion::Error::InvalidInput) => Err(Error::InvalidInput),
         Err(velocity::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
@@ -224,11 +229,16 @@ fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
         return Err(Error::InvalidInput);
     }
     match scurve::motion::run_case(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, 0.0) {
-        Ok(Some(q)) => Ok(Trajectory {
-            row: 6, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(),
-            af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
-            w0: q.r.to_bits(), w1: q.t.to_bits(), w2: q.k.to_bits(), w3: 0, w4: 0,
-        }),
+        Ok(Some(q)) => {
+            // The phases run at the jerk that the solver chose, not at the limit.
+            let k = q.k.to_bits();
+            let scale = if zero(k) { input.limits.j_max.to_bits() } else { k % 9223372036854775808 };
+            Ok(Trajectory {
+                row: 6, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(),
+                af: input.target.a.to_bits(), j: scale, lim: 0,
+                w0: q.r.to_bits(), w1: q.t.to_bits(), w2: k, w3: 0, w4: 0,
+            })
+        }
         Ok(None) => Err(Error::InvalidInput),
         Err(scurve::motion::Error::InvalidInput) => Err(Error::InvalidInput),
         Err(scurve::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
@@ -270,13 +280,18 @@ fn position_rest<level l>(input: &Input, m: u64, down: bool) -> Result<Trajector
     match found {
         Ok(q) => {
             let flip: u32 = if down { 1 } else { 0 };
-            let r = q.r.to_bits();
-            let h = q.h.to_bits();
+            // The phases run at the jerk that the solver chose. A jerk of 0 moves nothing.
+            let k = q.k.to_bits();
+            let (scale, r, h, c) = if zero(k) {
+                (input.limits.j_max.to_bits(), 0, 0, 0)
+            } else {
+                (k, q.r.to_bits(), q.h.to_bits(), q.c.to_bits())
+            };
             Ok(Trajectory {
                 row: 4, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(),
                 a0: input.current.a.to_bits(), pf: input.target.p.to_bits(), vf: input.target.v.to_bits(),
-                af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
-                w0: r, w1: h, w2: q.c.to_bits(), w3: r, w4: h,
+                af: input.target.a.to_bits(), j: scale, lim: 0,
+                w0: r, w1: h, w2: c, w3: r, w4: h,
             })
         }
         Err(position_jerk::motion::Error::InvalidInput) => Err(Error::InvalidInput),
@@ -318,9 +333,20 @@ fn position_moving<level l>(input: &Input, d: u64) -> Result<Trajectory, Error>
     }
 }
 
-/// The motion that the solver for this input answers with, or why there is none.
+/// The motion that the solver for this input answers with, or why there is none. An answered
+/// motion, sampled at any time, stays within the limits and ends on the target (`specs.Safe`).
 #[total]
 pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { specs.Planned input.now result }
+    ensures safe { specs.Safe input.now result }
+{
+    route(input)
+}
+
+// Chooses the solver.
+#[total]
+fn route<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures planned { specs.Planned input.now result }
 {

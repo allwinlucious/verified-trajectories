@@ -1,0 +1,86 @@
+-- What the float comparisons and the answers of velocity say of the exact values.
+--
+-- finite-driving and finite-braking are those of velocity's proofs/Kinematics.antt; a library's
+-- proofs are not exported to its users.
+use RattleFloats.Ieee as F
+from RattleGenerated.Prelude use Bool, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float, binary64, eq, fits, le, lt, neg
+from RattleFloats.Proofs.Compare use le_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from Rattle.velocity.specs use Driving, a_lo, l_hi, t_hi
+from Rattle.motion.specs use value, Size, mag
+from Rattle.scurve.specs use zero as szero
+from Rattle.motion.crate.proofs.Words use mag-pos, mag-neg
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.crate.proofs.Words use value-to_bits
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from native.Rat use total
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, computes, neg as qneg, abs, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Bool use false, false≢true, true
+from native.Rat use leb→≤
+from reals.Rational.Rat use leb
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub finite-driving : (x : Float) → Driving x → IsFinite x
+finite-driving (F.fin _ _ _) _ = tt
+finite-driving (F.inf false) h = let one = h.0 in let two = h.1 in grind_qf
+finite-driving (F.inf true) h = let one = h.0 in let two = h.1 in grind_qf
+finite-driving (F.nan _ _ _) h = let one = h.0 in let two = h.1 in grind_qf
+
+lowest : val a_lo ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+lowest = refl
+
+pub driving-pos : (x : Float) → Driving x → Q0 ≺ val x
+driving-pos x h =
+    let finite = finite-driving x h in
+    let lower = (le_iff a_lo x tt finite).0 h.0 in
+    λ back. lin (lower & lowest & back) (reify atom) unfold follows in tt
+
+pub word : (x : Float) → Good x → value (to_bits x) ≡ val x
+word x h = value-to_bits x h.0 h.1
+
+pub negated : (x : Float) → Good x → Good (neg x) × (val (neg x) ≡ qneg (val x))
+negated x h = Good-neg x h
+
+pub below : (x y : Float) → IsFinite x → IsFinite y → T (lt x y) → val x ≺ val y
+below x y fx fy h = (lt_iff x y fx fy).0 h
+
+-- |x| ≤ b from the absolute value.
+pub from-abs : (x b : ℚ) → abs x ≼ b → Size x b
+from-abs x b h =
+    elim (which (leb Q0 x)) [
+      | inl yes' ↦
+        let up : Q0 ≼ x = leb→≤ Q0 x (of_path (leb Q0 x) yes') in
+        let is : abs x ≡ x = O.abs_of_nonneg ℚ_algebra x up in
+        (lin (h & is & up) (reify atom) unfold follows in tt, lin (h & is) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let down : x ≼ Q0 = total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)) in
+        let is : abs x ≡ qneg x = O.abs_of_nonpos ℚ_algebra x down in
+        (lin (h & is) (reify atom) unfold follows in tt, lin (h & is & down) (reify atom) unfold follows in tt)
+    ]
+
+-- The absolute value of the float library is the one the specs round with.
+pub abs-mag : (x : ℚ) → abs x ≡ mag x
+abs-mag x =
+    elim (which (leb Q0 x)) [
+      | inl yes' ↦
+        let up : Q0 ≼ x = leb→≤ Q0 x (of_path (leb Q0 x) yes') in
+        O.abs_of_nonneg ℚ_algebra x up ∙ sym (mag-pos x up)
+      | inr no' ↦
+        let down : x ≼ Q0 = total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)) in
+        let flip : Q0 ≼ qneg x = lin down (reify atom) unfold follows in tt in
+        O.abs_of_nonpos ℚ_algebra x down
+        ∙ sym (mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) flip)
+    ]
+
+pub zero-zero : eq (from_bits 0) szero ≡ true
+zero-zero = refl

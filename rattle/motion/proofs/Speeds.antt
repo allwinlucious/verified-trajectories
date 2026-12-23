@@ -1,0 +1,91 @@
+-- Along jerk phases within each of which the acceleration keeps its sign, the velocity is monotone:
+-- bounds at the ends of the phases bound it everywhere.
+from RattleGenerated.Prelude use Bool, List, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs use Size, Phase, State3, advance, sign, enter, full
+from Rattle.motion.crate.proofs.Path use Along, Jerky
+from Rattle.motion.crate.proofs.Knots use way
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, leb→≤
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The two ends of a line with the same sign, and the points between.
+same-sign : (a k l L : ℚ) → Q0 ≼ l → l ≼ L → Q0 ≼ a → Q0 ≼ a ⊞ k ⊠ L → Q0 ≼ a ⊞ k ⊠ l
+same-sign a k l L low high start end =
+    let gap : Q0 ≼ L ⊟ l = lin high (reify atom) unfold follows in tt in
+    elim (which (leb Q0 k)) [
+      | inl yes' ↦
+        let up : Q0 ≼ k = leb→≤ Q0 k (of_path (leb Q0 k) yes') in
+        lin (start & up ✕ low) (reify atom) unfold follows in tt
+      | inr no' ↦
+        let down : Q0 ≼ qneg k =
+            lin (total Q0 k (λ back. false≢true (sym no' ∙ leb_yes Q0 k back)))
+                (reify atom) unfold follows in tt in
+        lin (end & down ✕ gap) (reify atom) unfold follows in tt
+    ]
+
+abbrev pub Steady : ℚ → ℚ → Type 0
+Steady a b = ((Q0 ≼ a) × (Q0 ≼ b)) ⊎ ((a ≼ Q0) × (b ≼ Q0))
+
+between : (a k w l L M : ℚ) → Q0 ≼ l → l ≼ L → Steady a (a ⊞ k ⊠ L)
+    → Size w M → Size (w ⊞ a ⊠ L ⊞ (1 // 2) ⊠ (k ⊠ (L ⊠ L))) M
+    → Size (w ⊞ a ⊠ l ⊞ (1 // 2) ⊠ (k ⊠ (l ⊠ l))) M
+between a k w l L M low high steady start end =
+    let gap : Q0 ≼ L ⊟ l = lin high (reify atom) unfold follows in tt in
+    elim steady [
+      | inl u ↦
+        let mid = same-sign a k l L low high u.0 u.1 in
+        let first : Q0 ≼ a ⊞ (a ⊞ k ⊠ l) = lin (u.0 & mid) (reify atom) unfold follows in tt in
+        let second : Q0 ≼ (a ⊞ k ⊠ l) ⊞ (a ⊞ k ⊠ L) = lin (mid & u.1) (reify atom) unfold follows in tt in
+        (lin (start.0 & low ✕ first) (reify atom) unfold follows in tt,
+         lin (end.1 & gap ✕ second) (reify atom) unfold follows in tt)
+      | inr d ↦
+        let mid0 : Q0 ≼ qneg a ⊞ qneg k ⊠ l =
+            same-sign (qneg a) (qneg k) l L low high (lin d.0 (reify atom) unfold follows in tt)
+                (lin d.1 (reify atom) unfold follows in tt) in
+        let first : Q0 ≼ qneg (a ⊞ (a ⊞ k ⊠ l)) = lin (d.0 & mid0) (reify atom) unfold follows in tt in
+        let second : Q0 ≼ qneg ((a ⊞ k ⊠ l) ⊞ (a ⊞ k ⊠ L)) = lin (mid0 & d.1) (reify atom) unfold follows in tt in
+        (lin (end.0 & gap ✕ second) (reify atom) unfold follows in tt,
+         lin (start.1 & low ✕ first) (reify atom) unfold follows in tt)
+    ]
+
+-- At every phase: one sign of the acceleration, and the velocity where it ends.
+abbrev pub Ramping : List Phase → State3 → ℚ → Type 0
+Ramping [] s M = ⊤
+Ramping (p ∷ ps) s M = Steady s.0 (full p s).0 × Size (full p s).1 M × Ramping ps (full p s) M
+
+pub speed-along : (ps : List Phase) (s : State3) (M : ℚ) → Jerky ps → Size s.1 M → Ramping ps s M
+    → Along (λ x. Size x.1 M) ps s
+speed-along [] s M _ _ _ = tt
+speed-along (p ∷ ps) s M jerky start ramps =
+    let k = sign p.3 in
+    let unset : cond p.1 p.2 s.0 ≡ s.0 = ap (λ b. cond b p.2 s.0) jerky.0 in
+    let entered : enter p s ≡ s = λ n. (unset n, s.1, s.2) in
+    let first : (full p s).0 ≡ s.0 ⊞ k ⊠ p.0 = ap (λ x. x ⊞ k ⊠ p.0) unset in
+    let second : (full p s).1 ≡ s.1 ⊞ s.0 ⊠ p.0 ⊞ (1 // 2) ⊠ (k ⊠ (p.0 ⊠ p.0)) =
+        ap (λ x. (advance k p.0 x).1) entered ∙ ring (reify atom) (unfold alike in tt) in
+    let steady : Steady s.0 (s.0 ⊞ k ⊠ p.0) = subst (λ x. Steady s.0 x) first ramps.0 in
+    let end = subst (λ x. Size x M) second ramps.1 in
+    let at : (l : ℚ) → (advance k l (enter p s)).1 ≡ s.1 ⊞ s.0 ⊠ l ⊞ (1 // 2) ⊠ (k ⊠ (l ⊠ l)) =
+        λ l. ap (λ x. (advance k l x).1) entered ∙ ring (reify atom) (unfold alike in tt) in
+    (λ l low high. subst (λ x. Size x M) (sym (at l))
+        (between s.0 k s.1 l p.0 M low high steady start end),
+     speed-along ps (full p s) M jerky.3 ramps.1 ramps.2)
+
+pub both : (down : Bool) (x y : ℚ) → Q0 ≼ x → Q0 ≼ y → Steady (way down ⊠ x) (way down ⊠ y)
+both std.Bool.false x y a b = inl (lin a (reify atom) unfold follows in tt, lin b (reify atom) unfold follows in tt)
+both std.Bool.true x y a b = inr (lin a (reify atom) unfold follows in tt, lin b (reify atom) unfold follows in tt)
+
+-- The three phases of one ramp: the acceleration goes from 0 to ±x, holds, and returns.
+pub ramp-signs : (down : Bool) (x : ℚ) → Q0 ≼ x
+    → Steady Q0 (way down ⊠ x) × Steady (way down ⊠ x) (way down ⊠ x) × Steady (way down ⊠ x) Q0 × Steady Q0 Q0
+ramp-signs down x some =
+    let zz : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let none : way down ⊠ Q0 ≡ Q0 = ring (reify atom) (unfold alike in tt) in
+    (subst (λ y. Steady y (way down ⊠ x)) none (both down Q0 x zz some),
+     both down x x some some,
+     subst (λ y. Steady (way down ⊠ x) y) none (both down x Q0 some zz),
+     subst (λ y. Steady y y) none (both down Q0 Q0 zz zz))

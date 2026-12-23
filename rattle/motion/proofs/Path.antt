@@ -1,0 +1,561 @@
+-- What holds along a list of phases, whichever solver planned it: a property of every partial
+-- state of every phase holds of the exact state at every time; with jerks of -1, 0 and 1 the
+-- acceleration changes no faster than σ; and what rounding toward zero keeps of a sample.
+from RattleGenerated.Prelude use Bool, List, Lift, Ok, eqb, ℕ, ⊤, [], ◌∷◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌+◌, ◌-◌
+from Prim.Native.Nat use ◌^◌, zero, suc
+from Rattle.motion.specs use
+    value, mag, Fits, Phase, State3, Walk, step, passed, enter, advance, sign, phase, initial, walked, after, concluded,
+    target, exact, length-of, full, reached, still, velocity_phase, ramp_phase, position_phase, general_phase,
+    symmetric_phase, trapezoid_phase, swept_phase, Toward, infinity, Size, Sampled, Given, Time, Scale, six-jj, Accelerates,
+    Speeds, Unramped, Jerks
+from Rattle.motion.types use sample-Trajectory, input-State
+from Rattle.motion.crate.proofs.Facts use leb_no, leb_yes, which, of_path
+from Rattle.motion.crate.proofs.Words use
+    negated, nonneg, mono, strict, zero-word, mag-pos, mag-neg, cleared, either, tiny, tiny-pos, high
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Ieee use Float, binary64
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use leb→≤, ≤→leb, total, mul-pos, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+abbrev pub walk : List Phase → Walk → Walk
+walk [] t = t
+walk (p ∷ ps) t = walk ps (step p t)
+
+abbrev pub run : List Phase → State3 → State3
+run [] s = s
+run (p ∷ ps) s = run ps (full p s)
+
+abbrev pub sum : List Phase → ℚ
+sum [] = Q0
+sum (p ∷ ps) = p.0 ⊞ sum ps
+
+abbrev pub phases : sample-Trajectory → List Phase
+phases tr =
+    phase tr 0 ∷ phase tr 1 ∷ phase tr 2 ∷ phase tr 3 ∷ phase tr 4 ∷ phase tr 5 ∷ phase tr 6 ∷ []
+
+abbrev pub Lengths : List Phase → Type 0
+Lengths [] = ⊤
+Lengths (p ∷ ps) = (Q0 ≼ p.0) × Lengths ps
+
+-- P holds of every partial state of every phase.
+abbrev pub Along : (State3 → Type 0) → List Phase → State3 → Type 0
+Along P [] s = ⊤
+Along P (p ∷ ps) s =
+    ((l : ℚ) → Q0 ≼ l → l ≼ p.0 → P (advance (sign p.3) l (enter p s))) × Along P ps (full p s)
+
+pub length-is : (tr : sample-Trajectory) → length-of tr ≡ sum (phases tr)
+length-is tr = ring (reify atom) (unfold alike in tt)
+
+walk-done : (ps : List Phase) (s : State3) (left : ℚ) → walk ps ((s, left), true) ≡ ((s, left), true)
+walk-done [] s left = refl
+walk-done (p ∷ ps) s left = walk-done ps s left
+
+pub step-past : (p : Phase) (s : State3) (left : ℚ) → leb p.0 left ≡ true
+    → step p ((s, left), false) ≡ ((full p s, left ⊟ p.0), false)
+step-past p s left h = ap (passed p s left) h
+
+pub step-stops : (p : Phase) (s : State3) (left : ℚ) → leb p.0 left ≡ false
+    → step p ((s, left), false) ≡ ((advance (sign p.3) left (enter p s), left), true)
+step-stops p s left h = ap (passed p s left) h
+
+below-of : (x y : ℚ) → leb x y ≡ false → y ≺ x
+below-of x y h back = false≢true (sym h ∙ leb_yes x y back)
+
+above-of : (x y : ℚ) → leb x y ≡ true → x ≼ y
+above-of x y h = leb→≤ x y (of_path (leb x y) h)
+
+abbrev pub Ended : (State3 → Type 0) → List Phase → State3 → ℚ → Walk → Type 0
+Ended P ps s left e =
+    (e.1 ≡ true → P e.0.0)
+    × (e.1 ≡ false → (e.0.0 ≡ run ps s) × (e.0.1 ≡ left ⊟ sum ps) × (Q0 ≼ e.0.1))
+
+pub walk-inside : (P : State3 → Type 0) (ps : List Phase) (s : State3) (left : ℚ) → Q0 ≼ left
+    → Along P ps s → Ended P ps s left (walk ps ((s, left), false))
+walk-inside P [] s left h _ =
+    (λ bad. absurd (false≢true bad),
+     λ _. (refl, ring (reify atom) (unfold alike in tt), h))
+walk-inside P (p ∷ ps) s left h along =
+    elim (which (leb p.0 left)) [
+      | inl yes' ↦
+        let past : p.0 ≼ left = above-of p.0 left yes' in
+        let more : Q0 ≼ left ⊟ p.0 = lin past (reify atom) unfold follows in tt in
+        let rest = walk-inside P ps (full p s) (left ⊟ p.0) more along.1 in
+        let is : walk (p ∷ ps) ((s, left), false) ≡ walk ps ((full p s, left ⊟ p.0), false) =
+            ap (walk ps) (step-past p s left yes') in
+        subst (Ended P (p ∷ ps) s left) (sym is)
+            (rest.0,
+             λ e. let r = rest.1 e in
+                  (r.0, r.1 ∙ ring (reify atom) (unfold alike in tt), r.2))
+      | inr no' ↦
+        let short : left ≼ p.0 = total p.0 left (below-of p.0 left no') in
+        let now = advance (sign p.3) left (enter p s) in
+        let is : walk (p ∷ ps) ((s, left), false) ≡ ((now, left), true) =
+            ap (walk ps) (step-stops p s left no') ∙ walk-done ps now left in
+        subst (Ended P (p ∷ ps) s left) (sym is)
+            (λ _. along.0 left h short, λ bad. absurd (false≢true (sym bad)))
+    ]
+
+-- ---- The exact state.
+
+pub exact-inside : (P : State3 → Type 0) (tr : sample-Trajectory) (t : ℚ) → Q0 ≼ value tr.j ⊠ t
+    → Along P (phases tr) (initial tr) → P (initial tr)
+    → ((l : ℚ) → Q0 ≼ l → l ≡ value tr.j ⊠ t ⊟ sum (phases tr)
+        → P (advance Q0 l (target tr (run (phases tr) (initial tr)))))
+    → P (exact tr t)
+exact-inside P tr t h along start held =
+    let σ = value tr.j ⊠ t in
+    let e = walk (phases tr) ((initial tr, σ), false) in
+    let found = walk-inside P (phases tr) (initial tr) σ h along in
+    elim (which e.1) [
+      | inl stopped ↦
+        let is : exact tr t ≡ e.0.0 = ap (λ b. cond b e.0.0 (after tr t e (leb σ Q0))) stopped in
+        subst P (sym is) (found.0 stopped)
+      | inr passed' ↦
+        let r = found.1 passed' in
+        let is : exact tr t ≡ after tr t e (leb σ Q0) =
+            ap (λ b. cond b e.0.0 (after tr t e (leb σ Q0))) passed' in
+        elim (which (leb σ Q0)) [
+          | inl early ↦
+            subst P (sym (is ∙ ap (after tr t e) early)) start
+          | inr late ↦
+            let later : exact tr t ≡ advance Q0 e.0.1 (target tr e.0.0) = is ∙ ap (after tr t e) late in
+            let same : advance Q0 e.0.1 (target tr e.0.0)
+                    ≡ advance Q0 e.0.1 (target tr (run (phases tr) (initial tr))) =
+                ap (λ s. advance Q0 e.0.1 (target tr s)) r.0 in
+            subst P (sym (later ∙ same)) (held e.0.1 r.2 r.1)
+        ]
+    ]
+
+-- From the end on, at a positive time, the state is the target, moved on.
+pub exact-after : (tr : sample-Trajectory) (t : ℚ) → Q0 ≺ value tr.j ⊠ t → Lengths (phases tr)
+    → sum (phases tr) ≼ value tr.j ⊠ t
+    → exact tr t ≡ advance Q0 (value tr.j ⊠ t ⊟ sum (phases tr)) (target tr (run (phases tr) (initial tr)))
+exact-after tr t pos len later =
+    let σ = value tr.j ⊠ t in
+    let e = walk (phases tr) ((initial tr, σ), false) in
+    let passes = walk-passes (phases tr) (initial tr) σ len later in
+    let done : e.1 ≡ false = ap (λ w. w.1) passes in
+    let there : e.0.0 ≡ run (phases tr) (initial tr) = ap (λ w. w.0.0) passes in
+    let rest : e.0.1 ≡ σ ⊟ sum (phases tr) = ap (λ w. w.0.1) passes in
+    let late : leb σ Q0 ≡ false = leb_no σ Q0 pos in
+    ap (λ b. cond b e.0.0 (after tr t e (leb σ Q0))) done ∙ ap (after tr t e) late
+    ∙ (λ n. advance Q0 (rest n) (target tr (there n)))
+  where
+    sum-nonneg : (ps : List Phase) → Lengths ps → Q0 ≼ sum ps
+    sum-nonneg [] _ = lin tt (reify atom) unfold follows in tt
+    sum-nonneg (p ∷ ps) h = lin (h.0 & sum-nonneg ps h.1) (reify atom) unfold follows in tt
+
+    walk-passes : (ps : List Phase) (s : State3) (left : ℚ) → Lengths ps → sum ps ≼ left
+        → walk ps ((s, left), false) ≡ ((run ps s, left ⊟ sum ps), false)
+    walk-passes [] s left _ _ =
+        let none : left ≡ left ⊟ Q0 = ring (reify atom) (unfold alike in tt) in
+        λ n. ((s, none n), false)
+    walk-passes (p ∷ ps) s left h fits =
+        let past : p.0 ≼ left = lin (fits & sum-nonneg ps h.1) (reify atom) unfold follows in tt in
+        let more : sum ps ≼ left ⊟ p.0 = lin fits (reify atom) unfold follows in tt in
+        let same : left ⊟ p.0 ⊟ sum ps ≡ left ⊟ (p.0 ⊞ sum ps) = ring (reify atom) (unfold alike in tt) in
+        ap (walk ps) (step-past p s left (leb_yes p.0 left past))
+        ∙ walk-passes ps (full p s) (left ⊟ p.0) h.1 more
+        ∙ (λ n. ((run ps (full p s), same n), false))
+
+-- ---- The phases of each row.
+
+abbrev pub pick : ℕ → sample-Trajectory → ℕ → Phase
+pick r tr i =
+    cond (eqb r 0) (velocity_phase tr i)
+    (cond (eqb r 1) (ramp_phase tr i)
+    (cond (eqb r 2) (position_phase tr i)
+    (cond (eqb r 3) (general_phase tr i)
+    (cond (eqb r 4) (symmetric_phase tr i)
+    (cond (eqb r 5) (trapezoid_phase tr i)
+    (swept_phase tr i))))))
+
+pub at-row : (tr : sample-Trajectory) (r : ℕ) → tr.row ≡ r
+    → phases tr
+      ≡ pick r tr 0 ∷ pick r tr 1 ∷ pick r tr 2 ∷ pick r tr 3 ∷ pick r tr 4 ∷ pick r tr 5 ∷ pick r tr 6 ∷ []
+at-row tr r h =
+    ap (λ x. pick x tr 0 ∷ pick x tr 1 ∷ pick x tr 2 ∷ pick x tr 3 ∷ pick x tr 4 ∷ pick x tr 5 ∷ pick x tr 6 ∷ []) h
+
+-- Phases of no length change nothing.
+abbrev pub stills : ℕ → List Phase
+stills zero = []
+stills (suc n) = still ∷ stills n
+
+held : (l : ℚ) (s : State3) → l ≡ Q0 → advance Q0 l s ≡ s
+held l s h =
+    let a : s.0 ⊞ Q0 ⊠ l ≡ s.0 = ring (reify atom) (unfold alike in tt) in
+    let w : s.1 ⊞ s.0 ⊠ l ⊞ (1 // (2 ^ 1)) ⊠ (Q0 ⊠ (l ⊠ l)) ≡ s.1 =
+        ap (λ x. s.1 ⊞ s.0 ⊠ x ⊞ (1 // (2 ^ 1)) ⊠ (Q0 ⊠ (x ⊠ x))) h ∙ ring (reify atom) (unfold alike in tt) in
+    let q : s.2 ⊞ (6 // (2 ^ 0)) ⊠ (s.1 ⊠ l) ⊞ (3 // (2 ^ 0)) ⊠ (s.0 ⊠ (l ⊠ l)) ⊞ Q0 ⊠ (l ⊠ l ⊠ l) ≡ s.2 =
+        ap (λ x. s.2 ⊞ (6 // (2 ^ 0)) ⊠ (s.1 ⊠ x) ⊞ (3 // (2 ^ 0)) ⊠ (s.0 ⊠ (x ⊠ x)) ⊞ Q0 ⊠ (x ⊠ x ⊠ x)) h
+        ∙ ring (reify atom) (unfold alike in tt) in
+    λ n. (a n, w n, q n)
+
+pub idle-full : (s : State3) → full still s ≡ s
+idle-full s = held Q0 s refl
+
+pub idle-run : (n : ℕ) (s : State3) → run (stills n) s ≡ s
+idle-run zero s = refl
+idle-run (suc n) s = ap (run (stills n)) (idle-full s) ∙ idle-run n s
+
+pub idle : (P : State3 → Type 0) (n : ℕ) (s : State3) → P s → Along P (stills n) s
+idle P zero s h = tt
+idle P (suc n) s h =
+    (λ l low high. subst P (sym (held l s (≤_antisymm _ _ high low))) h,
+     idle P n (full still s) (subst P (sym (idle-full s)) h))
+
+pub idle-lengths : (n : ℕ) → Lengths (stills n)
+idle-lengths zero = tt
+idle-lengths (suc n) = (lin tt (reify atom) unfold follows in tt, idle-lengths n)
+
+-- ---- The acceleration.
+
+abbrev pub Jerky : List Phase → Type 0
+Jerky [] = ⊤
+Jerky (p ∷ ps) = (p.1 ≡ false) × (Q0 ≼ p.0) × Size (sign p.3) (1 // 1) × Jerky ps
+
+abbrev pub accel : List Phase → State3 → ℚ → ℚ
+accel ps s σ = (walk ps ((s, σ), false)).0.0.0
+
+unset : (p : Phase) (s : State3) → p.1 ≡ false → enter p s ≡ s
+unset p s h =
+    let a : cond p.1 p.2 s.0 ≡ s.0 = ap (λ b. cond b p.2 s.0) h in
+    λ n. (a n, s.1, s.2)
+
+-- Within a phase that sets nothing the acceleration is a + k σ.
+ramped : (p : Phase) (s : State3) (l : ℚ) → p.1 ≡ false
+    → (advance (sign p.3) l (enter p s)).0 ≡ s.0 ⊞ sign p.3 ⊠ l
+ramped p s l h = ap (λ x. (advance (sign p.3) l x).0) (unset p s h)
+
+accel-zero : (ps : List Phase) (s : State3) → Jerky ps → accel ps s Q0 ≡ s.0
+accel-zero [] s _ = refl
+accel-zero (p ∷ ps) s h =
+    elim (which (leb p.0 Q0)) [
+      | inl yes' ↦
+        let none : p.0 ≡ Q0 = ≤_antisymm _ _ (above-of p.0 Q0 yes') h.1 in
+        let left : Q0 ⊟ p.0 ≡ Q0 = ap (λ x. Q0 ⊟ x) none ∙ ring (reify atom) (unfold alike in tt) in
+        let same : (full p s).0 ≡ s.0 =
+            ramped p s p.0 h.0 ∙ ap (λ x. s.0 ⊞ sign p.3 ⊠ x) none ∙ ring (reify atom) (unfold alike in tt) in
+        ap (λ w. (walk ps w).0.0.0) (step-past p s Q0 yes') ∙ ap (λ x. accel ps (full p s) x) left
+        ∙ accel-zero ps (full p s) h.3 ∙ same
+      | inr no' ↦
+        let now = advance (sign p.3) Q0 (enter p s) in
+        ap (λ w. (walk ps w).0.0.0) (step-stops p s Q0 no') ∙ ap (λ w. w.0.0.0) (walk-done ps now Q0)
+        ∙ ramped p s Q0 h.0 ∙ ring (reify atom) (unfold alike in tt)
+    ]
+
+accel-past : (p : Phase) (ps : List Phase) (s : State3) (σ : ℚ) → leb p.0 σ ≡ true
+    → accel (p ∷ ps) s σ ≡ accel ps (full p s) (σ ⊟ p.0)
+accel-past p ps s σ h = ap (λ w. (walk ps w).0.0.0) (step-past p s σ h)
+
+accel-within : (p : Phase) (ps : List Phase) (s : State3) (σ : ℚ) → p.1 ≡ false → leb p.0 σ ≡ false
+    → accel (p ∷ ps) s σ ≡ s.0 ⊞ sign p.3 ⊠ σ
+accel-within p ps s σ unset' h =
+    let now = advance (sign p.3) σ (enter p s) in
+    ap (λ w. (walk ps w).0.0.0) (step-stops p s σ h) ∙ ap (λ w. w.0.0.0) (walk-done ps now σ)
+    ∙ ramped p s σ unset'
+
+-- |k d| ≤ d for -1 ≤ k ≤ 1 and d ≥ 0.
+shrunk : (k d : ℚ) → Size k (1 // 1) → Q0 ≼ d → Size (k ⊠ d) d
+shrunk k d h pos =
+    let low : Q0 ≼ k ⊞ (1 // 1) = lin h.0 (reify atom) unfold follows in tt in
+    let high' : Q0 ≼ (1 // 1) ⊟ k = lin h.1 (reify atom) unfold follows in tt in
+    (lin (low ✕ pos) (reify atom) unfold follows in tt,
+     lin (high' ✕ pos) (reify atom) unfold follows in tt)
+
+accel-lip : (ps : List Phase) (s : State3) (x y : ℚ) → Jerky ps → Q0 ≼ x → x ≼ y → y ≺ sum ps
+    → Size (accel ps s y ⊟ accel ps s x) (y ⊟ x)
+accel-lip [] s x y _ h order short =
+    absurd (short (lin (h & order) (reify atom) unfold follows in tt))
+accel-lip (p ∷ ps) s x y h start order short =
+    elim (which (leb p.0 x)) [
+      | inl both ↦
+        let px : p.0 ≼ x = above-of p.0 x both in
+        let py : p.0 ≼ y = lin (px & order) (reify atom) unfold follows in tt in
+        let inner = accel-lip ps (full p s) (x ⊟ p.0) (y ⊟ p.0) h.3
+              (lin px (reify atom) unfold follows in tt) (lin order (reify atom) unfold follows in tt)
+              (λ back. short (lin back (reify atom) unfold follows in tt)) in
+        let gap : y ⊟ p.0 ⊟ (x ⊟ p.0) ≡ y ⊟ x = ring (reify atom) (unfold alike in tt) in
+        let diff : accel (p ∷ ps) s y ⊟ accel (p ∷ ps) s x
+                ≡ accel ps (full p s) (y ⊟ p.0) ⊟ accel ps (full p s) (x ⊟ p.0) =
+            λ n. accel-past p ps s y (leb_yes p.0 y py) n ⊟ accel-past p ps s x both n in
+        subst (λ d. Size d (y ⊟ x)) (sym diff) (subst (λ b. Size (accel ps (full p s) (y ⊟ p.0) ⊟ accel ps (full p s) (x ⊟ p.0)) b) gap inner)
+      | inr first ↦
+        let xp : x ≺ p.0 = below-of p.0 x first in
+        let xis : accel (p ∷ ps) s x ≡ s.0 ⊞ sign p.3 ⊠ x = accel-within p ps s x h.0 first in
+        elim (which (leb p.0 y)) [
+          | inl over ↦
+            let py : p.0 ≼ y = above-of p.0 y over in
+            let inner = accel-lip ps (full p s) Q0 (y ⊟ p.0) h.3 (lin tt (reify atom) unfold follows in tt)
+                  (lin py (reify atom) unfold follows in tt)
+                  (λ back. short (lin back (reify atom) unfold follows in tt)) in
+            let base : accel ps (full p s) Q0 ≡ s.0 ⊞ sign p.3 ⊠ p.0 = accel-zero ps (full p s) h.3 ∙ ramped p s p.0 h.0 in
+            let yis : accel (p ∷ ps) s y ≡ accel ps (full p s) (y ⊟ p.0) = accel-past p ps s y over in
+            let rise = shrunk (sign p.3) (p.0 ⊟ x) h.2
+                  (lin (total p.0 x xp) (reify atom) unfold follows in tt) in
+            let diff : accel (p ∷ ps) s y ⊟ accel (p ∷ ps) s x
+                    ≡ (accel ps (full p s) (y ⊟ p.0) ⊟ accel ps (full p s) Q0) ⊞ sign p.3 ⊠ (p.0 ⊟ x) =
+                (λ n. yis n ⊟ xis n)
+                ∙ ring (reify atom) (unfold alike in tt)
+                ∙ ap (λ z. (accel ps (full p s) (y ⊟ p.0) ⊟ z) ⊞ sign p.3 ⊠ (p.0 ⊟ x)) (sym base) in
+            subst (λ d. Size d (y ⊟ x)) (sym diff)
+                (lin (inner.0 & rise.0) (reify atom) unfold follows in tt,
+                 lin (inner.1 & rise.1) (reify atom) unfold follows in tt)
+          | inr under ↦
+            let yis : accel (p ∷ ps) s y ≡ s.0 ⊞ sign p.3 ⊠ y = accel-within p ps s y h.0 under in
+            let diff : accel (p ∷ ps) s y ⊟ accel (p ∷ ps) s x ≡ sign p.3 ⊠ (y ⊟ x) =
+                (λ n. yis n ⊟ xis n) ∙ ring (reify atom) (unfold alike in tt) in
+            subst (λ d. Size d (y ⊟ x)) (sym diff)
+                (shrunk (sign p.3) (y ⊟ x) h.2 (lin order (reify atom) unfold follows in tt))
+        ]
+    ]
+
+pub idle-jerky : (n : ℕ) → Jerky (stills n)
+idle-jerky zero = tt
+idle-jerky (suc n) =
+    let zl : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let ks : Size Q0 (1 // 1) = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt) in
+    (refl, zl, ks, idle-jerky n)
+
+jerky-lengths : (ps : List Phase) → Jerky ps → Lengths ps
+jerky-lengths [] _ = tt
+jerky-lengths (p ∷ ps) h = (h.1, jerky-lengths ps h.3)
+
+pub jerks : (tr : sample-Trajectory) (J : ℚ) → Q0 ≺ value tr.j → value tr.j ≼ J → Jerky (phases tr) → Jerks tr J
+jerks tr J scale below jerky s t start order early =
+    let j = value tr.j in
+    let j0 : Q0 ≼ j = total j Q0 scale in
+    let gap : Q0 ≼ t ⊟ s = lin order (reify atom) unfold follows in tt in
+    let x = j ⊠ s in
+    let y = j ⊠ t in
+    let x0 : Q0 ≼ x = lin (j0 ✕ start) (reify atom) unfold follows in tt in
+    let xy : x ≼ y = lin (j0 ✕ gap) (reify atom) unfold follows in tt in
+    let short : y ≺ sum (phases tr) = subst (λ z. y ≺ z) (length-is tr) early in
+    let inner = accel-lip (phases tr) (initial tr) x y jerky x0 xy short in
+    let xshort : x ≺ sum (phases tr) = λ back. short (lin (back & xy) (reify atom) unfold follows in tt) in
+    let lengths = jerky-lengths (phases tr) jerky in
+    let xis = stops s x0 xshort lengths in
+    let yis = stops t (lin (x0 & xy) (reify atom) unfold follows in tt) short lengths in
+    let diff : (exact tr t).0 ⊟ (exact tr s).0 ≡ accel (phases tr) (initial tr) y ⊟ accel (phases tr) (initial tr) x =
+        λ n. yis n ⊟ xis n in
+    let slack : Q0 ≼ J ⊟ j = lin below (reify atom) unfold follows in tt in
+    subst (λ d. Size d (J ⊠ (t ⊟ s))) (sym diff)
+        (lin (inner.0 & slack ✕ gap) (reify atom) unfold follows in tt,
+         lin (inner.1 & slack ✕ gap) (reify atom) unfold follows in tt)
+  where
+    trivially : (ps : List Phase) (s : State3) → Along (λ _. ⊤) ps s
+    trivially [] s = tt
+    trivially (p ∷ ps) s = (λ _ _ _. tt, trivially ps (full p s))
+
+    stops : (u : ℚ) → Q0 ≼ value tr.j ⊠ u → value tr.j ⊠ u ≺ sum (phases tr) → Lengths (phases tr)
+        → (exact tr u).0 ≡ accel (phases tr) (initial tr) (value tr.j ⊠ u)
+    stops u h short lengths =
+        let σ = value tr.j ⊠ u in
+        let e = walk (phases tr) ((initial tr, σ), false) in
+        let found = walk-inside (λ _. ⊤) (phases tr) (initial tr) σ h (trivially (phases tr) (initial tr)) in
+        elim (which e.1) [
+          | inl stopped ↦
+            ap (λ b. (cond b e.0.0 (after tr u e (leb σ Q0))).0) stopped
+          | inr passed' ↦
+            let r = found.1 passed' in
+            absurd (short (lin (r.1 & r.2) (reify atom) unfold follows in tt))
+        ]
+
+-- ---- Samples: rounding toward zero.
+
+pub cancel : (x b y : ℚ) → Q0 ≺ y → x ⊠ y ≼ y ⊠ b → x ≼ b
+cancel x b y pos h =
+    elim (which (leb x b)) [
+      | inl yes' ↦ above-of x b yes'
+      | inr no' ↦
+        let over : b ≺ x = below-of x b no' in
+        let gap : Q0 ≺ x ⊟ b = λ back. over (lin back (reify atom) unfold follows in tt) in
+        let some : Q0 ≺ (x ⊟ b) ⊠ y = mul-pos _ _ gap pos in
+        absurd (some (lin h (reify atom) unfold follows in tt))
+    ]
+
+pub mag-within : (q b : ℚ) → Size q b → mag q ≼ b
+mag-within q b h =
+    elim (which (leb Q0 q)) [
+      | inl yes' ↦
+        let is : mag q ≡ q = ap (λ c. cond c q (qneg q)) yes' in
+        subst (λ z. z ≼ b) (sym is) h.1
+      | inr no' ↦
+        let is : mag q ≡ qneg q = ap (λ c. cond c q (qneg q)) no' in
+        subst (λ z. z ≼ b) (sym is) (lin h.0 (reify atom) unfold follows in tt)
+    ]
+
+-- The word that a sample holds: its number, its sign, and that it is a word.
+abbrev pub Read : ℕ → ℕ → ℚ → Type 0
+Read w m q = ((Q0 ≼ q) × (value w ≡ value m) ⊎ (q ≼ Q0) × (value w ≡ qneg (value m))) × (w < 2 ^ 64)
+
+small-word : (m : ℕ) → m < infinity → m < 2 ^ 63
+small-word m h = omega
+
+pub read-word : (w : ℕ) (y q : ℚ) (h : Toward w y q) → Read w h.0 q
+read-word w y q h =
+    let m = h.0 in
+    let small : m < 2 ^ 63 = small-word m h.1 in
+    elim h.5 [
+      | inl up ↦
+        let is : value w ≡ value m = ap value up.1 in
+        (inl (up.0, is), subst (λ z. z < 2 ^ 64) (sym up.1) omega)
+      | inr down ↦
+        let q0 : q ≼ Q0 = total Q0 q down.0 in
+        elim down.1 [
+          | inl some ↦
+            let is : value w ≡ qneg (value m) = ap value some.0 ∙ negated m small in
+            (inr (q0, is), subst (λ z. z < 2 ^ 64) (sym some.0) omega)
+          | inr none ↦
+            let is : value w ≡ qneg (value m) =
+                ap value none.0 ∙ zero-word ∙ ring (reify atom) (unfold alike in tt)
+                ∙ ap (λ z. qneg z) (sym (ap value none.1 ∙ zero-word)) in
+            (inr (q0, is), subst (λ z. z < 2 ^ 64) (sym none.0) omega)
+        ]
+    ]
+
+pub word-bits : (w : ℕ) → w < 2 ^ 64 → to_bits (from_bits w) ≡ w
+word-bits w h = to_bits-of_bits binary64 w h
+
+-- A sample is no larger than the exact number that it rounds.
+pub toward-within : (w : ℕ) (y q b : ℚ) → Toward w y q → Q0 ≺ y → Size q (y ⊠ b) → Size (value w) b
+toward-within w y q b h pos size =
+    let m = h.0 in
+    let small : m < 2 ^ 63 = small-word m h.1 in
+    let up = nonneg m small in
+    let fits : value m ⊠ y ≼ y ⊠ b =
+        lin (h.2 & mag-within q (y ⊠ b) size) (reify atom) unfold follows in tt in
+    let le : value m ≼ b = cancel (value m) b y pos fits in
+    let read = read-word w y q h in
+    elim read.0 [
+      | inl p ↦
+        (lin (p.1 & up & le) (reify atom) unfold follows in tt,
+         lin (p.1 & le) (reify atom) unfold follows in tt)
+      | inr n ↦
+        (lin (n.1 & le) (reify atom) unfold follows in tt,
+         lin (n.1 & up & le) (reify atom) unfold follows in tt)
+    ]
+
+-- A number that binary64 holds is sampled as itself.
+pub toward-exact : (w n : ℕ) (y q : ℚ) → Toward w y q → Q0 ≺ y → n < 2 ^ 64 → n % (2 ^ 63) < infinity
+    → q ≡ y ⊠ value n → value w ≡ value n
+toward-exact w n y q h pos word finite is =
+    let m = h.0 in
+    let small : m < 2 ^ 63 = small-word m h.1 in
+    let n' = n % (2 ^ 63) in
+    let small' : n' < 2 ^ 63 = small-word n' finite in
+    let size : value n' ≡ mag (value n) = cleared n word in
+    let up = nonneg n' small' in
+    let y0 : Q0 ≼ y = total y Q0 pos in
+    let q-size : mag q ≡ y ⊠ value n' =
+        elim (which (leb Q0 (value n))) [
+          | inl yes' ↦
+            let vn : Q0 ≼ value n = above-of Q0 (value n) yes' in
+            let a : mag (value n) ≡ value n = mag-pos (value n) vn in
+            let q0 : Q0 ≼ q = lin (is & y0 ✕ vn) (reify atom) unfold follows in tt in
+            mag-pos q q0 ∙ is ∙ ap (λ z. y ⊠ z) (sym (size ∙ a))
+          | inr no' ↦
+            let vn : value n ≺ Q0 = below-of Q0 (value n) no' in
+            let flip : Q0 ≼ qneg (value n) =
+                lin (total Q0 (value n) vn) (reify atom) unfold follows in tt in
+            let a : mag (value n) ≡ qneg (value n) =
+                mag-neg (value n) (qneg (value n)) (ring (reify atom) (unfold alike in tt)) flip in
+            let prod : q ≡ qneg (y ⊠ value n') =
+                is ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ z. qneg (y ⊠ z)) (sym (size ∙ a)) in
+            mag-neg q (y ⊠ value n') prod (lin (y0 ✕ up) (reify atom) unfold follows in tt)
+        ] in
+    let le : value m ≼ value n' =
+        cancel (value m) (value n') y pos (lin (h.2 & q-size) (reify atom) unfold follows in tt) in
+    let same : m ≡ n' =
+        elim (either n' m) [
+          | inl ge ↦
+            elim (either m n') [
+              | inl eq' ↦ omega
+              | inr over ↦ absurd (strict n' m over small le)
+            ]
+          | inr under ↦
+            elim h.3 [
+              | inl top ↦ let none : ⊥ = omega in absurd none
+              | inr above ↦
+                let m1 : m + 1 ≤ n' = omega in
+                let after = mono (m + 1) n' m1 small' in
+                let gap : Q0 ≼ value n' ⊟ value (m + 1) = lin after (reify atom) unfold follows in tt in
+                absurd (above (lin (q-size & y0 ✕ gap) (reify atom) unfold follows in tt))
+            ]
+        ] in
+    let found : value m ≡ value n' = ap value same in
+    let read = read-word w y q h in
+    elim (which (leb Q0 (value n))) [
+      | inl yes' ↦
+        let vn : Q0 ≼ value n = above-of Q0 (value n) yes' in
+        let a : value n' ≡ value n = size ∙ mag-pos (value n) vn in
+        elim read.0 [
+          | inl p ↦ p.1 ∙ found ∙ a
+          | inr neg' ↦
+            let q0 : Q0 ≼ q = lin (is & y0 ✕ vn) (reify atom) unfold follows in tt in
+            let none : q ≡ Q0 = ≤_antisymm _ _ neg'.0 q0 in
+            let vzero : value n ≡ Q0 =
+                ≤_antisymm _ _ (cancel (value n) Q0 y pos (lin (is & none) (reify atom) unfold follows in tt)) vn in
+            neg'.1 ∙ ap qneg (found ∙ a ∙ vzero) ∙ ring (reify atom) (unfold alike in tt) ∙ sym vzero
+        ]
+      | inr no' ↦
+        let vn : value n ≺ Q0 = below-of Q0 (value n) no' in
+        let flip : Q0 ≼ qneg (value n) = lin (total Q0 (value n) vn) (reify atom) unfold follows in tt in
+        let a : value n' ≡ qneg (value n) =
+            size ∙ mag-neg (value n) (qneg (value n)) (ring (reify atom) (unfold alike in tt)) flip in
+        let qneg' : q ≺ Q0 =
+            λ back. vn (cancel Q0 (value n) y pos (lin (is & back) (reify atom) unfold follows in tt)) in
+        elim read.0 [
+          | inl p ↦ absurd (qneg' p.0)
+          | inr neg' ↦ neg'.1 ∙ ap qneg (found ∙ a) ∙ ring (reify atom) (unfold alike in tt)
+        ]
+    ]
+
+-- ---- What a sample keeps.
+
+abbrev pub one : ℚ
+one = 1 // (2 ^ 0)
+
+pub one-pos : Q0 ≺ one
+one-pos h = lin h (reify atom) unfold follows in tt
+
+six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
+six-jj-pos tr h =
+    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
+    mul-pos _ _ six (mul-pos _ _ h h)
+
+-- The acceleration of every sample is within a bound that the exact states keep.
+pub accelerates : (tr : sample-Trajectory) (A : ℚ) → ((t : ℚ) → Q0 ≼ t → Size (exact tr t).0 A) → Accelerates tr A
+accelerates tr A h =
+    (h, λ t out s.
+        let time = s.0 in
+        let given = s.2 in
+        let size = h (value (to_bits t)) time.1 in
+        let wa = given.2 in
+        let toward : Toward wa (1 // (2 ^ 0)) (exact tr (value (to_bits t))).0 = given.5 in
+        let fits : Size (exact tr (value (to_bits t))).0 (one ⊠ A) =
+            (lin size.0 (reify atom) unfold follows in tt, lin size.1 (reify atom) unfold follows in tt) in
+        let found = toward-within wa one _ A toward one-pos fits in
+        let word = (read-word wa one _ toward).1 in
+        let bits : to_bits out.a ≡ wa = ap to_bits given.8 ∙ word-bits wa word in
+        subst (λ z. Size z A) (sym (ap value bits)) found)
+
+pub speeds : (tr : sample-Trajectory) (V : ℚ)
+    → ((t : ℚ) → Q0 ≼ t → Unramped tr t → Size (exact tr t).1 (value tr.j ⊠ V)) → Speeds tr V
+speeds tr V h =
+    (h, λ t out s still.
+        let time = s.0 in
+        let given = s.2 in
+        let size = h (value (to_bits t)) time.1 still in
+        let wv = given.1 in
+        let toward : Toward wv (value tr.j) (exact tr (value (to_bits t))).1 = given.4 in
+        let found = toward-within wv (value tr.j) _ V toward s.1 size in
+        let word = (read-word wv (value tr.j) _ toward).1 in
+        let bits : to_bits out.v ≡ wv = ap to_bits given.7 ∙ word-bits wv word in
+        subst (λ z. Size z V) (sym (ap value bits)) found)
