@@ -1,0 +1,300 @@
+== Rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+== rattle/velocity/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(
+name = "velocity",
+deps = ["@rattle//library/std"],
+)
+
+== rattle/velocity/src/main.rt
+use motion::{ run_case, Error };
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+fn main()
+calls motion::Error, motion::run_case
+
+== rattle/velocity/src/motion.rt
+#![dialect(Rattle)]
+use std::marker::Model;
+ghost { from RattleFloats.Ieee use Float, eq, le, lt };
+ghost { from RattleFloats.Value use IsFinite };
+ghost { from RattleTriples.Tests use T };
+#[total] pub fn too_long(v0: f64, vf: f64, a: f64) -> bool
+  requires { specs.Askable v0 vf a }
+  ensures long { result ≡ true → specs.Long v0 vf a }
+  ensures short { result ≡ false → specs.Short v0 vf a }
+#[total] pub fn plan(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
+  requires { specs.Inputs v0 vf a_max a_min }
+  ensures planned { specs.Planned v0 vf a_max a_min result }
+#[total] pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
+  where l >= 1, logic l
+  requires { specs.Inputs v0 vf a_max a_min }
+  ensures outcome { specs.Fastest v0 vf a_max a_min result }
+  ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
+#[total] pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Option<Profile>,
+  Error>
+  requires { specs.Inputs v0 vf a_max a_min }
+  requires { specs.Duration t_f }
+  ensures outcome { specs.Timed t_f v0 vf a_max a_min result }
+  ensures agrees { specs.Agrees t_f v0 vf a_max a_min result }
+#[total] pub fn run_case<level l>(fixed: bool, v0: f64, vf: f64, a_max: f64, a_min: f64, t_f: f64) -> Result<
+  Option<Profile>, Error>
+  where l >= 1, logic l
+  ensures answer { specs.Answer fixed v0 vf a_max a_min t_f result }
+#[derive(Copy, Clone, Drop)] pub struct Profile { pub a: f64, pub t: f64, }
+impl Model for Profile { ghost Value =
+   { Float
+  × Float }; ghost Profile =
+   { λ a t. (a, t) }; }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/velocity/specs/Lib.antt
+pub mod Motion
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, add, binary64, div, eq, fin, fits, le, lt, mul, neg, sub, with_sign
+from RattleFloats.Rounds use real
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result
+from RattleIntegers.Integer use negsuc, pos
+from RattleTriples.Tests use T
+from Rattle.velocity.types use motion-Error, InvalidInput, TrajectoryDuration
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false, true
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+abbrev pub zero : Float
+zero =
+  fin false 0 (pos 0)
+abbrev pub l_hi : Float
+l_hi =
+  fin false 1953125 (pos 9)
+abbrev pub l_neg_hi : Float
+l_neg_hi =
+  fin true 1953125 (pos 9)
+abbrev pub a_lo : Float
+a_lo =
+  fin false 4722366482869645 (negsuc 71)
+abbrev pub braking_hi : Float
+braking_hi =
+  fin true 4722366482869645 (negsuc 71)
+abbrev pub t_lo : Float
+t_lo =
+  fin false 4835703278458517 (negsuc 81)
+abbrev pub t_hi : Float
+t_hi =
+  fin false 875 (pos 3)
+abbrev pub padding : Float
+padding =
+  fin false 2251799813685249 (negsuc 50)
+abbrev pub Between : Float → Float → Float → Type 0
+Between lo hi x =
+  T (le lo x)
+  × T (le x hi)
+abbrev pub Velocity : Float → Type 0
+Velocity x =
+  IsFinite x
+  × T (fits binary64 x)
+abbrev pub Driving : Float → Type 0
+Driving a =
+  T (le a_lo a)
+  × T (lt a l_hi)
+abbrev pub Braking : Float → Type 0
+Braking a =
+  T (lt l_neg_hi a)
+  × T (le a braking_hi)
+abbrev pub Inputs : Float → Float → Float → Float → Type 0
+Inputs v0 vf a_max a_min =
+  Velocity v0
+  × Velocity vf
+  × Driving a_max
+  × Braking a_min
+abbrev pub Duration : Float → Type 0
+Duration =
+  Between t_lo t_hi
+abbrev pub horizon : ℚ
+horizon =
+  nat 7000
+abbrev pub Small : Float → Float → ℚ → Type 0
+Small v0 vf r =
+  (r < 1 // 100000000)
+  ⊎ ((r < (8 // (2 ^ 53)) * abs (val v0))
+  ⊎ (r < (8 // (2 ^ 53)) * abs (val vf)))
+abbrev pub residual : Float → Float → Float → Float → Float
+residual v0 vf a t =
+  sub binary64 (add binary64 v0 (mul binary64 a t)) vf
+abbrev pub Reaches : Float → Float → Float → Float → Type 0
+Reaches v0 vf a t =
+  IsFinite (residual v0 vf a t)
+  × Small v0 vf (abs (val (residual v0 vf a t)))
+abbrev pub a_tol : ℚ
+a_tol =
+  1 // (2 ^ 50)
+abbrev pub Tolerated : Float → Float → Float → Type 0
+Tolerated a_max a_min a =
+  (val a_min - a_tol * abs (val a_min) ≤ val a)
+  × (val a ≤ val a_max + a_tol * abs (val a_max))
+abbrev pub Feasible : Float → Float → Float → Float → Float → Type 0
+Feasible t_f v0 vf a_max a_min =
+  let ideal =
+  (val vf - val v0) / val t_f in
+  (val a_min ≤ ideal)
+  × (ideal ≤ val a_max)
+abbrev pub a_star : Float → Float → Float → Float → Float
+a_star v0 vf hi lo =
+  cond (lt vf v0) lo hi
+abbrev pub t_star : Float → Float → Float → Float → ℚ
+t_star v0 vf hi lo =
+  (val vf - val v0) / val (a_star v0 vf hi lo)
+abbrev pub capped : Float → Float
+capped q =
+  cond (lt t_hi q) t_hi q
+abbrev pub fast_time : Float → Float → Float → Float → Float
+fast_time v0 vf hi lo =
+  capped (div binary64 (sub binary64 vf v0) (a_star v0 vf hi lo))
+abbrev pub Accurate : ℚ → Float → Type 0
+Accurate best t =
+  abs (val t - best) ≤ 1 // (2 ^ 51) * best + 1 // (2 ^ 1074)
+abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
+Optimal v0 vf hi lo t =
+  let best =
+  t_star v0 vf hi lo in
+  (t ≡ fast_time v0 vf hi lo)
+  × Accurate best t
+  × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
+abbrev pub Askable : Float → Float → Float → Type 0
+Askable v0 vf a =
+  Velocity v0
+  × Velocity vf
+  × (Driving a
+  ⊎ Braking a)
+  × ((abs (val v0) ≤ nat (2 ^ 100))
+  × (abs (val vf) ≤ nat (2 ^ 100))
+  ⊎ (val v0 ≡ val vf))
+abbrev pub Long : Float → Float → Float → Type 0
+Long v0 vf a =
+  horizon < (val vf - val v0) / val a
+abbrev pub Short : Float → Float → Float → Type 0
+Short v0 vf a =
+  (val vf - val v0) / val a ≤ horizon
+abbrev pub Refused : Float → Float → Float → Float → motion-Error → Type 0
+Refused v0 vf hi lo e =
+  (e ≡ TrajectoryDuration)
+  × (horizon < t_star v0 vf hi lo)
+abbrev pub Planned : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Type 0
+Planned v0 vf hi lo (Ok (a, t)) =
+  (a ≡ a_star v0 vf hi lo)
+  × (t ≡ fast_time v0 vf hi lo)
+  × (t_star v0 vf hi lo ≤ horizon)
+Planned v0 vf hi lo (Err e) =
+  Refused v0 vf hi lo e
+abbrev pub Guaranteed : Float → Float → Float → Float → Float → Float → Type 1
+Guaranteed v0 vf hi lo a t =
+  (IsFinite a
+  × IsFinite t)
+  × (T (le lo a)
+  × T (le a hi))
+  × (T (le zero t)
+  × T (le t t_hi))
+  × Reaches v0 vf a t
+  × ((T (lt v0 vf) → T (lt zero a))
+  × (T (lt vf v0) → T (lt a zero))
+  × (T (eq v0 vf) → T (eq t zero)))
+  × Optimal v0 vf hi lo t
+  × (t_star v0 vf hi lo ≤ horizon)
+abbrev pub Fastest : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Type 1
+Fastest v0 vf hi lo (Ok (a, t)) =
+  Guaranteed v0 vf hi lo a t
+Fastest v0 vf hi lo (Err e) =
+  Lift (Refused v0 vf hi lo e)
+abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Type 1
+OptimalResult v0 vf hi lo (Ok (a, t)) =
+  Optimal v0 vf hi lo t
+OptimalResult v0 vf hi lo (Err e) =
+  Lift (Refused v0 vf hi lo e)
+abbrev pub Accepted : Float → Float → Float → Float → Float → Option (Float
+  × Float) → Type 0
+Accepted _ _ _ _ _ none =
+  Unit
+Accepted t_f v0 vf a_max a_min (some (a, t)) =
+  IsFinite a
+  × IsFinite t
+  × (t ≡ t_f)
+  × Tolerated a_max a_min a
+  × Reaches v0 vf a t_f
+abbrev pub IsSome : Option (Float
+  × Float) → Type 0
+IsSome none =
+  ⊥
+IsSome (some _) =
+  Unit
+abbrev pub Timed : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error → Type 0
+Timed t_f v0 vf hi lo (Ok found) =
+  (t_star v0 vf hi lo ≤ horizon)
+  × Accepted t_f v0 vf hi lo found
+  × (Feasible t_f v0 vf hi lo → IsSome found)
+  × (T (le (fast_time v0 vf hi lo) t_f) → IsSome found)
+Timed t_f v0 vf hi lo (Err e) =
+  Refused v0 vf hi lo e
+abbrev pub Agrees : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error → Type 0
+Agrees t_f v0 vf hi lo (Ok found) =
+  T (le (fast_time v0 vf hi lo) t_f) → IsSome found
+Agrees t_f v0 vf hi lo (Err e) =
+  Unit
+abbrev pub Valid : Bool → Float → Float → Float → Float → Float → Type 0
+Valid fixed v0 vf a_max a_min t_f =
+  IsFinite v0
+  × IsFinite vf
+  × Driving a_max
+  × Braking a_min
+  × (fixed ≡ true → IsFinite t_f
+  × T (le t_lo t_f))
+abbrev pub Found : Bool → Float → Float → Float → Float → Float → Option (Float
+  × Float) → Type 1
+Found true v0 vf hi lo t_f found =
+  Lift (T (le t_f t_hi)
+  × Timed t_f v0 vf hi lo (Ok found))
+Found false v0 vf hi lo _ none =
+  Lift ⊥
+Found false v0 vf hi lo _ (some (a, t)) =
+  Guaranteed v0 vf hi lo a t
+abbrev pub Answer : Bool → Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error → Type 1
+Answer fixed v0 vf hi lo t_f (Ok found) =
+  Valid fixed v0 vf hi lo t_f
+  × Found fixed v0 vf hi lo t_f found
+Answer fixed v0 vf hi lo t_f (Err InvalidInput) =
+  Lift (¬ (Valid fixed v0 vf hi lo t_f))
+Answer fixed v0 vf hi lo t_f (Err TrajectoryDuration) =
+  Lift (Valid fixed v0 vf hi lo t_f
+  × (((fixed ≡ true)
+  × (horizon < val t_f))
+  ⊎ (horizon < t_star v0 vf hi lo)))
+
+== rattle/velocity/specs/Motion.antt
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌*◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+abbrev pub Reaches : ℝ → ℝ → ℝ → ℝ → ℝ → (ℝ → ℝ) → Type 1
+Reaches v0 vf hi lo t v =
+  (𝟘 ≤ t)
+  × (v 𝟘 ≡ v0)
+  × (v t ≡ vf)
+  × ((s r : ℝ) → 𝟘 ≤ s → s ≤ r → r ≤ t → (lo * (r - s) ≤ v r - v s)
+  × (v r - v s ≤ hi * (r - s)))
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast v0 vf hi lo best =
+  ((v : ℝ → ℝ)
+  × Reaches v0 vf hi lo best v)
+  × ((t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t)
+
