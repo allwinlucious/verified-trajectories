@@ -1,0 +1,73 @@
+#![dialect(Rust)]
+
+// Floating-point guesses for the five duration words. Nothing is claimed about them.
+
+#[total]
+fn ramp_time(w: f64, a: f64, j: f64) -> f64 {
+    if j * w <= a * a { 2.0 * (w / j).sqrt() } else { w / a + a / j }
+}
+
+#[total]
+fn bdisp(a: f64, j: f64, v0: f64, vf: f64, g0: f64, gf: f64) -> f64 {
+    let m0 = v0 + g0;
+    let mf = vf + gf;
+    ((m0 + v0) * ramp_time(g0, a, j) + (mf + vf) * ramp_time(gf, a, j)) * 0.5
+}
+
+#[total]
+fn word(x: f64) -> u64 {
+    if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
+}
+
+#[total]
+fn ramp(g: f64, a: f64, j: f64) -> (u64, u64) {
+    if j * g <= a * a {
+        (word((g / j).sqrt()), 0)
+    } else {
+        (word(a / j), word(g / a - a / j))
+    }
+}
+
+#[total]
+pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let mut d = f64::from_bits(d);
+    let mut v0 = f64::from_bits(v0);
+    let mut vf = f64::from_bits(vf);
+    let v = f64::from_bits(v);
+    let a = f64::from_bits(a);
+    let j = f64::from_bits(j);
+    let w = (vf - v0).abs();
+    if d < (v0 + vf) * 0.5 * ramp_time(w, a, j) {
+        d = -d;
+        v0 = -v0;
+        vf = -vf;
+    }
+    let hi = if v0 < vf { vf } else { v0 };
+    let top = bdisp(a, j, v0, vf, v - v0, v - vf);
+    let mut cap = hi;
+    let mut x = 0.0;
+    let mut c = 0;
+    if top < d {
+        cap = v;
+        c = word((d - top) / v);
+    } else if d > (v0 + vf) * 0.5 * ramp_time(w, a, j) {
+        // Bisect the words of p, where the peak is hi + p².
+        let mut low: u64 = 0;
+        let mut high: u64 = (v - hi).sqrt().to_bits();
+        for _ in 0..64 {
+            let mid = low / 2 + high / 2 + (low % 2) * (high % 2);
+            let p = f64::from_bits(mid);
+            let q = p * p;
+            if bdisp(a, j, v0, vf, (hi - v0) + q, (hi - vf) + q) <= d {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let p = f64::from_bits(low);
+        x = p * p;
+    }
+    let first = ramp((cap - v0) + x, a, j);
+    let second = ramp((cap - vf) + x, a, j);
+    (first.0, first.1, c, second.0, second.1, word(a / j))
+}
