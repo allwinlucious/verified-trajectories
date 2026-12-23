@@ -215,7 +215,7 @@ exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 **Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
 the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
 `docs/wide-limit-bounds.md`). No blend solver or binary exists yet, so nothing accepts this range; the
-current binaries apart from `velocity`, `position`, `scurve` and `position_jerk` still have their old range and old bounds. The Lean results and the
+current binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk` and `velocity_state` still have their old range and old bounds. The Lean results and the
 numerical tools in `tools/` work in their stated units over the reals.
 
 ## Status
