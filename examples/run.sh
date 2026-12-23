@@ -2,13 +2,14 @@
 # Plans, checks and draws the demos, all in Docker.
 #     examples/run.sh rail                  one demo: rail, two_joint_arm, gantry, franka, humanoid
 #     examples/run.sh all                   all of them
+#     examples/run.sh front-page            the README's banner and rail figure (options of shared/front_page.py)
 #     examples/run.sh rail --check          only the checks (any option of shared/run.py works here)
 #     examples/run.sh --solve               ask the verified binaries again and record their answers for the demos
 # For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds
 # Rattle's build cache, as in tools/readme_figures.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || { sed -n '2,8p' "$0"; exit 1; }
+[ $# -gt 0 ] || { sed -n '2,9p' "$0"; exit 1; }
 demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
 
 if [ "$1" = --solve ]; then
@@ -30,6 +31,11 @@ if [ "$1" = --solve ]; then
 fi
 
 name=$1; shift
+if [ "$name" = front-page ]; then
+  demo fetch examples/fetch_models.sh
+  demo demo python examples/shared/front_page.py "$@"
+  exit
+fi
 names=$name
 [ "$name" = all ] && names="rail two_joint_arm gantry franka humanoid"
 case " $names " in *" franka "*|*" humanoid "*) demo fetch examples/fetch_models.sh ;; esac

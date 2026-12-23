@@ -28,6 +28,49 @@ FPS = 20
 SCALE = 2                                   # the robot is rendered larger and reduced, which smooths its edges
 
 
+def pose(demo: Demo, data, timeline, t):
+    """The robot and what it carries, as they are at time `t`."""
+    set_joints(demo.model, data, demo.joints, timeline.sample([t])[0][:, 0])
+    demo.playback(demo.model, data, timeline, t)
+    mujoco.mj_kinematics(demo.model, data)
+
+
+def tool_paths(demo: Demo, data, timeline, times):
+    """Array [tool, time, xyz] of where the tool points are."""
+    out = np.empty((len(demo.tools), len(times), 3))
+    for i, t in enumerate(times):
+        pose(demo, data, timeline, t)
+        out[:, i] = [tool_position(data, tool) for tool in demo.tools]
+    return out
+
+
+def snapshot(demo: Demo, data, renderer, trails, camera: dict | None = None):
+    """The posed robot, seen by the demo's camera (or `camera`), with lines through `trails`: (points, colour, opacity,
+    radius)."""
+    mujoco.mj_comPos(demo.model, data)
+    mujoco.mj_camlight(demo.model, data)
+    view = mujoco.MjvCamera()
+    wanted = camera or demo.camera
+    view.lookat[:] = wanted["lookat"]
+    for name in ("distance", "azimuth", "elevation"):
+        setattr(view, name, wanted[name])
+    options = mujoco.MjvOption()
+    options.geomgroup[3:] = 0            # collision shapes of the downloaded models
+    renderer.update_scene(data, view, options)
+    scene = renderer.scene
+    for points, colour, opacity, radius in trails:
+        rgba = np.array([*matplotlib.colors.to_rgb(colour), opacity], np.float32)
+        for a, b in zip(points, points[1:]):
+            if np.linalg.norm(b - a) < 1e-4 or scene.ngeom >= scene.maxgeom:
+                continue
+            geom = scene.geoms[scene.ngeom]
+            mujoco.mjv_initGeom(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.zeros(9), rgba)
+            mujoco.mjv_connector(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, radius, a, b)
+            geom.category = mujoco.mjtCatBit.mjCAT_DECOR
+            scene.ngeom += 1
+    return Image.fromarray(renderer.render())
+
+
 class Painter:
     def __init__(self, demo: Demo, timeline, theme: str = "light"):
         self.demo, self.timeline, self.theme = demo, timeline, THEMES[theme]
@@ -43,21 +86,9 @@ class Painter:
         self.data = mujoco.MjData(demo.model)
         self.t = np.linspace(0, timeline.duration, int(timeline.duration * 100))
         self.values, self.bounds = timeline.sample(self.t), timeline.bounds(self.t)
-        self.paths = self.tool_paths(self.t)
+        self.paths = tool_paths(demo, self.data, timeline, self.t)
         self.moving = []                    # (artist, function of the number of samples so far)
         self.figure()
-
-    def pose(self, q, t):
-        set_joints(self.demo.model, self.data, self.demo.joints, q)
-        self.demo.playback(self.demo.model, self.data, self.timeline, t)
-        mujoco.mj_kinematics(self.demo.model, self.data)
-
-    def tool_paths(self, times):
-        out = np.empty((len(self.demo.tools), len(times), 3))
-        for i, (q, t) in enumerate(zip(self.timeline.sample(times)[0].T, times)):
-            self.pose(q, t)
-            out[:, i] = [tool_position(self.data, tool) for tool in self.demo.tools]
-        return out
 
     # --- plots ---------------------------------------------------------------------------------------------------
 
@@ -219,29 +250,9 @@ class Painter:
     # --- robot ---------------------------------------------------------------------------------------------------
 
     def robot(self, renderer, t, count):
-        self.pose(self.timeline.sample([t])[0][:, 0], t)
-        mujoco.mj_comPos(self.demo.model, self.data)
-        mujoco.mj_camlight(self.demo.model, self.data)
-        camera = mujoco.MjvCamera()
-        camera.lookat[:] = self.demo.camera["lookat"]
-        for name in ("distance", "azimuth", "elevation"):
-            setattr(camera, name, self.demo.camera[name])
-        options = mujoco.MjvOption()
-        options.geomgroup[3:] = 0            # collision shapes of the downloaded models
-        renderer.update_scene(self.data, camera, options)
-        for path, colour in zip(self.paths, self.series):
-            points = path[:count:6]
-            rgba = np.array([*matplotlib.colors.to_rgb(colour), 0.85], np.float32)
-            for a, b in zip(points, points[1:]):
-                scene = renderer.scene
-                if np.linalg.norm(b - a) < 1e-4 or scene.ngeom >= scene.maxgeom:
-                    continue
-                geom = scene.geoms[scene.ngeom]
-                mujoco.mjv_initGeom(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.zeros(9), rgba)
-                mujoco.mjv_connector(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.0035, a, b)
-                geom.category = mujoco.mjtCatBit.mjCAT_DECOR
-                scene.ngeom += 1
-        return Image.fromarray(renderer.render()).resize(ROBOT[2:], Image.LANCZOS)
+        pose(self.demo, self.data, self.timeline, t)
+        trails = [(path[:count:6], colour, 0.85, 0.0035) for path, colour in zip(self.paths, self.series)]
+        return snapshot(self.demo, self.data, renderer, trails).resize(ROBOT[2:], Image.LANCZOS)
 
     def frame(self, renderer, t):
         count = max(1, int(np.searchsorted(self.t, t, side="right")))
@@ -277,12 +288,17 @@ def gif(name, duration, out: Path, workers: int, theme: str = "light"):
         jobs = [(name, times[i::workers], folder, theme, "") for i in range(workers)]
         with ProcessPoolExecutor(workers) as pool:
             list(pool.map(_draw, jobs))
-        raw = f"{folder}/raw.gif"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{folder}/%04d.png", "-vf",
-                        "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
-                        "-loop", "0", raw], check=True)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["gifsicle", "-O3", "--lossy=30", raw, "-o", str(out)], check=True)
+        return encode(folder, out, FPS)
+
+
+def encode(folder, out: Path, fps: float) -> int:
+    """The frames folder/0000.png, 0001.png, ... as a looping GIF of at most 8 MB. Returns its size."""
+    raw = f"{folder}/raw.gif"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", f"{folder}/%04d.png", "-vf",
+                    "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+                    "-loop", "0", raw], check=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["gifsicle", "-O3", "--lossy=30", raw, "-o", str(out)], check=True)
     size = out.stat().st_size
     if size > 8_000_000:
         raise ValueError(f"{out} has {size / 1e6:.1f} MB; the limit is 8 MB")
