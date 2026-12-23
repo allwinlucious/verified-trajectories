@@ -66,8 +66,10 @@ Eight verified binaries, each solving one problem for **one joint**:
 
 - **No library.** The binaries are test programs that read text; a robot controller can't call them. The
   [control-loop library](spec/library-and-online-loop.md) is only a spec.
-- **No binary for the general jerk-limited move** (any state to any state). Its math is
-  [proved in Lean](lean/Trajectories/PositionJerkGeneral1D.lean).
+- **No fully proved binary for the general jerk-limited move** (any state to any state). Its math is
+  [proved in Lean](lean/Trajectories/PositionJerkGeneral1D.lean), and a
+  [binary](rattle/position_jerk_general/NOTES.md#what-is-proved) passes the tests, but its optimality is proved
+  only for a few exact inputs.
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
 - `position_jerk_state` takes about 10 ms per call, too slow for a fast control loop.
 

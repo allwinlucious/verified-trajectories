@@ -1,6 +1,6 @@
 # The verified code
 
-Eight crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Nine crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested).
 
@@ -14,6 +14,7 @@ what the proof covers, how it was tested).
 | [`velocity_state`](../rattle/velocity_state/), velocity from any state | `fastest` | [notes](../rattle/velocity_state/NOTES.md) |
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
+| [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state; **optimality proved only for a few inputs** | `run_case`, `closed_form` | [notes](../rattle/position_jerk_general/NOTES.md) |
 
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
@@ -23,7 +24,7 @@ In every crate, `src/main.rt` only parses text and prints results. It is outside
 The current binaries are proved against the earlier specs, not the updated target specs: positive limits in
 `[1e-6, 1e6]`, durations at most `1e13`, velocity caps `±1e6` (velocity control) or `±2000` (jerk-limited velocity and
 the two state crates), displacements at most `2000` (`position_jerk`, `position_jerk_state`) or `10000`
-(`position_state`), and each crate's old fixed bounds recorded exactly in its spec's status paragraph and its
+(`position_state`, `position_jerk_general`), and each crate's old fixed bounds recorded exactly in its spec's status paragraph and its
 `NOTES.md` (for example velocity `V_TOL = 1e-8`, `A_TOL = 1e-12`; the fixed `1e-8` and `1e-12` bounds of the other
 crates, plus brake's `T_stop < 1e13`). The updated specs accept our own range of positive limits in `[1e-6, 1e9)`
 and durations at most `7e3 s`, reject anything else with an error, and use relative/ulp-floored accuracy bounds as

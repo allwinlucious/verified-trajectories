@@ -13,11 +13,14 @@ Machine checked, for every input satisfying `Inputs`:
 
 | Claim | Identical states, one rising line, cruise at the limit | All other inputs |
 |---|---|---|
-| the returned row satisfies the algebraic `Safe` contract | yes | yes, contact or fallback spline |
+| the returned row satisfies the algebraic `Safe` contract | yes | yes: a printed contact passed `run_case`, and `bridge` proves the fallback's inequalities for every valid input |
 | no fallback | yes | **no**, only tested |
 | duration within the bound of the exact optimum | yes, no premise | **only if** the search's words satisfy `Cover` (**unproved**) |
 
 "Identical states, one rising line, cruise at the limit" is the predicate `Direct`, in either direction.
+`Safe` is algebraic. That it bounds the motion at every instant is argued by hand, see
+[Proof boundary](#proof-boundary).
+
 It is a measure-zero class: on the test corpora below it took 2 of 20,019 generated cases and none of the
 11,565 replans. Rest-to-rest moves in general are **not** in it.
 
@@ -231,8 +234,36 @@ They need, in order:
 * **The rounding argument**, now only by hand in the next section: the floored switches and holds with the
   residual phase satisfy `Shape` and `Endpoints` within their tolerances.
 
+### A shorter route, tested but not proved
+
+The first two items might be replaced. [A prototype](../../tools/pjgeneral_envelope/envelope.py) finds the
+least time without polynomial roots of the contacts, compactness or Sturm–Tarski. In units of jerk 1, with
+`l = u − b²/2`, `r = w − f²/2`, `Δ = r − l`:
+
+1. **Windows.** Velocity-feasible durations are `[|f−b|, ∞)` minus, for each σ = ±1 with
+   `K = σ(w−u) + (b²+f²)/2 > 0`, the open interval from `−2√K − σ(b+f)` to `2√K − σ(b+f)` if `K ≤ A²`, else to
+   `(σ(w−u) − (2A²−b²−f²)/2)/A + 2A − σ(b+f)`.
+2. **Start.** At a window's start both envelopes agree, `U = L`. If `D` equals it, that is the time. If `D` is
+   above, look for the first `U(t) ≥ D`; if below, for the first `L(t) ≤ D` (the mirrored `U`).
+3. **Cuts.** `U` is neither convex nor monotone: below the cap `U'(T) = m + p·z/2`. Split at `t = f − b + S`
+   for `S` = `2x` with `3x⁴ + 4(l+r)x² + Δ² = 0`; `2A + 2y + (Δ + y² − A²)/A` with `y² + Ay/2 + r = 0`, and the
+   same with `l`, `r` swapped; and the two-hold time at `m = −A²/2`.
+4. Walk the cuts and window ends in order, and bisect before the first one where the target is reached.
+
+With one bisection per window and no cuts the answer is wrong, for example 3.04 instead of 0.5 on the tangent
+regression `-1/128 -31/128 7/8 25/128 7/8 1 1.5 1`, and on 13 of the 11,565 replans.
+
+With the cuts, [the comparison](../../tools/pjgeneral_envelope/compare.py) found no mismatch against the exact
+enclosures on the 64 edge cases, 20,019 generated cases, 11,565 replans and 4,000 adversarial cases
+(`compare.py adv 4000 7`). This is evidence, not a proof: the prototype uses Decimal arithmetic with a
+tolerance. A proof would need these lemmas: a motion's duration lies in a window; a motion of duration t has
+`L(t) ≤ d ≤ U(t)`, and the switches attain both; `L ≤ U` on a window, equal at its start; `U` is monotone
+between cuts and increasing past the cap; the first crossing is the optimum. It also needs exact decisions at
+the cuts (one radical with a hold, nested radicals without), a test that drops extraneous cuts, and the
+rounding argument unchanged.
+
 [Pieces.antt](proofs/Pieces.antt) builds real motions from constant-jerk pieces and would serve the first
-item. Nothing found so far says any of the three is false; they are not done. Parsing, the choice among equal
+item on either route. Nothing found so far says any of the three items is false; they are not done. Parsing, the choice among equal
 words in `main.rt`, and formatting are outside AnTT, as in the other crates.
 
 ### Bounds behind the search and acceptance
@@ -313,7 +344,7 @@ python tests/position_jerk_general_optimality.py ticks build/ticks build/replans
 
 ## Measurements
 
-The strict replay passed on 20,019 generated profiles, 56 edge cases,
+The strict replay passed on 20,019 generated profiles, 64 edge cases,
 90 review inputs and 11,565 one-tick replans. None used the spline.
 The binary also rejected 12 invalid rows and continued processing.
 On the generated positive optima the largest errors, bounded using both
