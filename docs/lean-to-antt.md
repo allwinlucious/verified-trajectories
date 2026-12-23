@@ -432,7 +432,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:60-62](../rattle/velocity_state/specs/Lib.antt#L60-L62)
+[rattle/velocity_state/specs/Lib.antt:41-43](../rattle/velocity_state/specs/Lib.antt#L41-L43)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -594,7 +594,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:60-62](../rattle/position_state/specs/Lib.antt#L60-L62)
+[rattle/position_state/specs/Lib.antt:41-43](../rattle/position_state/specs/Lib.antt#L41-L43)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
