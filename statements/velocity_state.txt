@@ -2,18 +2,30 @@
 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
 == rattle/velocity_state/BUILD.bazel
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
 name = "velocity_state",
-o3 = True,
+visibility = ["//visibility:public"],
 deps = [
 "//ramps",
+"@rattle//library/std",
+],
+)
+rattle_binary(
+name = "velocity_state_cli",
+o3 = True,
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":velocity_state",
 "@rattle//library/std",
 ],
 )
 
 == rattle/velocity_state/src/check.rt
 #![dialect(Rattle)]
+use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 #[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   bool), Error>
@@ -21,7 +33,13 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures optimal { specs.Answer v0 a0 vf af a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/velocity_state/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod check;
+
 == rattle/velocity_state/src/main.rt
+use velocity_state::check;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 fn main()
@@ -125,6 +143,19 @@ Picked b c a j m q r =
   ⊎ ((a ⊠ a ≺ q)
   × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
   × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) < 9218868437227405312
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
 
 == rattle/velocity_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -182,7 +213,7 @@ pub mod Checks
 pub from Rattle.velocity_state.specs.Checks use Physical
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked
+pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -197,9 +228,6 @@ Profile =
   × ℕ
   × ℕ
   × Bool
-abbrev pub Finite : ℕ → Type 0
-Finite bits =
-  bits % (2 ^ 63) < 9218868437227405312
 abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Safe v0 a0 vf af a j p =
   Finite p.0
@@ -216,16 +244,6 @@ Max b c m =
   × (m ≡ c))
   ⊎ ((c ≺ b)
   × (m ≡ b))
-abbrev pub Limit : ℕ → Type 0
-Limit x =
-  let low =
-  4722366482869645 // 4722366482869645213696 in
-  (low ≼ value x)
-  × (value x ≺ 1000000000 // 1)
-abbrev pub Within : ℕ → ℕ → Type 0
-Within x a =
-  (Q.neg (value a) ≼ value x)
-  × (value x ≼ value a)
 abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Inputs v0 b vf c a j =
   Limit a

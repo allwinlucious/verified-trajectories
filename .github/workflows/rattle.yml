@@ -80,10 +80,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          crates=(brake position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
-          # Shared by velocity_state and position_state; their verdicts cover it.
-          libraries=(ramps)
-          expected=$(printf '%s\n' "${crates[@]}" "${libraries[@]}" | LC_ALL=C sort)
+          # Each solver is a proved library and a text program over it (NAME_cli); brake is a program only.
+          solvers=(position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
+          programs=(brake)
+          # ramps is shared by solvers; motion is the library over them; ffi is its C interface.
+          libraries=(ramps:ramps motion:motion ffi:motion_ffi)
+          expected=$(printf '%s\n' "${solvers[@]}" "${programs[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
           found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
           if [ "$found" != "$expected" ]; then
             echo "::error::rattle/ crate directories do not match the workflow's explicit list" >&2
@@ -91,11 +93,16 @@ jobs:
             exit 1
           fi
 
-          targets=()
-          for crate in "${crates[@]}"; do
-            test -f "rattle/$crate/BUILD.bazel" || { echo "::error::rattle/$crate has no BUILD.bazel" >&2; exit 1; }
-            targets+=("//$crate:$crate")
+          binaries=()
+          for crate in "${programs[@]}"; do binaries+=("//$crate:$crate"); done
+          for crate in "${solvers[@]}"; do
+            binaries+=("//$crate:${crate}_cli")
+            libraries+=("$crate:$crate")
           done
+          targets=("${binaries[@]}")
+          for library in "${libraries[@]}"; do targets+=("//$library"); done
+          # The shared library of include/motion.h: a join of the proved crates, which checks no proof itself.
+          shared=//ffi:motion_shared
 
           cd rattle
           bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
@@ -113,10 +120,9 @@ jobs:
               print(rule["name"], rule["ruleClassKey"])
           ' | LC_ALL=C sort)
           expected=$({
-            printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${targets[@]}"
-            for library in "${libraries[@]}"; do
-              printf '//%s:%s @@rattle+//bazel:rules.bzl%%_library\n' "$library" "$library"
-            done
+            printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${binaries[@]}"
+            printf '//%s @@rattle+//bazel:rules.bzl%%_library\n' "${libraries[@]}"
+            printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "$shared"
           } | LC_ALL=C sort)
           diff -u <(echo "$expected") <(echo "$found")
 
@@ -125,19 +131,34 @@ jobs:
           [ -z "$loose" ] || { echo "::error::unproved modules, axioms or proof-skipping targets in: $loose" >&2; exit 1; }
 
           options=("${deps[@]}" --local_resources=memory=5000)
-          expected=$(printf '%s\n' "${targets[@]}" | LC_ALL=C sort)
-          proved=$("${bazel[@]}" cquery "${options[@]}" "set(${targets[*]})" \
+          expected=$(printf '%s\n' "${binaries[@]}" | LC_ALL=C sort)
+          proved=$("${bazel[@]}" cquery "${options[@]}" "set(${binaries[*]})" \
             --output=starlark --starlark:file=../.github/rattle.cquery | LC_ALL=C sort)
           diff -u <(echo "$expected") <(echo "$proved")
-          "${bazel[@]}" build "${options[@]}" "${targets[@]}"
+          # Building a library checks its theorem.
+          "${bazel[@]}" build "${options[@]}" "${targets[@]}" "$shared"
 
-          for crate in "${crates[@]}"; do
-            binary="bazel-bin/$crate/$crate"
-            verdict="$binary.verdict"
-            test -s "$verdict" || { echo "::error::missing proof verdict: $verdict" >&2; exit 1; }
-            test -x "$binary" || { echo "::error::missing built binary: $binary" >&2; exit 1; }
+          for binary in "${binaries[@]}"; do
+            path="bazel-bin/${binary#//}"
+            path="${path/://}"
+            test -s "$path.verdict" || { echo "::error::missing proof verdict: $path.verdict" >&2; exit 1; }
+            test -x "$path" || { echo "::error::missing built binary: $path" >&2; exit 1; }
           done
-          echo "Built and proved: ${crates[*]}"
+          for library in "${libraries[@]}"; do
+            theorem="bazel-bin/${library/://}.theorem"
+            test -s "$theorem" || { echo "::error::missing theorem: $theorem" >&2; exit 1; }
+          done
+          echo "Built and proved: ${targets[*]}"
+
+      - name: Test the shared library through Python, against Ruckig's durations
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose build ruckig
+          python3 tests/check_library.py cases > build/library_cases.txt
+          docker compose run --rm -T ruckig < build/library_cases.txt > build/library_ruckig.txt
+          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" \
+            python3 tests/check_library.py check build/library_ruckig.txt
 
       - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'

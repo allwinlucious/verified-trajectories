@@ -59,6 +59,39 @@ end, against about 3 µs. The two that took over 100 µs have since been made 30
 jerk-limited solver takes 0.1 to 0.4 ms a call on average ([measured](docs/general-solver-speed.md#done-the-first-two-steps)
 on a server), and 14 ms on the slowest input found.
 
+## Use it from Python, Rust or C
+
+[`rattle/motion`](rattle/motion/) is one library over the solvers below, for one joint: `plan` a motion, then
+`sample` it at any time. It picks the solver that fits the input.
+
+```python
+import motion
+
+# one joint: (position, velocity, acceleration)
+move = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
+move.duration      # 1.3833333333333333 s
+move.sample(0.5)   # State(p=0.3083333333333333, v=0.9999999999999999, a=0.0)
+```
+
+**No theorem says that the sampled motion stays within the limits or ends on the target.** What is proved: `plan`
+answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact state
+of the planned phases, rounded toward zero. The tests check the limits and the end state at about a hundred times of
+each motion they plan, and a test is not a proof. There is no control loop yet, and the
+[spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+
+Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
+answer raise `motion.InvalidInput` or `motion.TrajectoryDuration`. Build the shared library once (x86-64 Linux, or
+emulated; needs the Rattle compiler, see
+[reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It)) and run:
+
+```sh
+docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
+    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
+docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py
+```
+
+C and C++ include [`include/motion.h`](include/motion.h) and link the same file. Rust depends on `//motion`.
+
 ## What works, and what does not yet
 
 Nine verified binaries, each solving one problem for **one joint**:
@@ -72,8 +105,8 @@ Nine verified binaries, each solving one problem for **one joint**:
 
 **Not yet:**
 
-- **No library.** The binaries are test programs that read text; a robot controller can't call them. The
-  [control-loop library](spec/library-and-online-loop.md) is only a spec.
+- **No control loop.** The library plans and samples. Replanning from cycle to cycle, position extrema and the other
+  parts of the [library spec](spec/library-and-online-loop.md) are not built.
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
 - **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)). The stop's duration is less accurate, and
   at very large limits end states miss the target by more (up to 0.002, inside the proved tolerance). Nothing is proved
@@ -91,7 +124,8 @@ docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_ch
 cd lean && docker compose run --rm lean sh -c 'lake exe cache get && lake build && lake env lean scripts/CheckAxioms.lean'
 ```
 
-CI builds and proves all nine Rattle crates too. To build them yourself, see
+CI builds and proves all the Rattle crates and the library too, and tests the library from Python against Ruckig's
+durations. To build them yourself, see
 [reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It).
 
 ## What you have to trust
@@ -99,8 +133,12 @@ CI builds and proves all nine Rattle crates too. To build them yourself, see
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
 preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
-Each binary's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a definition it uses
-changes without the record ([what that leaves out](tools/statements.py)).
+Each binary's and the library's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a
+definition it uses changes without the record ([what that leaves out](tools/statements.py)).
+
+Using the library adds things no proof covers: the step that joins the proved crates into `libmotion.so`
+(`rattle_join`), the hand-written [header](include/motion.h) and [Python wrapper](python/motion/__init__.py), the
+pointers and structs a caller passes in, and the reading of each solver's phases that `sample` relies on (above).
 [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
 else is assumed.
 

@@ -1,0 +1,363 @@
+#![dialect(Rattle)]
+
+// Checks an input, routes it to a proved solver, and keeps what the solver answered.
+
+use ramps::input::{finite, limit, within};
+use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+use crate::input::{Control, Error, Input};
+use crate::sample::{Trajectory, below};
+
+const INFINITY: u64 = 9218868437227405312;
+const ONE: u64 = 4607182418800017408;
+
+#[total]
+fn zero(x: u64) -> bool
+    ensures { result ≡ true → specs.Zero x }
+    ensures back { result ≡ false → ¬ (specs.Zero x) }
+{
+    x % 9223372036854775808 == 0
+}
+
+// |x| ≤ a (1 + 10⁻¹²), compared exactly.
+#[total]
+fn tolerated(x: u64, a: u64) -> bool
+    ensures { result ≡ true → specs.Tolerated x a }
+    ensures back { result ≡ false → ¬ (specs.Tolerated x a) }
+{
+    let scaled = times(&decode(x), &constant(1000000000000, 0));
+    let bound = times(&decode(a), &constant(1000000000001, 0));
+    if !at_most(&scaled, &bound) {
+        return false;
+    }
+    at_most(&minus(bound), &scaled)
+}
+
+// The limit a, raised to |x| when the state x is past it by at most 10⁻¹² of it.
+#[total]
+fn relaxed(x: u64, a: u64) -> u64
+    ensures { specs.Relaxed x a result }
+{
+    if within(x, a) {
+        a
+    } else if tolerated(x, a) {
+        x % 9223372036854775808
+    } else {
+        a
+    }
+}
+
+// The limit `cur`, raised to the settled speed |v0 + a0 |a0| / (2 j)|, rounded up, when the
+// speed is past `cur` and at most (1 + 10⁻¹²) v.
+#[total]
+fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
+    requires { specs.Limit j }
+    ensures { specs.Settled v0 a0 v j cur result }
+{
+    let b = decode(a0);
+    let jerk = decode(j);
+    let two = times(&constant(2, 0), &jerk);
+    let lead = times(&two, &decode(v0));
+    let square = times(&b, &b);
+    let w = if at_most(&constant(0, 0), &b) { plus(&lead, &square) } else { sub(&lead, &square) };
+    let m = if at_most(&constant(0, 0), &w) { plus(&w, &constant(0, 0)) } else { sub(&constant(0, 0), &w) };
+    let past = !at_most(&m, &times(&decode(cur), &two));
+    let bound = times(&times(&two, &decode(v)), &constant(1000000000001, 0));
+    if past && at_most(&times(&m, &constant(1000000000000, 0)), &bound) {
+        let r = below(&m, &two, 0, INFINITY);
+        if at_most(&m, &times(&decode(r), &two)) { r } else { r + 1 }
+    } else {
+        cur
+    }
+}
+
+// Velocity control without a jerk limit.
+#[total]
+fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { specs.VelocityPlain input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    let af = input.target.a.to_bits();
+    if !finite(p0) || !zero(af) {
+        return Err(Error::InvalidInput);
+    }
+    let a = input.limits.a_max;
+    match velocity::motion::run_case(false, input.current.v, input.target.v, a, -a, 0.0) {
+        Ok(Some(q)) => Ok(Trajectory {
+            row: 0, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(), af,
+            j: ONE, lim: 0, w0: q.a.to_bits(), w1: q.t.to_bits(), w2: 0, w3: 0, w4: 0,
+        }),
+        Ok(None) => Err(Error::InvalidInput),
+        Err(velocity::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Velocity control under a jerk limit.
+#[total]
+fn velocity_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { specs.VelocityJerk input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !finite(p0) || !limit(a) || !within(af, a) {
+        return Err(Error::InvalidInput);
+    }
+    let cap = relaxed(a0, a);
+    match velocity_state::check::fastest(v0, a0, vf, af, cap, j) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 1, flip, p0, v0, a0, pf: 0, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
+            })
+        }
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+#[total]
+fn rounded_difference(x: f64, y: f64) -> u64 {
+    if x.is_finite() && y.is_finite() { (x - y).to_bits() } else { 0 }
+}
+
+// Position control without a jerk limit.
+#[total]
+fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { specs.PositionPlain input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    if !finite(p0) || !finite(pf) || !zero(af) || !limit(v) || !within(vf, v) {
+        return Err(Error::InvalidInput);
+    }
+    let cap = relaxed(v0, v);
+    if !finite(v0) || !finite(vf) || !finite(cap) || !finite(a) || !limit(cap) || !limit(a)
+        || !within(v0, cap) || !within(vf, cap)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let d = sub(&decode(pf), &decode(p0));
+    // Rounded, for the solver's unproved guesses alone.
+    let near = rounded_difference(input.target.p, input.current.p);
+    match position_state::check::between(&d, near, v0, vf, cap, a) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
+            })
+        }
+        Err(position_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Position control under a jerk limit.
+#[total]
+fn position_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { specs.PositionJerk input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) {
+        return Err(Error::InvalidInput);
+    }
+    let acc = relaxed(a0, a);
+    let cap = relaxed(v0, v);
+    let speed = settled(v0, a0, v, j, cap);
+    match position_jerk_general::check::fastest_between(p0, pf, v0, a0, vf, af, speed, acc, j) {
+        Ok((down, q)) => {
+            let flip: u32 = if down { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4,
+            })
+        }
+        Err(position_jerk_general::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_jerk_general::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Whether the move pf - p0 is exactly the number m, negated when `down`.
+#[total]
+fn moves(m: u64, down: bool, pf: u64, p0: u64) -> bool
+    ensures { result ≡ true → specs.Moves p0 pf m down }
+{
+    if !finite(m) || !finite(pf) || !finite(p0) {
+        return false;
+    }
+    let x = decode(m);
+    let y = if down { minus(x) } else { plus(&x, &constant(0, 0)) };
+    let d = sub(&decode(pf), &decode(p0));
+    at_most(&y, &d) && at_most(&d, &y)
+}
+
+// Velocity control under a jerk limit, from rest in acceleration to rest in acceleration.
+#[total]
+fn velocity_swept<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Unaccelerated input.now }
+    ensures row { specs.VelocitySwept input.now result }
+{
+    let p0 = input.current.p.to_bits();
+    if !finite(p0) {
+        return Err(Error::InvalidInput);
+    }
+    match scurve::motion::run_case(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, 0.0) {
+        Ok(Some(q)) => Ok(Trajectory {
+            row: 6, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(),
+            af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
+            w0: q.r.to_bits(), w1: q.t.to_bits(), w2: q.k.to_bits(), w3: 0, w4: 0,
+        }),
+        Ok(None) => Err(Error::InvalidInput),
+        Err(scurve::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(scurve::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Position control without a jerk limit, from rest to rest over the move of size m.
+#[total]
+fn position_trapezoid<level l>(input: &Input, m: u64, down: bool) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) m down }
+    ensures row { specs.PositionTrapezoid input.now m down result }
+{
+    let found = position::motion::run_case(f64::from_bits(m), input.limits.v_max, input.limits.a_max, 0.0);
+    match found {
+        Ok(Some(q)) => {
+            let flip: u32 = if down { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 5, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: 0,
+                pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+                j: ONE, lim: 0, w0: q.r.to_bits(), w1: q.t.to_bits(), w2: q.k.to_bits(), w3: 0, w4: 0,
+            })
+        }
+        Ok(None) => Err(Error::InvalidInput),
+        Err(position::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Position control under a jerk limit, from rest to rest over the move of size m.
+#[total]
+fn position_rest<level l>(input: &Input, m: u64, down: bool) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) m down }
+    ensures row { specs.PositionRest input.now m down result }
+{
+    let found = position_jerk::motion::run_case(
+        f64::from_bits(m), input.limits.v_max, input.limits.a_max, input.limits.j_max);
+    match found {
+        Ok(q) => {
+            let flip: u32 = if down { 1 } else { 0 };
+            let r = q.r.to_bits();
+            let h = q.h.to_bits();
+            Ok(Trajectory {
+                row: 4, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(),
+                a0: input.current.a.to_bits(), pf: input.target.p.to_bits(), vf: input.target.v.to_bits(),
+                af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
+                w0: r, w1: h, w2: q.c.to_bits(), w3: r, w4: h,
+            })
+        }
+        Err(position_jerk::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_jerk::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// Position control under a jerk limit between states without acceleration, over the move d.
+#[total]
+fn position_moving<level l>(input: &Input, d: u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) d false }
+    ensures row { specs.PositionMoving input.now d result }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let pf = input.target.p.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) {
+        return Err(Error::InvalidInput);
+    }
+    let acc = relaxed(a0, a);
+    let cap = relaxed(v0, v);
+    let speed = settled(v0, a0, v, j, cap);
+    match position_jerk_state::check::fastest(d, v0, vf, speed, acc, j) {
+        Ok(q) => {
+            let flip: u32 = if q.5 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 4, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4,
+            })
+        }
+        Err(position_jerk_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_jerk_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+/// The motion that the solver for this input answers with, or why there is none.
+#[total]
+pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { specs.Planned input.now result }
+{
+    let unlimited = input.limits.j_max.to_bits() == INFINITY;
+    let still = zero(input.current.a.to_bits()) && zero(input.target.a.to_bits());
+    let resting = zero(input.current.v.to_bits()) && zero(input.target.v.to_bits()) && zero(input.target.a.to_bits());
+    match input.control {
+        Control::Velocity => {
+            if unlimited {
+                velocity_plain(input)
+            } else if still {
+                velocity_swept(input)
+            } else {
+                velocity_jerk(input)
+            }
+        }
+        // The special solvers take the move itself, so they serve only where the difference
+        // of the two positions is a binary64 number.
+        Control::Position => {
+            let pf = input.target.p.to_bits();
+            let p0 = input.current.p.to_bits();
+            let d = rounded_difference(input.target.p, input.current.p);
+            let m = d % 9223372036854775808;
+            let down = d != m;
+            if unlimited {
+                if resting && moves(m, down, pf, p0) {
+                    position_trapezoid(input, m, down)
+                } else {
+                    position_plain(input)
+                }
+            } else if still && resting && moves(m, down, pf, p0) {
+                position_rest(input, m, down)
+            } else if still && moves(d, false, pf, p0) {
+                position_moving(input, d)
+            } else {
+                position_jerk(input)
+            }
+        }
+    }
+}

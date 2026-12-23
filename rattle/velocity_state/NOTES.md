@@ -94,12 +94,12 @@ allowance; `2⁻⁵²` for `4·2⁻⁵²` in the velocity allowance; `2⁻⁵³`
 ```sh
 # rattle service, with the Rattle sources at build/rattle-src
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //velocity_state/...)
-python3 tests/range_test.py velocity_state rattle/bazel-bin/velocity_state/velocity_state
-python3 tests/range_test.py edges velocity_state rattle/bazel-bin/velocity_state/velocity_state
+python3 tests/range_test.py velocity_state rattle/bazel-bin/velocity_state/velocity_state_cli
+python3 tests/range_test.py edges velocity_state rattle/bazel-bin/velocity_state/velocity_state_cli
 # py service
 python tests/cases.py velocity_state > build/cases_vstate.txt
 # rattle service
-rattle/bazel-bin/velocity_state/velocity_state < build/cases_vstate.txt > build/results_vstate.txt
+rattle/bazel-bin/velocity_state/velocity_state_cli < build/cases_vstate.txt > build/results_vstate.txt
 # py service
 python tests/check.py velocity_state build/cases_vstate.txt build/results_vstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'

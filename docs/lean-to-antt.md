@@ -432,7 +432,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:41-43](../rattle/velocity_state/specs/Lib.antt#L41-L43)
+[rattle/velocity_state/specs/Lib.antt:38-40](../rattle/velocity_state/specs/Lib.antt#L38-L40)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -440,7 +440,7 @@ Fastest v0 a0 vf af a j p =
     Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 ```
 
-[rattle/velocity_state/src/check.rt:55-59](../rattle/velocity_state/src/check.rt#L55-L59)
+[rattle/velocity_state/src/check.rt:22-26](../rattle/velocity_state/src/check.rt#L22-L26)
 
 ```rt
 #[total]
@@ -594,7 +594,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:41-43](../rattle/position_state/specs/Lib.antt#L41-L43)
+[rattle/position_state/specs/Lib.antt:38-40](../rattle/position_state/specs/Lib.antt#L38-L40)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -718,7 +718,7 @@ abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
 TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)
 ```
 
-[rattle/position_jerk_general/src/check.rt:105-108](../rattle/position_jerk_general/src/check.rt#L105-L108)
+[rattle/position_jerk_general/src/check.rt:145-148](../rattle/position_jerk_general/src/check.rt#L145-L148)
 
 ```rt
 pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)

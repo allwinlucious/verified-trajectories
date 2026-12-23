@@ -25,11 +25,11 @@ docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -
     -v "$RATTLE_SRC:/work/build/rattle-src:ro" \
     rattle sh -c 'cd /work/rattle &&
         bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-            //bindings_trial:velocity_cpp //bindings_trial:velocity_shared //velocity:velocity &&
+            //bindings_trial:velocity_cpp //bindings_trial:velocity_shared //velocity:velocity_cli &&
         out=/work/tools/bindings_trial/build &&
         cp --remove-destination bazel-bin/bindings_trial/velocity_cpp "$out/velocity_cpp" &&
         cp --remove-destination bazel-bin/bindings_trial/velocity_shared "$out/libvelocity_bindings.so" &&
-        cp --remove-destination bazel-bin/velocity/velocity "$out/velocity"'
+        cp --remove-destination bazel-bin/velocity/velocity_cli "$out/velocity"'
 
 docker compose -f "$ROOT/docker-compose.yml" -p verified-trajectories run --rm -T \
     rattle sh -c 'cd /work/tools/bindings_trial/build &&
