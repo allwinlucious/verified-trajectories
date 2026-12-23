@@ -69,7 +69,8 @@ Eight verified binaries, each solving one problem for **one joint**:
 - **No binary for the general jerk-limited move** (any state to any state). Its math is
   [proved in Lean](lean/Trajectories/PositionJerkGeneral1D.lean).
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
-- `position_jerk_state` takes about 10 ms per call, too slow for a fast control loop.
+- `position_jerk_state` takes about 0.1 ms per call on average over the generated cases, and a few ms on the slowest
+  edge inputs found. Nothing is proved about its running time.
 
 ## Try it
 

@@ -4,6 +4,31 @@ This is about the verified binary in [`rattle/position_jerk_state/`](../rattle/p
 [`spec/position-jerk-state-1dof.md`](../spec/position-jerk-state-1dof.md). The solver is exact and proved; the cost is
 all in how it computes exact comparisons.
 
+## What was done
+
+The changes below describe the state before this work. Since then, in the verified crate, with every published theorem
+unchanged and no axiom or unproved module:
+
+| Step | Ranked change | Average over the 20,046 cases |
+|---|---|---:|
+| before | | 9,646 µs |
+| no leading zero limbs | 1 | 5,351 µs |
+| sums align to the larger exponent | 1 | 2,314 µs |
+| searches probe floating-point guesses first | 2 | 181 µs |
+| sharper guesses and bounded step growth | 2 | 171 µs |
+| 64-bit limbs | 1 | about 90 µs |
+
+Measured on a native x86-64 cloud machine (Xeon, 2.1 GHz), process startup removed; repeated runs of the last row
+ranged from 82 to 97 µs. The times are not comparable with those below, which were taken under emulation. Every output
+line was byte-identical to the old binary's on the generated cases, on 2,024 edge and extreme inputs and on 25,340
+further inputs.
+
+![Time per case by input class, before and after](media/pjstate-speed-light.png)
+
+Not done: cancelling shared zero limbs against the denominator (it gained about 5% in an unproved trial), allocation-free
+limb loops, removing duplicated work (change 4), the floating-point filter (change 3) and the shared arithmetic layer
+(change 5). The prototype's 27 µs was not reached.
+
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary
