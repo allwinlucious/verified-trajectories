@@ -303,8 +303,9 @@ wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.m
 **Changes from the first version of this section.** The first binary searched for polynomial roots. Its spec
 allowed |D| ≤ 10000 and limits in [1e-6, 1e6], errors of 2⁻⁴⁰ V in speed and 2⁻⁴⁰ (1 + V T) in position, a
 `fallback` answer of about 1.4 million years, and optimality proved only under a premise about the search.
-The present solver replaces all of these by the stronger statements above. The upper end 1e6 of a limit is
-still valid. Nothing was relaxed.
+The present solver replaces all of these by the stronger statements above; no error bound was relaxed. One
+promise is narrower: the first version also answered moves whose least duration is above 7000 s, and these are
+now `ErrorTrajectoryDuration`, by the range rule all the specs share.
 
 ### Method
 
