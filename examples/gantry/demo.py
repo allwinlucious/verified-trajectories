@@ -1,10 +1,10 @@
 """Three linear axes, planned by Ruckig: a gantry stacks three boxes."""
 from pathlib import Path
 
-from carry import boxes_playback
-from planner import Limits, RuckigPlanner, State
-from scene import Demo, Tool, load, set_joints
-from timeline import Move
+from shared.carry import boxes_playback
+from shared.planner import Limits, RuckigPlanner, State
+from shared.scene import Demo, Tool, load, set_joints
+from shared.timeline import Move
 
 HERE = Path(__file__).resolve().parent
 

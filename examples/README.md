@@ -22,6 +22,11 @@ verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md
 | [Franka arm](franka/README.md) | 7 | **this repository's verified binaries** |
 | [Unitree G1 humanoid](humanoid/README.md) | 29 | **this repository's verified binaries** |
 
+## Read one
+
+Each demo is one short script, `NAME/demo.py`: the robot, its limits and the list of moves. Start with
+[the rail](rail/demo.py). Planning, checking, drawing and recording are shared and live in [`shared/`](shared/).
+
 ## Run them
 
 You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their
@@ -37,7 +42,7 @@ Each run plans the motion, checks it, writes the results to the demo's `checks.j
 
 ## What is checked, and what is not
 
-[`timeline.py`](timeline.py) checks 1000 samples a second of every joint against its velocity, acceleration and jerk
+[`shared/timeline.py`](shared/timeline.py) checks 1000 samples a second of every joint against its velocity, acceleration and jerk
 limits and its position range. It also computes the exact peaks between samples, and checks that every move ends on its
 target to within 10⁻⁸. A violation stops the demo. These checks are ordinary Python, not proofs.
 
@@ -49,7 +54,7 @@ target to within 10⁻⁸. A violation stops the demo. These checks are ordinary
 
 ## Swap the planner
 
-The demos only know the interface in [`planner.py`](planner.py): `plan(start, target, limits) -> Trajectory`, where a
+The demos only know the interface in [`shared/planner.py`](shared/planner.py): `plan(start, target, limits) -> Trajectory`, where a
 trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for one joint between any
 states and for several joints from rest to rest; `RuckigPlanner` implements it for any number between any states.
 

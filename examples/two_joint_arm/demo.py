@@ -2,9 +2,9 @@
 from math import acos, atan2, cos, pi, radians, sin
 from pathlib import Path
 
-from planner import Limits, State, VerifiedPlanner
-from scene import Demo, Tool, load
-from timeline import Move
+from shared.planner import Limits, State, VerifiedPlanner
+from shared.scene import Demo, Tool, load
+from shared.timeline import Move
 
 HERE = Path(__file__).resolve().parent
 INNER, OUTER = 0.325, 0.275

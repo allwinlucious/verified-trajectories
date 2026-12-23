@@ -20,9 +20,6 @@ from typing import Protocol
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-
-
 @dataclass(frozen=True)
 class State:
     """Position and velocity of every joint. Acceleration is zero at every start and target in these demos."""

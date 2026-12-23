@@ -1,6 +1,7 @@
 """What a demo is, plus the floor, light and helpers all of them share."""
 from __future__ import annotations
 
+import importlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -8,11 +9,11 @@ from typing import Callable
 import mujoco
 import numpy as np
 
-from planner import Limits, Planner, State
-from theme import THEMES
-from timeline import Move
+from shared.planner import Limits, Planner, State
+from shared.theme import THEMES
+from shared.timeline import Move, Timeline
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 MENAGERIE = ROOT / "build" / "menagerie"
 
 
@@ -40,6 +41,12 @@ class Demo:
     camera: dict
     view: tuple[float, float] = (22, -60)       # elevation and azimuth of the 3D plot
     playback: Callable = field(default=lambda model, data, timeline, t: None)
+
+
+def prepare(name, theme="light"):
+    """The demo NAME, from NAME/demo.py, with all its moves planned."""
+    demo = importlib.import_module(f"{name}.demo").build(theme)
+    return demo, Timeline(demo.planner, demo.start, demo.moves, demo.limits)
 
 
 def environment(spec: mujoco.MjSpec, theme: str = "light"):

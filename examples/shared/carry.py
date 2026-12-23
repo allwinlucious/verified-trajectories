@@ -2,7 +2,7 @@
 import mujoco
 import numpy as np
 
-from scene import place_free_body, tool_position
+from shared.scene import place_free_body, tool_position
 
 
 def boxes_playback(boxes, tool, below, joints, set_joints):

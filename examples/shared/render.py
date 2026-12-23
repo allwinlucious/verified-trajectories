@@ -16,8 +16,8 @@ from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from scene import Demo, set_joints, tool_position  # noqa: E402
-from theme import THEMES  # noqa: E402
+from shared.scene import Demo, prepare, set_joints, tool_position  # noqa: E402
+from shared.theme import THEMES  # noqa: E402
 
 QUANTITIES = ("position", "velocity", "acceleration", "jerk")
 UNITS = ("m", "m/s", "m/s²", "m/s³")
@@ -258,7 +258,6 @@ class Painter:
 
 
 def _draw(job):
-    from demo import prepare
     name, times, folder, theme, prefix = job
     painter = Painter(*prepare(name, theme), theme=theme)
     with mujoco.Renderer(painter.demo.model, ROBOT[3] * SCALE, ROBOT[2] * SCALE, max_geom=20000) as renderer:
