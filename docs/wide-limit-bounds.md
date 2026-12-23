@@ -3,7 +3,8 @@
 > **Decisions applied (including review corrections).** The accepted range is our own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
 > specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, while the
-> current binaries still have the old range and old bounds. Lead decisions: the state crates use
+> current binaries, apart from `velocity` (reproved for the new ones), still have the old range and old bounds.
+> The `velocity` measurements below describe its earlier binary. Lead decisions: the state crates use
 > the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
 > because ramp times round down separately, observed excess up to `2.93u`/`2.41u`); position uses
 > a `4u` code padding, an `8u` spec feasibility margin above it, and `P_TOL = 12u·D` (at least the

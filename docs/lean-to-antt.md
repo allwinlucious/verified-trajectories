@@ -20,8 +20,10 @@ the elapsed time. The exact quotient `t_star` supplies `best`. The second
 value returned by `fastest` is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of it.
 On the input side, Lean's `aMin < 0` and `0 < aMax` are not separate
 hypotheses in AnTT: `fastest` requires `specs.Inputs v0 vf a_max a_min`,
-which also bounds `v0` and `vf` and confines `a_max` to a range with a
+which takes any finite `v0` and `vf` and confines `a_max` to a range with a
 positive lower bound and `a_min` to a range with a negative upper bound.
+A move that takes more than 7000 s is refused with an error, and the
+optimality clause speaks of the profile that is returned otherwise.
 
 [lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
 
@@ -45,7 +47,7 @@ IsLeast v0 vf hi lo best =
     × ((t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t)
 ```
 
-[rattle/velocity/specs/Lib.antt:87-94](../rattle/velocity/specs/Lib.antt#L87-L94)
+[rattle/velocity/specs/Lib.antt:106-113](../rattle/velocity/specs/Lib.antt#L106-L113)
 
 ```antt
 abbrev pub Accurate : ℚ → Float → Type 0
@@ -58,10 +60,10 @@ Optimal v0 vf hi lo t =
     × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
 ```
 
-[rattle/velocity/src/motion.rt:33-33](../rattle/velocity/src/motion.rt#L33-L33)
+[rattle/velocity/src/motion.rt:83-83](../rattle/velocity/src/motion.rt#L83-L83)
 
 ```rt
-    ensures optimal { specs.Optimal v0 vf a_max a_min result.1 }
+    ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
 ```
 
 ## position

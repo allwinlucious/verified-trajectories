@@ -20,6 +20,13 @@ class VelocityChecker(unittest.TestCase):
         report, _ = check(cases, results)
         self.assertEqual([item.split(":")[0] for item in report.failed], ["with_duration 6"])
 
+    def test_holds_our_results_to_the_range_and_errors(self):
+        cases = {"long": ("fastest", 0., 7001., 1., -1., 0.), "wide": ("fastest", 0., 1., 1e9, -1., 0.)}
+        results = {"long": (True, 7000., 1., 7000., None, "ok"),
+                   "wide": (False, 0., 0., 0., None, "ErrorTrajectoryDuration")}
+        report, _ = check(cases, results)
+        self.assertEqual(len(report.failed["errors: rejects exactly what the spec rejects"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
