@@ -69,18 +69,18 @@ fn word(x: f64) -> u64 {
     if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
 }
 
-// The rise and hold words of one ramp, from the velocity gap g + p² to its peak.
+// The rise and hold times of one ramp, from the velocity gap g + p² to its peak.
 #[total]
-fn ramp(g: f64, p: f64, a: f64, j: f64) -> (u64, u64) {
+fn ramp(g: f64, p: f64, a: f64, j: f64) -> (f64, f64) {
     let q = p * p;
     let w = g + q;
     // j·(gap) − a², keeping a q too small to change g + q.
     if j.mul_add(g, -(a * a)) + j * q <= 0.0 {
         // With no gap at cap, sqrt(p²/j) would underflow for a tiny p.
         let r = if g > 0.0 { (w / j).sqrt() } else { p / j.sqrt() };
-        (word(r), 0)
+        (r, 0.0)
     } else {
-        (word(a / j), word((g - a * a / j + q) / a))
+        (a / j, (g - a * a / j + q) / a)
     }
 }
 
@@ -89,9 +89,19 @@ pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u
     let mut d = f64::from_bits(d);
     let mut v0 = f64::from_bits(v0);
     let mut vf = f64::from_bits(vf);
-    let v = f64::from_bits(v);
-    let a = f64::from_bits(a);
+    let mut v = f64::from_bits(v);
+    let mut a = f64::from_bits(a);
     let j = f64::from_bits(j);
+    let full = a / j;
+    // Tiny motions underflow. Velocities scale by k², distance by k³, acceleration and time
+    // by k, with the same jerk: solve the scaled problem, then divide the times by k.
+    let tiny = d.abs() < 1e-200 && v0.abs() < 1e-200 && vf.abs() < 1e-200;
+    let k = if tiny { f64::from_bits(1223u64 << 52) } else { 1.0 };
+    d = d * k * k * k;
+    v0 = v0 * k * k;
+    vf = vf * k * k;
+    v = v * k * k;
+    a = a * k;
     let mut e = excess(d, v0, vf, a, j);
     if e < 0.0 {
         d = -d;
@@ -106,38 +116,31 @@ pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u
     let top = 0.5 * (growth(hi, v0, g0, room, a, j) + growth(hi, vf, gf, room, a, j));
     let mut cap = hi;
     let mut p = 0.0;
-    let mut c = 0;
+    let mut c = 0.0;
     if e > 0.0 && top < e {
         cap = v;
-        let full = 0.5 * ((v + v0) * ramp_time(v - v0, a, j) + (v + vf) * ramp_time(v - vf, a, j));
-        c = word((d - full) / v);
+        let past = 0.5 * ((v + v0) * ramp_time(v - v0, a, j) + (v + vf) * ramp_time(v - vf, a, j));
+        c = (d - past) / v;
     } else if e > 0.0 {
         // The peak is hi + p². Bisect the words of p.
-        // At rest with a tiny D, the gain is 2·p³/sqrt(j): scale p and e to keep it normal.
-        let rest = hi == 0.0 && g0 == 0.0 && gf == 0.0;
-        let scale = if rest && e < 1e-200 { f64::from_bits(1323u64 << 52) } else { 1.0 };
-        let target = e * scale * scale * scale;
         let mut low: u64 = 0;
         let mut high: u64 = room.sqrt().to_bits();
         for _ in 0..64 {
             let mid = low / 2 + high / 2 + (low % 2) * (high % 2);
             let x = f64::from_bits(mid);
-            // sqrt(x²/j) is x/sqrt(j), which does not underflow.
             let q = x * x;
-            let tiny = g0 == 0.0 && gf == 0.0 && j * q <= a * a;
-            let gain = if rest && j * q <= a * a {
-                let y = x * scale;
-                2.0 * y / j.sqrt() * y * y
-            } else if tiny {
+            // With no gap at cap, sqrt(q/j) is x/sqrt(j), which does not underflow.
+            let level = g0 == 0.0 && gf == 0.0 && j * q <= a * a;
+            let gain = if level {
                 2.0 * x / j.sqrt() * (2.0 * hi + q)
             } else {
                 0.5 * (growth(hi, v0, g0, q, a, j) + growth(hi, vf, gf, q, a, j))
             };
-            if gain <= target { low = mid; } else { high = mid; }
+            if gain <= e { low = mid; } else { high = mid; }
         }
         p = f64::from_bits(low);
     }
     let first = ramp(cap - v0, p, a, j);
     let second = ramp(cap - vf, p, a, j);
-    (first.0, first.1, c, second.0, second.1, word(a / j))
+    (word(first.0 / k), word(first.1 / k), word(c / k), word(second.0 / k), word(second.1 / k), word(full))
 }
