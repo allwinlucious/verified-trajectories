@@ -93,6 +93,9 @@ def edges(binary):
               (10000, 1e-6, 0, 1e-6, 0, 1e-6, 1, 1e6),
               (2, math.nextafter(1., 0.), 0, 1, 0, 1, 1, 1),
               (-1, 1, 0, 1, 0, 1, 1, 1)]
+    # Identical moving states, and a rising line and a cruise in the mirrored direction.
+    cases += [(0, 0.5, -0.25, 0.5, -0.25, 1, 1, 1), (-0.375, -0.25, 0.5, -0.625, -1, 1, 1, 1),
+              (-7, -3, 0, -3, 0, 3, 2, 5), (0, 0, 0, 0, 0, 1, 1, 1)]
     # At the speed cap the exact optimum is D/V. Halving either allowance fails.
     cases += [(math.nextafter(3., 4.), 3, 0, 3, 0, 3, 1, 1),
               (tiny, 1.25, 0, 1.25, 0, 1.25, 1, 1)]

@@ -1,18 +1,22 @@
-from Rattle.position_jerk_general.specs use Inputs, value, F, Rise, Certified, Linear, top, Finite, Timed, Contact, Cover, shortest, Within, Cruise
+from Rattle.position_jerk_general.specs use Inner, Inputs, value, F, Rise, Certified, Linear, top, Finite, Timed, Contact, Cover, shortest, Within, Cruise, Solved, flip
+from RattleGenerated.Prelude use ◌%◌, ◌<◌
 from Rattle.position_jerk_general.crate.proofs.Cruise use cruise_cover, gap
 from Rattle.position_jerk_general.crate.proofs.Rise use attain
 from Rattle.position_jerk_general.crate.proofs.Minimum use from_cover
 from RattleFloats.Solve.Rat use alike, atom, lin, ring, follows, ◌&◌, ◌✕◌
 from RattleFloats.Proofs.Fractions use zero-//
-from reals.Rational.Rat use 𝟘, neg, ◌≤◌, ◌//◌, ◌*◌, ◌-◌, ◌+◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.Rat use ℚ, 𝟘, neg, ◌≤◌, ◌//◌, ◌*◌, ◌-◌, ◌+◌
 from native.Rat use ≤_dec, total, leb→≤
 from Prim.Native.Nat use ℕ, ◌^◌
-from std.Logic use inl, inr
-from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use true
 from RattleGenerated.Prelude use [], ◌∷◌, ◌+◌ as ◌⊕◌
 from native.Nat use min-eq_left
 from RattleFloats.Proofs.Real use rat-sub, rat_mono
 use reals.Rational.Rat as R
+use reals.Solver.Order as O
 
 zero : value 0 ≡ 𝟘
 zero = zero-// (2 ^ 1074)
@@ -118,3 +122,68 @@ pub certify_cruise : (d u b w f v a j q : ℕ) → Inputs d u b w f v a j → Cr
     → Linear (value v) (value d * value j) 0 top q → Certified d u b w f v a j 0 0 0 0 q q
 certify_cruise d u b w f v a j q domain (dn, uv, wv, bz, fz) window =
     rw (uv, wv, bz, fz) (cruise d v a j q (rw (uv, wv, bz, fz) at domain) dn window)
+
+abs_flip : (x : ℚ) → R.abs (neg x) ≡ R.abs x
+abs_flip x = elim (≤_dec x 𝟘) [
+  | inl low ↦
+    O.abs_of_nonneg ℚ_algebra (neg x) (lin low (reify atom) unfold follows in tt)
+    ∙ sym (O.abs_of_nonpos ℚ_algebra x low)
+  | inr high ↦
+    let pos : 𝟘 ≤ x = lin (total _ _ high) (reify atom) unfold follows in tt in
+    O.abs_of_nonpos ℚ_algebra (neg x) (lin pos (reify atom) unfold follows in tt)
+    ∙ ring (reify atom) (unfold alike in tt)
+    ∙ sym (O.abs_of_nonneg ℚ_algebra x pos)
+]
+
+inner_flip : (x y j : ℚ) → Inner (neg x) (neg y) j ≡ neg (Inner x y j)
+inner_flip x y j = rw (abs_flip y) (ring (reify atom) (unfold alike in tt))
+
+within_flip : (x y cap : ℚ) → y ≡ neg x → Within x cap → Within y cap
+within_flip x y cap eq (low, high) =
+    (lin (eq & high) (reify atom) unfold follows in tt, lin (eq & low) (reify atom) unfold follows in tt)
+
+pub flip_inputs : (d u b w f v a j md mu mb mw mf : ℕ) → Inputs d u b w f v a j
+    → value md ≡ neg (value d) → value mu ≡ neg (value u) → value mb ≡ neg (value b)
+    → value mw ≡ neg (value w) → value mf ≡ neg (value f)
+    → Finite md → Finite mu → Finite mb → Finite mw → Finite mf
+    → Inputs md mu mb mw mf v a j
+flip_inputs d u b w f v a j md mu mb mw mf (lv, la, lj, wd, wb, wf, wu, ww, iu, iw, _, _, _, _, _, fv, fa, fj)
+    ed eu eb ew ef gd gu gb gw gf =
+    let near : Inner (value mu) (value mb) (value j) ≡ neg (Inner (value u) (value b) (value j)) =
+      rw (eu, eb) (inner_flip (value u) (value b) (value j)) in
+    let far : Inner (value mw) (neg (value mf)) (value j) ≡ neg (Inner (value w) (neg (value f)) (value j)) =
+      rw (ew, ef) (inner_flip (value w) (neg (value f)) (value j)) in
+    (lv, la, lj, within_flip _ _ _ ed wd, within_flip _ _ _ eb wb, within_flip _ _ _ ef wf,
+     within_flip _ _ _ eu wu, within_flip _ _ _ ew ww, within_flip _ _ _ near iu, within_flip _ _ _ far iw,
+     gd, gu, gb, gw, gf, fv, fa, fj)
+
+-- Identical states are a rising line of length zero.
+pub still_rises : (d u b w f j : ℕ) → d ≡ 0 → u ≡ w → b ≡ f → Rise d u b w f j
+still_rises d u b w f j dz uw bf =
+    rw (dz, uw, bf, zero)
+      (lin tt (reify atom) unfold follows in tt, ring (reify atom) unfold alike in tt,
+       ring (reify atom) unfold alike in tt)
+
+-- Both signed zeros decode to zero.
+pub flip_zero : (x : ℕ) → x % (2 ^ 63) ≡ 0 → x < 2 ^ 64 → value 0 ≡ neg (value x)
+flip_zero x even small =
+    let which : (x ≡ 0) ⊎ (x ≡ 2 ^ 63) = omega in
+    elim which [
+      | inl low ↦ rw (low, zero) (ring (reify atom) (unfold alike in tt))
+      | inr high ↦
+        let negative : value (2 ^ 63) ≡ neg (value 0) = refl in
+        rw (high, negative, zero) (ring (reify atom) (unfold alike in tt))
+    ]
+
+-- State a certificate for reflected words in terms of `flip`. Transport one
+-- argument at a time: comparing the unfolded certificates is far too costly.
+pub solved_flip : (d u b w f v a j md mu mb mw mf p z c q : ℕ)
+    → md ≡ flip d → mu ≡ flip u → mb ≡ flip b → mw ≡ flip w → mf ≡ flip f
+    → Certified md mu mb mw mf v a j p z 0 0 c q → Solved d u b w f v a j true p z c
+solved_flip d u b w f v a j md mu mb mw mf p z c q ed eu eb ew ef proved =
+    let one = subst (λ x. Certified x mu mb mw mf v a j p z 0 0 c q) ed proved in
+    let two = subst (λ x. Certified (flip d) x mb mw mf v a j p z 0 0 c q) eu one in
+    let three = subst (λ x. Certified (flip d) (flip u) x mw mf v a j p z 0 0 c q) eb two in
+    let four = subst (λ x. Certified (flip d) (flip u) (flip b) x mf v a j p z 0 0 c q) ew three in
+    (q, subst (λ x. Certified (flip d) (flip u) (flip b) (flip w) x v a j p z 0 0 c q) ef four)
+

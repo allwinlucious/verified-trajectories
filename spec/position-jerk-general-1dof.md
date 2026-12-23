@@ -40,12 +40,12 @@ exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 other specs: fixed absolute decimals that binary64 cannot hold are replaced by
 relative, ulp-floored bounds (velocity/position errors scaling with the
 limits, velocity scale and duration; see `docs/wide-limit-bounds.md` for the
-achievable reference forms). No binary for this general jerk-limited problem
-exists yet, so nothing accepts the new range; the Decimal reference and the
-test corpora still use the old narrower scales and tolerances (`10⁻³⁶`
-polynomial, `10⁻³⁰` phase in the reference) tuned to those ranges. The
-current binaries in the other crates still have their old ranges and old
-bounds.
+achievable reference forms). The [binary64 solver](#binary64-solver) below
+implements the earlier range, so nothing accepts the new one; the Decimal
+reference and the test corpora also still use the old narrower scales and
+tolerances (`10⁻³⁶` polynomial, `10⁻³⁰` phase in the reference) tuned to
+those ranges. The current binaries in the other crates still have their old
+ranges and old bounds.
 
 ## The least envelope root
 
@@ -312,6 +312,16 @@ A pulse from u to m uses scaled jerks ±(m−u)/S², in that order.
 The interpolation rule is m = (R − S(u+w))/(8S). Interpret the spline
 coefficients as exact ratios, with no intermediate rounding.
 
+### Inputs solved without a search
+
+Identical states, a single rising line that meets the target exactly, and
+travel at the speed limit with zero end accelerations, each in either
+direction, are decided first by exact comparisons. Each attains an obvious
+lower bound (zero, the jerk bound on the change of acceleration, or D/V), so
+no root can win. This lets AnTT prove them completely: a row, hence no
+fallback, and the time bound without any premise. The class has measure zero
+and is not a substitute for the general proof.
+
 ### Phase 1
 
 Require a total solver on these inputs. At every instant require |jerk| ≤ J
@@ -341,7 +351,7 @@ For every valid input the target is
 This tightens the previous test threshold of 2⁻⁵⁰ T* + 7δ/J.
 The absolute term allows underflow in scaled time.
 
-**The general AnTT proof remains conditional.** The binary proves
+**Outside those inputs the AnTT proof remains conditional.** The binary proves
 `Timed` on acceptance and `Safe` on either outcome of the selector
 for valid inputs. It proves that `Contact` and `Timed` together suffice
 for acceptance. If the generated words satisfy `Cover`, AnTT proves

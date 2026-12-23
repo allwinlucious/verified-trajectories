@@ -10,13 +10,12 @@ pub mod Bridge
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.position_jerk_general.crate.proofs.Optimality use zero
-from Rattle.position_jerk_general.crate.proofs.Direct use certify, certify_cruise
+from Rattle.position_jerk_general.crate.proofs.Direct use certify, certify_cruise, flip_inputs, still_rises, flip_zero, solved_flip
 from Rattle.position_jerk_general.crate.proofs.Minimum use from_cover
 from Rattle.position_jerk_general.crate.proofs.Bridge use safe, bridge
 from Rattle.position_jerk_general.crate.proofs.Residual use filled
-from Rattle.position_jerk_general.specs use number, Endpoints, Scaled, value
-from std.Logic use inl, inr
+from Rattle.position_jerk_general.specs use number, Endpoints, Scaled, value, Rise as Ramp
+from std.Logic use inl, inr, ◌⊎◌
 from std.Bool use Bool, true, false
 from Rattle.position_jerk_general.crate.needs use
     direct-rise-returns-clause-fastest-goal, direct-cruise-returns-clause-fastest-goal,
@@ -25,15 +24,18 @@ from Rattle.position_jerk_general.crate.needs use
     motion-endpoints-returns-clause-integrated-goal, motion-fill-returns-goal,
     motion-run_case-returns-goal, motion-run_case-returns-clause-optimal-goal,
     motion-magnitude-returns-goal,
-    motion-stationary-returns-clause-optimal-goal,
+    direct-flip-returns-goal, direct-flip-returns-clause-word-goal,
+    direct-closed_form-returns-then-found-2-clause-solved-goal,
+    direct-closed_form-returns-then-found-4-clause-solved-goal,
+    direct-closed_form-returns-clause-accepts-goal,
     motion-within-returns-goal, motion-solve-returns-clause-phase_one-goal,
     nat-at_most-returns-goal, nat-at_most-returns-clause-back-goal, nat-magnitude-returns-goal,
     nat-constant-returns-goal, nat-sub-returns-goal, nat-minus-returns-goal,
     nat-nonpos-returns-goal, nat-nonpos-returns-clause-back-goal, nat-plus-returns-goal, nat-times-returns-goal
 from RattleGenerated.Prelude use
-    List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
+    List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌%◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
 from std.List use reverse-append
-from native.Bool use ltb-eq-true_iff, ltb-eq-false_iff
+from native.Bool use eqb, eqb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff
 from native.Nat use pow-add, mul_comm, mul-le-mul_right
 from std.Path use ap, ◌∙◌
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
@@ -174,14 +176,6 @@ motion-solve-returns-clause-phase_one k =
     let a = k.args in
     safe a.d a.u a.b a.w a.f a.v a.a a.j a.p a.z a.h a.k a.c k.contact.result k.requires.domain k.contact.ensures.value
 
-pub motion-stationary-returns-clause-optimal {𝓁} : motion-stationary-returns-clause-optimal-goal {𝓁}
-motion-stationary-returns-clause-optimal k domain accepted =
-    let a = k.args in
-    let d : a.d ≡ 0 = grind_qf in
-    let u : a.w ≡ a.u = grind_qf in
-    let b : a.f ≡ a.b = grind_qf in
-    zero a.u a.b a.v a.a a.j (rw (d, u, b) at domain)
-
 pub motion-magnitude-returns {𝓁} : motion-magnitude-returns-goal {𝓁}
 motion-magnitude-returns k =
     let x = k.args.x.now.0 in
@@ -284,3 +278,90 @@ direct-cruise-returns-clause-fastest k domain accepted =
     let window = k.floor-q.ensures.value in
     certify_cruise a.d a.u a.b a.w a.f a.v a.a a.j k.floor-q.result domain cruise
       (rw (k.decode.ensures.value, k.times.ensures.value, k.decode-2.ensures.value, k.decode-3.ensures.value) at window)
+
+pub direct-flip-returns-clause-word {𝓁} : direct-flip-returns-clause-word-goal {𝓁}
+direct-flip-returns-clause-word k =
+    let x = k.args.x in
+    let s = 2 ^ 63 in
+    elim k.if-x-eq0.branch [
+      | inl way ↦ rw (way.value-is, way.if-x-eq0.is) refl
+      | inr way ↦
+        let odd : (x % s ≡ 0) → ⊥ = λ e. way.if-x-eq0.is e in
+        let test : eqb (x % s) 0 ≡ false = (eqb-eq-false_iff (x % s) 0).1 odd in
+        let side : (x < s) ⊎ (s ≤ x) = omega in
+        elim side [
+          | inl low ↦
+            rw (way.value-is, way.opposite.ensures.word.0 low, test, (ltb-eq-true_iff x s).1 low) refl
+          | inr high ↦
+            rw (way.value-is, way.opposite.ensures.word.1 high, test, (ltb-eq-false_iff x s).1 omega) refl
+        ]
+    ]
+
+pub direct-flip-returns {𝓁} : direct-flip-returns-goal {𝓁}
+direct-flip-returns k =
+    elim k.if-x-eq0.branch [
+      | inl way ↦ rw way.value-is (flip_zero k.args.x way.if-x-eq0.is k.ranges.x)
+      | inr way ↦ rw way.value-is way.opposite.ensures.value
+    ]
+
+pub direct-closed_form-returns-then-found-2-clause-solved {𝓁} :
+    direct-closed_form-returns-then-found-2-clause-solved-goal {𝓁}
+direct-closed_form-returns-then-found-2-clause-solved k domain accepted =
+    let a = k.args in
+    let mirrored = flip_inputs a.d a.u a.b a.w a.f a.v a.a a.j
+      k.flip.result k.flip-2.result k.flip-3.result k.flip-4.result k.flip-5.result domain
+      k.flip.ensures.value k.flip-2.ensures.value k.flip-3.ensures.value k.flip-4.ensures.value
+      k.flip-5.ensures.value
+      (k.flip.ensures.finite domain.10) (k.flip-2.ensures.finite domain.11) (k.flip-3.ensures.finite domain.12)
+      (k.flip-4.ensures.finite domain.13) (k.flip-5.ensures.finite domain.14) in
+    solved_flip a.d a.u a.b a.w a.f a.v a.a a.j
+      k.flip.result k.flip-2.result k.flip-3.result k.flip-4.result k.flip-5.result
+      k.flip-3.result k.rise-found-2.result.1 0 k.rise-found-2.result.2
+      k.flip.ensures.word k.flip-2.ensures.word k.flip-3.ensures.word k.flip-4.ensures.word
+      k.flip-5.ensures.word (k.rise-found-2.ensures.fastest mirrored k.if-found-2.is)
+
+pub direct-closed_form-returns-then-found-4-clause-solved {𝓁} :
+    direct-closed_form-returns-then-found-4-clause-solved-goal {𝓁}
+direct-closed_form-returns-then-found-4-clause-solved k domain accepted =
+    let a = k.args in
+    let mirrored = flip_inputs a.d a.u a.b a.w a.f a.v a.a a.j
+      k.flip.result k.flip-2.result k.flip-3.result k.flip-4.result k.flip-5.result domain
+      k.flip.ensures.value k.flip-2.ensures.value k.flip-3.ensures.value k.flip-4.ensures.value
+      k.flip-5.ensures.value
+      (k.flip.ensures.finite domain.10) (k.flip-2.ensures.finite domain.11) (k.flip-3.ensures.finite domain.12)
+      (k.flip-4.ensures.finite domain.13) (k.flip-5.ensures.finite domain.14) in
+    solved_flip a.d a.u a.b a.w a.f a.v a.a a.j
+      k.flip.result k.flip-2.result k.flip-3.result k.flip-4.result k.flip-5.result
+      0 0 k.cruise-found-2.result.1 k.cruise-found-2.result.1
+      k.flip.ensures.word k.flip-2.ensures.word k.flip-3.ensures.word k.flip-4.ensures.word
+      k.flip-5.ensures.word (k.cruise-found-2.ensures.fastest mirrored k.if-found-4.is)
+
+pub direct-closed_form-returns-clause-accepts {𝓁} : direct-closed_form-returns-clause-accepts-goal {𝓁}
+direct-closed_form-returns-clause-accepts k domain direct =
+    let a = k.args in
+    let mirrored = flip_inputs a.d a.u a.b a.w a.f a.v a.a a.j
+      k.flip.result k.flip-2.result k.flip-3.result k.flip-4.result k.flip-5.result domain
+      k.flip.ensures.value k.flip-2.ensures.value k.flip-3.ensures.value k.flip-4.ensures.value
+      k.flip-5.ensures.value
+      (k.flip.ensures.finite domain.10) (k.flip-2.ensures.finite domain.11) (k.flip-3.ensures.finite domain.12)
+      (k.flip-4.ensures.finite domain.13) (k.flip-5.ensures.finite domain.14) in
+    let rising : Ramp a.d a.u a.b a.w a.f a.j → ⊥ = λ ramp.
+      absurd (grind_qf only (k.rise-found.ensures.accepts domain ramp, k.if-found.is)) in
+    elim direct [
+      | inl (d, u, b) ↦ absurd (rising (still_rises a.d a.u a.b a.w a.f a.j d u b))
+      | inr rest ↦ elim rest [
+        | inl ramp ↦ absurd (rising ramp)
+        | inr rest2 ↦ elim rest2 [
+          | inl ramp ↦
+            let there = rw (← k.flip.ensures.word, ← k.flip-2.ensures.word, ← k.flip-3.ensures.word, ← k.flip-4.ensures.word, ← k.flip-5.ensures.word) at ramp in
+            absurd (grind_qf only (k.rise-found-2.ensures.accepts mirrored there, k.if-found-2.is))
+          | inr rest3 ↦ elim rest3 [
+            | inl go ↦ absurd (grind_qf only (k.cruise-found.ensures.accepts domain go, k.if-found-3.is))
+            | inr go ↦
+              let there = rw (← k.flip.ensures.word, ← k.flip-2.ensures.word, ← k.flip-3.ensures.word, ← k.flip-4.ensures.word, ← k.flip-5.ensures.word) at go in
+              absurd (grind_qf only (k.cruise-found-2.ensures.accepts mirrored there, k.if-found-4.is))
+          ]
+        ]
+      ]
+    ]
+

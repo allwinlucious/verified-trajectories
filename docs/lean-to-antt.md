@@ -607,10 +607,47 @@ abbrev pub Accurate : ℝ → ℝ → ℝ → Type 0
 Accurate j best t = abs (t - j * best) ≤ rat (1 // (2 ^ 52)) * j * best + rat (1 // (2 ^ 1074))
 ```
 
-For identical states, the [zero-duration proof](../rattle/position_jerk_general/proofs/Optimality.antt)
-constructs both primitives on a point. Every other duration is nonnegative.
+**Proved with no premise: the inputs that need no search.** Identical states,
+one rising line and travel at the speed limit, each in either direction, form
+this class. `flip` negates a word and keeps zero canonical.
 
-For moving states, each candidate word n represents the interval from
+[rattle/position_jerk_general/specs/Lib.antt:213-220](../rattle/position_jerk_general/specs/Lib.antt#L213-L220)
+
+```antt
+-- Identical states, one rising line, or travel at the speed limit, in either direction.
+abbrev pub Direct : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Direct d u b w f v j =
+    ((d ≡ 0) × (u ≡ w) × (b ≡ f))
+    ⊎ Rise d u b w f j
+    ⊎ Rise (flip d) (flip u) (flip b) (flip w) (flip f) j
+    ⊎ Cruise d u b w f v
+    ⊎ Cruise (flip d) (flip u) (flip b) (flip w) (flip f) v
+```
+
+For every valid input in the class, `closed_form` returns a row, so there is
+no fallback. The row satisfies `Contact` and `Timed`, its exact real optimum
+exists, nothing is faster, and the time bound holds (`Certified`, on the
+reflected inputs when the second component is true). The binary takes this
+function first.
+
+[rattle/position_jerk_general/src/direct.rt:104-115](../rattle/position_jerk_general/src/direct.rt#L104-L115)
+
+```rust
+// The solutions that need no search, as (found, mirrored, p, z, c). Holds are zero.
+#[total]
+pub fn closed_form<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> (bool, bool, u64, u64, u64)
+    where l >= 1, logic l
+    ensures accepts {
+        specs.Inputs d u b w f v a j → specs.Direct d u b w f v j → result.0 ≡ true
+    }
+    ensures solved {
+        specs.Inputs d u b w f v a j → result.0 ≡ true
+        → specs.Solved d u b w f v a j result.1 result.2 result.3 result.4
+    }
+```
+
+For every other input, each candidate word n represents the interval from
 F(n) to F(n+1) in units of J times seconds. The following **premise remains
 unproved for the search**. Each listed interval must contain a feasible
 time for the exact input. The representatives must include a time no
@@ -654,7 +691,7 @@ other phases sum to a value between zero and the upper endpoint,
 time up. The validator accepts every profile satisfying both the
 algebraic safety checks and the time interval check.
 
-[rattle/position_jerk_general/src/motion.rt:249-262](../rattle/position_jerk_general/src/motion.rt#L249-L262)
+[rattle/position_jerk_general/src/motion.rt:237-250](../rattle/position_jerk_general/src/motion.rt#L237-L250)
 
 ```rust
 #[total]
@@ -674,7 +711,7 @@ pub fn run_case<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64,
 ```
 
 The safety conclusion needs no search premise. The optimality conclusion
-also needs acceptance. The binary still lacks an AnTT proof that a
-valid moving input always produces a list satisfying `Cover` and an
-accepted profile. See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
+also needs `Cover`. The binary still lacks an AnTT proof that a valid input
+outside the class above produces a list satisfying `Cover` and an accepted
+profile. See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
 for the scaled units and the fallback spline.

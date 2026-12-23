@@ -1,5 +1,33 @@
 # Jerk-limited transfer between arbitrary states
 
+> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
+> `[1e-6, 1e6]`, `|D| ≤ 10000`, `|v0|, |vf| ≤ V`, `|a0|, |af| ≤ A`, velocity at most `(1+2⁻⁴⁰)V`, final
+> velocity error `≤ 2⁻⁴⁰V`, final position error `≤ 2⁻⁴⁰(1 + V·T)` and duration bound `2⁻⁵²·T* + 2⁻¹⁰⁷⁴/J`.
+> The linked spec now states the target range and relative/ulp bounds; this binary does not yet implement them.
+
+> **Optimality is proved only for a narrow class of inputs.** See [What is proved](#what-is-proved).
+
+## What is proved
+
+Machine checked, for every input satisfying `Inputs`:
+
+| Claim | Identical states, one rising line, cruise at the limit | All other inputs |
+|---|---|---|
+| the returned row satisfies the algebraic `Safe` contract | yes | yes, contact or fallback spline |
+| no fallback | yes | **no**, only tested |
+| duration within the bound of the exact optimum | yes, no premise | **only if** the search's words satisfy `Cover` (**unproved**) |
+
+"Identical states, one rising line, cruise at the limit" is the predicate `Direct`, in either direction.
+It is a measure-zero class: on the test corpora below it took 2 of 20,019 generated cases and none of the
+11,565 replans. Rest-to-rest moves in general are **not** in it.
+
+[`direct::closed_form`](src/direct.rt) is total and the binary calls it first. Its `accepts` clause says that
+every `Direct` input gets a row. Its `solved` clause gives `Certified` for that row, on the reflected words
+(`flip`, which keeps zero canonical) when the row is mirrored: `Contact`, `Timed`, and `Optimal`, hence an
+attained real minimum in both orientations. `Cruise` asks for canonical zero accelerations, which the parser
+provides.
+
+
 The [spec](../../spec/position-jerk-general-1dof.md#binary64-solver)
 defines both profile encodings. Positions are relative to the start.
 Read `id pjgeneral D v0 a0 vf af V A J`. Each successful contact row is
@@ -68,8 +96,9 @@ and −b make the first rise and central fall empty, leaving exactly S on
 the last rise. The proof gives `Contact`, `Timed` and `Optimal` from the
 original word inputs and the two equations. The existing `run_case`
 acceptance theorem therefore rules out rejection for this proposal.
-Reflection covers the other jerk sign. The CLI chooses the orientation
-and passes the singleton list in Rust.
+Reflection covers the other jerk sign: `closed_form` tries both and
+transports the reflected domain with `flip_inputs`. Identical states are
+this case with S = 0.
 
 ### Joining phases and travelling at the speed limit
 
@@ -90,8 +119,8 @@ singleton word q below `top` given V·F(q) ≤ DJ ≤ V·F(q+1).
 [The word proof](proofs/Direct.antt) derives both bracket inequalities
 from `Linear`, including the two endpoints of the bisection. The spacing
 of q bounds the rounded displacement error even at underflow. This proves
-`Certified` for the actual word returned by `direct::cruise`. The CLI
-still needs to select this branch.
+`Certified` for the actual word returned by `direct::cruise`, which
+`closed_form` calls on the inputs and on their reflection.
 
 ### Remaining branches
 
@@ -182,14 +211,29 @@ e = 2⁻⁵² and δ = 2⁻¹⁰⁷⁴.
    and D the successor of 3 the binary returns 1, losing ⅔ ulp. At
    V = 1.25 and D = δ it returns 0, losing 0.8δ.
 
-**What remains open in AnTT.** Identical states and the single ramp need
-no search premise. For the other inputs `run_case` requires acceptance
-and `Cover` for optimality. The Rust search, including compact arithmetic,
-root isolation, feasibility and word bisection, has no totality or
-correctness theorem. Neither its coverage of all competitors nor the
-bounds on the rounded proposals below are machine checked. A universal
-proof that fallback is unreachable on valid inputs is therefore missing.
-Parsing, sign selection and formatting are also outside AnTT.
+## What is missing for a full proof
+
+For an input outside `Direct`, two statements have no AnTT proof:
+
+1. **The search's words satisfy `Cover`** (no motion is faster than the returned one).
+2. **Some minimum-word proposal passes `run_case`** (the fallback is unreachable).
+
+They need, in order:
+
+* **Completeness of the contacts over the reals.** The Lean proof
+  ([`closed_isLeast`](../../lean/Trajectories/PositionJerkGeneral1D.lean), with the envelope and root files,
+  about 1,400 lines on Mathlib, using compactness) has not been ported: neither the displacement envelopes for
+  nonzero end accelerations nor the argument that the least time touches one.
+* **Correctness of the search.** [`candidates.rt`](src/candidates.rt), [`isolation.rt`](src/isolation.rt) and
+  [`dyadic.rt`](src/dyadic.rt) are in Rattle's Rust dialect: checked not to misbehave, with no contract at all.
+  It needs the arithmetic's values, the radical sign tests, a Sturm–Tarski theorem for the root isolation
+  (none is in the libraries used) and the word bisections.
+* **The rounding argument**, now only by hand in the next section: the floored switches and holds with the
+  residual phase satisfy `Shape` and `Endpoints` within their tolerances.
+
+[Pieces.antt](proofs/Pieces.antt) builds real motions from constant-jerk pieces and would serve the first
+item. Nothing found so far says any of the three is false; they are not done. Parsing, the choice among equal
+words in `main.rt`, and formatting are outside AnTT, as in the other crates.
 
 ### Bounds behind the search and acceptance
 
