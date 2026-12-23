@@ -462,10 +462,15 @@ gives both, and the attaining AnTT path is piecewise cubic in position. The
 spec spells out this correspondence.
 
 Lean's positive limits and endpoint bounds become part of `specs.Inputs`,
-together with finiteness and numerical ranges. The total solver takes binary64
-words, which `F` embeds into the reals. In `Fastest`, `⊡` denotes real
-addition. The exact sum of the seven phase durations of the returned profile is
-compared with the attained minimum of `PositionJerkState1D.fastest_isLeast`.
+together with finiteness and numerical ranges. The total solver takes any six
+binary64 words and answers `ErrorInvalidInput` exactly when they are not
+`specs.Inputs`. It answers `ErrorTrajectoryDuration` only when `TooLong` holds:
+that attained minimum is above 7000 s, or is within the duration error bound of
+a time above 7000 s, which is what the rounded phases can sum to. It answers a
+profile only when the minimum is at most 7000 s. `F` embeds the words' values
+into the reals. In `Fastest`, `⊡` denotes real addition. The exact sum of the
+seven phase durations of the returned profile is compared with the attained
+minimum of `PositionJerkState1D.fastest_isLeast`.
 
 AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
@@ -479,7 +484,7 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
     IsLeast {T | ∃ a, Motion D v0 vf vMax aMax jMax T a} (tStar D v0 vf vMax aMax jMax) := by
 ```
 
-[rattle/position_jerk_state/specs/Motion.antt:28-41](../rattle/position_jerk_state/specs/Motion.antt#L28-L41)
+[rattle/position_jerk_state/specs/Motion.antt:30-50](../rattle/position_jerk_state/specs/Motion.antt#L30-L50)
 
 ```antt
 abbrev pub Moves : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -495,17 +500,24 @@ IsLeast d v0 vf v a j best =
     × ((t : ℝ) → Moves d v0 vf v a j t → best ≤ t)
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d v0 vf v a j t = (best : ℝ) × IsLeast d v0 vf v a j best × Accurate best t
+Optimal d v0 vf v a j t = (best : ℝ) × IsLeast d v0 vf v a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+
+-- Why a move is refused for its duration: the least duration is above 7000 s, or
+-- a duration t within the error bound of it is, which is what the rounded phases sum to.
+abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLong d v0 vf v a j =
+    (best : ℝ) × IsLeast d v0 vf v a j best
+    × ((rat (7000 // 1) < best) ⊎ ((t : ℝ) × (rat (7000 // 1) < t) × Accurate best t))
 ```
 
-[rattle/position_jerk_state/specs/Motion.antt:8-9](../rattle/position_jerk_state/specs/Motion.antt#L8-L9)
+[rattle/position_jerk_state/specs/Motion.antt:10-11](../rattle/position_jerk_state/specs/Motion.antt#L10-L11)
 
 ```antt
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:62-65](../rattle/position_jerk_state/specs/Lib.antt#L62-L65)
+[rattle/position_jerk_state/specs/Lib.antt:64-67](../rattle/position_jerk_state/specs/Lib.antt#L64-L67)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -514,16 +526,22 @@ Fastest d v0 vf v a j p =
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 ```
 
-[rattle/position_jerk_state/src/check.rt:5-11](../rattle/position_jerk_state/src/check.rt#L5-L11)
+[rattle/position_jerk_state/specs/Lib.antt:332-335](../rattle/position_jerk_state/specs/Lib.antt#L332-L335)
+
+```antt
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × Fastest d v0 vf v a j p
+Answer d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
+Answer d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
+```
+
+[rattle/position_jerk_state/src/check.rt:47-50](../rattle/position_jerk_state/src/check.rt#L47-L50)
 
 ```rt
-#[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u64, u64, u64, bool)
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs d v0 vf v a j →
-        specs.Safe d v0 vf v a j result × specs.Fastest d v0 vf v a j result
-    }
+    ensures optimal { specs.Answer d v0 vf v a j result }
 ```
 
 ## position_state

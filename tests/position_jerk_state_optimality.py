@@ -37,9 +37,9 @@ EDGES = [
     (TINY, 0., 2*TINY, 1e-6, 1e-6, 1e-6),
     (0., TINY, -TINY, 1e6, 1e-6, 1e6),
     (0., 1., math.nextafter(1., 2.), 2., 1., 1.),
-    (2000., 1e-6, -1e-6, 1e-6, 1e-6, 1e-6),        # longest motion
+    (2000., 1e-6, -1e-6, 1e-6, 1e-6, 1e-6),        # refused: over 7000 s
     (-2000., 1e6, 1e6, 1e6, 1e6, 1e6),
-    (2000., -1e6, -1e6, 1e6, 1e-6, 1e-6),          # longest reversal
+    (2000., -1e6, -1e6, 1e6, 1e-6, 1e-6),          # refused: over 7000 s
     (0., 1e6, -1e6, 1e6, 1e6, 1e6),
     (1e-300, -1., -1., 2., 1e-6, 1e6),
 ]
@@ -58,9 +58,10 @@ def extremes(n):
     def log_uniform(lo, hi):
         return math.exp(rng.uniform(math.log(lo), math.log(hi)))
 
+    top = math.nextafter(1e9, 0.)
     for _ in range(n):
-        v, a, j = (log_uniform(1e-6, 1e6) for _ in range(3))
-        v = max(1e-6, min(v, 1e6))
+        v, a, j = (log_uniform(1e-6, top) for _ in range(3))
+        v = max(1e-6, min(v, top))
         v0, vf = (rng.choice((rng.uniform(-v, v), v, -v, 0.)) for _ in range(2))
         if rng.random() < .25:
             vf = max(-v, min(v0 + rng.randint(-3, 3) * math.ulp(v0), v))

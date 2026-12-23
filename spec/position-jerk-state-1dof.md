@@ -149,21 +149,16 @@ never on rounded quotients.
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
-**Range and bound status.** The `position_jerk_state` binary still has the old
-range and the old bounds: `main` asserts `|D| ≤ 2000` and
-`v_max, a_max, j_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of
-returning an error), has no duration error, proves `T ≤ 1e13`, and its
-contract uses the old `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
-fixed `2e-9` final velocity bound, and `1e-9 + 1e-14·v_max·T` position bound
-(with duration accuracy `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`). The new accuracy bounds below are
-relative/ulp-floored: with `u = 2⁻⁵³` (so `2⁻⁵¹ = 4u`), acceleration and
-velocity at most `(1 + 2⁻⁵¹) a_max` and `(1 + 2⁻⁵¹) v_max`, final velocity
-error at most `8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴·max(1, v_max)`, and final position
-error at most `8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`; the old fixed `2e-9`
-and the `1e-14` coefficient are replaced. They follow `docs/wide-limit-bounds.md`
-and the owner's relative-allowance and limit-scaled-underflow decisions, and
-need the marked proof/defect-bound changes; the current binary does not yet
-accept either the range or the new bounds.
+**Range and bound status.** The `position_jerk_state` binary implements this range, these errors and the bounds
+below, and the proof covers them ([notes](../rattle/position_jerk_state/NOTES.md), 2026-12-23). The bounds are
+relative/ulp-floored (write `u = 2⁻⁵³`): acceleration and velocity at most `(1 + 2⁻⁵¹) a_max` and
+`(1 + 2⁻⁵¹) v_max` (`2⁻⁵¹ = 4u`), final velocity error at most `8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴·max(1, v_max)`, and final
+position error at most `8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`, with `T` the returned total duration. They follow
+`docs/wide-limit-bounds.md` and the owner's relative-allowance and limit-scaled-underflow decisions, and replace the
+earlier `1 + 1e-12` allowances, the fixed `2e-9` velocity bound and the position bound `1e-9 + 1e-14·v_max·T`.
+Outputs whose phases sum to more than `T_HI` are refused even when the least duration is a little under it: the
+phases are rounded one by one, so a move within the duration bound of `7e3 s` (about `1.6e-12 s` below) may be
+`ErrorTrajectoryDuration`.
 
 `fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
 `(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
@@ -218,14 +213,14 @@ These bounds are independent of unused acceleration capacity. For example,
 direct ramp reaches both targets exactly. Staying at rest for the same
 time violates both bounds, even with the large acceleration limit.
 
-**Position limitation.** On long reversals the scaled allowance can exceed
+**Position limitation.** The scaled allowance can exceed
 the requested displacement. The old example
 `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` had diagnostic `p_end = 1`,
 exact replay `p(T) ≈ −180.00755269654547`, and allowance about 40,000 from
 `T ≈ 4·10¹²`; under the new duration cap it is rejected with
 `ErrorTrajectoryDuration` because `T > 7e3`. At the new extreme
 `v_max = 1e9`, `T = 7e3`, the new relative allowance
-`8·2⁻⁵² · v_max · T` is about `0.0124 m` (observed worst `3.6·2⁻⁵²·v_max·T`);
+`8·2⁻⁵² · v_max · T` is about `0.0124 m` (the range test below used at most `0.56` of the position allowance);
 the velocity allowance `8·2⁻⁵²·v_max ≈ 1.78e-6` replaces the fixed `2e-9`
 that is only `0.0168` binary64 ulp at `v = 1e9`. `docs/wide-limit-bounds.md`
 gives the evidence and proof changes.
@@ -275,6 +270,17 @@ for a positive hold even when the real optimum has none. For
 are zero. With `r = 0.33333333333333331`, each hold is
 `3.7007434154171883e-17`. The time bound applies to the sum of the phases.
 
+One rule is added for the velocity limit. Each rise is rounded down on its own, so the first ramp can fall further
+short of the peak than the second, and the end of a move to `vf = −V` can pass below `−(1 + 2⁻⁵¹) V`. For
+`pjstate 1 -0.9999999999999999 -1 1 10 1.9999999999999991` the durations above end `7u` beyond `V`, more than the
+`4u` allowed. So when `vf < −V/2` the solver computes exactly the velocity the rounded ramps end at, and if it is
+below the floor it takes as the first hold the last word `h` whose peak `v0 + j_max r (r + h)` is at most `m*`, also
+when `r` is below `full` (and at least `2⁻¹⁰⁰⁰ s`). The added time is within the duration bound.
+
+The duration cap is decided before the search, exactly: when `(4jV + 2A²)/(AJ) + |D|/V ≤ 6999` the move is shorter
+than the cap with no further test; otherwise by the direct ramp's duration, by the lag of the cruising profile's ramps
+behind `V`, or by the displacement of the peak whose two ramps last `7e3 s`. The rounded phases are then summed.
+
 Why the bound holds. Write `w = m* − vᵢ`, and `σ, κ` for the exact jerk and
 hold durations of that ramp, so `w = j σ (σ + κ)`. When the ramp saturates,
 `r` and `σ` differ by less than one unit of `r`, and the identity
@@ -307,6 +313,9 @@ bound between the two orientations of the direct-ramp jump without
 changing time.
 
 ## Checked by tests
+
+[`tests/position_jerk_state_range.py`](../tests/position_jerk_state_range.py) runs the built binary on 58,711 cases at
+the edges of the range and across it and judges every answer against this spec with exact fractions: no failures.
 
 [`tests/pjstate.py`](../tests/pjstate.py) compares `D` with `D₀` exactly on the
 binary64 inputs, then evaluates the ramp equations and bisects the crossing

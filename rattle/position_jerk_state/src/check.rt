@@ -1,16 +1,91 @@
 #![dialect(Rattle)]
 
-use crate::nat::decode;
+use crate::nat::{D, at_most, constant, decode, minus};
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+}
 
 #[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u64, u64, u64, bool)
-    where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs d v0 vf v a j →
-        specs.Safe d v0 vf v a j result × specs.Fastest d v0 vf v a j result
-    }
+fn finite(x: u64) -> bool
+    ensures { result ≡ true → specs.Finite x }
+    ensures back { result ≡ false → ¬ (specs.Finite x) }
 {
+    x % 9223372036854775808 < 9218868437227405312
+}
+
+// A limit in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
+#[total]
+fn limit(x: u64) -> bool
+    ensures { result ≡ true → specs.Limit x }
+    ensures back { result ≡ false → ¬ (specs.Limit x) }
+{
+    let v = decode(x);
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// A velocity in [-v, v].
+#[total]
+fn within(x: u64, v: u64) -> bool
+    ensures { result ≡ true → specs.InRange x v }
+    ensures back { result ≡ false → ¬ (specs.InRange x v) }
+{
+    let w = decode(x);
+    if !at_most(&w, &decode(v)) {
+        return false;
+    }
+    at_most(&minus(decode(v)), &w)
+}
+
+#[total]
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer d v0 vf v a j result }
+{
+    if !finite(d) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(v0) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(vf) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(v) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(a) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(j) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(v) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(a) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(j) {
+        return Err(Error::InvalidInput);
+    }
+    if !within(v0, v) {
+        return Err(Error::InvalidInput);
+    }
+    if !within(vf, v) {
+        return Err(Error::InvalidInput);
+    }
     // Unverified floating-point guesses that only choose where the searches probe.
     let g = crate::guess::guesses(d, v0, vf, v, a, j);
-    crate::motion::solve(&decode(d), &decode(v0), &decode(vf), &decode(v), &decode(a), &decode(j), g)
+    match crate::motion::solve(&decode(d), &decode(v0), &decode(vf), &decode(v), &decode(a), &decode(j), g) {
+        Some(p) => Ok(p),
+        None => Err(Error::TrajectoryDuration),
+    }
 }

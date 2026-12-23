@@ -16,8 +16,7 @@ The accepted input range for every solver is our own specification:
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
 bounds. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` now implement
-their new ranges and bounds (2026-12-23);
-the other binary still enforces the old range and old bounds. The tables and
+their new ranges and bounds, and so does `position_jerk_state` (2026-12-23). The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
 formulas from `docs/wide-limit-bounds.md`.
@@ -33,8 +32,7 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` crates now
-implement and prove them. The other binary still validates its old range and has no error behaviour.
+All eight crates now implement and prove them.
 
 ## Error bounds at a limit of 1e9
 
@@ -315,6 +313,10 @@ The rest of this section is the plan that was made from the old code.
 
 ### position_jerk_state (jerk-limited position between moving states)
 
+**Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
+[notes](../rattle/position_jerk_state/NOTES.md). The duration test is exact in the dyadic arithmetic, before the search,
+and the rounded phases are summed after it. The rest of this section is the plan that was made from the old code.
+
 **Old domain:** `D ∈ [-2000, 2000]`, `|v0|, |vf| ≤ v_max`, `v_max, a_max, j_max ∈ [1e-6, 1e6]`.
 
 **Code (`rattle/position_jerk_state/src/main.rt`, `motion.rt`, `nat.rt`, `check.rt`):**
@@ -384,7 +386,7 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 7. **Velocity-from-any-state and position-from-any-state crates.** They share the dyadic exact
    search and `Bridge` template. Do the range/error bounds, `timeBound`/`holdError`/`Physical`
    constants, and scale-aware endpoint tolerances together; update their generators/checkers.
-8. **Jerk-limited moving-state crate.** It depends on the S-curve bounds and the dyadic state
+8. **Jerk-limited moving-state crate (done).** It depends on the S-curve bounds and the dyadic state
    pairing; update its `Bridge` constants, endpoint velocity scaling, and duration error branch.
    Its long-reversal limitation is removed by the `T ≤ 7e3` rejection, but the scaled position
    bound still needs review.
