@@ -1,0 +1,292 @@
+pub mod Loops
+
+-- What rattle/multi_axis promises. spec/multi-axis-rest.md says the same in words.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, length, ℕ, ⊤, ◌∷◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from RattleIntegers.Integer use pos
+from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
+from Rattle.position_jerk.specs use
+    ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
+pub from Rattle.position_jerk.specs use value
+from Rattle.position_jerk.specs.Motion use Moves
+use Rattle.position_jerk.specs.Phases as Phases
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, 𝟙, ◌//◌, ◌≤◌, ◌<◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub JointV : Type 0
+JointV = Float × Float × Float × Float
+
+abbrev pub ProfileV : Type 0
+ProfileV = Float × Float × Float × Float
+
+-- ---- Lists
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each P [] = ⊤
+Each P (x ∷ xs) = P x × Each P xs
+
+abbrev pub Each1 : {A : Type 0} → (A → Type 1) → List A → Type 1
+Each1 P [] = Lift ⊤
+Each1 P (x ∷ xs) = P x × Each1 P xs
+
+abbrev pub Any : {A : Type 0} → (A → Type 0) → List A → Type 0
+Any P [] = ⊥
+Any P (x ∷ xs) = P x ⊎ Any P xs
+
+-- One profile for each joint, in the joints' order.
+abbrev pub Zip : (JointV → ProfileV → Type 0) → List JointV → List ProfileV → Type 0
+Zip P [] [] = ⊤
+Zip P [] (p ∷ ps) = ⊥
+Zip P (q ∷ qs) [] = ⊥
+Zip P (q ∷ qs) (p ∷ ps) = P q p × Zip P qs ps
+
+abbrev pub Zip1 : (JointV → ProfileV → Type 1) → List JointV → List ProfileV → Type 1
+Zip1 P [] [] = Lift ⊤
+Zip1 P [] (p ∷ ps) = Lift ⊥
+Zip1 P (q ∷ qs) [] = Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) = P q p × Zip1 P qs ps
+
+-- ---- Numbers
+
+abbrev pub nought : ℚ
+nought = 𝟘
+
+-- 2^-52 and the least positive float.
+abbrev pub ulp : ℚ
+ulp = 1 // (2 ^ 52)
+
+abbrev pub tiny : ℚ
+tiny = 1 // (2 ^ 1074)
+
+-- 16 times that.
+abbrev pub eta : ℚ
+eta = 1 // (2 ^ 1070)
+
+abbrev pub grow : ℚ → ℚ
+grow x = Q.◌+◌ (Q.◌*◌ x (Q.◌+◌ 𝟙 ulp)) tiny
+
+-- (1 + 5·2^-53) x
+abbrev pub loose : ℚ → ℚ
+loose x = Q.◌*◌ (Q.◌+◌ 𝟙 (Q.◌*◌ (nat 5) unit)) x
+
+abbrev pub rise : ℚ → ℚ → ℚ
+rise r h = Q.◌*◌ r (Q.◌+◌ r h)
+
+-- The distance per unit of jerk: r (r + h) (2r + h + c).
+abbrev pub path : ℚ → ℚ → ℚ → ℚ
+path r h c = Q.◌*◌ (rise r h) (Q.◌+◌ (Q.◌+◌ r r) (Q.◌+◌ h c))
+
+-- The duration 4r + 2h + c.
+abbrev pub span : ℚ → ℚ → ℚ → ℚ
+span r h c = Q.◌+◌ (Q.◌+◌ (Q.◌+◌ r r) (Q.◌+◌ r r)) (Q.◌+◌ (Q.◌+◌ h h) c)
+
+-- How far short of its target an axis may stop: 1.1e-8 + 2^-48 D.
+abbrev pub short : ℚ → ℚ
+short D = Q.◌+◌ (11 // 1000000000) (Q.◌*◌ (32 // (2 ^ 53)) D)
+
+-- ---- Inputs
+
+abbrev pub mag : JointV → ℚ
+mag q = abs (val q.0)
+
+abbrev pub Good-joint : JointV → Type 0
+Good-joint q = IsFinite q.0 × Limit q.1 × Limit q.2 × Limit q.3
+
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs = (0 <ₙ length qs) × Each Good-joint qs
+
+-- D is the longest distance.
+abbrev pub Longest : List JointV → ℚ → Type 0
+Longest qs D =
+    Each (λ q. mag q ≤ D) qs × ((D ≡ 𝟘) ⊎ Any (λ q. mag q ≡ D) qs)
+
+-- ---- The parts of the program
+
+abbrev pub Far : List JointV → Float → Type 0
+Far qs d = IsFinite d × Longest qs (val d)
+
+abbrev pub Magnitude : Float → Float → Type 0
+Magnitude x m = (val m ≡ abs (val x)) × (IsFinite x → IsFinite m) × (IsFinite m → IsFinite x)
+
+abbrev pub Cap : Type 0
+Cap = (ℚ × ℕ) × (ℚ × ℕ)
+
+-- Exact numbers short enough to multiply.
+abbrev pub Short : List Cap → Type 0
+Short caps = Each (λ c. (c.0.1 ≤ₙ 20000) × (c.1.1 ≤ₙ 20000)) caps
+
+abbrev pub Under : ℚ → List Cap → Type 0
+Under x caps = Each (λ c. Q.◌*◌ x c.0.0 ≤ c.1.0) caps
+
+abbrev pub Short-of : ℚ → ℚ → ℚ → Type 0
+Short-of x a b = Q.◌*◌ x a < b
+
+abbrev pub Reaches : ℚ → ℚ → ℚ → Type 0
+Reaches x a b = b ≤ Q.◌*◌ x a
+
+abbrev pub Times : Float → Float → Float → Type 0
+Times r h c =
+    (IsFinite r × IsFinite h × IsFinite c) × (𝟘 ≤ val r) × (𝟘 ≤ val h) × (𝟘 ≤ val c)
+
+-- A jerk x for the times (r, h, c) under the limits of q: within the limits, not past the target, and no
+-- number that is also both is larger than x by more than a unit in the last place.
+abbrev pub Bounds : JointV → ℚ → ℚ → ℚ → ℚ → Type 0
+Bounds q r h c x =
+    (𝟘 ≤ x) × (x ≤ val q.3) × (Q.◌*◌ x r ≤ loose (val q.2))
+    × (Q.◌*◌ x (rise r h) ≤ loose (val q.1)) × (Q.◌*◌ x (path r h c) ≤ mag q)
+    × ((y : ℚ) → 𝟘 ≤ y → y ≤ val q.3 → Q.◌*◌ y r ≤ loose (val q.2)
+        → Q.◌*◌ y (rise r h) ≤ loose (val q.1) → Q.◌*◌ y (path r h c) ≤ mag q → y ≤ grow x)
+
+abbrev pub Jerk : JointV → Float → Float → Float → Float → Type 0
+Jerk q r h c x = IsFinite x × Bounds q (val r) (val h) (val c) (val x)
+
+abbrev pub Built : JointV → Float → Float → Float → ProfileV → Type 0
+Built q r h c p =
+    (p.0 ≡ r) × (p.1 ≡ h) × (p.2 ≡ c) × IsFinite p.3 × (𝟘 ≤ Q.◌*◌ (val p.3) (val q.0))
+    × Bounds q (val r) (val h) (val c) (abs (val p.3))
+
+abbrev pub limit-of : ℕ → JointV → ℚ
+limit-of zero q = val q.1
+limit-of (suc zero) q = val q.2
+limit-of _ q = val q.3
+
+abbrev pub Path-end : List JointV → ℚ → Type 0
+Path-end qs D = Longest qs D × (𝟘 < D)
+
+-- w is the line's limit number `which`: every axis allows it, and one does not allow the next float.
+abbrev pub Path-limit : ℕ → List JointV → ℚ → Float → Type 0
+Path-limit which qs D w =
+    Limit w
+    × Each (λ q. Q.◌*◌ (val w) (mag q) ≤ Q.◌*◌ (limit-of which q) D) qs
+    × Any (λ q. Q.◌*◌ (limit-of which q) D < Q.◌*◌ (grow (val w)) (mag q)) qs
+
+abbrev pub rest : ProfileV
+rest = (fin false 0 (pos 0), fin false 0 (pos 0), fin false 0 (pos 0), fin false 0 (pos 0))
+
+abbrev pub Still : List JointV → List ProfileV → Type 0
+Still qs ps = Zip (λ _ p. p ≡ rest) qs ps
+
+-- What position_jerk gave for one axis alone.
+abbrev pub Solved : JointV → ProfileV → Type 1
+Solved q p =
+    (m : Float) × (val m ≡ mag q) × One m q.1 q.2 q.3 × Fastest m q.1 q.2 q.3 (Ok p)
+
+abbrev pub dur : ProfileV → ℚ
+dur p = span (val p.0) (val p.1) (val p.2)
+
+abbrev pub Longer : ProfileV → ℚ → Type 0
+Longer p T = (dur p ≤ T) × (T ≤ horizon)
+
+abbrev pub Stretchable : Float → ℚ → ℚ → Type 0
+Stretchable x to own =
+    IsFinite x × (𝟘 ≤ val x) × (val x ≤ own) × (𝟘 < own) × (𝟘 < to) × (to ≤ horizon)
+
+abbrev pub Stretched : Float → ℚ → ℚ → Float → Type 0
+Stretched x to own y =
+    IsFinite y × (𝟘 ≤ val y)
+    × (Q.◌*◌ (val x) to ≤ Q.◌*◌ (val y) own)
+    × (Q.◌*◌ (val y) own ≤ Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (val x) to) (Q.◌+◌ 𝟙 ulp)) (Q.◌*◌ tiny own))
+
+abbrev pub Slowed : JointV → ProfileV → ℚ → ProfileV → Type 0
+Slowed q p to out =
+    ((out ≡ rest) × (dur p ≡ 𝟘))
+    ⊎ ((𝟘 < dur p)
+       × ((r h c : Float) × Stretched p.0 to (dur p) r × Stretched p.1 to (dur p) h
+           × Stretched p.2 to (dur p) c × Built q r h c out))
+
+-- ---- The contract of an answer
+
+-- One axis of an answer: finite, within its limits at every instant, rest to rest, and on target.
+abbrev pub Good : JointV → ℚ → ProfileV → Type 1
+Good q D p =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let k = val p.3 in
+    (IsFinite p.0 × IsFinite p.1 × IsFinite p.2 × IsFinite p.3)
+    × (𝟘 ≤ r × 𝟘 ≤ h × 𝟘 ≤ c)
+    × (abs k ≤ val q.3 × Q.◌*◌ (abs k) r ≤ loose (val q.2)
+        × Q.◌*◌ (abs k) (Q.◌*◌ r (Q.◌+◌ r h)) ≤ loose (val q.1))
+    × (𝟘 ≤ Q.◌*◌ k (val q.0))
+    × (abs (Travel r h c k) ≤ mag q × abs (Q.◌-◌ (Travel r h c k) (val q.0)) ≤ short D)
+    × (dur p ≤ Q.◌+◌ (Q.◌*◌ horizon (Q.◌+◌ 𝟙 ulp)) eta)
+    × ExactMotion p
+    × Phases.Limits (rat r) (rat h) (rat c) (rat (abs k))
+
+-- 1 + 20·2^-53, the factor of the optimality bounds.
+abbrev pub factor : ℚ
+factor = Q.◌+◌ 𝟙 (20 // (2 ^ 53))
+
+abbrev pub Within-factor : ProfileV → ℝ → Type 0
+Within-factor p T = R.◌≤◌ (rat (dur p)) (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta))
+
+-- A motion of q's axis alone that takes T.
+abbrev pub Free : ℝ → JointV → Type 1
+Free T q = (f : ℝ → ℝ) × Moves (rat (mag q)) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) T f
+
+-- f is the motion along a line of length D (the longest axis's distance), and q's axis, which moves mag q / D as
+-- far, stays within its limits: V, A and J are its limits in units of the path.
+abbrev pub OnLine : ℚ → ℝ → (ℝ → ℝ) → JointV → Type 1
+OnLine D T f q =
+    (mag q ≡ 𝟘)
+    ⊎ ((V A J : ℝ)
+        × (R.◌*◌ V (rat (mag q)) ≡ rat (Q.◌*◌ (val q.1) D))
+        × (R.◌*◌ A (rat (mag q)) ≡ rat (Q.◌*◌ (val q.2) D))
+        × (R.◌*◌ J (rat (mag q)) ≡ rat (Q.◌*◌ (val q.3) D))
+        × Moves (rat D) V A J T f)
+
+abbrev pub Straight-fastest : ℚ → List JointV → ProfileV → Type 1
+Straight-fastest D qs p =
+    (T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) T → Each1 (OnLine D T f) qs → Within-factor p T
+
+abbrev pub Straight-answer : List JointV → List ProfileV → Type 1
+Straight-answer qs ps =
+    (D : ℚ) × Longest qs D
+    × Zip1 (λ q p. Good q D p) qs ps
+    -- One common shape, so all axes start and end each phase together.
+    × ((t : Float × Float × Float) × Each (λ p. (p.0, p.1, p.2) ≡ t) ps)
+    -- No motion on the line is faster, and one takes at most 7000 s.
+    × Each1 (λ p. Straight-fastest D qs p) ps
+    × ((T : ℝ) × (f : ℝ → ℝ) × R.◌≤◌ (rat 𝟘) T × Each1 (OnLine D T f) qs × R.◌≤◌ T (rat horizon))
+
+abbrev pub Straight : List JointV → Result (List ProfileV) solve-Error → Type 1
+Straight qs (Ok ps) = Inputs qs × Straight-answer qs ps
+Straight qs (Err InvalidInput) = Lift (¬ (Inputs qs))
+Straight qs (Err TrajectoryDuration) =
+    Inputs qs
+    × ((D : ℚ) × Longest qs D
+        × ((T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) T → Each1 (OnLine D T f) qs
+            → ¬ (R.◌≤◌ (R.◌*◌ (rat (Q.◌+◌ 𝟙 ulp)) T) (rat horizon))))
+
+abbrev pub Together-fastest : List JointV → ProfileV → Type 1
+Together-fastest qs p = (T : ℝ) → Each1 (Free T) qs → Within-factor p T
+
+-- An axis stays still, or takes the common duration T up to a unit in the last place.
+abbrev pub Lasts : ℚ → ℚ → JointV → ProfileV → Type 0
+Lasts D T q p =
+    ((p ≡ rest) × (mag q ≤ short D))
+    ⊎ ((T ≤ dur p) × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta))
+
+abbrev pub Together-answer : List JointV → List ProfileV → Type 1
+Together-answer qs ps =
+    (D : ℚ) × Longest qs D
+    × Zip1 (λ q p. Good q D p) qs ps
+    × ((T : ℚ) × (𝟘 ≤ T) × (T ≤ horizon) × Zip (Lasts D T) qs ps)
+    -- No motion of the axes is faster, and one takes at most 7000 s.
+    × Each1 (λ p. Together-fastest qs p) ps
+    × ((T : ℝ) × Each1 (Free T) qs × R.◌≤◌ T (rat horizon))
+
+abbrev pub Together : List JointV → Result (List ProfileV) solve-Error → Type 1
+Together qs (Ok ps) = Inputs qs × Together-answer qs ps
+Together qs (Err InvalidInput) = Lift (¬ (Inputs qs))
+Together qs (Err TrajectoryDuration) =
+    Inputs qs × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
+

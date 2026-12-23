@@ -1,0 +1,102 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+mod solve;
+
+use solve::{straight, together, Error, Joint};
+
+struct Case {
+    id: String,
+    line: bool,
+    joints: Vec<Joint>,
+}
+
+fn read() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else {
+            continue;
+        };
+        if id.starts_with('#') {
+            continue;
+        }
+        let mode = fields.next().unwrap();
+        let line_mode = mode == "straight";
+        assert!(line_mode || mode == "together");
+        let n = fields.next().unwrap().parse::<u64>().unwrap();
+        let mut joints = Vec::new();
+        let mut i: u64 = 0;
+        while i < n {
+            let distance = fields.next().unwrap().parse::<f64>().unwrap();
+            let v_max = fields.next().unwrap().parse::<f64>().unwrap();
+            let a_max = fields.next().unwrap().parse::<f64>().unwrap();
+            let j_max = fields.next().unwrap().parse::<f64>().unwrap();
+            joints.push(Joint { distance, v_max, a_max, j_max });
+            i += 1;
+        }
+        assert!(fields.next().is_none());
+        cases.push(Case { id: id.to_string(), line: line_mode, joints });
+    }
+    cases
+}
+
+fn main() {
+    let mut args = std::env::args();
+    let _prog = args.next();
+    let time_reps: u64 = match args.next() {
+        None => 0,
+        Some(flag) => {
+            if flag.as_str() != "--time-solver" {
+                panic!("unknown argument");
+            }
+            let r = args.next().unwrap().parse::<u64>().unwrap();
+            assert!(r > 0);
+            assert!(args.next().is_none());
+            r
+        }
+    };
+
+    let cases = read();
+    if time_reps > 0 {
+        let start = std::time::Instant::now();
+        let mut checksum = 0.0;
+        let mut rep: u64 = 0;
+        while rep < time_reps {
+            for case in &cases {
+                let answer = if case.line { straight(&case.joints) } else { together(&case.joints) };
+                match answer {
+                    Ok(p) => checksum += p[0].r + p[0].h + p[0].c,
+                    Err(_) => checksum -= 1.0,
+                }
+            }
+            rep += 1;
+        }
+        let seconds = start.elapsed().as_secs_f64();
+        let calls = (cases.len() as u64) * time_reps;
+        println!(
+            "solver_time cases={} calls={} seconds={:e} checksum={:e}",
+            cases.len(),
+            calls,
+            seconds,
+            checksum
+        );
+        return;
+    }
+
+    for case in &cases {
+        let answer = if case.line { straight(&case.joints) } else { together(&case.joints) };
+        match answer {
+            Ok(profiles) => {
+                print!("{} ok {}", case.id, profiles.len());
+                for p in &profiles {
+                    print!(" {:e} {:e} {:e} {:e}", p.r, p.h, p.c, p.k);
+                }
+                println!();
+            }
+            Err(Error::InvalidInput) => println!("{} ErrorInvalidInput 0", case.id),
+            Err(Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration 0", case.id),
+        }
+    }
+}
