@@ -34,9 +34,23 @@ def ramp_fields(amount, limit, slope, requested):
     return float(t), min(float(r), float(t)*0.5), float(k)
 
 
+def scurve_error(v0, vf, a_max, j_max, t_f):
+    if not all(map(math.isfinite, (v0, vf, a_max, j_max))) or not all(1e-6 <= x < 1e9 for x in (a_max, j_max)):
+        return "ErrorInvalidInput"
+    if t_f != 0 and not (math.isfinite(t_f) and t_f >= 1e-9):
+        return "ErrorInvalidInput"
+    change, a, j = abs(Q(vf) - Q(v0)), Q(a_max), Q(j_max)
+    ramp = min(Q(3500), a / j)
+    if t_f > 7e3 or change > j * ramp * (7000 - ramp):
+        return "ErrorTrajectoryDuration"
+    return None
+
+
 def ramp_profile(program, inputs):
-    x, y, a, j, requested = map(Q, inputs)
     position = program == "position"
+    if not position and (error := scurve_error(*inputs)):
+        return error, 0, 0, 0, 0, 0
+    x, y, a, j, requested = map(Q, inputs)
     fields = ramp_fields(x, y, a, requested) if position else ramp_fields(abs(y-x), a, j, requested)
     if fields is None:
         return "none", 0, 0, 0, 0, 0

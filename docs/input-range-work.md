@@ -15,7 +15,7 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds; apart from `velocity`, the current binaries still enforce the old range and old bounds. The tables and
+bounds; apart from `velocity` and `scurve`, the current binaries still enforce the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
 formulas from `docs/wide-limit-bounds.md`.
@@ -31,8 +31,8 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity` crate now implements and proves them. Every other binary still validates its old range and has no
-error behaviour.
+The `velocity` and `scurve` crates now implement and prove them. Every other binary still validates its old range
+and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
 
@@ -113,6 +113,9 @@ rounding errors at a tie. The Ruckig comparison has not been extended to the new
 the feasibility margin reaches `6.999`; duration accuracy at `7e3` is `1.2434e-11`.
 
 ### scurve (jerk-limited velocity)
+
+**Done (2026-12-23):** the crate implements the new range, errors and bounds; see its
+[NOTES.md](../rattle/scurve/NOTES.md). What follows is the plan made before that work.
 
 **Old domain:** `v0, vf ∈ [-2e3, 2e3]`, `a_max, j_max ∈ [1e-6, 1e6]`,
 `t_f ∈ [1e-9, 1e13]`.

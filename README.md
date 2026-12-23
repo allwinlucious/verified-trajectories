@@ -22,7 +22,7 @@ or crashes, and tests can only sample its answers. So here **AI agents prove the
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
 > **Most binaries are proved for an earlier input range.** The specs now ask for wider limits, shorter durations and
-> tighter bounds; so far only `velocity` implements them. Each spec's status paragraph says what its binary's proof covers.
+> tighter bounds; so far only `velocity` and `scurve` implement them. Each spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
 flowchart LR
