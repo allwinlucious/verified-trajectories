@@ -1,6 +1,8 @@
 # Design: one motion library from the verified crates
 
-A proposal. Nothing here is built or proved. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
+A proposal. A first slice of it is built: `plan`, `sample` and `duration` for one joint in
+[`rattle/motion`](../rattle/motion/), over the solver crates as they are (see *The first version* in the library
+spec). The module layout, the other functions and the moves of code below are still a proposal. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
 library, `motion`, that does what [the library spec](../spec/library-and-online-loop.md) asks. Many axes
 ([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
 ([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.

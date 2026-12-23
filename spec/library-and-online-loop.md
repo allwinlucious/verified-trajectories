@@ -6,11 +6,61 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 [many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
 
-**Status:** nothing here is built or proved yet. The existing one-axis binaries take the limits and duration cap
-below, each under its own spec, but none of them is this library. Its release waited for
-the general any-state solver ([position-jerk-general-1dof.md](position-jerk-general-1dof.md)), which is
-now proved. *Proof obligations* lists what must be proved, *Open questions* what is not decided.
-Statements about the existing solvers refer to their own specs.
+**Status:** a first version is built: planning, sampling and the duration, for one joint
+([`rattle/motion`](../rattle/motion/); what it does and does not do is in *The first version* below). The rest of
+this spec (controller, extrema, checking input, recovery, first time at a position) is not built. *Proof
+obligations* lists what must be proved, *Open questions* what is not decided. Statements about the existing solvers
+refer to their own specs.
+
+## The first version
+
+`plan(input)` returns a trajectory or an error, `sample(trajectory, t)` a state, `duration(trajectory)` the
+motion's time. From Rust they are in the crate `motion`, from C in [`include/motion.h`](../include/motion.h), from
+Python in [`python/motion`](../python/motion/).
+
+**Which solver answers.** `plan` takes the first row that applies. The rows marked * need `pf − p0` to be a
+binary64 number; otherwise the input goes to the next row that applies.
+
+| Control | `j_max` | Input | Solver |
+|---|---|---|---|
+| velocity | `+∞` | any | `velocity` |
+| velocity | finite | `a0 = af = 0` | `scurve` |
+| velocity | finite | any | `velocity_state` |
+| position | `+∞` | `v0 = vf = af = 0` * | `position` |
+| position | `+∞` | any | `position_state` |
+| position | finite | `v0 = a0 = vf = af = 0` * | `position_jerk` |
+| position | finite | `a0 = af = 0` * | `position_jerk_state` |
+| position | finite | any | `position_jerk_general` |
+
+**What is proved** (the contracts in [`rattle/motion/specs`](../rattle/motion/specs/Lib.antt)):
+
+- `plan` answers as the solver of its row does, under that solver's own contract: the trajectory holds that
+  solver's phases, and an error is that solver's error or a broken input rule. No input makes it panic or hang.
+- `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
+  only for a `t` that is negative or not finite, a trajectory that `plan` did not make, or a value too large for
+  binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero.
+
+**What is not proved yet:**
+
+- That the sampled function itself has guarantees 1 to 4. Each solver proves them about its own reading of its
+  row of numbers; `motion`'s specs read the same row again for sampling, and no theorem joins the two. The tests
+  ([`tests/check_library.py`](../tests/check_library.py)) sample every planned motion and check the limits,
+  continuity, the end state and the duration.
+- The sample error bound of guarantee 6 is met for the exact state of the phases; the step to the held target at
+  `T` (`E_p, E_v, E_a` of guarantee 2) has no theorem of its own for the reason above.
+
+**Known differences** from the rules below, in this version:
+
+- **Refusals in jerk-limited position control.** A state or target whose settled speed is past the limit (after the
+  `τ` tolerance for the current state) is `ErrorInvalidInput`, also for displacements where a motion exists. The
+  rows' solvers accept only states from which every displacement can be reached.
+- **Effective limits.** The solvers take one bound per quantity, so a state within `τ` past a limit raises it on
+  both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
+- **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
+  Passing a rounded sample back as the new state can replan differently.
+- **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
+  `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
+- **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 
 ## The input
 
