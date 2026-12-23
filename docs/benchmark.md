@@ -5,7 +5,8 @@ Speed comparison of the five verified `x86-64` Rattle binaries (`velocity`, `pos
 binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json).
 
 The `scurve` and `position_jerk` solvers changed after these runs (2026-12-20), when their optimality proofs were
-added. Their rows describe the earlier builds, whose digests are in the JSON. The three `_state` binaries came later
+added, and `scurve` again on 2026-12-23 for the wider input range. Their rows describe the earlier builds,
+whose digests are in the JSON. The three `_state` binaries came later
 and are not benchmarked.
 
 ## Headline: solver-only speed (native x86-64, in-process, no I/O)

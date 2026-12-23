@@ -28,8 +28,8 @@ velocity, jerk for acceleration), so the proofs are the same.
 
 ## The profile
 
-`fastest(v0, vf, a_max, j_max) -> Profile` and
-`with_duration(t_f, v0, vf, a_max, j_max) -> Option<Profile>` return this binary64 record:
+`fastest(v0, vf, a_max, j_max) -> Result<Profile, Error>` and
+`with_duration(t_f, v0, vf, a_max, j_max) -> Result<Option<Profile>, Error>` return this binary64 record:
 
 ```
 Profile { t: f64, r: f64, k: f64 }
@@ -45,7 +45,7 @@ duration is derived over the reals to preserve the requested total.
 
 ## Inputs
 
-The functions require finite f64 inputs in these ranges. Range endpoints are the
+The functions require finite f64 inputs in these ranges; the program checks them. Range endpoints are the
 binary64 encodings of the literals.
 
 | Input | Range |
@@ -66,16 +66,11 @@ with the duration error.
 requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
 `[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
 
-**Range and bound status.** The `scurve` binary still has the old range and the old bounds: it checks
-`|v0|, |vf| ≤ 2e3`, `a_max, j_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
-it, has no error for a duration above `7e3`, proves `0 ≤ t ≤ 1e13` for `fastest`, and uses the old
-fixed `end_tol = 1e-8`, `peak_tol = 1e-12`, feasibility margin `1 + 1e-12`, and capacity padding
-`1.0000000000005`; the old duration-accuracy bound is `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
-The new accuracy bounds below are relative to the values (with `u = 2⁻⁵³`, the peak allowance is
-`8u = 2⁻⁵⁰`, the feasibility margin is `8u` with intended code padding `4u = 2⁻⁵¹`, and the endpoint
-bound is `2⁻⁴⁹·Δv + 2⁻⁹⁰⁰ = 16u·Δv + 2⁻⁹⁰⁰`, leaving room above the margin; `2⁻⁵⁰·Δv` is a tighter
-target). They follow `docs/wide-limit-bounds.md` and require the padding change and new proof
-constants. The current binary does not yet accept either the range or the new bounds.
+**Range and bound status.** The [`scurve`](../rattle/scurve/NOTES.md) crate implements this range, these
+errors and the bounds below, and `bazel build //scurve/...` proves them with no axioms or unproved modules.
+With `u = 2⁻⁵³`, the peak allowance is `8u = 2⁻⁵⁰`, the feasibility margin is `8u`, and the endpoint bound is
+`2⁻⁴⁹·Δv + 2⁻⁹⁰⁰ = 16u·Δv + 2⁻⁹⁰⁰`, leaving room above the margin (`2⁻⁵⁰·Δv` is a tighter target). The
+bounds follow [wide-limit-bounds.md](../docs/wide-limit-bounds.md).
 
 ## What the functions guarantee
 
@@ -95,9 +90,10 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, a_max/j_max)` and
    `C = j_max R (t_f - R)`. It returns `Some` whenever the exact `Δv ≤ C`, and
    `None` whenever `Δv > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every
-   `Some` satisfies items 1–4. The spec margin `8u` lies above the intended code padding `4u`;
-   the wider `2⁻⁴⁹` endpoint bound covers the margin plus rounding when `k` is clamped.
-   The old `1e-12` allowances are replaced per `docs/wide-limit-bounds.md`.
+   `Some` satisfies items 1–4. The code accepts a rounded rate of at most `j_max`, rejects one above
+   `j_max (1 + 2⁻⁵⁰)`, and compares `Δv` with `C` exactly in between. The wider `2⁻⁴⁹` endpoint bound covers the
+   margin plus rounding when `k` is clamped. The duration error comes first: a move whose least duration exceeds
+   `7e3 s` is refused for every `t_f`.
 
 The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contract
 [`specs.Optimal`](../rattle/scurve/specs/Lib.antt) uses the same real minimum for both guarantees.
@@ -112,8 +108,8 @@ The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contr
    `η = 2⁻¹⁰⁷⁴` accounts for absolute error under underflow. `with_duration` uses the
    exact requested time and the feasibility rule above. `Optimal.optimal` proves
    `Motion.Accurate` even if the rounded branch test chooses the other regime.
-   `Fastest.motion-fastest-returns-clause-optimal` and
-   `Fastest.motion-fastest-returns-then-v0-vf-clause-optimal` apply it to the returned time.
+   The `planned` goals of `Plan` (such as `Plan.motion-plan-returns-clause-planned`) apply it to the
+   duration that `fastest` returns. The same minimum justifies each duration refusal.
 
 ### Real motions in AnTT
 
@@ -144,6 +140,8 @@ nonwhitespace character is `#`, and writes one result with the same ID per case.
 in:   id jerk v0 vf a_max j_max t_f
 out:  id ok t r k v_end a_end
       id none 0 0 0 0 0
+      id ErrorInvalidInput 0 0 0 0 0
+      id ErrorTrajectoryDuration 0 0 0 0 0
 ```
 
 `t_f = 0` dispatches to `fastest`. A positive `t_f` dispatches to `with_duration`.
@@ -158,11 +156,11 @@ The tests compare `T*` with Ruckig's duration through its public API: velocity i
 and target acceleration 0, `max_jerk = j_max`. This is Ruckig's third-order velocity solver.
 
 Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak acceleration exceeds `a_max` by about
-`1e-13`, within the old `1e-12` allowance (but above the new `8·2⁻⁵³` allowance; the old binary's proof is
-for that old allowance).
+`1e-13`, above the `8·2⁻⁵³` allowance. The comparison with Ruckig has not been rerun on the current range.
 
 The Ruckig harness parses the same case lines and reports its fastest result.
-`tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows, recomputes
-the end values, and checks the real limits, duration, direction, endpoint, feasibility and optimum
-with rational arithmetic. `tests/cases_duration.py jerk --profiles` includes signed range
-corners, adjacent floats at regime and feasibility boundaries, and subnormal velocity changes.
+`tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows: which inputs are
+refused and with which error, and, with rational arithmetic, the recomputed end values, the real limits,
+duration, direction, endpoint, feasibility and optimum. `tests/cases_duration.py jerk --profiles` includes the
+edges of the range and inputs outside it, adjacent floats at regime and feasibility boundaries, and
+subnormal velocity changes.

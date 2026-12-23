@@ -2,8 +2,11 @@
 
 use std::marker::Model;
 
-ghost { from RattleFloats.Ieee use Float };
+use crate::exact::within;
+
+ghost { from RattleFloats.Ieee use Float, binary64, eq, fits, le, lt };
 ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
 
 #[derive(Copy, Clone, Drop)]
 pub struct Profile {
@@ -17,23 +20,30 @@ impl Model for Profile {
     ghost Profile = { λ t r k. (t, r, k) };
 }
 
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+}
+
 // |vf - v0|, rounded once.
 #[total]
 fn change(v0: f64, vf: f64) -> f64
-    requires { specs.Velocity v0 × specs.Velocity vf }
+    requires { specs.Subtractable v0 vf }
     ensures { IsFinite result × (val result ≡ specs.rounded_change v0 vf) }
 {
     if v0 < vf { vf - v0 } else { v0 - vf }
 }
 
-// The ramp time of a profile of duration t: min(t/2, a_max/j_max), rounded down at t/2.
+// The ramp time of a profile of duration t: min(t/2, a_max/j_max). Halving t is exact.
 #[total]
 fn ramp_for(t: f64, a_max: f64, j_max: f64) -> f64
     requires { specs.Limit a_max × specs.Limit j_max × specs.Duration t }
     ensures { specs.Ramp t a_max j_max result }
 {
     let ramp = a_max / j_max;
-    let half = t * 0.49999999999999994;
+    let half = t * 0.5;
     if ramp < half { ramp } else { half }
 }
 
@@ -59,29 +69,6 @@ fn jerk(m: f64, j_max: f64, up: bool) -> f64
     if up { c } else { -c }
 }
 
-#[total]
-pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64) -> Option<Profile>
-    requires { specs.Inputs v0 vf a_max j_max }
-    requires { specs.Duration t_f }
-    ensures accepted { specs.Accepted t_f v0 vf a_max j_max result }
-    ensures feasible { specs.Feasible t_f v0 vf a_max j_max → specs.IsSome result }
-    ensures infeasible { specs.Infeasible t_f v0 vf a_max j_max → specs.IsNone result }
-{
-    if v0 == vf {
-        return Some(Profile { t: t_f, r: 0.0, k: 0.0 });
-    }
-    let dv = change(v0, vf);
-    let r = ramp_for(t_f, a_max, j_max);
-    let m = rate(dv, t_f, r);
-    let cap = j_max * 1.0000000000005;
-    if m <= cap {
-        let k = jerk(m, j_max, v0 < vf);
-        Some(Profile { t: t_f, r, k })
-    } else {
-        None
-    }
-}
-
 // The time-optimal profile's duration and ramp, by the closed form.
 #[total]
 fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
@@ -101,35 +88,125 @@ fn candidate(dv: f64, a_max: f64, j_max: f64) -> (f64, f64)
     }
 }
 
+// The fastest profile's duration and ramp, or the refusal of a move that takes more than 7000 s.
 #[total]
-pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Profile
+fn plan<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<(f64, f64), Error>
     where l >= 1, logic l
     requires { specs.Inputs v0 vf a_max j_max }
-    ensures shape { specs.Shape v0 vf a_max j_max result }
-    ensures rest { specs.AtRest v0 vf result }
-    ensures optimal { specs.Optimal v0 vf a_max j_max result.0 }
+    ensures planned { specs.Planned v0 vf a_max j_max result }
 {
     if v0 == vf {
-        return Profile { t: 0.0, r: 0.0, k: 0.0 };
+        return Ok((0.0, 0.0));
+    }
+    // Velocities beyond 1e30 are at least 2^46 apart unless equal.
+    let near = (-1e30 <= v0) & (v0 <= 1e30) & (-1e30 <= vf) & (vf <= 1e30);
+    if !near {
+        return Err(Error::TrajectoryDuration);
     }
     let dv = change(v0, vf);
+    // No accepted change exceeds 7000 a_max < 7e12.
+    if 1e13 < dv {
+        return Err(Error::TrajectoryDuration);
+    }
     let c = candidate(dv, a_max, j_max);
-    let k = if v0 < vf { j_max } else { -j_max };
-    Profile { t: c.0, r: c.1, k }
+    // The closed form is within a few roundings of the least duration; near 7000 s decide exactly.
+    if 6999.0 < c.0 {
+        if !within(7000.0, v0, vf, a_max, j_max) {
+            return Err(Error::TrajectoryDuration);
+        }
+    }
+    // Rounding can carry a duration of at most 7000 over the reals a little above it.
+    let t = if 7000.0 < c.0 { 7000.0 } else { c.0 };
+    let r = if c.1 + c.1 <= t { c.1 } else { t * 0.5 };
+    Ok((t, r))
+}
+
+#[total]
+pub fn with_duration<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64)
+    -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    requires { specs.Inputs v0 vf a_max j_max }
+    requires { specs.Duration t_f }
+    ensures outcome { specs.Timed t_f v0 vf a_max j_max result }
+{
+    match plan(v0, vf, a_max, j_max) {
+        Ok(_) => {}
+        Err(e) => return Err(e),
+    }
+    if v0 == vf {
+        return Ok(Some(Profile { t: t_f, r: 0.0, k: 0.0 }));
+    }
+    let dv = change(v0, vf);
+    let r = ramp_for(t_f, a_max, j_max);
+    let m = rate(dv, t_f, r);
+    // A rate of at most j_max fits, one above j_max (1 + 2^-50) does not; decide between them exactly.
+    let cap = j_max * 1.0000000000000009;
+    let fits = if m <= j_max {
+        true
+    } else if m <= cap {
+        within(t_f, v0, vf, a_max, j_max)
+    } else {
+        false
+    };
+    if fits {
+        let k = jerk(m, j_max, v0 < vf);
+        Ok(Some(Profile { t: t_f, r, k }))
+    } else {
+        Ok(None)
+    }
+}
+
+#[total]
+pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { specs.Inputs v0 vf a_max j_max }
+    ensures outcome { specs.Fastest v0 vf a_max j_max result }
+    ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
+{
+    let found = plan(v0, vf, a_max, j_max);
+    match found {
+        Ok((t, r)) => {
+            let k = if v0 == vf {
+                0.0
+            } else if v0 < vf {
+                j_max
+            } else {
+                -j_max
+            };
+            Ok(Profile { t, r, k })
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // Validate the domain before crossing from the text protocol into the verified API.
 #[total]
-pub fn run_case(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64) -> Option<Profile> {
-    if !((-2e3 <= v0) & (v0 <= 2e3) & (-2e3 <= vf) & (vf <= 2e3)
-        & (1e-6 <= a_max) & (a_max <= 1e6) & (1e-6 <= j_max) & (j_max <= 1e6)) {
-        return None;
+pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64)
+    -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Answer v0 vf a_max j_max t_f result }
+{
+    if !(v0.is_finite() & vf.is_finite()) {
+        return Err(Error::InvalidInput);
+    }
+    if !((1e-6 <= a_max) & (a_max < 1e9)) {
+        return Err(Error::InvalidInput);
+    }
+    if !((1e-6 <= j_max) & (j_max < 1e9)) {
+        return Err(Error::InvalidInput);
     }
     if t_f == 0.0 {
-        Some(fastest(v0, vf, a_max, j_max))
-    } else if (1e-9 <= t_f) & (t_f <= 1e13) {
-        with_duration(t_f, v0, vf, a_max, j_max)
+        match fastest(v0, vf, a_max, j_max) {
+            Ok(p) => Ok(Some(p)),
+            Err(e) => Err(e),
+        }
     } else {
-        None
+        if !(t_f.is_finite() & (1e-9 <= t_f)) {
+            return Err(Error::InvalidInput);
+        }
+        if 7000.0 < t_f {
+            return Err(Error::TrajectoryDuration);
+        }
+        with_duration(t_f, v0, vf, a_max, j_max)
     }
 }

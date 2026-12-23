@@ -1,102 +1,92 @@
 # scurve: velocity control of one axis under acceleration and jerk limits
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, `v0, vf ∈ [-2e3, 2e3]`, `t_f ∈ [1e-9, 1e13]`, `0 ≤ t ≤ 1e13`, `|k| r ≤ (1 + 1e-12) a_max`,
-> `|v0 + k r (t − r) − vf| < 1e-8`, feasibility margin `1 + 1e-12`, code padding `1.0000000000005`, and duration
-> bound `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. The linked spec now states the target range (limits `[1e-6, 1e9)`, duration at most
-> `7e3 s`, errors otherwise) and relative/ulp bounds; this binary does not yet implement them.
-
-This package implements the earlier range and bounds of `spec/jerk-velocity-1dof.md` (see the note above). It was written from that spec alone (clean room).
+This package implements [`spec/jerk-velocity-1dof.md`](../../spec/jerk-velocity-1dof.md) over its whole input
+range, with its errors and relative accuracy bounds. It was written from that spec alone (clean room).
 
 ## What is implemented
 
-- `src/motion.rt` (Rattle dialect), every function `#[total]`:
-  - `with_duration(t_f, v0, vf, a_max, j_max) -> Option<Profile>`:
-    - If `v0 == vf`, it returns `Some(t_f, 0, 0)`.
-    - Otherwise it takes the ramp `r = min(fl(a/j), fl(t_f · 0.49999999999999994))` and the jerk
-      `m = Δv / (r (t_f − r))`.
-    - It returns `None` when `m > fl(j · (1 + 5e-13))`. Otherwise `k = ±min(m, j)`, with `1e-300` used
-      when `m` underflows to 0.
-  - `fastest(v0, vf, a_max, j_max) -> Profile`:
-    - If `v0 == vf`, it returns the zero profile.
-    - Otherwise the closed form gives a candidate:
-      - triangle: `r = √Δv / √j`, `t = 2r`;
-      - trapezoid: `t = Δv/a + a/j`, `r = a/j`, or `t/2` if that is smaller.
-    - It returns `(t, r, ±j)`, choosing the sign of the velocity change. The proof of
-      `candidate` now establishes the limits and endpoint bounds directly. This removes
-      the runtime acceptance test and its conservative, potentially slow fallback.
-  - `run_case` checks the input ranges, then dispatches: `t_f = 0` goes to `fastest`, a `t_f` in
-    `[1e-9, 1e13]` goes to `with_duration`, and anything else gives `None`.
-- `src/main.rt` handles the text protocol (unverified I/O, as the spec allows):
-  - It skips blank lines and lines whose first non-whitespace character is `#`.
-  - It prints `id ok t r k v_end 0`, with `v_end = v0 + (k*r)*(t-r)` in f64, or `id none 0 0 0 0 0`.
+`src/motion.rt` (Rattle dialect), every function `#[total]`:
 
-## The contracts, as stated in the code (`specs/Lib.antt`)
+- `fastest(v0, vf, a_max, j_max) -> Result<Profile, Error>` returns `(t, r, k)` with `k = 0` or `±j_max`.
+  The duration and ramp come from `plan`:
+  - `v0 == vf` is the zero profile.
+  - Velocities beyond `±1e30` that differ, or a rounded change above `1e13`, are refused: the change is then
+    far above what 7000 s can do.
+  - Otherwise the closed form gives a candidate (triangle: `r = √Δv / √j`, `t = 2r`; trapezoid:
+    `t = Δv/a + a/j`, `r = a/j`, or `t/2` if that is smaller).
+  - A candidate above 6999 s is refused unless the exact test says the change fits in 7000 s. Rounding can
+    carry an accepted duration just above 7000, so `t` is capped there.
+- `with_duration(t_f, v0, vf, a_max, j_max) -> Result<Option<Profile>, Error>`:
+  - It calls `plan` first, so a move whose least duration exceeds 7000 s is refused for every `t_f`.
+  - `v0 == vf` returns `Some(t_f, 0, 0)`.
+  - Otherwise it takes the ramp `r = min(a/j, t_f/2)` as rounded and the rate `m = Δv / (r (t_f − r))`.
+    `m ≤ j_max` fits, `m > j_max (1 + 2⁻⁵⁰)` does not, and in between `exact::within` decides `Δv ≤ C`.
+  - On success `k = ±min(m, j_max)`, or a tiny jerk when `m` underflows to 0.
+- `run_case` checks the inputs, then dispatches: `t_f = 0` goes to `fastest`, a valid `t_f` to
+  `with_duration`. Its errors are `ErrorInvalidInput` and `ErrorTrajectoryDuration`.
 
-- `Inputs v0 vf a j`: finite, `v0, vf ∈ [-2e3, 2e3]`, and `a, j ∈ [1e-6, 1e6]`, with the bounds being the
-  binary64 encodings of the literals. `Duration t`: `t ∈ [1e-9, 1e13]`.
-- `fastest` ensures `Shape v0 vf a j result`, `AtRest v0 vf result` (`v0 = vf → t = 0`)
-  and `Optimal v0 vf a j result.0` (items 6–7).
-- `with_duration` ensures three things:
-  - `Accepted`: on `Some p`, `p.t ≡ t_f` and `Shape … p`.
-  - `Feasible → IsSome`, where `Feasible` is `Δv ≤ C`.
-  - `Infeasible → IsNone`, where `Infeasible` is `(1 + 1e-12) C < Δv`.
-  - Here `C = j R (t_f − R)` and `R = min(t_f/2, a/j)`, all over the exact reals.
-- `Shape` means that all three fields are finite and `Guarantees` holds over the reals:
-  - `|k| ≤ j` and `|k| r ≤ (1 + 1e-12) a`;
-  - `0 ≤ t ≤ 1e13` and `0 ≤ 2r ≤ t`;
+`src/exact.rt` compares `Δv` with `C = j R (t − R)` in integer arithmetic on the inputs' binary expansions.
+`src/main.rt` handles the text protocol (unverified I/O, as the spec allows).
+
+## The contracts (`specs/Lib.antt`)
+
+- `Inputs v0 vf a j`: finite, and `a, j ∈ [1e-6, 1e9)`, the bounds being the binary64 encodings of the
+  literals. `Duration t`: `t ∈ [1e-9, 7e3]`.
+- `run_case` ensures `Answer`: the valid cases get the guarantees below, `ErrorInvalidInput` only for inputs
+  outside the range, and `ErrorTrajectoryDuration` only for `t_f > 7000` or a least duration above 7000.
+- `fastest` ensures `Fastest` (guarantees 1 to 4, `t = 0` when `v0 = vf`) and `OptimalResult` (6 and 7).
+- `with_duration` ensures `Timed`: `Some` with `p.t ≡ t_f` and the guarantees, `Some` whenever `Δv ≤ C`,
+  `None` whenever `Δv > (1 + 2⁻⁵⁰) C`.
+- `Guarantees`, over the exact reals:
+  - `|k| ≤ j` and `|k| r ≤ (1 + 2⁻⁵⁰) a`;
+  - `0 ≤ t ≤ 7000` and `0 ≤ 2r ≤ t`;
   - `v0 = vf → r = 0 ∧ k = 0`;
-  - `|v0 + k r (t − r) − vf| < 1e-8`;
-  - `a_end = k r + 0·(t − 2r) − k r = 0`;
+  - `|v0 + k r (t − r) − vf| < 2⁻⁴⁹·Δv + 2⁻⁹⁰⁰`;
+  - `a_end = 0`;
   - `v0 < vf → k > 0` and `vf < v0 → k < 0`.
 
-  Together these are items 2–5 of the spec's safety proof. Item 1 (safe, total, finite fields) comes from
-  `#[total]`, the NaN goals and the `IsFinite` fields. Velocity is monotone because `k` has the sign of
-  `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`, so every phase's acceleration has that sign.
+  Item 1 of the spec (safe, total, finite fields) comes from `#[total]`, the NaN goals and the `IsFinite`
+  fields. Velocity is monotone because `k` has the sign of `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`.
 
-## Optimality
+## The proofs
 
-The `optimal` clause of `fastest` quantifies over real paths, so the function uses
-logic level at least 1. `specs/Motion.antt` defines `Changes` using acceleration and
-velocity on every subinterval. The spec explains how integrating any Lean motion
-gives such a path. In `proofs/Motion.antt`, `area` bounds the velocity change by
-integrating affine bounds on three intervals. `least` uses that estimate first at
-half the competing duration and then, for a trapezoid, at the saturation time.
-`longer` takes the smaller quadratic root and `profile` constructs a path at that
-duration. Together `triangle-least` and `trapezoid-least` prove attainment and
-feasibility exactly from the minimum onward.
+- `Exact` and `Capacity` prove the integer comparison; `Bits` ties bit literals to their values.
+- `Rate` bounds the rounded rate within `2⁻⁵¹·Δv + 2⁻⁹⁵⁰`, and `With` turns that into the three decisions.
+- `Reach` relates durations to capacities, including the refusal of huge and opposite velocities. `Plan` proves
+  both the accepted answers and the refusals of `plan`.
+- `Candidate`, `Trapezoid` and `Roots` bound the closed form; `Kin` bounds the rounded change.
 
-`Kin.rounded` uses the binary64 input format to prove a relative error bound on
-the change even when subtraction gives a subnormal. `Roots` bounds the squared
-ramp and `Trapezoid` handles clipping at half the total time. `Close` handles
-all four combinations of rounded and exact branch choices. `Optimal.optimal`
-lifts those bounds to the same real minimum `T*`, proving
-`|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴`. The zero-change branch has exact time zero.
+### Optimality
+
+`specs/Motion.antt` defines `Changes` using acceleration and velocity on every subinterval, so the contract
+quantifies over real paths and the functions use logic level at least 1. In `proofs/Motion.antt`,
+`triangle-least` and `trapezoid-least` prove attainment and feasibility exactly from `T*` onward. `Close`
+handles all four combinations of rounded and exact branch choices, and `Optimal.optimal` lifts the bounds to
+the real minimum: `|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴`. The same `T*` justifies the duration refusal.
 
 ## Verification
 
-Run the following inside the respective Docker services from the project root.
-The checker compares exact rational capacities at the two ends of the allowed
-interval for `T*`, avoiding a rounded square root.
+Run the following inside the respective Docker services from the project root (the Rattle service needs
+`build/rattle-src`; it also has `python3`).
 
 ```sh
 # rattle
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //scurve/...)
-# py
-python tests/cases_duration.py jerk --profiles > build/cases_scurve.txt
-# rattle
+python3 tests/cases_duration.py jerk --profiles -n 40000 > build/cases_scurve.txt
 rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.txt
+python3 tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 # py
-python tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 python -m unittest discover -s tests -p 'test_*_checker.py'
+python tests/reference/test_check_profiles.py
 ```
 
-The theorem and verdict passed without axioms or exemptions. Halving the relative
-allowance in `Motion.Accurate` made the theorem fail in `Optimal.accurate`.
-All 40,273 results passed the strict checker and matched the previous binary
-byte for byte. Across the 20,112 fastest cases with nonzero change, the largest
-distance from the closed form was 2.14 ulp (`j16808`, 100-digit decimal calculation).
+`bazel build //scurve/...` passes with its verdict, and the query for unproved modules, axioms and
+proof-skipping targets is empty. Removing `2r ≤ t` from the ramp clamp, or passing the limits to `within` the
+wrong way round, makes the build fail in the matching proof.
 
-Even the smallest nonzero binary64 change gives a normal `T*` in this domain,
-since the triangle time is at least `2 √(2⁻¹⁰⁷⁴ / 10⁶)`. The checker regression
-uses a rational change of `η²` at unit limits to exercise the allowance at `T* = 2η`.
+Tests on the built binary, using exact fractions: 86,430 cases for each of the seeds 1, 2 and 3 (edges and
+errors of the range, and durations around capacity), no failures. On the seed-3 run the worst fastest duration
+was 1.34 units of `2⁻⁵²` from `T*`, the peak exceeded `a_max` by at most `1.38u`, the endpoint missed by at
+most `5.38u·Δv` (changes above `2⁻⁵⁰⁰`), and no accepted duration had `Δv` above `(1 + 1.73u) C`.
+
+The comparison with Ruckig has not been run on the new range.

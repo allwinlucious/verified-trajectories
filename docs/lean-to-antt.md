@@ -159,6 +159,7 @@ acceleration bounds the velocity gain by the area under that line.
 Negative weights give the lower bound. The last two clauses of `IsLeast`
 give both directions of `exists_changes_iff`. The duration from `fastest`
 has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
+`fastest` may also refuse, and then `T*` exceeds 7000 s.
 On the input side, Lean's `0 ≤ dv` needs no separate hypothesis because
 `Optimal` uses `change v0 vf = abs (val vf - val v0)` as its `dv`, and
 `0 < aMax` and `0 < jMax` become the positive lower bound in the `Limit`
@@ -208,19 +209,34 @@ IsLeast d a j best =
     × ((t : ℝ) → best ≤ t → Changes d a j t)
 ```
 
-[rattle/scurve/specs/Lib.antt:64-67](../rattle/scurve/specs/Lib.antt#L64-L67)
+[rattle/scurve/specs/Lib.antt:79-80](../rattle/scurve/specs/Lib.antt#L79-L80)
+
+```antt
+abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
+Least v0 vf a j best = Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
+```
+
+[rattle/scurve/specs/Lib.antt:124-127](../rattle/scurve/specs/Lib.antt#L124-L127)
 
 ```antt
 abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
 Optimal v0 vf a j t =
-    (best : ℝ) × Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
-    × Motion.Accurate best (rat (val t))
+    (best : ℝ) × Least v0 vf a j best × Motion.Accurate best (rat (val t))
+    × (change v0 vf ≤ capacity t_hi a j)
 ```
 
-[rattle/scurve/src/motion.rt:110-110](../rattle/scurve/src/motion.rt#L110-L110)
+[rattle/scurve/specs/Lib.antt:135-137](../rattle/scurve/specs/Lib.antt#L135-L137)
+
+```antt
+abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
+OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
+OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
+```
+
+[rattle/scurve/src/motion.rt:164-164](../rattle/scurve/src/motion.rt#L164-L164)
 
 ```rt
-    ensures optimal { specs.Optimal v0 vf a_max j_max result.0 }
+    ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
 ```
 
 ## position_jerk
