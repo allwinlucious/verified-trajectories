@@ -1,184 +1,404 @@
 -- Proofs about profiles, independent of control-flow obligations.
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
-from RattleFloats.Proofs.Bounds use finite_between, true_of_T
 from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
-from RattleFloats.Proofs.FloatOps use abs_val, add_val, mul_val, sub_val
+from RattleFloats.Proofs.ErrorFree use
+    Good, Good-neg, Held-val, add_good, mul_good, sub_good, two_sum_exact, product_exact, in_range
+from RattleFloats.Proofs.Exact use Multiple
+from RattleFloats.Proofs.FloatOps use abs_val, add_val, sub_val
+from RattleFloats.Proofs.Patterns use Good_in_range
 from RattleFloats.Proofs.Real use rat-mul, rat-sub, rat_mono, rat_pos, rat_reflects
+from RattleFloats.Proofs.Rounding use fl_mono, fl_nonneg, fl_error
+from RattleFloats.Proofs.RoundRat use fl-nat
 from RattleFloats.Rounds use real
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Value use IsFinite, fl, unit_error, val
 from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Numbers use and_i, and_l, and_r
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.velocity.types use motion-Error
 from Rattle.velocity.specs use
-    Between, Duration, Feasible, Inputs, Optimal, Reaches, Tolerated, a_lo, a_star, braking_hi,
-    fast_time, padding, t_hi, t_lo, t_star, v_max, v_min, v_tol, zero
+    Fastest, Guaranteed, Accepted, Accurate, Askable, Between, Braking, Driving, Duration, Feasible, Inputs, IsSome, Long,
+    Optimal, Planned, Reaches, Short, Small, Tolerated, Velocity, a_lo, a_star, a_tol, braking_hi,
+    capped, fast_time, horizon, l_hi, l_neg_hi, padding, residual, t_hi, t_lo, t_star, zero
 from Rattle.velocity.specs.Motion use IsLeast
 from Rattle.velocity.crate.proofs.Arithmetic use
-    Divisor, Quotient, Size, abs-add, abs-bounds, abs-limit, abs-size, abs-sub, carry,
-    accurate, cancel_division, divisor-nonzero, quotient, quotient_error, quotient-nonneg,
-    quotient-zero, range, round_bound
+    Divisor, Quotient, abs-bounds, abs-limit, abs-sub, apart, carry, cancel_division,
+    divisor-nonzero, quotient, rounded, tau, u, wide
 from Rattle.velocity.crate.proofs.Motion use fastest_isLeast
-from native.Rat use stable, total, ≤_dec
+from native.Rat use ≤_refl, <_irrefl, stable, total, ≤_dec, inv-pos, mul-inv
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat
 from reals.Rational.Rat use
-    abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+    abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Bool use Bool, cond, false, not, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
-abbrev pub Velocity : Float → Type 0
-Velocity x = Size x (nat 1000000)
+-- ---- The constants
 
-pub bounded : (x lo hi : Float) → IsFinite lo → IsFinite hi → Between lo hi x
-    → IsFinite x × (val lo ≤ val x) × (val x ≤ val hi)
-bounded x lo hi hlo hhi h =
-    let finite = finite_between lo hi x hlo hhi (true_of_T _ h.0) (true_of_T _ h.1) in
-    (finite, (le_iff lo x hlo finite).0 h.0, (le_iff x hi finite hhi).0 h.1)
-
-zero-val : val zero ≡ 𝟘
+pub zero-val : val zero ≡ 𝟘
 unfolding val computes
 zero-val = refl
 
-vmax-val : val v_max ≡ nat 1000000
+pub lhi-val : val l_hi ≡ nat 1000000000
 unfolding val computes
-vmax-val = refl
+lhi-val = refl
 
-vmin-val : val v_min ≡ neg (nat 1000000)
+pub lneg-val : val l_neg_hi ≡ neg (nat 1000000000)
 unfolding val computes
-vmin-val = refl
+lneg-val = refl
 
-thi-val : val t_hi ≡ nat 10000000000000
+pub thi-val : val t_hi ≡ nat 7000
 unfolding val computes
 thi-val = refl
 
-alo-val : val a_lo ≡ 4722366482869645 // (2 ^ 72)
+pub alo-val : val a_lo ≡ 4722366482869645 // (2 ^ 72)
 unfolding val computes
 alo-val = refl
 
-braking-val : val braking_hi ≡ neg (4722366482869645 // (2 ^ 72))
+pub braking-val : val braking_hi ≡ neg (4722366482869645 // (2 ^ 72))
 unfolding val computes
 braking-val = refl
 
-tlo-val : val t_lo ≡ 4835703278458517 // (2 ^ 82)
+pub tlo-val : val t_lo ≡ 4835703278458517 // (2 ^ 82)
 unfolding val computes
 tlo-val = refl
 
-vtol-val : val v_tol ≡ 3022314549036573 // (2 ^ 78)
-unfolding val computes
-vtol-val = refl
-
-padding-val : val padding ≡ 1125899906843187 // (2 ^ 50)
+pub padding-val : val padding ≡ 2251799813685249 // (2 ^ 51)
 unfolding val computes
 padding-val = refl
 
--- A common interior magnitude bound for both signed acceleration limits.
+pub good-thi : Good t_hi
+unfolding F.fits
+good-thi = (tt, tt)
+
+good-padding : Good padding
+unfolding F.fits
+good-padding = (tt, tt)
+
+pub good-zero : Good zero
+unfolding F.fits
+good-zero = (tt, tt)
+
+-- ---- The inputs
+
 abbrev min_accel : ℚ
 min_accel = 9 // 10000000
 
-pub velocity : (x : Float) → Between v_min v_max x → Velocity x
-velocity x h =
-    let b = bounded x v_min v_max tt tt h in
-    (b.0, abs-limit (val x) (nat 1000000)
-      (lin (b.1 & vmin-val) (reify atom) unfold follows in tt)
-      (lin (b.2 & vmax-val) (reify atom) unfold follows in tt))
+finite-driving : (x : Float) → Driving x → IsFinite x
+finite-driving (F.fin _ _ _) _ = tt
+finite-driving (F.inf false) h = let one = h.0 in let two = h.1 in grind_qf
+finite-driving (F.inf true) h = let one = h.0 in let two = h.1 in grind_qf
+finite-driving (F.nan _ _ _) h = let one = h.0 in let two = h.1 in grind_qf
 
-pub positive_accel : (x : Float) → Between a_lo v_max x
-    → IsFinite x × (min_accel ≤ val x) × (val x ≤ nat 1000000)
-positive_accel x h =
-    let b = bounded x a_lo v_max tt tt h in
-    (b.0, lin (b.1 & alo-val) (reify atom) unfold follows in tt,
-      lin (b.2 & vmax-val) (reify atom) unfold follows in tt)
+finite-braking : (x : Float) → Braking x → IsFinite x
+finite-braking (F.fin _ _ _) _ = tt
+finite-braking (F.inf false) h = let one = h.0 in let two = h.1 in grind_qf
+finite-braking (F.inf true) h = let one = h.0 in let two = h.1 in grind_qf
+finite-braking (F.nan _ _ _) h = let one = h.0 in let two = h.1 in grind_qf
 
-pub negative_accel : (x : Float) → Between v_min braking_hi x
-    → IsFinite x × (neg (nat 1000000) ≤ val x) × (val x ≤ neg min_accel)
-negative_accel x h =
-    let b = bounded x v_min braking_hi tt tt h in
-    (b.0, lin (b.1 & vmin-val) (reify atom) unfold follows in tt,
-      lin (b.2 & braking-val) (reify atom) unfold follows in tt)
+pub driving : (x : Float) → Driving x
+    → IsFinite x × (min_accel ≤ val x) × (val x ≤ nat 1000000000)
+driving x h =
+    let finite = finite-driving x h in
+    let lower = (le_iff a_lo x tt finite).0 h.0 in
+    let upper : val x ≤ val l_hi = total _ _ ((lt_iff x l_hi finite tt).0 h.1) in
+    (finite, lin (lower & alo-val) (reify atom) unfold follows in tt,
+      lin (upper & lhi-val) (reify atom) unfold follows in tt)
 
-pub accel-size : (x : Float) → Between a_lo v_max x ⊎ Between v_min braking_hi x
-    → IsFinite x × (min_accel ≤ abs (val x)) × (abs (val x) ≤ nat 1000000)
-accel-size x limits = elim limits [
+pub braking : (x : Float) → Braking x
+    → IsFinite x × (neg (nat 1000000000) ≤ val x) × (val x ≤ neg min_accel)
+braking x h =
+    let finite = finite-braking x h in
+    let lower : val l_neg_hi ≤ val x = total _ _ ((lt_iff l_neg_hi x tt finite).0 h.0) in
+    let upper = (le_iff x braking_hi finite tt).0 h.1 in
+    (finite, lin (lower & lneg-val) (reify atom) unfold follows in tt,
+      lin (upper & braking-val) (reify atom) unfold follows in tt)
+
+-- A limit of either sign, with its size.
+pub limit : (x : Float) → Driving x ⊎ Braking x → T (F.fits binary64 x)
+    → Good x × (min_accel ≤ abs (val x)) × (abs (val x) ≤ nat 1000000000)
+limit x side fit = elim side [
   | inl h ↦
-    let b = positive_accel x h in
+    let b = driving x h in
     let s = O.abs_of_nonneg ℚ_algebra (val x) (lin b.1 (reify atom) unfold follows in tt) in
-    (b.0, lin (b.1 & s) (reify atom) unfold follows in tt,
+    ((b.0, fit), lin (b.1 & s) (reify atom) unfold follows in tt,
       lin (b.2 & s) (reify atom) unfold follows in tt)
   | inr h ↦
-    let b = negative_accel x h in
+    let b = braking x h in
     let s = O.abs_of_nonpos ℚ_algebra (val x) (lin b.2 (reify atom) unfold follows in tt) in
-    (b.0, lin (b.2 & s) (reify atom) unfold follows in tt,
+    ((b.0, fit), lin (b.2 & s) (reify atom) unfold follows in tt,
       lin (b.1 & s) (reify atom) unfold follows in tt)
 ]
 
-pub accel-divisor : (x : Float) → Between a_lo v_max x ⊎ Between v_min braking_hi x → Divisor x
-accel-divisor x side =
-    let b = accel-size x side in
-    (b.0, lin b.1 (reify atom) unfold follows in tt, lin b.2 (reify atom) unfold follows in tt)
+pub limit-divisor : (x : Float) → Good x → min_accel ≤ abs (val x) → abs (val x) ≤ nat 1000000000
+    → Divisor x
+limit-divisor x good lo hi =
+    (good, lin lo (reify atom) unfold follows in tt, lin hi (reify atom) unfold follows in tt)
 
-pub time-divisor : (t : Float) → Duration t → Divisor t
-time-divisor t h =
-    let b = bounded t t_lo t_hi tt tt h in
-    let s = O.abs_of_nonneg ℚ_algebra (val t) (lin (b.1 & tlo-val) (reify atom) unfold follows in tt) in
-    (b.0, lin (b.1 & tlo-val & s) (reify atom) unfold follows in tt,
-      lin (b.2 & thi-val & s) (reify atom) unfold follows in tt)
+pub time : (t : Float) → Duration t → T (F.fits binary64 t)
+    → Divisor t × (1 // 1000000000 ≤ val t + 1 // (2 ^ 70)) × (val t ≤ nat 7000) × (𝟘 < val t)
+time t h fit =
+    let finite = RattleFloats.Proofs.Bounds.finite_between t_lo t_hi t tt tt
+          (RattleFloats.Proofs.Bounds.true_of_T _ h.0) (RattleFloats.Proofs.Bounds.true_of_T _ h.1) in
+    let lo = (le_iff t_lo t tt finite).0 h.0 in
+    let hi = (le_iff t t_hi finite tt).0 h.1 in
+    let lower : 4835703278458517 // (2 ^ 82) ≤ val t = lin (lo & tlo-val) (reify atom) unfold follows in tt in
+    let upper : val t ≤ nat 7000 = lin (hi & thi-val) (reify atom) unfold follows in tt in
+    let positive : 𝟘 < val t = λ bad. lin (lower & bad) (reify atom) unfold follows in tt in
+    let s = O.abs_of_nonneg ℚ_algebra (val t) (lin lower (reify atom) unfold follows in tt) in
+    (((finite, fit), lin (lower & s) (reify atom) unfold follows in tt,
+        lin (upper & s) (reify atom) unfold follows in tt),
+      lin lower (reify atom) unfold follows in tt, upper, positive)
 
-pub endpoint : (v0 vf a t : Float) → Velocity v0 → Velocity vf → IsFinite a → IsFinite t
-    → abs (val a * val t - (val vf - val v0)) ≤ 21 // 10000000000 → Reaches v0 vf a t
-endpoint v0 vf a t hv0 hvf ha ht balance =
-    let product = F.mul binary64 a t in
-    let end = F.add binary64 v0 product in
-    let residual = F.sub binary64 end vf in
-    let raw = val a * val t in
-    let difference = val vf - val v0 in
-    let raw-size : abs raw ≤ nat 2000001 =
-      lin (abs-size raw difference & balance & abs-sub (val vf) (val v0) & hvf.1 & hv0.1)
-        (reify atom) unfold follows in tt in
-    let hp = round_bound product raw (mul_val binary64 a t ha ht
-      (range raw (lin raw-size (reify atom) unfold follows in tt))) in
-    let end-input = val v0 + val product in
-    let sum-size : abs end-input ≤ nat 3000002 =
-      lin (abs-add (val v0) (val product) & hv0.1 & abs-size (val product) raw & hp.1 & raw-size)
-        (reify atom) unfold follows in tt in
-    let hs = round_bound end end-input (add_val binary64 v0 product hv0.0 hp.0
-      (range end-input (lin sum-size (reify atom) unfold follows in tt))) in
-    let error = val end - val vf in
-    let error-size : abs error ≤ 4 // 1000000000 =
-      let scaled : raw - difference ≡ val v0 + raw - val vf =
-        ring (reify atom) (unfold alike in tt) in
-      let close : abs (val v0 + raw - val vf) ≤ 21 // 10000000000 =
-        subst (λ q. abs q ≤ 21 // 10000000000) scaled balance in
-      let p = abs-bounds (val product - raw) in
-      let s = abs-bounds (val end - end-input) in
-      let c = abs-bounds (val v0 + raw - val vf) in
-      O.abs-≤ ℚ_algebra error _
-        (lin (p.0 & s.0 & c.0 & hp.1 & hs.1 & close & raw-size & sum-size)
-          (reify atom) unfold follows in tt)
-        (lin (p.1 & s.1 & c.1 & hp.1 & hs.1 & close & raw-size & sum-size)
-          (reify atom) unfold follows in tt) in
-    let hr = round_bound residual error (sub_val binary64 end vf hs.0 hvf.0
-      (range error (lin error-size (reify atom) unfold follows in tt))) in
-    let abs_value = abs_val residual hr.0 in
-    (lt_iff (F.with_sign false residual) v_tol abs_value.0 tt).1
-      (λ bad. lin (abs_value.1 & vtol-val & abs-size (val residual) error & hr.1 & error-size & bad)
-        (reify atom) unfold follows in tt)
+-- ---- Whether the least duration is above 7000 s
 
-pub duration-bounded : (a t : Float) → IsFinite t → 𝟘 ≤ val t
-    → min_accel ≤ abs (val a) → abs (val a * val t) ≤ nat 2000001
-    → Between zero t_hi t
-duration-bounded a t finite nonneg a_lo product =
-    let s = O.abs_of_nonneg ℚ_algebra (val t) nonneg in
-    let magnitude = O.abs-mul ℚ_algebra (val a) (val t) ∙ ap (λ q. abs (val a) * q) s in
-    let upper : val t ≤ val t_hi =
-      lin (thi-val & a_lo ✕ nonneg & magnitude & product)
-        (reify atom) unfold follows in tt in
-    ((le_iff zero t tt finite).1 (lin (zero-val & nonneg) (reify atom) unfold follows in tt),
-      (le_iff t t_hi finite tt).1 upper)
+-- The rounded values differ, so they order the exact ones.
+pub exact_order : (x y : ℚ) → fl binary64 x < fl binary64 y → x < y
+exact_order x y h bad =
+    <_irrefl (fl binary64 x) (lin (h & fl_mono binary64 y x bad) (reify atom) unfold follows in tt)
+
+abbrev pub Exceeds : ℚ → ℚ → ℚ → Type 0
+Exceeds sign d h = 𝟘 < sign * (d - h)
+
+pub seven : (a : Float) → abs (nat 7000 * val a) ≡ nat 7000 * abs (val a)
+seven a =
+    O.abs-mul ℚ_algebra (nat 7000) (val a)
+    ∙ ap (λ z. z * abs (val a)) (O.abs_of_nonneg ℚ_algebra (nat 7000) (unfold computes in tt))
+
+-- What the four comparisons of `too_long` decide: the order of D = vf - v0 and H = 7000 a.
+pub record Compared (v0 vf a : Float) : Type 0 where
+    pub h-good : Good (F.mul binary64 t_hi a)
+    pub h-val : val (F.mul binary64 t_hi a) ≡ fl binary64 (nat 7000 * val a)
+    pub d-good : Good (F.add binary64 vf (F.neg v0))
+    pub d-val : val (F.add binary64 vf (F.neg v0)) ≡ fl binary64 (val vf - val v0)
+
+pub compared : (v0 vf a : Float) → Askable v0 vf a → T (F.fits binary64 a) → Compared v0 vf a
+compared v0 vf a ask fit =
+    let l = limit a ask.2 fit in
+    let raw : abs (nat 7000 * val a) ≤ nat (2 ^ 200) =
+      lin (seven a & l.2) (reify atom) unfold follows in tt in
+    let product = mul_good t_hi a good-thi l.0
+          (subst (λ z. abs (z * val a) ≤ nat (2 ^ 1020)) (sym thi-val) (wide _ raw)) in
+    let w = Good-neg v0 ask.0 in
+    let exact : abs (val vf - val v0) ≤ nat (2 ^ 200) = elim ask.3 [
+      | inl near ↦ lin (abs-sub (val vf) (val v0) & near.0 & near.1) (reify atom) unfold follows in tt
+      | inr same ↦
+          let none : val vf - val v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+          subst (λ z. abs z ≤ nat (2 ^ 200)) (sym none) (unfold computes in tt)
+    ] in
+    let join : val vf + val (F.neg v0) ≡ val vf - val v0 =
+      lin w.1 (reify atom) unfold follows in tt in
+    let sum = add_good vf (F.neg v0) ask.1 w.0
+          (subst (λ z. abs z ≤ nat (2 ^ 1020)) (sym join) (wide _ exact)) in
+    record {
+      h-good = product.0;
+      h-val = product.1 ∙ ap (λ z. fl binary64 (z * val a)) thi-val;
+      d-good = sum.0;
+      d-val = sum.1 ∙ ap (fl binary64) join }
+
+-- A tie bounds the difference, so velocities too large for the exact sum do not tie.
+pub tie-near : (v0 vf a : Float) → Askable v0 vf a → T (F.fits binary64 a)
+    → val (F.add binary64 vf (F.neg v0)) ≡ val (F.mul binary64 t_hi a)
+    → (abs (val v0) ≤ nat (2 ^ 100)) × (abs (val vf) ≤ nat (2 ^ 100))
+tie-near v0 vf a ask fit tie = elim ask.3 [
+  | inl near ↦ near
+  | inr same ↦
+      let c = compared v0 vf a ask fit in
+      let l = limit a ask.2 fit in
+      let none : val vf - val v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+      let d0 : val (F.add binary64 vf (F.neg v0)) ≡ 𝟘 =
+        c.d-val ∙ ap (fl binary64) none ∙ fl-nat binary64 0 omega in
+      let h0 : val (F.mul binary64 t_hi a) ≡ 𝟘 = sym tie ∙ d0 in
+      let error = rounded (F.mul binary64 t_hi a) (nat 7000 * val a) (c.h-good.0, c.h-val) in
+      let negated : val (F.mul binary64 t_hi a) - nat 7000 * val a ≡ neg (nat 7000 * val a) =
+        lin h0 (reify atom) unfold follows in tt in
+      let gap : abs (val (F.mul binary64 t_hi a) - nat 7000 * val a) ≡ abs (nat 7000 * val a) =
+        ap abs negated ∙ O.abs-neg ℚ_algebra (nat 7000 * val a) in
+      absurd (lin (error & gap & seven a & l.1) (reify atom) unfold follows in tt)
+]
+
+-- A rounded difference or sum of numbers below m stays below 3 m.
+pub small-sub : (x y : Float) (m : ℚ) → Good x → Good y → abs (val x) ≤ m → abs (val y) ≤ m
+    → nat 1 ≤ m → m ≤ nat (2 ^ 150)
+    → Good (F.sub binary64 x y) × (abs (val (F.sub binary64 x y)) ≤ nat 3 * m)
+small-sub x y m hx hy bx by one top =
+    let exact = val x - val y in
+    let size : abs exact ≤ nat 2 * m =
+      lin (abs-sub (val x) (val y) & bx & by) (reify atom) unfold follows in tt in
+    let r = F.sub binary64 x y in
+    let h = sub_good x y hx hy (wide exact (lin (size & top) (reify atom) unfold follows in tt)) in
+    let near = rounded r exact (h.0.0, h.1) in
+    let tri : abs (val r) ≤ abs exact + abs (val r - exact) =
+      let join : val r ≡ exact + (val r - exact) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs exact + abs (val r - exact)) (sym join)
+        (O.abs-add ℚ_algebra exact (val r - exact)) in
+    (h.0, lin (tri & near & size & one) (reify atom) unfold follows in tt)
+
+pub small-add : (x y : Float) (m : ℚ) → Good x → Good y → abs (val x) ≤ m → abs (val y) ≤ m
+    → nat 1 ≤ m → m ≤ nat (2 ^ 150)
+    → Good (F.add binary64 x y) × (abs (val (F.add binary64 x y)) ≤ nat 3 * m)
+small-add x y m hx hy bx by one top =
+    let exact = val x + val y in
+    let size : abs exact ≤ nat 2 * m =
+      lin (O.abs-add ℚ_algebra (val x) (val y) & bx & by) (reify atom) unfold follows in tt in
+    let r = F.add binary64 x y in
+    let h = add_good x y hx hy (wide exact (lin (size & top) (reify atom) unfold follows in tt)) in
+    let near = rounded r exact (h.0.0, h.1) in
+    let tri : abs (val r) ≤ abs exact + abs (val r - exact) =
+      let join : val r ≡ exact + (val r - exact) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs exact + abs (val r - exact)) (sym join)
+        (O.abs-add ℚ_algebra exact (val r - exact)) in
+    (h.0, lin (tri & near & size & one) (reify atom) unfold follows in tt)
+
+-- Every step of the exact sum's error is finite.
+pub record Steps (v0 vf : Float) : Type 0 where
+    pub f : Good (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)
+    pub g : Good (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                    (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf))
+    pub c : Good (F.sub binary64 vf (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                    (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)))
+    pub b : Good (F.sub binary64 (F.neg v0) (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf))
+    pub e : Good (F.add binary64
+                    (F.sub binary64 vf (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                      (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)))
+                    (F.sub binary64 (F.neg v0) (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)))
+
+pub steps : (v0 vf : Float) → Velocity v0 → Velocity vf
+    → abs (val v0) ≤ nat (2 ^ 100) → abs (val vf) ≤ nat (2 ^ 100) → Steps v0 vf
+steps v0 vf h0 hf n0 nf =
+    let w = Good-neg v0 h0 in
+    let nw : abs (val (F.neg v0)) ≤ nat (2 ^ 100) =
+      subst (λ z. abs z ≤ nat (2 ^ 100)) (sym w.1)
+        (subst (λ z. z ≤ nat (2 ^ 100)) (sym (O.abs-neg ℚ_algebra (val v0))) n0) in
+    let m : ℚ = nat (2 ^ 100) in
+    let d = small-add vf (F.neg v0) (nat (2 ^ 100)) hf w.0 nf nw
+          (unfold computes in tt) (unfold computes in tt) in
+    let up : (x : ℚ) → abs x ≤ nat (2 ^ 100) → abs x ≤ nat (2 ^ 120) =
+      λ x h. lin h (reify atom) unfold follows in tt in
+    let dn : abs (val (F.add binary64 vf (F.neg v0))) ≤ nat (2 ^ 120) =
+      lin d.1 (reify atom) unfold follows in tt in
+    let one : nat 1 ≤ nat (2 ^ 120) = unfold computes in tt in
+    let top : nat (2 ^ 120) ≤ nat (2 ^ 150) = unfold computes in tt in
+    let f = small-sub (F.add binary64 vf (F.neg v0)) vf (nat (2 ^ 120)) d.0 hf dn (up _ nf) one top in
+    let fn : abs (val (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)) ≤ nat (2 ^ 130) =
+      lin f.1 (reify atom) unfold follows in tt in
+    let one' : nat 1 ≤ nat (2 ^ 130) = unfold computes in tt in
+    let top' : nat (2 ^ 130) ≤ nat (2 ^ 150) = unfold computes in tt in
+    let lift : (x : ℚ) → abs x ≤ nat (2 ^ 120) → abs x ≤ nat (2 ^ 130) =
+      λ x h. lin h (reify atom) unfold follows in tt in
+    let g = small-sub (F.add binary64 vf (F.neg v0))
+          (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf) (nat (2 ^ 130)) d.0 f.0
+          (lift _ dn) fn one' top' in
+    let gn : abs (val (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                   (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf))) ≤ nat (2 ^ 140) =
+      lin g.1 (reify atom) unfold follows in tt in
+    let lift' : (x : ℚ) → abs x ≤ nat (2 ^ 130) → abs x ≤ nat (2 ^ 140) =
+      λ x h. lin h (reify atom) unfold follows in tt in
+    let one'' : nat 1 ≤ nat (2 ^ 140) = unfold computes in tt in
+    let top'' : nat (2 ^ 140) ≤ nat (2 ^ 150) = unfold computes in tt in
+    let c = small-sub vf (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)) (nat (2 ^ 140)) hf g.0
+          (lift' _ (lift _ (up _ nf))) gn one'' top'' in
+    let b = small-sub (F.neg v0) (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)
+          (nat (2 ^ 140)) w.0 f.0 (lift' _ (lift _ (up _ nw))) (lift' _ fn) one'' top'' in
+    let cn : abs (val (F.sub binary64 vf (F.sub binary64 (F.add binary64 vf (F.neg v0))
+                   (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf)))) ≤ nat (2 ^ 145) =
+      lin c.1 (reify atom) unfold follows in tt in
+    let bn : abs (val (F.sub binary64 (F.neg v0)
+                   (F.sub binary64 (F.add binary64 vf (F.neg v0)) vf))) ≤ nat (2 ^ 145) =
+      lin b.1 (reify atom) unfold follows in tt in
+    let e = small-add _ _ (nat (2 ^ 145)) c.0 b.0 cn bn (unfold computes in tt) (unfold computes in tt) in
+    record { f = f.0; g = g.0; c = c.0; b = b.0; e = e.0 }
+
+-- The rounding errors of a tie, exactly.
+pub errors : (v0 vf a : Float) → Askable v0 vf a → T (F.fits binary64 a)
+    → val (F.add binary64 vf (F.neg v0)) ≡ val (F.mul binary64 t_hi a)
+    → let w = F.neg v0 in
+      let d = F.add binary64 vf w in
+      let h = F.mul binary64 t_hi a in
+      let f = F.sub binary64 d vf in
+      let e1 = F.add binary64 (F.sub binary64 vf (F.sub binary64 d f)) (F.sub binary64 w f) in
+      let e2 = F.mul_add binary64 t_hi a (F.neg h) in
+      Good e1 × (val e1 ≡ val vf - val v0 - val d)
+      × Good e2 × (val e2 ≡ nat 7000 * val a - val h)
+errors v0 vf a ask fit tie =
+    let c = compared v0 vf a ask fit in
+    let l = limit a ask.2 fit in
+    let w = Good-neg v0 ask.0 in
+    let near = tie-near v0 vf a ask fit tie in
+    let big : (x : ℚ) → abs x ≤ nat (2 ^ 100) → abs x ≤ RattleFloats.Proofs.ErrorFree.big =
+      λ x h. lin h (reify atom) unfold follows in tt in
+    let least : 1 // (2 ^ 968) ≤ abs (val t_hi * val a) =
+      subst (λ z. 1 // (2 ^ 968) ≤ abs (z * val a)) (sym thi-val)
+        (lin (seven a & l.1) (reify atom) unfold follows in tt) in
+    let most : abs (val t_hi * val a) ≤ RattleFloats.Proofs.ErrorFree.big =
+      subst (λ z. abs (z * val a) ≤ RattleFloats.Proofs.ErrorFree.big) (sym thi-val)
+        (lin (seven a & l.2) (reify atom) unfold follows in tt) in
+    let product = product_exact t_hi a good-thi l.0 least most in
+    let e2-val : val (F.mul_add binary64 t_hi a (F.neg (F.mul binary64 t_hi a)))
+                 ≡ nat 7000 * val a - val (F.mul binary64 t_hi a) =
+      lin (product.3 & ap (λ z. z * val a) thi-val) (reify atom) unfold follows in tt in
+    let nw : abs (val (F.neg v0)) ≤ nat (2 ^ 100) =
+      subst (λ z. abs z ≤ nat (2 ^ 100)) (sym w.1)
+        (subst (λ z. z ≤ nat (2 ^ 100)) (sym (O.abs-neg ℚ_algebra (val v0))) near.0) in
+    let two = two_sum_exact vf (F.neg v0) ask.1 w.0 (big _ near.1) (big _ nw) in
+    (two.0,
+      lin (two.1 & w.1) (reify atom) unfold follows in tt,
+      product.2, e2-val)
+
+-- The sign of D - H, from the rounded values and, in a tie, from their errors.
+pub above : (a : ℚ) (diff : ℚ) → 𝟘 < a → nat 7000 * a < diff → horizon < diff / a
+above a diff positive h bad =
+    let nz : ¬ (a ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. 𝟘 < z) eq positive) in
+    let back = cancel_division diff a nz in
+    let scaled = O.mul_mono ℚ_algebra (diff / a) horizon a (total _ _ positive) bad in
+    <_irrefl diff (lin (scaled & back & h) (reify atom) unfold follows in tt)
+
+pub within : (a : ℚ) (diff : ℚ) → 𝟘 < a → diff ≤ nat 7000 * a → diff / a ≤ horizon
+within a diff positive h =
+    let nz : ¬ (a ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. 𝟘 < z) eq positive) in
+    let back = cancel_division diff a nz in
+    O.mul_cancel ℚ_algebra _ _ a positive (lin (back & h) (reify atom) unfold follows in tt)
+
+pub flip : (x y : ℚ) → ¬ (y ≡ 𝟘) → x / y ≡ (neg x) / (neg y)
+flip x y nz =
+    let nz' : ¬ (neg y ≡ 𝟘) = λ eq. nz (lin eq (reify atom) unfold follows in tt) in
+    let one = cancel_division x y nz in
+    let two = cancel_division (neg x) (neg y) nz' in
+    let both : (x / y) * y ≡ ((neg x) / (neg y)) * y =
+      lin (one & two) (reify atom) unfold follows in tt in
+    let back : (q : ℚ) → (q * y) * inv y ≡ q = λ q.
+      lin (multiple q (mul-inv y nz)) (reify atom) unfold follows in tt in
+    sym (back (x / y)) ∙ ap (λ z. z * inv y) both ∙ back ((neg x) / (neg y))
+
+pub long-up : (v0 vf a : Float) → 𝟘 < val a → nat 7000 * val a < val vf - val v0 → Long v0 vf a
+long-up v0 vf a p h = above (val a) (val vf - val v0) p h
+
+pub short-up : (v0 vf a : Float) → 𝟘 < val a → val vf - val v0 ≤ nat 7000 * val a → Short v0 vf a
+short-up v0 vf a p h = within (val a) (val vf - val v0) p h
+
+pub long-down : (v0 vf a : Float) → val a < 𝟘 → val vf - val v0 < nat 7000 * val a → Long v0 vf a
+long-down v0 vf a n h =
+    let nz : ¬ (val a ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. z < 𝟘) eq n) in
+    let p : 𝟘 < neg (val a) = λ bad. n (lin bad (reify atom) unfold follows in tt) in
+    let r = above (neg (val a)) (neg (val vf - val v0)) p
+          (λ bad. h (lin bad (reify atom) unfold follows in tt)) in
+    subst (λ z. horizon < z) (sym (flip _ _ nz)) r
+
+pub short-down : (v0 vf a : Float) → val a < 𝟘 → nat 7000 * val a ≤ val vf - val v0 → Short v0 vf a
+short-down v0 vf a n h =
+    let nz : ¬ (val a ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. z < 𝟘) eq n) in
+    let p : 𝟘 < neg (val a) = λ bad. n (lin bad (reify atom) unfold follows in tt) in
+    let r = within (neg (val a)) (neg (val vf - val v0)) p (lin h (reify atom) unfold follows in tt) in
+    subst (λ z. z ≤ horizon) (sym (flip _ _ nz)) r
+
+-- ---- The fastest profile
 
 compare_contradiction : (b : Bool) → T (not b) → T b → ⊥
 compare_contradiction false _ bad = bad
@@ -188,295 +408,868 @@ abbrev pub Chosen : Float → Float → Float → Float → Float → Type 0
 Chosen v0 vf a_max a_min a =
     (T (F.lt vf v0) × (a ≡ a_min)) ⊎ (T (not (F.lt vf v0)) × (a ≡ a_max))
 
-abbrev pub Direction : Float → Float → Float → Float → Type 0
-Direction v0 vf a t =
-    (T (F.lt v0 vf) → T (F.lt zero a))
-    × (T (F.lt vf v0) → T (F.lt a zero))
-    × (T (F.eq v0 vf) → T (F.eq t zero))
-
-abbrev pub quotient_at : Float → Float → Float → Float
-quotient_at v0 vf b = F.div binary64 (F.sub binary64 vf v0) b
-
-chosen-star : (v0 vf hi lo : Float) → Chosen v0 vf hi lo (a_star v0 vf hi lo)
+pub chosen-star : (v0 vf hi lo : Float) → Chosen v0 vf hi lo (a_star v0 vf hi lo)
 chosen-star v0 vf hi lo = choose (F.lt vf v0)
   where
     choose : (b : Bool) → (T b × (cond b lo hi ≡ lo)) ⊎ (T (not b) × (cond b lo hi ≡ hi))
     choose true = inl (tt, refl)
     choose false = inr (tt, refl)
 
-pub chosen-side : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → Between a_lo v_max a ⊎ Between v_min braking_hi a
-chosen-side v0 vf a_max a_min a h pick = elim pick [
-  | inl (_, braking) ↦ inr (subst (Between v_min braking_hi) (sym braking) h.3)
-  | inr (_, driving) ↦ inl (subst (Between a_lo v_max) (sym driving) h.2)
+pub chosen-is : (v0 vf hi lo a : Float) → Chosen v0 vf hi lo a → a ≡ a_star v0 vf hi lo
+chosen-is v0 vf hi lo a pick = choose (F.lt vf v0) pick
+  where
+    choose : (b : Bool) → (T b × (a ≡ lo)) ⊎ (T (not b) × (a ≡ hi)) → a ≡ cond b lo hi
+    choose true p = elim p [ | inl way ↦ way.1 | inr way ↦ absurd way.0 ]
+    choose false p = elim p [ | inl way ↦ absurd way.0 | inr way ↦ way.1 ]
+
+-- The chosen limit points from v0 to vf.
+pub record Picked (v0 vf hi lo : Float) : Type 0 where
+    pub good : Good (a_star v0 vf hi lo)
+    pub least : min_accel ≤ abs (val (a_star v0 vf hi lo))
+    pub most : abs (val (a_star v0 vf hi lo)) ≤ nat 1000000000
+    pub signs : ((val v0 ≤ val vf) × (𝟘 < val (a_star v0 vf hi lo)))
+                ⊎ ((val vf ≤ val v0) × (val (a_star v0 vf hi lo) < 𝟘))
+
+pub side : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → Driving (a_star v0 vf hi lo) ⊎ Braking (a_star v0 vf hi lo)
+side v0 vf hi lo h = elim (chosen-star v0 vf hi lo) [
+  | inl way ↦ inr (subst Braking (sym way.1) h.3)
+  | inr way ↦ inl (subst Driving (sym way.1) h.2)
 ]
 
-pub fast-quotient : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → Quotient vf v0 a
-fast-quotient v0 vf a_max a_min a h pick =
-    quotient vf v0 a (velocity vf h.1) (velocity v0 h.0)
-      (accel-divisor a (chosen-side v0 vf a_max a_min a h pick))
+pub fits-star : (v0 vf hi lo : Float) → T (F.fits binary64 hi) → T (F.fits binary64 lo)
+    → T (F.fits binary64 (a_star v0 vf hi lo))
+fits-star v0 vf hi lo fh fl = elim (chosen-star v0 vf hi lo) [
+  | inl way ↦ subst (λ z. T (F.fits binary64 z)) (sym way.1) fl
+  | inr way ↦ subst (λ z. T (F.fits binary64 z)) (sym way.1) fh
+]
 
-star-equation : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
-    → t_star v0 vf hi lo * val (a_star v0 vf hi lo) ≡ val vf - val v0
-star-equation v0 vf hi lo h =
+pub picked : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → Picked v0 vf hi lo
+picked v0 vf hi lo h fh flo =
     let a = a_star v0 vf hi lo in
-    let side = chosen-side v0 vf hi lo a h (chosen-star v0 vf hi lo) in
-    cancel_division _ _ (divisor-nonzero a (accel-divisor a side))
+    let l = limit a (side v0 vf hi lo h) (fits-star v0 vf hi lo fh flo) in
+    let test = lt_iff vf v0 h.1.0 h.0.0 in
+    let signs : ((val v0 ≤ val vf) × (𝟘 < val a)) ⊎ ((val vf ≤ val v0) × (val a < 𝟘)) =
+      elim (chosen-star v0 vf hi lo) [
+        | inl way ↦
+          let moves = test.0 way.0 in
+          let bound = (braking lo h.3).2 in
+          inr (total _ _ moves, λ bad. lin (bound & ap val way.1 & bad) (reify atom) unfold follows in tt)
+        | inr way ↦
+          let order = stable (val v0) (val vf)
+                (λ bad. compare_contradiction (F.lt vf v0) way.0 (test.1 bad)) in
+          let bound = (driving hi h.2).1 in
+          inl (order, λ bad. lin (bound & ap val way.1 & bad) (reify atom) unfold follows in tt)
+      ] in
+    record { good = l.0; least = l.1; most = l.2; signs = signs }
 
-least-time : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
-    → IsLeast (real v0) (real vf) (real hi) (real lo) (rat (t_star v0 vf hi lo))
-least-time v0 vf hi lo h =
-    let up = (positive_accel hi h.2).1 in
-    let down = (negative_accel lo h.3).2 in
-    let test = lt_iff vf v0 (velocity vf h.1).0 (velocity v0 h.0).0 in
+abbrev pub Near : Float → Float → Type 0
+Near v0 vf = (abs (val v0) ≤ nat (2 ^ 100)) × (abs (val vf) ≤ nat (2 ^ 100)) ⊎ (val v0 ≡ val vf)
+
+pub difference : (v0 vf : Float) → Near v0 vf → abs (val vf - val v0) ≤ nat (2 ^ 102)
+difference v0 vf near = elim near [
+  | inl n ↦ lin (abs-sub (val vf) (val v0) & n.0 & n.1) (reify atom) unfold follows in tt
+  | inr same ↦
+      let none : val vf - val v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+      subst (λ z. abs z ≤ nat (2 ^ 102)) (sym none) (unfold computes in tt)
+]
+
+pub speed : (v0 vf : Float) → Velocity v0 → Velocity vf → Near v0 vf → (b : Float) → Divisor b
+    → Quotient vf v0 b
+speed v0 vf h0 hf near b hb = quotient vf v0 b hf h0 (difference v0 vf near) hb
+
+pub star-equation : (v0 vf hi lo : Float) → Picked v0 vf hi lo
+    → t_star v0 vf hi lo * val (a_star v0 vf hi lo) ≡ val vf - val v0
+star-equation v0 vf hi lo p =
+    let a = a_star v0 vf hi lo in
+    cancel_division _ _ (divisor-nonzero a (limit-divisor a p.good p.least p.most))
+
+pub star-nonneg : (v0 vf hi lo : Float) → Picked v0 vf hi lo → 𝟘 ≤ t_star v0 vf hi lo
+star-nonneg v0 vf hi lo p =
+    let a = val (a_star v0 vf hi lo) in
     let best = t_star v0 vf hi lo in
-    let end = star-equation v0 vf hi lo h in
+    let end = star-equation v0 vf hi lo p in
+    elim p.signs [
+      | inl way ↦ O.mul_cancel ℚ_algebra 𝟘 best a way.1
+          (lin (way.0 & end) (reify atom) unfold follows in tt)
+      | inr way ↦
+          let pos : 𝟘 < neg a = λ bad. way.1 (lin bad (reify atom) unfold follows in tt) in
+          O.mul_cancel ℚ_algebra 𝟘 best (neg a) pos
+            (lin (way.0 & end) (reify atom) unfold follows in tt)
+    ]
+
+pub least-time : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → Picked v0 vf hi lo
+    → IsLeast (real v0) (real vf) (real hi) (real lo) (rat (t_star v0 vf hi lo))
+least-time v0 vf hi lo h p =
+    let up = (driving hi h.2).1 in
+    let down = (braking lo h.3).2 in
+    let test = lt_iff vf v0 h.1.0 h.0.0 in
+    let best = t_star v0 vf hi lo in
+    let end = star-equation v0 vf hi lo p in
     fastest_isLeast (real v0) (real vf) (real hi) (real lo)
       (rat_pos (val hi) (λ bad. lin (up & bad) (reify atom) unfold follows in tt))
       (λ bad. lin (down & rat_reflects 𝟘 (val lo) bad) (reify atom) unfold follows in tt)
       (rat best)
       (elim (chosen-star v0 vf hi lo) [
-        | inl (fall, e) ↦ inr (rat_mono _ _ (total _ _ (test.0 fall)),
-            sym (rat-mul best (val lo)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym e) ∙ end)
+        | inl way ↦ inr (rat_mono _ _ (total _ _ (test.0 way.0)),
+            sym (rat-mul best (val lo)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym way.1) ∙ end)
               ∙ rat-sub (val vf) (val v0))
-        | inr (rise, e) ↦
+        | inr way ↦
           let order = stable (val v0) (val vf)
-                (λ bad. compare_contradiction (F.lt vf v0) rise (test.1 bad)) in
+                (λ bad. compare_contradiction (F.lt vf v0) way.0 (test.1 bad)) in
           inl (rat_mono _ _ order,
-            sym (rat-mul best (val hi)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym e) ∙ end)
+            sym (rat-mul best (val hi)) ∙ ap (rat {R = ℝ}) (ap (λ a. best * val a) (sym way.1) ∙ end)
               ∙ rat-sub (val vf) (val v0))
       ])
 
-pub fast-optimal : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
-    → T (F.fits binary64 v0) → T (F.fits binary64 vf)
-    → Optimal v0 vf hi lo (fast_time v0 vf hi lo)
-fast-optimal v0 vf hi lo h f0 ff =
-    let least = least-time v0 vf hi lo h in
-    let a = a_star v0 vf hi lo in
-    let cert = fast-quotient v0 vf hi lo a h (chosen-star v0 vf hi lo) in
-    (refl, accurate vf v0 a (velocity vf h.1).0 (velocity v0 h.0).0 ff f0 cert
-      (rat_reflects 𝟘 _ least.0.1.0), least)
+-- The quotient's sign, and zero for equal velocities.
+pub quotient-zero : (v0 vf b : Float) → Quotient vf v0 b → val v0 ≡ val vf
+    → val (F.div binary64 (F.sub binary64 vf v0) b) ≡ 𝟘
+quotient-zero v0 vf b cert same =
+    let zz : fl binary64 𝟘 ≡ 𝟘 = fl-nat binary64 0 omega in
+    let exact : val vf - val v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+    let d = cert.delta ∙ ap (fl binary64) exact ∙ zz in
+    let exact_quotient : val (F.sub binary64 vf v0) / val b ≡ 𝟘 =
+      lin (multiple (inv (val b)) d) (reify atom) unfold follows in tt in
+    cert.is ∙ ap (fl binary64) exact_quotient ∙ zz
 
-pub fast-finite : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → IsFinite a × IsFinite (quotient_at v0 vf a)
-fast-finite v0 vf a_max a_min a h pick =
-    ((accel-divisor a (chosen-side v0 vf a_max a_min a h pick)).0,
-      (fast-quotient v0 vf a_max a_min a h pick).rounded.0)
+fl_nonpos : (q : ℚ) → q ≤ 𝟘 → fl binary64 q ≤ 𝟘
+fl_nonpos q h =
+    let n : 𝟘 ≤ neg q = lin h (reify atom) unfold follows in tt in
+    lin (RattleFloats.Proofs.Rounding.fl-neg binary64 q & fl_nonneg binary64 (neg q) n)
+      (reify atom) unfold follows in tt
 
-pub fast-duration : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → Between zero t_hi (quotient_at v0 vf a)
-fast-duration v0 vf a_max a_min a h pick =
-    let initial = velocity v0 h.0 in
-    let target = velocity vf h.1 in
-    let cert = fast-quotient v0 vf a_max a_min a h pick in
-    let t = quotient_at v0 vf a in
-    let sizes = accel-size a (chosen-side v0 vf a_max a_min a h pick) in
-    let signs : ((val v0 ≤ val vf) × (𝟘 < val a)) ⊎ ((val vf ≤ val v0) × (val a < 𝟘)) =
-      elim pick [
-        | inl (test, braking) ↦
-          let moves = (lt_iff vf v0 target.0 initial.0).0 test in
-          let bound = (negative_accel a_min h.3).2 in
-          inr (total _ _ moves, λ bad. lin (bound & ap val braking & bad) (reify atom) unfold follows in tt)
-        | inr (test, driving) ↦
-          let reverse_lt : ¬ (val vf < val v0) =
-            λ wrong. compare_contradiction (F.lt vf v0) test ((lt_iff vf v0 target.0 initial.0).1 wrong) in
-          let bound = (positive_accel a_max h.2).1 in
-          inl (stable (val v0) (val vf) reverse_lt, λ bad. lin (bound & ap val driving & bad) (reify atom) unfold follows in tt)
+pub quotient-nonneg : (v0 vf hi lo : Float) → Picked v0 vf hi lo
+    → Quotient vf v0 (a_star v0 vf hi lo)
+    → 𝟘 ≤ val (F.div binary64 (F.sub binary64 vf v0) (a_star v0 vf hi lo))
+quotient-nonneg v0 vf hi lo p cert =
+    let b = a_star v0 vf hi lo in
+    let d = val (F.sub binary64 vf v0) in
+    let inverse = inv (val b) in
+    let nz = divisor-nonzero b (limit-divisor b p.good p.least p.most) in
+    let raw_nonneg : 𝟘 ≤ d * inverse =
+      elim p.signs [
+        | inl way ↦
+          let r = fl_nonneg binary64 (val vf - val v0) (lin way.0 (reify atom) unfold follows in tt) in
+          let dn : 𝟘 ≤ d = lin (r & cert.delta) (reify atom) unfold follows in tt in
+          lin (dn ✕ total _ _ (inv-pos (val b) way.1)) (reify atom) unfold follows in tt
+        | inr way ↦
+          let r = fl_nonpos (val vf - val v0) (lin way.0 (reify atom) unfold follows in tt) in
+          let dn : d ≤ 𝟘 = lin (r & cert.delta) (reify atom) unfold follows in tt in
+          let iv : inverse ≤ 𝟘 =
+            elim (≤_dec inverse 𝟘) [
+              | inl nonpositive ↦ nonpositive
+              | inr clash ↦ absurd (lin (total _ _ way.1 ✕ total _ _ clash & mul-inv (val b) nz)
+                                       (reify atom) unfold follows in tt)
+            ] in
+          lin (dn ✕ iv) (reify atom) unfold follows in tt
       ] in
-    let bound : abs (val a * val t) ≤ nat 2000001 =
-      let commutes : val t * val a ≡ val a * val t = ring (reify atom) (unfold alike in tt) in
-      let close = rw commutes at cert.balanced in
-      lin (abs-size (val a * val t) (val vf - val v0) & close
-          & abs-sub (val vf) (val v0) & initial.1 & target.1) (reify atom) unfold follows in tt in
-    duration-bounded a t cert.rounded.0 (quotient-nonneg vf v0 a cert signs) sizes.1 bound
+    subst (λ z. 𝟘 ≤ z) (sym cert.is) (fl_nonneg binary64 _ raw_nonneg)
 
-pub fast-reaches : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → Reaches v0 vf a (quotient_at v0 vf a)
-fast-reaches v0 vf a_max a_min a h pick =
-    let cert = fast-quotient v0 vf a_max a_min a h pick in
-    let t = quotient_at v0 vf a in
-    let e : val t * val a ≡ val a * val t = ring (reify atom) (unfold alike in tt) in
-    endpoint v0 vf a t (velocity v0 h.0) (velocity vf h.1)
-      (fast-finite v0 vf a_max a_min a h pick).0 cert.rounded.0 (rw e at cert.balanced)
+-- ---- The clamp at 7000
 
-pub fast-direction : (v0 vf a_max a_min a : Float) → Inputs v0 vf a_max a_min
-    → Chosen v0 vf a_max a_min a → Direction v0 vf a (quotient_at v0 vf a)
-fast-direction v0 vf a_max a_min a h pick =
-    let initial = velocity v0 h.0 in
-    let target = velocity vf h.1 in
-    let down = negative_accel a_min h.3 in
-    let up = positive_accel a_max h.2 in
-    let cert = fast-quotient v0 vf a_max a_min a h pick in
-    let t = quotient_at v0 vf a in
-    let positive : T (F.lt zero a_max) = (lt_iff zero a_max tt up.0).1
+pub capped-cases : (q : Float) → IsFinite q
+    → ((nat 7000 < val q) × (capped q ≡ t_hi)) ⊎ ((val q ≤ nat 7000) × (capped q ≡ q))
+capped-cases q finite =
+    choose (F.lt t_hi q) (lt_iff t_hi q tt finite)
+  where
+    choose : (b : Bool) → (_ : T b → val t_hi < val q) × (val t_hi < val q → T b)
+        → ((nat 7000 < val q) × (cond b t_hi q ≡ t_hi)) ⊎ ((val q ≤ nat 7000) × (cond b t_hi q ≡ q))
+    choose true iff = inl (subst (λ z. z < val q) thi-val (iff.0 tt), refl)
+    choose false iff =
+      let most : val q ≤ nat 7000 = elim (≤_dec (val q) (nat 7000)) [
+        | inl fine ↦ fine
+        | inr over ↦ absurd (iff.1 (subst (λ z. z < val q) (sym thi-val) over))
+      ] in
+      inr (most, refl)
+
+-- ---- The endpoint
+
+-- `|v0 + a·t − vf| < V_TOL`, when `a·t` is close to the difference.
+pub endpoint : (v0 vf a t : Float) → Velocity v0 → Velocity vf → Good a → Good t
+    → abs (val v0) ≤ nat (2 ^ 100) → abs (val vf) ≤ nat (2 ^ 100)
+    → abs (val a * val t - (val vf - val v0)) ≤ (201 // 100) * u * abs (val vf - val v0) + carry
+    → Reaches v0 vf a t
+endpoint v0 vf a t h0 hf ha ht n0 nf balance =
+    let product = F.mul binary64 a t in
+    let end = F.add binary64 v0 product in
+    let res = F.sub binary64 end vf in
+    let raw = val a * val t in
+    let diff = val vf - val v0 in
+    let diff-size : abs diff ≤ nat (2 ^ 102) =
+      lin (abs-sub (val vf) (val v0) & n0 & nf) (reify atom) unfold follows in tt in
+    let raw-tri : abs raw ≤ abs diff + abs (raw - diff) =
+      let join : raw ≡ diff + (raw - diff) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs diff + abs (raw - diff)) (sym join) (O.abs-add ℚ_algebra diff (raw - diff)) in
+    let raw-size : abs raw ≤ nat (2 ^ 103) =
+      lin (raw-tri & balance & diff-size) (reify atom) unfold follows in tt in
+    let hp = mul_good a t ha ht (wide raw (lin raw-size (reify atom) unfold follows in tt)) in
+    let p-near = rounded product raw (hp.0.0, hp.1) in
+    let p-tri : abs (val product) ≤ abs raw + abs (val product - raw) =
+      let join : val product ≡ raw + (val product - raw) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs raw + abs (val product - raw)) (sym join)
+        (O.abs-add ℚ_algebra raw (val product - raw)) in
+    let end-input = val v0 + val product in
+    let end-size : abs end-input ≤ nat (2 ^ 105) =
+      lin (O.abs-add ℚ_algebra (val v0) (val product) & n0 & p-tri & p-near & raw-size)
+        (reify atom) unfold follows in tt in
+    let hs = add_good v0 product h0 hp.0 (wide end-input (lin end-size (reify atom) unfold follows in tt)) in
+    let s-near = rounded end end-input (hs.0.0, hs.1) in
+    let gap = val end - val vf in
+    let gap-size : abs gap ≤ nat (2 ^ 110) =
+      lin (abs-sub (val end) (val vf) & nf & end-size & s-near
+           & (let join : val end ≡ end-input + (val end - end-input) = ring (reify atom) (unfold alike in tt) in
+              subst (λ z. abs z ≤ abs end-input + abs (val end - end-input)) (sym join)
+                (O.abs-add ℚ_algebra end-input (val end - end-input))))
+        (reify atom) unfold follows in tt in
+    let hr = sub_good end vf hs.0 hf (wide gap (lin gap-size (reify atom) unfold follows in tt)) in
+    let r-near = rounded res gap (hr.0.0, hr.1) in
+    let finish : (m : ℚ) → abs (val v0) ≤ m → abs (val vf) ≤ m
+                 → abs (val res) ≤ (72 // 10) * u * m + nat 16 * carry = λ m b0 bf.
+      let diff-m : abs diff ≤ nat 2 * m =
+        lin (abs-sub (val vf) (val v0) & b0 & bf) (reify atom) unfold follows in tt in
+      let m-pos : 𝟘 ≤ m = lin (b0 & O.abs_nonneg ℚ_algebra (val v0)) (reify atom) unfold follows in tt in
+      let raw-m : abs raw ≤ (201 // 100) * m + carry =
+        lin (raw-tri & balance & diff-m & m-pos) (reify atom) unfold follows in tt in
+      let off : abs (val product - diff) ≤ (61 // 10) * u * m + nat 4 * carry =
+        let join : val product - diff ≡ (val product - raw) + (raw - diff) =
+          ring (reify atom) (unfold alike in tt) in
+        let tri = subst (λ z. abs z ≤ abs (val product - raw) + abs (raw - diff)) (sym join)
+              (O.abs-add ℚ_algebra (val product - raw) (raw - diff)) in
+        lin (tri & p-near & balance & raw-m & diff-m & m-pos) (reify atom) unfold follows in tt in
+      let in-m : abs end-input ≤ (101 // 100) * m + nat 8 * carry =
+        let join : end-input ≡ val vf + (val product - diff) = ring (reify atom) (unfold alike in tt) in
+        let tri = subst (λ z. abs z ≤ abs (val vf) + abs (val product - diff)) (sym join)
+              (O.abs-add ℚ_algebra (val vf) (val product - diff)) in
+        lin (tri & bf & off & m-pos) (reify atom) unfold follows in tt in
+      let gap-m : abs gap ≤ (715 // 100) * u * m + nat 12 * carry =
+        let join : gap ≡ (val end - end-input) + (val product - diff) =
+          ring (reify atom) (unfold alike in tt) in
+        let tri = subst (λ z. abs z ≤ abs (val end - end-input) + abs (val product - diff)) (sym join)
+              (O.abs-add ℚ_algebra (val end - end-input) (val product - diff)) in
+        lin (tri & s-near & in-m & off & m-pos) (reify atom) unfold follows in tt in
+      let tri : abs (val res) ≤ abs gap + abs (val res - gap) =
+        let join : val res ≡ gap + (val res - gap) = ring (reify atom) (unfold alike in tt) in
+        subst (λ z. abs z ≤ abs gap + abs (val res - gap)) (sym join)
+          (O.abs-add ℚ_algebra gap (val res - gap)) in
+      lin (tri & r-near & gap-m & m-pos) (reify atom) unfold follows in tt in
+    let v0n = O.abs_nonneg ℚ_algebra (val v0) in
+    let vfn = O.abs_nonneg ℚ_algebra (val vf) in
+    let size = abs_val res hr.0.0 in
+    let close : abs (val res) < 1 // 100000000
+                ⊎ ((abs (val res) < (8 // (2 ^ 53)) * abs (val v0))
+                   ⊎ (abs (val res) < (8 // (2 ^ 53)) * abs (val vf))) =
+      let pick : (m : ℚ) → abs (val v0) ≤ m → abs (val vf) ≤ m
+                 → (abs (val res) < 1 // 100000000) ⊎ (abs (val res) < (8 // (2 ^ 53)) * m) = λ m b0 bf.
+        let r = finish m b0 bf in
+        elim (≤_dec m (nat 1000000)) [
+          | inl small ↦ inl (λ bad. lin (r & small & bad) (reify atom) unfold follows in tt)
+          | inr large ↦ inr (λ bad. lin (r & total _ _ large & bad) (reify atom) unfold follows in tt)
+        ] in
+      elim (≤_dec (abs (val v0)) (abs (val vf))) [
+        | inl le ↦ elim (pick (abs (val vf)) le (≤_refl (abs (val vf)))) [
+            | inl a ↦ inl a
+            | inr b ↦ inr (inr b)
+          ]
+        | inr more ↦ elim (pick (abs (val v0)) (≤_refl (abs (val v0)))
+                      (total _ _ more)) [
+            | inl a ↦ inl a
+            | inr b ↦ inr (inl b)
+          ]
+      ] in
+    (hr.0.0, close)
+
+-- Equal velocities and no motion reach the target exactly, however large the velocity.
+pub still : (v0 vf a t : Float) → Velocity v0 → Velocity vf → val v0 ≡ val vf → Good a → Good t
+    → val a * val t ≡ 𝟘 → Reaches v0 vf a t
+still v0 vf a t h0 hf same ha ht none =
+    let zz : fl binary64 𝟘 ≡ 𝟘 = fl-nat binary64 0 omega in
+    let product = F.mul binary64 a t in
+    let zero-range : abs (val a * val t) ≤ nat (2 ^ 1020) =
+      subst (λ z. abs z ≤ nat (2 ^ 1020)) (sym none) (unfold computes in tt) in
+    let hp = mul_good a t ha ht zero-range in
+    let p0 : val product ≡ 𝟘 = hp.1 ∙ ap (fl binary64) none ∙ zz in
+    let end = F.add binary64 v0 product in
+    let sum : val v0 + val product ≡ val v0 = lin p0 (reify atom) unfold follows in tt in
+    let s = add_val binary64 v0 product h0.0 hp.0.0
+          (subst (RattleFloats.Proofs.FloatOps.InRange binary64) (sym sum) (Good_in_range v0 h0)) in
+    let end-good : Good end = (s.0, RattleFloats.Proofs.ErrorFree.add-fits binary64 v0 product) in
+    let end-val : val end ≡ val v0 = s.1 ∙ ap (fl binary64) sum ∙ Held-val v0 h0 in
+    let gap : val end - val vf ≡ 𝟘 = lin (end-val & same) (reify atom) unfold follows in tt in
+    let hr = sub_good end vf end-good hf
+          (subst (λ z. abs z ≤ nat (2 ^ 1020)) (sym gap) (unfold computes in tt)) in
+    let r0 : val (residual v0 vf a t) ≡ 𝟘 = hr.1 ∙ ap (fl binary64) gap ∙ zz in
+    (hr.0.0, inl (subst (λ z. abs z < 1 // 100000000) (sym r0) (unfold computes in (λ bad. lin bad (reify atom) unfold follows in tt))))
+
+-- ---- What `plan` returns
+
+pub record Fast (v0 vf hi lo : Float) : Type 0 where
+    pub pick : Picked v0 vf hi lo
+    pub near : Near v0 vf
+    pub cert : Quotient vf v0 (a_star v0 vf hi lo)
+    pub good : Good (fast_time v0 vf hi lo)
+    pub nonneg : 𝟘 ≤ val (fast_time v0 vf hi lo)
+    pub most : val (fast_time v0 vf hi lo) ≤ nat 7000
+
+pub fast : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → Near v0 vf → Fast v0 vf hi lo
+fast v0 vf hi lo h fh flo near =
+    let p = picked v0 vf hi lo h fh flo in
+    let a = a_star v0 vf hi lo in
+    let cert = speed v0 vf h.0 h.1 near a (limit-divisor a p.good p.least p.most) in
+    let q = F.div binary64 (F.sub binary64 vf v0) a in
+    let qn = quotient-nonneg v0 vf hi lo p cert in
+    let bounds : Good (capped q) × (𝟘 ≤ val (capped q)) × (val (capped q) ≤ nat 7000) =
+      elim (capped-cases q cert.good.0) [
+        | inl way ↦ subst (λ z. Good z × (𝟘 ≤ val z) × (val z ≤ nat 7000)) (sym way.1)
+            (good-thi, lin thi-val (reify atom) unfold follows in tt,
+              lin thi-val (reify atom) unfold follows in tt)
+        | inr way ↦ subst (λ z. Good z × (𝟘 ≤ val z) × (val z ≤ nat 7000)) (sym way.1)
+            (cert.good, qn, way.0)
+      ] in
+    record { pick = p; near = near; cert = cert; good = bounds.0; nonneg = bounds.1; most = bounds.2 }
+
+-- Cutting a quotient above 7000 down to 7000 only brings it closer to a least time below 7000.
+pub closer : (v0 vf hi lo : Float) → Fast v0 vf hi lo → t_star v0 vf hi lo ≤ horizon
+    → let q = F.div binary64 (F.sub binary64 vf v0) (a_star v0 vf hi lo) in
+      (abs (val (fast_time v0 vf hi lo) - t_star v0 vf hi lo) ≤ abs (val q - t_star v0 vf hi lo))
+      × (abs (val (a_star v0 vf hi lo) * val (fast_time v0 vf hi lo) - (val vf - val v0))
+         ≤ abs (val (a_star v0 vf hi lo) * val q - (val vf - val v0)))
+closer v0 vf hi lo f short =
+    let a = a_star v0 vf hi lo in
+    let q = F.div binary64 (F.sub binary64 vf v0) a in
+    let best = t_star v0 vf hi lo in
+    let t = fast_time v0 vf hi lo in
+    let end = star-equation v0 vf hi lo f.pick in
+    let times : abs (val t - best) ≤ abs (val q - best) =
+      elim (capped-cases q f.cert.good.0) [
+        | inl way ↦
+            let is : val t ≡ nat 7000 = ap val way.1 ∙ thi-val in
+            let one = O.abs_of_nonneg ℚ_algebra (val t - best) (lin (is & short) (reify atom) unfold follows in tt) in
+            let two = O.abs_of_nonneg ℚ_algebra (val q - best) (lin (way.0 & short) (reify atom) unfold follows in tt) in
+            lin (one & two & is & way.0) (reify atom) unfold follows in tt
+        | inr way ↦
+            let is : val t ≡ val q = ap val way.1 in
+            subst (λ z. abs (z - best) ≤ abs (val q - best)) (sym is)
+              (≤_refl (abs (val q - best)))
+      ] in
+    let shape : (x : ℚ) → abs (val a * x - (val vf - val v0)) ≡ abs (val a) * abs (x - best) = λ x.
+      let e : val a * x - (val vf - val v0) ≡ val a * (x - best) =
+        lin end (reify atom) unfold follows in tt in
+      ap abs e ∙ O.abs-mul ℚ_algebra (val a) (x - best) in
+    let scaled = O.mul_mono ℚ_algebra (abs (val t - best)) (abs (val q - best)) (abs (val a))
+          (O.abs_nonneg ℚ_algebra (val a)) times in
+    (times, lin (scaled & shape (val t) & shape (val q)) (reify atom) unfold follows in tt)
+
+pub fast-reaches : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → Fast v0 vf hi lo
+    → t_star v0 vf hi lo ≤ horizon → Reaches v0 vf (a_star v0 vf hi lo) (fast_time v0 vf hi lo)
+fast-reaches v0 vf hi lo h f short =
+    let a = a_star v0 vf hi lo in
+    let t = fast_time v0 vf hi lo in
+    let q = F.div binary64 (F.sub binary64 vf v0) a in
+    elim f.near [
+      | inl n ↦
+          let c = (closer v0 vf hi lo f short).1 in
+          let swap : val q * val a ≡ val a * val q = ring (reify atom) (unfold alike in tt) in
+          let close = rw swap at f.cert.balanced in
+          endpoint v0 vf a t h.0 h.1 f.pick.good f.good n.0 n.1
+            (lin (c & close) (reify atom) unfold follows in tt)
+      | inr same ↦
+          let q0 = quotient-zero v0 vf a f.cert same in
+          let t0 : val t ≡ 𝟘 = elim (capped-cases q f.cert.good.0) [
+            | inl way ↦ absurd (lin (way.0 & q0) (reify atom) unfold follows in tt)
+            | inr way ↦ ap val way.1 ∙ q0
+          ] in
+          still v0 vf a t h.0 h.1 same f.pick.good f.good
+            (lin (multiple (val a) t0) (reify atom) unfold follows in tt)
+    ]
+
+pub fast-direction : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → Fast v0 vf hi lo
+    → (T (F.lt v0 vf) → T (F.lt zero (a_star v0 vf hi lo)))
+      × (T (F.lt vf v0) → T (F.lt (a_star v0 vf hi lo) zero))
+      × (T (F.eq v0 vf) → T (F.eq (fast_time v0 vf hi lo) zero))
+fast-direction v0 vf hi lo h f =
+    let a = a_star v0 vf hi lo in
+    let t = fast_time v0 vf hi lo in
+    let q = F.div binary64 (F.sub binary64 vf v0) a in
+    let initial = h.0.0 in
+    let target = h.1.0 in
+    let down = braking lo h.3 in
+    let up = driving hi h.2 in
+    let positive : T (F.lt zero hi) = (lt_iff zero hi tt up.0).1
           (λ bad. lin (up.1 & zero-val & bad) (reify atom) unfold follows in tt) in
-    let negative : T (F.lt a_min zero) = (lt_iff a_min zero down.0 tt).1
+    let negative : T (F.lt lo zero) = (lt_iff lo zero down.0 tt).1
           (λ bad. lin (down.2 & zero-val & bad) (reify atom) unfold follows in tt) in
-    (λ rising. elim pick [
-        | inl (falling, _) ↦
-          absurd (((lt_iff v0 vf initial.0 target.0).0 rising)
-            (total _ _ ((lt_iff vf v0 target.0 initial.0).0 falling)))
-        | inr (_, same) ↦ subst (λ q. T (F.lt zero q)) (sym same) positive
+    (λ rising. elim (chosen-star v0 vf hi lo) [
+        | inl way ↦
+          absurd (((lt_iff v0 vf initial target).0 rising)
+            (total _ _ ((lt_iff vf v0 target initial).0 way.0)))
+        | inr way ↦ subst (λ z. T (F.lt zero z)) (sym way.1) positive
       ],
-      λ falling. elim pick [
-        | inl (_, same) ↦ subst (λ q. T (F.lt q zero)) (sym same) negative
-        | inr (other, _) ↦ absurd (compare_contradiction (F.lt vf v0) other falling)
+      λ falling. elim (chosen-star v0 vf hi lo) [
+        | inl way ↦ subst (λ z. T (F.lt z zero)) (sym way.1) negative
+        | inr way ↦ absurd (compare_contradiction (F.lt vf v0) way.0 falling)
       ],
-      λ same. (eq_iff t zero cert.rounded.0 tt).1
-        (lin (quotient-zero vf v0 a cert (sym ((eq_iff v0 vf initial.0 target.0).0 same)) & zero-val)
-          (reify atom) unfold follows in tt))
+      λ same.
+        let q0 = quotient-zero v0 vf a f.cert ((eq_iff v0 vf initial target).0 same) in
+        let t0 : val t ≡ 𝟘 = elim (capped-cases q f.cert.good.0) [
+          | inl way ↦ absurd (lin (way.0 & q0) (reify atom) unfold follows in tt)
+          | inr way ↦ ap val way.1 ∙ q0
+        ] in
+        (eq_iff t zero f.good.0 tt).1 (lin (t0 & zero-val) (reify atom) unfold follows in tt))
+
+-- A difference of binary64 inputs is a whole number of subnormal steps, so it rounds with a
+-- relative error alone; the division may underflow.
+pub accurate : (x y b : Float) → Good x → Good y → Quotient x y b → 𝟘 ≤ (val x - val y) / val b
+    → Accurate ((val x - val y) / val b) (F.div binary64 (F.sub binary64 x y) b)
+accurate x y b hx hy cert nonneg =
+    let exact = val x - val y in
+    let d = val (F.sub binary64 x y) in
+    let c = inv (val b) in
+    let best = exact / val b in
+    let raw = d / val b in
+    let whole = RattleFloats.Proofs.Exact.Multiple-add binary64 0 _ _
+          (RattleFloats.Proofs.Exact.val_units binary64 x hx.1 hx.0)
+          (RattleFloats.Proofs.Exact.Multiple-neg binary64 0 _
+            (RattleFloats.Proofs.Exact.val_units binary64 y hy.1 hy.0)) in
+    let sub = RattleFloats.Proofs.Exact.fl_error_units binary64 exact whole in
+    let drift : abs (d - exact) ≤ unit_error binary64 * abs exact =
+      O.abs-≤ ℚ_algebra _ _
+        (lin (sub.0 & cert.delta) (reify atom) unfold follows in tt)
+        (lin (sub.1 & cert.delta) (reify atom) unfold follows in tt) in
+    let size = O.abs_of_nonneg ℚ_algebra best nonneg in
+    let scaled : abs (raw - best) ≤ unit_error binary64 * best =
+      let e : d * c - exact * c ≡ (d - exact) * c = ring (reify atom) (unfold alike in tt) in
+      let both = ap abs e ∙ O.abs-mul ℚ_algebra (d - exact) c in
+      lin (drift ✕ O.abs_nonneg ℚ_algebra c & both
+          & O.abs-mul ℚ_algebra exact c & size) (reify atom) unfold follows in tt in
+    let error = fl_error binary64 raw in
+    let div : abs (fl binary64 raw - raw)
+              ≤ unit_error binary64 * abs raw + RattleFloats.Value.underflow_error binary64 =
+      O.abs-≤ ℚ_algebra _ _
+        (lin error.0 (reify atom) unfold follows in tt)
+        (lin error.1 (reify atom) unfold follows in tt) in
+    let tri : abs (fl binary64 raw - best) ≤ abs (fl binary64 raw - raw) + abs (raw - best) =
+      let join : fl binary64 raw - best ≡ (fl binary64 raw - raw) + (raw - best) =
+        ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs (fl binary64 raw - raw) + abs (raw - best)) (sym join)
+        (O.abs-add ℚ_algebra (fl binary64 raw - raw) (raw - best)) in
+    let raw-tri : abs raw ≤ abs best + abs (raw - best) =
+      let join : raw ≡ best + (raw - best) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs best + abs (raw - best)) (sym join)
+        (O.abs-add ℚ_algebra best (raw - best)) in
+    rw cert.is (
+      lin (tri & div & scaled & raw-tri & size & nonneg) (reify atom) unfold follows in tt)
+
+pub fast-optimal : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → Fast v0 vf hi lo
+    → t_star v0 vf hi lo ≤ horizon
+    → Optimal v0 vf hi lo (fast_time v0 vf hi lo)
+fast-optimal v0 vf hi lo h f short =
+    let a = a_star v0 vf hi lo in
+    let nonneg = star-nonneg v0 vf hi lo f.pick in
+    let q = accurate vf v0 a h.1 h.0 f.cert nonneg in
+    (refl, reals.Rational.RatLaws.≤_trans _ _ _ (closer v0 vf hi lo f short).0 q,
+      least-time v0 vf hi lo h f.pick)
+
+-- ---- The requested duration
 
 abbrev pub padded : Float → Float
 padded b = F.mul binary64 b padding
 
-abbrev pad_inner : ℚ
-pad_inner = 4 // 10000000000000
+-- How far a padded limit's size can lie from its limit's.
+pub record Pad (b : Float) : Type 0 where
+    pub finite : IsFinite (padded b)
+    pub close : abs (val (padded b) - val b * val padding) ≤ u * abs (val b * val padding) + tau
 
-abbrev pad_outer : ℚ
-pad_outer = 6 // 10000000000000
-
-pub pad-certificate : (b : Float) → Between a_lo v_max b ⊎ Between v_min braking_hi b
-    → IsFinite (padded b) × (abs (val (padded b) - val b * val padding) ≤ quotient_error * abs (val b))
-pad-certificate b side =
-    let h = accel-size b side in
-    let pad_abs : abs (val padding) ≡ val padding =
-      O.abs_of_nonneg ℚ_algebra (val padding) (lin padding-val (reify atom) unfold follows in tt) in
+pub pad : (b : Float) → Good b → abs (val b) ≤ nat 1000000000 → Pad b
+pad b good most =
     let raw = val b * val padding in
-    let raw_abs = O.abs-mul ℚ_algebra (val b) (val padding) in
-    let raw-size : abs raw ≤ nat 1000000000000000000 =
-      lin (raw_abs & (ap (λ q. abs (val b) * q) (pad_abs ∙ padding-val)) & h.2) (reify atom) unfold follows in tt in
-    let rounded = round_bound (padded b) raw
-      (mul_val binary64 b padding h.0 tt (range raw raw-size)) in
-    (rounded.0,
-      lin (rounded.1 & raw_abs & (ap (λ q. abs (val b) * q) (pad_abs ∙ padding-val)) & h.1) (reify atom) unfold follows in tt)
+    let same : abs raw ≡ abs (val b) * (2251799813685249 // (2 ^ 51)) =
+      O.abs-mul ℚ_algebra (val b) (val padding) ∙ ap (λ z. abs (val b) * z)
+        (ap abs padding-val ∙ (unfold computes in refl)) in
+    let size : abs raw ≤ nat (2 ^ 200) = lin (same & most) (reify atom) unfold follows in tt in
+    let h = mul_good b padding good good-padding (wide raw size) in
+    record { finite = h.0.0; close = rounded (padded b) raw (h.0.0, h.1) }
 
-pub upper-pad : (b : Float) → Between a_lo v_max b
-    → IsFinite (padded b) × (val b + pad_inner * val b ≤ val (padded b))
-                          × (val (padded b) ≤ val b + pad_outer * val b)
-upper-pad b h =
-    let up = positive_accel b h in
-    let pad = pad-certificate b (inl h) in
+pub upper-pad : (b : Float) → Driving b → T (F.fits binary64 b)
+    → IsFinite (padded b) × (val b + nat 2 * u * val b + nat 1 * u * val b * (9 // 10) ≤ val (padded b))
+      × (val (padded b) ≤ val b + nat 6 * u * val b)
+upper-pad b h fit =
+    let up = driving b h in
     let s = O.abs_of_nonneg ℚ_algebra (val b) (lin up.1 (reify atom) unfold follows in tt) in
+    let p = pad b (up.0, fit) (lin (up.2 & s) (reify atom) unfold follows in tt) in
+    let eq : val b * val padding ≡ val b * (2251799813685249 // (2 ^ 51)) =
+      ap (λ z. val b * z) padding-val in
+    let size : abs (val b * val padding) ≡ val b * (2251799813685249 // (2 ^ 51)) =
+      ap abs eq ∙ O.abs_of_nonneg ℚ_algebra _ (lin up.1 (reify atom) unfold follows in tt) in
     let e = abs-bounds (val (padded b) - val b * val padding) in
-    let eq = multiple (val b) padding-val in
-    (pad.0,
-      lin (pad.1 & e.1 & s & eq & up.1) (reify atom) unfold follows in tt,
-      lin (pad.1 & e.0 & s & eq & up.1) (reify atom) unfold follows in tt)
+    (p.finite,
+      lin (p.close & e.1 & size & eq & up.1) (reify atom) unfold follows in tt,
+      lin (p.close & e.0 & size & eq & up.1) (reify atom) unfold follows in tt)
 
-pub lower-pad : (b : Float) → Between v_min braking_hi b
-    → IsFinite (padded b) × (val b + pad_outer * val b ≤ val (padded b))
-                          × (val (padded b) ≤ val b + pad_inner * val b)
-lower-pad b h =
-    let down = negative_accel b h in
-    let pad = pad-certificate b (inr h) in
+pub lower-pad : (b : Float) → Braking b → T (F.fits binary64 b)
+    → IsFinite (padded b) × (val b + nat 6 * u * val b ≤ val (padded b))
+      × (val (padded b) ≤ val b + nat 2 * u * val b + nat 1 * u * val b * (9 // 10))
+lower-pad b h fit =
+    let down = braking b h in
     let s = O.abs_of_nonpos ℚ_algebra (val b) (lin down.2 (reify atom) unfold follows in tt) in
+    let p = pad b (down.0, fit) (lin (down.1 & s) (reify atom) unfold follows in tt) in
+    let eq : val b * val padding ≡ val b * (2251799813685249 // (2 ^ 51)) =
+      ap (λ z. val b * z) padding-val in
+    let size : abs (val b * val padding) ≡ neg (val b * (2251799813685249 // (2 ^ 51))) =
+      ap abs eq ∙ O.abs_of_nonpos ℚ_algebra _ (lin down.2 (reify atom) unfold follows in tt) in
     let e = abs-bounds (val (padded b) - val b * val padding) in
-    let eq = multiple (val b) padding-val in
-    (pad.0,
-      lin (pad.1 & e.1 & s & eq & down.2) (reify atom) unfold follows in tt,
-      lin (pad.1 & e.0 & s & eq & down.2) (reify atom) unfold follows in tt)
+    (p.finite,
+      lin (p.close & e.1 & size & eq & down.2) (reify atom) unfold follows in tt,
+      lin (p.close & e.0 & size & eq & down.2) (reify atom) unfold follows in tt)
 
-pub requested-quotient : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
-    → Quotient vf v0 t
-requested-quotient t v0 vf a_max a_min h duration =
-    quotient vf v0 t (velocity vf h.1) (velocity v0 h.0) (time-divisor t duration)
+abbrev pub Admitted : Float → Float → Float → Type 0
+Admitted lo q hi = T (F.le (padded lo) q) × T (F.le q (padded hi))
 
-pub requested-limits : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
-    → T (F.le (padded a_min) (quotient_at v0 vf t))
-    → T (F.le (quotient_at v0 vf t) (padded a_max))
-    → Tolerated a_max a_min (quotient_at v0 vf t)
-requested-limits t v0 vf a_max a_min h duration lo hi =
-    let q = quotient_at v0 vf t in
-    let finite = (requested-quotient t v0 vf a_max a_min h duration).rounded.0 in
-    let upper = upper-pad a_max h.2 in
-    let lower = lower-pad a_min h.3 in
-    let up = (positive_accel a_max h.2).1 in
-    let down = (negative_accel a_min h.3).2 in
-    let lo-real = (le_iff (padded a_min) q lower.0 finite).0 lo in
-    let hi-real = (le_iff q (padded a_max) finite upper.0).0 hi in
-    let max-abs = O.abs_of_nonneg ℚ_algebra (val a_max) (lin up (reify atom) unfold follows in tt) in
-    let min-abs = O.abs_of_nonpos ℚ_algebra (val a_min) (lin down (reify atom) unfold follows in tt) in
+pub tolerated : (q hi lo : Float) → IsFinite q → Driving hi → T (F.fits binary64 hi)
+    → Braking lo → T (F.fits binary64 lo) → Admitted lo q hi → Tolerated hi lo q
+tolerated q hi lo finite hh fh hl flo admitted =
+    let upper = upper-pad hi hh fh in
+    let lower = lower-pad lo hl flo in
+    let up = (driving hi hh).1 in
+    let down = (braking lo hl).2 in
+    let lo-real = (le_iff (padded lo) q lower.0 finite).0 admitted.0 in
+    let hi-real = (le_iff q (padded hi) finite upper.0).0 admitted.1 in
+    let max-abs = O.abs_of_nonneg ℚ_algebra (val hi) (lin up (reify atom) unfold follows in tt) in
+    let min-abs = O.abs_of_nonpos ℚ_algebra (val lo) (lin down (reify atom) unfold follows in tt) in
     (lin (lo-real & lower.1 & down & min-abs) (reify atom) unfold follows in tt,
       lin (hi-real & upper.2 & up & max-abs) (reify atom) unfold follows in tt)
 
-pub requested-reaches : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
-    → Reaches v0 vf (quotient_at v0 vf t) t
-requested-reaches t v0 vf a_max a_min h duration =
-    let result = requested-quotient t v0 vf a_max a_min h duration in
-    endpoint v0 vf (quotient_at v0 vf t) t (velocity v0 h.0) (velocity vf h.1)
-      result.rounded.0 (time-divisor t duration).0 result.balanced
+pub admitted-of : (q hi lo : Float) → IsFinite q → Driving hi → T (F.fits binary64 hi)
+    → Braking lo → T (F.fits binary64 lo)
+    → val lo + nat 2 * u * val lo + u * val lo * (8 // 10) ≤ val q
+    → val q ≤ val hi + nat 2 * u * val hi + u * val hi * (8 // 10)
+    → Admitted lo q hi
+admitted-of q hi lo finite hh fh hl flo below above_ =
+    let upper = upper-pad hi hh fh in
+    let lower = lower-pad lo hl flo in
+    let up = (driving hi hh).1 in
+    let down = (braking lo hl).2 in
+    ((le_iff (padded lo) q lower.0 finite).1
+        (lin (lower.2 & below & down) (reify atom) unfold follows in tt),
+      (le_iff q (padded hi) finite upper.0).1
+        (lin (upper.1 & above_ & up) (reify atom) unfold follows in tt))
 
--- Leave most of the 4e-13 inner padding for rounding the requested acceleration.
-abbrev slack : ℚ
-slack = 1 // 100000000000000
-
-abbrev pub Enough : Float → Float → Float → Float → Float → Type 0
-Enough t v0 vf hi lo =
-    let ideal = (val vf - val v0) / val t in
-    (val lo + slack * val lo ≤ ideal) × (ideal ≤ val hi + slack * val hi)
-
-pub requested-agrees : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo → Duration t
-    → T (F.le (fast_time v0 vf hi lo) t) → Enough t v0 vf hi lo
-requested-agrees t v0 vf hi lo h duration later =
-    let a = a_star v0 vf hi lo in
-    let best = t_star v0 vf hi lo in
-    let pick = chosen-star v0 vf hi lo in
-    let cert = fast-quotient v0 vf hi lo a h pick in
-    let ht = bounded t t_lo t_hi tt tt duration in
-    let positive : 𝟘 < val t = λ bad. lin (ht.1 & tlo-val & bad) (reify atom) unfold follows in tt in
-    let time = val (fast_time v0 vf hi lo) in
-    let after = (le_iff _ t cert.rounded.0 ht.0).0 later in
-    let nonneg = rat_reflects 𝟘 best (least-time v0 vf hi lo h).0.1.0 in
-    let long : best ≤ val t + slack * val t =
-      lin ((abs-bounds (time - best)).1 & cert.close & O.abs_of_nonneg ℚ_algebra best nonneg
-          & after & ht.1 & tlo-val) (reify atom) unfold follows in tt in
-    let down : val lo ≤ 𝟘 = lin (negative_accel lo h.3).2 (reify atom) unfold follows in tt in
-    let up : 𝟘 ≤ val hi = lin (positive_accel hi h.2).1 (reify atom) unfold follows in tt in
-    let limits : (val lo ≤ val a) × (val a ≤ val hi) = elim pick [
-      | inl (_, e) ↦ lin (ap val e & down & up) (reify atom) unfold follows in tt
-      | inr (_, e) ↦ lin (ap val e & down & up) (reify atom) unfold follows in tt
-    ] in
-    let end = star-equation v0 vf hi lo h in
-    let exact = cancel_division (val vf - val v0) (val t) (divisor-nonzero t (time-divisor t duration)) in
-    (O.mul_cancel ℚ_algebra _ _ (val t) positive
-       (lin (down ✕ long & limits.0 ✕ nonneg & end & exact) (reify atom) unfold follows in tt),
-     O.mul_cancel ℚ_algebra _ _ (val t) positive
-       (lin (up ✕ long & limits.1 ✕ nonneg & end & exact) (reify atom) unfold follows in tt))
-
-pub requested-feasible : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo
-    → Feasible t v0 vf hi lo → Enough t v0 vf hi lo
-requested-feasible t v0 vf hi lo h feasible =
-    (lin (feasible.0 & (negative_accel lo h.3).2) (reify atom) unfold follows in tt,
-      lin (feasible.1 & (positive_accel hi h.2).1) (reify atom) unfold follows in tt)
-
-pub requested-admitted : (t v0 vf a_max a_min : Float) → Inputs v0 vf a_max a_min → Duration t
-    → Enough t v0 vf a_max a_min
-    → T (F.le (padded a_min) (quotient_at v0 vf t)) × T (F.le (quotient_at v0 vf t) (padded a_max))
-requested-admitted t v0 vf a_max a_min h duration feasible =
-    let ideal = (val vf - val v0) / val t in
-    let q = quotient_at v0 vf t in
-    let cert = requested-quotient t v0 vf a_max a_min h duration in
+-- A requested duration with the exact acceleration inside the limits is admitted.
+pub requested-feasible : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo → Duration t
+    → T (F.fits binary64 t) → T (F.fits binary64 hi) → T (F.fits binary64 lo)
+    → Quotient vf v0 t → Feasible t v0 vf hi lo
+    → Admitted lo (F.div binary64 (F.sub binary64 vf v0) t) hi
+requested-feasible t v0 vf hi lo h duration ft fh flo cert feasible =
+    let q = F.div binary64 (F.sub binary64 vf v0) t in
+    let d = val (F.sub binary64 vf v0) in
+    let exact = val vf - val v0 in
+    let c = inv (val t) in
+    let ideal = exact / val t in
+    let raw = d / val t in
+    let tm = time t duration ft in
+    let c-pos : 𝟘 ≤ c = total _ _ (inv-pos (val t) tm.3) in
+    let c-most : abs c ≤ nat 10000000000 =
+      Rattle.velocity.crate.proofs.Arithmetic.inv-size t tm.0 in
+    let drift : abs (raw - ideal) ≤ u * abs ideal + 1 // (2 ^ 110) =
+      let e : d * c - exact * c ≡ (d - exact) * c = ring (reify atom) (unfold alike in tt) in
+      let both = ap abs e ∙ O.abs-mul ℚ_algebra (d - exact) c in
+      lin (cert.delta-close ✕ O.abs_nonneg ℚ_algebra c & both & O.abs-mul ℚ_algebra exact c & c-most)
+        (reify atom) unfold follows in tt in
+    let raw-tri : abs raw ≤ abs ideal + abs (raw - ideal) =
+      let join : raw ≡ ideal + (raw - ideal) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs ideal + abs (raw - ideal)) (sym join)
+        (O.abs-add ℚ_algebra ideal (raw - ideal)) in
+    let tri : abs (val q - ideal) ≤ abs (val q - raw) + abs (raw - ideal) =
+      let join : val q - ideal ≡ (val q - raw) + (raw - ideal) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ abs (val q - raw) + abs (raw - ideal)) (sym join)
+        (O.abs-add ℚ_algebra (val q - raw) (raw - ideal)) in
+    let close : abs (val q - ideal) ≤ (201 // 100) * u * abs ideal + carry =
+      lin (tri & cert.close & drift & raw-tri & O.abs_nonneg ℚ_algebra ideal)
+        (reify atom) unfold follows in tt in
     let error = abs-bounds (val q - ideal) in
-    let upper = upper-pad a_max h.2 in
-    let lower = lower-pad a_min h.3 in
-    let up = (positive_accel a_max h.2).1 in
-    let down = (negative_accel a_min h.3).2 in
-    let within : (val (padded a_min) ≤ val q) × (val q ≤ val (padded a_max)) =
+    let up = (driving hi h.2).1 in
+    let down = (braking lo h.3).2 in
+    let within : (val lo + nat 2 * u * val lo + u * val lo * (8 // 10) ≤ val q)
+                 × (val q ≤ val hi + nat 2 * u * val hi + u * val hi * (8 // 10)) =
       elim (≤_dec 𝟘 ideal) [
         | inl positive ↦
           let size = O.abs_of_nonneg ℚ_algebra ideal positive in
-          (lin (error.1 & cert.close & size & positive & down & lower.2)
-              (reify atom) unfold follows in tt,
-            lin (error.0 & cert.close & size & feasible.1 & up & upper.1)
-              (reify atom) unfold follows in tt)
+          (lin (error.1 & close & size & positive & down) (reify atom) unfold follows in tt,
+            lin (error.0 & close & size & feasible.1 & up) (reify atom) unfold follows in tt)
         | inr negative ↦
           let order = total _ _ negative in
           let size = O.abs_of_nonpos ℚ_algebra ideal order in
-          (lin (error.1 & cert.close & size & feasible.0 & down & lower.2)
-              (reify atom) unfold follows in tt,
-            lin (error.0 & cert.close & size & order & up & upper.1)
-              (reify atom) unfold follows in tt)
+          (lin (error.1 & close & size & feasible.0 & down) (reify atom) unfold follows in tt,
+            lin (error.0 & close & size & order & up) (reify atom) unfold follows in tt)
       ] in
-    ((le_iff (padded a_min) q lower.0 cert.rounded.0).1 within.0,
-      (le_iff q (padded a_max) cert.rounded.0 upper.0).1 within.1)
+    admitted-of q hi lo cert.good.0 h.2 fh h.3 flo within.0 within.1
+
+-- The heart of `agrees`, on sizes: a quotient by the limit that is at most t bounds the one by t.
+pub agree-size : (m b t q : ℚ) → 𝟘 ≤ m → min_accel ≤ b → b ≤ nat 1000000000
+    → 1 // 1000000000 ≤ t + 1 // (2 ^ 70) → 𝟘 < t → q ≤ t
+    → abs (q - m / b) ≤ u * abs (m / b) + tau
+    → m / t ≤ b + b * u * (102 // 100)
+agree-size m b t q m-pos b-lo b-hi t-lo t-pos qt close =
+    let bp : 𝟘 < b = λ bad. lin (b-lo & bad) (reify atom) unfold follows in tt in
+    let nzb : ¬ (b ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. 𝟘 < z) eq bp) in
+    let nzt : ¬ (t ≡ 𝟘) = λ eq. <_irrefl 𝟘 (subst (λ z. 𝟘 < z) eq t-pos) in
+    let r = m / b in
+    let r-pos : 𝟘 ≤ r = O.mul_cancel ℚ_algebra 𝟘 r b bp
+          (lin (cancel_division m b nzb & m-pos) (reify atom) unfold follows in tt) in
+    let size = O.abs_of_nonneg ℚ_algebra r r-pos in
+    let low = (abs-bounds (q - r)).1 in
+    let r-most : r ≤ t + t * u * (101 // 100) + nat 2 * tau =
+      lin (low & close & size & qt & r-pos) (reify atom) unfold follows in tt in
+    let back = cancel_division m b nzb in
+    let scaled = O.mul_mono ℚ_algebra r (t + t * u * (101 // 100) + nat 2 * tau) b
+          (total _ _ bp) r-most in
+    let small : nat 2 * tau * b ≤ b * t * u * (1 // 100) =
+      let floor : 1 // 2000000000 ≤ t =
+        lin t-lo (reify atom) unfold follows in tt in
+      let prod = O.mul_mono ℚ_algebra (1 // 2000000000) t b (total _ _ bp) floor in
+      lin (prod & b-lo) (reify atom) unfold follows in tt in
+    let m-most : m ≤ b * t + b * t * u * (102 // 100) =
+      lin (scaled & back & small) (reify atom) unfold follows in tt in
+    let tb = cancel_division m t nzt in
+    O.mul_cancel ℚ_algebra _ _ t t-pos (lin (tb & m-most) (reify atom) unfold follows in tt)
+
+pub agreed : (t v0 vf hi lo : Float) → Inputs v0 vf hi lo → Duration t
+    → T (F.fits binary64 t) → T (F.fits binary64 hi) → T (F.fits binary64 lo)
+    → Fast v0 vf hi lo → Quotient vf v0 t → t_star v0 vf hi lo ≤ horizon
+    → T (F.le (fast_time v0 vf hi lo) t)
+    → Admitted lo (F.div binary64 (F.sub binary64 vf v0) t) hi
+agreed t v0 vf hi lo h duration ft fh flo f cert short later =
+    let a = a_star v0 vf hi lo in
+    let qa = F.div binary64 (F.sub binary64 vf v0) a in
+    let q = F.div binary64 (F.sub binary64 vf v0) t in
+    let d = val (F.sub binary64 vf v0) in
+    let tm = time t duration ft in
+    let after = (le_iff _ t f.good.0 tm.0.0.0).0 later in
+    elim (capped-cases qa f.cert.good.0) [
+      | inl way ↦
+          -- The request is 7000 s itself, and the exact acceleration is inside the limits.
+          let is : val (fast_time v0 vf hi lo) ≡ nat 7000 = ap val way.1 ∙ thi-val in
+          let all : nat 7000 ≤ val t = lin (after & is) (reify atom) unfold follows in tt in
+          let best = t_star v0 vf hi lo in
+          let long : best ≤ val t = reals.Rational.RatLaws.≤_trans _ _ _ short all in
+          let nonneg = star-nonneg v0 vf hi lo f.pick in
+          let end = star-equation v0 vf hi lo f.pick in
+          let exact = cancel_division (val vf - val v0) (val t)
+                (divisor-nonzero t tm.0) in
+          let down : val lo ≤ 𝟘 = lin (braking lo h.3).2 (reify atom) unfold follows in tt in
+          let up : 𝟘 ≤ val hi = lin (driving hi h.2).1 (reify atom) unfold follows in tt in
+          let limits : (val lo ≤ val a) × (val a ≤ val hi) = elim (chosen-star v0 vf hi lo) [
+            | inl w ↦ lin (ap val w.1 & down & up) (reify atom) unfold follows in tt
+            | inr w ↦ lin (ap val w.1 & down & up) (reify atom) unfold follows in tt
+          ] in
+          let feasible : Feasible t v0 vf hi lo =
+            (O.mul_cancel ℚ_algebra _ _ (val t) tm.3
+               (lin (down ✕ long & limits.0 ✕ nonneg & end & exact) (reify atom) unfold follows in tt),
+             O.mul_cancel ℚ_algebra _ _ (val t) tm.3
+               (lin (up ✕ long & limits.1 ✕ nonneg & end & exact) (reify atom) unfold follows in tt)) in
+          requested-feasible t v0 vf hi lo h duration ft fh flo cert feasible
+      | inr way ↦
+          let qt : val qa ≤ val t = lin (after & ap val way.1) (reify atom) unfold follows in tt in
+          let qa-close = rounded qa (d / val a) (f.cert.good.0, f.cert.is) in
+          let raw = d / val t in
+          let error = abs-bounds (val q - raw) in
+          let up = (driving hi h.2).1 in
+          let down = (braking lo h.3).2 in
+          let nzt : ¬ (val t ≡ 𝟘) = divisor-nonzero t tm.0 in
+          let c-pos : 𝟘 ≤ inv (val t) = total _ _ (inv-pos (val t) tm.3) in
+          let within : (val lo + nat 2 * u * val lo + u * val lo * (8 // 10) ≤ val q)
+                       × (val q ≤ val hi + nat 2 * u * val hi + u * val hi * (8 // 10)) =
+            elim f.pick.signs [
+              | inl s ↦
+                  let same : a ≡ hi = elim (chosen-star v0 vf hi lo) [
+                    | inl w ↦ absurd (lin (down & ap val w.1 & s.1 (lin (down & ap val w.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+                    | inr w ↦ w.1
+                  ] in
+                  let dpos : 𝟘 ≤ d =
+                    lin (fl_nonneg binary64 (val vf - val v0) (lin s.0 (reify atom) unfold follows in tt)
+                         & cert.delta) (reify atom) unfold follows in tt in
+                  let b = val hi in
+                  let close = subst (λ z. abs (val qa - d / val z) ≤ u * abs (d / val z) + tau) same qa-close in
+                  let bound = agree-size d b (val t) (val qa) dpos up (driving hi h.2).2 tm.1 tm.3 qt close in
+                  let raw-pos : 𝟘 ≤ raw = lin (dpos ✕ c-pos) (reify atom) unfold follows in tt in
+                  let size = O.abs_of_nonneg ℚ_algebra raw raw-pos in
+                  (lin (error.1 & cert.close & size & raw-pos & down) (reify atom) unfold follows in tt,
+                    lin (error.0 & cert.close & size & bound & up) (reify atom) unfold follows in tt)
+              | inr s ↦
+                  let same : a ≡ lo = elim (chosen-star v0 vf hi lo) [
+                    | inl w ↦ w.1
+                    | inr w ↦ absurd (s.1 (lin (up & ap val w.1) (reify atom) unfold follows in tt))
+                  ] in
+                  let dneg : d ≤ 𝟘 =
+                    lin (fl_nonpos (val vf - val v0) (lin s.0 (reify atom) unfold follows in tt)
+                         & cert.delta) (reify atom) unfold follows in tt in
+                  let b = neg (val lo) in
+                  let m = neg d in
+                  let bl : min_accel ≤ b = lin down (reify atom) unfold follows in tt in
+                  let bh : b ≤ nat 1000000000 = lin (braking lo h.3).1 (reify atom) unfold follows in tt in
+                  let nzlo : ¬ (val lo ≡ 𝟘) =
+                    λ eq. lin (down & eq) (reify atom) unfold follows in tt in
+                  let ratio : d / val lo ≡ m / b = flip d (val lo) nzlo in
+                  let close = subst (λ z. abs (val qa - z) ≤ u * abs z + tau) ratio
+                        (subst (λ z. abs (val qa - d / val z) ≤ u * abs (d / val z) + tau) same qa-close) in
+                  let bound = agree-size m b (val t) (val qa) (lin dneg (reify atom) unfold follows in tt)
+                        bl bh tm.1 tm.3 qt close in
+                  let mirror : m / val t ≡ neg raw = ring (reify atom) (unfold alike in tt) in
+                  let raw-neg : raw ≤ 𝟘 =
+                    let mpos : 𝟘 ≤ m = lin dneg (reify atom) unfold follows in tt in
+                    lin (mpos ✕ c-pos) (reify atom) unfold follows in tt in
+                  let size = O.abs_of_nonpos ℚ_algebra raw raw-neg in
+                  (lin (error.1 & cert.close & size & bound & mirror & down) (reify atom) unfold follows in tt,
+                    lin (error.0 & cert.close & size & raw-neg & up) (reify atom) unfold follows in tt)
+            ] in
+          admitted-of q hi lo cert.good.0 h.2 fh h.3 flo within.0 within.1
+    ]
+
+-- ---- The velocity range
+
+abbrev pub huge : Float
+huge = F.fin false 3552713678800501 (RattleIntegers.Integer.pos 48)
+
+abbrev pub minus-huge : Float
+minus-huge = F.fin true 3552713678800501 (RattleIntegers.Integer.pos 48)
+
+huge-val : val huge ≡ nat 1000000000000000019884624838656
+unfolding val computes
+huge-val = refl
+
+minus-huge-val : val minus-huge ≡ neg (nat 1000000000000000019884624838656)
+unfolding val computes
+minus-huge-val = refl
+
+abbrev pub within-huge : Float → Float → Bool
+within-huge v0 vf =
+    (((F.le minus-huge v0) && (F.le v0 huge)) && (F.le minus-huge vf)) && (F.le vf huge)
+
+huge-finite : IsFinite huge
+huge-finite = tt
+
+minus-huge-finite : IsFinite minus-huge
+minus-huge-finite = tt
+
+pub inside : (v0 vf : Float) → IsFinite v0 → IsFinite vf → T (within-huge v0 vf)
+    → (abs (val v0) ≤ nat (2 ^ 100)) × (abs (val vf) ≤ nat (2 ^ 100))
+inside v0 vf f0 ff h =
+    let one = and_l _ _ h in
+    let two = and_l _ _ one in
+    let bound : (x : Float) → IsFinite x → T (F.le minus-huge x) → T (F.le x huge)
+                → abs (val x) ≤ nat (2 ^ 100) = λ x fx lo hi.
+      let l = (le_iff minus-huge x minus-huge-finite fx).0 lo in
+      let r = (le_iff x huge fx huge-finite).0 hi in
+      abs-limit (val x) (nat (2 ^ 100))
+        (lin (l & minus-huge-val) (reify atom) unfold follows in tt)
+        (lin (r & huge-val) (reify atom) unfold follows in tt) in
+    (bound v0 f0 (and_l _ _ two) (and_r _ _ two), bound vf ff (and_r _ _ one) (and_r _ _ h))
+
+-- Velocities that are not both within 1e30 are one more than 7000 s apart, unless equal.
+pub outside : (v0 vf : Float) → Velocity v0 → Velocity vf → within-huge v0 vf ≡ false
+    → abs (val vf - val v0) ≤ nat 7000000000000 → val v0 ≡ val vf
+outside v0 vf h0 hf far near =
+    let back : abs (val v0 - val vf) ≤ nat 7000000000000 =
+      let e : val v0 - val vf ≡ neg (val vf - val v0) = ring (reify atom) (unfold alike in tt) in
+      subst (λ z. abs z ≤ nat 7000000000000) (sym e)
+        (subst (λ z. z ≤ nat 7000000000000) (sym (O.abs-neg ℚ_algebra (val vf - val v0))) near) in
+    elim (≤_dec (nat (2 ^ 99)) (abs (val v0))) [
+      | inl large ↦ apart v0 vf h0 hf large back
+      | inr small0 ↦ elim (≤_dec (nat (2 ^ 99)) (abs (val vf))) [
+          | inl large ↦ sym (apart vf v0 hf h0 large near)
+          | inr smallf ↦
+              let pass : (x : Float) → Velocity x → ¬ (nat (2 ^ 99) ≤ abs (val x))
+                         → T (F.le minus-huge x) × T (F.le x huge) = λ x hx small.
+                let b = abs-bounds (val x) in
+                let s = total _ _ small in
+                ((le_iff minus-huge x minus-huge-finite hx.0).1
+                    (lin (b.1 & s & minus-huge-val) (reify atom) unfold follows in tt),
+                  (le_iff x huge hx.0 huge-finite).1
+                    (lin (b.0 & s & huge-val) (reify atom) unfold follows in tt)) in
+              let a = pass v0 h0 small0 in
+              let b = pass vf hf smallf in
+              absurd (subst T far (and_i _ _ (and_i _ _ (and_i _ _ a.0 a.1) b.0) b.1))
+        ]
+    ]
+
+-- A move between them is refused.
+pub far-long : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → within-huge v0 vf ≡ false → F.eq v0 vf ≡ false
+    → horizon < t_star v0 vf hi lo
+far-long v0 vf hi lo h fh flo far differ bad =
+    let p = picked v0 vf hi lo h fh flo in
+    let a = val (a_star v0 vf hi lo) in
+    let best = t_star v0 vf hi lo in
+    let nonneg = star-nonneg v0 vf hi lo p in
+    let end = star-equation v0 vf hi lo p in
+    let size : abs (val vf - val v0) ≡ best * abs a =
+      ap abs (sym end) ∙ O.abs-mul ℚ_algebra best a
+      ∙ ap (λ z. z * abs a) (O.abs_of_nonneg ℚ_algebra best nonneg) in
+    let scaled = O.mul_mono ℚ_algebra best horizon (abs a) (O.abs_nonneg ℚ_algebra a) bad in
+    let near : abs (val vf - val v0) ≤ nat 7000000000000 =
+      lin (size & scaled & p.most) (reify atom) unfold follows in tt in
+    let same = outside v0 vf h.0 h.1 far near in
+    subst T differ ((eq_iff v0 vf h.0.0 h.1.0).1 same)
+
+-- ---- From the plan to the clauses of `fastest`
+
+pub near-of-short : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → t_star v0 vf hi lo ≤ horizon → Near v0 vf
+near-of-short v0 vf hi lo h fh flo short =
+    choose (within-huge v0 vf) refl
+  where
+    choose : (b : Bool) → within-huge v0 vf ≡ b → Near v0 vf
+    choose true is = inl (inside v0 vf h.0.0 h.1.0 (RattleFloats.Proofs.Bounds.T_of_true _ is))
+    choose false is =
+      let p = picked v0 vf hi lo h fh flo in
+      let a = val (a_star v0 vf hi lo) in
+      let best = t_star v0 vf hi lo in
+      let nonneg = star-nonneg v0 vf hi lo p in
+      let end = star-equation v0 vf hi lo p in
+      let size : abs (val vf - val v0) ≡ best * abs a =
+        ap abs (sym end) ∙ O.abs-mul ℚ_algebra best a
+        ∙ ap (λ z. z * abs a) (O.abs_of_nonneg ℚ_algebra best nonneg) in
+      let scaled = O.mul_mono ℚ_algebra best horizon (abs a) (O.abs_nonneg ℚ_algebra a) short in
+      inr (outside v0 vf h.0 h.1 is (lin (size & scaled & p.most) (reify atom) unfold follows in tt))
+
+pub within-limits : (v0 vf hi lo : Float) → Inputs v0 vf hi lo
+    → T (F.le lo (a_star v0 vf hi lo)) × T (F.le (a_star v0 vf hi lo) hi)
+within-limits v0 vf hi lo h =
+    let up = driving hi h.2 in
+    let down = braking lo h.3 in
+    let order : val lo ≤ val hi = lin (up.1 & down.2) (reify atom) unfold follows in tt in
+    let both : (x : Float) → IsFinite x → val lo ≤ val x → val x ≤ val hi
+               → T (F.le lo x) × T (F.le x hi) = λ x fx p q.
+      ((le_iff lo x down.0 fx).1 p, (le_iff x hi fx up.0).1 q) in
+    elim (chosen-star v0 vf hi lo) [
+      | inl way ↦ subst (λ z. T (F.le lo z) × T (F.le z hi)) (sym way.1)
+          (both lo down.0 (≤_refl (val lo)) order)
+      | inr way ↦ subst (λ z. T (F.le lo z) × T (F.le z hi)) (sym way.1)
+          (both hi up.0 order (≤_refl (val hi)))
+    ]
+
+pub guaranteed : (v0 vf hi lo a t : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → a ≡ a_star v0 vf hi lo → t ≡ fast_time v0 vf hi lo
+    → t_star v0 vf hi lo ≤ horizon → Guaranteed v0 vf hi lo a t
+guaranteed v0 vf hi lo a t h fh flo ae te short =
+    let near = near-of-short v0 vf hi lo h fh flo short in
+    let f = fast v0 vf hi lo h fh flo near in
+    let time = fast_time v0 vf hi lo in
+    let duration : T (F.le zero time) × T (F.le time t_hi) =
+      ((le_iff zero time good-zero.0 f.good.0).1
+          (lin (zero-val & f.nonneg) (reify atom) unfold follows in tt),
+        (le_iff time t_hi f.good.0 good-thi.0).1
+          (lin (thi-val & f.most) (reify atom) unfold follows in tt)) in
+    let at : Guaranteed v0 vf hi lo (a_star v0 vf hi lo) time =
+      ((f.pick.good.0, f.good.0), within-limits v0 vf hi lo h, duration,
+        fast-reaches v0 vf hi lo h f short, fast-direction v0 vf hi lo h f,
+        fast-optimal v0 vf hi lo h f short, short) in
+    subst₂ (λ x y. Guaranteed v0 vf hi lo x y) (sym ae) (sym te) at
+
+pub fastest-of : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → (r : Result (Float × Float) motion-Error)
+    → Planned v0 vf hi lo r → Fastest v0 vf hi lo r
+fastest-of v0 vf hi lo h fh flo (Ok (a, t)) p = guaranteed v0 vf hi lo a t h fh flo p.0 p.1 p.2
+fastest-of v0 vf hi lo h fh flo (Err e) p = record { lower = p }

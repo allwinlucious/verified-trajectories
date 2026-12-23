@@ -17,9 +17,13 @@ Profile { a: f64, t: f64 }      v(s) = v0 + a·s   for 0 ≤ s ≤ t
 
 Two functions are asked for:
 
-- `fastest(v0, vf, a_max, a_min) -> Profile` reaches `vf` as soon as possible.
-- `with_duration(t_f, v0, vf, a_max, a_min) -> Option<Profile>` reaches `vf` at exactly `t_f`, or reports
+- `fastest(v0, vf, a_max, a_min) -> Result<Profile, Error>` reaches `vf` as soon as possible.
+- `with_duration(t_f, v0, vf, a_max, a_min) -> Result<Option<Profile>, Error>` reaches `vf` at exactly `t_f`, or reports
   that it can't. Several axes use it to finish together, at the slowest axis's time.
+
+The `Error` is one of the two under **Errors** below. It is part of the signature because whether a move is too
+long depends on the inputs together, so a plain `Profile` cannot express the refusal. The guarantees below speak
+of returned profiles.
 
 ## Inputs
 
@@ -58,13 +62,8 @@ limit, or a limit with magnitude outside `[L_LO, 1e9)`; for `with_duration`, `t_
 requested `t_f > 7e3 s`, are `ErrorTrajectoryDuration`. A valid `with_duration` request in
 `[T_LO, T_HI]` with no profile of exactly that duration still returns `None`.
 
-**Range and bound status.** The `velocity` binary still has the old range and the old bounds: it checks
-`|v0|, |vf| ≤ 1e6`, `a_max, |a_min| ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside
-that old range, has no error for a duration above `7e3`, proves `0 ≤ p.t ≤ 1e13` for `fastest`,
-uses `V_TOL = 1e-8` and `A_TOL = 1e-12`, and pads limits by `1.0000000000005`. The old proof's
-duration-accuracy bound is `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` (unchanged). Reaching the new range and bounds also
-needs the code padding tightened to about `1 + 2⁻⁵¹` and the proof bounds widened; the current binary
-does not yet accept either.
+**Range and bound status.** The `velocity` crate meets this spec over the whole range, with these bounds,
+proved with no axioms or unproved modules. See [its notes](../rattle/velocity/NOTES.md).
 
 ## What `fastest` guarantees
 
@@ -115,9 +114,9 @@ of one division", without saying whether the rounding applies to the exact quoti
 the division at large limits: near `a_max = 1e6`, one ulp is about `1.2e-10`. The tolerance is now relative, at
 `A_TOL = 2⁻⁵⁰`, and item 5 is exact: when an acceleration within the true limits exists, `with_duration` must
 find one. Computing `(vf − v0) / t_f` in `f64` has a relative error below `4.5e-16`, far inside `A_TOL`; the code
-padding around the limit should be tightened to `1 + 2⁻⁵¹` with the proof (not yet done in the current binary).
+pads each limit by `1 + 2⁻⁵¹`.
 
-The optimality proof, proved in AnTT by `requested-agrees` and `motion-with_duration-returns-clause-agrees`:
+The optimality proof, proved in AnTT by `agreed` and `motion-with_duration-returns-clause-agrees`:
 
 6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
    Both contracts use `fast_time`, which `fastest` proves equal to its returned duration. This
@@ -134,6 +133,8 @@ in:   id kind v0 vf a_max a_min t_f        kind is `fastest` or `with_duration`;
       lines starting with `#` are skipped
 out:  id ok t a v_end                       for a profile; v_end = v0 + a·t, computed in f64
       id none 0 0 0                         when with_duration returns None
+      id ErrorInvalidInput 0 0 0            for inputs refused as invalid
+      id ErrorTrajectoryDuration 0 0 0      for a duration above T_HI
 ```
 
 Numbers are written so that they read back as the same `f64` (17 significant digits, or shortest round-trip).
@@ -146,7 +147,8 @@ public API, using a velocity control interface with a second-order (jerk-unlimit
 fetched at a pinned commit when the tests build, and none of its code is in this repository.
 
 - Random inputs across the old allowed ranges, plus every corner: `±V`, `A_LO`, `A_HI`, `T_LO`, `T_HI`,
-  `v0 = vf`, and `vf − v0` of one ulp. The test generator has not yet been extended to the new range.
+  `v0 = vf`, and `vf − v0` of one ulp. The Ruckig comparison still uses the old ranges.
+  `tests/velocity_range.py` checks the binary against this spec over the new range, without Ruckig.
 - For each input, both answers must meet this spec. Durations must agree to `1e-12` relative, and
   `with_duration` must succeed or fail on the same inputs.
 - Every disagreement is listed in the test report with its input. It is then either a gap in this spec,

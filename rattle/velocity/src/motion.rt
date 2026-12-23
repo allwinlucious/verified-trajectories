@@ -17,60 +17,125 @@ impl Model for Profile {
     ghost Profile = { λ a t. (a, t) };
 }
 
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+}
+
+// Whether the least duration (vf - v0) / a is above 7000 s, decided over the reals.
+// The rounded values settle it unless they are equal; then their rounding errors do.
 #[total]
-pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Profile
-    where l >= 1, logic l
-    requires { specs.Inputs v0 vf a_max a_min }
-    ensures finite { IsFinite result.0 × IsFinite result.1 }
-    ensures limits { T (le a_min result.0) × T (le result.0 a_max) }
-    ensures duration { T (le specs.zero result.1) × T (le result.1 specs.t_hi) }
-    ensures reaches { specs.Reaches v0 vf result.0 result.1 }
-    ensures direction {
-        (T (lt v0 vf) → T (lt specs.zero result.0))
-        × (T (lt vf v0) → T (lt result.0 specs.zero))
-        × (T (eq v0 vf) → T (eq result.1 specs.zero))
+pub fn too_long(v0: f64, vf: f64, a: f64) -> bool
+    requires { specs.Askable v0 vf a }
+    ensures long { result ≡ true → specs.Long v0 vf a }
+    ensures short { result ≡ false → specs.Short v0 vf a }
+{
+    let h = 7000.0 * a;
+    let w = -v0;
+    let d = vf + w;
+    if d == h {
+        let f = d - vf;
+        let e1 = (vf - (d - f)) + (w - f);
+        let e2 = 7000.0f64.mul_add(a, -h);
+        if 0.0 < a {
+            e2 < e1
+        } else {
+            e1 < e2
+        }
+    } else if 0.0 < a {
+        h < d
+    } else {
+        d < h
     }
-    ensures optimal { specs.Optimal v0 vf a_max a_min result.1 }
+}
+
+// The fastest profile, or the refusal of a move that takes more than 7000 s.
+#[total]
+pub fn plan(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
+    requires { specs.Inputs v0 vf a_max a_min }
+    ensures planned { specs.Planned v0 vf a_max a_min result }
 {
     let a = if vf < v0 { a_min } else { a_max };
+    // Velocities beyond 1e30 are at least 2^46 apart unless equal.
+    let near = (-1e30 <= v0) & (v0 <= 1e30) & (-1e30 <= vf) & (vf <= 1e30);
+    if !near {
+        if v0 != vf {
+            return Err(Error::TrajectoryDuration);
+        }
+    }
+    if too_long(v0, vf, a) {
+        return Err(Error::TrajectoryDuration);
+    }
     let delta = vf - v0;
-    let t = delta / a;
-    Profile { a, t }
+    let quotient = delta / a;
+    // Rounding can carry a quotient that is at most 7000 over the reals one step above it.
+    let t = if 7000.0 < quotient { 7000.0 } else { quotient };
+    Ok(Profile { a, t })
 }
 
 #[total]
-pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Option<Profile>
+pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { specs.Inputs v0 vf a_max a_min }
+    ensures outcome { specs.Fastest v0 vf a_max a_min result }
+    ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
+{
+    plan(v0, vf, a_max, a_min)
+}
+
+#[total]
+pub fn with_duration(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64)
+    -> Result<Option<Profile>, Error>
     requires { specs.Inputs v0 vf a_max a_min }
     requires { specs.Duration t_f }
-    ensures accepted { specs.Accepted t_f v0 vf a_max a_min result }
-    ensures feasible { specs.Feasible t_f v0 vf a_max a_min → specs.IsSome result }
-    ensures agrees { T (le (specs.fast_time v0 vf a_max a_min) t_f) → specs.IsSome result }
+    ensures outcome { specs.Timed t_f v0 vf a_max a_min result }
+    ensures agrees { specs.Agrees t_f v0 vf a_max a_min result }
 {
+    let fast = match plan(v0, vf, a_max, a_min) {
+        Ok(p) => p,
+        Err(e) => return Err(e),
+    };
     let delta = vf - v0;
     let a = delta / t_f;
-    let lower = a_min * 1.0000000000005;
-    let upper = a_max * 1.0000000000005;
+    let lower = a_min * 1.0000000000000004;
+    let upper = a_max * 1.0000000000000004;
     if (lower <= a) & (a <= upper) {
-        Some(Profile { a, t: t_f })
+        Ok(Some(Profile { a, t: t_f }))
     } else {
-        None
+        Ok(None)
     }
 }
 
 // Validate the domain before crossing from the text protocol into the verified API.
 #[total]
-pub fn run_case(fixed: bool, v0: f64, vf: f64, a_max: f64, a_min: f64, t_f: f64) -> Option<Profile> {
-    if !((-1e6 <= v0) & (v0 <= 1e6) & (-1e6 <= vf) & (vf <= 1e6)
-        & (1e-6 <= a_max) & (a_max <= 1e6) & (-1e6 <= a_min) & (a_min <= -1e-6)) {
-        return None;
+pub fn run_case<level l>(fixed: bool, v0: f64, vf: f64, a_max: f64, a_min: f64, t_f: f64)
+    -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Answer fixed v0 vf a_max a_min t_f result }
+{
+    if !(v0.is_finite() & vf.is_finite()) {
+        return Err(Error::InvalidInput);
+    }
+    if !((1e-6 <= a_max) & (a_max < 1e9)) {
+        return Err(Error::InvalidInput);
+    }
+    if !((-1e9 < a_min) & (a_min <= -1e-6)) {
+        return Err(Error::InvalidInput);
     }
     if fixed {
-        if (1e-9 <= t_f) & (t_f <= 1e13) {
-            with_duration(t_f, v0, vf, a_max, a_min)
-        } else {
-            None
+        if !(t_f.is_finite() & (1e-9 <= t_f)) {
+            return Err(Error::InvalidInput);
         }
+        if 7000.0 < t_f {
+            return Err(Error::TrajectoryDuration);
+        }
+        with_duration(t_f, v0, vf, a_max, a_min)
     } else {
-        Some(fastest(v0, vf, a_max, a_min))
+        match fastest(v0, vf, a_max, a_min) {
+            Ok(p) => Ok(Some(p)),
+            Err(e) => Err(e),
+        }
     }
 }
