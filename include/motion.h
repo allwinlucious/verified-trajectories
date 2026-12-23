@@ -44,7 +44,9 @@ typedef struct {
     uint64_t words[13];
 } motion_trajectory;
 
-/* The fastest motion from input->current to input->target within input->limits. */
+/* Plans a motion from input->current to input->target under input->limits: the solver for the
+ * input answers, under its proved contract. No theorem says that what motion_sample returns
+ * stays within the limits or ends on the target. */
 uint32_t motion_plan(const motion_input *input, motion_trajectory *out);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.

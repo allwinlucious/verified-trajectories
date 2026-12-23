@@ -56,7 +56,8 @@ state, is not in these figures; it has its [own tests](rattle/position_jerk_gene
 8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are slower: in that run 38 to 150 µs end to
 end, against about 3 µs. The two that took over 100 µs have since been made 30 to 40 times faster
 ([measured](docs/moving-states-speed.md#velocity-and-position-from-any-state) on another machine). The any-state
-jerk-limited solver is far slower: 1 to 5 ms a call on average, and 89 ms on the slowest input found.
+jerk-limited solver takes 0.1 to 0.4 ms a call on average ([measured](docs/general-solver-speed.md#done-the-first-two-steps)
+on a server), and 14 ms on the slowest input found.
 
 ## Use it from Python, Rust or C
 
@@ -72,6 +73,12 @@ move.duration      # 1.3833333333333333 s
 move.sample(0.5)   # State(p=0.3083333333333333, v=0.9999999999999999, a=0.0)
 ```
 
+**No theorem says that the sampled motion stays within the limits or ends on the target.** What is proved: `plan`
+answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact state
+of the planned phases, rounded toward zero. The tests check the limits and the end state at about a hundred times of
+each motion they plan, and a test is not a proof. There is no control loop yet, and the
+[spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
 answer raise `motion.InvalidInput` or `motion.TrajectoryDuration`. Build the shared library once (x86-64 Linux, or
 emulated; needs the Rattle compiler, see
@@ -84,11 +91,6 @@ docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py
 ```
 
 C and C++ include [`include/motion.h`](include/motion.h) and link the same file. Rust depends on `//motion`.
-
-**Proved:** `plan` answers as the solver for that input does, under that solver's proved contract, and `sample`
-returns the exact state of the planned phases, rounded toward zero. **Not proved yet:** one theorem that the sampled
-motion stays within the limits and ends on the target; the tests check that on every motion they plan. There is no
-control loop yet, and the [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
 
 ## What works, and what does not yet
 

@@ -8,7 +8,11 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** a first version is built: planning, sampling and the duration, for one joint
 ([`rattle/motion`](../rattle/motion/); what it does and does not do is in *The first version* below). The rest of
-this spec (controller, extrema, checking input, recovery, first time at a position) is not built. *Proof
+this spec (controller, extrema, checking input, recovery, first time at a position) is not built. **The first version
+differs from this spec** (details under *Known differences*): jerk-limited position control refuses some inputs that
+have a motion; a state within `τ` past a limit raises that limit on both sides; there is no controller, so no stored
+state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. No
+theorem says that the sampled motion stays within the limits or ends on the target. *Proof
 obligations* lists what must be proved, *Open questions* what is not decided. Statements about the existing solvers
 refer to their own specs.
 
@@ -44,10 +48,11 @@ binary64 number; otherwise the input goes to the next row that applies.
 
 - That the sampled function itself has guarantees 1 to 4. Each solver proves them about its own reading of its
   row of numbers; `motion`'s specs read the same row again for sampling, and no theorem joins the two. The tests
-  ([`tests/check_library.py`](../tests/check_library.py)) sample every planned motion and check the limits,
-  continuity, the end state and the duration.
-- The sample error bound of guarantee 6 is met for the exact state of the phases; the step to the held target at
-  `T` (`E_p, E_v, E_a` of guarantee 2) has no theorem of its own for the reason above.
+  ([`tests/check_library.py`](../tests/check_library.py)) sample each planned motion at 97 times and check the
+  limits, continuity, the end state and the duration.
+- `sample` returns the exact state of the phases rounded toward zero. No theorem states that this meets the `β`
+  bounds of guarantee 6, and the step to the held target at `T` (`E_p, E_v, E_a` of guarantee 2) has no theorem for
+  the reason above.
 
 **Known differences** from the rules below, in this version:
 

@@ -1,11 +1,12 @@
-"""One-joint motion planning: the fastest motion within limits, and its states over time.
+"""One-joint motion planning over the proved solvers: `plan` a motion, then `sample` it.
 
     import motion
     trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
     trajectory.duration          # seconds
     trajectory.sample(0.5)       # State(p, v, a)
 
-What is proved and what is not: "The first version" in spec/library-and-online-loop.md.
+No theorem says that the sampled states stay within the limits or end on the target. What is
+proved and what is not: "The first version" in spec/library-and-online-loop.md.
 
 A thin ctypes layer over include/motion.h. The shared library is built by
 `bazel build //ffi:motion_shared` in rattle/ (x86-64 Linux); point MOTION_LIBRARY at it, or

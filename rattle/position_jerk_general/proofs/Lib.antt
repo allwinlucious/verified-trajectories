@@ -23,6 +23,7 @@ pub mod Judge
 pub mod Level
 pub mod Mirror
 pub mod Named
+pub mod Once
 pub mod Orient
 pub mod Pair
 pub mod Phase
@@ -81,17 +82,35 @@ from Rattle.position_jerk_general.crate.needs use
     model-decide-returns-goal, solve-row_cruise-returns-goal, solve-row_ramp-returns-then-leq-goal, solve-row_ramp-returns-then-leq-2-goal, solve-row_ramp-returns-goal, solve-row_held-returns-then-atleast-goal, solve-row_held-returns-goal, solve-row_flat-returns-then-leq-goal, solve-row_flat-returns-goal,
     solve-row-returns-then-n-eq1-goal, solve-row-returns-then-n-eq7-goal, solve-row-returns-goal,
     solve-finish-returns-then-not-arrive-goal, solve-finish-returns-goal, solve-solve-returns-goal,
-    model-arrive-returns-goal, model-arrive-returns-then-leq-goal, model-copy-returns-goal, model-leq-returns-goal, solve-find-returns-goal, solve-find-returns-then-fuel-eq0-goal, solve-find-returns-then-hi-lo-goal,
-    solve-find_time-returns-goal, solve-find_time-returns-then-fuel-eq0-goal, solve-find_time-returns-then-hi-lo-goal, solve-floor-returns-goal, solve-least_time-returns-goal, solve-plain-returns-goal
+    model-arrive-returns-goal, model-arrive-returns-then-leq-goal, model-copy-returns-goal, model-leq-returns-goal, solve-find-returns-goal, solve-find-returns-then-hi-lo-goal,
+    solve-find_time-returns-goal, solve-find_time-returns-then-hi-lo-goal, solve-floor-returns-goal, solve-least_time-returns-goal, solve-least_time-returns-then-arrive-goal, solve-plain-returns-goal
+from Rattle.position_jerk_general.crate.needs use
+    model-oriented-returns-clause-ordered-goal, model-other-returns-clause-ordered-goal,
+    solve-plain-floor-requires-clause-sign-goal,
+    solve-switch_word-floor-requires-clause-sign-goal,
+    solve-row_ramp-floor-m-requires-clause-sign-goal,
+    solve-row_held-floor-requires-clause-sign-goal,
+    solve-row_held-floor-else-up-requires-clause-sign-goal,
+    solve-row_gap-floor-requires-clause-sign-goal,
+    solve-hold_word-floor-requires-clause-sign-goal,
+    solve-row_ramp-floor-p-requires-clause-sign-goal,
+    solve-row_ramp-floor-requires-clause-sign-goal,
+    solve-row_ramp-floor-else-up-requires-clause-sign-goal,
+    solve-row_flat-floor-k-requires-clause-sign-goal,
+    solve-row-row_ramp-requires-clause-sign-goal,
+    solve-solve-finish-requires-clause-sign-goal
 from native.Rat.Dec use T
 from reals.Rational.Rat use leb as qleb
 from native.Rat use leb→≤, ≤→leb
 from Rattle.position_jerk_general.specs.Model use arrive, decide
 from Rattle.position_jerk_general.specs.Solve use finish, floor, least_time, plain, row, row_cruise, row_flat, row_held, row_ramp, solve
-from Steps use close, done, inward, onward
-from Rattle.position_jerk_general.crate.proofs.Input use none_right, row_right
+from Rattle.position_jerk_general.crate.proofs.Input use none_right, once_right, row_right
+from Rattle.position_jerk_general.crate.proofs.Grid use lessen, widen
+from Rattle.position_jerk_general.crate.proofs.Once use back_no, back_yes, count0, floor_is, found, half0, scaled0
+from Rattle.position_jerk_general.crate.needs use check-fastest-returns-clause-optimal-goal, check-find-returns-clause-found-goal, check-find-solve-requires-clause-sign-goal
 from Rattle.position_jerk_general.crate.needs use
-    check-fastest-returns-clause-optimal-goal, check-fastest_between-returns-clause-optimal-goal
+    check-fastest_between-returns-clause-optimal-goal, check-find_between-returns-clause-found-goal,
+    check-find_between-solve-requires-clause-sign-goal
 from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
 from RattleGenerated.Prelude use Err, Ok, Result
 
@@ -235,50 +254,120 @@ model-leq-returns k = leb_is _ _ _ k.at_most.ensures.value k.at_most.ensures.bac
 pub model-copy-returns {𝓁} : model-copy-returns-goal {𝓁}
 model-copy-returns k = rw (k.times.ensures.value, k.num.ensures.value) (ring (reify atom) (unfold alike in tt))
 
-pub solve-find-returns-then-fuel-eq0 {𝓁} : solve-find-returns-then-fuel-eq0-goal {𝓁}
-solve-find-returns-then-fuel-eq0 k = sym (done _ _ _ _ k.if-fuel-eq0.is)
-
+-- One probe of the search for a word of the row, and of the search for the least time.
 pub solve-find-returns-then-hi-lo {𝓁} : solve-find-returns-then-hi-lo-goal {𝓁}
-solve-find-returns-then-hi-lo k = sym (close _ _ _ _ k.if-hi-lo.is)
+solve-find-returns-then-hi-lo k = (omega, omega, inl refl, inl (sym k.if-hi-lo.is))
 
 pub solve-find-returns {𝓁} : solve-find-returns-goal {𝓁}
-solve-find-returns k = elim k.if-atleast.branch [
-    | inl w ↦ w.value-is ∙ w.find.ensures.value ∙ sym (rw (k.mid.is) (onward _ _ _ _ k.if-fuel-eq0.is k.if-hi-lo.is
-        (sym (subst (λ x. k.atleast.result ≡ specs.atleast x k.args.sigma.now.0 k.args.g.now.0) (k.sub.ensures.value ∙ ap (λ x. k.args.alpha.now.0 ⊟ x) (k.times.ensures.value ∙ ap (λ x. k.args.beta.now.0 ⊠ x) (k.decode.ensures.value ∙ ap value k.mid.is))) k.atleast.ensures.value) ∙ w.if-atleast.is)))
-    | inr w ↦ w.value-is ∙ w.find-else-atleast.ensures.value ∙ sym (rw (k.mid.is) (inward _ _ _ _ k.if-fuel-eq0.is k.if-hi-lo.is
-        (sym (subst (λ x. k.atleast.result ≡ specs.atleast x k.args.sigma.now.0 k.args.g.now.0) (k.sub.ensures.value ∙ ap (λ x. k.args.alpha.now.0 ⊟ x) (k.times.ensures.value ∙ ap (λ x. k.args.beta.now.0 ⊠ x) (k.decode.ensures.value ∙ ap value k.mid.is))) k.atleast.ensures.value) ∙ w.if-atleast.is)))
+solve-find-returns k =
+    let test = specs.fits k.args.alpha.now.0 k.args.beta.now.0 k.args.sigma.now.0 k.args.g.now.0 in
+    let mid = k.probe-next.result.0 in
+    let asked : k.atleast.result ≡ test mid = k.atleast.ensures.value
+        ∙ ap (λ x. specs.atleast x k.args.sigma.now.0 k.args.g.now.0) (k.sub.ensures.value
+          ∙ ap (λ x. k.args.alpha.now.0 ⊟ x) (k.times.ensures.value ∙ ap (λ x. k.args.beta.now.0 ⊠ x) k.decode.ensures.value)) in
+    elim k.if-atleast.branch [
+    | inl w ↦ subst (specs.Last test k.args.lo k.args.hi) (sym w.value-is)
+        (widen test k.args.lo k.args.hi mid _ (sym asked ∙ w.if-atleast.is) omega w.find.ensures.value)
+    | inr w ↦ subst (specs.Last test k.args.lo k.args.hi) (sym w.value-is)
+        (lessen test k.args.lo k.args.hi mid _ (sym asked ∙ w.if-atleast.is) omega w.find-else-atleast.ensures.value)
   ]
 
 pub solve-floor-returns {𝓁} : solve-floor-returns-goal {𝓁}
-unfolding floor
-solve-floor-returns k = k.find.ensures.value
+solve-floor-returns k = floor_is _ _ _ _ _ k.requires.sign k.find.ensures.value
 
 pub solve-plain-returns {𝓁} : solve-plain-returns-goal {𝓁}
 unfolding plain
 solve-plain-returns k = k.floor.ensures.value ∙ rw (k.num.ensures.value, k.num-2.ensures.value, k.num-3.ensures.value) refl
 
-pub solve-find_time-returns-then-fuel-eq0 {𝓁} : solve-find_time-returns-then-fuel-eq0-goal {𝓁}
-solve-find_time-returns-then-fuel-eq0 k = sym (done _ _ _ _ k.if-fuel-eq0.is)
-
 pub solve-find_time-returns-then-hi-lo {𝓁} : solve-find_time-returns-then-hi-lo-goal {𝓁}
-solve-find_time-returns-then-hi-lo k = sym (close _ _ _ _ k.if-hi-lo.is)
+solve-find_time-returns-then-hi-lo k = (omega, omega, inl refl, inl (sym k.if-hi-lo.is))
 
 pub solve-find_time-returns {𝓁} : solve-find_time-returns-goal {𝓁}
-solve-find_time-returns k = elim k.if-arrive.branch [
-    | inl w ↦ w.value-is ∙ w.find_time.ensures.value ∙ sym (rw (k.mid.is) (inward _ _ _ _ k.if-fuel-eq0.is k.if-hi-lo.is
-        (ap not (sym (subst (λ x. k.arrive.result ≡ specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x) (k.times.ensures.value ∙ rw (k.num.ensures.value) (ap (λ x. (3 // 1) ⊠ x) (k.decode.ensures.value ∙ ap value k.mid.is))) k.arrive.ensures.value) ∙ w.if-arrive.is))))
-    | inr w ↦ w.value-is ∙ w.find_time-else-arrive.ensures.value ∙ sym (rw (k.mid.is) (onward _ _ _ _ k.if-fuel-eq0.is k.if-hi-lo.is
-        (ap not (sym (subst (λ x. k.arrive.result ≡ specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x) (k.times.ensures.value ∙ rw (k.num.ensures.value) (ap (λ x. (3 // 1) ⊠ x) (k.decode.ensures.value ∙ ap value k.mid.is))) k.arrive.ensures.value) ∙ w.if-arrive.is))))
+solve-find_time-returns k =
+    let test = specs.late k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 in
+    let mid = k.probe-next.result.0 in
+    let asked : not k.arrive.result ≡ test mid = ap not (k.arrive.ensures.value
+        ∙ ap (λ x. specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x)
+          (k.times.ensures.value ∙ rw (k.num.ensures.value, k.decode.ensures.value) refl)) in
+    elim k.if-arrive.branch [
+    | inl w ↦ subst (specs.Last test k.args.lo k.args.hi) (sym w.value-is)
+        (lessen test k.args.lo k.args.hi mid _ (sym asked ∙ ap not w.if-arrive.is) omega w.find_time.ensures.value)
+    | inr w ↦ subst (specs.Last test k.args.lo k.args.hi) (sym w.value-is)
+        (widen test k.args.lo k.args.hi mid _ (sym asked ∙ ap not w.if-arrive.is) omega w.find_time-else-arrive.ensures.value)
   ]
+
+pub solve-least_time-returns-then-arrive {𝓁} : solve-least_time-returns-then-arrive-goal {𝓁}
+unfolding least_time
+solve-least_time-returns-then-arrive k once =
+    let at0 = subst (λ x. k.arrive.result ≡ specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x) k.num.ensures.value k.arrive.ensures.value in
+    sym (rw (sym at0, k.if-arrive.is) refl)
 
 pub solve-least_time-returns {𝓁} : solve-least_time-returns-goal {𝓁}
 unfolding least_time
-solve-least_time-returns k =
-    let asked : specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 (0 // 1) ≡ k.arrive.result =
-        subst (λ x. specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x ≡ k.arrive.result) k.num.ensures.value (sym k.arrive.ensures.value) in
-    elim k.if-arrive.branch [
-    | inl w ↦ w.value-is ∙ sym (rw (asked, w.if-arrive.is) refl)
-    | inr w ↦ w.value-is ∙ ap (λ x. x + 1) w.find_time.ensures.value ∙ sym (rw (asked, w.if-arrive.is) refl)
+solve-least_time-returns k once =
+    let at0 = subst (λ x. k.arrive.result ≡ specs.arrive k.args.n k.args.s.now.0 k.args.v.now.0 k.args.a.now.0 x) k.num.ensures.value k.arrive.ensures.value in
+    ap (λ x. x + 1) (found _ _ once k.find_time.ensures.value) ∙ sym (rw (sym at0, k.if-arrive.is) refl)
+
+-- No search divides by a negative number, and both sides have their ends in order.
+pub solve-plain-floor-requires-clause-sign {𝓁} : solve-plain-floor-requires-clause-sign-goal {𝓁}
+solve-plain-floor-requires-clause-sign k = count0 3 _ k.num.ensures.value
+
+pub solve-switch_word-floor-requires-clause-sign {𝓁} : solve-switch_word-floor-requires-clause-sign-goal {𝓁}
+solve-switch_word-floor-requires-clause-sign k = count0 3 _ k.num-then-leq.ensures.value
+
+pub solve-row_ramp-floor-m-requires-clause-sign {𝓁} : solve-row_ramp-floor-m-requires-clause-sign-goal {𝓁}
+solve-row_ramp-floor-m-requires-clause-sign k = count0 3 _ k.num-then-leq.ensures.value
+
+pub solve-row_held-floor-requires-clause-sign {𝓁} : solve-row_held-floor-requires-clause-sign-goal {𝓁}
+solve-row_held-floor-requires-clause-sign k = count0 3 _ k.num-then-up.ensures.value
+
+pub solve-row_held-floor-else-up-requires-clause-sign {𝓁} : solve-row_held-floor-else-up-requires-clause-sign-goal {𝓁}
+solve-row_held-floor-else-up-requires-clause-sign k = count0 3 _ k.num-else-up.ensures.value
+
+pub solve-row_gap-floor-requires-clause-sign {𝓁} : solve-row_gap-floor-requires-clause-sign-goal {𝓁}
+solve-row_gap-floor-requires-clause-sign k = count0 3 _ k.num-2.ensures.value
+
+pub solve-hold_word-floor-requires-clause-sign {𝓁} : solve-hold_word-floor-requires-clause-sign-goal {𝓁}
+solve-hold_word-floor-requires-clause-sign k = scaled0 3 _ _ _ k.num.ensures.value k.requires.sign k.times.ensures.value
+
+pub solve-row_ramp-floor-p-requires-clause-sign {𝓁} : solve-row_ramp-floor-p-requires-clause-sign-goal {𝓁}
+solve-row_ramp-floor-p-requires-clause-sign k = scaled0 6 _ _ _ k.num.ensures.value k.requires.sign.1 k.times-six.ensures.value
+
+pub solve-row_ramp-floor-requires-clause-sign {𝓁} : solve-row_ramp-floor-requires-clause-sign-goal {𝓁}
+solve-row_ramp-floor-requires-clause-sign k = scaled0 6 _ _ _ k.num.ensures.value k.requires.sign.1 k.times-six.ensures.value
+
+pub solve-row_ramp-floor-else-up-requires-clause-sign {𝓁} : solve-row_ramp-floor-else-up-requires-clause-sign-goal {𝓁}
+solve-row_ramp-floor-else-up-requires-clause-sign k = scaled0 6 _ _ _ k.num.ensures.value k.requires.sign.1 k.times-six.ensures.value
+
+pub solve-row_flat-floor-k-requires-clause-sign {𝓁} : solve-row_flat-floor-k-requires-clause-sign-goal {𝓁}
+solve-row_flat-floor-k-requires-clause-sign k = scaled0 6 _ _ _ k.num-2.ensures.value k.requires.sign k.times-3.ensures.value
+
+pub solve-row-row_ramp-requires-clause-sign {𝓁} : solve-row-row_ramp-requires-clause-sign-goal {𝓁}
+solve-row-row_ramp-requires-clause-sign k =
+    let l = k.fields_of-s.l.0 in
+    let r = k.fields_of-s.r.0 in
+    let a = k.args.a.now.0 in
+    let x = k.times-x.result.0 in
+    let left : k.plus.result.0 ≡ x ⊠ x ⊞ (r ⊟ l) = k.plus.ensures.value ∙ rw (k.sq.ensures.value, k.sub-c.ensures.value) refl in
+    let right : k.times-3.result.0 ≡ (2 // 1) ⊠ a ⊠ x =
+      k.times-3.ensures.value ∙ ap (λ q. q ⊠ x) (k.times-2.ensures.value ∙ ap (λ q. q ⊠ a) k.num.ensures.value) in
+    (k.requires.sign.0, half0 l r a x (subst (λ s. s.0.1 ≼ s.0.2) k.fields_of-s.is k.requires.sign.1) k.requires.sign.0
+      (sym (λ i. qleb (left i) (right i)) ∙ sym k.leq.ensures.value ∙ k.if-leq.is))
+
+pub solve-solve-finish-requires-clause-sign {𝓁} : solve-solve-finish-requires-clause-sign-goal {𝓁}
+solve-solve-finish-requires-clause-sign k =
+    (scaled0 3 _ _ _ k.num.ensures.value k.requires.sign k.times.ensures.value, k.oriented-s.ensures.ordered, k.other-t.ensures.ordered)
+
+pub model-oriented-returns-clause-ordered {𝓁} : model-oriented-returns-clause-ordered-goal {𝓁}
+model-oriented-returns-clause-ordered k = elim k.if-back.branch [
+    | inl w ↦ subst (λ q. q.0.0.1 ≼ q.0.0.2) (sym w.value-is) (back_yes _ _ _ (sym k.back.ensures.value ∙ w.if-back.is))
+    | inr w ↦ subst (λ q. q.0.0.1 ≼ q.0.0.2) (sym w.value-is) (back_no _ _ _ (sym k.back.ensures.value ∙ w.if-back.is))
+  ]
+
+pub model-other-returns-clause-ordered {𝓁} : model-other-returns-clause-ordered-goal {𝓁}
+model-other-returns-clause-ordered k = elim k.if-back.branch [
+    | inl w ↦ subst (λ q. q.0.0.1 ≼ q.0.0.2) (sym w.value-is) (back_yes _ _ _ (sym k.back.ensures.value ∙ w.if-back.is))
+    | inr w ↦ subst (λ q. q.0.0.1 ≼ q.0.0.2) (sym w.value-is) (back_no _ _ _ (sym k.back.ensures.value ∙ w.if-back.is))
   ]
 
 pub model-arrive-returns {𝓁} : model-arrive-returns-goal {𝓁}
@@ -349,10 +438,61 @@ pub solve-solve-returns {𝓁} : solve-solve-returns-goal {𝓁}
 unfolding solve
 solve-solve-returns known = grind_qf
 
--- What the solver finds is the fastest motion within the limits.
 rest : (d u b w f v a j : ℕ) → specs.Inputs d u b w f v a j → specs.Rest u b w f v a j
 rest d u b w f v a j ok = (ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7, ok.8, ok.9, ok.10, ok.11, ok.12, ok.13, ok.14, ok.15, ok.16)
 
+-- The solver's answer, for the numbers that the input words stand for.
+reached : {d d' u u' b b' w w' f f' v v' a a' j j' : ℚ} (r : specs.Found)
+    → d ≡ d' → u ≡ u' → b ≡ b' → w ≡ w' → f ≡ f' → v ≡ v' → a ≡ a' → j ≡ j'
+    → (specs.Settles d u b w f v a j → r ≡ solve d u b w f v a j) → specs.Settles d' u' b' w' f' v' a' j' → r ≡ solve d' u' b' w' f' v' a' j'
+reached r ed eu eb ew ef ev ea ej h =
+    subst (λ x. x) (λ i. specs.Settles (ed i) (eu i) (eb i) (ew i) (ef i) (ev i) (ea i) (ej i)
+      → r ≡ solve (ed i) (eu i) (eb i) (ew i) (ef i) (ev i) (ea i) (ej i)) h
+
+pub check-find-solve-requires-clause-sign {𝓁} : check-find-solve-requires-clause-sign-goal {𝓁}
+check-find-solve-requires-clause-sign k =
+    lin (k.decode-3.ensures.value & k.prove.9.0 & //_mono 0 4722366482869645 4722366482869645213696 omega & zero-// 4722366482869645213696)
+      (reify atom) unfold follows in tt
+
+pub check-find-returns-clause-found {𝓁} : check-find-returns-clause-found-goal {𝓁}
+check-find-returns-clause-found k =
+    let i = k.args in
+    let ok = k.prove in
+    let is : k.solve.result ≡ solve (value i.d) (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j) =
+      reached _ k.decode-2.ensures.value k.decode-du.ensures.value k.decode-db.ensures.value k.decode-dw.ensures.value k.decode-df.ensures.value
+        k.decode-dv.ensures.value k.decode-3.ensures.value k.decode-dj.ensures.value k.solve.ensures.value
+        (once_right (specs.value i.d) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a
+            (rest i.d i.u i.b i.w i.f i.v i.a i.j ok)) in
+    elim k.match-solve.branch [
+      | inl way ↦ subst (specs.Finds i.d i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (ok, sym is ∙ way.in-Some.is)
+      | inr way ↦ subst (specs.Finds i.d i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (ok, sym is ∙ way.in-None.is)
+    ]
+
+-- The same over the exact difference of two positions.
+pub check-find_between-solve-requires-clause-sign {𝓁} : check-find_between-solve-requires-clause-sign-goal {𝓁}
+check-find_between-solve-requires-clause-sign k =
+    let ok = k.admit.ensures.value k.if-not-admit.is in
+    lin (k.decode-8.ensures.value & ok.8.0 & //_mono 0 4722366482869645 4722366482869645213696 omega & zero-// 4722366482869645213696)
+      (reify atom) unfold follows in tt
+
+pub check-find_between-returns-clause-found {𝓁} : check-find_between-returns-clause-found-goal {𝓁}
+check-find_between-returns-clause-found k =
+    let i = k.args in
+    let ok = k.admit.ensures.value k.if-not-admit.is in
+    let start = k.finite.ensures.value k.if-not-finite.is in
+    let end = k.finite-else-not-finite.ensures.value k.if-not-finite-else-not-finite.is in
+    let moved : k.difference-d.result.0 ≡ specs.between i.p0 i.pf =
+      k.difference-d.ensures.value ∙ λ n. k.decode.ensures.value n ⊟ k.decode-2.ensures.value n in
+    let is : k.solve.result ≡ solve (specs.between i.p0 i.pf) (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j) =
+      reached _ moved k.decode-3.ensures.value k.decode-4.ensures.value k.decode-5.ensures.value k.decode-6.ensures.value
+        k.decode-7.ensures.value k.decode-8.ensures.value k.decode-9.ensures.value k.solve.ensures.value
+        (once_right (specs.between i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok) in
+    elim k.match-solve.branch [
+      | inl way ↦ subst (specs.FindsBetween i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (start, end, ok, sym is ∙ way.in-Some.is)
+      | inr way ↦ subst (specs.FindsBetween i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (start, end, ok, sym is ∙ way.in-None.is)
+    ]
+
+-- What the solver finds is the fastest motion within the limits.
 strengthen : (d u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
     → specs.Finds d u b w f v a j r → specs.Answer d u b w f v a j r
 strengthen d u b w f v a j b64 f64 a64 (Ok p) (ok, e) =
