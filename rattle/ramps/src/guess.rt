@@ -1,0 +1,133 @@
+#![dialect(Rust)]
+
+// Floating-point guesses for the three phase words, used only to choose where the exact
+// searches probe. Nothing is claimed about them: a poor guess costs time, never accuracy.
+
+// An unevaluated sum hi + lo, about twice the precision of f64.
+type Twice = (f64, f64);
+
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+// The two halves of x, each of at most 26 bits.
+#[total]
+fn split(x: f64) -> Twice {
+    let c = 134217729.0 * x;
+    let high = c - (c - x);
+    (high, x - high)
+}
+
+#[total]
+fn two_prod(x: f64, y: f64) -> Twice {
+    let p = x * y;
+    let a = split(x);
+    let b = split(y);
+    (p, ((a.0 * b.0 - p) + a.0 * b.1 + a.1 * b.0) + a.1 * b.1)
+}
+
+#[total]
+fn add(x: Twice, y: Twice) -> Twice {
+    let s = two_sum(x.0, y.0);
+    two_sum(s.0, s.1 + x.1 + y.1)
+}
+
+#[total]
+fn minus(x: Twice) -> Twice {
+    (-x.0, -x.1)
+}
+
+#[total]
+fn half(x: Twice) -> Twice {
+    (0.5 * x.0, 0.5 * x.1)
+}
+
+#[total]
+fn at_most(x: Twice, y: Twice) -> bool {
+    let d = add(x, minus(y));
+    d.0 <= 0.0
+}
+
+// The word of x / y rounded down, or of zero when that is no duration.
+#[total]
+fn quotient(x: Twice, y: f64) -> u64 {
+    let q = x.0 / y;
+    if q > 0.0 && q < 1e13 {
+        let p = two_prod(q, y);
+        let rest = ((x.0 - p.0) - p.1) + x.1;
+        let n = q.to_bits();
+        if rest < 0.0 && n > 0 { n - 1 } else { n }
+    } else {
+        0
+    }
+}
+
+// The last time of a ramp that starts at acceleration b and peaks at sqrt(q), where
+// excess = q − b². For b > 0 the difference sqrt(q) − b is taken without cancellation.
+#[total]
+fn rise(b: f64, root: Twice, excess: Twice, j: f64) -> u64 {
+    if b > 0.0 {
+        let below = two_sum(root.0, b);
+        let t = excess.0 / below.0;
+        let p = two_prod(t, below.0);
+        let rest = ((excess.0 - p.0) - p.1) + excess.1 - t * (below.1 + root.1);
+        quotient((t, rest / below.0), j)
+    } else {
+        quotient(add(root, (-b, 0.0)), j)
+    }
+}
+
+// Guesses for the first ramp, the hold and the last ramp of the move with end values b and
+// c, a change `to − from`, peak limit a and rate limit j; `down` mirrors the move.
+#[total]
+pub fn guesses(b: u64, c: u64, from: u64, to: u64, a: u64, j: u64, down: bool) -> (u64, u64, u64) {
+    let mut b = f64::from_bits(b);
+    let mut c = f64::from_bits(c);
+    let mut a = f64::from_bits(a);
+    let j = f64::from_bits(j);
+    let mut change = two_sum(f64::from_bits(to), -f64::from_bits(from));
+    if down {
+        b = -b;
+        c = -c;
+        change = minus(change);
+    }
+    // Tiny moves underflow. b, c and a scale by k and the change by k², which scales
+    // every time by k: solve the scaled move, then divide the times by k.
+    let tiny = b.abs() < 1e-140 && c.abs() < 1e-140 && change.0.abs() < 1e-200;
+    let k = if tiny { f64::from_bits(1423u64 << 52) } else { 1.0 };
+    b = b * k;
+    c = c * k;
+    a = a * k;
+    change = (change.0 * k * k, change.1 * k * k);
+    let jd = two_prod(change.0, j);
+    let jd = (jd.0, jd.1 + change.1 * j);
+    let bb = two_prod(b, b);
+    let cc = two_prod(c, c);
+    let q = add(half(add(bb, cc)), jd);
+    let m = if b <= c { c } else { b };
+    let r;
+    let mut h = 0;
+    let s;
+    if at_most(q, two_prod(m, m)) {
+        r = quotient(two_sum(m, -b), j * k);
+        s = quotient(two_sum(m, -c), j * k);
+    } else {
+        let aa = two_prod(a, a);
+        if at_most(q, aa) {
+            let x = q.0.sqrt();
+            let p = two_prod(x, x);
+            let root = if x > 0.0 { (x, (((q.0 - p.0) - p.1) + q.1) / (2.0 * x)) } else { (0.0, 0.0) };
+            r = rise(b, root, add(half(add(cc, minus(bb))), jd), j * k);
+            s = rise(c, root, add(half(add(bb, minus(cc))), jd), j * k);
+        } else {
+            r = quotient(two_sum(a, -b), j * k);
+            let excess = add(add(half(add(bb, minus(aa))), half(add(cc, minus(aa)))), jd);
+            h = quotient(excess, j * a * k);
+            s = quotient(two_sum(a, -c), j * k);
+        }
+    }
+    (r, h, s)
+}
