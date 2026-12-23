@@ -1,0 +1,409 @@
+-- The one Newton step of src/candidate.rt on the positive root of s (s + r) = q, on a fused
+-- residual: from a root good to a few dozen units it gives s (s + r) = q within 25/8 units.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, add_good, div-fits, mul_good, mul_add_good, sub_good
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, Multiple-neg, fl_error_units, fl_scaled, val_units
+from RattleFloats.Proofs.FloatOps use div_val
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleTriples.Tests use T
+from Rattle.position_jerk.crate.proofs.Validation use q_le_or_pos, two_lit, within
+from Rattle.position_jerk.specs use unit
+from Prim.Native.Nat use ◌^◌
+from native.Rat use <_irrefl, inv-pos, mul-inv
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- 2⁻¹⁰⁷⁵
+abbrev pub tiny : ℚ
+tiny = 1 // (2 ^ 1075)
+
+c_q_lo : 𝟘 < 1 // (2 ^ 200)
+c_q_lo = lin tt (reify atom) unfold follows in tt
+
+c_r_lo : 𝟘 ≤ 9 // (10 ^ 16)
+c_r_lo = unfold computes in tt
+
+c_63_twice : nat (2 ^ 63) + nat (2 ^ 63) ≤ nat (2 ^ 300)
+c_63_twice = unfold computes in tt
+
+c_63 : nat (2 ^ 63) ≤ nat (2 ^ 300)
+c_63 = unfold computes in tt
+
+c_121 : nat (2 ^ 121) ≤ nat (2 ^ 300)
+c_121 = unfold computes in tt
+
+c_r_hi : nat 1100000000000000 ≤ nat (2 ^ 121)
+c_r_hi = unfold computes in tt
+
+c_122 : nat (2 ^ 122) ≤ nat (2 ^ 300)
+c_122 = unfold computes in tt
+
+c_r50 : 1 // (2 ^ 50) ≤ 9 // (10 ^ 16)
+c_r50 = unfold computes in tt
+
+c_51 : 𝟘 < 1 // (2 ^ 51)
+c_51 = lin tt (reify atom) unfold follows in tt
+
+c_300 : 𝟘 ≤ nat (2 ^ 300)
+c_300 = unfold computes in tt
+
+c_cap : nat (2 ^ 63) ≤ nat (2 ^ 300) * (1 // (2 ^ 51))
+c_cap = unfold computes in tt
+
+c_123 : nat (2 ^ 122) + nat (2 ^ 122) ≤ nat (2 ^ 123)
+c_123 = unfold computes in tt
+
+c_tiny : tiny * nat (2 ^ 123) ≤ unit * ((1 // (2 ^ 200)) * (1 // (2 ^ 45)))
+c_tiny = unfold computes in tt
+
+c_120 : nat (2 ^ 120) + nat (2 ^ 120) ≤ nat (2 ^ 300)
+c_120 = unfold computes in tt
+
+c_grow : nat 4 * nat (2 ^ 120) ≤ nat 2 * nat (2 ^ 121)
+c_grow = unfold computes in tt
+
+abbrev pub Close : ℚ → ℚ → ℚ → Type 0
+Close x y e = (x ≤ y + e) × (y ≤ x + e)
+
+units : (x : Float) → Good x → Multiple binary64 0 (val x)
+units x X = val_units binary64 x X.1 X.0
+
+-- |fl q - q| <= u m, for q a multiple of the least float.
+near : (q m : ℚ) → Multiple binary64 0 q → abs q ≤ m → Close (fl binary64 q) q (unit * m)
+near q m whole size =
+    let w = fl_error_units binary64 q whole in
+    (lin (w.0 & size) (reify atom) unfold follows in tt,
+     lin (w.1 & size) (reify atom) unfold follows in tt)
+
+-- The same for any q, with the underflow term.
+rough : (q m : ℚ) → abs q ≤ m → Close (fl binary64 q) q (unit * m + tiny)
+rough q m size =
+    let w = fl_error binary64 q in
+    (lin (w.0 & size) (reify atom) unfold follows in tt,
+     lin (w.1 & size) (reify atom) unfold follows in tt)
+
+huge : (q : ℚ) → abs q ≤ nat (2 ^ 300) → abs q ≤ nat (2 ^ 1020)
+huge q size =
+    let le : nat (2 ^ 300) ≤ nat (2 ^ 1020) = unfold computes in tt in
+    lin (size & le) (reify atom) unfold follows in tt
+
+-- a <= b from a c <= b c with c > 0.
+cancel : (a b c : ℚ) → 𝟘 < c → a * c ≤ b * c → a ≤ b
+cancel a b c pos h = Ord.mul_cancel ℚ_algebra a b c pos h
+
+abbrev pub mul_add_of : Float → Float → Float
+mul_add_of s q = F.mul_add binary64 s s (F.neg q)
+
+abbrev pub cross_of : Float → Float → Float
+cross_of s r = F.mul binary64 s r
+
+abbrev pub residual_of : Float → Float → Float → Float
+residual_of s r q = F.add binary64 (mul_add_of s q) (cross_of s r)
+
+abbrev pub twice_of : Float → Float
+twice_of s = F.mul binary64 (F.of_bits binary64 4611686018427387904) s
+
+abbrev pub slope_of : Float → Float → Float
+slope_of s r = F.add binary64 (twice_of s) r
+
+abbrev pub correction_of : Float → Float → Float → Float
+correction_of s r q = F.div binary64 (residual_of s r q) (slope_of s r)
+
+abbrev pub newton_of : Float → Float → Float → Float
+newton_of s r q = F.sub binary64 s (correction_of s r q)
+
+-- What the step needs of the first root.
+abbrev pub Start : Float → Float → Float → Type 0
+Start s r q =
+    let S = val s in
+    let R = val r in
+    let Q = val q in
+    Good s × Good r × Good q
+    × (𝟘 < S) × (S ≤ nat (2 ^ 120))
+    × (9 // (10 ^ 16) ≤ R) × (R ≤ nat 1100000000000000)
+    × (1 // (2 ^ 200) ≤ Q) × (Q ≤ nat (2 ^ 63))
+    × Close (S * (S + R)) Q (Q * (1 // (2 ^ 46)))
+    × (nat 1000 * R ≤ nat 1001 * S)
+
+abbrev pub Stepped : Float → Float → Float → Type 0
+Stepped s r q =
+    let y = val (newton_of s r q) in
+    Good (mul_add_of s q) × Good (cross_of s r) × Good (residual_of s r q) × Good (twice_of s)
+    × Good (slope_of s r) × Good (correction_of s r q) × Good (newton_of s r q)
+    × (𝟘 < y) × (y ≤ nat (2 ^ 121))
+    × Close (y * (y + val r)) (val q) (val q * (25 // (2 ^ 56)))
+
+pub newton : (s r q : Float) → Start s r q → Stepped s r q
+newton s r q start =
+    let Gs = start.0 in
+    let Gr = start.1 in
+    let Gq = start.2 in
+    let S = val s in
+    let R = val r in
+    let Q = val q in
+    let s0 = start.3 in
+    let s1 = start.4 in
+    let r0 = start.5 in
+    let r1 = start.6 in
+    let q0 = start.7 in
+    let q1 = start.8 in
+    let f0 = start.9 in
+    let ratio = start.10 in
+    let P = S * (S + R) in
+    let f = P - Q in
+    let Qp : 𝟘 < Q =
+      lin (q0 & c_q_lo) (reify atom) unfold follows in tt in
+    let S0 : 𝟘 ≤ S = lin s0 (reify atom) unfold follows in tt in
+    let R0 : 𝟘 ≤ R =
+      lin (r0 & c_r_lo) (reify atom) unfold follows in tt in
+    let Q0 : 𝟘 ≤ Q = lin Qp (reify atom) unfold follows in tt in
+    let SR = S * R in
+    let SR0 : 𝟘 ≤ SR = lin (S0 ✕ R0) (reify atom) unfold follows in tt in
+    let sr_hi : nat 2001 * SR ≤ nat 1001 * P =
+      lin (ratio ✕ S0) (reify atom) unfold follows in tt in
+    let sr_q : nat 2000 * SR ≤ nat 1002 * Q =
+      lin (sr_hi & f0.0 & Q0) (reify atom) unfold follows in tt in
+    let sr_le : SR ≤ Q = lin (sr_q & Q0) (reify atom) unfold follows in tt in
+    -- the fused square less q
+    let (Gm, Gmv) = Good-neg q Gq in
+    let S_hi : S ≤ nat (2 ^ 120) = s1 in
+    let m_exact = S * S - Q in
+    let m_size : abs m_exact ≤ SR + Q * (1 // (2 ^ 46)) =
+      within _ _ (lin (f0.0 & SR0) (reify atom) unfold follows in tt)
+        (lin (f0.1 & SR0 & Q0) (reify atom) unfold follows in tt) in
+    let sq_is : val s * val s + val (F.neg q) ≡ m_exact =
+      lin Gmv (reify atom) unfold follows in tt in
+    let m_small : abs (val s * val s + val (F.neg q)) ≤ nat (2 ^ 300) =
+      let le : SR + Q * (1 // (2 ^ 46)) ≤ nat (2 ^ 300) =
+        lin (sr_le & q1 & Q0
+              & c_63_twice)
+          (reify atom) unfold follows in tt in
+      subst (λ z. abs z ≤ nat (2 ^ 300)) (sym sq_is)
+        (lin (m_size & le) (reify atom) unfold follows in tt) in
+    let (Gsq, sqv) = mul_add_good s s (F.neg q) Gs Gs Gm (huge _ m_small) in
+    let m = val (mul_add_of s q) in
+    let e_m : Close m m_exact (unit * (SR + Q * (1 // (2 ^ 46))) + tiny) =
+      subst (λ z. Close z m_exact (unit * (SR + Q * (1 // (2 ^ 46))) + tiny))
+        (sym (sqv ∙ ap (fl binary64) sq_is)) (rough m_exact _ m_size) in
+    -- the cross term
+    let p_size : abs SR ≤ SR =
+      within _ _ (lin SR0 (reify atom) unfold follows in tt)
+        (lin SR0 (reify atom) unfold follows in tt) in
+    let p_small : abs (val s * val r) ≤ nat (2 ^ 300) =
+      lin (p_size & sr_le & q1
+            & c_63)
+        (reify atom) unfold follows in tt in
+    let (Gp, pv) = mul_good s r Gs Gr (huge _ p_small) in
+    let p = val (cross_of s r) in
+    let e_p : Close p SR (unit * SR + tiny) =
+      subst (λ z. Close z SR (unit * SR + tiny)) (sym pv) (rough SR SR p_size) in
+    -- the residual
+    let K = Q * (1 // (2 ^ 45)) in
+    let K0 : 𝟘 ≤ K = lin Q0 (reify atom) unfold follows in tt in
+    let sum_size : abs (m + p) ≤ K =
+      within _ _
+        (lin (e_m.0 & e_p.0 & f0.0 & sr_le & SR0 & Q0 & q0) (reify atom) unfold follows in tt)
+        (lin (e_m.1 & e_p.1 & f0.1 & sr_le & SR0 & Q0 & q0) (reify atom) unfold follows in tt) in
+    let res_small : abs (m + p) ≤ nat (2 ^ 300) =
+      lin (sum_size & q1
+            & c_63)
+        (reify atom) unfold follows in tt in
+    let (Gres, resv) = add_good _ _ Gsq Gp (huge _ res_small) in
+    let res = val (residual_of s r q) in
+    let e_res : Close res (m + p) (unit * K) =
+      subst (λ z. Close z (m + p) (unit * K)) (sym resv)
+        (near _ _ (Multiple-add binary64 0 _ _ (units _ Gsq) (units _ Gp)) sum_size) in
+    let eta : Close res f (Q * (1003 // 1000) * unit) =
+      (lin (e_res.0 & e_m.0 & e_p.0 & sr_q & Q0 & q0) (reify atom) unfold follows in tt,
+       lin (e_res.1 & e_m.1 & e_p.1 & sr_q & Q0 & q0) (reify atom) unfold follows in tt) in
+    let res_hi : res ≤ K = lin (eta.0 & f0.0 & Q0) (reify atom) unfold follows in tt in
+    let res_lo : neg K ≤ res = lin (eta.1 & f0.1 & Q0) (reify atom) unfold follows in tt in
+    -- the slope
+    let two = two_lit in
+    let tw_is : val (F.of_bits binary64 4611686018427387904) * val s ≡ nat 2 * S =
+      ap (λ z. z * S) two.1 in
+    let tw_size : abs (nat 2 * S) ≤ nat (2 ^ 121) =
+      within _ _ (lin S_hi (reify atom) unfold follows in tt)
+        (lin (S0 & S_hi) (reify atom) unfold follows in tt) in
+    let tw_small : abs (val (F.of_bits binary64 4611686018427387904) * val s) ≤ nat (2 ^ 300) =
+      subst (λ z. abs z ≤ nat (2 ^ 300)) (sym tw_is)
+        (lin (tw_size & c_121)
+          (reify atom) unfold follows in tt) in
+    let (Gtw, twv0) = mul_good _ s two.0 Gs (huge _ tw_small) in
+    let twv : val (twice_of s) ≡ nat 2 * S =
+      twv0 ∙ ap (fl binary64) tw_is ∙ fl_scaled binary64 s Gs.1 Gs.0 1 in
+    let D = nat 2 * S + R in
+    let Dp : 𝟘 < D = lin (s0 & R0) (reify atom) unfold follows in tt in
+    let D0 : 𝟘 ≤ D = lin Dp (reify atom) unfold follows in tt in
+    let den_is : val (twice_of s) + val r ≡ D = ap (λ z. z + R) twv in
+    let D_size : abs D ≤ D =
+      within _ _ (lin D0 (reify atom) unfold follows in tt)
+        (lin D0 (reify atom) unfold follows in tt) in
+    let D_hi : D ≤ nat (2 ^ 122) =
+      lin (S_hi & r1
+            & c_r_hi)
+        (reify atom) unfold follows in tt in
+    let den_small : abs (val (twice_of s) + val r) ≤ nat (2 ^ 300) =
+      subst (λ z. abs z ≤ nat (2 ^ 300)) (sym den_is)
+        (lin (D_size & D_hi & c_122)
+          (reify atom) unfold follows in tt) in
+    let (Gden, denv) = add_good _ _ Gtw Gr (huge _ den_small) in
+    let Dv = val (slope_of s r) in
+    let e_den : Close Dv D (unit * D) =
+      subst (λ z. Close z D (unit * D)) (sym (denv ∙ ap (fl binary64) den_is))
+        (near D D (subst (Multiple binary64 0) den_is
+          (Multiple-add binary64 0 _ _ (units _ Gtw) (units _ Gr))) D_size) in
+    let Dv_lo : 1 // (2 ^ 51) ≤ Dv =
+      lin (e_den.1 & S0 & r0
+            & c_r50)
+        (reify atom) unfold follows in tt in
+    let Dvp : 𝟘 < Dv =
+      lin (Dv_lo & c_51) (reify atom)
+        unfold follows in tt in
+    -- the correction
+    let nz : ¬ (Dv ≡ 𝟘) = λ z. <_irrefl 𝟘 (subst (λ w. 𝟘 < w) z Dvp) in
+    let c = res / Dv in
+    let c_is : c * Dv ≡ res = lin (multiple res (mul-inv Dv nz)) (reify atom) unfold follows in tt in
+    let M = K / Dv in
+    let M_is : M * Dv ≡ K = lin (multiple K (mul-inv Dv nz)) (reify atom) unfold follows in tt in
+    let c_hi : c ≤ M =
+      cancel c M Dv Dvp (lin (c_is & M_is & res_hi) (reify atom) unfold follows in tt) in
+    let c_lo : neg M ≤ c =
+      cancel (neg M) c Dv Dvp (lin (c_is & M_is & res_lo) (reify atom) unfold follows in tt) in
+    let c_size : abs c ≤ M =
+      within _ _ c_hi (lin c_lo (reify atom) unfold follows in tt) in
+    let M_big : M ≤ nat (2 ^ 300) =
+      cancel M (nat (2 ^ 300)) Dv Dvp
+        (lin (M_is & q1 & Dv_lo ✕ c_300
+              & c_cap)
+          (reify atom) unfold follows in tt) in
+    let small_c : abs c ≤ nat (2 ^ 300) = lin (c_size & M_big) (reify atom) unfold follows in tt in
+    let dv = div_val binary64 (residual_of s r q) (slope_of s r) Gres.0 Gden.0 nz
+          (RattleFloats.Proofs.ErrorFree.in_range _ (huge _ small_c)) in
+    let Gc : Good (correction_of s r q) = (dv.0, div-fits binary64 (residual_of s r q) (slope_of s r)) in
+    let delta = val (correction_of s r q) in
+    let e_c : Close delta c (unit * M + tiny) =
+      subst (λ z. Close z c (unit * M + tiny)) (sym dv.1) (rough c M c_size) in
+    let Dv0 : 𝟘 ≤ Dv = lin Dvp (reify atom) unfold follows in tt in
+    let dD_hi : delta * Dv ≤ res + unit * K + tiny * Dv =
+      lin (e_c.0 ✕ Dv0 & c_is & M_is) (reify atom) unfold follows in tt in
+    let dD_lo : res ≤ delta * Dv + unit * K + tiny * Dv =
+      lin (e_c.1 ✕ Dv0 & c_is & M_is) (reify atom) unfold follows in tt in
+    let Dv_hi : Dv ≤ nat (2 ^ 123) =
+      lin (e_den.0 & D_hi & D0
+            & c_123)
+        (reify atom) unfold follows in tt in
+    let tiny_D : tiny * Dv ≤ unit * K =
+      let le = c_tiny in
+      lin (Dv_hi & q0 & le) (reify atom) unfold follows in tt in
+    let size_dv : (delta * Dv ≤ nat 2 * K) × (neg (nat 2 * K) ≤ delta * Dv) =
+      (lin (dD_hi & tiny_D & res_hi & K0) (reify atom) unfold follows in tt,
+       lin (dD_lo & tiny_D & res_lo & K0) (reify atom) unfold follows in tt) in
+    let D_Dv : D ≤ nat 2 * Dv = lin (e_den.1 & D0) (reify atom) unfold follows in tt in
+    let d4_hi : delta * D ≤ nat 4 * K =
+      cancel (delta * D) (nat 4 * K) Dv Dvp
+        (lin (size_dv.0 ✕ D0 & D_Dv ✕ K0) (reify atom) unfold follows in tt) in
+    let d4_lo : neg (nat 4 * K) ≤ delta * D =
+      cancel (neg (nat 4 * K)) (delta * D) Dv Dvp
+        (lin (size_dv.1 ✕ D0 & D_Dv ✕ K0) (reify atom) unfold follows in tt) in
+    let gap_hi : delta * D - delta * Dv ≤ nat 4 * unit * K =
+      elim (q_le_or_pos delta) [
+        | inl neg_d ↦
+            let md : 𝟘 ≤ neg delta = lin neg_d (reify atom) unfold follows in tt in
+            lin (md ✕ e_den.0 & d4_lo) (reify atom) unfold follows in tt
+        | inr pos_d ↦
+            let pd : 𝟘 ≤ delta = lin pos_d (reify atom) unfold follows in tt in
+            lin (pd ✕ e_den.1 & d4_hi) (reify atom) unfold follows in tt
+      ] in
+    let gap_lo : delta * Dv - delta * D ≤ nat 4 * unit * K =
+      elim (q_le_or_pos delta) [
+        | inl neg_d ↦
+            let md : 𝟘 ≤ neg delta = lin neg_d (reify atom) unfold follows in tt in
+            lin (md ✕ e_den.1 & d4_lo) (reify atom) unfold follows in tt
+        | inr pos_d ↦
+            let pd : 𝟘 ≤ delta = lin pos_d (reify atom) unfold follows in tt in
+            lin (pd ✕ e_den.0 & d4_hi) (reify atom) unfold follows in tt
+      ] in
+    let w = delta * D - f in
+    let w_hi : w ≤ Q * (1004 // 1000) * unit =
+      lin (gap_hi & dD_hi & tiny_D & eta.0 & Q0) (reify atom) unfold follows in tt in
+    let w_lo : neg (Q * (1004 // 1000) * unit) ≤ w =
+      lin (gap_lo & dD_lo & tiny_D & eta.1 & Q0) (reify atom) unfold follows in tt in
+    let dd_hi : delta * D ≤ K = lin (w_hi & f0.0 & Q0) (reify atom) unfold follows in tt in
+    let dd_lo : neg K ≤ delta * D = lin (w_lo & f0.1 & Q0) (reify atom) unfold follows in tt in
+    -- the root after the step, before the last rounding
+    let x = S - delta in
+    let D2 : nat 3 * Q ≤ D * D =
+      lin (f0.1 & R0 ✕ R0 & Q0) (reify atom) unfold follows in tt in
+    let delta2 : delta * delta ≤ Q * (1 // (2 ^ 90)) =
+      let room_hi : 𝟘 ≤ K - delta * D = lin dd_hi (reify atom) unfold follows in tt in
+      let room_lo : 𝟘 ≤ K + delta * D = lin dd_lo (reify atom) unfold follows in tt in
+      let sq : (delta * D) * (delta * D) ≤ K * K =
+        lin (room_hi ✕ room_lo) (reify atom) unfold follows in tt in
+      let d20 : 𝟘 ≤ delta * delta =
+        reals.Solver.Linear.square_nonneg ℚ_algebra delta in
+      cancel (delta * delta) (Q * (1 // (2 ^ 90))) (nat 3 * Q)
+        (lin Qp (reify atom) unfold follows in tt)
+        (lin (d20 ✕ D2 & sq & Q0 ✕ Q0) (reify atom) unfold follows in tt) in
+    let small_d : (delta ≤ S * (1 // (2 ^ 44))) × (neg (S * (1 // (2 ^ 44))) ≤ delta) =
+      let PD : P ≤ S * D = lin (S0 ✕ S0) (reify atom) unfold follows in tt in
+      let KD : K ≤ (S * (1 // (2 ^ 44))) * D =
+        lin (PD & f0.1 & Q0) (reify atom) unfold follows in tt in
+      (cancel delta (S * (1 // (2 ^ 44))) D Dp
+         (lin (dd_hi & KD) (reify atom) unfold follows in tt),
+       cancel (neg (S * (1 // (2 ^ 44)))) delta D Dp
+         (lin (dd_lo & KD) (reify atom) unfold follows in tt)) in
+    let xp : 𝟘 < x = lin (small_d.0 & s0) (reify atom) unfold follows in tt in
+    let x0 : 𝟘 ≤ x = lin xp (reify atom) unfold follows in tt in
+    let x_hi : x ≤ nat 2 * S = lin (small_d.1 & S0) (reify atom) unfold follows in tt in
+    let x_size : abs x ≤ x =
+      within _ _ (lin x0 (reify atom) unfold follows in tt)
+        (lin x0 (reify atom) unfold follows in tt) in
+    let y_small : abs (val s - val (correction_of s r q)) ≤ nat (2 ^ 300) =
+      lin (x_size & x_hi & S_hi
+            & c_120)
+        (reify atom) unfold follows in tt in
+    let (Gy, yv) = sub_good _ _ Gs Gc (huge _ y_small) in
+    let y = val (newton_of s r q) in
+    let e_y : Close y x (unit * x) =
+      subst (λ z. Close z x (unit * x)) (sym yv)
+        (near x x (Multiple-add binary64 0 _ _ (units _ Gs)
+          (Multiple-neg binary64 0 _ (units _ Gc))) x_size) in
+    let yp : 𝟘 < y = lin (e_y.1 & xp) (reify atom) unfold follows in tt in
+    let y_hi : y ≤ nat (2 ^ 121) =
+      let le = c_grow in
+      lin (e_y.0 & small_d.1 & S_hi & S0 & x_hi & x0 & le) (reify atom) unfold follows in tt in
+    -- the equation at the root
+    let gx : x * (x + R) - Q ≡ delta * delta - w =
+      ring (reify atom) (unfold alike in tt) in
+    let ux0 : 𝟘 ≤ unit * x = lin x0 (reify atom) unfold follows in tt in
+    let t = y + x + R in
+    let t0 : 𝟘 ≤ t = lin (yp & x0 & R0) (reify atom) unfold follows in tt in
+    let step_hi : (y - x) * t ≤ (unit * x) * t =
+      lin (e_y.0 ✕ t0) (reify atom) unfold follows in tt in
+    let step_lo : neg ((unit * x) * t) ≤ (y - x) * t =
+      lin (e_y.1 ✕ t0) (reify atom) unfold follows in tt in
+    let H = x * (x + R) in
+    let H_hi : H ≤ Q * (1001 // 1000) =
+      lin (gx & delta2 & w_lo & Q0) (reify atom) unfold follows in tt in
+    let H0 : 𝟘 ≤ H = lin (x0 ✕ x0 & x0 ✕ R0) (reify atom) unfold follows in tt in
+    let xR : 𝟘 ≤ (unit * x) * R = lin (ux0 ✕ R0) (reify atom) unfold follows in tt in
+    let uxx : 𝟘 ≤ (unit * unit) * (x * R) =
+      lin (x0 ✕ R0) (reify atom) unfold follows in tt in
+    let wide : (unit * x) * t ≤ unit * (nat 2 * H) + unit * unit * H =
+      lin (ux0 ✕ e_y.0 & xR & uxx) (reify atom) unfold follows in tt in
+    let delta20 : 𝟘 ≤ delta * delta = reals.Solver.Linear.square_nonneg ℚ_algebra delta in
+    let split : y * (y + R) - Q ≡ (y - x) * t + (x * (x + R) - Q) =
+      ring (reify atom) (unfold alike in tt) in
+    let close : Close (y * (y + R)) Q (Q * (25 // (2 ^ 56))) =
+      (lin (split & step_hi & wide & H_hi & gx & delta2 & w_lo & Q0)
+         (reify atom) unfold follows in tt,
+       lin (split & step_lo & wide & H_hi & gx & delta20 & w_hi & Q0)
+         (reify atom) unfold follows in tt) in
+    (Gsq, Gp, Gres, Gtw, Gden, Gc, Gy, yp, y_hi, close)

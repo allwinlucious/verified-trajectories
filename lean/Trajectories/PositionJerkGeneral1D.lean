@@ -15,10 +15,11 @@ abbrev Motion := PositionJerkState1D.BoundaryMotion
 
 variable {D v0 a0 vf af V A J T : ℝ} {a : ℝ → ℝ}
 
-private def controls (A J : ℝ) : Set (ℝ → ℝ) :=
+/-- Accelerations bounded by `A` with jerk at most `J`, on the whole line. -/
+def controls (A J : ℝ) : Set (ℝ → ℝ) :=
   {a | ∀ t, a t ∈ Icc (-A) A} ∩ {a | ∀ s t, |a t - a s| ≤ J * |t - s|}
 
-private lemma compact_controls : IsCompact (controls A J) := by
+lemma compact_controls : IsCompact (controls A J) := by
   refine (isCompact_pi_infinite (s := fun _ : ℝ => Icc (-A) A)
     (fun _ => isCompact_Icc)).inter_right ?_
   simp only [ofPred_forall]
@@ -26,7 +27,7 @@ private lemma compact_controls : IsCompact (controls A J) := by
     isClosed_le (by fun_prop) continuous_const
 
 -- Common jerk control upgrades pointwise convergence to joint continuity.
-private lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
+lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
   rw [continuous_iff_continuousAt]
   intro p
   have hc : Continuous fun q : controls A J × ℝ =>
@@ -566,5 +567,184 @@ theorem tClosed_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
   rw [← tStar_eq_tClosed hv ha hj h0 (by simpa using ha.le) hf (by simpa using ha.le)
     (by simpa [settled] using h0) (by simpa [settled] using hf)]
   exact tStar_zero_accel hv ha hj h0 hf
+
+/-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
+private lemma mix_motion {d1 d2 x : ℝ} {b c : ℝ → ℝ} (hj : 0 < J) (x0 : 0 ≤ x) (x1 : x ≤ 1)
+    (h : Motion d1 v0 a0 vf af V A J T b) (k : Motion d2 v0 a0 vf af V A J T c) :
+    Motion ((1-x)*d1 + x*d2) v0 a0 vf af V A J T (fun t => (1-x)*b t + x*c t) := by
+  have hy : 0 ≤ 1 - x := sub_nonneg.mpr x1
+  have bound {s t B : ℝ} (hs : |s| ≤ B) (ht : |t| ≤ B) : |(1-x)*s + x*t| ≤ B := by
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul, abs_of_nonneg x0, abs_of_nonneg hy]
+    exact (add_le_add (mul_le_mul_of_nonneg_left hs hy)
+      (mul_le_mul_of_nonneg_left ht x0)).trans_eq (by ring)
+  have int_mix {g i : ℝ → ℝ} {t : ℝ} (hg : IntervalIntegrable g volume 0 t)
+      (hi : IntervalIntegrable i volume 0 t) :
+      (∫ s in (0)..t, ((1-x)*g s + x*i s)) = (1-x)*(∫ s in (0)..t, g s) + x*∫ s in (0)..t, i s := by
+    rw [integral_add (hg.const_mul _) (hi.const_mul _), intervalIntegral.integral_const_mul,
+      intervalIntegral.integral_const_mul]
+  have hb := continuousOn_of_jerk hj.le h.jerk_bound
+  have hc := continuousOn_of_jerk hj.le k.jerk_bound
+  have hv (t) (ht : t ∈ Icc 0 T) :
+      vel v0 (fun t => (1-x)*b t + x*c t) t = (1-x)*vel v0 b t + x*vel v0 c t := by
+    unfold vel velocity
+    rw [int_mix (integrableOn_segment hb le_rfl ht.1 ht.2) (integrableOn_segment hc le_rfl ht.1 ht.2)]
+    ring
+  have hT := h.time_nonneg
+  have vi {g : ℝ → ℝ} (hg : ContinuousOn g (Icc 0 T)) : IntervalIntegrable (vel v0 g) volume 0 T :=
+    integrableOn_segment (continuousOn_const.add (continuousOn_velocity hg hT)) le_rfl hT le_rfl
+  refine ⟨hT, ?_, by rw [hv T ⟨hT, le_rfl⟩, h.vel_end, k.vel_end]; ring,
+    by simp only [h.acc_start, k.acc_start]; ring, by simp only [h.acc_end, k.acc_end]; ring,
+    fun t ht => by rw [hv t ht]; exact bound (h.vel_bound t ht) (k.vel_bound t ht),
+    fun t ht => bound (h.acc_bound t ht) (k.acc_bound t ht), fun s hs t ht => ?_⟩
+  · rw [integral_congr (fun t ht => hv t (uIcc_of_le hT ▸ ht)), int_mix (vi hb) (vi hc),
+      h.displacement, k.displacement]
+  · rw [show (1-x)*b t + x*c t - ((1-x)*b s + x*c s) = (1-x)*(b t - b s) + x*(c t - c s) by ring]
+    exact bound (h.jerk_bound s hs t ht) (k.jerk_bound s hs t ht)
+
+/-! ### All feasible durations (spec/many-axes-modes.md) -/
+
+/-- **Every boundary of the feasible set is an envelope contact,** so it is one of the finitely many candidate
+roots, not only the first one. -/
+theorem frontier_feasible_subset_roots (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+    frontier {T | ∃ a, Motion D v0 a0 vf af V A J T a} ⊆ roots D v0 a0 vf af V A J := by
+  intro T hT
+  have closed : IsClosed {T | ∃ a, Motion D v0 a0 vf af V A J T a} :=
+    closed_feasible hj continuous_id continuous_const
+  rw [closed.frontier_eq] at hT
+  obtain ⟨⟨a, hm⟩, hi⟩ := hT
+  by_contra hroot
+  refine hi (mem_interior_iff_mem_nhds.mpr ?_)
+  have l := normalized hj h0 ha0 hs
+  have r : Safe (vf/J) (-(af/J)) (V/J) (A/J) := by
+    simpa only [neg_div] using normalized hj hf (by simpa using haf : |-af| ≤ A) he
+  have pos := div_pos ha hj
+  have norm := scale (inv_pos.mpr hj) hm
+  rw [inv_mul_cancel₀ hj.ne'] at norm
+  simp only [← div_eq_inv_mul] at norm
+  have miss : ¬Upper (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) T := fun h =>
+    hroot (Or.inl ((root_iff_upper pos (div_pos hv hj) l).mpr h))
+  have miss' : ¬Upper (-(D/J)) (-(v0/J)) (-(a0/J)) (-(vf/J)) (-(af/J)) (V/J) (A/J) T := fun h =>
+    hroot (Or.inr ((root_iff_upper pos (div_pos hv hj) (safe_neg l)).mpr h))
+  filter_upwards [above l r norm miss, above (safe_neg l) (safe_neg r) (reflection norm) miss']
+    with t ⟨U, hu, du⟩ ⟨L, hl, dl⟩
+  have high := hu.greatest l r
+  have low := hl.greatest (safe_neg l) (safe_neg r)
+  obtain ⟨b, hb⟩ := low.1
+  have bot := reflection hb
+  simp only [neg_neg] at bot
+  have haf' : |af/J| ≤ A/J := by simpa using r.2.1
+  have mid : ∃ g, Motion (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) 1 t g := by
+    apply (exists_motion_iff pos zero_lt_one l.2.1 haf').mpr
+    refine ⟨((exists_motion_iff pos zero_lt_one l.2.1 haf').mp high.1).1,
+      -L, U, ⟨⟨_, bot⟩, ?_⟩, high, by linarith, du.le⟩
+    rintro d ⟨c, m⟩
+    exact neg_le.mp (low.2 ⟨_, reflection m⟩)
+  obtain ⟨g, hg⟩ := mid
+  exact ⟨_, by simpa only [mul_div_cancel₀ _ hj.ne', mul_one] using scale hj hg⟩
+
+/-- **Every long enough duration is feasible:** remove `a0`, stop, wait any time, cover the remaining distance
+from rest and add `af`. -/
+theorem eventually_exists_motion (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+    ∃ B, ∀ T ≥ B, ∃ a, Motion D v0 a0 vf af V A J T a := by
+  obtain ⟨d, r, b, hb⟩ := ramp hj h0 ha0 hs
+  obtain ⟨_, s, c, hc⟩ := ramp hj hf (by simpa using haf) he
+  let f (t : ℝ) := -c (s - t)
+  let w := settled vf (-af) J
+  let e := ∫ t in (0)..s, vel w f t
+  have flip {t} (ht : t ∈ Icc 0 s) : s - t ∈ Icc 0 s :=
+    ⟨sub_nonneg.mpr ht.2, sub_le_self _ ht.1⟩
+  have rev (t) (ht : t ∈ Icc 0 s) : vel w f t = vel vf c (s - t) := by
+    change vel (settled vf (-af) J) _ _ = _
+    rw [vel, velocity_reverse (continuousOn_of_jerk hj.le hc.jerk_bound) ht, ← hc.vel_end, vel, vel]
+    ring
+  have tail : Motion e w 0 vf af V A J s f := by
+    refine ⟨hc.time_nonneg, rfl, ?_, by simp [f, hc.acc_end], by simp [f, hc.acc_start],
+      fun t ht => by rw [rev t ht]; exact hc.vel_bound _ (flip ht),
+      fun t ht => by simpa [f] using hc.acc_bound _ (flip ht), ?_⟩
+    · rw [rev _ ⟨hc.time_nonneg, le_rfl⟩, sub_self]
+      simp [vel, velocity]
+    · intro t ht u hu
+      unfold f
+      rw [neg_sub_neg, ← show s - t - (s - u) = u - t by ring]
+      exact hc.jerk_bound _ (flip hu) _ (flip ht)
+  have z : |(0 : ℝ)| ≤ V := by simpa using hv.le
+  obtain ⟨_, m1⟩ := PositionJerkState1D.exists_motion (D := 0) hv ha hj hs z
+  obtain ⟨_, m2⟩ := PositionJerkState1D.exists_motion (D := D - d - e) hv ha hj z he
+  obtain ⟨_, left⟩ := hb.join m1 hj.le
+  obtain ⟨_, right⟩ := m2.join tail hj.le
+  set t1 := r + PositionJerkState1D.tStar 0 (settled v0 a0 J) 0 V A J with ht1
+  set t2 := PositionJerkState1D.tStar (D - d - e) 0 (settled vf (-af) J) V A J + s with ht2
+  refine ⟨t1 + t2, fun T hT => ?_⟩
+  have wait : Motion 0 0 0 0 0 V A J (T - (t1 + t2)) (fun _ => 0) := by
+    refine ⟨sub_nonneg.mpr hT, ?_, ?_, rfl, rfl, ?_, ?_, ?_⟩
+    · simp [vel, velocity]
+    · simp [vel, velocity]
+    · intro t _; simp [vel, velocity, hv.le]
+    · intro t _; simp [ha.le]
+    · intro x _ y _; simp [mul_nonneg hj.le (abs_nonneg _)]
+  obtain ⟨_, x⟩ := left.join wait hj.le
+  obtain ⟨g, y⟩ := x.join right hj.le
+  rw [show d + 0 + 0 + (D - d - e + e) = D by ring,
+    show t1 + (T - (t1 + t2)) + t2 = T by ring] at y
+  exact ⟨g, y⟩
+
+/-! ### The motion at a given duration has at most thirteen phases -/
+
+/-- **At every feasible duration there is a motion with at most thirteen phases** of constant jerk in
+`[-J, J]`: the mix of the two extremal seven-phase motions. -/
+theorem exists_phased_motion (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V)
+    (hm : ∃ a, Motion D v0 a0 vf af V A J T a) :
+    ∃ b, Motion D v0 a0 vf af V A J T b ∧ ∃ S : Finset ℝ, S.card ≤ 12 ∧ Phased S J T b := by
+  obtain ⟨a, hm⟩ := hm
+  have l := normalized hj h0 ha0 hs
+  have r : Safe (vf/J) (-(af/J)) (V/J) (A/J) := by
+    simpa only [neg_div] using normalized hj hf (by simpa using haf : |-af| ≤ A) he
+  have pos := div_pos ha hj
+  have norm := scale (inv_pos.mpr hj) hm
+  rw [inv_mul_cancel₀ hj.ne'] at norm
+  simp only [← div_eq_inv_mul] at norm
+  obtain ⟨U, hu⟩ := (domain_of_motion norm).upper l r
+  obtain ⟨W, hw⟩ := (domain_of_motion (reflection norm)).upper (safe_neg l) (safe_neg r)
+  obtain ⟨g, hg, S, hS, gS⟩ := hu.exists_phased l r
+  obtain ⟨k, hk, R, hR, kR⟩ := hw.exists_phased (safe_neg l) (safe_neg r)
+  have low := reflection hk
+  simp only [neg_neg] at low
+  -- The target displacement lies between the two extremal ones.
+  have le_up : D/J ≤ U := (hu.greatest l r).2 ⟨_, norm⟩
+  have ge_low : -W ≤ D/J :=
+    neg_le.mp ((hw.greatest (safe_neg l) (safe_neg r)).2 ⟨_, reflection norm⟩)
+  obtain ⟨x, x0, x1, hx⟩ : ∃ x : ℝ, 0 ≤ x ∧ x ≤ 1 ∧ (1-x)*(-W) + x*U = D/J := by
+    rcases (ge_low.trans le_up).eq_or_lt with e | lt
+    · exact ⟨0, le_rfl, zero_le_one, by rw [le_antisymm (e ▸ le_up) ge_low]; ring⟩
+    have d : 0 < U - -W := sub_pos.mpr lt
+    refine ⟨(D/J - -W)/(U - -W), div_nonneg (by linarith) d.le,
+      (div_le_one d).mpr (by linarith), ?_⟩
+    have d' : U + W ≠ 0 := by rw [sub_neg_eq_add] at d; exact d.ne'
+    rw [sub_neg_eq_add, sub_neg_eq_add]
+    field_simp
+    ring
+  have mixed := mix_motion zero_lt_one x0 x1 low hg
+  rw [hx] at mixed
+  have back := scale hj mixed
+  simp only [mul_div_cancel₀ _ hj.ne', mul_one] at back
+  refine ⟨_, back, S ∪ R, (Finset.card_union_le _ _).trans (add_le_add hS hR), ?_⟩
+  intro u v u0 uv vT free
+  obtain ⟨c, m, hm1, e1⟩ := gS u v u0 uv vT fun y hy => free y (Finset.mem_union_left _ hy)
+  obtain ⟨c', m', hm2, e2⟩ := kR u v u0 uv vT fun y hy => free y (Finset.mem_union_right _ hy)
+  refine ⟨J*((1-x)*(-c') + x*c), J*((1-x)*(-m') + x*m), ?_, fun s hs => ?_⟩
+  · rw [abs_mul, abs_of_pos hj]
+    refine mul_le_of_le_one_right hj.le ((abs_add_le _ _).trans ?_)
+    rw [abs_mul, abs_mul, abs_of_nonneg x0, abs_of_nonneg (sub_nonneg.mpr x1), abs_neg]
+    exact (add_le_add (mul_le_mul_of_nonneg_left hm2 (sub_nonneg.mpr x1))
+      (mul_le_mul_of_nonneg_left hm1 x0)).trans_eq (by ring)
+  · simp only [e1 s hs, e2 s hs]
+    ring
 
 end Trajectories.PositionJerkGeneral1D

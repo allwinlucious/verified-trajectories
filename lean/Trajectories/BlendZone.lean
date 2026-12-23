@@ -39,374 +39,586 @@ noncomputable def h (q : ℝ) : ℝ := q ^ 2 * (2 - q) ^ 2
 
 noncomputable def K (x : ℝ) : ℝ := x - Real.sin x
 
+/-- The second angle profile. It vanishes at 60° and falls there, which is what
+lets the calibration reach a turn of 120°. -/
+noncomputable def M (x : ℝ) : ℝ := K x * (Real.cos x - 1 / 2)
+
+/-- The second radial profile. It is flat at rest and on the speed circle. -/
+noncomputable def m (q : ℝ) : ℝ := q ^ 2 * (1 - q) ^ 2
+
 private theorem K_deriv (x : ℝ) : HasDerivAt K (1 - Real.cos x) x :=
   (hasDerivAt_id x).sub (Real.hasDerivAt_sin x)
 
 private theorem K_neg (x : ℝ) : K (-x) = -K x := by simp [K, Real.sin_neg]; ring
 
+private theorem M_neg (x : ℝ) : M (-x) = -M x := by simp [M, K_neg, Real.cos_neg]
+
+private theorem M_deriv (x : ℝ) : HasDerivAt M
+    ((1 - Real.cos x) * (1 / 2 - (1 - Real.cos x)) - K x * Real.sin x) x := by
+  exact ((K_deriv x).mul ((Real.hasDerivAt_cos x).sub_const (1 / 2))).congr_deriv (by ring)
+
 private theorem K_nonneg {x : ℝ} (hx : 0 ≤ x) : 0 ≤ K x := sub_nonneg.mpr (Real.sin_le hx)
 
 private theorem two_pi_pos : 0 < 2 * π := by positivity
 
-private noncomputable def outerSlope (ap am : ℝ) : ℝ := (K ap + K am) / π
+private noncomputable def outerSlope (f : ℝ → ℝ) (ap am : ℝ) : ℝ := (f ap + f am) / π
 
-private noncomputable def Kbase (ap am x : ℝ) : ℝ :=
-  K (max (-am) (min x ap)) -
-    outerSlope ap am * (max 0 (x - π / 2) - max 0 (-x - π / 2))
+private noncomputable def base (f : ℝ → ℝ) (ap am x : ℝ) : ℝ :=
+  f (max (-am) (min x ap)) -
+    outerSlope f ap am * (max 0 (x - π / 2) - max 0 (-x - π / 2))
 
 /-- The bounded calibration in heading, with knees at `ap` and `-am`. -/
-noncomputable def Kt (ap am x : ℝ) : ℝ := Kbase ap am (toIcoMod two_pi_pos (-π) x)
+noncomputable def Kt (ap am x : ℝ) : ℝ := base K ap am (toIcoMod two_pi_pos (-π) x)
 
-private theorem knee_lt_pi_div_three {x : ℝ} (hx : x ∈ Icc 0 (π / 2))
-    (hc : 51 / 100 ≤ Real.cos x) : x < π / 3 := by
+/-- The second heading profile, extended in the same way as `Kt`. -/
+noncomputable def Mt (ap am x : ℝ) : ℝ := base M ap am (toIcoMod two_pi_pos (-π) x)
+
+private theorem knee_le_pi_div_three {x : ℝ} (hx : x ∈ Icc 0 (π / 2))
+    (hc : 1 / 2 ≤ Real.cos x) : x ≤ π / 3 := by
   by_contra! h
-  have hc' := Real.cos_le_cos_of_nonneg_of_le_pi
-    (show 0 ≤ π / 3 by positivity) (show x ≤ π by linarith [hx.2, Real.pi_pos]) h
+  have hc' := Real.cos_lt_cos_of_nonneg_of_le_pi_div_two
+    (show 0 ≤ π / 3 by positivity) hx.2 h
   rw [Real.cos_pi_div_three] at hc'
   linarith
 
-private theorem K_le_cos_cost {x : ℝ} (hx : |x| ≤ π / 3) :
-    |K x| ≤ (2 / 5) * (1 - Real.cos x) := by
-  have hpi : π < 3.24 := by linarith [Real.pi_lt_d2]
-  have hx' : |x| ≤ 27 / 25 := by linarith
-  let y := |x| / 2
-  have hy : 0 ≤ y := by dsimp [y]; positivity
-  have hy' : y ≤ 27 / 50 := by dsimp [y]; linarith
-  have hs : (19 / 20) * y ≤ Real.sin y := by
-    have hsq : y ^ 2 ≤ (27 / 50 : ℝ) ^ 2 :=
-      pow_le_pow_left₀ hy hy' 2
-    have h := mul_nonneg hy (show 0 ≤ 3 / 10 - y ^ 2 by linarith)
-    linarith [Real.sin_ge_sub_cube hy]
-  have hc : (361 / 800) * |x| ^ 2 ≤ 1 - Real.cos x := by
-    have hsq := pow_le_pow_left₀ (show 0 ≤ (19 / 20) * y by positivity) hs 2
-    have hcos := Real.cos_two_mul_eq_one_sub y
-    rw [show 2 * y = |x| by dsimp [y]; ring, Real.cos_abs] at hcos
-    dsimp [y] at hsq
-    dsimp [y] at hcos
-    nlinarith only [hcos, hsq]
-  have hsmall := mul_nonneg (sq_nonneg |x|) (show 0 ≤ 27 / 25 - |x| by linarith)
-  have hsin := Real.abs_sub_sin_le x
-  dsimp only [K]
-  nlinarith only [hc, hsmall, hsin, sq_nonneg |x|]
+/-- The estimates of the two profiles up to 60°. -/
+private theorem profile_bounds {x : ℝ} (h0 : 0 ≤ x) (hx : x ≤ π / 3) :
+    K x ≤ (77 / 200) * (1 - Real.cos x) ∧
+      (2 / 5) * (1 - Real.cos x) ^ 2 ≤ K x * Real.sin x := by
+  have hx' : x ≤ 1048 / 1000 := by linarith [Real.pi_lt_d4]
+  have hsq : x ^ 2 ≤ (1048 / 1000 : ℝ) ^ 2 := pow_le_pow_left₀ h0 hx' 2
+  have hcl : 1 - Real.cos x ≤ x ^ 2 / 2 := by
+    linarith [Real.one_sub_sq_div_two_le_cos (x := x)]
+  have hcu : x ^ 2 / 2 - x ^ 4 / 24 ≤ 1 - Real.cos x := by
+    have hs : x / 2 - (x / 2) ^ 3 / 6 ≤ Real.sin (x / 2) :=
+      Real.sin_ge_sub_cube (by positivity)
+    have hn : 0 ≤ x / 2 - (x / 2) ^ 3 / 6 := by
+      have := mul_nonneg h0 (show 0 ≤ 1 / 2 - x ^ 2 / 48 by linarith)
+      linear_combination this
+    have hp := pow_le_pow_left₀ hn hs 2
+    have hcos := Real.cos_two_mul_eq_one_sub (x / 2)
+    rw [show 2 * (x / 2) = x by ring] at hcos
+    nlinarith only [hp, hcos, pow_nonneg h0 6]
+  have hKu : K x ≤ x ^ 3 / 6 := by
+    have h := Real.abs_sub_sin_le x
+    rw [abs_of_nonneg h0] at h
+    exact (le_abs_self _).trans h
+  have hKl : x ^ 3 / 8 ≤ K x := by
+    have hmono : MonotoneOn (fun y => K y - y ^ 3 / 8) (Icc 0 (1048 / 1000)) := by
+      have hd (y : ℝ) : HasDerivAt (fun y => K y - y ^ 3 / 8)
+          ((1 - Real.cos y) - 3 * y ^ 2 / 8) y := by
+        convert (K_deriv y).sub ((hasDerivAt_pow 3 y).div_const 8) using 1
+      refine monotoneOn_of_deriv_nonneg (convex_Icc _ _)
+        (continuous_iff_continuousAt.mpr fun y => (hd y).continuousAt).continuousOn
+        (fun y _ => (hd y).differentiableAt.differentiableWithinAt) (fun y hy => ?_)
+      rw [interior_Icc] at hy
+      rw [(hd y).deriv]
+      have hy2 : y ^ 2 ≤ (1048 / 1000 : ℝ) ^ 2 := pow_le_pow_left₀ hy.1.le hy.2.le 2
+      have hcu : y ^ 2 / 2 - y ^ 4 / 24 ≤ 1 - Real.cos y := by
+        have hs : y / 2 - (y / 2) ^ 3 / 6 ≤ Real.sin (y / 2) :=
+          Real.sin_ge_sub_cube (by linarith [hy.1])
+        have hn : 0 ≤ y / 2 - (y / 2) ^ 3 / 6 := by
+          have := mul_nonneg hy.1.le (show 0 ≤ 1 / 2 - y ^ 2 / 48 by linarith)
+          linear_combination this
+        have hp := pow_le_pow_left₀ hn hs 2
+        have hcos := Real.cos_two_mul_eq_one_sub (y / 2)
+        rw [show 2 * (y / 2) = y by ring] at hcos
+        nlinarith only [hp, hcos, pow_nonneg hy.1.le 6]
+      have := mul_nonneg (sq_nonneg y) (show 0 ≤ 1 / 8 - y ^ 2 / 24 by linarith)
+      nlinarith only [this, hcu]
+    have h := hmono ⟨le_rfl, by norm_num⟩ ⟨h0, hx'⟩ h0
+    simp [K] at h
+    simpa only [K, sub_nonneg] using h
+  refine ⟨?_, ?_⟩
+  · have h1 := mul_le_mul_of_nonneg_left (show x / 6 ≤ (77 / 200) * (1 / 2 - x ^ 2 / 24) by
+      linarith) (sq_nonneg x)
+    nlinarith only [h1, hKu, hcu]
+  · have hsin : (81 / 100) * x ≤ Real.sin x := by
+      have := mul_nonneg h0 (show 0 ≤ 19 / 100 - x ^ 2 / 6 by linarith)
+      linarith [Real.sin_ge_sub_cube h0]
+    have hp := mul_le_mul hKl hsin (by positivity) (K_nonneg h0)
+    have hk2 := pow_le_pow_left₀ (sub_nonneg.mpr (Real.cos_le_one x)) hcl 2
+    nlinarith only [hp, hk2, pow_nonneg h0 4]
 
-private theorem K_knee_bounds {x : ℝ} (hx : x ∈ Icc 0 (π / 2))
-    (hc : 51 / 100 ≤ Real.cos x) : 0 ≤ K x ∧ K x ≤ 1 / 5 := by
+private theorem knee_bounds {x : ℝ} (hx : x ∈ Icc 0 (π / 2))
+    (hc : 1 / 2 ≤ Real.cos x) :
+    (0 ≤ K x ∧ K x ≤ 1 / 5) ∧ (0 ≤ M x ∧ M x ≤ 1 / 10) := by
   have h0 := K_nonneg hx.1
-  have hh := K_le_cos_cost (x := x)
-    (by rw [abs_of_nonneg hx.1]; exact (knee_lt_pi_div_three hx hc).le)
-  rw [abs_of_nonneg h0] at hh
-  exact ⟨h0, by linarith⟩
+  have h := (profile_bounds hx.1 (knee_le_pi_div_three hx hc)).1
+  have h5 : K x ≤ 1 / 5 := by linarith
+  have hc0 : 0 ≤ Real.cos x - 1 / 2 := by linarith
+  refine ⟨⟨h0, h5⟩, mul_nonneg h0 hc0, ?_⟩
+  have := mul_le_mul h5 (show Real.cos x - 1 / 2 ≤ 1 / 2 by linarith [Real.cos_le_one x])
+    hc0 (by norm_num)
+  unfold M
+  linarith
 
 private theorem radial_coeff {q : ℝ} (hq : q ∈ Icc (0 : ℝ) 1) :
     0 ≤ q * (2 - q) ∧ q * (2 - q) ≤ 1 := by
   exact ⟨mul_nonneg hq.1 (by linarith [hq.2]), by nlinarith [sq_nonneg (1 - q)]⟩
 
-private theorem calibration_middle_algebra {q k z : ℝ} (hq : q ∈ Icc (0 : ℝ) 1)
-    (hk : k ∈ Icc (0 : ℝ) (49 / 100)) (hz : |z| ≤ (2 / 5) * k) :
-    (4 * q * (2 - q) * (1 - q) * z) ^ 2 +
-      (q * (2 - q) ^ 2 * k) ^ 2 ≤ (1 - q * (1 - k)) ^ 2 := by
-  let w := 1 - q
-  let b := q * (2 - q) ^ 2
-  have hw : 0 ≤ w := sub_nonneg.mpr hq.2
-  have hkhalf : k ≤ 1 / 2 := by linarith [hk.2]
-  have hq3 : 0 ≤ q * (3 - q) := mul_nonneg hq.1 (by linarith [hq.2])
-  have hgap : (16 / 25) * w ≤ 1 - k * q * (3 - q) := by
-    have hle := mul_le_mul_of_nonneg_right hk.2 hq3
-    have hsq := sq_nonneg (w - 15 / 98)
-    dsimp [w] at hsq ⊢
-    nlinarith
-  have hsum : 2 * k ≤ w + (q + b) * k := by
-    have hb : q ≤ b := by
-      have hh := mul_nonneg (mul_nonneg hq.1 hw) (show 0 ≤ 3 - q by linarith [hq.2])
-      dsimp [w] at hh
-      dsimp [b]
-      nlinarith
-    have hb' := mul_le_mul_of_nonneg_right hb hk.1
-    have hh := mul_nonneg hw (show 0 ≤ 1 - 2 * k by linarith)
-    dsimp [w] at hh ⊢
-    nlinarith
-  have hfac := mul_le_mul hgap hsum (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hk.1)
-    (le_trans (by positivity : 0 ≤ (16 / 25) * w) hgap)
-  have hdiff := mul_le_mul_of_nonneg_left hfac hw
-  have hsqgap : (32 / 25) * w ^ 2 * k ≤ (1 - q * (1 - k)) ^ 2 - (b * k) ^ 2 := by
+/-- The polar form of the gradient bound: values `z`, `w` and heading
+derivatives `d`, `e` of the two profiles, and the weight `c`. -/
+private def Bound (q z w d e c : ℝ) : Prop :=
+  (4 * q * (2 - q) * (1 - q) * z + 2 * q * (1 - q) * (1 - 2 * q) * w) ^ 2 +
+    (q * (2 - q) ^ 2 * d + q * (1 - q) ^ 2 * e) ^ 2 ≤ c ^ 2
+
+private theorem middle_polynomial {w t : ℝ} (hw : w ∈ Icc (0 : ℝ) 1) (ht : t ∈ Icc (0 : ℝ) 1) :
+    ((77 / 100) * (1 - w) * w * (t / 2) * (3 / 2 + 3 * w + (t / 2) * (1 - 2 * w))) ^ 2 +
+      ((1 - w) * (t / 2) * (1 + 2 * w + 3 / 2 * w ^ 2 - 7 / 5 * w ^ 2 * (t / 2))) ^ 2 ≤
+      (w + (1 - w) * (t / 2)) ^ 2 := by
+  obtain ⟨h0, h1⟩ := hw
+  obtain ⟨t0, t1⟩ := ht
+  have h1' : 0 ≤ 1 - w := sub_nonneg.mpr h1
+  have t1' : 0 ≤ 1 - t := sub_nonneg.mpr t1
+  rw [← sub_nonneg]
+  have hb : (0 : ℝ) ≤
+      1 * (w * (1 - w) ^ 5 * t * (1 - t) ^ 3) +
+      2 * (w * (1 - w) ^ 5 * t ^ 2 * (1 - t) ^ 2) +
+      1 * (w * (1 - w) ^ 5 * t ^ 3 * (1 - t)) +
+      1 * (w ^ 2 * (1 - w) ^ 4 * (1 - t) ^ 4) +
+      8 * (w ^ 2 * (1 - w) ^ 4 * t * (1 - t) ^ 3) +
+      (2066639 / 160000) * (w ^ 2 * (1 - w) ^ 4 * t ^ 2 * (1 - t) ^ 2) +
+      (119213 / 20000) * (w ^ 2 * (1 - w) ^ 4 * t ^ 3 * (1 - t)) +
+      (71 / 10000) * (w ^ 2 * (1 - w) ^ 4 * t ^ 4) +
+      4 * (w ^ 3 * (1 - w) ^ 3 * (1 - t) ^ 4) +
+      22 * (w ^ 3 * (1 - w) ^ 3 * t * (1 - t) ^ 3) +
+      (2559917 / 80000) * (w ^ 3 * (1 - w) ^ 3 * t ^ 2 * (1 - t) ^ 2) +
+      (59813 / 4000) * (w ^ 3 * (1 - w) ^ 3 * t ^ 3 * (1 - t)) +
+      (2571 / 2500) * (w ^ 3 * (1 - w) ^ 3 * t ^ 4) +
+      6 * (w ^ 4 * (1 - w) ^ 2 * (1 - t) ^ 4) +
+      28 * (w ^ 4 * (1 - w) ^ 2 * t * (1 - t) ^ 3) +
+      (6429751 / 160000) * (w ^ 4 * (1 - w) ^ 2 * t ^ 2 * (1 - t) ^ 2) +
+      (226139 / 10000) * (w ^ 4 * (1 - w) ^ 2 * t ^ 3 * (1 - t)) +
+      (10671 / 2500) * (w ^ 4 * (1 - w) ^ 2 * t ^ 4) +
+      4 * (w ^ 5 * (1 - w) * (1 - t) ^ 4) +
+      17 * (w ^ 5 * (1 - w) * t * (1 - t) ^ 3) +
+      27 * (w ^ 5 * (1 - w) * t ^ 2 * (1 - t) ^ 2) +
+      19 * (w ^ 5 * (1 - w) * t ^ 3 * (1 - t)) +
+      5 * (w ^ 5 * (1 - w) * t ^ 4) +
+      1 * (w ^ 6 * (1 - t) ^ 4) +
+      4 * (w ^ 6 * t * (1 - t) ^ 3) +
+      6 * (w ^ 6 * t ^ 2 * (1 - t) ^ 2) +
+      4 * (w ^ 6 * t ^ 3 * (1 - t)) +
+      1 * (w ^ 6 * t ^ 4) := by positivity
+  refine hb.trans_eq ?_
+  ring
+
+private theorem calibration_middle_algebra {q k z t : ℝ} (hq : q ∈ Icc (0 : ℝ) 1)
+    (hk : k ∈ Icc (0 : ℝ) (1 / 2)) (hz : |z| ≤ (77 / 200) * k)
+    (ht : (2 / 5) * k ^ 2 ≤ t) (ht' : t ≤ (77 / 200) * k) :
+    Bound q z (z * (1 / 2 - k)) k (k * (1 / 2 - k) - t) (1 - q * (1 - k)) := by
+  obtain ⟨w, rfl⟩ : ∃ w, q = 1 - w := ⟨1 - q, by ring⟩
+  have h0 : 0 ≤ w := by linarith [hq.2]
+  have h1 : 0 ≤ 1 - w := hq.1
+  have k0 := hk.1
+  have h := middle_polynomial (w := w) (t := 2 * k) ⟨h0, by linarith⟩
+    ⟨by linarith, by linarith [hk.2]⟩
+  rw [show 2 * k / 2 = k by ring] at h
+  unfold Bound
+  set P := 3 / 2 + 3 * w + k * (1 - 2 * w) with hP
+  have hP0 : 0 ≤ P := by
+    have := mul_nonneg h0 (show 0 ≤ 3 - 2 * k by linarith [hk.2])
+    rw [hP]; nlinarith only [this, k0]
+  have hrad : |4 * (1 - w) * (2 - (1 - w)) * (1 - (1 - w)) * z +
+      2 * (1 - w) * (1 - (1 - w)) * (1 - 2 * (1 - w)) * (z * (1 / 2 - k))| ≤
+      (77 / 100) * (1 - w) * w * k * P := by
+    rw [show 4 * (1 - w) * (2 - (1 - w)) * (1 - (1 - w)) * z +
+      2 * (1 - w) * (1 - (1 - w)) * (1 - 2 * (1 - w)) * (z * (1 / 2 - k)) =
+      (2 * (1 - w) * w * P) * z by rw [hP]; ring,
+      abs_mul, abs_of_nonneg (mul_nonneg (mul_nonneg (mul_nonneg (by norm_num) h1) h0) hP0)]
     calc
-      _ ≤ w * ((1 - k * q * (3 - q)) * (w + (q + b) * k)) := by
-        convert hdiff using 1; ring
-      _ = _ := by dsimp [w, b]; ring
-  obtain ⟨hr0, hr1⟩ := radial_coeff hq
-  have hcoef0 : 0 ≤ 4 * (q * (2 - q)) * w := by positivity
-  have hcoef : 4 * (q * (2 - q)) * w ≤ 4 * w := by
-    simpa [mul_assoc] using mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_left hr1 (by norm_num : (0 : ℝ) ≤ 4)) hw
-  have hrad : |4 * (q * (2 - q)) * w * z| ≤ (8 / 5) * w * k := by
-    rw [abs_mul, abs_of_nonneg hcoef0]
-    calc
-      _ ≤ (4 * w) * ((2 / 5) * k) :=
-        mul_le_mul hcoef hz (abs_nonneg z) (by positivity)
+      _ ≤ (2 * (1 - w) * w * P) * ((77 / 200) * k) :=
+        mul_le_mul_of_nonneg_left hz (mul_nonneg (mul_nonneg (mul_nonneg (by norm_num) h1) h0) hP0)
       _ = _ := by ring
+  have hang : |(1 - w) * (2 - (1 - w)) ^ 2 * k +
+      (1 - w) * (1 - (1 - w)) ^ 2 * (k * (1 / 2 - k) - t)| ≤
+      (1 - w) * k * (1 + 2 * w + 3 / 2 * w ^ 2 - 7 / 5 * w ^ 2 * k) := by
+    rw [show (1 - w) * (2 - (1 - w)) ^ 2 * k +
+        (1 - w) * (1 - (1 - w)) ^ 2 * (k * (1 / 2 - k) - t) =
+        (1 - w) * ((1 + w) ^ 2 * k + w ^ 2 * (k * (1 / 2 - k) - t)) by ring,
+      abs_of_nonneg]
+    · have := mul_nonneg (mul_nonneg h1 (sq_nonneg w)) (sub_nonneg.mpr ht)
+      nlinarith only [this]
+    · refine mul_nonneg h1 ?_
+      have hinner : 0 ≤ k + (k * (1 / 2 - k) - t) := by
+        have := mul_nonneg k0 (show 0 ≤ 1 / 2 - k by linarith [hk.2])
+        nlinarith only [this, ht', k0]
+      have h2 := mul_nonneg (sq_nonneg w) hinner
+      have h3 := mul_nonneg (show 0 ≤ 1 + 2 * w by linarith) k0
+      nlinarith only [h2, h3]
   have hrad2 := pow_le_pow_left₀ (abs_nonneg _) hrad 2
-  rw [sq_abs] at hrad2
-  have hsmall := mul_nonneg (mul_nonneg (sq_nonneg w) hk.1)
-    (show 0 ≤ 1 - 2 * k by linarith)
-  have hrad3 : ((8 / 5) * w * k) ^ 2 ≤ (32 / 25) * w ^ 2 * k := by nlinarith
-  have hresult := (hrad2.trans (hrad3.trans hsqgap))
-  dsimp [w, b] at hresult
-  linarith only [hresult]
+  have hang2 := pow_le_pow_left₀ (abs_nonneg _) hang 2
+  rw [sq_abs] at hrad2 hang2
+  refine (add_le_add hrad2 hang2).trans (h.trans_eq ?_)
+  ring
 
+private theorem radial_values {q z w : ℝ} (hq : q ∈ Icc (0 : ℝ) 1) (hz : |z| ≤ 1 / 5)
+    (hw : |w| ≤ 1 / 10) : |4 * q * (2 - q) * z + 2 * q * (1 - 2 * q) * w| ≤ 1 := by
+  have ha : 0 ≤ 4 * q * (2 - q) :=
+    mul_nonneg (mul_nonneg (by norm_num) hq.1) (by linarith [hq.2])
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_mul, abs_mul (2 * q * (1 - 2 * q)), abs_of_nonneg ha, abs_mul (2 * q),
+    abs_of_nonneg (mul_nonneg (by norm_num) hq.1 : 0 ≤ 2 * q)]
+  have h1 := mul_le_mul_of_nonneg_left hz ha
+  rcases le_total q (1 / 2) with h | h
+  · rw [abs_of_nonneg (by linarith : 0 ≤ 1 - 2 * q)]
+    have h2 := mul_le_mul_of_nonneg_left hw
+      (show 0 ≤ 2 * q * (1 - 2 * q) from mul_nonneg (by linarith [hq.1]) (by linarith))
+    nlinarith only [h1, h2, h, hq.1]
+  · rw [abs_of_nonpos (by linarith : 1 - 2 * q ≤ 0)]
+    have h2 := mul_le_mul_of_nonneg_left hw
+      (show 0 ≤ 2 * q * -(1 - 2 * q) from mul_nonneg (by linarith [hq.1]) (by linarith))
+    nlinarith only [h1, h2, h, hq.2, mul_nonneg hq.1 (sub_nonneg.mpr hq.2)]
 
-private theorem calibration_flat {q z x : ℝ} (hq : q ∈ Icc (0 : ℝ) 1) (hz : |z| ≤ 1 / 5) :
-    (4 * q * (2 - q) * (1 - q) * z) ^ 2 +
-      (q * (2 - q) ^ 2 * 0) ^ 2 ≤ (1 - q * Real.cos x) ^ 2 := by
-  obtain ⟨hb0, hb1⟩ := radial_coeff hq
-  have hw : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
-  have hrad : |4 * (q * (2 - q)) * (1 - q) * z| ≤ 1 - q := by
-    rw [abs_mul, abs_of_nonneg (by positivity)]
-    calc
-      _ ≤ 4 * 1 * (1 - q) * (1 / 5) := by gcongr
-      _ ≤ _ := by linarith
+private theorem radial_bound {q z w : ℝ} (hq : q ∈ Icc (0 : ℝ) 1) (hz : |z| ≤ 1 / 5)
+    (hw : |w| ≤ 1 / 10) :
+    |4 * q * (2 - q) * (1 - q) * z + 2 * q * (1 - q) * (1 - 2 * q) * w| ≤ 1 - q := by
+  have h1 : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
+  rw [show 4 * q * (2 - q) * (1 - q) * z + 2 * q * (1 - q) * (1 - 2 * q) * w =
+    (1 - q) * (4 * q * (2 - q) * z + 2 * q * (1 - 2 * q) * w) by ring,
+    abs_mul, abs_of_nonneg h1]
+  simpa only [mul_one] using mul_le_mul_of_nonneg_left (radial_values hq hz hw) h1
+
+private theorem calibration_flat {q z w x : ℝ} (hq : q ∈ Icc (0 : ℝ) 1) (hz : |z| ≤ 1 / 5)
+    (hw : |w| ≤ 1 / 10) : Bound q z w 0 0 (1 - q * Real.cos x) := by
   have hcost : 1 - q ≤ 1 - q * Real.cos x := by
     linarith [mul_le_mul_of_nonneg_left (Real.cos_le_one x) hq.1]
-  have hsq := pow_le_pow_left₀ (abs_nonneg _) (hrad.trans hcost) 2
+  have hsq := pow_le_pow_left₀ (abs_nonneg _) ((radial_bound hq hz hw).trans hcost) 2
   rw [sq_abs] at hsq
-  simpa only [← mul_assoc, mul_zero, zero_pow (by decide : (2 : ℕ) ≠ 0), add_zero] using hsq
+  simpa only [Bound, mul_zero, add_zero, zero_pow (by decide : (2 : ℕ) ≠ 0)] using hsq
 
-private theorem calibration_outer {q z d x : ℝ} (hq : q ∈ Icc (0 : ℝ) 1)
-    (hz : |z| ≤ 1 / 5) (hd : |d| ≤ 1 / 6) (hx : Real.cos x ≤ 0) :
-    (4 * q * (2 - q) * (1 - q) * z) ^ 2 +
-      (q * (2 - q) ^ 2 * d) ^ 2 ≤ (1 - q * Real.cos x) ^ 2 := by
-  obtain ⟨hb0, hb1⟩ := radial_coeff hq
-  have hw : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
-  have hw' : 1 - q ≤ 1 := by linarith [hq.1]
-  have hd0 : 0 ≤ 2 - q := by linarith [hq.2]
-  have hd' : 2 - q ≤ 2 := by linarith [hq.1]
-  have hrad : |4 * (q * (2 - q)) * (1 - q) * z| ≤ 4 / 5 := by
-    rw [abs_mul, abs_of_nonneg (by positivity)]
-    calc
-      _ ≤ (4 : ℝ) * 1 * 1 * (1 / 5) := by gcongr
-      _ = _ := by ring
-  have hang : |q * (2 - q) * (2 - q) * d| ≤ 1 / 3 := by
-    rw [abs_mul, abs_of_nonneg (by positivity)]
-    calc
-      _ ≤ (1 : ℝ) * 2 * (1 / 6) := by gcongr
-      _ = _ := by ring
+private theorem calibration_outer {q z w d e x : ℝ} (hq : q ∈ Icc (0 : ℝ) 1)
+    (hz : |z| ≤ 1 / 5) (hw : |w| ≤ 1 / 10) (hd : |d| ≤ 1 / 6) (he : |e| ≤ 1 / 6)
+    (hx : Real.cos x ≤ 0) : Bound q z w d e (1 - q * Real.cos x) := by
+  have hrad : |4 * q * (2 - q) * (1 - q) * z + 2 * q * (1 - q) * (1 - 2 * q) * w| ≤ 9 / 10 := by
+    have h := radial_bound hq hz hw
+    rcases le_total q (1 / 10) with hs | hs
+    · have h1 : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
+      have ha : |4 * q * (2 - q) * z + 2 * q * (1 - 2 * q) * w| ≤ 9 / 10 := by
+        refine (abs_add_le _ _).trans ?_
+        have c1 : 0 ≤ 4 * q * (2 - q) :=
+          mul_nonneg (mul_nonneg (by norm_num) hq.1) (by linarith [hq.2])
+        have c2 : 0 ≤ 2 * q * (1 - 2 * q) := mul_nonneg (by linarith [hq.1]) (by linarith)
+        rw [abs_mul, abs_mul (2 * q * (1 - 2 * q)), abs_of_nonneg c1, abs_of_nonneg c2]
+        have b1 := mul_le_mul_of_nonneg_left hz c1
+        have b2 := mul_le_mul_of_nonneg_left hw c2
+        nlinarith only [b1, b2, hs, hq.1]
+      rw [show 4 * q * (2 - q) * (1 - q) * z + 2 * q * (1 - q) * (1 - 2 * q) * w =
+        (1 - q) * (4 * q * (2 - q) * z + 2 * q * (1 - 2 * q) * w) by ring,
+        abs_mul, abs_of_nonneg h1]
+      have := mul_le_mul_of_nonneg_left ha h1
+      linarith [mul_nonneg hq.1 (show (0 : ℝ) ≤ 9 / 10 by norm_num)]
+    · exact h.trans (by linarith)
+  have hb := radial_coeff hq
+  have h1 : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
+  have hang : |q * (2 - q) ^ 2 * d + q * (1 - q) ^ 2 * e| ≤ 2 / 5 := by
+    have c1 : 0 ≤ q * (2 - q) ^ 2 := mul_nonneg hq.1 (sq_nonneg _)
+    have c2 : 0 ≤ q * (1 - q) ^ 2 := mul_nonneg hq.1 (sq_nonneg _)
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul (q * (1 - q) ^ 2), abs_of_nonneg c1, abs_of_nonneg c2]
+    have b1 := mul_le_mul_of_nonneg_left hd c1
+    have b2 := mul_le_mul_of_nonneg_left he c2
+    have hc : q * (2 - q) ^ 2 + q * (1 - q) ^ 2 ≤ 2 := by
+      have := mul_nonneg h1 (show 0 ≤ 2 - 3 * q + 2 * q ^ 2 by nlinarith [sq_nonneg (q - 3 / 4)])
+      nlinarith only [this, hq.1, hq.2, sq_nonneg (q - 3 / 4), mul_nonneg h1 (sq_nonneg (q - 3 / 4))]
+    linarith
   have hrad2 := pow_le_pow_left₀ (abs_nonneg _) hrad 2
   have hang2 := pow_le_pow_left₀ (abs_nonneg _) hang 2
   rw [sq_abs] at hrad2 hang2
   have hcost : 1 ≤ 1 - q * Real.cos x := by
     linarith [mul_nonpos_of_nonneg_of_nonpos hq.1 hx]
   have hcost2 := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 1) hcost 2
+  unfold Bound
   nlinarith only [hrad2, hang2, hcost2]
 
-private theorem Kbase_middle {ap am x : ℝ} (hp : ap ≤ π / 2) (hm : am ≤ π / 2)
-    (hx : x ∈ Icc (-am) ap) : Kbase ap am x = K x := by
+private theorem base_middle {f : ℝ → ℝ} {ap am x : ℝ} (hp : ap ≤ π / 2) (hm : am ≤ π / 2)
+    (hx : x ∈ Icc (-am) ap) : base f ap am x = f x := by
   have hhi : x - π / 2 ≤ 0 := by linarith [hx.2]
   have hlo : -x - π / 2 ≤ 0 := by linarith [hx.1]
-  simp [Kbase, min_eq_left hx.2, max_eq_right hx.1, max_eq_left hhi, max_eq_left hlo]
+  simp [base, min_eq_left hx.2, max_eq_right hx.1, max_eq_left hhi, max_eq_left hlo]
 
-private theorem Kbase_flat_right {ap am x : ℝ} (hp : 0 ≤ ap) (hm : 0 ≤ am)
-    (hx : x ∈ Icc ap (π / 2)) : Kbase ap am x = K ap := by
+private theorem base_flat_right {f : ℝ → ℝ} {ap am x : ℝ} (hp : 0 ≤ ap) (hm : 0 ≤ am)
+    (hx : x ∈ Icc ap (π / 2)) : base f ap am x = f ap := by
   have hhi : x - π / 2 ≤ 0 := by linarith [hx.2]
   have hlo : -x - π / 2 ≤ 0 := by linarith [hx.1, Real.pi_pos]
   have ham : -am ≤ ap := by linarith
-  simp [Kbase, min_eq_right hx.1, max_eq_right ham, max_eq_left hhi, max_eq_left hlo]
+  simp [base, min_eq_right hx.1, max_eq_right ham, max_eq_left hhi, max_eq_left hlo]
 
-private theorem Kbase_flat_left {ap am x : ℝ} (hp : 0 ≤ ap) (hm : 0 ≤ am)
-    (hx : x ∈ Icc (-(π / 2)) (-am)) : Kbase ap am x = -K am := by
+private theorem base_flat_left {f : ℝ → ℝ} (hf : ∀ x, f (-x) = -f x) {ap am x : ℝ}
+    (hp : 0 ≤ ap) (hm : 0 ≤ am) (hx : x ∈ Icc (-(π / 2)) (-am)) : base f ap am x = -f am := by
   have hhi : x - π / 2 ≤ 0 := by linarith [hx.2, Real.pi_pos]
   have hlo : -x - π / 2 ≤ 0 := by linarith [hx.1]
   have hap : x ≤ ap := by linarith [hx.2]
-  simp [Kbase, min_eq_left hap, max_eq_left hx.2, max_eq_left hhi, max_eq_left hlo, K_neg]
+  simp [base, min_eq_left hap, max_eq_left hx.2, max_eq_left hhi, max_eq_left hlo, hf]
 
-private theorem Kbase_outer_right {ap am x : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : 0 ≤ am)
-    (hx : π / 2 ≤ x) : Kbase ap am x = K ap - outerSlope ap am * (x - π / 2) := by
+private theorem base_outer_right {f : ℝ → ℝ} {ap am x : ℝ} (hp : ap ∈ Icc 0 (π / 2))
+    (hm : 0 ≤ am) (hx : π / 2 ≤ x) :
+    base f ap am x = f ap - outerSlope f ap am * (x - π / 2) := by
   have hhi : 0 ≤ x - π / 2 := sub_nonneg.mpr hx
   have hlo : -x - π / 2 ≤ 0 := by linarith [Real.pi_pos]
   have ham : -am ≤ ap := by linarith [hp.1]
-  simp [Kbase, min_eq_right (hp.2.trans hx), max_eq_right ham, max_eq_right hhi, max_eq_left hlo]
+  simp [base, min_eq_right (hp.2.trans hx), max_eq_right ham, max_eq_right hhi, max_eq_left hlo]
 
-private theorem Kbase_outer_left {ap am x : ℝ} (hp : 0 ≤ ap) (hm : am ∈ Icc 0 (π / 2))
-    (hx : x ≤ -(π / 2)) : Kbase ap am x = -K am - outerSlope ap am * (x + π / 2) := by
+private theorem base_outer_left {f : ℝ → ℝ} (hf : ∀ x, f (-x) = -f x) {ap am x : ℝ}
+    (hp : 0 ≤ ap) (hm : am ∈ Icc 0 (π / 2)) (hx : x ≤ -(π / 2)) :
+    base f ap am x = -f am - outerSlope f ap am * (x + π / 2) := by
   have hhi : x - π / 2 ≤ 0 := by linarith [Real.pi_pos]
   have hlo : 0 ≤ -x - π / 2 := by linarith
   have hap : x ≤ ap := by linarith [Real.pi_pos]
   have ham : x ≤ -am := by linarith [hm.2]
-  simp only [Kbase, min_eq_left hap, max_eq_left ham, max_eq_right hlo, max_eq_left hhi, K_neg]
+  simp only [base, min_eq_left hap, max_eq_left ham, max_eq_right hlo, max_eq_left hhi, hf]
   ring
 
-private theorem Kbase_wrap {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2)) :
-    Kbase ap am π = Kbase ap am (-π) := by
-  rw [Kbase_outer_right hp hm.1 (by linarith [Real.pi_pos]),
-    Kbase_outer_left hp.1 hm (by linarith [Real.pi_pos])]
+private theorem base_wrap {f : ℝ → ℝ} (hf : ∀ x, f (-x) = -f x) {ap am : ℝ}
+    (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2)) :
+    base f ap am π = base f ap am (-π) := by
+  rw [base_outer_right hp hm.1 (by linarith [Real.pi_pos]),
+    base_outer_left hf hp.1 hm (by linarith [Real.pi_pos])]
   unfold outerSlope
   field_simp [Real.pi_ne_zero]
   ring
 
-private theorem Kt_eq_base {ap am x : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hx : x ∈ Icc (-π) π) : Kt ap am x = Kbase ap am x := by
+private theorem ext_eq_base {f : ℝ → ℝ} (hf : ∀ x, f (-x) = -f x) {ap am x : ℝ}
+    (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2)) (hx : x ∈ Icc (-π) π) :
+    base f ap am (toIcoMod two_pi_pos (-π) x) = base f ap am x := by
   rcases hx.2.lt_or_eq with hlt | rfl
-  · rw [Kt, (toIcoMod_eq_self two_pi_pos).mpr ⟨hx.1, by linarith⟩]
+  · rw [(toIcoMod_eq_self two_pi_pos).mpr ⟨hx.1, by linarith⟩]
   · have hh := toIcoMod_apply_right two_pi_pos (-π)
     rw [show -π + 2 * π = π by ring] at hh
-    rw [Kt, hh, Kbase_wrap hp hm]
+    rw [hh, base_wrap hf hp hm]
 
-private theorem Kt_periodic (ap am : ℝ) : Function.Periodic (Kt ap am) (2 * π) :=
-  fun x => congrArg (Kbase ap am) (toIcoMod_add_right two_pi_pos (-π) x)
+private theorem Kt_add_turns (ap am x : ℝ) (n : ℤ) :
+    Kt ap am (x + 2 * π * n) = Kt ap am x := by
+  have h : Function.Periodic (Kt ap am) (2 * π) :=
+    fun x => congrArg (base K ap am) (toIcoMod_add_right two_pi_pos (-π) x)
+  simpa [zsmul_eq_mul, mul_comm] using h.zsmul n x
 
-private theorem Kt_add_turns (ap am x : ℝ) (m : ℤ) :
-    Kt ap am (x + 2 * π * m) = Kt ap am x := by
-  simpa [zsmul_eq_mul, mul_comm] using (Kt_periodic ap am).zsmul m x
+private theorem Mt_add_turns (ap am x : ℝ) (n : ℤ) :
+    Mt ap am (x + 2 * π * n) = Mt ap am x := by
+  have h : Function.Periodic (Mt ap am) (2 * π) :=
+    fun x => congrArg (base M ap am) (toIcoMod_add_right two_pi_pos (-π) x)
+  simpa [zsmul_eq_mul, mul_comm] using h.zsmul n x
 
 private theorem Kt_middle {ap am x : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
     (hx : x ∈ Icc (-am) ap) : Kt ap am x = K x := by
-  rw [Kt_eq_base hp hm ⟨by linarith [hx.1, hm.2, Real.pi_pos],
-    by linarith [hx.2, hp.2, Real.pi_pos]⟩, Kbase_middle hp.2 hm.2 hx]
+  rw [Kt, ext_eq_base K_neg hp hm ⟨by linarith [hx.1, hm.2, Real.pi_pos],
+    by linarith [hx.2, hp.2, Real.pi_pos]⟩, base_middle hp.2 hm.2 hx]
 
-private theorem Kbase_middle_data {ap am x : ℝ}
+private theorem Mt_middle {ap am x : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
+    (hx : x ∈ Icc (-am) ap) : Mt ap am x = M x := by
+  rw [Mt, ext_eq_base M_neg hp hm ⟨by linarith [hx.1, hm.2, Real.pi_pos],
+    by linarith [hx.2, hp.2, Real.pi_pos]⟩, base_middle hp.2 hm.2 hx]
+
+private theorem middle_data {ap am x : ℝ}
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am)
     (hx : x ∈ Icc (-am) ap) :
-    |K x| ≤ 1 / 5 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
-      (4 * q * (2 - q) * (1 - q) * K x) ^ 2 +
-        (q * (2 - q) ^ 2 * (1 - Real.cos x)) ^ 2 ≤ (1 - q * Real.cos x) ^ 2 := by
-  have hlt : |x| ≤ max ap am := by
-    apply abs_le.mpr
-    exact ⟨by linarith [hx.1, le_max_right ap am], hx.2.trans (le_max_left _ _)⟩
-  have hpi : max ap am ≤ π / 3 :=
-    max_le (knee_lt_pi_div_three hp hcp).le (knee_lt_pi_div_three hm hcm).le
-  have hcos : 51 / 100 ≤ Real.cos (max ap am) := by
-    rcases le_total ap am with hh | hh
-    · simpa only [max_eq_right hh] using hcm
-    · simpa only [max_eq_left hh] using hcp
-  have hc := (hcos.trans (Real.cos_le_cos_of_nonneg_of_le_pi (abs_nonneg x)
-    (by linarith [Real.pi_pos]) hlt))
-  rw [Real.cos_abs] at hc
-  have hk := K_le_cos_cost (hlt.trans hpi)
-  refine ⟨by linarith, fun q hq => ?_⟩
-  have hc' : 1 - Real.cos x ∈ Icc (0 : ℝ) (49 / 100) :=
+    |K x| ≤ 1 / 5 ∧ |M x| ≤ 1 / 10 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
+      Bound q (K x) (M x) (1 - Real.cos x)
+        ((1 - Real.cos x) * (1 / 2 - (1 - Real.cos x)) - K x * Real.sin x)
+        (1 - q * Real.cos x) := by
+  have habs : |x| ≤ π / 3 := by
+    have h1 := knee_le_pi_div_three hp hcp
+    have h2 := knee_le_pi_div_three hm hcm
+    exact abs_le.mpr ⟨by linarith [hx.1], by linarith [hx.2]⟩
+  have hc : 1 / 2 ≤ Real.cos x := by
+    have h := Real.cos_le_cos_of_nonneg_of_le_pi (abs_nonneg x)
+      (by linarith [Real.pi_pos]) habs
+    rwa [Real.cos_pi_div_three, Real.cos_abs] at h
+  have hb := profile_bounds (abs_nonneg x) habs
+  have hKa : |K x| = K |x| := by
+    rcases le_total 0 x with h | h
+    · rw [abs_of_nonneg h, abs_of_nonneg (K_nonneg h)]
+    · have h' := K_nonneg (neg_nonneg.mpr h)
+      rw [K_neg] at h'
+      rw [abs_of_nonpos h, K_neg, abs_of_nonpos (by linarith)]
+  have hKs : |K x| * Real.sin |x| = K x * Real.sin x := by
+    rw [hKa]
+    rcases abs_cases x with ⟨h, _⟩ | ⟨h, _⟩
+    · rw [h]
+    · rw [h, K_neg, Real.sin_neg, neg_mul_neg]
+  rw [Real.cos_abs, ← hKa] at hb
+  rw [hKs] at hb
+  have hk : 1 - Real.cos x ∈ Icc (0 : ℝ) (1 / 2) :=
     ⟨sub_nonneg.mpr (Real.cos_le_one x), by linarith⟩
-  simpa only [sub_sub_cancel] using calibration_middle_algebra hq hc' hk
+  have h5 : |K x| ≤ 1 / 5 := by linarith [hb.1, hk.2]
+  refine ⟨h5, ?_, fun q hq => ?_⟩
+  · rw [M, abs_mul, abs_of_nonneg (by linarith : 0 ≤ Real.cos x - 1 / 2)]
+    have := mul_le_mul h5 (show Real.cos x - 1 / 2 ≤ 1 / 2 by linarith [Real.cos_le_one x])
+      (by linarith) (by norm_num)
+    linarith
+  · have hsin : K x * Real.sin x ≤ (77 / 200) * (1 - Real.cos x) := by
+      refine le_trans (le_abs_self _) ?_
+      rw [abs_mul]
+      refine le_trans ?_ hb.1
+      simpa only [mul_one] using
+        mul_le_mul_of_nonneg_left (Real.abs_sin_le_one x) (abs_nonneg (K x))
+    have h := calibration_middle_algebra hq hk hb.1 hb.2 hsin
+    rw [sub_sub_cancel] at h
+    rwa [show M x = K x * (1 / 2 - (1 - Real.cos x)) by unfold M; ring]
 
-private theorem outer_bounds {ap am y : ℝ} (hp : 0 ≤ K ap ∧ K ap ≤ 1 / 5)
-    (hm : 0 ≤ K am ∧ K am ≤ 1 / 5) (hy : y ∈ Icc 0 (π / 2)) :
-    0 ≤ outerSlope ap am ∧ outerSlope ap am ≤ 1 / 6 ∧
-      0 ≤ outerSlope ap am * y ∧ outerSlope ap am * y ≤ (K ap + K am) / 2 := by
-  have hs : 0 ≤ outerSlope ap am := div_nonneg (add_nonneg hp.1 hm.1) Real.pi_pos.le
+private theorem outer_bounds {f : ℝ → ℝ} {ap am y B : ℝ} (hp : 0 ≤ f ap ∧ f ap ≤ B)
+    (hm : 0 ≤ f am ∧ f am ≤ B) (hB : B ≤ 1 / 5) (hy : y ∈ Icc 0 (π / 2)) :
+    0 ≤ outerSlope f ap am ∧ outerSlope f ap am ≤ 1 / 6 ∧
+      0 ≤ outerSlope f ap am * y ∧ outerSlope f ap am * y ≤ (f ap + f am) / 2 := by
+  have hs : 0 ≤ outerSlope f ap am := div_nonneg (add_nonneg hp.1 hm.1) Real.pi_pos.le
   refine ⟨hs, ?_, mul_nonneg hs hy.1, ?_⟩
   · unfold outerSlope
     exact (div_le_iff₀ Real.pi_pos).2 (by linarith [Real.pi_gt_three, hp.2, hm.2])
   · calc
-      _ ≤ outerSlope ap am * (π / 2) := mul_le_mul_of_nonneg_left hy.2 hs
+      _ ≤ outerSlope f ap am * (π / 2) := mul_le_mul_of_nonneg_left hy.2 hs
       _ = _ := by unfold outerSlope; field_simp [Real.pi_ne_zero]
 
+private theorem outer_piece {f : ℝ → ℝ} (hf : ∀ x, f (-x) = -f x) {ap am B : ℝ}
+    (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
+    (hfp : 0 ≤ f ap ∧ f ap ≤ B) (hfm : 0 ≤ f am ∧ f am ≤ B) (hB : B ≤ 1 / 5) :
+    (∀ x ∈ Icc (-π) (-(π / 2)),
+      base f ap am x = -f am - outerSlope f ap am * (x + π / 2) ∧
+      HasDerivAt (fun x => -f am - outerSlope f ap am * (x + π / 2)) (-outerSlope f ap am) x ∧
+      |-f am - outerSlope f ap am * (x + π / 2)| ≤ B ∧ |-outerSlope f ap am| ≤ 1 / 6) ∧
+    (∀ x ∈ Icc (π / 2) π,
+      base f ap am x = f ap - outerSlope f ap am * (x - π / 2) ∧
+      HasDerivAt (fun x => f ap - outerSlope f ap am * (x - π / 2)) (-outerSlope f ap am) x ∧
+      |f ap - outerSlope f ap am * (x - π / 2)| ≤ B ∧ |-outerSlope f ap am| ≤ 1 / 6) := by
+  refine ⟨fun x hx => ?_, fun x hx => ?_⟩
+  · have hh := outer_bounds hfp hfm hB
+      (y := -x - π / 2) ⟨by linarith [hx.2], by linarith [hx.1]⟩
+    refine ⟨base_outer_left hf hp.1 hm hx.2, ?_, abs_le.mpr ⟨by linarith [hh.2.2.1, hfm.2],
+      by linarith [hh.2.2.2, hfp.2, hfm.1]⟩, ?_⟩
+    · simpa [Pi.sub_def] using (hasDerivAt_const x (-f am)).sub
+        (((hasDerivAt_id x).add_const (π / 2)).const_mul (outerSlope f ap am))
+    · simpa only [abs_neg, abs_of_nonneg hh.1] using hh.2.1
+  · have hh := outer_bounds hfp hfm hB
+      (y := x - π / 2) ⟨by linarith [hx.1], by linarith [hx.2]⟩
+    refine ⟨base_outer_right hp hm.1 hx.1, ?_, abs_le.mpr ⟨by linarith [hh.2.2.2, hfm.2, hfp.1],
+      by linarith [hh.2.2.1, hfp.2]⟩, ?_⟩
+    · simpa [Pi.sub_def] using (hasDerivAt_const x (f ap)).sub
+        (((hasDerivAt_id x).sub_const (π / 2)).const_mul (outerSlope f ap am))
+    · simpa only [abs_neg, abs_of_nonneg hh.1] using hh.2.1
+
 -- A smooth formula on a closed piece supplies its slope even at a join.
-private def CalibratedPiece (ap am a b : ℝ) (F D : ℝ → ℝ) : Prop :=
-  ∀ x ∈ Icc a b, Kbase ap am x = F x ∧ HasDerivAt F (D x) x ∧ |F x| ≤ 1 / 5 ∧
-    ∀ q ∈ Icc (0 : ℝ) 1,
-      (4 * q * (2 - q) * (1 - q) * F x) ^ 2 + (q * (2 - q) ^ 2 * D x) ^ 2 ≤
-        (1 - q * Real.cos x) ^ 2
+private def CalibratedPiece (ap am a b : ℝ) (F G D E : ℝ → ℝ) : Prop :=
+  ∀ x ∈ Icc a b, (base K ap am x = F x ∧ HasDerivAt F (D x) x) ∧
+    (base M ap am x = G x ∧ HasDerivAt G (E x) x) ∧ |F x| ≤ 1 / 5 ∧ |G x| ≤ 1 / 10 ∧
+    ∀ q ∈ Icc (0 : ℝ) 1, Bound q (F x) (G x) (D x) (E x) (1 - q * Real.cos x)
 
 private theorem calibrated_pieces {ap am : ℝ}
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am) :
-    CalibratedPiece ap am (-π) (-(π / 2)) (fun x => -K am - outerSlope ap am * (x + π / 2))
-      (fun _ => -outerSlope ap am) ∧
-    CalibratedPiece ap am (-(π / 2)) (-am) (fun _ => -K am) (fun _ => 0) ∧
-    CalibratedPiece ap am (-am) ap K (fun x => 1 - Real.cos x) ∧
-    CalibratedPiece ap am ap (π / 2) (fun _ => K ap) (fun _ => 0) ∧
-    CalibratedPiece ap am (π / 2) π (fun x => K ap - outerSlope ap am * (x - π / 2))
-      (fun _ => -outerSlope ap am) := by
-  have hkp := K_knee_bounds hp hcp
-  have hkm := K_knee_bounds hm hcm
-  have hpa : |K ap| ≤ 1 / 5 := by simpa only [abs_of_nonneg hkp.1] using hkp.2
-  have hma : |-K am| ≤ 1 / 5 := by simpa only [abs_neg, abs_of_nonneg hkm.1] using hkm.2
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am) :
+    CalibratedPiece ap am (-π) (-(π / 2))
+      (fun x => -K am - outerSlope K ap am * (x + π / 2))
+      (fun x => -M am - outerSlope M ap am * (x + π / 2))
+      (fun _ => -outerSlope K ap am) (fun _ => -outerSlope M ap am) ∧
+    CalibratedPiece ap am (-(π / 2)) (-am) (fun _ => -K am) (fun _ => -M am)
+      (fun _ => 0) (fun _ => 0) ∧
+    CalibratedPiece ap am (-am) ap K M (fun x => 1 - Real.cos x)
+      (fun x => (1 - Real.cos x) * (1 / 2 - (1 - Real.cos x)) - K x * Real.sin x) ∧
+    CalibratedPiece ap am ap (π / 2) (fun _ => K ap) (fun _ => M ap) (fun _ => 0) (fun _ => 0) ∧
+    CalibratedPiece ap am (π / 2) π
+      (fun x => K ap - outerSlope K ap am * (x - π / 2))
+      (fun x => M ap - outerSlope M ap am * (x - π / 2))
+      (fun _ => -outerSlope K ap am) (fun _ => -outerSlope M ap am) := by
+  have hkp := knee_bounds hp hcp
+  have hkm := knee_bounds hm hcm
+  have hpa : |K ap| ≤ 1 / 5 := by simpa only [abs_of_nonneg hkp.1.1] using hkp.1.2
+  have hma : |-K am| ≤ 1 / 5 := by simpa only [abs_neg, abs_of_nonneg hkm.1.1] using hkm.1.2
+  have hpb : |M ap| ≤ 1 / 10 := by simpa only [abs_of_nonneg hkp.2.1] using hkp.2.2
+  have hmb : |-M am| ≤ 1 / 10 := by simpa only [abs_neg, abs_of_nonneg hkm.2.1] using hkm.2.2
+  have oK := outer_piece K_neg hp hm hkp.1 hkm.1 le_rfl
+  have oM := outer_piece M_neg hp hm hkp.2 hkm.2 (by norm_num)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro x hx
-    have hh := outer_bounds hkp hkm
-      (y := -x - π / 2) ⟨by linarith [hx.2], by linarith [hx.1]⟩
-    have hz : |-K am - outerSlope ap am * (x + π / 2)| ≤ 1 / 5 :=
-      abs_le.mpr ⟨by linarith [hh.2.2.1, hkm.2], by linarith [hh.2.2.2, hkp.2, hkm.1]⟩
-    refine ⟨Kbase_outer_left hp.1 hm hx.2, ?_, hz, fun q hq => ?_⟩
-    · simpa [Pi.sub_def] using (hasDerivAt_const x (-K am)).sub
-        (((hasDerivAt_id x).add_const (π / 2)).const_mul (outerSlope ap am))
-    · have hcos := Real.cos_nonpos_of_pi_div_two_le_of_le
-        (show π / 2 ≤ -x by linarith [hx.2]) (show -x ≤ π + π / 2 by linarith [hx.1, Real.pi_pos])
-      rw [Real.cos_neg] at hcos
-      exact calibration_outer hq hz (by simpa only [abs_neg, abs_of_nonneg hh.1] using hh.2.1) hcos
-  · exact fun x hx => ⟨Kbase_flat_left hp.1 hm.1 hx, hasDerivAt_const x _, hma,
-      fun _ hq => calibration_flat hq hma⟩
+    obtain ⟨k1, k2, k3, k4⟩ := oK.1 x hx
+    obtain ⟨m1, m2, m3, m4⟩ := oM.1 x hx
+    have hcos := Real.cos_nonpos_of_pi_div_two_le_of_le
+      (show π / 2 ≤ -x by linarith [hx.2]) (show -x ≤ π + π / 2 by linarith [hx.1, Real.pi_pos])
+    rw [Real.cos_neg] at hcos
+    exact ⟨⟨k1, k2⟩, ⟨m1, m2⟩, k3, m3, fun q hq => calibration_outer hq k3 m3 k4 m4 hcos⟩
+  · exact fun x hx => ⟨⟨base_flat_left K_neg hp.1 hm.1 hx, hasDerivAt_const x _⟩,
+      ⟨base_flat_left M_neg hp.1 hm.1 hx, hasDerivAt_const x _⟩, hma, hmb,
+      fun _ hq => calibration_flat hq hma hmb⟩
   · intro x hx
-    exact ⟨Kbase_middle hp.2 hm.2 hx, K_deriv x, Kbase_middle_data hp hm hcp hcm hx⟩
-  · exact fun x hx => ⟨Kbase_flat_right hp.1 hm.1 hx, hasDerivAt_const x _, hpa,
-      fun _ hq => calibration_flat hq hpa⟩
+    obtain ⟨h1, h2, h3⟩ := middle_data hp hm hcp hcm hx
+    exact ⟨⟨base_middle hp.2 hm.2 hx, K_deriv x⟩, ⟨base_middle hp.2 hm.2 hx, M_deriv x⟩,
+      h1, h2, h3⟩
+  · exact fun x hx => ⟨⟨base_flat_right hp.1 hm.1 hx, hasDerivAt_const x _⟩,
+      ⟨base_flat_right hp.1 hm.1 hx, hasDerivAt_const x _⟩, hpa, hpb,
+      fun _ hq => calibration_flat hq hpa hpb⟩
   · intro x hx
-    have hh := outer_bounds hkp hkm
-      (y := x - π / 2) ⟨by linarith [hx.1], by linarith [hx.2]⟩
-    have hz : |K ap - outerSlope ap am * (x - π / 2)| ≤ 1 / 5 :=
-      abs_le.mpr ⟨by linarith [hh.2.2.2, hkm.2, hkp.1], by linarith [hh.2.2.1, hkp.2]⟩
-    refine ⟨Kbase_outer_right hp hm.1 hx.1, ?_, hz, fun q hq => ?_⟩
-    · simpa [Pi.sub_def] using (hasDerivAt_const x (K ap)).sub
-        (((hasDerivAt_id x).sub_const (π / 2)).const_mul (outerSlope ap am))
-    · exact calibration_outer hq hz (by simpa only [abs_neg, abs_of_nonneg hh.1] using hh.2.1)
-        (Real.cos_nonpos_of_pi_div_two_le_of_le hx.1 (by linarith [hx.2, Real.pi_pos]))
+    obtain ⟨k1, k2, k3, k4⟩ := oK.2 x hx
+    obtain ⟨m1, m2, m3, m4⟩ := oM.2 x hx
+    exact ⟨⟨k1, k2⟩, ⟨m1, m2⟩, k3, m3, fun q hq => calibration_outer hq k3 m3 k4 m4
+      (Real.cos_nonpos_of_pi_div_two_le_of_le hx.1 (by linarith [hx.2, Real.pi_pos]))⟩
 
 
 private theorem Kt_side {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am) (x : ℝ) (right : Bool) :
-    ∃ d, HasDerivWithinAt (Kt ap am) d (if right then Ici x else Iic x) x ∧
-      |Kt ap am x| ≤ 1 / 5 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
-        (4 * q * (2 - q) * (1 - q) * Kt ap am x) ^ 2 + (q * (2 - q) ^ 2 * d) ^ 2 ≤
-          (1 - q * Real.cos x) ^ 2 := by
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am) (x : ℝ) (right : Bool) :
+    ∃ d e, HasDerivWithinAt (Kt ap am) d (if right then Ici x else Iic x) x ∧
+      HasDerivWithinAt (Mt ap am) e (if right then Ici x else Iic x) x ∧
+      |Kt ap am x| ≤ 1 / 5 ∧ |Mt ap am x| ≤ 1 / 10 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
+        Bound q (Kt ap am x) (Mt ap am x) d e (1 - q * Real.cos x) := by
   obtain ⟨hl, hlf, hmid, hrf, hr⟩ := calibrated_pieces hp hm hcp hcm
-  have hreps : ∃ (y : ℝ) (m : ℤ), x = y + 2 * π * m ∧
+  have hreps : ∃ (y : ℝ) (n : ℤ), x = y + 2 * π * n ∧
       (if right then y ∈ Ico (-π) π else y ∈ Ioc (-π) π) := by
     let y := toIcoMod two_pi_pos (-π) x
     have hy : y ∈ Ico (-π) π := by
       convert toIcoMod_mem_Ico two_pi_pos (-π) x using 1
       ring_nf
-    obtain ⟨m, hm⟩ := ((toIcoMod_eq_iff two_pi_pos).mp (show toIcoMod two_pi_pos (-π) x = y from rfl)).2
-    rw [zsmul_eq_mul, mul_comm (m : ℝ)] at hm
+    obtain ⟨n, hn⟩ := ((toIcoMod_eq_iff two_pi_pos).mp (show toIcoMod two_pi_pos (-π) x = y from rfl)).2
+    rw [zsmul_eq_mul, mul_comm (n : ℝ)] at hn
     cases right
     · rcases hy.1.lt_or_eq with hlt | he
-      · exact ⟨y, m, hm, hlt, hy.2.le⟩
-      · refine ⟨π, m - 1, ?_, by linarith [Real.pi_pos], le_rfl⟩
-        rw [hm, ← he, Int.cast_sub, Int.cast_one]
+      · exact ⟨y, n, hn, hlt, hy.2.le⟩
+      · refine ⟨π, n - 1, ?_, by linarith [Real.pi_pos], le_rfl⟩
+        rw [hn, ← he, Int.cast_sub, Int.cast_one]
         ring
-    · exact ⟨y, m, hm, hy⟩
-  obtain ⟨y, m, hxy, hy⟩ := hreps
-  have huse {a b : ℝ} {F D : ℝ → ℝ} (hab : Icc a b ⊆ Icc (-π) π)
-      (hF : CalibratedPiece ap am a b F D) (hy0 : y ∈ Icc a b)
+    · exact ⟨y, n, hn, hy⟩
+  obtain ⟨y, n, hxy, hy⟩ := hreps
+  have huse {a b : ℝ} {F G D E : ℝ → ℝ} (hab : Icc a b ⊆ Icc (-π) π)
+      (hF : CalibratedPiece ap am a b F G D E) (hy0 : y ∈ Icc a b)
       (hy1 : if right then y < b else a < y) :
-      ∃ d, HasDerivWithinAt (Kt ap am) d (if right then Ici x else Iic x) x ∧
-        |Kt ap am x| ≤ 1 / 5 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
-          (4 * q * (2 - q) * (1 - q) * Kt ap am x) ^ 2 + (q * (2 - q) ^ 2 * d) ^ 2 ≤
-            (1 - q * Real.cos x) ^ 2 := by
-    let shift : ℝ := 2 * π * m
+      ∃ d e, HasDerivWithinAt (Kt ap am) d (if right then Ici x else Iic x) x ∧
+        HasDerivWithinAt (Mt ap am) e (if right then Ici x else Iic x) x ∧
+        |Kt ap am x| ≤ 1 / 5 ∧ |Mt ap am x| ≤ 1 / 10 ∧ ∀ q ∈ Icc (0 : ℝ) 1,
+          Bound q (Kt ap am x) (Mt ap am x) d e (1 - q * Real.cos x) := by
+    let shift : ℝ := 2 * π * n
     have hshift : x - shift = y := by dsimp [shift]; linarith
-    have hxeq : ∀ t ∈ Icc (a + shift) (b + shift), Kt ap am t = F (t - shift) := by
-      intro t ht
-      have ht' : t - shift ∈ Icc a b := ⟨by linarith [ht.1], by linarith [ht.2]⟩
-      calc
-        _ = Kt ap am (t - shift) := by
-          simpa only [shift, sub_add_cancel] using Kt_add_turns ap am (t - shift) m
-        _ = Kbase ap am (t - shift) := Kt_eq_base hp hm (hab ht')
-        _ = _ := (hF _ ht').1
     have hxs : x ∈ Icc (a + shift) (b + shift) :=
       ⟨by linarith [hy0.1], by linarith [hy0.2]⟩
-    have hxe : Kt ap am x = F y := by rw [hxeq x hxs, hshift]
     have hxs' : Icc (a + shift) (b + shift) ∈ 𝓝[if right then Ici x else Iic x] x := by
       cases right
       · exact Icc_mem_nhdsLE_of_mem ⟨by linarith [show a < y from hy1], hxs.2⟩
       · exact Icc_mem_nhdsGE_of_mem ⟨hxs.1, by linarith [show y < b from hy1]⟩
-    obtain ⟨_, hd, hval, hbound⟩ := hF y hy0
-    have hd' : HasDerivAt (fun t => F (t - shift)) (D y) x := by
-      have hd'' : HasDerivAt F (D y) (x - shift) := hshift.symm ▸ hd
-      simpa only [Function.comp_def, id_eq, mul_one] using hd''.comp x ((hasDerivAt_id x).sub_const shift)
+    have hshifted {f g H H' : ℝ → ℝ} (hg : ∀ t, g (t + shift) = g t)
+        (hbase : ∀ t ∈ Icc (-π) π, g t = base f ap am t)
+        (hH : ∀ t ∈ Icc a b, base f ap am t = H t) (hH' : HasDerivAt H (H' y) y) :
+        g x = H y ∧ HasDerivWithinAt g (H' y) (if right then Ici x else Iic x) x := by
+      have hxeq : ∀ t ∈ Icc (a + shift) (b + shift), g t = H (t - shift) := by
+        intro t ht
+        have ht' : t - shift ∈ Icc a b := ⟨by linarith [ht.1], by linarith [ht.2]⟩
+        calc
+          _ = g (t - shift) := by simpa only [sub_add_cancel] using hg (t - shift)
+          _ = base f ap am (t - shift) := hbase _ (hab ht')
+          _ = _ := hH _ ht'
+      have hxe : g x = H y := by rw [hxeq x hxs, hshift]
+      have hd' : HasDerivAt (fun t => H (t - shift)) (H' y) x := by
+        have hd'' : HasDerivAt H (H' y) (x - shift) := hshift.symm ▸ hH'
+        simpa only [Function.comp_def, id_eq, mul_one] using
+          hd''.comp x ((hasDerivAt_id x).sub_const shift)
+      exact ⟨hxe, hd'.hasDerivWithinAt.congr_of_eventuallyEq (mem_of_superset hxs' hxeq)
+        (by rw [hshift, hxe])⟩
+    obtain ⟨⟨_, hd⟩, ⟨_, he⟩, hval, hval', hbound⟩ := hF y hy0
+    have kk := hshifted (g := Kt ap am) (fun t => Kt_add_turns ap am t n)
+      (fun t ht => ext_eq_base K_neg hp hm ht) (fun t ht => (hF t ht).1.1) hd
+    have mm := hshifted (g := Mt ap am) (fun t => Mt_add_turns ap am t n)
+      (fun t ht => ext_eq_base M_neg hp hm ht) (fun t ht => (hF t ht).2.1.1) he
     have hcos : Real.cos x = Real.cos y := by
       rw [hxy, mul_comm (2 * π), Real.cos_add_int_mul_two_pi]
-    refine ⟨D y, hd'.hasDerivWithinAt.congr_of_eventuallyEq (mem_of_superset hxs' hxeq)
-      (by rw [hshift, hxe]), ?_, ?_⟩
-    · rwa [hxe]
-    · simpa only [hxe, hcos] using hbound
+    refine ⟨D y, E y, kk.2, mm.2, ?_, ?_, ?_⟩
+    · rwa [kk.1]
+    · rwa [mm.1]
+    · simpa only [kk.1, mm.1, hcos] using hbound
   have hbounds (a b : ℝ) (ha : -π ≤ a) (hb : b ≤ π) : Icc a b ⊆ Icc (-π) π :=
     fun _ ht => ⟨ha.trans ht.1, ht.2.trans hb⟩
   cases right
@@ -439,75 +651,97 @@ private theorem Kt_side {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ 
     · exact huse (hbounds _ _ (by linarith [Real.pi_pos]) le_rfl)
         hr ⟨le_of_not_gt h4, hy'.2.le⟩ hy'.2
 
-/-- The polar calibration and the radial estimate for either one-sided slope. -/
-theorem calibration_inequality {ap am q x d : ℝ}
+/-- The velocity-space calibration in polar coordinates. -/
+noncomputable def Gt (ap am q x : ℝ) : ℝ := h q * Kt ap am x + m q * Mt ap am x
+
+/-- The polar calibration and the radial estimate for either one-sided slope,
+for knees up to 60°. -/
+theorem calibration_inequality {ap am q x d e : ℝ}
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am)
     (hq : q ∈ Icc (0 : ℝ) 1)
-    (hd : HasDerivWithinAt (Kt ap am) d (Ioi x) x ∨
-      HasDerivWithinAt (Kt ap am) d (Iio x) x) :
-    (4 * q * (2 - q) * (1 - q) * Kt ap am x) ^ 2 + (q * (2 - q) ^ 2 * d) ^ 2 ≤
-      (1 - q * Real.cos x) ^ 2 ∧ 4 * q * (2 - q) * |Kt ap am x| ≤ 1 := by
-  obtain ⟨dr, hdr, habs, hr⟩ := Kt_side hp hm hcp hcm x true
-  obtain ⟨dl, hdl, _, hl⟩ := Kt_side hp hm hcp hcm x false
-  refine ⟨?_, ?_⟩
-  · rcases hd with hd | hd
-    · have he := (hd.derivWithin (uniqueDiffWithinAt_Ioi x)).symm.trans
-        ((hdr.mono Ioi_subset_Ici_self).derivWithin (uniqueDiffWithinAt_Ioi x))
-      rw [he]
-      exact hr q hq
-    · have he := (hd.derivWithin (uniqueDiffWithinAt_Iio x)).symm.trans
-        ((hdl.mono Iio_subset_Iic_self).derivWithin (uniqueDiffWithinAt_Iio x))
-      rw [he]
-      exact hl q hq
-  · have hb := radial_coeff hq
-    calc
-      _ = 4 * (q * (2 - q)) * |Kt ap am x| := by ring
-      _ ≤ 4 * 1 * (1 / 5) := by gcongr; exact hb.2
-      _ ≤ _ := by norm_num
+    (hd : HasDerivWithinAt (Kt ap am) d (Ioi x) x ∧ HasDerivWithinAt (Mt ap am) e (Ioi x) x ∨
+      HasDerivWithinAt (Kt ap am) d (Iio x) x ∧ HasDerivWithinAt (Mt ap am) e (Iio x) x) :
+    (4 * q * (2 - q) * (1 - q) * Kt ap am x + 2 * q * (1 - q) * (1 - 2 * q) * Mt ap am x) ^ 2 +
+        (q * (2 - q) ^ 2 * d + q * (1 - q) ^ 2 * e) ^ 2 ≤ (1 - q * Real.cos x) ^ 2 ∧
+      |4 * q * (2 - q) * Kt ap am x + 2 * q * (1 - 2 * q) * Mt ap am x| ≤ 1 := by
+  obtain ⟨dr, er, hdr, her, habs, habs', hr⟩ := Kt_side hp hm hcp hcm x true
+  obtain ⟨dl, el, hdl, hel, _, _, hl⟩ := Kt_side hp hm hcp hcm x false
+  refine ⟨?_, radial_values hq habs habs'⟩
+  rcases hd with ⟨hd, he⟩ | ⟨hd, he⟩
+  · have h1 := (hd.derivWithin (uniqueDiffWithinAt_Ioi x)).symm.trans
+      ((hdr.mono Ioi_subset_Ici_self).derivWithin (uniqueDiffWithinAt_Ioi x))
+    have h2 := (he.derivWithin (uniqueDiffWithinAt_Ioi x)).symm.trans
+      ((her.mono Ioi_subset_Ici_self).derivWithin (uniqueDiffWithinAt_Ioi x))
+    rw [h1, h2]
+    exact hr q hq
+  · have h1 := (hd.derivWithin (uniqueDiffWithinAt_Iio x)).symm.trans
+      ((hdl.mono Iio_subset_Iic_self).derivWithin (uniqueDiffWithinAt_Iio x))
+    have h2 := (he.derivWithin (uniqueDiffWithinAt_Iio x)).symm.trans
+      ((hel.mono Iio_subset_Iic_self).derivWithin (uniqueDiffWithinAt_Iio x))
+    rw [h1, h2]
+    exact hl q hq
 
 
 private theorem Kt_continuous {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am) :
-    Continuous (Kt ap am) := by
-  apply continuous_iff_continuousAt.mpr
-  intro x
-  obtain ⟨_, hr, _⟩ := Kt_side hp hm hcp hcm x true
-  obtain ⟨_, hl, _⟩ := Kt_side hp hm hcp hcm x false
-  rw [← continuousWithinAt_univ, ← Iic_union_Ici, continuousWithinAt_union]
-  exact ⟨hl.continuousWithinAt, hr.continuousWithinAt⟩
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am) :
+    Continuous (Kt ap am) ∧ Continuous (Mt ap am) := by
+  refine ⟨continuous_iff_continuousAt.mpr fun x => ?_,
+    continuous_iff_continuousAt.mpr fun x => ?_⟩
+  all_goals
+    obtain ⟨_, _, hr, hr', _⟩ := Kt_side hp hm hcp hcm x true
+    obtain ⟨_, _, hl, hl', _⟩ := Kt_side hp hm hcp hcm x false
+    rw [← continuousWithinAt_univ, ← Iic_union_Ici, continuousWithinAt_union]
+  · exact ⟨hl.continuousWithinAt, hr.continuousWithinAt⟩
+  · exact ⟨hl'.continuousWithinAt, hr'.continuousWithinAt⟩
 
-private theorem Kt_comp_deriv {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
-    {φ : ℝ → ℝ} {t v : ℝ} (hv : HasDerivWithinAt φ v (Ioi t) t) :
-    ∃ d, HasDerivWithinAt (fun s => Kt ap am (φ s)) (d * v) (Ioi t) t ∧
-      (HasDerivWithinAt (Kt ap am) d (Ioi (φ t)) (φ t) ∨
-        HasDerivWithinAt (Kt ap am) d (Iio (φ t)) (φ t)) := by
-  obtain ⟨dr, hdr, _⟩ := Kt_side hp hm hcp hcm (φ t) true
-  obtain ⟨dl, hdl, _⟩ := Kt_side hp hm hcp hcm (φ t) false
-  have hr {d : ℝ} {s : Set ℝ} (hd : HasDerivWithinAt (Kt ap am) d s (φ t)) :
-      HasDerivWithinAt (fun z => Kt ap am (φ z)) (d * v) (Ioi t ∩ φ ⁻¹' s) t :=
+-- A right derivative of the heading picks one side of the profiles.
+private theorem comp_right_deriv {f φ : ℝ → ℝ} {t v dr dl : ℝ}
+    (hv : HasDerivWithinAt φ v (Ioi t) t)
+    (hdr : HasDerivWithinAt f dr (Ici (φ t)) (φ t))
+    (hdl : HasDerivWithinAt f dl (Iic (φ t)) (φ t)) :
+    HasDerivWithinAt (fun s => f (φ s)) ((if 0 ≤ v then dr else dl) * v) (Ioi t) t := by
+  have hr {d : ℝ} {s : Set ℝ} (hd : HasDerivWithinAt f d s (φ t)) :
+      HasDerivWithinAt (fun z => f (φ z)) (d * v) (Ioi t ∩ φ ⁻¹' s) t :=
     hd.comp t (hv.mono inter_subset_left) inter_subset_right
   have hlim := (hasDerivWithinAt_iff_tendsto_slope' (show t ∉ Ioi t by simp)).mp hv
   rcases lt_trichotomy 0 v with hpos | hzero | hneg
-  · refine ⟨dr, (hr hdr).mono_of_mem_nhdsWithin ?_, Or.inl (hdr.mono Ioi_subset_Ici_self)⟩
+  · rw [if_pos hpos.le]
+    refine (hr hdr).mono_of_mem_nhdsWithin ?_
     filter_upwards [self_mem_nhdsWithin, hlim.eventually (Ioi_mem_nhds hpos)] with z hz hs
     have hz' : 0 < z - t := sub_pos.mpr hz
     have hs' : 0 < (φ z - φ t) / (z - t) := by simpa only [slope_def_field] using hs
     exact ⟨hz, (sub_pos.mp ((div_pos_iff_of_pos_right hz').mp hs')).le⟩
-  · refine ⟨dr, ?_, Or.inl (hdr.mono Ioi_subset_Ici_self)⟩
-    rw [← hzero, mul_zero]
-    have hright : HasDerivWithinAt (fun z => Kt ap am (φ z)) 0
-        (Ioi t ∩ φ ⁻¹' Ici (φ t)) t := by simpa only [← hzero, mul_zero, ite_true] using hr (show HasDerivWithinAt (Kt ap am) dr (Ici (φ t)) (φ t) from hdr)
-    have hleft : HasDerivWithinAt (fun z => Kt ap am (φ z)) 0
-        (Ioi t ∩ φ ⁻¹' Iic (φ t)) t := by simpa only [← hzero, mul_zero] using hr (show HasDerivWithinAt (Kt ap am) dl (Iic (φ t)) (φ t) from hdl)
+  · rw [← hzero, if_pos le_rfl, mul_zero]
+    have hright : HasDerivWithinAt (fun z => f (φ z)) 0 (Ioi t ∩ φ ⁻¹' Ici (φ t)) t := by
+      simpa only [← hzero, mul_zero] using hr hdr
+    have hleft : HasDerivWithinAt (fun z => f (φ z)) 0 (Ioi t ∩ φ ⁻¹' Iic (φ t)) t := by
+      simpa only [← hzero, mul_zero] using hr hdl
     convert hleft.union hright using 1
     rw [← inter_union_distrib_left, ← preimage_union, Iic_union_Ici, preimage_univ, inter_univ]
-  · refine ⟨dl, (hr hdl).mono_of_mem_nhdsWithin ?_, Or.inr (hdl.mono Iio_subset_Iic_self)⟩
+  · rw [if_neg (not_le.mpr hneg)]
+    refine (hr hdl).mono_of_mem_nhdsWithin ?_
     filter_upwards [self_mem_nhdsWithin, hlim.eventually (Iio_mem_nhds hneg)] with z hz hs
     have hz' : 0 < z - t := sub_pos.mpr hz
     have hs' : (φ z - φ t) / (z - t) < 0 := by simpa only [slope_def_field] using hs
-    exact ⟨hz, (sub_neg.mp (by have hh := (div_lt_iff₀ hz').mp hs'; simpa only [zero_mul] using hh)).le⟩
+    exact ⟨hz, (sub_neg.mp (by
+      have hh := (div_lt_iff₀ hz').mp hs'; simpa only [zero_mul] using hh)).le⟩
+
+private theorem Kt_comp_deriv {ap am : ℝ} (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am)
+    {φ : ℝ → ℝ} {t v : ℝ} (hv : HasDerivWithinAt φ v (Ioi t) t) :
+    ∃ d e, HasDerivWithinAt (fun s => Kt ap am (φ s)) (d * v) (Ioi t) t ∧
+      HasDerivWithinAt (fun s => Mt ap am (φ s)) (e * v) (Ioi t) t ∧
+      (HasDerivWithinAt (Kt ap am) d (Ioi (φ t)) (φ t) ∧
+          HasDerivWithinAt (Mt ap am) e (Ioi (φ t)) (φ t) ∨
+        HasDerivWithinAt (Kt ap am) d (Iio (φ t)) (φ t) ∧
+          HasDerivWithinAt (Mt ap am) e (Iio (φ t)) (φ t)) := by
+  obtain ⟨dr, er, hdr, her, _⟩ := Kt_side hp hm hcp hcm (φ t) true
+  obtain ⟨dl, el, hdl, hel, _⟩ := Kt_side hp hm hcp hcm (φ t) false
+  refine ⟨_, _, comp_right_deriv hv hdr hdl, comp_right_deriv hv her hel, ?_⟩
+  split_ifs
+  · exact Or.inl ⟨hdr.mono Ioi_subset_Ici_self, her.mono Ioi_subset_Ici_self⟩
+  · exact Or.inr ⟨hdl.mono Iio_subset_Iic_self, hel.mono Iio_subset_Iic_self⟩
 
 -- A continuous weight bounds an increment when it bounds the right derivative in the interior.
 private theorem increment_le_integral {a b : ℝ} {F f : ℝ → ℝ} (hab : a ≤ b)
@@ -570,23 +804,32 @@ private theorem polar_bound {a b x y c A : ℝ} (hc : 0 ≤ c) (hA : 0 ≤ A)
     _ ≤ c ^ 2 * A ^ 2 := mul_le_mul hab hxy (by positivity) (sq_nonneg _)
     _ = _ := by ring
 
+private theorem m_deriv (q : ℝ) : HasDerivAt m (2 * q * (1 - q) * (1 - 2 * q)) q := by
+  unfold m
+  convert ((hasDerivAt_id q).pow 2).mul
+    (((hasDerivAt_const q (1 : ℝ)).fun_sub (hasDerivAt_id q)).pow 2) using 1
+  · rfl
+  · simp only [Pi.pow_apply, id_eq, Nat.reduceSub, pow_one]
+    ring
+
 /-- The polar calibration controls the right derivative in velocity space.
 When the angular component of acceleration vanishes the radial bound is stronger. -/
 theorem calibration_hasDerivWithinAt {V A ap am t : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A)
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am)
     (hdu : HasDerivWithinAt u (u' t) (Ioi t) t)
     (hdφ : HasDerivWithinAt φ (φ' t) (Ioi t) t)
     (huV : 0 ≤ u t ∧ u t ≤ V) (ha : u' t ^ 2 + (u t * φ' t) ^ 2 ≤ A ^ 2) :
-    ∃ d, HasDerivWithinAt (fun z => V ^ 2 / A * (h (u z / V) * Kt ap am (φ z))) d (Ioi t) t ∧
+    ∃ d, HasDerivWithinAt (fun z => V ^ 2 / A * Gt ap am (u z / V) (φ z)) d (Ioi t) t ∧
       |d| ≤ V - u t * Real.cos (φ t) ∧ (u t * φ' t = 0 → |d| ≤ V - u t) := by
-  obtain ⟨d, hd, hd'⟩ := Kt_comp_deriv hp hm hcp hcm hdφ
+  obtain ⟨d, e, hd, he, hd'⟩ := Kt_comp_deriv hp hm hcp hcm hdφ
   let q := u t / V
   have hq : q ∈ Icc (0 : ℝ) 1 :=
     ⟨div_nonneg huV.1 hV.le, (div_le_one hV).2 huV.2⟩
-  let x := 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t)
-  let y := q * (2 - q) ^ 2 * d
+  let x := 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t) +
+    2 * q * (1 - q) * (1 - 2 * q) * Mt ap am (φ t)
+  let y := q * (2 - q) ^ 2 * d + q * (1 - q) ^ 2 * e
   let c := 1 - q * Real.cos (φ t)
   have hc : 0 ≤ c := by
     dsimp [c]
@@ -596,18 +839,21 @@ theorem calibration_hasDerivWithinAt {V A ap am t : ℝ} {u φ u' φ' : ℝ → 
   have hdot := polar_bound hc hA.le hsq ha
   have hdot' := mul_le_mul_of_nonneg_left hdot
     (show 0 ≤ V / A by positivity)
-  have hder := ((((h_deriv q).comp_hasDerivWithinAt t (hdu.div_const V)).mul hd).const_mul
-    (V ^ 2 / A))
+  have hder := ((((h_deriv q).comp_hasDerivWithinAt t (hdu.div_const V)).mul hd).add
+    (((m_deriv q).comp_hasDerivWithinAt t (hdu.div_const V)).mul he)).const_mul (V ^ 2 / A)
   have heq : V ^ 2 / A *
       ((4 * q * (2 - q) * (1 - q) * (u' t / V)) * Kt ap am (φ t) +
-        h q * (d * φ' t)) = V / A * (x * u' t + y * (u t * φ' t)) := by
-    dsimp [h, q, x, y]
+          h q * (d * φ' t) +
+        ((2 * q * (1 - q) * (1 - 2 * q) * (u' t / V)) * Mt ap am (φ t) +
+          m q * (e * φ' t))) = V / A * (x * u' t + y * (u t * φ' t)) := by
+    dsimp [h, m, q, x, y]
     field_simp [hV.ne']
+    ring
   have hcost : V / A * (c * A) = V - u t * Real.cos (φ t) := by
     dsimp [c, q]
     field_simp [hV.ne', hA.ne']
   refine ⟨_, hder, ?_, ?_⟩
-  · change |V ^ 2 / A * (_ + h q * (d * φ' t))| ≤ _
+  · change |V ^ 2 / A * (_ + h q * (d * φ' t) + (_ + m q * (e * φ' t)))| ≤ _
     rw [heq, ← hcost, abs_mul, abs_of_nonneg (by positivity : 0 ≤ V / A)]
     exact hdot'
   · intro hn
@@ -615,15 +861,16 @@ theorem calibration_hasDerivWithinAt {V A ap am t : ℝ} {u φ u' φ' : ℝ → 
     have hw : 0 ≤ 1 - q := sub_nonneg.mpr hq.2
     have hx : |x| ≤ 1 - q := by
       dsimp [x]
-      rw [show 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t) =
-        (1 - q) * (4 * q * (2 - q)) * Kt ap am (φ t) by ring]
-      rw [abs_mul, abs_mul, abs_of_nonneg hw, abs_of_nonneg (mul_nonneg (mul_nonneg (by norm_num) hq.1)
-        (by linarith [hq.2]) : 0 ≤ 4 * q * (2 - q))]
-      simpa only [mul_assoc, mul_one] using mul_le_mul_of_nonneg_left hr hw
+      rw [show 4 * q * (2 - q) * (1 - q) * Kt ap am (φ t) +
+          2 * q * (1 - q) * (1 - 2 * q) * Mt ap am (φ t) =
+        (1 - q) * (4 * q * (2 - q) * Kt ap am (φ t) +
+          2 * q * (1 - 2 * q) * Mt ap am (φ t)) by ring,
+        abs_mul, abs_of_nonneg hw]
+      simpa only [mul_one] using mul_le_mul_of_nonneg_left hr hw
     have hduA : |u' t| ≤ A := abs_le_of_sq_le_sq
       (by simpa only [hn, zero_pow (by decide : (2 : ℕ) ≠ 0), add_zero] using ha) hA.le
     have hrad := mul_le_mul hx hduA (abs_nonneg _) hw
-    change |V ^ 2 / A * (_ + h q * (d * φ' t))| ≤ _
+    change |V ^ 2 / A * (_ + h q * (d * φ' t) + (_ + m q * (e * φ' t)))| ≤ _
     rw [heq, hn, mul_zero, add_zero, abs_mul, abs_of_nonneg (by positivity : 0 ≤ V / A), abs_mul]
     calc
       _ ≤ V / A * ((1 - q) * A) := mul_le_mul_of_nonneg_left hrad (by positivity)
@@ -632,19 +879,21 @@ theorem calibration_hasDerivWithinAt {V A ap am t : ℝ} {u φ u' φ' : ℝ → 
 private theorem calibration_increment {V A ap am a b : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A) (hab : a ≤ b)
     (hp : ap ∈ Icc 0 (π / 2)) (hm : am ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos ap) (hcm : 51 / 100 ≤ Real.cos am)
+    (hcp : 1 / 2 ≤ Real.cos ap) (hcm : 1 / 2 ≤ Real.cos am)
     (hu : ContinuousOn u (Icc a b)) (hφ : ContinuousOn φ (Icc a b))
     (hdu : ∀ t ∈ Ioo a b, HasDerivWithinAt u (u' t) (Ioi t) t)
     (hdφ : ∀ t ∈ Ioo a b, HasDerivWithinAt φ (φ' t) (Ioi t) t)
     (huV : ∀ t ∈ Icc a b, 0 ≤ u t ∧ u t ≤ V)
     (ha : ∀ t ∈ Ioo a b, u' t ^ 2 + (u t * φ' t) ^ 2 ≤ A ^ 2) :
-    V ^ 2 / A * (h (u b / V) * Kt ap am (φ b) - h (u a / V) * Kt ap am (φ a)) ≤
+    V ^ 2 / A * (Gt ap am (u b / V) (φ b) - Gt ap am (u a / V) (φ a)) ≤
       ∫ t in a..b, (V - u t * Real.cos (φ t)) := by
-  let F (t : ℝ) := V ^ 2 / A * (h (u t / V) * Kt ap am (φ t))
+  let F (t : ℝ) := V ^ 2 / A * Gt ap am (u t / V) (φ t)
   have hF : ContinuousOn F (Icc a b) := by
     have hh : Continuous h := by unfold h; fun_prop
-    exact ((hh.comp_continuousOn (hu.div_const _)).mul
-      ((Kt_continuous hp hm hcp hcm).comp_continuousOn hφ)).const_mul _
+    have hh' : Continuous m := by unfold m; fun_prop
+    have hc := Kt_continuous hp hm hcp hcm
+    exact (((hh.comp_continuousOn (hu.div_const _)).mul (hc.1.comp_continuousOn hφ)).add
+      ((hh'.comp_continuousOn (hu.div_const _)).mul (hc.2.comp_continuousOn hφ))).const_mul _
   have hweight : ContinuousOn (fun t => V - u t * Real.cos (φ t)) (Icc a b) :=
     continuousOn_const.sub (hu.mul (Real.continuous_cos.comp_continuousOn hφ))
   have hinc := increment_le_integral hab hF hweight (fun t ht => by
@@ -709,7 +958,7 @@ private theorem h_near_one {V A u K0 : ℝ} (hV : 0 < V) (hA : 0 < A)
     _ = _ := by dsimp [w]; field_simp [hV.ne', hA.ne']
 
 private theorem zone_interval_costs {V A θ r L1 L2 T a b : ℝ} {u φ u' φ' : ℝ → ℝ}
-    (hθ : 0 < θ) (hθπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hθπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (hmot : AccMotion V A T u φ u' φ')
     (h0 : 0 ≤ a) (hab : a ≤ b) (hT : b ≤ T)
     (hφa : φ a = -(θ / 2)) (hφb : ∃ m : ℤ, φ b = θ / 2 + 2 * π * m)
@@ -745,18 +994,28 @@ private theorem zone_interval_costs {V A θ r L1 L2 T a b : ℝ} {u φ u' φ' : 
   have hdz := calibration_increment hV hA hab hθ' hθ' hc hc (hu.mono hcut) (hφ.mono hcut)
     (fun t ht => hdu t (hcut' ht)) (fun t ht => hdφ t (hcut' ht))
     (fun t ht => hspeed t (hcut ht)) (fun t ht => hacc t (hcut' ht))
-  obtain ⟨m, hm⟩ := hφb
+  obtain ⟨n, hn⟩ := hφb
+  have hl' : -(θ / 2) ∈ Icc (-(θ / 2)) (θ / 2) := ⟨le_rfl, by linarith⟩
+  have hr' : θ / 2 ∈ Icc (-(θ / 2)) (θ / 2) := ⟨by linarith, le_rfl⟩
   rw [deficit_integral (f := fun t => u t * Real.cos (φ t)) hab ((hu.mul (Real.continuous_cos.comp_continuousOn hφ)).mono hcut),
-    hchord, hφa, hm, Kt_add_turns,
-    Kt_middle hθ' hθ' ⟨le_rfl, by linarith⟩,
-    Kt_middle hθ' hθ' ⟨by linarith, le_rfl⟩, K_neg] at hdz
-  linarith only [show V ^ 2 / A * ((h (u a / V) + h (u b / V)) * K (θ / 2)) ≤
-      V * (b - a) - 2 * r * Real.cos (θ / 2) by
-    convert hdz using 1; ring]
+    hchord, hφa, hn] at hdz
+  unfold Gt at hdz
+  rw [Kt_add_turns, Mt_add_turns, Kt_middle hθ' hθ' hr', Kt_middle hθ' hθ' hl',
+    Mt_middle hθ' hθ' hr', Mt_middle hθ' hθ' hl', K_neg, M_neg] at hdz
+  have hM := (knee_bounds hθ' hc).2.1
+  have hm0 (q : ℝ) : 0 ≤ m q := mul_nonneg (sq_nonneg _) (sq_nonneg _)
+  have hextra : 0 ≤ V ^ 2 / A * ((m (u a / V) + m (u b / V)) * M (θ / 2)) :=
+    mul_nonneg (by positivity) (mul_nonneg (add_nonneg (hm0 _) (hm0 _)) hM)
+  have e : V ^ 2 / A * (h (u b / V) * K (θ / 2) + m (u b / V) * M (θ / 2) -
+        (h (u a / V) * -K (θ / 2) + m (u a / V) * -M (θ / 2))) =
+      V ^ 2 / A * ((h (u a / V) + h (u b / V)) * K (θ / 2)) +
+        V ^ 2 / A * ((m (u a / V) + m (u b / V)) * M (θ / 2)) := by ring
+  rw [e] at hdz
+  linarith only [hdz, hextra]
 
 /-- Every admissible zone motion takes at least the full-speed blend time. -/
 theorem zone_lower_bound {V A θ r L1 L2 T : ℝ} {u φ u' φ' : ℝ → ℝ}
-    (hθ : 0 < θ) (hθπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hθπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (_hr : 0 ≤ r)
     (hmot : AccMotion V A T u φ u' φ') (hz : Zone θ r L1 L2 T u φ) :
     zoneTime V A θ r L1 L2 ≤ T := by
@@ -765,7 +1024,7 @@ theorem zone_lower_bound {V A θ r L1 L2 T : ℝ} {u φ u' φ' : ℝ → ℝ}
   obtain ⟨hb1, hb2, hb3⟩ := zone_interval_costs hθ hθπ hc hV hA hmot h0 hab hT
     (hφa a ⟨h0, le_rfl⟩) ⟨m, hm b ⟨le_rfl, hT⟩⟩ hl hr hchord
   have hθ' : θ / 2 ∈ Icc 0 (π / 2) := ⟨by linarith, by linarith⟩
-  have hK := (K_knee_bounds hθ' hc).2
+  have hK := (knee_bounds hθ' hc).1.2
   obtain ⟨_, _, _, _, _, _, _, hspeed, _⟩ := hmot
   have hba := h_near_one hV hA (hspeed a ⟨h0, hab.trans hT⟩) hK
   have hbb := h_near_one hV hA (hspeed b ⟨h0.trans hab, hT⟩) hK
@@ -1039,7 +1298,7 @@ private theorem zone_heading {W ρ θ r a : ℝ}
 
 /-- When the full-speed turn fits, the two arcs and the straight attain the zone bound. -/
 theorem zone_isLeast {V A θ r L1 L2 : ℝ}
-    (hθ : 0 < θ) (hθπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hθπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (hr : 0 ≤ r)
     (hfit : V ^ 2 / A * Real.tan (θ / 2) ≤ r) (hL1 : r ≤ L1) (hL2 : r ≤ L2) :
     IsLeast {T | ∃ u φ u' φ', AccMotion V A T u φ u' φ' ∧ Zone θ r L1 L2 T u φ}
@@ -1317,7 +1576,7 @@ private theorem velocity_change {A a b : ℝ} {u φ u' φ' : ℝ → ℝ} (hA : 
 /-- The entry and exit speeds give the braking cost and two independent
 lower bounds on the time spent inside a tight zone. -/
 theorem zone_lower_bound_tight {V A θ r L1 L2 T : ℝ} {u φ u' φ' : ℝ → ℝ}
-    (hθ : 0 < θ) (hθπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hθπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (_hr : 0 ≤ r)
     (hmot : AccMotion V A T u φ u' φ') (hz : Zone θ r L1 L2 T u φ) :
     ∃ q0 ∈ Icc (0 : ℝ) V, ∃ q1 ∈ Icc (0 : ℝ) V,
@@ -1381,7 +1640,7 @@ open private exists_blend tangent_time_le symmetric_tangent from Trajectories.Bl
 private theorem accel_projection_le {V A θ T ψ : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A)
     (hp : θ / 2 - ψ ∈ Icc 0 (π / 2)) (hm : θ / 2 + ψ ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos (θ / 2 - ψ)) (hcm : 51 / 100 ≤ Real.cos (θ / 2 + ψ))
+    (hcp : 1 / 2 ≤ Real.cos (θ / 2 - ψ)) (hcm : 1 / 2 ≤ Real.cos (θ / 2 + ψ))
     (hacc : AccMotion V A T u φ u' φ')
     (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
     (∫ t in (0)..T, u t * Real.cos (φ t - ψ)) +
@@ -1391,14 +1650,17 @@ private theorem accel_projection_le {V A θ T ψ : ℝ} {u φ u' φ' : ℝ → �
   have hg : ContinuousOn g (Icc 0 T) := hφ.sub continuousOn_const
   have h := calibration_increment (φ := g) hV hA hT hp hm hcp hcm hu hg hdu
     (fun t ht => (hdφ t ht).sub_const ψ) hspeed ha
-  obtain ⟨m, hmend⟩ := hend
+  obtain ⟨n, hmend⟩ := hend
   have hg0 : g 0 = -(θ / 2 + ψ) := by dsimp [g]; rw [hstart]; ring
-  have hgT : g T = (θ / 2 - ψ) + 2 * π * m := by dsimp [g]; rw [hmend]; ring
-  rw [hg0, hgT, Kt_add_turns, Kt_middle hp hm ⟨by linarith [hp.1, hm.1], le_rfl⟩,
-    Kt_middle hp hm ⟨le_rfl, by linarith [hp.1, hm.1]⟩, K_neg, hu0, huT,
+  have hgT : g T = (θ / 2 - ψ) + 2 * π * n := by dsimp [g]; rw [hmend]; ring
+  have hr' : θ / 2 - ψ ∈ Icc (-(θ / 2 + ψ)) (θ / 2 - ψ) := ⟨by linarith [hp.1, hm.1], le_rfl⟩
+  have hl' : -(θ / 2 + ψ) ∈ Icc (-(θ / 2 + ψ)) (θ / 2 - ψ) := ⟨le_rfl, by linarith [hp.1, hm.1]⟩
+  unfold Gt at h
+  rw [hg0, hgT, Kt_add_turns, Mt_add_turns, Kt_middle hp hm hr', Kt_middle hp hm hl',
+    Mt_middle hp hm hr', Mt_middle hp hm hl', K_neg, M_neg, hu0, huT,
     div_self hV.ne', deficit_integral (f := fun t => u t * Real.cos (g t)) hT
       (hu.mul (Real.continuous_cos.comp_continuousOn hg)), sub_zero] at h
-  norm_num [Trajectories.BlendZone.h, K] at h
+  norm_num [Trajectories.BlendZone.h, m, K] at h
   linarith only [h]
 
 /-- The combined rate and acceleration lower bound in a chosen projection.
@@ -1407,7 +1669,7 @@ theorem turnAccel_projection_le {V A θ ω T ψ : ℝ} {u φ u' φ' : ℝ → �
     (hV : 0 < V) (hA : 0 < A) (hω : 0 < ω) (hψ : |ψ| ≤ θ / 2)
     (hrange : (V ^ 2 / A ≤ V / ω ∧ |ψ| ≤ π / 2 - θ / 2) ∨
       (θ / 2 - ψ ∈ Icc 0 (π / 2) ∧ θ / 2 + ψ ∈ Icc 0 (π / 2) ∧
-        51 / 100 ≤ Real.cos (θ / 2 - ψ) ∧ 51 / 100 ≤ Real.cos (θ / 2 + ψ)))
+        1 / 2 ≤ Real.cos (θ / 2 - ψ) ∧ 1 / 2 ≤ Real.cos (θ / 2 + ψ)))
     (hacc : AccMotion V A T u φ u' φ') (hrate : Blend.TurnRate ω T φ')
     (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
     (∫ t in (0)..T, u t * Real.cos (φ t - ψ)) +
@@ -1431,7 +1693,7 @@ theorem turnAccel_projection_le {V A θ ω T ψ : ℝ} {u φ u' φ' : ℝ → �
 private theorem accel_tangent_time_le {V A θ L1 L2 T ψ ℓ : ℝ} {u φ u' φ' : ℝ → ℝ}
     (hV : 0 < V) (hA : 0 < A)
     (hp : θ / 2 - ψ ∈ Icc 0 (π / 2)) (hm : θ / 2 + ψ ∈ Icc 0 (π / 2))
-    (hcp : 51 / 100 ≤ Real.cos (θ / 2 - ψ)) (hcm : 51 / 100 ≤ Real.cos (θ / 2 + ψ))
+    (hcp : 1 / 2 ≤ Real.cos (θ / 2 - ψ)) (hcm : 1 / 2 ≤ Real.cos (θ / 2 + ψ))
     (htan : Blend.Tangent L1 L2 θ (V ^ 2 / A) ψ ℓ)
     (hacc : AccMotion V A T u φ u' φ') (hcorner : Blend.Corner2 L1 L2 θ T u φ)
     (hstart : φ 0 = -(θ / 2)) (hend : ∃ m : ℤ, φ T = θ / 2 + 2 * π * m) :
@@ -1496,7 +1758,7 @@ theorem turnAccel_isLeast2 {V A θ ω L1 L2 ψ ℓ : ℝ}
     (hψ : |ψ| ≤ θ / 2)
     (hrange : (V ^ 2 / A ≤ V / ω ∧ |ψ| ≤ π / 2 - θ / 2) ∨
       (θ / 2 - ψ ∈ Icc 0 (π / 2) ∧ θ / 2 + ψ ∈ Icc 0 (π / 2) ∧
-        51 / 100 ≤ Real.cos (θ / 2 - ψ) ∧ 51 / 100 ≤ Real.cos (θ / 2 + ψ))) :
+        1 / 2 ≤ Real.cos (θ / 2 - ψ) ∧ 1 / 2 ≤ Real.cos (θ / 2 + ψ))) :
     IsLeast {T | ∃ u φ u' φ', AccMotion V A T u φ u' φ' ∧ Blend.TurnRate ω T φ' ∧
       φ 0 = -(θ / 2) ∧ (∃ m : ℤ, φ T = θ / 2 + 2 * π * m) ∧ Blend.Corner2 L1 L2 θ T u φ}
       ((max (V / ω) (V ^ 2 / A) * θ + ℓ) / V) := by
@@ -1537,14 +1799,14 @@ the least time under both a turn-rate limit and an acceleration limit. -/
 theorem turnAccel_isLeast {V A θ ω L : ℝ}
     (hθ : 0 < θ) (hθπ : θ < π) (hV : 0 < V) (hA : 0 < A) (hω : 0 < ω)
     (hfit : max (V / ω) (V ^ 2 / A) * Real.tan (θ / 2) ≤ L)
-    (hrange : V / ω ≥ V ^ 2 / A ∨ 51 / 100 ≤ Real.cos (θ / 2)) :
+    (hrange : V / ω ≥ V ^ 2 / A ∨ 1 / 2 ≤ Real.cos (θ / 2)) :
     IsLeast {T | ∃ u φ u' φ', AccMotion V A T u φ u' φ' ∧ Blend.TurnRate ω T φ' ∧
       φ 0 = -(θ / 2) ∧ (∃ m : ℤ, φ T = θ / 2 + 2 * π * m) ∧ Blend.Corner L θ T u φ}
       (Blend.tStar L θ (max (V / ω) (V ^ 2 / A)) V) := by
   have hψ : |(0 : ℝ)| ≤ θ / 2 := by rw [abs_zero]; linarith
   have hrange' : (V ^ 2 / A ≤ V / ω ∧ |(0 : ℝ)| ≤ π / 2 - θ / 2) ∨
       (θ / 2 - 0 ∈ Icc 0 (π / 2) ∧ θ / 2 + 0 ∈ Icc 0 (π / 2) ∧
-        51 / 100 ≤ Real.cos (θ / 2 - 0) ∧ 51 / 100 ≤ Real.cos (θ / 2 + 0)) := by
+        1 / 2 ≤ Real.cos (θ / 2 - 0) ∧ 1 / 2 ≤ Real.cos (θ / 2 + 0)) := by
     rcases hrange with h | h
     · exact Or.inl ⟨h, by rw [abs_zero]; linarith⟩
     · have ht : θ / 2 ∈ Icc (0 : ℝ) (π / 2) := ⟨by linarith, by linarith⟩

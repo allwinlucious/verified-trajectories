@@ -21,8 +21,8 @@ def main(binary):
         ("zero change", (1.0, 1.0, 1e-6, -1e6)),
         ("positive underflow", (0.0, smallest, 1e6, -1e-6)),
         ("negative underflow", (smallest, 0.0, 1e-6, -1e6)),
-        ("tiny driving limit", (-1e6, 1e6, 1e-6, -1e6)),
-        ("tiny braking limit", (1e6, -1e6, 1e6, -1e-6)),
+        ("tiny driving limit", (-2.0**-8, 2.0**-8, 2.0**-19, -1e6)),
+        ("tiny braking limit", (2.0**-8, -2.0**-8, 1e6, -2.0**-19)),
         ("rounded-down driving time", (-2.0**-54, 1.0, 3.0, -1e-6)),
         ("rounded-down braking time", (2.0**-54, -1.0, 1e-6, -3.0)),
     ]
@@ -44,6 +44,8 @@ def main(binary):
         cases, run(binary, "with_duration", fixed), fixed
     ):
         assert status == "ok" and float(time) == request[-1], name
+    for row in run(binary, "fastest", [(-1e6, 1e6, 1e-6, -1e6, 0.0), (1e6, -1e6, 1e6, -1e-6, 0.0)]):
+        assert row[1] == "ErrorTrajectoryDuration", row
     print(f"{len(cases)} velocity optimality edge cases passed")
 
 

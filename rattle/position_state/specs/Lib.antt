@@ -2,13 +2,15 @@ from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, �
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_state.specs.Motion use Optimal
+from Rattle.position_state.specs.Motion use Optimal, TooLong
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
 pub from Rattle.position_state.specs.Checks use Physical
@@ -79,20 +81,50 @@ Bracket x y q root lo hi r =
     × ((r ≡ lo) ⊎ Low root (x ⊞ y ⊠ value r) q)
     × ((r + 1 ≡ hi) ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
 
-abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → (ℕ × ℕ × ℕ) → Type 0
-Picked b c a j m q p =
-    let ramps : ℚ → Bool → Type 0 = λ x root. Bracket b j x root 0 top p.0 × Bracket c j x root 0 top p.2 in
-    ((q ≼ m ⊠ m) × ramps m false × (p.1 ≡ 0))
-    ⊎ ((m ⊠ m ≺ q) × (
-      ((q ≼ a ⊠ a) × ramps q true × (p.1 ≡ 0))
-      ⊎ ((a ⊠ a ≺ q) × ramps a false × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1)))
+-- What `solve` answers in one of its three cases: the longer-than-7000-s fact, or it is not and the phases are good.
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ × ℕ × ℕ) → Type 0) → Option (ℕ × ℕ × ℕ) → Type 0
+Outcome short long good none = long
+Outcome short long good (some p) = short × good p
 
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ × ℕ) → Type 0
+Picked b c a j m q r =
+    let s = (7000 // 1) ⊠ j in
+    let ramps : ℚ → Bool → (ℕ × ℕ × ℕ) → Type 0 =
+      λ x root p. Bracket b j x root 0 top p.0 × Bracket c j x root 0 top p.2 in
+    let direct = m ⊞ m ⊟ b ⊟ c in
+    let w = s ⊞ b ⊞ c in
+    let four = (4 // 1) ⊠ q in
+    let long = a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+    ((q ≼ m ⊠ m) × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p × (p.1 ≡ 0)) r)
+    ⊎ ((m ⊠ m ≺ q) × (
+      ((q ≼ a ⊠ a) × Outcome ((Q.𝟘 ≼ w) × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘) ⊎ (w ⊠ w ≺ four))
+        (λ p. ramps q true p × (p.1 ≡ 0)) r)
+      ⊎ ((a ⊠ a ≺ q) × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long)
+        (λ p. ramps a false p × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+
+-- A positive limit in [1e-6, 1e9). The lower end is the exact binary64 encoding of 1e-6.
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+    let low = 4722366482869645 // 4722366482869645213696 in
+    (low ≼ value x) × (value x ≺ 1000000000 // 1)
+
+-- A velocity x with |x| at most the value of the limit a.
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a = (Q.neg (value a) ≼ value x) × (value x ≼ value a)
+
+-- The valid inputs; anything else is ErrorInvalidInput.
 abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Inputs d b c a j =
-    -- Exact binary64 encoding of 1e-6.
-    let low = 4722366482869645 // 4722366482869645213696 in
-    let lim : ℕ → Type 0 = λ x. (low ≼ value x) × (value x ≼ 1000000 // 1) in
-    let bounded : ℕ → ℚ → Type 0 = λ x u. (Q.neg u ≼ value x) × (value x ≼ u) in
-    lim a × lim j × bounded b (value a) × bounded c (value a)
-    × bounded d (10000 // 1)
+    Limit a × Limit j × Within b a × Within c a
     × Finite j × Finite a × Finite b × Finite c × Finite d
+
+-- The least duration of the real problem is above 7000 s.
+abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Refused d v0 vf a j = TooLong (F d) (F v0) (F vf) (F a) (F j)
+
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer d v0 vf a j (Ok p) =
+    Inputs d v0 vf a j × Safe d v0 vf a j p × Fastest d v0 vf a j p
+Answer d v0 vf a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf a j))
+Answer d v0 vf a j (Err TrajectoryDuration) =
+    Inputs d v0 vf a j × Refused d v0 vf a j

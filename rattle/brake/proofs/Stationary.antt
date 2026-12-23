@@ -1,8 +1,8 @@
-from Rattle.brake.crate.proofs.Time use cap-bound, limit-positive
-from Rattle.brake.specs use Duration, Inputs, Profile, Rest, WithinLimits, finish, lower_limit, phase_limits, zero
-from RattleFloats.Ieee use Float
+from Rattle.brake.crate.proofs.Time use limit-positive, residual
+from Rattle.brake.specs use Brief, Residual, Inputs, Profile, Rest, Timed, WithinLimits, finish, lower_limit, phase_limits, zero
+from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use val
+from RattleFloats.Value use unit_error, val
 from native.Rat use inv-pos, total
 from reals.Rational.Rat use abs, computes, inv, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
@@ -11,9 +11,6 @@ from std.Path use refl, ◌≡◌
 
 abbrev pub stationary_profile : Profile
 stationary_profile = ((zero, zero), (zero, zero), (zero, zero), (zero, zero))
-
-abbrev tol : ℚ
-tol = 1000000000001 // 1000000000000
 
 zero-value : val zero ≡ 𝟘
 unfolding val computes
@@ -37,15 +34,11 @@ limit-nonnegative : (x : ℚ) → lower_limit ≤ x → 𝟘 ≤ x
 limit-nonnegative x h =
     total x 𝟘 (limit-positive x h)
 
-allowance-nonnegative : (x : ℚ) → lower_limit ≤ x → 𝟘 ≤ tol * x
-allowance-nonnegative x h =
-    lin (limit-nonnegative x h) (reify atom) unfold follows in tt
-
 pub stationary-limits : (v a vm am j : Float) → val v ≡ 𝟘 → val a ≡ 𝟘 →
     Inputs v a vm am j → WithinLimits v a vm am j stationary_profile
 stationary-limits v a vm am j zv za input =
-    let v_ok = allowance-nonnegative (val vm) input.2.1 in
-    let a_ok = allowance-nonnegative (val am) input.3.1 in
+    let v_ok = limit-nonnegative (val vm) input.2.1 in
+    let a_ok = limit-nonnegative (val am) input.3.1 in
     let j_ok = limit-nonnegative (val j) input.4.1 in
     let ok : phase_limits (val vm) (val am) (val j) (𝟘, 𝟘) (zero, zero) =
         unfold phase_limits in simp (zero-step, zero-value, zero-abs)
@@ -53,21 +46,28 @@ stationary-limits v a vm am j zv za input =
     simp (zv, za, zero-step) (ok, ok, ok, ok)
 
 pub stationary-duration : (v a vm am j : Float) →
-    Inputs v a vm am j → Duration v a vm am j stationary_profile
+    Inputs v a vm am j → Timed v a vm am j stationary_profile
 stationary-duration v a vm am j input =
     let v_nonneg = limit-nonnegative (val vm) input.2.1 in
     let a_nonneg = limit-nonnegative (val am) input.3.1 in
     let ai_nonneg : 𝟘 ≤ inv (val am) = total _ _ (inv-pos _ (limit-positive _ input.3.1)) in
     let ji_nonneg : 𝟘 ≤ inv (val j) = total _ _ (inv-pos _ (limit-positive _ input.4.1)) in
-    let cap = cap-bound (val vm) (val am) (val j) input.2.2 input.3.1 input.3.2 input.4.1 in
-    let upper : val vm / val am + nat 2 * val am / val j < nat 10000000000000 =
-        λ bad. cap (lin bad (reify atom) unfold follows in tt) in
     let lower : 𝟘 ≤ val vm / val am + nat 2 * val am / val j =
         lin (v_nonneg ✕ ai_nonneg & a_nonneg ✕ ji_nonneg) (reify atom) unfold follows in tt in
-    simp (zero-value, zero-sum) (unfold computes in (tt, tt, tt, tt, lower, upper, λ _ _. (refl, refl, refl, refl)))
+    simp (zero-value, zero-sum) (unfold computes in (tt, tt, tt, tt, lower, λ _ _. (refl, refl, refl, refl)))
 
-pub stationary-rest : (v a : Float) → val v ≡ 𝟘 → val a ≡ 𝟘 → Rest v a stationary_profile
-stationary-rest v a zv za =
-    let positive : 𝟘 < (1 // 100000000) =
-        λ bad. lin bad (reify atom) unfold follows in tt in
-    simp (zv, za, zero-step, zero-abs) (positive, positive)
+pub stationary-brief : Brief stationary_profile
+stationary-brief = simp (zero-value, zero-sum) (unfold computes in tt)
+
+pub stationary-rest : (v a vm am j : Float) → val v ≡ 𝟘 → val a ≡ 𝟘 → Inputs v a vm am j →
+    Rest v a vm am stationary_profile
+stationary-rest v a vm am j zv za input =
+    let vm_nn = limit-nonnegative (val vm) input.2.1 in
+    let am_nn = limit-nonnegative (val am) input.3.1 in
+    let small : (k limit : ℚ) → 𝟘 ≤ limit → 𝟘 ≤ k * unit_error binary64 * limit → 𝟘 ≤ Residual k limit =
+        λ k limit lnn h. residual k limit 𝟘 lnn h in
+    let first : 𝟘 ≤ Residual (nat 75) (val vm) =
+        small _ _ vm_nn (lin vm_nn (reify atom) unfold follows in tt) in
+    let second : 𝟘 ≤ Residual (nat 22) (val am) =
+        small _ _ am_nn (lin am_nn (reify atom) unfold follows in tt) in
+    simp (zv, za, zero-step, zero-abs) (first, second)

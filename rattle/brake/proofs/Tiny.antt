@@ -1,9 +1,9 @@
 from Prim.Native.Nat use ◌^◌
-from Rattle.brake.crate.proofs.Time use cap-bound, limit-positive
-from Rattle.brake.specs use Duration, Inputs, Profile, Rest, WithinLimits, finish, lower_limit, phase_limits
-from RattleFloats.Ieee use Float
+from Rattle.brake.crate.proofs.Time use limit-positive, residual
+from Rattle.brake.specs use Timed, Inputs, Profile, Rest, WithinLimits, finish, lower_limit, phase_limits
+from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
-from RattleFloats.Value use val
+from RattleFloats.Value use unit_error, val
 from native.Rat use inv-pos, mul-inv_of_pos, total
 from reals.Rational.Rat use abs, computes, inv, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
@@ -31,7 +31,7 @@ scaled x y m n X Ylow Yhigh =
         (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra x) Ylow X Yhigh)
 
 step : (x : ℚ × ℚ) (k s n : ℚ) →
-    state x n → n ≤ 𝟙 → abs k ≤ nat 1000000 → 𝟘 ≤ s → s ≤ duration_bound →
+    state x n → n ≤ 𝟙 → abs k ≤ nat 1000000000 → 𝟘 ≤ s → s ≤ duration_bound →
     state (x.0 + x.1 * s + k * s * s * (1 // 2), x.1 + k * s) (n + state_bound)
 step x k s n X N K Slo Shi =
     let v = x.0 in
@@ -39,9 +39,9 @@ step x k s n X N K Slo Shi =
     let d = duration_bound in
     let A : abs a ≤ 𝟙 = lin (X.1 & N) (reify atom) unfold follows in tt in
     let dt = scaled a s 𝟙 d A Slo Shi in
-    let change_a = scaled k s (nat 1000000) d K Slo Shi in
-    let change_v = scaled (k * s * s) (1 // 2) (nat 1000000 * d * d) (1 // 2)
-        (scaled (k * s) s (nat 1000000 * d) d change_a Slo Shi)
+    let change_a = scaled k s (nat 1000000000) d K Slo Shi in
+    let change_v = scaled (k * s * s) (1 // 2) (nat 1000000000 * d * d) (1 // 2)
+        (scaled (k * s) s (nat 1000000000 * d) d change_a Slo Shi)
         (unfold computes in tt) (unfold computes in tt) in
     (lin (O.abs-add ℚ_algebra (v + a * s) (k * s * s * (1 // 2))
         & O.abs-add ℚ_algebra v (a * s) & X.0 & dt & change_v)
@@ -54,14 +54,14 @@ limit-lo x low =
     lin (minimum & low) (reify atom) unfold follows in tt
 
 phase : (x : ℚ × ℚ) (p : Float × Float) (n vm am j : ℚ) →
-    state x n → n ≤ nat 4 * state_bound → lower_limit ≤ vm → lower_limit ≤ am → j ≤ nat 1000000
+    state x n → n ≤ nat 4 * state_bound → lower_limit ≤ vm → lower_limit ≤ am → j ≤ nat 1000000000
     → SmallPhase j p →
     phase_limits vm am j x p × state (finish x p) (n + state_bound)
 phase x p n vm am j X size v_lo a_lo j_hi P =
     let k = val p.1 in
     let d = val p.0 in
     let s0 : n ≤ 𝟙 = lin size (reify atom) unfold follows in tt in
-    let K : abs k ≤ nat 1000000 = lin (P.1 & j_hi) (reify atom) unfold follows in tt in
+    let K : abs k ≤ nat 1000000000 = lin (P.1 & j_hi) (reify atom) unfold follows in tt in
     let Y : state (finish x p) (n + state_bound) =
         unfold finish in step x k d n X s0 K P.0.0 P.0.1 in
     let abl = limit-lo am a_lo in
@@ -86,12 +86,13 @@ pub tiny-limits-rest : (v a vm am j : Float) (p : Profile) →
     Inputs v a vm am j → state (val v, val a) state_bound →
     SmallPhase (val j) p.0 → SmallPhase (val j) p.1 →
     SmallPhase (val j) p.2 → SmallPhase (val j) p.3 →
-    WithinLimits v a vm am j p × Rest v a p
+    WithinLimits v a vm am j p × Rest v a vm am p
 tiny-limits-rest v a vm am j p input X P1 P2 P3 P4 =
     let x : ℚ × ℚ = (val v, val a) in
     let x1 = finish x p.0 in
     let x2 = finish x1 p.1 in
     let x3 = finish x2 p.2 in
+    let x4 = finish x3 p.3 in
     let vbound = input.2.1 in
     let abound = input.3.1 in
     let jbound = input.4.2 in
@@ -99,14 +100,20 @@ tiny-limits-rest v a vm am j p input X P1 P2 P3 P4 =
     let (b2, s2) = phase x1 p.1 _ _ _ _ s1 (unfold computes in tt) vbound abound jbound P2 in
     let (b3, s3) = phase x2 p.2 _ _ _ _ s2 (unfold computes in tt) vbound abound jbound P3 in
     let (b4, s4) = phase x3 p.3 _ _ _ _ s3 (unfold computes in tt) vbound abound jbound P4 in
+    let vl = limit-lo (val vm) vbound in
+    let al = limit-lo (val am) abound in
+    let rest_v : abs x4.0 ≤ nat 75 * unit_error binary64 * val vm =
+        lin (s4.0 & vl) (reify atom) unfold follows in tt in
+    let rest_a : abs x4.1 ≤ nat 22 * unit_error binary64 * val am =
+        lin (s4.1 & al) (reify atom) unfold follows in tt in
     ((b1, b2, b3, b4),
-     (λ bad. lin (s4.0 & bad) (reify atom) unfold follows in tt,
-      λ bad. lin (s4.1 & bad) (reify atom) unfold follows in tt))
+     (residual (nat 75) (val vm) _ (lin vl (reify atom) unfold follows in tt) rest_v,
+      residual (nat 22) (val am) _ (lin al (reify atom) unfold follows in tt) rest_a))
 
 pub tiny-duration : (v a vm am j : Float) (p : Profile) →
     Inputs v a vm am j → ¬ ((val v ≡ 𝟘) × (val a ≡ 𝟘)) →
     SmallDuration p.0.0 → SmallDuration p.1.0 → SmallDuration p.2.0 → SmallDuration p.3.0 →
-    Duration v a vm am j p
+    Timed v a vm am j p
 tiny-duration v a vm am j p input moving D1 D2 D3 D4 =
     let vmv = val vm in
     let amv = val am in
@@ -116,17 +123,14 @@ tiny-duration v a vm am j p input moving D1 D2 D3 D4 =
     let inv_a_nn : 𝟘 ≤ inv amv = total _ _ (inv-pos _ (limit-positive _ input.3.1)) in
     let jpos = limit-positive _ input.4.1 in
     let inv_j_nn : 𝟘 ≤ inv jv = total _ _ (inv-pos _ jpos) in
-    let inverse : 1 // 1000000 ≤ inv jv =
+    let inverse : 1 // 1000000000 ≤ inv jv =
         lin (input.4.2 ✕ inv_j_nn & mul-inv_of_pos jv jpos) (reify atom) unfold follows in tt in
-    let am_div : (1 // (10 ^ 7)) * (1 // 1000000) ≤ amv * inv jv =
+    let am_div : (1 // (10 ^ 7)) * (1 // 1000000000) ≤ amv * inv jv =
         O.mul_mono₂ ℚ_algebra _ _ _ _ (unfold computes in tt) (unfold computes in tt)
             (limit-lo amv input.3.1) inverse in
-    let lower : 1 // (10 ^ 13) ≤ bound =
+    let lower : 1 // (10 ^ 16) ≤ bound =
         lin (vmax_nn ✕ inv_a_nn & am_div)
             (reify atom) unfold follows in tt in
-    let cap = cap-bound vmv amv jv input.2.2 input.3.1 input.3.2 input.4.1 in
-    let high : bound < nat 10000000000000 =
-        λ bad. cap (lin bad (reify atom) unfold follows in tt) in
     (D1.0, D2.0, D3.0, D4.0,
      lin (D1.1 & D2.1 & D3.1 & D4.1 & lower) (reify atom) unfold follows in tt,
-     high, λ v_zero a_zero. absurd (moving (v_zero, a_zero)))
+     λ v_zero a_zero. absurd (moving (v_zero, a_zero)))

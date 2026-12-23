@@ -16,7 +16,8 @@ accelerations obeying the state conditions, and a common trajectory duration `T 
 library's range or a disabled axis's finite-state condition is `ErrorInvalidInput`; a valid group whose common
 duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). Accuracy bounds are
 relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
-binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries still
+binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries apart
+from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` still
 have their old range and old bounds (stated exactly in each solver spec's status paragraph); no many-axis
 binary exists yet.
 
@@ -76,7 +77,7 @@ position control `D = 0`) stays there.
 - acceleration-limited: axis 1 has `D = 0`, `v0 = vf = 1`, `v_max = a_max = 1`, so it is feasible exactly at
   `{0} ∪ [4, ∞)`; axis 2 is rest to rest with `D = v_max = a_max = 1`, feasible on `[2, ∞)`. So `T_S = 4`.
 
-### A common duration always exists (to be proved)
+### A common duration always exists
 
 sync-ndof.md takes `⋂ Feasibleᵢ ≠ ∅` as a hypothesis. Under the validity conditions of the library spec plus the two
 directional conditions, the following shows that it always holds.
@@ -88,8 +89,7 @@ the remaining distance, and the final ramp. The jerk-limited moving states probl
 `Bᵢ + W`. Hence `[Bᵢ, ∞) ⊆ Feasibleᵢ`, the intersection contains `[maxᵢ Bᵢ, ∞)`, and every blocked duration is
 below `Bᵢ`. Velocity control is the same with a hold at zero acceleration in place of the wait.
 
-This argument is not yet in Lean. In acceleration-limited position control it follows from
-`PositionState1D.exists_motion_iff`.
+This is proved in Lean (`ManyAxes.sync_exists_isLeast`, `ManyAxes.accel_sync`, `ManyAxes.mixed_exists_isLeast`).
 
 If a directional condition fails for an axis, its set can be empty, or bounded. Then an empty intersection is
 possible, and the result is `ErrorInvalidInput`. An axis that has no within-limit motion at any duration recovers
@@ -104,7 +104,7 @@ remaining time `T_S,old − k δ`, each ending within `ε T_S,old + η` of it; i
 axis has ended, with its own discrete count. A rest cannot be stretched; it is usable when the common duration is that
 group rest duration.
 
-### Where the common duration is (to be proved)
+### Where the common duration is
 
 - At `T_S`, either `T_S = maxᵢ Tᵢ*`, or some axis is infeasible at times arbitrarily close below `T_S`, so `T_S` is
   on the boundary of that axis's feasible set.
@@ -119,15 +119,18 @@ group rest duration.
 So `T_S` is the least element of an explicit finite set of candidates that is feasible for every axis in `S`. For
 acceleration-limited position control the candidates are the `Tᵢ*` and the `T₂ᵢ`.
 
-Today's Lean results give less: the one-axis closed form identifies only the **first** contact, under the
-directional conditions.
+Proved in Lean: `Durations.exists_leftEdge_of_isLeast_common` (the infeasible durations just below),
+`PositionJerkGeneral1D.frontier_feasible_subset_roots`, `VelocityState1D.frontier_feasible_subset_candidates`
+(at most seven explicit durations), `ManyAxes.tSync_mem_roots` and `ManyAxes.accel_leftEdge`. The results above
+need the directional conditions, and comparing candidates exactly in floating point is still open.
 
-### The motion at a given duration (to be proved)
+### The motion at a given duration
 
 At `T ∈ Feasibleᵢ`, if `L < U`, mixing the lower and upper envelope accelerations with weight `(D − L)/(U − L)`
 gives a motion of duration `T`; if `L = U`, either extremal profile suffices (`PositionJerkGeneral1D.exists_motion_iff`
 proves this exists). If each envelope has at most 7 phases, the mixture has at most 13, each with constant jerk in
-`[−j_max, j_max]`. The phase bound is not yet proved.
+`[−j_max, j_max]`. Proved under the directional conditions (`PositionJerkGeneral1D.exists_phased_motion`: at most
+12 breakpoints).
 
 ## TimeIfNecessary
 
@@ -173,7 +176,8 @@ Axes with `uᵢ = 0` stay at their state, which is zero velocity and acceleratio
 The line is straight, but `s` may leave the interval between start and target (overshoot).
 
 **Straight-line motions are exactly scalar motions.** `|uᵢ ṡ| ≤ v_maxᵢ` for all `i` is `|ṡ| ≤ V`, and likewise for
-acceleration and jerk. So the fastest straight-line motion is the fastest scalar motion. (To be proved in Lean.)
+acceleration and jerk. So the fastest straight-line motion is the fastest scalar motion (`PhaseSync.line_motion_iff`,
+`PhaseSync.line_moves_iff`).
 
 **Replanning along the same line.** The trajectory keeps the direction `u` and the scalar motion `s`. When a
 calculation starts from the stored state and the new target stays on the same line in direction `u`, it replans the
@@ -234,11 +238,17 @@ No partial result: on an error no axis gets a new trajectory.
   `max_tStar_le_tSync`, and `T_S = max Tᵢ*` rest to rest.
 - `Trajectories.Sync` (acceleration-limited, rest to rest): the least common duration is the largest `Tᵢ*`.
 - `PositionState1D.exists_motion_iff`: the feasible set of an acceleration-limited position axis from any state.
+- `Trajectories.ManyAxes`: the least common duration exists under the validity and directional conditions, is a
+  candidate of one axis, and both blocked examples give `4`. An axis with a target at rest can wait.
+- `Trajectories.PhaseSync`: straight-line motions are scalar motions and are never faster than time
+  synchronization; the example takes `10.1` and `12`; the collinear scalar problem can have no motion although
+  each axis has one.
+- `PositionJerkGeneral1D.exists_phased_motion`: at every feasible duration some motion has at most 13 phases.
 - Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). No other mode has been
   compared.
 
-Everything marked *to be proved* above, all of `TimeIfNecessary`, `None`, `Phase`, disabled axes, velocity control in
-a group, and every float-level guarantee are unproved.
+Everything marked *to be proved* above, the mode selection of `TimeIfNecessary` and `Phase` (collinearity and
+fallback), disabled axes, replanning, and every float-level guarantee are unproved.
 
 ## Cases to test
 

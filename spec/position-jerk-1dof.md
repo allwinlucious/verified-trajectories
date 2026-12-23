@@ -84,14 +84,11 @@ its duration.
 **Errors.** Non-finite values, `D < 0`, or a limit outside `[L_LO, 1e9)` are `ErrorInvalidInput`.
 A valid input whose least trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range and bound status.** The `position_jerk` binary still has the old range and the old bounds: it
-checks `0 ≤ D ≤ 2e3` and `v_max, a_max, j_max ∈ [1e-6, 1e6]`, has no duration error, proves
-`4r + 2h + c ≤ 1e13` and `|T − T*| ≤ 8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`, uses the old peak bounds
-`A ≤ (1 + 1e-12) a_max` and `W ≤ (1 + 1e-12) v_max`, and the fixed distance tolerance `1e-8` (with
-old nearby-limit constant `σ = 1 + 2⁻⁴⁹`). The new accuracy bounds below are relative to the values,
-ulp-floored: the peak targets `1 + 5·2⁻⁵³` and the distance target `max(1e-8, 8·2⁻⁵³·D)` follow
-`docs/wide-limit-bounds.md` (after tightening the `Candidate`/`Roots` estimates); the current binary
-does not yet accept either the range or the new bounds.
+**Range and bound status.** The `position_jerk` binary implements this range, these errors and the bounds below,
+and its proofs cover them down to IEEE 754 rounding. The duration error is exact in both directions: an answer comes
+with a proof that `T* ≤ 7e3 s`, a refusal with a proof that `T* > 7e3 s`. Where the float duration of the closed form
+exceeds `6999 s`, the question is decided in exact arithmetic, and times that rounding carries past `7e3 s` are cut
+back to it. Invalid input is refused exactly when an input is outside the range.
 
 ## What `fastest` guarantees
 
@@ -107,8 +104,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 4. **Reaches the target:** `|W(R + c) - D| < max(1e-8, 8·2⁻⁵³·D)`, with exact zero initial and final
    velocity and acceleration.
 
-The optimality proof, proved in AnTT by `Optimal` (`motion-fastest-returns-clause-optimal` and
-`motion-fastest-returns-then-d-eq0-clause-optimal`):
+The optimality proof, proved in AnTT as `specs.Optimal`, part of the contract `outcome` of `fastest`:
 
 5. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with
    `Optimality.exists_isLeast` (AnTT) prove that `T*` is attained and is least among all real motions
@@ -140,7 +136,8 @@ out:  id ok r h c k x_end v_end a_end
 
 The last input column is reserved and must be zero. Compute `x_end = ((k*r)*(r+h))*((2*r+h)+c)`
 in f64 with one round-to-nearest, ties-to-even per operation and no fused operations.
-Report `v_end = a_end = 0`. Write numbers with shortest round-trip or 17 significant digits.
+Report `v_end = a_end = 0`. A refused case is written as `id ErrorInvalidInput 0 0 0 0 0 0 0` or
+`id ErrorTrajectoryDuration 0 0 0 0 0 0 0`. Write numbers with shortest round-trip or 17 significant digits.
 I/O and parsing are outside the verified function.
 
 ## Checked by tests
@@ -152,4 +149,10 @@ velocity within `v_max`.
 `tests/check_profiles.py position_jerk CASES RESULTS` strictly checks the binary's rows, recomputes
 the end values, and checks the real whole-profile limits, total duration, distance and optimum with
 rational arithmetic. `tests/pjerk.py cases --profiles` includes the bound corners, the floats
-adjacent to both kinds of regime boundaries, and subnormal distances.
+adjacent to both kinds of regime boundaries, and subnormal distances. The Ruckig comparison above was made on the
+earlier range.
+
+[`tests/position_jerk_range.py`](../tests/position_jerk_range.py) runs the binary at the edges of this range and across
+it, including distances within a few ulps of the longest move on both sides, and judges every row, errors included,
+with `tests/check_profiles.py`: 31,290 cases for each of three seeds, no failures, worst duration error
+`1.27·2⁻⁵²·T*`.

@@ -20,7 +20,8 @@ common duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 specs: fixed absolute decimals that binary64 cannot hold at `1e9` are replaced by bounds relative to
 the values and duration, as classified in `docs/wide-limit-bounds.md`. No program or binary
 constructs synchronized motions yet, so nothing accepts this range; the current one-axis binaries
-still have the old range and old bounds. The numerical reference and its generated cases still use
+apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` still have
+the old range and old bounds. The numerical reference and its generated cases still use
 the old narrower scales (for example limits up to `1e6` from the one-axis general reference);
 extending them is part of the work in `docs/input-range-work.md`.
 
@@ -191,16 +192,10 @@ only the standard axioms (`scripts/CheckAxioms.lean`):
 
 Not proved:
 
-- **When the intersection is nonempty.** No sufficient condition on the
-  per-axis data for a common duration to exist is proved here; the results
-  above except the rest-to-rest ones take nonemptiness as a hypothesis.
-  (Rest to rest is a case where a common duration — the maximum of the
-  fastest times — is constructed.)
-- **That the inequality `maxᵢ T*ᵢ ≤ T_sync` can be strict.** Strictness is
-  shown by example, not proved in Lean: the two-axis example above (an axis
-  feasible at `0` and `4` but not in between, against a rest-to-rest axis
-  with fastest time `≈ 3.17`) gives `T_sync = 4 > maxᵢ T*ᵢ`, worked out by
-  hand and now also checked by the reference and Ruckig (next section).
+- **Since proved** in `lean/Trajectories/ManyAxes.lean`: the directional
+  conditions on every axis make the intersection nonempty
+  (`sync_exists_isLeast`), and `maxᵢ T*ᵢ ≤ T_sync` can be strict
+  (`blocked_jerk_common`, the two-axis example above).
 - **A closed form for `T_sync`.** There is no formula for the least common
   duration in general, and no claim that it is a root of any particular
   per-axis equation. The one-axis closed form (`tClosed`, the least

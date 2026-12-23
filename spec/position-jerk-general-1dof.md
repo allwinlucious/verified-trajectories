@@ -44,8 +44,8 @@ achievable reference forms). The [binary64 solver](#binary64-solver) below
 implements the earlier range, so nothing accepts the new one; the Decimal
 reference and the test corpora also still use the old narrower scales and
 tolerances (`10⁻³⁶` polynomial, `10⁻³⁰` phase in the reference) tuned to
-those ranges. The current binaries in the other crates still have their old
-ranges and old bounds.
+those ranges. The current binaries apart from `velocity`, `position`, `scurve`, `brake`,
+`position_jerk`, `velocity_state` and `position_state` still have their old ranges and old bounds.
 
 ## The least envelope root
 

@@ -21,8 +21,11 @@ A motion planner decides how a robot joint speeds up and slows down. If it is wr
 or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
-> **The binaries are proved for an earlier input range.** The specs now ask for wider limits, shorter durations and
-> tighter bounds than today's binaries implement. Each spec's status paragraph says what its binary's proof covers.
+> **One of the eight binaries is proved for an earlier input range.** The specs now ask for wider limits, shorter
+> durations and tighter bounds; [`velocity`](rattle/velocity/), [`position`](rattle/position/),
+> [`scurve`](rattle/scurve/), [`brake`](rattle/brake/), [`position_jerk`](rattle/position_jerk/),
+> [`velocity_state`](rattle/velocity_state/) and [`position_state`](rattle/position_state/) implement them. Each
+> spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
 flowchart LR
@@ -71,7 +74,8 @@ Eight verified binaries, each solving one problem for **one joint**:
   [binary](rattle/position_jerk_general/NOTES.md#what-is-proved) passes the tests, but its optimality is proved
   only for a few exact inputs.
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
-- `position_jerk_state` takes about 10 ms per call, too slow for a fast control loop.
+- `position_jerk_state` takes about 0.1 ms per call on average over the generated cases, and a few ms on the slowest
+  edge inputs found. Nothing is proved about its running time.
 
 ## Try it
 

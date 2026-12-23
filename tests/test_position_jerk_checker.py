@@ -15,6 +15,11 @@ def make_fields(r, h, c, k):
     return (r, h, c, k, x_end, 0.0, 0.0)
 
 
+def floats(case):
+    """A case as the checker reads it: binary64 inputs."""
+    return tuple(map(float, case))
+
+
 class PositionJerkChecker(unittest.TestCase):
     def test_enforces_exact_eight_ulp_bound_in_all_four_regimes(self):
         # Each case has exact dyadic T* = 4*r + 2*h + c in one of the four regimes:
@@ -31,7 +36,7 @@ class PositionJerkChecker(unittest.TestCase):
         for name, case, r, h, c, k, t_star in regimes:
             with self.subTest(regime=name):
                 # Exact optimum passes.
-                position_jerk_result(case, make_fields(r, h, c, k))
+                position_jerk_result(floats(case), "ok", make_fields(r, h, c, k))
                 # +8 * 2^-52 * T* (via c, adjusting k to hit D) passes:
                 # For triangular_no_cruise, bump r by +2 * 2^-52 * (T*/4) so T = T* * (1 + 8*2^-52).
                 delta_ok = t_star * 8 * 2**-52
@@ -40,21 +45,21 @@ class PositionJerkChecker(unittest.TestCase):
                     # T = 4*r: +8 ulp on T is +2 ulp on r; scale k = 2/(2*r^3) stays <= 1.
                     r_ok = r + delta_ok / 4
                     k_ok = 2.0 / (2.0 * r_ok**3)
-                    position_jerk_result(case, make_fields(r_ok, 0.0, 0.0, k_ok))
+                    position_jerk_result(floats(case), "ok", make_fields(r_ok, 0.0, 0.0, k_ok))
                     r_bad = r + delta_bad / 4
                     k_bad = 2.0 / (2.0 * r_bad**3)
                     with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
-                        position_jerk_result(case, make_fields(r_bad, 0.0, 0.0, k_bad))
+                        position_jerk_result(floats(case), "ok", make_fields(r_bad, 0.0, 0.0, k_bad))
                 else:
                     # T = 4*r + 2*h + c: adjust c (keeping k <= j) to test +8 vs +9 ulp directly.
                     c_ok = c + delta_ok
                     # Exact k to cover D with the slightly longer duration stays <= j = 1.
                     k_ok = float(case[0]) / (r * (r + h) * (2.0 * r + h + c_ok))
-                    position_jerk_result(case, make_fields(r, h, c_ok, k_ok))
+                    position_jerk_result(floats(case), "ok", make_fields(r, h, c_ok, k_ok))
                     c_bad = c + delta_bad
                     k_bad = float(case[0]) / (r * (r + h) * (2.0 * r + h + c_bad))
                     with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
-                        position_jerk_result(case, make_fields(r, h, c_bad, k_bad))
+                        position_jerk_result(floats(case), "ok", make_fields(r, h, c_bad, k_bad))
 
     def test_cli_enforces_eta_boundary_at_exact_optimum(self):
         # Exact T* = 4 for D=2, v=2, a=2, j=1 (r=1, h=c=0, k=1).
@@ -97,9 +102,9 @@ class PositionJerkChecker(unittest.TestCase):
     def test_zero_distance_and_underflow_eta_term(self):
         # D = 0 accepts all zeros and rejects any nonzero duration (even <= eta).
         zero_case = (Q(0), Q(1), Q(1), Q(1), Q(0))
-        position_jerk_result(zero_case, make_fields(0.0, 0.0, 0.0, 0.0))
+        position_jerk_result(floats(zero_case), "ok", make_fields(0.0, 0.0, 0.0, 0.0))
         with self.assertRaisesRegex(ValueError, "invalid stationary profile"):
-            position_jerk_result(zero_case, make_fields(0.0, 0.0, float(ETA), 0.0))
+            position_jerk_result(floats(zero_case), "ok", make_fields(0.0, 0.0, float(ETA), 0.0))
 
         # Subnormal T* = eta/2: check_optimal accepts 0 and eta, rejects 2*eta.
         tiny_opt = ETA / 2
@@ -114,16 +119,36 @@ class PositionJerkChecker(unittest.TestCase):
         d_sub = math.ulp(0.0)
         j = 1e6
         r = math.cbrt(d_sub * 2.0**600 / (2.0 * j)) * 2.0**-200
-        position_jerk_result((Q(d_sub), Q(1e-6), Q(1e-6), Q(j), Q(0)), make_fields(r, 0.0, 0.0, j))
+        position_jerk_result((d_sub, 1e-6, 1e-6, j, 0.0), "ok", make_fields(r, 0.0, 0.0, j))
         # Naive pow(x, 1/3) loses accuracy on scaled subnormals and is rejected.
         r_pow = (d_sub * 2.0**600 / (2.0 * j)) ** (1.0 / 3.0) * 2.0**-200
         with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
-            position_jerk_result((Q(d_sub), Q(1e-6), Q(1e-6), Q(j), Q(0)), make_fields(r_pow, 0.0, 0.0, j))
-        # Range corner: D = 2000, v = 1e-6, a = 1e6, j = 1e6.
-        v = 1e-6
-        r_c = math.sqrt(v / j)
-        c_c = 2000.0 / v - 2.0 * r_c
-        position_jerk_result((Q(2000.0), Q(v), Q(1e6), Q(j), Q(0)), make_fields(r_c, 0.0, c_c, j))
+            position_jerk_result((d_sub, 1e-6, 1e-6, j, 0.0), "ok", make_fields(r_pow, 0.0, 0.0, j))
+        # Just under the 7000 s cap: D = 6999, v = 1, a = 1e6, j = 1e6.
+        r_c = math.sqrt(1.0 / j)
+        c_c = 6999.0 - 2.0 * r_c
+        position_jerk_result((6999.0, 1.0, 1e6, j, 0.0), "ok", make_fields(r_c, 0.0, c_c, j))
+
+    def test_requires_the_stated_error_outside_the_range(self):
+        zeros = (0.0,) * 7
+        inputs = [
+            ((-1.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((math.inf, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, 1e9, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, 1.0, math.nextafter(1e-6, 0.0), 1.0), "ErrorInvalidInput"),
+            ((1.0, 1.0, 1.0, math.nan), "ErrorInvalidInput"),
+            # T* = D/v + 2 for a = j = v = 1: just above 7000 s, and far above.
+            ((math.nextafter(6998.0, math.inf), 1.0, 1.0, 1.0), "ErrorTrajectoryDuration"),
+            ((1e300, 1e8, 1e8, 1e8), "ErrorTrajectoryDuration"),
+        ]
+        for values, error in inputs:
+            with self.subTest(inputs=values):
+                case = (*values, 0.0)
+                position_jerk_result(case, error, zeros)
+                with self.assertRaisesRegex(ValueError, "expected " + error):
+                    position_jerk_result(case, "ok", zeros)
+        # T* = 7000 s exactly is still accepted.
+        position_jerk_result((6998.0, 1.0, 1.0, 1.0, 0.0), "ok", make_fields(1.0, 0.0, 6996.0, 1.0))
 
 
 if __name__ == "__main__":

@@ -355,6 +355,91 @@ theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V A T)
   simp only [g, profile, min_eq_right (sub_nonpos.mpr hs.1),
     max_eq_right (show b-s ≤ b+c-s by linarith [bc.2.2])]
 
+/-! ### Phase count -/
+
+/-- `a` has constant jerk, at most `J` in size, between consecutive times of `S ∪ {0, T}`: on every stretch of
+`[0, T]` with no point of `S` inside it, `a` is affine. So `a` has at most `S.card + 1` phases. -/
+def Phased (S : Finset ℝ) (J T : ℝ) (a : ℝ → ℝ) : Prop :=
+  ∀ u v, 0 ≤ u → u ≤ v → v ≤ T → (∀ x ∈ S, x ∉ Ioo u v) →
+    ∃ c m : ℝ, |m| ≤ J ∧ ∀ s ∈ Icc u v, a s = c + m*s
+
+/-- **The extremal motion has at most seven phases.** -/
+theorem Upper.exists_phased {U : ℝ} (hU : Upper U v a w f V A T)
+    (hv : Safe v a V A) (hw : Safe w (-f) V A) :
+    ∃ g, BoundaryMotion U v a w f V A 1 T g ∧ ∃ S : Finset ℝ, S.card ≤ 6 ∧ Phased S 1 T g := by
+  obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
+  obtain ⟨hp, hr, hm, cap⟩ := fit
+  let b := 2*p+h-a
+  let g := profile a f A T b c
+  have hg : Continuous g := by unfold g profile; fun_prop
+  have ha := hv.2.1
+  have hf : |f| ≤ A := by simpa using hw.2.1
+  obtain ⟨last, dist, _, bound⟩ := integrate (V := V) ha hf hp rfl hr
+  have ends : 0 ≤ T ∧ g 0 = a ∧ g T = f ∧ ∀ t ∈ Icc 0 T, |g t| ≤ A := by
+    unfold Phases at hp
+    rw [abs_le] at ha hf
+    simp only [g, b, profile, abs_le, mem_Icc, min_def, max_def]
+    refine ⟨?_, ?_, ?_, fun t ht => ?_⟩ <;> grind
+  have hp' := hp
+  obtain ⟨ap, fz, pz, _, _, hh, hk, hc, ph, zk, cp, time⟩ := hp
+  obtain ⟨q, hq⟩ : ∃ q, -z ≤ q ∧ q ≤ p ∧ (c = 0 ∨ q = 0) := by
+    rcases cp with e | ⟨l, r⟩
+    · exact ⟨p, by linarith, le_rfl, .inl e⟩
+    · exact ⟨0, by linarith, l, .inr rfl⟩
+  obtain ⟨e₁, e₂, e₃, e₄, e₅, e₆, e₇⟩ := pieces ha hf hp' hq
+  refine ⟨g, ⟨ends.1, dist, last, ends.2.1, ends.2.2.1, bound hv hw cap, ends.2.2.2,
+    fun s _ t _ => lip b s t⟩, {p-a, b-p, b-q, b+c-q, b+c+z, T-f-z}, ?_, ?_⟩
+  · refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+    simp
+  intro x y x0 xy yT free
+  have side (t : ℝ) (ht : t ∈ ({p-a, b-p, b-q, b+c-q, b+c+z, T-f-z} : Finset ℝ)) :
+      t ≤ x ∨ y ≤ t := by
+    rcases le_or_gt t x with l | l
+    · exact Or.inl l
+    exact Or.inr (not_lt.mp fun r => free t ht ⟨l, r⟩)
+  have sub {l r : ℝ} (hl : l ≤ x) (hr : y ≤ r) (s) (hs : s ∈ Icc x y) : s ∈ Icc l r :=
+    ⟨hl.trans hs.1, hs.2.trans hr⟩
+  have s1 := side (p-a) (by simp)
+  have s2 := side (b-p) (by simp)
+  have s3 := side (b-q) (by simp)
+  have s4 := side (b+c-q) (by simp)
+  have s5 := side (b+c+z) (by simp)
+  have s6 := side (T-f-z) (by simp)
+  -- Each case keeps the stretch inside one of the seven pieces.
+  have collapse {t : ℝ} (l : t ≤ x) (r : y ≤ t) : ∃ c m : ℝ, |m| ≤ 1 ∧ ∀ s ∈ Icc x y, g s = c + m*s :=
+    ⟨g x, 0, by simp, fun s hs => by
+      rw [show s = x from le_antisymm (hs.2.trans (r.trans l)) hs.1]; ring⟩
+  rcases s1 with l1 | r1
+  swap
+  · exact ⟨a, 1, by simp, fun s hs => by
+      rw [show g s = _ from e₁ s (sub x0 r1 s hs)]; ring⟩
+  rcases s2 with l2 | r2
+  swap
+  · exact ⟨p, 0, by simp, fun s hs => by
+      rw [show g s = _ from e₂ s (sub l1 r2 s hs)]; ring⟩
+  rcases s3 with l3 | r3
+  swap
+  · exact ⟨b, -1, by simp, fun s hs => by
+      rw [show g s = _ from e₃ s (sub l2 r3 s hs)]; ring⟩
+  rcases s4 with l4 | r4
+  swap
+  · exact ⟨q, 0, by simp, fun s hs => by
+      rw [show g s = _ from e₄ s (sub l3 r4 s hs)]; ring⟩
+  rcases s5 with l5 | r5
+  swap
+  · exact ⟨b+c, -1, by simp, fun s hs => by
+      rw [show g s = _ from e₅ s (sub l4 r5 s hs)]; ring⟩
+  rcases s6 with l6 | r6
+  swap
+  · exact ⟨-z, 0, by simp, fun s hs => by
+      rw [show g s = _ from e₆ s (sub l5 r6 s hs)]; ring⟩
+  exact ⟨f-T, 1, by simp, fun s hs => by
+    rw [show g s = _ from e₇ s (sub l6 yT s hs)]; ring⟩
+
 def Domain (v a w f A T : ℝ) : Prop :=
   |f-a| ≤ T ∧ (∫ t in (0)..T, H a f A 1 T t) ≤ w-v ∧
     w-v ≤ ∫ t in (0)..T, G a f A 1 T t

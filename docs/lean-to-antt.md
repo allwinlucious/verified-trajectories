@@ -20,8 +20,10 @@ the elapsed time. The exact quotient `t_star` supplies `best`. The second
 value returned by `fastest` is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of it.
 On the input side, Lean's `aMin < 0` and `0 < aMax` are not separate
 hypotheses in AnTT: `fastest` requires `specs.Inputs v0 vf a_max a_min`,
-which also bounds `v0` and `vf` and confines `a_max` to a range with a
+which takes any finite `v0` and `vf` and confines `a_max` to a range with a
 positive lower bound and `a_min` to a range with a negative upper bound.
+A move that takes more than 7000 s is refused with an error, and the
+optimality clause speaks of the profile that is returned otherwise.
 
 [lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
 
@@ -45,7 +47,7 @@ IsLeast v0 vf hi lo best =
     × ((t : ℝ) (v : ℝ → ℝ) → Reaches v0 vf hi lo t v → best ≤ t)
 ```
 
-[rattle/velocity/specs/Lib.antt:87-94](../rattle/velocity/specs/Lib.antt#L87-L94)
+[rattle/velocity/specs/Lib.antt:106-113](../rattle/velocity/specs/Lib.antt#L106-L113)
 
 ```antt
 abbrev pub Accurate : ℚ → Float → Type 0
@@ -58,10 +60,10 @@ Optimal v0 vf hi lo t =
     × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
 ```
 
-[rattle/velocity/src/motion.rt:33-33](../rattle/velocity/src/motion.rt#L33-L33)
+[rattle/velocity/src/motion.rt:83-83](../rattle/velocity/src/motion.rt#L83-L83)
 
 ```rt
-    ensures optimal { specs.Optimal v0 vf a_max a_min result.1 }
+    ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
 ```
 
 ## position
@@ -73,9 +75,10 @@ duration. Together with minimality this gives Lean’s equivalence.
 `Feasible` also relates the time test to the distance capacity `c`.
 The time from `fastest` has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
 On the input side, Lean's `0 ≤ D`, `0 < vMax` and `0 < aMax` become
-`specs.Inputs d v a`, required by `fastest`: `d` lies between zero and an
-upper bound, and `v` and `a` lie between a positive lower bound and an
-upper bound.
+`specs.Inputs d v a`, required by `fastest`: `d` is finite and at least
+zero, and `v` and `a` lie between a positive lower bound and an upper
+bound. `fastest` answers a motion longer than `7e3 s` with an error, so
+`optimal` speaks about the returned profile (`specs.OnOk1`).
 
 [lean/Trajectories/Position1D.lean:261-262](../lean/Trajectories/Position1D.lean#L261-L262)
 
@@ -118,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:92-104](../rattle/position/specs/Lib.antt#L92-L104)
+[rattle/position/specs/Lib.antt:159-171](../rattle/position/specs/Lib.antt#L159-L171)
 
 ```antt
 abbrev pub tolerance : ℚ
@@ -136,13 +139,13 @@ RealFeasibility t d v a = (best : ℝ) × Motion.Exact (real d) (real v) (real a
     × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
 ```
 
-[rattle/position/src/motion.rt:38-38](../rattle/position/src/motion.rt#L38-L38)
+[rattle/position/src/motion.rt:92-92](../rattle/position/src/motion.rt#L92-L92)
 
 ```rt
-    ensures optimal { specs.Optimal d v a result.0 }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
 ```
 
-[rattle/position/src/motion.rt:71-71](../rattle/position/src/motion.rt#L71-L71)
+[rattle/position/src/motion.rt:133-133](../rattle/position/src/motion.rt#L133-L133)
 
 ```rt
     ensures real_feasibility { specs.RealFeasibility t d v a }
@@ -156,6 +159,7 @@ acceleration bounds the velocity gain by the area under that line.
 Negative weights give the lower bound. The last two clauses of `IsLeast`
 give both directions of `exists_changes_iff`. The duration from `fastest`
 has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
+`fastest` may also refuse, and then `T*` exceeds 7000 s.
 On the input side, Lean's `0 ≤ dv` needs no separate hypothesis because
 `Optimal` uses `change v0 vf = abs (val vf - val v0)` as its `dv`, and
 `0 < aMax` and `0 < jMax` become the positive lower bound in the `Limit`
@@ -205,19 +209,34 @@ IsLeast d a j best =
     × ((t : ℝ) → best ≤ t → Changes d a j t)
 ```
 
-[rattle/scurve/specs/Lib.antt:64-67](../rattle/scurve/specs/Lib.antt#L64-L67)
+[rattle/scurve/specs/Lib.antt:79-80](../rattle/scurve/specs/Lib.antt#L79-L80)
+
+```antt
+abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
+Least v0 vf a j best = Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
+```
+
+[rattle/scurve/specs/Lib.antt:124-127](../rattle/scurve/specs/Lib.antt#L124-L127)
 
 ```antt
 abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
 Optimal v0 vf a j t =
-    (best : ℝ) × Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
-    × Motion.Accurate best (rat (val t))
+    (best : ℝ) × Least v0 vf a j best × Motion.Accurate best (rat (val t))
+    × (change v0 vf ≤ capacity t_hi a j)
 ```
 
-[rattle/scurve/src/motion.rt:110-110](../rattle/scurve/src/motion.rt#L110-L110)
+[rattle/scurve/specs/Lib.antt:135-137](../rattle/scurve/specs/Lib.antt#L135-L137)
+
+```antt
+abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
+OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
+OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
+```
+
+[rattle/scurve/src/motion.rt:164-164](../rattle/scurve/src/motion.rt#L164-L164)
 
 ```rt
-    ensures optimal { specs.Optimal v0 vf a_max j_max result.0 }
+    ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
 ```
 
 ## position_jerk
@@ -228,9 +247,10 @@ It asks explicitly for uniform continuity of both functions. The jerk
 and acceleration bounds supply it. The error bound `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` applies
 to the seven phases together, with four ramps, two holds and one cruise.
 On the input side, Lean's `0 ≤ D`, `0 < vMax`, `0 < aMax` and `0 < jMax`
-become `specs.Inputs d v a j`, required by `fastest`: `d` lies between
-zero and an upper bound, and `v`, `a` and `j` lie between a positive
-lower bound and an upper bound.
+become `specs.Inputs d v a j`, required by `fastest`: `d` is finite and
+at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
+`specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
+least duration is over `7000 s`.
 
 [lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
 
@@ -261,7 +281,9 @@ IsLeast D vMax aMax jMax best =
     × ((T : ℝ) (a : ℝ → ℝ) → Moves D vMax aMax jMax T a → best ≤ T)
 ```
 
-[rattle/position_jerk/specs/Lib.antt:111-120](../rattle/position_jerk/specs/Lib.antt#L111-L120)
+`Least` is `Motion.IsLeast` over the inputs read as reals, and `horizon` is `7000`.
+
+[rattle/position_jerk/specs/Lib.antt:148-156](../rattle/position_jerk/specs/Lib.antt#L148-L156)
 
 ```antt
 abbrev pub Accurate : ℝ → (Float × Float × Float × Float) → Type 0
@@ -269,17 +291,16 @@ Accurate best p =
     let t = rat (nat 4 * val p.0 + nat 2 * val p.1 + val p.2) in
     R.◌≤◌ (R.abs (R.◌-◌ t best)) (R.◌+◌ (R.◌*◌ (rat (8 // (2 ^ 52))) best) (rat (1 // (2 ^ 1074))))
 
+-- The least duration exists, it is at most 7000 s, and the returned duration is close to it.
 abbrev pub Optimal : Float → Float → Float → Float → (Float × Float × Float × Float) → Type 1
 Optimal d v a j p =
-    (best : ℝ)
-    × Motion.IsLeast (real d) (real v) (real a) (real j) best
-    × Accurate best p
+    (best : ℝ) × Least d v a j best × R.◌≤◌ best (rat horizon) × Accurate best p
 ```
 
-[rattle/position_jerk/src/motion.rt:28-28](../rattle/position_jerk/src/motion.rt#L28-L28)
+[rattle/position_jerk/src/motion.rt:37-37](../rattle/position_jerk/src/motion.rt#L37-L37)
 
 ```rt
-    ensures optimal { specs.Optimal d v a j result }
+    ensures outcome { specs.Fastest d v a j result }
 ```
 
 ## brake
@@ -293,10 +314,11 @@ stop itself meets the deadline. For valid inputs the sum of the four
 phase durations is within `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum.
 On the input side, Lean's `0 < vMax`, `0 < aMax` and `0 < j`, `|v0| ≤ vMax`,
 `|a0| ≤ aMax` and `a0 ^ 2 ≤ 2 * j * (vMax - |v0|)` all become
-`specs.Inputs v0 a0 v_max a_max j`, where the limits also have a positive
-lower bound and are finite, and since `stop` has no `requires` they appear
-as the antecedent of the `specs.Inputs … → specs.Optimal …` implication
-on its `ensures` line.
+`specs.Inputs v0 a0 v_max a_max j`, where the limits are also finite and in
+`[1e-6, 1e9)`. `stop` has no `requires`: it returns an error for other inputs,
+and for a stop longer than `7e3 s`, so `Optimal` holds of every profile it
+does return (`specs.OnOk1`). `Optimal` also bounds `best` and the returned
+duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 
 [lean/Trajectories/Brake.lean:455-458](../lean/Trajectories/Brake.lean#L455-L458)
 
@@ -335,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:206-216](../rattle/brake/specs/Lib.antt#L206-L216)
+[rattle/brake/specs/Lib.antt:239-251](../rattle/brake/specs/Lib.antt#L239-L251)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -348,13 +370,15 @@ Optimal v0 a0 vm am j p =
     (best : ℝ)
     × Motion.IsLeast (real v0) (real a0) (real vm) (real am) (real j) best
     × R.◌≤◌ best (rat (val vm / val am + nat 2 * val am / val j))
+    × R.◌≤◌ best (rat (nat 7000))
     × Accurate best p
+    × Brief p
 ```
 
-[rattle/brake/src/motion.rt:55-55](../rattle/brake/src/motion.rt#L55-L55)
+[rattle/brake/src/motion.rt:68-68](../rattle/brake/src/motion.rt#L68-L68)
 
 ```rt
-    ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
 ```
 
 ## velocity_state
@@ -368,7 +392,10 @@ quadratic velocity whose derivative is the specified acceleration.
 
 Lean's positive limits and acceleration bounds become part of
 `specs.Inputs`, together with finiteness and numerical range bounds.
-The total solver takes binary64 words. `F` embeds their values into the
+The total solver takes any six binary64 words and answers
+`ErrorInvalidInput` exactly when they are not `specs.Inputs`. It answers
+`ErrorTrajectoryDuration` only when that attained minimum is above 7000 s,
+and a profile only when it is at most 7000 s. `F` embeds their values into the
 reals. In `Fastest`, `⊖` and `⊡` denote real subtraction and addition.
 The exact sum of the three returned durations is compared with the
 same attained minimum as in `VelocityState1D.fastest_isLeast`.
@@ -381,7 +408,7 @@ theorem fastest_isLeast (ha : 0 < aMax) (hj : 0 < j)
     IsLeast {T | ∃ a, Motion v0 a0 vf af aMax j T a} (tStar v0 a0 vf af aMax j) := by
 ```
 
-[rattle/velocity_state/specs/Motion.antt:23-34](../rattle/velocity_state/specs/Motion.antt#L23-L34)
+[rattle/velocity_state/specs/Motion.antt:24-35](../rattle/velocity_state/specs/Motion.antt#L24-L35)
 
 ```antt
 abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -395,17 +422,17 @@ IsLeast d b c a j best =
     × ((t : ℝ) → Changes d b c a j t → best ≤ t)
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × Accurate best t
+Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × (best ≤ rat (7000 // 1)) × Accurate best t
 ```
 
-[rattle/velocity_state/specs/Motion.antt:8-9](../rattle/velocity_state/specs/Motion.antt#L8-L9)
+[rattle/velocity_state/specs/Motion.antt:9-10](../rattle/velocity_state/specs/Motion.antt#L9-L10)
 
 ```antt
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:58-60](../rattle/velocity_state/specs/Lib.antt#L58-L60)
+[rattle/velocity_state/specs/Lib.antt:60-62](../rattle/velocity_state/specs/Lib.antt#L60-L62)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -413,16 +440,14 @@ Fastest v0 a0 vf af a j p =
     Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 ```
 
-[rattle/velocity_state/src/check.rt:14-20](../rattle/velocity_state/src/check.rt#L14-L20)
+[rattle/velocity_state/src/check.rt:55-59](../rattle/velocity_state/src/check.rt#L55-L59)
 
 ```rt
 #[total]
-pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> (u64, u64, u64, bool)
+pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs v0 a0 vf af a j →
-        specs.Safe v0 a0 vf af a j result × specs.Fastest v0 a0 vf af a j result
-    }
+    ensures optimal { specs.Answer v0 a0 vf af a j result }
 ```
 
 ## position_jerk_state
@@ -446,7 +471,7 @@ AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
 and `Bridge.antt` places the solver's words next to it.
 
-[lean/Trajectories/PositionJerkState1D.lean:434-436](../lean/Trajectories/PositionJerkState1D.lean#L434-L436)
+[lean/Trajectories/PositionJerkState1D.lean:435-437](../lean/Trajectories/PositionJerkState1D.lean#L435-L437)
 
 ```lean
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
@@ -512,7 +537,10 @@ quadratic position whose derivative is the specified velocity.
 
 Lean's positive limits and velocity bounds become part of
 `specs.Inputs`, together with finiteness and numerical range bounds.
-The total solver takes binary64 words. `F` embeds their values into the
+The total solver takes any five binary64 words and answers
+`ErrorInvalidInput` exactly when they are not `specs.Inputs`. It answers
+`ErrorTrajectoryDuration` only when that attained minimum is above 7000 s,
+and a profile only when it is at most 7000 s. `F` embeds their values into the
 reals. In `Fastest`, `⊡` denotes real addition.
 The exact sum of the three returned durations is compared with the
 same attained minimum as in `PositionState1D.fastest_isLeast`.
@@ -524,7 +552,7 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (h
     IsLeast {T | ∃ v, Moves D v0 vf vMax aMax T v} (tStar D v0 vf vMax aMax) :=
 ```
 
-[rattle/position_state/specs/Motion.antt:23-34](../rattle/position_state/specs/Motion.antt#L23-L34)
+[rattle/position_state/specs/Motion.antt:24-35](../rattle/position_state/specs/Motion.antt#L24-L35)
 
 ```antt
 abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -538,17 +566,17 @@ IsLeast d b c a j best =
     × ((t : ℝ) → Changes d b c a j t → best ≤ t)
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × Accurate best t
+Optimal d b c a j t = (best : ℝ) × IsLeast d b c a j best × (best ≤ rat (7000 // 1)) × Accurate best t
 ```
 
-[rattle/position_state/specs/Motion.antt:8-9](../rattle/position_state/specs/Motion.antt#L8-L9)
+[rattle/position_state/specs/Motion.antt:9-10](../rattle/position_state/specs/Motion.antt#L9-L10)
 
 ```antt
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:58-60](../rattle/position_state/specs/Lib.antt#L58-L60)
+[rattle/position_state/specs/Lib.antt:60-62](../rattle/position_state/specs/Lib.antt#L60-L62)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -556,16 +584,14 @@ Fastest d v0 vf a j p =
     Optimal (F d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 ```
 
-[rattle/position_state/src/check.rt:14-20](../rattle/position_state/src/check.rt#L14-L20)
+[rattle/position_state/src/check.rt:55-59](../rattle/position_state/src/check.rt#L55-L59)
 
 ```rt
 #[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64) -> (u64, u64, u64, bool)
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs d v0 vf a j →
-        specs.Safe d v0 vf a j result × specs.Fastest d v0 vf a j result
-    }
+    ensures optimal { specs.Answer d v0 vf a j result }
 ```
 
 ## position_jerk_general

@@ -57,7 +57,7 @@ Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c 
 
 ### The fastest blend, when the turn fits the zone
 
-**Theorem.** If `θ < 120°`, `r ≥ ρ tan(θ/2)` and both legs reach the circle (`L1, L2 ≥ r`), the fastest blend is: full speed along `AB` to `P`, a full-speed
+**Theorem.** If `θ ≤ 120°`, `r ≥ ρ tan(θ/2)` and both legs reach the circle (`L1, L2 ≥ r`), the fastest blend is: full speed along `AB` to `P`, a full-speed
 arc of radius `ρ`, a straight along the bisector, a full-speed arc of radius `ρ` ending at `Q`, then full speed to `C`.
 Its time is
 
@@ -71,26 +71,35 @@ measured along the bisector `e`, `t_zone = 2 r c + ∫(1 − ⟨v, e⟩)`, becau
 
 and the excess is a cost on the **velocity curve**. To bound it, use
 
-    G(v) = q² (2 − q)² · K̃(φ)
+    G(v) = q² (2 − q)² · K̃(φ) + q² (1 − q)² · M̃(φ)
 
-where `K̃(φ) = φ − sin φ` for `|φ| ≤ θ/2`, constant from `θ/2` to `π/2` (and from `−π/2` to `−θ/2`), then linear on
-`[π/2, π]` and `[−π, −π/2]`, to the same value at `±π`, so `G` is a function of `v`. It satisfies
+where `K(φ) = φ − sin φ` and `M(φ) = K(φ) (cos φ − 1/2)`. Each of `K̃`, `M̃` equals `K`, `M` for `|φ| ≤ θ/2`, is
+constant from `θ/2` to `π/2` (and from `−π/2` to `−θ/2`), then linear on `[π/2, π]` and `[−π, −π/2]`, to the same value
+at `±π`, so `G` is a function of `v`. It satisfies
 
 - in the zone: `|∇G(v)| ≤ 1 − ⟨v, e⟩` everywhere in the disk `|v| ≤ 1`. In polar form this is
-  `(4q(2−q)(1−q) K̃)² + (q(2−q)² K̃')² ≤ (1 − q cos φ)²`. Since `|a| ≤ 1`, `dG/dt ≤ 1 − ⟨v, e⟩`;
-- on the legs, where the heading is fixed: `|∂G/∂q| = 4q(2−q)(1−q) |K̃| ≤ 1 − q`, because `K̃ ≤ K(π/3) < 1/4`.
+  `(4q(2−q)(1−q) K̃ + 2q(1−q)(1−2q) M̃)² + (q(2−q)² K̃' + q(1−q)² M̃')² ≤ (1 − q cos φ)²`.
+  Since `|a| ≤ 1`, `dG/dt ≤ 1 − ⟨v, e⟩`;
+- on the legs, where the heading is fixed: `|∂G/∂q| ≤ 1 − q`, because `|K̃| ≤ 1/5` and
+  `|M̃| ≤ 1/10`.
 
-Integrating, the excess is at least `G(v_C) − G(v_A) = G(u1) − G(u0) = 2 (θ/2 − s) = θ − 2s`. The full-speed path
-meets this bound: its velocity runs along the unit circle from `u0` to `e` and on to `u1`, where `|∇G|` equals the
-weight, and it waits at `e`, where the weight is 0, while it goes straight.
+Integrating, the excess is at least `G(v_C) − G(v_A) = G(u1) − G(u0)`. At `q = 1` the second term vanishes, and at
+rest both do, so this is `2 (θ/2 − s) = θ − 2s`. (At the points `P` and `Q`, where the speed is free, the second term
+is nonnegative and only helps.) The full-speed path meets the bound: its velocity runs along the unit circle from `u0`
+to `e` and on to `u1`, where `|∇G|` equals the weight, and it waits at `e`, where the weight is 0, while it goes
+straight.
 
-**How close to 120° the proof goes.** This `G` works for knees up to about 59.995°, so for `θ` up to about
-119.99°. Right at the edge its margin vanishes, and a knee of `60° − 0.0003°` breaks it (a counterexample checked in
-Lean). The Lean theorem takes `cos(θ/2) ≥ 0.51`, which is `θ ≤ 118.7°`, leaving room for a clean proof.
+**Why the second term.** With `G = q² (2 − q)² K̃` alone, the inequality has no margin left at knees of 60° and fails
+just below them (at about `60° − 0.0003°`), so that function cannot give the theorem up to 120°. The second term is
+zero at rest and on the speed circle, with zero slope in `q` there, so it changes neither the value of the bound nor
+the equality case. It falls with `φ` near 60°, which buys the margin. The inequality then holds for all knees up to
+60° inclusive: with `k = 1 − cos φ ∈ [0, 1/2]`, the Lean proof uses `K ≤ 0.385 k` and `K sin φ ≥ 0.4 k²`, which leave
+a polynomial inequality in `q` and `k`, written as a sum of nonnegative terms.
 
-**The `θ < 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
+**The `θ ≤ 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
 the cost density by `δ (2 cos φ − 1)`, which is negative for `|φ| > 60°`. So for `θ > 120°`, slowing a little in
-the middle of each arc is strictly faster, even when the zone is huge. Numerically (`tools/blend_ocp.py`), the
+the middle of each arc is strictly faster, even when the zone is huge (`BlendSharp.zone_not_optimal`; both directions
+together are `zone_isLeast_iff_le_two_pi_div_three`). Numerically (`tools/blend_ocp.py`), the
 full-speed blend loses 0.9% of `V/A` at 165° and 1.45% at 170°, the same at every zone radius. In that regime the
 optimal velocity curve leaves the circle: in velocity space the cost `(1 − ⟨v, e⟩)|dv|` has catenaries as
 geodesics.
@@ -129,7 +138,7 @@ optimum never slows below 0.86 `V`, even at 178°. Only as the zone shrinks to a
 a stop.
 
 Not proved: optimality of the catenary blend needs a calibration built from the field of catenaries, which has no
-known closed form. The lower bound `zone_lower_bound` is proved only for `cos(θ/2) ≥ 0.51`.
+known closed form. The lower bound `zone_lower_bound` is proved only for `θ ≤ 120°`.
 
 ### Tight zones: slow down first
 
@@ -181,7 +190,7 @@ straight is the outer tangent of the turning circles at `A` and `C`, with direct
   `|ψ| ≤ min(θ/2, π/2 − θ/2)`. The acceleration limit only removes motions, and the optimal blend turns at `ω`
   with sideways acceleration `V ω ≤ A`, so the earlier proof carries over.
 - **If the acceleration binds** (`V²/A > V/ω`): the velocity calibration above along direction `ψ`, with knees at
-  `θ/2 − ψ` and `θ/2 + ψ`. It holds when both are below 60°. The turn-rate limit only removes motions, and the optimal
+  `θ/2 − ψ` and `θ/2 + ψ`. It holds when both are at most 60°. The turn-rate limit only removes motions, and the optimal
   blend turns at rate `A/V ≤ ω`.
 
 **Short legs, turn rate binding** (proved earlier, `turnRate_short_isLeast`): when `L ≤ (V/ω) tan(θ/2)` the blend is
@@ -206,25 +215,28 @@ exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 **Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
 the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
 `docs/wide-limit-bounds.md`). No blend solver or binary exists yet, so nothing accepts this range; the
-current binaries in other crates still have their old range and old bounds. The Lean results and the
+current binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
+`position_state` still have their old range and old bounds. The Lean results and the
 numerical tools in `tools/` work in their stated units over the reals.
 
 ## Status
 
 - Proved in Lean, [`Trajectories.Blend`](../lean/Trajectories/Blend.lean): speed limit with a turn-rate limit,
   long and short legs, and the turning-radius version.
-- Proved in Lean, [`Trajectories.BlendZone`](../lean/Trajectories/BlendZone.lean), for `cos(θ/2) ≥ 0.51`
-  (`θ ≤ 118.7°`) where an angle condition applies:
+- Proved in Lean, [`Trajectories.BlendZone`](../lean/Trajectories/BlendZone.lean), for `cos(θ/2) ≥ 1/2`
+  (`θ ≤ 120°`) where an angle condition applies:
   - `calibration_inequality`: the velocity-space calibration's two inequalities.
   - `zone_lower_bound`: every zone blend takes at least `T*`, for every `r ≥ 0`.
   - `zone_isLeast`: when the turn fits the zone, `T*` is the least time; the witness stays inside the circle.
+  - `zone_isLeast_iff_le_two_pi_div_three` (in `BlendSharp`): when the zone also has room for the slowdown
+    (`(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`), `T*` is the least time exactly when `θ ≤ 120°`.
   - `slowArc_mem`: the slow arc is an allowed blend, an upper bound for tight zones (any `θ < π`, `r > 0`).
   - `zone_lower_bound_tight`: the zone-size lower bound for tight zones.
   - `turnAccel_isLeast`, `turnAccel_isLeast2`: scenario 2 with the acceleration limit, symmetric and asymmetric,
     with `ρ = max(V/ω, V²/A)`. When the turn rate binds, any `θ < π`.
 - Checked numerically: [`tools/blend_ocp.py`](../tools/blend_ocp.py) solves the minimum-time problem directly
   (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
-  on a fine grid for every pair of knees below 60°.
+  on a fine grid for every pair of knees up to 60°.
 - Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/BlendJerk.lean), in the general
   model of [`BlendAstra`](../lean/Trajectories/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
   limits; a zone that allows revisits, reversals and stops; a heading that is rate-limited even at rest):

@@ -25,7 +25,7 @@ def construction(v0, a0, a_max, j):
 
 
 def profile_cases():
-    low, high = 1e-6, 1e6
+    low, high = 1e-6, math.nextafter(1e9, 0)  # the ends of the accepted limits
     tiny = math.ulp(0.0)
     for v_max, a_max, j in product((low, high), repeat=3):
         for v0 in (-v_max, -tiny, 0.0, tiny, v_max):

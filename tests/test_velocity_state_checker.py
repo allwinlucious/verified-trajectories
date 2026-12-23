@@ -8,11 +8,11 @@ from check_profiles import check, compare_velocity_state_time
 
 
 class VelocityStateChecker(unittest.TestCase):
-    def verify(self, case, result, error=None):
+    def verify(self, case, result, error=None, status="ok"):
         with tempfile.TemporaryDirectory() as work:
             cases, results = Path(work)/"cases", Path(work)/"results"
             cases.write_text(f"# cases\n\nx vstate {case}\n")
-            results.write_text(f"x ok {result}\n")
+            results.write_text(f"x {status} {result}\n")
             if error:
                 with self.assertRaisesRegex(ValueError, error):
                     check("velocity_state", cases, results)
@@ -55,17 +55,36 @@ class VelocityStateChecker(unittest.TestCase):
             with self.subTest(fields=fields):
                 self.verify(case, fields, reason)
 
-    def test_large_reversal_allows_rounding_of_velocity_excursions(self):
-        self.verify("2000 1e6 -2000 1e6 1e6 1e-6", "2e12 4e-3 2e12 -1e-6 -2000 1e6")
-        self.verify("2000 1e6 -2000 1e6 1e6 1e-6", "2e12 9e-3 2e12 -1e-6 -7000 1e6", "target")
+    def test_long_hold_velocity_error_grows_with_the_duration(self):
+        case = "0 0 6999 0 1 1"
+        # 4 * 2^-52 * a_max * T is about 7 ulps of 6999.
+        self.verify(case, "1 6998 1 1 6999 0")
+        short = 6998 - 16 * math.ulp(6998.)
+        self.verify(case, f"1 {short!r} 1 1 {6999 - 16 * math.ulp(6999.)!r} 0", "target")
+
+    def test_end_acceleration_may_pass_the_limit_by_a_rounding_only(self):
+        # The direct ramp 0 -> a_max, its time rounded up: the excess may be 2^-51 a_max, not more.
+        for ulps, error in ((1, None), (4, "acceleration")):
+            r = 1 + ulps * math.ulp(1.)
+            self.verify("0 0 0.5 1 1 1", f"{r!r} 0 0 1 {r * r / 2!r} {r!r}", error)
+
+    def test_refuse_a_move_longer_than_7000_seconds(self):
+        refusal = ("0 0 0 0 0 0", None, "ErrorTrajectoryDuration")
+        # T* = 6999 + 1 = 7000 is accepted, one ulp more is not.
+        self.verify("0 0 6999 0 1 1", "1 6998 1 1 6999 0")
+        self.verify(f"0 0 {math.nextafter(6999., 1e9)!r} 0 1 1", *refusal)
+        self.verify("-1e308 0 1e308 0 1 1", *refusal)
+        self.verify("0 0 6999 0 1 1", refusal[0], "status", refusal[2])
 
     def test_total_time_cap_includes_all_three_phases(self):
-        self.verify("0 0 1 0 1 1", "1 1e13 1 0 0 0", "duration over limit")
+        self.verify("0 0 1 0 1 1", "1 7000 1 0 0 0", "duration over limit")
 
     def test_negative_twice_peak_is_below_the_positive_root(self):
         self.assertEqual(compare_velocity_state_time(1, 0, -2, 1, -2, 10, 1), -1)
 
     def test_reject_out_of_range_input(self):
-        for case in ("0 0 0 2 1 1", "0 -2 0 0 1 1", "2001 0 0 0 1 1",
-                     "0 0 0 0 1 0", "0 0 0 0 1e7 1"):
-            self.verify(case, "0 0 0 0 0 0", "range")
+        for case in ("0 0 0 2 1 1", "0 -2 0 0 1 1", "0 0 0 0 1 0", "0 0 0 0 1e9 1",
+                     "0 0 0 0 1 9e-7", "nan 0 0 0 1 1", "0 0 inf 0 1 1"):
+            with self.subTest(case=case):
+                self.verify(case, "0 0 0 0 0 0", status="ErrorInvalidInput")
+                self.verify(case, "0 0 0 0 0 0", "Invalid|invalid|expected")

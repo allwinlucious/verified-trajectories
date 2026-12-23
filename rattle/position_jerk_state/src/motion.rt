@@ -157,18 +157,40 @@ pub fn d0_cmp(d: &D, v0: &D, vf: &D, a: &D, j: &D) -> (bool, bool)
     }
 }
 
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a
+// growing step from the end it lies beyond, else the midpoint. Any word strictly
+// inside keeps the search correct, so nothing is assumed about the guess.
+#[total]
+fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ specs.top }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
 // Bracket the largest word whose product with y is at most q.
 #[total]
-pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64) -> u64
-    requires { (lo < hi) × (hi ≤ specs.top) × (y.now.1 ≤ 8000) × (q.now.1 ≤ 40000) }
+pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (y.now.1 ≤ 8000) × (q.now.1 ≤ 40000) × (0 < step) × (step ≤ specs.top) }
     ensures { specs.BracketLin y.now.0 q.now.0 lo hi result }
 {
     if hi == lo + 1 { return lo; }
-    let mid = (lo + hi) / 2;
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
     if at_most(&times(y, &decode(mid)), q) {
-        find_lin(y, q, mid, hi)
+        find_lin(y, q, mid, hi, guess, next.1)
     } else {
-        find_lin(y, q, lo, mid)
+        find_lin(y, q, lo, mid, guess, next.1)
     }
 }
 
@@ -196,10 +218,10 @@ pub fn reaches(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, m: &D
 
 // Bracket the largest rise word r of the ramp from vi: vi + j·r² reaches.
 #[total]
-pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, lo: u64, hi: u64) -> u64
+pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, lo: u64, hi: u64, guess: u64, step: u64) -> u64
     requires {
         (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
-        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074) × (0 < step) × (step ≤ specs.top)
     }
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
@@ -207,21 +229,22 @@ pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi:
     }
 {
     if hi == lo + 1 { return lo; }
-    let mid = (lo + hi) / 2;
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
     let r = decode(mid);
     if reaches(d, v0, vf, a, j, cap, search, &plus(vi, &times(&times(j, &r), &r))) {
-        find_rise(d, v0, vf, a, j, cap, search, vi, mid, hi)
+        find_rise(d, v0, vf, a, j, cap, search, vi, mid, hi, guess, next.1)
     } else {
-        find_rise(d, v0, vf, a, j, cap, search, vi, lo, mid)
+        find_rise(d, v0, vf, a, j, cap, search, vi, lo, mid, guess, next.1)
     }
 }
 
 // Bracket the largest hold word h after the full rise r: vi + j·r·(r + h) reaches.
 #[total]
-pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, r: u64, lo: u64, hi: u64) -> u64
+pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, r: u64, lo: u64, hi: u64, guess: u64, step: u64) -> u64
     requires {
         (lo < hi) × (hi ≤ specs.top) × (r < specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
-        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
+        × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074) × (0 < step) × (step ≤ specs.top)
     }
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0)
@@ -229,18 +252,19 @@ pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi:
     }
 {
     if hi == lo + 1 { return lo; }
-    let mid = (lo + hi) / 2;
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
     let m = plus(vi, &times(&times(j, &decode(r)), &plus(&decode(r), &decode(mid))));
     if reaches(d, v0, vf, a, j, cap, search, &m) {
-        find_hold(d, v0, vf, a, j, cap, search, vi, r, mid, hi)
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, mid, hi, guess, next.1)
     } else {
-        find_hold(d, v0, vf, a, j, cap, search, vi, r, lo, mid)
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, lo, mid, guess, next.1)
     }
 }
 
 // The rounded rise can leave room for a hold even at the saturation boundary.
 #[total]
-pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D) -> (u64, u64)
+pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, rise: u64, hold: u64, sat: u64) -> (u64, u64)
     requires {
         (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
         × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (cap.now.1 ≤ 1074) × (vi.now.1 ≤ 1074)
@@ -250,10 +274,10 @@ pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D) 
         → specs.RampPicked d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search vi.now.0 result.0 result.1
     }
 {
-    let full = find_lin(j, a, 0, 4805340802404319232);
-    let r = find_rise(d, v0, vf, a, j, cap, search, vi, 0, full + 1);
+    let full = find_lin(j, a, 0, 4805340802404319232, sat, 1);
+    let r = find_rise(d, v0, vf, a, j, cap, search, vi, 0, full + 1, rise, 1);
     let h = if r == full {
-        find_hold(d, v0, vf, a, j, cap, search, vi, r, 0, 4805340802404319232)
+        find_hold(d, v0, vf, a, j, cap, search, vi, r, 0, 4805340802404319232, hold, 1)
     } else {
         0
     };
@@ -262,10 +286,10 @@ pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D) 
 
 // Bracket the largest cruise word c at the limit v: B(v) ≤ D − v·c.
 #[total]
-pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64) -> u64
+pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64, guess: u64, step: u64) -> u64
     requires {
         (lo < hi) × (hi ≤ specs.top) × (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074)
-        × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+        × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (0 < step) × (step ≤ specs.top)
     }
     ensures {
         (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0)
@@ -273,11 +297,12 @@ pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64)
     }
 {
     if hi == lo + 1 { return lo; }
-    let mid = (lo + hi) / 2;
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
     if b_le(&sub(d, &times(v, &decode(mid))), v0, vf, a, j, v) {
-        find_cruise(d, v0, vf, v, a, j, mid, hi)
+        find_cruise(d, v0, vf, v, a, j, mid, hi, guess, next.1)
     } else {
-        find_cruise(d, v0, vf, v, a, j, lo, mid)
+        find_cruise(d, v0, vf, v, a, j, lo, mid, guess, next.1)
     }
 }
 
@@ -290,9 +315,9 @@ fn copy(x: &D) -> D
     plus(x, &zero())
 }
 
-// Solve the upper case D ≥ D₀. Returns (r1, h1, c, r2, h2).
+// Solve the upper case D ≥ D₀. The words g are guesses for the searches. Returns (r1, h1, c, r2, h2).
 #[total]
-pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, u64, u64, u64)
+pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g: (u64, u64, u64, u64, u64, u64)) -> (u64, u64, u64, u64, u64)
     where l >= 1, logic l
     requires {
         (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (v.now.1 ≤ 1074)
@@ -310,15 +335,15 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64,
     let cruise = if direct { false } else { b_le(d, v0, vf, a, j, v) };
     let cap = if cruise { copy(v) } else if at_most(v0, vf) { copy(vf) } else { copy(v0) };
     let search = !direct && !cruise;
-    let first = ramp(d, v0, vf, a, j, &cap, search, v0);
-    let second = ramp(d, v0, vf, a, j, &cap, search, vf);
-    let c = if cruise { find_cruise(d, v0, vf, v, a, j, 0, 4805340802404319232) } else { 0 };
+    let first = ramp(d, v0, vf, a, j, &cap, search, v0, g.0, g.1, g.5);
+    let second = ramp(d, v0, vf, a, j, &cap, search, vf, g.3, g.4, g.5);
+    let c = if cruise { find_cruise(d, v0, vf, v, a, j, 0, 4805340802404319232, g.2, 1) } else { 0 };
     (first.0, first.1, c, second.0, second.1)
 }
 
 // Solve either side of the direct-ramp jump. The flag is true when mirrored.
 #[total]
-pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, u64, u64, u64, bool)
+pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g: (u64, u64, u64, u64, u64, u64)) -> (u64, u64, u64, u64, u64, bool)
     where l >= 1, logic l
     requires {
         (d.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (v.now.1 ≤ 1074)
@@ -333,13 +358,13 @@ pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> (u64, u64, 
 {
     let side = d0_cmp(d, v0, vf, a, j);
     if side.1 {
-        let p = solve_upper(d, v0, vf, v, a, j);
+        let p = solve_upper(d, v0, vf, v, a, j, g);
         (p.0, p.1, p.2, p.3, p.4, false)
     } else {
         let md = minus(copy(d));
         let mv0 = minus(copy(v0));
         let mvf = minus(copy(vf));
-        let p = solve_upper(&md, &mv0, &mvf, v, a, j);
+        let p = solve_upper(&md, &mv0, &mvf, v, a, j, g);
         (p.0, p.1, p.2, p.3, p.4, true)
     }
 }

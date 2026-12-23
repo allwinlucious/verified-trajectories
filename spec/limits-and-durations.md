@@ -4,10 +4,16 @@ ROADMAP: limits per direction, states outside the limits, and duration settings.
 [library-and-online-loop.md](library-and-online-loop.md) and [many-axes-modes.md](many-axes-modes.md): their types,
 errors and guarantees apply except where changed here.
 
-**Status:** only acceleration-limited velocity control with different acceleration limits is proved
-([velocity-1dof.md](velocity-1dof.md), `Velocity1D`), and braking covers part of the states outside the limits
-([brake-1dof.md](brake-1dof.md)). Everything else here is to be proved. No binary implements this spec, so none
-yet accepts the new input range below; the existing binaries used by its one-axis pieces still validate the old
+**Status:** proved over the reals: acceleration-limited velocity control with different acceleration limits
+([velocity-1dof.md](velocity-1dof.md), `Velocity1D`); and, for position control with a jerk limit and limits per
+direction (`Trajectories.Recovery`), that a recovery exists, that the fastest one and the least total duration after
+it are attained, that after it every long enough duration is feasible for a valid target, and that the least
+duration at least `t_min` and the least cycle count exist. `Trajectories.MinDuration` gives their finite candidates
+for synchronized groups with symmetric limits and no recovery. Section 1's envelopes, closed form, symmetries,
+optimality and braking, the explicit recovery profile for every case, the error bounds, kept rests, velocity control
+after a recovery and every float-level guarantee are to be proved. No binary implements this spec, so none
+yet accepts the new input range below; the existing binaries used by its one-axis pieces, apart from
+`velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state`, still validate the old
 ranges `[1e-6, 1e6]` and `1e13` and the old bounds recorded in each solver spec's status paragraph.
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
@@ -17,7 +23,8 @@ finite binary64 values obeying the problem's conditions; inputs outside the rang
 `ErrorInvalidInput`, and a valid call whose required trajectory duration exceeds `7e3 s` is
 `ErrorTrajectoryDuration`. Accuracy bounds are relative to the values and ulp-floored, as in the solver
 specs; fixed absolute decimals that binary64 cannot hold at `1e9` are replaced (see
-`docs/wide-limit-bounds.md`). The current binaries still have the old range and old bounds.
+`docs/wide-limit-bounds.md`). The current binaries apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`,
+`velocity_state` and `position_state` still have the old range and old bounds.
 
 ## 1. Different limits in each direction
 
@@ -115,7 +122,7 @@ fresh plan chosen in its place also ignores `t_min`; if `t_min` is raised or dis
 not qualify and the call is planned under the new settings (still ignoring `t_min` if it was not raised; applying a
 raised `t_min`) and returns a motion meeting them, or `ErrorInvalidInput` when no within-limit motion meets them.
 
-What is proved for this path (to be proved): after recovery every long enough duration is feasible for that axis, so
+What is proved for this path (`Recovery.total_eventuallyAll`, `Recovery.recovery_then_motion`): after recovery every long enough duration is feasible for that axis, so
 provided the target passes `v_min ≤ vf − af|af|/(2j) ≤ v_max`, `t_min` and a multiple of `δ` exist for that axis. A
 guaranteed common duration exists only if every other axis of the group also has all long durations; otherwise the
 intersection with the other axes' feasible sets may still be nonempty, but if it is empty the result is
@@ -152,7 +159,8 @@ The position during recovery is unconstrained.
 
 **A recovery satisfying 1–4 always exists:** remove `a0` at full jerk, then stop with the velocity S-curve. The
 velocity moves monotonically in each part and `0` is within `[v_min, v_max]`. That the least such `T_r` is attained
-follows from compactness, as for the other problems. Neither is in Lean yet.
+follows from compactness, as for the other problems. Both are in Lean (`Recovery.exists_recovery`,
+`Recovery.recovery_isLeast`).
 
 ### The whole motion
 

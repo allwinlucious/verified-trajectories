@@ -4,6 +4,7 @@ mod Normal ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌^◌
 from Rattle.brake.crate.needs use motion-stop-prove-14-goal, motion-stop-prove-15-goal
 from Rattle.brake.crate.proofs.Arithmetic use difference-value, quotient-value
+from Rattle.brake.crate.proofs.Envelope use fl-zero
 from Rattle.brake.crate.proofs.Roundoff use duration-rounding, eta, exact-duration-rounding, perturbed-compensation, positive-round-error, u
 from Rattle.brake.crate.proofs.Time use inv-bound, limit-positive
 from Rattle.brake.specs use Magnitude, Nonnegative, RampError, allowed_limit, duration_contraction
@@ -30,8 +31,8 @@ unfolding val computes
 half-value = refl
 
 pub half-product-error : (c h : Float) → IsFinite c → T (F.fits binary64 c) →
-    h ≡ F.mul binary64 c half → IsFinite h → abs (val c) ≤ nat 1000000 →
-    abs (val c * val h - val c * (val c * (1 // 2))) ≤ nat 1000000 * eta
+    h ≡ F.mul binary64 c half → IsFinite h → abs (val c) ≤ nat 1000000000 →
+    abs (val c * val h - val c * (val c * (1 // 2))) ≤ nat 1000000000 * eta
 half-product-error c h C fits h_is H size =
     let product : val h ≡ fl binary64 (val c * (1 // 2)) =
         rw (h_is, ← half-value) (mul_gives binary64 c half C tt (inr (rw (← h_is) H))).1 in
@@ -73,7 +74,7 @@ motion-stop-prove-14 known normal input =
         rw (ordinary_c, known.abs-a.ensures.value) (abs_val a0 input.1).1 in
     let c_nn : 𝟘 ≤ val c =
         rw c_value (O.abs_nonneg ℚ_algebra (val a0)) in
-    let c_limit : abs (val c) ≤ nat 1000000 =
+    let c_limit : abs (val c) ≤ nat 1000000000 =
         lin (O.abs_of_nonneg ℚ_algebra _ c_nn & c_value & input.6 & input.3.2)
             (reify atom) unfold follows in tt in
     let j_nn : 𝟘 ≤ val j = total _ _ (limit-positive _ input.4.1) in
@@ -113,7 +114,7 @@ ramp-time : (r j t : Float) (x m : ℚ) →
     m * nat 1000100 ≤ nat (2 ^ 1020) →
     t ≡ F.mul binary64 (F.div binary64 r j) contraction →
     𝟘 ≤ x → x - (u * x + eta) ≤ val r → val r ≤ x + (u * x + eta) →
-    RampError (nat 5) x (val j * val t)
+    RampError (nat 5) x (val j * val t) × (val r ≡ 𝟘 → val t ≡ 𝟘)
 ramp-time r j t x m R rnn J T broad same xnn rlo rhi =
     let jpos = limit-positive _ J.1 in
     let inv_hi = (inv-bound (val j) J.1).1 in
@@ -122,7 +123,11 @@ ramp-time r j t x m R rnn J T broad same xnn rlo rhi =
     let real_time : val t ≡ fl binary64 (fl binary64 (val r / val j) * duration_contraction) =
         rw (same, ← quotient.1, ← contraction-value)
             (mul_gives binary64 z contraction quotient.0 tt (inr (rw (← same) T))).1 in
-    rw real_time (duration-rounding x (val r) (val j) xnn rnn jpos J.2 rlo rhi)
+    let still : val r ≡ 𝟘 → val t ≡ 𝟘 = λ zr.
+        let ratio : val r / val j ≡ 𝟘 = rw zr (ring (reify atom) unfold alike in tt) in
+        let scale : 𝟘 * duration_contraction ≡ 𝟘 = ring (reify atom) unfold alike in tt in
+        real_time ∙ rw (ratio, fl-zero, scale, fl-zero) refl in
+    (rw real_time (duration-rounding x (val r) (val j) xnn rnn jpos J.2 rlo rhi), still)
 
 exact-ramp-time : (p j t : Float) (m : ℚ) →
     Magnitude p m → Nonnegative p → allowed_limit j → IsFinite t →
@@ -151,7 +156,8 @@ motion-stop-prove-15 known =
     let r_eq : val r ≡ fl binary64 x =
         rw known.rise.is (difference-value p b _ _ known.prove-8.0 known.prove-8.1 (unfold computes in tt)).1 in
     let (rlo, rhi) = positive-round-error x xnn in
-    (ramp-time r j known.t1.result x _ known.prove-9.0 known.prove-9.1 bound.4 known.prove-11.0.0
-        (unfold computes in tt) known.t1.is xnn (rw r_eq rlo) (rw r_eq rhi),
-     exact-ramp-time p j known.t3.result _ known.prove-8.0 known.prove-8.2 bound.4 known.prove-11.1.0
-        (unfold computes in tt) known.t3.is)
+    let first = ramp-time r j known.t1.result x _ known.prove-9.0 known.prove-9.1 bound.4 known.prove-11.0.0
+        (unfold computes in tt) known.t1.is xnn (rw r_eq rlo) (rw r_eq rhi) in
+    let second = exact-ramp-time p j known.t3.result _ known.prove-8.0 known.prove-8.2 bound.4 known.prove-11.1.0
+        (unfold computes in tt) known.t3.is in
+    (first.0, second, λ z. first.1 (r_eq ∙ rw z fl-zero))
