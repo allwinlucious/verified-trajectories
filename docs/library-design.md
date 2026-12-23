@@ -32,7 +32,7 @@ Each solver proves that it is within limits and time-optimal over its own input 
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
-([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `sample` returns the exact state of the planned phases, rounded toward zero, but no crate proves that the sampled motion stays within the limits; none proves position extrema, replanning or the library's error codes. The
+([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `plan` answers under the chosen solver's contract, that the exact state and every sample stay within the limits (with `2·10⁻¹²` of relative room) and end on the target within the answering solver's tolerance, and that `sample` returns the exact state of the planned phases, rounded toward zero; none proves position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
 `position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
 implement them.

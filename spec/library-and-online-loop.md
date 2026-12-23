@@ -11,8 +11,8 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 this spec (controller, extrema, checking input, recovery, first time at a position) is not built. **The first version
 differs from this spec** (details under *Known differences*): jerk-limited position control refuses some inputs that
 have a motion; a state within `τ` past a limit raises that limit on both sides; there is no controller, so no stored
-state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. No
-theorem says that the sampled motion stays within the limits or ends on the target. *Proof
+state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
+the sampled motion stays within the limits and ends on the target is proved (*What is proved* below). *Proof
 obligations* lists what must be proved, *Open questions* what is not decided. Statements about the existing solvers
 refer to their own specs.
 
@@ -44,15 +44,47 @@ binary64 number; otherwise the input goes to the next row that applies.
   only for a `t` that is negative or not finite, a trajectory that `plan` did not make, or a value too large for
   binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero.
 
+- **The motion itself** (`ensures safe` on `plan`, `specs.Safe`). For every trajectory that `plan` returns:
+
+  | What | Bound | Where it holds |
+  |---|---|---|
+  | `|a|` | `≤ a_max (1 + 2·10⁻¹²)` | every `t ≥ 0`, exact state and samples |
+  | `|v|`, position control | `≤ v_max (1 + 2·10⁻¹²)` | every `t` up to the end, and every `t` if `af = 0`; exact state and samples |
+  | change of `a`, finite `j_max` | `|a(t) − a(s)| ≤ j_max (t − s)` | exact state, `s ≤ t <` end |
+  | state where the phases end | within the solver's tolerance of the target (table below) | the end |
+  | state after the end, at `τ` past it | `a = af`, `v = vf + af τ`; in position control `p = pf + vf τ + af τ²/2` | exact state |
+  | samples after the end | `a = af`; if `af = 0`, `v = vf`; if also `vf = 0`, in position control, `p = pf` | `t > 0` |
+
+  A sample is the exact state rounded toward zero, so it keeps every bound on a magnitude as it is. Each solver's own
+  guarantee is carried over to motion's reading of its phases, so that for its row the sharper figure also holds
+  (`specs.Keeps`). `V` and `A` are the velocity and acceleration limits that the solver was given: the input's, or
+  settled or relaxed ones at most `1.2·10⁻¹²` above; `T` is the duration.
+
+  | Solver | `|a|`, `|v|` | at the end: `a`, `v`, `p` off the target by at most |
+  |---|---|---|
+  | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
+  | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: under `2⁻⁴⁹ |vf − v0| + 2⁻⁹⁰⁰` |
+  | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
+  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `10⁻⁸` or under `12·2⁻⁵³ |pf − p0|` |
+  | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
+  | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: under `10⁻⁸` or under `8·2⁻⁵³ |pf − p0|` |
+  | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
+  | `position_jerk_general` | `A`, `V (1 + 2⁻⁴³)` | `a`: 0; `v`: `2⁻⁴³ V`; `p`: `2⁻⁴³ V (T + 2⁻¹⁰²² / j_max)` |
+
+  With `j_max = +∞` the acceleration is not part of the state that the motion ends in: `af` must be `0`, and it is
+  what is held from the end on.
+
 **What is not proved yet:**
 
-- That the sampled function itself has guarantees 1 to 4. Each solver proves them about its own reading of its
-  row of numbers; `motion`'s specs read the same row again for sampling, and no theorem joins the two. The tests
-  ([`tests/check_library.py`](../tests/check_library.py)) sample each planned motion at 97 times and check the
-  limits, continuity, the end state and the duration.
-- `sample` returns the exact state of the phases rounded toward zero. No theorem states that this meets the `β`
-  bounds of guarantee 6, and the step to the held target at `T` (`E_p, E_v, E_a` of guarantee 2) has no theorem for
-  the reason above.
+- Guarantee 1 asks each solver to add only about `10⁻¹⁵` past the limit it was given. The allowances are those of the
+  table: `position_jerk_general`'s `2⁻⁴³` (about `10⁻¹³`) is wider. For all rows together the relaxed limit and the
+  room `τ` are stated as `2·10⁻¹²`. Nothing bounds the position: there are no position limits.
+- Guarantee 2: that position and velocity are continuous before the end has no theorem of its own. The exact state is
+  the integral of the phases, which is how the specs define it.
+- Guarantee 6: a sample is stated as the exact state rounded toward zero, not as a figure `β`. So two samples can
+  differ by more than `j_max` times their distance in time, by the rounding of each.
+- The tests ([`tests/check_library.py`](../tests/check_library.py)) still sample each planned motion at 97 times and
+  check the limits, continuity, the end state and the duration.
 
 **Known differences** from the rules below, in this version:
 

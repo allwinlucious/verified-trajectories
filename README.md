@@ -190,9 +190,19 @@ fn main() {
 All three get a duration of 1.3833333333333333 s and, at 0.5 s, position 0.3083333333333333, velocity
 0.9999999999999999 and acceleration 0.
 
-**No theorem says that the sampled motion stays within the limits or ends on the target.** What is proved: `plan`
-answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact state
-of the planned phases, rounded toward zero. [Build and use the library](docs/library.md).
+**What is proved** about every motion that `plan` returns (the `safe` contract of
+[`plan`](rattle/motion/src/plan.rt), spelled out in [`specs.Safe`](rattle/motion/specs/Lib.antt)), for every time and
+for what `sample` returns, rounding included:
+
+- `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
+  holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
+- With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
+- The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
+  target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
+
+Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
+rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+[Build and use the library](docs/library.md).
 
 ## What works, and what does not yet
 
@@ -239,11 +249,15 @@ The demos replay recorded answers of the binaries. To build and prove those your
 
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
-preview). The contracts cover the solver functions, not the text input and output around them, and not speed. CI
-fails if a contract or a definition it uses changes without its record in [`statements/`](statements/)
-([what that leaves out](tools/statements.py)). Calling the [library](docs/library.md#what-no-proof-covers) adds code
-that no proof covers. [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity)
-says what else is assumed.
+preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
+Each binary's and the library's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a
+definition it uses changes without the record ([what that leaves out](tools/statements.py)).
+
+Calling the [library](docs/library.md#what-no-proof-covers) adds things no proof covers: the step that joins the
+proved crates into `libmotion.so` (`rattle_join`), the hand-written [header](include/motion.h) and
+[Python wrapper](python/motion/__init__.py), and the pointers and structs a caller passes in.
+[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
+else is assumed.
 
 ## Read more
 

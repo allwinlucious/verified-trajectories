@@ -1,0 +1,245 @@
+-- Velocity control without a jerk limit, row 0: one phase of constant acceleration a_star for the
+-- time that velocity answers.
+use RattleFloats.Ieee as F
+from RattleGenerated.Prelude use Bool, Ok, ℕ, ⊤, [], ◌∷◌, ◌%◌, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float, binary64, div, fits, le, lt, neg, sub
+from RattleFloats.Proofs.ErrorFree use Good, div-fits
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from Rattle.velocity.specs use
+    Answer as VelocityAnswer, Guaranteed, Driving, Braking, a_star, t_star, fast_time, capped, t_hi, zero as fzero
+from Rattle.motion.specs use
+    value, mag, Size, Zero, Holds, VelocityPlain, VelocityAsked, VelocityPlainKeeps, Always, Holds-exact, Holds-target,
+    Accelerates, Jerks, Speeds, Scale, over, a-limit, v-start, v-target, a-target, initial, reached, full, still,
+    accelerating, State3, length-of, Ends-v, advance, infinity
+from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
+from Rattle.motion.crate.proofs.Words use value-one, zero-of, zero-word, nonneg, either
+from Rattle.motion.crate.proofs.Floats use finite-driving, driving-pos, word, negated, below, from-abs
+from Rattle.motion.crate.proofs.Path use
+    phases, Lengths, Along, run, stills, idle, idle-run, idle-lengths, at-row, one-pos, cancel
+from Rattle.motion.crate.proofs.Finish use
+    accelerations, holds-exact, holds-target, wider-accelerates, grown
+from Rattle.motion.crate.proofs.Facts use which, of_path, to_path, leb_yes
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, mul-inv, leb→≤
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, leb, computes, inv, neg as qneg, 𝟘 as Q0, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Option use some
+
+-- The float bounds that the targets and limits of an input have.
+abbrev pub Fit : input-Input → Type 0
+Fit i =
+    T (fits binary64 i.current.p) × T (fits binary64 i.current.v) × T (fits binary64 i.current.a)
+    × T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
+    × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.j_max)
+
+t-hi-fits : T (fits binary64 t_hi)
+unfolding F.fits
+t-hi-fits = tt
+
+-- The answer's time holds as a float.
+time-fits : (v0 vf hi lo : Float) → T (fits binary64 (fast_time v0 vf hi lo))
+time-fits v0 vf hi lo =
+    let q = div binary64 (sub binary64 vf v0) (a_star v0 vf hi lo) in
+    let both : (b : Bool) → T (fits binary64 (cond b t_hi q)) =
+        λ b. elim (which b) [
+          | inl yes' ↦ subst (λ c. T (fits binary64 (cond c t_hi q))) (sym yes') t-hi-fits
+          | inr no' ↦ subst (λ c. T (fits binary64 (cond c t_hi q))) (sym no') (div-fits binary64 (sub binary64 vf v0) (a_star v0 vf hi lo))
+        ] in
+    both (lt t_hi q)
+
+zero-is : val fzero ≡ Q0
+unfolding val computes
+zero-is = refl
+
+pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Velocity
+    → (a t unused : Float)
+    → VelocityAsked i
+    → VelocityAnswer false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) unused (Ok (some (a, t)))
+    → Holds tr 0 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
+        4607182418800017408 0
+        (to_bits (a_star i.current.v i.target.v i.limits.a_max (neg i.limits.a_max))) (to_bits t) 0 0 0
+    → Accelerates tr (a-limit i) × VelocityPlainKeeps i tr × Scale tr × Holds-exact i tr × Holds-target i tr
+safe i tr fit control a t unused asked answer h =
+    let v0 = i.current.v in
+    let vf = i.target.v in
+    let am = i.limits.a_max in
+    let lo = neg am in
+    let az = a_star v0 vf am lo in
+    let valid = answer.0 in
+    let found = answer.1 in
+    let fv0 : IsFinite v0 = valid.0 in
+    let fvf : IsFinite vf = valid.1 in
+    let driving : Driving am = valid.2 in
+    let Gv0 : Good v0 = (fv0, fit.1) in
+    let Gvf : Good vf = (fvf, fit.4) in
+    let Ga : Good am = (finite-driving am driving, fit.7) in
+    let lower = negated am Ga in
+    let M = val am in
+    let Mpos : Q0 ≺ M = driving-pos am driving in
+    let M0 : Q0 ≼ M = total M Q0 Mpos in
+    let limit-is : a-limit i ≡ M = word am Ga in
+    -- the time
+    let ft : IsFinite t = found.0.1 in
+    let time-is : t ≡ fast_time v0 vf am lo = found.5.0 in
+    let Gt : Good t = (ft, subst (λ x. T (fits binary64 x)) (sym time-is) (time-fits v0 vf am lo)) in
+    let T' = value (to_bits t) in
+    let T-is : T' ≡ val t = word t Gt in
+    let T0 : Q0 ≼ T' =
+        let le0 = (RattleFloats.Proofs.Compare.le_iff fzero t tt ft).0 found.2.0 in
+        lin (le0 & zero-is & T-is) (reify atom) unfold follows in tt in
+    -- the acceleration and the time t* that reaches the target exactly
+    let A = value (to_bits az) in
+    let Δ = val vf ⊟ val v0 in
+    let best = t_star v0 vf am lo in
+    let side : (A ≡ M) × (val az ≡ M) × (Q0 ≼ Δ) ⊎ (A ≡ qneg M) × (val az ≡ qneg M) × (Δ ≼ Q0) =
+        elim (which (lt vf v0)) [
+          | inl yes' ↦
+            let is : az ≡ lo = ap (λ b. cond b lo am) yes' in
+            let less : val vf ≺ val v0 = below vf v0 fvf fv0 (subst T (sym yes') tt) in
+            inr (ap (λ x. value (to_bits x)) is ∙ word lo lower.0 ∙ lower.1,
+                 ap val is ∙ lower.1,
+                 lin (total (val v0) (val vf) less) (reify atom) unfold follows in tt)
+          | inr no' ↦
+            let is : az ≡ am = ap (λ b. cond b lo am) no' in
+            let not-less : val v0 ≼ val vf =
+                elim (which (leb (val v0) (val vf))) [
+                  | inl fine ↦ leb→≤ (val v0) (val vf) (of_path (leb (val v0) (val vf)) fine)
+                  | inr over ↦
+                    let less : val vf ≺ val v0 = λ back. false≢true (sym over ∙ leb_yes (val v0) (val vf) back) in
+                    absurd (false≢true (sym no' ∙ to_path (lt vf v0)
+                        ((RattleFloats.Proofs.Compare.lt_iff vf v0 fvf fv0).1 less)))
+                ] in
+            inl (ap (λ x. value (to_bits x)) is ∙ word am Ga, ap val is,
+                 lin not-less (reify atom) unfold follows in tt)
+        ] in
+    let core : (A ⊠ best ≡ Δ) × (Q0 ≼ best) × (M ⊠ best ≡ mag Δ) × Size A M =
+        elim side [
+          | inl up ↦
+            let nz : val az ≡ Q0 → ⊥ = λ z. Mpos (subst (λ x. x ≼ Q0) (sym (sym up.1 ∙ z)) (lin tt (reify atom) unfold follows in tt)) in
+            let unmul : best ⊠ val az ≡ Δ =
+                ring (reify atom) (unfold alike in tt)
+                ∙ ap (λ x. Δ ⊠ x) (mul-inv (val az) nz)
+                ∙ ring (reify atom) (unfold alike in tt) in
+            let prod : A ⊠ best ≡ Δ =
+                (λ n. up.0 n ⊠ best) ∙ ap (λ x. x ⊠ best) (sym up.1) ∙ ring (reify atom) (unfold alike in tt) ∙ unmul in
+            let Mb : M ⊠ best ≡ Δ = ap (λ x. x ⊠ best) (sym up.1) ∙ ring (reify atom) (unfold alike in tt) ∙ unmul in
+            let b0 : Q0 ≼ best = cancel Q0 best M Mpos (lin (Mb & up.2) (reify atom) unfold follows in tt) in
+            (prod, b0, Mb ∙ sym (mag-up Δ up.2),
+             (lin (up.0 & M0) (reify atom) unfold follows in tt, lin up.0 (reify atom) unfold follows in tt))
+          | inr down ↦
+            let negpos : val az ≺ Q0 = λ back. Mpos (lin (back & down.1) (reify atom) unfold follows in tt) in
+            let unmul : best ⊠ val az ≡ Δ =
+                ring (reify atom) (unfold alike in tt)
+                ∙ ap (λ x. Δ ⊠ x) (mul-inv (val az) (λ z. negpos (subst (λ x. Q0 ≼ x) (sym z) (lin tt (reify atom) unfold follows in tt))))
+                ∙ ring (reify atom) (unfold alike in tt) in
+            let prod : A ⊠ best ≡ Δ =
+                (λ n. down.0 n ⊠ best) ∙ ap (λ x. x ⊠ best) (sym down.1) ∙ ring (reify atom) (unfold alike in tt) ∙ unmul in
+            let Mb : M ⊠ best ≡ qneg Δ =
+                ap (λ x. x ⊠ best) (ring-neg M) ∙ ap (λ x. qneg x ⊠ best) (sym down.1)
+                ∙ ring (reify atom) (unfold alike in tt) ∙ ap qneg unmul in
+            let b0 : Q0 ≼ best = cancel Q0 best M Mpos (lin (Mb & down.2) (reify atom) unfold follows in tt) in
+            (prod, b0, Mb ∙ sym (mag-down Δ down.2),
+             (lin (down.0) (reify atom) unfold follows in tt, lin (down.0 & M0) (reify atom) unfold follows in tt))
+        ] in
+    -- the phases
+    let row = h.0 in
+    let v0-is : tr.v0 ≡ to_bits v0 = h.3 in
+    let j-is : value tr.j ≡ 1 // 1 = ap value h.8 ∙ value-one in
+    let scale : Scale tr = subst (λ x. Q0 ≺ x) (sym j-is) (λ back. lin back (reify atom) unfold follows in tt) in
+    let L = accelerating T' A ∷ stills 6 in
+    let is : phases tr ≡ L =
+        at-row tr 0 row ∙ (λ n. accelerating (value (h.11 n)) (value (h.10 n)) ∷ stills 6) in
+    let lengths : Lengths (phases tr) = subst Lengths (sym is) (T0, idle-lengths 6) in
+    let a0-is : value tr.a0 ≡ Q0 = ap value h.4 ∙ zero-word in
+    let af-word : to_bits i.target.a % (2 ^ 63) ≡ 0 = zero-word-of asked.1 in
+    let target-zero : a-target i ≡ Q0 = zero-of _ (to_bits-lt binary64 i.target.a fit.5) af-word in
+    let af-is : value tr.af ≡ a-target i = ap value h.7 in
+    let vf-is : value tr.vf ≡ v-target i = ap value h.6 in
+    let A-size = core.3 in
+    let zero-size : Size Q0 M = (lin M0 (reify atom) unfold follows in tt, M0) in
+    let first : (l : ℚ) → Q0 ≼ l → l ≼ T'
+            → Size (advance Q0 l (A, (initial tr).1, (initial tr).2)).0 M =
+        λ l _ _.
+            let same : (advance Q0 l (A, (initial tr).1, (initial tr).2)).0 ≡ A =
+                ring (reify atom) (unfold alike in tt) in
+            subst (λ x. Size x M) (sym same) A-size in
+    let rest : Size (full (accelerating T' A) (initial tr)).0 M =
+        let same : (full (accelerating T' A) (initial tr)).0 ≡ A = ring (reify atom) (unfold alike in tt) in
+        subst (λ x. Size x M) (sym same) A-size in
+    let along : Along (λ s. Size s.0 M) (phases tr) (initial tr) =
+        subst (λ ps. Along (λ s. Size s.0 M) ps (initial tr)) (sym is)
+            (first, idle (λ s. Size s.0 M) 6 (full (accelerating T' A) (initial tr)) rest) in
+    let accel : Accelerates tr M =
+        accelerations tr M scale along
+            (subst (λ x. Size x M) (sym a0-is) zero-size)
+            (subst (λ x. Size x M) (sym (af-is ∙ target-zero)) zero-size) in
+    let exact-is : Holds-exact i tr =
+        holds-exact i tr scale lengths af-is vf-is
+            (λ c. absurd (velocity-position (sym control ∙ c))) in
+    let targets : Holds-target i tr = holds-target i tr scale exact-is fit.3 fit.4 fit.5 in
+    -- the end
+    let end : reached tr ≡ full (accelerating T' A) (initial tr) =
+        ap (λ ps. run ps (initial tr)) is ∙ idle-run 6 (full (accelerating T' A) (initial tr)) in
+    let speed-is : (reached tr).1 ≡ value tr.j ⊠ value tr.v0 ⊞ A ⊠ T' =
+        ap (λ s. s.1) end ∙ ring (reify atom) (unfold alike in tt) in
+    let v0-val : value tr.v0 ≡ val v0 = ap value v0-is ∙ word v0 Gv0 in
+    let vf-val : v-target i ≡ val vf = word vf Gvf in
+    let v0-val' : v-start i ≡ val v0 = word v0 Gv0 in
+    let accurate = found.5.1 in
+    let close : Size (val t ⊟ best) ((1 // (2 ^ 51)) ⊠ best ⊞ 1 // (2 ^ 1074)) = from-abs _ _ accurate in
+    let low : Q0 ≼ (val t ⊟ best) ⊞ ((1 // (2 ^ 51)) ⊠ best ⊞ 1 // (2 ^ 1074)) =
+        lin close.0 (reify atom) unfold follows in tt in
+    let high : Q0 ≼ ((1 // (2 ^ 51)) ⊠ best ⊞ 1 // (2 ^ 1074)) ⊟ (val t ⊟ best) =
+        lin close.1 (reify atom) unfold follows in tt in
+    let bound = mag Δ ⊠ (1 // (2 ^ 51)) ⊞ M ⊠ (1 // (2 ^ 1074)) in
+    let off : Size (A ⊠ (val t ⊟ best)) bound =
+        elim side [
+          | inl up ↦
+            let p : A ⊠ (val t ⊟ best) ≡ M ⊠ (val t ⊟ best) = λ n. up.0 n ⊠ (val t ⊟ best) in
+            (lin (M0 ✕ low & core.2 & p) (reify atom) unfold follows in tt,
+             lin (M0 ✕ high & core.2 & p) (reify atom) unfold follows in tt)
+          | inr down ↦
+            let p : A ⊠ (val t ⊟ best) ≡ qneg (M ⊠ (val t ⊟ best)) =
+                (λ n. down.0 n ⊠ (val t ⊟ best)) ∙ ring (reify atom) (unfold alike in tt) in
+            (lin (M0 ✕ high & core.2 & p) (reify atom) unfold follows in tt,
+             lin (M0 ✕ low & core.2 & p) (reify atom) unfold follows in tt)
+        ] in
+    let miss : (reached tr).1 ⊟ value tr.j ⊠ v-target i ≡ A ⊠ (val t ⊟ best) =
+        (λ n. speed-is n ⊟ value tr.j ⊠ v-target i)
+        ∙ (λ n. (j-is n ⊠ v0-val n ⊞ A ⊠ T-is n) ⊟ j-is n ⊠ vf-val n)
+        ∙ ring (reify atom) (unfold alike in tt)
+        ∙ ap (λ x. A ⊠ val t ⊟ x) (sym core.0)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    let tol-is : mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 51)) ⊞ a-limit i ⊠ (1 // (2 ^ 1074)) ≡ bound =
+        λ n. mag (vf-val n ⊟ v0-val' n) ⊠ (1 // (2 ^ 51)) ⊞ limit-is n ⊠ (1 // (2 ^ 1074)) in
+    let ends : Ends-v tr (v-target i)
+            (mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 51)) ⊞ a-limit i ⊠ (1 // (2 ^ 1074))) =
+        let scaled : value tr.j ⊠ (mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 51)) ⊞ a-limit i ⊠ (1 // (2 ^ 1074)))
+                ≡ bound =
+            (λ n. j-is n ⊠ tol-is n) ∙ ring (reify atom) (unfold alike in tt) in
+        subst (λ x. Size x (value tr.j ⊠ (mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 51)) ⊞ a-limit i ⊠ (1 // (2 ^ 1074))))) (sym miss) (subst (λ b. Size (A ⊠ (val t ⊟ best)) b) (sym scaled) off) in
+    let limited : Accelerates tr (a-limit i) = subst (Accelerates tr) (sym limit-is) accel in
+    (limited, (limited, ends), scale, exact-is, targets)
+  where
+    zero-word-of : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
+    zero-word-of h = h
+
+    velocity-position : Velocity ≡ Position → ⊥
+    velocity-position h = grind_qf
+
+    ring-neg : (m : ℚ) → m ≡ qneg (qneg m)
+    ring-neg m = ring (reify atom) (unfold alike in tt)
+
+    mag-up : (x : ℚ) → Q0 ≼ x → mag x ≡ x
+    mag-up x h = Rattle.motion.crate.proofs.Words.mag-pos x h
+
+    mag-down : (x : ℚ) → x ≼ Q0 → mag x ≡ qneg x
+    mag-down x h =
+        Rattle.motion.crate.proofs.Words.mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt))
+            (lin h (reify atom) unfold follows in tt)
