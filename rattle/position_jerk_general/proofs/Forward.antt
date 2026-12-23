@@ -257,3 +257,169 @@ mod _ (u b v a j α h β p : ℝ) (R : Ramp u b v a j α h β p) (jp : 𝟘 < j)
                 subst (λ y. pos y - pos (α + h) ≤ distance V2 p (neg j) L) e q3 in
               let m = n3 L L0 Lβ in
               lin (q1 & q2 & q3' & m) (reify atom) unfold follows in tt))
+
+-- A piece stated from its end values, with the signs of its acceleration.
+piece : (d u b w f v a j t k : ℝ) → 𝟘 ≤ t → neg j ≤ k → k ≤ j
+    → neg a ≤ b → b ≤ a → neg a ≤ f → f ≤ a → 𝟘 ≤ u → u ≤ v → 𝟘 ≤ w → w ≤ v
+    → ((𝟘 ≤ b) × (𝟘 ≤ f)) ⊎ ((b ≤ 𝟘) × (f ≤ 𝟘))
+    → b + k * t ≡ f → speed u b k t ≡ w → distance u b k t ≡ d
+    → Piece d u b w f v a j t
+unfolding speed distance
+piece d u b w f v a j t k nn kl kh bl bh fl fh ul uh wl wh sign ef ew ed =
+    (k, nn, kl, kh, bl, bh, fl, fh,
+     lin (ul & uh) (reify atom) unfold follows in tt, uh,
+     lin (wl & wh) (reify atom) unfold follows in tt, wh, sign, ef, ew, ed)
+
+cons : (n : ℕ) (x u b r g v a j s d w f t : ℝ) → Piece x u b r g v a j s → Pieces n d r g w f v a j t
+    → Pieces (suc n) (x + d) u b w f v a j (s + t)
+cons n x u b r g v a j s d w f t first rest =
+    let ed : x + d - x ≡ d = ring (reify atom) (unfold alike in tt) in
+    let et : s + t - s ≡ t = ring (reify atom) (unfold alike in tt) in
+    let rest' : Pieces n (x + d - x) r g w f v a j (s + t - s) =
+      subst (λ y. Pieces n y r g w f v a j (s + t - s)) (sym ed)
+        (subst (λ z. Pieces n d r g w f v a j z) (sym et) rest) in
+    (s, x, r, g, first, rest')
+
+-- Acceleration at the boundary reaches zero after this long, or already had it.
+split_time : (b j p α : ℝ) → 𝟘 < j → 𝟘 ≤ α → p ≡ b + j * α → 𝟘 ≤ p → (b ≤ 𝟘) ⊎ (𝟘 ≤ b)
+    → (z : ℝ) × (𝟘 ≤ z) × (z ≤ α) × (𝟘 ≤ b + j * z)
+      × (((b ≤ 𝟘) × (b + j * z ≡ 𝟘)) ⊎ ((𝟘 ≤ b) × (z ≡ 𝟘)))
+split_time b j p α jp α0 ep p0 side = elim side [
+  | inl down ↦
+    let i = inv j (inr jp) in
+    let ei : j * i ≡ 𝟙 = mul-inv j (inr jp) in
+    let i0 : 𝟘 ≤ i = ≤_of_< _ _ (inv-pos j (inr jp) jp) in
+    let z = neg b * i in
+    let z0 : 𝟘 ≤ z = times_nonneg _ _ (lin down (reify atom) unfold follows in tt) i0 in
+    let at : b + j * z ≡ 𝟘 = to_≡ (lin (multiple (neg b) (of_≡ ei)) (reify atom) unfold follows in tt) in
+    let zα : z ≤ α =
+      mul_cancel ℝ_algebra z α j (λ back. not-lt_of_≤ j 𝟘 back jp) (lin (p0 & of_≡ ep & of_≡ at) (reify atom) unfold follows in tt) in
+    (z, z0, zα, lin (of_≡ at) (reify atom) unfold follows in tt, inl (down, at))
+  | inr up ↦
+    let z0 : 𝟘 ≤ 𝟘 = ≤_refl _ in
+    (𝟘, z0, α0, lin up (reify atom) unfold follows in tt, inr (up, refl))
+]
+
+-- The acceleration signs of the first part, and the speed it ends at.
+split_facts : (u b v j z : ℝ) → 𝟘 < j → 𝟘 ≤ z → 𝟘 ≤ u
+    → (b ≤ 𝟘 → b * b ≤ rat (2 // 1) * j * (v - u))
+    → (((b ≤ 𝟘) × (b + j * z ≡ 𝟘)) ⊎ ((𝟘 ≤ b) × (z ≡ 𝟘))) → u ≤ v → speed u b j z ≤ v
+    → (((𝟘 ≤ b) × (𝟘 ≤ b + j * z)) ⊎ ((b ≤ 𝟘) × (b + j * z ≤ 𝟘))) × (speed u b j z ≤ v)
+split_facts u b v j z jp z0 u0 head how uv top = (elim how [
+  | inl (down, at) ↦ inr (down, lin (of_≡ at) (reify atom) unfold follows in tt)
+  | inr (up, at) ↦ inl (up, lin (up & of_≡ (ap (λ y. j * y) at)) (reify atom) unfold follows in tt)
+], top)
+
+mod _ (u b v a j α h β p : ℝ) (R : Ramp u b v a j α h β p) (jp : 𝟘 < j) (side : (b ≤ 𝟘) ⊎ (𝟘 ≤ b)) where
+
+  abbrev M1 : ℝ
+  M1 = speed u b j α
+
+  abbrev M2 : ℝ
+  M2 = speed M1 p 𝟘 h
+
+  u_le : u ≤ v
+  u_le =
+      let j_0 : 𝟘 ≤ j = ≤_of_< _ _ jp in
+      elim side [
+      | inl down ↦
+        let two = λ (back : rat (2 // 1) * j ≤ 𝟘). not-lt_of_≤ j 𝟘 (lin back (reify atom) unfold follows in tt) jp in
+        mul_cancel ℝ_algebra u v (rat (2 // 1) * j) two
+          (lin (R.11 down & square_nonneg ℝ_algebra b) (reify atom) unfold follows in tt)
+      | inr up ↦
+        let base = V1_le u b v a j α h β p R jp in
+        let top = V2_le u b v a j α h β p R jp in
+        let α_0 : 𝟘 ≤ α = R.0 in
+        let grow : 𝟘 ≤ b * α + ½ * j * α * α =
+          lin (times_nonneg _ _ up α_0 & times_nonneg _ _ j_0 (times_nonneg _ _ α_0 α_0))
+            (reify atom) unfold follows in tt in
+        lin (grow & base & top) (reify atom) unfold speed follows in tt
+      ]
+
+  -- The rise from the boundary state to the speed limit, as four pieces in
+  -- front of any continuation from there.
+  rise_pieces : (n : ℕ) (d w f t : ℝ) → Pieces n d v 𝟘 w f v a j t
+      → Pieces (suc (suc (suc (suc n)))) (area u b j α h β p + d) u b w f v a j (α + h + β + t)
+  rise_pieces n d w f t rest =
+      let j_0 : 𝟘 ≤ j = ≤_of_< _ _ jp in
+      let jj : neg j ≤ j = lin j_0 (reify atom) unfold follows in tt in
+      let jz : neg j ≤ 𝟘 = lin j_0 (reify atom) unfold follows in tt in
+      let zj : 𝟘 ≤ j = j_0 in
+      let α_0 : 𝟘 ≤ α = R.0 in
+      let h_0 : 𝟘 ≤ h = R.1 in
+      let β_0 : 𝟘 ≤ β = R.2 in
+      let ep : p ≡ b + j * α = R.3 in
+      let eq : p ≡ j * β = R.4 in
+      let pa : p ≤ a = R.5 in
+      let ab : neg a ≤ b = R.6 in
+      let u_0 : 𝟘 ≤ u = R.9 in
+      let p_0 : 𝟘 ≤ p = lin (times_nonneg j β j_0 β_0 & of_≡ eq) (reify atom) unfold follows in tt in
+      let a_0 : 𝟘 ≤ a = ≤_trans _ _ _ p_0 pa in
+      let nap : neg a ≤ p = lin (a_0 & p_0) (reify atom) unfold follows in tt in
+      let na0 : neg a ≤ 𝟘 = lin a_0 (reify atom) unfold follows in tt in
+      let V1_0 = V1_nonneg u b v a j α h β p R jp in
+      let V2_0 = V2_nonneg u b v a j α h β p R jp in
+      let V12 = V1_le u b v a j α h β p R jp in
+      let V2v = V2_le u b v a j α h β p R jp in
+      let V1v : M1 ≤ v = ≤_trans _ _ _ V12 V2v in
+      let v_0 : 𝟘 ≤ v = ≤_trans _ _ _ V2_0 V2v in
+      let cut = split_time b j p α jp α_0 ep p_0 side in
+      let z = cut.0 in
+      let z_0 = cut.1 in
+      let zα = cut.2 in
+      let bz0 = cut.3 in
+      let how = cut.4 in
+      let b0 = b + j * z in
+      let S0 = speed u b j z in
+      let S0_0 : 𝟘 ≤ S0 = rising u b v a j α h β p R jp z z_0 zα in
+      let S0v : S0 ≤ v = elim how [
+        | inl (down, at) ↦
+          let le_u : S0 ≤ u =
+            let zero : j * z * z ≡ neg b * z =
+              to_≡ (lin (multiple z (of_≡ at)) (reify atom) unfold follows in tt) in
+            let drop : b * z ≤ 𝟘 =
+              let q = times_nonneg (neg b) z (lin down (reify atom) unfold follows in tt) z_0 in
+              lin q (reify atom) unfold follows in tt in
+            lin (drop & of_≡ zero) (reify atom) unfold speed follows in tt in
+          ≤_trans _ _ _ le_u u_le
+        | inr (up, at) ↦
+          let e : S0 ≡ u = ap (λ y. speed u b j y) at
+            ∙ ring (reify atom) (unfold speed alike in tt) in
+          lin (of_≡ e & u_le) (reify atom) unfold follows in tt
+      ] in
+      let bp : b ≤ p = lin (times_nonneg j α j_0 α_0 & of_≡ ep) (reify atom) unfold follows in tt in
+      let ba : b ≤ a = ≤_trans _ _ _ bp pa in
+      let b0p : b0 ≤ p =
+        let m = mul_mono ℝ_algebra z α j j_0 zα in
+        lin (m & of_≡ ep) (reify atom) unfold follows in tt in
+      let b0a : b0 ≤ a = ≤_trans _ _ _ b0p pa in
+      let nab0 : neg a ≤ b0 = lin (a_0 & bz0) (reify atom) unfold follows in tt in
+      let signs = (split_facts u b v j z jp z_0 u_0 R.11 how u_le S0v).0 in
+      let τ = α - z in
+      let τ_0 : 𝟘 ≤ τ = lin zα (reify atom) unfold follows in tt in
+      let e_fall : p + neg j * β ≡ 𝟘 = to_≡ (lin (of_≡ eq) (reify atom) unfold follows in tt) in
+      let reach : speed M2 p (neg j) β ≡ v = R.8 in
+      let fall = piece (distance M2 p (neg j) β) M2 p v 𝟘 v a j β (neg j) β_0 (≤_refl _) jj nap pa na0 a_0
+          V2_0 V2v v_0 (≤_refl _) (inl (p_0, ≤_refl _)) e_fall reach refl in
+      let hold = piece (distance M1 p 𝟘 h) M1 p M2 p v a j h 𝟘 h_0 jz zj nap pa nap pa
+          V1_0 V1v V2_0 V2v (inl (p_0, p_0)) (ring (reify atom) (unfold alike in tt)) refl refl in
+      let climbed : b0 + j * τ ≡ p =
+        to_≡ (lin (of_≡ ep) (reify atom) unfold follows in tt) in
+      let speeds : speed S0 b0 j τ ≡ M1 = ring (reify atom) (unfold speed alike in tt) in
+      let second = piece (distance u b j α - distance u b j z) S0 b0 M1 p v a j τ j τ_0 jj (≤_refl _)
+          nab0 b0a nap pa S0_0 S0v V1_0 V1v (inl (bz0, p_0)) climbed speeds
+          (ring (reify atom) (unfold speed distance alike in tt)) in
+      let first = piece (distance u b j z) u b S0 b0 v a j z j z_0 jj (≤_refl _)
+          ab ba nab0 b0a u_0 u_le S0_0 S0v signs refl refl refl in
+      let c1 = cons n _ _ _ _ _ _ _ _ _ _ _ _ _ fall rest in
+      let c2 = cons (suc n) _ _ _ _ _ _ _ _ _ _ _ _ _ hold c1 in
+      let c3 = cons (suc (suc n)) _ _ _ _ _ _ _ _ _ _ _ _ _ second c2 in
+      let c4 = cons (suc (suc (suc n))) _ _ _ _ _ _ _ _ _ _ _ _ _ first c3 in
+      let ed : distance u b j z + ((distance u b j α - distance u b j z)
+            + (distance M1 p 𝟘 h + (distance M2 p (neg j) β + d)))
+          ≡ area u b j α h β p + d = ring (reify atom) (unfold area alike in tt) in
+      let et : z + (τ + (h + (β + t))) ≡ α + h + β + t = ring (reify atom) (unfold alike in tt) in
+      subst (λ y. Pieces (suc (suc (suc (suc n)))) y u b w f v a j (α + h + β + t)) ed
+        (subst (λ y. Pieces (suc (suc (suc (suc n))))
+          (distance u b j z + ((distance u b j α - distance u b j z)
+            + (distance M1 p 𝟘 h + (distance M2 p (neg j) β + d)))) u b w f v a j y) et c4)
