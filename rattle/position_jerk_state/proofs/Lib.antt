@@ -16,7 +16,6 @@ from std.Logic use inl, inr, ◌⊎◌
 from Rattle.position_jerk_state.crate.needs use check-fastest-returns-clause-optimal-goal
 from Rattle.position_jerk_state.crate.proofs.Bridge use Reply, answer, limit
 from std.Option use Option, none, some
-from reals.Field.FieldLaws use ≤_refl as r_le_refl
 from Rattle.position_jerk_state.crate.proofs.Time use mul2, sat_time, scaled_le, scaled_lt, tri_time
 from reals.Field.FieldLaws use mul-pos as r_mul_pos, rat-pos
 from reals.Field.CompleteField use 𝟘
@@ -24,7 +23,7 @@ from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom,
 from Rattle.position_jerk_state.crate.needs use
     motion-zero-returns-goal, motion-sqof-times-requires-goal,
     motion-brief-returns-goal, motion-lag-returns-goal, motion-lag-returns-clause-size-goal,
-    motion-cruise_brief-returns-goal, motion-root_brief-returns-goal, motion-fits-returns-goal,
+    motion-surely_short-returns-goal, motion-cruise_brief-returns-goal, motion-root_brief-returns-goal, motion-fits-returns-goal,
     motion-term_le-returns-goal, motion-le_term-returns-goal,
     motion-side-returns-goal, motion-side-returns-clause-size-goal, motion-sum2_le-returns-goal,
     motion-b_le-returns-goal, motion-d0_cmp-returns-goal, motion-copy-returns-goal, motion-reaches-returns-goal,
@@ -930,6 +929,47 @@ motion-root_brief-returns k =
         ]
     ]
 
+pub motion-surely_short-returns {𝓁} : motion-surely_short-returns-goal {𝓁}
+motion-surely_short-returns k h =
+    let d = k.args.d.now.0 in
+    let v = k.args.v.now.0 in
+    let a = k.args.a.now.0 in
+    let j = k.args.j.now.0 in
+    let far = k.if-at_most.far.0 in
+    let above : (d ≼ far) × (Q.𝟘 ≼ far) = elim k.if-at_most.branch [
+      | inl way ↦
+        let e : far ≡ d = ap (λ z. z.0) way.far-is ∙ way.copy-far.ensures.value in
+        let pos : Q.𝟘 ≼ d = conv_le _ _ _ _ k.constant.ensures.value refl
+            (k.at_most.ensures.value way.if-at_most.is) in
+        (subst (λ z. d ≼ z) (sym e) (q_le_refl _), subst (λ z. Q.𝟘 ≼ z) (sym e) pos)
+      | inr way ↦
+        let e : far ≡ Q.neg d = ap (λ z. z.0) way.far-is ∙ way.minus-far.ensures.value
+            ∙ ap Q.neg way.copy.ensures.value in
+        let low' : d ≼ Q.𝟘 = conv_le _ _ _ _ refl k.constant.ensures.value
+            (q_total _ _ (k.at_most.ensures.back way.if-at_most.is)) in
+        (subst (λ z. d ≼ z) (sym e) (lin low' (reify atom) unfold follows in tt),
+         subst (λ z. Q.𝟘 ≼ z) (sym e) (lin low' (reify atom) unfold follows in tt))
+    ] in
+    let ramps : k.plus-2.result.0 ≡ ((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)) =
+      k.plus-2.ensures.value
+        ∙ ap (λ z. z ⊞ z) (k.plus-half.ensures.value
+            ∙ ap (λ z. z ⊞ k.times.result.0) (k.plus.ensures.value ∙ ap (λ z. z ⊞ z) k.times-vj.ensures.value)
+            ∙ ap (λ z. ((v ⊠ j) ⊞ (v ⊠ j)) ⊞ z) k.times.ensures.value)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    let left : k.plus-left.result.0
+        ≡ (v ⊠ (((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)))) ⊞ ((a ⊠ j) ⊠ far) =
+      k.plus-left.ensures.value
+        ∙ ap (λ z. z ⊞ k.times-3.result.0) (k.times-2.ensures.value ∙ ap (λ z. v ⊠ z) ramps)
+        ∙ ap (λ z. (v ⊠ (((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)))) ⊞ z)
+            (k.times-3.ensures.value ∙ ap (λ z. z ⊠ far) k.times-aj.ensures.value) in
+    let right : k.times-5.result.0 ≡ (((6999 // 1) ⊠ a) ⊠ j) ⊠ v =
+      k.times-5.ensures.value
+        ∙ ap (λ z. z ⊠ v) (k.times-4.ensures.value
+            ∙ ap (λ z. z ⊠ k.times-aj.result.0) k.constant-2.ensures.value
+            ∙ ap (λ z. (6999 // 1) ⊠ z) k.times-aj.ensures.value)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    (far, above.0, above.1, conv_le _ _ _ _ left right (k.at_most-2.ensures.value h))
+
 pub motion-fits-returns {𝓁} : motion-fits-returns-goal {𝓁}
 motion-fits-returns k ha hj hv0 hvf =
     let v0 = k.args.v0.now.0 in
@@ -1046,39 +1086,43 @@ settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second = el
   | inl (same, why) ↦
     let kept : specs.Ramps d v0 vf v a j cap search (r1, h1, c, r2, h2) =
       (elim why [
-         | inl floor ↦ inl floor
+         | inl floor ↦ inr (inl floor)
          | inr rest ↦ elim rest [
-             | inl less ↦ inr (inl less)
-             | inr past ↦
-               let fl = first.1.1 in
-               let inside = first.2.1 in
-               absurd omega
+             | inl less ↦ inr (inr (inl less))
+             | inr more ↦ elim more [
+                 | inl past ↦
+                   let fl = first.1.1 in
+                   let inside = first.2.1 in
+                   absurd omega
+                 | inr half ↦ inl half
+               ]
            ]
        ], first, second) in
     subst (λ z. specs.Ramps d v0 vf v a j cap search (r1, z, c, r2, h2)) (sym same) kept
   | inr (_, normal, last) ↦
-    (inr (inr (normal, last)), (first.0, first.1, first.2, inl (last, inr normal)), second)
+    (inr (inr (inr (normal, last))), (first.0, first.1, first.2, inl (last, inr normal)), second)
 ]
 
 -- The solved case, from what the solver computed; make says how it ended.
-assemble : (d v0 vf v a j cap : ℚ) (search direct cruise : Bool) (r1 h1 c r2 h2 h : ℕ) (o : Option specs.Words)
+assemble : (Cheap : Type 0) (d v0 vf v a j cap : ℚ) (search direct cruise : Bool) (r1 h1 c r2 h2 h : ℕ)
+    (o : Option specs.Words)
     → Cases d v0 vf v a j direct cruise
     → Chosen v0 vf v cap cruise
     → v0 ≼ v → vf ≼ v
     → ((search ≡ true) × (direct ≡ false) × (cruise ≡ false))
         ⊎ ((search ≡ false) × ((direct ≡ true) ⊎ (cruise ≡ true)))
     → ((cruise ≡ true) × specs.CruiseLast d v0 vf v a j 0 specs.top c) ⊎ ((cruise ≡ false) × (c ≡ 0))
-    → (rat {R = ℝ} specs.longest ≤ℝ rat {R = ℝ} specs.longest)
-    → (specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) ≤ℝ rat {R = ℝ} specs.longest)
-        × ((direct ≡ false) → (cruise ≡ true) → specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v))
-        × ((direct ≡ false) → (cruise ≡ false) → specs.RootBrief d v0 vf a j true)
+    → Cheap
+        ⊎ ((specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) ≤ℝ rat {R = ℝ} specs.longest)
+            × ((direct ≡ false) → (cruise ≡ true) → specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v))
+            × ((direct ≡ false) → (cruise ≡ false) → specs.RootBrief d v0 vf a j true))
     → specs.RampPicked d v0 vf a j cap search v0 r1 h1
     → specs.RampPicked d v0 vf a j cap search vf r2 h2
     → specs.Settled d v0 vf v a j cap search r1 h1 r2 h2 h
-    → ((short long : Type 0) (built : specs.Words → Type 0) → short → built (r1, h, c, r2, h2)
-        → specs.Out short long built o)
+    → ((short long : Type 0) (built : specs.Words → Type 0) → Cheap ⊎ short
+        → built (r1, h, c, r2, h2) → specs.Out (specs.Quick d v a j) short long built o)
     → specs.Solved d v0 vf v a j o
-assemble d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen hv0 hvf searching word _ fits
+assemble Cheap d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen hv0 hvf searching word pass
     first second settled make =
     let caps = cap_of v0 vf v cap cruise hv0 hvf chosen in
     let ramps = settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second in
@@ -1096,7 +1140,11 @@ assemble d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen h
           | inl (_, df, _) ↦ absurd (false≢true (sym df ∙ dt))
           | inr (e, _) ↦ e
         ] in
-        (cap, search, inl (caps.2 cf, sf, eq, make brief over built fits.0 (none cf, ramps)))
+        let short : Cheap ⊎ brief = elim pass [
+          | inl q ↦ inl q
+          | inr fits ↦ inr fits.0
+        ] in
+        (cap, search, inl (caps.2 cf, sf, eq, make brief over built short (none cf, ramps)))
       | inr (inl (df, ct, strict, under)) ↦
         let sf : search ≡ false = elim searching [
           | inl (_, _, cf) ↦ absurd (false≢true (sym cf ∙ ct))
@@ -1106,11 +1154,16 @@ assemble d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen h
           | inl (_, w) ↦ w
           | inr (cf, _) ↦ absurd (false≢true (sym cf ∙ ct))
         ] in
+        let short : Cheap ⊎ (brief × (specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v))) =
+          elim pass [
+            | inl q ↦ inl q
+            | inr fits ↦ inr (fits.0, fits.1 df ct)
+          ] in
         (cap, search, inr (inl (caps.3 ct, sf, strict, under,
           make (brief × (specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v)))
             (over ⊎ (rat {R = ℝ} (specs.room d v) <ℝ specs.Lag a j v v0 vf))
             (λ p. specs.CruiseLast d v0 vf v a j 0 specs.top p.2 × specs.Ramps d v0 vf v a j cap search p)
-            (fits.0, fits.1 df ct) (cr, ramps))))
+            short (cr, ramps))))
       | inr (inr (df, cf, strict, above)) ↦
         let st : search ≡ true = elim searching [
           | inl (e, _, _) ↦ e
@@ -1119,9 +1172,13 @@ assemble d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen h
               | inr ct ↦ absurd (false≢true (sym cf ∙ ct))
             ]
         ] in
+        let short : Cheap ⊎ (brief × specs.RootBrief d v0 vf a j true) = elim pass [
+          | inl q ↦ inl q
+          | inr fits ↦ inr (fits.0, fits.2 df cf)
+        ] in
         (cap, search, inr (inr (caps.2 cf, st, strict, above,
           make (brief × specs.RootBrief d v0 vf a j true) (over ⊎ (brief × specs.RootBrief d v0 vf a j false))
-            built (fits.0, fits.2 df cf) (none cf, ramps))))
+            built short (none cf, ramps))))
     ]
 
 -- A refusal by the exact test, in whichever case the flags name.
@@ -1237,11 +1294,24 @@ motion-solve_upper-returns-then-not-within_time k ha hj hv0v hvfv up =
       | inr w ↦ inr (w.if-cruise-2.is, w.c-is)
     ] in
     let caps = cap_of _ _ _ _ _ hv0v hvfv chosen in
-    assemble _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ none cases chosen hv0v hvfv searching word (r_le_refl _)
-      ((k.fits.ensures.value ha hj hv0v hvfv).0 k.if-not-fits.is)
+    let exact : (specs.RT k.args.a.now.0 k.args.j.now.0
+          (Q.max k.args.v0.now.0 k.args.vf.now.0 ⊟ Q.min k.args.v0.now.0 k.args.vf.now.0) ≤ℝ rat {R = ℝ} specs.longest)
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ true)
+            → specs.Lag k.args.a.now.0 k.args.j.now.0 k.args.v.now.0 k.args.v0.now.0 k.args.vf.now.0
+              ≤ℝ rat {R = ℝ} (specs.room k.args.d.now.0 k.args.v.now.0))
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ false)
+            → specs.RootBrief k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.a.now.0 k.args.j.now.0 true) =
+      elim k.not-then-not-quick.branch [
+      | inl w ↦ absurd (false≢true (sym k.if-not-quick-2.is ∙ w.if-not-quick.is))
+      | inr w ↦ (w.fits.ensures.value ha hj hv0v hvfv).0 w.if-not-fits.is
+    ] in
+    assemble (false ≡ true) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ none cases chosen hv0v hvfv searching word (inr exact)
       (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
       (k.settle-hold.ensures.value ha hj caps.0 caps.1)
-      (λ short long built s b. inr (s, _, b, k.within_time.ensures.back k.if-not-within_time.is))
+      (λ short long built s b. elim s [
+        | inl bad ↦ absurd (false≢true bad)
+        | inr s' ↦ inr (s', _, b, k.within_time.ensures.back k.if-not-within_time.is)
+      ])
 
 pub motion-solve_upper-returns {𝓁} : motion-solve_upper-returns-goal {𝓁}
 motion-solve_upper-returns k ha hj hv0v hvfv up =
@@ -1291,13 +1361,38 @@ motion-solve_upper-returns k ha hj hv0v hvfv up =
       | inr w ↦ inr (w.if-cruise-2.is, w.c-is)
     ] in
     let caps = cap_of _ _ _ _ _ hv0v hvfv chosen in
-    assemble _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some (k.ramp-first.result.0, k.settle-hold.result,
+    elim k.not-then-not-quick-2.branch [
+      | inl early ↦
+        let quick = k.surely_short-quick.ensures.value early.if-not-quick-2.is in
+        assemble (specs.Quick k.args.d.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0)
+          _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some (k.ramp-first.result.0, k.settle-hold.result,
           k.if-cruise-2.c, k.ramp-second.result.0, k.ramp-second.result.1))
-      cases chosen hv0v hvfv searching word (r_le_refl _)
-      ((k.fits.ensures.value ha hj hv0v hvfv).0 k.if-not-fits.is)
-      (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
-      (k.settle-hold.ensures.value ha hj caps.0 caps.1)
-      (λ short long built s b. (s, b, k.within_time.ensures.value k.if-not-within_time.is))
+          cases chosen hv0v hvfv searching word (inl quick)
+          (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
+          (k.settle-hold.ensures.value ha hj caps.0 caps.1)
+          (λ short long built s b. (b, inl quick))
+      | inr late ↦
+        let exact : (specs.RT k.args.a.now.0 k.args.j.now.0
+          (Q.max k.args.v0.now.0 k.args.vf.now.0 ⊟ Q.min k.args.v0.now.0 k.args.vf.now.0) ≤ℝ rat {R = ℝ} specs.longest)
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ true)
+            → specs.Lag k.args.a.now.0 k.args.j.now.0 k.args.v.now.0 k.args.v0.now.0 k.args.vf.now.0
+              ≤ℝ rat {R = ℝ} (specs.room k.args.d.now.0 k.args.v.now.0))
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ false)
+            → specs.RootBrief k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.a.now.0 k.args.j.now.0 true) =
+      elim k.not-then-not-quick.branch [
+          | inl w ↦ absurd (false≢true (sym late.if-not-quick-2.is ∙ w.if-not-quick.is))
+          | inr w ↦ (w.fits.ensures.value ha hj hv0v hvfv).0 w.if-not-fits.is
+        ] in
+        assemble (false ≡ true) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some (k.ramp-first.result.0, k.settle-hold.result,
+          k.if-cruise-2.c, k.ramp-second.result.0, k.ramp-second.result.1))
+          cases chosen hv0v hvfv searching word (inr exact)
+          (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
+          (k.settle-hold.ensures.value ha hj caps.0 caps.1)
+          (λ short long built s b. elim s [
+            | inl bad ↦ absurd (false≢true bad)
+            | inr s' ↦ (b, inr (s', late.within_time.ensures.value late.if-not-within_time.is))
+          ])
+    ]
 
 pub motion-solve-returns {𝓁} : motion-solve-returns-goal {𝓁}
 motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [

@@ -233,6 +233,14 @@ Fits d v0 vf v a j direct cruise res =
         ⊎ ((direct ≡ false) × (cruise ≡ true) × (rat {R = ℝ} (room d v) <ℝ Lag a j v v0 vf))
         ⊎ ((direct ≡ false) × (cruise ≡ false) × (RT a j gap ≤ℝ rat {R = ℝ} longest) × RootBrief d v0 vf a j false))
 
+-- A bound on the least duration that needs no case test: the two ramps last at
+-- most (4jv + 2a²)/(aj) together and a cruise at most |d|/v.
+abbrev pub Quick : ℚ → ℚ → ℚ → ℚ → Type 0
+Quick d v a j =
+    (far : ℚ) × (d ≼ far) × (Q.𝟘 ≼ far)
+    × (((v ⊠ ((((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a))))) ⊞ ((a ⊠ j) ⊠ far))
+        ≼ ((((6999 // 1) ⊠ a) ⊠ j) ⊠ v))
+
 -- The rounded ramps end at or above −v(1 + 2⁻⁵¹).
 abbrev pub Floor : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Type 0
 Floor v0 v j r1 h1 r2 h2 =
@@ -243,7 +251,8 @@ Floor v0 v j r1 h1 r2 h2 =
 -- the hold its rise leaves room for.
 abbrev pub Settled : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Settled d v0 vf v a j cap search r1 h1 r2 h2 h =
-    ((h ≡ h1) × (Floor v0 v j r1 h1 r2 h2 ⊎ (value r1 ≺ small) ⊎ (top ≤ r1)))
+    ((h ≡ h1) × (Floor v0 v j r1 h1 r2 h2 ⊎ (value r1 ≺ small) ⊎ (top ≤ r1)
+        ⊎ (Q.neg v ≼ vf ⊞ vf)))
     ⊎ ((r1 < top) × (small ≼ value r1) × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h)
 
 abbrev pub Words : Type 0
@@ -257,16 +266,18 @@ total r1 h1 c r2 h2 =
 -- The two ramps of a case, with what keeps the final velocity above the floor.
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
-    (Floor v0 v j p.0 p.1 p.3 p.4 ⊎ (value p.0 ≺ small)
+    ((Q.neg v ≼ vf ⊞ vf) ⊎ Floor v0 v j p.0 p.1 p.3 p.4 ⊎ (value p.0 ≺ small)
         ⊎ ((small ≼ value p.0) × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
     × RampPicked d v0 vf a j cap search v0 p.0 p.1
     × RampPicked d v0 vf a j cap search vf p.3 p.4
 
--- A refusal is either the exact test's, or phases that sum past 7000 s.
-abbrev pub Out : Type 0 → Type 0 → (Words → Type 0) → Option Words → Type 0
-Out short long built none =
+-- A refusal is either the exact test's, or phases that sum past 7000 s. An
+-- answer passed the quick bound, or the exact test and the sum.
+abbrev pub Out : Type 0 → Type 0 → Type 0 → (Words → Type 0) → Option Words → Type 0
+Out quick short long built none =
     long ⊎ (short × (p : Words) × built p × (longest ≺ total p.0 p.1 p.2 p.3 p.4))
-Out short long built (some p) = short × built p × (total p.0 p.1 p.2 p.3 p.4 ≼ longest)
+Out quick short long built (some p) =
+    built p × (quick ⊎ (short × (total p.0 p.1 p.2 p.3 p.4 ≼ longest)))
 
 -- The three cases of the spec: the direct ramp, a cruise at the speed limit, and
 -- a peak at the root of B.
@@ -277,15 +288,15 @@ Solved d v0 vf v a j o =
     let over : Type 0 = rat {R = ℝ} longest <ℝ RT a j gap in
     (cap : ℚ) × (search : Bool)
     × (((cap ≡ Q.max v0 vf) × (search ≡ false) × (rat {R = ℝ} d ≡ D0real a j v0 vf)
-            × Out brief over (λ p. (p.2 ≡ 0) × Ramps d v0 vf v a j cap search p) o)
+            × Out (Quick d v a j) brief over (λ p. (p.2 ≡ 0) × Ramps d v0 vf v a j cap search p) o)
         ⊎ ((cap ≡ v) × (search ≡ false) × (D0real a j v0 vf <ℝ rat {R = ℝ} d)
             × (Bdisp a j v0 vf v ≤ℝ rat {R = ℝ} d)
-            × Out (brief × (Lag a j v v0 vf ≤ℝ rat {R = ℝ} (room d v)))
+            × Out (Quick d v a j) (brief × (Lag a j v v0 vf ≤ℝ rat {R = ℝ} (room d v)))
                 (over ⊎ (rat {R = ℝ} (room d v) <ℝ Lag a j v v0 vf))
                 (λ p. CruiseLast d v0 vf v a j 0 top p.2 × Ramps d v0 vf v a j cap search p) o)
         ⊎ ((cap ≡ Q.max v0 vf) × (search ≡ true) × (D0real a j v0 vf <ℝ rat {R = ℝ} d)
             × (rat {R = ℝ} d <ℝ Bdisp a j v0 vf v)
-            × Out (brief × RootBrief d v0 vf a j true) (over ⊎ (brief × RootBrief d v0 vf a j false))
+            × Out (Quick d v a j) (brief × RootBrief d v0 vf a j true) (over ⊎ (brief × RootBrief d v0 vf a j false))
                 (λ p. (p.2 ≡ 0) × Ramps d v0 vf v a j cap search p) o))
 
 abbrev pub words : Profile → Words

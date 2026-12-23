@@ -1,7 +1,7 @@
 -- From the solver's words to a physically sound profile with a bounded total time error.
 from Rattle.position_jerk_state.specs use
     Answer, Bdisp, Beyond, CruiseLast, D0real, F, Finite, Floor, Inputs, Lag, Last, Out, Profile, RT, RampPicked, Ramps,
-    RootBrief, Safe, Solved, SolvedAny, Within, Words, face, holdAt, riseAt, room, small, top, value, total as phases
+    Quick, RootBrief, Safe, Solved, SolvedAny, Within, Words, face, holdAt, riseAt, room, small, top, value, total as phases
 from Rattle.position_jerk_state.specs.Motion use Accurate, IsLeast, Moves, Optimal, TooLong
 from Rattle.position_jerk_state.types use check-Error, TrajectoryDuration
 from std.Option use Option, none, some
@@ -25,9 +25,9 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom
 from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.FieldLaws use ≤_trans, mul-inv, mul-pos, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
 from reals.Field.Strict use inv-pos, sub-pos
-from reals.Solver.Order use abs-≤, mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares, ≤_of_≡, ≤-max_left, ≤-max_right
+from reals.Solver.Order use abs-≤, mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares, ≤_of_≡, ≤-max_left, ≤-max_right, ≤-abs
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from std.Bool use Bool, false, true, false≢true
@@ -942,6 +942,65 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
           (lin h (reify atom) unfold follows in tt) in
       lin (p & q) (reify atom) unfold follows in tt
 
+  -- One ramp takes at most w/a + a/j.
+  rt_bound : (w : ℝ) → 𝟘 ≤ w → rat A * rat J * rt K w ≤ rat J * w + rat A * rat A
+  rt_bound w w0 =
+      let sh = shape_of K w w0 in
+      let σ = rs K w in
+      let k = rh K w in
+      let change : w ≡ rat J * σ * (σ + k) = sh.4 ∙ ap (λ z. z * σ * (σ + k)) j_is in
+      let left : rat A * rat J * rt K w ≡ rat J * α K * rat J * (σ + σ + k) =
+        ap (λ z. z * rat J * rt K w) (sym ja) ∙ ap (λ z. rat J * α K * rat J * z) (rt_eq K w) in
+      let right : rat J * w + rat A * rat A
+          ≡ rat J * (rat J * σ * (σ + k)) + rat J * α K * (rat J * α K) =
+        ap (λ z. rat J * z + rat A * rat A) change
+          ∙ ap (λ z. rat J * (rat J * σ * (σ + k)) + z * z) (sym ja) in
+      let square = prod_nonneg _ _ (prod_nonneg _ _ j0 j0) (square_nonneg ℝ_algebra (α K - σ)) in
+      lin (of_≡ left & of_≡ right & multiple (rat J * rat J) (of_≡ sh.3) & square) (reify atom) unfold follows in tt
+
+  -- The quick bound leaves at least a second below 7000.
+  quick_bound : (m cs : ℝ)
+      → neg (rat {R = ℝ} V) ≤ vs → neg (rat {R = ℝ} V) ≤ ve → vs ≤ m → ve ≤ m → m ≤ rat V
+      → 𝟘 ≤ cs → (cs ≡ 𝟘) ⊎ (cs * rat V ≤ rat D)
+      → Quick D V A J → R K vs ve m + cs ≤ rat (6999 // 1)
+  quick_bound m cs n0 nf l0 lf mV cs0 cruise (far, over, pos, fits) =
+      let vpos : 𝟘 < rat {R = ℝ} V = rat-pos ℝ V hv in
+      let v_0 : 𝟘 ≤ rat {R = ℝ} V = ≤_of_< _ _ vpos in
+      let apos : 𝟘 < rat {R = ℝ} A = rat-pos ℝ A ha in
+      let aj : 𝟘 ≤ rat A * rat J = prod_nonneg _ _ (≤_of_< _ _ apos) j0 in
+      let w1 : 𝟘 ≤ m - vs = lin l0 (reify atom) unfold follows in tt in
+      let w2 : 𝟘 ≤ m - ve = lin lf (reify atom) unfold follows in tt in
+      let τ1 = rt K (m - vs) in
+      let τ2 = rt K (m - ve) in
+      let ws : (m - vs) + (m - ve) ≤ rat (4 // 1) * rat V = lin (mV & n0 & nf) (reify atom) unfold follows in tt in
+      let jw' = mul_mono ℝ_algebra _ _ (rat J) j0 ws in
+      let ramps : rat A * rat J * (τ1 + τ2) ≤ rat (4 // 1) * (rat J * rat V) + rat (2 // 1) * (rat A * rat A) =
+        lin (rt_bound _ w1 & rt_bound _ w2 & jw') (reify atom) unfold follows in tt in
+      let scaled = mul_mono ℝ_algebra _ _ (rat V) v_0 ramps in
+      let dist : rat D ≤ rat far = rat_mono _ _ over in
+      let rat_pos' : 𝟘 ≤ rat far = rat_mono _ _ pos in
+      let cv : cs * rat V ≤ rat far = elim cruise [
+        | inl e ↦ lin (rat_pos' & multiple (rat V) (of_≡ e)) (reify atom) unfold follows in tt
+        | inr le ↦ lin (le & dist) (reify atom) unfold follows in tt
+      ] in
+      let cruising = mul_mono ℝ_algebra _ _ (rat A * rat J) aj cv in
+      let test : rat {R = ℝ} V * (rat (4 // 1) * (rat V * rat J) + rat (2 // 1) * (rat A * rat A)) + rat A * rat J * rat far
+          ≤ rat (6999 // 1) * rat A * rat J * rat V =
+        let le : rat {R = ℝ} ((V ⊠ (((4 // 1) ⊠ (V ⊠ J)) ⊞ ((2 // 1) ⊠ (A ⊠ A)))) ⊞ ((A ⊠ J) ⊠ far))
+            ≤ rat ((((6999 // 1) ⊠ A) ⊠ J) ⊠ V) = rat_mono _ _ fits in
+        let lhs : rat {R = ℝ} ((V ⊠ (((4 // 1) ⊠ (V ⊠ J)) ⊞ ((2 // 1) ⊠ (A ⊠ A)))) ⊞ ((A ⊠ J) ⊠ far))
+            ≡ rat V * (rat (4 // 1) * (rat V * rat J) + rat (2 // 1) * (rat A * rat A)) + rat A * rat J * rat far =
+          add2 _ _ _ _
+            (mul2 _ _ _ _ refl (add2 _ _ _ _ (mul2 _ _ _ _ refl (mul2 _ _ _ _ refl refl))
+              (mul2 _ _ _ _ refl (mul2 _ _ _ _ refl refl))))
+            (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) refl) in
+        let rhs : rat {R = ℝ} ((((6999 // 1) ⊠ A) ⊠ J) ⊠ V) ≡ rat (6999 // 1) * rat A * rat J * rat V =
+          mul2 _ _ _ _ (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) refl) refl in
+        lin (le & of_≡ lhs & of_≡ rhs) (reify atom) unfold follows in tt in
+      let ajv : 𝟘 < rat A * rat J * rat V = mul-pos _ _ (mul-pos _ _ apos jpos) vpos in
+      mul_cancel ℝ_algebra (R K vs ve m + cs) (rat (6999 // 1)) (rat A * rat J * rat V) (weak _ _ ajv)
+        (lin (scaled & cruising & test) (reify atom) unfold follows in tt)
+
   -- The two ramps and the cruise, against the exact profile through m.
   pub finish : (p0 p1 p2 p3 p4 : ℕ) (m cs ρ κ : ℝ) (cap : ℚ) (search : Bool)
       → neg (rat {R = ℝ} V) ≤ vs → vs ≤ rat V → neg (rat {R = ℝ} V) ≤ ve → ve ≤ rat V
@@ -951,7 +1010,7 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
       → ((x : ℚ) → Beyond D V0 Vf A J cap search x → m ≤ rat x)
       → IsLeast (rat D) vs ve (rat V) (rat A) (rat J) (R K vs ve m + cs)
       → R K vs ve m + cs ≤ rat (7000 // 1)
-      → Floor V0 V J p0 p1 p3 p4 ⊎ (value p0 ≺ small)
+      → (Q.neg V ≼ Vf ⊞ Vf) ⊎ Floor V0 V J p0 p1 p3 p4 ⊎ (value p0 ≺ small)
           ⊎ ((small ≼ value p0) × Last D V0 Vf A J cap search (λ x. holdAt V0 J p0 x) 0 top p1)
       → RampPicked D V0 Vf A J cap search V0 p0 p1
       → RampPicked D V0 Vf A J cap search Vf p3 p4
@@ -1039,26 +1098,32 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
       let e20 : 𝟘 ≤ e2 = prod_nonneg _ _ jr2 (lin (r2.2 & r2.4) (reify atom) unfold follows in tt) in
       let stop_hi : q2 ≤ scale (rat V) = lin (hi1 & e20 & v_0) (reify atom) unfold follows in tt in
       let stop_lo : neg (scale (rat V)) ≤ q2 = elim floor [
-        | inl fl ↦
-          let le : rat {R = ℝ} (Q.neg (V ⊞ (V ⊠ (1 // (2 ^ 51)))))
-              ≤ rat ((V0 ⊞ ((J ⊠ value p0) ⊠ (value p0 ⊞ value p1))) ⊟ ((J ⊠ value p3) ⊠ (value p3 ⊞ value p4))) =
-            rat_mono _ _ fl in
-          let left : rat {R = ℝ} (Q.neg (V ⊞ (V ⊠ (1 // (2 ^ 51))))) ≡ neg (rat V + rat V * rat (1 // (2 ^ 51))) =
-            sym (rat_neg_q _) ∙ ap neg (add2 _ _ _ _ refl (mul2 _ _ _ _ refl refl)) in
-          let right : rat {R = ℝ} ((V0 ⊞ ((J ⊠ value p0) ⊠ (value p0 ⊞ value p1)))
-              ⊟ ((J ⊠ value p3) ⊠ (value p3 ⊞ value p4))) ≡ q2 =
-            sub2 _ _ _ _
-              (add2 _ _ _ _ refl (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) (add2 _ _ _ _ refl refl)))
-              (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) (add2 _ _ _ _ refl refl)) in
-          lin (le & of_≡ left & of_≡ right) (reify atom) unfold follows in tt
-        | inr rest ↦ elim rest [
-            | inl less ↦
-              let still = both1.1.0 less in
-              lin (still & e10 & δ20 & nf & vlow & of_≡ q2_is) (reify atom) unfold follows in tt
-            | inr (normal, holds) ↦
-              let fine = both1.1.1 (rat_mono _ _ normal) holds in
-              lin (fine & δ20 & nf & of_≡ q2_is) (reify atom) unfold follows in tt
-          ]
+        | inl half ↦
+          let le : rat {R = ℝ} (Q.neg V) ≤ rat (Vf ⊞ Vf) = rat_mono _ _ half in
+          lin (le & of_≡ (rat_neg_q V) & of_≡ (rat-add Vf Vf) & δ1Δ & δ20 & v_0 & of_≡ q2_is)
+            (reify atom) unfold follows in tt
+        | inr other ↦ elim other [
+          | inl fl ↦
+            let le : rat {R = ℝ} (Q.neg (V ⊞ (V ⊠ (1 // (2 ^ 51)))))
+                ≤ rat ((V0 ⊞ ((J ⊠ value p0) ⊠ (value p0 ⊞ value p1))) ⊟ ((J ⊠ value p3) ⊠ (value p3 ⊞ value p4))) =
+              rat_mono _ _ fl in
+            let left : rat {R = ℝ} (Q.neg (V ⊞ (V ⊠ (1 // (2 ^ 51))))) ≡ neg (rat V + rat V * rat (1 // (2 ^ 51))) =
+              sym (rat_neg_q _) ∙ ap neg (add2 _ _ _ _ refl (mul2 _ _ _ _ refl refl)) in
+            let right : rat {R = ℝ} ((V0 ⊞ ((J ⊠ value p0) ⊠ (value p0 ⊞ value p1)))
+                ⊟ ((J ⊠ value p3) ⊠ (value p3 ⊞ value p4))) ≡ q2 =
+              sub2 _ _ _ _
+                (add2 _ _ _ _ refl (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) (add2 _ _ _ _ refl refl)))
+                (mul2 _ _ _ _ (mul2 _ _ _ _ refl refl) (add2 _ _ _ _ refl refl)) in
+            lin (le & of_≡ left & of_≡ right) (reify atom) unfold follows in tt
+          | inr rest ↦ elim rest [
+              | inl less ↦
+                let still = both1.1.0 less in
+                lin (still & e10 & δ20 & nf & vlow & of_≡ q2_is) (reify atom) unfold follows in tt
+              | inr (normal, holds) ↦
+                let fine = both1.1.1 (rat_mono _ _ normal) holds in
+                lin (fine & δ20 & nf & of_≡ q2_is) (reify atom) unfold follows in tt
+            ]
+        ]
       ] in
       -- and the displacement
       let disp = (vs + q1) * T1 * ½ + q1 * C + (q1 + q2) * T2 * ½ in
@@ -1123,15 +1188,16 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
       finite_of h = omega
 
   -- A case, once its exact optimum is known: the refusal, or the profile.
-  conclude : (o : Option Words) (short long : Type 0) (built : Words → Type 0) (best : ℝ)
+  conclude : (o : Option Words) (quick short long : Type 0) (built : Words → Type 0) (best : ℝ)
       → IsLeast (rat D) vs ve (rat V) (rat A) (rat J) best
+      → (quick → best ≤ rat (6999 // 1))
       → (short → best ≤ rat (7000 // 1)) → (long → rat (7000 // 1) <w best)
       → ((p : Words) → built p → best ≤ rat (7000 // 1)
           → Fin5 p.0 p.1 p.2 p.3 p.4
             × Core (rat A) (rat V) (rat D) vs ve (rat J) p.0 p.1 p.2 p.3 p.4
             × Accurate best (span p))
-      → Out short long built o → Verdict D V0 Vf V A J o
-  conclude none short long built best least' fits over make = elim [
+      → Out quick short long built o → Verdict D V0 Vf V A J o
+  conclude none quick short long built best least' soon fits over make = elim [
       | inl l ↦ (best, least', inl (over l))
       | inr (s, p, b, more) ↦
         let r = make p b (fits s) in
@@ -1139,11 +1205,21 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
           subst (λ z. rat (7000 // 1) < z) (sum_is p.0 p.1 p.2 p.3 p.4) (rat_lt _ _ more) in
         (best, least', inr (span p, weak _ _ past, r.2))
     ]
-  conclude (some p) short long built best least' fits over make = λ (s, b, within').
-      let r = make p b (fits s) in
-      let t7 : span p ≤ rat (7000 // 1) =
-        subst (λ z. z ≤ rat (7000 // 1)) (sum_is p.0 p.1 p.2 p.3 p.4) (rat_mono _ _ within') in
-      (r.0, r.1, t7, (best, least', fits s, r.2))
+  conclude (some p) quick short long built best least' soon fits over make = λ (b, how). elim how [
+      | inl q ↦
+        let early : best ≤ rat (6999 // 1) = soon q in
+        let most : best ≤ rat (7000 // 1) = lin early (reify atom) unfold follows in tt in
+        let r = make p b most in
+        let near : span p - best ≤ unit * best + rat (4 // (2 ^ 1074)) =
+          ≤_trans _ _ _ (≤-abs ℝ_algebra (span p - best)) r.2 in
+        let t7 : span p ≤ rat (7000 // 1) = lin (near & early) (reify atom) unfold follows in tt in
+        (r.0, r.1, t7, (best, least', most, r.2))
+      | inr (s, within') ↦
+        let r = make p b (fits s) in
+        let t7 : span p ≤ rat (7000 // 1) =
+          subst (λ z. z ≤ rat (7000 // 1)) (sum_is p.0 p.1 p.2 p.3 p.4) (rat_mono _ _ within') in
+        (r.0, r.1, t7, (best, least', fits s, r.2))
+    ]
 
   -- The three cases of the spec, for a displacement at least the direct ramp's.
   pub upper : (o : Option Words)
@@ -1178,7 +1254,8 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
             ] in
           let beyond : (x : ℚ) → Beyond D V0 Vf A J cap search x → vh ≤ rat x =
             λ x (gt, _). rat_mono _ _ (q_total _ _ (subst (λ z. z ≺ x) ec gt)) in
-          conclude o brief over (λ p. (p.2 ≡ 0) × Ramps D V0 Vf V A J cap search p) best least'
+          conclude o (Quick D V A J) brief over (λ p. (p.2 ≡ 0) × Ramps D V0 Vf V A J cap search p) best least'
+            (quick_bound vh 𝟘 n0 nf facts.0 facts.1 hV none (inl refl))
             (λ b. lin (b & of_≡ direct_time) (reify atom) unfold follows in tt)
             (λ long le. long (lin (le & of_≡ direct_time) (reify atom) unfold follows in tt))
             (λ p built short. finish p.0 p.1 p.2 p.3 p.4 vh 𝟘 (tiny + tiny) 𝟘 cap search n0 u0 nf uf
@@ -1224,8 +1301,11 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
             to_≡ (lin (of_≡ csV & of_≡ is & of_≡ (B_eq K vs ve (rat V)) & of_≡ lag)
               (reify atom) unfold follows in tt) in
           let v_0 : 𝟘 ≤ rat {R = ℝ} V = ≤_of_< _ _ vpos in
-          conclude o (brief × (Lag A J V V0 Vf ≤ rat (room D V))) (over ⊎ (rat (room D V) <w Lag A J V V0 Vf))
+          let bv0 : 𝟘 ≤ bv = lin (B_nonneg n0 u0 nf uf & of_≡ is) (reify atom) unfold follows in tt in
+          let paidcs : cs * rat V ≤ rat D = lin (of_≡ csV & bv0) (reify atom) unfold follows in tt in
+          conclude o (Quick D V A J) (brief × (Lag A J V V0 Vf ≤ rat (room D V))) (over ⊎ (rat (room D V) <w Lag A J V V0 Vf))
             (λ p. CruiseLast D V0 Vf V A J 0 top p.2 × Ramps D V0 Vf V A J cap search p) best least'
+            (quick_bound (rat V) cs n0 nf u0 uf (≤_of_≡ ℝ_algebra _ _ refl) cs0 (inr paidcs))
             (λ b. mul_cancel ℝ_algebra best (rat (7000 // 1)) (rat V) (weak _ _ vpos)
               (lin (b.1 & of_≡ paid & of_≡ room_is) (reify atom) unfold follows in tt))
             (elim [
@@ -1296,8 +1376,9 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
           let best = R K vs ve m + 𝟘 in
           let least' = least_of m 𝟘 n0 u0 nf uf l0 lf inside.1 inside.0 none covers
               (inl refl) (inr (λ le. not-lt_of_≤ _ _ le strict)) in
-          conclude o (brief × RootBrief D V0 Vf A J true) (over ⊎ (brief × RootBrief D V0 Vf A J false))
+          conclude o (Quick D V A J) (brief × RootBrief D V0 Vf A J true) (over ⊎ (brief × RootBrief D V0 Vf A J false))
             (λ p. (p.2 ≡ 0) × Ramps D V0 Vf V A J cap search p) best least'
+            (quick_bound m 𝟘 n0 nf l0 lf inside.1 none (inl refl))
             (λ b.
               -- the peak whose ramps last 7000 s covers D, so ours is no higher
               let P = root_test A J V0 Vf ha hj D true b.1 b.0 in

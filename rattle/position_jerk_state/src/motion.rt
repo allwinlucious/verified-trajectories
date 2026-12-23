@@ -446,6 +446,21 @@ pub fn above_floor(v0: &D, v: &D, j: &D, r1: u64, h1: u64, r2: u64, h2: u64) -> 
     at_most(&minus(room), &end)
 }
 
+// A bound on the least duration that needs no case test: the two ramps last at
+// most (4jv + 2a²)/(aj) together and a cruise at most |d|/v.
+#[total]
+pub fn surely_short(d: &D, v: &D, a: &D, j: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → specs.Quick d.now.0 v.now.0 a.now.0 j.now.0 }
+{
+    let far = if at_most(&constant(0, 0), d) { copy(d) } else { minus(copy(d)) };
+    let vj = times(v, j);
+    let half = plus(&plus(&vj, &vj), &times(a, a));
+    let aj = times(a, j);
+    let left = plus(&times(v, &plus(&half, &half)), &times(&aj, &far));
+    at_most(&left, &times(&times(&constant(6999, 0), &aj), v))
+}
+
 // The first ramp's hold: where the rounded ramps would end below the velocity
 // floor, the hold that its rounded rise leaves room for.
 #[total]
@@ -459,7 +474,10 @@ pub fn settle(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, cap: &D, search: bool,
         → specs.Settled d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 cap.now.0 search r1 h1 r2 h2 result
     }
 {
-    if above_floor(v0, v, j, r1, h1, r2, h2) {
+    if at_most(&minus(copy(v)), &plus(vf, vf)) {
+        // vf ≥ −v/2: rounding alone cannot take the end below the floor
+        h1
+    } else if above_floor(v0, v, j, r1, h1, r2, h2) {
         h1
     } else if r1 >= 4805340802404319232 {
         h1
@@ -504,7 +522,8 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g: (u64,
     let side = d0_cmp(d, v0, vf, a, j);
     let direct = side.0 && side.1;
     let cruise = if direct { false } else { b_le(d, v0, vf, a, j, v) };
-    if !fits(d, v0, vf, v, a, j, direct, cruise) {
+    let quick = surely_short(d, v, a, j);
+    if !quick && !fits(d, v0, vf, v, a, j, direct, cruise) {
         return None;
     }
     let cap = if cruise { copy(v) } else if at_most(v0, vf) { copy(vf) } else { copy(v0) };
@@ -513,7 +532,7 @@ pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g: (u64,
     let second = ramp(d, v0, vf, a, j, &cap, search, vf, g.3, g.4, g.5);
     let c = if cruise { find_cruise(d, v0, vf, v, a, j, 0, 4805340802404319232, g.2, 1) } else { 0 };
     let hold = settle(d, v0, vf, v, a, j, &cap, search, first.0, first.1, second.0, second.1);
-    if !within_time(first.0, hold, c, second.0, second.1) {
+    if !quick && !within_time(first.0, hold, c, second.0, second.1) {
         return None;
     }
     Some((first.0, hold, c, second.0, second.1))
