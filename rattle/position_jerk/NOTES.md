@@ -1,62 +1,50 @@
 # Rest-to-rest position with velocity, acceleration, and jerk limits
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, `D ∈ [0, 2e3]`, `0 ≤ k ≤ j_max`, `A = k r ≤ (1 + 1e-12) a_max`,
-> `W = A(r + h) ≤ (1 + 1e-12) v_max`, `4r + 2h + c ≤ 1e13`, `|W(R + c) − D| < 1e-8`, and duration bound
-> `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` (proof constant `σ = 1 + 2⁻⁴⁹`). The linked spec now states the target range (limits
-> `[1e-6, 1e9)`, duration at most `7e3 s`, errors otherwise) and relative/ulp bounds; this binary does not yet
-> implement them.
+`fastest` takes any finite `D ≥ 0` and limits in `[1e-6, 1e9)` and returns the four fields of the symmetric
+seven-phase profile, or `ErrorTrajectoryDuration` when the fastest motion takes more than `7000 s`. `run_case` adds
+the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../spec/position-jerk-1dof.md)
 
-`fastest` takes the distance and three limits in the inclusive binary64 ranges and returns the four
-fields of the symmetric seven-phase profile. For `D = 0` it returns all zeros; otherwise it delegates
-directly to `candidate::times`, which handles triangular ramps, constant acceleration, and cruise,
-scaling the cube-root operand by `2^600` (and the result by `2^-200`) for subnormal distances and
-using a rationalized quadratic root when acceleration is capped. [Specification](../../spec/position-jerk-1dof.md)
+## The code
 
-The binary validates the input domain at the protocol boundary and evaluates the reported endpoint in
-the operation order required by the specification.
+- `src/candidate.rt`: the closed forms for the three kinds of ramp, then the hold and cruise times. The cube-root
+  operand is scaled by `2^600` (and the result by `2^-200`) so tiny distances keep their relative accuracy. With the
+  acceleration limit reached, the root of `s (s + a/j) = D/a` is the rationalized quadratic formula followed by one
+  Newton step on a fused residual; the step is what brings the peaks within `5·2⁻⁵³` of the limits.
+- `src/motion.rt`: `D = 0` returns zeros, `D > 7e12` is refused (no accepted move is longer). Otherwise it takes
+  `candidate::times`. A float duration up to `6999 s` is returned as it is. Above that, `src/exact.rt` decides
+  `T* ≤ 7000 s` in exact arithmetic, and `src/trim.rt` cuts back times that rounding carried past `7000 s`, with two
+  error-free sums for the room that is left.
 
 ## Contracts and proofs
 
-- `#[total]` on `fastest` and `candidate::times` requires termination without panicking or producing
-  NaN/infinity for every input in the contract's domain. `Valid` requires finite fields.
-- `Valid` states `0 ≤ k ≤ j_max`, `A = k*r ≤ (1 + 1e-12)*a_max`, and
-  `0 ≤ W = A*(r + h) ≤ (1 + 1e-12)*v_max`. `proofs/Phases.antt` derives the acceleration and velocity
-  bounds at every real elapsed time of each phase from those profile bounds.
-- `Valid` requires nonnegative durations, `4*r + 2*h + c ≤ 1e13`, four zero fields when `D = 0`, and
-  the exact rational inequality `abs (W * ((2*r + h) + c) - D) < 1 / 100000000`. `ExactMotion`
-  (`proofs/Kinematics.antt`) uses exact phase integration to prove the endpoint formula and exact zero
-  final velocity and acceleration.
-- `Optimal` (`motion-fastest-returns-clause-optimal` and
-  `motion-fastest-returns-then-d-eq0-clause-optimal`) proves optimality at logic level `≥ 1`, with no
-  axioms and no exempt modules:
-  - `specs/Motion.antt` states `Moves` and `IsLeast` over the constructive Dedekind reals `ℝ`.
-  - `proofs/Motion.antt` (`fastest_isLeast`) proves attainment and the lower bound constructively for
-    any S-curve satisfying the complementarity conditions.
-  - `proofs/Optimality.antt` proves `exists_isLeast` (constructing the optimal `(r*, h*, c*)` via
-    `min`, `max`, `sqrt`, and `cbrt`), `Moves-scale` (time-scaling any admissible motion by `σ ≥ 1`),
-    `optimal_zero`, `optimal_of_nearby`, and `valid_of_nearby` (deriving all safety-proof bounds from
-    `Nearby` without a runtime fallback).
-  - `proofs/Roots.antt` and `proofs/Candidate.antt` verify `candidate::times` directly (`Nearby`):
-    in every regime and boundary subcase, the rounded `(r, h, c)` is an exact `Optimum` for the same
-    distance `D` and limits `(v', a', j')` within factors `σ`, `σ²`, `σ³`, where
-    `σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`. Scaling admissible motions by `σ` in both directions yields
-    `|T − T*| ≤ 8·2⁻⁵² · T* + 2⁻¹⁰⁷⁴`.
+- `#[total]` on `run_case`, `fastest`, `times`, `reaches` and `trim`: they terminate without panicking.
+- `Answer` (`run_case`): `ErrorInvalidInput` exactly for inputs outside the range.
+- `Fastest` (`fastest`): an `Ok` answer is `Valid`, `ExactMotion` and `Optimal`; an error is `Refused`, which proves
+  that the least duration is not within `7000 s`.
+  - `Valid`: finite fields; `0 ≤ k ≤ j_max`; `k r ≤ (1 + 5·2⁻⁵³) a_max`; `0 ≤ k r (r + h) ≤ (1 + 5·2⁻⁵³) v_max`;
+    `r, h, c ≥ 0` and `4r + 2h + c ≤ 7000`; all zeros for `D = 0`; distance within `max(1e-8, 8·2⁻⁵³·D)`.
+    `proofs/Phases.antt` derives the limits at every time of every phase from these peaks.
+  - `ExactMotion` (`proofs/Kinematics.antt`): exact phase integration gives the end point, with zero final velocity
+    and acceleration.
+  - `Optimal`: the least duration `T*` exists over every real motion within the limits, `T* ≤ 7000`, and
+    `|T − T*| ≤ 8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. `specs/Motion.antt` states `Moves` and `IsLeast` over the constructive
+    Dedekind reals; `proofs/Motion.antt` (`fastest_isLeast`) is the Lean theorem carried into AnTT.
+- How the float bounds are reached:
+  - `proofs/Candidate.antt`, `Newton.antt`, `Roots.antt`: for each kind of ramp, the rounded `(r, h, c)` is the exact
+    optimum of a nearby problem (same distance, limits within `σ`, `σ²`, `σ³`, `σ = 1 + 2⁻⁴⁹`), which gives the
+    duration bound (`Nearby`); and the peaks and the distance are bounded directly (`Tight`), which gives `Valid`.
+  - `proofs/Reach.antt`: `T* ≤ 7000` bounds the distance, and the exact test's two answers imply the two sides.
+  - `proofs/Finish.antt`: validity and optimality of the returned times, also after they are cut back, and the two
+    refusals. `proofs/Exact.antt`, `Bits.antt` and `Trim.antt` cover the exact arithmetic and the cut.
 
 ## Validation
 
-- `bazel build //position_jerk/...` passed in Docker (theorem, verdict, and binary), with no axioms
-  and no exempt modules. Tightening `Accurate` by one bit (`8 // 2^52` to `4 // 2^52`) caused
-  `Checking the theorem of //position_jerk:position_jerk` to fail.
-- Removing the dead safety-proof `accepted`/`conservative` fallback kept the closed-form formulas
-  unchanged; every nonzero-distance case in the safety proof already took the closed form, and the rebuilt
-  binary reproduces the exact same worst duration error (`1.901837238 ulp` at `q07903`) and largest
-  exact-profile distance error (`3.84900348e-13` at `q20240`) across all 20,259 cases generated by
-  `tests/pjerk.py cases --profiles`.
-- `tests/check_profiles.py position_jerk` passed all 20,259 cases.
-- `python3 tests/position_jerk_optimality.py rattle/bazel-bin/position_jerk/position_jerk` passed all
-  12 edge cases (`D = 0`, subnormal `D = 2⁻¹⁰⁷⁴`, range corners `1e-6`/`1e6`/`2000`, and regime
-  boundaries).
-- `python -m unittest discover -s tests -p 'test_*_checker.py'` (run in CI) verifies that
-  `tests/check_profiles.py` enforces the exact `8·2⁻⁵² · T* + 2⁻¹⁰⁷⁴` bound in all four regimes, on
-  irrational optima, at `D = 0`, under underflow, and on subnormal distances.
+- `bazel build //position_jerk/...` passes in Docker, with no axioms and no unproved modules. It fails, as it should,
+  with the closer look moved past `7000 s` (`total <= 7001.0`), or with the margin of `trim.rt` removed.
+- [`tests/position_jerk_range.py`](../../tests/position_jerk_range.py): 31,290 cases at the edges of the range and
+  across it for each of three seeds, judged by `tests/check_profiles.py` in exact arithmetic, errors included: no
+  failures, worst duration error `1.27·2⁻⁵²·T*`.
+- `tests/check_profiles.py position_jerk` passes all 20,259 cases of `tests/pjerk.py cases --profiles` (39 of them
+  now refused: low limits make them longer than `7000 s`), and `tests/position_jerk_optimality.py` its 12 edge cases.
+- The Ruckig comparison has not been run on the new range.
+- The crate has not been timed on the new code.

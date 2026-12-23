@@ -1,0 +1,40 @@
+#![dialect(Rattle)]
+
+// Rounding can carry a duration of at most 7000 s over the reals a little above it.
+// The phase times are then cut back so that 4r + 2h + c <= 7000 holds exactly.
+
+ghost { from RattleFloats.Ieee use Float };
+
+// total - x - y, rounded down, within three roundings.
+#[total]
+fn rest(total: f64, x: f64, y: f64) -> f64
+    requires { specs.Room total x y }
+    ensures { specs.Rest total x y result }
+{
+    // Two error-free sums: total - x - y == t + e1 + e2.
+    let minus_x = -x;
+    let s = total + minus_x;
+    let s_b = s - total;
+    let e1 = (total - (s - s_b)) + (minus_x - s_b);
+    let minus_y = -y;
+    let t = s + minus_y;
+    let t_b = t - s;
+    let e2 = (s - (t - t_b)) + (minus_y - t_b);
+    // 2^-52 and 2^-80.
+    let margin = t * 2.220446049250313e-16 + 8.271806125530277e-25;
+    let w = t + ((e1 + e2) - margin);
+    if w > 0.0 { w } else { 0.0 }
+}
+
+#[total]
+pub fn trim(r: f64, h: f64, c: f64) -> (f64, f64, f64)
+    requires { specs.Phases3 r h c }
+    ensures { specs.Trimmed r h c result }
+{
+    let r = if r > 1750.0 { 1750.0 } else { r };
+    let hold = rest(3500.0, 2.0 * r, 0.0);
+    let h = if h > hold { hold } else { h };
+    let cruise = rest(7000.0, 4.0 * r, 2.0 * h);
+    let c = if c > cruise { cruise } else { c };
+    (r, h, c)
+}

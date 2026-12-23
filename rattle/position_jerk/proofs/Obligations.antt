@@ -1,41 +1,74 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Obligations ⦃this_target : ThisTarget⦄ where
 
+-- The answers to the goals of candidate::times and motion::fastest / run_case.
 from Rattle.position_jerk.crate.needs use
+    candidate-times-not_nan_div-r_acc-goal,
+    candidate-times-not_nan_div-r_vel-goal,
+    candidate-times-sqrt-r_vel-requires-goal,
     candidate-times-not_nan_div-r_dist-goal,
     candidate-times-not_nan_mul-r_dist-3-goal,
     candidate-times-returns-then-r_dist-r_vel-goal,
     candidate-times-not_nan_sub-result-goal,
     candidate-times-returns-then-r_vel-r_acc-goal,
-    candidate-times-not_nan_add-s_dist-goal,
+    candidate-times-not_nan_mul-s_first-2-goal,
+    candidate-times-not_nan_add-s_first-goal,
     candidate-times-sqrt-requires-goal,
-    candidate-times-not_nan_add-s_dist-2-goal,
+    candidate-times-not_nan_add-s_first-2-goal,
+    candidate-times-not_nan_div-s_first-goal,
+    candidate-times-not_nan_mul-residual-goal,
+    candidate-times-not_nan_add-residual-goal,
+    candidate-times-not_nan_mul-s_dist-goal,
+    candidate-times-not_nan_add-s_dist-goal,
     candidate-times-not_nan_div-s_dist-goal,
+    candidate-times-not_nan_sub-s_dist-goal,
+    candidate-times-not_nan_div-s_cap-goal,
+    candidate-times-not_nan_sub-result-then-s_dist-s_cap-goal,
     candidate-times-not_nan_sub-result-else-s_dist-s_cap-goal,
     candidate-times-not_nan_add-result-goal,
     candidate-times-not_nan_sub-result-else-s_dist-s_cap-2-goal,
     candidate-times-returns-goal,
-    motion-fastest-returns-then-d-eq0-clause-phase_one-goal,
-    motion-fastest-returns-then-d-eq0-clause-kinematics-goal,
-    motion-fastest-returns-then-d-eq0-clause-optimal-goal,
-    motion-fastest-returns-clause-phase_one-goal,
-    motion-fastest-returns-clause-kinematics-goal,
-    motion-fastest-returns-clause-optimal-goal
+    motion-fastest-returns-then-d-eq0-clause-outcome-goal,
+    motion-fastest-returns-then-d-gt-clause-outcome-goal,
+    motion-fastest-times-r-requires-clause-domain-goal,
+    motion-fastest-not_nan_add-total-goal,
+    motion-fastest-not_nan_add-total-2-goal,
+    motion-fastest-returns-then-total-le-clause-outcome-goal,
+    motion-fastest-returns-then-not-reaches-clause-outcome-goal,
+    motion-fastest-trim-r-requires-goal,
+    motion-fastest-returns-clause-outcome-goal,
+    motion-run_case-returns-then-not-d-j-clause-answer-goal,
+    motion-run_case-fastest-requires-clause-domain-goal,
+    motion-run_case-returns-clause-answer-goal
 from Rattle.position_jerk.crate.proofs.Candidate use
-    branch_acc_cruise, branch_acc_hold, branch_dist, branch_vel, le_val, le_val_of_le_false,
-    make_acc_prep, make_cruise_prep, make_dist_prep, make_prep, make_vel_prep
-from Rattle.position_jerk.crate.proofs.Fallback use stationary
+    branch_acc_cruise, branch_acc_hold, branch_dist, branch_vel, first_of, le_val,
+    le_val_of_le_false, make_acc_prep, make_cruise_prep, make_dist_prep, make_prep, make_vel_prep,
+    sd_of
+from Rattle.position_jerk.crate.proofs.Finish use
+    float_duration, optimal_closed, optimal_cut, refused_far, refused_over, sized, total_of,
+    valid_closed, valid_cut
 from Rattle.position_jerk.crate.proofs.Kinematics use exact-motion
-from Rattle.position_jerk.crate.proofs.Optimality use optimal_of_nearby, optimal_zero, valid_of_nearby
-from Rattle.position_jerk.specs use zero
-from RattleFloats.Ieee use Float, binary64, fin, inf, nan
+from Rattle.position_jerk.crate.proofs.Optimality use optimal_zero
+from Rattle.position_jerk.crate.proofs.Validation use q_le_or_pos, stationary
+from Rattle.position_jerk.specs use Answer, Fastest, Inputs, Limit, limit_hi, limit_lo, zero
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.position_jerk.types use motion-Error, InvalidInput, TrajectoryDuration
 use RattleFloats.Ieee as F
-from RattleFloats.Proofs.Bounds use T_of_true
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff, le_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Solve.Rat use atom, follows, lin
+use RattleFloats.Solve.Rat as QR
 from RattleFloats.Value use IsFinite, val
 from RattleSep.Proofs.Ieee.Class use NotNan
-from reals.Rational.Rat use ◌≤◌
+from RattleSep.Proofs.Ieee.Numbers use and_i, and_l, and_r
+from RattleTriples.Tests use T
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ≤_trans
-from std.Bool use false
+from Prim.Native.Nat use ◌^◌
+from std.Bool use Bool, false, true, false≢true, ◌&&◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -44,12 +77,39 @@ finite_no_nan (fin _ _ _) _ = tt
 finite_no_nan (inf _) _ = tt
 finite_no_nan (nan _ _ _) impossible = absurd impossible
 
-finite_not_nan_eq : (x : Float) → IsFinite x → F.is_nan x ≡ false
-finite_not_nan_eq (fin _ _ _) _ = refl
-finite_not_nan_eq (inf _) _ = refl
-finite_not_nan_eq (nan _ _ _) impossible = absurd impossible
+not-nan : (x : Float) → IsFinite x → F.is_nan x ≡ false
+not-nan (fin _ _ _) _ = refl
+not-nan (inf _) _ = refl
+not-nan (nan _ _ _) impossible = absurd impossible
 
--- ---- candidate::times goals
+abbrev two : Float
+two = F.of_bits binary64 4611686018427387904
+
+abbrev four : Float
+four = F.of_bits binary64 4616189618054758400
+
+-- ---- candidate::times
+
+pub candidate-times-not_nan_div-r_acc {𝓁} : candidate-times-not_nan_div-r_acc-goal {𝓁}
+candidate-times-not_nan_div-r_acc known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    finite_no_nan _ p.r_acc_good.0
+
+pub candidate-times-not_nan_div-r_vel {𝓁} : candidate-times-not_nan_div-r_vel-goal {𝓁}
+candidate-times-not_nan_div-r_vel known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    finite_no_nan _ p.vj_good.0
+
+pub candidate-times-sqrt-r_vel-requires {𝓁} : candidate-times-sqrt-r_vel-requires-goal {𝓁}
+candidate-times-sqrt-r_vel-requires known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    not-nan _ p.r_vel_good.0
 
 pub candidate-times-not_nan_div-r_dist {𝓁} : candidate-times-not_nan_div-r_dist-goal {𝓁}
 candidate-times-not_nan_div-r_dist known =
@@ -131,8 +191,8 @@ candidate-times-returns-then-r_vel-r_acc known =
     let res = branch_vel a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp vp rv_ra rv_rd in
     rw (known.max.ensures.value, known.sqrt-r_vel.ensures.value) res
 
-pub candidate-times-not_nan_add-s_dist {𝓁} : candidate-times-not_nan_add-s_dist-goal {𝓁}
-candidate-times-not_nan_add-s_dist known =
+pub candidate-times-not_nan_mul-s_first-2 {𝓁} : candidate-times-not_nan_mul-s_first-2-goal {𝓁}
+candidate-times-not_nan_mul-s_first-2 known =
     let a = known.args in
     let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
           known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
@@ -152,7 +212,31 @@ candidate-times-not_nan_add-s_dist known =
           ≤_trans _ _ _ ra_rv rv_rd
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
-    rw (known.r_acc.is, known.q.is) (finite_no_nan _ ap_.disc_good.0)
+    subst NotNan (sym (λ i. F.mul binary64 (known.r_acc.is i) (known.r_acc.is i))) (finite_no_nan _ ap_.aa_good.0)
+
+pub candidate-times-not_nan_add-s_first {𝓁} : candidate-times-not_nan_add-s_first-goal {𝓁}
+candidate-times-not_nan_add-s_first known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    subst NotNan (sym (λ i. F.add binary64
+        (F.mul binary64 (known.r_acc.is i) (known.r_acc.is i)) (F.mul binary64 four (known.q.is i)))) (finite_no_nan _ ap_.disc_good.0)
 
 pub candidate-times-sqrt-requires {𝓁} : candidate-times-sqrt-requires-goal {𝓁}
 candidate-times-sqrt-requires known =
@@ -175,10 +259,13 @@ candidate-times-sqrt-requires known =
           ≤_trans _ _ _ ra_rv rv_rd
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
-    rw (known.r_acc.is, known.q.is) (finite_not_nan_eq _ ap_.rt_good.0)
+    subst (λ z. F.is_nan z ≡ false)
+      (sym (λ i. F.sqrt binary64 (F.add binary64
+        (F.mul binary64 (known.r_acc.is i) (known.r_acc.is i)) (F.mul binary64 four (known.q.is i)))))
+      (not-nan _ ap_.rt_good.0)
 
-pub candidate-times-not_nan_add-s_dist-2 {𝓁} : candidate-times-not_nan_add-s_dist-2-goal {𝓁}
-candidate-times-not_nan_add-s_dist-2 known =
+pub candidate-times-not_nan_add-s_first-2 {𝓁} : candidate-times-not_nan_add-s_first-2-goal {𝓁}
+candidate-times-not_nan_add-s_first-2 known =
     let a = known.args in
     let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
           known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
@@ -198,7 +285,159 @@ candidate-times-not_nan_add-s_dist-2 known =
           ≤_trans _ _ _ ra_rv rv_rd
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
-    rw (known.sqrt.ensures.value, known.r_acc.is, known.q.is) (finite_no_nan _ ap_.den_good.0)
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    subst NotNan (sym (λ i. F.add binary64 (ra i) (rt_eq i))) (finite_no_nan _ ap_.den_good.0)
+
+pub candidate-times-not_nan_div-s_first {𝓁} : candidate-times-not_nan_div-s_first-goal {𝓁}
+candidate-times-not_nan_div-s_first known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    subst NotNan (sym (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i)))) (finite_no_nan _ ap_.first_good.0)
+
+pub candidate-times-not_nan_mul-residual {𝓁} : candidate-times-not_nan_mul-residual-goal {𝓁}
+candidate-times-not_nan_mul-residual known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    subst NotNan (sym (λ i. F.mul binary64 (sf_eq i) (ra i))) (finite_no_nan _ ap_.stepped.1.0)
+
+pub candidate-times-not_nan_add-residual {𝓁} : candidate-times-not_nan_add-residual-goal {𝓁}
+candidate-times-not_nan_add-residual known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    subst NotNan (sym (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i)))) (finite_no_nan _ ap_.stepped.2.0)
+
+pub candidate-times-not_nan_mul-s_dist {𝓁} : candidate-times-not_nan_mul-s_dist-goal {𝓁}
+candidate-times-not_nan_mul-s_dist known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    subst NotNan (sym (λ i. F.mul binary64 two (sf_eq i))) (finite_no_nan _ ap_.stepped.3.0)
+
+pub candidate-times-not_nan_add-s_dist {𝓁} : candidate-times-not_nan_add-s_dist-goal {𝓁}
+candidate-times-not_nan_add-s_dist known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    subst NotNan (sym (λ i. F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i))) (finite_no_nan _ ap_.stepped.4.0)
 
 pub candidate-times-not_nan_div-s_dist {𝓁} : candidate-times-not_nan_div-s_dist-goal {𝓁}
 candidate-times-not_nan_div-s_dist known =
@@ -221,7 +460,123 @@ candidate-times-not_nan_div-s_dist known =
           ≤_trans _ _ _ ra_rv rv_rd
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
-    rw (known.sqrt.ensures.value, known.r_acc.is, known.q.is) (finite_no_nan _ ap_.s_dist_good.0)
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    let res_eq = known.residual.is
+          ∙ (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i))) in
+    subst NotNan (sym (λ i. F.div binary64 (res_eq i)
+        (F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i)))) (finite_no_nan _ ap_.stepped.5.0)
+
+pub candidate-times-not_nan_sub-s_dist {𝓁} : candidate-times-not_nan_sub-s_dist-goal {𝓁}
+candidate-times-not_nan_sub-s_dist known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    let res_eq = known.residual.is
+          ∙ (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i))) in
+    subst NotNan (sym (λ i. F.sub binary64 (sf_eq i) (F.div binary64 (res_eq i)
+        (F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i))))) (finite_no_nan _ ap_.s_dist_good.0)
+
+pub candidate-times-not_nan_div-s_cap {𝓁} : candidate-times-not_nan_div-s_cap-goal {𝓁}
+candidate-times-not_nan_div-s_cap known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    finite_no_nan _ ap_.s_cap_good.0
+
+pub candidate-times-not_nan_sub-result-then-s_dist-s_cap {𝓁} : candidate-times-not_nan_sub-result-then-s_dist-s_cap-goal {𝓁}
+candidate-times-not_nan_sub-result-then-s_dist-s_cap known =
+    let a = known.args in
+    let p = make_prep a.distance a.v_max a.a_max a.j_max known.requires.domain known.requires.nonzero
+          known.ranges.distance.0 known.ranges.v_max.0 known.ranges.a_max.0 known.ranges.j_max.0 in
+    let nearest = rw known.from_bits-up.ensures.value at known.cbrt_nearest.ensures.value in
+    let dp = make_dist_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p nearest in
+    let rd_eq = known.r_dist.is ∙ ap (F.mul binary64 known.cbrt_nearest.result) known.from_bits-down.ensures.value in
+    let ra_rv = le_val_of_le_false _ _ p.r_vel_good.0 p.r_acc_good.0
+          (rw (known.sqrt-r_vel.ensures.value, known.r_acc.is) at known.if-r_vel-r_acc.is) in
+    let ra_rd : val (F.div binary64 a.a_max a.j_max)
+              ≤ val (F.mul binary64 known.cbrt_nearest.result (F.of_bits binary64 3706462493325918208)) =
+      elim known.not-then-r_dist-r_acc.branch [
+      | inl way ↦ le_val_of_le_false _ _ dp.r_dist_good.0 p.r_acc_good.0
+            (rw (rd_eq, known.r_acc.is) at way.if-r_dist-r_acc.is)
+      | inr way ↦
+          let rv_rd = le_val_of_le_false _ _ dp.r_dist_good.0 p.r_vel_good.0
+                (rw (rd_eq, known.sqrt-r_vel.ensures.value) at way.if-r_dist-r_vel.is) in
+          ≤_trans _ _ _ ra_rv rv_rd
+    ] in
+    let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    let res_eq = known.residual.is
+          ∙ (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i))) in
+    let sd_eq : known.s_dist.result ≡ sd_of a.distance a.a_max a.j_max =
+      known.s_dist.is ∙ (λ i. F.sub binary64 (sf_eq i) (F.div binary64 (res_eq i)
+        (F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i)))) in
+    subst NotNan (sym (λ i. F.sub binary64 (sd_eq i) (ra i))) (finite_no_nan _ ap_.diff_s_good.0)
 
 pub candidate-times-not_nan_sub-result-else-s_dist-s_cap {𝓁} : candidate-times-not_nan_sub-result-else-s_dist-s_cap-goal {𝓁}
 candidate-times-not_nan_sub-result-else-s_dist-s_cap known =
@@ -245,7 +600,7 @@ candidate-times-not_nan_sub-result-else-s_dist-s_cap known =
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
     let cp = make_cruise_prep a.distance a.v_max a.a_max a.j_max p ap_ in
-    rw (known.s_cap.is, known.r_acc.is) (finite_no_nan _ cp.diff_h_good.0)
+    subst NotNan (sym (λ i. F.sub binary64 (known.s_cap.is i) (known.r_acc.is i))) (finite_no_nan _ cp.diff_h_good.0)
 
 pub candidate-times-not_nan_add-result {𝓁} : candidate-times-not_nan_add-result-goal {𝓁}
 candidate-times-not_nan_add-result known =
@@ -269,7 +624,7 @@ candidate-times-not_nan_add-result known =
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
     let cp = make_cruise_prep a.distance a.v_max a.a_max a.j_max p ap_ in
-    rw (known.r_acc.is, known.s_cap.is) (finite_no_nan _ cp.sum_good.0)
+    subst NotNan (sym (λ i. F.add binary64 (known.r_acc.is i) (known.s_cap.is i))) (finite_no_nan _ cp.sum_good.0)
 
 pub candidate-times-not_nan_sub-result-else-s_dist-s_cap-2 {𝓁} : candidate-times-not_nan_sub-result-else-s_dist-s_cap-2-goal {𝓁}
 candidate-times-not_nan_sub-result-else-s_dist-s_cap-2 known =
@@ -293,7 +648,8 @@ candidate-times-not_nan_sub-result-else-s_dist-s_cap-2 known =
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
     let cp = make_cruise_prep a.distance a.v_max a.a_max a.j_max p ap_ in
-    rw (known.r_acc.is, known.s_cap.is) (finite_no_nan _ cp.diff_c_good.0)
+    subst NotNan (sym (λ i. F.sub binary64 (F.div binary64 a.distance a.v_max)
+        (F.add binary64 (known.r_acc.is i) (known.s_cap.is i)))) (finite_no_nan _ cp.diff_c_good.0)
 
 pub candidate-times-returns {𝓁} : candidate-times-returns-goal {𝓁}
 candidate-times-returns known =
@@ -316,17 +672,33 @@ candidate-times-returns known =
           ≤_trans _ _ _ ra_rv rv_rd
     ] in
     let ap_ = make_acc_prep a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ra_rd in
-    let sd_eq = rw (known.sqrt.ensures.value, known.r_acc.is, known.q.is) at known.s_dist.is in
+    let ra = known.r_acc.is in
+    let rt_eq = known.sqrt.ensures.value ∙ (λ i. F.sqrt binary64 (F.add binary64
+          (F.mul binary64 (ra i) (ra i)) (F.mul binary64 four (known.q.is i)))) in
+    let sf_eq : known.s_first.result ≡ first_of a.distance a.a_max a.j_max =
+      known.s_first.is ∙ (λ i. F.div binary64 (F.mul binary64 two (known.q.is i))
+        (F.add binary64 (ra i) (rt_eq i))) in
+    let mn : F.is_nan (F.mul_add binary64 known.s_first.result known.s_first.result (F.neg known.q.result))
+             ≡ false =
+      (λ i. F.is_nan (F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))))
+      ∙ not-nan _ ap_.stepped.0.0 in
+    let ma_eq = known.mul_add.ensures.number mn
+          ∙ (λ i. F.mul_add binary64 (sf_eq i) (sf_eq i) (F.neg (known.q.is i))) in
+    let res_eq = known.residual.is
+          ∙ (λ i. F.add binary64 (ma_eq i) (F.mul binary64 (sf_eq i) (ra i))) in
+    let sd_eq : known.s_dist.result ≡ sd_of a.distance a.a_max a.j_max =
+      known.s_dist.is ∙ (λ i. F.sub binary64 (sf_eq i) (F.div binary64 (res_eq i)
+        (F.add binary64 (F.mul binary64 two (sf_eq i)) (ra i)))) in
     elim known.if-s_dist-s_cap.branch [
       | inl way ↦
           let sd_sc = le_val _ _ ap_.s_dist_good.0 ap_.s_cap_good.0
-                (rw (sd_eq, known.s_cap.is) at way.if-s_dist-s_cap.is) in
+                ((λ i. F.le (sym sd_eq i) (sym known.s_cap.is i)) ∙ way.if-s_dist-s_cap.is) in
           let res = branch_acc_hold a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ap_
                 ra_rv ra_rd sd_sc in
           rw (way.value-is, way.max-then-s_dist-s_cap.ensures.value, sd_eq, known.r_acc.is) res
       | inr way ↦
           let sc_sd = le_val_of_le_false _ _ ap_.s_dist_good.0 ap_.s_cap_good.0
-                (rw (sd_eq, known.s_cap.is) at way.if-s_dist-s_cap.is) in
+                ((λ i. F.le (sym sd_eq i) (sym known.s_cap.is i)) ∙ way.if-s_dist-s_cap.is) in
           let cp = make_cruise_prep a.distance a.v_max a.a_max a.j_max p ap_ in
           let res = branch_acc_cruise a.distance a.v_max a.a_max a.j_max known.cbrt_nearest.result p dp ap_ cp
                 ra_rv ra_rd sc_sd in
@@ -334,33 +706,296 @@ candidate-times-returns known =
               way.max-else-s_dist-s_cap-2.ensures.value, known.s_cap.is, known.r_acc.is) res
     ]
 
--- ---- motion::fastest goals
+-- ---- motion::fastest
 
-pub motion-fastest-returns-then-d-eq0-clause-phase_one {𝓁} : motion-fastest-returns-then-d-eq0-clause-phase_one-goal {𝓁}
-motion-fastest-returns-then-d-eq0-clause-phase_one known =
+-- 7e12, and the 6999 s below which the float duration needs no closer look.
+abbrev far : Float
+far = F.of_bits binary64 4798998003522207744
+
+abbrev near : Float
+near = F.of_bits binary64 4664417496583897088
+
+far_lit : IsFinite far × (val far ≡ nat 7000000000000)
+unfolding val ◌//◌
+far_lit = (tt, unfold computes in refl)
+
+near_lit : IsFinite near × (val near ≡ nat 6999)
+unfolding val ◌//◌
+near_lit = (tt, unfold computes in refl)
+
+zero_val : (d : Float) → IsFinite d → F.eq d zero ≡ true → val d ≡ nat 0
+unfolding val ◌//◌
+zero_val d fd test = (eq_iff d zero fd tt).0 (T_of_true _ test)
+
+within_far : (d : Float) → IsFinite d → F.lt far d ≡ false → val d ≤ nat 7000000000000
+within_far d fd test =
+    elim (q_le_or_pos (val d - val far)) [
+      | inl le ↦
+          subst (λ z. val d ≤ z) far_lit.1 (QR.lin le (reify atom) unfold follows in tt)
+      | inr gt ↦
+          let lt : val far < val d = QR.lin gt (reify atom) unfold follows in tt in
+          absurd (false≢true (sym test ∙ true_of_T _ ((lt_iff far d far_lit.0 fd).1 lt)))
+    ]
+
+beyond_far : (d : Float) → IsFinite d → F.lt far d ≡ true → nat 7000000000000 < val d
+beyond_far d fd test =
+    subst (λ z. z < val d) far_lit.1 ((lt_iff far d far_lit.0 fd).0 (T_of_true _ test))
+
+below_near : (t : Float) → IsFinite t → F.le t near ≡ true → val t ≤ nat 6999
+below_near t ft test =
+    subst (λ z. val t ≤ z) near_lit.1 ((le_iff t near ft near_lit.0).0 (T_of_true _ test))
+
+pub motion-fastest-returns-then-d-eq0-clause-outcome {𝓁} : motion-fastest-returns-then-d-eq0-clause-outcome-goal {𝓁}
+motion-fastest-returns-then-d-eq0-clause-outcome known =
     let a = known.args in
-    stationary a.d a.v a.a a.j known.requires.domain (T_of_true _ known.if-d-eq0.is)
+    let dz = zero_val a.d known.requires.domain.0.0 known.if-d-eq0.is in
+    (stationary a.d a.v a.a a.j known.requires.domain dz,
+     exact-motion (zero, zero, zero, zero),
+     optimal_zero a.d a.v a.a a.j known.requires.domain (T_of_true _ known.if-d-eq0.is))
 
-pub motion-fastest-returns-then-d-eq0-clause-kinematics {𝓁} : motion-fastest-returns-then-d-eq0-clause-kinematics-goal {𝓁}
-motion-fastest-returns-then-d-eq0-clause-kinematics known = exact-motion (zero, zero, zero, zero)
-
-pub motion-fastest-returns-then-d-eq0-clause-optimal {𝓁} : motion-fastest-returns-then-d-eq0-clause-optimal-goal {𝓁}
-motion-fastest-returns-then-d-eq0-clause-optimal known =
+pub motion-fastest-returns-then-d-gt-clause-outcome {𝓁} : motion-fastest-returns-then-d-gt-clause-outcome-goal {𝓁}
+motion-fastest-returns-then-d-gt-clause-outcome known =
     let a = known.args in
-    optimal_zero a.d a.v a.a a.j known.requires.domain (T_of_true _ known.if-d-eq0.is)
+    let dom = known.requires.domain in
+    refused_far a.d a.v a.a a.j dom (beyond_far a.d dom.0.0 known.if-d-gt.is)
 
-pub motion-fastest-returns-clause-phase_one {𝓁} : motion-fastest-returns-clause-phase_one-goal {𝓁}
-motion-fastest-returns-clause-phase_one known =
+pub motion-fastest-times-r-requires-clause-domain {𝓁} : motion-fastest-times-r-requires-clause-domain-goal {𝓁}
+motion-fastest-times-r-requires-clause-domain known =
     let a = known.args in
+    let dom = known.requires.domain in
+    (dom, within_far a.d dom.0.0 known.if-d-gt.is)
+
+pub motion-fastest-not_nan_add-total {𝓁} : motion-fastest-not_nan_add-total-goal {𝓁}
+motion-fastest-not_nan_add-total known =
+    let a = known.args in
+    let dom = known.requires.domain in
     let ts = known.times-r.result in
-    valid_of_nearby a.d a.v a.a a.j ts.0 ts.1 ts.2 known.requires.domain known.if-d-eq0.is known.times-r.ensures.value
+    let got = known.times-r.ensures.value in
+    let nearby = got.0 in
+    let tight = got.1 in
+    let dhi = within_far a.d dom.0.0 known.if-d-gt.is in
+    let R : Good ts.0 = (nearby.0.0, known.times-r.range-field-0.0) in
+    let H : Good ts.1 = (nearby.0.1, known.times-r.range-field-1.0) in
+    let C : Good ts.2 = (nearby.0.2, known.times-r.range-field-2.0) in
+    let size = sized a.d a.v a.a a.j ts.0 ts.1 ts.2 dom dhi tight in
+    let t = total_of ts.0 ts.1 ts.2 R tight.0.0 size.0 H tight.0.1 size.1 C tight.0.2 size.2 in
+    finite_no_nan _ t.head.0
 
-pub motion-fastest-returns-clause-kinematics {𝓁} : motion-fastest-returns-clause-kinematics-goal {𝓁}
-motion-fastest-returns-clause-kinematics known =
-    exact-motion (known.times-r.result.0, known.times-r.result.1, known.times-r.result.2, known.args.j)
-
-pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
-motion-fastest-returns-clause-optimal known =
+pub motion-fastest-not_nan_add-total-2 {𝓁} : motion-fastest-not_nan_add-total-2-goal {𝓁}
+motion-fastest-not_nan_add-total-2 known =
     let a = known.args in
+    let dom = known.requires.domain in
     let ts = known.times-r.result in
-    optimal_of_nearby a.d a.v a.a a.j ts.0 ts.1 ts.2 known.requires.domain known.times-r.ensures.value
+    let got = known.times-r.ensures.value in
+    let nearby = got.0 in
+    let tight = got.1 in
+    let dhi = within_far a.d dom.0.0 known.if-d-gt.is in
+    let R : Good ts.0 = (nearby.0.0, known.times-r.range-field-0.0) in
+    let H : Good ts.1 = (nearby.0.1, known.times-r.range-field-1.0) in
+    let C : Good ts.2 = (nearby.0.2, known.times-r.range-field-2.0) in
+    let size = sized a.d a.v a.a a.j ts.0 ts.1 ts.2 dom dhi tight in
+    let t = total_of ts.0 ts.1 ts.2 R tight.0.0 size.0 H tight.0.1 size.1 C tight.0.2 size.2 in
+    finite_no_nan _ t.whole_.0
+
+pub motion-fastest-returns-then-total-le-clause-outcome {𝓁} : motion-fastest-returns-then-total-le-clause-outcome-goal {𝓁}
+motion-fastest-returns-then-total-le-clause-outcome known =
+    let a = known.args in
+    let dom = known.requires.domain in
+    let ts = known.times-r.result in
+    let got = known.times-r.ensures.value in
+    let nearby = got.0 in
+    let tight = got.1 in
+    let dhi = within_far a.d dom.0.0 known.if-d-gt.is in
+    let R : Good ts.0 = (nearby.0.0, known.times-r.range-field-0.0) in
+    let H : Good ts.1 = (nearby.0.1, known.times-r.range-field-1.0) in
+    let C : Good ts.2 = (nearby.0.2, known.times-r.range-field-2.0) in
+    let size = sized a.d a.v a.a a.j ts.0 ts.1 ts.2 dom dhi tight in
+    let t = total_of ts.0 ts.1 ts.2 R tight.0.0 size.0 H tight.0.1 size.1 C tight.0.2 size.2 in
+    let is : known.total.result ≡ float_duration ts.0 ts.1 ts.2 = known.total.is in
+    let le = t.close (below_near _ t.whole_.0 ((λ i. F.le (sym is i) near) ∙ known.if-total-le.is)) in
+    (valid_closed a.d a.v a.a a.j ts.0 ts.1 ts.2 dom known.if-d-eq0.is nearby tight
+       (≤_trans _ _ _ le (unfold computes in tt)),
+     exact-motion (ts.0, ts.1, ts.2, a.j),
+     optimal_closed a.d a.v a.a a.j ts.0 ts.1 ts.2 dom nearby le)
+
+pub motion-fastest-returns-then-not-reaches-clause-outcome {𝓁} : motion-fastest-returns-then-not-reaches-clause-outcome-goal {𝓁}
+motion-fastest-returns-then-not-reaches-clause-outcome known =
+    let a = known.args in
+    let dom = known.requires.domain in
+    refused_over a.d a.v a.a a.j dom (known.reaches.ensures.no known.if-not-reaches.is)
+
+pub motion-fastest-trim-r-requires {𝓁} : motion-fastest-trim-r-requires-goal {𝓁}
+motion-fastest-trim-r-requires known =
+    let a = known.args in
+    let dom = known.requires.domain in
+    let ts = known.times-r.result in
+    let got = known.times-r.ensures.value in
+    let nearby = got.0 in
+    let tight = got.1 in
+    let dhi = within_far a.d dom.0.0 known.if-d-gt.is in
+    let size = sized a.d a.v a.a a.j ts.0 ts.1 ts.2 dom dhi tight in
+    (((nearby.0.0, known.times-r.range-field-0.0), tight.0.0, size.0),
+     ((nearby.0.1, known.times-r.range-field-1.0), tight.0.1, size.1),
+     ((nearby.0.2, known.times-r.range-field-2.0), tight.0.2, size.2))
+
+pub motion-fastest-returns-clause-outcome {𝓁} : motion-fastest-returns-clause-outcome-goal {𝓁}
+motion-fastest-returns-clause-outcome known =
+    let a = known.args in
+    let dom = known.requires.domain in
+    let ts = known.times-r.result in
+    let got = known.times-r.ensures.value in
+    let nearby = got.0 in
+    let tight = got.1 in
+    let fits = known.reaches.ensures.yes known.if-not-reaches.is in
+    let q = known.trim-r.result in
+    let tr = known.trim-r.ensures.value in
+    (valid_cut a.d a.v a.a a.j ts.0 ts.1 ts.2 q dom known.if-d-eq0.is fits tight tr,
+     exact-motion (q.0, q.1, q.2, a.j),
+     optimal_cut a.d a.v a.a a.j ts.0 ts.1 ts.2 q dom fits nearby tr)
+
+-- ---- motion::run_case
+
+abbrev low : Float
+low = F.of_bits binary64 4517329193108106637
+
+abbrev high : Float
+high = F.of_bits binary64 4741671816366391296
+
+abbrev origin : Float
+origin = F.of_bits binary64 0
+
+-- The test of run_case, one conjunct at a time.
+abbrev C1 : Float → Bool → Bool
+C1 d fd = F.le origin d && fd
+
+abbrev C3 : Float → Bool → Float → Bool
+C3 d fd v = (C1 d fd && F.le low v) && F.lt v high
+
+abbrev C5 : Float → Bool → Float → Float → Bool
+C5 d fd v a = (C3 d fd v && F.le low a) && F.lt a high
+
+abbrev Accepted : Float → Float → Float → Float → Bool → Bool
+Accepted d v a j fd = (C5 d fd v a && F.le low j) && F.lt j high
+
+low_lit : IsFinite low × (999999 // (10 ^ 12) ≤ val low) × (val low ≤ val limit_lo)
+unfolding val ◌//◌
+low_lit = (tt, unfold computes in tt, unfold computes in tt)
+
+high_lit : IsFinite high × (val high ≡ val limit_hi)
+unfolding val ◌//◌
+high_lit = (tt, unfold computes in refl)
+
+origin_lit : IsFinite origin × (val origin ≡ nat 0)
+unfolding val ◌//◌
+origin_lit = (tt, unfold computes in refl)
+
+limit_in : (x : Float) → Limit x → T (F.le low x) × T (F.lt x high)
+limit_in x h =
+    (((le_iff low x low_lit.0 h.0).1 (≤_trans _ _ _ low_lit.2 h.1)),
+     ((lt_iff x high h.0 high_lit.0).1 (subst (λ z. val x < z) (sym high_lit.1) h.2)))
+
+low_is : val low ≡ val limit_lo
+unfolding val ◌//◌
+low_is = unfold computes in refl
+
+-- Conversely the float tests give the limit: no float lies between the two readings of 1e-6.
+limit_out : (x : Float) → IsFinite x → T (F.le low x) → T (F.lt x high) → Limit x
+limit_out x fx lo hi =
+    let lower : val limit_lo ≤ val x =
+      subst (λ z. z ≤ val x) low_is ((le_iff low x low_lit.0 fx).0 lo) in
+    (fx, lower, subst (λ z. val x < z) high_lit.1 ((lt_iff x high fx high_lit.0).0 hi))
+
+finite-yes : (x : Float) → IsFinite x → is_finite x ≡ true
+finite-yes (fin _ _ _) _ = refl
+finite-yes (inf _) impossible = absurd impossible
+finite-yes (nan _ _ _) impossible = absurd impossible
+
+finite-of : (x : Float) → is_finite x ≡ true → IsFinite x
+finite-of (fin _ _ _) _ = tt
+finite-of (inf s) h = absurd (false≢true h)
+finite-of (nan _ _ _) h = absurd (false≢true h)
+
+true_is : (b : Bool) → b ≡ true → T b
+true_is b e = subst T (sym e) tt
+
+-- A float between two finite ones is finite.
+limit_finite : (x : Float) → T (F.le low x) → T (F.lt x high) → IsFinite x
+unfolding val ◌//◌
+limit_finite (fin _ _ _) _ _ = tt
+limit_finite (inf false) _ above = absurd above
+limit_finite (inf true) below _ = absurd below
+limit_finite (nan _ _ _) impossible _ = absurd impossible
+
+accepts : (d v a j : Float) (fd : Bool) → fd ≡ is_finite d → Inputs d v a j
+    → T (Accepted d v a j fd)
+accepts d v a j fd is h =
+    let finite : T fd = true_is fd (is ∙ finite-yes d h.0.0) in
+    let from0 : T (F.le origin d) =
+      (le_iff origin d origin_lit.0 h.0.0).1 (subst (λ z. z ≤ val d) (sym origin_lit.1) h.0.1) in
+    let V = limit_in v h.1 in
+    let A = limit_in a h.2 in
+    let J = limit_in j h.3 in
+    let p1 : T (C1 d fd) = and_i (F.le origin d) fd from0 finite in
+    let p2 = and_i (C1 d fd) (F.le low v) p1 V.0 in
+    let p3 : T (C3 d fd v) = and_i (C1 d fd && F.le low v) (F.lt v high) p2 V.1 in
+    let p4 = and_i (C3 d fd v) (F.le low a) p3 A.0 in
+    let p5 : T (C5 d fd v a) = and_i (C3 d fd v && F.le low a) (F.lt a high) p4 A.1 in
+    let p6 = and_i (C5 d fd v a) (F.le low j) p5 J.0 in
+    and_i (C5 d fd v a && F.le low j) (F.lt j high) p6 J.1
+
+admitted : (d v a j : Float) (fd : Bool) → fd ≡ is_finite d → T (Accepted d v a j fd)
+    → Inputs d v a j
+admitted d v a j fd is h =
+    let t6 = and_l (C5 d fd v a && F.le low j) (F.lt j high) h in
+    let jh = and_r (C5 d fd v a && F.le low j) (F.lt j high) h in
+    let t5 = and_l (C5 d fd v a) (F.le low j) t6 in
+    let jl = and_r (C5 d fd v a) (F.le low j) t6 in
+    let t4 = and_l (C3 d fd v && F.le low a) (F.lt a high) t5 in
+    let ah = and_r (C3 d fd v && F.le low a) (F.lt a high) t5 in
+    let t3 = and_l (C3 d fd v) (F.le low a) t4 in
+    let al = and_r (C3 d fd v) (F.le low a) t4 in
+    let t2 = and_l (C1 d fd && F.le low v) (F.lt v high) t3 in
+    let vh = and_r (C1 d fd && F.le low v) (F.lt v high) t3 in
+    let t1 = and_l (C1 d fd) (F.le low v) t2 in
+    let vl = and_r (C1 d fd) (F.le low v) t2 in
+    let fin_d : IsFinite d = finite-of d (sym is ∙ true_of_T _ (and_r (F.le origin d) fd t1)) in
+    let nn : val origin ≤ val d =
+      (le_iff origin d origin_lit.0 fin_d).0 (and_l (F.le origin d) fd t1) in
+    ((fin_d, subst (λ z. z ≤ val d) origin_lit.1 nn),
+     limit_out v (limit_finite v vl vh) vl vh,
+     limit_out a (limit_finite a al ah) al ah,
+     limit_out j (limit_finite j jl jh) jl jh)
+
+not-duration : InvalidInput ≡ TrajectoryDuration → ⊥
+not-duration e = subst told e tt
+  where
+    told : motion-Error → Type 0
+    told InvalidInput = Unit
+    told TrajectoryDuration = ⊥
+
+answered : (d v a j : Float) → Inputs d v a j
+    → (r : Result (Float × Float × Float × Float) motion-Error) → Fastest d v a j r
+    → Answer d v a j r
+answered d v a j h (Ok p) f = (h, f)
+answered d v a j h (Err InvalidInput) f = absurd (not-duration f.0)
+answered d v a j h (Err TrajectoryDuration) f = (h, f)
+
+pub motion-run_case-returns-then-not-d-j-clause-answer {𝓁} : motion-run_case-returns-then-not-d-j-clause-answer-goal {𝓁}
+motion-run_case-returns-then-not-d-j-clause-answer known =
+    let a = known.args in
+    record { lower = λ h. false≢true (sym known.if-not-d-j.is ∙ true_of_T _
+      (accepts a.d a.v a.a a.j known.is_finite.result known.is_finite.ensures.value h)) }
+
+pub motion-run_case-fastest-requires-clause-domain {𝓁} : motion-run_case-fastest-requires-clause-domain-goal {𝓁}
+motion-run_case-fastest-requires-clause-domain known =
+    let a = known.args in
+    let h = admitted a.d a.v a.a a.j known.is_finite.result known.is_finite.ensures.value
+          (T_of_true _ known.if-not-d-j.is) in
+    h
+
+pub motion-run_case-returns-clause-answer {𝓁} : motion-run_case-returns-clause-answer-goal {𝓁}
+motion-run_case-returns-clause-answer known =
+    let a = known.args in
+    let h = admitted a.d a.v a.a a.j known.is_finite.result known.is_finite.ensures.value
+          (T_of_true _ known.if-not-d-j.is) in
+    answered a.d a.v a.a a.j h known.fastest.result known.fastest.ensures.outcome

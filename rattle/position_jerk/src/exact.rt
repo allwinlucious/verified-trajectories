@@ -1,0 +1,261 @@
+#![dialect(Rattle)]
+
+
+ghost { from Rattle.position_jerk.specs use number };
+
+// Most significant word first. Keeping leading zeros simplifies all three operations.
+#[total]
+fn digit(x: &[u32]) -> (u32, &[u32])
+    ensures { number x.now ≡ number result.1.now * 4294967296 + result.0 }
+    ensures shorter { 0 < length x.now → length result.1.now < length x.now }
+    ensures size { length result.1.now ≤ length x.now }
+{
+    match x.split_last() {
+        Some((d, rest)) => (*d, rest),
+        None => (0, x),
+    }
+}
+
+#[total]
+pub fn word(x: u64) -> Vec<u32>
+    ensures { number result ≡ x }
+{
+    let mut out = Vec::new();
+    out.push((x / 4294967296) as u32);
+    out.push((x % 4294967296) as u32);
+    out
+}
+
+#[total]
+pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+    ensures { number result ≡ number x.now * k + number y.now + carry }
+{
+    if x.len() == 0 && y.len() == 0 {
+        let mut out = Vec::new();
+        out.push(carry);
+        return out;
+    }
+    let (a, xs) = digit(x);
+    let (b, ys) = digit(y);
+    let z = a as u64 * k as u64 + b as u64 + carry as u64;
+    let mut out = add_mul(xs, k, ys, (z / 4294967296) as u32);
+    out.push((z % 4294967296) as u32);
+    out
+}
+
+#[total]
+pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+    ensures { number result ≡ number x.now * number y.now }
+{
+    if x.len() == 0 { return Vec::new(); }
+    let (a, xs) = digit(x);
+    let mut high = mul(xs, y);
+    high.push(0);
+    if a == 0 { return high; }
+    add_mul(y, a, &high, 0)
+}
+
+#[total]
+pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+    requires { borrow ≤ 1 }
+    ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+    ensures back { result ≡ false → number y.now < number x.now + borrow }
+{
+    if x.len() == 0 && y.len() == 0 { return borrow == 0; }
+    let (a, xs) = digit(x);
+    let (b, ys) = digit(y);
+    if a as u64 + borrow as u64 > b as u64 {
+        le(xs, ys, 1)
+    } else {
+        le(xs, ys, 0)
+    }
+}
+
+#[total]
+pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+    ensures { number result ≡ number x.now * 2 ^ k }
+{
+    if k < 32 {
+        return add_mul(x, 1u32 << k, &[], 0);
+    }
+    let mut out = shift(x, k - 32);
+    out.push(0);
+    out
+}
+
+use std::marker::Model;
+ghost { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+#[derive(Drop)]
+#[total]
+pub struct D {
+    p: Vec<u32>,
+    n: Vec<u32>,
+    e: u64,
+}
+
+impl Model for D {
+    ghost Value = { ℚ × ℕ };
+    ghost D = { λ p n e. (specs.dyad p n e, e) };
+}
+
+#[total]
+pub fn minus(x: D) -> D
+    ensures { result.0 ≡ neg x.0 }
+    ensures size { result.1 ≡ x.1 }
+{
+    D { p: x.n, n: x.p, e: x.e }
+}
+
+#[total]
+pub fn nonpos(x: D) -> bool
+    ensures { result ≡ true → x.0 ≼ 𝟘 }
+    ensures back { result ≡ false → 𝟘 ≺ x.0 }
+{
+    le(&x.p, &x.n, 0)
+}
+
+#[total]
+fn exponent(x: u64, y: u64) -> u64
+    requires { x + y < 2 ^ 64 }
+    ensures { result ≡ x + y }
+{
+    x + y
+}
+
+#[total]
+fn sum(x: Vec<u32>, y: Vec<u32>) -> Vec<u32>
+    ensures { number result ≡ number x + number y }
+{
+    add_mul(&x, 1, &y, 0)
+}
+
+#[total]
+pub fn plus(x: &D, y: &D) -> D
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+    ensures size { result.1 ≡ x.now.1 + y.now.1 }
+{
+    let p = sum(shift(&x.p, y.e), shift(&y.p, x.e));
+    let n = sum(shift(&x.n, y.e), shift(&y.n, x.e));
+    D { p, n, e: exponent(x.e, y.e) }
+}
+
+#[total]
+pub fn times(x: &D, y: &D) -> D
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+    ensures size { result.1 ≡ x.now.1 + y.now.1 }
+{
+    let p = sum(mul(&x.p, &y.p), mul(&x.n, &y.n));
+    let n = sum(mul(&x.p, &y.n), mul(&x.n, &y.p));
+    D { p, n, e: exponent(x.e, y.e) }
+}
+
+#[total]
+fn magnitude(bits: u64) -> D
+    ensures { result.0 ≡ specs.magnitude bits }
+    ensures size { result.1 ≤ 1074 }
+{
+    let exp = bits / 4503599627370496;
+    let k = if exp == 0 { 0 } else { exp - 1 };
+    let mant = bits - k * 4503599627370496;
+    let high = if k > 1074 { k - 1074 } else { 0 };
+    let low = if k > 1074 { 0 } else { 1074 - k };
+    D { p: shift(&word(mant), high), n: Vec::new(), e: low }
+}
+
+#[total]
+pub fn decode(bits: u64) -> D
+    ensures { result.0 ≡ specs.value bits }
+    ensures size { result.1 ≤ 1074 }
+{
+    if bits < 9223372036854775808 {
+        magnitude(bits)
+    } else {
+        minus(magnitude(bits - 9223372036854775808))
+    }
+}
+
+#[total]
+pub fn constant(n: u64, e: u64) -> D
+    ensures { result.0 ≡ n // (2 ^ e) }
+    ensures size { result.1 ≡ e }
+{
+    D { p: word(n), n: Vec::new(), e }
+}
+
+#[total]
+pub fn sub(x: &D, y: &D) -> D
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+    ensures size { result.1 ≡ x.now.1 + y.now.1 }
+{
+    let p = sum(shift(&x.p, y.e), shift(&y.n, x.e));
+    let n = sum(shift(&x.n, y.e), shift(&y.p, x.e));
+    D { p, n, e: exponent(x.e, y.e) }
+}
+
+#[total]
+pub fn at_most(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+    ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+{
+    nonpos(sub(x, y))
+}
+
+
+ghost { from RattleFloats.Ieee use Float, binary64, fits };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
+
+#[total]
+fn exact(x: f64) -> D
+    requires { IsFinite x × T (fits binary64 x) }
+    ensures { result.0 ≡ val x }
+    ensures size { result.1 ≤ 1074 }
+{
+    decode(x.to_bits())
+}
+
+// Whether the least duration of a move over d is at most 7000 s, decided over the reals.
+// `v (7000 - R) >= d` with R the time to reach v, if R <= 3500; otherwise the two ramps
+// of 3500 s each must cover d.
+#[total]
+pub fn reaches(d: f64, v: f64, a: f64, j: f64) -> bool
+    requires { specs.Readable d × specs.Readable v × specs.Readable a × specs.Readable j }
+    ensures yes { result ≡ true → specs.Fits d v a j }
+    ensures no { result ≡ false → specs.Over d v a j }
+{
+    let d = exact(d);
+    let v = exact(v);
+    let a = exact(a);
+    let j = exact(j);
+    let vj = times(&v, &j);
+    let aa = times(&a, &a);
+    if at_most(&vj, &aa) {
+        // The ramps to v are triangles: R = 2 sqrt(v / j).
+        if at_most(&v, &times(&constant(3062500, 0), &j)) {
+            let full = times(&constant(7000, 0), &v);
+            if at_most(&d, &full) {
+                let m = sub(&full, &d);
+                let cube = times(&times(&v, &v), &v);
+                at_most(&times(&constant(4, 0), &cube), &times(&j, &times(&m, &m)))
+            } else {
+                false
+            }
+        } else {
+            at_most(&d, &times(&constant(10718750000, 0), &j))
+        }
+    } else if at_most(&plus(&vj, &aa), &times(&constant(3500, 0), &times(&a, &j))) {
+        // R = v / a + a / j.
+        let left = plus(&plus(&times(&times(&d, &a), &j), &times(&v, &vj)), &times(&v, &aa));
+        at_most(&left, &times(&constant(7000, 0), &times(&times(&v, &a), &j)))
+    } else if at_most(&times(&constant(1750, 0), &j), &a) {
+        at_most(&d, &times(&constant(10718750000, 0), &j))
+    } else {
+        let left = plus(&times(&d, &j), &times(&constant(3500, 0), &aa));
+        at_most(&left, &times(&constant(12250000, 0), &times(&a, &j)))
+    }
+}

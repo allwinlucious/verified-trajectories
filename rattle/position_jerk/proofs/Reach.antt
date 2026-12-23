@@ -1,0 +1,1181 @@
+-- What the fastest motion's ramp, hold and cruise times say about the 7000 s horizon: the exact
+-- test of src/exact.rt decides it, and the distance is bounded in the ways the cut-back of
+-- src/trim.rt needs.
+from Rattle.position_jerk.specs use FitsQ, OverQ, unit
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ℝ_algebra
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as QR
+from native.Rat use <_irrefl
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, rat, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-≤_of_<, rat-pos, ≤_antisymm, ≤_of_<, ≤_stable
+from reals.Field.Size use ≤_cases
+from reals.Field.Stable use obtain, ×_stable
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+use reals.Solver.Order as Ord
+from reals.Solver.Order use ≤_refl
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, sym, subst, ◌∙◌, ◌≡◌
+
+-- ---- The optimum
+
+-- Which limits a fastest motion runs at: either it holds no acceleration, and cruises only at
+-- the velocity limit, or it reaches the acceleration limit and cruises only at the velocity limit.
+abbrev pub Side : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Side v a j r h c =
+    ((h ≡ 𝟘) × (j * r ≤ a) × (j * r * r ≤ v) × ((c ≡ 𝟘) ⊎ (j * r * r ≡ v)))
+    ⊎ ((j * r ≡ a) × (a * (r + h) ≤ v) × ((c ≡ 𝟘) ⊎ (a * (r + h) ≡ v)))
+
+abbrev pub Solved : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Solved D v a j r h c =
+    (𝟘 ≤ r) × (𝟘 ≤ h) × (𝟘 ≤ c)
+    × (j * r * (r + h) * (whole 2 * r + h + c) ≡ D) × (¬ ¬ Side v a j r h c)
+
+abbrev pub Within : ℝ → ℝ → ℝ → Type 0
+Within r h c = whole 4 * r + whole 2 * h + c ≤ whole 7000
+
+cancel : (x y z : ℝ) → ¬ (z ≤ 𝟘) → x * z ≤ y * z → x ≤ y
+cancel x y z pz le = Ord.mul_cancel ℝ_algebra x y z pz le
+
+positive : (x : ℝ) → 𝟘 < x → ¬ (x ≤ 𝟘)
+positive x hx = not-≤_of_< 𝟘 x hx
+
+above : (x : ℝ) (q : ℚ) → Q.◌<◌ Q.𝟘 q → rat q ≤ x → ¬ (x ≤ 𝟘)
+above x q hq le z =
+    not-≤_of_< 𝟘 (rat q) (rat-pos ℝ q hq) (lin (le & z) (reify atom) unfold follows in tt)
+
+positive_mul : (x y : ℝ) → ¬ (x ≤ 𝟘) → ¬ (y ≤ 𝟘) → ¬ (x * y ≤ 𝟘)
+positive_mul x y px py z =
+    px (cancel x 𝟘 y py (lin z (reify atom) unfold follows in tt))
+
+pub peaks : (D v a j r h c : ℝ) → Solved D v a j r h c
+    → (j * r ≤ a) × (j * r * (r + h) ≤ v)
+peaks D v a j r h c s =
+    obtain (×_stable (≤_stable _ _) (≤_stable _ _)) s.4 (λ side. elim side [
+      | inl al ↦
+          (al.1,
+           lin (al.2 & multiple (j * r) (of_≡ al.0)) (reify atom) unfold follows in tt)
+      | inr be ↦
+          (lin (of_≡ be.0) (reify atom) unfold follows in tt,
+           lin (be.1 & multiple (r + h) (of_≡ be.0)) (reify atom) unfold follows in tt)
+    ])
+
+pub speed_bound : (D v a j r h c : ℝ) → 𝟘 ≤ v → 𝟘 ≤ j → Solved D v a j r h c → Within r h c
+    → D ≤ whole 7000 * v
+speed_bound D v a j r h c v0 j0 s t =
+    let r0 = s.0 in let h0 = s.1 in let c0 = s.2 in
+    let w = (peaks D v a j r h c s).1 in
+    let z = whole 2 * r + h + c in
+    let z0 : 𝟘 ≤ z = lin (r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let z7 : 𝟘 ≤ whole 7000 - z = lin (t & r0 & h0) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ v - j * r * (r + h) = lin w (reify atom) unfold follows in tt in
+    lin (gap ✕ z0 & v0 ✕ z7 & of_≡ s.3) (reify atom) unfold follows in tt
+
+-- The distance of a motion of at most 7000 s is at most that of holding at half of what is left.
+pub main_bound : (D v a j r h c : ℝ) → 𝟘 ≤ j → Solved D v a j r h c → Within r h c
+    → (D ≤ whole 3500 * (j * r) * (whole 3500 - r)) × (r ≤ whole 1750) × (𝟘 ≤ D)
+main_bound D v a j r h c j0 s t =
+    let r0 = s.0 in let h0 = s.1 in let c0 = s.2 in
+    let y = r + h in
+    let z = whole 2 * r + h + c in
+    let y0 : 𝟘 ≤ y = lin (r0 & h0) (reify atom) unfold follows in tt in
+    let z0 : 𝟘 ≤ z = lin (r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ whole 3500 - r - y = lin (t & c0) (reify atom) unfold follows in tt in
+    let top : 𝟘 ≤ whole 3500 - y = lin (gap & r0) (reify atom) unfold follows in tt in
+    let zle : 𝟘 ≤ whole 7000 - r - y - z = lin t (reify atom) unfold follows in tt in
+    let yz1 : y * z ≤ y * (whole 7000 - r - y) =
+      lin (y0 ✕ zle) (reify atom) unfold follows in tt in
+    let yz2 : y * z ≤ (whole 3500 - r) * whole 3500 =
+      lin (yz1 & gap ✕ top) (reify atom) unfold follows in tt in
+    let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+    let room : 𝟘 ≤ (whole 3500 - r) * whole 3500 - y * z =
+      lin yz2 (reify atom) unfold follows in tt in
+    let bound : D ≤ whole 3500 * (j * r) * (whole 3500 - r) =
+      lin (jr0 ✕ room & of_≡ s.3) (reify atom) unfold follows in tt in
+    let wn : 𝟘 ≤ j * r * y = lin (jr0 ✕ y0) (reify atom) unfold follows in tt in
+    let D0 : 𝟘 ≤ D = lin (wn ✕ z0 & of_≡ s.3) (reify atom) unfold follows in tt in
+    (bound, lin (t & h0 & c0) (reify atom) unfold follows in tt, D0)
+
+pub jerk_bound : (D v a j r h c : ℝ) → 𝟘 ≤ j → Solved D v a j r h c → Within r h c
+    → D ≤ whole 10718750000 * j
+jerk_bound D v a j r h c j0 s t =
+    let m = main_bound D v a j r h c j0 s t in
+    let up : 𝟘 ≤ whole 1750 - r = lin m.1 (reify atom) unfold follows in tt in
+    let sq : 𝟘 ≤ (whole 1750 - r) * (whole 1750 - r) =
+      lin (up ✕ up) (reify atom) unfold follows in tt in
+    lin (m.0 & j0 ✕ sq) (reify atom) unfold follows in tt
+
+-- ---- The bounds the cut-back uses
+
+abbrev pub uR : ℝ
+uR = rat unit
+
+u_small : 𝟘 ≤ whole 1 - whole 4 * uR
+u_small =
+    let le : rat {R = ℝ} (Q.◌*◌ (nat 4) unit) ≤ rat Q.𝟙 = rat_mono _ _ (unfold computes in tt) in
+    lin (le & of_≡ (rat-mul (nat 4) unit)) (reify atom) unfold follows in tt
+
+u_nn : 𝟘 ≤ uR
+u_nn = rat_mono Q.𝟘 unit (unfold computes in tt)
+
+-- x (3500 - x) grows up to 1750, and a shrinks it by at most the same factor.
+pub ramp_bound : (D v a j r h c x : ℝ) → 𝟘 < j → Solved D v a j r h c → Within r h c
+    → 𝟘 ≤ x → x ≤ whole 1750 → (𝟙 - uR) * a ≤ j * x
+    → (𝟙 - uR) * D ≤ whole 3500 * (j * x) * (whole 3500 - x)
+ramp_bound D v a j r h c x hj s t x0 x1 ax =
+    let j0 : 𝟘 ≤ j = ≤_of_< 𝟘 j hj in
+    let r0 = s.0 in
+    let m = main_bound D v a j r h c j0 s t in
+    let um : 𝟘 ≤ 𝟙 - uR = lin (u_small & u_nn) (reify atom) unfold follows in tt in
+    let jr = (peaks D v a j r h c s).0 in
+    let room : 𝟘 ≤ a - j * r = lin jr (reify atom) unfold follows in tt in
+    let below : ((𝟙 - uR) * r) * j ≤ x * j =
+      lin (ax & um ✕ room) (reify atom) unfold follows in tt in
+    let lo : (𝟙 - uR) * r ≤ x = cancel _ _ j (positive j hj) below in
+    let ur0 : 𝟘 ≤ (𝟙 - uR) * r = lin (um ✕ r0) (reify atom) unfold follows in tt in
+    let k0 : 𝟘 ≤ whole 3500 * j = lin j0 (reify atom) unfold follows in tt in
+    let x3 : 𝟘 ≤ whole 3500 - x = lin x1 (reify atom) unfold follows in tt in
+    ≤_cases r x (≤_stable _ _)
+      (λ rx.
+        let gap : 𝟘 ≤ x - r = lin rx (reify atom) unfold follows in tt in
+        let rest : 𝟘 ≤ whole 3500 - x - r = lin (x1 & m.1) (reify atom) unfold follows in tt in
+        let mono : 𝟘 ≤ x * (whole 3500 - x) - r * (whole 3500 - r) =
+          lin (gap ✕ rest) (reify atom) unfold follows in tt in
+        let shrink : 𝟘 ≤ uR * D = lin (u_nn ✕ m.2) (reify atom) unfold follows in tt in
+        lin (shrink & m.0 & k0 ✕ mono) (reify atom) unfold follows in tt)
+      (λ xr.
+        let g1 : 𝟘 ≤ x - (𝟙 - uR) * r = lin lo (reify atom) unfold follows in tt in
+        let g2 : 𝟘 ≤ r - x = lin xr (reify atom) unfold follows in tt in
+        let mono : 𝟘 ≤ x * (whole 3500 - x) - (𝟙 - uR) * r * (whole 3500 - r) =
+          lin (g1 ✕ x3 & ur0 ✕ g2) (reify atom) unfold follows in tt in
+        let scaled : (𝟙 - uR) * D ≤ (𝟙 - uR) * (whole 3500 * (j * r) * (whole 3500 - r)) =
+          lin (um ✕ m.0) (reify atom)
+            unfold follows in tt in
+        lin (scaled & k0 ✕ mono) (reify atom) unfold follows in tt)
+
+-- S² (7000 - 2S) grows with S up to 1750.
+square_grows : (S t : ℝ) → 𝟘 ≤ S → S ≤ t → t ≤ whole 1750
+    → S * S * (whole 7000 - whole 2 * S) ≤ t * t * (whole 7000 - whole 2 * t)
+square_grows S t S0 St t1 =
+    let t0 : 𝟘 ≤ t = lin (S0 & St) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ t - S = lin St (reify atom) unfold follows in tt in
+    let tr : 𝟘 ≤ whole 1750 - t = lin t1 (reify atom) unfold follows in tt in
+    let sr : 𝟘 ≤ whole 1750 - S = lin (t1 & St) (reify atom) unfold follows in tt in
+    let slope : 𝟘 ≤ whole 7000 * (t + S) - whole 2 * (t * t + t * S + S * S) =
+      lin (t0 ✕ tr & S0 ✕ sr & S0 ✕ tr & t0 & S0) (reify atom) unfold follows in tt in
+    lin (gap ✕ slope) (reify atom) unfold follows in tt
+
+-- q (P - q) (7000 - P) grows with P while P + R <= 7000 + q.
+linear_grows : (q P R : ℝ) → 𝟘 ≤ q → P ≤ R → 𝟘 ≤ whole 7000 + q - P - R
+    → q * (P - q) * (whole 7000 - P) ≤ q * (R - q) * (whole 7000 - R)
+linear_grows q P R q0 PR room =
+    let gap : 𝟘 ≤ R - P = lin PR (reify atom) unfold follows in tt in
+    let inner : 𝟘 ≤ (R - P) * (whole 7000 + q - P - R) =
+      lin (gap ✕ room) (reify atom) unfold follows in tt in
+    lin (q0 ✕ inner) (reify atom) unfold follows in tt
+
+-- x (R - x) below the midpoint R / 2.
+below_half : (x y R : ℝ) → x ≤ y → 𝟘 ≤ R - x - y → x * (R - x) ≤ y * (R - y)
+below_half x y R xy room =
+    let gap : 𝟘 ≤ y - x = lin xy (reify atom) unfold follows in tt in
+    lin (gap ✕ room) (reify atom) unfold follows in tt
+
+-- A peak ramp a factor short of q still gives nearly the velocity of q.
+short_ramp : (q r R : ℝ) → 𝟘 ≤ q → q + q ≤ R → r + r ≤ R → (𝟙 - uR) * q ≤ r
+    → (𝟙 - uR) * (q * (R - q)) ≤ r * (R - r)
+short_ramp q r R q0 qR rR lo =
+    let um : 𝟘 ≤ 𝟙 - uR = lin (u_small & u_nn) (reify atom) unfold follows in tt in
+    let uq : 𝟘 ≤ (𝟙 - uR) * q = lin (um ✕ q0) (reify atom) unfold follows in tt in
+    let rq : 𝟘 ≤ R - q = lin (qR & q0) (reify atom) unfold follows in tt in
+    let qrq : 𝟘 ≤ q * (R - q) = lin (q0 ✕ rq) (reify atom) unfold follows in tt in
+    let shrink : 𝟘 ≤ uR * (q * (R - q)) = lin (u_nn ✕ qrq) (reify atom) unfold follows in tt in
+    ≤_cases q r (≤_stable _ _)
+      (λ qr.
+        let le = below_half q r R qr (lin (qR & rR) (reify atom) unfold follows in tt) in
+        lin (shrink & le) (reify atom) unfold follows in tt)
+      (λ rq'.
+        let g1 : 𝟘 ≤ r - (𝟙 - uR) * q = lin lo (reify atom) unfold follows in tt in
+        let g2 : 𝟘 ≤ q - r = lin rq' (reify atom) unfold follows in tt in
+        let g3 : 𝟘 ≤ R - r = lin (rR & qR & rq' & q0) (reify atom) unfold follows in tt in
+        lin (g1 ✕ g3 & uq ✕ g2) (reify atom) unfold follows in tt)
+
+-- j r (r + h) (7000 - 2 r - h) for the computed ramp and hold bounds the distance of the optimum.
+pub cut_bound : (D v a j rs hs cs r h : ℝ) → 𝟘 < j → 𝟘 ≤ v → 𝟘 ≤ a
+    → Solved D v a j rs hs cs → Within rs hs cs
+    → 𝟘 ≤ r → 𝟘 ≤ h → whole 2 * r + h ≤ whole 3500
+    → ((h ≡ 𝟘) × ((𝟙 - whole 4 * uR) * v ≤ j * r * r))
+      ⊎ (((𝟙 - whole 4 * uR) * v ≤ j * r * (r + h)) × ((𝟙 - uR) * a ≤ j * r))
+    → (𝟙 - whole 4 * uR) * D ≤ j * r * (r + h) * (whole 7000 - whole 2 * r - h)
+cut_bound D v a j rs hs cs r h hj v0 a0 s t r0 h0 R3 at =
+    let j0 : 𝟘 ≤ j = ≤_of_< 𝟘 j hj in
+    let rs0 = s.0 in let hs0 = s.1 in let cs0 = s.2 in
+    let pk = peaks D v a j rs hs cs s in
+    let m = main_bound D v a j rs hs cs j0 s t in
+    let D0 = m.2 in
+    let um : 𝟘 ≤ 𝟙 - uR = lin (u_small & u_nn) (reify atom) unfold follows in tt in
+    let R = whole 2 * r + h in
+    let Rs = whole 2 * rs + hs in
+    let Ws = j * rs * (rs + hs) in
+    let jrs : 𝟘 ≤ j * rs = lin (j0 ✕ rs0) (reify atom) unfold follows in tt in
+    let ys : 𝟘 ≤ rs + hs = lin (rs0 & hs0) (reify atom) unfold follows in tt in
+    let Ws0 : 𝟘 ≤ Ws = lin (jrs ✕ ys) (reify atom) unfold follows in tt in
+    let Rs0 : 𝟘 ≤ Rs = lin (rs0 & hs0) (reify atom) unfold follows in tt in
+    let Rs3 : 𝟘 ≤ whole 3500 - Rs = lin (t & cs0) (reify atom) unfold follows in tt in
+    let back : 𝟘 ≤ whole 7000 - R = lin (R3 & r0 & h0) (reify atom) unfold follows in tt in
+    let backs : 𝟘 ≤ whole 7000 - Rs = lin (Rs3 & Rs0) (reify atom) unfold follows in tt in
+    let slack : 𝟘 ≤ whole 7000 - whole 2 * Rs - cs = lin t (reify atom) unfold follows in tt in
+    let DWs : D ≤ Ws * (whole 7000 - Rs) =
+      lin (Ws0 ✕ slack & of_≡ s.3) (reify atom) unfold follows in tt in
+    let less : (𝟙 - whole 4 * uR) * D ≤ (𝟙 - uR) * D =
+      lin (u_nn ✕ D0) (reify atom) unfold follows in tt in
+    let G = (𝟙 - whole 4 * uR) * D ≤ j * r * (r + h) * (whole 7000 - whole 2 * r - h) in
+    ≤_cases R Rs (≤_stable _ _)
+      (λ up.
+        let wv : (𝟙 - whole 4 * uR) * v ≤ j * r * (r + h) =
+          elim at [
+            | inl al ↦
+                lin (al.1 & multiple (j * r) (of_≡ al.0)) (reify atom) unfold follows in tt
+            | inr be ↦ be.0
+          ] in
+        let gap : 𝟘 ≤ v - Ws = lin pk.1 (reify atom) unfold follows in tt in
+        let dR : 𝟘 ≤ Rs - R = lin up (reify atom) unfold follows in tt in
+        let Dv : D ≤ v * (whole 7000 - R) =
+          lin (DWs & gap ✕ backs & v0 ✕ dR) (reify atom) unfold follows in tt in
+        let u4 : 𝟘 ≤ 𝟙 - whole 4 * uR = lin u_small (reify atom) unfold follows in tt in
+        let wv' : 𝟘 ≤ j * r * (r + h) - (𝟙 - whole 4 * uR) * v =
+          lin wv (reify atom) unfold follows in tt in
+        let Dv' : 𝟘 ≤ v * (whole 7000 - R) - D = lin Dv (reify atom) unfold follows in tt in
+        lin (u4 ✕ Dv' & wv' ✕ back) (reify atom) unfold follows in tt)
+      (λ down.
+        let dR : 𝟘 ≤ R - Rs = lin down (reify atom) unfold follows in tt in
+        -- half the ramp time of the optimum
+        let S = rat (1 // 2) * Rs in
+        let half : 𝟘 ≤ rat {R = ℝ} (1 // 2) = rat_mono Q.𝟘 (1 // 2) (unfold computes in tt) in
+        let two_half : rat {R = ℝ} (1 // 2) * whole 2 ≡ 𝟙 =
+          ring (reify atom) (unfold alike in tt) in
+        let SS : S + S ≡ Rs =
+          to_≡ (lin (multiple Rs (of_≡ two_half)) (reify atom) unfold follows in tt) in
+        let S0 : 𝟘 ≤ S = lin (half ✕ Rs0) (reify atom) unfold follows in tt in
+        -- the jerk alone bounds the peak velocity of the optimum
+        let peak_j : Ws ≤ j * (S * S) =
+          let e : 𝟘 ≤ (S - rs) * (S - rs) = reals.Solver.Linear.square_nonneg ℝ_algebra (S - rs) in
+          lin (j0 ✕ e & multiple (j * rs) (of_≡ SS)) (reify atom) unfold follows in tt in
+        elim at [
+          | inl al ↦
+              let h_eq = al.0 in
+              let Sr : S ≤ r = lin (down & of_≡ SS & of_≡ h_eq) (reify atom) unfold follows in tt in
+              let r1 : r ≤ whole 1750 = lin (R3 & h0) (reify atom) unfold follows in tt in
+              let grow = square_grows S r S0 Sr r1 in
+              let gap : 𝟘 ≤ j * (S * S) - Ws = lin peak_j (reify atom) unfold follows in tt in
+              let more : 𝟘 ≤ r * r * (whole 7000 - whole 2 * r) - S * S * (whole 7000 - whole 2 * S) =
+                lin grow (reify atom) unfold follows in tt in
+              let DS : D ≤ j * (S * S) * (whole 7000 - Rs) =
+                lin (DWs & gap ✕ backs) (reify atom) unfold follows in tt in
+              let Dr : D ≤ j * (r * r) * (whole 7000 - whole 2 * r) =
+                lin (DS & j0 ✕ more & multiple (j * (S * S)) (of_≡ SS))
+                  (reify atom) unfold follows in tt in
+              let shrink : 𝟘 ≤ uR * D = lin (u_nn ✕ D0) (reify atom) unfold follows in tt in
+              lin (shrink & Dr
+                   & multiple (j * r * (whole 7000 - whole 2 * r - h)) (of_≡ h_eq)
+                   & multiple (j * r * r) (of_≡ h_eq))
+                (reify atom) unfold follows in tt
+          | inr be ↦
+              let ij = inv j (inr hj) in
+              let j_inv : j * ij ≡ 𝟙 = mul-inv j (inr hj) in
+              let q = a * ij in
+              let jq : j * q ≡ a =
+                to_≡ (lin (multiple a (of_≡ j_inv)) (reify atom) unfold follows in tt) in
+              let q0 : 𝟘 ≤ q =
+                cancel 𝟘 q j (positive j hj) (lin (a0 & of_≡ jq) (reify atom) unfold follows in tt) in
+              let rr : r + r ≤ R = lin h0 (reify atom) unfold follows in tt in
+              let lo : (𝟙 - uR) * q ≤ r =
+                cancel _ _ j (positive j hj)
+                  (lin (be.1 & multiple (𝟙 - uR) (of_≡ jq)) (reify atom) unfold follows in tt) in
+              let rsq : rs ≤ q =
+                cancel _ _ j (positive j hj)
+                  (lin (pk.0 & of_≡ jq) (reify atom) unfold follows in tt) in
+              let W0 : 𝟘 ≤ j * (whole 7000 - R) =
+                lin (j0 ✕ back) (reify atom) unfold follows in tt in
+              -- from a bound by the ramp q, the computed ramp r follows
+              let finish : (p : ℝ) → D ≤ j * (p * (R - p)) * (whole 7000 - R)
+                  → (𝟙 - uR) * (p * (R - p)) ≤ r * (R - r) → G =
+                λ p Dp sr.
+                  let Dp' : 𝟘 ≤ j * (p * (R - p)) * (whole 7000 - R) - D =
+                    lin Dp (reify atom) unfold follows in tt in
+                  let sr' : 𝟘 ≤ r * (R - r) - (𝟙 - uR) * (p * (R - p)) =
+                    lin sr (reify atom) unfold follows in tt in
+                  lin (less & um ✕ Dp' & W0 ✕ sr') (reify atom) unfold follows in tt in
+              ≤_cases q S (≤_stable _ _)
+                (λ qS.
+                  let qR : q + q ≤ R = lin (qS & of_≡ SS & down) (reify atom) unfold follows in tt in
+                  let room : 𝟘 ≤ Rs - rs - q =
+                    lin (rsq & qS & of_≡ SS) (reify atom) unfold follows in tt in
+                  let le = below_half rs q Rs rsq room in
+                  let le' : 𝟘 ≤ q * (Rs - q) - rs * (Rs - rs) =
+                    lin le (reify atom) unfold follows in tt in
+                  let gap : 𝟘 ≤ j * (q * (Rs - q)) - Ws =
+                    lin (j0 ✕ le') (reify atom) unfold follows in tt in
+                  let DS : D ≤ j * (q * (Rs - q)) * (whole 7000 - Rs) =
+                    lin (DWs & gap ✕ backs) (reify atom) unfold follows in tt in
+                  let grows = linear_grows q Rs R q0 down
+                        (lin (R3 & Rs3 & q0) (reify atom) unfold follows in tt) in
+                  let more : 𝟘 ≤ q * (R - q) * (whole 7000 - R) - q * (Rs - q) * (whole 7000 - Rs) =
+                    lin grows (reify atom) unfold follows in tt in
+                  finish q (lin (DS & j0 ✕ more) (reify atom) unfold follows in tt)
+                    (short_ramp q r R q0 qR rr lo))
+                (λ Sq.
+                  let T2 = rat (1 // 2) * R in
+                  let TT : T2 + T2 ≡ R =
+                    to_≡ (lin (multiple R (of_≡ two_half)) (reify atom) unfold follows in tt) in
+                  let ST : S ≤ T2 =
+                    lin (down & of_≡ SS & of_≡ TT) (reify atom) unfold follows in tt in
+                  ≤_cases q T2 (≤_stable _ _)
+                    (λ qT.
+                      let qR : q + q ≤ R = lin (qT & of_≡ TT) (reify atom) unfold follows in tt in
+                      let q1 : q ≤ whole 1750 =
+                        lin (qR & R3) (reify atom) unfold follows in tt in
+                      let grow = square_grows S q S0 Sq q1 in
+                      let gap : 𝟘 ≤ j * (S * S) - Ws =
+                        lin peak_j (reify atom) unfold follows in tt in
+                      let more : 𝟘 ≤ q * q * (whole 7000 - whole 2 * q)
+                                  - S * S * (whole 7000 - whole 2 * S) =
+                        lin grow (reify atom) unfold follows in tt in
+                      let DS : D ≤ j * (S * S) * (whole 7000 - Rs) =
+                        lin (DWs & gap ✕ backs) (reify atom) unfold follows in tt in
+                      let qq : 𝟘 ≤ q + q = lin q0 (reify atom) unfold follows in tt in
+                      let grows = linear_grows q (q + q) R q0 qR
+                            (lin (R3 & q1 & q0) (reify atom) unfold follows in tt) in
+                      let more2 : 𝟘 ≤ q * (R - q) * (whole 7000 - R)
+                                  - q * (q + q - q) * (whole 7000 - (q + q)) =
+                        lin grows (reify atom) unfold follows in tt in
+                      let Dq : D ≤ j * (q * (R - q)) * (whole 7000 - R) =
+                        lin (DS & j0 ✕ more & j0 ✕ more2 & multiple (j * (S * S)) (of_≡ SS))
+                          (reify atom) unfold follows in tt in
+                      finish q Dq (short_ramp q r R q0 qR rr lo))
+                    (λ Tq.
+                      let T0 : 𝟘 ≤ T2 = lin (ST & S0) (reify atom) unfold follows in tt in
+                      let TR : T2 + T2 ≤ R = lin (of_≡ TT) (reify atom) unfold follows in tt in
+                      let T1 : T2 ≤ whole 1750 =
+                        lin (TR & R3) (reify atom) unfold follows in tt in
+                      let grow = square_grows S T2 S0 ST T1 in
+                      let gap : 𝟘 ≤ j * (S * S) - Ws =
+                        lin peak_j (reify atom) unfold follows in tt in
+                      let more : 𝟘 ≤ T2 * T2 * (whole 7000 - whole 2 * T2)
+                                  - S * S * (whole 7000 - whole 2 * S) =
+                        lin grow (reify atom) unfold follows in tt in
+                      let DS : D ≤ j * (S * S) * (whole 7000 - Rs) =
+                        lin (DWs & gap ✕ backs) (reify atom) unfold follows in tt in
+                      let DT : D ≤ j * (T2 * (R - T2)) * (whole 7000 - R) =
+                        lin (DS & j0 ✕ more & multiple (j * (S * S)) (of_≡ SS)
+                             & multiple (j * (T2 * T2)) (of_≡ TT)
+                             & multiple (j * T2 * (whole 7000 - R)) (of_≡ TT))
+                          (reify atom) unfold follows in tt in
+                      let um_lo : (𝟙 - uR) * T2 ≤ r =
+                        let gq : 𝟘 ≤ q - T2 = lin Tq (reify atom) unfold follows in tt in
+                        lin (lo & um ✕ gq) (reify atom) unfold follows in tt in
+                      finish T2 DT (short_ramp T2 r R T0 TR rr um_lo)))
+        ])
+
+-- ---- The exact test decides the horizon
+
+contra : {G : Type 0} → (x y : ℚ) → Q.◌<◌ x y → rat {R = ℝ} y ≤ rat x → G
+contra x y lt h =
+    let le = rat_reflects y x h in
+    let no : Q.◌<◌ Q.𝟘 Q.𝟘 = QR.lin (lt & le) (reify atom) unfold follows in tt in
+    absurd (<_irrefl Q.𝟘 no)
+
+-- Without reaching the acceleration limit: the velocity limit is met before the ramps reach it.
+short : (v a j r h c : ℝ) → 𝟘 < a → 𝟘 < j → v * j ≤ a * a → 𝟘 ≤ h → Side v a j r h c
+    → (h ≡ 𝟘) × (j * r ≤ a) × (j * r * r ≤ v) × ((c ≡ 𝟘) ⊎ (j * r * r ≡ v))
+short v a j r h c ha hj va h0 side =
+    elim side [
+      | inl al ↦ al
+      | inr be ↦
+          let j0 : 𝟘 ≤ j = ≤_of_< 𝟘 j hj in
+          let a0 : 𝟘 ≤ a = ≤_of_< 𝟘 a ha in
+          let top : 𝟘 ≤ v - a * (r + h) = lin be.1 (reify atom) unfold follows in tt in
+          let ah : (j * h) * a ≤ 𝟘 * a =
+            lin (va & j0 ✕ top & multiple a (of_≡ be.0)) (reify atom) unfold follows in tt in
+          let jh : j * h ≤ 𝟘 = cancel _ _ a (positive a ha) ah in
+          let hle : h ≤ 𝟘 =
+            cancel _ _ j (positive j hj) (lin jh (reify atom) unfold follows in tt) in
+          let h_eq : h ≡ 𝟘 = ≤_antisymm h 𝟘 hle h0 in
+          (h_eq,
+           lin (of_≡ be.0) (reify atom) unfold follows in tt,
+           lin (be.1 & multiple (a) (of_≡ h_eq) & multiple r (of_≡ be.0))
+             (reify atom) unfold follows in tt,
+           elim be.2 [
+             | inl cz ↦ inl cz
+             | inr full ↦
+                 inr (to_≡ (lin (of_≡ full & multiple a (of_≡ h_eq) & multiple r (of_≡ be.0))
+                             (reify atom) unfold follows in tt))
+           ])
+    ]
+
+pub fits_within : (D V A J : ℚ) (r h c : ℝ)
+    → Q.◌<◌ Q.𝟘 V → Q.◌<◌ Q.𝟘 A → Q.◌<◌ Q.𝟘 J
+    → Solved (rat D) (rat V) (rat A) (rat J) r h c
+    → FitsQ D V A J → Within r h c
+fits_within D V A J r h c hV hA hJ s fits =
+    let d = rat {R = ℝ} D in
+    let v = rat {R = ℝ} V in
+    let a = rat {R = ℝ} A in
+    let j = rat {R = ℝ} J in
+    let hv : 𝟘 < v = rat-pos ℝ V hV in
+    let ha : 𝟘 < a = rat-pos ℝ A hA in
+    let hj : 𝟘 < j = rat-pos ℝ J hJ in
+    let v0 : 𝟘 ≤ v = ≤_of_< 𝟘 v hv in
+    let a0 : 𝟘 ≤ a = ≤_of_< 𝟘 a ha in
+    let j0 : 𝟘 ≤ j = ≤_of_< 𝟘 j hj in
+    let r0 = s.0 in
+    let h0 = s.1 in
+    let c0 = s.2 in
+    let vj : rat {R = ℝ} (Q.◌*◌ V J) ≡ v * j = rat-mul V J in
+    let aa : rat {R = ℝ} (Q.◌*◌ A A) ≡ a * a = rat-mul A A in
+    let aj : rat {R = ℝ} (Q.◌*◌ A J) ≡ a * j = rat-mul A J in
+    let stab = ≤_stable (whole 4 * r + whole 2 * h + c) (whole 7000) in
+    obtain stab s.4 (λ side. elim fits [
+      | inl one ↦
+          let va : v * j ≤ a * a =
+            lin (rat_mono _ _ one.0 & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt in
+          let al = short v a j r h c ha hj va h0 side in
+          let h_eq = al.0 in
+          elim one.1 [
+            | inl low ↦
+                let vmax : v ≤ whole 3062500 * j =
+                  lin (rat_mono _ _ low.0 & of_≡ (rat-mul (nat 3062500) J))
+                    (reify atom) unfold follows in tt in
+                let dmax : d ≤ whole 7000 * v =
+                  lin (rat_mono _ _ low.1 & of_≡ (rat-mul (nat 7000) V))
+                    (reify atom) unfold follows in tt in
+                let rr : (r - whole 1750) * (r + whole 1750) * j ≤ 𝟘 * j =
+                  lin (al.2 & vmax) (reify atom) unfold follows in tt in
+                let prod : (r - whole 1750) * (r + whole 1750) ≤ 𝟘 = cancel _ _ j (positive j hj) rr in
+                let sum_pos : ¬ (r + whole 1750 ≤ 𝟘) =
+                  above _ (nat 1750) (QR.lin tt (reify atom) unfold follows in tt) (lin r0 (reify atom) unfold follows in tt) in
+                let r1 : r - whole 1750 ≤ 𝟘 =
+                  cancel _ _ (r + whole 1750) sum_pos
+                    (lin prod (reify atom) unfold follows in tt) in
+                elim al.3 [
+                  | inl cz ↦
+                      lin (r1 & of_≡ h_eq & of_≡ cz) (reify atom) unfold follows in tt
+                  | inr full ↦
+                      -- the cruise covers D at velocity v
+                      let dv : d ≡ v * (whole 2 * r + c) =
+                        to_≡ (lin (of_≡ s.3
+                                   & multiple (j * r * (whole 2 * r + h + c) + j * r * (whole 2 * r + h + c) - j * r * (whole 2 * r + h + c)) (of_≡ h_eq)
+                                   & multiple (whole 2 * r + c) (of_≡ full)
+                                   & multiple (j * r * r) (of_≡ h_eq))
+                          (reify atom) unfold follows in tt) in
+                      let in_time : whole 2 * r + c ≤ whole 7000 =
+                        cancel _ _ v (positive v hv)
+                          (lin (dmax & of_≡ dv) (reify atom) unfold follows in tt) in
+                      let b = whole 7000 - whole 2 * r - c in
+                      let b0 : 𝟘 ≤ b = lin in_time (reify atom) unfold follows in tt in
+                      let cube : rat {R = ℝ} (Q.◌*◌ (nat 4) (Q.◌*◌ (Q.◌*◌ V V) V))
+                          ≡ whole 4 * (v * v * v) =
+                        rat-mul (nat 4) _
+                        ∙ ap (λ z. whole 4 * z) (rat-mul (Q.◌*◌ V V) V ∙ ap (λ z. z * v) (rat-mul V V)) in
+                      let gapq : rat {R = ℝ} (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D) ≡ whole 7000 * v - d =
+                        rat-sub (Q.◌*◌ (nat 7000) V) D ∙ ap (λ z. z - d) (rat-mul (nat 7000) V) in
+                      let sqq : rat {R = ℝ} (Q.◌*◌ J (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                            (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)))
+                          ≡ j * ((whole 7000 * v - d) * (whole 7000 * v - d)) =
+                        rat-mul J _
+                        ∙ ap (λ z. j * z) (rat-mul (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                              (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                            ∙ ap (λ z. z * z) gapq) in
+                      let cond : whole 4 * (v * v * v) ≤ j * ((whole 7000 * v - d) * (whole 7000 * v - d)) =
+                        subst (λ z. z ≤ j * ((whole 7000 * v - d) * (whole 7000 * v - d))) cube
+                          (subst (λ z. rat (Q.◌*◌ (nat 4) (Q.◌*◌ (Q.◌*◌ V V) V)) ≤ z) sqq
+                            (rat_mono _ _ low.2)) in
+                      let gv : whole 7000 * v - d ≡ v * b =
+                        to_≡ (lin (of_≡ dv) (reify atom) unfold follows in tt) in
+                      let cond2 : whole 4 * (v * v * v) ≤ j * ((v * b) * (v * b)) =
+                        subst (λ z. whole 4 * (v * v * v) ≤ j * (z * z)) gv cond in
+                      let jvv : ¬ (j * v * v ≤ 𝟘) =
+                        positive_mul (j * v) v (positive_mul j v (positive j hj) (positive v hv))
+                          (positive v hv) in
+                      let sq : (whole 4 * (r * r)) * (j * v * v) ≤ (b * b) * (j * v * v) =
+                        lin (cond2 & multiple (whole 4 * v * v) (of_≡ full))
+                          (reify atom) unfold follows in tt in
+                      let sq' : whole 4 * (r * r) ≤ b * b =
+                        cancel _ _ (j * v * v) jvv sq in
+                      let sum : ¬ (whole 2 * r + b ≤ 𝟘) =
+                        λ z.
+                          let rz : r ≤ 𝟘 = lin (z & b0) (reify atom) unfold follows in tt in
+                          let r_eq : r ≡ 𝟘 = ≤_antisymm r 𝟘 rz r0 in
+                          let vz : v ≤ 𝟘 =
+                            lin (of_≡ full & multiple (j * r) (of_≡ r_eq))
+                              (reify atom) unfold follows in tt in
+                          positive v hv vz in
+                      let le : whole 2 * r - b ≤ 𝟘 =
+                        cancel _ _ (whole 2 * r + b) sum
+                          (lin sq' (reify atom) unfold follows in tt) in
+                      lin (le & of_≡ h_eq) (reify atom) unfold follows in tt
+                ]
+            | inr high ↦
+                let dmax : d ≤ whole 10718750000 * j =
+                  lin (rat_mono _ _ high.1 & of_≡ (rat-mul (nat 10718750000) J))
+                    (reify atom) unfold follows in tt in
+                -- with D within 2 j 1750³, a ramp r covering at most D is at most 1750
+                let small : whole 2 * j * r * r * r ≤ d → r ≤ whole 1750 =
+                  λ cover.
+                    let q = r * r + whole 1750 * r + whole 3062500 in
+                    let qp : ¬ (q ≤ 𝟘) =
+                      above q (nat 3062500) (QR.lin tt (reify atom) unfold follows in tt)
+                        (lin (r0 ✕ r0 & r0) (reify atom) unfold follows in tt) in
+                    let cube : ((r - whole 1750) * q) * j ≤ 𝟘 * j =
+                      lin (cover & dmax) (reify atom) unfold follows in tt in
+                    let prod : (r - whole 1750) * q ≤ 𝟘 = cancel _ _ j (positive j hj) cube in
+                    let r1 : r - whole 1750 ≤ 𝟘 =
+                      cancel _ _ q (qp) (lin prod (reify atom) unfold follows in tt) in
+                    lin r1 (reify atom) unfold follows in tt in
+                elim al.3 [
+                  | inl cz ↦
+                      let cover : whole 2 * j * r * r * r ≤ d =
+                        lin (of_≡ s.3 & multiple (j * r * (whole 2 * r)) (of_≡ h_eq)
+                             & multiple (j * r * r) (of_≡ h_eq) & multiple (j * r * r) (of_≡ cz)
+                             & multiple (j * r * h) (of_≡ cz) & multiple (j * r * h) (of_≡ h_eq))
+                          (reify atom) unfold follows in tt in
+                      lin (small cover & of_≡ h_eq & of_≡ cz) (reify atom) unfold follows in tt
+                  | inr full ↦
+                      let jrr0 : 𝟘 ≤ j * r * r =
+                        let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+                        lin (jr0 ✕ r0) (reify atom) unfold follows in tt in
+                      let cover : whole 2 * j * r * r * r ≤ d =
+                        lin (jrr0 ✕ c0 & of_≡ s.3 & multiple (j * r * (whole 2 * r + h + c)) (of_≡ h_eq)
+                             & multiple (j * r * r) (of_≡ h_eq))
+                          (reify atom) unfold follows in tt in
+                      let r1 = small cover in
+                      let up : 𝟘 ≤ whole 1750 - r = lin r1 (reify atom) unfold follows in tt in
+                      let sq : 𝟘 ≤ (whole 1750 - r) * (whole 1750 + r) =
+                        let w : 𝟘 ≤ whole 1750 + r = lin r0 (reify atom) unfold follows in tt in
+                        lin (up ✕ w) (reify atom) unfold follows in tt in
+                      let vle : v ≤ whole 3062500 * j =
+                        lin (j0 ✕ sq & of_≡ full) (reify atom) unfold follows in tt in
+                      contra _ _ high.0
+                        (lin (vle & of_≡ (rat-mul (nat 3062500) J)) (reify atom) unfold follows in tt)
+                ]
+          ]
+      | inr two ↦
+          let va_lt = two.0 in
+          let aa_le : a * a ≤ v * j =
+            let le : Q.◌≤◌ (Q.◌*◌ A A) (Q.◌*◌ V J) =
+              QR.lin va_lt (reify atom) unfold follows in tt in
+            lin (rat_mono _ _ le & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt in
+          -- a velocity reached without the acceleration limit would contradict A² < V J
+          let no_full : j * r ≤ a → j * r * r ≡ v → Within r h c =
+            λ jr full.
+              let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+              let gap : 𝟘 ≤ a - j * r = lin jr (reify atom) unfold follows in tt in
+              let sum : 𝟘 ≤ a + j * r = lin (a0 & jr0) (reify atom) unfold follows in tt in
+              let le : v * j ≤ a * a =
+                lin (gap ✕ sum & multiple j (of_≡ full)) (reify atom) unfold follows in tt in
+              contra _ _ va_lt (lin (le & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt) in
+          elim two.1 [
+            | inl near ↦
+                let reach : v * j + a * a ≤ whole 3500 * (a * j) =
+                  lin (rat_mono _ _ near.0
+                       & of_≡ (rat-add (Q.◌*◌ V J) (Q.◌*◌ A A) ∙ ap₂ ◌+◌ vj aa)
+                       & of_≡ (rat-mul (nat 3500) (Q.◌*◌ A J) ∙ ap (λ z. whole 3500 * z) aj))
+                    (reify atom) unfold follows in tt in
+                let lhsq : rat {R = ℝ}
+                      (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ D A) J) (Q.◌*◌ V (Q.◌*◌ V J)))
+                             (Q.◌*◌ V (Q.◌*◌ A A)))
+                    ≡ d * a * j + v * (v * j) + v * (a * a) =
+                  rat-add _ _
+                  ∙ ap₂ ◌+◌
+                      (rat-add _ _
+                       ∙ ap₂ ◌+◌ (rat-mul (Q.◌*◌ D A) J ∙ ap (λ z. z * j) (rat-mul D A))
+                                  (rat-mul V _ ∙ ap (λ z. v * z) vj))
+                      (rat-mul V _ ∙ ap (λ z. v * z) aa) in
+                let rhsq : rat {R = ℝ} (Q.◌*◌ (nat 7000) (Q.◌*◌ (Q.◌*◌ V A) J))
+                    ≡ whole 7000 * (v * a * j) =
+                  rat-mul (nat 7000) _
+                  ∙ ap (λ z. whole 7000 * z) (rat-mul (Q.◌*◌ V A) J ∙ ap (λ z. z * j) (rat-mul V A)) in
+                let room : d * a * j + v * (v * j) + v * (a * a) ≤ whole 7000 * (v * a * j) =
+                  lin (rat_mono _ _ near.1 & of_≡ lhsq & of_≡ rhsq) (reify atom) unfold follows in tt in
+                elim side [
+                  | inl al ↦
+                      elim al.3 [
+                        | inl cz ↦
+                            let two_aa : a * (a + a) ≤ a * (whole 3500 * j) =
+                              lin (aa_le & reach) (reify atom) unfold follows in tt in
+                            let amax : a + a ≤ whole 3500 * j =
+                              cancel _ _ a (positive a ha)
+                                (lin two_aa (reify atom) unfold follows in tt) in
+                            let r1 : r ≤ whole 1750 =
+                              cancel _ _ j (positive j hj)
+                                (lin (al.1 & amax) (reify atom) unfold follows in tt) in
+                            lin (r1 & of_≡ al.0 & of_≡ cz) (reify atom) unfold follows in tt
+                        | inr full ↦ no_full al.1 full
+                      ]
+                  | inr be ↦
+                      let jr = be.0 in
+                      elim be.2 [
+                        | inl cz ↦
+                            let gap : 𝟘 ≤ v - a * (r + h) =
+                              lin be.1 (reify atom) unfold follows in tt in
+                            let le : (whole 4 * r + whole 2 * h) * (a * j) ≤ whole 7000 * (a * j) =
+                              lin (reach & j0 ✕ gap & multiple a (of_≡ jr))
+                                (reify atom) unfold follows in tt in
+                            let t : whole 4 * r + whole 2 * h ≤ whole 7000 =
+                              cancel _ _ (a * j) (positive_mul a j (positive a ha) (positive j hj)) le in
+                            lin (t & of_≡ cz) (reify atom) unfold follows in tt
+                        | inr full ↦
+                            let z = whole 2 * r + h + c in
+                            let dz : d ≡ v * z =
+                              to_≡ (lin (of_≡ s.3 & multiple (z * (r + h)) (of_≡ jr)
+                                         & multiple z (of_≡ full))
+                                (reify atom) unfold follows in tt) in
+                            let le : (z * a * j + v * j + a * a) * v ≤ (whole 7000 * (a * j)) * v =
+                              lin (room & multiple (a * j) (of_≡ dz)) (reify atom) unfold follows in tt in
+                            let le' : z * a * j + v * j + a * a ≤ whole 7000 * (a * j) =
+                              cancel _ _ v (positive v hv) le in
+                            let le2 : (whole 4 * r + whole 2 * h + c) * (a * j) ≤ whole 7000 * (a * j) =
+                              lin (le' & multiple j (of_≡ full) & multiple a (of_≡ jr))
+                                (reify atom) unfold follows in tt in
+                            cancel _ _ (a * j) (positive_mul a j (positive a ha) (positive j hj)) le2
+                      ]
+                ]
+            | inr far ↦
+                let reach_lt = far.0 in
+                -- the time to reach v exceeds 3500 s
+                let beyond : v * j + a * a ≤ whole 3500 * (a * j) → Within r h c =
+                  λ le.
+                    contra _ _ reach_lt
+                      (lin (le
+                            & of_≡ (rat-add (Q.◌*◌ V J) (Q.◌*◌ A A) ∙ ap₂ ◌+◌ vj aa)
+                            & of_≡ (rat-mul (nat 3500) (Q.◌*◌ A J) ∙ ap (λ z. whole 3500 * z) aj))
+                        (reify atom) unfold follows in tt) in
+                elim far.1 [
+                  | inl strong ↦
+                      let amin : whole 1750 * j ≤ a =
+                        lin (rat_mono _ _ strong.0 & of_≡ (rat-mul (nat 1750) J))
+                          (reify atom) unfold follows in tt in
+                      let dmax : d ≤ whole 10718750000 * j =
+                        lin (rat_mono _ _ strong.1 & of_≡ (rat-mul (nat 10718750000) J))
+                          (reify atom) unfold follows in tt in
+                      let small : whole 2 * j * r * r * r ≤ d → r ≤ whole 1750 =
+                        λ cover.
+                          let q = r * r + whole 1750 * r + whole 3062500 in
+                          let qp : ¬ (q ≤ 𝟘) =
+                            above q (nat 3062500) (QR.lin tt (reify atom) unfold follows in tt)
+                              (lin (r0 ✕ r0 & r0) (reify atom) unfold follows in tt) in
+                          let cube : ((r - whole 1750) * q) * j ≤ 𝟘 * j =
+                            lin (cover & dmax) (reify atom) unfold follows in tt in
+                          let prod : (r - whole 1750) * q ≤ 𝟘 = cancel _ _ j (positive j hj) cube in
+                          let r1 : r - whole 1750 ≤ 𝟘 =
+                            cancel _ _ q (qp) (lin prod (reify atom) unfold follows in tt) in
+                          lin r1 (reify atom) unfold follows in tt in
+                      elim side [
+                        | inl al ↦
+                            elim al.3 [
+                              | inl cz ↦
+                                  let cover : whole 2 * j * r * r * r ≤ d =
+                                    lin (of_≡ s.3 & multiple (j * r * (whole 2 * r)) (of_≡ al.0)
+                                         & multiple (j * r * r) (of_≡ al.0) & multiple (j * r * r) (of_≡ cz)
+                                         & multiple (j * r * h) (of_≡ cz) & multiple (j * r * h) (of_≡ al.0))
+                                      (reify atom) unfold follows in tt in
+                                  lin (small cover & of_≡ al.0 & of_≡ cz) (reify atom) unfold follows in tt
+                              | inr full ↦ no_full al.1 full
+                            ]
+                        | inr be ↦
+                            let jr = be.0 in
+                            let rmin : whole 1750 ≤ r =
+                              cancel _ _ j (positive j hj)
+                                (lin (amin & of_≡ jr) (reify atom) unfold follows in tt) in
+                            elim be.2 [
+                              | inl cz ↦
+                                  let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+                                  let jrr0 : 𝟘 ≤ j * r * r = lin (jr0 ✕ r0) (reify atom) unfold follows in tt in
+                                  let jrh0 : 𝟘 ≤ j * r * h = lin (jr0 ✕ h0) (reify atom) unfold follows in tt in
+                                  let cover : whole 2 * j * r * r * r ≤ d =
+                                    let h3 : 𝟘 ≤ whole 3 * r + h = lin (r0 & h0) (reify atom) unfold follows in tt in
+                                    lin (jrh0 ✕ h3 & of_≡ s.3 & multiple (j * r * (r + h)) (of_≡ cz))
+                                      (reify atom) unfold follows in tt in
+                                  let r_eq : r ≡ whole 1750 = ≤_antisymm r (whole 1750) (small cover) rmin in
+                                  let base : 𝟘 ≤ j * whole 1750 = lin j0 (reify atom) unfold follows in tt in
+                                  let hz : h * (whole 5250 + h) * (j * whole 1750) ≤ 𝟘 * (j * whole 1750) =
+                                    lin (dmax & of_≡ s.3
+                                         & multiple (j * (r + h) * (whole 2 * r + h)) (of_≡ r_eq)
+                                         & multiple (j * whole 1750 * (whole 3 * whole 1750 + whole 2 * h + r + r - whole 2 * whole 1750 + h - h)) (of_≡ r_eq)
+                                         & multiple (j * r * (r + h)) (of_≡ cz)
+                                         & multiple (j * whole 1750 * whole 2 * h) (of_≡ r_eq)
+                                         & multiple (j * whole 1750 * whole 2 * whole 1750) (of_≡ r_eq))
+                                      (reify atom) unfold follows in tt in
+                                  let p1750 : ¬ (whole 1750 ≤ 𝟘) =
+                                    above _ (nat 1750) (QR.lin tt (reify atom) unfold follows in tt)
+                                      (lin (≤_refl ℝ_algebra 𝟘) (reify atom) unfold follows in tt) in
+                                  let jp : ¬ (j * whole 1750 ≤ 𝟘) =
+                                    positive_mul j (whole 1750) (positive j hj) p1750 in
+                                  let hz' : h * (whole 5250 + h) ≤ 𝟘 = cancel _ _ (j * whole 1750) jp hz in
+                                  let hp : ¬ (whole 5250 + h ≤ 𝟘) =
+                                    above _ (nat 5250) (QR.lin tt (reify atom) unfold follows in tt)
+                                      (lin h0 (reify atom) unfold follows in tt) in
+                                  let h1 : h ≤ 𝟘 =
+                                    cancel _ _ (whole 5250 + h) hp
+                                      (lin hz' (reify atom) unfold follows in tt) in
+                                  lin (h1 & of_≡ r_eq & of_≡ cz) (reify atom) unfold follows in tt
+                              | inr full ↦
+                                  -- D = a (r + h) z with 2 r + h > 3500 exceeds 2 j 1750³
+                                  let R = whole 2 * r + h in
+                                  let z = R + c in
+                                  let y = r + h in
+                                  let y1 : 𝟘 ≤ y - whole 1750 = lin (rmin & h0) (reify atom) unfold follows in tt in
+                                  let z1 : 𝟘 ≤ z - R = lin c0 (reify atom) unfold follows in tt in
+                                  let Rle : R ≤ whole 3500 =
+                                    let R0 : 𝟘 ≤ R = lin (r0 & h0) (reify atom) unfold follows in tt in
+                                    let jr1 : 𝟘 ≤ j * r - j * whole 1750 =
+                                      let ru : 𝟘 ≤ r - whole 1750 = lin rmin (reify atom) unfold follows in tt in lin (j0 ✕ ru)
+                                        (reify atom) unfold follows in tt in
+                                    let y0 : 𝟘 ≤ y = lin (r0 & h0) (reify atom) unfold follows in tt in
+                                    let jry : 𝟘 ≤ j * r * y - j * whole 1750 * whole 1750 =
+                                      let j7 : 𝟘 ≤ j * whole 1750 = lin j0 (reify atom) unfold follows in tt in
+                                      lin (jr1 ✕ y0 & j7 ✕ y1) (reify atom) unfold follows in tt in
+                                    let z0 : 𝟘 ≤ z = lin (R0 & c0) (reify atom) unfold follows in tt in
+                                    let big : 𝟘 ≤ j * whole 1750 * whole 1750 =
+                                      lin j0 (reify atom) unfold follows in tt in
+                                    let all : (R * j) * whole 3062500 ≤ (whole 3500 * j) * whole 3062500 =
+                                      lin (jry ✕ z0 & big ✕ z1 & dmax & of_≡ s.3)
+                                        (reify atom) unfold follows in tt in
+                                    
+                                    cancel _ _ j (positive j hj)
+                                      (lin all (reify atom) unfold follows in tt) in
+                                  beyond
+                                    (let gapR : 𝟘 ≤ whole 3500 - R = lin Rle (reify atom) unfold follows in tt in
+                                     let aj0 : 𝟘 ≤ a * j = lin (a0 ✕ j0) (reify atom) unfold follows in tt in
+                                     lin (aj0 ✕ gapR & multiple j (of_≡ full) & multiple a (of_≡ jr))
+                                       (reify atom) unfold follows in tt)
+                            ]
+                      ]
+                  | inr weak ↦
+                      let alt = weak.0 in
+                      let dmax : d * j + whole 3500 * (a * a) ≤ whole 12250000 * (a * j) =
+                        lin (rat_mono _ _ weak.1
+                             & of_≡ (rat-add (Q.◌*◌ D J) (Q.◌*◌ (nat 3500) (Q.◌*◌ A A))
+                                     ∙ ap₂ ◌+◌ (rat-mul D J)
+                                         (rat-mul (nat 3500) _ ∙ ap (λ z. whole 3500 * z) aa))
+                             & of_≡ (rat-mul (nat 12250000) (Q.◌*◌ A J)
+                                     ∙ ap (λ z. whole 12250000 * z) aj))
+                          (reify atom) unfold follows in tt in
+                      let amax : a ≤ whole 1750 * j =
+                        let le : Q.◌≤◌ A (Q.◌*◌ (nat 1750) J) =
+                          QR.lin alt (reify atom) unfold follows in tt in
+                        lin (rat_mono _ _ le & of_≡ (rat-mul (nat 1750) J))
+                          (reify atom) unfold follows in tt in
+                      let r1750 : j * r ≤ a → r ≤ whole 1750 =
+                        λ jr. cancel _ _ j (positive j hj)
+                                (lin (jr & amax) (reify atom) unfold follows in tt) in
+                      -- with D within its bound, the whole ramp time is at most 3500 s
+                      let ramp_time : j * r ≡ a → d ≡ a * (r + h) * (whole 2 * r + h)
+                          → whole 2 * r + h ≤ whole 3500 =
+                        λ jr dR.
+                          let R = whole 2 * r + h in
+                          let le : ((R - whole 3500) * (R + whole 3500 - r)) * (a * j)
+                              ≤ 𝟘 * (a * j) =
+                            lin (dmax & multiple j (of_≡ dR) & multiple (whole 3500 * a) (of_≡ jr))
+                              (reify atom) unfold follows in tt in
+                          let le' : (R - whole 3500) * (R + whole 3500 - r) ≤ 𝟘 =
+                            cancel _ _ (a * j) (positive_mul a j (positive a ha) (positive j hj)) le in
+                          let fp : ¬ (R + whole 3500 - r ≤ 𝟘) =
+                            above _ (nat 3500) (QR.lin tt (reify atom) unfold follows in tt)
+                              (lin (r0 & h0) (reify atom) unfold follows in tt) in
+                          let le2 : R - whole 3500 ≤ 𝟘 =
+                            cancel _ _ (R + whole 3500 - r) fp
+                              (lin le' (reify atom) unfold follows in tt) in
+                          lin le2 (reify atom) unfold follows in tt in
+                      elim side [
+                        | inl al ↦
+                            elim al.3 [
+                              | inl cz ↦
+                                  lin (r1750 al.1 & of_≡ al.0 & of_≡ cz) (reify atom) unfold follows in tt
+                              | inr full ↦ no_full al.1 full
+                            ]
+                        | inr be ↦
+                            let jr = be.0 in
+                            let r1 = r1750 (lin (of_≡ jr) (reify atom) unfold follows in tt) in
+                            elim be.2 [
+                              | inl cz ↦
+                                  let dR : d ≡ a * (r + h) * (whole 2 * r + h) =
+                                    to_≡ (lin (of_≡ s.3 & multiple ((r + h) * (whole 2 * r + h + c)) (of_≡ jr)
+                                               & multiple (a * (r + h)) (of_≡ cz))
+                                      (reify atom) unfold follows in tt) in
+                                  lin (ramp_time jr dR & of_≡ cz) (reify atom) unfold follows in tt
+                              | inr full ↦
+                                  let R = whole 2 * r + h in
+                                  let z = R + c in
+                                  let a_top : 𝟘 ≤ a * (r + h) = lin (v0 & of_≡ full) (reify atom) unfold follows in tt in
+                                  let z1 : 𝟘 ≤ z - R = lin c0 (reify atom) unfold follows in tt in
+                                  let low : a * (r + h) * R ≤ d =
+                                    lin (a_top ✕ z1 & of_≡ s.3 & multiple ((r + h) * z) (of_≡ jr))
+                                      (reify atom) unfold follows in tt in
+                                  let le : ((R - whole 3500) * (R + whole 3500 - r)) * (a * j)
+                                      ≤ 𝟘 * (a * j) =
+                                    let lo' : 𝟘 ≤ d - a * (r + h) * R = lin low (reify atom) unfold follows in tt in
+                                    lin (j0 ✕ lo' & dmax & multiple (whole 3500 * a) (of_≡ jr))
+                                      (reify atom) unfold follows in tt in
+                                  let le' : (R - whole 3500) * (R + whole 3500 - r) ≤ 𝟘 =
+                                    cancel _ _ (a * j) (positive_mul a j (positive a ha) (positive j hj)) le in
+                                  let fp : ¬ (R + whole 3500 - r ≤ 𝟘) =
+                            above _ (nat 3500) (QR.lin tt (reify atom) unfold follows in tt)
+                              (lin (r0 & h0) (reify atom) unfold follows in tt) in
+                                  let le2 : R - whole 3500 ≤ 𝟘 =
+                                    cancel _ _ (R + whole 3500 - r) fp
+                                      (lin le' (reify atom) unfold follows in tt) in
+                                  beyond
+                                    (let gapR : 𝟘 ≤ whole 3500 - R = lin le2 (reify atom) unfold follows in tt in
+                                     let aj0 : 𝟘 ≤ a * j = lin (a0 ✕ j0) (reify atom) unfold follows in tt in
+                                     lin (aj0 ✕ gapR & multiple j (of_≡ full) & multiple a (of_≡ jr))
+                                       (reify atom) unfold follows in tt)
+                            ]
+                      ]
+                ]
+          ]
+    ])
+
+contra_false : (x y : ℚ) → Q.◌<◌ x y → rat {R = ℝ} y ≤ rat x → ⊥
+contra_false x y lt h =
+    let le = rat_reflects y x h in
+    let no : Q.◌<◌ Q.𝟘 Q.𝟘 = QR.lin (lt & le) (reify atom) unfold follows in tt in
+    <_irrefl Q.𝟘 no
+
+pub over_beyond : (D V A J : ℚ) (r h c : ℝ)
+    → Q.◌<◌ Q.𝟘 V → Q.◌<◌ Q.𝟘 A → Q.◌<◌ Q.𝟘 J
+    → Solved (rat D) (rat V) (rat A) (rat J) r h c
+    → OverQ D V A J → Within r h c → ⊥
+over_beyond D V A J r h c hV hA hJ s over t =
+    let d = rat {R = ℝ} D in
+    let v = rat {R = ℝ} V in
+    let a = rat {R = ℝ} A in
+    let j = rat {R = ℝ} J in
+    let hv : 𝟘 < v = rat-pos ℝ V hV in
+    let ha : 𝟘 < a = rat-pos ℝ A hA in
+    let hj : 𝟘 < j = rat-pos ℝ J hJ in
+    let v0 : 𝟘 ≤ v = ≤_of_< 𝟘 v hv in
+    let a0 : 𝟘 ≤ a = ≤_of_< 𝟘 a ha in
+    let j0 : 𝟘 ≤ j = ≤_of_< 𝟘 j hj in
+    let r0 = s.0 in
+    let h0 = s.1 in
+    let c0 = s.2 in
+    let vj : rat {R = ℝ} (Q.◌*◌ V J) ≡ v * j = rat-mul V J in
+    let aa : rat {R = ℝ} (Q.◌*◌ A A) ≡ a * a = rat-mul A A in
+    let aj : rat {R = ℝ} (Q.◌*◌ A J) ≡ a * j = rat-mul A J in
+    -- no motion of at most 7000 s passes 2 j 1750³
+    let jerk : Q.◌<◌ (Q.◌*◌ (nat 10718750000) J) D → ⊥ =
+      λ far.
+        let le = jerk_bound d v a j r h c j0 s t in
+        contra_false _ _ far
+          (lin (le & of_≡ (rat-mul (nat 10718750000) J)) (reify atom) unfold follows in tt) in
+    let no_full : j * r ≤ a → j * r * r ≡ v → Q.◌<◌ (Q.◌*◌ A A) (Q.◌*◌ V J) → ⊥ =
+      λ jr full va_lt.
+        let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+        let gap : 𝟘 ≤ a - j * r = lin jr (reify atom) unfold follows in tt in
+        let sum : 𝟘 ≤ a + j * r = lin (a0 & jr0) (reify atom) unfold follows in tt in
+        let le : v * j ≤ a * a =
+          lin (gap ✕ sum & multiple j (of_≡ full)) (reify atom) unfold follows in tt in
+        contra_false _ _ va_lt (lin (le & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt) in
+    elim over [
+      | inl one ↦
+          let va : v * j ≤ a * a =
+            lin (rat_mono _ _ one.0 & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt in
+          elim one.1 [
+            | inl low ↦
+                elim low.1 [
+                  | inl past ↦
+                      let le = speed_bound d v a j r h c v0 j0 s t in
+                      contra_false _ _ past
+                        (lin (le & of_≡ (rat-mul (nat 7000) V)) (reify atom) unfold follows in tt)
+                  | inr tight ↦
+                      let vmax : v ≤ whole 3062500 * j =
+                        lin (rat_mono _ _ low.0 & of_≡ (rat-mul (nat 3062500) J))
+                          (reify atom) unfold follows in tt in
+                      let cube : rat {R = ℝ} (Q.◌*◌ (nat 4) (Q.◌*◌ (Q.◌*◌ V V) V))
+                          ≡ whole 4 * (v * v * v) =
+                        rat-mul (nat 4) _
+                        ∙ ap (λ z. whole 4 * z) (rat-mul (Q.◌*◌ V V) V ∙ ap (λ z. z * v) (rat-mul V V)) in
+                      let gapq : rat {R = ℝ} (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D) ≡ whole 7000 * v - d =
+                        rat-sub (Q.◌*◌ (nat 7000) V) D ∙ ap (λ z. z - d) (rat-mul (nat 7000) V) in
+                      let sqq : rat {R = ℝ} (Q.◌*◌ J (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                            (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)))
+                          ≡ j * ((whole 7000 * v - d) * (whole 7000 * v - d)) =
+                        rat-mul J _
+                        ∙ ap (λ z. j * z) (rat-mul (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                              (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                            ∙ ap (λ z. z * z) gapq) in
+                      -- but every motion of at most 7000 s satisfies the opposite bound
+                      let enough : whole 4 * (v * v * v)
+                          ≤ j * ((whole 7000 * v - d) * (whole 7000 * v - d)) → ⊥ =
+                        λ le.
+                          let ge : Q.◌≤◌ (Q.◌*◌ (nat 4) (Q.◌*◌ (Q.◌*◌ V V) V))
+                              (Q.◌*◌ J (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                                (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D))) =
+                            rat_reflects _ _
+                              (subst (λ z. z ≤ rat (Q.◌*◌ J (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)
+                                        (Q.◌-◌ (Q.◌*◌ (nat 7000) V) D)))) (sym cube)
+                                (subst (λ z. whole 4 * (v * v * v) ≤ z) (sym sqq) le)) in
+                          let no : Q.◌<◌ Q.𝟘 Q.𝟘 =
+                            QR.lin (tight.1 & ge) (reify atom) unfold follows in tt in
+                          <_irrefl Q.𝟘 no in
+                      s.4 (λ side.
+                        let al = short v a j r h c ha hj va h0 side in
+                        let h_eq = al.0 in
+                        let rr : (r - whole 1750) * (r + whole 1750) * j ≤ 𝟘 * j =
+                          lin (al.2 & vmax) (reify atom) unfold follows in tt in
+                        let prod : (r - whole 1750) * (r + whole 1750) ≤ 𝟘 =
+                          cancel _ _ j (positive j hj) rr in
+                        let sum_pos : ¬ (r + whole 1750 ≤ 𝟘) =
+                          above _ (nat 1750) (QR.lin tt (reify atom) unfold follows in tt)
+                            (lin r0 (reify atom) unfold follows in tt) in
+                        let r1 : r - whole 1750 ≤ 𝟘 =
+                          cancel _ _ (r + whole 1750) sum_pos (lin prod (reify atom) unfold follows in tt) in
+                        elim al.3 [
+                          | inl cz ↦
+                              -- s is the ramp that reaches v: 7000 v - D is at least v (7000 - 2 s)
+                              let ij = inv j (inr hj) in
+                              let j_inv : j * ij ≡ 𝟙 = mul-inv j (inr hj) in
+                              let q = v * ij in
+                              let jq : j * q ≡ v =
+                                to_≡ (lin (multiple v (of_≡ j_inv)) (reify atom) unfold follows in tt) in
+                              let q0 : 𝟘 ≤ q =
+                                cancel 𝟘 q j (positive j hj)
+                                  (lin (v0 & of_≡ jq) (reify atom) unfold follows in tt) in
+                              let S = sqrt q in
+                              let S0 : 𝟘 ≤ S = sqrt_nonneg q in
+                              let SS : S * S ≡ q = sqrt-mul-sqrt_of_nonneg q q0 in
+                              let jss : j * S * S ≡ v =
+                                to_≡ (lin (multiple j (of_≡ SS) & of_≡ jq)
+                                  (reify atom) unfold follows in tt) in
+                              let rS : r ≤ S =
+                                let le : (r - S) * (r + S) * j ≤ 𝟘 * j =
+                                  lin (al.2 & of_≡ jss) (reify atom) unfold follows in tt in
+                                let pr : (r - S) * (r + S) ≤ 𝟘 = cancel _ _ j (positive j hj) le in
+                                let sp : ¬ (r + S ≤ 𝟘) =
+                                  λ z.
+                                    let S_le : S ≤ 𝟘 = lin (z & r0) (reify atom) unfold follows in tt in
+                                    let S_eq : S ≡ 𝟘 = ≤_antisymm S 𝟘 S_le S0 in
+                                    positive v hv
+                                      (lin (of_≡ jss & multiple (j * S) (of_≡ S_eq))
+                                        (reify atom) unfold follows in tt) in
+                                let d1 : r - S ≤ 𝟘 =
+                                  cancel _ _ (r + S) sp (lin pr (reify atom) unfold follows in tt) in
+                                lin d1 (reify atom) unfold follows in tt in
+                              let S1 : S ≤ whole 1750 =
+                                let le : (S - whole 1750) * (S + whole 1750) * j ≤ 𝟘 * j =
+                                  lin (vmax & of_≡ jss) (reify atom) unfold follows in tt in
+                                let pr : (S - whole 1750) * (S + whole 1750) ≤ 𝟘 =
+                                  cancel _ _ j (positive j hj) le in
+                                let sp : ¬ (S + whole 1750 ≤ 𝟘) =
+                                  above _ (nat 1750) (QR.lin tt (reify atom) unfold follows in tt)
+                                    (lin S0 (reify atom) unfold follows in tt) in
+                                let d1 : S - whole 1750 ≤ 𝟘 =
+                                  cancel _ _ (S + whole 1750) sp (lin pr (reify atom) unfold follows in tt) in
+                                lin d1 (reify atom) unfold follows in tt in
+                              let gapS : 𝟘 ≤ S - r = lin rS (reify atom) unfold follows in tt in
+                              let jS0 : 𝟘 ≤ j * S = lin (j0 ✕ S0) (reify atom) unfold follows in tt in
+                              let cubes : 𝟘 ≤ j * S * S * S - j * r * r * r =
+                                let rr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+                                let g1 : 𝟘 ≤ j * S * S - j * r * r =
+                                  let sum : 𝟘 ≤ S + r = lin (S0 & r0) (reify atom) unfold follows in tt in
+                                  let p : 𝟘 ≤ j * (S - r) = lin (j0 ✕ gapS) (reify atom) unfold follows in tt in
+                                  lin (p ✕ sum) (reify atom) unfold follows in tt in
+                                let jSS : 𝟘 ≤ j * S * S = lin (jS0 ✕ S0) (reify atom) unfold follows in tt in
+                                lin (g1 ✕ r0 & jSS ✕ gapS) (reify atom) unfold follows in tt in
+                              let e = whole 7000 - whole 2 * S in
+                              let e0 : 𝟘 ≤ e = lin S1 (reify atom) unfold follows in tt in
+                              let jSS0 : 𝟘 ≤ j * S * S = lin (jS0 ✕ S0) (reify atom) unfold follows in tt in
+                              let low0 : 𝟘 ≤ j * S * S * e = lin (jSS0 ✕ e0) (reify atom) unfold follows in tt in
+                              let gap_lo : j * S * S * e ≤ whole 7000 * v - d =
+                                lin (cubes & of_≡ jss & of_≡ s.3
+                                     & multiple (j * r * (whole 2 * r + h + c)) (of_≡ h_eq)
+                                     & multiple (j * r * r) (of_≡ h_eq) & multiple (j * r * r) (of_≡ cz))
+                                  (reify atom) unfold follows in tt in
+                              let g = whole 7000 * v - d in
+                              let sq : (j * S * S * e) * (j * S * S * e) ≤ g * g =
+                                let up : 𝟘 ≤ g - j * S * S * e = lin gap_lo (reify atom) unfold follows in tt in
+                                let sum : 𝟘 ≤ g + j * S * S * e =
+                                  lin (gap_lo & low0) (reify atom) unfold follows in tt in
+                                lin (up ✕ sum) (reify atom) unfold follows in tt in
+                              let e2 : whole 4 * (S * S) ≤ e * e =
+                                let up : 𝟘 ≤ e - whole 2 * S = lin S1 (reify atom) unfold follows in tt in
+                                let sum : 𝟘 ≤ e + whole 2 * S = lin (e0 & S0) (reify atom) unfold follows in tt in
+                                lin (up ✕ sum) (reify atom) unfold follows in tt in
+                              let k0 : 𝟘 ≤ j * ((j * S * S) * (j * S * S)) =
+                                let p : 𝟘 ≤ (j * S * S) * (j * S * S) =
+                                  lin (jSS0 ✕ jSS0) (reify atom) unfold follows in tt in
+                                lin (j0 ✕ p) (reify atom) unfold follows in tt in
+                              let e2' : 𝟘 ≤ e * e - whole 4 * (S * S) = lin e2 (reify atom) unfold follows in tt in
+                              let sq' : 𝟘 ≤ g * g - (j * S * S * e) * (j * S * S * e) =
+                                lin sq (reify atom) unfold follows in tt in
+                              enough
+                                (lin (k0 ✕ e2' & j0 ✕ sq'
+                                      & multiple (whole 4 * (j * S * S) * (j * S * S) + whole 4 * (j * S * S) * v + whole 4 * v * v) (of_≡ jss))
+                                  (reify atom) unfold follows in tt)
+                          | inr full ↦
+                              let dv : d ≡ v * (whole 2 * r + c) =
+                                to_≡ (lin (of_≡ s.3
+                                           & multiple (j * r * (whole 2 * r + h + c)) (of_≡ h_eq)
+                                           & multiple (whole 2 * r + c) (of_≡ full)
+                                           & multiple (j * r * r) (of_≡ h_eq))
+                                  (reify atom) unfold follows in tt) in
+                              let g = whole 7000 * v - d in
+                              let room : 𝟘 ≤ whole 7000 - whole 4 * r - c =
+                                lin (t & of_≡ h_eq) (reify atom) unfold follows in tt in
+                              let gap_lo : v * (whole 2 * r) ≤ g =
+                                lin (v0 ✕ room & of_≡ dv) (reify atom) unfold follows in tt in
+                              let low0 : 𝟘 ≤ v * (whole 2 * r) =
+                                lin (v0 ✕ r0) (reify atom) unfold follows in tt in
+                              let sq : (v * (whole 2 * r)) * (v * (whole 2 * r)) ≤ g * g =
+                                let up : 𝟘 ≤ g - v * (whole 2 * r) = lin gap_lo (reify atom) unfold follows in tt in
+                                let sum : 𝟘 ≤ g + v * (whole 2 * r) =
+                                  lin (gap_lo & low0) (reify atom) unfold follows in tt in
+                                lin (up ✕ sum) (reify atom) unfold follows in tt in
+                              let sq' : 𝟘 ≤ g * g - (v * (whole 2 * r)) * (v * (whole 2 * r)) =
+                                lin sq (reify atom) unfold follows in tt in
+                              enough
+                                (lin (j0 ✕ sq' & multiple (whole 4 * v * v) (of_≡ full))
+                                  (reify atom) unfold follows in tt)
+                        ])
+                ]
+            | inr high ↦ jerk high.1
+          ]
+      | inr two ↦
+          let va_lt = two.0 in
+          elim two.1 [
+            | inl near ↦
+                let reach : v * j + a * a ≤ whole 3500 * (a * j) =
+                  lin (rat_mono _ _ near.0
+                       & of_≡ (rat-add (Q.◌*◌ V J) (Q.◌*◌ A A) ∙ ap₂ ◌+◌ vj aa)
+                       & of_≡ (rat-mul (nat 3500) (Q.◌*◌ A J) ∙ ap (λ z. whole 3500 * z) aj))
+                    (reify atom) unfold follows in tt in
+                let lhsq : rat {R = ℝ}
+                      (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ D A) J) (Q.◌*◌ V (Q.◌*◌ V J)))
+                             (Q.◌*◌ V (Q.◌*◌ A A)))
+                    ≡ d * a * j + v * (v * j) + v * (a * a) =
+                  rat-add _ _
+                  ∙ ap₂ ◌+◌
+                      (rat-add _ _
+                       ∙ ap₂ ◌+◌ (rat-mul (Q.◌*◌ D A) J ∙ ap (λ z. z * j) (rat-mul D A))
+                                  (rat-mul V _ ∙ ap (λ z. v * z) vj))
+                      (rat-mul V _ ∙ ap (λ z. v * z) aa) in
+                let rhsq : rat {R = ℝ} (Q.◌*◌ (nat 7000) (Q.◌*◌ (Q.◌*◌ V A) J))
+                    ≡ whole 7000 * (v * a * j) =
+                  rat-mul (nat 7000) _
+                  ∙ ap (λ z. whole 7000 * z) (rat-mul (Q.◌*◌ V A) J ∙ ap (λ z. z * j) (rat-mul V A)) in
+                let enough : d * a * j + v * (v * j) + v * (a * a) ≤ whole 7000 * (v * a * j) → ⊥ =
+                  λ le.
+                    contra_false _ _ near.1
+                      (subst (λ z. z ≤ rat (Q.◌*◌ (nat 7000) (Q.◌*◌ (Q.◌*◌ V A) J))) (sym lhsq)
+                        (subst (λ z. d * a * j + v * (v * j) + v * (a * a) ≤ z) (sym rhsq) le)) in
+                let aa_le : a * a ≤ v * j =
+                  let q : Q.◌≤◌ (Q.◌*◌ A A) (Q.◌*◌ V J) = QR.lin va_lt (reify atom) unfold follows in tt in
+                  lin (rat_mono _ _ q & of_≡ vj & of_≡ aa) (reify atom) unfold follows in tt in
+                s.4 (λ side. elim side [
+                  | inl al ↦
+                      elim al.3 [
+                        | inl cz ↦
+                            let jr0 : 𝟘 ≤ j * r = lin (j0 ✕ r0) (reify atom) unfold follows in tt in
+                            let jrr0 : 𝟘 ≤ j * r * r = lin (jr0 ✕ r0) (reify atom) unfold follows in tt in
+                            let gv : 𝟘 ≤ v - j * r * r = lin al.2 (reify atom) unfold follows in tt in
+                            let gj : 𝟘 ≤ a - j * r = lin al.1 (reify atom) unfold follows in tt in
+                            -- D a j = 2 (j r²) (j r) a <= 2 v a²
+                            let p1 : (j * r * r) * (j * r) ≤ v * (j * r) =
+                              lin (gv ✕ jr0) (reify atom) unfold follows in tt in
+                            let p2 : v * (j * r) ≤ v * a = lin (v0 ✕ gj) (reify atom) unfold follows in tt in
+                            let p3 : 𝟘 ≤ v * a - (j * r * r) * (j * r) =
+                              lin (p1 & p2) (reify atom) unfold follows in tt in
+                            let daj : d * a * j ≤ whole 2 * (v * a * a) =
+                              lin (a0 ✕ p3 & multiple (a * j) (of_≡ s.3)
+                                   & multiple (j * r * (whole 2 * r + h + c) * a * j) (of_≡ al.0)
+                                   & multiple (j * r * r * a * j) (of_≡ al.0)
+                                   & multiple (j * r * r * a * j) (of_≡ cz))
+                                (reify atom) unfold follows in tt in
+                            let two_aa : 𝟘 ≤ v * j - a * a = lin aa_le (reify atom) unfold follows in tt in
+                            let all : 𝟘 ≤ whole 3500 * (a * j) - v * j - a * a =
+                              lin reach (reify atom) unfold follows in tt in
+                            let va0' : 𝟘 ≤ v * a * j =
+                              let va' : 𝟘 ≤ v * a = lin (v0 ✕ a0) (reify atom) unfold follows in tt in
+                              lin (va' ✕ j0) (reify atom) unfold follows in tt in
+                            enough (lin (daj & v0 ✕ all & v0 ✕ two_aa) (reify atom) unfold follows in tt)
+                        | inr full ↦ no_full al.1 full va_lt
+                      ]
+                  | inr be ↦
+                      let jr = be.0 in
+                      let gap : 𝟘 ≤ v - a * (r + h) = lin be.1 (reify atom) unfold follows in tt in
+                      let va' : 𝟘 ≤ v * a * j =
+                        let p : 𝟘 ≤ v * a = lin (v0 ✕ a0) (reify atom) unfold follows in tt in
+                        lin (p ✕ j0) (reify atom) unfold follows in tt in
+                      elim be.2 [
+                        | inl cz ↦
+                            -- D a j <= v (a j (2 r + h)) <= v (a² + j v)
+                            let R = whole 2 * r + h in
+                            let R0 : 𝟘 ≤ R = lin (r0 & h0) (reify atom) unfold follows in tt in
+                            let dv : d ≤ v * R =
+                              lin (gap ✕ R0 & of_≡ s.3 & multiple ((r + h) * (whole 2 * r + h + c)) (of_≡ jr)
+                                   & multiple (a * (r + h)) (of_≡ cz))
+                                (reify atom) unfold follows in tt in
+                            let dv' : 𝟘 ≤ v * R - d = lin dv (reify atom) unfold follows in tt in
+                            let aj0 : 𝟘 ≤ a * j = lin (a0 ✕ j0) (reify atom) unfold follows in tt in
+                            let Ra : R * (a * j) ≤ a * a + j * v =
+                              lin (j0 ✕ gap & multiple a (of_≡ jr)) (reify atom) unfold follows in tt in
+                            let Ra' : 𝟘 ≤ a * a + j * v - R * (a * j) = lin Ra (reify atom) unfold follows in tt in
+                            let daj : d * a * j ≤ v * (a * a + j * v) =
+                              lin (aj0 ✕ dv' & v0 ✕ Ra') (reify atom) unfold follows in tt in
+                            let all : 𝟘 ≤ whole 3500 * (a * j) - v * j - a * a =
+                              lin reach (reify atom) unfold follows in tt in
+                            enough (lin (daj & v0 ✕ all) (reify atom) unfold follows in tt)
+                        | inr full ↦
+                            let z = whole 2 * r + h + c in
+                            let dz : d ≡ v * z =
+                              to_≡ (lin (of_≡ s.3 & multiple (z * (r + h)) (of_≡ jr)
+                                         & multiple z (of_≡ full))
+                                (reify atom) unfold follows in tt) in
+                            let zr : 𝟘 ≤ whole 7000 - z - whole 2 * r - h =
+                              lin t (reify atom) unfold follows in tt in
+                            let vaj0 : 𝟘 ≤ v * (a * j) = lin va' (reify atom) unfold follows in tt in
+                            enough
+                              (lin (vaj0 ✕ zr & multiple (a * j) (of_≡ dz)
+                                    & multiple (v * j) (of_≡ full) & multiple (v * a) (of_≡ jr))
+                                (reify atom) unfold follows in tt)
+                      ]
+                ])
+            | inr far ↦
+                elim far.1 [
+                  | inl strong ↦ jerk strong.1
+                  | inr weak ↦
+                      let amax : a ≤ whole 1750 * j =
+                        let q : Q.◌≤◌ A (Q.◌*◌ (nat 1750) J) =
+                          QR.lin weak.0 (reify atom) unfold follows in tt in
+                        lin (rat_mono _ _ q & of_≡ (rat-mul (nat 1750) J))
+                          (reify atom) unfold follows in tt in
+                      s.4 (λ side.
+                        let m = main_bound d v a j r h c j0 s t in
+                        let jr = (peaks d v a j r h c s).0 in
+                        -- D j <= 3500 (j r) (3500 j - j r) <= 3500 a (3500 j - a)
+                        let gap : 𝟘 ≤ a - j * r = lin jr (reify atom) unfold follows in tt in
+                        let rest : 𝟘 ≤ whole 3500 * j - a - j * r =
+                          lin (amax & jr) (reify atom) unfold follows in tt in
+                        let mono : 𝟘 ≤ a * (whole 3500 * j - a) - (j * r) * (whole 3500 * j - j * r) =
+                          lin (gap ✕ rest) (reify atom) unfold follows in tt in
+                        let m' : 𝟘 ≤ whole 3500 * (j * r) * (whole 3500 - r) - d =
+                          lin m.0 (reify atom) unfold follows in tt in
+                        let le : d * j + whole 3500 * (a * a) ≤ whole 12250000 * (a * j) =
+                          lin (j0 ✕ m' & mono) (reify atom) unfold follows in tt in
+                        let yq : rat {R = ℝ} (Q.◌+◌ (Q.◌*◌ D J) (Q.◌*◌ (nat 3500) (Q.◌*◌ A A)))
+                            ≡ d * j + whole 3500 * (a * a) =
+                          rat-add _ _
+                          ∙ ap₂ ◌+◌ (rat-mul D J) (rat-mul (nat 3500) _ ∙ ap (λ z. whole 3500 * z) aa) in
+                        let xq : rat {R = ℝ} (Q.◌*◌ (nat 12250000) (Q.◌*◌ A J))
+                            ≡ whole 12250000 * (a * j) =
+                          rat-mul (nat 12250000) _ ∙ ap (λ z. whole 12250000 * z) aj in
+                        contra_false _ _ weak.1
+                          (subst (λ z. z ≤ rat (Q.◌*◌ (nat 12250000) (Q.◌*◌ A J))) (sym yq)
+                            (subst (λ z. d * j + whole 3500 * (a * a) ≤ z) (sym xq) le)))
+                ]
+          ]
+    ]
