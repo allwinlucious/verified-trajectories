@@ -1,8 +1,7 @@
-"""The one place where demos get trajectories from: `plan(start, target, limits) -> Trajectory`.
-
-`VerifiedPlanner` uses this repository's verified one-joint binaries; `RuckigPlanner` uses Ruckig's public
-Python API for any number of joints (not verified code). A verified multi-joint library can replace
-`RuckigPlanner` behind the same protocol.
+"""The one place where demos get trajectories: `VerifiedPlanner` (one joint, verified binaries) and
+`RuckigPlanner` (any joints, Ruckig's public Python API, not verified code). A verified multi-joint library
+can replace `RuckigPlanner` behind the same `Planner` protocol. The proofs cover the solver functions inside
+the binaries, not this text I/O or the sampling.
 """
 from __future__ import annotations
 
@@ -16,18 +15,18 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 
+
 @dataclass(frozen=True)
 class State:
-    """Position and velocity of every joint. Acceleration is zero at every start and target in these demos."""
     position: tuple[float, ...]
     velocity: tuple[float, ...] = ()
     def __post_init__(self):
         object.__setattr__(self, "position", tuple(map(float, self.position)))
         object.__setattr__(self, "velocity", tuple(map(float, self.velocity)) or (0.0,) * len(self.position))
 
+
 @dataclass(frozen=True)
 class Limits:
-    """Symmetric limits of every joint."""
     velocity: tuple[float, ...]
     acceleration: tuple[float, ...]
     jerk: tuple[float, ...]
@@ -35,11 +34,12 @@ class Limits:
         for name in ("velocity", "acceleration", "jerk"):
             object.__setattr__(self, name, tuple(map(float, getattr(self, name))))
 
+
 @dataclass
 class JointMotion:
     """One joint: a start state and phases of constant jerk, `(duration, jerk)`.
-    The state at each phase boundary is computed exactly (rational arithmetic on the returned binary64 numbers).
-    Samples are closed-form polynomials from the boundary before them; nothing is integrated step by step.
+    Phase-boundary states use exact rational arithmetic on the returned binary64 numbers; samples are
+    closed-form polynomials from the boundary before them.
     """
     position: float
     velocity: float
@@ -59,17 +59,16 @@ class JointMotion:
     def duration(self) -> float:
         return float(self.knots[-1][0])
     def sample(self, t):
-        """Position, velocity, acceleration and jerk at the times `t`. After the end: the end velocity continues."""
         i = np.clip(np.searchsorted(self._t, t, side="right") - 1, 0, len(self._t) - 1)
         s, p, v, a, u = t - self._t[i], self._p[i], self._v[i], self._a[i], self._j[i]
         return np.array([p + s*(v + s*(a/2 + s*u/6)), v + s*(a + s*u/2), a + s*u, u])
     def peaks(self):
-        """Exact largest |velocity|, |acceleration| and |jerk| over the whole motion, between samples too."""
         speeds, accelerations = [abs(k[2]) for k in self.knots], [abs(k[3]) for k in self.knots]
         for (duration, jerk), (_, _, v, a) in zip(self.phases, self.knots):
             if jerk and 0 < -a / Fraction(jerk) < Fraction(duration):  # velocity turns where acceleration is zero
                 speeds.append(abs(v - a*a / (2*Fraction(jerk))))
         return max(speeds), max(accelerations), max((abs(Fraction(u)) for _, u in self.phases), default=Fraction(0))
+
 
 @dataclass
 class Trajectory:
@@ -78,8 +77,8 @@ class Trajectory:
     def duration(self) -> float:
         return max(j.duration for j in self.joints)
     def sample(self, t):
-        """Array [position|velocity|acceleration|jerk, joint, time]."""
         return np.stack([j.sample(np.asarray(t, float)) for j in self.joints], axis=1)
+
 
 class Planner(Protocol):
     name: str
@@ -87,10 +86,10 @@ class Planner(Protocol):
     caption: str   # shown on every GIF
     def plan(self, start: State, target: State, limits: Limits) -> Trajectory: ...
 
+
 class VerifiedPlanner:
-    """One joint, by the verified binaries.
-    The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
-    answers from a file. `request` is the exact line sent to a binary; a missing answer is an error, never a guess.
+    """One joint, by the verified binaries. run.sh runs them in the `rattle` service and this class reads
+    their recorded answers; a missing answer is an error, never a guess.
     """
     name = "verified one-joint binaries"
     verified = True
@@ -100,7 +99,6 @@ class VerifiedPlanner:
         self.answers = json.loads(answers.read_text())["answers"] if answers.exists() else {}
     @staticmethod
     def request(start: State, target: State, limits: Limits) -> tuple[str, str, int]:
-        """(program, input line without its id, sign). position_jerk takes distances >= 0; sign mirrors its answer."""
         if len(start.position) != 1:
             raise NotImplementedError("there is no verified multi-joint planner yet")
         distance = target.position[0] - start.position[0]
@@ -127,11 +125,8 @@ class VerifiedPlanner:
         phases = [(duration, sign * jerk) for duration, jerk in phases]
         return Trajectory([JointMotion(start.position[0], start.velocity[0], phases)])
 
+
 class RuckigPlanner:
-    """Any number of joints, by Ruckig (public Python API), with Ruckig's own synchronisation.
-    `straight` asks for Ruckig's phase synchronisation, which keeps the joints on a straight line in joint space
-    when it can. Otherwise the joints only share the arrival time.
-    """
     name = "Ruckig"
     verified = False
     caption = "Planned by Ruckig, not by verified code. Playback in MuJoCo is kinematic."
@@ -155,7 +150,6 @@ class RuckigPlanner:
         for p0, v0, profile in zip(start.position, start.velocity, answer.profiles[0]):
             joints.append(JointMotion(p0, v0, list(zip(profile.t, profile.j))))
         planned = Trajectory(joints)
-        # The phases must describe the same motion as Ruckig's own at_time().
         for t in np.linspace(0, answer.duration, 9):
             difference = np.abs(planned.sample([t])[:3, :, 0] - np.array(answer.at_time(t)[:3]))
             if difference.max() > 1e-6:

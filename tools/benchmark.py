@@ -1,9 +1,4 @@
-"""Speed benchmark and all documentation figure generation.
-
-Benchmark modes are documented in docs/benchmark.md and jobs/bench_job.sh.
-Figure modes (run in the py service from the repository root):
-    python tools/benchmark.py animate|ruckig|status|readme cases|measure|plot
-"""
+"""Speed benchmark and documentation figure tool (benchmark flags, or animate|ruckig|status|readme cases|measure|plot)."""
 import argparse
 import hashlib
 import json
@@ -547,7 +542,6 @@ def plot_results(results: dict, out_path: Path) -> None:
             fig.savefig(extra_light, facecolor=surface)
         plt.close(fig)
 
-# Colours shared by every figure
 
 THEMES = {
     "light": {
@@ -596,7 +590,6 @@ def apply_theme(plt, theme, font_size=11):
         "figure.facecolor": theme["surface"], "axes.facecolor": theme["surface"],
     })
 
-# README figures (moves and accuracy)
 
 PROGRAMS = {
     "velocity": ("Velocity", ["velocity"], 2, 1),
@@ -608,7 +601,6 @@ PROGRAMS = {
     "position_state": ("Position, any state", ["position_state"], 1, 3),
     "position_jerk_state": ("Position, jerk limit, moving states", ["position_jerk_state"], 1, 4),
 }
-# The moves in the first figure: (program, title, input row after the id, start (v, a), limits (v, a, j)).
 MOVES = [
     ("position_jerk", "Rest to rest, 1 m", "position 1 1 3 20 0", (0, 0), (1, 3, 20)),
     ("position_jerk_state", "Moving start, target behind", "pjstate -0.3 0.8 -0.4 1 3 20", (.8, 0), (1, 3, 20)),
@@ -682,7 +674,6 @@ def measure_program(program, pool):
         i, status, *f = line.split()
         results[i] = (status, [float(v) for v in f])
     assert cases.keys() == results.keys(), program
-    # A prescribed duration has no optimum to compare with: only the fastest motions are measured.
     timed = [i for i, (kind, x) in cases.items() if results[i][0] == "ok" and i != "readme_move"
              and not (program == "velocity" and kind != "fastest")
              and not (program in ("position", "scurve") and x[4] != 0)]
@@ -784,7 +775,6 @@ def readme_plot():
         fig.savefig(MEDIA / f"accuracy-{theme}.png")
         plt.close(fig)
 
-# Ruckig comparison figures
 
 def load_cases(suffix=""):
     cases = check.read_cases(BUILD / f"cases{suffix}.txt")
@@ -794,7 +784,6 @@ def load_cases(suffix=""):
     return cases, results
 
 def ulps(duration, reference):
-    # The checkers use relative binary64 epsilon units, 2^-52 times the reference.
     return float(abs(type(reference)(duration) - reference) / reference) / check.ULP
 
 def velocity_errors():
@@ -815,7 +804,6 @@ def velocity_errors():
 def duration_errors(problem):
     cases, results = load_cases("_" + problem)
     if problem == "pjerk":
-        # The 7-phase checker takes the printed duration directly as a Decimal.
         with (BUILD / "ruckig_pjerk.txt").open() as lines:
             printed = {fields[0]: Decimal(fields[2]) for line in lines
                        if (fields := line.split()) and not line.startswith("#")}
@@ -824,7 +812,6 @@ def duration_errors(problem):
         if problem == "position":
             reference = common.ramp_t_star(x1, x2, x3)
         elif problem == "jerk":
-            # Use the same binary64 velocity difference as the duration checker.
             reference = common.ramp_t_star(abs(x2 - x1), x3, x4)
         else:
             reference, _ = common.jerk_t_star(x1, x2, x3, x4)
@@ -924,7 +911,6 @@ def ruckig_main():
         plot_duration(panels, theme_name, theme)
         plot_braking(fractions, theme_name, theme)
 
-# Spec animations
 
 FPS = 20
 
@@ -949,7 +935,6 @@ def optimal_gif(theme_name, theme):
     a_star, t_star = fastest(v0, vf, a_max, a_min)
     horizon = 2.2 * t_star
     t = np.linspace(0, horizon, 400)
-    # Random accelerations within the limits, held at vf once they get there (u = 0 is allowed).
     rng = np.random.default_rng(7)
     others = []
     for _ in range(6):
@@ -1091,7 +1076,6 @@ def animate_main():
         sync_gif(theme_name, theme)
         trapezoid_gif(theme_name, theme)
 
-# Progress matrix
 
 STATES = {  # glyph, legend label
     "done": ("✓", "done"),

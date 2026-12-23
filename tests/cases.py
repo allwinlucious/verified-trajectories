@@ -1,10 +1,4 @@
-"""One case generator for every problem in the specs.
-
-    python tests/cases.py PROGRAM [-n N] [--seed SEED] [--profiles]
-
-PROGRAM is one of the specs' problems; the output format matches its binary
-and oracle/ruckig, and the default program is velocity.
-"""
+"""Shared case generator for every problem in the specs."""
 import argparse
 import math
 import random
@@ -17,7 +11,6 @@ from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
                     SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, d_ramp,
                     jerk_t_r, log_uniform, position_state_t_star)
 
-# Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
 
 V, A_LO, A_HI, VELOCITY_T_LO, VELOCITY_T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
 
@@ -62,7 +55,6 @@ def velocity_cases(n, seed):
             add("with_duration", v0, vf, a_max, a_min, t_f)
     return out
 
-# Rest-to-rest position and jerk-limited velocity (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
 
 def scurve_range_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
@@ -197,7 +189,6 @@ def ramp_duration_cases(problem, n, seed, profiles):
             lines.extend(jerk_profile_cases())
     return lines
 
-# Rest-to-rest jerk-limited position (spec/position-jerk-1dof.md).
 
 def position_jerk_profile_cases():
     low, high = 1e-6, 1e6
@@ -226,7 +217,6 @@ def position_jerk_cases(n=20000, seed=1, profiles=False):
         out.extend(position_jerk_profile_cases())
     return out
 
-# Braking (spec/brake-1dof.md).
 
 def brake_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
@@ -263,7 +253,6 @@ def brake_cases(n=20000, seed=1, profiles=False):
         rows.extend(brake_profile_cases())
     return rows
 
-# Velocity control from any state (spec/velocity-state-1dof.md).
 
 def velocity_state_edge_cases():
     out = []
@@ -316,7 +305,6 @@ def velocity_state_cases(n=20000, seed=1):
         out.append(("rand", v0, a0, vf, af, a_max, j_max))
     return out
 
-# Position control from any state (spec/position-state-1dof.md).
 
 def position_state_edge_cases():
     out = []
@@ -419,7 +407,6 @@ def position_state_feasible_cases(n=500, seed=2):
                 rows.append((f"f{len(rows):05d}", D, v0, vf, v_max, a_max, md))
     return rows
 
-# Jerk-limited position between moving states (spec/position-jerk-state-1dof.md).
 
 def position_jerk_state_cases(n=20000, seed=1):
     for tag, args, _ in PJSTATE_EXAMPLES:
@@ -439,7 +426,6 @@ def position_jerk_state_cases(n=20000, seed=1):
         d = log_uniform(rng, 1e-4, 1e2) * rng.choice((-1, 1))
         yield "random", (d, rng.uniform(-v, v), rng.uniform(-v, v), v, a, j)
 
-# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).
 
 def position_jerk_general_cases(n=20000, seed=6):
     for tag, args, _ in PJGENERAL_EXAMPLES:
@@ -457,7 +443,6 @@ def position_jerk_general_cases(n=20000, seed=6):
         vf, back = state()
         yield "random", (rng.uniform(-12, 12), v0, a0, vf, -back, v, a, j)
 
-# Time-synchronized many-axis motion (spec/sync-ndof.md).
 
 def sync_rest_axis(rng):
     return (rng.uniform(-12, 12), 0.0, 0.0, 0.0, 0.0,

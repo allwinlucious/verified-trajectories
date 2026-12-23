@@ -12,13 +12,14 @@ VERIFIED_SLACK = 1e-12   # the binaries' contract: limits hold up to one part in
 RUCKIG_SLACK = 1e-9      # Ruckig promises no figure; this is what these demos hold it to
 RATE = 1000              # samples per second that are checked
 
+
 @dataclass
 class Move:
-    """Go to `target`, then stand still for `hold` seconds. `event` is an instruction to the playback."""
     target: State
     hold: float = 0.0
     limits: Limits | None = None
     event: str = ""
+
 
 class Timeline:
     def __init__(self, planner: Planner, start: State, moves: list[Move], limits: Limits):
@@ -39,7 +40,6 @@ class Timeline:
     def index(self, t):
         return np.clip(np.searchsorted(self.begin, t, side="right") - 1, 0, len(self.moves) - 1)
     def sample(self, t):
-        """Array [position|velocity|acceleration|jerk, joint, time]."""
         t = np.asarray(t, float)
         out = np.empty((4, len(self.start.position), len(t)))
         for i, trajectory in enumerate(self.trajectories):
@@ -53,11 +53,9 @@ class Timeline:
                 out[1:, :, rows] = 0.0
         return out
     def bounds(self, t):
-        """Array [velocity|acceleration|jerk, joint, time] of the limits in force."""
         table = np.array([[b.velocity, b.acceleration, b.jerk] for b in self.limits])
         return np.moveaxis(table[self.index(np.asarray(t, float))], 0, -1)
     def check(self, position_range):
-        """Check every sample, the exact peaks between samples, and the joins. Raises on any violation."""
         slack = VERIFIED_SLACK if self.planner.verified else RUCKIG_SLACK
         t = np.arange(int(np.ceil(self.duration * RATE)) + 1) / RATE
         t[-1] = self.duration
@@ -88,7 +86,6 @@ class Timeline:
                 min((values[0] - low[:, None]).min(), (high[:, None] - values[0]).min())),
         }
         problems = []
-        # A sample is itself rounded, so it gets a few units in the last place on top of the contract's slack.
         if shares.max() > 1 + slack + 1e-14 or peaks.max() > 1 + slack:
             problems.append(f"a limit is exceeded: {max(shares.max(), peaks.max())!r} of it")
         if position_gap > 1e-8 or velocity_gap > 1e-8 or acceleration_gap > 1e-8:

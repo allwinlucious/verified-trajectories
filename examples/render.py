@@ -1,4 +1,4 @@
-"""Draws a demo: the robot on the left, its tool path in 3D below it, and its motion against the limits on the right."""
+"""Draws a demo: robot, tool path in 3D, and motion against limits."""
 from __future__ import annotations
 
 import subprocess
@@ -26,6 +26,7 @@ WIDTH, HEIGHT = 1000, 640                   # pixels of the GIF
 ROBOT = (12, 60, 560, 310)                  # x, y from the top, width, height
 FPS = 20
 SCALE = 2                                   # the robot is rendered larger and reduced, which smooths its edges
+
 
 class Painter:
     def __init__(self, demo: Demo, timeline, theme: str = "light"):
@@ -55,19 +56,22 @@ class Painter:
             self.pose(q, t)
             out[:, i] = [tool_position(self.data, tool) for tool in self.demo.tools]
         return out
-    # --- plots ---------------------------------------------------------------------------------------------------
     def figure(self):
         self.fig = plt.figure(figsize=(WIDTH / 100, HEIGHT / 100), dpi=100)
-        text = self.fig.text
-        text(0.014, 0.968, self.demo.title, color=self.theme["text"], fontsize=15, fontweight="bold", va="center")
-        text(0.014, 0.928, self.demo.subtitle, color=self.theme["text2"], fontsize=10.5, va="center")
-        text(0.014, 0.022, self.demo.planner.caption, color=self.theme["text"], fontsize=10, va="center", fontweight="bold")
+        for x, y, value, colour, size, bold in (
+            (0.014, 0.968, self.demo.title, self.theme["text"], 15, True),
+            (0.014, 0.928, self.demo.subtitle, self.theme["text2"], 10.5, False),
+            (0.014, 0.022, self.demo.planner.caption, self.theme["text"], 10, True),
+        ):
+            self.fig.text(x, y, value, color=colour, fontsize=size, fontweight="bold" if bold else "normal", va="center")
         self.path_plot(self.fig.add_axes([0.03, 0.075, 0.545, 0.335], projection="3d", computed_zorder=False))
         count = len(self.demo.joints)
         if count == 1:
             self.single_plots()
-        else:
+        elif count <= len(self.series):
             self.share_plots()
+        else:
+            self.many_plots()
         for artist, _ in self.moving:
             artist.set_animated(True)
             artist.set_clip_on(artist.axes.name != "3d")      # a 3D plot is wider than the square it clips to
@@ -76,16 +80,14 @@ class Painter:
     def strips(self, count, top=0.905, bottom=0.095):
         gap = 0.042
         height = (top - bottom - gap * (count - 1)) / count
-        axes = []
-        for i in range(count):
-            ax = self.fig.add_axes([0.645, top - height - i * (height + gap), 0.34, height])
+        axes = [self.fig.add_axes([0.645, top - height - i * (height + gap), 0.34, height]) for i in range(count)]
+        for i, ax in enumerate(axes):
             ax.set_xlim(0, self.timeline.duration)
             ax.grid(True, axis="y", color=self.theme["grid"], linewidth=0.8)
             ax.set_axisbelow(True)
             ax.tick_params(length=0)
             if i < count - 1:
                 ax.set_xticklabels([])
-            axes.append(ax)
         axes[-1].set_xlabel("time [s]", labelpad=1)
         return axes
     def curve(self, ax, y, colour, width=2.0):
@@ -99,19 +101,15 @@ class Painter:
             ax.plot(self.t, sign * bound, color=self.theme["limit"], linewidth=1.1, linestyle=(0, (4, 3)))
     def single_plots(self):
         for k, ax in enumerate(self.strips(4)):
-            y = self.values[k, 0]
-            if k == 0:
-                low, high = self.demo.model.joint(self.demo.joints[0]).range
-                bound = np.full_like(self.t, high)
-                self.limit_lines(ax, bound)
-            else:
-                bound = self.bounds[k - 1, 0]
-                self.limit_lines(ax, bound)
-            ax.set_ylim(-1.18 * bound.max(), 1.18 * bound.max())
-            ax.set_yticks([-bound.max(), 0, bound.max()])
+            low, high = self.demo.model.joint(self.demo.joints[0]).range
+            bound = np.full_like(self.t, high) if k == 0 else self.bounds[k - 1, 0]
+            self.limit_lines(ax, bound)
+            limit = bound.max()
+            ax.set_ylim(-1.18 * limit, 1.18 * limit)
+            ax.set_yticks([-limit, 0, limit])
             ax.set_title(f"{QUANTITIES[k]} [{UNITS[k]}]" + ("      dashed: limits" if k == 0 else ""), loc="left",
                          color=self.theme["text"], fontsize=10, pad=3)
-            self.curve(ax, y, self.series[0])
+            self.curve(ax, self.values[k, 0], self.series[0])
     def share_plots(self):
         lows, highs = np.array([self.demo.model.joint(j).range for j in self.demo.joints]).T
         middle, half = (lows + highs) / 2, (highs - lows) / 2
@@ -126,14 +124,37 @@ class Painter:
             for y, colour in zip(shares, self.series):
                 self.curve(ax, 100 * y, colour, 1.7)
         handles = [plt.Line2D([], [], color=c, linewidth=3) for c in self.series[:len(self.demo.joints)]]
-        many = len(handles) > 4              # then the legend says "joint" once and only numbers after it
+        many = len(handles) > 4
         if many:
             self.fig.text(0.645, 0.932, "joint", color=self.theme["text2"], fontsize=9.5, va="center")
-        self.fig.legend(handles, [l.split()[-1] if many else l for l in self.demo.labels], loc="center left",
-                        bbox_to_anchor=(0.68 if many else 0.638, 0.932), ncol=len(handles), frameon=False,
-                        fontsize=9.5, handlelength=1.0, columnspacing=0.8, labelcolor=self.theme["text2"])
+        labels = [l.split()[-1] if many else l for l in self.demo.labels]
+        self.fig.legend(handles, labels, loc="center left", bbox_to_anchor=(0.68 if many else 0.638, 0.932),
+                        ncol=len(handles), frameon=False, fontsize=9.5, handlelength=1.0, columnspacing=0.8,
+                        labelcolor=self.theme["text2"])
+    def many_plots(self):
+        # Too many joints for one line each: a heat map of the velocities, and the busiest joint's share of its limits.
+        ax = self.fig.add_axes([0.725, 0.45, 0.26, 0.455])
+        shares = 100 * self.values[1] / self.bounds[0]
+        ax.imshow(shares, aspect="auto", cmap=self.diverging, vmin=-100, vmax=100, interpolation="nearest",
+                  extent=(0, self.timeline.duration, len(shares) - 0.5, -0.5))
+        ax.set_yticks(range(len(shares)), self.demo.labels, fontsize=6.6)
+        ax.tick_params(length=0)
+        ax.set_xticklabels([])
+        ax.set_title("velocity of every joint, % of its limit", loc="left", color=self.theme["text"], fontsize=10, pad=3)
+        self.fig.text(0.72, 0.918, "red −100 %, blue +100 %", ha="right", color=self.theme["text2"], fontsize=7.5)
+        cursor, = ax.plot([], [], color=self.theme["text"], linewidth=1.2)
+        self.moving.append((cursor, lambda n: cursor.set_data([self.t[n-1]] * 2, [-0.5, len(shares) - 0.5])))
+        for k, ax in enumerate(self.strips(3, top=0.405), start=1):
+            box = ax.get_position()
+            ax.set_position([0.725, box.y0, 0.26, box.height])
+            busiest = 100 * np.abs(self.values[k] / self.bounds[k - 1]).max(axis=0)
+            ax.plot(self.t, np.full_like(self.t, 100), color=self.theme["limit"], linewidth=1.1, linestyle=(0, (4, 3)))
+            ax.set_ylim(0, 118)
+            ax.set_yticks([0, 100])
+            ax.set_title(f"{QUANTITIES[k]}, busiest joint, % of its limit", loc="left", color=self.theme["text"], fontsize=9, pad=2)
+            self.curve(ax, busiest, self.series[0], 1.6)
     def path_plot(self, ax):
-        """The tool's path in space. For one joint a curtain on the path also shows the speed."""
+        """Tool path in space; for one joint a curtain shows the speed."""
         ax.view_init(*self.demo.view)
         low, high = self.paths.min(axis=(0, 1)), self.paths.max(axis=(0, 1))
         single = len(self.demo.joints) == 1
@@ -175,7 +196,10 @@ class Painter:
             dot, = ax.plot([], [], [], "o", color=colour, markersize=7, markeredgecolor=self.theme["surface"], markeredgewidth=1.2)
             self.moving += [(line, lambda n, l=line, x=x, y=y, z=z: l.set_data_3d(x[:n], y[:n], z[:n])),
                             (dot, lambda n, d=dot, x=x, y=y, z=z: d.set_data_3d(x[n-1:n], y[n-1:n], z[n-1:n]))]
-    # --- robot ---------------------------------------------------------------------------------------------------
+        if len(self.demo.tools) > 1:
+            handles = [plt.Line2D([], [], color=c, linewidth=3) for c in self.series[:len(self.demo.tools)]]
+            self.fig.legend(handles, [t.label for t in self.demo.tools], loc="upper left", labelcolor=self.theme["text2"],
+                            bbox_to_anchor=(0.006, 0.39), frameon=False, fontsize=9.5, handlelength=1.0)
     def robot(self, renderer, t, count):
         self.pose(self.timeline.sample([t])[0][:, 0], t)
         mujoco.mj_comPos(self.demo.model, self.data)
@@ -185,13 +209,13 @@ class Painter:
         for name in ("distance", "azimuth", "elevation"):
             setattr(camera, name, self.demo.camera[name])
         options = mujoco.MjvOption()
-        options.geomgroup[3:] = 0            # collision shapes of the downloaded models
+        options.geomgroup[3:] = 0
         renderer.update_scene(self.data, camera, options)
+        scene = renderer.scene
         for path, colour in zip(self.paths, self.series):
             points = path[:count:6]
             rgba = np.array([*matplotlib.colors.to_rgb(colour), 0.85], np.float32)
             for a, b in zip(points, points[1:]):
-                scene = renderer.scene
                 if np.linalg.norm(b - a) < 1e-4 or scene.ngeom >= scene.maxgeom:
                     continue
                 geom = scene.geoms[scene.ngeom]
@@ -213,6 +237,7 @@ class Painter:
         image.paste(self.robot(renderer, t, count), ROBOT[:2])
         return image
 
+
 def _draw(job):
     from demo import prepare
     name, times, folder, theme, prefix = job
@@ -221,8 +246,14 @@ def _draw(job):
         for index, t in times:
             painter.frame(renderer, t).save(f"{folder}/{prefix}{index:04d}.png")
 
+
+def stills(name, times, folder: Path, theme: str = "light"):
+    folder.mkdir(parents=True, exist_ok=True)
+    _draw((name, list(enumerate(times)), folder, theme, f"{theme}-"))
+
+
 def gif(name, duration, out: Path, workers: int, theme: str = "light"):
-    """Real time: frame i shows time i / FPS."""
+    """Real-time GIF, frame i at time i / FPS."""
     times = list(enumerate(np.arange(0, duration, 1 / FPS)))
     with tempfile.TemporaryDirectory() as folder:
         jobs = [(name, times[i::workers], folder, theme, "") for i in range(workers)]

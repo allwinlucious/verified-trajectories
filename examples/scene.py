@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import mujoco
@@ -11,12 +12,16 @@ from planner import Limits, Planner, State
 from theme import THEMES
 from timeline import Move
 
+ROOT = Path(__file__).resolve().parents[1]
+MENAGERIE = ROOT / "build" / "menagerie"
+
+
 @dataclass
 class Tool:
-    """A point whose path is drawn: `offset` in the frame of `body`."""
     body: str
     offset: tuple[float, float, float]
     label: str
+
 
 @dataclass
 class Demo:
@@ -35,8 +40,8 @@ class Demo:
     view: tuple[float, float] = (22, -60)       # elevation and azimuth of the 3D plot
     playback: Callable = field(default=lambda model, data, timeline, t: None)
 
+
 def environment(spec: mujoco.MjSpec, theme: str = "light"):
-    """Floor, light and image size, in the given theme."""
     scene = THEMES[theme]["scene"]
     ambient, diffuse, specular = scene["headlight"]
     floor_colour = scene["floor"]
@@ -59,16 +64,25 @@ def environment(spec: mujoco.MjSpec, theme: str = "light"):
                              type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
     return spec
 
+
 def load(path: Path, theme: str = "light") -> mujoco.MjModel:
     return environment(mujoco.MjSpec.from_file(str(path)), theme).compile()
+
 
 def set_joints(model, data, joints, q):
     for name, value in zip(joints, q):
         data.qpos[model.joint(name).qposadr[0]] = value
 
+
 def ranges(model, joints):
     return [tuple(model.joint(name).range) for name in joints]
+
 
 def tool_position(data, tool: Tool):
     body = data.body(tool.body)
     return body.xpos + body.xmat.reshape(3, 3) @ np.array(tool.offset)
+
+
+def place_free_body(model, data, name, position, quaternion=(1, 0, 0, 0)):
+    address = model.joint(model.body(name).jntadr[0]).qposadr[0]
+    data.qpos[address:address + 7] = [*position, *quaternion]

@@ -9,13 +9,10 @@ from timeline import Move
 HERE = Path(__file__).resolve().parent
 INNER, OUTER = 0.325, 0.275
 
-# Omron eCobra 600 data sheet: 386 and 720 degrees per second. The demo uses 30 % of that, so the eye can follow.
-# The data sheet gives no acceleration or jerk; those are this demo's choice.
 LIMITS = Limits(velocity=(0.3 * radians(386), 0.3 * radians(720)), acceleration=(12, 20), jerk=(120, 200))
 
 
 def joints_at(x, y):
-    """Elbow-left inverse kinematics of the two links."""
     elbow = acos((x*x + y*y - INNER**2 - OUTER**2) / (2 * INNER * OUTER))
     return atan2(y, x) - atan2(OUTER * sin(elbow), INNER + OUTER * cos(elbow)), elbow
 

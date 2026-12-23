@@ -1,13 +1,4 @@
-"""One shared checker for the built binaries and for the Ruckig oracle.
-
-    python tests/check.py PROGRAM CASES RESULTS [--strict]             # exact binary checker
-    python tests/check.py PROGRAM CASES RESULTS --oracle [--strict]    # Ruckig comparison
-    python tests/check.py selftest PROGRAM                             # reference-math self-test
-
-Strict checks parse binary64 tokens and use exact fractions for every real
-quantity. Oracle comparisons use the 50- or 80-digit Decimal references and
-list the known differences where Ruckig's API differs from a spec.
-"""
+"""Shared exact checker for built binaries, Ruckig oracle comparisons and reference self-tests."""
 import argparse
 import math
 import os
@@ -41,7 +32,6 @@ from common import (
     velocity_t_star, velocity_tolerance,
 )
 
-# Strict binary checkers
 
 def read_cases(path, program=None):
     if program is None:
@@ -309,7 +299,6 @@ def check(*args):
         return check_velocity_results(*args)
     return check_profiles(*args)
 
-# Velocity control strict and oracle checker (spec/velocity-1dof.md)
 
 def read_velocity_cases(path):
     cases = {}
@@ -450,7 +439,6 @@ def check_velocity_file(cases_path, results_path, ruckig, name="Implementation")
 
 L_HI, t_star = WIDE_L_HI, velocity_t_star
 
-# Rest-to-rest position / jerk-limited velocity oracle (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
 
 def check_duration_oracle(problem, cases_path, results_path, name="Implementation"):
     cases = {}
@@ -507,7 +495,6 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
     failed = any(f for _, f in checks.values())
     return failed, "\n".join(lines)
 
-# Rest-to-rest jerk-limited position oracle (spec/position-jerk-1dof.md).
 
 def check_position_jerk_oracle(cases_path, results_path):
     cs = {}
@@ -538,7 +525,6 @@ def check_position_jerk_oracle(cases_path, results_path):
     print(f"Worst distance from T*: {worst[0]:.3g} ulp (case {worst[1]}).")
     return fails
 
-# Braking oracle (spec/brake-1dof.md), including the envelope optimum comparison.
 
 def check_brake_oracle(cases_path, results_path):
     cs = {}
@@ -585,7 +571,6 @@ def check_brake_oracle(cases_path, results_path):
           f"worst relative difference {worst[0]:.2e} ({worst[1]}).")
     return 1 if fails or errors or bad else 0
 
-# Velocity from any state oracle (spec/velocity-state-1dof.md).
 
 def evaluate_velocity_state_oracle(cases_path, results_path, verbose=True):
     cs = {}
@@ -682,7 +667,6 @@ def evaluate_velocity_state_oracle(cases_path, results_path, verbose=True):
               f"cancellation {len(known_cancel)}.")
     return fails
 
-# Position from any state oracle (spec/position-state-1dof.md).
 
 def check_position_state_oracle(cases_path, results_path):
     cs = {}
@@ -801,7 +785,6 @@ def check_position_state_feasible(cases_path, results_path):
         print(f"{len(cs)} cases have no result.")
     return fails, len(cs), n
 
-# Moving-state and general oracle comparisons (input iterables for tests)
 
 def parse_rows(lines):
     out = {}
@@ -980,7 +963,6 @@ def compare_sync_ruckig(case_lines, result_lines, verbose=True):
         print(f"Worst relative error for T_sync > 0: {worst[0]:.6g} ({worst[1]}).")
     return failures
 
-# Optimality ulp comparisons
 
 def _compare_optimality(source, program, optimum, profile_time, oracle_time, profiles, oracle, strict_oracle=True, known=(), zero_absolute=False):
     cases = read_cases(source, program)
@@ -1030,7 +1012,6 @@ def compare_position_jerk_state_optimality(source, profiles, oracle):
                         lambda fields: Decimal(float(fields[0])), profiles, oracle, known=PJSTATE_KNOWN)
 
 
-# Reference-math self-tests (lazy import of cases to avoid an import cycle)
 
 def verify_velocity_state_case(tag, v0, a0, vf, af, a_max, j_max):
     dv0_d, da0_d, dvf_d, daf_d, da_d, dj_d = map(Decimal, (v0, a0, vf, af, a_max, j_max))
@@ -1291,7 +1272,6 @@ SELFTESTS = {
     "sync": selftest_sync,
 }
 
-# Command line
 
 ALIASES = {"jerk": "scurve", "vstate": "velocity_state", "pstate": "position_state",
            "pjstate": "position_jerk_state", "pjgeneral": "position_jerk_general"}

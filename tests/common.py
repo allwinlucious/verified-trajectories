@@ -6,8 +6,6 @@ from contextlib import contextmanager
 from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction as Q
 
-# Accepted ranges: limits in [L_LO, WIDE_L_HI), durations in [T_LO, T_HI].
-# position_jerk_state still uses the old range (limits up to 1e6, durations up to 1e13).
 L_LO, WIDE_L_HI, OLD_L_HI = Q(1e-6), Q(1e9), Q(1e6)
 T_LO, T_HI, OLD_T_HI = Q(1e-9), Q(7e3), Q(1e13)
 LIMIT_TOL, END_TOL = Q("1e-12"), Q("1e-8")
@@ -60,8 +58,6 @@ def capacity(t, limit, slope):
     return slope * ramp * (t - ramp)
 
 def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
-    # Rearrange |t - T*| <= eps*T* + underflow to bound T*. The
-    # comparator decides both inequalities without rounding an irrational root.
     require(compare_to_optimum((t - underflow) / (1 + eps)) <= 0
             and compare_to_optimum((t + underflow) / (1 - eps)) >= 0,
             "duration outside the float optimality bound")
@@ -647,19 +643,16 @@ def upper_times(d, v0, a0, vf, af, v, a):
     c = right - left
     aa = a * a
     def candidates():
-        # No holds. x = p + z. A single +1 ramp has x = 0.
         if c == 0 and abs(w) <= E and af >= a0:
             yield a0, -a0, Dec(0), Dec(0)
         for x in roots([1, 0, 4*(left + right), -4*w, -c*c], Dec(0), 2*a):
             if x:
                 yield (x + c/x) / 2, (x - c/x) / 2, Dec(0), Dec(0)
-        # One hold. Exchanging the two virtual endpoints exchanges p and z.
         for u, b, swap in ((left, right, False), (right, left, True)):
             k = aa + b - u
             for y in roots([1, 2*a, k + u + b, 4*a*b, (u + b)*k - 2*a*w], -a, a):
                 hold = (b + y*y - u - aa) / a
                 yield (y, a, Dec(0), hold) if swap else (a, y, hold, Dec(0))
-        # Two holds, solve for peak speed.
         constant = aa*(left + right) - left*left - right*right - 2*a*w
         for m in roots([2, 2*aa, constant], -v, v):
             yield a, a, (m - left - aa) / a, (m - right - aa) / a
@@ -670,7 +663,6 @@ def upper_times(d, v0, a0, vf, af, v, a):
         if p >= 0 and z >= 0 and left + p*p + p*h > v + tol:
             continue
         yield 2*(p + z) + h + k + af - a0
-    # A speed-limit plateau splits the negative-jerk segment at acceleration zero.
     def ramp(gap):
         return 2*gap.sqrt() if gap <= aa else a + gap/a
     rise, fall = ramp(v - left), ramp(v - right)

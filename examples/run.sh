@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Plans, checks and draws the demos, all in Docker.
-#     examples/run.sh rail                  one demo: rail, two_joint_arm
+#     examples/run.sh rail                  one demo: rail, two_joint_arm, gantry, franka, humanoid
 #     examples/run.sh all                   all of them
 #     examples/run.sh rail --check          only the checks (any option of demo.py works here)
 #     examples/run.sh --solve               ask the verified binaries again and record their answers for the rail demo
@@ -27,7 +27,8 @@ fi
 
 name=$1; shift
 names=$name
-[ "$name" = all ] && names="rail two_joint_arm"
+[ "$name" = all ] && names="rail two_joint_arm gantry franka humanoid"
+case " $names " in *" franka "*|*" humanoid "*) demo fetch examples/fetch_models.sh ;; esac
 for n in $names; do
   demo demo python examples/demo.py "$n" "$@"
 done
