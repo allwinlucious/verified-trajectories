@@ -30,7 +30,7 @@ flowchart LR
     L["<b>Lean proof</b><br/>no motion within the<br/>limits is faster"]
     R["<b>Rattle code + AnTT proof</b><br/>the code finds that motion,<br/>rounding included"]
     B["<b>x86-64 binary</b><br/>proved to do<br/>what the code says"]
-    T["<b>Tests</b><br/>262,593 cases,<br/>exact reference times"]
+    T["<b>Tests</b><br/>714,391 cases,<br/>exact reference times"]
     S --> L -->|"theorem restated<br/>and proved again"| R -->|"Rattle's verified<br/>backend"| B
     S -->|"written from<br/>the spec alone"| R
     S --> T
@@ -47,9 +47,13 @@ and the returned duration is within a proved rounding error of that optimum.
   <img src="docs/media/moves-light.png" width="900" alt="Velocity, acceleration and jerk over time for three moves computed by the verified binaries, each with its limits as dashed lines: 1 m from rest to rest in 1.483 s; a joint moving forward that must reach a target behind it in 1.084 s; an emergency stop while still speeding up in 0.517 s. Every curve stays within its limits">
 </picture>
 
-The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. Measured on 262,593 cases,
-every answer passed its strict checker and every fastest duration stayed inside its bound
+The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. On 714,391 cases, run on x86-64
+emulated on an ARM Mac, every answer passed its strict checker and every fastest duration stayed inside its bound
 ([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)).
+
+**Speed**, on a native x86-64 PC ([benchmark](docs/benchmark.md)): the five solvers without a general start state take
+8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are much slower than Ruckig: 38 to 150 µs end to
+end, against about 3 µs.
 
 ## What works, and what does not yet
 
@@ -69,8 +73,9 @@ Eight verified binaries, each solving one problem for **one joint**:
 - **No binary for the general jerk-limited move** (any state to any state). Its math is
   [proved in Lean](lean/Trajectories/PositionJerkGeneral1D.lean).
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
-- `position_jerk_state` takes under 0.1 ms per call on average over the generated cases, and up to about 15 ms on the
-  slowest edge inputs found (both under x86-64 emulation). Nothing is proved about its running time.
+- **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)). The stop's duration is less accurate, and
+  at very large limits end states miss the target by more (up to 0.002, inside the proved tolerance). Nothing is proved
+  about running time.
 
 ## Try it
 

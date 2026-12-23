@@ -73,7 +73,7 @@ scale with `max(1, limit)` (review found fixed `4η`/`8η` miss subnormal durati
 **Done.** The code and proofs cover the whole range and the new bounds; see
 [the crate's notes](../rattle/velocity/NOTES.md). Two things the plan did not foresee: an accepted move's rounded
 duration can land one step above `7e3`, so the code caps it, and the refusal of a long move needs the exact
-rounding errors at a tie. The Ruckig comparison has not been extended to the new range.
+rounding errors at a tie. The comparison with Ruckig over the new range is in [ruckig-comparison.md](ruckig-comparison.md).
 
 ### position
 

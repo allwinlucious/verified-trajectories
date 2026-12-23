@@ -88,4 +88,4 @@ errors of the range, and durations around capacity), no failures. On the seed-3 
 was 1.34 units of `2⁻⁵²` from `T*`, the peak exceeded `a_max` by at most `1.38u`, the endpoint missed by at
 most `5.38u·Δv` (changes above `2⁻⁵⁰⁰`), and no accepted duration had `Δv` above `(1 + 1.73u) C`.
 
-The comparison with Ruckig has not been run on the new range.
+The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).

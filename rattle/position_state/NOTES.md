@@ -115,8 +115,8 @@ Results on the built binary, using exact fractions:
 - `tests/check.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
   The 24 edge cases of `range_test.py edges position_state` pass.
 
-The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 10000`), not the new
-range. There, `range_test.py compare position_state` evaluates T* at 100 decimal digits after an exact branch decision and
+The comparison with Ruckig over the current range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md). The figures below are
+from the earlier corpus and its narrower range. On it, `range_test.py compare position_state` evaluates T* at 100 decimal digits after an exact branch decision and
 divides the absolute error by the binary64 spacing at T*. The largest error was 1.5621513 ulp for this binary
 (`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
 and counted by the position-state oracle checker, is 133 ulp (`p06816`, as reported by `tests/check.py position_state … --oracle`); including those known

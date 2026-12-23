@@ -75,7 +75,7 @@ The wider range has slower inputs that the previous binary refused: over 3,800 e
 `5e-17` next to a jerk limit just under `1e9`).
 
 On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
-arithmetic were reworked). The current one has not been timed natively.
+arithmetic were reworked). The current one takes 38 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
 
 ![Time per case by input class, before and after that rework](../../docs/media/pjstate-speed-light.png)
 
@@ -121,8 +121,8 @@ Results on the built binary, using exact fractions:
   are byte-identical to the previous binary's. The 424 edge cases of `range_test.py edges position_jerk_state` pass.
   The checker compares rational time probes with T* exactly by evaluating the displacement envelope at each probe.
 
-The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 2000`), not the new
-range. There, `range_test.py compare position_jerk_state` evaluates T* with 80-digit Decimal arithmetic after an exact
+The comparison with Ruckig over the current range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md). The figures below are
+from the earlier corpus and its narrower range. On it, `range_test.py compare position_jerk_state` evaluates T* with 80-digit Decimal arithmetic after an exact
 branch decision and divides the absolute error by the binary64 spacing at T* rounded to binary64; just below a power
 of two, rounding up can double the spacing. The largest error was 1.725251 ulp for this binary (`pj18363_random`);
 the profiles are the ones measured before. Ruckig's largest, outside the four known differences in the spec, was

@@ -91,4 +91,4 @@ The build checks the theorem and verdict for `//brake:brake`. The crate uses no 
 - Against the previous binary on its 20,148 cases: 20,136 rows are byte-identical, and the other 12, whose least
   stop is longer than `7e3 s`, are now `ErrorTrajectoryDuration`.
 
-The running time of the new tests of the inputs has not been measured.
+The new tests of the inputs were not timed on their own. [docs/benchmark.md](../../docs/benchmark.md) times whole calls of this code natively.

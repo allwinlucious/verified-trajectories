@@ -6,7 +6,7 @@ Benchmark modes (see docs/benchmark.md and jobs/bench_job.sh):
 
 Figure modes (run in the py service from the repository root):
     python tools/benchmark.py animate                 docs/media/{optimal,sync,trapezoid}-{light,dark}.gif
-    python tools/benchmark.py ruckig                  docs/media/ruckig-{duration-error,braking-bound}-{light,dark}.png
+    python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
     python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
 """
@@ -50,6 +50,12 @@ PHASES = (
     ("scurve", "Velocity\n(jerk-limited)", "Velocity (jerk-limited)"),
     ("position_jerk", "Position\n(7-phase)", "Position (7-phase)"),
     ("brake", "Braking\n(optimal stop)", "Braking (optimal stop)"),
+)
+# These programs have no --time-solver mode, so only their end-to-end time is measured.
+STATE_PHASES = (
+    ("velocity_state", "Velocity from any state"),
+    ("position_state", "Position from any state"),
+    ("position_jerk_state", "Position, jerk limit, moving states"),
 )
 
 
@@ -361,6 +367,28 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
     }
 
 
+def state_phase(phase: str, label: str, binary: Path, ruckig: Path, n: int, seed: int, runs: int,
+                tmpdir: Path) -> dict:
+    """End-to-end CLI time (text I/O included) of a moving-state binary and of Ruckig on the same cases."""
+    cases_path, empty_path = tmpdir / f"cases_{phase}.txt", tmpdir / "empty.txt"
+    empty_path.write_bytes(b"")
+    out_rattle, out_ruckig, out_cat = (tmpdir / f"out_{phase}_{who}.txt" for who in ("rattle", "ruckig", "cat"))
+    res = subprocess.run([sys.executable, str(TESTS / "cases.py"), phase, "-n", str(n), "--seed", str(seed)],
+                         capture_output=True, text=True, check=True)
+    cases_path.write_text(res.stdout)
+    n_cases, n_total = count_case_lines(cases_path)
+    commands = [str(binary)], [str(ruckig)]
+    rattle_startup, ruckig_startup = time_startup(*commands, empty_path, out_rattle, out_ruckig, runs, phase)
+    rattle, ruckig_stats, _ = time_corpus(*commands, cases_path, n_cases, n_total, out_rattle, out_ruckig,
+                                          out_cat, runs, phase)
+    ours = parse_statuses(out_rattle, is_ruckig=False, label=f"{phase} (rattle)")
+    theirs = parse_statuses(out_ruckig, is_ruckig=True, label=f"{phase} (ruckig)")
+    return {"phase": phase, "label": label, "cases": n_cases, "binary_sha256": sha256_file(binary),
+            "rattle": rattle, "ruckig": ruckig_stats,
+            "rattle_startup": rattle_startup, "ruckig_startup": ruckig_startup,
+            "rattle_ok": sum(ours.values()), "ruckig_ok": sum(theirs.values())}
+
+
 def resolve_binaries(args) -> list[tuple[str, str, str, Path]]:
     selected = []
     skipped = []
@@ -466,24 +494,31 @@ def print_report(results: dict) -> None:
         )
 
 
+def print_state_report(phases: list[dict]) -> None:
+    print()
+    print("### Moving-state binaries, end to end (text I/O included)")
+    print()
+    print("| Phase | Cases | Rattle [µs/case] (min–max) | Ruckig [µs/case] (min–max) | Ratio (Rattle / Ruckig) | Rattle / Ruckig solved |")
+    print("|---|---:|---:|---:|---:|---:|")
+    for p in phases:
+        ra, ru = p["rattle"], p["ruckig"]
+        print(f"| {p['label']} | {p['cases']:,} | {ra['median_us']:.2f} ({ra['min_us']:.2f}–{ra['max_us']:.2f}) | "
+              f"{ru['median_us']:.2f} ({ru['min_us']:.2f}–{ru['max_us']:.2f}) | "
+              f"{format_ratio(ra['median_us'], ru['median_us'])} | {p['rattle_ok']:,} / {p['ruckig_ok']:,} |")
+
+
 def plot_results(results: dict, out_path: Path) -> None:
     entries = []
     for p in results["phases"]:
+        # One group per program. Where either side rejects a case, only the cases both solve are drawn: equal work.
+        t = p["both_solved"] or p
         entries.append((
-            f"{p['short_label']}\n(n = {p['cases']:,})",
-            p["rattle_solver"], p["ruckig_solver"],
-            p["rattle"], p["ruckig"], p["passthrough"],
-            p["rattle_minus_startup_us"], p["ruckig_minus_startup_us"],
+            f"{p['short_label']}\n(n = {t['cases']:,})",
+            t["rattle_solver"], t["ruckig_solver"],
+            t["rattle"], t["ruckig"], t["passthrough"],
+            t["rattle_minus_startup_us"], t["ruckig_minus_startup_us"],
         ))
-        if p["both_solved"] is not None:
-            b = p["both_solved"]
-            base_first = p["short_label"].splitlines()[0]
-            entries.append((
-                f"{base_first}\n(both solved)\n(n = {b['cases']:,})",
-                b["rattle_solver"], b["ruckig_solver"],
-                b["rattle"], b["ruckig"], b["passthrough"],
-                b["rattle_minus_startup_us"], b["ruckig_minus_startup_us"],
-            ))
+    state = results.get("moving_state") or []
 
     x = np.arange(len(entries), dtype=float)
     width = 0.34
@@ -535,11 +570,14 @@ def plot_results(results: dict, out_path: Path) -> None:
         apply_theme(plt, theme)
         surface, text, text2, grid, series = (theme["surface"], theme["text"], theme["text2"],
                                               theme["grid"], theme["series"])
-        fig, (ax_sol, ax_e2e) = plt.subplots(2, 1, figsize=(10.5, 8.2), dpi=140, sharex=True)
-        fig.subplots_adjust(left=0.09, right=0.975, top=0.81, bottom=0.12, hspace=0.30)
+        height, rows = (11.6, 3) if state else (8.2, 2)
+        fig, axes = plt.subplots(rows, 1, figsize=(10.5, height), dpi=140)
+        ax_sol, ax_e2e = axes[0], axes[1]
+        top = 1 - 1.56 / height
+        fig.subplots_adjust(left=0.09, right=0.975, top=top, bottom=0.8 / height, hspace=0.45)
 
-        fig.text(0.09, 0.945, title, color=text, fontsize=18)
-        fig.text(0.09, 0.903, subtitle, color=text2, fontsize=9.8)
+        fig.text(0.09, 1 - 0.45 / height, title, color=text, fontsize=18)
+        fig.text(0.09, 1 - 0.8 / height, subtitle, color=text2, fontsize=9.8)
 
         err_kw = dict(fmt="none", ecolor=text, elinewidth=1.1, capsize=3, capthick=1.1, zorder=4)
 
@@ -590,13 +628,33 @@ def plot_results(results: dict, out_path: Path) -> None:
                         ha="center", va="bottom", color=text, fontsize=9)
             ax_e2e.text(x[i] + width / 2, e[4]["max_us"] + e2e_pad, f"{e[4]['median_us']:.2f}",
                         ha="center", va="bottom", color=text, fontsize=9)
+        ax_sol.set_xticks(x, [e[0] for e in entries])
         ax_e2e.set_xticks(x, [e[0] for e in entries])
         ax_e2e.set_ylabel("Median time per case [µs]")
 
         h1, l1 = ax_sol.get_legend_handles_labels()
         h2, l2 = ax_e2e.get_legend_handles_labels()
-        fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 0.892),
+        fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 1 - 0.92 / height),
                    ncol=3, fontsize=9.5, labelcolor=text)
+
+        if state:
+            ax = axes[2]
+            xs = np.arange(len(state), dtype=float)
+            ax.grid(axis="y", color=grid, linewidth=0.8)
+            ax.set_axisbelow(True)
+            ax.tick_params(length=3, width=0.7)
+            ax.set_title("Moving-state binaries, end to end (no solver-only timer): slower than Ruckig",
+                         loc="left", color=text, fontsize=11.5, pad=8)
+            for offset, who, colour in ((-width / 2, "rattle", series[0]), (width / 2, "ruckig", series[1])):
+                values = [p[who]["median_us"] for p in state]
+                ax.bar(xs + offset, values, width, color=colour, zorder=3)
+                for i, p in enumerate(state):
+                    ax.text(xs[i] + offset, p[who]["max_us"], f"{values[i]:.3g}", ha="center", va="bottom",
+                            color=text, fontsize=9)
+            ax.set_ylim(0, max(p["rattle"]["max_us"] for p in state) * 1.18)
+            ax.set_xlim(-0.6, len(state) - 0.4)
+            ax.set_xticks(xs, [f"{textwrap.fill(p['label'], 24)}\n(n = {p['cases']:,})" for p in state])
+            ax.set_ylabel("Median time per case [µs]")
 
         fig.savefig(targets[theme_name], facecolor=surface)
         if theme_name == "light" and extra_light is not None:
@@ -690,10 +748,13 @@ def phases(program, f):
 
 
 def readme_write_cases():
+    import range_test  # the whole-range and boundary corpora
     WORK.mkdir(parents=True, exist_ok=True)
     for program, (_, command, *_) in PROGRAMS.items():
         text = subprocess.run([sys.executable, "tests/cases.py", *command], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout
+        for name in ("wide", "edges"):
+            text += "".join(f"{line}\n" for line in range_test.corpus(program, name, 20000, 1))
         moves = [f"readme_move {row}\n" for p, _, row, *_ in MOVES if p == program]
         (WORK / f"{program}.txt").write_text(text + "".join(moves))
 
@@ -732,13 +793,15 @@ def duration(program, f):
 
 
 def measure_chunk(job):
+    import range_test  # the whole-range and boundary corpora, and their reference optimum
     program, pairs, a, b = job
     getcontext().prec = 100
     eps, eta = Decimal(a) / 2 ** 52, Decimal(b) * Decimal(2) ** -1074
     shares = []
     for x, f in pairs:
-        best = optimum(program, x)
-        shares.append(float(abs(duration(program, f) - best) / (eps * best + eta)))
+        t = duration(program, f)
+        best = range_test.settled(lambda: optimum(program, x), t)
+        shares.append(float(abs(t - best) / (eps * best + eta)))
     return shares
 
 
@@ -866,132 +929,8 @@ def readme_plot():
 
 
 # ---------------------------------------------------------------------------
-# Ruckig comparison figures
+# Ruckig comparison figure
 # ---------------------------------------------------------------------------
-
-def load_cases(suffix=""):
-    cases = check.read_cases(BUILD / f"cases{suffix}.txt")
-    results = check.read_results(BUILD / f"ruckig{suffix}.txt", cases, ruckig=True)
-    if cases.keys() != results.keys():
-        raise ValueError(f"Case and result IDs differ for {suffix or 'velocity control'}")
-    return cases, results
-
-
-def ulps(duration, reference):
-    # The checkers use relative binary64 epsilon units, 2^-52 times the reference.
-    return float(abs(type(reference)(duration) - reference) / reference) / check.ULP
-
-
-def velocity_errors():
-    cases, results = load_cases()
-    fastest, requested = [], []
-    for case_id, (kind, v0, vf, a_max, a_min, t_f) in cases.items():
-        reference = check.t_star(v0, vf, a_max, a_min)
-        if max(float(reference), t_f) > check.RUCKIG_RANGE:
-            continue
-        ok, duration, *_ = results[case_id]
-        if kind == "with_duration":
-            if ok:
-                requested.append(ulps(duration, Decimal(t_f)))
-        elif ok and duration > 0 and reference > 0:
-            fastest.append(ulps(duration, reference))
-    return fastest, requested
-
-
-def duration_errors(problem):
-    cases, results = load_cases("_" + problem)
-    if problem == "pjerk":
-        # The 7-phase checker takes the printed duration directly as a Decimal.
-        with (BUILD / "ruckig_pjerk.txt").open() as lines:
-            printed = {fields[0]: Decimal(fields[2]) for line in lines
-                       if (fields := line.split()) and not line.startswith("#")}
-    errors = []
-    for case_id, (_, x1, x2, x3, x4, _) in cases.items():
-        if problem == "position":
-            reference = common.ramp_t_star(x1, x2, x3)
-        elif problem == "jerk":
-            # Use the same binary64 velocity difference as the duration checker.
-            reference = common.ramp_t_star(abs(x2 - x1), x3, x4)
-        else:
-            reference, _ = common.jerk_t_star(x1, x2, x3, x4)
-        if not 0 < reference <= check.RUCKIG_RANGE:
-            continue
-        ok, duration, *_ = results[case_id]
-        if not ok:
-            raise ValueError(f"Ruckig rejected in-range case {case_id}")
-        if problem == "pjerk":
-            duration = printed[case_id]
-        errors.append(ulps(duration, reference))
-    return errors
-
-
-def braking_data():
-    cases, results = load_cases("_brake")
-    errors, fractions = [], []
-    for case_id, (_, v0, a0, a_max, jerk, v_max) in cases.items():
-        ok, duration, *_ = results[case_id]
-        if not ok:
-            raise ValueError(f"Ruckig rejected braking case {case_id}")
-        reference = common.stop_optimum(v0, a0, a_max, jerk)
-        if reference > 0:
-            errors.append(ulps(duration, reference))
-        fractions.append(duration / (v_max / a_max + 2 * a_max / jerk))
-    return errors, fractions
-
-
-def setup_axes(ax, theme):
-    ax.grid(axis="y", color=theme["grid"], linewidth=0.8)
-    ax.set_axisbelow(True)
-    ax.tick_params(length=3, width=0.7)
-
-
-def plot_duration(panels, theme_name, theme):
-    fig, axes = plt.subplots(3, 2, figsize=(10, 7.2), dpi=140)
-    fig.subplots_adjust(left=0.10, right=0.97, top=0.805, bottom=0.12, wspace=0.34, hspace=0.63)
-    fig.text(0.10, 0.945, "Ruckig duration error by problem", color=theme["text"], fontsize=18)
-    fig.text(0.10, 0.895,
-             r"Error relative to the optimum ($T^*$) or requested time ($t_f$), in binary64 epsilon units.",
-             color=theme["text2"], fontsize=10)
-    for ax, (title, errors, color) in zip(axes.flat, panels, strict=True):
-        setup_axes(ax, theme)
-        worst = max(errors)
-        ax.set_title(title, loc="left", color=theme["text"], fontsize=11, pad=8)
-        ax.set_title(f"n = {len(errors):,}", loc="right", color=theme["text2"], fontsize=9, pad=8)
-        if worst > 3.2:
-            # Keep zero and sub-ulp errors visible alongside the long tail.
-            bins = np.r_[np.linspace(0, 1, 11), np.geomspace(1, worst * 1.05, 32)[1:]]
-            ax.set_xscale("symlog", linthresh=1)
-            ticks = [tick for tick in (0, 1, 2, 5, 10, 15) if tick <= bins[-1]]
-            ax.set_xticks(ticks, labels=list(map(str, ticks)))
-        else:
-            bins = np.linspace(0, 3.2, 33)
-        ax.hist(errors, bins=bins, histtype="step", color=color, linewidth=1.35)
-        ax.set_xlim(bins[0], bins[-1])
-        ax.set_yscale("log")
-        ax.set_ylim(bottom=0.8)
-    fig.supylabel("Cases per bin (log scale)", x=0.027, color=theme["text2"], fontsize=11)
-    fig.supxlabel("Absolute duration error [ulp]", y=0.048, color=theme["text2"], fontsize=11)
-    save(fig, f"ruckig-duration-error-{theme_name}.png", theme)
-
-
-def plot_braking(fractions, theme_name, theme):
-    fig, ax = plt.subplots(figsize=(10, 4.65), dpi=140)
-    fig.subplots_adjust(left=0.10, right=0.97, top=0.78, bottom=0.16)
-    fig.text(0.10, 0.92, "Ruckig stop time versus the proved bound", color=theme["text"], fontsize=18)
-    fig.text(0.10, 0.845,
-             f"{len(fractions):,} admissible states. The longest stop relative to its bound used "
-             f"{max(fractions):.2%} of it.",
-             color=theme["text2"], fontsize=10)
-    setup_axes(ax, theme)
-    ax.hist(fractions, bins=np.linspace(0, 1, 51), histtype="stepfilled",
-            facecolor=theme["fill"], edgecolor=theme["series"][2], linewidth=1.2)
-    ax.axvline(1, color=theme["text2"], linestyle="--", linewidth=1)
-    ax.set_xlim(0, 1.02)
-    ax.set_xticks(np.linspace(0, 1, 6))
-    ax.set_xlabel(r"Stop time / proved bound $T/(v_{\max}/a_{\max} + 2a_{\max}/j)$ [dimensionless]")
-    ax.set_ylabel("Cases per bin")
-    save(fig, f"ruckig-braking-bound-{theme_name}.png", theme)
-
 
 def save(fig, filename, theme):
     fig.savefig(MEDIA / filename, facecolor=theme["surface"])
@@ -999,23 +938,43 @@ def save(fig, filename, theme):
 
 
 def ruckig_main():
-    fastest, requested = velocity_errors()
-    stop_errors, fractions = braking_data()
-    panel_data = [
-        (r"Velocity · fastest vs. $T^*$", fastest, 0),
-        (r"Velocity · with_duration vs. $t_f$", requested, 0),
-        ("Position · rest to rest", duration_errors("position"), 1),
-        ("Velocity · jerk limited", duration_errors("jerk"), 0),
-        ("Position · 7-phase S-curve", duration_errors("pjerk"), 1),
-        ("Braking · optimal stop", stop_errors, 2),
-    ]
-    for title, errors, _ in panel_data:
-        print(f"{title} | {len(errors):,} plotted | max {max(errors):.6g} ulp")
-    for theme_name, theme in THEMES.items():
-        panels = [(title, errors, theme["series"][index]) for title, errors, index in panel_data]
+    """Median and 99th-percentile duration error of both, from docs/ruckig-range.json (tools/ruckig_range.sh)."""
+    results = json.loads((ROOT / "docs" / "ruckig-range.json").read_text())["results"]
+    rows = [(PROGRAMS[p][0], results[p]["wide"]["groups"]["fastest"]) for p in PROGRAMS]
+    for name, theme in THEMES.items():
         apply_theme(plt, theme)
-        plot_duration(panels, theme_name, theme)
-        plot_braking(fractions, theme_name, theme)
+        fig, ax = plt.subplots(figsize=(10, 6.2), dpi=140)
+        fig.subplots_adjust(left=.30, right=.97, top=.76, bottom=.12)
+        fig.text(.02, .94, "Duration error on random inputs across the whole range", fontsize=16)
+        fig.text(.02, .885, "Distance from the proved optimum T*, in units of 2\u207b\u2075\u00b2\u00b7T*. "
+                 "Farther left is closer to the optimum.", color=theme["text2"], fontsize=10)
+        low = 0.05
+        for i, (_, group) in enumerate(rows):
+            for offset, key, colour in ((-.18, "ours_error", theme["series"][0]),
+                                        (.18, "theirs_error", theme["series"][1])):
+                median, p99 = group[key]["median"], group[key]["p99"]
+                ax.plot([max(median, low), max(p99, low)], [i + offset] * 2, color=colour, linewidth=2)
+                ax.plot(max(median, low), i + offset, "o", color=colour, markersize=8)
+                ax.plot(max(p99, low), i + offset, "o", color=colour, markersize=8,
+                        markerfacecolor=theme["surface"], markeredgewidth=2)
+        ax.set_xscale("log")
+        ax.set_xlim(low, 3e16)
+        ax.set_xticks([.1, 1, 10, 1e4, 1e8, 1e12, 4.5e15],
+                      ["0.1", "1", "10", "10\u2074", "10\u2078", "10\u00b9\u00b2", "100 %\nof T*"])
+        ax.minorticks_off()
+        ax.set_ylim(len(rows) - .5, -.5)
+        ax.set_yticks(range(len(rows)), [label for label, _ in rows])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.grid(axis="x", color=theme["grid"])
+        ax.set_axisbelow(True)
+        handles = [plt.Line2D([], [], color=theme["series"][0], marker="o", linewidth=2, label="verified binary"),
+                   plt.Line2D([], [], color=theme["series"][1], marker="o", linewidth=2, label="Ruckig"),
+                   plt.Line2D([], [], color=theme["text2"], marker="o", linewidth=0, label="median"),
+                   plt.Line2D([], [], color=theme["text2"], marker="o", linewidth=0, markeredgewidth=2,
+                              markerfacecolor=theme["surface"], label="99th percentile")]
+        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.01, .855), ncol=4, frameon=False,
+                   fontsize=10, labelcolor=theme["text"])
+        save(fig, f"ruckig-range-{name}.png", theme)
 
 
 
@@ -1364,7 +1323,7 @@ def main(argv=None):
         raise SystemExit(f"Ruckig harness binary not found: {ruckig}")
     selected = resolve_binaries(args)
 
-    phase_results = []
+    phase_results, state_results = [], []
     with tempfile.TemporaryDirectory(prefix="vt-bench-") as td:
         tmpdir = Path(td)
         for phase, short_label, table_label, binary in selected:
@@ -1372,6 +1331,12 @@ def main(argv=None):
                 benchmark_phase(phase, short_label, table_label, binary, ruckig,
                                 args.cases, args.seed, args.runs, args.reps, tmpdir)
             )
+        for phase, label in STATE_PHASES if args.bin_dir else ():
+            for binary in (Path(args.bin_dir).resolve() / f"{phase}-bin", Path(args.bin_dir).resolve() / phase):
+                if binary.is_file() and os.access(binary, os.X_OK):
+                    state_results.append(state_phase(phase, label, binary, ruckig, args.cases, args.seed,
+                                                     args.runs, tmpdir))
+                    break
 
     results = {
         "mode": "native" if is_x86 else "emulated",
@@ -1384,8 +1349,11 @@ def main(argv=None):
         "ruckig": str(ruckig),
         "ruckig_sha256": sha256_file(ruckig),
         "phases": phase_results,
+        "moving_state": state_results,
     }
     print_report(results)
+    if state_results:
+        print_state_report(state_results)
     if args.json_out:
         out_json = Path(args.json_out)
         out_json.parent.mkdir(parents=True, exist_ok=True)
