@@ -3,13 +3,19 @@
     python tests/range_test.py range PROGRAM BINARY [-n N] [--seed S]
     python tests/range_test.py edges PROGRAM BINARY
     python tests/range_test.py compare PROGRAM CASES PROFILES ORACLE
+    python tests/range_test.py corpus PROGRAM {ci,wide,edges} [-n N] [--seed S]
+    python tests/range_test.py oracle PROGRAM CASES BINARY_OUT RUCKIG_OUT --json FILE
 
 The range mode runs boundary, cap and random cases at the edges of the spec's
 accepted range and checks every row exactly. The edges mode runs the binary64
 optimality edge cases. The compare mode prints the worst duration error in
-ulps of the profiles and of Ruckig against the exact optimum.
+ulps of the profiles and of Ruckig against the exact optimum. The corpus mode
+writes cases for a binary and for oracle/ruckig; the oracle mode strict-checks
+the binary on them and compares both programs on every case the binary solves,
+in both directions (tools/ruckig_range.sh runs the whole comparison).
 """
 import argparse
+import json
 import math
 import random
 import struct
@@ -17,15 +23,17 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from decimal import Decimal, localcontext
+from concurrent.futures import ProcessPoolExecutor
+from decimal import Decimal, getcontext, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
 import cases
 import check
 from common import (L_LO, T_HI, T_LO, WIDE_L_HI, _t_star_dec, brake_error, down,
-                    jerk_t_r, jerk_t_star, log_uniform, position_jerk_state_tolerances,
-                    position_state_t_star, position_state_tolerances, velocity_error,
+                    jerk_t_r, jerk_t_star, log_uniform, position_jerk_state_t_star_dec,
+                    position_jerk_state_tolerances, position_state_t_star,
+                    position_state_tolerances, ramp_t_star, stop_optimum, velocity_error,
                     velocity_state_t_star, velocity_state_tolerances, up)
 
 INF, NAN = math.inf, math.nan
@@ -1091,6 +1099,298 @@ def range_position_jerk_state(binary, n, seed):
 
 
 # ---------------------------------------------------------------------------
+# Comparison with Ruckig over the range both accept
+# ---------------------------------------------------------------------------
+
+KIND = {"velocity": "fastest", "position": "position", "scurve": "jerk", "position_jerk": "position",
+        "brake": "brake", "velocity_state": "vstate", "position_state": "pstate",
+        "position_jerk_state": "pjstate"}
+
+
+def scurve_wide_cases(rng, n):
+    """Limits log-uniform over the whole range; the velocity change takes between 1 ms and 6,900 s."""
+    for _ in range(n):
+        a, j = log_uniform(rng, LO, down(HI)), log_uniform(rng, LO, down(HI))
+        t = Q(log_uniform(rng, 1e-3, 6900.0))
+        ramp = min(t / 2, Q(a) / Q(j))
+        v0 = rng.choice([0.0, rng.uniform(-10, 10), rng.uniform(-1e6, 1e6)])
+        yield v0, float(Q(v0) + rng.choice([-1, 1]) * Q(j) * ramp * (t - ramp)), a, j, 0.0
+
+
+def corpus(program, name, n, seed):
+    """The case lines of one corpus: ci (what CI feeds Ruckig), wide (random, whole range) or edges."""
+    if name == "ci":
+        return [line for line in cases.emit(program, n, seed, False) if not line.startswith("#")]
+    rng = random.Random(seed)
+    if name == "wide":
+        rows = {
+            "velocity": lambda: velocity_random_cases(rng, n),
+            "position": lambda: cases.random_position_cases(rng, n),
+            "scurve": lambda: scurve_wide_cases(rng, n),
+            "position_jerk": lambda: position_jerk_random_cases(rng, n),
+            "brake": lambda: brake_random_cases(rng, n),
+            "velocity_state": lambda: velocity_state_random_cases(rng, n),
+            "position_state": lambda: position_state_random_cases(rng, n),
+            "position_jerk_state": lambda: pjstate_random_cases(rng, n),
+        }[program]()
+    else:
+        rows = {
+            "velocity": lambda: velocity_boundary_cases() + velocity_near_cap(rng, n // 4),
+            "position": cases.position_profile_cases,
+            "scurve": cases.jerk_profile_cases,
+            "position_jerk": lambda: position_jerk_boundary_cases() + position_jerk_cases_near_cap(rng, n // 4),
+            "brake": lambda: [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20)],
+            "velocity_state": lambda: velocity_state_boundary_cases() + velocity_state_cap_cases(rng, n // 4),
+            "position_state": lambda: position_state_boundary_cases() + position_state_cap_cases(rng, n // 4),
+            "position_jerk_state": lambda: (pjstate_boundary_cases() + pjstate_cap_cases(rng, n // 4)
+                                            + pjstate_shortcut_cases(rng, n // 8) + pjstate_floor_cases(rng, n // 4)),
+        }[program]()
+    out = []
+    for i, row in enumerate(rows):
+        kind, values = (row[0], row[1:]) if program == "velocity" else (KIND[program], row)
+        if program == "position_jerk":
+            values = (*values, 0.0)
+        out.append(f"{name}{i:06d} {kind} " + " ".join(repr(float(x)) for x in values))
+    return out
+
+
+def exact_optimum(program, kind, x):
+    """T* of the spec; for a prescribed duration, the duration asked for."""
+    if program == "velocity":
+        if kind == "with_duration":
+            return Decimal(x[4])
+        t = check.velocity_t_star(*x[:4])
+        return Decimal(t.numerator) / Decimal(t.denominator)
+    if program == "position":
+        return ramp_t_star(*x[:3])
+    if program == "scurve":
+        return ramp_t_star(abs(Decimal(x[1]) - Decimal(x[0])), x[2], x[3])
+    if program == "position_jerk":
+        return jerk_t_star(*x[:4])[0]
+    if program == "brake":
+        return stop_optimum(*x[:4])
+    if program == "velocity_state":
+        return velocity_state_t_star(*x)
+    if program == "position_state":
+        return position_state_t_star(*x)
+    return position_jerk_state_t_star_dec(*x)
+
+
+def settled(optimum, t):
+    """`optimum()`, computed again with 1000 digits where it is far from the answer `t`.
+
+    At the edges of the range the closed forms cancel some 320 digits (a subnormal velocity next to an ordinary
+    one), so a reference computed with 100 can be wrong in every digit."""
+    best = optimum()
+    if abs(t - best) > abs(best) / 2**49 + 4 * Decimal(2) ** -1074:
+        with localcontext() as ctx:
+            ctx.prec = 1000
+            best = optimum()
+    return best
+
+
+def binary_answer(program, x, f):
+    """(duration, {name: (end of the returned motion, target)}), replayed in exact arithmetic."""
+    q = [Q(v) for v in x]
+    g = [Q(v) for v in f]
+    if program == "velocity":
+        return g[0], {"velocity": (q[0] + g[1] * g[0], q[1])}
+    if program == "position":
+        return g[0], {"position": (g[2] * g[1] * (g[0] - g[1]), q[0])}
+    if program == "scurve":
+        return g[0], {"velocity": (q[0] + g[2] * g[1] * (g[0] - g[1]), q[1])}
+    if program == "position_jerk":
+        r, h, c, k = g[:4]
+        return 4 * r + 2 * h + c, {"position": (k * r * (r + h) * (2 * r + h + c), q[0])}
+    if program == "brake":
+        phases, p, v, a, target = list(zip(g[:8:2], g[1:8:2])), Q(0), q[0], q[1], {}
+    elif program == "velocity_state":
+        d1, d2, d3, k = g[:4]
+        phases, p, v, a = [(d1, k), (d2, 0), (d3, -k)], Q(0), q[0], q[1]
+    elif program == "position_state":
+        d1, d2, d3, k = g[:4]
+        # Acceleration-limited: the returned k is an acceleration held over d1, 0 over d2 and -k over d3.
+        t, p, v = d1 + d2 + d3, Q(0), q[1]
+        for d, acc in ((d1, k), (d2, 0), (d3, -k)):
+            p, v = p + v * d + acc * d * d / 2, v + acc * d
+        return t, {"position": (p, q[0]), "velocity": (v, q[2])}
+    else:
+        r1, h1, c, r2, h2, k = g[:6]
+        phases = [(r1, k), (h1, 0), (r1, -k), (c, 0), (r2, -k), (h2, 0), (r2, k)]
+        p, v, a = Q(0), q[1], Q(0)
+    t = Q(0)
+    for d, j in phases:
+        p, v, a, t = (p + v * d + a * d * d / 2 + j * d**3 / 6, v + a * d + j * d * d / 2, a + j * d, t + d)
+    if program == "brake":
+        return t, {"velocity": (v, Q(0)), "acceleration": (a, Q(0))}
+    if program == "velocity_state":
+        return t, {"velocity": (v, q[2]), "acceleration": (a, q[3])}
+    return t, {"position": (p, q[0]), "velocity": (v, q[2])}
+
+
+def ruckig_answer(program, x, a, b):
+    """{name: (end Ruckig reports, target)} from the harness's two state columns."""
+    if program == "velocity":
+        return {"velocity": (b, x[1])}
+    if program in ("position", "position_jerk"):
+        return {"position": (b, x[0])}
+    if program == "scurve":
+        return {"velocity": (b, x[1])}
+    if program == "brake":
+        return {"velocity": (b, 0.0), "acceleration": (a, 0.0)}
+    if program == "velocity_state":
+        return {"velocity": (b, x[2]), "acceleration": (a, x[3])}
+    if program == "position_state":
+        return {"position": (b, x[0]), "velocity": (a, x[2])}
+    return {"position": (b, x[0])}
+
+
+def misses(ends):
+    """(absolute miss, whether it is over 1e-8 and over 1e-8 of the target) per end quantity."""
+    out = {}
+    for name, (end, target) in ends.items():
+        if isinstance(end, float) and not math.isfinite(end):
+            out[name] = (INF, True)
+            continue
+        error = abs(Q(end) - Q(target))
+        big = error > Q(1, 10**8) * max(1, abs(Q(target)))
+        out[name] = (float(error) if error < Q(MAX) else INF, big)
+    return out
+
+
+def compare_chunk(job):
+    program, rows = job
+    getcontext().prec = 100
+    out = []
+    for case_id, kind, x, fields, ruckig in rows:
+        t, ends = binary_answer(program, x, fields)
+        t = Decimal(t.numerator) / Decimal(t.denominator)
+        best = settled(lambda: exact_optimum(program, kind, x), t)
+        row = {"id": case_id, "kind": kind, "x": x, "best": float(best), "ours": float(t), "ours_miss": misses(ends)}
+        # A relative error says nothing next to underflow.
+        row["ours_error"] = float(abs(t - best) / best) * 2.0**52 if best > Decimal("1e-290") else None
+        if ruckig is None:
+            row["status"] = "unread"
+        else:
+            status, duration, a, b = ruckig
+            row["status"] = status
+            if status >= 0:
+                if not math.isfinite(duration):
+                    row["status"] = "not finite"
+                else:
+                    r = Decimal(duration)
+                    row["theirs"] = duration
+                    row["theirs_error"] = (float(abs(r - best) / best) * 2.0**52
+                                           if best > Decimal("1e-290") else None)
+                    far = abs(r - best) > Decimal("1e-8") * max(1, best)
+                    row["far"] = ("longer" if r > best else "shorter") if far else None
+                    row["theirs_miss"] = misses(ruckig_answer(program, x, a, b))
+        out.append(row)
+    return out
+
+
+def quantiles(values):
+    values = sorted(values)
+    if not values:
+        return None
+    return {"median": values[len(values) // 2], "p99": values[int(.99 * len(values))], "worst": values[-1]}
+
+
+def example(row, *extra):
+    return {key: row.get(key) for key in ("id", "x", "best", "ours", "theirs", *extra)}
+
+
+def summarize(rows):
+    solved = [r for r in rows if "theirs" in r]
+    both = [r for r in solved if r["ours_error"] is not None]
+    out = {
+        "compared": len(rows),
+        "ruckig_errors": dict(sorted(Counter(str(r["status"]) for r in rows if "theirs" not in r).items())),
+        # The first case of each: a code of Ruckig, -998 (crash), -999 (no answer in 10 s), "unread", "not finite".
+        "ruckig_error_examples": {str(r["status"]): {"id": r["id"], "x": r["x"], "best": r["best"]}
+                                  for r in reversed(rows) if "theirs" not in r},
+        "ruckig_solved": len(solved),
+        "ours_error": quantiles([r["ours_error"] for r in rows if r["ours_error"] is not None]),
+        "theirs_error": quantiles([r["theirs_error"] for r in both]),
+        "ours_worse_by_over_1": sum(r["ours_error"] > r["theirs_error"] + 1 for r in both),
+        "theirs_worse_by_over_1": sum(r["theirs_error"] > r["ours_error"] + 1 for r in both),
+        "theirs_longer": sum(r["far"] == "longer" for r in solved),
+        "theirs_shorter": sum(r["far"] == "shorter" for r in solved),
+        "examples": {},
+    }
+    for who in ("ours", "theirs"):
+        table = rows if who == "ours" else solved
+        names = table[0][f"{who}_miss"] if table else {}
+        out[f"{who}_miss"] = {name: {"cases": sum(r[f"{who}_miss"][name][1] for r in table),
+                                     "worst": max(r[f"{who}_miss"][name][0] for r in table)} for name in names}
+        out[f"{who}_any_miss"] = sum(any(big for _, big in r[f"{who}_miss"].values()) for r in table)
+    worse = [r for r in solved if any(r["ours_miss"][n][1] and r["ours_miss"][n][0] > 10 * r["theirs_miss"][n][0]
+                                      for n in r["theirs_miss"])]
+    out["ours_misses_where_ruckig_is_closer"] = len(worse)
+    if worse:
+        top = max(worse, key=lambda r: max(m for m, _ in r["ours_miss"].values()))
+        out["examples"]["our_miss"] = example(top, "ours_miss", "theirs_miss")
+    for direction in ("longer", "shorter"):
+        found = [r for r in solved if r["far"] == direction]
+        if found:
+            top = max(found, key=lambda r: abs(r["theirs"] - r["best"]))
+            out["examples"][f"theirs_{direction}"] = example(top, "theirs_miss")
+    behind = [r for r in both if r["ours_error"] > r["theirs_error"] + 1]
+    if behind:
+        out["examples"]["our_duration"] = example(max(behind, key=lambda r: r["ours_error"] - r["theirs_error"]),
+                                                  "ours_error", "theirs_error")
+    return out
+
+
+def read_fields(path):
+    out = {}
+    with open(path) as lines:
+        for line in lines:
+            if line.strip() and not line.startswith("#"):
+                case_id, *rest = line.split()
+                out[case_id] = rest
+    return out
+
+
+def oracle(program, case_path, ours_path, ruckig_path, json_path):
+    given = read_fields(case_path)
+    ours, theirs = read_fields(ours_path), read_fields(ruckig_path)
+    assert ours.keys() == given.keys(), "the binary did not answer every case"
+    # The strict checker: every row, the refusals included. It raises on the first failure.
+    if program == "velocity":
+        report = check.check_velocity_file(case_path, ours_path, ruckig=False)[0]
+        assert not any(report.failed.values()), dict(report.failed)
+    else:
+        check.check_profiles(program, case_path, ours_path)
+    rows, statuses = [], Counter()
+    for case_id, (kind, *tokens) in given.items():
+        x = [float(v) for v in tokens]
+        status, *fields = ours[case_id]
+        statuses[status] += 1
+        # Ruckig's harness takes a prescribed duration only as a minimum for velocity control.
+        if status != "ok" or (program in ("position", "scurve") and x[4] != 0):
+            continue
+        answer = theirs.get(case_id)
+        if answer is not None:
+            answer = (int(answer[0]), float(answer[1]), float(answer[2]), float(answer[3]))
+        rows.append((case_id, kind, x, [float(v) for v in fields], answer))
+    with ProcessPoolExecutor() as pool:
+        jobs = [(program, rows[k:k + 500]) for k in range(0, len(rows), 500)]
+        done = [row for chunk in pool.map(compare_chunk, jobs) for row in chunk]
+    groups = {"fastest": [r for r in done if r["kind"] != "with_duration"],
+              "with_duration": [r for r in done if r["kind"] == "with_duration"]}
+    out = {"program": program, "cases": len(given), "answers": dict(sorted(statuses.items())),
+           "groups": {name: summarize(found) for name, found in groups.items() if found}}
+    Path(json_path).write_text(json.dumps(out, indent=1) + "\n")
+    for name, g in out["groups"].items():
+        print(f"{program} {Path(case_path).stem} {name}: {g['compared']} compared, errors {g['ruckig_errors']}, "
+              f"ours worst {g['ours_error'] and g['ours_error']['worst']:.3g}, theirs worst "
+              f"{g['theirs_error'] and g['theirs_error']['worst']:.3g}, longer {g['theirs_longer']}, "
+              f"shorter {g['theirs_shorter']}, misses ours {g['ours_any_miss']} theirs {g['theirs_any_miss']}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
 
@@ -1113,7 +1413,7 @@ COMPARE = {
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("range", "edges", "compare"):
+    if not argv or argv[0] not in ("range", "edges", "compare", "corpus", "oracle"):
         argv = ["range", *argv]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1129,7 +1429,23 @@ def main(argv=None):
     compare_command.add_argument("cases")
     compare_command.add_argument("profiles")
     compare_command.add_argument("oracle")
+    corpus_command = commands.add_parser("corpus")
+    corpus_command.add_argument("program", choices=sorted(KIND))
+    corpus_command.add_argument("name", choices=("ci", "wide", "edges"))
+    corpus_command.add_argument("-n", type=int, default=20000)
+    corpus_command.add_argument("--seed", type=int, default=1)
+    oracle_command = commands.add_parser("oracle")
+    oracle_command.add_argument("program", choices=sorted(KIND))
+    oracle_command.add_argument("cases")
+    oracle_command.add_argument("binary_out")
+    oracle_command.add_argument("ruckig_out")
+    oracle_command.add_argument("--json", required=True)
     args = parser.parse_args(argv)
+    if args.command == "corpus":
+        print("\n".join(corpus(args.program, args.name, args.n, args.seed)))
+        return 0
+    if args.command == "oracle":
+        return oracle(args.program, args.cases, args.binary_out, args.ruckig_out, args.json)
     if args.command == "compare":
         COMPARE[args.program](args.cases, args.profiles, args.oracle)
         return 0

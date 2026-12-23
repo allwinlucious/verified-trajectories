@@ -46,5 +46,5 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
   failures, worst duration error `1.27·2⁻⁵²·T*`.
 - `tests/check.py position_jerk` passes all 20,259 cases of `tests/cases.py position_jerk --profiles` (39 of them
   now refused: low limits make them longer than `7000 s`), and `tests/range_test.py edges position_jerk` its 12 edge cases.
-- The Ruckig comparison has not been run on the new range.
-- The crate has not been timed on the new code.
+- The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).
+- Native timing of this code is in [docs/benchmark.md](../../docs/benchmark.md).

@@ -150,7 +150,7 @@ velocity within `v_max`.
 the end values, and checks the real whole-profile limits, total duration, distance and optimum with
 rational arithmetic. `tests/cases.py position_jerk --profiles` includes the bound corners, the floats
 adjacent to both kinds of regime boundaries, and subnormal distances. The Ruckig comparison above was made on the
-earlier range.
+earlier range; [docs/ruckig-comparison.md](../docs/ruckig-comparison.md) has the one over this range.
 
 [`tests/range_test.py`](../tests/range_test.py) (`position_jerk`) runs the binary at the edges of this range and across
 it, including distances within a few ulps of the longest move on both sides, and judges every row, errors included,

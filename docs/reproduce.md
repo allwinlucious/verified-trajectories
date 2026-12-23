@@ -52,7 +52,7 @@ follow the same pattern; the exact commands are the steps of
 
 ```sh
 docker compose run --rm py python tools/benchmark.py animate
-docker compose run --rm py python tools/benchmark.py ruckig
+docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```
 
 Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
@@ -74,7 +74,20 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 262,593
-cases, checks every answer strictly, compares every duration with the exact optimum, and redraws the figures of the README and the wiki
-(about a minute). The measurements, with the SHA-256 of each binary, are in
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 714,391
+cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
+the README and the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
+
+[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the eight binaries with Ruckig over their whole input
+range ([results](ruckig-comparison.md)); [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) then replays both
+sides' end states exactly:
+
+```sh
+tools/ruckig_range.sh
+docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py
+docker compose run --rm py python tools/benchmark.py ruckig
+```
+
+Speed is measured on native x86-64 Linux with [`jobs/bench_job.sh`](../jobs/bench_job.sh)
+([results](benchmark.md)).

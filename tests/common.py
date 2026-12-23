@@ -592,9 +592,10 @@ PJSTATE_KNOWN = {
 
 
 def position_jerk_state_t_star_dec(d, v0, vf, v, a, j):
-    """The spec optimum in 80-digit Decimal arithmetic."""
+    """The spec optimum in Decimal arithmetic: 80 digits, or more in a higher-precision caller."""
+    outer = getcontext().prec
     with localcontext() as ctx:
-        ctx.prec = 80
+        ctx.prec = max(80, outer)
 
         def t_r(w):
             return 2 * (w / j).sqrt() if w <= a * a / j else w / a + a / j
@@ -615,7 +616,7 @@ def position_jerk_state_t_star_dec(d, v0, vf, v, a, j):
         if d >= d_cap:
             return +(t_cap + (d - d_cap) / v)
         lower, upper = Decimal(0), cap
-        direct, tol = t_r(hi - lo), Decimal("1e-70")
+        direct, tol = t_r(hi - lo), Decimal(10) ** (10 - ctx.prec)
         while upper - lower > upper * tol:
             mid = (lower + upper) / 2
             time, disp = two_ramps_dec(mid, lo, hi)

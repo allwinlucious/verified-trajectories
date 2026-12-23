@@ -104,7 +104,7 @@ Results on the built binary, using exact fractions:
 - Changing the duration allowance to `2⁻⁵³` is false, not only unproved: case `vs10004_rand` has a saturated,
   rational optimum and an exact relative error of about `1.5461 · 2⁻⁵³`.
 
-The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e4`, velocities up to `100`), not the
-new range. There, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
+The comparison with Ruckig over the current range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md). The figures below are
+from the earlier corpus and its narrower range. On it, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
 at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1 × 10¹⁵ ulp for Ruckig
 (`vs00162_zero_collapse`, returning zero for approximately `10⁻¹⁶ s`).

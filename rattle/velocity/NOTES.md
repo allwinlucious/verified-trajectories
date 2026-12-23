@@ -57,7 +57,7 @@ Tests on the built binary, using exact fractions:
 - `tests/check.py velocity … --strict` on the 81,079 cases of `tests/cases.py velocity`: no failures; worst 0.92.
 - `python3 tests/range_test.py edges velocity rattle/bazel-bin/velocity/velocity`: seven edge cases.
 
-The comparison with Ruckig has not been run on the new range.
+The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).
 
 ## History: verification of the earlier range
 
