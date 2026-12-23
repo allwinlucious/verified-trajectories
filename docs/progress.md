@@ -1,7 +1,7 @@
 # Progress log
 
 The status picture is generated from [`status.toml`](status.toml) by
-[`tools/status_matrix.py`](../tools/status_matrix.py), in the same commit as the work it records.
+[`tools/benchmark.py`](../tools/benchmark.py) (`status`), in the same commit as the work it records.
 Entries describe the state on their date, so older numbers may have been superseded.
 
 <picture>

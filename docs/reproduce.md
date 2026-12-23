@@ -48,16 +48,15 @@ The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `
 follow the same pattern; the exact commands are the steps of
 [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
-## Figures, and the numerical blend checks
+## Figures
 
 ```sh
-docker compose run --rm py python tools/animate.py
-docker compose run --rm py python tools/ruckig_plots.py
-docker compose run --rm py python tools/blend_plots.py
-docker compose run --rm py python tools/blend.py
+docker compose run --rm py python tools/benchmark.py animate
+docker compose run --rm py python tools/benchmark.py ruckig
 ```
 
-Each figure script writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
+Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
+The old numerical blend experiments were removed; they are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`.
 
 ## The Rattle binaries
 

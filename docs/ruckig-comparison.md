@@ -51,7 +51,7 @@ The braking harness asks for zero terminal velocity and acceleration using Rucki
 `v_max` defines the admissible initial states and the bound in the test. The harness compares stop times
 and leaves continuous limit satisfaction to the [braking proof](../lean/Trajectories/Brake.lean).
 To regenerate both plots after running the harness, run
-`docker compose run --rm py python tools/ruckig_plots.py`. [Plot script](../tools/ruckig_plots.py)
+`docker compose run --rm py python tools/benchmark.py ruckig`. [Plot tool](../tools/benchmark.py)
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
@@ -74,8 +74,8 @@ and uses the Euclidean limits directly. Those differences in the task and limits
 | 90° | 3 | 12.39922 | 12.46909 | 16.50000 |
 
 The proved time without a jerk limit is a lower bound for the jerk-limited blend. The numerical blend
-times come from the discretized problem in [`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py). The
-proved values use the zone formula and were cross-checked with [`tools/blend.py`](../tools/blend.py).
+times came from the removed discretized-problem script; the proved values use the zone formula and were
+cross-checked with the removed blend script (both in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 
 **Discrepancies found while writing and testing the specs**
 
