@@ -1,0 +1,187 @@
+"""Tests the shared library of rattle/ffi through python/motion, against its own spec and Ruckig.
+
+    docker compose run --rm py python tests/check_library.py cases > build/library_cases.txt
+    docker compose run --rm -T ruckig < build/library_cases.txt > build/library_ruckig.txt
+    docker compose run --rm rattle python3 tests/check_library.py check build/library_ruckig.txt
+
+The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Every planned motion is
+sampled and checked: it starts at the current state, stays within the limits and ends on the
+target. Durations are compared with Ruckig, used through its public interface.
+"""
+import math
+import random
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import motion  # noqa: E402
+
+KINDS = ("fastest", "jerk", "vstate", "pstate", "position", "pjstate", "pjgeneral")
+PER_KIND = 150
+SAMPLES = 97
+
+
+def between(rng, low, high):
+    return math.exp(rng.uniform(math.log(low), math.log(high)))
+
+
+def cases():
+    """(id, kind, arguments of motion.plan); p is 0 at the start, so target p is the move."""
+    rng = random.Random(20261223)
+    for kind in KINDS:
+        for i in range(PER_KIND):
+            v, a, j = between(rng, 0.1, 20), between(rng, 0.1, 50), between(rng, 1, 500)
+            d = rng.choice((-1, 1)) * between(rng, 1e-3, 100)
+            v0, vf = rng.uniform(-v, v), rng.uniform(-v, v)
+            a0, af = 0.0, 0.0
+            if kind in ("vstate", "pjgeneral"):
+                a0, af = rng.uniform(-a, a) * 0.5, rng.uniform(-a, a) * 0.5
+                # Speeds that the accelerations cannot carry past the limit.
+                v0 = rng.uniform(-1, 1) * max(0.0, v - a0 * a0 / (2 * j))
+                vf = rng.uniform(-1, 1) * max(0.0, v - af * af / (2 * j))
+            if kind == "position":
+                v0 = vf = 0.0
+            jerk = math.inf if kind in ("fastest", "pstate") else j
+            if kind == "position" and i % 2:
+                jerk = math.inf
+            control = "velocity" if kind in ("fastest", "jerk", "vstate") else "position"
+            target_p = d if control == "position" else 0.0
+            yield f"{kind}-{i}", kind, dict(
+                current=(0.0, v0, a0), target=(target_p, vf, af),
+                v_max=v, a_max=a, j_max=jerk, control=control)
+
+
+def oracle_line(name, kind, c):
+    (_, v0, a0), (d, vf, af), v, a, j = c["current"], c["target"], c["v_max"], c["a_max"], c["j_max"]
+    if kind == "fastest":
+        values = (v0, vf, a, -a, 0)
+    elif kind == "jerk":
+        values = (v0, vf, a, j, 0)
+    elif kind == "vstate":
+        values = (v0, a0, vf, af, a, j)
+    elif kind == "pstate":
+        values = (d, v0, vf, v, a)
+    elif kind == "position":
+        values = (abs(d), v, a, 0 if math.isinf(j) else j, 0)
+    elif kind == "pjstate":
+        values = (d, v0, vf, v, a, j)
+    else:
+        values = (d, v0, a0, vf, af, v, a, j)
+    return " ".join([name, kind] + [repr(float(x)) for x in values])
+
+
+def checks(c, trajectory):
+    """What is wrong with a planned motion, as a list of messages."""
+    (p0, v0, a0), (pf, vf, af) = c["current"], c["target"]
+    v, a, j, control = c["v_max"], c["a_max"], c["j_max"], c["control"]
+    T = trajectory.duration
+    wrong = []
+    start = trajectory.sample(0.0)
+    if start.p != p0 or start.v != v0:
+        wrong.append(f"starts at {start}, not at {c['current']}")
+    if not math.isinf(j) and start.a != a0:
+        wrong.append(f"starts at acceleration {start.a}, not {a0}")
+    scale_v = max(v, abs(v0), abs(vf))
+    previous, before = start, 0.0
+    for k in range(1, SAMPLES + 1):
+        t = T * k / SAMPLES
+        s = trajectory.sample(t)
+        if abs(s.a) > a * (1 + 1e-9):
+            wrong.append(f"acceleration {s.a} past {a} at {t}")
+        if control == "position" and abs(s.v) > v * (1 + 1e-9):
+            wrong.append(f"speed {s.v} past {v} at {t}")
+        # Consecutive samples agree with each other.
+        step = t - before
+        if abs(s.v - previous.v) > a * step * (1 + 1e-6) + 1e-9 * scale_v:
+            wrong.append(f"velocity jumps at {t}")
+        if control == "position" and abs(s.p - previous.p) > scale_v * step * (1 + 1e-6) + 1e-9 * max(1, abs(pf)):
+            wrong.append(f"position jumps at {t}")
+        previous, before = s, t
+    end = trajectory.sample(T)
+    after = trajectory.sample(math.nextafter(T, math.inf) + 1e-9)
+    tolerance = 1e-6 * max(1.0, a)
+    if abs(end.v - vf) > 1e-6 * max(1.0, scale_v) or abs(after.v - vf) > 1e-6 * max(1.0, scale_v):
+        wrong.append(f"ends at velocity {end.v}, {after.v}, not {vf}")
+    if control == "position":
+        if abs(end.p - pf) > 1e-6 * max(1.0, abs(pf), scale_v * T):
+            wrong.append(f"ends at position {end.p}, not {pf}")
+        if not math.isinf(j) and abs(after.a - af) > tolerance:
+            wrong.append(f"ends at acceleration {after.a}, not {af}")
+    return wrong[:3]
+
+
+def refusals():
+    """Inputs that have no answer, each with the error that says so."""
+    ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
+    bad = motion.InvalidInput
+    yield dict(ok, v_max=0), bad
+    yield dict(ok, a_max=-1), bad
+    yield dict(ok, j_max=math.nan), bad
+    yield dict(ok, a_max=1e9), bad
+    yield dict(ok, target=(math.nan, 0, 0)), bad
+    yield dict(ok, current=(math.inf, 0, 0)), bad
+    yield dict(ok, target=(1, 2, 0)), bad
+    yield dict(ok, current=(0, 0, 2)), bad
+    yield dict(ok, j_max=math.inf, target=(1, 0, 0.5)), bad
+    yield dict(ok, target=(1e6, 0, 0), v_max=1e-3), motion.TrajectoryDuration
+
+
+def check(oracle_path):
+    oracle = {}
+    for line in Path(oracle_path).read_text().splitlines():
+        name, result, duration, *_ = line.split()
+        oracle[name] = (int(result), float(duration))
+    failures, tally, spent, calls = [], Counter(), Counter(), Counter()
+    for name, kind, c in cases():
+        row = f"{c['control']}, {'no jerk limit' if math.isinf(c['j_max']) else 'jerk limit'}"
+        try:
+            started = time.perf_counter()
+            trajectory = motion.plan(**c)
+            spent[row, kind] += time.perf_counter() - started
+            calls[row, kind] += 1
+            wrong = checks(c, trajectory)
+        except motion.Error as error:
+            tally[f"{kind}: refused ({type(error).__name__})"] += 1
+            continue
+        failures += [f"{name}: {message}" for message in wrong]
+        tally[f"{kind}: planned"] += 1
+        result, expected = oracle.get(name, (-1, 0.0))
+        if result not in (0, 1):
+            tally[f"{kind}: Ruckig gave no motion"] += 1
+            continue
+        ours = trajectory.duration
+        slack = 1e-7 * max(1.0, expected)
+        if ours > expected + slack:
+            tally[f"{kind}: slower than Ruckig"] += 1
+            failures.append(f"{name}: takes {ours}, Ruckig {expected}")
+        elif ours < expected - slack:
+            tally[f"{kind}: faster than Ruckig"] += 1
+    for c, expected in refusals():
+        try:
+            motion.plan(**c)
+            failures.append(f"accepted {c}")
+        except expected:
+            tally["refused as it should be"] += 1
+        except motion.Error as error:
+            failures.append(f"{c}: {type(error).__name__}, expected {expected.__name__}")
+    for key, count in sorted(tally.items()):
+        print(f"{count:5d}  {key}")
+    print("mean time of motion.plan (ctypes included; meaningless under emulation):")
+    for key in sorted(spent):
+        print(f"  {key[0]:28s} {key[1]:10s} {1e6 * spent[key] / calls[key]:8.0f} µs")
+    for failure in failures[:25]:
+        print("FAIL", failure)
+    print(f"{len(failures)} failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["cases"]:
+        for name, kind, c in cases():
+            print(oracle_line(name, kind, c))
+    elif len(sys.argv) == 3 and sys.argv[1] == "check":
+        sys.exit(check(sys.argv[2]))
+    else:
+        sys.exit(__doc__)
