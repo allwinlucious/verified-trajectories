@@ -7,7 +7,7 @@ from Rattle.position_jerk_general.crate.proofs.Decide use less_by, negq, 𝕣
 from Rattle.position_jerk_general.crate.proofs.Gate use gate_hill, Linked, Reached, seek, Gate
 from Rattle.position_jerk_general.crate.proofs.Pair use flipped, gap_sum, end_below, hill_too, Pair, passed, start_sum
 from Rattle.position_jerk_general.crate.proofs.Profile use area_of
-from Rattle.position_jerk_general.crate.proofs.Radical use also_yes, both_true, clash, either_left, either_right, leb_false, leb_true, leb_yes, which
+from Rattle.position_jerk_general.crate.proofs.Radical use also_yes, both_true, clash, either_left, either_right, leb_false, leb_true, leb_yes, not_false, one_false, which
 from Rattle.position_jerk_general.crate.proofs.Settle use Fit, Missed, Quickest, settle, span, start_speed, Stops
 from Rattle.position_jerk_general.crate.proofs.Side use Finds, Plan
 from Rattle.position_jerk_general.crate.proofs.Start use af, ba, bv, fa, first, fv, G, G0, gap_no, gap_yes, high_end, high_means, high_missed, hollow_is, low_fit, low_stop, none_below, rv, start_plan, start_yes, Way
@@ -85,8 +85,16 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
       × (eqb n 2 ≡ false → 𝕣 s.0 ≤ area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ lr y)
       × Quickest s.0 s.1 s.2 s.3 s.4 v a (span s.0 s.1 s.2 s.3 s.4 v a vp ap_ lr tie y)
 
+  -- What the choice of the mode n says about the side.
+  abbrev pub Facts : ℕ → Side → Type 0
+  Facts n s =
+      (n ≡ 1) ⊎ ((n ≡ 7) × (hill s.1 s.2 s.3 ≡ true) × ((neg (𝕣 s.4) ≤ 𝟘) ⊎ (𝕣 s.4 * 𝕣 s.4 ≤ 𝕣 (hollow s.1 s.2 s.3))))
+      ⊎ ((n ≡ 2) × ((hill s.1 s.2 s.3 ≡ true) ⊎ (start_ge s.0 s.1 s.2 a s.3 s.4 ≡ false)))
+      ⊎ ((eqb n 1 ≡ false) × (eqb n 2 ≡ false) × (eqb n 7 ≡ false) × (leb s.4 Q0 ≡ false) × (low_start s.1 s.2 s.3 s.4 ≡ true)
+          × (start_ge s.0 s.1 s.2 a s.3 s.4 ≡ false))
+
   abbrev pub Outcome : Side → Side → Bool × ℕ → Type 1
-  Outcome s t x = Solved x.1 (cond x.0 t s)
+  Outcome s t x = Solved x.1 (cond x.0 t s) × Facts x.1 (cond x.0 t s)
 
   mod _ (s : Side) (good : Good v a s) where
 
@@ -249,14 +257,28 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
     abbrev T-gap : ℝ
     T-gap = G t.0 t.1 t.2 t.3 t.4 v a vp ap_ gt.0 gt.1 gt.2 gt.3
 
-    resumed : (n : ℕ) → pick s.0 s.1 s.2 a s.3 s.4 ≡ n → eqb n 0 ≡ false → Solved n s → Outcome s t (follow a s t)
+    resumed : (n : ℕ) → pick s.0 s.1 s.2 a s.3 s.4 ≡ n → eqb n 0 ≡ false → Solved n s × Facts n s → Outcome s t (follow a s t)
     resumed n e z h = rw (e, z) h
+
+    -- The search below 0 is only made from a first level -f < 0.
+    deep : (n : ℕ) → pick s.0 s.1 s.2 a s.3 s.4 ≡ n → eqb n 2 ≡ false → (leb s.4 Q0 ≡ false) × (low_start s.1 s.2 s.3 s.4 ≡ true)
+    deep n e no2 = elim (which (either (not (low_start s.1 s.2 s.3 s.4)) (leb s.4 Q0))) [
+        | inl k ↦
+          let two : pick s.0 s.1 s.2 a s.3 s.4 ≡ 2 = rw k refl in
+          let bad : eqb n 2 ≡ true = ap (λ q. eqb q 2) (sym e ∙ two) in
+          absurd (clash (eqb n 2) bad no2)
+        | inr k ↦ let (k1, k2) = one_false _ _ k in (k2, not_false _ k1)
+      ]
+
+    deeper : (n : ℕ) → pick s.0 s.1 s.2 a s.3 s.4 ≡ n → eqb n 1 ≡ false → eqb n 2 ≡ false → eqb n 7 ≡ false
+        → start_ge s.0 s.1 s.2 a s.3 s.4 ≡ false → Facts n s
+    deeper n e e1 e2 e7 short = let (k1, k2) = deep n e e2 in inr (inr (inr (e1, e2, e7, k1, k2, short)))
 
     -- When the first level falls short, the search of `pick` finds the least time, or the
     -- one from the upper end of the excluded levels does, in one of the directions.
     pub followed : start_ge s.0 s.1 s.2 a s.3 s.4 ≡ false → Outcome s t (follow a s t)
     followed short = elim (start_plan s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 short) [
-        | inl (e, α, gate, low, past) ↦ resumed 2 e refl (from_gate s gs top os α gate low (λ t' x path fit xα et hit. past x fit xα hit))
+        | inl (e, α, gate, low, past) ↦ resumed 2 e refl (from_gate s gs top os α gate low (λ t' x path fit xα et hit. past x fit xα hit), inr (inr (inl (refl, inr short))))
         | inr h ↦ elim h [
             | inl (e, hs, fg, f0, past) ↦
               let missed : Missed s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 S-gap = λ t' x path fit xα et hit. past x fit xα hit in
@@ -267,24 +289,24 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
               let sum = gap_sum s.0 s.1 s.2 s.3 s.4 t.0 t.1 t.2 t.3 t.4 v a pair vp ap_ gs.0 gs.1 gt.0 gt.1 gs.2 gs.3 gt.2 gt.3 hs gf in
               elim (which (gap_ge s.0 s.1 s.2 s.3)) [
                 | inr es ↦ rw (e, es) (from_gate s gs top os S-gap (gap_way s gs top os hs fg')
-                    (gap_no s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 hs es) missed)
+                    (gap_no s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 hs es) missed, inr (inr (inl (refl, inl hs))))
                 | inl es ↦
                   let ge = gap_yes s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 hs es in
                   elim (which (gap_ge t.0 t.1 t.2 t.3)) [
                     | inr et ↦ rw (e, es, et) (from_gate t gt top ot T-gap (gap_way t gt top ot ht below)
                         (gap_no t.0 t.1 t.2 t.3 t.4 v a vp ap_ gt.0 gt.1 gt.2 gt.3 ht et)
-                        (passed s.0 s.1 s.2 s.3 s.4 t.0 t.1 t.2 t.3 t.4 v a pair vp ap_ gs.0 gs.1 gt.0 gt.1 gs.2 gs.3 gt.2 gt.3 hs gf missed))
+                        (passed s.0 s.1 s.2 s.3 s.4 t.0 t.1 t.2 t.3 t.4 v a pair vp ap_ gs.0 gs.1 gt.0 gt.1 gs.2 gs.3 gt.2 gt.3 hs gf missed), inr (inr (inl (refl, inl ht))))
                     | inl et ↦ rw (e, es, et) (at_gap s gs top os hs fg' missed
-                        (lin (of_≡ sum & gap_yes t.0 t.1 t.2 t.3 t.4 v a vp ap_ gt.0 gt.1 gt.2 gt.3 ht et) (reify atom) unfold follows in tt) ge)
+                        (lin (of_≡ sum & gap_yes t.0 t.1 t.2 t.3 t.4 v a vp ap_ gt.0 gt.1 gt.2 gt.3 ht et) (reify atom) unfold follows in tt) ge, inr (inl (refl, hs, inl (lin f0 (reify atom) unfold follows in tt))))
                   ]
               ]
             | inr h ↦ elim h [
-                | inl (e, find) ↦ resumed 3 e refl (from_finds s gs top os 3 find)
+                | inl (e, find) ↦ resumed 3 e refl (from_finds s gs top os 3 find, deeper 3 e refl refl refl short)
                 | inr h ↦ elim h [
-                    | inl (e, find) ↦ resumed 4 e refl (from_finds s gs top os 4 find)
+                    | inl (e, find) ↦ resumed 4 e refl (from_finds s gs top os 4 find, deeper 4 e refl refl refl short)
                     | inr h ↦ elim h [
-                        | inl (e, find) ↦ resumed 5 e refl (from_finds s gs top os 5 find)
-                        | inr (e, find) ↦ resumed 6 e refl (from_finds s gs top os 6 find)
+                        | inl (e, find) ↦ resumed 5 e refl (from_finds s gs top os 5 find, deeper 5 e refl refl refl short)
+                        | inr (e, find) ↦ resumed 6 e refl (from_finds s gs top os 6 find, deeper 6 e refl refl refl short)
                       ]
                   ]
               ]
@@ -307,12 +329,12 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
             let le : area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ gs.0 (first s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 (low_start s.1 s.2 s.3 s.4)) ≤ 𝕣 s.0
               = lin (of_≡ sum & ge') (reify atom) unfold follows in tt in
             elim (which (low_start s.1 s.2 s.3 s.4)) [
-              | inl low ↦ rw (es, et, low) (at_first s gs top os low (rw low at le) (rw low at ge))
+              | inl low ↦ rw (es, et, low) (at_first s gs top os low (rw low at le) (rw low at ge), inl refl)
               | inr high ↦
                 let (hs, far) = high_means s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 high in
                 rw (es, et, high) (at_gap s gs top os hs
                   (high_end s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 high)
-                  (high_missed s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 high) (rw high at le) (rw high at ge))
+                  (high_missed s.0 s.1 s.2 s.3 s.4 v a vp ap_ gs.0 gs.1 gs.2 gs.3 high) (rw high at le) (rw high at ge), inr (inl (refl, hs, inr (≤_of_< _ _ far))))
             ]
         ]
     ]

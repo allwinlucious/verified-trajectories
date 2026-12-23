@@ -60,10 +60,13 @@ the table above. They replace the missing `Cover` argument (unit jerk, `l = u - 
 | `Drift` | how much the area moves between two levels, against the time between them |
 | `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
 | `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
+| `Strict` | a level that takes no more time than another one that takes some is not above it |
+| `Cells`, `Refer`, `Rows` | `row_fine`: for any time t from the least one up to 2⁻⁵² t past it, the row that [`Solve.row`](specs/Solve.antt) gives is one that `Sound` applies to, in every mode and regime |
 
 [`Solve.antt`](specs/Solve.antt) states the whole new solver: bisect for the least word whose time is enough, then
-read the row off at that time. Still to prove: that each branch of the row
-rounds a profile that `Sound` applies to, and that the duration of the row is within the bound. Then the new program replaces the one described below.
+read the row off at that time. Still to prove: that the word found
+by the bisection is close enough to the least time for `row_fine`, the rows that are read backwards, and the change of
+units back to those of the input. Then the new program replaces the one described below.
 
 [`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
 they are for.
