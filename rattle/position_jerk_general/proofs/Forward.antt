@@ -1,0 +1,259 @@
+-- Least time for forward transfers that reach the speed limit, for any end
+-- accelerations: rise to the limit, cruise, fall to the target state.
+from Rattle.position_jerk_general.specs.Motion use Piece, Pieces, Primitive, Motion, IsLeast
+from Rattle.position_jerk_general.crate.proofs.Rise use position, speed, distance
+from Rattle.position_jerk_general.crate.proofs.Pieces use realize
+from Rattle.position_jerk_general.crate.proofs.Compete use integrate, peak, times_nonneg
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-lt_of_≤, ≤_of_not-lt as le_of_not_lt, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_≡
+from Prim.Native.Nat use ℕ, zero, suc
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+
+-- One end of the profile, read from its boundary state (u, b): jerk +j for α,
+-- acceleration p for h, jerk -j for β, arriving at speed v without acceleration.
+-- The last two conditions say that the boundary state is a forward one.
+abbrev pub Ramp : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ramp u b v a j α h β p =
+    (𝟘 ≤ α) × (𝟘 ≤ h) × (𝟘 ≤ β) × (p ≡ b + j * α) × (p ≡ j * β) × (p ≤ a) × (neg a ≤ b)
+    × (h * (a - p) ≡ 𝟘)
+    × (speed (speed (speed u b j α) p 𝟘 h) p (neg j) β ≡ v)
+    × (𝟘 ≤ u)
+    × (b ≤ 𝟘 → b * b ≤ rat (2 // 1) * j * u)
+    × (b ≤ 𝟘 → b * b ≤ rat (2 // 1) * j * (v - u))
+
+abbrev pub area : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+area u b j α h β p =
+    distance u b j α + distance (speed u b j α) p 𝟘 h
+    + distance (speed (speed u b j α) p 𝟘 h) p (neg j) β
+
+-- A nonnegative velocity covers more in more time.
+longer : (U B K x y L : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ L
+    → ((σ : ℝ) → 𝟘 ≤ σ → σ ≤ L → 𝟘 ≤ speed U B K σ) → distance U B K x ≤ distance U B K y
+longer U B K x y L x0 xy yL nn =
+    let step = position U B K L x y x0 xy yL (neg 𝟙) 𝟘 𝟘 (λ σ lo hi.
+        let q = nn σ (≤_trans _ _ _ x0 lo) (≤_trans _ _ _ hi yL) in
+        lin q (reify atom) unfold follows in tt) in
+    lin step (reify atom) unfold follows in tt
+
+nothing : (U B K : ℝ) → distance U B K 𝟘 ≡ 𝟘
+nothing U B K = ring (reify atom) (unfold distance alike in tt)
+
+mod _ (u b v a j α h β p : ℝ) (R : Ramp u b v a j α h β p) (jp : 𝟘 < j) where
+
+  j0 : 𝟘 ≤ j
+  j0 = ≤_of_< _ _ jp
+
+  α0 : 𝟘 ≤ α
+  α0 = R.0
+  h0 : 𝟘 ≤ h
+  h0 = R.1
+  β0 : 𝟘 ≤ β
+  β0 = R.2
+  from_start : p ≡ b + j * α
+  from_start = R.3
+  to_rest : p ≡ j * β
+  to_rest = R.4
+  pa : p ≤ a
+  pa = R.5
+  ab : neg a ≤ b
+  ab = R.6
+  full : h * (a - p) ≡ 𝟘
+  full = R.7
+  reaches : speed (speed (speed u b j α) p 𝟘 h) p (neg j) β ≡ v
+  reaches = R.8
+  u0 : 𝟘 ≤ u
+  u0 = R.9
+  forward : b ≤ 𝟘 → b * b ≤ rat (2 // 1) * j * u
+  forward = R.10
+  headroom : b ≤ 𝟘 → b * b ≤ rat (2 // 1) * j * (v - u)
+  headroom = R.11
+
+  p0 : 𝟘 ≤ p
+  p0 = lin (times_nonneg j β j0 β0 & of_≡ to_rest) (reify atom) unfold follows in tt
+
+  abbrev V1 : ℝ
+  V1 = speed u b j α
+
+  abbrev V2 : ℝ
+  V2 = speed V1 p 𝟘 h
+
+  rising : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ α → 𝟘 ≤ speed u b j σ
+  unfolding speed
+  rising σ lo hi = ≤_cases ℝ_algebra 𝟘 b
+      (λ up. lin (u0 & up ✕ lo & j0 ✕ lo ✕ lo) (reify atom) unfold follows in tt)
+      (λ down.
+        let two = λ (back : rat (2 // 1) * j ≤ 𝟘). not-lt_of_≤ j 𝟘 (lin back (reify atom) unfold follows in tt) jp in
+        mul_cancel ℝ_algebra 𝟘 (u + b * σ + ½ * j * σ * σ) (rat (2 // 1) * j) two
+          (lin (forward down & square_nonneg ℝ_algebra (b + j * σ)) (reify atom) unfold follows in tt))
+
+  V1_nonneg : 𝟘 ≤ V1
+  V1_nonneg = rising α α0 (≤_refl _)
+
+  holding : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ h → 𝟘 ≤ speed V1 p 𝟘 σ
+  unfolding speed
+  holding σ lo hi =
+      let base : 𝟘 ≤ u + b * α + ½ * j * α * α = V1_nonneg in
+      lin (base & p0 ✕ lo) (reify atom) unfold follows in tt
+
+  V2_nonneg : 𝟘 ≤ V2
+  V2_nonneg = holding h h0 (≤_refl _)
+
+  falling : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ β → 𝟘 ≤ speed V2 p (neg j) σ
+  unfolding speed
+  falling σ lo hi =
+      let base = V2_nonneg in
+      let gap : 𝟘 ≤ p - ½ * j * σ =
+        let m = mul_mono ℝ_algebra σ β j j0 hi in
+        lin (m & p0 & of_≡ to_rest) (reify atom) unfold follows in tt in
+      let q = times_nonneg σ (p - ½ * j * σ) lo gap in
+      lin (base & q) (reify atom) unfold follows in tt
+
+  V1_le : V1 ≤ V2
+  unfolding speed
+  V1_le = lin (p0 ✕ h0) (reify atom) unfold follows in tt
+
+  V2_le : V2 ≤ v
+  unfolding speed
+  V2_le =
+      let e : speed V2 p (neg j) β ≡ v = reaches in
+      let square : p * β ≡ j * β * β = ap (λ z. z * β) to_rest in
+      lin (of_≡ e & of_≡ square & j0 ✕ β0 ✕ β0) (reify atom) unfold follows in tt
+
+  a_nonneg : 𝟘 ≤ a
+  a_nonneg = ≤_trans _ _ _ p0 pa
+
+  -- No competitor covers more than this end of the profile while it lasts.
+  mod _ (g r pos : ℝ → ℝ) (s : ℝ) (P1 : Primitive s g r) (P2 : Primitive s r pos)
+      (slope : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ s → (neg (j * (y - x)) ≤ g y - g x) × (g y - g x ≤ j * (y - x)))
+      (accel : (z : ℝ) → 𝟘 ≤ z → z ≤ s → g z ≤ a)
+      (speeds : (z : ℝ) → 𝟘 ≤ z → z ≤ s → r z ≤ v)
+      (stop : 𝟘 ≤ g s → rat (2 // 1) * j * r s + g s * g s ≤ rat (2 // 1) * j * v)
+      (g0 : g 𝟘 ≡ b) (r0 : r 𝟘 ≡ u) where
+
+    rise_bound : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ s → r σ ≤ speed u b j σ
+    unfolding speed
+    rise_bound σ lo hi =
+        let step = P1 𝟘 σ (≤_refl _) lo hi 𝟙 j b (λ y yl yh.
+            let q = (slope 𝟘 y (≤_refl _) yl (≤_trans _ _ _ yh hi)).1 in
+            lin (q & of_≡ g0) (reify atom) unfold follows in tt) in
+        lin (step & of_≡ r0) (reify atom) unfold follows in tt
+
+    hold_bound : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ h → α + σ ≤ s → r (α + σ) ≤ speed V1 p 𝟘 σ
+    unfolding speed
+    hold_bound σ lo hi fits =
+        let α_s : α ≤ s = lin (lo & fits) (reify atom) unfold follows in tt in
+        let base = rise_bound α α0 α_s in
+        let step = P1 α (α + σ) α0 (lin lo (reify atom) unfold follows in tt) fits 𝟙 𝟘 a (λ y yl yh.
+            let q = accel y (≤_trans _ _ _ α0 yl) (≤_trans _ _ _ yh fits) in
+            lin q (reify atom) unfold follows in tt) in
+        let spare : 𝟘 ≤ a - p = lin pa (reify atom) unfold follows in tt in
+        let held : σ * (a - p) ≤ 𝟘 =
+          let m = mul_mono ℝ_algebra σ h (a - p) spare hi in
+          lin (m & of_≡ full) (reify atom) unfold follows in tt in
+        lin (base & step & held) (reify atom) unfold follows in tt
+
+    fall_bound : (σ : ℝ) → 𝟘 ≤ σ → σ ≤ β → α + h + σ ≤ s → r (α + h + σ) ≤ speed V2 p (neg j) σ
+    unfolding speed
+    fall_bound σ lo hi fits =
+        let z = α + h + σ in
+        let knee_s : α + h ≤ s = lin (lo & fits) (reify atom) unfold follows in tt in
+        let z0 : 𝟘 ≤ z = lin (α0 & h0 & lo) (reify atom) unfold follows in tt in
+        let left : 𝟘 ≤ β - σ = lin hi (reify atom) unfold follows in tt in
+        ≤_cases ℝ_algebra (g z) (j * (β - σ))
+          (λ slow.
+            let base = hold_bound h h0 (≤_refl _) knee_s in
+            let step = P1 (α + h) z (lin (α0 & h0) (reify atom) unfold follows in tt)
+                (lin lo (reify atom) unfold follows in tt) fits 𝟙 (neg j) (p + j * (α + h)) (λ y yl yh.
+                  let y0 : 𝟘 ≤ y = lin (α0 & h0 & yl) (reify atom) unfold follows in tt in
+                  let q = (slope y z y0 yh fits).0 in
+                  lin (q & slow & of_≡ to_rest) (reify atom) unfold follows in tt) in
+            lin (base & step) (reify atom) unfold follows in tt)
+          (λ fast.
+            let fast0 : 𝟘 ≤ j * (β - σ) = times_nonneg _ _ j0 left in
+            let gz : 𝟘 ≤ g z = ≤_trans _ _ _ fast0 fast in
+            let top = peak g r j v s jp P1 (λ x y xn xy ys. (slope x y xn xy ys).0) speeds stop z z0 fits gz in
+            let sq : j * (β - σ) * (j * (β - σ)) ≤ g z * g z =
+              let d1 : 𝟘 ≤ g z - j * (β - σ) = lin fast (reify atom) unfold follows in tt in
+              let d2 : 𝟘 ≤ g z + j * (β - σ) = lin (gz & fast0) (reify atom) unfold follows in tt in
+              lin (times_nonneg _ _ d1 d2) (reify atom) unfold follows in tt in
+            let two = λ (back : rat (2 // 1) * j ≤ 𝟘). not-lt_of_≤ j 𝟘 (lin back (reify atom) unfold follows in tt) jp in
+            let rest : speed (speed V1 p 𝟘 h) p (neg j) β ≡ v = reaches in
+            mul_cancel ℝ_algebra (r z) (u + b * α + ½ * j * α * α + p * h + ½ * 𝟘 * h * h
+                + p * σ + ½ * neg j * σ * σ) (rat (2 // 1) * j) two
+              (lin (top & sq & multiple j (of_≡ rest) & multiple (j * β) (of_≡ to_rest)
+                  & multiple (j * σ) (of_≡ to_rest))
+                (reify atom) unfold follows in tt))
+
+    pub ramp_bound : (x : ℝ) → 𝟘 ≤ x → x ≤ s → x ≤ α + h + β → pos x - pos 𝟘 ≤ area u b j α h β p
+    unfolding area
+    ramp_bound x x_0 xs xR =
+        let jj : neg j ≤ j = lin j0 (reify atom) unfold follows in tt in
+        let jz : neg j ≤ 𝟘 = lin j0 (reify atom) unfold follows in tt in
+        let n1 = λ (y : ℝ) (lo : 𝟘 ≤ y) (top : y ≤ α).
+          longer u b j y α α lo top (≤_refl _) rising in
+        let n2 = λ (y : ℝ) (lo : 𝟘 ≤ y) (top : y ≤ h).
+          longer V1 p 𝟘 y h h lo top (≤_refl _) holding in
+        let n3 = λ (y : ℝ) (lo : 𝟘 ≤ y) (top : y ≤ β).
+          longer V2 p (neg j) y β β lo top (≤_refl _) falling in
+        let z1 = nothing u b j in
+        let z2 = nothing V1 p 𝟘 in
+        let z3 = nothing V2 p (neg j) in
+        let full1 : 𝟘 ≤ distance u b j α = subst (λ q. q ≤ distance u b j α) z1 (n1 𝟘 (≤_refl _) α0) in
+        let full2 : 𝟘 ≤ distance V1 p 𝟘 h = subst (λ q. q ≤ distance V1 p 𝟘 h) z2 (n2 𝟘 (≤_refl _) h0) in
+        let full3 : 𝟘 ≤ distance V2 p (neg j) β =
+          subst (λ q. q ≤ distance V2 p (neg j) β) z3 (n3 𝟘 (≤_refl _) β0) in
+        let one = λ (L : ℝ) (L0 : 𝟘 ≤ L) (Lα : L ≤ α) (Ls : L ≤ s).
+          let e : 𝟘 + L ≡ L = ring (reify atom) (unfold alike in tt) in
+          let q = integrate r pos s P2 u b j j 𝟘 jj (≤_refl _) j0 (≤_refl _) L L0
+              (lin Ls (reify atom) unfold follows in tt) (λ τ lo hi.
+                let back : 𝟘 + τ ≡ τ = ring (reify atom) (unfold alike in tt) in
+                subst (λ y. r y ≤ speed u b j τ) (sym back) (rise_bound τ lo (≤_trans _ _ _ hi Ls))) in
+          let done : pos L - pos 𝟘 ≤ distance u b j L = subst (λ y. pos y - pos 𝟘 ≤ distance u b j L) e q in
+          done in
+        let two = λ (L : ℝ) (L0 : 𝟘 ≤ L) (Lh : L ≤ h) (Ls : α + L ≤ s).
+          integrate r pos s P2 V1 p 𝟘 j α jz j0 j0 α0 L L0 Ls
+              (λ τ lo hi. hold_bound τ lo (≤_trans _ _ _ hi Lh)
+                (lin (hi & Ls) (reify atom) unfold follows in tt)) in
+        let three = λ (L : ℝ) (L0 : 𝟘 ≤ L) (Lβ : L ≤ β) (Ls : α + h + L ≤ s).
+          integrate r pos s P2 V2 p (neg j) j (α + h) (≤_refl _) jj j0
+              (lin (α0 & h0) (reify atom) unfold follows in tt) L L0 Ls
+              (λ τ lo hi. fall_bound τ lo (≤_trans _ _ _ hi Lβ)
+                (lin (hi & Ls) (reify atom) unfold follows in tt)) in
+        ≤_cases ℝ_algebra x α
+          (λ first.
+            let q = one x x_0 first xs in
+            let m = n1 x x_0 first in
+            lin (q & m & full2 & full3) (reify atom) unfold follows in tt)
+          (λ past. ≤_cases ℝ_algebra x (α + h)
+            (λ second.
+              let L = x - α in
+              let L0 : 𝟘 ≤ L = lin past (reify atom) unfold follows in tt in
+              let Lh : L ≤ h = lin second (reify atom) unfold follows in tt in
+              let e : α + L ≡ x = ring (reify atom) (unfold alike in tt) in
+              let q1 = one α α0 (≤_refl _) (≤_trans _ _ _ past xs) in
+              let q2 = two L L0 Lh (lin xs (reify atom) unfold follows in tt) in
+              let q2' : pos x - pos α ≤ distance V1 p 𝟘 L =
+                subst (λ y. pos y - pos α ≤ distance V1 p 𝟘 L) e q2 in
+              let m = n2 L L0 Lh in
+              lin (q1 & q2' & m & full3) (reify atom) unfold follows in tt)
+            (λ third.
+              let L = x - (α + h) in
+              let L0 : 𝟘 ≤ L = lin third (reify atom) unfold follows in tt in
+              let Lβ : L ≤ β = lin xR (reify atom) unfold follows in tt in
+              let e : α + h + L ≡ x = ring (reify atom) (unfold alike in tt) in
+              let αh_s : α + h ≤ s = ≤_trans _ _ _ third xs in
+              let q1 = one α α0 (≤_refl _) (lin (αh_s & h0) (reify atom) unfold follows in tt) in
+              let q2 = two h h0 (≤_refl _) αh_s in
+              let q3 = three L L0 Lβ (lin xs (reify atom) unfold follows in tt) in
+              let q3' : pos x - pos (α + h) ≤ distance V2 p (neg j) L =
+                subst (λ y. pos y - pos (α + h) ≤ distance V2 p (neg j) L) e q3 in
+              let m = n3 L L0 Lβ in
+              lin (q1 & q2 & q3' & m) (reify atom) unfold follows in tt))
