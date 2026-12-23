@@ -9,7 +9,8 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
-control program, labelled as such. `velocity`, `position`, `scurve` and `position_jerk` have the new range and bounds; the other binaries still
+control program, labelled as such. `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `position_state` have
+the new range and bounds; the other binaries still
 have the old ones.
 
 ## Where we are
@@ -28,7 +29,8 @@ time-optimal over its own input range. None has a library interface.
 The general solver is on branch `workflow/position-jerk-general-crate-a`. It proves safety, but optimality only for
 identical states; the owner's decision is that the library is released only after this general any-state solver is
 proved. No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
-new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve` and `position_jerk` implement them so far,
+new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `position_jerk`,
+`brake` and `position_state` implement them so far,
 and the other binaries still have the old range and old bounds.
 
 ### Duplication today
@@ -221,7 +223,8 @@ boundary) on the simplest solver.
   [wide-limit-bounds.md](wide-limit-bounds.md)), and the library must report its `E_p`, `E_v`, `E_a`.
 - **Range and accuracy are unified in the specs, not yet in most of the code.** The accepted range is limits in `[1e-6, 1e9)`
   and duration at most `7e3 s`, anything else an error; accuracy is relative/ulp-floored as tight as
-  [wide-limit-bounds.md](wide-limit-bounds.md) shows. `velocity`, `position`, `scurve` and `position_jerk` are done; the other crates still have
+  [wide-limit-bounds.md](wide-limit-bounds.md) shows. `velocity`, `position`, `scurve`, `position_jerk`, `brake` and
+  `position_state` are done; the other crates still have
   their old ranges and old fixed bounds, and must be reproved and recoded.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
@@ -232,7 +235,7 @@ without a verdict, labelled as such, beside the verified control program.
 
 | Decision | Decision / recommendation |
 |---|---|
-| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is our own specification. Go beyond it wherever proofs allow, never narrower at the end; apart from `velocity`, `position`, `scurve` and `position_jerk`, the binaries still have the old range and old bounds |
+| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is our own specification. Go beyond it wherever proofs allow, never narrower at the end; apart from `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `position_state`, the binaries still have the old range and old bounds |
 | **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs carry the new bounds; the other binaries keep their old bounds until reproved |
 | **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |

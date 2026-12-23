@@ -3,8 +3,9 @@
 > **Decisions applied (including review corrections).** The accepted range is our own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
 > specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, while the
-> current binaries, apart from `velocity`, `position`, `scurve`, `position_jerk` and `brake` (reproved for the new
-> ones), still have the old range and old bounds. The measurements of those five below describe their earlier
+> current binaries, apart from `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `position_state` (reproved
+> for the new
+> ones), still have the old range and old bounds. The measurements of those six below describe their earlier
 > binaries. Lead decisions: the state crates use
 > the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
 > because ramp times round down separately, observed excess up to `2.93u`/`2.41u`); position uses

@@ -178,13 +178,8 @@ velocities selects the return loop, not the direct ramp.
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
-**Range and bound status.** The `position_state` binary still has the old range
-and the old bounds: `main` asserts `|D| ≤ 10000` and
-`v_max, a_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of returning
-an error), has no duration error, proves `T ≤ 1e13`, and its contract uses the
-old `(1 + 1e-12) v_max` allowance, fixed `< 1e-8` final velocity allowance,
-and `max(1e-8, 3e-15 v_max²/a_max)` position allowance (with duration
-accuracy `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`). The new accuracy bounds below are
+**Range and bound status.** The `position_state` binary implements this range, these errors and the bounds
+below, and the proof covers them ([notes](../rattle/position_state/NOTES.md), 2026-12-23). The bounds are
 relative/ulp-floored (write `u = 2⁻⁵³`): velocity at most
 `(1 + 2⁻⁵¹) v_max` (`(1 + 4u) v_max`; exact `v_max` fails because each ramp
 time can round down by one ulp, exceeding it by up to `2.41u` in the sample),
@@ -192,8 +187,8 @@ final velocity error at most `2⁻⁵¹·v_max + 8·2⁻¹⁰⁷⁴·max(1, v_ma
 position error at most
 `4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`, with `T` the returned total
 duration. They follow `docs/wide-limit-bounds.md` and the owner's
-relative-allowance decision, and need the marked proof changes; the current
-binary does not yet accept either the range or the new bounds.
+relative-allowance decision, and replace the earlier `(1 + 1e-12) v_max`,
+fixed `1e-8` and `max(1e-8, 3e-15 v_max²/a_max)` allowances.
 
 `fastest(D, v0, vf, v_max, a_max)` returns three durations `d1, d2, d3` and a
 signed acceleration `k`. Apply accelerations `k, 0, −k` for `d1, d2, d3`
@@ -208,6 +203,8 @@ The program reads whitespace-separated rows, skipping blank and comment
 
     id pstate D v0 vf v_max a_max
     id ok d1 d2 d3 k p_end v_end
+    id ErrorInvalidInput 0 0 0 0 0 0
+    id ErrorTrajectoryDuration 0 0 0 0 0 0
 
 The last two fields are diagnostics. Replay all three phases with separate
 binary64 operations `next_v = v + u*d`, `next_p = p + (v + next_v)*(d*0.5)`,
@@ -216,10 +213,12 @@ the returned fields.
 
 ## Binary64 guarantees
 
-**Safe.** `fastest` is `#[total]`. It terminates without panicking and
-returns a profile satisfying both phases for every valid input. The solver
-uses exact comparisons to select binary64 durations. There is no runtime
-acceptance test, and no `with_duration` solver: see below. Parsing and
+**Safe.** `fastest` is `#[total]`. It takes any five binary64 words and
+terminates without panicking. It answers `ErrorInvalidInput` exactly when they
+are not a valid input, `ErrorTrajectoryDuration` for a valid input only when
+`T* > 7e3`, and otherwise a profile satisfying both phases, with `T* ≤ 7e3`.
+The solver uses exact comparisons to select binary64 durations. There is no
+runtime acceptance test, and no `with_duration` solver: see below. Parsing and
 printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
@@ -241,8 +240,7 @@ quantization by up to thousands of times in the wide-limit sample; at
 `v_max = 1e9, T = 7e3` the new allowance is about `0.00622 m`. The old fixed
 `1e-8` floor is also below one binary64 ulp at displacement `7e12` (`9.77e-4`).
 An input whose least duration exceeds `7e3 s` is rejected with
-`ErrorTrajectoryDuration` instead of returning a profile. The current binary
-still uses the old bounds above (`docs/wide-limit-bounds.md`).
+`ErrorTrajectoryDuration` instead of returning a profile.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is

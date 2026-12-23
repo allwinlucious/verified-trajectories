@@ -1,111 +1,123 @@
 # Position control from any state
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, `|D| ≤ 10000`, `|v0|, |vf| ≤ v_max`, `|velocity| ≤ (1 + 1e-12) v_max`, final velocity error
-> `< 1e-8`, final position error `< max(1e-8, 3e-15 v_max²/a_max)`, `T ≤ 1e13`, and duration bound
-> `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`. The linked spec now states the target range and relative/ulp bounds; this binary
-> does not yet implement them.
+The crate meets [the spec](../../spec/position-state-1dof.md) over its whole range: any finite displacement, limits in
+`[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, and everything else rejected with
+`ErrorInvalidInput` or `ErrorTrajectoryDuration`.
 
-The binary implements the earlier range and bounds of [the one-axis spec](../../spec/position-state-1dof.md) (see the note above).
-It reads `id pstate D v0 vf v_max a_max` and prints
-`id ok d1 d2 d3 k p_end v_end`. The accelerations are `k, 0, -k`.
-The last two fields let the checker reproduce the CLI's binary64 replay
-from `(p, v) = (0, v0)`. There is no `with_duration` solver; the spec
-explains why a prescribed feasible duration does not fit this profile
-format (its last acceleration is fixed to `−k`).
+The binary reads `id pstate D v0 vf v_max a_max` and prints `id ok d1 d2 d3 k p_end v_end`, or the error name
+followed by six zeros. The accelerations are `k, 0, -k`. The last two fields let the checker reproduce the CLI's
+binary64 replay from `(p, v) = (0, v0)`. There is no `with_duration` solver; the spec explains why a prescribed
+feasible duration does not fit this profile format (its last acceleration is fixed to `−k`).
 
-The proof is `velocity_state`'s, carried over by the substitution
-`(v, a, jerk) → (p, v, accel)`: position, velocity and acceleration here
-play the roles velocity, acceleration and jerk played there, one
-derivative lower, with the displacement given directly instead of as a
-velocity change.
+The code and proof are `velocity_state`'s, carried over by the substitution `(v, a, jerk) → (p, v, accel)`:
+position, velocity and acceleration here play the roles velocity, acceleration and jerk play there, one derivative
+lower, with the displacement given directly instead of as a velocity change.
 
 ## What the proof covers
 
-[`fastest`](src/check.rt) is total. It takes five binary64 words (signed
-displacement, both endpoint velocities, velocity limit, acceleration limit)
-and returns three duration words and a bit selecting the sign of the
-acceleration limit. For every `Inputs` tuple it proves both `Safe` and
-`Fastest`. Parsing, printing and the diagnostic replay are outside this
-contract.
+[`fastest`](src/check.rt) is total on any five binary64 words; it has no precondition. Its contract,
+`specs.Answer`, says which answer each input gets:
 
-* `Safe` gives finite fields, nonnegative phases, the time cap and zero time
-  for an already-reached target state (`D = 0`, `v0 = vf`). It bounds
-  velocity at the endpoints of every linear phase and both final state
-  errors. The proof uses the exact trapezoidal areas of the rounded phases.
-  Multiplying the displacement error by the acceleration limit turns each
-  ramp contribution into a difference of squares of velocities. This gives
-  the scaled displacement allowance on large reversals described in the
-  spec.
-* `Fastest` compares the exact duration sum T with the attained real
-  minimum T*. In [Motion.antt](proofs/Motion.antt), `least` integrates
-  affine velocity bounds to compare a three-phase witness with every
-  admissible competitor. [Bridge.antt](proofs/Bridge.antt) constructs the
-  witness times and reflects both the witness and competitors when the
-  first acceleration is negative. The spec explains the correspondence
-  with Lean's `PositionState1D.fastest_isLeast`.
+* `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
+* `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above
+  7000 s.
+* A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
+
+Together the last two make the refusal exact in both directions. Parsing, printing and the diagnostic replay are
+outside the contract.
+
+* `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s and zero time for an already-reached
+  target state (`D = 0`, `v0 = vf`). It bounds the velocity at the endpoints of every linear phase by
+  `(1 + 2⁻⁵¹) v_max`, the final velocity error by `2⁻⁵¹·v_max` and the final position error by
+  `4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`. All are exact real quantities of the returned fields. The final
+  velocity bound has no underflow term, so it is slightly tighter than the spec's.
+* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](proofs/Motion.antt),
+  `least` integrates affine velocity bounds to compare a three-phase witness with every admissible competitor.
+  [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
+  the first acceleration is negative. The spec explains the correspondence with Lean's
+  `PositionState1D.fastest_isLeast`.
 
 ## Arithmetic
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational
-`(positive − negative)/2^e` with two big-endian vectors of 32-bit words.
-The proofs track the exponent to exclude overflow and use decreasing
-lengths for recursive operations. The exact comparison of q with the
-larger endpoint velocity squared preserves the single-ramp branch even
-when cancellation leaves only a subnormal residual displacement.
+[nat.rt](src/nat.rt) decodes each input as a dyadic rational `(positive − negative)/2^e` with two big-endian vectors
+of 32-bit words, so displacements up to the largest binary64 value add and multiply exactly. The proofs track the
+exponent to exclude overflow and use decreasing lengths for recursive operations. The exact comparison of q with the
+larger endpoint velocity squared preserves the single-ramp branch even when cancellation leaves only a subnormal
+residual displacement.
 
-[motion.rt](src/motion.rt) searches nonnegative binary64 words from zero
-to the encoding of 2⁴⁴. Each comparison places the phase time on one side
-of a probe. For triangular ramps it compares the squared peak velocity
-with q after checking its sign. For the direct ramp, saturated ramps and
-hold it uses linear comparisons. Each recursive call shrinks the interval.
-The algorithm pays for up to 63 exact comparisons per phase.
+[motion.rt](src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end velocities
+(negated when the first acceleration is negative), `v` and `a` the limits, `q` the squared peak and `s = 7000 a`:
 
-The proof brackets the ideal duration between the returned word and its
-successor. `spacing` bounds their difference, including at a change of
-exponent and in the subnormal range. For each phase the returned duration
-t is at most the ideal duration and short by at most
-`2⁻⁵² t + 2⁻¹⁰⁷⁴`. Adding the three inequalities gives the specified bound
-`|T − T*| ≤ 2⁻⁵² T* + 3 · 2⁻¹⁰⁷⁴`. The solver has no tolerance test.
+| Shape | Longer than 7000 s when |
+|---|---|
+| direct ramp, `q ≤ max(b, c)²` | `2 max(b, c) − b − c > s` |
+| two ramps, `q ≤ v²` | `w = s + b + c` is negative, or `w² < 4q` |
+| ramp, hold, ramp | `v² − v (b + c) + q > s v` |
+
+It then searches nonnegative binary64 words from zero to the encoding of 2⁴⁴. Each comparison places the phase time
+on one side of a probe. For triangular ramps it compares the squared peak velocity with q after checking its sign.
+For the direct ramp, saturated ramps and hold it uses linear comparisons. The algorithm pays for up to 63 exact
+comparisons per phase. The solver has no tolerance test.
+
+## Errors
+
+Each phase duration is the largest word not above its ideal time, so the returned total never exceeds T* (and so
+never exceeds 7000 s). `spacing` bounds the gap to the next word by `2⁻⁵²` times the word, or by the subnormal
+spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
+
+* **Duration.** `|T − T*| ≤ 2⁻⁵² T* + 3 · 2⁻¹⁰⁷⁴`.
+* **Velocity.** `a` times a ramp's rounding is at most `2⁻⁵¹ v` (`miss`): `a t ≤ 2v`, and in the subnormal case
+  `a · 2⁻¹⁰⁷⁴` is far below `2⁻⁵¹ · 10⁻⁶`. The peak is not exceeded before the last ramp, and the end can pass the
+  limit by at most one ramp's rounding.
+* **Position.** `defect` writes the error as the three roundings times velocities that are at most `v`, plus `a`
+  times the first rounding times the later phases. The proof's sum is at most `3·2⁻⁵²·v·T + 3·2⁻¹⁰⁷⁴·v`, inside
+  the spec's bound.
 
 ## Verification
 
-Run the following from the project root in the indicated Docker services.
-The Rattle service needs the Rattle sources at `build/rattle-src`.
+`bazel build //position_state/...` passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker) with the
+pinned Rattle commit and compiler and Bazel 9.3.1, run directly rather than on a CI runner. The query for unproved
+modules, axioms and proof-skipping targets is empty. Each of these changes makes the build fail: a cap of 7001 s in
+the code; checking `v0` twice and `vf` never; `2⁻⁵²` for `2⁻⁵¹` in the velocity limit or in the final velocity
+allowance; `2⁻⁵²` for `4·2⁻⁵²` in the position allowance; `2⁻⁵³` for `2⁻⁵²`, or `2·2⁻¹⁰⁷⁴` for `3·2⁻¹⁰⁷⁴`, in
+the duration bound.
+
+Run the following from the project root in the indicated Docker services. The Rattle service needs the Rattle
+sources at `build/rattle-src`.
 
 ```sh
-# rattle
+# rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_state/...)
+python3 tests/position_state_range.py rattle/bazel-bin/position_state/position_state
 python3 tests/position_state_optimality.py rattle/bazel-bin/position_state/position_state
-# py
+# py service
 python tests/pstate.py cases > build/cases_pstate.txt
-# rattle
+# rattle service
 rattle/bazel-bin/position_state/position_state < build/cases_pstate.txt > build/results_pstate.txt
-# py
+# py service
 python tests/check_profiles.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
-docker compose -p verified-trajectories run --rm -T ruckig < build/cases_pstate.txt > build/ruckig_pstate.txt
-# py
+docker compose run --rm -T ruckig < build/cases_pstate.txt > build/ruckig_pstate.txt
+# py service
 python tests/pstate.py check build/cases_pstate.txt build/ruckig_pstate.txt --strict
-python tests/position_state_optimality.py build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
+# rattle service
+python3 tests/position_state_optimality.py build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
 ```
 
-Changing the relative allowance in `specs/Motion.antt` from 2⁻⁵²
-to 2⁻⁵³ with the absolute term unchanged makes the theorem fail at
-`Bridge.accurate`. Lowering the absolute term from 3 · 2⁻¹⁰⁷⁴ to
-2 · 2⁻¹⁰⁷⁴ also makes the theorem fail at `Bridge.accurate`. Restoring
-the specified allowance gives a passing build with no axioms or exempt
-modules.
+Results on the built binary, using exact fractions:
 
-All 20,352 profiles for position from any state passed the strict rational checks, as did the 24
-additional edge cases. For the comparison, `position_state_optimality.py`
-evaluates T* at 80 decimal digits after an exact branch decision. It
-divides the absolute error by the binary64 spacing at T*, including
-discontinuities and collapsed durations. The largest error was
-1.5621513 ulp for this binary (`p10971`). Ruckig's worst over the same
-cases, excluding the known `D ≈ D_ramp` differences documented in the
-spec and counted by `pstate.py`, is 133 ulp (`p06816`, as reported by
-`tests/pstate.py check`); including those known differences its largest
-raw error is on a case where it returns the direct-ramp duration at the
-jump discontinuity.
+- `position_state_range.py`: 47,891 cases at the edges of the range and across it, 22,986 of them refused for their
+  duration and 35 as invalid, no failures. The largest shares of the bounds used were 0.80 of the velocity
+  allowance over the limit, 0.96 of the final velocity error and 0.65 of the position error. The worst duration
+  error was `0.985·2⁻⁵²·T*`, among durations above 1e-290 s. So the tighter `2⁻⁵²` velocity and position
+  allowances and the `2⁻⁵³` duration bound listed above are false, not only unproved.
+- `check_profiles.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 24 edge cases of `position_state_optimality.py` pass.
+
+The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 10000`), not the new
+range. There, `position_state_optimality.py` evaluates T* at 100 decimal digits after an exact branch decision and
+divides the absolute error by the binary64 spacing at T*. The largest error was 1.5621513 ulp for this binary
+(`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
+and counted by `pstate.py`, is 133 ulp (`p06816`, as reported by `tests/pstate.py check`); including those known
+differences its largest raw error is on a case where it returns the direct-ramp duration at the jump discontinuity.
