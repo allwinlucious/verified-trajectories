@@ -3,7 +3,7 @@ run against the exact enclosures of tests/pjgeneral_bounds.py.
 
     python3 tools/pjgeneral_envelope/model.py edge|adv|tick|pj COUNT [SEED] [JOBS]"""
 import level
-from level import Q, Side, bracket, duration, isq
+from level import Q, bracket, duration
 
 def atleast(q, s, w):
     if 0 <= q: return True if 0 <= s else s*s*w <= q*q
@@ -71,38 +71,51 @@ def reach_held(t, w, l, r, a, f, y):
 def reach_ramp(t, w, l, r, a, b, f, y):
     return ramp_inside(l, r, a, f, y) and within(
         t, True, ramp_after(l, r, b, y), ramp_ge(w, l, r, y), ramp_past(l, r, y))
-def strict(s): return (s.W, s.l, s.r, s.V, s.A, s.b, s.f)
+def back(l, r, b): return not (l <= r and 0 <= b) if r <= l else False
+def oriented(s):
+    w, l, r, b, f = s
+    return (w, r, l, -f, -b) if back(l, r, b) else s
+def asked_other(w, l, r, b, f): return b*(2*l + b*b) - f*(2*r + f*f) - w
+def other(s):
+    w, l, r, b, f = s
+    q, m, n = asked_other(*s), -(l + b*b), -(r + f*f)
+    return (q, n, m, f, b) if back(m, n, -b) else (q, m, n, -b, -f)
+def gap_ge(w, l, r, b): return edge_ge(w, l, r, b, 1, hollow(l, r, b))
+def start_ge(w, l, r, a, b, f): return area_ge(w, l, r, a, -f) if low_start(l, r, b, f) else gap_ge(w, l, r, b)
+def follow(a, s, t):
+    w, l, r, b, f = s; n = pick(w, l, r, a, b, f)
+    if n: return False, n
+    if not gap_ge(w, l, r, b): return False, 2
+    return (False, 7) if gap_ge(*t[:4]) else (True, 2)
+def decide(a, s, t):
+    (w, l, r, b, f), (q, m, n, x, y) = s, t
+    if not start_ge(w, l, r, a, b, f): return follow(a, s, t)
+    if start_ge(q, m, n, a, x, y): return False, 1 if low_start(l, r, b, f) else 7
+    k = follow(a, t, s); return not k[0], k[1]
+def ask(n, s, v, a, y):
+    w, l, r, b, f = s
+    if n == 1: return -f <= y
+    if n == 2: return reach_high(w, l, r, v, a, b, f, y)
+    if n == 7: return above(l, r, b, f, y)
+    if n < 5: return reach_held(n == 4, w, l, r, a, f, y)
+    return reach_ramp(n == 6, w, l, r, a, b, f, y)
+def base(n, s): return Q(0) if n in (2, 7) else -s[4]
+def side(D, u, b, w, f):
+    l, r = u - b*b/2, w - f*f/2
+    return oriented((D + l*b - r*f + (b**3 - f**3)/6, l, r, b, f))
 
-# The start: at -f, or at the upper edge of the excluded levels.
-def start_ge(w, l, r, v, a, b, f, upper):
-    return edge_ge(w, l, r, b, 1, hollow(l, r, b)) if upper else area_ge(w, l, r, a, -f)
+class Level:
+    """What level.duration needs."""
+    def __init__(s, side, V, A): (s.W, s.l, s.r, s.b, s.f), s.V, s.A = side, V, A
 
 def solve(case, info=None):
     D, u, b, w, f, V, A, J = map(Q, case); info = {} if info is None else info
-    x = (D*J*J, u*J, b, w*J, f, V*J, A)
-    sides = Side(*x), Side(-x[0], -x[1], -x[2], -x[3], -x[4], V*J, A)
-    for n in (0, 1):
-        # the side whose area at the start is at most what is wanted
-        found = None
-        for s in sides:
-            upper = n == 1 or not low_start(s.l, s.r, s.b, s.f)
-            if not start_ge(*strict(s), upper): found = found or s
-        if not found:       # both reach it, so it is met exactly there
-            s = sides[0]; upper = n == 1 or not low_start(s.l, s.r, s.b, s.f)
-            y0 = isq(hollow(s.l, s.r, s.b)) if upper else -s.f
-            y1 = y0 + Q(1, 2**1190) if upper else y0; break
-        s = found; mode = 2 if n else pick(s.W, s.l, s.r, s.A, s.b, s.f)
-        info.update(mode=mode, second=n)
-        if mode == 0: continue
-        reach = {2: lambda y: reach_high(s.W, s.l, s.r, s.V, s.A, s.b, s.f, y),
-                 3: lambda y: reach_held(False, s.W, s.l, s.r, s.A, s.f, y),
-                 4: lambda y: reach_held(True, s.W, s.l, s.r, s.A, s.f, y),
-                 5: lambda y: reach_ramp(False, s.W, s.l, s.r, s.A, s.b, s.f, y),
-                 6: lambda y: reach_ramp(True, s.W, s.l, s.r, s.A, s.b, s.f, y)}[mode]
-        base = Q(0) if mode == 2 else -s.f
-        if reach(base): y0 = y1 = base
-        else: y0, y1 = bracket(reach, base)
-        break
+    s = side(D*J*J, u*J, b, w*J, f); t = other(s); v = V*J
+    down, n = decide(A, s, t); info.update(mode=n, second=down)
+    if down: s = t
+    y = base(n, s)
+    y0, y1 = (y, y) if ask(n, s, v, A, y) else bracket(lambda y: ask(n, s, v, A, y), y)
+    s = Level(s, v, A)
     lo, U0, m0 = duration(s, y0, 0); hi, U1, m1 = duration(s, y1, 1)
     if m1 >= s.V: hi += max(0, s.W - U0)/s.V; lo += max(0, s.W - U1)/s.V
     return lo, hi

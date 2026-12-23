@@ -1,0 +1,87 @@
+-- The first levels of the two directions belong to the same motions, so together their
+-- areas are exactly what the two directions ask for. If one of them does not reach what
+-- is asked, or both do, the other one is determined.
+from Rattle.position_jerk_general.crate.proofs.Level use area
+from Rattle.position_jerk_general.crate.proofs.Profile use area_of, gain_of, hold_of, lesser, low_le, peak_of
+from Rattle.position_jerk_general.crate.proofs.Regime use ramp_area
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt_unique
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_of_<
+from reals.Solver.Order use mul_mono
+from std.Logic use inr
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl
+
+-- What the two directions ask for together.
+abbrev pub both : ℝ → ℝ → ℝ → ℝ → ℝ
+both l r b f = b * (l + l + b * b) - f * (r + r + f * f)
+
+mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where
+
+  -- The area at a level whose peak is known to be p, with no hold.
+  pub area_at : (y p : ℝ) → y ≤ a → 𝟘 ≤ p → p ≤ a → p * p ≡ r - l + y * y
+      → area_of l r a ap_ lr y ≡ (r + y * y + l) * p + (r + y * y + r) * y
+  area_at y p ya p0 pa e =
+      let a0 = ≤_of_< _ _ ap_ in
+      let root : sqrt (r - l + y * y) ≡ p = sqrt_unique (r - l + y * y) p p0 e in
+      ramp_area l r a ap_ lr y ya (lin (of_≡ e & p0 ✕ pa & pa ✕ a0) (reify atom) unfold follows in tt)
+      ∙ ap (λ q. (r + y * y + l) * q + (r + y * y + r) * y) root
+
+  abbrev half : ℝ → ℝ
+  half G = lesser (sqrt G) a + lesser (sqrt G) a + max (G - a * a) 𝟘 * inv a (inr ap_)
+
+  low_gain : (y : ℝ) → y ≤ a → gain_of l r a ap_ lr y ≡ r - l + y * y
+  low_gain y ya =
+      let f = low_le l r a ap_ lr y ya in
+      rw (f.0, f.1) (ring (reify atom) (unfold alike in tt))
+
+  -- The same without knowing the peak.
+  pub area_low : (y G : ℝ) → y ≤ a → r - l + y * y ≡ G
+      → area_of l r a ap_ lr y ≡ ½ * ((r + y * y + l) * half G) + (r + y * y + r) * y
+  area_low y G ya e =
+      let f = low_le l r a ap_ lr y ya in
+      let g = low_gain y ya ∙ e in
+      let shown : area_of l r a ap_ lr y ≡ area l r (lesser (sqrt G) a) (max (G - a * a) 𝟘 * inv a (inr ap_)) y 𝟘 = rw (g, f.0, f.1) refl in
+      shown ∙ ring (reify atom) (unfold alike in tt)
+
+mod _ (a : ℝ) (ap_ : 𝟘 < a) (l r b f m n : ℝ) (em : m ≡ neg (l + b * b)) (en : n ≡ neg (r + f * f)) where
+
+  -- Both directions start at the reversed end acceleration.
+  pub ends_meet : (lr : l ≤ r) (nm : n ≤ m) → neg f ≤ a → neg b ≤ a
+      → area_of l r a ap_ lr (neg f) + area_of n m a ap_ nm (neg b) ≡ both l r b f
+  ends_meet lr nm fa ba =
+      let G = r - l + neg f * neg f in
+      let H = half l r a ap_ lr G in
+      let one = area_low l r a ap_ lr (neg f) G fa refl in
+      let two = area_low n m a ap_ nm (neg b) G ba (to_≡ (lin (of_≡ em & of_≡ en) (reify atom) unfold follows in tt)) in
+      to_≡ (lin (of_≡ one & of_≡ two & multiple (½ * H) (of_≡ em) & multiple (½ * H) (of_≡ en)
+        & multiple (b + b) (of_≡ em)) (reify atom) unfold follows in tt)
+
+  -- Both at the upper end of the excluded levels.
+  pub gaps_meet : (lr : l ≤ r) (nm : n ≤ m) (g : ℝ) → g * g ≡ b * b - (r - l) → g ≤ a
+      → 𝟘 ≤ b → b ≤ a → 𝟘 ≤ f → f ≤ a
+      → area_of l r a ap_ lr g + area_of n m a ap_ nm g ≡ both l r b f
+  gaps_meet lr nm g gg ga b0 ba f0 fa =
+      let one = area_at l r a ap_ lr g b ga b0 ba (to_≡ (lin (of_≡ gg) (reify atom) unfold follows in tt)) in
+      let two = area_at n m a ap_ nm g f ga f0 fa (to_≡ (lin (of_≡ gg & of_≡ em & of_≡ en) (reify atom) unfold follows in tt)) in
+      to_≡ (lin (of_≡ one & of_≡ two & multiple (b + f + g + g) (of_≡ gg) & multiple (f + g + g) (of_≡ em) & multiple f (of_≡ en)) (reify atom) unfold follows in tt)
+
+  -- One at the upper end of the excluded levels, the other at its end acceleration.
+  pub gap_meets_end : (lr : l ≤ r) (mn : m ≤ n) (g : ℝ) → g * g ≡ b * b - (r - l) → 𝟘 ≤ g → g ≤ a
+      → 𝟘 ≤ b → b ≤ a → f ≤ a
+      → area_of l r a ap_ lr g + area_of m n a ap_ mn f ≡ both l r b f
+  gap_meets_end lr mn g gg g0 ga b0 ba fa =
+      let one = area_at l r a ap_ lr g b ga b0 ba (to_≡ (lin (of_≡ gg) (reify atom) unfold follows in tt)) in
+      let two = area_at m n a ap_ mn f g fa g0 ga (to_≡ (lin (of_≡ gg & of_≡ em & of_≡ en) (reify atom) unfold follows in tt)) in
+      to_≡ (lin (of_≡ one & of_≡ two & multiple (b + g) (of_≡ gg) & multiple g (of_≡ em) & multiple (g + f + f) (of_≡ en)) (reify atom) unfold follows in tt)
+
+  -- Neither has excluded levels, when the end velocities agree.
+  pub flat_meet : (lr : l ≤ r) (mn : m ≤ n) → l ≡ r → b ≤ 𝟘 → neg b ≤ a → 𝟘 ≤ f → f ≤ a
+      → area_of l r a ap_ lr (neg f) + area_of m n a ap_ mn f ≡ both l r b f
+  flat_meet lr mn e b0 ba f0 fa =
+      let one = area_at l r a ap_ lr (neg f) f (lin (f0 & ≤_of_< _ _ ap_) (reify atom) unfold follows in tt) f0 fa (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)) in
+      let two = area_at m n a ap_ mn f (neg b) fa (lin b0 (reify atom) unfold follows in tt) ba (to_≡ (lin (of_≡ e & of_≡ em & of_≡ en) (reify atom) unfold follows in tt)) in
+      to_≡ (lin (of_≡ one & of_≡ two & multiple (f - b) (of_≡ e) & multiple (neg b) (of_≡ em) & multiple (f + f - b) (of_≡ en)) (reify atom) unfold follows in tt)

@@ -5,6 +5,7 @@
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, false, not, true
 from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
 
 abbrev pub either : Bool → Bool → Bool
 either x y = cond x true y
@@ -171,3 +172,69 @@ reach_held turned w l r a f y =
 abbrev pub reach_ramp : Bool → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
 reach_ramp turned w l r a b f y =
     within turned (ramp_inside l r a f y) (ramp_after l r b y) (ramp_ge w l r y) (ramp_past l r y)
+
+-- One direction of the problem: what is asked of the area, the two end velocities with
+-- their accelerations removed, and the first and last acceleration.
+abbrev pub Side : Type 0
+Side = ℚ × ℚ × ℚ × ℚ × ℚ
+
+-- Whether the side has to be read backwards.
+abbrev pub back : ℚ → ℚ → ℚ → Bool
+back l r b = cond (leb r l) (not (also (leb l r) (leb 𝟘 b))) false
+
+abbrev pub oriented : Side → Side
+oriented s = cond (back s.1 s.2 s.3) (s.0, s.2, s.1, neg s.4, neg s.3) s
+
+-- What is asked of the area with every sign changed.
+abbrev pub asked_other : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+asked_other w l r b f = b * (l + l + b * b) - f * (r + r + f * f) - w
+
+-- The other direction: every sign changed, and read backwards where it has to be.
+abbrev pub other : Side → Side
+other s =
+    let q = asked_other s.0 s.1 s.2 s.3 s.4 in
+    let m = neg (s.1 + s.3 * s.3) in
+    let n = neg (s.2 + s.4 * s.4) in
+    cond (back m n (neg s.3)) (q, n, m, s.4, s.3) (q, m, n, neg s.3, neg s.4)
+
+-- Whether the area reaches w at the upper end of the excluded levels, and at the first level.
+abbrev pub gap_ge : ℚ → ℚ → ℚ → ℚ → Bool
+gap_ge w l r b = edge_ge w l r b (1 // 1) (hollow l r b)
+
+abbrev pub start_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+start_ge w l r a b f = cond (low_start l r b f) (area_ge w l r a (neg f)) (gap_ge w l r b)
+
+-- The search from the side s, with t the other one: the side, false for s, and the mode.
+-- Mode 1 is the first level itself and 7 the upper end of the excluded levels.
+abbrev pub resume : ℕ → Side → Side → Bool × ℕ
+resume n s t =
+    cond (eqb n 0)
+      (cond (gap_ge s.0 s.1 s.2 s.3) (cond (gap_ge t.0 t.1 t.2 t.3) (false, 7) (true, 2)) (false, 2))
+      (false, n)
+
+abbrev pub follow : ℚ → Side → Side → Bool × ℕ
+follow a s t = resume (pick s.0 s.1 s.2 a s.3 s.4) s t
+
+abbrev pub swap : Bool × ℕ → Bool × ℕ
+swap x = (not x.0, x.1)
+
+abbrev pub decide : ℚ → Side → Side → Bool × ℕ
+decide a s t =
+    cond (start_ge s.0 s.1 s.2 a s.3 s.4)
+      (cond (start_ge t.0 t.1 t.2 a t.3 t.4)
+        (false, cond (low_start s.1 s.2 s.3 s.4) 1 7)
+        (swap (follow a t s)))
+      (follow a s t)
+
+-- The question asked of a level y in each mode. The answers change once, at the level sought.
+abbrev pub ask : ℕ → Side → ℚ → ℚ → ℚ → Bool
+ask n s v a y =
+    cond (eqb n 1) (leb (neg s.4) y)
+      (cond (eqb n 2) (reach_high s.0 s.1 s.2 v a s.3 s.4 y)
+        (cond (eqb n 7) (above s.1 s.2 s.3 s.4 y)
+          (cond (ltb n 5) (reach_held (eqb n 4) s.0 s.1 s.2 a s.4 y)
+            (reach_ramp (eqb n 6) s.0 s.1 s.2 a s.3 s.4 y))))
+
+-- Where the levels of a mode start.
+abbrev pub base : ℕ → Side → ℚ
+base n s = cond (eqb n 2) 𝟘 (cond (eqb n 7) 𝟘 (neg s.4))
