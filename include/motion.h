@@ -1,5 +1,6 @@
 /* The C interface of the motion library: one joint, planned and sampled. It can be included
- * from C and C++. The behaviour is specified in spec/library-and-online-loop.md.
+ * from C and C++. The behaviour is specified in spec/library-and-online-loop.md, whose section
+ * "The first version" says what is proved and what is not.
  *
  * The library computes with the structs that are passed to it and keeps nothing between
  * calls. A pointer must be null or point to a whole struct of its type. */

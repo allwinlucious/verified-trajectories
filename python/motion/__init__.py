@@ -5,6 +5,8 @@
     trajectory.duration          # seconds
     trajectory.sample(0.5)       # State(p, v, a)
 
+What is proved and what is not: "The first version" in spec/library-and-online-loop.md.
+
 A thin ctypes layer over include/motion.h. The shared library is built by
 `bazel build //ffi:motion_shared` in rattle/ (x86-64 Linux); point MOTION_LIBRARY at it, or
 copy it to build/libmotion.so in this repository.
