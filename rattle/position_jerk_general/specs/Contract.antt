@@ -1,0 +1,70 @@
+-- What the answer of the solver means: the motion that a row stands for, and what is
+-- promised of it.
+from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, abs, neg, rat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub real : ℚ → ℝ
+real = rat {R = ℝ}
+
+abbrev pub signed : Bool → ℝ → ℝ
+signed t x = cond t (neg x) x
+
+-- The row p z h k c with a sign, true for -1, as phases from the acceleration b to the
+-- acceleration f: jerks and lengths, with the jerk limit j and i = 1 / j. The words h, k and c
+-- are j times a length, the words p and z accelerations. With c = 0 the two falls are one.
+abbrev pub phases : Bool → Words → ℝ → ℝ → ℝ → ℝ → List (ℝ × ℝ)
+phases t (p, z, h, k, c) b f j i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let β = signed t b in
+    let φ = signed t f in
+    let J = signed t j in
+    cond (leb (value c) Q0)
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * real (value k)) ∷ (J, i * (Z + φ)) ∷ [])
+      ((J, i * (P - β)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * real (value c)) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k))
+        ∷ (J, i * (Z + φ)) ∷ [])
+
+-- The sum of the lengths, times j.
+abbrev pub total : Bool → Words → ℝ → ℝ → ℝ
+total t (p, z, h, k, c) b f =
+    let P = real (value p) in
+    let Z = real (value z) in
+    (P - signed t b) + real (value h) + (P + Z) + real (value c) + real (value k) + (Z + signed t f)
+
+-- 2⁻⁴³, the relative error allowed in the speeds and in the position at the end.
+abbrev pub slack : ℝ
+slack = rat (1 // (2 ^ 43))
+
+-- The state at the end: the acceleration is exact, the speed right up to a part of v, and the
+-- position up to that part of v times the duration T, plus underflow.
+abbrev pub Arrives : (d w f v i T : ℝ) → ℝ → ℝ → ℝ → Type 1
+Arrives d w f v i T x u b =
+    (abs (x - d) ≤ slack * v * (T + rat (1 // (2 ^ 1022)) * i)) × (abs (u - w) ≤ slack * v) × (b ≡ f)
+
+-- Driven from the start, the phases have nonnegative lengths, keep the acceleration within a
+-- and the speed within (1 + 2⁻⁴³) v at every instant, and arrive.
+abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Safe d u b w f v a j (t, row) =
+    (i : ℝ) → j * i ≡ 𝟙
+      → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f))
+
+-- 7000 s, above which a least time is refused.
+abbrev pub longest : ℝ
+longest = rat (7000 // 1)
+
+-- The least time of all motions, which the row takes up to 2⁻⁵² of it and 2⁻¹⁰⁷⁴ / j.
+abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Fastest d u b w f v a j (t, row) =
+    (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
+
+-- Every motion takes longer than 7000 s.
+abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
+TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)

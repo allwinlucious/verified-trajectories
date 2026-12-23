@@ -65,10 +65,12 @@ the table above. They replace the missing `Cover` argument (unit jerk, `l = u - 
 | `Timed` | `least_close`: the word that the bisection finds is the least time of its level rounded up, by at most 2⁻⁵² of it and one unit; the exact test never answers no when the time is enough, not even at the least time itself |
 | `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
 | `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
+| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Fastest`, and no row means `TooLong` |
 
 [`Solve.antt`](specs/Solve.antt) states the whole new solver: bisect for the least word whose time is enough, then
-read the row off at that time. Still to prove: the one statement
-that puts these together for the input words, in the units of the input. Then the new program replaces the one described below.
+read the row off at that time. `Whole.right` proves it
+right, with no premise and no fallback, as a function of the input words. Not done yet: the binary still runs the old
+program, and the new program replaces the one described below.
 
 [`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
 they are for.
