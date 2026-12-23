@@ -1,60 +1,31 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
+mod check;
+mod model;
 mod nat;
-mod dyadic;
-mod isolation;
-mod motion;
-mod direct;
-mod candidates;
-
-// Preserve the canonical zero used by the direct branch after reflection.
-fn oriented(sign: f64, x: f64) -> f64 {
-    if x == 0.0 { 0.0 } else { sign*x }
-}
+mod solve;
 
 fn main() {
-    'rows: for line in std::io::stdin().lines() {
+    for line in std::io::stdin().lines() {
         let line = line.unwrap();
         let mut fields = line.split_whitespace();
         let Some(id) = fields.next() else { continue; };
         if id.starts_with('#') { continue; }
         let kind = fields.next();
-        let mut read = || {
-            let x = fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN);
-            // The identical-state test compares words.
-            if x == 0.0 { 0.0 } else { x }
-        };
+        // An unreadable field becomes a NaN, which the check refuses.
+        let mut read = || fields.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN).to_bits();
         let (d, u, b, w, f) = (read(), read(), read(), read(), read());
         let (v, a, j) = (read(), read(), read());
-        if kind != Some("pjgeneral") || fields.next().is_some()
-            || !motion::inputs(d.to_bits(), u.to_bits(), b.to_bits(), w.to_bits(), f.to_bits(),
-                               v.to_bits(), a.to_bits(), j.to_bits()) {
-            println!("{} invalid", id);
+        if kind != Some("pjgeneral") || fields.next().is_some() {
+            println!("{} ErrorInvalidInput", id);
             continue;
         }
-        let (found, mirrored, p, z, c) = direct::closed_form(d.to_bits(), u.to_bits(), b.to_bits(),
-            w.to_bits(), f.to_bits(), v.to_bits(), a.to_bits(), j.to_bits());
-        if found {
-            let sign = if mirrored { -1 } else { 1 };
-            println!("{} ok {} {:.16e} {:.16e} 0 0 {:.16e}", id, sign,
-                     f64::from_bits(p), f64::from_bits(z), f64::from_bits(c));
-            continue;
+        match check::fastest(d, u, b, w, f, v, a, j) {
+            Ok((down, p)) => println!("{} ok {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, if down { -1 } else { 1 },
+                f64::from_bits(p.0), f64::from_bits(p.1), f64::from_bits(p.2), f64::from_bits(p.3), f64::from_bits(p.4)),
+            Err(check::Error::InvalidInput) => println!("{} ErrorInvalidInput", id),
+            Err(check::Error::TrajectoryDuration) => println!("{} ErrorTrajectoryDuration", id),
         }
-        let offers = candidates::enumerate(d, u, b, w, f, v, a, j);
-        let words: Vec<u64> = offers.iter().map(|q| q.time.to_bits()).collect();
-        let best = motion::shortest(&words);
-        for q in offers {
-            if q.time.to_bits() != best { continue; }
-            let s = q.sign;
-            if motion::run_case((s*d).to_bits(), (s*u).to_bits(), oriented(s, b).to_bits(),
-                                (s*w).to_bits(), oriented(s, f).to_bits(),
-                                v.to_bits(), a.to_bits(), j.to_bits(), q.p.to_bits(), q.z.to_bits(),
-                                q.h.to_bits(), q.k.to_bits(), q.c.to_bits(), &words) {
-                println!("{} ok {} {:.16e} {:.16e} {:.16e} {:.16e} {:.16e}", id, s, q.p, q.z, q.h, q.k, q.c);
-                continue 'rows;
-            }
-        }
-        println!("{} fallback 4398046511104", id);
     }
 }

@@ -1,24 +1,31 @@
-pub mod Kinematics
-pub mod Model
-pub mod Motion
-pub mod Solve
-pub mod Contract
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use 𝟘, rat, neg, ◌≤◌ as ◌≤ℝ◌, ◌*◌ as ◌⊛◌
-from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, eqb, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
-from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, min
-from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from std.Option use Option, none, some
+from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+pub mod Model
+pub from Rattle.position_jerk_general.specs.Model use
+    above, answer, area_ge, arrive, arrive_flat, arrive_held, arrive_ramp, arrive_still, asked_other, atleast, back, cruise_ge, decide,
+    edge_ge, fast, flat_area, follow, gain_flat, gain_root, gap_ge, held_area, held_early, held_end, held_past, held_past_edge, held_top, hill, hollow,
+    junction, low_start, oriented, other, pick, ramp_early, ramp_end, ramp_ge, ramp_past, ramp_past_edge, ramp_top, resume, Side, start_ge,
+    starts_held, swap, twice, two_ge
+pub mod Motion
+pub mod Solve
+pub mod Contract
+pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Safe, TooLong, Turns, Within
+pub from Rattle.position_jerk_general.specs.Solve use
+    at, bisect, differ, down, finish, floor, Found, hold_word, least, least_time, magnitude, plain, prepared, rest, row, row_cruise, row_first,
+    row_flat, row_gap, row_held, row_ramp, solve, switch_word, top, turn, value, Words
 use reals.Rational.Rat as Q
 
 abbrev pub digits : List ℕ → ℕ
 digits [] = 0
-digits (x ∷ xs) = digits xs * 4294967296 + x
+digits (x ∷ xs) = digits xs * 18446744073709551616 + x
 
 abbrev pub number : List ℕ → ℕ
 number xs = digits (reverse xs)
@@ -26,204 +33,23 @@ number xs = digits (reverse xs)
 abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
 dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
 
--- Decode the sign, biased exponent and significand directly from a binary64 word.
-abbrev pub magnitude : ℕ → ℚ
-magnitude bits =
-    let exp = bits / (2 ^ 52) in
-    let shift = exp - 1 in
-    let mant = bits - shift * 2 ^ 52 in
-    (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+-- The program finds what `solve` gives for valid inputs, and refuses the others.
+abbrev pub Finds : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 0
+Finds d u b w f v a j (Ok p) =
+    Inputs d u b w f v a j × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
+Finds d u b w f v a j (Err InvalidInput) = ¬ (Inputs d u b w f v a j)
+Finds d u b w f v a j (Err TrajectoryDuration) =
+    Inputs d u b w f v a j × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
 
-abbrev pub value : ℕ → ℚ
-value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
-
-abbrev pub Finite : ℕ → Type 0
-Finite bits = bits % (2 ^ 63) < 9218868437227405312
-
-abbrev pub Within : ℚ → ℚ → Type 0
-Within x cap = (Q.neg cap ≼ x) × (x ≼ cap)
-
-abbrev pub Limit : ℚ → Type 0
-Limit x = (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≼ 1000000 // 1)
-
-abbrev pub absolute : ℚ → ℚ
-absolute = Q.abs
-
-abbrev pub Inner : ℚ → ℚ → ℚ → ℚ
-Inner x y j = x ⊠ j ⊞ (1 // 2) ⊠ y ⊠ Q.abs y
-
-abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Inputs d u b w f v a j =
-    let V = value v ⊠ value j in
-    Limit (value v) × Limit (value a) × Limit (value j) × Within (value d) (10000 // 1)
-    × Within (value b) (value a) × Within (value f) (value a)
-    × Within (value u) (value v) × Within (value w) (value v)
-    × Within (Inner (value u) (value b) (value j)) V × Within (Inner (value w) (Q.neg (value f)) (value j)) V
-    × Finite d × Finite u × Finite b × Finite w × Finite f × Finite v × Finite a × Finite j
-
-abbrev pub Switch : ℚ → ℚ → ℚ → ℚ → ℚ
-Switch u b p h = u ⊟ (1 // 2) ⊠ (b ⊠ b) ⊞ p ⊠ (p ⊞ h)
-
--- Six times the correction for extending a rising endpoint ramp to zero.
-abbrev pub Extension : ℚ → ℚ → ℚ
-Extension u b = b ⊠ ((6 // 1) ⊠ u ⊟ (2 // 1) ⊠ (b ⊠ b))
-
-abbrev pub Twice : ℚ → ℚ → ℚ
-Twice p h = (p ⊞ p) ⊞ h
-
-abbrev pub F : ℕ → ℝ
-F n = rat (value n)
-
-abbrev pub top : ℕ
-top = 4967470388989657088
-
-abbrev pub shortest : List ℕ → ℕ
-shortest [] = top
-shortest (q ∷ qs) = min q (shortest qs)
-
-abbrev pub Scaled : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
-Scaled b f p z h k c =
-    ((Twice (value p) (value h) ⊞ Twice (value z) (value k)) ⊞ value c) ⊞ (value f ⊟ value b)
-
-abbrev pub Timed : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Timed b f p z h k c q =
-    (q < top) × (value q ≼ Scaled b f p z h k c) × (Scaled b f p z h k c ≼ value (q + 1))
-
-abbrev pub Bracket : ℚ → ℕ → ℕ → ℕ → Type 0
-Bracket x lo hi n =
-    (lo ≤ n) × (n ≤ hi) × ((n ≡ lo) ⊎ (value (n - 1) ≺ x)) × ((n ≡ hi) ⊎ (x ≼ value n))
-
-abbrev pub Residual : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
-Residual b f p z h k q = value q ⊟ Scaled b f p z h k 0
-
-abbrev pub Room : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Room b f p z h k q =
-    let base = Scaled b f p z h k 0 in
-    (q < top) × (Q.𝟘 ≼ base) × (base ≼ value (q + 1))
-
-abbrev pub Listed : ℕ → List ℕ → Type 0
-Listed n [] = ⊥
-Listed n (x ∷ xs) = (n ≡ x) ⊎ Listed n xs
-
--- For coincident words take the earliest represented real contact.
-abbrev pub Cover : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 1
-Cover d u b w f v a j words =
-    let path = Motion.Motion (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) in
-    (time : ℕ → ℝ)
-    × ((n : ℕ) → Listed n words → (n < top) × path (time n)
-        × (F n ≤ℝ F j ⊛ time n) × (F j ⊛ time n ≤ℝ F (n + 1)))
-    × ((t : ℝ) → path t → (n : ℕ) × Listed n words × (time n ≤ℝ t))
-
-abbrev pub Optimal : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
-Optimal d u b w f v a j p z h k c =
-    (best : ℝ) × Motion.IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) best
-    × Motion.IsLeast (neg (F d)) (neg (F u)) (neg (F b)) (neg (F w)) (neg (F f)) (F v) (F a) (F j) best
-    × Motion.Accurate (F j) best (rat (Scaled b f p z h k c))
-
-abbrev pub Shape : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Shape b f a p z h k c =
-    (b ≼ p) × (Q.𝟘 ≼ z ⊞ f) × (Q.𝟘 ≼ p ⊞ z) × (p ≼ a) × (z ≼ a)
-    × (Q.𝟘 ≼ h) × (Q.𝟘 ≼ k) × (Q.𝟘 ≼ c)
-    × ((h ≼ Q.𝟘) ⊎ (Q.𝟘 ≼ p)) × ((k ≼ Q.𝟘) ⊎ (Q.𝟘 ≼ z))
-    × ((c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ p) × (Q.𝟘 ≼ z)))
-
-abbrev pub Integrated : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Integrated d u b w f v j p z h k c =
-    let final = Kinematics.finish u b f p z h k c in
-    let tol = 1 // (2 ^ 40) in
-    let time = ((Twice p h ⊞ Twice z k) ⊞ c) ⊞ (f ⊟ b) in
-    (final.2 ≡ f) × Within (final.1 ⊟ w) (tol ⊠ v)
-    × Within (final.0 ⊟ d) (tol ⊠ ((j ⊠ j) ⊞ v ⊠ time))
-
-abbrev pub Endpoints : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Endpoints d u b w f v j p z h k c =
-    let m = Switch u b p h in
-    let e = m ⊟ Switch w f z k in
-    let l = Switch u b Q.𝟘 Q.𝟘 in
-    let r = Switch w f Q.𝟘 Q.𝟘 ⊞ e in
-    let s = Twice p h in
-    let t = Twice z k in
-    let x = (3 // 1) ⊠ (((l ⊞ m) ⊠ s ⊞ (r ⊞ m) ⊠ t) ⊞ (m ⊞ m) ⊠ c) in
-    let y = (6 // 1) ⊠ d ⊞ (Extension u b ⊟ Extension (w ⊞ e) f) in
-    let tol = (1 // (2 ^ 40)) in
-    let time = ((s ⊞ t) ⊞ c) ⊞ (f ⊟ b) in
-    Within e (tol ⊠ v) × ((p ≼ Q.𝟘) ⊎ (z ≼ Q.𝟘) ⊎ (m ≼ v ⊞ tol ⊠ v))
-    × Within (x ⊟ y) ((6 // 1) ⊠ (tol ⊠ ((j ⊠ j) ⊞ v ⊠ time)))
-
-abbrev pub Contact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Contact d u b w f v a j p z h k c =
-    Finite p × Finite z × Finite h × Finite k × Finite c
-    × Shape (value b) (value f) (value a) (value p) (value z) (value h) (value k) (value c)
-    × Endpoints (value d ⊠ value j ⊠ value j) (value u ⊠ value j) (value b)
-        (value w ⊠ value j) (value f) (value v ⊠ value j) (value j)
-        (value p) (value z) (value h) (value k) (value c)
-    × Integrated (value d ⊠ value j ⊠ value j) (value u ⊠ value j) (value b)
-        (value w ⊠ value j) (value f) (value v ⊠ value j) (value j)
-        (value p) (value z) (value h) (value k) (value c)
-
--- Clear the positive denominator 24 S of the interpolated cruise speed.
-abbrev pub Bridge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Bridge d u b w f v a j =
-    let s = (4398046511104 // 1) ⊠ j in
-    let x = u ⊠ j ⊞ (1 // 2) ⊠ b ⊠ Q.abs b in
-    let y = w ⊠ j ⊞ (1 // 2) ⊠ Q.neg f ⊠ Q.abs (Q.neg f) in
-    let left = (u ⊠ j ⊞ (2 // 1) ⊠ x) ⊠ Q.abs b in
-    let right = (w ⊠ j ⊞ (2 // 1) ⊠ y) ⊠ Q.abs (Q.neg f) in
-    let n = (3 // 1) ⊠ d ⊠ j ⊠ j ⊟ left ⊟ right ⊟ (3 // 1) ⊠ s ⊠ (x ⊞ y) in
-    let cap = v ⊠ j in
-    (1 // 1 ≼ s) × Within x cap × Within y cap × Within n ((24 // 1) ⊠ s ⊠ cap)
-    × ((2 // 1) ⊠ cap ≼ s ⊠ a) × ((2 // 1) ⊠ cap ≼ s ⊠ s)
-
-abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → Type 0
-Safe d u b w f v a j p z h k c true = Contact d u b w f v a j p z h k c
-Safe d u b w f v a j p z h k c false =
-    Bridge (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j)
-
--- Exact endpoints after one phase of jerk J, with S = f - b.
-abbrev pub Rise : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Rise d u b w f j =
-    let s = value f ⊟ value b in
-    let x = value u ⊠ value j in
-    let y = value w ⊠ value j in
-    (value b ≼ value f)
-    × (y ⊟ x ≡ s ⊠ ((value b ⊞ value f) ⊠ (1 // 2)))
-    × ((6 // 1) ⊠ (value d ⊠ value j ⊠ value j)
-        ≡ s ⊠ ((6 // 1) ⊠ x ⊞ s ⊠ (value b ⊞ value b ⊞ value f)))
-
-abbrev pub Certified : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
-Certified d u b w f v a j p z h k c q =
-    Cover d u b w f v a j [ q ]
-    × Contact d u b w f v a j p z h k c
-    × Timed b f p z h k c (shortest [ q ])
-    × Optimal d u b w f v a j p z h k c
-
-abbrev pub Cruise : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Cruise d u b w f v = (Q.𝟘 ≼ value d) × (u ≡ v) × (w ≡ v) × (b ≡ 0) × (f ≡ 0)
-
-abbrev pub opposite : ℕ → ℚ
-opposite x = Q.neg (value x)
-
-abbrev pub Linear : ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
-Linear y x lo hi n =
-    (lo ≤ n) × (n < hi)
-    × ((n ≡ lo) ⊎ (y ⊠ value n ≼ x))
-    × ((n + 1 ≡ hi) ⊎ (x ≺ y ⊠ value (n + 1)))
-
--- The word of -x, keeping the canonical zero.
-abbrev pub flip : ℕ → ℕ
-flip x = cond (eqb (x % (2 ^ 63)) 0) 0 (cond (ltb x (2 ^ 63)) (x + 2 ^ 63) (x - 2 ^ 63))
-
--- Identical states, one rising line, or travel at the speed limit, in either direction.
-abbrev pub Direct : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Direct d u b w f v j =
-    ((d ≡ 0) × (u ≡ w) × (b ≡ f))
-    ⊎ Rise d u b w f j
-    ⊎ Rise (flip d) (flip u) (flip b) (flip w) (flip f) j
-    ⊎ Cruise d u b w f v
-    ⊎ Cruise (flip d) (flip u) (flip b) (flip w) (flip f) v
-
--- The row (p, z, 0, 0, c), proved on the inputs that it is for.
-abbrev pub Solved : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Type 1
-Solved d u b w f v a j false p z c = (q : ℕ) × Certified d u b w f v a j p z 0 0 c q
-Solved d u b w f v a j true p z c =
-    (q : ℕ) × Certified (flip d) (flip u) (flip b) (flip w) (flip f) v a j p z 0 0 c q
+-- What the solver promises: a row is a motion within the limits that takes the least time, up to
+-- rounding; invalid input is refused, and only that; and so is a motion that cannot be done in
+-- 7000 s.
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+Answer d u b w f v a j (Ok p) =
+    Inputs d u b w f v a j
+    × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+Answer d u b w f v a j (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j))
+Answer d u b w f v a j (Err TrajectoryDuration) =
+    Inputs d u b w f v a j
+    × TooLong (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
