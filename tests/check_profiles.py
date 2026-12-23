@@ -31,6 +31,7 @@ POSITION_L_HI, POSITION_T_HI = Q(1e9), Q(7000)
 BRAKE_L_HI, BRAKE_T_HI = Q(1e9), Q(7000)
 PSTATE_L_HI, PSTATE_T_HI = Q(1e9), Q(7000)
 VSTATE_L_HI, VSTATE_T_HI = Q(1e9), Q(7000)
+PJSTATE_L_HI, PJSTATE_T_HI = Q(1e9), Q(7000)
 POSITION_PEAK = 1 + 10*U
 POSITION_MARGIN = 1 + 8*U
 # The jerk-limited position spec has the same range (spec/position-jerk-1dof.md).
@@ -76,7 +77,7 @@ def read_cases(path, program):
                 # Any binary64 input, also a non-finite one: scurve_result expects the spec's error.
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
-            if program == "velocity_state" or program == "position_state":
+            if program in ("velocity_state", "position_state", "position_jerk_state"):
                 # Any binary64 is a case: the program has to reject the bad ones.
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
@@ -93,14 +94,6 @@ def read_cases(path, program):
                 cases[case_id] = (d, v_max, a_max, j_max, last)
                 continue
             values = tuple(map(Q, numbers(tokens[1:])))
-            if program == "position_jerk_state":
-                d, v0, vf, v_max, a_max, j_max = values
-                require(abs(d) <= 2000, "input displacement out of range")
-                require(all(L_LO <= x <= L_HI for x in (v_max, a_max, j_max)),
-                        "input limit out of range")
-                require(max(abs(v0), abs(vf)) <= v_max, "input velocity out of range")
-                cases[case_id] = values
-                continue
             x, y, a, j, last = values
             require(program == "brake", "unknown program")
             if program == "brake":
@@ -464,14 +457,48 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
     return cmp((m + lo)*t + gap*s, 2*d)
 
 
-def position_jerk_state_result(case, fields):
-    d, v0, vf, v_max, a_max, j_max = case
+def position_jerk_state_error(case):
+    """The error spec/position-jerk-state-1dof.md asks for, or None."""
+    if not all(map(math.isfinite, case)):
+        return INVALID
+    d, v0, vf, v_max, a_max, j_max = map(Q, case)
+    if not (all(L_LO <= x < PJSTATE_L_HI for x in (v_max, a_max, j_max))
+            and max(abs(v0), abs(vf)) <= v_max):
+        return INVALID
+    if compare_position_jerk_state_time(PJSTATE_T_HI, d, v0, vf, v_max, a_max, j_max) < 0:
+        return TOO_LONG
+    return None
+
+
+def position_jerk_state_may_round_over(case):
+    """Whether phases within the time bound of T* can still sum past the duration cap."""
+    probe = (PJSTATE_T_HI - ETA_STATE) / (1 + EPS_STATE)
+    return compare_position_jerk_state_time(probe, *map(Q, case)) < 0
+
+
+def position_jerk_state_tolerances(t, v_max):
+    """The allowed final velocity and position errors of a profile of exact duration t."""
+    return (8 * v_max / 2**52 + 10**7 * ETA * max(1, v_max),
+            8 * v_max * t / 2**52 + 8 * ETA * max(1, v_max))
+
+
+def position_jerk_state_result(case, status, fields):
+    error = position_jerk_state_error(case)
+    if error:
+        require(status == error and not any(fields), f"expected {error}")
+        return
+    if status == TOO_LONG:
+        # T* is within the cap, so only rounding can have pushed the phases over it.
+        require(not any(fields) and position_jerk_state_may_round_over(case), "duration wrongly refused")
+        return
+    require(status == "ok", "invalid result status")
+    d, v0, vf, v_max, a_max, j_max = map(Q, case)
     r1, h1, c, r2, h2, k = map(Q, fields[:6])
     durations = (r1, h1, r1, c, r2, h2, r2)
     jerks = (k, Q(0), -k, Q(0), -k, Q(0), k)
     require(min(durations) >= 0, "negative phase duration")
     t = sum(durations, Q(0))
-    require(t <= T_HI, "duration over limit")
+    require(t <= PJSTATE_T_HI, "duration over limit")
     require(abs(k) == (j_max if t else 0), "invalid jerk for profile duration")
     require(d != 0 or v0 != vf or t == 0, "invalid stationary profile")
     # Exact rational replay, with position integrated per phase.
@@ -479,13 +506,13 @@ def position_jerk_state_result(case, fields):
     float_p, float_v, float_a = 0.0, float(v0), 0.0
     for dd, u in zip(durations, jerks):
         fd, fj = float(dd), float(u)
-        require(max(abs(a), abs(a + u * dd)) <= (1 + LIMIT_TOL) * a_max,
+        require(max(abs(a), abs(a + u * dd)) <= (1 + Q(1, 2**51)) * a_max,
                 "acceleration over limit")
-        require(max(abs(v), abs(v + a * dd + u * dd * dd / 2)) <= (1 + LIMIT_TOL) * v_max,
+        require(max(abs(v), abs(v + a * dd + u * dd * dd / 2)) <= (1 + Q(1, 2**51)) * v_max,
                 "velocity over limit")
         if u and 0 < -a / u < dd:
             s = -a / u
-            require(abs(v + a * s + u * s * s / 2) <= (1 + LIMIT_TOL) * v_max,
+            require(abs(v + a * s + u * s * s / 2) <= (1 + Q(1, 2**51)) * v_max,
                     "velocity over limit inside phase")
         p, v, a = (p + v * dd + a * dd * dd / 2 + u * dd**3 / 6,
                    v + a * dd + u * dd * dd / 2, a + u * dd)
@@ -493,10 +520,12 @@ def position_jerk_state_result(case, fields):
         next_v = float_v + (float_a + next_a) * (fd * 0.5)
         float_p, float_v, float_a = float_p + (float_v + next_v) * (fd * 0.5), next_v, next_a
     require(a == 0, "final acceleration is not zero")
-    require(abs(v - vf) <= Q("2e-9"), "profile misses its target velocity")
-    require(abs(p - d) <= Q("1e-9") + Q("1e-14") * v_max * t, "profile misses its target position")
+    v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
+    require(abs(v - vf) <= v_tol, "profile misses its target velocity")
+    require(abs(p - d) <= p_tol, "profile misses its target position")
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
-    check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *case),
+    exact = (d, v0, vf, v_max, a_max, j_max)
+    check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *exact),
                   ETA_STATE, EPS_STATE)
 
 
@@ -608,8 +637,7 @@ def check(program, cases_path, results_path):
             elif program == "position_state":
                 position_state_result(cases[case_id], status, fields)
             else:
-                require(status == "ok", "invalid result status")
-                position_jerk_state_result(cases[case_id], fields)
+                position_jerk_state_result(cases[case_id], status, fields)
         except (ValueError, OverflowError) as error:
             raise ValueError(f"{results_path}:{lineno} ({case_id}): {error}") from error
     missing = cases.keys() - seen
