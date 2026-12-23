@@ -1,0 +1,300 @@
+== Rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+== rattle/velocity_state/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(
+name = "velocity_state",
+o3 = True,
+deps = [
+"//ramps",
+"@rattle//library/std",
+],
+)
+
+== rattle/velocity_state/src/check.rt
+#![dialect(Rattle)]
+use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+#[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
+  bool), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.Answer v0 a0 vf af a j result }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/velocity_state/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+fn main()
+calls check::Error, check::fastest
+
+== rattle/ramps/specs/Lib.antt
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+abbrev pub digits : List ℕ → ℕ
+digits [] =
+  0
+digits (x ∷ xs) =
+  digits xs * 18446744073709551616 + x
+abbrev pub number : List ℕ → ℕ
+number xs =
+  digits (reverse xs)
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e =
+  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+  let exp =
+  bits / (2 ^ 52) in
+  let shift =
+  exp - 1 in
+  let mant =
+  bits - shift * 2 ^ 52 in
+  (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+abbrev pub value : ℕ → ℚ
+value bits =
+  cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+abbrev pub Low : Bool → ℚ → ℚ → Type 0
+Low false v q =
+  v ≼ q
+Low true v q =
+  (v ≺ Q.𝟘)
+  ⊎ (v ⊠ v ≼ q)
+abbrev pub High : Bool → ℚ → ℚ → Type 0
+High false v q =
+  q ≺ v
+High true v q =
+  (Q.𝟘 ≼ v)
+  × (q ≺ v ⊠ v)
+abbrev pub top : ℕ
+top =
+  4805340802404319232
+abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
+Bracket x y q root lo hi r =
+  (lo ≤ r)
+  × (r < hi)
+  × ((r ≡ lo)
+  ⊎ Low root (x ⊞ y ⊠ value r) q)
+  × ((r + 1 ≡ hi)
+  ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ
+  × ℕ
+  × ℕ) → Type 0) → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Outcome short long good none =
+  long
+Outcome short long good (some p) =
+  short
+  × good p
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Picked b c a j m q r =
+  let s =
+  (7000 // 1) ⊠ j in
+  let ramps : ℚ → Bool → (ℕ
+  × ℕ
+  × ℕ) → Type 0 =
+  λ x root p. Bracket b j x root 0 top p.0
+  × Bracket c j x root 0 top p.2 in
+  let direct =
+  m ⊞ m ⊟ b ⊟ c in
+  let w =
+  s ⊞ b ⊞ c in
+  let four =
+  (4 // 1) ⊠ q in
+  let long =
+  a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+  ((q ≼ m ⊠ m)
+  × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((m ⊠ m ≺ q)
+  × (((q ≼ a ⊠ a)
+  × Outcome ((Q.𝟘 ≼ w)
+  × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘)
+  ⊎ (w ⊠ w ≺ four)) (λ p. ramps q true p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((a ⊠ a ≺ q)
+  × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
+  × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+
+== rattle/velocity_state/specs/Checks.antt
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, ½, max, rat, neg, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ◌//◌
+from std.Path use ◌≡◌
+abbrev pub Physical : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Physical d b c a j r h s =
+  let p =
+  b + j * r in
+  let f =
+  p - j * s in
+  let v =
+  ((b + p) * r + (p + f) * s) * ½ + p * h in
+  let t =
+  r + h + s in
+  let cap =
+  a * rat (1 // 1) + a * rat (1 // (2 ^ 51)) in
+  let small =
+  a * rat (1 // (2 ^ 51)) in
+  let tol =
+  rat (4 // (2 ^ 52)) * (a * t) + rat (8 // (2 ^ 1074)) * max 𝟙 a in
+  (𝟘 ≤ r)
+  × (𝟘 ≤ h)
+  × (𝟘 ≤ s)
+  × (t ≤ rat (7000 // 1))
+  × (d ≡ 𝟘 → b ≡ c → t ≤ 𝟘)
+  × (neg cap ≤ p)
+  × (p ≤ cap)
+  × (neg cap ≤ f)
+  × (f ≤ cap)
+  × (neg small ≤ f - c)
+  × (f - c ≤ small)
+  × (neg tol ≤ v - d)
+  × (v - d ≤ tol)
+
+== rattle/velocity_state/specs/Lib.antt
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.velocity_state.specs.Motion use Optimal, TooLong
+from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+pub mod Checks
+pub from Rattle.velocity_state.specs.Checks use Physical
+pub mod Motion
+use reals.Rational.Rat as Q
+pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked
+abbrev pub face : Bool → ℝ → ℝ
+face false x =
+  x
+face true x =
+  neg x
+abbrev pub F : ℕ → ℝ
+F x =
+  rat (value x)
+abbrev pub Profile : Type 0
+Profile =
+  ℕ
+  × ℕ
+  × ℕ
+  × Bool
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) < 9218868437227405312
+abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Safe v0 a0 vf af a j p =
+  Finite p.0
+  × Finite p.1
+  × Finite p.2
+  × Finite j
+  × Physical (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af)) (F a) (F j) (F p.0) (F p.1) (F p.2)
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest v0 a0 vf af a j p =
+  Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+abbrev pub Max : ℚ → ℚ → ℚ → Type 0
+Max b c m =
+  ((b ≼ c)
+  × (m ≡ c))
+  ⊎ ((c ≺ b)
+  × (m ≡ b))
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs v0 b vf c a j =
+  Limit a
+  × Limit j
+  × Within b a
+  × Within c a
+  × Finite j
+  × Finite a
+  × Finite b
+  × Finite c
+  × Finite v0
+  × Finite vf
+abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Refused v0 a0 vf af a j =
+  TooLong (F vf ⊖ F v0) (F a0) (F af) (F a) (F j)
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer v0 a0 vf af a j (Ok p) =
+  Inputs v0 a0 vf af a j
+  × Safe v0 a0 vf af a j p
+  × Fastest v0 a0 vf af a j p
+Answer v0 a0 vf af a j (Err InvalidInput) =
+  Lift (¬ (Inputs v0 a0 vf af a j))
+Answer v0 a0 vf af a j (Err TrajectoryDuration) =
+  Inputs v0 a0 vf af a j
+  × Refused v0 a0 vf af a j
+
+== rattle/velocity_state/specs/Motion.antt
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Real use ◌<◌
+from reals.Rational.Rat use ◌//◌
+abbrev pub Accurate : ℝ → ℝ → Type 0
+Accurate best t =
+  abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
+abbrev pub Step : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Step a j f v x y =
+  (neg a ≤ f x)
+  × (f x ≤ a)
+  × (neg (j * (y - x)) ≤ f y - f x)
+  × (f y - f x ≤ j * (y - x))
+  × ((w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b) → w * (v y - v x) ≤ (y - x) * (½ * m * (x +
+  y) + b))
+abbrev pub Segment : ℝ → ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Segment a j f v l h =
+  (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → Step a j f v x y
+abbrev pub Changes : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Changes d b c a j t =
+  (f v : ℝ → ℝ)
+  × (𝟘 ≤ t)
+  × (f 𝟘 ≡ b)
+  × (f t ≡ c)
+  × (v t - v 𝟘 ≡ d)
+  × Segment a j f v 𝟘 t
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast d b c a j best =
+  Changes d b c a j best
+  × ((t : ℝ) → Changes d b c a j t → best ≤ t)
+abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Optimal d b c a j t =
+  (best : ℝ)
+  × IsLeast d b c a j best
+  × (best ≤ rat (7000 // 1))
+  × Accurate best t
+abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLong d b c a j =
+  (best : ℝ)
+  × IsLeast d b c a j best
+  × (rat (7000 // 1) < best)
+

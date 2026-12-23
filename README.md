@@ -98,6 +98,8 @@ CI builds and proves all eight Rattle crates too. To build them yourself, see
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
 preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
+Each binary's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a definition it uses
+changes without the record ([what that leaves out](tools/statements.py)).
 [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
 else is assumed.
 
