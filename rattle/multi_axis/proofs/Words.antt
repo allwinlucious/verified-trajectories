@@ -1,0 +1,269 @@
+-- What a binary64 word means: its value, that it is finite below the infinities, that larger words mean larger
+-- numbers, and how far the next word is. The first half is rattle/position_jerk's proofs/Bits.antt.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fin, fits, inf, nan, odd, of_bits, to_bits
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleFloats.Proofs.Fractions use //_same, //_mono, nat-mul-//, add-//, zero-//
+from RattleFloats.Support.Numbers use T, eqb, leb, ltb, pow_pos
+from RattleFloats.Value use IsFinite, signed, val
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from native.Nat use pow-add, mul_assoc
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from reals.Rational.RatLaws use ≤_trans
+use reals.Solver.Order as Ord
+from reals.Rational.RatLaws use ℚ_algebra
+from Rattle.position_jerk.specs use magnitude, value, limit_lo, limit_hi
+from Rattle.multi_axis.specs use grow, tiny, ulp
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+-- The magnitude of a pattern with the exponent's field e and the digits t.
+abbrev spelled : ℕ → ℕ → ℚ
+spelled zero t = t // (2 ^ 1074)
+spelled (suc x) t = ((2 ^ 52 + t) * 2 ^ x) // (2 ^ 1074)
+
+odd-val : (s : Bool) (q k : ℕ) → val (odd 53 s q k 1074) ≡ signed s ((q * 2 ^ k) // (2 ^ 1074))
+odd-val s q k = (HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s q k 1074)).1
+
+fields-val : (s : Bool) (e t : ℕ) → IsFinite (of_fields binary64 s e t)
+    → val (of_fields binary64 s e t) ≡ signed s (spelled e t)
+fields-val s zero t _ =
+    let one : t * 2 ^ 0 ≡ t = omega in
+    odd-val s t 0 ∙ ap (λ n. signed s (n // (2 ^ 1074))) one
+fields-val s (suc x) t finite = elim (bool-cases (eqb (suc x) 2047)) [
+  | inl top ↦ elim (bool-cases (eqb t 0)) [
+    | inl z ↦
+      let is : of_fields binary64 s (suc x) t ≡ inf s = rw (top, z) refl in absurd (subst IsFinite is finite)
+    | inr z ↦
+      let is : of_fields binary64 s (suc x) t ≡ nan s (leb (2 ^ 51) t) (t % 2 ^ 51) = rw (top, z) refl in
+      absurd (subst IsFinite is finite)
+  ]
+  | inr ordinary ↦
+    let is : of_fields binary64 s (suc x) t ≡ odd 53 s (2 ^ 52 + t) x 1074 = rw (ordinary) refl in
+    ap val is ∙ odd-val s (2 ^ 52 + t) x
+]
+
+-- A pattern below 2^63 is read by `magnitude` as `spelled` reads its fields.
+magnitude-spelled : (b : ℕ) → magnitude b ≡ spelled (b / (2 ^ 52)) (b % (2 ^ 52))
+magnitude-spelled b =
+    let e = b / (2 ^ 52) in
+    let t = b % (2 ^ 52) in
+    let split : b ≡ e * 2 ^ 52 + t = omega in
+    let shift = e - 1 in
+    let mant = b - shift * 2 ^ 52 in
+    let low = 2 ^ (1074 - shift) in
+    let top = mant * 2 ^ (shift - 1074) in
+    -- magnitude b = top / low = (mant 2^shift) / 2^1074
+    let powers : 2 ^ (shift - 1074) * 2 ^ 1074 ≡ 2 ^ shift * 2 ^ (1074 - shift) =
+      let total : shift - 1074 + 1074 ≡ shift + (1074 - shift) = omega in
+      sym (pow-add 2 (shift - 1074) 1074) ∙ ap (λ n. 2 ^ n) total ∙ pow-add 2 shift (1074 - shift) in
+    let crossed : top * 2 ^ 1074 ≡ (mant * 2 ^ shift) * low =
+      mul_assoc mant (2 ^ (shift - 1074)) (2 ^ 1074) ∙ ap (λ n. mant * n) powers
+      ∙ sym (mul_assoc mant (2 ^ shift) low) in
+    let same : top // low ≡ (mant * 2 ^ shift) // (2 ^ 1074) =
+      //_same _ _ _ _ (pow_pos (1074 - shift)) (pow_pos 1074) crossed in
+    same ∙ by-field e t split
+  where
+    by-field : (e t : ℕ) → b ≡ e * 2 ^ 52 + t
+        → ((b - (e - 1) * 2 ^ 52) * 2 ^ (e - 1)) // (2 ^ 1074) ≡ spelled e t
+    by-field zero t split =
+      let all : (b - (0 - 1) * 2 ^ 52) * 2 ^ (0 - 1) ≡ t = omega in
+      ap (λ n. n // (2 ^ 1074)) all
+    by-field (suc x) t split =
+      let mant : b - (suc x - 1) * 2 ^ 52 ≡ 2 ^ 52 + t = omega in
+      let shift : suc x - 1 ≡ x = omega in
+      ap₂ (λ m k. (m * 2 ^ k) // (2 ^ 1074)) mant shift
+
+pub value-of_bits : (b : ℕ) → b < 2 ^ 64 → IsFinite (of_bits binary64 b)
+    → val (of_bits binary64 b) ≡ value b
+value-of_bits b fits64 finite = elim (bool-cases (leb (2 ^ 63) b)) [
+  | inl high ↦
+    let c = b - 2 ^ 63 in
+    let ge : 2 ^ 63 ≤ b = grind_qf in
+    let rest : b % (2 ^ 63) ≡ c = omega in
+    let above : ltb b (2 ^ 63) ≡ false = grind_qf in
+    let e = c / (2 ^ 52) in
+    let t = c % (2 ^ 52) in
+    let digits : b % (2 ^ 52) ≡ t = omega in
+    let is : of_bits binary64 b ≡ of_fields binary64 true e t = rw (high, rest, digits) refl in
+    let fin2 : IsFinite (of_fields binary64 true e t) = subst IsFinite is finite in
+    ap val is ∙ fields-val true e t fin2
+      ∙ ap neg (sym (magnitude-spelled c)) ∙ sym (rw (above) refl)
+  | inr low ↦
+    let lt : b < 2 ^ 63 = grind_qf in
+    let rest : b % (2 ^ 63) ≡ b = omega in
+    let below : ltb b (2 ^ 63) ≡ true = grind_qf in
+    let e = b / (2 ^ 52) in
+    let t = b % (2 ^ 52) in
+    let is : of_bits binary64 b ≡ of_fields binary64 false e t = rw (low, rest) refl in
+    let fin2 : IsFinite (of_fields binary64 false e t) = subst IsFinite is finite in
+    ap val is ∙ fields-val false e t fin2 ∙ sym (magnitude-spelled b) ∙ sym (rw (below) refl)
+]
+
+pub value-to_bits : (x : Float) → IsFinite x → T (fits binary64 x) → value (to_bits binary64 x) ≡ val x
+value-to_bits x finite held =
+    let back = of_bits-to_bits binary64 x held in
+    let small : to_bits binary64 x < 2 ^ 64 =
+      omega only (to_bits-lt binary64 x held) in
+    sym (value-of_bits (to_bits binary64 x) small (subst IsFinite (sym back) finite)) ∙ ap val back
+
+-- ---- Finite words
+
+finite-fields : (e t : ℕ) → e < 2047 → IsFinite (of_fields binary64 false e t)
+finite-fields zero t _ = (HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 false t 0 1074)).0
+finite-fields (suc x) t h =
+    let ordinary : eqb (suc x) 2047 ≡ false = grind_qf in
+    let is : of_fields binary64 false (suc x) t ≡ odd 53 false (2 ^ 52 + t) x 1074 = rw (ordinary) refl in
+    subst IsFinite (sym is) ((HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 false (2 ^ 52 + t) x 1074)).0)
+
+pub finite-word : (b : ℕ) → b < 9218868437227405312 → IsFinite (of_bits binary64 b)
+finite-word b h =
+    let low : leb (2 ^ 63) b ≡ false = grind_qf in
+    let rest : b % (2 ^ 63) ≡ b = omega in
+    let e = b / (2 ^ 52) in
+    let t = b % (2 ^ 52) in
+    let small : e < 2047 = omega in
+    let is : of_bits binary64 b ≡ of_fields binary64 false e t = rw (low, rest) refl in
+    subst IsFinite (sym is) (finite-fields e t small)
+
+pub word-val : (b : ℕ) → b < 9218868437227405312 → val (of_bits binary64 b) ≡ value b
+word-val b h = value-of_bits b (omega only (h)) (finite-word b h)
+
+-- ---- Order
+
+below-63 : (b : ℕ) → b < 2 ^ 63 → value b ≡ magnitude b
+below-63 b h =
+    let lt : ltb b (2 ^ 63) ≡ true = grind_qf in
+    rw (lt) refl
+
+pub value-nonneg : (b : ℕ) → b < 2 ^ 63 → 𝟘 ≼ value b
+value-nonneg b h =
+    let n = (b - (b / (2 ^ 52) - 1) * 2 ^ 52) * 2 ^ (b / (2 ^ 52) - 1 - 1074) in
+    let d = 2 ^ (1074 - (b / (2 ^ 52) - 1)) in
+    let at-least : 0 // d ≼ n // d = //_mono 0 n d omega in
+    let nn : 𝟘 ≼ n // d = subst (λ z. z ≼ n // d) (zero-// d) at-least in
+    subst (λ z. 𝟘 ≼ z) (sym (below-63 b h)) nn
+
+-- One step: up by no more than a unit in the last place of the word below.
+spelled-next : (e t : ℕ) → t + 1 < 2 ^ 52
+    → (spelled e t ≼ spelled e (t + 1)) × (spelled e (t + 1) ≼ grow (spelled e t))
+spelled-next zero t _ =
+    let split : (t + 1) // (2 ^ 1074) ≡ (t // (2 ^ 1074)) ⊞ tiny = add-// t 1 (2 ^ 1074) in
+    let nn : 𝟘 ≼ t // (2 ^ 1074) =
+      subst (λ z. z ≼ t // (2 ^ 1074)) (zero-// (2 ^ 1074)) (//_mono 0 t (2 ^ 1074) omega) in
+    let tiny-nn : 𝟘 ≼ tiny = unfold computes in tt in
+    (lin (split & tiny-nn) (reify atom) unfold follows in tt,
+     lin (split & nn) (reify atom) unfold follows in tt)
+spelled-next (suc x) t _ =
+    let d = 2 ^ 1074 in
+    let q = (2 ^ x) // d in
+    let more : (2 ^ 52 + (t + 1)) * 2 ^ x ≡ (2 ^ 52 + t) * 2 ^ x + 2 ^ x = omega in
+    let split : ((2 ^ 52 + (t + 1)) * 2 ^ x) // d ≡ (((2 ^ 52 + t) * 2 ^ x) // d) ⊞ q =
+      ap (λ n. n // d) more ∙ add-// ((2 ^ 52 + t) * 2 ^ x) (2 ^ x) d in
+    let qnn : 𝟘 ≼ q = subst (λ z. z ≼ q) (zero-// d) (//_mono 0 (2 ^ x) d omega) in
+    let big : 2 ^ 52 * 2 ^ x ≤ (2 ^ 52 + t) * 2 ^ x = omega in
+    let many : (nat (2 ^ 52)) ⊠ q ≼ ((2 ^ 52 + t) * 2 ^ x) // d =
+      subst (λ z. z ≼ ((2 ^ 52 + t) * 2 ^ x) // d) (sym (nat-mul-// (2 ^ 52) (2 ^ x) d))
+        (//_mono _ _ d big) in
+    (lin (split & qnn) (reify atom) unfold follows in tt,
+     lin (split & many) (reify atom) unfold follows in tt)
+
+step : (b : ℕ) → b + 1 < 2 ^ 63 → (value b ≼ value (b + 1)) × (value (b + 1) ≼ grow (value b))
+step b h =
+    let e = b / (2 ^ 52) in
+    let t = b % (2 ^ 52) in
+    let here : value b ≡ spelled e t = below-63 b (omega only (h)) ∙ magnitude-spelled b in
+    let there : value (b + 1) ≡ spelled ((b + 1) / (2 ^ 52)) ((b + 1) % (2 ^ 52)) =
+      below-63 (b + 1) h ∙ magnitude-spelled (b + 1) in
+    let cases : (t + 1 < 2 ^ 52) ⊎ (t + 1 ≡ 2 ^ 52) = omega in
+    elim cases [
+      | inl inside ↦
+        let same : (b + 1) / (2 ^ 52) ≡ e = omega in
+        let next : (b + 1) % (2 ^ 52) ≡ t + 1 = omega in
+        let is : value (b + 1) ≡ spelled e (t + 1) = there ∙ ap₂ spelled same next in
+        let both = spelled-next e t inside in
+        (subst₂ (λ x y. x ≼ y) (sym here) (sym is) both.0,
+         subst₂ (λ x y. x ≼ grow y) (sym is) (sym here) both.1)
+      | inr edge ↦
+        let up : (b + 1) / (2 ^ 52) ≡ e + 1 = omega in
+        let none : (b + 1) % (2 ^ 52) ≡ 0 = omega in
+        let is : value (b + 1) ≡ spelled (e + 1) 0 = there ∙ ap₂ spelled up none in
+        let both = carry e t edge in
+        (subst₂ (λ x y. x ≼ y) (sym here) (sym is) both.0,
+         subst₂ (λ x y. x ≼ grow y) (sym is) (sym here) both.1)
+    ]
+  where
+    -- Across a power of two the same formula holds.
+    carry : (e t : ℕ) → t + 1 ≡ 2 ^ 52
+        → (spelled e t ≼ spelled (e + 1) 0) × (spelled (e + 1) 0 ≼ grow (spelled e t))
+    carry zero t edge =
+        let is : spelled (0 + 1) 0 ≡ (t + 1) // (2 ^ 1074) =
+          let n : (2 ^ 52 + 0) * 2 ^ 0 ≡ t + 1 = omega in
+          ap (λ m. m // (2 ^ 1074)) n in
+        let split : (t + 1) // (2 ^ 1074) ≡ (t // (2 ^ 1074)) ⊞ tiny = add-// t 1 (2 ^ 1074) in
+        let nn : 𝟘 ≼ t // (2 ^ 1074) =
+          subst (λ z. z ≼ t // (2 ^ 1074)) (zero-// (2 ^ 1074)) (//_mono 0 t (2 ^ 1074) omega) in
+        let tiny-nn : 𝟘 ≼ tiny = unfold computes in tt in
+        (lin (is & split & tiny-nn) (reify atom) unfold follows in tt,
+         lin (is & split & nn) (reify atom) unfold follows in tt)
+    carry (suc x) t edge =
+        let d = 2 ^ 1074 in
+        let q = (2 ^ x) // d in
+        let twice : 2 ^ (suc x) ≡ 2 ^ x + 2 ^ x = omega in
+        let full : 2 ^ 52 + t ≡ 9007199254740991 = omega in
+        let low : (2 ^ 52 + t) * 2 ^ x ≡ 9007199254740991 * 2 ^ x = ap (λ n. n * 2 ^ x) full in
+        let count : (2 ^ 52 + 0) * 2 ^ (suc x) ≡ (2 ^ 52 + t) * 2 ^ x + 2 ^ x = omega only (twice, low) in
+        let at : suc x + 1 ≡ suc (suc x) = omega in
+        let is : spelled (suc x + 1) 0 ≡ (((2 ^ 52 + t) * 2 ^ x) // d) ⊞ q =
+          ap (λ n. spelled n 0) at ∙ ap (λ n. n // d) count ∙ add-// ((2 ^ 52 + t) * 2 ^ x) (2 ^ x) d in
+        let qnn : 𝟘 ≼ q = subst (λ z. z ≼ q) (zero-// d) (//_mono 0 (2 ^ x) d omega) in
+        let big : 2 ^ 52 * 2 ^ x ≤ (2 ^ 52 + t) * 2 ^ x = omega in
+        let many : (nat (2 ^ 52)) ⊠ q ≼ ((2 ^ 52 + t) * 2 ^ x) // d =
+          subst (λ z. z ≼ ((2 ^ 52 + t) * 2 ^ x) // d) (sym (nat-mul-// (2 ^ 52) (2 ^ x) d))
+            (//_mono _ _ d big) in
+        (lin (is & qnn) (reify atom) unfold follows in tt,
+         lin (is & many) (reify atom) unfold follows in tt)
+
+pub value-next : (b : ℕ) → b + 1 < 2 ^ 63 → value (b + 1) ≼ grow (value b)
+value-next b h = (step b h).1
+
+climb : (a k : ℕ) → a + k < 2 ^ 63 → value a ≼ value (a + k)
+climb a zero _ =
+    let none : a + 0 ≡ a = omega in
+    subst (λ n. value a ≼ value n) (sym none) (Ord.≤_refl ℚ_algebra (value a))
+climb a (suc k) h =
+    let before : value a ≼ value (a + k) = climb a k (omega only (h)) in
+    let one : value (a + k) ≼ value (a + k + 1) = (step (a + k) (omega only (h))).0 in
+    let at : a + suc k ≡ a + k + 1 = omega in
+    subst (λ n. value a ≼ value n) (sym at) (≤_trans _ _ _ before one)
+
+pub value-mono : (a b : ℕ) → a ≤ b → b < 2 ^ 63 → value a ≼ value b
+value-mono a b le h =
+    let at : a + (b - a) ≡ b = omega in
+    subst (λ n. value a ≼ value n) at (climb a (b - a) (omega only (le, h)))
+
+-- ---- The words that src/solve.rt writes
+
+pub word-zero : value 0 ≼ 𝟘
+unfolding ◌//◌
+word-zero = unfold computes in tt
+
+pub word-lo : value 4517329193108106637 ≡ val limit_lo
+unfolding val ◌//◌
+word-lo = unfold computes in refl
+
+pub word-hi : val limit_hi ≼ value 4741671816366391296
+unfolding val ◌//◌
+word-hi = unfold computes in tt
+
+pub word-wide : nat 8192 ≼ value 4665729213955833856
+unfolding ◌//◌
+word-wide = unfold computes in tt

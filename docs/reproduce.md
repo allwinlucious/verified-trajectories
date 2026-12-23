@@ -1,7 +1,7 @@
 # Reproduce everything
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
-the specs. It also builds and proves the nine Rattle crates on pull requests and pushes to `main`, with a
+the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); it does not run the case
 files on the binaries.
 
@@ -74,7 +74,7 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the nine binaries (not `position_jerk_general`) on 714,391
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the ten binaries (not `position_jerk_general` or `multi_axis`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the README and the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).

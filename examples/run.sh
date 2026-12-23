@@ -2,8 +2,8 @@
 # Plans, checks and draws the demos, all in Docker.
 #     examples/run.sh rail                  one demo: rail, two_joint_arm, gantry, franka, humanoid
 #     examples/run.sh all                   all of them
-#     examples/run.sh rail --check          only the checks (any option of demo.py works here)
-#     examples/run.sh --solve               ask the verified binaries again and record their answers for the rail demo
+#     examples/run.sh rail --check          only the checks (any option of shared/run.py works here)
+#     examples/run.sh --solve               ask the verified binaries again and record their answers for the demos
 # For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds
 # Rattle's build cache, as in tools/readme_figures.sh.
 set -euo pipefail
@@ -13,16 +13,19 @@ demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
 
 if [ "$1" = --solve ]; then
   BIN=${BIN:-/work/rattle/bazel-bin}
-  demo demo python examples/demo.py rail --requests
-  docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" rattle bash -euc '
-    cd build/examples/solver
-    for t in *.txt; do
-      p=${t%.txt}
-      b="$BIN/$p/${p}_cli"; if [ "$p" = brake ]; then b="$BIN/$p/$p"; fi
-      "$b" < "$t" > "$p.out"
-      echo "$p $(sha256sum < "$b" | cut -d" " -f1)" >> sha256
-    done'
-  demo demo python examples/demo.py rail --record
+  demo fetch examples/fetch_models.sh       # the Franka demo's requests come from its model
+  for n in rail two_joint_arm franka humanoid; do
+    demo demo python examples/shared/run.py "$n" --requests
+    docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" rattle bash -euc '
+      cd build/examples/solver
+      for t in *.txt; do
+        p=${t%.txt}
+        b="$BIN/$p/${p}_cli"
+        "$b" < "$t" > "$p.out"
+        echo "$p $(sha256sum < "$b" | cut -d" " -f1)" >> sha256
+      done'
+    demo demo python examples/shared/run.py "$n" --record
+  done
   exit
 fi
 
@@ -31,5 +34,5 @@ names=$name
 [ "$name" = all ] && names="rail two_joint_arm gantry franka humanoid"
 case " $names " in *" franka "*|*" humanoid "*) demo fetch examples/fetch_models.sh ;; esac
 for n in $names; do
-  demo demo python examples/demo.py "$n" "$@"
+  demo demo python examples/shared/run.py "$n" "$@"
 done

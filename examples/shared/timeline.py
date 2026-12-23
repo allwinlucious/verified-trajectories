@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from planner import Limits, Planner, State, Trajectory
+from shared.planner import Limits, Planner, State, Trajectory
 
 VERIFIED_SLACK = 1e-12   # the binaries' contract: limits hold up to one part in 10^12
 RUCKIG_SLACK = 1e-9      # Ruckig promises no figure; this is what these demos hold it to

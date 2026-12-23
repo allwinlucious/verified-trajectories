@@ -1,4 +1,5 @@
-"""Every relative link, image, srcset target and heading anchor in the repository's Markdown must resolve."""
+"""Every relative link, image, srcset target and heading anchor in the repository's Markdown must resolve, and the
+README shows the library examples as they are."""
 import re
 import unittest
 from pathlib import Path
@@ -43,6 +44,12 @@ class DocLinks(unittest.TestCase):
                     self.assertTrue(target.exists(), "missing file")
                     if anchor and target.suffix == ".md":
                         self.assertIn(anchor, anchors(target))
+
+    def test_readme_shows_the_library_examples_that_ci_runs(self):
+        readme = (ROOT / "README.md").read_text()
+        for name in ("move.py", "move.cpp", "move.rs"):
+            with self.subTest(file=name):
+                self.assertIn((ROOT / "examples" / "library" / name).read_text() + "```", readme)
 
 
 if __name__ == "__main__":

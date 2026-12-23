@@ -6,7 +6,8 @@
 </picture>
 
 **Planned by Ruckig, not by verified code.** Ruckig also synchronises the axes. The gripper doesn't stop above the
-boxes: it passes those points while already moving up or down, which rounds the corners of its path.
+boxes: it passes those points while already moving up or down, which rounds the corners of its path. That is why this
+demo is still on Ruckig: the verified binary for several joints only moves from rest to rest.
 
 ```sh
 examples/run.sh gantry

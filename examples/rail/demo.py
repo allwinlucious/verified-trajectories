@@ -1,9 +1,9 @@
 """One joint, planned by the verified binaries: a camera carriage on a linear rail."""
 from pathlib import Path
 
-from planner import Limits, State, VerifiedPlanner
-from scene import Demo, Tool, load
-from timeline import Move
+from shared.planner import Limits, State, VerifiedPlanner
+from shared.scene import Demo, Tool, load
+from shared.timeline import Move
 
 HERE = Path(__file__).resolve().parent
 

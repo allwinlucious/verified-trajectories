@@ -1,0 +1,192 @@
+-- The answer of `straight`, from what its steps established.
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Proofs.Real use rat-mul, rat_pos, rat_mono, ℝ_algebra
+from reals.Field.FieldLaws use rat-pos
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift
+from RattleIntegers.Integer use pos
+from Rattle.multi_axis.specs use
+    Any, Bounds, Built, Each, Each1, Good, Good-joint, Inputs, JointV, Longest, OnLine, Path-limit,
+    ProfileV, Straight-answer, Straight-fastest, Times, Within-factor, Zip, Zip1, dur, eta, factor,
+    grow, limit-of, loose, mag, path, rest, rise, short, span, tiny, ulp, Still
+from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times, lo-positive
+from Rattle.multi_axis.crate.proofs.Axis use good
+from Rattle.multi_axis.crate.proofs.Path use limit-ok
+from Rattle.multi_axis.crate.proofs.Kinematics use exact-motion
+from Rattle.multi_axis.crate.proofs.Phases use real-phases
+from Rattle.multi_axis.crate.proofs.Scaling use Moves-scale
+from Rattle.position_jerk.specs use Fastest, Limit, Travel, horizon, limit_lo, limit_hi, unit
+from Rattle.position_jerk.specs.Motion use Moves
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+use reals.Solver.Order as Ord
+from native.Rat use <_irrefl, inv-pos as q_inv_pos, mul-inv as q_mul_inv
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- A motion on the line is a motion of the path
+
+abbrev pub pick : ℕ → ℝ → ℝ → ℝ → ℝ
+pick zero V A J = V
+pick (suc zero) V A J = A
+pick (suc (suc n)) V A J = J
+
+-- What the axis that limits the line's limit `which` says of a motion on the line.
+abbrev pub Limited : ℕ → ℚ → Float → ℝ → (ℝ → ℝ) → Type 1
+Limited which D w T f =
+    (V A J : ℝ) × Moves (rat D) V A J T f
+    × R.◌≤◌ (pick which V A J) (rat (grow (val w))) × R.◌≤◌ (rat 𝟘) J
+
+pub limiting : (which : ℕ) (D : ℚ) (w : Float) (T : ℝ) (f : ℝ → ℝ) → 𝟘 < D → 𝟘 ≤ grow (val w)
+    → (qs : List JointV) → Each Good-joint qs
+    → Any (λ q. limit-of which q * D < grow (val w) * mag q) qs
+    → Each1 (OnLine D T f) qs → Limited which D w T f
+limiting which D w T f D0 g0 [] _ some _ = absurd some
+limiting which D w T f D0 g0 (q ∷ qs) good (inr later) line =
+    limiting which D w T f D0 g0 qs good.1 later line.1
+limiting which D w T f D0 g0 (q ∷ qs) good (inl here) line =
+    let lim = limit-of which q in
+    let lo0 : 𝟘 < val limit_lo = lo-positive in
+    let lim0 : 𝟘 < lim = QR.lin (lo0 & (limit-ok which q good.0).0) (reify atom) unfold follows in tt in
+    let lD : 𝟘 < lim * D = QR.lin (lim0 ✕ D0) (reify atom) unfold follows in tt in
+    elim line.0 [
+      | inl still ↦
+        let none : grow (val w) * mag q ≡ 𝟘 =
+          ap (λ z. grow (val w) * z) still ∙ QR.ring (reify atom) (unfold alike in tt) in
+        absurd (<_irrefl 𝟘 (QR.lin (lD & here & none) (reify atom) unfold follows in tt))
+      | inr moving ↦
+        let V = moving.0 in
+        let A = moving.1 in
+        let J = moving.2 in
+        let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
+        let mp : 𝟘 < mag q =
+          elim (q_le_or_pos (mag q)) [
+            | inr more ↦ more
+            | inl none ↦
+              let z : mag q ≡ 𝟘 = ≤_antisymm (mag q) 𝟘 none m0 in
+              let none' : grow (val w) * mag q ≡ 𝟘 =
+                ap (λ y. grow (val w) * y) z ∙ QR.ring (reify atom) (unfold alike in tt) in
+              absurd (<_irrefl 𝟘 (QR.lin (lD & here & none') (reify atom) unfold follows in tt))
+          ] in
+        let M : ℝ = rat (mag q) in
+        let M0 = rat_pos (mag q) mp in
+        let is : R.◌*◌ (pick which V A J) M ≡ rat (lim * D) = pick-is which q D V A J moving.3 moving.4 moving.5 in
+        let below : R.◌≤◌ (rat (lim * D)) (rat (grow (val w) * mag q)) =
+          rat_mono _ _ (QR.lin here (reify atom) unfold follows in tt) in
+        let prod : R.◌≤◌ (R.◌*◌ (pick which V A J) M) (R.◌*◌ (rat (grow (val w))) M) =
+          subst₂ (λ x y. R.◌≤◌ x y) (sym is) (rat-mul (grow (val w)) (mag q)) below in
+        let bound : R.◌≤◌ (pick which V A J) (rat (grow (val w))) =
+          Ord.mul_cancel ℝ_algebra (pick which V A J) (rat (grow (val w))) M M0 prod in
+        let jis : R.◌*◌ J M ≡ rat (val q.3 * D) = moving.5 in
+        let j3 : 𝟘 < val q.3 = limit-positive q.3 good.0.3 in
+        let jD : 𝟘 ≤ val q.3 * D = QR.lin (j3 ✕ D0) (reify atom) unfold follows in tt in
+        let jprod : R.◌≤◌ (R.◌*◌ (rat 𝟘) M) (R.◌*◌ J M) =
+          subst₂ (λ x y. R.◌≤◌ x y) (sym (zero-times M)) (sym jis) (rat_mono 𝟘 _ jD) in
+        let J0 : R.◌≤◌ (rat 𝟘) J = Ord.mul_cancel ℝ_algebra (rat 𝟘) J M M0 jprod in
+        (V, A, J, moving.6, bound, J0)
+    ]
+  where
+    zero-times : (x : ℝ) → R.◌*◌ (rat 𝟘) x ≡ rat 𝟘
+    zero-times x = ring (reify atom) (unfold alike in tt)
+    pick-is : (n : ℕ) (q : JointV) (D : ℚ) (V A J : ℝ)
+        → R.◌*◌ V (rat (mag q)) ≡ rat (val q.1 * D)
+        → R.◌*◌ A (rat (mag q)) ≡ rat (val q.2 * D)
+        → R.◌*◌ J (rat (mag q)) ≡ rat (val q.3 * D)
+        → R.◌*◌ (pick n V A J) (rat (mag q)) ≡ rat (limit-of n q * D)
+    pick-is zero q D V A J v a j = v
+    pick-is (suc zero) q D V A J v a j = a
+    pick-is (suc (suc n)) q D V A J v a j = j
+
+-- Slowing by this is enough to bring a motion on the line within the path's float limits.
+abbrev pub slow : ℚ
+slow = 𝟙 + ulp + ulp * ulp
+
+slow-one : 𝟙 ≤ slow
+slow-one = unfold computes in tt
+
+slow-pos : 𝟘 < slow
+slow-pos = unfold computes in λ h. h
+
+ulp-nonneg : 𝟘 ≤ ulp
+ulp-nonneg = unfold computes in tt
+
+tiny-small : tiny ≤ ulp * ulp * val limit_lo
+unfolding val
+tiny-small = unfold computes in tt
+
+ulp-less : ulp ≤ 𝟙
+ulp-less = unfold computes in tt
+
+grow-slow : (w : ℚ) → val limit_lo ≤ w → grow w ≤ slow * w
+grow-slow w low =
+    let uu : 𝟘 ≤ ulp * ulp = times-nonneg ulp ulp ulp-nonneg ulp-nonneg in
+    let more : ulp * ulp * val limit_lo ≤ ulp * ulp * w =
+      QR.lin (mono-times (val limit_lo) w (ulp * ulp) low uu) (reify atom) unfold follows in tt in
+    QR.lin (tiny-small & more) (reify atom) unfold follows in tt
+
+pub path-motion : (qs : List JointV) (D : ℚ) (v a j : Float) (T : ℝ) (f : ℝ → ℝ)
+    → 𝟘 < D → Each Good-joint qs
+    → Path-limit 0 qs D v → Path-limit 1 qs D a → Path-limit 2 qs D j
+    → Each1 (OnLine D T f) qs
+    → (g : ℝ → ℝ) × Moves (rat D) (rat (val v)) (rat (val a)) (rat (val j)) (R.◌*◌ (rat slow) T) g
+path-motion qs D v a j T f D0 goods pv pa pj line =
+    let lv = pv.0 in
+    let la = pa.0 in
+    let lj = pj.0 in
+    let pos : (w : Float) → Limit w → 𝟘 ≤ val w =
+      λ w l. QR.lin (lo-positive & l.1) (reify atom) unfold follows in tt in
+    let v0 = pos v lv in
+    let a0 = pos a la in
+    let j0 = pos j lj in
+    let g0 : (w : Float) → Limit w → 𝟘 ≤ grow (val w) =
+      λ w l. QR.lin (lo-positive & l.1 & grow-more (val w) (pos w l)) (reify atom) unfold follows in tt in
+    let mv = limiting 0 D v T f D0 (g0 v lv) qs goods pv.2 line in
+    let ma = limiting 1 D a T f D0 (g0 a la) qs goods pa.2 line in
+    let mj = limiting 2 D j T f D0 (g0 j lj) qs goods pj.2 line in
+    let V = mv.0 in
+    let A = ma.1 in
+    let J = mj.2 in
+    let m1 = mv.3 in
+    let m2 = ma.3 in
+    let m3 = mj.3 in
+    let combined : Moves (rat D) V A J T f =
+      (m1.0, m1.1, m1.2, m1.3, m1.4, m2.5, m3.6, m1.7, m1.8, m1.9) in
+    let s : ℝ = rat slow in
+    let hs : R.◌<◌ (rat 𝟘) s = rat-pos ℝ slow slow-pos in
+    let hs1 : R.◌≤◌ (rat 𝟙) s = rat_mono 𝟙 slow slow-one in
+    let up : (w : Float) → Limit w → R.◌≤◌ (rat (grow (val w))) (R.◌*◌ s (rat (val w))) =
+      λ w l. subst (λ z. R.◌≤◌ (rat (grow (val w))) z) (rat-mul slow (val w))
+        (rat_mono _ _ (grow-slow (val w) l.1)) in
+    let w0 : (w : Float) → Limit w → R.◌≤◌ (rat 𝟘) (rat (val w)) = λ w l. rat_mono 𝟘 _ (pos w l) in
+    let hv : R.◌≤◌ V (R.◌*◌ s (rat (val v))) = ≤≤ mv.4 (up v lv) in
+    let ha1 : R.◌≤◌ A (R.◌*◌ s (rat (val a))) = ≤≤ ma.4 (up a la) in
+    let hj1 : R.◌≤◌ J (R.◌*◌ s (rat (val j))) = ≤≤ mj.4 (up j lj) in
+    let xa : R.◌≤◌ (rat 𝟘) (R.◌*◌ s (rat (val a))) =
+      lin (hs1 ✕ w0 a la & w0 a la) (reify atom) unfold follows in tt in
+    let xj : R.◌≤◌ (rat 𝟘) (R.◌*◌ s (rat (val j))) =
+      lin (hs1 ✕ w0 j lj & w0 j lj) (reify atom) unfold follows in tt in
+    let ha : R.◌≤◌ A (R.◌*◌ (R.◌*◌ s s) (rat (val a))) =
+      lin (ha1 & hs1 ✕ xa) (reify atom) unfold follows in tt in
+    let xj2 : R.◌≤◌ (rat 𝟘) (R.◌*◌ (R.◌*◌ s s) (rat (val j))) =
+      lin (xj & hs1 ✕ xj) (reify atom) unfold follows in tt in
+    let hj : R.◌≤◌ J (R.◌*◌ (R.◌*◌ (R.◌*◌ s s) s) (rat (val j))) =
+      lin (hj1 & hs1 ✕ xj & hs1 ✕ xj2) (reify atom) unfold follows in tt in
+    Moves-scale (rat D) V A J (rat (val v)) (rat (val a)) (rat (val j)) T s f
+      mj.5 hs hs1 hv ha hj combined
+  where
+    grow-more : (w : ℚ) → 𝟘 ≤ w → w ≤ grow w
+    grow-more w nn =
+      let e : 𝟘 ≤ ulp * w = times-nonneg ulp w ulp-nonneg nn in
+      let t0 : 𝟘 ≤ tiny = unfold computes in tt in
+      QR.lin (e & t0) (reify atom) unfold follows in tt
+    ≤≤ : {x y z : ℝ} → R.◌≤◌ x y → R.◌≤◌ y z → R.◌≤◌ x z
+    ≤≤ h k = lin (h & k) (reify atom) unfold follows in tt

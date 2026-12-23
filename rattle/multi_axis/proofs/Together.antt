@@ -1,0 +1,744 @@
+-- The answer of `together`: each axis's own fastest move, stretched to the slowest one's duration.
+use RattleFloats.Ieee as F
+use RattleFloats.Solve.Rat as QR
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌<◌ as ◌<ₙ◌
+from std.Path use ap₂
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift, length, take, ◌++◌, Some, ◌≤◌ as ◌≤ₙ◌
+from native.List use get_elem?
+from std.Option use some-injective
+from Rattle.multi_axis.specs use
+    Any, Built, Each, Each1, Free, Good, Good-joint, JointV, Lasts, Longest, ProfileV, Slowed, Solved,
+    Stretched, Times, Together-answer, Together-fastest, Within-factor, Zip, Zip1, dur, eta, factor,
+    loose, mag, path, rest, rise, short, span, tiny, ulp
+from Rattle.multi_axis.specs.Loops use Slows
+from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times, lo-positive
+from Rattle.multi_axis.crate.proofs.Axis use good
+from Rattle.multi_axis.crate.proofs.Answer use rest-good, dur-rest, short-nonneg, ≤≤
+from RattleFloats.Proofs.FloatOps use val-zero
+from Rattle.multi_axis.crate.proofs.Witness use inverse, inverse-nonneg
+from Rattle.position_jerk.specs use Limit, Travel, horizon, limit_lo, limit_hi, unit
+from Rattle.position_jerk.specs.Motion use Moves
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+use reals.Solver.Order as Ord
+from native.Rat use <_irrefl, inv
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- The longest distance
+
+each-up : (qs : List JointV) (a b : ℚ) → a ≤ b → Each (λ q. mag q ≤ a) qs → Each (λ q. mag q ≤ b) qs
+each-up [] a b _ _ = tt
+each-up (q ∷ qs) a b h e = (≤_trans _ _ _ e.0 h, each-up qs a b h e.1)
+
+pub longest-exists : (qs : List JointV) → (D : ℚ) × (𝟘 ≤ D) × Longest qs D
+longest-exists [] = (𝟘, Ord.≤_refl ℚ_algebra 𝟘, (tt, inl refl))
+longest-exists (q ∷ qs) =
+    let tail = longest-exists qs in
+    let D = tail.0 in
+    let m = mag q in
+    elim (total m D) [
+      | inl below ↦
+        (D, tail.1, ((below, tail.2.0),
+         elim tail.2.1 [
+           | inl z ↦ inl z
+           | inr a ↦ inr (inr a)
+         ]))
+      | inr above ↦
+        (m, Ord.abs_nonneg ℚ_algebra (val q.0),
+         ((Ord.≤_refl ℚ_algebra m, each-up qs D m above tail.2.0),
+          inr (inl refl)))
+    ]
+
+-- ---- What position_jerk said of an axis
+
+-- The times of a solved profile are not negative and take at most 7000 s.
+pub solved-times : (q : JointV) (p : ProfileV) → Solved q p
+    → (IsFinite p.0 × IsFinite p.1 × IsFinite p.2)
+      × (𝟘 ≤ val p.0) × (𝟘 ≤ val p.1) × (𝟘 ≤ val p.2) × (dur p ≤ horizon)
+solved-times q p s =
+    let valid = s.3.0 in
+    let is : dur p ≡ nat 4 * val p.0 + nat 2 * val p.1 + val p.2 = QR.ring (reify atom) (unfold alike in tt) in
+    ((valid.0.0, valid.0.1, valid.0.2), valid.2.0, valid.2.1, valid.2.2,
+     subst (λ z. z ≤ horizon) (sym is) valid.2.3)
+
+zero-of-sum : (r h c : ℚ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c → span r h c ≡ 𝟘 → (r ≡ 𝟘) × (h ≡ 𝟘) × (c ≡ 𝟘)
+zero-of-sum r h c r0 h0 c0 s =
+    (≤_antisymm r 𝟘 (QR.lin (s & h0 & c0) (reify atom) unfold follows in tt) r0,
+     ≤_antisymm h 𝟘 (QR.lin (s & r0 & c0) (reify atom) unfold follows in tt) h0,
+     ≤_antisymm c 𝟘 (QR.lin (s & h0 & r0) (reify atom) unfold follows in tt) c0)
+
+-- An axis whose own move takes no time has no distance to speak of.
+still-case : (q : JointV) (D : ℚ) (p : ProfileV) → Solved q p → dur p ≡ 𝟘 → 𝟘 ≤ D → mag q ≤ short D
+still-case q D p s none D0 =
+    let t = solved-times q p s in
+    let z = zero-of-sum (val p.0) (val p.1) (val p.2) t.1 t.2 t.3 none in
+    let m = val s.0 in
+    let is : m ≡ mag q = s.1 in
+    let m0 : 𝟘 ≤ m = subst (λ w. 𝟘 ≤ w) (sym is) (Ord.abs_nonneg ℚ_algebra (val q.0)) in
+    let valid = s.3.0 in
+    let travel : Travel (val p.0) (val p.1) (val p.2) (val p.3) ≡ 𝟘 =
+      ap (λ r. Travel r (val p.1) (val p.2) (val p.3)) z.0
+      ∙ ap (λ h. Travel 𝟘 h (val p.2) (val p.3)) z.1
+      ∙ ap (λ c. Travel 𝟘 𝟘 c (val p.3)) z.2
+      ∙ QR.ring (reify atom) (unfold alike in tt) in
+    let off : abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) - m) ≡ m =
+      let e : 𝟘 - m ≡ neg m = QR.ring (reify atom) (unfold alike in tt) in
+      ap (λ w. abs (w - m)) travel ∙ ap abs e ∙ Ord.abs-neg ℚ_algebra m ∙ Ord.abs_of_nonneg ℚ_algebra m m0 in
+    let short0 : mag q ≤ short D =
+      elim valid.4 [
+        | inl fixed ↦
+          let t' : 𝟘 ≤ (32 // (2 ^ 53)) * D = times-nonneg _ D (unfold computes in tt) D0 in
+          let c : 1 // 100000000 ≤ 11 // 1000000000 = unfold computes in tt in
+          let small : m < 1 // 100000000 = subst (λ w. w < 1 // 100000000) off fixed in
+          QR.lin (small & c & t' & is) (reify atom) unfold follows in tt
+        | inr relative ↦
+          let small : m < (8 // (2 ^ 53)) * m = subst (λ w. w < (8 // (2 ^ 53)) * m) off relative in
+          let c : 𝟘 ≤ 𝟙 - (8 // (2 ^ 53)) = unfold computes in tt in
+          let t' : 𝟘 ≤ (𝟙 - (8 // (2 ^ 53))) * m = times-nonneg _ m c m0 in
+          absurd (<_irrefl 𝟘 (QR.lin (small & t') (reify atom) unfold follows in tt))
+      ] in
+    short0
+
+-- ---- One stretched axis
+
+u0 : 𝟘 ≤ ulp
+u0 = unfold computes in tt
+
+abbrev keep3 : ℚ
+keep3 = (𝟙 - ulp) * (𝟙 - ulp) * (𝟙 - ulp)
+
+keep0 : 𝟘 ≤ 𝟙 - ulp
+keep0 = unfold computes in tt
+
+keep1 : 𝟙 - ulp ≤ 𝟙
+keep1 = unfold computes in tt
+
+tiny0 : 𝟘 ≤ tiny
+tiny0 = unfold computes in tt
+
+-- What the tiny terms of rounding up can add stays far below a unit in the last place of the least limit.
+crumbs : nat 100000000000000 * tiny ≤ val limit_lo * ulp
+unfolding val
+crumbs = unfold computes in tt
+
+high : val limit_hi ≤ nat 1000000000
+unfolding val
+high = unfold computes in tt
+
+mono2 : (x a y b : ℚ) → x ≤ a → y ≤ b → 𝟘 ≤ y → 𝟘 ≤ a → x * y ≤ a * b
+mono2 x a y b h k y0 a0 =
+    let first : x * y ≤ a * y = mono-times x a y h y0 in
+    let second : y * a ≤ b * a = mono-times y b a k a0 in
+    QR.lin (first & second) (reify atom) unfold follows in tt
+
+-- A limit that the profile met is still met after stretching: the witness is scaled by one unit less.
+under : (main crumb lim : ℚ) → main ≤ (𝟙 + nat 5 * unit) * lim → val limit_lo ≤ lim
+    → crumb ≤ nat 100000000000000 * tiny
+    → main * (𝟙 - ulp) + crumb ≤ loose lim
+under main crumb lim held low small =
+    let l0 : 𝟘 ≤ lim = QR.lin (lo-positive & low) (reify atom) unfold follows in tt in
+    let one : 𝟙 ≤ 𝟙 + nat 5 * unit = unfold computes in tt in
+    let more : lim ≤ (𝟙 + nat 5 * unit) * lim =
+      let s = mono-times 𝟙 (𝟙 + nat 5 * unit) lim one l0 in
+      QR.lin (s) (reify atom) unfold follows in tt in
+    let scaled : main * (𝟙 - ulp) ≤ ((𝟙 + nat 5 * unit) * lim) * (𝟙 - ulp) =
+      mono-times main _ (𝟙 - ulp) held keep0 in
+    let slack : val limit_lo * ulp ≤ ((𝟙 + nat 5 * unit) * lim) * ulp =
+      mono-times (val limit_lo) _ ulp (≤_trans _ _ _ low more) u0 in
+    QR.lin (scaled & slack & crumbs & small) (reify atom) unfold follows in tt
+
+stretch-good : (q : JointV) (D T : ℚ) (p o : ProfileV) (r h c : Float)
+    → Good-joint q → Solved q p → 𝟘 < dur p → dur p ≤ T → T ≤ horizon
+    → Stretched p.0 T (dur p) r → Stretched p.1 T (dur p) h → Stretched p.2 T (dur p) c
+    → Built q r h c o → mag q ≤ D
+    → Good q D o × (T ≤ dur o) × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny)
+stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long =
+    let own = dur p in
+    let t = solved-times q p solved in
+    let T0 : 𝟘 < T = QR.lin (moving & fits) (reify atom) unfold follows in tt in
+    let i = inv own in
+    let ione : own * i ≡ 𝟙 = inverse own moving in
+    let i0 : 𝟘 ≤ i = inverse-nonneg own moving in
+    let z = inv T in
+    let zone : T * z ≡ 𝟙 = inverse T T0 in
+    let z0 : 𝟘 ≤ z = inverse-nonneg T T0 in
+    let L = T * i in
+    let w = own * z in
+    let L0 : 𝟘 ≤ L = times-nonneg T i (QR.lin T0 (reify atom) unfold follows in tt) i0 in
+    let w0 : 𝟘 ≤ w = times-nonneg own z (QR.lin moving (reify atom) unfold follows in tt) z0 in
+    let Lw : L * w ≡ 𝟙 =
+      let e : (T * i) * (own * z) ≡ (own * i) * (T * z) = QR.ring (reify atom) (unfold alike in tt) in
+      let e1 : (own * i) * (T * z) ≡ 𝟙 * 𝟙 = ap₂ (λ a b. a * b) ione zone in
+      e ∙ e1 ∙ (QR.ring (reify atom) (unfold alike in tt)) in
+    let w1 : w ≤ 𝟙 =
+      let s = mono-times own T z fits z0 in
+      subst (λ y. w ≤ y) zone s in
+    let rp = val p.0 in
+    let hp = val p.1 in
+    let cp = val p.2 in
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let low : (x y : ℚ) → x * T ≤ y * own → L * x ≤ y = λ x y l.
+      let s = mono-times (x * T) (y * own) i l i0 in
+      let e1 : (x * T) * i ≡ (T * i) * x = QR.ring (reify atom) (unfold alike in tt) in
+      let e2 : (y * own) * i ≡ y * (own * i) = QR.ring (reify atom) (unfold alike in tt) in
+      let e3 : y * (own * i) ≡ y = ap (λ a. y * a) ione ∙ times-one y in
+      subst₂ (λ a b. a ≤ b) e1 (e2 ∙ e3) s in
+    let up : (x y : ℚ) → y * own ≤ (x * T) * (𝟙 + ulp) + tiny * own → y ≤ (L * x) * (𝟙 + ulp) + tiny =
+      λ x y l.
+        let s = mono-times (y * own) ((x * T) * (𝟙 + ulp) + tiny * own) i l i0 in
+        let e1 : (y * own) * i ≡ y * (own * i) = QR.ring (reify atom) (unfold alike in tt) in
+        let e2 : y * (own * i) ≡ y = ap (λ a. y * a) ione ∙ times-one y in
+        let e3 : ((x * T) * (𝟙 + ulp) + tiny * own) * i ≡ ((T * i) * x) * (𝟙 + ulp) + tiny * (own * i) =
+          QR.ring (reify atom) (unfold alike in tt) in
+        let e4 : ((T * i) * x) * (𝟙 + ulp) + tiny * (own * i) ≡ (L * x) * (𝟙 + ulp) + tiny =
+          ap (λ a. ((T * i) * x) * (𝟙 + ulp) + tiny * a) ione
+          ∙ ap (λ a. ((T * i) * x) * (𝟙 + ulp) + a) (times-one tiny) in
+        subst₂ (λ a b. a ≤ b) (e1 ∙ e2) (e3 ∙ e4) s in
+    let rl : L * rp ≤ R = low rp R sr.2 in
+    let hl : L * hp ≤ H = low hp H sh.2 in
+    let cl : L * cp ≤ C = low cp C sc.2 in
+    let ru : R ≤ (L * rp) * (𝟙 + ulp) + tiny = up rp R sr.3 in
+    let hu : H ≤ (L * hp) * (𝟙 + ulp) + tiny = up hp H sh.3 in
+    let cu : C ≤ (L * cp) * (𝟙 + ulp) + tiny = up cp C sc.3 in
+    let R0 : 𝟘 ≤ R = sr.1 in
+    let H0 : 𝟘 ≤ H = sh.1 in
+    let C0 : 𝟘 ≤ C = sc.1 in
+    let Lown : L * own ≡ T =
+      let e : (T * i) * own ≡ T * (own * i) = QR.ring (reify atom) (unfold alike in tt) in
+      e ∙ ap (λ a. T * a) ione ∙ times-one T in
+    let lspan : L * own ≡ span (L * rp) (L * hp) (L * cp) = QR.ring (reify atom) (unfold alike in tt) in
+    let longer : T ≤ span R H C = QR.lin (rl & hl & cl & Lown & lspan) (reify atom) unfold follows in tt in
+    let shorter : span R H C ≤ T * (𝟙 + ulp) + nat 7 * tiny =
+      let e : T * (𝟙 + ulp) ≡ span (L * rp) (L * hp) (L * cp) * (𝟙 + ulp) =
+        ap (λ a. a * (𝟙 + ulp)) (sym Lown ∙ lspan) in
+      let split : span (L * rp) (L * hp) (L * cp) * (𝟙 + ulp)
+            ≡ span ((L * rp) * (𝟙 + ulp)) ((L * hp) * (𝟙 + ulp)) ((L * cp) * (𝟙 + ulp)) =
+        QR.ring (reify atom) (unfold alike in tt) in
+      QR.lin (ru & hu & cu & e & split) (reify atom) unfold follows in tt in
+    -- The witness jerk: the profile's own, slowed by w and a unit.
+    let valid = solved.3.0 in
+    let k = val p.3 in
+    let k0 : 𝟘 ≤ k = valid.1.0 in
+    let kj : k ≤ val q.3 = valid.1.1 in
+    let ka : k * rp ≤ (𝟙 + nat 5 * unit) * val q.2 = valid.1.2 in
+    let kv : (k * rp) * (rp + hp) ≤ (𝟙 + nat 5 * unit) * val q.1 = valid.1.4 in
+    let mu = w * (𝟙 - ulp) in
+    let mu0 : 𝟘 ≤ mu = times-nonneg w _ w0 keep0 in
+    let muk : mu ≤ 𝟙 - ulp =
+      let s = mono-times w 𝟙 (𝟙 - ulp) w1 keep0 in
+      subst (λ y. mu ≤ y) (one-times (𝟙 - ulp)) s in
+    let mu1 : mu ≤ 𝟙 = ≤_trans _ _ _ muk keep1 in
+    let Lmu : L * mu ≡ 𝟙 - ulp =
+      let e : L * (w * (𝟙 - ulp)) ≡ (L * w) * (𝟙 - ulp) = QR.ring (reify atom) (unfold alike in tt) in
+      e ∙ ap (λ a. a * (𝟙 - ulp)) Lw ∙ one-times (𝟙 - ulp) in
+    let mu2 = mu * mu in
+    let mu20 : 𝟘 ≤ mu2 = times-nonneg mu mu mu0 mu0 in
+    let mu21 : mu2 ≤ 𝟙 =
+      let s = mono2 mu 𝟙 mu 𝟙 mu1 mu1 mu0 (unfold computes in tt) in
+      subst (λ y. mu2 ≤ y) (one-times 𝟙) s in
+    let y1 = (k * mu2) * mu in
+    let y10 : 𝟘 ≤ y1 = times-nonneg _ mu (times-nonneg k mu2 k0 mu20) mu0 in
+    let kmu : y1 ≤ k =
+      let a : mu2 * mu ≤ 𝟙 * 𝟙 = mono2 mu2 𝟙 mu 𝟙 mu21 mu1 mu0 (unfold computes in tt) in
+      let b : (mu2 * mu) * k ≤ 𝟙 * k =
+        mono-times (mu2 * mu) 𝟙 k (subst (λ y. mu2 * mu ≤ y) (one-times 𝟙) a) k0 in
+      let e : (mu2 * mu) * k ≡ y1 = QR.ring (reify atom) (unfold alike in tt) in
+      subst₂ (λ a' b'. a' ≤ b') e (one-times k) b in
+    let yj : y1 ≤ val q.3 = ≤_trans _ _ _ kmu kj in
+    let kbig : k ≤ nat 1000000000 =
+      QR.lin (kj & ok.3.2 & high) (reify atom) unfold follows in tt in
+    let main = k * rp in
+    let main0 : 𝟘 ≤ main = times-nonneg k rp k0 t.1 in
+    let s = rp + hp in
+    let s0 : 𝟘 ≤ s = QR.lin (t.1 & t.2) (reify atom) unfold follows in tt in
+    let sbig : s ≤ nat 7000 = QR.lin (t.4 & t.1 & t.2 & t.3) (reify atom) unfold follows in tt in
+    let abig : main ≤ nat 2000000000 =
+      let tol2 : (𝟙 + nat 5 * unit) * val q.2 ≤ nat 2 * nat 1000000000 =
+        mono2 (𝟙 + nat 5 * unit) (nat 2) (val q.2) (nat 1000000000) (unfold computes in tt)
+          (QR.lin (ok.2.2 & high) (reify atom) unfold follows in tt)
+          (QR.lin (limit-positive q.2 ok.2) (reify atom) unfold follows in tt) (unfold computes in tt) in
+      let is : nat 2 * nat 1000000000 ≤ nat 2000000000 = unfold computes in tt in
+      ≤_trans _ _ _ ka (≤_trans _ _ _ tol2 is) in
+    let kt : 𝟘 ≤ k * tiny = times-nonneg k tiny k0 tiny0 in
+    let ktbig : k * tiny ≤ nat 1000000000 * tiny = mono-times k _ tiny kbig tiny0 in
+    let crumb1 : k * tiny ≤ nat 100000000000000 * tiny =
+      let c : nat 1000000000 * tiny ≤ nat 100000000000000 * tiny =
+        mono-times _ _ tiny (unfold computes in tt) tiny0 in
+      ≤_trans _ _ _ ktbig c in
+    -- The acceleration.
+    let yR : y1 * R ≤ main * (mu2 * ((𝟙 - ulp) * (𝟙 + ulp))) + k * tiny =
+      let step : y1 * R ≤ y1 * ((L * rp) * (𝟙 + ulp) + tiny) =
+        let z' = mono-times R ((L * rp) * (𝟙 + ulp) + tiny) y1 ru y10 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      let e : y1 * ((L * rp) * (𝟙 + ulp) + tiny) ≡ main * (mu2 * ((L * mu) * (𝟙 + ulp))) + y1 * tiny =
+        QR.ring (reify atom) (unfold alike in tt) in
+      let e2 : main * (mu2 * ((L * mu) * (𝟙 + ulp))) + y1 * tiny
+            ≡ main * (mu2 * ((𝟙 - ulp) * (𝟙 + ulp))) + y1 * tiny =
+        ap (λ a. main * (mu2 * (a * (𝟙 + ulp))) + y1 * tiny) Lmu in
+      let small : y1 * tiny ≤ k * tiny = mono-times y1 k tiny kmu tiny0 in
+      let all = subst (λ a. y1 * R ≤ a) (e ∙ e2) step in
+      QR.lin (all & small) (reify atom) unfold follows in tt in
+    let sq : (𝟙 - ulp) * (𝟙 + ulp) ≤ 𝟙 = unfold computes in tt in
+    let sq0 : 𝟘 ≤ (𝟙 - ulp) * (𝟙 + ulp) = unfold computes in tt in
+    let shrink : mu2 * ((𝟙 - ulp) * (𝟙 + ulp)) ≤ 𝟙 - ulp =
+      let a : mu2 ≤ 𝟙 - ulp =
+        let z' = mono2 mu (𝟙 - ulp) mu 𝟙 muk mu1 mu0 keep0 in
+        subst (λ y. mu2 ≤ y) (times-one (𝟙 - ulp)) z' in
+      let b = mono2 mu2 (𝟙 - ulp) ((𝟙 - ulp) * (𝟙 + ulp)) 𝟙 a sq sq0 keep0 in
+      subst (λ y. mu2 * ((𝟙 - ulp) * (𝟙 + ulp)) ≤ y) (times-one (𝟙 - ulp)) b in
+    let za : y1 * R ≤ loose (val q.2) =
+      let a : main * (mu2 * ((𝟙 - ulp) * (𝟙 + ulp))) ≤ main * (𝟙 - ulp) =
+        let z' = mono-times _ (𝟙 - ulp) main shrink main0 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      let fin = under main (k * tiny) (val q.2) ka ok.2.1 crumb1 in
+      QR.lin (yR & a & fin) (reify atom) unfold follows in tt in
+    -- The velocity.
+    let S = R + H in
+    let S0 : 𝟘 ≤ S = QR.lin (R0 & H0) (reify atom) unfold follows in tt in
+    let Su : S ≤ (L * s) * (𝟙 + ulp) + nat 2 * tiny =
+      let e : (L * s) * (𝟙 + ulp) ≡ (L * rp) * (𝟙 + ulp) + (L * hp) * (𝟙 + ulp) =
+        QR.ring (reify atom) (unfold alike in tt) in
+      QR.lin (ru & hu & e) (reify atom) unfold follows in tt in
+    let zv : y1 * rise R H ≤ loose (val q.1) =
+      let X = mu2 * ((𝟙 - ulp) * (𝟙 + ulp)) in
+      let X0 : 𝟘 ≤ X = times-nonneg mu2 _ mu20 sq0 in
+      let X1 : X ≤ 𝟙 = ≤_trans _ _ _ shrink keep1 in
+      let A = main * X + k * tiny in
+      let B = (L * s) * (𝟙 + ulp) + nat 2 * tiny in
+      let A0 : 𝟘 ≤ A = QR.lin (times-nonneg main X main0 X0 & kt) (reify atom) unfold follows in tt in
+      let step : (y1 * R) * S ≤ A * B = mono2 (y1 * R) A S B yR Su S0 A0 in
+      -- A·B in four parts: the profile's own velocity, and what rounding up can add.
+      let p1 = (main * s) * (mu * ((L * mu) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp)))) in
+      let p2 = (main * X) * (nat 2 * tiny) in
+      let p3 = (k * tiny) * ((L * s) * (𝟙 + ulp)) in
+      let p4 = (k * tiny) * (nat 2 * tiny) in
+      let e : A * B ≡ p1 + p2 + p3 + p4 = QR.ring (reify atom) (unfold alike in tt) in
+      let tail : (𝟙 - ulp) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp)) ≤ 𝟙 = unfold computes in tt in
+      let tail0 : 𝟘 ≤ (𝟙 - ulp) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp)) = unfold computes in tt in
+      let ms0 : 𝟘 ≤ main * s = times-nonneg main s main0 s0 in
+      let m1 : p1 ≤ (main * s) * (𝟙 - ulp) =
+        let inner : mu * ((L * mu) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp))) ≤ 𝟙 - ulp =
+          let e1 : mu * ((L * mu) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp)))
+                ≡ mu * ((𝟙 - ulp) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp))) =
+            ap (λ a. mu * (a * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp)))) Lmu in
+          let z' = mono2 mu (𝟙 - ulp) ((𝟙 - ulp) * (((𝟙 - ulp) * (𝟙 + ulp)) * (𝟙 + ulp))) 𝟙
+                muk tail tail0 keep0 in
+          subst₂ (λ a b. a ≤ b) (sym e1) (times-one (𝟙 - ulp)) z' in
+        let z' = mono-times _ (𝟙 - ulp) (main * s) inner ms0 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      let t2 : 𝟘 ≤ nat 2 * tiny = times-nonneg (nat 2) tiny (unfold computes in tt) tiny0 in
+      let m2 : p2 ≤ nat 4000000000 * tiny =
+        let a : main * X ≤ nat 2000000000 * 𝟙 =
+          mono2 main (nat 2000000000) X 𝟙 abig X1 X0 (unfold computes in tt) in
+        let b = mono-times (main * X) (nat 2000000000 * 𝟙) (nat 2 * tiny) a t2 in
+        let e' : (nat 2000000000 * 𝟙) * (nat 2 * tiny) ≡ (nat 2000000000 * 𝟙 * nat 2) * tiny =
+          QR.ring (reify atom) (unfold alike in tt) in
+        let c = mono-times (nat 2000000000 * 𝟙 * nat 2) (nat 4000000000) tiny (unfold computes in tt) tiny0 in
+        ≤_trans _ _ _ (subst (λ a'. p2 ≤ a') e' b) c in
+      let LsT : L * s ≤ T =
+        let z' = mono-times s own L (QR.lin (t.1 & t.2 & t.3) (reify atom) unfold follows in tt) L0 in
+        QR.lin (z' & Lown) (reify atom) unfold follows in tt in
+      let LsB : (L * s) * (𝟙 + ulp) ≤ nat 7001 =
+        let z' = mono-times (L * s) (nat 7000) (𝟙 + ulp) (≤_trans _ _ _ LsT horizon') (unfold computes in tt) in
+        ≤_trans _ _ _ z' (unfold computes in tt) in
+      let LsB0 : 𝟘 ≤ (L * s) * (𝟙 + ulp) =
+        times-nonneg _ _ (times-nonneg L s L0 s0) (unfold computes in tt) in
+      let kt9 : 𝟘 ≤ nat 1000000000 * tiny = times-nonneg _ tiny (unfold computes in tt) tiny0 in
+      let m3 : p3 ≤ nat 7001000000000 * tiny =
+        let a = mono2 (k * tiny) (nat 1000000000 * tiny) ((L * s) * (𝟙 + ulp)) (nat 7001) ktbig LsB LsB0 kt9 in
+        let e' : (nat 1000000000 * tiny) * nat 7001 ≡ (nat 1000000000 * nat 7001) * tiny =
+          QR.ring (reify atom) (unfold alike in tt) in
+        let c = mono-times (nat 1000000000 * nat 7001) (nat 7001000000000) tiny (unfold computes in tt) tiny0 in
+        ≤_trans _ _ _ (subst (λ a'. p3 ≤ a') e' a) c in
+      let m4 : p4 ≤ nat 2000000000 * tiny =
+        let a = mono2 (k * tiny) (nat 1000000000 * tiny) (nat 2 * tiny) (nat 2) ktbig
+              (unfold computes in tt) t2 kt9 in
+        let e' : (nat 1000000000 * tiny) * nat 2 ≡ (nat 1000000000 * nat 2) * tiny =
+          QR.ring (reify atom) (unfold alike in tt) in
+        let c = mono-times (nat 1000000000 * nat 2) (nat 2000000000) tiny (unfold computes in tt) tiny0 in
+        ≤_trans _ _ _ (subst (λ a'. p4 ≤ a') e' a) c in
+      let small : p2 + p3 + p4 ≤ nat 100000000000000 * tiny =
+        let c : (nat 4000000000 + nat 7001000000000 + nat 2000000000) * tiny ≤ nat 100000000000000 * tiny =
+          mono-times _ _ tiny (unfold computes in tt) tiny0 in
+        let e' : (nat 4000000000 + nat 7001000000000 + nat 2000000000) * tiny
+              ≡ nat 4000000000 * tiny + nat 7001000000000 * tiny + nat 2000000000 * tiny =
+          QR.ring (reify atom) (unfold alike in tt) in
+        QR.lin (m2 & m3 & m4 & c & e') (reify atom) unfold follows in tt in
+      let fin = under (main * s) (p2 + p3 + p4) (val q.1) kv ok.1.1 small in
+      let e5 : y1 * rise R H ≡ (y1 * R) * S = QR.ring (reify atom) (unfold alike in tt) in
+      let all = subst (λ a'. (y1 * R) * S ≤ a') e step in
+      QR.lin (e5 & all & m1 & fin) (reify atom) unfold follows in tt in
+    -- The distance.
+    let P = path R H C in
+    let rise0 : 𝟘 ≤ rise R H = times-nonneg R (R + H) R0 S0 in
+    let P0 : 𝟘 ≤ P =
+      times-nonneg (rise R H) ((R + R) + (H + C)) rise0 (QR.lin (R0 & H0 & C0) (reify atom) unfold follows in tt) in
+    let Pp = path rp hp cp in
+    let Pp0 : 𝟘 ≤ Pp =
+      times-nonneg (rise rp hp) ((rp + rp) + (hp + cp)) (times-nonneg rp (rp + hp) t.1 s0)
+        (QR.lin (t.1 & t.2 & t.3) (reify atom) unfold follows in tt) in
+    let Lr0 : 𝟘 ≤ L * rp = times-nonneg L rp L0 t.1 in
+    let Lh0 : 𝟘 ≤ L * hp = times-nonneg L hp L0 t.2 in
+    let Lc0 : 𝟘 ≤ L * cp = times-nonneg L cp L0 t.3 in
+    let grown : path (L * rp) (L * hp) (L * cp) ≤ P =
+      let s1 : L * rp + L * hp ≤ R + H = QR.lin (rl & hl) (reify atom) unfold follows in tt in
+      let s10 : 𝟘 ≤ L * rp + L * hp = QR.lin (Lr0 & Lh0) (reify atom) unfold follows in tt in
+      let a : rise (L * rp) (L * hp) ≤ rise R H = mono2 (L * rp) R (L * rp + L * hp) (R + H) rl s1 s10 R0 in
+      let s2 : (L * rp + L * rp) + (L * hp + L * cp) ≤ (R + R) + (H + C) =
+        QR.lin (rl & hl & cl) (reify atom) unfold follows in tt in
+      let s20 : 𝟘 ≤ (L * rp + L * rp) + (L * hp + L * cp) =
+        QR.lin (Lr0 & Lh0 & Lc0) (reify atom) unfold follows in tt in
+      mono2 (rise (L * rp) (L * hp)) (rise R H) _ _ a s2 s20 rise0 in
+    let m = val solved.0 in
+    let is : m ≡ mag q = solved.1 in
+    let travel = Travel rp hp cp k in
+    let te : travel ≡ k * Pp = QR.ring (reify atom) (unfold alike in tt) in
+    let tr0 : 𝟘 ≤ travel = subst (λ a. 𝟘 ≤ a) (sym te) (times-nonneg k Pp k0 Pp0) in
+    let reached : travel * (keep3) ≤ y1 * P =
+      let step : y1 * path (L * rp) (L * hp) (L * cp) ≤ y1 * P =
+        let z' = mono-times _ P y1 grown y10 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      let e1 : y1 * path (L * rp) (L * hp) (L * cp) ≡ (k * Pp) * ((L * mu) * (L * mu) * (L * mu)) =
+        QR.ring (reify atom) (unfold alike in tt) in
+      let e2 : (k * Pp) * ((L * mu) * (L * mu) * (L * mu)) ≡ travel * keep3 =
+        ap (λ a. (k * Pp) * (a * a * a)) Lmu ∙ ap (λ a. a * keep3) (sym te) in
+      subst (λ a. a ≤ y1 * P) (e1 ∙ e2) step in
+    let delta = abs (travel - m) in
+    let e = delta + (nat 3 * ulp) * (mag q + delta) in
+    let delta0 : 𝟘 ≤ delta = Ord.abs_nonneg ℚ_algebra (travel - m) in
+    let above : travel - m ≤ delta = Ord.≤-abs ℚ_algebra (travel - m) in
+    let below : m - travel ≤ delta =
+      let z' = Ord.neg-≤-abs ℚ_algebra (travel - m) in
+      QR.lin z' (reify atom) unfold follows in tt in
+    let near : mag q - e ≤ y1 * P =
+      let cube : 𝟙 - nat 3 * ulp ≤ keep3 = unfold computes in tt in
+      let a : travel * (𝟙 - nat 3 * ulp) ≤ travel * keep3 =
+        let z' = mono-times _ keep3 travel cube tr0 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      let c0 : 𝟘 ≤ nat 3 * ulp = unfold computes in tt in
+      let top : travel ≤ mag q + delta = QR.lin (above & is) (reify atom) unfold follows in tt in
+      let b : travel * (nat 3 * ulp) ≤ (mag q + delta) * (nat 3 * ulp) = mono-times _ _ _ top c0 in
+      QR.lin (a & reached & b & below & is) (reify atom) unfold follows in tt in
+    let bound : e ≤ (11 // 1000000000 - 1 // 2000000000) + (30 // (2 ^ 53)) * D =
+      let D0 : 𝟘 ≤ D = ≤_trans _ _ _ (Ord.abs_nonneg ℚ_algebra (val q.0)) long in
+      let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
+      let c0 : 𝟘 ≤ nat 3 * ulp = unfold computes in tt in
+      let more : 𝟘 ≤ 𝟙 + nat 3 * ulp = unfold computes in tt in
+      let es : e ≡ delta * (𝟙 + nat 3 * ulp) + (nat 3 * ulp) * mag q = QR.ring (reify atom) (unfold alike in tt) in
+      let part : (nat 3 * ulp) * mag q ≤ (nat 3 * ulp) * D =
+        let z' = mono-times _ D (nat 3 * ulp) long c0 in
+        QR.lin z' (reify atom) unfold follows in tt in
+      elim valid.4 [
+        | inl fixed ↦
+          let d1 : delta ≤ 1 // 100000000 = QR.lin fixed (reify atom) unfold follows in tt in
+          let a = mono-times delta (1 // 100000000) (𝟙 + nat 3 * ulp) d1 more in
+          let c1 : (1 // 100000000) * (𝟙 + nat 3 * ulp) ≤ 11 // 1000000000 - 1 // 2000000000 =
+            unfold computes in tt in
+          let c2 : 𝟘 ≤ (30 // (2 ^ 53)) - nat 3 * ulp = unfold computes in tt in
+          let room = times-nonneg _ D c2 D0 in
+          QR.lin (es & a & c1 & part & room) (reify atom) unfold follows in tt
+        | inr relative ↦
+          let d1 : delta ≤ (8 // (2 ^ 53)) * mag q =
+            QR.lin (relative & QR.multiple (8 // (2 ^ 53)) is) (reify atom) unfold follows in tt in
+          let c8 : 𝟘 ≤ 8 // (2 ^ 53) = unfold computes in tt in
+          let d2 : (8 // (2 ^ 53)) * mag q ≤ (8 // (2 ^ 53)) * D =
+            let z' = mono-times _ D (8 // (2 ^ 53)) long c8 in
+            QR.lin z' (reify atom) unfold follows in tt in
+          let a = mono-times delta ((8 // (2 ^ 53)) * D) (𝟙 + nat 3 * ulp) (≤_trans _ _ _ d1 d2) more in
+          let c2 : 𝟘 ≤ (30 // (2 ^ 53)) - ((8 // (2 ^ 53)) * (𝟙 + nat 3 * ulp) + nat 3 * ulp) =
+            unfold computes in tt in
+          let room = times-nonneg _ D c2 D0 in
+          let d0 : 𝟘 ≤ 11 // 1000000000 - 1 // 2000000000 = unfold computes in tt in
+          QR.lin (es & a & part & room & d0) (reify atom) unfold follows in tt
+      ] in
+    let times : Times r h c = ((sr.0, sh.0, sc.0), R0, H0, C0) in
+    let tspan : T * (𝟙 + ulp) + nat 7 * tiny ≤ horizon * (𝟙 + ulp) + eta =
+      let a = mono-times T horizon (𝟙 + ulp) horizon' (unfold computes in tt) in
+      let b : nat 7 * tiny ≤ eta = unfold computes in tt in
+      QR.lin (a & b) (reify atom) unfold follows in tt in
+    let short1 : span R H C ≤ horizon * (𝟙 + ulp) + eta = ≤_trans _ _ _ shorter tspan in
+    let short2 : span R H C ≤ nat 7001 = ≤_trans _ _ _ short1 (unfold computes in tt) in
+    let done : (y : ℚ) → 𝟘 ≤ y → y ≤ y1 → y * P ≤ mag q → mag q - e ≤ y * P → Good q D o =
+      λ y y0 le inside close.
+        let down : (z w' bound' : ℚ) → z ≤ y1 → 𝟘 ≤ w' → y1 * w' ≤ bound' → z * w' ≤ bound' =
+          λ z w' bound' h' w0' b'. ≤_trans _ _ _ (mono-times z y1 w' h' w0') b' in
+        good q D o r h c ok times built short2 short1 y e y0 (≤_trans _ _ _ le yj)
+          (down y R (loose (val q.2)) le R0 za) (down y (rise R H) (loose (val q.1)) le rise0 zv)
+          inside close bound long in
+    let answer : Good q D o =
+      elim (q_le_or_pos (y1 * P - mag q)) [
+        | inl inside ↦
+          done y1 y10 (Ord.≤_refl ℚ_algebra y1) (QR.lin inside (reify atom) unfold follows in tt) near
+        | inr past ↦
+          let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
+          let Pp' : 𝟘 < P =
+            elim (q_le_or_pos P) [
+              | inr more ↦ more
+              | inl none ↦
+                let zero : P ≡ 𝟘 = ≤_antisymm P 𝟘 none P0 in
+                let nothing : y1 * P ≡ 𝟘 = ap (λ a. y1 * a) zero ∙ QR.ring (reify atom) (unfold alike in tt) in
+                absurd (<_irrefl 𝟘 (QR.lin (past & nothing & m0) (reify atom) unfold follows in tt))
+            ] in
+          let j = inv P in
+          let jone : P * j ≡ 𝟙 = inverse P Pp' in
+          let j0 : 𝟘 ≤ j = inverse-nonneg P Pp' in
+          let y = mag q * j in
+          let y0 : 𝟘 ≤ y = times-nonneg (mag q) j m0 j0 in
+          let yP : y * P ≡ mag q =
+            let e6 : (mag q * j) * P ≡ mag q * (P * j) = QR.ring (reify atom) (unfold alike in tt) in
+            e6 ∙ ap (λ a. mag q * a) jone ∙ times-one (mag q) in
+          let le : y ≤ y1 =
+            Ord.mul_cancel ℚ_algebra y y1 P Pp' (QR.lin (yP & past) (reify atom) unfold follows in tt) in
+          let e0 : 𝟘 ≤ e =
+            let c0 : 𝟘 ≤ nat 3 * ulp = unfold computes in tt in
+            let a = times-nonneg (nat 3 * ulp) (mag q + delta) c0
+                  (QR.lin (m0 & delta0) (reify atom) unfold follows in tt) in
+            QR.lin (a & delta0) (reify atom) unfold follows in tt in
+          done y y0 le (subst (λ a. a ≤ mag q) (sym yP) (Ord.≤_refl ℚ_algebra (mag q)))
+            (subst (λ a. mag q - e ≤ a) (sym yP) (QR.lin e0 (reify atom) unfold follows in tt))
+      ] in
+    let dur-is : dur o ≡ span R H C = λ i. span (val (built.0 i)) (val (built.1 i)) (val (built.2 i)) in
+    (answer, subst (λ a. T ≤ a) (sym dur-is) longer,
+     subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym dur-is) shorter)
+  where
+    times-one : (x : ℚ) → x * 𝟙 ≡ x
+    times-one x = QR.ring (reify atom) (unfold alike in tt)
+    one-times : (x : ℚ) → 𝟙 * x ≡ x
+    one-times x = QR.ring (reify atom) (unfold alike in tt)
+
+-- ---- One output
+
+dur-bound : (q : JointV) (D T : ℚ) (p o : ProfileV)
+    → Good-joint q → Solved q p → dur p ≤ T → 𝟘 ≤ T → T ≤ horizon → mag q ≤ D → 𝟘 ≤ D
+    → Slowed q p T o
+    → Good q D o × Lasts D T q o × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny)
+dur-bound q D T p o ok solved fits T0 horizon' long D0 slowed =
+    elim slowed [
+      | inl still ↦
+        let small : mag q ≤ short D = still-case q D p solved still.1 D0 in
+        let none : dur o ≡ 𝟘 = subst (λ a. dur a ≡ 𝟘) (sym still.0) dur-rest in
+        let bound : 𝟘 ≤ T * (𝟙 + ulp) + nat 7 * tiny =
+          let a : 𝟘 ≤ T * (𝟙 + ulp) = times-nonneg T _ T0 (unfold computes in tt) in
+          let b : 𝟘 ≤ nat 7 * tiny = unfold computes in tt in
+          QR.lin (a & b) (reify atom) unfold follows in tt in
+        (subst (Good q D) (sym still.0) (rest-good q D ok small), inl (still.0, small),
+         subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym none) bound)
+      | inr moved ↦
+        let r = moved.1.0 in
+        let h = moved.1.1 in
+        let c = moved.1.2 in
+        let s = stretch-good q D T p o r h c ok solved moved.0 fits horizon'
+                  moved.1.3 moved.1.4 moved.1.5 moved.1.6 long in
+        let b : nat 7 * tiny ≤ eta = unfold computes in tt in
+        let wide : dur o ≤ T * (𝟙 + ulp) + eta = QR.lin (s.2 & b) (reify atom) unfold follows in tt in
+        (s.0, inr (s.1, wide), s.2)
+    ]
+
+-- ---- The slowest axis bounds every motion of the axes
+
+kappa : ℚ
+kappa = 𝟙 + 8 // (2 ^ 52)
+
+-- The slowest duration is one axis's own, and that axis's motions are no faster than it, up to kappa.
+attained : (T : ℚ) (T' : ℝ) (qs : List JointV) (own : List ProfileV)
+    → Zip1 Solved qs own → Each1 (Free T') qs → Any (λ p. dur p ≡ T) own
+    → R.◌≤◌ (rat T) (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny))
+unfolding kappa
+attained T T' [] [] _ _ some = absurd some
+attained T T' [] (_ ∷ _) z _ _ = absurd z.lower
+attained T T' (_ ∷ _) [] z _ _ = absurd z.lower
+attained T T' (q ∷ qs) (p ∷ own) solved free (inr later) =
+    attained T T' qs own solved.1 free.1 later
+attained T T' (q ∷ qs) (p ∷ own) solved free (inl same) =
+    let s = solved.0 in
+    let optimal = s.3.2 in
+    let best = optimal.0 in
+    let least = optimal.1 in
+    let acc = optimal.3 in
+    let motion = free.0 in
+    let is : val s.0 ≡ mag q = s.1 in
+    let m : Moves (rat (val s.0)) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) T' motion.0 =
+      subst (λ d. Moves (rat d) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) T' motion.0)
+        (sym is) motion.1 in
+    let bs : R.◌≤◌ best T' = least.1 T' motion.0 m in
+    let x = rat (nat 4 * val p.0 + nat 2 * val p.1 + val p.2) in
+    let e : ℚ = 8 // (2 ^ 52) in
+    let e0 : R.◌≤◌ (rat 𝟘) (rat e) = rat_mono 𝟘 e (unfold computes in tt) in
+    let above : R.◌≤◌ (R.◌-◌ x best) (R.◌+◌ (R.◌*◌ (rat e) best) (rat tiny)) =
+      ≤≤ (Ord.≤-abs ℝ_algebra (R.◌-◌ x best)) acc in
+    let one : rat kappa ≡ R.◌+◌ (rat 𝟙) (rat e) = rat-add 𝟙 e in
+    let split : R.◌*◌ (rat kappa) T' ≡ R.◌+◌ T' (R.◌*◌ (rat e) T') =
+      ap (λ a. R.◌*◌ a T') one ∙ ring (reify atom) (unfold alike in tt) in
+    let body : R.◌≤◌ x (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny)) =
+      subst (λ a. R.◌≤◌ x (R.◌+◌ a (rat tiny))) (sym split)
+        (lin (above & e0 ✕ bs & bs) (reify atom) unfold follows in tt) in
+    let spans : dur p ≡ nat 4 * val p.0 + nat 2 * val p.1 + val p.2 = QR.ring (reify atom) (unfold alike in tt) in
+    let ts : T ≡ nat 4 * val p.0 + nat 2 * val p.1 + val p.2 = sym same ∙ spans in
+    subst (λ a. R.◌≤◌ (rat a) (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny))) (sym ts) body
+
+absurd-zero : (qs : List JointV) → qs ≡ [] → 0 <ₙ length qs → ⊥
+absurd-zero qs none h = omega only (h, ap length none)
+
+first-free : (T' : ℝ) (q : JointV) (qs : List JointV) → Each1 (Free T') (q ∷ qs) → R.◌≤◌ (rat 𝟘) T'
+first-free T' q qs free = free.0.1.0
+
+fastest : (T : ℚ) (qs : List JointV) (own : List ProfileV) (o : ProfileV)
+    → 0 <ₙ length qs → Zip1 Solved qs own → 𝟘 ≤ T → (T ≡ 𝟘) ⊎ Any (λ p. dur p ≡ T) own
+    → dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny
+    → Together-fastest qs o
+unfolding kappa
+fastest T [] own o some _ _ _ _ _ _ = absurd (absurd-zero [] refl some)
+fastest T (q ∷ qs) own o some solved T0 which bound T' free =
+    let T'0 = first-free T' q qs free in
+    let k0 : R.◌≤◌ (rat 𝟘) (rat kappa) = rat_mono 𝟘 kappa (unfold computes in tt) in
+    let slow : R.◌≤◌ (rat T) (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny)) =
+      elim which [
+        | inl z ↦
+          let t0 : R.◌≤◌ (rat 𝟘) (rat tiny) = rat_mono 𝟘 tiny (unfold computes in tt) in
+          let body : R.◌≤◌ (rat 𝟘) (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny)) =
+            lin (k0 ✕ T'0 & t0) (reify atom) unfold follows in tt in
+          subst (λ a. R.◌≤◌ (rat a) (R.◌+◌ (R.◌*◌ (rat kappa) T') (rat tiny))) (sym z) body
+        | inr some' ↦ attained T T' (q ∷ qs) own solved free some'
+      ] in
+    let u : ℚ = 𝟙 + ulp in
+    let tail : ℚ = nat 7 * tiny in
+    let rbound : R.◌≤◌ (rat (dur o)) (R.◌+◌ (R.◌*◌ (rat u) (rat T)) (rat tail)) =
+      let e : T * (𝟙 + ulp) + nat 7 * tiny ≡ u * T + tail = QR.ring (reify atom) (unfold alike in tt) in
+      let s = rat_mono (dur o) (u * T + tail) (subst (λ a. dur o ≤ a) e bound) in
+      subst (λ a. R.◌≤◌ (rat (dur o)) a) (rat-add (u * T) tail ∙ ap (λ a. R.◌+◌ a (rat tail)) (rat-mul u T)) s in
+    let uu0 : R.◌≤◌ (rat 𝟘) (rat u) = rat_mono 𝟘 u (unfold computes in tt) in
+    let fits : R.◌≤◌ (R.◌*◌ (rat u) (rat kappa)) (rat factor) =
+      subst (λ a. R.◌≤◌ a (rat factor)) (rat-mul u kappa) (rat_mono (u * kappa) factor (unfold computes in tt)) in
+    let crumbs' : R.◌≤◌ (R.◌+◌ (R.◌*◌ (rat u) (rat tiny)) (rat tail)) (rat eta) =
+      subst (λ a. R.◌≤◌ a (rat eta))
+        (rat-add (u * tiny) tail ∙ ap (λ a. R.◌+◌ a (rat tail)) (rat-mul u tiny))
+        (rat_mono (u * tiny + tail) eta (unfold computes in tt)) in
+    lin (rbound & uu0 ✕ slow & fits ✕ T'0 & crumbs') (reify atom) unfold follows in tt
+-- ---- The answer
+
+-- One motion of each axis, within its limits, that takes at most 7000 s.
+alone : (qs : List JointV) (own : List ProfileV) → Zip1 Solved qs own
+    → Each1 (λ q. (T : ℝ) × Free T q × R.◌≤◌ T (rat horizon)) qs
+alone [] [] _ = record { lower = tt }
+alone [] (_ ∷ _) z = absurd z.lower
+alone (_ ∷ _) [] z = absurd z.lower
+alone (q ∷ qs) (p ∷ own) z =
+    let s = z.0 in
+    let optimal = s.3.2 in
+    let motion = optimal.1.0 in
+    let is : val s.0 ≡ mag q = s.1 in
+    let m : Moves (rat (mag q)) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) optimal.0 motion.0 =
+      subst (λ d. Moves (rat d) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) optimal.0 motion.0)
+        is motion.1 in
+    ((optimal.0, (motion.0, m), optimal.2), alone qs own z.1)
+
+outputs : (all : List JointV) (allown : List ProfileV) (D T : ℚ)
+    → 0 <ₙ length all → Zip1 Solved all allown → 𝟘 ≤ T → T ≤ horizon → 𝟘 ≤ D
+    → (T ≡ 𝟘) ⊎ Any (λ p. dur p ≡ T) allown
+    → (qs : List JointV) (own out : List ProfileV)
+    → Each Good-joint qs → Each (λ q. mag q ≤ D) qs → Zip1 Solved qs own → Each (λ p. dur p ≤ T) own
+    → Slows T qs own out
+    → Zip1 (λ q p. Good q D p) qs out × Zip (Lasts D T) qs out × Each1 (λ p. Together-fastest all p) out
+outputs all allown D T some solved T0 hz D0 which [] [] [] _ _ _ _ _ = (record { lower = tt }, tt, record { lower = tt })
+outputs all allown D T some solved T0 hz D0 which [] [] (_ ∷ _) _ _ _ _ z = absurd z
+outputs all allown D T some solved T0 hz D0 which [] (_ ∷ _) _ _ _ z _ _ = absurd z.lower
+outputs all allown D T some solved T0 hz D0 which (_ ∷ _) [] _ _ _ z _ _ = absurd z.lower
+outputs all allown D T some solved T0 hz D0 which (_ ∷ _) (_ ∷ _) [] _ _ _ _ z = absurd z
+outputs all allown D T some solved T0 hz D0 which (q ∷ qs) (p ∷ own) (o ∷ out) good long mine fits slows =
+    let one = dur-bound q D T p o good.0 mine.0 fits.0 T0 hz long.0 D0 slows.0 in
+    let tail = outputs all allown D T some solved T0 hz D0 which qs own out
+                 good.1 long.1 mine.1 fits.1 slows.1 in
+    ((one.0, tail.0), (one.1, tail.1),
+     (fastest T all allown o some solved T0 which one.2, tail.2))
+
+pub together-ok : (qs : List JointV) (own out : List ProfileV) (T : ℚ)
+    → 0 <ₙ length qs → Each Good-joint qs → Zip1 Solved qs own → Each (λ p. dur p ≤ T) own
+    → 𝟘 ≤ T → T ≤ horizon → (T ≡ 𝟘) ⊎ Any (λ p. dur p ≡ T) own
+    → Slows T qs own out
+    → Together-answer qs out
+together-ok qs own out T some good solved fits T0 high which slows =
+    let longest = longest-exists qs in
+    let D = longest.0 in
+    let all = outputs qs own D T some solved T0 high longest.1 which qs own out good longest.2.0 solved fits slows in
+    (D, longest.2, all.0, (T, T0, high, all.1), all.2, alone qs own solved)
+
+-- ---- Lists, for the loops of `together`
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+pub each-get : {A : Type 0} → (P : A → Type 0) (xs : List A) (i : ℕ) (x : A)
+    → get_elem? xs i ≡ Some x → Each P xs → P x
+each-get P [] i x found _ = absurd (none-some x i [] refl found)
+each-get P (y ∷ ys) zero x found each = subst P (some-injective _ _ found) each.0
+each-get P (y ∷ ys) (suc i) x found each = each-get P ys i x found each.1
+
+pub zip1-get : (qs : List JointV) (own : List ProfileV) (i : ℕ) (q : JointV) (p : ProfileV)
+    → get_elem? qs i ≡ Some q → get_elem? own i ≡ Some p → Zip1 Solved qs own → Solved q p
+zip1-get [] own i q p found _ _ = absurd (none-some q i [] refl found)
+zip1-get (_ ∷ _) [] i q p _ found _ = absurd (none-some p i [] refl found)
+zip1-get (x ∷ qs) (y ∷ own) zero q p a b z =
+    subst₂ (λ u v. Solved u v) (some-injective _ _ a) (some-injective _ _ b) z.0
+zip1-get (x ∷ qs) (y ∷ own) (suc i) q p a b z = zip1-get qs own i q p a b z.1
+
+pub zip1-snoc : (done : List JointV) (own : List ProfileV) (q : JointV) (p : ProfileV)
+    → Zip1 Solved done own → Solved q p → Zip1 Solved (done ++ [ q ]) (own ++ [ p ])
+zip1-snoc [] [] q p _ one = (one, record { lower = tt })
+zip1-snoc [] (_ ∷ _) q p z _ = absurd z.lower
+zip1-snoc (_ ∷ _) [] q p z _ = absurd z.lower
+zip1-snoc (x ∷ done) (y ∷ own) q p z one = (z.0, zip1-snoc done own q p z.1 one)
+
+pub dur-snoc : (own : List ProfileV) (p : ProfileV) (a b : ℚ) → a ≤ b → dur p ≤ b
+    → Each (λ o. dur o ≤ a) own → Each (λ o. dur o ≤ b) (own ++ [ p ])
+dur-snoc [] p a b _ last _ = (last, tt)
+dur-snoc (o ∷ own) p a b more last each = (≤_trans _ _ _ each.0 more, dur-snoc own p a b more last each.1)
+
+pub any-last : (own : List ProfileV) (p : ProfileV) (b : ℚ) → dur p ≡ b
+    → Any (λ o. dur o ≡ b) (own ++ [ p ])
+any-last [] p b same = inl same
+any-last (o ∷ own) p b same = inr (any-last own p b same)
+
+pub any-more : (own : List ProfileV) (p : ProfileV) (b : ℚ)
+    → Any (λ o. dur o ≡ b) own → Any (λ o. dur o ≡ b) (own ++ [ p ])
+any-more [] p b some = absurd some
+any-more (o ∷ own) p b (inl here) = inl here
+any-more (o ∷ own) p b (inr later) = inr (any-more own p b later)
+
+pub free-at : (T : ℝ) (done : List JointV) (q : JointV) (tail : List JointV)
+    → Each1 (Free T) (done ++ q ∷ tail) → Free T q
+free-at T [] q tail each = each.0
+free-at T (x ∷ done) q tail each = free-at T done q tail each.1
+
+pub slows-snoc : (to : ℚ) (qs : List JointV) (own out : List ProfileV) (q : JointV) (p o : ProfileV)
+    → Slows to qs own out → Slowed q p to o
+    → Slows to (qs ++ [ q ]) (own ++ [ p ]) (out ++ [ o ])
+slows-snoc to [] [] [] q p o _ one = (one, tt)
+slows-snoc to (x ∷ qs) (y ∷ own) (z ∷ out) q p o s one = (s.0, slows-snoc to qs own out q p o s.1 one)
+slows-snoc to [] [] (_ ∷ _) q p o s _ = absurd s
+slows-snoc to [] (_ ∷ _) out q p o s _ = absurd s
+slows-snoc to (_ ∷ _) [] out q p o s _ = absurd s
+slows-snoc to (_ ∷ _) (_ ∷ _) [] q p o s _ = absurd s
+
+pub take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x
+    → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+pub take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ₙ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))

@@ -1,0 +1,381 @@
+#![dialect(Rattle)]
+
+// Several axes from rest to rest. spec/multi-axis-rest.md states what `together` and `straight` promise.
+//
+// Every returned time and jerk is compared with its bound in the exact arithmetic of position_jerk, and found
+// by a bisection over binary64 words, so no claim here depends on how a floating-point operation rounds.
+
+use std::marker::Model;
+use position_jerk::exact::{at_most, constant, decode, plus, times, D};
+use position_jerk::motion::{fastest, run_case, Error as One, Profile};
+
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use ℚ };
+
+/// One axis: the signed distance to move and the limits.
+#[derive(Copy, Clone, Drop)]
+pub struct Joint {
+    pub distance: f64,
+    pub v_max: f64,
+    pub a_max: f64,
+    pub j_max: f64,
+}
+
+impl Model for Joint {
+    ghost Value = { Float × Float × Float × Float };
+    ghost Joint = { λ distance v_max a_max j_max. (distance, v_max, a_max, j_max) };
+}
+
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// No axis, a non-finite distance, or a limit outside `[1e-6, 1e9)`.
+    InvalidInput,
+    /// The move takes more than `7e3` seconds.
+    TrajectoryDuration,
+}
+
+/// The bound `x * a <= b` on a number `x`.
+#[derive(Drop)]
+pub struct Cap {
+    pub a: D,
+    pub b: D,
+}
+
+impl Model for Cap {
+    ghost Value = { (ℚ × ℕ) × (ℚ × ℕ) };
+    ghost Cap = { λ a b. (a, b) };
+}
+
+#[total]
+fn zero() -> D
+    ensures { result.0 ≡ specs.nought }
+    ensures size { result.1 ≡ 0 }
+{
+    constant(0, 0)
+}
+
+// The exact value of a finite float. Zero gets the short form, which keeps later numbers short.
+#[total]
+fn exact(x: f64) -> D
+    requires finite { IsFinite x }
+    ensures { result.0 ≡ val x }
+    ensures size { result.1 ≤ 1074 }
+{
+    if x == 0.0 {
+        return zero();
+    }
+    decode(x.to_bits())
+}
+
+#[total]
+fn magnitude(x: f64) -> f64
+    ensures { specs.Magnitude x result }
+{
+    if x < 0.0 {
+        -x
+    } else {
+        x
+    }
+}
+
+fn valid<level l>(q: Joint) -> bool
+    where l >= 1, logic l
+    ensures yes { result ≡ true → specs.Good-joint q }
+    ensures no { result ≡ false → ¬ (specs.Good-joint q) }
+{
+    if !magnitude(q.distance).is_finite() {
+        return false;
+    }
+    match run_case(0.0, q.v_max, q.a_max, q.j_max) {
+        Err(One::InvalidInput) => false,
+        _ => true,
+    }
+}
+
+fn all_valid<level l>(joints: &[Joint]) -> bool
+    where l >= 1, logic l
+    ensures yes { result ≡ true → specs.Each specs.Good-joint joints.now }
+    ensures no { result ≡ false → ¬ (specs.Each specs.Good-joint joints.now) }
+{
+    for &q in joints {
+        if !valid(q) {
+            return false;
+        }
+    }
+    true
+}
+
+// The longest distance.
+#[total]
+fn longest(joints: &[Joint]) -> f64
+    requires { specs.Each specs.Good-joint joints.now }
+    ensures { specs.Far joints.now result }
+{
+    let mut best = 0.0;
+    for &q in joints {
+        let m = magnitude(q.distance);
+        if best < m {
+            best = m;
+        }
+    }
+    best
+}
+
+// Whether the float with the word x satisfies every bound.
+#[total]
+fn holds(x: u64, caps: &[Cap]) -> bool
+    requires { specs.Short caps.now }
+    ensures yes { result ≡ true → specs.Under (specs.value x) caps.now }
+    ensures no { result ≡ false → ¬ (specs.Under (specs.value x) caps.now) }
+{
+    let f = decode(x);
+    for c in caps {
+        let left = times(&f, &c.a);
+        if !at_most(&left, &c.b) {
+            return false;
+        }
+    }
+    true
+}
+
+// A word that satisfies the bounds, whose successor does not.
+#[total]
+fn last(low: u64, high: u64, caps: &[Cap]) -> u64
+    requires order { low < high }
+    requires size { high < 9223372036854775808 }
+    requires short { specs.Short caps.now }
+    requires at_low { specs.Under (specs.value low) caps.now }
+    requires at_high { ¬ (specs.Under (specs.value high) caps.now) }
+    ensures range { low ≤ result × result < high }
+    ensures fits { specs.Under (specs.value result) caps.now }
+    ensures next { ¬ (specs.Under (specs.value (result + 1)) caps.now) }
+{
+    let mut lo = low;
+    let mut hi = high;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if holds(mid, caps) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+// A word that reaches b ≤ x * a, whose predecessor does not.
+#[total]
+fn first(high: u64, a: &D, b: &D) -> u64
+    requires size { 0 < high × high < 9223372036854775808 }
+    requires short { a.now.1 ≤ 20000 × b.now.1 ≤ 20000 }
+    requires at_low { specs.Short-of (specs.value 0) a.now.0 b.now.0 }
+    requires at_high { specs.Reaches (specs.value high) a.now.0 b.now.0 }
+    ensures range { 0 < result × result ≤ high }
+    ensures reaches { specs.Reaches (specs.value result) a.now.0 b.now.0 }
+    ensures before { specs.Short-of (specs.value (result - 1)) a.now.0 b.now.0 }
+{
+    let mut lo = 0;
+    let mut hi = high;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let left = times(&decode(mid), a);
+        if at_most(b, &left) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+// (1 + 5·2⁻⁵³) x
+#[total]
+fn loosen(x: f64) -> D
+    requires finite { IsFinite x }
+    ensures { result.0 ≡ specs.loose (val x) }
+    ensures size { result.1 ≤ 1200 }
+{
+    times(&constant(9007199254740997, 53), &exact(x))
+}
+
+#[total]
+fn peak(r: f64, h: f64) -> D
+    requires finite { IsFinite r × IsFinite h }
+    ensures { result.0 ≡ specs.rise (val r) (val h) }
+    ensures size { result.1 ≤ 4000 }
+{
+    times(&exact(r), &plus(&exact(r), &exact(h)))
+}
+
+#[total]
+fn whole(r: f64, h: f64, c: f64) -> D
+    requires finite { IsFinite r × IsFinite h × IsFinite c }
+    ensures { result.0 ≡ specs.path (val r) (val h) (val c) }
+    ensures size { result.1 ≤ 9000 }
+{
+    let span = plus(&plus(&exact(r), &exact(r)), &plus(&exact(h), &exact(c)));
+    times(&peak(r, h), &span)
+}
+
+// The largest jerk for these times under the limits of q that does not pass its target.
+#[total]
+fn jerk(r: f64, h: f64, c: f64, q: Joint) -> f64
+    requires joint { specs.Good-joint q }
+    requires times { specs.Times r h c }
+    ensures { specs.Jerk q r h c result }
+{
+    let m = magnitude(q.distance);
+    let mut caps = Vec::new();
+    caps.push(Cap { a: constant(1, 0), b: exact(q.j_max) });
+    caps.push(Cap { a: exact(r), b: loosen(q.a_max) });
+    caps.push(Cap { a: peak(r, h), b: loosen(q.v_max) });
+    caps.push(Cap { a: whole(r, h, c), b: exact(m) });
+    // 4741671816366391296 is the word of 1e9, above every jerk limit.
+    f64::from_bits(last(0, 4741671816366391296, &caps))
+}
+
+#[total]
+fn profile(r: f64, h: f64, c: f64, q: Joint) -> Profile
+    requires joint { specs.Good-joint q }
+    requires times { specs.Times r h c }
+    ensures { specs.Built q r h c result }
+{
+    let k = jerk(r, h, c, q);
+    let k = if q.distance < 0.0 { -k } else { k };
+    Profile { r, h, c, k }
+}
+
+// The largest path limit (velocity, acceleration or jerk as `which` is 0, 1 or 2) that the line allows.
+#[total]
+fn path(joints: &[Joint], far: &D, which: u8) -> f64
+    requires valid { specs.Each specs.Good-joint joints.now }
+    requires nonempty { 0 < length joints.now }
+    requires long { specs.Path-end joints.now far.now.0 }
+    requires short { far.now.1 ≤ 1074 }
+    ensures { specs.Path-limit which joints.now far.now.0 result }
+{
+    let mut caps = Vec::new();
+    for &q in joints {
+        let limit = if which == 0 { q.v_max } else if which == 1 { q.a_max } else { q.j_max };
+        caps.push(Cap { a: exact(magnitude(q.distance)), b: times(&exact(limit), far) });
+    }
+    // The words of 1e-6, which fits, and of 1e9, which the longest axis does not allow.
+    f64::from_bits(last(4517329193108106637, 4741671816366391296, &caps))
+}
+
+#[total]
+fn still(joints: &[Joint]) -> Vec<Profile>
+    ensures { specs.Still joints.now result }
+{
+    let mut out = Vec::new();
+    for &q in joints {
+        out.push(Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 });
+    }
+    out
+}
+
+/// The axes stay on the line from start to target: one path, shared times, a jerk for each.
+pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Straight joints.now result }
+{
+    if joints.len() == 0 || !all_valid(joints) {
+        return Err(Error::InvalidInput);
+    }
+    let far = longest(joints);
+    let end = exact(far);
+    if at_most(&end, &zero()) {
+        return Ok(still(joints));
+    }
+    let v = path(joints, &end, 0);
+    let a = path(joints, &end, 1);
+    let j = path(joints, &end, 2);
+    match fastest(far, v, a, j) {
+        Err(_) => Err(Error::TrajectoryDuration),
+        Ok(t) => {
+            let mut out = Vec::new();
+            for &q in joints {
+                out.push(profile(t.r, t.h, t.c, q));
+            }
+            Ok(out)
+        }
+    }
+}
+
+// The duration 4r + 2h + c.
+#[total]
+fn duration(r: f64, h: f64, c: f64) -> D
+    requires finite { IsFinite r × IsFinite h × IsFinite c }
+    ensures { result.0 ≡ specs.span (val r) (val h) (val c) }
+    ensures size { result.1 ≤ 8000 }
+{
+    let ramps = plus(&plus(&exact(r), &exact(r)), &plus(&exact(r), &exact(r)));
+    plus(&ramps, &plus(&plus(&exact(h), &exact(h)), &exact(c)))
+}
+
+// The least float that is at least x * to / own.
+#[total]
+fn stretched(x: f64, to: &D, own: &D) -> f64
+    requires { specs.Stretchable x to.now.0 own.now.0 }
+    requires short { to.now.1 ≤ 8000 × own.now.1 ≤ 8000 }
+    ensures { specs.Stretched x to.now.0 own.now.0 result }
+{
+    if x == 0.0 {
+        return 0.0;
+    }
+    let b = times(&exact(x), to);
+    // 4665729213955833856 is the word of 8192.
+    f64::from_bits(first(4665729213955833856, own, &b))
+}
+
+// The times of `p`, stretched to the duration `to`, with the jerk that they allow.
+#[total]
+fn slowed<level l>(p: Profile, q: Joint, to: &D) -> Profile
+    where l >= 1, logic l
+    requires joint { specs.Good-joint q }
+    requires solved { specs.Solved q p }
+    requires long { specs.Longer p to.now.0 }
+    requires short { to.now.1 ≤ 8000 }
+    ensures { specs.Slowed q p to.now.0 result }
+{
+    let own = duration(p.r, p.h, p.c);
+    if at_most(&own, &zero()) {
+        return Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
+    }
+    let r = stretched(p.r, to, &own);
+    let h = stretched(p.h, to, &own);
+    let c = stretched(p.c, to, &own);
+    profile(r, h, c, q)
+}
+
+/// Each axis takes its own fastest move, slowed down to the duration of the slowest one.
+pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { specs.Together joints.now result }
+{
+    if joints.len() == 0 || !all_valid(joints) {
+        return Err(Error::InvalidInput);
+    }
+    let mut own = Vec::new();
+    let mut slowest = zero();
+    for &q in joints {
+        match fastest(magnitude(q.distance), q.v_max, q.a_max, q.j_max) {
+            Err(_) => return Err(Error::TrajectoryDuration),
+            Ok(p) => {
+                let t = duration(p.r, p.h, p.c);
+                if at_most(&slowest, &t) {
+                    slowest = t;
+                }
+                own.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        out.push(slowed(own[i], joints[i], &slowest));
+        i += 1;
+    }
+    Ok(out)
+}
