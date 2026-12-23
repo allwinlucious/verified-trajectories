@@ -1,0 +1,259 @@
+-- A real motion slowed down by a factor s is a motion with limits s, s^2 and s^3 lower. This is `Moves-scale` of
+-- rattle/position_jerk's proofs/Optimality.antt, which another crate cannot import.
+from Prim.Native.Nat use ◌^◌
+from Rattle.position_jerk.specs.Motion use IsLeast, Moves
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Real use
+    rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, ℝ_algebra, ≤_refl, ≤_trans
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleIntegers.Integer use pos
+from RattleTriples.Tests use T
+from native.Rat use <_irrefl, inv-pos as q_inv_pos, leb→≤, mul-inv as q_mul_inv, ≤→leb
+from reals.Analysis.Continuous use
+    HasDeriv, HasDeriv-narrow, Uniform, Uniform-after, Uniform-narrow, Uniform-of_lipschitz,
+    Uniform-scale
+from reals.Analysis.Derivative use antiderivative, antiderivative_deriv, ∫_of_deriv
+from reals.Analysis.Exp use exp-pos
+from reals.Analysis.Integral use ∫, ∫-same
+from reals.Analysis.Rules use Uniform-of_HasDeriv
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use
+    In, abs, inv, max, min, neg, rat, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use
+    max-eq_left, max-eq_right, min-eq_left, min-eq_right, mul-inv, not-≤_of_<, rat-pos,
+    ≤_antisymm, ≤_of_<, ≤_stable
+from reals.Field.Size use abs-≤, ≡_stable, ≤_cases, ≤±-abs, ≤±-mul, ≤±_nonneg, ◌≺◌
+from reals.Field.Stable use by_cases, ¬_stable, ×_stable
+from reals.Field.Strict use clamp, clamp_inside, inv-pos
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatFacts use zero-lt-one
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Bool use Bool-discrete, false, false≢true, true
+from std.Logic use inl, inr, ∥∥₁_map, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Basic helpers for integrals and antiderivatives
+
+∫-irrel : (a b : ℝ) (f : ℝ → ℝ) (h₁ h₂ : a ≤ b) (u₁ u₂ : Uniform a b f)
+    → ∫ a b f h₁ u₁ ≡ ∫ a b f h₂ u₂
+∫-irrel a b f h₁ h₂ u₁ u₂ = ∫-same a b f f h₁ h₂ u₁ u₂ (λ _ _. refl)
+
+∫-bounds_eq : (a a' b b' : ℝ) (f : ℝ → ℝ)
+    → a ≡ a' → b ≡ b'
+    → (h : a ≤ b) (h' : a' ≤ b') (u : Uniform a b f) (u' : Uniform a' b' f)
+    → ∫ a b f h u ≡ ∫ a' b' f h' u'
+∫-bounds_eq a a' b b' f ea eb h h' u u' =
+    subst (λ x. (k : x ≤ b') (v : Uniform x b' f) → ∫ a b f h u ≡ ∫ x b' f k v) ea
+      (subst (λ y. (k : a ≤ y) (v : Uniform a y f) → ∫ a b f h u ≡ ∫ a y f k v) eb
+        (λ k v. ∫-irrel a b f h k u v)) h' u'
+
+antideriv_at : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a) (t : ℝ) (ht : In 𝟘 T t)
+    → antiderivative 𝟘 T a hT ua t ≡ ∫ 𝟘 t a ht.0 (Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua)
+unfolding antiderivative
+antideriv_at T a hT ua t ht =
+    ∫-bounds_eq 𝟘 𝟘 (clamp 𝟘 T t) t a refl (clamp_inside 𝟘 T t ht) _ ht.0 _ _
+
+∫-zero_length : (x : ℝ) (f : ℝ → ℝ) (h : x ≤ x) (u : Uniform x x f) → ∫ x x f h u ≡ 𝟘
+∫-zero_length x f h u =
+    let hd : HasDeriv x x (λ _. 𝟘) f = λ ε e.
+      ∣ (Q.𝟙, zero-lt-one,
+         λ s t hs ht _.
+           let es : s ≡ x = ≤_antisymm s x hs.1 hs.0 in
+           let et : t ≡ x = ≤_antisymm t x ht.1 ht.0 in
+           let z : 𝟘 - 𝟘 - (t - s) * f s ≡ 𝟘 =
+             rw (es, et) (ring (reify atom) (unfold alike in tt)) in
+           let zero_r : 𝟘 ≤ rat ε * abs (t - s) =
+             lin (≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) ✕ Ord.abs_nonneg ℝ_algebra (t - s))
+               (reify atom) unfold follows in tt in
+           (lin (of_≡ z & zero_r) (reify atom) unfold follows in tt,
+            lin (of_≡ z & zero_r) (reify atom) unfold follows in tt)) ∣₁ in
+    ∫_of_deriv x x (λ _. 𝟘) f h u hd ∙ ring (reify atom) (unfold alike in tt)
+
+antideriv_zero : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a)
+    → antiderivative 𝟘 T a hT ua 𝟘 ≡ 𝟘
+antideriv_zero T a hT ua =
+    antideriv_at T a hT ua 𝟘 (≤_refl 𝟘, hT)
+    ∙ ∫-zero_length 𝟘 a (≤_refl 𝟘) (Uniform-narrow 𝟘 T 𝟘 𝟘 a (≤_refl 𝟘) hT ua)
+
+abs_mul_nonneg_le : (c x : ℝ) → 𝟘 ≤ c → abs (c * x) ≤ c * abs x
+abs_mul_nonneg_le c x hc =
+    let b = ≤±-abs x in
+    Ord.abs-≤ ℝ_algebra (c * x) (c * abs x)
+      (lin (hc ✕ b.1) (reify atom) unfold follows in tt)
+      (lin (hc ✕ b.0) (reify atom) unfold follows in tt)
+
+-- ---- Time-scaling of admissible motions (factor s ≥ 1)
+
+pub Moves-scale : (D v a j v' a' j' T s : ℝ) (f : ℝ → ℝ)
+    → 𝟘 ≤ j → 𝟘 < s → 𝟙 ≤ s
+    → v ≤ s * v' → a ≤ s * s * a' → j ≤ s * s * s * j'
+    → Moves D v a j T f
+    → (g : ℝ → ℝ) × Moves D v' a' j' (s * T) g
+Moves-scale D v a j v' a' j' T s f hj0 hs hs1 hv ha hj m =
+    let hT = m.0 in
+    let uf = m.1 in
+    let uv = m.2 in
+    let fv = antiderivative 𝟘 T f hT uf in
+    let hs0 : 𝟘 ≤ s = ≤_of_< 𝟘 s hs in
+    let is = inv s (inr hs) in
+    let his : 𝟘 < is = inv-pos s (inr hs) hs in
+    let is0 : 𝟘 ≤ is = ≤_of_< 𝟘 is his in
+    let s_inv : s * is ≡ 𝟙 = mul-inv s (inr hs) in
+    let is_le1 : is ≤ 𝟙 =
+      lin (is0 ✕ hs1 & of_≡ s_inv) (reify atom) unfold follows in tt in
+    let is2_le1 : is * is ≤ 𝟙 =
+      lin (is0 ✕ is_le1 & is_le1) (reify atom) unfold follows in tt in
+    let hT' : 𝟘 ≤ s * T = lin (hs0 ✕ hT) (reify atom) unfold follows in tt in
+    let in_orig : (u : ℝ) → In 𝟘 (s * T) u → In 𝟘 T (is * u) =
+      λ u hu.
+        (lin (is0 ✕ hu.0) (reify atom) unfold follows in tt,
+         lin (is0 ✕ hu.1 & multiple T (of_≡ s_inv)) (reify atom) unfold follows in tt) in
+    let g : ℝ → ℝ = λ u. (is * is) * f (is * u) in
+    let is2_0 : 𝟘 ≤ is * is = lin (is0 ✕ is0) (reify atom) unfold follows in tt in
+    let is3_0 : 𝟘 ≤ is * is * is = lin (is2_0 ✕ is0) (reify atom) unfold follows in tt in
+    let is3_j_le : is * is * is * j ≤ j' =
+      lin (is3_0 ✕ hj & multiple (is * is * s * s * j') (of_≡ s_inv)
+           & multiple (is * s * j') (of_≡ s_inv) & multiple j' (of_≡ s_inv))
+        (reify atom) unfold follows in tt in
+    let is2_a_le : is * is * a ≤ a' =
+      lin (is2_0 ✕ ha & multiple (is * s * a') (of_≡ s_inv) & multiple a' (of_≡ s_inv))
+        (reify atom) unfold follows in tt in
+    let is_v_le : is * v ≤ v' =
+      lin (is0 ✕ hv & multiple v' (of_≡ s_inv)) (reify atom) unfold follows in tt in
+    let g_lip : (u w : ℝ) → In 𝟘 (s * T) u → In 𝟘 (s * T) w → g w - g u ≤± j' * abs (w - u) =
+      λ u w hu hw.
+        let fl = m.6 (is * u) (is * w) (in_orig u hu) (in_orig w hw) in
+        let d_eq : is * w - is * u ≡ is * (w - u) = ring (reify atom) (unfold alike in tt) in
+        let ab_le : abs (is * w - is * u) ≤ is * abs (w - u) =
+          subst (λ z. abs z ≤ is * abs (w - u)) (sym d_eq) (abs_mul_nonneg_le is (w - u) is0) in
+        let gw_eq : g w - g u ≡ (is * is) * (f (is * w) - f (is * u)) =
+          ring (reify atom) (unfold alike in tt) in
+        let bnd_le : (is * is) * (j * abs (is * w - is * u)) ≤ j' * abs (w - u) =
+          lin (is2_0 ✕ hj0 ✕ ab_le & Ord.abs_nonneg ℝ_algebra (w - u) ✕ is3_j_le)
+            (reify atom) unfold follows in tt in
+        (lin (is2_0 ✕ fl.0 & bnd_le & of_≡ gw_eq) (reify atom) unfold follows in tt,
+         lin (is2_0 ✕ fl.1 & bnd_le & of_≡ gw_eq) (reify atom) unfold follows in tt) in
+    let ug : Uniform 𝟘 (s * T) g =
+      Uniform-of_lipschitz 𝟘 (s * T) j' g (λ x y d hx hy n.
+        let gl = g_lip y x hy hx in
+        let ab : abs (x - y) ≤ d = abs-≤ (x - y) d n in
+        let j'0 : 𝟘 ≤ j' = lin (is3_0 ✕ hj0 & is3_j_le) (reify atom) unfold follows in tt in
+        (lin (gl.0 & j'0 ✕ ab) (reify atom) unfold follows in tt,
+         lin (gl.1 & j'0 ✕ ab) (reify atom) unfold follows in tt)) in
+    let gv = antiderivative 𝟘 (s * T) g hT' ug in
+    let ugv : Uniform 𝟘 (s * T) gv =
+      Uniform-of_HasDeriv 𝟘 (s * T) gv g hT' (antiderivative_deriv 𝟘 (s * T) g hT' ug) in
+    let d_fv = antiderivative_deriv 𝟘 T f hT uf in
+    let d_scaled_fv : HasDeriv 𝟘 (s * T) (λ w. is * fv (is * w)) g = λ ε e.
+      ∥∥₁_map (d_fv ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let d_eq : is * y - is * x ≡ is * (y - x) = ring (reify atom) (unfold alike in tt) in
+          let n' : is * y - is * x ≤± rat δ =
+            let scaled : is * (y - x) ≤± rat δ =
+              (lin (is0 ✕ n.0 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt,
+               lin (is0 ✕ n.1 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt) in
+            subst (λ z. z ≤± rat δ) (sym d_eq) scaled in
+          let h = near (is * x) (is * y) (in_orig x hx) (in_orig y hy) n' in
+          let lhs : is * fv (is * y) - is * fv (is * x) - (y - x) * g x
+                  ≡ is * (fv (is * y) - fv (is * x) - (is * y - is * x) * f (is * x)) =
+            ring (reify atom) (unfold alike in tt) in
+          let ab_le : abs (is * y - is * x) ≤ is * abs (y - x) =
+            subst (λ z. abs z ≤ is * abs (y - x)) (sym d_eq) (abs_mul_nonneg_le is (y - x) is0) in
+          let eps0 : 𝟘 ≤ rat ε = ≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) in
+          let rhs_le : is * (rat ε * abs (is * y - is * x)) ≤ rat ε * abs (y - x) =
+            lin (is0 ✕ eps0 ✕ ab_le & eps0 ✕ Ord.abs_nonneg ℝ_algebra (y - x) ✕ is2_le1)
+              (reify atom) unfold follows in tt in
+          (lin (is0 ✕ h.0 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt,
+           lin (is0 ✕ h.1 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt)) in
+    let gv_eq : (u : ℝ) → In 𝟘 (s * T) u → gv u ≡ is * fv (is * u) = λ u hu.
+      antideriv_at (s * T) g hT' ug u hu
+      ∙ ∫_of_deriv 𝟘 u (λ w. is * fv (is * w)) g hu.0
+          (Uniform-narrow 𝟘 (s * T) 𝟘 u g (≤_refl 𝟘) hu.1 ug)
+          (HasDeriv-narrow 𝟘 (s * T) 𝟘 u _ g (≤_refl 𝟘) hu.1 d_scaled_fv)
+      ∙ ap₂ ◌-◌ refl (ap (λ z. is * fv z) (ring (reify atom) (unfold alike in tt))
+          ∙ ap (λ z. is * z) (antideriv_zero T f hT uf))
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let g_zero : g 𝟘 ≡ 𝟘 =
+      ap (λ z. (is * is) * f z) (ring (reify atom) (unfold alike in tt))
+      ∙ ap (λ z. (is * is) * z) m.3
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let is_sT : is * (s * T) ≡ T =
+      to_≡ (lin (multiple T (of_≡ s_inv)) (reify atom) unfold follows in tt) in
+    let g_end : g (s * T) ≡ 𝟘 =
+      ap (λ z. (is * is) * f z) is_sT
+      ∙ ap (λ z. (is * is) * z) m.4
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let g_abs : (u : ℝ) → In 𝟘 (s * T) u → g u ≤± a' = λ u hu.
+      let fa = m.5 (is * u) (in_orig u hu) in
+      (lin (is2_0 ✕ fa.0 & is2_a_le) (reify atom) unfold follows in tt,
+       lin (is2_0 ✕ fa.1 & is2_a_le) (reify atom) unfold follows in tt) in
+    let gv_abs : (u : ℝ) → In 𝟘 (s * T) u → gv u ≤± v' = λ u hu.
+      let fv_b = m.7 (is * u) (in_orig u hu) in
+      let e = gv_eq u hu in
+      (lin (is0 ✕ fv_b.0 & is_v_le & of_≡ e) (reify atom) unfold follows in tt,
+       lin (is0 ✕ fv_b.1 & is_v_le & of_≡ e) (reify atom) unfold follows in tt) in
+    let gv_end : gv (s * T) ≡ 𝟘 =
+      gv_eq (s * T) (hT', ≤_refl _)
+      ∙ ap (λ z. is * fv z) is_sT
+      ∙ ap (λ z. is * z) m.8
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let v_scaled : ℝ → ℝ = λ w. is * fv (is * w) in
+    let u_lin : Uniform 𝟘 (s * T) (λ w. is * w) =
+      Uniform-of_lipschitz 𝟘 (s * T) is (λ w. is * w) (λ x y d _ _ n.
+        let eq : is * x - is * y ≡ is * (x - y) = ring (reify atom) (unfold alike in tt) in
+        (lin (is0 ✕ n.0 & of_≡ eq) (reify atom) unfold follows in tt,
+         lin (is0 ✕ n.1 & of_≡ eq) (reify atom) unfold follows in tt)) in
+    let u_vs : Uniform 𝟘 (s * T) v_scaled =
+      Uniform-scale 𝟘 (s * T) is (λ w. fv (is * w))
+        (Uniform-after 𝟘 (s * T) 𝟘 T fv (λ w. is * w) in_orig uv u_lin) in
+    let F2 = antiderivative 𝟘 T fv hT uv in
+    let dF2 = antiderivative_deriv 𝟘 T fv hT uv in
+    let dG2 : HasDeriv 𝟘 (s * T) (λ w. F2 (is * w)) v_scaled = λ ε e.
+      ∥∥₁_map (dF2 ε e) λ (δ, p, near).
+        (δ, p, λ x y hx hy n.
+          let d_eq : is * y - is * x ≡ is * (y - x) = ring (reify atom) (unfold alike in tt) in
+          let n' : is * y - is * x ≤± rat δ =
+            let scaled : is * (y - x) ≤± rat δ =
+              (lin (is0 ✕ n.0 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt,
+               lin (is0 ✕ n.1 & is_le1 ✕ ≤_of_< 𝟘 (rat δ) (rat-pos ℝ δ p))
+                 (reify atom) unfold follows in tt) in
+            subst (λ z. z ≤± rat δ) (sym d_eq) scaled in
+          let h = near (is * x) (is * y) (in_orig x hx) (in_orig y hy) n' in
+          let lhs : F2 (is * y) - F2 (is * x) - (y - x) * v_scaled x
+                  ≡ F2 (is * y) - F2 (is * x) - (is * y - is * x) * fv (is * x) =
+            ring (reify atom) (unfold alike in tt) in
+          let ab_le : abs (is * y - is * x) ≤ is * abs (y - x) =
+            subst (λ z. abs z ≤ is * abs (y - x)) (sym d_eq) (abs_mul_nonneg_le is (y - x) is0) in
+          let eps0 : 𝟘 ≤ rat ε = ≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) in
+          let rhs_le : rat ε * abs (is * y - is * x) ≤ rat ε * abs (y - x) =
+            lin (eps0 ✕ ab_le & eps0 ✕ Ord.abs_nonneg ℝ_algebra (y - x) ✕ is_le1)
+              (reify atom) unfold follows in tt in
+          (lin (h.0 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt,
+           lin (h.1 & rhs_le & of_≡ lhs) (reify atom) unfold follows in tt)) in
+    let F2_end : F2 T ≡ D =
+      antideriv_at T fv hT uv T (hT, ≤_refl T)
+      ∙ ∫-irrel 𝟘 T fv hT hT _ uv
+      ∙ m.9 in
+    let F2_zero : F2 𝟘 ≡ 𝟘 = antideriv_zero T fv hT uv in
+    let dist_eq : ∫ 𝟘 (s * T) gv hT' ugv ≡ D =
+      ∫-same 𝟘 (s * T) gv v_scaled hT' hT' ugv u_vs gv_eq
+      ∙ ∫_of_deriv 𝟘 (s * T) (λ w. F2 (is * w)) v_scaled hT' u_vs dG2
+      ∙ ap₂ ◌-◌ (ap F2 is_sT ∙ F2_end) (ap F2 (ring (reify atom) (unfold alike in tt)) ∙ F2_zero)
+      ∙ ring (reify atom) (unfold alike in tt) in
+    (g, (hT', ug, ugv, g_zero, g_end, g_abs, g_lip, gv_abs, gv_end, dist_eq))
+

@@ -1,0 +1,175 @@
+-- What one axis of an answer needs, whichever mode built it: the guarantees of `Good` follow from the bounds on
+-- its jerk and from one witness jerk that reaches the target.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Proofs.Real use rat_mono, ℝ_algebra
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from Rattle.multi_axis.specs use
+    Good, Good-joint, Built, Bounds, JointV, ProfileV, dur, eta, grow, loose, mag, path, rise, short,
+    span, tiny, ulp, Times
+from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times
+from Rattle.multi_axis.crate.proofs.Kinematics use exact-motion
+from Rattle.multi_axis.crate.proofs.Phases use real-phases
+from Rattle.position_jerk.specs use Travel, horizon, unit
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+use reals.Solver.Order as Ord
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Signs
+
+pub nonneg-of-product : (x d : ℚ) → 𝟘 < d → 𝟘 ≤ x * d → 𝟘 ≤ x
+nonneg-of-product x d dp h =
+    let h' : 𝟘 * d ≤ x * d = lin h (reify atom) unfold follows in tt in
+    Ord.mul_cancel ℚ_algebra 𝟘 x d dp h'
+
+-- A move of k p with the sign of d, not past d, is short of d by exactly what it lacks.
+pub gap : (k d p : ℚ) → 𝟘 ≤ p → 𝟘 ≤ k * d → abs k * p ≤ abs d → abs (k * p - d) ≤ abs d - abs k * p
+gap k d p p0 sign inside =
+    elim (q_le_or_pos d) [
+      | inr dp ↦
+        let k0 : 𝟘 ≤ k = nonneg-of-product k d dp sign in
+        let ak : abs k ≡ k = Ord.abs_of_nonneg ℚ_algebra k k0 in
+        let ad : abs d ≡ d = Ord.abs_of_nonneg ℚ_algebra d (lin dp (reify atom) unfold follows in tt) in
+        let kp : k * p ≤ d = subst (λ z. k * p ≤ z) ad (subst (λ z. z * p ≤ abs d) ak inside) in
+        let goal : abs (k * p - d) ≤ d - k * p =
+          Ord.abs-≤ ℚ_algebra (k * p - d) (d - k * p)
+            (lin kp (reify atom) unfold follows in tt)
+            (lin (Ord.≤_refl ℚ_algebra d) (reify atom) unfold follows in tt) in
+        subst (λ z. abs (k * p - d) ≤ z - abs k * p) (sym ad)
+          (subst (λ z. abs (k * p - d) ≤ d - z * p) (sym ak) goal)
+      | inl dn ↦
+        elim (q_le_or_pos (neg d)) [
+          | inl dz ↦
+            let zero : d ≡ 𝟘 = ≤_antisymm d 𝟘 dn (lin dz (reify atom) unfold follows in tt) in
+            let ad : abs d ≡ 𝟘 =
+              ap abs zero ∙ Ord.abs_of_nonneg ℚ_algebra 𝟘 (Ord.≤_refl ℚ_algebra 𝟘) in
+            let prod : abs (k * p) ≡ abs k * p =
+              Ord.abs-mul ℚ_algebra k p ∙ ap (λ z. abs k * z) (Ord.abs_of_nonneg ℚ_algebra p p0) in
+            let top : k * p ≤ abs (k * p) = Ord.≤-abs ℚ_algebra (k * p) in
+            let bottom : neg (k * p) ≤ abs (k * p) = Ord.neg-≤-abs ℚ_algebra (k * p) in
+            let goal : abs (k * p - d) ≤ abs d - abs k * p =
+              Ord.abs-≤ ℚ_algebra (k * p - d) (abs d - abs k * p)
+                (lin (top & prod & ad & inside & zero) (reify atom) unfold follows in tt)
+                (lin (bottom & prod & ad & inside & zero) (reify atom) unfold follows in tt) in
+            goal
+          | inr dm ↦
+            let neg-d : 𝟘 < neg d = dm in
+            let k0 : 𝟘 ≤ neg k =
+              nonneg-of-product (neg k) (neg d) neg-d (lin sign (reify atom) unfold follows in tt) in
+            let ak : abs k ≡ neg k =
+              Ord.abs_of_nonpos ℚ_algebra k (lin k0 (reify atom) unfold follows in tt) in
+            let ad : abs d ≡ neg d = Ord.abs_of_nonpos ℚ_algebra d dn in
+            let kp : neg k * p ≤ neg d = subst (λ z. neg k * p ≤ z) ad (subst (λ z. z * p ≤ abs d) ak inside) in
+            let goal : abs (k * p - d) ≤ neg d - neg k * p =
+              Ord.abs-≤ ℚ_algebra (k * p - d) (neg d - neg k * p)
+                (lin (Ord.≤_refl ℚ_algebra d) (reify atom) unfold follows in tt)
+                (lin kp (reify atom) unfold follows in tt) in
+            subst (λ z. abs (k * p - d) ≤ z - abs k * p) (sym ad)
+              (subst (λ z. abs (k * p - d) ≤ neg d - z * p) (sym ak) goal)
+        ]
+    ]
+
+-- ---- Sizes
+
+-- The distance per unit of jerk of times that take at most 7001 s.
+pub path-size : (r h c : ℚ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c → span r h c ≤ nat 7001
+    → (𝟘 ≤ path r h c) × (path r h c ≤ nat 549755813888)
+path-size r h c r0 h0 c0 long =
+    let s = r + h in
+    let w = (r + r) + (h + c) in
+    let s0 : 𝟘 ≤ s = lin (r0 & h0) (reify atom) unfold follows in tt in
+    let w0 : 𝟘 ≤ w = lin (r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let rr : r ≤ nat 1751 = lin (long & h0 & c0) (reify atom) unfold follows in tt in
+    let ss : s ≤ nat 3501 = lin (long & h0 & c0 & r0) (reify atom) unfold follows in tt in
+    let ww : w ≤ nat 7001 = lin (long & r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let q = r * s in
+    let q0 : 𝟘 ≤ q = times-nonneg r s r0 s0 in
+    let q1 : q ≤ nat 1751 * s = mono-times r (nat 1751) s rr s0 in
+    let q2 : q ≤ nat 6130251 = lin (q1 & ss) (reify atom) unfold follows in tt in
+    let p1 : q * w ≤ nat 6130251 * w = mono-times q (nat 6130251) w q2 w0 in
+    (times-nonneg q w q0 w0, lin (p1 & ww) (reify atom) unfold follows in tt)
+
+-- The reach of the jerk x that the bounds give, from a witness y that is short by at most e.
+pub reach : (x y m D p e : ℚ) → 𝟘 ≤ x → 𝟘 ≤ p → p ≤ nat 549755813888 → x * p ≤ m → m ≤ D
+    → y ≤ grow x → m - e ≤ y * p → e ≤ (11 // 1000000000 - 1 // 1000000000) + (30 // (2 ^ 53)) * D
+    → m - x * p ≤ short D
+reach x y m D p e x0 p0 pmax inside longest under close small =
+    let grown : y * p ≤ grow x * p = mono-times y (grow x) p under p0 in
+    let split : grow x * p ≡ x * p + ulp * (x * p) + tiny * p = ring (reify atom) (unfold alike in tt) in
+    let u0 : 𝟘 ≤ ulp = unfold computes in tt in
+    let t0 : 𝟘 ≤ tiny = unfold computes in tt in
+    let a : ulp * (x * p) ≤ ulp * D =
+      lin (u0 ✕ ≤_trans _ _ _ inside longest) (reify atom) unfold follows in tt in
+    let b : tiny * p ≤ tiny * nat 549755813888 = lin (t0 ✕ pmax) (reify atom) unfold follows in tt in
+    let c : tiny * nat 549755813888 ≤ 1 // 1000000000 = unfold computes in tt in
+    let d : ulp ≡ 2 // (2 ^ 53) = half-ulp in
+    let e2 : ulp * D ≡ (2 // (2 ^ 53)) * D = ap (λ z. z * D) d in
+    let D0 : 𝟘 ≤ D =
+      ≤_trans _ _ _ (times-nonneg x p x0 p0) (≤_trans _ _ _ inside longest) in
+    lin (close & grown & split & a & b & c & e2 & small) (reify atom) unfold follows in tt
+  where
+    half-ulp : ulp ≡ 2 // (2 ^ 53)
+    half-ulp = //_same 1 (2 ^ 52) 2 (2 ^ 53) omega omega omega
+
+-- ---- One axis
+
+pub good : (q : JointV) (D : ℚ) (p : ProfileV) (r h c : Float)
+    → Good-joint q → Times r h c → Built q r h c p
+    → span (val r) (val h) (val c) ≤ nat 7001
+    → span (val r) (val h) (val c) ≤ horizon * (𝟙 + ulp) + eta
+    → (y e : ℚ) → 𝟘 ≤ y → y ≤ val q.3 → y * val r ≤ loose (val q.2)
+    → y * rise (val r) (val h) ≤ loose (val q.1) → y * path (val r) (val h) (val c) ≤ mag q
+    → mag q - e ≤ y * path (val r) (val h) (val c)
+    → e ≤ (11 // 1000000000 - 1 // 1000000000) + (30 // (2 ^ 53)) * D
+    → mag q ≤ D
+    → Good q D p
+good q D (p0, p1, p2, p3) r h c ok times built long short-time y e y0 yj ya yv ym close small longest =
+    let same-r : p0 ≡ r = built.0 in
+    let same-h : p1 ≡ h = built.1 in
+    let same-c : p2 ≡ c = built.2 in
+    let k = val p3 in
+    let r0 = times.1 in
+    let h0 = times.2 in
+    let c0 = times.3 in
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let P = path R H C in
+    let bounds = built.5 in
+    let x = abs k in
+    let size = path-size R H C r0 h0 c0 long in
+    let under : y ≤ grow x = bounds.5 y y0 yj ya yv ym in
+    let short-of : mag q - x * P ≤ short D =
+      reach x y (mag q) D P e bounds.0 size.0 size.1 bounds.4 longest under close small in
+    let travel : Travel R H C k ≡ k * P = ring (reify atom) (unfold alike in tt) in
+    let abs-travel : abs (Travel R H C k) ≡ x * P =
+      ap abs travel ∙ Ord.abs-mul ℚ_algebra k P
+      ∙ ap (λ z. x * z) (Ord.abs_of_nonneg ℚ_algebra P size.0) in
+    let near : abs (k * P - val q.0) ≤ mag q - x * P = gap k (val q.0) P size.0 built.4 bounds.4 in
+    let off : abs (Travel R H C k - val q.0) ≤ short D =
+      subst (λ z. abs (z - val q.0) ≤ short D) (sym travel) (≤_trans _ _ _ near short-of) in
+    let inside : abs (Travel R H C k) ≤ mag q = subst (λ z. z ≤ mag q) (sym abs-travel) bounds.4 in
+    let lasts : span R H C ≤ horizon * (𝟙 + ulp) + eta = short-time in
+    let phases = real-phases (rat R) (rat H) (rat C) (rat x)
+          (rat_mono 𝟘 _ r0) (rat_mono 𝟘 _ h0) (rat_mono 𝟘 _ c0) (rat_mono 𝟘 _ bounds.0) in
+    let moved = exact-motion (r, h, c, p3) in
+    let result : Good q D (r, h, c, p3) =
+      ((times.0.0, times.0.1, times.0.2, built.3),
+       (r0, h0, c0),
+       (bounds.1, bounds.2, bounds.3),
+       built.4,
+       (inside, off),
+       lasts,
+       moved,
+       phases) in
+    subst (λ z. Good q D z) (sym (ap₃ same-r same-h same-c)) result
+  where
+    ap₃ : p0 ≡ r → p1 ≡ h → p2 ≡ c → ◌≡◌ {A = ProfileV} (p0, p1, p2, p3) (r, h, c, p3)
+    ap₃ a b c' = rw (a, b, c') refl
