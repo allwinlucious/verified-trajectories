@@ -1,0 +1,354 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/solve.rt.
+from Rattle.multi_axis.crate.needs use
+    solve-exact-returns-then-x-eq0-goal, solve-exact-returns-goal, solve-magnitude-returns-goal,
+    solve-loosen-returns-goal, solve-valid-returns-clause-no-goal,
+    solve-all_valid-returns-then-not-valid-clause-no-goal, solve-all_valid-returns-clause-yes-goal,
+    solve-longest-loop-q-init-goal, solve-longest-loop-q-preserved-goal, solve-longest-returns-goal,
+    solve-holds-times-left-requires-goal, solve-holds-at_most-requires-goal,
+    solve-holds-returns-then-not-at_most-clause-no-goal, solve-holds-returns-clause-yes-goal,
+    solve-jerk-last-requires-clause-at_low-goal, solve-jerk-last-requires-clause-at_high-goal,
+    solve-jerk-returns-goal, solve-profile-returns-goal
+from Rattle.multi_axis.crate.proofs.Math use
+    eq-zero, magnitude-neg, magnitude-pos, total, zero-val, negative, not-lt-zero, q_le_or_pos,
+    limit-positive, times-nonneg, mono-times, loose-nonneg, one-over
+from Rattle.multi_axis.crate.proofs.Words use
+    value-to_bits, value-nonneg, value-next, word-zero, word-hi, word-val, finite-word
+use Rattle.multi_axis.specs as S
+from Rattle.multi_axis.specs use Cap, Each, Good-joint, Any, mag, grow, loose, rise, path
+from Rattle.position_jerk.specs use zero, limit_hi
+from Rattle.position_jerk.types use motion-Error, InvalidInput
+from RattleGenerated.Prelude use List, [], ℕ, false, true, ◌∷◌, ◌++◌, ⊤
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from native.Rat use <_irrefl
+use RattleFloats.Ieee as F
+from std.Bool use false≢true
+from reals.Rational.Rat use abs, neg, ◌≤◌, ◌<◌, ◌-◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+from std.Path use subst₂
+use reals.Solver.Order as Ord
+from RattleFloats.Solve.Rat use ◌✕◌
+from RattleFloats.Proofs.Fractions use //_same, add-//, nat-mul-//
+from RattleFloats.Value use IsFinite, val
+from Prim.Native.Nat use ◌^◌, ◌+◌ as ◌+ₙ◌
+from reals.Rational.Rat use nat, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌
+from Rattle.position_jerk.specs use value
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, multiple, ◌&◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+
+pub solve-exact-returns-then-x-eq0 {𝓁} : solve-exact-returns-then-x-eq0-goal {𝓁}
+solve-exact-returns-then-x-eq0 k =
+    k.zero.ensures.value ∙ sym (eq-zero k.args.x k.requires.finite k.if-x-eq0.is)
+
+pub solve-exact-returns {𝓁} : solve-exact-returns-goal {𝓁}
+solve-exact-returns k =
+    k.decode.ensures.value ∙ ap value k.to_bits.ensures.value
+    ∙ value-to_bits k.args.x k.requires.finite k.ranges.x.0
+
+pub solve-magnitude-returns {𝓁} : solve-magnitude-returns-goal {𝓁}
+solve-magnitude-returns k =
+    elim k.if-x-lt0.branch [
+      | inl way ↦ rw way.value-is (magnitude-neg k.args.x way.if-x-lt0.is)
+      | inr way ↦ rw way.value-is (magnitude-pos k.args.x way.if-x-lt0.is)
+    ]
+
+pub solve-loosen-returns {𝓁} : solve-loosen-returns-goal {𝓁}
+solve-loosen-returns k =
+    let split : 9007199254740997 // (2 ^ 53) ≡ (9007199254740992 // (2 ^ 53)) + (5 // (2 ^ 53)) =
+      add-// 9007199254740992 5 (2 ^ 53) in
+    let one : 9007199254740992 // (2 ^ 53) ≡ 𝟙 = //_same 9007199254740992 (2 ^ 53) 1 1 omega omega omega in
+    let five : 5 // (2 ^ 53) ≡ nat 5 * (1 // (2 ^ 53)) = sym (nat-mul-// 5 1 (2 ^ 53)) in
+    rw (k.times.ensures.value, k.constant.ensures.value, k.exact.ensures.value, split, one, five) refl
+
+-- ---- Which inputs are accepted
+
+pub solve-valid-returns-clause-no {𝓁} : solve-valid-returns-clause-no-goal {𝓁}
+solve-valid-returns-clause-no k stopped good =
+    elim k.after-match-run_case.branch [
+      | inl way ↦
+        let refused = rw (way.in-Err.is, way.in-InvalidInput.is) at k.run_case.ensures.answer in
+        let parts = rw k.fields_of-q.is at good in
+        refused.lower ((tt, unfold S.Cap in zero-le), parts.1, parts.2, parts.3)
+      | inr way ↦ absurd (false≢true (sym stopped ∙ way.value-is))
+    ]
+  where
+    zero-le : 𝟘 ≤ val (of_bits binary64 0)
+    zero-le = subst (λ z. 𝟘 ≤ z) (sym zero-val) (Ord.≤_refl ℚ_algebra 𝟘)
+
+pub solve-all_valid-returns-then-not-valid-clause-no {𝓁} : solve-all_valid-returns-then-not-valid-clause-no-goal {𝓁}
+solve-all_valid-returns-then-not-valid-clause-no k _ every =
+    let here = k.loop-q.invariant.1 every in
+    let split : k.loop-q.q-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new =
+      grind (k.next.ensures.value, k.in-Some.is) in
+    let both = subst (Each Good-joint) split here in
+    k.valid.ensures.no k.if-not-valid.is both.0
+
+pub solve-all_valid-returns-clause-yes {𝓁} : solve-all_valid-returns-clause-yes-goal {𝓁}
+solve-all_valid-returns-clause-yes k _ =
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    k.loop-q.invariant.0 (subst (Each Good-joint) (sym empty) tt)
+
+-- ---- The longest distance
+
+pub solve-longest-loop-q-init {𝓁} : solve-longest-loop-q-init-goal {𝓁}
+solve-longest-loop-q-init k =
+    let start : k.into_iter.result ≡ k.args.joints.now = grind (k.into_iter.ensures.value) in
+    let none : val (of_bits binary64 0) ≡ 𝟘 = zero-val in
+    (subst (Each Good-joint) (sym start) k.requires,
+     tt,
+     subst (λ z. 𝟘 ≤ z) (sym none) (Ord.≤_refl ℚ_algebra 𝟘),
+     λ D _ every. subst (Each (λ q. mag q ≤ D)) start every,
+     λ x some. subst (Any (λ q. mag q ≡ x)) start some,
+     inl none)
+
+pub solve-longest-loop-q-preserved {𝓁} : solve-longest-loop-q-preserved-goal {𝓁}
+solve-longest-loop-q-preserved k =
+    let inv = k.loop-q.invariant in
+    let head = k.in-Some.field-0.now in
+    let tail = k.borrow-next.new in
+    let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
+    let good = subst (Each Good-joint) split inv.0 in
+    let m = k.magnitude-m.result in
+    let fields : head.0 ≡ k.fields_of-q.distance = ap (λ q. q.0) k.fields_of-q.is in
+    let finite : IsFinite m =
+      k.magnitude-m.ensures.value.1 (subst IsFinite fields good.0.0) in
+    let is : val m ≡ mag head = k.magnitude-m.ensures.value.0 ∙ ap (λ x. abs (val x)) (sym fields) in
+    let nonneg : 𝟘 ≤ val m = subst (λ z. 𝟘 ≤ z) (sym is) (Ord.abs_nonneg ℚ_algebra (val head.0)) in
+    let under : (D : ℚ) → mag head ≤ D → Each (λ q. mag q ≤ D) tail
+        → Each (λ q. mag q ≤ D) k.loop-q.q-iterator =
+      λ D h rest. subst (Each (λ q. mag q ≤ D)) (sym split) (h, rest) in
+    let somewhere : (x : ℚ) → Any (λ q. mag q ≡ x) (head ∷ tail)
+        → Any (λ q. mag q ≡ x) k.args.joints.now =
+      λ x some. inv.4 x (subst (Any (λ q. mag q ≡ x)) (sym split) some) in
+    elim k.if-best-m.branch [
+      | inl way ↦
+        let larger : val k.loop-q.best < val m =
+          (lt_iff k.loop-q.best m inv.1 finite).0 (T_of_true _ way.if-best-m.is) in
+        rw way.best-is
+          (good.1, finite, nonneg,
+           λ D top rest.
+             let mine : mag head ≤ D = subst (λ z. z ≤ D) is top in
+             let old : val k.loop-q.best ≤ D = lin (larger & top) (reify atom) unfold follows in tt in
+             inv.3 D old (under D mine rest),
+           λ x some. somewhere x (inr some),
+           inr (somewhere (val m) (inl (sym is))))
+      | inr way ↦
+        let smaller : val m ≤ val k.loop-q.best =
+          elim (total (val m) (val k.loop-q.best)) [
+            | inl ok ↦ ok
+            | inr other ↦ elim (q_le_or_pos (val m - val k.loop-q.best)) [
+              | inl same ↦ lin same (reify atom) unfold follows in tt
+              | inr more ↦
+                let lt : val k.loop-q.best < val m = lin more (reify atom) unfold follows in tt in
+                let yes = (lt_iff k.loop-q.best m inv.1 finite).1 lt in
+                absurd (false≢true (sym way.if-best-m.is ∙ true_of_T _ yes))
+              ]
+          ] in
+        rw way.best-is
+          (good.1, inv.1, inv.2,
+           λ D top rest.
+             let mine : mag head ≤ D = subst (λ z. z ≤ D) is (≤_trans _ _ _ smaller top) in
+             inv.3 D top (under D mine rest),
+           λ x some. somewhere x (inr some),
+           inv.5)
+    ]
+
+pub solve-longest-returns {𝓁} : solve-longest-returns-goal {𝓁}
+solve-longest-returns k =
+    let inv = k.loop-q.invariant in
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    let best = k.loop-q.best in
+    (inv.1,
+     (inv.3 (val best) (Ord.≤_refl ℚ_algebra (val best))
+        (subst (Each (λ q. mag q ≤ val best)) (sym empty) tt),
+      inv.5))
+
+-- ---- Whether a word satisfies the bounds
+
+pub solve-holds-times-left-requires {𝓁} : solve-holds-times-left-requires-goal {𝓁}
+solve-holds-times-left-requires k =
+    let split : k.loop-c.c-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new =
+      grind (k.next.ensures.value, k.in-Some.is) in
+    let short = rw k.fields_of-c.is at (subst S.Short split k.loop-c.invariant.0).0 in
+    omega only (k.decode-f.ensures.size, short.0)
+
+pub solve-holds-at_most-requires {𝓁} : solve-holds-at_most-requires-goal {𝓁}
+solve-holds-at_most-requires k =
+    let split : k.loop-c.c-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new =
+      grind (k.next.ensures.value, k.in-Some.is) in
+    let short = rw k.fields_of-c.is at (subst S.Short split k.loop-c.invariant.0).0 in
+    omega only (k.decode-f.ensures.size, k.times-left.ensures.size, short.0, short.1)
+
+pub solve-holds-returns-then-not-at_most-clause-no {𝓁} : solve-holds-returns-then-not-at_most-clause-no-goal {𝓁}
+solve-holds-returns-then-not-at_most-clause-no k _ every =
+    let split : k.loop-c.c-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new =
+      grind (k.next.ensures.value, k.in-Some.is) in
+    let both = subst (S.Under (value k.args.x)) split (k.loop-c.invariant.2 every) in
+    let head = rw k.fields_of-c.is at both.0 in
+    let above = k.at_most.ensures.back k.if-not-at_most.is in
+    let left : k.times-left.result.0 ≡ value k.args.x * k.fields_of-c.a.0 =
+      k.times-left.ensures.value ∙ ap (λ z. z * k.fields_of-c.a.0) k.decode-f.ensures.value in
+    let bad : k.fields_of-c.b.0 < k.fields_of-c.b.0 = lin (above & head & left) (reify atom) unfold follows in tt in
+    absurd (<_irrefl k.fields_of-c.b.0 bad)
+
+pub solve-holds-returns-clause-yes {𝓁} : solve-holds-returns-clause-yes-goal {𝓁}
+solve-holds-returns-clause-yes k _ =
+    let empty : k.loop-c.c-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    k.loop-c.invariant.1 (subst (S.Under (value k.args.x)) (sym empty) tt)
+
+-- ---- The largest jerk
+
+pub solve-jerk-last-requires-clause-at_low {𝓁} : solve-jerk-last-requires-clause-at_low-goal {𝓁}
+solve-jerk-last-requires-clause-at_low k =
+    let caps : k.deref.result.now ≡
+        [ (k.constant.result, k.exact.result), (k.exact-2.result, k.loosen.result),
+          (k.peak.result, k.loosen-2.result), (k.whole.result, k.exact-3.result) ] =
+      grind (k.new-caps.ensures.value, k.push.ensures.value, k.push-2.ensures.value, k.push-3.ensures.value,
+             k.push-4.ensures.value, k.deref.ensures.value) in
+    let good = k.requires.joint in
+    let zero : value 0 ≡ 𝟘 = ≤_antisymm (value 0) 𝟘 word-zero (value-nonneg 0 omega) in
+    let under : (a b : ℚ) → 𝟘 ≤ b → value 0 * a ≤ b = λ a b nn.
+      lin (nn & multiple a zero) (reify atom) unfold follows in tt in
+    let j0 : 𝟘 ≤ k.exact.result.0 =
+      let is : k.exact.result.0 ≡ val k.args.q.3 =
+        k.exact.ensures.value ∙ ap (λ q. val q.3) (sym k.fields_of-q.is) in
+      let positive = limit-positive k.args.q.3 good.3 in
+      lin (positive & is) (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ k.loosen.result.0 =
+      let is : k.loosen.result.0 ≡ loose (val k.args.q.2) =
+        k.loosen.ensures.value ∙ ap (λ q. loose (val q.2)) (sym k.fields_of-q.is) in
+      let positive = limit-positive k.args.q.2 good.2 in
+      subst (λ z. 𝟘 ≤ z) (sym is) (loose-nonneg _ (lin positive (reify atom) unfold follows in tt)) in
+    let v0 : 𝟘 ≤ k.loosen-2.result.0 =
+      let is : k.loosen-2.result.0 ≡ loose (val k.args.q.1) =
+        k.loosen-2.ensures.value ∙ ap (λ q. loose (val q.1)) (sym k.fields_of-q.is) in
+      let positive = limit-positive k.args.q.1 good.1 in
+      subst (λ z. 𝟘 ≤ z) (sym is) (loose-nonneg _ (lin positive (reify atom) unfold follows in tt)) in
+    let m0 : 𝟘 ≤ k.exact-3.result.0 =
+      let is : k.exact-3.result.0 ≡ abs (val k.fields_of-q.distance) =
+        k.exact-3.ensures.value ∙ k.magnitude-m.ensures.value.0 in
+      subst (λ z. 𝟘 ≤ z) (sym is) (Ord.abs_nonneg ℚ_algebra (val k.fields_of-q.distance)) in
+    subst (S.Under (value 0)) (sym caps)
+      (under _ _ j0, (under _ _ a0, (under _ _ v0, (under _ _ m0, tt))))
+
+pub solve-jerk-last-requires-clause-at_high {𝓁} : solve-jerk-last-requires-clause-at_high-goal {𝓁}
+solve-jerk-last-requires-clause-at_high k every =
+    let caps : k.deref.result.now ≡
+        [ (k.constant.result, k.exact.result), (k.exact-2.result, k.loosen.result),
+          (k.peak.result, k.loosen-2.result), (k.whole.result, k.exact-3.result) ] =
+      grind (k.new-caps.ensures.value, k.push.ensures.value, k.push-2.ensures.value, k.push-3.ensures.value,
+             k.push-4.ensures.value, k.deref.ensures.value) in
+    let all = subst (S.Under (value 4741671816366391296)) caps every in
+    let good = k.requires.joint in
+    let one : k.constant.result.0 ≡ 𝟙 = k.constant.ensures.value ∙ one-over in
+    let is : k.exact.result.0 ≡ val k.args.q.3 =
+      k.exact.ensures.value ∙ ap (λ q. val q.3) (sym k.fields_of-q.is) in
+    let high = good.3.2 in
+    let bad : value 4741671816366391296 < value 4741671816366391296 =
+      lin (all.0 & high & word-hi & is & multiple (value 4741671816366391296) one)
+        (reify atom) unfold follows in tt in
+    <_irrefl (value 4741671816366391296) bad
+
+pub solve-jerk-returns {𝓁} : solve-jerk-returns-goal {𝓁}
+solve-jerk-returns k =
+    let caps : k.deref.result.now ≡
+        [ (k.constant.result, k.exact.result), (k.exact-2.result, k.loosen.result),
+          (k.peak.result, k.loosen-2.result), (k.whole.result, k.exact-3.result) ] =
+      grind (k.new-caps.ensures.value, k.push.ensures.value, k.push-2.ensures.value, k.push-3.ensures.value,
+             k.push-4.ensures.value, k.deref.ensures.value) in
+    let w = k.last.result in
+    let under = k.last.ensures.range.1 in
+    let spelled : k.from_bits.result ≡ of_bits binary64 w = k.from_bits.ensures.value in
+    let finite : IsFinite k.from_bits.result =
+      subst IsFinite (sym spelled) (finite-word w (omega only (under))) in
+    let is : val k.from_bits.result ≡ value w = ap val spelled ∙ word-val w (omega only (under)) in
+    let fits = subst (S.Under (value w)) caps k.last.ensures.fits in
+    let one : k.constant.result.0 ≡ 𝟙 = k.constant.ensures.value ∙ one-over in
+    let jj : k.exact.result.0 ≡ val k.args.q.3 =
+      k.exact.ensures.value ∙ ap (λ q. val q.3) (sym k.fields_of-q.is) in
+    let rr : k.exact-2.result.0 ≡ val k.args.r = k.exact-2.ensures.value in
+    let aa : k.loosen.result.0 ≡ loose (val k.args.q.2) =
+      k.loosen.ensures.value ∙ ap (λ q. loose (val q.2)) (sym k.fields_of-q.is) in
+    let pp : k.peak.result.0 ≡ rise (val k.args.r) (val k.args.h) = k.peak.ensures.value in
+    let vv : k.loosen-2.result.0 ≡ loose (val k.args.q.1) =
+      k.loosen-2.ensures.value ∙ ap (λ q. loose (val q.1)) (sym k.fields_of-q.is) in
+    let ww : k.whole.result.0 ≡ path (val k.args.r) (val k.args.h) (val k.args.c) = k.whole.ensures.value in
+    let mm : k.exact-3.result.0 ≡ mag k.args.q =
+      k.exact-3.ensures.value ∙ k.magnitude-m.ensures.value.0
+      ∙ ap (λ q. abs (val q.0)) (sym k.fields_of-q.is) in
+    let x = value w in
+    let bj : x ≤ val k.args.q.3 =
+      lin (fits.0 & jj & multiple x one) (reify atom) unfold follows in tt in
+    let ba : x * val k.args.r ≤ loose (val k.args.q.2) =
+      subst₂ (λ a b. x * a ≤ b) rr aa fits.1.0 in
+    let bv : x * rise (val k.args.r) (val k.args.h) ≤ loose (val k.args.q.1) =
+      subst₂ (λ a b. x * a ≤ b) pp vv fits.1.1.0 in
+    let bm : x * path (val k.args.r) (val k.args.h) (val k.args.c) ≤ mag k.args.q =
+      subst₂ (λ a b. x * a ≤ b) ww mm fits.1.1.1.0 in
+    let times = k.requires.times in
+    let r0 = times.1 in
+    let h0 = times.2 in
+    let c0 = times.3 in
+    let p0 : 𝟘 ≤ rise (val k.args.r) (val k.args.h) =
+      times-nonneg _ _ r0 (lin (r0 & h0) (reify atom) unfold follows in tt) in
+    let w0 : 𝟘 ≤ path (val k.args.r) (val k.args.h) (val k.args.c) =
+      times-nonneg _ _ p0 (lin (r0 & h0 & c0) (reify atom) unfold follows in tt) in
+    let largest : (y : ℚ) → 𝟘 ≤ y → y ≤ val k.args.q.3 → y * val k.args.r ≤ loose (val k.args.q.2)
+        → y * rise (val k.args.r) (val k.args.h) ≤ loose (val k.args.q.1)
+        → y * path (val k.args.r) (val k.args.h) (val k.args.c) ≤ mag k.args.q → y ≤ grow x =
+      λ y y0 yj ya yv ym.
+        elim (total y (value (w +ₙ 1))) [
+          | inl low ↦ ≤_trans _ _ _ low (value-next w (omega only (under)))
+          | inr over ↦
+            let n = value (w +ₙ 1) in
+            let c1 : n * k.constant.result.0 ≤ k.exact.result.0 =
+              lin (over & yj & jj & multiple n one) (reify atom) unfold follows in tt in
+            let c2 : n * k.exact-2.result.0 ≤ k.loosen.result.0 =
+              subst₂ (λ a b. n * a ≤ b) (sym rr) (sym aa) (≤_trans _ _ _ (mono-times n y _ over r0) ya) in
+            let c3 : n * k.peak.result.0 ≤ k.loosen-2.result.0 =
+              subst₂ (λ a b. n * a ≤ b) (sym pp) (sym vv) (≤_trans _ _ _ (mono-times n y _ over p0) yv) in
+            let c4 : n * k.whole.result.0 ≤ k.exact-3.result.0 =
+              subst₂ (λ a b. n * a ≤ b) (sym ww) (sym mm) (≤_trans _ _ _ (mono-times n y _ over w0) ym) in
+            absurd (k.last.ensures.next
+                      (subst (S.Under (value (w +ₙ 1))) (sym caps) (c1, (c2, (c3, (c4, tt))))))
+        ] in
+    (finite,
+    (subst (λ z. 𝟘 ≤ z) (sym is) (value-nonneg w (omega only (under))),
+     subst (λ z. z ≤ val k.args.q.3) (sym is) bj,
+     subst (λ z. z * val k.args.r ≤ loose (val k.args.q.2)) (sym is) ba,
+     subst (λ z. z * rise (val k.args.r) (val k.args.h) ≤ loose (val k.args.q.1)) (sym is) bv,
+     subst (λ z. z * path (val k.args.r) (val k.args.h) (val k.args.c) ≤ mag k.args.q) (sym is) bm,
+     rw is largest))
+pub solve-profile-returns {𝓁} : solve-profile-returns-goal {𝓁}
+solve-profile-returns k =
+    let q = k.fields_of-q in
+    let good = rw q.is at k.requires.joint in
+    let at : k.args.q.0 ≡ q.distance = ap (λ j. j.0) q.is in
+    let x = k.jerk-k.result in
+    let jerk = k.jerk-k.ensures.value in
+    let x0 : 𝟘 ≤ val x = jerk.1.0 in
+    elim k.if-distance-lt0.branch [
+      | inl way ↦
+        let n = neg_val x jerk.0 in
+        let is : k.if-distance-lt0.k ≡ F.neg x = way.k-is ∙ way.k.is in
+        let d : val q.distance ≤ 𝟘 = negative q.distance good.0 way.if-distance-lt0.is in
+        let size : abs (val (F.neg x)) ≡ val x =
+          ap abs n.1 ∙ Ord.abs-neg ℚ_algebra (val x) ∙ Ord.abs_of_nonneg ℚ_algebra (val x) x0 in
+        let sign : 𝟘 ≤ val (F.neg x) * val k.args.q.0 =
+          let p : 𝟘 ≤ neg (val x) * val q.distance = lin (x0 ✕ d) (reify atom) unfold follows in tt in
+          rw (at, n.1) p in
+        rw is (refl, refl, refl, n.0, sign, rw size jerk.1)
+      | inr way ↦
+        let d : 𝟘 ≤ val q.distance = not-lt-zero q.distance good.0 way.if-distance-lt0.is in
+        let size : abs (val x) ≡ val x = Ord.abs_of_nonneg ℚ_algebra (val x) x0 in
+        let sign : 𝟘 ≤ val x * val k.args.q.0 =
+          let p : 𝟘 ≤ val x * val q.distance = lin (x0 ✕ d) (reify atom) unfold follows in tt in
+          rw (at) p in
+        rw way.k-is (refl, refl, refl, jerk.0, sign, rw size jerk.1)
+    ]
