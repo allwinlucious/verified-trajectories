@@ -73,11 +73,18 @@ move.duration      # 1.3833333333333333 s
 move.sample(0.5)   # State(p=0.3083333333333333, v=0.9999999999999999, a=0.0)
 ```
 
-**No theorem says that the sampled motion stays within the limits or ends on the target.** What is proved: `plan`
-answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact state
-of the planned phases, rounded toward zero. The tests check the limits and the end state at about a hundred times of
-each motion they plan, and a test is not a proof. There is no control loop yet, and the
-[spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+**What is proved** about every motion that `plan` returns (the `safe` contract of
+[`plan`](rattle/motion/src/plan.rt), spelled out in [`specs.Safe`](rattle/motion/specs/Lib.antt)), for every time and
+for what `sample` returns, rounding included:
+
+- `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
+  holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
+- With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
+- The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
+  target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
+
+Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
+rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
 
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
 answer raise `motion.InvalidInput` or `motion.TrajectoryDuration`. Build the shared library once (x86-64 Linux, or
@@ -137,8 +144,8 @@ Each binary's and the library's statement is recorded in [`statements/`](stateme
 definition it uses changes without the record ([what that leaves out](tools/statements.py)).
 
 Using the library adds things no proof covers: the step that joins the proved crates into `libmotion.so`
-(`rattle_join`), the hand-written [header](include/motion.h) and [Python wrapper](python/motion/__init__.py), the
-pointers and structs a caller passes in, and the reading of each solver's phases that `sample` relies on (above).
+(`rattle_join`), the hand-written [header](include/motion.h) and [Python wrapper](python/motion/__init__.py), and the
+pointers and structs a caller passes in.
 [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
 else is assumed.
 

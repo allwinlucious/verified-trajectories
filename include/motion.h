@@ -45,8 +45,9 @@ typedef struct {
 } motion_trajectory;
 
 /* Plans a motion from input->current to input->target under input->limits: the solver for the
- * input answers, under its proved contract. No theorem says that what motion_sample returns
- * stays within the limits or ends on the target. */
+ * input answers, under its proved contract. It is proved that what motion_sample returns for
+ * the answered motion stays within the limits and ends on the target, within stated bounds:
+ * "The first version" in spec/library-and-online-loop.md. */
 uint32_t motion_plan(const motion_input *input, motion_trajectory *out);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.
