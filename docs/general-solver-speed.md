@@ -1,0 +1,275 @@
+# The general solver: why it takes milliseconds and how to reach microseconds
+
+This is about the verified binary in [`rattle/position_jerk_general/`](../rattle/position_jerk_general/NOTES.md) and its
+[spec](../spec/position-jerk-general-1dof.md). It is an investigation from 2026-12-23: no shipped code, contract or proof
+changed. The prototypes were plain Rust, unproved, and are not in the repository.
+
+**Short answer.**
+
+* About 97% of a call is spent in searches that try 64 binary64 words one after the other, each with exact integers of
+  about 34 limbs, and up to 275. Nothing in the contract asks for that.
+* Two changes bring the average from about 700 µs to about 9 µs: search from a floating-point guess, and store the exact
+  numbers without zero limbs. A third, trying each comparison on 128-bit integer enclosures first, brings it to about 4 µs.
+* The prototypes gave the same output as the shipped binary, bit for bit, on all 12,085 test cases.
+* The contract (`Answer`) stays as it is. The guess needs no proof. The rest is proof work on the arithmetic and on how
+  the search result is stated, not on the theorems about motions.
+* A bound on the number of steps per call can be proved. A bound in microseconds cannot, with the tools here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-speed-dark.png">
+  <img src="media/general-solver-speed-light.png" alt="Mean time per call on a log scale: shipped binary 698 µs, its plain Rust copy 1,461, unused tests left out 1,122, guesses alone 101, faster exact numbers alone 95, guesses with the shared ramps arithmetic 51, guesses with faster exact numbers 9.3, guesses with enclosures first 4.1">
+</picture>
+
+## How it was measured
+
+* **A plain Rust copy** was made from the crate's `.rt` files by deleting contracts and ghost code, nothing else. Its
+  output is identical to the shipped binary's on all cases, so its counts are those of the shipped algorithm.
+* **Cases:** 1,500 from each generator in [`range_test.py`](../tests/range_test.py), 1,519 generated states and 66 edge
+  cases, 12,085 in all.
+* **Machine:** an x86-64 cloud machine (Modal, CPU model not reported). It is faster than the one in the crate's notes, where
+  generated states took 1.3 ms.
+* **The copy is slower than the shipped binary:** 1.46 ms against 0.70 ms on generated states. It uses glibc's `malloc`,
+  and 35% or more of its instructions are in it; Rattle has its own allocator. So compare prototypes with the copy, and
+  expect less than the ratio for a change that mostly removes allocations. The enclosure path allocates nothing.
+
+| Mean µs per call | Shipped | Rust copy | Slowest, copy |
+|---|---:|---:|---:|
+| generated states | 699 | 1,461 | 12,350 |
+| one constant-jerk interval ahead | 771 | 1,635 | 15,151 |
+| gaps, speed saturation, small moves | 585 | 1,313 | 2,762 |
+| near the changes of regime | 707 | 1,655 | 3,537 |
+| the same over the whole range | 1,907 | 4,402 | 30,256 |
+| least times of about 7000 s | 658 | 1,442 | 15,828 |
+| the whole accepted range | 1,367 | 3,065 | 29,595 |
+| ends of the range | 1,098 | 2,474 | 28,671 |
+| edge cases | 1,859 | 3,915 | 10,229 |
+
+First 300 cases of each class. Refused inputs are included; they take about 0.1 ms.
+
+## Where the time goes
+
+### By stage
+
+Generated states, 18.7 million instructions a call in the copy:
+
+| Stage | Share of the time | What it does |
+|---|---:|---|
+| search for the least time | 74% | 64 exact tests `arrive`, one more against 7000 s |
+| reading the row off | 23% | 4 searches of 64 steps each, `floor` |
+| input checks, preparing the two sides | 2% | |
+| choosing direction and mode (`decide`) | 1% | |
+
+Over the whole range the first search takes 85 to 88%.
+
+### By number
+
+A call makes about 4,900 multiplications, 5,200 sums and 2,600 comparisons, with 33,000 allocations. Time follows the
+number of limb steps almost exactly (correlation 0.999 between their logarithms, about 6 ns a step in the copy). So a call
+is slow for one reason only: long numbers, many times.
+
+| Answered cases | Cases | Mean | Slowest | Limbs in the longest number compared: median, largest |
+|---|---:|---:|---:|---:|
+| all inputs zero or above 1e-100 | 4,098 | 2.6 ms | 18 ms | 34, 275 |
+| a tiny speed or displacement (below 1e-100) | 140 | 6.9 ms | 20 ms | 110, 209 |
+| a tiny end acceleration | 33 | 14.7 ms | 31 ms | 137, 270 |
+
+* **Ordinary inputs need a few limbs, and get 34.** The bisection is over words, so its first probe is about `2^-490` s.
+  The square and fourth power of such a number has thousands of binary places.
+* **Most of those limbs are zero.** Numbers keep trailing zero limbs, a positive and a negative part, and one common
+  exponent. `5e-324` beside `1` costs 17 limbs before the first multiplication.
+* **The slowest inputs have a subnormal end acceleration.** It is squared and cubed when the sides are prepared, and
+  `cruise_ge` then squares twice more. The twelve slowest cases were all in the ramp regime with a target level at or
+  above zero. A one-minute search for slow inputs found 65 ms in the copy; the [notes](../rattle/position_jerk_general/NOTES.md#running-time)
+  have 89 ms.
+
+### By regime
+
+`mode` is what `decide` chose; the regime is that of the last probe.
+
+| Mode, regime | Cases | Mean, copy | Share of `cruise_ge` |
+|---|---:|---:|---:|
+| level at or above zero, ramps without a hold | 847 | 6.3 ms | 54% |
+| level at or above zero, one hold | 501 | 3.6 ms | 28% |
+| level at or above zero, two holds or a cruise | 2,420 | 1.7 ms | 34% |
+| level below zero, peak held (modes 3 and 4) | 244 | 1.6 ms | 20% |
+| level below zero, peak not held (modes 5 and 6) | 234 | 1.8 ms | 35% |
+| refused as longer than 7000 s | 1,378 | 0.1 ms | |
+
+**A test is computed that nothing reads.** `arrive_ramp` and `arrive_held` work out all their conditions and then call
+`answer`, which picks. `cruise_ge`, the most expensive one, matters only in mode 2 and only above the speed limit's level.
+In the other modes it still runs 47 times a call.
+
+## The remedies
+
+Times are means over generated states. *All classes* is the mean of the eight classes above without the edge cases.
+
+| Prototype | Generated | All classes | Slowest case | Instructions |
+|---|---:|---:|---:|---:|
+| the copy | 1,461 µs | 2,181 µs | 30 ms | 18.7 M |
+| unused tests left out | 1,122 µs | 1,509 µs | 17 ms | 14.3 M |
+| that, with the shared `ramps` arithmetic | 776 µs | 1,164 µs | 16 ms | 8.8 M |
+| unused tests left out, faster exact numbers | 95 µs | 69 µs | 0.63 ms | 1.6 M |
+| guesses alone | 101 µs | 173 µs | 11 ms | 1.26 M |
+| guesses, unused tests left out, `ramps` arithmetic | 51 µs | 106 µs | 3.2 ms | 0.68 M |
+| guesses, unused tests left out, faster exact numbers | 9.3 µs | 7.8 µs | 79 µs | 0.156 M |
+| the last, double-double filter first | 5.1 µs | 4.7 µs | 169 µs | 0.061 M |
+| the last but one, **integer enclosures first** | **4.1 µs** | **3.5 µs** | **54 µs** | **0.053 M** |
+
+The first five rows were timed on 300 cases of each class, the others on all of them; "slowest" is over those cases, with
+the edge cases. Every prototype gave the right answer on all 12,085 cases. The last one also agreed with the exact prototypes on 4.1 million
+random inputs over the whole range, about half of them answered, and with the copy on 11,502.
+
+### Guesses before exact probes
+
+**What.** Evaluate the closed form of the regime in floating point, about twice double precision, and probe that word and
+the next. If the guess is wrong, step outward and then bisect, as `pick` does in
+[`ramps/src/motion.rt`](../rattle/ramps/src/motion.rt). The regime follows from a few comparisons in `f64`, since `decide` has already
+fixed the mode exactly. Then the least time is linear in the target (cruise), a square root (two holds), or a root of one
+quartic (a hold, or none), found by a safeguarded Newton iteration.
+
+**Gain.** 14 times alone. Probes for the time fall from 64 to 2.00 a call, for the row from 4 × 64 to 8.
+
+**What the guess has to get right.** All of these were misses first, at 66 to 83 probes each:
+
+* when the area turns back just after the target (modes 4 and 6), take the first of two nearly equal roots: approach from below, and use the longer
+  precision for the slope too;
+* respect the lowest allowed level, also when the final acceleration is negative;
+* bound the root by the coefficients, or a limit of `1e9` beside a small move uses up the iterations;
+* solve tiny motions scaled by a power of two, or the coefficients underflow.
+
+After that, 3 of the 12,085 cases needed more than 8 probes for the time. A miss costs time, never accuracy.
+
+**Proof cost: medium.** Nothing is claimed about the guess. But the contracts now say `result ≡ specs.bisect ...`, which
+names the midpoint search itself. They have to say what the search finds: the last word that passes, with the next one failing.
+That is `Last` in [`Grid.antt`](../rattle/position_jerk_general/proofs/Grid.antt), and the two theorems that use the
+search (`Grid.floored` and `Timed.least_close`) already use only `Last`. The work is in
+[`specs/Solve.antt`](../rattle/position_jerk_general/specs/Solve.antt), where `floor`, `least_time` and the rows are functions: they
+become relations or take the found words as arguments, and `Rows`, `Home`, `Whole` and `Lib` follow. `Answer`
+does not change. The recorded statement in `statements/` does, because it covers all of `specs/`.
+[`ramps`](../rattle/ramps/NOTES.md) has the same search proved with such a contract (`Bracket`).
+
+### Faster exact numbers
+
+**What.** A sign, one limb vector without zero limbs at either end, and an exponent that counts whole limbs. Sums need no bit
+shifts, comparisons need no subtraction, and products are loops over one buffer.
+
+**Gain.** 12 times alone, and 5.5 times on top of the guesses. It also takes most of the tail away. It helps
+every comparison, including those that a filter leaves over.
+
+The [`ramps`](../rattle/ramps/src/nat.rt) arithmetic is a smaller step, 1.4 times: this crate already has 64-bit limbs and
+aligned sums, and what `ramps` adds is fewer copies and reallocations. It is worth taking only as the place where the new
+numbers go, so that `velocity_state`, `position_state` and `position_jerk_state` get them too.
+
+**Proof cost: medium, and contained.** The contracts of `plus`, `times`, `sub`, `at_most` and `decode` stay. New are the loop
+invariants of an in-place product and of signed subtraction, and the trimming of zero limbs. Everything above the
+arithmetic is proved from those contracts and does not see the change. Not tried in Rattle.
+
+### Unused tests left out
+
+**What.** Return as soon as the mode has its answer, and compute `cruise_ge` only where it is read.
+
+**Gain.** 1.3 times on generated states, 1.7 near the changes of regime. With 2 probes instead of 64 it still
+counts, since each probe is then a larger part of the call.
+
+**Proof cost: low.** `specs/Model.antt` keeps its definitions. The program's functions branch where `answer` branches, and
+`model-arrive-returns` is one automatic call today (`grind_qf`). Expect a few such lines per function.
+
+### Fixed-size numbers
+
+Not as the only representation: the longest number compared had 275 limbs, so every number would take over 2 KB.
+As a first try with a fallback they are the enclosures below.
+
+### Integer enclosures first
+
+**What.** Keep a number as `m · 2^e` with a 128-bit `m`, and a bound `k` on the error in units of `2^e`. Short numbers are exact (`k = 0`).
+Products and sums are cut to 125 bits and add to `k`. A comparison answers *yes*, *no* or *not known*; only the last one builds the
+exact numbers. Far-apart exponents cost nothing.
+
+**Gain.** 2.3 times on top of the rest. On four classes (generated states, one interval ahead, gaps and small moves, near
+the changes of regime) no case needed an exact number. The other four large classes had 21 to 45 fallbacks in 1,500 calls each,
+and the 66 edge cases had 20, mostly while rounding the row, choosing the mode and probing the time.
+
+**Proof cost: medium to high, but the main risk is settled.** A small Rattle crate was built for this question: enclosures
+of unsigned 64-bit numbers with a cut product, a comparison with three answers, and a test made of both. The contracts say, for
+all rationals,
+
+    ensures { (p q : ℚ) → 𝟘 ≼ q → specs.Holds x p → specs.Holds y q → specs.Holds result (p ⊠ q) }
+    ensures { (p q : ℚ) → specs.Holds x p → specs.Holds y q → specs.Tells result p q }
+
+It builds with no axioms and no unproved modules, from about 70 lines of proof. The combined test needed no proof by hand.
+Still to do: signs, sums with different exponents, a 256-bit product from 64-bit parts, a version of `arrive`, `decide` and the
+row functions that can say *not known*, and the fallback. That is a second copy of `model.rt` and part of `solve.rt`, about 900
+lines, unless a trait over both kinds of numbers serves.
+
+### A floating-point filter
+
+**What.** The same idea with double-double numbers and a running error bound.
+
+**Gain.** Slightly less than the enclosures (5.1 µs), for two reasons. It is not exact on short numbers, so ties such as "the
+switch is exactly the limit" go to the exact numbers: it fell back 967 times in the 1,519
+generated calls while rounding the row. And underflow needs an extra term
+in every bound.
+
+**Proof cost: high.** Every operation needs a rounding-error theorem, with underflow. The first prototype got 3 of the 66
+edge cases wrong because one conversion ignored underflow. **Not recommended**, since the integer version is faster, simpler to
+prove and has no such case.
+
+## What is left at 4 µs
+
+The enclosure prototype on generated states, in nanoseconds:
+
+| Decode and check | Two sides | Direction and mode | Test against 7000 s | Test at zero | Guess | Two probes | Row |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 313 | 436 | 550 | 533 | 81 | 374 | 878 | 962 |
+
+The test against 7000 s can wait until the time is found, and is then a comparison of words, except next to 7000 s. The
+row repeats two decodings per probe. These might save another microsecond; that is an estimate, not a measurement.
+
+## Recommended order
+
+1. **Leave out the unused tests.** Small, and it makes everything after it cheaper to try.
+2. **State the search by what it finds, and probe guesses first.** The largest gain for its proof work. With the current
+   arithmetic about 100 µs in the copy, probably less in the binary.
+3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. About 10 µs.
+4. **Integer enclosures first,** in `ramps` as well. About 4 µs. Decide after step 3 whether the last factor of two is worth
+   a second set of model functions.
+
+Check each step with byte-identical output on the test cases, as was done for the other two state solvers.
+
+## What speed to expect
+
+* **After steps 1 to 3:** about 10 µs on average, and under 0.1 ms for nearly every input.
+* **After step 4:** 3 to 5 µs on average, and most calls under 10 µs.
+* **Below 1 µs:** not with this method. One exact-enough test costs about 0.4 µs, and a call needs at least the choice of direction,
+  two probes and the row.
+* **Outliers remain.** A one-minute search for slow inputs, run twice, still found 0.6 and 0.7 ms with enclosures, and 0.5 ms
+  with exact numbers only. These inputs have subnormal accelerations, exact ties and a missed guess (78 probes).
+
+These are prototype times on one machine. Rattle's compiler, allocator and bounds may shift them either way.
+
+## Can a time bound per call be proved?
+
+**Steps: yes.** The functions are total and the searches run on fuel, so the count is already finite by construction. Three
+bounds are needed, none proved yet:
+
+* **Probes.** The search in `pick` needed up to 83. A search that tries the guess and its neighbour and then bisects needs at most
+  2 + 64, by the same fuel argument as now. The row needs at most 4 such searches.
+* **Length of the numbers.** Every input is a multiple of `2^-1074` below `2^1024`, and each expression has a fixed
+  degree. The contracts already bound the exponents (`size`), but loosely, and say nothing about the number of limbs. That needs a
+  length clause on each operation.
+* **Work per operation.** At most the product of two lengths. To state the total, the functions would return a counter, or the
+  clauses would bound fuel times length.
+
+The provable bound would be far above the real worst case: all lengths and all probes at their largest together.
+
+**Microseconds: no.** Rattle has no contract about time, and its threat model excludes timing, and memory and stack can still
+run out. A limit in time can only be measured, for a given machine, by a search for slow inputs like the one above.
+With enclosures the ordinary path has a fixed number of operations on fixed-size numbers and no allocation, which makes such
+a measurement far more trustworthy than today's.
+
+## Not settled
+
+* No prototype was compiled by Rattle, except the small enclosure crate. The proof costs are judgements from reading the proofs.
+* The faster exact numbers and the new search contract were not tried in Rattle.
+* The effect of Rattle's allocator on steps 1 to 3 is not known; the shipped binary is 2.1 times faster than its Rust copy.
+* The worst inputs come from short random searches, not from an argument.
