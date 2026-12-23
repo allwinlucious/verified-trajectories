@@ -42,6 +42,22 @@ identical states.
 contact. The spline duration exceeds 4.39·10¹³ s. This outcome fails the
 time requirement.
 
+### The envelope proof, in progress
+
+These theorems hold for every real input, but **the binary does not use them yet**, so they change nothing in
+the table above. They replace the missing `Cover` argument (unit jerk, `l = u - b²/2`, `r = w - f²/2`, `l ≤ r`):
+
+| Module | Theorem |
+|---|---|
+| `Level` | `farthest`: no motion goes further than the profile of the same duration, in every regime at once |
+| `Level` | `tangent`: for z ≥ 0 the reached area lies above its tangents as a function of the duration |
+| `Place` | `placed`: every motion has the duration of a profile that is allowed for its end accelerations |
+| `Attain` | `crossing`, `dipping`: that profile is a motion within all the limits |
+| `Cut`, `First` | the first point where a continuous function reaches a level, from a decidable question about rationals |
+
+[`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
+they are for.
+
 ## Proof boundary
 
 [The total solver](src/motion.rt) works on binary64 words in the selected

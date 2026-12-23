@@ -1,0 +1,166 @@
+-- Every motion lasts exactly as long as some profile that starts from its own first
+-- acceleration and ends at its own last one. So a motion that reaches the target
+-- displacement gives such a profile with at least the wanted area.
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.crate.proofs.Compete use times_nonneg
+from Rattle.position_jerk_general.crate.proofs.Upper use classical
+from Rattle.position_jerk_general.crate.proofs.Level use Level, area, farthest, time, wanted
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-lt_of_≤, ≤_antisymm, ≤_of_not-lt as le_of_not_lt, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inr
+from std.Path use ap, sym, ◌≡◌, refl
+
+mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where
+
+  abbrev c : ℝ
+  c = w - ½ * f * f - (u - ½ * b * b)
+
+  -- Half of the time that is not spent on going straight from b to f.
+  abbrev x : ℝ
+  x = ½ * (t - f + b)
+
+  slope0 : (neg t ≤ f - b) × (f - b ≤ t)
+  slope0 =
+      let l = path.10 𝟘 t (≤_refl _) path.3 (≤_refl _) in
+      (lin (l.0 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt,
+       lin (l.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt)
+
+  -- The acceleration stays below both lines of slope 1 through its ends.
+  gain : c ≤ x * (x + f + f)
+  gain =
+      let s = ½ * (t + f - b) in
+      let s0 : 𝟘 ≤ s = lin slope0.0 (reify atom) unfold follows in tt in
+      let st : s ≤ t = lin slope0.1 (reify atom) unfold follows in tt in
+      let one = path.11 𝟘 s (≤_refl _) s0 st 𝟙 𝟙 b (λ y yl yh.
+        let l = path.10 𝟘 y (≤_refl _) yl (≤_trans _ _ _ yh st) in
+        lin (l.1 & of_≡ path.4) (reify atom) unfold follows in tt) in
+      let two = path.11 s t s0 st (≤_refl _) 𝟙 (neg 𝟙) (f + t) (λ y yl yh.
+        let l = path.10 y t (≤_trans _ _ _ s0 yl) yh (≤_refl _) in
+        lin (l.0 & of_≡ path.5) (reify atom) unfold follows in tt) in
+      lin (one & two & of_≡ path.6 & of_≡ path.7) (reify atom) unfold follows in tt
+
+  loss : x * (b + b - x) ≤ c
+  loss =
+      let s = ½ * (t - f + b) in
+      let s0 : 𝟘 ≤ s = lin slope0.1 (reify atom) unfold follows in tt in
+      let st : s ≤ t = lin slope0.0 (reify atom) unfold follows in tt in
+      let one = path.11 𝟘 s (≤_refl _) s0 st (neg 𝟙) 𝟙 (neg b) (λ y yl yh.
+        let l = path.10 𝟘 y (≤_refl _) yl (≤_trans _ _ _ yh st) in
+        lin (l.0 & of_≡ path.4) (reify atom) unfold follows in tt) in
+      let two = path.11 s t s0 st (≤_refl _) (neg 𝟙) (neg 𝟙) (t - f) (λ y yl yh.
+        let l = path.10 y t (≤_trans _ _ _ s0 yl) yh (≤_refl _) in
+        lin (l.1 & of_≡ path.5) (reify atom) unfold follows in tt) in
+      lin (one & two & of_≡ path.6 & of_≡ path.7) (reify atom) unfold follows in tt
+
+  -- With the limit in between, when there is time to reach it.
+  capped : a - f ≤ x → c ≤ a * (x + x) - (a - f) * (a - f)
+  capped long =
+      let lims = path.9 𝟘 (≤_refl _) path.3 in
+      let lime = path.9 t path.3 (≤_refl _) in
+      let α = a - b in
+      let β = t - (a - f) in
+      let α0 : 𝟘 ≤ α = lin (lims.1 & of_≡ path.4) (reify atom) unfold follows in tt in
+      let βt : β ≤ t = lin (lime.1 & of_≡ path.5) (reify atom) unfold follows in tt in
+      let αβ : α ≤ β = lin long (reify atom) unfold follows in tt in
+      let β0 = ≤_trans _ _ _ α0 αβ in
+      let αt = ≤_trans _ _ _ αβ βt in
+      let one = path.11 𝟘 α (≤_refl _) α0 αt 𝟙 𝟙 b (λ y yl yh.
+        let l = path.10 𝟘 y (≤_refl _) yl (≤_trans _ _ _ yh αt) in
+        lin (l.1 & of_≡ path.4) (reify atom) unfold follows in tt) in
+      let mid = path.11 α β α0 αβ βt 𝟙 𝟘 a (λ y yl yh.
+        let l = path.9 y (≤_trans _ _ _ α0 yl) (≤_trans _ _ _ yh βt) in
+        lin l.1 (reify atom) unfold follows in tt) in
+      let two = path.11 β t β0 βt (≤_refl _) 𝟙 (neg 𝟙) (f + t) (λ y yl yh.
+        let l = path.10 y t (≤_trans _ _ _ β0 yl) yh (≤_refl _) in
+        lin (l.0 & of_≡ path.5) (reify atom) unfold follows in tt) in
+      lin (one & mid & two & of_≡ path.6 & of_≡ path.7) (reify atom) unfold follows in tt
+
+  abbrev Fits : ℝ → ℝ → ℝ → ℝ → Type 1
+  Fits p h z k =
+      Level (u - ½ * b * b) (w - ½ * f * f) a p h z k × (b ≤ p) × (neg f ≤ z) × (t ≡ time p h z k + f - b)
+
+  -- Used to prove an inequality of reals. The two sides are fixed by the caller.
+  pub placed : 𝟘 ≤ c → (c ≤ 𝟘 → 𝟘 ≤ b) → 𝟘 < a → (X Y : ℝ)
+      → ((p h z k : ℝ) → Fits p h z k → X ≤ Y) → X ≤ Y
+  placed c0 tie ap_ X Y each =
+      let lims = path.9 𝟘 (≤_refl _) path.3 in
+      let lime = path.9 t path.3 (≤_refl _) in
+      let ba : b ≤ a = lin (lims.1 & of_≡ path.4) (reify atom) unfold follows in tt in
+      let fa : f ≤ a = lin (lime.1 & of_≡ path.5) (reify atom) unfold follows in tt in
+      let af : neg a ≤ f = lin (lime.0 & of_≡ path.5) (reify atom) unfold follows in tt in
+      let a0 : 𝟘 ≤ a = ≤_of_< _ _ ap_ in
+      let x0 : 𝟘 ≤ x = lin slope0.1 (reify atom) unfold follows in tt in
+      let zero : a * 𝟘 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      classical (𝟘 < x) X Y
+        (λ xp.
+          let i = inv x (inr xp) in
+          let ei : x * i ≡ 𝟙 = mul-inv x (inr xp) in
+          let i0 : 𝟘 ≤ i = ≤_of_< _ _ (inv-pos x (inr xp) xp) in
+          let q = c * i in
+          let xq : x * q ≡ c = to_≡ (lin (multiple c (of_≡ ei)) (reify atom) unfold follows in tt) in
+          let q0 : 𝟘 ≤ q = times_nonneg _ _ c0 i0 in
+          let nx : x ≤ 𝟘 → ⊥ = λ bad. not-lt_of_≤ _ _ bad xp in
+          ≤_cases ℝ_algebra (x * x + c) (a * (x + x))
+            (λ ramp.
+              let small : x + q ≤ a + a = mul_cancel ℝ_algebra _ _ x nx (lin (ramp & of_≡ xq) (reify atom) unfold follows in tt) in
+              let up : q ≤ x + f + f = mul_cancel ℝ_algebra _ _ x nx (lin (gain & of_≡ xq) (reify atom) unfold follows in tt) in
+              let dn : b + b - x ≤ q = mul_cancel ℝ_algebra _ _ x nx (lin (loss & of_≡ xq) (reify atom) unfold follows in tt) in
+              each (½ * (x + q)) 𝟘 (½ * (x - q)) 𝟘
+                ((lin (x0 & q0) (reify atom) unfold follows in tt, lin small (reify atom) unfold follows in tt, ≤_refl _,
+                  lin (small & x0) (reify atom) unfold follows in tt, lin (small & q0) (reify atom) unfold follows in tt, ≤_refl _,
+                  ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+                  to_≡ (lin (of_≡ xq) (reify atom) unfold follows in tt)),
+                 lin dn (reify atom) unfold follows in tt, lin up (reify atom) unfold follows in tt,
+                 ring (reify atom) (unfold alike in tt)))
+            (λ hold.
+              let ia = inv a (inr ap_) in
+              let ea : a * ia ≡ 𝟙 = mul-inv a (inr ap_) in
+              let ia0 : 𝟘 ≤ ia = ≤_of_< _ _ (inv-pos a (inr ap_) ap_) in
+              let G = a * (x + x) - c in
+              let long : a - f ≤ x = mul_cancel ℝ_algebra _ _ x nx (lin (hold & gain) (reify atom) unfold follows in tt) in
+              let Gf : (a - f) * (a - f) ≤ G = lin (capped long) (reify atom) unfold follows in tt in
+              let G0 : 𝟘 ≤ G = ≤_trans _ _ _ (square_nonneg ℝ_algebra (a - f)) Gf in
+              ≤_cases ℝ_algebra G (rat (4 // 1) * (a * a))
+                (λ low.
+                  let ρ = sqrt G in
+                  let ρ0 = sqrt_nonneg G in
+                  let ρρ : ρ * ρ ≡ G = sqrt-mul-sqrt_of_nonneg G G0 in
+                  let ρa : ρ ≤ a + a = ≤_of_squares ℝ_algebra _ _ (lin a0 (reify atom) unfold follows in tt)
+                    (lin (low & of_≡ ρρ) (reify atom) unfold follows in tt) in
+                  let ρx : ρ ≤ x = ≤_of_squares ℝ_algebra _ _ x0 (lin (hold & of_≡ ρρ) (reify atom) unfold follows in tt) in
+                  let fρ : a - f ≤ ρ = ≤_of_squares ℝ_algebra _ _ ρ0 (lin (Gf & of_≡ ρρ) (reify atom) unfold follows in tt) in
+                  each a (x + x - ρ - ρ) (ρ - a) 𝟘
+                    ((a0, ≤_refl _, lin ρx (reify atom) unfold follows in tt, lin ρ0 (reify atom) unfold follows in tt,
+                      lin ρa (reify atom) unfold follows in tt, ≤_refl _, refl, ring (reify atom) (unfold alike in tt),
+                      to_≡ (lin (of_≡ ρρ) (reify atom) unfold follows in tt)),
+                     ba, lin fρ (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt)))
+                (λ top.
+                  let e = c * ia in
+                  let ae : a * e ≡ c = to_≡ (lin (multiple c (of_≡ ea)) (reify atom) unfold follows in tt) in
+                  let e0 : 𝟘 ≤ e = times_nonneg _ _ c0 ia0 in
+                  let k = ½ * (x + x - rat (4 // 1) * a - e) in
+                  let na : a ≤ 𝟘 → ⊥ = λ bad. not-lt_of_≤ _ _ bad ap_ in
+                  let k0 : 𝟘 ≤ k = mul_cancel ℝ_algebra _ _ a na (lin (top & of_≡ ae) (reify atom) unfold follows in tt) in
+                  each a (k + e) a k
+                    ((a0, ≤_refl _, lin (k0 & e0) (reify atom) unfold follows in tt, lin a0 (reify atom) unfold follows in tt,
+                      ≤_refl _, k0, refl, refl, to_≡ (lin (of_≡ ae) (reify atom) unfold follows in tt)),
+                     ba, lin af (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt)))))
+        (λ none.
+          let xz : x ≡ 𝟘 = ≤_antisymm _ _ (le_of_not_lt _ _ none) x0 in
+          let flat : c ≡ 𝟘 = ≤_antisymm _ _ (lin (gain & multiple (x + f + f) (of_≡ xz)) (reify atom) unfold follows in tt) c0 in
+          let b0 = tie (lin (of_≡ flat) (reify atom) unfold follows in tt) in
+          let bf : b ≤ f = lin (of_≡ xz & path.3) (reify atom) unfold follows in tt in
+          each f 𝟘 (neg f) 𝟘
+            ((≤_trans _ _ _ b0 bf, fa, ≤_refl _, lin fa (reify atom) unfold follows in tt,
+              lin af (reify atom) unfold follows in tt, ≤_refl _,
+              ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+              to_≡ (lin (of_≡ flat) (reify atom) unfold follows in tt)),
+             bf, ≤_refl _, to_≡ (lin (of_≡ xz) (reify atom) unfold follows in tt)))
