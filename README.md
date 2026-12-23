@@ -7,7 +7,7 @@
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
 [![Ruckig vs spec](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-666666)](LICENSE)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-666666)](LICENSE)
 
 <a href="examples/README.md">
 <picture>
@@ -21,11 +21,8 @@ A motion planner decides how a robot joint speeds up and slows down. If it is wr
 or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
-> **One of the eight binaries is proved for an earlier input range.** The specs now ask for wider limits, shorter
-> durations and tighter bounds; [`velocity`](rattle/velocity/), [`position`](rattle/position/),
-> [`scurve`](rattle/scurve/), [`brake`](rattle/brake/), [`position_jerk`](rattle/position_jerk/),
-> [`velocity_state`](rattle/velocity_state/) and [`position_state`](rattle/position_state/) implement them. Each
-> spec's status paragraph says what its binary's proof covers.
+> **All eight binaries take the specs' current input range**: limits below `1e9` and moves of at most `7e3 s`, and they
+> refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
 flowchart LR
@@ -72,8 +69,8 @@ Eight verified binaries, each solving one problem for **one joint**:
 - **No binary for the general jerk-limited move** (any state to any state). Its math is
   [proved in Lean](lean/Trajectories/PositionJerkGeneral1D.lean).
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
-- `position_jerk_state` takes about 0.1 ms per call on average over the generated cases, and a few ms on the slowest
-  edge inputs found. Nothing is proved about its running time.
+- `position_jerk_state` takes under 0.1 ms per call on average over the generated cases, and up to about 15 ms on the
+  slowest edge inputs found (both under x86-64 emulation). Nothing is proved about its running time.
 
 ## Try it
 
@@ -95,8 +92,8 @@ CI builds and proves all eight Rattle crates too. To build them yourself, see
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
 preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
-[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) includes a case
-where an old contract allows a miss of about 181 m.
+[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
+else is assumed.
 
 ## Read more
 
@@ -105,4 +102,4 @@ where an old contract allows a miss of about 181 m.
 - [Conclusion and future work](https://github.com/allwinlucious/verified-trajectories/wiki/Conclusion-and-Future-Work) and [progress log](docs/progress.md)
 
 This project is independent, and not affiliated with Anthropic or with Ruckig's authors. It contains no Ruckig code.
-MIT licensed; Rattle's skills in [`.claude/skills/`](.claude/skills/) are Apache-2.0.
+Free for noncommercial use under [PolyForm Noncommercial](LICENSE); [commercial use needs a paid license](COMMERCIAL.md). Rattle's skills in [`.claude/skills/`](.claude/skills/) are Apache-2.0.

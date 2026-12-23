@@ -7,9 +7,8 @@ from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction as Q
 
 # Accepted ranges: limits in [L_LO, WIDE_L_HI), durations in [T_LO, T_HI].
-# position_jerk_state still uses the old range (limits up to 1e6, durations up to 1e13).
-L_LO, WIDE_L_HI, OLD_L_HI = Q(1e-6), Q(1e9), Q(1e6)
-T_LO, T_HI, OLD_T_HI = Q(1e-9), Q(7e3), Q(1e13)
+L_LO, WIDE_L_HI = Q(1e-6), Q(1e9)
+T_LO, T_HI = Q(1e-9), Q(7e3)
 LIMIT_TOL, END_TOL = Q("1e-12"), Q("1e-8")
 A_TOL = 2.0 ** -50
 RUCKIG_V_TOL, RUCKIG_A_TOL = 1e-8, 1e-12
@@ -676,6 +675,31 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
         left = (2*lo + a*(t - a/j))*t - 2*d + 2*q*a/j
         return cmp(left*left, 4*q**3/j) if left >= 0 else -1
     return cmp((m + lo)*t + gap*s, 2*d)
+
+
+def position_jerk_state_error(case):
+    """The error spec/position-jerk-state-1dof.md asks for, or None."""
+    if not all(map(math.isfinite, case)):
+        return INVALID
+    d, v0, vf, v_max, a_max, j_max = map(Q, case)
+    if not (all(L_LO <= x < WIDE_L_HI for x in (v_max, a_max, j_max))
+            and max(abs(v0), abs(vf)) <= v_max):
+        return INVALID
+    if compare_position_jerk_state_time(T_HI, d, v0, vf, v_max, a_max, j_max) < 0:
+        return TOO_LONG
+    return None
+
+
+def position_jerk_state_may_round_over(case):
+    """Whether phases within the time bound of T* can still sum past the duration cap."""
+    probe = (T_HI - ETA_STATE) / (1 + EPS_STATE)
+    return compare_position_jerk_state_time(probe, *map(Q, case)) < 0
+
+
+def position_jerk_state_tolerances(t, v_max):
+    """The allowed final velocity and position errors of a profile of exact duration t."""
+    return (8 * v_max / 2**52 + 10**7 * ETA * max(1, v_max),
+            8 * v_max * t / 2**52 + 8 * ETA * max(1, v_max))
 
 
 # Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).

@@ -29,6 +29,12 @@ Not done: cancelling shared zero limbs against the denominator (it gained about 
 limb loops, removing duplicated work (change 4), the floating-point filter (change 3) and the shared arithmetic layer
 (change 5). The prototype's 27 µs was not reached.
 
+**After the wider input range (2026-12-23).** The crate now accepts limits up to `1e9`, refuses with errors and proves
+the relative bounds. On the same 20,046 cases, under emulation on an Apple Silicon Mac, a call takes 53 µs on average
+against 49 µs before (8% more, for the input checks and two quick tests), with byte-identical profiles. Inputs that
+only the new range accepts take up to about 15 ms; see the [notes](../rattle/position_jerk_state/NOTES.md#running-time).
+The native figure above was not re-measured.
+
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary
@@ -36,8 +42,8 @@ All timings below were made with the already-built verified x86-64 binary
 verified-trajectories`), without rebuilding. The container runs x86-64 under Rosetta on an Apple Silicon host, which
 is the same environment in which the 20,046-case run took 209 s in the README (`209 s / 20,046 ≈ 10.4 ms/case`).
 
-Method: cases from `tests/cases.py position_jerk_state` (20,046 cases), plus the 22 official `EDGES`, `TIGHT`, and generated
-`extremes` cases. Each class was run as one process with enough repetitions to keep solver time well above process
+Method: cases from `tests/cases.py position_jerk_state` (20,046 cases), plus the 22 `PJSTATE_EDGES`, 2 `PJSTATE_TIGHT`, and generated
+`pjstate_extremes` cases. Each class was run as one process with enough repetitions to keep solver time well above process
 startup (0.4–0.8 s per class); the reported number is the median of three runs minus empty-input process startup
 (about 7–20 ms here). Text parsing and printing are under 1 µs/case and negligible against the solver.
 

@@ -10,7 +10,7 @@ The owner's decisions are recorded in *Open decisions* below: the accepted input
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
 control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and
-`position_state` have the new range and bounds; the other binary still has the old ones.
+`position_state` have the new range and bounds, and so does `position_jerk_state`.
 
 **Removed reference.** The reference answer keys and checkers for the unbuilt library are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library:
 - `tests/limits_reference.py`, `tests/check_limits_and_durations.py` and `tests/test_limits_durations_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
@@ -26,15 +26,14 @@ time-optimal over its own input range. None has a library interface.
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
-| position, jerk limit | `position_jerk_state` (`a0 = af = 0`, current binary old range `|pf − p0| ≤ 2000`; `position_jerk` is rest to rest) | **general `a0`, `af`: solver proof incomplete; library waits for it** |
+| position, jerk limit | `position_jerk_state` (`a0 = af = 0`, `position_jerk` is rest to rest) | **general `a0`, `af`: solver proof incomplete; library waits for it** |
 | stop | `brake` | not in the library spec |
 
 The general solver is on branch `workflow/position-jerk-general-crate-a`. It proves safety, but optimality only for
 identical states; the owner's decision is that the library is released only after this general any-state solver is
 proved. No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
-`position_jerk`, `velocity_state` and `position_state` implement them so far,
-and the other binary still has the old range and old bounds.
+`position_jerk`, `velocity_state`, `position_state` and `position_jerk_state`, all the binaries, implement them.
 
 ### Duplication today
 
@@ -212,8 +211,9 @@ boundary) on the simplest solver.
 ## Problems the design has to face
 
 - **Speed.** The closed-form solvers take 4–31 ns natively ([benchmark](benchmark.md)). The three solvers from moving
-  states search with exact arithmetic and are not in that benchmark. `position_jerk_state`'s notes give about 10 ms a
-  case, too slow to replan in a 1 ms cycle. Measure before promising a loop rate.
+  states search with exact arithmetic and are not in that benchmark. `position_jerk_state`'s notes give 53 µs a
+  call on average under emulation, but 15 ms on the slowest input found, well over a 1 ms cycle. Measure before
+  promising a loop rate.
 - **Effective limits.** The library spec (proof obligation 5) needs a solver that adds no excess of its own beyond its
   tight relative allowance from its spec (the old `(1 + 1e-12)` was both too loose at `1e9` and not enough when its
   input is already an effective limit); `τ = 1e-12` remains only the state-acceptance tolerance for a measured state
@@ -224,11 +224,9 @@ boundary) on the simplest solver.
   long reversals, and the old fixed decimals are below one ulp at wide values. The updated spec uses relative,
   ulp-floored bounds (`8·2⁻⁵²·v_max·T` for position, `8·2⁻⁵²·v_max` for velocity; see
   [wide-limit-bounds.md](wide-limit-bounds.md)), and the library must report its `E_p`, `E_v`, `E_a`.
-- **Range and accuracy are unified in the specs, not yet in most of the code.** The accepted range is limits in `[1e-6, 1e9)`
-  and duration at most `7e3 s`, anything else an error; accuracy is relative/ulp-floored as tight as
-  [wide-limit-bounds.md](wide-limit-bounds.md) shows. `velocity`, `position`, `scurve`, `brake`, `position_jerk`,
-  `velocity_state` and `position_state` are done; the other crate still has
-  its old range and old fixed bounds, and must be reproved and recoded.
+- **Range and accuracy are unified.** The accepted range is limits in `[1e-6, 1e9)` and duration at most `7e3 s`,
+  anything else an error; accuracy is relative/ulp-floored as tight as
+  [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and all eight verified crates have them.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
 library spec's "Packaging" question is answered by the bindings trial: the importable C++/Python library ships
@@ -238,8 +236,8 @@ without a verdict, labelled as such, beside the verified control program.
 
 | Decision | Decision / recommendation |
 |---|---|
-| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is our own specification. Go beyond it wherever proofs allow, never narrower at the end; apart from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state`, the binary still has the old range and old bounds |
-| **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs carry the new bounds; the other binary keeps its old bounds until reproved |
+| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is our own specification. Go beyond it wherever proofs allow, never narrower at the end; all eight binaries have them |
+| **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs and all eight binaries carry the new bounds |
 | **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |
 | **Unverified `.so`.** Ship an importable library with no verdict? | **Decided:** yes. The importable C++/Python library without a verdict ships too, labelled as such, beside the verified control program (which keeps the whole-program verdict) |

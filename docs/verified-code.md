@@ -33,13 +33,10 @@ limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relativ
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
-`[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds. The other binary
-(`position_jerk_state`) is proved against the earlier spec, not the updated target spec: positive limits in
-`[1e-6, 1e6]`, durations at most `1e13`, displacements at most `2000`, and its old fixed bounds recorded exactly in
-its spec's status paragraph and its `NOTES.md`. The updated spec accepts our own range of positive limits in
-`[1e-6, 1e9)` and durations at most `7e3 s`, rejects anything else with an error, and uses relative/ulp-floored
-accuracy bounds as classified in [wide-limit-bounds.md](wide-limit-bounds.md); it must be reproved and recoded to
-match.
+`[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds.
+[`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
+against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
+at most `7e3 s`, the stated errors and relative bounds.
 
 ## One contract in words: velocity control
 

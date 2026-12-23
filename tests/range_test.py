@@ -23,9 +23,9 @@ from pathlib import Path
 
 import cases
 import check
-from common import (L_LO, T_HI, T_LO, WIDE_L_HI, brake_error, down, jerk_t_r,
-                    jerk_t_star, log_uniform, position_state_t_star,
-                    position_state_tolerances, velocity_error,
+from common import (L_LO, T_HI, T_LO, WIDE_L_HI, _t_star_dec, brake_error, down,
+                    jerk_t_r, jerk_t_star, log_uniform, position_jerk_state_tolerances,
+                    position_state_t_star, position_state_tolerances, velocity_error,
                     velocity_state_t_star, velocity_state_tolerances, up)
 
 INF, NAN = math.inf, math.nan
@@ -252,7 +252,7 @@ def velocity_state_cap_cases(rng, n):
             tie = sign * 6999 * a
             for vf in (tie, math.nextafter(tie, sign * INF), math.nextafter(tie, 0.0)):
                 out.append((0.0, 0.0, vf, 0.0, a, a))
-    T = float(T_HI)
+    T = T_HI
     while len(out) < n:
         a = math.exp(rng.uniform(math.log(LO), math.log(down(HI))))
         j = math.exp(rng.uniform(math.log(LO), math.log(down(HI))))
@@ -824,17 +824,18 @@ PJSTATE_EDGES = [
     (0., 1e6, -1e6, 1e6, 1e6, 1e6), (1e-300, -1., -1., 2., 1e-6, 1e6),
 ]
 PJSTATE_TIGHT = [
-    ("half the relative term", (3 + 2**-51, 3., 3., 3., 1., 1.), check.EPS/2, check.ETA),
+    ("half the relative term", (3 + 2**-51, 3., 3., 3., 1., 1.), check.EPS_STATE/2, check.ETA_STATE),
     ("one unit less of the absolute term", (TINY, .2501, .2501, 1., 1., 1.),
-     check.EPS, check.ETA - Q(1, 2**1074)),
+     check.EPS_STATE, check.ETA_STATE - Q(1, 2**1074)),
 ]
 
 
 def pjstate_extremes(n):
     rng = random.Random(2)
+    top = math.nextafter(1e9, 0.)
     for _ in range(n):
-        v, a, j = (log_uniform(rng, 1e-6, 1e6) for _ in range(3))
-        v = max(1e-6, min(v, 1e6))
+        v, a, j = (log_uniform(rng, 1e-6, top) for _ in range(3))
+        v = max(1e-6, min(v, top))
         v0, vf = (rng.choice((rng.uniform(-v, v), v, -v, 0.)) for _ in range(2))
         if rng.random() < .25:
             vf = max(-v, min(v0 + rng.randint(-3, 3) * math.ulp(v0), v))
@@ -865,6 +866,230 @@ def edges_position_jerk_state(binary):
     return 0
 
 
+# The old arithmetic ended this move 7 units in the last place below -v_max: vf = -v_max and a first ramp
+# whose rounded rise and hold together fall short.
+PJSTATE_FLOOR = (1.0, -0.9999999999999999, -1.0, 1.0, 10.0, 1.9999999999999991)
+
+
+def pjstate_around(x):
+    return {x, up(x), down(x), -x}
+
+
+def pjstate_finite(x):
+    """The binary64 value nearest x, clamped to the finite ones."""
+    x = float(x)
+    return x if math.isfinite(x) else math.copysign(MAX, x)
+
+
+def pjstate_ramp_time(w, a, j):
+    """r(w) of the spec, in the current Decimal context."""
+    w = max(w, Decimal(0))  # rounding to the context's precision can leave a speed one digit over the limit
+    return 2 * (w / j).sqrt() if w * j <= a * a else w / a + a / j
+
+
+def pjstate_two_ramps(m, v0, vf, a, j):
+    """R(m) and B(m) of the spec."""
+    r1, r2 = pjstate_ramp_time(m - v0, a, j), pjstate_ramp_time(m - vf, a, j)
+    return r1 + r2, ((m + v0) * r1 + (m + vf) * r2) / 2
+
+
+def pjstate_marks(v0, vf, v, a, j):
+    """The displacements where the profile's shape changes: the direct ramp, the cruise, each saturation."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        v0, vf, v, a, j = map(Decimal, (v0, vf, v, a, j))
+        out = []
+        for sign in (1, -1):
+            x, y = sign * v0, sign * vf
+            top = max(x, y)
+            peaks = [top, v] + [m for m in (x + a * a / j, y + a * a / j) if top < m < v]
+            out += [sign * pjstate_two_ramps(m, x, y, a, j)[1] for m in peaks]
+        return [pjstate_finite(d) for d in out]
+
+
+def pjstate_boundary_cases():
+    out = [PJSTATE_FLOOR, (-PJSTATE_FLOOR[0], -PJSTATE_FLOOR[1], -PJSTATE_FLOOR[2], *PJSTATE_FLOOR[3:])]
+    limits = [LO, 1.0, 3.0, down(HI)]
+    for v_max in limits:
+        for a_max in limits:
+            for j_max in limits:
+                velocities = [-v_max, -v_max / 2, 0.0, TINY, v_max]
+                for v0 in velocities:
+                    for vf in velocities:
+                        near = {0.0, TINY, -TINY, 7000 * v_max, -7000 * v_max, 7e12, MAX, -MAX}
+                        for mark in pjstate_marks(v0, vf, v_max, a_max, j_max):
+                            near |= pjstate_around(mark)
+                        out += [(d, v0, vf, v_max, a_max, j_max) for d in sorted(near)]
+    return out
+
+
+def pjstate_limit(rng):
+    return math.exp(rng.uniform(math.log(LO), math.log(down(HI))))
+
+
+def pjstate_velocity(rng, v):
+    return rng.choice([-v, v, 0.0, rng.uniform(-v, v), rng.uniform(-v, v)])
+
+
+def pjstate_cap_cases(rng, n):
+    """Moves whose exact fastest duration is within a few ulps of 7000 s, on both sides."""
+    out = []
+    # Exact ties for power-of-two limits v = a = j: rest to rest, T* = D / v + 2 = 7000, in both directions.
+    for k in (-19, -3, 0, 7, 29):
+        v = 2.0**k
+        for sign in (1.0, -1.0):
+            tie = sign * 6998 * v
+            for d in (tie, math.nextafter(tie, sign * INF), math.nextafter(tie, 0.0)):
+                out.append((d, 0.0, 0.0, v, v, v))
+    while len(out) < n:
+        v, a, j = pjstate_limit(rng), pjstate_limit(rng), pjstate_limit(rng)
+        v0, vf = pjstate_velocity(rng, v), pjstate_velocity(rng, v)
+        side = rng.choice([1, -1])
+        cruise = rng.random() < 0.5
+        with localcontext() as ctx:
+            ctx.prec = 60
+            x, y, V, A, J = (Decimal(z) for z in (side * v0, side * vf, v, a, j))
+            top = max(x, y)
+            if cruise:  # T* = R(V) + (D - B(V)) / V = 7000
+                time, disp = pjstate_two_ramps(V, x, y, A, J)
+                if time > 7000:
+                    continue
+                d = disp + V * (7000 - time)
+            else:  # T* = R(m) = 7000 for a peak m below V
+                if (pjstate_two_ramps(top, x, y, A, J)[0] > 7000
+                        or pjstate_two_ramps(V, x, y, A, J)[0] < 7000):
+                    continue
+                lo, hi = top, V
+                for _ in range(200):
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if pjstate_two_ramps(mid, x, y, A, J)[0] < 7000 else (lo, mid)
+                d = pjstate_two_ramps(lo, x, y, A, J)[1]
+            d = pjstate_finite(side * d)
+        for _ in range(rng.randrange(4)):
+            d = rng.choice([up, down])(d)
+        out.append((d, v0, vf, v, a, j))
+    return out
+
+
+def pjstate_shortcut_cases(rng, n):
+    """Moves next to the bound (4jv + 2a^2) / (aj) + |D| / v <= 6999 s below which the duration is not tested."""
+    out = []
+    while len(out) < n:
+        v, a, j = pjstate_limit(rng), pjstate_limit(rng), pjstate_limit(rng)
+        V, A, J = map(Q, (v, a, j))
+        room = (6999 - (4 * J * V + 2 * A * A) / (A * J)) * V
+        if room < 0:
+            continue
+        d = rng.choice([1, -1]) * float(room)
+        for _ in range(rng.randrange(4)):
+            d = rng.choice([up, down])(d)
+        out.append((d, pjstate_velocity(rng, v), pjstate_velocity(rng, v), v, a, j))
+    return out
+
+
+def pjstate_floor_cases(rng, n):
+    """Ends at or next to the velocity limit, where rounding the ramps could cross it."""
+    out = []
+    for _ in range(n):
+        v, a, j = (1.0, pjstate_limit(rng), pjstate_limit(rng)) if rng.random() < 0.3 else (
+            pjstate_limit(rng), pjstate_limit(rng), pjstate_limit(rng))
+        side = rng.choice([1.0, -1.0])
+        v0, vf = -v, -v
+        for _ in range(rng.randrange(1, 5)):
+            v0 = up(v0)
+        for _ in range(rng.randrange(3)):
+            vf = up(vf)
+        d = rng.choice([abs(v0), v, v * rng.uniform(0, 3),
+                        v * math.exp(rng.uniform(math.log(1e-12), math.log(10)))])
+        out.append((side * d, side * v0, side * vf, v, a, j))
+    return out
+
+
+def pjstate_bad_cases():
+    out = []
+    good = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
+    end = [up(1.0), -up(1.0), MAX, INF, -INF, NAN]
+    bad = {0: [INF, -INF, NAN], 1: end, 2: end, 3: outside, 4: outside, 5: outside}
+    for k, values in bad.items():
+        for x in values:
+            row = list(good)
+            row[k] = x
+            out.append(tuple(row))
+    return out
+
+
+def pjstate_random_cases(rng, n):
+    out = []
+    for k in range(n):
+        v, a, j = pjstate_limit(rng), pjstate_limit(rng), pjstate_limit(rng)
+        v0, vf = pjstate_velocity(rng, v), pjstate_velocity(rng, v)
+        if k % 4 == 0:
+            d = rng.uniform(-1, 1) * 10.0**rng.choice([0, 3, 9, 12, 16, 300])
+        elif k % 4 == 1:  # next to a change of shape
+            d = rng.choice(pjstate_marks(v0, vf, v, a, j))
+            d = rng.choice([d, up(d), down(d)])
+        else:  # a displacement that usually fits under the duration cap
+            d = rng.choice([1, -1]) * v * math.exp(rng.uniform(math.log(1e-12), math.log(2 * float(T_HI))))
+        out.append((pjstate_finite(d), v0, vf, v, a, j))
+    return out
+
+
+def range_position_jerk_state(binary, n, seed):
+    rng = random.Random(seed)
+    cases_list = (pjstate_boundary_cases() + pjstate_cap_cases(rng, n // 4)
+                  + pjstate_shortcut_cases(rng, n // 8) + pjstate_floor_cases(rng, n // 4)
+                  + pjstate_bad_cases() + pjstate_random_cases(rng, n))
+    text = "".join(f"{i} pjstate {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
+    lines = invoke(binary, text).splitlines()
+    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
+    statuses, failures = Counter(), []
+    used = {"velocity limit excess": Q(0), "acceleration limit excess": Q(0),
+            "final velocity error": Q(0), "final position error": Q(0)}
+    worst_time = Decimal(0)
+    for i, (case, line) in enumerate(zip(cases_list, lines)):
+        name, status, *tokens = line.split()
+        assert name == str(i) and len(tokens) == 9, line
+        fields = tuple(map(float, tokens))
+        statuses[status] += 1
+        try:
+            check.position_jerk_state_result(case, status, fields)
+        except ValueError as error:
+            failures.append(f"{error}: {case} -> {line}")
+            continue
+        if status != "ok":
+            continue
+        d, v0, vf, v_max, a_max, j_max = map(Q, case)
+        r1, h1, c, r2, h2, k = map(Q, fields[:6])
+        pos, vel, acc, t, speed, push = Q(0), v0, Q(0), Q(0), abs(v0), Q(0)
+        for dur, u in zip((r1, h1, r1, c, r2, h2, r2), (k, 0, -k, 0, -k, 0, k)):
+            pos += vel * dur + acc * dur * dur / 2 + u * dur**3 / 6
+            vel += acc * dur + u * dur * dur / 2
+            acc += u * dur
+            t += dur
+            speed, push = max(speed, abs(vel)), max(push, abs(acc))
+        v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
+        for key, share in (("velocity limit excess", (speed - v_max) / (v_max / 2**51)),
+                           ("acceleration limit excess", (push - a_max) / (a_max / 2**51)),
+                           ("final velocity error", abs(vel - vf) / v_tol),
+                           ("final position error", abs(pos - d) / p_tol)):
+            used[key] = max(used[key], share)
+        with localcontext() as ctx:
+            ctx.prec = 80
+            best = _t_star_dec(*case)
+            if best > Decimal("1e-290"):
+                total = sum(Decimal(x) * n for x, n in zip(fields[:5], (2, 1, 1, 2, 1)))
+                worst_time = max(worst_time, abs(total - best) / best * 2**52)
+    print(f"position_jerk_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
+    print(dict(sorted(statuses.items())))
+    for key, share in used.items():
+        print(f"largest share of the {key} bound: {float(share):.4f}")
+    print(f"largest |T - T*| / T*, in units of 2^-52: {float(worst_time):.4f}")
+    for failure in failures[:10]:
+        print(failure)
+    return 1 if failures else 0
+
+
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
@@ -876,7 +1101,7 @@ PROGRAMS = {
     "velocity_state": (range_velocity_state, edges_velocity_state),
     "position_state": (range_position_state, edges_position_state),
     "position_jerk": (range_position_jerk, edges_position_jerk),
-    "position_jerk_state": (None, edges_position_jerk_state),
+    "position_jerk_state": (range_position_jerk_state, edges_position_jerk_state),
     "brake": (range_brake, edges_brake),
 }
 COMPARE = {

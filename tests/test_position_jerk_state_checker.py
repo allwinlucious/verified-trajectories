@@ -10,16 +10,37 @@ from pathlib import Path
 from check import _t_star_dec, check, compare_position_jerk_state_time, compare_position_jerk_state_optimality as compare
 
 class PositionJerkStateChecker(unittest.TestCase):
-    def verify(self, case, result, error=None):
+    def verify(self, case, result, error=None, status="ok"):
         with tempfile.TemporaryDirectory() as work:
             cases, results = Path(work)/"cases", Path(work)/"results"
             cases.write_text(f"# cases\n\nx pjstate {case}\n")
-            results.write_text(f"x ok {result}\n")
+            results.write_text(f"x {status} {result}\n")
             if error:
                 with self.assertRaisesRegex(ValueError, error):
                     check("position_jerk_state", cases, results)
             else:
                 self.assertEqual(check("position_jerk_state", cases, results), 1)
+
+    def test_invalid_input_is_refused(self):
+        zeros = "0 0 0 0 0 0 0 0 0"
+        for case in ("nan 0 0 2 1 1", "inf 0 0 2 1 1", "1 0 0 1e9 1 1", "1 0 0 1 1e9 1", "1 0 0 1 1 1e9",
+                     "1 0 0 9.99999999999999e-7 1 1", "1 0 0 1 1 0", "1 2.5 0 2 1 1", "1 0 -2.5 2 1 1"):
+            with self.subTest(case=case):
+                self.verify(case, zeros, status="ErrorInvalidInput")
+                self.verify(case, zeros, "expected ErrorInvalidInput")
+
+    def test_too_long_motion_is_refused(self):
+        zeros = "0 0 0 0 0 0 0 0 0"
+        # Rest to rest with unit limits takes D + 2 seconds: 6998 is the last D that fits.
+        self.verify("6999 0 0 1 1 1", zeros, status="ErrorTrajectoryDuration")
+        self.verify("6999 0 0 1 1 1", "1 0 6997 1 0 1 6999 0 0", "expected ErrorTrajectoryDuration")
+        self.verify("6998 0 0 1 1 1", "1 0 6996 1 0 1 6998 0 0")
+        self.verify("2 0 0 2 1 1", zeros, "duration wrongly refused", status="ErrorTrajectoryDuration")
+
+    def test_rejects_errors_over_the_relative_bounds(self):
+        # Both pass the fixed 2e-9 and 1e-9 allowances this range no longer has.
+        self.verify("2 0 0 2 2 1", "1 0 0 1.000000000001 0 1 2 0 0", "target velocity")
+        self.verify("2 0 0 2 2 1", "1 0 1e-12 1 0 1 2 0 0", "target position")
 
     def test_symmetric_no_cruise_profile(self):
         # Two triangular ramps through peak velocity 1 cover D=2 in T*=4.
