@@ -1,0 +1,88 @@
+-- What rattle/moving_axes promises. spec/fixed-duration.md says the same in words.
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌
+pub from Rattle.fixed_duration.specs use F
+use Rattle.fixed_duration.specs as One
+pub from Rattle.fixed_duration.specs.Lemmas.Gaps use After
+from Rattle.fixed_duration.types use solve-Reason
+from Rattle.moving_axes.types use InvalidInput, TrajectoryDuration, solve-Error
+from Rattle.position_jerk_state.specs.Motion use Moves
+from reals.Dedekind use ℝ
+
+-- The word of 7000 s, the longest duration.
+abbrev pub last : ℕ
+last = 4664418596095524864
+
+-- d, v0, vf, v, a, j
+abbrev pub JointV : Type 0
+JointV = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- e, r, h, q, g, down
+abbrev pub RowV : Type 0
+RowV = ℕ × ℕ × ℕ × ℕ × ℕ × Bool
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each P [] = ⊤
+Each P (x ∷ xs) = P x × Each P xs
+
+abbrev pub Each1 : {A : Type 0} → (A → Type 1) → List A → Type 1
+Each1 P [] = Lift ⊤
+Each1 P (x ∷ xs) = P x × Each1 P xs
+
+abbrev pub Any1 : {A : Type 0} → (A → Type 1) → List A → Type 1
+Any1 P [] = Lift ⊥
+Any1 P (x ∷ xs) = P x ⊎ Any1 P xs
+
+-- One row for each joint, in the joints' order.
+abbrev pub Zip1 : (JointV → RowV → Type 1) → List JointV → List RowV → Type 1
+Zip1 P [] [] = Lift ⊤
+Zip1 P [] (p ∷ ps) = Lift ⊥
+Zip1 P (q ∷ qs) [] = Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) = P q p × Zip1 P qs ps
+
+-- Finite numbers with limits in [1e-6, 1e9) and end speeds within ±v.
+abbrev pub Valid : JointV → Type 0
+Valid (d, v0, vf, v, a, j) = One.Joint d v0 vf v a j
+
+-- The row is a motion of exactly the duration t within the limits, to the target.
+abbrev pub Drives : ℕ → JointV → RowV → Type 1
+Drives t (d, v0, vf, v, a, j) p = One.Driven d v0 vf v a j t p
+
+abbrev pub Blocks : JointV → solve-Reason → ℕ → Type 1
+Blocks (d, v0, vf, v, a, j) why t = One.Blocked (F d) (F v0) (F vf) (F v) (F a) (F j) (F t) why
+
+-- Some motion of the real duration T, within the limits, ends exactly on target.
+abbrev pub Can : ℝ → JointV → Type 1
+Can T (d, v0, vf, v, a, j) = Moves (F d) (F v0) (F vf) (F v) (F a) (F j) T
+
+-- From the word t on, no duration of the joint before the word s is skipped.
+abbrev pub Skips : JointV → (t s : ℕ) → Type 1
+Skips q t s = (T : ℝ) → Can T q → After t T → After s T
+
+abbrev pub Left : JointV → ℕ → Option ℕ → Type 1
+Left q t None = Skips q t (last + 1)
+Left q t (Some s) = (t < s) × (s ≤ last) × Skips q t s
+
+abbrev pub Settled : JointV → ℕ → Option ℕ → Type 1
+Settled q t None = Skips q t (last + 1)
+Settled q t (Some s) = (t ≤ s) × (s ≤ last) × Skips q t s
+
+abbrev pub Tried : List JointV → ℕ → Result (List RowV) (JointV × solve-Reason) → Type 1
+Tried qs t (Ok ps) = Zip1 (Drives t) qs ps
+Tried qs t (Err (q, why)) = Valid q × Any1 (λ x. Lift (x ≡ q)) qs × Blocks q why t
+
+-- Every common duration, any real number, is larger than every word before t.
+abbrev pub Passed : List JointV → ℕ → Type 1
+Passed qs t = (T : ℝ) → Each1 (Can T) qs → After t T
+
+abbrev pub Found : List JointV → Option (ℕ × List RowV) → Type 1
+Found qs None = Passed qs (last + 1)
+Found qs (Some (t, ps)) = (t ≤ last) × Zip1 (Drives t) qs ps × Passed qs t
+
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs = (0 < length qs) × Each Valid qs
+
+-- The contract.
+abbrev pub Moving : List JointV → Result (ℕ × List RowV) solve-Error → Type 1
+Moving qs (Ok (t, ps)) = Inputs qs × (t ≤ last) × Zip1 (Drives t) qs ps × Passed qs t
+Moving qs (Err InvalidInput) = Lift (¬ (Inputs qs))
+Moving qs (Err TrajectoryDuration) = Inputs qs × Passed qs (last + 1)

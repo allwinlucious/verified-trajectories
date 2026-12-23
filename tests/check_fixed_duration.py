@@ -9,6 +9,8 @@ fractions. Whether a duration is possible is worked out here on its own, to 60 d
 the furthest end that a motion of the duration has.
 """
 import math
+import multiprocessing
+import os
 import random
 import sys
 from collections import Counter
@@ -227,43 +229,35 @@ def to_decimal(x):
     return Decimal(x.numerator) / Decimal(x.denominator)
 
 
-def blocked_until(joint, t):
-    """The first duration from t on at which the joint is possible, to about 45 digits; None after 7000 s.
-
-    The impossible durations of one reason have no gaps, so each is left by bisection."""
-    hi = Decimal(T_HI)
-
-    def reason(s):
-        ends = reachable(joint, s)
-        if ends is None:
-            return "short"
-        d = Decimal(joint[0])
-        return "far" if d > ends[1] else "near" if d < ends[0] else None
-
-    why = reason(t)
-    while why:
-        if reason(hi) == why:
-            return None
-        low, high = t, hi
-        for _ in range(150):
-            mid = (low + high) / 2
-            low, high = (mid, high) if reason(mid) == why else (low, mid)
-        t = high
-        why = reason(t)
-    return t
+def reason(joint, t):
+    """Why the joint has no motion of the duration t, or None if it has one."""
+    ends = reachable(joint, t)
+    if ends is None:
+        return "short"
+    d = Decimal(joint[0])
+    return "far" if d > ends[1] else "near" if d < ends[0] else None
 
 
-def common_duration(joints):
+def common_duration(joints, end=Decimal(T_HI)):
+    """The first duration up to `end` at which every joint is possible, to about 45 digits, or None.
+
+    The impossible durations of one reason have no gaps. So a joint that is impossible at t and at `end` for
+    the same reason is impossible in between, and otherwise bisection finds where it stops to be."""
     t = Decimal(0)
     waiting = True
     while waiting:
         waiting = False
         for joint in joints:
-            later = blocked_until(joint, t)
-            if later is None:
-                return None
-            if later > t:
-                t, waiting = later, True
+            why = reason(joint, t)
+            while why:
+                if reason(joint, end) == why:
+                    return None
+                low, high = t, end
+                for _ in range(150):
+                    mid = (low + high) / 2
+                    low, high = (mid, high) if reason(joint, mid) == why else (low, mid)
+                t, waiting = high, True
+                why = reason(joint, t)
     return t
 
 
@@ -285,9 +279,9 @@ def check_moving(joints, tokens):
             check_row(joint, t, values[6 * index:6 * index + 6])
         except AssertionError as error:
             raise AssertionError(f"joint {index}: {error}") from None
-    best = common_duration(joints)
-    before = math.nextafter(t, 0.0)
-    assert t == 0 or best is None or best * (1 + FUZZ) > Decimal(before), "a common duration is earlier"
+    before = Decimal(math.nextafter(t, 0.0))
+    best = None if t == 0 else common_duration(joints, before)
+    assert best is None or best * (1 + FUZZ) > before, "a common duration is earlier"
     return status
 
 
@@ -308,21 +302,27 @@ def check_line(kind, case, tokens):
     return check_fixed(case, tokens) if kind == "fixed" else check_moving(case, tokens)
 
 
+def verdict(job):
+    """(kind and status, None) for a right answer, (None, why) for a wrong one."""
+    case_id, case, tokens = job
+    try:
+        assert case is not None, "unknown or repeated case"
+        with localcontext() as context:
+            context.prec = DIGITS
+            return (case[0], check_line(*case, tokens)), None
+    except (AssertionError, ValueError) as error:
+        return None, f"{case_id}: {error}"
+
+
 def check(case_path, result_path):
     expected = read_cases(case_path)
-    tally, failures, seen = Counter(), [], set()
-    with localcontext() as context:
-        context.prec = DIGITS
-        for _, (case_id, *tokens) in rows(result_path):
-            try:
-                assert case_id in expected and case_id not in seen, "unknown or repeated case"
-                seen.add(case_id)
-                kind, case = expected[case_id]
-                tally[kind, check_line(kind, case, tokens)] += 1
-            except (AssertionError, ValueError) as error:
-                failures.append(f"{case_id}: {error}")
-    failures += [f"{case_id}: no result" for case_id in expected.keys() - seen]
-    for (kind, status), count in sorted(tally.items()):
+    left, jobs = dict(expected), []
+    for _, (case_id, *tokens) in rows(result_path):
+        jobs.append((case_id, left.pop(case_id, None), tokens))
+    with multiprocessing.Pool(min(4, os.cpu_count() or 1)) as pool:
+        verdicts = pool.map(verdict, jobs, chunksize=8)
+    failures = [why for _, why in verdicts if why] + [f"{case_id}: no result" for case_id in left]
+    for (kind, status), count in sorted(Counter(good for good, _ in verdicts if good).items()):
         print(f"{kind:9} {status:24} {count}")
     print(f"{len(expected)} cases, {len(failures)} failures")
     for failure in failures[:20]:
