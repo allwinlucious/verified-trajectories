@@ -1,0 +1,82 @@
+-- The words and the exact numbers that the searches of src/solve.rt compare.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌
+pub from Rattle.fixed_duration.specs.Lemmas.Ramps use hold, rise
+pub from Rattle.fixed_duration.specs.Lemmas.Words use top
+from Rattle.position_jerk_state.specs use value
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+use reals.Rational.Rat as Q
+from std.Logic use ◌⊎◌
+
+-- The time and the speed change of ramp i, with the last full rise.
+abbrev pub time : ℕ → ℕ → ℚ
+time full i = value (rise full i) ⊞ value (rise full i) ⊞ value (hold full i)
+
+abbrev pub change : ℚ → ℕ → ℕ → ℚ
+change j full i = (j ⊠ value (rise full i)) ⊠ (value (rise full i) ⊞ value (hold full i))
+
+abbrev pub twice_end : (v0 j t : ℚ) → (full i k : ℕ) → ℚ
+twice_end v0 j t full i k =
+    ((((v0 ⊞ change j full i) ⊞ (v0 ⊞ change j full i)) ⊠ t) ⊟ (change j full i ⊠ time full i))
+      ⊟ (change j full k ⊠ time full k)
+
+-- full is the last word with j·full ≤ a.
+abbrev pub Full : (j a : ℚ) → ℕ → Type 0
+Full j a full = (full < top) × (j ⊠ value full ≼ a) × (a ≺ j ⊠ value (full + 1))
+
+-- k is the last ramp that changes the speed by at most w.
+abbrev pub Falls : (j : ℚ) (full : ℕ) (w : ℚ) → ℕ → Type 0
+Falls j full w k =
+    (k < full + top) × (change j full k ≼ w) × (w ≺ change j full (k + 1))
+
+-- The motion with the rise i and the fall k is within the limits, and ends at most at d if its
+-- peak is above vf. The first one has a fall k0 of its own.
+abbrev pub Good : (d v0 vf v j t : ℚ) → (full k0 i k : ℕ) → Type 0
+Good d v0 vf v j t full k0 i k =
+    (time full i ⊞ time full k ≼ t)
+    × (((v0 ⊞ change j full i ≼ vf) × (k ≡ 0))
+        ⊎ ((vf ≼ v0 ⊞ change j full i) × (v0 ⊞ change j full i ≼ v)
+          × (twice_end v0 j t full i k ≼ d ⊞ d)
+          × (Falls j full ((v0 ⊞ change j full i) ⊟ vf) k ⊎ ((i ≡ 0) × (k ≡ k0)))))
+
+-- It is not.
+abbrev pub Bad : (d v0 vf v j t : ℚ) → (full i : ℕ) → Type 0
+Bad d v0 vf v j t full i =
+    (t ≺ time full i)
+    ⊎ (v ≺ v0 ⊞ change j full i)
+    ⊎ ((k : ℕ) × (vf ≺ v0 ⊞ change j full i) × Falls j full ((v0 ⊞ change j full i) ⊟ vf) k
+        × ((t ≺ time full i ⊞ time full k) ⊎ (d ⊞ d ≺ twice_end v0 j t full i k)))
+
+abbrev pub Climbed : (d v0 vf v j t : ℚ) → (full k0 i k : ℕ) → Type 0
+Climbed d v0 vf v j t full k0 i k =
+    (i < full + top) × Good d v0 vf v j t full k0 i k × Bad d v0 vf v j t full (i + 1)
+
+-- Waiting for the word e leaves time for the ramp, and loses at most `over`, twice.
+abbrev pub Waits : (up first over t : ℚ) → ℕ → Type 0
+Waits up first over t e =
+    (value e ⊞ first ≼ t) × ((up ⊠ value e) ⊞ (up ⊠ value e) ≼ over)
+
+abbrev pub Late : (up first over t : ℚ) → ℕ → Type 0
+Late up first over t e =
+    (t ≺ value e ⊞ first) ⊎ (over ≺ (up ⊠ value e) ⊞ (up ⊠ value e))
+
+abbrev pub Waited : (up first over t : ℚ) → ℕ → Type 0
+Waited up first over t e = (e < top) × Waits up first over t e × Late up first over t (e + 1)
+
+-- t is at least the least time of the speed change w: t²j ≥ 4w, or taj ≥ jw + a².
+abbrev pub Enough : (w a j t : ℚ) → Bool → Type 0
+Enough w a j t res =
+    ((j ⊠ w ≼ a ⊠ a) × (res ≡ true → (4 // 1) ⊠ w ≼ (t ⊠ t) ⊠ j) × (res ≡ false → (t ⊠ t) ⊠ j ≺ (4 // 1) ⊠ w))
+    ⊎ ((a ⊠ a ≺ j ⊠ w) × (res ≡ true → (j ⊠ w) ⊞ (a ⊠ a) ≼ (t ⊠ a) ⊠ j)
+        × (res ≡ false → (t ⊠ a) ⊠ j ≺ (j ⊠ w) ⊞ (a ⊠ a)))
+
+abbrev pub tolerance : ℚ → ℚ → ℚ
+tolerance v t = ((1 // (2 ^ 45)) ⊠ v) ⊠ (t ⊞ (1 // (2 ^ 1022)))
+
+abbrev pub limit : ℚ → Type 0
+limit x = (4722366482869645 // (2 ^ 72) ≼ x) × (x ≺ 1000000000 // 1)
+
+abbrev pub Limits : (v0 vf v a j t : ℚ) → Type 0
+Limits v0 vf v a j t =
+    (Q.neg v ≼ v0) × (v0 ≼ v) × (Q.neg v ≼ vf) × (vf ≼ v) × limit v × limit a × limit j
+    × (Q.𝟘 ≼ t) × (t ≼ 7000 // 1)

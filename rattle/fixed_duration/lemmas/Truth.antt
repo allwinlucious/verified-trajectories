@@ -1,0 +1,83 @@
+-- A refusal is true: no motion of the duration ends within the margin of the target.
+from Prim.Native.Nat use ◌^◌
+from Rattle.fixed_duration.specs.Blocks use Brisk, Unreached
+from Rattle.fixed_duration.specs.Lemmas.Reach use Cert, cert_time, less, possible
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, α
+from Rattle.fixed_duration.specs.Motion use Impossible, scale
+from Rattle.position_jerk_state.specs.Motion use Moves
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Linear use ≤_of_≡
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Negating a motion negates its displacement and its velocities.
+pub mirror_moves : (d v0 vf v a j t : ℝ) → Moves d v0 vf v a j t → Moves (neg d) (neg v0) (neg vf) v a j t
+mirror_moves d v0 vf v a j t (f, u, p, t0, z0, zt, u0, ut, disp, speed, seg) =
+    let zero : neg 𝟘 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    (λ s. neg (f s), λ s. neg (u s), λ s. neg (p s), t0, ap neg z0 ∙ zero, ap neg zt ∙ zero, ap neg u0, ap neg ut,
+     to_≡ (lin (of_≡ disp) (reify atom) unfold follows in tt),
+     λ s sl sh.
+       let b = speed s sl sh in
+       (lin b.1 (reify atom) unfold follows in tt, lin b.0 (reify atom) unfold follows in tt),
+     λ x y lx xy yh.
+       let s = seg x y lx xy yh in
+       (lin s.1 (reify atom) unfold follows in tt,
+        lin s.0 (reify atom) unfold follows in tt,
+        lin s.3 (reify atom) unfold follows in tt,
+        lin s.2 (reify atom) unfold follows in tt,
+        λ w m b above.
+          let r = s.4 (neg w) m b (λ z zl zh. lin (above z zl zh) (reify atom) unfold follows in tt) in
+          lin r (reify atom) unfold follows in tt,
+        λ w m b above.
+          let r = s.5 (neg w) m b (λ z zl zh. lin (above z zl zh) (reify atom) unfold follows in tt) in
+          lin r (reify atom) unfold follows in tt))
+
+mod _ (K : Ramp) (v0 vf v a jj t : ℝ) (ej : j K ≡ jj) (ea : j K * α K ≡ a) (lv : v0 ≤ v) (hv : vf ≤ v)
+    (order : (v0 ≤ vf) ⊎ (vf ≤ v0)) where
+
+  -- Every motion passes one of the peaks, with the larger speed h0 below it.
+  peaks : (x : ℝ) → Moves x v0 vf v a jj t
+      → (h0 : ℝ) × ((vf ≡ h0) ⊎ (v0 ≡ h0)) × (v0 ≤ h0) × (vf ≤ h0) × ¬ ¬ (Cert K v0 vf v t x)
+  peaks x go =
+      let go' : Moves x v0 vf v (j K * α K) (j K) t =
+        subst (λ z. Moves x v0 vf v z (j K) t) (sym ea) (subst (λ z. Moves x v0 vf v a z t) (sym ej) go) in
+      elim order [
+        | inl le ↦
+          let same = ≤_of_≡ ℝ_algebra vf vf refl in
+          (vf, inl refl, le, same, possible K v0 vf v vf t x (inl refl) le same hv go')
+        | inr le ↦
+          let same = ≤_of_≡ ℝ_algebra v0 v0 refl in
+          (v0, inr refl, same, le, possible K v0 vf v v0 t x (inr refl) same le lv go')
+      ]
+
+  pub too_short : Brisk K v0 vf t → (x : ℝ) → ¬ (Moves x v0 vf v a jj t)
+  too_short brisk x go =
+      let (h0, which, l0, lf, some) = peaks x go in
+      some (λ c. brisk h0 which l0 lf (cert_time K v0 vf v h0 t x which l0 lf c))
+
+  pub too_far : (d : ℝ) → Unreached K d v0 vf v t → (x : ℝ)
+      → neg (rat (1 // (2 ^ 47)) * scale v t) ≤ x - d → ¬ (Moves x v0 vf v a jj t)
+  too_far d un x near go =
+      let (h0, which, l0, lf, some) = peaks x go in
+      some (λ c. un.1 (less K v0 vf v t x _ (lin near (reify atom) unfold follows in tt) c))
+
+  pub refused_short : (d : ℝ) → Brisk K v0 vf t → Impossible d v0 vf v a jj t
+  refused_short d b x _ _ = too_short b x
+
+  pub refused_far : (d : ℝ) → Unreached K d v0 vf v t → Impossible d v0 vf v a jj t
+  refused_far d u x near _ = too_far d u x near
+
+-- The other side, through the mirror image.
+pub refused_near : (K : Ramp) (d v0 vf v a jj t : ℝ) → j K ≡ jj → j K * α K ≡ a → neg v ≤ v0 → neg v ≤ vf
+    → (v0 ≤ vf) ⊎ (vf ≤ v0) → Unreached K (neg d) (neg v0) (neg vf) v t → Impossible d v0 vf v a jj t
+refused_near K d v0 vf v a jj t ej ea lv hv order u x _ near go =
+    let order' : (neg v0 ≤ neg vf) ⊎ (neg vf ≤ neg v0) = elim order [
+      | inl le ↦ inr (lin le (reify atom) unfold follows in tt)
+      | inr le ↦ inl (lin le (reify atom) unfold follows in tt)
+    ] in
+    too_far K (neg v0) (neg vf) v a jj t ej ea (lin lv (reify atom) unfold follows in tt) (lin hv (reify atom) unfold follows in tt)
+      order' (neg d) u (neg x) (lin near (reify atom) unfold follows in tt) (mirror_moves x v0 vf v a jj t go)
