@@ -22,7 +22,8 @@ finite binary64 values obeying the problem's conditions; inputs outside the rang
 `ErrorInvalidInput`, and a valid call whose required trajectory duration exceeds `7e3 s` is
 `ErrorTrajectoryDuration`. Accuracy bounds are relative to the values and ulp-floored, as in the solver
 specs; fixed absolute decimals that binary64 cannot hold at `1e9` are replaced (see
-`docs/wide-limit-bounds.md`). The current binaries still have the old range and old bounds.
+`docs/wide-limit-bounds.md`). The current binaries apart from `velocity`, `position`, `scurve` and `position_jerk`
+still have the old range and old bounds.
 
 ## 1. Different limits in each direction
 

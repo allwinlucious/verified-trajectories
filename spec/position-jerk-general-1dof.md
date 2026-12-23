@@ -44,8 +44,8 @@ achievable reference forms). No binary for this general jerk-limited problem
 exists yet, so nothing accepts the new range; the Decimal reference and the
 test corpora still use the old narrower scales and tolerances (`10⁻³⁶`
 polynomial, `10⁻³⁰` phase in the reference) tuned to those ranges. The
-current binaries in the other crates still have their old ranges and old
-bounds.
+current binaries apart from `velocity`, `position`, `scurve` and `position_jerk`
+still have their old ranges and old bounds.
 
 ## The least envelope root
 
