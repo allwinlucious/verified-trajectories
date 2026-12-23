@@ -75,9 +75,10 @@ duration. Together with minimality this gives Lean’s equivalence.
 `Feasible` also relates the time test to the distance capacity `c`.
 The time from `fastest` has error at most `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`.
 On the input side, Lean's `0 ≤ D`, `0 < vMax` and `0 < aMax` become
-`specs.Inputs d v a`, required by `fastest`: `d` lies between zero and an
-upper bound, and `v` and `a` lie between a positive lower bound and an
-upper bound.
+`specs.Inputs d v a`, required by `fastest`: `d` is finite and at least
+zero, and `v` and `a` lie between a positive lower bound and an upper
+bound. `fastest` answers a motion longer than `7e3 s` with an error, so
+`optimal` speaks about the returned profile (`specs.OnOk1`).
 
 [lean/Trajectories/Position1D.lean:261-262](../lean/Trajectories/Position1D.lean#L261-L262)
 
@@ -120,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:92-104](../rattle/position/specs/Lib.antt#L92-L104)
+[rattle/position/specs/Lib.antt:159-171](../rattle/position/specs/Lib.antt#L159-L171)
 
 ```antt
 abbrev pub tolerance : ℚ
@@ -138,13 +139,13 @@ RealFeasibility t d v a = (best : ℝ) × Motion.Exact (real d) (real v) (real a
     × Motion.Feasible (real d) (real v) (real a) best (real t) (rat (Capacity t v a))
 ```
 
-[rattle/position/src/motion.rt:38-38](../rattle/position/src/motion.rt#L38-L38)
+[rattle/position/src/motion.rt:92-92](../rattle/position/src/motion.rt#L92-L92)
 
 ```rt
-    ensures optimal { specs.Optimal d v a result.0 }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
 ```
 
-[rattle/position/src/motion.rt:71-71](../rattle/position/src/motion.rt#L71-L71)
+[rattle/position/src/motion.rt:133-133](../rattle/position/src/motion.rt#L133-L133)
 
 ```rt
     ensures real_feasibility { specs.RealFeasibility t d v a }
@@ -464,7 +465,7 @@ AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
 and `Bridge.antt` places the solver's words next to it.
 
-[lean/Trajectories/PositionJerkState1D.lean:434-436](../lean/Trajectories/PositionJerkState1D.lean#L434-L436)
+[lean/Trajectories/PositionJerkState1D.lean:435-437](../lean/Trajectories/PositionJerkState1D.lean#L435-L437)
 
 ```lean
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)

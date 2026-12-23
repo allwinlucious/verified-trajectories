@@ -1,13 +1,17 @@
-from Rattle.position.specs use Inputs, tolerance
-from Rattle.position.crate.proofs.Arithmetic use Rel, ε, cancel, distance, limit
+from Rattle.position.specs use Inputs, Capacity, minimum, tolerance, t_hi
+from Rattle.position.crate.proofs.Arithmetic use Rel, ε, cancel, distance, limit, t-hi-val
 from Rattle.position.crate.proofs.Algebra use square-mono
+from Rattle.position.crate.proofs.Fast use Fitted
+from Rattle.position.crate.proofs.Algebra use min-left, min-right
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use val
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
-from native.Rat use inv-pos
+from native.Rat use inv-pos, ≤_dec
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use mul_cancel
 from reals.Rational.Rat use inv, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ◌≡◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 -- x = D/v, y = v/a. The square of the optimum is rational in both regimes.
 abbrev pub Regime : ℚ → ℚ → ℚ → Type 0
@@ -77,3 +81,44 @@ pub bounds : (w t : ℚ) → 𝟘 ≤ w → Close w t →
     (lo * lo * w ≤ t * t) × (t * t ≤ hi * hi * w)
 bounds w t w0 h = (lin (w0 & h.0) (reify atom) unfold follows in tt,
                    lin (w0 & h.1) (reify atom) unfold follows in tt)
+
+-- A motion of at most 7000 covers d, so the squared optimum is at most 7000².
+pub longest : (d v a : Float) → Inputs d v a → Fitted d v a
+    → (w : ℚ) → Regime (val d / val v) (val v / val a) w → w ≤ nat 7000 * nat 7000
+longest d v a i F w regime =
+    let x = val d / val v in
+    let y = val v / val a in
+    let z = ratios d v a i in
+    let a0 : 𝟘 < val a = lin (limit a i.2).1 (reify atom) unfold follows in tt in
+    let v0 : 𝟘 < val v = lin (limit v i.1).1 (reify atom) unfold follows in tt in
+    let av : 𝟘 ≤ val a = lin (limit a i.2).1 (reify atom) unfold follows in tt in
+    let xy : x * y ≤ nat 12250000 = mul_cancel ℚ_algebra _ _ (val a) a0
+        (lin (multiple (val a) z.4 & cancel (val d) (val a) a0 & F.square) (reify atom) unfold follows in tt) in
+    elim regime [
+      | inl (_, e) ↦ lin (e & xy) (reify atom) unfold follows in tt
+      | inr (yx, e) ↦
+          let y0 = z.1 in
+          let yy : y * y ≤ nat 12250000 = lin (yx ✕ y0 & xy) (reify atom) unfold follows in tt in
+          let short : y ≤ nat 3500 = elim (≤_dec y (nat 3500)) [
+            | inl ok ↦ ok
+            | inr long ↦
+                let more : 𝟘 < y - nat 3500 = lin long (reify atom) unfold follows in tt in
+                let sum : 𝟘 < y + nat 3500 = lin (long & y0) (reify atom) unfold follows in tt in
+                absurd (lin (more ✕ sum & yy) (reify atom) unfold follows in tt)
+          ] in
+          let half : val t_hi * (1 // 2) ≡ nat 3500 = lin t-hi-val (reify atom) unfold follows in tt in
+          let ramp : minimum (val t_hi * (1 // 2)) y ≡ y = ap (λ h. minimum h y) half ∙ elim (≤_dec (nat 3500) y) [
+            | inl tie ↦
+                let e : nat 3500 ≡ y = lin (tie & short) (reify atom) unfold follows in tt in
+                ap (minimum (nat 3500)) (sym e) ∙ min-left (nat 3500) (nat 3500)
+                    (lin (tie & short) (reify atom) unfold follows in tt) ∙ e
+            | inr below ↦ min-right (nat 3500) y (lin below (reify atom) unfold follows in tt)
+          ] in
+          let cap : Capacity t_hi v a ≡ val v * (nat 7000 - y) =
+            ap (λ r. val a * r * (val t_hi - r)) ramp
+            ∙ lin (multiple (val t_hi - y) z.3 & multiple (val v) t-hi-val) (reify atom) unfold follows in tt in
+          let sum : x + y ≤ nat 7000 = mul_cancel ℚ_algebra _ _ (val v) v0
+              (lin (z.2 & F.fits & cap) (reify atom) unfold follows in tt) in
+          let s0 : 𝟘 ≤ x + y = lin (z.0 & y0) (reify atom) unfold follows in tt in
+          rw e (square-mono _ _ s0 sum)
+    ]

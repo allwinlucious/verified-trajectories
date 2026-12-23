@@ -26,6 +26,11 @@ WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10, "velocity
           "position_jerk_state": 9, "position_state": 6}
 EPS_STATE = Q(1, 2**52)
 ETA_STATE = Q(4, 2**1074)
+# The one-axis position spec has the wider range and relative bounds (spec/position-1dof.md).
+POSITION_L_HI, POSITION_T_HI = Q(1e9), Q(7000)
+POSITION_PEAK = 1 + 10*U
+POSITION_MARGIN = 1 + 8*U
+INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
 DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -62,6 +67,12 @@ def read_cases(path, program):
                 # Any binary64 input, also a non-finite one: scurve_result expects the spec's error.
                 cases[case_id] = tuple(map(float, tokens[1:]))
                 continue
+            if program == "position":
+                # Any binary64 is a case: the program has to reject the bad ones.
+                d, v_max, a_max, j, requested = map(float, tokens[1:])
+                require(j == 0, "expected zero position placeholder")
+                cases[case_id] = (d, v_max, a_max, requested)
+                continue
             values = tuple(map(Q, numbers(tokens[1:])))
             if program == "position_jerk_state":
                 d, v0, vf, v_max, a_max, j_max = values
@@ -93,11 +104,7 @@ def read_cases(path, program):
             else:
                 require(0 <= x <= 2000, "distance out of range")
                 require(L_LO <= y <= L_HI and L_LO <= a <= L_HI, "input limit out of range")
-                if program == "position":
-                    require(j == 0, "expected zero position placeholder")
-                    require(last == 0 or T_LO <= last <= T_HI, "requested duration out of range")
-                else:
-                    require(L_LO <= j <= L_HI and last == 0, "incorrect jerk limit or placeholder")
+                require(L_LO <= j <= L_HI and last == 0, "incorrect jerk limit or placeholder")
             cases[case_id] = values
         except ValueError as error:
             raise ValueError(f"{path}:{lineno} ({case_id}): {error}") from error
@@ -205,27 +212,44 @@ def scurve_result(case, status, fields):
         check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
 
 
+def position_error(case):
+    """The error the position spec asks for, or None."""
+    d, v_max, a_max, requested = case
+    if not (math.isfinite(d) and d >= 0 and all(L_LO <= x < POSITION_L_HI for x in (v_max, a_max))):
+        return INVALID
+    if requested != 0 and not (math.isfinite(requested) and requested >= T_LO):
+        return INVALID
+    if requested > POSITION_T_HI or Q(d) > capacity(POSITION_T_HI, Q(v_max), Q(a_max)):
+        return TOO_LONG
+    return None
+
+
 def position_result(case, status, fields):
-    amount, limit, slope, _, requested = case
+    error = position_error(case)
+    if error:
+        require(status == error and not any(fields), f"expected {error}")
+        return
+    d, v_max, a_max, requested = map(Q, case)
     t, r, k, end, rest = map(Q, fields)
+    room = capacity(requested, v_max, a_max) if requested else None
     if status == "none":
         require(requested > 0 and not any(fields), "invalid none row")
-        require(amount > capacity(requested, limit, slope), "rejected a feasible duration")
+        require(d > room, "rejected a feasible duration")
         return
-    require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
+    require(status == "ok", "invalid result status")
+    require(0 <= 2*r <= t <= POSITION_T_HI, "invalid phase durations")
     if requested:
         require(t == requested, "duration differs from request")
-        require(amount <= (1 + LIMIT_TOL) * capacity(requested, limit, slope),
-                "accepted a duration below the feasibility margin")
-    if amount == 0:
+        require(d <= POSITION_MARGIN * room, "accepted a duration below the feasibility margin")
+    if d == 0:
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
-    require(0 <= k <= slope, "acceleration over limit")
-    require(k*r <= (1 + LIMIT_TOL)*limit, "peak over limit")
-    require(abs(k*r*(t-r) - amount) < END_TOL, "profile misses its target")
+    require(0 <= k <= a_max, "acceleration over limit")
+    require(k*r <= POSITION_PEAK * v_max, "peak over limit")
+    require(abs(k*r*(t-r) - d) < max(END_TOL, 12*U*d), "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
-        check_optimal(t, lambda probe: compare_ramp_time(probe, amount, limit, slope))
+        check_optimal(t, lambda probe: compare_ramp_time(probe, d, v_max, a_max))
 
 
 def position_jerk_result(case, fields):
@@ -485,7 +509,6 @@ def check(program, cases_path, results_path):
             if program == "scurve":
                 scurve_result(cases[case_id], status, fields)
             elif program == "position":
-                require(status in ("ok", "none"), "invalid result status")
                 position_result(cases[case_id], status, fields)
             else:
                 require(status == "ok", "invalid result status")

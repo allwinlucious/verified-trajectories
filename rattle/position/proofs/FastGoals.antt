@@ -1,54 +1,132 @@
+-- The contracts of the time-optimal solver.
 from RattleGenerated.Prelude use ThisTarget
 mod FastGoals ⦃this_target : ThisTarget⦄ where
 
 from Rattle.position.crate.needs use
+    motion-fastest-fits-requires-clause-duration-goal,
+    motion-fastest-returns-then-not-fits-clause-real_duration-goal,
     motion-fastest-returns-then-d-eq0-clause-optimal-goal,
-    motion-fastest-returns-then-d-lt-clause-optimal-goal,
-    motion-fastest-returns-then-travel-tau-clause-optimal-goal,
-    motion-fastest-returns-clause-optimal-goal,
+    motion-fastest-returns-then-d-eq0-clause-real_duration-goal,
+    motion-fastest-sqrt-root_a-requires-goal,
+    motion-fastest-sqrt-root_d-requires-goal,
     motion-fastest-not_nan_div-half-goal,
     motion-fastest-not_nan_add-t-goal,
-    motion-fastest-not_nan_add-t-then-travel-tau-goal,
     motion-fastest-returns-then-d-lt-clause-finite-goal,
     motion-fastest-returns-then-d-lt-clause-limits-goal,
     motion-fastest-returns-then-d-lt-clause-duration-goal,
     motion-fastest-returns-then-d-lt-clause-reaches-goal,
     motion-fastest-returns-then-d-lt-clause-zero_distance-goal,
+    motion-fastest-returns-then-d-lt-clause-optimal-goal,
+    motion-fastest-returns-then-d-lt-clause-real_duration-goal,
+    motion-fastest-not_nan_div-tau-goal,
+    motion-fastest-sqrt-requires-goal,
+    motion-fastest-min_float-r-requires-goal,
     motion-fastest-returns-then-travel-tau-clause-finite-goal,
     motion-fastest-returns-then-travel-tau-clause-limits-goal,
     motion-fastest-returns-then-travel-tau-clause-duration-goal,
     motion-fastest-returns-then-travel-tau-clause-reaches-goal,
     motion-fastest-returns-then-travel-tau-clause-zero_distance-goal,
+    motion-fastest-returns-then-travel-tau-clause-optimal-goal,
+    motion-fastest-returns-then-travel-tau-clause-real_duration-goal,
+    motion-fastest-not_nan_add-t-2-goal,
+    motion-fastest-min_float-t-requires-goal,
     motion-fastest-returns-clause-finite-goal,
     motion-fastest-returns-clause-limits-goal,
     motion-fastest-returns-clause-duration-goal,
     motion-fastest-returns-clause-reaches-goal,
-    motion-fastest-returns-clause-zero_distance-goal
-from Rattle.position.crate.proofs.Arithmetic use Bound, finite-number, distance, limit, lt-true, lt-false, le-true, le-false,
-    eq-zero, not-zero, t-hi-val, zero-val
-from Rattle.position.crate.proofs.Profiles use cruise, cutoff, cutoff-val, stationary, speed-quotient, tau-round, tolerance
-from Rattle.position.crate.proofs.Fast use tiny-quotient, tiny-time, triangle, triangle-time, triangle-profile,
-    trapezoid-time, trapezoid-profile, triangle-ramp, twice, Triangle
+    motion-fastest-returns-clause-zero_distance-goal,
+    motion-fastest-returns-clause-optimal-goal,
+    motion-fastest-returns-clause-real_duration-goal
+from Rattle.position.crate.proofs.Arithmetic use Bound, finite-number, distance, limit, lt-true, lt-false, le-true,
+    le-false, eq-zero, not-zero, zero-val, t-hi-val
+from Rattle.position.crate.proofs.Profiles use cruise, cutoff, cutoff-val, stationary, speed-quotient, tau-round,
+    capacity-bounds, one_half, ramp_square
+from Rattle.position.crate.proofs.Roots use radical, sqrt-normal, sqrt-small
+from Rattle.position.crate.proofs.Fast use Fitted, size-finite, hi-duration, tiny-quotient, tiny-time, triangle, triangle-time,
+    triangle-profile, trapezoid-time, trapezoid-profile, cruise-time, raw-ramp, half_time, twice, Triangle
 from Rattle.position.crate.proofs.Estimates use zero-estimate, tiny-estimate, triangle-estimate, trapezoid-estimate
 from Rattle.position.crate.proofs.Optimum use optimal
-from Rattle.position.specs use Inputs, Limits, Timing, Reaches, zero
-from RattleFloats.Ieee use Float, eq, lt
+from Rattle.position.crate.proofs.Times use Estimate
+from Rattle.position.crate.proofs.Feasible use real-feasible
+from Rattle.position.specs use Inputs, Limits, Timing, Reaches, Capacity, minimum, zero, t_hi
+from RattleFloats.Ieee use Float, binary64, eq, lt
+use RattleFloats.Ieee as F
 from RattleFloats.Value use IsFinite, val
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from reals.Rational.Rat use nat, 𝟘, 𝟙, ◌//◌, ◌<◌, ◌≤◌
+from RattleTriples.Tests use T
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from reals.Rational.Rat use nat, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌<◌, ◌≤◌
 from std.Bool use true, false
-from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
-small-input : (d : Float) → Bound d 𝟘 (nat 2000) → lt d cutoff ≡ true
-    → Bound d 𝟘 𝟙 × (val d < tolerance)
+-- A distance below the cutoff is at most one and within the absolute tolerance.
+small-input : (d : Float) → IsFinite d × (𝟘 ≤ val d) → lt d cutoff ≡ true
+    → Bound d 𝟘 𝟙 × (val d ≤ 1 // 10000000000)
 small-input d D guard =
     let x = lt-true d cutoff D.0 tt guard in
     ((D.0, D.1, lin (x & cutoff-val) (reify atom) unfold follows in tt),
      lin (x & cutoff-val) (reify atom) unfold follows in tt)
 
-large-input : (d : Float) → Bound d 𝟘 (nat 2000) → lt d cutoff ≡ false → 1 // (2 ^ 68) ≤ val d
-large-input d D guard = lin (lt-false d cutoff D.0 tt guard & cutoff-val) (reify atom) unfold follows in tt
+-- A motion that fits in the longest duration bounds the distance.
+fitted : (d v a : Float) → Inputs d v a → lt d cutoff ≡ false → val d ≤ Capacity t_hi v a → Fitted d v a
+fitted d v a I guard fits =
+    let D = distance d I.0 in
+    let V = limit v I.1 in
+    let A = limit a I.2 in
+    let c = capacity-bounds t_hi v a hi-duration V A in
+    let low = lt-false d cutoff D.0 tt guard in
+    let most : Capacity t_hi v a ≤ val v * nat 7000 =
+      lin (c.0 & multiple (val v) t-hi-val) (reify atom) unfold follows in tt in
+    let quarter : val t_hi * one_half * (val t_hi * one_half) ≡ nat 7000 * one_half * (nat 7000 * one_half) =
+      ap (λ x. x * one_half * (x * one_half)) t-hi-val in
+    record {
+      lower = lin (low & cutoff-val) (reify atom) unfold follows in tt;
+      upper = lin (fits & most & V.2) (reify atom) unfold follows in tt;
+      fits = fits;
+      linear = lin (fits & most) (reify atom) unfold follows in tt;
+      square = lin (fits & c.1 & multiple (val a) quarter) (reify atom) unfold follows in tt;
+    }
+
+-- The form in which a square root states that its result is a number.
+finite-is-number : (x : Float) → IsFinite x → F.is_nan x ≡ false
+finite-is-number (F.fin _ _ _) _ = refl
+finite-is-number (F.inf _) _ = refl
+finite-is-number (F.nan _ _ _) never = absurd never
+
+pub motion-fastest-fits-requires-clause-duration {𝓁} : motion-fastest-fits-requires-clause-duration-goal {𝓁}
+motion-fastest-fits-requires-clause-duration _ = hi-duration
+
+pub motion-fastest-returns-then-not-fits-clause-real_duration {𝓁}
+    : motion-fastest-returns-then-not-fits-clause-real_duration-goal {𝓁}
+motion-fastest-returns-then-not-fits-clause-real_duration h = real-feasible _ _ _ _ h.requires hi-duration
+
+pub motion-fastest-returns-then-d-eq0-clause-real_duration {𝓁}
+    : motion-fastest-returns-then-d-eq0-clause-real_duration-goal {𝓁}
+motion-fastest-returns-then-d-eq0-clause-real_duration h = real-feasible _ _ _ _ h.requires hi-duration
+
+pub motion-fastest-returns-then-d-lt-clause-real_duration {𝓁}
+    : motion-fastest-returns-then-d-lt-clause-real_duration-goal {𝓁}
+motion-fastest-returns-then-d-lt-clause-real_duration h = real-feasible _ _ _ _ h.requires hi-duration
+
+pub motion-fastest-returns-then-travel-tau-clause-real_duration {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-real_duration-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-real_duration h = real-feasible _ _ _ _ h.requires hi-duration
+
+pub motion-fastest-returns-clause-real_duration {𝓁} : motion-fastest-returns-clause-real_duration-goal {𝓁}
+motion-fastest-returns-clause-real_duration h = real-feasible _ _ _ _ h.requires hi-duration
+
+pub motion-fastest-sqrt-root_a-requires {𝓁} : motion-fastest-sqrt-root_a-requires-goal {𝓁}
+motion-fastest-sqrt-root_a-requires h =
+    let A = limit h.args.a h.requires.2 in
+    let p = sqrt-normal h.args.a (A.0, lin A.1 (reify atom) unfold follows in tt,
+        lin A.2 (reify atom) unfold follows in tt) in
+    finite-is-number _ p.0
+
+pub motion-fastest-sqrt-root_d-requires {𝓁} : motion-fastest-sqrt-root_d-requires-goal {𝓁}
+motion-fastest-sqrt-root_d-requires h =
+    let a = h.args in
+    let D = small-input a.d (distance a.d h.requires.0) h.if-d-lt.is in
+    finite-is-number _ (sqrt-small a.d D.0).0
 
 pub motion-fastest-not_nan_div-half {𝓁} : motion-fastest-not_nan_div-half-goal {𝓁}
 motion-fastest-not_nan_div-half h =
@@ -72,7 +150,7 @@ motion-fastest-returns-then-d-lt-clause-finite h =
     (rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value) p.0, tt, tt)
 
 small-profile : (d v a t : Float) → Inputs d v a → lt d cutoff ≡ true
-    → Bound t 𝟘 (nat 100000)
+    → Bound t 𝟘 (nat 7000)
     → Limits v a (t, zero, zero) × Timing (t, zero, zero) × Reaches d (t, zero, zero)
 small-profile d v a t i guard T =
     let D = distance d i.0 in
@@ -81,40 +159,12 @@ small-profile d v a t i guard T =
       (lin (limit a i.2).1 (reify atom) unfold follows in tt)
       (lin (limit v i.1).1 (reify atom) unfold follows in tt) D.1 s.1
 
-triangle-proof : (d v a : Float) → Inputs d v a → lt d cutoff ≡ false → Triangle d a
-triangle-proof d v a I guard =
-    let D = distance d I.0 in
-    triangle d a D (limit a I.2) (large-input d D guard)
-
-pub motion-fastest-not_nan_add-t-then-travel-tau {𝓁} : motion-fastest-not_nan_add-t-then-travel-tau-goal {𝓁}
-motion-fastest-not_nan_add-t-then-travel-tau h =
-    let a = h.args in
-    let p = triangle-time a.d a.a (triangle-proof a.d a.v a.a h.requires h.if-d-lt.is) in
-    rw (h.sqrt-r.ensures.value, h.triangle_size.is) (finite-number _ p.0.0)
-
-pub motion-fastest-returns-then-travel-tau-clause-finite {𝓁} : motion-fastest-returns-then-travel-tau-clause-finite-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-finite h =
-    let a = h.args in
-    let p = triangle-proof a.d a.v a.a h.requires h.if-d-lt.is in
-    let time = (triangle-time a.d a.a p).0.0 in
-    (rw (h.t.is, h.sqrt-r.ensures.value, h.triangle_size.is) time,
-     rw (h.sqrt-r.ensures.value, h.triangle_size.is) p.ramp.0, (limit a.a h.requires.2).0)
-
-pub motion-fastest-returns-clause-finite {𝓁} : motion-fastest-returns-clause-finite-goal {𝓁}
-motion-fastest-returns-clause-finite h =
-    let a = h.args in
-    let D = distance a.d h.requires.0 in
-    let p = trapezoid-time a.d a.v a.a h.requires (large-input a.d D h.if-d-lt.is) in
-    let A = limit a.a h.requires.2 in
-    let r = tau-round a.v a.a (limit a.v h.requires.1) A in
-    (rw (h.t.is, h.travel.is, h.tau.is) p.0, rw h.tau.is r.0, A.0)
-
 pub motion-fastest-returns-then-d-lt-clause-limits {𝓁} : motion-fastest-returns-then-d-lt-clause-limits-goal {𝓁}
 motion-fastest-returns-then-d-lt-clause-limits h =
     let a = h.args in
     let D = small-input a.d (distance a.d h.requires.0) h.if-d-lt.is in
     let time = tiny-time a.d a.a D.0 (limit a.a h.requires.2) in
-    let bound : Bound h.t.result 𝟘 (nat 100000) =
+    let bound : Bound h.t.result 𝟘 (nat 7000) =
       rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value) time in
     (small-profile a.d a.v a.a h.t.result h.requires h.if-d-lt.is bound).0
 
@@ -123,7 +173,7 @@ motion-fastest-returns-then-d-lt-clause-duration h =
     let a = h.args in
     let D = small-input a.d (distance a.d h.requires.0) h.if-d-lt.is in
     let time = tiny-time a.d a.a D.0 (limit a.a h.requires.2) in
-    let bound : Bound h.t.result 𝟘 (nat 100000) =
+    let bound : Bound h.t.result 𝟘 (nat 7000) =
       rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value) time in
     (small-profile a.d a.v a.a h.t.result h.requires h.if-d-lt.is bound).1
 
@@ -132,128 +182,15 @@ motion-fastest-returns-then-d-lt-clause-reaches h =
     let a = h.args in
     let D = small-input a.d (distance a.d h.requires.0) h.if-d-lt.is in
     let time = tiny-time a.d a.a D.0 (limit a.a h.requires.2) in
-    let bound : Bound h.t.result 𝟘 (nat 100000) =
+    let bound : Bound h.t.result 𝟘 (nat 7000) =
       rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value) time in
     (small-profile a.d a.v a.a h.t.result h.requires h.if-d-lt.is bound).2
 
-pub motion-fastest-returns-then-d-lt-clause-zero_distance {𝓁} : motion-fastest-returns-then-d-lt-clause-zero_distance-goal {𝓁}
+pub motion-fastest-returns-then-d-lt-clause-zero_distance {𝓁}
+    : motion-fastest-returns-then-d-lt-clause-zero_distance-goal {𝓁}
 motion-fastest-returns-then-d-lt-clause-zero_distance h =
     let a = h.args in
     ((λ _. (zero-val, zero-val)), λ z. absurd (not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is z))
-
-pub motion-fastest-returns-then-travel-tau-clause-limits {𝓁} : motion-fastest-returns-then-travel-tau-clause-limits-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-limits h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.d a.v) ≤ val (cruise a.v a.a) =
-      rw (← h.travel.is, ← h.tau.is) (le-true h.travel.result h.tau.result
-        (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is) in
-    let proof = triangle-profile a.d a.v a.a I low (triangle a.d a.a D A low) order in
-    rw (h.sqrt-r.ensures.value, h.triangle_size.is) proof.0
-
-pub motion-fastest-returns-then-travel-tau-clause-duration {𝓁} : motion-fastest-returns-then-travel-tau-clause-duration-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-duration h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.d a.v) ≤ val (cruise a.v a.a) =
-      rw (← h.travel.is, ← h.tau.is) (le-true h.travel.result h.tau.result
-        (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is) in
-    let proof = triangle-profile a.d a.v a.a I low (triangle a.d a.a D A low) order in
-    rw (h.t.is, h.sqrt-r.ensures.value, h.triangle_size.is) proof.1
-
-pub motion-fastest-returns-then-travel-tau-clause-reaches {𝓁} : motion-fastest-returns-then-travel-tau-clause-reaches-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-reaches h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.d a.v) ≤ val (cruise a.v a.a) =
-      rw (← h.travel.is, ← h.tau.is) (le-true h.travel.result h.tau.result
-        (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is) in
-    let proof = triangle-profile a.d a.v a.a I low (triangle a.d a.a D A low) order in
-    rw (h.t.is, h.sqrt-r.ensures.value, h.triangle_size.is) proof.2
-
-pub motion-fastest-returns-then-travel-tau-clause-zero_distance {𝓁} : motion-fastest-returns-then-travel-tau-clause-zero_distance-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-zero_distance h =
-    let a = h.args in
-    let nonzero = not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
-    ((λ z. absurd (nonzero z)), λ z. absurd (nonzero z))
-
-pub motion-fastest-returns-clause-limits {𝓁} : motion-fastest-returns-clause-limits-goal {𝓁}
-motion-fastest-returns-clause-limits h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.v a.a) ≤ val (cruise a.d a.v) =
-      let lt = le-false h.travel.result h.tau.result (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is in
-      rw (← h.tau.is, ← h.travel.is) (lin lt (reify atom) unfold follows in tt) in
-    let proof = trapezoid-profile a.d a.v a.a I low order in
-    rw h.tau.is proof.0
-
-pub motion-fastest-returns-clause-duration {𝓁} : motion-fastest-returns-clause-duration-goal {𝓁}
-motion-fastest-returns-clause-duration h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.v a.a) ≤ val (cruise a.d a.v) =
-      let lt = le-false h.travel.result h.tau.result (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is in
-      rw (← h.tau.is, ← h.travel.is) (lin lt (reify atom) unfold follows in tt) in
-    let proof = trapezoid-profile a.d a.v a.a I low order in
-    rw (h.t.is, h.tau.is, h.travel.is) proof.1
-
-pub motion-fastest-returns-clause-reaches {𝓁} : motion-fastest-returns-clause-reaches-goal {𝓁}
-motion-fastest-returns-clause-reaches h =
-    let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let A = limit a.a I.2 in
-    let low = large-input a.d D h.if-d-lt.is in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V A in
-    let order : val (cruise a.v a.a) ≤ val (cruise a.d a.v) =
-      let lt = le-false h.travel.result h.tau.result (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is in
-      rw (← h.tau.is, ← h.travel.is) (lin lt (reify atom) unfold follows in tt) in
-    let proof = trapezoid-profile a.d a.v a.a I low order in
-    rw (h.t.is, h.tau.is, h.travel.is) proof.2
-
-pub motion-fastest-returns-clause-zero_distance {𝓁} : motion-fastest-returns-clause-zero_distance-goal {𝓁}
-motion-fastest-returns-clause-zero_distance h =
-    let a = h.args in
-    let nonzero = not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
-    ((λ z. absurd (nonzero z)), λ z. absurd (nonzero z))
-
-pub motion-fastest-returns-then-d-eq0-clause-optimal {𝓁} : motion-fastest-returns-then-d-eq0-clause-optimal-goal {𝓁}
-motion-fastest-returns-then-d-eq0-clause-optimal h =
-    let a = h.args in
-    let eq = eq-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
-    optimal _ _ _ _ h.requires (zero-estimate a.d a.v a.a h.requires eq)
 
 pub motion-fastest-returns-then-d-lt-clause-optimal {𝓁} : motion-fastest-returns-then-d-lt-clause-optimal-goal {𝓁}
 motion-fastest-returns-then-d-lt-clause-optimal h =
@@ -265,30 +202,234 @@ motion-fastest-returns-then-d-lt-clause-optimal h =
     rw (h.t.is, h.half.is, h.sqrt-root_d.ensures.value, h.sqrt-root_a.ensures.value)
       (optimal _ _ _ _ h.requires e)
 
-pub motion-fastest-returns-then-travel-tau-clause-optimal {𝓁} : motion-fastest-returns-then-travel-tau-clause-optimal-goal {𝓁}
-motion-fastest-returns-then-travel-tau-clause-optimal h =
+pub motion-fastest-returns-then-d-eq0-clause-optimal {𝓁} : motion-fastest-returns-then-d-eq0-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-d-eq0-clause-optimal h =
+    let a = h.args in
+    let eq = eq-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
+    optimal _ _ _ _ h.requires (zero-estimate a.d a.v a.a h.requires eq)
+
+pub motion-fastest-not_nan_div-tau {𝓁} : motion-fastest-not_nan_div-tau-goal {𝓁}
+motion-fastest-not_nan_div-tau h =
+    let I = h.requires in
+    finite-number _ (tau-round h.args.v h.args.a (limit h.args.v I.1) (limit h.args.a I.2)).0
+
+-- What the triangle branch knows before it takes the root.
+record Sized (d v a : Float) : Type 0 where
+    fit : Fitted d v a
+    size : IsFinite (raw-ramp d a)
+
+triangle-case : (d v a : Float) → Inputs d v a → lt d cutoff ≡ false → val d ≤ Capacity t_hi v a
+    → Sized d v a
+triangle-case d v a I guard fits =
+    let F = fitted d v a I guard fits in
+    let D = distance d I.0 in
+    record { fit = F; size = size-finite d a (D.0, D.1, F.upper) (limit a I.2) F.lower F.square }
+
+pub motion-fastest-sqrt-requires {𝓁} : motion-fastest-sqrt-requires-goal {𝓁}
+motion-fastest-sqrt-requires h =
     let a = h.args in
     let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V (limit a.a I.2) in
-    let order : val (cruise a.d a.v) ≤ val (cruise a.v a.a) =
-      rw (← h.travel.is, ← h.tau.is) (le-true h.travel.result h.tau.result
-        (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is) in
-    let e = triangle-estimate a.d a.v a.a I (large-input a.d D h.if-d-lt.is) order in
-    rw (h.t.is, h.sqrt-r.ensures.value, h.triangle_size.is) (optimal _ _ _ _ I e)
+    let p = triangle-case a.d a.v a.a I h.if-d-lt.is (h.fits.ensures.value.0 h.if-not-fits.is) in
+    rw h.triangle_size.is (finite-is-number _ p.size)
+
+pub motion-fastest-min_float-r-requires {𝓁} : motion-fastest-min_float-r-requires-goal {𝓁}
+motion-fastest-min_float-r-requires h =
+    let a = h.args in
+    let I = h.requires in
+    let p = triangle-case a.d a.v a.a I h.if-d-lt.is (h.fits.ensures.value.0 h.if-not-fits.is) in
+    (rw (h.sqrt.ensures.value, h.triangle_size.is) p.size, tt)
+
+-- The ramp of the triangle branch, from what the code computed.
+ramp-of : (d v a r : Float) → Inputs d v a → Fitted d v a → IsFinite r → T (F.fits binary64 r)
+    → val r ≡ minimum (val (raw-ramp d a)) (val half_time) → Triangle d a r
+ramp-of d v a r I F finite held eq =
+    let D = distance d I.0 in
+    triangle d a r (D.0, D.1, F.upper) (limit a I.2) F.lower F.square (finite, held) eq
+
+-- The travel time and the acceleration time, compared as the code compares them.
+triangle-order : (d v a : Float) → Inputs d v a → Fitted d v a
+    → F.le (cruise d v) (cruise v a) ≡ true → val (cruise d v) ≤ val (cruise v a)
+triangle-order d v a I F branch =
+    let D = distance d I.0 in
+    let V = limit v I.1 in
+    let X = speed-quotient d v (D.0, D.1, F.upper) V in
+    let R = tau-round v a V (limit a I.2) in
+    le-true _ _ X.0 R.0 branch
+
+trapezoid-order : (d v a : Float) → Inputs d v a → Fitted d v a
+    → F.le (cruise d v) (cruise v a) ≡ false → val (cruise v a) ≤ val (cruise d v)
+trapezoid-order d v a I F branch =
+    let D = distance d I.0 in
+    let V = limit v I.1 in
+    let X = speed-quotient d v (D.0, D.1, F.upper) V in
+    let R = tau-round v a V (limit a I.2) in
+    let longer = le-false _ _ X.0 R.0 branch in
+    lin longer (reify atom) unfold follows in tt
+
+-- The profile the triangle branch returns.
+record Shape (d v a t r : Float) : Type 0 where
+    finite : IsFinite t × IsFinite r × IsFinite a
+    limits : Limits v a (t, r, a)
+    timing : Timing (t, r, a)
+    reaches : Reaches d (t, r, a)
+    estimate : Estimate d v a t
+
+triangle-shape : (d v a r : Float) → Inputs d v a → lt d cutoff ≡ false → val d ≤ Capacity t_hi v a
+    → F.le (cruise d v) (cruise v a) ≡ true → IsFinite r → T (F.fits binary64 r)
+    → val r ≡ minimum (val (raw-ramp d a)) (val half_time) → Shape d v a (twice r) r
+triangle-shape d v a r I guard fits branch finite held eq =
+    let F = fitted d v a I guard fits in
+    let H = ramp-of d v a r I F finite held eq in
+    let order = triangle-order d v a I F branch in
+    let P = triangle-profile d v a r I F.lower F.linear H order in
+    record {
+      finite = ((triangle-time d a r H).0.0, finite, (limit a I.2).0);
+      limits = P.0;
+      timing = P.1;
+      reaches = P.2;
+      estimate = triangle-estimate d v a I r F H order;
+    }
+
+triangle-goal : (d v a root r : Float) → (I : Inputs d v a) → lt d cutoff ≡ false
+    → val d ≤ Capacity t_hi v a → F.le (cruise d v) (cruise v a) ≡ true
+    → root ≡ raw-ramp d a → IsFinite r × (val r ≡ minimum (val root) (val half_time))
+    → T (F.fits binary64 r) → Shape d v a (twice r) r
+triangle-goal d v a root r I guard fits branch is claim held =
+    triangle-shape d v a r I guard fits branch claim.0 held (claim.1 ∙ ap (λ x. minimum (val x) (val half_time)) is)
+
+pub motion-fastest-returns-then-travel-tau-clause-finite {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-finite-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-finite h =
+    let a = h.args in
+    let S = triangle-goal a.d a.v a.a h.sqrt.result h.min_float-r.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (h.sqrt.ensures.value ∙ rw h.triangle_size.is refl) h.min_float-r.ensures.value
+        h.min_float-r.range.0 in
+    rw h.t.is S.finite
+
+pub motion-fastest-returns-then-travel-tau-clause-limits {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-limits-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-limits h =
+    let a = h.args in
+    let S = triangle-goal a.d a.v a.a h.sqrt.result h.min_float-r.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (h.sqrt.ensures.value ∙ rw h.triangle_size.is refl) h.min_float-r.ensures.value
+        h.min_float-r.range.0 in
+    S.limits
+
+pub motion-fastest-returns-then-travel-tau-clause-duration {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-duration-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-duration h =
+    let a = h.args in
+    let S = triangle-goal a.d a.v a.a h.sqrt.result h.min_float-r.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (h.sqrt.ensures.value ∙ rw h.triangle_size.is refl) h.min_float-r.ensures.value
+        h.min_float-r.range.0 in
+    rw h.t.is S.timing
+
+pub motion-fastest-returns-then-travel-tau-clause-reaches {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-reaches-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-reaches h =
+    let a = h.args in
+    let S = triangle-goal a.d a.v a.a h.sqrt.result h.min_float-r.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (h.sqrt.ensures.value ∙ rw h.triangle_size.is refl) h.min_float-r.ensures.value
+        h.min_float-r.range.0 in
+    rw h.t.is S.reaches
+
+pub motion-fastest-returns-then-travel-tau-clause-optimal {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-optimal-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-optimal h =
+    let a = h.args in
+    let S = triangle-goal a.d a.v a.a h.sqrt.result h.min_float-r.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (h.sqrt.ensures.value ∙ rw h.triangle_size.is refl) h.min_float-r.ensures.value
+        h.min_float-r.range.0 in
+    rw h.t.is (optimal _ _ _ _ h.requires S.estimate)
+
+pub motion-fastest-returns-then-travel-tau-clause-zero_distance {𝓁}
+    : motion-fastest-returns-then-travel-tau-clause-zero_distance-goal {𝓁}
+motion-fastest-returns-then-travel-tau-clause-zero_distance h =
+    let a = h.args in
+    let nonzero = not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
+    ((λ z. absurd (nonzero z)), λ z. absurd (nonzero z))
+
+sum-finite : (d v a : Float) → Inputs d v a → lt d cutoff ≡ false → val d ≤ Capacity t_hi v a
+    → IsFinite (cruise-time d v a)
+sum-finite d v a I guard fits = (trapezoid-time d v a I (fitted d v a I guard fits)).0
+
+pub motion-fastest-not_nan_add-t-2 {𝓁} : motion-fastest-not_nan_add-t-2-goal {𝓁}
+motion-fastest-not_nan_add-t-2 h =
+    let a = h.args in
+    let p = sum-finite a.d a.v a.a h.requires h.if-d-lt.is (h.fits.ensures.value.0 h.if-not-fits.is) in
+    rw (h.travel.is, h.tau.is) (finite-number _ p)
+
+pub motion-fastest-min_float-t-requires {𝓁} : motion-fastest-min_float-t-requires-goal {𝓁}
+motion-fastest-min_float-t-requires h =
+    let a = h.args in
+    let p = sum-finite a.d a.v a.a h.requires h.if-d-lt.is (h.fits.ensures.value.0 h.if-not-fits.is) in
+    (rw (h.travel.is, h.tau.is) p, tt)
+
+-- The profile the trapezoid branch returns.
+trapezoid-shape : (d v a t : Float) → Inputs d v a → lt d cutoff ≡ false → val d ≤ Capacity t_hi v a
+    → F.le (cruise d v) (cruise v a) ≡ false
+    → IsFinite t × (val t ≡ minimum (val (cruise-time d v a)) (val t_hi))
+    → Shape d v a t (cruise v a)
+trapezoid-shape d v a t I guard fits branch claim =
+    let F = fitted d v a I guard fits in
+    let order = trapezoid-order d v a I F branch in
+    let P = trapezoid-profile d v a t I F order claim.0 claim.1 in
+    let A = limit a I.2 in
+    record {
+      finite = (claim.0, (tau-round v a (limit v I.1) A).0, A.0);
+      limits = P.0;
+      timing = P.1;
+      reaches = P.2;
+      estimate = trapezoid-estimate d v a I t F order claim.1;
+    }
+
+pub motion-fastest-returns-clause-finite {𝓁} : motion-fastest-returns-clause-finite-goal {𝓁}
+motion-fastest-returns-clause-finite h =
+    let a = h.args in
+    let S = trapezoid-shape a.d a.v a.a h.min_float-t.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (rw (← h.travel.is, ← h.tau.is) h.min_float-t.ensures.value) in
+    rw h.tau.is S.finite
+
+pub motion-fastest-returns-clause-limits {𝓁} : motion-fastest-returns-clause-limits-goal {𝓁}
+motion-fastest-returns-clause-limits h =
+    let a = h.args in
+    let S = trapezoid-shape a.d a.v a.a h.min_float-t.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (rw (← h.travel.is, ← h.tau.is) h.min_float-t.ensures.value) in
+    rw h.tau.is S.limits
+
+pub motion-fastest-returns-clause-duration {𝓁} : motion-fastest-returns-clause-duration-goal {𝓁}
+motion-fastest-returns-clause-duration h =
+    let a = h.args in
+    let S = trapezoid-shape a.d a.v a.a h.min_float-t.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (rw (← h.travel.is, ← h.tau.is) h.min_float-t.ensures.value) in
+    rw h.tau.is S.timing
+
+pub motion-fastest-returns-clause-reaches {𝓁} : motion-fastest-returns-clause-reaches-goal {𝓁}
+motion-fastest-returns-clause-reaches h =
+    let a = h.args in
+    let S = trapezoid-shape a.d a.v a.a h.min_float-t.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (rw (← h.travel.is, ← h.tau.is) h.min_float-t.ensures.value) in
+    rw h.tau.is S.reaches
 
 pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
 motion-fastest-returns-clause-optimal h =
     let a = h.args in
-    let I = h.requires in
-    let D = distance a.d I.0 in
-    let V = limit a.v I.1 in
-    let X = speed-quotient a.d a.v D V in
-    let R = tau-round a.v a.a V (limit a.a I.2) in
-    let order : val (cruise a.v a.a) ≤ val (cruise a.d a.v) =
-      let lt = le-false h.travel.result h.tau.result (rw h.travel.is X.0) (rw h.tau.is R.0) h.if-travel-tau.is in
-      rw (← h.tau.is, ← h.travel.is) (lin lt (reify atom) unfold follows in tt) in
-    let e = trapezoid-estimate a.d a.v a.a I (large-input a.d D h.if-d-lt.is) order in
-    rw (h.t.is, h.tau.is, h.travel.is) (optimal _ _ _ _ I e)
+    let S = trapezoid-shape a.d a.v a.a h.min_float-t.result h.requires h.if-d-lt.is
+        (h.fits.ensures.value.0 h.if-not-fits.is) (rw (← h.travel.is, ← h.tau.is) h.if-travel-tau.is)
+        (rw (← h.travel.is, ← h.tau.is) h.min_float-t.ensures.value) in
+    optimal _ _ _ _ h.requires S.estimate
+
+pub motion-fastest-returns-clause-zero_distance {𝓁} : motion-fastest-returns-clause-zero_distance-goal {𝓁}
+motion-fastest-returns-clause-zero_distance h =
+    let a = h.args in
+    let nonzero = not-zero a.d (distance a.d h.requires.0).0 h.if-d-eq0.is in
+    ((λ z. absurd (nonzero z)), λ z. absurd (nonzero z))

@@ -15,7 +15,8 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds; apart from `velocity` and `scurve`, the current binaries still enforce the old range and old bounds. The tables and
+bounds. `velocity`, `position` and `scurve` now implement their new ranges and bounds (2026-12-23); the other
+binaries still enforce the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
 formulas from `docs/wide-limit-bounds.md`.
@@ -31,7 +32,7 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity` and `scurve` crates now implement and prove them. Every other binary still validates its old range
+The `velocity`, `position` and `scurve` crates now implement and prove them. Every other binary still validates its old range
 and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
@@ -76,6 +77,10 @@ duration can land one step above `7e3`, so the code caps it, and the refusal of 
 rounding errors at a tie. The Ruckig comparison has not been extended to the new range.
 
 ### position
+
+**Done (2026-12-23).** The crate implements and proves the new range, errors and bounds; see its
+[notes](../rattle/position/NOTES.md). It decides `D ≤ C` exactly instead of padding the capacity. The rest of this
+section is the plan that was made from the old code.
 
 **Old domain:** `D ∈ [0, 2e3]`, `v_max, a_max ∈ [1e-6, 1e6]`, `t_f ∈ [1e-9, 1e13]`.
 

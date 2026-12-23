@@ -522,4 +522,156 @@ theorem tStar_brake_isLeast (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) :
     exact tStar_le_of_envelopes (v0 := v0) (vf := 0) (af := 0) ha hj ha0 (by simpa using ha.le)
       (by simpa using hTmin) (by simpa [hHeq] using hH) (by simpa [hGeq] using hG)
 
+/-! ### All feasible durations (spec/many-axes-modes.md, velocity control in a group) -/
+
+/-- **A motion of duration `T` exists exactly when `T` is long enough to join the accelerations and `vf - v0`
+lies between the integrals of the two envelopes.** -/
+theorem exists_motion_iff (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax) :
+    (∃ a, Motion v0 a0 vf af aMax j T a) ↔
+      |af - a0| / j ≤ T ∧ (∫ s in (0)..T, H a0 af aMax j T s) ≤ vf - v0 ∧
+        vf - v0 ≤ ∫ s in (0)..T, G a0 af aMax j T s := by
+  refine ⟨fun ⟨_, h⟩ => h.allowed hj, fun ⟨hT, hlo, hhi⟩ => ?_⟩
+  set L := ∫ s in (0)..T, H a0 af aMax j T s with hL
+  set U := ∫ s in (0)..T, G a0 af aMax j T s with hU
+  have up : Motion v0 a0 (v0 + U) af aMax j T (G a0 af aMax j T) :=
+    G_motion_of_integral ha hj ha0 haf hT (by rw [← hU]; ring)
+  have low : Motion v0 a0 (v0 + L) af aMax j T (H a0 af aMax j T) := by
+    have hi : (∫ s in (0)..T, G (-a0) (-af) aMax j T s) = -L := by
+      rw [hL, H_eq_neg_G, intervalIntegral.integral_neg, neg_neg]
+    have m := (G_motion_of_integral (v0 := -v0) (vf := -v0 + -L) ha hj
+      (by simpa using ha0) (by simpa using haf)
+      (by rwa [neg_sub_neg, abs_sub_comm] : |-af - -a0| / j ≤ T) (by rw [hi]; ring)).neg
+    rw [H_eq_neg_G]
+    simpa only [neg_neg, neg_add] using m
+  rcases (hlo.trans hhi).eq_or_lt with e | hlt
+  · have : v0 + U = vf := by linarith
+    exact ⟨_, this ▸ up⟩
+  set x := (vf - v0 - L) / (U - L) with hx
+  have hpos : 0 < U - L := sub_pos.mpr hlt
+  have x0 : 0 ≤ x := div_nonneg (by linarith) hpos.le
+  have x1 : 0 ≤ 1 - x := sub_nonneg.mpr ((div_le_one hpos).mpr (by linarith))
+  have mix {s t B : ℝ} (hs : |s| ≤ B) (ht : |t| ≤ B) : |(1 - x) * s + x * t| ≤ B := by
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul, abs_of_nonneg x0, abs_of_nonneg x1]
+    refine (add_le_add (mul_le_mul_of_nonneg_left hs x1)
+      (mul_le_mul_of_nonneg_left ht x0)).trans_eq (by ring)
+  obtain ⟨t0, h0, he, hb, hlip, _⟩ := up
+  obtain ⟨_, h0', he', hb', hlip', _⟩ := low
+  refine ⟨fun t => (1 - x) * H a0 af aMax j T t + x * G a0 af aMax j T t, t0,
+    by simp only [h0, h0']; ring, by simp only [he, he']; ring,
+    fun s hs => mix (hb' s hs) (hb s hs), fun r hr s hs => ?_, ?_⟩
+  · rw [show ∀ a b c d : ℝ, (1 - x) * a + x * b - ((1 - x) * c + x * d) =
+      (1 - x) * (a - c) + x * (b - d) from fun _ _ _ _ => by ring]
+    exact mix (hlip' r hr s hs) (hlip r hr s hs)
+  · have cg : Continuous (G a0 af aMax j T) := continuous_G
+    have ch : Continuous (H a0 af aMax j T) := by rw [H_eq_neg_G]; exact continuous_G.neg
+    rw [intervalIntegral.integral_add ((ch.const_mul _).intervalIntegrable _ _)
+      ((cg.const_mul _).intervalIntegrable _ _), intervalIntegral.integral_const_mul,
+      intervalIntegral.integral_const_mul, ← hL, ← hU, hx]
+    field_simp
+    ring
+
+private lemma continuous_integral_G :
+    Continuous fun T => ∫ s in (0)..T, G a0 af aMax j T s := by
+  refine intervalIntegral.continuous_parametric_intervalIntegral_of_continuous
+    (f := fun T s => G a0 af aMax j T s) ?_ continuous_id
+  unfold Function.uncurry G
+  fun_prop
+
+private lemma integral_H_eq (T : ℝ) :
+    (∫ s in (0)..T, H a0 af aMax j T s) = -∫ s in (0)..T, G (-a0) (-af) aMax j T s := by
+  rw [H_eq_neg_G, intervalIntegral.integral_neg]
+
+private lemma continuous_integral_H :
+    Continuous fun T => ∫ s in (0)..T, H a0 af aMax j T s := by
+  simp_rw [integral_H_eq]
+  exact continuous_integral_G.neg
+
+/-- The set of feasible durations of velocity control is closed. -/
+theorem feasible_closed (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax) :
+    IsClosed {T | ∃ a, Motion v0 a0 vf af aMax j T a} := by
+  simp_rw [exists_motion_iff ha hj ha0 haf, ofPred_and]
+  exact (isClosed_le continuous_const continuous_id).inter
+    ((isClosed_le continuous_integral_H continuous_const).inter
+      (isClosed_le continuous_const continuous_integral_G))
+
+private lemma integral_G_ge (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax)
+    (dv : ℝ) : ∀ᶠ T in Filter.atTop, dv ≤ ∫ s in (0)..T, G a0 af aMax j T s := by
+  filter_upwards [Filter.eventually_ge_atTop ((2 * aMax - a0 - af) / j),
+    Filter.eventually_ge_atTop ((dv + ((aMax - a0) ^ 2 + (aMax - af) ^ 2) / (2 * j)) / aMax)]
+    with T h1 h2
+  rw [div_le_iff₀ hj] at h1
+  rw [div_le_iff₀ ha] at h2
+  rw [integral_G_sat hj ha0 haf (by linarith)]
+  linarith
+
+/-- **Every long enough duration is feasible** (the common-duration argument for velocity control). -/
+theorem eventually_exists_motion (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax)
+    (haf : |af| ≤ aMax) : ∃ B, ∀ T ≥ B, ∃ a, Motion v0 a0 vf af aMax j T a := by
+  refine Filter.eventually_atTop.mp ?_
+  filter_upwards [Filter.eventually_ge_atTop (|af - a0| / j),
+    integral_G_ge ha hj ha0 haf (vf - v0),
+    integral_G_ge (a0 := -a0) (af := -af) ha hj (by simpa using ha0) (by simpa using haf)
+      (-(vf - v0))] with T h1 h2 h3
+  refine (exists_motion_iff ha hj ha0 haf).mpr ⟨h1, ?_, h2⟩
+  rw [integral_H_eq]
+  linarith
+
+/-- The three durations at which `∫ G_T` can equal `dv`: two from the triangle, one from the trapezoid. -/
+noncomputable def contactTimes (dv a0 af aMax j : ℝ) : Finset ℝ :=
+  {(2 * Real.sqrt (j * dv + (a0 ^ 2 + af ^ 2) / 2) - a0 - af) / j,
+    (-(2 * Real.sqrt (j * dv + (a0 ^ 2 + af ^ 2) / 2)) - a0 - af) / j,
+    (dv + ((aMax - a0) ^ 2 + (aMax - af) ^ 2) / (2 * j)) / aMax}
+
+private lemma mem_contactTimes (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax)
+    (haf : |af| ≤ aMax) {dv : ℝ} (hT : |af - a0| / j ≤ T)
+    (h : (∫ s in (0)..T, G a0 af aMax j T s) = dv) : T ∈ contactTimes dv a0 af aMax j := by
+  simp only [contactTimes, Finset.mem_insert, Finset.mem_singleton]
+  rcases le_total ((a0 + af + j * T) / 2) aMax with hp | hp
+  · rw [integral_G_unsat hj hT hp, div_eq_iff (by positivity)] at h
+    have hq : j * dv + (a0 ^ 2 + af ^ 2) / 2 = ((a0 + af + j * T) / 2) ^ 2 := by
+      linear_combination -(1 / 2 : ℝ) * h
+    rw [hq, Real.sqrt_sq_eq_abs]
+    rcases le_total 0 ((a0 + af + j * T) / 2) with s | s
+    · left
+      rw [abs_of_nonneg s, eq_div_iff hj.ne']
+      ring
+    · right; left
+      rw [abs_of_nonpos s, eq_div_iff hj.ne']
+      ring
+  · rw [integral_G_sat hj ha0 haf hp] at h
+    right; right
+    rw [eq_div_iff ha.ne']
+    linarith
+
+/-- The candidate boundaries of the feasible durations in velocity control. -/
+noncomputable def candidates (v0 a0 vf af aMax j : ℝ) : Finset ℝ :=
+  insert (|af - a0| / j)
+    (contactTimes (vf - v0) a0 af aMax j ∪ contactTimes (-(vf - v0)) (-a0) (-af) aMax j)
+
+/-- **Every boundary of the feasible set of velocity control is one of at most seven explicit durations:**
+`|af - a0| / j` or a duration at which an envelope integral equals `vf - v0`. -/
+theorem frontier_feasible_subset_candidates (ha : 0 < aMax) (hj : 0 < j) (ha0 : |a0| ≤ aMax)
+    (haf : |af| ≤ aMax) :
+    frontier {T | ∃ a, Motion v0 a0 vf af aMax j T a} ⊆ candidates v0 a0 vf af aMax j := by
+  intro T hT
+  rw [(feasible_closed ha hj ha0 haf).frontier_eq] at hT
+  obtain ⟨hm, hi⟩ := hT
+  obtain ⟨h1, h2, h3⟩ := (exists_motion_iff ha hj ha0 haf).mp hm
+  simp only [candidates, Finset.coe_insert, Finset.coe_union, mem_insert_iff, mem_union,
+    Finset.mem_coe]
+  rcases h1.eq_or_lt with e | l1
+  · exact Or.inl e.symm
+  rcases h3.eq_or_lt with e | l3
+  · exact Or.inr (Or.inl (mem_contactTimes ha hj ha0 haf h1 e.symm))
+  rcases h2.eq_or_lt with e | l2
+  · refine Or.inr (Or.inr (mem_contactTimes ha hj (by simpa using ha0) (by simpa using haf)
+      (by rwa [neg_sub_neg, abs_sub_comm]) ?_))
+    rw [integral_H_eq] at e
+    linarith
+  refine absurd (mem_interior_iff_mem_nhds.mpr ?_) hi
+  filter_upwards [lt_mem_nhds l1, continuous_integral_H.continuousAt.eventually (gt_mem_nhds l2),
+    continuous_integral_G.continuousAt.eventually (lt_mem_nhds l3)] with t x y z
+  exact (exists_motion_iff ha hj ha0 haf).mpr ⟨x.le, y.le, z.le⟩
+
 end Trajectories.VelocityState1D

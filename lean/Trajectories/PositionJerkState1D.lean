@@ -136,7 +136,8 @@ noncomputable def area (v0 vf aMax jMax M T : ℝ) :=
 noncomputable def coastFree (v0 vf aMax jMax M : ℝ) :=
   area v0 vf aMax jMax M (ramps v0 vf aMax jMax M)
 
-private lemma exists_rise (ha : 0 < aMax) (hj : 0 < jMax)
+/-- A velocity increase from `v0` to `vf` in the least time, with the velocity between them throughout. -/
+theorem exists_rise (ha : 0 < aMax) (hj : 0 < jMax)
     (h0 : |v0| ≤ vMax) (hf : |vf| ≤ vMax) (hm : v0 ≤ vf) :
     ∃ a, Motion ((v0 + vf) * tr aMax jMax (vf - v0) / 2) v0 vf vMax aMax jMax
       (tr aMax jMax (vf - v0)) a := by
