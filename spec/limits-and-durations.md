@@ -12,7 +12,8 @@ duration at least `t_min` and the least cycle count exist. `Trajectories.MinDura
 for synchronized groups with symmetric limits and no recovery. Section 1's envelopes, closed form, symmetries,
 optimality and braking, the explicit recovery profile for every case, the error bounds, kept rests, velocity control
 after a recovery and every float-level guarantee are to be proved. No binary implements this spec, so none
-yet accepts the new input range below; the existing binaries used by its one-axis pieces still validate the old
+yet accepts the new input range below; the existing binaries used by its one-axis pieces, apart from
+`velocity`, `position`, `scurve`, `brake` and `velocity_state`, still validate the old
 ranges `[1e-6, 1e6]` and `1e13` and the old bounds recorded in each solver spec's status paragraph.
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
@@ -22,7 +23,8 @@ finite binary64 values obeying the problem's conditions; inputs outside the rang
 `ErrorInvalidInput`, and a valid call whose required trajectory duration exceeds `7e3 s` is
 `ErrorTrajectoryDuration`. Accuracy bounds are relative to the values and ulp-floored, as in the solver
 specs; fixed absolute decimals that binary64 cannot hold at `1e9` are replaced (see
-`docs/wide-limit-bounds.md`). The current binaries still have the old range and old bounds.
+`docs/wide-limit-bounds.md`). The current binaries apart from `velocity`, `position`, `scurve`, `brake` and `velocity_state`
+still have the old range and old bounds.
 
 ## 1. Different limits in each direction
 

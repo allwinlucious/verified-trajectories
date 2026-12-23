@@ -39,7 +39,7 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (our own specification, implemented so far by `velocity` and `position`): all kinematic limits below `1e9`, duration at
+- Accepted input range (our own specification, implemented so far by `velocity`, `position`, `scurve`, `brake` and `velocity_state`): all kinematic limits below `1e9`, duration at
   most `7e3`, anything else rejected with an error; accuracy is relative to the value and ulp-floored, as tight as
   [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. The other binaries still have the old range and old bounds.
 - The library is released only after the general any-state solver is proved. An importable C++/Python library

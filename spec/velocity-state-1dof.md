@@ -138,6 +138,9 @@ or `|af| = a_max`):
     random cases and `1.9e6 ulp` on the `Δv = −1e-6` boundary case at `a0 = af = −2`), while remaining within
     **0.42 ulp** of `T* + (|a0| + |af|) / j_max`.
 
+[`tests/velocity_state_range.py`](../tests/velocity_state_range.py) checks the built binary against this spec
+over its whole range, with exact fractions: which inputs are refused and every guarantee of an accepted profile.
+
 ## Binary64 inputs and profile
 
 All six inputs are finite binary64 numbers. Both velocities are finite with no
@@ -154,26 +157,19 @@ The direct-ramp decision uses the exact values of both velocities.
 `|a0| > a_max` or `|af| > a_max` are `ErrorInvalidInput`. An input whose least
 trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
 
-**Range and bound status.** The `velocity_state` binary still has the old
-range and the old bounds: `main` asserts `|v0|, |vf| ≤ 2000` and
-`a_max, j_max ∈ [1e-6, 1e6]` (out-of-range inputs panic instead of returning
-an error), has no duration error, proves `T ≤ 1e13`, and its contract uses the
-old `(1 + 1e-12) a_max` allowance, fixed `< 1e-8` final acceleration
-allowance, and `max(1e-8, 3e-15 a_max²/j_max)` velocity allowance (with
-duration accuracy `2⁻⁵²·T* + 3·2⁻¹⁰⁷⁴`). The new accuracy bounds below are
-relative/ulp-floored (write `u = 2⁻⁵³`): acceleration at most
-`(1 + 2⁻⁵¹) a_max` (`(1 + 4u) a_max`; exact `a_max` is false because each
-ramp time can round down by one ulp, exceeding it by up to `2.93u` in the
-sample), final acceleration error at most `2⁻⁵¹·a_max = 4u·a_max`, and final
-velocity error at most `4·2⁻⁵²·a_max·T + 8·2⁻¹⁰⁷⁴·max(1, a_max)`
-(`8u·a_max·T` with a limit-scaled underflow term), with `T` the returned
-total duration. They follow `docs/wide-limit-bounds.md` and the owner's
-relative-allowance decision, and need the marked proof changes; the current
-binary does not yet accept either the range or the new bounds.
+**Range and bound status.** The [`velocity_state`](../rattle/velocity_state/NOTES.md) crate implements and
+proves this whole spec (2026-12-23): the range, both errors and the accuracy bounds below, with no axioms or
+unproved modules. Both errors are decided exactly over the dyadic rationals, the edge at `7e3 s` included:
+`ErrorTrajectoryDuration` is returned exactly when `T* > 7e3`. The accuracy bounds are relative or ulp-floored
+(write `u = 2⁻⁵³`): acceleration at most `(1 + 2⁻⁵¹) a_max` (`(1 + 4u) a_max`; exact `a_max` is false because
+each ramp time can round down by one ulp, exceeding it by up to `2.93u` in the sample), final acceleration error
+at most `2⁻⁵¹·a_max = 4u·a_max`, and final velocity error at most
+`4·2⁻⁵²·a_max·T + 8·2⁻¹⁰⁷⁴·max(1, a_max)` (`8u·a_max·T` with a limit-scaled underflow term), with `T` the
+returned total duration.
 
 `fastest(v0, a0, vf, af, a_max, j_max)` returns three durations and a signed
 jerk `k`. Apply jerks `k, 0, -k` for `d1, d2, d3` respectively. A zero duration
-has no effect. For elapsed time s in a phase of jerk u, propagate
+has no effect. An input that is refused gets no profile, only its error. For elapsed time s in a phase of jerk u, propagate
 `a' = a + u s`, `v' = v + (a + a') s / 2` from that phase's initial state.
 
 The program reads whitespace-separated rows, skipping blank and comment
@@ -181,6 +177,8 @@ The program reads whitespace-separated rows, skipping blank and comment
 
     id vstate v0 a0 vf af a_max j_max
     id ok d1 d2 d3 k v_end a_end
+    id ErrorInvalidInput 0 0 0 0 0 0
+    id ErrorTrajectoryDuration 0 0 0 0 0 0
 
 The last two fields are diagnostics. Replay all three phases with separate
 binary64 operations `next_a = a + u*d`, `next_v = v + (a + next_a)*(d*0.5)`.
@@ -188,9 +186,9 @@ The guarantees below use exact real propagation of the returned fields.
 
 ## Binary64 guarantees
 
-**Safe.** `fastest` is `#[total]`. It terminates without panicking and
-returns a profile satisfying both phases for every valid input. The solver
-uses exact comparisons to select binary64 durations. There is no runtime
+**Safe.** `fastest` is `#[total]`. It takes any six binary64 words, terminates
+without panicking, and returns the stated error or a profile satisfying both
+phases. The solver uses exact comparisons to select binary64 durations. There is no runtime
 acceptance test. Parsing and printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
@@ -208,10 +206,11 @@ returned total duration. The duration term replaces the old
 `max(1e-8, 3e-15 a_max²/j_max)` formula: long holds and ramps at large scales
 accumulate binary64 grid quantization of order `a_max·T`, which that old
 formula missed by up to thousands of times in the wide-limit sample; at
-`a_max = 1e9, T = 7e3` the new allowance is about `0.00622 m/s`.
-An input whose least duration exceeds `7e3 s` is rejected with
-`ErrorTrajectoryDuration` instead of returning a profile. The current binary
-still uses the old bounds above (`docs/wide-limit-bounds.md`).
+`a_max = 1e9, T = 7e3` the new allowance is about `0.00622 m/s`
+(`docs/wide-limit-bounds.md`). An input whose least duration exceeds `7e3 s` is
+rejected with `ErrorTrajectoryDuration` instead of returning a profile. Phase
+times are rounded down, so an accepted profile's `T` never exceeds `T*`, nor
+therefore `7e3`.
 
 The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is
