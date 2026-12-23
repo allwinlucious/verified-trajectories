@@ -56,11 +56,14 @@ the table above. They replace the missing `Cover` argument (unit jerk, `l = u - 
 | `Cut`, `First` | the first point where a continuous function reaches a level, from a decidable question about rationals |
 | `Choose`, `Orient`, `Rescale` | `answered`, `least_of`, `to_unit`: the choice of direction and search always gives the least time over **every** motion, for the problem as given |
 | `Verdict`, `Judge`, `Cruising`, `Arrive` | `arrive_yes`, `arrive_no`: the exact comparisons of [`Model.arrive`](specs/Model.antt) answer whether that least time is at most t, for every rational t |
-| `Steps` | a bisection over words with such a test ends at the last word that fails it |
+| `Steps`, `Grid` | a bisection over words with such a test ends at the last word that fails it; the words of the row are the last ones at most the lengths they stand for, within 2⁻⁵² of them |
+| `Drift` | how much the area moves between two levels, against the time between them |
+| `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
+| `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
 
 [`Solve.antt`](specs/Solve.antt) states the whole new solver: bisect for the least word whose time is enough, then
-read the row off at that time. Still to prove: how far rounding the row moves the end state, and that the duration of
-the row is within the bound. Then the new program replaces the one described below.
+read the row off at that time. Still to prove: that each branch of the row
+rounds a profile that `Sound` applies to, and that the duration of the row is within the bound. Then the new program replaces the one described below.
 
 [`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
 they are for.
