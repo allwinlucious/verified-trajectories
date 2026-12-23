@@ -29,6 +29,13 @@ Not done: cancelling shared zero limbs against the denominator (it gained about 
 limb loops, removing duplicated work (change 4), the floating-point filter (change 3) and the shared arithmetic layer
 (change 5). The prototype's 27 µs was not reached.
 
+**After the wider input range (2026-12-23).** The crate now accepts limits up to `1e9`, refuses with errors and proves
+the relative bounds. On the same 20,046 cases, under emulation on an Apple Silicon Mac, a call takes 53 µs on average
+against 49 µs before (8% more, for the input checks and two quick tests), with byte-identical profiles. Inputs that
+only the new range accepts take up to about 15 ms; see the [notes](../rattle/position_jerk_state/NOTES.md#running-time).
+Natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the current binary takes 38 µs a call end
+to end ([benchmark](benchmark.md)).
+
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary
@@ -36,8 +43,8 @@ All timings below were made with the already-built verified x86-64 binary
 verified-trajectories`), without rebuilding. The container runs x86-64 under Rosetta on an Apple Silicon host, which
 is the same environment in which the 20,046-case run took 209 s in the README (`209 s / 20,046 ≈ 10.4 ms/case`).
 
-Method: cases from `tests/pjstate.py cases` (20,046 cases), plus the 22 official `EDGES`, `TIGHT`, and generated
-`extremes` cases. Each class was run as one process with enough repetitions to keep solver time well above process
+Method: cases from `tests/cases.py position_jerk_state` (20,046 cases), plus the 22 `PJSTATE_EDGES`, 2 `PJSTATE_TIGHT`, and generated
+`pjstate_extremes` cases. Each class was run as one process with enough repetitions to keep solver time well above process
 startup (0.4–0.8 s per class); the reported number is the median of three runs minus empty-input process startup
 (about 7–20 ms here). Text parsing and printing are under 1 µs/case and negligible against the solver.
 
@@ -317,3 +324,26 @@ the dyadic arithmetic and replacing the word bisection with a float estimate che
 gives the same exact answers, leaves every safety/optimality theorem intact, and takes the prototype to 27 µs/case on
 the 20,046-case corpus (under 50 µs for every generator class). No proof needs to be weakened; the proof work is
 concentrated in the arithmetic size/canonicality invariants and the search finder bracket/termination obligations.
+
+## Velocity and position from any state
+
+[`velocity_state`](../rattle/velocity_state/NOTES.md#running-time) and
+[`position_state`](../rattle/position_state/NOTES.md#running-time) got the first changes of the same list on 2026-12-23:
+64-bit limbs, sums aligned to the larger exponent, and searches that probe floating-point guesses first. Their profiles
+are simpler, so this was enough to reach a few microseconds. Output and published theorems are unchanged. The shared
+code is in [`ramps`](../rattle/ramps/NOTES.md); `position_jerk_state` still has its own copy of the arithmetic.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/state-speed-dark.png">
+  <img src="media/state-speed-light.png" alt="Time per case before and after for velocity and position from any state, beside the Ruckig harness on the same machine">
+</picture>
+
+| Step | Velocity from any state | Position from any state |
+|---|---:|---:|
+| before | 161 µs | 200 µs |
+| 64-bit limbs, aligned sums | 36 µs | 42 µs |
+| searches probe floating-point guesses first | 4.1 µs | 4.0 µs |
+| fewer copies and reallocations | 3.2 µs | 3.2 µs |
+
+The steps were timed on an Apple Silicon Mac with x86-64 emulated in Docker. The figure's numbers are from an x86-64
+cloud machine ([`state-speed.json`](state-speed.json)).

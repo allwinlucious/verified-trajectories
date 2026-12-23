@@ -21,11 +21,8 @@ A motion planner decides how a robot joint speeds up and slows down. If it is wr
 or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
-> **One of the eight binaries is proved for an earlier input range.** The specs now ask for wider limits, shorter
-> durations and tighter bounds; [`velocity`](rattle/velocity/), [`position`](rattle/position/),
-> [`scurve`](rattle/scurve/), [`brake`](rattle/brake/), [`position_jerk`](rattle/position_jerk/),
-> [`velocity_state`](rattle/velocity_state/) and [`position_state`](rattle/position_state/) implement them. Each
-> spec's status paragraph says what its binary's proof covers.
+> **All eight binaries take the specs' current input range**: limits below `1e9` and moves of at most `7e3 s`, and they
+> refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
 flowchart LR
@@ -33,7 +30,7 @@ flowchart LR
     L["<b>Lean proof</b><br/>no motion within the<br/>limits is faster"]
     R["<b>Rattle code + AnTT proof</b><br/>the code finds that motion,<br/>rounding included"]
     B["<b>x86-64 binary</b><br/>proved to do<br/>what the code says"]
-    T["<b>Tests</b><br/>262,593 cases,<br/>exact reference times"]
+    T["<b>Tests</b><br/>714,391 cases,<br/>exact reference times"]
     S --> L -->|"theorem restated<br/>and proved again"| R -->|"Rattle's verified<br/>backend"| B
     S -->|"written from<br/>the spec alone"| R
     S --> T
@@ -50,9 +47,14 @@ and the returned duration is within a proved rounding error of that optimum.
   <img src="docs/media/moves-light.png" width="900" alt="Velocity, acceleration and jerk over time for three moves computed by the verified binaries, each with its limits as dashed lines: 1 m from rest to rest in 1.483 s; a joint moving forward that must reach a target behind it in 1.084 s; an emergency stop while still speeding up in 0.517 s. Every curve stays within its limits">
 </picture>
 
-The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. Measured on 262,593 cases,
-every answer passed its strict checker and every fastest duration stayed inside its bound
+The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. On 714,391 cases, run on x86-64
+emulated on an ARM Mac, every answer passed its strict checker and every fastest duration stayed inside its bound
 ([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)).
+
+**Speed**, on a native x86-64 PC ([benchmark](docs/benchmark.md)): the five solvers without a general start state take
+8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are slower: in that run 38 to 150 µs end to
+end, against about 3 µs. The two that took over 100 µs have since been made 30 to 40 times faster
+([measured](docs/moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
 
 ## What works, and what does not yet
 
@@ -74,8 +76,9 @@ Eight verified binaries, each solving one problem for **one joint**:
   [binary](rattle/position_jerk_general/NOTES.md#what-is-proved) passes the tests, but its optimality is proved
   only for a few exact inputs.
 - **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
-- `position_jerk_state` takes about 0.1 ms per call on average over the generated cases, and a few ms on the slowest
-  edge inputs found. Nothing is proved about its running time.
+- **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)). The stop's duration is less accurate, and
+  at very large limits end states miss the target by more (up to 0.002, inside the proved tolerance). Nothing is proved
+  about running time.
 
 ## Try it
 
@@ -97,8 +100,10 @@ CI builds and proves all eight Rattle crates too. To build them yourself, see
 The proofs are machine-checked, so you need not read them. You do have to trust the **statements** (specs, theorems,
 contracts), the **hand-made step from Lean to AnTT**, and the **checkers** (Lean's kernel and Rattle, a research
 preview). The contracts cover the solver functions, not the text input and output around them, and not speed.
-[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) includes a case
-where an old contract allows a miss of about 181 m.
+Each binary's statement is recorded in [`statements/`](statements/), and CI fails if a contract or a definition it uses
+changes without the record ([what that leaves out](tools/statements.py)).
+[The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
+else is assumed.
 
 ## Read more
 

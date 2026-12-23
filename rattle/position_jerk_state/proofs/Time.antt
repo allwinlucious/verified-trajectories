@@ -1,0 +1,630 @@
+-- The exact 7000 s test over the reals: what its rational comparisons say about
+-- ramp times, the peak whose two ramps last 7000 s, and why a peak that covers
+-- more than that one does takes longer.
+from Rattle.position_jerk_state.specs use RootBrief, RT, TermLe, longest
+from Rattle.position_jerk_state.crate.proofs.Peak use B, B_eq, Choice, K_a, K_j, K_of, R, R_strict, rise
+from Rattle.position_jerk_state.crate.proofs.Rad use
+    q_div_mul, q_le_cases, q_pos_ne, q_sub_nonneg, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, rt_sat, rt_tri, sqrt_jw
+from Rattle.position_jerk_state.crate.proofs.Scurve use
+    <_of_gap, Ramp, Shape, j, prod_nonneg, rt, rt_of, tm, weak, α
+from Rattle.position_jerk_state.crate.proofs.Words use nonneg_frac
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ◌<◌ as ◌<w◌
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use inv-pos, sub-pos
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom, alike as qalike, ring as qring
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares, ≤_of_≡
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use Bool, false, true
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb as qleb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌÷q◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from native.Rat use leb→≤, ≤→leb, mul_nonneg, total as q_total, inv-pos as q_inv_pos
+from reals.Rational.RatFacts use zero-lt-one
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleTriples.Tests use T
+from std.Bool use false≢true
+
+pub qdec : (x y : ℚ) → (x ≼ y) ⊎ (y ≺ x)
+qdec x y = decide (qleb x y) refl
+  where
+    decide : (b : Bool) → qleb x y ≡ b → (x ≼ y) ⊎ (y ≺ x)
+    decide true e = inl (leb→≤ x y (subst (λ z. T z) (sym e) tt))
+    decide false e = inr (λ le. false≢true (sym ((sym (true_of_T _ (≤→leb _ _ le))) ∙ e)))
+
+pub rat_lt : (x y : ℚ) → x ≺ y → rat {R = ℝ} x < rat y
+rat_lt x y h =
+    let pos : Q.𝟘 ≺ (y ⊟ x) = λ le. h (qlin le (reify qatom) unfold qfollows in tt) in
+    <_of_gap (rat x) (rat y) (rat (y ⊟ x)) (rat-pos ℝ (y ⊟ x) pos)
+      (lin (of_≡ (rat-sub y x)) (reify atom) unfold follows in tt)
+
+pub factor : (g s : ℝ) → 𝟘 < s → 𝟘 < g * s → 𝟘 < g
+factor g s ps pgs =
+    let i = inv s (inr ps) in
+    let e : s * i ≡ 𝟙 = mul-inv s (inr ps) in
+    let both = mul-pos (g * s) i pgs (inv-pos s (inr ps) ps) in
+    let back : g * s * i ≡ g = to_≡ (lin (multiple g (of_≡ e)) (reify atom) unfold follows in tt) in
+    subst (λ z. 𝟘 < z) back both
+
+pub scaled_le : (x y c : ℝ) → 𝟘 < c → x * c ≤ y * c → x ≤ y
+scaled_le x y c pc h = mul_cancel ℝ_algebra x y c (weak _ _ pc) h
+
+-- The specs' strict order is ¬ (y ≤ x), which a positive factor preserves.
+pub scaled_lt : (x y c : ℝ) → 𝟘 < c → x * c <w y * c → x <w y
+scaled_lt x y c pc h le = h (mul_mono ℝ_algebra y x c (≤_of_< _ _ pc) le)
+
+-- A rational expression, read term by term.
+pub mul2 : (x y : ℚ) → (a b : ℝ) → rat x ≡ a → rat y ≡ b → rat {R = ℝ} (x ⊠ y) ≡ a * b
+mul2 x y a b p q = rat-mul x y ∙ ap (λ z. z * rat y) p ∙ ap (λ z. a * z) q
+
+pub add2 : (x y : ℚ) → (a b : ℝ) → rat x ≡ a → rat y ≡ b → rat {R = ℝ} (x ⊞ y) ≡ a + b
+add2 x y a b p q = rat-add x y ∙ ap (λ z. z + rat y) p ∙ ap (λ z. a + z) q
+
+pub sub2 : (x y : ℚ) → (a b : ℝ) → rat x ≡ a → rat y ≡ b → rat {R = ℝ} (x ⊟ y) ≡ a - b
+sub2 x y a b p q = rat-sub x y ∙ ap (λ z. z - rat y) p ∙ ap (λ z. a - z) q
+
+abbrev full : ℝ
+full = rat (7000 // 1)
+
+seven_pos : 𝟘 < full
+unfolding qleb ◌//◌
+seven_pos = rat-pos ℝ (7000 // 1) (λ le. ≤→leb _ _ le)
+
+-- A ramp without a full-acceleration hold, against 7000 s.
+pub tri_time : (a j w : ℚ) → Q.𝟘 ≺ j → Q.𝟘 ≼ w → (j ⊠ w) ≼ (a ⊠ a)
+    → (((4 // 1) ⊠ w) ≼ ((49000000 // 1) ⊠ j) → RT a j w ≤ rat longest)
+      × (((49000000 // 1) ⊠ j) ≺ ((4 // 1) ⊠ w) → rat longest <w RT a j w)
+tri_time a j w hj hw h =
+    let rj = rat {R = ℝ} j in
+    let rw' = rat {R = ℝ} w in
+    let q = rat {R = ℝ} (w ÷q j) in
+    let s = sqrt q in
+    let pj : 𝟘 < rj = rat-pos ℝ j hj in
+    let jq : rj * q ≡ rw' = sym (rat-mul j (w ÷q j)) ∙ ap rat (q_div_mul j w (q_pos_ne j hj)) in
+    let q0 : 𝟘 ≤ q = rat_mono _ _ (mul_nonneg _ _ hw (q_total _ Q.𝟘 (q_inv_pos j hj))) in
+    let ss : s * s ≡ q = sqrt-mul-sqrt_of_nonneg q q0 in
+    let s0 : 𝟘 ≤ s = sqrt_nonneg q in
+    let e : RT a j w ≡ rat (2 // 1) * s = rt_tri a j w h in
+    (λ fits.
+       let h4 : rat (4 // 1) * rw' ≤ rat (49000000 // 1) * rj =
+         lin (rat_mono _ _ fits & of_≡ (rat-mul (4 // 1) w) & of_≡ (rat-mul (49000000 // 1) j)) (reify atom) unfold follows in tt in
+       let qt : q ≤ rat (12250000 // 1) = scaled_le q (rat (12250000 // 1)) rj pj
+           (lin (h4 & multiple (rat (4 // 1)) (of_≡ jq)) (reify atom) unfold follows in tt) in
+       let st : s ≤ rat (3500 // 1) = ≤_of_squares ℝ_algebra s (rat (3500 // 1)) (nonneg_frac 3500 1)
+           (lin (qt & of_≡ ss) (reify atom) unfold follows in tt) in
+       subst (λ z. z ≤ full) (sym e) (lin st (reify atom) unfold follows in tt),
+     λ over.
+       let h4 : rat (49000000 // 1) * rj < rat (4 // 1) * rw' =
+         subst (λ z. z < rat (4 // 1) * rw') (rat-mul (49000000 // 1) j)
+           (subst (λ z. rat ((49000000 // 1) ⊠ j) < z) (rat-mul (4 // 1) w) (rat_lt _ _ over)) in
+       let big : 𝟘 < rat (4 // 1) * q - rat (49000000 // 1) =
+         factor _ rj pj (<_of_gap 𝟘 _ (rat (4 // 1) * rw' - rat (49000000 // 1) * rj) (sub-pos _ _ h4)
+           (lin (multiple (rat (4 // 1)) (of_≡ jq)) (reify atom) unfold follows in tt)) in
+       let sum : 𝟘 < rat (2 // 1) * s + full =
+         <_of_<_of_≤ 𝟘 full _ seven_pos (lin s0 (reify atom) unfold follows in tt) in
+       let prod : 𝟘 < (rat (2 // 1) * s - full) * (rat (2 // 1) * s + full) =
+         <_of_gap 𝟘 _ (rat (4 // 1) * q - rat (49000000 // 1)) big
+           (lin (of_≡ ss) (reify atom) unfold follows in tt) in
+       let gap = factor _ _ sum prod in
+       subst (λ z. full <w z) (sym e) (weak _ _ (<_of_gap full _ (rat (2 // 1) * s - full) gap (lin (tt) (reify atom) unfold follows in tt))))
+
+-- A ramp with a full-acceleration hold, against 7000 s.
+pub sat_time : (a j w : ℚ) → Q.𝟘 ≺ a → Q.𝟘 ≺ j → (a ⊠ a) ≺ (j ⊠ w)
+    → ((((j ⊠ w) ⊞ (a ⊠ a)) ≼ (((7000 // 1) ⊠ a) ⊠ j)) → RT a j w ≤ rat longest)
+      × ((((7000 // 1) ⊠ a) ⊠ j) ≺ ((j ⊠ w) ⊞ (a ⊠ a)) → rat longest <w RT a j w)
+sat_time a j w ha hj h =
+    let ra = rat {R = ℝ} a in
+    let rj = rat {R = ℝ} j in
+    let rw' = rat {R = ℝ} w in
+    let x = rat {R = ℝ} (w ÷q a) in
+    let y = rat {R = ℝ} (a ÷q j) in
+    let r = rat {R = ℝ} ((w ÷q a) ⊞ (a ÷q j)) in
+    let ax : ra * x ≡ rw' = sym (rat-mul a (w ÷q a)) ∙ ap rat (q_div_mul a w (q_pos_ne a ha)) in
+    let jy : rj * y ≡ ra = sym (rat-mul j (a ÷q j)) ∙ ap rat (q_div_mul j a (q_pos_ne j hj)) in
+    let paj : 𝟘 < ra * rj = mul-pos _ _ (rat-pos ℝ a ha) (rat-pos ℝ j hj) in
+    let all : r * (ra * rj) ≡ rj * rw' + ra * ra =
+      to_≡ (lin (multiple (ra * rj) (of_≡ (rat-add (w ÷q a) (a ÷q j))) & multiple rj (of_≡ ax) & multiple ra (of_≡ jy))
+        (reify atom) unfold follows in tt) in
+    let left : rat {R = ℝ} ((j ⊠ w) ⊞ (a ⊠ a)) ≡ rj * rw' + ra * ra =
+      add2 _ _ _ _ (rat-mul j w) (rat-mul a a) in
+    let right : rat {R = ℝ} (((7000 // 1) ⊠ a) ⊠ j) ≡ full * ra * rj =
+      mul2 _ _ _ _ (rat-mul (7000 // 1) a) refl in
+    let e : RT a j w ≡ r = rt_sat a j w h in
+    (λ fits.
+       let le : rj * rw' + ra * ra ≤ full * ra * rj =
+         subst (λ z. z ≤ full * ra * rj) left (subst (λ z. rat ((j ⊠ w) ⊞ (a ⊠ a)) ≤ z) right (rat_mono _ _ fits)) in
+       let got : r ≤ full = scaled_le r full (ra * rj) paj
+           (lin (le & of_≡ all) (reify atom) unfold follows in tt) in
+       subst (λ z. z ≤ full) (sym e) got,
+     λ over.
+       let lt : full * ra * rj < rj * rw' + ra * ra =
+         subst (λ z. z < rj * rw' + ra * ra) right
+           (subst (λ z. rat (((7000 // 1) ⊠ a) ⊠ j) < z) left (rat_lt _ _ over)) in
+       let got : full <w r = scaled_lt full r (ra * rj) paj (weak _ _
+           (<_of_gap (full * (ra * rj)) (r * (ra * rj)) (rj * rw' + ra * ra - full * ra * rj) (sub-pos _ _ lt)
+             (lin (of_≡ all) (reify atom) unfold follows in tt))) in
+       subst (λ z. full <w z) (sym e) got)
+
+-- What a ramp of at most 7000 s satisfies, as the rationals the solver compared.
+pub brief_of : (a j w : ℚ) → Q.𝟘 ≺ a → Q.𝟘 ≺ j → Q.𝟘 ≼ w → RT a j w ≤ rat longest
+    → (((j ⊠ w) ≼ (a ⊠ a)) × (((4 // 1) ⊠ w) ≼ ((49000000 // 1) ⊠ j)))
+      ⊎ (((a ⊠ a) ≺ (j ⊠ w)) × (((j ⊠ w) ⊞ (a ⊠ a)) ≼ (((7000 // 1) ⊠ a) ⊠ j)))
+brief_of a j w ha hj hw fits = elim (qdec (j ⊠ w) (a ⊠ a)) [
+  | inl tri ↦ elim (qdec ((4 // 1) ⊠ w) ((49000000 // 1) ⊠ j)) [
+      | inl le ↦ inl (tri, le)
+      | inr over ↦ absurd ((tri_time a j w hj hw tri).1 over fits)
+    ]
+  | inr sat ↦ elim (qdec (((j ⊠ w) ⊞ (a ⊠ a))) ((((7000 // 1) ⊠ a) ⊠ j))) [
+      | inl le ↦ inr (sat, le)
+      | inr over ↦ absurd ((sat_time a j w ha hj sat).1 over fits)
+    ]
+]
+
+mod _ (A J V0 Vf : ℚ) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘 ≺ J) where
+
+  abbrev K2 : Ramp
+  K2 = K_of A J ha hj
+
+  abbrev v0 : ℝ
+  v0 = rat V0
+
+  abbrev vf : ℝ
+  vf = rat Vf
+
+  abbrev hi : ℝ
+  hi = rat (Q.max V0 Vf)
+
+  abbrev lo : ℝ
+  lo = rat (Q.min V0 Vf)
+
+  abbrev gapq : ℚ
+  gapq = (Q.max V0 Vf) ⊟ (Q.min V0 Vf)
+
+  abbrev g : ℝ
+  g = hi - lo
+
+  g_is : rat {R = ℝ} gapq ≡ g
+  g_is = rat-sub (Q.max V0 Vf) (Q.min V0 Vf)
+
+  gq0 : Q.𝟘 ≼ gapq
+  gq0 = q_sub_nonneg _ _ (qmin_le_max V0 Vf)
+
+  g0 : 𝟘 ≤ g
+  g0 = lin (rat_mono _ _ gq0 & of_≡ g_is) (reify atom) unfold follows in tt
+
+  pA : 𝟘 < rat {R = ℝ} A
+  pA = rat-pos ℝ A ha
+
+  pJ : 𝟘 < rat {R = ℝ} J
+  pJ = rat-pos ℝ J hj
+
+  J0 : 𝟘 ≤ rat {R = ℝ} J
+  J0 = ≤_of_< _ _ pJ
+
+  j_is : j K2 ≡ rat J
+  j_is = K_j A J ha hj
+
+  ja : rat J * α K2 ≡ rat A
+  ja = subst (λ z. z * α K2 ≡ rat A) j_is (K_a A J ha hj)
+
+  -- J·x ≤ A is x ≤ α.
+  under_α : (x : ℝ) → rat J * x ≤ rat A → x ≤ α K2
+  under_α x h = scaled_le x (α K2) (rat J) pJ (lin (h & of_≡ ja) (reify atom) unfold follows in tt)
+
+  over_α : (x : ℝ) → rat A ≤ rat J * x → α K2 ≤ x
+  over_α x h = scaled_le (α K2) x (rat J) pJ (lin (h & of_≡ ja) (reify atom) unfold follows in tt)
+
+  -- A rise s ≤ 2α with no hold.
+  tri_peak : (x s : ℝ) → 𝟘 ≤ s → rat J * s ≤ rat (2 // 1) * rat A → x ≡ rat J * s * s * rat (1 // 4) → rt K2 x ≡ s
+  tri_peak x s s0 short at =
+      let h = s * ½ in
+      let h0 : 𝟘 ≤ h = lin s0 (reify atom) unfold follows in tt in
+      let hα : h ≤ α K2 = under_α h (lin short (reify atom) unfold follows in tt) in
+      let zero : 𝟘 * (α K2 - h) ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let change : x ≡ j K2 * h * (h + 𝟘) =
+        at ∙ to_≡ (lin (multiple (h * h) (of_≡ j_is)) (reify atom) unfold follows in tt) in
+      let x0 : 𝟘 ≤ x =
+        lin (prod_nonneg _ _ (prod_nonneg _ _ J0 s0) s0 & of_≡ at) (reify atom) unfold follows in tt in
+      let shape : Shape (j K2) (α K2) x h 𝟘 = (h0, hα, ≤_of_≡ ℝ_algebra 𝟘 𝟘 refl, zero, change) in
+      sym (rt_of K2 x h 𝟘 shape x0)
+        ∙ to_≡ (lin (tt) (reify atom) unfold follows in tt)
+
+  -- A ramp that lasts τ ≥ 2α holds full acceleration.
+  sat_peak : (x τ : ℝ) → rat (2 // 1) * rat A ≤ rat J * τ → x ≡ rat A * (τ - α K2) → rt K2 x ≡ τ
+  sat_peak x τ long at =
+      let h = τ - α K2 - α K2 in
+      let two : α K2 ≤ τ * ½ = over_α (τ * ½) (lin long (reify atom) unfold follows in tt) in
+      let h0 : 𝟘 ≤ h = lin two (reify atom) unfold follows in tt in
+      let zero : h * (α K2 - α K2) ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let change : x ≡ j K2 * α K2 * (α K2 + h) =
+        at ∙ to_≡ (lin (multiple (τ - α K2) (of_≡ ja) & multiple (α K2 * (τ - α K2)) (of_≡ j_is))
+          (reify atom) unfold follows in tt) in
+      let a0 : 𝟘 ≤ α K2 = ≤_of_< _ _ (rat-pos-α) in
+      let x0 : 𝟘 ≤ x =
+        let p = prod_nonneg (rat A) (τ - α K2) (≤_of_< _ _ pA) (lin (h0 & a0) (reify atom) unfold follows in tt) in
+        lin (p & of_≡ at) (reify atom) unfold follows in tt in
+      let shape : Shape (j K2) (α K2) x (α K2) h = (a0, ≤_of_≡ ℝ_algebra _ _ refl, h0, zero, change) in
+      sym (rt_of K2 x (α K2) h shape x0)
+        ∙ to_≡ (lin (tt) (reify atom) unfold follows in tt)
+    where
+      rat-pos-α : 𝟘 < α K2
+      rat-pos-α = factor (α K2) (rat J) pJ (<_of_<_of_≤ 𝟘 (rat A) _ pA
+          (lin (of_≡ ja) (reify atom) unfold follows in tt))
+
+  -- Two ramps through m that last 7000 s together, the shorter one s.
+  seven : (m s : ℝ) → rt K2 (m - hi) ≡ s → rt K2 (m - lo) ≡ full - s
+      → (R K2 v0 vf m ≡ full) × (B K2 v0 vf m ≡ ((m + lo) * full + g * s) * ½)
+  seven m s short long = elim (q_le_cases V0 Vf) [
+    | inl up ↦
+      let eh : hi ≡ vf = ap rat (qmax_of2 V0 Vf up) in
+      let el : lo ≡ v0 = ap rat (qmin_of2 V0 Vf up) in
+      let a : rt K2 (m - vf) ≡ s = ap (λ z. rt K2 (m - z)) (sym eh) ∙ short in
+      let b : rt K2 (m - v0) ≡ full - s = ap (λ z. rt K2 (m - z)) (sym el) ∙ long in
+      (to_≡ (lin (of_≡ a & of_≡ b) (reify atom) unfold follows in tt),
+       B_eq K2 v0 vf m
+         ∙ ap (λ z. ((m + v0) * z + (m + vf) * rt K2 (m - vf)) * ½) b
+         ∙ ap (λ z. ((m + v0) * (full - s) + (m + vf) * z) * ½) a
+         ∙ ap (λ z. ((m + z) * (full - s) + (m + vf) * s) * ½) (sym el)
+         ∙ ap (λ z. ((m + lo) * (full - s) + (m + z) * s) * ½) (sym eh)
+         ∙ ring (reify atom) (unfold alike in tt))
+    | inr down ↦
+      let eh : hi ≡ v0 = ap rat (qmax_of V0 Vf down) in
+      let el : lo ≡ vf = ap rat (qmin_of V0 Vf down) in
+      let a : rt K2 (m - v0) ≡ s = ap (λ z. rt K2 (m - z)) (sym eh) ∙ short in
+      let b : rt K2 (m - vf) ≡ full - s = ap (λ z. rt K2 (m - z)) (sym el) ∙ long in
+      (to_≡ (lin (of_≡ a & of_≡ b) (reify atom) unfold follows in tt),
+       B_eq K2 v0 vf m
+         ∙ ap (λ z. ((m + v0) * z + (m + vf) * rt K2 (m - vf)) * ½) a
+         ∙ ap (λ z. ((m + v0) * s + (m + vf) * z) * ½) b
+         ∙ ap (λ z. ((m + z) * s + (m + vf) * (full - s)) * ½) (sym eh)
+         ∙ ap (λ z. ((m + hi) * s + (m + z) * (full - s)) * ½) (sym el)
+         ∙ ring (reify atom) (unfold alike in tt))
+  ]
+
+  abbrev pub Peak7 : ℚ → Bool → Type 1
+  Peak7 D res =
+      (m : ℝ) × (hi ≤ m) × (R K2 v0 vf m ≡ full)
+      × (res ≡ true → rat D ≤ B K2 v0 vf m) × (res ≡ false → B K2 v0 vf m <w rat D)
+
+  -- The peak at hi + x with ramps s and 7000 − s, and a multiple of its
+  -- displacement: enough to compare D with it.
+  found : (D : ℚ) (res : Bool) (x s c E : ℝ)
+      → 𝟘 ≤ x → rt K2 x ≡ s → rt K2 (x + g) ≡ full - s → 𝟘 < c
+      → ((hi + x + lo) * full + g * s) * ½ * c ≡ E
+      → (res ≡ true → rat D * c ≤ E) → (res ≡ false → E <w rat D * c)
+      → Peak7 D res
+  found D res x s c E x0 short long pc value under above =
+      let m = hi + x in
+      let a : rt K2 (m - hi) ≡ s =
+        ap (rt K2) (to_≡ (lin (tt) (reify atom) unfold follows in tt)) ∙ short in
+      let b : rt K2 (m - lo) ≡ full - s =
+        ap (rt K2) (to_≡ (lin (tt) (reify atom) unfold follows in tt)) ∙ long in
+      let at = seven m s a b in
+      let is : B K2 v0 vf m * c ≡ E = ap (λ z. z * c) at.1 ∙ value in
+      (m, lin x0 (reify atom) unfold follows in tt, at.0,
+       λ t. scaled_le (rat D) (B K2 v0 vf m) c pc (lin (under t & of_≡ is) (reify atom) unfold follows in tt),
+       λ f. scaled_lt (B K2 v0 vf m) (rat D) c pc
+           (λ le. above f (lin (le & of_≡ is) (reify atom) unfold follows in tt)))
+
+  abbrev ends : ℝ
+  ends = v0 + vf
+
+  ends_is : ends ≡ hi + lo
+  ends_is = elim (q_le_cases V0 Vf) [
+    | inl up ↦ to_≡ (lin (of_≡ (ap rat (qmax_of2 V0 Vf up)) & of_≡ (ap rat (qmin_of2 V0 Vf up))) (reify atom) unfold follows in tt)
+    | inr down ↦ to_≡ (lin (of_≡ (ap rat (qmax_of V0 Vf down)) & of_≡ (ap rat (qmin_of V0 Vf down))) (reify atom) unfold follows in tt)
+  ]
+
+  two_pos : 𝟘 < rat {R = ℝ} (2 // 1)
+  unfolding qleb ◌//◌
+  two_pos = rat-pos ℝ (2 // 1) (λ le. ≤→leb _ _ le)
+
+  four_pos : 𝟘 < rat {R = ℝ} (4 // 1)
+  unfolding qleb ◌//◌
+  four_pos = rat-pos ℝ (4 // 1) (λ le. ≤→leb _ _ le)
+
+  half_turn_pos : 𝟘 < rat {R = ℝ} (32 // 1)
+  unfolding qleb ◌//◌
+  half_turn_pos = rat-pos ℝ (32 // 1) (λ le. ≤→leb _ _ le)
+
+  -- Both ramps triangular.
+  tri_case : (D : ℚ) (res : Bool)
+      → ((((J ⊠ longest) ⊠ longest) ⊞ ((4 // 1) ⊠ gapq)) ≼ ((4 // 1) ⊠ (A ⊠ longest)))
+      → rat (4 // 1) * g ≤ rat J * full * full
+      → (let s = ((J ⊠ longest) ⊠ longest) ⊟ ((4 // 1) ⊠ gapq) in
+         let e = ((((16 // 1) ⊠ ((J ⊠ longest) ⊠ longest)) ⊠ (V0 ⊞ Vf)) ⊞ (s ⊠ s)) ⊞ (((8 // 1) ⊠ gapq) ⊠ s) in
+         (res ≡ true → (((224000 // 1) ⊠ J) ⊠ D) ≼ e) × (res ≡ false → e ≺ (((224000 // 1) ⊠ J) ⊠ D)))
+      → Peak7 D res
+  tri_case D res cond long (under, above) =
+      let t = full in
+      let rJ = rat {R = ℝ} J in
+      let Sq = ((J ⊠ longest) ⊠ longest) ⊟ ((4 // 1) ⊠ gapq) in
+      let jtt : rat {R = ℝ} ((J ⊠ longest) ⊠ longest) ≡ rJ * t * t =
+        mul2 _ _ _ _ (rat-mul J longest) refl in
+      let four : rat {R = ℝ} ((4 // 1) ⊠ gapq) ≡ rat (4 // 1) * g = mul2 _ _ _ _ refl g_is in
+      let S = rJ * t * t - rat (4 // 1) * g in
+      let S_is : rat {R = ℝ} Sq ≡ S = sub2 _ _ _ _ jtt four in
+      let den = ((2 // 1) ⊠ J) ⊠ longest in
+      let den_is : rat {R = ℝ} den ≡ rat (2 // 1) * rJ * t = mul2 _ _ _ _ (rat-mul (2 // 1) J) refl in
+      let dpos : 𝟘 < rat {R = ℝ} den =
+        subst (λ z. 𝟘 < z) (sym den_is) (mul-pos _ _ (mul-pos _ _ two_pos pJ) seven_pos) in
+      let dq : Q.𝟘 ≺ den = λ le. weak _ _ dpos (rat_mono _ _ le) in
+      let sq = Sq ÷q den in
+      let s = rat {R = ℝ} sq in
+      let back : rat {R = ℝ} den * s ≡ rat Sq =
+        sym (rat-mul den sq) ∙ ap rat (q_div_mul den Sq (q_pos_ne den dq)) in
+      let ds : rat (2 // 1) * rJ * t * s ≡ S = ap (λ z. z * s) (sym den_is) ∙ back ∙ S_is in
+      let S0 : 𝟘 ≤ S = lin long (reify atom) unfold follows in tt in
+      let s0 : 𝟘 ≤ s = scaled_le 𝟘 s (rat den) dpos (lin (S0 & of_≡ back & of_≡ S_is) (reify atom) unfold follows in tt) in
+      let cnd : rJ * t * t + rat (4 // 1) * g ≤ rat (4 // 1) * (rat A * t) =
+        subst (λ z. z ≤ rat (4 // 1) * (rat A * t)) (add2 _ _ _ _ jtt four)
+          (subst (λ z. rat (((J ⊠ longest) ⊠ longest) ⊞ ((4 // 1) ⊠ gapq)) ≤ z)
+            (mul2 _ _ _ _ refl (rat-mul A longest)) (rat_mono _ _ cond)) in
+      let u = t - s in
+      let tp : 𝟘 < rat (2 // 1) * t = mul-pos _ _ two_pos seven_pos in
+      let long_u : rJ * u ≤ rat (2 // 1) * rat A = scaled_le _ _ (rat (2 // 1) * t) tp
+          (lin (cnd & of_≡ ds) (reify atom) unfold follows in tt) in
+      let short_s : rJ * s ≤ rat (2 // 1) * rat A =
+        let mid : rJ * s ≤ rJ * u = scaled_le _ _ (rat (2 // 1) * t) tp
+            (lin (g0 & S0 & of_≡ ds) (reify atom) unfold follows in tt) in
+        lin (mid & long_u) (reify atom) unfold follows in tt in
+      let u0 : 𝟘 ≤ u = scaled_le 𝟘 u (rat (2 // 1) * rJ * t) (mul-pos _ _ (mul-pos _ _ two_pos pJ) seven_pos)
+          (lin (g0 & S0 & prod_nonneg _ _ (prod_nonneg _ _ J0 (≤_of_< _ _ seven_pos)) (≤_of_< _ _ seven_pos)
+              & of_≡ ds) (reify atom) unfold follows in tt) in
+      let x = rJ * s * s * rat (1 // 4) in
+      let x0 : 𝟘 ≤ x = lin (prod_nonneg _ _ (prod_nonneg _ _ J0 s0) s0) (reify atom) unfold follows in tt in
+      let other : x + g ≡ rJ * u * u * rat (1 // 4) =
+        to_≡ (lin (of_≡ ds) (reify atom) unfold follows in tt) in
+      let c = rat (32 // 1) * t * rJ in
+      let pc : 𝟘 < c = mul-pos _ _ (mul-pos _ _ half_turn_pos seven_pos) pJ in
+      let eq = ((((16 // 1) ⊠ ((J ⊠ longest) ⊠ longest)) ⊠ (V0 ⊞ Vf)) ⊞ (Sq ⊠ Sq)) ⊞ (((8 // 1) ⊠ gapq) ⊠ Sq) in
+      let E = rat (16 // 1) * (rJ * t * t) * (hi + lo) + S * S + rat (8 // 1) * g * S in
+      let E_is : rat {R = ℝ} eq ≡ E =
+        add2 _ _ _ _
+          (add2 _ _ _ _
+            (mul2 _ _ _ _ (mul2 _ _ _ _ refl jtt) (rat-add V0 Vf ∙ ends_is))
+            (mul2 _ _ _ _ S_is S_is))
+          (mul2 _ _ _ _ (mul2 _ _ _ _ refl g_is) S_is) in
+      let lhs : rat {R = ℝ} (((224000 // 1) ⊠ J) ⊠ D) ≡ rat D * c =
+        mul2 _ _ _ _ (rat-mul (224000 // 1) J) refl
+          ∙ to_≡ (lin (tt) (reify atom) unfold follows in tt) in
+      let value : ((hi + x + lo) * full + g * s) * ½ * c ≡ E =
+        to_≡ (lin (multiple (rat (2 // 1) * rJ * t * s + S) (of_≡ ds) & multiple (rat (8 // 1) * g) (of_≡ ds))
+          (reify atom) unfold follows in tt) in
+      found D res x s c E x0 (tri_peak x s s0 short_s refl) (tri_peak (x + g) u u0 long_u other) pc value
+        (λ r. subst (λ z. z ≤ E) lhs (subst (λ z. rat (((224000 // 1) ⊠ J) ⊠ D) ≤ z) E_is (rat_mono _ _ (under r))))
+        (λ r. weak _ _ (subst (λ z. E < z) lhs (subst (λ z. z < rat (((224000 // 1) ⊠ J) ⊠ D)) E_is (rat_lt _ _ (above r)))))
+
+  -- Both ramps hold full acceleration.
+  sat_case : (D : ℚ) (res : Bool)
+      → (((J ⊠ gapq) ⊞ ((4 // 1) ⊠ (A ⊠ A))) ≼ ((A ⊠ longest) ⊠ J))
+      → (let q = (A ⊠ longest) ⊟ gapq in
+         let inner = ((((2 // 1) ⊠ J) ⊠ (V0 ⊞ Vf)) ⊞ (J ⊠ q)) ⊟ ((2 // 1) ⊠ (A ⊠ A)) in
+         let e = ((A ⊠ longest) ⊠ inner) ⊞ ((J ⊠ gapq) ⊠ q) in
+         (res ≡ true → ((((4 // 1) ⊠ A) ⊠ J) ⊠ D) ≼ e) × (res ≡ false → e ≺ ((((4 // 1) ⊠ A) ⊠ J) ⊠ D)))
+      → Peak7 D res
+  sat_case D res cond (under, above) =
+      let t = full in
+      let rJ = rat {R = ℝ} J in
+      let rA = rat {R = ℝ} A in
+      let Aα = α K2 in
+      let qq = (A ⊠ longest) ⊟ gapq in
+      let at_is : rat {R = ℝ} (A ⊠ longest) ≡ rA * t = rat-mul A longest in
+      let q = rA * t - g in
+      let q_is : rat {R = ℝ} qq ≡ q = sub2 _ _ _ _ at_is g_is in
+      let cnd : rJ * g + rat (4 // 1) * (rA * rA) ≤ rA * t * rJ =
+        subst (λ z. z ≤ rA * t * rJ) (add2 _ _ _ _ (mul2 _ _ _ _ refl g_is) (mul2 _ _ _ _ refl (rat-mul A A)))
+          (subst (λ z. rat ((J ⊠ gapq) ⊞ ((4 // 1) ⊠ (A ⊠ A))) ≤ z) (mul2 _ _ _ _ at_is refl) (rat_mono _ _ cond)) in
+      let den = (2 // 1) ⊠ A in
+      let den_is : rat {R = ℝ} den ≡ rat (2 // 1) * rA = rat-mul (2 // 1) A in
+      let dpos : 𝟘 < rat {R = ℝ} den = subst (λ z. 𝟘 < z) (sym den_is) (mul-pos _ _ two_pos pA) in
+      let dq : Q.𝟘 ≺ den = λ le. weak _ _ dpos (rat_mono _ _ le) in
+      let sq = qq ÷q den in
+      let s = rat {R = ℝ} sq in
+      let back : rat {R = ℝ} den * s ≡ rat qq =
+        sym (rat-mul den sq) ∙ ap rat (q_div_mul den qq (q_pos_ne den dq)) in
+      let ds : rat (2 // 1) * rA * s ≡ q = ap (λ z. z * s) (sym den_is) ∙ back ∙ q_is in
+      let long_s : rat (2 // 1) * rA ≤ rJ * s = scaled_le _ _ (rat (2 // 1) * rA) (mul-pos _ _ two_pos pA)
+          (lin (cnd & multiple rJ (of_≡ ds)) (reify atom) unfold follows in tt) in
+      let sα : Aα ≤ s = over_α s (lin (long_s & ≤_of_< _ _ pA) (reify atom) unfold follows in tt) in
+      let u = t - s in
+      let su : s ≤ u = scaled_le _ _ (rat (2 // 1) * rA) (mul-pos _ _ two_pos pA)
+          (lin (g0 & of_≡ ds) (reify atom) unfold follows in tt) in
+      let long_u : rat (2 // 1) * rA ≤ rJ * u =
+        lin (long_s & mul_mono ℝ_algebra s u rJ J0 su) (reify atom) unfold follows in tt in
+      let x = rA * (s - Aα) in
+      let x0 : 𝟘 ≤ x = prod_nonneg _ _ (≤_of_< _ _ pA) (lin sα (reify atom) unfold follows in tt) in
+      let other : x + g ≡ rA * (u - Aα) =
+        to_≡ (lin (of_≡ ds) (reify atom) unfold follows in tt) in
+      let c = rat (4 // 1) * rA * rJ in
+      let pc : 𝟘 < c = mul-pos _ _ (mul-pos _ _ four_pos pA) pJ in
+      let inner = ((((2 // 1) ⊠ J) ⊠ (V0 ⊞ Vf)) ⊞ (J ⊠ qq)) ⊟ ((2 // 1) ⊠ (A ⊠ A)) in
+      let inner_is : rat {R = ℝ} inner ≡ rat (2 // 1) * rJ * (hi + lo) + rJ * q - rat (2 // 1) * (rA * rA) =
+        sub2 _ _ _ _
+          (add2 _ _ _ _ (mul2 _ _ _ _ (rat-mul (2 // 1) J) (rat-add V0 Vf ∙ ends_is)) (mul2 _ _ _ _ refl q_is))
+          (mul2 _ _ _ _ refl (rat-mul A A)) in
+      let eq = ((A ⊠ longest) ⊠ inner) ⊞ ((J ⊠ gapq) ⊠ qq) in
+      let E = rA * t * (rat (2 // 1) * rJ * (hi + lo) + rJ * q - rat (2 // 1) * (rA * rA)) + rJ * g * q in
+      let E_is : rat {R = ℝ} eq ≡ E =
+        add2 _ _ _ _ (mul2 _ _ _ _ at_is inner_is) (mul2 _ _ _ _ (mul2 _ _ _ _ refl g_is) q_is) in
+      let lhs : rat {R = ℝ} ((((4 // 1) ⊠ A) ⊠ J) ⊠ D) ≡ rat D * c =
+        mul2 _ _ _ _ (mul2 _ _ _ _ (rat-mul (4 // 1) A) refl) refl
+          ∙ to_≡ (lin (tt) (reify atom) unfold follows in tt) in
+      let value : ((hi + x + lo) * full + g * s) * ½ * c ≡ E =
+        to_≡ (lin (multiple (rat (2 // 1) * rA * t * s) (of_≡ ja) & multiple (rat (2 // 1) * rA * rA * t) (of_≡ ja)
+            & multiple (rJ * t * rA) (of_≡ ds) & multiple (rJ * g) (of_≡ ds) & multiple (rat (2 // 1) * rA * t * s) (of_≡ ja))
+          (reify atom) unfold follows in tt) in
+      found D res x s c E x0 (sat_peak x s long_s refl) (sat_peak (x + g) u long_u other) pc value
+        (λ r. subst (λ z. z ≤ E) lhs (subst (λ z. rat ((((4 // 1) ⊠ A) ⊠ J) ⊠ D) ≤ z) E_is (rat_mono _ _ (under r))))
+        (λ r. weak _ _ (subst (λ z. E < z) lhs (subst (λ z. z < rat ((((4 // 1) ⊠ A) ⊠ J) ⊠ D)) E_is (rat_lt _ _ (above r)))))
+
+  -- The shorter ramp triangular, the longer one holding full acceleration.
+  mix_case : (D : ℚ) (res : Bool)
+      → (((4 // 1) ⊠ (A ⊠ longest)) ≺ (((J ⊠ longest) ⊠ longest) ⊞ ((4 // 1) ⊠ gapq)))
+      → (((A ⊠ longest) ⊠ J) ≺ ((J ⊠ gapq) ⊞ ((4 // 1) ⊠ (A ⊠ A))))
+      → (rat A * rat A ≤ rat J * (rat A * full - g))
+      → (let q = (A ⊠ longest) ⊟ gapq in
+         let slope = (((2 // 1) ⊠ J) ⊠ (Q.min V0 Vf)) ⊞ (A ⊠ ((J ⊠ longest) ⊟ A)) in
+         let left = ((slope ⊠ longest) ⊟ (((2 // 1) ⊠ J) ⊠ D)) ⊞ (((2 // 1) ⊠ q) ⊠ A) in
+         (Q.𝟘 ≼ q ⊠ J) → TermLe ((2 // 1) ⊠ q) (q ⊠ J) left res)
+      → Peak7 D res
+  mix_case D res ntri nsat high term =
+      let t = full in
+      let rJ = rat {R = ℝ} J in
+      let rA = rat {R = ℝ} A in
+      let Aα = α K2 in
+      let qq = (A ⊠ longest) ⊟ gapq in
+      let at_is : rat {R = ℝ} (A ⊠ longest) ≡ rA * t = rat-mul A longest in
+      let q = rA * t - g in
+      let q_is : rat {R = ℝ} qq ≡ q = sub2 _ _ _ _ at_is g_is in
+      let jtt : rat {R = ℝ} ((J ⊠ longest) ⊠ longest) ≡ rJ * t * t = mul2 _ _ _ _ (rat-mul J longest) refl in
+      let c1 : rat (4 // 1) * (rA * t) < rJ * t * t + rat (4 // 1) * g =
+        subst (λ z. z < rJ * t * t + rat (4 // 1) * g) (mul2 _ _ _ _ refl at_is)
+          (subst (λ z. rat ((4 // 1) ⊠ (A ⊠ longest)) < z) (add2 _ _ _ _ jtt (mul2 _ _ _ _ refl g_is))
+            (rat_lt _ _ ntri)) in
+      let c2 : rA * t * rJ < rJ * g + rat (4 // 1) * (rA * rA) =
+        subst (λ z. z < rJ * g + rat (4 // 1) * (rA * rA)) (mul2 _ _ _ _ at_is refl)
+          (subst (λ z. rat ((A ⊠ longest) ⊠ J) < z) (add2 _ _ _ _ (mul2 _ _ _ _ refl g_is) (mul2 _ _ _ _ refl (rat-mul A A)))
+            (rat_lt _ _ nsat)) in
+      let q0 : 𝟘 ≤ q = scaled_le 𝟘 q rJ pJ
+          (lin (high & square_nonneg ℝ_algebra rA) (reify atom) unfold follows in tt) in
+      let qJ0 : Q.𝟘 ≼ qq ⊠ J =
+        mul_nonneg _ _ (rat_reflects _ _ (lin (q0 & of_≡ q_is) (reify atom) unfold follows in tt))
+          (rat_reflects _ _ (lin J0 (reify atom) unfold follows in tt)) in
+      let w = rat {R = ℝ} (qq ÷q J) in
+      let jw : rJ * w ≡ q = sym (rat-mul J (qq ÷q J)) ∙ ap rat (q_div_mul J qq (q_pos_ne J hj)) ∙ q_is in
+      let w0 : 𝟘 ≤ w = scaled_le 𝟘 w rJ pJ (lin (q0 & of_≡ jw) (reify atom) unfold follows in tt) in
+      let σ = sqrt w in
+      let σ0 : 𝟘 ≤ σ = sqrt_nonneg w in
+      let ss : σ * σ ≡ w = sqrt-mul-sqrt_of_nonneg w w0 in
+      let jss : rJ * σ * σ ≡ q = to_≡ (lin (multiple rJ (of_≡ ss) & of_≡ jw) (reify atom) unfold follows in tt) in
+      let α0 : 𝟘 ≤ Aα = scaled_le 𝟘 Aα rJ pJ (lin (≤_of_< _ _ pA & of_≡ ja) (reify atom) unfold follows in tt) in
+      -- α ≤ σ ≤ 2α and 2σ ≤ t
+      let low : Aα ≤ σ = ≤_of_squares ℝ_algebra Aα σ σ0
+          (scaled_le _ _ (rJ * rJ) (mul-pos _ _ pJ pJ)
+            (lin (high & multiple rJ (of_≡ jss) & multiple (rJ * Aα) (of_≡ ja) & multiple rA (of_≡ ja))
+              (reify atom) unfold follows in tt)) in
+      let top : σ ≤ rat (2 // 1) * Aα = ≤_of_squares ℝ_algebra σ (rat (2 // 1) * Aα)
+          (lin α0 (reify atom) unfold follows in tt)
+          (scaled_le _ _ (rJ * rJ) (mul-pos _ _ pJ pJ)
+            (lin (≤_of_< _ _ c2 & multiple rJ (of_≡ jss) & multiple (rat (4 // 1) * rJ * Aα) (of_≡ ja)
+                & multiple (rat (4 // 1) * rA) (of_≡ ja)) (reify atom) unfold follows in tt)) in
+      let half : rat (2 // 1) * σ ≤ t = ≤_of_squares ℝ_algebra (rat (2 // 1) * σ) t (≤_of_< _ _ seven_pos)
+          (scaled_le _ _ rJ pJ
+            (lin (≤_of_< _ _ c1 & of_≡ jss) (reify atom) unfold follows in tt)) in
+      let s = rat (2 // 1) * σ - rat (2 // 1) * Aα in
+      let s0 : 𝟘 ≤ s = lin low (reify atom) unfold follows in tt in
+      let short_s : rJ * s ≤ rat (2 // 1) * rA =
+        let m = mul_mono ℝ_algebra σ (rat (2 // 1) * Aα) rJ J0 top in
+        lin (m & of_≡ ja) (reify atom) unfold follows in tt in
+      let u = t - s in
+      let long_u : rat (2 // 1) * rA ≤ rJ * u =
+        let span : rat (2 // 1) * Aα ≤ u = lin half (reify atom) unfold follows in tt in
+        let m = mul_mono ℝ_algebra (rat (2 // 1) * Aα) u rJ J0 span in
+        lin (m & of_≡ ja) (reify atom) unfold follows in tt in
+      let x = rJ * s * s * rat (1 // 4) in
+      let x0 : 𝟘 ≤ x = lin (prod_nonneg _ _ (prod_nonneg _ _ J0 s0) s0) (reify atom) unfold follows in tt in
+      let other : x + g ≡ rA * (u - Aα) =
+        to_≡ (lin (of_≡ jss & multiple (rat (2 // 1) * σ - Aα) (of_≡ ja)) (reify atom) unfold follows in tt) in
+      let c = rat (2 // 1) * rJ in
+      let pc : 𝟘 < c = mul-pos _ _ two_pos pJ in
+      let rootq = rat {R = ℝ} (qq ⊠ J) in
+      let turn : J ⊠ qq ≡ qq ⊠ J = (qring (reify qatom) (unfold qalike in tt)) in
+      let jσ : rJ * σ ≡ sqrt rootq =
+        sqrt_jw J qq hj (rat_reflects _ _ (lin (q0 & of_≡ q_is) (reify atom) unfold follows in tt))
+          ∙ ap (λ z. sqrt (rat z)) turn in
+      let slope = (((2 // 1) ⊠ J) ⊠ (Q.min V0 Vf)) ⊞ (A ⊠ ((J ⊠ longest) ⊟ A)) in
+      let SL = rat (2 // 1) * rJ * lo + rA * (rJ * t - rA) in
+      let slope_is : rat {R = ℝ} slope ≡ SL =
+        add2 _ _ _ _ (mul2 _ _ _ _ (rat-mul (2 // 1) J) refl) (mul2 _ _ _ _ refl (sub2 _ _ _ _ (rat-mul J longest) refl)) in
+      let left = ((slope ⊠ longest) ⊟ (((2 // 1) ⊠ J) ⊠ D)) ⊞ (((2 // 1) ⊠ qq) ⊠ A) in
+      let L = SL * t - rat (2 // 1) * rJ * rat D + rat (2 // 1) * q * rA in
+      let left_is : rat {R = ℝ} left ≡ L =
+        add2 _ _ _ _
+          (sub2 _ _ _ _ (mul2 _ _ _ _ slope_is refl) (mul2 _ _ _ _ (rat-mul (2 // 1) J) refl))
+          (mul2 _ _ _ _ (mul2 _ _ _ _ refl q_is) refl) in
+      let coeff : rat {R = ℝ} ((2 // 1) ⊠ qq) ≡ rat (2 // 1) * q = mul2 _ _ _ _ refl q_is in
+      let product : rat {R = ℝ} ((2 // 1) ⊠ qq) * sqrt rootq ≡ rat (2 // 1) * q * (rJ * σ) =
+        ap (λ z. z * sqrt rootq) coeff ∙ ap (λ z. rat (2 // 1) * q * z) (sym jσ) in
+      let E = SL * t + rat (2 // 1) * q * rA - rat (2 // 1) * q * (rJ * σ) in
+      let value : ((hi + x + lo) * full + g * s) * ½ * c ≡ E =
+        to_≡ (lin (multiple (rJ * t) (of_≡ other) & multiple (rA * t) (of_≡ ja) & multiple g (of_≡ ja))
+          (reify atom) unfold follows in tt) in
+      let got = term qJ0 in
+      found D res x s c E x0 (tri_peak x s s0 short_s refl) (sat_peak (x + g) u long_u other) pc value
+        (λ r.
+          let le = subst (λ z. z ≤ rat left) product (got.0 r) in
+          lin (le & of_≡ left_is) (reify atom) unfold follows in tt)
+        (λ r le.
+          got.1 r (subst (λ z. z ≤ rat left) (sym product)
+            (lin (le & of_≡ left_is) (reify atom) unfold follows in tt)))
+
+  -- What the root's exact test says, when the direct ramp lasts at most 7000 s.
+  pub root_test : (D : ℚ) (res : Bool) → RootBrief D V0 Vf A J res → RT A J gapq ≤ rat longest → Peak7 D res
+  root_test D res tested brief =
+      let kinds = brief_of A J gapq ha hj gq0 brief in
+      let four : rat (4 // 1) * g ≤ rat J * full * full = elim kinds [
+        | inl (_, short) ↦
+          let le : rat {R = ℝ} ((4 // 1) ⊠ gapq) ≤ rat ((49000000 // 1) ⊠ J) = rat_mono _ _ short in
+          lin (le & of_≡ (mul2 (4 // 1) gapq _ _ refl g_is) & of_≡ (rat-mul (49000000 // 1) J)) (reify atom) unfold follows in tt
+        | inr (_, fits) ↦
+          let le : rat J * g + rat A * rat A ≤ full * rat A * rat J =
+            subst (λ z. z ≤ full * rat A * rat J) (add2 _ _ _ _ (mul2 _ _ _ _ refl g_is) (rat-mul A A))
+              (subst (λ z. rat ((J ⊠ gapq) ⊞ (A ⊠ A)) ≤ z) (mul2 _ _ _ _ (rat-mul (7000 // 1) A) refl) (rat_mono _ _ fits)) in
+          scaled_le _ _ (rat J) pJ
+            (lin (le & square_nonneg ℝ_algebra (rat J * full - rat (2 // 1) * rat A)) (reify atom) unfold follows in tt)
+      ] in
+      elim tested [
+        | inl (cond, test) ↦ tri_case D res cond four test
+        | inr rest ↦ elim rest [
+          | inl (_, cond, test) ↦ sat_case D res cond test
+          | inr (ntri, nsat, test) ↦
+            let high : rat A * rat A ≤ rat J * (rat A * full - g) = elim kinds [
+              | inl (tri, short) ↦
+                -- not both triangular and a short gap: the acceleration is reached twice over
+                let le4 : rat (4 // 1) * g ≤ rat (49000000 // 1) * rat J =
+                  lin (rat_mono _ _ short & of_≡ (mul2 (4 // 1) gapq _ _ refl g_is) & of_≡ (rat-mul (49000000 // 1) J))
+                    (reify atom) unfold follows in tt in
+                let jg : rat J * g ≤ rat A * rat A =
+                  subst (λ z. z ≤ rat A * rat A) (mul2 J gapq _ _ refl g_is)
+                    (subst (λ z. rat (J ⊠ gapq) ≤ z) (rat-mul A A) (rat_mono _ _ tri)) in
+                let c1 : rat (4 // 1) * (rat A * full) < rat J * full * full + rat (4 // 1) * g =
+                  subst (λ z. z < rat J * full * full + rat (4 // 1) * g) (mul2 _ _ _ _ refl (rat-mul A longest))
+                    (subst (λ z. rat ((4 // 1) ⊠ (A ⊠ longest)) < z)
+                      (add2 _ _ _ _ (mul2 _ _ _ _ (rat-mul J longest) refl) (mul2 _ _ _ _ refl g_is))
+                      (rat_lt _ _ ntri)) in
+                let twice : rat (2 // 1) * rat A ≤ rat J * full = scaled_le _ _ (rat (2 // 1) * full) (mul-pos _ _ two_pos seven_pos)
+                    (lin (≤_of_< _ _ c1 & le4) (reify atom) unfold follows in tt) in
+                let m = mul_mono ℝ_algebra (rat (2 // 1) * rat A) (rat J * full) (rat A) (≤_of_< _ _ pA) twice in
+                lin (m & jg) (reify atom) unfold follows in tt
+              | inr (_, fits) ↦
+                let le : rat J * g + rat A * rat A ≤ full * rat A * rat J =
+                  subst (λ z. z ≤ full * rat A * rat J) (add2 _ _ _ _ (mul2 _ _ _ _ refl g_is) (rat-mul A A))
+                    (subst (λ z. rat ((J ⊠ gapq) ⊞ (A ⊠ A)) ≤ z) (mul2 _ _ _ _ (rat-mul (7000 // 1) A) refl) (rat_mono _ _ fits)) in
+                lin le (reify atom) unfold follows in tt
+            ] in
+            mix_case D res ntri nsat high test
+        ]
+      ]
+
+  -- Past h0, a peak that covers more than m7 does takes longer.
+  pub later : (m m7 : ℝ) → Choice hi v0 vf → v0 ≤ hi → vf ≤ hi → hi ≤ m → hi ≤ m7
+      → B K2 v0 vf hi < B K2 v0 vf m → B K2 v0 vf m7 <w B K2 v0 vf m
+      → R K2 v0 vf m7 <w R K2 v0 vf m
+  later m m7 choice l0 lf hm hm7 strict more shorter =
+      -- a shorter time puts m at or below m7, and then B m ≤ B m7
+      let under : m ≤ m7 = le_of_not_lt m m7 (λ past.
+          let up = R_strict K2 v0 vf m7 m (lin (l0 & hm7) (reify atom) unfold follows in tt)
+              (lin (lf & hm7) (reify atom) unfold follows in tt) past in
+          not-lt_of_≤ (R K2 v0 vf m) (R K2 v0 vf m7) shorter up) in
+      more (le_of_not_lt (B K2 v0 vf m) (B K2 v0 vf m7) (λ lower.
+          let above : m7 ≤ m = le_of_not_lt m7 m (λ past.
+              let up = rise K2 v0 vf hi m m7 choice l0 lf hm past strict in
+              not-lt_of_≤ (B K2 v0 vf m) (B K2 v0 vf m7) (≤_of_< _ _ up) lower) in
+          let same : m ≡ m7 = ≤_antisymm _ _ under above in
+          not-lt_of_≤ (B K2 v0 vf m) (B K2 v0 vf m7) (≤_of_≡ ℝ_algebra _ _ (ap (B K2 v0 vf) same)) lower))

@@ -71,11 +71,11 @@ Run from the repository root with the Rattle source available in `build/rattle-s
 
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //brake/...'
-docker compose run --rm -T py python tests/brake.py cases --profiles > build/cases_brake.txt
+docker compose run --rm -T py python tests/cases.py brake --profiles > build/cases_brake.txt
 docker compose run --rm -T rattle rattle/bazel-bin/brake/brake < build/cases_brake.txt > build/results_brake.txt
-docker compose run --rm -T py python tests/check_profiles.py brake build/cases_brake.txt build/results_brake.txt --strict
-docker compose run --rm -T rattle python3 -B tests/brake_optimality.py rattle/bazel-bin/brake/brake
-docker compose run --rm -T rattle python3 -B tests/brake_range.py rattle/bazel-bin/brake/brake
+docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/results_brake.txt --strict
+docker compose run --rm -T rattle python3 -B tests/range_test.py edges brake rattle/bazel-bin/brake/brake
+docker compose run --rm -T rattle python3 -B tests/range_test.py brake rattle/bazel-bin/brake/brake
 docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_checker.py'
 ```
 
@@ -83,12 +83,12 @@ The build checks the theorem and verdict for `//brake:brake`. The crate uses no 
 
 ## Checker results (verified binary)
 
-- `tests/check_profiles.py brake … --strict` on `tests/brake.py cases --profiles`: 20,148 cases pass.
-- `tests/brake_range.py`: 38,545 cases pass, of which 24,236 are answered, 6,758 refused as invalid and 7,551 as
+- `tests/check.py brake … --strict` on `tests/cases.py brake --profiles`: 20,148 cases pass.
+- `tests/range_test.py` (`brake`): 38,545 cases pass, of which 24,236 are answered, 6,758 refused as invalid and 7,551 as
   too long. It covers the ends of every input range, the edge of the headroom condition and stops within a few
   ulps of `7e3 s`.
-- `tests/brake_optimality.py`: the 24 edge cases pass.
+- `tests/range_test.py edges brake`: the 24 edge cases pass.
 - Against the previous binary on its 20,148 cases: 20,136 rows are byte-identical, and the other 12, whose least
   stop is longer than `7e3 s`, are now `ErrorTrajectoryDuration`.
 
-The running time of the new tests of the inputs has not been measured.
+The new tests of the inputs were not timed on their own. [docs/benchmark.md](../../docs/benchmark.md) times whole calls of this code natively.

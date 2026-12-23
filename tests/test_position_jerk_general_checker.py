@@ -1,9 +1,13 @@
-"""Regressions for signed switch times, extrema and general-state inputs."""
+"""Regressions for signed switch times, extrema, errors and general-state inputs."""
 import tempfile
 import unittest
+from fractions import Fraction as Q
 from pathlib import Path
 
-from check_profiles import check
+from check import check
+from common import isolate_roots, pjgeneral_bounds
+
+ZEROS = "0 0 0 0 0 0"
 
 
 class GeneralChecker(unittest.TestCase):
@@ -33,8 +37,8 @@ class GeneralChecker(unittest.TestCase):
     def test_nonminimum_and_nonstationary_loops(self):
         self.verify("0 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0", "stationary")
         self.verify("2 0 0 0 0 2 1 1", "ok 1 0.5 0.5 0 0 7", "optimality")
-        self.verify("2 0 0 0 0 2 1 1", "fallback 4398046511104", "optimality")
-        self.verify("2 0 0 0 0 2 1 1", "bridge 4398046511104", "invalid result status")
+        self.verify("2 0 0 0 0 2 1 1", "fallback 4398046511104", "output width")
+        self.verify("2 0 0 0 0 2 1 1", f"fallback {ZEROS}", "invalid result status")
 
     def test_short_cruise_can_pass_position_but_miss_time_bound(self):
         self.verify("2 0 0 0 0 2 1 1", "ok 1 1 1 0 0 4e-15", "optimality")
@@ -42,15 +46,51 @@ class GeneralChecker(unittest.TestCase):
     def test_bad_contact_and_malformed_rows(self):
         case = "2 0 0 0 0 2 1 1"
         self.verify(case, "ok 1 1 1 0 0 0")
-        for row, error in (("ok 1 1 1 -1 0 0", "negative"), ("ok 0 1 1 0 0 0", "sign"),
-                           ("ok 1 1 0 0 0 0", "target"), ("ok 1 1 1 0 0 1", "target"),
+        for row, error in (("ok 1 1 1 -1 0 0", "negative"), ("ok 1 1 1 0 0 -1", "negative"),
+                           ("ok 0 1 1 0 0 0", "sign"), ("ok 1 1 0 0 0 0", "target"), ("ok 1 1 1 0 0 1", "target"),
                            ("ok 1 2 2 0 0 0", "acceleration"), ("ok 1 nan 1 0 0 0", "nonfinite"),
                            ("ok 1 1 1 0 0", "width"), ("ok 1 1 1 0 0 0\nx ok 1 1 1 0 0 0", "duplicate")):
             with self.subTest(row=row):
                 self.verify(case, row, error)
 
-    def test_directional_headroom_in_both_time_directions(self):
-        for case in ("0 1 1 0 0 1 1 1", "0 0 0 1 -1 1 1 1", "10001 0 0 0 0 1 1 1",
-                     "0 0 0 0 0 1 1 0", "0 0 0 0 2 1 1 1"):
-            self.verify(case, "ok 1 0 0 0 0 0", "range|headroom")
+    def test_final_state_within_the_proved_bounds(self):
+        # 2^-42 passes the 2^-40 that the first version of this checker allowed.
+        self.verify("0 0 0 0 0 1 1 1", "ok 1 0 0 0 0 2e-13", "stationary")
+        self.verify("2 0 0 2.2737367544323206e-13 0 1 1 1", "ok 1 1 1 0 0 0", "target")
+
+    def test_invalid_input_is_refused(self):
+        for case in ("0 1 1 0 0 1 1 1", "0 0 0 1 -1 1 1 1", "0 0 0 0 0 1 1 0", "0 0 0 0 2 1 1 1",
+                     "nan 0 0 0 0 1 1 1", "0 inf 0 0 0 1 1 1", "0 0 0 0 0 1e9 1 1", "0 0 0 0 0 1 9.99999999999999e-7 1",
+                     "0 -1 -5e-324 0 0 1 1 1", "0 1.0000000000000002 0 0 0 1 1 1"):
+            with self.subTest(case=case):
+                self.verify(case, f"ErrorInvalidInput {ZEROS}")
+                self.verify(case, "ok 1 0 0 0 0 0", "expected ErrorInvalidInput")
+                self.verify(case, "ErrorInvalidInput 1 0 0 0 0 0", "expected ErrorInvalidInput")
         self.verify("0 -1 1 1 1 1 1 1", "ok 1 1 -1 2 0 0")
+        self.verify("0 -1 1 1 1 1 1 1", f"ErrorInvalidInput {ZEROS}", "invalid result status")
+
+    def test_too_long_motion_is_refused(self):
+        # Rest to rest with unit limits takes D + 2 seconds.
+        self.verify("6998 0 0 0 0 1 1 1", "ok 1 1 1 0 0 6996")
+        self.verify("6998 0 0 0 0 1 1 1", f"ErrorTrajectoryDuration {ZEROS}", "wrongly refused")
+        self.verify("6998.000000000001 0 0 0 0 1 1 1", f"ErrorTrajectoryDuration {ZEROS}")
+        self.verify("10001 0 0 0 0 1 1 1", f"ErrorTrajectoryDuration {ZEROS}")
+        self.verify("10001 0 0 0 0 1 1 1", "ok 1 1 1 0 0 9999", "expected ErrorTrajectoryDuration")
+
+    def test_enclosures(self):
+        # A double root next to the grid may exist or not, a simple one does.
+        self.assertIn((1, 1, True), list(isolate_roots([1, -2, 1], 0, 2)))
+        lo, hi = pjgeneral_bounds(tuple(map(Q, (2, 0, 0, 0, 0, 2, 1, 1))))
+        self.assertTrue(lo <= 4 <= hi and hi - lo < Q(1, 2**70))
+        self.assertEqual(pjgeneral_bounds(tuple(map(Q, (0, 0, 1, 0, 1, 1, 1, 1)))), (0, 0))
+        # The last ramp has length 0 and the switch is a square root, forwards and backwards.
+        for case in ((0.0, -0.29963320675926286, 25287.2886404759, 0.29963320675926286, 25287.2886404759,
+                      0.29963320675926286, 188746439.27719417, 533524783.26984847),
+                     (0.0, 0.29963320675926286, -25287.2886404759, -0.29963320675926286, -25287.2886404759,
+                      0.29963320675926286, 188746439.27719417, 533524783.26984847)):
+            lo, hi = pjgeneral_bounds(tuple(map(Q, case)))
+            self.assertTrue(0 < lo <= hi <= lo*(1 + Q(1, 2**70)))
+
+
+if __name__ == "__main__":
+    unittest.main()

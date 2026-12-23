@@ -1,154 +1,104 @@
-# Speed benchmark: verified Rattle binaries vs. Ruckig
+# Speed: the verified binaries and Ruckig
 
-Speed comparison of the five verified `x86-64` Rattle binaries (`velocity`, `position`, `scurve`,
-`position_jerk`, `brake`) against the Ruckig C++ harness on native `x86-64` Linux. Raw per-run timings and
-binary SHA-256 digests are recorded in [`benchmark-native.json`](benchmark-native.json).
+Measured on 2026-12-23 with the binaries of the wider input range. Raw timings and binary SHA-256 digests are in
+[`benchmark-native.json`](benchmark-native.json).
 
-The `scurve` and `position_jerk` solvers changed after these runs (2026-12-20), when their optimality proofs were
-added, and both again on 2026-12-23 for the wider input range. Their rows describe the earlier builds,
-whose digests are in the JSON. The three `_state` binaries came later
-and are not benchmarked.
+**The result goes both ways.** The five binaries with closed-form solvers spend 8–31 ns in the solver,
+less than Ruckig on the same cases. The three moving-state binaries take **11 to 54 times as long as Ruckig**.
 
-## Headline: solver-only speed (native x86-64, in-process, no I/O)
+## What was measured, and where
 
-- **Host:** AMD Ryzen 7 9850X3D (16 threads), WSL2 (`Linux 6.6.114.1-microsoft-standard-WSL2`, `x86_64`),
-  Python 3.12 (`-n 20000 --seed 1 --runs 5 --reps 50`).
-- **Ruckig harness:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), built statically with
-  `g++ -std=c++17 -O3 -DNDEBUG -static` at Ruckig commit `4b30fdc917360740092b6a07baa263876d9ba15d` (sha256
-  `480087d46c41…`).
-- **Verified Rattle binaries** (built from `rattle/`, static-pie `x86-64`, full hashes in
-  [`benchmark-native.json`](benchmark-native.json)): `velocity` `c4cb3a3ead3a`, `position` `45b41aa9060d`,
-  `scurve` `6a089bf9babf`, `position_jerk` `182ce3872a72`, `brake` `caf08c7ea197`.
+- **Native x86-64**, not emulation: AMD Ryzen 7 9850X3D (8 cores, 16 threads), Linux 6.6 under WSL2, no container.
+  One machine, one day.
+- **Ruckig:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), Ruckig commit
+  `4b30fdc917360740092b6a07baa263876d9ba15d`, `g++ -std=c++17 -O3 -DNDEBUG -static` (sha256
+  `05b06a8f2af7`).
+- **Binaries:** built from `rattle/` with Rattle `3237c14` (the Bazel targets do not set `o3 = True`):
+  `velocity` `52fce62b161d`, `position` `70c49cf6d176`, `scurve` `ab8e8af9a25e`, `position_jerk` `f384248a76f3`, `brake` `6782e7ef5944`, `velocity_state` `dfe645bf0828`, `position_state` `60f6512da19d`, `position_jerk_state` `e12f881b2be7`.
+- **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
-| Phase | Cases | Calls/run | Rattle solver [ns/call] (min–max) | Ruckig solver [ns/call] (min–max) | Ratio (Rattle / Ruckig) |
-|---|---:|---:|---:|---:|---:|
-| Velocity (acc-limited) | 81,079 | 4,053,950 | 4.4 (4.4–4.4) | 31.7 (31.5–31.9) | 0.14× |
-| Velocity (acc-limited) (both solved) | 53,915 | 2,695,750 | 4.3 (4.3–4.3) | 28.7 (28.7–29.1) | 0.15× |
-| Position (acc-limited) | 20,063 | 1,003,150 | 8.5 (8.5–8.6) | 55.7 (54.4–56.1) | 0.15× |
-| Velocity (jerk-limited) | 20,063 | 1,003,150 | 13.5 (13.0–13.5) | 58.3 (57.7–58.8) | 0.23× |
-| Position (7-phase) | 20,090 | 1,004,500 | 31.0 (30.8–31.3) | 142.6 (142.0–143.4) | 0.22× |
-| Braking (optimal stop) | 20,000 | 1,000,000 | 25.5 (25.5–25.6) | 60.7 (59.7–60.7) | 0.42× |
-
-On native `x86-64`, with text I/O removed from the timed loop on both sides, the five verified closed-form
-solvers take **4.3–31.0 ns/call** versus **28.7–142.6 ns/call** for `ruckig::Ruckig<1>::calculate`
-(**0.14×–0.42×**, including **0.15×** on the 53,915 velocity cases both programs solve).
-
-**Fairness caveat:** each Rattle binary solves one fixed 1-DoF problem class in closed form and returns a
-compact profile struct, whereas Ruckig's `calculate` is a general solver (arbitrary initial/final states, many
-DoF, synchronization) that populates a full `Trajectory<1>` object. These ratios therefore compare per-problem
-speed on these five classes, not a claim that Rattle is a faster general-purpose Ruckig. Compiler flags: the
-Ruckig harness here is built as a release build (`-O3 -DNDEBUG`, whereas `oracle/ruckig/Dockerfile` stays at
-`-O2` for the spec tests); the Rattle Bazel targets do not set `o3 = True`.
+These are the ordinary generated cases, not the whole input range. Nothing here bounds the worst-case time of a call.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/benchmark-dark.png">
-  <img src="media/benchmark-light.png" alt="Two-panel bar chart comparing verified Rattle binaries against Ruckig on native x86-64 across all five phases plus the velocity both-solved subset: top panel shows solver-only in-process time in ns/call; bottom panel shows text-I/O-dominated end-to-end CLI time in us/case with startup stacked">
+  <img src="media/benchmark-light.png" alt="Three bar charts. Solver-only time and end-to-end time of five verified binaries are below Ruckig's. End-to-end time of the three moving-state binaries is many times above Ruckig's">
 </picture>
 
-## Secondary: end-to-end CLI throughput and startup (text-I/O dominated)
+## Solver only, the five closed-form binaries
 
-End-to-end CLI runs spend **94%–99%** of their time in ASCII text parsing and printing rather than inside the
-trajectory solver: compare **4–143 ns/call** above with **720–2,470 ns/case** below. These tables therefore
-compare CLI text I/O, not solver compute. Empty-input startup is small and comparable on native `x86-64`
-(**0.26–0.28 ms** for Rattle vs. **0.31–0.33 ms** for Ruckig, ~0.01 µs/case over 20,000 cases).
+All cases are read first; only the solver calls are timed, 50 passes over the cases. Where either program
+rejects a case, only the cases both solve are timed.
 
-| Phase | Cases | Rattle end-to-end [µs/case] (min–max) | Ruckig end-to-end [µs/case] (min–max) | Minus startup (Rattle / Ruckig) | Pass-through `cat` [µs/case] | Est. minus `cat` (Rattle / Ruckig) | Ratio (end-to-end / minus startup) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Velocity (acc-limited) | 81,079 | 0.72 (0.71–0.73) | 2.47 (2.43–2.47) | 0.72 / 2.46 | 0.023 | 0.70 / 2.45 | 0.29× / 0.29× |
-| Velocity (acc-limited) (both solved) | 53,915 | 0.77 (0.77–0.80) | 2.44 (2.42–2.46) | 0.77 / 2.43 | 0.025 | 0.75 / 2.41 | 0.32× / 0.32× |
-| Position (acc-limited) | 20,063 | 0.79 (0.79–0.80) | 2.15 (2.15–2.16) | 0.78 / 2.14 | 0.036 | 0.76 / 2.12 | 0.37× / 0.37× |
-| Velocity (jerk-limited) | 20,063 | 0.82 (0.82–0.85) | 2.31 (2.29–2.32) | 0.81 / 2.30 | 0.038 | 0.79 / 2.27 | 0.36× / 0.35× |
-| Position (7-phase) | 20,090 | 0.89 (0.89–0.92) | 2.47 (2.44–2.48) | 0.88 / 2.45 | 0.038 | 0.86 / 2.43 | 0.36× / 0.36× |
-| Braking (optimal stop) | 20,000 | 1.22 (1.22–1.24) | 2.39 (2.36–2.40) | 1.21 / 2.37 | 0.040 | 1.18 / 2.35 | 0.51× / 0.51× |
+| Program | Cases | Binary [ns/call] | Ruckig [ns/call] | Binary / Ruckig |
+|---|---:|---:|---:|---:|
+| Velocity (acc-limited) | 49,633 | 7.6 (7.5–10.4) | 29.1 (28.3–30.9) | 0.26× |
+| Position (acc-limited) | 20,057 | 10.8 (10.8–10.9) | 56.2 (55.3–59.1) | 0.19× |
+| Velocity (jerk-limited) | 20,057 | 16.3 (16.3–16.4) | 57.9 (57.4–59.5) | 0.28× |
+| Position (7-phase) | 20,069 | 31.0 (30.8–31.3) | 143.7 (142.6–145.5) | 0.22× |
+| Braking (optimal stop) | 20,000 | 27.1 (27.1–28.2) | 58.7 (58.6–60.6) | 0.46× |
 
-| Phase | Rattle startup [ms] (min–max) | Ruckig startup [ms] (min–max) | Rattle ok / rejected | Ruckig ok / rejected | Both solve |
+The two programs do unequal work. Each binary solves one fixed one-axis problem and returns a few numbers; Ruckig's
+`calculate` is a general solver for arbitrary states and many axes and fills a `Trajectory<1>`.
+
+The earlier builds, for the narrower input range, took 4.3, 8.5, 13.5, 31.0 and 25.5 ns on this machine
+(in the order of the table). The checks of the wider range cost the difference. The velocity rows are also not the
+same set of cases: the old corpus asks for durations up to `1e13 s`, which the current binary refuses.
+
+## End to end, including text input and output
+
+For the five closed-form binaries this mostly times parsing and printing, not the solvers.
+
+| Program | Cases | Binary [µs/case] | Ruckig [µs/case] | Binary / Ruckig |
+|---|---:|---:|---:|---:|
+| Velocity (acc-limited) | 49,633 | 0.78 (0.78–0.79) | 2.43 (2.42–2.46) | 0.32× |
+| Position (acc-limited) | 20,057 | 0.79 (0.79–0.81) | 2.17 (2.16–2.23) | 0.36× |
+| Velocity (jerk-limited) | 20,057 | 0.82 (0.81–0.83) | 2.30 (2.29–2.36) | 0.36× |
+| Position (7-phase) | 20,069 | 0.90 (0.89–0.90) | 2.48 (2.47–2.49) | 0.36× |
+| Braking (optimal stop) | 20,000 | 1.22 (1.21–1.22) | 2.38 (2.38–2.45) | 0.51× |
+
+## The moving-state binaries
+
+`velocity_state`, `position_state` and `position_jerk_state` have no solver-only timer, so only this end-to-end time
+is measured. Their solver dominates it. They search for each duration among the binary64 numbers and decide every
+probe in exact arithmetic.
+
+| Program | Cases | Binary [µs/case] | Ruckig [µs/case] | Binary / Ruckig | Solved, binary / Ruckig |
 |---|---:|---:|---:|---:|---:|
-| Velocity (acc-limited) | 0.27 (0.26–0.31) | 0.33 (0.32–0.36) | 62,878 / 18,201 | 67,906 / 13,173 | 53,915 |
-| Position (acc-limited) | 0.27 (0.26–0.27) | 0.32 (0.30–0.34) | 20,063 / 0 | 20,063 / 0 | 20,063 |
-| Velocity (jerk-limited) | 0.26 (0.25–0.27) | 0.32 (0.31–0.36) | 20,063 / 0 | 20,063 / 0 | 20,063 |
-| Position (7-phase) | 0.28 (0.25–0.40) | 0.31 (0.30–0.51) | 20,090 / 0 | 20,090 / 0 | 20,090 |
-| Braking (optimal stop) | 0.26 (0.25–0.28) | 0.31 (0.31–0.35) | 20,000 / 0 | 20,000 / 0 | 20,000 |
+| Velocity from any state | 20,310 | 112.22 (111.25–114.80) | 2.78 (2.77–2.87) | **40× slower** | 20,310 / 20,310 |
+| Position from any state | 20,352 | 149.90 (139.68–154.90) | 2.75 (2.58–2.88) | **54× slower** | 20,352 / 20,333 |
+| Position, jerk limit, moving states | 20,046 | 37.98 (35.05–38.27) | 3.41 (3.22–3.51) | **11× slower** | 20,046 / 20,046 |
 
-## Method
+`velocity_state` and `position_state` have been made faster since this run, with the same output. On a different x86-64
+machine (a cloud one, under gVisor) they went from 228 and 259 µs a case to 7.6 and 6.8 µs, where the Ruckig harness
+takes 8.0 and 6.7 µs ([data](state-speed.json)). The table and figure above still show the older binaries.
 
-For every phase that has a verified Rattle binary (`velocity`, `position`, `scurve`, `position_jerk`, `brake`):
+Boundary inputs are slower than these medians. For `position_jerk_state`, over edge-heavy inputs under emulation, the
+slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOTES.md#running-time)).
 
-1. **Corpus generation:** Generate the phase's corpus with its existing generator (`tests/cases.py`,
-   `tests/cases_duration.py`, `tests/pjerk.py`, `tests/brake.py`, `-n 20000 --seed 1`) into local `/tmp`.
-2. **Solver-only timing (`--time-solver REPS`, headline):** Both `oracle/ruckig/harness.cpp` and each Rattle
-   crate's unverified `src/main.rt` I/O layer read every case into memory first (in Ruckig, pre-building
-   `InputParameter<1>`), then time only the solver calls (`otg.calculate` vs. `motion::run_case` /
-   `motion::stop`) with a monotonic clock (`std::chrono::steady_clock` vs. `std::time::Instant`) over `REPS`
-   outer passes across the corpus (default `REPS = 50`, >=1M calls/run). Each call's duration/status is summed
-   into a printed checksum (and written to a `volatile` sink in C++) so the compiler cannot eliminate the
-   calls; linear scaling with `REPS` was verified at `REPS = 10` vs. `REPS = 50` on Ruckig and all five Rattle
-   binaries. Run 1 warm-up + **5 alternating runs**, verifying `cases` and `calls == cases * REPS` on every
-   run.
-3. **Startup on empty input:** Run 1 warm-up + **5 alternating runs** on a 0-byte file, verifying exit 0 and
-   0 output rows. Report median startup [ms] and min–max spread on its own, and subtract `startup / cases` for
-   `Minus startup` (printing `n/a` when startup exceeds total time and the difference clamps to 0).
-4. **End-to-end CLI timing (secondary):** Run 1 warm-up + **5 alternating runs** of Rattle, Ruckig, and `cat`
-   on the exact same case file with stdin/stdout redirected to files, checking exit code and row count on
-   every run.
-5. **Unequal-work check and both-solved subset:** Parse `ok`/`none` (Rattle) and `result >= 0`/`< 0` (Ruckig),
-   fail if either solves 0 cases, print ok/rejected counts, and whenever either rejects any case, run a second
-   benchmark (both solver-only and end-to-end) on only the cases both programs solve.
-6. **Traceability:** Record the SHA-256 of `ruckig-harness` and every verified binary in the output JSON.
+## Refusals and startup
 
-## Caveats
+| Program | Cases | Binary solved / refused | Ruckig solved / refused | Both solve | Startup [ms], binary / Ruckig |
+|---|---:|---:|---:|---:|---:|
+| Velocity (acc-limited) | 81,079 | 49,633 / 31,446 | 67,906 / 13,173 | 49,633 | 0.27 / 0.33 |
+| Position (acc-limited) | 20,063 | 20,057 / 6 | 20,063 / 0 | 20,057 | 0.26 / 0.32 |
+| Velocity (jerk-limited) | 20,063 | 20,057 / 6 | 20,063 / 0 | 20,057 | 0.26 / 0.32 |
+| Position (7-phase) | 20,090 | 20,069 / 21 | 20,090 / 0 | 20,069 | 0.27 / 0.31 |
+| Braking (optimal stop) | 20,000 | 20,000 / 0 | 20,000 / 0 | 20,000 | 0.26 / 0.31 |
 
-- **Problem-class scope vs. general solver:** Each Rattle binary solves one fixed 1-DoF problem class in closed
-  form, while Ruckig's `calculate` handles arbitrary initial/final states, multiple DoF, and time
-  synchronization, and builds a full `Trajectory<1>` object (its `--time-solver` mode omits `at_time` sampling
-  and `InputParameter` construction from the timed loop).
-- **End-to-end CLI vs. `cat`:** Subtracting `cat` removes only `cat`'s own process start and raw byte I/O
-  (~0.023–0.040 µs/case) — **not** each solver's own startup and **not** ASCII float parsing/formatting.
-- **Unequal work on velocity:** On the full 81,079-case `velocity` corpus, Rattle rejects 18,201 infeasible
-  `with_duration` cases and Ruckig errors on 13,173 cases above its 7,000 s limit. The 53,915-case
-  `Velocity (acc-limited) (both solved)` row compares both solvers on the exact intersection both solve.
+The binaries refuse durations above `7e3 s`, and `velocity` also refuses a `with_duration` request that no profile
+meets; Ruckig returns a longer profile for those.
 
 ## Reproducing
 
-**Getting the verified Rattle binaries:** build them on an `x86-64` Linux host via
-[`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) and [`jobs/prove_job.sh`](../jobs/prove_job.sh) (or
-locally with `docker compose run --rm rattle sh -c 'cd rattle && bazel build //...'` once Rattle is in
-`build/rattle-src`, as documented in [Reproduce everything](reproduce.md)).
+On an x86-64 Linux host with Docker, [`jobs/bench_job.sh`](../jobs/bench_job.sh) builds the harness and, with Rattle
+in `build/` ([how](reproduce.md#the-rattle-binaries)), the binaries, then writes `build/benchmark-native.json` and the
+figure. The run above used the same [`tools/benchmark.py --native`](../tools/benchmark.py) on copies of the binaries
+and of a static harness, without Docker on the measuring host:
 
-Native `x86-64` Linux run without Docker (the command used for the results above, building a static release
-`-O3 -DNDEBUG` `ruckig-harness` at the pinned Ruckig commit and running `tools/benchmark.py --native`):
-
-```bash
-git clone -q https://github.com/pantor/ruckig /tmp/ruckig \
-  && git -C /tmp/ruckig checkout -q 4b30fdc917360740092b6a07baa263876d9ba15d
-g++ -std=c++17 -O3 -DNDEBUG -static -I /tmp/ruckig/include -o "$PWD/ruckig-harness" \
-  oracle/ruckig/harness.cpp $(ls /tmp/ruckig/src/ruckig/*.cpp | grep -v cloud_client)
-python tools/benchmark.py --native \
-  --ruckig "$PWD/ruckig-harness" \
-  --bin-dir "$PWD/bins" \
-  -n 20000 --seed 1 --runs 5 --reps 50 \
-  --json docs/benchmark-native.json \
-  --plot docs/media/benchmark-light.png
+```sh
+python tools/benchmark.py --native --ruckig ruckig-harness --bin-dir bins \
+  -n 20000 --seed 1 --runs 5 --reps 50 --json benchmark-native.json --plot benchmark-light.png
 ```
 
-Native `x86-64` Linux run with Docker (builds a release `-O3 -DNDEBUG` `ruckig-harness`, builds `py`, builds
-fresh Rattle binaries into `build/bench-bins` when Rattle is present without touching `BIN_DIR`, writes
-`build/benchmark-native.json`, `build/benchmark-native.md`, and updates `docs/media/benchmark-light.png` and
-`docs/media/benchmark-dark.png`):
-
-```bash
-jobs/bench_job.sh
-```
-
-Quick local run (`-n 2000`) in Docker from a fresh clone (using binaries in `build/` that support
-`--time-solver`, or mount another directory with `-v /path/to/bins:/bins:ro`):
-
-```bash
-mkdir -p build && docker compose -p verified-trajectories build ruckig py
-docker run --rm --entrypoint cat verified-trajectories-ruckig /usr/local/bin/ruckig-harness \
-  > build/ruckig-harness && chmod +x build/ruckig-harness
-docker compose -p verified-trajectories run --rm -T py python tools/benchmark.py \
-  --ruckig build/ruckig-harness --bin-dir build -n 2000
-```
-
-See [`tools/benchmark.py`](../tools/benchmark.py) for all options (`--velocity`, `--position`, `--scurve`,
-`--position-jerk`, `--brake`, `--runs`, `--reps`, `--native`, `--json`, `--plot`).
+On a Mac the binaries run under x86-64 emulation while Ruckig can run natively, so such timings do not compare the
+two.

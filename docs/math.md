@@ -118,12 +118,12 @@ motion. It needs no analysis beyond the fundamental theorem of calculus, and it 
 - **The turn fits** (`r ≥ (V²/A) tan(θ/2)`) **and `θ ≤ 120°`:** full-speed arc – straight – arc, starting where the
   path enters the circle, is fastest (`zone_isLeast`):
   `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in *velocity space*,
-  `G(v) = q²(2 − q)² K̃(φ) + q²(1 − q)² M̃(φ)`, which [`tools/blend_calib.py`](../tools/blend_calib.py) also checks numerically.
+  `G(v) = q²(2 − q)² K̃(φ) + q²(1 − q)² M̃(φ)`, which the removed blend experiments (in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`) also check numerically.
 - **Above 120° that blend is no longer fastest**, however large the zone (`BlendSharp.zone_not_optimal`: a slight
   inward slowdown is strictly faster). The threshold is exact: more than 60° from
   the bisector, slowing down a little changes the time by `δ(2 cos φ − 1) < 0`. The fastest blend brakes slightly on
   the leg and turns along a **catenary** in velocity space, `1 − v_x = C cosh((v_y − y0)/C)`, before rejoining full
-  speed ([`tools/blend_fast.py`](../tools/blend_fast.py)). It never stops. This is computed two independent ways, but not
+  speed (computed by the removed blend experiments, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`). It never stops. This is computed two independent ways, but not
   proved:
 
 <picture>
@@ -149,7 +149,7 @@ limit `J → ∞`. For the real problem:
   with its turn rate ramped up and down linearly within the jerk limit, is feasible (`jerkZone_upper`,
   `jerkRate_upper`). So the fastest time lies in `[zoneTime, zoneTime + E]`. The gap is `E ≤ τ(1 − cos(θ/2))`, with
   `τ` the ramp time, so it is at most `(2A/J)(1 − cos(θ/2))` for `J ≥ 2A²/V` (`jerk_gap_le`).
-- **Numerically** ([`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py)), the optimum is that construction, with the
+- **Numerically** (removed blend experiment, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`), the optimum is that construction, with the
   turn rate ramped as fast as the jerk limit allows. Whether it is exactly optimal is open:
 
 <picture>

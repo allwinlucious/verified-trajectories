@@ -72,12 +72,11 @@ Run the following inside the respective Docker services from the project root (t
 ```sh
 # rattle
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //scurve/...)
-python3 tests/cases_duration.py jerk --profiles -n 40000 > build/cases_scurve.txt
+python3 tests/cases.py scurve --profiles -n 40000 > build/cases_scurve.txt
 rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.txt
-python3 tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
+python3 tests/check.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 # py
 python -m unittest discover -s tests -p 'test_*_checker.py'
-python tests/reference/test_check_profiles.py
 ```
 
 `bazel build //scurve/...` passes with its verdict, and the query for unproved modules, axioms and
@@ -89,4 +88,4 @@ errors of the range, and durations around capacity), no failures. On the seed-3 
 was 1.34 units of `2⁻⁵²` from `T*`, the peak exceeded `a_max` by at most `1.38u`, the endpoint missed by at
 most `5.38u·Δv` (changes above `2⁻⁵⁰⁰`), and no accepted duration had `Δv` above `(1 + 1.73u) C`.
 
-The comparison with Ruckig has not been run on the new range.
+The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).

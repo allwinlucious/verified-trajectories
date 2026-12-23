@@ -18,81 +18,81 @@ jobs:
         run: docker compose run --rm -T py python -m unittest tests/test_lean_antt_doc.py tests/test_doc_links.py
       - name: Check the verified binaries' recorded answers for the rail demo
         run: docker compose run --rm -T py python -m unittest tests/test_example_trajectories.py
+      - name: Check that the lock on the proved statements catches a weaker promise
+        run: docker compose run --rm -T py python -m unittest tests/test_statements.py
       - name: Generate cases
-        run: mkdir -p build && docker compose run --rm -T py python tests/cases.py -n 20000 > build/cases.txt
+        run: mkdir -p build && docker compose run --rm -T py python tests/cases.py velocity -n 20000 > build/cases.txt
       - name: Run Ruckig
         run: docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
       - name: Check every guarantee of the spec
         run: |
-          docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt \
-            --ruckig --name "Ruckig" --report build/report-ruckig.md --strict
+          docker compose run --rm -T py python tests/check.py velocity build/cases.txt build/ruckig.txt \
+            --oracle --name "Ruckig" --report build/report-ruckig.md --strict
           cat build/report-ruckig.md >> "$GITHUB_STEP_SUMMARY"
       - name: Position control, rest to rest, and jerk-limited velocity control
         run: |
-          for problem in position jerk; do
-            docker compose run --rm -T py python tests/cases_duration.py $problem > build/cases_$problem.txt
+          for problem in position scurve; do
+            docker compose run --rm -T py python tests/cases.py $problem > build/cases_$problem.txt
             docker compose run --rm -T ruckig < build/cases_$problem.txt > build/ruckig_$problem.txt
-            docker compose run --rm -T py python tests/check_duration.py $problem build/cases_$problem.txt \
-              build/ruckig_$problem.txt --name "Ruckig" --report build/report-ruckig-$problem.md --strict
+            docker compose run --rm -T py python tests/check.py $problem build/cases_$problem.txt \
+              build/ruckig_$problem.txt --oracle --name "Ruckig" --report build/report-ruckig-$problem.md --strict
             cat build/report-ruckig-$problem.md >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Rest to rest under jerk limits, Ruckig's duration against the spec's T*
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/pjerk.py cases > build/cases_pjerk.txt
+          docker compose run --rm -T py python tests/cases.py position_jerk > build/cases_pjerk.txt
           docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
-          docker compose run --rm -T py python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Braking, the proved stop-time bound against Ruckig's optimal stop
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
+          docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
           docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-          docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-          docker compose run --rm -T py python tests/stop_opt.py build/cases_brake.txt build/ruckig_brake.txt \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt \
+            --oracle | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Velocity control from any state, Ruckig's duration against the spec's T*
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/vstate.py cases > build/cases_vstate.txt
+          docker compose run --rm -T py python tests/cases.py velocity_state > build/cases_vstate.txt
           docker compose run --rm -T ruckig < build/cases_vstate.txt > build/ruckig_vstate.txt
-          docker compose run --rm -T py python tests/vstate.py check build/cases_vstate.txt build/ruckig_vstate.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py velocity_state build/cases_vstate.txt build/ruckig_vstate.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Position control from any state, acceleration-limited, Ruckig against spec T* and blocked intervals
         shell: bash
         run: |
           set -o pipefail
-          docker compose run --rm -T py python tests/pstate.py | tee -a "$GITHUB_STEP_SUMMARY"
-          docker compose run --rm -T py python tests/pstate.py cases > build/cases_pstate.txt
+          docker compose run --rm -T py python tests/check.py selftest position_state | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/cases.py position_state > build/cases_pstate.txt
           docker compose run --rm -T ruckig < build/cases_pstate.txt > build/ruckig_pstate.txt
-          docker compose run --rm -T py python tests/pstate.py check build/cases_pstate.txt build/ruckig_pstate.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
-          docker compose run --rm -T py python tests/pstate.py feasible_cases > build/cases_feas.txt
+          docker compose run --rm -T py python tests/check.py position_state build/cases_pstate.txt build/ruckig_pstate.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/cases.py position_state_feasible > build/cases_feas.txt
           docker compose run --rm -T ruckig < build/cases_feas.txt > build/ruckig_feas.txt
-          docker compose run --rm -T py python tests/pstate.py feasible_check build/cases_feas.txt build/ruckig_feas.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py position_state_feasible build/cases_feas.txt build/ruckig_feas.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Jerk-limited position control between moving states, Ruckig's duration against the spec's T*
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/pjstate.py cases > build/cases_pjstate.txt
+          docker compose run --rm -T py python tests/cases.py position_jerk_state > build/cases_pjstate.txt
           docker compose run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
-          docker compose run --rm -T py python tests/pjstate.py check build/cases_pjstate.txt build/ruckig_pjstate.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py position_jerk_state build/cases_pjstate.txt build/ruckig_pjstate.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Jerk-limited position between arbitrary states, Ruckig against the first envelope contact
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/pjgeneral.py cases > build/cases_pjgeneral.txt
+          docker compose run --rm -T py python tests/cases.py position_jerk_general > build/cases_pjgeneral.txt
           docker compose run --rm -T ruckig < build/cases_pjgeneral.txt > build/ruckig_pjgeneral.txt
-          docker compose run --rm -T py python tests/pjgeneral.py check build/cases_pjgeneral.txt build/ruckig_pjgeneral.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py position_jerk_general build/cases_pjgeneral.txt build/ruckig_pjgeneral.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Time-synchronized many-axis motion, Ruckig against the least common duration
         shell: bash
         run: |
-          docker compose run --rm -T py python tests/sync.py cases > build/cases_sync.txt
+          docker compose run --rm -T py python tests/cases.py sync > build/cases_sync.txt
           docker compose run --rm -T ruckig < build/cases_sync.txt > build/ruckig_sync.txt
-          docker compose run --rm -T py python tests/sync.py check build/cases_sync.txt build/ruckig_sync.txt \
-            --strict | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose run --rm -T py python tests/check.py sync build/cases_sync.txt build/ruckig_sync.txt \
+            --oracle --strict | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

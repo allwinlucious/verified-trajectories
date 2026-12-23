@@ -32,13 +32,12 @@ outside the contract.
 
 ## Arithmetic
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational `(positive − negative)/2^e` with two big-endian vectors
-of 32-bit words, so velocities up to the largest binary64 value add and multiply exactly. The proofs track the
-exponent to exclude overflow and use decreasing lengths for recursive operations. The exact comparison of q with the
-larger endpoint squared preserves the direct-ramp branch even when cancellation leaves only a subnormal residual.
+The exact arithmetic and the search are in [`ramps`](../ramps/NOTES.md), which this crate shares with
+`position_state`. Inputs are dyadic rationals over 64-bit limbs. The exact comparison of q with the larger endpoint
+squared preserves the direct-ramp branch even when cancellation leaves only a subnormal residual.
 
-[motion.rt](src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end accelerations
-(negated when the first jerk is negative), `q` the squared peak and `s = 7000 j`:
+`solve` in [motion.rt](../ramps/src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end
+accelerations (negated when the first jerk is negative), `q` the squared peak and `s = 7000 j`:
 
 | Shape | Longer than 7000 s when |
 |---|---|
@@ -46,10 +45,11 @@ larger endpoint squared preserves the direct-ramp branch even when cancellation 
 | two ramps, `q ≤ a²` | `w = s + b + c` is negative, or `w² < 4q` |
 | ramp, hold, ramp | `a² − a (b + c) + q > s a` |
 
-It then searches nonnegative binary64 words from zero to the encoding of 2⁴⁴. Each comparison places the phase time
-on one side of a probe. For triangular ramps it compares the squared acceleration with q after checking its sign.
-For the direct ramp, saturated ramps and hold it uses linear comparisons. The algorithm pays for up to 63 exact
-comparisons per phase. The solver has no tolerance test.
+It then searches nonnegative binary64 words from zero to the encoding of 2⁴⁴ for each phase time. Each probe is one
+exact comparison: for triangular ramps it compares the squared acceleration with q after checking its sign, and for
+the direct ramp, saturated ramps and hold it is linear. A floating-point [guess](../ramps/src/guess.rt), about which
+nothing is claimed, chooses where to probe, so a phase usually takes two comparisons. The solver has no tolerance
+test.
 
 ## Errors
 
@@ -65,10 +65,28 @@ spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
   `j` times the first rounding times the later phases. The proof's sum is at most `3·2⁻⁵²·a·T + 3·2⁻¹⁰⁷⁴·a`, inside
   the spec's bound.
 
+## Running time
+
+End to end, including reading and writing text, on the 20,310 generated cases:
+
+| Where measured | Before | Now | Ruckig harness |
+|---|---:|---:|---:|
+| x86-64 cloud machine (Modal, gVisor, CPU not reported) | 228 µs | 7.6 µs | 8.0 µs |
+| Apple Silicon Mac, x86-64 emulated in Docker | 163 µs | 3.2 µs | not measured |
+
+Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input. The output is byte-identical
+to the previous binary's, here and on 311,194 edge and extreme inputs, where the average call takes 4.7 µs
+under emulation. The slowest inputs found take about 70 µs (previous binary: 1.3 ms): changes of `5e-324`
+beside end values near `1e-140`, whose guess underflows. Nothing here bounds the time of a call.
+
+A call runs about 14,000 instructions (the previous binary about 1.7 million). Roughly two fifths are limb
+arithmetic, a third allocating and freeing its vectors and a tenth reading and writing text, so going much lower
+would take fixed-size numbers or a proved floating-point filter in place of exact probes.
+
 ## Verification
 
-`bazel build //velocity_state/...` passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker) with the
-pinned Rattle commit, compiler and Bazel of `.github/workflows/rattle.yml`, run directly rather than on a CI runner.
+`bazel build //velocity_state/...`, which also proves `ramps`, passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker)
+with the pinned Rattle commit, compiler and Bazel of `.github/workflows/rattle.yml`, run directly rather than on a CI runner.
 The query for unproved modules, axioms and proof-skipping targets is empty. Each of these changes makes the build
 fail: a cap of 7001 s in the code; checking `a0` twice and `af` never; `2⁻⁵²` for `2⁻⁵¹` in the final acceleration
 allowance; `2⁻⁵²` for `4·2⁻⁵²` in the velocity allowance; `2⁻⁵³` for `2⁻⁵²` in the duration bound.
@@ -76,35 +94,35 @@ allowance; `2⁻⁵²` for `4·2⁻⁵²` in the velocity allowance; `2⁻⁵³`
 ```sh
 # rattle service, with the Rattle sources at build/rattle-src
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //velocity_state/...)
-python3 tests/velocity_state_range.py rattle/bazel-bin/velocity_state/velocity_state
-python3 tests/velocity_state_optimality.py rattle/bazel-bin/velocity_state/velocity_state
+python3 tests/range_test.py velocity_state rattle/bazel-bin/velocity_state/velocity_state
+python3 tests/range_test.py edges velocity_state rattle/bazel-bin/velocity_state/velocity_state
 # py service
-python tests/vstate.py cases > build/cases_vstate.txt
+python tests/cases.py velocity_state > build/cases_vstate.txt
 # rattle service
 rattle/bazel-bin/velocity_state/velocity_state < build/cases_vstate.txt > build/results_vstate.txt
 # py service
-python tests/check_profiles.py velocity_state build/cases_vstate.txt build/results_vstate.txt --strict
+python tests/check.py velocity_state build/cases_vstate.txt build/results_vstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
 docker compose run --rm -T ruckig < build/cases_vstate.txt > build/ruckig_vstate.txt
 # py service
-python tests/vstate.py check build/cases_vstate.txt build/ruckig_vstate.txt --strict
+python tests/check.py velocity_state build/cases_vstate.txt build/ruckig_vstate.txt --oracle --strict
 # rattle service
-python3 tests/velocity_state_optimality.py build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
+python3 tests/range_test.py compare velocity_state build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
 ```
 
 Results on the built binary, using exact fractions:
 
-- `velocity_state_range.py`: 70,398 cases at the edges of the range and across it, 37,059 of them refused for their
+- `range_test.py velocity_state`: 70,398 cases at the edges of the range and across it, 37,059 of them refused for their
   duration and 38 as invalid, no failures. The largest shares of the bounds used were 0.73 of the acceleration
   allowance, 0.97 of the final acceleration error and 0.60 of the velocity error. The worst duration error was
   `1.00·2⁻⁵²·T*`, among durations above 1e-290 s.
-- `check_profiles.py`: all 20,310 profiles of the corpus pass, and they are byte-identical to the previous binary's.
-  The 18 edge cases of `velocity_state_optimality.py` pass.
+- `tests/check.py`: all 20,310 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 18 edge cases of `tests/range_test.py` (`edges velocity_state`) pass.
 - Changing the duration allowance to `2⁻⁵³` is false, not only unproved: case `vs10004_rand` has a saturated,
   rational optimum and an exact relative error of about `1.5461 · 2⁻⁵³`.
 
-The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e4`, velocities up to `100`), not the
-new range. There, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
+The comparison with Ruckig over the current range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md). The figures below are
+from the earlier corpus and its narrower range. On it, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
 at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1 × 10¹⁵ ulp for Ruckig
 (`vs00162_zero_collapse`, returning zero for approximately `10⁻¹⁶ s`).

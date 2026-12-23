@@ -39,14 +39,12 @@ outside the contract.
 
 ## Arithmetic
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational `(positive − negative)/2^e` with two big-endian vectors
-of 32-bit words, so displacements up to the largest binary64 value add and multiply exactly. The proofs track the
-exponent to exclude overflow and use decreasing lengths for recursive operations. The exact comparison of q with the
-larger endpoint velocity squared preserves the single-ramp branch even when cancellation leaves only a subnormal
-residual displacement.
+The exact arithmetic and the search are in [`ramps`](../ramps/NOTES.md), which this crate shares with
+`velocity_state`. Inputs are dyadic rationals over 64-bit limbs. The exact comparison of q with the larger endpoint
+squared preserves the direct-ramp branch even when cancellation leaves only a subnormal residual.
 
-[motion.rt](src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end velocities
-(negated when the first acceleration is negative), `v` and `a` the limits, `q` the squared peak and `s = 7000 a`:
+`solve` in [motion.rt](../ramps/src/motion.rt) first decides exactly whether T* is above 7000 s. With `b`, `c` the end
+velocities (negated when the first acceleration is negative), `v` and `a` the limits, `q` the squared peak and `s = 7000 a`:
 
 | Shape | Longer than 7000 s when |
 |---|---|
@@ -54,10 +52,11 @@ residual displacement.
 | two ramps, `q ≤ v²` | `w = s + b + c` is negative, or `w² < 4q` |
 | ramp, hold, ramp | `v² − v (b + c) + q > s v` |
 
-It then searches nonnegative binary64 words from zero to the encoding of 2⁴⁴. Each comparison places the phase time
-on one side of a probe. For triangular ramps it compares the squared peak velocity with q after checking its sign.
-For the direct ramp, saturated ramps and hold it uses linear comparisons. The algorithm pays for up to 63 exact
-comparisons per phase. The solver has no tolerance test.
+It then searches nonnegative binary64 words from zero to the encoding of 2⁴⁴ for each phase time. Each probe is one
+exact comparison: for triangular ramps it compares the squared peak velocity with q after checking its sign, and for
+the direct ramp, saturated ramps and hold it is linear. A floating-point [guess](../ramps/src/guess.rt), about which
+nothing is claimed, chooses where to probe, so a phase usually takes two comparisons. The solver has no tolerance
+test.
 
 ## Errors
 
@@ -73,10 +72,28 @@ spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
   times the first rounding times the later phases. The proof's sum is at most `3·2⁻⁵²·v·T + 3·2⁻¹⁰⁷⁴·v`, inside
   the spec's bound.
 
+## Running time
+
+End to end, including reading and writing text, on the 20,352 generated cases:
+
+| Where measured | Before | Now | Ruckig harness |
+|---|---:|---:|---:|
+| x86-64 cloud machine (Modal, gVisor, CPU not reported) | 259 µs | 6.8 µs | 6.7 µs |
+| Apple Silicon Mac, x86-64 emulated in Docker | 199 µs | 3.2 µs | not measured |
+
+Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input. The output is byte-identical
+to the previous binary's, here and on 243,673 edge and extreme inputs, where the average call takes 4.1 µs
+under emulation. The slowest inputs found take about 62 µs (previous binary: 1.1 ms): changes of `5e-324`
+beside end values near `1e-140`, whose guess underflows. Nothing here bounds the time of a call.
+
+A call runs about 14,000 instructions (the previous binary about 1.7 million). Roughly two fifths are limb
+arithmetic, a third allocating and freeing its vectors and a tenth reading and writing text, so going much lower
+would take fixed-size numbers or a proved floating-point filter in place of exact probes.
+
 ## Verification
 
-`bazel build //position_state/...` passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker) with the
-pinned Rattle commit and compiler and Bazel 9.3.1, run directly rather than on a CI runner. The query for unproved
+`bazel build //position_state/...`, which also proves `ramps`, passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker)
+with the pinned Rattle commit and compiler and Bazel 9.3.1, run directly rather than on a CI runner. The query for unproved
 modules, axioms and proof-skipping targets is empty. Each of these changes makes the build fail: a cap of 7001 s in
 the code; checking `v0` twice and `vf` never; `2⁻⁵²` for `2⁻⁵¹` in the velocity limit or in the final velocity
 allowance; `2⁻⁵²` for `4·2⁻⁵²` in the position allowance; `2⁻⁵³` for `2⁻⁵²`, or `2·2⁻¹⁰⁷⁴` for `3·2⁻¹⁰⁷⁴`, in
@@ -88,36 +105,36 @@ sources at `build/rattle-src`.
 ```sh
 # rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_state/...)
-python3 tests/position_state_range.py rattle/bazel-bin/position_state/position_state
-python3 tests/position_state_optimality.py rattle/bazel-bin/position_state/position_state
+python3 tests/range_test.py position_state rattle/bazel-bin/position_state/position_state
+python3 tests/range_test.py edges position_state rattle/bazel-bin/position_state/position_state
 # py service
-python tests/pstate.py cases > build/cases_pstate.txt
+python tests/cases.py position_state > build/cases_pstate.txt
 # rattle service
 rattle/bazel-bin/position_state/position_state < build/cases_pstate.txt > build/results_pstate.txt
 # py service
-python tests/check_profiles.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
+python tests/check.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
 docker compose run --rm -T ruckig < build/cases_pstate.txt > build/ruckig_pstate.txt
 # py service
-python tests/pstate.py check build/cases_pstate.txt build/ruckig_pstate.txt --strict
+python tests/check.py position_state build/cases_pstate.txt build/ruckig_pstate.txt --oracle --strict
 # rattle service
-python3 tests/position_state_optimality.py build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
+python3 tests/range_test.py compare position_state build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
 ```
 
 Results on the built binary, using exact fractions:
 
-- `position_state_range.py`: 47,891 cases at the edges of the range and across it, 22,986 of them refused for their
+- `range_test.py position_state`: 47,891 cases at the edges of the range and across it, 22,986 of them refused for their
   duration and 35 as invalid, no failures. The largest shares of the bounds used were 0.80 of the velocity
   allowance over the limit, 0.96 of the final velocity error and 0.65 of the position error. The worst duration
   error was `0.985·2⁻⁵²·T*`, among durations above 1e-290 s. So the tighter `2⁻⁵²` velocity and position
   allowances and the `2⁻⁵³` duration bound listed above are false, not only unproved.
-- `check_profiles.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
-  The 24 edge cases of `position_state_optimality.py` pass.
+- `tests/check.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 24 edge cases of `range_test.py edges position_state` pass.
 
-The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 10000`), not the new
-range. There, `position_state_optimality.py` evaluates T* at 100 decimal digits after an exact branch decision and
+The comparison with Ruckig over the current range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md). The figures below are
+from the earlier corpus and its narrower range. On it, `range_test.py compare position_state` evaluates T* at 100 decimal digits after an exact branch decision and
 divides the absolute error by the binary64 spacing at T*. The largest error was 1.5621513 ulp for this binary
 (`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
-and counted by `pstate.py`, is 133 ulp (`p06816`, as reported by `tests/pstate.py check`); including those known
+and counted by the position-state oracle checker, is 133 ulp (`p06816`, as reported by `tests/check.py position_state … --oracle`); including those known
 differences its largest raw error is on a case where it returns the direct-ramp duration at the jump discontinuity.

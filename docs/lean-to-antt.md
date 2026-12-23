@@ -432,7 +432,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:60-62](../rattle/velocity_state/specs/Lib.antt#L60-L62)
+[rattle/velocity_state/specs/Lib.antt:41-43](../rattle/velocity_state/specs/Lib.antt#L41-L43)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -462,10 +462,15 @@ gives both, and the attaining AnTT path is piecewise cubic in position. The
 spec spells out this correspondence.
 
 Lean's positive limits and endpoint bounds become part of `specs.Inputs`,
-together with finiteness and numerical ranges. The total solver takes binary64
-words, which `F` embeds into the reals. In `Fastest`, `⊡` denotes real
-addition. The exact sum of the seven phase durations of the returned profile is
-compared with the attained minimum of `PositionJerkState1D.fastest_isLeast`.
+together with finiteness and numerical ranges. The total solver takes any six
+binary64 words and answers `ErrorInvalidInput` exactly when they are not
+`specs.Inputs`. It answers `ErrorTrajectoryDuration` only when `TooLong` holds:
+that attained minimum is above 7000 s, or is within the duration error bound of
+a time above 7000 s, which is what the rounded phases can sum to. It answers a
+profile only when the minimum is at most 7000 s. `F` embeds the words' values
+into the reals. In `Fastest`, `⊡` denotes real addition. The exact sum of the
+seven phase durations of the returned profile is compared with the attained
+minimum of `PositionJerkState1D.fastest_isLeast`.
 
 AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
@@ -479,7 +484,7 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
     IsLeast {T | ∃ a, Motion D v0 vf vMax aMax jMax T a} (tStar D v0 vf vMax aMax jMax) := by
 ```
 
-[rattle/position_jerk_state/specs/Motion.antt:28-41](../rattle/position_jerk_state/specs/Motion.antt#L28-L41)
+[rattle/position_jerk_state/specs/Motion.antt:30-50](../rattle/position_jerk_state/specs/Motion.antt#L30-L50)
 
 ```antt
 abbrev pub Moves : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
@@ -495,17 +500,24 @@ IsLeast d v0 vf v a j best =
     × ((t : ℝ) → Moves d v0 vf v a j t → best ≤ t)
 
 abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
-Optimal d v0 vf v a j t = (best : ℝ) × IsLeast d v0 vf v a j best × Accurate best t
+Optimal d v0 vf v a j t = (best : ℝ) × IsLeast d v0 vf v a j best × (best ≤ rat (7000 // 1)) × Accurate best t
+
+-- Why a move is refused for its duration: the least duration is above 7000 s, or
+-- a duration t within the error bound of it is, which is what the rounded phases sum to.
+abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLong d v0 vf v a j =
+    (best : ℝ) × IsLeast d v0 vf v a j best
+    × ((rat (7000 // 1) < best) ⊎ ((t : ℝ) × (rat (7000 // 1) < t) × Accurate best t))
 ```
 
-[rattle/position_jerk_state/specs/Motion.antt:8-9](../rattle/position_jerk_state/specs/Motion.antt#L8-L9)
+[rattle/position_jerk_state/specs/Motion.antt:10-11](../rattle/position_jerk_state/specs/Motion.antt#L10-L11)
 
 ```antt
 abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:62-65](../rattle/position_jerk_state/specs/Lib.antt#L62-L65)
+[rattle/position_jerk_state/specs/Lib.antt:64-67](../rattle/position_jerk_state/specs/Lib.antt#L64-L67)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -514,16 +526,22 @@ Fastest d v0 vf v a j p =
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 ```
 
-[rattle/position_jerk_state/src/check.rt:5-11](../rattle/position_jerk_state/src/check.rt#L5-L11)
+[rattle/position_jerk_state/specs/Lib.antt:332-335](../rattle/position_jerk_state/specs/Lib.antt#L332-L335)
+
+```antt
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × Fastest d v0 vf v a j p
+Answer d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
+Answer d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
+```
+
+[rattle/position_jerk_state/src/check.rt:47-50](../rattle/position_jerk_state/src/check.rt#L47-L50)
 
 ```rt
-#[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u64, u64, u64, bool)
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs d v0 vf v a j →
-        specs.Safe d v0 vf v a j result × specs.Fastest d v0 vf v a j result
-    }
+    ensures optimal { specs.Answer d v0 vf v a j result }
 ```
 
 ## position_state
@@ -576,7 +594,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:60-62](../rattle/position_state/specs/Lib.antt#L60-L62)
+[rattle/position_state/specs/Lib.antt:41-43](../rattle/position_state/specs/Lib.antt#L41-L43)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -599,7 +617,7 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
 Lean minimizes over all admissible accelerations. Its closed time is the
 minimum of the finite set of signed envelope contacts.
 
-[lean/Trajectories/PositionJerkGeneral1D.lean:530-533](../lean/Trajectories/PositionJerkGeneral1D.lean#L530-L533)
+[lean/Trajectories/PositionJerkGeneral1D.lean:531-534](../lean/Trajectories/PositionJerkGeneral1D.lean#L531-L534)
 
 ```lean
 theorem closed_isLeast :
@@ -621,9 +639,23 @@ The acceleration is Lipschitz, so both sums converge to its integral.
 The resulting velocity is continuous and the same argument applies to
 position.
 
-[rattle/position_jerk_general/specs/Motion.antt:24-30](../rattle/position_jerk_general/specs/Motion.antt#L24-L30)
+[rattle/position_jerk_general/specs/Motion.antt:11-31](../rattle/position_jerk_general/specs/Motion.antt#L11-L31)
 
 ```antt
+abbrev pub Primitive : ℝ → (ℝ → ℝ) → (ℝ → ℝ) → Type 1
+Primitive t f g =
+    (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t →
+    (w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b)
+        → w * (g y - g x) ≤ (y - x) * (½ * m * (x + y) + b)
+
+abbrev pub Motion : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Motion d u b w f v a j t =
+    (g r x : ℝ → ℝ) × (𝟘 ≤ t)
+    × (g 𝟘 ≡ b) × (g t ≡ f) × (r 𝟘 ≡ u) × (r t ≡ w) × (x t - x 𝟘 ≡ d)
+    × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg a ≤ g s) × (g s ≤ a) × (neg v ≤ r s) × (r s ≤ v))
+    × ((s q : ℝ) → 𝟘 ≤ s → s ≤ q → q ≤ t → (neg (j * (q - s)) ≤ g q - g s) × (g q - g s ≤ j * (q - s)))
+    × Primitive t g r × Primitive t r x
+
 abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
 IsLeast d u b w f v a j best =
     Motion d u b w f v a j best
@@ -633,111 +665,64 @@ abbrev pub Accurate : ℝ → ℝ → ℝ → Type 0
 Accurate j best t = abs (t - j * best) ≤ rat (1 // (2 ^ 52)) * j * best + rat (1 // (2 ^ 1074))
 ```
 
-**Proved with no premise: the inputs that need no search.** Identical states,
-one rising line and travel at the speed limit, each in either direction, form
-this class. `flip` negates a word and keeps zero canonical.
+Lean's hypotheses become `Inputs`: positive limits, end states within them,
+and the two directional conditions (`Turns`), together with finiteness and
+numerical range bounds. The solver is total. It answers `ErrorInvalidInput`
+exactly when the words are not `Inputs`, `ErrorTrajectoryDuration` only when
+the attained minimum is above 7000 s, and a row only when it is at most
+7000 s. There is no other premise and no fallback.
 
-[rattle/position_jerk_general/specs/Lib.antt:213-220](../rattle/position_jerk_general/specs/Lib.antt#L213-L220)
-
-```antt
--- Identical states, one rising line, or travel at the speed limit, in either direction.
-abbrev pub Direct : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Direct d u b w f v j =
-    ((d ≡ 0) × (u ≡ w) × (b ≡ f))
-    ⊎ Rise d u b w f j
-    ⊎ Rise (flip d) (flip u) (flip b) (flip w) (flip f) j
-    ⊎ Cruise d u b w f v
-    ⊎ Cruise (flip d) (flip u) (flip b) (flip w) (flip f) v
-```
-
-For every valid input in the class, `closed_form` returns a row, so there is
-no fallback. The row satisfies `Contact` and `Timed`, its exact real optimum
-exists, nothing is faster, and the time bound holds (`Certified`, on the
-reflected inputs when the second component is true). The binary takes this
-function first.
-
-[rattle/position_jerk_general/src/direct.rt:104-115](../rattle/position_jerk_general/src/direct.rt#L104-L115)
-
-```rust
-// The solutions that need no search, as (found, mirrored, p, z, c). Holds are zero.
-#[total]
-pub fn closed_form<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
-    -> (bool, bool, u64, u64, u64)
-    where l >= 1, logic l
-    ensures accepts {
-        specs.Inputs d u b w f v a j → specs.Direct d u b w f v j → result.0 ≡ true
-    }
-    ensures solved {
-        specs.Inputs d u b w f v a j → result.0 ≡ true
-        → specs.Solved d u b w f v a j result.1 result.2 result.3 result.4
-    }
-```
-
-For every other input, each candidate word n represents the interval from
-F(n) to F(n+1) in units of J times seconds. The following **premise remains
-unproved for the search**. Each listed interval must contain a feasible
-time for the exact input. The representatives must include a time no
-later than any competitor. For several roots in one interval choose the
-earliest one.
-
-[rattle/position_jerk_general/specs/Lib.antt:105-118](../rattle/position_jerk_general/specs/Lib.antt#L105-L118)
+[rattle/position_jerk_general/specs/Lib.antt:47-55](../rattle/position_jerk_general/specs/Lib.antt#L47-L55)
 
 ```antt
--- For coincident words take the earliest represented real contact.
-abbrev pub Cover : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 1
-Cover d u b w f v a j words =
-    let path = Motion.Motion (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) in
-    (time : ℕ → ℝ)
-    × ((n : ℕ) → Listed n words → (n < top) × path (time n)
-        × (F n ≤ℝ F j ⊛ time n) × (F j ⊛ time n ≤ℝ F (n + 1)))
-    × ((t : ℝ) → path t → (n : ℕ) × Listed n words × (time n ≤ℝ t))
-
-abbrev pub Optimal : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
-Optimal d u b w f v a j p z h k c =
-    (best : ℝ) × Motion.IsLeast (F d) (F u) (F b) (F w) (F f) (F v) (F a) (F j) best
-    × Motion.IsLeast (neg (F d)) (neg (F u)) (neg (F b)) (neg (F w)) (neg (F f)) (F v) (F a) (F j) best
-    × Motion.Accurate (F j) best (rat (Scaled b f p z h k c))
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+Answer d u b w f v a j (Ok p) =
+    Inputs d u b w f v a j
+    × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+Answer d u b w f v a j (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j))
+Answer d u b w f v a j (Err TrajectoryDuration) =
+    Inputs d u b w f v a j
+    × TooLong (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
 ```
 
-[Minimum.antt](../rattle/position_jerk_general/proofs/Minimum.antt)
-shows that the least word belongs to any accepted list. Its representative
-is no later than any other representative, since successive intervals
-share just one endpoint. Applying the second part of `Cover` gives
-`IsLeast`. Negating both integrands and their primitives carries the result
-back through reflection. The time check puts the exact duration sum
-in the same interval as the real minimum. The
-[word spacing proof](../rattle/position_jerk_general/proofs/Words.antt)
-bounds the width by 2⁻⁵² times the lower endpoint plus 2⁻¹⁰⁷⁴,
-even when the switches nearly cancel.
+AnTT does not use Lean's list of contacts. It proves `IsLeast` itself, from
+the furthest profile of each duration (`Level`, `Place`, `Attain`), and that
+the exact tests of the search decide whether this least time is at most t
+(`Verdict`, `Judge`). In `Fastest`, `total` is J times the duration of the
+row. `Follows` drives the row's phases one after the other from the start
+and bounds acceleration and speed at every instant.
 
-For the reserved phase, [the rounding proof](../rattle/position_jerk_general/proofs/Residual.antt)
-uses the monotonicity of the gaps between consecutive words. If the
-other phases sum to a value between zero and the upper endpoint,
-`fill` puts the total inside the interval by rounding the remaining
-time up. The validator accepts every profile satisfying both the
-algebraic safety checks and the time interval check.
+[rattle/position_jerk_general/specs/Contract.antt:57-76](../rattle/position_jerk_general/specs/Contract.antt#L57-L76)
 
-[rattle/position_jerk_general/src/motion.rt:237-250](../rattle/position_jerk_general/src/motion.rt#L237-L250)
+```antt
+abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Safe d u b w f v a j (t, row) =
+    (𝟘 ≤ real (value row.4))
+    × ((i : ℝ) → j * i ≡ 𝟙
+      → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
 
-```rust
-#[total]
-pub fn run_case<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64,
-                p: u64, z: u64, h: u64, k: u64, c: u64, words: &[u64]) -> bool
+-- 7000 s, above which a least time is refused.
+abbrev pub longest : ℝ
+longest = rat (7000 // 1)
+
+-- The least time of all motions, which the row takes up to 2⁻⁵² of it and 2⁻¹⁰⁷⁴ / j. When that
+-- is 0, which it is for a state that is already the one asked for, so is the time of the row.
+abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool × Words → Type 1
+Fastest d u b w f v a j (t, row) =
+    (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
+    × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+
+-- Every motion takes longer than 7000 s.
+abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
+TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)
+```
+
+[rattle/position_jerk_general/src/check.rt:104-107](../rattle/position_jerk_general/src/check.rt#L104-L107)
+
+```rt
+pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
     where l >= 1, logic l
-    ensures { specs.Inputs d u b w f v a j → specs.Safe d u b w f v a j p z h k c result }
-    ensures accepts {
-        specs.Inputs d u b w f v a j → specs.Contact d u b w f v a j p z h k c
-        → specs.Timed b f p z h k c (specs.shortest words.now) → result ≡ true
-    }
-    ensures timing { result ≡ true → specs.Timed b f p z h k c (specs.shortest words.now) }
-    ensures optimal {
-        specs.Inputs d u b w f v a j → result ≡ true → specs.Cover d u b w f v a j words.now
-        → specs.Optimal d u b w f v a j p z h k c
-    }
+    ensures optimal { specs.Answer d u b w f v a j result }
 ```
-
-The safety conclusion needs no search premise. The optimality conclusion
-also needs `Cover`. The binary still lacks an AnTT proof that a valid input
-outside the class above produces a list satisfying `Cover` and an accepted
-profile. See the [binary64 spec](../spec/position-jerk-general-1dof.md#binary64-solver)
-for the scaled units and the fallback spline.

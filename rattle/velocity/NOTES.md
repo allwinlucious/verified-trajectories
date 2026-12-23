@@ -52,12 +52,12 @@ comparison of the rounded values, makes the build fail.
 
 Tests on the built binary, using exact fractions:
 
-- `python3 tests/velocity_range.py rattle/bazel-bin/velocity/velocity`: 93,002 cases at the edges of the range
+- `python3 tests/range_test.py velocity rattle/bazel-bin/velocity/velocity`: 93,002 cases at the edges of the range
   and across it, no failures; worst duration 0.88 units of `2⁻⁵²` from the exact optimum.
-- `tests/check.py --strict` on the 81,079 cases of `tests/cases.py`: no failures; worst 0.92.
-- `python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`: seven edge cases.
+- `tests/check.py velocity … --strict` on the 81,079 cases of `tests/cases.py velocity`: no failures; worst 0.92.
+- `python3 tests/range_test.py edges velocity rattle/bazel-bin/velocity/velocity`: seven edge cases.
 
-The comparison with Ruckig has not been run on the new range.
+The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).
 
 ## History: verification of the earlier range
 
@@ -65,9 +65,9 @@ These runs were of the earlier code (limits and velocities up to `1e6`, duration
 
 For the optimality proof, `bazel build //velocity/...` checked the theorem and verdict
 in Docker. All 81,079 results matched the safety-proof binary byte for byte
-and passed `tests/check.py --strict` (worst 0.92 ulp). All 20,297 fastest
+and passed `tests/check.py velocity … --strict` (worst 0.92 ulp). All 20,297 fastest
 times also met the tighter bound above using exact fractions. Run
-`python3 tests/velocity_optimality.py rattle/bazel-bin/velocity/velocity`
+`python3 tests/range_test.py edges velocity rattle/bazel-bin/velocity/velocity`
 from the project root in the Rattle container for the seven edge cases.
 
 ### Safety proof of the earlier range

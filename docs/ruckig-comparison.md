@@ -1,57 +1,118 @@
 # Comparison with Ruckig
 
-The [harness](../oracle/ruckig/) calls Ruckig's public API at a pinned commit. The tests compare its durations
-and selected profile values with the specs, using exact fractions or 50-digit decimals for the reference
-times. Counts below distinguish the inputs sent to Ruckig from the cases checked within its documented
-7,000 s duration range.
+Ruckig is an independent time-optimal trajectory generator. The tests use it as a test oracle, through its public API,
+at commit `4b30fdc917360740092b6a07baa263876d9ba15d` ([harness](../oracle/ruckig/)). The reference for every duration
+is `T*`, the optimum of the specs, not Ruckig's answer.
+
+## The eight binaries over their whole input range
+
+[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) gives the same inputs to each binary and to Ruckig: the cases that
+continuous integration gives Ruckig, random cases over the whole accepted range (limits in `[1e-6, 1e9)`, durations up
+to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **407,285 cases**, of
+which Ruckig answers 396,817. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
+for x86-64 and run under emulation on an Apple Silicon Mac, so this says nothing about speed (see
+[benchmark.md](benchmark.md) for that). Raw results: [ruckig-range.json](ruckig-range.json),
+[ruckig-replay.json](ruckig-replay.json).
+
+### Durations
+
+Errors are in units of `2^-52 · T*`. "Longer" and "shorter" count Ruckig durations that differ from `T*` by more than
+`1e-8 · max(1 s, T*)`; no binary duration does.
+
+| Problem | Cases | Ruckig gives no answer | Binary, worst error | Median error, binary / Ruckig (random cases) | Ruckig longer | Ruckig shorter |
+|---|---:|---:|---:|---:|---:|---:|
+| Velocity | 92,544 | 673 | 0.93 | 0.18 / 0.18 | 0 | 0 |
+| Position, rest to rest | 33,457 | 357 | 0.94 | 0.19 / 0.23 | 0 | 0 |
+| Velocity, jerk limit | 42,602 | 558 | 1.19 | 0.19 / 0.17 | 0 | 0 |
+| Position, jerk limit, rest to rest | 44,068 | 671 | 1.26 | 0.17 / 0.44 | 0 | 829 |
+| Guaranteed stop | 44,239 | 358 | **5.94** | **3.99 / 0.26** | 0 | 0 |
+| Velocity, any state | 53,579 | 3,859 | 1.00 | 0.35 / 0.30 | 12 | 1,086 |
+| Position, any state | 45,212 | 2,010 | 0.99 | 0.35 / 0.31 | 19 | 1,396 |
+| Position, jerk limit, moving states | 51,584 | 1,982 | 0.98 | 0.30 / 0.34 | 993 | 1,366 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-range-dark.png">
+  <img src="media/ruckig-range-light.png" alt="Median and 99th percentile duration error of the verified binaries and of Ruckig on random inputs, on a log scale: binaries stay within a few units, Ruckig reaches 100 percent of the optimum at the 99th percentile on four problems, and is more accurate than the binary for the guaranteed stop">
+</picture>
+
+Redraw with `docker compose run --rm py python tools/benchmark.py ruckig`.
+
+### End states and limits
+
+The comparison above judges Ruckig's end state by the floating-point values Ruckig reports. To compare like with like,
+[`tools/ruckig_replay.py`](../tools/ruckig_replay.py) replays Ruckig's returned phases in exact arithmetic, as the
+checkers do for the binaries. It uses the public Python package (0.19.4), which is not the pinned commit, and keeps only
+the cases where both give the same duration bit for bit, up to 7,000 s: **385,754 cases**. An end state "misses" if it
+is more than `1e-8 · max(1, |target|)` from the target.
+
+| Problem | End misses, binary | End misses, Ruckig | Worst miss, binary | Worst miss, Ruckig | Ruckig past a limit by more than 1e-9 of it |
+|---|---:|---:|---:|---:|---:|
+| Velocity | 20 | 20 | 5.3e-8 | 4.2e-8 | 0 |
+| Position, rest to rest | 0 | 0 | — | — | 0 |
+| Velocity, jerk limit | 0 | 0 | — | — | 2 |
+| Position, jerk limit, rest to rest | 0 | 0 | — | — | 0 |
+| Guaranteed stop | **439** | 36 | **3.6e-6** | 7.0e-8 | 0 |
+| Velocity, any state | **131** | 69 | 2.1e-4 | 2.0e-4 | 56 |
+| Position, any state | **137** | 43 | **6.7e-5** | 9.3e-6 | 7 |
+| Position, jerk limit, moving states | **20** | 8 | **1.7e-5** | 2.2e-8 | 56 |
+
+The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of the limit). Ruckig's largest here is
+`1e-6` of the limit.
+
+## Where the binaries are worse
+
+- **Braking durations.** The stop binary is typically 4 units from `T*`, Ruckig a quarter of a unit. Both are tiny
+  (under `1.4e-15` relative); the binary's worst, 5.94, is within its proved 8. Ruckig's worst on the CI cases is 15.1.
+- **End states at large limits.** Where Ruckig answers too, the binaries end away from the target more often, and for
+  braking and for the position problems much farther (table above). Over every case the binaries answer, including
+  those Ruckig cannot, the worst misses are `3.6e-6` (stop), `7.4e-4` (velocity), `1.4e-3` (position, any state),
+  `1.6e-3` (velocity, any state) and `2.1e-3` (position, moving states). All are within the proved tolerances, which
+  are relative to the limits: at limits near `1e9` and moves near `7e3 s`, rounding the phase times to binary64 costs
+  that much. On the CI cases neither side misses at all.
+- **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
+  profile beyond it; those inputs are not compared.
+- **Speed for moving states.** In the [full benchmark](benchmark.md) the three moving-state binaries are 11 to 54 times
+  slower end to end. `velocity_state` and `position_state` have since been made faster: 7.6 and 6.8 µs a case
+  against the harness's 8.0 and 6.7 µs ([measured](moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
+  `position_jerk_state` is unchanged.
+
+## Where Ruckig differs from the spec
+
+- **No answer.** 10,330 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
+  magnitudes far from ordinary robotics, but not all: 61 have every nonzero number between `0.001` and `10,000`. Some
+  depend on the platform; `position` with `D = 1.9999999999999996`, `V = A = J = 1` fails in the x86-64 build and works
+  in the arm64 build.
+- **Crashes.** 13 boundary inputs of the moving-state position problem crash the x86-64 build with a segmentation fault;
+  12 of them also crash the arm64 build. All cruise at or near the velocity limit for a tiny displacement, for example
+  `D = 1.3333333333331109e-06`, `v0 = vf = V = 1`, `A = 1e-06`, `J = 3`. The Python package 0.19.4 aborts the process
+  on that input.
+- **Longer than `T*`.** 1,024 cases. In the jerk-limited moving-state problem, 674 of its 993 need essentially no time
+  (`T* <= 1e-8 s`) and Ruckig returns a loop that leaves and comes back, up to about `4e10 s`; 154 sit within rounding of a
+  jump of `T*`. The others are genuine extra time, mostly at large magnitudes: for example velocity from any state,
+  `94.8 s` against `112.0 s`, and position from any state, `5,523 s` against `6,686 s`. One at ordinary values:
+  `D = -0.3483986019214131`, `v0 = -0.9128849666323201`, `vf = -0.33874036823985954`, `V = 0.926743814363771`,
+  `A = 1.0380834777363195`, `J = 1536.9999199969097` takes `0.55578 s`, and Ruckig returns `0.55924 s`.
+- **Shorter than `T*`.** 4,677 cases. These are not faster answers to the same problem, which the Lean proofs rule
+  out: in 4,567 of the 4,568 that could be replayed, Ruckig's profile keeps the limits and ends within `1e-8` of the
+  target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
+  of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
+  one.
+
+## Other comparisons (specs against Ruckig)
 
 | Problem | Cases | What the tests found |
 |---|---:|---|
-| Velocity control, `fastest` | 20,297 inputs, 16,058 in range | The checker tests acceleration, target arrival, direction of motion and the exact optimum. All applicable checks passed, with six empty profiles recorded separately. The worst duration error was **0.92 ulp**. |
-| Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | The checker compares feasibility, the requested time, acceleration and target arrival. Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
-| Rest-to-rest position, acceleration limited | 20,063 inputs, 20,057 in range | Final position and peak velocity passed the checks. The worst duration error against the Lean-proved triangle or trapezoid was **1.57 ulp**. |
-| Jerk-limited velocity | 20,063 inputs, 20,057 in range | Final velocity and peak acceleration passed within the numerical tolerances. The worst duration error against the Lean-proved S-curve was **1.54 ulp**. |
-| Rest-to-rest position, jerk limited | 20,090 inputs, 20,069 in range | Final position and midpoint velocity passed the checks. The worst duration error against the Lean-proved 7-phase S-curve was **2.99 ulp**. |
-| Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. The numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
+| Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
+| Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
 | Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
 
-The many-axis synchronization modes and per-axis settings have a separate
-exact reference and oracle run: see the [many-axes modes report](many-axes-modes.md)
-for the 12 disagreements found on 190 cases.
+The many-axis synchronization modes and per-axis settings have a separate exact reference and oracle run: see the
+[many-axes modes report](many-axes-modes.md) for the 12 disagreements found on 190 cases.
 
-The comparisons from any state are in their specs, each with its known differences:
+The comparisons from any state are also in their specs, each with its known differences:
 [velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),
 [jerk-limited moving states](../spec/position-jerk-state-1dof.md) and
 [the general case](../spec/position-jerk-general-1dof.md).
-
-The verified x86-64 **velocity binary** was run on the same **81,079 velocity inputs**. It passed
-[`tests/check.py --strict`](../tests/check.py) on the full spec range, with a worst `fastest` duration error
-of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were identical. Of the **33,575**
-`with_duration` cases where both implementations met the requested time within tolerance, **33,573**
-durations were identical and two differed by at most **1 ulp**. The strict check also confirmed that Rattle rejects the infeasible
-requests for which Ruckig returns a longer trajectory.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-duration-error-dark.png">
-  <img src="media/ruckig-duration-error-light.png" alt="Six histograms of Ruckig duration error by problem, in relative binary64 epsilon units">
-</picture>
-
-The plots use the checkers' ulp convention, where one unit is `2^-52` times the reference duration.
-The optimum panels omit zero reference times and the six empty `fastest` profiles. The `with_duration`
-panel uses accepted requests and measures error against `t_f`. The braking error panel evaluates the proved
-optimal envelope directly at 50-digit precision and uses a symmetric log horizontal scale to show the tail
-up to **15.14 ulp**. The separate [envelope search test](../tests/stop_opt.py) uses a relative tolerance of `1e-8`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-braking-bound-dark.png">
-  <img src="media/ruckig-braking-bound-light.png" alt="Histogram of Ruckig stop time divided by the proved bound for 20,000 admissible states">
-</picture>
-
-The braking harness asks for zero terminal velocity and acceleration using Ruckig's velocity interface.
-`v_max` defines the admissible initial states and the bound in the test. The harness compares stop times
-and leaves continuous limit satisfaction to the [braking proof](../lean/Trajectories/Brake.lean).
-To regenerate both plots after running the harness, run
-`docker compose run --rm py python tools/ruckig_plots.py`. [Plot script](../tools/ruckig_plots.py)
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
@@ -74,8 +135,8 @@ and uses the Euclidean limits directly. Those differences in the task and limits
 | 90° | 3 | 12.39922 | 12.46909 | 16.50000 |
 
 The proved time without a jerk limit is a lower bound for the jerk-limited blend. The numerical blend
-times come from the discretized problem in [`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py). The
-proved values use the zone formula and were cross-checked with [`tools/blend.py`](../tools/blend.py).
+times came from the removed discretized-problem script; the proved values use the zone formula and were
+cross-checked with the removed blend script (both in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 
 **Discrepancies found while writing and testing the specs**
 
@@ -88,5 +149,5 @@ proved values use the zone formula and were cross-checked with [`tools/blend.py`
 | Ruckig documents a 7,000 s duration limit. The velocity comparison excluded 17,484 inputs beyond it. | Running Ruckig |
 | A `t_f` that is too short produces a longer Ruckig profile. The spec requires rejection when an exact-duration profile is infeasible. | Running Ruckig |
 | Ruckig returned six empty profiles for one-ulp velocity changes. The spec requires a profile that moves in the requested direction. | Running Ruckig |
-| The rest-to-rest 7-phase solver stayed within 2.99 ulp of the closed-form optimum on the current in-range corpus. | Running Ruckig |
+| The rest-to-rest 7-phase solver stayed within 3.22 ulp of the closed-form optimum on the in-range CI cases. | Running Ruckig |
 | At the jerk-limited velocity triangle/trapezoid boundary, peak acceleration exceeded `a_max` by about `1e-13` on two cases, within Ruckig's documented `1e-12` tolerance. | Running Ruckig |

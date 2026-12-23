@@ -6,6 +6,7 @@ pub mod Optimum
 pub mod Words
 pub mod Bridge
 pub mod Rad
+pub mod Time
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
@@ -13,14 +14,21 @@ from Rattle.position_jerk_state.specs use Bdisp, number, value, magnitude
 use Rattle.position_jerk_state.specs as specs
 from std.Logic use inl, inr, ◌⊎◌
 from Rattle.position_jerk_state.crate.needs use check-fastest-returns-clause-optimal-goal
-from Rattle.position_jerk_state.crate.proofs.Bridge use answer, limit
+from Rattle.position_jerk_state.crate.proofs.Bridge use Reply, answer, limit
+from std.Option use Option, none, some
+from Rattle.position_jerk_state.crate.proofs.Time use mul2, sat_time, scaled_le, scaled_lt, tri_time
+from reals.Field.FieldLaws use mul-pos as r_mul_pos, rat-pos
+from reals.Field.CompleteField use 𝟘
 from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom, ◌&◌ as ◌&q◌
 from Rattle.position_jerk_state.crate.needs use
     motion-zero-returns-goal, motion-sqof-times-requires-goal,
+    motion-brief-returns-goal, motion-lag-returns-goal, motion-lag-returns-clause-size-goal,
+    motion-surely_short-returns-goal, motion-cruise_brief-returns-goal, motion-root_brief-returns-goal, motion-fits-returns-goal,
     motion-term_le-returns-goal, motion-le_term-returns-goal,
     motion-side-returns-goal, motion-side-returns-clause-size-goal, motion-sum2_le-returns-goal,
     motion-b_le-returns-goal, motion-d0_cmp-returns-goal, motion-copy-returns-goal, motion-reaches-returns-goal,
-    motion-solve_upper-returns-goal, motion-solve-returns-goal, motion-copy-returns-clause-size-goal,
+    motion-solve_upper-returns-goal, motion-solve-returns-goal,
+    motion-solve_upper-returns-then-not-fits-goal, motion-solve_upper-returns-then-not-within_time-goal, motion-copy-returns-clause-size-goal,
     nat-at_most-returns-goal, nat-at_most-returns-clause-back-goal, nat-magnitude-returns-goal,
     nat-constant-returns-goal, nat-sub-returns-goal, nat-minus-returns-goal,
     nat-nonpos-returns-goal, nat-nonpos-returns-clause-back-goal, nat-plus-returns-goal, nat-times-returns-goal
@@ -31,8 +39,9 @@ from native.Nat use pow-add, mul_comm, mul_assoc, mul-le-mul_right
 from std.Path use ap, subst, sym, ◌∙◌
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
 use RattleFloats.Solve.Real as S
+from RattleFloats.Solve.Real use ◌&◌ as ◌&r◌
 from std.Bool use false≢true
-from RattleFloats.Proofs.Real use rat-add, rat_mono, total
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, total
 from native.Rat use Below-of_≤, mul_nonneg, unit_fraction-pos, mul-pos, mul-zero, unit_fraction-pos, ≤_of_≡ as q_le_of_eq, ≤_trans as q_le_trans, ≤_antisymm as q_antisymm, ≤_refl as q_le_refl
 from native.Bool use ltb-eq-true_iff
 from reals.Dedekind use ℝ
@@ -45,7 +54,7 @@ from RattleFloats.Proofs.Real use ◌<◌ as ◌<ℝ◌
 from native.Rat use total as q_total
 use reals.Rational.Rat as Q
 from Rattle.position_jerk_state.crate.proofs.Rad use
-    CS, b_le_of, d0_neg, rat_neg_q, bound_term, bound_term2, coeff_neg_eq, coeff_pos_eq, d0_sat_of, d0_tri_of, le_both_neg, le_lt_mixed, le_lt_neg, le_lt_pos, le_nonpos, le_pos, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, q_sub_nonneg, rat_2aj,
+    CS, q_pos_ne, rt_sat_mul, rt_tri_mul, b_le_of, d0_neg, rat_neg_q, bound_term, bound_term2, coeff_neg_eq, coeff_pos_eq, d0_sat_of, d0_tri_of, le_both_neg, le_lt_mixed, le_lt_neg, le_lt_pos, le_nonpos, le_pos, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, q_sub_nonneg, rat_2aj,
     eq_le, eq_le_r, eq_lt, eq_lt_r, rat_lt, sum2_neg_sq, sum2_neg_sq_lt, sum2_neg_true, sum2_pos_false, sum2_pos_sq, sum2_pos_sq_lt, term_both_neg, term_lt_mixed, term_lt_neg, term_lt_pos, term_nonpos, term_pos, y_eq
 from RattleFloats.Proofs.Fractions use //_mono, //_le_iff, //_same, add-//, zero-//, nat-mul-//
 from RattleFloats.Support.Numbers use pow_pos
@@ -622,105 +631,789 @@ motion-reaches-returns k ha hj hv0 hvf = elim k.if-at_most.branch [
     ]
 ]
 
+-- 2·a·j·x, regrouped as the room 2·x times a·j.
+room_shape : (a j x : ℚ) → (((2 // 1) ⊠ a) ⊠ j) ⊠ x ≡ ((2 // 1) ⊠ x) ⊠ (a ⊠ j)
+room_shape a j x = ring (reify atom) (unfold alike in tt)
+
+-- w·T(w), the ramp's share of the 7000 s test, scaled by a·j.
+pub lag_facts : (a j w : ℚ) → (s : ℚ × ℚ × ℚ) → specs.Part a j w s → Q.𝟘 ≺ a → Q.𝟘 ≺ j → Q.𝟘 ≼ w
+    → (Q.𝟘 ≼ s.2) × (rat {R = ℝ} a ⊛ rat {R = ℝ} j ⊛ (rat {R = ℝ} w ⊛ specs.RT a j w)
+        ≡ rat {R = ℝ} s.0 ⊕ rat {R = ℝ} s.1 ⊛ sqrt (rat {R = ℝ} s.2))
+lag_facts a j w s part ha hj hw = elim part [
+  | inl p ↦
+    (subst (λ z. Q.𝟘 ≼ z) (sym p.3) (mul_nonneg _ _ (q_total _ Q.𝟘 hj) hw),
+     rt_tri_mul a j w w p.0 ha hj hw
+       ∙ ap (λ z. rat {R = ℝ} z ⊛ sqrt (rat {R = ℝ} (j ⊠ w))) (sym p.2)
+       ∙ ap (λ z. rat {R = ℝ} s.1 ⊛ sqrt (rat {R = ℝ} z)) (sym p.3)
+       ∙ S.to_≡ (S.lin (S.of_≡ (ap (λ z. rat {R = ℝ} z) p.1)) (reify S.atom) unfold S.follows in tt))
+  | inr p ↦
+    (subst (λ z. Q.𝟘 ≼ z) (sym p.3) (q_le_refl Q.𝟘),
+     rt_sat_mul a j w w p.0 (q_pos_ne a ha) (q_pos_ne j hj)
+       ∙ ap (λ z. rat {R = ℝ} z) (sym p.1)
+       ∙ S.to_≡ (S.lin (S.multiple (sqrt (rat {R = ℝ} s.2)) (S.of_≡ (ap (λ z. rat {R = ℝ} z) p.2))) (reify S.atom) unfold S.follows in tt))
+]
+
+pub motion-brief-returns {𝓁} : motion-brief-returns-goal {𝓁}
+motion-brief-returns k ha hj hw =
+    elim k.if-at_most.branch [
+      | inl way ↦
+        let tri = conv_le _ _ _ _ k.times.ensures.value k.times-2.ensures.value
+            (k.at_most.ensures.value way.if-at_most.is) in
+        let both = tri_time _ _ _ hj hw tri in
+        let left : way.times-then-at_most.result.0 ≡ (4 // 1) ⊠ k.args.w.now.0 =
+          way.times-then-at_most.ensures.value ∙ ap (λ z. z ⊠ k.args.w.now.0) way.constant.ensures.value in
+        let right : way.times-then-at_most-2.result.0 ≡ (49000000 // 1) ⊠ k.args.j.now.0 =
+          way.times-then-at_most-2.ensures.value ∙ ap (λ z. z ⊠ k.args.j.now.0) way.constant-then-at_most.ensures.value in
+        (λ r. both.0 (conv_le _ _ _ _ left right
+              (way.at_most-then-at_most.ensures.value (sym way.value-is ∙ r))),
+         λ r. both.1 (conv_lt _ _ _ _ right left
+              (way.at_most-then-at_most.ensures.back (sym way.value-is ∙ r))))
+      | inr way ↦
+        let sat = conv_lt _ _ _ _ k.times-2.ensures.value k.times.ensures.value
+            (k.at_most.ensures.back way.if-at_most.is) in
+        let both = sat_time _ _ _ ha hj sat in
+        let left : way.plus.result.0 ≡ (k.args.j.now.0 ⊠ k.args.w.now.0) ⊞ (k.args.a.now.0 ⊠ k.args.a.now.0) =
+          way.plus.ensures.value
+            ∙ ap (λ z. z ⊞ way.times-else-at_most-2.result.0) way.times-else-at_most.ensures.value
+            ∙ ap (λ z. (k.args.j.now.0 ⊠ k.args.w.now.0) ⊞ z) way.times-else-at_most-2.ensures.value in
+        let right : way.times-else-at_most-4.result.0 ≡ ((7000 // 1) ⊠ k.args.a.now.0) ⊠ k.args.j.now.0 =
+          way.times-else-at_most-4.ensures.value
+            ∙ ap (λ z. z ⊠ k.args.j.now.0) way.times-else-at_most-3.ensures.value
+            ∙ ap (λ z. (z ⊠ k.args.a.now.0) ⊠ k.args.j.now.0) way.constant-else-at_most.ensures.value in
+        (λ r. both.0 (conv_le _ _ _ _ left right
+              (way.at_most-else-at_most.ensures.value (sym way.value-is ∙ r))),
+         λ r. both.1 (conv_lt _ _ _ _ right left
+              (way.at_most-else-at_most.ensures.back (sym way.value-is ∙ r))))
+    ]
+
+pub motion-lag-returns {𝓁} : motion-lag-returns-goal {𝓁}
+motion-lag-returns k = elim k.if-at_most.branch [
+  | inl way ↦ subst (λ t. specs.Part k.args.a.now.0 k.args.j.now.0 (k.args.m.now.0 ⊟ k.args.vi.now.0) (t.0.0, t.1.0, t.2.0))
+      (sym way.value-is)
+      (inl (
+        subst (λ t. k.args.j.now.0 ⊠ t ≼ k.args.a.now.0 ⊠ k.args.a.now.0) k.sub-w.ensures.value
+          (conv_le _ _ _ _ k.times.ensures.value k.times-2.ensures.value
+            (k.at_most.ensures.value way.if-at_most.is)),
+        way.zero.ensures.value ∙ value_zero,
+        way.times-then-at_most-2.ensures.value
+          ∙ ap (λ t. t ⊠ k.sub-w.result.0) way.times-then-at_most.ensures.value
+          ∙ ap (λ t. (t ⊠ k.args.a.now.0) ⊠ k.sub-w.result.0) way.constant.ensures.value
+          ∙ ap (λ t. ((2 // 1) ⊠ k.args.a.now.0) ⊠ t) k.sub-w.ensures.value,
+        way.times-then-at_most-3.ensures.value
+          ∙ ap (λ t. k.args.j.now.0 ⊠ t) k.sub-w.ensures.value))
+  | inr way ↦ subst (λ t. specs.Part k.args.a.now.0 k.args.j.now.0 (k.args.m.now.0 ⊟ k.args.vi.now.0) (t.0.0, t.1.0, t.2.0))
+      (sym way.value-is)
+      (inr (
+        subst (λ t. k.args.a.now.0 ⊠ k.args.a.now.0 ≺ k.args.j.now.0 ⊠ t) k.sub-w.ensures.value
+          (conv_lt _ _ _ _ k.times-2.ensures.value k.times.ensures.value
+            (k.at_most.ensures.back way.if-at_most.is)),
+        way.times-q.ensures.value
+          ∙ ap (λ t. t ⊠ way.plus.result.0) k.sub-w.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊟ k.args.vi.now.0) ⊠ t) way.plus.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊟ k.args.vi.now.0) ⊠ (t ⊞ way.times-else-at_most-2.result.0))
+              way.times-else-at_most.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊟ k.args.vi.now.0)
+              ⊠ ((k.args.j.now.0 ⊠ t) ⊞ way.times-else-at_most-2.result.0)) k.sub-w.ensures.value
+          ∙ ap (λ t. (k.args.m.now.0 ⊟ k.args.vi.now.0)
+              ⊠ ((k.args.j.now.0 ⊠ (k.args.m.now.0 ⊟ k.args.vi.now.0)) ⊞ t))
+              way.times-else-at_most-2.ensures.value,
+        way.zero-else-at_most.ensures.value ∙ value_zero,
+        way.zero-else-at_most-2.ensures.value ∙ value_zero))
+]
+
+pub motion-lag-returns-clause-size {𝓁} : motion-lag-returns-clause-size-goal {𝓁}
+motion-lag-returns-clause-size k = elim k.if-at_most.branch [
+  | inl way ↦ subst (λ t. (t.0.1 ≤ 40000) × (t.1.1 ≤ 12000) × (t.2.1 ≤ 12000)) (sym way.value-is)
+      (omega only (way.zero.ensures.size),
+       omega only (way.times-then-at_most-2.ensures.size, way.times-then-at_most.ensures.size,
+         way.constant.ensures.size, k.sub-w.ensures.size, k.requires),
+       omega only (way.times-then-at_most-3.ensures.size, k.sub-w.ensures.size, k.requires))
+  | inr way ↦ subst (λ t. (t.0.1 ≤ 40000) × (t.1.1 ≤ 12000) × (t.2.1 ≤ 12000)) (sym way.value-is)
+      (omega only (way.times-q.ensures.size, way.plus.ensures.size,
+         way.times-else-at_most.ensures.size, way.times-else-at_most-2.ensures.size, k.sub-w.ensures.size, k.requires),
+       omega only (way.zero-else-at_most.ensures.size),
+       omega only (way.zero-else-at_most-2.ensures.size))
+]
+
+pub motion-cruise_brief-returns {𝓁} : motion-cruise_brief-returns-goal {𝓁}
+motion-cruise_brief-returns k ha hj hv0 hvf =
+    let a = k.args.a.now.0 in
+    let j = k.args.j.now.0 in
+    let v = k.args.v.now.0 in
+    let d = k.args.d.now.0 in
+    let w1 = v ⊟ k.args.v0.now.0 in
+    let w2 = v ⊟ k.args.vf.now.0 in
+    let x = lag_facts a j w1 _ k.lag-x.ensures.value ha hj (q_sub_nonneg _ _ hv0) in
+    let y = lag_facts a j w2 _ k.lag-y.ensures.value ha hj (q_sub_nonneg _ _ hvf) in
+    let sf = k.sum2_le.ensures.value x.0 y.0 in
+    let aj = rat {R = ℝ} a ⊛ rat {R = ℝ} j in
+    let paj = r_mul_pos _ _ (rat-pos ℝ a ha) (rat-pos ℝ j hj) in
+    let beq : k.times-bound.result.0 ≡ (((2 // 1) ⊠ a) ⊠ j) ⊠ (((7000 // 1) ⊠ v) ⊟ d) =
+      k.times-bound.ensures.value
+        ∙ ap (λ z. z ⊠ k.sub-room.result.0) k.times-3.ensures.value
+        ∙ ap (λ z. (z ⊠ j) ⊠ k.sub-room.result.0) k.times-2.ensures.value
+        ∙ ap (λ z. ((z ⊠ a) ⊠ j) ⊠ k.sub-room.result.0) k.constant-2.ensures.value
+        ∙ ap (λ z. (((2 // 1) ⊠ a) ⊠ j) ⊠ z) (k.sub-room.ensures.value
+            ∙ ap (λ z. z ⊟ d) (k.times.ensures.value ∙ ap (λ z. z ⊠ v) k.constant.ensures.value)) in
+    let bound : rat {R = ℝ} k.times-bound.result.0 ≡ rat {R = ℝ} (specs.room d v) ⊛ aj =
+      ap (λ z. rat {R = ℝ} z) (beq ∙ room_shape a j (((7000 // 1) ⊠ v) ⊟ d))
+        ∙ mul2 _ _ _ _ refl (rat-mul a j) in
+    let total : rat {R = ℝ} k.plus.result.0 ⊕ rat {R = ℝ} k.lag-x.result.1.0 ⊛ sqrt (rat {R = ℝ} k.lag-x.result.2.0)
+          ⊕ rat {R = ℝ} k.lag-y.result.1.0 ⊛ sqrt (rat {R = ℝ} k.lag-y.result.2.0)
+        ≡ specs.Lag a j v k.args.v0.now.0 k.args.vf.now.0 ⊛ aj =
+      S.to_≡ (S.lin (S.of_≡ x.1 &r S.of_≡ y.1 &r S.of_≡ (ap (λ z. rat {R = ℝ} z) k.plus.ensures.value
+            ∙ rat-add k.lag-x.result.0.0 k.lag-y.result.0.0)) (reify S.atom) unfold S.follows in tt) in
+    (λ h. scaled_le _ _ aj paj (eq_le _ _ _ total (eq_le_r _ _ _ bound (sf.0 h))),
+     λ h. scaled_lt _ _ aj paj (eq_lt _ _ _ bound (eq_lt_r _ _ _ total (sf.1 h))))
+
+pub motion-root_brief-returns {𝓁} : motion-root_brief-returns-goal {𝓁}
+motion-root_brief-returns k =
+    let d = k.args.d.now.0 in
+    let v0 = k.args.v0.now.0 in
+    let vf = k.args.vf.now.0 in
+    let a = k.args.a.now.0 in
+    let j = k.args.j.now.0 in
+    let gap = (Q.max v0 vf) ⊟ (Q.min v0 vf) in
+    let geq : k.if-at_most.gap.0 ≡ gap = elim k.if-at_most.branch [
+      | inl ww ↦ (ap (λ z. z.0) ww.gap-is) ∙ ww.sub-gap.ensures.value
+          ∙ ap (λ z. z ⊟ vf) (sym (qmax_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+          ∙ ap (λ z. (Q.max v0 vf) ⊟ z) (sym (qmin_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+      | inr ww ↦ (ap (λ z. z.0) ww.gap-is) ∙ ww.sub-gap-else-at_most.ensures.value
+          ∙ ap (λ z. z ⊟ v0) (sym (qmax_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+          ∙ ap (λ z. (Q.max v0 vf) ⊟ z) (sym (qmin_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+    ] in
+    let ends : k.plus-ends.result.0 ≡ v0 ⊞ vf = k.plus-ends.ensures.value in
+    let tv : k.constant-t.result.0 ≡ specs.longest = k.constant-t.ensures.value in
+    let atv : k.times-at.result.0 ≡ a ⊠ specs.longest = k.times-at.ensures.value ∙ ap (λ z. a ⊠ z) tv in
+    let jttv : k.times-jtt.result.0 ≡ (j ⊠ specs.longest) ⊠ specs.longest =
+      k.times-jtt.ensures.value
+        ∙ ap (λ z. z ⊠ k.constant-t.result.0) k.times.ensures.value
+        ∙ ap (λ z. (j ⊠ z) ⊠ z) tv in
+    let fourv : k.constant-four.result.0 ≡ (4 // 1) = k.constant-four.ensures.value in
+    let condL : k.plus.result.0 ≡ ((j ⊠ specs.longest) ⊠ specs.longest) ⊞ ((4 // 1) ⊠ gap) =
+      k.plus.ensures.value
+        ∙ ap (λ z. z ⊞ k.times-2.result.0) jttv
+        ∙ ap (λ z. ((j ⊠ specs.longest) ⊠ specs.longest) ⊞ z) (k.times-2.ensures.value
+            ∙ ap (λ z. z ⊠ k.if-at_most.gap.0) fourv ∙ ap (λ z. (4 // 1) ⊠ z) geq) in
+    let condR : k.times-3.result.0 ≡ (4 // 1) ⊠ (a ⊠ specs.longest) =
+      k.times-3.ensures.value ∙ ap (λ z. z ⊠ k.times-at.result.0) fourv ∙ ap (λ z. (4 // 1) ⊠ z) atv in
+    elim k.if-at_most-2.branch [
+      | inl way ↦
+        let cond = conv_le _ _ _ _ condL condR (k.at_most-2.ensures.value way.if-at_most-2.is) in
+        let sv : way.sub-s.result.0 ≡ ((j ⊠ specs.longest) ⊠ specs.longest) ⊟ ((4 // 1) ⊠ gap) =
+          way.sub-s.ensures.value
+            ∙ ap (λ z. z ⊟ way.times-then-at_most.result.0) jttv
+            ∙ ap (λ z. ((j ⊠ specs.longest) ⊠ specs.longest) ⊟ z) (way.times-then-at_most.ensures.value
+                ∙ ap (λ z. z ⊠ k.if-at_most.gap.0) fourv ∙ ap (λ z. (4 // 1) ⊠ z) geq) in
+        let s = ((j ⊠ specs.longest) ⊠ specs.longest) ⊟ ((4 // 1) ⊠ gap) in
+        let first : way.times-then-at_most-3.result.0
+            ≡ ((16 // 1) ⊠ ((j ⊠ specs.longest) ⊠ specs.longest)) ⊠ (v0 ⊞ vf) =
+          way.times-then-at_most-3.ensures.value
+            ∙ ap (λ z. z ⊠ k.plus-ends.result.0) (way.times-then-at_most-2.ensures.value
+                ∙ ap (λ z. z ⊠ k.times-jtt.result.0) way.constant.ensures.value
+                ∙ ap (λ z. (16 // 1) ⊠ z) jttv)
+            ∙ ap (λ z. ((16 // 1) ⊠ ((j ⊠ specs.longest) ⊠ specs.longest)) ⊠ z) ends in
+        let second : way.times-then-at_most-4.result.0 ≡ s ⊠ s =
+          way.times-then-at_most-4.ensures.value ∙ ap (λ z. z ⊠ z) sv in
+        let third : way.times-then-at_most-6.result.0 ≡ ((8 // 1) ⊠ gap) ⊠ s =
+          way.times-then-at_most-6.ensures.value
+            ∙ ap (λ z. z ⊠ way.sub-s.result.0) (way.times-then-at_most-5.ensures.value
+                ∙ ap (λ z. z ⊠ k.if-at_most.gap.0) way.constant-then-at_most.ensures.value
+                ∙ ap (λ z. (8 // 1) ⊠ z) geq)
+            ∙ ap (λ z. ((8 // 1) ⊠ gap) ⊠ z) sv in
+        let ev : way.plus-e.result.0
+            ≡ ((((16 // 1) ⊠ ((j ⊠ specs.longest) ⊠ specs.longest)) ⊠ (v0 ⊞ vf)) ⊞ (s ⊠ s)) ⊞ (((8 // 1) ⊠ gap) ⊠ s) =
+          way.plus-e.ensures.value
+            ∙ ap (λ z. z ⊞ way.times-then-at_most-6.result.0) (way.plus-then-at_most.ensures.value
+                ∙ ap (λ z. z ⊞ way.times-then-at_most-4.result.0) first
+                ∙ ap (λ z. (((16 // 1) ⊠ ((j ⊠ specs.longest) ⊠ specs.longest)) ⊠ (v0 ⊞ vf)) ⊞ z) second)
+            ∙ ap (λ z. ((((16 // 1) ⊠ ((j ⊠ specs.longest) ⊠ specs.longest)) ⊠ (v0 ⊞ vf)) ⊞ (s ⊠ s)) ⊞ z) third in
+        let lv : way.times-then-at_most-8.result.0 ≡ ((224000 // 1) ⊠ j) ⊠ d =
+          way.times-then-at_most-8.ensures.value
+            ∙ ap (λ z. z ⊠ d) (way.times-then-at_most-7.ensures.value
+                ∙ ap (λ z. z ⊠ j) way.constant-then-at_most-2.ensures.value) in
+        inl (cond,
+          (λ r. conv_le _ _ _ _ lv ev
+              (way.at_most-then-at_most.ensures.value (sym way.value-is ∙ r)),
+           λ r. conv_lt _ _ _ _ ev lv
+              (way.at_most-then-at_most.ensures.back (sym way.value-is ∙ r))))
+      | inr way ↦
+        let over = conv_lt _ _ _ _ condR condL (k.at_most-2.ensures.back way.if-at_most-2.is) in
+        let q = (a ⊠ specs.longest) ⊟ gap in
+        let qv : way.sub-q.result.0 ≡ q =
+          way.sub-q.ensures.value ∙ ap (λ z. z ⊟ k.if-at_most.gap.0) atv ∙ ap (λ z. (a ⊠ specs.longest) ⊟ z) geq in
+        let aav : way.times-aa.result.0 ≡ a ⊠ a = way.times-aa.ensures.value in
+        let twov : way.constant-two.result.0 ≡ (2 // 1) = way.constant-two.ensures.value in
+        let jg : way.times-else-at_most.result.0 ≡ j ⊠ gap =
+          way.times-else-at_most.ensures.value ∙ ap (λ z. j ⊠ z) geq in
+        let satL : way.plus-else-at_most.result.0 ≡ (j ⊠ gap) ⊞ ((4 // 1) ⊠ (a ⊠ a)) =
+          way.plus-else-at_most.ensures.value
+            ∙ ap (λ z. z ⊞ way.times-else-at_most-2.result.0) jg
+            ∙ ap (λ z. (j ⊠ gap) ⊞ z) (way.times-else-at_most-2.ensures.value
+                ∙ ap (λ z. z ⊠ way.times-aa.result.0) fourv ∙ ap (λ z. (4 // 1) ⊠ z) aav) in
+        let satR : way.times-else-at_most-3.result.0 ≡ (a ⊠ specs.longest) ⊠ j =
+          way.times-else-at_most-3.ensures.value ∙ ap (λ z. z ⊠ j) atv in
+        elim way.if-at_most-else-at_most.branch [
+          | inl w2 ↦
+            let cond = conv_le _ _ _ _ satL satR (way.at_most-else-at_most.ensures.value w2.if-at_most-else-at_most.is) in
+            let inner = ((((2 // 1) ⊠ j) ⊠ (v0 ⊞ vf)) ⊞ (j ⊠ q)) ⊟ ((2 // 1) ⊠ (a ⊠ a)) in
+            let iv : w2.sub-inner.result.0 ≡ inner =
+              w2.sub-inner.ensures.value
+                ∙ ap (λ z. z ⊟ w2.times-then-at_most-12.result.0) (w2.plus-then-at_most-2.ensures.value
+                    ∙ ap (λ z. z ⊞ w2.times-then-at_most-11.result.0) (w2.times-then-at_most-10.ensures.value
+                        ∙ ap (λ z. z ⊠ k.plus-ends.result.0) (w2.times-then-at_most-9.ensures.value ∙ ap (λ z. z ⊠ j) twov)
+                        ∙ ap (λ z. ((2 // 1) ⊠ j) ⊠ z) ends)
+                    ∙ ap (λ z. (((2 // 1) ⊠ j) ⊠ (v0 ⊞ vf)) ⊞ z)
+                        (w2.times-then-at_most-11.ensures.value ∙ ap (λ z. j ⊠ z) qv))
+                ∙ ap (λ z. ((((2 // 1) ⊠ j) ⊠ (v0 ⊞ vf)) ⊞ (j ⊠ q)) ⊟ z) (w2.times-then-at_most-12.ensures.value
+                    ∙ ap (λ z. z ⊠ way.times-aa.result.0) twov ∙ ap (λ z. (2 // 1) ⊠ z) aav) in
+            let ev : w2.plus-e-then-at_most.result.0 ≡ ((a ⊠ specs.longest) ⊠ inner) ⊞ ((j ⊠ gap) ⊠ q) =
+              w2.plus-e-then-at_most.ensures.value
+                ∙ ap (λ z. z ⊞ w2.times-then-at_most-15.result.0) (w2.times-then-at_most-13.ensures.value
+                    ∙ ap (λ z. z ⊠ w2.sub-inner.result.0) atv ∙ ap (λ z. (a ⊠ specs.longest) ⊠ z) iv)
+                ∙ ap (λ z. ((a ⊠ specs.longest) ⊠ inner) ⊞ z) (w2.times-then-at_most-15.ensures.value
+                    ∙ ap (λ z. z ⊠ way.sub-q.result.0) (w2.times-then-at_most-14.ensures.value ∙ ap (λ z. j ⊠ z) geq)
+                    ∙ ap (λ z. (j ⊠ gap) ⊠ z) qv) in
+            let lv : w2.times-then-at_most-18.result.0 ≡ (((4 // 1) ⊠ a) ⊠ j) ⊠ d =
+              w2.times-then-at_most-18.ensures.value
+                ∙ ap (λ z. z ⊠ d) (w2.times-then-at_most-17.ensures.value
+                    ∙ ap (λ z. z ⊠ j) (w2.times-then-at_most-16.ensures.value ∙ ap (λ z. z ⊠ a) fourv)) in
+            inr (inl (over, cond,
+              (λ r. conv_le _ _ _ _ lv ev
+                  (w2.at_most-then-at_most-2.ensures.value (sym (way.value-is ∙ w2.value-is) ∙ r)),
+               λ r. conv_lt _ _ _ _ ev lv
+                  (w2.at_most-then-at_most-2.ensures.back (sym (way.value-is ∙ w2.value-is) ∙ r)))))
+          | inr w2 ↦
+            let under = conv_lt _ _ _ _ satR satL (way.at_most-else-at_most.ensures.back w2.if-at_most-else-at_most.is) in
+            let lov : w2.if-at_most-else-at_most-2.lo.0 ≡ Q.min v0 vf = elim w2.if-at_most-else-at_most-2.branch [
+              | inl w3 ↦ (ap (λ z. z.0) w3.lo-is) ∙ w3.copy-lo.ensures.value
+                  ∙ sym (qmin_of _ _ (w2.at_most-else-at_most-2.ensures.value w3.if-at_most-else-at_most-2.is))
+              | inr w3 ↦ (ap (λ z. z.0) w3.lo-is) ∙ w3.copy-lo-else-at_most.ensures.value
+                  ∙ sym (qmin_of2 _ _ (q_total _ _ (w2.at_most-else-at_most-2.ensures.back w3.if-at_most-else-at_most-2.is)))
+            ] in
+            let slope = (((2 // 1) ⊠ j) ⊠ (Q.min v0 vf)) ⊞ (a ⊠ ((j ⊠ specs.longest) ⊟ a)) in
+            let slopev : w2.plus-slope.result.0 ≡ slope =
+              w2.plus-slope.ensures.value
+                ∙ ap (λ z. z ⊞ w2.times-else-at_most-7.result.0) (w2.times-else-at_most-5.ensures.value
+                    ∙ ap (λ z. z ⊠ w2.if-at_most-else-at_most-2.lo.0)
+                        (w2.times-else-at_most-4.ensures.value ∙ ap (λ z. z ⊠ j) twov)
+                    ∙ ap (λ z. ((2 // 1) ⊠ j) ⊠ z) lov)
+                ∙ ap (λ z. (((2 // 1) ⊠ j) ⊠ (Q.min v0 vf)) ⊞ z) (w2.times-else-at_most-7.ensures.value
+                    ∙ ap (λ z. a ⊠ z) (w2.sub.ensures.value
+                        ∙ ap (λ z. z ⊟ a) (w2.times-else-at_most-6.ensures.value ∙ ap (λ z. j ⊠ z) tv))) in
+            let left = ((slope ⊠ specs.longest) ⊟ (((2 // 1) ⊠ j) ⊠ d)) ⊞ (((2 // 1) ⊠ q) ⊠ a) in
+            let leftv : w2.plus-left.result.0 ≡ left =
+              w2.plus-left.ensures.value
+                ∙ ap (λ z. z ⊞ w2.times-else-at_most-12.result.0) (w2.sub-else-at_most.ensures.value
+                    ∙ ap (λ z. z ⊟ w2.times-else-at_most-10.result.0) (w2.times-else-at_most-8.ensures.value
+                        ∙ ap (λ z. z ⊠ k.constant-t.result.0) slopev ∙ ap (λ z. slope ⊠ z) tv)
+                    ∙ ap (λ z. (slope ⊠ specs.longest) ⊟ z) (w2.times-else-at_most-10.ensures.value
+                        ∙ ap (λ z. z ⊠ d) (w2.times-else-at_most-9.ensures.value ∙ ap (λ z. z ⊠ j) twov)))
+                ∙ ap (λ z. ((slope ⊠ specs.longest) ⊟ (((2 // 1) ⊠ j) ⊠ d)) ⊞ z) (w2.times-else-at_most-12.ensures.value
+                    ∙ ap (λ z. z ⊠ a) (w2.times-else-at_most-11.ensures.value
+                        ∙ ap (λ z. z ⊠ way.sub-q.result.0) twov ∙ ap (λ z. (2 // 1) ⊠ z) qv)) in
+            let cv : w2.times-else-at_most-13.result.0 ≡ (2 // 1) ⊠ q =
+              w2.times-else-at_most-13.ensures.value ∙ ap (λ z. z ⊠ way.sub-q.result.0) twov ∙ ap (λ z. (2 // 1) ⊠ z) qv in
+            let wv : w2.times-else-at_most-14.result.0 ≡ q ⊠ j =
+              w2.times-else-at_most-14.ensures.value ∙ ap (λ z. z ⊠ j) qv in
+            inr (inr (over, under, λ pos.
+              let te = w2.term_le.ensures.value (subst (λ z. Q.𝟘 ≼ z) (sym wv) pos) in
+              let moved : specs.TermLe w2.times-else-at_most-13.result.0 w2.times-else-at_most-14.result.0
+                  w2.plus-left.result.0 k.if-at_most-2.value =
+                subst (λ r. specs.TermLe w2.times-else-at_most-13.result.0 w2.times-else-at_most-14.result.0
+                    w2.plus-left.result.0 r) (sym (way.value-is ∙ w2.value-is)) te in
+              subst (λ z. specs.TermLe z (q ⊠ j) left k.if-at_most-2.value) cv
+                (subst (λ z. specs.TermLe w2.times-else-at_most-13.result.0 z left k.if-at_most-2.value) wv
+                  (subst (λ z. specs.TermLe w2.times-else-at_most-13.result.0 w2.times-else-at_most-14.result.0 z
+                      k.if-at_most-2.value) leftv moved))))
+        ]
+    ]
+
+pub motion-surely_short-returns {𝓁} : motion-surely_short-returns-goal {𝓁}
+motion-surely_short-returns k h =
+    let d = k.args.d.now.0 in
+    let v = k.args.v.now.0 in
+    let a = k.args.a.now.0 in
+    let j = k.args.j.now.0 in
+    let far = k.if-at_most.far.0 in
+    let above : (d ≼ far) × (Q.𝟘 ≼ far) = elim k.if-at_most.branch [
+      | inl way ↦
+        let e : far ≡ d = ap (λ z. z.0) way.far-is ∙ way.copy-far.ensures.value in
+        let pos : Q.𝟘 ≼ d = conv_le _ _ _ _ k.constant.ensures.value refl
+            (k.at_most.ensures.value way.if-at_most.is) in
+        (subst (λ z. d ≼ z) (sym e) (q_le_refl _), subst (λ z. Q.𝟘 ≼ z) (sym e) pos)
+      | inr way ↦
+        let e : far ≡ Q.neg d = ap (λ z. z.0) way.far-is ∙ way.minus-far.ensures.value
+            ∙ ap Q.neg way.copy.ensures.value in
+        let low' : d ≼ Q.𝟘 = conv_le _ _ _ _ refl k.constant.ensures.value
+            (q_total _ _ (k.at_most.ensures.back way.if-at_most.is)) in
+        (subst (λ z. d ≼ z) (sym e) (lin low' (reify atom) unfold follows in tt),
+         subst (λ z. Q.𝟘 ≼ z) (sym e) (lin low' (reify atom) unfold follows in tt))
+    ] in
+    let ramps : k.plus-2.result.0 ≡ ((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)) =
+      k.plus-2.ensures.value
+        ∙ ap (λ z. z ⊞ z) (k.plus-half.ensures.value
+            ∙ ap (λ z. z ⊞ k.times.result.0) (k.plus.ensures.value ∙ ap (λ z. z ⊞ z) k.times-vj.ensures.value)
+            ∙ ap (λ z. ((v ⊠ j) ⊞ (v ⊠ j)) ⊞ z) k.times.ensures.value)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    let left : k.plus-left.result.0
+        ≡ (v ⊠ (((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)))) ⊞ ((a ⊠ j) ⊠ far) =
+      k.plus-left.ensures.value
+        ∙ ap (λ z. z ⊞ k.times-3.result.0) (k.times-2.ensures.value ∙ ap (λ z. v ⊠ z) ramps)
+        ∙ ap (λ z. (v ⊠ (((4 // 1) ⊠ (v ⊠ j)) ⊞ ((2 // 1) ⊠ (a ⊠ a)))) ⊞ z)
+            (k.times-3.ensures.value ∙ ap (λ z. z ⊠ far) k.times-aj.ensures.value) in
+    let right : k.times-5.result.0 ≡ (((6999 // 1) ⊠ a) ⊠ j) ⊠ v =
+      k.times-5.ensures.value
+        ∙ ap (λ z. z ⊠ v) (k.times-4.ensures.value
+            ∙ ap (λ z. z ⊠ k.times-aj.result.0) k.constant-2.ensures.value
+            ∙ ap (λ z. (6999 // 1) ⊠ z) k.times-aj.ensures.value)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    (far, above.0, above.1, conv_le _ _ _ _ left right (k.at_most-2.ensures.value h))
+
+pub motion-fits-returns {𝓁} : motion-fits-returns-goal {𝓁}
+motion-fits-returns k ha hj hv0 hvf =
+    let v0 = k.args.v0.now.0 in
+    let vf = k.args.vf.now.0 in
+    let a = k.args.a.now.0 in
+    let j = k.args.j.now.0 in
+    let gap = (Q.max v0 vf) ⊟ (Q.min v0 vf) in
+    let geq : k.if-at_most.w.0 ≡ gap = elim k.if-at_most.branch [
+      | inl ww ↦ (ap (λ z. z.0) ww.w-is) ∙ ww.sub-w.ensures.value
+          ∙ ap (λ z. z ⊟ vf) (sym (qmax_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+          ∙ ap (λ z. (Q.max v0 vf) ⊟ z) (sym (qmin_of _ _ (k.at_most.ensures.value ww.if-at_most.is)))
+      | inr ww ↦ (ap (λ z. z.0) ww.w-is) ∙ ww.sub-w-else-at_most.ensures.value
+          ∙ ap (λ z. z ⊟ v0) (sym (qmax_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+          ∙ ap (λ z. (Q.max v0 vf) ⊟ z) (sym (qmin_of2 _ _ (q_total _ _ (k.at_most.ensures.back ww.if-at_most.is))))
+    ] in
+    let brief = k.brief.ensures.value ha hj
+        (subst (λ z. Q.𝟘 ≼ z) (sym geq) (q_sub_nonneg _ _ (qmin_le_max v0 vf))) in
+    elim k.if-not-brief.branch [
+      | inl way ↦
+        let over = subst (λ z. rat {R = ℝ} specs.longest <ℝ specs.RT a j z) geq (brief.1 way.if-not-brief.is) in
+        (λ h. absurd (not_false _ h way.value-is), λ _. inl over)
+      | inr way ↦
+        let short = subst (λ z. specs.RT a j z ≤ℝ rat {R = ℝ} specs.longest) geq (brief.0 way.if-not-brief.is) in
+        elim way.if-direct.branch [
+          | inl w2 ↦
+            (λ _. (short, λ no. absurd (not_false _ w2.if-direct.is no), λ no. absurd (not_false _ w2.if-direct.is no)),
+             λ h. absurd (not_false _ (way.value-is ∙ w2.value-is) h))
+          | inr w2 ↦ elim w2.if-cruise.branch [
+            | inl w3 ↦
+              let c = w3.cruise_brief.ensures.value ha hj hv0 hvf in
+              let is = way.value-is ∙ w2.value-is ∙ w3.value-is in
+              (λ h. (short, λ _ _. c.0 (sym is ∙ h), λ _ no. absurd (not_false _ w3.if-cruise.is no)),
+               λ h. inr (inl (w2.if-direct.is, w3.if-cruise.is, c.1 (sym is ∙ h))))
+            | inr w3 ↦
+              let c = w3.root_brief.ensures.value in
+              let is = way.value-is ∙ w2.value-is ∙ w3.value-is in
+              (λ h. (short, λ _ yes. absurd (not_false _ yes w3.if-cruise.is),
+                  λ _ _. subst (λ r. specs.RootBrief k.args.d.now.0 v0 vf a j r) (sym is ∙ h) c),
+               λ h. inr (inr (w2.if-direct.is, w3.if-cruise.is, short,
+                  subst (λ r. specs.RootBrief k.args.d.now.0 v0 vf a j r) (sym is ∙ h) c)))
+          ]
+        ]
+    ]
+
 pub bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
 bool_cases true = inl refl
 bool_cases false = inr refl
 
+-- Which of the three cases the two flags name, with what each case knows of d.
+abbrev Cases : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Bool → Type 1
+Cases d v0 vf v a j direct cruise =
+    ((direct ≡ true) × (cruise ≡ false) × (rat {R = ℝ} d ≡ specs.D0real a j v0 vf))
+    ⊎ ((direct ≡ false) × (cruise ≡ true) × (specs.D0real a j v0 vf <ℝ rat {R = ℝ} d)
+        × (specs.Bdisp a j v0 vf v ≤ℝ rat {R = ℝ} d))
+    ⊎ ((direct ≡ false) × (cruise ≡ false) × (specs.D0real a j v0 vf <ℝ rat {R = ℝ} d)
+        × (rat {R = ℝ} d <ℝ specs.Bdisp a j v0 vf v))
+
+case_of : (d v0 vf v a j : ℚ) (s0 s1 direct cruise : Bool)
+    → specs.D0Cmp d v0 vf a j (s0, s1)
+    → ((direct ≡ true) × (s0 ≡ true) × (s1 ≡ true)) ⊎ ((direct ≡ false) × ((s0 ≡ false) ⊎ (s1 ≡ false)))
+    → ((direct ≡ true) × (cruise ≡ false)) ⊎ ((direct ≡ false) × specs.BLe d a j v0 vf v cruise)
+    → specs.Upper d v0 vf a j
+    → Cases d v0 vf v a j direct cruise
+case_of d v0 vf v a j s0 s1 direct cruise d0 picked at up = elim picked [
+  | inl (dt, e0, e1) ↦
+    let cf : cruise ≡ false = elim at [
+      | inl (_, c) ↦ c
+      | inr (df, _) ↦ absurd (false≢true (sym df ∙ dt))
+    ] in
+    inl (dt, cf, r_antisymm _ _ (d0.0 e0) (d0.2 e1))
+  | inr (df, why) ↦
+    let strict : specs.D0real a j v0 vf <ℝ rat {R = ℝ} d = elim why [
+      | inl e ↦ d0.1 e
+      | inr e ↦ absurd (d0.3 e up)
+    ] in
+    elim at [
+      | inl (dt, _) ↦ absurd (false≢true (sym df ∙ dt))
+      | inr (_, b) ↦ elim (bool_cases cruise) [
+          | inl ct ↦ inr (inl (df, ct, strict, b.0 ct))
+          | inr cf ↦ inr (inr (df, cf, strict, b.1 cf))
+        ]
+    ]
+]
+
+-- The speed limit of the solved case, and that both ramps are under it.
+abbrev Chosen : ℚ → ℚ → ℚ → ℚ → Bool → Type 0
+Chosen v0 vf v cap cruise =
+    ((cruise ≡ true) × (cap ≡ v))
+    ⊎ ((cruise ≡ false) × (((v0 ≼ vf) × (cap ≡ vf)) ⊎ ((vf ≼ v0) × (cap ≡ v0))))
+
+cap_of : (v0 vf v cap : ℚ) (cruise : Bool) → v0 ≼ v → vf ≼ v → Chosen v0 vf v cap cruise
+    → (v0 ≼ cap) × (vf ≼ cap) × ((cruise ≡ false) → cap ≡ Q.max v0 vf) × ((cruise ≡ true) → cap ≡ v)
+cap_of v0 vf v cap cruise h0 hf = elim [
+  | inl (ct, e) ↦
+    (subst (λ z. v0 ≼ z) (sym e) h0, subst (λ z. vf ≼ z) (sym e) hf,
+     λ cf. absurd (false≢true (sym cf ∙ ct)), λ _. e)
+  | inr (cf, which) ↦ elim which [
+      | inl (h, e) ↦
+        (subst (λ z. v0 ≼ z) (sym e) h, subst (λ z. vf ≼ z) (sym e) (q_le_refl _),
+         λ _. e ∙ sym (qmax_of2 _ _ h), λ ct. absurd (false≢true (sym cf ∙ ct)))
+      | inr (h, e) ↦
+        (subst (λ z. v0 ≼ z) (sym e) (q_le_refl _), subst (λ z. vf ≼ z) (sym e) h,
+         λ _. e ∙ sym (qmax_of _ _ h), λ ct. absurd (false≢true (sym cf ∙ ct)))
+    ]
+]
+
+-- The settled hold keeps both picks, and says why the floor holds.
+settled_ramps : (d v0 vf v a j cap : ℚ) (search : Bool) (r1 h1 c r2 h2 h : ℕ)
+    → specs.Settled d v0 vf v a j cap search r1 h1 r2 h2 h
+    → specs.RampPicked d v0 vf a j cap search v0 r1 h1
+    → specs.RampPicked d v0 vf a j cap search vf r2 h2
+    → specs.Ramps d v0 vf v a j cap search (r1, h, c, r2, h2)
+settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second = elim settled [
+  | inl (same, why) ↦
+    let kept : specs.Ramps d v0 vf v a j cap search (r1, h1, c, r2, h2) =
+      (elim why [
+         | inl floor ↦ inr (inl floor)
+         | inr rest ↦ elim rest [
+             | inl less ↦ inr (inr (inl less))
+             | inr more ↦ elim more [
+                 | inl past ↦
+                   let fl = first.1.1 in
+                   let inside = first.2.1 in
+                   absurd omega
+                 | inr half ↦ inl half
+               ]
+           ]
+       ], first, second) in
+    subst (λ z. specs.Ramps d v0 vf v a j cap search (r1, z, c, r2, h2)) (sym same) kept
+  | inr (_, normal, last) ↦
+    (inr (inr (inr (normal, last))), (first.0, first.1, first.2, inl (last, inr normal)), second)
+]
+
+-- The solved case, from what the solver computed; make says how it ended.
+assemble : (Cheap : Type 0) (d v0 vf v a j cap : ℚ) (search direct cruise : Bool) (r1 h1 c r2 h2 h : ℕ)
+    (o : Option specs.Words)
+    → Cases d v0 vf v a j direct cruise
+    → Chosen v0 vf v cap cruise
+    → v0 ≼ v → vf ≼ v
+    → ((search ≡ true) × (direct ≡ false) × (cruise ≡ false))
+        ⊎ ((search ≡ false) × ((direct ≡ true) ⊎ (cruise ≡ true)))
+    → ((cruise ≡ true) × specs.CruiseLast d v0 vf v a j 0 specs.top c) ⊎ ((cruise ≡ false) × (c ≡ 0))
+    → Cheap
+        ⊎ ((specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) ≤ℝ rat {R = ℝ} specs.longest)
+            × ((direct ≡ false) → (cruise ≡ true) → specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v))
+            × ((direct ≡ false) → (cruise ≡ false) → specs.RootBrief d v0 vf a j true))
+    → specs.RampPicked d v0 vf a j cap search v0 r1 h1
+    → specs.RampPicked d v0 vf a j cap search vf r2 h2
+    → specs.Settled d v0 vf v a j cap search r1 h1 r2 h2 h
+    → ((short long : Type 0) (built : specs.Words → Type 0) → Cheap ⊎ short
+        → built (r1, h, c, r2, h2) → specs.Out (specs.Quick d v a j) short long built o)
+    → specs.Solved d v0 vf v a j o
+assemble Cheap d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen hv0 hvf searching word pass
+    first second settled make =
+    let caps = cap_of v0 vf v cap cruise hv0 hvf chosen in
+    let ramps = settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second in
+    let gap = Q.max v0 vf ⊟ Q.min v0 vf in
+    let brief : Type 0 = specs.RT a j gap ≤ℝ rat {R = ℝ} specs.longest in
+    let over : Type 0 = rat {R = ℝ} specs.longest <ℝ specs.RT a j gap in
+    let built : specs.Words → Type 0 = λ p. (p.2 ≡ 0) × specs.Ramps d v0 vf v a j cap search p in
+    let none : (cruise ≡ false) → c ≡ 0 = λ cf. elim word [
+      | inl (ct, _) ↦ absurd (false≢true (sym cf ∙ ct))
+      | inr (_, e) ↦ e
+    ] in
+    elim cases [
+      | inl (dt, cf, eq) ↦
+        let sf : search ≡ false = elim searching [
+          | inl (_, df, _) ↦ absurd (false≢true (sym df ∙ dt))
+          | inr (e, _) ↦ e
+        ] in
+        let short : Cheap ⊎ brief = elim pass [
+          | inl q ↦ inl q
+          | inr fits ↦ inr fits.0
+        ] in
+        (cap, search, inl (caps.2 cf, sf, eq, make brief over built short (none cf, ramps)))
+      | inr (inl (df, ct, strict, under)) ↦
+        let sf : search ≡ false = elim searching [
+          | inl (_, _, cf) ↦ absurd (false≢true (sym cf ∙ ct))
+          | inr (e, _) ↦ e
+        ] in
+        let cr : specs.CruiseLast d v0 vf v a j 0 specs.top c = elim word [
+          | inl (_, w) ↦ w
+          | inr (cf, _) ↦ absurd (false≢true (sym cf ∙ ct))
+        ] in
+        let short : Cheap ⊎ (brief × (specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v))) =
+          elim pass [
+            | inl q ↦ inl q
+            | inr fits ↦ inr (fits.0, fits.1 df ct)
+          ] in
+        (cap, search, inr (inl (caps.3 ct, sf, strict, under,
+          make (brief × (specs.Lag a j v v0 vf ≤ℝ rat {R = ℝ} (specs.room d v)))
+            (over ⊎ (rat {R = ℝ} (specs.room d v) <ℝ specs.Lag a j v v0 vf))
+            (λ p. specs.CruiseLast d v0 vf v a j 0 specs.top p.2 × specs.Ramps d v0 vf v a j cap search p)
+            short (cr, ramps))))
+      | inr (inr (df, cf, strict, above)) ↦
+        let st : search ≡ true = elim searching [
+          | inl (e, _, _) ↦ e
+          | inr (_, which) ↦ elim which [
+              | inl dt ↦ absurd (false≢true (sym df ∙ dt))
+              | inr ct ↦ absurd (false≢true (sym cf ∙ ct))
+            ]
+        ] in
+        let short : Cheap ⊎ (brief × specs.RootBrief d v0 vf a j true) = elim pass [
+          | inl q ↦ inl q
+          | inr fits ↦ inr (fits.0, fits.2 df cf)
+        ] in
+        (cap, search, inr (inr (caps.2 cf, st, strict, above,
+          make (brief × specs.RootBrief d v0 vf a j true) (over ⊎ (brief × specs.RootBrief d v0 vf a j false))
+            built short (none cf, ramps))))
+    ]
+
+-- A refusal by the exact test, in whichever case the flags name.
+refused : (d v0 vf v a j : ℚ) (direct cruise : Bool)
+    → Cases d v0 vf v a j direct cruise
+    → (rat {R = ℝ} specs.longest <ℝ specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf))
+        ⊎ ((direct ≡ false) × (cruise ≡ true) × (rat {R = ℝ} (specs.room d v) <ℝ specs.Lag a j v v0 vf))
+        ⊎ ((direct ≡ false) × (cruise ≡ false)
+            × (specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) ≤ℝ rat {R = ℝ} specs.longest)
+            × specs.RootBrief d v0 vf a j false)
+    → specs.Solved d v0 vf v a j none
+refused d v0 vf v a j direct cruise cases why = elim cases [
+  | inl (dt, _, eq) ↦
+    let long : rat {R = ℝ} specs.longest <ℝ specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) = elim why [
+      | inl o ↦ o
+      | inr rest ↦ elim rest [
+          | inl (df, _, _) ↦ absurd (false≢true (sym df ∙ dt))
+          | inr (df, _, _, _) ↦ absurd (false≢true (sym df ∙ dt))
+        ]
+    ] in
+    (Q.max v0 vf, false, inl (refl, refl, eq, inl long))
+  | inr (inl (_, ct, strict, under)) ↦
+    let long : (rat {R = ℝ} specs.longest <ℝ specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf))
+        ⊎ (rat {R = ℝ} (specs.room d v) <ℝ specs.Lag a j v v0 vf) = elim why [
+      | inl o ↦ inl o
+      | inr rest ↦ elim rest [
+          | inl (_, _, lag) ↦ inr lag
+          | inr (_, cf, _, _) ↦ absurd (false≢true (sym cf ∙ ct))
+        ]
+    ] in
+    (v, false, inr (inl (refl, refl, strict, under, inl long)))
+  | inr (inr (_, cf, strict, above)) ↦
+    let long : (rat {R = ℝ} specs.longest <ℝ specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf))
+        ⊎ ((specs.RT a j (Q.max v0 vf ⊟ Q.min v0 vf) ≤ℝ rat {R = ℝ} specs.longest)
+           × specs.RootBrief d v0 vf a j false) = elim why [
+      | inl o ↦ inl o
+      | inr rest ↦ elim rest [
+          | inl (_, ct, _) ↦ absurd (false≢true (sym cf ∙ ct))
+          | inr (_, _, brief, root) ↦ inr (brief, root)
+        ]
+    ] in
+    (Q.max v0 vf, true, inr (inr (refl, refl, strict, above, inl long)))
+]
+
+pub motion-solve_upper-returns-then-not-fits {𝓁} : motion-solve_upper-returns-then-not-fits-goal {𝓁}
+motion-solve_upper-returns-then-not-fits k ha hj hv0v hvfv up =
+    let picked : ((k.after-if-side.direct ≡ true) × (k.d0_cmp-side.result.0 ≡ true) × (k.d0_cmp-side.result.1 ≡ true))
+        ⊎ ((k.after-if-side.direct ≡ false) × ((k.d0_cmp-side.result.0 ≡ false) ⊎ (k.d0_cmp-side.result.1 ≡ false))) =
+      elim k.after-if-side.branch [
+      | inl wd ↦ inl (wd.direct-is, wd.if-side.is, wd.if-side-then-side.is)
+      | inr wn ↦ inr (wn.direct-is, elim wn.not-then-side.branch [
+          | inl w ↦ inl w.if-side.is
+          | inr w ↦ inr w.if-side-then-side.is
+        ])
+    ] in
+    let at : ((k.after-if-side.direct ≡ true) × (k.if-direct.cruise ≡ false))
+        ⊎ ((k.after-if-side.direct ≡ false) × specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.if-direct.cruise) = elim k.if-direct.branch [
+      | inl w ↦ inl (w.if-direct.is, w.cruise-is)
+      | inr w ↦ inr (w.if-direct.is, subst (λ r. specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 r)
+          (sym w.cruise-is) (w.b_le-cruise.ensures.value ha hj hv0v hvfv))
+    ] in
+    let cases = case_of _ _ _ _ _ _ _ _ _ _ (k.d0_cmp-side.ensures.value ha hj) picked at up in
+    refused _ _ _ _ _ _ _ _ cases ((k.fits.ensures.value ha hj hv0v hvfv).1 k.if-not-fits.is)
+
+pub motion-solve_upper-returns-then-not-within_time {𝓁}
+    : motion-solve_upper-returns-then-not-within_time-goal {𝓁}
+motion-solve_upper-returns-then-not-within_time k ha hj hv0v hvfv up =
+    let picked : ((k.after-if-side.direct ≡ true) × (k.d0_cmp-side.result.0 ≡ true) × (k.d0_cmp-side.result.1 ≡ true))
+        ⊎ ((k.after-if-side.direct ≡ false) × ((k.d0_cmp-side.result.0 ≡ false) ⊎ (k.d0_cmp-side.result.1 ≡ false))) =
+      elim k.after-if-side.branch [
+      | inl wd ↦ inl (wd.direct-is, wd.if-side.is, wd.if-side-then-side.is)
+      | inr wn ↦ inr (wn.direct-is, elim wn.not-then-side.branch [
+          | inl w ↦ inl w.if-side.is
+          | inr w ↦ inr w.if-side-then-side.is
+        ])
+    ] in
+    let at : ((k.after-if-side.direct ≡ true) × (k.if-direct.cruise ≡ false))
+        ⊎ ((k.after-if-side.direct ≡ false) × specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.if-direct.cruise) = elim k.if-direct.branch [
+      | inl w ↦ inl (w.if-direct.is, w.cruise-is)
+      | inr w ↦ inr (w.if-direct.is, subst (λ r. specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 r)
+          (sym w.cruise-is) (w.b_le-cruise.ensures.value ha hj hv0v hvfv))
+    ] in
+    let cases = case_of _ _ _ _ _ _ _ _ _ _ (k.d0_cmp-side.ensures.value ha hj) picked at up in
+    let chosen : Chosen k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.if-cruise.cap.0 k.if-direct.cruise =
+      elim k.if-cruise.branch [
+        | inl way ↦ inl (way.if-cruise.is, ap (λ z. z.0) way.cap-is ∙ way.copy-cap.ensures.value)
+        | inr way ↦ inr (way.if-cruise.is, elim way.if-at_most.branch [
+            | inl w2 ↦ inl (way.at_most.ensures.value w2.if-at_most.is,
+                ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-then-at_most.ensures.value)
+            | inr w2 ↦ inr (q_total _ _ (way.at_most.ensures.back w2.if-at_most.is),
+                ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-else-at_most.ensures.value)
+          ])
+      ] in
+    let searching : ((k.after-if-not-direct.search ≡ true) × (k.after-if-side.direct ≡ false) × (k.if-direct.cruise ≡ false))
+        ⊎ ((k.after-if-not-direct.search ≡ false) × ((k.after-if-side.direct ≡ true) ⊎ (k.if-direct.cruise ≡ true))) =
+      elim k.after-if-not-direct.branch [
+      | inl w ↦ inl (w.search-is, w.if-not-direct.is, w.if-not-cruise.is)
+      | inr w ↦ inr (w.search-is, elim w.not-then-not-direct.branch [
+          | inl w4 ↦ inl w4.if-not-direct.is
+          | inr w4 ↦ inr w4.if-not-cruise.is
+        ])
+    ] in
+    let word : ((k.if-direct.cruise ≡ true) × specs.CruiseLast k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0
+          k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 0 specs.top k.if-cruise-2.c)
+        ⊎ ((k.if-direct.cruise ≡ false) × (k.if-cruise-2.c ≡ 0)) = elim k.if-cruise-2.branch [
+      | inl w ↦ inl (w.if-cruise-2.is, subst (λ z. specs.CruiseLast k.args.d.now.0 k.args.v0.now.0
+            k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 0 specs.top z)
+          (sym w.c-is) (w.find_cruise-c.ensures.value ha hj hv0v hvfv))
+      | inr w ↦ inr (w.if-cruise-2.is, w.c-is)
+    ] in
+    let caps = cap_of _ _ _ _ _ hv0v hvfv chosen in
+    let exact : (specs.RT k.args.a.now.0 k.args.j.now.0
+          (Q.max k.args.v0.now.0 k.args.vf.now.0 ⊟ Q.min k.args.v0.now.0 k.args.vf.now.0) ≤ℝ rat {R = ℝ} specs.longest)
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ true)
+            → specs.Lag k.args.a.now.0 k.args.j.now.0 k.args.v.now.0 k.args.v0.now.0 k.args.vf.now.0
+              ≤ℝ rat {R = ℝ} (specs.room k.args.d.now.0 k.args.v.now.0))
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ false)
+            → specs.RootBrief k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.a.now.0 k.args.j.now.0 true) =
+      elim k.not-then-not-quick.branch [
+      | inl w ↦ absurd (false≢true (sym k.if-not-quick-2.is ∙ w.if-not-quick.is))
+      | inr w ↦ (w.fits.ensures.value ha hj hv0v hvfv).0 w.if-not-fits.is
+    ] in
+    assemble (false ≡ true) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ none cases chosen hv0v hvfv searching word (inr exact)
+      (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
+      (k.settle-hold.ensures.value ha hj caps.0 caps.1)
+      (λ short long built s b. elim s [
+        | inl bad ↦ absurd (false≢true bad)
+        | inr s' ↦ inr (s', _, b, k.within_time.ensures.back k.if-not-within_time.is)
+      ])
+
 pub motion-solve_upper-returns {𝓁} : motion-solve_upper-returns-goal {𝓁}
 motion-solve_upper-returns k ha hj hv0v hvfv up =
-    let d0 = k.d0_cmp-side.ensures.value ha hj in
-    let cap : (k.args.v0.now.0 ≼ k.if-cruise.cap.0) × (k.args.vf.now.0 ≼ k.if-cruise.cap.0)
-        × ((k.if-direct.cruise ≡ false) → k.if-cruise.cap.0 ≡ Q.max k.args.v0.now.0 k.args.vf.now.0)
-        × ((k.if-direct.cruise ≡ true) → k.if-cruise.cap.0 ≡ k.args.v.now.0) =
+    let picked : ((k.after-if-side.direct ≡ true) × (k.d0_cmp-side.result.0 ≡ true) × (k.d0_cmp-side.result.1 ≡ true))
+        ⊎ ((k.after-if-side.direct ≡ false) × ((k.d0_cmp-side.result.0 ≡ false) ⊎ (k.d0_cmp-side.result.1 ≡ false))) =
+      elim k.after-if-side.branch [
+      | inl wd ↦ inl (wd.direct-is, wd.if-side.is, wd.if-side-then-side.is)
+      | inr wn ↦ inr (wn.direct-is, elim wn.not-then-side.branch [
+          | inl w ↦ inl w.if-side.is
+          | inr w ↦ inr w.if-side-then-side.is
+        ])
+    ] in
+    let at : ((k.after-if-side.direct ≡ true) × (k.if-direct.cruise ≡ false))
+        ⊎ ((k.after-if-side.direct ≡ false) × specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.if-direct.cruise) = elim k.if-direct.branch [
+      | inl w ↦ inl (w.if-direct.is, w.cruise-is)
+      | inr w ↦ inr (w.if-direct.is, subst (λ r. specs.BLe k.args.d.now.0 k.args.a.now.0 k.args.j.now.0
+            k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 r)
+          (sym w.cruise-is) (w.b_le-cruise.ensures.value ha hj hv0v hvfv))
+    ] in
+    let cases = case_of _ _ _ _ _ _ _ _ _ _ (k.d0_cmp-side.ensures.value ha hj) picked at up in
+    let chosen : Chosen k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.if-cruise.cap.0 k.if-direct.cruise =
       elim k.if-cruise.branch [
-        | inl way ↦
-          let e : k.if-cruise.cap.0 ≡ k.args.v.now.0 =
-            ap (λ z. z.0) way.cap-is ∙ way.copy-cap.ensures.value in
-          (subst (λ z. k.args.v0.now.0 ≼ z) (sym e) hv0v, subst (λ z. k.args.vf.now.0 ≼ z) (sym e) hvfv,
-           λ bad. absurd (not_false _ way.if-cruise.is bad), λ _. e)
-        | inr way ↦ elim way.if-at_most.branch [
-          | inl w2 ↦
-            let e : k.if-cruise.cap.0 ≡ k.args.vf.now.0 =
-              ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-then-at_most.ensures.value in
-            let h = way.at_most.ensures.value w2.if-at_most.is in
-            (subst (λ z. k.args.v0.now.0 ≼ z) (sym e) h, subst (λ z. k.args.vf.now.0 ≼ z) (sym e) (q_le_refl _),
-             λ _. e ∙ sym (qmax_of2 _ _ h), λ bad. absurd (not_false _ bad way.if-cruise.is))
-          | inr w2 ↦
-            let e : k.if-cruise.cap.0 ≡ k.args.v0.now.0 =
-              ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-else-at_most.ensures.value in
-            let h = q_total _ _ (way.at_most.ensures.back w2.if-at_most.is) in
-            (subst (λ z. k.args.v0.now.0 ≼ z) (sym e) (q_le_refl _), subst (λ z. k.args.vf.now.0 ≼ z) (sym e) h,
-             λ _. e ∙ sym (qmax_of _ _ h), λ bad. absurd (not_false _ bad way.if-cruise.is))
-        ]
+        | inl way ↦ inl (way.if-cruise.is, ap (λ z. z.0) way.cap-is ∙ way.copy-cap.ensures.value)
+        | inr way ↦ inr (way.if-cruise.is, elim way.if-at_most.branch [
+            | inl w2 ↦ inl (way.at_most.ensures.value w2.if-at_most.is,
+                ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-then-at_most.ensures.value)
+            | inr w2 ↦ inr (q_total _ _ (way.at_most.ensures.back w2.if-at_most.is),
+                ap (λ z. z.0) way.cap-is ∙ ap (λ z. z.0) w2.cap-is ∙ w2.copy-cap-else-at_most.ensures.value)
+          ])
       ] in
-    let first = k.ramp-first.ensures.value ha hj cap.0 cap.1 in
-    let second = k.ramp-second.ensures.value ha hj cap.0 cap.1 in
-    elim k.after-if-side.branch [
-      | inl wd ↦
-        let cf : k.if-direct.cruise ≡ false = elim k.if-direct.branch [
-          | inl w ↦ w.cruise-is
-          | inr w ↦ absurd (not_false _ wd.direct-is w.if-direct.is)
+    let searching : ((k.after-if-not-direct.search ≡ true) × (k.after-if-side.direct ≡ false) × (k.if-direct.cruise ≡ false))
+        ⊎ ((k.after-if-not-direct.search ≡ false) × ((k.after-if-side.direct ≡ true) ⊎ (k.if-direct.cruise ≡ true))) =
+      elim k.after-if-not-direct.branch [
+      | inl w ↦ inl (w.search-is, w.if-not-direct.is, w.if-not-cruise.is)
+      | inr w ↦ inr (w.search-is, elim w.not-then-not-direct.branch [
+          | inl w4 ↦ inl w4.if-not-direct.is
+          | inr w4 ↦ inr w4.if-not-cruise.is
+        ])
+    ] in
+    let word : ((k.if-direct.cruise ≡ true) × specs.CruiseLast k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0
+          k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 0 specs.top k.if-cruise-2.c)
+        ⊎ ((k.if-direct.cruise ≡ false) × (k.if-cruise-2.c ≡ 0)) = elim k.if-cruise-2.branch [
+      | inl w ↦ inl (w.if-cruise-2.is, subst (λ z. specs.CruiseLast k.args.d.now.0 k.args.v0.now.0
+            k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 0 specs.top z)
+          (sym w.c-is) (w.find_cruise-c.ensures.value ha hj hv0v hvfv))
+      | inr w ↦ inr (w.if-cruise-2.is, w.c-is)
+    ] in
+    let caps = cap_of _ _ _ _ _ hv0v hvfv chosen in
+    elim k.not-then-not-quick-2.branch [
+      | inl early ↦
+        let quick = k.surely_short-quick.ensures.value early.if-not-quick-2.is in
+        assemble (specs.Quick k.args.d.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0)
+          _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some (k.ramp-first.result.0, k.settle-hold.result,
+          k.if-cruise-2.c, k.ramp-second.result.0, k.ramp-second.result.1))
+          cases chosen hv0v hvfv searching word (inl quick)
+          (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
+          (k.settle-hold.ensures.value ha hj caps.0 caps.1)
+          (λ short long built s b. (b, inl quick))
+      | inr late ↦
+        let exact : (specs.RT k.args.a.now.0 k.args.j.now.0
+          (Q.max k.args.v0.now.0 k.args.vf.now.0 ⊟ Q.min k.args.v0.now.0 k.args.vf.now.0) ≤ℝ rat {R = ℝ} specs.longest)
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ true)
+            → specs.Lag k.args.a.now.0 k.args.j.now.0 k.args.v.now.0 k.args.v0.now.0 k.args.vf.now.0
+              ≤ℝ rat {R = ℝ} (specs.room k.args.d.now.0 k.args.v.now.0))
+        × ((k.after-if-side.direct ≡ false) → (k.if-direct.cruise ≡ false)
+            → specs.RootBrief k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.a.now.0 k.args.j.now.0 true) =
+      elim k.not-then-not-quick.branch [
+          | inl w ↦ absurd (false≢true (sym late.if-not-quick-2.is ∙ w.if-not-quick.is))
+          | inr w ↦ (w.fits.ensures.value ha hj hv0v hvfv).0 w.if-not-fits.is
         ] in
-        let sf : k.after-if-not-direct.search ≡ false = elim k.after-if-not-direct.branch [
-          | inl w ↦ absurd (not_false _ wd.direct-is w.if-not-direct.is)
-          | inr w ↦ w.search-is
-        ] in
-        let c0 : k.if-cruise-2.c ≡ 0 = elim k.if-cruise-2.branch [
-          | inl w ↦ absurd (not_false _ w.if-cruise-2.is cf)
-          | inr w ↦ w.c-is
-        ] in
-        (k.if-cruise.cap.0, k.after-if-not-direct.search,
-         inl (cap.2 cf, sf, r_antisymm _ _ (d0.0 wd.if-side.is) (d0.2 wd.if-side-then-side.is), c0),
-         first, second)
-      | inr wn ↦
-        let strict : specs.D0real k.args.a.now.0 k.args.j.now.0 k.args.v0.now.0 k.args.vf.now.0
-            <ℝ rat {R = ℝ} k.args.d.now.0 = elim wn.not-then-side.branch [
-          | inl w ↦ d0.1 w.if-side.is
-          | inr w ↦ absurd (d0.3 w.if-side-then-side.is up)
-        ] in
-        elim k.if-direct.branch [
-          | inl w ↦ absurd (not_false _ w.if-direct.is wn.direct-is)
-          | inr w ↦
-            let at = w.b_le-cruise.ensures.value ha hj hv0v hvfv in
-            elim (bool_cases k.if-direct.cruise) [
-              | inl ct ↦
-                let sf : k.after-if-not-direct.search ≡ false = elim k.after-if-not-direct.branch [
-                  | inl w3 ↦ absurd (not_false _ ct w3.if-not-cruise.is)
-                  | inr w3 ↦ w3.search-is
-                ] in
-                let cr : specs.CruiseLast k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
-                    k.args.a.now.0 k.args.j.now.0 0 specs.top k.if-cruise-2.c = elim k.if-cruise-2.branch [
-                  | inl w4 ↦ subst (λ z. specs.CruiseLast k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0
-                        k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 0 specs.top z)
-                      (sym w4.c-is) (w4.find_cruise-c.ensures.value ha hj hv0v hvfv)
-                  | inr w4 ↦ absurd (not_false _ ct w4.if-cruise-2.is)
-                ] in
-                (k.if-cruise.cap.0, k.after-if-not-direct.search,
-                 inr (inl (cap.3 ct, sf, strict, at.0 (sym w.cruise-is ∙ ct), cr)), first, second)
-              | inr cf ↦
-                let st : k.after-if-not-direct.search ≡ true = elim k.after-if-not-direct.branch [
-                  | inl w3 ↦ w3.search-is
-                  | inr w3 ↦ elim w3.not-then-not-direct.branch [
-                    | inl w4 ↦ absurd (not_false _ w4.if-not-direct.is wn.direct-is)
-                    | inr w4 ↦ absurd (not_false _ w4.if-not-cruise.is cf)
-                  ]
-                ] in
-                let c0 : k.if-cruise-2.c ≡ 0 = elim k.if-cruise-2.branch [
-                  | inl w4 ↦ absurd (not_false _ w4.if-cruise-2.is cf)
-                  | inr w4 ↦ w4.c-is
-                ] in
-                (k.if-cruise.cap.0, k.after-if-not-direct.search,
-                 inr (inr (cap.2 cf, st, strict, at.1 (sym w.cruise-is ∙ cf), c0)), first, second)
-            ]
-        ]
+        assemble (false ≡ true) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some (k.ramp-first.result.0, k.settle-hold.result,
+          k.if-cruise-2.c, k.ramp-second.result.0, k.ramp-second.result.1))
+          cases chosen hv0v hvfv searching word (inr exact)
+          (k.ramp-first.ensures.value ha hj caps.0 caps.1) (k.ramp-second.ensures.value ha hj caps.0 caps.1)
+          (k.settle-hold.ensures.value ha hj caps.0 caps.1)
+          (λ short long built s b. elim s [
+            | inl bad ↦ absurd (false≢true bad)
+            | inr s' ↦ (b, inr (s', late.within_time.ensures.value late.if-not-within_time.is))
+          ])
     ]
 
 pub motion-solve-returns {𝓁} : motion-solve-returns-goal {𝓁}
 motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [
-  | inl way ↦ subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z)
-      (sym way.value-is)
-      (inl (refl, way.solve_upper-p.ensures.value ha hj hv0v hvfv
-        ((k.d0_cmp-side.ensures.value ha hj).2 way.if-side.is)))
+  | inl way ↦
+    let got = way.solve_upper.ensures.value ha hj hv0v hvfv
+        ((k.d0_cmp-side.ensures.value ha hj).2 way.if-side.is) in
+    let goal : (z : _) → way.match-solve_upper.value ≡ z → Type 1 = λ z _.
+      specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z in
+    let inner : specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0
+        k.args.j.now.0 way.match-solve_upper.value = elim way.match-solve_upper.branch [
+      | inl w ↦ subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+            k.args.a.now.0 k.args.j.now.0 z) (sym w.value-is)
+          (inl (refl, subst (λ z. specs.Solved k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+              k.args.a.now.0 k.args.j.now.0 z) w.in-Some.is got))
+      | inr w ↦ subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+            k.args.a.now.0 k.args.j.now.0 z) (sym w.value-is)
+          (inl (subst (λ z. specs.Solved k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+              k.args.a.now.0 k.args.j.now.0 z) w.in-None.is got))
+    ] in
+    subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z)
+      (sym way.value-is) inner
   | inr way ↦
     let md : way.minus-md.result.0 ≡ Q.neg k.args.d.now.0 =
       way.minus-md.ensures.value ∙ ap Q.neg way.copy.ensures.value in
@@ -746,40 +1439,60 @@ motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [
           (sym mvf)
           (subst (λ z. specs.D0real k.args.a.now.0 k.args.j.now.0 (Q.neg k.args.v0.now.0) (Q.neg k.args.vf.now.0) ≤ℝ rat {R = ℝ} z)
             (sym md) flip)) in
+    let got = way.solve_upper-else-side.ensures.value ha hj le0 lef upper in
     let solved = subst (λ z. specs.Solved z (Q.neg k.args.v0.now.0) (Q.neg k.args.vf.now.0)
-        k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-p-else-side.result)
+        k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-else-side.result)
       (md)
       (subst (λ z. specs.Solved way.minus-md.result.0 z (Q.neg k.args.vf.now.0)
-          k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-p-else-side.result)
+          k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-else-side.result)
         (mv0)
         (subst (λ z. specs.Solved way.minus-md.result.0 way.minus-mv0.result.0 z
-            k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-p-else-side.result)
-          (mvf) (way.solve_upper-p-else-side.ensures.value ha hj le0 lef upper))) in
+            k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 way.solve_upper-else-side.result)
+          (mvf) got)) in
+    let inner : specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0
+        k.args.j.now.0 way.match-solve_upper-else-side.value = elim way.match-solve_upper-else-side.branch [
+      | inl w ↦ subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+            k.args.a.now.0 k.args.j.now.0 z) (sym w.value-is)
+          (inr (refl, subst (λ z. specs.Solved (Q.neg k.args.d.now.0) (Q.neg k.args.v0.now.0) (Q.neg k.args.vf.now.0)
+              k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z) w.in-Some-solve_upper.is solved))
+      | inr w ↦ subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0
+            k.args.a.now.0 k.args.j.now.0 z) (sym w.value-is)
+          (inr (subst (λ z. specs.Solved (Q.neg k.args.d.now.0) (Q.neg k.args.v0.now.0) (Q.neg k.args.vf.now.0)
+              k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z) w.in-None-solve_upper.is solved))
+    ] in
     subst (λ z. specs.SolvedAny k.args.d.now.0 k.args.v0.now.0 k.args.vf.now.0 k.args.v.now.0 k.args.a.now.0 k.args.j.now.0 z)
-      (sym way.value-is) (inr (refl, solved))
+      (sym way.value-is) inner
 ]
 
--- The verified answer: the words the solver returns are safe and fastest.
+-- The verified answer: the words the solver returns are safe and fastest, and
+-- each error is returned only for what it names.
 pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
-check-fastest-returns-clause-optimal k inputs =
+check-fastest-returns-clause-optimal k =
     let d = k.args.d in
     let v0 = k.args.v0 in
     let vf = k.args.vf in
     let v = k.args.v in
     let a = k.args.a in
     let j = k.args.j in
+    let input : specs.Inputs d v0 vf v a j =
+      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
+       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
+       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+       k.finite-3.ensures.value k.if-not-finite-3.is) in
     let ed = k.decode.ensures.value in
     let e0 = k.decode-2.ensures.value in
     let ef = k.decode-3.ensures.value in
     let ev = k.decode-4.ensures.value in
     let ea = k.decode-5.ensures.value in
     let ej = k.decode-6.ensures.value in
-    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) inputs.1.0 inputs.1.1).0 in
-    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) inputs.2.0 inputs.2.1).0 in
-    let start : specs.value v0 ≼ specs.value v = inputs.6 in
-    let stop : specs.value vf ≼ specs.value v = inputs.8 in
-    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin inputs.5 (reify qatom) unfold qfollows in tt in
-    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin inputs.7 (reify qatom) unfold qfollows in tt in
+    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) input.1.0 input.1.1).0 in
+    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) input.2.0 input.2.1).0 in
+    let start : specs.value v0 ≼ specs.value v = input.3.1 in
+    let stop : specs.value vf ≼ specs.value v = input.4.1 in
+    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin input.3.0 (reify qatom) unfold qfollows in tt in
+    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin input.4.0 (reify qatom) unfold qfollows in tt in
     let solved = k.solve.ensures.value
         (subst (λ z. Q.𝟘 ≺ z) (sym ea) pa)
         (subst (λ z. Q.𝟘 ≺ z) (sym ej) pj)
@@ -799,4 +1512,10 @@ check-fastest-returns-clause-optimal k inputs =
         z k.decode-6.result.0 k.solve.result) ea s4 in
     let s6 = subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf) (specs.value v)
         (specs.value a) z k.solve.result) ej s5 in
-    answer d v0 vf v a j k.solve.result inputs s6
+    let have = answer d v0 vf v a j k.solve.result input s6 in
+    elim k.match-solve.branch [
+      | inl w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
+          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-Some.is have)
+      | inr w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
+          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-None.is have)
+    ]

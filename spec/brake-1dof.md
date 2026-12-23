@@ -46,7 +46,7 @@ least such `T`, and the stop that achieves it is an envelope itself.** Proved in
 an equality. Its envelope keeps the velocity within `±v_max` because the state is within the limits: the velocity
 rises by at most `a0²/2j` first, then moves monotonically to 0.
 
-[`tests/stop_opt.py`](../tests/stop_opt.py) finds `T_opt` numerically: exact integrals of the piecewise-linear
+[`tests/check.py`](../tests/check.py) with `brake --oracle` finds `T_opt` numerically: exact integrals of the piecewise-linear
 envelopes, then bisection. It matches Ruckig's time-optimal stop on all 20,000 states, to a relative `1.8e-9`,
 which is the bisection's tolerance.
 
@@ -186,16 +186,16 @@ function.
 
 ## Checked by tests
 
-[`tests/brake.py`](../tests/brake.py) draws 20,000 random states within the limits and runs Ruckig's
+[`tests/cases.py`](../tests/cases.py) with `brake` draws 20,000 random states within the limits and runs Ruckig's
 time-optimal stop (velocity interface, target velocity and acceleration 0):
 
 - No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound uses **99.95 %** of it.
 - On these states the two-phase stop of `Brake.exists_stop` is at most **1.67×** as long as the optimal stop.
 
-`tests/check_profiles.py brake CASES RESULTS --strict` checks the binary's rows, including which inputs
+`tests/check.py brake CASES RESULTS --strict` checks the binary's rows, including which inputs
 are rejected and with which error, recomputes the end values, and checks the real whole-profile limits,
-total time bounds, endpoints and optimal envelope time with rational arithmetic. `tests/brake.py cases --profiles` includes
+total time bounds, endpoints and optimal envelope time with rational arithmetic. `tests/cases.py brake --profiles` includes
 the limit corners, zero and subnormal states, and states with tight velocity headroom or
 at the switch between the two stopping envelopes.
-[`tests/brake_range.py`](../tests/brake_range.py) runs the binary at the edges of the accepted range, at
+[`tests/range_test.py`](../tests/range_test.py) (`brake`) runs the binary at the edges of the accepted range, at
 stops within a few ulps of `7e3 s`, and across the range, without Ruckig.

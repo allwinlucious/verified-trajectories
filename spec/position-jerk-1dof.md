@@ -142,17 +142,17 @@ I/O and parsing are outside the verified function.
 
 ## Checked by tests
 
-[`tests/pjerk.py`](../tests/pjerk.py) compares `T*` with Ruckig's duration (position interface, one DoF, rest
+[`tests/check.py`](../tests/check.py) with `position_jerk --oracle` compares `T*` with Ruckig's duration (position interface, one DoF, rest
 to rest, `max_jerk` set). On 20,048 moves Ruckig is within **2.99 ulp** of `T*`, reaches `D` within `1e-8`, and keeps its
 velocity within `v_max`.
 
-`tests/check_profiles.py position_jerk CASES RESULTS` strictly checks the binary's rows, recomputes
+`tests/check.py position_jerk CASES RESULTS` strictly checks the binary's rows, recomputes
 the end values, and checks the real whole-profile limits, total duration, distance and optimum with
-rational arithmetic. `tests/pjerk.py cases --profiles` includes the bound corners, the floats
+rational arithmetic. `tests/cases.py position_jerk --profiles` includes the bound corners, the floats
 adjacent to both kinds of regime boundaries, and subnormal distances. The Ruckig comparison above was made on the
-earlier range.
+earlier range; [docs/ruckig-comparison.md](../docs/ruckig-comparison.md) has the one over this range.
 
-[`tests/position_jerk_range.py`](../tests/position_jerk_range.py) runs the binary at the edges of this range and across
+[`tests/range_test.py`](../tests/range_test.py) (`position_jerk`) runs the binary at the edges of this range and across
 it, including distances within a few ulps of the longest move on both sides, and judges every row, errors included,
-with `tests/check_profiles.py`: 31,290 cases for each of three seeds, no failures, worst duration error
+with `tests/check.py`: 31,290 cases for each of three seeds, no failures, worst duration error
 `1.27·2⁻⁵²·T*`.

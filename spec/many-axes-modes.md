@@ -16,10 +16,8 @@ accelerations obeying the state conditions, and a common trajectory duration `T 
 library's range or a disabled axis's finite-state condition is `ErrorInvalidInput`; a valid group whose common
 duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). Accuracy bounds are
 relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
-binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries apart
-from `velocity`, `position`, `scurve`, `brake`, `position_jerk`, `velocity_state` and `position_state` still
-have their old range and old bounds (stated exactly in each solver spec's status paragraph); no many-axis
-binary exists yet.
+binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries have this
+range and relative bounds; no many-axis binary exists yet.
 
 ## Input
 
@@ -256,7 +254,7 @@ fallback), disabled axes, replanning, and every float-level guarantee are unprov
 |---|---|
 | the two blocked examples above | `T = 4`, both axes on target at `T` |
 | rest to rest, 2–8 axes, `Time` | `T = max Tᵢ*` |
-| random states, 2–8 axes, `Time` | common duration agrees with `tests/sync.py`; every axis passes guarantee 1 |
+| random states, 2–8 axes, `Time` | common duration agrees with `tests/check.py`; every axis passes guarantee 1 |
 | the phase example above, `Time` and `Phase` | `10.1` and `12`; with `Phase`, `p₁(t) = p₂(t)` |
 | collinear input with a negative `uᵢ` and one `uᵢ = 0` | straight line; the zero axis stays |
 | collinear input, one component changed by 1 ulp | fallback to `Time`, reported |

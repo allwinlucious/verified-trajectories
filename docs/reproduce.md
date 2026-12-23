@@ -28,35 +28,35 @@ docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py
 
 # Ruckig against the spec
 mkdir -p build
-docker compose run --rm -T py python tests/cases.py > build/cases.txt
+docker compose run --rm -T py python tests/cases.py velocity > build/cases.txt
 docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
-docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
-for p in position jerk; do
-  docker compose run --rm -T py python tests/cases_duration.py $p > build/cases_$p.txt
+docker compose run --rm -T py python tests/check.py velocity build/cases.txt build/ruckig.txt --oracle
+for p in position scurve; do
+  docker compose run --rm -T py python tests/cases.py $p > build/cases_$p.txt
   docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
-  docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
+  docker compose run --rm -T py python tests/check.py $p build/cases_$p.txt build/ruckig_$p.txt --oracle
 done
-docker compose run --rm -T py python tests/pjerk.py cases > build/cases_pjerk.txt
+docker compose run --rm -T py python tests/cases.py position_jerk > build/cases_pjerk.txt
 docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
-docker compose run --rm -T py python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt
-docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
+docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt --oracle
+docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
 docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
+docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle
 ```
 
-The other problems (`vstate`, `pstate`, `pjstate`, `pjgeneral`, `sync`) follow the same pattern; the exact commands
-are the steps of [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
+The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general`, `sync`)
+follow the same pattern; the exact commands are the steps of
+[`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
-## Figures, and the numerical blend checks
+## Figures
 
 ```sh
-docker compose run --rm py python tools/animate.py
-docker compose run --rm py python tools/ruckig_plots.py
-docker compose run --rm py python tools/blend_plots.py
-docker compose run --rm py python tools/blend.py
+docker compose run --rm py python tools/benchmark.py animate
+docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```
 
-Each figure script writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
+Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
+The old numerical blend experiments were removed; they are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`.
 
 ## The Rattle binaries
 
@@ -70,11 +70,24 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 ```
 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
-`tests/check.py build/cases.txt results.txt --strict`.
+`tests/check.py velocity build/cases.txt results.txt --strict`.
 
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 262,593
-cases, checks every answer strictly, compares every duration with the exact optimum, and redraws the figures of the README and the wiki
-(about a minute). The measurements, with the SHA-256 of each binary, are in
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs all eight binaries on 714,391
+cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
+the README and the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
+
+[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the eight binaries with Ruckig over their whole input
+range ([results](ruckig-comparison.md)); [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) then replays both
+sides' end states exactly:
+
+```sh
+tools/ruckig_range.sh
+docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py
+docker compose run --rm py python tools/benchmark.py ruckig
+```
+
+Speed is measured on native x86-64 Linux with [`jobs/bench_job.sh`](../jobs/bench_job.sh)
+([results](benchmark.md)).
