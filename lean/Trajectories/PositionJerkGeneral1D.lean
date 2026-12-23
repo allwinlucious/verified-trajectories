@@ -567,4 +567,95 @@ theorem tClosed_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
     (by simpa [settled] using h0) (by simpa [settled] using hf)]
   exact tStar_zero_accel hv ha hj h0 hf
 
+/-! ### All feasible durations (spec/many-axes-modes.md) -/
+
+/-- **Every boundary of the feasible set is an envelope contact,** so it is one of the finitely many candidate
+roots, not only the first one. -/
+theorem frontier_feasible_subset_roots (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+    frontier {T | ∃ a, Motion D v0 a0 vf af V A J T a} ⊆ roots D v0 a0 vf af V A J := by
+  intro T hT
+  have closed : IsClosed {T | ∃ a, Motion D v0 a0 vf af V A J T a} :=
+    closed_feasible hj continuous_id continuous_const
+  rw [closed.frontier_eq] at hT
+  obtain ⟨⟨a, hm⟩, hi⟩ := hT
+  by_contra hroot
+  refine hi (mem_interior_iff_mem_nhds.mpr ?_)
+  have l := normalized hj h0 ha0 hs
+  have r : Safe (vf/J) (-(af/J)) (V/J) (A/J) := by
+    simpa only [neg_div] using normalized hj hf (by simpa using haf : |-af| ≤ A) he
+  have pos := div_pos ha hj
+  have norm := scale (inv_pos.mpr hj) hm
+  rw [inv_mul_cancel₀ hj.ne'] at norm
+  simp only [← div_eq_inv_mul] at norm
+  have miss : ¬Upper (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) T := fun h =>
+    hroot (Or.inl ((root_iff_upper pos (div_pos hv hj) l).mpr h))
+  have miss' : ¬Upper (-(D/J)) (-(v0/J)) (-(a0/J)) (-(vf/J)) (-(af/J)) (V/J) (A/J) T := fun h =>
+    hroot (Or.inr ((root_iff_upper pos (div_pos hv hj) (safe_neg l)).mpr h))
+  filter_upwards [above l r norm miss, above (safe_neg l) (safe_neg r) (reflection norm) miss']
+    with t ⟨U, hu, du⟩ ⟨L, hl, dl⟩
+  have high := hu.greatest l r
+  have low := hl.greatest (safe_neg l) (safe_neg r)
+  obtain ⟨b, hb⟩ := low.1
+  have bot := reflection hb
+  simp only [neg_neg] at bot
+  have haf' : |af/J| ≤ A/J := by simpa using r.2.1
+  have mid : ∃ g, Motion (D/J) (v0/J) (a0/J) (vf/J) (af/J) (V/J) (A/J) 1 t g := by
+    apply (exists_motion_iff pos zero_lt_one l.2.1 haf').mpr
+    refine ⟨((exists_motion_iff pos zero_lt_one l.2.1 haf').mp high.1).1,
+      -L, U, ⟨⟨_, bot⟩, ?_⟩, high, by linarith, du.le⟩
+    rintro d ⟨c, m⟩
+    exact neg_le.mp (low.2 ⟨_, reflection m⟩)
+  obtain ⟨g, hg⟩ := mid
+  exact ⟨_, by simpa only [mul_div_cancel₀ _ hj.ne', mul_one] using scale hj hg⟩
+
+/-- **Every long enough duration is feasible:** remove `a0`, stop, wait any time, cover the remaining distance
+from rest and add `af`. -/
+theorem eventually_exists_motion (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
+    (h0 : |v0| ≤ V) (ha0 : |a0| ≤ A) (hf : |vf| ≤ V) (haf : |af| ≤ A)
+    (hs : |settled v0 a0 J| ≤ V) (he : |settled vf (-af) J| ≤ V) :
+    ∃ B, ∀ T ≥ B, ∃ a, Motion D v0 a0 vf af V A J T a := by
+  obtain ⟨d, r, b, hb⟩ := ramp hj h0 ha0 hs
+  obtain ⟨_, s, c, hc⟩ := ramp hj hf (by simpa using haf) he
+  let f (t : ℝ) := -c (s - t)
+  let w := settled vf (-af) J
+  let e := ∫ t in (0)..s, vel w f t
+  have flip {t} (ht : t ∈ Icc 0 s) : s - t ∈ Icc 0 s :=
+    ⟨sub_nonneg.mpr ht.2, sub_le_self _ ht.1⟩
+  have rev (t) (ht : t ∈ Icc 0 s) : vel w f t = vel vf c (s - t) := by
+    change vel (settled vf (-af) J) _ _ = _
+    rw [vel, velocity_reverse (continuousOn_of_jerk hj.le hc.jerk_bound) ht, ← hc.vel_end, vel, vel]
+    ring
+  have tail : Motion e w 0 vf af V A J s f := by
+    refine ⟨hc.time_nonneg, rfl, ?_, by simp [f, hc.acc_end], by simp [f, hc.acc_start],
+      fun t ht => by rw [rev t ht]; exact hc.vel_bound _ (flip ht),
+      fun t ht => by simpa [f] using hc.acc_bound _ (flip ht), ?_⟩
+    · rw [rev _ ⟨hc.time_nonneg, le_rfl⟩, sub_self]
+      simp [vel, velocity]
+    · intro t ht u hu
+      unfold f
+      rw [neg_sub_neg, ← show s - t - (s - u) = u - t by ring]
+      exact hc.jerk_bound _ (flip hu) _ (flip ht)
+  have z : |(0 : ℝ)| ≤ V := by simpa using hv.le
+  obtain ⟨_, m1⟩ := PositionJerkState1D.exists_motion (D := 0) hv ha hj hs z
+  obtain ⟨_, m2⟩ := PositionJerkState1D.exists_motion (D := D - d - e) hv ha hj z he
+  obtain ⟨_, left⟩ := hb.join m1 hj.le
+  obtain ⟨_, right⟩ := m2.join tail hj.le
+  set t1 := r + PositionJerkState1D.tStar 0 (settled v0 a0 J) 0 V A J with ht1
+  set t2 := PositionJerkState1D.tStar (D - d - e) 0 (settled vf (-af) J) V A J + s with ht2
+  refine ⟨t1 + t2, fun T hT => ?_⟩
+  have wait : Motion 0 0 0 0 0 V A J (T - (t1 + t2)) (fun _ => 0) := by
+    refine ⟨sub_nonneg.mpr hT, ?_, ?_, rfl, rfl, ?_, ?_, ?_⟩
+    · simp [vel, velocity]
+    · simp [vel, velocity]
+    · intro t _; simp [vel, velocity, hv.le]
+    · intro t _; simp [ha.le]
+    · intro x _ y _; simp [mul_nonneg hj.le (abs_nonneg _)]
+  obtain ⟨_, x⟩ := left.join wait hj.le
+  obtain ⟨g, y⟩ := x.join right hj.le
+  rw [show d + 0 + 0 + (D - d - e + e) = D by ring,
+    show t1 + (T - (t1 + t2)) + t2 = T by ring] at y
+  exact ⟨g, y⟩
+
 end Trajectories.PositionJerkGeneral1D

@@ -19,3 +19,6 @@ import Trajectories.PositionJerkContact1D
 import Trajectories.PositionJerkRoots1D
 import Trajectories.PositionJerkGeneral1D
 import Trajectories.SyncGeneral
+import Trajectories.Durations
+import Trajectories.ManyAxes
+import Trajectories.PhaseSync
