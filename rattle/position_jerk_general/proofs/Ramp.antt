@@ -1,0 +1,224 @@
+-- The area for a peak p below the limit and a level z ≤ 0 without holds, times 4.
+-- With x = p + z and e = p - z it is x^3 + 4 (l + r) x - c e, where x e = c > 0.
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.position_jerk_general.crate.proofs.Compete use times_nonneg
+from Rattle.position_jerk_general.crate.proofs.Bent use passed, reached, starts
+from Rattle.position_jerk_general.crate.proofs.Upper use classical
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt-pos, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, rat-pos, ≤_antisymm, ≤_of_not-≤, ≤_of_<
+from reals.Field.Strict use inv-pos, pos_of_mul-pos
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_of_squares
+from RattleFloats.Solve.Rat use atom as qatom, follows as qfollows, lin as qlin
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+-- Dividing an inequality by a positive factor.
+pub strip : (k y : ℝ) → 𝟘 < k → 𝟘 ≤ k * y → 𝟘 ≤ y
+strip k y kp h =
+    mul_cancel ℝ_algebra 𝟘 y k (λ bad. not-lt_of_≤ _ _ bad kp) (lin h (reify atom) unfold follows in tt)
+
+mod _ (s c : ℝ) (cp : 𝟘 < c) where
+
+  abbrev Point : Type 1
+  Point = (x : ℝ) × (e : ℝ) × (𝟘 ≤ x) × (𝟘 ≤ e) × (x * e ≡ c)
+
+  abbrev at : Point → ℝ
+  at q = q.0 * q.0
+
+  abbrev pub ramped : ℝ → ℝ → ℝ
+  ramped x e = x * x * x + rat (4 // 1) * s * x - c * e
+
+  -- Eight times the rate at which the area grows with the time.
+  abbrev pub lean : ℝ → ℝ → ℝ
+  lean x e = rat (3 // 1) * x * x + rat (4 // 1) * s + e * e
+
+  positive : (q : Point) → 𝟘 < q.0
+  positive (x, e, x0, e0, xe) = pos_of_mul-pos e x e0 (subst (λ y. 𝟘 < y) (sym xe ∙ ring (reify atom) (unfold alike in tt)) cp)
+
+  both : (q q' : Point) → 𝟘 < q.0 * q'.0
+  both q q' = mul-pos _ _ (positive q) (positive q')
+
+  sum : (q q' : Point) → ℝ
+  sum (x, e, _, _, _) (y, g, _, _, _) = x * x + x * y + y * y + rat (4 // 1) * s + e * g
+
+  -- The increase is (y - x) times this sum.
+  steps : (q q' : Point) → ramped q'.0 q'.1 - ramped q.0 q.1 ≡ (q'.0 - q.0) * sum q q'
+  unfolding sum
+  steps (x, e, x0, e0, xe) (y, g, y0, g0, yg) =
+      to_≡ (lin (multiple g (of_≡ xe) & multiple e (of_≡ yg)) (reify atom) unfold follows in tt)
+
+  abbrev quad : ℝ → ℝ
+  quad X = rat (3 // 1) * X * X + rat (4 // 1) * s * X + c * c
+
+  increase : (q q' : Point) → q.0 ≤ q'.0 → 𝟘 ≤ quad (q.0 * q'.0) → ramped q.0 q.1 ≤ ramped q'.0 q'.1
+  unfolding sum
+  increase q q' xy h =
+      let (x, e, x0, e0, xe) = q in
+      let (y, g, y0, g0, yg) = q' in
+      let cc : x * y * (e * g) ≡ c * c = to_≡ (lin (multiple (y * g) (of_≡ xe) & multiple c (of_≡ yg)) (reify atom) unfold follows in tt) in
+      let P0 = ≤_of_< _ _ (both q q') in
+      let sq = times_nonneg _ _ P0 (square_nonneg ℝ_algebra (x - y)) in
+      let S0 : 𝟘 ≤ sum q q' = strip (x * y) _ (both q q')
+        (lin (h & sq & of_≡ cc) (reify atom) unfold follows in tt) in
+      lin (times_nonneg (y - x) _ (lin xy (reify atom) unfold follows in tt) S0 & of_≡ (steps q q')) (reify atom) unfold follows in tt
+
+  -- Without a turning point the area only rises.
+  pub ramp_straight : (𝟘 ≤ s) ⊎ (rat (4 // 1) * s * s ≤ rat (3 // 1) * c * c)
+      → (q q' : Point) → q.0 ≤ q'.0 → ramped q.0 q.1 ≤ ramped q'.0 q'.1
+  ramp_straight none q q' xy =
+      let π = q.0 * q'.0 in
+      let P0 = ≤_of_< _ _ (both q q') in
+      increase q q' xy (elim none [
+        | inl s0 ↦ lin (s0 ✕ P0 & square_nonneg ℝ_algebra π & square_nonneg ℝ_algebra c) (reify atom) unfold follows in tt
+        | inr small ↦ mul_cancel ℝ_algebra _ _ (rat (3 // 1)) (λ bad. not-lt_of_≤ _ _ bad (rat-pos ℝ (3 // 1) (λ h. qlin h (reify qatom) unfold qfollows in tt)))
+            (lin (small & square_nonneg ℝ_algebra (rat (3 // 1) * π + rat (2 // 1) * s)) (reify atom) unfold follows in tt)
+      ])
+
+  mod _ (n : ℝ) (n0 : 𝟘 ≤ n) (root : n * n ≡ rat (4 // 1) * s * s - rat (3 // 1) * c * c) (sn : s ≤ 𝟘) where
+
+    abbrev pub ridge : ℝ
+    ridge = neg (rat (1 // 3) * (s + s + n))
+
+    abbrev dale : ℝ
+    dale = neg (rat (1 // 3) * (s + s - n))
+
+    factors : (X : ℝ) → quad X ≡ rat (3 // 1) * ((X - ridge) * (X - dale))
+    factors X = to_≡ (lin (of_≡ root) (reify atom) unfold follows in tt)
+
+    order : ridge ≤ dale
+    order = lin n0 (reify atom) unfold follows in tt
+
+    ridge0 : 𝟘 ≤ ridge
+    ridge0 =
+        let n_le : n ≤ neg (s + s) = ≤_of_squares ℝ_algebra n (neg (s + s)) (lin sn (reify atom) unfold follows in tt)
+          (lin (of_≡ root & square_nonneg ℝ_algebra c) (reify atom) unfold follows in tt) in
+        lin n_le (reify atom) unfold follows in tt
+
+    pub ridge_pos : 𝟘 < ridge
+    ridge_pos =
+        pos_of_mul-pos (rat (3 // 1) * dale) ridge (lin (order & ridge0) (reify atom) unfold follows in tt)
+          (subst (λ y. 𝟘 < y) (to_≡ (lin (of_≡ root) (reify atom) unfold follows in tt)) (mul-pos _ _ cp cp))
+
+    outside : (X : ℝ) → (X ≤ ridge) ⊎ (dale ≤ X) → 𝟘 ≤ quad X
+    outside X side = elim side [
+      | inl h ↦ lin (times_nonneg (ridge - X) (dale - X) (lin h (reify atom) unfold follows in tt)
+          (lin (h & order) (reify atom) unfold follows in tt) & of_≡ (factors X)) (reify atom) unfold follows in tt
+      | inr h ↦ lin (times_nonneg (X - ridge) (X - dale) (lin (h & order) (reify atom) unfold follows in tt)
+          (lin h (reify atom) unfold follows in tt) & of_≡ (factors X)) (reify atom) unfold follows in tt
+    ]
+
+    within : (X : ℝ) → ridge ≤ X → X ≤ dale → quad X ≤ 𝟘
+    within X lo hi = lin (times_nonneg (X - ridge) (dale - X) (lin lo (reify atom) unfold follows in tt)
+        (lin hi (reify atom) unfold follows in tt) & of_≡ (factors X)) (reify atom) unfold follows in tt
+
+    unsquare : (q q' : Point) → at q ≤ at q' → q.0 ≤ q'.0
+    unsquare q q' h = ≤_of_squares ℝ_algebra _ _ q'.2 h
+
+    pub ridge_rise : (q q' : Point) → at q ≤ at q' → at q' ≤ ridge → ramped q.0 q.1 ≤ ramped q'.0 q'.1
+    ridge_rise q q' h top =
+        let xy = unsquare q q' h in
+        increase q q' xy (outside _ (inl (lin (mul_mono ℝ_algebra _ _ q'.0 q'.2 xy & top) (reify atom) unfold follows in tt)))
+
+    ridge_climb : (q q' : Point) → dale ≤ at q → at q ≤ at q' → ramped q.0 q.1 ≤ ramped q'.0 q'.1
+    ridge_climb q q' low h =
+        let xy = unsquare q q' h in
+        increase q q' xy (outside _ (inr (lin (mul_mono ℝ_algebra _ _ q.0 q.2 xy & low) (reify atom) unfold follows in tt)))
+
+    -- The rate has the sign of the quadratic.
+    scaled : (q : Point) → at q * lean q.0 q.1 ≡ quad (at q)
+    scaled (x, e, x0, e0, xe) =
+        to_≡ (lin (multiple (x * e + c) (of_≡ xe)) (reify atom) unfold follows in tt)
+
+    leans : (q : Point) → ridge ≤ at q → at q ≤ dale → lean q.0 q.1 ≤ 𝟘
+    leans q lo hi =
+        lin (strip (at q) (neg (lean q.0 q.1)) (both q q)
+          (lin (within _ lo hi & of_≡ (scaled q)) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+    ridge_fall : (q q' : Point) → ridge ≤ at q → at q ≤ at q' → at q' ≤ dale → ramped q'.0 q'.1 ≤ ramped q.0 q.1
+    unfolding sum
+    ridge_fall q q' lo h hi =
+        let xy = unsquare q q' h in
+        let one = leans q lo (≤_trans _ _ _ h hi) in
+        let two = leans q' (≤_trans _ _ _ lo h) hi in
+        let (x, e, _, _, _) = q in
+        let (y, g, _, _, _) = q' in
+        let S0 : 𝟘 ≤ neg (sum q q') =
+          lin (one & two & square_nonneg ℝ_algebra (x - y) & square_nonneg ℝ_algebra (e - g)) (reify atom) unfold follows in tt in
+        lin (times_nonneg (y - x) _ (lin xy (reify atom) unfold follows in tt) S0 & of_≡ (steps q q')) (reify atom) unfold follows in tt
+
+    -- The question "past the ridge?", as the program asks it.
+    pub ridge_past : (q : Point) → (lean q.0 q.1 ≤ 𝟘) ⊎ (q.1 * q.1 ≤ rat (3 // 1) * q.0 * q.0) → ridge ≤ at q
+    ridge_past q side = classical (ridge ≤ at q) _ _ (λ h. h) (λ less.
+        let X0 : 𝟘 ≤ at q = square_nonneg ℝ_algebra q.0 in
+        let below = ≤_of_not-≤ _ _ less in
+        elim side [
+          | inl h ↦
+            let k = lin (of_≡ (scaled q) & of_≡ (factors (at q)) & h ✕ X0) (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra _ _ (dale - at q) (λ bad. less (lin (bad & order) (reify atom) unfold follows in tt)) k
+          | inr h ↦
+            let (x, e, x0, e0, xe) = q in
+            let cc : at q * (e * e) ≡ rat (3 // 1) * ridge * dale =
+              to_≡ (lin (multiple (x * e + c) (of_≡ xe) & of_≡ root) (reify atom) unfold follows in tt) in
+            let big : ridge * dale ≤ at q * at q =
+              lin (mul_mono ℝ_algebra _ _ (at q) X0 h & of_≡ cc) (reify atom) unfold follows in tt in
+            ≤_of_squares ℝ_algebra _ _ X0
+              (lin (big & mul_mono ℝ_algebra _ _ ridge ridge0 order) (reify atom) unfold follows in tt)
+        ])
+
+    pub past_ridge : (q : Point) → ridge ≤ at q → (lean q.0 q.1 ≤ 𝟘 → ⊥) → q.1 * q.1 ≤ rat (3 // 1) * q.0 * q.0
+    past_ridge q lo up =
+        let (x, e, x0, e0, xe) = q in
+        let far : dale ≤ at q = ≤_of_not-≤ _ _ (λ h. up (leans q lo h)) in
+        let cc : at q * (e * e) ≡ rat (3 // 1) * ridge * dale =
+          to_≡ (lin (multiple (x * e + c) (of_≡ xe) & of_≡ root) (reify atom) unfold follows in tt) in
+        let d0 : 𝟘 ≤ dale = ≤_trans _ _ _ ridge0 order in
+        let gap = strip (at q) (rat (3 // 1) * x * x - e * e) (both q q)
+          (lin (of_≡ cc & mul_mono ℝ_algebra _ _ dale d0 order & mul_mono ℝ_algebra _ _ dale d0 far
+            & mul_mono ℝ_algebra _ _ (at q) (square_nonneg ℝ_algebra x) far) (reify atom) unfold follows in tt) in
+        lin gap (reify atom) unfold follows in tt
+
+    -- The turning point itself, and the area there.
+    pub summit : (x : ℝ) × (e : ℝ) × (𝟘 ≤ x) × (𝟘 ≤ e) × (x * e ≡ c)
+    summit =
+        let k = sqrt ridge in
+        let kp = sqrt-pos ridge ridge_pos in
+        let i = inv k (inr kp) in
+        let ei : k * i ≡ 𝟙 = mul-inv k (inr kp) in
+        (k, c * i, sqrt_nonneg ridge, times_nonneg _ _ (≤_of_< _ _ cp) (≤_of_< _ _ (inv-pos k (inr kp) kp)),
+         to_≡ (lin (multiple c (of_≡ ei)) (reify atom) unfold follows in tt))
+
+    pub summit_at : at summit ≡ ridge
+    unfolding summit
+    summit_at = sqrt-mul-sqrt_of_nonneg ridge ridge0
+
+    pub summit_area : ramped summit.0 summit.1 ≡ rat (4 // 1) * (summit.0 * (ridge + s + s))
+    summit_area =
+        let (k, e, k0, e0, ke) = summit in
+        let kk = summit_at in
+        let zero : quad (at summit) ≡ 𝟘 = rw kk (to_≡ (lin (of_≡ root) (reify atom) unfold follows in tt)) in
+        let zero' : at summit * lean k e ≡ 𝟘 = scaled summit ∙ zero in
+        let flat : lean k e ≡ 𝟘 = ≤_antisymm _ _
+          (lin (strip (at summit) (neg (lean k e)) (both summit summit) (lin (of_≡ zero') (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+          (strip (at summit) (lean k e) (both summit summit) (lin (of_≡ zero') (reify atom) unfold follows in tt)) in
+        to_≡ (lin (multiple k (of_≡ flat) & multiple e (of_≡ ke) & multiple k (of_≡ kk)) (reify atom) unfold follows in tt)
+
+    mod _ (w : ℝ) (α x y : Point) (αx : at α ≤ at x) (xy : at x ≤ at y)
+          (low : ramped α.0 α.1 < w) (hit : w ≤ ramped x.0 x.1) (lost : ramped y.0 y.1 < w) where
+
+      pub ridge_starts : ridge ≤ at α → ⊥
+      ridge_starts = starts Point at (λ q. ramped q.0 q.1) ridge dale ridge_rise ridge_fall ridge_climb
+          w α x y αx xy low hit lost
+
+      pub ridge_passed : ridge ≤ at y
+      ridge_passed = passed Point at (λ q. ramped q.0 q.1) ridge dale ridge_rise ridge_fall ridge_climb
+          w α x y αx xy low hit lost
+
+      pub ridge_reached : w ≤ ramped summit.0 summit.1
+      ridge_reached = reached Point at (λ q. ramped q.0 q.1) ridge dale ridge_rise ridge_fall ridge_climb
+          w α x y αx xy low hit lost summit
+          (lin (of_≡ summit_at) (reify atom) unfold follows in tt) (lin (of_≡ summit_at) (reify atom) unfold follows in tt)

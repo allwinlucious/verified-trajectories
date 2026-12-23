@@ -1,0 +1,146 @@
+-- The area for a peak held at the limit a and a level y in [-a, 0], times 2a. It
+-- is a polynomial in y, whose derivative is 4 (y + a) (y^2 + a y / 2 + r).
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.position_jerk_general.crate.proofs.Compete use times_nonneg
+from Rattle.position_jerk_general.crate.proofs.Bent use passed, reached, starts
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg
+from reals.Rational.Rat use ◌//◌
+from Rattle.position_jerk_general.crate.proofs.Upper use classical
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+mod _ (l r a : ℝ) where
+
+  abbrev pub held : ℝ → ℝ
+  held y = (l + r + y * y) * (a * a + (r - l) + y * y) + rat (2 // 1) * a * y * (r + r + y * y)
+
+  abbrev bend : ℝ → ℝ
+  bend y = y * y + ½ * a * y + r
+
+  -- Simpson's rule is exact for the cubic derivative.
+  steps : (x y : ℝ)
+      → rat (3 // 2) * (held y - held x)
+        ≡ (y - x) * ((x + a) * bend x + (y + a) * bend y + (x + y + a + a) * (bend (½ * (x + y)) + bend (½ * (x + y))))
+  steps x y = ring (reify atom) (unfold alike in tt)
+
+  mod _ (x y : ℝ) (ax : neg a ≤ x) (xy : x ≤ y) where
+
+    abbrev mid : ℝ
+    mid = ½ * (x + y)
+
+    pub held_rises : 𝟘 ≤ bend x → 𝟘 ≤ bend y → 𝟘 ≤ bend mid → held x ≤ held y
+    held_rises bx by bm =
+        let d : 𝟘 ≤ y - x = lin xy (reify atom) unfold follows in tt in
+        let p : 𝟘 ≤ x + a = lin ax (reify atom) unfold follows in tt in
+        let q : 𝟘 ≤ y + a = lin (ax & xy) (reify atom) unfold follows in tt in
+        let t1 = times_nonneg _ _ d (times_nonneg _ _ p bx) in
+        let t2 = times_nonneg _ _ d (times_nonneg _ _ q by) in
+        let t3 = times_nonneg _ _ d (times_nonneg (x + y + a + a) (bend mid)
+          (lin (p & q) (reify atom) unfold follows in tt) bm) in
+        lin (t1 & t2 & t3 & of_≡ (steps x y)) (reify atom) unfold follows in tt
+
+    pub held_falls : bend x ≤ 𝟘 → bend y ≤ 𝟘 → bend mid ≤ 𝟘 → held y ≤ held x
+    held_falls bx by bm =
+        let d : 𝟘 ≤ y - x = lin xy (reify atom) unfold follows in tt in
+        let p : 𝟘 ≤ x + a = lin ax (reify atom) unfold follows in tt in
+        let q : 𝟘 ≤ y + a = lin (ax & xy) (reify atom) unfold follows in tt in
+        let t1 = times_nonneg _ _ d (times_nonneg _ (neg (bend x)) p (lin bx (reify atom) unfold follows in tt)) in
+        let t2 = times_nonneg _ _ d (times_nonneg _ (neg (bend y)) q (lin by (reify atom) unfold follows in tt)) in
+        let t3 = times_nonneg _ _ d (times_nonneg (x + y + a + a) (neg (bend mid))
+          (lin (p & q) (reify atom) unfold follows in tt) (lin bm (reify atom) unfold follows in tt)) in
+        lin (t1 & t2 & t3 & of_≡ (steps x y)) (reify atom) unfold follows in tt
+
+  -- Without a turning point the area only rises.
+  pub held_straight : a * a ≤ rat (16 // 1) * r → (x y : ℝ) → neg a ≤ x → x ≤ y → held x ≤ held y
+  held_straight none x y ax xy =
+      let pos : (z : ℝ) → 𝟘 ≤ bend z = λ z.
+        lin (none & square_nonneg ℝ_algebra (z + rat (1 // 4) * a)) (reify atom) unfold follows in tt in
+      held_rises x y ax xy (pos x) (pos y) (pos (½ * (x + y)))
+
+  mod _ (ρ : ℝ) (ρ0 : 𝟘 ≤ ρ) (root : ρ * ρ ≡ rat (1 // 16) * a * a - r) where
+
+    abbrev pub crest : ℝ
+    crest = neg (rat (1 // 4) * a) - ρ
+
+    abbrev trough : ℝ
+    trough = neg (rat (1 // 4) * a) + ρ
+
+    factors : (y : ℝ) → bend y ≡ (y - crest) * (y - trough)
+    factors y = to_≡ (lin (of_≡ root) (reify atom) unfold follows in tt)
+
+    left : (y : ℝ) → y ≤ crest → 𝟘 ≤ bend y
+    left y h =
+        lin (times_nonneg (crest - y) (trough - y) (lin h (reify atom) unfold follows in tt)
+          (lin (h & ρ0) (reify atom) unfold follows in tt) & of_≡ (factors y)) (reify atom) unfold follows in tt
+
+    between : (y : ℝ) → crest ≤ y → y ≤ trough → bend y ≤ 𝟘
+    between y lo hi =
+        lin (times_nonneg (y - crest) (trough - y) (lin lo (reify atom) unfold follows in tt)
+          (lin hi (reify atom) unfold follows in tt) & of_≡ (factors y)) (reify atom) unfold follows in tt
+
+    right : (y : ℝ) → trough ≤ y → 𝟘 ≤ bend y
+    right y h =
+        lin (times_nonneg (y - crest) (y - trough) (lin (h & ρ0) (reify atom) unfold follows in tt)
+          (lin h (reify atom) unfold follows in tt) & of_≡ (factors y)) (reify atom) unfold follows in tt
+
+    pub crest_rise : (x y : ℝ) → neg a ≤ x → x ≤ y → y ≤ crest → held x ≤ held y
+    crest_rise x y ax xy h =
+        held_rises x y ax xy (left x (≤_trans _ _ _ xy h)) (left y h)
+          (left (½ * (x + y)) (lin (xy & h) (reify atom) unfold follows in tt))
+
+    crest_fall : (x y : ℝ) → neg a ≤ x → crest ≤ x → x ≤ y → y ≤ trough → held y ≤ held x
+    crest_fall x y ax lo xy hi =
+        held_falls x y ax xy (between x lo (≤_trans _ _ _ xy hi)) (between y (≤_trans _ _ _ lo xy) hi)
+          (between (½ * (x + y)) (lin (lo & xy) (reify atom) unfold follows in tt) (lin (hi & xy) (reify atom) unfold follows in tt))
+
+    crest_climb : (x y : ℝ) → neg a ≤ x → trough ≤ x → x ≤ y → held x ≤ held y
+    crest_climb x y ax h xy =
+        held_rises x y ax xy (right x h) (right y (≤_trans _ _ _ h xy))
+          (right (½ * (x + y)) (lin (xy & h) (reify atom) unfold follows in tt))
+
+    -- The question "past the crest?", as the program asks it.
+    pub past_crest : (y : ℝ) → crest ≤ y → (bend y ≤ 𝟘 → ⊥) → 𝟘 ≤ rat (4 // 1) * y + a
+    past_crest y lo up =
+        classical (y ≤ trough) _ _ (λ h. absurd (up (between y lo h)))
+          (λ h. lin (≤_of_not-≤ _ _ h & ρ0) (reify atom) unfold follows in tt)
+
+    pub crest_past : (y : ℝ) → (bend y ≤ 𝟘) ⊎ (𝟘 ≤ rat (4 // 1) * y + a) → crest ≤ y
+    crest_past y side = elim side [
+      | inr h ↦ lin (h & ρ0) (reify atom) unfold follows in tt
+      | inl h ↦ classical (crest ≤ y) _ _ (λ k. k) (λ no. classical (crest ≤ trough) _ _
+          (λ _. mul_cancel ℝ_algebra _ _ (trough - y) (λ bad. no (lin (bad & ρ0) (reify atom) unfold follows in tt))
+            (lin (h & of_≡ (factors y)) (reify atom) unfold follows in tt))
+          (λ bad. absurd (bad (lin ρ0 (reify atom) unfold follows in tt))))
+    ]
+
+    mod _ (w α x y : ℝ) (aα : neg a ≤ α) (αx : α ≤ x) (xy : x ≤ y)
+          (low : held α < w) (hit : w ≤ held x) (lost : held y < w) where
+
+      abbrev Point : Type 1
+      Point = (z : ℝ) × (neg a ≤ z)
+
+      ax : neg a ≤ x
+      ax = ≤_trans _ _ _ aα αx
+      ay : neg a ≤ y
+      ay = ≤_trans _ _ _ ax xy
+
+      pub crest_starts : crest ≤ α → ⊥
+      crest_starts = starts Point (λ p. p.0) (λ p. held p.0) crest trough
+          (λ p q. crest_rise p.0 q.0 p.1) (λ p q. crest_fall p.0 q.0 p.1) (λ p q. crest_climb p.0 q.0 p.1)
+          w (α, aα) (x, ax) (y, ay) αx xy low hit lost
+
+      pub crest_passed : crest ≤ y
+      crest_passed = passed Point (λ p. p.0) (λ p. held p.0) crest trough
+          (λ p q. crest_rise p.0 q.0 p.1) (λ p q. crest_fall p.0 q.0 p.1) (λ p q. crest_climb p.0 q.0 p.1)
+          w (α, aα) (x, ax) (y, ay) αx xy low hit lost
+
+      pub crest_reached : w ≤ held crest
+      crest_reached = reached Point (λ p. p.0) (λ p. held p.0) crest trough
+          (λ p q. crest_rise p.0 q.0 p.1) (λ p q. crest_fall p.0 q.0 p.1) (λ p q. crest_climb p.0 q.0 p.1)
+          w (α, aα) (x, ax) (y, ay) αx xy low hit lost
+          (crest, ≤_trans _ _ _ aα (≤_of_not-≤ _ _ crest_starts)) (≤_refl _) (≤_refl _)
