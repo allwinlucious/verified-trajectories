@@ -21,7 +21,7 @@ A motion planner decides how a robot joint speeds up and slows down. If it is wr
 or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
-> **All nine binaries take the specs' current input range**: limits below `1e9` and moves of at most `7e3 s`, and they
+> **All ten binaries take the specs' current input range**: limits below `1e9` and moves of at most `7e3 s`, and they
 > refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
@@ -49,8 +49,9 @@ and the returned duration is within a proved rounding error of that optimum.
 
 The bounds are at most 8 parts in 2⁵², about 2 femtoseconds on a one-second move. On 714,391 cases, run on x86-64
 emulated on an ARM Mac, every answer passed its strict checker and every fastest duration stayed inside its bound
-([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)). The newest binary, for any
-state, is not in these figures; it has its [own tests](rattle/position_jerk_general/NOTES.md#tests).
+([evaluation](https://github.com/allwinlucious/verified-trajectories/wiki/Evaluation)). Two binaries are not in these
+figures and have their own tests: the jerk-limited one for [any state](rattle/position_jerk_general/NOTES.md#tests)
+and the one for [several joints](rattle/multi_axis/NOTES.md#tests).
 
 **Speed**, on a native x86-64 PC ([benchmark](docs/benchmark.md)): the five solvers without a general start state take
 8 to 31 ns a call (Ruckig: 29 to 144 ns). The three for moving states are slower: in that run 38 to 150 µs end to
@@ -60,7 +61,7 @@ jerk-limited solver is far slower: 1 to 5 ms a call on average, and 89 ms on the
 
 ## What works, and what does not yet
 
-Nine verified binaries, each solving one problem for **one joint**:
+Nine verified binaries each solve one problem for **one joint**:
 
 | The binary computes the fastest… | No jerk limit | Jerk limit |
 |---|---|---|
@@ -69,11 +70,16 @@ Nine verified binaries, each solving one problem for **one joint**:
 | move, between moving states | [`position_state`](rattle/position_state/) (from any state) | [`position_jerk_general`](rattle/position_jerk_general/) (from any state), [`position_jerk_state`](rattle/position_jerk_state/) (zero end accelerations) |
 | emergency stop | | [`brake`](rattle/brake/) |
 
+A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits, all
+finishing together, each on its own path or all on a straight line in joint space. It plans four of the five
+[robot demos](examples/README.md).
+
 **Not yet:**
 
 - **No library.** The binaries are test programs that read text; a robot controller can't call them. The
   [control-loop library](spec/library-and-online-loop.md) is only a spec.
-- **One axis only.** Synchronized axes and blends through a corner have [math, partly proved](docs/math.md).
+- **Several axes only from rest to rest.** Synchronizing moving axes, and blends through a corner, have
+  [math, partly proved](docs/math.md).
 - **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)). The stop's duration is less accurate, and
   at very large limits end states miss the target by more (up to 0.002, inside the proved tolerance). Nothing is proved
   about running time.
@@ -90,7 +96,7 @@ docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_ch
 cd lean && docker compose run --rm lean sh -c 'lake exe cache get && lake build && lake env lean scripts/CheckAxioms.lean'
 ```
 
-CI builds and proves all nine Rattle crates too. To build them yourself, see
+CI builds and proves all ten Rattle crates too. To build them yourself, see
 [reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It).
 
 ## What you have to trust
@@ -106,7 +112,7 @@ else is assumed.
 ## Read more
 
 - [Method](https://github.com/allwinlucious/verified-trajectories/wiki/Method): how agents prove and build it, with one guarantee followed from Lean to AnTT to Rattle code
-- [Robot demos](https://github.com/allwinlucious/verified-trajectories/wiki/Robot-Demos): only the one-joint demo is planned by verified code
+- [Robot demos](https://github.com/allwinlucious/verified-trajectories/wiki/Robot-Demos) and [their code](examples/README.md): four of the five are planned by verified binaries
 - [Conclusion and future work](https://github.com/allwinlucious/verified-trajectories/wiki/Conclusion-and-Future-Work) and [progress log](docs/progress.md)
 
 This project is independent, and not affiliated with Anthropic or with Ruckig's authors. It contains no Ruckig code.

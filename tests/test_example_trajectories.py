@@ -1,4 +1,4 @@
-"""The rail demo's recorded answers of the verified binaries: within limits, on target, and never replaced silently."""
+"""The demos' recorded answers of the verified binaries: within limits, on target, and never replaced silently."""
 import json
 import sys
 import tempfile
@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "examples"))
+sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests")]
+
+from check_multi_axis import check_line  # noqa: E402
 
 from planner import Limits, State, VerifiedPlanner  # noqa: E402
 from timeline import Move, Timeline  # noqa: E402
@@ -62,8 +64,21 @@ class RecordedAnswers(unittest.TestCase):
             planner = VerifiedPlanner(Path(folder) / "none.json")
             with self.assertRaises(LookupError):
                 planner.plan(State((0,)), State((1,)), Limits((1,), (1,), (1,)))
-            with self.assertRaises(NotImplementedError):
+            with self.assertRaises(LookupError):
                 planner.plan(State((0, 0)), State((1, 1)), Limits((1, 1), (1, 1), (1, 1)))
+            with self.assertRaises(NotImplementedError):
+                planner.plan(State((0, 0)), State((1, 1), (0, 1)), Limits((1, 1), (1, 1), (1, 1)))
+
+    def test_every_answer_for_several_joints_keeps_the_specs_guarantees(self):
+        for name, mode in (("two_joint_arm", "together"), ("franka", "together"), ("humanoid", "straight")):
+            recorded = json.loads((ROOT / "examples" / name / "answers.json").read_text())["answers"]["multi_axis"]
+            for line, answer in recorded.items():
+                asked, count, *numbers = line.split()
+                numbers = list(map(float, numbers))
+                axes = [tuple(numbers[4 * i:4 * i + 4]) for i in range(int(count))]
+                with self.subTest(demo=name, line=line[:40]):
+                    self.assertEqual(asked, mode)
+                    self.assertEqual(check_line(mode, axes, answer.split()), "ok")
 
     def test_backward_moves_mirror_forward_ones(self):
         line = next(line for p, line in self.lines if p == "position_jerk")

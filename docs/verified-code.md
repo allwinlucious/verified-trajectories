@@ -1,6 +1,6 @@
 # The verified code
 
-Nine crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Ten crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested).
 
@@ -15,6 +15,7 @@ what the proof covers, how it was tested).
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
+| [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).

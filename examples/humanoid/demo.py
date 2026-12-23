@@ -1,11 +1,14 @@
-"""Twenty-nine joints, planned by Ruckig: a Unitree G1 raises its arms, squats, turns and waves."""
+"""Twenty-nine joints, planned by the verified multi-joint binary: a Unitree G1 raises its arms, squats, turns and waves."""
+from pathlib import Path
+
 import mujoco
 import numpy as np
 
-from planner import Limits, RuckigPlanner, State
+from planner import Limits, State, VerifiedPlanner
 from scene import MENAGERIE, Demo, Tool, environment
 from timeline import Move
 
+HERE = Path(__file__).resolve().parent
 LEGS = ["hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll"]
 ARMS = ["shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll", "wrist_pitch", "wrist_yaw"]
 NAMES = [f"{side}_{part}" for side in ("left", "right") for part in LEGS] + ["waist_yaw", "waist_roll", "waist_pitch"] \
@@ -81,7 +84,7 @@ def build(theme="light"):
     return Demo(
         name="humanoid", title="Unitree G1 humanoid, 29 joints",
         subtitle="Every body joint is planned; the left foot is held in place, nothing balances",
-        planner=RuckigPlanner(straight=True), model=m, joints=[f"{n}_joint" for n in NAMES],
+        planner=VerifiedPlanner(HERE / "answers.json", straight=True), model=m, joints=[f"{n}_joint" for n in NAMES],
         labels=[n.replace("_", " ") for n in NAMES], limits=LIMITS, start=State(STAND),
         moves=[Move(State(p), hold=h) for p, h in POSES],
         tools=[Tool("left_wrist_yaw_link", (0.1, 0, 0), "left hand"),

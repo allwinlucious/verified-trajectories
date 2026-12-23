@@ -1,12 +1,15 @@
-"""Seven joints, planned by Ruckig: a Franka Emika Robot moves two cubes between pedestals."""
+"""Seven joints, planned by the verified multi-joint binary: a Franka Emika Robot moves two cubes between pedestals."""
+from pathlib import Path
+
 import mujoco
 import numpy as np
 
 from carry import boxes_playback
-from planner import Limits, RuckigPlanner, State
+from planner import Limits, State, VerifiedPlanner
 from scene import MENAGERIE, Demo, Tool, environment, ranges, set_joints
 from timeline import Move
 
+HERE = Path(__file__).resolve().parent
 JOINTS = [f"joint{i}" for i in range(1, 8)]
 TOOL = Tool("hand", (0, 0, 0.1034), "fingertips")
 HOME = (0, 0, 0, -1.57079, 0, 1.57079, -0.7853)
@@ -54,7 +57,8 @@ def inverse_kinematics(m, target, seed):
         turn = 0.5 * sum(np.cross(rotation[:, i], down[:, i]) for i in range(3))
         error = np.concatenate([target - point, turn])
         if np.abs(error).max() < 1e-9:
-            return tuple(float(data.qpos[a]) for a in addresses)
+            # Rounded, so that every machine asks the planner the same question and finds its recorded answer.
+            return tuple(round(float(data.qpos[a]), 7) for a in addresses)
         mujoco.mj_jac(m, data, linear, angular, point, body)
         jacobian = np.vstack([linear, angular])[:, columns]
         step = jacobian.T @ np.linalg.solve(jacobian @ jacobian.T + 1e-6 * np.eye(6), error)
@@ -103,7 +107,7 @@ def build(theme="light"):
 
     return Demo(
         name="franka", title="Franka arm, seven joints", subtitle="Moves two cubes; all joints arrive together",
-        planner=RuckigPlanner(), model=m, joints=JOINTS, labels=[f"joint {i}" for i in range(1, 8)], limits=LIMITS,
+        planner=VerifiedPlanner(HERE / "answers.json"), model=m, joints=JOINTS, labels=[f"joint {i}" for i in range(1, 8)], limits=LIMITS,
         start=State(HOME), moves=moves, tools=[TOOL],
         camera=dict(lookat=(0.2, 0, 0.36), distance=1.75, azimuth=140, elevation=-18), view=(22, -40),
         playback=playback)

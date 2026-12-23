@@ -3,24 +3,24 @@
 Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion drawn against its
 limits.
 
-**Only the one-joint demo is planned by this repository's verified binaries.** The multi-joint demos are planned and
-synchronised by [Ruckig](https://github.com/pantor/ruckig), not by verified code, because this repository has no
-verified multi-joint library yet.
+**Four of the five demos are planned by this repository's verified binaries.** The gantry is planned by
+[Ruckig](https://github.com/pantor/ruckig), not by verified code: it passes through points while moving, and the
+verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md)) only moves from rest to rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
-  <img src="media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the path of its fingertips in 3D, and the position, velocity, acceleration and jerk of its seven joints as shares of their limits. Planned by Ruckig, not by verified code.">
+  <img src="media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the path of its fingertips in 3D, and the position, velocity, acceleration and jerk of its seven joints as shares of their limits. Planned by the verified multi-joint binary.">
 </picture>
 
-*Planned by Ruckig, not by verified code.*
+*Planned by this repository's verified multi-joint binary.*
 
 | Demo | Joints | Planned by |
 |---|---:|---|
 | [Camera carriage on a linear rail](rail/README.md) | 1 | **this repository's verified binaries** |
-| [Two-joint arm](two_joint_arm/README.md) | 2 | Ruckig, not verified code |
+| [Two-joint arm](two_joint_arm/README.md) | 2 | **this repository's verified binaries** |
 | [Three-axis gantry](gantry/README.md) | 3 | Ruckig, not verified code |
-| [Franka arm](franka/README.md) | 7 | Ruckig, not verified code |
-| [Unitree G1 humanoid](humanoid/README.md) | 29 | Ruckig, not verified code |
+| [Franka arm](franka/README.md) | 7 | **this repository's verified binaries** |
+| [Unitree G1 humanoid](humanoid/README.md) | 29 | **this repository's verified binaries** |
 
 ## Run them
 
@@ -50,9 +50,12 @@ target to within 10⁻⁸. A violation stops the demo. These checks are ordinary
 ## Swap the planner
 
 The demos only know the interface in [`planner.py`](planner.py): `plan(start, target, limits) -> Trajectory`, where a
-trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for one joint and refuses
-more; `RuckigPlanner` implements it for any number. A verified multi-joint library would be a third class, and a demo
-would switch to it on its `planner=` line.
+trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for one joint between any
+states and for several joints from rest to rest; `RuckigPlanner` implements it for any number between any states.
+
+The verified binaries only run on x86-64 Linux, so their answers are recorded in each demo's `answers.json`, with the
+binary's SHA-256, and a move without a recorded answer is an error. With [the crates
+built](../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks the binaries again.
 
 ## Models and licences
 
