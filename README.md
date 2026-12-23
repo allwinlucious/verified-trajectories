@@ -9,57 +9,28 @@
 [![Ruckig vs spec](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-666666)](LICENSE)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="examples/media/banner-dark.gif">
+  <img src="examples/media/banner-light.gif" width="900" alt="Four robots moving at once, each with the path of its tool: a camera carriage on a linear rail, a two-joint arm, a Franka arm moving two cubes between two pedestals, and a Unitree G1 humanoid raising its arms, squatting, turning and waving">
+</picture>
+
+[**Camera rail**](examples/rail/README.md): planned by the proved binaries `position_jerk` and `position_jerk_state`.<br>
+[**Two-joint arm**](examples/two_joint_arm/README.md), [**Franka arm**](examples/franka/README.md) and
+[**Unitree G1 humanoid**](examples/humanoid/README.md): planned by the proved `multi_axis`. The humanoid does not balance.
+
 <a href="examples/rail/README.md">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/rail-dark.gif">
-  <img src="examples/media/rail-light.gif" width="900" alt="A camera carriage on a linear rail, moved by the recorded answers of the proved one-joint binaries. Beside it: the camera's path in 3D, and position, velocity, acceleration and jerk within their limits">
+  <source media="(prefers-color-scheme: dark)" srcset="examples/media/rail-profile-dark.png">
+  <img src="examples/media/rail-profile-light.png" width="900" alt="The camera rail's position, velocity, acceleration and jerk over 7.1 s, each within its limits, drawn as dashed lines. Five moves: rest to rest, arrive at a point already moving, scan at a lower speed limit, turn round, and return home">
 </picture>
 </a>
-
-**Camera rail, 1 joint.** Planned by the proved binaries `position_jerk` and `position_jerk_state`.
-
-<table>
-<tr>
-<td width="33%" valign="top">
-
-<a href="examples/two_joint_arm/README.md">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/two_joint_arm-dark.gif">
-  <img src="examples/media/two_joint_arm-light.gif" width="300" alt="A two-joint arm draws the five points of a star. Planned by the proved binary multi_axis">
-</picture>
-</a>
-
-<b>Two-joint arm</b><br>Planned by the proved <code>multi_axis</code>.
-</td>
-<td width="33%" valign="top">
-
-<a href="examples/franka/README.md">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/franka-dark.gif">
-  <img src="examples/media/franka-light.gif" width="300" alt="A Franka arm moves two cubes between two pedestals. Planned by the proved binary multi_axis">
-</picture>
-</a>
-
-<b>Franka arm, 7 joints</b><br>Planned by the proved <code>multi_axis</code>.
-</td>
-<td width="33%" valign="top">
-
-<a href="examples/humanoid/README.md">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/humanoid-dark.gif">
-  <img src="examples/media/humanoid-light.gif" width="300" alt="A humanoid raises its arms, squats, turns and waves. Planned by the proved binary multi_axis">
-</picture>
-</a>
-
-<b>Unitree G1 humanoid, 29 joints</b><br>Planned by the proved <code>multi_axis</code>. It does not balance.
-</td>
-</tr>
-</table>
 
 </div>
 
 Kinematic playback in MuJoCo: nothing is simulated and collisions are not checked. The proofs cover the solver
 functions, not the playback or the plots. Each demo has one [short script](examples/README.md): robot, limits, moves.
+Each demo's page has its full animation. So that the banner can loop, some of its robots play up to 11 % slower than
+planned, which stays within the limits.
 
 ## What this is
 
