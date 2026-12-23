@@ -2,27 +2,48 @@
 
     python tests/check.py CASES RESULTS [--ruckig] [--name NAME] [--report FILE] [--strict]
 
-RESULTS has one line per case: `id status t a v_end`, where status is `ok` or `none`.
+RESULTS has one line per case: `id status t a v_end`, where status is `ok`, `none`, `ErrorInvalidInput`
+or `ErrorTrajectoryDuration`. Such a file is held to the spec's range, errors and bounds.
 With --ruckig, RESULTS is the output of oracle/ruckig (status is Ruckig's result code), read as follows:
 an error code means no profile; for `with_duration`, a duration other than t_f means "no profile of
 exactly t_f", since Ruckig treats t_f as a minimum and returns a longer profile instead.
+Ruckig has its own range and precision, so this comparison skips durations above the spec's cap and
+keeps a fixed 1e-8 velocity and 1e-12 acceleration tolerance.
 
 Real-number quantities (the optimal time, feasibility) are computed exactly with fractions.
 Float quantities (`v0 + a·t`) are computed in binary64, as the spec says.
 """
 import argparse
+import math
 import sys
 from collections import defaultdict
 from fractions import Fraction as Q
 
-V, A_LO, A_HI, T_LO, T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
-V_TOL, A_TOL = 1e-8, 1e-12
-# Our accepted range has kinematic limits below 1e9 and duration at most 7e3. The old corpus here has
-# limits up to 1e6, so only the duration cap is exercised here.
-RUCKIG_RANGE = 7e3
+L_LO, L_HI, T_LO, T_HI = 1e-6, 1e9, 1e-9, 7e3  # limits are below L_HI, durations at most T_HI
+A_TOL = 2.0 ** -50
+RUCKIG_V_TOL, RUCKIG_A_TOL = 1e-8, 1e-12
 ULP = 2.0 ** -52
 ETA = Q(1, 2 ** 1074)  # spec item 7: the smallest positive f64, for underflow
 OPT_ULPS = 2  # spec item 7: ε = 2⁻⁵¹
+
+
+ERRORS = ("ErrorInvalidInput", "ErrorTrajectoryDuration")
+
+
+def v_tol(v0, vf):
+    return max(1e-8, 8 * 2.0 ** -53 * max(abs(v0), abs(vf)))
+
+
+def expected_error(kind, v0, vf, a_max, a_min, t_f):
+    """The error the spec requires for these inputs, or None."""
+    fixed = kind == "with_duration"
+    if not (all(map(math.isfinite, (v0, vf, a_max, a_min))) and L_LO <= a_max < L_HI and -L_HI < a_min <= -L_LO):
+        return "ErrorInvalidInput"
+    if fixed and not (math.isfinite(t_f) and t_f >= T_LO):
+        return "ErrorInvalidInput"
+    if fixed and t_f > T_HI or t_star(v0, vf, a_max, a_min) > Q(T_HI):
+        return "ErrorTrajectoryDuration"
+    return None
 
 
 def read_cases(path):
@@ -41,6 +62,8 @@ def read_results(path, cases, ruckig):
         if line.startswith("#") or not line.strip():
             continue
         i, status, t, a, v_end = line.split()
+        if not ruckig and status not in ("ok", "none", *ERRORS):
+            raise ValueError(f"unknown status {status!r} for case {i}")
         t, a, v_end = float(t), float(a), float(v_end)
         if ruckig:
             ok = int(status) >= 0
@@ -49,7 +72,7 @@ def read_results(path, cases, ruckig):
                 ok = False  # Ruckig stretched the profile beyond t_f
             out[i] = (ok, t, a, v_end, int(status))
         else:
-            out[i] = (status == "ok", t, a, v_end, None)
+            out[i] = (status == "ok", t, a, v_end, None, status)
     return out
 
 
@@ -83,11 +106,22 @@ def check(cases, results):
         if i not in results:
             r.check("missing result", False, i, "")
             continue
-        ok, t, a, v_end, code = results[i]
+        ok, t, a, v_end, code, *status = results[i]
+        status = status[0] if status else None
+        if code is None:
+            want = expected_error(kind, v0, vf, a_max, a_min, t_f)
+            if want is not None or status in ERRORS:
+                got = status or ("ok" if ok else "none")
+                r.check("errors: rejects exactly what the spec rejects", got == want, i,
+                        f"expected {want or 'no error'}, got {got}")
+                continue
+            tol, a_tol = v_tol(v0, vf), A_TOL
+        else:
+            if max(float(t_star(v0, vf, a_max, a_min)), t_f) > T_HI:
+                r.note("Outside the accepted range (a duration above 7e3 s); not compared", i, "")
+                continue
+            tol, a_tol = RUCKIG_V_TOL, RUCKIG_A_TOL
         reach = abs(v0 + a * t - vf)
-        if code is not None and max(float(t_star(v0, vf, a_max, a_min)), t_f) > RUCKIG_RANGE:
-            r.note("Outside the accepted range (a duration above 7e3 s); not compared", i, "")
-            continue
         if kind == "fastest":
             ts = t_star(v0, vf, a_max, a_min)
             r.check("fastest 1: returns a profile", ok, i, f"code={code} T*={float(ts):.6g}")
@@ -96,9 +130,9 @@ def check(cases, results):
             within = a_min <= a <= a_max or t == 0
             r.check("fastest 2: a_min ≤ a ≤ a_max", within, i, f"a={a!r}")
             r.check("fastest 3: 0 ≤ t ≤ T_HI", 0 <= t <= T_HI, i, f"t={t!r}")
-            r.check("fastest 4: |v0 + a·t − vf| < V_TOL", reach < V_TOL, i, f"error={reach:.3g}")
+            r.check("fastest 4: |v0 + a·t − vf| < V_TOL", reach < tol, i, f"error={reach:.3g}")
             right_way = (vf > v0 and a > 0) or (vf < v0 and a < 0) or (vf == v0 and t == 0)
-            if code is not None and not right_way and t == 0 and abs(vf - v0) < V_TOL:
+            if code is not None and not right_way and t == 0 and abs(vf - v0) < tol:
                 r.note("Ruckig returns an empty profile when |vf − v0| is below its precision", i,
                        f"vf − v0 = {vf - v0:.3g}")
                 continue
@@ -114,8 +148,8 @@ def check(cases, results):
                 r.check(f"fastest 7: |t − T*| ≤ {OPT_ULPS} ulp · T* + η", t == 0, i, f"t={t!r} T*=0")
         else:
             need = (Q(vf) - Q(v0)) / Q(t_f)  # the exact real acceleration, from the inputs' exact values
-            lo = Q(a_min) - Q(A_TOL) * abs(Q(a_min))  # the limits widened by the relative A_TOL (guarantee 3)
-            hi = Q(a_max) + Q(A_TOL) * abs(Q(a_max))
+            lo = Q(a_min) - Q(a_tol) * abs(Q(a_min))  # the limits widened by the relative A_TOL (guarantee 3)
+            hi = Q(a_max) + Q(a_tol) * abs(Q(a_max))
             feasible = Q(a_min) <= need <= Q(a_max)  # guarantee 5: then it must succeed
             infeasible = need < lo or need > hi  # then no answer can meet guarantees 3 and 4
             if feasible:
@@ -133,7 +167,7 @@ def check(cases, results):
                         i, f"t={t!r} t_f={t_f!r}")
                 r.check("with_duration 3: limits within A_TOL (relative)", lo <= Q(a) <= hi, i, f"a={a!r}")
                 reach_f = abs(v0 + a * t_f - vf)
-                r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < V_TOL, i, f"error={reach_f:.3g}")
+                r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < tol, i, f"error={reach_f:.3g}")
             fastest = fastest_t.get((v0, vf, a_max, a_min))
             if fastest is None:
                 fastest = float(t_star(v0, vf, a_max, a_min))

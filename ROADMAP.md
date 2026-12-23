@@ -39,9 +39,9 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (our own specification, not yet implemented): all kinematic limits below `1e9`, duration at
+- Accepted input range (our own specification, implemented so far by `velocity` and `position`): all kinematic limits below `1e9`, duration at
   most `7e3`, anything else rejected with an error; accuracy is relative to the value and ulp-floored, as tight as
-  [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. Current binaries still have the old range and old bounds.
+  [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows. The other binaries still have the old range and old bounds.
 - The library is released only after the general any-state solver is proved. An importable C++/Python library
   without a verdict ships beside the verified control program, labelled as such.
 
@@ -151,7 +151,7 @@ Past 120° the fastest blend slows down a little to turn, and it never stops.
 
 | Problem | Status |
 |---|---|
-| Velocity control, 1 axis | ✅ every guarantee met in the old test range; durations within 0.92 ulp |
+| Velocity control, 1 axis | ✅ every guarantee met in the old test range; durations within 0.92 ulp. Ruckig not yet compared on the new range |
 | Position control, rest to rest | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | S-curve (jerk-limited velocity) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | 7-phase jerk-limited position | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |

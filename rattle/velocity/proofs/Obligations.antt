@@ -2,173 +2,456 @@ from RattleGenerated.Prelude use ThisTarget
 mod Obligations ⦃this_target : ThisTarget⦄ where
 
 from Rattle.velocity.crate.needs use
-    motion-fastest-at-not_nan_div-t, motion-fastest-not_nan_div-t-goal,
-    motion-fastest-returns-clause-direction-goal, motion-fastest-returns-clause-duration-goal,
-    motion-fastest-returns-clause-finite-goal, motion-fastest-returns-clause-optimal-goal,
-    motion-fastest-returns-clause-reaches-goal,
-    motion-with_duration-at-not_nan_div-a, motion-with_duration-at-returns-clause-feasible,
-    motion-with_duration-not_nan_div-a-goal, motion-with_duration-returns-clause-accepted-goal,
-    motion-with_duration-returns-clause-agrees-goal, motion-with_duration-returns-clause-feasible-goal
-from Rattle.velocity.crate.proofs.Arithmetic use Quotient
+    motion-too_long-not_nan_sub-e1-goal, motion-too_long-not_nan_sub-e1-then-d-h-goal,
+    motion-too_long-not_nan_add-e1-goal, motion-too_long-returns-clause-long-goal,
+    motion-too_long-returns-clause-short-goal,
+    motion-plan-returns-then-v0-vf-clause-planned-goal, motion-plan-too_long-requires-goal,
+    motion-plan-not_nan_div-quotient-goal, motion-fastest-returns-clause-outcome-goal,
+    motion-fastest-returns-clause-optimal-goal, motion-with_duration-returns-clause-agrees-goal,
+    motion-with_duration-not_nan_div-a-goal, motion-with_duration-returns-clause-outcome-goal,
+    motion-run_case-returns-then-t_f-clause-answer-goal
+from Rattle.velocity.crate.proofs.Arithmetic use carry, u
 from Rattle.velocity.crate.proofs.Kinematics use
-    Chosen, Direction, Enough, fast-direction, fast-duration, fast-finite, fast-optimal, fast-quotient,
-    fast-reaches, padded, quotient_at, requested-admitted, requested-agrees, requested-feasible,
-    requested-limits, requested-quotient, requested-reaches, time-divisor
-from Rattle.velocity.specs use Accepted, Between, IsSome, Optimal, Reaches, a_star, t_hi, zero
+    Chosen, Near, braking, compared, driving, errors, exact_order, far-long, fast, fits-star, good-thi,
+    good-zero, chosen-is, inside, Admitted, agreed, endpoint, fastest-of, near-of-short, padded,
+    quotient-zero, requested-feasible, speed, still, thi-val, time, tolerated, long-down, long-up, short-down, short-up, steps, tie-near, within-huge, zero-val
+from RattleGenerated.Prelude use Err, Ok, Result
+from std.Option use Option
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.velocity.types use motion-Error
+from Rattle.velocity.specs use
+    Accepted, Askable, Braking, Driving, Inputs, IsSome, Long, Planned, Reaches, Short, Timed, Valid,
+    Velocity, a_star, padding, t_hi, zero, Agrees, Fastest, OptimalResult
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin, inf, nan
-from RattleFloats.Proofs.Bounds use T_of_true
-from RattleFloats.Value use IsFinite
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use eq_iff, lt_iff
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
 from RattleSep.Proofs.Ieee.Class use NotNan
 from RattleSep.Proofs.Ieee.Numbers use and_i, and_l, and_r
 from RattleTriples.Tests use T
-from std.Bool use Bool, false, not, ◌&&◌
-from std.Logic use inl, inr
-from std.Option use some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from native.Rat use total, ≤_antisymm, ≤_dec
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, true, false≢true, ◌&&◌
+from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
 
 finite_number : (x : Float) → IsFinite x → NotNan x
 finite_number (fin _ _ _) _ = tt
 finite_number (inf _) _ = tt
 finite_number (nan _ _ _) impossible = absurd impossible
 
-false-test : (b : Bool) → b ≡ false → T (not b)
-false-test b equality = subst (λ q. T (not q)) (sym equality) tt
+not-nan : (x : Float) → IsFinite x → F.is_nan x ≡ false
+not-nan (fin _ _ _) _ = refl
+not-nan (inf _) _ = refl
+not-nan (nan _ _ _) impossible = absurd impossible
 
-fast-choice {𝓁} : (known : motion-fastest-at-not_nan_div-t {𝓁})
-    → Chosen known.args.v0 known.args.vf known.args.a_max known.args.a_min known.if-vf-v0.a
-fast-choice known = elim known.if-vf-v0.branch [
-  | inl way ↦ inl (T_of_true _ way.if-vf-v0.is, way.a-is)
-  | inr way ↦ inr (false-test _ way.if-vf-v0.is, way.a-is)
+not-lt : (x y : ℚ) → ¬ (y < x) → x ≤ y
+not-lt x y n = elim (≤_dec x y) [
+  | inl fine ↦ fine
+  | inr over ↦ absurd (n over)
 ]
 
-fast-time {𝓁} : (known : motion-fastest-at-not_nan_div-t {𝓁}) (t : Float)
-    → t ≡ F.div binary64 known.delta.result known.if-vf-v0.a
-    → t ≡ quotient_at known.args.v0 known.args.vf known.if-vf-v0.a
-fast-time known t equality =
-    equality ∙ ap (λ d. F.div binary64 d known.if-vf-v0.a) known.delta.is
+not-T : (b : Bool) → b ≡ false → T b → ⊥
+not-T b e h = subst T e h
 
-pub motion-fastest-not_nan_div-t {𝓁} : motion-fastest-not_nan_div-t-goal {𝓁}
-motion-fastest-not_nan_div-t known =
-    let args = known.args in
-    let a = known.if-vf-v0.a in
-    let time = quotient_at args.v0 args.vf a in
-    let cert = fast-quotient args.v0 args.vf args.a_max args.a_min a known.requires (fast-choice {𝓁} known) in
-    subst (λ d. NotNan (F.div binary64 d a)) (sym known.delta.is) (finite_number time cert.rounded.0)
+false-test : (b : Bool) → b ≡ false → T (std.Bool.not b)
+false-test b e = subst (λ q. T (std.Bool.not q)) (sym e) tt
 
-pub motion-fastest-returns-clause-finite {𝓁} : motion-fastest-returns-clause-finite-goal {𝓁}
-motion-fastest-returns-clause-finite known =
-    let start = known.at-not_nan_div-t in
-    let args = start.args in
-    let h = fast-finite args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice {𝓁} start) in
-    (h.0, subst IsFinite (sym (fast-time {𝓁} start known.t.result known.t.is)) h.1)
+-- ---- too_long
 
-pub motion-fastest-returns-clause-duration {𝓁} : motion-fastest-returns-clause-duration-goal {𝓁}
-motion-fastest-returns-clause-duration known =
-    let start = known.at-not_nan_div-t in
-    let args = start.args in
-    let h = fast-duration args.v0 args.vf args.a_max args.a_min start.if-vf-v0.a start.requires (fast-choice {𝓁} start) in
-    subst (Between zero t_hi) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
+-- A rounded comparison that ties says that the two rounded values are equal.
+tie-values : (v0 vf a : Float) → Askable v0 vf a → T (F.fits binary64 a)
+    → F.eq (F.add binary64 vf (F.neg v0)) (F.mul binary64 t_hi a) ≡ true
+    → val (F.add binary64 vf (F.neg v0)) ≡ val (F.mul binary64 t_hi a)
+tie-values v0 vf a ask fit e =
+    let c = compared v0 vf a ask fit in
+    (eq_iff _ _ c.d-good.0 c.h-good.0).0 (T_of_true _ e)
 
-pub motion-fastest-returns-clause-reaches {𝓁} : motion-fastest-returns-clause-reaches-goal {𝓁}
-motion-fastest-returns-clause-reaches known =
-    let start = known.at-not_nan_div-t in
-    let args = start.args in
-    let a = start.if-vf-v0.a in
-    let h = fast-reaches args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice {𝓁} start) in
-    subst (Reaches args.v0 args.vf a) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
+pub motion-too_long-not_nan_sub-e1 {𝓁} : motion-too_long-not_nan_sub-e1-goal {𝓁}
+motion-too_long-not_nan_sub-e1 known =
+    let x = known.args in
+    let w = F.neg x.v0 in
+    let d = F.add binary64 x.vf w in
+    let dd : known.d.result ≡ d = known.d.is ∙ ap (F.add binary64 x.vf) known.w.is in
+    let tested : F.eq d (F.mul binary64 t_hi x.a) ≡ true =
+      sym (λ i. F.eq (dd i) (known.h.is i)) ∙ known.if-d-h.is in
+    let tie = tie-values x.v0 x.vf x.a known.requires known.ranges.a.0 tested in
+    let near = tie-near x.v0 x.vf x.a known.requires known.ranges.a.0 tie in
+    let s = steps x.v0 x.vf known.requires.0 known.requires.1 near.0 near.1 in
+    let ff : known.f.result ≡ F.sub binary64 d x.vf =
+      known.f.is ∙ ap (λ z. F.sub binary64 z x.vf) dd in
+    let e : F.sub binary64 known.d.result known.f.result
+            ≡ F.sub binary64 d (F.sub binary64 d x.vf) = λ i. F.sub binary64 (dd i) (ff i) in
+    subst NotNan (sym e) (finite_number _ s.g.0)
 
-pub motion-fastest-returns-clause-direction {𝓁} : motion-fastest-returns-clause-direction-goal {𝓁}
-motion-fastest-returns-clause-direction known =
-    let start = known.at-not_nan_div-t in
-    let args = start.args in
-    let a = start.if-vf-v0.a in
-    let h = fast-direction args.v0 args.vf args.a_max args.a_min a start.requires (fast-choice {𝓁} start) in
-    subst (Direction args.v0 args.vf a) (sym (fast-time {𝓁} start known.t.result known.t.is)) h
+pub motion-too_long-not_nan_sub-e1-then-d-h {𝓁} : motion-too_long-not_nan_sub-e1-then-d-h-goal {𝓁}
+motion-too_long-not_nan_sub-e1-then-d-h known =
+    let x = known.args in
+    let w = F.neg x.v0 in
+    let d = F.add binary64 x.vf w in
+    let dd : known.d.result ≡ d = known.d.is ∙ ap (F.add binary64 x.vf) known.w.is in
+    let tested : F.eq d (F.mul binary64 t_hi x.a) ≡ true =
+      sym (λ i. F.eq (dd i) (known.h.is i)) ∙ known.if-d-h.is in
+    let tie = tie-values x.v0 x.vf x.a known.requires known.ranges.a.0 tested in
+    let near = tie-near x.v0 x.vf x.a known.requires known.ranges.a.0 tie in
+    let s = steps x.v0 x.vf known.requires.0 known.requires.1 near.0 near.1 in
+    let ff : known.f.result ≡ F.sub binary64 d x.vf =
+      known.f.is ∙ ap (λ z. F.sub binary64 z x.vf) dd in
+    let e : F.sub binary64 x.vf (F.sub binary64 known.d.result known.f.result)
+            ≡ F.sub binary64 x.vf (F.sub binary64 d (F.sub binary64 d x.vf)) =
+      λ i. F.sub binary64 x.vf (F.sub binary64 (dd i) (ff i)) in
+    subst NotNan (sym e) (finite_number _ s.c.0)
+
+pub motion-too_long-not_nan_add-e1 {𝓁} : motion-too_long-not_nan_add-e1-goal {𝓁}
+motion-too_long-not_nan_add-e1 known =
+    let x = known.args in
+    let w = F.neg x.v0 in
+    let d = F.add binary64 x.vf w in
+    let dd : known.d.result ≡ d = known.d.is ∙ ap (F.add binary64 x.vf) known.w.is in
+    let tested : F.eq d (F.mul binary64 t_hi x.a) ≡ true =
+      sym (λ i. F.eq (dd i) (known.h.is i)) ∙ known.if-d-h.is in
+    let tie = tie-values x.v0 x.vf x.a known.requires known.ranges.a.0 tested in
+    let near = tie-near x.v0 x.vf x.a known.requires known.ranges.a.0 tie in
+    let s = steps x.v0 x.vf known.requires.0 known.requires.1 near.0 near.1 in
+    let ff : known.f.result ≡ F.sub binary64 d x.vf =
+      known.f.is ∙ ap (λ z. F.sub binary64 z x.vf) dd in
+    let e : F.add binary64 (F.sub binary64 x.vf (F.sub binary64 known.d.result known.f.result))
+              (F.sub binary64 known.w.result known.f.result)
+            ≡ F.add binary64 (F.sub binary64 x.vf (F.sub binary64 d (F.sub binary64 d x.vf)))
+              (F.sub binary64 w (F.sub binary64 d x.vf)) =
+      λ i. F.add binary64 (F.sub binary64 x.vf (F.sub binary64 (dd i) (ff i)))
+             (F.sub binary64 (known.w.is i) (ff i)) in
+    subst NotNan (sym e) (finite_number _ s.e.0)
+
+-- ---- what the comparisons decide
+
+sign : (a : Float) → Driving a ⊎ Braking a
+    → (F.lt zero a ≡ true → 𝟘 < val a) × (F.lt zero a ≡ false → val a < 𝟘)
+sign a side = elim side [
+  | inl h ↦
+      let b = driving a h in
+      let pos : 𝟘 < val a = λ bad. lin (b.1 & bad) (reify atom) unfold follows in tt in
+      (λ _. pos, λ no. absurd (not-T _ no ((lt_iff zero a good-zero.0 b.0).1
+          (λ bad. lin (b.1 & zero-val & bad) (reify atom) unfold follows in tt))))
+  | inr h ↦
+      let b = braking a h in
+      let neg-a : val a < 𝟘 = λ bad. lin (b.2 & bad) (reify atom) unfold follows in tt in
+      (λ yes. absurd ((lt_iff zero a good-zero.0 b.0).0 (T_of_true _ yes)
+          (lin (b.2 & zero-val) (reify atom) unfold follows in tt)), λ _. neg-a)
+]
+
+pub motion-too_long-returns-clause-long {𝓁} : motion-too_long-returns-clause-long-goal {𝓁}
+motion-too_long-returns-clause-long known holds =
+    let x = known.args in
+    let w = F.neg x.v0 in
+    let d = F.add binary64 x.vf w in
+    let h = F.mul binary64 t_hi x.a in
+    let c = compared x.v0 x.vf x.a known.requires known.ranges.a.0 in
+    let p = sign x.a known.requires.2 in
+    let dd : known.d.result ≡ d = known.d.is ∙ ap (F.add binary64 x.vf) known.w.is in
+    elim known.if-d-h.branch [
+      | inl way ↦
+        let tested : F.eq d h ≡ true = sym (λ i. F.eq (dd i) (known.h.is i)) ∙ way.if-d-h.is in
+        let tie = tie-values x.v0 x.vf x.a known.requires known.ranges.a.0 tested in
+        let r = errors x.v0 x.vf x.a known.requires known.ranges.a.0 tie in
+        let e1 = F.add binary64 (F.sub binary64 x.vf (F.sub binary64 d (F.sub binary64 d x.vf)))
+                   (F.sub binary64 w (F.sub binary64 d x.vf)) in
+        let e2 = F.mul_add binary64 t_hi x.a (F.neg h) in
+        let ff : way.f.result ≡ F.sub binary64 d x.vf =
+          way.f.is ∙ ap (λ z. F.sub binary64 z x.vf) dd in
+        let one : way.e1.result ≡ e1 =
+          way.e1.is ∙ (λ i. F.add binary64 (F.sub binary64 x.vf (F.sub binary64 (dd i) (ff i)))
+                              (F.sub binary64 (known.w.is i) (ff i))) in
+        let term : F.mul_add binary64 t_hi x.a (F.neg known.h.result) ≡ e2 =
+          λ i. F.mul_add binary64 t_hi x.a (F.neg (known.h.is i)) in
+        let two : way.mul_add-e2.result ≡ e2 =
+          way.mul_add-e2.ensures.number (subst (λ z. F.is_nan z ≡ false) (sym term) (not-nan e2 r.2.0)) ∙ term in
+        elim way.if-a.branch [
+          | inl a ↦
+            let is : F.lt e2 e1 ≡ true =
+              sym (λ i. F.lt (two i) (one i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let lt = (lt_iff e2 e1 r.2.0 r.0.0).0 (T_of_true _ is) in
+            long-up x.v0 x.vf x.a (p.0 a.if-a.is)
+              (λ bad. lt (lin (r.1 & r.3 & tie & bad) (reify atom) unfold follows in tt))
+          | inr a ↦
+            let is : F.lt e1 e2 ≡ true =
+              sym (λ i. F.lt (one i) (two i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let lt = (lt_iff e1 e2 r.0.0 r.2.0).0 (T_of_true _ is) in
+            long-down x.v0 x.vf x.a (p.1 a.if-a.is)
+              (λ bad. lt (lin (r.1 & r.3 & tie & bad) (reify atom) unfold follows in tt))
+        ]
+      | inr way ↦
+        elim way.if-a-else-d-h.branch [
+          | inl a ↦
+            let is : F.lt h d ≡ true =
+              sym (λ i. F.lt (known.h.is i) (dd i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let lt = (lt_iff h d c.h-good.0 c.d-good.0).0 (T_of_true _ is) in
+            long-up x.v0 x.vf x.a (p.0 a.if-a-else-d-h.is)
+              (exact_order _ _ (subst₂ (λ y z. y < z) c.h-val c.d-val lt))
+          | inr a ↦
+            let is : F.lt d h ≡ true =
+              sym (λ i. F.lt (dd i) (known.h.is i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let lt = (lt_iff d h c.d-good.0 c.h-good.0).0 (T_of_true _ is) in
+            long-down x.v0 x.vf x.a (p.1 a.if-a-else-d-h.is)
+              (exact_order _ _ (subst₂ (λ y z. y < z) c.d-val c.h-val lt))
+        ]
+    ]
+
+pub motion-too_long-returns-clause-short {𝓁} : motion-too_long-returns-clause-short-goal {𝓁}
+motion-too_long-returns-clause-short known holds =
+    let x = known.args in
+    let w = F.neg x.v0 in
+    let d = F.add binary64 x.vf w in
+    let h = F.mul binary64 t_hi x.a in
+    let c = compared x.v0 x.vf x.a known.requires known.ranges.a.0 in
+    let p = sign x.a known.requires.2 in
+    let dd : known.d.result ≡ d = known.d.is ∙ ap (F.add binary64 x.vf) known.w.is in
+    elim known.if-d-h.branch [
+      | inl way ↦
+        let tested : F.eq d h ≡ true = sym (λ i. F.eq (dd i) (known.h.is i)) ∙ way.if-d-h.is in
+        let tie = tie-values x.v0 x.vf x.a known.requires known.ranges.a.0 tested in
+        let r = errors x.v0 x.vf x.a known.requires known.ranges.a.0 tie in
+        let e1 = F.add binary64 (F.sub binary64 x.vf (F.sub binary64 d (F.sub binary64 d x.vf)))
+                   (F.sub binary64 w (F.sub binary64 d x.vf)) in
+        let e2 = F.mul_add binary64 t_hi x.a (F.neg h) in
+        let ff : way.f.result ≡ F.sub binary64 d x.vf =
+          way.f.is ∙ ap (λ z. F.sub binary64 z x.vf) dd in
+        let one : way.e1.result ≡ e1 =
+          way.e1.is ∙ (λ i. F.add binary64 (F.sub binary64 x.vf (F.sub binary64 (dd i) (ff i)))
+                              (F.sub binary64 (known.w.is i) (ff i))) in
+        let term : F.mul_add binary64 t_hi x.a (F.neg known.h.result) ≡ e2 =
+          λ i. F.mul_add binary64 t_hi x.a (F.neg (known.h.is i)) in
+        let two : way.mul_add-e2.result ≡ e2 =
+          way.mul_add-e2.ensures.number (subst (λ z. F.is_nan z ≡ false) (sym term) (not-nan e2 r.2.0)) ∙ term in
+        elim way.if-a.branch [
+          | inl a ↦
+            let no : F.lt e2 e1 ≡ false =
+              sym (λ i. F.lt (two i) (one i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let order : val e1 ≤ val e2 =
+              not-lt _ _ (λ lt. not-T _ no ((lt_iff e2 e1 r.2.0 r.0.0).1 lt)) in
+            short-up x.v0 x.vf x.a (p.0 a.if-a.is)
+              (lin (order & r.1 & r.3 & tie) (reify atom) unfold follows in tt)
+          | inr a ↦
+            let no : F.lt e1 e2 ≡ false =
+              sym (λ i. F.lt (one i) (two i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let order : val e2 ≤ val e1 =
+              not-lt _ _ (λ lt. not-T _ no ((lt_iff e1 e2 r.0.0 r.2.0).1 lt)) in
+            short-down x.v0 x.vf x.a (p.1 a.if-a.is)
+              (lin (order & r.1 & r.3 & tie) (reify atom) unfold follows in tt)
+        ]
+      | inr way ↦
+        let differ : F.eq d h ≡ false = sym (λ i. F.eq (dd i) (known.h.is i)) ∙ way.if-d-h.is in
+        let apart-values : ¬ (val d ≡ val h) =
+          λ same. not-T _ differ ((eq_iff d h c.d-good.0 c.h-good.0).1 same) in
+        elim way.if-a-else-d-h.branch [
+          | inl a ↦
+            let no : F.lt h d ≡ false =
+              sym (λ i. F.lt (known.h.is i) (dd i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let le : val d ≤ val h =
+              not-lt _ _ (λ lt. not-T _ no ((lt_iff h d c.h-good.0 c.d-good.0).1 lt)) in
+            let lt : val d < val h = λ ge. apart-values (≤_antisymm _ _ le ge) in
+            let r = exact_order _ _ (subst₂ (λ y z. y < z) c.d-val c.h-val lt) in
+            short-up x.v0 x.vf x.a (p.0 a.if-a-else-d-h.is) (lin r (reify atom) unfold follows in tt)
+          | inr a ↦
+            let no : F.lt d h ≡ false =
+              sym (λ i. F.lt (dd i) (known.h.is i)) ∙ sym a.value-is ∙ sym way.value-is ∙ holds in
+            let le : val h ≤ val d =
+              not-lt _ _ (λ lt. not-T _ no ((lt_iff d h c.d-good.0 c.h-good.0).1 lt)) in
+            let lt : val h < val d = λ ge. apart-values (≤_antisymm _ _ ge le) in
+            let r = exact_order _ _ (subst₂ (λ y z. y < z) c.h-val c.d-val lt) in
+            short-down x.v0 x.vf x.a (p.1 a.if-a-else-d-h.is) (lin r (reify atom) unfold follows in tt)
+        ]
+    ]
+
+-- ---- plan
+
+pub motion-plan-returns-then-v0-vf-clause-planned {𝓁}
+    : motion-plan-returns-then-v0-vf-clause-planned-goal {𝓁}
+motion-plan-returns-then-v0-vf-clause-planned known =
+    let x = known.args in
+    let far : within-huge x.v0 x.vf ≡ false = sym known.near.is ∙ known.if-not-near.is in
+    (refl, far-long x.v0 x.vf x.a_max x.a_min known.requires known.ranges.a_max.0
+      known.ranges.a_min.0 far known.if-v0-vf.is)
+
+chosen-limit : (v0 vf hi lo a : Float) → Inputs v0 vf hi lo → Chosen v0 vf hi lo a
+    → Driving a ⊎ Braking a
+chosen-limit v0 vf hi lo a h pick = elim pick [
+  | inl way ↦ inr (subst Braking (sym way.1) h.3)
+  | inr way ↦ inl (subst Driving (sym way.1) h.2)
+]
+
+near-of : (v0 vf : Float) → Velocity v0 → Velocity vf → (b : Bool) → b ≡ within-huge v0 vf
+    → (b ≡ false → F.eq v0 vf ≡ true) → Near v0 vf
+near-of v0 vf h0 hf false _ same =
+    inr ((eq_iff v0 vf h0.0 hf.0).0 (T_of_true _ (same refl)))
+near-of v0 vf h0 hf true is _ = inl (inside v0 vf h0.0 hf.0 (T_of_true _ (sym is)))
+
+pub motion-plan-too_long-requires {𝓁} : motion-plan-too_long-requires-goal {𝓁}
+motion-plan-too_long-requires known =
+    let x = known.args in
+    let pick : Chosen x.v0 x.vf x.a_max x.a_min known.if-vf-v0.a = elim known.if-vf-v0.branch [
+      | inl way ↦ inl (T_of_true _ way.if-vf-v0.is, way.a-is)
+      | inr way ↦ inr (false-test _ way.if-vf-v0.is, way.a-is)
+    ] in
+    let near : Near x.v0 x.vf = elim known.if-not-near.branch [
+      | inl way ↦ near-of x.v0 x.vf known.requires.0 known.requires.1 known.near.result known.near.is
+                    (λ _. way.if-v0-vf.is)
+      | inr way ↦ inl (inside x.v0 x.vf known.requires.0.0 known.requires.1.0
+                        (T_of_true _ (sym known.near.is ∙ way.if-not-near.is)))
+    ] in
+    (known.requires.0, known.requires.1,
+      chosen-limit x.v0 x.vf x.a_max x.a_min known.if-vf-v0.a known.requires pick, near)
+
+pub motion-plan-not_nan_div-quotient {𝓁} : motion-plan-not_nan_div-quotient-goal {𝓁}
+motion-plan-not_nan_div-quotient known =
+    let x = known.args in
+    let pick : Chosen x.v0 x.vf x.a_max x.a_min known.if-vf-v0.a = elim known.if-vf-v0.branch [
+      | inl way ↦ inl (T_of_true _ way.if-vf-v0.is, way.a-is)
+      | inr way ↦ inr (false-test _ way.if-vf-v0.is, way.a-is)
+    ] in
+    let near : Near x.v0 x.vf = elim known.if-not-near.branch [
+      | inl way ↦ near-of x.v0 x.vf known.requires.0 known.requires.1 known.near.result known.near.is
+                    (λ _. way.if-v0-vf.is)
+      | inr way ↦ inl (inside x.v0 x.vf known.requires.0.0 known.requires.1.0
+                        (T_of_true _ (sym known.near.is ∙ way.if-not-near.is)))
+    ] in
+    let f = fast x.v0 x.vf x.a_max x.a_min known.requires known.ranges.a_max.0
+          known.ranges.a_min.0 near in
+    let same : known.if-vf-v0.a ≡ a_star x.v0 x.vf x.a_max x.a_min =
+      chosen-is x.v0 x.vf x.a_max x.a_min _ pick in
+    let e : F.div binary64 known.delta.result known.if-vf-v0.a
+            ≡ F.div binary64 (F.sub binary64 x.vf x.v0) (a_star x.v0 x.vf x.a_max x.a_min) =
+      λ i. F.div binary64 (known.delta.is i) (same i) in
+    subst NotNan (sym e) (finite_number _ f.cert.good.0)
+
+pub motion-fastest-returns-clause-outcome {𝓁} : motion-fastest-returns-clause-outcome-goal {𝓁}
+motion-fastest-returns-clause-outcome known =
+    let x = known.args in
+    fastest-of x.v0 x.vf x.a_max x.a_min known.requires known.ranges.a_max.0 known.ranges.a_min.0
+      known.plan.result known.plan.ensures.planned
+
+optimal-of : (v0 vf hi lo : Float) (found : Result (Float × Float) motion-Error)
+    → Fastest v0 vf hi lo found → OptimalResult v0 vf hi lo found
+optimal-of v0 vf hi lo (Ok (a, t)) good = good.5
+optimal-of v0 vf hi lo (Err e) refused = refused
+
+agrees-of : (t v0 vf hi lo : Float) (found : Result (Option (Float × Float)) motion-Error)
+    → Timed t v0 vf hi lo found → Agrees t v0 vf hi lo found
+agrees-of t v0 vf hi lo (Ok found) good = good.3
+agrees-of t v0 vf hi lo (Err e) _ = tt
 
 pub motion-fastest-returns-clause-optimal {𝓁} : motion-fastest-returns-clause-optimal-goal {𝓁}
 motion-fastest-returns-clause-optimal known =
-    let start = known.at-not_nan_div-t in
-    let a = start.args in
-    let pick : start.if-vf-v0.a ≡ a_star a.v0 a.vf a.a_max a.a_min =
-      elim start.if-vf-v0.branch [
-        | inl way ↦ rw way.if-vf-v0.is way.a-is
-        | inr way ↦ rw way.if-vf-v0.is way.a-is
-      ] in
-    let time = fast-time {𝓁} start known.t.result known.t.is ∙ ap (quotient_at a.v0 a.vf) pick in
-    subst (Optimal a.v0 a.vf a.a_max a.a_min) (sym time)
-      (fast-optimal a.v0 a.vf a.a_max a.a_min start.requires start.ranges.v0.0 start.ranges.vf.0)
+    let x = known.args in
+    optimal-of x.v0 x.vf x.a_max x.a_min known.plan.result
+      (fastest-of x.v0 x.vf x.a_max x.a_min known.requires known.ranges.a_max.0
+        known.ranges.a_min.0 known.plan.result known.plan.ensures.planned)
 
-requested-proof {𝓁} : (known : motion-with_duration-at-not_nan_div-a {𝓁})
-    → Quotient known.args.vf known.args.v0 known.args.t_f
-requested-proof known =
-    let a = known.args in
-    requested-quotient a.t_f a.v0 a.vf a.a_max a.a_min known.requires.unnamed-1 known.requires.unnamed-2
-
-requested-a {𝓁} : (known : motion-with_duration-at-not_nan_div-a {𝓁}) (a : Float)
-    → a ≡ F.div binary64 known.delta.result known.args.t_f
-    → a ≡ quotient_at known.args.v0 known.args.vf known.args.t_f
-requested-a known a equality =
-    equality ∙ ap (λ d. F.div binary64 d known.args.t_f) known.delta.is
+pub motion-with_duration-not_nan_div-a {𝓁} : motion-with_duration-not_nan_div-a-goal {𝓁}
+motion-with_duration-not_nan_div-a known =
+    let x = known.args in
+    let h = known.requires.unnamed-1 in
+    let p = subst (Planned x.v0 x.vf x.a_max x.a_min) known.in-Ok.is known.plan.ensures.planned in
+    let near = near-of-short x.v0 x.vf x.a_max x.a_min h known.ranges.a_max.0 known.ranges.a_min.0
+          p.2 in
+    let tm = time x.t_f known.requires.unnamed-2 known.ranges.t_f.0 in
+    let cert = speed x.v0 x.vf h.0 h.1 near x.t_f tm.0 in
+    let e : F.div binary64 known.delta.result x.t_f
+            ≡ F.div binary64 (F.sub binary64 x.vf x.v0) x.t_f =
+      λ i. F.div binary64 (known.delta.is i) x.t_f in
+    subst NotNan (sym e) (finite_number _ cert.good.0)
 
 abbrev admitted : Float → Float → Float → Bool
 admitted lo value hi = F.le lo value && F.le value hi
 
-pub motion-with_duration-not_nan_div-a {𝓁} : motion-with_duration-not_nan_div-a-goal {𝓁}
-motion-with_duration-not_nan_div-a known =
-    let a = known.args in
-    let finite = (requested-proof known).rounded.0 in
-    subst (λ d. NotNan (F.div binary64 d a.t_f)) (sym known.delta.is)
-      (finite_number (quotient_at a.v0 a.vf a.t_f) finite)
-
-pub motion-with_duration-returns-clause-accepted {𝓁} : motion-with_duration-returns-clause-accepted-goal {𝓁}
-motion-with_duration-returns-clause-accepted known =
-    let start = known.at-not_nan_div-a in
-    let a = start.args in
-    let h = start.requires.unnamed-1 in
-    let duration = start.requires.unnamed-2 in
-    let q = quotient_at a.v0 a.vf a.t_f in
-    let a_eq = requested-a start known.a.result known.a.is in
+pub motion-with_duration-returns-clause-outcome {𝓁}
+    : motion-with_duration-returns-clause-outcome-goal {𝓁}
+motion-with_duration-returns-clause-outcome known =
+    let x = known.args in
+    let h = known.requires.unnamed-1 in
+    let duration = known.requires.unnamed-2 in
+    let fh = known.ranges.a_max.0 in
+    let flo = known.ranges.a_min.0 in
+    let ft = known.ranges.t_f.0 in
+    let p = subst (Planned x.v0 x.vf x.a_max x.a_min) known.in-Ok.is known.plan.ensures.planned in
+    let near = near-of-short x.v0 x.vf x.a_max x.a_min h fh flo p.2 in
+    let tm = time x.t_f duration ft in
+    let cert = speed x.v0 x.vf h.0 h.1 near x.t_f tm.0 in
+    let q = F.div binary64 (F.sub binary64 x.vf x.v0) x.t_f in
+    let a-is : known.a.result ≡ q =
+      known.a.is ∙ (λ i. F.div binary64 (known.delta.is i) x.t_f) in
     let test : admitted known.lower.result known.a.result known.upper.result
-                     ≡ admitted (padded a.a_min) q (padded a.a_max) =
-      λ i. admitted (known.lower.is i) (a_eq i) (known.upper.is i) in
-    let accept = Accepted a.t_f a.v0 a.vf a.a_max a.a_min in
+               ≡ admitted (padded x.a_min) q (padded x.a_max) =
+      λ i. admitted (known.lower.is i) (a-is i) (known.upper.is i) in
+    let accept = Accepted x.t_f x.v0 x.vf x.a_max x.a_min in
+    let whole : (found : Option (Float × Float)) → accept found
+        → (Admitted x.a_min q x.a_max → IsSome found)
+        → Timed x.t_f x.v0 x.vf x.a_max x.a_min (Ok found) = λ found good some.
+      (p.2, good,
+        λ feasible. some (requested-feasible x.t_f x.v0 x.vf x.a_max x.a_min h duration ft fh flo
+          cert feasible),
+        λ later. some (agreed x.t_f x.v0 x.vf x.a_max x.a_min h duration ft fh flo
+          (fast x.v0 x.vf x.a_max x.a_min h fh flo near) cert p.2 later)) in
     elim known.if-lower-a.branch [
       | inl way ↦
         let both = T_of_true _ (sym test ∙ way.if-lower-a.is) in
-        let limited = requested-limits a.t_f a.v0 a.vf a.a_max a.a_min h duration
-              (and_l _ _ both) (and_r _ _ both) in
-        let result = way.value-is ∙ ap (λ p. some (p, a.t_f)) a_eq in
-        subst accept (sym result)
-          ((requested-proof start).rounded.0, (time-divisor a.t_f duration).0, refl, limited,
-            requested-reaches a.t_f a.v0 a.vf a.a_max a.a_min h duration)
-      | inr way ↦ subst accept (sym way.value-is) tt
-    ]
-
-success {𝓁} : (known : motion-with_duration-at-returns-clause-feasible {𝓁})
-    → let a = known.args in Enough a.t_f a.v0 a.vf a.a_max a.a_min → IsSome known.if-lower-a.value
-success known feasible =
-    let start = known.at-not_nan_div-a in
-    let a = start.args in
-    elim known.if-lower-a.branch [
-      | inl way ↦ subst IsSome (sym way.value-is) tt
+        let inside : Admitted x.a_min q x.a_max = (and_l _ _ both, and_r _ _ both) in
+        let close : abs (val q * val x.t_f - (val x.vf - val x.v0))
+                    ≤ (201 // 100) * u * abs (val x.vf - val x.v0) + carry = cert.balanced in
+        let reach : Reaches x.v0 x.vf q x.t_f = elim near [
+          | inl n ↦ endpoint x.v0 x.vf q x.t_f h.0 h.1 cert.good tm.0.0 n.0 n.1 close
+          | inr same ↦
+              let q0 = quotient-zero x.v0 x.vf x.t_f cert same in
+              still x.v0 x.vf q x.t_f h.0 h.1 same cert.good tm.0.0
+                (lin (multiple (val x.t_f) q0) (reify atom) unfold follows in tt)
+        ] in
+        let good : accept (some (q, x.t_f)) =
+          (cert.good.0, tm.0.0.0, refl,
+            tolerated q x.a_max x.a_min cert.good.0 h.2 fh h.3 flo inside, reach) in
+        let is : known.if-lower-a.value ≡ Ok (some (q, x.t_f)) =
+          way.value-is ∙ (λ i. Ok (some (a-is i, x.t_f))) in
+        subst (Timed x.t_f x.v0 x.vf x.a_max x.a_min) (sym is)
+          (whole (some (q, x.t_f)) good (λ _. tt))
       | inr way ↦
-        let best = requested-admitted a.t_f a.v0 a.vf a.a_max a.a_min
-              start.requires.unnamed-1 start.requires.unnamed-2 feasible in
-        let a_eq = requested-a start known.a.result known.a.is in
-        let test : admitted known.lower.result known.a.result known.upper.result
-                       ≡ admitted (padded a.a_min) (quotient_at a.v0 a.vf a.t_f) (padded a.a_max) =
-          λ i. admitted (known.lower.is i) (a_eq i) (known.upper.is i) in
-        absurd (subst T (sym test ∙ way.if-lower-a.is) (and_i _ _ best.0 best.1))
+        let is : known.if-lower-a.value ≡ Ok none = way.value-is in
+        subst (Timed x.t_f x.v0 x.vf x.a_max x.a_min) (sym is)
+          (whole none tt (λ inside.
+            absurd (subst T (sym test ∙ way.if-lower-a.is) (and_i _ _ inside.0 inside.1))))
     ]
 
-pub motion-with_duration-returns-clause-feasible {𝓁} : motion-with_duration-returns-clause-feasible-goal {𝓁}
-motion-with_duration-returns-clause-feasible known feasible =
-    let a = known.args in
-    success known (requested-feasible a.t_f a.v0 a.vf a.a_max a.a_min known.requires.unnamed-1 feasible)
+pub motion-with_duration-returns-clause-agrees {𝓁}
+    : motion-with_duration-returns-clause-agrees-goal {𝓁}
+motion-with_duration-returns-clause-agrees known =
+    let x = known.args in
+    agrees-of x.t_f x.v0 x.vf x.a_max x.a_min known.if-lower-a.value
+      (motion-with_duration-returns-clause-outcome known)
 
-pub motion-with_duration-returns-clause-agrees {𝓁} : motion-with_duration-returns-clause-agrees-goal {𝓁}
-motion-with_duration-returns-clause-agrees known later =
-    let a = known.args in
-    success known (requested-agrees a.t_f a.v0 a.vf a.a_max a.a_min
-      known.requires.unnamed-1 known.requires.unnamed-2 later)
+-- ---- run_case
+
+finite-of : (x : Float) → is_finite x ≡ true → IsFinite x
+finite-of (fin _ _ _) _ = tt
+finite-of (inf s) h = absurd (false≢true h)
+finite-of (nan _ _ _) h = absurd (false≢true h)
+
+pub motion-run_case-returns-then-t_f-clause-answer {𝓁}
+    : motion-run_case-returns-then-t_f-clause-answer-goal {𝓁}
+motion-run_case-returns-then-t_f-clause-answer known =
+    let x = known.args in
+    let states = T_of_true _ known.if-not-is_finite-is_finite.is in
+    let f0 = finite-of x.v0 (sym known.is_finite.ensures.value ∙ true_of_T _ (and_l _ _ states)) in
+    let ff = finite-of x.vf (sym known.is_finite-2.ensures.value ∙ true_of_T _ (and_r _ _ states)) in
+    let drive = T_of_true _ known.if-not-a_max-a_max.is in
+    let brake = T_of_true _ known.if-not-a_min-a_min.is in
+    let request = T_of_true _ known.if-not-is_finite-t_f.is in
+    let ft = finite-of x.t_f
+          (sym known.is_finite-then-fixed.ensures.value ∙ true_of_T _ (and_l _ _ request)) in
+    let valid : Valid x.fixed x.v0 x.vf x.a_max x.a_min x.t_f =
+      (f0, ff, (and_l _ _ drive, and_r _ _ drive), (and_l _ _ brake, and_r _ _ brake),
+        λ _. (ft, and_r _ _ request)) in
+    let long = (lt_iff t_hi x.t_f good-thi.0 ft).0 (T_of_true _ known.if-t_f.is) in
+    record { lower = (valid, inl (known.if-fixed.is, subst (λ z. z < val x.t_f) thi-val long)) }

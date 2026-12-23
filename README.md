@@ -21,8 +21,9 @@ A motion planner decides how a robot joint speeds up and slows down. If it is wr
 or crashes, and tests can only sample its answers. So here **AI agents prove the math, carry it into
 [Rattle](https://github.com/anthropics/rattle), and build binaries proved to meet the specs they were written from.**
 
-> **The binaries are proved for an earlier input range.** The specs now ask for wider limits, shorter durations and
-> tighter bounds than today's binaries implement. Each spec's status paragraph says what its binary's proof covers.
+> **Six of the eight binaries are proved for an earlier input range.** The specs now ask for wider limits, shorter
+> durations and tighter bounds; [`velocity`](rattle/velocity/) and [`position`](rattle/position/) implement them. Each
+> spec's status paragraph says what its binary's proof covers.
 
 ```mermaid
 flowchart LR
