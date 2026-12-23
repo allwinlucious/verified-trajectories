@@ -110,6 +110,8 @@ def checks(c, trajectory):
         step = t - before
         if abs(s.v - previous.v) > a * step * (1 + 1e-6) + 1e-9 * scale_v:
             wrong.append(f"velocity jumps at {t}")
+        if not math.isinf(j) and abs(s.a - previous.a) > j * step * (1 + 1e-6) + 1e-9 * a:
+            wrong.append(f"jerk past {j} at {t}")
         if control == "position" and abs(s.p - previous.p) > scale_v * step * (1 + 1e-6) + 1e-9 * max(1, abs(pf)):
             wrong.append(f"position jumps at {t}")
         previous, before = s, t
