@@ -2,16 +2,19 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../media/humanoid-dark.gif">
-  <img src="../media/humanoid-light.gif" alt="A Unitree G1 humanoid raises its arms, squats, turns and waves. Beside it: the paths of its hands in 3D, a heat map of all 29 joint velocities, and the busiest joint's velocity, acceleration and jerk as shares of its limits. Planned by Ruckig, not by verified code.">
+  <img src="../media/humanoid-light.gif" alt="A Unitree G1 humanoid raises its arms, squats, turns and waves. Beside it: the paths of its hands in 3D, a heat map of all 29 joint velocities, and the busiest joint's velocity, acceleration and jerk as shares of its limits. Planned by the verified multi-joint binary.">
 </picture>
 
-**Planned by Ruckig, not by verified code.** All 29 body joints are planned and synchronised by Ruckig, including those
-that stay still. The demo uses Ruckig's phase synchronisation, which moves the joints in proportion to each other. That
-keeps the feet flat, because hip, knee and ankle angles cancel all the way.
+**Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move for
+all 29 body joints, including those that stay still. The demo uses its straight-line mode, which moves the joints in
+proportion to each other. That keeps the feet flat, because hip, knee and ankle angles cancel all the way (up to
+rounding).
 
 ```sh
 examples/run.sh humanoid
 ```
+
+This replays the binary's recorded answers in [`answers.json`](answers.json).
 
 **The robot does not balance.** This is kinematic playback: the pelvis is placed so that the left foot stays where it
 is. No forces are computed, and nothing shows that the real robot could do this without falling. Collisions are not

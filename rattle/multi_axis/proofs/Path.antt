@@ -1,0 +1,145 @@
+-- The list of bounds that `path` builds, one for each joint.
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ◌≤◌ as ◌≤ₙ◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ◌++◌, ⊤
+from RattleFloats.Ieee use Float
+from Rattle.multi_axis.specs use Any, Built, Cap, Each, Good-joint, JointV, ProfileV, limit-of, mag
+use Rattle.multi_axis.specs as S
+from Rattle.multi_axis.specs.Loops use Path-caps, Shaped
+from Rattle.multi_axis.crate.proofs.Math use total, q_le_or_pos, mono-times, limit-positive
+from Rattle.position_jerk.specs use limit_hi, limit_lo, Limit
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from native.Rat use <_irrefl
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub limit-ok : (which : ℕ) (q : JointV) → Good-joint q
+    → (val limit_lo ≤ limit-of which q) × (limit-of which q < val limit_hi)
+limit-ok zero q good = (good.1.1, good.1.2)
+limit-ok (suc zero) q good = (good.2.1, good.2.2)
+limit-ok (suc (suc n)) q good = (good.3.1, good.3.2)
+
+pub limit-other : (which : ℕ) (q : JointV) → ¬ (which ≡ 0) → ¬ (which ≡ 1) → limit-of which q ≡ val q.3
+limit-other zero q a _ = absurd (a refl)
+limit-other (suc zero) q _ b = absurd (b refl)
+limit-other (suc (suc n)) q _ _ = refl
+
+pub path-snoc : (which : ℕ) (D : ℚ) (done : List JointV) (caps : List Cap) (q : JointV) (c : Cap)
+    → Path-caps which D done caps
+    → c.0.0 ≡ mag q → c.1.0 ≡ limit-of which q * D → c.0.1 ≤ₙ 20000 → c.1.1 ≤ₙ 20000
+    → Path-caps which D (done ++ [ q ]) (caps ++ [ c ])
+path-snoc which D [] [] q c _ a b m n = (a, b, m, n, tt)
+path-snoc which D [] (_ ∷ _) q c h _ _ _ _ = absurd h
+path-snoc which D (_ ∷ _) [] q c h _ _ _ _ = absurd h
+path-snoc which D (p ∷ done) (e ∷ caps) q c h a b m n =
+    (h.0, h.1, h.2, h.3, path-snoc which D done caps q c h.4 a b m n)
+
+pub path-short : (which : ℕ) (D : ℚ) (qs : List JointV) (caps : List Cap)
+    → Path-caps which D qs caps → S.Short caps
+path-short which D [] [] _ = tt
+path-short which D [] (_ ∷ _) h = absurd h
+path-short which D (_ ∷ _) [] h = absurd h
+path-short which D (q ∷ qs) (c ∷ caps) h = ((h.2, h.3), path-short which D qs caps h.4)
+
+-- At or below the least limit, every bound holds: no axis moves farther than D.
+pub path-low : (which : ℕ) (D x : ℚ) (qs : List JointV) (caps : List Cap)
+    → 𝟘 ≤ x → x ≤ val limit_lo → 𝟘 ≤ D → Each Good-joint qs → Each (λ q. mag q ≤ D) qs
+    → Path-caps which D qs caps → S.Under x caps
+path-low which D x [] [] _ _ _ _ _ _ = tt
+path-low which D x [] (_ ∷ _) _ _ _ _ _ h = absurd h
+path-low which D x (_ ∷ _) [] _ _ _ _ _ h = absurd h
+path-low which D x (q ∷ qs) (c ∷ caps) x0 small D0 good long h =
+    let lim = limit-of which q in
+    let low : x ≤ lim = ≤_trans _ _ _ small (limit-ok which q good.0).0 in
+    let first : x * mag q ≤ x * D =
+      lin (mono-times (mag q) D x long.0 x0) (reify atom) unfold follows in tt in
+    let second : x * D ≤ lim * D = mono-times x lim D low D0 in
+    (subst (λ z. x * c.0.0 ≤ z) (sym h.1)
+       (subst (λ z. x * z ≤ lim * D) (sym h.0) (≤_trans _ _ _ first second)),
+     path-low which D x qs caps x0 small D0 good.1 long.1 h.4)
+
+pub path-each : (which : ℕ) (D x : ℚ) (qs : List JointV) (caps : List Cap)
+    → Path-caps which D qs caps → S.Under x caps
+    → Each (λ q. x * mag q ≤ limit-of which q * D) qs
+path-each which D x [] [] _ _ = tt
+path-each which D x [] (_ ∷ _) h _ = absurd h
+path-each which D x (_ ∷ _) [] h _ = absurd h
+path-each which D x (q ∷ qs) (c ∷ caps) h under =
+    (subst (λ z. x * mag q ≤ z) h.1 (subst (λ z. x * z ≤ c.1.0) h.0 under.0),
+     path-each which D x qs caps h.4 under.1)
+
+-- Above the greatest limit, the longest axis's bound fails.
+pub path-high : (which : ℕ) (D x : ℚ) (qs : List JointV) (caps : List Cap)
+    → val limit_hi ≤ x → 𝟘 < D → Each Good-joint qs → Any (λ q. mag q ≡ D) qs
+    → Path-caps which D qs caps → ¬ (S.Under x caps)
+path-high which D x [] [] _ _ _ some _ _ = some
+path-high which D x [] (_ ∷ _) _ _ _ _ h _ = h
+path-high which D x (_ ∷ _) [] _ _ _ _ h _ = h
+path-high which D x (q ∷ qs) (c ∷ caps) big D0 good (inr later) h under =
+    path-high which D x qs caps big D0 good.1 later h.4 under.1
+path-high which D x (q ∷ qs) (c ∷ caps) big D0 good (inl same) h under =
+    let lim = limit-of which q in
+    let held : x * D ≤ lim * D =
+      subst (λ z. x * z ≤ lim * D) same (path-each which D x (q ∷ qs) (c ∷ caps) h under).0 in
+    let less : lim < x = lin ((limit-ok which q good.0).1 & big) (reify atom) unfold follows in tt in
+    let gap : 𝟘 < x + Q.neg lim = lin less (reify atom) unfold follows in tt in
+    let strict : lim * D < x * D = lin (gap ✕ D0) (reify atom) unfold follows in tt in
+    <_irrefl (lim * D) (lin (strict & held) (reify atom) unfold follows in tt)
+
+-- A bound that fails is some joint's.
+pub path-over : (which : ℕ) (D x : ℚ) (qs : List JointV) (caps : List Cap)
+    → Path-caps which D qs caps → ¬ (S.Under x caps)
+    → Any (λ q. limit-of which q * D < x * mag q) qs
+path-over which D x [] [] _ not = not tt
+path-over which D x [] (_ ∷ _) h _ = absurd h
+path-over which D x (_ ∷ _) [] h _ = absurd h
+path-over which D x (q ∷ qs) (c ∷ caps) h not =
+    let lim = limit-of which q in
+    elim (q_le_or_pos (x * mag q - lim * D)) [
+      | inl low ↦
+        let ok : x * mag q ≤ lim * D = lin low (reify atom) unfold follows in tt in
+        let mine : x * c.0.0 ≤ c.1.0 =
+          subst (λ z. x * c.0.0 ≤ z) (sym h.1) (subst (λ z. x * z ≤ lim * D) (sym h.0) ok) in
+        inr (path-over which D x qs caps h.4 (λ rest. not (mine, rest)))
+      | inr more ↦ inl (lin more (reify atom) unfold follows in tt)
+    ]
+
+pub at-most-limit : (which : ℕ) (D x : ℚ) (qs : List JointV)
+    → 𝟘 < D → Each Good-joint qs → Any (λ q. mag q ≡ D) qs
+    → Each (λ q. x * mag q ≤ limit-of which q * D) qs → x < val limit_hi
+at-most-limit which D x [] _ _ some _ = absurd some
+at-most-limit which D x (q ∷ qs) D0 good (inr later) each =
+    at-most-limit which D x qs D0 good.1 later each.1
+at-most-limit which D x (q ∷ qs) D0 good (inl same) each =
+    let lim = limit-of which q in
+    let held : x * D ≤ lim * D = subst (λ z. x * z ≤ lim * D) same each.0 in
+    let small : x ≤ lim = Ord.mul_cancel ℚ_algebra x lim D D0 held in
+    lin (small & (limit-ok which q good.0).1) (reify atom) unfold follows in tt
+
+pub any-grow : (which : ℕ) (D x y : ℚ) → x ≤ y → (qs : List JointV)
+    → Any (λ q. limit-of which q * D < x * mag q) qs
+    → Any (λ q. limit-of which q * D < y * mag q) qs
+any-grow which D x y le [] some = some
+any-grow which D x y le (q ∷ qs) (inr later) = inr (any-grow which D x y le qs later)
+any-grow which D x y le (q ∷ qs) (inl here) =
+    let more : x * mag q ≤ y * mag q = mono-times x y (mag q) le (Ord.abs_nonneg ℚ_algebra (val q.0)) in
+    inl (lin (here & more) (reify atom) unfold follows in tt)
+
+pub still-snoc : (done : List JointV) (out : List ProfileV) (q : JointV) (p : ProfileV)
+    → S.Still done out → p ≡ S.rest → S.Still (done ++ [ q ]) (out ++ [ p ])
+still-snoc [] [] q p _ h = (h, tt)
+still-snoc [] (_ ∷ _) q p s _ = absurd s
+still-snoc (_ ∷ _) [] q p s _ = absurd s
+still-snoc (x ∷ done) (y ∷ out) q p s h = (s.0, still-snoc done out q p s.1 h)
+
+pub shaped-snoc : (r h c : Float) (done : List JointV) (out : List ProfileV) (q : JointV) (p : ProfileV)
+    → Shaped r h c done out → Good-joint q × Built q r h c p → Shaped r h c (done ++ [ q ]) (out ++ [ p ])
+shaped-snoc r h c [] [] q p _ one = (one, tt)
+shaped-snoc r h c [] (_ ∷ _) q p s _ = absurd s
+shaped-snoc r h c (_ ∷ _) [] q p s _ = absurd s
+shaped-snoc r h c (x ∷ done) (y ∷ out) q p s one = (s.0, shaped-snoc r h c done out q p s.1 one)

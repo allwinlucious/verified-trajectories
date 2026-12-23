@@ -2,12 +2,10 @@
 
 Two planners implement it today:
 
-- `VerifiedPlanner`: one joint, answered by this repository's verified binaries (rattle/position_jerk and
-  rattle/position_jerk_state). It refuses more than one joint: there is no verified multi-joint planner yet.
-- `RuckigPlanner`: any number of joints, planned and synchronised by Ruckig through its public Python API.
-  Not verified code.
-
-A verified multi-joint library can replace RuckigPlanner by implementing `Planner`; the demos don't change.
+- `VerifiedPlanner`: answered by this repository's verified binaries. One joint between any states
+  (rattle/position_jerk and rattle/position_jerk_state), or several joints from rest to rest (rattle/multi_axis).
+- `RuckigPlanner`: any number of joints between any states, planned and synchronised by Ruckig through its public
+  Python API. Not verified code.
 
 This file is ordinary Python. The proofs cover the solver functions inside the binaries, not the text that goes in
 and out of them, nor the sampling below.
@@ -112,7 +110,10 @@ class Planner(Protocol):
 
 
 class VerifiedPlanner:
-    """One joint, by the verified binaries.
+    """By the verified binaries: one joint between any states, or several joints from rest to rest.
+
+    Several joints are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a straight line in
+    joint space; otherwise each takes its own path and they arrive together, to within rounding.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
     answers from a file. `request` is the exact line sent to a binary; a missing answer is an error, never a guess.
@@ -121,15 +122,22 @@ class VerifiedPlanner:
     verified = True
     caption = "Planned by this repository's verified one-joint binaries. Playback and plots are ordinary code."
 
-    def __init__(self, answers: Path):
+    def __init__(self, answers: Path, straight: bool = False):
         self.path = answers
+        self.straight = straight
         self.answers = json.loads(answers.read_text())["answers"] if answers.exists() else {}
 
-    @staticmethod
-    def request(start: State, target: State, limits: Limits) -> tuple[str, str, int]:
+    def request(self, start: State, target: State, limits: Limits) -> tuple[str, str, int]:
         """(program, input line without its id, sign). position_jerk takes distances >= 0; sign mirrors its answer."""
-        if len(start.position) != 1:
-            raise NotImplementedError("there is no verified multi-joint planner yet")
+        joints = len(start.position)
+        if joints > 1:
+            if any(start.velocity) or any(target.velocity):
+                raise NotImplementedError("the verified planner moves several joints only from rest to rest")
+            numbers = [x for axis in zip(start.position, target.position, limits.velocity, limits.acceleration,
+                                         limits.jerk, strict=True)
+                       for x in (axis[1] - axis[0], *axis[2:])]
+            mode = "straight" if self.straight else "together"
+            return "multi_axis", f"{mode} {joints} " + " ".join(map(repr, numbers)), 1
         distance = target.position[0] - start.position[0]
         v0, vf = start.velocity[0], target.velocity[0]
         bounds = f"{limits.velocity[0]!r} {limits.acceleration[0]!r} {limits.jerk[0]!r}"
@@ -145,10 +153,23 @@ class VerifiedPlanner:
             raise LookupError(f"no recorded answer of {program} for `{line}`: run examples/run.sh --solve") from None
         if status != "ok":
             raise ValueError(f"{program} answered `{status}` to `{line}`")
+
+        def rest(r, h, c, k):              # spec/position-jerk-1dof.md, "The profile"
+            return [(r, k), (h, 0.0), (r, -k), (c, 0.0), (r, -k), (h, 0.0), (r, k)]
+
+        if program == "multi_axis":        # a count, then one rest-to-rest profile per joint
+            count, *numbers = fields
+            numbers = list(map(float, numbers))
+            if int(count) != len(start.position) or len(numbers) != 4 * int(count):
+                raise ValueError(f"multi_axis answered `{count}` profiles to `{line}`")
+            self.name = "verified multi-joint binary"
+            self.caption = ("Planned by this repository's verified multi-joint binary. "
+                            "Playback in MuJoCo is kinematic.")
+            return Trajectory([JointMotion(position, 0.0, rest(*numbers[4 * i:4 * i + 4]))
+                               for i, position in enumerate(start.position)])
         numbers = list(map(float, fields))
-        if program == "position_jerk":     # spec/position-jerk-1dof.md, "The profile"
-            r, h, c, k = numbers[:4]
-            phases = [(r, k), (h, 0.0), (r, -k), (c, 0.0), (r, -k), (h, 0.0), (r, k)]
+        if program == "position_jerk":
+            phases = rest(*numbers[:4])
         else:                              # spec/position-jerk-state-1dof.md, "Binary64 inputs and profile"
             r1, h1, c, r2, h2, k = numbers[:6]
             phases = [(r1, k), (h1, 0.0), (r1, -k), (c, 0.0), (r2, -k), (h2, 0.0), (r2, k)]

@@ -1,0 +1,118 @@
+-- Facts about floats, rationals and lists that the goals of src/solve.rt need.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use lt_iff, eq_iff
+from RattleFloats.Proofs.FloatOps use neg_val, val-zero
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleIntegers.Integer use pos
+from RattleTriples.Tests use T
+from Rattle.multi_axis.specs use Magnitude, loose
+from Rattle.position_jerk.specs use unit
+from reals.Rational.Rat use nat
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Fractions use //_same
+from Rattle.position_jerk.specs use Limit, limit_lo
+from native.Rat use ◌//◌
+from native.Rat use leb→≤, ≤→leb
+from reals.Rational.Rat use abs, computes, leb, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from std.Bool use Bool, Bool-discrete, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub q_le_or_pos : (q : ℚ) → (q ≤ 𝟘) ⊎ (𝟘 < q)
+q_le_or_pos q =
+    elim (Bool-discrete (leb q 𝟘) true) [
+      | yes t ↦ inl (leb→≤ q 𝟘 (T_of_true _ t))
+      | no nt ↦
+          let f : leb q 𝟘 ≡ false = grind_qf only nt in
+          inr (λ le. false≢true (sym f ∙ true_of_T _ (≤→leb q 𝟘 le)))
+    ]
+
+pub total : (x y : ℚ) → (x ≤ y) ⊎ (y ≤ x)
+total x y = elim (q_le_or_pos (x - y)) [
+  | inl le ↦ inl (lin le (reify atom) unfold follows in tt)
+  | inr gt ↦ inr (lin gt (reify atom) unfold follows in tt)
+]
+
+-- ---- |x| as src/solve.rt takes it
+
+pub zero-finite : IsFinite (F.of_bits binary64 0)
+zero-finite = tt
+
+pub zero-val : val (F.of_bits binary64 0) ≡ 𝟘
+zero-val = val-zero false (pos 0)
+
+pub eq-zero : (x : Float) → IsFinite x → F.eq x (F.of_bits binary64 0) ≡ true → val x ≡ 𝟘
+eq-zero x finite same = (eq_iff x (F.of_bits binary64 0) finite zero-finite).0 (T_of_true _ same) ∙ zero-val
+
+lt-zero : (x : Float) → IsFinite x → F.lt x (F.of_bits binary64 0) ≡ true → val x < 𝟘
+lt-zero x finite held =
+    subst (λ z. val x < z) zero-val ((lt_iff x (F.of_bits binary64 0) finite zero-finite).0 (T_of_true _ held))
+
+pub not-lt-zero : (x : Float) → IsFinite x → F.lt x (F.of_bits binary64 0) ≡ false → 𝟘 ≤ val x
+not-lt-zero x finite held =
+    elim (total 𝟘 (val x)) [
+      | inl ok ↦ ok
+      | inr below ↦ elim (q_le_or_pos (𝟘 - val x)) [
+        | inl ge ↦ lin ge (reify atom) unfold follows in tt
+        | inr gt ↦
+          let lt : val x < 𝟘 = lin gt (reify atom) unfold follows in tt in
+          let yes = (lt_iff x (F.of_bits binary64 0) finite zero-finite).1
+                (subst (λ z. val x < z) (sym zero-val) lt) in
+          absurd (false≢true (sym held ∙ true_of_T _ yes))
+        ]
+    ]
+
+pub negative : (x : Float) → IsFinite x → F.lt x (F.of_bits binary64 0) ≡ true → val x ≤ 𝟘
+negative x finite held = lin (lt-zero x finite held) (reify atom) unfold follows in tt
+
+abs-zero : abs 𝟘 ≡ 𝟘
+abs-zero = Ord.abs_of_nonneg ℚ_algebra 𝟘 (Ord.≤_refl ℚ_algebra 𝟘)
+
+pub magnitude-neg : (x : Float) → F.lt x (F.of_bits binary64 0) ≡ true → Magnitude x (F.neg x)
+unfolding val native.Rat.◌//◌
+magnitude-neg (fin s m e) held =
+    let n = neg_val (fin s m e) tt in
+    let below = negative (fin s m e) tt held in
+    (n.1 ∙ sym (Ord.abs_of_nonpos ℚ_algebra (val (fin s m e)) below), λ _. n.0, λ _. tt)
+magnitude-neg (inf s) _ = (sym abs-zero, λ h. h, λ h. h)
+magnitude-neg (nan s q p) _ = (sym abs-zero, λ h. h, λ h. h)
+
+pub magnitude-pos : (x : Float) → F.lt x (F.of_bits binary64 0) ≡ false → Magnitude x x
+unfolding val native.Rat.◌//◌
+magnitude-pos (fin s m e) held =
+    (sym (Ord.abs_of_nonneg ℚ_algebra (val (fin s m e)) (not-lt-zero (fin s m e) tt held)), λ h. h, λ h. h)
+magnitude-pos (inf s) _ = (sym abs-zero, λ h. h, λ h. h)
+magnitude-pos (nan s q p) _ = (sym abs-zero, λ h. h, λ h. h)
+
+-- ---- Limits and word constants
+
+pub lo-positive : 𝟘 < val limit_lo
+unfolding val ◌//◌
+lo-positive = unfold computes in λ h. h
+
+pub limit-positive : (x : Float) → Limit x → 𝟘 < val x
+limit-positive x h = lin (lo-positive & h.1) (reify atom) unfold follows in tt
+
+pub times-nonneg : (a b : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a * b
+times-nonneg a b x y = lin (x ✕ y) (reify atom) unfold follows in tt
+
+pub mono-times : (x y a : ℚ) → x ≤ y → 𝟘 ≤ a → x * a ≤ y * a
+mono-times x y a le nn =
+    let d : 𝟘 ≤ y - x = lin le (reify atom) unfold follows in tt in
+    lin (d ✕ nn) (reify atom) unfold follows in tt
+
+factor-nonneg : 𝟘 ≤ 𝟙 + nat 5 * unit
+factor-nonneg = unfold computes in tt
+
+pub loose-nonneg : (x : ℚ) → 𝟘 ≤ x → 𝟘 ≤ loose x
+loose-nonneg x nn =
+    let f : 𝟘 ≤ 𝟙 + nat 5 * unit = factor-nonneg in
+    times-nonneg _ _ f nn
+
+pub one-over : 1 // (2 ^ 0) ≡ 𝟙
+one-over = //_same 1 (2 ^ 0) 1 1 omega omega omega

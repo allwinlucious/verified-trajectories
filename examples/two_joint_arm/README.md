@@ -2,15 +2,19 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../media/two_joint_arm-dark.gif">
-  <img src="../media/two_joint_arm-light.gif" alt="A two-joint arm visits the five points of a star. Beside it: the tool tip's path in 3D and both joints' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+  <img src="../media/two_joint_arm-light.gif" alt="A two-joint arm visits the five points of a star. Beside it: the tool tip's path in 3D and both joints' motion as shares of their limits. Planned by the verified multi-joint binary.">
 </picture>
 
-**Planned by Ruckig, not by verified code.** Ruckig also synchronises the joints, so both arrive at each point
-together. Between the points the tool's path is curved, because the plan is made for the joints and not for the tool.
+**Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move.
+Both joints arrive at each point together to within rounding: the slower one sets the time, and the other is
+stretched to it. Their proved durations agree within a factor `1 + 2⁻⁵²`; no theorem says they are exactly equal. Between the points the tool's path is curved, because the plan is made for the joints and not for the tool.
 
 ```sh
 examples/run.sh two_joint_arm
 ```
+
+This replays the binary's recorded answers in [`answers.json`](answers.json). The inverse kinematics that chooses the
+joint positions, the sampling and the picture are not verified.
 
 Kinematic playback: nothing is simulated, and collisions are not checked. Results: [`checks.json`](checks.json).
 

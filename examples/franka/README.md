@@ -2,15 +2,18 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../media/franka-dark.gif">
-  <img src="../media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the fingertips' path in 3D and seven joints' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+  <img src="../media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the fingertips' path in 3D and seven joints' motion as shares of their limits. Planned by the verified multi-joint binary.">
 </picture>
 
-**Planned by Ruckig, not by verified code.** Ruckig also synchronises the joints, so all seven arrive together. The
-joint positions at each point come from a small inverse-kinematics solver in [`demo.py`](demo.py), also not verified.
+**Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move.
+All seven joints arrive together to within rounding: the slowest sets the time, and the others are stretched to it.
+Their proved durations agree within a factor `1 + 2⁻⁵²`; no theorem says they are exactly equal. The joint positions at each point come from a small inverse-kinematics solver in [`demo.py`](demo.py), also not verified.
 
 ```sh
 examples/run.sh franka
 ```
+
+This replays the binary's recorded answers in [`answers.json`](answers.json).
 
 Kinematic playback: nothing is simulated, and collisions are not checked. Grasping is only drawn: a held cube is placed
 at the fingertips, and the fingers open and close at a constant rate that no planner computed. Results:

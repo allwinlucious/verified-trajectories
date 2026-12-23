@@ -4,8 +4,8 @@
     python examples/demo.py NAME --check      only the checks
     python examples/demo.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
     python examples/demo.py NAME --theme dark only render the dark version (light, dark or both)
-    python examples/demo.py rail --requests   the lines for the verified binaries, into build/examples/solver/
-    python examples/demo.py rail --record     their answers, into examples/rail/answers.json
+    python examples/demo.py NAME --requests   the lines for the verified binaries, into build/examples/solver/
+    python examples/demo.py NAME --record     their answers, into examples/NAME/answers.json
 """
 import argparse
 import importlib
@@ -17,7 +17,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from planner import VerifiedPlanner  # noqa: E402
 from scene import ranges  # noqa: E402
 from timeline import Timeline  # noqa: E402
 
@@ -36,7 +35,7 @@ def requests(name):
     demo, lines = module.build(), {}
     state = demo.start
     for move in demo.moves:
-        program, line, _ = VerifiedPlanner.request(state, move.target, move.limits or demo.limits)
+        program, line, _ = demo.planner.request(state, move.target, move.limits or demo.limits)
         lines.setdefault(program, []).append(line)
         state = move.target
     return demo, lines
@@ -58,10 +57,12 @@ def record(name):
     for program, lines in asked.items():
         rows = dict(row.split(maxsplit=1) for row in (SOLVER / f"{program}.out").read_text().splitlines())
         answers[program] = {line: rows[str(i)] for i, line in enumerate(lines)}
-        same = sums[program] == measured[program]["sha256"]
-        print(f"{program}: {len(lines)} answers from binary {sums[program][:12]}..., "
-              + ("the one measured in docs/readme-figures.json" if same else
-                 "NOT the one measured in docs/readme-figures.json"))
+        note = ""
+        if program in measured:
+            same = sums[program] == measured[program]["sha256"]
+            note = (", the one measured in docs/readme-figures.json" if same else
+                    ", NOT the one measured in docs/readme-figures.json")
+        print(f"{program}: {len(lines)} answers from binary {sums[program][:12]}...{note}")
     if demo.planner.answers and demo.planner.answers != answers:
         print("the answers differ from the recorded ones")
     demo.planner.path.write_text(json.dumps({"sha256": sums, "answers": answers}, indent=1) + "\n")
