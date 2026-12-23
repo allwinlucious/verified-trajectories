@@ -3,20 +3,19 @@ mod Bridge ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
 from Rattle.brake.crate.needs use
-    motion-stop-returns-then-not-check_range-clause-optimal-goal,
     motion-stop-returns-then-a0-eq0-clause-optimal-goal
 from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg, rat_div
 from Rattle.brake.crate.proofs.Motion use T_pos, optimal_stop_pos, optimal_stop_neg, optimal_stop_zero
 from Rattle.brake.crate.proofs.Roundoff use u
-from Rattle.brake.crate.proofs.Stationary use stationary_profile
+from Rattle.brake.crate.proofs.Stationary use stationary-brief, stationary_profile
 from Rattle.brake.crate.proofs.Time use limit-positive
-from Rattle.brake.specs use Accurate, Inputs, Optimal, Profile, zero
+from Rattle.brake.specs use Accurate, Brief, Inputs, Optimal, Profile, Short, zero
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true
 from RattleFloats.Proofs.ErrorFree use Good
 from RattleFloats.Proofs.FloatOps use eq_iff, mul_gives
-from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl
 from RattleFloats.Proofs.Scaling use fl_error_scaled
 from RattleFloats.Rounds use real
 use RattleFloats.Solve.Rat as QR
@@ -40,14 +39,10 @@ from std.Bool use false≢true, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub motion-stop-returns-then-not-check_range-clause-optimal {𝓁} : motion-stop-returns-then-not-check_range-clause-optimal-goal {𝓁}
-motion-stop-returns-then-not-check_range-clause-optimal known h =
-    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
-
 abbrev rat : ℚ → ℝ
 rat = embed
 
-stop-bound : (vm am j : Float)
+pub stop-bound : (vm am j : Float)
     → (apq : Q.◌<◌ Q.𝟘 (val am)) (jpq : Q.◌<◌ Q.𝟘 (val j))
       (ha : 𝟘 < real am) (hj : 𝟘 < real j)
     → real vm * inv (real am) (inr ha) + whole 2 * real am * inv (real j) (inr hj)
@@ -64,7 +59,11 @@ at-zero : (x : Float) → IsFinite x → F.eq x zero ≡ true → real x ≡ �
 at-zero x finite h = ap rat ((eq_iff x zero finite tt).0 (T_of_true _ h) ∙ zero-val)
 
 pub motion-stop-returns-then-a0-eq0-clause-optimal {𝓁} : motion-stop-returns-then-a0-eq0-clause-optimal-goal {𝓁}
-motion-stop-returns-then-a0-eq0-clause-optimal known h =
+motion-stop-returns-then-a0-eq0-clause-optimal known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let h : Inputs known.args.v0 known.args.a0 known.args.v_max known.args.a_max known.args.j =
+        (B.0, B.1, B.2, B.3, B.4, B.5, B.6, known.headroom.ensures.value known.if-not-headroom.is) in
+    let seven : 𝟘 ≤ rat (nat 7000) = lin (≤_refl 𝟘) (reify atom) unfold follows in tt in
     let vm = known.args.v_max in
     let am = known.args.a_max in
     let j = known.args.j in
@@ -80,9 +79,9 @@ motion-stop-returns-then-a0-eq0-clause-optimal known h =
     let acc : Accurate 𝟘 stationary_profile =
           rw sum (O.abs-≤ ℝ_algebra _ _ (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)
             (lin (≤_refl 𝟘) (reify atom) unfold follows in tt)) in
-    rw known.empty-then-a0-eq0.ensures.value
+    rw known.empty.ensures.value
       (𝟘, rw (at-zero _ h.0 known.if-v0-eq0.is, at-zero _ h.1 known.if-a0-eq0.is) least,
-       subst (λ x. 𝟘 ≤ x) normal bound, acc)
+       subst (λ x. 𝟘 ≤ x) normal bound, seven, acc, stationary-brief)
 
 abbrev down : Float
 down = F.of_bits binary64 1679842661009195008
@@ -180,7 +179,7 @@ scale-time am j v b k cap ha hj hc hk ce =
 abbrev Signed : ℚ → ℚ → ℚ → Type 0
 Signed j v b = Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ j v) (Q.◌*◌ (1 // 2) (Q.◌*◌ b (Q.abs b)))) Q.𝟘
 
-sign-real : (j v b : ℚ) → Signed j v b → rat j * rat v + ½ * rat b * abs (rat b) ≤ 𝟘
+pub sign-real : (j v b : ℚ) → Signed j v b → rat j * rat v + ½ * rat b * abs (rat b) ≤ 𝟘
 sign-real j v b h =
     let e = rat-add (Q.◌*◌ j v) (Q.◌*◌ (1 // 2) (Q.◌*◌ b (Q.abs b)))
             ∙ ap₂ ◌+◌ (rat-mul j v)
@@ -199,13 +198,13 @@ unscale-sign j v b x y k kp ev eb h =
        (lin (h & multiple j (of_≡ ev) & multiple (abs b) (of_≡ eb)
           & multiple (y * k) (of_≡ e)) (reify atom) unfold follows in tt))
 
-bounded : (x m : ℚ) → Q.◌≤◌ (Q.abs x) m → rat x ≤± rat m
+pub bounded : (x m : ℚ) → Q.◌≤◌ (Q.abs x) m → rat x ≤± rat m
 bounded x m h =
     let e : abs (rat x) ≤ rat m = rw (rat_abs x) (rat_mono _ _ h) in
     (lin (e & O.neg-≤-abs ℝ_algebra (rat x)) (reify atom) unfold follows in tt,
      lin (e & O.≤-abs ℝ_algebra (rat x)) (reify atom) unfold follows in tt)
 
-headroom : (v a vm j : ℚ)
+pub headroom : (v a vm j : ℚ)
     → Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.◌-◌ vm (Q.abs v)))
     → rat a * rat a ≤ whole 2 * rat j * (rat vm - abs (rat v))
 headroom v a vm j h =
@@ -259,8 +258,10 @@ pub optimal : (v0 a0 vm am j : Float) (p : Profile) (v b cap k t : ℚ)
     → Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌*◌ (time p) k) t)) (Q.◌*◌ budget k)
     → let scaled = T_pos (rat cap) (real j) hc hj (rat v) (rat b) in
       abs (rat t - scaled) ≤ tolerance * scaled
+    → Short v0 a0 vm am j
+    → ((k ≡ Q.𝟙) × (time p ≡ t) × (rat t ≤ T_pos (rat cap) (real j) hc hj (rat v) (rat b))) ⊎ Brief p
     → Optimal v0 a0 vm am j p
-optimal v0 a0 vm am j p v b cap k t hc hj input hk ce way sign rounded close =
+optimal v0 a0 vm am j p v b cap k t hc hj input hk ce way sign rounded close short given =
     let aq = limit-positive _ input.3.1 in
     let jq = limit-positive _ input.4.1 in
     let ha = rat-pos ℝ _ aq in
@@ -278,6 +279,14 @@ optimal v0 a0 vm am j p v b cap k t hc hj input hk ce way sign rounded close =
         ap₂ (T_pos (rat cap) (real j) hc hj) ev eb
         ∙ scale-time (real am) (real j) x y (rat k) (rat cap) ha hj hc (≤_of_< _ _ kp)
              (ap rat ce ∙ rat-mul _ _) in
+    let brief : (best : ℝ) → scaled ≡ best * rat k → best ≤ rat (nat 7000) → Brief p = λ best same seven.
+        elim given [
+          | inl (one, total, below) ↦
+              rat_reflects (time p) (nat 7000)
+                  (lin (of_≡ (ap rat total) & below & of_≡ same & multiple best (of_≡ (ap rat one)) & seven)
+                      (reify atom) unfold follows in tt)
+          | inr done ↦ done
+        ] in
     elim way [
       | inl pos ↦
           let x = real v0 in let y = real a0 in
@@ -285,8 +294,11 @@ optimal v0 a0 vm am j p v b cap k t hc hj input hk ce way sign rounded close =
           let s = unscale-sign (real j) (rat v) (rat b) x y (rat k) kp ev eb hs in
           let (least, bound) = optimal_stop_pos (real am) (real j) ha hj x y (real vm)
                 hv vb ab room s in
-          (best x y, least, subst (λ z. best x y ≤ z) bound-eq bound,
-           accurate p k t (best x y) scaled kp least.0.1.0 (eq x y ev eb) rounded close)
+          let seven : best x y ≤ rat (nat 7000) =
+              lin (least.1 short.0 short.1.0.0 short.1.0.1 & short.2) (reify atom) unfold follows in tt in
+          (best x y, least, subst (λ z. best x y ≤ z) bound-eq bound, seven,
+           accurate p k t (best x y) scaled kp least.0.1.0 (eq x y ev eb) rounded close,
+           brief (best x y) (eq x y ev eb) seven)
       | inr negated ↦
           let x = neg (real v0) in let y = neg (real a0) in
           let (ev, eb) = orientation v b _ _ k x y negated
@@ -297,6 +309,9 @@ optimal v0 a0 vm am j p v b cap k t hc hj input hk ce way sign rounded close =
                 (reify atom) unfold follows in tt in
           let (least, bound) = optimal_stop_neg (real am) (real j) ha hj (real v0) (real a0) (real vm)
                 hv vb ab room sn in
-          (best x y, least, subst (λ z. best x y ≤ z) bound-eq bound,
-           accurate p k t (best x y) scaled kp least.0.1.0 (eq x y ev eb) rounded close)
+          let seven : best x y ≤ rat (nat 7000) =
+              lin (least.1 short.0 short.1.0.0 short.1.0.1 & short.2) (reify atom) unfold follows in tt in
+          (best x y, least, subst (λ z. best x y ≤ z) bound-eq bound, seven,
+           accurate p k t (best x y) scaled kp least.0.1.0 (eq x y ev eb) rounded close,
+           brief (best x y) (eq x y ev eb) seven)
     ]

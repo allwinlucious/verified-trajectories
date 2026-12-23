@@ -1,0 +1,36 @@
+-- The bits of a normal float decode to its value.
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleFloats.Ieee use Float, binary64, to_bits
+from RattleFloats.Proofs.Patterns use fields_of, steps
+from RattleFloats.Value use val
+from Rattle.brake.specs use Normal, value, magnitude_of
+from RattleFloats.Proofs.Fractions use //_same, nat-mul-//
+from RattleFloats.Support.Numbers use pow_pos
+from native.Nat use pow-add, mul_assoc, mul_comm
+from RattleGenerated.Prelude use ltb, true
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl
+
+-- n units of 2 ^ (k - 1074), with the powers of the decoder.
+units : (n k : ℕ)
+    → (n * 2 ^ (k - 1074)) // (2 ^ (1074 - k)) ≡ (n * 2 ^ k) // (2 ^ 1074)
+units n k =
+    let up : k - 1074 + 1074 ≡ 1074 - k + k = omega in
+    let powers : 2 ^ (k - 1074) * 2 ^ 1074 ≡ 2 ^ (1074 - k) * 2 ^ k =
+      sym (pow-add 2 (k - 1074) 1074) ∙ ap (λ i. 2 ^ i) up ∙ pow-add 2 (1074 - k) k in
+    //_same (n * 2 ^ (k - 1074)) (2 ^ (1074 - k)) (n * 2 ^ k) (2 ^ 1074)
+      (pow_pos (1074 - k)) (pow_pos 1074)
+      (mul_assoc n (2 ^ (k - 1074)) (2 ^ 1074) ∙ ap (λ z. n * z) (powers ∙ mul_comm (2 ^ (1074 - k)) (2 ^ k))
+        ∙ sym (mul_assoc n (2 ^ k) (2 ^ (1074 - k))))
+
+pub value-bits : (x : Float) → Normal x → value (to_bits binary64 x) ≡ val x
+value-bits x (finite, fit, normal) =
+    let (k, n, (low, high, short, (is, bits))) = fields_of x (finite, fit) normal in
+    let b = k * 2 ^ 52 + n in
+    let positive : ltb b (2 ^ 63) ≡ true = grind_qf in
+    let exponent : b / (2 ^ 52) - 1 ≡ k = omega in
+    let mant : b - k * 2 ^ 52 ≡ n = omega in
+    let decoded : magnitude_of b ≡ (n * 2 ^ (k - 1074)) // (2 ^ (1074 - k)) =
+      rw (exponent, mant) refl in
+    let count : (n * 2 ^ k) // (2 ^ 1074) ≡ val x = sym (nat-mul-// n (2 ^ k) (2 ^ 1074)) ∙ sym is in
+    ap value bits ∙ rw positive (decoded ∙ units n k ∙ count)
