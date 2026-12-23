@@ -1,11 +1,11 @@
 """Plan, check and draw one demo. Called by run.sh inside the demo image:
 
-    python examples/demo.py NAME              check every sample, then write media/NAME-light.gif and NAME-dark.gif
-    python examples/demo.py NAME --check      only the checks
-    python examples/demo.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
-    python examples/demo.py NAME --theme dark only render the dark version (light, dark or both)
-    python examples/demo.py NAME --requests   the lines for the verified binaries, into build/examples/solver/
-    python examples/demo.py NAME --record     their answers, into examples/NAME/answers.json
+    python examples/shared/run.py NAME              check every sample, then write media/NAME-light.gif and NAME-dark.gif
+    python examples/shared/run.py NAME --check      only the checks
+    python examples/shared/run.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
+    python examples/shared/run.py NAME --theme dark only render the dark version (light, dark or both)
+    python examples/shared/run.py NAME --requests   the lines for the verified binaries, into build/examples/solver/
+    python examples/shared/run.py NAME --record     their answers, into examples/NAME/answers.json
 """
 import argparse
 import importlib
@@ -14,19 +14,13 @@ import os
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+EXAMPLES = Path(__file__).resolve().parents[1]
+sys.path[0] = str(EXAMPLES)
 
-from scene import ranges  # noqa: E402
-from timeline import Timeline  # noqa: E402
+from shared.scene import prepare, ranges  # noqa: E402
 
 NAMES = ["rail", "two_joint_arm", "gantry", "franka", "humanoid"]
-SOLVER = HERE.parent / "build" / "examples" / "solver"
-
-
-def prepare(name, theme="light"):
-    demo = importlib.import_module(f"{name}.demo").build(theme)
-    return demo, Timeline(demo.planner, demo.start, demo.moves, demo.limits)
+SOLVER = EXAMPLES.parent / "build" / "examples" / "solver"
 
 
 def requests(name):
@@ -51,7 +45,7 @@ def write_requests(name):
 
 def record(name):
     demo, asked = requests(name)
-    measured = json.loads((HERE.parent / "docs" / "readme-figures.json").read_text())["programs"]
+    measured = json.loads((EXAMPLES.parent / "docs" / "readme-figures.json").read_text())["programs"]
     sums = dict(line.split() for line in (SOLVER / "sha256").read_text().splitlines())
     answers = {}
     for program, lines in asked.items():
@@ -85,20 +79,20 @@ def main():
     report = timeline.check(ranges(demo.model, demo.joints))
     text = json.dumps(report, indent=1)
     print(text)
-    (HERE / options.name / "checks.json").write_text(text + "\n")
+    (EXAMPLES / options.name / "checks.json").write_text(text + "\n")
     if options.check:
         return
-    import render
+    from shared import render
     themes = ("light", "dark") if options.theme == "both" else (options.theme,)
     if options.still:
         for theme in themes:
-            render.stills(options.name, options.still, HERE.parent / "build" / "examples" / options.name, theme)
+            render.stills(options.name, options.still, EXAMPLES.parent / "build" / "examples" / options.name, theme)
         return
     workers = min(6, os.cpu_count() or 1)
     for theme in themes:
-        out = HERE / "media" / f"{options.name}-{theme}.gif"
+        out = EXAMPLES / "media" / f"{options.name}-{theme}.gif"
         size = render.gif(options.name, timeline.duration, out, workers, theme)
-        print(f"{out.relative_to(HERE.parent)}: {size / 1e6:.1f} MB")
+        print(f"{out.relative_to(EXAMPLES.parent)}: {size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

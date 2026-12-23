@@ -10,8 +10,8 @@ sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests")]
 
 from check_multi_axis import check_line  # noqa: E402
 
-from planner import Limits, State, VerifiedPlanner  # noqa: E402
-from timeline import Move, Timeline  # noqa: E402
+from shared.planner import Limits, State, VerifiedPlanner  # noqa: E402
+from shared.timeline import Move, Timeline  # noqa: E402
 
 ANSWERS = ROOT / "examples" / "rail" / "answers.json"
 
