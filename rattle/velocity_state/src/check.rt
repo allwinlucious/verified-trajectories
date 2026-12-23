@@ -2,6 +2,47 @@
 
 use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
 
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    TrajectoryDuration,
+}
+
+#[total]
+fn finite(x: u64) -> bool
+    ensures { result ≡ true → specs.Finite x }
+    ensures back { result ≡ false → ¬ (specs.Finite x) }
+{
+    x % 9223372036854775808 < 9218868437227405312
+}
+
+// A limit in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
+#[total]
+fn limit(x: u64) -> bool
+    ensures { result ≡ true → specs.Limit x }
+    ensures back { result ≡ false → ¬ (specs.Limit x) }
+{
+    let v = decode(x);
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// An acceleration in [-a, a].
+#[total]
+fn within(x: u64, a: u64) -> bool
+    ensures { result ≡ true → specs.Within x a }
+    ensures back { result ≡ false → ¬ (specs.Within x a) }
+{
+    let v = decode(x);
+    if !at_most(&v, &decode(a)) {
+        return false;
+    }
+    at_most(&minus(decode(a)), &v)
+}
+
 #[total]
 fn peak(b: &D, c: &D) -> D
     requires { (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) }
@@ -12,13 +53,41 @@ fn peak(b: &D, c: &D) -> D
 }
 
 #[total]
-pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> (u64, u64, u64, bool)
+pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal {
-        specs.Inputs v0 a0 vf af a j →
-        specs.Safe v0 a0 vf af a j result × specs.Fastest v0 a0 vf af a j result
-    }
+    ensures answer { specs.Answer v0 a0 vf af a j result }
 {
+    if !finite(v0) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(a0) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(vf) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(af) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(a) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(j) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(a) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(j) {
+        return Err(Error::InvalidInput);
+    }
+    if !within(a0, a) {
+        return Err(Error::InvalidInput);
+    }
+    if !within(af, a) {
+        return Err(Error::InvalidInput);
+    }
     let b = decode(a0);
     let c = decode(af);
     let cap = decode(a);
@@ -29,13 +98,17 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> (
     let change = times(&jerk, &d);
     let q = plus(&half, &change);
     if at_most(&times(&m, &m), &q) {
-        let p = crate::motion::solve(&b, &c, &cap, &jerk, &m, &q);
-        (p.0, p.1, p.2, false)
+        match crate::motion::solve(&b, &c, &cap, &jerk, &m, &q) {
+            Some(p) => Ok((p.0, p.1, p.2, false)),
+            None => Err(Error::TrajectoryDuration),
+        }
     } else {
         let x = minus(b);
         let y = minus(c);
         let n = peak(&x, &y);
-        let p = crate::motion::solve(&x, &y, &cap, &jerk, &n, &sub(&half, &change));
-        (p.0, p.1, p.2, true)
+        match crate::motion::solve(&x, &y, &cap, &jerk, &n, &sub(&half, &change)) {
+            Some(p) => Ok((p.0, p.1, p.2, true)),
+            None => Err(Error::TrajectoryDuration),
+        }
     }
 }
