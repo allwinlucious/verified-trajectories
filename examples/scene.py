@@ -1,4 +1,4 @@
-"""What a demo is, plus the shared floor, light and helpers."""
+"""What a demo is, plus the floor, light and helpers all of them share."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -18,6 +18,7 @@ MENAGERIE = ROOT / "build" / "menagerie"
 
 @dataclass
 class Tool:
+    """A point whose path is drawn: `offset` in the frame of `body`."""
     body: str
     offset: tuple[float, float, float]
     label: str
@@ -42,6 +43,7 @@ class Demo:
 
 
 def environment(spec: mujoco.MjSpec, theme: str = "light"):
+    """Floor, light and image size, in the given theme. Only looks."""
     scene = THEMES[theme]["scene"]
     ambient, diffuse, specular = scene["headlight"]
     floor_colour = scene["floor"]

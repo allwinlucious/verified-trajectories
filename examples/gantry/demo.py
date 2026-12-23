@@ -8,6 +8,8 @@ from timeline import Move
 
 HERE = Path(__file__).resolve().parent
 
+# Toothed-belt axes such as Festo's ELGA-TB-KF allow 5 m/s and 50 m/s^2. The demo sets lower limits, as one would for
+# loose parts; the jerk limits are its own choice.
 LIMITS = Limits(velocity=(1.2, 1.2, 0.8), acceleration=(6, 6, 6), jerk=(60, 60, 60))
 
 TOOL = Tool("lift", (0, 0, -0.126), "gripper")
@@ -19,6 +21,7 @@ SAFE = 0.0
 
 
 def axes(x, y, top):
+    """Axis positions that put the gripper on a box whose top is at height `top`."""
     return x - OFFSET, y, top - HEIGHT
 
 

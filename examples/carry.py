@@ -1,4 +1,4 @@
-"""Boxes in the pick-and-place demos (grasping is drawn, not simulated)."""
+"""Boxes in the pick-and-place demos. Grasping is not simulated: while held, a box is drawn at the gripper."""
 import mujoco
 import numpy as np
 
@@ -7,6 +7,7 @@ from scene import place_free_body, tool_position
 
 def boxes_playback(boxes, tool, below, joints, set_joints):
     """Move events `pick NAME` and `place NAME` act when their move has arrived.
+
     `boxes` maps a name to its first position; `below` is the distance from the tool point to the box's centre.
     """
     def playback(model, data, timeline, t):

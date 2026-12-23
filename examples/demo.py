@@ -1,4 +1,12 @@
-"""Plan, check and draw one demo; run through run.sh inside the demo image."""
+"""Plan, check and draw one demo. Called by run.sh inside the demo image:
+
+    python examples/demo.py NAME              check every sample, then write media/NAME-light.gif and NAME-dark.gif
+    python examples/demo.py NAME --check      only the checks
+    python examples/demo.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
+    python examples/demo.py NAME --theme dark only render the dark version (light, dark or both)
+    python examples/demo.py rail --requests   the lines for the verified binaries, into build/examples/solver/
+    python examples/demo.py rail --record     their answers, into examples/rail/answers.json
+"""
 import argparse
 import importlib
 import json
@@ -23,6 +31,7 @@ def prepare(name, theme="light"):
 
 
 def requests(name):
+    """What the demo asks each verified program, in order."""
     module = importlib.import_module(f"{name}.demo")
     demo, lines = module.build(), {}
     state = demo.start

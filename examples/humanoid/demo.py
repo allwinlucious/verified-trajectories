@@ -11,6 +11,8 @@ ARMS = ["shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll"
 NAMES = [f"{side}_{part}" for side in ("left", "right") for part in LEGS] + ["waist_yaw", "waist_roll", "waist_pitch"] \
     + [f"{side}_{part}" for side in ("left", "right") for part in ARMS]
 
+# Maximum joint speeds from Unitree's own model file (g1_29dof.urdf in unitree_ros), in rad/s. The demo uses a tenth.
+# Unitree publishes no acceleration or jerk limits there; those are this demo's choice.
 SPEED = dict(hip_pitch=32, hip_roll=32, hip_yaw=32, knee=20, ankle_pitch=30, ankle_roll=30, waist_yaw=32,
              waist_roll=30, waist_pitch=30, shoulder_pitch=37, shoulder_roll=37, shoulder_yaw=37, elbow=37,
              wrist_roll=37, wrist_pitch=22, wrist_yaw=22)
@@ -19,6 +21,7 @@ LIMITS = Limits(velocity=[0.1 * SPEED[n.removeprefix("left_").removeprefix("righ
 
 
 def pose(squat=0.0, **joints):
+    """Joint angles by name; `both_X` sets the left and right joint, mirrored where the axes are mirrored."""
     angles = dict.fromkeys(NAMES, 0.0)
     for side in ("left", "right"):          # thigh, shin and foot angles cancel, so the feet stay flat
         angles[f"{side}_hip_pitch"] = -squat / 2
@@ -64,7 +67,9 @@ def build(theme="light"):
     stance = data.xpos[foot].copy()
     stance[2] -= lowest                      # sole on the floor
     upright = data.xmat[foot].reshape(3, 3).copy()
+
     def playback(model_, d, timeline, t):
+        """Nothing here balances: the pelvis is placed so that the left foot never moves."""
         d.qpos[:7] = [0, 0, 0, 1, 0, 0, 0]
         mujoco.mj_kinematics(model_, d)
         rotation = upright @ d.xmat[foot].reshape(3, 3).T
@@ -72,6 +77,7 @@ def build(theme="light"):
         mujoco.mju_mat2Quat(quaternion, rotation.ravel())
         d.qpos[:3] = stance - rotation @ d.xpos[foot]
         d.qpos[3:7] = quaternion
+
     return Demo(
         name="humanoid", title="Unitree G1 humanoid, 29 joints",
         subtitle="Every body joint is planned; the left foot is held in place, nothing balances",

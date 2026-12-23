@@ -7,6 +7,8 @@ from timeline import Move
 
 HERE = Path(__file__).resolve().parent
 
+# A toothed-belt axis such as Festo's ELGA-TB-KF-70 allows 5 m/s and 50 m/s^2. These are the lower limits one would
+# set for a camera on a mast; the jerk limit is this demo's own choice.
 LIMITS = Limits(velocity=(1.0,), acceleration=(3.0,), jerk=(20.0,))
 SCAN = Limits(velocity=(0.4,), acceleration=(3.0,), jerk=(20.0,))     # the camera's speed limit while it looks
 
