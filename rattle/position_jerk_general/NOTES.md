@@ -214,9 +214,37 @@ e = 2⁻⁵² and δ = 2⁻¹⁰⁷⁴.
    and D the successor of 3 the binary returns 1, losing ⅔ ulp. At
    V = 1.25 and D = δ it returns 0, losing 0.8δ.
 
+## Least time over the reals for forward long moves
+
+A second class is proved, over the reals and **not yet connected to the binary**. It needs no search, no
+`Cover` premise and no root theory.
+
+Write `(u, b)` for the start velocity and acceleration and `(w, f)` for the target. Let `V, A, J > 0` and
+
+* `u, w ≥ 0` and `|b|, |f| ≤ A`,
+* removing the start acceleration keeps the velocity in `[0, V]`, forwards and backwards in time:
+  `b² ≤ 2J(V − u)`, and `b² ≤ 2Ju` when `b < 0`,
+* the same at the target with `(w, −f)`: `f² ≤ 2J(V − w)`, and `f² ≤ 2Jw` when `f > 0`.
+
+Then there is a threshold `D0`, the displacement of the two ramps between the boundary states and `V`, such that
+for every `D > D0` the least time is attained by rising to `V`, cruising and falling
+([`long_moves`](proofs/Exists.antt)). Rest to rest moves longer than the two ramps are included.
+
+* [`Compete.antt`](proofs/Compete.antt) bounds an arbitrary `Motion`: the velocity it would reach by removing its
+  acceleration stays below `V`, and a velocity below a quadratic covers no more than the quadratic does.
+* [`Forward.antt`](proofs/Forward.antt) applies this to both ends (the far end run backwards), so no motion
+  shorter than the profile covers `D`, and builds the profile from constant-jerk pieces (`fastest`).
+* [`Exists.antt`](proofs/Exists.antt) solves the ramp durations with one square root each (`ramp`).
+
+The caps in the second bullet are stronger than the directional conditions of `Inputs`, which bound only one
+side at each end. The mirrored (backward) class is not stated, and `D = D0` is excluded.
+
+To use this in the binary one still needs exact decisions on the radicals (`D > D0`, saturation, the floor of
+the duration) and the rounding argument for the emitted row. The binary is unchanged.
+
 ## What is missing for a full proof
 
-For an input outside `Direct`, two statements have no AnTT proof:
+For an input outside `Direct`, two statements about the binary have no AnTT proof:
 
 1. **The search's words satisfy `Cover`** (no motion is faster than the returned one).
 2. **Some minimum-word proposal passes `run_case`** (the fallback is unreachable).
@@ -258,7 +286,8 @@ enclosures on the 64 edge cases, 20,019 generated cases, 11,565 replans and 4,00
 (`compare.py adv 4000 7`). This is evidence, not a proof: the prototype uses Decimal arithmetic with a
 tolerance. A proof would need these lemmas: a motion's duration lies in a window; a motion of duration t has
 `L(t) ≤ d ≤ U(t)`, and the switches attain both; `L ≤ U` on a window, equal at its start; `U` is monotone
-between cuts and increasing past the cap; the first crossing is the optimum. It also needs exact decisions at
+between cuts and increasing past the cap; the first crossing is the optimum. [`Compete.antt`](proofs/Compete.antt) has the
+competitor half of the second of these for one kind of envelope. It also needs exact decisions at
 the cuts (one radical with a hold, nested radicals without), a test that drops extraneous cuts, and the
 rounding argument unchanged.
 
