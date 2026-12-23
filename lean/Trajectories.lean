@@ -22,3 +22,5 @@ import Trajectories.SyncGeneral
 import Trajectories.Durations
 import Trajectories.ManyAxes
 import Trajectories.PhaseSync
+import Trajectories.Recovery
+import Trajectories.MinDuration

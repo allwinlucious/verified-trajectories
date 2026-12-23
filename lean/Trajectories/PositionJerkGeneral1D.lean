@@ -15,10 +15,11 @@ abbrev Motion := PositionJerkState1D.BoundaryMotion
 
 variable {D v0 a0 vf af V A J T : ℝ} {a : ℝ → ℝ}
 
-private def controls (A J : ℝ) : Set (ℝ → ℝ) :=
+/-- Accelerations bounded by `A` with jerk at most `J`, on the whole line. -/
+def controls (A J : ℝ) : Set (ℝ → ℝ) :=
   {a | ∀ t, a t ∈ Icc (-A) A} ∩ {a | ∀ s t, |a t - a s| ≤ J * |t - s|}
 
-private lemma compact_controls : IsCompact (controls A J) := by
+lemma compact_controls : IsCompact (controls A J) := by
   refine (isCompact_pi_infinite (s := fun _ : ℝ => Icc (-A) A)
     (fun _ => isCompact_Icc)).inter_right ?_
   simp only [ofPred_forall]
@@ -26,7 +27,7 @@ private lemma compact_controls : IsCompact (controls A J) := by
     isClosed_le (by fun_prop) continuous_const
 
 -- Common jerk control upgrades pointwise convergence to joint continuity.
-private lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
+lemma eval_cont : Continuous fun p : controls A J × ℝ => p.1.val p.2 := by
   rw [continuous_iff_continuousAt]
   intro p
   have hc : Continuous fun q : controls A J × ℝ =>
