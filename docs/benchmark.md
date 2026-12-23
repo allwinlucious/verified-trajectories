@@ -68,6 +68,10 @@ probe in exact arithmetic.
 | Position from any state | 20,352 | 149.90 (139.68–154.90) | 2.75 (2.58–2.88) | **54× slower** | 20,352 / 20,333 |
 | Position, jerk limit, moving states | 20,046 | 37.98 (35.05–38.27) | 3.41 (3.22–3.51) | **11× slower** | 20,046 / 20,046 |
 
+`velocity_state` and `position_state` have been made faster since this run, with the same output. On a different x86-64
+machine (a cloud one, under gVisor) they went from 228 and 259 µs a case to 7.6 and 6.8 µs, where the Ruckig harness
+takes 8.0 and 6.7 µs ([data](state-speed.json)). The table and figure above still show the older binaries.
+
 Boundary inputs are slower than these medians. For `position_jerk_state`, over edge-heavy inputs under emulation, the
 slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOTES.md#running-time)).
 

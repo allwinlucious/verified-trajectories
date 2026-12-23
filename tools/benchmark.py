@@ -8,6 +8,7 @@ Figure modes (run in the py service from the repository root):
     python tools/benchmark.py animate                 docs/media/{optimal,sync,trapezoid}-{light,dark}.gif
     python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
+    python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
     python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
 """
 import argparse
@@ -937,6 +938,31 @@ def save(fig, filename, theme):
     plt.close(fig)
 
 
+def state_speed_main():
+    """Time per case of the two faster any-state binaries before and after, from docs/state-speed.json."""
+    data = json.loads((ROOT / "docs" / "state-speed.json").read_text())
+    rows = [("Velocity from any state", "velocity_state"), ("Position from any state", "position_state")]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, ax = plt.subplots(figsize=(9, 3.8), dpi=140)
+        fig.subplots_adjust(left=.25, right=.97, top=.68, bottom=.15)
+        fig.text(.02, .92, "Time per case, before and after", fontsize=16)
+        fig.text(.02, .84, "End to end on an x86-64 cloud machine. Shorter is faster.", color=theme["text2"], fontsize=10)
+        for offset, key, label, colour in ((-.26, "before", "before", theme["faint"]),
+                                           (0, "now", "now", theme["series"][0]),
+                                           (.26, "ruckig", "Ruckig harness", theme["series"][1])):
+            values = [data["us_per_case"][program][key] for _, program in rows]
+            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.24, color=colour, label=label)
+            ax.bar_label(bars, [f"{v:.3g} \u00b5s" for v in values], padding=4, fontsize=9)
+        ax.set_xlim(0, 300)
+        ax.set_xlabel("\u00b5s per case")
+        ax.set_yticks(range(len(rows)), [label for label, _ in rows])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.invert_yaxis()
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .81), ncol=3, frameon=False, fontsize=10)
+        save(fig, f"state-speed-{name}.png", theme)
+
+
 def ruckig_main():
     """Median and 99th-percentile duration error of both, from docs/ruckig-range.json (tools/ruckig_range.sh)."""
     results = json.loads((ROOT / "docs" / "ruckig-range.json").read_text())["results"]
@@ -1298,10 +1324,11 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status"):
+    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
-        {"animate": animate_main, "ruckig": ruckig_main, "status": status_main}[argv[0]]()
+        {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
+         "state-speed": state_speed_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":
         commands = {"cases": readme_write_cases, "measure": readme_measure, "plot": readme_plot}

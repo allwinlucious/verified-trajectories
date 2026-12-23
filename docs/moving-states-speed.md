@@ -324,3 +324,26 @@ the dyadic arithmetic and replacing the word bisection with a float estimate che
 gives the same exact answers, leaves every safety/optimality theorem intact, and takes the prototype to 27 µs/case on
 the 20,046-case corpus (under 50 µs for every generator class). No proof needs to be weakened; the proof work is
 concentrated in the arithmetic size/canonicality invariants and the search finder bracket/termination obligations.
+
+## Velocity and position from any state
+
+[`velocity_state`](../rattle/velocity_state/NOTES.md#running-time) and
+[`position_state`](../rattle/position_state/NOTES.md#running-time) got the first changes of the same list on 2026-12-23:
+64-bit limbs, sums aligned to the larger exponent, and searches that probe floating-point guesses first. Their profiles
+are simpler, so this was enough to reach a few microseconds. Output and published theorems are unchanged. The shared
+code is in [`ramps`](../rattle/ramps/NOTES.md); `position_jerk_state` still has its own copy of the arithmetic.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/state-speed-dark.png">
+  <img src="media/state-speed-light.png" alt="Time per case before and after for velocity and position from any state, beside the Ruckig harness on the same machine">
+</picture>
+
+| Step | Velocity from any state | Position from any state |
+|---|---:|---:|
+| before | 161 µs | 200 µs |
+| 64-bit limbs, aligned sums | 36 µs | 42 µs |
+| searches probe floating-point guesses first | 4.1 µs | 4.0 µs |
+| fewer copies and reallocations | 3.2 µs | 3.2 µs |
+
+The steps were timed on an Apple Silicon Mac with x86-64 emulated in Docker. The figure's numbers are from an x86-64
+cloud machine ([`state-speed.json`](state-speed.json)).
