@@ -36,7 +36,7 @@ PASSED: 30186 of 30186 declarations; each kernel checked 38331 items.
   of `eps`; `check.py` refuses any shown theorem resting on `ac`, and none
   did.) 13,298 of the items it rests on took an answer from the native
   `nat` extension, as documented upstream.
-- Cost: 880 s end to end from an empty work folder (Mathlib and most of our
+- Cost: 880 s end to end from an empty work folder (Mathlib and most of the
   modules already compiled), of which 590 s was building AnTT itself under
   amd64 emulation; a rerun with everything cached took 224 s, since cargo and
   lake are asked every time what is stale (dump 35,825 constants, translation

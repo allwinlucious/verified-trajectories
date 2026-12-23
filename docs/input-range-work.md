@@ -1,6 +1,6 @@
 # Accepted input range: what changes in code and proofs
 
-The accepted input range for every solver is our own specification:
+The accepted input range for every solver is this repository's own specification:
 
 - every positive velocity, acceleration and jerk limit, and the magnitude of every negative
   directional limit, is in `[L_LO, 1e9)` with `L_LO = 1e-6` retained;
