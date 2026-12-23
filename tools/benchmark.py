@@ -9,6 +9,7 @@ Figure modes (run in the py service from the repository root):
     python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
     python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
+    python tools/benchmark.py general-speed           docs/media/general-solver-native-{light,dark}.png
     python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
 """
 import argparse
@@ -1269,6 +1270,40 @@ def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
             ha="right")
 
 
+def general_speed_main():
+    """Mean time per call of the general jerk-limited solver after each step, from docs/general-solver-native.json."""
+    data = json.loads((ROOT / "docs" / "general-solver-native.json").read_text())
+    rows = data["classes"]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, ax = plt.subplots(figsize=(9, 5), dpi=140)
+        fig.subplots_adjust(left=.35, right=.96, top=.76, bottom=.1)
+        fig.text(.02, .93, "General jerk-limited solver: mean time per call", fontsize=16)
+        fig.text(.02, .88, "Same output at each step. Native x86-64, log scale. Further left is faster.", color=theme["text2"], fontsize=10)
+        series = [("before", "before", theme["faint"], "s"), ("tests", "unused tests left out", theme["series"][1], "D"),
+                  ("guesses", "and guesses probed first", theme["series"][0], "o")]
+        for i, row in enumerate(rows):
+            ax.plot([row["mean_us"]["guesses"], row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
+        for key, label, colour, marker in series:
+            ax.scatter([row["mean_us"][key] for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
+                       edgecolor=theme["surface"], linewidth=1.5, zorder=3)
+        for i, row in enumerate(rows):
+            for key, side, align in (("before", 9, "left"), ("guesses", -9, "right")):
+                value = row["mean_us"][key]
+                ax.annotate(f"{value/1000:.1f} ms" if value >= 1000 else f"{value:.0f} \u00b5s", (value, i), (side, 0),
+                            textcoords="offset points", ha=align, va="center", fontsize=9)
+        ax.set_xscale("log")
+        ax.set_xlim(30, 14000)
+        ax.set_xticks([100, 1000, 10000], ["100 \u00b5s", "1 ms", "10 ms"])
+        ax.grid(axis="x", color=theme["grid"], linewidth=.6)
+        ax.set_axisbelow(True)
+        ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.invert_yaxis()
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=3, frameon=False, fontsize=10)
+        save(fig, f"general-solver-native-{name}.png", theme)
+
+
 def status_main():
     cfg = load_status_config()
     snaps = snapshots(cfg)
@@ -1324,11 +1359,11 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed"):
+    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
         {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
-         "state-speed": state_speed_main}[argv[0]]()
+         "state-speed": state_speed_main, "general-speed": general_speed_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":
         commands = {"cases": readme_write_cases, "measure": readme_measure, "plot": readme_plot}
