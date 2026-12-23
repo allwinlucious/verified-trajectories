@@ -25,7 +25,8 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   of `vf`, and the position within `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the target.
 * **`Fastest`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
-  is 0 when `T*` is, so for a state that is already the target.
+  is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
+  1.6e-12 s.
 
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
@@ -40,8 +41,8 @@ multiplying the end accelerations by `sign`, the phases are
     jerk +J for (p − a0)/J,  0 for h/J,  −J for (p + z)/J,  0 for k/J,  +J for (z + af)/J
 
 with `sign` times these jerks; when `c > 0` the phase `−J` is split at acceleration zero by a cruise of `c/J`. The switch
-accelerations are `p` and `−z`, and `h`, `k`, `c` are J times a length. The errors are printed as
-`id ErrorInvalidInput` and `id ErrorTrajectoryDuration`. A field that is not a number counts as invalid input.
+accelerations are `p` and `−z`, and `h`, `k`, `c` are J times a length. An error is printed as `id ErrorInvalidInput` or
+`id ErrorTrajectoryDuration`, followed by six zeros. A field that is not a number counts as invalid input.
 
 ## How it works
 
@@ -59,9 +60,6 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
    return `ErrorTrajectoryDuration`.
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
-
-[`tools/pjgeneral_envelope/`](../../tools/pjgeneral_envelope/) has exact models in Python of the search and of the row, with
-which each step was tested before it was proved.
 
 ## The proof
 
