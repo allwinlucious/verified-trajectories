@@ -308,7 +308,7 @@ changing time.
 
 ## Checked by tests
 
-[`tests/pjstate.py`](../tests/pjstate.py) compares `D` with `D₀` exactly on the
+[`tests/check.py`](../tests/check.py) (`selftest position_jerk_state`) compares `D` with `D₀` exactly on the
 binary64 inputs, then evaluates the ramp equations and bisects the crossing
 in 50-digit Decimal arithmetic. It checks the shape cases, both symmetries,
 the rest-to-rest specialization, a feasible-duration gap and both large-jerk

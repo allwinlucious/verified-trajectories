@@ -21,9 +21,7 @@ Native x86-64 run without Docker (using absolute or relative paths):
         --bin-dir /abs/path/to/bins -n 20000 --json benchmark-native.json --plot benchmark-light.png
 """
 import argparse
-import contextlib
 import hashlib
-import io
 import json
 import math
 import os
@@ -56,32 +54,14 @@ def sha256_file(path: Path) -> str:
 
 
 def generate_cases(phase: str, n: int, seed: int, dest: Path) -> tuple[int, int]:
-    """Generate a phase's corpus using its existing generator; return (case_rows, total_rows)."""
-    if phase == "velocity":
-        res = subprocess.run(
-            [sys.executable, str(TESTS / "cases.py"), "-n", str(n), "--seed", str(seed)],
-            capture_output=True, text=True, check=True,
-        )
-        text = res.stdout
-    elif phase in ("position", "scurve"):
-        problem = "position" if phase == "position" else "jerk"
-        res = subprocess.run(
-            [sys.executable, str(TESTS / "cases_duration.py"), problem, "-n", str(n), "--seed", str(seed)],
-            capture_output=True, text=True, check=True,
-        )
-        text = res.stdout
-    elif phase in ("position_jerk", "brake"):
-        if str(TESTS) not in sys.path:
-            sys.path.insert(0, str(TESTS))
-        mod = __import__("pjerk" if phase == "position_jerk" else "brake")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            mod.cases(n=n, seed=seed)
-        text = buf.getvalue()
-    else:
+    """Generate a phase's corpus using the shared case generator; return (case_rows, total_rows)."""
+    if phase not in ("velocity", "position", "scurve", "position_jerk", "brake"):
         raise ValueError(f"unknown phase: {phase}")
-
-    dest.write_text(text)
+    res = subprocess.run(
+        [sys.executable, str(TESTS / "cases.py"), phase, "-n", str(n), "--seed", str(seed)],
+        capture_output=True, text=True, check=True,
+    )
+    dest.write_text(res.stdout)
     return count_case_lines(dest)
 
 

@@ -5,31 +5,39 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import common  # noqa: E402
+
+ERROR = {"position": lambda v: common.position_error((v[0], v[1], v[2], v[4])),
+         "scurve": lambda v: common.scurve_error(tuple(v[:5])),
+         "position_jerk": lambda v: common.position_jerk_error(tuple(v)),
+         "brake": lambda v: common.brake_error(tuple(v[:5]))}
+
 PROGRAMS = {
     "position": (
         "move position 1 1 1 0 0\nlong position 1 1 1 0 2\nshort position 1 1 1 0 1\n",
         "move ok 2.5 0.5 1 1 0", "move ok 2 1 0.5 0.5 0",
         ("long", "long none 0 0 0 0 0", "rejected a feasible duration"),
-        ("tests/cases_duration.py", "position", "--profiles"),
+        ("tests/cases.py", "position", "--profiles"),
     ),
     "scurve": (
         "move jerk 0 1 1 1 0\nlong jerk 0 -1 1 1 2\nshort jerk 0 1 1 1 1\n",
         "move ok 2.5 0.5 1 1 0", "move ok 2 1 0.5 0.5 0",
         ("long", "long none 0 0 0 0 0", "rejected a feasible duration"),
-        ("tests/cases_duration.py", "jerk", "--profiles"),
+        ("tests/cases.py", "scurve", "--profiles"),
     ),
     "position_jerk": (
         "move position 2 1 1 1 0\n",
         "move ok 1 0 2 0.5 2 0 0", "move ok 1 0 0 0.5 1 0 0",
         ("move", "move ok 1 0 0 2 4 0 0", "jerk over limit"),
-        ("tests/pjerk.py", "cases", "--profiles"),
+        ("tests/cases.py", "position_jerk", "--profiles"),
     ),
     "brake": (
         "move brake 1 0 1 1 1\ntight brake 0.5 1 1 1 1\n",
         "move ok 1 -0.5 1 0 1 0.5 0 0 0 0",
         "move ok 1 -0.25 0 0 1 0.25 0 0 0.75 0",
         ("tight", "tight ok 2 -0.9 0 0 0 0 0 0 0.7 -0.8", "velocity over limit inside phase"),
-        ("tests/brake.py", "cases", "--profiles"),
+        ("tests/cases.py", "brake", "--profiles"),
     ),
 }
 
@@ -50,7 +58,7 @@ def test_program(program, test, case_path, result_path):
 
     def verify(output, error=None):
         result_path.write_text(output)
-        checked = run("tests/check_profiles.py", program, str(case_path), str(result_path))
+        checked = run("tests/check.py", program, str(case_path), str(result_path))
         if error is None:
             if checked.returncode:
                 raise RuntimeError(checked.stderr)
@@ -84,7 +92,15 @@ def test_program(program, test, case_path, result_path):
 
     generated = run(*generator)
     generated.check_returncode()
-    verify(fixture(generated.stdout))
+    # The fixture makes known-good profiles for valid inputs; the small cases above cover every error.
+    lines = [generated.stdout.splitlines()[0]] if generated.stdout.startswith("#") else []
+    for line in generated.stdout.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        values = tuple(map(float, line.split()[2:]))
+        if ERROR[program](values) is None:
+            lines.append(line)
+    verify(fixture("\n".join(lines) + "\n"))
 
 
 def main():

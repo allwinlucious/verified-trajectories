@@ -76,19 +76,19 @@ The Rattle service needs the Rattle sources at `build/rattle-src`.
 ```sh
 # rattle
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_jerk_state/...)
-python3 tests/position_jerk_state_optimality.py rattle/bazel-bin/position_jerk_state/position_jerk_state
+python3 tests/range_test.py edges position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state
 # py
-python tests/pjstate.py cases > build/cases_pjstate.txt
+python tests/cases.py position_jerk_state > build/cases_pjstate.txt
 # rattle
 rattle/bazel-bin/position_jerk_state/position_jerk_state < build/cases_pjstate.txt > build/results_pjstate.txt
 # py
-python tests/check_profiles.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
+python tests/check.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
 docker compose -p verified-trajectories run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
 # py
-python tests/pjstate.py check build/cases_pjstate.txt build/ruckig_pjstate.txt --strict
-python tests/position_jerk_state_optimality.py build/cases_pjstate.txt build/results_pjstate.txt build/ruckig_pjstate.txt
+python tests/check.py position_jerk_state build/cases_pjstate.txt build/ruckig_pjstate.txt --oracle --strict
+python tests/range_test.py compare position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt build/ruckig_pjstate.txt
 ```
 
 The bound is `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`, stated in
@@ -102,7 +102,7 @@ has no axioms or exempt modules.
 All 20,046 profiles for jerk-limited moving states passed the strict rational checks, as did 424 edge
 cases. The checker compares rational time probes with T* exactly by evaluating
 the displacement envelope at each probe. For the ulp report,
-`position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic
+`range_test.py compare position_jerk_state` evaluates T* with 80-digit Decimal arithmetic
 after an exact branch decision. For both binaries the report uses the spacing
 at T* rounded to binary64. Just below a power of two, rounding up
 can double the spacing. The largest error of this binary was 1.725251 ulp

@@ -17,16 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 WORK, DATA, MEDIA = ROOT / "build/readme", ROOT / "docs/readme-figures.json", ROOT / "docs/media"
 
-# program: (name, case generator, proved bound on |T - T*|: a in a * 2^-52 * T* + b * 2^-1074, b)
+# program: (name, case generator arguments, proved bound on |T - T*|: a in a * 2^-52 * T* + b * 2^-1074, b)
 PROGRAMS = {
-    "velocity": ("Velocity", ["cases.py"], 2, 1),
-    "position": ("Position, rest to rest", ["cases_duration.py", "position", "--profiles"], 8, 1),
-    "scurve": ("Velocity, jerk limit", ["cases_duration.py", "jerk", "--profiles"], 8, 1),
-    "position_jerk": ("Position, jerk limit, rest to rest", ["pjerk.py", "cases", "--profiles"], 8, 1),
-    "brake": ("Guaranteed stop", ["brake.py", "cases", "--profiles"], 8, 4),
-    "velocity_state": ("Velocity, any state", ["vstate.py", "cases"], 1, 3),
-    "position_state": ("Position, any state", ["pstate.py", "cases"], 1, 3),
-    "position_jerk_state": ("Position, jerk limit, moving states", ["pjstate.py", "cases"], 1, 4),
+    "velocity": ("Velocity", ["velocity"], 2, 1),
+    "position": ("Position, rest to rest", ["position", "--profiles"], 8, 1),
+    "scurve": ("Velocity, jerk limit", ["scurve", "--profiles"], 8, 1),
+    "position_jerk": ("Position, jerk limit, rest to rest", ["position_jerk", "--profiles"], 8, 1),
+    "brake": ("Guaranteed stop", ["brake", "--profiles"], 8, 4),
+    "velocity_state": ("Velocity, any state", ["velocity_state"], 1, 3),
+    "position_state": ("Position, any state", ["position_state"], 1, 3),
+    "position_jerk_state": ("Position, jerk limit, moving states", ["position_jerk_state"], 1, 4),
 }
 # The moves in the first figure: (program, title, input row after the id, start (v, a), limits (v, a, j)).
 MOVES = [
@@ -47,37 +47,31 @@ def phases(program, f):
 def write_cases():
     WORK.mkdir(parents=True, exist_ok=True)
     for program, (_, command, *_) in PROGRAMS.items():
-        text = subprocess.run([sys.executable, f"tests/{command[0]}", *command[1:]], cwd=ROOT, check=True,
+        text = subprocess.run([sys.executable, "tests/cases.py", *command], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout
         moves = [f"readme_move {row}\n" for p, _, row, *_ in MOVES if p == program]
         (WORK / f"{program}.txt").write_text(text + "".join(moves))
 
 
 def optimum(program, x):
-    """T* from the spec's closed form, in high precision, by the reference each problem's tests use."""
-    import check
-    import check_duration
-    import check_profiles
-    import pjerk
-    import pstate
-    import ruckig_plots
-    import vstate
+    """T* from the spec's closed form, in high precision, by the shared reference."""
+    import common
     if program == "velocity":
-        t = check.t_star(*x[:4])
+        t = common.velocity_t_star(*x[:4])
         return Decimal(t.numerator) / Decimal(t.denominator)
     if program == "position":
-        return check_duration.t_star(*x[:3])
+        return common.ramp_t_star(*x[:3])
     if program == "scurve":
-        return check_duration.t_star(abs(Decimal(x[1]) - Decimal(x[0])), x[2], x[3])
+        return common.ramp_t_star(abs(Decimal(x[1]) - Decimal(x[0])), x[2], x[3])
     if program == "position_jerk":
-        return pjerk.t_star(*x[:4])[0]
+        return common.jerk_t_star(*x[:4])[0]
     if program == "brake":
-        return ruckig_plots.stop_optimum(*x[:4])
+        return common.stop_optimum(*x[:4])
     if program == "velocity_state":
-        return vstate.t_star_dec(*x)
+        return common.velocity_state_t_star(*x)
     if program == "position_state":
-        return pstate.t_star(*x)
-    return check_profiles._t_star_dec(*x)
+        return common.position_state_t_star(*x)
+    return common.position_jerk_state_t_star_dec(*x)
 
 
 def duration(program, f):
@@ -130,8 +124,7 @@ def measure_program(program, pool):
 
 
 def strict(program):
-    script = ["check.py"] if program == "velocity" else ["check_profiles.py", program]
-    run = subprocess.run([sys.executable, f"tests/{script[0]}", *script[1:], f"build/readme/{program}.txt",
+    run = subprocess.run([sys.executable, "tests/check.py", program, f"build/readme/{program}.txt",
                           f"build/readme/{program}.out", "--strict"], cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{program} failed its strict check:\n{run.stdout[-2000:]}{run.stderr[-2000:]}")

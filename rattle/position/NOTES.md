@@ -75,9 +75,9 @@ the square roots and their quotient are normal. The relative error bound on squa
 The Docker build of `//position/...` checks the safety and optimality proofs and builds the binary, without proof
 exemptions or added axioms.
 
-`tests/cases_duration.py position --profiles` writes random cases over the whole range, the range corners, both
+`tests/cases.py position --profiles` writes random cases over the whole range, the range corners, both
 regime boundaries, the `7e3 s` cap and the feasibility boundary one float each way, subnormal distances and every
-kind of rejected input. `tests/check_profiles.py position CASES RESULTS --strict` checks the binary's answers with
+kind of rejected input. `tests/check.py position CASES RESULTS --strict` checks the binary's answers with
 exact rational arithmetic, including which error each rejected case gets.
 
 All 79,859 cases passed (2026-12-23): 49,982 profiles, 16,290 `none`, 13,562 `ErrorTrajectoryDuration` and 25

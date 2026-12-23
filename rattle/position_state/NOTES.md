@@ -88,36 +88,36 @@ sources at `build/rattle-src`.
 ```sh
 # rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_state/...)
-python3 tests/position_state_range.py rattle/bazel-bin/position_state/position_state
-python3 tests/position_state_optimality.py rattle/bazel-bin/position_state/position_state
+python3 tests/range_test.py position_state rattle/bazel-bin/position_state/position_state
+python3 tests/range_test.py edges position_state rattle/bazel-bin/position_state/position_state
 # py service
-python tests/pstate.py cases > build/cases_pstate.txt
+python tests/cases.py position_state > build/cases_pstate.txt
 # rattle service
 rattle/bazel-bin/position_state/position_state < build/cases_pstate.txt > build/results_pstate.txt
 # py service
-python tests/check_profiles.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
+python tests/check.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
 docker compose run --rm -T ruckig < build/cases_pstate.txt > build/ruckig_pstate.txt
 # py service
-python tests/pstate.py check build/cases_pstate.txt build/ruckig_pstate.txt --strict
+python tests/check.py position_state build/cases_pstate.txt build/ruckig_pstate.txt --oracle --strict
 # rattle service
-python3 tests/position_state_optimality.py build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
+python3 tests/range_test.py compare position_state build/cases_pstate.txt build/results_pstate.txt build/ruckig_pstate.txt
 ```
 
 Results on the built binary, using exact fractions:
 
-- `position_state_range.py`: 47,891 cases at the edges of the range and across it, 22,986 of them refused for their
+- `range_test.py position_state`: 47,891 cases at the edges of the range and across it, 22,986 of them refused for their
   duration and 35 as invalid, no failures. The largest shares of the bounds used were 0.80 of the velocity
   allowance over the limit, 0.96 of the final velocity error and 0.65 of the position error. The worst duration
   error was `0.985·2⁻⁵²·T*`, among durations above 1e-290 s. So the tighter `2⁻⁵²` velocity and position
   allowances and the `2⁻⁵³` duration bound listed above are false, not only unproved.
-- `check_profiles.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
-  The 24 edge cases of `position_state_optimality.py` pass.
+- `tests/check.py`: all 20,352 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 24 edge cases of `range_test.py edges position_state` pass.
 
 The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 10000`), not the new
-range. There, `position_state_optimality.py` evaluates T* at 100 decimal digits after an exact branch decision and
+range. There, `range_test.py compare position_state` evaluates T* at 100 decimal digits after an exact branch decision and
 divides the absolute error by the binary64 spacing at T*. The largest error was 1.5621513 ulp for this binary
 (`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
-and counted by `pstate.py`, is 133 ulp (`p06816`, as reported by `tests/pstate.py check`); including those known
+and counted by the position-state oracle checker, is 133 ulp (`p06816`, as reported by `tests/check.py position_state … --oracle`); including those known
 differences its largest raw error is on a case where it returns the direct-ramp duration at the jump discontinuity.

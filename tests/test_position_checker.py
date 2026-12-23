@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-from check_profiles import check_optimal, compare_ramp_time
+from check import check_optimal, compare_ramp_time
 
 
 class PositionChecker(unittest.TestCase):
@@ -17,7 +17,7 @@ class PositionChecker(unittest.TestCase):
             cases.write_text(f"p position {distance} {limit} {slope} 0 {requested}\n")
             fields = f"{t} {r} {k} {(k*r)*(t-r)} 0" if status == "ok" else "0 0 0 0 0"
             results.write_text(f"p {status} {fields}\n")
-            checked = subprocess.run([sys.executable, "tests/check_profiles.py", "position",
+            checked = subprocess.run([sys.executable, "tests/check.py", "position",
                                       cases, results, "--strict"], text=True, capture_output=True)
             self.assertEqual(checked.returncode, int(error is not None), checked.stderr)
             if error:

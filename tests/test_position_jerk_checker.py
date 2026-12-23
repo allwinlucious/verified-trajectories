@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-from check_profiles import EPS, ETA, check_optimal, compare_position_jerk_time, position_jerk_result
+from check import EPS, ETA, check_optimal, compare_position_jerk_time, position_jerk_result
 
 
 def make_fields(r, h, c, k):
@@ -67,7 +67,7 @@ class PositionJerkChecker(unittest.TestCase):
         # c = eta is on the bound, c = 2*eta is outside it.
         r = 1.0 + 8 * 2**-52
         k = 1.0 / r**3
-        script = Path(__file__).with_name("check_profiles.py")
+        script = Path(__file__).with_name("check.py")
         with tempfile.TemporaryDirectory() as work:
             cases = Path(work) / "bound.case"
             results = Path(work) / "bound.out"

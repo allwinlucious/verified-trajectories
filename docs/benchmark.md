@@ -73,8 +73,7 @@ compare CLI text I/O, not solver compute. Empty-input startup is small and compa
 
 For every phase that has a verified Rattle binary (`velocity`, `position`, `scurve`, `position_jerk`, `brake`):
 
-1. **Corpus generation:** Generate the phase's corpus with its existing generator (`tests/cases.py`,
-   `tests/cases_duration.py`, `tests/pjerk.py`, `tests/brake.py`, `-n 20000 --seed 1`) into local `/tmp`.
+1. **Corpus generation:** Generate the phase's corpus with its existing generator (the `velocity`, `position`, `scurve`, `position_jerk` and `brake` programs of `tests/cases.py`, `-n 20000 --seed 1`) into local `/tmp`.
 2. **Solver-only timing (`--time-solver REPS`, headline):** Both `oracle/ruckig/harness.cpp` and each Rattle
    crate's unverified `src/main.rt` I/O layer read every case into memory first (in Ruckig, pre-building
    `InputParameter<1>`), then time only the solver calls (`otg.calculate` vs. `motion::run_case` /

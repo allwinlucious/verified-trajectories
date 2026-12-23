@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 
-import check_profiles
+import check as check_profiles
 
 
 class ScurveChecker(unittest.TestCase):

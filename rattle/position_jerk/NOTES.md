@@ -41,10 +41,10 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
 
 - `bazel build //position_jerk/...` passes in Docker, with no axioms and no unproved modules. It fails, as it should,
   with the closer look moved past `7000 s` (`total <= 7001.0`), or with the margin of `trim.rt` removed.
-- [`tests/position_jerk_range.py`](../../tests/position_jerk_range.py): 31,290 cases at the edges of the range and
-  across it for each of three seeds, judged by `tests/check_profiles.py` in exact arithmetic, errors included: no
+- [`tests/range_test.py`](../../tests/range_test.py) (`position_jerk`): 31,290 cases at the edges of the range and
+  across it for each of three seeds, judged by `tests/check.py` in exact arithmetic, errors included: no
   failures, worst duration error `1.27·2⁻⁵²·T*`.
-- `tests/check_profiles.py position_jerk` passes all 20,259 cases of `tests/pjerk.py cases --profiles` (39 of them
-  now refused: low limits make them longer than `7000 s`), and `tests/position_jerk_optimality.py` its 12 edge cases.
+- `tests/check.py position_jerk` passes all 20,259 cases of `tests/cases.py position_jerk --profiles` (39 of them
+  now refused: low limits make them longer than `7000 s`), and `tests/range_test.py edges position_jerk` its 12 edge cases.
 - The Ruckig comparison has not been run on the new range.
 - The crate has not been timed on the new code.

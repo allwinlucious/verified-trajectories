@@ -159,8 +159,8 @@ Known differences: at the boundary `Δv = a_max² / j_max`, Ruckig's peak accele
 `1e-13`, above the `8·2⁻⁵³` allowance. The comparison with Ruckig has not been rerun on the current range.
 
 The Ruckig harness parses the same case lines and reports its fastest result.
-`tests/check_profiles.py scurve CASES RESULTS --strict` strictly checks the binary's rows: which inputs are
+`tests/check.py scurve CASES RESULTS --strict` strictly checks the binary's rows: which inputs are
 refused and with which error, and, with rational arithmetic, the recomputed end values, the real limits,
-duration, direction, endpoint, feasibility and optimum. `tests/cases_duration.py jerk --profiles` includes the
+duration, direction, endpoint, feasibility and optimum. `tests/cases.py scurve --profiles` includes the
 edges of the range and inputs outside it, adjacent floats at regime and feasibility boundaries, and
 subnormal velocity changes.

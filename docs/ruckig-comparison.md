@@ -25,7 +25,7 @@ The comparisons from any state are in their specs, each with its known differenc
 [the general case](../spec/position-jerk-general-1dof.md).
 
 The verified x86-64 **velocity binary** was run on the same **81,079 velocity inputs**. It passed
-[`tests/check.py --strict`](../tests/check.py) on the full spec range, with a worst `fastest` duration error
+[`tests/check.py`](../tests/check.py) (`velocity --strict`) on the full spec range, with a worst `fastest` duration error
 of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were identical. Of the **33,575**
 `with_duration` cases where both implementations met the requested time within tolerance, **33,573**
 durations were identical and two differed by at most **1 ulp**. The strict check also confirmed that Rattle rejects the infeasible
@@ -40,7 +40,7 @@ The plots use the checkers' ulp convention, where one unit is `2^-52` times the 
 The optimum panels omit zero reference times and the six empty `fastest` profiles. The `with_duration`
 panel uses accepted requests and measures error against `t_f`. The braking error panel evaluates the proved
 optimal envelope directly at 50-digit precision and uses a symmetric log horizontal scale to show the tail
-up to **15.14 ulp**. The separate [envelope search test](../tests/stop_opt.py) uses a relative tolerance of `1e-8`.
+up to **15.14 ulp**. The brake comparison in [`tests/check.py`](../tests/check.py) (`brake --oracle`) uses a relative tolerance of `1e-8` for the envelope search.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-braking-bound-dark.png">

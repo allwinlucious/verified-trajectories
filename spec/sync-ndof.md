@@ -220,7 +220,7 @@ records the result value, `Trajectory::get_duration()` — a single number
 for the whole input, not the per-axis optima — and every axis's final
 position, velocity and acceleration sampled through `at_time`.
 
-The reference [`tests/sync.py`](../tests/sync.py) mirrors the Lean
+The reference [`tests/check.py`](../tests/check.py) mirrors the Lean
 statement. Per axis it evaluates exactly the feasibility test of
 `PositionJerkGeneral1D.exists_motion_iff` (its `Allowed`): the
 velocity-endpoint lower bound (`VelocityState1D.tStar ≤ T`, checked through
@@ -253,7 +253,7 @@ conditions hold), 2,000 mixed rest/arbitrary with mixed limits, 994 built
 to put a rest axis's fastest time inside the worked example's blocked
 interval `(0, 4)`, and the worked example itself, its swapped and
 three-axis forms, and identical-state cases. It then runs the harness and
-`tests/sync.py check --strict`. The checker requires success, every axis's
+`tests/check.py sync --oracle --strict`. The checker requires success, every axis's
 final position, velocity and acceleration within `10⁻⁸` of its target, and
 the duration within the relative tolerance of jerk-limited moving states `1000 · 2⁻⁵²` of `T_sync`
 (exact zero at zero time). On the 10,000 cases: 3 known differences, 0

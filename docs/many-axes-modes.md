@@ -168,7 +168,7 @@ removed.  The command line requires `--strict` to make differences fail the
 run (unjudged cases already fail it visibly).
 
 For a cross-check of the exact reference, 80 of the existing
-`tests/sync.py` generated cases (rest and arbitrary states, 2–6 axes) match
+`tests/cases.py` generated cases (rest and arbitrary states, 2–6 axes) match
 `sync.t_sync` to within `1e-9` relative; the differences are zero in binary64
 prints of both.
 
@@ -215,7 +215,7 @@ rechecking the list against the updated specs.
 
 1. **No numeric `ε, η, β_line`.** Guarantee 2/4 say they must be stated in
    the contract and proved, but the many-axes spec still gives no numbers.
-   The checker uses the existing `tests/sync.py` relative duration tolerance
+   The checker uses the existing `tests/common.py` relative duration tolerance
    `1000·2⁻⁵²` and the spec-derived relative/ulp-floored endpoint tolerance
    described above (with a `1e-8` floor).
 2. **The 1-ulp collinearity case row is still inconsistent with the

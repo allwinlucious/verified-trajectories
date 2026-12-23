@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-from check_profiles import brake_result
+from check import brake_result
 
 
 def make_fields(v, a, phases):
@@ -53,7 +53,7 @@ class BrakeChecker(unittest.TestCase):
     def test_strict_cli_accepts_exact_four_eta_boundary_and_rejects_five(self):
         # T* = 1. A separate phase preserves the additive term in the real sum.
         d1 = 1.0 + 8 * 2**-52
-        script = Path(__file__).with_name("check_profiles.py")
+        script = Path(__file__).with_name("check.py")
         with tempfile.TemporaryDirectory() as work:
             cases = Path(work) / "bound.case"
             results = Path(work) / "bound.out"

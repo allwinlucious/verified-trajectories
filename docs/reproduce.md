@@ -28,24 +28,25 @@ docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py
 
 # Ruckig against the spec
 mkdir -p build
-docker compose run --rm -T py python tests/cases.py > build/cases.txt
+docker compose run --rm -T py python tests/cases.py velocity > build/cases.txt
 docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
-docker compose run --rm -T py python tests/check.py build/cases.txt build/ruckig.txt --ruckig
-for p in position jerk; do
-  docker compose run --rm -T py python tests/cases_duration.py $p > build/cases_$p.txt
+docker compose run --rm -T py python tests/check.py velocity build/cases.txt build/ruckig.txt --oracle
+for p in position scurve; do
+  docker compose run --rm -T py python tests/cases.py $p > build/cases_$p.txt
   docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
-  docker compose run --rm -T py python tests/check_duration.py $p build/cases_$p.txt build/ruckig_$p.txt
+  docker compose run --rm -T py python tests/check.py $p build/cases_$p.txt build/ruckig_$p.txt --oracle
 done
-docker compose run --rm -T py python tests/pjerk.py cases > build/cases_pjerk.txt
+docker compose run --rm -T py python tests/cases.py position_jerk > build/cases_pjerk.txt
 docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
-docker compose run --rm -T py python tests/pjerk.py check build/cases_pjerk.txt build/ruckig_pjerk.txt
-docker compose run --rm -T py python tests/brake.py cases > build/cases_brake.txt
+docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt --oracle
+docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
 docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-docker compose run --rm -T py python tests/brake.py check build/cases_brake.txt build/ruckig_brake.txt
+docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle
 ```
 
-The other problems (`vstate`, `pstate`, `pjstate`, `pjgeneral`, `sync`) follow the same pattern; the exact commands
-are the steps of [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
+The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general`, `sync`)
+follow the same pattern; the exact commands are the steps of
+[`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
 ## Figures, and the numerical blend checks
 
@@ -70,7 +71,7 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 ```
 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
-`tests/check.py build/cases.txt results.txt --strict`.
+`tests/check.py velocity build/cases.txt results.txt --strict`.
 
 ## The measured figures
 

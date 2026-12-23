@@ -36,7 +36,7 @@ All timings below were made with the already-built verified x86-64 binary
 verified-trajectories`), without rebuilding. The container runs x86-64 under Rosetta on an Apple Silicon host, which
 is the same environment in which the 20,046-case run took 209 s in the README (`209 s / 20,046 ≈ 10.4 ms/case`).
 
-Method: cases from `tests/pjstate.py cases` (20,046 cases), plus the 22 official `EDGES`, `TIGHT`, and generated
+Method: cases from `tests/cases.py position_jerk_state` (20,046 cases), plus the 22 official `EDGES`, `TIGHT`, and generated
 `extremes` cases. Each class was run as one process with enough repetitions to keep solver time well above process
 startup (0.4–0.8 s per class); the reported number is the median of three runs minus empty-input process startup
 (about 7–20 ms here). Text parsing and printing are under 1 µs/case and negligible against the solver.

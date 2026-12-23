@@ -2,11 +2,10 @@
 import unittest
 from decimal import Decimal
 
-import sync
+import check as sync
+from common import SYNC_REST_AXIS as REST, SYNC_BLOCKED_AXIS as BLOCKED
 
 
-REST = (1, 0, 0, 0, 0, 1, 1, 1)          # D v0 a0 vf af V A J, T* = 4*(1/2)**(1/3)
-BLOCKED = (0, 0, 1, 0, 1, 1, 1, 1)       # identical state, feasible at 0 and 4, not in between
 
 
 class SyncReference(unittest.TestCase):
@@ -27,10 +26,10 @@ class SyncReference(unittest.TestCase):
 
     def test_feasibility_matches_spec_gap(self):
         # Catches an envelope test that admits the (0, 4) velocity-endpoint gap.
-        self.assertTrue(sync.feasible(0, BLOCKED))
+        self.assertTrue(sync.sync_feasible(0, BLOCKED))
         for t in (1, 2, 3):
-            self.assertFalse(sync.feasible(t, BLOCKED), t)
-        self.assertTrue(sync.feasible(4, BLOCKED))
+            self.assertFalse(sync.sync_feasible(t, BLOCKED), t)
+        self.assertTrue(sync.sync_feasible(4, BLOCKED))
 
     def test_identical_states_have_zero_sync(self):
         t_sync, t_max = sync.t_sync([BLOCKED, BLOCKED])
@@ -42,7 +41,7 @@ class SyncChecker(unittest.TestCase):
     GOOD = "x 0 4 0 0 1 1 0 0"  # duration, then (p, v, a) per axis
 
     def test_accepts_matching_duration_and_endpoints(self):
-        self.assertEqual(sync.compare([self.CASE], [self.GOOD], verbose=False), 0)
+        self.assertEqual(sync.compare_sync_ruckig([self.CASE], [self.GOOD], verbose=False), 0)
 
     def test_rejects_wrong_duration_and_endpoints(self):
         # Each bad line names a bug it catches: wrong sync time, or an axis
@@ -53,20 +52,20 @@ class SyncChecker(unittest.TestCase):
                     "x 0 4 0 0 0 1 0 0",
                     "x -1 4 0 0 1 1 0 0",
                     "x 0 nan 0 0 1 1 0 0"):
-            self.assertEqual(sync.compare([self.CASE], [bad], verbose=False), 1, bad)
+            self.assertEqual(sync.compare_sync_ruckig([self.CASE], [bad], verbose=False), 1, bad)
 
     def test_known_identical_state_difference_is_narrow(self):
         case = "x sync 1 0 0 1 0 1 1 1 1"
-        self.assertEqual(sync.compare([case], ["x 0 4 0 0 1"], verbose=False), 0)
+        self.assertEqual(sync.compare_sync_ruckig([case], ["x 0 4 0 0 1"], verbose=False), 0)
         # The same 4 s from a non-identical case, or a different duration, must fail.
-        self.assertEqual(sync.compare([case], ["x 0 5 0 0 1"], verbose=False), 1)
-        self.assertEqual(sync.compare([self.CASE], ["x 0 4 0 0 1 1 0 0"], verbose=False), 0)
+        self.assertEqual(sync.compare_sync_ruckig([case], ["x 0 5 0 0 1"], verbose=False), 1)
+        self.assertEqual(sync.compare_sync_ruckig([self.CASE], ["x 0 4 0 0 1 1 0 0"], verbose=False), 0)
 
     def test_mismatched_ids_fail(self):
         with self.assertRaises(ValueError):
-            sync.compare([self.CASE], ["y 0 4 0 0 1 1 0 0"], verbose=False)
+            sync.compare_sync_ruckig([self.CASE], ["y 0 4 0 0 1 1 0 0"], verbose=False)
         with self.assertRaises(ValueError):
-            sync.compare([], [], verbose=False)
+            sync.compare_sync_ruckig([], [], verbose=False)
 
 
 if __name__ == "__main__":

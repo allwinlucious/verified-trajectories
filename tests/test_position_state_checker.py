@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_profiles import check, compare_position_state_time
+from check import check, compare_position_state_time
 
 
 class PositionStateChecker(unittest.TestCase):

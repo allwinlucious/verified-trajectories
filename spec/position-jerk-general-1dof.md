@@ -230,7 +230,7 @@ ramps, cruise and reflected trough of jerk-limited moving states.
 
 ## Ruckig comparison
 
-[The reference](../tests/pjgeneral.py) uses 50-digit Decimal arithmetic.
+[The reference](../tests/check.py) (`position_jerk_general`) uses 50-digit Decimal arithmetic.
 It bisects on intervals split at derivative roots, testing the split points
 to catch repeated roots. Its absolute polynomial and root tolerance is
 `10⁻³⁶` and its phase tolerance is `10⁻³⁰` in scaled units. These numerical

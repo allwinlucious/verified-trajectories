@@ -76,31 +76,31 @@ allowance; `2⁻⁵²` for `4·2⁻⁵²` in the velocity allowance; `2⁻⁵³`
 ```sh
 # rattle service, with the Rattle sources at build/rattle-src
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //velocity_state/...)
-python3 tests/velocity_state_range.py rattle/bazel-bin/velocity_state/velocity_state
-python3 tests/velocity_state_optimality.py rattle/bazel-bin/velocity_state/velocity_state
+python3 tests/range_test.py velocity_state rattle/bazel-bin/velocity_state/velocity_state
+python3 tests/range_test.py edges velocity_state rattle/bazel-bin/velocity_state/velocity_state
 # py service
-python tests/vstate.py cases > build/cases_vstate.txt
+python tests/cases.py velocity_state > build/cases_vstate.txt
 # rattle service
 rattle/bazel-bin/velocity_state/velocity_state < build/cases_vstate.txt > build/results_vstate.txt
 # py service
-python tests/check_profiles.py velocity_state build/cases_vstate.txt build/results_vstate.txt --strict
+python tests/check.py velocity_state build/cases_vstate.txt build/results_vstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
 docker compose run --rm -T ruckig < build/cases_vstate.txt > build/ruckig_vstate.txt
 # py service
-python tests/vstate.py check build/cases_vstate.txt build/ruckig_vstate.txt --strict
+python tests/check.py velocity_state build/cases_vstate.txt build/ruckig_vstate.txt --oracle --strict
 # rattle service
-python3 tests/velocity_state_optimality.py build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
+python3 tests/range_test.py compare velocity_state build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
 ```
 
 Results on the built binary, using exact fractions:
 
-- `velocity_state_range.py`: 70,398 cases at the edges of the range and across it, 37,059 of them refused for their
+- `range_test.py velocity_state`: 70,398 cases at the edges of the range and across it, 37,059 of them refused for their
   duration and 38 as invalid, no failures. The largest shares of the bounds used were 0.73 of the acceleration
   allowance, 0.97 of the final acceleration error and 0.60 of the velocity error. The worst duration error was
   `1.00·2⁻⁵²·T*`, among durations above 1e-290 s.
-- `check_profiles.py`: all 20,310 profiles of the corpus pass, and they are byte-identical to the previous binary's.
-  The 18 edge cases of `velocity_state_optimality.py` pass.
+- `tests/check.py`: all 20,310 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 18 edge cases of `tests/range_test.py` (`edges velocity_state`) pass.
 - Changing the duration allowance to `2⁻⁵³` is false, not only unproved: case `vs10004_rand` has a saturated,
   rational optimum and an exact relative error of about `1.5461 · 2⁻⁵³`.
 
