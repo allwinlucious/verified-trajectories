@@ -362,6 +362,7 @@ def listedTheorems : List Name := [
   `Trajectories.Recovery.total_isLeast,
   `Trajectories.Recovery.Motion.mirror,
   `Trajectories.Recovery.Recovers.mirror,
+  `Trajectories.BlendZone.zone_isLeast_iff_le_two_pi_div_three,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=

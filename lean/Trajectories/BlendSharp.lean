@@ -666,4 +666,35 @@ theorem zone_not_optimal {V A θ r L1 L2 : ℝ}
     rw [← ht', Hint Real.cos a z Real.continuous_cos, Hint Real.sin a z Real.continuous_sin]
     exact hdisk hz
 
+/-- When the turn has room, the full-speed blend is the fastest exactly up to a
+turn of 120°. -/
+theorem zone_isLeast_iff_le_two_pi_div_three {V A θ r L1 L2 : ℝ}
+    (hθ : 0 < θ) (hθπ : θ < π) (hV : 0 < V) (hA : 0 < A)
+    (hroom : (V ^ 2 / A) * (θ / 2) ≤ r * min (Real.cos (θ / 2)) (Real.sin (θ / 2)))
+    (hL1 : r ≤ L1) (hL2 : r ≤ L2) :
+    IsLeast {T | ∃ u φ u' φ', AccMotion V A T u φ u' φ' ∧ Zone θ r L1 L2 T u φ}
+      (zoneTime V A θ r L1 L2) ↔ θ ≤ 2 * π / 3 := by
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · by_contra! hlt
+    obtain ⟨T, hT, hlt'⟩ := zone_not_optimal hlt hθπ hV hA hroom hL1 hL2
+    exact (h.2 hT).not_gt hlt'
+  have hc : 0 < Real.cos (θ / 2) :=
+    Real.cos_pos_of_mem_Ioo ⟨by linarith [Real.pi_pos], by linarith⟩
+  have hhalf : 1 / 2 ≤ Real.cos (θ / 2) := by
+    have := Real.cos_le_cos_of_nonneg_of_le_pi (show 0 ≤ θ / 2 by linarith)
+      (show π / 3 ≤ π by linarith [Real.pi_pos]) (show θ / 2 ≤ π / 3 by linarith)
+    rwa [Real.cos_pi_div_three] at this
+  have hρ : 0 < V ^ 2 / A := by positivity
+  have hρθ : 0 < V ^ 2 / A * (θ / 2) := mul_pos hρ (by linarith)
+  have hmin : 0 ≤ min (Real.cos (θ / 2)) (Real.sin (θ / 2)) :=
+    le_min hc.le (Real.sin_nonneg_of_nonneg_of_le_pi (by linarith) (by linarith))
+  have hr : 0 ≤ r := by
+    by_contra! hr
+    exact absurd (hρθ.trans_le hroom) (not_lt.mpr (mul_nonpos_of_nonpos_of_nonneg hr.le hmin))
+  have hfit : V ^ 2 / A * Real.tan (θ / 2) ≤ r := by
+    rw [Real.tan_eq_sin_div_cos, mul_div_assoc', div_le_iff₀ hc]
+    exact ((mul_le_mul_of_nonneg_left (Real.sin_le (by linarith)) hρ.le).trans hroom).trans
+      (mul_le_mul_of_nonneg_left (min_le_left _ _) hr)
+  exact zone_isLeast hθ hθπ hhalf hV hA hr hfit hL1 hL2
+
 end Trajectories.BlendZone
