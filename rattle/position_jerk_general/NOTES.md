@@ -103,16 +103,43 @@ The row is exact, but a controller that computes phase lengths from it in floati
 
 ## Tests
 
-The proof does not rest on these. The compiled binary was replayed exactly (rational polynomials, interior extrema) and
-its times were compared with rational enclosures of `T*` that come from the polynomial roots instead of from this search:
+The proof does not rest on these. The compiled binary is replayed exactly (rational polynomials, interior extrema)
+against the proved bounds, and its times are compared with rational enclosures of `T*` that come from the polynomial
+roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in [`tests/common.py`](../../tests/common.py)):
 
-| Cases | Count | Failures |
+| Cases, seeds 1 to 4 | Count | Failures |
 |---|---:|---:|
-| generated states, limits up to `1e6` | 20,019 | 0 |
-| targets one constant-jerk interval ahead, one step off | 11,565 | 0 |
-| edge cases, among them both jumps in the spec's regressions | 64 | 0 |
-| near the switches between the regimes | 1,500 | 0 |
-| over the whole accepted range, 550 of them more than 7000 s | 1,500 | 0 |
+| targets one constant-jerk interval ahead, one step off | 46,260 | 0 |
+| generated states, limits up to `1e6` | 80,076 | 0 |
+| gaps, speed saturation, small moves | 20,000 | 0 |
+| near the changes of regime, a third of them over the whole range | 30,000 | 0 |
+| least times of about 7000 s | 10,000 | 0 |
+| the whole accepted range and its ends | 30,000 | 0 |
+| invalid input | 252 | 0 |
 
-A call takes 3 to 16 ms on average, depending on the cases, on a cloud x86-64 machine. That is much slower than the other crates: every
-comparison is made with exact integers.
+The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
+spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds;
+the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
+
+```sh
+docker compose run --rm -T py python tests/range_test.py edges position_jerk_general build/bin/position_jerk_general
+docker compose run --rm -T py python tests/range_test.py range position_jerk_general build/bin/position_jerk_general --seed 1
+```
+
+## Running time
+
+Measured one row at a time through a pipe, less the round trip of a refused row, on a cloud x86-64 machine (Xeon,
+2.2 GHz):
+
+| Cases | Mean | Median | Slowest |
+|---|---:|---:|---:|
+| generated states | 1.3 ms | 0.9 ms | 10 ms |
+| one constant-jerk interval ahead | 2.0 ms | 1.3 ms | 21 ms |
+| near the changes of regime | 2.9 ms | 2.8 ms | 6.3 ms |
+| the same over the whole range | 4.9 ms | 2.7 ms | 40 ms |
+| the whole accepted range | 2.6 ms | 1.0 ms | 25 ms |
+| ends of the range | 2.1 ms | 0.2 ms | 26 ms |
+
+One minute of random search for slow inputs found 89 ms: subnormal accelerations beside a speed near `1e-160` and a
+displacement near `1e-8`. Nothing here bounds the time of a call. This is much slower than the other crates: every
+comparison is made with exact integers, and exponents far apart make them long.

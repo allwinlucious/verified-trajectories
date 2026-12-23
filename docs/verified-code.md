@@ -14,7 +14,7 @@ what the proof covers, how it was tested).
 | [`velocity_state`](../rattle/velocity_state/), velocity from any state | `fastest` | [notes](../rattle/velocity_state/NOTES.md) |
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
-| [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state; **optimality proved only for a few inputs** | `run_case`, `closed_form` | [notes](../rattle/position_jerk_general/NOTES.md) |
+| [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
@@ -38,6 +38,9 @@ stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
 at most `7e3 s`, the stated errors and relative bounds.
+[`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
+against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
+displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
 
 ## One contract in words: velocity control
 

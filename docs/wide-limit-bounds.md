@@ -2,7 +2,7 @@
 
 > **Decisions applied (including review corrections).** The accepted range is our own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
-> specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, and all eight binaries have
+> specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, and all binaries have
 > since been reproved for the new ones. The measurements below describe their earlier
 > binaries. Lead decisions: the state crates use
 > the relative allowance `(1 + 2⁻⁵¹)·limit` on both `|a|` and `|v|` (exact limits are false
@@ -529,7 +529,10 @@ error protocol); its exact search itself already gives the returned fields.
   with `4u` padding and `P_TOL=12u·D`; scurve `1+8u` with `4u` padding and endpoint `16u`). Sample
   times whose exact state overflows binary64 return `ErrorInvalidInput` instead of leaving an unbounded
   `t` range.
-- **`position-jerk-general` / `sync-ndof` / `many-axes-modes`:** no verified binary yet. Their prose
+- **`position-jerk-general`:** its [binary](../rattle/position_jerk_general/NOTES.md) (2026-12-23) proves a relative
+  `2⁻⁴³` for the speed limit and both end errors, wider than the other crates' few units of `2⁻⁵²`, and `2⁻⁵² T*` for
+  the duration.
+- **`sync-ndof` / `many-axes-modes`:** no verified binary yet. Their prose
   should inherit the same rules: no fixed `1e-8`/`2e-9` endpoint decimal at wide scales; use
   `max(1e-8, c·u·scale)` or the relative terms above, and the same `ErrorInvalidInput` /
   `ErrorTrajectoryDuration` split. The `1e-36`/`1e-30` Decimal thresholds in general references are

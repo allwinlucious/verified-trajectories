@@ -32,7 +32,7 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-All eight crates now implement and prove them.
+All nine crates now implement and prove them.
 
 ## Error bounds at a limit of 1e9
 
@@ -350,11 +350,9 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 
 ## Specs and components without a crate yet
 
-- **`position-jerk-general`:** no binary exists. When one is built, its `Inputs`, error predicates,
-  and numeric root tolerances must move to limits `[1e-6, 1e9)`, finite states, `T* ≤ 7e3`, and
-  scale-aware endpoint tolerances. The Decimal reference's polynomial `1e-36` and phase `1e-30`
-  thresholds were tuned to old test scales and need scale checks. Lean/real proofs need no range
-  change (only positivity).
+- **`position-jerk-general` (done, 2026-12-23):** [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md)
+  has these ranges, errors and relative bounds. The Decimal reference's polynomial `1e-36` and phase `1e-30`
+  thresholds were tuned to old test scales and still need scale checks; the tests of the binary do not use them.
 - **`library-and-online-loop`, `limits-and-durations`, `many-axes-modes`, `sync-ndof`:**
   nothing is built. The specs now state `[1e-6, 1e9)`, `T ≤ 7e3`, `ErrorInvalidInput` and
   `ErrorTrajectoryDuration`; implementations must use these from the start. The reference and
