@@ -39,7 +39,7 @@ to end ([benchmark](benchmark.md)).
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary
-`rattle/bazel-bin/position_jerk_state/position_jerk_state` (in the rattle compose service, `-p
+`rattle/bazel-bin/position_jerk_state/position_jerk_state_cli` (in the rattle compose service, `-p
 verified-trajectories`), without rebuilding. The container runs x86-64 under Rosetta on an Apple Silicon host, which
 is the same environment in which the 20,046-case run took 209 s in the README (`209 s / 20,046 ≈ 10.4 ms/case`).
 

@@ -2,23 +2,47 @@
 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
 == rattle/position_jerk_general/BUILD.bazel
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
 name = "position_jerk_general",
-o3 = True,
+visibility = ["//visibility:public"],
 deps = ["@rattle//library/std"],
+)
+rattle_binary(
+name = "position_jerk_general_cli",
+o3 = True,
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":position_jerk_general",
+"@rattle//library/std",
+],
 )
 
 == rattle/position_jerk_general/src/check.rt
 #![dialect(Rattle)]
-use crate::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+use crate::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
 #[total] pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> Result<(
   bool,(u64, u64, u64, u64, u64)), Error>
   where l >= 1, logic l
   ensures optimal { specs.Answer d u b w f v a j result }
+#[total] pub fn fastest_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j:
+  u64) -> Result<(bool,(u64, u64, u64, u64, u64)), Error>
+  where l >= 1, logic l
+  ensures optimal { specs.AnswerBetween p0 pf u b w f v a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/position_jerk_general/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod check;
+pub mod model;
+pub mod nat;
+pub mod solve;
+
 == rattle/position_jerk_general/src/main.rt
+use position_jerk_general::check;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 fn main()
@@ -135,6 +159,24 @@ Inputs d u b w f v a j =
   × Within f a
   × Turns (value u) (value b) (value v) (value j)
   × Turns (value w) (Q.neg (value f)) (value v) (value j)
+abbrev pub Rest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Rest u b w f v a j =
+  Finite u
+  × Finite b
+  × Finite w
+  × Finite f
+  × Finite v
+  × Finite a
+  × Finite j
+  × Limit v
+  × Limit a
+  × Limit j
+  × Within u v
+  × Within w v
+  × Within b a
+  × Within f a
+  × Turns (value u) (value b) (value v) (value j)
+  × Turns (value w) (Q.neg (value f)) (value v) (value j)
 
 == rattle/position_jerk_general/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
@@ -156,8 +198,8 @@ pub from Rattle.position_jerk_general.specs.Model use above, answer, area_ge, ar
 pub mod Motion
 pub mod Solve
 pub mod Contract
-pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Safe, TooLong,
-  Turns, Within
+pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Rest, Safe,
+  TooLong, Turns, Within
 pub from Rattle.position_jerk_general.specs.Solve use at, bisect, differ, down, finish, floor, Found, hold_word
   , least, least_time, magnitude, plain, prepared, rest, row, row_cruise, row_first, row_flat, row_gap,
   row_held, row_ramp, solve, switch_word, top, turn, value, Words
@@ -197,6 +239,45 @@ Answer d u b w f v a j (Err TrajectoryDuration) =
   Inputs d u b w f v a j
   × TooLong (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v
   )) (real (value a)) (real (value j))
+abbrev pub between : ℕ → ℕ → ℚ
+between p0 pf =
+  value pf ⊟ value p0
+abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 0
+FindsBetween p0 pf u b w f v a j (Ok p) =
+  Finite p0
+  × Finite pf
+  × Rest u b w f v a j
+  × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
+FindsBetween p0 pf u b w f v a j (Err InvalidInput) =
+  ¬ (Finite p0
+  × Finite pf
+  × Rest u b w f v a j)
+FindsBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
+  Finite p0
+  × Finite pf
+  × Rest u b w f v a j
+  × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
+abbrev pub AnswerBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 1
+AnswerBetween p0 pf u b w f v a j (Ok p) =
+  Finite p0
+  × Finite pf
+  × Rest u b w f v a j
+  × Safe (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (
+  value v)) (real (value a)) (real (value j)) p
+  × Fastest (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (
+  value v)) (real (value a)) (real (value j)) p
+AnswerBetween p0 pf u b w f v a j (Err InvalidInput) =
+  Lift (¬ (Finite p0
+  × Finite pf
+  × Rest u b w f v a j))
+AnswerBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
+  Finite p0
+  × Finite pf
+  × Rest u b w f v a j
+  × TooLong (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (
+  value v)) (real (value a)) (real (value j))
 
 == rattle/position_jerk_general/specs/Model.antt
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌

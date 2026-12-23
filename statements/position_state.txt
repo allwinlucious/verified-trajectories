@@ -2,30 +2,66 @@
 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
 == rattle/position_state/BUILD.bazel
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
 name = "position_state",
-o3 = True,
+visibility = ["//visibility:public"],
 deps = [
 "//ramps",
+"@rattle//library/std",
+],
+)
+rattle_binary(
+name = "position_state_cli",
+o3 = True,
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":position_state",
 "@rattle//library/std",
 ],
 )
 
 == rattle/position_state/src/check.rt
 #![dialect(Rattle)]
+use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+#[total] pub fn between<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
+  bool), Error>
+  where l >= 1, logic l
+  requires { (d.now.1 ≤ 2148)
+  × (specs.Bounds v0 vf a j) }
+  ensures fits { specs.Between d.now.0 v0 vf a j result }
 #[total] pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64) -> Result<(u64, u64, u64, bool),
   Error>
   where l >= 1, logic l
   ensures optimal { specs.Answer d v0 vf a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/position_state/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod check;
+
 == rattle/position_state/src/main.rt
+use position_state::check;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 fn main()
 calls check::Error, check::fastest
+
+== rattle/ramps/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.ramps.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u64>, n: Vec<u64>, r: u64, e: u64, ghost within: { r ≤ e }, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n r e. (specs.dyad p n r, e) }; }
 
 == rattle/position_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -83,7 +119,7 @@ pub mod Checks
 pub from Rattle.position_state.specs.Checks use Physical
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked
+pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -98,9 +134,6 @@ Profile =
   × ℕ
   × ℕ
   × Bool
-abbrev pub Finite : ℕ → Type 0
-Finite bits =
-  bits % (2 ^ 63) < 9218868437227405312
 abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Safe d v0 vf a j p =
   Finite p.0
@@ -117,16 +150,6 @@ Max b c m =
   × (m ≡ c))
   ⊎ ((c ≺ b)
   × (m ≡ b))
-abbrev pub Limit : ℕ → Type 0
-Limit x =
-  let low =
-  4722366482869645 // 4722366482869645213696 in
-  (low ≼ value x)
-  × (value x ≺ 1000000000 // 1)
-abbrev pub Within : ℕ → ℕ → Type 0
-Within x a =
-  (Q.neg (value a) ≼ value x)
-  × (value x ≼ value a)
 abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Inputs d b c a j =
   Limit a
@@ -151,6 +174,37 @@ Answer d v0 vf a j (Err InvalidInput) =
 Answer d v0 vf a j (Err TrajectoryDuration) =
   Inputs d v0 vf a j
   × Refused d v0 vf a j
+abbrev pub Bounds : ℕ → ℕ → ℕ → ℕ → Type 0
+Bounds b c a j =
+  Limit a
+  × Limit j
+  × Within b a
+  × Within c a
+  × Finite j
+  × Finite a
+  × Finite b
+  × Finite c
+abbrev pub SafeAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+SafeAt d v0 vf a j p =
+  Finite p.0
+  × Finite p.1
+  × Finite p.2
+  × Finite j
+  × Physical (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F a) (F j) (F p.0) (F p.1) (F p.2)
+abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt d v0 vf a j p =
+  Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+abbrev pub RefusedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Type 1
+RefusedAt d v0 vf a j =
+  TooLong (rat d) (F v0) (F vf) (F a) (F j)
+abbrev pub Between : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Between d v0 vf a j (Ok p) =
+  SafeAt d v0 vf a j p
+  × FastestAt d v0 vf a j p
+Between d v0 vf a j (Err InvalidInput) =
+  Lift ⊥
+Between d v0 vf a j (Err TrajectoryDuration) =
+  RefusedAt d v0 vf a j
 
 == rattle/position_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -296,4 +350,17 @@ Picked b c a j m q r =
   ⊎ ((a ⊠ a ≺ q)
   × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
   × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) < 9218868437227405312
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
 

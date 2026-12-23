@@ -95,12 +95,12 @@ sources at `build/rattle-src`.
 ```sh
 # rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_jerk_state/...)
-python3 tests/range_test.py range position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state
-python3 tests/range_test.py edges position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state
+python3 tests/range_test.py range position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state_cli
+python3 tests/range_test.py edges position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state_cli
 # py service
 python tests/cases.py position_jerk_state > build/cases_pjstate.txt
 # rattle service
-rattle/bazel-bin/position_jerk_state/position_jerk_state < build/cases_pjstate.txt > build/results_pjstate.txt
+rattle/bazel-bin/position_jerk_state/position_jerk_state_cli < build/cases_pjstate.txt > build/results_pjstate.txt
 # py service
 python tests/check.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'

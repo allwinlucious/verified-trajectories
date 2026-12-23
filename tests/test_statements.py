@@ -16,6 +16,10 @@ LIB = "rattle/velocity/specs/Lib.antt"
 CHECK = "rattle/velocity_state/src/check.rt"
 
 
+# The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
+OVER = ("motion", "ffi")
+
+
 class Lock(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -45,14 +49,14 @@ class Lock(unittest.TestCase):
     def test_records_are_current(self):
         self.assertEqual(statements.differences(ROOT), [])
 
-    def test_every_binary_crate_is_recorded(self):
-        built = {p.parent.parent.name for p in ROOT.glob("rattle/*/src/main.rt")}
+    def test_every_binary_and_library_is_recorded(self):
+        built = {p.parent.parent.name for p in ROOT.glob("rattle/*/src/main.rt")} | set(statements.LIBRARIES)
         self.assertEqual({p.stem for p in (ROOT / "statements").glob("*.txt")}, built)
 
     def test_weakened_bound(self):
         self.edit(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best")
         names, report = self.failing()
-        self.assertEqual(names, {"velocity"})
+        self.assertEqual(names, {"velocity", *OVER})
         self.assertIn("-  abs (val t - best) ≤ 1 // (2 ^ 51) * best", report)
         self.assertIn("+  abs (val t - best) ≤ 1 // (2 ^ 41) * best", report)
 
@@ -68,12 +72,16 @@ class Lock(unittest.TestCase):
         self.assert_fails(MOTION, "    ensures optimal { specs.OptimalResult v0 vf a_max a_min result }\n", "",
                           "velocity")
 
+    def test_dropped_library_claim(self):
+        self.assert_fails("rattle/motion/src/plan.rt", "    ensures planned { specs.Planned input.now result }\n", "",
+                          "motion")
+
     def test_edited_spec_definition(self):
-        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity")
+        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", *OVER)
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub number", "abbrev pub numbers",
-                          "position_state", "velocity_state")
+                          "position_state", "velocity_state", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")

@@ -18,8 +18,9 @@ if [ "$1" = --solve ]; then
     cd build/examples/solver
     for t in *.txt; do
       p=${t%.txt}
-      "$BIN/$p/$p" < "$t" > "$p.out"
-      echo "$p $(sha256sum < "$BIN/$p/$p" | cut -d" " -f1)" >> sha256
+      b="$BIN/$p/${p}_cli"; if [ "$p" = brake ]; then b="$BIN/$p/$p"; fi
+      "$b" < "$t" > "$p.out"
+      echo "$p $(sha256sum < "$b" | cut -d" " -f1)" >> sha256
     done'
   demo demo python examples/demo.py rail --record
   exit
