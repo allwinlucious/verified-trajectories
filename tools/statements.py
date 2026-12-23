@@ -3,8 +3,9 @@
     python tools/statements.py check     # fails if a crate's statement differs from statements/CRATE.txt
     python tools/statements.py update    # rewrites statements/
 
-A crate's record has the headers (signature and contract) of the public functions in the modules that `main.rt`
-calls, the types and models they name, every file of specs/ and lemmas/ (and of dependency crates), the files that
+A crate is recorded if it builds a program, or is a published library (LIBRARIES). A program's record has the
+headers (signature and contract) of the public functions in the modules that `main.rt` calls, a library's those
+of every public function. Both have the types and models these name, every file of specs/ and lemmas/ (and of dependency crates), the files that
 give trait members, the Bazel file and the Rattle commit. Comments and layout are dropped, so only tokens count.
 
 Not covered: what main.rt does around the call (which arguments it passes, what it prints), function bodies and
@@ -16,6 +17,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Libraries that users call. They have no main.rt: every public module of lib.rt is recorded.
+LIBRARIES = ("ffi", "motion")
 
 # A lone quoted name, a string or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
 ANTT = re.compile(r'\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\])*"|[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"]+')
@@ -170,7 +173,8 @@ def show(item):
 
 
 def crates(root):
-    return sorted(p.parent.name for p in root.glob("rattle/*/BUILD.bazel") if "rattle_binary(" in p.read_text())
+    return sorted(p.parent.name for p in root.glob("rattle/*/BUILD.bazel")
+                  if "rattle_binary(" in p.read_text() or p.parent.name in LIBRARIES)
 
 
 def with_dependencies(root, crate):
@@ -178,8 +182,7 @@ def with_dependencies(root, crate):
     for name in found:
         build = re.sub(r"#.*", "", (root / "rattle" / name / "BUILD.bazel").read_text())
         deps = " ".join(re.findall(r"\bdeps *= *\[([^\]]*)\]", build))
-        # A label is //DIRECTORY:NAME, and the directory may be nested, such as //multi_axis/onejoint.
-        found += [d for d in re.findall(r'"//(\w+(?:/\w+)*)(?::\w+)?"', deps) if d not in found]
+        found += [d for d in re.findall(r'"//(\w+)(?::\w+)?"', deps) if d not in found]
     return found
 
 
@@ -189,23 +192,31 @@ def statement(root, crate):
     modules = {p: list(items(rust_tokens(p.read_text())))
                for name in with_dependencies(root, crate) for p in sorted(rattle.glob(f"{name}/src/**/*.rt"))}
 
-    # main.rt: its theorem, and the names it takes from the crate's other modules.
-    main = rattle / crate / "src/main.rt"
-    local = [kind(i)[1] for i in modules[main] if kind(i)[0] == "mod"]
-    text = " ".join(t for i in modules[main] for t in i if not isinstance(t, Block))
-    calls = set()
-    for module, group, name in re.findall(r"\b(\w+) :: (?:\{ ([\w , ]+?) \}|(\w+))", text):
-        if module in local:
-            calls |= {(module, n) for n in re.findall(r"\w+", group or name)}
-    entries = sorted({module for module, _ in calls})
-    if not entries:
-        raise ValueError(f"{crate}: main.rt names no module of the crate")
+    main, library = rattle / crate / "src/main.rt", rattle / crate / "src/lib.rt"
+    roots = [path for path in (library, main) if path in modules]
+    local = [kind(i)[1] for path in roots for i in modules[path] if kind(i)[0] == "mod"]
+    chosen = {path: [show(i) for i in modules[path] if kind(i)[0] in ("inner", "mod")] for path in roots}
 
-    chosen = {main: [show(i) for i in modules[main] if kind(i)[0] == "inner"]}
-    chosen[main] += [show(header(i)) for i in modules[main] if kind(i)[:2] == ("fn", "main")]
-    chosen[main].append("calls " + ", ".join(sorted(f"{m}::{n}" for m, n in calls)))
+    if main in modules:
+        # main.rt: its theorem, and the names it takes from the crate's other modules, which are
+        # its own or those of the crate's library.
+        text = " ".join(t for i in modules[main] for t in i if not isinstance(t, Block))
+        text = re.sub(rf"\b{crate} :: ", "", text)
+        calls = set()
+        for module, group, name in re.findall(r"\b(\w+) :: (?:\{ ([\w , ]+?) \}|(\w+))", text):
+            if module in local:
+                calls |= {(module, n) for n in re.findall(r"\w+", group or name)}
+        entries = sorted({module for module, _ in calls})
+        if not entries:
+            raise ValueError(f"{crate}: main.rt names no module of the crate")
+        chosen[main] += [show(header(i)) for i in modules[main] if kind(i)[:2] == ("fn", "main")]
+        chosen[main].append("calls " + ", ".join(sorted(f"{m}::{n}" for m, n in calls)))
+    else:
+        calls, entries = set(), sorted(local)
+        chosen[library] += [show(header(i)) for i in modules[library] if kind(i)[0] == "fn" and kind(i)[2]]
+
     for module in entries:
-        path = main.parent / f"{module}.rt"
+        path = rattle / crate / "src" / f"{module}.rt"
         chosen[path] = [show(header(i)) for i in modules[path] if kind(i)[0] == "fn" and kind(i)[2]]
         known = {kind(i)[1] for i in modules[path] if kind(i)[0] != "fn" or kind(i)[2]}
         missing = sorted(n for m, n in calls if m == module and n not in known)
@@ -235,7 +246,7 @@ def statement(root, crate):
     # The imports, ghost ones included, say what the names in a chosen file mean.
     for path, parts in chosen.items():
         parts[:0] = [show(i) for i in modules[path] if kind(i)[0] in ("use", "ghost")
-                     or path != main and kind(i)[0] == "inner"]
+                     or path not in roots and kind(i)[0] == "inner"]
 
     build = "\n".join(line for line in (re.sub(r"\s*#.*", "", l).strip() for l in
                       (rattle / crate / "BUILD.bazel").read_text().splitlines()) if line)

@@ -46,7 +46,7 @@ All binaries were run inside the rattle compose service of project `verified-tra
 docker compose -p verified-trajectories \
   -f /Users/allwin/Desktop/verified-trajectories/docker-compose.yml \
   run --rm --no-deps -T rattle \
-  sh -c 'printf "…input line…\n" | /work/rattle/bazel-bin/velocity/velocity'
+  sh -c 'printf "…input line…\n" | /work/rattle/bazel-bin/velocity/velocity_cli'
 ```
 
 `EXACT reference` below means a Python `fractions.Fraction` replay of the returned binary64 fields (parsed
@@ -545,7 +545,7 @@ error protocol); its exact search itself already gives the returned fields.
 
 The exact checks behind the numbers above are deliberately simple to reproduce:
 
-1. Feed whitespace rows to the binary at `/work/rattle/bazel-bin/<crate>/<crate>` in the rattle compose
+1. Feed whitespace rows to the binary at `/work/rattle/bazel-bin/<crate>/<crate>_cli` in the rattle compose
    service of project `verified-trajectories` (main checkout's bind mount supplies `/work` and the
    `rattle-bazel-cache` volume supplies the binaries). All tests used batch stdin and one output line per
    case.

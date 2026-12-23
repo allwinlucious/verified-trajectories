@@ -3,13 +3,15 @@ pub mod Bridge
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.position_state.specs use value, Inputs, Max
+from Rattle.position_state.specs use value, Inputs, Max, Between, Answer
 from std.Logic use inl, inr
 from std.Path use sym
-from RattleGenerated.Prelude use true, false
+from RattleGenerated.Prelude use true, false, Result, Ok, Err, Bool
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from Rattle.position_state.crate.proofs.Bridge use answer, replied, Reply
 from Rattle.position_state.crate.needs use
-    check-peak-returns-goal, check-fastest-returns-clause-optimal-goal
+    check-peak-returns-goal, check-fastest-returns-clause-optimal-goal,
+    check-between-returns-clause-fits-goal
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, refl
 from std.Path use ap, ◌∙◌
 from RattleFloats.Solve.Rat use alike, atom, ring
@@ -25,6 +27,36 @@ check-peak-returns k = elim k.if-at_most.branch [
         (ring (reify atom) (unfold alike in tt)))
 ]
 
+pub check-between-returns-clause-fits {𝓁} : check-between-returns-clause-fits-goal {𝓁}
+check-between-returns-clause-fits k =
+    let a = k.args in
+    let d = a.d.now.0 in
+    let m = k.peak-m.result.0 in
+    let mx : Max (value a.v0) (value a.vf) m = grind_qf in
+    elim k.if-at_most.branch [
+      | inl w ↦
+        let is : k.if-at_most.value ≡ Reply w.solve.result false = w.value-is ∙ elim w.match-solve.branch [
+          | inl s ↦ rw s.in-Some.is s.value-is
+          | inr s ↦ rw s.in-None.is s.value-is
+        ] in
+        rw is (replied d a.v0 a.vf a.a a.j w.solve.result false
+          (answer d a.v0 a.vf a.a a.j w.solve.result false m k.requires.1 mx (inl (grind_qf, grind_qf, grind_qf))))
+      | inr w ↦
+        let is : k.if-at_most.value ≡ Reply w.solve-else-at_most.result true = w.value-is ∙ elim w.match-solve-else-at_most.branch [
+          | inl s ↦ rw s.in-Some-solve.is s.value-is
+          | inr s ↦ rw s.in-None-solve.is s.value-is
+        ] in
+        rw is (replied d a.v0 a.vf a.a a.j w.solve-else-at_most.result true
+          (answer d a.v0 a.vf a.a a.j w.solve-else-at_most.result true m k.requires.1 mx
+            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))))
+    ]
+
+pub widen : (d b c a j : ℕ) → Inputs d b c a j → (r : Result (ℕ × ℕ × ℕ × Bool) check-Error)
+    → Between (value d) b c a j r → Answer d b c a j r
+widen d b c a j input (Ok p) done = (input, done.0, done.1)
+widen d b c a j input (Err InvalidInput) bad = absurd bad.lower
+widen d b c a j input (Err TrajectoryDuration) long = (input, long)
+
 pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
 check-fastest-returns-clause-optimal k =
     let a = k.args in
@@ -34,22 +66,4 @@ check-fastest-returns-clause-optimal k =
       k.finite-5.ensures.value k.if-not-finite-5.is, k.finite-4.ensures.value k.if-not-finite-4.is,
       k.finite-2.ensures.value k.if-not-finite-2.is, k.finite-3.ensures.value k.if-not-finite-3.is,
       k.finite.ensures.value k.if-not-finite.is) in
-    let m = k.peak-m.result.0 in
-    let mx : Max (value a.v0) (value a.vf) m = grind_qf in
-    elim k.if-at_most.branch [
-      | inl w ↦
-        let is : k.if-at_most.value ≡ Reply w.solve.result false = w.value-is ∙ elim w.match-solve.branch [
-          | inl s ↦ rw s.in-Some.is s.value-is
-          | inr s ↦ rw s.in-None.is s.value-is
-        ] in
-        rw is (replied a.d a.v0 a.vf a.a a.j w.solve.result false input
-          (answer a.d a.v0 a.vf a.a a.j w.solve.result false m input mx (inl (grind_qf, grind_qf, grind_qf))))
-      | inr w ↦
-        let is : k.if-at_most.value ≡ Reply w.solve-else-at_most.result true = w.value-is ∙ elim w.match-solve-else-at_most.branch [
-          | inl s ↦ rw s.in-Some-solve.is s.value-is
-          | inr s ↦ rw s.in-None-solve.is s.value-is
-        ] in
-        rw is (replied a.d a.v0 a.vf a.a a.j w.solve-else-at_most.result true input
-          (answer a.d a.v0 a.vf a.a a.j w.solve-else-at_most.result true m input mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))))
-    ]
+    widen a.d a.v0 a.vf a.a a.j input k.between.result (rw (← k.decode.ensures.value) k.between.ensures.fits)

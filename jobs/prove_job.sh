@@ -59,7 +59,7 @@ for bin in $(grep -A1 'up-to-date:$' "$W/build.out" | grep -o 'bazel-bin/[^ ]*')
   [ -f "$bin" ] && [ -x "$bin" ] && install -m 755 "$bin" "$OUT/$(basename "$bin")"
 done
 ls -l "$OUT"
-if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity" ]; then
-  "$OUT/velocity" < "$IN/cases.txt" > "$OUT/results.txt"
+if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity_cli" ]; then
+  "$OUT/velocity_cli" < "$IN/cases.txt" > "$OUT/results.txt"
   wc -l "$OUT/results.txt"
 fi

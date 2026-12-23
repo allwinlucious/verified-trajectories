@@ -6,7 +6,8 @@
 </picture>
 
 **Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move.
-All seven joints arrive together: the slowest sets the time, and the others are stretched to it. The joint positions at each point come from a small inverse-kinematics solver in [`demo.py`](demo.py), also not verified.
+All seven joints arrive together to within rounding: the slowest sets the time, and the others are stretched to it.
+Their proved durations agree within a factor `1 + 2⁻⁵²`; no theorem says they are exactly equal. The joint positions at each point come from a small inverse-kinematics solver in [`demo.py`](demo.py), also not verified.
 
 ```sh
 examples/run.sh franka

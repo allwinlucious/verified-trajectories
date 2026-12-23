@@ -2,7 +2,7 @@
 
 use crate::nat::{D, at_most, constant, minus, plus, sub, times};
 
-ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 
 // Every function here computes the one of the same name in specs/Model.antt.
 #[total]
@@ -369,6 +369,7 @@ pub fn oriented(w: D, l: D, r: D, b: D, f: D) -> (Side, bool)
     requires { (w.1 ≤ 40000) × (l.1 ≤ 40000) × (r.1 ≤ 40000) × (b.1 ≤ 40000) × (f.1 ≤ 40000) }
     ensures { result.0.0 ≡ specs.oriented (w.0, l.0, r.0, b.0, f.0) }
     ensures turned { result.1 ≡ specs.back l.0 r.0 b.0 }
+    ensures ordered { result.0.0.1 ≼ result.0.0.2 }
     ensures size { result.0.1 ≡ 40000 }
 {
     if back(&l, &r, &b) {
@@ -394,6 +395,7 @@ pub fn other(s: &Side) -> (Side, bool)
     ensures turned {
         result.1 ≡ specs.back (qneg (s.now.0.1 ⊞ s.now.0.3 ⊠ s.now.0.3)) (qneg (s.now.0.2 ⊞ s.now.0.4 ⊠ s.now.0.4)) (qneg s.now.0.3)
     }
+    ensures ordered { result.0.0.1 ≼ result.0.0.2 }
     ensures size { result.0.1 ≡ 1000000 }
 {
     let q = asked_other(&s.w, &s.l, &s.r, &s.b, &s.f);
@@ -502,23 +504,6 @@ fn cruise_ge(w: &D, l: &D, r: &D, v: &D, a: &D, s: &D) -> bool
 }
 
 #[total]
-fn answer(n: u64, start: bool, up: bool, far: bool, quick: bool, hit: bool, run: bool, near: bool, loose: bool, past: bool) -> bool
-    ensures { result ≡ specs.answer n start up far quick hit run near loose past }
-{
-    if n == 1 {
-        start
-    } else if n == 2 {
-        start && up && far && (if quick { run } else { hit })
-    } else if n == 7 {
-        start && up && far
-    } else if n < 5 {
-        start && (up || loose || hit || n == 4 && past)
-    } else {
-        start && (up || loose && (near || hit || n == 6 && past))
-    }
-}
-
-#[total]
 fn arrive_flat(n: u64, s: &Side, v: &D, a: &D, tau: &D, q: &D) -> bool
     requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) × (tau.now.1 ≤ 4000000) × (q.now.1 ≤ 10000000) }
     ensures { result ≡ specs.arrive_flat n s.now.0 v.now.0 a.now.0 tau.now.0 q.now.0 }
@@ -540,16 +525,34 @@ fn arrive_held(n: u64, s: &Side, v: &D, a: &D, tau: &D, q: &D) -> bool
     ensures { result ≡ specs.arrive_held n s.now.0 v.now.0 a.now.0 tau.now.0 q.now.0 }
 {
     let aa = sq(a);
+    if !leq(&sq(&sub(a, &s.f)), q) {
+        return false;
+    }
+    if n == 1 {
+        return true;
+    }
     let up = leq(&aa, q);
-    let start = leq(&sq(&sub(a, &s.f)), q);
-    let quick = up && atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q);
+    if n == 7 {
+        return up;
+    }
+    if n == 2 {
+        if !up {
+            return false;
+        }
+        if atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q) {
+            return cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
+        }
+    } else if up || n >= 5 {
+        return up;
+    }
     let known = plus(&sq(q), &times(&plus(&plus(&aa, &s.r), &s.r), q));
     let asked = plus(&plus(&times(&aa, &sub(&s.r, &s.l)), &sq(&s.l)), &twice(a, &s.w));
     let hit = atleast(&sub(&plus(&known, &sq(&s.r)), &asked), &minus(times(&times(&num(2), a), q)), q);
-    let run = cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
-    let past = atleast(&minus(plus(&plus(q, &times(&half(), &aa)), &s.r)), &times(&constant(3, 1), a), q)
-        || leq(&times(&num(9), &aa), &times(&num(16), q));
-    answer(n, start, up, true, quick, hit, run, false, false, past)
+    if hit || n != 4 {
+        return hit;
+    }
+    atleast(&minus(plus(&plus(q, &times(&half(), &aa)), &s.r)), &times(&constant(3, 1), a), q)
+        || leq(&times(&num(9), &aa), &times(&num(16), q))
 }
 
 #[total]
@@ -558,24 +561,39 @@ fn arrive_ramp(n: u64, s: &Side, v: &D, a: &D, tau: &D, x: &D) -> bool
     ensures { result ≡ specs.arrive_ramp n s.now.0 v.now.0 a.now.0 tau.now.0 x.now.0 }
 {
     let c = sub(&s.r, &s.l);
-    let cc = sq(&c);
     let xx = sq(x);
     let e = sub(&xx, &c);
-    let u = plus(&xx, &c);
+    if !leq(&minus(times(&times(&num(2), &s.f), x)), &e) {
+        return false;
+    }
+    if n != 2 && n < 5 {
+        return true;
+    }
+    let up = leq(&num(0), &e);
+    if n == 2 || n == 7 {
+        if !up {
+            return false;
+        }
+        if hill(&s.l, &s.r, &s.b) && !leq(&times(&times(&num(2), &s.b), x), &plus(&xx, &c)) {
+            return false;
+        }
+        if n == 7 {
+            return true;
+        }
+        if leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e)) {
+            return cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
+        }
+    } else if up || hill(&s.l, &s.r, &s.b) && leq(&plus(&xx, &c), &times(&times(&num(2), &s.b), x)) {
+        return true;
+    }
+    let cc = sq(&c);
     let sum = times(&times(&num(4), &plus(&s.l, &s.r)), &xx);
     let quart = sq(&xx);
-    let steep = hill(&s.l, &s.r, &s.b);
-    let edge = times(&times(&num(2), &s.b), x);
-    let z = num(0);
-    let start = leq(&minus(times(&times(&num(2), &s.f), x)), &e);
-    let up = leq(&z, &e);
-    let far = !steep || leq(&edge, &u);
-    let quick = up && leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e));
     let hit = leq(&plus(&times(&times(&num(4), &s.w), x), &cc), &plus(&quart, &sum));
-    let run = cruise_ge(&s.w, &s.l, &s.r, v, a, tau);
-    let near = steep && leq(&u, &edge);
-    let past = leq(&plus(&plus(&times(&num(3), &quart), &sum), &cc), &z) || leq(&cc, &times(&num(3), &quart));
-    answer(n, start, up, far, quick, hit, run, near, true, past)
+    if hit || n != 6 {
+        return hit;
+    }
+    leq(&plus(&plus(&times(&num(3), &quart), &sum), &cc), &num(0)) || leq(&cc, &times(&num(3), &quart))
 }
 
 #[total]
@@ -583,9 +601,20 @@ fn arrive_still(n: u64, s: &Side, v: &D, a: &D) -> bool
     requires { (s.now.1 ≤ 1000000) × (v.now.1 ≤ 1000000) × (a.now.1 ≤ 1000000) }
     ensures { result ≡ specs.arrive_still n s.now.0 v.now.0 a.now.0 }
 {
-    let steep = hill(&s.l, &s.r, &s.b);
     let z = num(0);
-    answer(n, leq(&z, &s.f), true, !steep, leq(v, &s.r), leq(&s.w, &z), cruise_ge(&s.w, &s.l, &s.r, v, a, &z), steep, true, false)
+    if !leq(&z, &s.f) {
+        return false;
+    }
+    if n != 2 && n != 7 {
+        return true;
+    }
+    if hill(&s.l, &s.r, &s.b) {
+        return false;
+    }
+    if n == 7 {
+        return true;
+    }
+    if leq(v, &s.r) { cruise_ge(&s.w, &s.l, &s.r, v, a, &z) } else { leq(&s.w, &z) }
 }
 
 // Whether the least time is at most t.

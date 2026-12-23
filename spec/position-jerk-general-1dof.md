@@ -317,8 +317,10 @@ gaps in the feasible durations. The least duration belongs to the first allowed 
 
 A few exact comparisons choose the direction and the side of the excluded levels. A second test decides
 whether the least duration is at most t, for any rational t. Both compare integers after squaring away at
-most two square roots, so no polynomial root is isolated. Bisection over binary64 words then finds the least
-word that is long enough. The row is read off at that duration: switches and holds are rounded down, and one
+most two square roots, so no polynomial root is isolated. A search over binary64 words then finds the least
+word that is long enough. It is specified by what it finds: that word passes the test and the word before it does not.
+Every longer time passes too, so there is only one such word and the answer does not depend on which words are
+probed. The solver probes a floating-point guess first, and nothing is assumed about the guess. The row is read off at that duration: switches and holds are rounded down, and one
 hold or the cruise takes the time that is left.
 
 ### Tests

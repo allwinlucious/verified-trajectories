@@ -105,12 +105,12 @@ sources at `build/rattle-src`.
 ```sh
 # rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_state/...)
-python3 tests/range_test.py position_state rattle/bazel-bin/position_state/position_state
-python3 tests/range_test.py edges position_state rattle/bazel-bin/position_state/position_state
+python3 tests/range_test.py position_state rattle/bazel-bin/position_state/position_state_cli
+python3 tests/range_test.py edges position_state rattle/bazel-bin/position_state/position_state_cli
 # py service
 python tests/cases.py position_state > build/cases_pstate.txt
 # rattle service
-rattle/bazel-bin/position_state/position_state < build/cases_pstate.txt > build/results_pstate.txt
+rattle/bazel-bin/position_state/position_state_cli < build/cases_pstate.txt > build/results_pstate.txt
 # py service
 python tests/check.py position_state build/cases_pstate.txt build/results_pstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'

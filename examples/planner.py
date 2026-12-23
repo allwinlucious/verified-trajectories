@@ -113,7 +113,7 @@ class VerifiedPlanner:
     """By the verified binaries: one joint between any states, or several joints from rest to rest.
 
     Several joints are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a straight line in
-    joint space; otherwise each takes its own path and they arrive together.
+    joint space; otherwise each takes its own path and they arrive together, to within rounding.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
     answers from a file. `request` is the exact line sent to a binary; a missing answer is an error, never a guess.

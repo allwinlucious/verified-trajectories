@@ -1,7 +1,7 @@
 # Reproduce everything
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
-the specs. It also builds and proves the ten Rattle crates on pull requests and pushes to `main`, with a
+the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); it does not run the case
 files on the binaries.
 

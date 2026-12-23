@@ -1,0 +1,121 @@
+"""One-joint motion planning over the proved solvers: `plan` a motion, then `sample` it.
+
+    import motion
+    trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
+    trajectory.duration          # seconds
+    trajectory.sample(0.5)       # State(p, v, a)
+
+No theorem says that the sampled states stay within the limits or end on the target. What is
+proved and what is not: "The first version" in spec/library-and-online-loop.md.
+
+A thin ctypes layer over include/motion.h. The shared library is built by
+`bazel build //ffi:motion_shared` in rattle/ (x86-64 Linux); point MOTION_LIBRARY at it, or
+copy it to build/libmotion.so in this repository.
+"""
+import ctypes
+import math
+import os
+from pathlib import Path
+from typing import NamedTuple
+
+__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
+
+
+class Error(ValueError):
+    """There is no motion to return."""
+
+
+class InvalidInput(Error):
+    """A value is outside what the library accepts."""
+
+
+class TrajectoryDuration(Error):
+    """The fastest motion takes more than 7000 s."""
+
+
+class State(NamedTuple):
+    p: float
+    v: float
+    a: float
+
+
+class _State(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_double) for name in ("p", "v", "a")]
+
+
+class _Limits(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_double) for name in ("v_max", "a_max", "j_max")]
+
+
+class _Input(ctypes.Structure):
+    _fields_ = [("control", ctypes.c_uint32), ("current", _State), ("target", _State), ("limits", _Limits)]
+
+
+class _Trajectory(ctypes.Structure):
+    _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_uint64 * 13)]
+
+
+def _load():
+    default = Path(__file__).resolve().parents[2] / "build" / "libmotion.so"
+    library = ctypes.CDLL(os.environ.get("MOTION_LIBRARY") or str(default))
+    signatures = {
+        "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
+        "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
+        "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+    }
+    for name, arguments in signatures.items():
+        function = getattr(library, name)
+        function.argtypes = arguments
+        function.restype = ctypes.c_uint32
+    return library
+
+
+_library = None
+
+
+def _call(name, *arguments):
+    global _library
+    if _library is None:
+        _library = _load()
+    code = getattr(_library, name)(*arguments)
+    if code == 1:
+        raise InvalidInput(name)
+    if code == 2:
+        raise TrajectoryDuration(name)
+    if code != 0:
+        raise Error(f"{name} returned {code}")
+
+
+class Trajectory:
+    """A planned motion."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    @property
+    def duration(self):
+        """The duration in seconds, rounded toward zero."""
+        seconds = ctypes.c_double()
+        _call("motion_duration", self._raw, seconds)
+        return seconds.value
+
+    def sample(self, t):
+        """The state at the time t >= 0, each value rounded toward zero."""
+        state = _State()
+        _call("motion_sample", self._raw, t, state)
+        return State(state.p, state.v, state.a)
+
+
+def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
+    """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
+
+    control="velocity" reaches only the target's velocity and acceleration. Without j_max
+    there is no jerk limit.
+    """
+    controls = {"position": 0, "velocity": 1}
+    if control not in controls:
+        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
+    request = _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+    raw = _Trajectory()
+    _call("motion_plan", request, raw)
+    return Trajectory(raw)

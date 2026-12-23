@@ -29,7 +29,7 @@ def build(theme="light"):
     states = [State(joints_at(*p)) for p in POINTS]
     return Demo(
         name="two_joint_arm", title="Two-joint arm",
-        subtitle="Five points of a star; both joints arrive together",
+        subtitle="Five points of a star; both joints arrive together, to within rounding",
         planner=VerifiedPlanner(HERE / "answers.json"), model=load(HERE / "arm.xml", theme),
         joints=["shoulder", "elbow"], labels=["shoulder", "elbow"], limits=LIMITS, start=states[0],
         moves=[Move(s, hold=0.25) for s in states[1:] + states[:1]],

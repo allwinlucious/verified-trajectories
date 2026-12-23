@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use crate::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -68,6 +68,46 @@ fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     true
 }
 
+// The checks on everything but the displacement.
+#[total]
+fn admit(u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Rest u b w f v a j }
+    ensures back { result ≡ false → ¬ (specs.Rest u b w f v a j) }
+{
+    if !finite(u) || !finite(b) || !finite(w) || !finite(f) || !finite(v) || !finite(a) || !finite(j) {
+        return false;
+    }
+    if !limit(v) || !limit(a) || !limit(j) {
+        return false;
+    }
+    if !within(u, v) || !within(w, v) || !within(b, a) || !within(f, a) {
+        return false;
+    }
+    let du = decode(u);
+    let db = decode(b);
+    let dw = decode(w);
+    let dv = decode(v);
+    let dj = decode(j);
+    turns(&du, &db, &dv, &dj) && turns(&dw, &minus(decode(f)), &dv, &dj)
+}
+
+// The same over the exact difference of two positions, which need not be a binary64 number.
+#[total]
+fn find_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures found { specs.FindsBetween p0 pf u b w f v a j result }
+{
+    if !finite(p0) || !finite(pf) || !admit(u, b, w, f, v, a, j) {
+        return Err(Error::InvalidInput);
+    }
+    let d = difference(&decode(pf), &decode(p0));
+    match crate::solve::solve(&d, &decode(u), &decode(b), &decode(w), &decode(f), &decode(v), &decode(a), &decode(j)) {
+        Some(p) => Ok(p),
+        None => Err(Error::TrajectoryDuration),
+    }
+}
+
 // The answer that the exact solver gives, or the reason why there is none.
 #[total]
 fn find<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
@@ -93,6 +133,7 @@ fn find<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
     if !turns(&du, &db, &dv, &dj) || !turns(&dw, &minus(decode(f)), &dv, &dj) {
         return Err(Error::InvalidInput);
     }
+    prove! { specs.Inputs d u b w f v a j };
     match crate::solve::solve(&decode(d), &du, &db, &dw, &df, &dv, &decode(a), &dj) {
         Some(p) => Ok(p),
         None => Err(Error::TrajectoryDuration),
@@ -107,4 +148,14 @@ pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, 
     ensures optimal { specs.Answer d u b w f v a j result }
 {
     find(d, u, b, w, f, v, a, j)
+}
+
+/// The same from the position p0 to the position pf, whose difference need not be a binary64 number.
+#[total]
+pub fn fastest_between<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.AnswerBetween p0 pf u b w f v a j result }
+{
+    find_between(p0, pf, u, b, w, f, v, a, j)
 }

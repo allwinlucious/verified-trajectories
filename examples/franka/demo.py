@@ -106,7 +106,7 @@ def build(theme="light"):
         carry(model_, data, timeline, t)
 
     return Demo(
-        name="franka", title="Franka arm, seven joints", subtitle="Moves two cubes; all joints arrive together",
+        name="franka", title="Franka arm, seven joints", subtitle="Moves two cubes; all joints arrive together, to within rounding",
         planner=VerifiedPlanner(HERE / "answers.json"), model=m, joints=JOINTS, labels=[f"joint {i}" for i in range(1, 8)], limits=LIMITS,
         start=State(HOME), moves=moves, tools=[TOOL],
         camera=dict(lookat=(0.2, 0, 0.36), distance=1.75, azimuth=140, elevation=-18), view=(22, -40),

@@ -1,6 +1,8 @@
 # Design: one motion library from the verified crates
 
-A proposal. Nothing here is built or proved. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
+A proposal. A first slice of it is built: `plan`, `sample` and `duration` for one joint in
+[`rattle/motion`](../rattle/motion/), over the solver crates as they are (see *The first version* in the library
+spec). The module layout, the other functions and the moves of code below are still a proposal. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
 library, `motion`, that does what [the library spec](../spec/library-and-online-loop.md) asks. Many axes
 ([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
 ([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.
@@ -18,19 +20,19 @@ control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `p
 
 ## Where we are
 
-Each crate is a standalone program with its own text protocol. Each proves that its solver is within limits and
-time-optimal over its own input range. None has a library interface.
+Each solver crate is a proved library with a text program (`NAME_cli`) over it, and `motion` calls the libraries.
+Each solver proves that it is within limits and time-optimal over its own input range.
 
 | Library spec row | Existing solver | Gap |
 |---|---|---|
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
-| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 1 to 5 ms a call on average |
+| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 0.1 to 0.4 ms a call on average, 14 ms on the slowest input found |
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
-([notes](../rattle/position_jerk_general/NOTES.md)). No crate proves floating-point sampling, position extrema, replanning or the library's error codes. The
+([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `sample` returns the exact state of the planned phases, rounded toward zero, but no crate proves that the sampled motion stays within the limits; none proves position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
 `position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
 implement them.

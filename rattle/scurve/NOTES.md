@@ -73,7 +73,7 @@ Run the following inside the respective Docker services from the project root (t
 # rattle
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //scurve/...)
 python3 tests/cases.py scurve --profiles -n 40000 > build/cases_scurve.txt
-rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.txt
+rattle/bazel-bin/scurve/scurve_cli < build/cases_scurve.txt > build/results_scurve.txt
 python3 tests/check.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 # py
 python -m unittest discover -s tests -p 'test_*_checker.py'

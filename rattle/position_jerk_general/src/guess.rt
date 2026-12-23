@@ -1,0 +1,472 @@
+#![dialect(Rust)]
+
+// Floating-point guesses for the words that the exact searches look for. They only choose where
+// a search probes first. Nothing is claimed about them: a poor guess costs time, never accuracy.
+
+// An unevaluated sum hi + lo, about twice the precision of f64.
+type Twice = (f64, f64);
+
+/// A number (m + n) 2^k with 1 ≤ |m| < 2, or m = 0.
+pub type Lead = (f64, f64, i64);
+
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+// The two halves of x, each of at most 26 bits.
+#[total]
+fn split(x: f64) -> Twice {
+    let c = 134217729.0 * x;
+    let high = c - (c - x);
+    (high, x - high)
+}
+
+#[total]
+fn two_prod(x: f64, y: f64) -> Twice {
+    let p = x * y;
+    let a = split(x);
+    let b = split(y);
+    (p, ((a.0 * b.0 - p) + a.0 * b.1 + a.1 * b.0) + a.1 * b.1)
+}
+
+// The same for |x| ≥ |y|.
+#[total]
+fn norm(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    (s, y - (s - x))
+}
+
+#[total]
+fn add(x: Twice, y: Twice) -> Twice {
+    let s = two_sum(x.0, y.0);
+    let t = two_sum(x.1, y.1);
+    let u = norm(s.0, s.1 + t.0);
+    norm(u.0, u.1 + t.1)
+}
+
+#[total]
+fn neg(x: Twice) -> Twice {
+    (-x.0, -x.1)
+}
+
+#[total]
+fn sub(x: Twice, y: Twice) -> Twice {
+    add(x, neg(y))
+}
+
+#[total]
+fn mul(x: Twice, y: Twice) -> Twice {
+    let p = two_prod(x.0, y.0);
+    norm(p.0, p.1 + (x.0 * y.1 + x.1 * y.0))
+}
+
+// k is a power of two.
+#[total]
+fn scale(x: Twice, k: f64) -> Twice {
+    (x.0 * k, x.1 * k)
+}
+
+#[total]
+fn size(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+#[total]
+fn larger(x: f64, y: f64) -> f64 {
+    if x < y { y } else { x }
+}
+
+// Whether x is neither infinite nor a NaN.
+#[total]
+fn finite(x: f64) -> bool {
+    size(x) < 1e308
+}
+
+#[total]
+fn div(x: Twice, y: Twice) -> Twice {
+    let q = x.0 / y.0;
+    if !finite(q) {
+        return (0.0, 0.0);
+    }
+    let r = sub(x, mul(y, (q, 0.0)));
+    let p = r.0 / y.0;
+    let r = sub(r, mul(y, (p, 0.0)));
+    let s = norm(q, p);
+    norm(s.0, s.1 + r.0 / y.0)
+}
+
+#[total]
+fn sqrt(x: Twice) -> Twice {
+    if !(x.0 > 0.0) {
+        return (0.0, 0.0);
+    }
+    let s = x.0.sqrt();
+    let r = sub(x, two_prod(s, s));
+    norm(s, r.0 / (2.0 * s))
+}
+
+// The word of x rounded down, or of zero when no search looks for x.
+#[total]
+fn down(x: Twice) -> u64 {
+    if x.0 > 0.0 && x.0 < 1.7e13 {
+        let n = x.0.to_bits();
+        if x.1 < 0.0 && n > 0 { n - 1 } else { n }
+    } else {
+        0
+    }
+}
+
+// 2^k, or 0 or infinity where that is no f64.
+#[total]
+fn power(k: i64) -> f64 {
+    if k < -1074 {
+        0.0
+    } else if k > 1023 {
+        f64::INFINITY
+    } else if k < -1022 {
+        f64::from_bits(1u64.wrapping_shl(k.wrapping_add(1074) as u32))
+    } else {
+        f64::from_bits((k.wrapping_add(1023) as u64).wrapping_mul(4503599627370496))
+    }
+}
+
+// Digit i of the l digits of x, most significant first.
+#[total]
+fn digit(x: &[u64], l: usize, i: usize) -> i128 {
+    let skip = l.wrapping_sub(x.len());
+    if i < skip {
+        return 0;
+    }
+    match x.get(i.wrapping_sub(skip)) {
+        Some(d) => *d as i128,
+        None => 0,
+    }
+}
+
+// (d + c / 2^64) 2^k
+#[total]
+fn normal(d: i128, c: i128, k: i64) -> Lead {
+    if d == 0 {
+        return (0.0, 0.0, -30000);
+    }
+    let h = d as f64;
+    let l = d.wrapping_sub(h as i128) as f64 + c as f64 * power(-64);
+    let e = ((h.to_bits() / 4503599627370496) % 2048) as i64;
+    let e = e.wrapping_sub(1023);
+    let s = power(0i64.wrapping_sub(e));
+    (h * s, l * s, k.wrapping_add(e))
+}
+
+/// The leading digits of (p − n) / 2^r. It stops at the first digits that settle them.
+#[total]
+pub fn lead(p: &[u64], n: &[u64], r: u64) -> Lead {
+    let l = if p.len() < n.len() { n.len() } else { p.len() };
+    let low = 0i64.wrapping_sub(r as i64);
+    let mut d: i128 = 0;
+    for i in 0..l {
+        let c = digit(p, l, i).wrapping_sub(digit(n, l, i));
+        if d >= 4611686018427387904 || d <= -4611686018427387904 {
+            return normal(d, c, low.wrapping_add((l.wrapping_sub(i) as i64).wrapping_mul(64)));
+        }
+        d = d.wrapping_mul(18446744073709551616).wrapping_add(c);
+    }
+    normal(d, 0, low)
+}
+
+// x 2^k
+#[total]
+fn at(x: Lead, k: i64) -> Twice {
+    scale((x.0, x.1), power(x.2.wrapping_add(k)))
+}
+
+/// A guess for the greatest word x with beta x ≤ alpha + sigma sqrt(g).
+#[total]
+pub fn floor(alpha: Lead, beta: Lead, sigma: Lead, g: Lead) -> u64 {
+    let x = at(alpha, 0);
+    let y = if sigma.0 == 0.0 { x } else { add(x, mul(at(sigma, 0), sqrt(at(g, 0)))) };
+    down(div(y, at(beta, 0)))
+}
+
+// The time of the ramp that gains g.
+#[total]
+fn ramp(g: Twice, a: Twice, aa: Twice) -> Twice {
+    if g.0 <= aa.0 { scale(sqrt(g), 2.0) } else { add(a, div(g, a)) }
+}
+
+// A quartic x⁴ + c3 x³ + c2 x² + c1 x + c0, and where its area turns: `kind` 0 for nowhere that
+// matters, 1 without a hold and 2 with one, with two numbers that say where.
+#[derive(Copy, Clone)]
+struct Quartic {
+    c3: Twice,
+    c2: Twice,
+    c1: Twice,
+    c0: Twice,
+    kind: u64,
+    m: f64,
+    n: f64,
+}
+
+#[total]
+fn past(q: &Quartic, x: f64) -> bool {
+    let y = x * x;
+    if q.kind == 1 {
+        3.0 * y * y + q.m * y + q.n <= 0.0 || q.n <= 3.0 * y * y
+    } else if q.kind == 2 {
+        1.5 * q.n * x - (y + q.m) >= 0.0 || 0.75 * q.n <= x
+    } else {
+        false
+    }
+}
+
+#[total]
+fn value(q: &Quartic, x: f64) -> f64 {
+    (((x + q.c3.0) * x + q.c2.0) * x + q.c1.0) * x + q.c0.0
+}
+
+#[total]
+fn slope(q: &Quartic, x: f64) -> f64 {
+    ((4.0 * x + 3.0 * q.c3.0) * x + 2.0 * q.c2.0) * x + q.c1.0
+}
+
+// A number above the cube root of x ≥ 0, by less than a fifth.
+#[total]
+fn cube_root(x: f64) -> f64 {
+    1.1 * f64::from_bits((x.to_bits() / 3).wrapping_add(3071306043645493248))
+}
+
+// No root is above this.
+#[total]
+fn bound(q: &Quartic) -> f64 {
+    let x = larger(size(q.c3.0), size(q.c2.0).sqrt());
+    2.0 * larger(larger(x, cube_root(size(q.c1.0))), size(q.c0.0).sqrt().sqrt())
+}
+
+// The root in f64: Newton's steps, or halving where they leave (lo, hi) or are slow.
+#[total]
+fn near(q: &Quartic, lo: f64, hi: f64) -> f64 {
+    let mut l = lo;
+    let mut h = hi;
+    let mut x = h;
+    let mut w = h - l;
+    for i in 0..80 {
+        let v = value(q, x);
+        let turned = past(q, x);
+        if v >= 0.0 || turned { h = x; } else { l = x; }
+        let mut n = x - v / slope(q, x);
+        if turned || !(n > l && n < h) || (i > 3 && size(n - x) > 0.5 * w) {
+            n = 0.5 * (l + h);
+        }
+        w = size(n - x);
+        x = n;
+        if w <= 1e-11 * size(x) || h - l <= 4e-16 * h {
+            return x;
+        }
+    }
+    x
+}
+
+#[total]
+fn value_twice(q: &Quartic, y: Twice) -> Twice {
+    add(mul(add(mul(add(mul(add(y, q.c3), y), q.c2), y), q.c1), y), q.c0)
+}
+
+#[total]
+fn slope_twice(q: &Quartic, y: Twice) -> f64 {
+    let x = add(scale(y, 4.0), mul(q.c3, (3.0, 0.0)));
+    add(mul(add(mul(x, y), scale(q.c2, 2.0)), y), q.c1).0
+}
+
+// The same root in twice the precision. When the area turns just after it there is another one
+// close by, so it is approached from below, and the slope needs the longer precision too.
+#[total]
+fn refine(q: &Quartic, lo: f64, x: f64) -> Twice {
+    let mut y = if q.kind != 0 { (larger(x * (1.0 - 1e-5), lo), 0.0) } else { (x, 0.0) };
+    let mut last = f64::INFINITY;
+    for i in 0..60 {
+        let v = value_twice(q, y);
+        let d = if i < 2 && q.kind == 0 { slope(q, y.0) } else { slope_twice(q, y) };
+        let s = v.0 / d;
+        if !finite(s) || size(s) > 1e-3 * size(y.0) {
+            return y;
+        }
+        y = add(y, (-s, 0.0));
+        if size(s) < 1e-24 * size(y.0) || (i > 40 && size(s) >= last) {
+            return y;
+        }
+        last = size(s);
+    }
+    y
+}
+
+// The first point of [lo, hi] where the quartic reaches 0, or its area turns.
+#[total]
+fn root(q: &Quartic, lo: Twice, hi: Twice) -> Twice {
+    let top = bound(q);
+    let h = if top < hi.0 { top } else { hi.0 };
+    if !(lo.0 < h) {
+        return hi;
+    }
+    let y = refine(q, lo.0, near(q, lo.0, h));
+    if y.0 > hi.0 { hi } else if y.0 < lo.0 { lo } else { y }
+}
+
+// One side of the problem in floating point, with c = r − l, aa = a² and hollow = b² − c.
+#[derive(Copy, Clone)]
+struct Given {
+    w: Twice,
+    l: Twice,
+    r: Twice,
+    b: Twice,
+    f: Twice,
+    v: Twice,
+    a: Twice,
+    aa: Twice,
+    c: Twice,
+    hollow: Twice,
+    steep: bool,
+}
+
+// Half the time of the level y, without a hold.
+#[total]
+fn half(g: &Given, y: Twice) -> Twice {
+    let s = sqrt(add(mul(y, y), g.c));
+    if y.0 >= 0.0 { add(y, s) } else { div(g.c, sub(s, y)) }
+}
+
+// The time of the level sought between two others, without a hold.
+#[total]
+fn free(g: &Given, lo: Twice, hi: Twice, turned: bool) -> Twice {
+    let s = add(g.l, g.r);
+    let q = Quartic {
+        c3: (0.0, 0.0),
+        c2: scale(s, 4.0),
+        c1: scale(g.w, -4.0),
+        c0: neg(mul(g.c, g.c)),
+        kind: if turned { 1 } else { 0 },
+        m: 4.0 * s.0,
+        n: g.c.0 * g.c.0,
+    };
+    scale(root(&q, lo, hi), 2.0)
+}
+
+// The same with a hold, for levels lo − a and hi − a.
+#[total]
+fn held(g: &Given, lo: Twice, hi: Twice, turned: bool) -> Twice {
+    let k = add(add(mul(g.aa, g.c), mul(g.l, g.l)), scale(mul(g.a, g.w), 2.0));
+    let q = Quartic {
+        c3: scale(g.a, -2.0),
+        c2: add(g.aa, scale(g.r, 2.0)),
+        c1: (0.0, 0.0),
+        c0: sub(mul(g.r, g.r), k),
+        kind: if turned { 2 } else { 0 },
+        m: 0.5 * g.aa.0 + g.r.0,
+        n: g.a.0,
+    };
+    let s = root(&q, lo, hi);
+    div(add(mul(s, s), g.c), g.a)
+}
+
+// The time at the limit of the speed, or of the highest level before it.
+#[total]
+fn high(g: &Given) -> Twice {
+    let x = sub(g.v, g.l);
+    let y = sub(g.v, g.r);
+    let s = ramp(x, g.a, g.aa);
+    let t = ramp(y, g.a, g.aa);
+    let least = add(s, t);
+    let cruise = div(add(g.w, scale(add(mul(x, s), mul(y, t)), 0.5)), g.v);
+    if cruise.0 >= least.0 {
+        return cruise;
+    }
+    let zero = (0.0, 0.0);
+    let junction = sub(g.aa, g.c);
+    let edge = sqrt(junction);
+    // the lowest level allowed
+    let low = if g.steep { sqrt(g.hollow) } else { zero };
+    let low = if -g.f.0 > low.0 { neg(g.f) } else { low };
+    let top = if junction.0 >= 0.0 { add(g.a, edge) } else { zero };
+    let q = top.0 * top.0;
+    let reach = q * q + 4.0 * (g.l.0 + g.r.0) * q - 4.0 * g.w.0 * top.0 - g.c.0 * g.c.0;
+    if junction.0 >= low.0 * low.0 && reach >= 0.0 {
+        return free(g, half(g, low), top, false);
+    }
+    let m = g.r.0 + g.aa.0;
+    let k = add(add(scale(mul(g.a, g.w), 2.0), mul(g.l, g.l)), mul(g.r, g.r));
+    if 2.0 * m * m + g.aa.0 * (2.0 * m + g.l.0 + g.r.0) >= k.0 {
+        let from = if junction.0 >= 0.0 && edge.0 > low.0 { edge } else { low };
+        return held(g, add(g.a, from), scale(g.a, 2.0), false);
+    }
+    let d = sub(mul(g.aa, g.aa), scale(sub(mul(g.aa, add(g.l, g.r)), k), 2.0));
+    div(add(add(sub(g.aa, scale(g.r, 2.0)), sqrt(d)), g.c), g.a)
+}
+
+// The time of the level alone, for each mode.
+#[total]
+fn level(n: u64, g: &Given) -> Twice {
+    if n == 1 {
+        return sub(ramp(add(g.c, mul(g.f, g.f)), g.a, g.aa), scale(g.f, 2.0));
+    }
+    if n == 7 {
+        return scale(add(g.b, sqrt(g.hollow)), 2.0);
+    }
+    if n == 2 {
+        return high(g);
+    }
+    let junction = sub(g.aa, g.c);
+    let edge = neg(sqrt(junction));
+    if n < 5 {
+        return held(g, sub(g.a, g.f), if junction.0 > 0.0 { add(g.a, edge) } else { g.a }, n == 4);
+    }
+    let low = if junction.0 >= 0.0 && junction.0 < g.f.0 * g.f.0 { edge } else { neg(g.f) };
+    free(g, half(g, low), half(g, if g.steep { neg(sqrt(g.hollow)) } else { (0.0, 0.0) }), n == 6)
+}
+
+#[total]
+fn most(x: i64, y: i64) -> i64 {
+    if x < y { y } else { x }
+}
+
+#[total]
+fn capped(x: Twice, m: f64) -> Twice {
+    if x.0 > m { (m, 0.0) } else { x }
+}
+
+/// A guess for the last word before the least time of the mode n, for the side (w, l, r, b, f).
+#[total]
+pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lead) -> u64 {
+    // A tiny motion is solved 2^z times as long, so that nothing underflows: its accelerations
+    // grow by that, its speeds by the square and its area by the cube.
+    let speed = most(l.2, r.2).wrapping_add(60002) / 2;
+    let area = w.2.wrapping_add(90003) / 3;
+    let big = most(most(area, speed).wrapping_sub(30000), most(b.2, f.2)).wrapping_add(1);
+    let z = if big < -60 && big > -5000 { 0i64.wrapping_sub(big) } else { 0 };
+    let zz = z.wrapping_mul(2);
+    let v = at(v, zz);
+    let a = at(a, z);
+    let v = if z > 0 { capped(v, 16384.0) } else { v };
+    let a = if z > 0 { capped(a, 64.0) } else { a };
+    let l = at(l, zz);
+    let r = at(r, zz);
+    let b = at(b, z);
+    let c = sub(r, l);
+    let g = Given {
+        w: at(w, z.wrapping_mul(3)),
+        l,
+        r,
+        b,
+        f: at(f, z),
+        v,
+        a,
+        aa: mul(a, a),
+        c,
+        hollow: sub(mul(b, b), c),
+        steep: b.0 > 0.0 && b.0 * b.0 > c.0,
+    };
+    let t = div(sub(add(level(n, &g), g.f), g.b), (3.0, 0.0));
+    let h = z / 2;
+    let t = scale(t, power(0i64.wrapping_sub(h)));
+    down(scale(t, power(h.wrapping_sub(z))))
+}
