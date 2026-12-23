@@ -54,6 +54,13 @@ the table above. They replace the missing `Cover` argument (unit jerk, `l = u - 
 | `Place` | `placed`: every motion has the duration of a profile that is allowed for its end accelerations |
 | `Attain` | `crossing`, `dipping`: that profile is a motion within all the limits |
 | `Cut`, `First` | the first point where a continuous function reaches a level, from a decidable question about rationals |
+| `Choose`, `Orient`, `Rescale` | `answered`, `least_of`, `to_unit`: the choice of direction and search always gives the least time over **every** motion, for the problem as given |
+| `Verdict`, `Judge`, `Cruising`, `Arrive` | `arrive_yes`, `arrive_no`: the exact comparisons of [`Model.arrive`](specs/Model.antt) answer whether that least time is at most t, for every rational t |
+| `Steps` | a bisection over words with such a test ends at the last word that fails it |
+
+[`Solve.antt`](specs/Solve.antt) states the whole new solver: bisect for the least word whose time is enough, then
+read the row off at that time. Still to prove: how far rounding the row moves the end state, and that the duration of
+the row is within the bound. Then the new program replaces the one described below.
 
 [`tools/pjgeneral_envelope/level.py`](../../tools/pjgeneral_envelope/level.py) is the exact model of the search that
 they are for.

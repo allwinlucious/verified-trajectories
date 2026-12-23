@@ -15,7 +15,7 @@ from Rattle.position_jerk_general.crate.proofs.Upper use classical
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
 from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
+from reals.Dedekind.Real use archimedean, ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use not-lt_of_≤, rat-pos, ≤_of_<, ≤_of_not-lt as le_of_not_lt, <_of_≤_of_<
 from reals.Solver.Order use square_nonneg
@@ -24,7 +24,8 @@ from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, 𝟙 as Q1, neg as q
 from Prim.Native.Nat use ℕ
 from native.Bool use eqb, eqb-eq-true_iff, ltb
 from std.Bool use Bool, cond, false, false≢true, not, true
-from std.Logic use inl, inr, ◌⊎◌
+from std.HLevel use ⊥_prop
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
 
 no_unless : (x : Bool) → (x ≡ true → ⊥) → x ≡ false
@@ -56,6 +57,17 @@ Good v a s =
 abbrev pub Over : ℚ → ℚ → ℚ → Side → Type 0
 Over v a top s = (𝕣 a ≤ 𝕣 top) × (𝕣 v ≤ 𝕣 s.2 + 𝕣 a * 𝕣 top)
 
+-- In the modes 2 and 7 only the levels past the excluded ones count.
+abbrev pub Beyond : ℕ → Side → ℝ → Type 0
+Beyond n s x = either (eqb n 2) (eqb n 7) ≡ true → (q : ℚ) → x < 𝕣 q → above s.1 s.2 s.3 s.4 q ≡ true
+
+-- A rational between two reals, to refute their order.
+pub up_to : (x y : ℝ) → ((q : ℚ) → x < 𝕣 q → y ≤ 𝕣 q) → y ≤ x
+up_to x y h = le_of_not_lt _ _ (λ lt. ∥∥₁_elim (archimedean x y lt) ⊥_prop λ (q, xq, qy). not-lt_of_≤ _ _ (h q xq) qy)
+
+pub down_to : (x y : ℝ) → ((q : ℚ) → 𝕣 q < x → 𝕣 q ≤ y) → x ≤ y
+down_to x y h = le_of_not_lt _ _ (λ lt. ∥∥₁_elim (archimedean y x lt) ⊥_prop λ (q, yq, qx). not-lt_of_≤ _ _ (h q qx) yq)
+
 mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
 
   a0 : 𝟘 ≤ 𝕣 a
@@ -69,6 +81,8 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
       × (area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ lr y ≤ 𝕣 s.0)
       × Stops s.0 s.1 s.2 s.3 s.4 v a vp ap_ lr tie y
       × ((q : ℚ) → ask n s v a q ≡ false → 𝕣 q ≤ y) × ((q : ℚ) → ask n s v a q ≡ true → y ≤ 𝕣 q)
+      × ((x : ℝ) → Fit s.0 s.1 s.2 s.3 s.4 v a vp ap_ lr tie x → Beyond n s x → x < y → 𝕣 s.0 ≤ area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ lr x → ⊥)
+      × (eqb n 2 ≡ false → 𝕣 s.0 ≤ area_of (𝕣 s.1) (𝕣 s.2) (𝕣 a) ap_ lr y)
       × Quickest s.0 s.1 s.2 s.3 s.4 v a (span s.0 s.1 s.2 s.3 s.4 v a vp ap_ lr tie y)
 
   abbrev pub Outcome : Side → Side → Bool × ℕ → Type 1
@@ -169,16 +183,17 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
       -- From the levels to the least time.
       from_reached : (n : ℕ) (y : ℝ) → Reached w l r a v b f ap_ lr cb.1 (fa w l r b f v a vp ap_ lr tie cb cf)
             (af w l r b f v a vp ap_ lr tie cb cf) (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) y
-          → ((q : ℚ) → ask n s v a q ≡ false → 𝕣 q ≤ y) → ((q : ℚ) → ask n s v a q ≡ true → y ≤ 𝕣 q) → Solved n s
-      from_reached n y (fit, skipped, le, side) link0 link1 =
-          (lr, tie, y, fit, le, side, link0, link1,
+          → ((q : ℚ) → ask n s v a q ≡ false → 𝕣 q ≤ y) → ((q : ℚ) → ask n s v a q ≡ true → y ≤ 𝕣 q)
+          → (eqb n 2 ≡ false → 𝕣 w ≤ F y) → Solved n s
+      from_reached n y (fit, skipped, le, side) link0 link1 full =
+          (lr, tie, y, fit, le, side, link0, link1, λ x fit' _. skipped x fit', full,
            settle w l r b f v a vp ap_ lr tie y fit (λ t x path fit' xy et hit. skipped x fit' xy hit) cb cf le side)
 
       from_finds : (n : ℕ) → Finds w l r a v b f ap_ lr cb.1 (fa w l r b f v a vp ap_ lr tie cb cf)
             (af w l r b f v a vp ap_ lr tie cb cf) (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) (ask n s v a) → Solved n s
       from_finds n find =
-          let (y, reached, (link0, link1)) = find (base n s ⊟ (1 // 1)) top (ask_low n _ (lower n)) (ask_top n) in
-          from_reached n y reached link0 link1
+          let (y, reached, full, (link0, link1)) = find (base n s ⊟ (1 // 1)) top (ask_low n _ (lower n)) (ask_top n) in
+          from_reached n y reached link0 link1 (λ _. full)
 
       -- The search from a level above zero, when no motion is below it.
       pub from_gate : (α : ℝ) → Way w l r b f v a vp ap_ lr tie cb cf α → F α < 𝕣 w → Missed w l r b f v a vp ap_ lr tie α → Solved 2 s
@@ -188,6 +203,7 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
               (af w l r b f v a vp ap_ lr tie cb cf) (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf)
               α gate low (base 2 s ⊟ (1 // 1)) top (ask_low 2 _ (lower 2)) (ask_top 2) in
           (lr, tie, y, fit, le, inl side, link0, link1,
+           λ x fit' past. least x (up_to x α (λ q xq. gate.3 q (past refl q xq))), λ bad. absurd (false≢true (sym bad)),
            settle w l r b f v a vp ap_ lr tie y fit
              (λ t x path fit' xy et hit. classical' (x < α) (λ xα. missed t x path fit' xα et hit) (λ no'. least x (le_of_not_lt _ _ no') xy hit))
              cb cf le (inl side))
@@ -207,6 +223,7 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
               (af w l r b f v a vp ap_ lr tie cb cf) (rv w l r b f v a vp ap_ lr tie cb cf) (fv w l r b f v a vp ap_ lr tie cb cf) (bv w l r b f v a vp ap_ lr tie cb cf) e fg in
           let fit = gate.5 g (≤_refl _) in
           (lr, tie, g, fit, le, inl (gate.0, gate.2, λ _. ge), gate.4, gate.3,
+           λ x _ past lt _. not-lt_of_≤ _ _ (up_to x g (λ q xq. gate.3 q (past refl q xq))) lt, λ _. ge,
            settle w l r b f v a vp ap_ lr tie g fit missed cb cf le (inl (gate.0, gate.2, λ _. ge)))
 
       -- Or at the first level.
@@ -216,6 +233,7 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
           let side = low_stop w l r b f v a vp ap_ lr tie cb cf e ge in
           (lr, tie, 𝕣 (qneg f), fit, le, side,
            λ q h. ≤_of_< _ _ (leb_false _ _ h), λ q h. leb_true _ _ h,
+           λ x fit' _ lt _. not-lt_of_≤ _ _ (lin (fit'.1 & of_≡ (negq f)) (reify atom) unfold follows in tt) lt, λ _. ge,
            settle w l r b f v a vp ap_ lr tie (𝕣 (qneg f)) fit (none_below w l r b f v a vp ap_ lr tie cb cf) cb cf le side)
 
   Outcome-swap : (s t : Side) (x : Bool × ℕ) → Outcome t s x → Outcome s t (swap x)
@@ -276,6 +294,7 @@ mod _ (v a : ℚ) (vp : 𝟘 < 𝕣 v) (ap_ : 𝟘 < 𝕣 a) where
   -- The whole choice.
   pub decided : (s t : Side) (gs : Good v a s) (gt : Good v a t)
       → Pair s.0 s.1 s.2 s.3 s.4 t.0 t.1 t.2 t.3 t.4 → (top : ℚ) → Over v a top s → Over v a top t → Outcome s t (decide a s t)
+  unfolding decide
   decided s t gs gt pair top os ot = elim (which (start_ge s.0 s.1 s.2 a s.3 s.4)) [
       | inr es ↦ rw es (followed s t gs gt pair top os ot es)
       | inl es ↦ elim (which (start_ge t.0 t.1 t.2 a t.3 t.4)) [

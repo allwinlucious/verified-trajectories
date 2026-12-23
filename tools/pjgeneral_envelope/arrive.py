@@ -45,9 +45,9 @@ def arrive(n, sd, v, a, t, info=None):
     """Whether the least time is at most t."""
     w, l, r, b, f = sd; c = r - l; s = t - f + b
     if s <= 0:
-        if s < 0 or c != 0: return False
-        if n == 2 and v <= r: return above(l, r, b, f, Q(0)) and cruise(w, l, r, v, a, s)
-        return ask(n, sd, v, a, Q(0))
+        if s < 0 or c > 0: return False
+        h = hill(l, r, b)
+        return answer(n, 0 <= f, True, not h, v <= r, w <= 0, cruise(w, l, r, v, a, s), h, True, False)
     x = s/2; q = a*s - c; run = cruise(w, l, r, v, a, s); h = hill(l, r, b)
     if x*x + c <= 2*a*x:                      # no holds: p = (x + c/x)/2, y = (x − c/x)/2
         e = x*x - c; k = c*c

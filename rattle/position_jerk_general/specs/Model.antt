@@ -224,7 +224,7 @@ follow a s t = resume (pick s.0 s.1 s.2 a s.3 s.4) s t
 abbrev pub swap : Bool × ℕ → Bool × ℕ
 swap x = (not x.0, x.1)
 
-abbrev pub decide : ℚ → Side → Side → Bool × ℕ
+unfoldable pub decide : ℚ → Side → Side → Bool × ℕ
 decide a s t =
     cond (start_ge s.0 s.1 s.2 a s.3 s.4)
       (cond (start_ge t.0 t.1 t.2 a t.3 t.4)
@@ -244,3 +244,85 @@ ask n s v a y =
 -- Where the levels of a mode start.
 abbrev pub base : ℕ → Side → ℚ
 base n s = cond (eqb n 2) 𝟘 (cond (eqb n 7) 𝟘 (neg s.4))
+
+-- Whether 0 ≤ q - s sqrt(g) - t sqrt(h), for s, t, g, h ≥ 0.
+abbrev pub two_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+two_ge q s g t h =
+    also (leb 𝟘 q) (atleast (q * q - s * s * g - t * t * h) (neg ((2 // 1) * s * t)) (g * h))
+
+-- 2a g R(g) for the time R(g) of a ramp that gains g: a rational part and a multiple of sqrt(g).
+abbrev pub gain_flat : ℚ → ℚ → ℚ
+gain_flat a g = cond (leb g (a * a)) 𝟘 (g * a * a + g * g)
+
+abbrev pub gain_root : ℚ → ℚ → ℚ
+gain_root a g = cond (leb g (a * a)) ((2 // 1) * a * g) 𝟘
+
+-- Whether the ramps to the speed v and a cruise at v cover w within the time s.
+abbrev pub cruise_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+cruise_ge w l r v a s =
+    two_ge (twice a (v * s - w) - gain_flat a (v - l) - gain_flat a (v - r))
+      (gain_root a (v - l)) (v - l) (gain_root a (v - r)) (v - r)
+
+-- What `ask` says at a level, from what is known of the level: whether it is at least -f, at
+-- least 0, outside the excluded levels, and fast, and whether its area reaches w; whether the
+-- cruise covers w; whether it is above the excluded levels below 0, whether its peak is
+-- not held, and whether the area has turned.
+abbrev pub answer : ℕ → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool
+answer n start up far quick hit run near loose past =
+    cond (eqb n 1) start
+      (cond (eqb n 2) (also start (also up (also far (cond quick run hit))))
+        (cond (eqb n 7) (also start (also up far))
+          (cond (ltb n 5)
+            (also start (either up (either loose (either hit (also (eqb n 4) past)))))
+            (also start (either up (also loose (either near (either hit (also (eqb n 6) past)))))))))
+
+-- Whether the least time of the mode n on the side s is at most t.
+-- The time of the level alone is τ = t - f + b.
+abbrev pub arrive_flat : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_flat n s v a τ q =
+    let m = s.2 + (1 // 2) * q - a * a in
+    answer n true true true (leb v m)
+      (leb (twice a s.0 + s.1 * s.1 + s.2 * s.2) ((2 // 1) * m * m + a * a * (m + m + s.1 + s.2)))
+      (cruise_ge s.0 s.1 s.2 v a τ) false false false
+
+abbrev pub arrive_held : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_held n s v a τ q =
+    let up = leb (a * a) q in
+    answer n (leb ((a - s.4) * (a - s.4)) q) up true
+      (also up (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a)) q))
+      (atleast (q * q + (a * a + s.2 + s.2) * q + s.2 * s.2 - (a * a * (s.2 - s.1) + s.1 * s.1 + twice a s.0))
+        (neg ((2 // 1) * a * q)) q)
+      (cruise_ge s.0 s.1 s.2 v a τ) false false
+      (either (atleast (neg (q + (1 // 2) * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) * q)))
+
+abbrev pub arrive_ramp : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_ramp n s v a τ x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let sum = (4 // 1) * (s.1 + s.2) * (x * x) in
+    let quart = (x * x) * (x * x) in
+    let over = not (hill s.1 s.2 s.3) in
+    let edge = (2 // 1) * s.3 * x in
+    answer n (leb (neg ((2 // 1) * s.4 * x)) e) (leb 𝟘 e) (either over (leb edge u))
+      (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (v - s.2)) (e * e)))
+      (leb ((4 // 1) * s.0 * x + c * c) (quart + sum))
+      (cruise_ge s.0 s.1 s.2 v a τ)
+      (also (not over) (leb u edge)) true
+      (either (leb ((3 // 1) * quart + sum + c * c) 𝟘) (leb (c * c) ((3 // 1) * quart)))
+
+-- At the level 0, whose time is 0 when r = l.
+abbrev pub arrive_still : ℕ → Side → ℚ → ℚ → Bool
+arrive_still n s v a =
+    let over = not (hill s.1 s.2 s.3) in
+    answer n (leb 𝟘 s.4) true over (leb v s.2) (leb s.0 𝟘) (cruise_ge s.0 s.1 s.2 v a 𝟘) (not over) true false
+
+unfoldable pub arrive : ℕ → Side → ℚ → ℚ → ℚ → Bool
+arrive n s v a t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let q = a * τ - c in
+    cond (leb τ 𝟘) (also (leb 𝟘 τ) (also (leb c 𝟘) (arrive_still n s v a)))
+      (cond (leb (x * x + c) ((2 // 1) * a * x)) (arrive_ramp n s v a τ x)
+        (cond (leb q ((4 // 1) * (a * a))) (also (leb 𝟘 q) (arrive_held n s v a τ q)) (arrive_flat n s v a τ q)))
