@@ -1,0 +1,374 @@
+-- The three outcomes of `straight`: an answer, a standing answer, and a refusal for the duration.
+use RattleFloats.Ieee as F
+use RattleFloats.Solve.Rat as QR
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift
+from reals.Field.CompleteField use ◌≤±◌
+from RattleIntegers.Integer use pos
+from RattleGenerated.Prelude use false
+from Rattle.multi_axis.specs use
+    Any, Bounds, Built, Each, Each1, Good, Good-joint, Inputs, JointV, Longest, OnLine, Path-limit,
+    ProfileV, Still, Straight-answer, Straight-fastest, Times, Within-factor, Zip, Zip1, dur, eta,
+    factor, grow, limit-of, loose, mag, path, rest, rise, short, span, tiny, ulp
+from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times
+from Rattle.multi_axis.crate.proofs.Path use limit-ok
+from Rattle.multi_axis.crate.proofs.Kinematics use exact-motion
+from Rattle.multi_axis.crate.proofs.Phases use real-phases
+from Rattle.multi_axis.crate.proofs.Straight use path-motion, slow
+from Rattle.multi_axis.crate.proofs.Witness use path-good, inverse, inverse-nonneg
+from Rattle.position_jerk.specs use Fastest, Limit, Travel, horizon, limit_lo, unit
+from Rattle.position_jerk.specs.Motion use Moves
+from Rattle.position_jerk.types use motion-Error
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+use reals.Solver.Order as Ord
+from native.Rat use <_irrefl, inv, mul-inv
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+abbrev pub trip : ProfileV → Float × Float × Float
+trip p = (p.0, p.1, p.2)
+
+-- ---- Real inequalities
+
+≤≤ : {x y z : ℝ} → R.◌≤◌ x y → R.◌≤◌ y z → R.◌≤◌ x z
+≤≤ h k = lin (h & k) (reify atom) unfold follows in tt
+
+-- ---- Axes that need not move
+
+pub longest-nonneg : (qs : List JointV) (D : ℚ) → Longest qs D → 𝟘 ≤ D
+longest-nonneg qs D long = elim long.1 [
+    | inl z ↦ subst (λ w. 𝟘 ≤ w) (sym z) (Ord.≤_refl ℚ_algebra 𝟘)
+    | inr some ↦ go qs some
+  ]
+  where
+    go : (qs : List JointV) → Any (λ q. mag q ≡ D) qs → 𝟘 ≤ D
+    go [] some = absurd some
+    go (q ∷ qs) (inl same) = subst (λ w. 𝟘 ≤ w) same (Ord.abs_nonneg ℚ_algebra (val q.0))
+    go (q ∷ qs) (inr later) = go qs later
+
+-- No axis moves.
+pub Unmoved : List JointV → Type 0
+Unmoved qs = Each (λ q. mag q ≡ 𝟘) qs
+
+unmoved : (qs : List JointV) (D : ℚ) → D ≤ 𝟘 → Each (λ q. mag q ≤ D) qs → Unmoved qs
+unfolding Unmoved
+unmoved [] D _ _ = tt
+unmoved (q ∷ qs) D low each =
+    (≤_antisymm (mag q) 𝟘 (≤_trans _ _ _ each.0 low) (Ord.abs_nonneg ℚ_algebra (val q.0)),
+     unmoved qs D low each.1)
+
+rest-good : (q : JointV) (D : ℚ) → Good-joint q → mag q ≡ 𝟘 → 𝟘 ≤ D → Good q D rest
+rest-good q D ok still D0 =
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    let az : abs 𝟘 ≡ 𝟘 = Ord.abs_of_nonneg ℚ_algebra 𝟘 (Ord.≤_refl ℚ_algebra 𝟘) in
+    let j0 : 𝟘 ≤ val q.3 = QR.lin (limit-positive q.3 ok.3) (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ loose (val q.2) =
+      times-nonneg _ _ (unfold computes in tt)
+        (QR.lin (limit-positive q.2 ok.2) (reify atom) unfold follows in tt) in
+    let v0 : 𝟘 ≤ loose (val q.1) =
+      times-nonneg _ _ (unfold computes in tt)
+        (QR.lin (limit-positive q.1 ok.1) (reify atom) unfold follows in tt) in
+    let e1 : abs 𝟘 * 𝟘 ≡ 𝟘 = ap (λ w. w * 𝟘) az ∙ QR.ring (reify atom) (unfold alike in tt) in
+    let e2 : abs 𝟘 * (𝟘 * (𝟘 + 𝟘)) ≡ 𝟘 =
+      ap (λ w. w * (𝟘 * (𝟘 + 𝟘))) az ∙ QR.ring (reify atom) (unfold alike in tt) in
+    let travel : Travel 𝟘 𝟘 𝟘 𝟘 ≡ 𝟘 = QR.ring (reify atom) (unfold alike in tt) in
+    let s0 : 𝟘 ≤ short D =
+      let t : 𝟘 ≤ (32 // (2 ^ 53)) * D = times-nonneg _ D (unfold computes in tt) D0 in
+      let f : 𝟘 ≤ 11 // 1000000000 = unfold computes in tt in
+      QR.lin (t & f) (reify atom) unfold follows in tt in
+    let off : abs (𝟘 - val q.0) ≤ short D =
+      let mz : abs (𝟘 - val q.0) ≡ mag q =
+        ap abs (QR.ring (reify atom) (unfold alike in tt)) ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+      subst (λ w. w ≤ short D) (sym (mz ∙ still)) s0 in
+    let inside : abs 𝟘 ≤ mag q = subst₂ (λ x y. x ≤ y) (sym az) (sym still) (Ord.≤_refl ℚ_algebra 𝟘) in
+    let lasts : span 𝟘 𝟘 𝟘 ≤ horizon * (𝟙 + ulp) + eta = unfold computes in tt in
+    let moved = exact-motion rest in
+    let o : R.◌≤◌ (rat 𝟘) (rat 𝟘) = rat_mono 𝟘 𝟘 (Ord.≤_refl ℚ_algebra 𝟘) in
+    let phases = real-phases (rat 𝟘) (rat 𝟘) (rat 𝟘) (rat (abs 𝟘)) o o o
+          (rat_mono 𝟘 (abs 𝟘) (subst (λ w. 𝟘 ≤ w) (sym az) (Ord.≤_refl ℚ_algebra 𝟘))) in
+    let small : abs 𝟘 ≤ val q.3 = subst (λ w. w ≤ val q.3) (sym az) j0 in
+    let acc : abs 𝟘 * 𝟘 ≤ loose (val q.2) = subst (λ w. w ≤ loose (val q.2)) (sym e1) a0 in
+    let vel : abs 𝟘 * (𝟘 * (𝟘 + 𝟘)) ≤ loose (val q.1) = subst (λ w. w ≤ loose (val q.1)) (sym e2) v0 in
+    let none : 𝟘 * val q.0 ≡ 𝟘 = QR.ring (reify atom) (unfold alike in tt) in
+    let sign : 𝟘 ≤ 𝟘 * val q.0 = subst (λ w. 𝟘 ≤ w) (sym none) (Ord.≤_refl ℚ_algebra 𝟘) in
+    let result : Good q D (rest.0, rest.1, rest.2, rest.3) =
+      subst (λ w. (IsFinite rest.0 × IsFinite rest.1 × IsFinite rest.2 × IsFinite rest.3)
+          × (𝟘 ≤ w × 𝟘 ≤ w × 𝟘 ≤ w)
+          × (abs w ≤ val q.3 × abs w * w ≤ loose (val q.2) × abs w * (w * (w + w)) ≤ loose (val q.1))
+          × (𝟘 ≤ w * val q.0)
+          × (abs (Travel w w w w) ≤ mag q × abs (Travel w w w w - val q.0) ≤ short D)
+          × (span w w w ≤ horizon * (𝟙 + ulp) + eta)
+          × Rattle.position_jerk.specs.ExactMotion rest
+          × Rattle.position_jerk.specs.Phases.Limits (rat w) (rat w) (rat w) (rat (abs w)))
+        (sym z)
+        ((tt, tt, tt, tt),
+         (Ord.≤_refl ℚ_algebra 𝟘, Ord.≤_refl ℚ_algebra 𝟘, Ord.≤_refl ℚ_algebra 𝟘),
+         (small, acc, vel),
+         sign,
+         (subst (λ w. abs w ≤ mag q) (sym travel) inside,
+          subst (λ w. abs (w - val q.0) ≤ short D) (sym travel) off),
+         lasts,
+         moved,
+         phases) in
+    result
+
+dur-rest : dur rest ≡ 𝟘
+dur-rest =
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    subst (λ w. span w w w ≡ 𝟘) (sym z) (QR.ring (reify atom) (unfold alike in tt))
+
+rest-fastest : (qs : List JointV) (D : ℚ) → Straight-fastest D qs rest
+rest-fastest qs D T f T0 _ =
+    let k0 : R.◌≤◌ (rat 𝟘) (rat factor) = rat_mono 𝟘 factor (unfold computes in tt) in
+    let e0 : R.◌≤◌ (rat 𝟘) (rat eta) = rat_mono 𝟘 eta (unfold computes in tt) in
+    let body : R.◌≤◌ (rat 𝟘) (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta)) =
+      lin (k0 ✕ T0 & e0) (reify atom) unfold follows in tt in
+    subst (λ w. R.◌≤◌ (rat w) (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta))) (sym dur-rest) body
+
+unmoved-line : (qs : List JointV) (D : ℚ) (T : ℝ) (f : ℝ → ℝ) → Unmoved qs → Each1 (OnLine D T f) qs
+unfolding Unmoved
+unmoved-line [] D T f _ = record { lower = tt }
+unmoved-line (q ∷ qs) D T f u = (inl u.0, unmoved-line qs D T f u.1)
+
+still-zip : (D : ℚ) → 𝟘 ≤ D → (qs : List JointV) (ps : List ProfileV)
+    → Each Good-joint qs → Unmoved qs → Still qs ps → Zip1 (λ q p. Good q D p) qs ps
+unfolding Unmoved
+still-zip D D0 [] [] _ _ _ = record { lower = tt }
+still-zip D D0 [] (_ ∷ _) _ _ s = absurd s
+still-zip D D0 (_ ∷ _) [] _ _ s = absurd s
+still-zip D D0 (q ∷ qs) (p ∷ ps) ok u s =
+    (subst (Good q D) (sym s.0) (rest-good q D ok.0 u.0 D0), still-zip D D0 qs ps ok.1 u.1 s.1)
+
+still-same : (qs : List JointV) (ps : List ProfileV) → Still qs ps
+    → Each (λ p. trip p ≡ trip rest) ps
+still-same [] [] _ = tt
+still-same [] (_ ∷ _) s = absurd s
+still-same (_ ∷ _) [] s = absurd s
+still-same (q ∷ qs) (p ∷ ps) s = (ap (λ w. (w.0, w.1, w.2)) s.0, still-same qs ps s.1)
+
+still-each : (all : List JointV) (D : ℚ) (qs : List JointV) (ps : List ProfileV) → Still qs ps
+    → Each1 (λ p. Straight-fastest D all p) ps
+still-each all D [] [] _ = record { lower = tt }
+still-each all D [] (_ ∷ _) s = absurd s
+still-each all D (_ ∷ _) [] s = absurd s
+still-each all D (q ∷ qs) (p ∷ ps) s =
+    (subst (Straight-fastest D all) (sym s.0) (rest-fastest all D), still-each all D qs ps s.1)
+
+pub straight-still : (qs : List JointV) (ps : List ProfileV) (D : ℚ)
+    → Each Good-joint qs → Longest qs D → D ≤ 𝟘 → Still qs ps → Straight-answer qs ps
+straight-still qs ps D ok long low s =
+    let D0 = longest-nonneg qs D long in
+    let u = unmoved qs D low long.0 in
+    let o : R.◌≤◌ (rat 𝟘) (rat 𝟘) = rat_mono 𝟘 𝟘 (Ord.≤_refl ℚ_algebra 𝟘) in
+    let h : R.◌≤◌ (rat 𝟘) (rat horizon) = rat_mono 𝟘 horizon (unfold computes in tt) in
+    (D,
+     long,
+     still-zip D D0 qs ps ok u s,
+     (trip rest, still-same qs ps s),
+     still-each qs D qs ps s,
+     (rat 𝟘, λ _. rat 𝟘, o, unmoved-line qs D (rat 𝟘) (λ _. rat 𝟘) u, h))
+
+-- ---- A refusal
+
+pub straight-late : (qs : List JointV) (D : ℚ) (v a j : Float)
+    → 𝟘 < D → Each Good-joint qs
+    → Path-limit 0 qs D v → Path-limit 1 qs D a → Path-limit 2 qs D j
+    → ((best : ℝ) × Rattle.position_jerk.specs.Motion.IsLeast (rat D) (rat (val v)) (rat (val a)) (rat (val j)) best
+        × ¬ (R.◌≤◌ best (rat horizon)))
+    → (T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) T → Each1 (OnLine D T f) qs
+    → ¬ (R.◌≤◌ T (rat (horizon * (𝟙 - ulp))))
+straight-late qs D v a j D0 ok pv pa pj refused T f T0 line short' =
+    let moved = path-motion qs D v a j T f D0 ok pv pa pj line in
+    let s : ℝ = rat slow in
+    let least = refused.1 in
+    let first : R.◌≤◌ refused.0 (R.◌*◌ s T) = least.1 (R.◌*◌ s T) moved.0 moved.1 in
+    let s0 : R.◌≤◌ (rat 𝟘) s = rat_mono 𝟘 slow (unfold computes in tt) in
+    let second : R.◌≤◌ (R.◌*◌ s T) (R.◌*◌ s (rat (horizon * (𝟙 - ulp)))) =
+      lin (s0 ✕ short') (reify atom) unfold follows in tt in
+    let third : R.◌≤◌ (R.◌*◌ s (rat (horizon * (𝟙 - ulp)))) (rat horizon) =
+      subst (λ z. R.◌≤◌ z (rat horizon)) (rat-mul slow (horizon * (𝟙 - ulp)))
+        (rat_mono _ _ (unfold computes in tt)) in
+    refused.2 (≤≤ first (≤≤ second third))
+
+-- ---- An answer
+
+-- What `straight` holds once the path is solved.
+pub Solved-path : List JointV → ℚ → Float → Float → Float → ProfileV → Type 1
+Solved-path qs D v a j t =
+    (𝟘 < D) × Each Good-joint qs × Longest qs D
+    × Path-limit 0 qs D v × Path-limit 1 qs D a × Path-limit 2 qs D j
+    × (IsFinite t.0 × IsFinite t.1 × IsFinite t.2 × IsFinite t.3)
+    × (𝟘 ≤ val t.3 × val t.3 ≤ val j × val t.3 * val t.0 ≤ (𝟙 + nat 5 * unit) * val a
+        × 𝟘 ≤ (val t.3 * val t.0) * (val t.0 + val t.1)
+        × (val t.3 * val t.0) * (val t.0 + val t.1) ≤ (𝟙 + nat 5 * unit) * val v)
+    × (𝟘 ≤ val t.0 × 𝟘 ≤ val t.1 × 𝟘 ≤ val t.2 × nat 4 * val t.0 + nat 2 * val t.1 + val t.2 ≤ horizon)
+    × ((abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < 1 // 100000000)
+        ⊎ (abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < (8 // (2 ^ 53)) * D))
+    × Rattle.position_jerk.specs.Optimal t.0 v a j t
+
+zips : (qs : List JointV) (D : ℚ) (v a j : Float) (t : ProfileV)
+    → 𝟘 < D
+    → (sj : 𝟘 ≤ val t.3 × val t.3 ≤ val j × val t.3 * val t.0 ≤ (𝟙 + nat 5 * unit) * val a
+        × 𝟘 ≤ (val t.3 * val t.0) * (val t.0 + val t.1)
+        × (val t.3 * val t.0) * (val t.0 + val t.1) ≤ (𝟙 + nat 5 * unit) * val v)
+    → Times t.0 t.1 t.2 → nat 4 * val t.0 + nat 2 * val t.1 + val t.2 ≤ horizon
+    → ((abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < 1 // 100000000)
+        ⊎ (abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < (8 // (2 ^ 53)) * D))
+    → (js : List JointV) (ps : List ProfileV)
+    → Each (λ q. mag q ≤ D) js
+    → Each (λ q. val v * mag q ≤ limit-of 0 q * D) js
+    → Each (λ q. val a * mag q ≤ limit-of 1 q * D) js
+    → Each (λ q. val j * mag q ≤ limit-of 2 q * D) js
+    → Zip (λ q p. Good-joint q × Built q t.0 t.1 t.2 p) js ps
+    → Zip1 (λ q p. Good q D p) js ps
+zips qs D v a j t D0 sj times lasts small [] [] _ _ _ _ _ = record { lower = tt }
+zips qs D v a j t D0 sj times lasts small [] (_ ∷ _) _ _ _ _ z = absurd z
+zips qs D v a j t D0 sj times lasts small (_ ∷ _) [] _ _ _ _ z = absurd z
+zips qs D v a j t D0 sj times lasts small (q ∷ js) (p ∷ ps) long hv ha hj z =
+    (path-good q p t.0 t.1 t.2 D (val v) (val a) (val j) (val t.3) z.0.0 times z.0.1 long.0 D0
+       hv.0 ha.0 hj.0 sj.0 sj.1 sj.2 sj.4 lasts small,
+     zips qs D v a j t D0 sj times lasts small js ps long.1 hv.1 ha.1 hj.1 z.1)
+
+shape : (r h c : Float) (qs : List JointV) (ps : List ProfileV)
+    → Zip (λ q p. Good-joint q × Built q r h c p) qs ps → Each (λ p. trip p ≡ trip (r, h, c, r)) ps
+shape r h c [] [] _ = tt
+shape r h c [] (_ ∷ _) z = absurd z
+shape r h c (_ ∷ _) [] z = absurd z
+shape r h c (q ∷ qs) (p ∷ ps) z =
+    let built = z.0.1 in
+    ((λ i. (built.0 i, built.1 i, built.2 i)), shape r h c qs ps z.1)
+
+-- The path's duration is at most the factor times that of any motion on the line.
+quick : (qs : List JointV) (far v a j : Float) (t p : ProfileV)
+    → 𝟘 < val far → Each Good-joint qs
+    → Path-limit 0 qs (val far) v → Path-limit 1 qs (val far) a → Path-limit 2 qs (val far) j
+    → Rattle.position_jerk.specs.Optimal far v a j t
+    → trip p ≡ trip t
+    → Straight-fastest (val far) qs p
+quick qs far v a j t p D0 ok pv pa pj optimal same T f T0 line =
+    let moved = path-motion qs (val far) v a j T f D0 ok pv pa pj line in
+    let best = optimal.0 in
+    let least = optimal.1 in
+    let acc = optimal.3 in
+    let s : ℝ = rat slow in
+    let bs : R.◌≤◌ best (R.◌*◌ s T) = least.1 (R.◌*◌ s T) moved.0 moved.1 in
+    let x = rat (nat 4 * val t.0 + nat 2 * val t.1 + val t.2) in
+    let e : ℚ = 8 // (2 ^ 52) in
+    let e0 : R.◌≤◌ (rat 𝟘) (rat e) = rat_mono 𝟘 e (unfold computes in tt) in
+    let above : R.◌≤◌ (R.◌-◌ x best) (R.◌+◌ (R.◌*◌ (rat e) best) (rat tiny)) =
+      ≤≤ (Ord.≤-abs ℝ_algebra (R.◌-◌ x best)) acc in
+    let fits : R.◌≤◌ (R.◌+◌ (R.◌*◌ (rat e) s) s) (rat factor) =
+      subst (λ z. R.◌≤◌ z (rat factor))
+        (rat-add (e * slow) slow ∙ ap (λ z. R.◌+◌ z s) (rat-mul e slow))
+        (rat_mono (e * slow + slow) factor (unfold computes in tt)) in
+    let tn : R.◌≤◌ (rat tiny) (rat eta) = rat_mono tiny eta (unfold computes in tt) in
+    let body : R.◌≤◌ x (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta)) =
+      lin (above & e0 ✕ bs & bs & fits ✕ T0 & tn) (reify atom) unfold follows in tt in
+    let times : (p.0 ≡ t.0) × (p.1 ≡ t.1) × (p.2 ≡ t.2) =
+      (ap (λ w. w.0) same, ap (λ w. w.1) same, ap (λ w. w.2) same) in
+    let is : dur p ≡ nat 4 * val t.0 + nat 2 * val t.1 + val t.2 =
+      subst₂ (λ r h. span r h (val p.2) ≡ nat 4 * val t.0 + nat 2 * val t.1 + val t.2)
+        (sym (ap val times.0)) (sym (ap val times.1))
+        (subst (λ c. span (val t.0) (val t.1) c ≡ nat 4 * val t.0 + nat 2 * val t.1 + val t.2)
+          (sym (ap val times.2))
+          (QR.ring (reify atom) (unfold alike in tt))) in
+    subst (λ w. R.◌≤◌ (rat w) (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta))) (sym is) body
+
+quick-each : (all : List JointV) (far v a j : Float) (t : ProfileV)
+    → 𝟘 < val far → Each Good-joint all
+    → Path-limit 0 all (val far) v → Path-limit 1 all (val far) a → Path-limit 2 all (val far) j
+    → Rattle.position_jerk.specs.Optimal far v a j t
+    → (ps : List ProfileV) → Each (λ p. trip p ≡ trip t) ps
+    → Each1 (λ p. Straight-fastest (val far) all p) ps
+quick-each all far v a j t D0 ok pv pa pj optimal [] _ = record { lower = tt }
+quick-each all far v a j t D0 ok pv pa pj optimal (p ∷ ps) same =
+    (quick all far v a j t p D0 ok pv pa pj optimal same.0,
+     quick-each all far v a j t D0 ok pv pa pj optimal ps same.1)
+
+-- ---- The motion that the answer is measured against
+
+box : {x b B : ℝ} → R.◌≤±◌ x b → R.◌≤◌ b B → R.◌≤±◌ x B
+box h le = (lin (h.0 & le) (reify atom) unfold follows in tt, lin (h.1 & le) (reify atom) unfold follows in tt)
+
+weaken : (D v a j V A J T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ v V → R.◌≤◌ a A → R.◌≤◌ j J
+    → Moves D v a j T f → Moves D V A J T f
+weaken D v a j V A J T f hv ha hj m =
+    (m.0, m.1, m.2, m.3, m.4,
+     λ s hs. box (m.5 s hs) ha,
+     λ r s hr hs.
+       let n : R.◌≤◌ (rat 𝟘) (R.abs (R.◌-◌ s r)) = Ord.abs_nonneg ℝ_algebra (R.◌-◌ s r) in
+       box (m.6 r s hr hs) (lin (hj ✕ n) (reify atom) unfold follows in tt),
+     λ t ht. box (m.7 t ht) hv,
+     m.8, m.9)
+
+on-line : (D : ℚ) (v a j : Float) (T : ℝ) (f : ℝ → ℝ)
+    → Moves (rat D) (rat (val v)) (rat (val a)) (rat (val j)) T f
+    → (qs : List JointV)
+    → Each (λ q. val v * mag q ≤ limit-of 0 q * D) qs
+    → Each (λ q. val a * mag q ≤ limit-of 1 q * D) qs
+    → Each (λ q. val j * mag q ≤ limit-of 2 q * D) qs
+    → Each1 (OnLine D T f) qs
+on-line D v a j T f m [] _ _ _ = record { lower = tt }
+on-line D v a j T f m (q ∷ qs) hv ha hj =
+    let tail = on-line D v a j T f m qs hv.1 ha.1 hj.1 in
+    let mq = mag q in
+    let m0 : 𝟘 ≤ mq = Ord.abs_nonneg ℚ_algebra (val q.0) in
+    elim (q_le_or_pos mq) [
+      | inl none ↦ (inl (≤_antisymm mq 𝟘 none m0), tail)
+      | inr mp ↦
+        let i = inv mq in
+        let one : mq * i ≡ 𝟙 = inverse mq mp in
+        let i0 : 𝟘 ≤ i = inverse-nonneg mq mp in
+        let top : ℚ → ℚ = λ lim. lim * D * i in
+        let back : (lim : ℚ) → R.◌*◌ (rat (top lim)) (rat mq) ≡ rat (lim * D) =
+          λ lim.
+            let e1 : (lim * D * i) * mq ≡ (lim * D) * (mq * i) = QR.ring (reify atom) (unfold alike in tt) in
+            let e2 : (lim * D) * 𝟙 ≡ lim * D = QR.ring (reify atom) (unfold alike in tt) in
+            sym (rat-mul (top lim) mq)
+            ∙ ap rat e1
+            ∙ ap (λ z. rat ((lim * D) * z)) one
+            ∙ ap rat e2 in
+        let up : (w lim : ℚ) → w * mq ≤ lim * D → R.◌≤◌ (rat w) (rat (top lim)) =
+          λ w lim h.
+            let s = mono-times (w * mq) (lim * D) i h i0 in
+            let e1 : (w * mq) * i ≡ w * (mq * i) = QR.ring (reify atom) (unfold alike in tt) in
+            let e3 : w * 𝟙 ≡ w = QR.ring (reify atom) (unfold alike in tt) in
+            let e2 : w * (mq * i) ≡ w = ap (λ z. w * z) one ∙ e3 in
+            rat_mono w (top lim) (subst (λ z. z ≤ top lim) (e1 ∙ e2) s) in
+        (inr (rat (top (val q.1)), rat (top (val q.2)), rat (top (val q.3)),
+              back (val q.1), back (val q.2), back (val q.3),
+              weaken (rat D) (rat (val v)) (rat (val a)) (rat (val j)) _ _ _ T f
+                (up (val v) (val q.1) hv.0) (up (val a) (val q.2) ha.0) (up (val j) (val q.3) hj.0) m),
+         tail)
+    ]
+
+pub straight-ok : (qs : List JointV) (ps : List ProfileV) (far v a j : Float) (t : ProfileV)
+    → Each Good-joint qs → Longest qs (val far) → 𝟘 < val far
+    → Path-limit 0 qs (val far) v → Path-limit 1 qs (val far) a → Path-limit 2 qs (val far) j
+    → Rattle.position_jerk.specs.Valid far v a j t
+    → Rattle.position_jerk.specs.Optimal far v a j t
+    → Zip (λ q p. Good-joint q × Built q t.0 t.1 t.2 p) qs ps
+    → Straight-answer qs ps
+straight-ok qs ps far v a j t ok long D0 pv pa pj valid optimal z =
+    let D = val far in
+    let times : Times t.0 t.1 t.2 =
+      ((valid.0.0, valid.0.1, valid.0.2), valid.2.0, valid.2.1, valid.2.2) in
+    let zipped = zips qs D v a j t D0 valid.1 times valid.2.3 valid.4 qs ps long.0 pv.1 pa.1 pj.1 z in
+    let same = shape t.0 t.1 t.2 qs ps z in
+    let fastest = quick-each qs far v a j t D0 ok pv pa pj optimal ps same in
+    let best = optimal.0 in
+    let motion = optimal.1.0 in
+    let line = on-line D v a j best motion.0 motion.1 qs pv.1 pa.1 pj.1 in
+    (D, long, zipped, (trip t, same), fastest,
+     (best, motion.0, motion.1.0, line, optimal.2))

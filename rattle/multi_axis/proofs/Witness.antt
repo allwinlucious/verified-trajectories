@@ -1,0 +1,188 @@
+-- One axis of a straight-line answer: the path's jerk, scaled to the axis, reaches its target.
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from Rattle.multi_axis.specs use
+    Built, Good, Good-joint, JointV, ProfileV, Times, dur, eta, loose, mag, path, rise, short, span, ulp
+from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times
+from Rattle.multi_axis.crate.proofs.Axis use good
+from Rattle.position_jerk.specs use Travel, horizon, unit
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
+use reals.Solver.Order as Ord
+from native.Rat use <_irrefl, inv, inv-pos, mul-inv
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+abbrev pub tol : ℚ
+tol = 𝟙 + nat 5 * unit
+
+pub inverse : (D : ℚ) → 𝟘 < D → D * inv D ≡ 𝟙
+inverse D D0 = mul-inv D λ z. <_irrefl 𝟘 (subst (λ x. 𝟘 < x) z D0)
+
+pub inverse-nonneg : (D : ℚ) → 𝟘 < D → 𝟘 ≤ inv D
+inverse-nonneg D D0 = lin (inv-pos D D0) (reify atom) unfold follows in tt
+
+-- A bound of the path, scaled to an axis that moves m of the path's D.
+scale : (x t a lim m D i : ℚ) → x ≤ t * a → a * m ≤ lim * D → 𝟘 ≤ m → 𝟘 ≤ i → D * i ≡ 𝟙 → 𝟘 ≤ t
+    → x * (m * i) ≤ t * lim
+scale x t a lim m D i h1 h2 m0 i0 one t0 =
+    let mi : 𝟘 ≤ m * i = times-nonneg m i m0 i0 in
+    let ti : 𝟘 ≤ t * i = times-nonneg t i t0 i0 in
+    let p : x * (m * i) ≤ (t * a) * (m * i) = mono-times x (t * a) (m * i) h1 mi in
+    let q : (a * m) * (t * i) ≤ (lim * D) * (t * i) = mono-times (a * m) (lim * D) (t * i) h2 ti in
+    let e1 : (t * a) * (m * i) ≡ (a * m) * (t * i) = ring (reify atom) (unfold alike in tt) in
+    let e2 : (lim * D) * (t * i) ≡ (t * lim) * (D * i) = ring (reify atom) (unfold alike in tt) in
+    let e3 : (t * lim) * (D * i) ≡ t * lim =
+      ap (λ z. (t * lim) * z) one ∙ ring (reify atom) (unfold alike in tt) in
+    subst (λ z. x * (m * i) ≤ z) (e2 ∙ e3) (≤_trans _ _ _ (subst (λ z. x * (m * i) ≤ z) e1 p) q)
+
+-- What a jerk y must satisfy for `good`.
+abbrev pub Reaching : JointV → ℚ → ℚ → ℚ → ℚ → Type 0
+Reaching q R H C D =
+    (y e : ℚ) × (𝟘 ≤ y) × (y ≤ val q.3) × (y * R ≤ loose (val q.2)) × (y * rise R H ≤ loose (val q.1))
+    × (y * path R H C ≤ mag q) × (mag q - e ≤ y * path R H C)
+    × (e ≤ (11 // 1000000000 - 1 // 1000000000) + (30 // (2 ^ 53)) * D)
+
+pub witness : (q : JointV) (R H C D v a j k : ℚ) → Good-joint q → 𝟘 ≤ R → 𝟘 ≤ H → 𝟘 ≤ C
+    → mag q ≤ D → 𝟘 < D
+    → v * mag q ≤ val q.1 * D → a * mag q ≤ val q.2 * D → j * mag q ≤ val q.3 * D
+    → 𝟘 ≤ k → k ≤ j → k * R ≤ tol * a → (k * R) * (R + H) ≤ tol * v
+    → (abs (k * path R H C - D) < 1 // 100000000) ⊎ (abs (k * path R H C - D) < (8 // (2 ^ 53)) * D)
+    → Reaching q R H C D
+witness q R H C D v a j k ok R0 H0 C0 long D0 hv ha hj k0 kj kr kv small =
+    let m = mag q in
+    let i = inv D in
+    let one : D * i ≡ 𝟙 = inverse D D0 in
+    let i0 : 𝟘 ≤ i = inverse-nonneg D D0 in
+    let m0 : 𝟘 ≤ m = Ord.abs_nonneg ℚ_algebra (val q.0) in
+    let z = k * (m * i) in
+    let mi : 𝟘 ≤ m * i = times-nonneg m i m0 i0 in
+    let z0 : 𝟘 ≤ z = times-nonneg k (m * i) k0 mi in
+    let P = path R H C in
+    let S0 : 𝟘 ≤ rise R H = times-nonneg R (R + H) R0 (lin (R0 & H0) (reify atom) unfold follows in tt) in
+    let P0 : 𝟘 ≤ P =
+      times-nonneg (rise R H) ((R + R) + (H + C)) S0 (lin (R0 & H0 & C0) (reify atom) unfold follows in tt) in
+    let t0 : 𝟘 ≤ tol = unfold computes in tt in
+    let t1 : 𝟘 ≤ 𝟙 = unfold computes in tt in
+    let zj : z ≤ val q.3 =
+      subst (λ w. z ≤ w) (times-one (val q.3))
+        (scale k 𝟙 j (val q.3) m D i (lin kj (reify atom) unfold follows in tt) hj m0 i0 one t1) in
+    let za : z * R ≤ loose (val q.2) =
+      let s = scale (k * R) tol a (val q.2) m D i kr ha m0 i0 one t0 in
+      subst (λ w. w ≤ loose (val q.2)) (swap k R (m * i)) s in
+    let zv : z * rise R H ≤ loose (val q.1) =
+      let s = scale ((k * R) * (R + H)) tol v (val q.1) m D i kv hv m0 i0 one t0 in
+      subst (λ w. w ≤ loose (val q.1)) (swap3 k R (R + H) (m * i)) s in
+    let e = abs (k * P - D) in
+    let bound : e ≤ (11 // 1000000000 - 1 // 1000000000) + (30 // (2 ^ 53)) * D =
+      elim small [
+        | inl fixed ↦
+          let c : 1 // 100000000 ≤ 11 // 1000000000 - 1 // 1000000000 = unfold computes in tt in
+          let t : 𝟘 ≤ (30 // (2 ^ 53)) * D =
+            times-nonneg _ D (unfold computes in tt) (lin D0 (reify atom) unfold follows in tt) in
+          lin (fixed & c & t) (reify atom) unfold follows in tt
+        | inr relative ↦
+          let c : 𝟘 ≤ (30 // (2 ^ 53)) - (8 // (2 ^ 53)) = unfold computes in tt in
+          let t : 𝟘 ≤ ((30 // (2 ^ 53)) - (8 // (2 ^ 53))) * D =
+            times-nonneg _ D c (lin D0 (reify atom) unfold follows in tt) in
+          let d : 𝟘 ≤ 11 // 1000000000 - 1 // 1000000000 = unfold computes in tt in
+          lin (relative & t & d) (reify atom) unfold follows in tt
+      ] in
+    let down : (y : ℚ) → y ≤ z → (w bound' : ℚ) → 𝟘 ≤ w → z * w ≤ bound' → y * w ≤ bound' =
+      λ y le w bound' w0 h. ≤_trans _ _ _ (mono-times y z w le w0) h in
+    elim (total (k * P) D) [
+      | inl short-side ↦
+        let zP : z * P ≤ m =
+          let s = mono-times (k * P) D (m * i) short-side mi in
+          let e1 : D * (m * i) ≡ m * (D * i) = ring (reify atom) (unfold alike in tt) in
+          let e2 : m * (D * i) ≡ m = ap (λ w. m * w) one ∙ times-one' m in
+          subst₂ (λ a' b'. a' ≤ b') (swap k P (m * i)) (e1 ∙ e2) s in
+        let near : m - e ≤ z * P =
+          let f : 𝟘 ≤ D - k * P = lin short-side (reify atom) unfold follows in tt in
+          let rest : 𝟘 ≤ 𝟙 - m * i =
+            let s = mono-times m D i long i0 in
+            lin (s & one) (reify atom) unfold follows in tt in
+          let prod : 𝟘 ≤ (𝟙 - m * i) * (D - k * P) = times-nonneg _ _ rest f in
+          let above : D - k * P ≤ e =
+            lin (Ord.neg-≤-abs ℚ_algebra (k * P - D)) (reify atom) unfold follows in tt in
+          let gap : m - z * P ≡ (D - k * P) - (𝟙 - m * i) * (D - k * P) + (m * (D * i) - m) * 𝟘 =
+            ring-gap m i D k P one in
+          lin (gap & prod & above) (reify atom) unfold follows in tt in
+        (z, e, z0, zj, za, zv, zP, near, bound)
+      | inr long-side ↦
+        let kP0 : 𝟘 < k * P = lin (long-side & D0) (reify atom) unfold follows in tt in
+        let Pp : 𝟘 < P =
+          elim (q_le_or_pos P) [
+            | inr more ↦ more
+            | inl none ↦
+              let zero : P ≡ 𝟘 = ≤_antisymm P 𝟘 none P0 in
+              let nothing : k * P ≡ 𝟘 = ap (λ w. k * w) zero ∙ ring (reify atom) (unfold alike in tt) in
+              absurd (<_irrefl 𝟘 (lin (kP0 & nothing) (reify atom) unfold follows in tt))
+          ] in
+        let p = inv P in
+        let pone : P * p ≡ 𝟙 = inverse P Pp in
+        let p0 : 𝟘 ≤ p = inverse-nonneg P Pp in
+        let y = m * p in
+        let y0 : 𝟘 ≤ y = times-nonneg m p m0 p0 in
+        let yP : y * P ≡ m =
+          ring (reify atom) (unfold alike in tt) ∙ ap (λ w. m * w) pone ∙ times-one' m in
+        let yz : y ≤ z =
+          let mip : 𝟘 ≤ m * i * p = times-nonneg _ p mi p0 in
+          let s = mono-times D (k * P) (m * i * p) long-side mip in
+          let e1 : D * (m * i * p) ≡ (m * p) * (D * i) = ring (reify atom) (unfold alike in tt) in
+          let e2 : (m * p) * (D * i) ≡ m * p = ap (λ w. (m * p) * w) one ∙ times-one' (m * p) in
+          let e3 : (k * P) * (m * i * p) ≡ (k * (m * i)) * (P * p) = ring (reify atom) (unfold alike in tt) in
+          let e4 : (k * (m * i)) * (P * p) ≡ z = ap (λ w. (k * (m * i)) * w) pone ∙ times-one' z in
+          subst₂ (λ a' b'. a' ≤ b') (e1 ∙ e2) (e3 ∙ e4) s in
+        let e0 : 𝟘 ≤ e = Ord.abs_nonneg ℚ_algebra (k * P - D) in
+        (y, e, y0, ≤_trans _ _ _ yz zj,
+         down y yz R (loose (val q.2)) R0 za,
+         down y yz (rise R H) (loose (val q.1)) S0 zv,
+         subst (λ w. w ≤ m) (sym yP) (Ord.≤_refl ℚ_algebra m),
+         subst (λ w. m - e ≤ w) (sym yP) (lin e0 (reify atom) unfold follows in tt),
+         bound)
+    ]
+  where
+    times-one : (x : ℚ) → 𝟙 * x ≡ x
+    times-one x = ring (reify atom) (unfold alike in tt)
+    times-one' : (x : ℚ) → x * 𝟙 ≡ x
+    times-one' x = ring (reify atom) (unfold alike in tt)
+    swap : (k x w : ℚ) → (k * x) * w ≡ (k * w) * x
+    swap k x w = ring (reify atom) (unfold alike in tt)
+    swap3 : (k x y w : ℚ) → ((k * x) * y) * w ≡ (k * w) * (x * y)
+    swap3 k x y w = ring (reify atom) (unfold alike in tt)
+    ring-gap : (m i D k P : ℚ) → D * i ≡ 𝟙
+        → m - (k * (m * i)) * P ≡ (D - k * P) - (𝟙 - m * i) * (D - k * P) + (m * (D * i) - m) * 𝟘
+    ring-gap m i D k P one =
+        let a : m - (k * (m * i)) * P ≡ m * (D * i) - (m * i) * (k * P) =
+          sym (ap (λ w. m * w - (k * (m * i)) * P) one ∙ ring (reify atom) (unfold alike in tt))
+          ∙ ring (reify atom) (unfold alike in tt) in
+        let b : (D - k * P) - (𝟙 - m * i) * (D - k * P) + (m * (D * i) - m) * 𝟘
+              ≡ m * (D * i) - (m * i) * (k * P) = ring (reify atom) (unfold alike in tt) in
+        a ∙ sym b
+
+-- One axis of a straight-line answer.
+pub path-good : (q : JointV) (p : ProfileV) (r h c : Float) (D v a j k : ℚ)
+    → Good-joint q → Times r h c → Built q r h c p → mag q ≤ D → 𝟘 < D
+    → v * mag q ≤ val q.1 * D → a * mag q ≤ val q.2 * D → j * mag q ≤ val q.3 * D
+    → 𝟘 ≤ k → k ≤ j → k * val r ≤ tol * a → (k * val r) * (val r + val h) ≤ tol * v
+    → nat 4 * val r + nat 2 * val h + val c ≤ horizon
+    → (abs (Travel (val r) (val h) (val c) k - D) < 1 // 100000000)
+      ⊎ (abs (Travel (val r) (val h) (val c) k - D) < (8 // (2 ^ 53)) * D)
+    → Good q D p
+path-good q p r h c D v a j k ok times built long D0 hv ha hj k0 kj kr kv lasts small =
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let travel : Travel R H C k ≡ k * path R H C = ring (reify atom) (unfold alike in tt) in
+    let small' = subst (λ z. (abs (z - D) < 1 // 100000000) ⊎ (abs (z - D) < (8 // (2 ^ 53)) * D)) travel small in
+    let w = witness q R H C D v a j k ok times.1 times.2 times.3 long D0 hv ha hj k0 kj kr kv small' in
+    let span-is : span R H C ≡ nat 4 * R + nat 2 * H + C = ring (reify atom) (unfold alike in tt) in
+    let s7000 : span R H C ≤ horizon = subst (λ z. z ≤ horizon) (sym span-is) lasts in
+    let bigger : horizon ≤ nat 7001 = unfold computes in tt in
+    let wider : horizon ≤ horizon * (𝟙 + ulp) + eta = unfold computes in tt in
+    good q D p r h c ok times built (≤_trans _ _ _ s7000 bigger) (≤_trans _ _ _ s7000 wider)
+      w.0 w.1 w.2 w.3 w.4 w.5 w.6 w.7 w.8 long

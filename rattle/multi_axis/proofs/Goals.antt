@@ -13,9 +13,15 @@ from Rattle.multi_axis.crate.needs use
     solve-jerk-returns-goal, solve-profile-returns-goal,
     solve-path-loop-q-preserved-goal, solve-path-last-requires-clause-short-goal,
     solve-path-last-requires-clause-at_low-goal, solve-path-last-requires-clause-at_high-goal,
-    solve-path-returns-goal
+    solve-path-returns-goal, solve-still-loop-q-preserved-goal, solve-still-returns-goal,
+    solve-straight-returns-then-at_most-clause-answer-goal,
+    solve-straight-fastest-requires-clause-domain-goal, solve-straight-loop-q-preserved-goal,
+    solve-straight-returns-clause-answer-goal
+from Rattle.multi_axis.crate.proofs.Answer use longest-nonneg, straight-late, straight-ok, straight-still
+from Rattle.multi_axis.specs.Loops use Shaped
 from Rattle.multi_axis.crate.proofs.Path use
-    limit-other, path-snoc, path-short, path-low, path-each, path-high, path-over, at-most-limit, any-grow
+    limit-other, path-snoc, path-short, path-low, path-each, path-high, path-over, at-most-limit, any-grow,
+    still-snoc, shaped-snoc
 from Rattle.multi_axis.crate.proofs.Words use value-mono, word-lo
 from Rattle.multi_axis.specs.Loops use Path-caps
 from Rattle.multi_axis.specs use limit-of
@@ -42,6 +48,7 @@ from std.Bool use false≢true
 from reals.Rational.Rat use abs, neg, ◌≤◌, ◌<◌, ◌-◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
 from std.Path use subst₂
+from RattleGenerated.Prelude use length, ◌<◌ as ◌<ₙ◌
 use reals.Solver.Order as Ord
 from RattleFloats.Solve.Rat use ◌✕◌
 from RattleFloats.Proofs.Fractions use //_same, add-//, nat-mul-//
@@ -478,3 +485,99 @@ solve-path-returns k =
         (subst (Each (λ q. value w * mag q ≤ limit-of k.args.which q * D)) (sym all) each),
      subst (λ z. Any (λ q. limit-of k.args.which q * D < grow z * mag q) k.args.joints.now) (sym is)
         (subst (Any (λ q. limit-of k.args.which q * D < grow (value w) * mag q)) (sym all) grows))
+
+-- ---- Standing still
+
+pub solve-still-loop-q-preserved {𝓁} : solve-still-loop-q-preserved-goal {𝓁}
+solve-still-loop-q-preserved k =
+    let inv = k.loop-q.invariant in
+    let done = inv.0 in
+    let head = k.in-Some.field-0.now in
+    let tail = k.borrow-next.new in
+    let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
+    let joined : k.args.joints.now ≡ (done ++ [ head ]) ++ tail = grind (append_assoc, split, inv.1) in
+    (done ++ [ head ], joined,
+     subst (S.Still (done ++ [ head ])) (sym k.push.ensures.value)
+       (still-snoc done k.loop-q.out head _ inv.2 refl))
+
+pub solve-still-returns {𝓁} : solve-still-returns-goal {𝓁}
+solve-still-returns k =
+    let inv = k.loop-q.invariant in
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    let all : k.args.joints.now ≡ inv.0 = grind (append-nil, empty, inv.1) in
+    subst (λ qs. S.Still qs k.loop-q.out) (sym all) inv.2
+
+-- ---- The straight line
+
+pub solve-straight-returns-then-at_most-clause-answer {𝓁} : solve-straight-returns-then-at_most-clause-answer-goal {𝓁}
+solve-straight-returns-then-at_most-clause-answer k =
+    let qs = k.args.joints.now in
+    let ok = k.all_valid.ensures.yes k.if-not-all_valid.is in
+    let some : 0 <ₙ length qs = omega only (k.len.ensures.value, k.if-len-eq0.is) in
+    let far = k.longest-far.ensures.value in
+    let low : val k.longest-far.result ≤ 𝟘 =
+      subst₂ (λ a b. a ≤ b) k.exact-end.ensures.value k.zero.ensures.value
+        (k.at_most.ensures.value k.if-at_most.is) in
+    ((some, ok),
+     straight-still qs k.still.result (val k.longest-far.result) ok far.1 low k.still.ensures.value)
+
+pub solve-straight-fastest-requires-clause-domain {𝓁} : solve-straight-fastest-requires-clause-domain-goal {𝓁}
+solve-straight-fastest-requires-clause-domain k =
+    let far = k.longest-far.ensures.value in
+    ((far.0, longest-nonneg _ _ far.1),
+     k.path-v.ensures.value.0, k.path-a.ensures.value.0, k.path-j.ensures.value.0)
+
+pub solve-straight-loop-q-preserved {𝓁} : solve-straight-loop-q-preserved-goal {𝓁}
+solve-straight-loop-q-preserved k =
+    let inv = k.loop-q.invariant in
+    let done = inv.0 in
+    let head = k.in-Some.field-0.now in
+    let tail = k.borrow-next.new in
+    let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
+    let good = subst (Each Good-joint) split inv.2 in
+    let joined : k.args.joints.now ≡ (done ++ [ head ]) ++ tail = grind (append_assoc, split, inv.1) in
+    let built =
+      subst (λ c. S.Built head k.in-Ok.field-0.0 k.in-Ok.field-0.1 c k.profile.result)
+        (sym (ap (λ p. p.2) k.fields_of-t.is))
+        (subst (λ h. S.Built head k.in-Ok.field-0.0 h k.fields_of-t.c k.profile.result)
+          (sym (ap (λ p. p.1) k.fields_of-t.is))
+          (subst (λ r. S.Built head r k.fields_of-t.h k.fields_of-t.c k.profile.result)
+            (sym (ap (λ p. p.0) k.fields_of-t.is)) k.profile.ensures.value)) in
+    (done ++ [ head ], joined, good.1,
+     subst (Shaped _ _ _ (done ++ [ head ])) (sym k.push.ensures.value)
+       (shaped-snoc _ _ _ done k.loop-q.out head _ inv.3 (good.0, built)))
+
+pub solve-straight-returns-clause-answer {𝓁} : solve-straight-returns-clause-answer-goal {𝓁}
+solve-straight-returns-clause-answer k =
+    let qs = k.args.joints.now in
+    let ok = k.all_valid.ensures.yes k.if-not-all_valid.is in
+    let some : 0 <ₙ length qs = omega only (k.len.ensures.value, k.if-len-eq0.is) in
+    let far = k.longest-far.ensures.value in
+    let D0 : 𝟘 < val k.longest-far.result =
+      subst₂ (λ a b. a < b) k.zero.ensures.value k.exact-end.ensures.value
+        (k.at_most.ensures.back k.if-at_most.is) in
+    let D = val k.longest-far.result in
+    let pv = subst (λ x. S.Path-limit 0 qs x k.path-v.result) k.exact-end.ensures.value k.path-v.ensures.value in
+    let pa = subst (λ x. S.Path-limit 1 qs x k.path-a.result) k.exact-end.ensures.value k.path-a.ensures.value in
+    let pj = subst (λ x. S.Path-limit 2 qs x k.path-j.result) k.exact-end.ensures.value k.path-j.ensures.value in
+    elim k.match-fastest.branch [
+      | inl way ↦
+        let refused = rw way.in-Err.is at k.fastest.ensures.outcome in
+        rw way.value-is
+          ((some, ok),
+           (val k.longest-far.result, far.1,
+            straight-late qs (val k.longest-far.result) k.path-v.result k.path-a.result k.path-j.result
+              D0 ok pv pa pj refused.1))
+      | inr way ↦
+        let solved = rw way.in-Ok.is at k.fastest.ensures.outcome in
+        let inv = way.loop-q.invariant in
+        let empty : way.loop-q.q-iterator ≡ [] = grind (way.next.ensures.value, way.in-None.is) in
+        let all : qs ≡ inv.0 = grind (append-nil, empty, inv.1) in
+        let zipped =
+          subst (λ js. Shaped way.in-Ok.field-0.0 way.in-Ok.field-0.1 way.in-Ok.field-0.2 js way.loop-q.out)
+            (sym all) inv.3 in
+        rw way.value-is
+          ((some, ok),
+           straight-ok qs way.loop-q.out k.longest-far.result k.path-v.result k.path-a.result k.path-j.result
+             way.in-Ok.field-0 ok far.1 D0 pv pa pj solved.0 solved.2 zipped)
+    ]
