@@ -2,6 +2,8 @@
 
 use std::marker::Model;
 
+use crate::nat::{at_most, constant, decode, plus, times};
+
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use 𝟘 };
@@ -18,6 +20,14 @@ impl Model for Profile {
     ghost Profile = { λ t r k. (t, r, k) };
 }
 
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// A non-finite input, `d < 0`, a limit outside `[1e-6, 1e9)` or `t_f < 1e-9`.
+    InvalidInput,
+    /// The fastest motion, or the requested duration, is longer than `7e3` seconds.
+    TrajectoryDuration,
+}
+
 #[total]
 fn min_float(x: f64, y: f64) -> f64
     requires { IsFinite x × IsFinite y }
@@ -26,39 +36,91 @@ fn min_float(x: f64, y: f64) -> f64
     if x <= y { x } else { y }
 }
 
+// Decides `d <= capacity` over the rationals.
 #[total]
-pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Profile
+fn exact_fits(t: f64, d: f64, v: f64, a: f64) -> bool
+    requires { specs.Normal t × specs.Normal d × specs.Normal v × specs.Normal a }
+    ensures { specs.Fits t d v a result }
+{
+    let t = decode(t.to_bits());
+    let d = decode(d.to_bits());
+    let v = decode(v.to_bits());
+    let a = decode(a.to_bits());
+    let half = times(&t, &constant(1, 1));
+    if at_most(&times(&a, &half), &v) {
+        // The ramp fills half of the duration.
+        at_most(&d, &times(&a, &times(&half, &half)))
+    } else {
+        // The ramp reaches v: d <= v (t - v / a), multiplied by a.
+        let left = plus(&times(&a, &d), &times(&v, &v));
+        at_most(&left, &times(&times(&a, &v), &t))
+    }
+}
+
+// Whether a motion of duration t covers d. Rounded arithmetic decides all but
+// the distances within a relative 2^-47 of the capacity.
+#[total]
+pub fn fits(t: f64, d: f64, v: f64, a: f64) -> bool
+    requires inputs { specs.Inputs d v a }
+    requires duration { specs.Duration t }
+    ensures { specs.Fits t d v a result }
+{
+    let half = 0.5 * t;
+    let tau = v / a;
+    let r = min_float(half, tau);
+    let remaining = t - r;
+    let area = r * remaining;
+    let capacity = a * area;
+    if d <= capacity * 0.9999999999999929 {
+        return true;
+    }
+    if d > capacity * 1.0000000000000071 {
+        return false;
+    }
+    exact_fits(t, d, v, a)
+}
+
+#[total]
+pub fn fastest<level l>(d: f64, v: f64, a: f64) -> Result<Profile, Error>
     where l >= 1, logic l
     requires { specs.Inputs d v a }
-    ensures finite { specs.Finite result }
-    ensures limits { specs.Limits v a result }
-    ensures duration { specs.Timing result }
-    ensures reaches { specs.Reaches d result }
-    ensures zero_distance { specs.ZeroDistance d result × (val d ≡ 𝟘 → val result.0 ≡ 𝟘) }
-    ensures optimal { specs.Optimal d v a result.0 }
+    ensures finite { specs.OnOk (λ p. specs.Finite p) result }
+    ensures limits { specs.OnOk (λ p. specs.Limits v a p) result }
+    ensures duration { specs.OnOk (λ p. specs.Timing p) result }
+    ensures reaches { specs.OnOk (λ p. specs.Reaches d p) result }
+    ensures zero_distance { specs.OnOk (λ p. specs.ZeroDistance d p × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)) result }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal d v a p.0) result }
+    ensures decision { specs.Decision d v a result }
+    ensures real_duration { specs.RealFeasibility specs.t_hi d v a }
 {
-    if d == 0.0 {
-        return Profile { t: 0.0, r: 0.0, k: 0.0 };
+    if !fits(7e3, d, v, a) {
+        return Err(Error::TrajectoryDuration);
     }
-    // Below this cutoff the distance is smaller than the absolute tolerance.
-    // Take the square root before division to preserve subnormal input distances.
-    if d < 1e-20 {
+    if d == 0.0 {
+        return Ok(Profile { t: 0.0, r: 0.0, k: 0.0 });
+    }
+    // Below this cutoff (2^-74) the distance is smaller than the absolute
+    // tolerance and than v^2 / a. Take the square root before division to
+    // preserve subnormal input distances.
+    if d < 5.293955920339377e-23 {
         let root_a = a.sqrt();
         let root_d = d.sqrt();
         let half = root_d / root_a;
         let t = half + half;
-        return Profile { t, r: 0.0, k: 0.0 };
+        return Ok(Profile { t, r: 0.0, k: 0.0 });
     }
     let tau = v / a;
     let travel = d / v;
     if travel <= tau {
         let triangle_size = d / a;
-        let r = triangle_size.sqrt();
+        // Half of the longest duration bounds the ramp.
+        let r = min_float(triangle_size.sqrt(), 3.5e3);
         let t = r + r;
-        return Profile { t, r, k: a };
+        return Ok(Profile { t, r, k: a });
     }
-    let t = travel + tau;
-    Profile { t, r: tau, k: a }
+    // The sum can round above the longest duration.
+    let t = min_float(travel + tau, 7e3);
+    Ok(Profile { t, r: tau, k: a })
 }
 
 #[total]
@@ -73,33 +135,43 @@ pub fn with_duration<level l>(t: f64, d: f64, v: f64, a: f64) -> Option<Profile>
     if d == 0.0 {
         return Some(Profile { t, r: 0.0, k: 0.0 });
     }
+    if !fits(t, d, v, a) {
+        return None;
+    }
     // Use the longest admissible ramp and choose an acceleration for its area.
-    // Round the half-time bound inward even if the multiplication rounds up.
-    let half = 0.499999999999998 * t;
+    let half = 0.5 * t;
     let tau = v / a;
     let r = min_float(half, tau);
     let remaining = t - r;
     let area = r * remaining;
-    let capacity = a * area;
-    let upper = capacity * 1.00000000000005;
-    if d > upper {
-        return None;
-    }
     let requested = d / area;
     let k = min_float(requested, a);
     Some(Profile { t, r, k })
 }
 
 #[total]
-pub fn run_case(d: f64, v: f64, a: f64, t: f64) -> Option<Profile> {
-    if !((0.0 <= d) & (d <= 2e3) & (1e-6 <= v) & (v <= 1e6) & (1e-6 <= a) & (a <= 1e6)) {
-        return None;
+pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
+    where l >= 1, logic l
+    ensures checked { specs.Checked d v a t result }
+{
+    if !((0.0 <= d) & d.is_finite() & (1e-6 <= v) & (v < 1e9) & (1e-6 <= a) & (a < 1e9)) {
+        return Err(Error::InvalidInput);
     }
     if t == 0.0 {
-        return Some(fastest(d, v, a));
+        return match fastest(d, v, a) {
+            Ok(p) => Ok(Some(p)),
+            Err(error) => Err(error),
+        };
     }
-    if (1e-9 <= t) & (t <= 1e13) {
-        return with_duration(t, d, v, a);
+    if !((1e-9 <= t) & t.is_finite()) {
+        return Err(Error::InvalidInput);
     }
-    None
+    if t > 7e3 {
+        return Err(Error::TrajectoryDuration);
+    }
+    // A distance too long for any accepted duration is an error here too, not `None`.
+    if !fits(7e3, d, v, a) {
+        return Err(Error::TrajectoryDuration);
+    }
+    Ok(with_duration(t, d, v, a))
 }

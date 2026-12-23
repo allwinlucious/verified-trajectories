@@ -80,8 +80,10 @@ the call is rejected for its duration rather than for its displacement.
 
 **Errors.** Non-finite inputs, `D < 0`, a limit outside `[L_LO, 1e9)`, or a requested `t_f < T_LO`
 are `ErrorInvalidInput`. A valid input whose least trajectory duration exceeds `7e3 s`, or a
-requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. A valid `with_duration` request in
-`[T_LO, T_HI]` for which no profile of exactly that duration exists still returns `None`.
+requested `t_f > 7e3 s`, is `ErrorTrajectoryDuration`. This holds for `with_duration` as well: the
+error takes precedence over `None`, so that "too long for any accepted duration" is never reported
+as "no profile of this duration". A valid `with_duration` request in `[T_LO, T_HI]` whose least
+duration is within `7e3 s`, but for which no profile of exactly that duration exists, returns `None`.
 
 **Range and bound status.** The `position` binary still has the old range and the old bounds: it checks
 `0 ≤ D ≤ 2e3`, `v_max, a_max ∈ [1e-6, 1e6]` and `t_f ∈ [1e-9, 1e13]`, prints `none` outside it, has no
