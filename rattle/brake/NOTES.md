@@ -1,47 +1,64 @@
 # Brake
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, state within the limits, `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
-> `T ≤ T_stop < 1e13`, `|v_end| < 1e-8`, `|a_end| < 1e-8`, and duration bound
-> `8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴`; invalid input returns the empty profile. The linked spec now states the target
-> range (limits `[1e-6, 1e9)`, duration at most `7e3 s`, errors otherwise) and relative/ulp bounds; this binary
-> does not yet implement them.
+This crate implements and proves the current `spec/brake-1dof.md`: any finite state within the limits, limits in
+`[1e-6, 1e9)`, a stop of at most `7e3 s`, the two errors otherwise, and the relative accuracy bounds.
 
 ## What is implemented
 
-`rattle/brake/` implements the earlier range and bounds of the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
+`rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
 
-- `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Profile`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
+- `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), the `Error` type, `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
-- `src/main.rt`: Rust CLI wrapper reading `id brake v0 a0 a_max j v_max` lines (skipping blank and `#` lines), invoking `motion::stop`, computing `v_end, a_end` with the prescribed unfused binary64 operations (`next_a = a + jerk * d`, `next_v = v + (a + next_a) * (d * 0.5)`), and printing 17 significant digits (`{:.16e}`).
+- `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
+  exact binary64 arithmetic it uses (natural numbers in units of a power of two).
+- `src/main.rt`: Rust CLI wrapper reading `id brake v0 a0 a_max j v_max` lines (skipping blank and `#` lines), invoking `motion::stop`, writing `ErrorInvalidInput` or `ErrorTrajectoryDuration` and ten zeros for a rejected input, and otherwise computing `v_end, a_end` with the prescribed unfused binary64 operations (`next_a = a + jerk * d`, `next_v = v + (a + next_a) * (d * 0.5)`), and printing 17 significant digits (`{:.16e}`).
 - `specs/Lib.antt` defines the safety-proof predicates over exact rational values and the optimality-proof contract `Optimal` over Dedekind reals. `specs/Motion.antt` defines a real stop and the least stop time.
 
 ## Contracts (as stated in the code)
 
-- `empty() -> Profile` (`#[total]`):
-  - `ensures { specs.Empty result }` (all eight fields are `+0.0`).
-- `check_range(v0, a0, v_max, a_max, j) -> bool` (`#[total]`):
-  - `ensures valid { specs.Inputs v0 a0 v_max a_max j → result ≡ true }`
-  - `ensures bounded { result ≡ true → specs.Bounded v0 a0 v_max a_max j }`
-- `stop(v0, a0, v_max, a_max, j) -> Profile` (`#[total]`):
-  - `ensures safe { specs.Finite result }`
-  - `ensures within_limits { specs.Inputs v0 a0 v_max a_max j → specs.WithinLimits v0 a0 v_max a_max j result }`
-  - `ensures sensible_duration { specs.Inputs v0 a0 v_max a_max j → specs.Duration v0 a0 v_max a_max j result }`
-  - `ensures reaches_rest { specs.Inputs v0 a0 v_max a_max j → specs.Rest v0 a0 result }`
-  - `ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }`
+- `empty() -> Profile` (`#[total]`): `ensures { specs.Empty result }` (all eight fields are `+0.0`).
+- `check_range(v0, a0, v_max, a_max, j) -> bool` (`#[total]`): `valid` (every valid input passes), `bounded` and
+  `strict` (what passes is in range).
+- `headroom(v0, a0, v_max, a_max, j) -> bool` (`#[total]`): decides `a0² ≤ 2 j (v_max − |v0|)`, both ways.
+- `short_enough(v0, a0, v_max, a_max, j) -> bool` (`#[total]`): `true` gives `specs.Short` (the least stop lasts at
+  most `7e3 s`), `false` gives `specs.Long` (it lasts more).
+- `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>` (`#[total]`), with no `requires`:
+  - `decision`: a profile is returned only for valid inputs, `InvalidInput` exactly when the inputs are invalid;
+  - `too_long`: `TrajectoryDuration` only if the least stop lasts more than `7e3 s`;
+  - of every returned profile, `safe`, `within_limits`, `sensible_duration`, `reaches_rest` and `optimal`.
 
-The safety-proof limit, duration, endpoint, and interior velocity extremum comparisons in `specs/Lib.antt` are stated over exact rationals (`ℚ`) using the exact values denoted by the binary64 inputs and returned fields:
-- `Inputs`: finite inputs, `1e-6 ≤ v_max, a_max, j ≤ 1e6` (binary64 literals), `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2 j (v_max - |v0|)`.
-- `WithinLimits`: for each of the four phases, `|ji| ≤ j`, endpoint accelerations within `±(1 + 1e-12) a_max`, endpoint velocities within `±(1 + 1e-12) v_max`, and any interior acceleration zero `turn = -a_i / ji ∈ (0, di)` has velocity within `±(1 + 1e-12) v_max`.
-- `Duration`: `d1, d2, d3, d4 ≥ 0`, `d1 + d2 + d3 + d4 ≤ v_max / a_max + 2 a_max / j < 1e13`, and at `v0 = a0 = 0` all four durations are `0`.
-- `Rest`: after all four phases, `|v_end| < 1e-8` and `|a_end| < 1e-8`.
+The comparisons in `specs/Lib.antt` are over exact rationals (`ℚ`), using the exact values denoted by the binary64
+inputs and returned fields:
+- `Valid`: finite inputs, `1e-6 ≤ v_max, a_max, j < 1e9`, `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2 j (v_max - |v0|)`.
+- `WithinLimits`: for each of the four phases, `|ji| ≤ j`, endpoint accelerations within `±a_max`, endpoint
+  velocities within `±v_max`, and any interior acceleration zero `turn = -a_i / ji ∈ (0, di)` has velocity within
+  `±v_max`. All are exact, with no allowance.
+- `Duration`: `d1, d2, d3, d4 ≥ 0`, `d1 + d2 + d3 + d4 ≤ v_max / a_max + 2 a_max / j`, at `v0 = a0 = 0` all four
+  durations are `0`, and the sum is at most `7e3`.
+- `Rest`: after all four phases, `|v_end| ≤ 75u v_max + 4η max(1, v_max)` and
+  `|a_end| ≤ 22u a_max + 4η max(1, a_max)`, with `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`.
+
+## The accepted inputs
+
+Both conditions can be closer than rounding can tell, so each has a floating-point shortcut and an exact test.
+
+- **Headroom.** The shortcut accepts when `a0² ≤ 2 j (v_max − |v0|) (1 − 9u)` as computed and the bound is above
+  `1e-100`, so that underflow cannot matter. Otherwise both sides are compared as natural numbers: every input
+  is multiplied by `2^650`, which turns it into an integer times a power of two.
+- **Duration.** The shortcut accepts when `v_max/a_max + 2 a_max/j ≤ 6999.999` as computed, which bounds the least
+  stop. Otherwise `exact_short` turns the state so that the first jerk is positive, forms the square `q` of the
+  peak acceleration as a natural number, and compares the stop time with `7e3` without a square root:
+  `(2√q − b)/j ≤ 7e3` below the acceleration limit, `(a_max² − b a_max + q)/(j a_max) ≤ 7e3` above it.
+
+`proofs/Check.antt` proves both, and connects the two duration formulas to `Motion.IsLeast`.
 
 ## Optimality proof
 
-For every valid input, `Optimal` supplies one real time `T_opt` with three properties.
+For every returned profile, `Optimal` supplies one real time `T_opt` with these properties.
 
 - `Motion.IsLeast` gives a real stop of that duration and a lower bound on every admissible stop. In `proofs/Motion.antt`, integrating the jerk and acceleration envelopes bounds the velocity change of any competitor. The attaining envelope respects the velocity limit by the input headroom inequality.
 - `T_opt ≤ T_stop` follows from the same envelope formula, including the zero-time case at rest.
+- `T_opt ≤ 7e3`, from `short_enough`, and the returned durations sum to at most `7e3` too.
 - `Accurate` compares the exact sum of the four returned durations to that same optimum. The absolute error is at most `8 · 2⁻⁵² T_opt + 4 · 2⁻¹⁰⁷⁴`.
 
 The proof follows the computations in `stop`. `Scale` proves that scaling near rest is exact and gives a lower bound on the magnitude of the two products together. `FloatOpt` and `Area` prove the sign decision and bound the compensated area error. When the rounded products cancel, the FMA residuals are exact. `Modes` relates the chosen peak and hold to the rounded root.
@@ -58,18 +75,20 @@ docker compose run --rm -T py python tests/brake.py cases --profiles > build/cas
 docker compose run --rm -T rattle rattle/bazel-bin/brake/brake < build/cases_brake.txt > build/results_brake.txt
 docker compose run --rm -T py python tests/check_profiles.py brake build/cases_brake.txt build/results_brake.txt --strict
 docker compose run --rm -T rattle python3 -B tests/brake_optimality.py rattle/bazel-bin/brake/brake
+docker compose run --rm -T rattle python3 -B tests/brake_range.py rattle/bazel-bin/brake/brake
 docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_checker.py'
 ```
 
-The build checks the theorem and verdict for `//brake:brake` and builds `//brake:brake.tests`. The crate uses no axioms or exempt modules. The checker uses rational envelope areas to compare the duration with both tolerance endpoints, including for irrational optima.
+The build checks the theorem and verdict for `//brake:brake`. The crate uses no axioms or exempt modules. The checker uses rational envelope areas to compare the duration with both tolerance endpoints, including for irrational optima.
 
 ## Checker results (verified binary)
 
-The verified binary produced byte-identical output to the safety-proof binary on all cases from `tests/brake.py cases --profiles`. The separate edge suite exercises zero and subnormal times, range endpoints, tight velocity headroom, cancellation around the switch between envelopes and a hold lost to rounding at the acceleration cap.
+- `tests/check_profiles.py brake … --strict` on `tests/brake.py cases --profiles`: 20,148 cases pass.
+- `tests/brake_range.py`: 38,545 cases pass, of which 24,236 are answered, 6,758 refused as invalid and 7,551 as
+  too long. It covers the ends of every input range, the edge of the headroom condition and stops within a few
+  ulps of `7e3 s`.
+- `tests/brake_optimality.py`: the 24 edge cases pass.
+- Against the previous binary on its 20,148 cases: 20,136 rows are byte-identical, and the other 12, whose least
+  stop is longer than `7e3 s`, are now `ErrorTrajectoryDuration`.
 
-- Strict checker output: `brake: 20148 cases passed all profile checks`
-- High-precision measurement against the exact real envelope `T_opt` over all 20,148 cases:
-  - Worst time error in binary64 ulps at `T_opt`: `10.591` ulps at `b16498`
-  - Worst relative error (non-tiny `T_opt > 1e-290`): `5.883 × 2^-52` at `b03124` (within the spec bound `8 × 2^-52`)
-  - Worst reported `|v_end|`: `4.307e-09` at `b20103` (`< 1e-8`)
-  - Worst reported `|a_end|`: `5.821e-10` at `b20120` (`< 1e-8`)
+The running time of the new tests of the inputs has not been measured.

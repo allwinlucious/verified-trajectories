@@ -27,9 +27,9 @@ class BrakeChecker(unittest.TestCase):
         inputs = tuple(map(Q, case))
         if error:
             with self.assertRaisesRegex(ValueError, error):
-                brake_result(inputs, fields)
+                brake_result(inputs, "ok", fields)
         else:
-            brake_result(inputs, fields)
+            brake_result(inputs, "ok", fields)
 
     def test_all_regimes_accept_the_relative_limit_and_reject_one_more_unit(self):
         for sign in (-1.0, 1.0):
@@ -41,7 +41,10 @@ class BrakeChecker(unittest.TestCase):
                 for n in (-9, -8, 0, 8, 9):
                     with self.subTest(case=case, n=n):
                         delta = n * 2**-52 * optimum
-                        if delta < 0:
+                        if delta < 0 and len(phases) == 3:
+                            # Shorten the hold: the acceleration still ends at zero.
+                            candidate = [phases[0], (phases[1][0] + delta, 0.0), phases[2]]
+                        elif delta < 0:
                             candidate = [(1.0 + delta, phases[0][1])] + phases[1:]
                         else:
                             candidate = phases + [(delta, 0.0)]
@@ -99,11 +102,27 @@ class BrakeChecker(unittest.TestCase):
                             "float optimality bound" if n in (5, 14) else None)
 
     def test_range_corners_and_tight_headroom(self):
-        v_max, a_max, j = 1e6, 1e-6, 1e6
+        v_max, a_max, j = 2**28, 2**16, 2**26  # exact ramp: the limit allows no rounding
         ramp = a_max / j
         hold = v_max / a_max - ramp
         self.verify((-v_max, 0, a_max, j, v_max), [(ramp, j), (hold, 0.0), (ramp, -j)])
         self.verify((0.5, 1.0, 2, 1, 1), [(2.0, -1.0), (1.0, 1.0)])
+
+    def test_rejections_name_the_error(self):
+        empty = (0.0,) * 10
+        for case, error in [
+            ((-1e6, 0.0, 1e-6, 1e6, 1e6), "ErrorTrajectoryDuration"),
+            ((-7000.0, 0.0, 1.0, 1e8, 1e4), "ErrorTrajectoryDuration"),
+            ((0.0, 0.0, 1e9, 1.0, 1.0), "ErrorInvalidInput"),
+            ((0.0, 0.0, 1.0, 1.0, 5e-7), "ErrorInvalidInput"),
+            ((2.0, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, 1.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((math.inf, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+        ]:
+            with self.subTest(case=case):
+                brake_result(case, error, empty)
+                with self.assertRaisesRegex(ValueError, "expected " + error):
+                    brake_result(case, "ok", empty)
 
 
 if __name__ == "__main__":
