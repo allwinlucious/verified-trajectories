@@ -1,70 +1,71 @@
 pub mod Motion
+pub mod Exact
+pub from Rattle.scurve.specs.Exact use digits, dyad, magnitude, number, value
 
 -- The contract of jerk-limited velocity control, spec/jerk-velocity-1dof.md.
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat
+from reals.Field.CompleteField use rat, ◌<◌ as ◌⊏◌
 -- The safety proof compares the exact rational values of binary64 inputs and fields.
-from RattleFloats.Ieee use Float, binary64, fin, fits, le
+from RattleFloats.Ieee use Float, binary64, eq, fin, fits, le, lt
 from RattleFloats.Value use IsFinite, fl, val
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result
 from RattleIntegers.Integer use negsuc, pos
 from RattleTriples.Tests use T
+from Rattle.scurve.types use motion-Error, InvalidInput, TrajectoryDuration
 from reals.Rational.Rat use abs, min, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
-from std.Bool use Bool, false, true
-from std.Option use Option, none, some
+from std.Bool use false, true
 from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
--- The binary64 encodings of the decimal range endpoints.
-abbrev pub v_max : Float
-v_max = fin false 125 (pos 4)
-
-abbrev pub v_min : Float
-v_min = fin true 125 (pos 4)
-
+-- ---- The accepted range: the binary64 encodings of the decimal endpoints.
 abbrev pub l_lo : Float
 l_lo = fin false 4722366482869645 (negsuc 71)
 
 abbrev pub l_hi : Float
-l_hi = fin false 15625 (pos 6)
+l_hi = fin false 1953125 (pos 9)
 
 abbrev pub t_lo : Float
 t_lo = fin false 4835703278458517 (negsuc 81)
 
 abbrev pub t_hi : Float
-t_hi = fin false 1220703125 (pos 13)
+t_hi = fin false 875 (pos 3)
 
-abbrev pub Between : Float → Float → Float → Type 0
-Between lo hi x = T (le lo x) × T (le x hi)
+abbrev pub zero : Float
+zero = fin false 0 (pos 0)
 
-abbrev pub Velocity : Float → Type 0
-Velocity = Between v_min v_max
+-- Any finite binary64 value.
+abbrev pub Exact : Float → Type 0
+Exact x = IsFinite x × T (fits binary64 x)
 
 abbrev pub Limit : Float → Type 0
-Limit = Between l_lo l_hi
+Limit x = T (le l_lo x) × T (lt x l_hi)
 
 abbrev pub Inputs : Float → Float → Float → Float → Type 0
-Inputs v0 vf a_max j_max = Velocity v0 × Velocity vf × Limit a_max × Limit j_max
+Inputs v0 vf a_max j_max = Exact v0 × Exact vf × Limit a_max × Limit j_max
 
 abbrev pub Duration : Float → Type 0
-Duration = Between t_lo t_hi
+Duration t = T (le t_lo t) × T (le t t_hi)
 
--- Exact decimal tolerances.
+-- ---- The real quantities.
+
+-- T_HI in seconds.
+abbrev pub horizon : ℚ
+horizon = nat 7000
+
+-- The relative allowance of the peak and of the feasibility margin, 8·2⁻⁵³.
 abbrev pub peak_tol : ℚ
-peak_tol = 1 // 1000000000000
-
-abbrev pub end_tol : ℚ
-end_tol = 1 // 100000000
+peak_tol = 1 // (2 ^ 50)
 
 -- Δv = |vf - v0|.
 abbrev pub change : Float → Float → ℚ
 change v0 vf = abs (val vf - val v0)
 
-abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
-Optimal v0 vf a j t =
-    (best : ℝ) × Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
-    × Motion.Accurate best (rat (val t))
+-- EndTol(Δv) = 2⁻⁴⁹·Δv + 2⁻⁹⁰⁰.
+abbrev pub end_tol : ℚ → ℚ
+end_tol d = 1 // (2 ^ 49) * d + 1 // (2 ^ 900)
 
 -- R = min(t_f / 2, a_max / j_max) and C = j_max R (t_f - R).
 abbrev pub ramp_limit : Float → Float → Float → ℚ
@@ -74,6 +75,20 @@ abbrev pub capacity : Float → Float → Float → ℚ
 capacity t_f a_max j_max =
     val j_max * ramp_limit t_f a_max j_max * (val t_f - ramp_limit t_f a_max j_max)
 
+-- The least duration T*, over all real motions.
+abbrev pub Least : Float → Float → Float → Float → ℝ → Type 1
+Least v0 vf a j best = Motion.IsLeast (rat (change v0 vf)) (rat (val a)) (rat (val j)) best
+
+-- A move longer than 7000 s: its change exceeds the capacity of 7000 s, and so T* > 7000.
+abbrev pub Long : Float → Float → Float → Float → Type 1
+Long v0 vf a j =
+    (capacity t_hi a j < change v0 vf)
+    × ((best : ℝ) × Least v0 vf a j best × (rat horizon ⊏ best))
+
+-- A refusal is for the duration, and only for one above 7000 s.
+abbrev pub Refused : Float → Float → Float → Float → motion-Error → Type 1
+Refused v0 vf a j e = (e ≡ TrajectoryDuration) × Long v0 vf a j
+
 -- The real end values of a profile: phase durations r, t - 2r, r with jerks k, 0, -k,
 -- starting at velocity v0 and acceleration 0.
 abbrev pub v_end : ℚ → ℚ → ℚ → ℚ → ℚ
@@ -82,42 +97,50 @@ v_end v0 t r k = v0 + k * r * (t - r)
 abbrev pub a_end : ℚ → ℚ → ℚ → ℚ
 a_end t r k = k * r + 𝟘 * (t - nat 2 * r) + neg k * r
 
--- Items 2 to 4 of phase 1 over the rationals, at the values of v0, vf, a_max, j_max and the fields t, r, k.
+-- Guarantees 2 to 4 over the rationals, at the values of v0, vf, a_max, j_max and the fields t, r, k.
 abbrev pub Guarantees : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
 Guarantees v0 vf a_max j_max t r k =
     -- 2. within limits
     (abs k ≤ j_max)
     × (abs k * r ≤ (𝟙 + peak_tol) * a_max)
     -- 3. sensible duration
-    × (𝟘 ≤ t) × (t ≤ val t_hi)
+    × (𝟘 ≤ t) × (t ≤ horizon)
     × (𝟘 ≤ nat 2 * r) × (nat 2 * r ≤ t)
     × ((v0 ≡ vf) → (r ≡ 𝟘) × (k ≡ 𝟘))
     -- 4. reaches the target, at rest, in the direction of the change
-    × (abs (v_end v0 t r k - vf) < end_tol)
+    × (abs (v_end v0 t r k - vf) < end_tol (abs (vf - v0)))
     × (a_end t r k ≡ 𝟘)
     × ((v0 < vf) → 𝟘 < k)
     × ((vf < v0) → k < 𝟘)
 
--- Items 1 to 4 of phase 1, for either function: finite fields, and the guarantees.
+-- Guarantees 1 to 4, for either function: finite fields, and the guarantees over the reals.
 abbrev pub Shape : Float → Float → Float → Float → Float × Float × Float → Type 0
 Shape v0 vf a_max j_max (t, r, k) =
     IsFinite t × IsFinite r × IsFinite k
     × Guarantees (val v0) (val vf) (val a_max) (val j_max) (val t) (val r) (val k)
 
--- `fastest` also has t = 0 when v0 = vf.
-abbrev pub AtRest : Float → Float → Float × Float × Float → Type 0
-AtRest v0 vf (t, _, _) = (val v0 ≡ val vf) → val t ≡ 𝟘
+-- Guarantees 6 and 7: the least duration of all real motions, which is at most 7000 s, and the returned
+-- duration close to it.
+abbrev pub Optimal : Float → Float → Float → Float → Float → Type 1
+Optimal v0 vf a j t =
+    (best : ℝ) × Least v0 vf a j best × Motion.Accurate best (rat (val t))
+    × (change v0 vf ≤ capacity t_hi a j)
+
+-- `fastest`, guarantees 1 to 4; t = 0 when v0 = vf.
+abbrev pub Fastest : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
+Fastest v0 vf a j (Ok p) = Lift (Shape v0 vf a j p × (val v0 ≡ val vf → val p.0 ≡ 𝟘))
+Fastest v0 vf a j (Err e) = Refused v0 vf a j e
+
+-- `fastest`, guarantees 6 and 7.
+abbrev pub OptimalResult : Float → Float → Float → Float → Result (Float × Float × Float) motion-Error → Type 1
+OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
+OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
+
+-- ---- with_duration.
 
 abbrev pub Accepted : Float → Float → Float → Float → Float → Option (Float × Float × Float) → Type 0
 Accepted _ _ _ _ _ none = Unit
 Accepted t_f v0 vf a_max j_max (some p) = (p.0 ≡ t_f) × Shape v0 vf a_max j_max p
-
--- 5. feasibility.
-abbrev pub Feasible : Float → Float → Float → Float → Float → Type 0
-Feasible t_f v0 vf a_max j_max = change v0 vf ≤ capacity t_f a_max j_max
-
-abbrev pub Infeasible : Float → Float → Float → Float → Float → Type 0
-Infeasible t_f v0 vf a_max j_max = (𝟙 + peak_tol) * capacity t_f a_max j_max < change v0 vf
 
 abbrev pub IsSome : Option (Float × Float × Float) → Type 0
 IsSome none = ⊥
@@ -127,7 +150,48 @@ abbrev pub IsNone : Option (Float × Float × Float) → Type 0
 IsNone none = Unit
 IsNone (some _) = ⊥
 
+-- Guarantee 5: Some whenever Δv ≤ C, None whenever Δv > (1 + 8·2⁻⁵³) C. A move whose least duration
+-- exceeds 7000 s is refused.
+abbrev pub Timed : Float → Float → Float → Float → Float
+    → Result (Option (Float × Float × Float)) motion-Error → Type 1
+Timed t_f v0 vf a j (Ok found) = Lift
+    ((change v0 vf ≤ capacity t_hi a j)
+     × Accepted t_f v0 vf a j found
+     × (change v0 vf ≤ capacity t_f a j → IsSome found)
+     × ((𝟙 + peak_tol) * capacity t_f a j < change v0 vf → IsNone found))
+Timed t_f v0 vf a j (Err e) = Refused v0 vf a j e
+
+-- ---- The program's answer. A requested duration of zero asks for `fastest`.
+
+abbrev pub Valid : Float → Float → Float → Float → Float → Type 0
+Valid v0 vf a_max j_max t_f =
+    IsFinite v0 × IsFinite vf × Limit a_max × Limit j_max
+    × (eq t_f zero ≡ false → IsFinite t_f × T (le t_lo t_f))
+
+abbrev pub Found : Bool → Float → Float → Float → Float → Float → Option (Float × Float × Float) → Type 1
+Found false v0 vf a j t_f found =
+    T (le t_f t_hi) × Timed t_f v0 vf a j (Ok found)
+Found true v0 vf a j _ none = Lift ⊥
+Found true v0 vf a j _ (some p) =
+    Shape v0 vf a j p × (val v0 ≡ val vf → val p.0 ≡ 𝟘) × Optimal v0 vf a j p.0
+
+abbrev pub Answer : Float → Float → Float → Float → Float
+    → Result (Option (Float × Float × Float)) motion-Error → Type 1
+Answer v0 vf a j t_f (Ok found) =
+    Valid v0 vf a j t_f × Found (eq t_f zero) v0 vf a j t_f found
+Answer v0 vf a j t_f (Err InvalidInput) = Lift (¬ (Valid v0 vf a j t_f))
+Answer v0 vf a j t_f (Err TrajectoryDuration) =
+    Valid v0 vf a j t_f
+    × ◌⊎◌ {0, 1} ((eq t_f zero ≡ false) × (horizon < val t_f)) (Long v0 vf a j)
+
 -- ---- The helpers' contracts.
+
+-- The exact comparison of a change with the capacity of a duration.
+abbrev pub Fits : Float → Float → Float → Float → Float → Type 0
+Fits t v0 vf a j = change v0 vf ≤ capacity t a j
+
+abbrev pub Over : Float → Float → Float → Float → Float → Type 0
+Over t v0 vf a j = capacity t a j < change v0 vf
 
 abbrev pub ε : ℚ
 ε = 1 // (2 ^ 53)
@@ -135,32 +199,37 @@ abbrev pub ε : ℚ
 abbrev pub rounded_change : Float → Float → ℚ
 rounded_change v0 vf = fl binary64 (change v0 vf)
 
--- A rounded velocity change.
+abbrev pub Subtractable : Float → Float → Type 0
+Subtractable v0 vf =
+    IsFinite v0 × IsFinite vf × (change v0 vf ≤ nat (2 ^ 101))
+
+-- A rounded velocity change that the closed form is asked about.
 abbrev pub Amount : Float → Type 0
-Amount dv = IsFinite dv × (𝟘 ≤ val dv) × (val dv ≤ nat 4001)
+Amount dv = IsFinite dv × (𝟘 ≤ val dv) × (val dv ≤ nat 10000000000000)
 
 abbrev pub Sized : Float → Type 0
-Sized x = IsFinite x × (abs (val x) ≤ nat 100000000000000)
+Sized x = IsFinite x × (abs (val x) ≤ nat 100000000000000000000)
 
 abbrev pub low_ramp : ℚ
-low_ramp = 1 // (2 ^ 41)
+low_ramp = 1 // (2 ^ 50)
 
 abbrev pub Ramped : Float → Float → Type 0
 Ramped t r = IsFinite r × (low_ramp ≤ val r) × (nat 2 * val r ≤ val t)
 
-abbrev pub ramp_error : ℚ
-ramp_error = 1 // (2 ^ 51)
-
 abbrev pub Ramp : Float → Float → Float → Float → Type 0
 Ramp t a_max j_max r =
     Ramped t r
-    × ((𝟙 - ramp_error) * ramp_limit t a_max j_max ≤ val r)
-    × (val r ≤ (𝟙 + ramp_error) * ramp_limit t a_max j_max)
+    × ((𝟙 - ε) * ramp_limit t a_max j_max ≤ val r)
+    × (val r ≤ (𝟙 + ε) * ramp_limit t a_max j_max)
 
 abbrev pub Rate : Float → Float → Float → Float → Type 0
 Rate dv t r m =
     IsFinite m × (𝟘 ≤ val m)
-    × (abs (val m * (val r * (val t - val r)) - val dv) ≤ 1 // (2 ^ 50) * val dv + 1 // (2 ^ 900))
+    × (abs (val m * (val r * (val t - val r)) - val dv) ≤ 1 // (2 ^ 51) * val dv + 1 // (2 ^ 950))
+    -- m is the rounded quotient of dv by the rounded product.
+    × ((q : ℚ) × (val m ≡ fl binary64 q)
+       × (val dv ≤ q * ((𝟙 + 5 // 2 * ε) * (val r * (val t - val r))))
+       × (q * ((𝟙 - 5 // 2 * ε) * (val r * (val t - val r))) ≤ val dv))
 
 abbrev pub tiny : Float
 tiny = fin false 6032057205060441 (negsuc 1048)
@@ -176,12 +245,12 @@ Jerk m j_max up k =
        ⊎ ((abs (val k) ≡ val j_max) × (val j_max ≤ val m))
        ⊎ ((abs (val k) ≡ val tiny) × (val m ≡ 𝟘)))
 
--- The bounds needed for a full-jerk profile, relative to the rounded velocity change.
-abbrev pub Accepts : Float → Float → Float → Float → Float → Type 0
-Accepts dv a_max j_max t r =
-    (𝟘 ≤ val r) × (nat 2 * val r ≤ val t) × (val t ≤ val t_hi)
-    × (val j_max * val r ≤ (𝟙 + peak_tol) * val a_max)
-    × (abs (val j_max * val r * (val t - val r) - val dv) ≤ 5 // 1000000000)
+-- The bounds of a full-jerk profile for a change d, to within n roundings.
+abbrev pub Accepts : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Accepts n d a j t r =
+    (𝟘 ≤ r) × (nat 2 * r ≤ t)
+    × (j * r ≤ (𝟙 + peak_tol) * a)
+    × (abs (j * r * (t - r) - d) ≤ (n * ε) * d)
 
 -- What the closed form gives on either branch of its float test, at the values of dv, a_max, j_max, t, r.
 abbrev pub Tri : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
@@ -194,13 +263,25 @@ abbrev pub Trap : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
 Trap d a j t r =
     ((𝟙 - nat 3 * ε) * (a * (a / j)) ≤ d)
     × ((𝟙 - nat 4 * ε) * (d / a + a / j) ≤ t) × (t ≤ (𝟙 + nat 4 * ε) * (d / a + a / j))
+    × ((𝟙 - nat 8 * ε) * (a / j) ≤ r)
 
 abbrev pub Fast : Float → Float → Float → Float × Float → Type 0
 Fast dv a j (t, r) =
-    Accepts dv a j t r × (Tri (val dv) (val a) (val j) (val t) (val r) ⊎ Trap (val dv) (val a) (val j) (val t) (val r))
+    Accepts (nat 8) (val dv) (val a) (val j) (val t) (val r)
+    × (Tri (val dv) (val a) (val j) (val t) (val r) ⊎ Trap (val dv) (val a) (val j) (val t) (val r))
 
 abbrev pub Positive : Float → Type 0
 Positive dv = 𝟘 < val dv
 
 abbrev pub Nonneg : Float → Type 0
 Nonneg m = 𝟘 ≤ val m
+
+-- What `plan` returns: a ramp and duration of a full-jerk profile, or the refusal of a long move.
+abbrev pub Planned : Float → Float → Float → Float → Result (Float × Float) motion-Error → Type 1
+Planned v0 vf a j (Ok (t, r)) =
+    (IsFinite t × IsFinite r × (val t ≤ horizon)
+          × (val v0 ≡ val vf → (val t ≡ 𝟘) × (val r ≡ 𝟘))
+          × (¬ (val v0 ≡ val vf) → Accepts (nat 10) (change v0 vf) (val a) (val j) (val t) (val r)))
+    × Optimal v0 vf a j t
+Planned v0 vf a j (Err e) = Refused v0 vf a j e
+

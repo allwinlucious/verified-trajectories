@@ -1,0 +1,260 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Exact ⦃this_target : ThisTarget⦄ where
+
+-- The exact arithmetic of src/exact.rt. The arithmetic proofs are those of rattle/velocity_state.
+from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
+from Rattle.scurve.specs use number, value, magnitude, Fits, Over, capacity, change, ramp_limit
+from Rattle.scurve.crate.proofs.Bits use value-to_bits
+from Rattle.scurve.crate.needs use
+    exact-at_most-returns-goal, exact-at_most-returns-clause-back-goal, exact-magnitude-returns-goal,
+    exact-constant-returns-goal, exact-sub-returns-goal, exact-minus-returns-goal,
+    exact-nonpos-returns-goal, exact-nonpos-returns-clause-back-goal, exact-plus-returns-goal,
+    exact-times-returns-goal, exact-exact-returns-goal, exact-within-returns-clause-yes-goal,
+    exact-within-returns-clause-no-goal
+from RattleGenerated.Prelude use
+    List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌, ◌%◌
+from std.List use reverse-append
+from native.Nat use pow-add, mul_comm, mul-le-mul_right
+from std.Path use ap, sym, subst, ◌∙◌
+from std.Logic use inl, inr, ◌⊎◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from std.Bool use true, false
+from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, 𝟘, neg, abs, nat
+from RattleFloats.Proofs.Fractions use //_mono, //_le_iff, //_same, add-//, zero-//, nat-mul-//
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Rational.RatLaws use //-mul
+from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from RattleFloats.Value use val
+from Rattle.scurve.crate.proofs.Arith use abs-negative, abs-pos
+from Rattle.scurve.crate.proofs.Capacity use reach, saturated, free, scaled-le, scaled-lt
+from Rattle.scurve.crate.proofs.Kin use positive-limits
+from reals.Rational.Rat use ℚ
+from std.Path use ap₂, subst₂
+
+pub push : (xs : List ℕ) (d : ℕ) → number (xs ++ [ d ]) ≡ number xs * 4294967296 + d
+push xs d = rw (reverse-append xs [ d ]) refl
+
+pub empty : (xs : List ℕ) → length xs ≡ 0 → number xs ≡ 0
+empty [] _ = refl
+empty (x ∷ xs) bad = absurd omega
+
+pub unshift : (k : ℕ) → 32 ≤ k → 2 ^ k ≡ 2 ^ (k - 32) * 4294967296
+unshift k h = let e : k ≡ k - 32 + 32 = omega in ap (λ i. 2 ^ i) e ∙ pow-add 2 (k - 32) 32
+
+
+product : (a b c d : ℕ) → 0 < c → 0 < d → (a * b) // (c * d) ≡ (a // c) ⊠ (b // d)
+product a b c d hc hd =
+    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
+    let h = //_same (a * d) (c * d) a c cd hc omega in
+    lin (multiple (b // d) h & multiple (a // (c * d)) (//-mul b d hd)
+      & multiple (b // d) (nat-mul-// d a (c * d)) & nat-mul-// b a (c * d)
+      & ap (λ x. x // (c * d)) (mul_comm b a)
+      & multiple (b // d) (ap (λ x. x // (c * d)) (mul_comm d a))) (reify atom) unfold follows in tt
+
+plus : (a b c d : ℕ) → 0 < c → 0 < d → (a * d + b * c) // (c * d) ≡ (a // c) ⊞ (b // d)
+plus a b c d hc hd =
+    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
+    add-// (a * d) (b * c) (c * d) ∙ rw (//_same (a * d) (c * d) a c cd hc omega, //_same (b * c) (c * d) b d cd hd omega) refl
+
+pub exact-minus-returns {𝓁} : exact-minus-returns-goal {𝓁}
+exact-minus-returns k = rw k.fields_of-x.is (ring (reify atom) (unfold alike in tt))
+
+pub exact-nonpos-returns {𝓁} : exact-nonpos-returns-goal {𝓁}
+exact-nonpos-returns k h =
+    let x = k.fields_of-x in
+    let e : number x.p ≤ number x.n = grind (with_elements, k.le.ensures.value h) in
+    rw x.is (lin (//_mono _ _ (2 ^ x.e) e) (reify atom) unfold follows in tt)
+
+pub exact-nonpos-returns-clause-back {𝓁} : exact-nonpos-returns-clause-back-goal {𝓁}
+exact-nonpos-returns-clause-back k h =
+    let x = k.fields_of-x in
+    let p = number x.p in
+    let n = number x.n in
+    let e : n < p = grind (with_elements, k.le.ensures.back h) in
+    let g = pow_pos x.e in
+    rw x.is (λ ge.
+      let back : p // (2 ^ x.e) ≼ n // (2 ^ x.e) = lin ge (reify atom) unfold follows in tt in
+      omega only (g, mul-le-mul_right (2 ^ x.e) e, (//_le_iff _ _ _ _ g g).0 back))
+
+pub exact-plus-returns {𝓁} : exact-plus-returns-goal {𝓁}
+exact-plus-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * 2 ^ y.e + number y.p * 2 ^ x.e = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.n * 2 ^ y.e + number y.n * 2 ^ x.e = grind with_elements in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      plus (number x.p) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e),
+      plus (number x.n) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub exact-times-returns {𝓁} : exact-times-returns-goal {𝓁}
+exact-times-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * number y.p + number x.n * number y.n = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.p * number y.n + number x.n * number y.p = grind with_elements in
+    let d = 2 ^ x.e * 2 ^ y.e in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      add-// (number x.p * number y.p) (number x.n * number y.n) d,
+      add-// (number x.p * number y.n) (number x.n * number y.p) d,
+      product (number x.p) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.n) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.p) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      product (number x.n) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub exact-sub-returns {𝓁} : exact-sub-returns-goal {𝓁}
+exact-sub-returns k =
+    let x = k.fields_of-x in
+    let y = k.fields_of-y in
+    let p : number k.sum-p.result ≡ number x.p * 2 ^ y.e + number y.n * 2 ^ x.e = grind with_elements in
+    let n : number k.sum-n.result ≡ number x.n * 2 ^ y.e + number y.p * 2 ^ x.e = grind with_elements in
+    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.e y.e,
+      plus (number x.p) (number y.n) _ _ (pow_pos x.e) (pow_pos y.e),
+      plus (number x.n) (number y.p) _ _ (pow_pos x.e) (pow_pos y.e))
+      (ring (reify atom) (unfold alike in tt))
+
+pub exact-constant-returns {𝓁} : exact-constant-returns-goal {𝓁}
+exact-constant-returns k = rw (k.word.ensures.value, k.new.ensures.value, zero-// (2 ^ k.args.e))
+    (ring (reify atom) (unfold alike in tt))
+
+pub exact-magnitude-returns {𝓁} : exact-magnitude-returns-goal {𝓁}
+exact-magnitude-returns k =
+    let b = k.args.bits in
+    let s = b / (2 ^ 52) - 1 in
+    let hi : k.if-k-gt1074.high ≡ s - 1074 = grind_qf in
+    let lo : k.if-k-gt1074-2.low ≡ 1074 - s = grind_qf in
+    let m : number k.shift.result ≡ (b - s * 2 ^ 52) * 2 ^ (s - 1074) = grind (with_elements, hi) in
+    rw (m, lo, k.new.ensures.value, zero-// (2 ^ (1074 - s))) (ring (reify atom) (unfold alike in tt))
+
+pub exact-at_most-returns {𝓁} : exact-at_most-returns-goal {𝓁}
+exact-at_most-returns k h = lin (k.sub.ensures.value & k.nonpos.ensures.value h) (reify atom) unfold follows in tt
+
+pub exact-at_most-returns-clause-back {𝓁} : exact-at_most-returns-clause-back-goal {𝓁}
+exact-at_most-returns-clause-back k h ge = k.nonpos.ensures.back h
+    (lin (k.sub.ensures.value & ge) (reify atom) unfold follows in tt)
+
+
+pub exact-exact-returns {𝓁} : exact-exact-returns-goal {𝓁}
+exact-exact-returns k =
+    let x = k.args.x in
+    let h = k.requires in
+    k.decode.ensures.value ∙ ap value k.to_bits.ensures.value ∙ value-to_bits x h.0 h.1
+
+-- |d| from the sign test of d - 0.
+absolute : (d z s c q : ℚ) → z ≡ 0 // (2 ^ 0) → s ≡ d ⊟ z → d ≡ q
+    → ((s ≼ 𝟘) × (c ≡ neg d)) ⊎ ((𝟘 ≺ s) × (c ≡ d)) → c ≡ abs q
+absolute d z s c q ez es eq side =
+    let zero : z ≡ 𝟘 = ez ∙ zero-// (2 ^ 0) in
+    ap (λ x. x) (elim side [
+      | inl (le, e) ↦ e ∙ sym (abs-negative d (lin (le & es & zero) (reify atom) unfold follows in tt))
+      | inr (lt, e) ↦ e ∙ sym (abs-pos d (lin (lt & es & zero) (reify atom) unfold follows in tt))
+    ]) ∙ ap abs eq
+
+pub exact-within-returns-clause-yes {𝓁} : exact-within-returns-clause-yes-goal {𝓁}
+exact-within-returns-clause-yes k found =
+    let A = k.args in
+    let t = val A.t in
+    let a = val A.a in
+    let j = val A.j in
+    let j0 : 𝟘 ≺ j = (positive-limits A.a A.j k.requires.unnamed-2).0 in
+    let D = val A.vf ⊟ val A.v0 in
+    let d : k.sub-d.result.0 ≡ D =
+      k.sub-d.ensures.value ∙ ap₂ ◌⊟◌ k.exact.ensures.value k.exact-2.ensures.value in
+    let m = k.if-nonpos.change.0 in
+    let mv : m ≡ abs D = absolute k.sub-d.result.0 k.constant.result.0 k.sub.result.0 m D
+        k.constant.ensures.value k.sub.ensures.value d (elim k.if-nonpos.branch [
+          | inl way ↦ inl (k.nonpos.ensures.value way.if-nonpos.is,
+              ap (λ x. x.0) way.change-is ∙ way.minus-change.ensures.value)
+          | inr way ↦ inr (k.nonpos.ensures.back way.if-nonpos.is, ap (λ x. x.0) way.change-is)
+        ]) in
+    let span : k.exact-span.result.0 ≡ t = k.exact-span.ensures.value in
+    let limit : k.exact-limit.result.0 ≡ a = k.exact-limit.ensures.value in
+    let jerk : k.exact-jerk.result.0 ≡ j = k.exact-jerk.ensures.value in
+    let tj : k.times-reach.result.0 ≡ t ⊠ j = k.times-reach.ensures.value ∙ ap₂ ◌⊠◌ span jerk in
+    let two : k.plus.result.0 ≡ a ⊞ a = k.plus.ensures.value ∙ ap₂ ◌⊞◌ limit limit in
+    elim k.if-at_most.branch [
+      | inl way ↦
+        let le : a ⊞ a ≼ t ⊠ j = lin (k.at_most.ensures.value way.if-at_most.is & two & tj) (reify atom) unfold follows in tt in
+        let inner : way.at_most-then-at_most.result ≡ true = sym way.value-is ∙ found in
+        let h = way.at_most-then-at_most.ensures.value inner in
+        let lhs : way.plus-then-at_most.result.0 ≡ j ⊠ m ⊞ a ⊠ a =
+          way.plus-then-at_most.ensures.value
+            ∙ ap₂ ◌⊞◌ (way.times.ensures.value ∙ ap (λ x. x ⊠ m) jerk)
+                (way.times-then-at_most.ensures.value ∙ ap₂ ◌⊠◌ limit limit) in
+        let rhs : way.times-then-at_most-2.result.0 ≡ a ⊠ (t ⊠ j) =
+          way.times-then-at_most-2.ensures.value ∙ ap₂ ◌⊠◌ limit tj in
+        let C = reach t a j in
+        let cj = saturated t a j j0 le in
+        let goal : m ≼ C = scaled-le m C j j0
+          (lin (h & lhs & rhs & cj) (reify atom) unfold follows in tt) in
+        subst₂ (λ x y. x ≼ y) mv refl goal
+      | inr way ↦
+        let le : t ⊠ j ≼ a ⊞ a = lin (k.at_most.ensures.back way.if-at_most.is & two & tj) (reify atom) unfold follows in tt in
+        let inner : way.at_most-else-at_most.result ≡ true = sym way.value-is ∙ found in
+        let h = way.at_most-else-at_most.ensures.value inner in
+        let four : way.constant-else-at_most.result.0 ≡ 4 // (2 ^ 0) = way.constant-else-at_most.ensures.value in
+        let lhs : way.times-else-at_most.result.0 ≡ (4 // (2 ^ 0)) ⊠ m =
+          way.times-else-at_most.ensures.value ∙ ap (λ x. x ⊠ m) four in
+        let rhs : way.times-else-at_most-2.result.0 ≡ (t ⊠ j) ⊠ t =
+          way.times-else-at_most-2.ensures.value ∙ ap₂ ◌⊠◌ tj span in
+        let C = reach t a j in
+        let cj = free t a j j0 le in
+        let goal : m ≼ C = scaled-le m C (nat 4) (lin tt (reify atom) unfold follows in tt)
+          (lin (h & lhs & rhs & cj) (reify atom) unfold follows in tt) in
+        subst₂ (λ x y. x ≼ y) mv refl goal
+    ]
+
+pub exact-within-returns-clause-no {𝓁} : exact-within-returns-clause-no-goal {𝓁}
+exact-within-returns-clause-no k missed =
+    let A = k.args in
+    let t = val A.t in
+    let a = val A.a in
+    let j = val A.j in
+    let j0 : 𝟘 ≺ j = (positive-limits A.a A.j k.requires.unnamed-2).0 in
+    let D = val A.vf ⊟ val A.v0 in
+    let d : k.sub-d.result.0 ≡ D =
+      k.sub-d.ensures.value ∙ ap₂ ◌⊟◌ k.exact.ensures.value k.exact-2.ensures.value in
+    let m = k.if-nonpos.change.0 in
+    let mv : m ≡ abs D = absolute k.sub-d.result.0 k.constant.result.0 k.sub.result.0 m D
+        k.constant.ensures.value k.sub.ensures.value d (elim k.if-nonpos.branch [
+          | inl way ↦ inl (k.nonpos.ensures.value way.if-nonpos.is,
+              ap (λ x. x.0) way.change-is ∙ way.minus-change.ensures.value)
+          | inr way ↦ inr (k.nonpos.ensures.back way.if-nonpos.is, ap (λ x. x.0) way.change-is)
+        ]) in
+    let span : k.exact-span.result.0 ≡ t = k.exact-span.ensures.value in
+    let limit : k.exact-limit.result.0 ≡ a = k.exact-limit.ensures.value in
+    let jerk : k.exact-jerk.result.0 ≡ j = k.exact-jerk.ensures.value in
+    let tj : k.times-reach.result.0 ≡ t ⊠ j = k.times-reach.ensures.value ∙ ap₂ ◌⊠◌ span jerk in
+    let two : k.plus.result.0 ≡ a ⊞ a = k.plus.ensures.value ∙ ap₂ ◌⊞◌ limit limit in
+    elim k.if-at_most.branch [
+      | inl way ↦
+        let le : a ⊞ a ≼ t ⊠ j = lin (k.at_most.ensures.value way.if-at_most.is & two & tj) (reify atom) unfold follows in tt in
+        let inner : way.at_most-then-at_most.result ≡ false = sym way.value-is ∙ missed in
+        let h = way.at_most-then-at_most.ensures.back inner in
+        let lhs : way.plus-then-at_most.result.0 ≡ j ⊠ m ⊞ a ⊠ a =
+          way.plus-then-at_most.ensures.value
+            ∙ ap₂ ◌⊞◌ (way.times.ensures.value ∙ ap (λ x. x ⊠ m) jerk)
+                (way.times-then-at_most.ensures.value ∙ ap₂ ◌⊠◌ limit limit) in
+        let rhs : way.times-then-at_most-2.result.0 ≡ a ⊠ (t ⊠ j) =
+          way.times-then-at_most-2.ensures.value ∙ ap₂ ◌⊠◌ limit tj in
+        let C = reach t a j in
+        let cj = saturated t a j j0 le in
+        let goal : C ≺ m = scaled-lt C m j j0
+          (lin (h & lhs & rhs & cj) (reify atom) unfold follows in tt) in
+        subst₂ (λ x y. x ≺ y) refl mv goal
+      | inr way ↦
+        let le : t ⊠ j ≼ a ⊞ a = lin (k.at_most.ensures.back way.if-at_most.is & two & tj) (reify atom) unfold follows in tt in
+        let inner : way.at_most-else-at_most.result ≡ false = sym way.value-is ∙ missed in
+        let h = way.at_most-else-at_most.ensures.back inner in
+        let four : way.constant-else-at_most.result.0 ≡ 4 // (2 ^ 0) = way.constant-else-at_most.ensures.value in
+        let lhs : way.times-else-at_most.result.0 ≡ (4 // (2 ^ 0)) ⊠ m =
+          way.times-else-at_most.ensures.value ∙ ap (λ x. x ⊠ m) four in
+        let rhs : way.times-else-at_most-2.result.0 ≡ (t ⊠ j) ⊠ t =
+          way.times-else-at_most-2.ensures.value ∙ ap₂ ◌⊠◌ tj span in
+        let C = reach t a j in
+        let cj = free t a j j0 le in
+        let goal : C ≺ m = scaled-lt C m (nat 4) (lin tt (reify atom) unfold follows in tt)
+          (lin (h & lhs & rhs & cj) (reify atom) unfold follows in tt) in
+        subst₂ (λ x y. x ≺ y) refl mv goal
+    ]

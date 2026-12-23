@@ -1,0 +1,465 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Plan ⦃this_target : ThisTarget⦄ where
+
+from Rattle.scurve.crate.needs use
+    motion-plan-candidate-c-requires-goal, motion-plan-change-dv-requires-goal,
+    motion-plan-returns-clause-planned-goal, motion-plan-returns-then-dv-clause-planned-goal,
+    motion-plan-returns-then-not-near-clause-planned-goal, motion-plan-returns-then-not-within-clause-planned-goal,
+    motion-plan-returns-then-v0-vf-clause-planned-goal, motion-plan-within-requires-goal
+from Rattle.scurve.crate.proofs.Close use Rounded
+from Rattle.scurve.crate.proofs.Optimal use optimal
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use twice_exact
+from RattleFloats.Proofs.Powers use mul_power_exact
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add, rat-mul, rat_mono, rat_nonneg, rat_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RS
+from RattleFloats.Value use IsFinite, least_normal, val
+from RattleIeee.Bits use of_bits
+from RattleTriples.Tests use T
+from Rattle.scurve.specs use
+    Accepts, Amount, Exact, Fast, Inputs, Least, Limit, Long, Refused, Tri, Trap, capacity, change, horizon, peak_tol,
+    t_hi
+from Rattle.scurve.specs.Motion use Accurate, IsLeast
+from Rattle.scurve.crate.proofs.Arith use
+    abs-bounds, abs-limit, abs-negative, abs-pos, abs_nonneg, cancel, eps, normal, quotient-nonneg
+from Rattle.scurve.crate.proofs.Capacity use reach
+from Rattle.scurve.crate.proofs.Kin use
+    Lim, lim, not-true, positive-change, ratio, rounded, test-eq, test-le, test-lt, test-not-eq, test-not-le,
+    test-not-lt, thi-val, zero-val
+from Rattle.scurve.crate.proofs.Lemmas use span-lower
+from Rattle.scurve.crate.proofs.Motion use trapezoid-least, triangle-least
+from Rattle.scurve.crate.proofs.Reach use
+    bool-cases, cap-linear, cap-quarter, changes-of, far, long-of, ramp-facts, within-of
+from native.Rat use computes, total, ≤_dec
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Field.FieldLaws as Laws
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from reals.Rational.Rat use abs, min, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+
+abbrev lit_seven : Float
+lit_seven = of_bits binary64 4664418596095524864
+
+abbrev lit_under : Float
+lit_under = of_bits binary64 4664417496583897088
+
+abbrev lit_tera : Float
+lit_tera = of_bits binary64 4801453603149578240
+
+abbrev lit_low : Float
+lit_low = of_bits binary64 14279012646494702826
+
+abbrev lit_high : Float
+lit_high = of_bits binary64 5055640609639927018
+
+abbrev lit_half : Float
+lit_half = of_bits binary64 4602678819172646912
+
+seven-val : val lit_seven ≡ nat 7000
+unfolding val computes
+seven-val = refl
+
+under-val : val lit_under ≡ nat 6999
+unfolding val computes
+under-val = refl
+
+tera-val : val lit_tera ≡ nat 10000000000000
+unfolding val computes
+tera-val = refl
+
+low-val : val lit_low ≡ neg (nat 1000000000000000019884624838656)
+unfolding val computes
+low-val = refl
+
+high-val : val lit_high ≡ nat 1000000000000000019884624838656
+unfolding val computes
+high-val = refl
+
+half-val : val lit_half ≡ 1 // 2
+unfolding val computes
+half-val = refl
+
+seven-fits : T (F.fits binary64 lit_seven)
+unfolding F.fits computes
+seven-fits = tt
+
+half-fits : T (F.fits binary64 lit_half)
+unfolding F.fits computes
+half-fits = tt
+
+abs-flip : (x : ℚ) → abs (neg x) ≡ abs x
+abs-flip x = O.abs-neg ℚ_algebra x
+
+-- ---- The least duration of any change.
+
+least-of : (D a j : ℚ) → 𝟘 < a → 𝟘 < j → 𝟘 ≤ D → (best : ℝ) × IsLeast (rat D) (rat a) (rat j) best
+least-of D a j a0 j0 D0 =
+    let y = a / j in
+    let ey : rat y R.* rat j ≡ rat {R = ℝ} a = sym (rat-mul y j) ∙ ap (rat {R = ℝ}) (cancel a j j0) in
+    elim (≤_dec D (a * y)) [
+      | inl low ↦
+        let q = D / j in
+        let S = sqrt (rat {R = ℝ} q) in
+        let qn = rat_nonneg q (quotient-nonneg D j D0 j0) in
+        let eq : rat q R.* rat j ≡ rat {R = ℝ} D = sym (rat-mul q j) ∙ ap (rat {R = ℝ}) (cancel D j j0) in
+        (S R.+ S, triangle-least (rat D) (rat a) (rat j) (rat y) (rat q) S (rat_pos _ a0) (rat_pos _ j0)
+          (rat_nonneg D D0) ey eq (sqrt-mul-sqrt_of_nonneg (rat {R = ℝ} q) qn) (sqrt_nonneg (rat {R = ℝ} q))
+          (RS.lin (RS.◌&◌ (rat_mono _ _ low) (RS.of_≡ (rat-mul a y))) (reify RS.atom) unfold RS.follows in tt))
+      | inr above ↦
+        let high = total _ _ above in
+        let x = D / a in
+        let ex : rat x R.* rat a ≡ rat {R = ℝ} D = sym (rat-mul x a) ∙ ap (rat {R = ℝ}) (cancel D a a0) in
+        (rat x R.+ rat y, trapezoid-least (rat D) (rat a) (rat j) (rat y) (rat x) (rat_pos _ a0) (rat_pos _ j0) ey ex
+          (RS.lin (RS.◌&◌ (rat_mono _ _ high) (RS.of_≡ (rat-mul a y))) (reify RS.atom) unfold RS.follows in tt))
+    ]
+
+-- A change above 7e12 is beyond 7000 s at any accepted limits.
+refused : (v0 vf a j : Float) → Lim a → Lim j → nat 7000000000000 < change v0 vf
+    → Long v0 vf a j
+refused v0 vf a j ha hj big =
+    let a0 : 𝟘 < val a = lin ha.1 (reify atom) unfold follows in tt in
+    let j0 : 𝟘 < val j = lin hj.1 (reify atom) unfold follows in tt in
+    let H0 : 𝟘 ≤ nat 7000 = lin tt (reify atom) unfold follows in tt in
+    let cap = cap-linear (nat 7000) (val a) (val j) H0 (lin a0 (reify atom) unfold follows in tt) j0 in
+    let over : reach (nat 7000) (val a) (val j) < change v0 vf = λ le.
+      lin (le & cap & ha.2 & big) (reify atom) unfold follows in tt in
+    let found = least-of (change v0 vf) (val a) (val j) a0 j0 (abs_nonneg _) in
+    (subst (λ H. reach H (val a) (val j) < change v0 vf) (sym thi-val) over,
+      (found.0, found.1, long-of (change v0 vf) (val a) (val j) found.0 a0 j0 found.1 over))
+
+-- ---- The answers.
+
+pub motion-plan-returns-then-v0-vf-clause-planned {𝓁} : motion-plan-returns-then-v0-vf-clause-planned-goal {𝓁}
+motion-plan-returns-then-v0-vf-clause-planned known =
+    let A = known.args in
+    let h = known.requires in
+    let ha = lim A.a_max h.2 in
+    let hj = lim A.j_max h.3 in
+    let same = test-eq A.v0 A.vf h.0.0 h.1.0 known.if-v0-vf.is in
+    let diff : val A.vf - val A.v0 ≡ 𝟘 = lin same (reify atom) unfold follows in tt in
+    let z : change A.v0 A.vf ≡ 𝟘 = ap abs diff ∙ abs-pos 𝟘 (lin ha.1 (reify atom) unfold follows in tt) in
+    let y = ratio A.a_max A.j_max ha hj in
+    let a0 : 𝟘 < val A.a_max = lin ha.1 (reify atom) unfold follows in tt in
+    let found = optimal (change A.v0 A.vf) 𝟘 (val A.a_max) (val A.j_max) (val (of_bits binary64 0)) 𝟘
+      a0 y.1
+      (lin z (reify atom) unfold follows in tt, lin z (reify atom) unfold follows in tt,
+        lin z (reify atom) unfold follows in tt)
+      (inl (lin tt (reify atom) unfold follows in tt, lin zero-val (reify atom) unfold follows in tt,
+        lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
+        lin (ha.1 ✕ y.2 & ha.1 & y.2) (reify atom) unfold follows in tt)) in
+    let cn = cap-nonneg7 (val A.a_max) (val A.j_max) (lin a0 (reify atom) unfold follows in tt) y.1 in
+    ((tt, tt, lin zero-val (reify atom) unfold follows in tt, λ _. (zero-val, zero-val), λ ne. absurd (ne same)),
+      (found.0, found.1, found.2,
+        subst (λ H. change A.v0 A.vf ≤ reach H (val A.a_max) (val A.j_max)) (sym thi-val)
+          (lin (z & cn) (reify atom) unfold follows in tt)))
+  where
+    cap-nonneg7 : (a j : ℚ) → 𝟘 ≤ a → 𝟘 < j → 𝟘 ≤ reach (nat 7000) a j
+    cap-nonneg7 a j a0 j0 = Rattle.scurve.crate.proofs.Reach.cap-nonneg (nat 7000) a j
+      (lin tt (reify atom) unfold follows in tt) a0 j0
+
+pub motion-plan-returns-then-not-near-clause-planned {𝓁} : motion-plan-returns-then-not-near-clause-planned-goal {𝓁}
+motion-plan-returns-then-not-near-clause-planned known =
+    let A = known.args in
+    let h = known.requires in
+    let v0 = A.v0 in
+    let vf = A.vf in
+    let ne = test-not-eq v0 vf h.0.0 h.1.0 known.if-v0-vf.is in
+    let big : nat 7000000000000 < change v0 vf =
+      elim (bool-cases (F.le lit_low v0)) [
+        | inr off ↦
+          let below = test-not-le lit_low v0 tt h.0.0 off in
+          let b = abs-bounds (val v0) in
+          far-x (lin (below & low-val & b.1) (reify atom) unfold follows in tt)
+        | inl t1 ↦ elim (bool-cases (F.le v0 lit_high)) [
+          | inr off ↦
+            let above = test-not-le v0 lit_high h.0.0 tt off in
+            let b = abs-bounds (val v0) in
+            far-x (lin (above & high-val & b.0) (reify atom) unfold follows in tt)
+          | inl t2 ↦ elim (bool-cases (F.le lit_low vf)) [
+            | inr off ↦
+              let below = test-not-le lit_low vf tt h.1.0 off in
+              let b = abs-bounds (val vf) in
+              far-y (lin (below & low-val & b.1) (reify atom) unfold follows in tt)
+            | inl t3 ↦ elim (bool-cases (F.le vf lit_high)) [
+              | inr off ↦
+                let above = test-not-le vf lit_high h.1.0 tt off in
+                let b = abs-bounds (val vf) in
+                far-y (lin (above & high-val & b.0) (reify atom) unfold follows in tt)
+              | inl t4 ↦
+                let yes : known.near.result ≡ true = known.near.is ∙ rw (t1, t2, t3, t4) refl in
+                absurd (not-true _ known.if-not-near.is (rw (yes) tt))
+            ]
+          ]
+        ]
+      ] in
+    (refl, refused v0 vf A.a_max A.j_max (lim A.a_max h.2) (lim A.j_max h.3) big)
+  where
+    far-x : nat 1000000000000000000000000000000 ≤ abs (val known.args.v0)
+        → nat 7000000000000 < change known.args.v0 known.args.vf
+    far-x size =
+      let h = known.requires in
+      far known.args.v0 known.args.vf h.0.1 h.0.0 h.1.1 h.1.0 size
+        (test-not-eq known.args.v0 known.args.vf h.0.0 h.1.0 known.if-v0-vf.is)
+    far-y : nat 1000000000000000000000000000000 ≤ abs (val known.args.vf)
+        → nat 7000000000000 < change known.args.v0 known.args.vf
+    far-y size =
+      let h = known.requires in
+      let ne = test-not-eq known.args.v0 known.args.vf h.0.0 h.1.0 known.if-v0-vf.is in
+      let f = far known.args.vf known.args.v0 h.1.1 h.1.0 h.0.1 h.0.0 size (λ e. ne (sym e)) in
+      let same : val known.args.v0 - val known.args.vf ≡ neg (val known.args.vf - val known.args.v0) =
+        ring (reify atom) (unfold alike in tt) in
+      subst (λ z. nat 7000000000000 < z) (ap abs same ∙ abs-flip (val known.args.vf - val known.args.v0)) f
+
+-- Both velocities lie within 1e30 when the test says so.
+nearby : (v : Float) → IsFinite v → F.le lit_low v ≡ true → F.le v lit_high ≡ true
+    → abs (val v) ≤ nat 1000000000000000019884624838656
+nearby v f lo hi =
+    let l = test-le lit_low v tt f lo in
+    let u = test-le v lit_high f tt hi in
+    abs-limit _ _ (lin (l & low-val) (reify atom) unfold follows in tt) (lin (u & high-val) (reify atom) unfold follows in tt)
+
+pub motion-plan-change-dv-requires {𝓁} : motion-plan-change-dv-requires-goal {𝓁}
+motion-plan-change-dv-requires known =
+    let A = known.args in
+    let h = known.requires in
+    let test : (((F.le lit_low A.v0 && F.le A.v0 lit_high) && F.le lit_low A.vf) && F.le A.vf lit_high) ≡ true =
+      sym known.near.is ∙ known.if-not-near.is in
+    let p = RattleSep.Proofs.Ieee.Numbers.and_l _ _ (RattleFloats.Proofs.Bounds.T_of_true _ test) in
+    let q = RattleSep.Proofs.Ieee.Numbers.and_r _ _ (RattleFloats.Proofs.Bounds.T_of_true _ test) in
+    let p1 = RattleSep.Proofs.Ieee.Numbers.and_l _ _ p in
+    let p2 = RattleSep.Proofs.Ieee.Numbers.and_r _ _ p in
+    let n0 = nearby A.v0 h.0.0
+      (RattleFloats.Proofs.Bounds.true_of_T _ (RattleSep.Proofs.Ieee.Numbers.and_l _ _ p1))
+      (RattleFloats.Proofs.Bounds.true_of_T _ (RattleSep.Proofs.Ieee.Numbers.and_r _ _ p1)) in
+    let nf = nearby A.vf h.1.0 (RattleFloats.Proofs.Bounds.true_of_T _ p2)
+      (RattleFloats.Proofs.Bounds.true_of_T _ q) in
+    let b0 = abs-bounds (val A.v0) in
+    let bf = abs-bounds (val A.vf) in
+    let top : nat 2000000000000000039769249677312 ≤ nat (2 ^ 101) = unfold computes in tt in
+    (h.0.0, h.1.0, abs-limit _ _ (lin (b0.0 & b0.1 & bf.0 & bf.1 & n0 & nf & top) (reify atom) unfold follows in tt)
+      (lin (b0.0 & b0.1 & bf.0 & bf.1 & n0 & nf & top) (reify atom) unfold follows in tt))
+
+pub motion-plan-returns-then-dv-clause-planned {𝓁} : motion-plan-returns-then-dv-clause-planned-goal {𝓁}
+motion-plan-returns-then-dv-clause-planned known =
+    let A = known.args in
+    let h = known.requires in
+    let dv = known.change-dv.result in
+    let c = rounded A.v0 A.vf dv h.0.0 h.1.0 h.0.1 h.1.1 known.change-dv.ensures.value.1 in
+    let above = test-lt lit_tera dv tt known.change-dv.ensures.value.0 known.if-dv.is in
+    let big : nat 7000000000000 < change A.v0 A.vf = λ le.
+      lin (le & above & tera-val & c.1) (reify atom) unfold follows in tt in
+    (refl, refused A.v0 A.vf A.a_max A.j_max (lim A.a_max h.2) (lim A.j_max h.3) big)
+
+pub motion-plan-candidate-c-requires {𝓁} : motion-plan-candidate-c-requires-goal {𝓁}
+motion-plan-candidate-c-requires known =
+    let A = known.args in
+    let h = known.requires in
+    let dv = known.change-dv.result in
+    let fin = known.change-dv.ensures.value.0 in
+    let c = rounded A.v0 A.vf dv h.0.0 h.1.0 h.0.1 h.1.1 known.change-dv.ensures.value.1 in
+    let top = test-not-lt lit_tera dv tt fin known.if-dv.is in
+    ((fin, lin (c.0 & c.2) (reify atom) unfold follows in tt, lin (top & tera-val) (reify atom) unfold follows in tt),
+      h.2, h.3)
+
+pub motion-plan-within-requires {𝓁} : motion-plan-within-requires-goal {𝓁}
+motion-plan-within-requires known =
+    let h = known.requires in
+    record { unnamed-1 = ((tt, seven-fits), h.0, h.1); unnamed-2 = (h.2, h.3) }
+
+pub motion-plan-returns-then-not-within-clause-planned {𝓁} : motion-plan-returns-then-not-within-clause-planned-goal {𝓁}
+motion-plan-returns-then-not-within-clause-planned known =
+    let A = known.args in
+    let h = known.requires in
+    let ha = lim A.a_max h.2 in
+    let hj = lim A.j_max h.3 in
+    let a0 : 𝟘 < val A.a_max = lin ha.1 (reify atom) unfold follows in tt in
+    let j0 : 𝟘 < val A.j_max = lin hj.1 (reify atom) unfold follows in tt in
+    let over : reach (nat 7000) (val A.a_max) (val A.j_max) < change A.v0 A.vf =
+      subst (λ H. reach H (val A.a_max) (val A.j_max) < change A.v0 A.vf) seven-val
+        (known.within.ensures.no known.if-not-within.is) in
+    let found = least-of (change A.v0 A.vf) (val A.a_max) (val A.j_max) a0 j0 (abs_nonneg _) in
+    (refl, (subst (λ H. reach H (val A.a_max) (val A.j_max) < change A.v0 A.vf) (sym thi-val) over,
+      (found.0, found.1, long-of (change A.v0 A.vf) (val A.a_max) (val A.j_max) found.0 a0 j0 found.1 over)))
+
+-- ---- Around the cap of 7000 s.
+
+-- A closed form of at most 6999 s is that close to T*, so T* is below 7000.
+short : (t : ℚ) (best : ℝ) → t ≤ nat 6999 → Accurate best (rat t) → best R.≤ rat (nat 7000)
+short t best top close =
+    let both = of_abs_le _ _ close in
+    RS.lin (RS.◌&◌ both.0 (rat_mono _ _ top)) (reify RS.atom) unfold RS.follows in tt
+
+-- Cutting a time above 7000 s down to it stays as close to a T* of at most 7000 s.
+cut : (t : ℚ) (best : ℝ) → nat 7000 ≤ t → rat 𝟘 R.≤ best → best R.≤ rat (nat 7000) → Accurate best (rat t)
+    → Accurate best (rat (nat 7000))
+cut t best over pos top close =
+    let both = of_abs_le _ _ close in
+    abs_le _ _
+      (RS.lin (RS.◌&◌ top pos) (reify RS.atom) unfold RS.follows in tt)
+      (RS.lin (RS.◌&◌ both.1 (rat_mono _ _ over)) (reify RS.atom) unfold RS.follows in tt)
+
+-- The candidate's bounds on the rounded change give the answer's on the exact one.
+widen : (d D a j t r : ℚ) → Rounded D d → Accepts (nat 8) d a j t r → Accepts (nat 10) D a j t r
+widen d D a j t r c acc =
+    let lo = (abs-bounds (j * r * (t - r) - d)).1 in
+    let hi = (abs-bounds (j * r * (t - r) - d)).0 in
+    (acc.0, acc.1, acc.2, abs-limit _ _
+      (lin (lo & acc.3 & c.0 & c.1 & c.2) (reify atom) unfold follows in tt)
+      (lin (hi & acc.3 & c.0 & c.1 & c.2) (reify atom) unfold follows in tt))
+
+-- The ramp of a time cut down to 7000 s: the candidate's own ramp r, or 3500.
+capped : (d D a j t r s : ℚ) → 𝟘 < a → 𝟘 < j → Rounded D d → Accepts (nat 8) d a j t r
+    → Tri d a j t r ⊎ Trap d a j t r → nat 7000 ≤ t → D ≤ reach (nat 7000) a j
+    → ((s ≡ r) × (r + r ≤ nat 7000)) ⊎ ((s ≡ nat 3500) × (nat 7000 < r + r))
+    → Accepts (nat 10) D a j (nat 7000) s
+capped d D a j t r s a0 j0 c acc shape over fits pick =
+    let lo = (abs-bounds (j * r * (t - r) - d)).1 in
+    let hi = (abs-bounds (j * r * (t - r) - d)).0 in
+    let r0 : 𝟘 ≤ r = acc.0 in
+    let j1 : 𝟘 ≤ j = lin j0 (reify atom) unfold follows in tt in
+    let jr : 𝟘 ≤ j * r = lin (j1 ✕ r0) (reify atom) unfold follows in tt in
+    elim pick [
+      | inl (e, two) ↦
+        let y = a / j in
+        let y0 : 𝟘 ≤ y = quotient-nonneg a j (lin a0 (reify atom) unfold follows in tt) j0 in
+        let R = min (nat 7000 * (1 // 2)) y in
+        let l = ramp-facts (nat 7000) y (lin tt (reify atom) unfold follows in tt) y0 in
+        let gap : 𝟘 ≤ y - R = lin l.2 (reify atom) unfold follows in tt in
+        let rR : (𝟙 - nat 8 * eps) * R ≤ r = elim shape [
+          -- A triangle with 2r = t here has t = 7000, and R is at most 3500.
+          | inl tri ↦ lin (tri.1 & two & over & l.1 & l.0) (reify atom) unfold follows in tt
+          | inr trap ↦ lin (gap & trap.3) (reify atom) unfold follows in tt
+        ] in
+        let span = span-lower (nat 7000) r R (nat 8 * eps) l.0 (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin two (reify atom) unfold follows in tt) l.1 rR in
+        let spread : 𝟘 ≤ r * (nat 7000 - r) - (𝟙 - nat 8 * eps) * (R * (nat 7000 - R)) = lin span (reify atom) unfold follows in tt in
+        let cj : (𝟙 - nat 8 * eps) * reach (nat 7000) a j ≤ j * r * (nat 7000 - r) = lin (j1 ✕ spread) (reify atom) unfold follows in tt in
+        let past : 𝟘 ≤ t - nat 7000 = lin over (reify atom) unfold follows in tt in
+        let longer : j * r * (nat 7000 - r) ≤ j * r * (t - r) = lin (jr ✕ past) (reify atom) unfold follows in tt in
+        let bound : Accepts (nat 10) D a j (nat 7000) r =
+          (r0, lin two (reify atom) unfold follows in tt, acc.2, abs-limit _ _
+            (lin (cj & fits & c.0) (reify atom) unfold follows in tt)
+            (lin (longer & hi & acc.3 & c.0 & c.1) (reify atom) unfold follows in tt)) in
+        subst (λ z. Accepts (nat 10) D a j (nat 7000) z) (sym e) bound
+      | inr (e, above) ↦
+        let big : nat 3500 ≤ r = lin above (reify atom) unfold follows in tt in
+        let H = nat 3500 in
+        let quarter = cap-quarter (nat 7000) a j j0 in
+        let most : D ≤ j * H * H = lin (fits & quarter) (reify atom) unfold follows in tt in
+        let grow : 𝟘 ≤ r - H = lin big (reify atom) unfold follows in tt in
+        let both : 𝟘 ≤ r + H = lin big (reify atom) unfold follows in tt in
+        let sq : j * H * H ≤ j * r * r = lin (j1 ✕ grow ✕ both) (reify atom) unfold follows in tt in
+        let room : 𝟘 ≤ t - r - r = lin acc.1 (reify atom) unfold follows in tt in
+        let rest : j * r * r ≤ j * r * (t - r) = lin (jr ✕ room) (reify atom) unfold follows in tt in
+        let peak : j * H ≤ (𝟙 + peak_tol) * a =
+          lin (j1 ✕ grow & acc.2) (reify atom) unfold follows in tt in
+        let size : j * H * (nat 7000 - H) ≡ j * H * H = ring (reify atom) (unfold alike in tt) in
+        let bound : Accepts (nat 10) D a j (nat 7000) H =
+          (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, peak, abs-limit _ _
+            (lin (size & most & c.0) (reify atom) unfold follows in tt)
+            (lin (size & sq & rest & hi & acc.3 & c.0 & c.1) (reify atom) unfold follows in tt)) in
+        subst (λ z. Accepts (nat 10) D a j (nat 7000) z) (sym e) bound
+    ]
+
+pub motion-plan-returns-clause-planned {𝓁} : motion-plan-returns-clause-planned-goal {𝓁}
+motion-plan-returns-clause-planned known =
+    let A = known.args in
+    let h = known.requires in
+    let ha = lim A.a_max h.2 in
+    let hj = lim A.j_max h.3 in
+    let a = val A.a_max in
+    let j = val A.j_max in
+    let a0 : 𝟘 < a = lin ha.1 (reify atom) unfold follows in tt in
+    let j0 : 𝟘 < j = lin hj.1 (reify atom) unfold follows in tt in
+    let ne = test-not-eq A.v0 A.vf h.0.0 h.1.0 known.if-v0-vf.is in
+    let dv = known.change-dv.result in
+    let c = rounded A.v0 A.vf dv h.0.0 h.1.0 h.0.1 h.1.1 known.change-dv.ensures.value.1 in
+    let D = change A.v0 A.vf in
+    let C0 = known.candidate-c.result.0 in
+    let C1 = known.candidate-c.result.1 in
+    let sized = known.candidate-c.ensures.value in
+    let fast = sized.2 (positive-change A.v0 A.vf dv c ne) in
+    let found = optimal D (val dv) a j (val C0) (val C1) a0 j0 c fast.1 in
+    let best = found.0 in
+    let fits : D ≤ reach (nat 7000) a j = elim known.if-c.branch [
+      | inl way ↦ subst (λ H. D ≤ reach H a j) seven-val (way.within.ensures.yes way.if-not-within.is)
+      | inr way ↦
+        let top = test-not-lt lit_under C0 tt sized.0.0 way.if-c.is in
+        let below = short (val C0) best (lin (top & under-val) (reify atom) unfold follows in tt) found.2 in
+        within-of D a j (nat 7000) (lin a0 (reify atom) unfold follows in tt) j0
+          (lin tt (reify atom) unfold follows in tt) (found.1.2 (rat (nat 7000)) below)
+    ] in
+    let bounded : D ≤ capacity t_hi A.a_max A.j_max = subst (λ H. D ≤ reach H a j) (sym thi-val) fits in
+    let t = known.if-c-2.t in
+    let r = known.if-c-t.r in
+    let one = sized.1 in
+    let one-fits : T (F.fits binary64 C1) = known.candidate-c.range-field-1.0 in
+    let two = abs-bounds (val C1) in
+    let twice = twice_exact C1 (one.0, one-fits)
+      (abs-limit _ _ (lin (one.1 & two.0 & two.1) (reify atom) unfold follows in tt)
+        (lin (one.1 & two.0 & two.1) (reify atom) unfold follows in tt)) in
+    let acc8 = fast.0 in
+    let done : (IsFinite t × IsFinite r × (val t ≤ horizon) × Accepts (nat 10) D a j (val t) (val r))
+        × Accurate best (rat (val t)) = elim known.if-c-2.branch [
+      | inr way ↦
+        let top = test-not-lt lit_seven C0 tt sized.0.0 way.if-c-2.is in
+        let tv : val t ≡ val C0 = ap val way.t-is in
+        let rv : r ≡ C1 = elim known.if-c-t.branch [
+          | inl pick ↦ pick.r-is
+          | inr pick ↦
+            let over = test-not-le (F.add binary64 C1 C1) t twice.0.0 (subst IsFinite (sym way.t-is) sized.0.0)
+              pick.if-c-t.is in
+            absurd (lin (over & twice.1 & tv & acc8.1) (reify atom) unfold follows in tt)
+        ] in
+        let wide = widen (val dv) D a j (val C0) (val C1) c acc8 in
+        ((subst IsFinite (sym way.t-is) sized.0.0, subst IsFinite (sym rv) one.0,
+            lin (top & seven-val & tv) (reify atom) unfold follows in tt,
+            subst₂ (λ x y. Accepts (nat 10) D a j x y) (sym tv) (sym (ap val rv)) wide),
+          subst (λ x. Accurate best (rat x)) (sym tv) found.2)
+      | inl way ↦
+        let over0 = test-lt lit_seven C0 tt sized.0.0 way.if-c-2.is in
+        let over : nat 7000 ≤ val C0 = lin (over0 & seven-val) (reify atom) unfold follows in tt in
+        let tv : val t ≡ nat 7000 = ap val way.t-is ∙ seven-val in
+        let t-fin : IsFinite t = subst IsFinite (sym way.t-is) tt in
+        let path = changes-of D a j (nat 7000) a0 j0 (abs_nonneg _) (lin tt (reify atom) unfold follows in tt) fits in
+        let close = cut (val C0) best over found.1.0.2 (found.1.1 (rat (nat 7000)) path) found.2 in
+        let ramp : IsFinite r × (((val r ≡ val C1) × (val C1 + val C1 ≤ nat 7000))
+                                 ⊎ ((val r ≡ nat 3500) × (nat 7000 < val C1 + val C1))) =
+          elim known.if-c-t.branch [
+            | inl pick ↦
+              let le = test-le (F.add binary64 C1 C1) t twice.0.0 t-fin pick.if-c-t.is in
+              (subst IsFinite (sym pick.r-is) one.0,
+                inl (ap val pick.r-is, lin (le & twice.1 & tv) (reify atom) unfold follows in tt))
+            | inr pick ↦
+              let lt = test-not-le (F.add binary64 C1 C1) t twice.0.0 t-fin pick.if-c-t.is in
+              let product : val lit_seven * val lit_half ≡ nat 3500 =
+                ap₂ ◌*◌ seven-val half-val ∙ ring (reify atom) (unfold alike in tt) in
+              let small : least_normal binary64 ≤ normal = unfold computes in tt in
+              let b = abs-bounds (val lit_seven * val lit_half) in
+              let halved = mul_power_exact lit_seven lit_half 1 0 (tt, seven-fits) (tt, half-fits) half-val
+                (lin (small & b.0 & product) (reify atom) unfold follows in tt)
+                (abs-limit _ _ (lin product (reify atom) unfold follows in tt)
+                  (lin product (reify atom) unfold follows in tt)) in
+              let is : r ≡ F.mul binary64 lit_seven lit_half =
+                pick.r-is ∙ pick.r.is ∙ ap (λ z. F.mul binary64 z lit_half) way.t-is in
+              let value : val r ≡ nat 3500 = ap val is ∙ halved.1 ∙ product in
+              (subst IsFinite (sym is) halved.0.0,
+                inr (value, lin (lt & twice.1 & tv) (reify atom) unfold follows in tt))
+          ] in
+        let wide = capped (val dv) D a j (val C0) (val C1) (val r) a0 j0 c acc8 fast.1 over fits ramp.1 in
+        ((t-fin, ramp.0, lin tv (reify atom) unfold follows in tt,
+            subst (λ x. Accepts (nat 10) D a j x (val r)) (sym tv) wide),
+          subst (λ x. Accurate best (rat x)) (sym tv) close)
+    ] in
+    ((done.0.0, done.0.1, done.0.2, λ same. absurd (ne same), λ _. done.0.3),
+      (best, found.1, done.1, bounded))

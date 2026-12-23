@@ -5,11 +5,13 @@ from Rattle.scurve.crate.needs use motion-ramp_for-returns-goal
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleFloats.Value use HasVal, IsFinite, fl, least_normal, val
+from RattleFloats.Proofs.Powers use mul_power_exact
 from RattleIeee.Bits use of_bits
-from Rattle.scurve.specs use Ramp, ramp_error, ramp_limit, low_ramp
+from RattleTriples.Tests use T
+from Rattle.scurve.specs use Ramp, ε, ramp_limit, low_ramp
 from Rattle.scurve.crate.proofs.Arith use
-    CloseP, abs-limit, abs-pos, big, close_pos, div_hv, eps, mul_hv, normal, positive-nonzero
+    CloseP, abs-bounds, abs-limit, abs-pos, big, close_pos, div_hv, eps, mul_hv, normal, positive-nonzero
 from Rattle.scurve.crate.proofs.Kin use Dur, Lim, dur, dur_lo, lim, ratio, test-lt, test-not-lt
 from native.Rat use min-eq_left, min-eq_right, total, ≤_dec
 from reals.Rational.Rat use abs, computes, min, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
@@ -17,48 +19,51 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 
-abbrev c_half : ℚ
-c_half = 9007199254740991 // (2 ^ 54)
-
-pub c-val : val (of_bits binary64 4602678819172646911) ≡ c_half
+half-val : val (of_bits binary64 4602678819172646912) ≡ 1 // 2
 unfolding val computes
-c-val = refl
+half-val = refl
 
--- The choice between the rounded ratio and the rounded near-half, over the rationals.
+half-fits : T (F.fits binary64 (of_bits binary64 4602678819172646912))
+unfolding F.fits computes
+half-fits = tt
+
+-- The choice between the rounded ratio and half the duration, over the rationals.
 choose : (t q rv hv r R : ℚ)
-    → dur_lo ≤ t → 99 // 100000000000000 ≤ q
+    → dur_lo ≤ t → 99 // 100000000000000000 ≤ q
     → rv ≤ q + eps * q → q ≤ rv + eps * q
-    → hv ≤ t * c_half + eps * (t * c_half) → t * c_half ≤ hv + eps * (t * c_half)
+    → hv ≡ t * (1 // 2)
     → ((r ≡ rv) × (rv < hv)) ⊎ ((r ≡ hv) × (hv ≤ rv))
     → ((R ≡ t * (1 // 2)) × (t * (1 // 2) ≤ q)) ⊎ ((R ≡ q) × (q ≤ t * (1 // 2)))
-    → (low_ramp ≤ r) × (nat 2 * r ≤ t) × ((𝟙 - ramp_error) * R ≤ r) × (r ≤ (𝟙 + ramp_error) * R)
-choose t q rv hv r R t_lo q_lo r1 r2 h1 h2 pick limit =
+    → (R ≤ q) × ((q ≤ t * (1 // 2)) ⊎ (t * (1 // 2) ≤ q))
+    → (low_ramp ≤ r) × (nat 2 * r ≤ t) × ((𝟙 - ε) * R ≤ r) × (r ≤ (𝟙 + ε) * R)
+choose t q rv hv r R t_lo q_lo r1 r2 h pick limit _ =
     elim pick [
       | inl (er, lt) ↦
         elim limit [
           | inl (eR, le) ↦
             (lin (t_lo & q_lo & r2 & er) (reify atom) unfold follows in tt,
-              lin (er & lt & h1 & t_lo) (reify atom) unfold follows in tt,
+              lin (er & lt & h) (reify atom) unfold follows in tt,
               lin (er & eR & le & r2 & q_lo) (reify atom) unfold follows in tt,
-              lin (er & eR & lt & h1 & t_lo) (reify atom) unfold follows in tt)
+              lin (er & eR & lt & h & q_lo & r1 & t_lo) (reify atom) unfold follows in tt)
           | inr (eR, le) ↦
             (lin (t_lo & q_lo & r2 & er) (reify atom) unfold follows in tt,
-              lin (er & lt & h1 & t_lo) (reify atom) unfold follows in tt,
+              lin (er & lt & h) (reify atom) unfold follows in tt,
               lin (er & eR & r2 & q_lo) (reify atom) unfold follows in tt,
               lin (er & eR & r1 & q_lo) (reify atom) unfold follows in tt)
         ]
       | inr (er, ge) ↦
         elim limit [
           | inl (eR, le) ↦
-            (lin (t_lo & er & h2) (reify atom) unfold follows in tt,
-              lin (er & h1 & t_lo) (reify atom) unfold follows in tt,
-              lin (er & eR & h2 & t_lo) (reify atom) unfold follows in tt,
-              lin (er & eR & h1 & t_lo) (reify atom) unfold follows in tt)
+            (lin (t_lo & er & h) (reify atom) unfold follows in tt,
+              lin (er & h) (reify atom) unfold follows in tt,
+              lin (er & eR & h & t_lo) (reify atom) unfold follows in tt,
+              lin (er & eR & h & t_lo) (reify atom) unfold follows in tt)
           | inr (eR, le) ↦
-            (lin (t_lo & er & h2) (reify atom) unfold follows in tt,
-              lin (er & h1 & t_lo) (reify atom) unfold follows in tt,
-              lin (er & eR & le & h2 & t_lo) (reify atom) unfold follows in tt,
-              lin (er & eR & ge & r1 & q_lo) (reify atom) unfold follows in tt)
+            -- q ≤ t/2 and t/2 ≤ rv ≤ q (1 + eps): r = t/2 is within eps of q.
+            (lin (t_lo & er & h) (reify atom) unfold follows in tt,
+              lin (er & h) (reify atom) unfold follows in tt,
+              lin (er & eR & le & h & t_lo) (reify atom) unfold follows in tt,
+              lin (er & eR & ge & r1 & h & q_lo) (reify atom) unfold follows in tt)
         ]
     ]
 
@@ -86,26 +91,36 @@ motion-ramp_for-returns known =
     let cr : CloseP ramp q =
       close_pos ramp q (lin rq.2 (reify atom) unfold follows in tt)
         (subst (λ x. HasVal x (fl binary64 q)) (sym known.ramp.is) hdiv) in
-    let c = of_bits binary64 4602678819172646911 in
-    let tc = val t * c_half in
+    let c = of_bits binary64 4602678819172646912 in
+    let e : val t * val c ≡ val t * (1 // 2) = ap (λ z. val t * z) half-val in
+    let tc = val t * val c in
     let hmul = mul_hv t c ht.0 tt
-      (abs-limit _ _ (lin (ht.1 & multiple (val t) c-val) (reify atom) unfold follows in tt) (lin (ht.2 & multiple (val t) c-val) (reify atom) unfold follows in tt)) in
+      (abs-limit _ _ (lin (ht.1 & e) (reify atom) unfold follows in tt) (lin (ht.2 & e) (reify atom) unfold follows in tt)) in
     let half = known.half.result in
-    let ch : CloseP half tc =
-      close_pos half tc (lin ht.1 (reify atom) unfold follows in tt)
-        (subst (λ x. HasVal x (fl binary64 tc)) (sym known.half.is)
-          (subst (λ z. HasVal (F.mul binary64 t c) (fl binary64 (val t * z))) c-val hmul)) in
+    let lo : least_normal binary64 ≤ normal = unfold computes in tt in
+    let b = abs-bounds tc in
+    let halved = mul_power_exact t c 1 0 (ht.0, known.ranges.t.0) (tt, half-fits) half-val
+      (lin (lo & b.0 & e & ht.1) (reify atom) unfold follows in tt)
+      (abs-limit _ _ (lin (e & ht.1) (reify atom) unfold follows in tt)
+        (lin (e & ht.2) (reify atom) unfold follows in tt)) in
+    let half-fin : IsFinite half = subst IsFinite (sym known.half.is) halved.0.0 in
+    let half-is : val half ≡ val t * (1 // 2) = ap val known.half.is ∙ halved.1 ∙ e in
     let r = known.if-ramp-half.value in
     let pick : ((val r ≡ val ramp) × (val ramp < val half)) ⊎ ((val r ≡ val half) × (val half ≤ val ramp)) =
       elim known.if-ramp-half.branch [
-        | inl way ↦ inl (ap val way.value-is, test-lt ramp half cr.0 ch.0 way.if-ramp-half.is)
-        | inr way ↦ inr (ap val way.value-is, test-not-lt ramp half cr.0 ch.0 way.if-ramp-half.is)
+        | inl way ↦ inl (ap val way.value-is, test-lt ramp half cr.0 half-fin way.if-ramp-half.is)
+        | inr way ↦ inr (ap val way.value-is, test-not-lt ramp half cr.0 half-fin way.if-ramp-half.is)
       ] in
     let finite : IsFinite r =
       elim known.if-ramp-half.branch [
         | inl way ↦ subst IsFinite (sym way.value-is) cr.0
-        | inr way ↦ subst IsFinite (sym way.value-is) ch.0
+        | inr way ↦ subst IsFinite (sym way.value-is) half-fin
       ] in
+    let cases = limit-cases (val t) q in
+    let under : (ramp_limit t a j ≤ q) × ((q ≤ val t * (1 // 2)) ⊎ (val t * (1 // 2) ≤ q)) = elim cases [
+      | inl (es, le) ↦ (lin (es & le) (reify atom) unfold follows in tt, inr le)
+      | inr (es, le) ↦ (lin es (reify atom) unfold follows in tt, inl le)
+    ] in
     let facts = choose (val t) q (val ramp) (val half) (val r) (ramp_limit t a j) ht.1 rq.2
-      cr.1 cr.2 ch.1 ch.2 pick (limit-cases (val t) q) in
+      cr.1 cr.2 half-is pick cases under in
     ((finite, facts.0, facts.1), facts.2, facts.3)
