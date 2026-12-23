@@ -95,17 +95,11 @@ duration exceeds `7e3 s`, the call is `ErrorTrajectoryDuration`; a returned prof
 most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do not depend on the
 duration cap; the cap is an accepted-output rule for the solver.
 
-**Range and bound status.** The `brake` binary still has the old range and the old bounds:
-`check_range` requires `v_max, a_max, j ∈ [1e-6, 1e6]`, an invalid input returns the empty
-(all-zero) profile rather than an error, there is no duration error for a stop longer than `7e3 s`,
-and its old contract gives `|a| ≤ (1 + 1e-12) a_max`, `|v| ≤ (1 + 1e-12) v_max`,
-`T ≤ T_stop < 1e13`, `|v_end| < 1e-8`, `|a_end| < 1e-8`, and
-`|T − T_opt| ≤ 8·2⁻⁵²·T_opt + 4·2⁻¹⁰⁷⁴`.
-The new accuracy bounds below are relative/ulp-floored (with `u = 2⁻⁵³`); the rest bounds use the
-derived constants `75u` and `22u` (the tighter `42u`/`11u`, or `44u`/`12u`, are targets that need
-the proof/code tightened; `44u`/`12u` fail on the wide sample). `docs/wide-limit-bounds.md` proposes
-the downward-bias proof and relative rest estimates, not yet written. The current binary does not
-yet accept either the range or the new bounds.
+**Range and bound status.** The `brake` crate implements and proves this spec: the range and errors above,
+exact limits on `|a|` and `|v|`, `T ≤ T_stop` and `T ≤ 7e3 s`, the relative rest bounds with `75u` and `22u`, and
+the optimality bounds below (`u = 2⁻⁵³`). Whether the headroom condition holds and whether the least stop duration
+exceeds `7e3 s` are decided in exact arithmetic when floating point is too close to tell
+([`check.rt`](../rattle/brake/src/check.rt)). The `42u`/`11u` rest bounds remain unproved targets.
 
 ## What `stop` guarantees
 
@@ -114,9 +108,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 
 1. **Safe:** `#[total]`, terminates without panicking and returns finite fields.
 2. **Within limits:** every `|ji| ≤ j` exactly. The required bound is
-   `|a(s)| ≤ a_max` and `|v(s)| ≤ v_max` exactly (a target; the existing proof allows
-   `1 + 22·2⁻⁵³` times each limit, and `docs/wide-limit-bounds.md` proposes a sign and monotonicity
-   proof, not yet written). Rounded phase times can move an acceleration switch and change the
+   `|a(s)| ≤ a_max` and `|v(s)| ≤ v_max` exactly. Rounded phase times can move an acceleration switch and change the
    integrated velocity, including at a state with zero headroom; the proof must handle this without
    the old `1 + 1e-12` slack. Acceleration extrema are at phase endpoints. Velocity extrema are at
    endpoints or interior zeros of acceleration.
@@ -186,7 +178,9 @@ out:  id ok d1 j1 d2 j2 d3 j3 d4 j4 v_end a_end
 Starting with the input `v0, a0`, for each phase in order compute
 `next_a = a + ji*di`, then `next_v = v + (a + next_a)*(di*0.5)`, then assign
 `a = next_a, v = next_v`. Use one f64 round-to-nearest, ties-to-even per operation
-and no fused operations. Report the resulting `v_end, a_end`. Write numbers with
+and no fused operations. Report the resulting `v_end, a_end`. A rejected input writes its error and ten zeros
+instead: `id ErrorInvalidInput 0 0 0 0 0 0 0 0 0 0`, likewise `ErrorTrajectoryDuration`.
+Write numbers with
 shortest round-trip or 17 significant digits. I/O and parsing are outside the verified
 function.
 
@@ -198,8 +192,10 @@ time-optimal stop (velocity interface, target velocity and acceleration 0):
 - No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound uses **99.95 %** of it.
 - On these states the two-phase stop of `Brake.exists_stop` is at most **1.67×** as long as the optimal stop.
 
-`tests/check_profiles.py brake CASES RESULTS --strict` checks the binary's rows, recomputes
-the end values, and checks the real whole-profile limits, total time bound, endpoints and
-optimal envelope time with rational arithmetic. `tests/brake.py cases --profiles` includes
+`tests/check_profiles.py brake CASES RESULTS --strict` checks the binary's rows, including which inputs
+are rejected and with which error, recomputes the end values, and checks the real whole-profile limits,
+total time bounds, endpoints and optimal envelope time with rational arithmetic. `tests/brake.py cases --profiles` includes
 the limit corners, zero and subnormal states, and states with tight velocity headroom or
 at the switch between the two stopping envelopes.
+[`tests/brake_range.py`](../tests/brake_range.py) runs the binary at the edges of the accepted range, at
+stops within a few ulps of `7e3 s`, and across the range, without Ruckig.

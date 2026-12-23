@@ -1,0 +1,113 @@
+#![dialect(Rattle)]
+
+// Which inputs are accepted: the headroom of the state and the duration of
+// the stop, both decided over the rationals when rounding cannot settle them.
+
+use crate::nat::{D, at_most, constant, decode, plus, sub, times};
+
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use neg };
+ghost { from std.Bool use cond };
+
+const UP: f64 = 4.671939192445128e195; // 2^650
+
+// |x| * 2^650, exactly. The scale turns a subnormal input into a normal one,
+// and every comparison below is homogeneous in the units.
+#[total]
+fn magnitude(x: f64) -> D
+    requires { specs.magnitude x 9 }
+    ensures value { result.0 ≡ specs.units x }
+    ensures size { result.1 ≤ 1074 }
+{
+    if x == 0.0 {
+        return constant(0, 0);
+    }
+    let scaled = x.abs() * UP;
+    decode(scaled.to_bits())
+}
+
+// Decides a0^2 <= 2 j (v_max - |v0|).
+#[total]
+pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+    requires { specs.Bounded v0 a0 v_max a_max j }
+    ensures { result ≡ true → specs.Headroom v0 a0 v_max j }
+    ensures back { result ≡ false → specs.NoHeadroom v0 a0 v_max j }
+{
+    if a0 == 0.0 {
+        return true;
+    }
+    let square = a0 * a0;
+    let bound = (j + j) * (v_max - v0.abs());
+    if (bound > 1e-100) & (square <= bound * 0.999999999999999) {
+        return true;
+    }
+    let a = magnitude(a0);
+    let twice = plus(&magnitude(j), &magnitude(j));
+    let left = plus(&times(&a, &a), &times(&twice, &magnitude(v0)));
+    at_most(&left, &times(&twice, &magnitude(v_max)))
+}
+
+// With q the square of the peak acceleration and b the initial acceleration
+// towards rest, decides whether the stop lasts at most 7e3 s:
+// (2 sqrt q - b) / j below the acceleration limit, and
+// (a_max^2 - b a_max + q) / (j a_max) above it.
+#[total]
+fn within(twice_q: &D, a: &D, braking: bool, a_max: &D, j: &D) -> bool
+    requires { twice_q.now.1 ≤ 8000 × a.now.1 ≤ 1074 × a_max.now.1 ≤ 1074 × j.now.1 ≤ 1074 }
+    ensures { result ≡ true → specs.Within (specs.half_of twice_q.now.0) (cond braking a.now.0 (neg a.now.0)) a_max.now.0 j.now.0 }
+    ensures back { result ≡ false → specs.Beyond (specs.half_of twice_q.now.0) (cond braking a.now.0 (neg a.now.0)) a_max.now.0 j.now.0 }
+{
+    let limit = times(&constant(7000, 0), j);
+    let square = times(a_max, a_max);
+    let twice_square = plus(&square, &square);
+    if at_most(twice_q, &twice_square) {
+        let bound = if braking { plus(&limit, a) } else { sub(&limit, a) };
+        if !at_most(&constant(0, 0), &bound) {
+            return false;
+        }
+        at_most(&plus(twice_q, twice_q), &times(&bound, &bound))
+    } else {
+        let left = plus(&twice_square, twice_q);
+        let cross = times(&plus(a_max, a_max), a);
+        let right = times(&plus(&limit, &limit), a_max);
+        if braking {
+            at_most(&left, &plus(&right, &cross))
+        } else {
+            at_most(&plus(&left, &cross), &right)
+        }
+    }
+}
+
+#[total]
+fn exact_short(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+    requires { specs.Bounded v0 a0 v_max a_max j }
+    ensures { result ≡ true → specs.Turned v0 a0 j (λ q b. specs.Within q b (val a_max) (val j)) }
+    ensures back { result ≡ false → specs.Turned v0 a0 j (λ q b. specs.Beyond q b (val a_max) (val j)) }
+{
+    let same = ((v0 >= 0.0) & (a0 >= 0.0)) | ((v0 <= 0.0) & (a0 <= 0.0));
+    let v = magnitude(v0);
+    let a = magnitude(a0);
+    let jerk = magnitude(j);
+    let twice_jv = times(&plus(&jerk, &jerk), &v);
+    let square = times(&a, &a);
+    // The acceleration already brakes, and not by too much to stop.
+    let braking = !same && at_most(&square, &twice_jv);
+    let twice_q = if braking || same { plus(&twice_jv, &square) } else { sub(&square, &twice_jv) };
+    within(&twice_q, &a, braking, &magnitude(a_max), &jerk)
+}
+
+// Decides whether the optimal stop lasts at most 7e3 s.
+#[total]
+pub fn short_enough<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Inputs v0 a0 v_max a_max j }
+    ensures { result ≡ true → specs.Short v0 a0 v_max a_max j }
+    ensures back { result ≡ false → specs.Long v0 a0 v_max a_max j }
+{
+    // The stop lasts at most v_max / a_max + 2 a_max / j.
+    if v_max / a_max + (a_max + a_max) / j <= 6999.999 {
+        return true;
+    }
+    exact_short(v0, a0, v_max, a_max, j)
+}

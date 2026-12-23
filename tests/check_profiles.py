@@ -28,6 +28,7 @@ EPS_STATE = Q(1, 2**52)
 ETA_STATE = Q(4, 2**1074)
 # The one-axis position spec has the wider range and relative bounds (spec/position-1dof.md).
 POSITION_L_HI, POSITION_T_HI = Q(1e9), Q(7000)
+BRAKE_L_HI, BRAKE_T_HI = Q(1e9), Q(7000)
 POSITION_PEAK = 1 + 10*U
 POSITION_MARGIN = 1 + 8*U
 # The jerk-limited position spec has the same range (spec/position-jerk-1dof.md).
@@ -65,6 +66,10 @@ def read_cases(path, program):
             require(case_id not in cases, "duplicate case ID")
             width = 7 if program in ("velocity_state", "position_jerk_state") else 6
             require(len(tokens) == width and tokens[0] == KINDS[program], "incorrect input format")
+            if program == "brake":
+                # Any binary64 is a case: the program has to reject the bad ones.
+                cases[case_id] = tuple(map(float, tokens[1:]))
+                continue
             if program == "scurve":
                 # Any binary64 input, also a non-finite one: scurve_result expects the spec's error.
                 cases[case_id] = tuple(map(float, tokens[1:]))
@@ -291,7 +296,7 @@ def position_jerk_result(case, status, fields):
     check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
 
 
-def replay(v0, a0, limit, jerk, phases, v_max=None):
+def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
     a, v = a0, v0
     float_a, float_v = float(a0), float(v0)
     t = 0
@@ -300,13 +305,13 @@ def replay(v0, a0, limit, jerk, phases, v_max=None):
         require(d >= 0, "negative phase duration")
         require(abs(j) <= jerk, "jerk over limit")
         next_a = a + j*d
-        require(max(abs(a), abs(next_a)) <= (1 + LIMIT_TOL)*limit, "acceleration over limit")
+        require(max(abs(a), abs(next_a)) <= (1 + slack)*limit, "acceleration over limit")
         next_v = v + (a + next_a)*d/2
         if v_max is not None and j and 0 < -a/j < d:
-            require(abs(v - a*a/(2*j)) <= (1 + LIMIT_TOL)*v_max,
+            require(abs(v - a*a/(2*j)) <= (1 + slack)*v_max,
                     "velocity over limit inside phase")
         if v_max is not None:
-            require(max(abs(v), abs(next_v)) <= (1 + LIMIT_TOL)*v_max, "velocity over limit")
+            require(max(abs(v), abs(next_v)) <= (1 + slack)*v_max, "velocity over limit")
         a, v = next_a, next_v
         t += d
         next_float_a = float_a + fj*fd
@@ -315,13 +320,37 @@ def replay(v0, a0, limit, jerk, phases, v_max=None):
     return t, v, a, (float_v, float_a)
 
 
-def brake_result(case, fields):
-    v0, a0, limit, jerk, v_max = case
-    t, v, a, reported = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max)
-    require(t <= v_max/limit + 2*limit/jerk < T_HI, "stop exceeds the time bound")
+def brake_error(case):
+    """The error the brake spec asks for, or None."""
+    if not all(map(math.isfinite, case)):
+        return INVALID
+    v0, a0, limit, jerk, v_max = map(Q, case)
+    if not (all(L_LO <= x < BRAKE_L_HI for x in (limit, jerk, v_max))
+            and abs(v0) <= v_max and abs(a0) <= limit and a0*a0 <= 2*jerk*(v_max - abs(v0))):
+        return INVALID
+    if compare_brake_time(BRAKE_T_HI, v0, a0, limit, jerk) < 0:
+        return TOO_LONG
+    return None
+
+
+def brake_residual(k, limit):
+    return k*U*limit + 4*ETA*max(1, limit)
+
+
+def brake_result(case, status, fields):
+    error = brake_error(case)
+    if error:
+        require(status == error and not any(fields), f"expected {error}")
+        return
+    require(status == "ok", "invalid result status")
+    v0, a0, limit, jerk, v_max = map(Q, case)
+    t, v, a, reported = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max, slack=0)
+    require(t <= v_max/limit + 2*limit/jerk, "stop exceeds the time bound")
+    require(t <= BRAKE_T_HI, "duration over limit")
     require(v0 != 0 or a0 != 0 or t == 0, "invalid stationary profile")
-    require(abs(v) < END_TOL and abs(a) < END_TOL, "profile misses rest")
-    require(fields[8:] == reported, "incorrect reported endpoint")
+    require(abs(v) <= brake_residual(75, v_max) and abs(a) <= brake_residual(22, limit),
+            "profile misses rest")
+    require(tuple(fields[8:]) == reported, "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
 
 
@@ -533,16 +562,16 @@ def check(program, cases_path, results_path):
                 position_result(cases[case_id], status, fields)
             elif program == "position_jerk":
                 position_jerk_result(cases[case_id], status, fields)
+            elif program == "brake":
+                brake_result(cases[case_id], status, fields)
             else:
                 require(status == "ok", "invalid result status")
                 if program == "position_jerk_state":
                     position_jerk_state_result(cases[case_id], fields)
                 elif program == "velocity_state":
                     velocity_state_result(cases[case_id], fields)
-                elif program == "position_state":
-                    position_state_result(cases[case_id], fields)
                 else:
-                    brake_result(cases[case_id], fields)
+                    position_state_result(cases[case_id], fields)
         except (ValueError, OverflowError) as error:
             raise ValueError(f"{results_path}:{lineno} ({case_id}): {error}") from error
     missing = cases.keys() - seen

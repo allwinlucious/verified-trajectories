@@ -314,10 +314,11 @@ stop itself meets the deadline. For valid inputs the sum of the four
 phase durations is within `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum.
 On the input side, Lean's `0 < vMax`, `0 < aMax` and `0 < j`, `|v0| ≤ vMax`,
 `|a0| ≤ aMax` and `a0 ^ 2 ≤ 2 * j * (vMax - |v0|)` all become
-`specs.Inputs v0 a0 v_max a_max j`, where the limits also have a positive
-lower bound and are finite, and since `stop` has no `requires` they appear
-as the antecedent of the `specs.Inputs … → specs.Optimal …` implication
-on its `ensures` line.
+`specs.Inputs v0 a0 v_max a_max j`, where the limits are also finite and in
+`[1e-6, 1e9)`. `stop` has no `requires`: it returns an error for other inputs,
+and for a stop longer than `7e3 s`, so `Optimal` holds of every profile it
+does return (`specs.OnOk1`). `Optimal` also bounds `best` and the returned
+duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 
 [lean/Trajectories/Brake.lean:455-458](../lean/Trajectories/Brake.lean#L455-L458)
 
@@ -356,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:206-216](../rattle/brake/specs/Lib.antt#L206-L216)
+[rattle/brake/specs/Lib.antt:239-251](../rattle/brake/specs/Lib.antt#L239-L251)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -369,13 +370,15 @@ Optimal v0 a0 vm am j p =
     (best : ℝ)
     × Motion.IsLeast (real v0) (real a0) (real vm) (real am) (real j) best
     × R.◌≤◌ best (rat (val vm / val am + nat 2 * val am / val j))
+    × R.◌≤◌ best (rat (nat 7000))
     × Accurate best p
+    × Brief p
 ```
 
-[rattle/brake/src/motion.rt:55-55](../rattle/brake/src/motion.rt#L55-L55)
+[rattle/brake/src/motion.rt:68-68](../rattle/brake/src/motion.rt#L68-L68)
 
 ```rt
-    ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
 ```
 
 ## velocity_state

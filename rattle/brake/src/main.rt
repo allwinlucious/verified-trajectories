@@ -1,9 +1,11 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
+mod check;
 mod motion;
+mod nat;
 
-use motion::stop;
+use motion::{Error, stop};
 
 fn advance(v: f64, a: f64, d: f64, jerk: f64) -> (f64, f64) {
     let next_a = a + jerk * d;
@@ -56,8 +58,9 @@ fn main() {
             let mut i: usize = 0;
             while i < cases.len() {
                 let c = cases[i];
-                let p = stop(c.0, c.1, c.2, c.3, c.4);
-                checksum += (p.d1 + p.d2) + (p.d3 + p.d4);
+                if let Ok(p) = stop(c.0, c.1, c.2, c.3, c.4) {
+                    checksum += (p.d1 + p.d2) + (p.d3 + p.d4);
+                }
                 i += 1;
             }
             rep += 1;
@@ -92,7 +95,17 @@ fn main() {
         let a_max = fields.next().unwrap().parse::<f64>().unwrap();
         let j = fields.next().unwrap().parse::<f64>().unwrap();
         let v_max = fields.next().unwrap().parse::<f64>().unwrap();
-        let p = stop(v0, a0, v_max, a_max, j);
+        let p = match stop(v0, a0, v_max, a_max, j) {
+            Ok(p) => p,
+            Err(Error::InvalidInput) => {
+                println!("{} ErrorInvalidInput 0 0 0 0 0 0 0 0 0 0", id);
+                continue;
+            }
+            Err(Error::TrajectoryDuration) => {
+                println!("{} ErrorTrajectoryDuration 0 0 0 0 0 0 0 0 0 0", id);
+                continue;
+            }
+        };
         let (v, a) = advance(v0, a0, p.d1, p.j1);
         let (v, a) = advance(v, a, p.d2, p.j2);
         let (v, a) = advance(v, a, p.d3, p.j3);

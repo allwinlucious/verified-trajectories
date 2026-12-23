@@ -15,7 +15,7 @@ The accepted input range for every solver is our own specification:
 **Owner decisions now reflected in the specs.** Accuracy at large values is relative to the value and
 ulp-floored, as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed
 absolute decimals that binary64 cannot hold are replaced. The specs state the new relative/ulp-floored
-bounds. `velocity`, `position`, `scurve` and `position_jerk` now implement their new ranges and bounds (2026-12-23);
+bounds. `velocity`, `position`, `scurve`, `position_jerk` and `brake` now implement their new ranges and bounds (2026-12-23);
 the other binaries still enforce the old range and old bounds. The tables and
 per-crate "Bounds" notes below record the old bounds and the diagnosis that led to the replacements;
 where they say "flagged for re-derivation" or list an old loose bound, the specs now use the replacement
@@ -32,8 +32,8 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-The `velocity`, `position`, `scurve` and `position_jerk` crates now implement and prove them. Every other binary still validates its old range
-and has no error behaviour.
+The `velocity`, `position`, `scurve`, `position_jerk` and `brake` crates now implement and prove them. Every other
+binary still validates its old range and has no error behaviour.
 
 ## Error bounds at a limit of 1e9
 
@@ -197,6 +197,9 @@ section is the plan that was made from the old code.
 `P_TOL = 1e-8` is `1e-5` ulp at `7e12`; duration accuracy at `7e3` is `1.2434e-11`.
 
 ### brake
+
+**Done (2026-12-23).** The crate is reproved for the new range with exact limits and the errors; see its
+[notes](../rattle/brake/NOTES.md). What follows describes the code before that.
 
 **Old domain:** `v_max, a_max, j ∈ [1e-6, 1e6]`, state within the limits and
 `a0² ≤ 2j(v_max − |v0|)`.
