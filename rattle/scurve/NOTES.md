@@ -72,12 +72,11 @@ Run the following inside the respective Docker services from the project root (t
 ```sh
 # rattle
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //scurve/...)
-python3 tests/cases_duration.py jerk --profiles -n 40000 > build/cases_scurve.txt
+python3 tests/cases.py scurve --profiles -n 40000 > build/cases_scurve.txt
 rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.txt
-python3 tests/check_profiles.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
+python3 tests/check.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 # py
 python -m unittest discover -s tests -p 'test_*_checker.py'
-python tests/reference/test_check_profiles.py
 ```
 
 `bazel build //scurve/...` passes with its verdict, and the query for unproved modules, axioms and

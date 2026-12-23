@@ -70,8 +70,8 @@ ramp's hold with the rounded rise.
 Measured, not proved, under x86-64 emulation on an Apple Silicon Mac. On the 20,046 generated cases (limits up to
 `1e6`) a call takes 53 µs on average, against 49 µs for the previous binary on the same machine; the 8% goes into the
 input checks and the two quick tests above. Every profile of those cases is byte-identical to the previous binary's.
-The wider range has slower inputs that the previous binary refused: over 3,800 edge-heavy inputs of
-`position_jerk_state_range.py`, the median answered call took 0.3 ms and the slowest 15 ms (a displacement of
+The wider range has slower inputs that the previous binary refused: over 3,800 edge-heavy inputs of the range test
+(`range_test.py range position_jerk_state`), the median answered call took 0.3 ms and the slowest 15 ms (a displacement of
 `5e-17` next to a jerk limit just under `1e9`).
 
 On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
@@ -95,36 +95,39 @@ sources at `build/rattle-src`.
 ```sh
 # rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_jerk_state/...)
-python3 tests/position_jerk_state_range.py rattle/bazel-bin/position_jerk_state/position_jerk_state
-python3 tests/position_jerk_state_optimality.py rattle/bazel-bin/position_jerk_state/position_jerk_state
+python3 tests/range_test.py range position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state
+python3 tests/range_test.py edges position_jerk_state rattle/bazel-bin/position_jerk_state/position_jerk_state
 # py service
-python tests/pjstate.py cases > build/cases_pjstate.txt
+python tests/cases.py position_jerk_state > build/cases_pjstate.txt
 # rattle service
 rattle/bazel-bin/position_jerk_state/position_jerk_state < build/cases_pjstate.txt > build/results_pjstate.txt
 # py service
-python tests/check_profiles.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
+python tests/check.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
-docker compose run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
+docker compose -p verified-trajectories run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
 # py service
-python tests/pjstate.py check build/cases_pjstate.txt build/ruckig_pjstate.txt --strict
-python tests/position_jerk_state_optimality.py build/cases_pjstate.txt build/results_pjstate.txt build/ruckig_pjstate.txt
+python tests/check.py position_jerk_state build/cases_pjstate.txt build/ruckig_pjstate.txt --oracle --strict
+python tests/range_test.py compare position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt build/ruckig_pjstate.txt
 ```
 
 Results on the built binary, using exact fractions:
 
-- `position_jerk_state_range.py`: 58,711 cases at the edges of the range and across it, 27,120 of them refused for
-  their duration and 45 as invalid, no failures. The largest shares of the bounds used were 0.999 of the velocity
-  allowance over the limit, 0.50 of the final velocity error and 0.56 of the position error; the acceleration never
-  exceeded `a_max`. The worst duration error was `0.991·2⁻⁵²·T*`, among durations above 1e-290 s.
-- `check_profiles.py`: all 20,046 profiles of the corpus pass, and they are byte-identical to the previous binary's.
-  The 424 edge cases of `position_jerk_state_optimality.py` pass.
+- `range_test.py range position_jerk_state`: 58,711 cases at the edges of the range and across it, 27,120 of them
+  refused for their duration and 45 as invalid, no failures. The largest shares of the bounds used were 0.999 of the
+  velocity allowance over the limit, 0.50 of the final velocity error and 0.56 of the position error; the acceleration
+  never exceeded `a_max`. The worst duration error was `0.991·2⁻⁵²·T*`, among durations above 1e-290 s.
+- `check.py position_jerk_state --strict`: all 20,046 profiles of the corpus pass the strict rational checks, and they
+  are byte-identical to the previous binary's. The 424 edge cases of `range_test.py edges position_jerk_state` pass.
+  The checker compares rational time probes with T* exactly by evaluating the displacement envelope at each probe.
 
 The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 2000`), not the new
-range. There, `position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic after an exact branch
-decision and divides the absolute error by the binary64 spacing at T* rounded to binary64. The largest error was
-1.725251 ulp for this binary (`pj18363_random`); the profiles are the ones measured before. Ruckig's largest, outside
-the four known differences in the spec, was 50.720733 ulp (`pj17296_random`).
+range. There, `range_test.py compare position_jerk_state` evaluates T* with 80-digit Decimal arithmetic after an exact
+branch decision and divides the absolute error by the binary64 spacing at T* rounded to binary64; just below a power
+of two, rounding up can double the spacing. The largest error was 1.725251 ulp for this binary (`pj18363_random`);
+the profiles are the ones measured before. Ruckig's largest, outside the four known differences in the spec, was
+50.720733 ulp (`pj17296_random`). Among the four is a zero T* where Ruckig returns a loop, which makes its error in
+ulps about 10³²⁴.
 
 **What a small distance can lose.** The position allowance scales with `v_max·T`, at most about `0.0125` at
 `v_max = 1e9`, `T = 7e3`, so for a target closer than that it is larger than the distance asked for. The earlier

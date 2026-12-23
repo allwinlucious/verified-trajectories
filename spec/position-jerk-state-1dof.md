@@ -314,10 +314,10 @@ changing time.
 
 ## Checked by tests
 
-[`tests/position_jerk_state_range.py`](../tests/position_jerk_state_range.py) runs the built binary on 58,711 cases at
+[`tests/range_test.py`](../tests/range_test.py) (`range position_jerk_state`) runs the built binary on 58,711 cases at
 the edges of the range and across it and judges every answer against this spec with exact fractions: no failures.
 
-[`tests/pjstate.py`](../tests/pjstate.py) compares `D` with `D₀` exactly on the
+[`tests/check.py`](../tests/check.py) (`selftest position_jerk_state`) compares `D` with `D₀` exactly on the
 binary64 inputs, then evaluates the ramp equations and bisects the crossing
 in 50-digit Decimal arithmetic. It checks the shape cases, both symmetries,
 the rest-to-rest specialization, a feasible-duration gap and both large-jerk

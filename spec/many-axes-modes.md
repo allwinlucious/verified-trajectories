@@ -254,7 +254,7 @@ fallback), disabled axes, replanning, and every float-level guarantee are unprov
 |---|---|
 | the two blocked examples above | `T = 4`, both axes on target at `T` |
 | rest to rest, 2–8 axes, `Time` | `T = max Tᵢ*` |
-| random states, 2–8 axes, `Time` | common duration agrees with `tests/sync.py`; every axis passes guarantee 1 |
+| random states, 2–8 axes, `Time` | common duration agrees with `tests/check.py`; every axis passes guarantee 1 |
 | the phase example above, `Time` and `Phase` | `10.1` and `12`; with `Phase`, `p₁(t) = p₂(t)` |
 | collinear input with a negative `uᵢ` and one `uᵢ = 0` | straight line; the zero axis stays |
 | collinear input, one component changed by 1 ulp | fallback to `Time`, reported |

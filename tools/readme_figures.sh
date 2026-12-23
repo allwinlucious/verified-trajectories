@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 BIN=${BIN:-/work/rattle/bazel-bin}
 dc() { docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T "$@"; }
 
-dc py python tools/readme_figures.py cases
+dc py python tools/benchmark.py readme cases
 # position_jerk_state takes about 10 ms a case, so its cases are split into parts that run side by side.
 dc -e BIN="$BIN" rattle bash -euc '
   cd build/readme && rm -f ./*.out ./*.part.*
@@ -22,5 +22,5 @@ dc -e BIN="$BIN" rattle bash -euc '
   for pid in "${pids[@]}"; do wait "$pid"; done
   for t in *.txt; do cat "${t%.txt}".part.??.res > "${t%.txt}.out"; done
   rm -f ./*.part.*'
-dc py python tools/readme_figures.py measure
-dc py python tools/readme_figures.py plot
+dc py python tools/benchmark.py readme measure
+dc py python tools/benchmark.py readme plot

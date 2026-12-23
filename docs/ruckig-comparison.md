@@ -25,7 +25,7 @@ The comparisons from any state are in their specs, each with its known differenc
 [the general case](../spec/position-jerk-general-1dof.md).
 
 The verified x86-64 **velocity binary** was run on the same **81,079 velocity inputs**. It passed
-[`tests/check.py --strict`](../tests/check.py) on the full spec range, with a worst `fastest` duration error
+[`tests/check.py`](../tests/check.py) (`velocity --strict`) on the full spec range, with a worst `fastest` duration error
 of **0.92 ulp**. On the shared range, all **16,058** `fastest` durations were identical. Of the **33,575**
 `with_duration` cases where both implementations met the requested time within tolerance, **33,573**
 durations were identical and two differed by at most **1 ulp**. The strict check also confirmed that Rattle rejects the infeasible
@@ -40,7 +40,7 @@ The plots use the checkers' ulp convention, where one unit is `2^-52` times the 
 The optimum panels omit zero reference times and the six empty `fastest` profiles. The `with_duration`
 panel uses accepted requests and measures error against `t_f`. The braking error panel evaluates the proved
 optimal envelope directly at 50-digit precision and uses a symmetric log horizontal scale to show the tail
-up to **15.14 ulp**. The separate [envelope search test](../tests/stop_opt.py) uses a relative tolerance of `1e-8`.
+up to **15.14 ulp**. The brake comparison in [`tests/check.py`](../tests/check.py) (`brake --oracle`) uses a relative tolerance of `1e-8` for the envelope search.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-braking-bound-dark.png">
@@ -51,7 +51,7 @@ The braking harness asks for zero terminal velocity and acceleration using Rucki
 `v_max` defines the admissible initial states and the bound in the test. The harness compares stop times
 and leaves continuous limit satisfaction to the [braking proof](../lean/Trajectories/Brake.lean).
 To regenerate both plots after running the harness, run
-`docker compose run --rm py python tools/ruckig_plots.py`. [Plot script](../tools/ruckig_plots.py)
+`docker compose run --rm py python tools/benchmark.py ruckig`. [Plot tool](../tools/benchmark.py)
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
@@ -74,8 +74,8 @@ and uses the Euclidean limits directly. Those differences in the task and limits
 | 90° | 3 | 12.39922 | 12.46909 | 16.50000 |
 
 The proved time without a jerk limit is a lower bound for the jerk-limited blend. The numerical blend
-times come from the discretized problem in [`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py). The
-proved values use the zone formula and were cross-checked with [`tools/blend.py`](../tools/blend.py).
+times came from the removed discretized-problem script; the proved values use the zone formula and were
+cross-checked with the removed blend script (both in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 
 **Discrepancies found while writing and testing the specs**
 

@@ -7,9 +7,7 @@ from fractions import Fraction
 from io import StringIO
 from pathlib import Path
 
-from check_profiles import _t_star_dec, check, compare_position_jerk_state_time
-from position_jerk_state_optimality import compare
-
+from check import _t_star_dec, check, compare_position_jerk_state_time, compare_position_jerk_state_optimality as compare
 
 class PositionJerkStateChecker(unittest.TestCase):
     def verify(self, case, result, error=None, status="ok"):
@@ -129,7 +127,6 @@ class PositionJerkStateChecker(unittest.TestCase):
                 with self.subTest(case=case, sign=sign):
                     probe = Fraction(t) + sign*tiny
                     self.assertEqual(compare_position_jerk_state_time(probe, *case), sign)
-
 
 if __name__ == "__main__":
     unittest.main()

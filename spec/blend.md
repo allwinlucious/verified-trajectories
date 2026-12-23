@@ -99,7 +99,7 @@ a polynomial inequality in `q` and `k`, written as a sum of nonnegative terms.
 **The `θ ≤ 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
 the cost density by `δ (2 cos φ − 1)`, which is negative for `|φ| > 60°`. So for `θ > 120°`, slowing a little in
 the middle of each arc is strictly faster, even when the zone is huge (`BlendSharp.zone_not_optimal`; both directions
-together are `zone_isLeast_iff_le_two_pi_div_three`). Numerically (`tools/blend_ocp.py`), the
+together are `zone_isLeast_iff_le_two_pi_div_three`). Numerically (the removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`), the
 full-speed blend loses 0.9% of `V/A` at 165° and 1.45% at 170°, the same at every zone radius. In that regime the
 optimal velocity curve leaves the circle: in velocity space the cost `(1 − ⟨v, e⟩)|dv|` has catenaries as
 geodesics.
@@ -128,8 +128,8 @@ extra time `(V/A) D(θ)` is
 | 165° | 0.887784 | 0.896904 | 9.1e-3 | 0.9301 | 40.7° |
 | 178° | 1.077024 | 1.106991 | 3.0e-2 | 0.8663 | 35.4° |
 
-([`tools/blend_fast.py`](../tools/blend_fast.py).) Two independent computations agree: the shortest path in
-velocity space on a grid, and the direct minimum-time solution of the whole motion (`tools/blend_ocp.py`). The
+(the removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`). Two independent computations agree: the shortest path in
+velocity space on a grid, and the direct minimum-time solution of the whole motion (both by removed scripts, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`). The
 catenary values are below both by about 1e-4, their discretization error.
 
 **Stopping is not faster.** Stopping at `B` is an allowed blend, so the optimum is never slower than it, and it is
@@ -233,8 +233,8 @@ numerical tools in `tools/` work in their stated units over the reals.
   - `zone_lower_bound_tight`: the zone-size lower bound for tight zones.
   - `turnAccel_isLeast`, `turnAccel_isLeast2`: scenario 2 with the acceleration limit, symmetric and asymmetric,
     with `ρ = max(V/ω, V²/A)`. When the turn rate binds, any `θ < π`.
-- Checked numerically: [`tools/blend_ocp.py`](../tools/blend_ocp.py) solves the minimum-time problem directly
-  (CasADi and IPOPT), and [`tools/blend_calib.py`](../tools/blend_calib.py) checks the calibration's inequalities
+- Checked numerically (removed blend scripts, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`): the minimum-time problem was solved directly
+  (CasADi and IPOPT), and the calibration's inequalities were checked
   on a fine grid for every pair of knees up to 60°.
 - Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/BlendJerk.lean), in the general
   model of [`BlendAstra`](../lean/Trajectories/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
@@ -256,15 +256,15 @@ numerical tools in `tools/` work in their stated units over the reals.
 - Independent attempt ([`docs/blend-astra.md`](../docs/blend-astra.md)): exact jerk-limited optima for a family with
   matched legs, proved slowdown before a tight zone, jerk-limited constructions (upper bounds), and `T ≥ θ/ω` for every
   turn-rate trip, stops included.
-- Numerically ([`tools/blend_ocp_jerk.py`](../tools/blend_ocp_jerk.py)): with the jerk limit, the optimum in a big zone
+- Numerically (removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`): with the jerk limit, the optimum in a big zone
   still runs at full speed, and it is slower than `zoneTime` by about `0.1–0.3 · A/J` (at 60°–90°), so the proved
   lower bound is tight as `J → ∞`. The full-speed construction with the turn rate raised as fast as the jerk limit
-  allows (`V√(w'² + w⁴) = J`, [`tools/blend_plots.py`](../tools/blend_plots.py)) matches the numerical optimum to
+  allows (`V√(w'² + w⁴) = J`) matches the numerical optimum to
   within the solver's discretization error at every `J` tried, so it is very likely the exact optimum. The linear
   ramps of `jerkZone_upper` cost about 3 % more extra time.
 - Proved in Lean, [`Trajectories.BlendSharp`](../lean/Trajectories/BlendSharp.lean): `zone_not_optimal`, for
   `120° < θ < 180°` and `(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`, `r ≤ L1, L2`, some allowed trip is strictly faster
   than `zoneTime` (a mirrored polynomial inward bump on the arc beyond 60°). So the 120° threshold is exact.
-- Computed, not proved: the fastest blend above 120° (catenaries), [`tools/blend_fast.py`](../tools/blend_fast.py).
+- Computed, not proved: the fastest blend above 120° (catenaries), by a removed blend script (in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 - Open: a proof that the full-speed construction is the exact jerk-limited optimum (the real problem; proved to within
   `τ(1 − cos(θ/2))`); the exact optimum for tight zones; a proof of the catenary blend's optimality above 120°. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.

@@ -284,7 +284,7 @@ lower bound between the two orientations without changing time.
 
 ## Checked by tests
 
-[`tests/pstate.py`](../tests/pstate.py) checks `T*` and the blocked-interval formula against Ruckig's public
+[`tests/check.py`](../tests/check.py) (`selftest position_state`) checks `T*` and the blocked-interval formula against Ruckig's public
 position-control API (`oracle/ruckig/harness.cpp`, kind `pstate D v0 vf v_max a_max`, `max_jerk` left at
 infinity, current and target accelerations 0) on 20,000 random states plus 352 edge cases covering all five
 shapes, rest-to-rest moves, `D = 0`, moving away from the target, overshoot-and-return, exact `±v_max`

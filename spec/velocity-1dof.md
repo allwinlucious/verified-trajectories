@@ -148,7 +148,7 @@ fetched at a pinned commit when the tests build, and none of its code is in this
 
 - Random inputs across the old allowed ranges, plus every corner: `±V`, `A_LO`, `A_HI`, `T_LO`, `T_HI`,
   `v0 = vf`, and `vf − v0` of one ulp. The Ruckig comparison still uses the old ranges.
-  `tests/velocity_range.py` checks the binary against this spec over the new range, without Ruckig.
+  `tests/range_test.py velocity` checks the binary against this spec over the new range, without Ruckig.
 - For each input, both answers must meet this spec. Durations must agree to `1e-12` relative, and
   `with_duration` must succeed or fail on the same inputs.
 - Every disagreement is listed in the test report with its input. It is then either a gap in this spec,

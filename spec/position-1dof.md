@@ -173,8 +173,8 @@ or 17 significant digits. I/O and parsing are outside the verified functions.
 The tests compare `T*` with Ruckig's duration, through its public API: position interface, one DoF,
 `max_jerk` at its default (infinity), current and target velocity and acceleration 0.
 The Ruckig harness parses the same case lines and reports its fastest result.
-`tests/check_profiles.py position CASES RESULTS --strict` checks the binary's rows, recomputes
+`tests/check.py position CASES RESULTS --strict` checks the binary's rows, recomputes
 the end values, and checks the real limits, duration, distance, feasibility and optimum
-with rational arithmetic. `tests/cases_duration.py position --profiles` includes the
+with rational arithmetic. `tests/cases.py position --profiles` includes the
 range corners, adjacent floats at regime and feasibility boundaries, subnormal distances and every
 kind of rejected input.

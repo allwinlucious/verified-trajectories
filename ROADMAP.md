@@ -139,7 +139,7 @@ radius.
 | Zone, the turn fits, `θ ≤ 118.7°` | Full-speed arc – straight – arc from the circle is fastest; a calibration in velocity space (`BlendZone.zone_isLeast`, `zone_lower_bound`) | ✅ |
 | Turn rate with an acceleration limit | Arc – straight – arc with `ρ = max(V/ω, V²/A)`, symmetric and asymmetric (`BlendZone.turnAccel_isLeast`, `…2`) | ✅ |
 | Zone, tight | Proved bracket: the slow arc above (`slowArc_mem`), a zone-size bound below (`zone_lower_bound_tight`); the optimum in between, numerically | 🟡 bracket proved, exact optimum open |
-| Zone, `θ > 120°` | Full speed is no longer fastest, proved (`BlendSharp.zone_not_optimal`); the fastest blend follows catenaries in velocity space, computed (`tools/blend_fast.py`) | 🟡 threshold proved, optimum computed |
+| Zone, `θ > 120°` | Full speed is no longer fastest, proved (`BlendSharp.zone_not_optimal`); the fastest blend follows catenaries in velocity space, computed (removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`) | 🟡 threshold proved, optimum computed |
 | Jerk limit everywhere, lower bounds | The speed-and-acceleration optima bound every jerk-limited blend from below, in a general model with revisits and stops (`BlendJerk.jerkZone_lower`, `jerkRate_lower`) | ✅ |
 | Jerk limit everywhere, the optimum | A full-speed blend with its turn rate ramped within the jerk limit is feasible, so the optimum lies within `τ(1 − cos(θ/2)) ≤ (2A/J)(1 − cos(θ/2))` of the lower bound (`BlendJerkUpper.jerkZone_bracket2`, `jerk_gap_le`, `jerkRate_bracket2`). Numerically, the construction with the fastest ramp is the optimum | 🟡 bracket proved, exact optimum open |
 

@@ -110,13 +110,13 @@ Items 1 to 3 over the reals are proved in Lean: `Trajectories.VelocityState1D.ex
 
 ## Checked by tests
 
-[`tests/vstate.py`](../tests/vstate.py) evaluates `T*` with an exact rational direct-ramp branch decision
+[`tests/check.py`](../tests/check.py) (`selftest velocity_state`) evaluates `T*` with an exact rational direct-ramp branch decision
 followed by 50-digit decimal arithmetic on 20,000 random states plus 310 edge cases (zero-time rest, braking,
 S-curves including translated float differences, acceleration reversals, shape-case and saturation boundaries,
 jump discontinuities including sub-50-digit perturbations, zero-duration collapse, and exact `|a0| = a_max`
 or `|af| = a_max`):
 
-- **Exact math self-test (`python tests/vstate.py`):** on all 20,310 cases, verifies mirror and time-reversal
+- **Exact math self-test (`python tests/check.py selftest velocity_state`):** on all 20,310 cases, verifies mirror and time-reversal
   symmetry, specialization identities against `Brake` and `Jerk1D`, exact envelope attainment and optimality
   against `∫ H_T` and `∫ G_T`, explicit 3-phase ramp–hold–ramp profile reconstruction, and checker integrity
   against empty, truncated, duplicated, unknown, and nonzero-on-zero outputs.
@@ -138,7 +138,7 @@ or `|af| = a_max`):
     random cases and `1.9e6 ulp` on the `Δv = −1e-6` boundary case at `a0 = af = −2`), while remaining within
     **0.42 ulp** of `T* + (|a0| + |af|) / j_max`.
 
-[`tests/velocity_state_range.py`](../tests/velocity_state_range.py) checks the built binary against this spec
+[`tests/range_test.py`](../tests/range_test.py) (`velocity_state`) checks the built binary against this spec
 over its whole range, with exact fractions: which inputs are refused and every guarantee of an accepted profile.
 
 ## Binary64 inputs and profile
