@@ -10,7 +10,17 @@ from Rattle.multi_axis.crate.needs use
     solve-holds-times-left-requires-goal, solve-holds-at_most-requires-goal,
     solve-holds-returns-then-not-at_most-clause-no-goal, solve-holds-returns-clause-yes-goal,
     solve-jerk-last-requires-clause-at_low-goal, solve-jerk-last-requires-clause-at_high-goal,
-    solve-jerk-returns-goal, solve-profile-returns-goal
+    solve-jerk-returns-goal, solve-profile-returns-goal,
+    solve-path-loop-q-preserved-goal, solve-path-last-requires-clause-short-goal,
+    solve-path-last-requires-clause-at_low-goal, solve-path-last-requires-clause-at_high-goal,
+    solve-path-returns-goal
+from Rattle.multi_axis.crate.proofs.Path use
+    limit-other, path-snoc, path-short, path-low, path-each, path-high, path-over, at-most-limit, any-grow
+from Rattle.multi_axis.crate.proofs.Words use value-mono, word-lo
+from Rattle.multi_axis.specs.Loops use Path-caps
+from Rattle.multi_axis.specs use limit-of
+from Rattle.position_jerk.specs use limit_lo
+from std.List use append-nil, append_assoc
 from Rattle.multi_axis.crate.proofs.Math use
     eq-zero, magnitude-neg, magnitude-pos, total, zero-val, negative, not-lt-zero, q_le_or_pos,
     limit-positive, times-nonneg, mono-times, loose-nonneg, one-over
@@ -20,6 +30,7 @@ use Rattle.multi_axis.specs as S
 from Rattle.multi_axis.specs use Cap, Each, Good-joint, Any, mag, grow, loose, rise, path
 from Rattle.position_jerk.specs use zero, limit_hi
 from Rattle.position_jerk.types use motion-Error, InvalidInput
+from Prim.Native.Nat use ◌≤◌ as ◌≤ₙ◌
 from RattleGenerated.Prelude use List, [], ℕ, false, true, ◌∷◌, ◌++◌, ⊤
 from RattleFloats.Ieee use Float, binary64, of_bits
 from RattleFloats.Proofs.FloatOps use neg_val
@@ -352,3 +363,118 @@ solve-profile-returns k =
           rw (at) p in
         rw way.k-is (refl, refl, refl, jerk.0, sign, rw size jerk.1)
     ]
+
+-- ---- The line's limits
+
+pub solve-path-loop-q-preserved {𝓁} : solve-path-loop-q-preserved-goal {𝓁}
+solve-path-loop-q-preserved k =
+    let inv = k.loop-q.invariant in
+    let done = inv.0 in
+    let head = k.in-Some.field-0.now in
+    let tail = k.borrow-next.new in
+    let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
+    let good = subst (Each Good-joint) split inv.2 in
+    let lim : val k.if-which-eq0.limit ≡ limit-of k.args.which head =
+      elim k.if-which-eq0.branch [
+        | inl way ↦
+          ap val way.limit-is ∙ ap (λ q. val q.1) (sym k.fields_of-q.is)
+          ∙ ap (λ n. limit-of n head) (sym way.if-which-eq0.is)
+        | inr way ↦ elim way.if-which-eq1.branch [
+          | inl one ↦
+            ap val (way.limit-is ∙ one.limit-is) ∙ ap (λ q. val q.2) (sym k.fields_of-q.is)
+            ∙ ap (λ n. limit-of n head) (sym one.if-which-eq1.is)
+          | inr other ↦
+            ap val (way.limit-is ∙ other.limit-is) ∙ ap (λ q. val q.3) (sym k.fields_of-q.is)
+            ∙ sym (limit-other k.args.which head way.if-which-eq0.is other.if-which-eq1.is)
+        ]
+      ] in
+    let size : k.exact.result.0 ≡ mag head =
+      k.exact.ensures.value ∙ k.magnitude.ensures.value.0 ∙ ap (λ q. abs (val q.0)) (sym k.fields_of-q.is) in
+    let bound : k.times.result.0 ≡ limit-of k.args.which head * k.args.far.now.0 =
+      k.times.ensures.value ∙ ap (λ z. z * k.args.far.now.0) (k.exact-2.ensures.value ∙ lim) in
+    let short1 : k.exact.result.1 ≤ₙ 20000 = omega only (k.exact.ensures.size) in
+    let short2 : k.times.result.1 ≤ₙ 20000 =
+      omega only (k.times.ensures.size, k.exact-2.ensures.size, k.requires.short) in
+    let joined : k.args.joints.now ≡ (done ++ [ head ]) ++ tail =
+      grind (append_assoc, split, inv.1) in
+    (done ++ [ head ], joined, good.1,
+     subst (Path-caps k.args.which k.args.far.now.0 (done ++ [ head ])) (sym k.push.ensures.value)
+       (path-snoc k.args.which k.args.far.now.0 done k.loop-q.caps head _ inv.3 size bound short1 short2))
+
+pub solve-path-last-requires-clause-short {𝓁} : solve-path-last-requires-clause-short-goal {𝓁}
+solve-path-last-requires-clause-short k =
+    let built = k.loop-q.invariant in
+    let caps : k.deref.result.now ≡ k.loop-q.caps = grind (k.deref.ensures.value) in
+    subst S.Short (sym caps) (path-short k.args.which k.args.far.now.0 built.0 k.loop-q.caps built.3)
+
+pub solve-path-last-requires-clause-at_low {𝓁} : solve-path-last-requires-clause-at_low-goal {𝓁}
+solve-path-last-requires-clause-at_low k =
+    let built = k.loop-q.invariant in
+    let done = built.0 in
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    let all : k.args.joints.now ≡ done = grind (append-nil, empty, built.1) in
+    let caps : k.deref.result.now ≡ k.loop-q.caps = grind (k.deref.ensures.value) in
+    let good = subst (Each Good-joint) all k.requires.valid in
+    let long = k.requires.long in
+    let longest = subst (Each (λ q. mag q ≤ k.args.far.now.0)) all long.0.0 in
+    subst (S.Under (value 4517329193108106637)) (sym caps)
+      (path-low k.args.which k.args.far.now.0 (value 4517329193108106637) done k.loop-q.caps
+         (value-nonneg 4517329193108106637 omega) (subst (λ z. z ≤ val limit_lo) (sym word-lo) (Ord.≤_refl ℚ_algebra (val limit_lo)))
+         (lin long.1 (reify atom) unfold follows in tt) good longest built.3)
+
+pub solve-path-last-requires-clause-at_high {𝓁} : solve-path-last-requires-clause-at_high-goal {𝓁}
+solve-path-last-requires-clause-at_high k every =
+    let built = k.loop-q.invariant in
+    let done = built.0 in
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    let all : k.args.joints.now ≡ done = grind (append-nil, empty, built.1) in
+    let caps : k.deref.result.now ≡ k.loop-q.caps = grind (k.deref.ensures.value) in
+    let good = subst (Each Good-joint) all k.requires.valid in
+    let long = k.requires.long in
+    let D0 : 𝟘 < k.args.far.now.0 = long.1 in
+    let some : Any (λ q. mag q ≡ k.args.far.now.0) done =
+      elim long.0.1 [
+        | inl z ↦ absurd (<_irrefl 𝟘 (subst (λ y. 𝟘 < y) z D0))
+        | inr a ↦ subst (Any (λ q. mag q ≡ k.args.far.now.0)) all a
+      ] in
+    path-high k.args.which k.args.far.now.0 (value 4741671816366391296) done k.loop-q.caps
+      word-hi D0 good some built.3 (subst (S.Under (value 4741671816366391296)) caps every)
+
+pub solve-path-returns {𝓁} : solve-path-returns-goal {𝓁}
+solve-path-returns k =
+    let built = k.loop-q.invariant in
+    let done = built.0 in
+    let empty : k.loop-q.q-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    let all : k.args.joints.now ≡ done = grind (append-nil, empty, built.1) in
+    let caps : k.deref.result.now ≡ k.loop-q.caps = grind (k.deref.ensures.value) in
+    let good = subst (Each Good-joint) all k.requires.valid in
+    let long = k.requires.long in
+    let D = k.args.far.now.0 in
+    let D0 : 𝟘 < D = long.1 in
+    let w = k.last.result in
+    let under = k.last.ensures.range.1 in
+    let spelled : k.from_bits.result ≡ of_bits binary64 w = k.from_bits.ensures.value in
+    let finite : IsFinite k.from_bits.result =
+      subst IsFinite (sym spelled) (finite-word w (omega only (under))) in
+    let is : val k.from_bits.result ≡ value w = ap val spelled ∙ word-val w (omega only (under)) in
+    let fits = subst (S.Under (value w)) caps k.last.ensures.fits in
+    let each = path-each k.args.which D (value w) done k.loop-q.caps built.3 fits in
+    let over = path-over k.args.which D (value (w +ₙ 1)) done k.loop-q.caps built.3
+          (λ u. k.last.ensures.next (subst (S.Under (value (w +ₙ 1))) (sym caps) u)) in
+    let some : Any (λ q. mag q ≡ D) done =
+      elim long.0.1 [
+        | inl z ↦ absurd (<_irrefl 𝟘 (subst (λ y. 𝟘 < y) z D0))
+        | inr a ↦ subst (Any (λ q. mag q ≡ D)) all a
+      ] in
+    let low : val limit_lo ≤ value w =
+      subst (λ z. z ≤ value w) word-lo
+        (value-mono 4517329193108106637 w k.last.ensures.range.0 (omega only (under))) in
+    let high : value w < val limit_hi =
+      at-most-limit k.args.which D (value w) done D0 good some each in
+    let next = value-next w (omega only (under)) in
+    let grows = any-grow k.args.which D (value (w +ₙ 1)) (grow (value w)) next done over in
+    ((finite, subst (λ z. val limit_lo ≤ z) (sym is) low, subst (λ z. z < val limit_hi) (sym is) high),
+     subst (λ z. Each (λ q. z * mag q ≤ limit-of k.args.which q * D) k.args.joints.now) (sym is)
+        (subst (Each (λ q. value w * mag q ≤ limit-of k.args.which q * D)) (sym all) each),
+     subst (λ z. Any (λ q. limit-of k.args.which q * D < grow z * mag q) k.args.joints.now) (sym is)
+        (subst (Any (λ q. limit-of k.args.which q * D < grow (value w) * mag q)) (sym all) grows))
