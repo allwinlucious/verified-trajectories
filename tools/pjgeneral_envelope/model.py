@@ -62,12 +62,15 @@ def pick(w, l, r, a, b, f):
 def fast(v, r, a, y): return v <= (r + y*y if y <= a else r + a*y)
 def above(l, r, b, f, y): return 0 <= y and -f <= y and (not hill(l, r, b) or hollow(l, r, b) <= y*y)
 def reach_high(w, l, r, v, a, b, f, y): return above(l, r, b, f, y) and (fast(v, r, a, y) or area_ge(w, l, r, a, y))
+def within(t, inside, after, hit, past): return inside and (after or hit or t and past)
+def ramp_inside(l, r, a, f, y): return -f <= y and (0 <= y or y*y <= junction(l, r, a))
+def held_after(l, r, a, y): return 0 <= y or y*y <= junction(l, r, a)
+def ramp_after(l, r, b, y): return 0 <= y or hill(l, r, b) and y*y <= hollow(l, r, b)
 def reach_held(t, w, l, r, a, f, y):
-    return -f <= y and (0 <= y or y*y <= junction(l, r, a)
-        or 2*a*w <= held_area(l, r, a, y) or t and held_past(r, a, y))
+    return within(t, -f <= y, held_after(l, r, a, y), 2*a*w <= held_area(l, r, a, y), held_past(r, a, y))
 def reach_ramp(t, w, l, r, a, b, f, y):
-    return -f <= y and (0 <= y or hill(l, r, b) and y*y <= hollow(l, r, b)
-        or y*y <= junction(l, r, a) and (ramp_ge(w, l, r, y) or t and ramp_past(l, r, y)))
+    return ramp_inside(l, r, a, f, y) and within(
+        t, True, ramp_after(l, r, b, y), ramp_ge(w, l, r, y), ramp_past(l, r, y))
 def strict(s): return (s.W, s.l, s.r, s.V, s.A, s.b, s.f)
 
 # The start: at -f, or at the upper edge of the excluded levels.

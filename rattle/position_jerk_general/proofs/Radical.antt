@@ -1,0 +1,158 @@
+-- What the decisions of the search say about reals. A test q + s sqrt(w) is decided by
+-- squares, exactly, and its strict answers leave room.
+from Rattle.position_jerk_general.specs.Model use also, atleast, either
+from Rattle.position_jerk_general.crate.proofs.Compete use times_nonneg
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use atom as qatom, follows as qfollows, lin as qlin
+from native.Rat.Dec use T
+from native.Rat use leb→≤, ≤→leb, total as q_total
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use <_of_gap, <_of_≤_of_<, not-lt_of_≤, rat-pos, ≤_of_<
+from reals.Field.Strict use pos_of_mul-pos, <_of_same_gap
+from reals.Solver.Order use ≤_of_squares
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, leb, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Cases on a decision.
+pub which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+pub chosen {ℓ} : {A : Type ℓ} (c : Bool) (x y v : A) → cond c x y ≡ v
+    → ((c ≡ true) × (x ≡ v)) ⊎ ((c ≡ false) × (y ≡ v))
+chosen true x y v e = inl (refl, e)
+chosen false x y v e = inr (refl, e)
+
+pub both_true : (x y : Bool) → also x y ≡ true → (x ≡ true) × (y ≡ true)
+both_true true y e = (refl, e)
+both_true false y e = absurd (false≢true e)
+
+pub both_false : (x y : Bool) → also x y ≡ false → (x ≡ false) ⊎ ((x ≡ true) × (y ≡ false))
+both_false true y e = inr (refl, e)
+both_false false y e = inl refl
+
+pub one_true : (x y : Bool) → either x y ≡ true → (x ≡ true) ⊎ ((x ≡ false) × (y ≡ true))
+one_true true y e = inl refl
+one_true false y e = inr (refl, e)
+
+pub one_false : (x y : Bool) → either x y ≡ false → (x ≡ false) × (y ≡ false)
+one_false true y e = absurd (false≢true (sym e))
+one_false false y e = (refl, e)
+
+pub also_yes : (x y : Bool) → x ≡ true → y ≡ true → also x y ≡ true
+also_yes x y ex ey = rw (ex, ey) refl
+
+pub either_left : (x y : Bool) → x ≡ true → either x y ≡ true
+either_left x y ex = rw ex refl
+
+pub either_right : (x y : Bool) → y ≡ true → either x y ≡ true
+either_right true y ey = refl
+either_right false y ey = ey
+
+pub not_true : (x : Bool) → not x ≡ true → x ≡ false
+not_true true e = absurd (false≢true e)
+not_true false e = refl
+
+pub not_false : (x : Bool) → not x ≡ false → x ≡ true
+not_false true e = refl
+not_false false e = absurd (false≢true (sym e))
+
+pub clash : (x : Bool) → x ≡ true → x ≡ false → ⊥
+clash x yes' no' = false≢true (sym no' ∙ yes')
+
+pub yes_unless : (x : Bool) → (x ≡ false → ⊥) → x ≡ true
+yes_unless true h = refl
+yes_unless false h = absurd (h refl)
+
+to_path : (b : Bool) → T b → b ≡ true
+to_path true h = refl
+to_path false h = absurd h
+
+of_path : (b : Bool) → b ≡ true → T b
+of_path b e = subst T (sym e) tt
+
+-- Comparisons of rationals, read as reals.
+pub leb_true : (p q : ℚ) → leb p q ≡ true → rat {R = ℝ} p ≤ rat q
+leb_true p q e = rat_mono p q (leb→≤ p q (of_path _ e))
+
+pub leb_false : (p q : ℚ) → leb p q ≡ false → rat {R = ℝ} q < rat p
+leb_false p q e =
+    let gap : Q0 ≺ (p ⊟ q) = λ bad. clash (leb p q) (to_path _ (≤→leb p q (qlin bad (reify qatom) unfold qfollows in tt))) e in
+    <_of_gap _ _ (rat (p ⊟ q)) (rat-pos ℝ (p ⊟ q) gap) (lin (of_≡ (rat-sub p q)) (reify atom) unfold follows in tt)
+
+pub leb_yes : (p q : ℚ) → rat {R = ℝ} p ≤ rat q → leb p q ≡ true
+leb_yes p q h = to_path _ (≤→leb p q (rat_reflects p q h))
+
+abbrev pub radical : ℚ → ℚ → ℚ → ℝ
+radical q s w = rat q + rat s * sqrt (rat w)
+
+mod _ (q s w : ℚ) (w0 : 𝟘 ≤ rat {R = ℝ} w) where
+
+  abbrev ρ : ℝ
+  ρ = sqrt (rat w)
+
+  square : ρ * ρ ≡ rat w
+  square = sqrt-mul-sqrt_of_nonneg (rat w) w0
+
+  ρ0 : 𝟘 ≤ ρ
+  ρ0 = sqrt_nonneg (rat w)
+
+  part : rat {R = ℝ} (s ⊠ s ⊠ w) ≡ (rat s * ρ) * (rat s * ρ)
+  part = to_≡ (lin (of_≡ (rat-mul (s ⊠ s) w) & multiple (rat w) (of_≡ (rat-mul s s)) & multiple (rat s * rat s) (of_≡ square)) (reify atom) unfold follows in tt)
+
+  whole : rat {R = ℝ} (q ⊠ q) ≡ rat q * rat q
+  whole = rat-mul q q
+
+  pub atleast_true : atleast q s w ≡ true → 𝟘 ≤ radical q s w
+  atleast_true e = elim (chosen _ _ _ _ e) [
+      | inl (q0, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s0, _) ↦ lin (leb_true _ _ q0 & leb_true _ _ s0 ✕ ρ0) (reify atom) unfold follows in tt
+          | inr (s1, e2) ↦
+            let h : neg (rat s * ρ) ≤ rat q = ≤_of_squares ℝ_algebra _ _ (leb_true _ _ q0)
+              (lin (leb_true _ _ e2 & of_≡ part & of_≡ whole) (reify atom) unfold follows in tt) in
+            lin h (reify atom) unfold follows in tt
+        ]
+      | inr (q1, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s0, e2) ↦
+            let h : neg (rat q) ≤ rat s * ρ = ≤_of_squares ℝ_algebra _ _ (lin (leb_true _ _ s0 ✕ ρ0) (reify atom) unfold follows in tt)
+              (lin (leb_true _ _ e2 & of_≡ part & of_≡ whole) (reify atom) unfold follows in tt) in
+            lin h (reify atom) unfold follows in tt
+          | inr (s1, e2) ↦ absurd (false≢true e2)
+        ]
+    ]
+
+  pub atleast_false : atleast q s w ≡ false → radical q s w < 𝟘
+  atleast_false e = elim (chosen _ _ _ _ e) [
+      | inl (q0, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s0, e2) ↦ absurd (false≢true (sym e2))
+          | inr (s1, e2) ↦
+            let s2 = ≤_of_< _ _ (leb_false _ _ s1) in
+            let h = pos_of_mul-pos (rat q - rat s * ρ) (neg (radical q s w))
+              (lin (leb_true _ _ q0 & s2 ✕ ρ0) (reify atom) unfold follows in tt)
+              (<_of_same_gap _ _ _ _ (leb_false _ _ e2) (lin (of_≡ part & of_≡ whole) (reify atom) unfold follows in tt)) in
+            <_of_gap _ _ _ h (lin tt (reify atom) unfold follows in tt)
+        ]
+      | inr (q1, e1) ↦ elim (chosen _ _ _ _ e1) [
+          | inl (s0, e2) ↦
+            let h = pos_of_mul-pos (rat s * ρ - rat q) (neg (radical q s w))
+              (lin (≤_of_< _ _ (leb_false _ _ q1) & leb_true _ _ s0 ✕ ρ0) (reify atom) unfold follows in tt)
+              (<_of_same_gap _ _ _ _ (leb_false _ _ e2) (lin (of_≡ part & of_≡ whole) (reify atom) unfold follows in tt)) in
+            <_of_gap _ _ _ h (lin tt (reify atom) unfold follows in tt)
+          | inr (s1, _) ↦ <_of_≤_of_< _ (rat q) _ (lin ((≤_of_< _ _ (leb_false _ _ s1)) ✕ ρ0) (reify atom) unfold follows in tt) (leb_false _ _ q1)
+        ]
+    ]
+
+  pub atleast_yes : 𝟘 ≤ radical q s w → atleast q s w ≡ true
+  atleast_yes h = yes_unless _ (λ no'. not-lt_of_≤ _ _ h (atleast_false no'))
+
+  pub atleast_no : radical q s w < 𝟘 → atleast q s w ≡ false
+  atleast_no h = elim (which (atleast q s w)) [
+      | inl y ↦ absurd (not-lt_of_≤ _ _ (atleast_true y) h)
+      | inr n ↦ n
+    ]
