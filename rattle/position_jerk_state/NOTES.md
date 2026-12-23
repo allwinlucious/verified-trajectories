@@ -1,49 +1,40 @@
 # Position control between moving states
 
-> **Range and bounds covered by this proof.** This crate's proof and binary cover the earlier spec: limits in
-> `[1e-6, 1e6]`, `|D| ≤ 2000`, `|v0|, |vf| ≤ v_max`, `|a| ≤ (1 + 1e-12) a_max`,
-> `|v| ≤ (1 + 1e-12) v_max`, `T ≤ 1e13`, final velocity error `≤ 2e-9`, final position error
-> `≤ 1e-9 + 1e-14·v_max·T`, and duration bound `2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. The linked spec now states the target
-> range and relative/ulp bounds; this binary does not yet implement them.
+The crate meets [the spec](../../spec/position-jerk-state-1dof.md) over its whole range: any finite displacement,
+limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, and everything else
+rejected with `ErrorInvalidInput` or `ErrorTrajectoryDuration`.
 
-The binary implements the earlier range and bounds of [the one-axis spec](../../spec/position-jerk-state-1dof.md) (see the note above).
-It reads `id pjstate D v0 vf v_max a_max j_max` and prints
-`id ok r1 h1 c r2 h2 k p_end v_end a_end`. The jerks are
-`k, 0, -k, 0, -k, 0, k`. The last three fields let the checker reproduce the
-CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapezoidal sums.
-Exact integration of the returned phases gives `|v(T) − vf| ≤ 2e-9` and
-`|p(T) − D| ≤ 1e-9 + 1e-14 · v_max · T`.
-
-For `pjstate 0.5 0 0.015625 1 1e6 0.0000152587890625`, the solver takes
-64 seconds and reaches both targets exactly. A 64-second wait at rest
-would fail both bounds despite having the optimal duration.
-
-**Open limitation.** On long reversals, the position allowance can permit
-travel in the opposite direction. For `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` the
-CLI prints `p_end = 1`, while exact integration gives about −180.00755269654547.
-The allowance is about 40,000 for this input.
+The binary reads `id pjstate D v0 vf v_max a_max j_max` and prints `id ok r1 h1 c r2 h2 k p_end v_end a_end`, or the
+error name followed by nine zeros. The jerks are `k, 0, -k, 0, -k, 0, k`. The last three fields let the checker
+reproduce the CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapezoidal sums.
 
 ## What the proof covers
 
-[`fastest`](src/check.rt) is total. It takes six binary64 words and returns
-five duration words and a bit selecting the sign of the jerk limit.
-Following [velocity_state](../velocity_state/src/check.rt), `Inputs` is the
-antecedent of `ensures`. Totality holds for all words. Callers need an
-`Inputs` proof to use `Safe` and `Fastest`, with no proof obligation at the
-call site. Parsing, printing and the diagnostic replay are outside this contract.
+[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract, `specs.Answer`,
+says which answer each input gets:
 
-* `Safe` gives finite fields, nonnegative phases, the time cap, zero time for
-  identical states, the acceleration limit, the velocity limit at the peak and
-  at the end, and both final state errors. Its [`safe_motion` corollary](proofs/Bridge.antt)
-  applies the seven-phase proof to the returned durations and computed endpoints.
-  This establishes the tolerated limits throughout and zero final acceleration.
-* `Fastest` compares the exact duration sum T with the attained real
-  minimum T*. [Envelope.antt](proofs/Envelope.antt) integrates the bounds on
-  an arbitrary competitor, [Optimum.antt](proofs/Optimum.antt) attains the
-  bound with a seven-phase motion and shows that nothing is faster, and
-  [Bridge.antt](proofs/Bridge.antt) places the solver's words next to it,
-  including the mirrored orientation. The spec explains the correspondence
-  with Lean's `PositionJerkState1D.fastest_isLeast`.
+* `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
+* `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
+  or a time above 7000 s is within the duration error bound of T*.
+* A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
+
+So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
+`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. Parsing, printing and the diagnostic
+replay are outside the contract.
+
+* `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
+  acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final
+  velocity error of at most `8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴·max(1, v_max)` and a final position error of at most
+  `8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`. All are exact real quantities of the returned fields. Its
+  [`safe_motion` corollary](proofs/Bridge.antt) applies the seven-phase proof to the returned durations and computed
+  endpoints, which establishes the limits throughout and zero final acceleration.
+* `Fastest` compares the exact duration sum T with the attained real minimum T*, to
+  `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. [Envelope.antt](proofs/Envelope.antt) integrates the bounds on an arbitrary
+  competitor, [Optimum.antt](proofs/Optimum.antt) attains the bound with a seven-phase motion and shows that nothing
+  is faster, and [Bridge.antt](proofs/Bridge.antt) places the solver's words next to it, including the mirrored
+  orientation. The spec explains the correspondence with Lean's `PositionJerkState1D.fastest_isLeast`.
+
+The crate has no axioms or exempt modules.
 
 ## Arithmetic and search
 
@@ -62,50 +53,80 @@ growing steps away from it, then bisects. The searches' contracts hold for any p
 nothing is claimed about the estimates, and a wrong one costs only time. The estimates work in gap coordinates and
 double-double next to the direct-ramp jump, and on a scaled copy of the problem for motions that would underflow.
 
-On a native x86-64 cloud machine the 20,046 generated cases take about 90 µs each on average (9.6 ms before this
-search and arithmetic), and the slowest of 2,024 edge and extreme inputs takes a few ms. These are measurements, not
-proved bounds.
+**The 7000 s test.** `surely_short` settles most moves with no case analysis: the two ramps and the cruise last at
+most `(4jv + 2a²)/(aj) + |D|/v`, and when that is at most 6999 s the answer is a profile. Otherwise `fits` decides
+`T* ≤ 7000` exactly: the direct ramp by its own duration, a cruise by the lag of its two ramps behind `v_max`, and a
+root below `v_max` by the displacement of the peak whose two ramps last 7000 s. Last, `within_time` adds the rounded
+phases.
 
-![Time per case by input class, before and after](../../docs/media/pjstate-speed-light.png)
+**The velocity floor.** Each rise is rounded down on its own, so the first ramp can fall further short of the peak
+than the second, and a move ending at `vf = −v_max` could end below the floor `−(1 + 2⁻⁵¹) v_max`. For
+`pjstate 1 -0.9999999999999999 -1 1 10 1.9999999999999991` the previous code ended `7·2⁻⁵³` beyond `v_max`. `settle`
+checks the floor exactly when `vf < −v_max/2`, and if the ramps would end below it, searches again for the first
+ramp's hold with the rounded rise.
+
+## Running time
+
+Measured, not proved, under x86-64 emulation on an Apple Silicon Mac. On the 20,046 generated cases (limits up to
+`1e6`) a call takes 53 µs on average, against 49 µs for the previous binary on the same machine; the 8% goes into the
+input checks and the two quick tests above. Every profile of those cases is byte-identical to the previous binary's.
+The wider range has slower inputs that the previous binary refused: over 3,800 edge-heavy inputs of
+`position_jerk_state_range.py`, the median answered call took 0.3 ms and the slowest 15 ms (a displacement of
+`5e-17` next to a jerk limit just under `1e9`).
+
+On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
+arithmetic were reworked). The current one has not been timed natively.
+
+![Time per case by input class, before and after that rework](../../docs/media/pjstate-speed-light.png)
 
 ## Verification
 
-Run the following from the project root in the indicated Docker services.
-The Rattle service needs the Rattle sources at `build/rattle-src`.
+`bazel build //position_jerk_state/...` passes on x86-64 Linux (under emulation on an arm64 Mac, in Docker) with the
+pinned Rattle commit and compiler and Bazel 9.3.1, run directly rather than on a CI runner. The query for unproved
+modules, axioms and proof-skipping targets is empty. Each of these changes makes the build fail: a cap of 7001 s in
+the code; `2⁻⁵²` for `2⁻⁵¹` in the velocity limit; `2⁻⁵³` for `2⁻⁵²`, or `3·2⁻¹⁰⁷⁴` for `4·2⁻¹⁰⁷⁴`, in the
+duration bound. The last three are false and not only unproved: the range test below uses up more than half of the
+`2⁻⁵¹` velocity allowance, `D = 3 + 2⁻⁵¹, v0 = vf = v_max = 3, a_max = j_max = 1` exceeds the second bound, and
+`D = 2⁻¹⁰⁷⁴, v0 = vf = 0.2501, v_max = a_max = j_max = 1` the third.
+
+Run the following from the project root in the indicated Docker services. The Rattle service needs the Rattle
+sources at `build/rattle-src`.
 
 ```sh
-# rattle
+# rattle service
 (cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //position_jerk_state/...)
+python3 tests/position_jerk_state_range.py rattle/bazel-bin/position_jerk_state/position_jerk_state
 python3 tests/position_jerk_state_optimality.py rattle/bazel-bin/position_jerk_state/position_jerk_state
-# py
+# py service
 python tests/pjstate.py cases > build/cases_pjstate.txt
-# rattle
+# rattle service
 rattle/bazel-bin/position_jerk_state/position_jerk_state < build/cases_pjstate.txt > build/results_pjstate.txt
-# py
+# py service
 python tests/check_profiles.py position_jerk_state build/cases_pjstate.txt build/results_pjstate.txt --strict
 python -m unittest discover -s tests -p 'test_*.py'
 # host
-docker compose -p verified-trajectories run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
-# py
+docker compose run --rm -T ruckig < build/cases_pjstate.txt > build/ruckig_pjstate.txt
+# py service
 python tests/pjstate.py check build/cases_pjstate.txt build/ruckig_pjstate.txt --strict
 python tests/position_jerk_state_optimality.py build/cases_pjstate.txt build/results_pjstate.txt build/ruckig_pjstate.txt
 ```
 
-The bound is `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`, stated in
-[specs/Motion.antt](specs/Motion.antt). Changing 2⁻⁵² to 2⁻⁵³, or 4 to 3,
-makes the theorem fail in `Bridge.antt`'s `finish`, at `accurate`. Neither
-statement is merely unproved: `D = 3 + 2⁻⁵¹, v0 = vf = v_max = 3,
-a_max = j_max = 1` exceeds the first, and `D = 2⁻¹⁰⁷⁴, v0 = vf = 0.2501,
-v_max = a_max = j_max = 1` the second. The edge script checks both. The crate
-has no axioms or exempt modules.
+Results on the built binary, using exact fractions:
 
-All 20,046 profiles for jerk-limited moving states passed the strict rational checks, as did 424 edge
-cases. The checker compares rational time probes with T* exactly by evaluating
-the displacement envelope at each probe. For the ulp report,
-`position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic
-after an exact branch decision. For both binaries the report uses the spacing
-at T* rounded to binary64. Just below a power of two, rounding up
-can double the spacing. The largest error of this binary was 1.725251 ulp
-(`pj18363_random`). Ruckig's largest, outside the four known differences in the
-spec, was 50.720733 ulp (`pj17296_random`). Among the four is a zero T* where
-Ruckig returns a loop, which makes its error in ulps about 10³²⁴.
+- `position_jerk_state_range.py`: 58,711 cases at the edges of the range and across it, 27,120 of them refused for
+  their duration and 45 as invalid, no failures. The largest shares of the bounds used were 0.999 of the velocity
+  allowance over the limit, 0.50 of the final velocity error and 0.56 of the position error; the acceleration never
+  exceeded `a_max`. The worst duration error was `0.991·2⁻⁵²·T*`, among durations above 1e-290 s.
+- `check_profiles.py`: all 20,046 profiles of the corpus pass, and they are byte-identical to the previous binary's.
+  The 424 edge cases of `position_jerk_state_optimality.py` pass.
+
+The comparison with Ruckig covers the corpus of the earlier range (limits up to `1e6`, `|D| ≤ 2000`), not the new
+range. There, `position_jerk_state_optimality.py` evaluates T* with 80-digit Decimal arithmetic after an exact branch
+decision and divides the absolute error by the binary64 spacing at T* rounded to binary64. The largest error was
+1.725251 ulp for this binary (`pj18363_random`); the profiles are the ones measured before. Ruckig's largest, outside
+the four known differences in the spec, was 50.720733 ulp (`pj17296_random`).
+
+**What a small distance can lose.** The position allowance scales with `v_max·T`, at most about `0.0125` at
+`v_max = 1e9`, `T = 7e3`, so for a target closer than that it is larger than the distance asked for. The earlier
+long-reversal example `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`, which missed by 181, is now refused for its
+duration.
