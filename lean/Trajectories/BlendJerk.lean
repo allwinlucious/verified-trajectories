@@ -110,7 +110,7 @@ theorem jerkRate_lower2 {ψ ℓ : ℝ}
     (hψ : |ψ| ≤ θ / 2)
     (hrange : (V ^ 2 / A ≤ V / ω ∧ |ψ| ≤ π / 2 - θ / 2) ∨
       (θ / 2 - ψ ∈ Icc 0 (π / 2) ∧ θ / 2 + ψ ∈ Icc 0 (π / 2) ∧
-        51 / 100 ≤ Real.cos (θ / 2 - ψ) ∧ 51 / 100 ≤ Real.cos (θ / 2 + ψ)))
+        1 / 2 ≤ Real.cos (θ / 2 - ψ) ∧ 1 / 2 ≤ Real.cos (θ / 2 + ψ)))
     (h : Safe V A J T p) (e : Trip (Real.cos (θ / 2)) (Real.sin (θ / 2)) V L M T p)
     (d : Rate θ ω T p) :
     (max (V / ω) (V ^ 2 / A) * θ + ℓ) / V ≤ T := by
@@ -151,7 +151,7 @@ theorem jerkRate_lower2 {ψ ℓ : ℝ}
 
 theorem jerkRate_lower
     (hθ : 0 < θ) (hπ : θ < π) (hV : 0 < V) (hA : 0 < A) (hω : 0 < ω)
-    (hrange : V / ω ≥ V ^ 2 / A ∨ 51 / 100 ≤ Real.cos (θ / 2))
+    (hrange : V / ω ≥ V ^ 2 / A ∨ 1 / 2 ≤ Real.cos (θ / 2))
     (h : Safe V A J T p) (e : Trip (Real.cos (θ / 2)) (Real.sin (θ / 2)) V L L T p)
     (d : Rate θ ω T p) :
     Blend.tStar L θ (max (V / ω) (V ^ 2 / A)) V ≤ T := by
@@ -159,7 +159,7 @@ theorem jerkRate_lower
   have range :
       (V ^ 2 / A ≤ V / ω ∧ |(0 : ℝ)| ≤ π / 2 - θ / 2) ∨
       (θ / 2 - 0 ∈ Icc 0 (π / 2) ∧ θ / 2 + 0 ∈ Icc 0 (π / 2) ∧
-        51 / 100 ≤ Real.cos (θ / 2 - 0) ∧ 51 / 100 ≤ Real.cos (θ / 2 + 0)) := by
+        1 / 2 ≤ Real.cos (θ / 2 - 0) ∧ 1 / 2 ≤ Real.cos (θ / 2 + 0)) := by
     rcases hrange with hr | hc
     · exact Or.inl ⟨hr, by rw [abs_zero]; linarith [ht.2]⟩
     · exact Or.inr (by simpa only [sub_zero, add_zero] using ⟨ht, ht, hc, hc⟩)
@@ -171,7 +171,7 @@ theorem jerkRate_lower
 
 theorem jerkRate_bracket
     (hθ : 0 < θ) (hπ : θ < π) (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) (hω : 0 < ω)
-    (hrange : V / ω ≥ V ^ 2 / A ∨ 51 / 100 ≤ Real.cos (θ / 2))
+    (hrange : V / ω ≥ V ^ 2 / A ∨ 1 / 2 ≤ Real.cos (θ / 2))
     (h : Safe V A J T p) (e : Trip (Real.cos (θ / 2)) (Real.sin (θ / 2)) V L L T p)
     (d : Rate θ ω T p) :
     max (Blend.tStar L θ (max (V / ω) (V ^ 2 / A)) V) (duration (Real.sin (θ / 2)) V A J) ≤ T ∧
@@ -179,7 +179,8 @@ theorem jerkRate_bracket
   ⟨max_le (jerkRate_lower hθ hπ hV hA hω hrange h e d)
     (transverse_bound (angle_of_turn hθ hπ).hs hV hA hJ h e), rate_time_le hθ hπ hω h d⟩
 
-open private Kt_side Kt_add_turns Kt_middle Kt_continuous K_neg increment_le_integral
+open private Kt_side Kt_add_turns Mt_add_turns Kt_middle Mt_middle Kt_continuous K_neg M_neg
+  knee_bounds increment_le_integral
   deficit_integral from Trajectories.BlendZone
 
 open Asymptotics
@@ -187,15 +188,16 @@ open Asymptotics
 private def velocity (p : Path) (t : ℝ) : ℂ := ⟨p.x.v t, p.y.v t⟩
 
 private def calibration (V A α : ℝ) (z : ℂ) : ℝ :=
-  V ^ 2 / A * (BlendZone.h (‖z‖ / V) * BlendZone.Kt α α z.arg)
+  V ^ 2 / A * BlendZone.Gt α α (‖z‖ / V) z.arg
 
 private theorem calibration_zero : calibration V A r 0 = 0 := by
-  simp [calibration, BlendZone.h]
+  simp [calibration, BlendZone.Gt, BlendZone.h, BlendZone.m]
 
-private theorem Kt_angle {α x y : ℝ} (eq : (x : Real.Angle) = y) :
-    BlendZone.Kt α α x = BlendZone.Kt α α y := by
-  obtain ⟨m, hm⟩ := Real.Angle.angle_eq_iff_two_pi_dvd_sub.mp eq
-  rw [show x = y + 2 * π * m by linarith only [hm], Kt_add_turns]
+private theorem Gt_angle {α q x y : ℝ} (eq : (x : Real.Angle) = y) :
+    BlendZone.Gt α α q x = BlendZone.Gt α α q y := by
+  obtain ⟨n, hn⟩ := Real.Angle.angle_eq_iff_two_pi_dvd_sub.mp eq
+  rw [show x = y + 2 * π * n by linarith only [hn], BlendZone.Gt, Kt_add_turns, Mt_add_turns,
+    BlendZone.Gt]
 
 -- Center the angle chart at the velocity under consideration. Division
 -- sends that velocity to 1, so the chart also works on the branch cut.
@@ -236,29 +238,37 @@ private theorem localAngle_differentiableAt {z : ℝ → ℂ} {t : ℝ}
   simpa only [localAngle, w, Function.comp_apply] using ha.const_add (z t).arg
 
 private theorem calibration_bigO {α : ℝ} (hV : 0 < V) (hA : 0 < A)
-    (hα : α ∈ Icc 0 (π / 2)) (hc : 51 / 100 ≤ Real.cos α) :
+    (hα : α ∈ Icc 0 (π / 2)) (hc : 1 / 2 ≤ Real.cos α) :
     calibration V A α =O[𝓝 (0 : ℂ)] Complex.normSq := by
-  apply IsBigO.of_bound (4 / A)
+  apply IsBigO.of_bound (5 / A)
   have near : ∀ᶠ z : ℂ in 𝓝 0, ‖z‖ < V :=
     continuous_norm.continuousAt.eventually (Iio_mem_nhds (by simpa using hV))
   filter_upwards [near] with z hz
   have hq : 0 ≤ ‖z‖ / V := by positivity
   have hq₁ : ‖z‖ / V ≤ 1 := (div_le_one hV).mpr hz.le
   have hs : (2 - ‖z‖ / V) ^ 2 ≤ 4 := by nlinarith
-  have hb : |BlendZone.Kt α α z.arg| ≤ 1 :=
-    (Kt_side hα hα hc hc z.arg true).choose_spec.2.1.trans (by norm_num)
+  have hs' : (1 - ‖z‖ / V) ^ 2 ≤ 1 := by nlinarith
+  obtain ⟨_, _, _, _, hk, hm, _⟩ := Kt_side hα hα hc hc z.arg true
+  have hk' : |BlendZone.Kt α α z.arg| ≤ 1 := hk.trans (by norm_num)
+  have hm' : |BlendZone.Mt α α z.arg| ≤ 1 := hm.trans (by norm_num)
+  have hG : |BlendZone.Gt α α (‖z‖ / V) z.arg| ≤ 5 * (‖z‖ / V) ^ 2 := by
+    have c1 : 0 ≤ BlendZone.h (‖z‖ / V) := by unfold BlendZone.h; positivity
+    have c2 : 0 ≤ BlendZone.m (‖z‖ / V) := by unfold BlendZone.m; positivity
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul (BlendZone.m _), abs_of_nonneg c1, abs_of_nonneg c2]
+    have b1 : BlendZone.h (‖z‖ / V) * |BlendZone.Kt α α z.arg| ≤ (‖z‖ / V) ^ 2 * 4 :=
+      (mul_le_of_le_one_right c1 hk').trans (mul_le_mul_of_nonneg_left hs (sq_nonneg _))
+    have b2 : BlendZone.m (‖z‖ / V) * |BlendZone.Mt α α z.arg| ≤ (‖z‖ / V) ^ 2 * 1 :=
+      (mul_le_of_le_one_right c2 hm').trans (mul_le_mul_of_nonneg_left hs' (sq_nonneg _))
+    linarith
   rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_of_nonneg (Complex.normSq_nonneg _),
-    ← Complex.sq_norm, calibration, BlendZone.h, abs_mul, abs_mul,
-    abs_of_nonneg (by positivity : 0 ≤ V ^ 2 / A),
-    abs_of_nonneg (by positivity : 0 ≤ (‖z‖ / V) ^ 2 * (2 - ‖z‖ / V) ^ 2)]
+    ← Complex.sq_norm, calibration, abs_mul, abs_of_nonneg (by positivity : 0 ≤ V ^ 2 / A)]
   calc
-    _ ≤ V ^ 2 / A * (((‖z‖ / V) ^ 2 * 4) * 1) := by
-      apply mul_le_mul_of_nonneg_left _ (by positivity)
-      exact mul_le_mul (mul_le_mul_of_nonneg_left hs (sq_nonneg _)) hb (abs_nonneg _) (by positivity)
+    _ ≤ V ^ 2 / A * (5 * (‖z‖ / V) ^ 2) := mul_le_mul_of_nonneg_left hG (by positivity)
     _ = _ := by field_simp [hA.ne', hV.ne']
 
 private theorem calibration_continuous {α : ℝ} (hV : 0 < V) (hA : 0 < A)
-    (hα : α ∈ Icc 0 (π / 2)) (hc : 51 / 100 ≤ Real.cos α) :
+    (hα : α ∈ Icc 0 (π / 2)) (hc : 1 / 2 ≤ Real.cos α) :
     Continuous (calibration V A α) := by
   apply continuous_iff_continuousAt.mpr
   intro z
@@ -277,18 +287,21 @@ private theorem calibration_continuous {α : ℝ} (hV : 0 < V) (hA : 0 < A)
         ((Complex.continuous_im.comp hd).continuousAt.div
           (continuous_norm.comp hd).continuousAt hn')).const_add _
     have hh : Continuous BlendZone.h := by unfold BlendZone.h; fun_prop
-    have hc₂ := (((hh.comp (continuous_norm.div_const V)).continuousAt (x := z)).mul
-      ((Kt_continuous hα hα hc hc).continuousAt.comp hc₁)).const_mul (V ^ 2 / A)
+    have hh' : Continuous BlendZone.m := by unfold BlendZone.m; fun_prop
+    have hk := Kt_continuous hα hα hc hc
+    have hq := (continuous_norm.div_const V : Continuous fun w : ℂ => ‖w‖ / V)
+    have hc₂ := ((((hh.comp hq).continuousAt (x := z)).mul (hk.1.continuousAt.comp hc₁)).add
+      (((hh'.comp hq).continuousAt (x := z)).mul (hk.2.continuousAt.comp hc₁))).const_mul (V ^ 2 / A)
     apply hc₂.congr
     filter_upwards [localAngle_eq hn] with w hw
-    exact congrArg (fun x => V ^ 2 / A * (BlendZone.h (‖w‖ / V) * x)) (Kt_angle hw)
+    exact congrArg (fun x => V ^ 2 / A * x) (Gt_angle hw)
 
 private theorem velocity_continuous (h : Safe V A J T p) :
     ContinuousOn (velocity p) (Icc 0 T) :=
   Complex.equivRealProdCLM.symm.continuous.comp_continuousOn (h.kx.cv.prodMk h.ky.cv)
 
 private theorem velocity_calibration_deriv {α t : ℝ} (hV : 0 < V) (hA : 0 < A)
-    (hα : α ∈ Icc 0 (π / 2)) (hc : 51 / 100 ≤ Real.cos α)
+    (hα : α ∈ Icc 0 (π / 2)) (hc : 1 / 2 ≤ Real.cos α)
     (h : Safe V A J T p) (ht : t ∈ Ioo 0 T) :
     ∃ d, HasDerivWithinAt (fun z => calibration V A α (velocity p z)) d (Ioi t) t ∧
       |d| ≤ V - p.x.v t ∧
@@ -357,9 +370,9 @@ private theorem velocity_calibration_deriv {α t : ℝ} (hV : 0 < V) (hA : 0 < A
       (u' := fun _ => a) (φ' := fun _ => b) hV hA hα hα hc hc du.hasDerivWithinAt dφ.hasDerivWithinAt
       ⟨norm_nonneg _, speedV⟩ (identity.trans_le (h.accel t mem))
     have same : (fun x => calibration V A α (z x)) =ᶠ[𝓝 t]
-        fun x => V ^ 2 / A * (BlendZone.h (speed x / V) * BlendZone.Kt α α (φ x)) := by
+        fun x => V ^ 2 / A * BlendZone.Gt α α (speed x / V) (φ x) := by
       filter_upwards [polar] with x hx
-      exact congrArg (fun q => V ^ 2 / A * (BlendZone.h (speed x / V) * q)) (Kt_angle hx).symm
+      exact congrArg (fun q => V ^ 2 / A * q) (Gt_angle hx).symm
     refine ⟨d, dd.congr_of_eventuallyEq (same.filter_mono nhdsWithin_le_nhds) same.eq_of_nhds,
       by simpa only [ex.eq_of_nhds] using db, ?_⟩
     intro hn
@@ -399,7 +412,7 @@ private theorem first_leg (g : Angle c s) (hr : 0 ≤ r) (hl : r ≤ L) (hm : 0 
     linarith [mul_nonneg ha.1 g.hc.le, mul_nonneg hr g.hc.le]
 
 private theorem leg_calibration_time {α a b k : ℝ} (hV : 0 < V) (hA : 0 < A)
-    (hα : α ∈ Icc 0 (π / 2)) (hcα : 51 / 100 ≤ Real.cos α)
+    (hα : α ∈ Icc 0 (π / 2)) (hcα : 1 / 2 ≤ Real.cos α)
     (h : Safe V A J T p) (ha : 0 ≤ a) (hab : a ≤ b) (hb : b ≤ T)
     (hc : 0 < c) (unit : c ^ 2 + k ^ 2 = 1)
     (line : ∀ t ∈ Icc a b, p.x.x t * k = p.y.x t * c) :
@@ -446,7 +459,7 @@ private theorem leg_calibration_time {α a b k : ℝ} (hV : 0 < V) (hA : 0 < A)
   linarith
 
 private theorem bisector_calibration_time {α a b : ℝ} (hV : 0 < V) (hA : 0 < A)
-    (hα : α ∈ Icc 0 (π / 2)) (hc : 51 / 100 ≤ Real.cos α)
+    (hα : α ∈ Icc 0 (π / 2)) (hc : 1 / 2 ≤ Real.cos α)
     (h : Safe V A J T p) (ha : 0 ≤ a) (hab : a ≤ b) (hb : b ≤ T) :
     calibration V A α (velocity p b) - calibration V A α (velocity p a) +
         (p.x.x b - p.x.x a) ≤ V * (b - a) := by
@@ -474,12 +487,13 @@ private theorem calibration_endpoint {α β t : ℝ} (hV : 0 < V)
   have range : β ∈ Ioc (-π) π := ⟨by linarith [hβ.1, hα.2, Real.pi_pos], by
     linarith [hβ.2, hα.2, Real.pi_pos]⟩
   rw [calibration, eq, norm_mul, Complex.norm_cos_add_sin_mul_I, Complex.norm_of_nonneg hV.le,
-    mul_one, Complex.arg_mul_cos_add_sin_mul_I hV range, Kt_middle hα hα hβ, div_self hV.ne']
-  norm_num [BlendZone.h]
+    mul_one, Complex.arg_mul_cos_add_sin_mul_I hV range, BlendZone.Gt, Kt_middle hα hα hβ,
+    div_self hV.ne']
+  norm_num [BlendZone.h, BlendZone.m]
 
 /-- The velocity calibration lower bound for the full disk-and-leg model. -/
 theorem jerkZone_lower
-    (hθ : 0 < θ) (hπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (hr : 0 ≤ r) (fit : r ≤ min L M)
     (h : Safe V A J T p) (e : Trip (Real.cos (θ / 2)) (Real.sin (θ / 2)) V L M T p)
     (disk : Disk (Real.cos (θ / 2)) (Real.sin (θ / 2)) L M r T p) :
@@ -533,7 +547,7 @@ theorem jerkZone_lower
   exact (div_le_iff₀ hV).mpr (by simpa only [mul_comm T V] using sum)
 
 theorem jerkZone_bracket
-    (hθ : 0 < θ) (hπ : θ < π) (hc : 51 / 100 ≤ Real.cos (θ / 2))
+    (hθ : 0 < θ) (hπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ / 2))
     (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) (hr : 0 ≤ r) (hl : r < L) (hm : r < M)
     (h : Safe V A J T p) (e : Trip (Real.cos (θ / 2)) (Real.sin (θ / 2)) V L M T p)
     (disk : Disk (Real.cos (θ / 2)) (Real.sin (θ / 2)) L M r T p) :

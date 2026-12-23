@@ -506,7 +506,7 @@ theorem jerkZone_upper {θ V A J L M r : ℝ}
 /-- The calibration bounds every feasible time, and the explicit upper
 endpoint is itself feasible. The infimum is bracketed without an attainment assumption. -/
 theorem jerkZone_bracket2 {θ V A J L M r : ℝ}
-    (hθ : 0 < θ) (hπ : θ < π) (hc : 51/100 ≤ Real.cos (θ/2))
+    (hθ : 0 < θ) (hπ : θ < π) (hc : 1 / 2 ≤ Real.cos (θ/2))
     (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) (hbudget : A^2/V < J)
     (hfit : (A/V) * rampTime (A/V) (rampSlope V (A/V) J) ≤ θ/2)
     (hr : V * halfTime (θ/2) (A/V) (rampSlope V (A/V) J) < r * Real.cos (θ/2))
@@ -732,7 +732,7 @@ theorem jerkRate_upper {θ V A J ω L : ℝ}
 calibration and the feasible linear-ramp time. -/
 theorem jerkRate_bracket2 {θ V A J ω L : ℝ}
     (hθ : 0 < θ) (hπ : θ < π) (hV : 0 < V) (hA : 0 < A) (hω : 0 < ω)
-    (hrange : V/ω ≥ V^2/A ∨ 51/100 ≤ Real.cos (θ/2))
+    (hrange : V/ω ≥ V^2/A ∨ 1 / 2 ≤ Real.cos (θ/2))
     (hbudget : V * (min ω (A/V))^2 < J)
     (hfit : min ω (A/V) * rampTime (min ω (A/V)) (rampSlope V (min ω (A/V)) J) ≤ θ/2)
     (hL : V * halfTime (θ/2) (min ω (A/V)) (rampSlope V (min ω (A/V)) J) <

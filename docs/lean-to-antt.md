@@ -449,7 +449,7 @@ AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
 and `Bridge.antt` places the solver's words next to it.
 
-[lean/Trajectories/PositionJerkState1D.lean:434-436](../lean/Trajectories/PositionJerkState1D.lean#L434-L436)
+[lean/Trajectories/PositionJerkState1D.lean:435-437](../lean/Trajectories/PositionJerkState1D.lean#L435-L437)
 
 ```lean
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
