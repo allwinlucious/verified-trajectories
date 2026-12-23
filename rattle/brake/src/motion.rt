@@ -2,6 +2,8 @@
 
 use std::marker::Model;
 
+use crate::check::{headroom, short_enough};
+
 ghost { from RattleFloats.Ieee use Float };
 
 #[derive(Copy, Clone, Drop)]
@@ -21,6 +23,14 @@ impl Model for Profile {
     ghost Profile = { λ d1 j1 d2 j2 d3 j3 d4 j4. ((d1, j1), (d2, j2), (d3, j3), (d4, j4)) };
 }
 
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// A non-finite input, a limit outside `[1e-6, 1e9)`, or a state outside the limits.
+    InvalidInput,
+    /// The optimal stop is longer than `7e3` seconds.
+    TrajectoryDuration,
+}
+
 // Leave room for the rounding of the envelope calculation.
 const TIME_SCALE: f64 = 0.9999999999999991;
 const UP: f64 = 4.671939192445128e195; // 2^650
@@ -35,30 +45,39 @@ fn empty() -> Profile
 
 #[total]
 fn check_range(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
-    ensures valid { specs.Inputs v0 a0 v_max a_max j → result ≡ true }
+    ensures valid { specs.Valid v0 a0 v_max a_max j → result ≡ true }
     ensures bounded { result ≡ true → specs.Bounded v0 a0 v_max a_max j }
+    ensures strict { result ≡ true → specs.Below v_max a_max j }
 {
-    (1e-6 <= v_max) & (v_max <= 1e6)
-        & (1e-6 <= a_max) & (a_max <= 1e6)
-        & (1e-6 <= j) & (j <= 1e6)
+    (1e-6 <= v_max) & (v_max < 1e9)
+        & (1e-6 <= a_max) & (a_max < 1e9)
+        & (1e-6 <= j) & (j < 1e9)
         & (-v_max <= v0) & (v0 <= v_max)
         & (-a_max <= a0) & (a0 <= a_max)
 }
 
 #[total]
-pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Profile
+pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result<Profile, Error>
     where l >= 1, logic l
-    ensures safe { specs.Finite result }
-    ensures within_limits { specs.Inputs v0 a0 v_max a_max j → specs.WithinLimits v0 a0 v_max a_max j result }
-    ensures sensible_duration { specs.Inputs v0 a0 v_max a_max j → specs.Duration v0 a0 v_max a_max j result }
-    ensures reaches_rest { specs.Inputs v0 a0 v_max a_max j → specs.Rest v0 a0 result }
-    ensures optimal { specs.Inputs v0 a0 v_max a_max j → specs.Optimal v0 a0 v_max a_max j result }
+    ensures decision { specs.Decision v0 a0 v_max a_max j result }
+    ensures too_long { specs.TooLong v0 a0 v_max a_max j result }
+    ensures safe { specs.OnOk (λ p. specs.Finite p) result }
+    ensures within_limits { specs.OnOk (λ p. specs.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { specs.OnOk (λ p. specs.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { specs.OnOk (λ p. specs.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
 {
     if !check_range(v0, a0, v_max, a_max, j) {
-        return empty();
+        return Err(Error::InvalidInput);
+    }
+    if !headroom(v0, a0, v_max, a_max, j) {
+        return Err(Error::InvalidInput);
+    }
+    if !short_enough(v0, a0, v_max, a_max, j) {
+        return Err(Error::TrajectoryDuration);
     }
     if v0 == 0.0 && a0 == 0.0 {
-        return empty();
+        return Ok(empty());
     }
 
     // Work in coordinates in which the initial acceleration is nonnegative.
@@ -127,8 +146,8 @@ pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Profil
     prove! {
         small ≡ true → specs.Inputs v0 a0 v_max a_max j →
         specs.WithinLimits v0 a0 v_max a_max j profile
-        × specs.Duration v0 a0 v_max a_max j profile
-        × specs.Rest v0 a0 profile
+        × specs.Timed v0 a0 v_max a_max j profile
+        × specs.Rest v0 a0 v_max a_max profile
     };
     prove! {
         specs.RoundedArea u c half_c j q keeps_sign
@@ -148,8 +167,9 @@ pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Profil
     prove! {
         small ≡ false → specs.Inputs v0 a0 v_max a_max j →
         specs.WithinLimits v0 a0 v_max a_max j profile
-        × specs.Duration v0 a0 v_max a_max j profile
-        × specs.Rest v0 a0 profile
+        × specs.Timed v0 a0 v_max a_max j profile
+        × specs.Rest v0 a0 v_max a_max profile
     };
-    profile
+    prove! { small ≡ false → specs.Brief profile };
+    Ok(profile)
 }

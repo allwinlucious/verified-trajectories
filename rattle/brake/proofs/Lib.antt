@@ -15,16 +15,21 @@ pub mod Scale
 pub mod Bridge
 pub mod Accuracy
 pub mod Modes
+pub mod Nat
+pub mod NatGoals
+pub from NatGoals use *
+pub mod Exact
 pub from Rattle.core.specs.Lemmas.Auto use auto as motion-empty-default_tactic
 pub from Rattle.core.specs.Lemmas.Auto use auto as motion-stop-default_tactic
 
 from RattleGenerated.Prelude use ThisTarget
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers, with_elements
+from Rattle.brake.crate.proofs.Nat use push, empty, unshift
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.brake.crate.proofs.Scale use motion-stop-prove-16
 pub from Rattle.brake.crate.proofs.Modes use motion-stop-prove-17
 pub from Rattle.brake.crate.proofs.Bridge use
-    motion-stop-returns-then-not-check_range-clause-optimal,
     motion-stop-returns-then-a0-eq0-clause-optimal
 pub from Rattle.brake.crate.proofs.Normal use motion-stop-prove-14, motion-stop-prove-15
 pub from Rattle.brake.crate.proofs.Final use
@@ -36,10 +41,30 @@ pub from Rattle.brake.crate.proofs.Final use
 from Prim.Native.Nat use ◌^◌
 from Rattle.brake.crate.needs use
     motion-check_range-returns-clause-valid-goal, motion-check_range-returns-clause-bounded-goal,
+    motion-check_range-returns-clause-strict-goal,
+    motion-stop-returns-then-not-check_range-clause-decision-goal,
+    motion-stop-returns-then-not-check_range-clause-too_long-goal,
     motion-stop-returns-then-not-check_range-clause-safe-goal,
     motion-stop-returns-then-not-check_range-clause-within_limits-goal,
     motion-stop-returns-then-not-check_range-clause-sensible_duration-goal,
     motion-stop-returns-then-not-check_range-clause-reaches_rest-goal,
+    motion-stop-returns-then-not-check_range-clause-optimal-goal,
+    motion-stop-returns-then-not-headroom-clause-decision-goal,
+    motion-stop-returns-then-not-headroom-clause-too_long-goal,
+    motion-stop-returns-then-not-headroom-clause-safe-goal,
+    motion-stop-returns-then-not-headroom-clause-within_limits-goal,
+    motion-stop-returns-then-not-headroom-clause-sensible_duration-goal,
+    motion-stop-returns-then-not-headroom-clause-reaches_rest-goal,
+    motion-stop-returns-then-not-headroom-clause-optimal-goal,
+    motion-stop-returns-then-not-short_enough-clause-decision-goal,
+    motion-stop-returns-then-not-short_enough-clause-too_long-goal,
+    motion-stop-returns-then-not-short_enough-clause-safe-goal,
+    motion-stop-returns-then-not-short_enough-clause-within_limits-goal,
+    motion-stop-returns-then-not-short_enough-clause-sensible_duration-goal,
+    motion-stop-returns-then-not-short_enough-clause-reaches_rest-goal,
+    motion-stop-returns-then-not-short_enough-clause-optimal-goal,
+    motion-stop-returns-then-a0-eq0-clause-decision-goal,
+    motion-stop-returns-then-a0-eq0-clause-too_long-goal,
     motion-stop-returns-then-a0-eq0-clause-safe-goal,
     motion-stop-returns-then-a0-eq0-clause-within_limits-goal,
     motion-stop-returns-then-a0-eq0-clause-sensible_duration-goal,
@@ -70,10 +95,12 @@ from Rattle.brake.crate.proofs.Arithmetic use
     difference, difference-value, fused, fused-value, inverse-bound, nan-false, negate, number, product,
     product-nonnegative, quotient, quotient-nonnegative, sqrt-facts, sum, sum-value
 from Rattle.brake.crate.proofs.Roundoff use compensation-negative
-from Rattle.brake.crate.proofs.Stationary use stationary-duration, stationary-limits, stationary-rest
+from Rattle.brake.crate.proofs.Stationary use stationary-brief, stationary-duration, stationary-limits, stationary-rest
 from Rattle.brake.crate.proofs.Time use limit-positive
 from Rattle.brake.crate.proofs.Tiny use SmallDuration, duration_bound, state_bound, tiny-duration, tiny-limits-rest
-from Rattle.brake.specs use Magnitude, Nonnegative, Profile, allowed_limit, compensated, lower_float, lower_limit, magnitude, upper_float, zero
+from Rattle.brake.specs use
+    Below, Bounded, Headroom, Magnitude, Nonnegative, Profile, Valid, allowed_limit, compensated, lower_float,
+    lower_limit, magnitude, upper_float, upper_limit, zero
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true, finite_between, true_of_T, val_mono, val_strict
@@ -96,15 +123,17 @@ from std.Bool use Bool, false, false≢true, not, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
-upper-value : val upper_float ≡ nat 1000000
+pub ruleset default_tactic = (auto, with_powers, with_elements, push, empty, unshift)
+
+upper-value : val upper_float ≡ nat 1000000000
 unfolding val computes
 upper-value = refl
 
-limit-comparison : (x : Float) → IsFinite x → val lower_float ≤ val x → val x ≤ nat 1000000 →
-    (F.le lower_float x ≡ true) × (F.le x upper_float ≡ true)
+limit-comparison : (x : Float) → IsFinite x → val lower_float ≤ val x → val x < upper_limit →
+    (F.le lower_float x ≡ true) × (F.lt x upper_float ≡ true)
 limit-comparison x finite lower upper =
     (true_of_T _ ((le_iff lower_float x tt finite).1 lower),
-     true_of_T _ ((le_iff x upper_float finite tt).1 (lin (upper-value & upper) (reify atom) unfold follows in tt)))
+     true_of_T _ ((lt_iff x upper_float finite tt).2 (subst (λ z. val x < z) (sym upper-value) upper)))
 
 state-comparison : (x b : Float) → IsFinite x → IsFinite b → abs (val x) ≤ val b →
     (F.le (F.neg b) x ≡ true) × (F.le x b ≡ true)
@@ -114,20 +143,29 @@ state-comparison x b X B h =
     let high = lin (O.≤-abs ℚ_algebra (val x) & h) (reify atom) unfold follows in tt in
     (true_of_T _ ((le_iff (F.neg b) x N X).1 low), true_of_T _ ((le_iff x b X B).1 high))
 
+accepted : (v a vm am j : Float) → Bounded v a vm am j → Below vm am j → Headroom v a vm j → Valid v a vm am j
+accepted v a vm am j B S H = ((B.0, B.1, B.2, B.3, B.4, B.5, B.6, H), S)
+
 pub motion-check_range-returns-clause-valid {𝓁} : motion-check_range-returns-clause-valid-goal {𝓁}
-motion-check_range-returns-clause-valid known input =
-    let v = limit-comparison known.args.v_max input.2.0 input.2.1 input.2.2 in
-    let a = limit-comparison known.args.a_max input.3.0 input.3.1 input.3.2 in
-    let j = limit-comparison known.args.j input.4.0 input.4.1 input.4.2 in
+motion-check_range-returns-clause-valid known valid =
+    let (input, below) = valid in
+    let v = limit-comparison known.args.v_max input.2.0 input.2.1 below.0 in
+    let a = limit-comparison known.args.a_max input.3.0 input.3.1 below.1 in
+    let j = limit-comparison known.args.j input.4.0 input.4.1 below.2 in
     let V = state-comparison known.args.v0 known.args.v_max input.0 input.2.0 input.5 in
     let A = state-comparison known.args.a0 known.args.a_max input.1 input.3.0 input.6 in
     grind_qf (v.0, v.1, a.0, a.1, j.0, j.1, V.0, V.1, A.0, A.1)
 
-limit-bounded : (x : Float) → F.le lower_float x ≡ true → F.le x upper_float ≡ true → allowed_limit x
+limit-bounded : (x : Float) → F.le lower_float x ≡ true → F.lt x upper_float ≡ true →
+    allowed_limit x × (val x < upper_limit)
 limit-bounded x lower upper =
-    let finite = finite_between lower_float upper_float x tt tt lower upper in
-    (finite, val_mono lower_float x tt finite lower,
-      lin (val_mono x upper_float finite tt upper & upper-value) (reify atom) unfold follows in tt)
+    let below : F.le x upper_float ≡ true = grind_qf only (upper) in
+    let finite = finite_between lower_float upper_float x tt tt lower below in
+    let strict : val x < upper_limit =
+        subst (λ z. val x < z) upper-value (val_strict x upper_float finite tt upper) in
+    ((finite, val_mono lower_float x tt finite lower,
+      lin (val_mono x upper_float finite tt below & upper-value) (reify atom) unfold follows in tt),
+     strict)
 
 state-bounded : (x b : Float) → IsFinite b → F.le (F.neg b) x ≡ true → F.le x b ≡ true →
     IsFinite x × (abs (val x) ≤ val b)
@@ -143,25 +181,95 @@ motion-check_range-returns-clause-bounded known h =
     let v = limit-bounded known.args.v_max grind_qf grind_qf in
     let a = limit-bounded known.args.a_max grind_qf grind_qf in
     let j = limit-bounded known.args.j grind_qf grind_qf in
-    let (V, hv) = state-bounded known.args.v0 known.args.v_max v.0 grind_qf grind_qf in
-    let (A, ha) = state-bounded known.args.a0 known.args.a_max a.0 grind_qf grind_qf in
-    (V, A, v, a, j, hv, ha)
+    let (V, hv) = state-bounded known.args.v0 known.args.v_max v.0.0 grind_qf grind_qf in
+    let (A, ha) = state-bounded known.args.a0 known.args.a_max a.0.0 grind_qf grind_qf in
+    (V, A, v.0, a.0, j.0, hv, ha)
+
+pub motion-check_range-returns-clause-strict {𝓁} : motion-check_range-returns-clause-strict-goal {𝓁}
+motion-check_range-returns-clause-strict known h =
+    ((limit-bounded known.args.v_max grind_qf grind_qf).1,
+     (limit-bounded known.args.a_max grind_qf grind_qf).1,
+     (limit-bounded known.args.j grind_qf grind_qf).1)
+
+-- ---- The range check fails
+
+pub motion-stop-returns-then-not-check_range-clause-decision {𝓁} : motion-stop-returns-then-not-check_range-clause-decision-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-decision known =
+    λ valid. false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid valid)
+
+pub motion-stop-returns-then-not-check_range-clause-too_long {𝓁} : motion-stop-returns-then-not-check_range-clause-too_long-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-too_long known = tt
 
 pub motion-stop-returns-then-not-check_range-clause-safe {𝓁} : motion-stop-returns-then-not-check_range-clause-safe-goal {𝓁}
-motion-stop-returns-then-not-check_range-clause-safe known =
-    rw known.empty.ensures.value ((tt, tt), (tt, tt), (tt, tt), (tt, tt))
+motion-stop-returns-then-not-check_range-clause-safe known = tt
 
 pub motion-stop-returns-then-not-check_range-clause-within_limits {𝓁} : motion-stop-returns-then-not-check_range-clause-within_limits-goal {𝓁}
-motion-stop-returns-then-not-check_range-clause-within_limits known h =
-    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+motion-stop-returns-then-not-check_range-clause-within_limits known = tt
 
 pub motion-stop-returns-then-not-check_range-clause-sensible_duration {𝓁} : motion-stop-returns-then-not-check_range-clause-sensible_duration-goal {𝓁}
-motion-stop-returns-then-not-check_range-clause-sensible_duration known h =
-    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+motion-stop-returns-then-not-check_range-clause-sensible_duration known = tt
 
 pub motion-stop-returns-then-not-check_range-clause-reaches_rest {𝓁} : motion-stop-returns-then-not-check_range-clause-reaches_rest-goal {𝓁}
-motion-stop-returns-then-not-check_range-clause-reaches_rest known h =
-    absurd (false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid h))
+motion-stop-returns-then-not-check_range-clause-reaches_rest known = tt
+
+pub motion-stop-returns-then-not-check_range-clause-optimal {𝓁} : motion-stop-returns-then-not-check_range-clause-optimal-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-optimal known = tt
+
+-- ---- No velocity headroom
+
+pub motion-stop-returns-then-not-headroom-clause-decision {𝓁} : motion-stop-returns-then-not-headroom-clause-decision-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-decision known =
+    λ valid.
+        let short = known.headroom.ensures.back known.if-not-headroom.is in
+        lin (valid.0.7 & short) (reify atom) unfold follows in tt
+
+pub motion-stop-returns-then-not-headroom-clause-too_long {𝓁} : motion-stop-returns-then-not-headroom-clause-too_long-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-too_long known = tt
+
+pub motion-stop-returns-then-not-headroom-clause-safe {𝓁} : motion-stop-returns-then-not-headroom-clause-safe-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-safe known = tt
+
+pub motion-stop-returns-then-not-headroom-clause-within_limits {𝓁} : motion-stop-returns-then-not-headroom-clause-within_limits-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-within_limits known = tt
+
+pub motion-stop-returns-then-not-headroom-clause-sensible_duration {𝓁} : motion-stop-returns-then-not-headroom-clause-sensible_duration-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-sensible_duration known = tt
+
+pub motion-stop-returns-then-not-headroom-clause-reaches_rest {𝓁} : motion-stop-returns-then-not-headroom-clause-reaches_rest-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-reaches_rest known = tt
+
+pub motion-stop-returns-then-not-headroom-clause-optimal {𝓁} : motion-stop-returns-then-not-headroom-clause-optimal-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-optimal known = tt
+
+-- ---- The least duration is too long
+
+pub motion-stop-returns-then-not-short_enough-clause-decision {𝓁} : motion-stop-returns-then-not-short_enough-clause-decision-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-decision known =
+    accepted _ _ _ _ _
+        (known.check_range.ensures.bounded known.if-not-check_range.is)
+        (known.check_range.ensures.strict known.if-not-check_range.is)
+        (known.headroom.ensures.value known.if-not-headroom.is)
+
+pub motion-stop-returns-then-not-short_enough-clause-too_long {𝓁} : motion-stop-returns-then-not-short_enough-clause-too_long-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-too_long known =
+    known.short_enough.ensures.back known.if-not-short_enough.is
+
+pub motion-stop-returns-then-not-short_enough-clause-safe {𝓁} : motion-stop-returns-then-not-short_enough-clause-safe-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-safe known = tt
+
+pub motion-stop-returns-then-not-short_enough-clause-within_limits {𝓁} : motion-stop-returns-then-not-short_enough-clause-within_limits-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-within_limits known = tt
+
+pub motion-stop-returns-then-not-short_enough-clause-sensible_duration {𝓁} : motion-stop-returns-then-not-short_enough-clause-sensible_duration-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-sensible_duration known = tt
+
+pub motion-stop-returns-then-not-short_enough-clause-reaches_rest {𝓁} : motion-stop-returns-then-not-short_enough-clause-reaches_rest-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-reaches_rest known = tt
+
+pub motion-stop-returns-then-not-short_enough-clause-optimal {𝓁} : motion-stop-returns-then-not-short_enough-clause-optimal-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-optimal known = tt
+
+-- ---- Already at rest
 
 zero-value : val zero ≡ 𝟘
 unfolding val computes
@@ -170,23 +278,42 @@ zero-value = refl
 at-zero : (x : Float) → IsFinite x → F.eq x zero ≡ true → val x ≡ 𝟘
 at-zero x finite h = (eq_iff x zero finite tt).0 (T_of_true _ h) ∙ zero-value
 
+pub motion-stop-returns-then-a0-eq0-clause-decision {𝓁} : motion-stop-returns-then-a0-eq0-clause-decision-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-decision known =
+    accepted _ _ _ _ _
+        (known.check_range.ensures.bounded known.if-not-check_range.is)
+        (known.check_range.ensures.strict known.if-not-check_range.is)
+        (known.headroom.ensures.value known.if-not-headroom.is)
+
+pub motion-stop-returns-then-a0-eq0-clause-too_long {𝓁} : motion-stop-returns-then-a0-eq0-clause-too_long-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-too_long known = tt
+
 pub motion-stop-returns-then-a0-eq0-clause-safe {𝓁} : motion-stop-returns-then-a0-eq0-clause-safe-goal {𝓁}
 motion-stop-returns-then-a0-eq0-clause-safe known =
-    rw known.empty-then-a0-eq0.ensures.value ((tt, tt), (tt, tt), (tt, tt), (tt, tt))
+    rw known.empty.ensures.value ((tt, tt), (tt, tt), (tt, tt), (tt, tt))
 
 pub motion-stop-returns-then-a0-eq0-clause-within_limits {𝓁} : motion-stop-returns-then-a0-eq0-clause-within_limits-goal {𝓁}
-motion-stop-returns-then-a0-eq0-clause-within_limits known h =
-    rw known.empty-then-a0-eq0.ensures.value (stationary-limits _ _ _ _ _
-        (at-zero _ h.0 known.if-v0-eq0.is) (at-zero _ h.1 known.if-a0-eq0.is) h)
+motion-stop-returns-then-a0-eq0-clause-within_limits known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let input = (accepted _ _ _ _ _ B (known.check_range.ensures.strict known.if-not-check_range.is)
+        (known.headroom.ensures.value known.if-not-headroom.is)).0 in
+    rw known.empty.ensures.value (stationary-limits _ _ _ _ _
+        (at-zero _ B.0 known.if-v0-eq0.is) (at-zero _ B.1 known.if-a0-eq0.is) input)
 
 pub motion-stop-returns-then-a0-eq0-clause-sensible_duration {𝓁} : motion-stop-returns-then-a0-eq0-clause-sensible_duration-goal {𝓁}
-motion-stop-returns-then-a0-eq0-clause-sensible_duration known h =
-    rw known.empty-then-a0-eq0.ensures.value (stationary-duration _ _ _ _ _ h)
+motion-stop-returns-then-a0-eq0-clause-sensible_duration known =
+    let input = (accepted _ _ _ _ _ (known.check_range.ensures.bounded known.if-not-check_range.is)
+        (known.check_range.ensures.strict known.if-not-check_range.is)
+        (known.headroom.ensures.value known.if-not-headroom.is)).0 in
+    rw known.empty.ensures.value (stationary-duration _ _ _ _ _ input, stationary-brief)
 
 pub motion-stop-returns-then-a0-eq0-clause-reaches_rest {𝓁} : motion-stop-returns-then-a0-eq0-clause-reaches_rest-goal {𝓁}
-motion-stop-returns-then-a0-eq0-clause-reaches_rest known h =
-    rw known.empty-then-a0-eq0.ensures.value (stationary-rest _ _
-        (at-zero _ h.0 known.if-v0-eq0.is) (at-zero _ h.1 known.if-a0-eq0.is))
+motion-stop-returns-then-a0-eq0-clause-reaches_rest known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let input = (accepted _ _ _ _ _ B (known.check_range.ensures.strict known.if-not-check_range.is)
+        (known.headroom.ensures.value known.if-not-headroom.is)).0 in
+    rw known.empty.ensures.value (stationary-rest _ _ _ _ _
+        (at-zero _ B.0 known.if-v0-eq0.is) (at-zero _ B.1 known.if-a0-eq0.is) input)
 
 pub motion-stop-not_nan_mul-u {𝓁} : motion-stop-not_nan_mul-u-goal {𝓁}
 unfolding is_finite
@@ -236,9 +363,9 @@ half-size = (tt, tt)
 pub motion-stop-prove {𝓁} : motion-stop-prove-goal {𝓁}
 motion-stop-prove known =
     let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
-    let v0 : magnitude known.args.v0 6 =
+    let v0 : magnitude known.args.v0 9 =
         (bounded.0, lin (bounded.5 & bounded.2.2) (reify atom) unfold follows in tt) in
-    let v : magnitude known.if-a0-lt0-2.v 6 =
+    let v : magnitude known.if-a0-lt0-2.v 9 =
         elim known.if-a0-lt0-2.branch [
           | inl way ↦ rw (way.v-is, way.v.is) (negate known.args.v0 _ v0)
           | inr way ↦ rw way.v-is v0
@@ -306,7 +433,7 @@ motion-stop-not_nan_mul-signed_velocity known =
     let bounded = known.check_range.ensures.bounded known.if-not-check_range.is in
     finite_mul_finite binary64 _ _ known.prove.0 bounded.4.0
 
-limit-size : (x : Float) → allowed_limit x → magnitude x 6
+limit-size : (x : Float) → allowed_limit x → magnitude x 9
 limit-size x a =
     let lower : 𝟘 ≤ val lower_float = unfold val computes in tt in
     let nonneg : 𝟘 ≤ val x =
@@ -438,7 +565,7 @@ motion-stop-prove-8 known =
     let cap : IsFinite known.if-small-3.cap × Nonnegative known.if-small-3.cap =
         elim known.if-small-3.branch [
           | inl way ↦
-              let size : magnitude (F.mul binary64 am up) 203 =
+              let size : magnitude (F.mul binary64 am up) 206 =
                   product am up _ _ _ (limit-size _ bounded.3) up-size
                       (unfold computes in tt) (unfold computes in tt) in
               rw (way.cap-is, way.cap.is) (size.0, product-nonnegative am up bounded.3.0 tt size.0
