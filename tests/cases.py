@@ -2,10 +2,8 @@
 
     python tests/cases.py PROGRAM [-n N] [--seed SEED] [--profiles]
 
-PROGRAM is velocity, position, scurve, position_jerk, brake, velocity_state,
-position_state, position_state_feasible, position_jerk_state,
-position_jerk_general or sync. The output format of each program is the input
-format of its binary and of oracle/ruckig; the default program is velocity.
+PROGRAM is one of the specs' problems; the output format matches its binary
+and oracle/ruckig, and the default program is velocity.
 """
 import argparse
 import math
@@ -19,28 +17,22 @@ from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
                     SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, d_ramp,
                     jerk_t_r, log_uniform, position_state_t_star)
 
-
 # Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
 
 V, A_LO, A_HI, VELOCITY_T_LO, VELOCITY_T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
 
-
 def velocity_case_t_star(v0, vf, a_max, a_min):
     return (vf - v0) / a_max if vf >= v0 else (vf - v0) / a_min
-
 
 def velocity_random(rng):
     scale = rng.choice([1.0, 10.0, 1e3, V])
     return rng.uniform(-scale, scale)
 
-
 def velocity_cases(n, seed):
     rng = random.Random(seed)
     out = []
-
     def add(kind, v0, vf, a_max, a_min, t_f=0.0):
         out.append((f"{kind[0]}{len(out):05d}", kind, v0, vf, a_max, a_min, t_f))
-
     accs = [A_LO, 1.0, A_HI]
     for v0 in [-V, -1.0, 0.0, 1.0, V]:
         for vf in [-V, -1.0, 0.0, 1.0, V, math.nextafter(v0, math.inf), math.nextafter(v0, -math.inf)]:
@@ -70,7 +62,6 @@ def velocity_cases(n, seed):
             add("with_duration", v0, vf, a_max, a_min, t_f)
     return out
 
-
 # Rest-to-rest position and jerk-limited velocity (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
 
 def scurve_range_cases():
@@ -94,10 +85,8 @@ def scurve_range_cases():
         for limit, slope, duration in product((low, high), (low, high), (0.0, 1e-9, 7e3)):
             yield (v0, vf, limit, slope, duration)
     rng = random.Random(7)
-
     def limit():
         return rng.choice([low, high, math.exp(rng.uniform(math.log(low), math.log(high)))])
-
     for _ in range(3000):
         a, j = limit(), limit()
         t = rng.choice([1e-9, 7e3, math.exp(rng.uniform(math.log(1e-9), math.log(7e3))),
@@ -111,7 +100,6 @@ def scurve_range_cases():
             vf = math.nextafter(vf, rng.choice([-math.inf, math.inf]))
         yield (v0, vf, a, j, t)
         yield (v0, vf, a, j, 0.0)
-
 
 def position_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
@@ -141,7 +129,6 @@ def position_profile_cases():
               math.inf, -math.inf, math.nan):
         yield (1.0, 1.0, 1.0, 0.0, t)
 
-
 def random_position_cases(rng, count):
     for _ in range(count):
         v, a = log_uniform(rng, 1e-6, 1e9), log_uniform(rng, 1e-6, 1e9)
@@ -152,7 +139,6 @@ def random_position_cases(rng, count):
         duration = optimum * rng.uniform(0.5, 1.5)
         if duration >= 1e-9:
             yield (d, v, a, 0.0, duration)
-
 
 def jerk_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
@@ -173,7 +159,6 @@ def jerk_profile_cases():
                     continue
                 yield (0.0, amount, limit, slope, duration)
                 yield (0.0, -amount, limit, slope, duration)
-
 
 def ramp_duration_cases(problem, n, seed, profiles):
     rng = random.Random(seed)
@@ -212,7 +197,6 @@ def ramp_duration_cases(problem, n, seed, profiles):
             lines.extend(jerk_profile_cases())
     return lines
 
-
 # Rest-to-rest jerk-limited position (spec/position-jerk-1dof.md).
 
 def position_jerk_profile_cases():
@@ -226,7 +210,6 @@ def position_jerk_profile_cases():
         for D in distances:
             if D <= 2e3:
                 yield D, v, a, j
-
 
 def position_jerk_cases(n=20000, seed=1, profiles=False):
     rng = random.Random(seed)
@@ -242,7 +225,6 @@ def position_jerk_cases(n=20000, seed=1, profiles=False):
     if profiles:
         out.extend(position_jerk_profile_cases())
     return out
-
 
 # Braking (spec/brake-1dof.md).
 
@@ -266,7 +248,6 @@ def brake_profile_cases():
         a0 = math.nextafter(1.0, 2.0)
         yield -sign*(a0*a0/2), sign*a0, 2.0, 1.0, 2.0
 
-
 def brake_cases(n=20000, seed=1, profiles=False):
     rng = random.Random(seed)
     rows = []
@@ -281,7 +262,6 @@ def brake_cases(n=20000, seed=1, profiles=False):
     if profiles:
         rows.extend(brake_profile_cases())
     return rows
-
 
 # Velocity control from any state (spec/velocity-state-1dof.md).
 
@@ -326,7 +306,6 @@ def velocity_state_edge_cases():
                     out.append(("limit_accel", 0.0, a0, dv, af, 1.0, 1.0))
     return out
 
-
 def velocity_state_cases(n=20000, seed=1):
     rng = random.Random(seed)
     out = list(velocity_state_edge_cases())
@@ -336,7 +315,6 @@ def velocity_state_cases(n=20000, seed=1):
         a0, af = rng.uniform(-a_max, a_max), rng.uniform(-a_max, a_max)
         out.append(("rand", v0, a0, vf, af, a_max, j_max))
     return out
-
 
 # Position control from any state (spec/position-state-1dof.md).
 
@@ -373,7 +351,6 @@ def position_state_edge_cases():
                 out.append((D, s0 * 2.0, sf * 2.0, 2.0, 1.0))
     return out
 
-
 def position_state_random_cases(rng, n):
     exp = lambda lo, hi: math.exp(rng.uniform(math.log(lo), math.log(hi)))  # noqa: E731
     out = []
@@ -404,10 +381,8 @@ def position_state_random_cases(rng, n):
         out.append((D, v0, vf, v_max, a_max))
     return out
 
-
 def position_state_cases(n=20000, seed=1):
     return position_state_edge_cases() + position_state_random_cases(random.Random(seed), n)
-
 
 def position_state_feasible_cases(n=500, seed=2):
     rng = random.Random(seed)
@@ -444,7 +419,6 @@ def position_state_feasible_cases(n=500, seed=2):
                 rows.append((f"f{len(rows):05d}", D, v0, vf, v_max, a_max, md))
     return rows
 
-
 # Jerk-limited position between moving states (spec/position-jerk-state-1dof.md).
 
 def position_jerk_state_cases(n=20000, seed=1):
@@ -465,7 +439,6 @@ def position_jerk_state_cases(n=20000, seed=1):
         d = log_uniform(rng, 1e-4, 1e2) * rng.choice((-1, 1))
         yield "random", (d, rng.uniform(-v, v), rng.uniform(-v, v), v, a, j)
 
-
 # Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).
 
 def position_jerk_general_cases(n=20000, seed=6):
@@ -477,15 +450,12 @@ def position_jerk_general_cases(n=20000, seed=6):
     rng = random.Random(seed)
     for _ in range(n):
         v, a, j = rng.uniform(0.5, 5), rng.uniform(0.3, 5), rng.uniform(0.5, 20)
-
         def state():
             u = rng.uniform(-v, v)
             return u, rng.uniform(-min(a, math.sqrt(2*j*(v+u))), min(a, math.sqrt(2*j*(v-u))))
-
         v0, a0 = state()
         vf, back = state()
         yield "random", (rng.uniform(-12, 12), v0, a0, vf, -back, v, a, j)
-
 
 # Time-synchronized many-axis motion (spec/sync-ndof.md).
 
@@ -493,19 +463,15 @@ def sync_rest_axis(rng):
     return (rng.uniform(-12, 12), 0.0, 0.0, 0.0, 0.0,
             rng.uniform(0.5, 5), rng.uniform(0.3, 5), rng.uniform(0.5, 20))
 
-
 def sync_general_axis(rng):
     v, a, j = rng.uniform(0.5, 5), rng.uniform(0.3, 5), rng.uniform(0.5, 20)
-
     def state():
         u = rng.uniform(-v, v)
         return u, rng.uniform(-min(a, math.sqrt(2 * j * (v + u))),
                               min(a, math.sqrt(2 * j * (v - u))))
-
     v0, a0 = state()
     vf, back = state()
     return (rng.uniform(-12, 12), v0, a0, vf, -back, v, a, j)
-
 
 def sync_cases():
     yield "blocked", [SYNC_BLOCKED_AXIS, SYNC_REST_AXIS]
@@ -527,7 +493,6 @@ def sync_cases():
         yield "blocked_biased", [SYNC_BLOCKED_AXIS,
                                  (rng.uniform(0.25, 1.75), 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
                                  sync_rest_axis(rng)]
-
 
 def emit(program, n, seed, profiles):
     """Yield the output lines of one program."""
@@ -577,11 +542,9 @@ def emit(program, n, seed, profiles):
     else:
         raise ValueError(f"unknown program: {program}")
 
-
 PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "velocity_state",
             "position_state", "position_state_feasible", "position_jerk_state",
             "position_jerk_general", "sync")
-
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -599,7 +562,6 @@ def main(argv=None):
     seed = seed0 if args.seed is None else args.seed
     for line in emit(args.program, n, seed, args.profiles):
         print(line)
-
 
 if __name__ == "__main__":
     main()

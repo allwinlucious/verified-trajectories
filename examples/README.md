@@ -3,34 +3,22 @@
 Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion drawn against its
 limits.
 
-**Only the one-joint demo is planned by this repository's verified binaries.** The multi-joint demos are planned and
+**Only the one-joint demo is planned by this repository's verified binaries.** The two-joint demo is planned and
 synchronised by [Ruckig](https://github.com/pantor/ruckig), not by verified code, because this repository has no
 verified multi-joint library yet.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
-  <img src="media/franka-light.gif" alt="A Franka arm moves two cubes between two pedestals. Beside it: the path of its fingertips in 3D, and the position, velocity, acceleration and jerk of its seven joints as shares of their limits. Planned by Ruckig, not by verified code.">
-</picture>
-
-*Planned by Ruckig, not by verified code.*
 
 | Demo | Joints | Planned by |
 |---|---:|---|
 | [Camera carriage on a linear rail](rail/README.md) | 1 | **this repository's verified binaries** |
 | [Two-joint arm](two_joint_arm/README.md) | 2 | Ruckig, not verified code |
-| [Three-axis gantry](gantry/README.md) | 3 | Ruckig, not verified code |
-| [Franka arm](franka/README.md) | 7 | Ruckig, not verified code |
-| [Unitree G1 humanoid](humanoid/README.md) | 29 | Ruckig, not verified code |
 
 ## Run them
 
-You need Docker, and nothing else. The first run builds the image. The Franka and humanoid demos also download their
-models (about 75 MB, into the git-ignored `build/menagerie/`).
+You need Docker, and nothing else. The first run builds the image.
 
 ```sh
-examples/run.sh rail            # or two_joint_arm, gantry, franka, humanoid, all
+examples/run.sh rail            # or two_joint_arm, all
 examples/run.sh rail --check    # only plan and check
-examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as PNGs in build/examples/
 ```
 
 Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
@@ -43,7 +31,7 @@ target to within 10⁻⁸. A violation stops the demo. These checks are ordinary
 
 - **Nothing is simulated.** The robots are posed along the planned motion (kinematic playback). No motor has to follow
   it, and no force, contact or balance is computed.
-- **Collisions are not checked**, and grasping is only drawn.
+- **Collisions are not checked.**
 - The proofs cover the solver functions in the binaries. They don't cover the text going in and out, the sampling, the
   plots or MuJoCo.
 
@@ -56,11 +44,4 @@ would switch to it on its `planner=` line.
 
 ## Models and licences
 
-| Model | Source | Licence |
-|---|---|---|
-| Rail, two-joint arm, gantry | written for this repository | MIT, like the repository |
-| Franka Emika Panda | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/franka_emika_panda) | Apache-2.0 |
-| Unitree G1 | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/unitree_g1) | BSD-3-Clause |
-
-The two Menagerie models are not stored here. [`fetch_models.sh`](fetch_models.sh) downloads them at the pinned commit
-in the links, together with their licence files.
+The rail and two-joint arm models were written for this repository under the MIT licence.

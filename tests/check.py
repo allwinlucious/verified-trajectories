@@ -11,44 +11,37 @@ list the known differences where Ruckig's API differs from a spec.
 import argparse
 import math
 import os
-import random
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from contextlib import redirect_stdout
-from decimal import Decimal, Underflow, localcontext
+from decimal import Decimal, localcontext
 from fractions import Fraction as Q
-from io import StringIO
 
 from common import (
-    A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
-    KINDS, L_LO, LIMIT_TOL, OLD_L_HI, OLD_T_HI, OPT_ULPS, PJERK_PEAK,
-    PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_MARGIN, POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
-    RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
-    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
-    _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
-    brake_construction, brake_error, brake_residual, brake_t_star, capacity,
-    check_optimal, cmp, compare_brake_time, compare_position_jerk_state_time,
-    compare_position_jerk_time, compare_position_state_time, compare_ramp_time,
-    compare_velocity_state_time, contact_times, crossing, d_max, d_min, d_ramp,
-    direct_branch, direct_side, dv_residual_q, integral_G_dec, integral_H_dec,
-    is_feasible, jerk_t_r, jerk_t_star, numbers, position_error,
-    position_jerk_error, position_jerk_state_displacement_bounds,
-    position_jerk_state_t_star, position_jerk_state_t_star_dec,
-    position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_t_star, ramp_t_star,
-    require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
-    stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
-    upper_envelope_area, upper_times, velocity_error, velocity_state_error,
-    velocity_state_t_star, velocity_state_tolerances, velocity_t_star,
-    velocity_tolerance,
+    A_TOL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, KINDS, L_LO,
+    LIMIT_TOL, OLD_L_HI, OLD_T_HI, OPT_ULPS, PJERK_PEAK, PJGENERAL_EXAMPLES,
+    PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN, POSITION_MARGIN,
+    POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE, RUCKIG_V_TOL,
+    SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI, U, ULP,
+    WIDE_L_HI, WIDTHS, _t_star_dec, axis_t_star, blocked_interval,
+    brake_closed_form_dec, brake_construction, brake_error, brake_residual,
+    capacity, check_optimal, cmp, compare_brake_time,
+    compare_position_jerk_state_time, compare_position_jerk_time,
+    compare_position_state_time, compare_ramp_time,
+    compare_velocity_state_time, d_max, d_min, d_ramp, direct_branch,
+    dv_residual_q, integral_G_dec, integral_H_dec, is_feasible, jerk_t_star,
+    numbers, position_error, position_jerk_error,
+    position_jerk_state_displacement_bounds, position_jerk_state_t_star,
+    position_jerk_state_t_star_dec, position_state_error,
+    position_state_t_star, position_state_t_star_with_shape,
+    position_state_tolerances, profile_phases_dec, pjgeneral_t_star,
+    ramp_t_star, require, roots, rows, scurve_error, scurve_t_star_dec,
+    stop_t_opt, sync_feasible, t_sync, upper_times, velocity_error,
+    velocity_state_error, velocity_state_t_star, velocity_state_tolerances,
+    velocity_t_star, velocity_tolerance,
 )
 
-
-# ---------------------------------------------------------------------------
 # Strict binary checkers
-# ---------------------------------------------------------------------------
 
 def read_cases(path, program=None):
     if program is None:
@@ -91,7 +84,6 @@ def read_cases(path, program=None):
     require(bool(cases), f"{path}: no cases")
     return cases
 
-
 def scurve_result(case, status, fields):
     error = scurve_error(case)
     if error:
@@ -121,7 +113,6 @@ def scurve_result(case, status, fields):
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
 
-
 def position_result(case, status, fields):
     error = position_error(case)
     if error:
@@ -149,7 +140,6 @@ def position_result(case, status, fields):
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, d, v_max, a_max))
 
-
 def position_jerk_result(case, status, fields):
     error = position_jerk_error(case)
     if error:
@@ -171,7 +161,6 @@ def position_jerk_result(case, status, fields):
     require(x_end == ((fk*fr)*(fr+fh))*((2*fr+fh)+fc) and v_end == a_end == 0,
             "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
-
 
 def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
     a, v = a0, v0
@@ -196,7 +185,6 @@ def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
         float_a = next_float_a
     return t, v, a, (float_v, float_a)
 
-
 def brake_result(case, status, fields):
     error = brake_error(case)
     if error:
@@ -212,7 +200,6 @@ def brake_result(case, status, fields):
             "profile misses rest")
     require(tuple(fields[8:]) == reported, "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
-
 
 def position_jerk_state_result(case, fields):
     d, v0, vf, v_max, a_max, j_max = case
@@ -248,7 +235,6 @@ def position_jerk_state_result(case, fields):
     check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *case),
                   ETA_STATE, EPS_STATE)
 
-
 def velocity_state_result(case, status, fields):
     error = velocity_state_error(case)
     if error:
@@ -267,7 +253,6 @@ def velocity_state_result(case, status, fields):
     exact = (v0, a0, vf, af, limit, jerk)
     check_optimal(t, lambda probe: compare_velocity_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
 
-
 def position_state_result(case, status, fields):
     error = position_state_error(case)
     if error:
@@ -285,7 +270,6 @@ def position_state_result(case, status, fields):
     require(fields[4:] == reported, "incorrect reported endpoint")
     exact = (disp, v0, vf, v_max, a_max)
     check_optimal(t, lambda probe: compare_position_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
-
 
 def check_profiles(program, cases_path, results_path):
     cases = read_cases(cases_path, program)
@@ -319,17 +303,13 @@ def check_profiles(program, cases_path, results_path):
     require(not missing, f"{results_path}: missing {len(missing)} result(s), first ID {min(missing) if missing else ''}")
     return len(cases)
 
-
 def check(*args):
     """Strict checker: profile files (program, cases, results) or velocity dicts (cases, results)."""
     if len(args) == 2:
         return check_velocity_results(*args)
     return check_profiles(*args)
 
-
-# ---------------------------------------------------------------------------
 # Velocity control strict and oracle checker (spec/velocity-1dof.md)
-# ---------------------------------------------------------------------------
 
 def read_velocity_cases(path):
     cases = {}
@@ -339,7 +319,6 @@ def read_velocity_cases(path):
         i, kind, *xs = line.split()
         cases[i] = (kind, *map(float, xs))
     return cases
-
 
 def read_velocity_results(path, cases, ruckig):
     out = {}
@@ -360,21 +339,17 @@ def read_velocity_results(path, cases, ruckig):
             out[i] = (status == "ok", t, a, v_end, None, status)
     return out
 
-
 class Report:
     def __init__(self):
         self.checked = defaultdict(int)
         self.failed = defaultdict(list)
         self.notes = defaultdict(list)
-
     def check(self, item, ok, case_id, detail):
         self.checked[item] += 1
         if not ok:
             self.failed[item].append((case_id, detail))
-
     def note(self, item, case_id, detail):
         self.notes[item].append((case_id, detail))
-
 
 def check_velocity_results(cases, results):
     r = Report()
@@ -453,7 +428,6 @@ def check_velocity_results(cases, results):
                 r.check("with_duration 6: succeeds when t_f ≥ fastest", ok, i, f"code={code}")
     return r, worst_opt
 
-
 def velocity_markdown(name, r, worst_opt, n_cases):
     lines = [f"# {name} against spec/velocity-1dof.md", "", f"{n_cases} cases.", "",
              "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
@@ -469,20 +443,12 @@ def velocity_markdown(name, r, worst_opt, n_cases):
         lines += [f"- `{i}` {d}" for i, d in notes[:5]] + [""]
     return "\n".join(lines)
 
-
 def check_velocity_file(cases_path, results_path, ruckig, name="Implementation"):
     cases = read_velocity_cases(cases_path)
     report, worst = check_velocity_results(cases, read_velocity_results(results_path, cases, ruckig))
     return report, worst, len(cases), velocity_markdown(name, report, worst, len(cases))
 
-
-L_HI = WIDE_L_HI
-t_star = velocity_t_star
-expected_error = velocity_error
-markdown = velocity_markdown
-read_velocity_results = read_velocity_results
-read_results = read_velocity_results
-
+L_HI, t_star = WIDE_L_HI, velocity_t_star
 
 # Rest-to-rest position / jerk-limited velocity oracle (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
 
@@ -501,12 +467,10 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
     checks = {k: [0, []] for k in ("returns a profile", reach, peak,
                                     f"|T − T*| ≤ {4} ulp · T*")}
     worst, skipped, notes = (0.0, None), 0, []
-
     def check_item(name_, ok, i, detail):
         checks[name_][0] += 1
         if not ok:
             checks[name_][1].append((i, detail))
-
     for line in open(results_path):
         i, result, t, v_peak, p_end = line.split()
         D, v_max, a_max, target = cases[i]
@@ -543,7 +507,6 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
     failed = any(f for _, f in checks.values())
     return failed, "\n".join(lines)
 
-
 # Rest-to-rest jerk-limited position oracle (spec/position-jerk-1dof.md).
 
 def check_position_jerk_oracle(cases_path, results_path):
@@ -575,7 +538,6 @@ def check_position_jerk_oracle(cases_path, results_path):
     print(f"Worst distance from T*: {worst[0]:.3g} ulp (case {worst[1]}).")
     return fails
 
-
 # Braking oracle (spec/brake-1dof.md), including the envelope optimum comparison.
 
 def check_brake_oracle(cases_path, results_path):
@@ -604,7 +566,6 @@ def check_brake_oracle(cases_path, results_path):
     print(f"{n} stops checked, {errors} Ruckig errors, {fails} over the proved bound.")
     print(f"Ruckig's optimal stop uses at most {100 * worst_bound:.4f}% of the bound.")
     print(f"The proof's two-phase stop is at most {worst_ours:.3f}x as long as Ruckig's optimal stop.")
-
     n = bad = 0
     worst = (0.0, None)
     for line in open(results_path):
@@ -623,7 +584,6 @@ def check_brake_oracle(cases_path, results_path):
     print(f"{n} stops: the envelope minimum matches Ruckig's optimal stop time in {n - bad}; "
           f"worst relative difference {worst[0]:.2e} ({worst[1]}).")
     return 1 if fails or errors or bad else 0
-
 
 # Velocity from any state oracle (spec/velocity-state-1dof.md).
 
@@ -718,17 +678,9 @@ def evaluate_velocity_state_oracle(cases_path, results_path, verbose=True):
               f"{worst_scaled[0]:.2f} ulp (case {worst_scaled[1]}).")
         print(f"Worst raw relative error on random cases: {worst_rand_raw[0]:.2f} ulp (case {worst_rand_raw[1]}); "
               f"overall (excl. discontinuity/collapse): {worst_raw[0]:.3g} ulp (case {worst_raw[1]}).")
-        print(f"Known difference (direct-ramp jump discontinuity): {len(known_discont)} case(s).")
-        for i, ts_f, t_f, ddv in known_discont[:5]:
-            print(f"  {i}: T*={ts_f:.6g}, ruckig={t_f:.6g}, |dv - dv_direct|={ddv:.3g}")
-        print(f"Known difference (zero-duration collapse): {len(known_collapse)} case(s).")
-        for i, ts_f, ddv in known_collapse[:5]:
-            print(f"  {i}: T*={ts_f:.6g}, ruckig=0, |dv - dv_direct|={ddv:.3g}")
-        print(f"Known difference (cancellation when T* << (|a0|+|af|)/j): {len(known_cancel)} case(s).")
-        for i, ru, su, ts_f, t_f in sorted(known_cancel, key=lambda x: -x[1])[:5]:
-            print(f"  {i}: raw={ru:.3g} ulp, scaled={su:.2f} ulp, T*={ts_f:.6g}, ruckig={t_f:.6g}")
+        print(f"Known differences: discontinuity {len(known_discont)}, collapse {len(known_collapse)}, "
+              f"cancellation {len(known_cancel)}.")
     return fails
-
 
 # Position from any state oracle (spec/position-state-1dof.md).
 
@@ -810,7 +762,6 @@ def check_position_state_oracle(cases_path, results_path):
         print(f"{len(cs)} cases have no result.")
     return fails, len(cs), n
 
-
 def check_position_state_feasible(cases_path, results_path):
     cs = {}
     for line in open(cases_path):
@@ -850,10 +801,7 @@ def check_position_state_feasible(cases_path, results_path):
         print(f"{len(cs)} cases have no result.")
     return fails, len(cs), n
 
-
-# ---------------------------------------------------------------------------
 # Moving-state and general oracle comparisons (input iterables for tests)
-# ---------------------------------------------------------------------------
 
 def parse_rows(lines):
     out = {}
@@ -865,7 +813,6 @@ def parse_rows(lines):
             raise ValueError(f"duplicate id: {key}")
         out[key] = fields
     return out
-
 
 def verify_pjstate_reference(tag, args, check_bounds):
     d, v0, vf, v, a, j = args
@@ -882,7 +829,6 @@ def verify_pjstate_reference(tag, args, check_bounds):
             shorter = position_jerk_state_displacement_bounds(t * factor, v0, vf, v, a, j)
             assert t == 0 or shorter is None or not shorter[0] <= Decimal(d) <= shorter[1], (tag, args)
     return t
-
 
 def compare_position_jerk_state_ruckig(case_lines, result_lines, verbose=True):
     cases = parse_rows(case_lines)
@@ -933,7 +879,6 @@ def compare_position_jerk_state_ruckig(case_lines, result_lines, verbose=True):
                 print(f"Excluding known differences: {worst_other[0]:.6g} ({worst_other[1]}).")
     return fails
 
-
 def compare_position_jerk_general_ruckig(case_lines, results, verbose=True):
     inputs, outputs = parse_rows(case_lines), parse_rows(results)
     if not inputs or inputs.keys() != outputs.keys():
@@ -975,7 +920,6 @@ def compare_position_jerk_general_ruckig(case_lines, results, verbose=True):
         print(f"Worst relative error for T* > 0: {worst[0]:.6g} ({worst[1]}).")
     return failures
 
-
 def _parse_sync_cases(lines):
     cases = {}
     for key, fields in parse_rows(lines).items():
@@ -987,7 +931,6 @@ def _parse_sync_cases(lines):
             raise ValueError(f"bad axis count: {key}")
         cases[key] = [values[i:i + 8] for i in range(0, len(values), 8)]
     return cases
-
 
 def compare_sync_ruckig(case_lines, result_lines, verbose=True):
     inputs = _parse_sync_cases(case_lines)
@@ -1037,83 +980,57 @@ def compare_sync_ruckig(case_lines, result_lines, verbose=True):
         print(f"Worst relative error for T_sync > 0: {worst[0]:.6g} ({worst[1]}).")
     return failures
 
-
-# ---------------------------------------------------------------------------
 # Optimality ulp comparisons
-# ---------------------------------------------------------------------------
 
-def compare_velocity_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "velocity_state")
+def _compare_optimality(source, program, optimum, profile_time, oracle_time, profiles, oracle, strict_oracle=True, known=(), zero_absolute=False):
+    cases = read_cases(source, program)
     with localcontext() as ctx:
-        ctx.prec = 100
-        opt = {i: velocity_state_t_star(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("velocity_state", profiles), ("Ruckig", oracle)):
+        ctx.prec = 80 if program == "position_jerk_state" else 100
+        opt = {i: optimum(*map(float, case)) for i, case in cases.items()}
+        for name, path in ((program, profiles), ("Ruckig", oracle)):
+            ours = name == program
             errors = {}
             for _, (i, status, *fields) in rows(path):
-                if i in errors or (status != "ok" if name == "velocity_state" else int(status) < 0):
-                    raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                durations = fields[:3] if name == "velocity_state" else fields[:1]
-                time = sum(Decimal(float(x)) for x in durations)
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i])))
-            if errors.keys() != opt.keys():
+                bad = status != "ok" if ours else int(status) < 0
+                if i in errors or bad:
+                    if ours or strict_oracle:
+                        raise ValueError(f"{name} duplicate or unsuccessful result {i}")
+                    continue
+                time = profile_time(fields) if ours else oracle_time(fields)
+                if not isinstance(time, Decimal):
+                    time = sum(Decimal(float(x)) for x in time)
+                errors[i] = (abs(time - opt[i]) / Decimal(math.ulp(float(opt[i]))) if opt[i] or not zero_absolute
+                             else abs(time - opt[i]))
+            if (ours or strict_oracle) and errors.keys() != opt.keys():
                 raise ValueError(f"{name} incomplete results")
             worst = max(errors, key=errors.get)
             print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
+            rest = [i for i, case in cases.items() if tuple(map(float, case)) not in known]
+            if known and rest:
+                worst = max(rest, key=errors.get)
+                print(f"{name} worst outside the {len(errors) - len(rest)} known differences:"
+                      f" {errors[worst]:.8g} ulp at {worst}")
+
+
+def compare_velocity_state_optimality(source, profiles, oracle):
+    _compare_optimality(source, "velocity_state", velocity_state_t_star,
+                        lambda fields: fields[:3], lambda fields: fields[:1], profiles, oracle)
 
 
 def compare_position_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "position_state")
-    with localcontext() as ctx:
-        ctx.prec = 100
-        opt = {i: position_state_t_star(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("position_state", profiles), ("Ruckig", oracle)):
-            errors = {}
-            for _, (i, status, *fields) in rows(path):
-                if i in errors or (status != "ok" if name == "position_state" else int(status) < 0):
-                    if name == "position_state":
-                        raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                    continue
-                durations = fields[:3] if name == "position_state" else fields[:1]
-                time = sum(Decimal(float(x)) for x in durations)
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i]))) if opt[i] else abs(time - opt[i])
-            if name == "position_state" and errors.keys() != opt.keys():
-                raise ValueError(f"{name} incomplete results")
-            worst = max(errors, key=errors.get)
-            print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
+    _compare_optimality(source, "position_state", position_state_t_star,
+                        lambda fields: fields[:3], lambda fields: fields[:1],
+                        profiles, oracle, strict_oracle=False, zero_absolute=True)
 
 
 def compare_position_jerk_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "position_jerk_state")
-    with localcontext() as ctx:
-        ctx.prec = 80
-        opt = {i: position_jerk_state_t_star_dec(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("position_jerk_state", profiles), ("Ruckig", oracle)):
-            errors = {}
-            for _, (i, status, *fields) in rows(path):
-                ours = name == "position_jerk_state"
-                if i in errors or (status != "ok" if ours else int(status) < 0):
-                    raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                if ours:
-                    r1, h1, c, r2, h2 = (Decimal(float(x)) for x in fields[:5])
-                    time = 2*r1 + h1 + c + 2*r2 + h2
-                else:
-                    time = Decimal(float(fields[0]))
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i])))
-            if errors.keys() != opt.keys():
-                raise ValueError(f"{name} incomplete results")
-            worst = max(errors, key=errors.get)
-            print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
-            rest = [i for i, case in cases.items() if tuple(map(float, case)) not in PJSTATE_KNOWN]
-            if not rest:
-                continue
-            worst = max(rest, key=errors.get)
-            print(f"{name} worst outside the {len(errors) - len(rest)} known differences:"
-                  f" {errors[worst]:.8g} ulp at {worst}")
+    _compare_optimality(source, "position_jerk_state", position_jerk_state_t_star_dec,
+                        lambda fields: 2*Decimal(float(fields[0])) + Decimal(float(fields[1]))
+                        + Decimal(float(fields[2])) + 2*Decimal(float(fields[3])) + Decimal(float(fields[4])),
+                        lambda fields: Decimal(float(fields[0])), profiles, oracle, known=PJSTATE_KNOWN)
 
 
-# ---------------------------------------------------------------------------
 # Reference-math self-tests (lazy import of cases to avoid an import cycle)
-# ---------------------------------------------------------------------------
 
 def verify_velocity_state_case(tag, v0, a0, vf, af, a_max, j_max):
     dv0_d, da0_d, dvf_d, daf_d, da_d, dj_d = map(Decimal, (v0, a0, vf, af, a_max, j_max))
@@ -1163,7 +1080,6 @@ def verify_velocity_state_case(tag, v0, a0, vf, af, a_max, j_max):
     assert abs(a_cur - daf_d) <= tol, f"{tag}: a_end {a_cur} != {daf_d}"
     assert abs(v_cur - dvf_d) <= tol, f"{tag}: v_end {v_cur} != {dvf_d}"
 
-
 def selftest_velocity_state():
     assert velocity_state_t_star(0.0, -2.0, 0.0, -2.0, 10.0, 1.0) == 0
     assert velocity_state_t_star(0.0, -2.0, 1e-6, -2.0, 10.0, 1.0) > Decimal("8")
@@ -1199,12 +1115,10 @@ def selftest_velocity_state():
         verify_velocity_state_case(tag, v0, a0, vf, af, a_max, j_max)
     print(f"All {len(cs)} vstate cases passed exact Decimal envelope, profile, optimality, and symmetry checks.")
 
-
 def selftest_position_state():
     with localcontext() as ctx:
         ctx.prec = 80
         _selftest_position_state()
-
 
 def _selftest_position_state():
     for v_max in (0.5, 1.0, 5.0):
@@ -1274,7 +1188,6 @@ def _selftest_position_state():
     print(f"Self-test passed on {len(cases_list)} cases "
           f"({blk_count} with a blocked duration interval); shapes: {dict(sorted(shapes.items()))}.")
 
-
 def test_pjstate_checker():
     case = "x pjstate 0 1 1 1 2 1"
     good = "x 0 0 1 0"
@@ -1290,7 +1203,6 @@ def test_pjstate_checker():
         except ValueError:
             continue
         raise AssertionError((cases_, results_))
-
 
 def selftest_position_jerk_state():
     test_pjstate_checker()
@@ -1317,7 +1229,6 @@ def selftest_position_jerk_state():
     durations = [position_jerk_state_t_star(1.5, 1, 2, 3, 1, j) for j in (10, 100, 1000, 10000)]
     assert all(x > y for x, y in zip(durations, durations[1:] + [Decimal(5)]))
     assert durations[-1] - 5 < Decimal("0.001")
-
 
 def selftest_position_jerk_general():
     scale = Decimal("1e16")
@@ -1358,7 +1269,6 @@ def selftest_position_jerk_general():
             continue
         raise AssertionError(args)
 
-
 def selftest_sync():
     assert sync_feasible(0, SYNC_BLOCKED_AXIS) and sync_feasible(4, SYNC_BLOCKED_AXIS)
     assert not any(sync_feasible(t, SYNC_BLOCKED_AXIS) for t in (1, 2, 3))
@@ -1373,7 +1283,6 @@ def selftest_sync():
     for bad in ("x 0 3 0 0 1", "x 0 4 1 0 1", "x -1 4 0 0 1", "x 0 nan 0 0 1"):
         assert compare_sync_ruckig(case, [bad], verbose=False) == 1, bad
 
-
 SELFTESTS = {
     "velocity_state": selftest_velocity_state,
     "position_state": selftest_position_state,
@@ -1382,16 +1291,29 @@ SELFTESTS = {
     "sync": selftest_sync,
 }
 
-
-# ---------------------------------------------------------------------------
 # Command line
-# ---------------------------------------------------------------------------
 
 ALIASES = {"jerk": "scurve", "vstate": "velocity_state", "pstate": "position_state",
            "pjstate": "position_jerk_state", "pjgeneral": "position_jerk_general"}
 STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
                    "velocity_state", "position_state", "position_jerk_state")
 ORACLE_PROGRAMS = STRICT_PROGRAMS + ("position_jerk_general", "sync", "position_state_feasible")
+
+def _velocity_cli(args, oracle):
+    report, worst, count, text = check_velocity_file(args.cases, args.results, oracle, args.name)
+    if args.report:
+        open(args.report, "w").write(text + "\n")
+    print(text)
+    failed = sum(len(f) for f in report.failed.values())
+    return 1 if args.strict and failed else 0
+
+
+def _duration_cli(args, problem):
+    failed, text = check_duration_oracle(problem, args.cases, args.results, args.name)
+    if args.report:
+        open(args.report, "w").write(text + "\n")
+    print(text)
+    return 1 if args.strict and failed else 0
 
 
 def main(argv=None):
@@ -1419,12 +1341,7 @@ def main(argv=None):
                 print(f"{args.program}: has no built binary to check; use --oracle", file=sys.stderr)
                 return 2
             if program == "velocity":
-                report, worst, count, text = check_velocity_file(args.cases, args.results, False, args.name)
-                if args.report:
-                    open(args.report, "w").write(text + "\n")
-                print(text)
-                failed = sum(len(f) for f in report.failed.values())
-                return 1 if args.strict and failed else 0
+                return _velocity_cli(args, False)
             count = check(program, args.cases, args.results)
             print(f"{program}: {count} cases passed all profile checks")
             return 0
@@ -1432,19 +1349,9 @@ def main(argv=None):
             print(f"{args.program}: no Ruckig comparison", file=sys.stderr)
             return 2
         if program == "velocity":
-            report, worst, count, text = check_velocity_file(args.cases, args.results, True, args.name)
-            if args.report:
-                open(args.report, "w").write(text + "\n")
-            print(text)
-            failed = sum(len(f) for f in report.failed.values())
-            return 1 if args.strict and failed else 0
+            return _velocity_cli(args, True)
         if program in ("position", "scurve"):
-            problem = "position" if program == "position" else "jerk"
-            failed, text = check_duration_oracle(problem, args.cases, args.results, args.name)
-            if args.report:
-                open(args.report, "w").write(text + "\n")
-            print(text)
-            return 1 if args.strict and failed else 0
+            return _duration_cli(args, "position" if program == "position" else "jerk")
         if program == "position_jerk":
             fails = check_position_jerk_oracle(args.cases, args.results)
             return 1 if args.strict and fails else 0
@@ -1459,19 +1366,15 @@ def main(argv=None):
         if program == "position_state_feasible":
             fails, missing, n = check_position_state_feasible(args.cases, args.results)
             return 1 if args.strict and (fails or missing or n == 0) else 0
-        if program == "position_jerk_state":
-            selftest_position_jerk_state()
-            with open(args.cases) as case_file, open(args.results) as result_file:
+        with open(args.cases) as case_file, open(args.results) as result_file:
+            if program == "position_jerk_state":
+                selftest_position_jerk_state()
                 fails = compare_position_jerk_state_ruckig(case_file, result_file)
-            return 1 if args.strict and fails > 0 else 0
-        if program == "position_jerk_general":
-            selftest_position_jerk_general()
-            with open(args.cases) as case_file, open(args.results) as result_file:
+            elif program == "position_jerk_general":
+                selftest_position_jerk_general()
                 fails = compare_position_jerk_general_ruckig(case_file, result_file)
-            return 1 if args.strict and fails > 0 else 0
-        if program == "sync":
-            selftest_sync()
-            with open(args.cases) as case_file, open(args.results) as result_file:
+            else:
+                selftest_sync()
                 fails = compare_sync_ruckig(case_file, result_file)
             return 1 if args.strict and fails > 0 else 0
     except (ValueError, OSError) as error:

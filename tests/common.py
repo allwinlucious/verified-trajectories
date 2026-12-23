@@ -33,18 +33,15 @@ WIDTHS = {"position": 5, "scurve": 5, "position_jerk": 7, "brake": 10,
           "velocity_state": 6, "position_jerk_state": 9, "position_state": 6}
 getcontext().prec = 50
 
-
 def require(ok, message):
     if not ok:
         raise ValueError(message)
-
 
 def numbers(tokens):
     values = tuple(map(float, tokens))
     require(all(map(math.isfinite, values)), "nonfinite number")
     require(all(DECIMAL.fullmatch(token) for token in tokens), "expected decimal binary64 tokens")
     return values
-
 
 def rows(path, skip_input_comments=False):
     with open(path) as stream:
@@ -55,15 +52,12 @@ def rows(path, skip_input_comments=False):
             require(bool(line), f"{path}:{lineno}: blank result row")
             yield lineno, line.split()
 
-
 def cmp(left, right):
     return int(left > right) - int(left < right)
-
 
 def capacity(t, limit, slope):
     ramp = min(t / 2, limit / slope)
     return slope * ramp * (t - ramp)
-
 
 def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
     # Rearrange |t - T*| <= eps*T* + underflow to bound T*. The
@@ -72,18 +66,14 @@ def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
             and compare_to_optimum((t + underflow) / (1 - eps)) >= 0,
             "duration outside the float optimality bound")
 
-
 def up(x):
     return math.nextafter(x, math.inf)
-
 
 def down(x):
     return math.nextafter(x, -math.inf)
 
-
 def log_uniform(rng, lo, hi):
     return math.exp(rng.uniform(math.log(lo), math.log(hi)))
-
 
 def around(x, n=3):
     out = [x]
@@ -93,17 +83,12 @@ def around(x, n=3):
         out += [low, high]
     return out
 
-
-# Velocity control (spec/velocity-1dof.md).
-
 def velocity_t_star(v0, vf, a_max, a_min):
     d = Q(vf) - Q(v0)
     return d / Q(a_max) if d >= 0 else d / Q(a_min)
 
-
 def velocity_tolerance(v0, vf):
     return max(1e-8, 8 * 2.0 ** -53 * max(abs(v0), abs(vf)))
-
 
 def velocity_error(kind, v0, vf, a_max, a_min, t_f):
     """The error the velocity spec requires for these inputs, or None."""
@@ -117,13 +102,9 @@ def velocity_error(kind, v0, vf, a_max, a_min, t_f):
         return TOO_LONG
     return None
 
-
-# S-curve velocity control (spec/jerk-velocity-1dof.md) and position control (spec/position-1dof.md).
-
 def ramp_t_star(D, v_max, a_max):
     D, v, a = Decimal(D), Decimal(v_max), Decimal(a_max)
     return 2 * (D / a).sqrt() if D <= v * v / a else D / v + v / a
-
 
 def scurve_error(case):
     """The error the jerk-limited velocity spec requires, or None."""
@@ -138,7 +119,6 @@ def scurve_error(case):
         return TOO_LONG
     return None
 
-
 def position_error(case):
     """The error the position spec asks for, or None."""
     d, v_max, a_max, requested = case
@@ -151,12 +131,8 @@ def position_error(case):
         return TOO_LONG
     return None
 
-
-# Rest-to-rest jerk-limited position control (spec/position-jerk-1dof.md).
-
 def jerk_t_r(w, a, j):
     return 2 * (w / j).sqrt() if w <= a * a / j else w / a + a / j
-
 
 def jerk_t_star(D, v, a, j):
     D, v, a, j = map(Decimal, (D, v, a, j))
@@ -168,13 +144,11 @@ def jerk_t_star(D, v, a, j):
         vp = (-b + (b * b + 4 * a * D).sqrt()) / 2
     return 2 * jerk_t_r(vp, a, j), vp
 
-
 def compare_ramp_time(t, amount, limit, slope):
     """Compare t with the optimum via the maximum area at t."""
     if t < 0 or amount == 0:
         return cmp(t, 0)
     return cmp(capacity(t, limit, slope), amount)
-
 
 def compare_position_jerk_time(t, distance, v_max, a_max, j_max):
     """Compare t with T* using the strictly increasing distance formula in each regime."""
@@ -188,7 +162,6 @@ def compare_position_jerk_time(t, distance, v_max, a_max, j_max):
     rise = t / 2
     return cmp(a_max * (rise - a_max / j_max) * rise, distance) if rise >= 2*a_max/j_max else -1
 
-
 def position_jerk_error(case):
     """The error the jerk-limited position spec asks for, or None."""
     d, v_max, a_max, j_max, _ = case
@@ -199,17 +172,12 @@ def position_jerk_error(case):
         return TOO_LONG
     return None
 
-
-# Braking (spec/brake-1dof.md).
-
 def brake_t_star(dv, a_max, j):
     return 2 * math.sqrt(dv / j) if dv <= a_max ** 2 / j else dv / a_max + a_max / j
-
 
 def brake_construction(v0, a0, a_max, j):
     v1 = v0 + a0 * abs(a0) / (2 * j)
     return abs(a0) / j + brake_t_star(abs(v1), a_max, j)
-
 
 def upper_envelope_area(t, a0, limit, jerk):
     """Integrate Brake.G exactly as three trapezoids with rational widths."""
@@ -218,7 +186,6 @@ def upper_envelope_area(t, a0, limit, jerk):
     down_time = peak / jerk
     return up_time * (a0 + peak) / 2 + (t - up_time - down_time) * peak + down_time * peak / 2
 
-
 def compare_brake_time(t, v0, a0, limit, jerk):
     minimum_ramp = abs(a0) / jerk
     if t < minimum_ramp:
@@ -226,7 +193,6 @@ def compare_brake_time(t, v0, a0, limit, jerk):
     room = min(upper_envelope_area(t, a0, limit, jerk) + v0,
                upper_envelope_area(t, -a0, limit, jerk) - v0)
     return cmp(room, 0)
-
 
 def brake_error(case):
     """The error the brake spec asks for, or None."""
@@ -240,12 +206,8 @@ def brake_error(case):
         return TOO_LONG
     return None
 
-
 def brake_residual(k, limit):
     return k*U*limit + 4*ETA*max(1, limit)
-
-
-# Velocity control from any state (spec/velocity-state-1dof.md).
 
 def direct_branch(v0, a0, vf, af, j):
     """Exact rational sign of (vf - v0) - dv_direct(a0, af, j): -1, 0, or +1."""
@@ -254,19 +216,16 @@ def direct_branch(v0, a0, vf, af, j):
     rhs = (a0q + afq) * abs(afq - a0q)
     return 0 if lhs == rhs else (1 if lhs > rhs else -1)
 
-
 def dv_residual_q(v0, a0, vf, af, j):
     """Exact rational (vf - v0) - dv_direct(a0, af, j)."""
     v0q, a0q, vfq, afq, jq = map(Q, (v0, a0, vf, af, j))
     return (vfq - v0q) - (a0q + afq) * abs(afq - a0q) / (2 * jq)
-
 
 def t_star_pos(dv, a0, af, a_max, j):
     q = j * dv + (a0 * a0 + af * af) / 2
     if q <= a_max * a_max:
         return (2 * q.sqrt() - a0 - af) / j
     return dv / a_max + ((a_max - a0) ** 2 + (a_max - af) ** 2) / (2 * j * a_max)
-
 
 def velocity_state_t_star(v0, a0, vf, af, a_max, j):
     branch = direct_branch(v0, a0, vf, af, j)
@@ -278,7 +237,6 @@ def velocity_state_t_star(v0, a0, vf, af, a_max, j):
         return t_star_pos(dv, a0, af, a_max, j)
     return t_star_pos(-dv, -a0, -af, a_max, j)
 
-
 def integral_G_dec(a0, af, a_max, j, T):
     """Exact integral min(a_max, a0 + j*s, af + j*(T - s)) over [0, T] for T >= |af - a0|/j."""
     ap = (a0 + af + j * T) / 2
@@ -286,11 +244,9 @@ def integral_G_dec(a0, af, a_max, j, T):
         return (2 * ap * ap - a0 * a0 - af * af) / (2 * j)
     return a_max * T - ((a_max - a0) ** 2 + (a_max - af) ** 2) / (2 * j)
 
-
 def integral_H_dec(a0, af, a_max, j, T):
     """Exact integral max(-a_max, a0 - j*s, af - j*(T - s)) over [0, T]."""
     return -integral_G_dec(-a0, -af, a_max, j, T)
-
 
 def profile_phases_dec(v0, a0, vf, af, a_max, j):
     """List of (duration, jerk) phases achieving T* over 50-digit Decimals."""
@@ -313,7 +269,6 @@ def profile_phases_dec(v0, a0, vf, af, a_max, j):
     t3 = (a_max - bf) / j
     return [(t1, sigma * j), (t2, Decimal(0)), (t3, -sigma * j)]
 
-
 def brake_closed_form_dec(v0, a0, a_max, j):
     """Exact optimal stop time from spec/brake-1dof.md, for cross-checking vf = af = 0."""
     v0, a0, a_max, j = map(Decimal, (v0, a0, a_max, j))
@@ -327,14 +282,12 @@ def brake_closed_form_dec(v0, a0, a_max, j):
     hold = (q - a_max * a_max) / (j * a_max) if q > a_max * a_max else Decimal(0)
     return (p - b) / j + hold + p / j
 
-
 def scurve_t_star_dec(dv, a_max, j):
     """Exact Jerk1D.tStar for |dv|."""
     dv, a_max, j = abs(Decimal(dv)), Decimal(a_max), Decimal(j)
     if dv <= a_max * a_max / j:
         return 2 * (dv / j).sqrt()
     return dv / a_max + a_max / j
-
 
 def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
     dv = vf - v0
@@ -346,7 +299,6 @@ def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
     if q > limit*limit:
         return cmp(limit*twice_peak, q + limit*limit)
     return cmp(twice_peak**2, 4*q) if twice_peak >= 0 else -1
-
 
 def velocity_state_error(case):
     """The error spec/velocity-state-1dof.md asks for, or None."""
@@ -360,17 +312,12 @@ def velocity_state_error(case):
         return TOO_LONG
     return None
 
-
 def velocity_state_tolerances(t, limit):
     """The allowed final acceleration and velocity errors of a profile of exact duration t."""
     return limit / 2**51, 4 * limit * t / 2**52 + 8 * ETA * max(1, limit)
 
-
-# Position control from any state (spec/position-state-1dof.md).
-
 def _D(x):
     return x if isinstance(x, Decimal) else Decimal(x)
-
 
 @contextmanager
 def _pstate_context():
@@ -380,12 +327,10 @@ def _pstate_context():
         ctx.prec = max(80, outer)
         yield
 
-
 def d_ramp(v0, vf, a_max):
     with _pstate_context():
         v0, vf, a_max = map(_D, (v0, vf, a_max))
         return (v0 + vf) * abs(vf - v0) / (2 * a_max)
-
 
 def d_max(v0, vf, v_max, a_max, T):
     """Exact integral of the upper velocity envelope G_T over [0, T] (valid for T >= |vf - v0| / a_max)."""
@@ -396,11 +341,9 @@ def d_max(v0, vf, v_max, a_max, T):
             return a_max * T * T / 4 + (v0 + vf) * T / 2 - (vf - v0) ** 2 / (4 * a_max)
         return v_max * T - ((v_max - v0) ** 2 + (v_max - vf) ** 2) / (2 * a_max)
 
-
 def d_min(v0, vf, v_max, a_max, T):
     """Exact integral of the lower velocity envelope H_T over [0, T] (valid for T >= |vf - v0| / a_max)."""
     return -d_max(-_D(v0), -_D(vf), _D(v_max), _D(a_max), _D(T))
-
 
 def position_state_t_star_with_shape(D, v0, vf, v_max, a_max):
     """Spec closed-form optimal duration T* and shape tag."""
@@ -425,10 +368,8 @@ def position_state_t_star_with_shape(D, v0, vf, v_max, a_max):
             return (2 * v_trough_abs + v0 + vf) / a_max, "down_up"
         return -D / v_max + ((v_max + v0) ** 2 + (v_max + vf) ** 2) / (2 * a_max * v_max), "down_hold_up"
 
-
 def position_state_t_star(D, v0, vf, v_max, a_max):
     return position_state_t_star_with_shape(D, v0, vf, v_max, a_max)[0]
-
 
 def blocked_interval(D, v0, vf, v_max, a_max):
     """Returns (T1, T2) if the open interval (T1, T2) of durations > T* is infeasible, else None."""
@@ -450,14 +391,12 @@ def blocked_interval(D, v0, vf, v_max, a_max):
             return (t1, t2)
         return None
 
-
 def is_feasible(D, v0, vf, v_max, a_max, T):
     with _pstate_context():
         D, v0, vf, v_max, a_max, T = map(_D, (D, v0, vf, v_max, a_max, T))
         if T < abs(vf - v0) / a_max:
             return False
         return d_min(v0, vf, v_max, a_max, T) <= D <= d_max(v0, vf, v_max, a_max, T)
-
 
 def compare_position_state_time(t, disp, v0, vf, v_max, a_max):
     side = cmp(2*a_max*disp, (v0 + vf)*abs(vf - v0))
@@ -468,7 +407,6 @@ def compare_position_state_time(t, disp, v0, vf, v_max, a_max):
     if q > v_max*v_max:
         return cmp(v_max*twice_peak, q + v_max*v_max)
     return cmp(twice_peak**2, 4*q) if twice_peak >= 0 else -1
-
 
 def position_state_error(case):
     """The error spec/position-state-1dof.md asks for, or None."""
@@ -482,14 +420,10 @@ def position_state_error(case):
         return TOO_LONG
     return None
 
-
 def position_state_tolerances(t, v_max):
     """The allowed final velocity and position errors of a profile of exact duration t."""
     underflow = 8 * ETA * max(1, v_max)
     return v_max / 2**51 + underflow, 4 * v_max * t / 2**52 + underflow
-
-
-# Jerk-limited position between moving states (spec/position-jerk-state-1dof.md).
 
 def direct_side(d, lo, hi, a, j):
     """Compare D and D0 exactly: rounding here can choose the far side of a jump."""
@@ -505,16 +439,13 @@ def direct_side(d, lo, hi, a, j):
         diff = (d * d - 4 * mean * mean * gap / j) * (1 if mean > 0 else -1)
     return (diff > 0) - (diff < 0)
 
-
 _direct_side = direct_side
-
 
 def two_ramps(x, lo, hi, a, j):
     """Time and displacement with peak hi + x and no cruise."""
     rise = jerk_t_r((hi - lo) + x, a, j)
     fall = jerk_t_r(x, a, j)
     return rise + fall, ((lo + hi + x) * rise + (2 * hi + x) * fall) / 2
-
 
 def crossing(cap, value, target):
     """Bisect a below-to-above crossing; value need not be increasing below target."""
@@ -529,7 +460,6 @@ def crossing(cap, value, target):
         else:
             hi = mid
     return hi
-
 
 def position_jerk_state_t_star(d, v0, vf, v, a, j):
     lo, hi = sorted((v0, vf))
@@ -546,12 +476,10 @@ def position_jerk_state_t_star(d, v0, vf, v, a, j):
     x = crossing(cap, lambda x: two_ramps(x, lo, hi, a, j)[1], d)
     return two_ramps(x, lo, hi, a, j)[0]
 
-
 def position_jerk_state_displacement_bounds(t, v0, vf, v, a, j):
     t, lo, hi, v, a, j = map(Decimal, (t, *sorted((v0, vf)), v, a, j))
     if t < jerk_t_r(hi - lo, a, j):
         return None
-
     def upper(lo, hi):
         cap = v - hi
         t_cap, d_cap = two_ramps(cap, lo, hi, a, j)
@@ -561,9 +489,7 @@ def position_jerk_state_displacement_bounds(t, v0, vf, v, a, j):
             return two_ramps(Decimal(0), lo, hi, a, j)[1]
         x = crossing(cap, lambda x: two_ramps(x, lo, hi, a, j)[0], t)
         return two_ramps(x, lo, hi, a, j)[1]
-
     return -upper(hi.copy_negate(), lo.copy_negate()), upper(lo, hi)
-
 
 PJSTATE_EXAMPLES = (
     ("both_triangular", (2.578125, 1, 0.6875, 3, 1, 1), Decimal("2.5")),
@@ -591,19 +517,15 @@ PJSTATE_KNOWN = {
     (2 / 3, 0.5, 1.5, 3, 3, 9): (2 / 3, 1),
 }
 
-
 def position_jerk_state_t_star_dec(d, v0, vf, v, a, j):
     """The spec optimum in 80-digit Decimal arithmetic."""
     with localcontext() as ctx:
         ctx.prec = 80
-
         def t_r(w):
             return 2 * (w / j).sqrt() if w <= a * a / j else w / a + a / j
-
         def two_ramps_dec(x, lo, hi):
             rise, fall = t_r((hi - lo) + x), t_r(x)
             return rise + fall, ((lo + hi + x) * rise + (2 * hi + x) * fall) / 2
-
         lo_f, hi_f = sorted((float(v0), float(vf)))
         side = direct_side(float(d), lo_f, hi_f, float(a), float(j))
         d, lo, hi, v, a, j = (Decimal(float(x)) for x in (d, lo_f, hi_f, v, a, j))
@@ -630,9 +552,7 @@ def position_jerk_state_t_star_dec(d, v0, vf, v, a, j):
                 upper = mid
         return two_ramps_dec(upper, lo, hi)[0]
 
-
 _t_star_dec = position_jerk_state_t_star_dec
-
 
 def _compare_root_sum(x, y, z):
     """Compare x with sqrt(y) + sqrt(z), checking signs before each squaring."""
@@ -640,7 +560,6 @@ def _compare_root_sum(x, y, z):
         return -1
     rest = x*x - y - z
     return cmp(rest*rest, 4*y*z) if rest >= 0 else -1
-
 
 def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
     """Compare a rational probe with T* via the spec's upper envelope U(t)."""
@@ -657,10 +576,8 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
         return -1
     if side < 0:
         d, lo, hi = -d, -hi, -lo
-
     def ramp_squared(w):
         return 4*w/j if w*j <= a*a else (w/a + a/j)**2
-
     x, y = v - lo, v - hi
     rx, ry = ramp_squared(x), ramp_squared(y)
     if _compare_root_sum(t, rx, ry) >= 0:
@@ -677,9 +594,6 @@ def compare_position_jerk_state_time(t, d, v0, vf, v_max, a_max, j_max):
         return cmp(left*left, 4*q**3/j) if left >= 0 else -1
     return cmp((m + lo)*t + gap*s, 2*d)
 
-
-# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).
-
 PJGENERAL_EPS = Decimal("1e-36")
 PJGENERAL_EXAMPLES = (
     ("settle_cruise", (1, 0, 1, 0, -1, 0.5, 1, 1), Decimal(8) / 3),
@@ -692,7 +606,6 @@ PJGENERAL_EXAMPLES = (
     ("single_jerk", (0, 0, -1, 0.5, 2, 1, 2, 3), Decimal(1)),
 )
 
-
 def roots(coeffs, lo, hi):
     """Split quadratics and higher at derivative zeros to catch tangencies."""
     if len(coeffs) == 2:
@@ -700,13 +613,11 @@ def roots(coeffs, lo, hi):
         if lo < x < hi:
             yield x
         return
-
     def value(x):
         y = coeffs[0]
         for c in coeffs[1:]:
             y = y * x + c
         return y
-
     derivative = [c * (len(coeffs) - i - 1) for i, c in enumerate(coeffs[:-1])]
     left, f = lo, value(lo)
     if abs(f) <= PJGENERAL_EPS:
@@ -728,7 +639,6 @@ def roots(coeffs, lo, hi):
             yield upper
         left, f = right, g
 
-
 def upper_times(d, v0, a0, vf, af, v, a):
     """All upper contacts, in units with jerk 1. p and -z are the switches."""
     Dec, E = Decimal, PJGENERAL_EPS
@@ -736,7 +646,6 @@ def upper_times(d, v0, a0, vf, af, v, a):
     w = d + left*a0 - right*af + (a0**3 - af**3) / 6
     c = right - left
     aa = a * a
-
     def candidates():
         # No holds. x = p + z. A single +1 ramp has x = 0.
         if c == 0 and abs(w) <= E and af >= a0:
@@ -754,7 +663,6 @@ def upper_times(d, v0, a0, vf, af, v, a):
         constant = aa*(left + right) - left*left - right*right - 2*a*w
         for m in roots([2, 2*aa, constant], -v, v):
             yield a, a, (m - left - aa) / a, (m - right - aa) / a
-
     tol = Dec("1e-30")
     for p, z, h, k in candidates():
         if min(p - a0, z + af, p + z, a - p, a - z, h, k) < -tol:
@@ -762,16 +670,13 @@ def upper_times(d, v0, a0, vf, af, v, a):
         if p >= 0 and z >= 0 and left + p*p + p*h > v + tol:
             continue
         yield 2*(p + z) + h + k + af - a0
-
     # A speed-limit plateau splits the negative-jerk segment at acceleration zero.
     def ramp(gap):
         return 2*gap.sqrt() if gap <= aa else a + gap/a
-
     rise, fall = ramp(v - left), ramp(v - right)
     cruise = (w - ((v + left)*rise + (v + right)*fall) / 2) / v
     if cruise >= -tol:
         yield rise + fall + cruise + af - a0
-
 
 def pjgeneral_t_star(d, v0, a0, vf, af, v, a, j):
     args = tuple(map(Decimal, (d, v0, a0, vf, af, v, a, j)))
@@ -790,33 +695,25 @@ def pjgeneral_t_star(d, v0, a0, vf, af, v, a, j):
     return min(t for sign in (1, -1) for t in upper_times(
         sign*d, sign*v0, sign*a0, sign*vf, sign*af, v, a)) / j
 
-
-# Time-synchronized many axes (spec/sync-ndof.md).
-
 SYNC_KNOWN_AXIS = (0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0)  # D v0 a0 vf af V A J
 SYNC_BLOCKED_AXIS = SYNC_KNOWN_AXIS
 SYNC_REST_AXIS = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
-
 def axis_t_star(axis):
     return pjgeneral_t_star(*axis)
-
 
 def _upper_scaled(t, v0, a0, vf, af, v, a):
     """Greatest displacement in jerk-1 units, or None if no velocity profile."""
     if t < abs(af - a0):
         return None
     left, right = v0 - a0 * a0 / 2, vf - af * af / 2
-
     def phases(b):
         p = min(a, (a0 + b) / 2)
         z = min(a, (t - b - af) / 2)
         return p, z, b + a0 - 2 * p, t - b - af - 2 * z
-
     def gap(b):
         p, z, h, k = phases(b)
         return (left + p * p + p * h) - (right + z * z + z * k)
-
     lo, hi = a0, t + af
     tol = 1e-9 * (1 + abs(left) + abs(right))
     if gap(lo) > tol or gap(hi) < -tol:
@@ -836,7 +733,6 @@ def _upper_scaled(t, v0, a0, vf, af, v, a):
             if d <= peak * peak:
                 return math.sqrt(max(d, 0.0)), 0.0
             return a, (d - a * a) / a
-
         p, h = shortened(left, p)
         z, k = shortened(right, z)
         cruise = t - (2 * (p + z) + h + k + af - a0)
@@ -846,7 +742,6 @@ def _upper_scaled(t, v0, a0, vf, af, v, a):
     offset = lambda base, acc: base * acc + acc ** 3 / 6  # noqa: E731
     return ((m + left) * (2 * p + h) + (m + right) * (2 * z + k)) / 2 \
         + m * cruise - offset(left, a0) + offset(right, af)
-
 
 def sync_displacement_bounds(t, axis):
     """(L(T), U(T)) of PositionJerkGeneral1D's exists_motion_iff, or None."""
@@ -860,14 +755,12 @@ def sync_displacement_bounds(t, axis):
         return None
     return -reflected / (j * j), upper / (j * j)
 
-
 def sync_feasible(t, axis):
     bounds = sync_displacement_bounds(t, axis)
     if bounds is None:
         return False
     tol = 1e-9 * (1 + abs(axis[0]) + axis[5] * t)
     return bounds[0] - tol <= axis[0] <= bounds[1] + tol
-
 
 def contact_times(axis):
     """All envelope-contact times of an axis, in seconds (both envelopes)."""
@@ -879,7 +772,6 @@ def contact_times(axis):
             if t >= 0:
                 times.add(float(t / j))
     return sorted(times)
-
 
 def t_sync(axes):
     """(T_sync, max_i T*_i): the least duration feasible for every axis."""
@@ -894,9 +786,6 @@ def t_sync(axes):
             return t, t_max
     raise ValueError("no common feasible duration found among contact times")
 
-
-# Braking envelope optimum (spec/brake-1dof.md) and stop-time check.
-
 def stop_optimum(v0, a0, a_max, jerk):
     """Evaluate the optimal acceleration envelope directly, at Decimal precision."""
     v, a, limit, j = map(Decimal, (v0, a0, a_max, jerk))
@@ -907,7 +796,6 @@ def stop_optimum(v0, a0, a_max, jerk):
         return (a + 2 * limit) / j + (area - limit * limit / j) / limit
     peak = (j * area).sqrt()
     return (a + 2 * peak) / j
-
 
 def integral_pl(lines, T, op):
     """Exact integral of op(l_i(s)) for lines l_i(s) = p + q s, op = min or max."""
@@ -923,7 +811,6 @@ def integral_pl(lines, T, op):
     f = lambda s: op(p + q * s for p, q in lines)  # noqa: E731
     return sum((b - a) * (f(a) + f(b)) / 2 for a, b in zip(pts, pts[1:]))
 
-
 def stop_feasible(T, v0, a0, A, j):
     if T < abs(a0) / j:
         return False
@@ -931,7 +818,6 @@ def stop_feasible(T, v0, a0, A, j):
     H = integral_pl([(-A, 0.0), (a0, -j), (-j * T, j)], T, max)
     tol = 1e-12 * (abs(v0) + abs(a0) * T + A * T)
     return H - tol <= -v0 <= G + tol
-
 
 def stop_t_opt(v0, a0, A, j, T_hi):
     lo = abs(a0) / j

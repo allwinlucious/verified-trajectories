@@ -1,4 +1,4 @@
-"""A demo's moves joined on one clock, and the checks every sample has to pass."""
+"""A demo's moves on one clock, and the checks every sample passes."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,7 +12,6 @@ VERIFIED_SLACK = 1e-12   # the binaries' contract: limits hold up to one part in
 RUCKIG_SLACK = 1e-9      # Ruckig promises no figure; this is what these demos hold it to
 RATE = 1000              # samples per second that are checked
 
-
 @dataclass
 class Move:
     """Go to `target`, then stand still for `hold` seconds. `event` is an instruction to the playback."""
@@ -20,7 +19,6 @@ class Move:
     hold: float = 0.0
     limits: Limits | None = None
     event: str = ""
-
 
 class Timeline:
     def __init__(self, planner: Planner, start: State, moves: list[Move], limits: Limits):
@@ -38,10 +36,8 @@ class Timeline:
             clock += trajectory.duration + move.hold
             state = move.target                 # each move is planned from the previous target, not its rounding
         self.duration = clock
-
     def index(self, t):
         return np.clip(np.searchsorted(self.begin, t, side="right") - 1, 0, len(self.moves) - 1)
-
     def sample(self, t):
         """Array [position|velocity|acceleration|jerk, joint, time]."""
         t = np.asarray(t, float)
@@ -56,12 +52,10 @@ class Timeline:
                 out[0][:, rows] = np.array(self.moves[i].target.position)[:, None]
                 out[1:, :, rows] = 0.0
         return out
-
     def bounds(self, t):
         """Array [velocity|acceleration|jerk, joint, time] of the limits in force."""
         table = np.array([[b.velocity, b.acceleration, b.jerk] for b in self.limits])
         return np.moveaxis(table[self.index(np.asarray(t, float))], 0, -1)
-
     def check(self, position_range):
         """Check every sample, the exact peaks between samples, and the joins. Raises on any violation."""
         slack = VERIFIED_SLACK if self.planner.verified else RUCKIG_SLACK

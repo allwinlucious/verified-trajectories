@@ -77,7 +77,6 @@ rattle/bazel-bin/scurve/scurve < build/cases_scurve.txt > build/results_scurve.t
 python3 tests/check.py scurve build/cases_scurve.txt build/results_scurve.txt --strict
 # py
 python -m unittest discover -s tests -p 'test_*_checker.py'
-python tests/reference/test_check_profiles.py
 ```
 
 `bazel build //scurve/...` passes with its verdict, and the query for unproved modules, axioms and

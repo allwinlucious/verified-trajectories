@@ -1,12 +1,4 @@
-"""Plan, check and draw one demo. Called by run.sh inside the demo image:
-
-    python examples/demo.py NAME              check every sample, then write media/NAME-light.gif and NAME-dark.gif
-    python examples/demo.py NAME --check      only the checks
-    python examples/demo.py NAME --still 1.5  frames as PNGs in build/examples/NAME/
-    python examples/demo.py NAME --theme dark only render the dark version (light, dark or both)
-    python examples/demo.py rail --requests   the lines for the verified binaries, into build/examples/solver/
-    python examples/demo.py rail --record     their answers, into examples/rail/answers.json
-"""
+"""Plan, check and draw one demo, called by run.sh inside the demo image."""
 import argparse
 import importlib
 import json
@@ -21,17 +13,13 @@ from planner import VerifiedPlanner  # noqa: E402
 from scene import ranges  # noqa: E402
 from timeline import Timeline  # noqa: E402
 
-NAMES = ["rail", "two_joint_arm", "gantry", "franka", "humanoid"]
+NAMES = ["rail", "two_joint_arm"]
 SOLVER = HERE.parent / "build" / "examples" / "solver"
-
 
 def prepare(name, theme="light"):
     demo = importlib.import_module(f"{name}.demo").build(theme)
     return demo, Timeline(demo.planner, demo.start, demo.moves, demo.limits)
 
-
-def requests(name):
-    """What the demo asks each verified program, in order."""
     module = importlib.import_module(f"{name}.demo")
     demo, lines = module.build(), {}
     state = demo.start
@@ -41,14 +29,12 @@ def requests(name):
         state = move.target
     return demo, lines
 
-
 def write_requests(name):
     SOLVER.mkdir(parents=True, exist_ok=True)
     for old in SOLVER.iterdir():
         old.unlink()
     for program, lines in requests(name)[1].items():
         (SOLVER / f"{program}.txt").write_text("".join(f"{i} {line}\n" for i, line in enumerate(lines)))
-
 
 def record(name):
     demo, asked = requests(name)
@@ -66,14 +52,12 @@ def record(name):
         print("the answers differ from the recorded ones")
     demo.planner.path.write_text(json.dumps({"sha256": sums, "answers": answers}, indent=1) + "\n")
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=NAMES)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--requests", action="store_true")
     parser.add_argument("--record", action="store_true")
-    parser.add_argument("--still", type=float, nargs="+")
     parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
     options = parser.parse_args()
     if options.requests:
@@ -89,16 +73,11 @@ def main():
         return
     import render
     themes = ("light", "dark") if options.theme == "both" else (options.theme,)
-    if options.still:
-        for theme in themes:
-            render.stills(options.name, options.still, HERE.parent / "build" / "examples" / options.name, theme)
-        return
     workers = min(6, os.cpu_count() or 1)
     for theme in themes:
         out = HERE / "media" / f"{options.name}-{theme}.gif"
         size = render.gif(options.name, timeline.duration, out, workers, theme)
         print(f"{out.relative_to(HERE.parent)}: {size / 1e6:.1f} MB")
-
 
 if __name__ == "__main__":
     main()

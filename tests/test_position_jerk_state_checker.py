@@ -9,7 +9,6 @@ from pathlib import Path
 
 from check import _t_star_dec, check, compare_position_jerk_state_time, compare_position_jerk_state_optimality as compare
 
-
 class PositionJerkStateChecker(unittest.TestCase):
     def verify(self, case, result, error=None):
         with tempfile.TemporaryDirectory() as work:
@@ -107,7 +106,6 @@ class PositionJerkStateChecker(unittest.TestCase):
                 with self.subTest(case=case, sign=sign):
                     probe = Fraction(t) + sign*tiny
                     self.assertEqual(compare_position_jerk_state_time(probe, *case), sign)
-
 
 if __name__ == "__main__":
     unittest.main()

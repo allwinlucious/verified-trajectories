@@ -1,14 +1,8 @@
-"""Speed benchmark and all figure generation for the documentation.
+"""Speed benchmark and all documentation figure generation.
 
-Benchmark modes (see docs/benchmark.md and jobs/bench_job.sh):
-    python tools/benchmark.py --native --ruckig ... --bin-dir ... --json FILE --plot FILE
-    python tools/benchmark.py --ruckig build/ruckig-harness --bin-dir build -n 2000
-
+Benchmark modes are documented in docs/benchmark.md and jobs/bench_job.sh.
 Figure modes (run in the py service from the repository root):
-    python tools/benchmark.py animate                 docs/media/{optimal,sync,trapezoid}-{light,dark}.gif
-    python tools/benchmark.py ruckig                  docs/media/ruckig-{duration-error,braking-bound}-{light,dark}.png
-    python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
-    python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
+    python tools/benchmark.py animate|ruckig|status|readme cases|measure|plot
 """
 import argparse
 import hashlib
@@ -52,14 +46,12 @@ PHASES = (
     ("brake", "Braking\n(optimal stop)", "Braking (optimal stop)"),
 )
 
-
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
 
 def generate_cases(phase: str, n: int, seed: int, dest: Path) -> tuple[int, int]:
     """Generate a phase's corpus using the shared case generator; return (case_rows, total_rows)."""
@@ -71,7 +63,6 @@ def generate_cases(phase: str, n: int, seed: int, dest: Path) -> tuple[int, int]
     )
     dest.write_text(res.stdout)
     return count_case_lines(dest)
-
 
 def count_case_lines(path: Path) -> tuple[int, int]:
     total_rows = 0
@@ -88,7 +79,6 @@ def count_case_lines(path: Path) -> tuple[int, int]:
         raise RuntimeError(f"case file has zero cases: {path}")
     return case_rows, total_rows
 
-
 def filter_cases(src: Path, keep_ids: set[str], dest: Path) -> tuple[int, int]:
     with src.open("r") as fin, dest.open("w") as fout:
         for line in fin:
@@ -98,7 +88,6 @@ def filter_cases(src: Path, keep_ids: set[str], dest: Path) -> tuple[int, int]:
             elif stripped.split(None, 1)[0] in keep_ids:
                 fout.write(line)
     return count_case_lines(dest)
-
 
 def run_and_check(cmd: list[str], input_path: Path, output_path: Path, expected_rows: int, label: str) -> float:
     """Run cmd with stdin/stdout files, verify exit status and output row count, return elapsed seconds."""
@@ -114,7 +103,6 @@ def run_and_check(cmd: list[str], input_path: Path, output_path: Path, expected_
     if rows != expected_rows:
         raise RuntimeError(f"{label} row count mismatch: got {rows}, expected {expected_rows}")
     return elapsed
-
 
 def run_solver_time(cmd: list[str], reps: int, input_path: Path, expected_cases: int, label: str) -> float:
     """Run cmd --time-solver REPS on input_path, validate cases and calls, return in-process seconds."""
@@ -149,7 +137,6 @@ def run_solver_time(cmd: list[str], reps: int, input_path: Path, expected_cases:
         raise RuntimeError(f"{label}: non-finite timing or checksum in {lines[0]!r}")
     return seconds
 
-
 def parse_statuses(output_path: Path, is_ruckig: bool, label: str) -> dict[str, bool]:
     statuses: dict[str, bool] = {}
     with output_path.open("r") as f:
@@ -177,7 +164,6 @@ def parse_statuses(output_path: Path, is_ruckig: bool, label: str) -> dict[str, 
             statuses[cid] = ok
     return statuses
 
-
 def summarize_us(runs_s: list[float], n_cases: int) -> dict:
     per_case_us = [dt * 1e6 / n_cases for dt in runs_s]
     med = statistics.median(per_case_us)
@@ -189,7 +175,6 @@ def summarize_us(runs_s: list[float], n_cases: int) -> dict:
         "max_us": hi,
         "spread_us": hi - lo,
     }
-
 
 def summarize_ns(runs_s: list[float], calls: int, reps: int) -> dict:
     per_call_ns = [dt * 1e9 / calls for dt in runs_s]
@@ -205,7 +190,6 @@ def summarize_ns(runs_s: list[float], calls: int, reps: int) -> dict:
         "spread_ns": hi - lo,
     }
 
-
 def summarize_ms(runs_s: list[float]) -> dict:
     ms = [dt * 1e3 for dt in runs_s]
     med = statistics.median(ms)
@@ -218,16 +202,13 @@ def summarize_ms(runs_s: list[float]) -> dict:
         "spread_ms": hi - lo,
     }
 
-
 def minus_startup_us(stats: dict, startup: dict, n_cases: int) -> float:
     return max(0.0, stats["median_us"] - startup["median_ms"] * 1e3 / n_cases)
-
 
 def format_ratio(num: float, den: float) -> str:
     if num > 0 and den > 0 and math.isfinite(num) and math.isfinite(den):
         return f"{num / den:.2f}×"
     return "n/a"
-
 
 def time_startup(rattle_cmd: list[str], ruckig_cmd: list[str], empty_path: Path,
                  out_rattle: Path, out_ruckig: Path, runs: int, phase: str) -> tuple[dict, dict]:
@@ -239,21 +220,18 @@ def time_startup(rattle_cmd: list[str], ruckig_cmd: list[str], empty_path: Path,
         ruckig_s.append(run_and_check(ruckig_cmd, empty_path, out_ruckig, 0, f"{phase} (ruckig startup)"))
     return summarize_ms(rattle_s), summarize_ms(ruckig_s)
 
-
 def time_corpus(rattle_cmd: list[str], ruckig_cmd: list[str], cases_path: Path, n_cases: int, n_total: int,
                 out_rattle: Path, out_ruckig: Path, out_cat: Path, runs: int, label: str) -> tuple[dict, dict, dict]:
     cat_cmd = ["cat"]
     run_and_check(rattle_cmd, cases_path, out_rattle, n_cases, f"{label} (rattle warmup)")
     run_and_check(ruckig_cmd, cases_path, out_ruckig, n_cases, f"{label} (ruckig warmup)")
     run_and_check(cat_cmd, cases_path, out_cat, n_total, f"{label} (cat warmup)")
-
     rattle_s, ruckig_s, cat_s = [], [], []
     for _ in range(runs):
         rattle_s.append(run_and_check(rattle_cmd, cases_path, out_rattle, n_cases, f"{label} (rattle)"))
         ruckig_s.append(run_and_check(ruckig_cmd, cases_path, out_ruckig, n_cases, f"{label} (ruckig)"))
         cat_s.append(run_and_check(cat_cmd, cases_path, out_cat, n_total, f"{label} (cat)"))
     return summarize_us(rattle_s, n_cases), summarize_us(ruckig_s, n_cases), summarize_us(cat_s, n_cases)
-
 
 def time_solver_only(rattle_cmd: list[str], ruckig_cmd: list[str], cases_path: Path,
                      n_cases: int, reps: int, runs: int, label: str) -> tuple[dict, dict]:
@@ -266,7 +244,6 @@ def time_solver_only(rattle_cmd: list[str], ruckig_cmd: list[str], cases_path: P
     calls = n_cases * reps
     return summarize_ns(rattle_s, calls, reps), summarize_ns(ruckig_s, calls, reps)
 
-
 def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path, ruckig: Path,
                     n: int, seed: int, runs: int, reps: int, tmpdir: Path) -> dict:
     cases_path = tmpdir / f"cases_{phase}.txt"
@@ -276,10 +253,8 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
     out_ruckig = tmpdir / f"out_{phase}_ruckig.txt"
     out_cat = tmpdir / f"out_{phase}_cat.txt"
     n_cases, n_total = generate_cases(phase, n, seed, cases_path)
-
     rattle_cmd = [str(binary)]
     ruckig_cmd = [str(ruckig)]
-
     rattle_solver, ruckig_solver = time_solver_only(
         rattle_cmd, ruckig_cmd, cases_path, n_cases, reps, runs, phase
     )
@@ -289,7 +264,6 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
     rattle, ruckig_stats, passthrough = time_corpus(
         rattle_cmd, ruckig_cmd, cases_path, n_cases, n_total, out_rattle, out_ruckig, out_cat, runs, phase
     )
-
     rattle_statuses = parse_statuses(out_rattle, is_ruckig=False, label=f"{phase} (rattle)")
     ruckig_statuses = parse_statuses(out_ruckig, is_ruckig=True, label=f"{phase} (ruckig)")
     if rattle_statuses.keys() != ruckig_statuses.keys():
@@ -303,7 +277,6 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
         raise RuntimeError(f"{phase}: Ruckig solved 0 of {n_cases} cases")
     if not both_ok_ids:
         raise RuntimeError(f"{phase}: Rattle and Ruckig solved 0 cases in common")
-
     both_solved = None
     if len(both_ok_ids) < n_cases:
         both_path = tmpdir / f"cases_{phase}_both.txt"
@@ -331,7 +304,6 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
             "rattle_est_us": max(0.0, b_ra["median_us"] - b_cat["median_us"]),
             "ruckig_est_us": max(0.0, b_ru["median_us"] - b_cat["median_us"]),
         }
-
     return {
         "phase": phase,
         "short_label": short_label,
@@ -360,7 +332,6 @@ def benchmark_phase(phase: str, short_label: str, table_label: str, binary: Path
         "both_solved": both_solved,
     }
 
-
 def resolve_binaries(args) -> list[tuple[str, str, str, Path]]:
     selected = []
     skipped = []
@@ -387,7 +358,6 @@ def resolve_binaries(args) -> list[tuple[str, str, str, Path]]:
         raise SystemExit("No verified binaries specified. Pass --bin-dir DIR or --velocity/--position/...")
     return selected
 
-
 def _solver_row(label: str, cases: int, ra: dict, ru: dict) -> str:
     return (
         f"| {label} | {cases:,} | {ra['calls']:,} | "
@@ -395,7 +365,6 @@ def _solver_row(label: str, cases: int, ra: dict, ru: dict) -> str:
         f"{ru['median_ns']:.1f} ({ru['min_ns']:.1f}–{ru['max_ns']:.1f}) | "
         f"{format_ratio(ra['median_ns'], ru['median_ns'])} |"
     )
-
 
 def _timing_row(label: str, cases: int, ra: dict, ru: dict, pa: dict,
                 ra_net: float, ru_net: float, ra_est: float, ru_est: float) -> str:
@@ -408,7 +377,6 @@ def _timing_row(label: str, cases: int, ra: dict, ru: dict, pa: dict,
         f"{ra_est:.2f} / {ru_est:.2f} | "
         f"{format_ratio(ra['median_us'], ru['median_us'])} / {format_ratio(ra_net, ru_net)} |"
     )
-
 
 def print_report(results: dict) -> None:
     mode_desc = (
@@ -429,7 +397,6 @@ def print_report(results: dict) -> None:
         if p["both_solved"] is not None:
             b = p["both_solved"]
             print(_solver_row(f"{p['label']} (both solved)", b["cases"], b["rattle_solver"], b["ruckig_solver"]))
-
     print()
     print("### End-to-end CLI (text-I/O dominated)")
     print()
@@ -448,7 +415,6 @@ def print_report(results: dict) -> None:
                 b["rattle_minus_startup_us"], b["ruckig_minus_startup_us"],
                 b["rattle_est_us"], b["ruckig_est_us"],
             ))
-
     print()
     print("### Startup on empty input and ok / rejected counts")
     print()
@@ -464,7 +430,6 @@ def print_report(results: dict) -> None:
             f"{c['ruckig_ok']:,} / {c['ruckig_rejected']:,} | "
             f"{c['both_ok']:,} |"
         )
-
 
 def plot_results(results: dict, out_path: Path) -> None:
     entries = []
@@ -484,10 +449,8 @@ def plot_results(results: dict, out_path: Path) -> None:
                 b["rattle"], b["ruckig"], b["passthrough"],
                 b["rattle_minus_startup_us"], b["ruckig_minus_startup_us"],
             ))
-
     x = np.arange(len(entries), dtype=float)
     width = 0.34
-
     title = "Speed: verified Rattle binaries vs. Ruckig"
     if results["native"]:
         subtitle = (f"Median over {results['runs']} alternating runs (native {results['machine']}; "
@@ -495,30 +458,25 @@ def plot_results(results: dict, out_path: Path) -> None:
     else:
         subtitle = (f"Median over {results['runs']} alternating runs (Rattle x86-64 emulated on {results['machine']}; "
                     f"solver-only: {results['reps']}× repeats in-process). Whiskers show min–max.")
-
     rattle_label = "Verified binary (Rattle, native x86-64)" if results["native"] else "Verified binary (Rattle, x86-64 emulated)"
     ruckig_label = "Ruckig C++ harness"
-
     ra_sol_med = [e[1]["median_ns"] for e in entries]
     ra_sol_err = [[e[1]["median_ns"] - e[1]["min_ns"] for e in entries],
                   [e[1]["max_ns"] - e[1]["median_ns"] for e in entries]]
     ru_sol_med = [e[2]["median_ns"] for e in entries]
     ru_sol_err = [[e[2]["median_ns"] - e[2]["min_ns"] for e in entries],
                   [e[2]["max_ns"] - e[2]["median_ns"] for e in entries]]
-
     ra_med = [e[3]["median_us"] for e in entries]
     ra_net = [e[6] for e in entries]
     ra_start = [max(0.0, m - n) for m, n in zip(ra_med, ra_net)]
     ra_err = [[e[3]["median_us"] - e[3]["min_us"] for e in entries],
               [e[3]["max_us"] - e[3]["median_us"] for e in entries]]
-
     ru_med = [e[4]["median_us"] for e in entries]
     ru_net = [e[7] for e in entries]
     ru_start = [max(0.0, m - n) for m, n in zip(ru_med, ru_net)]
     ru_err = [[e[4]["median_us"] - e[4]["min_us"] for e in entries],
               [e[4]["max_us"] - e[4]["median_us"] for e in entries]]
     cat_med = [e[5]["median_us"] for e in entries]
-
     out_path = Path(out_path)
     suffix = out_path.suffix or ".png"
     if out_path.stem.endswith(("-light", "-dark")):
@@ -530,30 +488,23 @@ def plot_results(results: dict, out_path: Path) -> None:
         targets = {theme: base.with_name(f"{base.name}-{theme}{suffix}") for theme in THEMES}
         extra_light = out_path
     targets["light"].parent.mkdir(parents=True, exist_ok=True)
-
     for theme_name, theme in THEMES.items():
         apply_theme(plt, theme)
         surface, text, text2, grid, series = (theme["surface"], theme["text"], theme["text2"],
                                               theme["grid"], theme["series"])
         fig, (ax_sol, ax_e2e) = plt.subplots(2, 1, figsize=(10.5, 8.2), dpi=140, sharex=True)
         fig.subplots_adjust(left=0.09, right=0.975, top=0.81, bottom=0.12, hspace=0.30)
-
         fig.text(0.09, 0.945, title, color=text, fontsize=18)
         fig.text(0.09, 0.903, subtitle, color=text2, fontsize=9.8)
-
         err_kw = dict(fmt="none", ecolor=text, elinewidth=1.1, capsize=3, capthick=1.1, zorder=4)
-
-        # Top panel: headline solver-only (in-process, no I/O) in ns/call.
         ax_sol.grid(axis="y", color=grid, linewidth=0.8)
         ax_sol.set_axisbelow(True)
         ax_sol.tick_params(length=3, width=0.7)
         ax_sol.set_title("Solver only (in-process, no I/O)", loc="left", color=text, fontsize=11.5, pad=8)
-
         ax_sol.bar(x - width / 2, ra_sol_med, width, color=series[0], label=rattle_label, zorder=3)
         ax_sol.bar(x + width / 2, ru_sol_med, width, color=series[1], label=ruckig_label, zorder=3)
         ax_sol.errorbar(x - width / 2, ra_sol_med, yerr=ra_sol_err, **err_kw)
         ax_sol.errorbar(x + width / 2, ru_sol_med, yerr=ru_sol_err, **err_kw)
-
         sol_ymax = max(max(e[1]["max_ns"], e[2]["max_ns"]) for e in entries)
         ax_sol.set_ylim(0, sol_ymax * 1.20 if sol_ymax > 0 else 1.0)
         sol_pad = ax_sol.get_ylim()[1] * 0.028
@@ -563,25 +514,20 @@ def plot_results(results: dict, out_path: Path) -> None:
             ax_sol.text(x[i] + width / 2, e[2]["max_ns"] + sol_pad, f"{e[2]['median_ns']:.1f}",
                         ha="center", va="bottom", color=text, fontsize=9)
         ax_sol.set_ylabel("Median time per call [ns]")
-
-        # Bottom panel: secondary end-to-end CLI (text-I/O dominated) in us/case.
         ax_e2e.grid(axis="y", color=grid, linewidth=0.8)
         ax_e2e.set_axisbelow(True)
         ax_e2e.tick_params(length=3, width=0.7)
         ax_e2e.set_title("End-to-end CLI (text-I/O dominated; solid = minus startup, pale top = startup)",
                          loc="left", color=text, fontsize=11.5, pad=8)
-
         ax_e2e.bar(x - width / 2, ra_net, width, color=series[0], zorder=3)
         ax_e2e.bar(x - width / 2, ra_start, width, bottom=ra_net, color=series[0], alpha=0.30, zorder=3)
         ax_e2e.bar(x + width / 2, ru_net, width, color=series[1], zorder=3)
         ax_e2e.bar(x + width / 2, ru_start, width, bottom=ru_net, color=series[1], alpha=0.30, zorder=3)
         ax_e2e.errorbar(x - width / 2, ra_med, yerr=ra_err, **err_kw)
         ax_e2e.errorbar(x + width / 2, ru_med, yerr=ru_err, **err_kw)
-
         for i, c in enumerate(cat_med):
             ax_e2e.hlines(c, x[i] - width, x[i] + width, colors=text2, linestyles="--", linewidth=1.2,
                           label="Pass-through (cat)" if i == 0 else None, zorder=5)
-
         e2e_ymax = max(max(e[3]["max_us"], e[4]["max_us"]) for e in entries)
         ax_e2e.set_ylim(0, e2e_ymax * 1.20 if e2e_ymax > 0 else 1.0)
         e2e_pad = ax_e2e.get_ylim()[1] * 0.028
@@ -592,23 +538,16 @@ def plot_results(results: dict, out_path: Path) -> None:
                         ha="center", va="bottom", color=text, fontsize=9)
         ax_e2e.set_xticks(x, [e[0] for e in entries])
         ax_e2e.set_ylabel("Median time per case [µs]")
-
         h1, l1 = ax_sol.get_legend_handles_labels()
         h2, l2 = ax_e2e.get_legend_handles_labels()
         fig.legend(h1 + h2, l1 + l2, frameon=False, loc="upper left", bbox_to_anchor=(0.083, 0.892),
                    ncol=3, fontsize=9.5, labelcolor=text)
-
         fig.savefig(targets[theme_name], facecolor=surface)
         if theme_name == "light" and extra_light is not None:
             fig.savefig(extra_light, facecolor=surface)
         plt.close(fig)
 
-
-
-
-# ---------------------------------------------------------------------------
 # Colours shared by every figure
-# ---------------------------------------------------------------------------
 
 THEMES = {
     "light": {
@@ -649,7 +588,6 @@ THEMES = {
     },
 }
 
-
 def apply_theme(plt, theme, font_size=11):
     plt.rcParams.update({
         "font.family": "DejaVu Sans", "font.size": font_size, "axes.edgecolor": theme["grid"],
@@ -658,10 +596,7 @@ def apply_theme(plt, theme, font_size=11):
         "figure.facecolor": theme["surface"], "axes.facecolor": theme["surface"],
     })
 
-
-# ---------------------------------------------------------------------------
 # README figures (moves and accuracy)
-# ---------------------------------------------------------------------------
 
 PROGRAMS = {
     "velocity": ("Velocity", ["velocity"], 2, 1),
@@ -680,14 +615,12 @@ MOVES = [
     ("brake", "Emergency stop, still speeding up", "brake 0.7 2 3 20 1", (.7, 2), (1, 3, 20)),
 ]
 
-
 def phases(program, f):
     """The returned profile as (duration, jerk) pairs; the last value of the format is in each crate's spec."""
     if program == "brake":
         return list(zip(f[:8:2], f[1:8:2]))
     r1, h1, c, r2, h2, k = (f[0], f[1], f[2], f[0], f[1], f[3]) if program == "position_jerk" else f[:6]
     return list(zip((r1, h1, r1, c, r2, h2, r2), (k, 0., -k, 0., -k, 0., k)))
-
 
 def readme_write_cases():
     WORK.mkdir(parents=True, exist_ok=True)
@@ -696,7 +629,6 @@ def readme_write_cases():
                               capture_output=True, text=True).stdout
         moves = [f"readme_move {row}\n" for p, _, row, *_ in MOVES if p == program]
         (WORK / f"{program}.txt").write_text(text + "".join(moves))
-
 
 def optimum(program, x):
     """T* from the spec's closed form, in high precision, by the shared reference."""
@@ -717,7 +649,6 @@ def optimum(program, x):
         return common.position_state_t_star(*x)
     return common.position_jerk_state_t_star_dec(*x)
 
-
 def duration(program, f):
     f = [Decimal(v) for v in f]
     if program in ("velocity", "position", "scurve"):
@@ -730,7 +661,6 @@ def duration(program, f):
         return 2 * f[0] + f[1] + f[2] + 2 * f[3] + f[4]
     return f[0] + f[1] + f[2]
 
-
 def measure_chunk(job):
     program, pairs, a, b = job
     getcontext().prec = 100
@@ -740,7 +670,6 @@ def measure_chunk(job):
         best = optimum(program, x)
         shares.append(float(abs(duration(program, f) - best) / (eps * best + eta)))
     return shares
-
 
 def measure_program(program, pool):
     name, _, a, b = PROGRAMS[program]
@@ -766,13 +695,11 @@ def measure_program(program, pool):
            "worst": shares[-1]}
     return row, results.get("readme_move")
 
-
 def strict(program):
     run = subprocess.run([sys.executable, "tests/check.py", program, f"build/readme/{program}.txt",
                           f"build/readme/{program}.out", "--strict"], cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{program} failed its strict check:\n{run.stdout[-2000:]}{run.stderr[-2000:]}")
-
 
 def readme_measure():
     sha = dict(line.split() for line in (WORK / "sha256").read_text().splitlines())
@@ -790,12 +717,10 @@ def readme_measure():
     data["moves"].sort(key=lambda m: [t for _, t, *_ in MOVES].index(m["title"]))
     DATA.write_text(json.dumps(data, indent=1) + "\n")
 
-
 README_THEMES = {  # surface, text, secondary text, grid, line, limit
     "light": ("#ffffff", "#1f2328", "#59636e", "#e4e7eb", "#1f6fd1", "#c2410c"),
     "dark": ("#0d1117", "#f0f6fc", "#9198a1", "#2a313c", "#5aa2f7", "#f0883e"),
 }
-
 
 def replay(move, n=200):
     """Velocity, acceleration and jerk along the returned phases, integrated exactly (constant jerk per phase)."""
@@ -807,7 +732,6 @@ def replay(move, n=200):
             t0, v, a = t0 + d, v + a * d + j * d * d / 2, a + j * d
     return [np.concatenate(c) for c in zip(*out)]
 
-
 def readme_plot():
     data = json.loads(DATA.read_text())
     for theme, (surface, text, text2, grid, blue, orange) in README_THEMES.items():
@@ -815,7 +739,6 @@ def readme_plot():
             "font.family": "DejaVu Sans", "font.size": 12, "figure.facecolor": surface, "axes.facecolor": surface,
             "axes.edgecolor": grid, "axes.labelcolor": text2, "xtick.color": text2, "ytick.color": text2,
             "text.color": text, "axes.spines.top": False, "axes.spines.right": False})
-
         fig, axes = plt.subplots(3, 3, figsize=(12, 6.6), dpi=150, sharex="col", sharey="row")
         fig.subplots_adjust(left=.085, right=.985, top=.9, bottom=.09, wspace=.08, hspace=.14)
         for col, move in enumerate(data["moves"]):
@@ -838,7 +761,6 @@ def readme_plot():
         axes[0, 0].text(.02, 1.06, "limit", color=orange, fontsize=11, va="bottom")
         fig.savefig(MEDIA / f"moves-{theme}.png")
         plt.close(fig)
-
         rows = list(data["programs"].values())
         fig, ax = plt.subplots(figsize=(12, 4.6), dpi=150)
         fig.subplots_adjust(left=.29, right=.965, top=.87, bottom=.13)
@@ -862,12 +784,7 @@ def readme_plot():
         fig.savefig(MEDIA / f"accuracy-{theme}.png")
         plt.close(fig)
 
-
-
-
-# ---------------------------------------------------------------------------
 # Ruckig comparison figures
-# ---------------------------------------------------------------------------
 
 def load_cases(suffix=""):
     cases = check.read_cases(BUILD / f"cases{suffix}.txt")
@@ -876,11 +793,9 @@ def load_cases(suffix=""):
         raise ValueError(f"Case and result IDs differ for {suffix or 'velocity control'}")
     return cases, results
 
-
 def ulps(duration, reference):
     # The checkers use relative binary64 epsilon units, 2^-52 times the reference.
     return float(abs(type(reference)(duration) - reference) / reference) / check.ULP
-
 
 def velocity_errors():
     cases, results = load_cases()
@@ -896,7 +811,6 @@ def velocity_errors():
         elif ok and duration > 0 and reference > 0:
             fastest.append(ulps(duration, reference))
     return fastest, requested
-
 
 def duration_errors(problem):
     cases, results = load_cases("_" + problem)
@@ -924,7 +838,6 @@ def duration_errors(problem):
         errors.append(ulps(duration, reference))
     return errors
 
-
 def braking_data():
     cases, results = load_cases("_brake")
     errors, fractions = [], []
@@ -938,12 +851,10 @@ def braking_data():
         fractions.append(duration / (v_max / a_max + 2 * a_max / jerk))
     return errors, fractions
 
-
 def setup_axes(ax, theme):
     ax.grid(axis="y", color=theme["grid"], linewidth=0.8)
     ax.set_axisbelow(True)
     ax.tick_params(length=3, width=0.7)
-
 
 def plot_duration(panels, theme_name, theme):
     fig, axes = plt.subplots(3, 2, figsize=(10, 7.2), dpi=140)
@@ -958,7 +869,6 @@ def plot_duration(panels, theme_name, theme):
         ax.set_title(title, loc="left", color=theme["text"], fontsize=11, pad=8)
         ax.set_title(f"n = {len(errors):,}", loc="right", color=theme["text2"], fontsize=9, pad=8)
         if worst > 3.2:
-            # Keep zero and sub-ulp errors visible alongside the long tail.
             bins = np.r_[np.linspace(0, 1, 11), np.geomspace(1, worst * 1.05, 32)[1:]]
             ax.set_xscale("symlog", linthresh=1)
             ticks = [tick for tick in (0, 1, 2, 5, 10, 15) if tick <= bins[-1]]
@@ -972,7 +882,6 @@ def plot_duration(panels, theme_name, theme):
     fig.supylabel("Cases per bin (log scale)", x=0.027, color=theme["text2"], fontsize=11)
     fig.supxlabel("Absolute duration error [ulp]", y=0.048, color=theme["text2"], fontsize=11)
     save(fig, f"ruckig-duration-error-{theme_name}.png", theme)
-
 
 def plot_braking(fractions, theme_name, theme):
     fig, ax = plt.subplots(figsize=(10, 4.65), dpi=140)
@@ -992,11 +901,9 @@ def plot_braking(fractions, theme_name, theme):
     ax.set_ylabel("Cases per bin")
     save(fig, f"ruckig-braking-bound-{theme_name}.png", theme)
 
-
 def save(fig, filename, theme):
     fig.savefig(MEDIA / filename, facecolor=theme["surface"])
     plt.close(fig)
-
 
 def ruckig_main():
     fastest, requested = velocity_errors()
@@ -1017,27 +924,19 @@ def ruckig_main():
         plot_duration(panels, theme_name, theme)
         plot_braking(fractions, theme_name, theme)
 
-
-
-
-# ---------------------------------------------------------------------------
 # Spec animations
-# ---------------------------------------------------------------------------
 
 FPS = 20
-
 
 def fastest(v0, vf, a_max, a_min):
     """spec: fastest. Full acceleration up, or full braking down."""
     a = a_max if vf >= v0 else a_min
     return a, (vf - v0) / a
 
-
 def with_duration(t_f, v0, vf, a_max, a_min):
     """spec: with_duration. One constant acceleration that arrives at exactly t_f."""
     a = (vf - v0) / t_f
     return (a, t_f) if a_min <= a <= a_max else None
-
 
 def frame_axes(fig, ax, title, caption, theme):
     ax.grid(True, color=theme["grid"], linewidth=0.8)
@@ -1045,13 +944,11 @@ def frame_axes(fig, ax, title, caption, theme):
     fig.text(0.09, 0.945, title, color=theme["text"], fontsize=13, va="center")
     fig.text(0.09, 0.895, caption, color=theme["text2"], fontsize=10, va="center")
 
-
 def optimal_gif(theme_name, theme):
     v0, vf, a_max, a_min = -0.5, 2.0, 1.0, -1.5
     a_star, t_star = fastest(v0, vf, a_max, a_min)
     horizon = 2.2 * t_star
     t = np.linspace(0, horizon, 400)
-
     # Random accelerations within the limits, held at vf once they get there (u = 0 is allowed).
     rng = np.random.default_rng(7)
     others = []
@@ -1062,7 +959,6 @@ def optimal_gif(theme_name, theme):
         hit = np.argmax(v >= vf) if (v >= vf).any() else len(v)
         v[hit:] = vf
         others.append((v, t[hit] if hit < len(t) else None))
-
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.97, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "No acceleration within the limits reaches the target sooner",
@@ -1075,7 +971,6 @@ def optimal_gif(theme_name, theme):
     ax.text(horizon * 0.995, vf + 0.12, "target velocity", color=theme["text2"], ha="right", fontsize=10)
     ax.axvline(t_star, color=theme["grid"], linewidth=1)
     ax.text(t_star + 0.04, -3.3, "T*", color=theme["text2"], fontsize=11)
-
     cone = [None]
     lines = [ax.plot([], [], color=theme["text2"], linewidth=1.2, alpha=0.55)[0] for _ in others]
     (best,) = ax.plot([], [], color=theme["series"][0], linewidth=2.5, solid_capstyle="round")
@@ -1084,10 +979,8 @@ def optimal_gif(theme_name, theme):
     label = ax.text(0, 0, "", color=theme["text"], fontsize=10)
     arrivals = [ax.plot([], [], "o", color=theme["text2"], markersize=6)[0] for _ in others]
     v_best = np.where(t <= t_star, v0 + a_star * t, vf)
-
     n = int(FPS * 4.5)
     hold = int(FPS * 2)
-
     def draw(k):
         i = min(len(t) - 1, int(len(t) * min(k, n) / n))
         if cone[0] is not None:
@@ -1105,11 +998,9 @@ def optimal_gif(theme_name, theme):
             label.set_ha("right")
             label.set_text(f"fastest: full acceleration, T* = {t_star:.2f} s")
         return []
-
     FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(
         MEDIA / f"optimal-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
-
 
 def sync_gif(theme_name, theme):
     axes = [  # (name, v0, vf, a_max, a_min)
@@ -1122,7 +1013,6 @@ def sync_gif(theme_name, theme):
     sync = [with_duration(t_sync, *ax_[1:]) for ax_ in axes]
     horizon = 1.25 * t_sync
     t = np.linspace(0, horizon, 300)
-
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.86, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "Three axes, synchronized to finish together",
@@ -1133,7 +1023,6 @@ def sync_gif(theme_name, theme):
     ax.set_ylabel("velocity [m/s]")
     ax.axvline(t_sync, color=theme["grid"], linewidth=1)
     ax.text(t_sync + 0.03, -1.22, "all done", color=theme["text2"], fontsize=10)
-
     profiles = []
     for (name, v0, vf, *_), (a_f, t_f), (a_s, _), color in zip(axes, fast, sync, theme["series"]):
         vfast = np.where(t <= t_f, v0 + a_f * t, vf)
@@ -1144,10 +1033,8 @@ def sync_gif(theme_name, theme):
                          markeredgecolor=theme["surface"], markeredgewidth=2)
         ax.text(horizon * 1.01, vf, name, color=theme["text"], va="center", fontsize=10, clip_on=False)
         profiles.append((vfast, vsync, lf, ls, dot))
-
     n = int(FPS * 4)
     hold = int(FPS * 2)
-
     def draw(k):
         i = min(len(t) - 1, int(len(t) * min(k, n) / n))
         for vfast, vsync, lf, ls, dot in profiles:
@@ -1155,22 +1042,18 @@ def sync_gif(theme_name, theme):
             ls.set_data(t[: i + 1], vsync[: i + 1])
             dot.set_data([t[i]], [vsync[i]])
         return []
-
     FuncAnimation(fig, draw, frames=n + hold, interval=1000 / FPS).save(
         MEDIA / f"sync-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
-
 
 def position_t_star(D, v_max, a_max):
     """spec/position-1dof.md: a triangle if v_max is never reached, else a trapezoid."""
     return 2 * np.sqrt(D / a_max) if D <= v_max ** 2 / a_max else D / v_max + v_max / a_max
 
-
 def trapezoid_gif(theme_name, theme):
     v_max, a_max = 1.0, 1.0
     distances = np.concatenate([np.linspace(0.05, 4.0, int(FPS * 4)), np.full(FPS * 2, 4.0)])
     horizon = position_t_star(4.0, v_max, a_max) * 1.05
-
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=100)
     fig.subplots_adjust(left=0.09, right=0.97, top=0.85, bottom=0.13)
     frame_axes(fig, ax, "The fastest move: a triangle, then a trapezoid",
@@ -1184,7 +1067,6 @@ def trapezoid_gif(theme_name, theme):
     fill = [None]
     (line,) = ax.plot([], [], color=theme["series"][0], linewidth=2.5, solid_joinstyle="round")
     label = ax.text(0, 0, "", color=theme["text"], fontsize=10)
-
     def draw(k):
         D = distances[k]
         T = position_t_star(D, v_max, a_max)
@@ -1198,11 +1080,9 @@ def trapezoid_gif(theme_name, theme):
         label.set_position((0.12, 1.22))
         label.set_text(f"{shape}\nD = {D:.2f} m, T* = {T:.2f} s")
         return []
-
     FuncAnimation(fig, draw, frames=len(distances), interval=1000 / FPS).save(
         MEDIA / f"trapezoid-{theme_name}.gif", writer=PillowWriter(fps=FPS))
     plt.close(fig)
-
 
 def animate_main():
     for theme_name, theme in THEMES.items():
@@ -1211,10 +1091,7 @@ def animate_main():
         sync_gif(theme_name, theme)
         trapezoid_gif(theme_name, theme)
 
-
-# ---------------------------------------------------------------------------
 # Progress matrix
-# ---------------------------------------------------------------------------
 
 STATES = {  # glyph, legend label
     "done": ("✓", "done"),
@@ -1224,11 +1101,9 @@ STATES = {  # glyph, legend label
     "na": ("–", "not applicable"),
 }
 
-
 def load_status_config(path=ROOT / "docs" / "status.toml"):
     with open(path, "rb") as f:
         return tomllib.load(f)
-
 
 def snapshots(cfg):
     """The matrix after each milestone: (milestone, {cell: (state, note)}, changed cells)."""
@@ -1243,7 +1118,6 @@ def snapshots(cfg):
             changed.add(key)
         out.append((m, dict(cells), changed))
     return out
-
 
 def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
     ax.clear()
@@ -1283,7 +1157,6 @@ def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
     ax.text(W - 0.1, 0.3, "outlined: changed by this commit", fontsize=10, color=theme["text2"], va="center",
             ha="right")
 
-
 def status_main():
     cfg = load_status_config()
     snaps = snapshots(cfg)
@@ -1297,17 +1170,12 @@ def status_main():
         draw_status_matrix(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
              f"latest: {last['commit']} · {last['label']}", theme)
         fig.savefig(MEDIA / f"status-{theme_name}.png", facecolor=theme["surface"])
-
         def frame(k):
             m, cells, changed = snaps[k]
             draw_status_matrix(ax, cfg, cells, changed, f"Commit {k + 1} of {len(snaps)}: {m['commit']}", m["label"], theme)
-
         FuncAnimation(fig, frame, frames=frames).save(MEDIA / f"status-history-{theme_name}.gif",
                                                        writer=PillowWriter(fps=2))
         plt.close(fig)
-
-
-
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
@@ -1336,7 +1204,6 @@ def parse_args(argv=None):
                         "otherwise the path is the light version and its sibling gets -dark")
     return p.parse_args(argv)
 
-
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("animate", "ruckig", "status"):
@@ -1363,7 +1230,6 @@ def main(argv=None):
     if not ruckig.is_file():
         raise SystemExit(f"Ruckig harness binary not found: {ruckig}")
     selected = resolve_binaries(args)
-
     phase_results = []
     with tempfile.TemporaryDirectory(prefix="vt-bench-") as td:
         tmpdir = Path(td)
@@ -1372,7 +1238,6 @@ def main(argv=None):
                 benchmark_phase(phase, short_label, table_label, binary, ruckig,
                                 args.cases, args.seed, args.runs, args.reps, tmpdir)
             )
-
     results = {
         "mode": "native" if is_x86 else "emulated",
         "native": is_x86,
@@ -1392,7 +1257,6 @@ def main(argv=None):
         out_json.write_text(json.dumps(results, indent=2) + "\n")
     if args.plot_out:
         plot_results(results, Path(args.plot_out))
-
 
 if __name__ == "__main__":
     main()
