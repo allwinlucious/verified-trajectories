@@ -45,12 +45,6 @@ fn half(x: Twice) -> Twice {
     (0.5 * x.0, 0.5 * x.1)
 }
 
-#[total]
-fn at_most(x: Twice, y: Twice) -> bool {
-    let d = add(x, minus(y));
-    d.0 <= 0.0
-}
-
 // The word of x / y rounded down, or of zero when that is no duration.
 #[total]
 fn quotient(x: Twice, y: f64) -> u64 {
@@ -80,16 +74,18 @@ fn rise(b: f64, root: Twice, excess: Twice, j: f64) -> u64 {
     }
 }
 
-// Guesses for the first ramp, the hold and the last ramp of the move with end values b and
-// c, a change `to − from`, peak limit a and rate limit j; `down` mirrors the move.
+// Guesses for the first ramp, the hold and the last ramp of a move in the shape `solve`
+// decided exactly: 0 ramps that meet at an end value, 1 at sqrt(q), 2 at the limit a
+// with a hold. The move is (b, c, from, to, a, j, down): end values b and c, a change
+// to − from, peak limit a and rate limit j; `down` mirrors it.
 #[total]
-pub fn guesses(b: u64, c: u64, from: u64, to: u64, a: u64, j: u64, down: bool) -> (u64, u64, u64) {
-    let mut b = f64::from_bits(b);
-    let mut c = f64::from_bits(c);
-    let mut a = f64::from_bits(a);
-    let j = f64::from_bits(j);
-    let mut change = two_sum(f64::from_bits(to), -f64::from_bits(from));
-    if down {
+pub fn guesses(shape: u64, given: (u64, u64, u64, u64, u64, u64, bool)) -> (u64, u64, u64) {
+    let mut b = f64::from_bits(given.0);
+    let mut c = f64::from_bits(given.1);
+    let mut a = f64::from_bits(given.4);
+    let j = f64::from_bits(given.5);
+    let mut change = two_sum(f64::from_bits(given.3), -f64::from_bits(given.2));
+    if given.6 {
         b = -b;
         c = -c;
         change = minus(change);
@@ -102,32 +98,26 @@ pub fn guesses(b: u64, c: u64, from: u64, to: u64, a: u64, j: u64, down: bool) -
     c = c * k;
     a = a * k;
     change = (change.0 * k * k, change.1 * k * k);
+    if shape == 0 {
+        let m = if b <= c { c } else { b };
+        return (quotient(two_sum(m, -b), j * k), 0, quotient(two_sum(m, -c), j * k));
+    }
+    // q = (b² + c²)/2 + j·change, and what it exceeds b², c² and a² by.
     let jd = two_prod(change.0, j);
     let jd = (jd.0, jd.1 + change.1 * j);
     let bb = two_prod(b, b);
     let cc = two_prod(c, c);
-    let q = add(half(add(bb, cc)), jd);
-    let m = if b <= c { c } else { b };
-    let r;
-    let mut h = 0;
-    let s;
-    if at_most(q, two_prod(m, m)) {
-        r = quotient(two_sum(m, -b), j * k);
-        s = quotient(two_sum(m, -c), j * k);
+    if shape == 1 {
+        let q = add(half(add(bb, cc)), jd);
+        let x = q.0.sqrt();
+        let p = two_prod(x, x);
+        let root = if x > 0.0 { (x, (((q.0 - p.0) - p.1) + q.1) / (2.0 * x)) } else { (0.0, 0.0) };
+        let r = rise(b, root, add(half(add(cc, minus(bb))), jd), j * k);
+        let s = rise(c, root, add(half(add(bb, minus(cc))), jd), j * k);
+        (r, 0, s)
     } else {
         let aa = two_prod(a, a);
-        if at_most(q, aa) {
-            let x = q.0.sqrt();
-            let p = two_prod(x, x);
-            let root = if x > 0.0 { (x, (((q.0 - p.0) - p.1) + q.1) / (2.0 * x)) } else { (0.0, 0.0) };
-            r = rise(b, root, add(half(add(cc, minus(bb))), jd), j * k);
-            s = rise(c, root, add(half(add(bb, minus(cc))), jd), j * k);
-        } else {
-            r = quotient(two_sum(a, -b), j * k);
-            let excess = add(add(half(add(bb, minus(aa))), half(add(cc, minus(aa)))), jd);
-            h = quotient(excess, j * a * k);
-            s = quotient(two_sum(a, -c), j * k);
-        }
+        let excess = add(add(half(add(bb, minus(aa))), half(add(cc, minus(aa)))), jd);
+        (quotient(two_sum(a, -b), j * k), quotient(excess, j * a * k), quotient(two_sum(a, -c), j * k))
     }
-    (r, h, s)
 }
