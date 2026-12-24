@@ -23,13 +23,18 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 - `update` plans exactly when it does not follow (`Updated`), and its answer is the state of that motion at the exact
   time `(k + 1)·δ`, each value rounded toward zero (`Followed`). An error leaves the controller as it was.
 - `finished` is true exactly from the first cycle at or past the end on.
-- Every commanded state keeps the velocity and acceleration limits with `2·10⁻¹²` of room (`Bounded`), and the last
-  one holds the target (`Arrives`).
+- For a controller that `controller` made and only these calls changed (`Sound`): every commanded state keeps `a_max`, and
+  in position control `v_max` until the motion ends, both with `2·10⁻¹²` of relative room (`Bounded`, with what `plan`
+  promises). After the end a target acceleration other than 0 is held, and carries the velocity on.
+- For the same controllers, a finished motion commands the target acceleration; if that is 0, the target velocity; and if
+  that is 0 too, in position control, the target position (`Arrives`).
+- A stop goes on whatever the input, and its limits are all checked, `v_max` too (`Stopped`, `Stops`).
 - `Sound`, that the motion held is one that `plan` or the stop has promised, holds after `controller` and is kept by
   every call.
 - Each C function gives the controller's answer, for the controller that the caller's memory stands for, and refuses
-  memory that stands for none ([`rattle/ffi/specs/Online.antt`](../ffi/specs/Online.antt)).
+  memory that stands for none, and without a stop a request that asks for no input ([`rattle/ffi/specs/Online.antt`](../ffi/specs/Online.antt)).
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
+  `proofs/Passed.antt` (`passed-back`): that is so when the caller passes the commanded state back and changes nothing.
 
 Not proved: anything across a change of the input, for example a bound on the jump of the commanded position when the
 caller passes in another state. The headers and the Python wrapper are written by hand and tested.

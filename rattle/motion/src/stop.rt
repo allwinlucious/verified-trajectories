@@ -4,7 +4,7 @@
 // that brake does not take, the fastest change to rest in velocity control.
 
 use brake::motion::Profile;
-use ramps::input::finite;
+use ramps::input::{finite, limit};
 
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::plan;
@@ -40,13 +40,18 @@ fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
 
 /// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
 /// limits it stays within them exactly and is the fastest; from any other state the acceleration
-/// limit still holds as `plan` keeps it, and the speed is not bounded.
+/// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be in range, `v_max`
+/// too, and only `j_max` may be infinite, for no jerk limit.
 #[total]
 pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
 {
+    // `plan` would not look at it: velocity control has no use for a speed limit.
+    if !limit(limits.v_max.to_bits()) {
+        return Err(Error::InvalidInput);
+    }
     let input = halt(state, limits);
     if finite(state.p.to_bits()) {
         match brake::motion::stop(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {

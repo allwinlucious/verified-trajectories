@@ -117,9 +117,15 @@ counts the cycle, and answers the state at `k δ`, the exact product. The answer
 the next `update` plans from the current state of its input, whatever that is. The reasons:
 
 - A stop must not depend on what the program that asked for the motion does next. If its input were still read, an
-  unchanged target would start the old motion again, and a NaN in it would end the stop with an error.
+  unchanged target would start the old motion again, and a NaN in it would end the stop with an error. This holds
+  through C and Python too: a null input, one whose `control` has no meaning, or a Python argument of the wrong type
+  is an error without a stop, and is ignored during one. (Changed on 2026-12-24: the C function used to refuse a null
+  or meaningless input also during a stop, which then did not go on.)
 - It starts from the last commanded state, which the controller knows, so that the stop itself needs no input but the
   limits. The limits are an argument because a stop often may use more than the motion did.
+- **Every limit of a stop is checked**, `v_max` too: each must be in `[1e-6, 1e9)`, or `+∞` for `j_max`. Velocity control
+  does not read `v_max`, so a stop that left it to velocity control accepted a NaN or a negative `v_max`, and then did
+  not keep the exact bounds that a stop from a state within the limits has. (Changed on 2026-12-24.)
 - Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
   stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
   (beyond the tolerance `τ`) and a stop of more than `7e3` s.
@@ -134,7 +140,9 @@ answers. The position where the axis comes to rest is a result, not a target. Th
 controller: `motion::stop::stop`, `motion_stop`, `motion.stop`.
 
 **What is proved** (the contracts in [`rattle/controller/specs`](../rattle/controller/specs/Lib.antt)). No input and no
-memory, also one that no call wrote, makes a call panic or hang.
+memory of a controller, whatever values it holds, makes a call panic or hang. In C that memory must be initialized, as
+[the header](../include/motion_controller.h) says: reading uninitialized memory is undefined, and no proof covers it. A
+controller of zero bytes is refused by `update` and `stop`.
 
 - **When it plans** (`specs.Updated`). `update` plans exactly when the controller has commanded nothing yet, was
   released, or gets an input that differs from the expected one in a field that is not ignored. Else, and always
@@ -159,9 +167,13 @@ memory, also one that no call wrote, makes a call panic or hang.
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
   first `k δ ≥ T` on and `new_calculation` only in the first call. This follows from the contract of `update` alone.
+- **Passing the state back is enough** (`specs.Passed-back`). If each input is the one before with the commanded state as
+  its current state, and no compared number of the first is a NaN, then every later input is the one expected, so the
+  previous point applies.
 - **The C functions** (`InitCall`, `UpdateCall`, `StopCall`, `ReleaseCall` and `HaltCall` in
   [`rattle/ffi/specs/Online.antt`](../rattle/ffi/specs/Online.antt)) give these answers for the controller that the
-  caller's memory stands for. Memory whose mode or control has no meaning is `ErrorInvalidInput` and stays as it was.
+  caller's memory stands for. Memory whose mode or control has no meaning is `ErrorInvalidInput` and stays as it was. So is
+  a null or meaningless input, except during a stop, where the answer is the one that every input gets.
 
 **What is not proved:** anything across a replan, for example that the commanded position has no jump larger than a
 cycle allows; that the position stays anywhere during a stop; and that the caller commands what it is given, every

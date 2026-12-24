@@ -9,7 +9,7 @@ from reals.Rational.Rat use ℚ, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼�
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v
+    value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v
 from Rattle.brake.specs use
     Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Long, Residual, zero, Finite as Sized
 
@@ -42,14 +42,22 @@ Braked s l q =
     × Shaped l.j_max q
     × Optimal s.v s.a l.v_max l.a_max l.j_max q
 
--- Which solver answers: brake inside the limits, and velocity control to rest elsewhere.
+-- The speed limit is in [1e-6, 1e9). Velocity control does not read it, so a stop checks it itself.
+abbrev pub Limited : input-Limits → Type 0
+Limited l = Limit (to_bits l.v_max)
+
+-- Which solver answers: brake inside the limits, and velocity control to rest elsewhere. A speed limit
+-- out of range is refused, whatever the state: a stop that is not Inside is so for its state, or has no jerk limit.
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
 Stops s l (Ok tr) =
-    ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
         ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
-Stops s l (Err InvalidInput) = (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput)
+Stops s l (Err InvalidInput) =
+    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
 Stops s l (Err TrajectoryDuration) =
-    ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
+    Limited l
+    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
         ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
 
 -- From a state within the limits: |a| ≤ a_max and |v| ≤ v_max exactly, at every time and in every

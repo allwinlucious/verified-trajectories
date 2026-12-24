@@ -15,7 +15,7 @@ import ctypes
 import math
 from typing import NamedTuple
 
-from . import State, Trajectory, _call, _Limits, _limits, _number, _State, _state, _Trajectory, _request
+from . import InvalidInput, State, Trajectory, _call, _Limits, _limits, _number, _State, _state, _Trajectory, _request
 
 __all__ = ["Controller", "Output", "stop"]
 
@@ -46,17 +46,29 @@ class Controller:
         _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position"):
-        """The state to command now. On an error the controller is left as it was."""
+        """The state to command now. On an error the controller is left as it was.
+
+        During a protective stop the arguments are not read: it brakes on whatever they are, None included."""
         out = _Output()
-        request = _request(current, target, v_max, a_max, j_max, control)
-        _call("motion_controller_update", ctypes.byref(self._raw), ctypes.byref(request), ctypes.byref(out))
+        request = wrong = None
+        try:
+            request = ctypes.byref(_request(current, target, v_max, a_max, j_max, control))
+        except Exception as error:  # whatever converting a broken argument raises must not end a stop
+            wrong = error
+        try:
+            # Without a request (a null pointer) only a stop goes on.
+            _call("motion_controller_update", ctypes.byref(self._raw), request, ctypes.byref(out))
+        except InvalidInput:
+            if wrong is not None:
+                raise wrong from None
+            raise
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time)
 
     def stop(self, v_max, a_max, j_max=math.inf):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
-        On an error the controller is left as it was, and does not stop."""
+        On an error, such as a limit out of range, the controller is left as it was, and does not stop."""
         _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(_limits(v_max, a_max, j_max)))
 
     def release(self):

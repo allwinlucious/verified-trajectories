@@ -1,0 +1,115 @@
+-- A caller that passes the commanded state back, and changes nothing else, gets the samples of one motion:
+-- the input is then the expected one, so `update` follows. From the contract of `update` alone.
+from RattleGenerated.Prelude use Bool, Err, Ok, ℕ, false, true, ◌+◌, ◌%◌, ◌/◌, ◌<◌, ◌≡◌, ◌⊎◌, Lift, eqb, leb
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌*◌
+from Rattle.motion.types use sample-Trajectory, input-Input, input-State
+from Rattle.motion.specs use SampledCycle, Toward, infinity
+from Rattle.controller.types use control-Controller, control-Output, Following
+from Rattle.controller.specs use
+    Followed, Stepped, Updated, UpdatedAs, Loop, One-motion, Passed-back, follows, follows-at, replanned, returned, same
+from Rattle.controller.crate.proofs.Loop use one-motion
+from RattleFloats.Ieee use Float, binary64, eq, odd, of_bits
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Value use IsFinite
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from reals.Rational.Rat use ℚ
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- A sampled number is finite, so it equals itself.
+
+finite-fields : (s : Bool) (e t : ℕ) → e < 2047 → IsFinite (of_fields binary64 s e t)
+finite-fields s zero t _ = (HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s t 0 1074)).0
+finite-fields s (suc x) t h =
+    let ordinary : eqb (suc x) 2047 ≡ false = grind_qf in
+    let is : of_fields binary64 s (suc x) t ≡ odd 53 s (2 ^ 52 + t) x 1074 = rw (ordinary) refl in
+    subst IsFinite (sym is) ((HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s (2 ^ 52 + t) x 1074)).0)
+
+finite-word : (b : ℕ) → b % (2 ^ 63) < 9218868437227405312 → IsFinite (of_bits binary64 b)
+finite-word b h =
+    let small : b % (2 ^ 63) / (2 ^ 52) < 2047 = omega in
+    finite-fields (leb (2 ^ 63) b) (b % (2 ^ 63) / (2 ^ 52)) (b % (2 ^ 52)) small
+
+below : (w : ℕ) (y q : ℚ) → Toward w y q → w % (2 ^ 63) < 9218868437227405312
+below w y q h =
+    let m = h.0 in
+    let small : m < 9218868437227405312 = h.1 in
+    elim h.5 [
+      | inl up ↦ let is : w ≡ m = up.1 in omega
+      | inr down ↦
+        elim down.1 [
+          | inl some ↦ let is : w ≡ m + 9223372036854775808 = some.0 in omega
+          | inr none ↦ let is : w ≡ 0 = none.0 in omega
+        ]
+    ]
+
+number : (w : ℕ) (y q : ℚ) (x : Float) → Toward w y q → x ≡ of_bits binary64 w → eq x x ≡ true
+number w y q x h is =
+    let finite = subst IsFinite (sym is) (finite-word w (below w y q h)) in
+    true_of_T _ ((eq_iff x x finite finite).1 refl)
+
+numbers : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (s : input-State) → SampledCycle tr k δ (Ok s)
+    → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
+numbers tr k δ s h =
+    let g = h.2 in
+    (number g.0 _ _ s.p g.3 g.6, number g.1 _ _ s.v g.4 g.7, number g.2 _ _ s.a g.5 g.8)
+
+-- ---- The expected input is the one passed back.
+
+again : (i : input-Input) (s : input-State) → same i i ≡ true
+    → (eq s.p s.p ≡ true) × (eq s.v s.v ≡ true) × (eq s.a s.a ≡ true)
+    → same (returned i s) (returned i s) ≡ true
+again i s h n = grind_qf (h, n.0, n.1, n.2)
+
+-- The controller c follows a motion and expects the input i.
+abbrev Expecting : input-Input → control-Controller → Type 0
+Expecting i c = (c.mode ≡ Following) × (c.expected ≡ i) × (same i i ≡ true)
+
+going : (i : input-Input) (c : control-Controller) → Expecting i c → follows c i ≡ true
+going i c h = ap (λ m. follows-at m c i) h.0 ∙ ap (λ e. same e i) h.1 ∙ h.2
+
+planned : (old new : control-Controller) (i : input-Input) (out : control-Output) → same i i ≡ true
+    → UpdatedAs false old i new (Ok out) → Expecting (returned i out.state) new
+planned old new i out self (inl h) =
+    let f : Followed (replanned old i h.0) true (Ok (out, new)) = h.2 in
+    (ap (λ c. c.mode) f.7, ap (λ c. c.expected) f.7, again i out.state self (numbers _ _ _ _ f.2))
+planned old new i out self (inr h) = absurd (grind_qf (h.2))
+
+followed : (old new : control-Controller) (i : input-Input) (out : control-Output) → Expecting i old
+    → Followed old false (Ok (out, new)) → Expecting (returned i out.state) new
+followed old new i out held f =
+    (ap (λ c. c.mode) f.7 ∙ held.0,
+     ap (λ c. c.expected) f.7 ∙ ap (λ e. returned e out.state) held.1,
+     again i out.state held.2 (numbers _ _ _ _ f.2))
+
+one-more : (n : ℕ) → n + 1 ≡ suc n
+one-more n = omega
+
+expecting : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
+    → Passed-back N c i out → (n : ℕ) → n < N → Expecting (returned (i n) (out n).state) (c (n + 1))
+expecting N c i out h zero less =
+    planned (c 0) (c 1) (i 0) (out 0) h.3 (subst (λ b. UpdatedAs b (c 0) (i 0) (c 1) (Ok (out 0))) h.2 (h.1 0 less))
+expecting N c i out h (suc n) less =
+    let more : n + 1 < N = omega in
+    let held : Expecting (i (n + 1)) (c (n + 1)) =
+        subst (λ x. Expecting x (c (n + 1))) (sym (h.4 n more)) (expecting N c i out h n omega) in
+    let went = subst (λ b. UpdatedAs b (c (n + 1)) (i (n + 1)) (c (n + 1 + 1)) (Ok (out (n + 1))))
+          (going (i (n + 1)) (c (n + 1)) held) (h.1 (n + 1) more) in
+    subst (λ m. Expecting (returned (i m) (out m).state) (c (m + 1))) (one-more n)
+        (followed (c (n + 1)) (c (n + 1 + 1)) (i (n + 1)) (out (n + 1)) held went.lower)
+
+pub loops : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
+    → Passed-back N c i out → Loop N c i out
+loops N c i out h =
+    (h.0, h.1, h.2,
+     λ n more.
+        going (i (n + 1)) (c (n + 1))
+            (subst (λ x. Expecting x (c (n + 1))) (sym (h.4 n more)) (expecting N c i out h n omega)))
+
+pub passed-back : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
+    → Passed-back N c i out → One-motion N c i out
+passed-back N c i out h = one-motion N c i out (loops N c i out h)

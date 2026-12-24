@@ -157,7 +157,8 @@ for what `sample` returns, rounding included:
   returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
   target position.
 
-Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
+A [controller](docs/library.md#once-per-control-cycle), called once per cycle, plans again when its input changes and has a
+protective stop, both proved. Not covered: nothing is proved across a change of the input, there is no position limit, and the jerk limit is not stated for the differences of
 rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
 [Build and use the library](docs/library.md).
 
@@ -211,8 +212,8 @@ status paragraph says what its binary's proof covers.
 
 ## What is missing, and what is slower
 
-- **No control loop, position limits or collision checks.** The library plans and samples one joint. It does not replan
-  from cycle to cycle.
+- **No position limits or collision checks,** and the control loop is for one joint. When its input changes, nothing is
+  proved about the jump from one motion to the next.
 - **Several moving joints only with zero acceleration at both ends**, and without limits on where a joint goes on the
   way. No blends through a corner ([math, partly proved](docs/math.md)).
 - **Slower than Ruckig for jerk-limited moves between moving states:** end to end, reading and writing text included,

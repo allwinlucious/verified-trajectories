@@ -14,7 +14,7 @@ use motion::stop::stop;
 use crate::{INVALID_INPUT, OK, Request, code, input_of};
 
 ghost {
-    from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, stored
+    from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, meant, stored
 };
 
 /// `motion_controller`: a `Controller` with its two enums as numbers.
@@ -93,6 +93,17 @@ fn store(c: &Controller) -> Memory
     }
 }
 
+// The input that a request asks for; a null one asks for none.
+#[total]
+fn heard(request: Option<&Request>) -> Option<Input>
+    ensures { Read meant (elim request [ Some q ↦ Some q.now | None ↦ None ]) result }
+{
+    match request {
+        Some(request) => input_of(request),
+        None => None,
+    }
+}
+
 #[total]
 fn answer_of(answer: &Output) -> Cycle
     ensures { result ≡ given answer.now }
@@ -138,11 +149,22 @@ pub extern "C" fn motion_controller_update<level l>(
             result
     }
 {
-    let (Some(memory), Some(request), Some(out)) = (memory, input, out) else {
+    let (Some(memory), Some(out)) = (memory, out) else {
         return INVALID_INPUT;
     };
-    let (Some(mut c), Some(input)) = (load(memory), input_of(request)) else {
+    let Some(mut c) = load(memory) else {
         return INVALID_INPUT;
+    };
+    let input = match heard(input) {
+        Some(input) => input,
+        None => {
+            // A stop goes on without an input. `update` does not read the one it gets then.
+            if let Mode::Stopping = c.mode {
+                c.expected
+            } else {
+                return INVALID_INPUT;
+            }
+        }
     };
     let answer = control::update(&mut c, &input);
     // After an error this is what was there.

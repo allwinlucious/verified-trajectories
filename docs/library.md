@@ -57,7 +57,9 @@ while True:
   the input plans again, from the state that is passed in.
 - `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
   whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
-- An error leaves the controller as it was. In particular a `stop` that raises does not stop.
+  During a stop the arguments of `update` are not read, so they may be anything, `None` or a null pointer included.
+- An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
+  out of range, `v_max` too.
 
 This is software, not a safety function: it is not certified, and it only computes states. Nothing here checks that
 the drive follows them.

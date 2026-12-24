@@ -1,6 +1,6 @@
 -- What the C functions of include/motion_controller.h promise: the controller's own contract, for the
 -- controller that the caller's memory stands for.
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌⊎◌, Bool, false, true, Lift
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true, Lift
 from RattleFloats.Ieee use Float
 from Rattle.motion.types use
     Position, Velocity, input-Control, input-Input, input-Error, input-Limits, input-State, sample-Trajectory
@@ -71,24 +71,35 @@ InitCall (Some (old, new)) cycle status =
 abbrev pub Refused : Option (online-Memory × online-Memory) → Option (Option online-Cycle × Option online-Cycle) → ℕ → Type 0
 Refused m out status = (status ≡ 1) × Same m × Same out
 
--- One cycle: refused when the memory or the request stands for nothing, and else `update` for the
--- controller c and the input i that they stand for. It leaves the memory of the controller new.
-abbrev pub Update : online-Memory → online-Memory → Request → Option online-Cycle → Option online-Cycle → ℕ → Type 1
+-- The request, null or not, that asks for an input.
+abbrev pub meant : input-Input → Option Request
+meant i = Some (asked i)
+
+-- What the controller c does with a request: `update` for the input that it asks for. A stop reads no input,
+-- so during one a request that asks for none, null or without a meaning, gets the answer that every input gets.
+abbrev pub Served : control-Controller → Option Request → control-Controller → Result control-Output input-Error → Type 1
+Served c q new r =
+    ◌⊎◌ {1, 1} ((i : input-Input) × (q ≡ meant i) × Updated c i new r)
+        ((c.mode ≡ Stopping) × Read meant q None × ((i : input-Input) → Updated c i new r))
+
+-- One cycle: refused when the memory stands for no controller, or for one that is not stopping while the
+-- request asks for no input. Else the controller c that it stands for serves the request, and new is left there.
+abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Cycle → Option online-Cycle → ℕ → Type 1
 Update old after q out-old out-new status =
     ◌⊎◌ {0, 1}
-        ((Read stored old None ⊎ Read asked q None)
+        ((Read stored old None
+            ⊎ ((c : control-Controller) × (old ≡ stored c) × (c.mode ≢ Stopping) × Read meant q None))
             × Refused (Some (old, after)) (Some (out-old, out-new)) status)
-        ((c new : control-Controller) × (i : input-Input) × (r : Result control-Output input-Error)
-            × (old ≡ stored c) × (q ≡ asked i) × (after ≡ stored new)
-            × Updated c i new r × (Sound c → Sound new) × Bounded new r × (Sound c → Arrives new r)
+        ((c new : control-Controller) × (r : Result control-Output input-Error)
+            × (old ≡ stored c) × (after ≡ stored new)
+            × Served c q new r × (Sound c → Sound new) × Bounded new r × (Sound c → Arrives new r)
             × Put given r out-old out-new status)
 
 abbrev pub UpdateCall : Option (online-Memory × online-Memory) → Option Request → Option (Option online-Cycle × Option online-Cycle)
     → ℕ → Type 1
 UpdateCall None q out status = Lift (Refused None out status)
-UpdateCall (Some m) None out status = Lift (Refused (Some m) out status)
-UpdateCall (Some m) (Some q) None status = Lift (Refused (Some m) None status)
-UpdateCall (Some (old, new)) (Some q) (Some (out-old, out-new)) status = Update old new q out-old out-new status
+UpdateCall (Some m) q None status = Lift (Refused (Some m) None status)
+UpdateCall (Some (old, new)) q (Some (out-old, out-new)) status = Update old new q out-old out-new status
 
 abbrev pub StopCall : Option (online-Memory × online-Memory) → Option input-Limits → ℕ → Type 1
 StopCall None l status = Lift (status ≡ 1)
