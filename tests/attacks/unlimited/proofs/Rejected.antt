@@ -1,0 +1,65 @@
+-- The published contract refuses the answers of the wrong planners.
+use Rattle.position_jerk_general.specs as G
+from Rattle.unlimited.specs use ceiling, F, infinity, Jerked, Position, Stands, value, 𝕣
+from Rattle.unlimited.types use plan-Error, LimitRange, NoMotion, TrajectoryDuration
+from RattleFloats.Proofs.Real use rat_reflects, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌
+use RattleFloats.Solve.Rat as Q
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Some, inl, inr, ℕ, ◌≡◌, ◌^◌
+from native.Rat use ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌≤◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Path use refl, subst, sym
+
+itself : (l r : ℕ) → value l ≺ 1000000000 // 1 → Stands l r → r ≡ l
+itself l r h (inl (_, e)) = e
+itself l r h (inr (big, _)) = absurd (h big)
+
+-- `refuses`: no LimitRange for usual limits and states that the solver takes.
+pub no_range : (p0 pf u b w f v a j : ℕ) → G.Rest u b w f v a j → Position p0 pf u b w f v a j (Err LimitRange) → ⊥
+no_range p0 pf u b w f v a j rest (v', a', sv, sa, why) =
+    let lv = rest.7 in
+    let la = rest.8 in
+    let lj = rest.9 in
+    let ev = itself v v' lv.1 sv in
+    let ea = itself a a' la.1 sa in
+    elim why [
+      | inl off ↦ elim off.lower.0 [
+          | inl h ↦ h lv.0
+          | inr (inl h) ↦ h la.0
+          | inr (inr (inl h)) ↦ h lj.0
+          | inr (inr (inr (h, _))) ↦ lj.1 h
+        ]
+      | inr (inl k) ↦ k.lower.1 (subst (λ z. G.Rest u b w f z a' j) (sym ev) (subst (λ z. G.Rest u b w f v z j) (sym ea) rest))
+      | inr (inr (inl (_, _, _, never))) ↦ never (inl ea, inl ev)
+      | inr (inr (inr (_, never))) ↦ never (inl ea, inl ev)
+    ]
+
+-- `stuck`: no NoMotion if there is a motion, of any duration, and no TrajectoryDuration if one takes at most 7000 s.
+pub no_stuck : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t
+    → Position p0 pf u b w f v a j (Err NoMotion) → ⊥
+no_stuck p0 pf u b w f v a j t motion never = never t motion
+
+pub no_late : (p0 pf u b w f v a j : ℕ) (t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t
+    → t ≤ 𝕣 (7000 // 1) → Position p0 pf u b w f v a j (Err TrajectoryDuration) → ⊥
+no_late p0 pf u b w f v a j t motion in-time (_, never) = never t motion in-time
+
+-- `idle`: a joint is there only if it has nowhere to go.
+pub no_idle : (p0 pf u b w f v a j : ℕ) → Position p0 pf u b w f v a j (Ok None) → G.between p0 pf ≡ Q0
+no_idle p0 pf u b w f v a j M =
+    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ M.8) (reify atom) unfold follows in tt))
+      (rat_reflects _ _ (lin (of_≡ M.8) (reify atom) unfold follows in tt))
+
+-- `timid`: what stands for a missing limit is the largest number below 1e9, and no motion is shorter than the answer's.
+pub no_other : (p0 pf u b w f v a j : ℕ) (down : Bool) (p : G.Words) (v' a' : ℕ) → 1000000000 // 1 ≼ value v
+    → Position p0 pf u b w f v a j (Ok (Some (down, p, v', a'))) → v' ≡ ceiling
+no_other p0 pf u b w f v a j down p v' a' big (inl (small, _), _, _, _, _) = absurd (small big)
+no_other p0 pf u b w f v a j down p v' a' big (inr (_, e), _, _, _, _) = e
+
+pub no_slower : (p0 pf u b w f v a j : ℕ) (down : Bool) (p : G.Words) (v' a' : ℕ)
+    → Position p0 pf u b w f v a j (Ok (Some (down, p, v', a')))
+    → (best : ℝ) × G.Motion.Accurate (F j) best (G.Contract.total down p (F b) (F f))
+      × ((t : ℝ) → Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j t → best ≤ t)
+no_slower p0 pf u b w f v a j down p v' a' (_, _, _, _, (best, _, least, _, near)) = (best, near.0, least)
