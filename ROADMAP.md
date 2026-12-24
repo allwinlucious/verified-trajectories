@@ -32,6 +32,7 @@ is not enough, and anything only argued stays listed as open.
 | **Limits per direction, states outside the limits, and duration settings:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | proved and built, with the guarantees of its spec met | ⬜ spec written ([`spec/limits-and-durations.md`](spec/limits-and-durations.md)); nothing built or proved for it yet, beyond the one-axis pieces it builds on |
 | **Robot demos:** MuJoCo on a laptop for quick tests; Isaac Sim for the demos in this repository. An industrial arm, a collaborative arm and a humanoid | videos and a script that reproduces them | 🟡 five MuJoCo demos with a script for each ([examples](examples/README.md)); nothing in Isaac Sim |
 | **Intermediate waypoints, position limits, tracking:** intermediate waypoints, position limits, tracking a moving target | proved, and compared where a comparison is possible | ⬜ |
+| **Retiming the action chunk of a VLA model:** the points of a recorded chunk of actions, reached by all joints together within their limits. It needs joints that start and end in motion, and later paths through waypoints | proved, and shown on a recorded chunk | ⬜ (later) |
 | **Blends and other features:** | | ⬜ (deferred) |
 
 ## Quality bar
