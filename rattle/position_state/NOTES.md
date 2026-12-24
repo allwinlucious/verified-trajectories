@@ -79,9 +79,10 @@ End to end, including reading and writing text, on the 20,352 generated cases:
 | Where measured | Before | Now | Ruckig harness |
 |---|---:|---:|---:|
 | x86-64 cloud machine (Modal, gVisor, CPU not reported) | 259 µs | 6.8 µs | 6.7 µs |
+| AMD Ryzen 7 9850X3D, native ([benchmark](../../docs/benchmark.md)), startup included | 150 µs | 2.9 µs | 2.7 µs |
 | Apple Silicon Mac, x86-64 emulated in Docker | 199 µs | 3.2 µs | not measured |
 
-Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input. The output is byte-identical
+Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input, and of 5 on the Ryzen. The output is byte-identical
 to the previous binary's, here and on 243,673 edge and extreme inputs, where the average call takes 4.1 µs
 under emulation. The slowest inputs found take about 62 µs (previous binary: 1.1 ms): changes of `5e-324`
 beside end values near `1e-140`, whose guess underflows. Nothing here bounds the time of a call.
