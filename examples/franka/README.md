@@ -7,7 +7,7 @@
 
 **Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move.
 All seven joints arrive together to within rounding: the slowest sets the time, and the others are stretched to it.
-Their proved durations agree within a factor `1 + 2⁻⁵²`; no theorem says they are exactly equal. The joint positions at each point come from a small [inverse-kinematics solver](../shared/ik.py), also not verified.
+Their proved durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, unless a joint has almost no way to go and stays still; no theorem says they are exactly equal. The joint positions at each point come from a small [inverse-kinematics solver](../shared/ik.py), also not verified.
 
 ```sh
 examples/run.sh franka

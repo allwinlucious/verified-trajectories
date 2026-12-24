@@ -1,0 +1,204 @@
+-- What a finished climb says: its row ends at most a little before the furthest motion, and its
+-- end speed is nearly vf.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.fixed_duration.specs.Lemmas.Close use Fails, Row, beyond, ends, next_ends, no_higher, time_near
+from Rattle.fixed_duration.specs.Lemmas.Ramps use Fair, change_nonneg, fast, next_change, slow, tight, zero_change, zero_time, ε, ρ, τ
+from Rattle.fixed_duration.specs.Lemmas.Reach use Cert
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, prod_nonneg, rt, rt_mono, rt_nonneg, rt_zero, weak, α
+from Rattle.fixed_duration.specs.Lemmas.Words use nonneg_frac, top, unit
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_mono, ≤_cases
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub either : (x y : ℝ) → (x ≤ y → ⊥) → (y ≤ x → ⊥) → ⊥
+either x y f g = g (le_of_not_lt _ _ (λ l. f (≤_of_< _ _ l)))
+
+mod _ (K : Ramp) (full : ℕ) (v0 vf v t d : ℝ) where
+
+  abbrev pub peak : ℕ → ℝ
+  peak i = v0 + ρ K full i
+
+  abbrev pub twice : ℕ → ℕ → ℝ
+  twice i k = (peak i + peak i) * t - ρ K full i * τ K full i - ρ K full k * τ K full k
+
+  abbrev pub Last : ℝ → ℕ → Type 0
+  Last w k = (k ≪ full ⊕ top) × (ρ K full k ≤ w) × (w < ρ K full (k ⊕ 1))
+
+  abbrev pub Good : ℕ → ℕ → ℕ → Type 0
+  Good k0 i k =
+      (τ K full i + τ K full k ≤ t)
+      × (((peak i ≤ vf) × (k ≡ 0))
+          ⊎ ((vf ≤ peak i) × (peak i ≤ v) × (twice i k ≤ d + d)
+            × (Last (peak i - vf) k ⊎ ((i ≡ 0) × (k ≡ k0)))))
+
+  abbrev pub Bad : ℕ → Type 0
+  Bad i =
+      (t < τ K full i)
+      ⊎ (v < peak i)
+      ⊎ ((k : ℕ) × (vf < peak i) × Last (peak i - vf) k
+          × ((t < τ K full i + τ K full k) ⊎ (d + d < twice i k)))
+
+  abbrev pub margin : ℝ
+  margin = v * (t + rat (1 // (2 ^ 1022)))
+
+  mod _ (fair : Fair K v full) (t0 : 𝟘 ≤ t) (low0 : neg v ≤ v0) (high0 : v0 ≤ v) (lowf : neg v ≤ vf) (highf : vf ≤ v)
+      (k0 : ℕ) (k0t : k0 ≪ full ⊕ top) (γ : ℝ)
+      (base : vf ≤ v0 → (ρ K full k0 ≤ v0 - vf) × (v0 - vf ≤ ρ K full k0 + γ)) where
+
+    v' : 𝟘 ≤ v
+    v' = lin (fair.2) (reify atom) unfold follows in tt
+
+    u0 : 𝟘 ≤ unit
+    u0 = nonneg_frac 1 (2 ^ 52)
+
+    here : peak 0 ≡ v0
+    here = to_≡ (lin (of_≡ (zero_change K full v fair)) (reify atom) unfold follows in tt)
+
+    abbrev Kind : ℝ → ℝ → Type 1
+    Kind m b = ((m ≤ vf) × (b ≡ 𝟘)) ⊎ ((vf ≤ m) × (b ≤ m - vf))
+
+    row : (i k : ℕ) → i ≦ full ⊕ top → k ≦ full ⊕ top → Kind (peak i) (ρ K full k)
+        → Row K unit v0 vf t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k)
+    row i k hi hk kind =
+        (refl, change_nonneg K full v fair i hi, change_nonneg K full v fair k hk,
+         fast K full v fair i hi, slow K full v fair i hi, fast K full v fair k hk, slow K full v fair k hk, kind)
+
+    -- The fall of a good row is at most down to vf.
+    pub fall : (i k : ℕ) → Good k0 i k → (k ≪ full ⊕ top) × Kind (peak i) (ρ K full k)
+    fall i k (_, inl (le, e)) = (omega, inl (le, ap (ρ K full) e ∙ zero_change K full v fair))
+    fall i k (_, inr (ge, _, _, inl last)) = (last.0, inr (ge, last.1))
+    fall i k (_, inr (ge, _, _, inr (ei, ek))) =
+        let at : peak i ≡ v0 = ap peak ei ∙ here in
+        let b = base (lin (ge & of_≡ at) (reify atom) unfold follows in tt) in
+        (omega only (ek, k0t),
+         inr (ge, lin (b.0 & of_≡ at & of_≡ (ap (ρ K full) ek)) (reify atom) unfold follows in tt))
+
+    pub limited : (i k : ℕ) → Good k0 i k → peak i ≤ v
+    limited i k (_, inl (le, _)) = lin (le & highf) (reify atom) unfold follows in tt
+    limited i k (_, inr (_, le, _, _)) = le
+
+    small : (i k : ℕ) → k ≦ full ⊕ top → peak i ≤ v → Kind (peak i) (ρ K full k) → ρ K full k ≤ v + v
+    small i k hk le (inl (_, e)) = lin (v' & of_≡ e) (reify atom) unfold follows in tt
+    small i k hk le (inr (_, b)) = lin (b & le & lowf) (reify atom) unfold follows in tt
+
+    mod _ (i k : ℕ) (it : i ≪ full ⊕ top) (good : Good k0 i k) (bad : Bad (i ⊕ 1)) where
+
+      kt : k ≪ full ⊕ top
+      kt = (fall i k good).0
+
+      mine : Kind (peak i) (ρ K full k)
+      mine = (fall i k good).1
+
+      rowi : Row K unit v0 vf t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k)
+      rowi = row i k omega omega mine
+
+      rise2 : ρ K full i ≤ v + v
+      rise2 = lin (limited i k good & low0) (reify atom) unfold follows in tt
+
+      fall2 : ρ K full k ≤ v + v
+      fall2 = small i k omega (limited i k good) mine
+
+      step : (ρ K full i ≤ ρ K full (i ⊕ 1)) × (ρ K full (i ⊕ 1) ≤ ρ K full i + ε K full v fair)
+      step = let s = next_change K full v fair i it in (s.0, s.1 rise2)
+
+      ε0 : 𝟘 ≤ ε K full v fair
+      ε0 = prod_nonneg _ _ (nonneg_frac 8 (2 ^ 52)) v'
+
+      -- How much further than the row a motion can get, and still less than 64 units.
+      near : (d' : ℝ) (c : Cert K v0 vf v t d') → c.0 ≤ peak (i ⊕ 1) + (unit + unit) * (v + v)
+          → d' + d' ≤ twice i k + rat (64 // (2 ^ 52)) * margin
+      near d' c le =
+          let δ = rat (12 // (2 ^ 52)) * v in
+          let δ0 = prod_nonneg _ _ (nonneg_frac 12 (2 ^ 52)) v' in
+          let b = beyond K unit v0 vf v t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k) δ d'
+              u0 t0 δ0 v' rowi good.0 rise2 fall2 c (lin (le & step.1) (reify atom) unfold follows in tt) in
+          let spare = prod_nonneg _ _ v' t0 in
+          lin (b & spare & v') (reify atom) unfold follows in tt
+
+      late : (k' : ℕ) → k' ≦ full ⊕ top → Kind (peak (i ⊕ 1)) (ρ K full k')
+          → ((v ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full k'))
+          → (d' : ℝ) → Cert K v0 vf v t d' → d' + d' ≤ twice i k + rat (64 // (2 ^ 52)) * margin
+      late k' hk kind why d' c =
+          near d' c (no_higher K unit v0 vf v t (peak (i ⊕ 1)) (ρ K full (i ⊕ 1)) (τ K full (i ⊕ 1)) (ρ K full k') (τ K full k') d'
+            u0 low0 lowf v' (row (i ⊕ 1) k' omega hk kind, why) c)
+
+      pub furthest : twice i k + rat (128 // (2 ^ 52)) * margin < d + d
+          → ¬ (Cert K v0 vf v t (d - rat (1 // (2 ^ 47)) * margin))
+      furthest short c =
+          let spare = prod_nonneg v (t + rat (1 // (2 ^ 1022))) v' (lin (t0 & nonneg_frac 1 (2 ^ 1022)) (reify atom) unfold follows in tt) in
+          let no : (d - rat (1 // (2 ^ 47)) * margin) + (d - rat (1 // (2 ^ 47)) * margin)
+                ≤ twice i k + rat (64 // (2 ^ 52)) * margin → ⊥ = λ le.
+            not-lt_of_≤ _ _ (lin le (reify atom) unfold follows in tt) short in
+          let none : (((v ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full 0)) → ⊥) = λ why.
+            either (peak (i ⊕ 1)) vf
+              (λ low. no (late 0 omega (inl (low, zero_change K full v fair)) why _ c))
+              (λ high. no (late 0 omega (inr (high, lin (high & of_≡ (zero_change K full v fair)) (reify atom) unfold follows in tt)) why _ c)) in
+          elim bad [
+            | inl slow' ↦ none (inr (lin (≤_of_< _ _ slow' & of_≡ (zero_time K full v fair)) (reify atom) unfold follows in tt))
+            | inr (inl over) ↦ none (inl (≤_of_< _ _ over))
+            | inr (inr (k', above, last, inl slow')) ↦
+              no (late k' omega (inr (≤_of_< _ _ above, last.1)) (inr (≤_of_< _ _ slow')) _ c)
+            | inr (inr (k', above, last, inr past)) ↦
+              let kind : Kind (peak (i ⊕ 1)) (ρ K full k') = inr (≤_of_< _ _ above, last.1) in
+              let δ = rat (12 // (2 ^ 52)) * v in
+              let δ0 = prod_nonneg _ _ (nonneg_frac 12 (2 ^ 52)) v' in
+              -- its fall is nearly down to vf
+              let up : ρ K full k ≤ ρ K full k' + δ =
+                let more = next_change K full v fair k' last.0 in
+                let to : ρ K full k' ≤ v + v → ρ K full k ≤ ρ K full k' + δ = λ s.
+                  let one = more.1 s in
+                  let mk : ρ K full k ≤ peak (i ⊕ 1) - vf = elim mine [
+                    | inl (_, e) ↦ lin (≤_of_< _ _ above & of_≡ e) (reify atom) unfold follows in tt
+                    | inr (_, le) ↦ lin (le & step.0) (reify atom) unfold follows in tt
+                  ] in
+                  lin (one & mk & ≤_of_< _ _ last.2 & v') (reify atom) unfold follows in tt in
+                ≤_cases ℝ_algebra (ρ K full k') (v + v) to (λ big. lin (big & fall2 & δ0) (reify atom) unfold follows in tt) in
+              let n = next_ends K unit v0 vf v t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k)
+                  (peak (i ⊕ 1)) (ρ K full (i ⊕ 1)) (τ K full (i ⊕ 1)) (ρ K full k') (τ K full k') δ
+                  u0 t0 δ0 v' rowi good.0 rise2 fall2 (row (i ⊕ 1) k' omega omega kind)
+                  (lin (step.0) (reify atom) unfold follows in tt) (lin (step.1 & v') (reify atom) unfold follows in tt) up in
+              let more = prod_nonneg _ _ v' t0 in
+              not-lt_of_≤ _ _ (lin (n & ≤_of_< _ _ past & more & v') (reify atom) unfold follows in tt) short
+          ]
+
+      -- The end speed, for a duration with the time for the direct ramp.
+      pub arrives : 𝟘 ≤ γ → γ ≤ rat (16 // (2 ^ 52)) * v → (v0 ≤ vf → rt K (vf - v0) ≤ t)
+          → (neg (rat (16 // (2 ^ 52)) * v) ≤ peak i - ρ K full k - vf)
+            × (peak i - ρ K full k - vf ≤ rat (16 // (2 ^ 52)) * v)
+      arrives γ0 γ1 direct =
+          elim good.1 [
+            | inl (le, e) ↦
+              let z = ap (ρ K full) e ∙ zero_change K full v fair in
+              let r0 = change_nonneg K full v fair i omega in
+              let up = direct (lin (le & r0) (reify atom) unfold follows in tt) in
+              let next : vf ≤ peak (i ⊕ 1) + rat (4 // (2 ^ 52)) * v = elim bad [
+                | inl slow' ↦
+                  ≤_cases ℝ_algebra vf (peak (i ⊕ 1)) (λ h. lin (h & v') (reify atom) unfold follows in tt) (λ h.
+                    let a = ρ K full (i ⊕ 1) in
+                    let c = time_near K unit (vf - v0) a u0 (change_nonneg K full v fair (i ⊕ 1) omega)
+                        (lin h (reify atom) unfold follows in tt)
+                        (lin (up & ≤_of_< _ _ slow' & slow K full v fair (i ⊕ 1) omega) (reify atom) unfold follows in tt) in
+                    lin (c & low0 & highf) (reify atom) unfold follows in tt)
+                | inr (inl over) ↦ lin (≤_of_< _ _ over & highf & v') (reify atom) unfold follows in tt
+                | inr (inr (_, above, _, _)) ↦ lin (≤_of_< _ _ above & v') (reify atom) unfold follows in tt
+              ] in
+              (lin (next & step.1 & v' & of_≡ z) (reify atom) unfold follows in tt,
+               lin (le & v' & of_≡ z) (reify atom) unfold follows in tt)
+            | inr (ge, _, _, inl last) ↦
+              let s = (next_change K full v fair k last.0).1 fall2 in
+              (lin (last.1 & v') (reify atom) unfold follows in tt,
+               lin (≤_of_< _ _ last.2 & s & v') (reify atom) unfold follows in tt)
+            | inr (ge, _, _, inr (ei, ek)) ↦
+              let at : peak i ≡ v0 = ap peak ei ∙ here in
+              let b = base (lin (ge & of_≡ at) (reify atom) unfold follows in tt) in
+              let ec = ap (ρ K full) ek in
+              (lin (b.0 & v' & of_≡ at & of_≡ ec) (reify atom) unfold follows in tt,
+               lin (b.1 & γ1 & of_≡ at & of_≡ ec) (reify atom) unfold follows in tt)
+          ]

@@ -1,6 +1,6 @@
 # Wide-limit error bounds: proof slack, rounding, and unavoidable resolution
 
-> **Decisions applied (including review corrections).** The accepted range is our own
+> **Decisions applied (including review corrections).** The accepted range is this repository's own
 > specification: limits in `[1e-6, 1e9)`, duration at most `7e3 s`, anything else an error. The
 > specs replace the fixed/loose bounds classified here with relative/ulp-floored bounds, and all binaries have
 > since been reproved for the new ones. The measurements below describe their earlier

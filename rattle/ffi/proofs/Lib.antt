@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, Option, Some, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.motion.types use Position, Velocity, input-Input
+from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal
+from Rattle.motion_ffi.specs use Given, PlanCall, Reads
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+-- A call that reached `plan`: its answer is the witness.
+pub motion_plan-returns {𝓁} : motion_plan-returns-goal {𝓁}
+motion_plan-returns k =
+    let room = k.in-Some-2.field-0 in
+    let q = k.in-Some.field-0.now in
+    let status = k.match-plan.value in
+    let i : input-Input = record {
+        control = k.if-control-eq0.control; current = q.current; target = q.target; limits = q.limits;
+    } in
+    let reads : Reads q i =
+        (elim k.if-control-eq0.branch [
+          | inl w ↦ inl (w.if-control-eq0.is, w.control-is)
+          | inr w ↦ inr (w.if-control-eq1.is, w.control-is)
+        ], refl, refl, refl) in
+    let given : Given k.plan.result room.old room.new status =
+        elim k.match-plan.branch [
+          | inl w ↦
+            subst (λ r. Given r room.old room.new status) (sym w.in-Ok.is)
+                (w.value-is, k.end-out ∙ w.out-is ∙ w.new-out.ensures.value)
+          | inr w ↦
+            subst (λ r. Given r room.old room.new status) (sym w.in-Err.is)
+                (w.value-is ∙ w.code.ensures.value, k.end-out ∙ w.out-is)
+        ] in
+    subst (λ out. PlanCall
+            (elim out [ Some x ↦ Some (x.old, x.new) | None ↦ None ])
+            (elim k.args.input [ Some x ↦ Some x.now | None ↦ None ]) status)
+        (sym k.in-Some-2.is)
+        (subst (λ input. PlanCall (Some (room.old, room.new)) (elim input [ Some x ↦ Some x.now | None ↦ None ]) status)
+            (sym k.in-Some.is)
+            (inr (i, k.plan.result, reads, k.plan.ensures.planned, k.plan.ensures.safe, given)))

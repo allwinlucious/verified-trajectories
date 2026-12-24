@@ -1,0 +1,189 @@
+#![dialect(Rattle)]
+
+// Several joints that may already move, brought to their targets at one common time.
+// spec/fixed-duration.md states what `moving` promises.
+
+use std::marker::Model;
+use fixed_duration::check::joint;
+use fixed_duration::solve::{attempt, Reason};
+
+/// One joint, as binary64 words: the distance, the two end speeds and the limits.
+#[derive(Copy, Clone, Drop)]
+pub struct Joint {
+    pub d: u64,
+    pub v0: u64,
+    pub vf: u64,
+    pub v: u64,
+    pub a: u64,
+    pub j: u64,
+}
+
+impl Model for Joint {
+    ghost Value = { ℕ × ℕ × ℕ × ℕ × ℕ × ℕ };
+    ghost Joint = { λ d v0 vf v a j. (d, v0, vf, v, a, j) };
+}
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    /// No joint, or a number outside the accepted range.
+    InvalidInput,
+    /// Every common duration is more than 7000 s.
+    TrajectoryDuration,
+}
+
+#[total]
+fn all_valid(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.Each specs.Valid joints.now }
+    ensures back { result ≡ false → ¬ (specs.Each specs.Valid joints.now) }
+{
+    for q in joints {
+        if !joint(q.d, q.v0, q.vf, q.v, q.a, q.j) { return false; }
+    }
+    true
+}
+
+#[total]
+fn same(x: Reason, y: Reason) -> bool
+    ensures { result ≡ true → x ≡ y }
+{
+    match x {
+        Reason::Short => match y { Reason::Short => true, _ => false },
+        Reason::Far => match y { Reason::Far => true, _ => false },
+        Reason::Near => match y { Reason::Near => true, _ => false },
+    }
+}
+
+// Whether the joint is blocked at t for the reason why.
+#[total]
+fn blocked<level l>(q: Joint, why: Reason, t: u64) -> bool
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { result ≡ true → specs.Blocks q why t }
+{
+    match attempt(q.d, q.v0, q.vf, q.v, q.a, q.j, t) {
+        Ok(_) => false,
+        Err(other) => same(other, why),
+    }
+}
+
+// The next probe of a bracket and the next step, from the guess outwards.
+#[total]
+fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ 2 ^ 63) × (0 < step) × (step ≤ 2 ^ 62) }
+    ensures { (lo < result.0) × (result.0 < hi) × (0 < result.1) × (result.1 ≤ 2 ^ 62) }
+{
+    let next = if step < 2305843009213693952 { step * 2 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, next) } else { (lo + (hi - lo) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, next) } else { (lo + (hi - lo) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
+// A last word of the bracket [lo, hi) at which the joint is still blocked for the reason why.
+#[total]
+fn release<level l>(q: Joint, why: Reason, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+    where l >= 1, logic l
+    requires { specs.Valid q × (lo < hi) × (hi ≤ specs.last + 1) × (0 < step) × (step ≤ 2 ^ 62) × specs.Blocks q why lo }
+    ensures { (lo ≤ result) × (result < hi) × specs.Blocks q why result }
+{
+    if hi == lo + 1 { return lo; }
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
+    if blocked(q, why, mid) {
+        release(q, why, mid, hi, guess, next.1)
+    } else {
+        release(q, why, lo, mid, guess, next.1)
+    }
+}
+
+// The word after the durations at which the joint is blocked for the reason why, from t on, or None if
+// there is none up to 7000 s. No duration of the joint is skipped on the way.
+#[total]
+fn leave<level l>(q: Joint, why: Reason, t: u64) -> Option<u64>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) × specs.Blocks q why t }
+    ensures { specs.Left q t result }
+{
+    let end = release(q, why, t, 4664418596095524865, crate::guess::release(q, why, t), 1);
+    if end == 4664418596095524864 { None } else { Some(end + 1) }
+}
+
+// A duration from t on at which the joint has a motion, or None if there is none up to 7000 s.
+#[total]
+fn settle<level l>(q: Joint, t: u64) -> Option<u64>
+    where l >= 1, logic l
+    requires { specs.Valid q × (t ≤ specs.last) }
+    ensures { specs.Settled q t result }
+{
+    match attempt(q.d, q.v0, q.vf, q.v, q.a, q.j, t) {
+        Ok(_) => Some(t),
+        Err(why) => match leave(q, why, t) {
+            None => None,
+            Some(next) => settle(q, next),
+        },
+    }
+}
+
+// The rows of all joints for the duration t, or a joint that has none, and why.
+#[total]
+fn rows<level l>(joints: &[Joint], t: u64) -> Result<Vec<(u64, u64, u64, u64, u64, bool)>, (Joint, Reason)>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) }
+    ensures { specs.Tried joints.now t result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let q = joints[i];
+        match attempt(q.d, q.v0, q.vf, q.v, q.a, q.j, t) {
+            Ok(row) => out.push(row),
+            Err(why) => { return Err((q, why)); }
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// From t on, the first duration found at which every joint has a row.
+#[total]
+fn common<level l>(joints: &[Joint], t: u64) -> Option<(u64, Vec<(u64, u64, u64, u64, u64, bool)>)>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) × specs.Passed joints.now t }
+    ensures { specs.Found joints.now result }
+{
+    match rows(joints, t) {
+        Ok(found) => Some((t, found)),
+        Err(stuck) => match leave(stuck.0, stuck.1, t) {
+            None => None,
+            Some(next) => match settle(stuck.0, next) {
+                None => None,
+                Some(later) => common(joints, later),
+            },
+        },
+    }
+}
+
+/// One duration t for all joints, and for each the motion (e, r, h, q, g, down) that takes exactly t.
+#[total]
+pub fn moving<level l>(joints: &[Joint]) -> Result<(u64, Vec<(u64, u64, u64, u64, u64, bool)>), Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+{
+    if joints.len() == 0 || !all_valid(joints) {
+        return Err(Error::InvalidInput);
+    }
+    // The joint that probably needs the longest goes first.
+    let first = crate::guess::slowest(joints);
+    let q = if first < joints.len() { joints[first] } else { joints[0] };
+    match settle(q, 0) {
+        None => Err(Error::TrajectoryDuration),
+        Some(t) => match common(joints, t) {
+            None => Err(Error::TrajectoryDuration),
+            Some(found) => Ok(found),
+        },
+    }
+}

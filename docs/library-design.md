@@ -7,7 +7,7 @@ library, `motion`, that does what [the library spec](../spec/library-and-online-
 ([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
 ([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.
 
-The owner's decisions are recorded in *Open decisions* below: the accepted input range is our own specification
+The owner's decisions are recorded in *Open decisions* below: the accepted input range is this repository's own specification
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
 classified in [wide-limit-bounds.md](wide-limit-bounds.md), the library is released only after the general
 any-state solver is proved, and an importable C++/Python library without a verdict ships beside the verified
@@ -18,7 +18,7 @@ control program, labelled as such. `velocity`, `position`, `scurve`, `brake`, `p
 - `tests/limits_reference.py`, `tests/check_limits_and_durations.py` and `tests/test_limits_durations_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
 - `tests/library_reference.py`, `tests/check_online_library.py` and `tests/test_online_library_checker.py` are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488` and come back with the library.
 
-## Where we are
+## Current state
 
 Each solver crate is a proved library with a text program (`NAME_cli`) over it, and `motion` calls the libraries.
 Each solver proves that it is within limits and time-optimal over its own input range.
@@ -32,7 +32,7 @@ Each solver proves that it is within limits and time-optimal over its own input 
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
-([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `sample` returns the exact state of the planned phases, rounded toward zero, but no crate proves that the sampled motion stays within the limits; none proves position extrema, replanning or the library's error codes. The
+([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `plan` answers under the chosen solver's contract, that the exact state and every sample stay within the limits (with `2·10⁻¹²` of relative room) and end on the target within the answering solver's tolerance, and that `sample` returns the exact state of the planned phases, rounded toward zero; none proves position extrema, replanning or the library's error codes. The
 new accepted range and relative/ulp-floored bounds are in the specs; `velocity`, `position`, `scurve`, `brake`,
 `position_jerk`, `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, all the binaries,
 implement them.
@@ -74,7 +74,7 @@ rattle/
   apps/
     motion_cli/   one text program over `motion`, for the checkers (replaces the nine main.rt)
     motion_loop/  verified control loop calling C++
-  ffi/        C ABI shim (unproved build)
+  ffi/        C ABI shim (proved: each function gives the library's answer)
 include/motion.h, include/motion.hpp
 python/motion/
 ```
@@ -135,11 +135,11 @@ Contracts to prove on the public functions, none of which exist yet:
 | Route | Proved | Trusted |
 |---|---|---|
 | **Verified program** (`motion_loop`): `main` calls `motion`, then C++ | Theorem and verdict on the program's MIR: it keeps `main`'s contract, and every call meets its `requires` | Rattle front end, compiler, backend, link, adapters, runtime, libc; the C++ code; its contracts as printed axioms; the machine and Linux |
-| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the shim, the header, the wrapper, and the caller: valid pointers, unmodified structs, round-to-nearest, no calls from signal handlers |
+| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the header, the wrapper, and the caller: valid pointers, outputs apart from inputs, unmodified structs, round-to-nearest, no calls from signal handlers |
 | **Test program** (`motion_cli`) | Verdict on the program | Also that text parsing and printing mean what the checkers think |
 
-`ffi/` must be `proved = False`, and `rattle_join` checks no proof. So CI must build `//motion` proved as a target of
-its own; building the `.so` alone would check nothing.
+`rattle_join` checks no proof. So CI must build `//motion` and `//ffi:motion_ffi` proved as targets of
+their own; building the `.so` alone would check nothing.
 
 The verified program is only as strong as what it must prove at the C++ boundary. Give the outgoing function a
 `requires`:
@@ -197,7 +197,7 @@ code contains every function and proof listed here, proved and on `main`.
 | Step | Done when |
 |---|---|
 | **Cross-crate proof trial** | `nat.rt` and its proofs live in `exact/`, `position_state` proves against them, and the recheck time is known |
-| **Speed measurement** | time per plan for each existing solver, natively on x86-64, against the cycle times we care about |
+| **Speed measurement** | time per plan for each existing solver, natively on x86-64, against the cycle times that matter |
 | **Shared arithmetic** | all three state crates use `exact/`; `real/` holds the shared lemmas |
 | **One three-phase solver** | `velocity_state` and `position_state` are one code and proof |
 | **Velocity slice** | `motion` plans and samples velocity control without jerk limit, sample bound proved, called from C++, Python and `motion_loop` |
@@ -238,7 +238,7 @@ without a verdict, labelled as such, beside the verified control program.
 
 | Decision | Decision / recommendation |
 |---|---|
-| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is our own specification. Go beyond it wherever proofs allow, never narrower at the end; all eight binaries have them |
+| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is this repository's own specification. Go beyond it wherever proofs allow, never narrower at the end; all eight binaries have them |
 | **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs and all eight binaries carry the new bounds |
 | **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |
