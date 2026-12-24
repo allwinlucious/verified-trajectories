@@ -1,0 +1,158 @@
+-- Both clauses of `plan` refuse the motion without phases now: `safe` for any move from rest to rest that has a length, and
+-- `planned` for one of at least 2^-1022.
+from Prim.Native.Nat use suc, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.Fractions use //_mono, //_pos
+from RattleFloats.Proofs.Patterns use of_bits_normal
+from RattleFloats.Proofs.Rounding use step_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌*◌ as ◌⊗◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌/◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌≡◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleTriples.Tests use T
+from Rattle.attack_axes.specs.Lemmas.Resting use missed, not-negative, resting, scale-pos
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    Finite, Keeps, Planned, PlannedAt, RestKeeps, Safe, Size, Zero, infinity, mag, p-start, p-target, signed, six-jj, value
+from Rattle.motion.types use Position, input-Input
+from Rattle.position_jerk.specs use Travel
+from Rattle.ramps.specs use magnitude
+from native.Rat use leb→≤, mul-pos, total, ≤→leb
+from reals.Rational.Rat use ℚ, abs, computes, leb, nat, neg, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+side : (x : ℚ) → (𝟘 ≤ x) ⊎ (x < 𝟘)
+side x = decide (leb 𝟘 x) refl
+  where
+    decide : (b : Bool) → leb 𝟘 x ≡ b → (𝟘 ≤ x) ⊎ (x < 𝟘)
+    decide true e = inl (leb→≤ 𝟘 x (subst (λ z. T z) (sym e) tt))
+    decide false e = inr (λ h. false≢true (sym e ∙ true_of_T _ (≤→leb 𝟘 x h)))
+
+mag-up : (x : ℚ) → 𝟘 ≤ x → mag x ≡ x
+mag-up x h = ap (λ b. cond b x (neg x)) (true_of_T _ (≤→leb 𝟘 x h))
+
+mag-down : (x : ℚ) → x < 𝟘 → mag x ≡ neg x
+mag-down x h = decide (leb 𝟘 x) refl
+  where
+    decide : (b : Bool) → leb 𝟘 x ≡ b → mag x ≡ neg x
+    decide true e = absurd (h (leb→≤ 𝟘 x (subst (λ z. T z) (sym e) tt)))
+    decide false e = ap (λ b. cond b x (neg x)) e
+
+-- Missing by the whole of x is more than 8·2^-53 of it.
+apart : (x U : ℚ) → 𝟘 < U → ¬ (x ≡ 𝟘) → Size (U * (neg x)) (U * ((8 // (2 ^ 53)) * mag x)) → ⊥
+apart x U pos long (low, high) = elim (side x) [
+    | inl up ↦
+      let e = ap (λ y. U * y) (mag-up x up) in
+      let far : 𝟘 < x = λ back. long (native.Rat.≤_antisymm _ _ back up) in
+      mul-pos U x pos far (lin (low & e) (reify atom) unfold follows in tt)
+    | inr down ↦
+      let e = ap (λ y. U * y) (mag-down x down) in
+      mul-pos U (neg x) pos (λ back. down (lin back (reify atom) unfold follows in tt)) (lin (high & e) (reify atom) unfold follows in tt)
+  ]
+
+three : ◌≡◌ {A = ℕ} 4 3 → ⊥
+three e = omega e
+
+mod _ (i : input-Input) (flip p0 pf j : ℕ)
+    (control : i.control ≡ Position) (limited : eqb (to_bits i.limits.j_max) infinity ≡ false)
+    (v0-zero : Zero (to_bits i.current.v)) (vf-zero : Zero (to_bits i.target.v)) where
+
+  pub refused-safe : value p0 ≡ p-start i → ¬ (p-target i - p-start i ≡ 𝟘) → Safe i (Ok (resting flip p0 pf j)) → ⊥
+  refused-safe start long (always, keeps) =
+      let tr = resting flip p0 pf j in
+      let keeps' : Keeps Position false i tr =
+        subst (λ b. Keeps Position b i tr) limited
+          (subst (λ c. Keeps c (eqb (to_bits i.limits.j_max) infinity) i tr) control keeps) in
+      let x = p-target i - p-start i in
+      let turned : value p0 - p-target i ≡ neg x =
+        ap (λ s. s - p-target i) start ∙ ring (reify atom) (unfold alike in tt) in
+      let miss = missed flip p0 pf j (p-target i) ∙ ap (λ y. six-jj tr * y) turned in
+      elim keeps' [
+        | inl general ↦ three general.0
+        | inr (inl rest) ↦
+          apart x (six-jj tr) (scale-pos (value j) always.0) long
+            (subst (λ y. Size y (six-jj tr * ((8 // (2 ^ 53)) * mag x))) miss rest.2.6)
+        | inr (inr moving) ↦ moving.1 (v0-zero, vf-zero)
+      ]
+
+  abbrev least : ℚ
+  least = 1 // (2 ^ 1022)
+
+  small-least : ¬ (least ≤ 𝟘)
+  small-least = unfold computes in λ h. h
+
+  -- A word below the normal ones is worth less than 2^-1022.
+  small-word : (m : ℕ) → m ≪ 2 ^ 52 → value m < least
+  small-word m h back =
+      let below : ltb m (2 ^ 63) ≡ true = grind_qf in
+      let field : m / (2 ^ 52) ≡ 0 = omega in
+      let plain : (m ∸ 0 ⊗ 2 ^ 52) ⊗ 2 ^ 0 ≡ m = omega in
+      let is : value m ≡ m // (2 ^ 1074) =
+        ap (λ b. cond b (magnitude m) (neg (magnitude (m ∸ 2 ^ 63)))) below
+        ∙ ap (λ e. ((m ∸ (e ∸ 1) ⊗ 2 ^ 52) ⊗ 2 ^ (e ∸ 1 ∸ 1074)) // (2 ^ (1074 ∸ (e ∸ 1)))) field
+        ∙ ap (λ n. n // (2 ^ 1074)) plain in
+      let low : m // (2 ^ 1074) ≤ (2 ^ 52 ∸ 1) // (2 ^ 1074) = //_mono m (2 ^ 52 ∸ 1) (2 ^ 1074) omega in
+      let gap : (2 ^ 52 ∸ 1) // (2 ^ 1074) < least = unfold computes in λ h. h in
+      gap (lin (back & is & low) (reify atom) unfold follows in tt)
+
+  -- So a finite word without a sign that is worth more is a float above 0.
+  above : (m : ℕ) → m ≪ 2 ^ 63 → Finite m → least ≤ value m → 𝟘 < val (from_bits m)
+  above m sign fine big = elim (split m) [
+      | inl low ↦ absurd (small-word m low big)
+      | inr high ↦
+        let k = m / (2 ^ 52) ∸ 1 in
+        let n = m ∸ k ⊗ 2 ^ 52 in
+        let whole : k ⊗ 2 ^ 52 ⊕ n ≡ m = omega in
+        let normal = of_bits_normal k n omega omega omega in
+        subst (λ w. 𝟘 < val (from_bits w)) whole
+          (subst (λ v. 𝟘 < v) (sym normal.1) (mul-pos _ _ (//_pos n 1 omega omega) (step_pos binary64 k)))
+    ]
+    where
+      split : (m : ℕ) → (m ≪ 2 ^ 52) ⊎ (2 ^ 52 ≦ m)
+      split m = omega
+
+  zero-val : (x : Float) → T (fits binary64 x) → Zero (to_bits x) → val x ≡ 𝟘
+  zero-val x fit z = elim (which (to_bits x) (to_bits-lt binary64 x fit) z) [
+      | inl e ↦ ap val (sym (of_bits-to_bits binary64 x fit) ∙ ap from_bits e) ∙ (unfold val computes in refl)
+      | inr e ↦ ap val (sym (of_bits-to_bits binary64 x fit) ∙ ap from_bits e) ∙ (unfold val computes in refl)
+    ]
+    where
+      which : (w : ℕ) → w ≪ 2 ^ 64 → w % 9223372036854775808 ≡ 0 → (w ≡ 0) ⊎ (w ≡ 9223372036854775808)
+      which w h z = omega
+
+  size-of : (down : Bool) (v x : ℚ) → 𝟘 ≤ v → signed down v ≡ x → (least ≤ x) ⊎ (least ≤ neg x) → least ≤ v
+  size-of false v x v0 is (inl h) = lin (is & h) (reify atom) unfold follows in tt
+  size-of true v x v0 is (inr h) = lin (is & h) (reify atom) unfold follows in tt
+  size-of false v x v0 is (inr h) = absurd (small-least (lin (is & h & v0) (reify atom) unfold follows in tt))
+  size-of true v x v0 is (inl h) = absurd (small-least (lin (is & h & v0) (reify atom) unfold follows in tt))
+
+  pub refused-planned : (least ≤ p-target i - p-start i) ⊎ (least ≤ neg (p-target i - p-start i))
+      → Planned i (Ok (resting flip p0 pf j)) → ⊥
+  refused-planned long planned =
+      let tr = resting flip p0 pf j in
+      let planned' : PlannedAt Position false i (Ok tr) =
+        subst (λ b. PlannedAt Position b i (Ok tr)) limited
+          (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) control planned) in
+      elim planned' [
+        | inl general ↦ three general.1.3.7.0
+        | inr (inl (m, down, _, _, _, moves, (r, hold, c, k, solved, held, choice), sign)) ↦
+          let d = val (from_bits m) in
+          let far : 𝟘 < d = above m sign moves.4 (size-of down (value m) _ (not-negative m sign) moves.3 long) in
+          let nothing : Travel (val r) (val hold) (val c) (val k) ≡ 𝟘 = elim choice [
+              | inl z ↦ ap (λ x. Travel (val r) (val hold) (val c) x) (zero-val k held.3 z.0) ∙ ring (reify atom) (unfold alike in tt)
+              | inr n ↦
+                let e : val r ≡ 𝟘 = zero-val r held.0 (ap (λ w. w % 9223372036854775808) (sym n.1.10)) in
+                ap (λ x. Travel x (val hold) (val c) (val k)) e ∙ ring (reify atom) (unfold alike in tt)
+            ] in
+          let whole : abs (Travel (val r) (val hold) (val c) (val k) - d) ≡ d =
+            ap (λ t. abs (t - d)) nothing ∙ ap abs (ring (reify atom) (unfold alike in tt)) ∙ O.abs-neg ℚ_algebra d
+              ∙ O.abs_of_nonneg ℚ_algebra d (total _ _ far) in
+          let near : d ≤ (8 // (2 ^ 53)) * d = subst (λ y. y ≤ (8 // (2 ^ 53)) * d) whole solved.1.0 in
+          far (lin near (reify atom) unfold follows in tt)
+        | inr (inr moving) ↦ moving.4 (v0-zero, vf-zero)
+      ]

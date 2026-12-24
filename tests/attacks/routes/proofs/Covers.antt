@@ -1,0 +1,83 @@
+-- What the library's `plan` promises now covers both clauses as they were.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, eqb, false, true, Bool
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.attack_position.specs.Lemmas.Plan use over-trapezoid, keeps as trapezoid-keeps
+use Rattle.attack_routes.specs as Old
+use Rattle.motion.specs as New
+from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Option use none, some
+
+velocity-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.VelocityJerk i r → Old.VelocityJerk i r
+velocity-jerk i (Ok tr) (asked, (cap, limit, (r, h, s, down, solved, holds))) = (asked, (cap, limit, (r, h, s, down, solved.0, holds)))
+velocity-jerk i (Err InvalidInput) (inl h) = inl h
+velocity-jerk i (Err InvalidInput) (inr (cap, limit, solved)) = inr (cap, limit, solved.0)
+velocity-jerk i (Err TrajectoryDuration) (asked, (cap, limit, solved)) = (asked, (cap, limit, solved.0))
+
+velocity-swept : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.VelocitySwept i r → Old.VelocitySwept i r
+velocity-swept i (Ok tr) (fine, rest, (t, r, k, solved, held, h)) = (fine, rest, (t, r, k, solved.0, held, h))
+velocity-swept i (Err InvalidInput) (rest, inl h) = (rest, inl h)
+velocity-swept i (Err InvalidInput) (rest, inr (inl solved)) = (rest, inr (inl solved.0))
+velocity-swept i (Err InvalidInput) (rest, inr (inr solved)) = (rest, inr (inr solved.0))
+velocity-swept i (Err TrajectoryDuration) (fine, rest, solved) = (fine, rest, solved.0)
+
+position-plain : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PositionPlain i r → Old.PositionPlain i r
+position-plain i (Ok tr) (cap, asked, (r, h, s, down, safe, fast, _, _, holds)) = (cap, asked, (r, h, s, down, safe, fast, holds))
+position-plain i (Err InvalidInput) h = h
+position-plain i (Err TrajectoryDuration) h = h
+
+position-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.PositionJerk i r → Old.PositionJerk i r
+position-jerk i (Ok tr) (asked, (speed, acc, limits, (down, p, z, h, k, c, solved, holds))) =
+    (asked, (speed, acc, limits, (down, p, z, h, k, c, solved.0, holds)))
+position-jerk i (Err InvalidInput) (inl h) = inl h
+position-jerk i (Err InvalidInput) (inr (speed, acc, limits, solved)) = inr (speed, acc, limits, solved.0)
+position-jerk i (Err TrajectoryDuration) (asked, (speed, acc, limits, solved)) = (asked, (speed, acc, limits, solved.0))
+
+over-moving : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.OverMoving i r → Old.OverMoving i r
+over-moving i (Ok tr) (d, rest, moves, (asked, (speed, acc, limits, (r1, h1, c, r2, h2, down, solved, holds))), moving) =
+    (d, rest, moves, (asked, (speed, acc, limits, (r1, h1, c, r2, h2, down, solved.0, holds))), moving)
+over-moving i (Err InvalidInput) (d, rest, moves, inl h, moving) = (d, rest, moves, inl h, moving)
+over-moving i (Err InvalidInput) (d, rest, moves, inr (speed, acc, limits, solved), moving) =
+    (d, rest, moves, inr (speed, acc, limits, solved.0), moving)
+over-moving i (Err TrajectoryDuration) (d, rest, moves, (asked, (speed, acc, limits, solved)), moving) =
+    (d, rest, moves, (asked, (speed, acc, limits, solved.0)), moving)
+
+pub planned-at : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error)
+    → New.PlannedAt c u i r → Old.PlannedAt c u i r
+planned-at Velocity true i r h = h
+planned-at Velocity false i r (inl h) = inl (velocity-jerk i r h)
+planned-at Velocity false i r (inr h) = inr (velocity-swept i r h)
+planned-at Position true i r (inl h) = inl (position-plain i r h)
+planned-at Position true i r (inr h) = inr (over-trapezoid i r h)
+planned-at Position false i r (inl h) = inl (position-jerk i r h)
+planned-at Position false i r (inr (inl h)) = inr (inl h)
+planned-at Position false i r (inr (inr h)) = inr (inr (over-moving i r h))
+
+-- The end velocity of scurve's row had 2^-900 more room.
+under : (i : input-Input) (tr : sample-Trajectory) (b : ℚ) → New.Scale tr → New.Ends-v tr (New.v-target i) b
+    → New.Ends-v-under tr (New.v-target i) (b + 1 // (2 ^ 900))
+under i tr b J (low, high) =
+    let more : 𝟘 < New.value tr.j * (1 // (2 ^ 900)) =
+      λ back. native.Rat.mul-pos (New.value tr.j) (1 // (2 ^ 900)) J (λ h. lin h (reify atom) unfold follows in tt) back in
+    ((λ back. more (lin (back & low) (reify atom) unfold follows in tt)),
+     (λ back. more (lin (back & high) (reify atom) unfold follows in tt)))
+
+kept-at : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → New.Scale tr
+    → New.Keeps c u i tr → Old.Keeps c u i tr
+kept-at Velocity true i tr _ h = h
+kept-at Velocity false i tr J (inl (row, (a, b, c, v))) = inl (row, (a, b, c, under i tr _ J v))
+kept-at Velocity false i tr _ (inr (row, (cap, limit, a, b, c, v, _))) = inr (row, (cap, limit, a, b, c, v))
+kept-at Position true i tr J (inl (row, h)) = inl (row, trapezoid-keeps i tr J h)
+kept-at Position true i tr _ (inr (row, (cap, limit, a, b, v, p, _))) = inr (row, (cap, limit, a, b, v, p))
+kept-at Position false i tr _ (inl (row, (speed, acc, limits, a, b, c, d, v, p, _))) = inl (row, (speed, acc, limits, a, b, c, d, v, p))
+kept-at Position false i tr _ (inr (inl h)) = inr (inl h)
+kept-at Position false i tr _ (inr (inr (row, moving, (speed, acc, limits, a, b, c, d, v, p, _)))) =
+    inr (inr (row, moving, (speed, acc, limits, a, b, c, d, v, p)))
+
+pub safe-too : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.Safe i r → Old.Safe i r
+safe-too i (Ok tr) s = (s.0, kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i tr s.0.0 s.1)
+safe-too i (Err e) s = s

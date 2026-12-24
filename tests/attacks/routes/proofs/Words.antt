@@ -1,0 +1,161 @@
+-- The order of the words of binary64, and the reading of an exact word.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Fractions use //_mono, //_pos, //_same, zero-//, add-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use ltb, pow_pos
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Size, Toward, infinity, mag
+from Rattle.ramps.specs use magnitude, value
+from native.Nat use pow-add, mul_assoc
+from native.Rat use mul-pos, total, ≤→leb, ≤_antisymm
+from RattleFloats.Proofs.Bounds use true_of_T
+from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub mag-of : (n : ℕ) → n < 2 ^ 63 → value n ≡ magnitude n
+mag-of n h =
+    let below : ltb n (2 ^ 63) ≡ true = grind_qf in
+    ap (λ b. cond b (magnitude n) (neg (magnitude (n - 2 ^ 63)))) below
+
+abbrev pub shift : ℕ → ℕ
+shift n = n / (2 ^ 52) - 1
+
+abbrev pub mant : ℕ → ℕ
+mant n = n - shift n * (2 ^ 52)
+
+-- The value of a word in units of 2⁻¹⁰⁷⁴.
+abbrev pub units : ℕ → ℕ
+units n = mant n * 2 ^ shift n
+
+worth : (n : ℕ) → n < 2 ^ 63 → value n ≡ units n // (2 ^ 1074)
+worth n h =
+    let s = shift n in
+    let a = s - 1074 in
+    let b = 1074 - s in
+    let e : a + 1074 ≡ s + b = omega in
+    let p : 2 ^ a * 2 ^ 1074 ≡ 2 ^ s * 2 ^ b = sym (pow-add 2 a 1074) ∙ ap (λ z. 2 ^ z) e ∙ pow-add 2 s b in
+    let crossed : (mant n * 2 ^ a) * 2 ^ 1074 ≡ units n * 2 ^ b =
+      mul_assoc (mant n) (2 ^ a) (2 ^ 1074) ∙ ap (λ z. mant n * z) p ∙ sym (mul_assoc (mant n) (2 ^ s) (2 ^ b)) in
+    mag-of n h ∙ //_same _ _ _ _ (pow_pos b) (pow_pos 1074) crossed
+
+pub either : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+either a b = omega
+
+onward : (n : ℕ) → n + 1 < 2 ^ 63 → units (n + 1) ≡ units n + 2 ^ shift n
+onward n h =
+    let m = n + 1 in
+    elim (either (shift m) (shift n)) [
+      | inl same ↦
+        let e : shift m ≡ shift n = omega in
+        let f : mant m ≡ mant n + 1 = omega in
+        let spread : (mant n + 1) * 2 ^ shift n ≡ mant n * 2 ^ shift n + 2 ^ shift n = grind in
+        ap (λ z. mant m * 2 ^ z) e ∙ ap (λ z. z * 2 ^ shift n) f ∙ spread
+      | inr higher ↦
+        let e : shift m ≡ shift n + 1 = omega in
+        let f : mant m ≡ 2 ^ 52 = omega in
+        let g : mant n ≡ 9007199254740991 = omega in
+        let double : 2 ^ (shift n + 1) ≡ 2 ^ shift n * 2 = pow-add 2 (shift n) 1 in
+        let sum : 2 ^ 52 * (2 ^ shift n * 2) ≡ 9007199254740991 * 2 ^ shift n + 2 ^ shift n = omega in
+        ap (λ z. mant m * 2 ^ z) e ∙ ap (λ z. z * 2 ^ (shift n + 1)) f ∙ ap (λ z. 2 ^ 52 * z) double ∙ sum
+          ∙ sym (ap (λ z. z * 2 ^ shift n + 2 ^ shift n) g)
+    ]
+
+-- The next word adds one unit in the last place.
+pub next : (n : ℕ) → n + 1 < 2 ^ 63 → value (n + 1) ≡ value n ⊞ (2 ^ shift n // (2 ^ 1074))
+next n h =
+    let n-small : n < 2 ^ 63 = omega in
+    worth (n + 1) h ∙ ap (λ z. z // (2 ^ 1074)) (onward n h) ∙ add-// (units n) (2 ^ shift n) (2 ^ 1074)
+    ∙ sym (ap (λ z. z ⊞ (2 ^ shift n // (2 ^ 1074))) (worth n n-small))
+
+frac-nonneg : (m d : ℕ) → Q0 ≼ m // d
+frac-nonneg m d = subst (λ z. z ≼ m // d) (zero-// d) (//_mono 0 m d omega)
+
+abbrev pub tiny : ℚ
+tiny = 1 // (2 ^ 1074)
+
+unit-step : (n : ℕ) → tiny ≼ 2 ^ shift n // (2 ^ 1074)
+unit-step n = //_mono 1 (2 ^ shift n) (2 ^ 1074) (pow_pos (shift n))
+
+pub tiny-pos : Q0 ≺ tiny
+tiny-pos = //_pos 1 (2 ^ 1074) omega (pow_pos 1074)
+
+mono-add : (m k : ℕ) → m + k < 2 ^ 63 → value m ≼ value (m + k)
+mono-add m zero h =
+    let e : m + 0 ≡ m = omega in
+    subst (λ z. value m ≼ value z) (sym e) (lin tt (reify atom) unfold follows in tt)
+mono-add m (suc k) h =
+    let e : (m + k) + 1 ≡ m + suc k = omega in
+    let small : (m + k) + 1 < 2 ^ 63 = omega in
+    let less : m + k < 2 ^ 63 = omega in
+    let before = mono-add m k less in
+    let step = subst (λ z. value z ≡ value (m + k) ⊞ (2 ^ shift (m + k) // (2 ^ 1074))) e (next (m + k) small) in
+    lin (before & step & frac-nonneg (2 ^ shift (m + k)) (2 ^ 1074)) (reify atom) unfold follows in tt
+
+pub mono : (m n : ℕ) → m ≤ n → n < 2 ^ 63 → value m ≼ value n
+mono m n h small =
+    let e : m + (n - m) ≡ n = omega in
+    let fits : m + (n - m) < 2 ^ 63 = omega in
+    subst (λ z. value m ≼ value z) e (mono-add m (n - m) fits)
+
+pub strict : (m n : ℕ) → m < n → n < 2 ^ 63 → value m ≺ value n
+strict m n h small =
+    let first : m + 1 < 2 ^ 63 = omega in
+    let le : m + 1 ≤ n = omega in
+    let after = mono (m + 1) n le small in
+    let step = next m first in
+    λ back. lin (back & after & step & unit-step m & tiny-pos) (reify atom) unfold follows in tt
+
+pub nonneg : (n : ℕ) → n < 2 ^ 63 → Q0 ≼ value n
+nonneg n h = subst (λ v. Q0 ≼ v) (sym (mag-of n h)) (frac-nonneg _ _)
+
+pub mag-up : (x : ℚ) → Q0 ≼ x → mag x ≡ x
+mag-up x h = ap (λ b. cond b x (neg x)) (true_of_T _ (≤→leb Q0 x h))
+
+-- A number that is not negative is rounded to a word without a sign.
+word-of : (w : ℕ) (y q : ℚ) → Q0 ≼ q → (r : Toward w y q) → (w ≡ r.0) × (value (to_bits (from_bits w)) ≡ value r.0)
+word-of w y q up (m, small, fits, _, _, which) = elim which [
+    | inl plain ↦
+      let short : w < 2 ^ 64 = omega only (small, plain.1) in
+      (plain.1, ap value (to_bits-of_bits binary64 w short ∙ plain.1))
+    | inr under ↦ absurd (under.0 up)
+  ]
+
+-- It is not rounded up.
+pub below : (w : ℕ) (y q : ℚ) → Q0 ≼ q → Toward w y q → value (to_bits (from_bits w)) ⊠ y ≼ q
+below w y q up r =
+    let e = ap (λ v. v ⊠ y) (word-of w y q up r).1 in
+    lin (e & r.2 & mag-up q up) (reify atom) unfold follows in tt
+
+pub within : (w : ℕ) (y q b : ℚ) → Q0 ≺ y → Q0 ≼ q → q ≼ y ⊠ b → Toward w y q → Size (value (to_bits (from_bits w))) b
+within w y q b pos up room r =
+    let v = value (to_bits (from_bits w)) in
+    let small : r.0 < 2 ^ 63 = omega only (r.1) in
+    let v0 : Q0 ≼ v = lin (nonneg r.0 small & (word-of w y q up r).1) (reify atom) unfold follows in tt in
+    let v1 : v ≼ b = O.mul_cancel ℚ_algebra v b y pos (lin (below w y q up r & room) (reify atom) unfold follows in tt) in
+    (lin (v0 & v1) (reify atom) unfold follows in tt, v1)
+
+-- A value that a word has is rounded to that word.
+pub read : (w x : ℕ) (y : ℚ) → Q0 ≺ y → x < infinity → Toward w y (y ⊠ value x) → value (to_bits (from_bits w)) ≡ value x
+read w x y pos fine r =
+    let x-small : x < 2 ^ 63 = omega in
+    let m = r.0 in
+    let m-small : m < 2 ^ 63 = omega only (r.1) in
+    let up : Q0 ≼ y ⊠ value x = lin (total _ _ pos ✕ nonneg x x-small) (reify atom) unfold follows in tt in
+    let least : value m ⊠ y ≼ y ⊠ value x = lin (r.2 & mag-up _ up) (reify atom) unfold follows in tt in
+    let low : ¬ (x < m) = λ h.
+          mul-pos y (value m ⊟ value x) pos
+            (λ back. strict x m h m-small (lin back (reify atom) unfold follows in tt))
+            (lin least (reify atom) unfold follows in tt) in
+    let high : ¬ (m < x) = λ h. elim r.3 [
+          | inl top ↦ absurd (omega only (top, h, fine))
+          | inr past ↦
+            let after = mono (m + 1) x (omega only (h)) x-small in
+            past (lin (total _ _ pos ✕ after & mag-up _ up) (reify atom) unfold follows in tt)
+        ] in
+    (word-of w y _ up r).1 ∙ ap value (omega only (low, high))

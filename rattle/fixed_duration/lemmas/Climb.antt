@@ -12,10 +12,16 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
-from reals.Rational.Rat use ◌//◌
+from native.Rat use leb→≤
+from RattleFloats.Proofs.Real use rat_mono
+from reals.Rational.Rat use leb, ◌//◌, ◌≤◌ as ◌≼◌
 from reals.Solver.Order use mul_mono, ≤_cases
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+unit_small : 1 // (2 ^ 52) ≼ 1 // 16
+unfolding leb ◌//◌
+unit_small = leb→≤ _ _ tt
 
 pub either : (x y : ℝ) → (x ≤ y → ⊥) → (y ≤ x → ⊥) → ⊥
 either x y f g = g (le_of_not_lt _ _ (λ l. f (≤_of_< _ _ l)))
@@ -38,12 +44,16 @@ mod _ (K : Ramp) (full : ℕ) (v0 vf v t d : ℝ) where
           ⊎ ((vf ≤ peak i) × (peak i ≤ v) × (twice i k ≤ d + d)
             × (Last (peak i - vf) k ⊎ ((i ≡ 0) × (k ≡ k0)))))
 
-  abbrev pub Bad : ℕ → Type 0
-  Bad i =
+  -- The ramp i does not fit within the speed limit l.
+  abbrev pub Over : ℝ → ℕ → Type 0
+  Over l i =
       (t < τ K full i)
-      ⊎ (v < peak i)
+      ⊎ (l < peak i)
       ⊎ ((k : ℕ) × (vf < peak i) × Last (peak i - vf) k
           × ((t < τ K full i + τ K full k) ⊎ (d + d < twice i k)))
+
+  abbrev pub Bad : ℕ → Type 0
+  Bad = Over v
 
   abbrev pub margin : ℝ
   margin = v * (t + rat (1 // (2 ^ 1022)))
@@ -112,39 +122,73 @@ mod _ (K : Ramp) (full : ℕ) (v0 vf v t d : ℝ) where
       ε0 = prod_nonneg _ _ (nonneg_frac 8 (2 ^ 52)) v'
 
       -- How much further than the row a motion can get, and still less than 64 units.
-      near : (d' : ℝ) (c : Cert K v0 vf v t d') → c.0 ≤ peak (i ⊕ 1) + (unit + unit) * (v + v)
+      near : (l d' : ℝ) (c : Cert K v0 vf l t d') → c.0 ≤ peak (i ⊕ 1) + rat (8 // 1) * (unit * v)
           → d' + d' ≤ twice i k + rat (64 // (2 ^ 52)) * margin
-      near d' c le =
-          let δ = rat (12 // (2 ^ 52)) * v in
-          let δ0 = prod_nonneg _ _ (nonneg_frac 12 (2 ^ 52)) v' in
-          let b = beyond K unit v0 vf v t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k) δ d'
+      near l d' c le =
+          let δ = rat (16 // (2 ^ 52)) * v in
+          let δ0 = prod_nonneg _ _ (nonneg_frac 16 (2 ^ 52)) v' in
+          let b = beyond K unit v0 vf l v t (peak i) (ρ K full i) (τ K full i) (ρ K full k) (τ K full k) δ d'
               u0 t0 δ0 v' rowi good.0 rise2 fall2 c (lin (le & step.1) (reify atom) unfold follows in tt) in
           let spare = prod_nonneg _ _ v' t0 in
           lin (b & spare & v') (reify atom) unfold follows in tt
 
-      late : (k' : ℕ) → k' ≦ full ⊕ top → Kind (peak (i ⊕ 1)) (ρ K full k')
-          → ((v ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full k'))
-          → (d' : ℝ) → Cert K v0 vf v t d' → d' + d' ≤ twice i k + rat (64 // (2 ^ 52)) * margin
-      late k' hk kind why d' c =
-          near d' c (no_higher K unit v0 vf v t (peak (i ⊕ 1)) (ρ K full (i ⊕ 1)) (τ K full (i ⊕ 1)) (ρ K full k') (τ K full k') d'
-            u0 low0 lowf v' (row (i ⊕ 1) k' omega hk kind, why) c)
+      late : (l : ℝ) (k' : ℕ) → k' ≦ full ⊕ top → Kind (peak (i ⊕ 1)) (ρ K full k')
+          → ((l ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full k'))
+          → (d' : ℝ) → Cert K v0 vf l t d' → d' + d' ≤ twice i k + rat (64 // (2 ^ 52)) * margin
+      late l k' hk kind why d' c =
+          near l d' c (no_higher K unit v0 vf l v t (peak (i ⊕ 1)) (ρ K full (i ⊕ 1)) (τ K full (i ⊕ 1)) (ρ K full k') (τ K full k') d'
+            u0 (rat_mono _ _ unit_small) low0 lowf v' (lin (step.1 & limited i k good & v') (reify atom) unfold follows in tt)
+            (row (i ⊕ 1) k' omega hk kind, why) c)
 
-      pub furthest : twice i k + rat (128 // (2 ^ 52)) * margin < d + d
-          → ¬ (Cert K v0 vf v t (d - rat (1 // (2 ^ 47)) * margin))
-      furthest short c =
+      -- The row's end is at most v t from the start.
+      pub extent : (neg (margin + margin) ≤ twice i k) × (twice i k ≤ margin + margin)
+      extent =
+          let e0 : 𝟘 {R = ℝ} ≤ rat (1 // (2 ^ 1022)) = nonneg_frac 1 (2 ^ 1022) in
+          let ve = prod_nonneg _ _ v' e0 in
+          let a0 = change_nonneg K full v fair i omega in
+          let b0 = change_nonneg K full v fair k omega in
+          let s0 : 𝟘 ≤ τ K full i = lin (rowi.3 & rt_nonneg K _ a0) (reify atom) unfold follows in tt in
+          let q0 : 𝟘 ≤ τ K full k = lin (rowi.5 & rt_nonneg K _ b0) (reify atom) unfold follows in tt in
+          let g : 𝟘 ≤ peak i + v = lin (a0 & low0) (reify atom) unfold follows in tt in
+          let ag : ρ K full i ≤ peak i + v = lin low0 (reify atom) unfold follows in tt in
+          let bg : ρ K full k ≤ peak i + v = elim mine [
+            | inl (_, z) ↦ lin (g & of_≡ z) (reify atom) unfold follows in tt
+            | inr (_, le) ↦ lin (le & lowf) (reify atom) unfold follows in tt
+          ] in
+          let gt = mul_mono ℝ_algebra _ _ (peak i + v) g good.0 in
+          let one = mul_mono ℝ_algebra _ _ (τ K full i) s0 ag in
+          let two = mul_mono ℝ_algebra _ _ (τ K full k) q0 bg in
+          let slow1 = prod_nonneg _ _ g t0 in
+          let three = prod_nonneg _ _ a0 s0 in
+          let four = prod_nonneg _ _ b0 q0 in
+          let high = mul_mono ℝ_algebra _ _ t t0 (limited i k good) in
+          (lin (gt & one & two & slow1 & ve) (reify atom) unfold follows in tt,
+           lin (three & four & high & ve) (reify atom) unfold follows in tt)
+
+      -- How far from d nothing ends either: a share of v t, or of the distance d itself.
+      abbrev pub Apart : ℝ → Type 0
+      Apart μ = (μ ≤ rat (1 // (2 ^ 47)) * margin) ⊎ (μ ≤ rat (1 // (2 ^ 48)) * d) ⊎ (μ ≤ rat (1 // (2 ^ 48)) * neg d)
+
+      -- For any limit l whose next ramp fails, not only for the scale v of the row's own speeds.
+      pub furthest : twice i k + rat (128 // (2 ^ 52)) * margin < d + d → (l : ℝ) → Over l (i ⊕ 1)
+          → (μ : ℝ) → Apart μ → ¬ (Cert K v0 vf l t (d - μ))
+      furthest short l bad μ apart c =
           let spare = prod_nonneg v (t + rat (1 // (2 ^ 1022))) v' (lin (t0 & nonneg_frac 1 (2 ^ 1022)) (reify atom) unfold follows in tt) in
-          let no : (d - rat (1 // (2 ^ 47)) * margin) + (d - rat (1 // (2 ^ 47)) * margin)
-                ≤ twice i k + rat (64 // (2 ^ 52)) * margin → ⊥ = λ le.
-            not-lt_of_≤ _ _ (lin le (reify atom) unfold follows in tt) short in
-          let none : (((v ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full 0)) → ⊥) = λ why.
+          let no : (d - μ) + (d - μ) ≤ twice i k + rat (64 // (2 ^ 52)) * margin → ⊥ = λ le.
+            elim apart [
+              | inl m ↦ not-lt_of_≤ _ _ (lin (le & m) (reify atom) unfold follows in tt) short
+              | inr (inl m) ↦ not-lt_of_≤ _ _ (lin (le & m & extent.0 & extent.1 & spare) (reify atom) unfold follows in tt) short
+              | inr (inr m) ↦ not-lt_of_≤ _ _ (lin (le & m & extent.0 & extent.1 & spare) (reify atom) unfold follows in tt) short
+            ] in
+          let none : (((l ≤ peak (i ⊕ 1)) ⊎ (t ≤ τ K full (i ⊕ 1) + τ K full 0)) → ⊥) = λ why.
             either (peak (i ⊕ 1)) vf
-              (λ low. no (late 0 omega (inl (low, zero_change K full v fair)) why _ c))
-              (λ high. no (late 0 omega (inr (high, lin (high & of_≡ (zero_change K full v fair)) (reify atom) unfold follows in tt)) why _ c)) in
+              (λ low. no (late l 0 omega (inl (low, zero_change K full v fair)) why _ c))
+              (λ high. no (late l 0 omega (inr (high, lin (high & of_≡ (zero_change K full v fair)) (reify atom) unfold follows in tt)) why _ c)) in
           elim bad [
             | inl slow' ↦ none (inr (lin (≤_of_< _ _ slow' & of_≡ (zero_time K full v fair)) (reify atom) unfold follows in tt))
             | inr (inl over) ↦ none (inl (≤_of_< _ _ over))
             | inr (inr (k', above, last, inl slow')) ↦
-              no (late k' omega (inr (≤_of_< _ _ above, last.1)) (inr (≤_of_< _ _ slow')) _ c)
+              no (late l k' omega (inr (≤_of_< _ _ above, last.1)) (inr (≤_of_< _ _ slow')) _ c)
             | inr (inr (k', above, last, inr past)) ↦
               let kind : Kind (peak (i ⊕ 1)) (ρ K full k') = inr (≤_of_< _ _ above, last.1) in
               let δ = rat (12 // (2 ^ 52)) * v in

@@ -1,0 +1,116 @@
+-- `Rounded` for the words of velocity_state and position_state, over the rationals.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Proofs.Real use rat_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from Rattle.motion.crate.proofs.Knots use way
+from Rattle.motion.crate.proofs.Path use cancel
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, ℕ, ◌%◌, ◌+◌ as ◌⊕◌, ◌<◌, ◌≡◌, ◌≤◌ as ◌≦◌, ◌⊎◌
+from Rattle.motion.crate.proofs.Reals use down-to, radd, rmul, rneg, rsub
+from Rattle.motion.crate.proofs.Rounded use Sized, Under, rate-near, way-near
+from Rattle.motion.crate.proofs.Words use close, either, high, tiny
+from Rattle.motion.specs use Finite, Phase, Size, rate-miss, signed, still, value, way-miss
+from Rattle.position_state.specs use Down
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_of_<, ≤_of_not-lt
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleFloats.Solve.Real use lin as rlin, follows as rfollows, atom as ratom, ◌&◌ as ◌&r◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+same : (a : ℚ) → ◌≡◌ {A = ℝ} (rat a) (rat a)
+same a = refl
+
+abbrev ε : ℚ
+ε = 1 // (2 ^ 52)
+
+under : (n : ℕ) (t : ℝ) → Finite n → Q0 ≼ value n → Down t n → Under (rat ε) (rat tiny) (rat (value n)) t
+under n t fine some (low, next) =
+    let up : t ≤ rat (value (n ⊕ 1)) = ≤_of_not-lt _ _ (λ l. next (≤_of_< _ _ l)) in
+    elim (either (2 ^ 63) n) [
+      | inl past ↦
+        let zero : rat (value (n ⊕ 1)) ≤ rat Q0 = rat_mono _ _ (high (n ⊕ 1) omega) in
+        let base : rat Q0 ≤ rat (value n) = rat_mono _ _ some in
+        let part : rat Q0 ≤ rat ε * rat (value n) =
+          subst (λ y. rat Q0 ≤ y) (sym (rmul (same ε) (same (value n))))
+            (rat_mono _ _ (lin some (reify atom) unfold follows in tt)) in
+        let least : rat Q0 ≤ rat tiny = rat_mono _ _ (lin tt (reify atom) unfold follows in tt) in
+        (low, rlin (up &r zero &r base &r part &r least) (reify ratom) unfold rfollows in tt)
+      | inr word ↦
+        let step = close n omega in
+        (low, subst (λ y. t ≤ y) (sym (radd (radd (same (value n)) (rmul (same ε) (same (value n)))) (same tiny)))
+          (rlin (up &r rat_mono (value (n ⊕ 1)) (value n ⊞ ε ⊠ value n ⊞ tiny) (lin step (reify atom) unfold follows in tt))
+            (reify ratom) unfold rfollows in tt))
+    ]
+
+to-real : (x b : ℚ) → Size x b → Sized (rat x) (rat b)
+to-real x b h = (subst (λ y. y ≤ rat x) (sym (rneg (same b))) (rat_mono _ _ h.0), rat_mono _ _ h.1)
+
+pub rounded : (b c d J σ : ℚ) (x y z : ℕ) (r h s : ℝ) → Q0 ≼ J
+    → Finite x → Finite y → Finite z → Q0 ≼ value x → Q0 ≼ value y → Q0 ≼ value z
+    → Down r x → Down h y → Down s z
+    → rat b + rat J * r - rat J * s ≡ rat c
+    → ((rat b + (rat b + rat J * r)) * r + ((rat b + rat J * r) + rat c) * s) * ½ + (rat b + rat J * r) * h ≡ rat d
+    → Size b σ → Size (b ⊞ J ⊠ value x) σ → Size (b ⊞ J ⊠ value x ⊟ J ⊠ value z) σ
+    → let p = b ⊞ J ⊠ value x in
+      let f = p ⊟ J ⊠ value z in
+      Size (f ⊟ c) (rate-miss σ J)
+      × Size (((b ⊞ p) ⊠ value x ⊞ (p ⊞ f) ⊠ value z) ⊠ (1 // 2) ⊞ p ⊠ value y ⊟ d)
+          (way-miss σ J (value x ⊞ value y ⊞ value z))
+rounded b c d J σ x y z r h s J0 fx fy fz x0 y0 z0 dx dy dz lands moves sb sp sf =
+    let X = value x in
+    let Y = value y in
+    let Z = value z in
+    let p = b ⊞ J ⊠ X in
+    let f = p ⊟ J ⊠ Z in
+    let pr = radd (same b) (rmul (same J) (same X)) in
+    let fr = rsub pr (rmul (same J) (same Z)) in
+    let σp = subst (λ v. Sized v (rat σ)) (sym pr) (to-real p σ sp) in
+    let σf = subst (λ v. Sized v (rat σ)) (sym fr) (to-real f σ sf) in
+    let small : ε ≼ 1 // 16 = lin tt (reify atom) unfold follows in tt in
+    let less : tiny ≼ 1 // 16 = lin tt (reify atom) unfold follows in tt in
+    let e0 : rat Q0 ≤ rat ε = rat_mono _ _ (lin tt (reify atom) unfold follows in tt) in
+    let t0 : rat Q0 ≤ rat tiny = rat_mono _ _ (lin tt (reify atom) unfold follows in tt) in
+    let rate = rate-near (rat ε) (rat tiny) (rat J) (rat b) (rat c) (rat d) r h s (rat X) (rat Y) (rat Z) (rat σ)
+          e0 (rat_mono _ _ small) t0 (rat_mono _ _ less) (rat_mono _ _ J0)
+          (rat_mono _ _ x0) (rat_mono _ _ y0) (rat_mono _ _ z0)
+          (under x r fx x0 dx) (under y h fy y0 dy) (under z s fz z0 dz) lands moves (to-real b σ sb) σp σf in
+    let way = way-near (rat ε) (rat tiny) (rat J) (rat b) (rat c) (rat d) r h s (rat X) (rat Y) (rat Z) (rat σ)
+          e0 (rat_mono _ _ small) t0 (rat_mono _ _ less) (rat_mono _ _ J0)
+          (rat_mono _ _ x0) (rat_mono _ _ y0) (rat_mono _ _ z0)
+          (under x r fx x0 dx) (under y h fy y0 dy) (under z s fz z0 dz) lands moves (to-real b σ sb) σp σf in
+    let T = X ⊞ Y ⊞ Z in
+    let Gr = radd (rmul (same ε) (radd (same σ) (same σ))) (rmul (same tiny) (same J)) in
+    let Tr = radd (radd (same X) (same Y)) (same Z) in
+    let Mr = radd (rmul (same (8 // 1)) (rmul (same ε) (rmul (same σ) Tr)))
+          (rmul (same (8 // 1)) (rmul (same tiny) (radd (same σ) (rmul (same J) (radd Tr (same (1 // 1))))))) in
+    let Dr = radd (rmul (radd (rmul (radd (same b) pr) (same X)) (rmul (radd pr fr) (same Z))) (same (1 // 2)))
+          (rmul pr (same Y)) in
+    let l1 = down-to (rneg Gr) (rsub fr (same c)) rate.0 in
+    let h1 = down-to (rsub fr (same c)) Gr rate.1 in
+    let l2 = down-to (rneg Mr) (rsub Dr (same d)) way.0 in
+    let h2 = down-to (rsub Dr (same d)) Mr way.1 in
+    ((lin l1 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt),
+     (lin l2 (reify atom) unfold follows in tt, lin h2 (reify atom) unfold follows in tt))
+
+-- ---- The sizes at the knots, turned by the direction of the row.
+
+pub unturned : (down : Bool) (x b : ℚ) → Size (way down ⊠ x) b → Size x b
+unturned std.Bool.false x b h = (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+unturned std.Bool.true x b h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+pub turned : (down : Bool) (x b : ℚ) → Size x b → Size (signed down x) b
+turned std.Bool.false x b h = h
+turned std.Bool.true x b h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+-- The nth phase of a list.
+abbrev pub nth : ℕ → List Phase → Phase
+nth _ [] = still
+nth zero (p ∷ ps) = p
+nth (suc n) (p ∷ ps) = nth n ps
+
+pub unscaled : (J x s : ℚ) → Q0 ≺ J → Size (J ⊠ x) (J ⊠ s) → Size x s
+unscaled J x s pos h =
+    (lin (cancel (qneg s) x J pos (lin h.0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt,
+     cancel x s J pos (lin h.1 (reify atom) unfold follows in tt))

@@ -11,6 +11,7 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, <_of_<_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
 from reals.Field.Strict use zero-lt-one
+from reals.Rational.Rat use ◌//◌
 from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_≡
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -130,12 +131,13 @@ mod _ (K : Ramp) where
   abbrev pub ends : (t m a s b q : ℝ) → ℝ
   ends t m a s b q = m * t - ½ * (a * s) - ½ * (b * q)
 
-  -- No certificate is much further than a row whose peak is not much lower.
-  pub beyond : (κ v0 vf v t m a s b q δ d : ℝ) → 𝟘 ≤ κ → 𝟘 ≤ t → 𝟘 ≤ δ → 𝟘 ≤ v
+  -- No certificate, for any limit l, is much further than a row whose peak is not much lower. The speed v is only
+  -- the scale of the row's own speeds.
+  pub beyond : (κ v0 vf l v t m a s b q δ d : ℝ) → 𝟘 ≤ κ → 𝟘 ≤ t → 𝟘 ≤ δ → 𝟘 ≤ v
       → Row κ v0 vf t m a s b q → s + q ≤ t → a ≤ v + v → b ≤ v + v
-      → (c : Cert K v0 vf v t d) → c.0 ≤ m + δ
+      → (c : Cert K v0 vf l t d) → c.0 ≤ m + δ
       → d ≤ ends t m a s b q + δ * t + κ * (v * t)
-  beyond κ v0 vf v t m a s b q δ d κ0 t0 δ0 v' (em, a0, b0, s1, s2, q1, q2, kind) fit av bv (n, nv, nf, _, long, far) close =
+  beyond κ v0 vf l v t m a s b q δ d κ0 t0 δ0 v' (em, a0, b0, s1, s2, q1, q2, kind) fit av bv (n, nv, nf, _, long, far) close =
       let x = n - v0 in
       let y = n - vf in
       let x0 : 𝟘 ≤ x = lin nv (reify atom) unfold follows in tt in
@@ -190,14 +192,14 @@ mod _ (K : Ramp) where
       lin (far & loss_a & loss_b & loss & bound) (reify atom) unfold follows in tt
 
   -- What the row next to the last one failed by: its peak is above the limit, or its ramps have no time.
-  abbrev pub Fails : (κ v0 vf v t m a s b q : ℝ) → Type 1
-  Fails κ v0 vf v t m a s b q = Row κ v0 vf t m a s b q × ((v ≤ m) ⊎ (t ≤ s + q))
+  abbrev pub Fails : (κ v0 vf l t m a s b q : ℝ) → Type 1
+  Fails κ v0 vf l t m a s b q = Row κ v0 vf t m a s b q × ((l ≤ m) ⊎ (t ≤ s + q))
 
-  -- Then no certificate has a peak much higher.
-  pub no_higher : (κ v0 vf v t m a s b q d : ℝ) → 𝟘 ≤ κ → neg v ≤ v0 → neg v ≤ vf → 𝟘 ≤ v
-      → Fails κ v0 vf v t m a s b q → (c : Cert K v0 vf v t d)
-      → c.0 ≤ m + (κ + κ) * (v + v)
-  no_higher κ v0 vf v t m a s b q d κ0 low0 lowf v' ((em, a0, b0, s1, s2, q1, q2, kind), why) (n, nv, nf, nl, long, far) =
+  -- Then no certificate has a peak much higher, on the scale v of the row's own speeds.
+  pub no_higher : (κ v0 vf l v t m a s b q d : ℝ) → 𝟘 ≤ κ → κ ≤ rat (1 // 16) → neg v ≤ v0 → neg v ≤ vf → 𝟘 ≤ v
+      → m ≤ v + v → Fails κ v0 vf l t m a s b q → (c : Cert K v0 vf l t d)
+      → c.0 ≤ m + rat (8 // 1) * (κ * v)
+  no_higher κ v0 vf l v t m a s b q d κ0 κ1 low0 lowf v' top ((em, a0, b0, s1, s2, q1, q2, kind), why) (n, nv, nf, nl, long, far) =
       let spare = prod_nonneg _ _ κ0 v' in
       elim why [
         | inl over ↦ lin (over & nl & spare) (reify atom) unfold follows in tt
@@ -208,26 +210,28 @@ mod _ (K : Ramp) where
             let tx = rt_nonneg K _ x0 in
             let ty = rt_nonneg K _ y0 in
             -- on this side the time has grown by a factor of at most 1 + κ
-            let side : (z w : ℝ) → 𝟘 ≤ w → w ≤ z → z - w ≡ n - m → z ≤ v + v → rt K z ≤ (𝟙 + κ) * rt K w
-                → n ≤ m + (κ + κ) * (v + v) = λ z w w0 wz e zv near.
+            let side : (z w : ℝ) → 𝟘 ≤ w → w ≤ z → z - w ≡ n - m → w ≤ v + v + v → rt K z ≤ (𝟙 + κ) * rt K w
+                → n ≤ m + rat (8 // 1) * (κ * v) = λ z w w0 wz e wv near.
               let c = time_near κ z w κ0 w0 wz near in
-              let l = mul_mono ℝ_algebra _ _ (κ + κ) (lin κ0 (reify atom) unfold follows in tt) zv in
-              lin (c & l & of_≡ e) (reify atom) unfold follows in tt in
+              let own = mul_mono ℝ_algebra _ _ κ κ0 wv in
+              let gap : 𝟘 ≤ n - m = lin mn (reify atom) unfold follows in tt in
+              let rest = mul_mono ℝ_algebra _ _ (n - m) gap κ1 in
+              lin (c & own & rest & gap & multiple (κ + κ) (of_≡ e) & of_≡ e) (reify atom) unfold follows in tt in
             let ea : n - v0 - a ≡ n - m = to_≡ (lin (of_≡ em) (reify atom) unfold follows in tt) in
             let ax : a ≤ n - v0 = lin (of_≡ ea & mn) (reify atom) unfold follows in tt in
-            let xv : n - v0 ≤ v + v = lin (nl & low0) (reify atom) unfold follows in tt in
+            let av : a ≤ v + v + v = lin (of_≡ em & top & low0) (reify atom) unfold follows in tt in
             elim kind [
               | inl (_, e) ↦
                 let none = rt_zero K b e in
-                side (n - v0) a a0 ax ea xv
+                side (n - v0) a a0 ax ea av
                   (lin (long & late & s2 & q2 & ty & multiple (𝟙 + κ) (of_≡ none)) (reify atom) unfold follows in tt)
               | inr (vm, le) ↦
                 let g0 : 𝟘 ≤ m - vf = lin vm (reify atom) unfold follows in tt in
                 let up = mul_mono ℝ_algebra _ _ (𝟙 + κ) k1 (rt_mono K b (m - vf) b0 le) in
                 ≤_cases ℝ_algebra (rt K (n - v0)) ((𝟙 + κ) * rt K a)
-                  (λ h. side (n - v0) a a0 ax ea xv h)
+                  (λ h. side (n - v0) a a0 ax ea av h)
                   (λ h. side (n - vf) (m - vf) g0 (lin mn (reify atom) unfold follows in tt)
-                    (ring (reify atom) (unfold alike in tt)) (lin (nl & lowf) (reify atom) unfold follows in tt)
+                    (ring (reify atom) (unfold alike in tt)) (lin (top & lowf) (reify atom) unfold follows in tt)
                     (lin (h & long & late & s2 & q2 & up) (reify atom) unfold follows in tt))
             ])
       ]

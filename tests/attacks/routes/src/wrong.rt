@@ -1,0 +1,237 @@
+#![dialect(Rattle)]
+
+use attack_position_jerk_general::wrong::stands_still_between;
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+
+ghost { from Rattle.motion.types use sample-Trajectory as sample_Trajectory };
+
+const ONE: u64 = 4607182418800017408;
+const INFINITY: u64 = 9218868437227405312;
+// 1e-14, 5e8 and 2e-7
+const GOAL: u64 = 4397347889687374747;
+const CAP: u64 = 4737168216739020800;
+const WAIT: u64 = 4506651814115716936;
+// 2^29, 2^-20 and 2^-5
+const WIDE: u64 = 4737786807993761792;
+const SHORT: u64 = 4517110426252607488;
+const PART: u64 = 4584664420663164928;
+// 2^-30, 2^-21 + 2^-29, 2^-19, 2 and 1/2
+const SLOW: u64 = 4472074429978902528;
+const WAY: u64 = 4512624418811281408;
+const GENTLE: u64 = 4521614025879977984;
+const TWO: u64 = 4611686018427387904;
+const HALF: u64 = 4602678819172646912;
+// 2^-65
+const SPECK: u64 = 4314448443020935168;
+// 2^-901
+const LEAST: u64 = 549439154539200512;
+
+// Whether the input has this control and these words, and no accelerations.
+#[total]
+fn asks(input: &Input, place: bool, p0: u64, v0: u64, pf: u64, vf: u64, v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Asks input.now place (p0, v0, pf, vf, v, a, j) }
+{
+    let is_position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    is_position == place
+        && input.current.p.to_bits() == p0 && input.current.v.to_bits() == v0 && input.current.a.to_bits() == 0
+        && input.target.p.to_bits() == pf && input.target.v.to_bits() == vf && input.target.a.to_bits() == 0
+        && input.limits.v_max.to_bits() == v && input.limits.a_max.to_bits() == a && input.limits.j_max.to_bits() == j
+}
+
+#[total]
+fn row_of(row: u32, v0: u64, pf: u64, vf: u64, j: u64, lim: u64, w0: u64, w1: u64, w2: u64, w3: u64) -> Trajectory
+    ensures { result ≡ specs.row-of row v0 pf vf j lim w0 w1 w2 w3 }
+{
+    Trajectory { row, flip: 0, p0: 0, v0, a0: 0, pf, vf, af: 0, j, lim, w0, w1, w2, w3, w4: 0 }
+}
+
+#[total]
+fn waits_velocity<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-velocity input.now tr }
+{
+    if asks(input, false, 0, 0, 0, GOAL, ONE, CAP, ONE) {
+        match attack_velocity_state::check::still(0, 0, GOAL, 0, CAP, ONE) {
+            Ok((0, WAIT, 0, false)) => return Some(row_of(1, 0, 0, GOAL, ONE, 0, 0, WAIT, 0, 0)),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[total]
+fn waits_position<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-position input.now tr }
+{
+    if asks(input, true, 0, 0, GOAL, 0, CAP, ONE, INFINITY) {
+        match attack_position_state::check::still(GOAL, 0, 0, CAP, ONE) {
+            Ok((0, WAIT, 0, false)) => return Some(row_of(2, 0, GOAL, 0, ONE, ONE, 0, WAIT, 0, 0)),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[total]
+fn waits_general<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-general input.now tr }
+{
+    if asks(input, true, 0, 0, SHORT, 0, WIDE, WIDE, ONE) {
+        match stands_still_between(0, SHORT, 0, 0, 0, 0, WIDE, WIDE, ONE) {
+            Ok((false, (0, 0, PART, 0, 0))) => return Some(row_of(3, 0, SHORT, 0, ONE, 0, 0, 0, PART, 0)),
+            _ => {}
+        }
+    }
+    None
+}
+
+// The right answer is r1 = r2 = 0.5 without holds or a cruise. This one goes on at the same speed for those 2 s.
+#[total]
+fn waits_moving<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-moving input.now tr }
+{
+    if asks(input, true, 0, SLOW, WAY, SLOW, WIDE, ONE, GENTLE) {
+        match position_jerk_state::check::fastest(WAY, SLOW, SLOW, WIDE, ONE, GENTLE) {
+            Ok((HALF, 0, 0, HALF, 0, _)) => return Some(row_of(4, SLOW, WAY, SLOW, GENTLE, 0, 0, 0, TWO, 0)),
+            _ => {}
+        }
+    }
+    None
+}
+
+// This one takes the time from the library's own answer.
+#[total]
+fn waits_swept<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-swept input.now tr }
+{
+    if asks(input, false, 0, 0, 0, LEAST, ONE, ONE, ONE) {
+        match plan(input) {
+            Ok(old) => {
+                if old.row == 6 && old.w1 < 9223372036854775808 {
+                    return Some(row_of(6, 0, 0, LEAST, ONE, 0, 0, old.w1, ONE, 0));
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    None
+}
+
+#[total]
+fn waits_trapezoid<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits-trapezoid input.now tr }
+{
+    if asks(input, true, 0, 0, SPECK, 0, ONE, ONE, INFINITY) {
+        match attack_position::wrong::stands_still(f64::from_bits(SPECK), input.limits.v_max, input.limits.a_max, 0.0) {
+            Ok(Some(p)) => {
+                if p.r.to_bits() == 0 && p.k.to_bits() == 0 && p.t.to_bits() < INFINITY {
+                    return Some(row_of(5, 0, SPECK, 0, ONE, 0, 0, p.t.to_bits(), 0, 0));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[total]
+fn waits<level l>(input: &Input) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits input.now tr }
+{
+    if let Some(tr) = waits_velocity(input) {
+        return Some(tr);
+    }
+    if let Some(tr) = waits_position(input) {
+        return Some(tr);
+    }
+    if let Some(tr) = waits_general(input) {
+        return Some(tr);
+    }
+    if let Some(tr) = waits_moving(input) {
+        return Some(tr);
+    }
+    if let Some(tr) = waits_swept(input) {
+        return Some(tr);
+    }
+    waits_trapezoid(input)
+}
+
+#[total]
+pub fn stands_still<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { specs.Planned input.now result }
+    ensures safe { specs.Safe input.now result }
+{
+    match waits(input) {
+        Some(tr) => Ok(tr),
+        None => plan(input),
+    }
+}
+
+fn asking(control: Control, v0: u64, pf: u64, vf: u64, v: u64, a: u64, j: u64) -> Input {
+    Input {
+        control,
+        current: State { p: 0.0, v: f64::from_bits(v0), a: 0.0 },
+        target: State { p: f64::from_bits(pf), v: f64::from_bits(vf), a: 0.0 },
+        limits: Limits { v_max: f64::from_bits(v), a_max: f64::from_bits(a), j_max: f64::from_bits(j) },
+    }
+}
+
+#[test]
+fn waits_on_velocity_state() {
+    match stands_still(&asking(Control::Velocity, 0, 0, GOAL, ONE, CAP, ONE)) {
+        Ok(tr) => assert!(tr.row == 1 && tr.w0 == 0 && tr.w1 == WAIT && tr.w2 == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn waits_on_position_state() {
+    match stands_still(&asking(Control::Position, 0, GOAL, 0, CAP, ONE, INFINITY)) {
+        Ok(tr) => assert!(tr.row == 2 && tr.w0 == 0 && tr.w1 == WAIT && tr.w2 == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn waits_on_position_jerk_general() {
+    match stands_still(&asking(Control::Position, 0, SHORT, 0, WIDE, WIDE, ONE)) {
+        Ok(tr) => assert!(tr.row == 3 && tr.w0 == 0 && tr.w1 == 0 && tr.w2 == PART),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn goes_on_on_position_jerk_state() {
+    match stands_still(&asking(Control::Position, SLOW, WAY, SLOW, WIDE, ONE, GENTLE)) {
+        Ok(tr) => assert!(tr.row == 4 && tr.w0 == 0 && tr.w2 == TWO && tr.w3 == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn waits_on_scurve() {
+    match stands_still(&asking(Control::Velocity, 0, 0, LEAST, ONE, ONE, ONE)) {
+        Ok(tr) => assert!(tr.row == 6 && tr.w0 == 0 && tr.w1 != 0 && tr.w2 == ONE),
+        Err(_) => assert!(false),
+    }
+}
+
+#[test]
+fn waits_on_position() {
+    match stands_still(&asking(Control::Position, 0, SPECK, 0, ONE, ONE, INFINITY)) {
+        Ok(tr) => assert!(tr.row == 5 && tr.w0 == 0 && tr.w1 != 0 && tr.w2 == 0),
+        Err(_) => assert!(false),
+    }
+}

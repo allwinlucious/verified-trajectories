@@ -7,6 +7,7 @@ from Rattle.fixed_duration.specs.Lemmas.Reach use between, cert_time, later, les
 from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, prod_nonneg, α
 from Rattle.fixed_duration.specs.Lemmas.Truth use mirror_moves, peaks, too_short
 from Rattle.fixed_duration.specs.Lemmas.Words use le_mono, nonneg_frac, spacing, tiny, top, unit, word_nonneg, zero_word
+from Rattle.fixed_duration.specs.Motion use Margin, scale
 from Rattle.position_jerk_state.specs use F
 from Rattle.position_jerk_state.specs.Motion use Moves
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
@@ -32,19 +33,27 @@ mod _ (K : Ramp) (v0 vf v a jj : ℝ) (ej : j K ≡ jj) (ea : j K * α K ≡ a) 
       let (h0, which, l0, lf, some) = peaks K v0 vf v a jj T ej ea lv hv order d go in
       let v' : 𝟘 ≤ v = lin (lv & low0) (reify atom) unfold follows in tt in
       let z = nonneg_frac 1 (2 ^ 47) in
-      let w = nonneg_frac 1 (2 ^ 1022) in
-      let d' = d - rat (1 // (2 ^ 47)) * (v * (t1 + rat (1 // (2 ^ 1022)))) in
-      let grow = prod_nonneg (rat (1 // (2 ^ 47)) * v) (t2 - t1) (prod_nonneg _ _ z v') (lin t12 (reify atom) unfold follows in tt) in
-      let m1 = prod_nonneg (rat (1 // (2 ^ 47)) * v) (t1 + rat (1 // (2 ^ 1022))) (prod_nonneg _ _ z v') (lin (t0 & w) (reify atom) unfold follows in tt) in
-      some (λ c. elim near [
-        | inl lt1 ↦
-          between K v0 vf v h0 t1 T t2 d' l0 lf v' (u1.0 h0 which l0 lf) lt1 T2 which u1.1
-            (λ c2. u2.1 (less K v0 vf v t2 d' _ (lin grow (reify atom) unfold follows in tt) c2))
-            (less K v0 vf v T d d' (lin m1 (reify atom) unfold follows in tt) c)
-        | inr (Tt, gap) ↦
-          let lost = mul_mono ℝ_algebra _ _ v v' gap in
-          u1.1 (less K v0 vf v t1 _ _ (lin lost (reify atom) unfold follows in tt) (later K v0 vf v T t1 d low0 Tt c))
-      ])
+      let e = nonneg_frac 1 (2 ^ 1022) in
+      -- s is |v0|, the most that a peak loses for each second
+      let with_speed : (s : ℝ) → 𝟘 ≤ s → neg s ≤ v0
+            → ((t : ℝ) → Margin d v0 vf t (rat (1 // (2 ^ 47)) * scale s t)) → ⊥ = λ s s0 low margins.
+        let d' = d - rat (1 // (2 ^ 47)) * scale s t1 in
+        let grow = prod_nonneg (rat (1 // (2 ^ 47)) * s) (t2 - t1) (prod_nonneg _ _ z s0) (lin t12 (reify atom) unfold follows in tt) in
+        let m1 = prod_nonneg (rat (1 // (2 ^ 47)) * s) (t1 + rat (1 // (2 ^ 1022))) (prod_nonneg _ _ z s0) (lin (t0 & e) (reify atom) unfold follows in tt) in
+        some (λ c. elim near [
+          | inl lt1 ↦
+            between K v0 vf v h0 t1 T t2 d' l0 lf v' (u1.0 h0 which l0 lf) lt1 T2 which (u1.1 _ (margins t1))
+              (λ c2. u2.1 _ (margins t2) (less K v0 vf v t2 d' _ (lin grow (reify atom) unfold follows in tt) c2))
+              (less K v0 vf v T d d' (lin m1 (reify atom) unfold follows in tt) c)
+          | inr (Tt, gap) ↦
+            let lost = mul_mono ℝ_algebra _ _ s s0 gap in
+            u1.1 _ (margins t1) (less K v0 vf v t1 _ _ (lin lost (reify atom) unfold follows in tt) (later K v0 vf v s T t1 d low Tt c))
+        ]) in
+      let same : (x : ℝ) → x ≤ x = λ x. lin (tt) (reify atom) unfold follows in tt in
+      either 𝟘 v0
+        (λ up. with_speed v0 up (lin up (reify atom) unfold follows in tt) (λ t. inl (same _)))
+        (λ down. with_speed (neg v0) (lin down (reify atom) unfold follows in tt) (lin (tt) (reify atom) unfold follows in tt)
+          (λ t. inr (inl (same _))))
 
   -- The same for words n1 ≤ n2.
   pub far_words : (d T : ℝ) (n1 n2 : ℕ) → n1 ≦ n2 → n2 ≦ top → Unreached K d v0 vf v (F n1) → Unreached K d v0 vf v (F n2)

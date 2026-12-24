@@ -19,7 +19,7 @@ from Rattle.motion.crate.proofs.Path use word-bits
 from Rattle.motion.crate.proofs.Knots use way
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.crate.proofs.Formed use built, cleared-finite, flag-small, good-finite, zero-finite
-from Rattle.motion.crate.proofs.Rest use Kept, Travels, core, limit-of
+from Rattle.motion.crate.proofs.Rest use Kept, Travels, core, limit-of, tighter
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Value use IsFinite, val
@@ -107,27 +107,23 @@ direction s t =
     ]
 
 -- From the profile's distance T' to the joint's, over the rounded distance x that multi_axis was given.
-arrives : (T' x m room b : ℚ) → Size (T' ⊟ x) room → Size (x ⊟ m) (mag x ⊠ (1 // (2 ^ 51)))
-    → room ⊞ mag x ⊠ (1 // (2 ^ 51)) ≺ b
-    → (qneg b ≺ mag T' ⊟ mag m) × (mag T' ⊟ mag m ≺ b)
-arrives T' x m room b near off fits' =
-    let both : Size (T' ⊟ m) (room ⊞ mag x ⊠ (1 // (2 ^ 51))) =
-        (lin (near.0 & off.0) (reify atom) unfold follows in tt,
-         lin (near.1 & off.1) (reify atom) unfold follows in tt) in
-    let sizes = gap T' m (room ⊞ mag x ⊠ (1 // (2 ^ 51))) both in
-    (λ back. fits' (lin (back & sizes.0) (reify atom) unfold follows in tt),
-     λ back. fits' (lin (back & sizes.1) (reify atom) unfold follows in tt))
+arrives : (T' x m room more : ℚ) → Size (T' ⊟ x) room → Size (x ⊟ m) more → Size (mag T' ⊟ mag m) (room ⊞ more)
+arrives T' x m room more near off =
+    gap T' m (room ⊞ more)
+      (lin (near.0 & off.0) (reify atom) unfold follows in tt, lin (near.1 & off.1) (reify atom) unfold follows in tt)
 
-safe-of : (D : ℚ) (a : axes-Axis) (tr : sample-Trajectory) → Wellformed tr × Kept (alone a) tr (reach D)
+safe-of : (D tol : ℚ) (a : axes-Axis) (tr : sample-Trajectory) → tol ≺ reach D → Wellformed tr × Kept (alone a) tr tol
     → Safe D a tr
-safe-of D a tr (formed, k) = (k.3, k.2.0, k.2.1, k.2.2, k.2.3, k.2.4, k.2.5, k.4, k.5, formed)
+safe-of D tol a tr under (formed, k) =
+    (k.3, k.2.0, k.2.1, k.2.2, k.2.3, k.2.4, tighter tr (p-target (alone a)) tol (reach D) k.3 under k.2.5, k.4, k.5,
+     formed)
 
 -- One axis, whose profile misses the distance that multi_axis was given by at most `room`.
-axis-kept : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D room b : ℚ)
+axis-kept : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D room : ℚ)
     → Asked a q → Good-joint q → Good q D p
     → abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) ⊟ val q.0) ≼ room
-    → room ⊞ M.mag q ⊠ (1 // (2 ^ 51)) ≺ b → Row a p tr → Wellformed tr × Kept (alone a) tr b
-axis-kept a q p tr D room b asked joint good close fits' row =
+    → Row a p tr → Wellformed tr × Kept (alone a) tr (room ⊞ M.mag q ⊠ (1 // (2 ^ 51)))
+axis-kept a q p tr D room asked joint good close row =
     let i = alone a in
     let held = row.0 in
     let kept = row.1 in
@@ -172,17 +168,18 @@ axis-kept a q p tr D room b asked joint good close fits' row =
     let finite : IsFinite (from_bits d) = subst IsFinite q0-is joint.0 in
     let x-is : val q.0 ≡ x =
         ap val q0-is ∙ sym (word (from_bits d) (finite, of_bits-fits binary64 d)) ∙ ap value (word-bits d near.0) in
-    let fits'' : room ⊞ mag x ⊠ (1 // (2 ^ 51)) ≺ b =
-        subst (λ y. room ⊞ y ⊠ (1 // (2 ^ 51)) ≺ b) (abs-mag (val q.0) ∙ ap mag x-is) fits' in
+    let more = M.mag q ⊠ (1 // (2 ^ 51)) in
+    let b = room ⊞ more in
     let T' = Travel R H C K in
     let close' : Size (T' ⊟ x) room =
         subst (λ y. Size (T' ⊟ y) room) x-is (from-abs (T' ⊟ val q.0) room close) in
-    let off : Size (x ⊟ (t ⊟ s)) (mag x ⊠ (1 // (2 ^ 51))) =
-        subst (λ y. Size (x ⊟ (t ⊟ s)) (y ⊠ (1 // (2 ^ 51)))) (cleared d near.0) near.4 in
+    let off : Size (x ⊟ (t ⊟ s)) more =
+        subst (λ y. Size (x ⊟ (t ⊟ s)) (y ⊠ (1 // (2 ^ 51))))
+          (cleared d near.0 ∙ sym (abs-mag (val q.0) ∙ ap mag x-is)) near.4 in
     let M' = mag (t ⊟ s) in
-    let ends = arrives T' x (t ⊟ s) room b close' off fits'' in
+    let ends = arrives T' x (t ⊟ s) room more close' off in
     let is : mag T' ≡ Travels (mag K) R H C = sym (covered R H C K R0 H0 C0) in
-    let ends' = subst (λ y. (qneg b ≺ y ⊟ M') × (y ⊟ M' ≺ b)) is ends in
+    let ends' = subst (λ y. Size (y ⊟ M') b) is ends in
     let move : way (mirrored a) ⊠ M' ≡ t ⊟ s = direction s t in
     -- both ends are at rest
     let none : to_bits (from_bits 0) ≡ 0 = word-bits 0 omega in
@@ -208,10 +205,10 @@ axis-kept a q p tr D room b asked joint good close fits' row =
         let nothing : Travels (mag K) R H C ≡ Travels (j-limit i) Q0 Q0 Q0 =
             ap (λ y. Travels y R H C) (ap mag still ∙ mag-pos Q0 zz) ∙ ring (reify atom) (unfold alike in tt) in
         (formed,
-          core i tr b fit refl (rest, rest) rest rest (j-limit i) Q0 Q0 Q0 M' (mirrored a) J0 zz zz zz
+          core i tr fit refl (rest, rest) rest rest (j-limit i) Q0 Q0 Q0 M' b (mirrored a) J0 zz zz zz
             (mag-nonneg (t ⊟ s)) (lin tt (reify atom) unfold follows in tt)
             (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt) A0 V0 move
-            (subst (λ y. (qneg b ≺ y ⊟ M') × (y ⊟ M' ≺ b)) nothing ends')
+            (subst (λ y. Size (y ⊟ M') b) nothing ends')
             h.0 h.1 h.2 (h.3 ∙ sym none) (h.4 ∙ sym none) h.5 (h.6 ∙ sym none) (h.7 ∙ sym none) (ap value h.8)
             (ap value h.10 ∙ zero-word) (ap value h.11 ∙ zero-word) (ap value h.12 ∙ zero-word)
             (ap value h.13 ∙ zero-word) (ap value h.14 ∙ zero-word))
@@ -224,7 +221,7 @@ axis-kept a q p tr D room b asked joint good close fits' row =
         let size-is : value (kw % (2 ^ 63)) ≡ mag K = cleared kw kword ∙ ap mag k-is in
         let some : Q0 ≺ mag K = subst (λ y. Q0 ≺ y) size-is (sized kw kword n.0) in
         (formed,
-          core i tr b fit refl (rest, rest) rest rest (mag K) R H C M' (mirrored a) some R0 H0 C0
+          core i tr fit refl (rest, rest) rest rest (mag K) R H C M' b (mirrored a) some R0 H0 C0
             (mag-nonneg (t ⊟ s)) peak-j peak-a peak-v A0 V0 move ends'
             h.0 h.1 h.2 (h.3 ∙ sym none) (h.4 ∙ sym none) h.5 (h.6 ∙ sym none) (h.7 ∙ sym none)
             (ap value h.8 ∙ size-is)
@@ -236,8 +233,9 @@ axis-safe : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory)
     → Asked a q → Good-joint q → Good q D p → M.mag q ≼ D → Row a p tr → Safe D a tr
 axis-safe a q p tr D asked joint good long row =
     let m0 : Q0 ≼ M.mag q = subst (λ y. Q0 ≼ y) (sym (abs-mag (val q.0))) (mag-nonneg (val q.0)) in
-    safe-of D a tr (axis-kept a q p tr D (M.short D) (reach D) asked joint good good.4.1
-      (λ back. lin (back & long & m0) (reify atom) unfold follows in tt) row)
+    safe-of D (M.short D ⊞ M.mag q ⊠ (1 // (2 ^ 51))) a tr
+      (λ back. lin (back & long & m0) (reify atom) unfold follows in tt)
+      (axis-kept a q p tr D (M.short D) asked joint good good.4.1 row)
 
 -- The end error against the joint's own distance.
 axis-arrived : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D : ℚ)
@@ -245,8 +243,9 @@ axis-arrived : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajecto
     → Ends-p-under tr (p-target (alone a)) (own-reach (M.mag q))
 axis-arrived a q p tr D asked joint good there row =
     let m0 : Q0 ≼ M.mag q = subst (λ y. Q0 ≼ y) (sym (abs-mag (val q.0))) (mag-nonneg (val q.0)) in
-    (axis-kept a q p tr D (M.own-short (M.mag q)) (own-reach (M.mag q)) asked joint good there.0
-      (λ back. lin (back & m0) (reify atom) unfold follows in tt) row).1.2.5
+    let kept = (axis-kept a q p tr D (M.own-short (M.mag q)) asked joint good there.0 row).1 in
+    tighter tr (p-target (alone a)) (M.own-short (M.mag q) ⊞ M.mag q ⊠ (1 // (2 ^ 51))) (own-reach (M.mag q)) kept.3
+      (λ back. lin (back & m0) (reify atom) unfold follows in tt) kept.2.5
 
 pub rows-arrived : (D : ℚ) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV) (trs : List sample-Trajectory)
     → Asks as' qs → Each Good-joint qs → Zip1 (λ q p. Good q D p) qs ps → M.Zip M.Arrives qs ps
