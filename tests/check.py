@@ -163,11 +163,11 @@ def position_jerk_result(case, status, fields):
     require(peak_a <= PJERK_PEAK*a_max, "peak acceleration over limit")
     require(peak_v <= PJERK_PEAK*v_max, "peak velocity over limit")
     require(distance != 0 or (r == h == c == k == 0), "invalid stationary profile")
-    require(abs(peak_v*(2*r+h+c) - distance) < max(END_TOL, 8*U*distance), "profile misses its target")
     fr, fh, fc, fk, *_ = fields
     require(x_end == ((fk*fr)*(fr+fh))*((2*fr+fh)+fc) and v_end == a_end == 0,
             "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
+    require(abs(peak_v*(2*r+h+c) - distance) <= 8*U*distance, "profile misses its target")
 
 
 def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):

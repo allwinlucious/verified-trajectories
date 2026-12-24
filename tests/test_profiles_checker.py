@@ -502,6 +502,13 @@ class PositionJerkChecker(unittest.TestCase):
         c_c = 6999.0 - 2.0 * r_c
         position_jerk_result((6999.0, 1.0, 1e6, j, 0.0), "ok", jerk_fields(r_c, 0.0, c_c, j))
 
+    def test_rejects_a_short_move_that_stands_still(self):
+        # The right times for D = 9e-9, once at the full jerk and once at jerk 0: 9e-9 short is all of the move.
+        case, r = (9e-9, 1.0, 1.0, 1e-6, 0.0), 0.16509636244473133
+        position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 1e-6))
+        with self.assertRaisesRegex(ValueError, "profile misses its target"):
+            position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 0.0))
+
     def test_requires_the_stated_error_outside_the_range(self):
         zeros = (0.0,) * 7
         inputs = [
