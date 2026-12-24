@@ -90,7 +90,8 @@ step, which is only an approximation: such a build links Rattle's standard libra
 proved program is compiled whole at its own. Without `o3`, the two builds of the old stop agree within 2% at ordinary limits,
 but over the whole range the unproved one is 13 to 35% slower. For the new velocity they differ by up to 3%.
 
-To repeat it, with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file:
+To repeat it, with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file (since `50a2f31` these
+include states that slow down already; the table is from the inputs before that):
 
 ```sh
 python3 tools/solver_timing.py --out times.json --cases ci=ci.txt:200 --cases wide=wide.txt:4 old=OLD_BRAKE new=NEW_BRAKE

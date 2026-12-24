@@ -16,9 +16,14 @@ limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two error
   Those are tested by `sound` too, and only if that cannot decide by `exact`, the same tests over the rationals. Nothing
   is claimed about a guess, so its code needs no proof beyond totality.
 - For speed, the rare paths (`guess::careful`, `slow`, `exact_short`, `exact_room`) are not inlined, since inside `stop` they
-  cost the common path its registers, and `brake_cli` sets `o3 = True`, as the shared library does. Of 20,000 random stops at ordinary limits, none
-  needs `exact`, which takes far longer than everything else here.
-- What `attempt` declines, states near the smallest floats, takes the older path in `src/motion.rt` described above.
+  cost the common path its registers, and `brake_cli` sets `o3 = True`, as the shared library does. In a simulation of its float
+  tests, none of the states sampled from stops at ordinary limits needs `exact`, which takes far longer than everything
+  else here.
+- A stop that is asked for again during a stop is common, so its states have float tests too. At full deceleration there is
+  no first ramp, and `reaches` compares `b` itself with the limit. On the last ramp only that ramp is left and `q` is `b²` up
+  to rounding: `turns`, the sign of the compensated difference of the two products, says which side the state is on.
+- What `attempt` declines takes the older path in `src/motion.rt` described above: states near the smallest floats, and states a rounding
+  past the last ramp of a stop, where the other first jerk is the right one and `q` is tiny.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
   exact binary64 arithmetic it uses (natural numbers in units of a power of two).
 - `src/main.rt`: Rust CLI wrapper reading `id brake v0 a0 a_max j v_max` lines (skipping blank and `#` lines), invoking `motion::stop`, writing `ErrorInvalidInput` or `ErrorTrajectoryDuration` and ten zeros for a rejected input, and otherwise computing `v_end, a_end` with the prescribed unfused binary64 operations (`next_a = a + jerk * d`, `next_v = v + (a + next_a) * (d * 0.5)`), and printing 17 significant digits (`{:.16e}`).
@@ -97,7 +102,7 @@ have the jerks `±(j, 0, −j)`, the peak `p = b + j d1` is positive and at most
 
 `Steps` holds the float operations with their sizes, `Fast` the rational arithmetic, `Accept.accepted` goes from the
 float tests to `specs.Sound`, `Square` and `Propose` show that the rounded `q` is close to the exact one for either sign,
-and `Exact.decoded-bits` that the bit pattern of a finite float gives its value. `Quick` answers the goals.
+`Propose.ahead` that a set `turns` means `q ≥ b²`, and `Exact.decoded-bits` that the bit pattern of a finite float gives its value. `Quick` answers the goals.
 
 ### Times rounded downward
 
@@ -123,10 +128,11 @@ The build checks the theorem of the library `//brake:brake`, which the motion li
 
 ## Checker results (verified binary)
 
-- `tests/check.py brake … --strict` on `tests/cases.py brake --profiles`: 22,148 cases pass, 2,000 of them states that slow down already
-  with more acceleration than one that speeds up may have. Another 5,000 (`tests/cases.py brake_slowing`) pass: 4,749 that
-  can stop and 251 just past the edge, which are refused. Ruckig's stop time agrees with the optimum on the 4,749 to `4.4e-10` relative.
-- `tests/range_test.py` (`brake`): 48,907 cases pass, of which 29,528 are answered, 9,683 refused as invalid and 9,696 as
+- `tests/check.py brake … --strict` on `tests/cases.py brake --profiles`: 22,180 cases pass. Another 6,000 states that slow
+  down already with more acceleration than one that speeds up may have (`brake_slowing`: 5,700 can stop and 300 just past
+  the edge are refused) and 6,000 inside a stop (`brake_during`) pass too. In CI's oracle check, 24,749 states that can stop,
+  Ruckig's stop time agrees with the optimum to `4.2e-9` relative.
+- `tests/range_test.py` (`brake`): 48,907 cases pass, of which 29,510 are answered, 9,683 refused as invalid and 9,714 as
   too long. It covers the ends of every input range, both edges of the headroom condition and stops within a few
   ulps of `7e3 s`.
 - `tests/range_test.py edges brake`: the 32 edge cases pass.
@@ -135,12 +141,15 @@ The build checks the theorem of the library `//brake:brake`, which the motion li
 
   | Inputs | Stops | Median error [2⁻⁵² T_opt] | 99th percentile | Worst | Misses | Worst miss |
   |---|---:|---:|---:|---:|---:|---:|
-  | Ordinary limits (`ci`) | 20,000 | 0.24 (before: 3.98) | 1.63 | 2.81 | 0 | — |
-  | Random, whole range (`wide`) | 16,151 | 0.10 (3.99) | 1.32 | 4.46 | 11 | 5.2e-8 |
+  | Ordinary limits (`ci`) | 20,000 | 0.24 | 1.64 | 3.71 | 0 | — |
+  | Random, whole range (`wide`) | 16,132 | 0.10 | 1.31 | 3.29 | 15 | 5.2e-8 |
   | Boundary cases (`edges`) | 10,092 | 0.12 | 4.59 | 4.78 | 66 | 7.1e-8 |
+  | Inside a stop: first ramp | 2,000 | 0.26 | 1.30 | 1.91 | 0 | — |
+  | Inside a stop: hold | 2,000 | 0.30 | 1.18 | 1.57 | 0 | — |
+  | Inside a stop: last ramp | 2,000 | 3.77 | 4.72 | 5.04 | 0 | — |
 
-  "Before" is the older path, which rounds every time downward. It missed in 367 of the
-  random cases, by up to `3.6e-6`.
+  About half the states of a last ramp take the older path, which rounds every time downward and so is about 4 units
+  off. On random stops that path had a median of 4.0, on inputs without the states that slow down already.
   With `--expect`, CI fails if random stops get less accurate again, which the contract would allow.
 
 The stop has not been timed on the PC of [docs/benchmark.md](../../docs/benchmark.md) since; that page also has the

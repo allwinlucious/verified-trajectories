@@ -59,7 +59,7 @@ an equality. Its envelope keeps the velocity within `±v_max` because the state 
 monotonically to 0.
 
 [`tests/check.py`](../tests/check.py) with `brake --oracle` finds `T_opt` numerically: exact integrals of the piecewise-linear
-envelopes, then bisection. It matches Ruckig's time-optimal stop on all 20,000 states, to a relative `1.8e-9`,
+envelopes, then bisection. It matches Ruckig's time-optimal stop on all 24,749 states, to a relative `4.2e-9`,
 which is the bisection's tolerance.
 
 ## The profile
@@ -195,7 +195,8 @@ several units in the last place, so the stop ends a little before rest, and the 
 them only if a few tests prove guarantees 1 to 4 and 6 for exactly these numbers. In the coordinates of the
 construction above, with `p' = b + j d1` for the returned `d1` and `u = 2⁻⁵³`, the tests give, over the reals:
 
-- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`: the acceleration limit, and no velocity beyond the start's;
+- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`, which on the last ramp of a stop, where the two agree up to rounding, is
+  told by the sign of a compensated `q − b²`: the acceleration limit, and no velocity beyond the start's;
 - `|p'² + p' j d2 − q| ≤ k u q`: the area under the acceleration is the velocity to remove;
 - `|p' − j d3| ≤ 5u p'`: the last ramp ends at rest;
 - `p' ≥ a_max (1 − c u)`, or `q − p'² ≤ 2·10⁻⁹ q`: the peak is the optimal one, or close enough to it that the
@@ -207,7 +208,7 @@ Here `k + c ≤ 15.4`, which leaves guarantee 6 unchanged. The tests run in floa
 rounding of a phase time can move the end by `1e-8`, nearby floats are tried in the same way. Only where that too is
 too close to tell are the tests decided in exact arithmetic (`slow`). If no candidate passes, the times rounded
 downward are returned as before, so an answer never depends on a test passing. That is the case for states near the
-smallest floats.
+smallest floats, and for those a rounding past the last ramp of a stop, where the other first jerk is the right one.
 
 ## The program, for tests
 
@@ -233,7 +234,7 @@ function.
 [`tests/cases.py`](../tests/cases.py) with `brake` draws 20,000 random states within the limits and runs Ruckig's
 time-optimal stop (velocity interface, target velocity and acceleration 0):
 
-- No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound uses **99.95 %** of it.
+- No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound comes within 0.0001 % of it.
 - On these states the two-phase stop of `Brake.exists_stop` is at most **1.67×** as long as the optimal stop.
 
 `tests/check.py brake CASES RESULTS --strict` checks the binary's rows, including which inputs

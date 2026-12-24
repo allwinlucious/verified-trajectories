@@ -114,8 +114,8 @@ The safety guarantee: **from any state within the limits whose speed is still wi
 
 | Problem | What gets proved | Status |
 |---|---|---|
-| Stop from `(v, a)` under acceleration + jerk limits | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 20,000 states) | ✅ |
-| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j`, and from no other state (`Brake.exists_stop`, `Brake.exists_stop_iff`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
+| Stop from `(v, a)` under acceleration + jerk limits | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 24,749 states) | ✅ |
+| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j`, and from no other state (`Brake.exists_stop`, `Brake.exists_stop_iff`; Ruckig's optimal stops come within 0.0001 % of it) | ✅ |
 | Many axes | From states within the limits on every axis, all axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
 
 ## Blends
@@ -159,7 +159,7 @@ turn and never stops.
 | Position control, rest to rest | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | S-curve (jerk-limited velocity) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | 7-phase jerk-limited position | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |
-| Braking | ✅ every stop within the proved bound (up to 99.95 %); the proved optimal stop matches Ruckig's on all 20,000 states |
+| Braking | ✅ every stop within the proved bound (within 0.0001 % of it); the proved optimal stop matches Ruckig's on all 24,749 states |
 | Blends | Ruckig has no blends; the baseline is stopping at `B`, 30–55 % slower than the numerical jerk-limited blend ([comparison](docs/ruckig-comparison.md)) |
 
 ## Open questions

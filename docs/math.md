@@ -96,7 +96,7 @@ T_stop = v_max / a_max + 2 · a_max / j        e.g. 1 m/s, 10 m/s², 1000 m/s³ 
 (`exists_stop`). The third condition is the speed once the acceleration is gone; without it there is no stop
 (`exists_stop_iff`). The time-optimal stop exists: it is the least time for which the velocity change fits between the
 two acceleration envelopes the jerk limit allows (`optimal_stop`). `n` axes all stop by the largest of their bounds
-(`all_stop`). Ruckig's stops stay under the bound, using up to 99.95 % of it.
+(`all_stop`). Ruckig's stops stay under the bound, up to within 0.0001 % of it.
 
 ## Blends through a corner
 

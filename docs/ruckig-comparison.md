@@ -8,11 +8,11 @@ is `T*`, the optimum of the specs, not Ruckig's answer.
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) gives the same inputs to each binary and to Ruckig: the cases that
 continuous integration gives Ruckig, random cases over the whole accepted range (limits in `[1e-6, 1e9)`, durations up
-to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,289 cases**, of
-which Ruckig answers 398,820. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
+to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,270 cases**, of
+which Ruckig answers 398,807. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
 for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers (for
 speed see [benchmark.md](benchmark.md)). The guaranteed stop was compared again later that day, under emulation, when it
-began to accept every state that can stop, which added 2,004 boundary cases. Raw results: [ruckig-range.json](ruckig-range.json),
+began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](ruckig-range.json),
 [ruckig-replay.json](ruckig-replay.json).
 
 ### Durations
@@ -26,7 +26,7 @@ Errors are in units of `2^-52 · T*`. "Longer" and "shorter" count Ruckig durati
 | Position, rest to rest | 33,457 | 357 | 0.94 | 0.19 / 0.23 | 0 | 0 |
 | Velocity, jerk limit | 42,602 | 558 | 1.19 | 0.19 / 0.17 | 0 | 0 |
 | Position, jerk limit, rest to rest | 44,068 | 671 | 1.26 | 0.17 / 0.44 | 0 | 829 |
-| Guaranteed stop | 46,243 | 359 | **4.78** | 0.10 / 0.26 | 0 | 35 |
+| Guaranteed stop | 46,224 | 353 | **4.78** | 0.10 / 0.26 | 0 | 35 |
 | Velocity, any state | 53,579 | 3,859 | 1.00 | 0.35 / 0.30 | 12 | 1,086 |
 | Position, any state | 45,212 | 2,010 | 0.99 | 0.35 / 0.31 | 19 | 1,396 |
 | Position, jerk limit, moving states | 51,584 | 1,982 | 0.98 | 0.30 / 0.34 | 993 | 1,366 |
@@ -43,9 +43,9 @@ Redraw with `docker compose run --rm py python tools/benchmark.py ruckig`.
 The comparison above judges Ruckig's end state by the floating-point values Ruckig reports. To compare like with like,
 [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) replays Ruckig's returned phases in exact arithmetic, as the
 checkers do for the binaries. It uses the public Python package (0.19.4), which is not the pinned commit, and keeps only
-the cases where both give the same duration bit for bit, up to 7,000 s: **398,336 cases**. On native x86-64
+the cases where both give the same duration bit for bit, up to 7,000 s: **398,322 cases**. On native x86-64
 the two agree on every such case; the earlier run on an ARM Mac had to leave out 10,592, and the later one of the
-stops 13. An end state "misses" if it
+stops 14. An end state "misses" if it
 is more than `1e-8 · max(1, |target|)` from the target.
 
 | Problem | End misses, binary | End misses, Ruckig | Worst miss, binary | Worst miss, Ruckig | Ruckig past a limit by more than 1e-9 of it |
@@ -54,7 +54,7 @@ is more than `1e-8 · max(1, |target|)` from the target.
 | Position, rest to rest | 0 | 0 | — | — | 0 |
 | Velocity, jerk limit | 0 | 0 | — | — | 2 |
 | Position, jerk limit, rest to rest | 0 | 0 | — | — | 0 |
-| Guaranteed stop | 26 | 46 | 3.4e-8 | 7.0e-8 | 0 |
+| Guaranteed stop | 26 | 48 | 3.4e-8 | 1.8e-7 | 0 |
 | Velocity, any state | **138** | 78 | 2.1e-4 | 2.0e-4 | 56 |
 | Position, any state | **143** | 48 | **6.7e-5** | 9.3e-6 | 7 |
 | Position, jerk limit, moving states | **33** | 21 | 1.9e-4 | 1.4e-4 | 60 |
@@ -65,13 +65,14 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 ## Where the binaries are worse
 
 - **Braking durations, the slowest percent.** The stop binary is typically nearer to `T*` than Ruckig (median 0.10 units
-  against 0.26 on random cases, 0.24 against 0.28 on the CI cases), but its 99th percentile is higher (1.32 against
-  0.98, and 1.63 against 1.07): the stop must also keep the limits and the bound on its duration exactly, which can cost
+  against 0.26 on random cases, 0.24 against 0.28 on the CI cases), but its 99th percentile is higher (1.31 against
+  1.02, and 1.64 against 1.11): the stop must also keep the limits and the bound on its duration exactly, which can cost
   a unit or two. All of this is tiny (under `1.1e-15` relative); the binary's worst, 4.78, is within its proved 8.
-  Ruckig's worst on the CI cases is 15.1.
+  Ruckig's worst on the CI cases is 5.4. In the last ramp of a stop, about half the states make the binary round its
+  times downward, which costs about 4 units ([notes](../rattle/brake/NOTES.md#checker-results-verified-binary)).
 - **End states at large limits.** Where Ruckig answers too, the three binaries for moving states end away from the target
   more often, and for position from any state much farther (table above). Over every case the binaries answer, including
-  those Ruckig cannot, the worst misses are `7.1e-8` (stop, which misses in 77 of 46,243 cases), `7.4e-4` (velocity), `1.4e-3` (position, any state),
+  those Ruckig cannot, the worst misses are `7.1e-8` (stop, which misses in 81 of 46,224 cases), `7.4e-4` (velocity), `1.4e-3` (position, any state),
   `1.6e-3` (velocity, any state) and `2.1e-3` (position, moving states). All are within the proved tolerances, which
   are relative to the limits: at limits near `1e9` and moves near `7e3 s`, rounding the phase times to binary64 costs
   that much. On the CI cases neither side misses at all.
@@ -85,7 +86,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 
 ## Where Ruckig differs from the spec
 
-- **No answer.** 10,331 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
+- **No answer.** 10,325 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
   magnitudes far from ordinary robotics, but not all: 61 have every nonzero number between `0.001` and `10,000`. Some
   depend on the platform; `position` with `D = 1.9999999999999996`, `V = A = J = 1` fails in the x86-64 build and works
   in the arm64 build.
@@ -110,7 +111,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 | Problem | Cases | What the tests found |
 |---|---:|---|
 | Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
-| Braking, proved bound and optimal stop | 20,000 admissible states | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **99.9543%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 20,000 states, with a worst relative difference of **1.75 × 10⁻⁹**. |
+| Braking, proved bound and optimal stop | 24,749 states that can stop, 4,749 of them slowing down already | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **100.0000%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 24,749 states, with a worst relative difference of **4.2 × 10⁻⁹**. |
 | Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
 
 The many-axis synchronization modes and per-axis settings have a separate exact reference and oracle run: see the
