@@ -87,14 +87,18 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
     answers 12,712, all with a least time above 7000 s or limits outside the range. `straight` refuses some moves inside
     the documented rounding band at 7000 s.
 
-16. **The library accepts a speed just past the tolerance. Not fixed yet.** `position 0 1.000000000001 -2e-8 -> 5 0 0`,
-    limits `1 1 1`: `v0` is over `(1 + 1e-12) v_max`, so the spec wants `ErrorInvalidInput`. The settled speed is a
-    little lower and within the tolerance, and rounded up it raises the limit to `v0` (`rattle/motion/src/plan.rt`,
-    `position_jerk`). The motion keeps the proved bounds. Test: `test_a_speed_just_past_the_tolerance` (expected failure).
+16. **Fixed: the library accepted a speed just past the tolerance.** `position 0 1.000000000001 -2e-8 -> 5 0 0`,
+    limits `1 1 1`: `v0` is over `(1 + 1e-12) v_max`, so the spec wants `ErrorInvalidInput`; the settled speed is within
+    the tolerance and, rounded up, raised the limit to `v0`. `plan` now tests `v0` first, and the contract says so
+    (`Near` in `rattle/motion/specs/Lib.antt`). On inputs aimed at the tolerance the old build gives 382 wrong statuses
+    in 93,000 cases, the new one 0 in 95,000. Test: `test_a_speed_just_past_the_tolerance`.
 17. **Planning again every millisecond from the sample may never reach a moving target.** `position 0 0 0 -> 0 1 0`,
     limits `1 1 inf`: 2.41 s planned, still going after 7,343 cycles. Of 44 moves to a moving target 31 never arrive
     (26 with Ruckig); of 65 to rest, none fail in either. Under velocity control 3 of 15 never arrive, 0 with Ruckig.
-    The cause is the jump of `T*` (finding 9). The header and the spec now say to keep the plan and sample it.
+    The cause is the jump of `T*` (finding 9). **The tolerance now allowed there does not cure it:** 34 moves do not
+    arrive before and after it (seed 930, 60 and 59 moves to a moving target, 1.08 M steps each). A sampled position is
+    rounded by about 1e-16, far more than the end tolerance of a short remaining move, `4·2⁻⁵²·v_max·T`. Ruckig's time
+    grows from the same states too. The header and the spec say to keep the plan and sample it.
 18. **Python wrapper, fixed.** `target=(1, 0)` planned with a missing acceleration of 0; it is now `InvalidInput`, as are
     numbers too large for binary64. Refusals say what is wrong.
 19. **The process dies when a thread's first call finds no memory for its 8 MiB stack** (SIGTRAP; expected-failure
@@ -120,7 +124,7 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 
 - **Aimed stress of the general solver was stopped before its report.** `tests/stress_general.py` and its test are
   uncommitted and not reviewed; no results are claimed beyond the 176,000 `stress.py` cases above.
-- Finding 16 (tolerance in `plan.rt`) is not fixed. Finding 3 stays and is listed in the spec.
+- Finding 3 stays and is listed in the spec.
 - `docs/progress.md`, `docs/status.toml`, the README and the speed notes do not have finding 23's numbers yet.
 - CI does not run the new test files, except `test_*_checker.py`.
 - The 599,900 library cases ran on the first build; the build with finding 23 had 12,552 here.

@@ -126,3 +126,15 @@ The comparison with Ruckig over the current range is in [docs/ruckig-comparison.
 from the earlier corpus and its narrower range. On it, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
 at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1 × 10¹⁵ ulp for Ruckig
 (`vs00162_zero_collapse`, returning zero for approximately `10⁻¹⁶ s`).
+
+## Near a jump of `T*`
+
+Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
+for a velocity change `e` within the end tolerance there. `exactly` is the solver without that rule and keeps its contract.
+`ramps::guess::aside` estimates in floating point whether the velocity change is next to the jump, and nothing is claimed about it:
+a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, three quarters of the tolerance away, and
+takes that answer only if two exact tests pass: `ramps::near::closes`, the phases end within the tolerance of the asked
+velocity change, and `ramps::near::saves`, they are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time. The
+proof is in `proofs/Near.antt`.
+
+Outside the jump the answers are unchanged: 5,419 of 490,000 stress cases differ from the build before, all of them allowed by this rule.

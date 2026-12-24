@@ -138,3 +138,15 @@ divides the absolute error by the binary64 spacing at T*. The largest error was 
 (`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
 and counted by the position-state oracle checker, is 133 ulp (`p06816`, as reported by `tests/check.py position_state … --oracle`); including those known
 differences its largest raw error is on a case where it returns the direct-ramp duration at the jump discontinuity.
+
+## Near a jump of `T*`
+
+Where the two velocities have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
+for a displacement `e` within the end tolerance there. `exactly` is the solver without that rule and keeps its contract.
+`ramps::guess::aside` estimates in floating point whether the displacement is next to the jump, and nothing is claimed about it:
+a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, three quarters of the tolerance away, and
+takes that answer only if two exact tests pass: `ramps::near::closes`, the phases end within the tolerance of the asked
+displacement, and `ramps::near::saves`, they are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time. The
+proof is in `proofs/Near.antt`.
+
+Outside the jump the answers are unchanged: 5,275 of 556,000 stress cases differ from the build before, all of them allowed by this rule.
