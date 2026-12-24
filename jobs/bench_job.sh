@@ -10,8 +10,8 @@
 # for the spec tests). When Rattle is present in build/, always builds fresh binaries into build/bench-bins
 # and never writes into a user-supplied BIN_DIR.
 #
-# position_jerk_general and multi_axis are not measured here: tools/benchmark.py has no cases for them. Their times are
-# in docs/general-solver-speed.md and rattle/multi_axis/NOTES.md.
+# multi_axis is not measured here; tools/library_speed.py times it, with the C library. fixed_duration and moving_axes
+# are timed by neither.
 #
 # Outputs:
 #   build/benchmark-native.json  (structured timings, startup, counts, and binary sha256s)
@@ -82,7 +82,7 @@ if [ "$has_rattle" -eq 1 ]; then
   docker compose -p "$PROJECT" build rattle
   docker compose -p "$PROJECT" run --rm -T \
     -v "$RUN_BIN_DIR:/bins" \
-    rattle sh -c 'cd rattle && bazel build //... && for p in velocity position scurve position_jerk brake velocity_state position_state position_jerk_state; do b="bazel-bin/$p/${p}_cli"; if [ $p = brake ]; then b=bazel-bin/$p/$p; fi; if [ -x "$b" ]; then install -m 755 "$b" "/bins/${p}-bin"; fi; done'
+    rattle sh -c 'cd rattle && bazel build //... && for p in velocity position scurve position_jerk brake velocity_state position_state position_jerk_state position_jerk_general; do b="bazel-bin/$p/${p}_cli"; if [ $p = brake ]; then b=bazel-bin/$p/$p; fi; if [ -x "$b" ]; then install -m 755 "$b" "/bins/${p}-bin"; fi; done'
 else
   [ -d "$BIN_DIR" ] || { echo "BIN_DIR does not exist: $BIN_DIR" >&2; exit 1; }
   RUN_BIN_DIR=$(cd "$BIN_DIR" && pwd)
