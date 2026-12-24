@@ -2,16 +2,23 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../media/gantry-dark.gif">
-  <img src="../media/gantry-light.gif" alt="A three-axis gantry picks three boxes and stacks them. Beside it: the gripper's path in 3D and the three axes' motion as shares of their limits. Planned by Ruckig, not by verified code.">
+  <img src="../media/gantry-light.gif" alt="A three-axis gantry picks three boxes and stacks them. Beside it: the gripper's path in 3D and the three axes' motion as shares of their limits. Planned by this repository's verified binary for joints that already move.">
 </picture>
 
-**Planned by Ruckig, not by verified code.** Ruckig also synchronises the axes. The gripper doesn't stop above the
-boxes: it passes those points while already moving up or down, which rounds the corners of its path. That is why this
-demo is still on Ruckig: the verified binary for several joints only moves from rest to rest.
+**Planned by this repository's verified binary [`moving_axes`](../../rattle/moving_axes/NOTES.md)**, one call per move. The
+gripper doesn't stop above the boxes: it passes those points while already moving up or down, which rounds the corners
+of its path, and it passes the middle of each crossing at full speed. All three axes take exactly the same time for each
+move, and no common duration is shorter, to one binary64 number.
+
+The middle point is there for the lift. It starts a crossing rising and ends it descending, and the planner limits
+speed, acceleration and jerk, but **not where an axis goes on the way**. Without that point the lift would spend the time
+on a detour above its end stop. `checks.json` shows that every axis stays in its range; that is checked, not proved.
 
 ```sh
 examples/run.sh gantry
 ```
+
+This replays the binary's recorded answers in [`answers.json`](answers.json).
 
 Kinematic playback: nothing is simulated, and collisions are not checked. Grasping is only drawn: a held box is placed
 at the gripper. Results: [`checks.json`](checks.json).

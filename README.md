@@ -60,11 +60,11 @@
 <a href="examples/gantry/README.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/gantry-dark.gif">
-  <img src="examples/media/gantry-light.gif" width="440" alt="A gantry picks three boxes and stacks them. Planned by Ruckig, not by our proved code">
+  <img src="examples/media/gantry-light.gif" width="440" alt="A gantry picks three boxes and stacks them. Planned by the proved binary moving_axes">
 </picture>
 </a>
 
-<b>Gantry, 3 axes</b><br><b>Planned by Ruckig</b>, our test oracle, not by our proved code.
+<b>Gantry, 3 axes</b><br>Planned by our proved <code>moving_axes</code>. It passes points without stopping.
 </td>
 </tr>
 </table>
@@ -207,15 +207,22 @@ Nine proved binaries each solve one problem for **one joint**:
 
 A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits,
 finishing together: on a straight line in joint space with the same phase times, or each on its own path with proved
-durations that agree within a factor `1 + 2⁻⁵²`, not exactly. All ten take limits below `1e9` and moves of at most
+durations that agree within a factor `1 + 2⁻⁵²`, not exactly.
+
+Two more bring joints that **already move** to their targets, with zero acceleration at both ends
+([spec](spec/fixed-duration.md)): [`fixed_duration`](rattle/fixed_duration/NOTES.md) takes one joint there in exactly the
+given time, or says truthfully that this time is impossible, and [`moving_axes`](rattle/moving_axes/NOTES.md) finds the
+earliest time that all joints can share, to one binary64 number.
+
+All twelve take limits below `1e9` and moves of at most
 `7e3 s`, and refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
 
 **Not yet:**
 
 - **No control loop.** The library plans and samples; it does not replan from cycle to cycle
   ([spec](spec/library-and-online-loop.md#the-first-version)).
-- **Several axes only from rest to rest.** No synchronizing of moving axes and no blends through a corner
-  ([math, partly proved](docs/math.md)).
+- **Several moving axes only with zero acceleration at both ends**, and without limits on where a joint goes on the way.
+  No blends through a corner ([math, partly proved](docs/math.md)).
 - **Worse than Ruckig in places** ([comparison](docs/ruckig-comparison.md)): the jerk-limited solvers for moving
   states are slower, the stop's duration is less accurate, and at very large limits end states miss the target by
   more (up to 0.002, inside the proved tolerance). Nothing is proved about running time.

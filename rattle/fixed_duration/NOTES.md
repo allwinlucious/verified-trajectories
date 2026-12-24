@@ -27,3 +27,11 @@ is what the other phases leave of `t`, so the duration is `t` by definition.
 | `lemmas/Drive` | five numbers that add up are a motion within the limits at every instant |
 | `lemmas/Exact`, `Outcome`, `Cases`, `Start` | the exact numbers of the program mean the real ones, one lemma for each way it ends |
 | `lemmas/Truth` | a refusal excludes every motion within the margin of the target |
+| `lemmas/Gaps` | the same for all real durations between two binary64 numbers, for [`moving_axes`](../moving_axes/NOTES.md) |
+
+## Tests and time
+
+[`tests/check_fixed_duration.py`](../../tests/check_fixed_duration.py) checks each row exactly and each refusal in 60-digit
+arithmetic. 6000 cases pass: 3725 motions, 2262 refused as impossible, 13 invalid. Every tenth of them takes 0.4 ms a call
+on average (`fixed_duration_cli --time-solver`, the fastest of three runs under x86-64 emulation on a Mac). No native
+timing has been taken, and no bound on the running time is proved.

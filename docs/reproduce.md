@@ -72,9 +72,13 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
 `tests/check.py velocity build/cases.txt results.txt --strict`.
 
+[`tests/check_fixed_duration.py`](../tests/check_fixed_duration.py) makes the cases for `fixed_duration` and `moving_axes`
+(`cases`, `cases-moving`), checks their answers (`check`) and compares the common durations with Ruckig's (`sync`,
+`against`). The [workflow](../.github/workflows/rattle.yml) has the commands.
+
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the ten binaries (not `position_jerk_general` or `multi_axis`) on 714,391
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the twelve binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration` or `moving_axes`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the README and the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
