@@ -10,10 +10,11 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
 # Each solver is a proved library and a text program over it (NAME_cli), brake too.
-solvers=(brake fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
+solvers=(brake fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state recovery scurve velocity velocity_state)
 # ramps is shared by solvers; motion is the library over them, controller the online loop over
-# motion and brake; ffi is the C interface of both.
-libraries=(ramps:ramps motion:motion controller:controller ffi:motion_ffi)
+# motion and brake; ffi is the C interface of both. determinism_and_steps is the pattern for
+# spec/determinism-and-running-time.md: it is proved, and nothing of it is in the shared library.
+libraries=(ramps:ramps motion:motion controller:controller ffi:motion_ffi determinism_and_steps:determinism_and_steps)
 expected=$(printf '%s\n' "${solvers[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
 found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
 if [ "$found" != "$expected" ]; then

@@ -1,0 +1,44 @@
+-- What `checked` says now covers what it said before.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+use Rattle.attack_position.specs as Old
+from Rattle.position.specs use Checked, P_TOL, Profile, unit
+from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use ℚ, nat, ◌*◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+
+-- The old room is at least 2^-64 and at least 12u d.
+pub wide : (d : Float) → (1 // (2 ^ 64) ≤ Old.P_TOL d) × (nat 12 * unit * val d ≤ Old.P_TOL d)
+wide d = pick (≤_dec (1 // (2 ^ 64)) (nat 12 * unit * val d))
+  where
+    share : ℚ
+    share = nat 12 * unit * val d
+    same : (x : ℚ) → x ≤ x
+    same x = lin tt (reify atom) unfold follows in tt
+    pick : (test : (1 // (2 ^ 64) ≤ nat 12 * unit * val d) ⊎ (nat 12 * unit * val d < 1 // (2 ^ 64)))
+        → let m = elim test as (λ _. ℚ) [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 64) ] in
+          (1 // (2 ^ 64) ≤ m) × (nat 12 * unit * val d ≤ m)
+    pick (inl big) = (big, same _)
+    pick (inr small) = (same _, total _ _ small)
+
+room : (d : Float) (x : ℚ) → x < P_TOL d → x < Old.P_TOL d
+room d x = pick (≤_dec (1 // (2 ^ 74)) (val d))
+  where
+    pick : (test : (1 // (2 ^ 74) ≤ val d) ⊎ (val d < 1 // (2 ^ 74)))
+        → x < (elim test as (λ _. ℚ) [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 74) ]) → x < Old.P_TOL d
+    pick (inl _) h = λ back. h (lin (back & (wide d).1) (reify atom) unfold follows in tt)
+    pick (inr _) h = λ back. h (lin (back & (wide d).0) (reify atom) unfold follows in tt)
+
+pub covers : (d v a t : Float) (r : Result (Option Profile) motion-Error) → Checked d v a t r → Old.Checked d v a t r
+covers d v a t (Err InvalidInput) h = h
+covers d v a t (Err TrajectoryDuration) h = h
+covers d v a t (Ok none) h = h
+covers d v a t (Ok (some p)) (i, long, inl (z, (finite, limits, timing, (near, flat), nothing))) =
+    (i, long, inl (z, (finite, limits, timing, (room d _ near, flat), nothing)))
+covers d v a t (Ok (some p)) (i, long, inr (duration, (finite, limits, timing, (near, flat), nothing, same))) =
+    (i, long, inr (duration, (finite, limits, timing, (room d _ near, flat), nothing, same)))

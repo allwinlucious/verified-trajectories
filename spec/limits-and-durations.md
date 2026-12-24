@@ -16,9 +16,12 @@ below `a_min` and the velocity still above `v_max` once it has risen to `a_min`,
 outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
 enough (`recoveryTime_isLeast`). `Trajectories.MinDuration` gives the finite candidates of the
 minimum and discrete durations for synchronized groups with symmetric limits and no recovery, and
-`Trajectories.SyncSearch` the search among them. Section 1's envelopes and closed form and its optimality, the
-explicit recovery for a narrow velocity range, the error bounds, kept rests, velocity control after a recovery
-and every float-level guarantee are to be proved. No binary implements this spec. The existing
+`Trajectories.SyncSearch` the search among them. Section 1's envelopes, the table of its closed form and its
+optimality are proved for every state within the limits and every valid target, with an explicit test and an
+explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
+`DirectionalClosed`); the table had one row too few and is corrected there. The explicit recovery for a narrow
+velocity range, the error bounds, kept rests, velocity control after a recovery and every float-level guarantee
+are to be proved. No binary implements this spec. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
@@ -79,15 +82,85 @@ hold is positive only at its full limit.
 
 | Branch | Equation |
 |---|---|
-| no holds | `x = p+z ∈ (0, P+N]`, `p = (x+c/x)/2`, `z = (x−c/x)/2`: `x⁴ + 4(l+r)x² − 4Wx − c² = 0`; `p ≤ P`, `z ≤ N` |
+| no holds | `x = p+z ∈ (0, P+N]`, `p = (x+c/x)/2`, `z = (x−c/x)/2`: `x⁴ + 4(l+r)x² − 4Wx − c² = 0`; `p ≤ P`, `z ≤ N`. Or `x = 0` (so `a0 ≤ af`) with `c = 0` and `W = 0`: the falling line has no length, the motion is one rising line and `T = af − a0` |
 | top hold | `p = P`, `y = z ≤ N`, `k = 0`: `(l+r+y²)(P²+c+y²) + 2Py(2r+y²) − 2PW = 0`, `h = (c+y²−P²)/P` |
 | bottom hold | `z = N`, `y = p ≤ P`, `h = 0`: `(l+r+y²)(N²−c+y²) + 2Ny(2l+y²) − 2NW = 0`, `k = (y²−c−N²)/N` |
 | both holds | `p = P`, `z = N`, `m` solves `(P+N)m² + PN(P+N)m + PN(Pl+Nr) − N l² − P r² − 2PNW = 0`, `h = (m−l−P²)/P`, `k = (m−r−N²)/N` |
 | cruise at `v_max` | `m = v_max`; the first extended ramp uses `P` and the last uses `N` (the `R` function of that spec, with that limit in place of `A`); fit the remaining time at `v_max` |
 
 The **lower envelope** is the mirror of the upper one: apply the mirror map of *Symmetries* to the input and limits,
-compute the upper envelope, and negate its displacement. These equations are derived by hand from the symmetric ones
-and **not proved**.
+compute the upper envelope, and negate its displacement.
+
+In every row the duration is `T = 2(p+z) + h + k + c' + af − a0`, with `c'` the cruise time, and the phases must
+also fit: `a0 ≤ p`, `−af ≤ z`, `0 ≤ p+z`, and a peak speed `m ≤ v_max` whenever `p > 0` and `z > 0`.
+
+**Proved** over the reals (`lean/Trajectories/Directional*.lean`), for any jerk limit `j` by the change of units
+`(D, v, a, limits)/j`, for every start state within the limits that passes its directional condition and every
+target that passes its own:
+
+- A row is a motion within all the limits (`Fits.motion`, with the acceleration `profile` written out and its at
+  most six switch times, `Fits.phased`), and no motion of the same duration goes further (`Upper.greatest`). At
+  every duration that joins the end states there is such a contact (`Domain.upper`). The rows of the table are
+  exactly these contacts (`root_iff_upper`), and they give finitely many durations (`root_finite`).
+- `T*` is the least duration that a row gives, for the axis or for its mirror: `closed_isLeast` and
+  `tStar_least_root`, with `tClosed_eq_min'` for the minimum of the finite set. Every end of an interval of
+  feasible durations is such a duration too (`frontier_subset_roots`).
+
+**Correction of the table.** *No holds* first asked for `x ∈ (0, P+N]`. A contact can have `x = 0`: one rising
+line from `a0` to `af`. With `x = 0` the quartic is `−c² = 0` and says nothing about `W`, so the row needs the
+two equations written above. The case that had no row at all is a move of no duration: an axis at rest at its
+target has `T* = 0`, its only contact has every phase zero, and none of the five rows as first written holds for
+it (`rest_missing`). Nothing else was missing: a `T* > 0` is always a row as first written, of the axis or of its
+mirror, because a rising line of positive length is the falling line of the mirrored axis, where
+`x = af − a0 > 0` (`tStar_written`). A program that reads the envelope of one direction only needs the `x = 0`
+case for every single rising line.
+
+### The test and the motion at a given duration
+
+`T*` is a root of a quartic. Whether a given `T` is feasible needs comparisons and square roots only. In the
+units `j = 1`, with `l`, `r`, `P`, `N` as above, let `S = T + a0 − af` and `e = r − l`. The contact with no speed
+limit is `free`:
+
+| Case, the first that holds | `p` | `z` | `h` | `k` |
+|---|---|---|---|---|
+| `S = 0` | `a0` | `−a0` | `0` | `0` |
+| `S²/4 − N S ≤ e ≤ P S − S²/4` | `S/4 + e/S` | `S/4 − e/S` | `0` | `0` |
+| `(P+N)² − N S ≤ e ≤ P S − (P+N)²` | `P` | `N` | `(e + N S − (P+N)²)/(P+N)` | `(P S − e − (P+N)²)/(P+N)` |
+| `(P−N) S/2 ≤ e` | `P` | `√(P S − e) − P` | `S − 2√(P S − e)` | `0` |
+| otherwise | `√(N S + e) − N` | `N` | `0` | `S − 2√(N S + e)` |
+
+**The end states can be joined in the time `T`** (`Joins`) exactly when
+
+    0 ≤ S,    e = 0 if S = 0,    −N S ≤ e ≤ P S,    a0 ≤ p,    −af ≤ z
+
+with `p`, `z` of `free`. This is exact: some acceleration within `[a_min, a_max]` and the jerk limit joins
+`(v0, a0)` to `(vf, af)` in the time `T` if and only if it holds (`joins_iff`), and `free` is the only contact
+without a cruise (`free_unique`).
+
+**The contact** at `T` is `free`, unless `p > 0`, `z > 0` and its peak speed `l + p² + p h` is above `v_max`. Then
+it is two ramps to `v_max` with a cruise between them: with `ramp(A, g) = (min(A, √g), max(0, g/A − A))`,
+
+    (p, h) = ramp(P, v_max − l),    (z, k) = ramp(N, v_max − r),    c' = S − (2(p+z) + h + k).
+
+**The reach** `reach(T)` is the displacement of the contact,
+
+    ((m + l)(2p + h) + (m + r)(2z + k))/2 + m c' − (l a0 + a0³/6) + (r af + af³/6),    m = l + p² + p h,
+
+and it is the greatest displacement of any motion of duration `T` (`reach_isGreatest`). `reachBack(T)` is the
+reach of the mirrored axis: negate `(v0, a0, vf, af)`, exchange `P` and `N`, and use `−v_min` for `v_max`.
+
+**A motion of duration `T` over `D` exists if and only if** the end states can be joined in the time `T` and
+
+    −reachBack(T) ≤ D ≤ reach(T)
+
+(`motion_iff`; `feasible_iff` for any jerk limit). The motion is then written out (`accel_motion`): with
+`x = (D + reachBack)/(reach + reachBack)`, or `0` if that denominator is `0`, its acceleration is `x` times that of
+the contact plus `1 − x` times that of the mirrored axis's contact, negated. It has at most twelve switch times and
+constant jerk within the limit between them (`accel_phased`, `betweenBreaks_card`).
+
+`T*` is the least `T` that passes this test (`tStar_isLeast_feasible`), and also the least `T` that joins the end
+states with `D = reach(T)` or `D = −reachBack(T)` (`tStar_isLeast_touch`): a duration is a row of the table exactly
+when it does (`mem_roots_iff`), so a candidate root can be checked without the quartic.
 
 Phase synchronization: along `pᵢ = p0ᵢ + uᵢ s`, an axis with `uᵢ < 0` bounds `ṡ` from above by `v_minᵢ/uᵢ` and from
 below by `v_maxᵢ/uᵢ`; likewise for acceleration.
@@ -185,6 +258,12 @@ settled speed at most `v_max`, velocity at its end at least `v_min`), `T_r = (a0
 change of a ramp from the larger acceleration limit to zero, `v_max − v_min ≥ max(a_max, |a_min|)²/(2j)`, these
 cases cover every state outside the limits: `Recovery.recoveryTime_isLeast` gives `T_r` for every state by cases
 (`RecoveryCases.lean`). For a narrower velocity range no explicit profile is proved.
+
+The program for one axis, its binary64 guarantees and the constants `ε_r = 2⁻⁵²`, `η_r = 2·2⁻¹⁰⁷⁴` for a fresh
+recovery are in [recovery-1dof.md](recovery-1dof.md). That program covers less than this section asks: for a
+narrower velocity range it returns no recovery but an error of its own, `ErrorVelocityRange`, which this spec does
+not have. Here a narrow range recovers like any other (the case "very narrow `[v_min, v_max]` with large `a_max`"
+below), so for those ranges the program does not meet this section, and proof obligation 2 stays open.
 
 ### The whole motion
 
@@ -323,7 +402,8 @@ fixed, a reference checker may use a numerically converged recovery optimum with
 ## Proof obligations
 
 1. The one-axis theorems again with `(v_min, v_max, a_min, a_max)`: existence under the new directional conditions,
-   optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking.
+   optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking. All proved
+   with a jerk limit (section 1); without a jerk limit only velocity control is (`Velocity1D`).
 2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
    profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`
    the limits can be kept.
@@ -365,8 +445,10 @@ fixed, a reference checker may use a numerically converged recovery optimum with
 
 ## Open questions
 
-- **Recovery comparison.** The Ruckig comparison has not been run for recovery. Ruckig's recovery may differ in
-  bounds 2 and 3 or in the total time; those differences must be listed after running it.
+- **Recovery comparison.** For one axis the comparison of the recovery itself is in
+  [recovery-1dof.md](recovery-1dof.md#comparison-with-ruckig): where Ruckig returns a trajectory it is within the
+  limits from `T_r` and keeps bounds 2 and 3, and for 4.9 % of the runs it returns an error. The total time, the
+  end state of the recovery and several axes have not been compared.
 - **Joint optimality.** Whether the two-part motion can be beaten by a motion satisfying 1–3 throughout with a later
   entry is expected in some cases and not characterized.
 - **Uniqueness** of the state at the end of a fastest recovery is not proved and is not required: the definition of

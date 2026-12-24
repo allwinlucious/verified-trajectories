@@ -1,0 +1,72 @@
+-- The old clause takes the answer that does not move.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, fin, of_bits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Ok
+from RattleIntegers.Integer use pos
+use Rattle.attack_position.specs as Old
+from Rattle.attack_position.specs.Lemmas.Covers use wide
+from Rattle.position.specs use Checked, Duration, Least, Limit, Profile, l_lo, t_lo
+from reals.Rational.Rat use abs, computes, ℚ, 𝟘, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 0 and 2^-65
+abbrev pub nought : Float
+nought = of_bits binary64 0
+
+abbrev pub short : Float
+short = of_bits binary64 4314448443020935168
+
+pub nought-val : val nought ≡ 𝟘
+unfolding val computes
+nought-val = refl
+
+pub short-val : val short ≡ 1 // (2 ^ 65)
+unfolding val computes
+short-val = refl
+
+lo-val : val l_lo ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+lo-val = refl
+
+time-val : val t_lo ≡ 4835703278458517 // (2 ^ 82)
+unfolding val computes
+time-val = refl
+
+-- |0 - 2^-65|
+pub size : abs (𝟘 - 1 // (2 ^ 65)) ≡ 1 // (2 ^ 65)
+size = O.abs_of_nonpos ℚ_algebra (𝟘 - 1 // (2 ^ 65)) (lin tt (reify atom) unfold follows in tt) ∙ ring (reify atom) (unfold alike in tt)
+
+-- A requested time of 0 is not a duration.
+never : Duration nought → ⊥
+never h = lin (h.1 & time-val & nought-val) (reify atom) unfold follows in tt
+
+pub stands : (d v a t : Float) (p : Profile) → d ≡ short → t ≡ nought → Checked d v a t (Ok (some p))
+    → Old.Checked d v a t (Ok (some (p.0, nought, nought)))
+stands d v a t p e z (i, long, inr (duration, _)) = absurd (never (subst Duration z duration))
+stands d v a t p e z (i, long, inl (begin, (finite, _, timing, _, _))) =
+    let n = nought-val in
+    let area : val nought * val nought * (val p.0 - val nought) ≡ 𝟘 =
+      (λ i. n i * n i * (val p.0 - n i)) ∙ ring (reify atom) (unfold alike in tt) in
+    let far : val d ≡ 1 // (2 ^ 65) = ap val e ∙ short-val in
+    let missed : abs (val nought * val nought * (val p.0 - val nought) - val d) ≡ 1 // (2 ^ 65) =
+      (λ i. abs (area i - far i)) ∙ size in
+    let v0 : 𝟘 ≤ val v = lin (i.1.1 & lo-val) (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val a = lin (i.2.1 & lo-val) (reify atom) unfold follows in tt in
+    let peak : val nought * val nought ≡ 𝟘 = (λ i. n i * n i) ∙ ring (reify atom) (unfold alike in tt) in
+    (i, long, inl (begin, ((finite.0, tt, tt),
+      (lin n (reify atom) unfold follows in tt, lin (n & a0) (reify atom) unfold follows in tt,
+       lin (peak & v0) (reify atom) unfold follows in tt),
+      (timing.0, timing.1, lin n (reify atom) unfold follows in tt, lin (n & timing.0) (reify atom) unfold follows in tt),
+      ((λ back. lin (back & missed & (wide d).0) (reify atom) unfold follows in tt), ring (reify atom) (unfold alike in tt)),
+      (λ _. (n, n)))))
+
+-- `Least` speaks of the time alone.
+pub least-too : (d v a t : Float) (p : Profile) → t ≡ nought → Least d v a t (Ok (some p)) → Least d v a t (Ok (some (p.0, nought, nought)))
+least-too d v a t p z (inl h) = inl h
+least-too d v a t p z (inr h) = absurd (never (subst Duration z h.0))

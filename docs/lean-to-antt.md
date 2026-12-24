@@ -121,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:163-175](../rattle/position/specs/Lib.antt#L163-L175)
+[rattle/position/specs/Lib.antt:160-172](../rattle/position/specs/Lib.antt#L160-L172)
 
 ```antt
 abbrev pub tolerance : ℚ
