@@ -12,7 +12,7 @@ import sys
 from collections import Counter
 from fractions import Fraction as Q
 
-from common import INVALID, TOO_LONG, U, compare_position_jerk_time, rows
+from common import INVALID, TOO_LONG, U, compare_position_jerk_time, require, rows
 
 MODES = ("together", "straight")
 L_LO, L_HI = 1e-6, 1e9
@@ -35,7 +35,7 @@ def cases(n=4000, seed=1):
             return (sign * log(-12, 6), log(-6, 8.9), log(-6, 8.9), log(-6, 8.9))
         if kind == "slow":
             return (sign * log(2, 5), log(-2, 0), log(-2, 0), log(-2, 0))
-        assert kind == "still"
+        require(kind == "still", f"unknown kind {kind}")
         return (rng.choice((0.0, -0.0)), log(-1, 1), log(-1, 1), log(0, 2))
 
     fixed = [
@@ -94,55 +94,55 @@ def beyond(t, problem):
 
 
 def check_error(mode, axes, status):
-    """Raises AssertionError unless `status` is a legal error, or an answer is allowed here."""
+    """Raises ValueError unless `status` is a legal error, or an answer is allowed here."""
     valid = len(axes) > 0 and all(map(valid_axis, axes))
-    assert (status == INVALID) == (not valid), f"{status}: the input is {'valid' if valid else 'invalid'}"
+    require((status == INVALID) == (not valid), f"{status}: the input is {'valid' if valid else 'invalid'}")
     if not valid:
         return
     if mode == "together":
         late = any(beyond(T_HI, (abs(Q(d)), Q(v), Q(a), Q(j))) for d, v, a, j in axes if d != 0)
-        assert (status == TOO_LONG) == late, f"{status}: {'too long' if late else 'short enough'}"
+        require((status == TOO_LONG) == late, f"{status}: {'too long' if late else 'short enough'}")
         return
     problem = line(axes)
     if status == TOO_LONG:
-        assert problem and beyond(T_HI * (1 - 2 * U), problem), "refused a move of 7000 s or less"
+        require(problem and beyond(T_HI * (1 - 2 * U), problem), "refused a move of 7000 s or less")
     else:
-        assert not problem or not beyond(T_HI, problem), "answered a move of more than 7000 s"
+        require(not problem or not beyond(T_HI, problem), "answered a move of more than 7000 s")
 
 
 def check_answer(mode, axes, profiles):
     """Every guarantee of an answer, exactly."""
-    assert len(profiles) == len(axes), "one profile per axis"
+    require(len(profiles) == len(axes), "one profile per axis")
     longest = max(abs(Q(axis[0])) for axis in axes)
     short = Q("1.1e-8") + longest / 2**48
     durations = []
     for index, (axis, profile) in enumerate(zip(axes, profiles)):
         d, v, a, j = map(Q, axis)
-        assert all(map(math.isfinite, profile)), "nonfinite number"
+        require(all(map(math.isfinite, profile)), "nonfinite number")
         r, h, c, k = map(Q, profile)
         where = f"axis {index}: "
-        assert r >= 0 and h >= 0 and c >= 0, where + "negative time"
-        assert abs(k) <= j, where + "jerk limit"
-        assert abs(k) * r <= (1 + 5 * U) * a, where + "acceleration limit"
-        assert abs(k) * r * (r + h) <= (1 + 5 * U) * v, where + "velocity limit"
-        assert k * d >= 0, where + "jerk against the distance"
+        require(r >= 0 and h >= 0 and c >= 0, where + "negative time")
+        require(abs(k) <= j, where + "jerk limit")
+        require(abs(k) * r <= (1 + 5 * U) * a, where + "acceleration limit")
+        require(abs(k) * r * (r + h) <= (1 + 5 * U) * v, where + "velocity limit")
+        require(k * d >= 0, where + "jerk against the distance")
         end = k * r * (r + h) * (2 * r + h + c)
-        assert abs(end) <= abs(d), where + "passes the target"
-        assert abs(end - d) <= short, where + "misses the target"
+        require(abs(end) <= abs(d), where + "passes the target")
+        require(abs(end - d) <= short, where + "misses the target")
         duration = 4 * r + 2 * h + c
-        assert duration <= T_HI * (1 + 2 * U) + ETA, where + "longer than 7000 s"
+        require(duration <= T_HI * (1 + 2 * U) + ETA, where + "longer than 7000 s")
         durations.append(duration)
     if mode == "straight":
-        assert len({tuple(profile[:3]) for profile in profiles}) == 1, "the times differ"
+        require(len({tuple(profile[:3]) for profile in profiles}) == 1, "the times differ")
         problems = [line(axes)] if line(axes) else []
     else:
         moving = [t for t, axis in zip(durations, axes) if t > 0]
-        assert all(t > 0 or abs(Q(axis[0])) <= short for t, axis in zip(durations, axes)), "an axis stays behind"
-        assert not moving or max(moving) <= (1 + 2 * U) * min(moving) + ETA, "no common duration"
+        require(all(t > 0 or abs(Q(axis[0])) <= short for t, axis in zip(durations, axes)), "an axis stays behind")
+        require(not moving or max(moving) <= (1 + 2 * U) * min(moving) + ETA, "no common duration")
         problems = [(abs(Q(d)), Q(v), Q(a), Q(j)) for d, v, a, j in axes if d != 0]
     slowest = max(durations)
     best = (slowest - ETA) / FACTOR
-    assert best <= 0 or any(not beyond_or_equal(best, problem) for problem in problems), "not time-optimal"
+    require(best <= 0 or any(not beyond_or_equal(best, problem) for problem in problems), "not time-optimal")
 
 
 def beyond_or_equal(t, problem):
@@ -155,11 +155,11 @@ def check_line(mode, axes, tokens):
     status, count, *numbers = tokens
     count = int(count)
     if status != "ok":
-        assert status in (INVALID, TOO_LONG) and count == 0 and not numbers, "malformed error"
+        require(status in (INVALID, TOO_LONG) and count == 0 and not numbers, "malformed error")
         check_error(mode, axes, status)
         return status
     check_error(mode, axes, status)
-    assert count == len(axes) and len(numbers) == 4 * count, "incomplete answer"
+    require(count == len(axes) and len(numbers) == 4 * count, "incomplete answer")
     profiles = [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(count)]
     check_answer(mode, axes, profiles)
     return status
@@ -168,8 +168,9 @@ def check_line(mode, axes, tokens):
 def read_cases(path):
     out = {}
     for _, (case_id, mode, count, *numbers) in rows(path, skip_input_comments=True):
-        assert mode in MODES and len(numbers) == 4 * int(count) and case_id not in out, "bad case"
+        require(mode in MODES and len(numbers) == 4 * int(count) and case_id not in out, "bad case")
         out[case_id] = (mode, [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(int(count))])
+    require(bool(out), f"{path}: no cases")
     return out
 
 
@@ -178,11 +179,11 @@ def check(case_path, result_path):
     tally, failures, seen = Counter(), [], set()
     for _, (case_id, *tokens) in rows(result_path):
         try:
-            assert case_id in expected and case_id not in seen, "unknown or repeated case"
+            require(case_id in expected and case_id not in seen, "unknown or repeated case")
             seen.add(case_id)
             mode, axes = expected[case_id]
             tally[mode, check_line(mode, axes, tokens)] += 1
-        except (AssertionError, ValueError) as error:
+        except (ValueError, OverflowError) as error:
             failures.append(f"{case_id}: {error}")
     failures += [f"{case_id}: no result" for case_id in expected.keys() - seen]
     for (mode, status), count in sorted(tally.items()):

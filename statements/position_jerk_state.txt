@@ -29,6 +29,10 @@ use crate::nat::{ D, at_most, constant, decode, minus };
   ensures optimal { specs.Answer d v0 vf v a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/position_jerk_state/src/guess.rt
+#![dialect(Rust)]
+#[total] pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) ->(u64, u64, u64, u64, u64, u64)
+
 == rattle/position_jerk_state/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
@@ -46,6 +50,279 @@ use position_jerk_state::guess;
 #![dialect(Rust)]
 fn main()
 calls check::Error, check::fastest
+
+== rattle/position_jerk_state/src/motion.rt
+#![dialect(Rattle)]
+use crate::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, 𝟘 as qzero };
+#[total] pub fn term_le(c: &D, w: &D, y: &D) -> bool
+  requires { (c.now.1 ≤ 20000000)
+  × (w.now.1 ≤ 20000000)
+  × (y.now.1 ≤ 20000000) }
+  ensures { (qzero ≼ w.now.0) → specs.TermLe c.now.0 w.now.0 y.now.0 result }
+#[total] pub fn le_term(y: &D, c: &D, w: &D) -> bool
+  requires { (c.now.1 ≤ 20000000)
+  × (w.now.1 ≤ 20000000)
+  × (y.now.1 ≤ 20000000) }
+  ensures { (qzero ≼ w.now.0) → specs.LeTerm y.now.0 c.now.0 w.now.0 result }
+#[total] pub fn sum2_le(q: &D, c1: &D, w1: &D, c2: &D, w2: &D, x: &D) -> bool
+  requires
+    { (q.now.1 ≤ 1000000)
+  × (c1.now.1 ≤ 1000000)
+  × (w1.now.1 ≤ 1000000)
+  × (c2.now.1 ≤ 1000000)
+  × (w2.now.1 ≤ 1000000)
+  × (x.now.1 ≤ 1000000) }
+  ensures
+    { (qzero ≼ w1.now.0) → (qzero ≼ w2.now.0) → specs.Sum2Le q.now.0 c1.now.0 w1.now.0 c2.now.0 w2.now.0 x.now.0
+  result }
+#[total] pub fn b_le(d: &D, v0: &D, vf: &D, a: &D, j: &D, m: &D) -> bool
+  requires
+    { (d.now.1 ≤ 4000)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (m.now.1 ≤ 6000) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ m.now.0) → (vf.now.0 ≼ m.now.0) → specs.BLe d.now.0 a.now.0
+  j.now.0 v0.now.0 vf.now.0 m.now.0 result }
+#[total] pub fn d0_cmp(d: &D, v0: &D, vf: &D, a: &D, j: &D) ->(bool, bool)
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → specs.D0Cmp d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 result }
+#[total] pub fn find_lin(y: &D, q: &D, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+  requires
+    { (lo < hi)
+  × (hi ≤ specs.top)
+  × (y.now.1 ≤ 8000)
+  × (q.now.1 ≤ 40000)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures { specs.BracketLin y.now.0 q.now.0 lo hi result }
+#[total] pub fn reaches(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, m: &D) -> bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (cap.now.1 ≤ 1074)
+  × (m.now.1 ≤ 6000) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0) → specs.Reaches d.now.0
+  v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search m.now.0 result }
+#[total] pub fn find_rise(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, lo: u64, hi: u64
+  , guess: u64, step: u64) -> u64
+  requires
+    { (lo < hi)
+  × (hi ≤ specs.top)
+  × (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (cap.now.1 ≤ 1074)
+  × (vi.now.1 ≤ 1074)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0) → specs.Last d.now.0
+  v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.riseAt vi.now.0 j.now.0 x) lo hi result }
+#[total] pub fn find_hold(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, r: u64, lo: u64,
+  hi: u64, guess: u64, step: u64) -> u64
+  requires
+    { (lo < hi)
+  × (hi ≤ specs.top)
+  × (r < specs.top)
+  × (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (cap.now.1 ≤ 1074)
+  × (vi.now.1 ≤ 1074)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0) → specs.Last d.now.0
+  v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search (λ x. specs.holdAt vi.now.0 j.now.0 r x) lo hi result }
+#[total] pub fn ramp(d: &D, v0: &D, vf: &D, a: &D, j: &D, cap: &D, search: bool, vi: &D, rise: u64, hold: u64,
+  sat: u64) ->(u64, u64)
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (cap.now.1 ≤ 1074)
+  × (vi.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0) → specs.RampPicked
+  d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 cap.now.0 search vi.now.0 result.0 result.1 }
+#[total] pub fn find_cruise(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, lo: u64, hi: u64, guess: u64, step: u64
+  ) -> u64
+  requires
+    { (lo < hi)
+  × (hi ≤ specs.top)
+  × (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0) → specs.CruiseLast d.now.0
+  v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 lo hi result }
+#[total] pub fn brief(w: &D, a: &D, j: &D) -> bool
+  requires { (w.now.1 ≤ 5000)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (qzero ≼ w.now.0) → specs.Brief a.now.0 j.now.0 w.now.0 result }
+#[total] pub fn cruise_brief(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D) -> bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0) → specs.CruiseBrief d.now.0
+  v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result }
+#[total] pub fn root_brief(d: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures { specs.RootBrief d.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 result }
+#[total] pub fn fits(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, direct: bool, cruise: bool) -> bool
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0) → specs.Fits d.now.0
+  v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 direct cruise result }
+#[total] pub fn above_floor(v0: &D, v: &D, j: &D, r1: u64, h1: u64, r2: u64, h2: u64) -> bool
+  requires { (v0.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures { result ≡ true → specs.Floor v0.now.0 v.now.0 j.now.0 r1 h1 r2 h2 }
+#[total] pub fn surely_short(d: &D, v: &D, a: &D, j: &D) -> bool
+  requires { (d.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures { result ≡ true → specs.Quick d.now.0 v.now.0 a.now.0 j.now.0 }
+#[total] pub fn settle(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, cap: &D, search: bool, r1: u64, h1: u64, r2
+  : u64, h2: u64) -> u64
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (cap.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ cap.now.0) → (vf.now.0 ≼ cap.now.0) → specs.Settled d.now.0
+  v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 cap.now.0 search r1 h1 r2 h2 result }
+#[total] pub fn within_time(r1: u64, h1: u64, c: u64, r2: u64, h2: u64) -> bool
+  ensures { result ≡ true → specs.total r1 h1 c r2 h2 ≼ specs.longest }
+  ensures back { result ≡ false → specs.longest ≺ specs.total r1 h1 c r2 h2 }
+#[total] pub fn solve_upper<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g:(u64, u64, u64, u64, u64,
+  u64)) -> Option<(u64, u64, u64, u64, u64)>
+  where l >= 1, logic l
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0) → specs.Upper d.now.0
+  v0.now.0 vf.now.0 a.now.0 j.now.0 → specs.Solved d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0 result }
+#[total] pub fn solve<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, g:(u64, u64, u64, u64, u64, u64)) ->
+  Option<(u64, u64, u64, u64, u64, bool)>
+  where l >= 1, logic l
+  requires
+    { (d.now.1 ≤ 1074)
+  × (v0.now.1 ≤ 1074)
+  × (vf.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  ensures
+    { (qzero ≺ a.now.0) → (qzero ≺ j.now.0) → (v0.now.0 ≼ v.now.0) → (vf.now.0 ≼ v.now.0) → (qzero ≼ v.now.0 ⊞
+  v0.now.0) → (qzero ≼ v.now.0 ⊞ vf.now.0) → specs.SolvedAny d.now.0 v0.now.0 vf.now.0 v.now.0 a.now.0 j.now.0
+  result }
+
+== rattle/position_jerk_state/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.position_jerk_state.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[total] pub fn word(x: u64) -> Vec<u64>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u64], k: u64, y: &[u64], carry: u64) -> Vec<u64>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u64], y: &[u64]) -> Vec<u64>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u64], y: &[u64], borrow: u64) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u64], k: u64) -> Vec<u64>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u64>, n: Vec<u64>, r: u64, e: u64, ghost within: { r ≤ e }, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n r e. (specs.dyad p n r, e) }; }
 
 == rattle/position_jerk_state/specs/Checks.antt
 from reals.Dedekind use ℝ

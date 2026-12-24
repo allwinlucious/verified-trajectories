@@ -1,14 +1,35 @@
-"""List targets whose published executable comes from their own Rattle verdict."""
+"""Lists the crates that this build proves: programs that come from their own verdict, and libraries whose theorem it checks."""
+
+def _only(target, mnemonic):
+    found = [a for a in target.actions if a.mnemonic == mnemonic]
+    if len(found) != 1:
+        fail("%s needs one %s action, and has %d" % (target.label, mnemonic, len(found)))
+    return found[0]
+
+def _check_program(target):
+    binary = target.files_to_run.executable
+    publish = _only(target, "RattlePublish")
+    verdict = [f for f in _only(target, "RattleVerdict").outputs.to_list() if f.path == binary.path + ".verdict"]
+    if not verdict or publish.inputs.to_list() != verdict or publish.outputs.to_list() != [binary]:
+        fail("%s does not publish its own verdict" % target.label)
+
+def _check_library(target):
+    # The typing step reads the crate's theorem, and building the library has to run it.
+    theorem = [f for f in _only(target, "RattleTheorem").outputs.to_list() if f.extension == "theorem"]
+    typing = _only(target, "RattleTyping")
+    typed = [f for f in typing.outputs.to_list() if f.extension == "typing"]
+    if len(theorem) != 1 or theorem[0] not in typing.inputs.to_list():
+        fail("%s does not type check its own theorem" % target.label)
+    if len(typed) != 1 or typed[0] not in target.files.to_list():
+        fail("building %s does not check its proofs" % target.label)
 
 def format(target):
-    label = "//%s:%s" % (target.label.package, target.label.name)
-    binary = target.files_to_run.executable
-    verdicts = [a for a in target.actions if a.mnemonic == "RattleVerdict"]
-    publishes = [a for a in target.actions if a.mnemonic == "RattlePublish"]
-    if len(verdicts) != 1 or len(publishes) != 1:
-        fail("%s needs one RattleVerdict and one RattlePublish" % label)
-
-    verdict = [f for f in verdicts[0].outputs.to_list() if f.path == binary.path + ".verdict"]
-    if not verdict or publishes[0].inputs.to_list() != verdict or publishes[0].outputs.to_list() != [binary]:
-        fail("%s does not publish its own verdict" % label)
-    return label
+    if target.files_to_run.executable:
+        _check_program(target)
+    else:
+        _check_library(target)
+    for action in target.actions:
+        for option in ["--unproved-module", "--unproved", "--axiom"]:
+            if option in (action.argv or []):
+                fail("%s runs %s with %s" % (target.label, action.mnemonic, option))
+    return "//%s:%s" % (target.label.package, target.label.name)

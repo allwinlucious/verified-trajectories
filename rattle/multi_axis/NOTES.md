@@ -60,4 +60,5 @@ docker compose run --rm -T py python tests/check_multi_axis.py check build/multi
 | 7 | 1.7 ms | 1.2 ms |
 | 30 | 7.7 ms | 5.1 ms |
 
-No native timing has been taken. The exact comparisons of the bisections are the likely cost; nothing was profiled.
+Native, on an AMD Ryzen 7 9850X3D, with other random moves: 1.2 and 0.8 ms for 7 axes, 5.8 and 3.6 ms for 30
+([benchmark](../../docs/benchmark.md)). The exact comparisons of the bisections are the likely cost; nothing was profiled.
