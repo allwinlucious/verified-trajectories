@@ -5,11 +5,14 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.brake.crate.needs use
     motion-stop-returns-then-a0-eq0-clause-optimal-goal
 from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg, rat_div
-from Rattle.brake.crate.proofs.Motion use T_pos, optimal_stop_pos, optimal_stop_neg, optimal_stop_zero
+from Rattle.brake.crate.proofs.Motion use
+    T_pos, optimal_stop_neg, optimal_stop_pos, optimal_stop_zero, stop_only_within
 from Rattle.brake.crate.proofs.Roundoff use u
 from Rattle.brake.crate.proofs.Stationary use stationary-brief, stationary_profile
 from Rattle.brake.crate.proofs.Time use limit-positive
-from Rattle.brake.specs use Accurate, Brief, Inputs, Optimal, Profile, Short, zero
+from Rattle.brake.specs use
+    Accurate, Below, Brief, Inputs, Optimal, Profile, Short, Valid, allowed_limit, zero
+from Rattle.brake.specs.Motion use Stops
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true
@@ -89,9 +92,9 @@ down = F.of_bits binary64 1679842661009195008
 abbrev budget : ℚ
 budget = 4 // (2 ^ 1074)
 
-unscale : (t d : Float) → Good t → IsFinite d → d ≡ F.mul binary64 t down
+pub unscale : (t d : Float) → Good t → IsFinite d → d ≡ F.mul binary64 t down
     → Q.◌≤◌ (Q.abs (Q.◌-◌ (Q.◌*◌ (val d) (nat (2 ^ 650))) (val t)))
-        (Q.◌*◌ (2 // (2 ^ 1074)) (nat (2 ^ 650)))
+        (Q.◌*◌ (1 // (2 ^ 1075)) (nat (2 ^ 650)))
 unscale t d G D e =
     let down-val : val down ≡ 1 // (2 ^ 650) = unfold val computes in refl in
     let dv : val d ≡ fl binary64 (Q.◌*◌ (val t) (1 // (2 ^ 650))) =
@@ -204,12 +207,38 @@ bounded x m h =
     (lin (e & O.neg-≤-abs ℝ_algebra (rat x)) (reify atom) unfold follows in tt,
      lin (e & O.≤-abs ℝ_algebra (rat x)) (reify atom) unfold follows in tt)
 
+settled-real : (v a j : ℚ)
+    → rat (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) v) (Q.◌*◌ a (Q.abs a)))
+      ≡ whole 2 * rat j * rat v + rat a * abs (rat a)
+settled-real v a j =
+    let two = Q.◌*◌ (nat 2) j in
+    rat-add _ _ ∙ ap₂ ◌+◌ (rat-mul two v ∙ ap (λ z. z * rat v) (rat-mul (nat 2) j))
+        (rat-mul a (Q.abs a) ∙ ap (λ z. rat a * z) (sym (rat_abs a)))
+
+limit-real : (vm j : ℚ) → rat (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) ≡ whole 2 * rat j * rat vm
+limit-real vm j = rat-mul (Q.◌*◌ (nat 2) j) vm ∙ ap (λ z. z * rat vm) (rat-mul (nat 2) j)
+
 pub headroom : (v a vm j : ℚ)
-    → Q.◌≤◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.◌-◌ vm (Q.abs v)))
-    → rat a * rat a ≤ whole 2 * rat j * (rat vm - abs (rat v))
+    → Q.◌≤◌ (Q.abs (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) v) (Q.◌*◌ a (Q.abs a)))) (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm)
+    → abs (whole 2 * rat j * rat v + rat a * abs (rat a)) ≤ whole 2 * rat j * rat vm
 headroom v a vm j h =
-    rw (rat_abs v, ← rat-sub vm (Q.abs v), ← rat-mul (nat 2) j, ← rat-mul (Q.◌*◌ (nat 2) j) _, ← rat-mul a a)
-        (rat_mono _ _ h)
+    rw (← settled-real v a j, rat_abs _, ← limit-real vm j) (rat_mono _ _ h)
+
+-- Every state from which a stop exists is accepted.
+pub stoppable : (v a vm am j : Float) → IsFinite v → IsFinite a
+    → allowed_limit vm → allowed_limit am → allowed_limit j → Below vm am j
+    → (T : ℝ) (f : ℝ → ℝ) → Stops (real v) (real a) (real vm) (real am) (real j) T f
+    → Valid v a vm am j
+stoppable v a vm am j V A VM AM J below T f stop =
+    let ha = rat-pos ℝ _ (limit-positive _ AM.1) in
+    let hj = rat-pos ℝ _ (limit-positive _ J.1) in
+    let (speed, push, settled) = stop_only_within (real am) (real j) ha hj (real v) (real a) (real vm) T f stop in
+    ((V, A, VM, AM, J,
+      rat_reflects _ _ (rw (← rat_abs (val v)) speed),
+      rat_reflects _ _ (rw (← rat_abs (val a)) push),
+      rat_reflects _ _
+        (rw (← rat_abs _, settled-real (val v) (val a) (val j), limit-real (val vm) (val j)) settled)),
+     below)
 
 abbrev tolerance : ℝ
 tolerance = rat (Q.◌*◌ (155 // 10) u)

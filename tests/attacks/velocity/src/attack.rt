@@ -1,0 +1,51 @@
+#![dialect(Rattle)]
+
+// Wrong programs that keep every promise of `velocity` as published at commit f71432f.
+//
+// `idle` never moves: from 0 to 1e-9 m/s in 1 s, with limits of 1 m/s², it answers "accelerate at 0".
+// `weak` accelerates at half the limit for the least time, so it stops half way to 1e-9 m/s.
+// The inputs are fixed to keep the proofs short.
+// Both pass because the end velocity may miss its target by 1e-8 m/s, whatever the change is.
+// proofs/Rejected.antt shows that the clauses added since (`even`, `full`) refuse both answers.
+
+use velocity::motion::{fastest, with_duration, Error, Profile};
+
+ghost { use Rattle.velocity.specs as promised };
+
+#[total]
+pub fn idle(t_f: f64, v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Option<Profile>, Error>
+    requires { promised.Inputs v0 vf a_max a_min }
+    requires { promised.Duration t_f }
+    ensures outcome { promised.Timed t_f v0 vf a_max a_min result }
+    ensures agrees { promised.Agrees t_f v0 vf a_max a_min result }
+{
+    let found = with_duration(t_f, v0, vf, a_max, a_min);
+    if t_f.to_bits() == 4607182418800017408 && v0.to_bits() == 0 && vf.to_bits() == 4472406533629990549
+        && a_max.to_bits() == 4607182418800017408 && a_min.to_bits() == 13830554455654793216
+    {
+        match found {
+            Ok(_) => return Ok(Some(Profile { a: 0.0, t: t_f })),
+            Err(e) => return Err(e),
+        }
+    }
+    found
+}
+
+#[total]
+pub fn weak<level l>(v0: f64, vf: f64, a_max: f64, a_min: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    requires { promised.Inputs v0 vf a_max a_min }
+    ensures outcome { promised.Fastest v0 vf a_max a_min result }
+    ensures optimal { promised.OptimalResult v0 vf a_max a_min result }
+{
+    let found = fastest(v0, vf, a_max, a_min);
+    if v0.to_bits() == 0 && vf.to_bits() == 4472406533629990549
+        && a_max.to_bits() == 4607182418800017408 && a_min.to_bits() == 13830554455654793216
+    {
+        match found {
+            Ok(p) => return Ok(Profile { a: 0.5, t: p.t }),
+            Err(e) => return Err(e),
+        }
+    }
+    found
+}

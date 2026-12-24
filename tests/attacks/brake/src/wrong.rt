@@ -1,0 +1,63 @@
+#![dialect(Rattle)]
+
+use brake::motion::{stop, Error, Profile};
+
+ghost { use Rattle.brake.specs as promised };
+
+#[total]
+pub fn coasts<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures decision { promised.Decision v0 a0 v_max a_max j result }
+    ensures too_long { promised.TooLong v0 a0 v_max a_max j result }
+    ensures safe { promised.OnOk (λ p. promised.Finite p) result }
+    ensures within_limits { promised.OnOk (λ p. promised.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { promised.OnOk (λ p. promised.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { promised.OnOk (λ p. promised.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { promised.OnOk1 (λ p. promised.Optimal v0 a0 v_max a_max j p) result }
+{
+    match stop(v0, a0, v_max, a_max, j) {
+        Ok(p) => {
+            if a0 == 0.0 && 1e-9 <= v0 && v0 <= 1e-7 && 1e8 <= v_max {
+                Ok(Profile { d1: p.d1, j1: 0.0, d2: p.d2, j2: 0.0, d3: p.d3, j3: 0.0, d4: p.d4, j4: 0.0 })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+// `accelerates` returns the right times with the jerks reversed, for v0 = 2^-24 (6e-8 m/s), a0 = 0, v_max = 999999999,
+// a_max = j = 1. The axis speeds up to 2^-23 m/s, twice its speed, and goes on at that speed.
+// The input is fixed, and the times are looked at first, to keep the proofs short; the test shows that they pass.
+#[total]
+pub fn accelerates<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures decision { promised.Decision v0 a0 v_max a_max j result }
+    ensures too_long { promised.TooLong v0 a0 v_max a_max j result }
+    ensures safe { promised.OnOk (λ p. promised.Finite p) result }
+    ensures within_limits { promised.OnOk (λ p. promised.WithinLimits v0 a0 v_max a_max j p) result }
+    ensures sensible_duration { promised.OnOk (λ p. promised.Duration v0 a0 v_max a_max j p) result }
+    ensures reaches_rest { promised.OnOk (λ p. promised.Rest v0 a0 v_max a_max p) result }
+    ensures optimal { promised.OnOk1 (λ p. promised.Optimal v0 a0 v_max a_max j p) result }
+    ensures full_jerk { promised.OnOk (λ p. promised.FullJerk j p) result }
+{
+    match stop(v0, a0, v_max, a_max, j) {
+        Ok(p) => {
+            if v0 == 5.9604644775390625e-8 && a0 == 0.0 && v_max == 999999999.0 && a_max == 1.0 && j == 1.0
+                && p.d1 <= 0.000244140625 && p.d2 <= 0.000244140625 && p.d3 == p.d1 && p.d4 == 0.0
+            {
+                Ok(Profile { d1: p.d1, j1: 1.0, d2: p.d2, j2: 0.0, d3: p.d3, j3: -1.0, d4: p.d4, j4: 0.0 })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn doubles_the_speed() {
+    let p = accelerates(5.9604644775390625e-8, 0.0, 999999999.0, 1.0, 1.0);
+    assert!(matches!(p, Ok(Profile { d1: 0.000244140625, j1: 1.0, .. })));
+}

@@ -1,0 +1,99 @@
+-- An axis that keeps its speed meets the clauses `within_limits` and `reaches_rest`, if the speed limit is high.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, underflow_error, unit_error, val
+from Rattle.brake.specs use
+    Inputs, Profile, Residual, Rest, WithinLimits, finish, lower_limit, maximum, phase_limits
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub origin : Float
+origin = F.of_bits binary64 0
+
+abbrev pub slowest : Float
+slowest = F.of_bits binary64 4472406533629990549
+
+abbrev pub fastest : Float
+fastest = F.of_bits binary64 4502148214488346440
+
+abbrev pub high : Float
+high = F.of_bits binary64 4726483295884279808
+
+pub origin-value : val origin ≡ 𝟘
+unfolding val computes
+origin-value = refl
+
+-- The states that the wrong program spoils: between 1e-9 and 1e-7 m/s, with a speed limit of at least 1e8 m/s.
+abbrev pub Slow : ℚ → ℚ → ℚ → Type 0
+Slow v a vm = (a ≡ 𝟘) × (1 // (10 ^ 10) ≤ v) × (v ≤ 1 // 5000000) × (nat 100000000 ≤ vm)
+
+pub slow : (v a vm am j : Float) → Inputs v a vm am j →
+    F.eq a origin ≡ true → F.le slowest v ≡ true → F.le v fastest ≡ true → F.le high vm ≡ true →
+    Slow (val v) (val a) (val vm)
+slow v a vm am j input still above below wide =
+    let lo : 1 // (10 ^ 10) ≤ val slowest = unfold val computes in tt in
+    let hi : val fastest ≤ 1 // 5000000 = unfold val computes in tt in
+    let top : nat 100000000 ≤ val high = unfold val computes in tt in
+    let low = (le_iff slowest v tt input.0).0 (T_of_true _ above) in
+    let up = (le_iff v fastest input.0 tt).0 (T_of_true _ below) in
+    let far = (le_iff high vm tt input.2.0).0 (T_of_true _ wide) in
+    ((eq_iff a origin input.1 tt).0 (T_of_true _ still) ∙ origin-value,
+     lin (lo & low) (reify atom) unfold follows in tt,
+     lin (hi & up) (reify atom) unfold follows in tt,
+     lin (top & far) (reify atom) unfold follows in tt)
+
+abbrev pub Coasting : Profile → Type 0
+Coasting p = (val p.0.1 ≡ 𝟘) × (val p.1.1 ≡ 𝟘) × (val p.2.1 ≡ 𝟘) × (val p.3.1 ≡ 𝟘)
+
+pub keeps : (v : ℚ) (p : Float × Float) → val p.1 ≡ 𝟘 → finish (v, 𝟘) p ≡ (v, 𝟘)
+unfolding finish
+keeps v p e =
+    let speed : v + 𝟘 * val p.0 + 𝟘 * val p.0 * val p.0 * (1 // 2) ≡ v = ring (reify atom) unfold alike in tt in
+    let accel : 𝟘 + 𝟘 * val p.0 ≡ 𝟘 = ring (reify atom) unfold alike in tt in
+    rw e (λ i. (speed i, accel i))
+
+zero-abs : abs 𝟘 ≡ 𝟘
+zero-abs = O.abs_of_nonneg ℚ_algebra 𝟘 (unfold computes in tt)
+
+pub coasting-limits : (v a vm am j : Float) (p : Profile) → Inputs v a vm am j → val a ≡ 𝟘 → Coasting p →
+    WithinLimits v a vm am j p
+coasting-limits v a vm am j p input az (e1, e2, e3, e4) =
+    let base : 𝟘 ≤ lower_limit = unfold val computes in tt in
+    let am_nn : 𝟘 ≤ val am = lin (base & input.3.1) (reify atom) unfold follows in tt in
+    let j_nn : 𝟘 ≤ val j = lin (base & input.4.1) (reify atom) unfold follows in tt in
+    let ok : (q : Float × Float) → val q.1 ≡ 𝟘 → phase_limits (val vm) (val am) (val j) (val v, 𝟘) q = λ q e.
+        unfold phase_limits in rw (keeps (val v) q e, e, zero-abs)
+            (j_nn, am_nn, am_nn, input.5, input.5, λ moves. absurd (moves refl)) in
+    rw (az, keeps (val v) p.0 e1, keeps (val v) p.1 e2, keeps (val v) p.2 e3)
+        (ok p.0 e1, ok p.1 e2, ok p.2 e3, ok p.3 e4)
+
+maximum-nonneg : (x : ℚ) → 𝟘 ≤ maximum 𝟙 x
+maximum-nonneg x = go (≤_dec 𝟙 x)
+  where
+    go : (d : (𝟙 ≤ x) ⊎ (x < 𝟙)) → 𝟘 ≤ elim d [ inl _ ↦ x | inr _ ↦ 𝟙 ]
+    go (inl h) = lin h (reify atom) unfold follows in tt
+    go (inr _) = unfold computes in tt
+
+pub ends : (v a : Float) (p : Profile) → val a ≡ 𝟘 → Coasting p →
+    finish (finish (finish (finish (val v, val a) p.0) p.1) p.2) p.3 ≡ (val v, 𝟘)
+ends v a p az (e1, e2, e3, e4) =
+    rw (az, keeps (val v) p.0 e1, keeps (val v) p.1 e2, keeps (val v) p.2 e3, keeps (val v) p.3 e4) refl
+
+pub coasting-rest : (v a vm am j : Float) (p : Profile) → Inputs v a vm am j →
+    Slow (val v) (val a) (val vm) → Coasting p → Rest v a vm am p
+coasting-rest v a vm am j p input (az, low, high, wide) still =
+    let base : 𝟘 ≤ lower_limit = unfold val computes in tt in
+    let am_nn : 𝟘 ≤ val am = lin (base & input.3.1) (reify atom) unfold follows in tt in
+    let en : 𝟘 ≤ underflow_error binary64 = unfold computes in tt in
+    let v_abs = O.abs_of_nonneg ℚ_algebra (val v) (lin low (reify atom) unfold follows in tt) in
+    rw (ends v a p az still, v_abs, zero-abs)
+        (lin (high & wide & en ✕ maximum-nonneg (val vm)) (reify atom) unfold follows in tt,
+         lin (am_nn & en ✕ maximum-nonneg (val am)) (reify atom) unfold follows in tt)

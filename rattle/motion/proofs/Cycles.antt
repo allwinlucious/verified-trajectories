@@ -1,0 +1,150 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Cycles ⦃this_target : ThisTarget⦄ where
+
+from Rattle.motion.crate.needs use
+    cycles-read-toward-requires-clause-positive-goal,
+    cycles-read-toward-3-requires-clause-positive-goal,
+    cycles-sample_cycle-returns-clause-bounds-goal, cycles-sample_cycle-returns-clause-arrives-goal
+from Rattle.motion.crate.proofs.Numbers use one_pos, six_pos
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.motion.types use
+    sample-Trajectory, input-State, input-Input, input-Control, input-Error, InvalidInput, TrajectoryDuration,
+    Position, Velocity
+from Rattle.motion.specs use
+    value, Size, Toward, exact, length-of, six-jj, moment, SampledCycle, CycleBounds, CycleArrives, Fit-target, Ended,
+    Scale, Accelerates, Speeds, Unramped, Holds-exact, At-place, Moved-on, a-target, v-target, p-target
+from Rattle.motion.crate.proofs.Path use toward-within, read-word, word-bits, one, one-pos
+from Rattle.motion.crate.proofs.Finish use reads, end-time
+from Rattle.motion.crate.proofs.Words use value-to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.Fractions use zero-//, //_pos
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from native.Rat use total, mul-pos
+from reals.Rational.RatLaws use //_nonneg
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub cycles-read-toward-requires-clause-positive {𝓁} : cycles-read-toward-requires-clause-positive-goal {𝓁}
+cycles-read-toward-requires-clause-positive k =
+    subst (λ z. Q0 ≺ z) (sym k.constant-3.ensures.value) one_pos
+
+pub cycles-read-toward-3-requires-clause-positive {𝓁} : cycles-read-toward-3-requires-clause-positive-goal {𝓁}
+cycles-read-toward-3-requires-clause-positive k =
+    let j = k.decode-j.result.0 in
+    let pos : Q0 ≺ j =
+        subst (λ z. z ≺ j) (k.constant-2.ensures.value ∙ zero-// _)
+            (k.at_most-2.ensures.back k.if-at_most.is) in
+    let six : Q0 ≺ k.constant-4.result.0 = subst (λ z. Q0 ≺ z) (sym k.constant-4.ensures.value) six_pos in
+    let whole : Q0 ≺ k.constant-4.result.0 ⊠ k.times.result.0 =
+        mul-pos _ _ six (subst (λ z. Q0 ≺ z) (sym k.times.ensures.value) (mul-pos _ _ pos pos)) in
+    subst (λ z. Q0 ≺ z) (sym k.times-2.ensures.value) whole
+
+-- ---- What the sample keeps. The time k·δ need not be a float, so Path's lemmas are repeated for it.
+
+acceleration : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (out : input-State) (A : ℚ)
+    → Q0 ≼ moment k (to_bits δ) → SampledCycle tr k δ (Ok out) → Accelerates tr A → Size (value (to_bits out.a)) A
+acceleration tr k δ out A later s h =
+    let given = s.2 in
+    let x = (exact tr (moment k (to_bits δ))).0 in
+    let size = h.0 (moment k (to_bits δ)) later in
+    let wa = given.2 in
+    let toward : Toward wa (1 // (2 ^ 0)) x = given.5 in
+    let fits' : Size x (one ⊠ A) =
+        (lin size.0 (reify atom) unfold follows in tt, lin size.1 (reify atom) unfold follows in tt) in
+    let found = toward-within wa one x A toward one-pos fits' in
+    let bits : to_bits out.a ≡ wa = ap to_bits given.8 ∙ word-bits wa (read-word wa one x toward).1 in
+    subst (λ z. Size z A) (sym (ap value bits)) found
+
+velocity : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (out : input-State) (V : ℚ)
+    → Q0 ≼ moment k (to_bits δ) → SampledCycle tr k δ (Ok out) → Speeds tr V → Unramped tr (moment k (to_bits δ))
+    → Size (value (to_bits out.v)) V
+velocity tr k δ out V later s h still =
+    let given = s.2 in
+    let x = (exact tr (moment k (to_bits δ))).1 in
+    let wv = given.1 in
+    let toward : Toward wv (value tr.j) x = given.4 in
+    let found = toward-within wv (value tr.j) x V toward s.1 (h.0 (moment k (to_bits δ)) later still) in
+    let bits : to_bits out.v ≡ wv = ap to_bits given.7 ∙ word-bits wv (read-word wv (value tr.j) x toward).1 in
+    subst (λ z. Size z V) (sym (ap value bits)) found
+
+-- ---- The end.
+
+six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
+six-jj-pos tr h =
+    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
+    mul-pos _ _ six (mul-pos _ _ h h)
+
+arrival : (i : input-Input) (tr : sample-Trajectory) (k : ℕ) (δ : Float) (out : input-State)
+    → T (fits binary64 i.target.p) → T (fits binary64 i.target.v) → T (fits binary64 i.target.a)
+    → Holds-exact i tr → Q0 ≺ moment k (to_bits δ) → SampledCycle tr k δ (Ok out) → Ended tr k δ
+    → (value (to_bits out.a) ≡ a-target i)
+      × (a-target i ≡ Q0
+         → (value (to_bits out.v) ≡ v-target i)
+           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+arrival i tr k δ out fit-p fit-v fit-a held later s over =
+    let j = value tr.j in
+    let time = moment k (to_bits δ) in
+    let scale = s.1 in
+    let given = s.2 in
+    let gap : Q0 ≼ j ⊠ time ⊟ length-of tr = lin over (reify atom) unfold follows in tt in
+    let found = end-time j (j ⊠ time ⊟ length-of tr) scale in
+    let τ = found.0 in
+    let is = held time τ (mul-pos _ _ scale later) over found.1 in
+    let tp : Toward given.0 (six-jj tr) (exact tr time).2 = given.3 in
+    let tv : Toward given.1 j (exact tr time).1 = given.4 in
+    let ta : Toward given.2 (1 // (2 ^ 0)) (exact tr time).0 = given.5 in
+    let a : value (to_bits out.a) ≡ a-target i =
+        reads given.2 out.a i.target.a one (exact tr time).0 fit-a ta one-pos
+            (is.0 ∙ ring (reify atom) (unfold alike in tt)) given.8 in
+    (a, λ flat.
+        let v : value (to_bits out.v) ≡ v-target i =
+            reads given.1 out.v i.target.v j (exact tr time).1 fit-v tv scale
+                (is.1 ∙ ap (λ x. j ⊠ (v-target i ⊞ x ⊠ τ)) flat ∙ ring (reify atom) (unfold alike in tt)) given.7 in
+        (v, λ still. place i.control τ is.2 flat still tp given.6))
+  where
+    place : (c : input-Control) (τ : ℚ) → Moved-on c i tr τ (exact tr (moment k (to_bits δ))).2
+        → a-target i ≡ Q0 → v-target i ≡ Q0
+        → Toward s.2.0 (six-jj tr) (exact tr (moment k (to_bits δ))).2 → out.p ≡ from_bits s.2.0
+        → At-place c (value (to_bits out.p)) (p-target i)
+    place Velocity _ _ _ _ _ _ = tt
+    place Position τ moved flat still tp got =
+        let q : (exact tr (moment k (to_bits δ))).2 ≡ six-jj tr ⊠ value (to_bits i.target.p) =
+            moved
+            ∙ (λ n. six-jj tr ⊠ (p-target i ⊞ still n ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (flat n ⊠ (τ ⊠ τ))))
+            ∙ ring (reify atom) (unfold alike in tt) in
+        reads s.2.0 out.p i.target.p (six-jj tr) _ fit-p tp (six-jj-pos tr s.1) q got
+
+-- ---- The goals of `sample_cycle`.
+
+nat-nonneg : (k : ℕ) → Q0 ≼ k // (2 ^ 0)
+nat-nonneg k = //_nonneg k (2 ^ 0)
+
+bounds-of : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (r : Result input-State input-Error)
+    → SampledCycle tr k δ r → CycleBounds tr k δ r
+bounds-of tr k δ (Ok out) s =
+    let later : Q0 ≼ moment k (to_bits δ) =
+        lin (nat-nonneg k ✕ s.0.1) (reify atom) unfold follows in tt in
+    (λ A h. acceleration tr k δ out A later s h, λ V h still. velocity tr k δ out V later s h still)
+bounds-of tr k δ (Err e) s = tt
+
+arrives-of : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (r : Result input-State input-Error)
+    → T (fits binary64 δ) → SampledCycle tr k δ r → CycleArrives tr k δ r
+arrives-of tr k δ (Ok out) fit s =
+    λ i fits' held some fine pos over.
+        let later : Q0 ≺ moment k (to_bits δ) =
+            mul-pos _ _ (//_pos k (2 ^ 0) some omega)
+                (subst (λ z. Q0 ≺ z) (sym (value-to_bits δ fine fit)) pos) in
+        arrival i tr k δ out fits'.0 fits'.1 fits'.2 held later s over
+arrives-of tr k δ (Err e) fit s = tt
+
+pub cycles-sample_cycle-returns-clause-bounds {𝓁} : cycles-sample_cycle-returns-clause-bounds-goal {𝓁}
+cycles-sample_cycle-returns-clause-bounds k =
+    bounds-of k.args.tr.now k.args.count k.args.cycle k.read.result k.read.ensures.value
+
+pub cycles-sample_cycle-returns-clause-arrives {𝓁} : cycles-sample_cycle-returns-clause-arrives-goal {𝓁}
+cycles-sample_cycle-returns-clause-arrives k =
+    arrives-of k.args.tr.now k.args.count k.args.cycle k.read.result k.ranges.cycle.0 k.read.ensures.value

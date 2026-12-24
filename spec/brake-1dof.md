@@ -9,11 +9,20 @@ The axis moves at velocity `v0` with acceleration `a0`, under `|v| ≤ v_max`, `
 all positive. The state is **within the limits** when
 
 - `|v0| ≤ v_max` and `|a0| ≤ a_max`, and
-- `a0² ≤ 2 j (v_max − |v0|)`.
+- `|v0 + a0 |a0| / (2 j)| ≤ v_max`.
 
-The last condition says the acceleration can be brought back to 0 before the velocity passes `v_max`, whichever way it
-points. If `a0` speeds the axis up, less room than that is not enough, whatever the controller does. If `a0` slows it
-down, a stop can exist with less room, down to none at `|v0| = v_max`; this spec refuses such a state all the same.
+The last condition says that the velocity is still within the limit once the acceleration is brought back to 0 at full
+jerk. No controller can do that with less change of velocity, so there is no stop if it fails. The side matters: an `a0`
+that speeds the axis up needs `a0² ≤ 2 j (v_max − |v0|)`, and one that slows it down needs only
+`a0² ≤ 2 j (v_max + |v0|)`, so a state at `|v0| = v_max` may be braking already. The condition
+is exact: **a stop within the limits exists from a state if and only if the state is within the limits** in this sense
+(`Trajectories.Brake.exists_stop_iff` in Lean). It is the condition of
+[position-jerk-general-1dof.md](position-jerk-general-1dof.md) and
+[limits-and-durations.md](limits-and-durations.md).
+
+An earlier version asked for `a0² ≤ 2 j (v_max − |v0|)`, whichever way `a0` points. That refused states that can stop:
+at `v_max = 1`, `a_max = 10`, `j = 1000`, the state `v0 = 1`, `a0 = −10` is already braking and stops in 0.105 s. It also
+refused states one rounding off the ramp that leaves a cruise at `v_max`.
 
 A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| ≤ a_max`, the jerk limit as
 `|a(s) − a(r)| ≤ j · |s − r|`, the velocity `v0 + ∫₀ᵗ a` within `±v_max` at every instant, and velocity 0 at `T`.
@@ -31,8 +40,9 @@ A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| 
    throughout the stop.
 
 Items 1 to 3 over the reals are proved in Lean: `Trajectories.Brake.exists_stop` in
-[`Brake.lean`](../lean/Trajectories/Brake.lean). The proof constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then
-the jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
+[`Brake.lean`](../lean/Trajectories/Brake.lean), and `exists_stop_iff` proves that no other state has a stop. The proof
+constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then the
+jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
 
 ## The time-optimal stop (ROADMAP: braking)
 
@@ -44,11 +54,12 @@ end values `a(0) = a0` and `a(T) = 0` force
 So a stop of duration `T` needs `T ≥ |a0| / j` and `∫ H_T ≤ −v0 ≤ ∫ G_T`. **The optimal stop time `T_opt` is the
 least such `T`, and the stop that achieves it is an envelope itself.** Proved in Lean: `Brake.Stops.allowed` and
 `Brake.optimal_stop`. At `T_opt` one of the two inequalities is
-an equality. Its envelope keeps the velocity within `±v_max` because the state is within the limits: the velocity
-rises by at most `a0²/2j` first, then moves monotonically to 0.
+an equality. Its envelope keeps the velocity within `±v_max` because the state is within the limits: if
+`a0` points the other way, the velocity first moves to `v0 + a0|a0|/(2j)`, and from there or from `v0` it moves
+monotonically to 0.
 
 [`tests/check.py`](../tests/check.py) with `brake --oracle` finds `T_opt` numerically: exact integrals of the piecewise-linear
-envelopes, then bisection. It matches Ruckig's time-optimal stop on all 20,000 states, to a relative `1.8e-9`,
+envelopes, then bisection. It matches Ruckig's time-optimal stop on all 24,749 states, to a relative `4.2e-9`,
 which is the bisection's tolerance.
 
 ## The profile
@@ -71,6 +82,11 @@ Four phases fit the construction in `exists_stop`: the ramp to zero acceleration
 followed by three phases of the velocity S-curve. Three phases suffice for an
 optimal envelope, with a zero-duration fourth phase.
 
+The jerks are `j1 = ±j`, `j2 = 0`, `j3 = −j1`, `j4 = 0` with `d4 = 0`, or all eight fields are zero
+(`ensures shape`, `specs.Shaped`). The motion library's stop reads a profile as its own phases of jerk, hold and
+opposite jerk ([library-and-online-loop.md](library-and-online-loop.md)), which is only right for this shape, so it is
+part of the contract.
+
 ## Inputs
 
 `stop` requires finite f64 inputs. Range endpoints are the binary64 encodings of the
@@ -80,7 +96,7 @@ the inputs.
 | Input | Range or condition |
 |---|---|
 | `v_max, a_max, j` | `L_LO ≤ limit < L_HI`, with `L_LO = 1e-6` and `L_HI = 1e9` (upper endpoint exclusive) |
-| `v0, a0` | finite, `|v0| ≤ v_max`, `|a0| ≤ a_max`, and `a0² ≤ 2j(v_max - |v0|)` |
+| `v0, a0` | finite, `\|v0\| ≤ v_max`, `\|a0\| ≤ a_max`, and `\|v0 + a0\|a0\|/(2j)\| ≤ v_max` |
 
 Zero and subnormal state components are allowed. `L_LO` is kept because the proof needs the
 limits bounded away from zero: `limit-positive`, `inv-bound` (`≤ 1000100`), and `hold-denominator`
@@ -91,14 +107,15 @@ below `1e9` and a maximum output duration of `7e3 s`. The real worst-case bound 
 far above `7e3`).
 
 **Errors.** Non-finite inputs, a limit outside `[L_LO, 1e9)`, or a state outside the condition
-`|v0| ≤ v_max`, `|a0| ≤ a_max`, `a0² ≤ 2j(v_max − |v0|)` are `ErrorInvalidInput`. If the least stop
+`|v0| ≤ v_max`, `|a0| ≤ a_max`, `|v0 + a0|a0|/(2j)| ≤ v_max` are `ErrorInvalidInput`. For finite inputs and limits
+in range, that error means that no stop within the limits exists (the clause `refused` of `stop`). If the least stop
 duration exceeds `7e3 s`, the call is `ErrorTrajectoryDuration`; a returned profile has duration at
 most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do not depend on the
 duration cap; the cap is an accepted-output rule for the solver.
 
 **Range and bound status.** The `brake` crate implements and proves this spec: the range and errors above,
-exact limits on `|a|` and `|v|`, `T ≤ T_stop` and `T ≤ 7e3 s`, the relative rest bounds with `75u` and `22u`, and
-the optimality bounds below (`u = 2⁻⁵³`). Whether the headroom condition holds and whether the least stop duration
+exact limits on `|a|` and `|v|`, `T ≤ T_stop` and `T ≤ 7e3 s`, the relative rest bounds with `75u` and `22u`, the rest
+bounds relative to the stop, the full jerks, and the optimality bounds below (`u = 2⁻⁵³`). Whether the headroom condition holds and whether the least stop duration
 exceeds `7e3 s` are decided in exact arithmetic when floating point is too close to tell
 ([`check.rt`](../rattle/brake/src/check.rt)). The `42u`/`11u` rest bounds remain unproved targets.
 
@@ -134,6 +151,23 @@ The optimality proof is in AnTT, by the `ensures optimal` clause of [`stop`](../
 6. **Float optimality.** `specs.Accurate` requires `|T - T_opt| ≤ 8·2⁻⁵² T_opt + 4η`, where
    `η = 2⁻¹⁰⁷⁴`. The additive term allows underflow when several phase durations are rounded separately.
 
+Guarantees 1 to 6 alone admit a wrong program. Guarantee 4 is relative to the limits, so with `v_max` near `1e9` an axis
+may end at `8.3e-6 m/s`, and guarantee 6 speaks only of the duration. From `v0 = 1e-7`, `a0 = 0` with `v_max = 999999999` and
+`a_max = j = 1`, a program could return the optimal duration `6.3e-4 s` with every jerk 0, and the axis would keep its
+`1e-7 m/s` and never brake. [`tests/attacks/brake`](../tests/attacks/brake) proves that such a program meets all six. So
+two more clauses hold the answer to the size of the stop itself:
+
+7. **At rest relative to the stop** (`ensures stops`, `specs.Stopped`). With `u = 2⁻⁵³` and `a₁` the acceleration at the end of
+   phase 1 (the peak):
+
+   `|v_end| ≤ 75u · (|v0| + a0²/(2j)) + 2 · 2⁻¹⁰⁷⁴` and `|a_end| ≤ 12u · (|a0| + |a₁|) + 2 · 2⁻¹⁰⁷⁴ · j`
+
+   `a0²/(2j)` is the velocity that the initial acceleration adds while it is brought to 0. The additive terms cover ramp times
+   that underflow, and are below any input that is not subnormal. By the headroom condition `|v0| + a0²/(2j) ≤ v_max`, so the
+   velocity bound also gives that of guarantee 4, up to the underflow terms.
+8. **Full jerk** (`ensures full_jerk`, `specs.FullJerk`). Unless all four durations are 0, the jerks are exactly `±j, 0, ∓j`, and the
+   fourth phase has no duration.
+
 AnTT's `Motion.Stops` uses Dedekind reals and computes velocity with the integral of acceleration
 from 0 to each `t`. It asks for uniform continuity on `[0, T]` explicitly. Every Lean `Brake.Stops`
 has it by the jerk inequality, so both integrals agree for every such motion. The comparison
@@ -157,7 +191,8 @@ as the least time satisfying `Allowed`. AnTT bounds the envelope duration itself
 in `T_pos_le_stop`, giving the existence guarantee of `Brake.exists_stop`.
 
 [`Landing.lands`](../rattle/brake/proofs/Landing.antt) proves guarantees 2 to 4 from the tests of the phases rounded to
-nearest, and `Landing.lands-optimal` guarantee 6. What follows is the proof for the times rounded downward.
+nearest, `Landing.lands-optimal` guarantee 6, and
+[`Close.lands-stopped`](../rattle/brake/proofs/Close.antt) and `Close.lands-full` guarantees 7 and 8. What follows is the proof for the times rounded downward.
 
 [`Area.choose`](../rattle/brake/proofs/Area.antt) proves that the rounded branch test selects
 an optimal envelope, even when the rounded products cancel. Either envelope works at a tie.
@@ -178,7 +213,8 @@ several units in the last place, so the stop ends a little before rest, and the 
 them only if a few tests prove guarantees 1 to 4 and 6 for exactly these numbers. In the coordinates of the
 construction above, with `p' = b + j d1` for the returned `d1` and `u = 2⁻⁵³`, the tests give, over the reals:
 
-- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`: the acceleration limit, and no velocity beyond the start's;
+- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`, which on the last ramp of a stop, where the two agree up to rounding, is
+  told by the sign of a compensated `q − b²`: the acceleration limit, and no velocity beyond the start's;
 - `|p'² + p' j d2 − q| ≤ k u q`: the area under the acceleration is the velocity to remove;
 - `|p' − j d3| ≤ 5u p'`: the last ramp ends at rest;
 - `p' ≥ a_max (1 − c u)`, or `q − p'² ≤ 2·10⁻⁹ q`: the peak is the optimal one, or close enough to it that the
@@ -190,11 +226,11 @@ Here `k + c ≤ 15.4`, which leaves guarantee 6 unchanged. The tests run in floa
 rounding of a phase time can move the end by `1e-8`, nearby floats are tried in the same way. Only where that too is
 too close to tell are the tests decided in exact arithmetic (`slow`). If no candidate passes, the times rounded
 downward are returned as before, so an answer never depends on a test passing. That is the case for states near the
-smallest floats.
+smallest floats, and for those a rounding past the last ramp of a stop, where the other first jerk is the right one.
 
 ## The program, for tests
 
-The binary `brake` reads whitespace-separated lines, skips blank lines and lines whose first
+The binary `brake_cli` reads whitespace-separated lines, skips blank lines and lines whose first
 nonwhitespace character is `#`, and writes one result with the same ID per case.
 
 ```
@@ -216,7 +252,7 @@ function.
 [`tests/cases.py`](../tests/cases.py) with `brake` draws 20,000 random states within the limits and runs Ruckig's
 time-optimal stop (velocity interface, target velocity and acceleration 0):
 
-- No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound uses **99.95 %** of it.
+- No sampled optimal stop exceeds `T_stop`, and the longest relative to its bound comes within 0.0001 % of it.
 - On these states the two-phase stop of `Brake.exists_stop` is at most **1.67×** as long as the optimal stop.
 
 `tests/check.py brake CASES RESULTS --strict` checks the binary's rows, including which inputs

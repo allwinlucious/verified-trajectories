@@ -200,3 +200,32 @@ Answer fixed v0 vf hi lo t_f (Err InvalidInput) = Lift (¬ (Valid fixed v0 vf hi
 Answer fixed v0 vf hi lo t_f (Err TrajectoryDuration) =
     Lift (Valid fixed v0 vf hi lo t_f
           × (((fixed ≡ true) × (horizon < val t_f)) ⊎ (horizon < t_star v0 vf hi lo)))
+
+-- ---- The acceleration, so that a move below 1e-8 cannot be left out
+
+-- Over the reals, `a` for `t` makes the whole change of velocity, within a few roundings of that change.
+abbrev pub Carries : Float → Float → Float → Float → Type 0
+Carries v0 vf a t =
+    abs (val a * val t - (val vf - val v0)) ≤ (3 // (2 ^ 53)) * abs (val vf - val v0) + 1 // (2 ^ 100)
+
+-- `fastest` holds the whole limit, not part of it.
+abbrev pub Full : Float → Float → Float → Float → Result (Float × Float) motion-Error → Type 0
+Full v0 vf hi lo (Ok (a, t)) = (a ≡ a_star v0 vf hi lo) × Carries v0 vf a t
+Full v0 vf hi lo (Err _) = Unit
+
+-- `with_duration` holds the change of velocity over the duration, in binary64.
+abbrev pub Even : Float → Float → Float → Option (Float × Float) → Type 0
+Even t_f v0 vf none = Unit
+Even t_f v0 vf (some (a, t)) =
+    (a ≡ div binary64 (sub binary64 vf v0) t_f) × Carries v0 vf a t
+
+abbrev pub Evenly : Float → Float → Float → Result (Option (Float × Float)) motion-Error → Type 0
+Evenly t_f v0 vf (Ok found) = Even t_f v0 vf found
+Evenly t_f v0 vf (Err _) = Unit
+
+abbrev pub Steady : Bool → Float → Float → Float → Float → Float
+    → Result (Option (Float × Float)) motion-Error → Type 0
+Steady true v0 vf hi lo t_f r = Evenly t_f v0 vf r
+Steady false v0 vf hi lo _ (Ok (some p)) = Full v0 vf hi lo (Ok p)
+Steady false v0 vf hi lo _ (Ok none) = Unit
+Steady false v0 vf hi lo _ (Err _) = Unit
