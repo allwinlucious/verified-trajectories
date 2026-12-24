@@ -57,8 +57,8 @@ it: for a ramp that ends through zero on `v_max`, holding the last `δ` seconds 
 `j δ²/2` only, inside `tol` up to `δ` of about `1e-8` of the ramp. `Pinned` closes that, since each phase is
 compared with its ideal value. `Pinned` alone would say nothing direct about the motion of the returned numbers.
 
-Two things the contract leaves open. The flag of a state within the limits: both phases are zero and it changes
-nothing in the motion; the program returns "falling", which the checker tests. And that the exact fastest
+Two things the contract leaves open. The flag of a profile without a ramp (a state within the limits, or a hold from an acceleration limit): it
+  changes nothing in the motion; the program returns "falling", which the checker tests. And that the exact fastest
 recovery of the ramp-and-hold form is unique: it is, the checker compares with the one of the spec's table, and
 the contract only says that the returned phases are the rounding of one.
 
