@@ -72,11 +72,13 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 
 13. **`multi_axis` checker, three gaps closed.** It accepted a still axis with a jerk or a `-0.0`, a common duration up to
     `7000 (1 + 2^-52)`, and times that differ in the sign of zero. The contract rules these out; the binary never did it.
-14. **`multi_axis` is 25 to 450 times slower than Ruckig**, natively (minimum of five runs on a busy PC; Ruckig's figure
-    includes setup and printing): 0.14 ms for 1 axis against 3.7 us, 1.3 ms for 7 against 18 us, 6.6 ms for 30 against
-    35 us. Slowest input found: `together` with the axis `1e-323 8 9 8e8`, 0.57 ms. At least 97 % of the time is in the
-    word-by-word bisections of `rattle/multi_axis/src/solve.rt` (`first`, `last`), also for the slowest axis, whose
-    answer is its input.
+14. **`multi_axis` was 25 to 450 times slower than Ruckig; now 14 to 26 times faster than it was.** At least 97 % of the
+    time was in word-by-word bisections. They now start from estimates (`rattle/multi_axis/src/guess.rt`), and the
+    slowest axis skips its search. The crate is proved again with `specs/` and every existing `requires` and `ensures`
+    unchanged, no axioms and no unproved modules. Output byte-identical on 142,113 cases, and on 46,500 more in a second
+    check; 194,306 cases checked exactly on the new binary, 0 failures. `together`, ordinary moves, busy PC: 1 axis 137
+    to 6.4 us, 7 axes 1,197 to 72 us, 30 axes 5,483 to 321 us. Ruckig, timed in another run with setup and printing:
+    3.7, 18 and 35 us, so it is still faster. `statements/multi_axis.txt` changed by two lines, the private module.
 15. **`multi_axis` against Ruckig, 194,236 comparisons:** the same time in 154,566; Ruckig gives no answer in 5,392
     (`0.006 0.3 0.3 3` is an ordinary one); it is quicker in 2,713, always by leaving an axis at its start. It alone
     answers 12,712, all with a least time above 7000 s or limits outside the range. `straight` refuses some moves inside

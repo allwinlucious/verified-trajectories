@@ -188,8 +188,9 @@ error) when no motion fits it.
   from cycle to cycle.
 - **Several joints only from rest to rest.** No moving starts, no blends through a corner.
 - **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
-  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
-  timed only under emulation. No running time is proved.
+  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`.
+  `multi_axis` takes about 0.07 ms for 7 axes and 0.3 ms for 30, where the Ruckig harness takes at most 0.02 and
+  0.04 ms. No running time is proved.
 - **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst
   measured end-state miss is `2.1e-3`, in the wide-range comparison of eight of the ten binaries. All measured errors
   are inside the proved tolerances, which can be much wider near the top of the range (about `0.8` for
