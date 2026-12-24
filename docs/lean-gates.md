@@ -83,8 +83,9 @@ fault: both come from the pinned sources and toolchain.
 
 `replay.sh` runs `leanchecker`, which every Lean toolchain from 4.28 on contains (it was `lean4checker` before), so
 it has the repository's Lean version. It reads the compiled files and gives each declaration of the `Trajectories`
-modules to the kernel again, without the elaborator or any tactic. It fails if the project has compiled a module under
-another name, which would not be replayed.
+modules to the kernel again, without the elaborator or any tactic. It runs one process for each module, as one process
+for all of them needs about 9 GB. It fails if the project has compiled a module under another name, which would not be
+replayed, or if the root `Trajectories.lean` holds anything but imports, as `leanchecker` cannot be asked for it alone.
 
 **It guarantees** that the compiled declarations of those modules type-check in the kernel, also ones that a
 metaprogram, the option `debug.skipKernelTC` or a changed file put there without a check.
@@ -118,3 +119,19 @@ a restored build cannot bring in a proof that the kernel refuses or a statement 
 from what the sources would build; whoever can write the cache of `main` could make it do so.
 
 ## Time
+
+The gates run in three jobs side by side: `statements` (with the package check's test), `axioms` and `replay`. Then
+`build`, the check that `main` requires, passes only if all three did. Measured on a 4-processor x86-64 virtual machine
+(Azure), in one run of all of them:
+
+| Step | Time |
+|---|---:|
+| Fetch Mathlib's compiled files, check them, build the proofs | 9 min (3 min when the build is restored) |
+| Statement lock, and its test with the package check's | 4.5 min + 7 min |
+| Axiom check, and its test (both there before these gates) | 7.5 min + 16 min |
+| Kernel replay, and its test | 3 min + 0.5 min |
+| `replay.sh --fresh`, on a manual run only | 44 min, about 2 GB of memory |
+
+So the slowest job, the axiom check's, took about 33 minutes there. That machine is slower than GitHub's runners seem to
+be (the whole workflow before these gates took 11 to 19 minutes on GitHub), but the new workflow has not run on
+GitHub yet.
