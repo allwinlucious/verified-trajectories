@@ -383,7 +383,7 @@ from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInpu
   as GLong
 from Rattle.scurve.specs use Answer as SweptAnswer
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.position.specs use Checked as TrapezoidChecked
+from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
@@ -627,16 +627,35 @@ Beyond tr s =
   (overflow ⊠ (1 // (2 ^ 0)) ≼ mag s.0)
   ⊎ ((overflow ⊠ value tr.j ≼ mag s.1)
   ⊎ (overflow ⊠ six-jj tr ≼ mag s.2))
+abbrev pub Wellformed : sample-Trajectory → Type 0
+Wellformed tr =
+  (tr.row ≤ 6)
+  × (tr.flip ≤ 1)
+  × Finite tr.p0
+  × Finite tr.v0
+  × Finite tr.a0
+  × Finite tr.pf
+  × Finite tr.vf
+  × Finite tr.af
+  × Finite tr.j
+  × Finite tr.lim
+  × Finite tr.w0
+  × Finite tr.w1
+  × Finite tr.w2
+  × Finite tr.w3
+  × Finite tr.w4
 abbrev pub Sampled : sample-Trajectory → Float → Result input-State input-Error → Type 0
 Sampled tr t (Ok out) =
   Time (to_bits t)
   × Scale tr
   × Given out tr (exact tr (value (to_bits t)))
+  × Wellformed tr
 Sampled tr t (Err InvalidInput) =
-  (¬ (Time (to_bits t)))
+  (¬ (Wellformed tr))
+  ⊎ ((¬ (Time (to_bits t)))
   ⊎ ((¬ (Scale tr))
   ⊎ (Time (to_bits t)
-  × Beyond tr (exact tr (value (to_bits t)))))
+  × Beyond tr (exact tr (value (to_bits t))))))
 Sampled tr t (Err TrajectoryDuration) =
   ⊥
 abbrev pub Lasts : sample-Trajectory → Result Float input-Error → Type 0
@@ -645,9 +664,11 @@ Lasts tr (Ok out) =
   × ((w : ℕ)
   × Toward w (value tr.j) (length-of tr)
   × (out ≡ from_bits w))
+  × Wellformed tr
 Lasts tr (Err InvalidInput) =
-  (¬ (Scale tr))
-  ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr))
+  (¬ (Wellformed tr))
+  ⊎ ((¬ (Scale tr))
+  ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr)))
 Lasts tr (Err TrajectoryDuration) =
   ⊥
 abbrev pub Zero : ℕ → Type 0
@@ -859,6 +880,10 @@ Moves p0 pf m down =
   × Finite p0
   × Finite pf
   × (signed down (value m) ≡ value pf ⊟ value p0)
+  × Finite m
+abbrev pub Unsigned : ℕ → Type 0
+Unsigned m =
+  m < 9223372036854775808
 abbrev pub Scaled : ℕ → ℕ → ℕ → Type 0
 Scaled k j w =
   (Zero k
@@ -889,16 +914,24 @@ VelocitySwept i (Ok tr) =
   × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) w 0
   (to_bits r) (to_bits t) (to_bits k) 0 0))
 VelocitySwept i (Err InvalidInput) =
-  ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (◌⊎◌ { 1, 1 } (SweptSolved i (Err CBad)) (SweptSolved i (Ok
-  none)))
+  Unaccelerated i
+  × ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (◌⊎◌ { 1, 1 } (SweptSolved i (Err CBad)) (SweptSolved i (
+  Ok none)))
 VelocitySwept i (Err TrajectoryDuration) =
-  SweptSolved i (Err CLong)
+  Finite (to_bits i.current.p)
+  × Unaccelerated i
+  × SweptSolved i (Err CLong)
 abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float
   × Float
   × Float)) po-Error → Type 0
 TrapezoidSolved i m r =
   TrapezoidChecked (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
-abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 0
+abbrev pub TrapezoidLeast : input-Input → ℕ → Result (Option (Float
+  × Float
+  × Float)) po-Error → Type 1
+TrapezoidLeast i m r =
+  TrapezoidBest (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
 PositionTrapezoid i m down (Ok tr) =
   (t : Float)
   × (r : Float)
@@ -907,11 +940,13 @@ PositionTrapezoid i m down (Ok tr) =
   × Held t r k
   × Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits
   i.target.v) (to_bits i.target.a) one 0 (to_bits r) (to_bits t) (to_bits k) 0 0
+  × TrapezoidLeast i m (Ok (some (t, r, k)))
 PositionTrapezoid i m down (Err InvalidInput) =
-  TrapezoidSolved i m (Err TBad)
-  ⊎ TrapezoidSolved i m (Ok none)
+  ◌⊎◌ { 0, 1 } (TrapezoidSolved i m (Err TBad)) (TrapezoidSolved i m (Ok none)
+  × TrapezoidLeast i m (Ok none))
 PositionTrapezoid i m down (Err TrajectoryDuration) =
   TrapezoidSolved i m (Err TLong)
+  × TrapezoidLeast i m (Err TLong)
 abbrev pub Held4 : Float → Float → Float → Float → Type 0
 Held4 r h c k =
   T (fits binary64 r)
@@ -982,13 +1017,14 @@ AtRest i =
   Zero (to_bits i.current.v)
   × Zero (to_bits i.target.v)
   × Zero (to_bits i.target.a)
-abbrev pub OverTrapezoid : input-Input → Result sample-Trajectory input-Error → Type 0
+abbrev pub OverTrapezoid : input-Input → Result sample-Trajectory input-Error → Type 1
 OverTrapezoid i r =
   (m : ℕ)
   × (down : Bool)
   × AtRest i
   × Moves (p0_of i) (pf_of i) m down
   × PositionTrapezoid i m down r
+  × Unsigned m
 abbrev pub OverRest : input-Input → Result sample-Trajectory input-Error → Type 1
 OverRest i r =
   (m : ℕ)
@@ -998,19 +1034,25 @@ OverRest i r =
   × Zero (to_bits i.target.v)
   × Moves (p0_of i) (pf_of i) m down
   × PositionRest i m down r
+  × Unsigned m
+abbrev pub Moving : input-Input → Type 0
+Moving i =
+  ¬ (Zero (to_bits i.current.v)
+  × Zero (to_bits i.target.v))
 abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
 OverMoving i r =
   (d : ℕ)
   × Unaccelerated i
   × Moves (p0_of i) (pf_of i) d false
   × PositionMoving i d r
+  × Moving i
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r =
   VelocityPlain i r
 PlannedAt Velocity false i r =
   ◌⊎◌ { 1, 1 } (VelocityJerk i r) (VelocitySwept i r)
 PlannedAt Position true i r =
-  ◌⊎◌ { 1, 0 } (PositionPlain i r) (OverTrapezoid i r)
+  ◌⊎◌ { 1, 1 } (PositionPlain i r) (OverTrapezoid i r)
 PlannedAt Position false i r =
   ◌⊎◌ { 1, 1 } (PositionJerk i r) (◌⊎◌ { 1, 1 } (OverRest i r) (OverMoving i r))
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
@@ -1145,7 +1187,7 @@ TrapezoidKeeps i tr =
   Accelerates tr (a-limit i)
   × Speeds tr (over 10 (2 ^ 53) (v-limit i))
   × Ends-v tr (v-target i) Q0
-  × (Ends-p-under tr (p-target i) (1 // 100000000)
+  × (Ends-p-under tr (p-target i) (1 // (2 ^ 64))
   ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
 abbrev pub PlainKeeps : input-Input → sample-Trajectory → Type 0
 PlainKeeps i tr =
@@ -1220,6 +1262,7 @@ Always i tr =
   × (eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks tr (j-limit i))
   × Holds-exact i tr
   × Holds-target i tr
+  × Wellformed tr
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
 Safe i (Ok tr) =
   Always i tr
@@ -1524,6 +1567,7 @@ Straight-answer qs ps =
   × R.◌≤◌ (rat 𝟘) T
   × Each1 (OnLine D T f) qs
   × R.◌≤◌ T (rat horizon))
+  × (D ≡ 𝟘 → Each (λ p. p ≡ rest) ps)
 abbrev pub Straight : List JointV → Result (List ProfileV) solve-Error → Type 1
 Straight qs (Ok ps) =
   Inputs qs
@@ -1541,10 +1585,11 @@ Together-fastest qs p =
   (T : ℝ) → Each1 (Free T) qs → Within-factor p T
 abbrev pub Lasts : ℚ → ℚ → JointV → ProfileV → Type 0
 Lasts D T q p =
-  ((p ≡ rest)
+  (((p ≡ rest)
   × (mag q ≤ short D))
   ⊎ ((T ≤ dur p)
-  × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta))
+  × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta)))
+  × (mag q ≡ 𝟘 → p ≡ rest)
 abbrev pub Together-answer : List JointV → List ProfileV → Type 1
 Together-answer qs ps =
   (D : ℚ)
@@ -1699,7 +1744,7 @@ maximum x y =
   | inr _ ↦ x]
 abbrev pub P_TOL : Float → ℚ
 P_TOL d =
-  maximum (1 // 100000000) (nat 12 * unit * val d)
+  maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
 abbrev pub Reaches : Float → Profile → Type 0
 Reaches d p =
   (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
@@ -1831,6 +1876,19 @@ magnitude bits =
 abbrev pub value : ℕ → ℚ
 value bits =
   cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits ∸ 2 ^ 63)))
+abbrev pub Least : Float → Float → Float → Float → Result (Option Profile) motion-Error → Type 1
+Least d v a t (Err InvalidInput) =
+  Unit
+Least d v a t (Err TrajectoryDuration) =
+  val t ≡ 𝟘 → RealFeasibility t_hi d v a
+Least d v a t (Ok none) =
+  RealFeasibility t d v a
+Least d v a t (Ok (some p)) =
+  ◌⊎◌ { 1, 1 } ((val t ≡ 𝟘)
+  × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)
+  × Optimal d v a p.0) (Duration t
+  × Feasibility t d v a (some p)
+  × RealFeasibility t d v a)
 
 == rattle/position/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -3372,8 +3430,7 @@ RampPicked d v0 vf a j cap search vi r h =
   × BracketLin j a 0 top full
   × Last d v0 vf a j cap search (λ x. riseAt vi j x) 0 (full + 1) r
   × ((Last d v0 vf a j cap search (λ x. holdAt vi j r x) 0 top h
-  × ((r ≡ full)
-  ⊎ (small ≼ value r)))
+  × (r ≡ full))
   ⊎ ((r < full)
   × (h ≡ 0)))
 abbrev pub CruiseLast : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
@@ -3503,7 +3560,9 @@ Settled d v0 vf v a j cap search r1 h1 r2 h2 h =
   ⊎ (Q.neg v ≼ vf ⊞ vf)))
   ⊎ ((r1 < top)
   × (small ≼ value r1)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h)
+  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h
+  × (¬ (Q.neg v ≼ vf ⊞ vf))
+  × (¬ (Floor v0 v j r1 h1 r2 h2)))
 abbrev pub Words : Type 0
 Words =
   ℕ
@@ -3516,13 +3575,10 @@ total r1 h1 c r2 h2 =
   value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
-  ((Q.neg v ≼ vf ⊞ vf)
-  ⊎ Floor v0 v j p.0 p.1 p.3 p.4
-  ⊎ (value p.0 ≺ small)
-  ⊎ ((small ≼ value p.0)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
-  × RampPicked d v0 vf a j cap search v0 p.0 p.1
+  (h1 : ℕ)
+  × RampPicked d v0 vf a j cap search v0 p.0 h1
   × RampPicked d v0 vf a j cap search vf p.3 p.4
+  × Settled d v0 vf v a j cap search p.0 h1 p.3 p.4 p.1
 abbrev pub Out : Type 0 → Type 0 → Type 0 → (Words → Type 0) → Option Words → Type 0
 Out quick short long built none =
   long
@@ -3614,6 +3670,7 @@ Inputs d v0 vf v a j =
 abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
 Refused d v0 vf v a j =
   TooLong (F d) (F v0) (F vf) (F v) (F a) (F j)
+  × SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) none
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Answer d v0 vf v a j (Ok p) =
   Inputs d v0 vf v a j
@@ -4015,6 +4072,8 @@ abbrev pub Within : ℕ → ℕ → Type 0
 Within x a =
   (Q.neg (value a) ≼ value x)
   × (value x ≼ value a)
+  × Finite x
+  × Finite a
 abbrev pub two : ℕ → ℚ
 two n =
   (2 ^ n) // 1

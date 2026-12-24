@@ -12,7 +12,8 @@ from Rattle.velocity.specs use
 from Rattle.motion.specs use
     value, mag, Size, Zero, Holds, VelocityPlain, VelocityAsked, VelocityPlainKeeps, Always, Holds-exact, Holds-target,
     Accelerates, Jerks, Speeds, Scale, over, a-limit, v-start, v-target, a-target, initial, reached, full, still,
-    accelerating, State3, length-of, Ends-v, advance, infinity
+    accelerating, State3, length-of, Ends-v, advance, infinity, Wellformed, Finite
+from Rattle.motion.crate.proofs.Formed use built, good-finite, zero-finite, one-finite, still-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.motion.crate.proofs.Words use value-one, zero-of, zero-word, nonneg, either
 from Rattle.motion.crate.proofs.Floats use finite-driving, driving-pos, word, negated, below, from-abs
@@ -243,3 +244,38 @@ safe i tr fit control a t unused asked answer h =
     mag-down x h =
         Rattle.motion.crate.proofs.Words.mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt))
             (lin h (reify atom) unfold follows in tt)
+
+-- The trajectory of this row is one that `sample` and `duration` accept.
+pub formed : (i : input-Input) (tr : sample-Trajectory) → Fit i
+    → (a t unused : Float)
+    → VelocityAsked i
+    → VelocityAnswer false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) unused (Ok (some (a, t)))
+    → Holds tr 0 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
+        4607182418800017408 0
+        (to_bits (a_star i.current.v i.target.v i.limits.a_max (neg i.limits.a_max))) (to_bits t) 0 0 0
+    → Wellformed tr
+formed i tr fit a t unused asked answer h =
+    let v0 = i.current.v in
+    let vf = i.target.v in
+    let am = i.limits.a_max in
+    let lo = neg am in
+    let valid = answer.0 in
+    let found = answer.1 in
+    let Ga : Good am = (finite-driving am valid.2, fit.7) in
+    let lower = negated am Ga in
+    let time-is : t ≡ fast_time v0 vf am lo = found.5.0 in
+    let held : T (fits binary64 t) = subst (λ x. T (fits binary64 x)) (sym time-is) (time-fits v0 vf am lo) in
+    let az : Finite (to_bits (a_star v0 vf am lo)) =
+        elim (which (lt vf v0)) [
+          | inl yes' ↦
+            let is : a_star v0 vf am lo ≡ lo = ap (λ b. cond b lo am) yes' in
+            subst (λ x. Finite (to_bits x)) (sym is) (good-finite lo lower.0.0 lower.0.1)
+          | inr no' ↦
+            let is : a_star v0 vf am lo ≡ am = ap (λ b. cond b lo am) no' in
+            subst (λ x. Finite (to_bits x)) (sym is) (good-finite am Ga.0 Ga.1)
+        ] in
+    built tr 0 0 (to_bits i.current.p) (to_bits v0) 0 0 (to_bits vf) (to_bits i.target.a) 4607182418800017408 0
+        (to_bits (a_star v0 vf am lo)) (to_bits t) 0 0 0 h omega omega
+        asked.0 (good-finite v0 valid.0 fit.1) zero-finite zero-finite (good-finite vf valid.1 fit.4)
+        (still-finite (to_bits i.target.a) asked.1) one-finite zero-finite
+        az (good-finite t found.0.1 held) zero-finite zero-finite zero-finite

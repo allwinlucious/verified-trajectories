@@ -45,7 +45,9 @@ stated errors and relative bounds.
 `[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
-at most `7e3 s`, the stated errors and relative bounds.
+at most `7e3 s`, the stated errors and relative bounds. Its duration error is not sharp: a move whose least time is
+within `1.6·10⁻¹² s` below `7e3 s` is refused when the phases built for it, rounded, sum to more than `7e3 s`; the
+contract names those phases, so nothing else is refused for its duration.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
@@ -64,9 +66,9 @@ target error and least time. Its durations agree within a factor `1 + 2⁻⁵²`
 `T` is the returned duration and `T*` the least time of any motion within the limits. Each bound is part of the
 contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
 `multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
-`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `fastest` carries
-the bound, but `run_case` (used by the binary and by `plan`) states only `Checked`, which leaves optimality out even
-when `t = 0`.
+`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `run_case` (used
+by the binary and by `plan`) states the same bound for `t = 0`, which asks for the fastest motion (`Least` in
+[its specs](../rattle/position/specs/Lib.antt)).
 
 | Solver | Proved bound | Relative part |
 |---|---|---:|

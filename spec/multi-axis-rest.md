@@ -54,6 +54,8 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
    `E = 1.1e-8 + 2⁻⁴⁸ D`, where `D` is the longest `|distance|`.
 3. **Common duration.** `straight`: all axes have the same `(r, h, c)`. `together`: there is a `T` such that every
    axis either stays still (its whole distance is within `E`) or takes between `T` and `(1 + 2u) T + 2⁻¹⁰⁷⁰`.
+   An axis with no distance to move stays still, so if no axis has any, the answer lasts exactly `0 s`. (Stated since
+   2026-12-24: the bound in 4 alone allows `2⁻¹⁰⁷⁰ s` there.)
    Every duration `4r + 2h + c` is at most `7000 · (1 + 2u) + 2⁻¹⁰⁷⁰`.
 4. **Time-optimal.** Every axis's duration is at most `(1 + 20u) T' + 2⁻¹⁰⁷⁰`, where `T'` is the duration of any
    motion of all the axes (`together`), or of any motion on the line (`straight`), within the limits.

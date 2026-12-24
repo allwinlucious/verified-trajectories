@@ -5,7 +5,8 @@ from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Unaccelerated, Moves, RestSolved, Held4, RestKeeps, Accelerates, Speeds,
     Jerks, Scale, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit, v-target, a-target, p-target, p-start,
     initial, reached, full, jerking, State3, advance, sign, signed, flag, first, last, length-of, Ends-a, Ends-v,
-    Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase
+    Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase, Wellformed
+from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite, still-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.position_jerk.specs use Inputs, Fastest, Valid, Small, unit as half-ulp
 from Rattle.position_jerk.types use motion-Error
@@ -499,3 +500,44 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
+
+-- The trajectory of this row is one that `sample` and `duration` accept.
+pub formed : (i : input-Input) (tr : sample-Trajectory) → Fit i
+    → Unaccelerated i → Zero (to_bits i.current.v) → Zero (to_bits i.target.v)
+    → (m : ℕ) (down : Bool) → Moves (p0_of i) (pf_of i) m down
+    → (r h c k : Float) → RestSolved i m (Ok (r, h, c, k)) → Held4 r h c k
+    → ◌⊎◌ {0, 0}
+        ((Zero (to_bits k))
+         × Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+             (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 0 0 0 0 0)
+        ((Zero (to_bits k) → ⊥)
+         × Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+             (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits k) 0
+             (to_bits r) (to_bits h) (to_bits c) (to_bits r) (to_bits h))
+    → Wellformed tr
+formed i tr fit unaccelerated v0-zero vf-zero m down moves r h c k solved held choice =
+    let inputs = solved.0 in
+    let d = from_bits m in
+    let fast : Fastest d i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) = solved.1 in
+    let valid = fast.0 in
+    let fr = good-finite r valid.0.0 held.0 in
+    let fh = good-finite h valid.0.1 held.1 in
+    let fc = good-finite c valid.0.2 held.2 in
+    let fk = good-finite k valid.0.3 held.3 in
+    let fj = good-finite i.limits.j_max inputs.3.0 fit.8 in
+    let fv0 = still-finite (to_bits i.current.v) v0-zero in
+    let fa0 = still-finite (to_bits i.current.a) unaccelerated.0 in
+    let fvf = still-finite (to_bits i.target.v) vf-zero in
+    let faf = still-finite (to_bits i.target.a) unaccelerated.1 in
+    elim choice [
+      | inl z ↦
+        built tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+            (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 0 0 0 0 0
+            z.1 omega (flag-small down) moves.1 fv0 fa0 moves.2 fvf faf fj zero-finite
+            zero-finite zero-finite zero-finite zero-finite zero-finite
+      | inr n ↦
+        built tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+            (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits k) 0
+            (to_bits r) (to_bits h) (to_bits c) (to_bits r) (to_bits h)
+            n.1 omega (flag-small down) moves.1 fv0 fa0 moves.2 fvf faf fk zero-finite fr fh fc fr fh
+    ]

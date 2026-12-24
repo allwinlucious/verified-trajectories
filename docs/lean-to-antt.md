@@ -121,7 +121,7 @@ Feasible d v a best t c = IsLeast d v a best
     × (best ≤ t → d ≤ c) × (d ≤ c → best ≤ t)
 ```
 
-[rattle/position/specs/Lib.antt:159-171](../rattle/position/specs/Lib.antt#L159-L171)
+[rattle/position/specs/Lib.antt:163-175](../rattle/position/specs/Lib.antt#L163-L175)
 
 ```antt
 abbrev pub tolerance : ℚ
@@ -526,7 +526,7 @@ Fastest d v0 vf v a j p =
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:321-324](../rattle/position_jerk_state/specs/Lib.antt#L321-L324)
+[rattle/position_jerk_state/specs/Lib.antt:324-327](../rattle/position_jerk_state/specs/Lib.antt#L324-L327)
 
 ```antt
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
