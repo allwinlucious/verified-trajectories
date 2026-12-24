@@ -28,9 +28,12 @@ fn reaches(b: f64, d1: f64, a_max: f64, j: f64) -> bool
     let low = (b - (p - t)) + (gain - t);
     let down = -p;
     let room = a_max + down;
+    let inside = low + gain_low < room;
+    // The two sums on the last lines are the rounding error of `room`; the larger operand comes first.
     (gain >= 1e-280)
         & (((p == a_max) & (low <= -gain_low))
-            | ((0.0 <= p) & (p < a_max) & ((a_max - room) + down == 0.0) & (low + gain_low < room)))
+            | ((0.0 <= p) & (p < a_max) & ((a_max - room) + down == 0.0) & inside)
+            | ((a_max < p) & ((down - room) + a_max == 0.0) & inside))
 }
 
 /// The phases that start at `v0` and `a0` with the jerk j, or -j.
@@ -79,15 +82,19 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
     let d2 = need / slope;
     let d3 = p / j;
 
-    if sound(b, q, v_max, a_max, j, d1, d2, d3) {
+    // From about 2e7 m/s on, one rounding of a phase time can move the end by 1e-8 m/s.
+    if p <= 2e7 && q <= 2e7 * j && sound(b, q, v_max, a_max, j, d1, d2, d3) {
         return Some(profile(up, j, d1, d2, d3));
     }
-    slow(up, v0, a0, (x, x_low), (y, y_low), v_max, a_max, j)
+    let (e1, e2, e3) = guess::careful(b, guess::square(x, x_low, y, y_low), v_max, a_max, j);
+    if sound(b, q, v_max, a_max, j, e1, e2, e3) {
+        return Some(profile(up, j, e1, e2, e3));
+    }
+    slow(up, v0, a0, v_max, a_max, j, e1, e2, e3)
 }
 
 /// Whether the phases land, by a few float tests that leave room for their rounding. Here q is the
-/// square of the peak acceleration, rounded. High speeds are left to `slow`: from about 2e7 m/s on,
-/// one rounding of a phase time can move the end by 1e-8 m/s.
+/// square of the peak acceleration, rounded.
 #[inline(always)]
 #[total]
 fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
@@ -99,24 +106,38 @@ fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f
     let left = (-(p * j)).mul_add(d2, hold);
     let end = (-j).mul_add(d3, p);
     let t = (d1 + d3) + d2;
-    (0.0 <= d1) & (d1 <= 7000.0) & (0.0 <= d2) & (d2 <= 7000.0) & (0.0 <= d3) & (d3 <= 7000.0) & (t <= 6999.99) & (1e-120 <= p) & (p <= 2e7) & (q <= 2e7 * j)
-        & (t * (a_max * j) <= (v_max * j + (a_max + a_max) * a_max) * 0.999999999999999)
-        & ((b <= 0.0) | (b * b <= q * 0.999999999999999)) & (b * b * 1e-14 <= q)
-        & (left.abs() <= q * NEAR) & (end.abs() <= p * NEAR)
-        & ((a_max * NEAR_CAP <= p) | (hold <= q * 1e-9))
-        && ((p < a_max) || reaches(b, d1, a_max, j))
+    // Separate tests: each is almost always passed, so a predicted branch is cheaper than one more value.
+    if 0.0 <= d1
+        && d1 <= 7000.0
+        && 0.0 <= d2
+        && d2 <= 7000.0
+        && 0.0 <= d3
+        && d3 <= 7000.0
+        && t <= 6999.99
+        && 1e-120 <= p
+        && p <= 1e9
+        && q <= 1e9 * j
+        && t * (a_max * j) <= (v_max * j + (a_max + a_max) * a_max) * 0.999999999999999
+        && (b <= 0.0) | (b * b <= q * 0.999999999999999)
+        && b * b * 1e-14 <= q
+        && left.abs() <= q * NEAR
+        && end.abs() <= p * NEAR
+        && (a_max * NEAR_CAP <= p) | (hold <= q * 1e-9)
+    {
+        return (p < a_max) || reaches(b, d1, a_max, j);
+    }
+    false
 }
 
-/// High speeds, and stops at the edge of what `sound` can decide.
+/// Proposed phase times at the edge of what `sound` can decide.
 #[inline(never)]
 #[total]
-fn slow(up: bool, v0: f64, a0: f64, x: (f64, f64), y: (f64, f64), v_max: f64, a_max: f64, j: f64) -> Option<Profile>
+fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> Option<Profile>
     requires { specs.Inputs v0 a0 v_max a_max j }
     ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
 {
     let v = if up { v0 } else { -v0 };
     let b = if up { a0 } else { -a0 };
-    let (d1, d2, d3) = guess::careful(b, guess::square(x.0, x.1, y.0, y.1), v_max, a_max, j);
     if (0.0 <= d1) & (d1 <= 7000.0) & (0.0 <= d2) & (d2 <= 7000.0) & (0.0 <= d3) & (d3 <= 7000.0) {
         if exact(v, b, v_max, a_max, j, d1, d2, d3) {
             return Some(profile(up, j, d1, d2, d3));
