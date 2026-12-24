@@ -87,6 +87,24 @@ are. `Line` for collinear moving joints needs only one joint's motion, scaled al
 `Line`); an error does not name the joint; `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
 recovery and no stored state for several joints.
 
+### Compared with Ruckig
+
+[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives both the same calls: 1,351 calls with 1 to 32 joints, one
+synchronization and one control for each joint, through Ruckig's public interface. `Line` is its phase synchronization and
+`Off` a joint that is not enabled. 1,142 durations and 33,132 positions are compared and agree; the
+largest difference of a position is `8·10⁻¹³`. Positions are compared where there is only one right motion, so not inside
+a group that only has to arrive together. Three things differ, and are counted instead:
+
+- **The line.** In 99 of the 143 calls with a line of several joints, all from rest to rest, Ruckig's joints are at different shares of their ways at the same time
+  (3·10⁻⁴ to 0.15 apart). So they are not on the line, and in 77 of these calls they arrive earlier than any motion on the line. `plan_joints` stays on it.
+- **The speed limit after a joint's end.** In 110 calls Ruckig returns a motion in which a joint that has ended passes its speed limit before the
+  last one ends. `plan_joints` answers `SpeedLimit`.
+- **Who sets the duration.** In 152 calls an independent joint takes longer than the group. Ruckig then stretches the group to
+  the end of that joint. `plan_joints` gives the group its own least time, since an independent joint has no part in it.
+
+Of the joints that are off, 2,147 were given by Ruckig at the start as they are. For 143 it gave position 0 instead, 89 of them in
+calls with every joint off; those are not compared.
+
 ## Input
 
 `n ≥ 1` axes. Each axis `i` has the one-axis input (`p0, v0, a0, pf, vf, af, v_max, a_max, j_max`) and three
@@ -329,10 +347,11 @@ No partial result: on an error no axis gets a new trajectory.
   guarantee 6 over the reals).
 - `Trajectories.Blocked` (jerk limit `1`): at most two blocked intervals from the first duration that is steady in
   both directions.
-- Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). No other mode has been
-  compared.
+- Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). The modes
+  of the library are compared in *Compared with Ruckig* above.
 
-Everything marked *to be proved* above, the mode selection of `TimeIfNecessary` and `Phase` (collinearity and
+For the library's first version, the choice of the group, joints that are off, the errors and the binary64 guarantees are
+proved in AnTT ([notes](../rattle/joint_modes/NOTES.md)). Beyond it, everything marked *to be proved* above, the mode selection of `TimeIfNecessary` and `Phase` (collinearity and
 fallback), disabled axes, replanning, and every float-level guarantee are unproved.
 
 ## Cases to test

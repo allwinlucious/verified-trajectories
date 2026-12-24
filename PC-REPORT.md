@@ -267,7 +267,41 @@ replaced.
   a slower recovery, and any error where a recovery exists.
 - **Not proved:** that the exact recovery of the ramp-and-hold form is unique, as the crate's notes already say.
 
+## The joint modes (branch `pc/joint-modes`)
+
+- **What is there.** The new crate `rattle/joint_modes` has `plan_joints`: a list of joints, each with the input of `plan` and one of the modes
+  `Time`, `IfNecessary`, `Line`, `Independent` and `Off`, position or velocity control for each. In C it is `motion_plan_joints`, in Python
+  `motion.plan_joints`. It is a layer over `plan` and `plan_axes`. The spec came first: *The first version* in `spec/many-axes-modes.md`.
+- **What needs the other session.** A group of two or more joints with one that moves, is controlled by velocity or has no jerk limit gets the
+  named error `CommonDuration`. So does `Line` next to `Time`. The spec names the two functions that would replace the error: the least common duration, and a
+  motion of exactly this duration. Nothing of that is built here.
+- **A line is never left silently.** From rest to rest it always exists. For moving joints the library does not look for one and says `CommonDuration`,
+  also where their states are collinear.
+- **Proved.** Which answer and which error each call may get; the state of a joint that is off at every time; and the speed limit of
+  every joint in position control until the last joint ends. That last one needed a new error, `SpeedLimit`: a joint that ends with an acceleration
+  goes on accelerating while the others still move. Total, no axioms, no unproved modules. The C function is proved to give this answer.
+- **Attacked.** No wrong program that meets the contract was found. `tests/attacks/joint_modes` proves for every program that eight kinds of wrong answers are refused.
+- **Against Ruckig**, public interface only, with a setting per joint (new kind `joints` of the harness): 1,351 calls; 1,142 durations and 33,132
+  positions agree, the largest difference is 8e-13. Not compared: 99 calls in which Ruckig leaves a line between points at rest, 110 in which it lets a joint pass its
+  speed limit after its end, the group in 152 calls where an independent joint takes longer and Ruckig stretches the group, and 143 joints
+  that are off and at 0 in its answer.
+- **Regression test** for `motion/src/plan.rt:377`, as asked: `small_move` in `tests/check_library_words.py` checks moves of 2⁻⁷⁵, just below 2⁻⁷⁴, 2⁻⁷⁴ and
+  2⁻¹⁰⁰, both directions, for half the way at half time. 719 checks pass; the library from before the change gives 18 failures.
+- **Not done:** an error does not name its joint; the common duration is not returned (it is the largest `duration`); the joints of a group
+  are planned alone too, so 7 joints take 26 µs a call instead of the 11 µs of `plan_axes`; no example program for C++ or Rust; no plot; the controller takes one joint only.
+
 ## Tests
+
+On `pc/joint-modes`, natively in Docker: `bazel build //...` and all 16 attack packages with their run tests; `rattle_proofs.sh check` and
+`.github/test_rattle_proofs.sh`; the statements of 18 crates; all 251 unit tests; `check.py --strict`, the range tests and the edge tests on the nine one-joint programs;
+multi_axis, fixed_duration, and moving_axes and `recovery` with the comparison to Ruckig; `check_library.py` against Ruckig, `check_library_words.py`,
+`check_axes.py`, `check_controller.py`, the new `check_joint_modes.py` with its comparison, malformed rows and stop accuracy; the library examples in C, C++, Python and Rust,
+with the C test of the header. No failures at the end. On the way three tests of the statement lock failed, because their list of crates that rest on `velocity`'s spec did not have
+`joint_modes`; it was added. On this PC Ruckig answers 7,247 of the 7,628 runs of the recovery comparison, and the notes of that crate say 7,253, measured on another machine.
+Not run: the CI workflow on GitHub (it has a new step for the joint modes), `tools/release.py` and the Lean proofs.
+
+On `pc/contract-attack-2`:
+
 
 After the merge with e9c7535b, natively in Docker, all without a failure: `bazel build //...`; the 14 attack packages and their ten run
 tests; `rattle_proofs.sh check` and `.github/test_rattle_proofs.sh`; all 241 unit tests; the statements of 17 crates; `check.py --strict`

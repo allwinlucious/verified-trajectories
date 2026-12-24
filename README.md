@@ -201,7 +201,8 @@ fn main() {
 | **Many joints, from rest to rest** | the fastest move in which all finish together, freely or on a straight line in joint space | [`multi_axis`](rattle/multi_axis/) |
 | **Many joints, already moving** | one common duration, at most one floating-point step later than the earliest that brings all exactly to their targets | [`moving_axes`](rattle/moving_axes/) |
 
-The library covers the first three rows. The others are separate proved solvers, with text programs around them.
+The library covers the first three rows, the many joints from rest to rest, and
+[joints that move independently or are switched off](docs/library.md#several-joints). The others are separate proved solvers, with text programs around them.
 
 ## The spec is the hard part
 
