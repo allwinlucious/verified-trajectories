@@ -121,3 +121,71 @@ pub fn guesses(shape: u64, given: (u64, u64, u64, u64, u64, u64, bool)) -> (u64,
         (quotient(two_sum(a, -b), j * k), quotient(excess, j * a * k), quotient(two_sum(a, -c), j * k))
     }
 }
+
+/// A number (m + n) 2^k with 1 ≤ |m| < 2, or m = 0.
+pub type Lead = (f64, f64, i64);
+
+// 2^k, or 0 or infinity where that is no f64.
+#[total]
+pub fn power(k: i64) -> f64 {
+    if k < -1074 {
+        0.0
+    } else if k > 1023 {
+        f64::INFINITY
+    } else if k < -1022 {
+        f64::from_bits(1u64.wrapping_shl(k.wrapping_add(1074) as u32))
+    } else {
+        f64::from_bits((k.wrapping_add(1023) as u64).wrapping_mul(4503599627370496))
+    }
+}
+
+// (d + c / 2^64) 2^k
+#[total]
+fn normal(d: i128, c: i128, k: i64) -> Lead {
+    if d == 0 {
+        return (0.0, 0.0, -30000);
+    }
+    let h = d as f64;
+    let l = d.wrapping_sub(h as i128) as f64 + c as f64 * power(-64);
+    let e = ((h.to_bits() / 4503599627370496) % 2048) as i64;
+    let e = e.wrapping_sub(1023);
+    let s = power(0i64.wrapping_sub(e));
+    (h * s, l * s, k.wrapping_add(e))
+}
+
+// Limb i from the end of m, and 0 before its start.
+#[total]
+fn from_end(m: &[u64], i: usize) -> i128 {
+    match m.get(m.len().wrapping_sub(i)) {
+        Some(d) => *d as i128,
+        None => 0,
+    }
+}
+
+/// The leading digits of ± m 2^(64 (up − down)), the least limb of m first.
+#[total]
+pub fn lead(minus: bool, m: &[u64], up: u64, down: u64) -> Lead {
+    let top = from_end(m, 1);
+    let next = from_end(m, 2);
+    let k = (up as i64).wrapping_sub(down as i64).wrapping_add(m.len() as i64).wrapping_mul(64);
+    let x = if top >= 4611686018427387904 {
+        normal(top, next, k.wrapping_sub(64))
+    } else {
+        normal(top.wrapping_mul(18446744073709551616).wrapping_add(next), from_end(m, 3), k.wrapping_sub(128))
+    };
+    if minus { (-x.0, -x.1, x.2) } else { x }
+}
+
+/// The leading digits of ± m 2^(up − down).
+#[total]
+pub fn wide(minus: bool, m: u128, up: u64, down: u64) -> Lead {
+    if m == 0 {
+        return (0.0, 0.0, -30000);
+    }
+    let z = m.leading_zeros();
+    let t = m.wrapping_shl(z);
+    let h = (t >> 75) as u64 as f64 * power(-52);
+    let l = ((t >> 22) as u64 % 9007199254740992) as f64 * power(-105);
+    let k = (up as i64).wrapping_sub(down as i64).wrapping_add(127i64.wrapping_sub(z as i64));
+    if minus { (-h, -l, k) } else { (h, l, k) }
+}

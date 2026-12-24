@@ -43,10 +43,9 @@ The crate has no axioms or exempt modules.
 
 ## Arithmetic and search
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational over 64-bit limbs. A sum aligns both numerators to the
-larger denominator exponent `r`, and the operations create no leading zero limbs. The `size` clauses still state the
-sum of the operands' sizes; the type invariant `r ≤ e` ties the stored exponent to that bound, which is what rules out
-overflow.
+Each input is decoded as an exact dyadic rational over 64-bit limbs, with the arithmetic of [`ramps`](../ramps/NOTES.md#arithmetic).
+The `size` clauses state the sum of the operands' sizes, and the type invariant ties the stored exponents to that bound,
+which is what rules out overflow.
 
 [motion.rt](src/motion.rt) compares the input displacement with the direct ramp's exactly, including its square roots,
 then searches the binary64 words for every duration: the rise and hold of each ramp, and the cruise. The hold uses the
@@ -72,6 +71,10 @@ ramp's hold with the rounded rise.
 
 ## Running time
 
+With the numbers of [`ramps`](../ramps/NOTES.md#arithmetic), on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), a call takes 26 µs on
+average on 300 generated cases (141 µs with the crate's former numbers) and 21 µs on 300 cases of the whole range (189 µs).
+The output is byte-identical on 47,212 cases. What follows was measured before that.
+
 Measured, not proved, under x86-64 emulation on an Apple Silicon Mac. On the 20,046 generated cases (limits up to
 `1e6`) a call takes 53 µs on average, against 49 µs for the previous binary on the same machine; the 8% goes into the
 input checks and the two quick tests above. Every profile of those cases is byte-identical to the previous binary's.
@@ -80,7 +83,7 @@ The wider range has slower inputs that the previous binary refused: over 3,800 e
 `5e-17` next to a jerk limit just under `1e9`).
 
 On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
-arithmetic were reworked). The current one takes 35 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
+arithmetic were reworked). That one took 35 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
 
 ![Time per case by input class, before and after that rework](../../docs/media/pjstate-speed-light.png)
 

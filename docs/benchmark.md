@@ -22,7 +22,8 @@ compare the solvers.
 - **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
 The text programs of `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `multi_axis` have changed since
-(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again. `fixed_duration` and `moving_axes` have not been timed natively.
+(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again. The four moving-state binaries have become faster since, with the same output
+([general solver](general-solver-speed.md#done-enclosures-first), [the others](general-solver-speed.md#done-the-shared-faster-numbers), on other machines); their rows here are the older ones. `fixed_duration` and `moving_axes` have not been timed natively.
 
 These are the ordinary generated cases, not the whole input range. Nothing here bounds the worst-case time of a call.
 
