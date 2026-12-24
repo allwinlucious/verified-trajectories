@@ -1,12 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use None, Option, Result, Some, true, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use None, Option, Result, Some, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input
 from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, online-motion_controller_update-returns-goal
 from Rattle.motion_ffi.specs use Given, PlanCall, Reads
-from Rattle.controller.types use control-Controller, control-Output, Stopping
+from Rattle.controller.types use
+    control-Controller, control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.controller.specs use Updated, UpdatedAs, follows-at
 from Rattle.motion_ffi.types use Request
 from Rattle.motion_ffi.specs.Online use Put, Read, Served, Update, UpdateCall, given, meant, stored
@@ -53,6 +54,16 @@ any-input c new r i j stopping h =
     let on : (x : input-Input) → follows-at c.mode c x ≡ true = λ x. ap (λ m. follows-at m c x) stopping in
     subst (λ b. UpdatedAs b c j new r) (sym (on j)) (subst (λ b. UpdatedAs b c i new r) (on i) h)
 
+-- Every mode but Stopping.
+abbrev Other : control-Mode → Type 0
+Other Stopping = ⊥
+Other Idle = ⊤
+Other Following = ⊤
+Other Released = ⊤
+
+not-stopping : {m n : control-Mode} → m ≡ n → Other m → n ≢ Stopping
+not-stopping same other stopping = subst Other (same ∙ stopping) other
+
 -- A call that reached `update`: the controller read and the answer are the witnesses, and the input, if one was read.
 pub online-motion_controller_update-returns {𝓁} : online-motion_controller_update-returns-goal {𝓁}
 online-motion_controller_update-returns k =
@@ -60,19 +71,22 @@ online-motion_controller_update-returns k =
     let room = k.in-Some-2.field-0 in
     let c = k.in-Some-load.field-0 in
     let q : Option Request = elim k.args.input [ Some x ↦ Some x.now | None ↦ None ] in
-    let i = k.match-heard.input in
+    let i = k.after-match-mode.input in
     let new = k.borrow-update.new in
     let r = k.update-answer.result in
     let status = k.match-answer.value in
     let from-memory = subst (Read stored memory.old) k.in-Some-load.is k.load-c.ensures.value in
     let updated : Updated c i new r = k.update-answer.ensures.updated in
     let served : Served c q new r =
-        elim k.match-heard.branch [
-          | inl w ↦
-            inl (i, subst (Read meant q) (w.in-Some-heard.is ∙ ap (λ x. Some x) (sym w.input-is)) k.heard.ensures.value, updated)
+        elim k.after-match-mode.branch [
+          | inl w ↦ inr (w.in-Stopping.is, λ j. any-input c new r i j w.in-Stopping.is updated)
           | inr w ↦
-            inr (w.in-Stopping.is, subst (Read meant q) w.in-None-heard.is k.heard.ensures.value,
-                 λ j. any-input c new r i j w.in-Stopping.is updated)
+            inl (elim w.in_default.is [
+                   | inl x ↦ not-stopping (sym x.is) tt
+                   | inr x ↦ elim x [ inl y ↦ not-stopping (sym y.is) tt | inr y ↦ not-stopping (sym y.is) tt ]
+                 ],
+                 (i, subst (Read meant q) (w.in-Some-heard.is ∙ ap (λ x. Some x) (sym w.input-is)) w.heard.ensures.value,
+                  updated))
         ] in
     let put : Put given r room.old room.new status =
         elim k.match-answer.branch [
