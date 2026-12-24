@@ -1,6 +1,6 @@
 # Accepted input range: what changes in code and proofs
 
-The accepted input range for every solver is our own specification:
+The accepted input range for every solver is this repository's own specification:
 
 - every positive velocity, acceleration and jerk limit, and the magnitude of every negative
   directional limit, is in `[L_LO, 1e9)` with `L_LO = 1e-6` retained;
@@ -32,7 +32,7 @@ The lower bounds are kept because the existing proofs need them:
 - The real-number Lean theorems need only positive limits (not the numerical lower bound) and do not
   depend on the duration cap; the cap is a solver-contract rule.
 
-All nine crates now implement and prove them.
+All ten solver crates now implement and prove them.
 
 ## Error bounds at a limit of 1e9
 
@@ -353,8 +353,10 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 - **`position-jerk-general` (done, 2026-12-23):** [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md)
   has these ranges, errors and relative bounds. The Decimal reference's polynomial `1e-36` and phase `1e-30`
   thresholds were tuned to old test scales and still need scale checks; the tests of the binary do not use them.
-- **`library-and-online-loop`, `limits-and-durations`, `many-axes-modes`, `sync-ndof`:**
-  nothing is built. The specs now state `[1e-6, 1e9)`, `T ≤ 7e3`, `ErrorInvalidInput` and
+- **`library-and-online-loop`:** planning and sampling are built ([`motion`](../rattle/motion/)) with this range; the
+  control loop is not.
+- **`limits-and-durations`, `many-axes-modes`, `sync-ndof`:** nothing is built, except the rest-to-rest case of several
+  axes ([`multi_axis`](../rattle/multi_axis/NOTES.md)). The specs now state `[1e-6, 1e9)`, `T ≤ 7e3`, `ErrorInvalidInput` and
   `ErrorTrajectoryDuration`; implementations must use these from the start. The reference and
   case generators for `sync-ndof` still use the old general-problem ranges and must be extended.
   The online-loop tolerances (`β_p`, `β_v`, `β_a`) and the synchronization candidates/root
@@ -371,17 +373,17 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 2. **Velocity crate (done).** It has the smallest arithmetic proof and establishes the pattern: range
    constants, error branch, scaled `Arithmetic`/`Kinematics` bounds, and the `with_duration`
    `T_LO` role. Update its case generator and checker cases at the same time.
-3. **Position crate.** Same arithmetic template with square roots and a capacity/feasibility
+3. **Position crate (done).** Same arithmetic template with square roots and a capacity/feasibility
    margin; recalibrate the ratio, cutoff, and `with_duration` bounds, and split the duration-error
    branch.
-4. **S-curve (jerk-limited velocity) crate.** Add the `a/j` and `√Δv` bounds, then the S-curve
+4. **S-curve (jerk-limited velocity) crate (done).** Add the `a/j` and `√Δv` bounds, then the S-curve
    frontier formulas that the jerk-limited state crate needs.
 5. **7-phase jerk-limited position crate (done).** Reuse the new S-curve bounds; update validation,
    candidate/optimality constants, and the `T* ≤ 7e3` rejection.
-6. **Brake crate.** Independent of the others, but touches many proof modules; keep the lower
+6. **Brake crate (done).** Independent of the others, but touches many proof modules; keep the lower
    bound and near-rest scaling, replace all upper-limit hypotheses and the `T_stop`/`Duration`
    contract, and add `T_opt > 7e3` rejection.
-7. **Velocity-from-any-state and position-from-any-state crates.** They share the dyadic exact
+7. **Velocity-from-any-state and position-from-any-state crates (done).** They share the dyadic exact
    search and `Bridge` template. Do the range/error bounds, `timeBound`/`holdError`/`Physical`
    constants, and scale-aware endpoint tolerances together; update their generators/checkers.
 8. **Jerk-limited moving-state crate (done).** It depends on the S-curve bounds and the dyadic state

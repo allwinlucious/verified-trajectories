@@ -2,7 +2,7 @@
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
-checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)). There it also checks answers of the
+checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
 built library, `multi_axis`, `fixed_duration` and `moving_axes`. It does not run the case files of the other nine binaries.
 
 ## The Lean proofs
@@ -51,6 +51,7 @@ follow the same pattern; the exact commands are the steps of
 ## Figures
 
 ```sh
+examples/run.sh front-page                                      # the README's three pictures
 docker compose run --rm py python tools/benchmark.py animate
 docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```
@@ -80,7 +81,7 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 
 With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the twelve binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration` or `moving_axes`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
-the README and the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
+the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same eight binaries with Ruckig over their whole input

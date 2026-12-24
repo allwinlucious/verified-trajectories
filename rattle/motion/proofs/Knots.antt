@@ -1,0 +1,89 @@
+-- Along phases that set nothing the acceleration is linear in σ: bounds at the ends of the
+-- phases bound it everywhere. And the two signs of the jerk.
+from RattleGenerated.Prelude use Bool, List, ℕ, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs use
+    Size, Phase, State3, advance, sign, enter, full, signed, first, last, flag, still
+from Rattle.motion.crate.proofs.Path use Along, Jerky, at-row, stills, idle-full
+from Prim.Native.Nat use zero, suc
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, leb→≤
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- a + k l, for 0 ≤ l ≤ L, is between a and a + k L.
+pub segment : (a k l L B : ℚ) → Q0 ≼ l → l ≼ L → Size a B → Size (a ⊞ k ⊠ L) B → Size (a ⊞ k ⊠ l) B
+segment a k l L B low high start end =
+    let gap : Q0 ≼ L ⊟ l = lin high (reify atom) unfold follows in tt in
+    elim (which (leb Q0 k)) [
+      | inl yes' ↦
+        let up : Q0 ≼ k = leb→≤ Q0 k (of_path (leb Q0 k) yes') in
+        (lin (start.0 & up ✕ low) (reify atom) unfold follows in tt,
+         lin (end.1 & up ✕ gap) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let down : Q0 ≼ qneg k =
+            lin (total Q0 k (λ back. false≢true (sym no' ∙ leb_yes Q0 k back)))
+                (reify atom) unfold follows in tt in
+        (lin (end.0 & down ✕ gap) (reify atom) unfold follows in tt,
+         lin (start.1 & down ✕ low) (reify atom) unfold follows in tt)
+    ]
+
+-- The accelerations where the phases meet.
+abbrev pub Knots : List Phase → State3 → ℚ → Type 0
+Knots [] s B = ⊤
+Knots (p ∷ ps) s B = Size (full p s).0 B × Knots ps (full p s) B
+
+pub accel-along : (ps : List Phase) (s : State3) (B : ℚ) → Jerky ps → Size s.0 B → Knots ps s B
+    → Along (λ x. Size x.0 B) ps s
+accel-along [] s B _ _ _ = tt
+accel-along (p ∷ ps) s B jerky start knots =
+    let unset : (l : ℚ) → (advance (sign p.3) l (enter p s)).0 ≡ s.0 ⊞ sign p.3 ⊠ l =
+        λ l.
+            let a : cond p.1 p.2 s.0 ≡ s.0 = ap (λ b. cond b p.2 s.0) jerky.0 in
+            ap (λ x. x ⊞ sign p.3 ⊠ l) a in
+    let end : Size (s.0 ⊞ sign p.3 ⊠ p.0) B = subst (λ x. Size x B) (unset p.0) knots.0 in
+    (λ l low high. subst (λ x. Size x B) (sym (unset l)) (segment s.0 (sign p.3) l p.0 B low high start end),
+     accel-along ps (full p s) B jerky.3 knots.0 knots.1)
+
+-- ---- The sign of a row's jerk.
+
+abbrev pub way : Bool → ℚ
+way down = cond down (qneg (1 // 1)) (1 // 1)
+
+pub signed-way : (down : Bool) (x : ℚ) → signed down x ≡ way down ⊠ x
+signed-way std.Bool.false x = ring (reify atom) (unfold alike in tt)
+signed-way std.Bool.true x = ring (reify atom) (unfold alike in tt)
+
+pub square : (down : Bool) → way down ⊠ way down ≡ 1 // 1
+square std.Bool.false = ring (reify atom) (unfold alike in tt)
+square std.Bool.true = ring (reify atom) (unfold alike in tt)
+
+pub unit : (down : Bool) → Size (way down) (1 // 1)
+unit std.Bool.false = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+unit std.Bool.true = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+pub none-unit : Size Q0 (1 // 1)
+none-unit = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+-- |±x| is bounded as |x| is.
+pub signed-size : (down : Bool) (x B : ℚ) → Size x B → Size (way down ⊠ x) B
+signed-size std.Bool.false x B h =
+    (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+signed-size std.Bool.true x B h =
+    (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+
+-- Phases of no length meet where they began.
+pub idle-knots : (n : ℕ) (s : State3) (B : ℚ) → Size s.0 B → Knots (stills n) s B
+idle-knots zero s B h = tt
+idle-knots (suc n) s B h =
+    let same : full still s ≡ s = idle-full s in
+    let here : Size (full still s).0 B = subst (λ x. Size x.0 B) (sym same) h in
+    (here, idle-knots n (full still s) B here)
+
+pub scale-size : (x b j : ℚ) → Q0 ≼ j → Size x b → Size (j ⊠ x) (j ⊠ b)
+scale-size x b j some h =
+    let low : Q0 ≼ x ⊞ b = lin h.0 (reify atom) unfold follows in tt in
+    let high : Q0 ≼ b ⊟ x = lin h.1 (reify atom) unfold follows in tt in
+    (lin (some ✕ low) (reify atom) unfold follows in tt, lin (some ✕ high) (reify atom) unfold follows in tt)
