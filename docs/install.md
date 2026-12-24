@@ -120,7 +120,7 @@ target within stated tolerances. The jerk limit is proved for the exact accelera
 differences of the rounded samples. The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
-No proof covers the step that joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
+No proof covers the step that compiles and joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
 declarations, or the packaging script. The script packages only a library that it has just had Bazel build from the
 checkout, which checks the proofs; it trusts the Rattle sources and compiler that it finds in `build/rattle-src`.
 

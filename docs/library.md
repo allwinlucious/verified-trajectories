@@ -100,7 +100,8 @@ of each motion they plan, and a test is not a proof. The
 
 Using the library adds things that you have to trust on top of the [proofs](../README.md#what-you-have-to-trust):
 
-- the step that joins the proved crates into `libmotion.so` (`rattle_join`)
+- the step that makes `libmotion.so` (`rattle_join`): it compiles the proved crates again, as one and optimized, and the
+  compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts
 - the hand-written headers ([`motion.h`](../include/motion.h),
   [`motion_controller.h`](../include/motion_controller.h)) and [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
