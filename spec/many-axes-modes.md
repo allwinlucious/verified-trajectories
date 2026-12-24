@@ -60,7 +60,7 @@ only if the caller can see it in the answer.
 control with `af ≠ 0` keeps accelerating after its end, and can pass its speed limit before the last joint ends. The call
 then has the error `SpeedLimit` (`ErrorSynchronizationCalculation` above). The comparison is exact: with `T` the largest
 exact duration, `|vf + af (T − Tᵢ)| ≤ v_max (1 + 10⁻¹²)` for every such joint. So without an error, the speed of every
-joint in position control is at most `v_max (1 + 2·10⁻¹²)` until the last joint has ended. After that the target is still
+joint in position control is at most `v_max (1 + 2·10⁻¹²)` until the last joint has ended. At `t = 0` the state is the one given. After that the target is still
 held, and the caller has to plan again.
 
 **Errors.** No joint gets a trajectory on an error.
