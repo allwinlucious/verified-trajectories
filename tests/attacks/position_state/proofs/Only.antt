@@ -1,0 +1,172 @@
+-- The contract leaves one answer. Whatever a program returns for an input, if its result meets `Answer` and
+-- `Pinned` (`Between` and `PinnedAt` for `between`), it is the same sign, the same three words or the same error as any other result that does. So every
+-- wrong answer is refused, on every input: another one of two exact motions, a slower motion, a wrong sign,
+-- swapped phases, a limit ignored, a refusal without reason, an answer to invalid input.
+from Rattle.position_state.specs use
+    Answer, Between, Bounds, Bracket, Chosen, Half, High, Limit, Low, Max, Picked, Pinned, PinnedAt, Profile, top, value
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
+from RattleGenerated.Prelude use
+    Bool, cond, Err, false, leb, ltb, Ok, Result, true, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from RattleFloats.Proofs.Fractions use add-//, //_mono, //_same
+from RattleFloats.Proofs.Real use ≤_trans
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.Nat use pow-add
+from native.Rat use total, ≤_antisymm
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The words up to `top` are in the order of their values.
+abbrev shift : ℕ → ℕ
+shift n = n / (2 ^ 52) ∸ 1
+
+abbrev mant : ℕ → ℕ
+mant n = n ∸ shift n ⊗ (2 ^ 52)
+
+bits : (n : ℕ) → n ≦ top → value n ≡ mant n // (2 ^ (1074 ∸ shift n))
+bits n h =
+    let e : shift n ∸ 1074 ≡ 0 = omega in
+    rw ((ltb-eq-true_iff n (2 ^ 63)).1 omega, e) (ap (λ i. i // (2 ^ (1074 ∸ shift n))) omega)
+
+cases : (a b : ℕ) → (a ≦ b) ⊎ (b ≪ a)
+cases a b = decide (leb a b) refl
+  where
+    decide : (x : Bool) → leb a b ≡ x → (a ≦ b) ⊎ (b ≪ a)
+    decide true h = inl ((leb-eq-true_iff a b).0 h)
+    decide false h = inr ((leb-eq-false_iff a b).0 h)
+
+next : (n : ℕ) → n ≪ top → value (n ⊕ 1) ≡ (mant n ⊕ 1) // (2 ^ (1074 ∸ shift n))
+next n h =
+    let m = n ⊕ 1 in
+    bits m omega ∙ elim (cases (shift m) (shift n)) [
+      | inl same ↦
+        let e : shift m ≡ shift n = omega in
+        let f : mant m ≡ mant n ⊕ 1 = omega in
+        rw (f, e) refl
+      | inr higher ↦
+        let k = 1074 ∸ shift m in
+        let e : 1074 ∸ shift n ≡ k ⊕ 1 = omega in
+        let f : mant m ≡ 2 ^ 52 = omega in
+        let g : mant n ⊕ 1 ≡ 2 ^ 53 = omega in
+        rw (e, f, g, pow-add 2 k 1)
+          (//_same _ _ _ _ (pow_pos k) (omega only (pow_pos k)) omega)
+    ]
+
+step : (n : ℕ) → n ≪ top → value n ≼ value (n ⊕ 1)
+step n h = rw (next n h, bits n omega) (//_mono (mant n) (mant n ⊕ 1) (2 ^ (1074 ∸ shift n)) omega)
+
+climb : (i k : ℕ) → i ⊕ k ≦ top → value i ≼ value (i ⊕ k)
+climb i zero h =
+    let e : i ⊕ 0 ≡ i = omega in
+    subst (λ z. value i ≼ value z) (sym e) (lin tt (reify atom) unfold follows in tt)
+climb i (suc k) h =
+    let e : (i ⊕ k) ⊕ 1 ≡ i ⊕ suc k = omega in
+    let last = subst (λ z. value (i ⊕ k) ≼ value z) e (step (i ⊕ k) omega) in
+    lin (climb i k omega & last) (reify atom) unfold follows in tt
+
+rises : (i n : ℕ) → i ≦ n → n ≦ top → value i ≼ value n
+rises i n h t =
+    let e : i ⊕ (n ∸ i) ≡ n = omega in
+    subst (λ z. value i ≼ value z) e (climb i (n ∸ i) omega)
+
+-- A bracket holds one word.
+clash : (root : Bool) (v w q : ℚ) → v ≼ w → High root v q → Low root w q → ⊥
+clash false v w q le hi lo = hi (lin (le & lo) (reify atom) unfold follows in tt)
+clash true v w q le (v0, hi) (inl lo) = lo (lin (le & v0) (reify atom) unfold follows in tt)
+clash true v w q le (v0, hi) (inr lo) =
+    let w0 : Q.𝟘 ≼ w = lin (le & v0) (reify atom) unfold follows in tt in
+    hi (lin (lo & (le ✕ v0) & (le ✕ w0)) (reify atom) unfold follows in tt)
+
+ordered : (x y q : ℚ) (root : Bool) (m n : ℕ) → Q.𝟘 ≼ y → Bracket x y q root 0 top m → Bracket x y q root 0 top n → m ≪ n → ⊥
+ordered x y q root m n y0 (_, _, _, inl e) (_, small, _, _) lt = absurd omega
+ordered x y q root m n y0 (_, _, _, inr hi) (_, _, inl e, _) lt = absurd omega
+ordered x y q root m n y0 (_, _, _, inr hi) (_, small, inr lo, _) lt =
+    let up : value (m ⊕ 1) ≼ value n = rises (m ⊕ 1) n omega omega in
+    clash root _ _ q (lin (up ✕ y0) (reify atom) unfold follows in tt) hi lo
+
+once : (x y q : ℚ) (root : Bool) (m n : ℕ) → Q.𝟘 ≼ y → Bracket x y q root 0 top m → Bracket x y q root 0 top n → m ≡ n
+once x y q root m n y0 a b = elim (cases m n) [
+    | inr gt ↦ absurd (ordered x y q root n m y0 b a gt)
+    | inl le ↦ elim (cases n m) [
+        | inr lt ↦ absurd (ordered x y q root m n y0 a b lt)
+        | inl ge ↦ omega
+      ]
+  ]
+
+triple : (p r : ℕ × ℕ × ℕ) → p.0 ≡ r.0 → p.1 ≡ r.1 → p.2 ≡ r.2 → p ≡ r
+triple p r e f g = λ i. (e i, f i, g i)
+
+pub picked : (b c a j m q : ℚ) (p r : ℕ × ℕ × ℕ) → Q.𝟘 ≼ j → Q.𝟘 ≼ j ⊠ a
+    → Picked b c a j m q (some p) → Picked b c a j m q (some r) → p ≡ r
+picked b c a j m q p r j0 ja (inl (_, (_, ((x, y), z)))) (inl (_, (_, ((x', y'), z')))) =
+    triple p r (once b j m false p.0 r.0 j0 x x') (z ∙ sym z') (once c j m false p.2 r.2 j0 y y')
+picked b c a j m q p r j0 ja (inl (le, _)) (inr (gt, _)) = absurd (gt le)
+picked b c a j m q p r j0 ja (inr (gt, _)) (inl (le, _)) = absurd (gt le)
+picked b c a j m q p r j0 ja (inr (_, inl (_, (_, ((x, y), z))))) (inr (_, inl (_, (_, ((x', y'), z'))))) =
+    triple p r (once b j q true p.0 r.0 j0 x x') (z ∙ sym z') (once c j q true p.2 r.2 j0 y y')
+picked b c a j m q p r j0 ja (inr (_, inl (le, _))) (inr (_, inr (gt, _))) = absurd (gt le)
+picked b c a j m q p r j0 ja (inr (_, inr (gt, _))) (inr (_, inl (le, _))) = absurd (gt le)
+picked b c a j m q p r j0 ja (inr (_, inr (_, (_, ((x, y), z))))) (inr (_, inr (_, (_, ((x', y'), z'))))) =
+    triple p r (once b j a false p.0 r.0 j0 x x') (once Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false p.1 r.1 ja z z') (once c j a false p.2 r.2 j0 y y')
+
+larger : (b c m n : ℚ) → Max b c m → Max b c n → m ≡ n
+larger b c m n (inl (_, e)) (inl (_, f)) = e ∙ sym f
+larger b c m n (inl (le, _)) (inr (gt, _)) = absurd (gt le)
+larger b c m n (inr (gt, _)) (inl (le, _)) = absurd (gt le)
+larger b c m n (inr (_, e)) (inr (_, f)) = e ∙ sym f
+
+pub chosen : (b c a j m w : ℚ) (p r : ℕ × ℕ × ℕ) (s t : Bool) → Q.𝟘 ≼ j → Q.𝟘 ≼ j ⊠ a
+    → Chosen b c a j m w (some p) s → Chosen b c a j m w (some r) t → (p ≡ r) × (s ≡ t)
+chosen b c a j m w p r s t j0 ja (inl (e, _, x)) (inl (f, _, y)) = (picked b c a j m (Half b c ⊞ w) p r j0 ja x y, e ∙ sym f)
+chosen b c a j m w p r s t j0 ja (inl (_, le, _)) (inr (_, gt, _)) = absurd (gt le)
+chosen b c a j m w p r s t j0 ja (inr (_, gt, _)) (inl (_, le, _)) = absurd (gt le)
+chosen b c a j m w p r s t j0 ja (inr (e, _, (n, x, u))) (inr (f, _, (o, y, v))) =
+    (picked (Q.neg b) (Q.neg c) a j n (Half b c ⊟ w) p r j0 ja u
+       (subst (λ z. Picked (Q.neg b) (Q.neg c) a j z (Half b c ⊟ w) (some r)) (larger (Q.neg b) (Q.neg c) o n y x) v), e ∙ sym f)
+
+pub same_row : (b c a j w : ℚ) (p r : Profile) → Q.𝟘 ≼ j → Q.𝟘 ≼ j ⊠ a
+    → (m : ℚ) × Max b c m × Chosen b c a j m w (some (p.0, p.1, p.2)) p.3
+    → (m : ℚ) × Max b c m × Chosen b c a j m w (some (r.0, r.1, r.2)) r.3 → p ≡ r
+same_row b c a j w p r j0 ja (m, x, u) (n, y, v) =
+    let both = chosen b c a j m w (p.0, p.1, p.2) (r.0, r.1, r.2) p.3 r.3 j0 ja u
+      (subst (λ z. Chosen b c a j z w (some (r.0, r.1, r.2)) r.3) (larger b c n m y x) v) in
+    λ i. ((both.0 i).0, (both.0 i).1, (both.0 i).2, both.1 i)
+
+positive : (x : ℕ) → Limit x → Q.𝟘 ≼ value x
+positive x (low, _) = lin low (reify atom) unfold follows in tt
+
+pub only : (d v0 vf a j : ℕ) (r s : Result Profile check-Error)
+    → Answer d v0 vf a j r → Pinned d v0 vf a j r → Answer d v0 vf a j s → Pinned d v0 vf a j s → r ≡ s
+only d v0 vf a j (Ok p) (Ok q) (ok, _, _) x _ y =
+    let a1 = positive a ok.0 in
+    let j1 = positive j ok.1 in
+    ap Ok (same_row (value v0) (value vf) (value a) (value j) (value j ⊠ value d) p q j1 (lin (a1 ✕ j1) (reify atom) unfold follows in tt) x y)
+only d v0 vf a j (Ok p) (Err InvalidInput) (ok, _, _) _ bad _ = absurd (bad.lower ok)
+only d v0 vf a j (Err InvalidInput) (Ok p) bad _ (ok, _, _) _ = absurd (bad.lower ok)
+only d v0 vf a j (Ok p) (Err TrajectoryDuration) (_, _, fast) _ (_, long) _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only d v0 vf a j (Err TrajectoryDuration) (Ok p) (_, long) _ (_, _, fast) _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only d v0 vf a j (Err InvalidInput) (Err InvalidInput) _ _ _ _ = refl
+only d v0 vf a j (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ _ _ = refl
+only d v0 vf a j (Err InvalidInput) (Err TrajectoryDuration) bad _ (ok, _) _ = absurd (bad.lower ok)
+only d v0 vf a j (Err TrajectoryDuration) (Err InvalidInput) (ok, _) _ bad _ = absurd (bad.lower ok)
+
+-- The same for `between`, whose displacement is any dyadic number. Near 7000 s too: it refuses exactly the moves
+-- whose least time is above 7000 s, and never calls the input invalid.
+pub only_between : (d : ℚ) (v0 vf a j : ℕ) (r s : Result Profile check-Error) → Bounds v0 vf a j
+    → Between d v0 vf a j r → PinnedAt d v0 vf a j r → Between d v0 vf a j s → PinnedAt d v0 vf a j s → r ≡ s
+only_between d v0 vf a j (Ok p) (Ok q) ok _ x _ y =
+    let a1 = positive a ok.0 in
+    let j1 = positive j ok.1 in
+    ap Ok (same_row (value v0) (value vf) (value a) (value j) (value j ⊠ d) p q j1 (lin (a1 ✕ j1) (reify atom) unfold follows in tt) x y)
+only_between d v0 vf a j (Err InvalidInput) s ok bad _ _ _ = absurd bad.lower
+only_between d v0 vf a j (Ok p) (Err InvalidInput) ok _ _ bad _ = absurd bad.lower
+only_between d v0 vf a j (Err TrajectoryDuration) (Err InvalidInput) ok _ _ bad _ = absurd bad.lower
+only_between d v0 vf a j (Ok p) (Err TrajectoryDuration) ok (_, fast) _ long _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only_between d v0 vf a j (Err TrajectoryDuration) (Ok p) ok long _ (_, fast) _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only_between d v0 vf a j (Err TrajectoryDuration) (Err TrajectoryDuration) ok _ _ _ _ = refl
