@@ -1,0 +1,465 @@
+-- `plan` refuses an input as invalid exactly when the input breaks a rule: for each solver, its refusal contradicts the
+-- rules together, and any other answer of it implies them all.
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, None, Ok, Option, Result, Some, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, eq, fits, neg
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    value, Finite, Limit, Within, Zero, Relaxed, Settled, infinity, PlannedAt, Moves, Unsigned, Effective,
+    PositionJerkAsked, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid, PositionJerk, OverRest,
+    OverMoving
+from Rattle.motion.specs.Reason use
+    Applies, HoldsAt, Jerking, KeepingAt, Moderate, SettlesAt
+from Rattle.motion.types use
+    input-Control, input-Error, InvalidInput, TrajectoryDuration, input-Input, Position, Velocity, sample-Trajectory,
+    reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
+    CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetHeld, TargetPastSpeed,
+    TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+use Rattle.velocity.specs as V
+use Rattle.scurve.specs as S
+use Rattle.position.specs as P
+use Rattle.position_jerk.specs as J
+from Rattle.position_jerk_general.specs use Turns
+from Rattle.motion.crate.proofs.Floats use word, zero-zero
+from Rattle.motion.crate.proofs.Formed use good-finite, still-finite
+from Rattle.motion.crate.proofs.Path use word-bits
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Same use
+    Valued, braking, driving-valued, finite-is, limit-finite, limit-low, limit-pos, limit-valued, moderate-of, no-raise,
+    relaxed-limit, relaxed-one, relaxed-some, relaxed-up, finite-same, settled-one, settled-some, settled-up, turns-still, valued-driving,
+    valued-limit, zero-within
+from Rattle.motion.crate.proofs.Words use nonneg, zero-of
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, computes, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub small : (x : Float) → T (fits binary64 x) → to_bits x < 2 ^ 64
+small x fit = omega only (to_bits-lt binary64 x fit)
+
+-- What an answer of `plan` says of the rules.
+abbrev Says : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 0
+Says c u i (Ok tr) = (s : reason-Rule) → HoldsAt c u i s
+Says c u i (Err TrajectoryDuration) = (s : reason-Rule) → HoldsAt c u i s
+Says c u i (Err InvalidInput) = ¬ ((s : reason-Rule) → HoldsAt c u i s)
+
+-- ---- Velocity control without a jerk limit.
+
+plain-all : (i : input-Input) → Fit i
+    → V.Valid false i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) (from_bits 0)
+    → Finite (to_bits i.current.p) → Zero (to_bits i.target.a) → (s : reason-Rule) → HoldsAt Velocity true i s
+plain-all i fit valid fp za = elim [
+    Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ tt |
+    AccelerationLimit ↦ valued-limit i.limits.a_max fit.7 (driving-valued i.limits.a_max valid.2) |
+    JerkLimit ↦ tt | CurrentPosition ↦ fp | CurrentVelocity ↦ good-finite i.current.v valid.0 fit.1 |
+    CurrentAcceleration ↦ tt | TargetPosition ↦ tt | TargetVelocity ↦ good-finite i.target.v valid.1 fit.4 |
+    TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetHeld ↦ za | TargetPastSpeed ↦ tt |
+    TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ tt | NoStop ↦ tt |
+    TargetUnreachable ↦ tt
+  ]
+
+-- velocity asks nothing of the unused duration.
+unasked : (v0 vf hi lo t t' : Float) → V.Valid false v0 vf hi lo t → V.Valid false v0 vf hi lo t'
+unasked v0 vf hi lo t t' h = (h.0, h.1, h.2, h.3, λ e. absurd (false≢true e))
+
+velocity-plain : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → VelocityPlain i r
+    → Says Velocity true i r
+velocity-plain i (Ok tr) fit (asked, (a, t, unused, answer, _)) =
+    plain-all i fit (unasked i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) unused (from_bits 0) answer.0) asked.0 asked.1
+velocity-plain i (Err TrajectoryDuration) fit (asked, (unused, answer)) =
+    plain-all i fit (unasked i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) unused (from_bits 0) answer.lower.0) asked.0 asked.1
+velocity-plain i (Err InvalidInput) fit h = λ all.
+    elim h [
+      | inl no' ↦ no'.lower (all CurrentPosition, all TargetHeld)
+      | inr b ↦
+        let limit = limit-valued i.limits.a_max fit.7 (all AccelerationLimit) in
+        b.1.lower
+          (finite-is i.current.v fit.1 (all CurrentVelocity), finite-is i.target.v fit.4 (all TargetVelocity),
+           valued-driving i.limits.a_max limit, braking i.limits.a_max fit.7 limit, λ e. absurd (false≢true e))
+    ]
+
+-- ---- Velocity control under a jerk limit.
+
+jerk-all : (i : input-Input) (cap : ℕ) → Finite (to_bits i.current.p) → Limit (to_bits i.limits.a_max)
+    → Limit (to_bits i.limits.j_max) → Finite (to_bits i.current.v) → Finite (to_bits i.target.v)
+    → Within (to_bits i.target.a) (to_bits i.limits.a_max)
+    → Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) cap → Limit cap → Within (to_bits i.current.a) cap
+    → (s : reason-Rule) → HoldsAt Velocity false i s
+jerk-all i cap fp la lj fv ft wf rel lc wc = elim [
+    Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ tt | AccelerationLimit ↦ la | JerkLimit ↦ lj |
+    CurrentPosition ↦ fp | CurrentVelocity ↦ fv | CurrentAcceleration ↦ wc.2 | TargetPosition ↦ tt |
+    TargetVelocity ↦ ft | TargetAcceleration ↦ wf.2 | Distance ↦ tt | TargetHeld ↦ tt | TargetPastSpeed ↦ tt |
+    TargetPastAcceleration ↦ wf | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ (cap, rel, lc, wc) | NoStop ↦ tt |
+    TargetUnreachable ↦ tt
+  ]
+
+-- A target within the given limit is within one that is no lower.
+wider-within : (x a b : ℕ) → Within x a → value a ≼ value b → Finite b → Within x b
+wider-within x a b h le' fin =
+    (lin (h.0 & le') (reify atom) unfold follows in tt, lin (h.1 & le') (reify atom) unfold follows in tt, h.2, fin)
+
+velocity-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → VelocityJerk i r
+    → Says Velocity false i r
+velocity-jerk i (Ok tr) fit (asked, (cap, rel, (_, _, _, _, answer, _))) =
+    let k = answer.0 in jerk-all i cap asked.0 asked.1 k.1 k.8 k.9 asked.2 rel k.0 k.2
+velocity-jerk i (Err TrajectoryDuration) fit (asked, (cap, rel, answer)) =
+    let k = answer.0 in jerk-all i cap asked.0 asked.1 k.1 k.8 k.9 asked.2 rel k.0 k.2
+velocity-jerk i (Err InvalidInput) fit h = λ all.
+    let la = all AccelerationLimit in
+    let lj = all JerkLimit in
+    let wf = all TargetPastAcceleration in
+    elim h [
+      | inl no' ↦ no'.lower (all CurrentPosition, la, wf)
+      | inr (cap, rel, answer) ↦
+        let (r, rel', lr, wr) = all CurrentPastAcceleration in
+        let same : r ≡ cap = relaxed-one _ _ r cap rel' rel in
+        let lc = subst Limit same lr in
+        let up = relaxed-up (to_bits i.current.a) (to_bits i.limits.a_max) cap (small i.current.a fit.2) la
+            (all CurrentAcceleration) rel in
+        answer.lower
+          (lc, lj, subst (λ n. Within (to_bits i.current.a) n) same wr,
+           wider-within _ _ cap wf up (limit-finite cap lc), limit-finite _ lj, limit-finite cap lc,
+           all CurrentAcceleration, all TargetAcceleration, all CurrentVelocity, all TargetVelocity)
+    ]
+
+swept-all : (i : input-Input) (t : Float) → Fit i → Finite (to_bits i.current.p) → Zero (to_bits i.current.a)
+    → Zero (to_bits i.target.a) → S.Valid i.current.v i.target.v i.limits.a_max i.limits.j_max t
+    → (s : reason-Rule) → HoldsAt Velocity false i s
+swept-all i t fit fp z0 zf k =
+    let la = valued-limit i.limits.a_max fit.7 (driving-valued i.limits.a_max k.2) in
+    let lj = valued-limit i.limits.j_max fit.8 (driving-valued i.limits.j_max k.3) in
+    let w0 = zero-within (to_bits i.current.a) (to_bits i.limits.a_max) (small i.current.a fit.2) z0 la in
+    let wf = zero-within (to_bits i.target.a) (to_bits i.limits.a_max) (small i.target.a fit.5) zf la in
+    jerk-all i (to_bits i.limits.a_max) fp la lj (good-finite i.current.v k.0 fit.1) (good-finite i.target.v k.1 fit.4)
+      wf (inl (w0, refl)) la w0
+
+velocity-swept : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → VelocitySwept i r
+    → Says Velocity false i r
+velocity-swept i (Ok tr) fit h =
+    swept-all i (from_bits 0) fit h.0 h.1.0 h.1.1 h.2.3.0
+velocity-swept i (Err TrajectoryDuration) fit h = swept-all i (from_bits 0) fit h.0 h.1.0 h.1.1 h.2.0
+velocity-swept i (Err InvalidInput) fit (still, h) = λ all.
+    elim h [
+      | inl no' ↦ no' (all CurrentPosition)
+      | inr b ↦ elim b [
+        | inl bad ↦
+          bad.lower
+            (finite-is i.current.v fit.1 (all CurrentVelocity), finite-is i.target.v fit.4 (all TargetVelocity),
+             valued-driving i.limits.a_max (limit-valued i.limits.a_max fit.7 (all AccelerationLimit)),
+             valued-driving i.limits.j_max (limit-valued i.limits.j_max fit.8 (all JerkLimit)),
+             λ e. absurd (false≢true (sym e ∙ zero-zero)))
+        | inr none' ↦ none'.1.lower
+      ]
+    ]
+
+-- ---- Position control without a jerk limit.
+
+plain-position : (i : input-Input) (cap : ℕ) → Finite (to_bits i.current.p) → Finite (to_bits i.target.p)
+    → Zero (to_bits i.target.a) → Limit (to_bits i.limits.v_max) → Limit (to_bits i.limits.a_max)
+    → Within (to_bits i.target.v) (to_bits i.limits.v_max)
+    → Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap → Moderate (to_bits i.current.v)
+    → Within (to_bits i.current.v) cap → (s : reason-Rule) → HoldsAt Position true i s
+plain-position i cap fp fq za lv la wf rel mod' wc = elim [
+    Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ tt |
+    CurrentPosition ↦ fp | CurrentVelocity ↦ wc.2 | CurrentAcceleration ↦ tt | TargetPosition ↦ fq |
+    TargetVelocity ↦ wf.2 | TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetHeld ↦ za |
+    TargetPastSpeed ↦ wf | TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ (mod', (cap, rel, wc)) |
+    CurrentPastAcceleration ↦ tt | NoStop ↦ tt | TargetUnreachable ↦ tt
+  ]
+
+position-plain : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → PositionPlain i r
+    → Says Position true i r
+position-plain i (Ok tr) fit (cap, asked, _) =
+    let (fp, fq, za, lv, wf, rel, b) = asked in
+    plain-position i cap fp fq za lv b.1 wf rel (moderate-of _ cap (small i.current.v fit.1) b.2 b.0) b.2
+position-plain i (Err TrajectoryDuration) fit (cap, asked, _) =
+    let (fp, fq, za, lv, wf, rel, b) = asked in
+    plain-position i cap fp fq za lv b.1 wf rel (moderate-of _ cap (small i.current.v fit.1) b.2 b.0) b.2
+position-plain i (Err InvalidInput) fit h = λ all.
+    let lv = all SpeedLimit in
+    let la = all AccelerationLimit in
+    let wf = all TargetPastSpeed in
+    let (mod', (cap, rel, wc)) = all CurrentPastSpeed in
+    let fv = all CurrentVelocity in
+    let sv = small i.current.v fit.1 in
+    let lc = relaxed-limit (to_bits i.current.v) (to_bits i.limits.v_max) cap sv lv fv mod' rel in
+    let up = relaxed-up (to_bits i.current.v) (to_bits i.limits.v_max) cap sv lv fv rel in
+    h.lower cap rel
+      (all CurrentPosition, all TargetPosition, all TargetHeld, lv, wf, rel,
+       (lc, la, wc, wider-within _ _ cap wf up (limit-finite cap lc), limit-finite _ la, limit-finite cap lc, fv,
+        all TargetVelocity))
+
+lowest-time : val P.t_lo ≡ 4835703278458517 // (2 ^ 82)
+unfolding val computes
+lowest-time = refl
+
+zero-time : val (from_bits 0) ≡ Q0
+unfolding val computes
+zero-time = refl
+
+-- A size, as a float, is a distance.
+pub distance-of : (m : ℕ) → m < 2 ^ 64 → Finite m → Unsigned m → IsFinite (from_bits m) × (Q0 ≼ val (from_bits m))
+distance-of m fits64 fin low =
+    let held : T (fits binary64 (from_bits m)) = of_bits-fits binary64 m in
+    let back = word-bits m fits64 in
+    let f = finite-is (from_bits m) held (subst Finite (sym back) fin) in
+    let is : value m ≡ val (from_bits m) = sym (ap value back) ∙ word (from_bits m) (f, held) in
+    (f, subst (λ x. Q0 ≼ x) is (nonneg m low))
+
+trapezoid-all : (i : input-Input) (d : Float) → Fit i → Finite (to_bits i.current.p) → Finite (to_bits i.target.p)
+    → Zero (to_bits i.current.v) → Zero (to_bits i.target.v) → Zero (to_bits i.target.a)
+    → P.Inputs d i.limits.v_max i.limits.a_max → (s : reason-Rule) → HoldsAt Position true i s
+trapezoid-all i d fit fp fq z0 zf za k =
+    let lv = valued-limit i.limits.v_max fit.6 k.1 in
+    let la = valued-limit i.limits.a_max fit.7 k.2 in
+    let w0 = zero-within (to_bits i.current.v) (to_bits i.limits.v_max) (small i.current.v fit.1) z0 lv in
+    let wf = zero-within (to_bits i.target.v) (to_bits i.limits.v_max) (small i.target.v fit.4) zf lv in
+    plain-position i (to_bits i.limits.v_max) fp fq za lv la wf (inl (w0, refl))
+      (moderate-of _ _ (small i.current.v fit.1) w0 lv) w0
+
+over-trapezoid : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → OverTrapezoid i r
+    → Says Position true i r
+over-trapezoid i (Ok tr) fit (m, down, rest, moves, solved, _) =
+    trapezoid-all i (from_bits m) fit moves.1 moves.2 rest.0 rest.1 rest.2 solved.3.0
+over-trapezoid i (Err TrajectoryDuration) fit (m, down, rest, moves, solved, _) =
+    trapezoid-all i (from_bits m) fit moves.1 moves.2 rest.0 rest.1 rest.2 solved.0.0.0
+over-trapezoid i (Err InvalidInput) fit (m, down, rest, moves, solved, low) = λ all.
+    elim solved [
+      | inl bad ↦
+        bad ((distance-of m moves.0 moves.4 low, limit-valued i.limits.v_max fit.6 (all SpeedLimit),
+              limit-valued i.limits.a_max fit.7 (all AccelerationLimit)), (tt, inl zero-time))
+      | inr none' ↦
+        positive (lin (none'.0.1.1 & lowest-time & zero-time) (reify atom) unfold follows in tt)
+    ]
+  where
+    positive : 4835703278458517 // (2 ^ 82) ≼ Q0 → ⊥
+    positive h = lin h (reify atom) unfold follows in tt
+
+-- ---- Position control under a jerk limit.
+
+-- The limit that applies has one value.
+one-limit : (i : input-Input) (r r' : ℕ) → Limit (to_bits i.limits.v_max) → Limit (to_bits i.limits.j_max)
+    → Applies false i r → Applies false i r' → Finite r' → value r ≡ value r'
+one-limit i r r' lv lj (cap, rel, set) (cap', rel', set') fin =
+    let same : cap' ≡ cap = relaxed-one _ _ cap' cap rel' rel in
+    settled-one _ _ _ _ cap r r' lj (relaxed-some _ _ cap lv rel) set
+      (subst (λ n. Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) n r') same set')
+      fin
+
+limit-same : (r r' : ℕ) → value r ≡ value r' → Limit r' → Limit r
+limit-same r r' is h = subst (λ x. (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≺ 1000000000 // 1)) (sym is) h
+
+-- The limit r that `reason` found is the one that a rule speaks of.
+pub keeping-at : (u : Bool) (i : input-Input) (r : ℕ) → Limit (to_bits i.limits.v_max)
+    → cond u ⊤ (Limit (to_bits i.limits.j_max)) → Applies u i r → KeepingAt u i → Within (to_bits i.current.v) r
+keeping-at true i r lv _ mine (_, (r', yours, w)) =
+    subst (λ n. Within (to_bits i.current.v) n) (relaxed-one _ _ r' r yours mine) w
+keeping-at false i r lv lj mine (_, (r', yours, w)) =
+    let is : value r ≡ value r' = one-limit i r r' lv lj mine yours w.3 in
+    let low = settled-some _ _ _ _ mine.0 r lj (relaxed-some _ _ mine.0 lv mine.1) mine.2 in
+    let low' = settled-some _ _ _ _ yours.0 r' lj (relaxed-some _ _ yours.0 lv yours.1) yours.2 in
+    (lin (w.0 & is) (reify atom) unfold follows in tt, lin (w.1 & is) (reify atom) unfold follows in tt, w.2,
+     finite-same r r' low is w.3 low')
+
+pub settles-at : (i : input-Input) (r : ℕ) (s b : ℚ) → Limit (to_bits i.limits.v_max)
+    → Limit (to_bits i.limits.j_max) → Applies false i r → SettlesAt false i s b
+    → Limit r × Turns s b (value r) (value (to_bits i.limits.j_max))
+settles-at i r s b lv lj mine (r', yours, lr, turned) =
+    let is : value r ≡ value r' = one-limit i r r' lv lj mine yours (limit-finite r' lr) in
+    (limit-same r r' is lr, subst (λ x. Turns s b x (value (to_bits i.limits.j_max))) (sym is) turned)
+
+general-all : (i : input-Input) (speed acc : ℕ) → Fit i → Finite (to_bits i.current.p) → Finite (to_bits i.target.p)
+    → PositionJerkAsked i → Effective i speed acc → Limit speed → Limit acc
+    → Finite (to_bits i.current.v) → Finite (to_bits i.current.a)
+    → (qneg (value speed) ≼ value (to_bits i.current.v)) → (value (to_bits i.current.v) ≼ value speed)
+    → (qneg (value acc) ≼ value (to_bits i.current.a)) → (value (to_bits i.current.a) ≼ value acc)
+    → Turns (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value speed) (value (to_bits i.limits.j_max))
+    → Turns (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))) (value speed)
+        (value (to_bits i.limits.j_max))
+    → (s : reason-Rule) → HoldsAt Position false i s
+general-all i speed acc fit fp fq (lv, la, lj, wv, wa) eff ls lc f0 b0 u1 u2 b1 b2 stops reaches =
+    let w0 : Within (to_bits i.current.v) speed = (u1, u2, f0, limit-finite speed ls) in
+    elim [
+    Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ lj |
+    CurrentPosition ↦ fp | CurrentVelocity ↦ f0 | CurrentAcceleration ↦ b0 | TargetPosition ↦ fq |
+    TargetVelocity ↦ wv.2 | TargetAcceleration ↦ wa.2 | Distance ↦ tt | TargetHeld ↦ tt | TargetPastSpeed ↦ wv |
+    TargetPastAcceleration ↦ wa |
+    CurrentPastSpeed ↦ (moderate-of _ speed (small i.current.v fit.1) w0 ls, (speed, eff.1, w0)) |
+    CurrentPastAcceleration ↦ (acc, eff.0, lc, (b1, b2, b0, limit-finite acc lc)) |
+    NoStop ↦ (speed, eff.1, ls, stops) | TargetUnreachable ↦ (speed, eff.1, ls, reaches)
+  ]
+
+-- What the rules say together of the limits that plan passes on.
+abbrev Passed : input-Input → ℕ → ℕ → Type 0
+Passed i speed acc =
+    Limit speed × Limit acc × Within (to_bits i.current.v) speed × Within (to_bits i.target.v) speed
+    × Within (to_bits i.current.a) acc × Within (to_bits i.target.a) acc
+    × Turns (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value speed) (value (to_bits i.limits.j_max))
+    × Turns (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))) (value speed)
+        (value (to_bits i.limits.j_max))
+
+passed-of : (i : input-Input) (speed acc : ℕ) → Fit i → ((s : reason-Rule) → HoldsAt Position false i s)
+    → Effective i speed acc → Passed i speed acc
+passed-of i speed acc fit all eff =
+    let lv = all SpeedLimit in
+    let la = all AccelerationLimit in
+    let lj = all JerkLimit in
+    let J' = value (to_bits i.limits.j_max) in
+    let (r, ap', lr, stops) = all NoStop in
+    let (t, bp, lt', reaches) = all TargetUnreachable in
+    let (_, (w, cp, ww)) = all CurrentPastSpeed in
+    let is-r = one-limit i speed r lv lj eff.1 ap' (limit-finite r lr) in
+    let is-t = one-limit i speed t lv lj eff.1 bp (limit-finite t lt') in
+    let is-w = one-limit i speed w lv lj eff.1 cp ww.3 in
+    let ls = limit-same speed r is-r lr in
+    let fs = limit-finite speed ls in
+    let (cap, rel, set) = eff.1 in
+    let up-cap = relaxed-up (to_bits i.current.v) (to_bits i.limits.v_max) cap (small i.current.v fit.1) lv
+        (all CurrentVelocity) rel in
+    let up-speed = settled-up _ _ _ _ cap speed lj (relaxed-some _ _ cap lv rel) set fs in
+    let up : value (to_bits i.limits.v_max) ≼ value speed =
+        lin (up-cap & up-speed) (reify atom) unfold follows in tt in
+    let (q, rel', lq, wq) = all CurrentPastAcceleration in
+    let same : q ≡ acc = relaxed-one _ _ q acc rel' eff.0 in
+    let lc = subst Limit same lq in
+    let up-acc = relaxed-up (to_bits i.current.a) (to_bits i.limits.a_max) acc (small i.current.a fit.2) la
+        (all CurrentAcceleration) eff.0 in
+    (ls, lc,
+     (lin (ww.0 & is-w) (reify atom) unfold follows in tt, lin (ww.1 & is-w) (reify atom) unfold follows in tt,
+      all CurrentVelocity, fs),
+     wider-within _ _ speed (all TargetPastSpeed) up fs, subst (λ n. Within (to_bits i.current.a) n) same wq,
+     wider-within _ _ acc (all TargetPastAcceleration) up-acc (limit-finite acc lc),
+     subst (λ x. Turns (value (to_bits i.current.v)) (value (to_bits i.current.a)) x J') (sym is-r) stops,
+     subst (λ x. Turns (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))) x J') (sym is-t) reaches)
+
+asked-of : (i : input-Input) → ((s : reason-Rule) → HoldsAt Position false i s) → PositionJerkAsked i
+asked-of i all =
+    (all SpeedLimit, all AccelerationLimit, all JerkLimit, all TargetPastSpeed, all TargetPastAcceleration)
+
+position-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → PositionJerk i r
+    → Says Position false i r
+position-jerk i (Ok tr) fit (asked, (speed, acc, eff, (_, _, _, _, _, _, answer, _))) =
+    let k = answer.2 in
+    general-all i speed acc fit answer.0 answer.1 asked eff k.7 k.8 k.0 k.1 k.10.0 k.10.1 k.12.0 k.12.1 k.14 k.15
+position-jerk i (Err TrajectoryDuration) fit (asked, (speed, acc, eff, answer)) =
+    let k = answer.2 in
+    general-all i speed acc fit answer.0 answer.1 asked eff k.7 k.8 k.0 k.1 k.10.0 k.10.1 k.12.0 k.12.1 k.14 k.15
+position-jerk i (Err InvalidInput) fit h = λ all.
+    elim h [
+      | inl no' ↦ no'.lower (asked-of i all)
+      | inr (speed, acc, eff, answer) ↦
+        let (ls, lc, w0, wt, b0, bt, stops, reaches) = passed-of i speed acc fit all eff in
+        let lj = all JerkLimit in
+        answer.lower
+          (all CurrentPosition, all TargetPosition,
+           (w0.2, b0.2, wt.2, bt.2, limit-finite speed ls, limit-finite acc lc,
+           limit-finite _ lj, ls, lc, lj, (w0.0, w0.1), (wt.0, wt.1), (b0.0, b0.1), (bt.0, bt.1), stops, reaches))
+    ]
+
+minus-zero : (x : ℚ) → x ≡ Q0 → qneg x ≡ Q0
+minus-zero x h = ap qneg h ∙ ring (reify atom) (unfold alike in tt)
+
+moving-all : (i : input-Input) (d speed acc : ℕ) → Fit i → Zero (to_bits i.current.a) × Zero (to_bits i.target.a)
+    → Moves (to_bits i.current.p) (to_bits i.target.p) d false → PositionJerkAsked i → Effective i speed acc
+    → Rattle.position_jerk_state.specs.Inputs d (to_bits i.current.v) (to_bits i.target.v) speed acc
+        (to_bits i.limits.j_max)
+    → (s : reason-Rule) → HoldsAt Position false i s
+moving-all i d speed acc fit still moves asked eff k =
+    let a-is = zero-of (to_bits i.current.a) (small i.current.a fit.2) still.0 in
+    let f-is = zero-of (to_bits i.target.a) (small i.target.a fit.5) still.1 in
+    let acc0 : Q0 ≼ value acc = total (value acc) Q0 (limit-pos acc k.1) in
+    let j0 = limit-pos (to_bits i.limits.j_max) k.2 in
+    general-all i speed acc fit moves.1 moves.2 asked eff k.0 k.1 k.9 (still-finite _ still.0) k.3.0 k.3.1
+      (lin (a-is & acc0) (reify atom) unfold follows in tt) (lin (a-is & acc0) (reify atom) unfold follows in tt)
+      (turns-still _ _ _ _ a-is j0 k.3.0 k.3.1)
+      (turns-still _ _ _ _ (minus-zero _ f-is) j0 k.4.0 k.4.1)
+
+over-moving : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → OverMoving i r
+    → Says Position false i r
+over-moving i (Ok tr) fit (d, still, moves, (asked, (speed, acc, eff, (_, _, _, _, _, _, answer, _))), _) =
+    moving-all i d speed acc fit still moves asked eff answer.0
+over-moving i (Err TrajectoryDuration) fit (d, still, moves, (asked, (speed, acc, eff, answer)), _) =
+    moving-all i d speed acc fit still moves asked eff answer.0
+over-moving i (Err InvalidInput) fit (d, still, moves, h, _) = λ all.
+    elim h [
+      | inl no' ↦ no'.lower (asked-of i all)
+      | inr (speed, acc, eff, answer) ↦
+        let (ls, lc, w0, wt, _, _, _, _) = passed-of i speed acc fit all eff in
+        let lj = all JerkLimit in
+        answer.lower
+          (ls, lc, lj, (w0.0, w0.1), (wt.0, wt.1), limit-finite _ lj, limit-finite speed ls, limit-finite acc lc,
+           moves.4, w0.2, wt.2)
+    ]
+
+rest-all : (i : input-Input) (d : Float) → Fit i → Finite (to_bits i.current.p) → Finite (to_bits i.target.p)
+    → Zero (to_bits i.current.a) → Zero (to_bits i.target.a) → Zero (to_bits i.current.v) → Zero (to_bits i.target.v)
+    → J.Inputs d i.limits.v_max i.limits.a_max i.limits.j_max → (s : reason-Rule) → HoldsAt Position false i s
+rest-all i d fit fp fq a0 af z0 zf k =
+    let v = to_bits i.limits.v_max in
+    let a = to_bits i.limits.a_max in
+    let lv = valued-limit i.limits.v_max fit.6 k.1 in
+    let la = valued-limit i.limits.a_max fit.7 k.2 in
+    let lj = valued-limit i.limits.j_max fit.8 k.3 in
+    let sv = small i.current.v fit.1 in
+    let sa = small i.current.a fit.2 in
+    let w0 = zero-within (to_bits i.current.v) v sv z0 lv in
+    let wt = zero-within (to_bits i.target.v) v (small i.target.v fit.4) zf lv in
+    let b0 = zero-within (to_bits i.current.a) a sa a0 la in
+    let bt = zero-within (to_bits i.target.a) a (small i.target.a fit.5) af la in
+    let j0 = limit-pos (to_bits i.limits.j_max) lj in
+    general-all i v a fit fp fq (lv, la, lj, wt, bt)
+      (inl (b0, refl),
+       (v, inl (w0, refl),
+        inr (no-raise (to_bits i.current.v) (to_bits i.current.a) v (to_bits i.limits.j_max) v sv sa z0 a0 lj
+               (limit-low v lv), refl)))
+      lv la w0.2 b0.2 w0.0 w0.1 b0.0 b0.1
+      (turns-still _ _ _ _ (zero-of _ sa a0) j0 w0.0 w0.1)
+      (turns-still _ _ _ _ (minus-zero _ (zero-of _ (small i.target.a fit.5) af)) j0 wt.0 wt.1)
+
+over-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → OverRest i r
+    → Says Position false i r
+over-rest i (Ok tr) fit (m, down, still, z0, zf, moves, solved, _) =
+    rest-all i (from_bits m) fit moves.1 moves.2 still.0 still.1 z0 zf solved.4.0
+over-rest i (Err TrajectoryDuration) fit (m, down, still, z0, zf, moves, solved, _) =
+    rest-all i (from_bits m) fit moves.1 moves.2 still.0 still.1 z0 zf solved.0
+over-rest i (Err InvalidInput) fit (m, down, still, z0, zf, moves, solved, low) = λ all.
+    solved.lower
+      (distance-of m moves.0 moves.4 low, limit-valued i.limits.v_max fit.6 (all SpeedLimit),
+       limit-valued i.limits.a_max fit.7 (all AccelerationLimit), limit-valued i.limits.j_max fit.8 (all JerkLimit))
+
+-- ---- All of them.
+
+pub says : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i
+    → PlannedAt c u i r → Says c u i r
+says Velocity true i r fit h = velocity-plain i r fit h
+says Velocity false i r fit h = elim h [ inl a ↦ velocity-jerk i r fit a | inr b ↦ velocity-swept i r fit b ]
+says Position true i r fit h = elim h [ inl a ↦ position-plain i r fit a | inr b ↦ over-trapezoid i r fit b ]
+says Position false i r fit h =
+    elim h [
+      | inl a ↦ position-jerk i r fit a
+      | inr b ↦ elim b [ inl c ↦ over-rest i r fit c | inr d ↦ over-moving i r fit d ]
+    ]
+
+ok-not : (tr : sample-Trajectory) → Ok tr ≡ Err InvalidInput → ⊥
+ok-not tr e = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) e tt
+
+long-not : (r : Result sample-Trajectory input-Error) → r ≡ Err TrajectoryDuration → r ≡ Err InvalidInput → ⊥
+long-not r is e =
+    subst (λ (r : Result sample-Trajectory input-Error). elim r [
+        | Ok _ ↦ ⊤
+        | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ ]
+      ]) (sym is ∙ e) tt
+
+pub refused-iff : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error)
+    → Says c u i r
+    → (r ≡ Err InvalidInput → ¬ ((s : reason-Rule) → HoldsAt c u i s))
+      × (¬ ((s : reason-Rule) → HoldsAt c u i s) → r ≡ Err InvalidInput)
+refused-iff c u i (Ok tr) h = (λ e. absurd (ok-not tr e), λ n. absurd (n h))
+refused-iff c u i (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h))
+refused-iff c u i (Err InvalidInput) h = (λ _. h, λ _. refl)

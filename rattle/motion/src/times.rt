@@ -1,0 +1,68 @@
+#![dialect(Rattle)]
+
+// How long each joint would need alone. Without a line, the slowest of them sets the common duration of `plan_axes`.
+
+use position_jerk::motion::fastest;
+use ramps::nat::{D, constant, decode, plus, times};
+
+use crate::axes::Axis;
+use crate::input::Error;
+use crate::reason::check_axes;
+use crate::sample::toward;
+
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from Rattle.motion.specs.Reason use Keeps };
+ghost { from Rattle.motion.specs.Times use Alone, Own, Alike };
+ghost { from Rattle.motion.types use reason-Rule as Which };
+ghost { from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌ };
+
+// 4r + 2h + c, exactly.
+#[total]
+fn lasting(r: f64, h: f64, c: f64) -> D
+    requires { IsFinite r × IsFinite h × IsFinite c }
+    ensures { result.0 ≡ (4 // 1) ⊠ val r ⊞ (2 // 1) ⊠ val h ⊞ val c }
+    ensures size { result.1 ≤ 8000 }
+{
+    let ramps = times(&constant(4, 0), &decode(r.to_bits()));
+    let holds = times(&constant(2, 0), &decode(h.to_bits()));
+    plus(&plus(&ramps, &holds), &decode(c.to_bits()))
+}
+
+#[total]
+fn own<level l>(axis: &Axis) -> Result<f64, Error>
+    where l >= 1, logic l
+    requires { (s : Which) → Keeps axis.now s }
+    ensures { Own axis.now result }
+{
+    let size = f64::from_bits((axis.target - axis.start).to_bits() % 9223372036854775808);
+    match fastest(size, axis.limits.v_max, axis.limits.a_max, axis.limits.j_max) {
+        Ok(p) => match toward(&lasting(p.r, p.h, p.c), &constant(1, 0)) {
+            Some(w) => Ok(f64::from_bits(w)),
+            // Not reached: no accepted move lasts longer than 7000 s, but for rounding.
+            None => Err(Error::TrajectoryDuration),
+        },
+        Err(_) => Err(Error::TrajectoryDuration),
+    }
+}
+
+/// The time in seconds that each joint would need alone, under its own limits, in the order of the joints.
+#[total]
+pub fn shortest_times<level l>(axes: &[Axis]) -> Result<Vec<f64>, Error>
+    where l >= 1, logic l
+    ensures alone { Alone axes.now result }
+    ensures alike { Alike axes.now result }
+{
+    if check_axes(axes).is_some() {
+        return Err(Error::InvalidInput);
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < axes.len() {
+        match own(&axes[i]) {
+            Ok(t) => out.push(t),
+            Err(error) => return Err(error),
+        }
+        i += 1;
+    }
+    Ok(out)
+}

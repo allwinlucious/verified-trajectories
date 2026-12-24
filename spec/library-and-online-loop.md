@@ -7,12 +7,13 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** a first version is built: planning, sampling and the duration, for one joint, and several joints from
-rest to rest ([`rattle/motion`](../rattle/motion/); *The first version* below), and the controller with a protective stop, for one joint
-([`rattle/controller`](../rattle/controller/); *The controller* below). The rest of this spec (extrema, checking input,
+rest to rest ([`rattle/motion`](../rattle/motion/); *The first version* below), the reason of a refusal, the jerk at a
+time and each joint's own shortest time (*Reasons, jerk and own times* below), and the controller with a protective stop, for one joint
+([`rattle/controller`](../rattle/controller/); *The controller* below). The rest of this spec (extrema, `validate_input`,
 recovery, first time at a position) is not built. **The first version differs from this spec** (details under *Known
 differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
 raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
-an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
+and `sample(duration)` can be the state a moment before the end. That
 the sampled motion stays within the limits and ends on the target is proved (*What is proved* below). *Proof
 obligations* lists what must be proved, *Open questions* what is not decided. Statements about the existing solvers
 refer to their own specs.
@@ -140,8 +141,8 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   different motion. The controller below avoids that while the input is unchanged, by not planning.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
   `t_min`, discretization, and several axes beyond `plan_axes`: axes that already move or have to arrive moving,
-  velocity control, and other ways to synchronize. An error says only which of the two kinds it is, not the field or
-  rule.
+  velocity control, and other ways to synchronize. The error of `plan` itself
+  says only which of the two kinds it is; `check` gives the reason (*Reasons, jerk and own times* below).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
   trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
@@ -154,6 +155,75 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   duration, and none from rest to rest. Making the bound sharp would mean returning phases that sum to at most
   `7000 s` there, which the solver's searches do not do. On the other rows the error means that the least time, under the limits that the
   solver was given, is above `7000 s`.
+
+## Reasons, jerk and own times
+
+Three small functions beside `plan`, `sample` and `plan_axes`. They change none of the others and no C struct.
+
+**The reason of a refusal.** `check(input)` answers nothing where `plan` accepts the input, and otherwise the first rule
+of this table that the input breaks, with the value concerned. `check_axes(axes)` does the same for `plan_axes`: the
+first joint that breaks a rule, and the first rule that it breaks. The numbers are those of the C interface.
+
+| | Rule | `plan` | `plan_axes`, for each joint |
+|---|---|---|---|
+| 1 | control | (C only) `control` is 0 or 1 | |
+| 2 | line | | (C only) `line` is 0 or 1 |
+| 3 | joints | | there is at least one joint (from C: 1 to 32) |
+| 4 | speed limit | position control: `v_max` in `[1e-6, 1e9)` | `v_max` in `[1e-6, 1e9)` |
+| 5 | acceleration limit | `a_max` in `[1e-6, 1e9)` | the same |
+| 6 | jerk limit | `j_max` in `[1e-6, 1e9)`, or `+∞` | `j_max` in `[1e-6, 1e9)` |
+| 7 | current position | `p0` finite | `start` finite |
+| 8 | current velocity | `v0` finite | |
+| 9 | current acceleration | finite `j_max`: `a0` finite | |
+| 10 | target position | position control: `pf` finite | `target` finite |
+| 11 | target velocity | `vf` finite | |
+| 12 | target acceleration | `af` finite | |
+| 13 | distance | | `target − start` in binary64 is within `2⁻⁵¹` of its size of the exact difference |
+| 14 | target cannot be held | `j_max = +∞`: `af = 0` | |
+| 15 | target velocity past the limit | position control: `|vf| ≤ v_max` | |
+| 16 | target acceleration past the limit | finite `j_max`: `|af| ≤ a_max` | |
+| 17 | current velocity past the limit | position control: `|v0|` within the limit that applies to it | |
+| 18 | current acceleration past the limit | finite `j_max`: `|a0|` within the limit that applies to it | |
+| 19 | no stop | position control, finite `j_max`: `|v0 + a0|a0|/(2 j_max)|` within the limit that applies to it | |
+| 20 | target cannot be reached | position control, finite `j_max`: `|vf − af|af|/(2 j_max)|` within that same limit | |
+
+- *The limit that applies* is the one that `plan` passes to its solver. It is the given one, or for a current value past
+  it by at most a relative `10⁻¹²` that value itself. Under a jerk limit the speed limit is raised in the same way to the
+  speed `|v0 + a0|a0|/(2 j_max)|` that is left when `a0` is taken away. It has to stay below `1e9`: rule 17 says so of
+  `|v0|`, rule 18 of `|a0|` and rule 19 of the speed that is left.
+- Rule 19 says that no stop is possible within the limits: the speed that is left when `a0` is taken away at `j_max` is
+  already past the limit. Rule 20 is its mirror in time.
+- *The value concerned* is the field that the rule is about (`v0` for rule 19, `vf` for rule 20), the binary64
+  `target − start` for rule 13, and 0 for rules 1 to 3.
+- The order puts the limits first, then what is not a number, then what is past a limit, so that a reason never rests on
+  a number that is itself refused.
+
+Proved, as clauses of `check` and `check_axes`: the rule given is broken and every one before it holds; nothing is given
+only if all hold; and **a reason is given exactly when `plan` (or `plan_axes`) answers `ErrorInvalidInput`**, for every
+answer that the contract of `plan` (`plan_axes`) admits. A motion longer than 7000 s has no reason: it is not invalid.
+This is not `validate_input` below, which checks the limits strictly and says nothing about `plan`.
+
+**The jerk at a time.** `jerk(trajectory, t)` is the jerk of the motion of the trajectory from `t` on. *At a switch it is
+the jerk of the phase that begins there.* From the end of the motion on it is 0. Without a jerk limit the acceleration
+jumps at the switches, and the jerk is 0 at every time. It is exact: `0`, `j` or `−j` for the jerk `j` of the
+trajectory. It refuses what `sample` refuses, except a state too large for binary64, which it does not compute.
+
+Proved: from `t` on, for some time that is not 0, the exact acceleration is that at `t` plus the jerk times the time
+since. This leaves one value at each `t`. (At `t = 0` of a motion that takes no time, where `sample` gives the current
+state and then the target, only the refusals are stated.) Before the end its size is within every jerk limit that the
+motion keeps to, so within `j_max`, with no tolerance. From the end on, for `t > 0`, it is 0.
+
+**Each joint's own shortest time.** `shortest_times(axes)` gives for each joint the time it would need alone, under its
+own limits. Without a line the slowest of them sets the common duration of `plan_axes`, so these say which joint
+that is and how much time the others have to spare. It is the duration of `position_jerk`'s fastest move over the
+joint's distance, under that solver's contract ([position-jerk-1dof.md](position-jerk-1dof.md)): within `8·2⁻⁵²` of the least time
+over the real motions, relative to that least time, and `2⁻¹⁰⁷⁴ s`. The sum of its phases is then rounded toward zero.
+It refuses as invalid exactly what `plan_axes` refuses as invalid, and for the duration if some joint alone needs more
+than 7000 s.
+
+The time of a joint is not compared with the duration of its trajectory in `plan_axes` by a theorem: that trajectory
+may pass the limits by `5·2⁻⁵³`, so it can be shorter by about as much. The tests compare them.
+
 
 ## The controller
 

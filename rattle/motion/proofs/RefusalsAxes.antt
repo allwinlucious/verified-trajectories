@@ -1,0 +1,138 @@
+-- `plan_axes` refuses its joints as invalid exactly when there is none or one of them breaks a rule.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌≡◌, ◌<◌, ◌⊎◌
+from RattleFloats.Ieee use Float, binary64, fits, sub
+from RattleFloats.Value use IsFinite
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs.Axes use Asked, Asks, Held-axis, Near, Planned, Solved, Unplaced
+from Rattle.motion.specs.Reason use All-hold, Keeps, gap
+from Rattle.motion.types use
+    axes-Axis, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Rule, Control, Line, Joints,
+    SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition,
+    TargetVelocity, TargetAcceleration, Distance, TargetHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed,
+    CurrentPastAcceleration, NoStop, TargetUnreachable
+from Rattle.multi_axis.specs use Each, Good-joint, Inputs, JointV
+from Rattle.motion.crate.proofs.Axes use asks-length
+from Rattle.motion.crate.proofs.Formed use good-finite
+from Rattle.motion.crate.proofs.Same use finite-is, limit-valued, valued-limit
+from RattleFloats.Proofs.ErrorFree use sub-fits
+use Rattle.position_jerk.specs as J
+from Prim.Native.Nat use suc, zero
+from native.List use get_elem?
+from std.Option use some-injective
+from std.Bool use false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub Fine : axes-Axis → Type 0
+Fine a = (s : reason-Rule) → Keeps a s
+
+abbrev pub All-held : List axes-Axis → Type 0
+All-held [] = ⊤
+All-held (a ∷ as') = Held-axis a × All-held as'
+
+-- What multi_axis asks of a joint is what the rules ask.
+gap-is : (a : axes-Axis) (q : JointV) → Asked a q → q.0 ≡ gap a
+gap-is a q h =
+    h.0.1 ∙ ap from_bits h.0.2 ∙ of_bits-to_bits binary64 (gap a) (sub-fits binary64 a.target a.start)
+
+good-of : (a : axes-Axis) (q : JointV) → Held-axis a → Asked a q → Fine a → Good-joint q
+good-of a q held asked fine =
+    let gap-fits = sub-fits binary64 a.target a.start in
+    (subst IsFinite (sym (gap-is a q asked)) (finite-is (gap a) gap-fits (fine Distance).1),
+     subst J.Limit (sym asked.1) (limit-valued a.limits.v_max held.2 (fine SpeedLimit)),
+     subst J.Limit (sym asked.2) (limit-valued a.limits.a_max held.3 (fine AccelerationLimit)),
+     subst J.Limit (sym asked.3) (limit-valued a.limits.j_max held.4 (fine JerkLimit)))
+
+fine-of : (a : axes-Axis) (q : JointV) → Held-axis a → Asked a q → Good-joint q → Fine a
+fine-of a q held asked good =
+    let near' = subst (λ n. Near n (to_bits a.start) (to_bits a.target)) asked.0.2 asked.0.3 in
+    let lv = valued-limit a.limits.v_max held.2 (subst J.Limit asked.1 good.1) in
+    let la = valued-limit a.limits.a_max held.3 (subst J.Limit asked.2 good.2) in
+    let lj = valued-limit a.limits.j_max held.4 (subst J.Limit asked.3 good.3) in
+    elim [
+      Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ lj
+      | CurrentPosition ↦ near'.2 | CurrentVelocity ↦ tt | CurrentAcceleration ↦ tt | TargetPosition ↦ near'.3
+      | TargetVelocity ↦ tt | TargetAcceleration ↦ tt | Distance ↦ near' | TargetHeld ↦ tt | TargetPastSpeed ↦ tt
+      | TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ tt | NoStop ↦ tt
+      | TargetUnreachable ↦ tt
+    ]
+
+goods-of : (as' : List axes-Axis) (qs : List JointV) → All-held as' → Asks as' qs → All-hold as' → Each Good-joint qs
+goods-of [] [] _ _ _ = tt
+goods-of [] (_ ∷ _) _ bad _ = absurd bad
+goods-of (_ ∷ _) [] _ bad _ = absurd bad
+goods-of (a ∷ as') (q ∷ qs) held asks all =
+    (good-of a q held.0 asks.0 all.0, goods-of as' qs held.1 asks.1 all.1)
+
+fines-of : (as' : List axes-Axis) (qs : List JointV) → All-held as' → Asks as' qs → Each Good-joint qs → All-hold as'
+fines-of [] [] _ _ _ = tt
+fines-of [] (_ ∷ _) _ bad _ = absurd bad
+fines-of (_ ∷ _) [] _ bad _ = absurd bad
+fines-of (a ∷ as') (q ∷ qs) held asks goods =
+    (fine-of a q held.0 asks.0 goods.0, fines-of as' qs held.1 asks.1 goods.1)
+
+-- An axis whose positions or distance are refused breaks a rule.
+placed : (as' : List axes-Axis) → All-held as' → All-hold as' → Unplaced as' → ⊥
+placed [] _ _ h = h
+placed (a ∷ as') held all h =
+    elim h [
+      | inl here ↦ elim here [
+        | inl s ↦ s (finite-is a.start held.0.0 (all.0 CurrentPosition))
+        | inr rest ↦ elim rest [
+          | inl t ↦ t (finite-is a.target held.0.1 (all.0 TargetPosition))
+          | inr n ↦ n (all.0 Distance)
+        ]
+      ]
+      | inr later ↦ placed as' held.1 all.1 later
+    ]
+
+abbrev pub Accepts : List axes-Axis → Type 0
+Accepts as' = (0 < length as') × All-hold as'
+
+inputs-of : (as' : List axes-Axis) (qs : List JointV) → All-held as' → Asks as' qs → Accepts as' → Inputs qs
+inputs-of as' qs held asks h =
+    (subst (λ n. 0 < n) (asks-length as' qs asks) h.0, goods-of as' qs held asks h.1)
+
+accepts-of : (as' : List axes-Axis) (qs : List JointV) → All-held as' → Asks as' qs → Inputs qs → Accepts as'
+accepts-of as' qs held asks h =
+    (subst (λ n. 0 < n) (sym (asks-length as' qs asks)) h.0, fines-of as' qs held asks h.1)
+
+abbrev pub Says-axes : List axes-Axis → Result (List sample-Trajectory) input-Error → Type 0
+Says-axes as' (Ok _) = Accepts as'
+Says-axes as' (Err TrajectoryDuration) = Accepts as'
+Says-axes as' (Err InvalidInput) = ¬ (Accepts as')
+
+pub says-axes : (as' : List axes-Axis) (line : Bool) (r : Result (List sample-Trajectory) input-Error) → All-held as'
+    → Planned as' line r → Says-axes as' r
+says-axes as' true (Ok trs) held (qs, ps, D, asks, solved, _, _, _) = accepts-of as' qs held asks solved.0
+says-axes as' false (Ok trs) held (qs, ps, D, asks, solved, _, _, _) = accepts-of as' qs held asks solved.0
+says-axes as' true (Err TrajectoryDuration) held (qs, asks, solved) = accepts-of as' qs held asks solved.0
+says-axes as' false (Err TrajectoryDuration) held (qs, asks, solved) = accepts-of as' qs held asks solved.0
+says-axes as' true (Err InvalidInput) held h = λ fine.
+    elim h [
+      | inl out ↦ placed as' held fine.1 out
+      | inr (qs, asks, solved) ↦ solved.lower (inputs-of as' qs held asks fine)
+    ]
+says-axes as' false (Err InvalidInput) held h = λ fine.
+    elim h [
+      | inl out ↦ placed as' held fine.1 out
+      | inr (qs, asks, solved) ↦ solved.lower (inputs-of as' qs held asks fine)
+    ]
+
+-- ---- Lists, for the loop of `check_axes`.
+
+pub all-snoc : (xs : List axes-Axis) (a : axes-Axis) → All-hold xs → Fine a → All-hold (xs ++ [ a ])
+all-snoc [] a _ one = (one, tt)
+all-snoc (x ∷ xs) a h one = (h.0, all-snoc xs a h.1 one)
+
+-- The joint that breaks a rule is one of the list.
+pub found-breaks : (xs : List axes-Axis) (i : ℕ) (a : axes-Axis) → get_elem? xs i ≡ Some a → All-hold xs → Fine a
+found-breaks [] i a found _ = absurd (none-found i a found)
+  where
+    none-found : (i : ℕ) (a : axes-Axis) → get_elem? [] i ≡ Some a → ⊥
+    none-found i a found = grind (found)
+found-breaks (x ∷ xs) zero a found h = subst Fine (some-injective _ _ found) h.0
+found-breaks (x ∷ xs) (suc i) a found h = found-breaks xs i a found h.1

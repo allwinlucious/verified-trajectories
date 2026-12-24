@@ -1,0 +1,52 @@
+-- What `times.shortest_times` promises: the time that each joint would need alone.
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use
+    ◌∷◌, ◌≡◌, ◌<◌, ◌%◌, Bool, Err, List, Ok, Result, Some, [], Lift, length, ℕ, ⊤
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Toward
+from Rattle.motion.specs.Axes use Planned
+from Rattle.motion.specs.Reason use All-hold, gap
+from Rattle.motion.types use axes-Axis, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.position_jerk.specs use Fastest
+from Rattle.position_jerk.types use TrajectoryDuration as Long
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+
+-- The size of the binary64 difference target - start, which is within 2⁻⁵¹ of the exact one for an accepted joint.
+abbrev pub size : axes-Axis → Float
+size a = from_bits (to_bits (gap a) % 9223372036854775808)
+
+-- The duration 4r + 2h + c of a profile.
+abbrev pub lasting : Float × Float × Float × Float → ℚ
+lasting p = (4 // 1) ⊠ val p.0 ⊞ (2 // 1) ⊠ val p.1 ⊞ val p.2
+
+-- The time of one joint alone: the duration of position_jerk's fastest move, whose contract bounds it against the least
+-- time of all motions, relative to that time. It is exact and then rounded toward zero to a float. A refusal is for a
+-- least time above 7000 s.
+abbrev pub Own : axes-Axis → Result Float input-Error → Type 1
+Own a (Ok out) =
+    (p : Float × Float × Float × Float) × Fastest (size a) a.limits.v_max a.limits.a_max a.limits.j_max (Ok p)
+    × (w : ℕ) × Toward w (1 // (2 ^ 0)) (lasting p) × (out ≡ from_bits w)
+Own a (Err InvalidInput) = Lift ⊥
+Own a (Err TrajectoryDuration) = Fastest (size a) a.limits.v_max a.limits.a_max a.limits.j_max (Err Long)
+
+abbrev pub Owns : List axes-Axis → List Float → Type 1
+Owns [] [] = Lift ⊤
+Owns (a ∷ as') (t ∷ ts) = Own a (Ok t) × Owns as' ts
+Owns _ _ = Lift ⊥
+
+-- One time for each joint; or a joint breaks a rule; or some joint alone needs more than 7000 s.
+abbrev pub Alone : List axes-Axis → Result (List Float) input-Error → Type 1
+Alone as' (Ok ts) = (0 < length as') × All-hold as' × Owns as' ts
+Alone as' (Err InvalidInput) = Lift (¬ ((0 < length as') × All-hold as'))
+Alone as' (Err TrajectoryDuration) =
+    (0 < length as') × All-hold as'
+    × ((i : ℕ) × (a : axes-Axis) × (get_elem? as' i ≡ Some a) × Own a (Err TrajectoryDuration))
+
+-- It refuses joints as invalid exactly when `plan_axes` does, on a line or not.
+abbrev pub Alike : List axes-Axis → Result (List Float) input-Error → Type 1
+Alike as' r =
+    (line : Bool) (a : Result (List sample-Trajectory) input-Error) → Planned as' line a
+    → (a ≡ Err InvalidInput → r ≡ Err InvalidInput) × (r ≡ Err InvalidInput → a ≡ Err InvalidInput)

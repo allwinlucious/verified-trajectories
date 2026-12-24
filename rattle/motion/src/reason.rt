@@ -1,0 +1,323 @@
+#![dialect(Rattle)]
+
+// Why an input is refused: the first rule that it breaks. `plan` and `plan_axes` say only that it is invalid.
+
+use ramps::input::{finite, limit, within};
+use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+use crate::axes::{Axis, near};
+use crate::input::{Control, Input};
+use crate::plan::{INFINITY, relaxed, settled, zero};
+
+ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Applies, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Settles, about, named, number, unlimited };
+ghost { from Rattle.motion.types use Position };
+ghost { from Rattle.position_jerk_general.specs use Turns };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from reals.Rational.Rat use neg as qneg };
+ghost { from std.Bool use cond };
+
+/// What an input can break, in the order in which it is checked. `Control` and `Line` can only be wrong in C, where
+/// they are numbers; `Joints` and `Distance` belong to `check_axes`.
+#[derive(Copy, Clone, Drop)]
+pub enum Rule {
+    Control,
+    Line,
+    Joints,
+    SpeedLimit,
+    AccelerationLimit,
+    JerkLimit,
+    CurrentPosition,
+    CurrentVelocity,
+    CurrentAcceleration,
+    TargetPosition,
+    TargetVelocity,
+    TargetAcceleration,
+    Distance,
+    TargetHeld,
+    TargetPastSpeed,
+    TargetPastAcceleration,
+    CurrentPastSpeed,
+    CurrentPastAcceleration,
+    NoStop,
+    TargetUnreachable,
+}
+
+/// The rule, the joint, counted from 0, and the value that the rule is about.
+#[derive(Copy, Clone, Drop)]
+pub struct Reason {
+    pub rule: Rule,
+    pub joint: usize,
+    pub value: f64,
+}
+
+// The rule of this number.
+#[total]
+fn rule_at(k: u32) -> Rule
+    requires { (1 ≤ k) × (k ≤ 20) }
+    ensures { number result ≡ k }
+{
+    match k {
+        1 => Rule::Control,
+        2 => Rule::Line,
+        3 => Rule::Joints,
+        4 => Rule::SpeedLimit,
+        5 => Rule::AccelerationLimit,
+        6 => Rule::JerkLimit,
+        7 => Rule::CurrentPosition,
+        8 => Rule::CurrentVelocity,
+        9 => Rule::CurrentAcceleration,
+        10 => Rule::TargetPosition,
+        11 => Rule::TargetVelocity,
+        12 => Rule::TargetAcceleration,
+        13 => Rule::Distance,
+        14 => Rule::TargetHeld,
+        15 => Rule::TargetPastSpeed,
+        16 => Rule::TargetPastAcceleration,
+        17 => Rule::CurrentPastSpeed,
+        18 => Rule::CurrentPastAcceleration,
+        19 => Rule::NoStop,
+        _ => Rule::TargetUnreachable,
+    }
+}
+
+// Whether the acceleration b can be removed from the speed u at the jerk j within the speed v.
+#[total]
+fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
+    requires { (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
+    ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
+{
+    let o = constant(0, 0);
+    let two = times(&constant(2, 0), j);
+    let top = times(&two, v);
+    let x = times(&two, u);
+    let bb = times(b, b);
+    if at_most(&o, b) {
+        if !at_most(&plus(&x, &bb), &top) {
+            return false;
+        }
+    }
+    if at_most(b, &o) {
+        if !at_most(&minus(top), &sub(&x, &bb)) {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn moderate(x: u64) -> bool
+    ensures { result ≡ true → Moderate x }
+    ensures back { result ≡ false → ¬ (Moderate x) }
+{
+    !at_most(&constant(1000000000, 0), &decode(x % 9223372036854775808))
+}
+
+// The speed limit that applies, as `plan` raises it.
+#[total]
+fn applying(input: &Input) -> u64
+    requires { cond (unlimited input.now) ⊤ (specs.Limit (to_bits input.now.limits.j_max)) }
+    ensures { Applies (unlimited input.now) input.now result }
+{
+    let v0 = input.current.v.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    let cap = relaxed(v0, v);
+    if j == INFINITY { cap } else { settled(v0, input.current.a.to_bits(), v, j, cap) }
+}
+
+// The last rules, for position control under a jerk limit: `u` is the speed and `b` the acceleration to take away.
+#[total]
+fn turning_back(input: &Input, u: u64, b: u64, mirrored: bool) -> bool
+    requires { (input.now.control ≡ Position) × (unlimited input.now ≡ false) × Before (Holds input.now) 19 }
+    ensures { result ≡ true → Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
+    ensures back {
+        result ≡ false → ¬ (Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)))
+    }
+{
+    let r = applying(input);
+    let j = decode(input.limits.j_max.to_bits());
+    let change = if mirrored { minus(decode(b)) } else { decode(b) };
+    limit(r) && turns(&decode(u), &change, &decode(r), &j)
+}
+
+// Whether the current speed is within the limit that applies to it.
+#[total]
+fn speed_within(input: &Input) -> bool
+    requires { (input.now.control ≡ Position) × Before (Holds input.now) 17 }
+    ensures { result ≡ true → Keeping input.now }
+    ensures back { result ≡ false → ¬ (Keeping input.now) }
+{
+    let r = applying(input);
+    let v0 = input.current.v.to_bits();
+    moderate(v0) && within(v0, r)
+}
+
+// Whether the current acceleration is within the limit that applies to it.
+#[total]
+fn acceleration_within(a0: u64, a: u64) -> bool
+    ensures { result ≡ true → (r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r }
+    ensures back { result ≡ false → ¬ ((r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r) }
+{
+    let r = relaxed(a0, a);
+    limit(r) && within(a0, r)
+}
+
+// Whether the input keeps to the rule, given that it keeps to every rule before it.
+#[total]
+fn holds(input: &Input, rule: Rule) -> bool
+    requires { Before (Holds input.now) (number rule) }
+    ensures { result ≡ true → Holds input.now rule }
+    ensures back { result ≡ false → ¬ (Holds input.now rule) }
+{
+    let placed = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let unlimited = input.limits.j_max.to_bits() == INFINITY;
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let a = input.limits.a_max.to_bits();
+    match rule {
+        Rule::Control | Rule::Line | Rule::Joints | Rule::Distance => true,
+        Rule::SpeedLimit => !placed || limit(v),
+        Rule::AccelerationLimit => limit(a),
+        Rule::JerkLimit => unlimited || limit(input.limits.j_max.to_bits()),
+        Rule::CurrentPosition => finite(input.current.p.to_bits()),
+        Rule::CurrentVelocity => finite(v0),
+        Rule::CurrentAcceleration => unlimited || finite(a0),
+        Rule::TargetPosition => !placed || finite(input.target.p.to_bits()),
+        Rule::TargetVelocity => finite(vf),
+        Rule::TargetAcceleration => finite(af),
+        Rule::TargetHeld => !unlimited || zero(af),
+        Rule::TargetPastSpeed => !placed || within(vf, v),
+        Rule::TargetPastAcceleration => unlimited || within(af, a),
+        Rule::CurrentPastSpeed => !placed || speed_within(input),
+        Rule::CurrentPastAcceleration => unlimited || acceleration_within(a0, a),
+        Rule::NoStop => !placed || unlimited || turning_back(input, v0, a0, false),
+        Rule::TargetUnreachable => !placed || unlimited || turning_back(input, vf, af, true),
+    }
+}
+
+// The value that the rule is about.
+#[total]
+fn named_value(input: &Input, rule: Rule) -> f64
+    ensures { result ≡ named input.now rule }
+{
+    match rule {
+        Rule::SpeedLimit => input.limits.v_max,
+        Rule::AccelerationLimit => input.limits.a_max,
+        Rule::JerkLimit => input.limits.j_max,
+        Rule::CurrentPosition => input.current.p,
+        Rule::CurrentVelocity | Rule::CurrentPastSpeed | Rule::NoStop => input.current.v,
+        Rule::CurrentAcceleration | Rule::CurrentPastAcceleration => input.current.a,
+        Rule::TargetPosition => input.target.p,
+        Rule::TargetVelocity | Rule::TargetPastSpeed | Rule::TargetUnreachable => input.target.v,
+        Rule::TargetAcceleration | Rule::TargetHeld | Rule::TargetPastAcceleration => input.target.a,
+        Rule::Control | Rule::Line | Rule::Joints | Rule::Distance => f64::from_bits(0),
+    }
+}
+
+// The first rule that the input breaks.
+#[total]
+fn broken(input: &Input) -> Option<Rule>
+    ensures { First (Holds input.now) result }
+{
+    let mut k: u32 = 1;
+    while k <= 20 {
+        let rule = rule_at(k);
+        if !holds(input, rule) {
+            return Some(rule);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not.
+#[total]
+pub fn check<level l>(input: &Input) -> Option<Reason>
+    where l >= 1, logic l
+    ensures checked { Checked input.now result }
+    ensures agrees { Agrees input.now result }
+{
+    match broken(input) {
+        None => None,
+        Some(rule) => Some(Reason { rule, joint: 0, value: named_value(input, rule) }),
+    }
+}
+
+// Whether one joint keeps to the rule, given that it keeps to every rule before it.
+#[total]
+fn holds_axis(axis: &Axis, rule: Rule) -> bool
+    requires { Before (Keeps axis.now) (number rule) }
+    ensures { result ≡ true → Keeps axis.now rule }
+    ensures back { result ≡ false → ¬ (Keeps axis.now rule) }
+{
+    let start = axis.start.to_bits();
+    let target = axis.target.to_bits();
+    match rule {
+        Rule::SpeedLimit => limit(axis.limits.v_max.to_bits()),
+        Rule::AccelerationLimit => limit(axis.limits.a_max.to_bits()),
+        Rule::JerkLimit => limit(axis.limits.j_max.to_bits()),
+        Rule::CurrentPosition => finite(start),
+        Rule::TargetPosition => finite(target),
+        Rule::Distance => near((axis.target - axis.start).to_bits(), start, target),
+        _ => true,
+    }
+}
+
+#[total]
+fn named_axis(axis: &Axis, rule: Rule) -> f64
+    requires { Before (Keeps axis.now) (number rule) }
+    ensures { result ≡ about axis.now rule }
+{
+    match rule {
+        Rule::SpeedLimit => axis.limits.v_max,
+        Rule::AccelerationLimit => axis.limits.a_max,
+        Rule::JerkLimit => axis.limits.j_max,
+        Rule::CurrentPosition => axis.start,
+        Rule::TargetPosition => axis.target,
+        Rule::Distance => axis.target - axis.start,
+        _ => f64::from_bits(0),
+    }
+}
+
+#[total]
+fn broken_axis(axis: &Axis) -> Option<Rule>
+    ensures { First (Keeps axis.now) result }
+{
+    let mut k: u32 = 1;
+    while k <= 20 {
+        let rule = rule_at(k);
+        if !holds_axis(axis, rule) {
+            return Some(rule);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// Why `plan_axes` refuses these joints as invalid: the first joint that breaks a rule, and the first that it breaks.
+/// None means that `plan_axes` does not, on a line or not.
+#[total]
+pub fn check_axes<level l>(axes: &[Axis]) -> Option<Reason>
+    where l >= 1, logic l
+    ensures checked { Checks axes.now result }
+    ensures agrees { Agreed axes.now result }
+{
+    if axes.len() == 0 {
+        return Some(Reason { rule: Rule::Joints, joint: 0, value: f64::from_bits(0) });
+    }
+    let mut i = 0;
+    while i < axes.len() {
+        if let Some(rule) = broken_axis(&axes[i]) {
+            return Some(Reason { rule, joint: i, value: named_axis(&axes[i], rule) });
+        }
+        i += 1;
+    }
+    None
+}

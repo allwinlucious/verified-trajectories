@@ -301,11 +301,15 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `ended` | none | seven exact phase lengths, two products, one comparison; allocates |
 | `stop` | none in `brake`; when it falls back to velocity control, as `plan` there | float loops of 16 and 4 |
 | `plan_axes`, `n ≤ 32` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
+| `jerk` | none | one loop of at most 7, in exact arithmetic |
+| `check` | none | one loop of at most 20 over the rules |
+| `check_axes` | none | that loop for each joint |
+| `shortest_times` | per joint at most 4 (84) | `check_axes`, then a loop over the joints |
 | `controller`, `release`, `halt` | none | none |
 | `update` that follows | `sample_cycle` and `ended`: 3 on exact numbers (88) **in every cycle** | as those two |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
-| the C functions | as the function each wraps | `motion_plan_axes`: one loop of at most 32 |
+| the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: loops of at most 32; a reason: one over the 96 bytes of its text |
 
 By the same reading a refused input costs no more than an accepted one: a refusal is either a check before any
 search or the outcome of searches that ran their ordinary course, and the counts above are over both. Null
