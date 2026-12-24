@@ -158,8 +158,10 @@ for what `sample` returns, rounding included:
   target position.
 
 A [controller](docs/library.md#once-per-control-cycle), called once per cycle, plans again when its input changes and has a
-protective stop, both proved. Not covered: nothing is proved across a change of the input, there is no position limit, and the jerk limit is not stated for the differences of
-rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+protective stop, both proved.
+
+Not covered: nothing is proved across a change of the input, there is no position limit, and the jerk limit is not
+stated for the differences of rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
 [Build and use the library](docs/library.md).
 
 ## AI agents wrote it. Proof checkers judge it.
