@@ -17,6 +17,7 @@ axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../..
 `specs/Lib.antt` states it (`Together`, `Straight`); the build fails without the proofs, and there are no axioms or
 unproved modules.
 
+- Total: `together` and `straight` end on every input and do not panic (`#[total]`).
 - Errors: `ErrorInvalidInput` exactly for inputs outside the range. `together` returns `ErrorTrajectoryDuration`
   exactly when some axis's `T*` exceeds `7000 s`. A `straight` refusal means that no motion on the line takes
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).

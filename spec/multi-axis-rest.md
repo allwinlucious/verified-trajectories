@@ -46,6 +46,10 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
 
 ## Guarantees of an answer
 
+0. **An answer always comes.** Both functions are total: on every input they end and do not panic. Without this a
+   function that loops forever would keep every promise below
+   ([`tests/attacks/multi_axis`](../tests/attacks/multi_axis/)).
+
 1. **Within limits, at every instant.** `|k| ≤ j_max` exactly, the peak acceleration `|k| r ≤ (1 + 5u) a_max` and the
    peak velocity `|k| r (r + h) ≤ (1 + 5u) v_max`. Over every phase the acceleration stays within `±|k| r` and the
    speed within `[0, |k| r (r + h)]`, in the direction of the distance. `r, h, c ≥ 0`.
