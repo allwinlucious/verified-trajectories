@@ -17,7 +17,7 @@ from Rattle.motion.specs.Reason use
 from Rattle.motion.types use
     input-Control, input-Error, InvalidInput, TrajectoryDuration, input-Input, Position, Velocity, sample-Trajectory,
     reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
-    CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetHeld, TargetPastSpeed,
+    CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
     TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
 use Rattle.velocity.specs as V
 use Rattle.scurve.specs as S
@@ -59,7 +59,7 @@ plain-all i fit valid fp za = elim [
     AccelerationLimit ↦ valued-limit i.limits.a_max fit.7 (driving-valued i.limits.a_max valid.2) |
     JerkLimit ↦ tt | CurrentPosition ↦ fp | CurrentVelocity ↦ good-finite i.current.v valid.0 fit.1 |
     CurrentAcceleration ↦ tt | TargetPosition ↦ tt | TargetVelocity ↦ good-finite i.target.v valid.1 fit.4 |
-    TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetHeld ↦ za | TargetPastSpeed ↦ tt |
+    TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetNotHeld ↦ za | TargetPastSpeed ↦ tt |
     TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ tt | NoStop ↦ tt |
     TargetUnreachable ↦ tt
   ]
@@ -76,7 +76,7 @@ velocity-plain i (Err TrajectoryDuration) fit (asked, (unused, answer)) =
     plain-all i fit (unasked i.current.v i.target.v i.limits.a_max (neg i.limits.a_max) unused (from_bits 0) answer.lower.0) asked.0 asked.1
 velocity-plain i (Err InvalidInput) fit h = λ all.
     elim h [
-      | inl no' ↦ no'.lower (all CurrentPosition, all TargetHeld)
+      | inl no' ↦ no'.lower (all CurrentPosition, all TargetNotHeld)
       | inr b ↦
         let limit = limit-valued i.limits.a_max fit.7 (all AccelerationLimit) in
         b.1.lower
@@ -94,7 +94,7 @@ jerk-all : (i : input-Input) (cap : ℕ) → Finite (to_bits i.current.p) → Li
 jerk-all i cap fp la lj fv ft wf rel lc wc = elim [
     Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ tt | AccelerationLimit ↦ la | JerkLimit ↦ lj |
     CurrentPosition ↦ fp | CurrentVelocity ↦ fv | CurrentAcceleration ↦ wc.2 | TargetPosition ↦ tt |
-    TargetVelocity ↦ ft | TargetAcceleration ↦ wf.2 | Distance ↦ tt | TargetHeld ↦ tt | TargetPastSpeed ↦ tt |
+    TargetVelocity ↦ ft | TargetAcceleration ↦ wf.2 | Distance ↦ tt | TargetNotHeld ↦ tt | TargetPastSpeed ↦ tt |
     TargetPastAcceleration ↦ wf | CurrentPastSpeed ↦ tt | CurrentPastAcceleration ↦ (cap, rel, lc, wc) | NoStop ↦ tt |
     TargetUnreachable ↦ tt
   ]
@@ -168,7 +168,7 @@ plain-position : (i : input-Input) (cap : ℕ) → Finite (to_bits i.current.p) 
 plain-position i cap fp fq za lv la wf rel mod' wc = elim [
     Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ tt |
     CurrentPosition ↦ fp | CurrentVelocity ↦ wc.2 | CurrentAcceleration ↦ tt | TargetPosition ↦ fq |
-    TargetVelocity ↦ wf.2 | TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetHeld ↦ za |
+    TargetVelocity ↦ wf.2 | TargetAcceleration ↦ still-finite (to_bits i.target.a) za | Distance ↦ tt | TargetNotHeld ↦ za |
     TargetPastSpeed ↦ wf | TargetPastAcceleration ↦ tt | CurrentPastSpeed ↦ (mod', (cap, rel, wc)) |
     CurrentPastAcceleration ↦ tt | NoStop ↦ tt | TargetUnreachable ↦ tt
   ]
@@ -191,7 +191,7 @@ position-plain i (Err InvalidInput) fit h = λ all.
     let lc = relaxed-limit (to_bits i.current.v) (to_bits i.limits.v_max) cap sv lv fv mod' rel in
     let up = relaxed-up (to_bits i.current.v) (to_bits i.limits.v_max) cap sv lv fv rel in
     h.lower cap rel
-      (all CurrentPosition, all TargetPosition, all TargetHeld, lv, wf, rel,
+      (all CurrentPosition, all TargetPosition, all TargetNotHeld, lv, wf, rel,
        (lc, la, wc, wider-within _ _ cap wf up (limit-finite cap lc), limit-finite _ la, limit-finite cap lc, fv,
         all TargetVelocity))
 
@@ -288,7 +288,7 @@ general-all i speed acc fit fp fq (lv, la, lj, wv, wa) eff ls lc f0 b0 u1 u2 b1 
     elim [
     Control ↦ tt | Line ↦ tt | Joints ↦ tt | SpeedLimit ↦ lv | AccelerationLimit ↦ la | JerkLimit ↦ lj |
     CurrentPosition ↦ fp | CurrentVelocity ↦ f0 | CurrentAcceleration ↦ b0 | TargetPosition ↦ fq |
-    TargetVelocity ↦ wv.2 | TargetAcceleration ↦ wa.2 | Distance ↦ tt | TargetHeld ↦ tt | TargetPastSpeed ↦ wv |
+    TargetVelocity ↦ wv.2 | TargetAcceleration ↦ wa.2 | Distance ↦ tt | TargetNotHeld ↦ tt | TargetPastSpeed ↦ wv |
     TargetPastAcceleration ↦ wa |
     CurrentPastSpeed ↦ (moderate-of _ speed (small i.current.v fit.1) w0 ls, (speed, eff.1, w0)) |
     CurrentPastAcceleration ↦ (acc, eff.0, lc, (b1, b2, b0, limit-finite acc lc)) |
@@ -446,12 +446,12 @@ says Position false i r fit h =
       | inr b ↦ elim b [ inl c ↦ over-rest i r fit c | inr d ↦ over-moving i r fit d ]
     ]
 
-ok-not : (tr : sample-Trajectory) → Ok tr ≡ Err InvalidInput → ⊥
-ok-not tr e = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) e tt
+pub ok-not : {A : Type 0} (x : A) (e : input-Error) → Ok x ≡ Err e → ⊥
+ok-not {A} x e same = subst (λ (r : Result A input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt
 
-long-not : (r : Result sample-Trajectory input-Error) → r ≡ Err TrajectoryDuration → r ≡ Err InvalidInput → ⊥
-long-not r is e =
-    subst (λ (r : Result sample-Trajectory input-Error). elim r [
+pub long-not : {A : Type 0} (r : Result A input-Error) → r ≡ Err TrajectoryDuration → r ≡ Err InvalidInput → ⊥
+long-not {A} r is e =
+    subst (λ (r : Result A input-Error). elim r [
         | Ok _ ↦ ⊤
         | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ ]
       ]) (sym is ∙ e) tt
@@ -460,6 +460,6 @@ pub refused-iff : (c : input-Control) (u : Bool) (i : input-Input) (r : Result s
     → Says c u i r
     → (r ≡ Err InvalidInput → ¬ ((s : reason-Rule) → HoldsAt c u i s))
       × (¬ ((s : reason-Rule) → HoldsAt c u i s) → r ≡ Err InvalidInput)
-refused-iff c u i (Ok tr) h = (λ e. absurd (ok-not tr e), λ n. absurd (n h))
+refused-iff c u i (Ok tr) h = (λ e. absurd (ok-not tr InvalidInput e), λ n. absurd (n h))
 refused-iff c u i (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h))
 refused-iff c u i (Err InvalidInput) h = (λ _. h, λ _. refl)

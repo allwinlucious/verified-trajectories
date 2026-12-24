@@ -239,8 +239,8 @@ use crate::axes::{ Axis, near };
 use crate::input::{ Control, Input };
 use crate::plan::{ INFINITY, relaxed, settled, zero };
 ghost
-  { from Rattle.motion.specs.Reason use Agrees, Agreed, Applies, Before, Checked, Checks, First, Holds, Keeps,
-  Keeping, Moderate, Settles, about, named, number, unlimited }
+  { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping,
+  Moderate, Raised, Settles, about, named, number, unlimited }
   ;
 ghost { from Rattle.motion.types use Position };
 ghost { from Rattle.position_jerk_general.specs use Turns };
@@ -249,7 +249,7 @@ ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
 #[derive(Copy, Clone, Drop)] pub enum Rule { Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit,
   CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration,
-  Distance, TargetHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration,
+  Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration,
   NoStop, TargetUnreachable, }
 #[derive(Copy, Clone, Drop)] pub struct Reason { pub rule: Rule, pub joint: usize, pub value: f64, }
 
@@ -1720,7 +1720,8 @@ Planned as' line (Err TrajectoryDuration) =
 from RattleGenerated.Prelude use Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, exact, length-of, sign, Time, Scale, Size, Wellformed, Jerks, Holds-exact
+from Rattle.motion.specs use value, exact, Finite, length-of, sign, Time, Scale, Size, Wellformed, Jerks,
+  Holds-exact
 from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 abbrev pub Drives : sample-Trajectory → ℚ → ℚ → Type 0
@@ -1728,16 +1729,18 @@ Drives tr t x =
   (δ : ℚ)
   × (Q0 ≺ δ)
   × ((τ : ℚ) → Q0 ≼ τ → τ ≺ δ → (exact tr (t ⊞ τ)) .0 ≡ (exact tr t) .0 ⊞ x ⊠ τ)
-abbrev pub Begun : sample-Trajectory → ℚ → Type 0
-Begun tr t =
-  (Q0 ≺ value tr.j ⊠ t)
-  ⊎ (Q0 ≺ length-of tr)
+abbrev pub Rated : sample-Trajectory → ℚ → ℚ → Type 0
+Rated tr t x =
+  Drives tr t x
+  ⊎ (((y : ℚ) → ¬ (Drives tr t y))
+  × (x ≡ Q0))
 abbrev pub Jerked : sample-Trajectory → Float → Result Float input-Error → Type 0
 Jerked tr t (Ok out) =
   Time (to_bits t)
   × Scale tr
   × Wellformed tr
-  × (Begun tr (value (to_bits t)) → Drives tr (value (to_bits t)) (value (to_bits out)))
+  × Finite (to_bits out)
+  × Rated tr (value (to_bits t)) (value (to_bits out))
 Jerked tr t (Err InvalidInput) =
   (¬ (Wellformed tr))
   ⊎ ((¬ (Time (to_bits t)))
@@ -1751,13 +1754,13 @@ Bounded tr t (Err e) =
   ⊤
 abbrev pub Still : sample-Trajectory → Float → Result Float input-Error → Type 0
 Still tr t (Ok out) =
-  (i : input-Input) → Holds-exact i tr → Q0 ≺ value tr.j ⊠ value (to_bits t) → length-of tr ≼ value tr.j ⊠
-  value (to_bits t) → value (to_bits out) ≡ Q0
+  (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ value (to_bits t) → value (to_bits out) ≡
+  Q0
 Still tr t (Err e) =
   ⊤
 abbrev pub Turning : sample-Trajectory → ℚ → ℕ → Type 0
 Turning tr t k =
-  Begun tr t → Drives tr t (sign k ⊠ value tr.j)
+  Rated tr t (sign k ⊠ value tr.j)
 abbrev pub Later : sample-Trajectory → ℚ → Type 0
 Later tr t =
   Scale tr
@@ -2802,7 +2805,7 @@ from Rattle.motion.specs.Axes use Planned as Plans-axes
 from Rattle.motion.types use axes-Axis, input-Control, input-Error, InvalidInput, input-Input, Position,
   Velocity, sample-Trajectory, reason-Reason, reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit
   , JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity,
-  TargetAcceleration, Distance, TargetHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed,
+  TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed,
   CurrentPastAcceleration, NoStop, TargetUnreachable
 from Rattle.position_jerk_general.specs use Turns
 from native.List use get_elem?
@@ -2835,7 +2838,7 @@ number TargetAcceleration =
   12
 number Distance =
   13
-number TargetHeld =
+number TargetNotHeld =
   14
 number TargetPastSpeed =
   15
@@ -2868,6 +2871,9 @@ Applies u i r =
   × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
   × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r
   )
+abbrev pub Raised : input-Input → ℕ → Type 0
+Raised i r =
+  i.control ≡ Position → Jerking (unlimited i) (Limit (to_bits i.limits.j_max)) → Applies (unlimited i) i r
 abbrev pub Moderate : ℕ → Type 0
 Moderate x =
   value (x % 9223372036854775808) ≺ 1000000000 // 1
@@ -2916,7 +2922,7 @@ HoldsAt c u i TargetAcceleration =
   Finite (to_bits i.target.a)
 HoldsAt c u i Distance =
   ⊤
-HoldsAt c u i TargetHeld =
+HoldsAt c u i TargetNotHeld =
   Jumping u (Zero (to_bits i.target.a))
 HoldsAt c u i TargetPastSpeed =
   Placed c (Within (to_bits i.target.v) (to_bits i.limits.v_max))
@@ -2964,7 +2970,7 @@ named i TargetVelocity =
   i.target.v
 named i TargetAcceleration =
   i.target.a
-named i TargetHeld =
+named i TargetNotHeld =
   i.target.a
 named i TargetPastSpeed =
   i.target.v

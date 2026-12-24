@@ -4,7 +4,7 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use exact, value
-from Rattle.motion.specs.Jerk use Drives, Jerked
+from Rattle.motion.specs.Jerk use Drives, Jerked, Rated
 from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
 from Rattle.attack_reasons.specs use Same
 from native.Rat use leb→≤, mul-pos, ≤_antisymm, ≤→leb
@@ -54,6 +54,13 @@ one-rate tr t x y (d, dp, dh) (e, ep, eh) =
           (lin (sym (dh τ up in-d) ∙ eh τ up in-e) (reify atom) unfold follows in tt) in
     ≤_antisymm x y (below x y τ pos same) (below y x τ pos (sym same))
 
+-- Where the acceleration jumps no rate drives it, so two answers there are both 0.
+one-rated : (tr : sample-Trajectory) (t x y : ℚ) → Rated tr t x → Rated tr t y → x ≡ y
+one-rated tr t x y (inl a) (inl b) = one-rate tr t x y a b
+one-rated tr t x y (inl a) (inr none) = absurd (none.0 x a)
+one-rated tr t x y (inr none) (inl b) = absurd (none.0 y b)
+one-rated tr t x y (inr a) (inr b) = a.1 ∙ sym b.1
+
 refuted : (tr : sample-Trajectory) (t : Float) (x : Float) → Jerked tr t (Ok x) → Jerked tr t (Err InvalidInput) → ⊥
 refuted tr t x h bad = elim bad [
     | inl w ↦ w h.2
@@ -61,8 +68,8 @@ refuted tr t x h bad = elim bad [
   ]
 
 pub one-jerk : (tr : sample-Trajectory) (t : Float) (a b : Result Float input-Error) → Jerked tr t a → Jerked tr t b
-    → Same tr t a b
-one-jerk tr t (Ok x) (Ok y) h h' = λ begun. one-rate tr (value (to_bits t)) _ _ (h.3 begun) (h'.3 begun)
+    → Same a b
+one-jerk tr t (Ok x) (Ok y) h h' = (h.3, one-rated tr (value (to_bits t)) _ _ h.4 h'.4)
 one-jerk tr t (Err InvalidInput) (Err InvalidInput) _ _ = tt
 one-jerk tr t (Err TrajectoryDuration) _ bad _ = absurd bad
 one-jerk tr t _ (Err TrajectoryDuration) _ bad = absurd bad

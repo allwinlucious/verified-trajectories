@@ -194,7 +194,7 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 | 11 | target velocity | `vf` finite | |
 | 12 | target acceleration | `af` finite | |
 | 13 | distance | | `target − start` in binary64 is within `2⁻⁵¹` of its size of the exact difference |
-| 14 | target cannot be held | `j_max = +∞`: `af = 0` | |
+| 14 | target not held | `j_max = +∞`: `af = 0` | |
 | 15 | target velocity past the limit | position control: `|vf| ≤ v_max` | |
 | 16 | target acceleration past the limit | finite `j_max`: `|af| ≤ a_max` | |
 | 17 | current velocity past the limit | position control: `|v0|` within the limit that applies to it | |
@@ -210,6 +210,7 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
   already past the limit. Rule 20 is its mirror in time.
 - *The value concerned* is the field that the rule is about (`v0` for rule 19, `vf` for rule 20), the binary64
   `target − start` for rule 13, and 0 for rules 1 to 3.
+- Rule 13 is broken by finite numbers only if their difference is too large for binary64.
 - The order puts the limits first, then what is not a number, then what is past a limit, so that a reason never rests on
   a number that is itself refused.
 
@@ -224,9 +225,10 @@ jumps at the switches, and the jerk is 0 at every time. It is exact: `0`, `j` or
 trajectory. It refuses what `sample` refuses, except a state too large for binary64, which it does not compute.
 
 Proved: from `t` on, for some time that is not 0, the exact acceleration is that at `t` plus the jerk times the time
-since. This leaves one value at each `t`. (At `t = 0` of a motion that takes no time, where `sample` gives the current
-state and then the target, only the refusals are stated.) Before the end its size is within every jerk limit that the
-motion keeps to, so within `j_max`, with no tolerance. From the end on, for `t > 0`, it is 0.
+since. At `t = 0` of a motion that takes no time `sample` gives the current state, and right after it the target. There the
+acceleration can jump, which is no rate, and the jerk is 0. This leaves one value at each `t`, and it is a finite word.
+Before the end its size is within every jerk limit that the motion keeps to, so within `j_max`, with no tolerance. From
+the end on it is 0, for a motion of `plan` that takes no time from `t = 0` on.
 
 **Each joint's own shortest time.** `shortest_times(axes)` gives for each joint the time it would need alone, under its
 own limits. Without a line the slowest of them sets the common duration of `plan_axes`, so these say which joint

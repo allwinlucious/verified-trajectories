@@ -9,7 +9,7 @@ use crate::axes::{Axis, near};
 use crate::input::{Control, Input};
 use crate::plan::{INFINITY, relaxed, settled, zero};
 
-ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Applies, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Settles, about, named, number, unlimited };
+ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Raised, Settles, about, named, number, unlimited };
 ghost { from Rattle.motion.types use Position };
 ghost { from Rattle.position_jerk_general.specs use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -33,7 +33,7 @@ pub enum Rule {
     TargetVelocity,
     TargetAcceleration,
     Distance,
-    TargetHeld,
+    TargetNotHeld,
     TargetPastSpeed,
     TargetPastAcceleration,
     CurrentPastSpeed,
@@ -70,7 +70,7 @@ fn rule_at(k: u32) -> Rule
         11 => Rule::TargetVelocity,
         12 => Rule::TargetAcceleration,
         13 => Rule::Distance,
-        14 => Rule::TargetHeld,
+        14 => Rule::TargetNotHeld,
         15 => Rule::TargetPastSpeed,
         16 => Rule::TargetPastAcceleration,
         17 => Rule::CurrentPastSpeed,
@@ -113,42 +113,45 @@ fn moderate(x: u64) -> bool
     !at_most(&constant(1000000000, 0), &decode(x % 9223372036854775808))
 }
 
-// The speed limit that applies, as `plan` raises it.
+// The speed limit that applies, as `plan` raises it. It can take a search, so `broken` asks for it once.
 #[total]
 fn applying(input: &Input) -> u64
-    requires { cond (unlimited input.now) ⊤ (specs.Limit (to_bits input.now.limits.j_max)) }
-    ensures { Applies (unlimited input.now) input.now result }
+    ensures { Raised input.now result }
 {
+    if let Control::Velocity = input.control {
+        return 0;
+    }
     let v0 = input.current.v.to_bits();
     let v = input.limits.v_max.to_bits();
     let j = input.limits.j_max.to_bits();
     let cap = relaxed(v0, v);
-    if j == INFINITY { cap } else { settled(v0, input.current.a.to_bits(), v, j, cap) }
+    if j == INFINITY || !limit(j) { cap } else { settled(v0, input.current.a.to_bits(), v, j, cap) }
 }
 
-// The last rules, for position control under a jerk limit: `u` is the speed and `b` the acceleration to take away.
+// The last rules, for position control under a jerk limit: `u` is the speed and `b` the acceleration to take away, within
+// the speed limit `r` that applies.
 #[total]
-fn turning_back(input: &Input, u: u64, b: u64, mirrored: bool) -> bool
+fn turning_back(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
     requires { (input.now.control ≡ Position) × (unlimited input.now ≡ false) × Before (Holds input.now) 19 }
+    requires raised { Raised input.now r }
     ensures { result ≡ true → Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
     ensures back {
         result ≡ false → ¬ (Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)))
     }
 {
-    let r = applying(input);
     let j = decode(input.limits.j_max.to_bits());
     let change = if mirrored { minus(decode(b)) } else { decode(b) };
     limit(r) && turns(&decode(u), &change, &decode(r), &j)
 }
 
-// Whether the current speed is within the limit that applies to it.
+// Whether the current speed is within the limit `r` that applies to it.
 #[total]
-fn speed_within(input: &Input) -> bool
+fn speed_within(input: &Input, r: u64) -> bool
     requires { (input.now.control ≡ Position) × Before (Holds input.now) 17 }
+    requires raised { Raised input.now r }
     ensures { result ≡ true → Keeping input.now }
     ensures back { result ≡ false → ¬ (Keeping input.now) }
 {
-    let r = applying(input);
     let v0 = input.current.v.to_bits();
     moderate(v0) && within(v0, r)
 }
@@ -163,10 +166,11 @@ fn acceleration_within(a0: u64, a: u64) -> bool
     limit(r) && within(a0, r)
 }
 
-// Whether the input keeps to the rule, given that it keeps to every rule before it.
+// Whether the input keeps to the rule, given that it keeps to every rule before it. `speed` is the limit that applies.
 #[total]
-fn holds(input: &Input, rule: Rule) -> bool
+fn holds(input: &Input, speed: u64, rule: Rule) -> bool
     requires { Before (Holds input.now) (number rule) }
+    requires raised { Raised input.now speed }
     ensures { result ≡ true → Holds input.now rule }
     ensures back { result ≡ false → ¬ (Holds input.now rule) }
 {
@@ -192,13 +196,13 @@ fn holds(input: &Input, rule: Rule) -> bool
         Rule::TargetPosition => !placed || finite(input.target.p.to_bits()),
         Rule::TargetVelocity => finite(vf),
         Rule::TargetAcceleration => finite(af),
-        Rule::TargetHeld => !unlimited || zero(af),
+        Rule::TargetNotHeld => !unlimited || zero(af),
         Rule::TargetPastSpeed => !placed || within(vf, v),
         Rule::TargetPastAcceleration => unlimited || within(af, a),
-        Rule::CurrentPastSpeed => !placed || speed_within(input),
+        Rule::CurrentPastSpeed => !placed || speed_within(input, speed),
         Rule::CurrentPastAcceleration => unlimited || acceleration_within(a0, a),
-        Rule::NoStop => !placed || unlimited || turning_back(input, v0, a0, false),
-        Rule::TargetUnreachable => !placed || unlimited || turning_back(input, vf, af, true),
+        Rule::NoStop => !placed || unlimited || turning_back(input, speed, v0, a0, false),
+        Rule::TargetUnreachable => !placed || unlimited || turning_back(input, speed, vf, af, true),
     }
 }
 
@@ -216,7 +220,7 @@ fn named_value(input: &Input, rule: Rule) -> f64
         Rule::CurrentAcceleration | Rule::CurrentPastAcceleration => input.current.a,
         Rule::TargetPosition => input.target.p,
         Rule::TargetVelocity | Rule::TargetPastSpeed | Rule::TargetUnreachable => input.target.v,
-        Rule::TargetAcceleration | Rule::TargetHeld | Rule::TargetPastAcceleration => input.target.a,
+        Rule::TargetAcceleration | Rule::TargetNotHeld | Rule::TargetPastAcceleration => input.target.a,
         Rule::Control | Rule::Line | Rule::Joints | Rule::Distance => f64::from_bits(0),
     }
 }
@@ -226,10 +230,11 @@ fn named_value(input: &Input, rule: Rule) -> f64
 fn broken(input: &Input) -> Option<Rule>
     ensures { First (Holds input.now) result }
 {
+    let speed = applying(input);
     let mut k: u32 = 1;
     while k <= 20 {
         let rule = rule_at(k);
-        if !holds(input, rule) {
+        if !holds(input, speed, rule) {
             return Some(rule);
         }
         k += 1;

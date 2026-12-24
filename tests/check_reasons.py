@@ -6,8 +6,10 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. The rules are 
 fractions, from the table in spec/library-and-online-loop.md. Many inputs are at the edge of a rule, and many are
 small moves under limits near 1e9. Every rule has to be met, and every part has to have run.
 """
+import ctypes
 import math
 import random
+import struct
 import sys
 from collections import Counter
 from fractions import Fraction as F
@@ -16,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
-SPEED, ACCELERATION, JERK, P0, V0, A0, PF, VF, AF, DISTANCE, HELD, VF_PAST, AF_PAST, V0_PAST, A0_PAST, STOP, REACH = \
+SPEED, ACCELERATION, JERK, P0, V0, A0, PF, VF, AF, DISTANCE, NOT_HELD, VF_PAST, AF_PAST, V0_PAST, A0_PAST, STOP, REACH = \
     range(4, 21)
 ROOM = F(10**12 + 1, 10**12)
 INF, NAN = math.inf, math.nan
@@ -70,7 +72,7 @@ def broken(c):
         (SPEED, v, not placed or is_limit(v)), (ACCELERATION, a, is_limit(a)), (JERK, j, not limited or is_limit(j)),
         (P0, p0, math.isfinite(p0)), (V0, v0, math.isfinite(v0)), (A0, a0, not limited or math.isfinite(a0)),
         (PF, pf, not placed or math.isfinite(pf)), (VF, vf, math.isfinite(vf)), (AF, af, math.isfinite(af)),
-        (HELD, af, limited or af == 0), (VF_PAST, vf, not placed or abs(vf) <= v),
+        (NOT_HELD, af, limited or af == 0), (VF_PAST, vf, not placed or abs(vf) <= v),
         (AF_PAST, af, not limited or abs(af) <= a),
         # These need numbers and limits, so they are only worked out when all of the above hold.
         (V0_PAST, v0, lambda: not placed or (abs(v0) < 1e9 and abs(v0) <= speed())),
@@ -121,7 +123,7 @@ def one_of_each(seen):
         (ACCELERATION, dict(a_max=-1.0, j_max=0.0)), (JERK, dict(j_max=0.0, current=(INF, 0.0, 0.0))),
         (P0, dict(current=(NAN, NAN, 0.0))), (V0, dict(current=(0.0, INF, NAN))), (A0, dict(current=(0.0, 5.0, NAN))),
         (PF, dict(target=(INF, NAN, 0.0))), (VF, dict(target=(0.0, NAN, NAN))), (AF, dict(target=(0.0, 9.0, INF))),
-        (HELD, dict(target=(1.0, 9.0, 1.0), j_max=INF)), (VF_PAST, dict(target=(1.0, up(1.0, 2), 9.0))),
+        (NOT_HELD, dict(target=(1.0, 9.0, 1.0), j_max=INF)), (VF_PAST, dict(target=(1.0, up(1.0, 2), 9.0))),
         (AF_PAST, dict(target=(1.0, 0.0, up(4.0, 5)), current=(0.0, 9.0, 0.0))),
         (V0_PAST, dict(current=(0.0, 1.0 + 3e-12, 9.0))), (V0_PAST, dict(current=(0.0, -2.0, 0.0), j_max=INF)),
         (A0_PAST, dict(current=(0.0, 0.0, 4.0 + 1e-11))), (STOP, dict(current=(0.0, 1.0, 1.0), target=(5.0, 1.0, -4.0))),
@@ -129,7 +131,7 @@ def one_of_each(seen):
         (V0_PAST, dict(current=(0.0, 1e9, 0.0), v_max=up(1e9, 0))),
         # Allowed: at a limit, and past one by no more than a relative 1e-12.
         (0, dict(current=(0.0, 1.0, 0.0), target=(5.0, -1.0, 0.0))), (0, dict(current=(0.0, 1.0 + 5e-13, 0.0))),
-        (0, dict(current=(0.0, 0.0, 4.0 + 1e-12))), (0, dict(current=(NAN, 0.0, NAN), j_max=INF) | dict(current=(0.0, 0.0, NAN))),
+        (0, dict(current=(0.0, 0.0, 4.0 + 1e-12))), (0, dict(current=(0.0, 0.0, NAN), j_max=INF)),
         # Velocity control reads neither v_max nor the target position.
         (0, dict(control="velocity", v_max=NAN, target=(NAN, 5.0, 0.0))),
         (AF_PAST, dict(control="velocity", v_max=NAN, target=(NAN, 5.0, 5.0))),
@@ -139,6 +141,9 @@ def one_of_each(seen):
     for rule, change in table:
         reason = agree(GOOD | change, seen)
         require((reason.rule if reason else 0) == rule, rule, change, reason)
+    lower, far = motion.check(**GOOD | dict(j_max=-INF)), motion.check_axes([-1.7e308], [1.7e308], [1], [1], [1])
+    require(lower.rule == JERK and "not +infinity" in lower.text, lower)
+    require(far.rule == DISTANCE and far.value == INF and far.text.endswith("is too large"), far)
     return len(table)
 
 
@@ -240,32 +245,152 @@ def switches():
             require(False, "accepted", bad)
 
 
+def followed(move, t, step, jerk, room, least):
+    """Whether the acceleration changes by the jerk times the time over some time after t.
+
+    A step may cross a switch, or a short phase between two of the same jerk, so it is halved until it agrees. A step
+    down to `least` still tells a wrong jerk from the right one."""
+    start = F(move.sample(t).a)
+    while step >= least:
+        later = t + step
+        if abs(F(move.sample(later).a) - start - F(jerk) * (F(later) - F(t))) <= room:
+            return True
+        step /= 2
+    return False
+
+
+def follow_jerk(rng, move, j, what):
+    """The jerk of one motion under the jerk limit j, against its sampled accelerations. How many it compared."""
+    end = move.duration
+    require(end > 0, "takes no time", what)
+    step = end * 1e-6
+    # In a symmetric motion the middle is a switch: the last of these steps crosses it.
+    times = [0.0] + [end * rng.random() for _ in range(30)] + [end / 2 - step / 2]
+    top = max(abs(move.sample(t).a) for t in times + [end])
+    room = F(top) / 2**50
+    least = step / 2**30 if j == INF else float(100 * room / F(j))
+    compared, moved = 0, 0
+    for t in times:
+        jerk = move.jerk(t)
+        require(abs(jerk) <= j and (j < INF or jerk == 0), what, j, jerk)
+        moved += jerk != 0
+        if step >= least:
+            require(followed(move, t, step, jerk, room, least), what, t, jerk)
+            compared += 1
+    require(moved > 0 or j == INF, "no jerk in a motion under a jerk limit", what)
+    require(move.jerk(math.nextafter(end, INF) * (1 + 1e-9)) == 0, "after the end", what)
+    return compared
+
+
+# (control, a jerk limit, speeds at the ends, accelerations at the ends): one for each solver behind `plan`.
+KINDS = [("velocity", False, True, True), ("velocity", True, True, False), ("velocity", True, True, True),
+         ("position", False, False, False), ("position", False, True, False), ("position", True, False, False),
+         ("position", True, True, False), ("position", True, True, True)]
+
+
 def rates(rng, count):
     """The acceleration changes by the jerk times the time, relative to the motion's own acceleration."""
+    compared, rows = 0, Counter()
+    for i in range(count):
+        control, limited, speeds, accelerations = KINDS[i % len(KINDS)]
+        huge = i // len(KINDS) % 2
+        v, a, j = (1e9 * rng.uniform(0.9, 1.0) if huge else rng.uniform(1, 9) for _ in range(3))
+        size = 10 ** rng.uniform(-9, 0)
+        j = j if limited else INF
+        # States of the size of the move: what it reaches in its own time.
+        time = (size / j) ** (1 / 3) if limited else math.sqrt(size / a)
+        speed, acceleration = min(size / time, v / 2) * speeds, min(size / time**2, a / 2) * accelerations
+        p, (v0, vf) = size * rng.choice((-1, 1)), (speed * rng.uniform(-0.5, 0.5) for _ in range(2))
+        a0, af = (acceleration * rng.uniform(-0.5, 0.5) for _ in range(2))
+        c = dict(current=(0.0, v0, a0), target=(p, vf, af if limited else 0.0), v_max=v, a_max=a, j_max=j, control=control)
+        move = motion.plan(**c)
+        rows[move._raw.row] += 1
+        compared += follow_jerk(rng, move, j, c)
+    require(set(rows) == set(range(7)), "a kind of trajectory was not met", rows)
+    require(compared > 25 * count, "too few accelerations compared", compared)
+
+
+def joint_rates(rng, count):
+    """The same for the joints of plan_axes, whose limits are kept to within rounding."""
     compared = 0
     for i in range(count):
-        size = 10 ** rng.uniform(-9, 0)
-        v, a, j = (1e9 * rng.uniform(0.9, 1.0) if i % 2 else rng.uniform(1, 9) for _ in range(3))
-        j = INF if i % 5 == 0 else j
-        move = motion.plan(current=(0, 0, 0), target=(size * rng.choice((-1, 1)), 0, 0) if i % 3 else (size, size / 2, 0),
-                           v_max=v, a_max=a, j_max=j)
-        end = move.duration
-        times = [end * rng.random() for _ in range(40)]
-        top = max(abs(move.sample(t).a) for t in times)
-        moved = 0
-        for t in times:
-            step = end * 1e-6
-            jerk = move.jerk(t)
-            require(abs(jerk) <= j and (j < INF or jerk == 0), j, jerk)
-            moved += jerk != 0
-            if jerk == move.jerk(t + step):
-                change = F(move.sample(t + step).a) - F(move.sample(t).a)
-                exact = F(jerk) * (F(t + step) - F(t))
-                require(abs(change - exact) <= F(top) * F(1, 2**50), size, t, float(change), float(exact))
-                compared += 1
-        require(moved > 0 or j == INF, "no jerk in a motion under a jerk limit", size, v, a, j)
-        require(move.jerk(math.nextafter(end, INF) * (1 + 1e-9)) == 0, "after the end")
-    require(compared > 20 * count, "too few accelerations compared", compared)
+        n = rng.randint(1, 3)
+        c = dict(start=[0.0] * n, target=[10 ** rng.uniform(-9, 0) * rng.choice((-1, 1)) for _ in range(n)])
+        for name in ("v_max", "a_max", "j_max"):
+            c[name] = [1e9 * rng.uniform(0.9, 1.0) if i % 2 else rng.uniform(1, 9) for _ in range(n)]
+        for k, move in enumerate(motion.plan_axes(**c, line=i % 4 > 1)):
+            compared += follow_jerk(rng, move, c["j_max"][k] * (1 + 2**-50), (c, k))
+    require(compared > 25 * count, "too few accelerations compared", compared)
+
+
+def no_time():
+    """A motion that takes no time has the jerk 0, also where its acceleration jumps from one state to the other."""
+    met = 0
+    for control in ("position", "velocity"):
+        for j in (9e8, 1.0, INF):
+            for a0 in (0.0, 0.5) if (control, j) == ("velocity", INF) else (0.0,):
+                move = motion.plan(current=(1, 0.25, a0), target=(1, 0.25, 0), v_max=9e8, a_max=9e8, j_max=j, control=control)
+                require(move.duration == 0, control, j, a0, move.duration)
+                for t in (0.0, -0.0, 5e-324, 1.0):
+                    require(move.jerk(t) == 0, control, j, a0, t, move.jerk(t))
+                    met += 1
+    # Every kind of trajectory, with all its phases of length 0 and another acceleration at the end. The phases of row 3
+    # are the differences of its accelerations, so it can only keep the one it has.
+    word = lambda x: int.from_bytes(struct.pack("<d", x), "little")  # noqa: E731
+    for row in range(7):
+        af = 0.0 if row == 3 else 2.0
+        words = [word(x) for x in (1.0, 0.0, 0.0, 1.0, 0.0, af, 3.0, 1.0)] + [0] * 5
+        move = motion.Trajectory(motion._Trajectory(row, 0, (ctypes.c_uint64 * 13)(*words)))
+        require(move.duration == 0 and move.sample(0).a == 0 and move.sample(1).a == af, "forged", row, move.duration)
+        require(move.jerk(0.0) == 0 and move.jerk(-0.0) == 0, "forged", row, move.jerk(0.0))
+        met += 1
+    require(met == 7 * 4 + 7, "a motion without time was left out", met)
+
+
+# ---- The reasons of a refused stop and of a refused cycle.
+
+def refusal(call, *arguments, **named):
+    try:
+        call(*arguments, **named)
+    except motion.InvalidInput as error:
+        return error
+    raise SystemExit(f"failed: not refused: {arguments} {named}")
+
+
+def online(rng, count):
+    """A refused stop and a refused update say why, by the state that is braked from, and leave the controller alone."""
+    controller = motion.Controller(0.001)
+    unused = refusal(controller.stop, 1, 1, 1)
+    require(unused.reason is None, "a stop before the first cycle", unused)
+    require(refusal(controller.stop, 1, -2, 1).reason.rule == ACCELERATION, "a stop before the first cycle")
+    state, given = (0, 0, 0), dict(target=(1, 0, 0), v_max=10, a_max=4, j_max=30)
+    for _ in range(150):
+        state = controller.update(state, **given).state
+    require(state.a > 3, state)
+    before = bytes(controller._raw)
+    for limits, rule, value in (((10, 1, 30), A0_PAST, state.a), ((NAN, 4, 30), SPEED, NAN), ((10, 4, 0), JERK, 0.0)):
+        for error in (refusal(controller.stop, *limits), refusal(motion.stop, state, *limits)):
+            require(error.reason and error.reason.rule == rule and same(error.reason.value, value)
+                    and error.reason.text in str(error), limits, error)
+    for change, rule, value in ((dict(v_max=-1), SPEED, -1.0), (dict(target=(1, INF, 0)), VF, INF),
+                                (dict(a_max=1), A0_PAST, state.a)):
+        error = refusal(controller.update, state, **given | change)
+        require(error.reason and error.reason.rule == rule and same(error.reason.value, value), change, error)
+    require(bytes(controller._raw) == before, "a refusal changed the controller")
+    require(not controller.update(state, **given).new_calculation, "planned again after a refusal")
+    # Any refused stop has a reason.
+    refused = 0
+    for _ in range(count):
+        a, j = 10 ** rng.uniform(-2, 9), 10 ** rng.uniform(-2, 9)
+        state = (0.0, rng.uniform(-9, 9), a * rng.uniform(-1.5, 1.5))
+        try:
+            motion.stop(state, 10.0, a, j)
+        except motion.InvalidInput as error:
+            require(error.reason is not None, state, a, j)
+            refused += 1
+        except motion.TrajectoryDuration:
+            pass
+    require(refused > count // 10, "too few refused stops", refused)
 
 
 # ---- Own times.
@@ -311,10 +436,13 @@ def main():
     require(seen[0] > 1000 and sum(seen.values()) == table + 6000, "too few accepted inputs", seen)
     joints(rng, 1500)
     switches()
-    rates(rng, 200)
+    rates(rng, 240)
+    joint_rates(rng, 60)
+    no_time()
+    online(rng, 1000)
     own_times(rng, 200)
     print(f"{table + 6000} inputs of one joint ({seen[0]} accepted, {small} small moves under limits near 1e9), "
-          "1500 of several joints, 200 motions for the jerk, 200 for the own times: all agree")
+          "1500 of several joints, 300 motions for the jerk, 1000 stops, 200 for the own times: all agree")
 
 
 if __name__ == "__main__":

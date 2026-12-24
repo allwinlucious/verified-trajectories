@@ -88,7 +88,7 @@ uint32_t motion_duration(const motion_trajectory *MOTION_RESTRICT trajectory,
 
 /* The jerk from the time t >= 0 on, exactly: 0, or the trajectory's jerk with its sign. At a switch it is that of the
  * phase which begins there, and from the end of the motion on it is 0. Without a jerk limit the acceleration jumps
- * at the switches, and the jerk is 0 at every time. A motion of duration 0 has no jerk of its own: 0 or the phase's. */
+ * at the switches, and the jerk is 0 at every time. A motion that takes no time has the jerk 0. */
 uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
 
 /* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in this order. "Past a limit" is by
@@ -99,15 +99,15 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_JOINTS 3 /* motion_axes.count is not from 1 to 32 */
 #define MOTION_RULE_SPEED_LIMIT 4 /* v_max is not in [1e-6, 1e9) */
 #define MOTION_RULE_ACCELERATION_LIMIT 5 /* a_max is not in [1e-6, 1e9) */
-#define MOTION_RULE_JERK_LIMIT 6 /* j_max is not in [1e-6, 1e9), or INFINITY for one joint */
+#define MOTION_RULE_JERK_LIMIT 6 /* j_max is not in [1e-6, 1e9) and, for one joint, not +INFINITY either */
 #define MOTION_RULE_CURRENT_POSITION 7 /* not finite; the start of a joint */
 #define MOTION_RULE_CURRENT_VELOCITY 8 /* not finite */
 #define MOTION_RULE_CURRENT_ACCELERATION 9 /* not finite */
 #define MOTION_RULE_TARGET_POSITION 10 /* not finite */
 #define MOTION_RULE_TARGET_VELOCITY 11 /* not finite */
 #define MOTION_RULE_TARGET_ACCELERATION 12 /* not finite */
-#define MOTION_RULE_DISTANCE 13 /* target - start is not finite, or not close to the exact distance */
-#define MOTION_RULE_TARGET_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
+#define MOTION_RULE_DISTANCE 13 /* target - start is too large for a double */
+#define MOTION_RULE_TARGET_NOT_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
 #define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
 #define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
 #define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */

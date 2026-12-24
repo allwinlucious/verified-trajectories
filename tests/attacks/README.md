@@ -54,7 +54,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
 | multi_axis | no joint over its limits, missing, extra or swapped |
-| motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other (a motion that takes no time has any jerk at the time 0) |
+| motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other |
 | motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 | fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
 
