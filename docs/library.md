@@ -1,7 +1,7 @@
 # Using the library
 
-[`rattle/motion`](../rattle/motion/) is one library over the proved solvers, for one joint: `plan` a motion, then
-`sample` it at any time. It picks the solver that fits the input. A state is (position, velocity, acceleration).
+[`rattle/motion`](../rattle/motion/) is one library over the proved solvers. For one joint, `plan` a motion, then
+`sample` it at any time. For several joints from rest to rest, see [below](#several-joints). It picks the solver that fits the input. A state is (position, velocity, acceleration).
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
 answer raise `motion.InvalidInput` or `motion.TrajectoryDuration` (in C, a status code).
 
@@ -17,14 +17,15 @@ Build the shared library once, on x86-64 Linux or emulated. It needs the Rattle 
 
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
+    //motion //controller //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
 ```
 
 ## Call it
 
 The same move in [Python](../examples/library/move.py), [C++](../examples/library/move.cpp) and
-[Rust](../examples/library/move.rs). This builds and runs all three and checks that they print the same numbers,
-as CI does:
+[Rust](../examples/library/move.rs), and the same control loop in [Python](../examples/library/loop.py),
+[C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). This builds and runs them all and checks
+that the three languages print the same numbers, as CI does:
 
 ```sh
 docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
@@ -33,9 +34,49 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
 - **Python:** the package in [`python/motion/`](../python/motion/__init__.py). It loads `MOTION_LIBRARY`, or
   `build/libmotion.so`. For your own script:
   `docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py`.
-- **C and C++:** include [`include/motion.h`](../include/motion.h) and link the shared library.
+- **C and C++:** include [`include/motion.h`](../include/motion.h), or
+  [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
-  in Rattle depends on `//motion` instead.
+  in Rattle depends on `//motion` or `//controller` instead.
+
+## Once per control cycle
+
+A `Controller` holds one motion and gives out its next state in each cycle:
+
+```python
+controller = motion.Controller(cycle=0.001)
+state = (0, 0, 0)
+while True:
+    output = controller.update(state, target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
+    state = output.state        # command it, and pass it back
+    if output.finished:
+        break
+```
+
+- While the commanded state is passed back and nothing else changes, the same motion is followed. Any other change of
+  the input plans again, from the state that is passed in.
+- `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
+  whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
+  During a stop the arguments of `update` are not read, so they may be anything, `None` or a null pointer included.
+- An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
+  out of range, `v_max` too.
+
+This is software, not a safety function: it is not certified, and it only computes states. Nothing here checks that
+the drive follows them.
+
+## Several joints
+
+`motion.plan_axes` (in C, `motion_plan_axes`) moves up to 32 joints from rest to rest, all in one duration up to
+rounding, and returns one trajectory for each joint:
+
+```python
+joints = motion.plan_axes(start=[0, 0.5], target=[1, -0.2], v_max=[2, 2], a_max=[5, 5], j_max=[50, 50])
+states = [joint.sample(0.1) for joint in joints]
+```
+
+Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
+to be finite. A joint that has almost nothing to move (at most `1.1e-8 + 2⁻⁴⁸` of the longest distance) may stay
+still until it is set on its target; its own `duration` is then 0, so take the largest one.
 
 ## What is proved
 
@@ -56,17 +97,40 @@ starting state is slightly past `v_max` or `a_max` (by at most `10⁻¹²` relat
 solving (`Relaxed`, and `Settled` for the settled speed under a jerk limit, in
 [`specs`](../rattle/motion/specs/Lib.antt)), so optimality is proved under the raised limit, not the caller's original
 one.
-`sample` returns the exact state of the planned phases, rounded toward zero. Not covered: there is no control loop yet,
-no position limit, and the jerk limit is not stated for the differences of rounded samples. The tests check the limits
-and the end state at about a hundred times of each motion they plan, and a test is not a proof. The
+`sample` returns the exact state of the planned phases, rounded toward zero.
+
+For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
+times `k·cycle`, that `finished` is exact, that errors change nothing, and that every commanded state keeps the bounds
+above. A stop from a state within the limits keeps `a_max` and `v_max` exactly. The
+[spec](../spec/library-and-online-loop.md#the-controller) has the details and what is left open.
+
+Not covered: there is no position limit, nothing is stated across a change of the input, and the jerk limit is not
+stated for the differences of rounded samples. The tests check the limits and the end state at about a hundred times
+of each motion they plan, and a test is not a proof. The
 [spec](../spec/library-and-online-loop.md#the-first-version) lists what differs from the full library design.
+
+For several joints, [`specs.Axes.Planned`](../rattle/motion/specs/Axes.antt) says the same of every joint, for every
+time and sample: `|v|` and `|a|` within their limits with `5·2⁻⁵³` of relative room, the jerk limit, the end on the
+target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D`, and the target held from then on. The profiles are those
+of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof of the least time, for the distances
+`target - start` rounded to binary64. That proof is about these rounded distances, not the exact ones. The C function's
+contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
+and zeros after them.
 
 ## What no proof covers
 
 Using the library adds things that you have to trust on top of the [proofs](../README.md#what-you-have-to-trust):
 
-- the step that joins the proved crates into `libmotion.so` (`rattle_join`)
-- the hand-written [header](../include/motion.h) and [Python wrapper](../python/motion/__init__.py), and the Rust
+- the step that makes `libmotion.so` (`rattle_join`): it compiles the proved crates again, as one and optimized, and the
+  compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts
+- the hand-written headers ([`motion.h`](../include/motion.h),
+  [`motion_controller.h`](../include/motion_controller.h)) and [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
-- the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/lib.rt) say that
+- the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header
+- a program's proof verdict: `motion` and `ffi` are libraries whose theorems are checked, and no program's verdict
+  covers them
+- the caller's floating-point environment, which must stay the default one (round to nearest, subnormals kept, no
+  traps), and a processor with fused multiply-add ([platform limits](install.md#platform-limits))
+
+The whole list is in [What you have to trust](trust.md).

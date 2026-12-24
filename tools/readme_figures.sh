@@ -12,14 +12,13 @@ dc py python tools/benchmark.py readme cases
 dc -e BIN="$BIN" rattle bash -euc '
   cd build/readme && rm -f ./*.out ./*.part.*
   sha256sum "$BIN"/{velocity,position,scurve,position_jerk,brake,velocity_state,position_state,position_jerk_state}/* \
-    2>/dev/null | awk "{n = split(\$2, p, \"/\"); if (p[n] == (p[n-1] == \"brake\" ? p[n-1] : p[n-1] \"_cli\")) print p[n-1], \$1}" > sha256
+    2>/dev/null | awk "{n = split(\$2, p, \"/\"); if (p[n] == p[n-1] \"_cli\") print p[n-1], \$1}" > sha256
   test "$(wc -l < sha256)" = 8
   for t in *.txt; do
     p=${t%.txt}; n=1; [ "$p" = position_jerk_state ] && n=8
     split -n "l/$n" -d "$t" "$p.part."
   done
-  program() { if [ "$1" = brake ]; then echo "$BIN/$1/$1"; else echo "$BIN/$1/$1_cli"; fi; }
-  pids=(); for part in *.part.??; do "$(program "${part%%.*}")" < "$part" > "$part.res" & pids+=($!); done
+  pids=(); for part in *.part.??; do p=${part%%.*}; "$BIN/$p/${p}_cli" < "$part" > "$part.res" & pids+=($!); done
   for pid in "${pids[@]}"; do wait "$pid"; done
   for t in *.txt; do cat "${t%.txt}".part.??.res > "${t%.txt}.out"; done
   rm -f ./*.part.*'

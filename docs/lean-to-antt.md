@@ -357,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:240-252](../rattle/brake/specs/Lib.antt#L240-L252)
+[rattle/brake/specs/Lib.antt:248-260](../rattle/brake/specs/Lib.antt#L248-L260)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -616,6 +616,9 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
 
 Lean minimizes over all admissible accelerations. Its closed time is the
 minimum of the finite set of signed envelope contacts.
+
+The theorem's hypotheses are the `variable … include` lines above it: positive limits `V`, `A`, `J`; `|v0|, |vf| ≤ V`;
+`|a0|, |af| ≤ A`; and the two directional conditions, `|v0 + a0·|a0|/(2J)| ≤ V` and `|vf − af·|af|/(2J)| ≤ V`.
 
 [lean/Trajectories/PositionJerkGeneral1D.lean:531-534](../lean/Trajectories/PositionJerkGeneral1D.lean#L531-L534)
 
