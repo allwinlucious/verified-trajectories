@@ -1,0 +1,263 @@
+-- Refusing a move that takes exactly 7000 s: allowed by the contract at commit f71432f, and refused by `rounded`.
+use Rattle.position_jerk_state.specs as S
+from Rattle.position_jerk_state.specs use F, Profile, value
+from Rattle.position_jerk_state.specs.Motion use Moves, Segment
+from Rattle.position_jerk_state.types use TrajectoryDuration
+from RattleGenerated.Prelude use Err, Ok, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Bool use ltb-eq-true_iff
+from native.Nat use mul-le-mul_right
+from RattleFloats.Proofs.Fractions use //_le_iff, zero-//
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use abs-≤, mul_mono, square_nonneg
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use Bool, false, false≢true
+from reals.Analysis.Sqrt use sqrt, sqrt_unique
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌÷q◌
+from std.Option use none
+from native.Rat use leb→≤, total as q_total, ≤→leb, ≤_antisymm as q_antisymm, ≤_of_≡ as q_le_of_eq, mul-pos
+
+abbrev pub seven : ℕ
+seven = 4664418596095524864
+
+abbrev pub one : ℕ
+one = 4607182418800017408
+
+seven_is : value seven ≡ 7000 // 1
+unfolding Q.leb ◌//◌
+seven_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+pub one_is : value one ≡ 1 // 1
+unfolding Q.leb ◌//◌
+one_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+-- At a speed of at most 1 the axis covers at most the time that passes. The acceleration's part is halved with
+-- the interval, so 100 halvings leave nothing that matters.
+mod _ (a j : ℝ) (f u p : ℝ → ℝ) (t : ℝ) (seg : Segment a j f u p 𝟘 t)
+    (slow : (s : ℝ) → 𝟘 ≤ s → s ≤ t → u s ≤ rat (1 // 1)) where
+
+  abbrev Covers : ℝ → Type 1
+  Covers c = (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → p y - p x ≤ (y - x) + a * ((y - x) * (y - x)) * c
+
+  start : Covers ½
+  start x y x0 xy yt =
+      let step = seg x y x0 xy yt in
+      let run = step.5 (rat (1 // 1)) 𝟘 a
+          (λ s sx sy.
+            let part = seg x s x0 sx (lin (sy & yt) (reify atom) unfold follows in tt) in
+            let whole = seg s y (lin (x0 & sx) (reify atom) unfold follows in tt) sy yt in
+            lin whole.1 (reify atom) unfold follows in tt) in
+      let speed = mul_mono ℝ_algebra (u x) (rat (1 // 1)) (y - x) (lin xy (reify atom) unfold follows in tt)
+          (slow x x0 (lin (xy & yt) (reify atom) unfold follows in tt)) in
+      lin (run & speed) (reify atom) unfold follows in tt
+
+  halve : (c : ℝ) → Covers c → Covers (c * ½)
+  halve c have x y x0 xy yt =
+      let z = (x + y) * ½ in
+      let xz : x ≤ z = lin xy (reify atom) unfold follows in tt in
+      let zy : z ≤ y = lin xy (reify atom) unfold follows in tt in
+      let first = have x z x0 xz (lin (zy & yt) (reify atom) unfold follows in tt) in
+      let second = have z y (lin (x0 & xz) (reify atom) unfold follows in tt) zy yt in
+      lin (first & second) (reify atom) unfold follows in tt
+
+  ten : (c : ℝ) → Covers c → Covers (c * rat (1 // (2 ^ 10)))
+  ten c h =
+      let five = λ (d : ℝ) (k : Covers d). halve _ (halve _ (halve _ (halve _ (halve d k)))) in
+      subst Covers (to_≡ (lin (tt) (reify atom) unfold follows in tt)) (five _ (five c h))
+
+  hundred : Covers (½ * rat (1 // (2 ^ 100)))
+  hundred =
+      let five = λ (d : ℝ) (k : Covers d). ten _ (ten _ (ten _ (ten _ (ten d k)))) in
+      subst Covers (to_≡ (lin (tt) (reify atom) unfold follows in tt)) (five _ (five ½ start))
+
+-- 7000 m at a speed of at most 1 m/s takes 7000 s, to within 1e-13 s.
+long : (v0 vf a j t : ℝ) → 𝟘 ≤ a → a ≤ rat (1000000000 // 1) → t ≤ rat (7000 // 1)
+    → Moves (rat (7000 // 1)) v0 vf (rat (1 // 1)) a j t → rat (7000 // 1) - rat (1 // 10000000000000) ≤ t
+long v0 vf a j t a0 a9 t7 (f, u, p, t0, z0, zt, u0, ut, disp, speed, seg) =
+    let far = hundred a j f u p t seg (λ s s0 st. (speed s s0 st).1) 𝟘 t
+        (lin (tt) (reify atom) unfold follows in tt) t0 (lin (tt) (reify atom) unfold follows in tt) in
+    let m1 = mul_mono ℝ_algebra t (rat (7000 // 1)) t t0 t7 in
+    let square : t * t ≤ rat (49000000 // 1) = lin (m1 & t7) (reify atom) unfold follows in tt in
+    let m2 = mul_mono ℝ_algebra a (rat (1000000000 // 1)) (t * t) (square_nonneg ℝ_algebra t) a9 in
+    lin (far & of_≡ disp & m2 & square) (reify atom) unfold follows in tt
+
+past : rat {R = ℝ} (7000000000000001 // 1000000000000) ≤ rat (7000 // 1) → ⊥
+unfolding Q.leb ◌//◌
+past h = ≤→leb _ _ (rat_reflects _ _ h)
+
+at_input : (a j : ℕ) (p : Profile) → S.Answer seven one one one a j (Ok p)
+    → S.Answer seven one one one a j (Err TrajectoryDuration)
+at_input a j p (inputs, _, (best, least, short, near)) =
+    let a0 : 𝟘 ≤ F a = lin (rat_mono _ _ inputs.1.0) (reify atom) unfold follows in tt in
+    let a9 : F a ≤ rat (1000000000 // 1) = rat_mono _ _ (q_total _ _ inputs.1.1) in
+    let made = subst (λ z. Moves (rat (7000 // 1)) (F one) (F one) (rat z) (F a) (F j) best) one_is
+        (subst (λ z. Moves (rat z) (F one) (F one) (F one) (F a) (F j) best) seven_is least.0) in
+    let low = long (F one) (F one) (F a) (F j) best a0 a9 short made in
+    (inputs, (best, least, inr (rat (7000000000000001 // 1000000000000), past,
+      abs-≤ ℝ_algebra _ _ (lin (low & short) (reify atom) unfold follows in tt)
+        (lin (low & short) (reify atom) unfold follows in tt))))
+
+pub refused : (d v0 vf v a j : ℕ) (p : Profile) → d ≡ seven → v0 ≡ one → vf ≡ one → v ≡ one
+    → S.Answer d v0 vf v a j (Ok p) → S.Answer d v0 vf v a j (Err TrajectoryDuration)
+refused d v0 vf v a j p ed e0 ef ev = rw (ed, e0, ef, ev) (at_input a j p)
+
+-- What `rounded` says of the same refusal: the phases would be 0, 0, c, 0, 0 with c at most 7000 s.
+abbrev o : ℚ
+o = 1 // 1
+
+abbrev d7 : ℚ
+d7 = 7000 // 1
+
+shift : ℕ → ℕ
+shift n = n / (2 ^ 52) ∸ 1
+
+cases : (a b : ℕ) → (a ≦ b) ⊎ (b ≪ a)
+cases a b = omega
+
+-- A word above 0 is a positive number.
+positive : (n : ℕ) → 0 ≪ n → n ≦ S.top → Q.𝟘 ≺ value n
+unfolding shift
+positive n h t le =
+    let k = 1074 ∸ shift n in
+    let m = n ∸ shift n ⊗ (2 ^ 52) in
+    let e : shift n ∸ 1074 ≡ 0 = omega in
+    let bits : value n ≡ m // (2 ^ k) =
+      rw ((ltb-eq-true_iff n (2 ^ 63)).1 omega, e) (ap (λ i. i // (2 ^ k)) omega) in
+    let g = pow_pos k in
+    let flat : m // (2 ^ k) ≼ 0 // (2 ^ k) =
+      qlin (le & q_le_of_eq _ _ (sym bits) & q_le_of_eq _ _ (sym (zero-// (2 ^ k)))) (reify qatom) unfold qfollows in tt in
+    let some : 1 ≦ m = omega in
+    omega only (g, mul-le-mul_right (2 ^ k) some, (//_le_iff _ _ _ _ g g).0 flat)
+
+square_none : (x cap : ℚ) → cap ≡ o → o ⊞ (o ⊠ x ⊠ x) ≼ cap → x ⊠ x ≼ Q.𝟘
+square_none x cap ec le = qlin (le & q_le_of_eq _ _ ec) (reify qatom) unfold qfollows in tt
+
+ramp_none : (cap : ℚ) (search : Bool) (r h : ℕ) → cap ≡ o → search ≡ false
+    → S.RampPicked d7 o o o o cap search o r h → (r ≡ 0) × (h ≡ 0)
+unfolding Q.leb ◌//◌ ◌⊠◌
+ramp_none cap search r h ec es (full, bj, rises, pick) =
+    let r0 : r ≡ 0 = elim rises.2 [
+      | inl e ↦ e
+      | inr (inr (bad, _)) ↦ absurd (false≢true (sym es ∙ bad))
+      | inr (inl le) ↦ elim (cases r 0) [
+          | inl z ↦ omega
+          | inr some ↦
+            let v = positive r some omega in
+            absurd (mul-pos _ _ v v (square_none (value r) cap ec le))
+        ]
+    ] in
+    (r0, elim pick [
+      | inr (_, z) ↦ z
+      | inl (_, inr big) ↦ absurd (≤→leb _ _ (subst (λ z. S.small ≼ value z) r0 big))
+      | inl (_, inl at) ↦
+        let f0 : full ≡ 0 = sym at ∙ r0 in
+        elim bj.3 [
+          | inl e ↦ absurd (omega)
+          | inr lt ↦ absurd (subst (λ z. o ≺ o ⊠ value (z ⊕ 1)) f0 lt (leb→≤ _ _ tt))
+        ]
+    ])
+
+no_time : sqrt (rat Q.𝟘) ≡ 𝟘
+no_time = sqrt_unique (rat Q.𝟘) 𝟘 (lin (tt) (reify atom) unfold follows in tt) (to_≡ (lin (tt) (reify atom) unfold follows in tt))
+
+two_roots : S.RT o o Q.𝟘 ≡ rat (2 // 1) * sqrt (rat (Q.𝟘 ÷q o))
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌
+two_roots = refl
+
+none_over : Q.𝟘 ÷q o ≡ Q.𝟘
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌ Q.inv
+none_over = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+zero_ramp : S.RT o o Q.𝟘 ≡ 𝟘
+zero_ramp =
+    let root : sqrt (rat {R = ℝ} (Q.𝟘 ÷q o)) ≡ 𝟘 = ap (λ z. sqrt (rat {R = ℝ} z)) none_over ∙ no_time in
+    to_≡ (lin (of_≡ two_roots & multiple (rat (2 // 1)) (of_≡ root)) (reify atom) unfold follows in tt)
+
+still : (w : ℚ) → w ≡ Q.𝟘 → S.RT o o w ≡ 𝟘
+still w e = subst (λ z. S.RT o o z ≡ 𝟘) (sym e) zero_ramp
+
+gap_up : Q.max o o ⊟ Q.min o o ≡ Q.𝟘
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌ Q.max Q.neg Q.min
+gap_up = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+gap_down : Q.max (Q.neg o) (Q.neg o) ⊟ Q.min (Q.neg o) (Q.neg o) ≡ Q.𝟘
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌ Q.max Q.neg Q.min
+gap_down = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+same : o ⊟ o ≡ Q.𝟘
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌ Q.max Q.neg Q.min
+same = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+full_room : S.room d7 o ≡ Q.𝟘
+unfolding Q.leb ◌//◌ ◌⊞◌ ◌⊠◌ Q.max Q.neg Q.min
+full_room = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+zero_is : value 0 ≡ Q.𝟘
+unfolding Q.leb ◌//◌
+zero_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+not_both : rat {R = ℝ} (7000 // 1) ≤ 𝟘 → ⊥
+unfolding Q.leb ◌//◌
+not_both h = ≤→leb _ _ (rat_reflects (7000 // 1) Q.𝟘 h)
+
+direct : (x : ℚ) → S.RT o o (Q.max x x ⊟ Q.min x x) ≡ 𝟘 → S.D0real o o x x ≡ 𝟘
+direct x e = to_≡ (lin (multiple (rat ((x ⊞ x) ÷q (2 // 1))) (of_≡ e)) (reify atom) unfold follows in tt)
+
+flat : S.Bdisp o o o o o ≡ 𝟘
+flat =
+    to_≡ (lin (multiple (rat (o ⊞ o) * rat (1 // 2)) (of_≡ (still (o ⊟ o) same))) (reify atom) unfold follows in tt)
+
+refusal : S.SolvedAny d7 o o o o o none → ⊥
+refusal = elim [
+  | inl (cap, search, which) ↦ elim which [
+      | inl (_, _, at, _) ↦
+        absurd (not_both (lin (of_≡ at & of_≡ (direct o ramp)) (reify atom) unfold follows in tt))
+      | inr (inl (ec, es, _, _, out)) ↦ elim out [
+          | inl (inl over) ↦ absurd (over (lin (of_≡ ramp) (reify atom) unfold follows in tt))
+          | inl (inr lag) ↦ absurd (lag (lin (multiple (rat (o ⊟ o)) (of_≡ (still (o ⊟ o) same))
+              & of_≡ (ap (rat {R = ℝ}) full_room)) (reify atom) unfold follows in tt))
+          | inr (_, (r1, h1, c, r2, h2), (cruise, (_, up, down)), late) ↦
+            let a = ramp_none cap search r1 h1 ec es up in
+            let b = ramp_none cap search r2 h2 ec es down in
+            let zero = λ (n : ℕ) (e : n ≡ 0). q_le_of_eq _ _ (ap value e ∙ zero_is) in
+            let cs : value c ≼ d7 = elim cruise.2 [
+              | inl e ↦ qlin (zero c e) (reify qatom) unfold qfollows in tt
+              | inr le ↦ qlin (rat_reflects Q.𝟘 (d7 ⊟ o ⊠ value c)
+                  (lin (le & of_≡ flat) (reify atom) unfold follows in tt)) (reify qatom) unfold qfollows in tt
+            ] in
+            absurd (late (qlin (cs & zero r1 a.0 & zero h1 a.1 & zero r2 b.0 & zero h2 b.1)
+              (reify qatom) unfold qfollows in tt))
+        ]
+      | inr (inr (_, _, _, above, _)) ↦
+        absurd (above (lin (of_≡ flat) (reify atom) unfold follows in tt))
+    ]
+  | inr (cap, search, which) ↦ elim which [
+      | inl (_, _, at, _) ↦
+        absurd (not_both (lin (of_≡ at & of_≡ back & of_≡ down) (reify atom) unfold follows in tt))
+      | inr (inl (_, _, below, _, _)) ↦ absurd (below under)
+      | inr (inr (_, _, below, _, _)) ↦ absurd (below under)
+    ]
+]
+  where
+    down : rat {R = ℝ} (Q.neg d7) ≡ rat (Q.𝟘 ⊟ d7)
+    down = ap rat (q_antisymm _ _ (qlin (tt) (reify qatom) unfold qfollows in tt) (qlin (tt) (reify qatom) unfold qfollows in tt))
+    ramp : S.RT o o (Q.max o o ⊟ Q.min o o) ≡ 𝟘
+    ramp = still _ gap_up
+    back : S.D0real o o (Q.neg o) (Q.neg o) ≡ 𝟘
+    back = direct (Q.neg o) (still _ gap_down)
+    under : rat {R = ℝ} (Q.neg d7) ≤ S.D0real o o (Q.neg o) (Q.neg o)
+    under = lin (of_≡ back) (reify atom) unfold follows in tt
+
+-- With a_max = j_max = 1.
+pub not_rounded : S.Rounded seven one one one one one (Err TrajectoryDuration) → ⊥
+not_rounded h =
+    refusal (subst (λ z. S.SolvedAny d7 z z z z z none) one_is
+      (subst (λ z. S.SolvedAny z (value one) (value one) (value one) (value one) (value one) none) seven_is h))
