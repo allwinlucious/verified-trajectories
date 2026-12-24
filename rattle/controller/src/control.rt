@@ -1,0 +1,222 @@
+#![dialect(Rattle)]
+
+// The online loop. The controller holds the motion it follows and how many cycles of it have been
+// given out. It plans only when the input is not the one it expects.
+
+use motion::cycles::{ended, sample_cycle};
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+use motion::stop::{halt, stop};
+
+
+/// What the next `update` does.
+#[derive(Copy, Clone, Drop)]
+pub enum Mode {
+    /// No state has been commanded yet: plan.
+    Idle,
+    /// Follow the motion while the input is the expected one, and plan when it is not.
+    Following,
+    /// Follow the stop, whatever the input.
+    Stopping,
+    /// Plan, whatever the input. The last commanded state is still known.
+    Released,
+}
+
+/// The controller's memory, plain data. Every value of it is safe to use.
+#[derive(Copy, Clone, Drop)]
+pub struct Controller {
+    /// The cycle time in seconds.
+    pub cycle: f64,
+    /// Cycles since the motion was planned.
+    pub count: u64,
+    pub mode: Mode,
+    /// The input of the last calculation, with the last commanded state as its current state.
+    pub expected: Input,
+    pub trajectory: Trajectory,
+}
+
+/// What one cycle answers.
+#[derive(Copy, Clone, Drop)]
+pub struct Output {
+    /// The state to command.
+    pub state: State,
+    /// Whether the motion has ended by now.
+    pub finished: bool,
+    /// Whether this call planned.
+    pub new_calculation: bool,
+    /// Seconds since the motion was planned, rounded to nearest.
+    pub time: f64,
+}
+
+// 2^53 cycles: every count up to it is a binary64 number.
+const LAST: u64 = 9007199254740992;
+
+#[total]
+fn is_position(control: Control) -> bool
+    ensures { result ≡ specs.is-position control }
+{
+    match control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+#[total]
+fn is_unlimited(j_max: f64) -> bool
+    ensures { result ≡ specs.unlimited j_max }
+{
+    j_max.to_bits() == 9218868437227405312
+}
+
+/// Whether two inputs ask the same: every field that is not ignored is equal as a number.
+#[total]
+pub fn same(x: &Input, y: &Input) -> bool
+    ensures { result ≡ specs.same x.now y.now }
+{
+    let position = is_position(x.control);
+    let unlimited = is_unlimited(x.limits.j_max);
+    position == is_position(y.control)
+        && x.current.p == y.current.p
+        && x.current.v == y.current.v
+        && (unlimited || x.current.a == y.current.a)
+        && (!position || x.target.p == y.target.p)
+        && x.target.v == y.target.v
+        && x.target.a == y.target.a
+        && (!position || x.limits.v_max == y.limits.v_max)
+        && x.limits.a_max == y.limits.a_max
+        && x.limits.j_max == y.limits.j_max
+}
+
+// Whether `update` follows the motion it holds.
+#[total]
+fn follows(c: &Controller, input: &Input) -> bool
+    ensures { result ≡ specs.follows c.now input.now }
+{
+    match c.mode {
+        Mode::Idle => false,
+        Mode::Following => same(&c.expected, input),
+        Mode::Stopping => true,
+        Mode::Released => false,
+    }
+}
+
+// Whether a cycle time is from 1e-6 to 1e3 seconds.
+#[total]
+fn paced(cycle: f64) -> bool
+    ensures { result ≡ true → specs.Paced cycle }
+    ensures back { result ≡ false → ¬ (specs.Paced cycle) }
+{
+    1e-6 <= cycle && cycle <= 1e3
+}
+
+// The next cycle of the motion that c holds.
+#[total]
+fn follow(c: &Controller, fresh: bool) -> Result<(Output, Controller), Error>
+    ensures { specs.Followed c.now fresh result }
+    ensures bounded { specs.Kept result }
+    ensures arrives { specs.Ending c.now result }
+{
+    if !paced(c.cycle) {
+        return Err(Error::InvalidInput);
+    }
+    if c.count >= LAST {
+        return Err(Error::InvalidInput);
+    }
+    let count = c.count + 1;
+    let state = match sample_cycle(&c.trajectory, count, c.cycle) {
+        Ok(state) => state,
+        Err(error) => return Err(error),
+    };
+    let finished = ended(&c.trajectory, count, c.cycle);
+    let time = (count as f64) * c.cycle;
+    let e = c.expected;
+    let expected = Input { control: e.control, current: state, target: e.target, limits: e.limits };
+    Ok((
+        Output { state, finished, new_calculation: fresh, time },
+        Controller { cycle: c.cycle, count, mode: c.mode, expected, trajectory: c.trajectory },
+    ))
+}
+
+/// A controller for a cycle time in seconds, from 1e-6 to 1e3.
+#[total]
+pub fn controller(cycle: f64) -> Result<Controller, Error>
+    ensures { specs.Built cycle result }
+{
+    if !paced(cycle) {
+        return Err(Error::InvalidInput);
+    }
+    let zero = State { p: 0.0, v: 0.0, a: 0.0 };
+    Ok(Controller {
+        cycle,
+        count: 0,
+        mode: Mode::Idle,
+        expected: halt(&zero, &Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0 }),
+        trajectory: Trajectory {
+            row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+        },
+    })
+}
+
+/// One cycle: the state to command now. It plans when the input is not the expected one, and else
+/// follows the motion it has. On an error the controller is left as it was.
+#[total]
+pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Error>
+    where l >= 1, logic l
+    ensures updated { specs.Updated c.old input.now c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+    ensures bounded { specs.Bounded c.new result }
+    ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
+{
+    if follows(c, input) {
+        let (output, next) = match follow(c, false) {
+            Ok(step) => step,
+            Err(error) => return Err(error),
+        };
+        *c = next;
+        return Ok(output);
+    }
+    let trajectory = match plan(input) {
+        Ok(trajectory) => trajectory,
+        Err(error) => return Err(error),
+    };
+    let planned = Controller { cycle: c.cycle, count: 0, mode: Mode::Following, expected: *input, trajectory };
+    let (output, next) = match follow(&planned, true) {
+        Ok(step) => step,
+        Err(error) => return Err(error),
+    };
+    *c = next;
+    Ok(output)
+}
+
+/// The protective stop: from the next cycle on, `update` brakes to rest from the last commanded
+/// state under these limits, whatever input it gets, until `release`. On an error, the controller
+/// is left as it was.
+#[total]
+pub fn protective_stop<level l>(c: &mut Controller, limits: &Limits) -> Result<(), Error>
+    where l >= 1, logic l
+    ensures stopped { specs.Stopped c.old limits.now c.new result }
+    ensures sound { specs.Sound c.old → specs.Sound c.new }
+{
+    if let Mode::Idle = c.mode {
+        return Err(Error::InvalidInput);
+    }
+    let state = c.expected.current;
+    match stop(&state, limits) {
+        Ok(trajectory) => {
+            *c = Controller { cycle: c.cycle, count: 0, mode: Mode::Stopping, expected: halt(&state, limits), trajectory };
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Ends a protective stop: the next `update` plans from the current state of its input.
+#[total]
+pub fn release(c: &mut Controller)
+    ensures { c.new ≡ specs.released c.old }
+{
+    if let Mode::Stopping = c.mode {
+        c.mode = Mode::Released;
+    }
+}

@@ -24,7 +24,7 @@ check() {  # check PROGRAM ROW: as it is, below an indented comment, with a colu
 check velocity/velocity_cli "c fastest 0 1 1 -1 0"
 check velocity/velocity_cli "c with_duration 0 1 1 -1 2"
 check scurve/scurve_cli "c jerk 0 1 2 3 0"
-check brake/brake "c brake 0.5 0 1 1 1"
+check brake/brake_cli "c brake 0.5 0 1 1 1"
 check position/position_cli "c position 1 1 1 0 0"
 check position_jerk/position_jerk_cli "c position 1 1 1 1 0"
 check multi_axis/multi_axis_cli "c together 2 1 1 1 1 2 1 1 1"

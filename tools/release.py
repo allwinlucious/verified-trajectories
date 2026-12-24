@@ -29,7 +29,7 @@ GLIBC_PROMISED = (2, 34)
 GLIBC_LIBRARIES = {"libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}
 DISTRIBUTION = "verified_trajectories_motion"
 # A library's theorem needs those of every crate below it, so these check the proofs of all that is linked.
-TARGETS = ("//motion", "//ffi:motion_ffi", "//ffi:motion_shared")
+TARGETS = ("//motion", "//controller", "//ffi:motion_ffi", "//ffi:motion_shared")
 # Targets whose build would not check all of their proofs.
 UNPROVED = " + ".join(f"attr({name}, {value}, //...)" for name, value in
                       (("unproved", r'"\[.+\]"'), ("axioms", r'"\[.+\]"'), ("proves_on_build", 0), ("proved", 0)))
@@ -153,6 +153,7 @@ def main():
     top = f"motion-{number}-linux-x86_64"
     archive(OUT / f"{top}.tar.gz", top, notices + [
         ("include/motion.h", (ROOT / "include/motion.h").read_bytes(), 0o644),
+        ("include/motion_controller.h", (ROOT / "include/motion_controller.h").read_bytes(), 0o644),
         ("lib/libmotion.so", library, 0o755),
         ("INSTALL.md", (ROOT / "docs/install.md").read_bytes(), 0o644),
     ])
@@ -174,6 +175,7 @@ def main():
     contents = f"Wheel-Version: 1.0\nGenerator: tools/release.py\nRoot-Is-Purelib: false\nTag: {tag}\n"
     wheel(OUT / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
         ("motion/__init__.py", (ROOT / "python/motion/__init__.py").read_bytes(), 0o644),
+        ("motion/controller.py", (ROOT / "python/motion/controller.py").read_bytes(), 0o644),
         ("motion/libmotion.so", library, 0o755),
         (f"{info}/METADATA", metadata.encode(), 0o644),
         (f"{info}/WHEEL", contents.encode(), 0o644),

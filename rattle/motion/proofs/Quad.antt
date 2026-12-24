@@ -1,0 +1,171 @@
+-- One phase of a stop, over the rationals. A velocity that keeps a bound at both ends of a phase,
+-- and where the acceleration is 0 between them, keeps it throughout the phase.
+from RattleGenerated.Prelude use Bool, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs use Size, State3, advance
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from Rattle.motion.crate.proofs.Knots use segment, scale-size
+from Rattle.motion.crate.proofs.Path use cancel
+from Rattle.motion.crate.proofs.Speeds use Steady, between
+from Rattle.motion.crate.proofs.Finish use end-time
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, leb→≤, mul-inv_of_pos
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, inv, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The velocity after the time t, from w at the acceleration a under the jerk k.
+abbrev pub speed : ℚ → ℚ → ℚ → ℚ → ℚ
+speed a k w t = w ⊞ a ⊠ t ⊞ (1 // 2) ⊠ (k ⊠ (t ⊠ t))
+
+pub side : (x y : ℚ) → (x ≼ y) ⊎ (y ≺ x)
+side x y =
+    elim (which (leb x y)) [
+      | inl yes' ↦ inl (leb→≤ x y (of_path (leb x y) yes'))
+      | inr no' ↦ inr (λ back. false≢true (sym no' ∙ leb_yes x y back))
+    ]
+
+weak : (x y : ℚ) → x ≺ y → x ≼ y
+weak x y h = total y x h
+
+-- Where a line that goes from below 0 to above it crosses 0.
+crossing : (a k L : ℚ) → a ≺ Q0 → Q0 ≺ a ⊞ k ⊠ L → Q0 ≼ L
+    → (t : ℚ) × (Q0 ≺ t) × (t ≺ L) × (a ⊞ k ⊠ t ≡ Q0)
+crossing a k L start end long =
+    let k-pos : Q0 ≺ k =
+        λ back.
+            let down : Q0 ≼ qneg k = lin back (reify atom) unfold follows in tt in
+            end (lin (weak a Q0 start & down ✕ long) (reify atom) unfold follows in tt) in
+    let t = qneg a ⊠ inv k in
+    let zero : a ⊞ k ⊠ t ≡ Q0 =
+        ring (reify atom) (unfold alike in tt)
+        ∙ ap (λ x. a ⊟ a ⊠ x) (mul-inv_of_pos k k-pos)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    let up = weak Q0 k k-pos in
+    let after : Q0 ≺ t =
+        λ back.
+            let less : Q0 ≼ qneg t = lin back (reify atom) unfold follows in tt in
+            start (lin (zero & up ✕ less) (reify atom) unfold follows in tt) in
+    let before : t ≺ L =
+        λ back.
+            let more : Q0 ≼ t ⊟ L = lin back (reify atom) unfold follows in tt in
+            end (lin (zero & up ✕ more) (reify atom) unfold follows in tt) in
+    (t, after, before, zero)
+
+-- The phase split where its acceleration is 0.
+split : (a k w t l L M : ℚ) → a ⊞ k ⊠ t ≡ Q0 → Q0 ≼ t → t ≼ L → Q0 ≼ l → l ≼ L
+    → ((a ≼ Q0) × (Q0 ≼ a ⊞ k ⊠ L)) ⊎ ((Q0 ≼ a) × (a ⊞ k ⊠ L ≼ Q0))
+    → Size w M → Size (speed a k w t) M → Size (speed a k w L) M
+    → Size (speed a k w l) M
+split a k w t l L M zero after before low high ways start mid end =
+    let zz : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    elim (side l t) [
+      | inl first ↦
+        let steady : Steady a (a ⊞ k ⊠ t) =
+            subst (λ x. Steady a x) (sym zero)
+                (elim ways [ | inl up ↦ inr (up.0, zz) | inr down ↦ inl (down.0, zz) ]) in
+        between a k w l t M low first steady start mid
+      | inr later ↦
+        let rest : Q0 ≼ l ⊟ t = lin (weak t l later) (reify atom) unfold follows in tt in
+        let within : l ⊟ t ≼ L ⊟ t = lin high (reify atom) unfold follows in tt in
+        let w' = speed a k w t in
+        let on : (x : ℚ) → w' ⊞ Q0 ⊠ (x ⊟ t) ⊞ (1 // 2) ⊠ (k ⊠ ((x ⊟ t) ⊠ (x ⊟ t))) ≡ speed a k w x =
+            λ x.
+                ap (λ z. w' ⊞ z ⊠ (x ⊟ t) ⊞ (1 // 2) ⊠ (k ⊠ ((x ⊟ t) ⊠ (x ⊟ t)))) (sym zero)
+                ∙ ring (reify atom) (unfold alike in tt) in
+        let slope : Q0 ⊞ k ⊠ (L ⊟ t) ≡ a ⊞ k ⊠ L =
+            ap (λ z. z ⊞ k ⊠ (L ⊟ t)) (sym zero) ∙ ring (reify atom) (unfold alike in tt) in
+        let steady : Steady Q0 (Q0 ⊞ k ⊠ (L ⊟ t)) =
+            subst (λ x. Steady Q0 x) (sym slope)
+                (elim ways [ | inl up ↦ inl (zz, up.1) | inr down ↦ inr (zz, down.1) ]) in
+        subst (λ x. Size x M) (on l)
+            (between Q0 k w' (l ⊟ t) (L ⊟ t) M rest within steady mid (subst (λ x. Size x M) (sym (on L)) end))
+    ]
+
+pub quad : (a k w l L M : ℚ) → Q0 ≼ l → l ≼ L → Size w M → Size (speed a k w L) M
+    → ((t : ℚ) → Q0 ≺ t → t ≺ L → a ⊞ k ⊠ t ≡ Q0 → Size (speed a k w t) M)
+    → Size (speed a k w l) M
+quad a k w l L M low high start end turn =
+    let long : Q0 ≼ L = lin (low & high) (reify atom) unfold follows in tt in
+    let b = a ⊞ k ⊠ L in
+    elim (side Q0 a) [
+      | inl up ↦
+        elim (side Q0 b) [
+          | inl up' ↦ between a k w l L M low high (inl (up, up')) start end
+          | inr down' ↦
+            elim (side a Q0) [
+              | inl flat ↦ between a k w l L M low high (inr (flat, weak b Q0 down')) start end
+              | inr pos ↦
+                let start' : qneg a ≺ Q0 = λ back. pos (lin back (reify atom) unfold follows in tt) in
+                let end' : Q0 ≺ qneg a ⊞ qneg k ⊠ L =
+                    λ back. down' (lin back (reify atom) unfold follows in tt) in
+                let c = crossing (qneg a) (qneg k) L start' end' long in
+                let zero : a ⊞ k ⊠ c.0 ≡ Q0 =
+                    ring (reify atom) (unfold alike in tt) ∙ ap qneg c.3 ∙ ring (reify atom) (unfold alike in tt) in
+                split a k w c.0 l L M zero (weak Q0 c.0 c.1) (weak c.0 L c.2) low high
+                    (inr (up, weak b Q0 down')) start (turn c.0 c.1 c.2 zero) end
+            ]
+        ]
+      | inr down ↦
+        elim (side b Q0) [
+          | inl down' ↦ between a k w l L M low high (inr (weak a Q0 down, down')) start end
+          | inr up' ↦
+            let c = crossing a k L down up' long in
+            split a k w c.0 l L M c.3 (weak Q0 c.0 c.1) (weak c.0 L c.2) low high
+                (inl (weak a Q0 down, weak Q0 b up')) start (turn c.0 c.1 c.2 c.3) end
+        ]
+    ]
+
+-- ---- A phase from the state x = (v, a), under the jerk K for the time D.
+
+abbrev pub leap : ℚ × ℚ → ℚ → ℚ → ℚ × ℚ
+leap x K D = (speed x.1 K x.0 D, x.1 ⊞ K ⊠ D)
+
+abbrev pub Leg : ℚ → ℚ → ℚ × ℚ → ℚ → ℚ → Type 0
+Leg V A x K D =
+    (Q0 ≼ D) × Size x.1 A × Size (leap x K D).1 A × Size x.0 V × Size (leap x K D).0 V
+    × ((t : ℚ) → Q0 ≺ t → t ≺ D → x.1 ⊞ K ⊠ t ≡ Q0 → Size (speed x.1 K x.0 t) V)
+
+-- A phase that takes no time may be given any jerk.
+pub leap-none : (x : ℚ × ℚ) (K D : ℚ) → D ≡ Q0 → leap x K D ≡ x
+leap-none x K D none =
+    let v : speed x.1 K x.0 D ≡ x.0 = ap (speed x.1 K x.0) none ∙ ring (reify atom) (unfold alike in tt) in
+    let a : x.1 ⊞ K ⊠ D ≡ x.1 = ap (λ d. x.1 ⊞ K ⊠ d) none ∙ ring (reify atom) (unfold alike in tt) in
+    λ n. (v n, a n)
+
+pub leg-none : (V A : ℚ) (x : ℚ × ℚ) (K D : ℚ) → D ≡ Q0 → Size x.1 A → Size x.0 V → Leg V A x K D
+leg-none V A x K D none acc vel =
+    let same = leap-none x K D none in
+    (lin none (reify atom) unfold follows in tt, acc, subst (λ y. Size y.1 A) (sym same) acc, vel,
+     subst (λ y. Size y.0 V) (sym same) vel,
+     λ t after before _. absurd (after (weak t Q0 (subst (λ d. t ≺ d) none before))))
+
+-- The same phase as motion integrates it: over a length l of σ = J t, with the jerk k J.
+pub along : (k J : ℚ) (x : ℚ × ℚ) (q V A D : ℚ) → Q0 ≺ J → Leg V A x (k ⊠ J) D
+    → (l : ℚ) → Q0 ≼ l → l ≼ J ⊠ D
+    → Size (advance k l (x.1, J ⊠ x.0, q)).0 A × Size (advance k l (x.1, J ⊠ x.0, q)).1 (J ⊠ V)
+along k J x q V A D pos leg l low high =
+    let found = end-time J l pos in
+    let t = found.0 in
+    let is : J ⊠ t ≡ l = found.1 in
+    let t0 : Q0 ≼ t = cancel Q0 t J pos (lin (low & is) (reify atom) unfold follows in tt) in
+    let tD : t ≼ D = cancel t D J pos (lin (high & is) (reify atom) unfold follows in tt) in
+    let a-is : (advance k l (x.1, J ⊠ x.0, q)).0 ≡ x.1 ⊞ (k ⊠ J) ⊠ t =
+        ap (λ z. x.1 ⊞ k ⊠ z) (sym is) ∙ ring (reify atom) (unfold alike in tt) in
+    let v-is : (advance k l (x.1, J ⊠ x.0, q)).1 ≡ J ⊠ speed x.1 (k ⊠ J) x.0 t =
+        ap (λ z. J ⊠ x.0 ⊞ x.1 ⊠ z ⊞ (1 // (2 ^ 1)) ⊠ (k ⊠ (z ⊠ z))) (sym is)
+        ∙ ring (reify atom) (unfold alike in tt) in
+    (subst (λ z. Size z A) (sym a-is) (segment x.1 (k ⊠ J) t D A t0 tD leg.1 leg.2),
+     subst (λ z. Size z (J ⊠ V)) (sym v-is)
+        (scale-size _ V J (weak Q0 J pos) (quad x.1 (k ⊠ J) x.0 t D V t0 tD leg.3 leg.4 leg.5)))
+
+-- Where that phase ends.
+pub lands : (k J : ℚ) (x : ℚ × ℚ) (q D : ℚ)
+    → advance k (J ⊠ D) (x.1, J ⊠ x.0, q)
+      ≡ ((leap x (k ⊠ J) D).1, J ⊠ (leap x (k ⊠ J) D).0, (advance k (J ⊠ D) (x.1, J ⊠ x.0, q)).2)
+lands k J x q D =
+    let a : x.1 ⊞ k ⊠ (J ⊠ D) ≡ x.1 ⊞ (k ⊠ J) ⊠ D = ring (reify atom) (unfold alike in tt) in
+    let v : (advance k (J ⊠ D) (x.1, J ⊠ x.0, q)).1 ≡ J ⊠ speed x.1 (k ⊠ J) x.0 D =
+        ring (reify atom) (unfold alike in tt) in
+    λ n. (a n, v n, (advance k (J ⊠ D) (x.1, J ⊠ x.0, q)).2)

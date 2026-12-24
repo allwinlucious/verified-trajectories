@@ -5,7 +5,7 @@ limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two error
 
 ## What is implemented
 
-`rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle binary crate:
+`rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle library, with a text program over it (`brake_cli`):
 
 - `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), the `Error` type, `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
@@ -16,7 +16,7 @@ limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two error
   Those are tested by `sound` too, and only if that cannot decide by `exact`, the same tests over the rationals. Nothing
   is claimed about a guess, so its code needs no proof beyond totality.
 - For speed, the rare paths (`guess::careful`, `slow`, `exact_short`, `exact_room`) are not inlined, since inside `stop` they
-  cost the common path its registers, and the target sets `o3 = True`. Of 20,000 random stops at ordinary limits, none
+  cost the common path its registers, and `brake_cli` sets `o3 = True`, as the shared library does. Of 20,000 random stops at ordinary limits, none
   needs `exact`, which takes far longer than everything else here.
 - What `attempt` declines, states near the smallest floats, takes the older path in `src/motion.rt` described above.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
@@ -37,7 +37,7 @@ limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two error
   - `refused`: `InvalidInput` for finite inputs with limits in range only if no stop within the limits exists, over all
     real accelerations;
   - `too_long`: `TrajectoryDuration` only if the least stop lasts more than `7e3 s`;
-  - of every returned profile, `safe`, `within_limits`, `sensible_duration`, `reaches_rest` and `optimal`.
+  - of every returned profile, `safe`, `within_limits`, `sensible_duration`, `reaches_rest`, `optimal` and `shape` (the jerks are `±j`, `0`, `∓j`, `0`, or there are no phases).
 
 The comparisons in `specs/Lib.antt` are over exact rationals (`ℚ`), using the exact values denoted by the binary64
 inputs and returned fields:
@@ -112,14 +112,14 @@ Run from the repository root with the Rattle source available in `build/rattle-s
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //brake/...'
 docker compose run --rm -T py python tests/cases.py brake --profiles > build/cases_brake.txt
-docker compose run --rm -T rattle rattle/bazel-bin/brake/brake < build/cases_brake.txt > build/results_brake.txt
+docker compose run --rm -T rattle rattle/bazel-bin/brake/brake_cli < build/cases_brake.txt > build/results_brake.txt
 docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/results_brake.txt --strict
-docker compose run --rm -T rattle python3 -B tests/range_test.py edges brake rattle/bazel-bin/brake/brake
-docker compose run --rm -T rattle python3 -B tests/range_test.py brake rattle/bazel-bin/brake/brake
+docker compose run --rm -T rattle python3 -B tests/range_test.py edges brake rattle/bazel-bin/brake/brake_cli
+docker compose run --rm -T rattle python3 -B tests/range_test.py brake rattle/bazel-bin/brake/brake_cli
 docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*_checker.py'
 ```
 
-The build checks the theorem and verdict for `//brake:brake`. The crate uses no axioms or exempt modules. The checker uses rational envelope areas to compare the duration with both tolerance endpoints, including for irrational optima.
+The build checks the theorem of the library `//brake:brake`, which the motion library's stop also calls, and the verdict of the text program `//brake:brake_cli`. The crate uses no axioms or exempt modules. The checker uses rational envelope areas to compare the duration with both tolerance endpoints, including for irrational optima.
 
 ## Checker results (verified binary)
 

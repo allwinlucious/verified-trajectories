@@ -1,0 +1,41 @@
+//! A 1 kHz control loop, through include/motion_controller.h: move 1 m, and brake to rest from the
+//! 500th cycle on.
+#[repr(C)] #[derive(Clone, Copy, Default)] struct State { p: f64, v: f64, a: f64 }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64 }
+#[repr(C)] struct Input { control: u32, current: State, target: State, limits: Limits }
+#[repr(C)] #[derive(Default)] struct Trajectory { row: u32, flip: u32, words: [u64; 13] }
+#[repr(C)] #[derive(Default)]
+struct Controller {
+    cycle: f64, count: u64, mode: u32, control: u32, current: State, target: State, limits: Limits,
+    trajectory: Trajectory,
+}
+#[repr(C)] #[derive(Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32 }
+
+#[link(name = "motion")]
+extern "C" {
+    fn motion_controller_init(controller: *mut Controller, cycle: f64) -> u32;
+    fn motion_controller_update(controller: *mut Controller, input: *const Input, out: *mut Output) -> u32;
+    fn motion_controller_stop(controller: *mut Controller, limits: *const Limits) -> u32;
+}
+
+fn main() {
+    let rest = |p| State { p, v: 0.0, a: 0.0 };
+    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0 };
+    let mut input = Input { control: 0, current: rest(0.0), target: rest(1.0), limits }; // 0: position
+    let stop = Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0 };
+    let (mut controller, mut output) = (Controller::default(), Output::default());
+    let mut cycles = 0;
+    // SAFETY: each pointer is to a whole value of the type that the header declares.
+    unsafe {
+        assert_eq!(motion_controller_init(&mut controller, 0.001), 0);
+        while output.finished == 0 {
+            if cycles == 500 {
+                assert_eq!(motion_controller_stop(&mut controller, &stop), 0);
+            }
+            assert_eq!(motion_controller_update(&mut controller, &input, &mut output), 0);
+            input.current = output.state; // here a robot would be sent this state
+            cycles += 1;
+        }
+    }
+    println!("{cycles} {:?} {:?} {:?}", output.state.p, output.state.v, output.state.a);
+}
