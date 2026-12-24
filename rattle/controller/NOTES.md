@@ -45,6 +45,10 @@ caller passes in another state. The headers and the Python wrapper are written b
 cloud machine (AMD EPYC 7763, 2026-12-24): the lowest and highest median of three runs, in µs, over 2,000 planning,
 20,000 following and 5,000 stop calls for one motion of each kind. The clock's own time is included.
 
+**These times are from before three changes:** `stop` now also checks `v_max` with exact numbers, every cycle checks that the
+stored motion is a trajectory, and `brake` has a new algorithm. They were not measured again, so `stop` in particular may
+take longer than the table says.
+
 | Motion | `update` that plans | `update` that follows | `stop` |
 |---|---:|---:|---:|
 | velocity, no jerk limit | 30–38 | 29–35 | 0.07–0.08 |
