@@ -103,7 +103,28 @@ state solvers use them. Compiled and proved binaries before and after, Xeon Gold
 * **Proof.** The contracts of the arithmetic did not change, so no proof above it did, except for one copied number. No contract of a solver
   changed. The recorded [statements](../statements/position_jerk_general.txt) differ in how a number is stored: `scaled` in place of `dyad`.
 
-**Still to do:** step four.
+## Step four: enclosures first
+
+The solver now runs over [enclosures](../rattle/ramps/NOTES.md#enclosures) first and takes the exact numbers when a comparison is not known. It is proved, with the
+same contract. Mean µs per call, printing included, 300 cases of each class (129 edge cases), on a native x86-64 cloud machine (Modal, CPU not reported). It is about
+twice as fast as the Xeon above, so compare only within this table:
+
+| Cases | Before step three | Step three | Enclosures first |
+|---|---:|---:|---:|
+| generated states | 49.8 | 12.7 | **6.6** |
+| one constant-jerk interval ahead | 68.1 | 13.0 | **6.5** |
+| gaps, speed saturation, small moves | 46.9 | 13.5 | **7.2** |
+| near the changes of regime | 45.9 | 13.4 | **7.1** |
+| the same over the whole range | 105.1 | 11.6 | **6.7** |
+| least times of about 7000 s | 85.0 | 9.2 | **5.4** |
+| the whole accepted range | 88.8 | 11.7 | **5.9** |
+| ends of the range | 83.7 | 10.9 | **5.7** |
+| edge cases | 70.4 | 7.0 | 6.9 |
+
+* **Slow inputs did not get faster.** They fall back to the exact numbers after the enclosures. One minute of random search found 0.16 ms in the binary of step three and
+  0.62 ms in this one. The two searches took different paths, so this is not a comparison of the same input.
+* **What was measured** is the binary whose input checks were still exact. The checks have since moved to enclosures too. That is proved, but its program has not been
+  timed or compared with the earlier output yet.
 
 ## How it was measured
 
@@ -316,7 +337,7 @@ row repeats two decodings per probe. These might save another microsecond; that 
 2. **State the search by what it finds, and probe guesses first.** *Done.* The largest gain for its proof work. With the current
    arithmetic about 100 µs in the copy, probably less in the binary.
 3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. *Done.* About 10 µs on the machine of the study.
-4. **Integer enclosures first,** in `ramps` as well. About 4 µs. Decide after step 3 whether the last factor of two is worth
+4. **Integer enclosures first,** in `ramps` as well. *[Done](#step-four-enclosures-first).* About 4 µs. Decide after step 3 whether the last factor of two is worth
    a second set of model functions.
 
 Check each step with byte-identical output on the test cases, as was done for the other two state solvers.
