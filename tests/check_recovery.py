@@ -1,6 +1,6 @@
 """Cases and an exact checker for rattle/recovery (spec/recovery-1dof.md).
 
-    python tests/check_recovery.py cases [N] > build/recovery.txt
+    python tests/check_recovery.py cases [N [SEED]] > build/recovery.txt
     python tests/check_recovery.py check CASES RESULTS
     python tests/check_recovery.py ruckig CASES > build/recovery_moves.txt        the moderate cases, for oracle/ruckig,
                                                                                   each to a target ahead and behind
@@ -295,56 +295,90 @@ def check(case_path, result_path):
 
 # --- Ruckig, through its public interface ----------------------------------------------------------------
 
+SAMPLING = 1e-9     # oracle/ruckig/harness.cpp takes a state this far outside, relative to the range, as inside
+
+
+def least(state):
+    """The least recovery time of an exact state and wide limits, as a binary64 number."""
+    if within(*state):
+        return 0.0
+    r, x, h = falling(*state) or falling(*mirror(*state))
+    return float(r + h) + math.sqrt(x)
+
+
+def widened(state, slack):
+    """The limits moved out by a share of their ranges."""
+    v, a, lo, hi, n, p, j = state
+    dv, da = Q(slack) * (hi - lo), Q(slack) * (p - n)
+    return v, a, lo - dv, hi + dv, n - da, p + da, j
+
+
+def outside(v, a, lo, hi, n, p, j):
+    return ("acceleration" if not n <= a <= p else "velocity" if not lo <= v <= hi else "settled speed") + " outside"
+
+
 def against(case_path, result_path, ruckig_path):
-    """Compares the least duration with the time after which Ruckig's trajectory stays within the limits."""
+    """Compares the least duration with the time from which Ruckig's trajectory stays within the limits.
+
+    Fails if a trajectory that keeps the recovery bounds 2 and 3 is within the limits before any recovery can be
+    (with the limits moved out by the sampling tolerance): that would contradict the proved least duration."""
     table = read_cases(case_path)
     mine = {words[0]: words[1:] for _, words in rows(result_path)}
-    counts, worst, listed = Counter(), Counter(), []
+    counts, worst, listed, impossible = Counter(), {}, [], []
     for _, words in rows(ruckig_path):
         name, result = words[0][:-1], int(words[1])
-        case = table[name]
+        case, state = table[name], tuple(map(Q, table[name]))
+        kind = outside(*state)
+        counts[kind, "cases"] += 1
         if result < 0:
-            counts[f"Ruckig error {result}"] += 1
+            counts[kind, f"error {result}"] += 1
             continue
         total, inside, kept, a_out, v_out = map(float, words[2:7])
         t = float(mine[name][1]) + float(mine[name][2])
-        scale = max(abs(case[0]), abs(case[1]), 1.0)
+        loose = widened(state, 2 * SAMPLING)
+        floor = least(loose) if wide(*loose[2:]) else 0.0
         slack = 1e-6 * max(t, 1.0)
-        note = []
-        if a_out > 1e-9 * scale:
-            note.append(f"acceleration {a_out:.3g} past bound 2")
-        if v_out > 1e-9 * scale:
-            note.append(f"velocity {v_out:.3g} past bound 3")
+        scale = max(abs(case[0]), abs(case[1]), 1.0)
+        past = a_out > 1e-9 * scale or v_out > 1e-9 * scale
         if kept > t + slack:
-            kind = "later"
-            worst[kind] = max(worst[kind], kept - t)
-        elif kept < t - slack:
-            kind = "earlier"
-            worst[kind] = max(worst[kind], t - kept)
+            verdict = "later"
+            if kept - t > worst.get(kind, (0.0,))[0]:
+                worst[kind] = (kept - t, words[0], t, kept)
+        elif kept >= t - slack:
+            verdict = "same time"
+        elif kept >= floor - slack:
+            verdict = "within the sampling tolerance"
         else:
-            kind = "same time"
-        counts[kind + (", outside the recovery bounds" if note else "")] += 1
-        if (kind != "same time" or note) and len(listed) < 12:
+            verdict = "earlier"
+            if not past:
+                impossible.append(words[0])
+        counts[kind, verdict] += 1
+        if past:
+            counts[kind, "past bound 2 or 3"] += 1
+        if (verdict in ("later", "earlier") or past) and len(listed) < 12:
             listed.append(f"  {words[0]}: {to_text(case)}: T_r {t:.9g}, Ruckig within the limits from {kept:.9g} "
-                          f"(velocity and acceleration from {inside:.9g}) of {total:.9g} s" + "".join("; " + x for x in note))
-    print(", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    for kind, value in sorted(worst.items()):
-        print(f"largest difference, Ruckig {kind}: {value:.6g} s")
+                          f"(velocity and acceleration from {inside:.9g}) of {total:.9g} s; past bound 2 by "
+                          f"{a_out:.3g}, past bound 3 by {v_out:.3g}")
+    for kind in sorted({key[0] for key in counts}):
+        print(f"{kind}: " + ", ".join(f"{k[1]} {v}" for k, v in sorted(counts.items()) if k[0] == kind))
+        if kind in worst:
+            print("  largest difference: Ruckig {1} is within the limits {0:.6g} s later (T_r {2:.9g}, {3:.9g})".format(*worst[kind]))
     print("\n".join(listed))
-    return True
+    if impossible:
+        print("WRONG: within the limits before the least recovery time, with bounds 2 and 3 kept:", *impossible[:20])
+    return not impossible
 
 
 def main(argv):
     if len(argv) >= 2 and argv[1] == "cases":
-        for index, case in enumerate(cases(*map(int, argv[2:3]))):
+        for index, case in enumerate(cases(*map(int, argv[2:4]))):
             print(f"c{index} recovery {to_text(case)}")
         return 0
     if len(argv) == 3 and argv[1] == "ruckig":
         for name, case in read_cases(argv[2]).items():
-            if moderate(case):                  # a target at rest far ahead, and one far behind
-                far = 1000.0 * max(case[3], -case[2])
-                print(f"{name}+ recovery {to_text(case)} {far!r}")
-                print(f"{name}- recovery {to_text(case)} {-far!r}")
+            if moderate(case):                  # a target at rest 1000 s ahead at the limit speed, and one behind
+                print(f"{name}+ recovery {to_text(case)} {1000.0 * case[3]!r}")
+                print(f"{name}- recovery {to_text(case)} {1000.0 * case[2]!r}")
         return 0
     if len(argv) == 4 and argv[1] == "check":
         return 0 if check(argv[2], argv[3]) else 1
