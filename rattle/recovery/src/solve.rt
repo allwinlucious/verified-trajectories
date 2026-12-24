@@ -1,0 +1,227 @@
+#![dialect(Rattle)]
+
+use ramps::input::{finite, limit};
+use ramps::nat::{D, at_most, constant, copy, decode, difference, minus, plus, sub, times};
+
+/// The three ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    VelocityRange,
+    TrajectoryDuration,
+}
+
+// A negative limit whose size is in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
+#[total]
+fn lower(x: u64) -> bool
+    ensures { result ≡ true → specs.Lower x }
+    ensures back { result ≡ false → ¬ (specs.Lower x) }
+{
+    let v = minus(decode(x));
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a
+// growing step from the end it lies beyond, else the midpoint. Any word strictly
+// inside keeps the search correct, so nothing is assumed about the guess.
+#[total]
+fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ specs.top }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
+// The largest binary64 word t in [lo, hi) with x + y t ≤ q, or with x + y t ≤ sqrt(q) if `root`.
+#[total]
+fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
+    ensures { specs.Bracket x.now.0 y.now.0 q.now.0 root lo hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
+    let v = plus(x, &times(y, &decode(mid)));
+    let low = if root {
+        !at_most(&constant(0, 0), &v) || at_most(&times(&v, &v), q)
+    } else {
+        at_most(&v, q)
+    };
+    if low {
+        search(x, y, q, root, mid, hi, guess, next.1)
+    } else {
+        search(x, y, q, root, lo, mid, guess, next.1)
+    }
+}
+
+// Whether the recovery starts by letting the acceleration fall: the acceleration is above its
+// limit, or it is inside and the velocity or the settled speed is above the upper limit.
+#[total]
+fn falls(v: &D, a: &D, hi: &D, n: &D, p: &D, j: &D) -> bool
+    requires {
+        (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (hi.now.1 ≤ 1074)
+        × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { result ≡ true → specs.Falls v.now.0 a.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 }
+    ensures back { result ≡ false → specs.Stays v.now.0 a.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 }
+{
+    if !at_most(a, p) {
+        return true;
+    }
+    if !at_most(n, a) {
+        return false;
+    }
+    if at_most(&constant(0, 0), a) {
+        let w = plus(&times(&plus(j, j), &difference(v, hi)), &times(a, a));
+        !at_most(&w, &constant(0, 0))
+    } else {
+        !at_most(v, hi)
+    }
+}
+
+// The ideal phases of a recovery that starts with a falling acceleration, each rounded down to a
+// binary64 word, or None when they sum to more than 7000 s. Every comparison is exact.
+#[total]
+fn descend(v: &D, a: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D, given: (u64, u64, u64, u64, u64, u64, u64, bool)) -> Option<(u64, u64)>
+    requires {
+        (v.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074)
+        × (n.now.1 ≤ 1074) × (p.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { specs.Fallen v.now.0 a.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 result }
+{
+    let top = 4805340802404319232; // Encoding of 2^44, above every phase duration.
+    let zero = constant(0, 0);
+    let jj = plus(j, j);
+    let span = times(&constant(7000, 0), j);
+    let aa = times(a, a);
+    // 2 j (v + a²/(2j) − v_max): twice the jerk times the excess of the settled speed.
+    let w = plus(&times(&jj, &difference(v, hi)), &aa);
+    if !at_most(a, p) {
+        // 2 j (v₁ − v_min), with v₁ the velocity when the acceleration has fallen to a_max.
+        let u = sub(&plus(&times(&jj, &difference(v, lo)), &aa), &times(p, p));
+        if at_most(&u, &zero) {
+            // Fall to a_max, then hold it until the velocity has risen to v_min:
+            // 2 j a_max T = 2 a_max (a − a_max) − u.
+            let jp = times(&jj, p);
+            let total = sub(&times(&plus(p, p), &difference(a, p)), &u);
+            if !at_most(&total, &times(&constant(7000, 0), &jp)) {
+                return None;
+            }
+            let guess = crate::guess::words(0, given);
+            return Some((search(p, j, a, false, 0, top, guess.0, 1), search(&zero, &jp, &minus(u), false, 0, top, guess.1, 1)));
+        }
+        if at_most(&w, &zero) {
+            // Only the acceleration is outside: j T = a − a_max.
+            if !at_most(&difference(a, p), &span) {
+                return None;
+            }
+            let guess = crate::guess::words(1, given);
+            return Some((search(p, j, a, false, 0, top, guess.0, 1), 0));
+        }
+    }
+    let nn = times(n, n);
+    if at_most(&w, &nn) {
+        // One ramp through zero, which ends on v_max: j T = a + sqrt(w).
+        let room = sub(&span, a);
+        if !at_most(&zero, &room) {
+            return None;
+        }
+        if !at_most(&w, &times(&room, &room)) {
+            return None;
+        }
+        let guess = crate::guess::words(2, given);
+        Some((search(&minus(copy(a)), j, &w, true, 0, top, guess.0, 1), 0))
+    } else {
+        // Fall to a_min, then hold it until the velocity is v_max:
+        // 2 j |a_min| T = 2 |a_min| (a − a_min) + w − a_min².
+        let m = minus(copy(n));
+        let jm = times(&jj, &m);
+        let rest = sub(&w, &nn);
+        let total = plus(&times(&plus(&m, &m), &difference(a, n)), &rest);
+        if !at_most(&total, &times(&constant(7000, 0), &jm)) {
+            return None;
+        }
+        let guess = crate::guess::words(3, given);
+        Some((search(n, j, a, false, 0, top, guess.0, 1), search(&zero, &jm, &rest, false, 0, top, guess.1, 1)))
+    }
+}
+
+/// The fastest recovery of an axis whose state (v0, a0) may be outside its limits: a ramp of the
+/// acceleration at full jerk for the first duration, falling unless the flag says rising, then a
+/// hold for the second. A state within the limits gets two zeros.
+#[total]
+pub fn recover<level l>(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j: u64)
+    -> Result<(u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures fastest { specs.Answer v0 a0 v_min v_max a_min a_max j result }
+{
+    if !finite(v0) {
+        return Err(Error::InvalidInput);
+    }
+    if !finite(a0) {
+        return Err(Error::InvalidInput);
+    }
+    if !lower(v_min) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(v_max) {
+        return Err(Error::InvalidInput);
+    }
+    if !lower(a_min) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(a_max) {
+        return Err(Error::InvalidInput);
+    }
+    if !limit(j) {
+        return Err(Error::InvalidInput);
+    }
+    let v = decode(v0);
+    let a = decode(a0);
+    let lo = decode(v_min);
+    let hi = decode(v_max);
+    let n = decode(a_min);
+    let p = decode(a_max);
+    let jerk = decode(j);
+    // The velocity range holds a ramp from either acceleration limit to zero.
+    let room = times(&plus(&jerk, &jerk), &difference(&hi, &lo));
+    if !at_most(&times(&p, &p), &room) {
+        return Err(Error::VelocityRange);
+    }
+    if !at_most(&times(&n, &n), &room) {
+        return Err(Error::VelocityRange);
+    }
+    if falls(&v, &a, &hi, &n, &p, &jerk) {
+        return match descend(&v, &a, &lo, &hi, &n, &p, &jerk, (v0, a0, v_min, v_max, a_min, a_max, j, false)) {
+            Some(q) => Ok((q.0, q.1, false)),
+            None => Err(Error::TrajectoryDuration),
+        };
+    }
+    // The mirror image: negate the state, and swap and negate the limits.
+    let mv = minus(v);
+    let ma = minus(a);
+    let mlo = minus(hi);
+    let mhi = minus(lo);
+    let mn = minus(p);
+    let mp = minus(n);
+    if falls(&mv, &ma, &mhi, &mn, &mp, &jerk) {
+        return match descend(&mv, &ma, &mlo, &mhi, &mn, &mp, &jerk, (v0, a0, v_min, v_max, a_min, a_max, j, true)) {
+            Some(q) => Ok((q.0, q.1, true)),
+            None => Err(Error::TrajectoryDuration),
+        };
+    }
+    Ok((0, 0, false))
+}

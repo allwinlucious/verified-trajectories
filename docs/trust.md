@@ -62,6 +62,11 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
   Nothing checks this at run time.
 - The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
   `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
+- That a call gives the same bits again is proved for two functions of `velocity` (`plan` and `too_long`: their
+  contracts admit one result per input), follows from the contracts of some others, which give their result
+  outright, and is otherwise tested. That a call ends within a known number of steps is proved for a copy of one
+  search, and the number proved is one that the program reports: that it is the work done is read from the body
+  ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
 
 ## Evidence that is not proof
 
