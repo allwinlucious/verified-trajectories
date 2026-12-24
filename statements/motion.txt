@@ -20,6 +20,11 @@ deps = [
 ],
 )
 
+== rattle/motion/src/guess.rt
+#![dialect(Rust)]
+use ramps::guess::Lead;
+#[total] pub fn quotient(m: Lead, y: Lead) -> u64
+
 == rattle/motion/src/input.rt
 #![dialect(Rattle)]
 #[derive(Copy, Clone, Drop)] pub enum Control { Position, Velocity, }
@@ -32,9 +37,24 @@ deps = [
 == rattle/motion/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+mod guess;
 pub mod input;
+mod near;
 pub mod plan;
 pub mod sample;
+
+== rattle/motion/src/near.rt
+#![dialect(Rattle)]
+use ramps::near::{ N, at_most, constant, copy, decode, lead, minus, plus, sub, times };
+use crate::input::State;
+use crate::sample::{ Trajectory, probe, velocity_row };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+#[total] pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+  requires { specs.Wellformed tr.now
+  × specs.Finite (to_bits t) }
+  ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
 
 == rattle/motion/src/plan.rt
 #![dialect(Rattle)]
@@ -50,8 +70,19 @@ use crate::sample::{ Trajectory, below };
 == rattle/motion/src/sample.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
+use ramps::nat::{ D, at_most, constant, decode, lead, minus, plus, sub, times };
 use crate::input::{ Error, State };
+#[total] pub(crate) fn velocity_row(row: u32) -> bool
+  ensures { result ≡ specs.velocity_row row }
+#[total] pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
+  requires { (lo + 1 < hi)
+  × (hi ≤ specs.infinity)
+  × (0 < step)
+  × (step ≤ specs.infinity) }
+  ensures above { lo < result.0 }
+  ensures below { result.0 < hi }
+  ensures positive { 0 < result.1 }
+  ensures bounded { result.1 ≤ specs.infinity }
 #[total] pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
   requires { (lo < hi)
   × (hi ≤ 9218868437227405312) }
@@ -132,6 +163,11 @@ use ramps::nat::{ D, at_most, constant, decode, minus };
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/ramps/src/guess.rt
+#![dialect(Rust)]
+pub type Lead =
+  (f64, f64, i64);
 
 == rattle/ramps/src/nat.rt
 #![dialect(Rattle)]
