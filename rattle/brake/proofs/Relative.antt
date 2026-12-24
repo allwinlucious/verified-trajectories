@@ -1,0 +1,313 @@
+-- How far from rest the computed stop ends, relative to the initial state instead of the limits.
+-- Everything here is in the coordinates in which the first jerk is +j, before the scaling near rest is undone.
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.proofs.Envelope use envelope-end-rat
+from Rattle.brake.crate.proofs.Roundoff use eta, round-error, triangle, u
+from Rattle.brake.crate.proofs.Velocity use after-fall
+from Rattle.brake.specs use Peak, RampError
+from RattleFloats.Ieee use binary64
+from RattleFloats.Ordered use root_slack
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, root, root_to_round
+from native.Rat use total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The size of the state (v, b), in units of acceleration squared.
+abbrev pub size : ℚ → ℚ → ℚ → ℚ
+size v b j = j * abs v + (1 // 2) * (b * b)
+
+abbrev least : ℚ
+least = 1 // (2 ^ 850)
+
+-- A magnitude times an underflow is lost in the size of the state.
+linear : (x : ℚ) → (1 // (2 ^ 426)) * x ≤ x * x + 1 // (2 ^ 854)
+linear x = lin (square (x - 1 // (2 ^ 427))) (reify atom) unfold follows in tt
+
+root-square : (q m : ℚ) → 𝟘 ≤ q → least ≤ m → q ≤ nat 2 * m →
+    let r = fl binary64 (root_to_round q) in
+    abs (r * r - q) ≤ (201 // 100) * u * q + (1 // 100) * u * m
+root-square q m qnn m_lo q_hi =
+    let s = root q in
+    let t = root_to_round q in
+    let r = fl binary64 t in
+    let snn = root_nonneg q in
+    let (s2_lo, s2_hi) = root_squares q qnn in
+    let (t_lo, t_hi) = root_to_round_near q in
+    let un : 𝟘 ≤ u = unfold computes in tt in
+    let tnn : 𝟘 ≤ t = lin (snn & t_lo) (reify atom) unfold follows in tt in
+    let rt : abs (r - t) ≤ u * t + eta =
+        lin (round-error t & O.abs_of_nonneg ℚ_algebra t tnn) (reify atom) unfold follows in tt in
+    let ts : abs (t - s) ≤ root_slack =
+        O.abs-≤ ℚ_algebra _ _
+            (lin t_hi (reify atom) unfold follows in tt)
+            (lin t_lo (reify atom) unfold follows in tt) in
+    let e = u * s + nat 2 * eta in
+    let rs : abs (r - s) ≤ e = lin (triangle r t s & rt & ts & t_hi) (reify atom) unfold follows in tt in
+    let split : r * r - s * s ≡ (r - s) * (nat 2 * s) + (r - s) * (r - s) =
+        ring (reify atom) unfold alike in tt in
+    let s2 : abs (nat 2 * s) ≡ nat 2 * s =
+        O.abs_of_nonneg ℚ_algebra (nat 2 * s) (lin snn (reify atom) unfold follows in tt) in
+    let first : abs ((r - s) * (nat 2 * s)) ≤ e * (nat 2 * s) =
+        rw (O.abs-mul ℚ_algebra (r - s) (nat 2 * s), s2)
+            (O.mul_mono ℚ_algebra _ _ _ (lin snn (reify atom) unfold follows in tt) rs) in
+    let second : abs ((r - s) * (r - s)) ≤ e * e =
+        rw (O.abs-mul ℚ_algebra (r - s) (r - s))
+            (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) rs rs) in
+    let lost = linear s in
+    let near : abs (r * r - s * s) ≤ (201 // 100) * u * q + (1 // 200) * u * m =
+        rw split (lin (O.abs-add ℚ_algebra ((r - s) * (nat 2 * s)) ((r - s) * (r - s))
+            & first & second & s2_lo & lost & m_lo & q_hi & snn) (reify atom) unfold follows in tt) in
+    let whole : abs (s * s - q) ≤ (1 // 200) * u * m =
+        O.abs-≤ ℚ_algebra _ _
+            (lin (s2_lo & m_lo) (reify atom) unfold follows in tt)
+            (lin (s2_hi & lost & s2_lo & q_hi & m_lo) (reify atom) unfold follows in tt) in
+    lin (triangle (r * r) (s * s) q & near & whole) (reify atom) unfold follows in tt
+
+-- The peak p and the hold d2 give the area that the stop needs, up to 18 units in the last place of the size.
+pub record Shape (v b am j d2 p : ℚ) : Type 0 where
+    pub p_nonneg : 𝟘 ≤ p
+    pub b_le_p : b ≤ p
+    pub mode : (d2 ≡ 𝟘) ⊎ (p ≡ am)
+    pub p_sq : p * p ≤ ((1 // 1) + nat 6 * u) * size v b j
+    pub area_close : abs (p * p + p * (j * d2) - (neg j * v + (1 // 2) * (b * b))) ≤ nat 18 * u * size v b j
+
+pub record Facts (v b j : ℚ) : Type 0 where
+    pub large : least ≤ size v b j
+    pub b_sq : b * b ≤ nat 2 * size v b j
+    pub area_nonneg : 𝟘 ≤ neg j * v + (1 // 2) * (b * b)
+    pub area_le : neg j * v + (1 // 2) * (b * b) ≤ size v b j
+    pub below_peak : 𝟘 ≤ b → b * b ≤ neg j * v + (1 // 2) * (b * b)
+    pub size_le : size v b j ≤ neg j * v + (1 // 2) * (b * b) + b * b
+
+pub facts : (v b j : ℚ) → 𝟘 ≤ j → least ≤ size v b j → j * v + (1 // 2) * (b * abs b) ≤ 𝟘 → Facts v b j
+facts v b j jn large sign =
+    let bb = O.abs-square ℚ_algebra b in
+    let bn = O.abs_nonneg ℚ_algebra b in
+    let low : neg (b * b) ≤ b * abs b =
+        lin (O.neg-≤-abs ℚ_algebra b ✕ bn & bb) (reify atom) unfold follows in tt in
+    let up = O.≤-abs ℚ_algebra v in
+    let down = O.neg-≤-abs ℚ_algebra v in
+    record {
+        large = large;
+        b_sq = lin (O.abs_nonneg ℚ_algebra v ✕ jn) (reify atom) unfold follows in tt;
+        area_nonneg = lin (sign & low) (reify atom) unfold follows in tt;
+        area_le = lin (down ✕ jn) (reify atom) unfold follows in tt;
+        below_peak = λ nn. lin (sign & multiple b (O.abs_of_nonneg ℚ_algebra b nn)) (reify atom) unfold follows in tt;
+        size_le =
+            elim (≤_dec 𝟘 v) [
+              | inl nn ↦ lin (sign & low & multiple j (O.abs_of_nonneg ℚ_algebra v nn)) (reify atom) unfold follows in tt
+              | inr below ↦ lin (square b & multiple j (O.abs_of_nonpos ℚ_algebra v (total _ _ below)))
+                                (reify atom) unfold follows in tt
+            ];
+    }
+
+pub shape : (v b am j q r p d2 : ℚ) → Facts v b j →
+    1 // 10000000 ≤ am → b ≤ am →
+    (let q0 = neg j * v + (1 // 2) * (b * b) in
+     abs (q - q0) ≤ (203 // 100) * u * q0 + (203 // 100) * u * u * (b * b)) →
+    ((𝟘 < q) × (r ≡ fl binary64 (root_to_round q))) ⊎ ((q ≤ 𝟘) × (r ≡ 𝟘)) →
+    Peak q r p b am j d2 →
+    Shape v b am j d2 p
+shape v b am j q r p d2 f am_lo b_am err root_case peak =
+    let m = size v b j in
+    let q0 = neg j * v + (1 // 2) * (b * b) in
+    let m_lo = f.large in
+    let m_nn : 𝟘 ≤ m = lin m_lo (reify atom) unfold follows in tt in
+    let near : abs (q - q0) ≤ (204 // 100) * u * m =
+        lin (err & f.b_sq & f.area_le & m_nn) (reify atom) unfold follows in tt in
+    let above = O.≤-abs ℚ_algebra (q - q0) in
+    let below = O.neg-≤-abs ℚ_algebra (q - q0) in
+    let root_near : abs (r * r - q) ≤ nat 3 * u * m =
+        elim root_case [
+          | inl (pos, is) ↦
+              rw is (lin (root-square q m (total _ _ pos) m_lo
+                        (lin (above & near & f.area_le & m_nn) (reify atom) unfold follows in tt)
+                     & above & near & f.area_le & m_nn) (reify atom) unfold follows in tt)
+          | inr (neg_q, is) ↦
+              rw is (O.abs-≤ ℚ_algebra _ _
+                (lin (below & near & f.area_nonneg & m_nn) (reify atom) unfold follows in tt)
+                (lin (neg_q & m_nn) (reify atom) unfold follows in tt))
+        ] in
+    let r_above = O.≤-abs ℚ_algebra (r * r - q) in
+    let r_below = O.neg-≤-abs ℚ_algebra (r * r - q) in
+    elim peak [
+      | inl (dz, r_nn, r_am, inl (pr, br)) ↦ record {
+            p_nonneg = rw pr r_nn;
+            b_le_p = rw pr br;
+            mode = inl dz;
+            p_sq = rw pr (lin (r_above & root_near & above & near & f.area_le & m_nn) (reify atom) unfold follows in tt);
+            area_close = rw (pr, dz) (O.abs-≤ ℚ_algebra _ _
+                (lin (r_above & root_near & above & near & m_nn) (reify atom) unfold follows in tt)
+                (lin (r_below & root_near & below & near & m_nn) (reify atom) unfold follows in tt));
+        }
+      | inl (dz, r_nn, r_am, inr (pb, rb)) ↦
+            let rb' = total _ _ rb in
+            let b_nn : 𝟘 ≤ b = lin (r_nn & rb') (reify atom) unfold follows in tt in
+            let r_b = O.mul_mono₂ ℚ_algebra _ _ _ _ r_nn r_nn rb' rb' in
+            let b_q = f.below_peak b_nn in
+            record {
+                p_nonneg = rw pb b_nn;
+                b_le_p = rw pb (O.≤_refl ℚ_algebra b);
+                mode = inl dz;
+                p_sq = rw pb (lin (b_q & f.area_le & m_nn) (reify atom) unfold follows in tt);
+                area_close = rw (pb, dz) (O.abs-≤ ℚ_algebra _ _
+                    (lin (b_q & m_nn) (reify atom) unfold follows in tt)
+                    (lin (r_b & r_below & root_near & below & near & m_nn) (reify atom) unfold follows in tt));
+            }
+      | inr (inl (pa, ge, pos, lo, hi)) ↦
+            let s_nn = total _ _ pos in
+            let s_hi : q - am * am ≤ ((1 // 1) + nat 3 * u) * m =
+                lin (square am & above & near & f.area_le & m_nn) (reify atom) unfold follows in tt in
+            record {
+                p_nonneg = rw pa (lin am_lo (reify atom) unfold follows in tt);
+                b_le_p = rw pa b_am;
+                mode = inr pa;
+                p_sq = rw pa (lin (ge & above & near & f.area_le & m_lo) (reify atom) unfold follows in tt);
+                area_close = rw pa (O.abs-≤ ℚ_algebra _ _
+                    (lin (hi & s_nn & above & near & m_lo) (reify atom) unfold follows in tt)
+                    (lin (lo & s_hi & below & near & m_lo) (reify atom) unfold follows in tt));
+            }
+      | inr (inr (pa, dz, ge, le)) ↦ record {
+            p_nonneg = rw pa (lin am_lo (reify atom) unfold follows in tt);
+            b_le_p = rw pa b_am;
+            mode = inl dz;
+            p_sq = rw pa (lin (ge & above & near & f.area_le & m_lo) (reify atom) unfold follows in tt);
+            area_close = rw (pa, dz) (O.abs-≤ ℚ_algebra _ _
+                (lin (ge & above & near & m_lo) (reify atom) unfold follows in tt)
+                (lin (le & below & near & m_lo) (reify atom) unfold follows in tt));
+        }
+    ]
+
+-- The square of an error made in the peak and the initial acceleration is a small part of the size.
+square-small : (x s e m : ℚ) → abs x ≤ nat 11 * u * s + e → 𝟘 ≤ s → 𝟘 ≤ e → e ≤ nat 10000000000 * eta
+    → s * s ≤ (61 // 10) * m → least ≤ m
+    → x * x ≤ (1 // 1000) * u * m
+square-small x s e m bound snn enn e_hi sq m_lo =
+    let un : 𝟘 ≤ u = unfold computes in tt in
+    let ax = O.abs_nonneg ℚ_algebra x in
+    let product = O.mul_mono₂ ℚ_algebra _ _ _ _ ax ax bound bound in
+    let e_top : e * e ≤ eta =
+        let tiny : nat 10000000000 * eta * (nat 10000000000 * eta) ≤ eta = unfold computes in tt in
+        lin (O.mul_mono₂ ℚ_algebra _ _ _ _ enn enn e_hi e_hi & tiny) (reify atom) unfold follows in tt in
+    let cross : s * e ≤ (1 // (2 ^ 600)) * m =
+        lin (e_hi ✕ snn & linear s & sq & m_lo) (reify atom) unfold follows in tt in
+    lin (O.abs-square ℚ_algebra x & product & cross ✕ un & e_top & sq & m_lo)
+        (reify atom) unfold follows in tt
+
+pub ends : (v b am j t1 d2 t3 p : ℚ) → 𝟘 ≤ j → Facts v b j → Shape v b am j d2 p →
+    1 // 10000000 ≤ am → abs b ≤ am → 𝟘 ≤ d2 →
+    RampError (nat 5) (p - b) (j * t1) →
+    RampError (nat 6) p (j * t3) →
+    (abs (j * after-fall v b j t1 d2 t3) ≤ nat 75 * u * size v b j)
+    × (abs (b + j * t1 - j * t3) ≤ nat 12 * u * (abs b + abs (b + j * t1)))
+ends v b am j t1 d2 t3 p jnn f env am_lo b_lim d2_nn r1 r3 =
+    let m = size v b j in
+    let m_lo = f.large in
+    let m_nn : 𝟘 ≤ m = lin m_lo (reify atom) unfold follows in tt in
+    let un : 𝟘 ≤ u = unfold computes in tt in
+    let en : 𝟘 ≤ eta = unfold computes in tt in
+    let peak = b + j * t1 in
+    let af = peak - j * t3 in
+    let delta = p - peak in
+    let s = p + abs b in
+    let abs_b_nn = O.abs_nonneg ℚ_algebra b in
+    let b2 = O.abs-square ℚ_algebra b in
+    let s_nn : 𝟘 ≤ s = lin (env.p_nonneg & abs_b_nn) (reify atom) unfold follows in tt in
+    let pb_nn : 𝟘 ≤ p - b = lin env.b_le_p (reify atom) unfold follows in tt in
+    let pb_le : p - b ≤ s = lin (O.neg-≤-abs ℚ_algebra b) (reify atom) unfold follows in tt in
+    let d_hi : delta ≤ nat 11 * u * (p - b) + nat 4000000000 * eta =
+        lin r1.0 (reify atom) unfold follows in tt in
+    let d_lo : neg (nat 4000000000 * eta) ≤ delta =
+        lin (r1.1 & pb_nn) (reify atom) unfold follows in tt in
+    let d_abs : abs delta ≤ nat 11 * u * s + nat 4000000000 * eta =
+        O.abs-≤ ℚ_algebra _ _
+            (lin (d_hi & pb_le ✕ un) (reify atom) unfold follows in tt)
+            (lin (d_lo & un ✕ s_nn) (reify atom) unfold follows in tt) in
+    let af_hi : af ≤ nat 5 * u * b + nat 6 * u * p + nat 8000000000 * eta =
+        lin (r1.1 & r3.0 & env.p_nonneg ✕ un) (reify atom) unfold follows in tt in
+    let af_lo : nat 11 * u * b - nat 5 * u * p - nat 8000000000 * eta ≤ af =
+        lin (r1.0 & r3.1) (reify atom) unfold follows in tt in
+    let af_abs : abs af ≤ nat 11 * u * s + nat 8000000000 * eta =
+        O.abs-≤ ℚ_algebra _ _
+            (lin (af_hi & O.≤-abs ℚ_algebra b ✕ un & env.p_nonneg ✕ un & abs_b_nn ✕ un)
+                (reify atom) unfold follows in tt)
+            (lin (af_lo & O.neg-≤-abs ℚ_algebra b ✕ un & env.p_nonneg ✕ un & abs_b_nn ✕ un)
+                (reify atom) unfold follows in tt) in
+    let s_sq : s * s ≤ (61 // 10) * m =
+        lin (square (p - abs b) & b2 & f.b_sq & env.p_sq & m_nn) (reify atom) unfold follows in tt in
+    let s_lo : 1 // (2 ^ 427) ≤ s =
+        elim env.mode [
+          | inl dz ↦
+              O.≤_of_squares ℚ_algebra _ _ s_nn
+                  (lin (multiple (p * j) dz & O.neg-≤-abs ℚ_algebra (p * p + p * (j * d2) - (neg j * v + (1 // 2) * (b * b)))
+                      & env.area_close & f.size_le & b2 & env.p_nonneg ✕ abs_b_nn & m_lo)
+                      (reify atom) unfold follows in tt)
+          | inr pam ↦ lin (pam & am_lo & abs_b_nn) (reify atom) unfold follows in tt
+        ] in
+    let accel : abs af ≤ nat 12 * u * (abs b + abs peak) =
+        lin (af_abs & (O.≤-abs ℚ_algebra delta & d_abs & O.≤-abs ℚ_algebra peak) & s_lo)
+            (reify atom) unfold follows in tt in
+    let d_sq = square-small delta s (nat 4000000000 * eta) m d_abs s_nn
+            (lin en (reify atom) unfold follows in tt) (lin en (reify atom) unfold follows in tt) s_sq m_lo in
+    let af_sq = square-small af s (nat 8000000000 * eta) m af_abs s_nn
+            (lin en (reify atom) unfold follows in tt) (lin en (reify atom) unfold follows in tt) s_sq m_lo in
+    let q0 = neg j * v + (1 // 2) * (b * b) in
+    let area_hi : p * p + p * (j * d2) ≤ q0 + nat 18 * u * m =
+        lin (O.≤-abs ℚ_algebra (p * p + p * (j * d2) - q0) & env.area_close) (reify atom) unfold follows in tt in
+    let jd2_nn : 𝟘 ≤ j * d2 = lin (jnn ✕ d2_nn) (reify atom) unfold follows in tt in
+    let factor = nat 2 * p + j * d2 in
+    let factor_nn : 𝟘 ≤ factor = lin (env.p_nonneg & jd2_nn) (reify atom) unfold follows in tt in
+    let prod_bound : s * factor ≤ (51 // 10) * m =
+        elim env.mode [
+          | inl dz ↦
+              let eq_f : s * factor ≡ nat 2 * p * p + nat 2 * abs b * p =
+                  rw dz (ring (reify atom) unfold alike in tt) in
+              lin (eq_f & square (abs b - nat 2 * p) & b2 & f.b_sq & env.p_sq & m_nn)
+                  (reify atom) unfold follows in tt
+          | inr pam ↦
+              let sum_le : s ≤ nat 2 * p = lin (pam & b_lim) (reify atom) unfold follows in tt in
+              let step : s * factor ≤ (nat 2 * p) * factor =
+                  O.mul_mono ℚ_algebra _ _ _ factor_nn sum_le in
+              lin (step & area_hi & f.area_le & env.p_sq & m_nn) (reify atom) unfold follows in tt
+        ] in
+    let e_factor : nat 4000000000 * eta * factor ≤ (1 // 1000) * u * m =
+        elim env.mode [
+          | inl dz ↦
+              let f_is : factor ≡ nat 2 * p = rw dz (ring (reify atom) unfold alike in tt) in
+              lin (f_is & linear p & env.p_sq & m_lo) (reify atom) unfold follows in tt
+          | inr pam ↦
+              let f_hi : (1 // 10000000) * factor ≤ (51 // 10) * m =
+                  lin (am_lo ✕ factor_nn & multiple factor pam & prod_bound & abs_b_nn ✕ factor_nn)
+                      (reify atom) unfold follows in tt in
+              lin (f_hi & m_lo) (reify atom) unfold follows in tt
+        ] in
+    let linear_err : abs (neg delta * factor) ≤ (562 // 10) * u * m =
+        let mul_abs : abs (neg delta * factor) ≡ abs delta * factor =
+            O.abs-mul ℚ_algebra (neg delta) factor
+            ∙ ap (λ x. x * abs factor) (O.abs-neg ℚ_algebra delta)
+            ∙ ap (λ x. abs delta * x) (O.abs_of_nonneg ℚ_algebra factor factor_nn) in
+        rw mul_abs
+            (lin (d_abs ✕ factor_nn & prod_bound ✕ un & e_factor & m_nn) (reify atom) unfold follows in tt) in
+    let shift : peak * peak + peak * (j * d2) - (p * p + p * (j * d2))
+            ≡ neg delta * factor + delta * delta =
+        ring (reify atom) unfold alike in tt in
+    let full : j * after-fall v b j t1 d2 t3
+            ≡ (p * p + p * (j * d2) - q0) + ((neg delta * factor + delta * delta) - (1 // 2) * (af * af)) =
+        lin (envelope-end-rat v b j t1 d2 t3 & shift) (reify atom) unfold follows in tt in
+    let dsq_abs : abs (delta * delta) ≤ (1 // 1000) * u * m =
+        rw (O.abs_of_nonneg ℚ_algebra _ (square delta)) d_sq in
+    let afsq_abs : abs ((1 // 2) * (af * af)) ≤ (1 // 1000) * u * m =
+        rw (O.abs_of_nonneg ℚ_algebra _ (lin (square af) (reify atom) unfold follows in tt))
+            (lin (af_sq & square af) (reify atom) unfold follows in tt) in
+    let tri1 = O.abs-add ℚ_algebra (p * p + p * (j * d2) - q0)
+        ((neg delta * factor + delta * delta) - (1 // 2) * (af * af)) in
+    let tri2 = O.abs-add ℚ_algebra (neg delta * factor + delta * delta) (neg ((1 // 2) * (af * af))) in
+    let tri3 = O.abs-add ℚ_algebra (neg delta * factor) (delta * delta) in
+    let same = O.abs-neg ℚ_algebra ((1 // 2) * (af * af)) in
+    (rw full (lin (tri1 & tri2 & tri3 & same & env.area_close & linear_err
+        & dsq_abs & afsq_abs & m_nn ✕ un) (reify atom) unfold follows in tt), accel)
