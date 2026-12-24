@@ -59,12 +59,17 @@ same set of cases: the old corpus asks for durations up to `1e13 s`, which the c
 core, solver only, median of 9 runs (3 over the whole range), in ns per call. These figures are not comparable with
 the table, which is from a faster machine, and Ruckig was not timed there.
 
-| Machine, inputs | Old stop, as shipped | New stop, as shipped | Old stop, built with `o3 = True` |
+| Machine, inputs | Old | New | Old, built with `o3 = True` |
 |---|---:|---:|---:|
-| AMD EPYC (Zen 4), ordinary limits | 40.3 | 35.3 | 28.6 |
-| AMD EPYC (Zen 3), ordinary limits | 47.8 | 44.7 | — |
-| AMD EPYC (Zen 4), random, whole range | 9,095 | 5,808 | 5,913 |
-| AMD EPYC (Zen 3), random, whole range | 11,564 | 7,057 | — |
+| Stop, AMD EPYC (Zen 4), ordinary limits | 40.3 | 35.3 | 28.6 |
+| Stop, AMD EPYC (Zen 3), ordinary limits | 47.7 | 44.4 | 36.5 |
+| Stop, AMD EPYC (Zen 4), random, whole range | 9,095 | 5,808 | 5,913 |
+| Stop, AMD EPYC (Zen 3), random, whole range | 11,524 | 7,055 | 6,756 |
+| Velocity, AMD EPYC (Zen 3), ordinary limits | 14.1 | 13.1 | — |
+| Velocity, AMD EPYC (Zen 3), random, whole range | 15.3 | 14.7 | — |
+
+On the Zen 3 core, "new" is the proved program; the other builds are the same sources compiled without the proof step,
+at the level that the proved program has. For the new velocity both were timed, and differ by less than 2%.
 
 The new stop does more work per call, for the [smaller error](ruckig-comparison.md). It is faster than the one it replaces
 only because the target now sets `o3 = True`; the old code built that way would be faster still. The averages over the
