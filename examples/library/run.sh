@@ -15,11 +15,4 @@ rustc --edition 2021 -D warnings -L "$work" examples/library/move.rs -o "$work/r
 python=$(python3 examples/library/move.py)
 cpp=$("$work/cpp")
 rust=$("$work/rust")
-printf 'Python: %s\nC++:    %s\nRust:   %s\n' "$python" "$cpp" "$rust"
-python3 - "$python" "$cpp" "$rust" <<'PY'
-import sys
-expected = [1.3833333333333333, 0.3083333333333333, 0.9999999999999999, 0.0]   # as the README says
-for line in sys.argv[1:]:
-    if list(map(float, line.split())) != expected:
-        sys.exit(f"expected {expected}, got {line!r}")
-PY
+python3 examples/library/check_output.py "$python" "$cpp" "$rust"

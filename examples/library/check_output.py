@@ -1,0 +1,9 @@
+"""Checks what move.py, move.cpp and move.rs print, given in that order."""
+import sys
+
+EXPECTED = [1.3833333333333333, 0.3083333333333333, 0.9999999999999999, 0.0]   # as the README says
+
+for name, line in zip(("Python", "C++", "Rust"), sys.argv[1:], strict=True):
+    print(f"{name + ':':7} {line}")
+    if list(map(float, line.split())) != EXPECTED:
+        sys.exit(f"expected {EXPECTED}, got {line!r}")
