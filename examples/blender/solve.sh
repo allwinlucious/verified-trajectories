@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Asks the verified binaries for the motions of the cycle again and records their answers in answers.json.
-#     examples/blender/solve.sh        BIN and PROJECT as in examples/run.sh --solve
+# Asks the verified binaries for the motions of a loop again and records their answers in its answers.json.
+#     examples/blender/solve.sh arm        or humanoid; BIN and PROJECT as in examples/run.sh --solve
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BIN=${BIN:-/work/rattle/bazel-bin}
-export_() { docker compose -f examples/docker-compose.yml run --rm -T demo python examples/blender/export.py "$@"; }
+case "${1:-}" in
+  arm) here=examples/blender folder=build/blender ;;
+  humanoid) here=examples/blender/humanoid folder=build/blender-humanoid ;;
+  *) sed -n '2,3p' "$0"; exit 1 ;;
+esac
+export_() { docker compose -f examples/docker-compose.yml run --rm -T demo python "$here/export.py" "$@"; }
 
 export_ --requests
-docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" rattle bash -euc '
-  cd build/blender/solver
+docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" -e SOLVER="$folder/solver" rattle bash -euc '
+  cd "$SOLVER"
   for t in *.txt; do
     p=${t%.txt}
     b="$BIN/$p/${p}_cli"

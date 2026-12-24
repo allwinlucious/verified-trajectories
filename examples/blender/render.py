@@ -1,4 +1,4 @@
-"""Step 3, in Blender: render frames of build/blender/{light,dark}.blend with Cycles into build/blender/frames/.
+"""Step 3, in Blender: render frames of a loop's {light,dark}.blend with Cycles into frames/ beside it.
 
     Blender -b --factory-startup build/blender/light.blend -P examples/blender/render.py -- \\
         --width 1800 --samples 128 [--frames 0:150:1] [--name final]
@@ -12,7 +12,6 @@ from pathlib import Path
 
 import bpy
 
-ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("--width", type=int, default=900)
 parser.add_argument("--samples", type=int, default=32)
@@ -44,7 +43,7 @@ render.image_settings.file_format, render.image_settings.color_mode = "PNG", "RG
 render.image_settings.compression = 40
 scene.view_settings.view_transform = "Khronos PBR Neutral"
 
-folder = ROOT / "build" / "blender" / "frames" / options.name / theme
+folder = Path(bpy.data.filepath).parent / "frames" / options.name / theme
 folder.mkdir(parents=True, exist_ok=True)
 start, stop, step = (int(x) if x else None for x in (options.frames.split(":") + ["", ""])[:3])
 for frame in range(scene.frame_start, scene.frame_end + 1)[slice(start, stop, step)]:

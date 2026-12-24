@@ -1,9 +1,10 @@
-"""Step 4, in Docker: lay the frames on GitHub's page colour, add the strip with a joint's speed, and encode the loop.
+"""Step 4, in Docker: lay the frames on GitHub's page colour, add the strip with the joints' speeds, and encode the loop.
 
-    python examples/blender/compose.py --name test --still 60      one picture of each theme rendered so far
-    python examples/blender/compose.py --name final                the loops: animated WebP, GIF and MP4
+    python examples/blender/compose.py build/blender --name test --still 60   one picture of each theme rendered so far
+    python examples/blender/compose.py build/blender --name final             the loops: animated WebP, GIF and MP4
 
-Reads build/blender/frames/NAME/{light,dark}/ and writes build/blender/NAME-{light,dark}.*
+The folder is build/blender for the arm and build/blender-humanoid for the humanoid. Reads frames/NAME/{light,dark}/
+and motion.json in it and writes NAME-{light,dark}.* there.
 """
 import argparse
 import json
@@ -15,41 +16,59 @@ import matplotlib
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-BUILD = Path(__file__).resolve().parents[2] / "build" / "blender"
+parser = argparse.ArgumentParser()
+parser.add_argument("folder", type=Path)
+parser.add_argument("--name", default="test")
+parser.add_argument("--still", type=int)
+parser.add_argument("--width", type=int)
+parser.add_argument("--theme", choices=["light", "dark"])
+options = parser.parse_args()
+BUILD = options.folder
 MOTION = json.loads((BUILD / "motion.json").read_text())
 FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
-LOOKS = {"light": dict(page="#ffffff", text="#59636e", line="#1f6feb", limit="#8b949e", fill=(31, 111, 235, 26)),
-         "dark": dict(page="#0d1117", text="#9198a1", line="#58a6ff", limit="#6e7681", fill=(88, 166, 255, 34))}
+LOOKS = {"light": dict(page="#ffffff", text="#59636e", line="#1f6feb", limit="#8b949e", fill=(31, 111, 235, 26),
+                  thin=(31, 111, 235, 115)),
+         "dark": dict(page="#0d1117", text="#9198a1", line="#58a6ff", limit="#6e7681", fill=(88, 166, 255, 34),
+                 thin=(88, 166, 255, 115))}
 QUALITY = 88                                   # of the WebP
-JOINT = 0                                      # the strip shows the base joint
 FINE = 3                                       # the strip is drawn larger and scaled down
 
 
 def strip(theme, width, height, frame):
-    """The base joint's speed over the whole cycle, its limit, and where the cycle is now."""
+    """The speed of every joint over the whole cycle, each as a share of its own limit, and where the cycle is now.
+
+    The joints are thin lines. The strong line is always the joint that is nearest to its limit at that moment.
+    """
     look, k = LOOKS[theme], FINE * width / 900
     image = Image.new("RGBA", (width * FINE, height * FINE), look["page"])
-    over = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    pen, soft = ImageDraw.Draw(image), ImageDraw.Draw(over)
     font = ImageFont.truetype(str(FONT), round(11.5 * k))
     left, right, top, bottom = 170 * k, 860 * k, 9 * k, image.height - 8 * k
-    limit = MOTION["speed_limit"][JOINT]
-    speed = np.abs(np.array(MOTION["speed"][JOINT]))
+    shares = np.array(MOTION["strip"])
     times = np.array(MOTION["path_t"]) / MOTION["duration"]
-    x, y = left + (right - left) * times, bottom - (bottom - top) * speed / limit
+    x, lines, first = left + (right - left) * times, bottom - (bottom - top) * shares, shares.max(axis=0)
+    first = bottom - (bottom - top) * first
     now = frame / len(MOTION["frames"])
     here = left + (right - left) * now
-    line = list(zip(x, y))
-    soft.polygon([(left, bottom), *line, (right, bottom)], fill=look["fill"])
-    image.alpha_composite(over)
+
+    def lay(draw):                             # see-through colours have to be laid over the picture one by one
+        over = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        draw(ImageDraw.Draw(over))
+        image.alpha_composite(over)
+    lay(lambda pen: pen.polygon([(left, bottom), *zip(x, first), (right, bottom)], fill=look["fill"]))
+    moving = lines[shares.max(axis=1) > 0]
+    for line in moving:
+        lay(lambda pen: pen.line(list(zip(x, line)), fill=look["thin"], width=round(0.9 * k), joint="curve"))
+    pen = ImageDraw.Draw(image)
     pen.line([(left, bottom), (right, bottom)], fill=look["limit"], width=round(0.6 * k))
     for a in np.arange(left, right, 9 * k):    # the limit, dashed
         pen.line([(a, top), (min(a + 5 * k, right), top)], fill=look["limit"], width=round(1.1 * k))
-    pen.line(line, fill=look["line"], width=round(1.6 * k), joint="curve")
-    r, level = 3.6 * k, np.interp(now, times, y)
-    pen.ellipse([here - r, level - r, here + r, level + r], fill=look["line"])
+    pen.line(list(zip(x, first)), fill=look["line"], width=round(1.6 * k), joint="curve")
+    pen.line([(here, top), (here, bottom)], fill=look["limit"], width=round(0.8 * k))
+    for line, r in [*((line, 1.7 * k) for line in moving), (first, 3.6 * k)]:
+        level = np.interp(now, times, line)
+        pen.ellipse([here - r, level - r, here + r, level + r], fill=look["line"])
     pen.text((left - 10 * k, top), "limit", font=font, fill=look["text"], anchor="rm")
-    pen.text((left - 10 * k, (top + bottom) / 2 + 6 * k), "speed of the base joint", font=font, fill=look["text"], anchor="rm")
+    pen.text((left - 10 * k, (top + bottom) / 2 + 6 * k), "speed of each joint", font=font, fill=look["text"], anchor="rm")
     return image.resize((width, height), Image.LANCZOS)
 
 
@@ -65,7 +84,7 @@ def picture(name, theme, frame, width=None):
     drawn = Image.open(BUILD / "frames" / name / theme / f"{frame:04d}.png").convert("RGBA")
     if width:
         drawn = drawn.resize((width, width * drawn.height // drawn.width), Image.LANCZOS)
-    band = round(drawn.width * 0.062)
+    band = round(drawn.width * 0.09)
     drawn.putalpha(ImageChops.multiply(drawn.getchannel("A"), edge(*drawn.size)))
     page = Image.new("RGBA", (drawn.width, drawn.height + band), LOOKS[theme]["page"])
     page.alpha_composite(drawn)
@@ -105,12 +124,6 @@ def loop(name, theme, width=None):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--name", default="test")
-    parser.add_argument("--still", type=int)
-    parser.add_argument("--width", type=int)
-    parser.add_argument("--theme", choices=list(LOOKS))
-    options = parser.parse_args()
     for theme in [options.theme] if options.theme else LOOKS:
         if options.still is None:
             sizes = loop(options.name, theme, options.width)

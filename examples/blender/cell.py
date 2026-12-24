@@ -12,6 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[0] = str(HERE.parent)
 
+from blender.loop import FPS, closed, one  # noqa: E402
 from franka.cell import HOME, JOINTS, TOOL  # noqa: E402
 from franka.demo import LIMITS as ARM  # noqa: E402
 from shared.ik import point_down  # noqa: E402
@@ -19,7 +20,7 @@ from shared.planner import Limits, State, VerifiedPlanner  # noqa: E402
 from shared.scene import MENAGERIE  # noqa: E402
 from shared.timeline import Move, Timeline  # noqa: E402
 
-FPS = 25
+MODEL = MENAGERIE / "franka_emika_panda" / "panda.xml"
 PART = 0.05                                    # edge of a part [m]
 PITCH = 0.14                                   # distance between parts on a belt [m]
 PICK, PLACE = (0.42, -0.34, 0.12), (0.42, 0.34, 0.20)   # x, y and height of the two belts where the arm meets them
@@ -55,7 +56,8 @@ class Cycle:
     """The planned cycle on one clock. Time 0 is at rest over the pick, with nothing in the hand."""
 
     def __init__(self, answers=HERE / "answers.json"):
-        self.model = mujoco.MjModel.from_xml_path(str(MENAGERIE / "franka_emika_panda" / "panda.xml"))
+        self.model = mujoco.MjModel.from_xml_path(str(MODEL))
+        self.data = mujoco.MjData(self.model)
         planner = VerifiedPlanner(answers)
         at = poses(self.model)
         fingers = {name: planner.plan(State((a,)), State((b,)), FINGERS)
@@ -63,12 +65,8 @@ class Cycle:
         grip = {name: SETTLE + one.duration + SETTLE for name, one in fingers.items()}
         moves = [Move(at["at pick"], hold=grip["close"]), Move(at["over pick"]), Move(at["over place"]),
                  Move(at["at place"], hold=grip["open"]), Move(at["over place"]), Move(at["over pick"])]
-        arm = Timeline(planner, at["over pick"], moves, ARM)
-        # The cycle lasts an even number of frames: the rest is one short pause at the end.
-        self.frames = 2 * int(np.ceil((arm.duration * FPS + 1) / 2))
-        self.duration = self.frames / FPS
-        moves[-1].hold = self.duration - arm.duration
-        self.arm = arm = Timeline(VerifiedPlanner(answers), at["over pick"], moves, ARM)
+        self.frames, self.arm = closed(answers, at["over pick"], moves, ARM)
+        arm, self.duration = self.arm, self.frames / FPS
         self.closing = arm.begin[0] + arm.trajectories[0].duration + SETTLE
         self.opening = arm.begin[3] + arm.trajectories[3].duration + SETTLE
         self.grasped = self.closing + fingers["close"].duration
@@ -89,18 +87,12 @@ class Cycle:
     def finger(self, t):
         """Distance of each finger from the middle."""
         if t < self.opening:
-            return self._one(self.close, t - self.closing, OPEN, CLOSED)
-        return self._one(self.open, t - self.opening, CLOSED, OPEN)
+            return one(self.close, t - self.closing, OPEN, CLOSED)
+        return one(self.open, t - self.opening, CLOSED, OPEN)
 
     def advance(self, belt, t):
         """How far a belt has moved in this cycle."""
-        return self._one(self.belt.trajectories[0], t - self.belt_begin[belt], 0.0, PITCH)
-
-    @staticmethod
-    def _one(trajectory, t, before, after):
-        if t <= 0:
-            return before
-        return after if t >= trajectory.duration else float(trajectory.sample([t])[0, 0, 0])
+        return one(self.belt.trajectories[0], t - self.belt_begin[belt], 0.0, PITCH)
 
     def check(self):
         """The demos' checks of every planned motion. Raises on any violation."""
