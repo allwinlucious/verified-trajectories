@@ -80,9 +80,9 @@ The proof that `clear` is right needs the first time as a real number: it is the
 [`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
 the turning points as numbers `A + B √d`, compared exactly, and the first time by counting roots (Sturm). For inputs to
 `motion::plan` it also checks that the words belong to the input and end at its target, and it counts a refusal as a
-failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all @ALL@ generated cases:
-@WORDS@ of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and @PLANS@ inputs to `motion::plan`,
-@SMALL@ of them small moves under limits up to 10⁹. `plan` answers @PLANNED@ of these and refuses @REFUSED@, each by its rules.
+failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,128 generated cases:
+2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,003 inputs to `motion::plan`,
+200 of them small moves under limits up to 10⁹. `plan` answers 971 of these and refuses 32, each by its rules.
 [`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
 programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.
 
