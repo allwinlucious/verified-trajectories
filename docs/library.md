@@ -99,7 +99,8 @@ of each motion they plan, and a test is not a proof. The
 Using the library adds things that you have to trust on top of the [proofs](../README.md#what-you-have-to-trust):
 
 - the step that joins the proved crates into `libmotion.so` (`rattle_join`)
-- the hand-written [header](../include/motion.h) and [Python wrapper](../python/motion/__init__.py), and the Rust
+- the hand-written headers ([`motion.h`](../include/motion.h),
+  [`motion_controller.h`](../include/motion_controller.h)) and [Python wrapper](../python/motion/), and the Rust
   declarations that a Rust caller writes
-- the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/lib.rt) say that
+- the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header

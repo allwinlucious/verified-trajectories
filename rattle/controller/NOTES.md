@@ -27,7 +27,9 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
   one holds the target (`Arrives`).
 - `Sound`, that the motion held is one that `plan` or the stop has promised, holds after `controller` and is kept by
   every call.
+- Each C function gives the controller's answer, for the controller that the caller's memory stands for, and refuses
+  memory that stands for none ([`rattle/ffi/specs/Online.antt`](../ffi/specs/Online.antt)).
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
 
 Not proved: anything across a change of the input, for example a bound on the jump of the commanded position when the
-caller passes in another state; and the C and Python layers, which only copy fields and are tested.
+caller passes in another state. The headers and the Python wrapper are written by hand and tested.
