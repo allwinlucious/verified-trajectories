@@ -1,14 +1,28 @@
--- The clause `stops` refuses the answer of the wrong program: a kept speed is not small next to itself.
+-- The clause `stops` refuses the answers of the wrong programs: a kept or doubled speed is not small next to itself.
+-- The other clauses refuse a slower stop and a false refusal, whatever the input.
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use underflow_error, unit_error, val
 from Rattle.attack_brake.crate.proofs.Admitted use Coasting, Slow, ends, keeps, origin, origin-value
-from Rattle.brake.specs use Profile, Stopped, finish
+from Rattle.attack_brake.crate.proofs.Reversed use answer, nought, one, slow
+from Rattle.brake.specs use Decision, Optimal, Profile, Stopped, TooLong, Valid, finish
+from Rattle.brake.specs.Motion use Stops
+from Rattle.brake.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Proofs.Real use rat_nonneg
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ℝ_algebra
+from RattleGenerated.Prelude use Err, Ok, Result
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+from reals.Field.FieldLaws use not-≤_of_<
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌//◌, ◌/◌, ◌≤◌
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Path use ap, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 pub coasting-refused : (v a vm j : Float) (p : Profile) → Slow (val v) (val a) (val vm) → Coasting p →
     Stopped v a j p → ⊥
@@ -25,3 +39,84 @@ pub coasts-refused : (v a vm j d1 d2 d3 d4 : Float) → Slow (val v) (val a) (va
     Stopped v a j ((d1, origin), (d2, origin), (d3, origin), (d4, origin)) → ⊥
 coasts-refused v a vm j d1 d2 d3 d4 slow =
     coasting-refused v a vm j _ slow (origin-value, origin-value, origin-value, origin-value)
+
+-- The answer of `accelerates`.
+pub accelerates-refused : ¬ (Stopped slow nought one answer)
+unfolding val finish
+accelerates-refused ends = unfold computes in ends.0
+
+-- Reversed jerks in general, from no acceleration: if a profile stops the axis, the one with the opposite jerks does
+-- not, unless the speed is within a few of the least binary64 numbers.
+abbrev pub Opposite : Profile → Profile → Type 0
+Opposite p q =
+    ((val q.0.0 ≡ val p.0.0) × (val q.0.1 ≡ neg (val p.0.1)))
+    × ((val q.1.0 ≡ val p.1.0) × (val q.1.1 ≡ neg (val p.1.1)))
+    × ((val q.2.0 ≡ val p.2.0) × (val q.2.1 ≡ neg (val p.2.1)))
+    × ((val q.3.0 ≡ val p.3.0) × (val q.3.1 ≡ neg (val p.3.1)))
+
+abbrev end-speed : ℚ → Profile → ℚ
+end-speed v p = (finish (finish (finish (finish (v, 𝟘) p.0) p.1) p.2) p.3).0
+
+mirrored : (v : ℚ) (p q : Profile) → Opposite p q → end-speed v q ≡ v + v - end-speed v p
+unfolding finish
+mirrored v p q ((a1, b1), (a2, b2), (a3, b3), (a4, b4)) =
+    rw (a1, b1, a2, b2, a3, b3, a4, b4) (ring (reify atom) unfold alike in tt)
+
+pub reversed-refused : (v a j : Float) (p q : Profile) → val a ≡ 𝟘 → 1 // (2 ^ 1070) ≤ abs (val v)
+    → Opposite p q → Stopped v a j p → Stopped v a j q → ⊥
+reversed-refused v a j p q az large turned (one, _) (two, _) =
+    let none : (val a * val a) / (nat 2 * val j) ≡ 𝟘 = rw az (ring (reify atom) unfold alike in tt) in
+    let start : (s : Profile) → (finish (finish (finish (finish (val v, val a) s.0) s.1) s.2) s.3).0
+        ≡ end-speed (val v) s =
+      λ s. ap (λ x. (finish (finish (finish (finish (val v, x) s.0) s.1) s.2) s.3).0) az in
+    let ep = ap abs (start p) in
+    let eq = ap abs (start q ∙ mirrored (val v) p q turned) in
+    let x = end-speed (val v) p in
+    let twice : abs (val v + val v) ≤ abs x + abs (val v + val v - x) =
+      O.abs-≤ ℚ_algebra _ _
+        (lin (O.≤-abs ℚ_algebra x & O.≤-abs ℚ_algebra (val v + val v - x)) (reify atom) unfold follows in tt)
+        (lin (O.neg-≤-abs ℚ_algebra x & O.neg-≤-abs ℚ_algebra (val v + val v - x)) (reify atom) unfold follows in tt) in
+    let double : abs (val v) + abs (val v) ≤ abs (val v + val v) =
+      let up = O.≤-abs ℚ_algebra (val v + val v) in
+      let down = O.neg-≤-abs ℚ_algebra (val v + val v) in
+      let half : abs (val v) ≤ abs (val v + val v) * (1 // 2) = O.abs-≤ ℚ_algebra _ _
+        (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt) in
+      lin half (reify atom) unfold follows in tt in
+    lin (one & two & ep & eq & none & twice & double & large) (reify atom) unfold follows in tt
+
+-- A slower stop: if any real stop within the limits takes a time T, the answer takes at most (1 + 2^-49) T + 2^-1072.
+pub slower-refused : (v a vm am j : Float) (p : Profile) (T : ℝ) (f : ℝ → ℝ)
+    → Stops (real v) (real a) (real vm) (real am) (real j) T f → Optimal v a vm am j p
+    → R.◌≤◌ (rat (val p.0.0 + val p.1.0 + val p.2.0 + val p.3.0))
+        (R.◌+◌ (R.◌+◌ T (R.◌*◌ (rat (8 // (2 ^ 52))) T)) (rat (4 // (2 ^ 1074))))
+slower-refused v a vm am j p T f stop (best, least, _, _, close, _) =
+    let below = least.1 T f stop in
+    let c0 : R.◌≤◌ R.𝟘 (rat {R = ℝ} (8 // (2 ^ 52))) = rat_nonneg _ (unfold computes in tt) in
+    let up = O.≤-abs ℝ_algebra (R.◌-◌ (rat (val p.0.0 + val p.1.0 + val p.2.0 + val p.3.0)) best) in
+    let scaled = O.mul_mono ℝ_algebra best T (rat (8 // (2 ^ 52))) c0 below in
+    RR.lin (RR.◌&◌ below (RR.◌&◌ up (RR.◌&◌ close scaled))) (reify RR.atom) unfold RR.follows in tt
+
+-- A false refusal: if any real stop takes at most 7000 s, the state may not be refused as too long. So an
+-- answer and a refusal never both meet the clauses.
+pub refusal-refused : (v a vm am j : Float) (T : ℝ) (f : ℝ → ℝ)
+    → Stops (real v) (real a) (real vm) (real am) (real j) T f → R.◌≤◌ T (rat (nat 7000))
+    → TooLong v a vm am j (Err TrajectoryDuration) → ⊥
+refusal-refused v a vm am j T f stop short (best, least, long) =
+    not-≤_of_< (rat (nat 7000)) best long
+      (RR.lin (RR.◌&◌ (least.1 T f stop) short) (reify RR.atom) unfold RR.follows in tt)
+
+pub answer-or-refusal : (v a vm am j : Float) (p : Profile)
+    → Optimal v a vm am j p → TooLong v a vm am j (Err TrajectoryDuration) → ⊥
+answer-or-refusal v a vm am j p (best, ((f, stop), _), _, short, _, _) refused =
+    refusal-refused v a vm am j best f stop short refused
+
+-- An invalid input (NaN, an infinity, a state or limit out of range) has one answer, and a valid one is never called
+-- invalid.
+pub invalid-settled : (v a vm am j : Float) (r : Result Profile motion-Error)
+    → ¬ (Valid v a vm am j) → Decision v a vm am j r → r ≡ Err InvalidInput
+invalid-settled v a vm am j (Ok p) bad h = absurd (bad h)
+invalid-settled v a vm am j (Err InvalidInput) bad h = refl
+invalid-settled v a vm am j (Err TrajectoryDuration) bad h = absurd (bad h)
+
+pub valid-settled : (v a vm am j : Float) → Valid v a vm am j → ¬ (Decision v a vm am j (Err InvalidInput))
+valid-settled v a vm am j good h = h good
