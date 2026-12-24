@@ -9,7 +9,7 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 **Status:** a first version is built: planning, sampling and the duration, for one joint
 ([`rattle/motion`](../rattle/motion/); what it does and does not do is in *The first version* below). The rest of
 this spec (controller, checking input, recovery) is not built. Position extrema and the first time at a position are
-drafted as a crate of their own ([`rattle/queries`](../rattle/queries/)), not proved yet and not part of the library. **The first version
+built and proved as a crate of their own ([`rattle/queries`](../rattle/queries/)), not yet part of the library. **The first version
 differs from this spec** (details under *Known differences*): jerk-limited position control refuses some inputs that
 have a motion; a state within `τ` past a limit raises that limit on both sides; there is no controller, so no stored
 state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
@@ -118,7 +118,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   Passing a rounded sample back as the new state can replan differently.
 - **Not there:** `validate_input`, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
-  `extrema` and the first time at a position are drafted in `rattle/queries` only (*Questions about a planned motion*).
+  `extrema` and the first time at a position are in `rattle/queries` only (*Questions about a planned motion*).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
   trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
@@ -221,7 +221,7 @@ For `T = 0` the only point is the current state at `0`.
 
 ### Questions about a planned motion: the first version
 
-**Status:** drafted, not proved yet; the rest of this section is what the contract asks for.
+**Status:** built and proved.
 [`rattle/queries`](../rattle/queries/) answers `extrema(trajectory)` and `first_time_at(trajectory, position, after)`
 for the trajectories of `rattle/motion`. It is a crate of its own; the C and Python libraries do not have it yet. Its
 contract differs from the text above and from *What a calculation reports* in these points, each with its reason:

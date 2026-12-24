@@ -117,7 +117,7 @@ use ramps::nat::{ D, at_most, constant, decode, times };
 use crate::leg::{ Leg, forward, legs, lowest, mirrored, origin };
 use crate::number::{ negative, rounded };
 use crate::phases::wellformed;
-#[total] pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>)>
+#[total] pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D)>
   ensures { specs.Opened tr.now result }
   ensures size { specs.Scaled result }
 #[total] pub fn extrema<level l>(tr: &Trajectory) -> Result<Extrema, Error>
@@ -129,10 +129,11 @@ use crate::phases::wellformed;
 == rattle/queries/src/first.rt
 #![dialect(Rattle)]
 use motion::input::Error;
-use motion::sample::{ Trajectory, duration };
+use motion::sample::Trajectory;
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, times };
+use ramps::nat::{ D, constant, decode, times };
 use crate::extrema::open;
+use crate::number::{ leq, nought, rounded, whole };
 use crate::phases::velocity_row;
 use crate::seek::{ Found, seek };
 #[total] pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Result<Option<f64>, Error
@@ -143,15 +144,17 @@ use crate::seek::{ Found, seek };
 == rattle/queries/src/leg.rt
 #![dialect(Rattle)]
 use motion::sample::Trajectory;
-use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
+use ramps::nat::{ D, constant, copy, decode, minus, plus, sub, times };
 use std::marker::Model;
-use crate::number::{ Root, before, high, low, whole };
+use crate::number::{ Root, before, high, leq, low, nought, whole };
 use crate::phases::{ advance, phase };
 ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, 𝟘 };
-#[total] pub fn legs(tr: &Trajectory, j: &D) -> Vec<Leg>
+#[total] pub fn legs(tr: &Trajectory, j: &D) ->(Vec<Leg>, D)
   requires { (j.now.0 ≡ specs.value tr.now.j)
   × (j.now.1 ≤ 1074) }
-  ensures { result ≡ specs.legs tr.now }
+  ensures { result.0 ≡ specs.legs tr.now }
+  ensures end { result.1.0 ≡ specs.finish tr.now }
+  ensures size { result.1.1 ≤ 4398046511104 }
 #[total] pub fn forward(legs: &[Leg]) -> bool
   ensures { result ≡ specs.forward legs.now }
 #[total] pub fn mirror(g: &Leg) -> Leg
@@ -212,7 +215,13 @@ calls extrema::extrema, first::first_time_at
 #![dialect(Rattle)]
 use ramps::nat::{ D, at_most, constant, copy, decode, minus, plus, sub, times };
 use std::marker::Model;
-ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use leb as rat_leb, ◌*◌ as ◌⊠◌, 𝟘 };
+#[total] pub fn leq(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ rat_leb x.now.0 y.now.0 }
+#[total] pub fn nought() -> D
+  ensures { result.0 ≡ 𝟘 }
+  ensures size { result.1 ≡ 0 }
 #[total] pub fn whole(q: &D) -> Root
   requires { q.now.1 ≤ 70368744177664 }
   ensures { result ≡ specs.whole q.now.0 }
@@ -271,9 +280,9 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 
 == rattle/queries/src/seek.rt
 #![dialect(Rattle)]
-use ramps::nat::{ D, at_most, constant, copy, decode, minus, sub, times };
+use ramps::nat::{ D, copy, decode, minus, sub, times };
 use crate::leg::{ Leg, Spot, dip, height, mirror };
-use crate::number::{ high, low, overflow };
+use crate::number::{ high, leq, low, nought, overflow };
 ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
 #[total] pub fn seek(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
   requires { (x.now.1 ≤ 4296)
@@ -4133,11 +4142,11 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   h' L t (rat b) l tb d u go (some s) (T, V, names, there, valley) calm l d u =
   let (a, c, e) =
   valley L t (rat b) l tb d u in
-  elim (and-false (low lo s.1) _ calm) [
-  | inl z ↦ no (low_says lo s.1 T names.1) z a
-  | inr z ↦ elim (and-false (not (low b s.1)) _ z) [
-  | inl y ↦ c (yes (low_says b s.1 T names.1) (not-false _ y))
-  | inr y ↦ no (high_says s.0 x V names.0) y (≤_trans _ _ _ e under')]] free-hit : (b : ℚ) → L ≤ rat b → free g
+  elim (and-false (low lo s.1 && not (low b s.1)) (high s.0 x) calm) [
+  | inl z ↦ elim (and-false (low lo s.1) (not (low b s.1)) z) [
+  | inl y ↦ no (low_says lo s.1 T names.1) y a
+  | inr y ↦ c (yes (low_says b s.1 T names.1) (not-false _ y))]
+  | inr z ↦ no (high_says s.0 x V names.0) z (≤_trans _ _ _ e under')] free-hit : (b : ℚ) → L ≤ rat b → free g
   x lo b ≡ false → Hit (rat b) free-hit b lb h =
   elim (and-false (leb Q0 (height g b ⊟ x)) _ h) [
   | inl z ↦ let down : f (rat b) < X =
@@ -4147,10 +4156,10 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   | inr z ↦ go (dip g) (dip_says g) (not-false _ z)] where go : (d : Option Spot) → Dips g d → dips-to x lo b d
   ≡ true → Hit (rat b) go none _ e =
   absurd (false≢true e) go (some s) (T, V, names, there, valley) e =
-  let (a, r) =
-  and-true (low lo s.1) _ e in
-  let (c, i) =
-  and-true (not (low b s.1)) _ r in
+  let (l, i) =
+  and-true (low lo s.1 && not (low b s.1)) (high s.0 x) e in
+  let (a, c) =
+  and-true (low lo s.1) (not (low b s.1)) l in
   let tb : T < rat b =
   no (low_says b s.1 T names.1) (not-true _ c) in
   (T, yes (low_says lo s.1 T names.1) a, total _ _ tb, subst (λ z. z ≤ X) (sym there) (yes (high_says s.0 x V
@@ -4240,7 +4249,7 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   let n0 : Q0 ≼ Q.nat n =
   rat_reflects Q0 (Q.nat n) (≤_trans _ _ _ K0 big) in
   let (δ, δ0, δ1, small) =
-  small_step (Q.nat n) ε n0 (RatFacts.<_of_not-≤ _ _ ε0) in
+  small_step (Q.nat n) ε n0 ε0 in
   let d0 : 𝟘 < rat δ =
   not-≤_of_< _ _ ((rat-lt ℝ Q0 δ) .0 δ0) in
   let d0' =
@@ -4265,7 +4274,8 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   let q : 𝟘 ≤ rat δ - h =
   lin r (reify atom) unfold follows in
   tt in
-  let u : 𝟘 ≤ 𝟙 - rat δ =
+  let u : ◌≤◌ { R =
+  ℝ } 𝟘 (𝟙 - rat δ) =
   lin d1 (reify atom) unfold follows in
   tt in
   let hh =
@@ -4276,7 +4286,8 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   let two-low : neg (rat δ) ≤ h * h =
   lin (hh & d0') (reify atom) unfold follows in
   tt in
-  let one' : 𝟘 ≤ 𝟙 - h * h =
+  let one' : ◌≤◌ { R =
+  ℝ } 𝟘 (𝟙 - h * h) =
   lin (two-high & d1) (reify atom) unfold follows in
   tt in
   let three-high : h * h * h ≤ rat δ =
@@ -4310,7 +4321,7 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   t0 ≤ rat e) (h0 : f t0 ≤ X) where abbrev I : Type 0 I =
   (q : ℚ)
   × (clear g x lo q ≡ true) past : (i : I) (t : ℝ) → L ≤ t → f t ≤ X → rat i.0 ≤ t past (q, c) t lt ft =
-  stable _ _ λ back. clear-above q c t lt back ft begin : I begin =
+  stable _ _ λ back. clear-above q c t lt back ft abbrev begin : I begin =
   (lo, ap (λ b. b || (not (touches g x lo) && free g x lo lo)) (said (leb_says lo lo) (≤_refl _))) located :
   Sup.Located I (λ i. rat i.0) located p q pq =
   elim (which (clear g x lo q)) [
@@ -4356,7 +4367,7 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   (close' L (total _ _ not-left) (lin (ls & d0') (reify atom) unfold follows in
   tt)) .0 (lin high0 (reify atom) unfold follows in
   tt) in
-  (s, ls, ≤_antisymm _ _ low' high', first, λ b. elim (which (clear g x lo b)) [
+  (s, (ls, ≤_antisymm _ _ low' high', first, λ b. elim (which (clear g x lo b)) [
   | inl c ↦ subst (λ z. Says z (rat b ≤ s)) (sym c) (upper (b, c))
   | inr c ↦ subst (λ z. Says z (rat b ≤ s)) (sym c) λ bs. let (t, lt, tb, ft, strict) =
   clear-hit b c in
@@ -4366,7 +4377,7 @@ mod _ (g : Leg) (x lo : ℚ) where abbrev f : ℝ → ℝ f =
   | inl tb' ↦ tb' (≤_trans _ _ _ bs st)
   | inr ft' ↦ let e : t ≡ s =
   ≤_antisymm _ _ (≤_trans _ _ _ tb bs) st in
-  ft' (subst (λ z. X ≤ f z) (sym e) high')]])
+  ft' (subst (λ z. X ≤ f z) (sym e) high')]]))
 
 == rattle/queries/lemmas/Numbers.antt
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, stable, total, ◌<◌,
@@ -4384,10 +4395,14 @@ from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌
   , ◌≤◌ as ◌≼◌
 from reals.Solver.Order use mul_cancel, ≤_of_squares
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, false, not, true, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Lift, false, not, true, ◌&&◌, ◌||◌
 from std.Bool use false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+abbrev pub lift : { A : Type 0 } → A → Lift { 0, 1 } A
+lift a =
+  record { lower =
+  a }
 pub which : (b : Bool) → (b ≡ true)
   ⊎ (b ≡ false)
 which true =
@@ -4703,7 +4718,7 @@ from Rattle.motion.specs use sign
 from Rattle.queries.specs.Along use along
 from Rattle.queries.specs.Points use On, Somewhere
 from Rattle.queries.specs.Lemmas.Dips use Dips, Names, at, dip_says, height_is
-from Rattle.queries.specs.Lemmas.Numbers use Means, before_says, denied, high_says, leb_says, low_says,
+from Rattle.queries.specs.Lemmas.Numbers use Means, before_says, denied, high_says, leb_says, lift, low_says,
   means_whole, no, rneg, said, which, yes
 from Rattle.queries.specs.Model use Leg, Spot, before, better, dip, dipped, end-of, forward, height, high, low
   , lowest, lowest-on, mirror, mirrored, start-of, swap, whole
@@ -4727,8 +4742,8 @@ Bottom g s =
 abbrev Taken : Spot → Spot → (T V T' V' : ℝ) → Type 1
 Taken s t T V T' V' =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (better s t ≡ s)
-  × Lift (V ≤ V')) (Lift { 0, 1 } (better s t ≡ t)
-  × Lift (V' ≤ V))
+  × Lift { 0, 1 } (V ≤ V')) (Lift { 0, 1 } (better s t ≡ t)
+  × Lift { 0, 1 } (V' ≤ V))
 better_says : (s t : Spot) (T V T' V' : ℝ) → Names s T V → Names t T' V' → Taken s t T V T' V'
 better_says s t T V T' V' (v, _, f) (v', _, f') =
   let h =
@@ -4822,7 +4837,7 @@ pub lowest_says : (all gs : List Leg) (s : Spot) (T V : ℝ) → forward gs ≡ 
   × (Y : ℝ)
   × Names (lowest s gs) X Y
   × Somewhere all X Y
-  × Lift (Y ≤ V)
+  × Lift { 0, 1 } (Y ≤ V)
   × ((σ q : ℝ) → Somewhere gs σ q → Y ≤ q)
 lowest_says all [] s T V ahead inside' names there =
   (T, V, names, there, lift (≤_refl V), λ σ q h. absurd h.lower)
@@ -4964,7 +4979,7 @@ mod _ (x : Root) (X : ℝ) (is : Means x X) (y : ℚ) (y0 : 𝟘 < rat y) (P : �
   y) z ≡ false) e small) in
   elim sign' [
   | inl (up, _) ↦ absurd (false≢true (sym down ∙ up))
-  | inr (_, word) ↦ inr (zero-out (total _ _ (no (low_says Q0 x X is) down)), m, floor, word)]] pub
+  | inr (_, word) ↦ inr (zero-out (total _ _ (no (low_says Q0 x X is) down)), (m, floor, word))]] pub
   refused_says : Rounded x y none → TooLarge P refused_says large =
   elim (which (low Q0 x)) [
   | inl up ↦ let e : size x ≡ x =
@@ -4986,7 +5001,7 @@ from Rattle.motion.specs use Phase, State3, enter, full
 from Rattle.queries.specs.Along use along
 from Rattle.queries.specs.Lemmas.Dips use at, height_is
 from Rattle.queries.specs.Lemmas.First use Start, hits-hit, hits-never, start
-from Rattle.queries.specs.Lemmas.Numbers use Says, leb_says, no, rneg, rsub, which, yes
+from Rattle.queries.specs.Lemmas.Numbers use Says, leb_says, lift, no, rneg, rsub, which, yes
 from Rattle.queries.specs.Lemmas.Points use mirror-along
 from Rattle.queries.specs.Lemmas.Round use floor_says, scaled
 from Rattle.queries.specs.Model use Leg, Met, Sought, Struck, clear, forward, height, later, legs-from, mirror
@@ -5004,7 +5019,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 abbrev pub Timed : ℚ → seek-Found → ℝ → Type 1
 Timed j Never σ =
-  Lift ⊥
+  Lift { 0, 1 } ⊥
 Timed j (At w) σ =
   (S : ℝ) → rat j * S ≡ σ → Floor w S
 Timed j Beyond σ =
@@ -5036,14 +5051,14 @@ mod _ (j : ℚ) (j0 : 𝟘 < rat j) where abbrev Part : Leg → ℚ → ℝ → 
   small, last) =
   let (t0, l0, e0, d0) =
   hits-hit g x lo le h in
-  let (s, ls, fs, first, ok) =
+  let (s, (ls, fs, first, ok)) =
   start g x lo high0 g.3 t0 l0 e0 d0 in
   (s, ((lift ls, lift (≤_trans _ _ _ (first t0 l0 d0) e0), fs), lift ls, λ t (l, _, is) _. first t l.lower (
   same≤ is)), λ S scale. floor_says S (λ q. clear g x lo (q ⊠ j)) (λ q. scaled (clear g x lo (q ⊠ j)) q j S s
   j0 scale (ok (q ⊠ j))) w last small) struck_says g x lo le high0 Beyond (h, large) =
   let (t0, l0, e0, d0) =
   hits-hit g x lo le h in
-  let (s, ls, fs, first, ok) =
+  let (s, (ls, fs, first, ok)) =
   start g x lo high0 g.3 t0 l0 e0 d0 in
   (s, ((lift ls, lift (≤_trans _ _ _ (first t0 l0 d0) e0), fs), lift ls, λ t (l, _, is) _. first t l.lower (
   same≤ is)), λ S scale. yes (scaled (clear g x lo (overflow ⊠ j)) overflow j S s j0 scale (ok (overflow ⊠ j))
@@ -5096,9 +5111,9 @@ mod _ (j : ℚ) (j0 : 𝟘 < rat j) where abbrev Part : Leg → ℚ → ℝ → 
   go r h where least : (s : ℝ) → ((t : ℝ) → Q t X → F ≤ t → s ≤ t) → (t : ℝ) → Either P Q t X → F ≤ t → s ≤ t
   least s first t (inl p) l =
   absurd (none' t p l) least s first t (inr q) l =
-  first t q l go : (r : seek-Found) → Outcome Q X F j r → Outcome (Either P Q) X F j r go Never h t (inl p) l =
-  none' t p l go Never h t (inr q) l =
-  h t q l go (At w) (s, (q, l, first), timed) =
+  first t q l go : (r : seek-Found) → Outcome Q X F j r → Outcome (Either P Q) X F j r go Never h =
+  λ t e l. elim e [inl p ↦ none' t p l
+  | inr q ↦ h t q l] go (At w) (s, (q, l, first), timed) =
   (s, (inr q, l, least s first), timed) go Beyond (s, (q, l, first), timed) =
   (s, (inr q, l, least s first), timed) join-first : (P Q : ℝ → ℝ → Type 1) (X F : ℝ) → ((t u : ℝ) → P t X → Q
   u X → t ≤ u) → (r : seek-Found) → r ≢ Never → Outcome P X F j r → Outcome (Either P Q) X F j r join-first P Q
@@ -5113,14 +5128,18 @@ mod _ (j : ℚ) (j0 : 𝟘 < rat j) where abbrev Part : Leg → ℚ → ℝ → 
   (s, (inl p, l, least s p first), timed) part-on : (g : Leg) (X : ℝ) (from' : ℚ) (r : seek-Found) → Outcome (
   Part g (later g.2 from')) X (rat (later g.2 from')) j r → Outcome (On g) X (rat from') j r part-on g X from'
   r h =
-  go r h where bounds =
+  go r h where bounds : (rat { R =
+  ℝ } g.2 ≤ rat (later g.2 from'))
+  × (rat { R =
+  ℝ } from' ≤ rat (later g.2 from'))
+  × ((y : ℝ) → rat g.2 ≤ y → rat from' ≤ y → rat (later g.2 from') ≤ y) bounds =
   later-is g.2 from' into : (t : ℝ) → On g t X → rat from' ≤ t → Part g (later g.2 from') t X into t (l, e, is
   ) f =
   (lift (bounds.2 t l.lower f), e, sym is) least : (s : ℝ) → ((t : ℝ) → Part g (later g.2 from') t X → rat (
   later g.2 from') ≤ t → s ≤ t) → (t : ℝ) → On g t X → rat from' ≤ t → s ≤ t least s first t p f =
   first t (into t p f) (into t p f) .0.lower go : (r : seek-Found) → Outcome (Part g (later g.2 from')) X (rat
-  (later g.2 from')) j r → Outcome (On g) X (rat from') j r go Never h t p f =
-  h t (into t p f) (into t p f) .0.lower go (At w) (s, ((l, e, is), _, first), timed) =
+  (later g.2 from')) j r → Outcome (On g) X (rat from') j r go Never h =
+  λ t p f. h t (into t p f) (into t p f) .0.lower go (At w) (s, ((l, e, is), _, first), timed) =
   (s, ((lift (≤_trans _ _ _ bounds.0 l.lower), e, sym is), lift (≤_trans _ _ _ bounds.1 l.lower), least s first
   ), timed) go Beyond (s, ((l, e, is), _, first), timed) =
   (s, ((lift (≤_trans _ _ _ bounds.0 l.lower), e, sym is), lift (≤_trans _ _ _ bounds.1 l.lower), least s first
@@ -5210,6 +5229,10 @@ phases tr =
 abbrev pub legs : sample-Trajectory → List Leg
 legs tr =
   legs-from (phases tr) (initial tr) 𝟘
+abbrev pub finish : sample-Trajectory → ℚ
+finish tr =
+  𝟘 ⊞ (phase tr 0) .0 ⊞ (phase tr 1) .0 ⊞ (phase tr 2) .0 ⊞ (phase tr 3) .0 ⊞ (phase tr 4) .0 ⊞ (phase tr 5) .0
+  ⊞ (phase tr 6) .0
 abbrev pub Passes : sample-Trajectory → ℝ → ℝ → Type 1
 Passes tr t p =
   Somewhere (legs tr) (rat (value tr.j) ⊛ t) (rat (six-jj tr) ⊛ p)
@@ -5236,26 +5259,26 @@ Greatest tr m s =
   × ((t p : ℝ) → Passes tr t p → p ≤ℝ m)
 abbrev pub Extremes : sample-Trajectory → Result extrema-Extrema input-Error → Type 1
 Extremes tr (Ok out) =
-  Lift (Motion tr)
+  Lift { 0, 1 } (Motion tr)
   × ((m : ℝ)
   × (s : ℝ)
   × Least tr m s
-  × Lift (Rounds out.least m)
-  × Lift (Rounds out.least_at s))
+  × Lift { 0, 1 } (Rounds out.least m)
+  × Lift { 0, 1 } (Rounds out.least_at s))
   × ((m : ℝ)
   × (s : ℝ)
   × Greatest tr m s
-  × Lift (Rounds out.greatest m)
-  × Lift (Rounds out.greatest_at s))
+  × Lift { 0, 1 } (Rounds out.greatest m)
+  × Lift { 0, 1 } (Rounds out.greatest_at s))
 Extremes tr (Err InvalidInput) =
-  ◌⊎◌ { 1, 1 } (Lift (¬ (Motion tr))) (Lift (Motion tr)
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Motion tr))) (Lift { 0, 1 } (Motion tr)
   × ((t : ℝ)
   × (p : ℝ)
-  × Passes tr t p
-  × Lift (TooLarge p
+  × ◌⊎◌ { 1, 1 } (Least tr p t) (Greatest tr p t)
+  × Lift { 0, 1 } (TooLarge p
   ⊎ TooLarge t)))
 Extremes tr (Err TrajectoryDuration) =
-  Lift ⊥
+  Lift { 0, 1 } ⊥
 abbrev pub Asked : sample-Trajectory → Float → Float → Type 0
 Asked tr x from' =
   Motion tr
@@ -5267,7 +5290,7 @@ number x =
 abbrev pub First : sample-Trajectory → Float → Float → ℝ → Type 1
 First tr x from' s =
   Passes tr s (number x)
-  × Lift (number from' ≤ℝ s)
+  × Lift { 0, 1 } (number from' ≤ℝ s)
   × ((t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → s ≤ℝ t)
 abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
 Nowhere tr x from' =
@@ -5282,41 +5305,52 @@ Ending tr T =
   rat (value tr.j) ⊛ T ≡ rat (length-of tr)
 abbrev pub Answered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
 Answered tr x from' (Ok (some t)) =
-  Lift (Asked tr x from')
+  Lift { 0, 1 } (Asked tr x from')
   × ((s : ℝ)
-  × Lift (Rounds t s)
+  × Lift { 0, 1 } (Rounds t s)
   × ◌⊎◌ { 1, 1 } (First tr x from' s) (Nowhere tr x from'
-  × Lift (Targeted tr x from')
+  × Lift { 0, 1 } (Targeted tr x from')
   × Ending tr s))
 Answered tr x from' (Ok none) =
-  Lift (Asked tr x from')
+  Lift { 0, 1 } (Asked tr x from')
   × Nowhere tr x from'
-  × Lift (¬ (Targeted tr x from'))
+  × Lift { 0, 1 } (¬ (Targeted tr x from'))
 Answered tr x from' (Err InvalidInput) =
-  ◌⊎◌ { 1, 1 } (Lift (¬ (Asked tr x from'))) (Lift (Asked tr x from')
+  ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (¬ (Asked tr x from'))) (Lift { 0, 1 } (Asked tr x from')
   × ((s : ℝ)
-  × Lift (TooLarge s)
+  × Lift { 0, 1 } (TooLarge s)
   × ◌⊎◌ { 1, 1 } (First tr x from' s) (Nowhere tr x from'
-  × Lift (Targeted tr x from')
+  × Lift { 0, 1 } (Targeted tr x from')
   × Ending tr s)))
 Answered tr x from' (Err TrajectoryDuration) =
-  Lift ⊥
+  Lift { 0, 1 } ⊥
 abbrev pub Opened : sample-Trajectory → Option ((ℚ
   × ℕ)
-  × List Leg) → Type 0
+  × List Leg
+  × (ℚ
+  × ℕ)) → Type 0
 Opened tr none =
   ¬ (Motion tr)
-Opened tr (some (j, all)) =
+Opened tr (some (j, all, end)) =
   Motion tr
   × (j.0 ≡ value tr.j)
   × (all ≡ legs tr)
+  × (end.0 ≡ finish tr)
 abbrev pub Scaled : Option ((ℚ
   × ℕ)
-  × List Leg) → Type 0
+  × List Leg
+  × (ℚ
+  × ℕ)) → Type 0
 Scaled none =
   ⊤
-Scaled (some (j, all)) =
-  j.1 ≤ 1074
+Scaled (some (j, all, end)) =
+  (j.1 ≤ 1074)
+  × (end.1 ≤ 4398046511104)
+abbrev pub Final : sample-Trajectory → ℚ → ℚ → ℚ → Type 0
+Final tr p F end =
+  (velocity_row tr.row ≡ false)
+  × (p ≡ value tr.pf)
+  × (F ≼ end)
 
 == rattle/queries/specs/Model.antt
 from Prim.Native.Nat use ◌^◌
@@ -5531,7 +5565,7 @@ On g σ q =
   × (q ≡ along g (σ - rat g.2))
 abbrev pub Somewhere : List Leg → ℝ → ℝ → Type 1
 Somewhere [] σ q =
-  Lift ⊥
+  Lift { 0, 1 } ⊥
 Somewhere (g ∷ gs) σ q =
   ◌⊎◌ { 1, 1 } (On g σ q) (Somewhere gs σ q)
 

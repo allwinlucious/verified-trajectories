@@ -18,7 +18,7 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "ffi")
+OVER = ("motion", "ffi", "queries")
 
 
 class Lock(unittest.TestCase):

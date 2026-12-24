@@ -1,7 +1,7 @@
 # queries: questions about a planned motion
 
-**Status: a draft, not proved and not compiled yet.** The code, contracts and lemmas are written, but no check of the crate has passed.
-The proofs of the code itself are missing. What is said below about proofs is the plan until this line is gone.
+**Status:** proved down to the binary64 words it returns, with no axiom and no unproved module. Not yet part of the C and Python
+libraries (*Wiring it in*).
 
 Two questions about the trajectory words that [`motion::plan`](../motion/src/plan.rt) returns, as
 [library-and-online-loop.md](../../spec/library-and-online-loop.md) asks for them:
@@ -20,6 +20,7 @@ Two questions about the trajectory words that [`motion::plan`](../motion/src/pla
 | [specs/Lib.antt](specs/Lib.antt) | what the two functions promise about the motion over the reals: start with `Extremes` and `Answered` |
 | [specs/Model.antt](specs/Model.antt) | what the code computes, as functions over the rationals |
 | [lemmas/](lemmas/) | that those functions give the truth about the real motion |
+| [proofs/](proofs/) | that the code computes them, and so keeps the two contracts ([Answers.antt](proofs/Answers.antt), [Public.antt](proofs/Public.antt)) |
 
 ## What is promised
 
@@ -36,7 +37,8 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
 * **The target.** In position control the phases end within the solver's tolerance of `pf`. If `position = pf`, `after` is not past the
   end and the motion is not at `pf` in between, the answer is the end time. The contract states this case apart (`Targeted`).
 * **Errors** hold only for words that are not a motion (`Motion`: `motion`'s own rules, and no phase of negative
-  length), a position or time that is not a number to ask about (`Asked`), or an answer from the overflow threshold on (`TooLarge`).
+  length), a position or time that is not a number to ask about (`Asked`), or an answer from the overflow threshold on (`TooLarge`):
+  for `extrema` a least or greatest position or its time, for `first_time_at` the time.
 
 If an extremum is taken more than once, the contract allows any of the times. The code gives the earliest leg's.
 
@@ -56,6 +58,14 @@ In the scale `σ = j·t` the state on a leg is `(a, w, q)` and the position is `
 The proof that `clear` is right needs the first time as a real number: it is the supremum of the `b` that are clear
 ([First.antt](lemmas/First.antt)), and continuity of the cubic puts it at the height `x`.
 
+## Tests
+
+[`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
+the extrema from enclosed square roots, the first time by counting roots (Sturm). The program `queries_cli` agrees with it on all
+3,106 generated cases: 2,106 of trajectory words, forged ones included, and 1,000 inputs to `motion::plan`, which
+plans 969 of them.
+[`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers.
+
 ## Wiring it in
 
 Nothing in `motion`, `ffi`, `include/` or `python/` knows this crate yet.
@@ -64,7 +74,7 @@ Nothing in `motion`, `ffi`, `include/` or `python/` knows this crate yet.
    changes). Then delete `src/phases.rt` and the proofs that only it needs, and import the four from `motion::sample`.
    Also state in `specs.Safe` that no phase of a planned trajectory has a negative length. `motion` proves that on every row
    (`Lengths` in its proofs) but its contract does not say it, so nothing proved here excludes that a planned motion is refused.
-   The tests check it.
+   The tests check it: `queries` refuses none of the motions that `plan` returns there.
 2. **`rattle/ffi`**: add `//queries` to the deps, and two functions in the manner of `motion_sample`:
    `motion_extrema(trajectory, out: *mut Extrema) -> u32` and
    `motion_first_time_at(trajectory, position, after, found: *mut u32, out: *mut f64) -> u32`. `Extrema` is `#[repr(C)]`: four
