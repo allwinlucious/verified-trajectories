@@ -367,27 +367,47 @@ def read_velocity_cases(path):
         if line.startswith("#") or not line.strip():
             continue
         i, kind, *xs = line.split()
+        require(i not in cases, f"{path}: {i}: duplicate case ID")
         cases[i] = (kind, *map(float, xs))
     return cases
 
 
 def read_velocity_results(path, cases, ruckig):
+    if not ruckig:
+        return read_velocity_output(path, cases)
     out = {}
     for line in open(path):
         if line.startswith("#") or not line.strip():
             continue
         i, status, t, a, v_end = line.split()
-        if not ruckig and status not in ("ok", "none", *ERRORS):
-            raise ValueError(f"unknown status {status!r} for case {i}")
         t, a, v_end = float(t), float(a), float(v_end)
-        if ruckig:
-            ok = int(status) >= 0
-            kind, *_, t_f = cases[i]
-            if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
-                ok = False
-            out[i] = (ok, t, a, v_end, int(status))
-        else:
-            out[i] = (status == "ok", t, a, v_end, None, status)
+        ok = int(status) >= 0
+        kind, *_, t_f = cases[i]
+        if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
+            ok = False
+        out[i] = (ok, t, a, v_end, int(status))
+    return out
+
+
+def read_velocity_output(path, cases):
+    """The binary's rows: known IDs, one each, finite numbers, zeros in a refusal and the endpoint it computes."""
+    out = {}
+    for lineno, (i, *tokens) in rows(path):
+        try:
+            require(i in cases, "unexpected result ID")
+            require(i not in out, "duplicate result ID")
+            require(len(tokens) == 4, "incorrect output width")
+            status = tokens[0]
+            require(status in ("ok", "none", *ERRORS), f"unknown status {status!r}")
+            t, a, v_end = numbers(tokens[1:])
+            if status == "ok":
+                # The same two binary64 operations as in rattle/velocity/src/main.rt.
+                require(v_end == cases[i][1] + a * t, "incorrect reported endpoint")
+            else:
+                require(not any((t, a, v_end)), "nonzero number in a refusal")
+        except ValueError as error:
+            raise ValueError(f"{path}:{lineno} ({i}): {error}") from error
+        out[i] = (status == "ok", t, a, v_end, None, status)
     return out
 
 
@@ -502,6 +522,7 @@ def velocity_markdown(name, r, worst_opt, n_cases):
 
 def check_velocity_file(cases_path, results_path, ruckig, name="Implementation"):
     cases = read_velocity_cases(cases_path)
+    require(bool(cases), f"{cases_path}: no cases")
     report, worst = check_velocity_results(cases, read_velocity_results(results_path, cases, ruckig))
     return report, worst, len(cases), velocity_markdown(name, report, worst, len(cases))
 
@@ -556,7 +577,7 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
         check_item(peak, over <= 4 * ULP * v_max, i, f"peak={v_peak!r}")
         if ts > 0:
             ulps = float(abs(Decimal(t) - ts) / ts) / ULP
-            worst = max(worst, (ulps, i))
+            worst = max(worst, (ulps, i), key=lambda pair: pair[0])
             check_item(f"|T − T*| ≤ {4} ulp · T*", ulps <= 4, i, f"{ulps:.2f} ulp")
     spec = "position-1dof.md" if problem == "position" else "jerk-velocity-1dof.md"
     lines = [f"# {name} against spec/{spec}", "", f"{len(cases)} cases, {skipped} outside "
@@ -1451,7 +1472,21 @@ STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
 ORACLE_PROGRAMS = STRICT_PROGRAMS + ("sync", "position_state_feasible")
 
 
+def matched(cases_path, results_path):
+    """Requires cases, exactly one result for each, and finite numbers in every motion that Ruckig returned."""
+    with open(cases_path) as case_file, open(results_path) as result_file:
+        cases, results = parse_rows(case_file), parse_rows(result_file)
+    require(bool(cases), f"{cases_path}: no cases")
+    odd = sorted(cases.keys() ^ results.keys())
+    require(not odd, f"{results_path}: {len(odd)} missing or unknown result(s), first ID {odd[0] if odd else ''}")
+    for key, (code, *fields) in results.items():
+        require(int(code) < 0 or all(math.isfinite(float(x)) for x in fields), f"{results_path}: {key}: nonfinite number")
+
+
 def main(argv=None):
+    if not __debug__:
+        print("check.py uses assert in its self-tests: run it without -O", file=sys.stderr)
+        return 2
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "selftest":
         if len(argv) != 2 or argv[1] not in SELFTESTS:
@@ -1488,6 +1523,7 @@ def main(argv=None):
         if program not in ORACLE_PROGRAMS:
             print(f"{args.program}: no Ruckig comparison", file=sys.stderr)
             return 2
+        matched(args.cases, args.results)
         if program == "velocity":
             report, worst, count, text = check_velocity_file(args.cases, args.results, True, args.name)
             if args.report:

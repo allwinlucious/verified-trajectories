@@ -6,7 +6,8 @@
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Every planned motion is
 sampled and checked: it starts at the current state, stays within the limits and ends on the
-target. Durations are compared with Ruckig, used through its public interface.
+target. Durations are compared with Ruckig, used through its public interface. A case may be refused
+only where its solver's spec asks for that error, and every case needs its row from Ruckig.
 """
 import math
 import random
@@ -16,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import common  # noqa: E402
 import motion  # noqa: E402
 
 KINDS = ("fastest", "jerk", "vstate", "pstate", "position", "pjstate", "pjgeneral", "shifted")
@@ -86,13 +88,51 @@ def oracle_line(name, kind, c):
     return " ".join([name, kind] + [repr(float(x)) for x in values])
 
 
+def expected_error(name, kind, c):
+    """The error that the spec of the case's solver asks for, or None."""
+    _, kind, *values = oracle_line(name, kind, c).split()
+    x = tuple(map(float, values))
+    if kind == "fastest":
+        error = common.velocity_error(kind, *x)
+    elif kind == "position" and x[3] == 0:
+        error = common.position_error((*x[:3], 0.0))
+    else:
+        error = {"jerk": common.scurve_error, "vstate": common.velocity_state_error,
+                 "pstate": common.position_state_error, "position": common.position_jerk_error,
+                 "pjstate": common.position_jerk_state_error,
+                 "pjgeneral": common.position_jerk_general_error}[kind](x)
+    return {None: None, common.INVALID: motion.InvalidInput, common.TOO_LONG: motion.TrajectoryDuration}[error]
+
+
+def read_oracle(path, names):
+    """Ruckig's (result, duration) for each case, and what is wrong with the file."""
+    oracle, wrong = {}, []
+    for line in Path(path).read_text().splitlines():
+        name, result, duration, *_ = line.split()
+        if name in oracle or name not in names:
+            wrong.append(f"{name}: a repeated or unknown row from Ruckig")
+        oracle[name] = (int(result), float(duration))
+        if not math.isfinite(oracle[name][1]):
+            wrong.append(f"{name}: Ruckig's duration is {duration}")
+    return oracle, wrong + [f"{name}: no row from Ruckig" for name in names if name not in oracle]
+
+
 def checks(c, trajectory):
-    """What is wrong with a planned motion, as a list of messages."""
+    """What is wrong with a planned motion, as a list of messages. Raises ValueError for a number that is not finite."""
     (p0, v0, a0), (pf, vf, af) = c["current"], c["target"]
     v, a, j, control = c["v_max"], c["a_max"], c["j_max"], c["control"]
     T = trajectory.duration
+    if not (math.isfinite(T) and T >= 0):
+        raise ValueError(f"the duration is {T}")
+
+    def sample(t):
+        state = trajectory.sample(t)
+        if not all(map(math.isfinite, state)):
+            raise ValueError(f"the sample at {t} is {state}")
+        return state
+
     wrong = []
-    start = trajectory.sample(0.0)
+    start = sample(0.0)
     if start.p != p0 or start.v != v0:
         wrong.append(f"starts at {start}, not at {c['current']}")
     if not math.isinf(j) and start.a != a0:
@@ -101,7 +141,7 @@ def checks(c, trajectory):
     previous, before = start, 0.0
     for k in range(1, SAMPLES + 1):
         t = T * k / SAMPLES
-        s = trajectory.sample(t)
+        s = sample(t)
         if abs(s.a) > a * (1 + 1e-9):
             wrong.append(f"acceleration {s.a} past {a} at {t}")
         if control == "position" and abs(s.v) > v * (1 + 1e-9):
@@ -114,17 +154,20 @@ def checks(c, trajectory):
             wrong.append(f"jerk past {j} at {t}")
         if control == "position" and abs(s.p - previous.p) > scale_v * step * (1 + 1e-6) + 1e-9 * max(1, abs(pf)):
             wrong.append(f"position jumps at {t}")
+        # With |acceleration| <= a, the position is this close to going on at the last speed.
+        drift = s.p - previous.p - previous.v * step
+        if abs(drift) > a * step * step / 2 * (1 + 1e-6) + 1e-9 * max(1, abs(previous.p), abs(pf)):
+            wrong.append(f"position does not follow the velocity at {t}")
         previous, before = s, t
-    end = trajectory.sample(T)
-    after = trajectory.sample(math.nextafter(T, math.inf) + 1e-9)
+    end = sample(T)
+    after = sample(math.nextafter(T, math.inf) + 1e-9)
     tolerance = 1e-6 * max(1.0, a)
     if abs(end.v - vf) > 1e-6 * max(1.0, scale_v) or abs(after.v - vf) > 1e-6 * max(1.0, scale_v):
         wrong.append(f"ends at velocity {end.v}, {after.v}, not {vf}")
-    if control == "position":
-        if abs(end.p - pf) > 1e-6 * max(1.0, abs(pf), scale_v * T):
-            wrong.append(f"ends at position {end.p}, not {pf}")
-        if not math.isinf(j) and abs(after.a - af) > tolerance:
-            wrong.append(f"ends at acceleration {after.a}, not {af}")
+    if not math.isinf(j) and max(abs(end.a - af), abs(after.a - af)) > tolerance:
+        wrong.append(f"ends at acceleration {end.a}, {after.a}, not {af}")
+    if control == "position" and abs(end.p - pf) > 1e-6 * max(1.0, abs(pf), scale_v * T):
+        wrong.append(f"ends at position {end.p}, not {pf}")
     return wrong[:3]
 
 
@@ -145,29 +188,40 @@ def refusals():
 
 
 def check(oracle_path):
-    oracle = {}
-    for line in Path(oracle_path).read_text().splitlines():
-        name, result, duration, *_ = line.split()
-        oracle[name] = (int(result), float(duration))
-    failures, tally, spent, calls = [], Counter(), Counter(), Counter()
-    for name, kind, c in cases():
+    todo = list(cases())
+    oracle, failures = read_oracle(oracle_path, {name: None for name, _, _ in todo})
+    tally, spent, calls = Counter(), Counter(), Counter()
+    if not todo:
+        failures.append("no cases")
+    for name, kind, c in todo:
+        expected = expected_error(name, kind, c)
         row = f"{c['control']}, {'no jerk limit' if math.isinf(c['j_max']) else 'jerk limit'}"
         try:
             started = time.perf_counter()
             trajectory = motion.plan(**c)
             spent[row, kind] += time.perf_counter() - started
             calls[row, kind] += 1
-            wrong = checks(c, trajectory)
         except motion.Error as error:
             tally[f"{kind}: refused ({type(error).__name__})"] += 1
+            if type(error) is not expected:
+                failures.append(f"{name}: refused ({type(error).__name__}), but the spec asks for "
+                                f"{expected.__name__ if expected else 'a motion'}")
             continue
-        failures += [f"{name}: {message}" for message in wrong]
+        if expected:
+            failures.append(f"{name}: planned, but the spec asks for {expected.__name__}")
+        try:
+            failures += [f"{name}: {message}" for message in checks(c, trajectory)]
+            ours = trajectory.duration
+        except ValueError as error:  # motion.Error is one
+            failures.append(f"{name}: {type(error).__name__}: {error}")
+            continue
         tally[f"{kind}: planned"] += 1
-        result, expected = oracle.get(name, (-1, 0.0))
-        if result not in (0, 1):
-            tally[f"{kind}: Ruckig gave no motion"] += 1
+        if name not in oracle:
             continue
-        ours = trajectory.duration
+        result, expected = oracle[name]
+        if result not in (0, 1):
+            failures.append(f"{name}: Ruckig gave no motion to compare with ({result})")
+            continue
         slack = 1e-7 * max(1.0, expected)
         if ours > expected + slack:
             tally[f"{kind}: slower than Ruckig"] += 1
