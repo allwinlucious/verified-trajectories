@@ -1,5 +1,5 @@
-== Rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56
+== depends on
+
 
 == rattle/scurve/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -22,13 +22,6 @@ deps = [
 == rattle/scurve/src/exact.rt
 #![dialect(Rattle)]
 ghost { from Rattle.scurve.specs use number };
-use std::marker::Model;
-ghost
-  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-ghost { from RattleFloats.Ieee use Float };
-ghost { from RattleFloats.Value use IsFinite, val };
-ghost { from RattleTriples.Tests use T };
-ghost { from RattleFloats.Ieee use binary64, fits };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
 #[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
@@ -41,6 +34,14 @@ ghost { from RattleFloats.Ieee use binary64, fits };
   ensures back { result ≡ false → number y.now < number x.now + borrow }
 #[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
   ensures { number result ≡ number x.now * 2 ^ k }
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
 #[total] pub fn minus(x: D) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
@@ -69,6 +70,10 @@ ghost { from RattleFloats.Ieee use binary64, fits };
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
+ghost { from RattleFloats.Ieee use binary64, fits };
 #[total] pub fn within(t: f64, v0: f64, vf: f64, a: f64, j: f64) -> bool
   requires { specs.Exact t
   × specs.Exact v0
@@ -77,11 +82,6 @@ ghost { from RattleFloats.Ieee use binary64, fits };
   × specs.Limit j }
   ensures yes { result ≡ true → specs.Fits t v0 vf a j }
   ensures no { result ≡ false → specs.Over t v0 vf a j }
-#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
-impl Model for D { ghost Value =
-   { ℚ
-  × ℕ }; ghost D =
-   { λ p n e. (specs.dyad p n e, e) }; }
 
 == rattle/scurve/src/lib.rt
 #![targets("x86_64-linux")]
@@ -90,11 +90,11 @@ pub mod exact;
 pub mod motion;
 
 == rattle/scurve/src/main.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
 use scurve::exact;
 use scurve::motion;
 use scurve::motion::{ run_case, Error };
-#![targets("x86_64-linux")]
-#![dialect(Rust)]
 fn main()
 calls motion::Error, motion::run_case
 
@@ -105,6 +105,13 @@ use crate::exact::within;
 ghost { from RattleFloats.Ieee use Float, binary64, eq, fits, le, lt };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from RattleTriples.Tests use T };
+#[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
+impl Model for Profile { ghost Value =
+   { Float
+  × Float
+  × Float }; ghost Profile =
+   { λ t r k. (t, r, k) }; }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 #[total] pub fn with_duration<level l>(t_f: f64, v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Option<
   Profile>, Error>
   where l >= 1, logic l
@@ -123,13 +130,6 @@ ghost { from RattleTriples.Tests use T };
   where l >= 1, logic l
   ensures answer { specs.Answer v0 vf a_max j_max t_f result }
   ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
-#[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
-impl Model for Profile { ghost Value =
-   { Float
-  × Float
-  × Float }; ghost Profile =
-   { λ t r k. (t, r, k) }; }
-#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/scurve/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌

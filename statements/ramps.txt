@@ -1,5 +1,5 @@
-== Rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56
+== depends on
+
 
 == rattle/ramps/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -13,6 +13,11 @@ deps = ["@rattle//library/std"],
 #![dialect(Rattle)]
 use std::marker::Owns;
 ghost { from reals.Rational.Rat use ℚ, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+#[derive(Drop)] pub struct Exact(());
+unsafe impl Owns for Exact { ghost Value =
+   { ℚ }; ghost decode =
+   { λ _ model. specs.read model }; ghost definition =
+   { specs.owns_nothing }; }
 #[total] #[inline] pub fn copy(x: &Exact) -> Exact
   ensures { result ≡ x.now }
 #[total] #[inline] pub fn negated(x: &Exact) -> Exact
@@ -27,22 +32,19 @@ ghost { from reals.Rational.Rat use ℚ, neg, ◌//◌, ◌-◌ as ◌⊟◌, �
   ensures { result ≡ specs.value bits }
 #[total] #[inline] pub fn dyadic(n: u64, e: u64) -> Exact
   ensures { result ≡ n // (2 ^ e) }
-#[derive(Drop)] pub struct Exact(());
-unsafe impl Owns for Exact { ghost Value =
-   { ℚ }; ghost decode =
-   { λ _ model. specs.read model }; ghost definition =
-   { specs.owns_nothing }; }
 
 == rattle/ramps/src/guess.rt
 #![dialect(Rust)]
+type Twice =
+  (f64, f64);
 #[total] pub fn guesses(shape: u64, given:(u64, u64, u64, u64, u64, u64, bool)) ->(u64, u64, u64)
+pub type Lead =
+  (f64, f64, i64);
 #[total] pub fn power(k: i64) -> f64
 #[total] pub fn lead(minus: bool, m: &[u64], up: u64, down: u64) -> Lead
 #[total] pub fn wide(minus: bool, m: u128, up: u64, down: u64) -> Lead
 #[total] pub fn change(from: u64, to: u64) -> f64
 #[total] pub fn aside(b: u64, c: u64, change: f64, from: u64, to: u64, j: u64) -> u64
-pub type Lead =
-  (f64, f64, i64);
 
 == rattle/ramps/src/input.rt
 #![dialect(Rattle)]
@@ -152,6 +154,13 @@ use std::marker::Model;
 ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
 ghost
   { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
+  { (up ≤ e)
+  × (down ≤ e) }, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
 #[total] pub fn minus(x: D) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
@@ -186,13 +195,6 @@ ghost
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
 #[total] pub fn lead(x: &D) -> crate::guess::Lead
-#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
-  { (up ≤ e)
-  × (down ≤ e) }, }
-impl Model for D { ghost Value =
-   { ℚ
-  × ℕ }; ghost D =
-   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
 
 == rattle/ramps/src/near.rt
 #![dialect(Rattle)]
@@ -200,6 +202,14 @@ use crate::exact::{ self, Exact };
 use std::marker::Model;
 ghost { from Rattle.ramps.specs use Close, Known, Near, Within_two };
 ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+#[derive(Drop)] #[total] pub struct N { minus: bool, m: u128, up: u64, down: u64, k: u128, exact: Exact, ghost
+  small: { (m < 2 ^ 125)
+  × (k ≤ 2 ^ 126) }, ghost low: { (up ≤ 2 ^ 62)
+  × (down ≤ 2 ^ 62) }, ghost near:
+  { Near minus m up down k exact }, }
+impl Model for N { ghost Value =
+   { ℚ }; ghost N =
+   { λ minus m up down k exact. exact }; }
 #[total] #[inline(always)] pub fn times(x: &N, y: &N) -> N
   ensures { result ≡ x.now ⊠ y.now }
 #[total] pub fn plus(x: &N, y: &N) -> N
@@ -218,14 +228,6 @@ ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg, ◌//◌, ◌-◌ as 
 #[total] pub fn at_most(x: &N, y: &N) -> Option<bool>
   ensures { Known result (qleb x.now y.now) }
 #[total] pub fn lead(x: &N) -> crate::guess::Lead
-#[derive(Drop)] #[total] pub struct N { minus: bool, m: u128, up: u64, down: u64, k: u128, exact: Exact, ghost
-  small: { (m < 2 ^ 125)
-  × (k ≤ 2 ^ 126) }, ghost low: { (up ≤ 2 ^ 62)
-  × (down ≤ 2 ^ 62) }, ghost near:
-  { Near minus m up down k exact }, }
-impl Model for N { ghost Value =
-   { ℚ }; ghost N =
-   { λ minus m up down k exact. exact }; }
 
 == rattle/ramps/specs/Exact.antt
 from native.Rat use den, num_down, num_up

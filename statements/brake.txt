@@ -1,5 +1,5 @@
-== Rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56
+== depends on
+
 
 == rattle/brake/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -39,10 +39,10 @@ ghost { from std.Bool use cond };
 
 == rattle/brake/src/guess.rt
 #![dialect(Rust)]
-#[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) ->(f64, f64, f64)
-#[inline(always)] #[total] pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice
 type Twice =
   (f64, f64);
+#[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) ->(f64, f64, f64)
+#[inline(always)] #[total] pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice
 
 == rattle/brake/src/lib.rt
 #![targets("x86_64-linux")]
@@ -54,9 +54,9 @@ mod nat;
 mod quick;
 
 == rattle/brake/src/main.rt
-use brake::motion::{ Error, stop };
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+use brake::motion::{ Error, stop };
 fn main()
 calls motion::Error, motion::stop
 
@@ -66,6 +66,12 @@ use std::marker::Model;
 use crate::check::{ headroom, short_enough };
 use crate::quick::attempt;
 ghost { from RattleFloats.Ieee use Float };
+#[derive(Copy, Clone, Drop)] pub struct Profile { pub d1: f64, pub j1: f64, pub d2: f64, pub j2: f64, pub d3:
+  f64, pub j3: f64, pub d4: f64, pub j4: f64, }
+impl Model for Profile { ghost Value =
+   { specs.Profile }; ghost Profile =
+   { λ d1 j1 d2 j2 d3 j3 d4 j4. ((d1, j1), (d2, j2), (d3, j3), (d4, j4)) }; }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 #[total] pub fn stop<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   ensures decision { specs.Decision v0 a0 v_max a_max j result }
@@ -79,19 +85,10 @@ ghost { from RattleFloats.Ieee use Float };
   ensures stops { specs.OnOk (λ p. specs.Stopped v0 a0 j p) result }
   ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
   ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
-#[derive(Copy, Clone, Drop)] pub struct Profile { pub d1: f64, pub j1: f64, pub d2: f64, pub j2: f64, pub d3:
-  f64, pub j3: f64, pub d4: f64, pub j4: f64, }
-impl Model for Profile { ghost Value =
-   { specs.Profile }; ghost Profile =
-   { λ d1 j1 d2 j2 d3 j3 d4 j4. ((d1, j1), (d2, j2), (d3, j3), (d4, j4)) }; }
-#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/brake/src/nat.rt
 #![dialect(Rattle)]
 ghost { from Rattle.brake.specs use number };
-use std::marker::Model;
-ghost
-  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
 #[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
@@ -104,6 +101,14 @@ ghost
   ensures back { result ≡ false → number y.now < number x.now + borrow }
 #[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
   ensures { number result ≡ number x.now * 2 ^ k }
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
 #[total] pub fn minus(x: D) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
@@ -132,11 +137,6 @@ ghost
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
-#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
-impl Model for D { ghost Value =
-   { ℚ
-  × ℕ }; ghost D =
-   { λ p n e. (specs.dyad p n e, e) }; }
 
 == rattle/brake/src/quick.rt
 #![dialect(Rust)]
