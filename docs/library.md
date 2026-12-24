@@ -5,6 +5,11 @@
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
 answer raise `motion.InvalidInput` or `motion.TrajectoryDuration` (in C, a status code).
 
+## Install it
+
+[Installing the library](install.md) covers the packaged shared library, header and Python wheel, which need no
+Rattle, and their platform limits.
+
 ## Build it
 
 Build the shared library once, on x86-64 Linux or emulated. It needs the Rattle compiler
