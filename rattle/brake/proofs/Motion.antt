@@ -872,6 +872,71 @@ mod _ (aMax j : ℝ) (ha : 𝟘 < aMax) (hj : 𝟘 < j) where
           least_neg T (λ s. neg (a s)) st' in
       (((λ s. neg (a_neg s), stop_pos), least_pos), bound)
 
+  -- While a stop removes the acceleration a0 ≥ 0, the velocity gains at least a0² / (2 j).
+  settled-up : (v0 a0 vMax T : ℝ) (a : ℝ → ℝ) → 𝟘 ≤ a0 → Stops v0 a0 vMax aMax j T a
+      → whole 2 * j * v0 + a0 * a0 ≤ whole 2 * j * vMax
+  settled-up v0 a0 vMax T a up (hT, ua, ha_zero, haT, _, hlip, hvmax, _) =
+      let t0 = a0 * ij in
+      let jt : j * t0 ≡ a0 = to_≡ (lin (multiple a0 (of_≡ hj_inv)) (reify atom) unfold follows in tt) in
+      let t0_nn : 𝟘 ≤ t0 = lin (up ✕ hij0) (reify atom) unfold follows in tt in
+      let lip0T = hlip 𝟘 T (≤_refl 𝟘, hT) (hT, ≤_refl T) in
+      let dT : abs (T - 𝟘) ≡ T =
+        ap abs (ring (reify atom) (unfold alike in tt)) ∙ Ord.abs_of_nonneg ℝ_algebra T hT in
+      let dur : a0 ≤ j * T =
+        lin (lip0T.0 & of_≡ ha_zero & of_≡ haT & multiple j (of_≡ dT)) (reify atom) unfold follows in tt in
+      let t0_T : t0 ≤ T =
+        lin (dur ✕ hij0 & multiple T (of_≡ hj_inv)) (reify atom) unfold follows in tt in
+      let ramp : ℝ → ℝ = λ t. j * (t0 - t) in
+      let ur : Uniform 𝟘 t0 ramp = Uniform-of_lipschitz 𝟘 t0 j ramp (λ x y d _ _ n.
+            (lin (hj0 ✕ n.1) (reify atom) unfold follows in tt,
+             lin (hj0 ✕ n.0) (reify atom) unfold follows in tt)) in
+      let u0 = Uniform-narrow 𝟘 T 𝟘 t0 a (≤_refl 𝟘) t0_T ua in
+      let above : (x : ℝ) → In 𝟘 t0 x → ramp x ≤ a x = λ x hx.
+        let l0 = hlip 𝟘 x (≤_refl 𝟘, hT) (hx.0, ≤_trans x t0 T hx.1 t0_T) in
+        let dx0 : abs (x - 𝟘) ≡ x =
+          ap abs (ring (reify atom) (unfold alike in tt)) ∙ Ord.abs_of_nonneg ℝ_algebra x hx.0 in
+        lin (l0.0 & of_≡ ha_zero & of_≡ jt & multiple j (of_≡ dx0)) (reify atom) unfold follows in tt in
+      let gain : ∫ 𝟘 t0 ramp t0_nn ur ≤ ∫ 𝟘 t0 a t0_nn u0 = ∫_mono 𝟘 t0 ramp a t0_nn ur u0 above in
+      let area = ∫-linear_down j t0 𝟘 t0 t0_nn ur in
+      let reached = antideriv_at T a hT ua t0 (t0_nn, t0_T) in
+      lin ((hvmax t0 (t0_nn, t0_T)).1 ✕ hj0 & gain ✕ hj0 & multiple j (of_≡ area)
+           & multiple j (of_≡ reached) & multiple (j * t0 + a0) (of_≡ jt))
+        (reify atom) unfold follows in tt
+
+  -- A stop exists only from a state within the limits.
+  pub stop_only_within : (v0 a0 vMax T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a
+      → (abs v0 ≤ vMax) × (abs a0 ≤ aMax)
+        × (abs (whole 2 * j * v0 + a0 * abs a0) ≤ whole 2 * j * vMax)
+  stop_only_within v0 a0 vMax T a st =
+      let (hT, ua, ha_zero, haT, habs, hlip, hvmax, hvT) = st in
+      let start = hvmax 𝟘 (≤_refl 𝟘, hT) in
+      let still = antideriv_zero T a hT ua in
+      let push = habs 𝟘 (≤_refl 𝟘, hT) in
+      let v_hi : v0 ≤ vMax = lin (start.1 & of_≡ still) (reify atom) unfold follows in tt in
+      let v_lo : neg v0 ≤ vMax = lin (start.0 & of_≡ still) (reify atom) unfold follows in tt in
+      (Ord.abs-≤ ℝ_algebra _ _ v_hi v_lo,
+       Ord.abs-≤ ℝ_algebra _ _ (lin (push.1 & of_≡ ha_zero) (reify atom) unfold follows in tt)
+         (lin (push.0 & of_≡ ha_zero) (reify atom) unfold follows in tt),
+       ≤_cases 𝟘 a0 (≤_stable _ _)
+         (λ up.
+           let e = multiple a0 (of_≡ (Ord.abs_of_nonneg ℝ_algebra a0 up)) in
+           Ord.abs-≤ ℝ_algebra _ _
+             (lin (settled-up v0 a0 vMax T a up st & e) (reify atom) unfold follows in tt)
+             (lin (v_lo ✕ hj0 & square a0 & e) (reify atom) unfold follows in tt))
+         (λ down.
+           let e = multiple a0 (of_≡ (Ord.abs_of_nonpos ℝ_algebra a0 down)) in
+           let neg_v : neg (neg v0) ≡ v0 = ring (reify atom) (unfold alike in tt) in
+           let neg_a : neg (neg a0) ≡ a0 = ring (reify atom) (unfold alike in tt) in
+           let mirror : Stops (neg v0) (neg a0) vMax aMax j T (λ s. neg (a s)) =
+             Stops_neg (neg v0) (neg a0) vMax aMax j T a
+               (subst (λ z. Stops z (neg (neg a0)) vMax aMax j T a) (sym neg_v)
+                 (subst (λ z. Stops v0 z vMax aMax j T a) (sym neg_a) st)) in
+           let up : 𝟘 ≤ neg a0 = lin down (reify atom) unfold follows in tt in
+           Ord.abs-≤ ℝ_algebra _ _
+             (lin (v_hi ✕ hj0 & square a0 & e) (reify atom) unfold follows in tt)
+             (lin (settled-up (neg v0) (neg a0) vMax T (λ s. neg (a s)) up mirror & e)
+               (reify atom) unfold follows in tt)))
+
   -- Stationary state (v0 = 0, a0 = 0): T_opt = 0 is attained and least.
   pub optimal_stop_zero : (vMax : ℝ) → 𝟘 < vMax
       → IsLeast 𝟘 𝟘 vMax aMax j 𝟘 × (𝟘 ≤ vMax * ia + whole 2 * aMax * ij)
