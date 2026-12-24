@@ -5,10 +5,10 @@
 // b and is not above the position. So whether it is there before the time of a binary64 word is decided
 // by exact comparisons, and the last word before which it is not there is that first time rounded down.
 
-use ramps::nat::{D, at_most, constant, copy, decode, minus, sub, times};
+use ramps::nat::{D, copy, decode, minus, sub, times};
 
 use crate::leg::{Leg, Spot, dip, height, mirror};
-use crate::number::{high, low, overflow};
+use crate::number::{high, leq, low, nought, overflow};
 
 ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
 
@@ -51,7 +51,7 @@ fn free(g: &Leg, x: &D, lo: &D, b: &D, t: &Option<Spot>) -> bool
     requires dip { t.now ≡ specs.dip g.now }
     ensures { result ≡ specs.free g.now x.now.0 lo.now.0 b.now.0 }
 {
-    at_most(&constant(0, 0), &over(g, x, b)) && !dips_to(x, lo, b, t)
+    leq(&nought(), &over(g, x, b)) && !dips_to(x, lo, b, t)
 }
 
 // Whether the leg is not at x anywhere on [lo, b), where `touch` says whether it is at lo.
@@ -62,7 +62,7 @@ fn clear(g: &Leg, x: &D, lo: &D, b: &D, touch: bool, t: &Option<Spot>) -> bool
     requires touch { touch ≡ specs.touches g.now x.now.0 lo.now.0 }
     ensures { result ≡ specs.clear g.now x.now.0 lo.now.0 b.now.0 }
 {
-    at_most(b, lo) || (!touch && free(g, x, lo, b, t))
+    leq(b, lo) || (!touch && free(g, x, lo, b, t))
 }
 
 // The last word in [from, to) before whose time, times j, the leg is not at x.
@@ -95,10 +95,10 @@ fn strike(g: &Leg, x: &D, lo: &D, j: &D) -> Found
     requires start { 𝟘 ≼ lo.now.0 }
     ensures { specs.Struck g.now x.now.0 lo.now.0 j.now.0 result }
 {
-    let zero = constant(0, 0);
+    let zero = nought();
     let t = dip(g);
-    let touch = at_most(&over(g, x, lo), &zero);
-    if !touch && free(g, x, lo, &g.end, &t) && !at_most(&over(g, x, &g.end), &zero) {
+    let touch = leq(&over(g, x, lo), &zero);
+    if !touch && free(g, x, lo, &g.end, &t) && !leq(&over(g, x, &g.end), &zero) {
         return Found::Never;
     }
     if clear(g, x, lo, &times(&overflow(), j), touch, &t) {
@@ -114,7 +114,7 @@ fn meet(g: &Leg, x: &D, lo: &D, j: &D) -> Found
     requires start { 𝟘 ≼ lo.now.0 }
     ensures { specs.Met g.now x.now.0 lo.now.0 j.now.0 result }
 {
-    if at_most(&constant(0, 0), &over(g, x, lo)) {
+    if leq(&nought(), &over(g, x, lo)) {
         strike(g, x, lo, j)
     } else {
         strike(&mirror(g), &minus(copy(x)), lo, j)
@@ -129,8 +129,8 @@ pub fn seek(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
     ensures { specs.Sought legs.now x.now.0 from.now.0 j.now.0 result }
 {
     for g in legs {
-        if at_most(from, &g.end) {
-            let lo = if at_most(&g.start, from) { copy(from) } else { copy(&g.start) };
+        if leq(from, &g.end) {
+            let lo = if leq(&g.start, from) { copy(from) } else { copy(&g.start) };
             match meet(g, x, &lo, j) {
                 Found::Never => {}
                 found => return found,

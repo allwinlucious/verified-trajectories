@@ -39,6 +39,12 @@ phases tr =
 abbrev pub legs : sample-Trajectory → List Leg
 legs tr = legs-from (phases tr) (initial tr) 𝟘
 
+-- The σ at which the last leg ends: the length of the motion, `length-of`.
+abbrev pub finish : sample-Trajectory → ℚ
+finish tr =
+    𝟘 ⊞ (phase tr 0).0 ⊞ (phase tr 1).0 ⊞ (phase tr 2).0 ⊞ (phase tr 3).0 ⊞ (phase tr 4).0 ⊞ (phase tr 5).0
+    ⊞ (phase tr 6).0
+
 -- At the real time t, in seconds, the motion is at the real position p. The times that have a position
 -- are those from 0 to the end of the last phase; that end counts with the position that the phases
 -- reach, not with the target that `sample` holds from there on.
@@ -71,13 +77,13 @@ Greatest tr m s = Passes tr s m × ((t p : ℝ) → Passes tr t p → p ≤ℝ m
 
 abbrev pub Extremes : sample-Trajectory → Result extrema-Extrema input-Error → Type 1
 Extremes tr (Ok out) =
-    Lift (Motion tr)
-    × ((m : ℝ) × (s : ℝ) × Least tr m s × Lift (Rounds out.least m) × Lift (Rounds out.least_at s))
-    × ((m : ℝ) × (s : ℝ) × Greatest tr m s × Lift (Rounds out.greatest m) × Lift (Rounds out.greatest_at s))
+    Lift {0, 1} (Motion tr)
+    × ((m : ℝ) × (s : ℝ) × Least tr m s × Lift {0, 1} (Rounds out.least m) × Lift {0, 1} (Rounds out.least_at s))
+    × ((m : ℝ) × (s : ℝ) × Greatest tr m s × Lift {0, 1} (Rounds out.greatest m) × Lift {0, 1} (Rounds out.greatest_at s))
 Extremes tr (Err InvalidInput) =
-    ◌⊎◌ {1, 1} (Lift (¬ (Motion tr)))
-        (Lift (Motion tr) × ((t : ℝ) × (p : ℝ) × Passes tr t p × Lift (TooLarge p ⊎ TooLarge t)))
-Extremes tr (Err TrajectoryDuration) = Lift ⊥
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ (Motion tr)))
+        (Lift {0, 1} (Motion tr) × ((t : ℝ) × (p : ℝ) × Passes tr t p × Lift {0, 1} (TooLarge p ⊎ TooLarge t)))
+Extremes tr (Err TrajectoryDuration) = Lift {0, 1} ⊥
 
 -- ---- first_time_at.
 
@@ -90,7 +96,7 @@ number x = rat (value (to_bits x))
 -- s is the first time from `from'` on at which the motion is at x.
 abbrev pub First : sample-Trajectory → Float → Float → ℝ → Type 1
 First tr x from' s =
-    Passes tr s (number x) × Lift (number from' ≤ℝ s)
+    Passes tr s (number x) × Lift {0, 1} (number from' ≤ℝ s)
     × ((t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → s ≤ℝ t)
 
 abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
@@ -109,25 +115,29 @@ Ending tr T = rat (value tr.j) ⊛ T ≡ rat (length-of tr)
 
 abbrev pub Answered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
 Answered tr x from' (Ok (some t)) =
-    Lift (Asked tr x from')
-    × ((s : ℝ) × Lift (Rounds t s)
-       × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift (Targeted tr x from') × Ending tr s))
+    Lift {0, 1} (Asked tr x from')
+    × ((s : ℝ) × Lift {0, 1} (Rounds t s)
+       × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift {0, 1} (Targeted tr x from') × Ending tr s))
 Answered tr x from' (Ok none) =
-    Lift (Asked tr x from') × Nowhere tr x from' × Lift (¬ (Targeted tr x from'))
+    Lift {0, 1} (Asked tr x from') × Nowhere tr x from' × Lift {0, 1} (¬ (Targeted tr x from'))
 Answered tr x from' (Err InvalidInput) =
-    ◌⊎◌ {1, 1} (Lift (¬ (Asked tr x from')))
-        (Lift (Asked tr x from')
-         × ((s : ℝ) × Lift (TooLarge s)
-            × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift (Targeted tr x from') × Ending tr s)))
-Answered tr x from' (Err TrajectoryDuration) = Lift ⊥
+    ◌⊎◌ {1, 1} (Lift {0, 1} (¬ (Asked tr x from')))
+        (Lift {0, 1} (Asked tr x from')
+         × ((s : ℝ) × Lift {0, 1} (TooLarge s)
+            × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift {0, 1} (Targeted tr x from') × Ending tr s)))
+Answered tr x from' (Err TrajectoryDuration) = Lift {0, 1} ⊥
 
 -- ---- What the parts of the code hand to each other.
 
 -- The words were taken apart, or are not a motion.
-abbrev pub Opened : sample-Trajectory → Option ((ℚ × ℕ) × List Leg) → Type 0
+abbrev pub Opened : sample-Trajectory → Option ((ℚ × ℕ) × List Leg × (ℚ × ℕ)) → Type 0
 Opened tr none = ¬ (Motion tr)
-Opened tr (some (j, all)) = Motion tr × (j.0 ≡ value tr.j) × (all ≡ legs tr)
+Opened tr (some (j, all, end)) = Motion tr × (j.0 ≡ value tr.j) × (all ≡ legs tr) × (end.0 ≡ finish tr)
 
-abbrev pub Scaled : Option ((ℚ × ℕ) × List Leg) → Type 0
+abbrev pub Scaled : Option ((ℚ × ℕ) × List Leg × (ℚ × ℕ)) → Type 0
 Scaled none = ⊤
-Scaled (some (j, all)) = j.1 ≤ 1074
+Scaled (some (j, all, end)) = (j.1 ≤ 1074) × (end.1 ≤ 4398046511104)
+
+-- The place p counts as reached at the end, asked about from F on.
+abbrev pub Final : sample-Trajectory → ℚ → ℚ → ℚ → Type 0
+Final tr p F end = (velocity_row tr.row ≡ false) × (p ≡ value tr.pf) × (F ≼ end)

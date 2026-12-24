@@ -7,7 +7,24 @@
 use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
 use std::marker::Model;
 
-ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use leb as rat_leb, ◌*◌ as ◌⊠◌, 𝟘 };
+
+// x ≤ y, as the Boolean that the specs use.
+#[total]
+pub fn leq(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ rat_leb x.now.0 y.now.0 }
+{
+    at_most(x, y)
+}
+
+#[total]
+pub fn nought() -> D
+    ensures { result.0 ≡ 𝟘 }
+    ensures size { result.1 ≡ 0 }
+{
+    constant(0, 0)
+}
 
 #[derive(Drop)]
 #[total]
@@ -33,7 +50,7 @@ pub fn whole(q: &D) -> Root
     requires { q.now.1 ≤ 70368744177664 }
     ensures { result ≡ specs.whole q.now.0 }
 {
-    Root { n: copy(q), r: constant(0, 0), m: constant(1, 0), up: false }
+    Root { n: copy(q), r: nought(), m: constant(1, 0), up: false }
 }
 
 #[total]
@@ -49,11 +66,11 @@ fn under(z: &D, r: &D, up: bool) -> bool
     requires { (z.now.1 ≤ 281474976710656) × (r.now.1 ≤ 70368744177664) }
     ensures { result ≡ specs.under z.now.0 r.now.0 up }
 {
-    let low = at_most(z, &constant(0, 0));
+    let low = leq(z, &nought());
     if up {
-        if low { true } else { at_most(&times(z, z), r) }
+        if low { true } else { leq(&times(z, z), r) }
     } else if low {
-        at_most(r, &times(z, z))
+        leq(r, &times(z, z))
     } else {
         false
     }
@@ -83,15 +100,15 @@ fn apart(e: &D, p: &D, q: &D) -> bool
     requires { (e.now.1 ≤ 281474976710656) × (p.now.1 ≤ 281474976710656) × (q.now.1 ≤ 281474976710656) }
     ensures { result ≡ specs.apart e.now.0 p.now.0 q.now.0 }
 {
-    let zero = constant(0, 0);
+    let zero = nought();
     let ee = times(e, e);
     let four = times(&constant(4, 0), &ee);
-    if at_most(&zero, e) {
+    if leq(&zero, e) {
         let g = sub(&sub(q, p), &ee);
-        if at_most(&g, &zero) { true } else { at_most(&times(&g, &g), &times(&four, p)) }
+        if leq(&g, &zero) { true } else { leq(&times(&g, &g), &times(&four, p)) }
     } else {
         let h = sub(&sub(p, q), &ee);
-        if at_most(&zero, &h) { at_most(&times(&four, q), &times(&h, &h)) } else { false }
+        if leq(&zero, &h) { leq(&times(&four, q), &times(&h, &h)) } else { false }
     }
 }
 
@@ -139,7 +156,7 @@ pub fn rounded(x: Root, y: &D) -> Option<u64>
     requires { y.now.1 ≤ 10000 }
     ensures { specs.Rounded x y.now.0 result }
 {
-    let up = low(&constant(0, 0), &x);
+    let up = low(&nought(), &x);
     let s = if up { x } else { negative(x) };
     if low(&times(&overflow(), y), &s) {
         return None;

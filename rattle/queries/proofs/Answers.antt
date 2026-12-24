@@ -4,16 +4,18 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, stable, total, ≤_refl, ≤_trans, ◌<◌
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use alike as alike', atom as atom', follows as follows', lin as lin', ring as ring'
+from native.Rat use mul-pos
 from RattleGenerated.Prelude use
-    Bool, Lift, List, Option, false, true, ℕ, [], ◌&&◌, ◌+◌ as ◌⊹◌, ◌<◌ as ◌≪◌, ◌∷◌, ◌≤◌ as ◌≦◌
-from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.types use sample-Trajectory
+    Bool, Err, Lift, List, Ok, Option, Result, false, true, ℕ, [], ◌&&◌, ◌+◌ as ◌⊹◌, ◌<◌ as ◌≪◌, ◌∷◌, ◌≤◌ as ◌≦◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, InvalidInput, sample-Trajectory
 from Rattle.queries.specs use
-    Ending, First, Forward, Greatest, Least, Motion, Nowhere, Passes, Phase, State3, enter, full, initial, legs,
+    Answered, Asked, Ending, Extremes, First, Forward, Greatest, Least, Motion, Nowhere, Passes, Phase, State3, Targeted, enter, finish, full, initial, legs,
     length-of, number, phase, phases, signed, six-jj, value
 from Rattle.queries.specs.Lemmas.Dips use Names
 use Rattle.queries.specs.Lemmas.Numbers
-from Rattle.queries.specs.Lemmas.Numbers use leb_says, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
+from Rattle.queries.specs.Lemmas.Numbers use leb_says, lift, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
 from Rattle.queries.specs.Lemmas.Points use lowest_says, mirrored-back, mirrored-forward, mirrored-somewhere
 from Rattle.queries.specs.Lemmas.Round use cancel, refused_says, rounded_says
 from Rattle.queries.specs.Lemmas.Search use Earliest, Outcome, Timed, sought_says
@@ -21,7 +23,7 @@ from Rattle.queries.specs.Model use
     Leg, Root, Rounded, Sought, Spot, forward, legs-from, lowest, mirrored, negative, overflow, whole
 from Rattle.queries.specs.Points use On, Somewhere
 from Rattle.queries.specs.Rounding use Floor, TooLarge, Toward
-from Rattle.queries.types use seek-Found, At, Beyond, Never
+from Rattle.queries.types use extrema-Extrema, seek-Found, At, Beyond, Never
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use inv, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
@@ -45,11 +47,9 @@ pub above : (d : ℚ) → Q0 ≺ d → 𝟘 < rat d
 above d d0 back = d0 (rat_reflects d Q0 back)
 
 pub six-jj-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
-six-jj-pos j j0 back =
-    let J0 = above j j0 in
-    let is : rat (6 // (2 ^ 0)) * (rat j * rat j) ≡ rat ((6 // (2 ^ 0)) ⊠ (j ⊠ j)) = rmul refl (rmul refl refl) in
-    (λ h. h (lin (rat_mono _ Q0 back & of_≡ is) (reify atom) unfold follows in tt))
-      (λ le. J0 (total _ _ λ up. up (lin (J0 ✕ J0 & le) (reify atom) unfold follows in tt)))
+six-jj-pos j j0 =
+    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin' back (reify atom') unfold follows' in tt in
+    mul-pos _ _ six (mul-pos _ _ j0 j0)
 
 -- ---- No phase takes a negative time.
 
@@ -172,6 +172,40 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
           (lin (least _ _ (mirrored-somewhere all _ _ h) & of_≡ ym) (reify atom) unfold follows in tt)),
        case _ (neg V) (means_negative _ V names.0) y y0 m ym, case _ T names.1 j j0 s js)
 
+  -- ---- What `extrema` answers, from what its parts return.
+  pub low-fails : (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → Rounded s.0 y none ⊎ Rounded s.1 j none
+      → Extremes tr (Err InvalidInput)
+  low-fails s is h =
+      let (m, t, (there, _), value', time') = least_says in
+      inr (lift moves, (t, m, there, lift (elim h [
+        | inl a ↦ inl (value' none (subst (λ z. Rounded z.0 y none) is a))
+        | inr b ↦ inr (time' none (subst (λ z. Rounded z.1 j none) is b))
+      ])))
+
+  pub high-fails : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all)
+      → Rounded (negative s.0) y none ⊎ Rounded s.1 j none → Extremes tr (Err InvalidInput)
+  high-fails s is h =
+      let (m, t, (there, _), value', time') = greatest_says in
+      inr (lift moves, (t, m, there, lift (elim h [
+        | inl a ↦ inl (value' none (subst (λ z. Rounded (negative z.0) y none) is a))
+        | inr b ↦ inr (time' none (subst (λ z. Rounded z.1 j none) is b))
+      ])))
+
+  pub found : (s t : Spot) → s ≡ lowest (whole q0, whole Q0) all
+      → t ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → (a b c d : ℕ)
+      → Rounded s.0 y (some a) → Rounded s.1 j (some b)
+      → Rounded (negative t.0) y (some c) → Rounded t.1 j (some d) → (out : extrema-Extrema)
+      → out.least ≡ from_bits a → out.least_at ≡ from_bits b → out.greatest ≡ from_bits c
+      → out.greatest_at ≡ from_bits d → Extremes tr (Ok out)
+  found s t is it a b c d ra rb rc rd out ea eb ec ed =
+      let (m, u, least, value', time') = least_says in
+      let (n, v, greatest, value2, time2) = greatest_says in
+      (lift moves,
+       (m, u, least, lift (a, ea, value' (some a) (subst (λ z. Rounded z.0 y (some a)) is ra)),
+        lift (b, eb, time' (some b) (subst (λ z. Rounded z.1 j (some b)) is rb))),
+       (n, v, greatest, lift (c, ec, value2 (some c) (subst (λ z. Rounded (negative z.0) y (some c)) it rc)),
+        lift (d, ed, time2 (some d) (subst (λ z. Rounded z.1 j (some d)) it rd))))
+
   -- ---- The first time.
   mod _ (x from' : Float) (soon : Q0 ≼ value (to_bits from')) where
     abbrev X : ℚ
@@ -212,7 +246,7 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
     told r h = go r (sought_says j (above j j0) (phases tr) (initial tr) Q0 X F ahead r h)
       where
         go : (r : seek-Found) → Outcome (Somewhere all) (rat X) (rat F) j r → Told r
-        go Never h t p l = h (rat j * t) (into t p) (later' t l)
+        go Never h = λ t p l. h (rat j * t) (into t p) (later' t l)
         go (At w) (σ, early, timed) =
             let (s, js) = quotient j j0 σ in
             let first = firstly σ early s js in
@@ -220,3 +254,42 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
         go Beyond (σ, early, timed) =
             let (s, js) = quotient j j0 σ in
             (s, firstly σ early s js, lift (inl (timed s js)))
+
+    -- ---- What `first_time_at` answers, from what the search and the end return.
+    pub at-answer : Asked tr x from' → (w : ℕ) → Sought all X F j (At w)
+        → Answered tr x from' (Ok (some (from_bits w)))
+    at-answer asked w h =
+        let (s, first, r) = told (At w) h in
+        (lift asked, (s, lift (w, refl, r.lower), inl first))
+
+    pub beyond-answer : Asked tr x from' → Sought all X F j Beyond → Answered tr x from' (Err InvalidInput)
+    beyond-answer asked h =
+        let (s, first, r) = told Beyond h in
+        inr (lift asked, (s, r, inl first))
+
+    pub never-answer : Asked tr x from' → Sought all X F j Never → ¬ (Targeted tr x from')
+        → Answered tr x from' (Ok none)
+    never-answer asked h not-there = (lift asked, told Never h, lift not-there)
+
+    ends : finish tr ≡ length-of tr
+    ends = ring' (reify atom') (unfold alike' in tt)
+
+    pub end-answer : Asked tr x from' → Sought all X F j Never → Targeted tr x from'
+        → (o : Option ℕ) → Rounded (whole (finish tr)) j o → (r : Result (Option Float) input-Error)
+        → ((w : ℕ) → o ≡ some w → r ≡ Ok (some (from_bits w))) → (o ≡ none → r ≡ Err InvalidInput)
+        → Answered tr x from' r
+    end-answer asked h target o round r gives refuses =
+        let (T, jT) = quotient j j0 (rat (length-of tr)) in
+        let last = subst (λ z. Rounded (whole z) j o) ends round in
+        go T jT (case (whole (length-of tr)) (rat (length-of tr)) (means_whole _) j j0 T jT o last) o refl
+      where
+        go : (T : ℝ) → rat j * T ≡ rat (length-of tr) → Outcome' o T → (o' : Option ℕ) → o ≡ o'
+            → Answered tr x from' r
+        go T jT means none e =
+            subst (Answered tr x from') (sym (refuses e))
+              (inr (lift asked, (T, lift (subst (λ z. Outcome' z T) e means),
+                                 inr (told Never h, lift target, jT))))
+        go T jT means (some w) e =
+            subst (Answered tr x from') (sym (gives w e))
+              (lift asked, (T, lift (w, refl, subst (λ z. Outcome' z T) e means),
+                            inr (told Never h, lift target, jT)))

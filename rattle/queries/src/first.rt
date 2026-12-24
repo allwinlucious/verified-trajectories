@@ -1,13 +1,40 @@
 #![dialect(Rattle)]
 
 use motion::input::Error;
-use motion::sample::{Trajectory, duration};
+use motion::sample::Trajectory;
 use ramps::input::finite;
-use ramps::nat::{D, at_most, constant, decode, times};
+use ramps::nat::{D, constant, decode, times};
 
 use crate::extrema::open;
+use crate::number::{leq, nought, rounded, whole};
 use crate::phases::velocity_row;
 use crate::seek::{Found, seek};
+
+// Whether the words are a finite position and a time.
+#[total]
+fn timely(place: u64, start: u64) -> bool
+    ensures { result ≡ true → specs.Finite place × specs.Time start }
+    ensures back { result ≡ false → ¬ (specs.Finite place × specs.Time start) }
+{
+    if !finite(place) || !finite(start) {
+        return false;
+    }
+    leq(&nought(), &decode(start))
+}
+
+// Whether the position p counts as reached at the end.
+#[total]
+fn targeted(tr: &Trajectory, p: &D, from: &D, end: &D) -> bool
+    requires { (p.now.1 ≤ 1074) × (from.now.1 ≤ 4296) × (end.now.1 ≤ 4398046511104) }
+    ensures { result ≡ true → specs.Final tr.now p.now.0 from.now.0 end.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Final tr.now p.now.0 from.now.0 end.now.0) }
+{
+    let pf = decode(tr.pf);
+    if velocity_row(tr.row) || !leq(p, &pf) || !leq(&pf, p) {
+        return false;
+    }
+    leq(from, end)
+}
 
 /// The first time from `after` on at which the motion is at `position`, rounded toward zero, or None if it
 /// is never there between `after` and its end. In position control the target position counts as reached at
@@ -19,34 +46,28 @@ pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Res
     where l >= 1, logic l
     ensures exact { specs.Answered tr.now position after result }
 {
-    let (j, all) = match open(tr) {
+    let (j, all, end) = match open(tr) {
         Some(x) => x,
         None => return Err(Error::InvalidInput),
     };
     let place = position.to_bits();
     let start = after.to_bits();
-    if !finite(place) || !finite(start) {
-        return Err(Error::InvalidInput);
-    }
-    let zero = constant(0, 0);
-    let time = decode(start);
-    if !at_most(&zero, &time) {
+    if !timely(place, start) {
         return Err(Error::InvalidInput);
     }
     let p = decode(place);
     let x = times(&times(&constant(6, 0), &times(&j, &j)), &p);
-    let from = times(&j, &time);
+    let from = times(&j, &decode(start));
     match seek(&all, &x, &from, &j) {
         Found::At(t) => return Ok(Some(f64::from_bits(t))),
         Found::Beyond => return Err(Error::InvalidInput),
         Found::Never => {}
     }
-    let pf = decode(tr.pf);
-    if velocity_row(tr.row) || !at_most(&p, &pf) || !at_most(&pf, &p) || !at_most(&from, &all[6].end) {
+    if !targeted(tr, &p, &from, &end) {
         return Ok(None);
     }
-    match duration(tr) {
-        Ok(t) => Ok(Some(t)),
-        Err(_) => Err(Error::InvalidInput),
+    match rounded(whole(&end), &j) {
+        Some(t) => Ok(Some(f64::from_bits(t))),
+        None => Err(Error::InvalidInput),
     }
 }

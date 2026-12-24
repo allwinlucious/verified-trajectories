@@ -5,10 +5,10 @@
 // the position is a cubic in σ, and `dip` gives its one local minimum.
 
 use motion::sample::Trajectory;
-use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+use ramps::nat::{D, constant, copy, decode, minus, plus, sub, times};
 use std::marker::Model;
 
-use crate::number::{Root, before, high, low, whole};
+use crate::number::{Root, before, high, leq, low, nought, whole};
 use crate::phases::{advance, phase};
 
 ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, 𝟘 };
@@ -74,15 +74,17 @@ fn enter(p: (D, bool, D, u32), a: D, w: D, q: D, start: D, m: u64) -> (Leg, D, D
     (leg, next.0, next.1, next.2, end)
 }
 
-/// The seven legs, one after the other from σ = 0.
+/// The seven legs, one after the other from σ = 0, and the σ at the end of the last one.
 #[total]
-pub fn legs(tr: &Trajectory, j: &D) -> Vec<Leg>
+pub fn legs(tr: &Trajectory, j: &D) -> (Vec<Leg>, D)
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) }
-    ensures { result ≡ specs.legs tr.now }
+    ensures { result.0 ≡ specs.legs tr.now }
+    ensures end { result.1.0 ≡ specs.finish tr.now }
+    ensures size { result.1.1 ≤ 4398046511104 }
 {
     let w = times(j, &decode(tr.v0));
     let q = times(&constant(6, 0), &times(&times(j, j), &decode(tr.p0)));
-    let l0 = enter(phase(tr, 0), decode(tr.a0), w, q, constant(0, 0), 8192);
+    let l0 = enter(phase(tr, 0), decode(tr.a0), w, q, nought(), 8192);
     let l1 = enter(phase(tr, 1), l0.1, l0.2, l0.3, l0.4, 131072);
     let l2 = enter(phase(tr, 2), l1.1, l1.2, l1.3, l1.4, 2097152);
     let l3 = enter(phase(tr, 3), l2.1, l2.2, l2.3, l2.4, 33554432);
@@ -97,7 +99,7 @@ pub fn legs(tr: &Trajectory, j: &D) -> Vec<Leg>
     out.push(l4.0);
     out.push(l5.0);
     out.push(l6.0);
-    out
+    (out, l6.4)
 }
 
 /// Whether every leg ends no earlier than it starts.
@@ -106,7 +108,7 @@ pub fn forward(legs: &[Leg]) -> bool
     ensures { result ≡ specs.forward legs.now }
 {
     for g in legs {
-        if !at_most(&g.start, &g.end) {
+        if !leq(&g.start, &g.end) {
             return false;
         }
     }
@@ -160,7 +162,7 @@ pub fn height(g: &Leg, at: &D) -> D
     } else if g.jerk == 2 {
         minus(copy(&l))
     } else {
-        constant(0, 0)
+        nought()
     };
     let inner = plus(&times(&constant(3, 0), &g.a), &cubic);
     let slope = plus(&times(&constant(6, 0), &g.w), &times(&inner, &l));
@@ -173,7 +175,7 @@ fn bend(g: &Leg, up: bool, d: D) -> Option<Spot>
     requires { d.1 ≤ 13194139533312 }
     ensures { result ≡ specs.bend g.now up d.0 }
 {
-    if !at_most(&constant(0, 0), &d) {
+    if !leq(&nought(), &d) {
         return None;
     }
     let lead = plus(&g.q, &times(&constant(3, 0), &times(&d, &g.a)));
@@ -197,14 +199,14 @@ pub fn dip(g: &Leg) -> Option<Spot>
     if g.jerk == 2 {
         return bend(g, false, plus(&times(&g.a, &g.a), &times(&constant(2, 0), &g.w)));
     }
-    if at_most(&g.a, &constant(0, 0)) {
+    if leq(&g.a, &nought()) {
         return None;
     }
     let n = sub(&times(&g.q, &g.a), &times(&constant(3, 0), &times(&g.w, &g.w)));
     let at = sub(&times(&g.start, &g.a), &g.w);
     Some(Spot {
-        value: Root { n, r: constant(0, 0), m: copy(&g.a), up: false },
-        time: Root { n: at, r: constant(0, 0), m: copy(&g.a), up: false },
+        value: Root { n, r: nought(), m: copy(&g.a), up: false },
+        time: Root { n: at, r: nought(), m: copy(&g.a), up: false },
     })
 }
 
@@ -248,7 +250,7 @@ pub fn origin(tr: &Trajectory, j: &D, down: bool) -> Spot
     ensures { result ≡ (specs.whole (specs.signed down (specs.initial tr.now).2), specs.whole 𝟘) }
 {
     let q = times(&constant(6, 0), &times(&times(j, j), &decode(tr.p0)));
-    let zero = constant(0, 0);
+    let zero = nought();
     if down {
         Spot { value: whole(&minus(q)), time: whole(&zero) }
     } else {
