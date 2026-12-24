@@ -3,6 +3,43 @@
 Host: native x86-64, AMD Ryzen 7 9850X3D, Docker under WSL2. Ruckig is the pinned commit, through its public API.
 This file is updated as findings are committed.
 
+## Merged with the stronger contracts and main (2026-12-24)
+
+The branch holds `pc/contract-attack` (`eccc07d`, main up to #72; [its report](PC-REPORT-contracts.md)) in `ab3ae72` and main with
+#73 and #74 (`a0bfd03`) in `1bc56ef`. `//...` builds and proves, all nine packages of `tests/attacks` prove, and
+`.github/rattle_proofs.sh check` found no axioms and no unproved modules after the first merge (not run again after the second).
+
+**Clauses restated with the tolerance at a jump, none dropped.** Next to a jump the answer may be the least motion for a displacement
+`e` within the end tolerance of the asked `d`, and then every motion for `d` takes at least `1 + 2^-10` times as long. Clauses
+that fix the answer for `d` itself are false there. Each now holds for one `e`, which is `d` or such a neighbour; with `e = d` it
+says what it said before. Clauses that must hold for the same `e` became one clause.
+
+| Crate | Before | Now |
+|---|---|---|
+| `position_state`, `velocity_state` | `exact`, `pinned` | `exact`: both, for one `e` |
+| `position_jerk_state` | `rounded`, `arrives` | `rounded`: both, for one `e` |
+| `position_jerk_general` | `found`, `precise` | `found`: both, for one `e` |
+
+- Stronger than either side: the same clause also says that the time is the least one for that `e`, up to rounding.
+- A refusal still speaks of `d` itself.
+- The attacks follow: "one answer for each input" is now "one answer for each `e`", and a slower answer is refused against the
+  least time for `d`. "An input cannot admit both an answer and a refusal" is false next to a jump. In its place: a refusal is
+  impossible when some motion for `d` takes at most 7000 s. The wrong programs are still proved refused, for `e = d` and for a neighbour.
+- `brake`: the faster stop of #74 did not yet have the clauses `stops` and `full_jerk`. Both are proved for it, unchanged
+  (`rattle/brake/proofs/Arrival.antt`).
+- `multi_axis` is theirs. The speed-up of finding 14 is **not** in this branch.
+
+**Tested again on the merged binaries, new seeds 1001 to 1006: 0 failures.** Closed-form solvers 6,598,700 cases, moving-state solvers
+709,200 mixed cases and the aimed runs, general solver against Ruckig 253,000, `multi_axis` 74,902, library 34,293 plus 2,035,416
+steps of planning again, `fixed_duration` 6,000, `moving_axes` 1,500, forged library words 711. The four moving-state solvers
+print the same as before the merge on 1,428,000 cases. All 22 Python test files passed on the merge.
+
+**Speed, same PC, before and after the merge:** `position_jerk_state` 29.1 to 18.3 us a case, `position_jerk_general` 43.8 to
+10.8 us. The slowest inputs found now take about 1.0 ms and 0.66 ms; five slow inputs of the first were timed on both and are 2.3 to 2.9
+times faster.
+
+The sections below describe the branch before the merge unless they say otherwise.
+
 ## Built and proved
 
 All crates build and prove natively: 437 Bazel actions, 10 program verdicts, `//motion`, `//ffi:motion_ffi` and the
@@ -97,7 +134,7 @@ The rows above "With the tolerance" are from the builds of their time; later fix
 
 13. **`multi_axis` checker, three gaps closed.** It accepted a still axis with a jerk or a `-0.0`, a common duration up to
     `7000 (1 + 2^-52)`, and times that differ in the sign of zero. The contract rules these out; the binary never did it.
-14. **`multi_axis` was 25 to 450 times slower than Ruckig; now 14 to 26 times faster than it was.** At least 97 % of the
+14. **(Replaced in the merge: main's version is used.)** **`multi_axis` was 25 to 450 times slower than Ruckig; now 14 to 26 times faster than it was.** At least 97 % of the
     time was in word-by-word bisections. They now start from estimates (`rattle/multi_axis/src/guess.rt`), and the
     slowest axis skips its search. The crate is proved again with `specs/` and every existing `requires` and `ensures`
     unchanged, no axioms and no unproved modules. Output byte-identical on 142,113 cases, and on 46,500 more in a second
@@ -157,4 +194,5 @@ The rows above "With the tolerance" are from the builds of their time; later fix
 - That the solvers find every allowed nearby answer is not proved (finding 9).
 - Finding 3 stays and is listed in the spec.
 - CI does not run the new test files, except `test_*_checker.py`: they need the built binaries.
+- After the merge: no clean build from nothing, and the 32- and 200-thread and random-bit runs of the library were not repeated.
 - The benchmark tables and the front-page figures were not measured again.

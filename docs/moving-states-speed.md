@@ -43,7 +43,8 @@ to end ([benchmark](benchmark.md)).
 **After better estimates (2026-12-24).** On that machine 20,047 cases of `tests/cases.py` take 29 µs each, end to end, and
 20,020 cases of `position_jerk_general` 43 µs; the Ruckig harness takes 7 and 8 µs. The slowest inputs found by search
 went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. The [tolerance at a jump](../spec/position-jerk-state-1dof.md#near-a-jump-of-t),
-added later that day, costs nothing measurable and 2 %.
+added later that day, costs nothing measurable and 2 %. Together with the shared faster numbers and enclosures, the same cases
+take 18 and 11 µs, and the slowest inputs found about 1.0 and 0.66 ms.
 
 ## Measurements
 
