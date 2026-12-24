@@ -1,0 +1,48 @@
+name: Lean setup
+description: The toolchain fixed by its hash, the checked packages and the built proofs
+outputs:
+  cache-hit:
+    description: Whether the build of these sources was restored
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-key:
+    description: The key that the build of these sources is kept under
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - name: Lean toolchain, fixed by its hash
+      shell: bash
+      working-directory: lean
+      env:
+        # lean/Dockerfile holds the same version and hash.
+        LEAN_VERSION: 4.35.0
+        LEAN_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
+      run: |
+        set -euo pipefail
+        test "$(cat lean-toolchain)" = "leanprover/lean4:v$LEAN_VERSION"
+        name="lean-$LEAN_VERSION-linux"
+        curl -sSfL --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" \
+          "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$name.tar.zst"
+        echo "$LEAN_SHA256  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c
+        tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
+        rm "$RUNNER_TEMP/lean.tar.zst"
+        echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+    - name: Mathlib's prebuilt files
+      shell: bash
+      working-directory: lean
+      run: lake exe cache get
+    - name: The packages are as recorded, before anything loads them
+      shell: bash
+      working-directory: lean
+      run: scripts/check_packages.sh
+    # Only these very sources, built by a run on main. The gates run on what is restored.
+    - name: An earlier build of the same sources
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: lean/.lake/build
+        key: lean-build-${{ runner.os }}-${{ hashFiles('lean/Trajectories.lean', 'lean/Trajectories/**', 'lean/lakefile.toml', 'lean/lake-manifest.json', 'lean/lean-toolchain') }}
+    - name: Build the proofs
+      shell: bash
+      working-directory: lean
+      run: lake build

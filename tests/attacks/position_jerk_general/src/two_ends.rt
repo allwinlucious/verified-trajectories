@@ -1,0 +1,102 @@
+#![dialect(Rattle)]
+
+// The second review. At commit 5749a5d an answer could still stand for another displacement e if e was only a rounding error of
+// the two ends away, 2⁻⁴⁹ (|p0| + |pf|), however small the move between them, and if the least time jumped between the
+// two at all, however little. Both ends far from 0, or end speeds near 0, and it went the wrong way or stood still.
+
+use position_jerk_general::check::{Error, fastest, fastest_between};
+use position_jerk_general::near::{saves, span};
+use position_jerk_general::solve::jumps;
+use ramps::nat::{D, at_most, constant, decode, difference, times};
+
+ghost { use Rattle.position_jerk_general.specs as S };
+ghost { from Rattle.attack_position_jerk_general.specs.TwoEnds use Around };
+
+#[total]
+fn around(d: &D, lo: &D, hi: &D) -> bool
+    requires { (d.now.1 ≤ 1074) × (lo.now.1 ≤ 1074) × (hi.now.1 ≤ 1074) }
+    ensures { result ≡ true → Around d.now.0 lo.now.0 hi.now.0 }
+{
+    let more = times(d, &constant(1025, 10));
+    let less = times(d, &constant(1023, 10));
+    at_most(lo, &less) && at_most(lo, &more) && at_most(&less, hi) && at_most(&more, hi)
+}
+
+#[total]
+fn bound(p: Result<(bool, (u64, u64, u64, u64, u64)), Error>, b: u64, f: u64, j: u64) -> D
+    ensures { S.Bound p (S.value b) (S.value f) (S.value j) result.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    match p {
+        Ok(q) => span(q, b, f),
+        Err(_) => times(&constant(7000, 0), &decode(j)),
+    }
+}
+
+// Whether the least time jumps at the end of the direct motion neither between the move and lo nor between it and hi, which
+// enclose all that lies within 2⁻¹⁰ of it, and q saves 2⁻¹⁰ of the time. Then the contract takes no such q, whatever
+// displacement it is said to stand for.
+#[total]
+fn astray<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, lo: u64, hi: u64, q: (bool, (u64, u64, u64, u64, u64))) -> bool
+    where l >= 1, logic l
+    ensures refused { result ≡ true → S.FindsBetween p0 pf u b w f v a j (Ok q) → ⊥ }
+    ensures unfit { result ≡ true → S.AnswerBetween p0 pf u b w f v a j (Ok q) → ⊥ }
+{
+    let p = fastest_between(p0, pf, u, b, w, f, v, a, j);
+    if let Err(Error::InvalidInput) = p {
+        return false;
+    }
+    let d = difference(&decode(pf), &decode(p0));
+    let lo = decode(lo);
+    let hi = decode(hi);
+    let (du, db, dw, df, da, dj) = (decode(u), decode(b), decode(w), decode(f), decode(a), decode(j));
+    if !saves(q, b, f, &bound(p, b, f, j)) {
+        return false;
+    }
+    if !around(&d, &lo, &hi) {
+        return false;
+    }
+    if jumps(&d, &lo, &du, &db, &dw, &df, &da, &dj) {
+        return false;
+    }
+    !jumps(&d, &hi, &du, &db, &dw, &df, &da, &dj)
+}
+
+/// WRONG. A move from p0 to pf, answered with the row for another displacement e. The result comes with whether `astray`
+/// finds it refused.
+#[total]
+pub fn two_ends<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, e: u64, lo: u64, hi: u64)
+    -> (bool, (bool, (u64, u64, u64, u64, u64)))
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.FindsBetween p0 pf u b w f v a j (Ok result.1) → ⊥ }
+    ensures unfit { result.0 ≡ true → S.AnswerBetween p0 pf u b w f v a j (Ok result.1) → ⊥ }
+{
+    match fastest(e, u, b, w, f, v, a, j) {
+        Ok(q) => (astray(p0, pf, u, b, w, f, v, a, j, lo, hi, q), q),
+        Err(_) => (false, (false, (0, 0, 0, 0, 0))),
+    }
+}
+
+fn answer(p0: f64, pf: f64, u: f64, w: f64, v: f64, a: f64, j: f64, e: f64, lo: f64, hi: f64) -> (bool, (bool, (u64, u64, u64, u64, u64))) {
+    two_ends(p0.to_bits(), pf.to_bits(), u.to_bits(), 0, w.to_bits(), 0, v.to_bits(), a.to_bits(), j.to_bits(), e.to_bits(), lo.to_bits(), hi.to_bits())
+}
+
+// The examples of that review. Each row is the answer for e.
+#[test]
+fn the_wrong_way() {
+    // From 2^35 down to the next number, -2^-18, in 2 s instead of 4 s: it ends 2^-21 above.
+    let step = 3.814697265625e-6;
+    let q = answer(34359738368.0, 34359738367.999996, 1e-100, 1e-100, 536870912.0, 1.0, 1.9073486328125e-6, step / 8.0, -2.0 * step, -step / 2.0);
+    assert!(matches!(q, (true, (false, _))));
+}
+
+#[test]
+fn no_motion() {
+    // From 2^-965 down to the next number, -2^-1018, with the least normal speed at both ends: it takes no time.
+    let p0 = f64::from_bits(58 << 52);
+    let pf = f64::from_bits((58 << 52) - 1);
+    let step = f64::from_bits(5 << 52);
+    let speed = f64::from_bits(1 << 52);
+    let q = answer(p0, pf, speed, speed, 9.99e8, 1.0, 1e-6, 0.0, -2.0 * step, -step / 2.0);
+    assert!(matches!(q, (true, (_, (0, 0, 0, 0, 0)))));
+}

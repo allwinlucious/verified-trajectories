@@ -1,0 +1,157 @@
+#![dialect(Rattle)]
+
+// The exact tests of an answer for a displacement e next to the one that was asked for, d.
+// The spec, "Near a jump of T*", says what they are for.
+
+use crate::motion::d0_cmp;
+use ramps::jump::rounding;
+use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+// The displacement of the seven phases, from the velocity b.
+#[total]
+fn reach(b: &D, k: &D, r1: &D, h1: &D, c: &D, r2: &D, h2: &D) -> D
+    requires {
+        (b.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (r1.now.1 ≤ 1074) × (h1.now.1 ≤ 1074)
+        × (c.now.1 ≤ 1074) × (r2.now.1 ≤ 1074) × (h2.now.1 ≤ 1074)
+    }
+    ensures { result.0 ≡ specs.reach b.now.0 k.now.0 r1.now.0 h1.now.0 c.now.0 r2.now.0 h2.now.0 }
+    ensures size { result.1 ≤ 40000 }
+{
+    let half = constant(1, 1);
+    let p = plus(b, &times(&times(k, r1), &plus(r1, h1)));
+    let f = sub(&p, &times(&times(k, r2), &plus(r2, h2)));
+    let first = times(&times(&plus(b, &p), &plus(&plus(r1, r1), h1)), &half);
+    let last = times(&times(&plus(&p, &f), &plus(&plus(r2, r2), h2)), &half);
+    plus(&plus(&first, &times(&p, c)), &last)
+}
+
+/// The exact sum of the phases.
+#[total]
+pub fn duration(p: (u64, u64, u64, u64, u64, bool)) -> D
+    ensures { result.0 ≡ specs.total p.0 p.1 p.2 p.3 p.4 }
+    ensures size { result.1 ≤ 8000 }
+{
+    let r1 = decode(p.0);
+    let r2 = decode(p.3);
+    let up = plus(&plus(&r1, &r1), &decode(p.1));
+    plus(&plus(&plus(&plus(&up, &decode(p.2)), &r2), &r2), &decode(p.4))
+}
+
+// The end tolerance of the spec for the velocity limit v and the duration t.
+#[total]
+fn room(v: &D, t: &D) -> D
+    requires { (v.now.1 ≤ 1074) × (t.now.1 ≤ 8000) }
+    ensures { specs.Room v.now.0 t.now.0 result.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    let one = constant(1, 0);
+    let span = times(&constant(8, 52), &times(v, t));
+    if at_most(v, &one) {
+        plus(&span, &times(&constant(8, 1074), &one))
+    } else {
+        plus(&span, &times(&constant(8, 1074), v))
+    }
+}
+
+#[total]
+fn apart(x: &D, y: &D, most: &D) -> bool
+    requires { (x.now.1 ≤ 40000) × (y.now.1 ≤ 40000) × (most.now.1 ≤ 40000) }
+    ensures { result ≡ true → specs.Apart x.now.0 y.now.0 most.now.0 }
+{
+    if !at_most(&sub(x, y), most) {
+        return false;
+    }
+    at_most(&sub(y, x), most)
+}
+
+#[total]
+fn jerk(down: bool, j: u64) -> D
+    ensures { result.0 ≡ specs.signed down (specs.value j) }
+    ensures size { result.1 ≤ 1074 }
+{
+    if down { minus(decode(j)) } else { decode(j) }
+}
+
+/// Whether the least time jumps between e and d.
+#[total]
+pub fn jumps(d: &D, e: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (e.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { result ≡ true → specs.Jump d.now.0 e.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 }
+{
+    let zero = constant(0, 0);
+    if at_most(a, &zero) {
+        return false;
+    }
+    if at_most(j, &zero) {
+        return false;
+    }
+    let x = d0_cmp(d, v0, vf, a, j);
+    let y = d0_cmp(e, v0, vf, a, j);
+    if at_most(v0, &zero) {
+        !at_most(&zero, v0) && !at_most(&zero, vf) && !x.0 && y.0
+    } else {
+        !at_most(vf, &zero) && !x.1 && y.1
+    }
+}
+
+/// Whether the profile p, an answer for e, may stand for d: it ends within the tolerance of d, e lies within it, the least
+/// time jumps between the two, and their distance is a rounding error. Never for d = 0.
+#[total]
+pub fn closes(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, o: &D, p: (u64, u64, u64, u64, u64, bool)) -> bool
+    requires { o.now.1 ≤ 2148 }
+    ensures { result ≡ true → specs.Closes o.now.0 d e v0 vf v a j p }
+{
+    let d = decode(d);
+    let zero = constant(0, 0);
+    if at_most(&d, &zero) && at_most(&zero, &d) {
+        return false;
+    }
+    let t = duration(p);
+    let most = room(&decode(v), &t);
+    let end = reach(&decode(v0), &jerk(p.5, j), &decode(p.0), &decode(p.1), &decode(p.2), &decode(p.3), &decode(p.4));
+    if !apart(&end, &d, &most) {
+        return false;
+    }
+    let e = decode(e);
+    if !apart(&e, &d, &most) {
+        return false;
+    }
+    if !jumps(&d, &e, &decode(v0), &decode(vf), &decode(a), &decode(j)) {
+        return false;
+    }
+    rounding(&d, &e, o)
+}
+
+/// The word of the displacement of the direct ramp, rounded away from 0, for a guess `near` of it. Unproved: `jumps` checks it.
+#[total]
+pub fn ramp_word(v0: u64, vf: u64, a: u64, j: u64, near: u64) -> u64 {
+    let v0 = decode(v0);
+    let vf = decode(vf);
+    let a = decode(a);
+    let j = decode(j);
+    let zero = constant(0, 0);
+    let size = near % 9223372036854775808;
+    if at_most(&a, &zero) || at_most(&j, &zero) || size < 2 || size > 9218868437227405300 {
+        return near;
+    }
+    // The guess is at most a word off.
+    let mut w = near.wrapping_add(1);
+    for _i in 0..3 {
+        let to = d0_cmp(&decode(w.wrapping_sub(1)), &v0, &vf, &a, &j);
+        if if near < 9223372036854775808 { to.1 } else { to.0 } {
+            w = w.wrapping_sub(1);
+        }
+    }
+    w
+}
+
+/// Whether the profile takes less time than `bound` by more than its rounding and 2⁻¹⁰ of its own.
+#[total]
+pub fn saves(p: (u64, u64, u64, u64, u64, bool), bound: &D) -> bool
+    requires { bound.now.1 ≤ 8000 }
+    ensures { result ≡ true → specs.Saves p bound.now.0 }
+{
+    at_most(&plus(&times(&duration(p), &constant(513, 9)), &constant(1, 1000)), bound)
+}

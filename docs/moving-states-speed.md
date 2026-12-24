@@ -40,6 +40,27 @@ byte-identical output.
 Before that, natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the binary took 35 µs a call end
 to end ([benchmark](benchmark.md)).
 
+**After better estimates (2026-12-24).** On that machine 20,047 cases of `tests/cases.py` take 29 µs each, end to end, and
+20,020 cases of `position_jerk_general` 43 µs; the Ruckig harness takes 7 and 8 µs. The slowest inputs found by search
+went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. Together with the shared faster numbers and enclosures, the same cases
+take 18 and 11 µs, and the slowest inputs found about 1.0 and 0.66 ms.
+
+**The rule at a jump (2026-12-24).** Where the target may lie just past a [jump of `T*`](../spec/position-jerk-state-1dof.md#near-a-jump-of-t),
+the solvers solve twice more: for the end of the direct motion, and for the number beside it. Below, "without" is the same
+code with that search switched off. Same machine, µs a call, end to end, the least of nine runs. "Ordinary" are about
+20,000 cases of `tests/cases.py` for each solver. "At a jump" are about 5,800 random inputs for each solver whose target lies
+within 3 binary64 numbers of the direct motion's end, and whose answer is the direct motion.
+
+| Solver | ordinary: without | with | at a jump: without | with |
+|---|---:|---:|---:|---:|
+| `velocity_state` | 3.0 | 3.3 | 3.1 | 12.0 |
+| `position_state` | 2.6 | 3.3 | 2.8 | 9.5 |
+| `position_jerk_state` | 18.0 | 18.0 | 22.6 | 58.3 |
+| `position_jerk_general` | 11.1 | 11.8 | 8.8 | 49.7 |
+
+The slowest inputs above were found without the rule, and no search for slow inputs was made at jumps. Three solves can
+take about three times as long as one.
+
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary

@@ -30,6 +30,9 @@ include h
 theorem candidates_finite : (candidates D v0 a0 vf af V A J).Finite :=
   finite_iUnion fun i => PositionJerkGeneral1D.roots_finite (h i).a_pos (h i).j_pos
 
+private lemma closed (i : Fin n) : IsClosed (SyncGeneral.Feasible D v0 a0 vf af V A J i) :=
+  SyncGeneral.feasible_closed D v0 a0 vf af V A J i (h i).j_pos
+
 /-- **The test is exact:** it holds at the common durations and nowhere else. -/
 theorem passes_iff : Passes D v0 a0 vf af V A J T ↔ T ∈ SyncGeneral.Common D v0 a0 vf af V A J := by
   unfold Passes SyncGeneral.Common SyncGeneral.Feasible
@@ -49,22 +52,21 @@ theorem common_motion (hT : Passes D v0 a0 vf af V A J T) (i : Fin n) :
 theorem search_isLeast [NeZero n] (tMin : ℝ) :
     ∃ T, IsLeast (SyncGeneral.Common D v0 a0 vf af V A J ∩ Ici tMin) T ∧
       IsLeast {T | T ∈ insert tMin (candidates D v0 a0 vf af V A J) ∧ tMin ≤ T ∧
-        Passes D v0 a0 vf af V A J T} T := by
-  obtain ⟨T, hT, hc⟩ := MinDuration.jerk_min_duration h tMin
-  refine ⟨T, hT, ⟨hc.imp_right fun ⟨i, hi⟩ => mem_iUnion.mpr ⟨i, hi⟩, hT.1.2, (passes_iff h).mpr hT.1.1⟩,
-    fun t ht => hT.2 ⟨(passes_iff h).mp ht.2.2, ht.2.1⟩⟩
+        Passes D v0 a0 vf af V A J T} T :=
+  let ⟨T, least, _, search⟩ := search_ge (closed h) (fun i => (h i).eventuallyAll)
+    (fun i => (h i).frontier_subset_roots) (fun _ => passes_iff h) tMin
+  ⟨T, least, search⟩
 
 /-- **The search for the least common duration:** `tSync` is the least of the finitely many candidates that is
 at least every axis's own fastest time and passes the test. -/
 theorem tSync_isLeast_search [NeZero n] :
     IsLeast {T | T ∈ candidates D v0 a0 vf af V A J ∧ (∀ i, SyncGeneral.tStar D v0 a0 vf af V A J i ≤ T) ∧
-      Passes D v0 a0 vf af V A J T} (SyncGeneral.tSync D v0 a0 vf af V A J) := by
-  have least := sync_exists_isLeast (D := D) h
-  obtain ⟨i, _, hi⟩ := tSync_mem_roots (D := D) h
-  refine ⟨⟨mem_iUnion.mpr ⟨i, hi⟩, fun k => ?_, (passes_iff h).mpr least.1⟩,
-    fun t ht => least.2 ((passes_iff h).mp ht.2.2)⟩
-  exact (PositionJerkGeneral1D.fastest_isLeast (h k).v_pos (h k).a_pos (h k).j_pos (h k).v0_le (h k).a0_le
-    (h k).vf_le (h k).af_le (h k).start (h k).target).2 (mem_iInter.mp least.1 k)
+      Passes D v0 a0 vf af V A J T} (SyncGeneral.tSync D v0 a0 vf af V A J) :=
+  have : Nonempty (Fin n) := ⟨⟨0, Nat.pos_of_ne_zero (NeZero.ne n)⟩⟩
+  search_common (closed h) (fun i => (h i).eventuallyAll) (fun _ _ ⟨_, m⟩ => m.time_nonneg)
+    (fun i => (h i).frontier_subset_roots) (fun _ => passes_iff h) fun k =>
+    PositionJerkGeneral1D.fastest_isLeast (h k).v_pos (h k).a_pos (h k).j_pos (h k).v0_le (h k).a0_le
+      (h k).vf_le (h k).af_le (h k).start (h k).target
 
 /-- When the slowest axis's own time passes the test, it is the common duration. -/
 theorem tSync_eq_of_passes [NeZero n] {i : Fin n}
@@ -77,15 +79,10 @@ theorem tSync_eq_of_passes [NeZero n] {i : Fin n}
 test is `⌈x / δ⌉` for `x` equal to `tMin` or one of the finitely many candidates. -/
 theorem discrete_search [NeZero n] (h0 : 0 ≤ tMin) (hδ : 0 < δ) :
     ∃ k : ℕ, IsLeast {k : ℕ | Passes D v0 a0 vf af V A J ((k : ℝ) * δ) ∧ tMin ≤ (k : ℝ) * δ} k ∧
-      ∃ x ∈ insert tMin (candidates D v0 a0 vf af V A J), k = ⌈x / δ⌉₊ := by
-  obtain ⟨k, hk, x, hx, e⟩ := MinDuration.jerk_discrete (D := D) h h0 hδ
-  refine ⟨k, ?_, x, hx.imp_right fun ⟨i, hi⟩ => mem_iUnion.mpr ⟨i, hi⟩, e⟩
-  have same : {k : ℕ | Passes D v0 a0 vf af V A J ((k : ℝ) * δ) ∧ tMin ≤ (k : ℝ) * δ} =
-      {k : ℕ | (k : ℝ) * δ ∈ SyncGeneral.Common D v0 a0 vf af V A J ∧ tMin ≤ (k : ℝ) * δ} := by
-    ext k
-    exact and_congr_left fun _ => passes_iff h
-  rw [same]
-  exact hk
+      ∃ x ∈ insert tMin (candidates D v0 a0 vf af V A J), k = ⌈x / δ⌉₊ :=
+  let ⟨k, least, cand, _⟩ := search_cycles (closed h) (fun i => (h i).eventuallyAll)
+    (fun i => (h i).frontier_subset_roots) (fun _ => passes_iff h) h0 hδ
+  ⟨k, least, cand⟩
 
 end
 

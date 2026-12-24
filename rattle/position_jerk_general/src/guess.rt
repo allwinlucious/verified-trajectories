@@ -127,9 +127,15 @@ fn at(x: Lead, k: i64) -> Twice {
 /// A guess for the greatest word x with beta x ≤ alpha + sigma sqrt(g).
 #[total]
 pub fn floor(alpha: Lead, beta: Lead, sigma: Lead, g: Lead) -> u64 {
-    let x = at(alpha, 0);
-    let y = if sigma.0 == 0.0 { x } else { add(x, mul(at(sigma, 0), sqrt(at(g, 0)))) };
-    down(div(y, at(beta, 0)))
+    // Everything is taken near 1, since products underflow where the quotient does not.
+    let h = g.2 / 2;
+    let root = sqrt(at(g, 0i64.wrapping_sub(h.wrapping_mul(2))));
+    let s = sigma.2.wrapping_add(h);
+    let k = if sigma.0 == 0.0 { alpha.2 } else { most(alpha.2, s) };
+    let x = at(alpha, 0i64.wrapping_sub(k));
+    let y = if sigma.0 == 0.0 { x } else { add(x, mul(at(sigma, h.wrapping_sub(k)), root)) };
+    let q = div(y, at(beta, 0i64.wrapping_sub(beta.2)));
+    down(scale(q, power(k.wrapping_sub(beta.2))))
 }
 
 // The time of the ramp that gains g.
@@ -330,14 +336,16 @@ fn high(g: &Given) -> Twice {
     let low = if g.steep { sqrt(g.hollow) } else { zero };
     let low = if -g.f.0 > low.0 { neg(g.f) } else { low };
     let top = if junction.0 >= 0.0 { add(g.a, edge) } else { zero };
-    let q = top.0 * top.0;
-    let reach = q * q + 4.0 * (g.l.0 + g.r.0) * q - 4.0 * g.w.0 * top.0 - g.c.0 * g.c.0;
-    if junction.0 >= low.0 * low.0 && reach >= 0.0 {
+    // The time jumps where a short move only just reaches the target: these signs need the precision.
+    let q = mul(top, top);
+    let sum = add(g.l, g.r);
+    let reach = sub(mul(add(q, scale(sum, 4.0)), q), add(scale(mul(g.w, top), 4.0), mul(g.c, g.c)));
+    if junction.0 >= low.0 * low.0 && reach.0 >= 0.0 {
         return free(g, half(g, low), top, false);
     }
-    let m = g.r.0 + g.aa.0;
+    let m = add(g.r, g.aa);
     let k = add(add(scale(mul(g.a, g.w), 2.0), mul(g.l, g.l)), mul(g.r, g.r));
-    if 2.0 * m * m + g.aa.0 * (2.0 * m + g.l.0 + g.r.0) >= k.0 {
+    if sub(add(scale(mul(m, m), 2.0), mul(g.aa, add(scale(m, 2.0), sum))), k).0 >= 0.0 {
         let from = if junction.0 >= 0.0 && edge.0 > low.0 { edge } else { low };
         return held(g, add(g.a, from), scale(g.a, 2.0), false);
     }
@@ -411,4 +419,109 @@ pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lea
     let h = z / 2;
     let t = scale(t, power(0i64.wrapping_sub(h)));
     down(scale(t, power(h.wrapping_sub(z))))
+}
+
+// Whether to answer for the displacement of the direct motion. The spec, "Near a jump of T*", says when that is
+// allowed; `check` decides it exactly. In one direction a profile is given by its level. The first level, -f, is the direct
+// motion, and the time jumps there if the area falls after it.
+
+// One direction for a jerk of 1, read so that l ≤ r: the speeds l and r of the state without its acceleration at the
+// start and the end, the accelerations b and f, and the area w asked for.
+#[derive(Copy, Clone)]
+struct Arc {
+    l: Twice,
+    r: Twice,
+    b: f64,
+    f: f64,
+    w: Twice,
+    a: f64,
+    aa: Twice,
+}
+
+#[total]
+fn arc(s: f64, d: Twice, u: Twice, b: f64, w: Twice, f: f64, a: f64) -> Arc {
+    let d = scale(d, s);
+    let u = scale(u, s);
+    let b = s * b;
+    let w = scale(w, s);
+    let f = s * f;
+    let bb = two_prod(b, b);
+    let ff = two_prod(f, f);
+    let l = sub(u, scale(bb, 0.5));
+    let r = sub(w, scale(ff, 0.5));
+    let cubes = div(sub(mul(bb, (b, 0.0)), mul(ff, (f, 0.0))), (6.0, 0.0));
+    let w = add(add(d, sub(mul(l, (b, 0.0)), mul(r, (f, 0.0)))), cubes);
+    let aa = two_prod(a, a);
+    if sub(l, r).0 > 0.0 {
+        Arc { l: r, r: l, b: -f, f: -b, w, a, aa }
+    } else {
+        Arc { l, r, b, f, w, a, aa }
+    }
+}
+
+// Of the profile of the level y: its time, how far w lies past its area, and whether the area falls there.
+#[total]
+fn reach(g: &Arc, y: Twice) -> (f64, f64, bool) {
+    let a = (g.a, 0.0);
+    let held = y.0 > g.a;
+    let m = add(g.r, if held { mul(y, a) } else { mul(y, y) });
+    let gain = sub(m, g.l);
+    let rise = ramp(gain, a, g.aa);
+    let fall = if held { add(y, a) } else { scale(y, 2.0) };
+    let area = scale(add(mul(add(m, g.l), rise), mul(add(m, g.r), fall)), 0.5);
+    let ends = sub((g.f, 0.0), (g.b, 0.0));
+    let root = gain.0.sqrt();
+    let peak = if root < g.a { root } else { g.a };
+    (add(add(rise, fall), ends).0, sub(g.w, area).0, 2.0 * m.0 + peak * y.0 < 0.0)
+}
+
+// How far what is asked for lies beyond the end of the direct motion of one direction, or 0 where the time does not jump
+// there, or the row for what is asked for, whose time is `time`, is no detour. The last test asks for a gain above 2⁻⁹.
+#[total]
+fn direct(g: &Arc, time: f64) -> f64 {
+    let hollow = sub(two_prod(g.b, g.b), sub(g.r, g.l));
+    // Then the levels start later and the level -f is no motion.
+    if g.b > 0.0 && hollow.0 > 0.0 && sub(hollow, two_prod(g.f, g.f)).0 > 0.0 {
+        return 0.0;
+    }
+    let x = reach(g, (-g.f, 0.0));
+    if x.2 && x.1 > 0.0 && x.0 > 1e-60 && x.0 * 1.00196 < time { x.1 } else { 0.0 }
+}
+
+/// The word of the displacement of the direct motion, about, and whether what is asked for lies above it: the displacement
+/// d, from p0 to pf. Or 0 where it does not lie just beyond. The row, a sign with p, z, h, k and c, answers for d itself.
+/// Without one its time is over 7000 s.
+#[total]
+pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, a: u64, j: u64, row: Option<(bool, (u64, u64, u64, u64, u64))>) -> (u64, bool) {
+    let j = f64::from_bits(j);
+    let b = f64::from_bits(b);
+    let f = f64::from_bits(f);
+    let a = f64::from_bits(a);
+    let time = match row {
+        Some(r) => {
+            let s = if r.0 { -1.0 } else { 1.0 };
+            let p = f64::from_bits(r.1.0);
+            let z = f64::from_bits(r.1.1);
+            (p - s * b) + (p + z) + (z + s * f) + f64::from_bits(r.1.2) + f64::from_bits(r.1.3) + f64::from_bits(r.1.4)
+        }
+        None => 7000.0 * j,
+    };
+    let jj = two_prod(j, j);
+    let to = at(d, 0);
+    let d = mul(to, jj);
+    let u = two_prod(f64::from_bits(u), j);
+    let w = two_prod(f64::from_bits(w), j);
+    let p = direct(&arc(1.0, d, u, b, w, f, a), time);
+    let q = direct(&arc(-1.0, d, u, b, w, f, a), time);
+    // 2⁻⁴⁹ of the two positions, with some room for the rounding here.
+    let most = 2e-15 * (f64::from_bits(p0).abs() + f64::from_bits(pf).abs());
+    let p = p / jj.0;
+    let q = q / jj.0;
+    if p > 0.0 && p <= most {
+        (sub(to, (p, 0.0)).0.to_bits(), true)
+    } else if q > 0.0 && q <= most {
+        (add(to, (q, 0.0)).0.to_bits(), false)
+    } else {
+        (0, false)
+    }
 }

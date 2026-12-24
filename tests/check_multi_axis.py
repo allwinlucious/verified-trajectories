@@ -134,12 +134,16 @@ def check_answer(mode, axes, profiles):
         require(duration <= T_HI * (1 + 2 * U) + ETA, where + "longer than 7000 s")
         require(duration > 0 or d == 0, where + "stays still")
         durations.append(duration)
+    # The contract compares binary64 values, so 0.0 and -0.0 are different here.
     if mode == "straight":
-        require(len({tuple(profile[:3]) for profile in profiles}) == 1, "the times differ")
+        require(len({tuple(map(float.hex, profile[:3])) for profile in profiles}) == 1, "the times differ")
         problems = [line(axes)] if line(axes) else []
     else:
-        moving = [t for t in durations if t > 0]
+        # An axis stays still only with the profile (0, 0, 0, 0). Any other one lasts the common duration T <= 7000 s.
+        still = [set(map(float.hex, profile)) == {(0.0).hex()} for profile in profiles]
+        moving = [t for t, stays in zip(durations, still) if not stays]
         require(not moving or max(moving) <= (1 + 2 * U) * min(moving) + ETA, "no common duration")
+        require(not moving or min(moving) <= T_HI, "the common duration is longer than 7000 s")
         problems = [(abs(Q(d)), Q(v), Q(a), Q(j)) for d, v, a, j in axes if d != 0]
     slowest = max(durations)
     best = (slowest - ETA) / FACTOR
