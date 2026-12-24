@@ -16,6 +16,7 @@ what the proof covers, how it was tested).
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
 | [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
+| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `position_state` and `position_jerk_general` (not yet used by the library) | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration`](../rattle/fixed_duration/), one moving joint in exactly the given duration, zero end accelerations | `fixed` | [notes](../rattle/fixed_duration/NOTES.md) |
 | [`moving_axes`](../rattle/moving_axes/), several moving joints together, zero end accelerations | `moving` | [notes](../rattle/moving_axes/NOTES.md) |
@@ -63,6 +64,11 @@ tolerance.
 limits per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
 zero (`ErrorVelocityRange` otherwise), recoveries of at most `7e3 s`, the stated errors and allowances.
 
+[`unlimited`](../rattle/unlimited/NOTES.md) is proved against [its spec](../spec/unlimited-and-zero-limits.md): any limits, also infinite,
+from 1e9 on or zero. An answer is the fastest under the real limits. A limit that is not there is answered only where no motion that fast can
+reach 1e9; the rest is `ErrorLimitRange`. With a zero limit, a joint on the one line that it can follow is `ErrorNeedsSolver`: a motion exists, and no
+program here returns it.
+
 [`multi_axis`](../rattle/multi_axis/NOTES.md) (several axes from rest to rest) is proved against
 [its spec](../spec/multi-axis-rest.md): any finite distances, limits in `[1e-6, 1e9)`, the stated errors, limits,
 target error and least time. Its durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly.
@@ -86,6 +92,7 @@ by the binary and by `plan`) states the same bound for `t = 0`, which asks for t
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
+| `unlimited` | that of the solver it calls: the two rows above | 2.3·10⁻¹⁶ |
 | `recovery` (`T_r`, the least time back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
 

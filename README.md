@@ -75,7 +75,7 @@ were. In [this function](rattle/position_jerk/src/motion.rt), change `6999.0` to
 allowed 7000 s could slip through, and [there is no binary](rattle/position_jerk/NOTES.md#validation).
 
 The first commit is from 20 December 2026. Four days later there were
-[twelve proved solvers](docs/verified-code.md), and a [progress log](docs/progress.md).
+[thirteen proved solvers](docs/verified-code.md), and a [progress log](docs/progress.md).
 
 ## Proved does not mean slow
 

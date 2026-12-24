@@ -505,7 +505,8 @@ structural range is rejected with `ErrorInvalidInput`; a valid input whose least
 `t_min > 7e3`, is `ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and the old duration cap `1e13` are replaced. This accepted range is
-this repository's own specification. The first version of the library and the one-axis binaries
+this repository's own specification. For one joint,
+[unlimited-and-zero-limits.md](unlimited-and-zero-limits.md) says what limits outside it mean; the library does not take them yet. The first version of the library and the one-axis binaries
 take these limits and this duration cap; the binaries have their own specs.
 
 ## Checking input without planning

@@ -33,6 +33,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 | [motion](motion/src/lib.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
+| [unlimited](unlimited/src/lib.rt) | with infinite or zero limits: refuses everything for its range, calls every move impossible, says that every joint is there already, or plans with a speed limit of 1 where there is none. These met only the contract without one clause, never the published one | the named check of `LimitRange`, `Nothing`, the motion of 0 s, `Stands` and `Quickest` |
 | [position](position/src/lib.rt) | stands still for the least time for a move of 2⁻⁶⁵ | the distance error in `checked`, now a share of the move from 2⁻⁷⁴ on |
 | [routes](routes/src/lib.rt) | the library's `plan` does not begin a small move, on each of the routes velocity_state, position_state, position_jerk_general, position_jerk_state, scurve and position | the solvers' newer clauses in `planned`; the motion's own size in `safe` |
 | [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
@@ -45,6 +46,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | Crate | Under the present contract |
 |---|---|
 | velocity_state, position_state, position_jerk_general | one result per input is admitted, and no other |
+| unlimited | no `LimitRange` for limits and states that the solver takes, no `NoMotion` if there is a motion, no other stand-in than the largest number below 1e9, no duration longer than the least under the real limits beyond rounding |
 | position_jerk_state | one result per input and sign ([`Only.antt`](position_jerk_state/proofs/Only.antt)); a move that is exactly the direct ramp can be written with either sign |
 | velocity | `fastest` admits only the program's own answer; `with_duration` too when the exact acceleration is within the limits |
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |

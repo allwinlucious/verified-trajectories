@@ -92,6 +92,11 @@ and does not get there. The answer is `Unbounded`, except that a joint already i
 (There is one case with a fastest motion, a joint that already cruises at exactly `v` with the target ahead at that speed.
 It is `Unbounded` too.)
 
+A user may mean something else by this: a joint whose speed does jump, from its current value to `v` and at the end to the target
+speed. That takes `|pf − p0| / v`, the time that motions only come near to, and it is what Ruckig returns for these limits. It is not a
+motion as defined above, because its speed at the start is not that of the joint. If the library should offer it, it needs a name of
+its own.
+
 ## Errors
 
 | Error | When |
