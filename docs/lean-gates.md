@@ -67,7 +67,8 @@ It reads the files and loads none of them:
 
 - each package of `lake-manifest.json` is at its commit, and `git status` finds no file changed or added;
 - one SHA-256 over the compiled files (`.olean`, `.ir` and any other file under `.lake/build/lib` that is not one of
-  Lake's `.trace` and `.hash` notes or an editor's `.ilean`) is the one in `lean/packages.sha256`.
+  Lake's `.trace` and `.hash` notes, an editor's `.ilean`, or a file under `mathlib/.lake/build/lib/lean/Cache/`) is
+  the one in `lean/packages.sha256`.
 
 After a change of a package or of the toolchain, run `scripts/check_packages.sh update` on a fresh
 `lake exe cache get`.
@@ -75,9 +76,10 @@ After a change of a package or of the toolchain, run `scripts/check_packages.sh 
 **It guarantees** that CI builds on the same package files as those the record was made from.
 
 **It does not guarantee** that those files were built from the pinned sources, or are harmless: they are trusted as
-they were when recorded. It does not look at files that a build does not load, such as the tool `lake exe cache` builds
-for itself or JavaScript for the editor, and it cannot help if `lake exe cache get` or the unpacking program is at
-fault: both come from the pinned sources and toolchain.
+they were when recorded. It does not hash anything under `mathlib/.lake/build/lib/lean/Cache/`, the compiled files
+of Mathlib's `Cache` tool that `lake exe cache` builds for itself; no module here imports `Cache`. It also does not
+look at JavaScript for the editor, and it cannot help if `lake exe cache get` or the unpacking program is at fault:
+both come from the pinned sources and toolchain.
 
 ## The kernel replay
 

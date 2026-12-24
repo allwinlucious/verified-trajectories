@@ -11,6 +11,7 @@ not the full case files.
 ```sh
 cd lean
 docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache, ~5 GB, once
+docker compose run --rm lean scripts/check_packages.sh                # the packages match lake-manifest.json and packages.sha256
 docker compose run --rm lean lake build
 docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every declaration
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
