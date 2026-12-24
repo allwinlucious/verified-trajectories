@@ -1,0 +1,315 @@
+# Spec: the same bits again, and a limit on the steps of a call
+
+A control loop calls the library once per cycle. It needs two things that no contract stated so far:
+
+1. **Deterministic.** A call gives the same bits whenever it is made again with the same bits.
+2. **Bounded.** A call ends within a number of steps that is known before it is made.
+
+This file states both, says what is proved of each today, what is assumed and what is only tested. Both are
+required to be proved for the whole library in the end. Today each is proved on one small part
+([`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md)) as a pattern for the rest; the
+table of every loop and the order of the remaining work are in
+[docs/determinism-and-running-time.md](../docs/determinism-and-running-time.md).
+
+The functions meant are the public ones of the library ([library-and-online-loop.md](library-and-online-loop.md)):
+`plan`, `sample`, `duration`, `stop`, `plan_axes`, the controller's `controller`, `update`, `protective_stop` and
+`release`, and the nine C functions `motion_…` that wrap them.
+
+## Deterministic
+
+### The statement
+
+> For each function above: two calls of **the same binary** with **the same input bits** and **the same stored
+> state bits**, made under the floating-point settings below, return the same bits. That holds on any thread, in
+> any order, and whatever other calls of the library run before, between or at the same time.
+
+- *Input bits* are the bytes of every argument and of everything an argument points to. Two NaNs with different
+  payloads, or `0.0` and `-0.0`, are different inputs.
+- *Stored state* is the memory a caller hands back: the `Controller` for the controller's functions, the
+  `Trajectory` for `sample` and `duration`. The library keeps nothing else between calls. Its only static is the
+  allocator of `ffi`, and the statement includes that no result depends on what the allocator holds or on the
+  addresses it gives out.
+- *The bits returned* are the result code, every byte the call writes, and the bytes it is promised to leave alone
+  (on an error the output is unchanged).
+- *The same binary* means the same bytes of `libmotion.so`, or of a program built from the crates. **Nothing is
+  promised across versions**: a new build may round a guess differently and return a different motion that meets
+  the same contract. Nor across processors, beyond what is proved below.
+
+This replaces the unproved guarantee 8 of [library-and-online-loop.md](library-and-online-loop.md).
+
+### It does not come for free
+
+In Rattle's logic a function of the program is not a function of mathematics. From the documents of the pinned
+version (commit `3237c14`): "A function means a tree. Its nodes are choices, operations and calls", and "The machine
+picks addresses, so a proof has to cover every placement". A contract is a statement about every run: `ensures Q`
+says that whatever a run returns satisfies `Q`. Nothing in it says that two runs return the same value. A contract
+`ensures { lo < result }` is met by a program that returns a different number every time.
+
+So determinism is a theorem only where a contract **allows one result only**. Three kinds of contract do:
+
+| Kind | Example | Why two runs agree |
+|---|---|---|
+| The result is given: `result ≡ specs.f arguments` | `halt`, `release`, `same`, the count of the pattern's search | `f` is a function of AnTT |
+| The result is described, and one value fits | `velocity::motion::plan` (`a ≡ a_star`, `t ≡ fast_time`, an error exactly when the time is over the horizon); `sample` (each word is the exact state rounded toward zero) | a lemma that two values that fit are equal |
+| Neither | every contract with an allowance: "ends within `τ` of the target", "at most `ε` longer than the fastest" | they need not: the contract does not say so |
+
+What the choices of a run are, in the pinned version, and what each means here:
+
+| Choice | Where it is in the semantics | What it means for the statement |
+|---|---|---|
+| Addresses of allocations and of the stack | "The machine picks addresses" | A proof covers every placement, so a single-valued contract holds for all of them. The crates compare no addresses. |
+| The schedule of threads | "One machine interleaves the threads' trees"; a verdict holds "for any input and any thread schedule" | Same: a contract holds on every schedule. The library shares no memory between calls except the allocator. |
+| The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; `mul_add` and the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. So a proof of equal bits must show that no NaN is returned or stored, or that it never becomes bytes. In the pattern this follows from `Planned`, which fixes the bits. |
+| Running out of stack or memory | A proved program "can still abort by running out of a resource", and "the backend's theorem allows a stack overflow at any call" | Outside the statement: a call that is killed returns nothing. The statement is about calls that return. |
+| What a foreign call or the system returns | the model of system calls | The crates make none, except the allocator's requests for memory. |
+
+Operations that are **not** choices, and so do not stand in the way: every arithmetic operation on binary64 numbers
+with a result that is not a NaN (the model of a float is its bits: "A float is owned as any scalar is. Its model is
+its bits, so it determines the number", and `to_bits (of_bits n) ≡ n` is a lemma of the library); `sqrt`, the
+fused `mul_add` and `cbrt_nearest` (each has one result in the model); casts between integers and to and from
+floats; `to_bits` and `from_bits`; wrapping and carrying integer arithmetic.
+
+### What is proved
+
+**In the pattern package**, by `bazel build //determinism_and_steps` (no axiom, no unproved module):
+
+- `repeat::plan_twice`: it calls `velocity::motion::plan` twice with the same four numbers and returns both
+  answers; its contract `result.0 ≡ result.1` is proved for all inputs that `plan` accepts. The proof uses only
+  `plan`'s public contract: the lemma `planned-unique` says that two results that satisfy `Planned` are equal, as
+  values of `Result<Profile, Error>`, which are their bits.
+- `repeat::too_long_twice`: the same for `velocity::motion::too_long`.
+- `counted::pick`: its two results are given as functions of its arguments (`specs.probe`, `specs.stride`).
+- `counted::bracket`: its count of probes is given as a function of its arguments and of the word it returns
+  (`specs.probes`).
+
+These are theorems about calls **inside one proved program**. They say: on every run, on every thread, with any
+placement of memory, the two calls agree. They do not mention time or another process; see "What is assumed".
+
+**For the library**, nothing is proved yet beyond what each contract already says. Read by hand, not checked by
+machine:
+
+| Function | Its contract | One result only? |
+|---|---|---|
+| `halt`, `release`, `same`, `is_position`, `unlimited`, `follows` | `result ≡ specs.…` | yes, already a theorem |
+| `velocity::motion::plan`, `too_long` | `Planned`, `Decided` | yes, **proved** in the pattern |
+| `sample`, `duration`, `sample_cycle` | `Sampled`, `Lasts`, `SampledCycle`: words of the exact state rounded toward zero | believed yes; needs the lemma that `Toward w y q` fits one `w` (the value of a word grows with the word) |
+| `ended`, `near`, `paced` | true exactly when a statement of the spec holds | yes once both directions are joined: one short lemma each |
+| `velocity::motion::fastest`, `with_duration`, `run_case` | the acceleration is within bounds, not given | no |
+| `plan` on every other row; `stop`; `plan_axes`; `update`; `protective_stop` | motions within allowances of the target and of the fastest time | no |
+| every search (`Bracket`, `Under`, `Full` and so on) | the word returned separates "holds" from "does not hold" next to it | only where the test is monotonic; with `root` and in `fixed_duration` it is not stated to be |
+
+### What has to be added for the rest
+
+A contract with an allowance cannot give determinism, and the allowances stay (they are the spec of the motion). So
+each function that has one gets a **second clause that gives the result**: `ensures same { result ≡ specs.answer
+arguments }`, where `specs.answer` is the program written again as a function of AnTT over the binary64 model. The
+clause promises nothing about motions; it only says that the result is a function of the arguments. The pattern's
+`exact` clause of `pick` and `count` clause of `search` are of this kind, the second for a recursive function.
+
+- For straight-line float code (the guesses, the closed forms) the function is the code itself and the proof is by
+  the default tactic, as for `pick`. The work is the size of the code.
+- For a search, the function is a recursion on a fuel number, as `specs.probes` is. The test of each probe is exact
+  arithmetic, whose results are already given as rationals by the contracts of `ramps::nat`.
+- `mul_add` and the `maybe_nan` operations need a proof that the result is not a NaN, which the range proofs of each
+  crate mostly have.
+- Nothing has to change in a solver's body. Clauses are added, and proofs.
+
+There is no shorter way in the pinned version: no theorem of Rattle says "a program without choices is a function"
+for user code, and no statement about two runs can be written except as a program that makes both calls, as
+`plan_twice` does. If Rattle gains such a theorem, the clauses become unnecessary.
+
+Whether the model functions are stated in `statements/` per crate, and so fixed against silent change, follows from
+the existing rule: they are spec definitions used by a contract.
+
+### What is assumed
+
+- **The processor's floating-point settings**, as Rattle's semantics assume them ("Not modeled" in its README): it
+  "rounds to nearest, keeps subnormals, masks traps and is in no alternate mode, at entry and after every foreign
+  call. That rules out x87." In the terms of an x86-64 processor: `MXCSR` has rounding to nearest, flush-to-zero
+  and denormals-are-zero off, every exception masked. **Nothing checks this at run time.** A caller built with
+  `-ffast-math`, or one that sets flush-to-zero for speed, as audio and some control programs do, breaks the
+  proofs of the limits as well as this statement. Two calls under the same wrong setting are outside every
+  proof, though each instruction is still a function of its inputs and of `MXCSR`.
+- **Fused multiply-add** is the fused one: the code is built for `x86-64-v3` and `mul_add` is one rounding. A
+  processor without it cannot run the binary. No operation is contracted or reordered by the compiler; that is the
+  compiler's theorem, part of the trusted tools.
+- **The tools**: the Rattle compiler and its front end, AnTT, the semantics above being that of the processor
+  ([what you have to trust](../docs/trust.md)).
+- **The shared library has no verdict.** `motion`, `controller` and `ffi` are libraries whose theorems are checked,
+  and `rattle_join`, which links `libmotion.so`, checks no proof. So for the C functions even a proved clause is a
+  theorem about the crate, and the step to the bytes of the `.so` is trusted.
+- **What the caller passes.** The C header, the structs and pointers, the Python wrapper (which converts Python
+  floats, already binary64, into the structs, and results back) are outside the proofs. Padding bytes of a struct
+  are not part of "the bits". On x86-64 the structs that the library writes have none; `Input` has four after
+  `control`, which no field covers.
+- **Memory.** A call that needs memory and gets none aborts the process. The statement is about calls that return.
+
+### What is only tested
+
+[`tests/check_repeat.py`](../tests/check_repeat.py) runs every C function on fixed inputs (answered and refused
+plans of each kind, small moves under limits near `1e9`, changes down to `5e-324`, several joints, stops, runs of
+the controller with a change of target, a protective stop and a release, and arbitrary bit patterns), once on one
+thread and then on twelve threads at once, each in its own shuffled order, and compares every byte. It fails on
+any difference, on a job that returns nothing, on a duplicate job, on a thread that dies, when no two jobs ran
+at the same time, and when a kind of job was never answered or its refusals never refused. It takes about ten
+seconds: 246 jobs, each ten times on each thread.
+
+It tests one binary on one machine under one setting. It is evidence for the whole library where the proof covers
+one crate; it says nothing about another machine, and finding no difference proves none.
+
+## A limit on the steps of a call
+
+### The statement
+
+> For each function above there is a number `N`, which depends on nothing but the number of joints, such that
+> every call, **accepted or refused**, ends after at most `N` steps.
+
+A **step** is one of: one pass of a loop; one call of a recursive function; one operation of straight-line code
+between them. A step works on machine words and binary64 numbers and takes a bounded number of instructions. Three
+things are counted with it, because a count of passes alone would hide them:
+
+- **Work per pass.** A pass of a search runs exact arithmetic whose cost grows with the length of the numbers. The
+  statement counts **limb steps** (one 64-bit multiply-add, add or compare), so the lengths have to be bounded too.
+- **Depth.** A recursion that is not a jump uses stack in proportion to its depth, and the proofs allow a stack
+  overflow at any call. The statement gives the depth of each recursion.
+- **Calls of the allocator.** Their number is counted. Their cost is not a step of this code.
+
+### What it does not say
+
+**A number of steps is not a time.** It bounds the instructions of this code, given bounded limb counts. It does
+not bound the time of an instruction (caches, a division or a square root whose time depends on its operands, the
+clock rate), the allocator, a page fault, or the operating system taking the processor away. A time in seconds for
+a given machine needs a measurement or an analysis of that machine on top. Measured times are listed apart, with
+their machine, [below](#measured-times); none is a bound.
+
+### How a count becomes a theorem
+
+Rattle's logic has no notion of a step: "We make no claims about time, memory usage or side channels" (its threat
+model). A `#[total]` function is proved to end, by a measure that decreases, but the measure is a means of the
+proof and appears in no theorem. So **a count is in a theorem only if the program computes it**. Three ways, in
+order of strength:
+
+1. **The shipped code counts.** Each search returns the number of its probes next to its result, with
+   `ensures { count ≤ N }`, and its public caller drops the count. The theorem is about the shipped code. Cost: one
+   addition per probe. This is the end state for every search.
+2. **A counted copy outside the shipped crates, proved equal.** Possible only where the shipped function's contract
+   allows one result, so that the copy's result is proved equal to it. The count is then a theorem about the copy,
+   and "the shipped code takes the same steps" rests on the two having the same text, which a test compares.
+3. **A tighter measure.** The termination proof of the shipped code is redone with the real bound as its measure.
+   It changes proofs only, and no theorem states the number: it makes the bound an argument that the checker has
+   seen, not a statement.
+
+**The pattern uses the second, and only half of it is a theorem.** The solver crates are being changed on other
+branches and may not be edited here, so the shipped search cannot be made to count. `counted::search` has the body
+of `ramps::motion::search` with a count added, and `counted::pick` the body of `ramps::motion::pick`;
+`tests/test_search_probes.py` compares the texts and fails when they differ. What is proved, about the copy:
+
+- the same `Bracket` clause as the shipped search (so the copy is as correct as the original);
+- `count`: the number returned **is** the number of probes, as the function `specs.probes` of the bracket, the
+  guess, the first step and the word returned. Without this clause a program that returns 0 would pass;
+- `probes`: that number is **at most 93** for the bracket `(0, word of 2^44)` and a first step of 1, for every
+  guess and every test. For any bracket and step that `search` accepts it is at most 101.
+
+What is **not** proved: that the shipped search returns the same word as the copy. Its contract (`Bracket`) allows
+several words when the test is not monotonic, so the two cannot be proved equal from contracts. This is why the
+first way is the end state: once `ramps::motion::search` is the counted function, the gap is gone.
+
+The largest count that occurs is 85 (found by `tests/search_probes.py`, a model of the rule checked against trying
+every answer and guess on small brackets): the proved 93 is 8 above it. Both are far below the bound that the
+termination proof of the shipped code gives, the width of the bracket: `4.8·10^18`.
+
+For straight-line code there is nothing to count: `velocity` has no loop and no recursion, so each of its
+operations runs at most once per call and its step count is the length of its text. `tests/test_loop_inventory.py`
+checks that it, `controller`, `velocity_state` and `position_state` have none.
+
+### The numbers
+
+Believed bounds, from the code and the model of the search rule; none is proved for the shipped code. The full
+table with every loop is in the [docs page](../docs/determinism-and-running-time.md).
+
+| Function | Searches (probes of each at most) | Other loops |
+|---|---|---|
+| `plan`, velocity control without a jerk limit | none | none: straight-line float code, no allocation |
+| `plan`, velocity control from rest in acceleration | none | exact arithmetic of fixed shape only near `7000 s` |
+| `plan`, velocity control from any state | 2 or 3 (85) | |
+| `plan`, position, no jerk limit, rest to rest | none | exact arithmetic of fixed shape near the capacity |
+| `plan`, position, no jerk limit, moving | 2 or 3 (85) | |
+| `plan`, position, rest to rest | none | exact arithmetic of fixed shape only above `6999 s` |
+| `plan`, position, moving, no accelerations | at most 9: one of 88 and eight of 85 | one float loop of 64 |
+| `plan`, position, any state | at most 13: one of 88 and twice six of 85 | float loops of 80 and 60, twice |
+| `sample` | 3 on enclosures (88, constant work, no allocation); only when those cannot tell, 3 more on exact numbers (88) | one loop of 7 |
+| `duration` | 1 (88) | |
+| `stop` | none in `brake`; when it falls back to velocity control, as `plan` there | float loops of 16 and 4 |
+| `plan_axes`, `n ≤ 32` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
+| `controller`, `release`, `halt` | none | none |
+| `update` that follows | 3 on exact numbers (88) | |
+| `update` that plans | as `plan`, then as above | |
+| `protective_stop` | as `stop` | |
+| the C functions | as the function each wraps | `motion_plan_axes`: one loop of at most 32 |
+
+By the same reading a refused input costs no more than an accepted one: a refusal is either a check before any
+search or the outcome of searches that ran their ordinary course, and the counts above are over both. Null
+pointers and bad codes return at once.
+
+Not reached from the library: `fixed_duration` (searches of up to 126 probes, one of them **inside each probe of
+another**: up to `126 × 126`) and `moving_axes`, two of whose recursions have **no known bound at all**
+([docs](../docs/determinism-and-running-time.md#loops-that-need-a-change)).
+
+### The size of the numbers
+
+The exact numbers are a sign, a vector of 64-bit limbs and two limb exponents. Their cost per operation is the
+product of the lengths for a multiplication and the longer length for a sum or a comparison. **No contract bounds
+the length**: the size `e` that contracts carry bounds the exponents, by up to `2^51`, not the limbs. A bound that
+is believed true: a value computed from binary64 words by a polynomial of degree `k` has at most about `33 k + 2`
+limbs (it is a multiple of `2^(-1074 k)` below `2^(1024 k)`), which is about 200 limbs for the position of
+`sample` on arbitrary words, and about 18 limbs per degree for inputs within the ranges that `plan` accepts.
+Making this a theorem needs clauses on the length in `ramps::nat` and at each use: contracts and proofs, no change
+of a body. The older numbers of `brake`, `position`, `scurve` and `position_jerk` (32-bit words, recursion, leading
+zeros kept) have lengths fixed by the shape of each expression; one was added up (about 650 words, depth 471).
+
+The enclosures that `sample` and the general solver try first have fixed size (two 128-bit words): constant work.
+
+## Measured times
+
+Not bounds. Each is the slowest call seen in one run on one machine.
+
+| What | Slowest seen | Machine, date |
+|---|---|---|
+| `motion_sample` between the start and the end of 1,182 planned motions | 3 µs | Modal cloud x86-64, CPU not reported, 2026-12-24 |
+| `motion_sample` at ends of phases and after the end | 6.6 µs | same |
+| `motion_sample` on arbitrary words that `plan` never returned | 29 µs | same |
+| `motion_plan`, by kind of motion (means) | 0.04 to 10.3 µs | same |
+| `motion_controller_update` that plans, 99th percentile over eight motions | 57 µs | AMD EPYC 7763, shared cloud machine, 2026-12-24 |
+| `motion_controller_update` that follows, 99th percentile | 14 µs | same |
+| `motion_controller_stop`, 99th percentile | 0.26 µs | same |
+| `position_jerk_general`, a one-minute random search for slow inputs | 14 ms before the faster numbers; 0.18 to 0.97 ms after | Modal cloud and Xeon Gold 5218 |
+| `position_jerk_state` on edge-heavy inputs, an older version | 15 ms | x86-64 emulation on an Apple Silicon Mac |
+
+Sources: [benchmark.md](../docs/benchmark.md), [general-solver-speed.md](../docs/general-solver-speed.md), the
+notes of [`controller`](../rattle/controller/NOTES.md#time-per-call) and
+[`position_jerk_state`](../rattle/position_jerk_state/NOTES.md#running-time). Random searches miss slow inputs:
+the inputs that make a search longest are those whose float guess is useless (a guess of 0 for an ordinary
+duration costs 84 probes where a right guess costs 2), and those are changes so small that a product underflows.
+
+## Allowances
+
+Neither statement has an allowance. Equal bits are equal bits, and a count is an integer compared with an integer.
+Nothing here is relative to a limit, so the failure of allowances relative to limits (a wrong program passing on
+small moves under huge limits) has no room. The repeat test still runs such moves, because they are where the
+searches are longest and the guesses poorest.
+
+Wrong programs that the pattern's contracts must refuse, each tried and refused
+([the package's notes](../rattle/determinism_and_steps/NOTES.md#wrong-programs-that-must-be-refused)):
+
+- a search that returns a count of 0, or forgets to add one: refused at the clause `count`;
+- a bound of 84 in place of 93: refused, and 85 probes occur;
+- a `pick` that grows its step fourfold, or that takes `lo + 1` for the midpoint: refused at its clause `exact`;
+- a `plan_twice` whose second call has other arguments: refused at `same`.
+
+## Open
+
+- Every row of "What is proved" that says "believed" or "no".
+- The lengths of the exact numbers.
+- A bound in seconds on a named machine: needs a measurement method that reaches the worst inputs, or a static
+  analysis of the binary.
+- The allocator: its steps per call are not counted, and its failure aborts.
