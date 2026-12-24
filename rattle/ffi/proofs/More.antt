@@ -1,0 +1,84 @@
+-- What a reason and its struct hold, and 32 places with the times at the front.
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, take, ℕ, ⊤, ◌∷◌, ◌++◌, ◌-◌, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Axes use Planned
+from Rattle.motion.specs.Reason use Checks, number
+from Rattle.motion.specs.Times use Alone, Owns
+from Rattle.motion.types use axes-Axis, reason-Reason
+from Rattle.motion_ffi.specs.More use Tells, zeros
+from Rattle.motion_ffi.types use more-Told
+from native.List use get_elem?, replicate, set
+from RattleGenerated.Prelude use Ok, ◌⊎◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub zeros-are : (n : ℕ) → replicate n (from_bits 0) ≡ zeros n
+unfolding replicate
+zeros-are zero = refl
+zeros-are (suc n) = ap (λ zs. from_bits 0 ∷ zs) (zeros-are n)
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+-- Writing the next time over the first zero.
+pub placed : (ps : List Float) (i m : ℕ) (x : Float) → get_elem? ps i ≡ Some x
+    → set (take i ps ++ zeros (suc m)) i x ≡ take (suc i) ps ++ zeros m
+placed [] i m x found = absurd (none-some x i [] refl found)
+placed (y ∷ ys) zero m x found = ap (λ z. z ∷ zeros m) (sym (some-injective _ _ found))
+placed (y ∷ ys) (suc i) m x found = ap (λ zs. y ∷ zs) (placed ys i m x found)
+
+pub owns-length : (as' : List axes-Axis) (ts : List Float) → Owns as' ts → length as' ≡ length ts
+owns-length [] [] _ = refl
+owns-length [] (_ ∷ _) bad = absurd bad.lower
+owns-length (_ ∷ _) [] bad = absurd bad.lower
+owns-length (a ∷ as') (t ∷ ts) h = ap suc (owns-length as' ts h.1)
+
+-- ---- The text.
+
+pub text-end : get_elem? {A = ℕ} (replicate 96 0) 95 ≡ Some 0
+unfolding replicate
+text-end = refl
+
+-- A write at another place leaves this one.
+pub elsewhere : (xs : List ℕ) (i j x : ℕ) → i ≢ j → get_elem? (set xs i x) j ≡ get_elem? xs j
+elsewhere [] i j x other = refl
+elsewhere (y ∷ ys) zero zero x other = absurd (other refl)
+elsewhere (y ∷ ys) zero (suc j) x other = refl
+elsewhere (y ∷ ys) (suc i) zero x other = refl
+elsewhere (y ∷ ys) (suc i) (suc j) x other = elsewhere ys i j x (λ same. other (ap suc same))
+
+-- ---- The struct.
+
+pub tells-none : (o : Option reason-Reason) (t : more-Told) (z : Float) (text : List ℕ) → o ≡ None
+    → t ≡ record { rule = 0; joint = 0; value = z; text = text } → z ≡ from_bits 0 → get_elem? text 95 ≡ Some 0
+    → Tells o t
+tells-none o t z text none is zero-is ends =
+    subst (λ o. Tells o t) (sym none)
+      (ap (λ t. t.rule) is, ap (λ t. t.joint) is, ap (λ t. t.value) is ∙ zero-is,
+       ap (λ t. get_elem? t.text 95) is ∙ ends)
+
+pub tells-some : (o : Option reason-Reason) (r : reason-Reason) (t : more-Told) (n : ℕ) (text : List ℕ) → o ≡ Some r
+    → r.joint < 4294967296 → t ≡ record { rule = n; joint = r.joint % (2 ^ 32); value = r.value; text = text }
+    → n ≡ number r.rule → get_elem? text 95 ≡ Some 0 → Tells o t
+tells-some o r t n text some' small is rule-is ends =
+    let joint-is : r.joint % (2 ^ 32) ≡ r.joint = omega only small in
+    subst (λ o. Tells o t) (sym some')
+      (ap (λ t. t.rule) is ∙ rule-is, ap (λ t. t.joint) is ∙ joint-is, ap (λ t. t.value) is,
+       ap (λ t. get_elem? t.text 95) is ∙ ends)
+
+found-inside : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → i < length xs
+found-inside [] i x found = absurd (none-some x i [] refl found)
+found-inside (y ∷ ys) zero x found = omega
+found-inside (y ∷ ys) (suc i) x found = let below = found-inside ys i x found in omega only below
+
+-- The joint of a reason is one of the list.
+pub joint-small : (as' : List axes-Axis) (o : Option reason-Reason) → Checks as' o → length as' < 4294967296
+    → elim o [ Some r ↦ r.joint < 4294967296 | None ↦ ⊤ ]
+joint-small as' None h small = tt
+joint-small as' (Some r) h small = elim h [
+    | inl none' ↦ omega only none'.2
+    | inr (a, at, _, _, _) ↦ let below = found-inside as' r.joint a at in omega only (below, small)
+  ]

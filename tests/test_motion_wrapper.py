@@ -32,6 +32,8 @@ class Wrapper(unittest.TestCase):
                 motion.plan(**OK, control=control)
         with self.assertRaises(motion.InvalidInput):
             motion.Trajectory(motion._Trajectory()).sample(None)
+        with self.assertRaises(motion.InvalidInput):
+            motion.check(**{**OK, "current": None})
         self.call.assert_not_called()
 
     def test_good_arguments_reach_the_library(self):
@@ -40,6 +42,37 @@ class Wrapper(unittest.TestCase):
         self.assertEqual((name, request.control), ("motion_plan", 1))
         self.assertEqual([getattr(s, f) for s in (request.current, request.target) for f in "pva"], [1, 2.5, 3, 4, 5, 6])
         self.assertEqual((request.limits.v_max, request.limits.a_max, request.limits.j_max), (7, 8, math.inf))
+
+    def test_a_refusal_says_the_reason(self):
+        def library(name, *arguments):
+            if name not in ("motion_check", "motion_check_axes"):
+                raise motion.InvalidInput(name)
+            arguments[1].rule, arguments[1].joint, arguments[1].value, arguments[1].text = 4, 1, -2.5, b"too slow"
+
+        self.call.side_effect = library
+        good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
+        for call, said in ((lambda: motion.plan(**OK), "too slow: -2.5"),
+                           (lambda: motion.plan_axes(**good), "joint 1: too slow: -2.5"),
+                           (lambda: motion.shortest_times(**good), "joint 1: too slow: -2.5")):
+            with self.subTest(said=said), self.assertRaises(motion.InvalidInput) as raised:
+                call()
+            self.assertEqual((str(raised.exception), raised.exception.reason), (said, motion.Reason(4, 1, -2.5, "too slow")))
+        self.assertEqual(motion.check(**OK), motion.Reason(4, 1, -2.5, "too slow"))
+        self.assertEqual(motion.check_axes(**good), motion.Reason(4, 1, -2.5, "too slow"))
+
+    def test_without_a_reason_the_error_stays(self):
+        def library(name, *_):
+            if name != "motion_check":
+                raise motion.InvalidInput(name)
+
+        self.call.side_effect = library
+        self.assertIsNone(motion.check(**OK))
+        with self.assertRaisesRegex(motion.InvalidInput, "^motion_plan$") as raised:
+            motion.plan(**OK)
+        self.assertIsNone(raised.exception.reason)
+        for t in (-1, math.nan, math.inf):
+            with self.subTest(t=t), self.assertRaisesRegex(motion.InvalidInput, "t is a finite time"):
+                motion.Trajectory(motion._Trajectory()).jerk(t)
 
     def test_joints_of_wrong_shapes_and_types(self):
         good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])

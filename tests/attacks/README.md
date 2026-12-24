@@ -12,7 +12,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some; axes needs multi_axis beside it
 ```
 
-This builds and proves the packages and runs the tests that six of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that seven of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -33,6 +33,10 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 
+One folder was written with its contracts, not after them: [reasons](reasons/src/lib.rt) holds wrong answers to the questions
+why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
+contract, and it is proved that none of them can meet the present ones where it differs from the library.
+
 They have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
 
@@ -46,6 +50,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
 | multi_axis | no joint over its limits, missing, extra or swapped |
+| motion's `check`, `check_axes`, `jerk` | one answer per input is admitted, and no other (a motion that takes no time has any jerk at the time 0) |
+| motion's `shortest_times` | two admitted times differ by at most a relative 17·2⁻⁵² and 2⁻¹⁰⁷² s, before the rounding |
 
 ## What is still open
 

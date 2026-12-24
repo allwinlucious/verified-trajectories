@@ -66,9 +66,11 @@ def request(c):
 
 
 def plan_job(library, c):
-    """motion_plan, then motion_duration and motion_sample at fixed fractions of the duration."""
+    """motion_check and motion_plan, then motion_duration, motion_sample and motion_jerk at fixed times."""
     def run():
         record = Record()
+        reason = room(motion._Reason)
+        record.call(library.motion_check(ctypes.byref(request(c)), ctypes.byref(reason)), reason)
         raw = room(motion._Trajectory)
         if record.call(library.motion_plan(ctypes.byref(request(c)), ctypes.byref(raw)), raw) == 0:
             seconds = room(ctypes.c_double)
@@ -77,6 +79,8 @@ def plan_job(library, c):
                 state = room(motion._State)
                 t = seconds.value * i / (SAMPLES - 2)  # the last one is after the end
                 record.call(library.motion_sample(ctypes.byref(raw), t, ctypes.byref(state)), state)
+                jerk = room(ctypes.c_double)
+                record.call(library.motion_jerk(ctypes.byref(raw), t, ctypes.byref(jerk)), jerk)
         return record.done()
     return run
 
@@ -89,6 +93,9 @@ def axes_job(library, m, line):
             axes.axes[i] = motion._Axis(p0, pf, motion._Limits(v, a, j))
         raw = room(motion._Trajectories)
         record.call(library.motion_plan_axes(ctypes.byref(axes), ctypes.byref(raw)), raw)
+        reason, times = room(motion._Reason), room(motion._Times)
+        record.call(library.motion_check_axes(ctypes.byref(axes), ctypes.byref(reason)), reason)
+        record.call(library.motion_shortest_times(ctypes.byref(axes), ctypes.byref(times)), times)
         return record.done()
     return run
 

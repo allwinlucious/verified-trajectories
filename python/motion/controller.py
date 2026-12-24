@@ -15,7 +15,8 @@ import ctypes
 import math
 from typing import NamedTuple
 
-from . import InvalidInput, State, Trajectory, _call, _Limits, _limits, _number, _State, _state, _Trajectory, _request
+from . import (InvalidInput, State, Trajectory, _call, _explained, _Input, _Limits, _limits, _number, _State, _state,
+               _Trajectory, _request)
 
 __all__ = ["Controller", "Output", "stop"]
 
@@ -56,12 +57,18 @@ class Controller:
         request = None  # a null pointer, with which only a stop goes on
         if self._raw.mode != _STOPPING:
             try:
-                request = ctypes.byref(_request(current, target, v_max, a_max, j_max, control))
+                request = _request(current, target, v_max, a_max, j_max, control)
             except Exception:
                 if self._raw.mode != _STOPPING:
                     raise
         out = _Output()
-        _call("motion_controller_update", ctypes.byref(self._raw), request, ctypes.byref(out))
+        try:
+            _call("motion_controller_update", ctypes.byref(self._raw), None if request is None else ctypes.byref(request),
+                  ctypes.byref(out))
+        except InvalidInput as error:
+            if request is None:
+                raise
+            raise _explained(error, request) from None
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time)
 
@@ -69,16 +76,28 @@ class Controller:
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
         On an error, such as a limit out of range, the controller is left as it was, and does not stop."""
-        _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(_limits(v_max, a_max, j_max)))
+        limits = _limits(v_max, a_max, j_max)
+        try:
+            _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
+        except InvalidInput as error:
+            raise _explained(error, *_stop_requests(_State(), limits)) from None
 
     def release(self):
         """Ends a protective stop: the next `update` plans from its current state."""
         _call("motion_controller_release", ctypes.byref(self._raw))
 
 
+def _stop_requests(state, limits):
+    """What a stop asks: limits that `plan` takes, v_max too, and a state that can come to rest under them."""
+    return (_Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits))
+
+
 def stop(current, v_max, a_max, j_max=math.inf):
     """The fastest stop from `current`, a (position, velocity, acceleration), as a Trajectory."""
+    state, limits = _state("current", current), _limits(v_max, a_max, j_max)
     raw = _Trajectory()
-    _call("motion_stop", ctypes.byref(_state("current", current)), ctypes.byref(_limits(v_max, a_max, j_max)),
-          ctypes.byref(raw))
+    try:
+        _call("motion_stop", ctypes.byref(state), ctypes.byref(limits), ctypes.byref(raw))
+    except InvalidInput as error:
+        raise _explained(error, *_stop_requests(state, limits)) from None
     return Trajectory(raw)

@@ -1,0 +1,70 @@
+-- Right after a time the acceleration changes at one rate.
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use exact, value
+from Rattle.motion.specs.Jerk use Drives, Jerked
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.attack_reasons.specs use Same
+from native.Rat use leb→≤, mul-pos, ≤_antisymm, ≤→leb
+from native.Rat.Dec use T
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+of-test : (t : Bool) → T t → t ≡ true
+of-test true _ = refl
+of-test false bad = absurd bad
+
+cases : (a b : ℚ) → (a ≼ b) ⊎ (¬ (a ≼ b))
+cases a b = by-test (leb a b) refl
+  where
+    by-test : (t : Bool) → leb a b ≡ t → (a ≼ b) ⊎ (¬ (a ≼ b))
+    by-test true is = inl (leb→≤ a b (subst T (sym is) tt))
+    by-test false is = inr (λ h. false≢true (sym is ∙ of-test (leb a b) (≤→leb a b h)))
+
+-- A time inside both spans.
+inside : (d e : ℚ) → Q0 ≺ d → Q0 ≺ e → (τ : ℚ) × (Q0 ≺ τ) × (τ ≺ d) × (τ ≺ e)
+inside d e dp ep = elim (cases d e) [
+    | inl le' ↦
+      ((1 // 2) ⊠ d, (λ h. dp (lin h (reify atom) unfold follows in tt)), (λ h. dp (lin h (reify atom) unfold follows in tt)),
+       (λ h. dp (lin (h & le') (reify atom) unfold follows in tt)))
+    | inr gt' ↦
+      ((1 // 2) ⊠ e, (λ h. ep (lin h (reify atom) unfold follows in tt)),
+       (λ h. gt' (lin (h & native.Rat.total e Q0 ep) (reify atom) unfold follows in tt)),
+       (λ h. ep (lin h (reify atom) unfold follows in tt)))
+  ]
+
+below : (x y τ : ℚ) → Q0 ≺ τ → x ⊠ τ ≡ y ⊠ τ → x ≼ y
+below x y τ pos same = elim (cases x y) [
+    | inl h ↦ h
+    | inr more ↦
+      let gap : Q0 ≺ x ⊟ y = λ h. more (lin h (reify atom) unfold follows in tt) in
+      absurd (mul-pos (x ⊟ y) τ gap pos (lin same (reify atom) unfold follows in tt))
+  ]
+
+pub one-rate : (tr : sample-Trajectory) (t x y : ℚ) → Drives tr t x → Drives tr t y → x ≡ y
+one-rate tr t x y (d, dp, dh) (e, ep, eh) =
+    let (τ, pos, in-d, in-e) = inside d e dp ep in
+    let up : Q0 ≼ τ = native.Rat.total τ Q0 pos in
+    let same : x ⊠ τ ≡ y ⊠ τ =
+        ≤_antisymm _ _ (lin (sym (dh τ up in-d) ∙ eh τ up in-e) (reify atom) unfold follows in tt)
+          (lin (sym (dh τ up in-d) ∙ eh τ up in-e) (reify atom) unfold follows in tt) in
+    ≤_antisymm x y (below x y τ pos same) (below y x τ pos (sym same))
+
+refuted : (tr : sample-Trajectory) (t : Float) (x : Float) → Jerked tr t (Ok x) → Jerked tr t (Err InvalidInput) → ⊥
+refuted tr t x h bad = elim bad [
+    | inl w ↦ w h.2
+    | inr rest ↦ elim rest [ inl s ↦ s h.0 | inr s ↦ s h.1 ]
+  ]
+
+pub one-jerk : (tr : sample-Trajectory) (t : Float) (a b : Result Float input-Error) → Jerked tr t a → Jerked tr t b
+    → Same tr t a b
+one-jerk tr t (Ok x) (Ok y) h h' = λ begun. one-rate tr (value (to_bits t)) _ _ (h.3 begun) (h'.3 begun)
+one-jerk tr t (Err InvalidInput) (Err InvalidInput) _ _ = tt
+one-jerk tr t (Err TrajectoryDuration) _ bad _ = absurd bad
+one-jerk tr t _ (Err TrajectoryDuration) _ bad = absurd bad
+one-jerk tr t (Ok x) (Err InvalidInput) h bad = refuted tr t x h bad
+one-jerk tr t (Err InvalidInput) (Ok y) bad h = refuted tr t y h bad

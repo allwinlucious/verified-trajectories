@@ -15,6 +15,9 @@ for header in motion_header motion_controller_header; do
   "$work/c"
 done
 
+# Prints the reason of a refusal, the jerk and the joints' own times.
+python3 examples/library/reasons.py
+
 for name in move loop; do
   g++ -std=c++17 -Wall -Werror -Iinclude "examples/library/$name.cpp" -L"$work" -lmotion -o "$work/cpp"
   rustc --edition 2021 -D warnings -L "$work" "examples/library/$name.rs" -o "$work/rust"
