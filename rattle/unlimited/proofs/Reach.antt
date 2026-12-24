@@ -1,0 +1,88 @@
+-- What a motion can do in a time t, over the reals: how large its speed and acceleration can become, and where it can be
+-- when one of them is held.
+from Rattle.position_jerk_general.specs.Motion use Primitive
+from RattleFloats.Proofs.Real use total, ≤_antisymm, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, mul-pos, not-lt_of_≤, not-≤_of_<, ≤_of_<, ≤_of_not-lt, <_of_gap, <_of_≤_of_<, rat-pos
+from reals.Field.Stable use by_cases
+from reals.Field.Strict use pos_of_mul-pos
+from reals.Rational.Rat use ◌//◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- f changes by at most L per second until t.
+abbrev pub Slopes : ℝ → (ℝ → ℝ) → ℝ → Type 1
+Slopes L f t = (s q : ℝ) → 𝟘 ≤ s → s ≤ q → q ≤ t → (neg (L * (q - s)) ≤ f q - f s) × (f q - f s ≤ L * (q - s))
+
+-- Between its ends such an f stays near them.
+pub ends : (f : ℝ → ℝ) (L t s b c : ℝ) → f 𝟘 ≡ b → f t ≡ c → Slopes L f t → 𝟘 ≤ s → s ≤ t
+    → (b + c - L * t ≤ f s + f s) × (f s + f s ≤ b + c + L * t)
+ends f L t s b c eb ec h s0 st =
+    let first = h 𝟘 s (≤_refl 𝟘) s0 st in
+    let last = h s t s0 st (≤_refl t) in
+    (lin (first.0 & last.1 & of_≡ eb & of_≡ ec) (reify atom) unfold follows in tt,
+     lin (first.1 & last.0 & of_≡ eb & of_≡ ec) (reify atom) unfold follows in tt)
+
+-- What a rate within R adds up to changes by at most R per second.
+pub adds : (g r : ℝ → ℝ) (R t : ℝ) → Primitive t g r → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg R ≤ g s) × (g s ≤ R)) → Slopes R r t
+adds g r R t P within s q s0 sq qt =
+    let up = P s q s0 sq qt 𝟙 𝟘 R
+      (λ x sx xq. lin (within x (≤_trans _ _ _ s0 sx) (≤_trans _ _ _ xq qt)).1 (reify atom) unfold follows in tt) in
+    let down = P s q s0 sq qt (neg 𝟙) 𝟘 R
+      (λ x sx xq. lin (within x (≤_trans _ _ _ s0 sx) (≤_trans _ _ _ xq qt)).0 (reify atom) unfold follows in tt) in
+    (lin down (reify atom) unfold follows in tt, lin up (reify atom) unfold follows in tt)
+
+-- A rate that is b throughout adds up to b t.
+pub flat : (g r : ℝ → ℝ) (b t : ℝ) → 𝟘 ≤ t → Primitive t g r → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → g s ≡ b) → r t - r 𝟘 ≡ b * t
+flat g r b t t0 P is =
+    let up = P 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) 𝟙 𝟘 b (λ x x0 xt. lin (of_≡ (is x x0 xt)) (reify atom) unfold follows in tt) in
+    let down = P 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) (neg 𝟙) 𝟘 (neg b) (λ x x0 xt. lin (of_≡ (is x x0 xt)) (reify atom) unfold follows in tt) in
+    ≤_antisymm _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)
+
+-- With the constant acceleration b the speed is u + b s, and the distance follows.
+pub ramp : (r x : ℝ → ℝ) (u b t : ℝ) → 𝟘 ≤ t → Primitive t r x → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → r s ≡ u + b * s)
+    → x t - x 𝟘 ≡ u * t + ½ * b * t * t
+ramp r x u b t t0 P is =
+    let up = P 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) 𝟙 b u (λ s s0 st. lin (of_≡ (is s s0 st)) (reify atom) unfold follows in tt) in
+    let down = P 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) (neg 𝟙) (neg b) (neg u) (λ s s0 st. lin (of_≡ (is s s0 st)) (reify atom) unfold follows in tt) in
+    ≤_antisymm _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)
+
+-- A rate that cannot change.
+pub fixed : (f : ℝ → ℝ) (L t b : ℝ) → L ≤ 𝟘 → f 𝟘 ≡ b → Slopes L f t → (s : ℝ) → 𝟘 ≤ s → s ≤ t → f s ≡ b
+fixed f L t b L0 eb h s s0 st =
+    let step = h 𝟘 s (≤_refl 𝟘) s0 st in
+    ≤_antisymm _ _
+      (lin (step.1 & L0 ✕ s0 & of_≡ eb) (reify atom) unfold follows in tt)
+      (lin (step.0 & L0 ✕ s0 & of_≡ eb) (reify atom) unfold follows in tt)
+
+-- A number within a limit of 0 is 0.
+pub nought : (x m : ℝ) → m ≤ 𝟘 → neg m ≤ x → x ≤ m → x ≡ 𝟘
+nought x m m0 lo hi = ≤_antisymm _ _ (≤_trans _ _ _ hi m0) (lin (lo & m0) (reify atom) unfold follows in tt)
+
+-- An acceleration b > 0 that falls by at most J per second gains speed.
+pub gains : (b J t : ℝ) → 𝟘 < b → 𝟘 ≤ J → 𝟘 < t → ((y : ℝ) → 𝟘 ≤ y → y ≤ t → 𝟘 ≤ y * (½ * J * y - b)) → ⊥
+gains b J t b0 J0 t0 h =
+    let K = J + 𝟙 in
+    let one : 𝟘 {R = ℝ} < 𝟙 = rat-pos ℝ (1 // 1) (λ bad. Q.lin bad (reify Q.atom) unfold Q.follows in tt) in
+    let K0 : 𝟘 < K = <_of_≤_of_< _ _ _ J0 (<_of_gap _ _ 𝟙 one (≤_refl _)) in
+    let i = inv K (inr K0) in
+    let is : K * i ≡ 𝟙 = mul-inv K (inr K0) in
+    let i0 : 𝟘 < i = pos_of_mul-pos K i (≤_of_< _ _ K0) (subst (λ z. 𝟘 < z) (sym is) one) in
+    -- For y > 0 with K y ≤ b the claim fails.
+    let small : (y : ℝ) → 𝟘 < y → y ≤ t → K * y ≤ b → ⊥ = λ y y0 yt Ky.
+      let n0 = ≤_of_< _ _ y0 in
+      not-≤_of_< _ _ b0
+        (mul_le y b y0 (lin (h y n0 yt & Ky ✕ n0 & n0 ✕ n0) (reify atom) unfold follows in tt)) in
+    by_cases (b * i ≤ t) (λ n. n (λ x. x))
+      (λ le. small (b * i) (mul-pos b i b0 i0) le (lin (multiple b (of_≡ is)) (reify atom) unfold follows in tt))
+      (λ gt.
+        let tb : t ≤ b * i = total _ _ gt in
+        small t t0 (≤_refl t)
+          (lin (tb ✕ ≤_of_< _ _ K0 & multiple b (of_≡ is)) (reify atom) unfold follows in tt))
+  where
+    mul_le : (y b : ℝ) → 𝟘 < y → y * b ≤ 𝟘 → b ≤ 𝟘
+    mul_le y b y0 h = ≤_of_not-lt _ _ (λ bad. not-≤_of_< _ _ (mul-pos y b y0 bad) h)

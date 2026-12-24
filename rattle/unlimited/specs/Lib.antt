@@ -1,0 +1,206 @@
+-- What rattle/unlimited promises. spec/unlimited-and-zero-limits.md says the same in words.
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ⊤, ◌%◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
+from Rattle.unlimited.types use
+    plan-Error, InvalidInput, LimitRange, NoMotion, NeedsSolver, Unbounded, TrajectoryDuration, WithoutJerk
+use Rattle.position_jerk_general.specs as G
+use Rattle.position_jerk_general.specs.Motion as GM
+use Rattle.position_jerk_general.types as GT
+use Rattle.position_state.specs as S
+use Rattle.position_state.specs.Motion as SM
+use Rattle.position_state.types as ST
+pub from Rattle.ramps.specs use value, Finite, Limit, Within
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use
+    ℚ, 𝟘 as Q0, neg as qneg, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, cond, false, true
+
+abbrev pub infinity : ℕ
+infinity = 9218868437227405312
+
+abbrev pub ceiling : ℕ
+ceiling = 4741671816366391295
+
+abbrev pub 𝕣 : ℚ → ℝ
+𝕣 = rat {R = ℝ}
+
+abbrev pub F : ℕ → ℝ
+F x = 𝕣 (value x)
+
+-- ---- Limits
+
+abbrev pub Legal : ℕ → Type 0
+Legal l = (l ≤ infinity) ⊎ (l ≡ 9223372036854775808)
+
+-- |x| ≤ l. An infinite limit asks nothing.
+abbrev pub Allows : ℕ → ℚ → Type 0
+Allows l x = l ≢ infinity → (qneg (value l) ≼ x) × (x ≼ value l)
+
+abbrev pub Under : ℕ → ℝ → Type 0
+Under l x = l ≢ infinity → (neg (F l) ≤ℝ x) × (x ≤ℝ F l)
+
+-- The limit r that a solver gets for l: l itself below 1e9, else the largest number below 1e9.
+abbrev pub Stands : ℕ → ℕ → Type 0
+Stands l r = ((value l ≺ 1000000000 // 1) × (r ≡ l)) ⊎ ((1000000000 // 1 ≼ value l) × (r ≡ ceiling))
+
+-- Positive, and below 1e-6.
+abbrev pub Low : ℕ → Type 0
+Low l = (Q0 ≺ value l) × (value l ≺ 4722366482869645 // (2 ^ 72))
+
+abbrev pub Zero : ℕ → Type 0
+Zero l = value l ≼ Q0
+
+-- ---- Motions under the real limits. They are the solvers' own, with a limit that is infinite left out.
+
+-- With a finite jerk limit j: from the speed u and acceleration b to w and f, over d, in the time t.
+abbrev pub Jerked : (d u b w f : ℝ) → (v a j : ℕ) → ℝ → Type 1
+Jerked d u b w f v a j t =
+    (g r x : ℝ → ℝ) × (𝟘 ≤ℝ t)
+    × (g 𝟘 ≡ b) × (g t ≡ f) × (r 𝟘 ≡ u) × (r t ≡ w) × (x t - x 𝟘 ≡ d)
+    × ((s : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ t → Under a (g s) × Under v (r s))
+    × ((s q : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ q → q ≤ℝ t → (neg (F j * (q - s)) ≤ℝ g q - g s) × (g q - g s ≤ℝ F j * (q - s)))
+    × GM.Primitive t g r × GM.Primitive t r x
+
+-- One step shorter: the rate f goes from b to c, keeps to the limit m and changes by at most l per second, and adds up
+-- to d. In position control without a jerk limit the rate is the speed; in velocity control it is the acceleration.
+abbrev pub Sloped : (d b c : ℝ) → (m l : ℕ) → ℝ → Type 1
+Sloped d b c m l t =
+    (f x : ℝ → ℝ) × (𝟘 ≤ℝ t) × (f 𝟘 ≡ b) × (f t ≡ c) × (x t - x 𝟘 ≡ d)
+    × ((s : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ t → Under m (f s))
+    × ((s q : ℝ) → 𝟘 ≤ℝ s → s ≤ℝ q → q ≤ℝ t → l ≢ infinity → (neg (F l * (q - s)) ≤ℝ f q - f s) × (f q - f s ≤ℝ F l * (q - s)))
+    × GM.Primitive t f x
+
+-- ---- What is said of the times t of a set of motions.
+
+abbrev pub Nothing : (ℝ → Type 1) → Type 1
+Nothing M = (t : ℝ) → M t → ⊥
+
+-- The least time is best, it is at most 7000 s, and P holds of it.
+abbrev pub Quickest : (ℝ → Type 1) → (ℝ → Type 0) → Type 1
+Quickest M P = (best : ℝ) × M best × ((t : ℝ) → M t → best ≤ℝ t) × (best ≤ℝ 𝕣 (7000 // 1)) × P best
+
+abbrev pub TooLong : (ℝ → Type 1) → Type 1
+TooLong M = ((t : ℝ) × M t) × ((t : ℝ) → M t → t ≤ℝ 𝕣 (7000 // 1) → ⊥)
+
+-- ---- When a stand-in is enough.
+
+abbrev pub size : ℚ → ℚ
+size x = cond (leb Q0 x) x (qneg x)
+
+-- Every motion that takes at most X / j has twice its acceleration within this.
+abbrev pub swing : (b f X : ℚ) → ℚ
+swing b f X = size b ⊞ size f ⊞ X
+
+-- For motions that take at most X / j: the stand-in a' for a, and v' for v, are not passed.
+abbrev pub Enough : (u b w f : ℚ) → (v v' a a' j : ℕ) → ℚ → Type 0
+Enough u b w f v v' a a' j X =
+    let ends = (2 // 1) ⊠ value j ⊠ (size u ⊞ size w) in
+    let room = (4 // 1) ⊠ value v' ⊠ value j in
+    ((a' ≡ a) ⊎ (swing b f X ≼ (2 // 1) ⊠ value a'))
+    × ((v' ≡ v) ⊎ ((ends ⊞ swing b f X ⊠ X ≼ room) ⊎ (ends ⊞ (2 // 1) ⊠ value a' ⊠ X ≼ room)))
+
+-- The same for a rate: motions that take at most X.
+abbrev pub Ample : (b c : ℚ) → (m m' l : ℕ) → ℚ → Type 0
+Ample b c m m' l X = (m' ≡ m) ⊎ (size b ⊞ size c ⊞ value l ⊠ X ≼ (2 // 1) ⊠ value m')
+
+-- A duration, enlarged by 2^-20 of it and by e, which is 2^-20 s.
+abbrev pub longer : ℚ → ℚ → ℚ
+longer T e = T ⊞ (1 // (2 ^ 20)) ⊠ T ⊞ (1 // (2 ^ 20)) ⊠ e
+
+-- j times the duration of a row of position_jerk_general.
+abbrev pub total : Bool → G.Words → ℚ → ℚ → ℚ
+total down (p, z, h, k, c) b f =
+    let σ : ℚ → ℚ = λ x. cond down (qneg x) x in
+    (value p ⊟ σ b) ⊞ value h ⊞ (value p ⊞ value z) ⊞ value c ⊞ value k ⊞ (value z ⊞ σ f)
+
+-- One of two reasons.
+abbrev pub Either : Type 1 → Type 1 → Type 1
+Either A B = ◌⊎◌ {1, 1} A B
+
+-- ---- One rate: position control without a jerk limit, and velocity control with one.
+
+-- What `rate` answers from x0 to x1, from the rate b to c, with the limit m on the rate and l on its change.
+abbrev pub Rate : (x0 x1 b c m l : ℕ) → Result (Option (S.Profile × ℕ)) plan-Error → Type 1
+Rate x0 x1 b c m l (Ok None) =
+    Sloped (𝕣 (value x1 ⊟ value x0)) (F b) (F c) m l 𝟘
+Rate x0 x1 b c m l (Ok (Some ((r, h, s, down), m'))) =
+    let d = value x1 ⊟ value x0 in
+    let p : S.Profile = (r, h, s, down) in
+    Stands m m' × S.Bounds b c m' l × S.SafeAt d b c m' l p × S.ExactAt d b c m' l (Ok p) × S.PinnedAt d b c m' l (Ok p)
+    × Quickest (Sloped (𝕣 d) (F b) (F c) m l) (λ best. SM.Accurate best (F r + F h + F s))
+Rate x0 x1 b c m l (Err InvalidInput) =
+    Lift (¬ (Finite x0 × Finite x1 × Finite b × Finite c × Legal m × Legal l × Allows m (value b) × Allows m (value c)))
+Rate x0 x1 b c m l (Err LimitRange) =
+    let d = value x1 ⊟ value x0 in
+    (m' : ℕ) × Stands m m'
+    × Either (Lift (Low m ⊎ (Low l ⊎ ((1000000000 // 1 ≼ value l) × (l ≢ infinity)))))
+       (Either (Lift (Allows m (value b) × Allows m (value c) × (¬ (Within b m' × Within c m'))))
+       (Either ((r : ℕ) × (h : ℕ) × (s : ℕ) × (down : Bool) × S.Between d b c m' l (Ok (r, h, s, down))
+             × (¬ (Ample (value b) (value c) m m' l (longer (value r ⊞ value h ⊞ value s) (1 // 1)))))
+         (S.Between d b c m' l (Err ST.TrajectoryDuration) × (¬ (Ample (value b) (value c) m m' l (7000 // 1))))))
+Rate x0 x1 b c m l (Err NoMotion) = Nothing (Sloped (𝕣 (value x1 ⊟ value x0)) (F b) (F c) m l)
+Rate x0 x1 b c m l (Err NeedsSolver) =
+    Lift ((Zero m ⊎ Zero l) × (value b ≡ value c) × (Q0 ≺ value b ⊠ (value x1 ⊟ value x0)) × Allows m (value b))
+Rate x0 x1 b c m l (Err Unbounded) =
+    Lift ((l ≡ infinity) × (¬ ((value b ≡ value c) × (value x1 ⊟ value x0 ≡ Q0))))
+Rate x0 x1 b c m l (Err TrajectoryDuration) = TooLong (Sloped (𝕣 (value x1 ⊟ value x0)) (F b) (F c) m l)
+Rate x0 x1 b c m l (Err WithoutJerk) = Lift ⊥
+
+-- Position control without a jerk limit: also the target acceleration f has to be 0.
+abbrev pub Trapezoid : (p0 pf u w f v a : ℕ) → Result (Option (S.Profile × ℕ)) plan-Error → Type 1
+Trapezoid p0 pf u w f v a r = Either ((f % 9223372036854775808 ≡ 0) × Rate p0 pf u w v a r)
+    (Lift ((f % 9223372036854775808 ≢ 0) × (r ≡ Err InvalidInput)))
+
+-- Velocity control with a jerk limit.
+abbrev pub Velocity : (u b w f a j : ℕ) → Result (Option (S.Profile × ℕ)) plan-Error → Type 1
+Velocity u b w f a j r = Either ((j ≢ infinity) × Rate u w b f a j r) (Lift ((j ≡ infinity) × (r ≡ Err WithoutJerk)))
+
+-- ---- Position control with a jerk limit.
+
+abbrev pub Inside : (u b w f v a : ℕ) → Type 0
+Inside u b w f v a = Allows v (value u) × Allows v (value w) × Allows a (value b) × Allows a (value f)
+
+-- Where the speed limit is below 1e9: the settled speeds are within it.
+abbrev pub Steady : (u b w f v j : ℕ) → Type 0
+Steady u b w f v j = value v ≺ 1000000000 // 1
+    → G.Turns (value u) (value b) (value v) (value j) × G.Turns (value w) (qneg (value f)) (value v) (value j)
+
+-- A joint with the constant acceleration b that starts at the speed u passes the distance d at the speed w, later.
+abbrev pub Along : (u b w d : ℚ) → Type 0
+Along u b w d =
+    ((b ≡ Q0) × (u ≡ w) × (Q0 ≺ u ⊠ d))
+    ⊎ (((2 // 1) ⊠ (b ⊠ d) ≡ w ⊠ w ⊟ u ⊠ u) × (Q0 ≺ (w ⊟ u) ⊠ b))
+
+-- A limit out of the solver's range that nothing can stand in for.
+abbrev pub Off : (v a j : ℕ) → Type 0
+Off v a j =
+    (value v ≺ 4722366482869645 // (2 ^ 72)) ⊎ ((value a ≺ 4722366482869645 // (2 ^ 72)) ⊎ ((value j ≺ 4722366482869645 // (2 ^ 72))
+    ⊎ ((1000000000 // 1 ≼ value j) × (j ≢ infinity))))
+
+abbrev pub Position : (p0 pf u b w f v a j : ℕ) → Result (Option (Bool × G.Words × ℕ × ℕ)) plan-Error → Type 1
+Position p0 pf u b w f v a j (Ok None) =
+    Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j 𝟘
+Position p0 pf u b w f v a j (Ok (Some (down, (p, z, h, k, c), v', a'))) =
+    let row : Bool × G.Words = (down, (p, z, h, k, c)) in
+    let T = G.Contract.total down (p, z, h, k, c) (F b) (F f) in
+    Stands v v' × Stands a a' × G.AnswerBetween p0 pf u b w f v' a' j (Ok row) × G.Precise (G.between p0 pf) u b w f a' j (Ok row)
+    × Quickest (Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j)
+        (λ best. GM.Accurate (F j) best T × (best ≤ℝ 𝟘 → T ≤ℝ 𝟘))
+Position p0 pf u b w f v a j (Err InvalidInput) =
+    Lift (¬ (Finite p0 × Finite pf × Finite u × Finite b × Finite w × Finite f × Legal v × Legal a × Legal j
+      × Inside u b w f v a × Steady u b w f v j))
+Position p0 pf u b w f v a j (Err LimitRange) =
+    (v' : ℕ) × (a' : ℕ) × Stands v v' × Stands a a'
+    × Either (Lift (Off v a j × (¬ (Zero v)) × (¬ (Zero a)) × (¬ (Zero j))))
+       (Either (Lift (Inside u b w f v a × (¬ (G.Rest u b w f v' a' j)) × (¬ ((v' ≡ v) × Within b a' × Within f a'))))
+       (Either ((down : Bool) × (p : G.Words) × G.AnswerBetween p0 pf u b w f v' a' j (Ok (down, p))
+             × (¬ (Enough (value u) (value b) (value w) (value f) v v' a a' j (longer (total down p (value b) (value f)) (value j)))))
+         (G.AnswerBetween p0 pf u b w f v' a' j (Err GT.TrajectoryDuration)
+             × (¬ (Enough (value u) (value b) (value w) (value f) v v' a a' j ((7000 // 1) ⊠ value j))))))
+Position p0 pf u b w f v a j (Err NoMotion) = Nothing (Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j)
+Position p0 pf u b w f v a j (Err NeedsSolver) =
+    Lift ((Zero a ⊎ Zero j) × Inside u b w f v a × (value b ≡ value f) × Along (value u) (value b) (value w) (G.between p0 pf))
+Position p0 pf u b w f v a j (Err Unbounded) = Lift ⊥
+Position p0 pf u b w f v a j (Err TrajectoryDuration) = TooLong (Jerked (𝕣 (G.between p0 pf)) (F u) (F b) (F w) (F f) v a j)
+Position p0 pf u b w f v a j (Err WithoutJerk) = Lift (j ≡ infinity)

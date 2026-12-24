@@ -1,0 +1,356 @@
+#![dialect(Rattle)]
+
+// Sends a request with infinite or zero limits to a solver for usual ones, and checks that the stand-in for a missing
+// limit was never in the way.
+
+use ramps::input::{finite, within};
+use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
+
+use crate::limits::{INFINITY, allows, legal, stand, zero};
+
+ghost { from reals.Rational.Rat use neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+
+/// Why there is no answer. spec/unlimited-and-zero-limits.md says when each is given.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    LimitRange,
+    NoMotion,
+    NeedsSolver,
+    Unbounded,
+    TrajectoryDuration,
+    WithoutJerk,
+}
+
+#[total]
+fn same(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+    ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
+{
+    at_most(x, y) && at_most(y, x)
+}
+
+#[total]
+fn positive(x: &D) -> bool
+    requires { x.now.1 ≤ 100000 }
+    ensures { result ≡ true → Q0 ≺ x.now.0 }
+    ensures back { result ≡ false → x.now.0 ≼ Q0 }
+{
+    !at_most(x, &constant(0, 0))
+}
+
+#[total]
+fn size(x: u64) -> D
+    ensures { result.0 ≡ specs.size (specs.value x) }
+    ensures size { result.1 ≤ 1074 }
+{
+    let d = decode(x);
+    if at_most(&constant(0, 0), &d) { d } else { minus(d) }
+}
+
+// A limit that is not zero: whether it is below 1e-6.
+#[total]
+fn low(l: u64) -> bool
+    ensures { result ≡ true → specs.value l ≺ 4722366482869645 // (2 ^ 72) }
+    ensures back { result ≡ false → 4722366482869645 // (2 ^ 72) ≼ specs.value l }
+{
+    !at_most(&constant(4722366482869645, 72), &decode(l))
+}
+
+// A finite limit of 1e9 or more.
+#[total]
+fn large(l: u64) -> bool
+    ensures { result ≡ true → (1000000000 // 1 ≼ specs.value l) × (l ≢ specs.infinity) }
+    ensures back { result ≡ false → (specs.value l ≺ 1000000000 // 1) ⊎ (l ≡ specs.infinity) }
+{
+    if l == INFINITY {
+        return false;
+    }
+    at_most(&constant(1000000000, 0), &decode(l))
+}
+
+// x + 2⁻²⁰ x + 2⁻²⁰ e
+#[total]
+fn longer(x: &D, e: &D) -> D
+    requires { (x.now.1 ≤ 20000) × (e.now.1 ≤ 1074) }
+    ensures { result.0 ≡ specs.longer x.now.0 e.now.0 }
+    ensures size { result.1 ≤ 50000 }
+{
+    let part = constant(1, 20);
+    plus(&plus(x, &times(&part, x)), &times(&part, e))
+}
+
+// ---- One rate.
+
+#[total]
+fn ample(b: u64, c: u64, m: u64, stood: u64, l: u64, x: &D) -> bool
+    requires { x.now.1 ≤ 50000 }
+    ensures { result ≡ true → specs.Ample (specs.value b) (specs.value c) m stood l x.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Ample (specs.value b) (specs.value c) m stood l x.now.0) }
+{
+    if stood == m {
+        return true;
+    }
+    let need = plus(&plus(&size(b), &size(c)), &times(&decode(l), x));
+    at_most(&need, &times(&constant(2, 0), &decode(stood)))
+}
+
+// A rate that must be 0, or that never changes.
+#[total]
+fn held<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result<Option<((u64, u64, u64, bool), u64)>, Error>
+    where l >= 1, logic l
+    requires { (specs.Zero m) ⊎ (specs.Zero s) }
+    ensures rate { specs.Rate x0 x1 b c m s result }
+{
+    let start = decode(b);
+    if !allows(m, &start) || !same(&start, &decode(c)) {
+        return Err(Error::NoMotion);
+    }
+    let d = difference(&decode(x1), &decode(x0));
+    if same(&d, &constant(0, 0)) {
+        return Ok(None);
+    }
+    if positive(&times(&start, &d)) { Err(Error::NeedsSolver) } else { Err(Error::NoMotion) }
+}
+
+#[total]
+fn rounded_difference(x: u64, y: u64) -> u64 {
+    let (x, y) = (f64::from_bits(x), f64::from_bits(y));
+    if x.is_finite() && y.is_finite() { (x - y).to_bits() } else { 0 }
+}
+
+// The answer for limits from 1e-6 on, of which m may be too large for the solver.
+#[total]
+fn swept<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result<Option<((u64, u64, u64, bool), u64)>, Error>
+    where l >= 1, logic l
+    requires { (specs.Finite b) × (specs.Finite c) × (specs.Limit s) × (s ≢ specs.infinity) × (4722366482869645 // (2 ^ 72) ≼ specs.value m) }
+    requires legal { (specs.Legal m) × (specs.Legal s) }
+    requires within { (specs.Allows m (specs.value b)) × (specs.Allows m (specs.value c)) }
+    ensures rate { specs.Rate x0 x1 b c m s result }
+{
+    let stood = stand(m);
+    if !within(b, stood) || !within(c, stood) {
+        return Err(Error::LimitRange);
+    }
+    let d = difference(&decode(x1), &decode(x0));
+    match position_state::check::between(&d, rounded_difference(x1, x0), b, c, stood, s) {
+        Ok(p) => {
+            let time = plus(&plus(&decode(p.0), &decode(p.1)), &decode(p.2));
+            if ample(b, c, m, stood, s, &longer(&time, &constant(1, 0))) { Ok(Some((p, stood))) } else { Err(Error::LimitRange) }
+        }
+        Err(position_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position_state::check::Error::TrajectoryDuration) => {
+            if ample(b, c, m, stood, s, &constant(7000, 0)) { Err(Error::TrajectoryDuration) } else { Err(Error::LimitRange) }
+        }
+    }
+}
+
+/// The fastest way from x0 to x1 and from the rate b to c, with the limit m on the rate and s on its change: the
+/// phases of position_state and the limit it was solved for. Nothing if a zero or missing limit s or m leaves nothing to
+/// solve and the target is reached already.
+#[total]
+pub fn rate<level l>(x0: u64, x1: u64, b: u64, c: u64, m: u64, s: u64) -> Result<Option<((u64, u64, u64, bool), u64)>, Error>
+    where l >= 1, logic l
+    ensures rate { specs.Rate x0 x1 b c m s result }
+{
+    if !finite(x0) || !finite(x1) || !finite(b) || !finite(c) || !legal(m) || !legal(s) {
+        return Err(Error::InvalidInput);
+    }
+    if zero(m) || zero(s) {
+        return held(x0, x1, b, c, m, s);
+    }
+    if !allows(m, &decode(b)) || !allows(m, &decode(c)) {
+        return Err(Error::InvalidInput);
+    }
+    if s == INFINITY {
+        let d = difference(&decode(x1), &decode(x0));
+        if same(&decode(b), &decode(c)) && same(&d, &constant(0, 0)) {
+            return Ok(None);
+        }
+        return Err(Error::Unbounded);
+    }
+    if low(m) || low(s) || large(s) {
+        return Err(Error::LimitRange);
+    }
+    swept(x0, x1, b, c, m, s)
+}
+
+/// Position control without a jerk limit. The target acceleration af has to be 0.
+#[total]
+pub fn trapezoid<level l>(p0: u64, pf: u64, v0: u64, vf: u64, af: u64, v: u64, a: u64)
+    -> Result<Option<((u64, u64, u64, bool), u64)>, Error>
+    where l >= 1, logic l
+    ensures { specs.Trapezoid p0 pf v0 vf af v a result }
+{
+    if af % 9223372036854775808 != 0 {
+        return Err(Error::InvalidInput);
+    }
+    rate(p0, pf, v0, vf, v, a)
+}
+
+/// Velocity control with a jerk limit.
+#[total]
+pub fn velocity<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
+    -> Result<Option<((u64, u64, u64, bool), u64)>, Error>
+    where l >= 1, logic l
+    ensures { specs.Velocity v0 a0 vf af a j result }
+{
+    if j == INFINITY {
+        return Err(Error::WithoutJerk);
+    }
+    rate(v0, vf, a0, af, a, j)
+}
+
+// ---- Position control with a jerk limit.
+
+#[total]
+fn enough(u: u64, b: u64, w: u64, f: u64, v: u64, vs: u64, a: u64, cap: u64, j: u64, x: &D) -> bool
+    requires { x.now.1 ≤ 50000 }
+    ensures { result ≡ true → specs.Enough (specs.value u) (specs.value b) (specs.value w) (specs.value f) v vs a cap j x.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Enough (specs.value u) (specs.value b) (specs.value w) (specs.value f) v vs a cap j x.now.0) }
+{
+    let swing = plus(&plus(&size(b), &size(f)), x);
+    let twice = times(&constant(2, 0), &decode(cap));
+    if cap != a && !at_most(&swing, &twice) {
+        return false;
+    }
+    if vs == v {
+        return true;
+    }
+    let jerk = decode(j);
+    let ends = times(&times(&constant(2, 0), &jerk), &plus(&size(u), &size(w)));
+    let room = times(&times(&constant(4, 0), &decode(vs)), &jerk);
+    at_most(&plus(&ends, &times(&swing, x)), &room) || at_most(&plus(&ends, &times(&twice, x)), &room)
+}
+
+#[total]
+fn total(down: bool, p: u64, z: u64, h: u64, k: u64, c: u64, b: u64, f: u64) -> D
+    ensures { result.0 ≡ specs.total down (p, z, h, k, c) (specs.value b) (specs.value f) }
+    ensures size { result.1 ≤ 20000 }
+{
+    let (first, last) = if down { (minus(decode(b)), minus(decode(f))) } else { (decode(b), decode(f)) };
+    let (up, fall) = (decode(p), decode(z));
+    let rise = plus(&sub(&up, &first), &decode(h));
+    let middle = plus(&plus(&rise, &plus(&up, &fall)), &decode(c));
+    plus(&plus(&middle, &decode(k)), &plus(&fall, &last))
+}
+
+#[total]
+fn inside(u: u64, b: u64, w: u64, f: u64, v: u64, a: u64) -> bool
+    ensures { result ≡ true → specs.Inside u b w f v a }
+    ensures back { result ≡ false → ¬ (specs.Inside u b w f v a) }
+{
+    allows(v, &decode(u)) && allows(v, &decode(w)) && allows(a, &decode(b)) && allows(a, &decode(f))
+}
+
+// Whether a joint with the constant acceleration b that starts at the speed u comes past the speed w at the distance d.
+#[total]
+fn along(u: u64, b: u64, w: u64, d: &D) -> bool
+    requires { d.now.1 ≤ 1074 }
+    ensures { result ≡ true → specs.Along (specs.value u) (specs.value b) (specs.value w) d.now.0 }
+    ensures back { result ≡ false → ¬ (specs.Along (specs.value u) (specs.value b) (specs.value w) d.now.0) }
+{
+    let (du, db, dw) = (decode(u), decode(b), decode(w));
+    if same(&db, &constant(0, 0)) {
+        return same(&du, &dw) && positive(&times(&du, d));
+    }
+    let twice = times(&constant(2, 0), &times(&db, d));
+    let gain = sub(&times(&dw, &dw), &times(&du, &du));
+    same(&twice, &gain) && positive(&times(&sub(&dw, &du), &db))
+}
+
+// A joint whose speed must be 0, or whose acceleration must be 0 or never changes.
+#[total]
+fn fixed<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<Option<(bool, (u64, u64, u64, u64, u64), u64, u64)>, Error>
+    where l >= 1, logic l
+    requires { (specs.Zero v) ⊎ ((specs.Zero a) ⊎ (specs.Zero j)) }
+    requires jerk { Q0 ≼ specs.value j }
+    ensures { specs.Position p0 pf u b w f v a j result }
+{
+    if !inside(u, b, w, f, v, a) {
+        return Err(Error::NoMotion);
+    }
+    if !same(&decode(b), &decode(f)) {
+        return Err(Error::NoMotion);
+    }
+    let d = difference(&decode(pf), &decode(p0));
+    if same(&d, &constant(0, 0)) && same(&decode(u), &decode(w)) {
+        return Ok(None);
+    }
+    if zero(v) || !along(u, b, w, &d) { Err(Error::NoMotion) } else { Err(Error::NeedsSolver) }
+}
+
+// A limit out of the solvers' range that nothing can stand in for.
+#[total]
+fn off(v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Off v a j }
+    ensures back {
+        result ≡ false → (4722366482869645 // (2 ^ 72) ≼ specs.value v) × (4722366482869645 // (2 ^ 72) ≼ specs.value a)
+            × (4722366482869645 // (2 ^ 72) ≼ specs.value j) × ((specs.value j ≺ 1000000000 // 1) ⊎ (j ≡ specs.infinity))
+    }
+{
+    low(v) || low(a) || low(j) || large(j)
+}
+
+// The answer for limits from 1e-6 on, of which v and a may be too large for the solver.
+#[total]
+fn solved<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<Option<(bool, (u64, u64, u64, u64, u64), u64, u64)>, Error>
+    where l >= 1, logic l
+    requires states { specs.Finite p0 × specs.Finite pf × specs.Finite u × specs.Finite b × specs.Finite w × specs.Finite f }
+    requires limits { (specs.Limit j) × (j ≢ specs.infinity) × (4722366482869645 // (2 ^ 72) ≼ specs.value v) × (4722366482869645 // (2 ^ 72) ≼ specs.value a) }
+    requires legal { (specs.Legal v) × (specs.Legal a) × (specs.Legal j) }
+    requires within { specs.Inside u b w f v a }
+    ensures { specs.Position p0 pf u b w f v a j result }
+{
+    let vs = stand(v);
+    let cap = stand(a);
+    match position_jerk_general::check::fastest_between(p0, pf, u, b, w, f, vs, cap, j) {
+        Ok((down, row)) => {
+            let time = longer(&total(down, row.0, row.1, row.2, row.3, row.4, b, f), &decode(j));
+            if enough(u, b, w, f, v, vs, a, cap, j, &time) {
+                Ok(Some((down, row, vs, cap)))
+            } else {
+                Err(Error::LimitRange)
+            }
+        }
+        Err(position_jerk_general::check::Error::InvalidInput) => {
+            if vs == v && within(b, cap) && within(f, cap) { Err(Error::InvalidInput) } else { Err(Error::LimitRange) }
+        }
+        Err(position_jerk_general::check::Error::TrajectoryDuration) => {
+            let time = times(&constant(7000, 0), &decode(j));
+            if enough(u, b, w, f, v, vs, a, cap, j, &time) { Err(Error::TrajectoryDuration) } else { Err(Error::LimitRange) }
+        }
+    }
+}
+
+/// The fastest motion with a jerk limit: the direction, the row p z h k c of position_jerk_general, and the speed and
+/// acceleration limits it was solved for. Nothing if a zero limit holds the joint and the target is reached already.
+#[total]
+pub fn position<level l>(p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)
+    -> Result<Option<(bool, (u64, u64, u64, u64, u64), u64, u64)>, Error>
+    where l >= 1, logic l
+    ensures { specs.Position p0 pf u b w f v a j result }
+{
+    if !finite(p0) || !finite(pf) || !finite(u) || !finite(b) || !finite(w) || !finite(f) {
+        return Err(Error::InvalidInput);
+    }
+    if !legal(v) || !legal(a) || !legal(j) {
+        return Err(Error::InvalidInput);
+    }
+    if j == INFINITY {
+        return Err(Error::WithoutJerk);
+    }
+    if zero(v) || zero(a) || zero(j) {
+        return fixed(p0, pf, u, b, w, f, v, a, j);
+    }
+    if !inside(u, b, w, f, v, a) {
+        return Err(Error::InvalidInput);
+    }
+    if off(v, a, j) {
+        return Err(Error::LimitRange);
+    }
+    solved(p0, pf, u, b, w, f, v, a, j)
+}
