@@ -8,8 +8,9 @@ AnTT. Everything is proved: no axioms, no unproved modules.
 **The promise,** `Moving`:
 
 - Every joint gets a row of [`fixed_duration`](../fixed_duration/NOTES.md) for the same `t`: within its limits at every
-  instant, on target within `2⁻⁴⁶ V (t + 2⁻¹⁰²²)`. The duration is the same number for all, not up to rounding, and it
-  is never too short for the speed change of a joint.
+  instant, and on target within a share of its own move, `2⁻⁴⁴ · max(|v0| t, |vf| t, |d|)`, however high its speed limit is
+  (`Measured`). The duration is the same number for all, not up to rounding, and it is never too short for the speed change
+  of a joint.
 - No real number that is a common duration of exact motions is at most the binary64 number just below `t`
   (`Passed qs t`). This bounds `t` on one side only. It can be earlier than every exact common duration, when each joint
   ends within its tolerance without one ([examples](../../spec/fixed-duration.md#several-joints)).
@@ -34,9 +35,9 @@ together with the next one, for one joint and one reason. 1500 cases with 1 to 1
 as too long, 4 invalid. [Its tests](../../tests/test_fixed_duration_checker.py) show that it refuses wrong answers, also
 those that are wrong by one binary64 number.
 
-On the 1496 valid cases [Ruckig](../../oracle/ruckig/), through its public API, gives the same duration to `1e-9` in 1311.
+On the 1496 valid cases [Ruckig](../../oracle/ruckig/), through its public API, gives the same duration to `1e-9` in 1312.
 It gives an error in 169, of which 167 are refused here too. In 11 it takes more than `7000 s`, which is refused here.
-In 4 the duration here is shorter (in two of them every joint is already at its target, and the answer is `0`). In 1 Ruckig's is shorter, and its
+In 3 the duration here is shorter (in two of them every joint is already at its target, and the answer is `0`). In 1 Ruckig's is shorter, and its
 end misses a target by more than the tolerance above.
 
 ## Time

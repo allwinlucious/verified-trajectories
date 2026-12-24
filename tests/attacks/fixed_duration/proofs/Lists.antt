@@ -1,0 +1,54 @@
+-- One row for each joint, in the joints' order.
+from Prim.Native.Nat use suc, zero
+from Rattle.attack_fixed_duration.specs use Drives, Each, JointV, RowV, Valid, Zip1
+use Rattle.moving_axes.specs as M
+from RattleGenerated.Prelude use List, Some, [], length, take, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, refl
+from native.List use get_elem?
+from std.Option use some-injective
+from std.Path use ap, subst
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+pub weaker : (t : ℕ) (qs : List JointV) (ps : List RowV) → Zip1 (M.Drives t) qs ps → Zip1 (Drives t) qs ps
+weaker t [] [] z = z
+weaker t [] (_ ∷ _) z = z
+weaker t (_ ∷ _) [] z = z
+weaker t (_ ∷ qs) (_ ∷ ps) (z, zs) = ((z.0, z.1, z.2), weaker t qs ps zs)
+
+pub same-length : (P : JointV → RowV → Type 1) (qs : List JointV) (ps : List RowV) → Zip1 P qs ps → length ps ≡ length qs
+same-length P [] [] z = refl
+same-length P [] (_ ∷ _) z = absurd z.lower
+same-length P (_ ∷ _) [] z = absurd z.lower
+same-length P (_ ∷ qs) (_ ∷ ps) z = ap suc (same-length P qs ps z.1)
+
+pub each-get : (P : JointV → Type 0) (qs : List JointV) (i : ℕ) (q : JointV) → get_elem? qs i ≡ Some q → Each P qs → P q
+each-get P [] i q found _ = absurd (none-some q i [] refl found)
+each-get P (_ ∷ _) zero q found all = subst P (some-injective _ _ found) all.0
+each-get P (_ ∷ qs) (suc i) q found all = each-get P qs i q found all.1
+
+pub zip-get : (P : JointV → RowV → Type 1) (qs : List JointV) (ps : List RowV) (i : ℕ) (q : JointV) (p : RowV)
+    → get_elem? qs i ≡ Some q → get_elem? ps i ≡ Some p → Zip1 P qs ps → P q p
+zip-get P [] ps i q p a b z = absurd (none-some q i [] refl a)
+zip-get P (_ ∷ _) [] i q p a b z = absurd z.lower
+zip-get P (x ∷ _) (y ∷ _) zero q p a b z =
+    subst (λ u. P u p) (some-injective _ _ a) (subst (P x) (some-injective _ _ b) z.0)
+zip-get P (_ ∷ qs) (_ ∷ ps) (suc i) q p a b z = zip-get P qs ps i q p a b z.1
+
+pub snoc : (P : JointV → RowV → Type 1) (qs : List JointV) (ps : List RowV) (q : JointV) (p : RowV)
+    → Zip1 P qs ps → P q p → Zip1 P (qs ++ [ q ]) (ps ++ [ p ])
+snoc P [] [] q p _ one = (one, record { lower = tt })
+snoc P [] (_ ∷ _) q p z _ = absurd z.lower
+snoc P (_ ∷ _) [] q p z _ = absurd z.lower
+snoc P (x ∷ qs) (y ∷ ps) q p z one = (z.0, snoc P qs ps q p z.1 one)
+
+pub take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+pub take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))

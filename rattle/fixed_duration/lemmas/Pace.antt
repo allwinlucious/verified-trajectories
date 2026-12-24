@@ -1,0 +1,218 @@
+-- A row is measured by its own top speed p, not by the limit v: a climb for v is also one for p. With Measure.antt,
+-- its tolerances are then a share of the move.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.fixed_duration.specs.Lemmas.Cases use case_far, down_far, down_near, near', positive, waits'
+from Rattle.fixed_duration.specs.Lemmas.Ramps use rise_high, rise_low
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j as j', prod_nonneg, α
+from Rattle.fixed_duration.specs.Lemmas.Start use time_least, word_least
+from Rattle.fixed_duration.specs.Lemmas.Words use cases, le_mono, nonneg_frac, top
+from Rattle.fixed_duration.specs.Lemmas.Exact use neg_is
+from Rattle.fixed_duration.specs.Lemmas.Outcome use re
+from Rattle.fixed_duration.specs.Blocks use Unreached
+from Rattle.fixed_duration.specs.Lemmas.Drive use row_wider
+from Rattle.fixed_duration.specs.Lemmas.Measure use measured_low, measured_neg, measured_up, paced_neg
+from Rattle.fixed_duration.specs.Lemmas.Words use zero_word
+from Rattle.fixed_duration.specs.Motion use Measured, Own, Paced, Row
+from Rattle.fixed_duration.specs.Search use
+    Bad, Climbed, Enough, Falls, Full, Good, Limits, Waited, change, hold, rise, time, tolerance, twice_end, Pace
+from Rattle.position_jerk_state.specs use F, value
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use alike as qalike, atom as qatom, follows as qfollows, lin as qlin, ring as qring, ◌&◌ as ◌&q◌, ◌✕◌ as ◌✕q◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use false, true, ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌
+from RattleTriples.Tests use T
+from RattleFloats.Proofs.Bounds use true_of_T
+from native.Rat use leb→≤, total, ≤→leb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+use reals.Rational.Rat as Q
+from std.Bool use Bool, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+
+climbed : (D V0 Vf V W J T' : ℚ) (full k0 i k : ℕ) → V0 ⊞ change J full i ≼ W → W ≼ V
+    → Climbed D V0 Vf V J T' full k0 i k → Climbed D V0 Vf W J T' full k0 i k
+climbed D V0 Vf V W J T' full k0 i k top' lower (hi, (fits, kind), bad) =
+    (hi,
+     (fits, elim kind [
+       | inl g ↦ inl g
+       | inr (a, _, short, how) ↦ inr (a, top', short, how)
+     ]),
+     elim bad [
+       | inl late ↦ inl late
+       | inr (inl over) ↦ inr (inl (λ back. over (qlin (back &q lower) (reify qatom) unfold qfollows in tt)))
+       | inr (inr rest) ↦ inr (inr rest)
+     ])
+
+mod _ (J A V0 Vf V T' D : ℚ) (full : ℕ) (lim : Limits V0 Vf V A J T') (isfull : Full J A full) (up : V0 ≼ Vf)
+    (test : Enough (Vf ⊟ V0) A J T' true) (K : Ramp) (ej : j' K ≡ re J) (ea : j' K * α K ≡ re A) where
+
+  -- The row as the contract states it.
+  abbrev pub Both : ℕ → ℕ → ℕ → ℝ → Type 1
+  Both e i k s =
+      Row (re D) (re V0) (re Vf) (re V) (re A) (re J) (re T')
+        (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) s
+      × Measured (re D) (re V0) (re Vf) (re A) (re J) (re T')
+        (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) s
+
+  -- The same with its own peak.
+  abbrev Own-both : ℕ → ℕ → ℕ → ℝ → Type 1
+  Own-both e i k s =
+      Row (re D) (re V0) (re Vf) (re V) (re A) (re J) (re T')
+        (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) s
+      × Paced (re D) (re V0) (re Vf) (re A) (re J) (re T')
+        (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) s
+
+  T0 : 𝟘 ≤ re T'
+  T0 = rat_mono _ _ lim.7
+
+  nV : rat {R = ℝ} (Q.neg V) ≡ neg (re V)
+  nV = neg_is V
+
+  -- The peak of ramp i, with the row's own numbers.
+  peak_of : (x : ℚ) (i : ℕ) → re (x ⊞ change J full i) ≡ re x + re J * F (rise full i) * (F (rise full i) + F (hold full i))
+  peak_of x i =
+      let r = value (rise full i) in
+      let h = value (hold full i) in
+      to_≡ (lin (of_≡ (rat-add x (change J full i)) & of_≡ (rat-mul (J ⊠ r) (r ⊞ h)) & multiple (rat (r ⊞ h)) (of_≡ (rat-mul J r))
+          & multiple (rat J * rat r) (of_≡ (rat-add r h))) (reify atom) unfold follows in tt)
+
+  J0 : 𝟘 ≤ re J
+  J0 = lin (rat_mono _ _ lim.6.0) (reify atom) unfold follows in tt
+
+  J1 : re J ≤ rat (1000000000 // 1)
+  J1 = rat_mono _ _ (total _ _ lim.6.1)
+
+  -- A ramp changes the speed upwards.
+  rises : (x : ℚ) (i : ℕ) → Q.𝟘 ≼ change J full i → 𝟘 ≤ re J * F (rise full i) * (F (rise full i) + F (hold full i))
+  rises x i c0 =
+      let h : x ≼ x ⊞ change J full i = qlin c0 (reify qatom) unfold qfollows in tt in
+      lin (rat_mono _ _ h & of_≡ (peak_of x i)) (reify atom) unfold follows in tt
+
+  mod _ (m p : ℚ) (pace : Pace V0 Vf m p) (m0 : Q.neg V ≼ m) (m1 : m ≼ V) where
+
+    -- V is at least the row's own top speed.
+    pub under : p ≼ V
+    under =
+        rat_reflects _ _ (pace.7 (re V)
+          (rat_mono _ _ lim.4.0, lin (rat_mono _ _ lim.0 & of_≡ nV) (reify atom) unfold follows in tt, rat_mono _ _ lim.1,
+           lin (rat_mono _ _ lim.2 & of_≡ nV) (reify atom) unfold follows in tt, rat_mono _ _ lim.3,
+           lin (rat_mono _ _ m0 & of_≡ nV) (reify atom) unfold follows in tt, rat_mono _ _ m1))
+
+    -- The limits with p for V.
+    pub within : Limits V0 Vf p A J T'
+    within =
+        (pace.1, pace.2, pace.3, pace.4, (pace.0, λ back. lim.4.1 (qlin (back &q under) (reify qatom) unfold qfollows in tt)),
+         lim.5, lim.6, lim.7, lim.8)
+
+  mod _ (i k : ℕ) (done : Climbed D V0 Vf V J T' full 0 i k) (p : ℚ) (pace : Pace V0 Vf (V0 ⊞ change J full i) p)
+      (c0 : Q.𝟘 ≼ change J full i) where
+
+    low : Q.neg V ≼ V0 ⊞ change J full i
+    low = qlin (lim.0 &q c0) (reify qatom) unfold qfollows in tt
+
+    high : V0 ⊞ change J full i ≼ V
+    high = elim done.1.1 [
+        | inl (le, _) ↦ qlin (le &q lim.3) (reify qatom) unfold qfollows in tt
+        | inr (_, le, _, _) ↦ le
+      ]
+
+    lim_p : Limits V0 Vf p A J T'
+    lim_p = within (V0 ⊞ change J full i) p pace low high
+
+    done_p : Climbed D V0 Vf p J T' full 0 i k
+    done_p = climbed D V0 Vf V p J T' full 0 i k pace.6 (under (V0 ⊞ change J full i) p pace low high) done
+
+    paced : (e k' : ℕ)
+        → Row (re D) (re V0) (re Vf) (re p) (re A) (re J) (re T')
+          (F e) (F (rise full i)) (F (hold full i)) (F (rise full k')) (F (hold full k')) (re J)
+        → Own-both e i k' (re J)
+    paced e k' row =
+        (row_wider _ _ _ _ _ _ _ _ _ _ _ _ _ _ T0 (rat_mono _ _ (under (V0 ⊞ change J full i) p pace low high)) row,
+         λ w own. row_wider _ _ _ _ _ _ _ _ _ _ _ _ _ _ T0
+           (pace.7 w (subst (λ z. Own (re V0) (re Vf) z w) (sym (peak_of V0 i)) own)) row)
+
+    pub up_near : twice_end V0 J T' full i k ≼ D ⊞ D → D ⊞ D ≼ twice_end V0 J T' full i k ⊞ tolerance p T' → Both 0 i k (re J)
+    up_near short near =
+        let both = paced 0 k (near' J A V0 Vf p T' D full lim_p isfull up test K ej ea i k done_p short near) in
+        (both.0, measured_up _ _ _ _ _ _ _ _ _ _ _ J0 J1 (rises V0 i c0) both.1 zero_word)
+
+    pub up_far : twice_end V0 J T' full i k ⊞ tolerance p T' ≺ D ⊞ D → Unreached K (re D) (re V0) (re Vf) (re V) (re T')
+    up_far less = case_far J A V0 Vf p T' D full lim_p isfull up test K ej ea i k done_p V done.2 less
+
+    pub up_waits : (e : ℕ) → D ⊞ D ≺ twice_end V0 J T' full i k
+        → twice_end V0 J T' full i k ⊟ ((change J full i ⊠ (T' ⊟ time full i)) ⊞ (change J full i ⊠ (T' ⊟ time full i))) ≼ D ⊞ D
+        → Waited (change J full i) (time full i) (twice_end V0 J T' full i k ⊟ (D ⊞ D)) T' e → Both e i 0 (re J)
+    up_waits e past enough waited =
+        let both = paced e 0 (waits' J A V0 Vf p T' D full lim_p isfull up test K ej ea i k e done_p past enough waited) in
+        let below : V0 ⊞ change J full i ≼ Vf = elim done.1.1 [
+            | inl (le, _) ↦ le
+            | inr (_, _, short, _) ↦ absurd (past short)
+          ] in
+        (both.0, measured_low _ _ _ _ _ _ _ _ _ _ _ J0 J1 (rises V0 i c0) both.1
+          (lin (rat_mono _ _ below & of_≡ (peak_of V0 i)) (reify atom) unfold follows in tt))
+
+  -- The mirror image, with a pace p of its own. The first climb i stays below vf.
+  mod _ (i k : ℕ) (done : Climbed D V0 Vf V J T' full 0 i k) (kz : k ≡ 0) (below : V0 ⊞ change J full i ≼ Vf)
+      (D' V0' Vf' : ℚ) (eD : D' ≡ Q.neg D) (e0 : V0' ≡ Q.neg V0) (ef : Vf' ≡ Q.neg Vf) (i' k' : ℕ)
+      (done' : Climbed D' V0' Vf' V J T' full i i' k') (p : ℚ) (pace : Pace V0' Vf' (V0' ⊞ change J full i') p)
+      (c0' : Q.𝟘 ≼ change J full i') where
+
+    abbrev m' : ℚ
+    m' = V0' ⊞ change J full i'
+
+    pace' : Pace V0 Vf (Q.neg m') p
+    pace' =
+        (pace.0, qlin (pace.2 &q e0) (reify qatom) unfold qfollows in tt, qlin (pace.1 &q e0) (reify qatom) unfold qfollows in tt,
+         qlin (pace.4 &q ef) (reify qatom) unfold qfollows in tt, qlin (pace.3 &q ef) (reify qatom) unfold qfollows in tt,
+         qlin (pace.6) (reify qatom) unfold qfollows in tt, qlin (pace.5) (reify qatom) unfold qfollows in tt,
+         λ w (a, b, c, d, e, f, g). pace.7 w
+           (a, lin (c & of_≡ (ap rat e0 ∙ neg_is V0)) (reify atom) unfold follows in tt, lin (b & of_≡ (ap rat e0 ∙ neg_is V0)) (reify atom) unfold follows in tt,
+            lin (e & of_≡ (ap rat ef ∙ neg_is Vf)) (reify atom) unfold follows in tt, lin (d & of_≡ (ap rat ef ∙ neg_is Vf)) (reify atom) unfold follows in tt,
+            lin (g & of_≡ (neg_is m')) (reify atom) unfold follows in tt, lin (f & of_≡ (neg_is m')) (reify atom) unfold follows in tt))
+
+    low' : Q.neg V ≼ Q.neg m'
+    low' = elim done'.1.1 [
+        | inl (le, _) ↦ qlin (le &q lim.2 &q ef) (reify qatom) unfold qfollows in tt
+        | inr (_, le, _, _) ↦ qlin (le) (reify qatom) unfold qfollows in tt
+      ]
+
+    high' : Q.neg m' ≼ V
+    high' = qlin (lim.1 &q c0' &q e0) (reify qatom) unfold qfollows in tt
+
+    lim_p' : Limits V0 Vf p A J T'
+    lim_p' = within (Q.neg m') p pace' low' high'
+
+    under' : p ≼ V
+    under' = under (Q.neg m') p pace' low' high'
+
+    first_p : Climbed D V0 Vf p J T' full 0 i k
+    first_p = climbed D V0 Vf V p J T' full 0 i k (qlin (below &q lim_p'.3) (reify qatom) unfold qfollows in tt) under' done
+
+    second_p : Climbed D' V0' Vf' p J T' full i i' k'
+    second_p = climbed D' V0' Vf' V p J T' full i i' k' pace.6 under' done'
+
+    pub down_near' : twice_end V0' J T' full i' k' ≼ D' ⊞ D' → D' ⊞ D' ≼ twice_end V0' J T' full i' k' ⊞ tolerance p T'
+        → Both 0 i' k' (neg (re J))
+    down_near' short near =
+        let row = down_near J A V0 Vf p T' D full lim_p' isfull up test K ej ea i k first_p kz below D' V0' Vf' eD e0 ef i' k' second_p short near in
+        let r = F (rise full i') in
+        let h = F (hold full i') in
+        let same : re (Q.neg m') ≡ re V0 + neg (re J) * r * (r + h) =
+          to_≡ (lin (of_≡ (neg_is m') & of_≡ (peak_of V0' i') & of_≡ (ap rat e0 ∙ neg_is V0)) (reify atom) unfold follows in tt) in
+        let back : (x : ℝ) → x ≡ neg (neg x) = λ x. ring (reify atom) unfold alike in tt in
+        let own-row : Paced (re D) (re V0) (re Vf) (re A) (re J) (re T') (F 0) (F (rise full i')) (F (hold full i'))
+              (F (rise full k')) (F (hold full k')) (neg (re J)) = λ w own. row_wider _ _ _ _ _ _ _ _ _ _ _ _ _ _ T0
+           (pace'.7 w (subst (λ z. Own (re V0) (re Vf) z w) (sym same) own)) row in
+        let turned = paced_neg _ _ _ (neg (re D)) (neg (re V0)) (neg (re Vf)) _ _ _ _ _ _ _ _ _ (re J) refl refl refl (back (re J)) own-row in
+        let fair = measured_up _ _ _ _ _ _ _ _ _ _ _ J0 J1 (rises V0' i' c0') turned zero_word in
+        (row_wider _ _ _ _ _ _ _ _ _ _ _ _ _ _ T0 (rat_mono _ _ under') row,
+         measured_neg _ _ _ (re D) (re V0) (re Vf) _ _ _ _ _ _ _ _ _ (neg (re J)) (back (re D)) (back (re V0)) (back (re Vf)) refl fair)
+
+    pub down_far' : twice_end V0' J T' full i' k' ⊞ tolerance p T' ≺ D' ⊞ D'
+        → Unreached K (neg (re D)) (neg (re V0)) (neg (re Vf)) (re V) (re T')
+    down_far' less =
+        down_far J A V0 Vf p T' D full lim_p' isfull up test K ej ea i k first_p kz below D' V0' Vf' eD e0 ef i' k' second_p V done'.2 less
