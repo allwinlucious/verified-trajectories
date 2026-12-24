@@ -1,0 +1,128 @@
+-- How far a motion of a given duration can get, as a certificate: a peak n that its two ramps
+-- have the time for, and past whose profile the motion does not get.
+from Rattle.fixed_duration.specs.Lemmas.Envelope use Vel, peak_le, start_time, vel_of
+from Rattle.fixed_duration.specs.Lemmas.Farthest use farthest
+from Rattle.fixed_duration.specs.Lemmas.Peak use B, B_eq, R, R_mono, R_strict, rise_convex, time_root
+from Rattle.fixed_duration.specs.Lemmas.Scurve use
+    Ramp, half, half_shape, j, j0, le_half, pj, prod_nonneg, rh, rs, rt, rt_eq, rt_mono, rt_nonneg, rt_of, rt_rise,
+    rt_sup, rt_tan, rt_within, rt_zero, shape_of, slope, weak, α, pα
+from Rattle.position_jerk_state.specs.Motion use Moves, Segment
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, <_of_<_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_≡
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (K : Ramp) (v0 vf : ℝ) where
+
+  -- Where the profile through the peak m is after t, if it stays at m for the time left over.
+  abbrev pub reach : ℝ → ℝ → ℝ
+  reach m t = m * t - ½ * ((m - v0) * rt K (m - v0)) - ½ * ((m - vf) * rt K (m - vf))
+
+  pub reach_is : (m t : ℝ) → B K v0 vf m + m * (t - R K v0 vf m) ≡ reach m t
+  reach_is m t = to_≡ (lin (of_≡ (B_eq K v0 vf m)) (reify atom) unfold follows in tt)
+
+-- Some peak within the limit v reaches d in the time t.
+abbrev pub Cert : Ramp → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Cert K v0 vf v t d =
+    (n : ℝ) × (v0 ≤ n) × (vf ≤ n) × (n ≤ v) × (R K v0 vf n ≤ t) × (d ≤ reach K v0 vf n t)
+
+-- Every motion has one. Which peak it is cannot be computed, hence the double negation.
+pub possible : (K : Ramp) (v0 vf v h0 t d : ℝ) → (vf ≡ h0) ⊎ (v0 ≡ h0) → v0 ≤ h0 → vf ≤ h0 → h0 ≤ v
+    → Moves d v0 vf v (j K * α K) (j K) t → ¬ ¬ (Cert K v0 vf v t d)
+possible K v0 vf v h0 t d which l0 lf hv (f, u, p, t0, z0, zt, u0, ut, disp, speed, seg) none =
+    let V = vel_of (j K * α K) (j K) f u p t seg in
+    let start = start_time K v0 vf f u t V z0 zt u0 ut h0 which l0 lf t0 in
+    let lv : v0 ≤ v = lin (l0 & hv) (reify atom) unfold follows in tt in
+    let lw : vf ≤ v = lin (lf & hv) (reify atom) unfold follows in tt in
+    let through : (n : ℝ) → v0 ≤ n → vf ≤ n → n ≤ v → R K v0 vf n ≤ t
+        → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → u s ≤ n) → ⊥ = λ n a b c long top.
+      let far = farthest K v0 vf f u p t seg z0 zt u0 ut n a b long top in
+      none (n, a, b, c, long,
+        lin (far & of_≡ disp & of_≡ (reach_is K v0 vf n t)) (reify atom) unfold follows in tt) in
+    let short : t ≤ R K v0 vf v = le_of_not_lt _ _ (λ l.
+        through v lv lw (≤_of_≡ ℝ_algebra v v refl) (≤_of_< _ _ l) (λ s sl sh. (speed s sl sh).1)) in
+    let root = time_root K v0 vf h0 v t l0 lf hv start short in
+    let n = root.0 in
+    let nv : v0 ≤ n = lin (l0 & root.1.0) (reify atom) unfold follows in tt in
+    let nf : vf ≤ n = lin (lf & root.1.0) (reify atom) unfold follows in tt in
+    through n nv nf root.1.1 (lin (of_≡ root.2) (reify atom) unfold follows in tt)
+      (peak_le K v0 vf f u t V z0 zt u0 ut n nv nf (lin (of_≡ root.2) (reify atom) unfold follows in tt))
+
+-- A certificate needs the time of the direct ramp.
+pub cert_time : (K : Ramp) (v0 vf v h0 t d : ℝ) → (vf ≡ h0) ⊎ (v0 ≡ h0) → v0 ≤ h0 → vf ≤ h0
+    → Cert K v0 vf v t d → R K v0 vf h0 ≤ t
+cert_time K v0 vf v h0 t d which l0 lf (n, a, b, c, long, far) =
+    let hn : h0 ≤ n = elim which [
+      | inl e ↦ lin (b & of_≡ e) (reify atom) unfold follows in tt
+      | inr e ↦ lin (a & of_≡ e) (reify atom) unfold follows in tt
+    ] in
+    lin (long & R_mono K v0 vf h0 n l0 lf hn) (reify atom) unfold follows in tt
+
+-- With more time the same peak gets further, or at most v less for each second.
+pub later : (K : Ramp) (v0 vf v t t' d : ℝ) → neg v ≤ v0 → t ≤ t' → Cert K v0 vf v t d
+    → Cert K v0 vf v t' (d - v * (t' - t))
+later K v0 vf v t t' d low tt' (n, a, b, c, long, far) =
+    let gap : 𝟘 ≤ t' - t = lin tt' (reify atom) unfold follows in tt in
+    let nv : 𝟘 ≤ n + v = lin (low & a) (reify atom) unfold follows in tt in
+    let more = prod_nonneg _ _ nv gap in
+    (n, a, b, c, lin (long & tt') (reify atom) unfold follows in tt,
+      lin (far & more) (reify atom) unfold follows in tt)
+
+pub less : (K : Ramp) (v0 vf v t d d' : ℝ) → d' ≤ d → Cert K v0 vf v t d → Cert K v0 vf v t d'
+less K v0 vf v t d d' h (n, a, b, c, long, far) =
+    (n, a, b, c, long, lin (h & far) (reify atom) unfold follows in tt)
+
+-- No gaps: what is out of reach at t1 and at t2 is out of reach in between.
+pub between : (K : Ramp) (v0 vf v h0 t1 t t2 d : ℝ) → v0 ≤ h0 → vf ≤ h0 → 𝟘 ≤ v
+    → R K v0 vf h0 ≤ t1 → t1 ≤ t → t ≤ t2 → ((vf ≡ h0) ⊎ (v0 ≡ h0))
+    → ¬ (Cert K v0 vf v t1 d) → ¬ (Cert K v0 vf v t2 d) → ¬ (Cert K v0 vf v t d)
+between K v0 vf v h0 t1 t t2 d l0 lf v0' start lt1 lt2 which no1 no2 (n, a, b, c, long, far) =
+    let hn : h0 ≤ n = elim which [
+      | inl e ↦ lin (b & of_≡ e) (reify atom) unfold follows in tt
+      | inr e ↦ lin (a & of_≡ e) (reify atom) unfold follows in tt
+    ] in
+    -- a peak that is not negative gets further by staying longer
+    let down : n ≤ 𝟘 = le_of_not_lt _ _ (λ up.
+      let more = prod_nonneg n (t2 - t) (≤_of_< _ _ up) (lin lt2 (reify atom) unfold follows in tt) in
+      no2 (n, a, b, c, lin (long & lt2) (reify atom) unfold follows in tt,
+        lin (far & more) (reify atom) unfold follows in tt)) in
+    -- a negative one by leaving earlier, unless its ramps have no time
+    let busy : t1 ≤ R K v0 vf n = le_of_not_lt _ _ (λ l.
+      let back = prod_nonneg (neg n) (t - t1) (lin down (reify atom) unfold follows in tt) (lin lt1 (reify atom) unfold follows in tt) in
+      no1 (n, a, b, c, ≤_of_< _ _ l, lin (far & back) (reify atom) unfold follows in tt)) in
+    let root = time_root K v0 vf h0 n t1 l0 lf hn start busy in
+    let m = root.0 in
+    let mv : v0 ≤ m = lin (l0 & root.1.0) (reify atom) unfold follows in tt in
+    let mf : vf ≤ m = lin (lf & root.1.0) (reify atom) unfold follows in tt in
+    let whole : (x s : ℝ) → R K v0 vf x ≡ s → B K v0 vf x ≡ reach K v0 vf x s = λ x s e.
+      to_≡ (lin (of_≡ (reach_is K v0 vf x s) & multiple x (of_≡ e)) (reify atom) unfold follows in tt) in
+    let idle : 𝟘 ≤ neg n * (t - R K v0 vf n) =
+      prod_nonneg (neg n) (t - R K v0 vf n) (lin down (reify atom) unfold follows in tt) (lin long (reify atom) unfold follows in tt) in
+    let dn : d ≤ B K v0 vf n =
+      lin (far & idle & of_≡ (reach_is K v0 vf n t)) (reify atom) unfold follows in tt in
+    -- the two ramps of t1 fall short of d, so from n on the displacement grows with the peak
+    let high : B K v0 vf m < B K v0 vf n → ⊥ = λ up.
+      let grow : (y : ℝ) → n ≤ y → B K v0 vf n ≤ B K v0 vf y = λ y ny. le_of_not_lt _ _ (λ worse.
+        let ne : n < y → ⊥ = λ l.
+          let g = rise_convex K v0 vf m n y (lin (root.1.1 & down) (reify atom) unfold follows in tt) mv mf root.1.1 l up in
+          not-lt_of_≤ _ _ (≤_of_< _ _ worse) g in
+        let yn : y ≤ n = le_of_not_lt _ _ ne in
+        let e : y ≡ n = to_≡ (lin (yn & ny) (reify atom) unfold follows in tt) in
+        not-lt_of_≤ _ _ (≤_of_≡ ℝ_algebra _ _ (sym (ap (B K v0 vf) e))) worse) in
+      let z0 : v0 ≤ 𝟘 = lin (a & down) (reify atom) unfold follows in tt in
+      let zf : vf ≤ 𝟘 = lin (b & down) (reify atom) unfold follows in tt in
+      let room : t2 ≤ R K v0 vf 𝟘 = le_of_not_lt _ _ (λ l.
+        no2 (𝟘, z0, zf, v0', ≤_of_< _ _ l,
+          lin (dn & grow 𝟘 down & of_≡ (reach_is K v0 vf 𝟘 t2)) (reify atom) unfold follows in tt)) in
+      let last = time_root K v0 vf n 𝟘 t2 a b down (lin (long & lt2) (reify atom) unfold follows in tt) room in
+      let y = last.0 in
+      no2 (y, lin (a & last.1.0) (reify atom) unfold follows in tt, lin (b & last.1.0) (reify atom) unfold follows in tt,
+        lin (last.1.1 & v0') (reify atom) unfold follows in tt, lin (of_≡ last.2) (reify atom) unfold follows in tt,
+        lin (dn & grow y last.1.0 & of_≡ (whole y t2 last.2)) (reify atom) unfold follows in tt) in
+    let flat : B K v0 vf n ≤ B K v0 vf m = le_of_not_lt _ _ high in
+    no1 (m, mv, mf, lin (root.1.1 & c) (reify atom) unfold follows in tt, lin (of_≡ root.2) (reify atom) unfold follows in tt,
+      lin (dn & flat & of_≡ (whole m t1 root.2)) (reify atom) unfold follows in tt)

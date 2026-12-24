@@ -109,7 +109,9 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 12·2⁻⁵³·D)`.
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 12·2⁻⁵³·D)`. That it ends at
+   velocity 0 is built into the profile, which brakes for as long as it speeds up: `k r - k r = 0` in the contract holds
+   for any `k` and `r`, and says nothing about the numbers returned.
    Both endpoint velocities are zero exactly.
 5. **Feasibility:** for `with_duration`, put `R = min(t_f/2, v_max/a_max)` and
    `C = a_max R (t_f - R)`. It returns `Some` whenever `D ≤ C`, and `None` whenever
