@@ -59,75 +59,112 @@ What the choices of a run are, in the pinned version, and what each means here:
 |---|---|---|
 | Addresses of allocations and of the stack | "The machine picks addresses" | A proof covers every placement, so a single-valued contract holds for all of them. |
 | The schedule of threads | "One machine interleaves the threads' trees"; a verdict holds "for any input and any thread schedule" | Same: a contract holds on every schedule. The library shares no memory between calls except the allocator. |
-| The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; `mul_add` and the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. So a proof of equal bits must show that no NaN is returned or stored, or that it never becomes bytes. In the pattern this follows from `Planned`, which fixes the bits. |
+| The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. Which arithmetic is strict depends on the dialect of the file (below). In the pattern equal bits follow from `Planned`, which fixes them. |
 | Running out of stack or memory | A proved program "can still abort by running out of a resource", and "the backend's theorem allows a stack overflow at any call" | Outside the statement: a call that is killed returns nothing. The statement is about calls that return. |
 | What a foreign call or the system returns | the model of system calls | The crates make none, except the allocator's requests for memory. |
 
-Operations that are **not** choices, and so do not stand in the way: every strict arithmetic operation on
-binary64 numbers (the model of a float is its bits: "A float is owned as any scalar is. Its model is its bits, so
-it determines the number", and `to_bits (of_bits n) ≡ n` is a lemma of the library); comparisons, `abs`, `max`;
-casts between integers and to and from floats; `to_bits` and `from_bits`; wrapping and carrying integer
-arithmetic. The crates take no result from an address.
+Operations that are **not** choices in either dialect: comparisons, `abs`, `max`; casts between integers;
+`to_bits` and `from_bits` of a number; wrapping and carrying integer arithmetic. The model of a float is its bits
+("A float is owned as any scalar is. Its model is its bits, so it determines the number", and
+`to_bits (of_bits n) ≡ n` is a lemma of the library), so a float that is given as a value is given as bits. The
+crates take no result from an address.
 
-Three library operations need a word each (their contracts, in the pinned library):
+**Float arithmetic depends on the dialect of the file** (read in the pinned compiler and library, commit `3237c14`):
 
-| Operation | Uses in the crates | Its contract | What a proof of equal bits needs |
-|---|---:|---|---|
-| `sqrt` | 27 | the result is the square root "up to the bits of a NaN" (`forget_nan_bits result ≡ …`) | that the operand is not negative, which the range proofs have |
-| `mul_add` | 34 | the same, and the clause `number`: equal to the fused result when that is not a NaN | that the result is not a NaN |
-| `cbrt_nearest` | 1 (`position_jerk`) | `Nearest64`: the result is a float nearest to the cube root | that one float is nearest: a described result, not a given one |
+| | `#![dialect(Rattle)]` | `#![dialect(Rust)]` |
+|---|---|---|
+| `+`, `-`, `*`, `/` on `f64` | strict: the result is the IEEE result, and that it is not a NaN is a proof obligation at each use. No choice | done on `MaybeNan`, and then the bits are chosen (`LangItem::ChooseBits`, `compiler/elaborate/src/emit/arithmetic.rt`: "Never: it works on `MaybeNan`, and then chooses the bits"). **A choice at every operation whose result is a NaN** |
+| `sqrt` | `requires { NotNan (sqrt self) }`, `ensures { result ≡ specs.f64.sqrt self }` (`library/core/src/num.rt`). No choice. 8 uses: `brake/src/motion.rt`, `position/src/motion.rt`, `scurve/src/motion.rt`, `position_jerk/src/candidate.rt` | the `rust_f64` method: `forget_nan_bits result ≡ specs.f64.sqrt self`, the square root up to the bits of a NaN. 19 uses, all in the `guess.rt` files and `brake/src/quick.rt` |
+| `mul_add` (one method for both) | `forget_nan_bits result ≡ …`, and the clause `number`: equal to the fused result when that is not a NaN. 5 uses | the same. 29 uses |
+| `cbrt_nearest` (one use, `position_jerk/src/candidate.rt`) | `Nearest64 (cbrt self) result`, which for an operand that is a number says that the result rounds the cube root. One float does: `Rounds-unique` is a lemma of the pinned Rattle (`logic/floats/src/Proofs/Rounds.antt`). For a NaN operand it says only that the result is a NaN. The operand here is the result of strict arithmetic, so it is a number | not used |
+
+The files in the Rust dialect that compute with floats are the eight `guess.rt` (`ramps`, `motion`, `brake`,
+`multi_axis`, `position_jerk_state`, `position_jerk_general`, `fixed_duration`, `moving_axes`) and
+`brake/src/quick.rt`. `ffi/src/*.rt` is in the Rust dialect too but only passes floats on. **None of the guess
+files has a range proof**, so nothing shows that their operations give numbers: a not-a-number can arise in
+them (an overflow times zero, an infinity minus an infinity), and its bits are then free. `brake/src/quick.rt`
+is written for this: "No float operation here leaves a goal: a NaN fails every test", and a comparison with a
+NaN is false whatever its bits.
+
+So the float code falls into two groups for this statement:
+
+- **Strict code** (every closed form, every check, `velocity`, `scurve`, `position`, `position_jerk`, `brake`
+  outside `quick.rt`): each operation is a function of its operands in the logic. What is missing is only a
+  clause that says so about the result, where the contract has an allowance.
+- **Guesses** (and `quick.rt`): their values are not functions of their arguments in the logic. A proof of equal
+  bits must therefore show that **a guess does not reach the result**, not that the guess is the same. That holds
+  wherever the search that takes the guess has a contract with one answer; see "What has to be added".
+  `quick.rt` returns the floats it computes. Those have passed its tests, so they are numbers, and an
+  operation of the Rust dialect whose result is a number gives the IEEE result (its contract fixes the result
+  up to `forget_nan_bits`, which changes a NaN only); a proof of equal bits has to carry that argument through
+  each operation.
 
 ### What is proved
 
 **In the pattern package**, by `bazel build //determinism_and_steps` (no axiom, no unproved module):
 
-- `repeat::plan_twice`: it calls `velocity::motion::plan` twice with the same four numbers and returns both
-  answers; its contract `result.0 ≡ result.1` is proved for all inputs that `plan` accepts. The proof uses only
-  `plan`'s public contract: the lemma `planned-unique` says that two results that satisfy `Planned` are equal, as
-  values of `Result<Profile, Error>`, which are their bits.
-- `repeat::too_long_twice`: the same for `velocity::motion::too_long`.
+- `repeat::plan_twice` calls `velocity::motion::plan` twice with the same four numbers and returns both answers.
+  Its contract has three clauses, proved for all inputs that `plan` accepts from `plan`'s public contract alone:
+  `each`: the first answer meets `Planned`, the clause of `plan`; `only`: every result that meets `Planned` for
+  these inputs equals it; `same`: the second answer equals the first. `only` is the statement that matters: **the
+  contract of `plan` admits one result per input**, as values of `Result<Profile, Error>`, which are their bits.
+- `repeat::too_long_twice`: the same three clauses for `velocity::motion::too_long`.
 - `counted::pick`: its two results are given as functions of its arguments (`specs.probe`, `specs.stride`).
-- `counted::bracket`: its count of probes is given as a function of its arguments and of the word it returns
+- `counted::search`: its count is given as a function of its arguments and of the word it returns
   (`specs.probes`).
 
-These are theorems about calls **inside one proved program**. They say: on every run, on every thread, with any
-placement of memory, the two calls agree. They do not mention time or another process; see "What is assumed".
+What these do and do not say. `only` and `each` are about any program that meets `plan`'s contract: on every run,
+on every thread, with any placement of memory, `plan` returns that one value. They do not mention time or another
+process; see "What is assumed". **The clauses are about what is returned, not about what the body does**: a body
+that calls `plan` once and returns the answer twice meets all three. That two calls are made is read from the
+body of `plan_twice`, not from its contract.
 
-**For the library**, nothing is proved yet beyond what each contract already says. Read by hand, not checked by
-machine:
+**For the library**, nothing is proved by this work beyond what each contract already says. Read by hand from the
+contracts as merged on 2026-12-24, not checked by machine:
 
 | Function | Its contract | One result only? |
 |---|---|---|
-| `halt`, `release`, `same`, `is_position`, `unlimited`, `follows` | `result ≡ specs.…` | yes, already a theorem |
-| `velocity::motion::plan`, `too_long` | `Planned`, `Decided` | yes, **proved** in the pattern |
+| `halt`, `release`, `same`, `is_position`, `is_unlimited`, `follows` | `result ≡ specs.…` | yes, already a theorem |
+| `velocity::motion::plan`, `too_long` | `Planned`, `long` and `short` | yes, **proved** in the pattern |
+| `velocity::motion::fastest` | `full`: the acceleration is `a_star` | believed yes with `Fastest`; [the attacks](../tests/attacks/README.md) say it "admits only the program's own answer" |
+| `position_jerk_general`: `fastest`, `fastest_between` | `found`: the result is `specs.solve` of the inputs, a function of AnTT, with no contract on `guess.rt` | yes, already a theorem |
+| `velocity_state::check::fastest`; `position_state::check::fastest` and `between` | `exact`, `pinned` | yes by [the attacks](../tests/attacks/README.md): "one result per input is admitted, and no other" |
+| `position_jerk_state::check::fastest` | `arrives`, `rounded` | one result per input and sign (`tests/attacks/position_jerk_state/proofs/Only.antt`); a move that is exactly the direct ramp can be written with either sign |
 | `sample`, `duration`, `sample_cycle` | `Sampled`, `Lasts`, `SampledCycle`: words of the exact state rounded toward zero | believed yes; needs the lemma that `Toward w y q` fits one `w` (the value of a word grows with the word) |
-| `ended`, `near`, `paced` | true exactly when a statement of the spec holds | yes once both directions are joined: one short lemma each |
-| `velocity::motion::fastest`, `with_duration`, `run_case` | the acceleration is within bounds, not given | no |
-| `plan` on every other row; `stop`; `plan_axes`; `update`; `protective_stop` | motions within allowances of the target and of the fastest time | no |
-| every search (`Bracket`, `Under`, `Full` and so on) | the word returned separates "holds" from "does not hold" next to it | only where the test is monotonic; with `root` and in `fixed_duration` it is not stated to be |
+| `controller::controller` | `Built`: the cycle time, the count 0 and the mode `Idle` are given; the stored state and trajectory of the new controller are not | no: it needs a clause for the other two fields |
+| `ended`, `paced` | true exactly when a statement of the spec holds | yes once both directions are joined: one short lemma each |
+| `scurve`, `position`, `position_jerk`, `brake`, `multi_axis`; `velocity::motion::with_duration` outside the limits | allowances of the motion itself | no |
+| `plan`, `stop`, `plan_axes`, `update`, `protective_stop` | built from the rows above | no better than their rows: not read row by row. `plan` keeps an end allowance from rest to rest (`RestKeeps`) |
+| the search of `ramps` (`Bracket`) | the word returned separates "holds" from "does not hold" next to it | yes where `0 < y`, which holds at every call in `solve` (`y` is `j` or `j a`): the value at a word grows with the word, and both tests, with and without `root`, hold up to one word and fail after it. The contract of `search` does not require `0 < y`, so today it is not stated |
+| the searches of `fixed_duration` | | not stated to be monotonic |
 
 ### What has to be added for the rest
 
-A contract with an allowance cannot give determinism, and the allowances stay (they are the spec of the motion). So
-each function that has one gets a **second clause that gives the result**: `ensures same { result ≡ specs.answer
-arguments }`, where `specs.answer` is the program written again as a function of AnTT over the binary64 model. The
-clause promises nothing about motions; it only says that the result is a function of the arguments. The pattern's
-`exact` clause of `pick` and `count` clause of `search` are of this kind, the second for a recursive function.
+Three different things, by kind of code. In the first two no body has to change.
 
-- For straight-line float code (the guesses, the closed forms) the function is the code itself and the proof is by
-  the default tactic, as for `pick`. The work is the size of the code.
-- For a search, the function is a recursion on a fuel number, as `specs.probes` is. The test of each probe is exact
-  arithmetic, whose results are already given as rationals by the contracts of `ramps::nat`.
-- `sqrt` and `mul_add` need a proof that the result is not a NaN, which the range proofs of each crate mostly
-  have; `cbrt_nearest` needs the lemma that one float is nearest.
-- Nothing has to change in a solver's body. Clauses are added, and proofs.
+1. **A search gets a contract with one answer, so that its guess does not matter.** For the search of `ramps`:
+   `requires { 0 < y }` and a lemma `Bracket`-unique from the growth of `value`. Nothing about `guess.rt` or
+   `pick` is modelled; the guess stays a hint with free bits. The same for the other searches whose test is
+   monotonic. `position_jerk_general` shows the end state: its result is `specs.solve`, and its guesses have no
+   contract.
+2. **Strict float code with an allowance gets a clause that gives the result**: `ensures { result ≡ specs.answer
+   arguments }`, where `specs.answer` is the code again over the binary64 model. The clause promises nothing about
+   motions. Where the code uses `mul_add`, the proof also shows that its result is a number (the clause `number`);
+   for `cbrt_nearest`, that its operand is one, and then `Rounds-unique`. The attacks on the contracts have
+   already added such clauses to several crates (`full`, `even`, `exact`, `pinned`, `found`).
+3. **Float code in the Rust dialect whose result is returned** (`brake/src/quick.rt`): a clause that gives the
+   result when the tests pass, proved by showing for each operation that a result which passed a test is a
+   number. Or the path is moved to the Rattle dialect with range proofs, which changes the body.
+
+The pattern's `exact` clause of `pick` and `count` clause of `search` are of the second kind for integer code,
+the second for a recursive function, where `specs.probes` is a recursion on a fuel number.
 
 There is no shorter way in the pinned version: no theorem of Rattle says "a program without choices is a function"
-for user code, and no statement about two runs can be written except as a program that makes both calls, as
-`plan_twice` does. If Rattle gains such a theorem, the clauses become unnecessary.
+for user code, and no statement about two runs can be written except as a program that makes both calls, or as a
+clause like `only`. If Rattle gains such a theorem, the clauses become unnecessary.
 
-Whether the model functions are stated in `statements/` per crate, and so fixed against silent change, follows from
-the existing rule: they are spec definitions used by a contract.
+The functions that such clauses name are spec definitions used by a contract, so `statements/` records them and
+CI fails when they change without their record.
 
 ### What is assumed
 
@@ -157,10 +194,11 @@ the existing rule: they are spec definitions used by a contract.
 [`tests/check_repeat.py`](../tests/check_repeat.py) runs every C function on fixed inputs (answered and refused
 plans of each kind, small moves under limits near `1e9`, changes down to `5e-324`, several joints, stops, runs of
 the controller with a change of target, a protective stop and a release, and arbitrary bit patterns), once on one
-thread and then on twelve threads at once, each in its own shuffled order, and compares every byte. It fails on
-any difference, on a job that returns nothing, on a duplicate job, on a thread that dies, when no two jobs ran
-at the same time, and when a kind of job was never answered or its refusals never refused. It takes about ten
-seconds: 246 jobs, each ten times on each thread.
+thread and then on twelve threads at once, each in its own shuffled order, and compares every byte and every
+result code. It fails on any difference, on a job that returns nothing, on a duplicate job, on a thread that
+dies, when no two jobs ran at the same time, and when a kind of job has no job in which **every call
+succeeded** (for a controller job: the start, each of its 40 updates, the stop and the release) or its refusals
+were never refused. It takes about five seconds: 246 jobs of 2664 calls, each job ten times on each thread.
 
 It tests one binary on one machine under one setting. It is evidence for the whole library where the proof covers
 one crate; it says nothing about another machine, and finding no difference proves none.
@@ -210,25 +248,37 @@ order of strength:
 **The pattern uses the second, and only half of it is a theorem.** The solver crates are being changed on other
 branches and may not be edited here, so the shipped search cannot be made to count. `counted::search` has the body
 of `ramps::motion::search` with a count added, and `counted::pick` the body of `ramps::motion::pick`;
-`tests/test_search_probes.py` compares the texts and fails when they differ. What is proved, about the copy:
+`python tests/search_probes.py compare` prints whether the texts still agree. What is proved, about the copy:
 
 - the same `Bracket` clause as the shipped search (so the copy is as correct as the original);
-- `count`: the number returned **is** the number of probes, as the function `specs.probes` of the bracket, the
-  guess, the first step and the word returned. Without this clause a program that returns 0 would pass;
-- `probes`: that number is **at most 93** for the bracket `(0, word of 2^44)` and a first step of 1, for every
-  guess and every test. For any bracket and step that `search` accepts it is at most 101.
+- `count`: the number returned equals `specs.probes` of the bracket, the guess, the first step and the word
+  returned: the number of brackets that the probe rule passes through on its way to that word. Without this
+  clause a program that returns 0 would pass;
+- `most`: that number is **at most 93**, for every bracket `lo < hi ≤ word of 2^44`, every first step, every
+  guess and every test. This is in the public contract of `search`, not only of the entry `bracket`. The
+  bracket is at most 8 capped steps wide, hence 1 + 63 + 20 + 8 + 1.
 
-What is **not** proved: that the shipped search returns the same word as the copy. Its contract (`Bracket`) allows
-several words when the test is not monotonic, so the two cannot be proved equal from contracts. This is why the
-first way is the end state: once `ramps::motion::search` is the counted function, the gap is gone.
+**A returned count is what the program reports, not what it did.** The clauses bind the number to the
+mathematical count for the word returned. They cannot say that the body did no other work: a body that finds
+the word by trying every word in turn, and then works out by a second function the count that the rule would
+have taken to it, meets every clause. So trusting
+the count as a bound on work means **reading the body**: it adds one per call of itself, it has no loop, and
+each call does one `pick` and one test. That reading is short, and it is the same for every counted search; but
+it is reading, and the theorem does not replace it. The same holds for the first way above. Only a logic with
+steps in it would remove it, and Rattle's has none.
+
+What is **not** proved either: that the shipped search returns the same word as the copy. Its contract
+(`Bracket`) allows several words when the test is not monotonic, and does not require `0 < y`, under which it is.
+This is why the first way is the end state: once `ramps::motion::search` is the counted function, this gap is
+gone, and the one of the paragraph above stays.
 
 The largest count that occurs is 85 (found by `tests/search_probes.py`, a model of the rule checked against trying
 every answer and guess on small brackets): the proved 93 is 8 above it. Both are far below the bound that the
 termination proof of the shipped code gives, the width of the bracket: `4.8·10^18`.
 
 For straight-line code there is nothing to count: `velocity` has no loop and no recursion, so each of its
-operations runs at most once per call and its step count is the length of its text. `tests/test_loop_inventory.py`
-checks that it, `controller`, `velocity_state` and `position_state` have none.
+operations runs at most once per call and its step count is the length of its text. `python tests/loops.py`
+lists none in it, in `controller`, in `velocity_state` and in `position_state`.
 
 ### The numbers
 
@@ -246,11 +296,13 @@ table with every loop is in the [docs page](../docs/determinism-and-running-time
 | `plan`, position, moving, no accelerations | at most 9: one of 88 and eight of 85 | one float loop of 64 |
 | `plan`, position, any state | at most 13: one of 88 and twice six of 85 | float loops of 80 and 60, twice |
 | `sample` | 3 on enclosures (88, constant work, no allocation); only when those cannot tell, 3 more on exact numbers (88) | one loop of 7 |
-| `duration` | 1 (88) | |
+| `duration` | 1 on exact numbers (88): it has no enclosure path | seven exact phase lengths; allocates |
+| `sample_cycle` | 3 on exact numbers (88): it has no enclosure path | seven exact phases; every probe allocates |
+| `ended` | none | seven exact phase lengths, two products, one comparison; allocates |
 | `stop` | none in `brake`; when it falls back to velocity control, as `plan` there | float loops of 16 and 4 |
 | `plan_axes`, `n ≤ 32` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
 | `controller`, `release`, `halt` | none | none |
-| `update` that follows | 3 on exact numbers (88) | |
+| `update` that follows | `sample_cycle` and `ended`: 3 on exact numbers (88) **in every cycle** | as those two |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
 | the C functions | as the function each wraps | `motion_plan_axes`: one loop of at most 32 |
@@ -306,13 +358,20 @@ Nothing here is relative to a limit, so the failure of allowances relative to li
 small moves under huge limits) has no room. The repeat test still runs such moves, because they are where the
 searches are longest and the guesses poorest.
 
-Wrong programs that the pattern's contracts must refuse, each tried and refused
+Wrong programs that the pattern's contracts must refuse are kept as trials in
+[`tests/pattern_refused.sh`](../tests/pattern_refused.sh), which fails when one is accepted
 ([the package's notes](../rattle/determinism_and_steps/NOTES.md#wrong-programs-that-must-be-refused)):
 
-- a search that returns a count of 0, or forgets to add one: refused at the clause `count`;
-- a bound of 84 in place of 93: refused, and 85 probes occur;
+- a search that does not add one per probe, that reports 0, or that reports a probe where it made none: refused
+  at the clause `count`;
+- a bound of 84 in place of 93: refused at `most`, and 85 probes occur;
 - a `pick` that grows its step fourfold, or that takes `lo + 1` for the midpoint: refused at its clause `exact`;
-- a `plan_twice` whose second call has other arguments: refused at `same`.
+- a `plan_twice` whose second call has other arguments: refused at `same`;
+- a `plan_twice` that answers `InvalidInput` twice, a `too_long_twice` that answers `false` twice or negates its
+  answers: refused at `each`. Before `each` and `only` were added, the first two met the contract.
+
+Two bodies are kept there because they are **accepted**: `plan_twice` and `too_long_twice` that call once and
+return the answer twice. No clause can tell them from the bodies that call twice.
 
 ## Open
 
