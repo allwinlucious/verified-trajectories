@@ -6,12 +6,13 @@ the rest: they proved the math in [Lean](https://lean-lang.org), wrote the code 
 native library, callable from Python and C.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-humanoid-dark.webp">
-  <img src="examples/media/blender-humanoid-light.webp" width="900" alt="Rendered animation: a Unitree G1 humanoid bends its knees, takes a crate from a low belt, turns at the waist and sets the crate down on a higher belt. A strip below shows the speed of each joint over time; all joints start and stop together, and none passes its limit">
+  <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-dark.gif">
+  <img src="examples/media/blender-light.gif" width="900" alt="Rendered animation: a Unitree G1 humanoid takes a crate from a low belt and sets it down on a higher one, then a Franka arm moves orange parts from belt to belt. A strip below shows the speed of each joint over time; all joints start and stop together, and none passes its limit">
 </picture>
 
-<sub>Unitree G1, 29 joints, real time. Planned with [`multi_axis`](rattle/multi_axis/), rendered in Blender. Kinematics
-only, no physics. [Source](examples/blender/README.md), [more robots](examples/README.md)</sub>
+<sub>Unitree G1 (29 joints), then a Franka arm (7 joints), in real time. Planned with [`multi_axis`](rattle/multi_axis/),
+rendered in Blender. Kinematics only, no physics. [Source](examples/blender/README.md),
+[more robots](examples/README.md)</sub>
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
