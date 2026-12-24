@@ -64,6 +64,12 @@ quantifies over real paths and the functions use logic level at least 1. In `pro
 handles all four combinations of rounded and exact branch choices, and `Optimal.optimal` lifts the bounds to
 the real minimum: `|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴`. The same `T*` justifies the duration refusal.
 
+### Attacks on the contract
+
+No wrong program was found that meets it. [`tests/attacks/scurve`](../../tests/attacks/scurve/) proves that it refuses,
+on one input each: standing still, a jerk of the right sign that does nothing, twice the jerk limit, `None` or a refusal
+where there is an answer, and a valid input called invalid.
+
 ## Verification
 
 Run the following inside the respective Docker services from the project root (the Rattle service needs

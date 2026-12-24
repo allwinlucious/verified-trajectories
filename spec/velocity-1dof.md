@@ -75,6 +75,12 @@ The safety proof, proved first:
 4. **Reaches the target:** `|v0 + p.a · p.t − vf| < V_TOL(v0, vf)`, with the left side computed in `f64` as written.
 5. **Moves the right way:** if `vf > v0` then `p.a > 0`, and if `vf < v0` then `p.a < 0`. If `vf = v0`,
    then `p.t = 0` and `p.a` may be any value within the limits.
+8. **Holds the whole limit:** `p.a` is `a_min` if `vf < v0` and `a_max` otherwise, and over the reals
+   `|p.a · p.t − (vf − v0)| ≤ 3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`.
+
+Item 8 was added on 2026-12-24. Items 1 to 7 fix the duration but not the acceleration, and `V_TOL` is at least
+`1e-8` however small the change is. So a program that holds half the limit from 0 to `1e-9` met all of them while
+stopping half way ([`tests/attacks/velocity`](../tests/attacks/velocity/src/attack.rt) proves it).
 
 The optimality proof, proved in AnTT by `fast-optimal` (`motion-fastest-returns-clause-optimal`):
 
@@ -121,6 +127,10 @@ The optimality proof, proved in AnTT by `agreed` and `motion-with_duration-retur
 6. **Agrees with `fastest`:** if `t_f ≥ fastest(v0, vf, a_max, a_min).t`, it returns `Some`.
    Both contracts use `fast_time`, which `fastest` proves equal to its returned duration. This
    threshold can round below `T*`, so the proof uses the padding in the acceptance test, not just item 5.
+
+7. **Carries the whole change:** on `Some(p)`, `p.a` is `(vf − v0) / t_f` computed in binary64, and over the reals
+   `|p.a · t_f − (vf − v0)| ≤ 3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`. Added on 2026-12-24 for the same reason as item 8 above: a
+   program that answered `p.a = 0` for a change below `1e-8` met items 1 to 6 and never moved.
 
 ## The program, for tests
 

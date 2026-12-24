@@ -18,7 +18,7 @@ from RattleSep.Proofs.Ieee.Numbers use and_i, and_l, and_r
 from RattleGenerated.Prelude use Err, Ok, Result
 from Rattle.velocity.types use motion-Error
 from Rattle.velocity.specs use
-    Fastest, Guaranteed, Accepted, Accurate, Askable, Between, Braking, Driving, Duration, Feasible, Inputs, IsSome, Long,
+    Carries, Fastest, Full, Guaranteed, Accepted, Accurate, Askable, Between, Braking, Driving, Duration, Feasible, Inputs, IsSome, Long,
     Optimal, Planned, Reaches, Short, Small, Tolerated, Velocity, a_lo, a_star, a_tol, braking_hi,
     capped, fast_time, horizon, l_hi, l_neg_hi, padding, residual, t_hi, t_lo, t_star, zero
 from Rattle.velocity.specs.Motion use IsLeast
@@ -1273,3 +1273,26 @@ pub fastest-of : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits bina
     → Planned v0 vf hi lo r → Fastest v0 vf hi lo r
 fastest-of v0 vf hi lo h fh flo (Ok (a, t)) p = guaranteed v0 vf hi lo a t h fh flo p.0 p.1 p.2
 fastest-of v0 vf hi lo h fh flo (Err e) p = record { lower = p }
+
+-- ---- The acceleration carries the whole change of velocity
+
+pub fast-carries : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → t_star v0 vf hi lo ≤ horizon
+    → Carries v0 vf (a_star v0 vf hi lo) (fast_time v0 vf hi lo)
+fast-carries v0 vf hi lo h fh flo short =
+    let near = near-of-short v0 vf hi lo h fh flo short in
+    let f = fast v0 vf hi lo h fh flo near in
+    let a = a_star v0 vf hi lo in
+    let q = F.div binary64 (F.sub binary64 vf v0) a in
+    let swap : val q * val a ≡ val a * val q = ring (reify atom) (unfold alike in tt) in
+    let close = rw swap at f.cert.balanced in
+    lin ((closer v0 vf hi lo f short).1 & close & O.abs_nonneg ℚ_algebra (val vf - val v0))
+      (reify atom) unfold follows in tt
+
+pub full-of : (v0 vf hi lo : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi)
+    → T (F.fits binary64 lo) → (r : Result (Float × Float) motion-Error)
+    → Planned v0 vf hi lo r → Full v0 vf hi lo r
+full-of v0 vf hi lo h fh flo (Ok (a, t)) p =
+    (p.0, subst₂ (λ x y. Carries v0 vf x y) (sym p.0) (sym p.1)
+            (fast-carries v0 vf hi lo h fh flo p.2))
+full-of v0 vf hi lo h fh flo (Err e) p = tt
