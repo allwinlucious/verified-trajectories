@@ -230,6 +230,7 @@ separate line of work: each step also states one answer for the functions it tou
    - one answer: the lemma that one word fits `Toward` and `Under` (the value of a word grows with the word) makes
      `sample`, `sample_cycle` and `duration` single-valued; `ended` already says both directions;
    - then `update` that follows: the sum of the two, and `Followed` gives its result from theirs.
+   - `controller::controller`, which runs once at the start: a clause that fixes `expected` and `trajectory`.
 3. **Stop**: `brake`, `stop`, `protective_stop`. The float loops of 16 and 4 are `for` loops over a range. The
    exact conditions use the older numbers (a frame per word): they move to the numbers of step 1. Where `brake`
    refuses a state, `stop` plans in velocity control through `ramps::motion::solve`: its search becomes the

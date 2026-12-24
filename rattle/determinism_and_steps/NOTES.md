@@ -61,7 +61,7 @@ fail when they differ, because the search of `ramps` may change.
 the bracket, `n + k + (hi - lo) / 2^59 + 1`, and afterwards `n`. Each probe lowers it
 ([`proofs/Probes.antt`](proofs/Probes.antt): `descends-up`, `descends-down`): a midpoint lowers `n`, a growing step
 lowers `k`, a step at the cap lowers the quotient, and a guess probe uses up the one. A bracket that `search`
-accepts lies in `(0, top]` with `top = 8 · 2^59`, so it starts at no more than `1 + 63 + 20 + 8 + 1 = 93`
+accepts lies in `(0, top]` with `top / 2^59 rounded down to 8`, so it starts at no more than `1 + 63 + 20 + 8 + 1 = 93`
 (`at-most-93`), which also keeps the count from overflowing.
 
 **The count is what the program reports.** `count` and `most` bind the number returned to the mathematical count

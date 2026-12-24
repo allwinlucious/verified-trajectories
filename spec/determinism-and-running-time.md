@@ -256,7 +256,7 @@ of `ramps::motion::search` with a count added, and `counted::pick` the body of `
   clause a program that returns 0 would pass;
 - `most`: that number is **at most 93**, for every bracket `lo < hi ≤ word of 2^44`, every first step, every
   guess and every test. This is in the public contract of `search`, not only of the entry `bracket`. The
-  bracket is at most 8 capped steps wide, hence 1 + 63 + 20 + 8 + 1.
+  bracket is at most 8 capped steps and a rest wide, hence 1 + 63 + 20 + 8 + 1.
 
 **A returned count is what the program reports, not what it did.** The clauses bind the number to the
 mathematical count for the word returned. They cannot say that the body did no other work: a body that finds
