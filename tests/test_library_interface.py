@@ -114,10 +114,9 @@ class CInterface(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual(model.check_case(self.library, case, rng, 10)[:2], (status, row))
 
-    @unittest.expectedFailure
     def test_a_speed_just_past_the_tolerance(self):
-        """v0 is over (1 + 1e-12) v_max, which the spec refuses. The settled speed is a little lower and within it, and
-        rounded up it raises the limit to v0 itself, so `plan` answers. The motion keeps the proved bounds."""
+        """v0 is over (1 + 1e-12) v_max, which the spec refuses, although the settled speed is within it and rounds up to
+        v0 itself."""
         case = ("position", 0., 1.000000000001, -2e-8, 5., 0., 0., 1., 1., 1.)
         self.assertEqual(model.problem(case)[0], "ErrorInvalidInput")
         self.assertEqual(self.library.plan(case)[0], 1)
