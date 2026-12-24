@@ -18,7 +18,7 @@ It then picks the triangle or the trapezoid by comparing the rounded travel and 
 exceed `7e3` by a few ulps when `T*` is at the cap, so the triangle's ramp is clipped at `3500` and the trapezoid's
 duration at `7000`. For distances below `2⁻⁷⁴` it computes the duration as twice `sqrt(D) / sqrt(a_max)`, which
 keeps its accuracy for subnormal distances, and returns a stationary profile of that duration; the omitted distance
-is far below `P_TOL`, and `D < v_max²/a_max` there for every accepted limit.
+is below `P_TOL`, which is `2⁻⁷⁴` there, and `D < v_max²/a_max` there for every accepted limit.
 
 **`with_duration`** returns `None` unless `fits(t_f, …)`, so it accepts exactly when `D ≤ C` and does not use the
 spec's `8·2⁻⁵³` margin. It takes the ramp `r = min(t_f/2, v_max/a_max)` in binary64 (the half is exact) and the
@@ -43,7 +43,7 @@ rational statements agree with the corresponding real statements. `u = 2⁻⁵³
 | `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 10u) v_max`. |
 | `Timing`, `Accepted` | `0 ≤ t ≤ 7e3` and `0 ≤ 2r ≤ t`. On `Some`, `t` equals the requested time exactly. |
 | `ZeroDistance` | For `D = 0`, `r = k = 0` and `fastest` also returns `t = 0`. |
-| `Reaches` | `abs(k r (t − r) − D) < max(2⁻⁶⁴, 12u D)`; the floor is there because `fastest` answers `0 < D < 2⁻⁷⁴` with a profile that does not move. Until 2026-12-24 it was `1e-8`, and a profile that never moves met this clause for every `D` below that. The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
+| `Reaches` | `abs(k r (t − r) − D) < P_TOL(D)`, which is `12u D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below, where `fastest` answers with a profile that does not move. Until 2026-12-24 every `D` had a floor, `1e-8` and then `2⁻⁶⁴`, and a profile that never moves met this clause for every `D` below it ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
 | `Feasibility` | `D ≤ C` implies `Some`, and `D > (1 + 8u) C` implies `None`. |
 | `Decision` (on `fastest`) | A profile when `D ≤ C(7e3)`, `ErrorTrajectoryDuration` when `C(7e3) < D`. |
 

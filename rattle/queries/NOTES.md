@@ -55,9 +55,9 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   is negative and that they take at most 7001 s (`Forward` and `Brief` in `specs.Always`); for every such trajectory
   `extrema` answers, and `first_time_at` does for every finite position and time `after ≥ 0`.
 
-Not proved: that every planned motion ends within `c · u · T` of its target. `motion` does not hand
-on the clauses of its solvers that speak of the motion's own speeds, and that of `position_jerk_general` adds up speeds
-instead of taking the greatest. All planned test cases do.
+Not proved: that every planned motion ends within `c · u · T` of its target. What `motion` promises
+next to the motion's own speeds is close to it, but has an underflow term, `8·2⁻⁵²` for row 2, and for row 3 a sum of
+speeds instead of the greatest one. All planned test cases do.
 
 ## How it works
 

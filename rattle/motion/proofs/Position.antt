@@ -2,11 +2,13 @@
 -- with the accelerations ±a, 0, ∓a, which motion reads as that solver's spec does.
 from RattleGenerated.Prelude use Bool, Ok, ℕ, ⊤, [], ◌∷◌, ◌%◌, ◌≡◌, ◌⊎◌
 from Rattle.motion.specs use
+    PlainKeeps, Slow, knot, rate-miss, way-miss,
     value, mag, Size, Holds, PositionAsked, displacement, Relaxed, Holds-exact, Holds-target, Accelerates, Speeds,
     Scale, over, a-limit, v-limit, v-target, a-target, p-target, initial, reached, full, accelerating, State3,
     advance, signed, flag, length-of, Ends-v, Ends-p, Lasting, atleast-one, six-jj, velocity_row, Timely
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
-from Rattle.position_state.specs use SafeAt, face, Physical
+from Rattle.position_state.specs use Down, ExactAt, Ideal, SafeAt, face, Physical
+from Rattle.motion.crate.proofs.Down use nth, rounded, turned, unturned
 from Rattle.motion.crate.proofs.Words use value-one
 from Rattle.motion.crate.proofs.Path use
     phases, Lengths, Along, run, stills, idle, idle-run, idle-lengths, at-row, length-is, sum, cancel, timely
@@ -80,16 +82,13 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → (cap : ℕ) → PositionAsked i cap
     → (r h s : ℕ) (down : Bool)
     → SafeAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (r, h, s, down)
+    → ExactAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (Ok (r, h, s, down))
     → Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
         (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 (to_bits i.limits.a_max) r h s 0 0
     → Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i))
-      × ((cap' : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap'
-         × Accelerates tr (a-limit i) × Speeds tr (over 1 (2 ^ 51) (value cap'))
-         × Rattle.motion.specs.Ends-v tr (v-target i) (value cap' ⊠ (1 // (2 ^ 51)))
-         × Lasting tr (λ T. Ends-p tr (p-target i)
-             ((4 // (2 ^ 52)) ⊠ (value cap' ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap'))))
+      × PlainKeeps i tr
       × Scale tr × Holds-exact i tr × Holds-target i tr × Timely tr
-safe i tr fit control cap asked r h s down solved hold =
+safe i tr fit control cap asked r h s down solved exactly hold =
     let relaxed = asked.5 in
     let bounds = asked.6 in
     let C = value cap in
@@ -237,18 +236,18 @@ safe i tr fit control cap asked r h s down solved hold =
             (λ _. (ap velocity_row hold.0, ap value hold.5)) in
     let targets : Holds-target i tr = holds-target i tr scale exact-is fit.3 fit.4 fit.5 in
     let end : reached tr ≡ s3 = ap (λ ps. run ps (initial tr)) is ∙ idle-run 4 s3 in
-    let ends-v : Rattle.motion.specs.Ends-v tr (v-target i) (value cap ⊠ (1 // (2 ^ 51))) =
+    let near-v : (w : ℚ) → Size (f ⊟ c) w → Rattle.motion.specs.Ends-v tr (v-target i) w =
+      λ w close.
         let miss : (reached tr).1 ⊟ value tr.j ⊠ v-target i ≡ e ⊠ (f ⊟ c) =
             (λ n. (ap (λ x. x.1) (end ∙ is3) ∙ found.2) n ⊟ j-one n ⊠ vf)
             ∙ ring (reify atom) (unfold alike in tt) ∙ speed-miss down f vf in
-        let width : value tr.j ⊠ (C ⊠ (1 // (2 ^ 51))) ≡ small =
-            ap (λ x. x ⊠ small) j-one ∙ ring (reify atom) (unfold alike in tt) in
-        let tight : Size (e ⊠ (f ⊟ c)) small = signed-size down (f ⊟ c) small (off-low, off-high) in
-        subst (λ x. Size x (value tr.j ⊠ (C ⊠ (1 // (2 ^ 51))))) (sym miss)
+        let width : value tr.j ⊠ w ≡ w =
+            ap (λ x. x ⊠ w) j-one ∙ ring (reify atom) (unfold alike in tt) in
+        let tight : Size (e ⊠ (f ⊟ c)) w = signed-size down (f ⊟ c) w close in
+        subst (λ x. Size x (value tr.j ⊠ w)) (sym miss)
             (subst (λ y. Size (e ⊠ (f ⊟ c)) y) (sym width) tight) in
-    let lasting : Lasting tr (λ T. Ends-p tr (p-target i)
-            ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap))) =
-        λ T long.
+    let near-p : (w : ℚ → ℚ) → Size (v ⊟ d) (w T') → Lasting tr (λ T. Ends-p tr (p-target i) (w T)) =
+        λ w close T long.
             let total-is : length-of tr ≡ T' =
                 length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt) in
             let T-is : T ≡ T' =
@@ -263,15 +262,38 @@ safe i tr fit control cap asked r h s down solved hold =
                 (λ n. (ap (λ x. x.2) (end ∙ is3) ∙ found.3) n ⊟ jj n ⊠ pf)
                 ∙ ap (λ y. y ⊞ (6 // (2 ^ 0)) ⊠ (e ⊠ v) ⊟ (6 // (2 ^ 0)) ⊠ pf) q0-is
                 ∙ place-miss down v p0 pf in
-            let tight : Size ((6 // (2 ^ 0)) ⊠ (e ⊠ (v ⊟ d))) ((6 // (2 ^ 0)) ⊠ tol) =
-                scale-size _ tol (6 // (2 ^ 0)) (lin tt (reify atom) unfold follows in tt)
-                    (signed-size down (v ⊟ d) tol (v-low, v-high)) in
-            let width : six-jj tr ⊠ ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T)
-                        ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)) ≡ (6 // (2 ^ 0)) ⊠ tol =
-                λ n. jj n ⊠ ((4 // (2 ^ 52)) ⊠ (C ⊠ T-is n) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one C) in
-            subst (λ x. Size x (six-jj tr ⊠ ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T)
-                        ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))) (sym miss)
+            let tight : Size ((6 // (2 ^ 0)) ⊠ (e ⊠ (v ⊟ d))) ((6 // (2 ^ 0)) ⊠ w T') =
+                scale-size _ (w T') (6 // (2 ^ 0)) (lin tt (reify atom) unfold follows in tt)
+                    (signed-size down (v ⊟ d) (w T') close) in
+            let width : six-jj tr ⊠ w T ≡ (6 // (2 ^ 0)) ⊠ w T' = λ n. jj n ⊠ w (T-is n) in
+            subst (λ x. Size x (six-jj tr ⊠ w T)) (sym miss)
                 (subst (λ y. Size ((6 // (2 ^ 0)) ⊠ (e ⊠ (v ⊟ d))) y) (sym width) tight) in
+    let lasting = near-p (λ T. (4 // (2 ^ 52)) ⊠ (C ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one C) (v-low, v-high) in
+    -- the end, next to the motion's own speeds
+    let own : (σ : ℚ) → Slow i tr σ
+            → Rattle.motion.specs.Ends-v tr (v-target i) (rate-miss σ J)
+              × Lasting tr (λ T. Ends-p tr (p-target i) (way-miss σ J T)) =
+        λ σ slow.
+            let plain : (x : ℚ) → Size x (value tr.j ⊠ σ) → Size x σ =
+                λ x. subst (λ y. Size x y) (ap (λ y. y ⊠ σ) j-one ∙ ring (reify atom) (unfold alike in tt)) in
+            let k0 : Size (signed down v0) σ =
+                turned down v0 σ (plain v0 (subst (λ x. Size x (value tr.j ⊠ σ)) w0-is (slow.1 0 omega))) in
+            let at1 : knot tr 1 ≡ s1 = λ n. full (nth 0 (is n)) s0 in
+            let at3 : knot tr 3 ≡ s3 = λ n. full (nth 2 (is n)) (full (nth 1 (is n)) (full (nth 0 (is n)) s0)) in
+            let k1 : Size p σ =
+                unturned down p σ (plain _ (subst (λ x. Size x (value tr.j ⊠ σ))
+                    (ap (λ x. x.1) (at1 ∙ is1) ∙ found.0) (slow.1 1 omega))) in
+            let k3 : Size f σ =
+                unturned down f σ (plain _ (subst (λ x. Size x (value tr.j ⊠ σ))
+                    (ap (λ x. x.1) (at3 ∙ is3) ∙ found.2) (slow.1 3 omega))) in
+            let whole : Ideal (rat d) (rat b) (rat c) (rat C) (rat J) exactly.0 exactly.1 exactly.2 =
+                subst (λ x. Ideal x (rat b) (rat c) (rat C) (rat J) exactly.0 exactly.1 exactly.2) dr
+                    (subst (λ x. Ideal (face down (rat (displacement i))) x (rat c) (rat C) (rat J) exactly.0 exactly.1 exactly.2) br
+                        (subst (λ x. Ideal (face down (rat (displacement i))) (face down (rat v0)) x (rat C) (rat J)
+                            exactly.0 exactly.1 exactly.2) cr exactly.3)) in
+            let near = rounded b c d J σ r h s exactly.0 exactly.1 exactly.2 J0 solved.0 solved.1 solved.2 R0 H0 S0
+                  exactly.5 exactly.6 exactly.7 whole.5 whole.6 k0 k1 k3 in
+            (near-v _ near.0, near-p (way-miss σ J) near.1) in
     -- the limits that the input gives
     let near : C ≼ over 1 (10 ^ 12) (v-limit i) =
         relaxed-bound (to_bits i.current.v) (to_bits i.limits.v_max) cap
@@ -286,7 +308,7 @@ safe i tr fit control cap asked r h s down solved hold =
         timely tr (1 // 1) T' lengths j-one (lin tt (reify atom) unfold follows in tt)
             (length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt))
             (lin brief (reify atom) unfold follows in tt) in
-    (widest, fastest', (cap, relaxed, accel, speed, ends-v, lasting), scale, exact-is, targets, soon)
+    (widest, fastest', (cap, relaxed, accel, speed, near-v small (off-low, off-high), lasting, own), scale, exact-is, targets, soon)
   where
     words : {x : ℕ} → Rattle.motion.specs.Zero x → x % (2 ^ 63) ≡ 0
     words h = h

@@ -1,0 +1,98 @@
+-- The motion without phases keeps the earlier promises: those of motion's `Safe` for one joint of plan_axes, read for `plan`.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Ok, eqb, false, ℕ, ◌≡◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleTriples.Tests use T
+from Rattle.attack_axes.specs use Resting
+from Rattle.attack_axes.specs.Lemmas.Resting use ends-under, not-negative, nothing, still-safe
+from Rattle.attack_motion.specs use Frozen, Keeps, RestKeeps, Tiny, joint, none
+use Rattle.attack_motion.specs as Old
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    Accelerates, Always, Size, Speeds, Zero, a-limit, infinity, over, p-target, v-limit, value
+from Rattle.motion.specs.Axes use Safe, alone
+from Rattle.motion.types use Position, axes-Axis, input-Input, sample-Trajectory
+from native.Rat use total
+from reals.Rational.Rat use ℚ, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The floats that binary64 holds, of the five that are 0.
+abbrev pub Fit : input-Input → Type 0
+Fit i =
+    T (fits binary64 i.current.v) × T (fits binary64 i.current.a)
+    × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
+
+word : (x : Float) → T (fits binary64 x) → to_bits x ≡ 0 → x ≡ from_bits 0
+word x fit is = sym (of_bits-to_bits binary64 x fit) ∙ ap from_bits is
+
+-- So the input is that of the joint.
+pub alone-is : (i : input-Input) → Tiny i → Fit i → alone (joint i) ≡ i
+alone-is i t fit =
+    let c = t.0 in
+    let v = word i.current.v fit.0 t.3 in
+    let a = word i.current.a fit.1 t.4 in
+    let w = word i.target.v fit.2 t.5 in
+    let b = word i.target.a fit.3 t.6 in
+    λ n. record {
+      control = sym c n;
+      current = record { p = i.current.p; v = sym v n; a = sym a n; };
+      target = record { p = i.target.p; v = sym w n; a = sym b n; };
+      limits = i.limits;
+    }
+
+zero-word : (w : ℕ) → w ≡ 0 → Zero w
+zero-word w e = omega e
+
+wider : (x y b : ℚ) → 𝟘 ≤ b → Size x (y * over 5 (2 ^ 53) b) → 𝟘 ≤ y → Size x (y * over 2 (10 ^ 12) b)
+wider x y b b0 h y0 =
+    (lin (h.0 & y0 ✕ b0) (reify atom) unfold follows in tt, lin (h.1 & y0 ✕ b0) (reify atom) unfold follows in tt)
+
+wide : (x b : ℚ) → 𝟘 ≤ b → Size x (over 5 (2 ^ 53) b) → Size x (over 2 (10 ^ 12) b)
+wide x b b0 h = (lin (h.0 & b0) (reify atom) unfold follows in tt, lin (h.1 & b0) (reify atom) unfold follows in tt)
+
+room : (x b : ℚ) → Size x (over 5 (2 ^ 53) b) → 𝟘 ≤ b
+room x b h = lin (h.0 & h.1) (reify atom) unfold follows in tt
+
+zz : 𝟘 ≤ 𝟘
+zz = lin tt (reify atom) unfold follows in tt
+
+always : (i : input-Input) (tr : sample-Trajectory) (D : ℚ) (a : axes-Axis) → i ≡ alone a → tr.af ≡ 0 → Safe D a tr → Always i tr
+always i tr D a is af s =
+    subst (λ x. Always x tr) (sym is)
+      (let J0 : 𝟘 ≤ value tr.j = total _ _ s.0 in
+       let A0 = room _ (a-limit (alone a)) (s.1.0 𝟘 zz) in
+       let v = s.2.0 𝟘 zz (inr (ap value af ∙ nothing)) in
+       let V0 : 𝟘 ≤ v-limit (alone a) =
+         O.mul_cancel ℚ_algebra 𝟘 _ (value tr.j) s.0
+           (lin (v.0 & v.1) (reify atom) unfold follows in tt) in
+       (s.0,
+        (λ t h. wide _ _ A0 (s.1.0 t h), λ t out h. wide _ _ A0 (s.1.1 t out h)),
+        (λ _. (λ t h u. wider _ _ _ V0 (s.2.0 t h u) J0, λ t out h u. wide _ _ V0 (s.2.1 t out h u))),
+        (λ _. s.3), s.7, s.8, s.9, s.10))
+
+pub kept : (i : input-Input) (tr : sample-Trajectory) → Fit i → Frozen i tr → eqb (to_bits i.limits.j_max) infinity ≡ false
+    → Old.Safe i (Ok tr)
+kept i tr fit (t, small, _, (row, rests), is) limited =
+    let a = joint i in
+    let j = to_bits i.limits.j_max in
+    let pf = to_bits i.target.p in
+    let same = alone-is i t fit in
+    let up : 𝟘 ≤ value pf = not-negative pf t.10 in
+    let near : Size (value 0 - value pf) (1 // (2 ^ 27)) =
+      (lin (nothing & small) (reify atom) unfold follows in tt, lin (nothing & up) (reify atom) unfold follows in tt) in
+    let one : Safe 𝟘 a (none i) = still-safe a row 0 0 𝟘 rests zz omega omega near in
+    let all = always i (none i) 𝟘 a (sym same) refl one in
+    let r : RestKeeps i (none i) =
+      subst (λ x. RestKeeps x (none i)) same
+        (one.1, one.2, one.3, one.4, one.5,
+         inl (ends-under 0 0 pf j (value pf) (1 // (2 ^ 27)) (1 // 100000000) one.0 near (λ b. lin b (reify atom) unfold follows in tt))) in
+    subst (λ x. Old.Safe i (Ok x)) (sym is)
+      (all,
+       subst (λ c. Keeps c (eqb j infinity) i (none i)) (sym t.0)
+         (subst (λ b. Keeps Position b i (none i)) (sym limited)
+           (inr (inl (refl, (zero-word _ t.3, zero-word _ t.5, zero-word _ t.6), r)))))

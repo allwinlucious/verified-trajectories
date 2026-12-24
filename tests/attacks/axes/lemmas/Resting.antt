@@ -6,13 +6,14 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕
 from RattleGenerated.Prelude use Bool, Ok, ℕ, false, true, ◌%◌, ◌+◌ as ◌⊕◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌⊎◌
 from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
 from RattleFloats.Ieee use Float, binary64
-from Rattle.attack_axes.specs use there
+from Rattle.attack_axes.specs use Resting, there
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    Accelerates, Below, Ends-a, Ends-p-under, Ends-v, Finite, Given, Holds-exact, Holds-target, Jerks, Phase, Sampled, Scale,
+    Accelerates, Below, Ends-a, Ends-p-under, Ends-v, Finite, Given, Holds, flag, Holds-exact, Holds-target, Jerks, Phase, Sampled, Scale,
     Size, Speeds, State3, Toward, Walk, Wellformed, a-limit, advance, after, exact, full, initial, jerking, length-of, mag, over,
     p-target, passed, phase, reached, sign, six-jj, step, target, v-limit, value, walked
-from Rattle.motion.specs.Axes use Safe, alone, reach
+from Rattle.motion.specs.Axes use Row, Safe, alone, mirrored, reach
+from Rattle.multi_axis.specs use ProfileV
 from Rattle.motion.types use axes-Axis, input-State, sample-Trajectory
 from native.Rat use mul-pos, total, ≤→leb, ≤_antisymm
 from reals.Rational.Rat use ℚ, computes, leb, neg as qneg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -143,7 +144,7 @@ lengths-same f flip p p0 pf j (suc (suc (suc (suc (suc (suc (suc n))))))) small 
 
 -- ---- Samples
 
-not-negative : (m : ℕ) → m <ₙ 2 ^ 63 → 𝟘 ≤ value m
+pub not-negative : (m : ℕ) → m <ₙ 2 ^ 63 → 𝟘 ≤ value m
 not-negative m h =
     let low : RattleGenerated.Prelude.ltb m (2 ^ 63) ≡ true = grind_qf in
     subst (λ b. 𝟘 ≤ cond b (Rattle.ramps.specs.magnitude m) (qneg (Rattle.ramps.specs.magnitude (m RattleGenerated.Prelude.- 2 ^ 63)))) (sym low) (whole-part _ _)
@@ -171,6 +172,25 @@ rounds w y q (m, small, fits, _, _, which) is pos =
 
 -- ---- What is promised
 
+-- It ends where it starts, so it misses the target by the whole move.
+pub missed : (flip p0 pf j : ℕ) (q : ℚ) → let tr = resting flip p0 pf j in
+    (reached tr).2 - six-jj tr * q ≡ six-jj tr * (value p0 - q)
+missed flip p0 pf j q =
+    ap (λ s. s.2 - six-jj (resting flip p0 pf j) * q) (reached-is flip p0 pf j) ∙ ring (reify atom) (unfold alike in tt)
+
+pub scale-pos : (x : ℚ) → 𝟘 < x → 𝟘 < (6 // (2 ^ 0)) * (x * x)
+scale-pos x J = λ back. mul-pos x x J J (lin back (reify atom) unfold follows in tt)
+
+-- Which is allowed if a longer miss is.
+pub ends-under : (flip p0 pf j : ℕ) (q b c : ℚ) → 𝟘 < value j → Size (value p0 - q) b → b < c
+    → Ends-p-under (resting flip p0 pf j) q c
+ends-under flip p0 pf j q b c J near room =
+    let U = six-jj (resting flip p0 pf j) in
+    let far : 𝟘 < U = scale-pos (value j) J in
+    subst (λ x. Below x (U * c)) (sym (missed flip p0 pf j q))
+      (λ back. room (O.mul_cancel ℚ_algebra _ _ U far (lin (back & total _ _ far ✕ near.0) (reify atom) unfold follows in tt)),
+       λ back. room (O.mul_cancel ℚ_algebra _ _ U far (lin (back & total _ _ far ✕ near.1) (reify atom) unfold follows in tt)))
+
 pub safe : (a : axes-Axis) (flip f : ℕ) (p0 : ℕ) (D D' : ℚ)
     → let j = to_bits a.limits.j_max in let pf = to_bits a.target in
       Safe D' (there a) (resting f pf pf j) → 𝟘 ≤ D → flip RattleGenerated.Prelude.≤ 1 → Finite p0
@@ -195,11 +215,7 @@ safe a flip f p0 D D' other D0 flips fine near =
         λ t h. later flip p0 pf j t h ∙ sym (later f pf pf j t h) in
     let end : reached tr ≡ initial tr = reached-is flip p0 pf j in
     let end' : reached tr' ≡ initial tr' = reached-is f pf pf j in
-    let JJ : 𝟘 < value j * value j = mul-pos (value j) (value j) J J in
-    let miss : (reached tr).2 - six-jj tr * p-target i ≡ six-jj tr * (value p0 - value pf) =
-        ap (λ s. s.2 - six-jj tr * p-target i) end ∙ ring (reify atom) (unfold alike in tt) in
     let room : (1 // (2 ^ 27)) < reach D = λ back. lin (back & D0) (reify atom) unfold follows in tt in
-    let far : 𝟘 < six-jj tr = λ back. JJ (lin back (reify atom) unfold follows in tt) in
     (J,
      (λ t t0. size0 _ A (calm flip p0 pf j t (ahead t t0)).0 A0,
       λ t out h.
@@ -214,11 +230,7 @@ safe a flip f p0 D D' other D0 flips fine near =
      subst (λ x. Size (x - Rattle.motion.specs.a-target i) 𝟘) (ap (λ s. s.0) end' ∙ sym (ap (λ s. s.0) end)) other.4,
      subst (λ x. Size (x - value j * Rattle.motion.specs.v-target i) (value j * 𝟘))
        (ap (λ s. s.1) end' ∙ sym (ap (λ s. s.1) end)) other.5,
-     subst (λ x. Below x (six-jj tr * reach D)) (sym miss)
-       (λ back. room (O.mul_cancel ℚ_algebra _ _ (six-jj tr) far
-            (lin (back & total _ _ far ✕ near.0) (reify atom) unfold follows in tt)),
-        λ back. room (O.mul_cancel ℚ_algebra _ _ (six-jj tr) far
-            (lin (back & total _ _ far ✕ near.1) (reify atom) unfold follows in tt))),
+     ends-under flip p0 pf j (value pf) (1 // (2 ^ 27)) (reach D) J near room,
      (λ t τ after past e.
         let is = same t after in
         let h = other.7 t τ after past e in
@@ -233,3 +245,28 @@ safe a flip f p0 D D' other D0 flips fine near =
   where
     positive : (x y : ℚ) → 𝟘 < x → 𝟘 < y → 𝟘 < x * y
     positive = mul-pos
+
+-- The fields that the two forms of a row share.
+abbrev pub Start : axes-Axis → sample-Trajectory → Type 0
+Start a tr =
+    (tr.row ≡ 4) × (tr.flip ≡ flag (mirrored a)) × (tr.p0 ≡ to_bits a.start) × (tr.v0 ≡ 0) × (tr.a0 ≡ 0)
+    × (tr.pf ≡ to_bits a.target) × (tr.vf ≡ 0) × (tr.af ≡ 0) × (tr.lim ≡ 0)
+
+pub start-of : (a : axes-Axis) (p : ProfileV) (tr : sample-Trajectory) → Row a p tr → Start a tr
+start-of a p t row = elim row.2 [
+    | inl z ↦ let h = z.1 in (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.9)
+    | inr n ↦ let h = n.1 in (h.0, h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.9)
+  ]
+
+-- The same from any row without phases of a joint that is at its target already.
+pub still-safe : (a : axes-Axis) (t : sample-Trajectory) (flip p0 : ℕ) (D : ℚ) → Resting a t → 𝟘 ≤ D
+    → flip RattleGenerated.Prelude.≤ 1 → Finite p0 → Size (value p0 - value (to_bits a.target)) (1 // (2 ^ 27))
+    → Safe D a (resting flip p0 (to_bits a.target) (to_bits a.limits.j_max))
+still-safe a t flip p0 D (D', p, row', safe', z0, z1, z2, z3, z4, z5) D0 flips fine near =
+    let s = start-of (there a) p t row' in
+    let f = flag (mirrored (there a)) in
+    let is : t ≡ resting f (to_bits a.target) (to_bits a.target) (to_bits a.limits.j_max) =
+        λ n. record {
+          row = s.0 n; flip = s.1 n; p0 = s.2 n; v0 = s.3 n; a0 = s.4 n; pf = s.5 n; vf = s.6 n; af = s.7 n;
+          j = z5 n; lim = s.8 n; w0 = z0 n; w1 = z1 n; w2 = z2 n; w3 = z3 n; w4 = z4 n } in
+    safe a flip f p0 D D' (subst (Safe D' (there a)) is safe') D0 flips fine near

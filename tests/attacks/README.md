@@ -12,7 +12,7 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some; axes needs multi_axis beside it
 ```
 
-This builds and proves the packages and runs the tests that six of them have, which show that the wrong answer is really
+This builds and proves the packages and runs the tests that ten of them have, which show that the wrong answer is really
 given. `BAZEL` names the command to use, `OPTIONS` the options of all its
 commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
@@ -32,6 +32,10 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [position_jerk_general](position_jerk_general/src/lib.rt) | stands still for 2⁻⁵ s instead of moving 2⁻²⁰; swaps two jerks | `precise`, `found`; only `found` for the swap |
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
+| [motion](motion/src/lib.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
+| [position](position/src/lib.rt) | stands still for the least time for a move of 2⁻⁶⁵ | the distance error in `checked`, now a share of the move from 2⁻⁷⁴ on |
+| [routes](routes/src/lib.rt) | the library's `plan` does not begin a small move, on each of the routes velocity_state, position_state, position_jerk_general, position_jerk_state, scurve and position | the solvers' newer clauses in `planned`; the motion's own size in `safe` |
+| [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
 
 They have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
@@ -46,6 +50,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
 | multi_axis | no joint over its limits, missing, extra or swapped |
+| fixed_duration, moving_axes | no refusal of a duration that can be met, no answer to invalid input, no duration later than one that all joints can make, no row too few or too many |
 
 ## What is still open
 
@@ -55,8 +60,11 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_general: for a very short move with large end accelerations the error that `precise` allows can be large next
   to the move. Only `found` fixes the answer there, and it is as long as the program.
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
-- `plan` of `rattle/motion` keeps an end error of 1e-8 for moves from rest to rest (`RestKeeps`).
-- Not attacked: position, fixed_duration, moving_axes and the rest of `rattle/motion`.
+- fixed_duration and moving_axes: a joint that starts or ends at a speed may miss by `2⁻⁴⁴` of that speed times `T`, also when its
+  distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
+- position answers moves below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks position_state
+  for them. Apart from standing still, position was not attacked.
+- recovery, the newest crate, was not attacked.
 - What the `main.rt` programs parse and print is outside the proofs.
 
 ## How the folders are built
@@ -65,7 +73,9 @@ Each package depends on the shipped libraries and holds no copy of a crate and n
 the real function where it needs one, and its proof uses only that function's published contract. So a change inside a crate
 cannot break a package here; a change to a contract can, and then the package says whether the wrong answers are still refused.
 
-- `axes` uses the wrong joints of `multi_axis`, so it needs that folder beside it.
+- `axes` uses the wrong joints of `multi_axis`, and `motion` the resting row of `axes`, so they need those folders beside them.
+  `position` holds what the library promised of position's answers, so `motion` and `routes` need it too.
+  `routes` also needs `velocity_state`, `position_state` and `position_jerk_general`.
 - position_jerk_state also depends on fixed_duration, which publishes its lemmas about ramps (`specs.Lemmas`). `Only.antt`
   is built on them and on the published contract alone.
 - `run.sh` first asks Bazel for targets with unproved modules, axioms or skipped proofs, and stops if there are any.

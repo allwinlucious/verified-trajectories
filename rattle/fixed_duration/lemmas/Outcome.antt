@@ -1,7 +1,7 @@
 -- The three answers of the solver for v0 ≤ vf, from the facts that its searches end with.
 from Prim.Native.Nat use ℕ, ◌^◌
 from Rattle.fixed_duration.specs.Blocks use Brisk, Direct, Unreached
-from Rattle.fixed_duration.specs.Lemmas.Climb use Bad as RBad, Good as RGood, arrives, fall, furthest, limited, margin, peak, twice
+from Rattle.fixed_duration.specs.Lemmas.Climb use Apart, Bad as RBad, Good as RGood, arrives, fall, furthest, limited, margin, peak, twice
 from Rattle.fixed_duration.specs.Lemmas.Drive use drive
 from Rattle.fixed_duration.specs.Lemmas.Enough use enough_high, enough_low, short_high, short_low
 from Rattle.fixed_duration.specs.Lemmas.Exact use bad, change_is, fair, good, le2, lt, lt2, neg_is, slack_is, time_is, twice_is
@@ -10,7 +10,7 @@ from Rattle.fixed_duration.specs.Lemmas.Ramps use Fair, change_nonneg, hh, next_
 from Rattle.fixed_duration.specs.Lemmas.Reach use Cert
 from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, j0, prod_nonneg, rt, rt_zero, α, α0
 from Rattle.fixed_duration.specs.Lemmas.Words use cases, nonneg_frac, spacing, tiny, top, unit, word_nonneg, zero_word
-from Rattle.fixed_duration.specs.Motion use Row, scale
+from Rattle.fixed_duration.specs.Motion use Margin, Row, scale
 from Rattle.fixed_duration.specs.Search use Bad, Climbed, Enough, Full, Good, Late, Limits, Waited, Waits, change, hold, rise, time, tolerance, twice_end
 from Rattle.position_jerk_state.specs use F, value
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
@@ -137,18 +137,32 @@ mod _ (K : Ramp) (J A V0 Vf V T D : ℚ) (full : ℕ) (ej : j K ≡ re J) (ea : 
     bad' : RBad K full (re V0) (re Vf) (re V) (re T) (re D) (i ⊕ 1)
     bad' = bad K J A full ej ea V0 Vf V T D (i ⊕ 1) done.2
 
-    -- The climb ends short of d: nothing gets there.
-    pub far : twice_end V0 J T full i k ⊞ tolerance V T ≺ D ⊞ D
-        → ¬ (Cert K (re V0) (re Vf) (re V) (re T) (re D - rat (1 // (2 ^ 47)) * scale (re V) (re T)))
-    far less =
+    -- The climb ends short of d, by the scale V of its own speeds: nothing within the limit L gets there.
+    pub far : (L : ℚ) → Bad D V0 Vf L J T full (i ⊕ 1) → twice_end V0 J T full i k ⊞ tolerance V T ≺ D ⊞ D
+        → (μ : ℝ) → Margin (re D) (re V0) (re Vf) (re T) μ → ¬ (Cert K (re V0) (re Vf) (re L) (re T) (re D - μ))
+    far L over less μ margins =
         let tw = twice_is K J A full ej ea V0 Vf V T D i k in
         let sl = slack_is K J A full ej ea V0 Vf V T D in
         let sum : re (twice_end V0 J T full i k ⊞ tolerance V T)
               ≡ W i k
                 + rat (128 // (2 ^ 52)) * margin K full (re V0) (re Vf) (re V) (re T) (re D) =
           rat-add _ _ ∙ rw (tw, sl) refl in
+        let e0 : 𝟘 ≤ re T + rat (1 // (2 ^ 1022)) = lin (t0 & nonneg_frac 1 (2 ^ 1022)) (reify atom) unfold follows in tt in
+        -- an end speed is at most V
+        let slower : (s : ℝ) → s ≤ re V → μ ≤ rat (1 // (2 ^ 47)) * scale s (re T)
+              → μ ≤ rat (1 // (2 ^ 47)) * margin K full (re V0) (re Vf) (re V) (re T) (re D) = λ s le m.
+          let more = prod_nonneg (re V - s) (re T + rat (1 // (2 ^ 1022))) (lin le (reify atom) unfold follows in tt) e0 in
+          lin (m & more) (reify atom) unfold follows in tt in
+        let apart : Apart K full (re V0) (re Vf) (re V) (re T) (re D) fair' t0 low0 high0 lowf highf k0 k0t γ base i k done.0 good' bad' μ =
+          elim margins [
+            | inl m ↦ inl (slower _ high0 m)
+            | inr (inl m) ↦ inl (slower _ (lin low0 (reify atom) unfold follows in tt) m)
+            | inr (inr (inl m)) ↦ inl (slower _ highf m)
+            | inr (inr (inr (inl m))) ↦ inl (slower _ (lin lowf (reify atom) unfold follows in tt) m)
+            | inr (inr (inr (inr m))) ↦ inr m
+          ] in
         furthest K full (re V0) (re Vf) (re V) (re T) (re D) fair' t0 low0 high0 lowf highf k0 k0t γ base i k done.0 good' bad'
-          (lt2 _ _ _ _ sum (rat-add D D) less)
+          (lt2 _ _ _ _ sum (rat-add D D) less) (re L) (bad K J A full ej ea V0 Vf L T D (i ⊕ 1) over) μ apart
 
     pub k_in : k ≪ full ⊕ top
     k_in = (fall K full (re V0) (re Vf) (re V) (re T) (re D) fair' t0 low0 high0 lowf highf k0 k0t γ base i k good').0
