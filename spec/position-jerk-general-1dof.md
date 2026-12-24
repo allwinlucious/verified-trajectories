@@ -307,34 +307,49 @@ rounding error of the target is allowed. No other bound changes (owner's decisio
 Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
 
 1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
-2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for an `e` with all of these properties:
-   - **Jump.** The least time jumps at the end of the direct motion, between `e` and `D`. In one of the two directions
-     (`D`, velocities and accelerations with their signs, or all negated), `D` lies strictly beyond the end of the direct motion, `e` does not,
-     and more time loses ground there: with the peak `p = min(A, √(J (vf − v0) + (a0² + af²)/2))` of the direct motion,
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
+   - **Jump.** `D` lies strictly beyond the end of the direct motion and more time loses ground there. In one of the two directions
+     (`D`, velocities and accelerations with their signs, or all negated), that is: with the peak `p = min(A, √(J (vf − v0) + (a0² + af²)/2))` of the direct motion,
      `2 J vf + af² < p af`, or for `af = a0 = 0` simply `vf < 0`. This is for a direct motion that ends without a last ramp up from below 0 and
      whose peak is not below `a0`; one that slows down is read backwards in time, which swaps the states and negates their accelerations. The exact
      form is `jumps` in [Jump.antt](../rattle/position_jerk_general/specs/Jump.antt).
-   - **Rounding.** `|e − D| ≤ 2⁻⁵⁰ ((|v0| + |vf|) T + |D|)`. When `D` is the difference of two positions, `|p0| + |pf|` replaces `|D|`.
-     No limit is in this bound.
+   - **Only the direct motion.** `e` is the displacement of the direct motion itself: where that is no binary64 number, the next one on the side away
+     from `D`. No other number is ever allowed.
+   - **Height.** The least time really jumps there: for the next binary64 number on the side of `D`, every motion takes at least `(1 + 2⁻¹⁰) T`.
+   - **Rounding.** `|e − D| ≤ 2⁻⁴⁹ (|p0| + |pf|)` and `|e − D| ≤ 2⁻¹⁰ |D|`. For a displacement alone, not a difference of two positions, `|p0| + |pf|` is `|D|`.
+     Neither a limit nor a duration is in this bound.
    - **End.** `|e − D|` is at most the end tolerance above, and the profile ends within that tolerance of `D`, not only of `e`.
    - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
 
-Everywhere else `e = D`. In particular no other target is ever allowed between ends at rest. For a state that is a rounding
-error past the target, where the short motion takes almost no time, the exact answer, the long way round, usually stays, because the end tolerance
-is almost 0. `T*` also jumps where its least motion has a pause or starts at a later level (see [Method](#method)). There too the exact
+Everywhere else `e = D`. In particular no other target is ever allowed between ends at rest. When the two end states have the same
+speed and acceleration, the exact answer always stays, also for a target a rounding error behind: the direct motion is no motion at all, so `e` would be 0. `T*` also jumps where its least motion has a pause or starts at a later level (see [Method](#method)). There too the exact
 answer stays, though it can take many times as long: 34 of 12,000 random targets next to a direct motion. That `T*` jumps
-wherever `jumps` holds was checked numerically and is not a theorem here. **Gain** is one, so every nearby answer does save that time.
+wherever `jumps` holds was checked numerically and is not a theorem here. **Height** and **Gain** are, for every nearby answer.
 
 `T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
 `T*(D) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
 
-**Why the jump and the size are named.** The first version of this section, of the same day, asked only for **End** and
-**Gain**, and said that **Gain** keeps the exact answer wherever `T*` is only steep. That was false. The end tolerance grows
-with the limit, so for a small move under a large limit it is larger than the whole move, and between ends at rest
-`T*` falls to 0 with the distance. A motion the wrong way, one that stops half-way and no motion at all met that
-contract. [`tests/attacks/`](../tests/attacks/) keeps these programs, with a proof that the clauses above refuse them.
+**Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
+grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
+stops half-way and no motion at all met that contract. The second version asked for **Jump** and for `e` anywhere on the near side, within
+`2⁻⁵⁰` of the move's size with `|p0| + |pf|` in it. A second review showed that this still admits wrong answers, for two reasons:
 
-The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+- With end speeds of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
+  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct motion** nothing but the jump can give the gain.
+- Between two positions near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the positions is larger than the move. The second part of **Rounding** now
+  keeps `e` within a thousandth of `D`.
+
+**What a move of a few steps can still do.** By the second part of **Rounding** `e` has the sign of `D` and nearly its length, so a nearby answer never goes the
+wrong way, stops half-way or goes twice as far. It never takes no time either: that needs `e = 0`, which **Rounding** allows only for `D = 0`, and then `D` is not past `e`. A move of fewer than `2¹⁰` steps of the larger end can only be answered for an `e` that is less than one step away.
+
+**Why `|p0| + |pf|` is needed.** A difference of two large positions is itself rounded. Example ([velocity control](velocity-state-1dof.md)): `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`, `a_max = 100`,
+`j_max = 1`. The direct ramp changes the velocity by 0.015, but `1 + 0.015` is rounded down by `9.8e-17`. That is 29 times `2⁻⁵² · 0.015`, so no bound
+relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
+
+[`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
+saves `2⁻¹⁰` of the time is refused when the direct motion ends further from `D` than `2⁻¹⁰ |D|`.
+
+The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
 
 **The answer word by word, near a jump.** The errors against the motion's own speeds and the function `solve`, both described below, hold for one number `e`: `D` itself, or a nearby `e` as in 2.

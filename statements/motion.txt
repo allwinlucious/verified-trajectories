@@ -115,7 +115,8 @@ ghost { from RattleTriples.Tests use T };
 
 == rattle/position_jerk_general/src/check.rt
 #![dialect(Rattle)]
-use crate::near::{ beside, closes, saves, span };
+use crate::near::{ closes, saves, span };
+use ramps::jump::{ rounding, scale };
 use crate::solve::jumps;
 use ramps::near::{ self, N };
 use ramps::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
@@ -127,14 +128,14 @@ ghost { from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌
 == rattle/position_jerk_state/src/check.rt
 #![dialect(Rattle)]
 use ramps::nat::{ D, at_most, constant, decode, minus };
-use crate::near::{ closes, duration, saves };
+use crate::near::{ closes, duration, jumps, saves };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/position_state/src/check.rt
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-use ramps::jump::{ closes, saves, scale };
+use ramps::jump::{ closes, jumps, saves, scale };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/ramps/src/nat.rt
@@ -189,7 +190,7 @@ ghost { from RattleTriples.Tests use T };
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-use ramps::jump::{ closes, saves, scale };
+use ramps::jump::{ closes, jumps, saves, scale };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/motion/specs/Lib.antt
@@ -2119,7 +2120,8 @@ realize (suc n) d u b w f v a j t (c, x, r, g, start, rest) =
 
 == rattle/position_jerk_general/specs/Contract.antt
 from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast, Motion
-from Rattle.position_jerk_general.specs.Jump use jumps, rounding
+from Rattle.position_jerk_general.specs.Jump use jumps
+from Rattle.ramps.specs use Beside, Rounding
 from Rattle.position_jerk_general.specs.Near use Apart, span
 from Rattle.position_jerk_general.specs.Solve use value, Words
 from reals.Dedekind use ℝ
@@ -2204,17 +2206,29 @@ Exact d u b w f v a j (t, row) =
   × (best ≤ longest)
   × Accurate j best (total t row b f)
   × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+abbrev pub Slower : (x u b w f v a j : ℚ) → Bool
+  × Words → Type 1
+Slower x u b w f v a j (t, row) =
+  let T =
+  total t row (real b) (real f) in
+  (s : ℝ) → Motion (real x) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1
+  // (2 ^ 10)) ≤ real j * s
 abbrev pub Aside : (d e o u b w f v a j : ℚ) → Bool
   × Words → Type 1
 Aside d e o u b w f v a j (t, row) =
   let T =
   total t row (real b) (real f) in
   (jumps d e u b w f a j ≡ true)
-  × Apart (j ⊠ e) (j ⊠ d) (rounding o u w j (span (t, row) b f))
+  × Rounding d e o
   × (abs (real j * real e - real j * real d) ≤ slack * real v * (T + rat (1 // (2 ^ 1022))))
   × (𝟘 ≤ T)
-  × ((s : ℝ) → Motion (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (
-  1 // (2 ^ 10)) ≤ real j * s)
+  × Slower d u b w f v a j (t, row)
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × (jumps (value x) e u b w f a j ≡ true)
+  × Slower (value x) u b w f v a j (t, row))
 abbrev pub Nearby : (d o u b w f v a j : ℚ) → Bool
   × Words → Type 1
 Nearby d o u b w f v a j p =
@@ -2291,8 +2305,7 @@ Rest u b w f v a j =
 == rattle/position_jerk_general/specs/Jump.antt
 from Rattle.position_jerk_general.specs.Model use also, atleast, either, low_start, oriented, other, Side,
   start_ge, starts_held
-from Rattle.position_jerk_general.specs.Solve use prepared, value
-from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.position_jerk_general.specs.Solve use prepared
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, not
 abbrev pub falls : ℚ → ℚ → ℚ → ℚ → Bool
@@ -2312,15 +2325,6 @@ jumps d e u b w f a j =
   let t =
   oriented (prepared e u b w f j) in
   either (beyond ((3 // 1) * a) s t) (beyond ((3 // 1) * a) (other s) (other t))
-abbrev pub size : ℚ → ℚ
-size x =
-  cond (leb 𝟘 x) x (neg x)
-abbrev pub scale : ℕ → ℕ → ℚ
-scale from to =
-  size (value from) + size (value to)
-abbrev pub rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
-rounding o u w j t =
-  (1 // (2 ^ 50)) * ((size u + size w) * t + j * o)
 
 == rattle/position_jerk_general/specs/Lemmas.antt
 pub mod Phase
@@ -2348,7 +2352,8 @@ pub mod Solve
 pub mod Contract
 pub mod Jump
 pub mod Near
-pub from Rattle.position_jerk_general.specs.Jump use beyond, falls, jumps, rounding, scale, size
+pub from Rattle.position_jerk_general.specs.Jump use beyond, falls, jumps
+pub from Rattle.ramps.specs use Beside, Rounding, scale
 pub from Rattle.position_jerk_general.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves,
   span, step
 pub from Rattle.position_jerk_general.specs.Contract use Aside, Exact, Fastest, Finite, Inputs, Limit, Nearby,
@@ -2439,9 +2444,6 @@ Answer d u b w f v a j (Err TrajectoryDuration) =
 abbrev pub between : ℕ → ℕ → ℚ
 between p0 pf =
   value pf ⊟ value p0
-abbrev pub moved : ℕ → ℕ → ℕ → ℚ
-moved p0 pf by =
-  between p0 pf ⊟ value by
 abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
   × Words) check-Error → Type 1
 FindsBetween p0 pf u b w f v a j (Ok p) =
@@ -3965,7 +3967,7 @@ pub from Rattle.position_jerk_state.specs.Checks use Arrives, Physical
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use Rounding, scale
+pub from Rattle.ramps.specs use Beside, Rounding, scale
 abbrev pub magnitude : ℕ → ℚ
 magnitude bits =
   let exp =
@@ -4046,17 +4048,26 @@ Jump d e v0 vf a j =
   ℝ } d)
   × (rat { R =
   ℝ } e ≤ℝ D0real a j v0 vf))
-abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside o d e v0 vf v a j p =
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf v a j p =
   let t =
   F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
+  (u : ℝ) → Moves (rat x) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf v a j p =
   Jump d e (value v0) (value vf) (value a) (value j)
-  × Rounding d e (value v0) (value vf) (total p.0 p.1 p.2 p.3 p.4) o
-  × (m : ℚ)
+  × Rounding d e o
+  × ((m : ℚ)
   × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m
   × (e ⊟ d ≼ m)
-  × (d ⊟ e ≼ m)
-  × ((u : ℝ) → Moves (rat d) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+  × (d ⊟ e ≼ m))
+  × Slower d v0 vf v a j p
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × Jump (value x) e (value v0) (value vf) (value a) (value j)
+  × Slower (value x) v0 vf v a j p)
 abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 NearbyAt o d v0 vf v a j p =
   (e : ℚ)
@@ -4503,7 +4514,7 @@ Closes o d e v0 vf v a j p =
   ) (value d) m
   × Apart (value e) (value d) m)
   × Jump (value d) (value e) (value v0) (value vf) (value a) (value j)
-  × Rounding (value d) (value e) (value v0) (value vf) (total p.0 p.1 p.2 p.3 p.4) o
+  × Rounding (value d) (value e) o
 
 == rattle/position_jerk_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -4913,7 +4924,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room,
-  span, Jump, Rounding, scale
+  span, Jump, Rounding, Beside, scale
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -4938,17 +4949,26 @@ Safe d v0 vf a j p =
 abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
   Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
-abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside o d e v0 vf a j p =
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf a j p =
   let t =
   F p.0 ⊡ F p.1 ⊡ F p.2 in
+  (u : ℝ) → Changes (rat x) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
   Jump d e (value v0) (value vf) (value j)
-  × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
-  × (m : ℚ)
+  × Rounding d e o
+  × ((m : ℚ)
   × Room (value a) (span (p.0, p.1, p.2)) m
   × (e ⊟ d ≼ m)
-  × (d ⊟ e ≼ m)
-  × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
+  × (d ⊟ e ≼ m))
+  × Slower d v0 vf a j p
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × Jump (value x) e (value v0) (value vf) (value j)
+  × Slower (value x) v0 vf a j p)
 abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 NearbyAt o d v0 vf a j p =
   (e : ℚ)
@@ -5354,9 +5374,14 @@ Jump d e b c j =
 abbrev pub scale : ℕ → ℕ → ℚ
 scale from to =
   size (value from) ⊞ size (value to)
-abbrev pub Rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Rounding d e b c t o =
-  Within2 e d ((1 // (2 ^ 50)) ⊠ ((size b ⊞ size c) ⊠ t ⊞ o))
+abbrev pub Rounding : ℚ → ℚ → ℚ → Type 0
+Rounding d e o =
+  Within2 e d ((1 // (2 ^ 49)) ⊠ o)
+  × Within2 e d ((1 // (2 ^ 10)) ⊠ size d)
+abbrev pub Beside : ℕ → ℕ → Type 0
+Beside n x =
+  (n ≡ x + 1)
+  ⊎ (x ≡ n + 1)
 abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
   × ℕ
   × ℕ → Type 0
@@ -5367,7 +5392,7 @@ Closes d e b c a j k o p =
   × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m
   × Within2 e d m)
   × Jump d e b c j
-  × Rounding d e b c (span p) o
+  × Rounding d e o
 abbrev pub Saves : ℕ
   × ℕ
   × ℕ → ℚ → Type 0
@@ -6415,7 +6440,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room,
-  span, Jump, Rounding, scale
+  span, Jump, Rounding, Beside, scale
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -6440,17 +6465,26 @@ Safe v0 a0 vf af a j p =
 abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
   Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
-abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside o d e v0 vf a j p =
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf a j p =
   let t =
   F p.0 ⊡ F p.1 ⊡ F p.2 in
+  (u : ℝ) → Changes (rat x) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
   Jump d e (value v0) (value vf) (value j)
-  × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
-  × (m : ℚ)
+  × Rounding d e o
+  × ((m : ℚ)
   × Room (value a) (span (p.0, p.1, p.2)) m
   × (e ⊟ d ≼ m)
-  × (d ⊟ e ≼ m)
-  × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
+  × (d ⊟ e ≼ m))
+  × Slower d v0 vf a j p
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × Jump (value x) e (value v0) (value vf) (value j)
+  × Slower (value x) v0 vf a j p)
 abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 NearbyAt o d v0 vf a j p =
   (e : ℚ)

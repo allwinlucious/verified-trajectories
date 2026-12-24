@@ -245,27 +245,44 @@ rounding error of the target is allowed. No other bound changes (owner's decisio
 Write `T*(Δv)` for the least time at `Δv`. A returned profile of duration `T` satisfies one of:
 
 1. **Exact:** `T*(Δv) ≤ 7e3` and `T` is accurate as above to `T*(Δv)`.
-2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for an `e` with all of these properties:
-   - **Jump.** `a0` and `af` are both positive and `Δv < Δv_direct ≤ e`, or both negative and `e ≤ Δv_direct < Δv`.
-   - **Rounding.** `|e − Δv| ≤ 2⁻⁵⁰ ((|a0| + |af|) T + |v0| + |vf|)`.
-     No limit is in this bound.
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
+   - **Jump.** `a0` and `af` are both positive and `Δv < Δv_direct`, or both negative and `Δv_direct < Δv`.
+   - **Only the direct ramp.** `e` is the velocity change of the direct ramp itself: where that is no binary64 number, the next one on the side away
+     from `Δv`. No other number is ever allowed.
+   - **Height.** The least time really jumps there: for the next binary64 number on the side of `Δv`, every motion takes at least `(1 + 2⁻¹⁰) T`.
+   - **Rounding.** `|e − Δv| ≤ 2⁻⁴⁹ (|v0| + |vf|)` and `|e − Δv| ≤ 2⁻¹⁰ |Δv|`.
+     Neither a limit nor a duration is in this bound.
    - **End.** `|e − Δv|` is at most the end tolerance above, and the profile ends within that tolerance of `Δv`, not only of `e`.
    - **Gain.** Every motion for `Δv` itself takes at least `(1 + 2⁻¹⁰) T`.
 
 Everywhere else `e = Δv`. In particular no other target is ever allowed when `a0` or `af` is 0 or
 they have opposite signs, such as from rest to rest. For `a0 = af` and a tiny step against their direction, where the short
-motion takes almost no time, the exact answer, the long way round, usually stays, because the end tolerance is almost 0.
+motion takes almost no time, the exact answer, the long way round, always stays: the direct ramp is no motion at all, so `e` would be 0.
 
 `T` is never above the least time for `Δv` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
 `T*(Δv) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
 
-**Why the jump and the size are named.** The first version of this section, of the same day, asked only for **End** and
-**Gain**, and said that **Gain** keeps the exact answer wherever `T*` is only steep. That was false. The end tolerance grows
-with the limit, so for a small move under a large limit it is larger than the whole move, and between ends at rest
-`T*` falls to 0 with the distance. A motion the wrong way, one that stops half-way and no motion at all met that
-contract. [`tests/attacks/`](../tests/attacks/) keeps these programs, with a proof that the clauses above refuse them.
+**Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
+grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
+stops half-way and no motion at all met that contract. The second version asked for **Jump** and for `e` anywhere on the near side, within
+`2⁻⁵⁰` of the move's size with `|v0| + |vf|` in it. A second review showed that this still admits wrong answers, for two reasons:
 
-The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+- With end accelerations of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
+  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct ramp** nothing but the jump can give the gain.
+- Between two velocities near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the velocities is larger than the move. The second part of **Rounding** now
+  keeps `e` within a thousandth of `Δv`.
+
+**What a move of a few steps can still do.** By the second part of **Rounding** `e` has the sign of `Δv` and nearly its length, so a nearby answer never goes the
+wrong way, stops half-way or goes twice as far. It never takes no time either: that needs `e = 0`, which **Rounding** allows only for `Δv = 0`, and then `Δv` is not past `e`. A move of fewer than `2¹⁰` steps of the larger end can only be answered for an `e` that is less than one step away.
+
+**Why `|v0| + |vf|` is needed.** A difference of two large velocities is itself rounded. Example ([velocity control](velocity-state-1dof.md)): `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`, `a_max = 100`,
+`j_max = 1`. The direct ramp changes the velocity by 0.015, but `1 + 0.015` is rounded down by `9.8e-17`. That is 29 times `2⁻⁵² · 0.015`, so no bound
+relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
+
+[`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
+saves `2⁻¹⁰` of the time is refused when the direct ramp ends further from `Δv` than `2⁻¹⁰ |Δv|`.
+
+The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
 
 **The answer word by word, near a jump.** The exact motion above, its rounding and the words hold for one number `e`: `Δv` itself, or a nearby `e` as in 2.

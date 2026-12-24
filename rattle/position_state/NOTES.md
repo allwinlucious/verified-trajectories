@@ -163,13 +163,15 @@ differences its largest raw error is on a case where it returns the direct-ramp 
 Where the two velocities have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
 for a displacement `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
 its contract. `ramps::guess::aside` estimates in floating point whether the displacement lies just past the jump, and nothing is
-claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, 7/8 of the smaller bound away,
-and takes that answer only if two exact tests pass:
+claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, the displacement of the direct ramp rounded to the
+next word away from 0 (`ramps::jump::ramp_word`, unproved; the tests below check it), and takes that answer only if these exact tests pass:
 
 * `ramps::jump::closes`: the direct ramp lies between the asked displacement and `e` (`Jump`, compared as `2 j d` against
-  `(b + c)|c - b|`), the two are at most `2⁻⁵⁰` of the move's own size apart (`Rounding`), and the phases and `e` lie within the
-  end tolerance of the asked displacement.
-* `ramps::jump::saves`: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time.
+  `(b + c)|c - b|`), the two are at most `2⁻⁴⁹` of the two ends and `2⁻¹⁰` of the asked displacement apart (`Rounding`), and the phases and `e` lie within
+  the end tolerance of it.
+* The ramp also lies between `e` and the next word on the side of the asked displacement, so `e` is the ramp's own displacement, rounded.
+* `ramps::jump::saves`, twice: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time, and shorter than the answer for
+  that next word. So the least time jumps there by that much.
 
-The proof is in `proofs/Near.antt`. Before 2026-12-24 there was no test for the jump, and the only bound was the end tolerance, which
-grows with the limit. [`tests/attacks/position_state`](../../tests/attacks/position_state/src/elsewhere.rt) has the wrong programs that this admitted.
+The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one: the spec tells what the two before it let through. The wrong programs are in
+[`elsewhere.rt`](../../tests/attacks/position_state/src/elsewhere.rt) and [`two_ends.rt`](../../tests/attacks/position_state/src/two_ends.rt).

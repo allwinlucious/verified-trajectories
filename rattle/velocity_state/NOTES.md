@@ -151,13 +151,15 @@ at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1
 Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
 for a velocity change `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
 its contract. `ramps::guess::aside` estimates in floating point whether the velocity change lies just past the jump, and nothing is
-claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, 7/8 of the smaller bound away,
-and takes that answer only if two exact tests pass:
+claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, the velocity change of the direct ramp rounded to the
+next word away from 0 (`ramps::jump::ramp_word`, unproved; the tests below check it), and takes that answer only if these exact tests pass:
 
 * `ramps::jump::closes`: the direct ramp lies between the asked velocity change and `e` (`Jump`, compared as `2 j d` against
-  `(b + c)|c - b|`), the two are at most `2⁻⁵⁰` of the move's own size apart (`Rounding`), and the phases and `e` lie within the
-  end tolerance of the asked velocity change.
-* `ramps::jump::saves`: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time.
+  `(b + c)|c - b|`), the two are at most `2⁻⁴⁹` of the two ends and `2⁻¹⁰` of the asked velocity change apart (`Rounding`), and the phases and `e` lie within
+  the end tolerance of it.
+* The ramp also lies between `e` and the next word on the side of the asked velocity change, so `e` is the ramp's own velocity change, rounded.
+* `ramps::jump::saves`, twice: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time, and shorter than the answer for
+  that next word. So the least time jumps there by that much.
 
-The proof is in `proofs/Near.antt`. Before 2026-12-24 there was no test for the jump, and the only bound was the end tolerance, which
-grows with the limit. [`tests/attacks/velocity_state`](../../tests/attacks/velocity_state/src/elsewhere.rt) has the wrong programs that this admitted.
+The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one: the spec tells what the two before it let through. The wrong programs are in
+[`elsewhere.rt`](../../tests/attacks/velocity_state/src/elsewhere.rt) and [`two_ends.rt`](../../tests/attacks/velocity_state/src/two_ends.rt).

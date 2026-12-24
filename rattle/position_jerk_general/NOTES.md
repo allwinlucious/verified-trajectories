@@ -28,12 +28,14 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
-* **`Nearby`.** The row is `Exact` for a displacement `e` other than the one asked for, `d`. [`Aside`](specs/Contract.antt)
-  allows that only where all of this holds:
+* **`Nearby`.** The row is `Exact` for the end `e` of the direct motion, rounded to a binary64 number, and not for the displacement asked for, `d`.
+  [`Aside`](specs/Contract.antt) allows that only where all of this holds:
   - `T*` jumps between the two, at the end of the direct motion, with `d` strictly beyond that end and `e` not
     ([`jumps`](specs/Jump.antt), decided by the solver's own exact tests);
-  - `|e − d| ≤ 2⁻⁵⁰ ((|v0| + |vf|) T + P)`, a rounding error of the move itself. `P` is `|d|` for `fastest` and `|p0| + |pf|`
-    for `fastest_between`. No limit is in it;
+  - `T*` jumps between `e` and the next binary64 number `x` on the side of `d` too, so `e` is that end and nothing else, and every motion for `x`
+    takes at least `(1 + 2⁻¹⁰) T`: the height of the jump;
+  - `|e − d| ≤ 2⁻⁴⁹ P` and `|e − d| ≤ 2⁻¹⁰ |d|`, a rounding error. `P` is `|d|` for `fastest` and `|p0| + |pf|`
+    for `fastest_between`. No limit and no duration is in it;
   - `|e − d|` is within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` too;
   - every motion for `d` takes at least `(1 + 2⁻¹⁰) T`.
 
@@ -42,7 +44,7 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
 `Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
 ([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
 [`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). One more clause, **`found`** ([`Finds`](specs/Lib.antt)),
-rules that out. It holds for one displacement `e`: the exact one asked for or, [next to a jump](#next-to-a-jump), an `e` as
+rules that out. It holds for one displacement `e`: the exact one asked for or, [next to a jump](#next-to-a-jump), the `e`
 in `Nearby`. A refusal is what `solve` gives for the one asked for. For a row it says:
 
 * **`Exact`**, above, for `e`.
@@ -102,10 +104,11 @@ The area `A` changes with the level `y` at the rate `(p + y)(2m + p y)/p`, with 
 held and else `sqrt(r − l + y²)`. So it falls after the level `-f` when `2(r + f²) < p f` (`falls` in [`Jump.antt`](specs/Jump.antt)).
 
 [`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then estimates in floating point whether the target lies
-just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs a second time, for a
-displacement `e` on the near side. The row for `e` counts if exact tests pass: `jumps`, the size of `e − d` (`near::beside`), its
-end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the time of the first answer, or
-below 7000 s if there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
+just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs again, for the
+end `e` of the direct motion, rounded to the near side, and for the next binary64 number `x` beyond it. The row for `e` counts if exact tests pass: `jumps` between `e` and
+the target and between `e` and `x`, the size of `e − d` (`near::beside`), its
+end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the times of the answers for the target and for `x`, or
+below 7000 s where there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
 enough.
 
 Three kinds of target get the exact answer, though a shorter motion ends a rounding error away:

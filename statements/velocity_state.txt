@@ -37,7 +37,7 @@ unsafe impl Owns for Exact { ghost Value =
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-use ramps::jump::{ closes, saves, scale };
+use ramps::jump::{ closes, jumps, saves, scale };
 #[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   bool), Error>
   where l >= 1, logic l
@@ -275,9 +275,14 @@ Jump d e b c j =
 abbrev pub scale : ℕ → ℕ → ℚ
 scale from to =
   size (value from) ⊞ size (value to)
-abbrev pub Rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Rounding d e b c t o =
-  Within2 e d ((1 // (2 ^ 50)) ⊠ ((size b ⊞ size c) ⊠ t ⊞ o))
+abbrev pub Rounding : ℚ → ℚ → ℚ → Type 0
+Rounding d e o =
+  Within2 e d ((1 // (2 ^ 49)) ⊠ o)
+  × Within2 e d ((1 // (2 ^ 10)) ⊠ size d)
+abbrev pub Beside : ℕ → ℕ → Type 0
+Beside n x =
+  (n ≡ x + 1)
+  ⊎ (x ≡ n + 1)
 abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
   × ℕ
   × ℕ → Type 0
@@ -288,7 +293,7 @@ Closes d e b c a j k o p =
   × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m
   × Within2 e d m)
   × Jump d e b c j
-  × Rounding d e b c (span p) o
+  × Rounding d e o
 abbrev pub Saves : ℕ
   × ℕ
   × ℕ → ℚ → Type 0
@@ -647,7 +652,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room,
-  span, Jump, Rounding, scale
+  span, Jump, Rounding, Beside, scale
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -672,17 +677,26 @@ Safe v0 a0 vf af a j p =
 abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
   Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
-abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside o d e v0 vf a j p =
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf a j p =
   let t =
   F p.0 ⊡ F p.1 ⊡ F p.2 in
+  (u : ℝ) → Changes (rat x) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
   Jump d e (value v0) (value vf) (value j)
-  × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
-  × (m : ℚ)
+  × Rounding d e o
+  × ((m : ℚ)
   × Room (value a) (span (p.0, p.1, p.2)) m
   × (e ⊟ d ≼ m)
-  × (d ⊟ e ≼ m)
-  × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
+  × (d ⊟ e ≼ m))
+  × Slower d v0 vf a j p
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × Jump (value x) e (value v0) (value vf) (value j)
+  × Slower (value x) v0 vf a j p)
 abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 NearbyAt o d v0 vf a j p =
   (e : ℚ)

@@ -2,6 +2,7 @@
 
 It needs no library: the trajectories below were recorded from one, and the samples of `Recorded` are computed here."""
 import ctypes
+import math
 import random
 import struct
 import unittest
@@ -150,6 +151,32 @@ class StressLibrary(unittest.TestCase):
                 self.assertEqual(self.check(library)[:2], ("ok", library.row))
                 _, _, plan, T = model.verdict(library.case, 0, library.raw)
                 model.check_grid(library, library.case, plan, library.row, library.raw, T, 100)
+
+    def test_wrong_answers_of_the_second_review(self):
+        """Between two ends far from 0 or next to rest: the wrong way, twice as far and not at all, by each solver for moving
+        states. tests/attacks/motion proves that the contract of `plan` refuses them."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        tiny, least, big, slope, step = 1e-100, 5e-324, 9.99e8, 1e-6, 2.0**-23
+        there = (2.0**31, down(2.0**31)), (2.0**30, up(2.0**30)), (2.0**-995, down(2.0**-995))
+        turn, bend = math.sqrt(step/slope), (step*2.0**18)**(1/3)
+        two = ((there[0], tiny, tiny, (turn, 0., turn)), (there[1], 1e-6, tiny, (0., 0., 1.)), (there[2], least, least, (0.,)*3))
+        wrong = []
+        for (p, q), b, c, words in two:
+            wrong += [(V, 0., p, b, 0., q, c, 1., big, slope), 1, (0., p, b, 0., q, c, slope, 0., *words)],
+            wrong += [(P, p, b, 0., q, c, 0., big, slope, INF), 2, (p, b, 0., q, c, 0., 1., slope, *words)],
+        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend, 0., 0., bend)), (there[2], least, big, slope, ())):
+            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 4, (p, b, 0., q, b, 0., j, 0., *words)],
+        rise = (2.0**-22*2.0**-38)**(1/3)
+        for p, b, v, j, words in ((2.0**35, tiny, 2.0**29, 2.0**-19, (rise, rise)), (2.0**-965, 2.0**-1022, big, slope, ())):
+            raw = motion._Trajectory(3, 0, (ctypes.c_uint64 * 13)(*map(bits, (p, b, 0., down(p), b, 0., j, 0., *words))))
+            case = (P, p, b, 0., down(p), b, 0., v, 1., j)
+            with self.subTest(case), self.assertRaisesRegex(ValueError, "than a rounding error"):
+                model.check_duration("position_jerk_general", case, 2*Q(rise)/Q(j) if words else Q(0), Q(v), Q(1), raw, None, None,
+                                     None)
+        self.assertEqual(len(wrong), 8)
+        for case, row, words in wrong:
+            with self.subTest(case):
+                self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
 
     def test_rejects_an_output_that_is_one_unit_off(self):
         for record in RECORDED:

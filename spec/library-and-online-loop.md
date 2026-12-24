@@ -116,9 +116,9 @@ binary64 number; otherwise the input goes to the next row that applies.
 - **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
   `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
 - **Target tolerance at a jump of `T*`.** Where the exact displacement or velocity change `d` lies past the direct ramp and so
-  needs a detour, the four moving-state solvers may answer for one on the near side, `e`. Then `|e − d|` is at most the
-  solver's end tolerance (table above) and at most `2⁻⁵⁰ ((|v0| + |vf|) T + |p0| + |pf|)` (velocity control: the same with
-  accelerations and velocities), a rounding error of the move itself. The motion is never slower than the exact answer:
+  needs a detour, the four moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
+  solver's end tolerance (table above), at most `2⁻⁴⁹ (|p0| + |pf|)` (velocity control: of the velocities), a rounding error of the two ends, and
+  at most `2⁻¹⁰ |d|`, and the least time jumps there by at least `2⁻¹⁰` of the duration. The motion is never slower than the exact answer:
   *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
 - **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
   Passing a rounded sample back as the new state can replan differently, and doing so in every cycle may never reach

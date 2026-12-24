@@ -25,7 +25,8 @@ deps = [
 
 == rattle/position_jerk_general/src/check.rt
 #![dialect(Rattle)]
-use crate::near::{ beside, closes, saves, span };
+use crate::near::{ closes, saves, span };
+use ramps::jump::{ rounding, scale };
 use crate::solve::jumps;
 use ramps::near::{ self, N };
 use ramps::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
@@ -49,8 +50,8 @@ ghost { from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌
 use ramps::guess::{ Lead, power };
 #[total] pub fn floor(alpha: Lead, beta: Lead, sigma: Lead, g: Lead) -> u64
 #[total] pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lead) -> u64
-#[total] pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, row:
-  Option<(bool,(u64, u64, u64, u64, u64))>) -> u64
+#[total] pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, a: u64, j: u64, row: Option<(
+  bool,(u64, u64, u64, u64, u64))>) ->(u64, bool)
 
 == rattle/position_jerk_general/src/lib.rt
 #![targets("x86_64-linux")]
@@ -197,13 +198,6 @@ ghost { from reals.Rational.Rat use ℚ, neg as qneg, ◌//◌, ◌+◌ as ◌�
   ensures
     { result ≡ true → specs.Closes d.now.0 e.now.0 (specs.value u) (specs.value b) (specs.value f) (specs.value v) (
   specs.value j) q }
-#[total] pub fn beside(d: &D, e: &D, p0: u64, pf: u64, u: u64, w: u64, j: u64, t: &D) -> bool
-  requires { (d.now.1 ≤ 1074)
-  × (e.now.1 ≤ 1074)
-  × (t.now.1 ≤ 20000) }
-  ensures
-    { result ≡ true → specs.Apart (specs.value j ⊠ e.now.0) (specs.value j ⊠ d.now.0) (specs.rounding (specs.scale p0
-  pf) (specs.value u) (specs.value w) (specs.value j) t.now.0) }
 #[total] pub fn saves(q:(bool,(u64, u64, u64, u64, u64)), b: u64, f: u64, bound: &D) -> bool
   requires { bound.now.1 ≤ 20000 }
   ensures { result ≡ true → specs.Saves q (specs.value b) (specs.value f) bound.now.0 }
@@ -599,7 +593,8 @@ realize (suc n) d u b w f v a j t (c, x, r, g, start, rest) =
 
 == rattle/position_jerk_general/specs/Contract.antt
 from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast, Motion
-from Rattle.position_jerk_general.specs.Jump use jumps, rounding
+from Rattle.position_jerk_general.specs.Jump use jumps
+from Rattle.ramps.specs use Beside, Rounding
 from Rattle.position_jerk_general.specs.Near use Apart, span
 from Rattle.position_jerk_general.specs.Solve use value, Words
 from reals.Dedekind use ℝ
@@ -684,17 +679,29 @@ Exact d u b w f v a j (t, row) =
   × (best ≤ longest)
   × Accurate j best (total t row b f)
   × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+abbrev pub Slower : (x u b w f v a j : ℚ) → Bool
+  × Words → Type 1
+Slower x u b w f v a j (t, row) =
+  let T =
+  total t row (real b) (real f) in
+  (s : ℝ) → Motion (real x) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1
+  // (2 ^ 10)) ≤ real j * s
 abbrev pub Aside : (d e o u b w f v a j : ℚ) → Bool
   × Words → Type 1
 Aside d e o u b w f v a j (t, row) =
   let T =
   total t row (real b) (real f) in
   (jumps d e u b w f a j ≡ true)
-  × Apart (j ⊠ e) (j ⊠ d) (rounding o u w j (span (t, row) b f))
+  × Rounding d e o
   × (abs (real j * real e - real j * real d) ≤ slack * real v * (T + rat (1 // (2 ^ 1022))))
   × (𝟘 ≤ T)
-  × ((s : ℝ) → Motion (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (
-  1 // (2 ^ 10)) ≤ real j * s)
+  × Slower d u b w f v a j (t, row)
+  × ((n : ℕ)
+  × (x : ℕ)
+  × (e ≡ value n)
+  × Beside n x
+  × (jumps (value x) e u b w f a j ≡ true)
+  × Slower (value x) u b w f v a j (t, row))
 abbrev pub Nearby : (d o u b w f v a j : ℚ) → Bool
   × Words → Type 1
 Nearby d o u b w f v a j p =
@@ -771,8 +778,7 @@ Rest u b w f v a j =
 == rattle/position_jerk_general/specs/Jump.antt
 from Rattle.position_jerk_general.specs.Model use also, atleast, either, low_start, oriented, other, Side,
   start_ge, starts_held
-from Rattle.position_jerk_general.specs.Solve use prepared, value
-from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.position_jerk_general.specs.Solve use prepared
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
 from std.Bool use Bool, cond, not
 abbrev pub falls : ℚ → ℚ → ℚ → ℚ → Bool
@@ -792,15 +798,6 @@ jumps d e u b w f a j =
   let t =
   oriented (prepared e u b w f j) in
   either (beyond ((3 // 1) * a) s t) (beyond ((3 // 1) * a) (other s) (other t))
-abbrev pub size : ℚ → ℚ
-size x =
-  cond (leb 𝟘 x) x (neg x)
-abbrev pub scale : ℕ → ℕ → ℚ
-scale from to =
-  size (value from) + size (value to)
-abbrev pub rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
-rounding o u w j t =
-  (1 // (2 ^ 50)) * ((size u + size w) * t + j * o)
 
 == rattle/position_jerk_general/specs/Lemmas.antt
 pub mod Phase
@@ -828,7 +825,8 @@ pub mod Solve
 pub mod Contract
 pub mod Jump
 pub mod Near
-pub from Rattle.position_jerk_general.specs.Jump use beyond, falls, jumps, rounding, scale, size
+pub from Rattle.position_jerk_general.specs.Jump use beyond, falls, jumps
+pub from Rattle.ramps.specs use Beside, Rounding, scale
 pub from Rattle.position_jerk_general.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves,
   span, step
 pub from Rattle.position_jerk_general.specs.Contract use Aside, Exact, Fastest, Finite, Inputs, Limit, Nearby,
@@ -919,9 +917,6 @@ Answer d u b w f v a j (Err TrajectoryDuration) =
 abbrev pub between : ℕ → ℕ → ℚ
 between p0 pf =
   value pf ⊟ value p0
-abbrev pub moved : ℕ → ℕ → ℕ → ℚ
-moved p0 pf by =
-  between p0 pf ⊟ value by
 abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
   × Words) check-Error → Type 1
 FindsBetween p0 pf u b w f v a j (Ok p) =
@@ -1787,9 +1782,14 @@ Jump d e b c j =
 abbrev pub scale : ℕ → ℕ → ℚ
 scale from to =
   size (value from) ⊞ size (value to)
-abbrev pub Rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
-Rounding d e b c t o =
-  Within2 e d ((1 // (2 ^ 50)) ⊠ ((size b ⊞ size c) ⊠ t ⊞ o))
+abbrev pub Rounding : ℚ → ℚ → ℚ → Type 0
+Rounding d e o =
+  Within2 e d ((1 // (2 ^ 49)) ⊠ o)
+  × Within2 e d ((1 // (2 ^ 10)) ⊠ size d)
+abbrev pub Beside : ℕ → ℕ → Type 0
+Beside n x =
+  (n ≡ x + 1)
+  ⊎ (x ≡ n + 1)
 abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
   × ℕ
   × ℕ → Type 0
@@ -1800,7 +1800,7 @@ Closes d e b c a j k o p =
   × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m
   × Within2 e d m)
   × Jump d e b c j
-  × Rounding d e b c (span p) o
+  × Rounding d e o
 abbrev pub Saves : ℕ
   × ℕ
   × ℕ → ℚ → Type 0
