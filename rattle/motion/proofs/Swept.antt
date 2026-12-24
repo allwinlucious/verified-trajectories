@@ -13,7 +13,8 @@ from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Scaled, Held, SweptSolved, Unaccelerated, Finite, VelocitySweptKeeps,
     Accelerates, Jerks, Speeds, Scale, Holds-exact, Holds-target, over, a-limit, j-limit, v-start, v-target,
     a-target, initial, reached, full, still, jerking, State3, advance, sign, code, opposite, length-of,
-    Ends-a, Ends-v-under, infinity
+    Ends-a, Ends-v-under, infinity, Wellformed
+from Rattle.motion.crate.proofs.Formed use built, good-finite, zero-finite, still-finite, cleared-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.motion.crate.proofs.Words use zero-of, zero-word, nonneg, strict, cleared, either, mag-pos, mag-neg
 from Rattle.motion.crate.proofs.Floats use finite-driving, driving-pos, word, from-abs, zero-zero
@@ -282,3 +283,32 @@ safe i tr fit control rest t r k solved held w scaled hold =
 
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
+
+-- The trajectory of this row is one that `sample` and `duration` accept.
+pub formed : (i : input-Input) (tr : sample-Trajectory) → Fit i
+    → Finite (to_bits i.current.p) → Unaccelerated i
+    → (t r k : Float) → SweptSolved i (Ok (some (t, r, k))) → Held t r k
+    → (w : ℕ) → Scaled (to_bits k) (to_bits i.limits.j_max) w
+    → Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) w 0
+        (to_bits r) (to_bits t) (to_bits k) 0 0
+    → Wellformed tr
+formed i tr fit place rest t r k solved held w scaled hold =
+    let v0 = i.current.v in
+    let vf = i.target.v in
+    let am = i.limits.a_max in
+    let jm = i.limits.j_max in
+    let valid = solved.0 in
+    let now : eq (from_bits 0) szero ≡ true = zero-zero in
+    let found = subst (λ b. Found b v0 vf am jm (from_bits 0) (some (t, r, k))) now solved.1 in
+    let shape = found.0 in
+    let fk : Finite (to_bits k) = good-finite k shape.2 held.2 in
+    let fw : Finite w =
+        elim scaled [
+          | inl same ↦ subst Finite (sym same.1) (good-finite jm (finite-driving jm valid.3) fit.8)
+          | inr other ↦ subst Finite (sym other.1) (cleared-finite (to_bits k) fk)
+        ] in
+    built tr 6 0 (to_bits i.current.p) (to_bits v0) 0 0 (to_bits vf) (to_bits i.target.a) w 0
+        (to_bits r) (to_bits t) (to_bits k) 0 0 hold omega
+        place (good-finite v0 valid.0 fit.1) zero-finite zero-finite (good-finite vf valid.1 fit.4)
+        (still-finite (to_bits i.target.a) rest.1) fw zero-finite
+        (good-finite r shape.1 held.1) (good-finite t shape.0 held.0) fk zero-finite zero-finite

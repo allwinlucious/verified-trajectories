@@ -15,11 +15,16 @@ says which answer each input gets:
 
 * `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
 * `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
-  or a time above 7000 s is within the duration error bound of T*.
+  or the phases that the solver built for the move, rounded to binary64, sum to more than 7000 s
+  (`specs.Refused`: `TooLong` and `SolvedAny … none`). Until 2026-12-24 the contract stated only `TooLong`, that
+  *some* time above 7000 s is within the duration error bound of T*. No phases are named there, so a solver
+  that refused every move with T* above `7000 (1 − 2⁻⁵²) s` satisfied it.
 * A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
 
 So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
-`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. Parsing, printing and the diagnostic
+`1.6e-12 s` under 7000 s is refused when its phases add up to more. Making it exact would mean returning phases
+that sum to at most 7000 s for every such move, which the searches do not do: a hold phase is the rounded
+remainder of the others, and the sum of the rounded phases can pass the exact total. Parsing, printing and the diagnostic
 replay are outside the contract.
 
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the

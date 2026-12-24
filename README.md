@@ -204,8 +204,11 @@ Nine proved binaries each solve one problem for **one joint**:
 
 A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits,
 finishing together: on a straight line in joint space with the same phase times, or each on its own path with proved
-durations that agree within a factor `1 + 2⁻⁵²`, not exactly. All ten take limits below `1e9` and moves of at most
-`7e3 s`, and refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
+durations that agree within a factor `1 + 2⁻⁵²`, not exactly. All ten take limits below `1e9` and refuse a move
+whose fastest motion takes more than `7e3 s`. At that bound rounding shows, by a relative `2⁻⁵²`:
+`position_jerk_state` and the straight-line mode of `multi_axis` may refuse a move that takes that little less,
+and `position_jerk_general` and `multi_axis` may answer with a duration that much above it. Each spec's status
+paragraph says what its binary's proof covers.
 
 **Not yet:**
 

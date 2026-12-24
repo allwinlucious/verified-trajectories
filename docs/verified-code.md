@@ -40,7 +40,9 @@ stated errors and relative bounds.
 `[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
-at most `7e3 s`, the stated errors and relative bounds.
+at most `7e3 s`, the stated errors and relative bounds. Its duration error is not sharp: a move whose least time is
+within `1.6·10⁻¹² s` below `7e3 s` is refused when the phases built for it, rounded, sum to more than `7e3 s`; the
+contract names those phases, so nothing else is refused for its duration.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.

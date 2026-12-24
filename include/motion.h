@@ -20,7 +20,9 @@ extern "C" {
 /* What the functions return. On anything but MOTION_OK the output is left as it was. */
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
-#define MOTION_TRAJECTORY_DURATION 2 /* the fastest motion takes more than 7000 s */
+/* The fastest motion takes more than 7000 s. Between moving states under a jerk limit, with no
+ * acceleration at either end, also one that takes 7000 s to within rounding (a relative 2^-52). */
+#define MOTION_TRAJECTORY_DURATION 2
 
 typedef struct {
     double p, v, a;
@@ -38,7 +40,9 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan should fill it in. */
+/* A planned motion. Plain data to copy and keep; only motion_plan should fill it in. Words that
+ * are not a trajectory (an infinity or a NaN among them, a row that does not exist, a jerk that is
+ * not positive) are refused by motion_sample and motion_duration with MOTION_INVALID_INPUT. */
 typedef struct {
     uint32_t row, flip;
     uint64_t words[13];

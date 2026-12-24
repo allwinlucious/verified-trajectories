@@ -31,7 +31,11 @@ class InvalidInput(Error):
 
 
 class TrajectoryDuration(Error):
-    """The fastest motion takes more than 7000 s."""
+    """The fastest motion takes more than 7000 s.
+
+    Between moving states under a jerk limit, with no acceleration at either end, also one that
+    takes 7000 s to within rounding (a relative 2**-52).
+    """
 
 
 class State(NamedTuple):
