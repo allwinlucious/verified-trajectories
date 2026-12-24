@@ -253,6 +253,30 @@ def near(tr, motion):
     return abs(p - Q(number(tr["pf"]))) <= slack(tr) * peak(motion) * end
 
 
+def arrived(given, tr, motion):
+    """Whether the phases end within the target bound that `motion::plan` publishes for the row."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = given
+    end, p, _, _ = ending(motion)
+    miss = abs(p - Q(number(tr["pf"])))
+    row = tr["row"]
+    if row == 5:
+        return miss == 0 or miss < Q(12, 2**53) * abs(Q(pf) - Q(p0))
+    if row == 4 and tr["v0"] % SIGN == 0 == tr["vf"] % SIGN:
+        return miss <= Q(8, 2**53) * abs(Q(pf) - Q(p0))
+    if row == 4:
+        slow = max(peak(motion), abs(Q(vf)))
+        return miss <= Q(8, 2**52) * slow * end + Q(1, 2**1000)
+    if row == 2:
+        slow = max(peak(motion), abs(Q(vf)))
+        return miss <= Q(8, 2**52) * slow * end + Q(8, 2**1074) * (slow + Q(a) * (end + 1))
+    # row 3
+    u = Q(1) / Q(j)
+    w0, w1, w2, w3 = (Q(number(tr[name])) for name in ("w0", "w1", "w2", "w3"))
+    pace = abs(Q(v0)) + abs(Q(vf)) + u * (
+        Q(a0) ** 2 + Q(af) ** 2 + w0 * (w0 + w2) + w1 * (w1 + w3) + 2 * Q(1, 2**1022) ** 2)
+    return miss <= Q(1, 2**43) * pace * (end + Q(1, 2**1022) * u)
+
+
 # ---- What `plan` may refuse, and which words it answers with.
 
 def ceiling(x):
@@ -280,7 +304,9 @@ def solver(given):
         # The solvers for special states take the move as one binary64 number.
         single = all(map(math.isfinite, (p0, pf))) and is_number(Q(pf) - Q(p0))
         if unlimited:
-            row = 5 if v0 == vf == af == 0 and single else 2
+            # `plan` sends a rest-to-rest move below 2^-74 to position_state, where position would not move it.
+            moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
+            row = 5 if v0 == vf == af == 0 and moving else 2
         else:
             row = 4 if a0 == af == 0 and single else 3
     if not all(map(math.isfinite, read)) or not all(
@@ -304,9 +330,9 @@ def solver(given):
         return row, common.position_state_error((d, v0, vf, speed, a))
     if abs(af) > a:
         return row, common.INVALID
-    if a0 == 0 == af:
+    if row == 4:
         case = d, v0, vf, speed, a, j
-        over = row == 4 and (v0 or vf) and common.position_jerk_state_may_round_over(case)
+        over = (v0 or vf) and common.position_jerk_state_may_round_over(case)
         return row, common.position_jerk_state_error(case) or (common.TOO_LONG if over else None)
     settled = abs(Q(v0) + Q(a0) * abs(Q(a0)) / (2 * Q(j)))
     if Q(speed) < settled <= Q(v) * (1 + common.LIMIT_TOL):
@@ -341,7 +367,7 @@ def check_planned(given, tr, motion):
     end, _, speed, acceleration = ending(motion)
     require(end <= 7001, "a motion longer than 7001 s")
     if control == "position":
-        require(near(tr, motion), "the phases do not end at the target position")
+        require(arrived(given, tr, motion), "the phases do not end at the target position")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
     require(abs(speed - Q(vf)) <= turned * Q(1, 2**40), "the phases do not end at the target velocity")
@@ -612,6 +638,11 @@ def cases(n=3000, seed=1):
                   ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, 1.0),
                   ("position", 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)):
         out.append(("plan", given, word(0.0), word(0.0)))
+    # Fixed planned moves: 2^-76 is below position's 2^-74 cutoff, so `plan` uses position_state (row 2); 2^-60 - 1 is
+    # not one binary64 number, so a rest-to-rest move under a jerk limit uses position_jerk_general (row 3).
+    for given in (("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf),
+                  ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0)):
+        out.append(("plan", given, word(given[1]), word(0.0)))
     for index in range(n):
         if index % 3 == 0:
             v, a, j = (10.0 ** rng.uniform(-1, hi) for hi in (1.3, 1.7, 2.7))

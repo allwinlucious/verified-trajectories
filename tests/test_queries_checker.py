@@ -8,7 +8,9 @@ import unittest
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
+from unittest import mock
 
+import common
 from check_queries import (INF, NAMES, SIGN, at, candidates, cases, check_line, compare, down, exact, extremes, legs,
                            moment, near, number, sign_of, solver, touches, up, word)
 
@@ -238,6 +240,42 @@ class Checker(unittest.TestCase):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)
         self.assertEqual(self.planned(rest, REST), ("ok", "at"))
         self.assertEqual(solver(rest), (4, None))
+
+    def test_a_move_below_the_cutoff_takes_position_state(self):
+        # 2^-76 < 2^-74: `plan` uses position_state (row 2), not position (row 5); phases are w0 = w2 = 2^-38.
+        given = ("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf)
+        self.assertEqual(solver(given), (2, None))
+        below = trajectory(row=2, j=1.0, lim=1.0, pf=2.0**-76, w0=2.0**-38, w2=2.0**-38)
+        self.assertEqual(self.planned(given, below), ("ok", "at"))
+        trapezoid = trajectory(row=5, j=1.0, pf=2.0**-76, w0=2.0**-38, w1=2.0**-37, w2=1.0)
+        with self.assertRaisesRegex(ValueError, "planned with row"):
+            self.planned(given, trapezoid)
+
+    def test_row_three_with_zero_accelerations_uses_the_general_error(self):
+        # 2^-60 - 1 is not one binary64 number, so `plan` uses row 3 even though both accelerations are zero.
+        given = ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0)
+        self.assertEqual(solver(given), (3, None))
+        with mock.patch.object(common, "position_jerk_state_error", side_effect=AssertionError("row 3 error")), \
+                mock.patch.object(common, "position_jerk_general_error", return_value=None):
+            self.assertEqual(solver(given), (3, None))
+        tw = 0.7937005259840998
+        tr = trajectory(row=3, flip=1, p0=1.0, pf=2.0**-60, j=1.0, w0=tw, w1=tw)
+        self.assertEqual(self.planned(given, tr), ("ok", "at"))
+
+    def test_a_planned_motion_outside_the_target_rule_accepts_never(self):
+        # A long cruise ends 10 ulps of 1023 past its end: within motion's 12·2^-53 · D bound but not
+        # the tighter c · u · T of the queries' target rule, so the contract allows only never found.
+        pf = 1023.0 + 10 * 2.0**-43
+        given = ("position", 0.0, 0.0, 0.0, pf, 0.0, 0.0, 1.0, 1.0, math.inf)
+        cruise = trajectory(row=5, j=1.0, pf=pf, w0=1.0, w1=1024.0, w2=1.0)
+        motion = legs(cruise)
+        self.assertFalse(near(cruise, motion))
+        extrema = tuple(map(number, extremes(motion)))
+        self.assertEqual(check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, "never")),
+                         ("ok", "never"))
+        end = number(moment(exact(motion[-1][1])))
+        with self.assertRaisesRegex(ValueError, "first time"):
+            check_line(("plan", given, word(pf), word(0.0)), line(cruise, extrema, end))
 
     def test_refuses_wrong_programs(self):
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)

@@ -56,8 +56,10 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   `extrema` answers, and `first_time_at` does for every finite position and time `after ≥ 0`.
 
 Not proved: that every planned motion ends within `c · u · T` of its target. What `motion` promises
-next to the motion's own speeds is close to it, but has an underflow term, `8·2⁻⁵²` for row 2, and for row 3 a sum of
-speeds instead of the greatest one. All planned test cases do.
+next to the motion's own speeds is close to it, but has an underflow term, `8·2⁻⁵²` for row 2, for row 3 a sum of
+speeds instead of the greatest one, and on rows 4 and 5 from rest to rest the halved factor assumes `u · T` is twice
+the distance, while on a long cruise `u · T` approaches the distance and the rule is up to twice tighter than the
+published distance bound. All planned test cases do.
 
 ## How it works
 
@@ -81,14 +83,14 @@ The proof that `clear` is right needs the first time as a real number: it is the
 [`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
 the turning points as numbers `A + B √d`, compared exactly, and the first time by counting roots (Sturm). For inputs to
 `motion::plan` it also checks that the words belong to the input and end at its target, and it counts a refusal as a
-failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,128 generated cases:
-2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,003 inputs to `motion::plan`,
-200 of them small moves under limits up to 10⁹. `plan` answers 971 of these and refuses 32, each by its rules.
+failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,130 generated cases:
+2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,005 inputs to `motion::plan`,
+200 of them small moves under limits up to 10⁹. `plan` answers 973 of these and refuses 32, each by its rules.
 [`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
 programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.
 
 Cost in CI, measured on 2026-12-24 on an x86-64 machine with 4 cores and 16 GB, with the flags of CI and everything below the
-crate built before: 47 s to build and prove it with its program, and 7 s for the check of the 3,128 cases.
+crate built before: 47 s to build and prove it with its program, and 7 s for the check of the 3,130 cases.
 
 ## Wiring it in
 

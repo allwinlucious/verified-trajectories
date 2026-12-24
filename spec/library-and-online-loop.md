@@ -386,14 +386,17 @@ contract differs from the text above and from *What a calculation reports* in th
   with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published tolerance: `4·2⁻⁵²` for
   `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`. From rest to rest the
   solvers publish a part of the distance instead, `8·2⁻⁵³` (`position_jerk`) and `12·2⁻⁵³` (`position`); `c` is half
-  of that, because `u T` is at most twice the distance of such a motion. `u` is not the speed **limit**, although several
+  of that, because `u T` is at most twice the distance `D = |pf − p0|` of such a motion (`u T = 2 D` on a triangle,
+  `u T → D` on a long cruise). `u` is not the speed **limit**, although several
   contracts of the solvers have a clause with it: under a limit of `10⁹` that lets a motion that stands still count as
   one that ends on a target far from it. The clauses found by attack on 2026-12-24 (`Arrives`, `Paced`, `Exact`) speak of the
   motion's own speeds too. For the same reason there is no absolute part (the solvers have one, `10⁻⁸` or an
   underflow term). It is not proved that every planned motion meets the rule. `motion` hands these clauses on, but not in
-  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, and the one for
-  `position_jerk_general` adds up speeds instead of taking the greatest. 11,624 planned moves from `10⁻¹²` to `10³` long, under limits
-  up to `10⁹`, all did
+  this form: they have an underflow term, the one for `position_state` has `8·2⁻⁵²`, the one for
+  `position_jerk_general` adds up speeds instead of taking the greatest, and on the rest-to-rest rows the halving of `c`
+  takes `u T` to be twice `D`; on a long cruise `u T` approaches `D`, so the rule is up to twice tighter than the
+  published distance bound (`12·2⁻⁵³ D` for `position`, `8·2⁻⁵³ D` for `position_jerk`). 11,624 planned moves from
+  `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
   (2026-12-24). If one ends further from `pf`, the answer is that it is never there, which is true. (Until 2026-12-24 the
   rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
   `sample` gives `p0`.)
