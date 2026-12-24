@@ -1,0 +1,44 @@
+pub mod Lemmas
+pub mod Plan
+
+-- The clause `checked` of position as it was published at commit 30373982: a distance could be missed by 2^-64.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.position.specs use Capacity, Duration, Finite, Inputs, Limits, Profile, Request, Timing, ZeroDistance, t_hi, unit
+from Rattle.position.types use motion-Error, InvalidInput, TrajectoryDuration
+from native.Rat use ≤_dec
+from reals.Rational.Rat use abs, ℚ, 𝟘, nat, ◌*◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub maximum : ℚ → ℚ → ℚ
+maximum x y = elim (≤_dec x y) [ inl _ ↦ y | inr _ ↦ x ]
+
+abbrev pub P_TOL : Float → ℚ
+P_TOL d = maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
+
+abbrev pub Reaches : Float → Profile → Type 0
+Reaches d p = (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
+    × (val p.2 * val p.1 - val p.2 * val p.1 ≡ 𝟘)
+
+abbrev pub Accepted : Float → Float → Float → Float → Option Profile → Type 0
+Accepted _ _ _ _ none = Unit
+Accepted t d v a (some p) = Finite p × Limits v a p × Timing p × Reaches d p
+    × ZeroDistance d p × (p.0 ≡ t)
+
+abbrev pub Fastest : Float → Float → Float → Profile → Type 0
+Fastest d v a p = Finite p × Limits v a p × Timing p × Reaches d p × ZeroDistance d p
+
+abbrev pub Checked : Float → Float → Float → Float
+    → Result (Option Profile) motion-Error → Type 0
+Checked d v a t (Err InvalidInput) = ¬ Request d v a t
+Checked d v a t (Err TrajectoryDuration) =
+    Request d v a t × ((Capacity t_hi v a < val d) ⊎ (val t_hi < val t))
+Checked d v a t (Ok none) =
+    Inputs d v a × Duration t × (val d ≤ Capacity t_hi v a) × (Capacity t v a < val d)
+Checked d v a t (Ok (some p)) =
+    Inputs d v a × (val d ≤ Capacity t_hi v a)
+    × (((val t ≡ 𝟘) × Fastest d v a p) ⊎ (Duration t × Accepted t d v a (some p)))

@@ -3,6 +3,48 @@
 Host: native x86-64, AMD Ryzen 7 9850X3D, Docker under WSL2. Ruckig is the pinned commit, through its public API.
 This file is updated as findings are committed.
 
+## Merged with main up to #85 (2026-12-24)
+
+The third review approved the rule at a jump (`b44e5ee`). This merge adds #85: every route of the library's `plan` is bounded by the motion's own size.
+
+**How both promises hold together.** #85 stated the own-size bounds for the asked target. At a jump that is false: the answer ends where the direct motion ends, a
+rounding error of the two positions away, however small its own speeds are. The bounds now speak of the displacement that counts. `Counts` says which one that is: the asked `d`,
+or an `e` across a jump, within `2^-49 (|p0| + |pf|)` and `2^-10 |d|` of it. `Planned` hands on each solver's whole clause `WordsAt`, where the words, the least time and the end are all
+those for one displacement. The bounds relative to the limits still hold for the asked target itself. The reason is in `spec/library-and-online-loop.md`.
+
+**The attacks of both sides hold.** The wrong versions of #85 (`routes`, `position`, `fixed_duration`, `motion`) and those of the reviews (`two_ends`, `elsewhere`) are all still refused.
+`tests/attacks/motion` is one package now. For `routes`, `Counting.antt` shows that no other displacement counts between ends at rest, and that between moving ends it is at least 256/257 of the asked one.
+
+**Found in the merge.** `tests/stress_library.py`, which is only on this branch, did not know #85's cutoff: moves below `2^-74` go to `position_state`. The library was right; the model is corrected.
+
+**The four sentences of the third review** are corrected: the refusal in `spec/velocity-state-1dof.md`, the scope of the attack on `plan` in `tests/attacks/README.md`,
+the rule in `docs/ruckig-comparison.md`, and the name in the notes of `position_jerk_general`. The attack on `plan` was not extended: nothing is proved there where `plan` raised a limit, or
+where `a0` is not the word 0 on the two jerk-limited routes.
+
+**Cost of the second and third solve** (in `docs/moving-states-speed.md`; the same code with and without the search, us a call, least of nine runs, other work was running on the machine):
+
+| Solver | ordinary cases | at a jump, direct motion taken |
+|---|---|---|
+| `velocity_state` | 3.0 to 3.3 | 3.1 to 12.0 |
+| `position_state` | 2.6 to 3.3 | 2.8 to 9.5 |
+| `position_jerk_state` | 18.0 to 18.0 | 22.6 to 58.3 |
+| `position_jerk_general` | 11.1 to 11.8 | 8.8 to 49.7 |
+
+No search for slow inputs was made at jumps.
+
+**Proved and tested on this merge.**
+
+| What | Result |
+|---|---|
+| `.github/rattle_proofs.sh` on an unpacked copy, cache deleted before | no axioms, no unproved modules, built and proved in 479 s, no cached action; the 13 programs and the library are byte-identical to the tested ones |
+| `tests/attacks/run.sh` | all packages prove, 11 of 11 run tests pass |
+| Python tests | all 29 files pass |
+| The checks of `rattle.yml` on the programs and the library, `recovery`, controller, `check_rows.sh`, `pattern_refused.sh` and examples included | pass |
+| `tests/stress_library.py --two-ends`, seeds 74 to 76, with Ruckig | 8,990 cases, 0 failures |
+| Stress, new seeds 5001 and 5002, all groups | 0 failures; 5003 to 5005 still run and follow in a later commit |
+
+Not run: the release packages (`tools/release.py`, `release_smoke.sh`) and the Lean build.
+
 ## The rule at a jump, after the second review (2026-12-24)
 
 For review: the state of `pc/stress` with main up to #84 merged in. The second review was right: between two end points wrong answers
@@ -27,7 +69,7 @@ need this term with positions up to 10, and 3,889 of 80,167 up to 1000 (`positio
 for `d = 0`. A move of fewer than 1024 steps can only be answered for an `e` less than one step away.
 
 **Refused, proved for any input.** If the direct motion ends further from `d` than `2^-10 |d|`, the contract refuses every
-answer that saves `2^-10` of the time. This is proved in all four solver crates and for `motion::plan` (`two_ends.rt` in `tests/attacks/`, and the new package `tests/attacks/motion`).
+answer that saves `2^-10` of the time. This is proved in all four solver crates and, where the limits are handed on unchanged and `a0` is the word 0, for `motion::plan` (`two_ends.rt` in `tests/attacks/`, and the new package `tests/attacks/motion`).
 Every counterexample of the review is planted there and run: 3 for each of `velocity_state` and `position_state`, 2 for each of `position_jerk_state` and
 `position_jerk_general`, and all ten again through a wrong `plan`. The Python checkers of the programs and of the library refuse them too, each because
 of the distance (`test_wrong_answers_of_the_second_review`, three files).

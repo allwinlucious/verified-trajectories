@@ -39,12 +39,12 @@ Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastes
 The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
 **Where the program's contract falls short of item 3.** It compares the distance of the returned binary64 fields over the
-reals, not in `f64`, and only to within `P_TOL(D)`. So for `0 < D < 2⁻⁶⁴` it permits a profile that does not move. For
-`0 < D < 2⁻⁷⁴`, `fastest` does return one.
+reals, not in `f64`, and only to within `P_TOL(D)`. So for `0 < D < 2⁻⁷⁴` (`5.3e-23`) it permits a profile that does not
+move, and `fastest` does return one. From `2⁻⁷⁴` on the error is a share of `D` itself, so the profile has to move.
 
 | Constant | Value | Why |
 |---|---|---|
-| `P_TOL(D)` | `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | Relative distance tolerance; replaces fixed `1e-8`, which is below one ulp near `7e12`. The floor `2⁻⁶⁴` (`5.4e-20`) covers `0 < D < 2⁻⁷⁴`, which `fastest` answers with a profile that does not move. It was `1e-8` until 2026-12-24, and then a program that never moved for any `D < 1e-8` kept this clause. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
+| `P_TOL(D)` | `12·2⁻⁵³·D` for `D ≥ 2⁻⁷⁴`, and `2⁻⁷⁴` below | Relative distance tolerance; replaces fixed `1e-8`, which is below one ulp near `7e12`. A `D` below `2⁻⁷⁴` is answered by `fastest` with a profile that does not move, so there the whole of `D` is missed. The tolerance had a floor for every `D`, `1e-8` and then `2⁻⁶⁴`, until 2026-12-24, and a program that never moved for a `D` below the floor kept this clause ([the wrong program](../tests/attacks/position/src/lib.rt)). From `2⁻⁷⁴` on it is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
 | peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
 | feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Room for a padded floating-point capacity test: `None` must hold whenever `D > (1 + 8u) C` |
 
@@ -113,7 +113,8 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(2⁻⁶⁴, 12·2⁻⁵³·D)`. That it ends at
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D)` is `12·2⁻⁵³·D` for `D ≥ 2⁻⁷⁴` and
+   `2⁻⁷⁴` below. That it ends at
    velocity 0 is built into the profile, which brakes for as long as it speeds up: `k r - k r = 0` in the contract holds
    for any `k` and `r`, and says nothing about the numbers returned.
    Both endpoint velocities are zero exactly.
@@ -122,7 +123,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    `D > (1 + 8·2⁻⁵³) C`. Either result is allowed in between, and every `Some` satisfies
    items 1–4. An implementation may pad a floating-point capacity test by less than the margin `8u`;
    an accepted `D` can exceed `C` by at most the margin, so the profile ending at it misses `D` by at
-   most the margin times `D`, below `P_TOL(D) = 12u·D` (which also leaves room for rounding). This
+   most the margin times `D`, below `12u·D` (which also leaves room for rounding). This
    replaces the old inconsistent `4u·D`/`16u` pair; `docs/wide-limit-bounds.md` records how the
    bounds were derived.
 

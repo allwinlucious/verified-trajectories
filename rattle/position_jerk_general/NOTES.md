@@ -106,7 +106,7 @@ held and else `sqrt(r − l + y²)`. So it falls after the level `-f` when `2(r 
 [`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then estimates in floating point whether the target lies
 just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs again, for the
 end `e` of the direct motion, rounded to the near side, and for the next binary64 number `x` beyond it. The row for `e` counts if exact tests pass: `jumps` between `e` and
-the target and between `e` and `x`, the size of `e − d` (`near::beside`), its
+the target and between `e` and `x`, the size of `e − d` (`rounding` in [`ramps::jump`](../ramps/src/jump.rt)), its
 end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the times of the answers for the target and for `x`, or
 below 7000 s where there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
 enough.

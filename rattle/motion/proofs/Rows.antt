@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Rows ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, false, true, ℕ, Ok, Err, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, false, true, ℕ, Ok, Err, ◌%◌, ◌≡◌, ◌⊎◌
 from Rattle.motion.crate.needs use
     plan-velocity_plain-returns-clause-row-goal, plan-velocity_jerk-returns-clause-row-goal,
-    plan-position_jerk-returns-clause-row-goal
+    plan-position_jerk-returns-clause-row-goal, plan-velocity_swept-returns-clause-row-goal
 from Rattle.motion.specs use
-    Finite, Zero, Limit, Within, flag, VelocityAsked, VelocityPlain, VelocityJerkAsked, PositionJerkAsked, Effective
+    Finite, Zero, Limit, Within, flag, VelocityAsked, VelocityPlain, VelocityJerkAsked, PositionJerkAsked, Effective, Scaled
 from std.Bool use cond
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -63,7 +63,11 @@ plan-velocity_jerk-returns-clause-row k =
     let cap = k.relaxed-cap.result in
     let relaxed = rw (k.to_bits-a0.ensures.value, k.to_bits-a.ensures.value) at k.relaxed-cap.ensures.value in
     let solved = rw (k.to_bits-v0.ensures.value, k.to_bits-a0.ensures.value, k.to_bits-vf.ensures.value,
-                     k.to_bits-af.ensures.value, k.to_bits-j.ensures.value) at k.fastest.ensures.optimal in
+                     k.to_bits-af.ensures.value, k.to_bits-j.ensures.value)
+          at k.fastest.ensures.optimal in
+    let solved2 = rw (k.to_bits-v0.ensures.value, k.to_bits-a0.ensures.value, k.to_bits-vf.ensures.value,
+                     k.to_bits-af.ensures.value, k.to_bits-j.ensures.value)
+          at k.fastest.ensures.exact in
     elim k.match-fastest.branch [
       | inl w ↦
         let q = w.in-Ok.field-0 in
@@ -73,7 +77,8 @@ plan-velocity_jerk-returns-clause-row k =
               | inr x ↦ x.flip-is ∙ sym (ap flag x.if-q.is)
             ] in
         let ans = rw w.in-Ok.is at solved in
-        rw w.value-is (asked, (cap, relaxed, (q.0, q.1, q.2, q.3, ans,
+        let ans2 = rw w.in-Ok.is at solved2 in
+        rw w.value-is (asked, (cap, relaxed, (q.0, q.1, q.2, q.3, (ans, ans2),
             (refl, flip_is, k.to_bits-p0.ensures.value, k.to_bits-v0.ensures.value, k.to_bits-a0.ensures.value, refl,
              k.to_bits-vf.ensures.value, k.to_bits-af.ensures.value, k.to_bits-j.ensures.value, refl,
              refl, refl, refl, refl, refl))))
@@ -81,10 +86,10 @@ plan-velocity_jerk-returns-clause-row k =
         rw e.value-is (elim e.match-fastest-in-Err.branch [
           | inl b ↦
             let ans = rw (e.in-Err.is, b.in-InvalidInput.is) at solved in
-            rw b.value-is (inr (cap, relaxed, ans))
+            rw b.value-is (inr (cap, relaxed, (ans, record { lower = tt })))
           | inr d ↦
             let ans = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at solved in
-            rw d.value-is (asked, (cap, relaxed, ans))
+            rw d.value-is (asked, (cap, relaxed, (ans, record { lower = tt })))
         ])
     ]
 
@@ -111,7 +116,12 @@ plan-position_jerk-returns-clause-row k =
         (relaxed_acc, (k.relaxed-cap.result, relaxed_cap, settled)) in
     let solved = rw (k.to_bits-p0.ensures.value, k.to_bits-pf.ensures.value, k.to_bits-v0.ensures.value,
                      k.to_bits-a0.ensures.value, k.to_bits-vf.ensures.value, k.to_bits-af.ensures.value,
-                     k.to_bits-j.ensures.value) at k.fastest_between.ensures.optimal in
+                     k.to_bits-j.ensures.value)
+          at k.fastest_between.ensures.optimal in
+    let solved2 = rw (k.to_bits-p0.ensures.value, k.to_bits-pf.ensures.value, k.to_bits-v0.ensures.value,
+                     k.to_bits-a0.ensures.value, k.to_bits-vf.ensures.value, k.to_bits-af.ensures.value,
+                     k.to_bits-j.ensures.value)
+          at k.fastest_between.ensures.found in
     elim k.match-fastest_between.branch [
       | inl w ↦
         let q = w.in-Ok.field-0 in
@@ -121,7 +131,8 @@ plan-position_jerk-returns-clause-row k =
               | inr x ↦ x.flip-is ∙ sym (ap flag x.if-down.is)
             ] in
         let ans = rw w.in-Ok.is at solved in
-        rw w.value-is (asked, (speed, acc, effective, (q.0, q.1.0, q.1.1, q.1.2, q.1.3, q.1.4, ans,
+        let ans2 = rw w.in-Ok.is at solved2 in
+        rw w.value-is (asked, (speed, acc, effective, (q.0, q.1.0, q.1.1, q.1.2, q.1.3, q.1.4, (ans, ans2),
             (refl, flip_is, k.to_bits-p0.ensures.value, k.to_bits-v0.ensures.value, k.to_bits-a0.ensures.value,
              k.to_bits-pf.ensures.value, k.to_bits-vf.ensures.value, k.to_bits-af.ensures.value,
              k.to_bits-j.ensures.value, refl, refl, refl, refl, refl, refl))))
@@ -129,9 +140,55 @@ plan-position_jerk-returns-clause-row k =
         rw e.value-is (elim e.match-fastest_between-in-Err.branch [
           | inl b ↦
             let ans = rw (e.in-Err.is, b.in-InvalidInput.is) at solved in
-            rw b.value-is (inr (speed, acc, effective, ans))
+            let ans2 = rw (e.in-Err.is, b.in-InvalidInput.is) at solved2 in
+            rw b.value-is (inr (speed, acc, effective, (ans, ans2)))
           | inr d ↦
             let ans = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at solved in
-            rw d.value-is (asked, (speed, acc, effective, ans))
+            let ans2 = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at solved2 in
+            rw d.value-is (asked, (speed, acc, effective, (ans, ans2)))
         ])
     ]
+
+pub plan-velocity_swept-returns-clause-row {𝓁} : plan-velocity_swept-returns-clause-row-goal {𝓁}
+plan-velocity_swept-returns-clause-row k =
+    elim k.match-run_case.branch [
+      | inl w ↦
+        let place = subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
+        rw w.value-is (elim w.match-run_case-in-Ok.branch [
+          | inl s ↦
+            let q = s.fields_of-q in
+            let held = s.ranges-fields_of-q in
+            let ans = rw (w.in-Ok.is, s.in-Some.is, q.is) at k.run_case.ensures.answer in
+            let measured = rw (w.in-Ok.is, s.in-Some.is, q.is) at k.run_case.ensures.measured in
+            let bits = s.to_bits-k.ensures.value in
+            let scaled : Scaled (to_bits q.k) (to_bits k.args.input.now.limits.j_max) s.if-zero.scale =
+                elim s.if-zero.branch [
+                  | inl z ↦
+                    inl (subst (λ x. Zero x) bits (s.zero.ensures.value z.if-zero.is), z.scale-is ∙ z.to_bits-scale.ensures.value)
+                  | inr n ↦
+                    inr (subst (λ x. ¬ (Zero x)) bits (s.zero.ensures.back n.if-zero.is),
+                         z-is n.scale-is n.scale.is bits)
+                ] in
+            rw s.value-is (place, k.requires, (q.t, q.r, q.k, (ans, measured), (held.q-t.0, held.q-r.0, held.q-k.0),
+                (s.if-zero.scale, scaled,
+                 (refl, refl, k.to_bits-p0.ensures.value, s.to_bits.ensures.value, refl, refl,
+                  s.to_bits-in-Some.ensures.value, s.to_bits-in-Some-2.ensures.value, refl, refl,
+                  s.to_bits-in-Some-3.ensures.value, s.to_bits-in-Some-4.ensures.value, bits, refl, refl))))
+          | inr n ↦
+            let ans = rw (w.in-Ok.is, n.in-None.is) at k.run_case.ensures.answer in
+            absurd ans.1.lower
+        ])
+      | inr e ↦
+        let place = subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
+        rw e.value-is (elim e.match-run_case-in-Err.branch [
+          | inl b ↦
+            let ans = rw (e.in-Err.is, b.in-InvalidInput.is) at k.run_case.ensures.answer in
+            rw b.value-is (k.requires, inr (inl (ans, tt)))
+          | inr d ↦
+            let ans = rw (e.in-Err.is, d.in-TrajectoryDuration.is) at k.run_case.ensures.answer in
+            rw d.value-is (place, k.requires, (ans, tt))
+        ])
+    ]
+  where
+    z-is : {w s b c : ℕ} → w ≡ s → s ≡ b % 9223372036854775808 → b ≡ c → w ≡ c % 9223372036854775808
+    z-is e f g = e ∙ f ∙ ap (λ x. x % 9223372036854775808) g

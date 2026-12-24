@@ -159,8 +159,9 @@ trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a
 
 **Range and bound status.** The [`velocity_state`](../rattle/velocity_state/NOTES.md) crate implements and
 proves this whole spec (2026-12-23): the range, both errors and the accuracy bounds below, with no axioms or
-unproved modules. Both errors are decided exactly over the dyadic rationals, the edge at `7e3 s` included:
-`ErrorTrajectoryDuration` is returned exactly when `T* > 7e3` and there is no nearby answer. The accuracy bounds are relative or ulp-floored
+unproved modules. `ErrorInvalidInput` is returned exactly when the input is not valid. `ErrorTrajectoryDuration` is
+returned for a valid input only when `T* > 7e3`, compared exactly over the dyadic rationals. The converse is not
+stated: [near a jump](#near-a-jump-of-t) such an input can have an answer. The accuracy bounds are relative or ulp-floored
 (write `u = 2⁻⁵³`): acceleration at most `(1 + 2⁻⁵¹) a_max` (`(1 + 4u) a_max`; exact `a_max` is false because
 each ramp time can round down by one ulp, exceeding it by up to `2.93u` in the sample), final acceleration error
 at most `2⁻⁵¹·a_max = 4u·a_max`, and final velocity error at most

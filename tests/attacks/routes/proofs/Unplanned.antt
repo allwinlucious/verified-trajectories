@@ -1,0 +1,206 @@
+-- `planned` refuses the rows now: it passes on what each solver says of the end of its motion.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.Fractions use //_le_iff
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, total
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, true, ℕ, ◌<◌ as ◌<ₙ◌, ◌≡◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleTriples.Tests use T
+from Rattle.attack_routes.crate.proofs.Refused use apart, word
+from Rattle.attack_routes.crate.proofs.Sweeping use Fit, nought-val, number, speck-val, zero-zero
+from Rattle.attack_routes.crate.proofs.Waiting use limit-cap, limit-one, limit-wide, move-is, not-raised, slow-is, way-is, zero-is, zero-within, limit-up
+from Rattle.attack_routes.specs use
+    Asks, cap, general-row, gentle, goal, least, moving-row, part, position-row, short, slow, swept-row, two, velocity-row, wait, way, wide
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Planned, PlannedAt, Relaxed, Settled, Within, flag, infinity, one, value
+from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
+from Rattle.position_jerk_general.specs use FindsBetween, between, scale
+from Rattle.attack_position_jerk_general.specs.Lemmas.Rest use nowhere
+from Rattle.attack_routes.crate.proofs.Counting use at-rest, far-enough
+from Rattle.position_jerk_general.specs.Model use arrive, decide
+from Rattle.position_jerk_general.specs.Solve use
+    Found, Words, bisect, finish, floor, least_time, plain, row, row_cruise, row_flat, row_held, row_ramp, solve
+use Rattle.position_state.specs as P
+use Rattle.position_jerk_state.specs as M
+use Rattle.scurve.specs as C
+use Rattle.velocity_state.specs as V
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ½, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as R
+from reals.Rational.Rat use computes, ◌//◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌
+
+absurdly : 𝟙 ≤ 𝟘 {R = ℝ} → ⊥
+absurdly bad =
+    let far : rat {R = ℝ} (1 // 1) ≤ rat (0 // 1) = lin bad (reify atom) unfold follows in tt in
+    omega ((//_le_iff 1 1 0 1 omega omega).0 (rat_reflects _ _ far))
+
+-- What the control and the jerk limit of an input choose.
+pub chosen : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → eqb (to_bits i.limits.j_max) infinity ≡ u
+    → Planned i (Ok tr) → PlannedAt c u i (Ok tr)
+chosen c u i tr control limited plans =
+    subst (λ b. PlannedAt c b i (Ok tr)) limited (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) control plans)
+
+pub upward : (down : Bool) → 0 ≡ flag down → down ≡ false
+upward false _ = refl
+upward true e = absurd (omega e)
+
+-- A state within its limit leaves the limit as it is.
+kept-limit : (x a r : ℕ) → Within x a → Relaxed x a r → r ≡ a
+kept-limit x a r h (inl (_, e)) = e
+kept-limit x a r h (inr (inl (not, _, _))) = absurd (not h)
+kept-limit x a r h (inr (inr (not, _, _))) = absurd (not h)
+
+velocity-at : V.ExactAt (R.◌-◌ (value goal) (value 0)) 0 0 cap one (Ok (0, wait, 0, false)) → ⊥
+velocity-at (r, h, s, (r0, h0, s0, _, _, _, ends), _, r1, h1, s1) =
+    let up : r ≤ V.F 1 = total _ _ r1.1 in
+    let held : h ≤ 𝟙 = lin (total _ _ h1.1) (reify atom) unfold follows in tt in
+    let down : s ≤ V.F 1 = total _ _ s1.1 in
+    absurdly
+      (lin (multiple (rat (1000000000000000 // 1)) (of_≡ ends) & (r0 ✕ up) & (r0 ✕ held) & (r0 ✕ down) & up) (reify atom) unfold follows in tt)
+
+-- From rest to rest no other change stands for the one asked for.
+velocity-moves : V.Exact 0 0 goal 0 cap one (Ok (0, wait, 0, false)) → ⊥
+velocity-moves (d, inl own, _, exact, _) = velocity-at (subst (λ x. V.ExactAt x 0 0 cap one (Ok (0, wait, 0, false))) own exact)
+velocity-moves (d, inr aside, _, _, _) = at-rest _ d _ _ _ zero-is aside.0
+
+pub velocity-unplanned : (i : input-Input) → Asks i false (0, 0, 0, goal, one, cap, one) → Planned i (Ok velocity-row) → ⊥
+velocity-unplanned i e plans =
+    elim (chosen Velocity false i velocity-row e.0 (word _ _ _ e.9 refl) plans) [
+      | inr swept ↦ apart 1 6 refl swept.2.5.2.0
+      | inl (_, (most, limit, (r, h, s, down, solved, holds))) ↦
+        let c = kept-limit 0 cap most (zero-within cap limit-cap omega) (transport (λ n. Relaxed (e.3 n) (e.8 n) most) limit) in
+        velocity-moves
+          (transport (λ n. V.Exact (e.2 n) (e.3 n) (e.5 n) (e.6 n) (c n) (e.9 n)
+              (Ok (sym holds.10 n, sym holds.11 n, sym holds.12 n, upward down holds.1 n))) solved.1)
+    ]
+
+position-at : P.ExactAt (value goal) 0 0 cap one (Ok (0, wait, 0, false)) → ⊥
+position-at (r, h, s, (r0, h0, s0, _, _, _, ends), _, r1, h1, s1) =
+    let up : r ≤ P.F 1 = total _ _ r1.1 in
+    let held : h ≤ 𝟙 = lin (total _ _ h1.1) (reify atom) unfold follows in tt in
+    let down : s ≤ P.F 1 = total _ _ s1.1 in
+    absurdly
+      (lin (multiple (rat (1000000000000000 // 1)) (of_≡ ends) & (r0 ✕ up) & (r0 ✕ held) & (r0 ✕ down) & up) (reify atom) unfold follows in tt)
+
+position-moves : P.WordsAt (scale 0 goal) (value goal) 0 0 cap one (Ok (0, wait, 0, false)) → ⊥
+position-moves (d, inl own, _, exact, _) = position-at (subst (λ x. P.ExactAt x 0 0 cap one (Ok (0, wait, 0, false))) own exact)
+position-moves (d, inr aside, _, _, _) = at-rest _ d _ _ _ zero-is aside.0
+
+pub position-unplanned : (i : input-Input) → Asks i true (0, 0, goal, 0, cap, one, infinity) → Planned i (Ok position-row) → ⊥
+position-unplanned i e plans =
+    elim (chosen Position true i position-row e.0 (word _ _ _ e.9 refl) plans) [
+      | inr (_, _, _, _, (_, _, _, _, _, holds, _), _, _) ↦ apart 2 5 refl holds.0
+      | inl (most, asked, (r, h, s, down, _, _, exact, holds)) ↦
+        let c = kept-limit 0 cap most (zero-within cap limit-cap omega) (transport (λ n. Relaxed (e.2 n) (e.7 n) most) asked.5) in
+        position-moves
+          (transport (λ n. P.WordsAt (scale (e.1 n) (e.4 n)) (sym (move-is i e) n) (e.2 n) (e.5 n) (c n) (e.8 n)
+              (Ok (sym holds.10 n, sym holds.11 n, sym holds.12 n, upward down holds.1 n))) exact)
+    ]
+
+-- The general solver finds two ramps of 2^-7 s there.
+found : solve (between 0 short) (value 0) (value 0) (value 0) (value 0) (value wide) (value wide) (value one)
+    ≡ some (false, (4575657221408423936, 4575657221408423936, 0, 0, 0))
+unfolding decide arrive solve finish row row_cruise row_ramp row_held row_flat least_time floor plain bisect
+found = unfold computes in refl
+
+first : Found → ℕ
+first none = 0
+first (some (_, p)) = p.0
+
+other : (p : ℕ) → p ≡ 0 → ◌≡◌ {A = Found} (some (false, (4575657221408423936, 4575657221408423936, 0, 0, 0))) (some (false, (p, 0, part, 0, 0))) → ⊥
+unfolding first
+other p z e = let same : 4575657221408423936 ≡ p = ap first e in absurd (omega only (same, z))
+
+kept-speed : (v0 v j most speed : ℕ) → R.◌≤◌ R.𝟘 (value j) → R.◌≤◌ R.𝟘 (value v0) → R.◌≤◌ (value v0) (value most)
+    → Settled v0 0 v j most speed → speed ≡ most
+kept-speed v0 v j most speed j0 low high (inr (_, e)) = e
+kept-speed v0 v j most speed j0 low high (inl (raise, _)) = absurd (not-raised v0 v j most j0 low high raise)
+
+pub general-unplanned : (i : input-Input) → Asks i true (0, 0, short, 0, wide, wide, one) → Planned i (Ok general-row) → ⊥
+general-unplanned i e plans =
+    elim (chosen Position false i general-row e.0 (word _ _ _ e.9 refl) plans) [
+      | inr (inl (_, _, _, _, _, _, (_, _, _, _, _, _, rows), _)) ↦ elim rows [
+          | inl still ↦ apart 3 4 refl still.1.0
+          | inr goes ↦ apart 3 4 refl goes.1.0
+        ]
+      | inr (inr (_, _, _, (_, (_, _, _, (_, _, _, _, _, _, _, holds))), _)) ↦ apart 3 4 refl holds.0
+      | inl (_, (speed, acc, (limit, (most, relaxed, settles)), (down, p, z, h, k, c, solved, holds))) ↦
+        let inside = zero-within wide limit-wide omega in
+        let a = kept-limit 0 wide acc inside (transport (λ n. Relaxed (e.3 n) (e.8 n) acc) limit) in
+        let m = kept-limit 0 wide most inside (transport (λ n. Relaxed (e.2 n) (e.7 n) most) relaxed) in
+        let v = kept-speed 0 wide one wide speed (limit-up one limit-one) (Q.lin zero-is (reify Q.atom) unfold Q.follows in tt)
+              (Q.lin (Q.◌&◌ zero-is (limit-up wide limit-wide)) (reify Q.atom) unfold Q.follows in tt)
+              (transport (λ n. Settled (e.2 n) (e.3 n) (e.7 n) (e.9 n) (m n) speed) settles) in
+        let there : FindsBetween 0 short 0 0 0 0 wide wide one (Ok (false, (0, 0, part, 0, 0))) =
+          transport (λ n. FindsBetween (e.1 n) (e.4 n) (e.2 n) (e.3 n) (e.5 n) (e.6 n) (v n) (a n) (e.9 n)
+            (Ok (upward down holds.1 n, (sym holds.10 n, sym holds.11 n, sym holds.12 n, sym holds.13 n, sym holds.14 n)))) solved.1 in
+        let e' = there.3.0 in
+        elim there.3.1 [
+          | inl own ↦ other 0 refl (sym found ∙ ap (λ x. solve x (value 0) (value 0) (value 0) (value 0) (value wide) (value wide) (value one)) (sym own) ∙ there.3.3)
+          | inr aside ↦ nowhere (between 0 short) e' (scale 0 short) (value 0) (value 0) (value 0) (value 0) (value wide) (value wide) (value one)
+              (false, (0, 0, part, 0, 0)) zero-is zero-is zero-is zero-is aside
+        ]
+    ]
+
+-- Going on at the speed 2^-30 for 2 s covers 2^-29.
+moves-on : (d t s z k : ℝ) → rat (256 // (2 ^ 29)) ≤ d → t ≡ rat (2 // 1) → s ≡ rat (1 // (2 ^ 30)) → z ≡ 𝟘
+    → M.Arrives d s s z z t z z k → ⊥
+moves-on d t s z k ed et es ez arrives =
+    let q = rat {R = ℝ} (1 // (2 ^ 30)) in
+    let run : M.Arrives d q q 𝟘 𝟘 (rat (2 // 1)) 𝟘 𝟘 k = transport (λ n. M.Arrives d (es n) (es n) (ez n) (ez n) (et n) (ez n) (ez n) k) arrives in
+    let x = run q (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+        (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+        (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let scale : 𝟘 ≤ rat {R = ℝ} ((2 ^ 22) // 1) = lin tt (reify atom) unfold follows in tt in
+    absurdly (lin ((scale ✕ x.2) & (scale ✕ ed)) (reify atom) unfold follows in tt)
+
+pub moving-unplanned : (i : input-Input) → Asks i true (0, slow, way, slow, wide, one, gentle) → Planned i (Ok moving-row) → ⊥
+moving-unplanned i e plans =
+    elim (chosen Position false i moving-row e.0 (word _ _ _ e.9 refl) plans) [
+      | inl (_, (_, _, _, (_, _, _, _, _, _, _, holds))) ↦ apart 4 3 refl holds.0
+      | inr (inl (_, _, _, z, _, _, _, _)) ↦ omega (z, e.2)
+      | inr (inr (d, _, moves, (_, (_, _, _, (r1, h1, c, r2, h2, down, solved, holds))), _)) ↦
+        let far : value d ≡ 257 // (2 ^ 29) =
+          moves.3 ∙ (λ n. R.◌-◌ ((ap value e.4 ∙ way-is) n) ((ap value e.1 ∙ zero-is) n)) ∙ Q.ring (reify Q.atom) (unfold Q.alike in tt) in
+        let zero = ap (λ x. rat {R = ℝ} x) zero-is in
+        let long = ap (λ x. rat {R = ℝ} x) Rattle.attack_routes.crate.proofs.Waiting.two-is in
+        let n = solved.1.0 in
+        let near = far-enough (value d) (value n) _ far (elim solved.1.1 [ inl own ↦ inl (ap value own) | inr aside ↦ inr aside.1 ]) in
+        moves-on (M.F n) (M.F two) (M.F slow) (M.F 0) (M.face down (M.F gentle)) (rat_mono _ _ near) long (ap rat slow-is) zero
+          (transport (λ m. M.Arrives (M.F n) (M.F (e.2 m)) (M.F (e.5 m)) (M.F (sym holds.10 m)) (M.F (sym holds.11 m)) (M.F (sym holds.12 m))
+              (M.F (sym holds.13 m)) (M.F (sym holds.14 m)) (M.face down (M.F (e.9 m)))) solved.1.4)
+    ]
+
+-- scurve's own answer ends within ten roundings of the change.
+still-short : (t k : R.ℚ) → ¬ (R.◌≤◌ (R.abs (R.◌-◌ (C.v_end R.𝟘 t R.𝟘 k) (1 // (2 ^ 901))))
+    (R.◌*◌ (R.◌*◌ (R.nat 10) C.ε) (R.abs (R.◌-◌ (1 // (2 ^ 901)) R.𝟘))))
+still-short t k h =
+    let stays : C.v_end R.𝟘 t R.𝟘 k ≡ R.𝟘 = Q.ring (reify Q.atom) unfold Q.alike in tt in
+    let far : ¬ (R.◌≤◌ (R.abs (R.◌-◌ R.𝟘 (1 // (2 ^ 901)))) (R.◌*◌ (R.◌*◌ (R.nat 10) C.ε) (R.abs (R.◌-◌ (1 // (2 ^ 901)) R.𝟘)))) =
+      unfold computes in (λ bad. bad) in
+    far (subst (λ z. R.◌≤◌ (R.abs (R.◌-◌ z (1 // (2 ^ 901)))) (R.◌*◌ (R.◌*◌ (R.nat 10) C.ε) (R.abs (R.◌-◌ (1 // (2 ^ 901)) R.𝟘)))) stays h)
+
+pub swept-unplanned : (i : input-Input) → Asks i false (0, 0, 0, least, one, one, one) → Fit i → (t : ℕ) → Planned i (Ok (swept-row t)) → ⊥
+swept-unplanned i e fit w plans =
+    elim (chosen Velocity false i (swept-row w) e.0 (word _ _ _ e.9 refl) plans) [
+      | inl (_, (_, _, (_, _, _, _, _, holds))) ↦ apart 6 1 refl holds.0
+      | inr (_, _, (t, r, k, solved, held, (_, _, holds))) ↦
+        let v0 = ap val (number _ 0 fit.0 e.2) ∙ nought-val in
+        let vf = ap val (number _ least fit.1 e.5) ∙ speck-val in
+        let r0 = ap val (number r 0 held.1 (sym holds.10)) ∙ nought-val in
+        let differ : ¬ (val i.current.v ≡ val i.target.v) = λ same.
+              let h : R.𝟘 ≡ 1 // (2 ^ 901) = sym v0 ∙ same ∙ vf in Q.lin h (reify Q.atom) unfold Q.follows in tt in
+        let full : C.Full i.current.v i.target.v i.limits.a_max i.limits.j_max (Ok (t, r, k)) =
+          subst (λ b. C.Measured b i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) (Ok (some (t, r, k)))) zero-zero solved.1 in
+        still-short (val t) (val k)
+          (transport (λ n. R.◌≤◌ (R.abs (R.◌-◌ (C.v_end (v0 n) (val t) (r0 n) (val k)) (vf n)))
+              (R.◌*◌ (R.◌*◌ (R.nat 10) C.ε) (R.abs (R.◌-◌ (vf n) (v0 n))))) (full differ).1)
+    ]

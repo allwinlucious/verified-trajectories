@@ -2,7 +2,7 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin
 from RattleFloats.Value use IsFinite, val
 from RattleIntegers.Integer use negsuc
-from Rattle.position.specs use Inputs, Duration, Timing, Limits, Reaches, Capacity, P_TOL, maximum,
+from Rattle.position.specs use Inputs, Duration, Timing, Limits, Reaches, Capacity, P_TOL,
     minimum, unit, zero, t_hi
 from Rattle.position.crate.proofs.Arithmetic use Bound, Rel, Round, Wide, ε, δ, cancel, duration,
     limit, quotient, quotient-bounds, relative, zero-val, t-hi-val
@@ -12,7 +12,7 @@ from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, neg, ◌*◌, �
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Bool use false
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 from native.Rat use ≤_dec
 from std.Logic use inl, inr
 from Prim.Native.Nat use ◌^◌
@@ -26,7 +26,7 @@ margin = nat 1 + nat 10 * unit
 
 -- What the profiles miss the distance by, at most.
 abbrev pub slack : ℚ → ℚ
-slack d = (23 // 2) * ε * d + 1 // (2 ^ 74)
+slack d = (23 // 2) * ε * d + 1 // (2 ^ 900)
 
 abbrev pub limit_lo : ℚ
 limit_lo = 9 // 10000000
@@ -53,7 +53,6 @@ pub reaches : (t r k d : Float) → 𝟘 ≤ val d
     → neg (slack (val d)) ≤ val k * val r * (val t - val r) - val d
     → val k * val r * (val t - val r) - val d ≤ slack (val d)
     → Reaches d (t, r, k)
-unfolding maximum
 reaches t r k d d0 lo hi =
     let x = val k * val r * (val t - val r) - val d in
     let close : abs x ≤ slack (val d) = elim (≤_dec 𝟘 x) [
@@ -61,17 +60,15 @@ reaches t r k d d0 lo hi =
       | inr nonpos ↦ rw (O.abs_of_nonpos ℚ_algebra x (lin nonpos (reify atom) unfold follows in tt))
           (lin lo (reify atom) unfold follows in tt)
     ] in
-    let p = 1 // (2 ^ 64) in
-    let q = nat 12 * unit * val d in
-    let under : abs x < maximum p q = elim (≤_dec p q)
-        as (λ test. abs x < (elim test [ inl _ ↦ q | inr _ ↦ p ])) [
+    let under : abs x < P_TOL d = elim (≤_dec (1 // (2 ^ 74)) (val d))
+        as (λ test. abs x < (elim test [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 74) ])) [
       | inl big ↦ lin (close & big) (reify atom) unfold follows in tt
       | inr small ↦ lin (close & small & d0) (reify atom) unfold follows in tt
     ] in
     (under, ring (reify atom) unfold alike in tt)
 
 pub stationary : (t d v a : Float)
-    → 𝟘 ≤ val t → val t ≤ val t_hi → 𝟘 ≤ val a → 𝟘 ≤ val v → 𝟘 ≤ val d → val d ≤ 1 // (2 ^ 74)
+    → 𝟘 ≤ val t → val t ≤ val t_hi → 𝟘 ≤ val a → 𝟘 ≤ val v → 𝟘 ≤ val d → val d < 1 // (2 ^ 74)
     → Limits v a (t, zero, zero) × Timing (t, zero, zero) × Reaches d (t, zero, zero)
 stationary t d v a t0 tmax a0 v0 d0 close =
     let z = zero-val in
@@ -79,13 +76,20 @@ stationary t d v a t0 tmax a0 v0 d0 close =
     let area : val zero * val zero * (val t - val zero) ≡ 𝟘 =
       lin (multiple (val t - val zero) peak) (reify atom) unfold follows in tt in
     let m0 : 𝟘 ≤ margin = unfold computes in tt in
-    let e0 : 𝟘 ≤ (23 // 2) * ε = unfold computes in tt in
+    let x = val zero * val zero * (val t - val zero) - val d in
+    let missed : abs x ≡ val d =
+      O.abs_of_nonpos ℚ_algebra x (lin (area & d0) (reify atom) unfold follows in tt)
+      ∙ (λ n. neg (area n - val d)) ∙ ring (reify atom) unfold alike in tt in
+    let under : val d < P_TOL d = elim (≤_dec (1 // (2 ^ 74)) (val d))
+        as (λ test. val d < (elim test [ inl _ ↦ nat 12 * unit * val d | inr _ ↦ 1 // (2 ^ 74) ])) [
+      | inl big ↦ absurd (close big)
+      | inr small ↦ close
+    ] in
     ((lin z (reify atom) unfold follows in tt, lin (z & a0) (reify atom) unfold follows in tt,
       lin (peak & m0 ✕ v0) (reify atom) unfold follows in tt),
      (lin t0 (reify atom) unfold follows in tt, tmax,
       lin z (reify atom) unfold follows in tt, lin (t0 & z) (reify atom) unfold follows in tt),
-     reaches t zero zero d d0 (lin (area & close & e0 ✕ d0) (reify atom) unfold follows in tt)
-       (lin (area & d0 & e0 ✕ d0) (reify atom) unfold follows in tt))
+     (subst (λ y. y < P_TOL d) (sym missed) under, ring (reify atom) unfold alike in tt))
 
 pub speed-quotient : (x y : Float) → Bound x 𝟘 (nat (2 ^ 43)) → Bound y limit_lo limit_hi
     → Round (cruise x y) (val x / val y)

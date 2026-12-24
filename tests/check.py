@@ -24,7 +24,7 @@ from common import (
     A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
     KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_FLOOR, POSITION_MARGIN, POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
+    POSITION_MARGIN, POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
     T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
@@ -152,7 +152,7 @@ def position_result(case, status, fields):
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
     require(0 <= k <= a_max, "acceleration over limit")
     require(k*r <= POSITION_PEAK * v_max, "peak over limit")
-    require(abs(k*r*(t-r) - d) < max(POSITION_FLOOR, 12*U*d), "profile misses its target")
+    require(abs(k*r*(t-r) - d) < (12*U*d if d >= POSITION_STILL else POSITION_STILL), "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:

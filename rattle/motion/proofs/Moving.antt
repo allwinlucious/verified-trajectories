@@ -4,10 +4,12 @@ from RattleGenerated.Prelude use Bool, List, Ok, ℕ, ⊤, [], ◌∷◌, ◌%�
 from Rattle.motion.specs use
     value, mag, Size, Zero, Holds, Unaccelerated, Moves, PositionJerkAsked, Effective, Accelerates, Speeds,
     Jerks, Scale, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit, v-target, a-target, p-target, p-start,
-    initial, reached, full, jerking, State3, advance, sign, signed, flag, first, last, length-of, Ends-a, Ends-v,
+    knot, Slow, MovingCounts, Counts, displacement, v-start, initial, reached, full, jerking, State3, advance, sign, signed, flag, first, last, length-of, Ends-a, Ends-v,
     Ends-p, Lasting, atleast-one, six-jj, p0_of, pf_of, velocity_row, Phase
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
-from Rattle.position_jerk_state.specs use Safe, Inputs, Physical, face
+from Rattle.motion.crate.proofs.Down use nth, unscaled
+from Rattle.position_jerk_state.specs use Arrived, Aside, Jump, Safe, Inputs, Physical, face
+from Rattle.ramps.specs use scale as ends
 from Rattle.motion.crate.proofs.Words use zero-of, zero-word
 from Rattle.motion.crate.proofs.Path use phases, Lengths, Along, Jerky, run, at-row, length-is, sum, jerks
 from Rattle.motion.crate.proofs.Finish use
@@ -30,9 +32,11 @@ from native.Rat use total, ≤_antisymm, mul-inv_of_pos, inv-pos
 from Prim.Native.Nat use ◌^◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat
+from reals.Field.CompleteField use neg, rat, ◌≤◌
+from RattleFloats.Proofs.Real use rat_mono
 from reals.Rational.Rat use ℚ, inv, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, true
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 same : (a : ℚ) → ◌≡◌ {A = ℝ} (rat a) (rat a)
@@ -102,7 +106,11 @@ Proved i tr =
        × Ends-v tr (v-target i)
            ((8 // (2 ^ 52)) ⊠ value speed ⊞ (10000000 // (2 ^ 1074)) ⊠ atleast-one (value speed))
        × Lasting tr (λ T. Ends-p tr (p-target i)
-           ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value speed))))
+           ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value speed)))
+       × ((x : ℚ) × MovingCounts i (value acc) x
+          × ((s : ℚ) → Slow i tr s
+             → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ s ⊞ (1 // (2 ^ 1000)))
+               × Lasting tr (λ T. Ends-p tr (p-start i ⊞ x) ((8 // (2 ^ 52)) ⊠ (s ⊠ T) ⊞ (1 // (2 ^ 1000)))))))
     × Scale tr × Holds-exact i tr × Holds-target i tr
 
 pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position → Unaccelerated i
@@ -113,10 +121,14 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → Inputs m (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max)
     → Safe m (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max)
         (r1, h1, c, r2, h2, down)
+    → (n : ℕ) → (n ≡ m) ⊎ Aside (ends (p0_of i) (pf_of i)) (value m) (value n) (to_bits i.current.v) (to_bits i.target.v) speed acc
+        (to_bits i.limits.j_max) (r1, h1, c, r2, h2, down)
+    → Arrived n (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max)
+        (Ok (r1, h1, c, r2, h2, down))
     → Holds tr 4 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
         (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 r1 h1 c r2 h2
     → Proved i tr
-safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2 h2 down inputs solved hold =
+safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2 h2 down inputs solved n which arrived hold =
     let J = value (to_bits i.limits.j_max) in
     let A = value acc in
     let V = value speed in
@@ -379,16 +391,16 @@ safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2
             (λ n. (ap (λ x. x.0) end ∙ as7) n ⊟ af-is0 n) ∙ ring (reify atom) (unfold alike in tt) in
         subst (λ x. Size x Q0) (sym miss)
             (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt) in
-    let ends-v : Ends-v tr (v-target i) vtol =
+    let near-v : (w : ℚ) → Size (p2 ⊟ vf) w → Ends-v tr (v-target i) w =
+      λ w close.
         let miss : (reached tr).1 ⊟ value tr.j ⊠ vf ≡ J ⊠ (p2 ⊟ vf) =
             (λ n. (ap (λ x. x.1) end ∙ ws7 ∙ E-is) n ⊟ j-is n ⊠ vf) ∙ ring (reify atom) (unfold alike in tt) in
-        let width : value tr.j ⊠ vtol ≡ J ⊠ vtol = ap (λ y. y ⊠ vtol) j-is in
-        let tight : Size (J ⊠ (p2 ⊟ vf)) (J ⊠ vtol) = scale-size (p2 ⊟ vf) vtol J J0 (off-low, off-high) in
-        subst (λ x. Size x (value tr.j ⊠ vtol)) (sym miss)
+        let width : value tr.j ⊠ w ≡ J ⊠ w = ap (λ y. y ⊠ w) j-is in
+        let tight : Size (J ⊠ (p2 ⊟ vf)) (J ⊠ w) = scale-size (p2 ⊟ vf) w J J0 close in
+        subst (λ x. Size x (value tr.j ⊠ w)) (sym miss)
             (subst (λ y. Size (J ⊠ (p2 ⊟ vf)) y) (sym width) tight) in
-    let lasting : Lasting tr (λ T. Ends-p tr (p-target i)
-            ((8 // (2 ^ 52)) ⊠ (V ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one V)) =
-        λ T long.
+    let near-p : (y : ℚ) (w : ℚ → ℚ) → Size (disp ⊟ y) (w T') → Lasting tr (λ T. Ends-p tr (p-start i ⊞ y) (w T)) =
+        λ d w close T long.
             let I = inv J in
             let one : J ⊠ I ≡ 1 // 1 = mul-inv_of_pos J Jpos in
             let total-is : J ⊠ T ≡ J ⊠ T' =
@@ -404,9 +416,6 @@ safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2
             let kk0 : Q0 ≼ kk = lin (J0 ✕ J0) (reify atom) unfold follows in tt in
             let q0-is : q0 ≡ kk ⊠ p0 =
                 (λ n. (6 // (2 ^ 0)) ⊠ (j-is n ⊠ j-is n ⊠ value (hold.2 n))) ∙ ring (reify atom) (unfold alike in tt) in
-            let move : d ≡ pf ⊟ p0 = moves.3 in
-            let pf-move : pf ≡ p0 ⊞ d =
-                ring (reify atom) (unfold alike in tt) ∙ ap (λ y. p0 ⊞ y) (sym move) in
             let q7 : (reached tr).2 ≡ kk ⊠ p0 ⊞ kk ⊠ disp =
                 let tidy : (6 // (2 ^ 0)) ⊠ (Ramp W0 (J ⊠ p1) ((2 // 1) ⊠ a1 ⊞ b1) ⊞ (J ⊠ p1) ⊠ g1
                              ⊞ Ramp (J ⊠ p1) (J ⊠ p2) ((2 // 1) ⊠ a2 ⊞ b2)) ≡ kk ⊠ disp =
@@ -419,14 +428,45 @@ safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2
                          ⊞ Ramp (U-is n) (E-is n) ((2 // 1) ⊠ a2 ⊞ b2) in
                 ap (λ x. x.2) (end ∙ is7) ∙ found.14
                 ∙ (λ n. q0-is n ⊞ (ap (λ y. (6 // (2 ^ 0)) ⊠ y) swap ∙ tidy) n) in
-            let miss : (reached tr).2 ⊟ six-jj tr ⊠ pf ≡ kk ⊠ (disp ⊟ d) =
-                (λ n. q7 n ⊟ jj n ⊠ pf-move n) ∙ ring (reify atom) (unfold alike in tt) in
-            let bound = (8 // (2 ^ 52)) ⊠ (V ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one V in
-            let width : six-jj tr ⊠ bound ≡ kk ⊠ ptol =
-                λ n. jj n ⊠ ((8 // (2 ^ 52)) ⊠ (V ⊠ T-is n) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one V) in
-            let tight : Size (kk ⊠ (disp ⊟ d)) (kk ⊠ ptol) = scale-size (disp ⊟ d) ptol kk kk0 (d-low, d-high) in
-            subst (λ x. Size x (six-jj tr ⊠ bound)) (sym miss)
+            let miss : (reached tr).2 ⊟ six-jj tr ⊠ (p0 ⊞ d) ≡ kk ⊠ (disp ⊟ d) =
+                (λ n. q7 n ⊟ jj n ⊠ (p0 ⊞ d)) ∙ ring (reify atom) (unfold alike in tt) in
+            let width : six-jj tr ⊠ w T ≡ kk ⊠ w T' = λ n. jj n ⊠ w (T-is n) in
+            let tight : Size (kk ⊠ (disp ⊟ d)) (kk ⊠ w T') = scale-size (disp ⊟ d) (w T') kk kk0 close in
+            subst (λ x. Size x (six-jj tr ⊠ w T)) (sym miss)
                 (subst (λ y. Size (kk ⊠ (disp ⊟ d)) y) (sym width) tight) in
+    let ends-v = near-v vtol (off-low, off-high) in
+    let wide : ℚ → ℚ = λ T. (8 // (2 ^ 52)) ⊠ (V ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one V in
+    let back : p0 ⊞ d ≡ pf = ap (λ y. p0 ⊞ y) moves.3 ∙ ring (reify atom) (unfold alike in tt) in
+    let lasting = subst (λ y. Lasting tr (λ T. Ends-p tr y (wide T))) back (near-p d wide (d-low, d-high)) in
+    -- the end, next to the motion's own speeds, where the displacement of the word n counts
+    let x = value n in
+    let counts : MovingCounts i A x =
+        subst (λ y. Counts (Jump y x v0 vf A J) y x (ends (p0_of i) (pf_of i))) moves.3
+            (elim which [ inl own' ↦ inl (ap value own') | inr aside ↦ inr (aside.0, aside.1) ]) in
+    let own : (σ : ℚ) → Slow i tr σ
+            → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ σ ⊞ (1 // (2 ^ 1000)))
+              × Lasting tr (λ T. Ends-p tr (p-start i ⊞ x) ((8 // (2 ^ 52)) ⊠ (σ ⊠ T) ⊞ (1 // (2 ^ 1000)))) =
+        λ σ slow.
+            let plain : (x : ℚ) → Size (J ⊠ x) (value tr.j ⊠ σ) → Size x σ =
+                λ x size. unscaled J x σ Jpos (subst (λ y. Size (J ⊠ x) (y ⊠ σ)) j-is size) in
+            let k0 : Size v0 σ =
+                plain v0 (subst (λ x. Size x (value tr.j ⊠ σ)) (ap (λ x. x.1) s0-is) (slow.1 0 omega)) in
+            let at3 : knot tr 3 ≡ s3 = λ n. full (nth 2 (is n)) (full (nth 1 (is n)) (full (nth 0 (is n)) s0)) in
+            let k3 : Size p1 σ =
+                plain p1 (subst (λ x. Size x (value tr.j ⊠ σ)) (ap (λ x. x.1) at3 ∙ ws3 ∙ U-is) (slow.1 3 omega)) in
+            let real : (x : ℚ) → Size x σ → (neg (rat σ) ≤ rat {R = ℝ} x) × (rat {R = ℝ} x ≤ rat σ) =
+                λ x size. (subst (λ y. y ≤ rat x) (sym (rneg (same σ))) (rat_mono _ _ size.0), rat_mono _ _ size.1) in
+            let sv = real v0 k0 in
+            let sf = real vf slow.0 in
+            let s1' = real p1 k3 in
+            let near = arrived (rat σ) sv.0 sv.1 sf.0 sf.1
+                  (subst (λ y. neg (rat σ) ≤ y) (sym p1r) s1'.0) (subst (λ y. y ≤ rat σ) (sym p1r) s1'.1) in
+            let least = same (1 // (2 ^ 1000)) in
+            let vr = radd (rmul (same (8 // (2 ^ 52))) (same σ)) least in
+            let pr = radd (rmul (same (8 // (2 ^ 52))) (rmul (same σ) tr')) least in
+            (near-v _ (down-to (rneg vr) (rsub p2r (same vf)) near.0, down-to (rsub p2r (same vf)) vr near.1),
+             near-p x (λ T. (8 // (2 ^ 52)) ⊠ (σ ⊠ T) ⊞ (1 // (2 ^ 1000)))
+               (down-to (rneg pr) (rsub dispr (same x)) near.2, down-to (rsub dispr (same x)) pr near.3)) in
     -- the limits that the input gives
     let acc0 : Q0 ≼ a-limit i = lin (asked.1.0) (reify atom) unfold follows in tt in
     let near-a : A ≼ over 1 (10 ^ 12) (a-limit i) =
@@ -448,7 +488,7 @@ safe i tr fit control unaccelerated m moves asked speed acc effective r1 h1 c r2
         wider-accelerates tr AA _ accel (lin (near-a & acc0) (reify atom) unfold follows in tt) in
     let fastest' : Speeds tr (over 2 (10 ^ 12) (v-limit i)) =
         wider-speeds tr B _ scale speed' (lin (near-v & v-some) (reify atom) unfold follows in tt) in
-    (widest, fastest', (speed, acc, effective, accel, speed', jerk, ends-a, ends-v, lasting),
+    (widest, fastest', (speed, acc, effective, accel, speed', jerk, ends-a, ends-v, lasting, (x, counts, own)),
      scale, exact-is, targets)
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0

@@ -39,11 +39,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
 import stress  # noqa: E402
-from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, T_HI, WIDE_L_HI, check_least, check_optimal, cmp,
-                    compare_position_jerk_state_time, compare_position_jerk_time, compare_position_state_time,
-                    compare_ramp_time, compare_velocity_state_time, direct_side, down, pjgeneral_bounds,
-                    pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay, pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances,
-                    ramp_side, require, rounded_down_tolerances, up, velocity_state_tolerances)
+from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
+                    check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
+                    compare_position_state_time, compare_ramp_time, compare_velocity_state_time, direct_side, down,
+                    pjgeneral_bounds, pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
+                    pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances, ramp_side, require,
+                    rounded_down_tolerances, up, velocity_state_tolerances)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -100,7 +101,8 @@ def problem(case):
         if af != 0:
             return bad
         late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
-        row = "position" if v0 == vf == 0 and exact_float(d) else "position_state"
+        moves = d == 0 or abs(d) >= POSITION_STILL  # below that, position would not move at all
+        row = "position" if v0 == vf == 0 and exact_float(d) and moves else "position_state"
         return (stress.check.TOO_LONG if late else None), row, cap, Q(a)
     if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
         return bad

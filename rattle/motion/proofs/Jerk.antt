@@ -1,12 +1,15 @@
 -- Velocity control under a jerk limit, row 1: velocity_state's phases r, h, s with the jerk
 -- ±j, 0, ∓j, which motion reads as that solver's spec does.
 from RattleGenerated.Prelude use Bool, Ok, ℕ, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.crate.proofs.Down use nth, rounded, turned, unturned
+from Rattle.velocity_state.specs use Ideal
 from Rattle.motion.specs use
+    Gentle, VelocityCounts, change, knot, v-start, rate-miss, way-miss,
     value, Size, Holds, VelocityJerkAsked, VelocityJerkSolved, VelocityJerkKeeps, Relaxed, Holds-exact, Holds-target,
     Accelerates, Jerks, Scale, over, a-limit, j-limit, v-target, a-target, initial, reached, full, jerking, still,
     State3, length-of, Ends-v, Ends-a, Lasting, atleast-one, signed, flag, first, last, sign, Phase, infinity, advance, exact
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
-from Rattle.velocity_state.specs use face, Physical
+from Rattle.velocity_state.specs use Aside, face, Physical
 from Rattle.motion.crate.proofs.Words use value-one, zero-word, nonneg, either
 from Rattle.motion.crate.proofs.Path use
     phases, Lengths, Along, run, stills, idle-run, idle-lengths, idle-full, at-row, Jerky, idle-jerky, jerks, length-is, sum, cancel
@@ -64,7 +67,7 @@ acc-miss : (down : Bool) (f af : ℚ) → way down ⊠ f ⊟ af ≡ way down ⊠
 acc-miss std.Bool.false f af = ring (reify atom) (unfold alike in tt)
 acc-miss std.Bool.true f af = ring (reify atom) (unfold alike in tt)
 
-speed-miss : (down : Bool) (J R H S a0 v0 vf q0 : ℚ)
+speed-miss : (down : Bool) (J R H S a0 v0 x q0 : ℚ)
     → let w1 = advance (way down) (J ⊠ R) (a0, J ⊠ v0, q0) in
       let w2 = advance Q0 (J ⊠ H) w1 in
       let w3 = advance (qneg (way down)) (J ⊠ S) w2 in
@@ -72,9 +75,9 @@ speed-miss : (down : Bool) (J R H S a0 v0 vf q0 : ℚ)
       let p = b ⊞ J ⊠ R in
       let f = p ⊟ J ⊠ S in
       let v = ((b ⊞ p) ⊠ R ⊞ (p ⊞ f) ⊠ S) ⊠ (1 // 2) ⊞ p ⊠ H in
-      w3.1 ⊟ J ⊠ vf ≡ J ⊠ (way down ⊠ (v ⊟ signed down (vf ⊟ v0)))
-speed-miss std.Bool.false J R H S a0 v0 vf q0 = ring (reify atom) (unfold alike in tt)
-speed-miss std.Bool.true J R H S a0 v0 vf q0 = ring (reify atom) (unfold alike in tt)
+      w3.1 ⊟ J ⊠ (v0 ⊞ x) ≡ J ⊠ (way down ⊠ (v ⊟ signed down x))
+speed-miss std.Bool.false J R H S a0 v0 x q0 = ring (reify atom) (unfold alike in tt)
+speed-miss std.Bool.true J R H S a0 v0 x q0 = ring (reify atom) (unfold alike in tt)
 
 same : (a : ℚ) → ◌≡◌ {A = ℝ} (rat a) (rat a)
 same a = refl
@@ -88,8 +91,8 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × VelocityJerkKeeps i tr × Jerks tr (j-limit i)
       × Scale tr × Holds-exact i tr × Holds-target i tr
 safe i tr fit control cap relaxed asked r h s down solved hold =
-    let inputs = solved.0 in
-    let safe' = solved.1 in
+    let inputs = solved.0.0 in
+    let safe' = solved.0.1 in
     let J = value (to_bits i.limits.j_max) in
     let A = value cap in
     let R = value r in
@@ -217,33 +220,58 @@ safe i tr fit control cap relaxed asked r h s down solved hold =
     -- the end
     let end : reached tr ≡ s3 =
         ap (λ ps. run ps (initial tr)) is ∙ idle-run 4 s3 in
-    let ends-a : Ends-a tr (a-target i) (A ⊠ (1 // (2 ^ 51))) =
+    let near-a : (w : ℚ) → Size (f ⊟ c) w → Ends-a tr (a-target i) w =
+      λ w close.
         let miss : (reached tr).0 ⊟ a-target i ≡ ε ⊠ (f ⊟ c) =
             (λ n. (ap (λ s. s.0) (end ∙ is3) ∙ k.2) n ⊟ af) ∙ acc-miss down f af in
-        let tight : Size (ε ⊠ (f ⊟ c)) (A ⊠ (1 // (2 ^ 51))) =
-            signed-size down (f ⊟ c) (A ⊠ (1 // (2 ^ 51))) (off-low, off-high) in
-        subst (λ x. Size x (A ⊠ (1 // (2 ^ 51)))) (sym miss) tight in
-    let lasting : Lasting tr (λ T'. Ends-v tr (v-target i)
-            ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T') ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap))) =
-        λ T' h.
+        subst (λ x. Size x w) (sym miss) (signed-size down (f ⊟ c) w close) in
+    let near-v : (y : ℚ) (w : ℚ → ℚ) → Size (v ⊟ signed down y) (w T) → Lasting tr (λ T'. Ends-v tr (v-start i ⊞ y) (w T')) =
+        λ y w close T' h.
+            let d = signed down y in
+            let vf = v0 ⊞ y in
             let total-is : length-of tr ≡ J ⊠ T =
                 length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt) in
             let same : J ⊠ T' ≡ J ⊠ T = sym (ap (λ x. x ⊠ T') j-is) ∙ h ∙ total-is in
             let T'-is : T' ≡ T =
                 ≤_antisymm _ _ (cancel T' T J Jpos (lin same (reify atom) unfold follows in tt))
                     (cancel T T' J Jpos (lin same (reify atom) unfold follows in tt)) in
-            let miss : (reached tr).1 ⊟ value tr.j ⊠ v-target i ≡ J ⊠ (ε ⊠ (v ⊟ d)) =
-                (λ n. (ap (λ s. s.1) (end ∙ is3)) n ⊟ j-is n ⊠ vf) ∙ speed-miss down J R H S a0 v0 vf q0 in
-            let tight : Size (ε ⊠ (v ⊟ d)) tol = signed-size down (v ⊟ d) tol (v-low, v-high) in
-            let scaled : Size (J ⊠ (ε ⊠ (v ⊟ d))) (J ⊠ tol) = scale-size _ tol J J0 tight in
-            let tol-is : value tr.j ⊠ ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T')
-                        ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)) ≡ J ⊠ tol =
-                λ n. j-is n ⊠ ((4 // (2 ^ 52)) ⊠ (A ⊠ T'-is n) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one A) in
-            subst (λ x. Size x (value tr.j ⊠ ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T')
-                        ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))) (sym miss)
-                (subst (λ y. Size (J ⊠ (ε ⊠ (v ⊟ d))) y) (sym tol-is) scaled) in
+            let miss : (reached tr).1 ⊟ value tr.j ⊠ vf ≡ J ⊠ (ε ⊠ (v ⊟ d)) =
+                (λ n. (ap (λ s. s.1) (end ∙ is3)) n ⊟ j-is n ⊠ vf) ∙ speed-miss down J R H S a0 v0 y q0 in
+            let tight : Size (ε ⊠ (v ⊟ d)) (w T) = signed-size down (v ⊟ d) (w T) close in
+            let scaled : Size (J ⊠ (ε ⊠ (v ⊟ d))) (J ⊠ w T) = scale-size _ (w T) J J0 tight in
+            let tol-is : value tr.j ⊠ w T' ≡ J ⊠ w T = λ n. j-is n ⊠ w (T'-is n) in
+            subst (λ z. Size z (value tr.j ⊠ w T')) (sym miss)
+                (subst (λ z. Size (J ⊠ (ε ⊠ (v ⊟ d))) z) (sym tol-is) scaled) in
+    let wide : ℚ → ℚ = λ T'. (4 // (2 ^ 52)) ⊠ (A ⊠ T') ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one A in
+    let back : v0 ⊞ (vf ⊟ v0) ≡ vf = ring (reify atom) (unfold alike in tt) in
+    let lasting = subst (λ y. Lasting tr (λ T'. Ends-v tr y (wide T'))) back (near-v (vf ⊟ v0) wide (v-low, v-high)) in
+    -- the end, next to the motion's own accelerations, where the change x counts
+    let x = solved.1.0 in
+    let exactly = solved.1.3 in
+    let counts : VelocityCounts i x = elim solved.1.1 [ inl own' ↦ inl own' | inr aside ↦ inr (aside.0, aside.1) ] in
+    let dx = signed down x in
+    let dxr = rface down (same x) in
+    let own : (σ : ℚ) → Gentle i tr σ
+            → Ends-a tr (a-target i) (rate-miss σ J) × Lasting tr (λ T'. Ends-v tr (v-start i ⊞ x) (way-miss σ J T')) =
+        λ σ gentle.
+            let k0 : Size b σ = turned down a0 σ (subst (λ x. Size x σ) a0-is (gentle.1 0 omega)) in
+            let at1 : knot tr 1 ≡ s1 = λ n. full (nth 0 (is n)) s0 in
+            let at3 : knot tr 3 ≡ s3 = λ n. full (nth 2 (is n)) (full (nth 1 (is n)) (full (nth 0 (is n)) s0)) in
+            let g1 : Size p σ =
+                unturned down p σ (subst (λ x. Size x σ) (ap (λ s. s.0) (at1 ∙ is1) ∙ k.0) (gentle.1 1 omega)) in
+            let g3 : Size f σ =
+                unturned down f σ (subst (λ x. Size x σ) (ap (λ s. s.0) (at3 ∙ is3) ∙ k.2) (gentle.1 3 omega)) in
+            let D0 = face down (rat x) in
+            let whole : Ideal (rat dx) (rat b) (rat c) (rat A) (rat J) exactly.0 exactly.1 exactly.2 =
+                subst (λ x. Ideal x (rat b) (rat c) (rat A) (rat J) exactly.0 exactly.1 exactly.2) dxr
+                    (subst (λ x. Ideal D0 x (rat c) (rat A) (rat J) exactly.0 exactly.1 exactly.2) br
+                        (subst (λ x. Ideal D0 (face down (rat a0)) x (rat A) (rat J) exactly.0 exactly.1 exactly.2) cr
+                            exactly.3)) in
+            let near = rounded b c dx J σ r h s exactly.0 exactly.1 exactly.2 J0 safe'.0 safe'.1 safe'.2 R0 H0 S0
+                  exactly.5 exactly.6 exactly.7 whole.5 whole.6 k0 g1 g3 in
+            (near-a _ near.0, near-v x (way-miss σ J) near.1) in
     let bounded : Accelerates tr (over 1 (2 ^ 51) (value cap)) = subst (Accelerates tr) capq-is accel in
-    (wider-accelerates tr capq _ accel widest, (cap, relaxed, bounded, jerk-bound, ends-a, lasting), jerk-bound,
+    (wider-accelerates tr capq _ accel widest, (cap, relaxed, bounded, jerk-bound, near-a (A ⊠ (1 // (2 ^ 51))) (off-low, off-high), lasting, (x, counts, own)), jerk-bound,
      scale, exact-is, targets)
   where
     velocity-position : Velocity ≡ Position → ⊥
