@@ -13,10 +13,11 @@ duration at least `t_min` and the least cycle count exist. Also proved there (`D
 attained, the braking bound `T_stop`, and the fastest recovery written out (`RecoverySteep.lean` too) when the
 velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`, when the acceleration is
 below `a_min` and the velocity still above `v_max` once it has risen to `a_min`, when only the acceleration is
-outside, and in the mirrors of these, each under the side conditions its theorem states. `Trajectories.MinDuration` gives the finite candidates of the
+outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
+enough (`recoveryTime_isLeast`). `Trajectories.MinDuration` gives the finite candidates of the
 minimum and discrete durations for synchronized groups with symmetric limits and no recovery, and
 `Trajectories.SyncSearch` the search among them. Section 1's envelopes and closed form and its optimality, the
-explicit recovery profile for the remaining cases, the error bounds, kept rests, velocity control after a recovery
+explicit recovery for a narrow velocity range, the error bounds, kept rests, velocity control after a recovery
 and every float-level guarantee are to be proved. No binary implements this spec. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
@@ -180,8 +181,10 @@ has risen to `a_min` is still at least `v_max`, it lets the acceleration rise at
 `T_r = (a_min − a0)/j + (v₁ − v_max)/|a_min|` (`Recovery.recovery_steep`, provided
 `v_min ≤ v_max − a_min²/(2j)`; the mirror is `recovery_steep_neg`). If only the acceleration is outside (`a0 > a_max`,
 settled speed at most `v_max`, velocity at its end at least `v_min`), `T_r = (a0 − a_max)/j`
-(`Recovery.recovery_accel`; the mirror is `recovery_accel_neg`). No theorem says that these cases cover every state
-outside the limits, and none applies when the velocity range is too narrow for the state at the end of the profile.
+(`Recovery.recovery_accel`; the mirror is `recovery_accel_neg`). When the velocity range is at least the speed
+change of a ramp from the larger acceleration limit to zero, `v_max − v_min ≥ max(a_max, |a_min|)²/(2j)`, these
+cases cover every state outside the limits: `Recovery.recoveryTime_isLeast` gives `T_r` for every state by cases
+(`RecoveryCases.lean`). For a narrower velocity range no explicit profile is proved.
 
 ### The whole motion
 
