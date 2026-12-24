@@ -14,7 +14,7 @@ binaries, see the [README](../README.md); for the statements side by side, [From
 | Position from any state, acceleration limit | three phases, with blocked intervals | ✅ `PositionState1D` | ✅ |
 | Position between moving states, jerk limit, zero end accelerations | seven phases | ✅ `PositionJerkState1D` | ✅ |
 | Position from any state to any state, jerk limit | the least of finitely many explicit candidates | ✅ `PositionJerkGeneral1D` | ✅ |
-| Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync` | ⬜ |
+| Many axes, rest to rest | the slowest axis's `T*` | ✅ `Sync`, without a jerk limit | ✅ `multi_axis`, with a jerk limit (optimal by `position_jerk`'s theorem, in AnTT), durations equal to within rounding |
 | Many axes, any states | the earliest common duration | 🟡 exists and is attained, if the axes share any duration (`SyncGeneral`) | ⬜ |
 | Blend, turning radius or turn rate | arc – straight – arc | ✅ `Blend` | ⬜ |
 | Blend zone, acceleration limit, θ ≤ 120° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |

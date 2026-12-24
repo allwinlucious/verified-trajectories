@@ -5,10 +5,14 @@
 //! controller, include/motion_controller.h. Each function converts its
 //! arguments, calls the library and copies the answer out. On an error the output is left as
 //! it was. A null pointer is refused.
+//!
+//! An output may be uninitialized memory, so it is a `MaybeUninit` here. A caller still has to keep
+//! the outputs apart from the inputs: no proof covers what C passes in.
 
 mod online;
 
 use std::alloc::Heap;
+use std::mem::MaybeUninit;
 
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
@@ -31,7 +35,10 @@ pub struct Request {
     pub limits: Limits,
 }
 
-pub(crate) fn code(error: Error) -> u32 {
+#[total]
+pub(crate) fn code(error: Error) -> u32
+    ensures { result ≡ specs.code error }
+{
     match error {
         Error::InvalidInput => INVALID_INPUT,
         Error::TrajectoryDuration => TRAJECTORY_DURATION,
@@ -49,45 +56,81 @@ pub(crate) fn input_of(request: &Request) -> Option<Input> {
     Some(Input { control, current: request.current, target: request.target, limits: request.limits })
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_plan(input: Option<&Request>, out: Option<&mut Trajectory>) -> u32 {
+pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut MaybeUninit<Trajectory>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        specs.PlanCall
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ])
+            result
+    }
+{
     let (Some(request), Some(out)) = (input, out) else {
         return INVALID_INPUT;
     };
-    let Some(input) = input_of(request) else {
+    let control = if request.control == 0 {
+        Control::Position
+    } else if request.control == 1 {
+        Control::Velocity
+    } else {
         return INVALID_INPUT;
     };
+    let input = Input { control, current: request.current, target: request.target, limits: request.limits };
     match plan(&input) {
         Ok(trajectory) => {
-            *out = trajectory;
+            *out = MaybeUninit::new(trajectory);
             OK
         }
         Err(error) => code(error),
     }
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Option<&mut State>) -> u32 {
+pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Option<&mut MaybeUninit<State>>) -> u32
+    ensures {
+        elim out [
+            | Some room ↦ elim trajectory [
+                | Some tr ↦ specs.Samples tr.now t room.old room.new result
+                | None ↦ (result ≡ 1) × (room.new ≡ room.old)
+            ]
+            | None ↦ result ≡ 1
+        ]
+    }
+{
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
     match sample(trajectory, t) {
         Ok(state) => {
-            *out = state;
+            *out = MaybeUninit::new(state);
             OK
         }
         Err(error) => code(error),
     }
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&mut f64>) -> u32 {
+pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&mut MaybeUninit<f64>>) -> u32
+    ensures {
+        elim out [
+            | Some room ↦ elim trajectory [
+                | Some tr ↦ specs.Durations tr.now room.old room.new result
+                | None ↦ (result ≡ 1) × (room.new ≡ room.old)
+            ]
+            | None ↦ result ≡ 1
+        ]
+    }
+{
     let (Some(trajectory), Some(out)) = (trajectory, out) else {
         return INVALID_INPUT;
     };
     match duration(trajectory) {
         Ok(seconds) => {
-            *out = seconds;
+            *out = MaybeUninit::new(seconds);
             OK
         }
         Err(error) => code(error),

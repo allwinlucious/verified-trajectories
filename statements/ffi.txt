@@ -52,38 +52,61 @@ use motion::stop::{ halt, stop };
 
 == rattle/ffi/src/lib.rt
 use std::alloc::Heap;
+use std::mem::MaybeUninit;
 use motion::input::{ Control, Error, Input, Limits, State };
 use motion::plan::plan;
 use motion::sample::{ Trajectory, duration, sample };
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 mod online;
-pub(crate) fn code(error: Error) -> u32
+#[total] pub(crate) fn code(error: Error) -> u32
+  ensures { result ≡ specs.code error }
 pub(crate) fn input_of(request: &Request) -> Option<Input>
-#[unsafe(no_mangle)] pub extern "C" fn motion_plan(input: Option<&Request>, out: Option<&mut Trajectory>) ->
-  u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out: Option<&mut
-  State>) -> u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&mut f64>)
-  -> u32
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut
+  MaybeUninit<Trajectory>>) -> u32
+  where l >= 1, logic l
+  ensures
+    { specs.PlanCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_sample(trajectory: Option<&Trajectory>, t: f64, out:
+  Option<&mut MaybeUninit<State>>) -> u32
+  ensures
+    { elim out [
+  | Some room ↦ elim trajectory [
+  | Some tr ↦ specs.Samples tr.now t room.old room.new result
+  | None ↦ (result ≡ 1)
+  × (room.new ≡ room.old)]
+  | None ↦ result ≡ 1] }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_duration(trajectory: Option<&Trajectory>, out: Option<&
+  mut MaybeUninit<f64>>) -> u32
+  ensures
+    { elim out [
+  | Some room ↦ elim trajectory [
+  | Some tr ↦ specs.Durations tr.now room.old room.new result
+  | None ↦ (result ≡ 1)
+  × (room.new ≡ room.old)]
+  | None ↦ result ≡ 1] }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Request { pub control: u32, pub current: State, pub target:
   State, pub limits: Limits, }
 
 == rattle/ffi/src/online.rt
 #![dialect(Rust)]
+use std::mem::MaybeUninit;
 use controller::control::{ self, Controller, Mode };
 use motion::input::{ Control, Input, Limits, State };
 use motion::sample::Trajectory;
 use motion::stop::stop;
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
-#[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut Memory>, cycle: f64) -> u32
+#[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64
+  ) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn motion_controller_update(memory: Option<&mut Memory>, input: Option<&
-  Request>, out: Option<&mut Cycle>,) -> u32
+  Request>, out: Option<&mut MaybeUninit<Cycle>>,) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn motion_controller_stop(memory: Option<&mut Memory>, limits: Option<&
   Limits>) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn motion_stop(state: Option<&State>, limits: Option<&Limits>, out: Option
-  <&mut Trajectory>) -> u32
+  <&mut MaybeUninit<Trajectory>>) -> u32
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Memory { pub cycle: f64, pub count: u64, pub mode: u32, pub
   control: u32, pub current: State, pub target: State, pub limits: Limits, pub trajectory: Trajectory, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cycle { pub state: State, pub time: f64, pub finished: u32,
@@ -827,6 +850,65 @@ One-motion N c i out =
   (tr : sample-Trajectory)
   × Planned (i 0) (Ok tr)
   × ((n : ℕ) → n < N → Answers tr (n + 1) (c 0) .cycle (eqb n 0) (out n))
+
+== rattle/ffi/specs/Lib.antt
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
+from Rattle.motion.types use Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
+  input-State, sample-Trajectory
+from Rattle.motion_ffi.types use Request
+abbrev pub code : input-Error → ℕ
+code InvalidInput =
+  1
+code TrajectoryDuration =
+  2
+abbrev pub Given : { A : Type 0 } → Result A input-Error → Option A → Option A → ℕ → Type 0
+Given (Ok x) old new status =
+  (status ≡ 0)
+  × (new ≡ Some x)
+Given (Err e) old new status =
+  (status ≡ code e)
+  × (new ≡ old)
+abbrev pub Reads : Request → input-Input → Type 0
+Reads q i =
+  (((q.control ≡ 0)
+  × (i.control ≡ Position))
+  ⊎ ((q.control ≡ 1)
+  × (i.control ≡ Velocity)))
+  × (i.current ≡ q.current)
+  × (i.target ≡ q.target)
+  × (i.limits ≡ q.limits)
+abbrev pub Plans : Request → Option sample-Trajectory → Option sample-Trajectory → ℕ → Type 1
+Plans q old new status =
+  ◌⊎◌ { 0, 1 } ((q.control ≢ 0)
+  × (q.control ≢ 1)
+  × (status ≡ 1)
+  × (new ≡ old)) ((i : input-Input)
+  × (r : Result sample-Trajectory input-Error)
+  × Reads q i
+  × Planned i r
+  × Safe i r
+  × Given r old new status)
+abbrev pub PlanCall : Option (Option sample-Trajectory
+  × Option sample-Trajectory) → Option Request → ℕ → Type 1
+PlanCall None q status =
+  Lift (status ≡ 1)
+PlanCall (Some (old, new)) None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+PlanCall (Some (old, new)) (Some q) status =
+  Plans q old new status
+abbrev pub Samples : sample-Trajectory → Float → Option input-State → Option input-State → ℕ → Type 0
+Samples tr t old new status =
+  (r : Result input-State input-Error)
+  × Sampled tr t r
+  × Given r old new status
+abbrev pub Durations : sample-Trajectory → Option Float → Option Float → ℕ → Type 0
+Durations tr old new status =
+  (r : Result Float input-Error)
+  × Lasts tr r
+  × Given r old new status
 
 == rattle/motion/specs/Lib.antt
 pub mod Stop

@@ -15,7 +15,7 @@ import ctypes
 import math
 from typing import NamedTuple
 
-from . import State, Trajectory, _call, _Limits, _State, _Trajectory, _request
+from . import State, Trajectory, _call, _Limits, _limits, _number, _State, _state, _Trajectory, _request
 
 __all__ = ["Controller", "Output", "stop"]
 
@@ -43,7 +43,7 @@ class Controller:
 
     def __init__(self, cycle):
         self._raw = _Controller()
-        _call("motion_controller_init", ctypes.byref(self._raw), cycle)
+        _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position"):
         """The state to command now. On an error the controller is left as it was."""
@@ -57,7 +57,7 @@ class Controller:
         """The protective stop: from the next `update` on, brake to rest whatever its input is.
 
         On an error the controller is left as it was, and does not stop."""
-        _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(_Limits(v_max, a_max, j_max)))
+        _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(_limits(v_max, a_max, j_max)))
 
     def release(self):
         """Ends a protective stop: the next `update` plans from its current state."""
@@ -67,6 +67,6 @@ class Controller:
 def stop(current, v_max, a_max, j_max=math.inf):
     """The fastest stop from `current`, a (position, velocity, acceleration), as a Trajectory."""
     raw = _Trajectory()
-    _call("motion_stop", ctypes.byref(_State(*current)), ctypes.byref(_Limits(v_max, a_max, j_max)),
+    _call("motion_stop", ctypes.byref(_state("current", current)), ctypes.byref(_limits(v_max, a_max, j_max)),
           ctypes.byref(raw))
     return Trajectory(raw)

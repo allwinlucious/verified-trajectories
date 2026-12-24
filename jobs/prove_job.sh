@@ -53,10 +53,10 @@ set -e
 echo "== bazel exit $status $(date -u)"
 [ $status -eq 0 ] || exit $status
 
-# Collect the built programs from Bazel's "Target //:x up-to-date:" lines (rattle_binary is a macro; its rule
-# kind is not "rattle_binary", so a cquery by kind finds nothing).
-for bin in $(grep -A1 'up-to-date:$' "$W/build.out" | grep -o 'bazel-bin/[^ ]*'); do
-  [ -f "$bin" ] && [ -x "$bin" ] && install -m 755 "$bin" "$OUT/$(basename "$bin")"
+# Collect every built program that Bazel lists below its "Target //:x up-to-date:" lines (rattle_binary is a macro; its
+# rule kind is not "rattle_binary", so a cquery by kind finds nothing). Each has to have its proof verdict beside it.
+for bin in $(grep -oE '^ +bazel-bin/[^ ]+$' "$W/build.out"); do
+  [ -f "$bin" ] && [ -x "$bin" ] && [ -s "$bin.verdict" ] && install -m 755 "$bin" "$OUT/$(basename "$bin")"
 done
 ls -l "$OUT"
 if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity_cli" ]; then
