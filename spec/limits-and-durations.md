@@ -82,7 +82,7 @@ hold is positive only at its full limit.
 
 | Branch | Equation |
 |---|---|
-| no holds | `x = p+z ∈ (0, P+N]`, `p = (x+c/x)/2`, `z = (x−c/x)/2`: `x⁴ + 4(l+r)x² − 4Wx − c² = 0`; `p ≤ P`, `z ≤ N`. Or `x = 0` with `c = 0` and `W = 0`: the falling line has no length, the motion is one rising line and `T = af − a0` |
+| no holds | `x = p+z ∈ (0, P+N]`, `p = (x+c/x)/2`, `z = (x−c/x)/2`: `x⁴ + 4(l+r)x² − 4Wx − c² = 0`; `p ≤ P`, `z ≤ N`. Or `x = 0` (so `a0 ≤ af`) with `c = 0` and `W = 0`: the falling line has no length, the motion is one rising line and `T = af − a0` |
 | top hold | `p = P`, `y = z ≤ N`, `k = 0`: `(l+r+y²)(P²+c+y²) + 2Py(2r+y²) − 2PW = 0`, `h = (c+y²−P²)/P` |
 | bottom hold | `z = N`, `y = p ≤ P`, `h = 0`: `(l+r+y²)(N²−c+y²) + 2Ny(2l+y²) − 2NW = 0`, `k = (y²−c−N²)/N` |
 | both holds | `p = P`, `z = N`, `m` solves `(P+N)m² + PN(P+N)m + PN(Pl+Nr) − N l² − P r² − 2PNW = 0`, `h = (m−l−P²)/P`, `k = (m−r−N²)/N` |
