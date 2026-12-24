@@ -137,9 +137,12 @@ def brake(name, c, rng):
     k, finished = 0, False
     while not finished:
         k += 1
-        # Whatever is asked for: other targets, and values that `update` refuses elsewhere.
-        noise = dict(current=(rng.uniform(-9, 9), 0.0, 0.0), target=(rng.choice((1.0, math.nan)), 0.0, 0.0),
-                     v_max=rng.choice((1.0, -1.0)), a_max=1.0)
+        # Whatever is asked for: other targets, values that `update` refuses elsewhere, and no input at all.
+        noise = rng.choice((
+            dict(current=(rng.uniform(-9, 9), 0.0, 0.0), target=(rng.choice((1.0, math.nan)), 0.0, 0.0),
+                 v_max=rng.choice((1.0, -1.0)), a_max=1.0),
+            dict(current=None, target=None, v_max=None, a_max=None),
+            dict(current=(0.0,), target="", v_max="fast", a_max=[], control=rng.choice(("bad", 2, None)))))
         output = controller.update(**noise)
         state, finished = output.state, output.finished
         expect(not output.new_calculation, f"{name}: the stop is planned again")
@@ -200,9 +203,20 @@ def refusals():
     expect(memory(controller) == before, "a refused call changes the memory")
     controller.update(**c)
     before = memory(controller)
-    for limits in ((1.0, 0.0, 1.0), (1.0, math.nan, 1.0), (1.0, 1.0, math.nan)):
-        expect(refused(lambda: controller.stop(*limits)), f"a stop under {limits} is accepted")
-        expect(memory(controller) == before, "a refused stop changes the memory")
+    state = controller._raw.current
+    for place in range(3):
+        for wrong in (math.nan, math.inf, -math.inf, -1.0, 0.0, -0.0, 5e-324, math.nextafter(1e-6, 0), 1e9):
+            limits = [1.0, 1.0, 1.0]
+            limits[place] = wrong
+            if place == 2 and wrong == math.inf:
+                continue  # no jerk limit
+            expect(refused(lambda: controller.stop(*limits)), f"a stop under {limits} is accepted")
+            expect(refused(lambda: motion.stop((state.p, state.v, state.a), *limits)), f"stop accepts {limits}")
+            expect(memory(controller) == before, "a refused stop changes the memory")
+    # Without a stop, an update without a meaningful input is an error that says what is wrong, and changes nothing.
+    for wrong in (dict(control="bad"), dict(current=None), dict(target=(1.0,)), dict(v_max="fast")):
+        expect(refused(lambda: controller.update(**dict(c, **wrong))), f"an update with {wrong} is accepted")
+        expect(memory(controller) == before, "a refused update changes the memory")
     controller.release()
     expect(memory(controller) == before, "release changes a controller that is not stopping")
     # The count ends at 2^53, long before it could wrap.
@@ -213,6 +227,15 @@ def refusals():
     expect(refused(lambda: controller.update(**dict(c, current=(state.p, state.v, state.a)))),
            "2^53 + 1 cycles are accepted")
     expect(memory(controller) == before, "a refused cycle changes the memory")
+
+
+def long_stops():
+    """A stop from past v_max that takes nearly 7000 s: with the acceleration already there it still fits."""
+    limits = dict(v_max=1.0, a_max=1.0, j_max=1.0)
+    stop = motion.stop((0.0, 6999.2, -1.0), **limits)
+    expect(abs(stop.duration - 6999.7) < 1e-9, f"a stop of {stop.duration} s, not 6999.7")
+    expect(refused(lambda: motion.stop((0.0, 6999.2, 0.0), **limits), motion.TrajectoryDuration),
+           "a stop of 7000.2 s is accepted")
 
 
 def bits(rng, count):
@@ -261,6 +284,7 @@ def main():
         seen["stops, " + brake(name, c, rng)] += 1
     ignored()
     refusals()
+    long_stops()
     seen.update({f"random memory {key}": n for key, n in bits(rng, 3000).items()})
     print("controller:", ", ".join(f"{n} {key}" for key, n in sorted(seen.items())))
     expect(seen["loops"] >= 150 and seen["stops, within the limits"] >= 40, "too few cases ran")
