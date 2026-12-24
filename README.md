@@ -219,7 +219,7 @@ status paragraph says what its binary's proof covers.
   35 µs against 3.2 µs a case with `position_jerk_state`, and 25 µs against 3.8 µs with `position_jerk_general`, on
   generated cases ([measured](docs/benchmark.md#the-moving-state-binaries); the solvers alone are not compared). Both have
   become faster since and have not been compared again: by class of input, on another machine, the general solver went from 46–105 to
-  4.4–7.0 µs a call on average ([measured](docs/general-solver-speed.md#done-enclosures-first)), with rare inputs near 1 ms.
+  4.4–7.0 µs a call on average ([measured](docs/general-solver-speed.md#done-enclosures-first)), with rare inputs up to 0.6 ms.
   `multi_axis` takes 0.8 to 6 ms for 7 to 30 axes, and a library sample 18 to 66 µs; `fixed_duration` and `moving_axes` have
   not been timed natively. No running time is proved.
 - **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst

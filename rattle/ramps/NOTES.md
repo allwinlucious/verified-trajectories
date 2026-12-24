@@ -21,7 +21,8 @@ exponent that counts whole limbs. Every finite binary64 value adds and multiplie
 of vectors `(positive − negative) / 2^r`:
 
 * sums and differences need no bit shifts, only a place to start, and build one vector;
-* zero limbs at the start go into the exponent (`tidy`), so a number near `1e-300` has as many limbs as one near 1;
+* zero limbs at the start go into the exponent (`tidy`), so a number near `1e-300` has as many limbs as one near 1. They only cancel
+  against `down`: once it is 0, the ones that are left stay;
 * a comparison looks at signs and then at the limbs from the top (`order_at`), without computing a difference;
 * a product adds each row in place into one buffer.
 

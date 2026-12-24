@@ -2,7 +2,8 @@
 
 **Status, 2026-12-24:** all four steps of the [recommended order](#recommended-order) are in the proved binary, with the same output. On a Xeon Gold 5218 it went from
 1.2–5.1 ms a call to 81–359 µs with the [first two](#done-the-first-two-steps), to 16–27 µs with the [third](#done-the-shared-faster-numbers) and to about
-12–15 µs with the [fourth](#done-enclosures-first), by class of input. On a faster cloud machine the final binary takes 4.4–7.0 µs.
+12–15 µs with the [fourth](#done-enclosures-first), by class of input. That last figure is of the version before the final one, whose input checks were
+still exact. The final binary was only timed on a faster cloud machine, where it takes 4.4–7.0 µs.
 The rest of this page is the study from before that, so "shipped" means the binary of that time.
 
 This is about the verified binary in [`rattle/position_jerk_general/`](../rattle/position_jerk_general/NOTES.md) and its
@@ -28,7 +29,7 @@ This is about the verified binary in [`rattle/position_jerk_general/`](../rattle
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-native-dark.png">
-  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well, 20 to 27 µs with the shared faster numbers, 12 to 15 µs with enclosures first">
+  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well, 20 to 27 µs with the shared faster numbers, 12 to 15 µs with enclosures first and the input checks still exact. The edge cases have no point for the last two steps, which were timed on a larger set of them">
 </picture>
 
 Compiled binaries, on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz; [data](general-solver-native.json)):
@@ -71,8 +72,8 @@ all of `specs/`, so it gained six definitions, and none was changed or removed:
 
 ## Done: the shared faster numbers
 
-The numbers of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) are now a sign, one limb vector without zero limbs at the start, and an exponent that counts
-whole limbs, as proposed [below](#faster-exact-numbers). `position_jerk_general` and `position_jerk_state` gave up their own copies, so all four
+The numbers of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) are now a sign, one limb vector, and an exponent that counts whole limbs and takes
+up zero limbs at the start of the vector as far as it can, as proposed [below](#faster-exact-numbers). `position_jerk_general` and `position_jerk_state` gave up their own copies, so all four
 state solvers use them. Compiled and proved binaries before and after, Xeon Gold 5218, 2.3 GHz ([data](general-solver-native.json)):
 
 | General solver, mean µs per call | Before | Now | Median now |
@@ -95,7 +96,9 @@ state solvers use them. Compiled and proved binaries before and after, Xeon Gold
 
 * **What is timed.** 300 cases of each class (129 edge cases), whole process less the same number of refused rows, best of 7 runs. So printing the
   answer is included. "Before" was measured again in the same run; the means of the first table differ from it by up to 20%, which is
-  the noise between runs on this shared machine. The median is of single rows, each repeated 40 times, which flatters them.
+  the noise between runs on this shared machine. The median is of single rows, each repeated 40 times in
+  one process and timed once. Repeating a row flatters it, because the processor learns it; but what a process spends on its first solved rows is spread over 40
+  rows here and over 3,000 in the mean. So compare medians with medians only.
 * **The 10 µs expected below** were for a machine about twice as fast. There (Modal, CPU not reported), an unproved copy of this step took
   12 µs on generated states, printing included.
 * **Slow inputs.** A one-minute random search for slow inputs found 6.6 ms in the binary before and 0.23 ms in this one, again with
@@ -146,10 +149,13 @@ be timed there, because the machine was not available:
 
 * **Against the expectation.** The study [expected](#what-speed-to-expect) 3 to 5 µs for the solver alone on a machine like Modal's. With the printing it is 4.4 to 7.0 µs.
   An earlier run there gave means for the other two binaries that differ by up to 17%.
-* **How often the exact solver is still needed**, counted in a copy of the solver without contracts: never in the first four classes, in 30 to 56 of 3,000 cases in
-  the four wide ones, and in 14 of the 129 edge cases.
-* **Slow inputs did not get faster.** They need the exact solver after the enclosures have given up. Four slow inputs known from random searches take 133, 166, 551, 589 µs with
-  step three and 15, 169, 595, 632 µs now. The slowest input that a one-minute search found in this binary took 0.18 ms, and 0.97 ms in the version timed on the Xeon.
+* **Medians above the mean.** On the cloud machine the median is above the mean in seven of the nine classes. The two are [timed differently](#done-the-shared-faster-numbers):
+  the cost of a process's first solved rows, which was not measured by itself, weighs more in the median the faster the solver is, and it is the likely reason. Use the means.
+* **How often the exact solver is still needed**, counted in the unproved prototype, not in the final binary, which has no counter: never in the first four
+  classes (2,349 to 3,019 cases each), in 30 to 56 of 3,000 cases in the next four, and in 14 of the 129 edge cases ([data](general-solver-native.json), `enclosures_fallbacks`).
+* **Slow inputs did not get faster.** They need the exact solver after the enclosures have given up. On the cloud machine, four slow inputs known from random searches
+  take 133, 166, 551, 589 µs with step three and 15, 169, 595, 632 µs in the final binary. A one-minute random search there found nothing above 0.18 ms in the final binary, so such a
+  search misses slow inputs. On the Xeon it found 0.97 ms in the version timed there, on the last of these four inputs.
   Nothing bounds the time of a call.
 * **Same output.** Byte-identical on 23,497 cases of the general solver and 152,090 of the other three state solvers. `fixed_duration` and `moving_axes`, which use the
   shared numbers through `position_jerk_state`, give the same 7,500 answers as before.

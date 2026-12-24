@@ -1305,6 +1305,7 @@ def general_speed_main():
         ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
         ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
         ax.invert_yaxis()
+        fig.text(.02, .02, "Edge cases: the last two steps were timed on a larger set of them, so they are not drawn here.", color=theme["text2"], fontsize=9)
         fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=5, frameon=False, fontsize=9, columnspacing=1.2, handletextpad=.3)
         save(fig, f"general-solver-native-{name}.png", theme)
 
