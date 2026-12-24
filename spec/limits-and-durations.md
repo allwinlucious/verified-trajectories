@@ -189,7 +189,8 @@ cases cover every state outside the limits: `Recovery.recoveryTime_isLeast` give
 The program for one axis, its binary64 guarantees and the constants `ε_r = 2⁻⁵²`, `η_r = 2·2⁻¹⁰⁷⁴` for a fresh
 recovery are in [recovery-1dof.md](recovery-1dof.md). That program covers less than this section asks: for a
 narrower velocity range it returns no recovery but an error of its own, `ErrorVelocityRange`, which this spec does
-not have. Proof obligation 2 below stays open for those ranges.
+not have. Here a narrow range recovers like any other (the case "very narrow `[v_min, v_max]` with large `a_max`"
+below), so for those ranges the program does not meet this section, and proof obligation 2 stays open.
 
 ### The whole motion
 

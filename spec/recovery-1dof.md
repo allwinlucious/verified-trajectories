@@ -172,7 +172,9 @@ each phase, which is a recovery in the integral model as well. So `T_r` here is 
 
 [`tests/check_recovery.py`](../tests/check_recovery.py) makes the cases and checks every answer of the built
 program with exact fractions and exact signs of `p + q√x`: which of the three errors is returned, and for a
-profile every clause of *Safe* and the bound of *Fastest*, against the table above computed from this spec.
+profile the clauses of *Safe* on the motion of the returned numbers (with the allowances above and no closed
+form), *Pinned* for each phase against the table above computed from this spec, and the bound of *Fastest*. It
+fails on an empty file of cases, a repeated id, and a missing or extra answer.
 The cases are the worked cases of limits-and-durations.md, states on the limits and one binary64 step outside, every
 shape and both orientations with their edges, asymmetric limits, recoveries of exactly `7e3 s` and one step more,
 the smallest and largest limits, narrow velocity ranges, invalid rows, and random limits over the whole range with
@@ -183,18 +185,29 @@ rising), 2,289 states within the limits, 1,032 invalid rows, 2,534 narrow veloci
 longer than `7e3 s`. On 200,080 cases of another seed (`cases 200000 7`) it has none either.
 
 [`tests/test_recovery_checker.py`](../tests/test_recovery_checker.py) checks the checker: it accepts the right
-answers and refuses the answers of wrong programs (one that never moves, stops early, holds too long, takes a
-slower recovery, swaps the sign, refuses a valid input, or accepts a recovery of `1e300 s`).
+answers and refuses the answers of wrong programs. Those are the seven of the review (ramps the wrong way, holds
+an acceleration that had to fall, never ramps with asymmetric and with symmetric limits, never moves with either
+flag, stops the ramp at zero), each of which is shown to meet the first contract and to fail the clause on the end
+state and *Pinned* separately; time moved from the ramp to the hold, from one binary64 step up to a tenth of a
+second; a phase two steps short or one step long; and one that stops early, holds too long, takes a slower
+recovery, swaps the sign, refuses a valid input, or accepts a recovery of `1e300 s`. One test reads the
+allowances in `specs/Checks.antt` and fails if they are no longer the ones the checker has.
 
 ### Comparison with Ruckig
 
 Ruckig has no call that returns a recovery alone. The `recovery` kind of
 [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp) gives it the state as the current state of a one-axis
 move in position control, with minimum and maximum limits, to a target at rest; it uses the public interface only
-(`calculate`, `get_duration`, `at_time`). The harness samples the returned trajectory for the time from which the
-velocity, the acceleration and the settled speed stay within the limits (20,000 samples, then bisection; a state
-outside by less than `1e-9` of a range counts as inside), and for how far the trajectory passes bounds 2 and 3
-before that. `tests/check_recovery.py ruckig` writes the rows and `against` compares.
+(`calculate`, `get_duration`, `at_time`). `tests/check_recovery.py ruckig` writes the rows and `against` compares.
+
+The harness samples the returned trajectory and reports the time from which the velocity, the acceleration and the
+settled speed stay within the limits: the last sample outside, then bisection. A state outside by less than `1e-9`
+of a range counts as inside. The samples are 20,000 equal steps over the trajectory, steps that grow by 0.1 % from
+`1 ns`, and 20,000 equal steps over `[0, 2 T_r]`. So near `T_r` the samples are `T_r/10⁴` apart, and at any time
+`t` at most `t/10³`; a stretch outside the limits that is shorter than both is not seen. Until that time, at
+20,000 equal steps and at the samples above, it reports how far the trajectory passes bound 2 and bound 3, how far
+it starts from `(v0, a0)`, and by how much the acceleration changes between neighbouring samples beyond what the
+jerk limit allows (condition 1 at the samples).
 
 The comparison takes the 3,814 generated cases with limits in `[1e-2, 1e3]` and `T_r` between `1 ms` and `100 s`,
 each with a target `1000 s` of travel ahead at the velocity limit and one behind: 7,628 runs.
@@ -208,9 +221,16 @@ each with a target `1000 s` of travel ahead at the velocity limit and one behind
 "From `T_r`" is within `1e-6 max(T_r, 1 s)`. In the next column the state is so little outside that the sampling
 takes it as inside sooner; each of those runs is no earlier than the least recovery time for the limits moved out
 by the tolerance. So wherever Ruckig returned a trajectory, the trajectory is back within the limits at `T_r`, for
-either target, and never passes bounds 2 and 3: it starts with a fastest recovery in the sense of this spec. No
-run is within the limits before `T_r` and none after. `against` fails if a trajectory that keeps bounds 2 and 3 is
-within the limits sooner: that would contradict the proved least duration.
+either target, and at the samples it keeps the jerk limit and bounds 2 and 3 (each within `1e-9` of the largest
+acceleration, or velocity, of the case): it starts with a fastest recovery in the sense of this spec. No run is
+within the limits before `T_r` and none after.
+
+`against` fails if a run or a case is missing or repeated, if a row has a field that is not a finite nonnegative
+number or times out of order, if this program has no profile for a compared case, if Ruckig returns an error for
+more than a tenth of the runs, or if a trajectory that keeps conditions 1 to 3 at the samples is within the limits
+before the least recovery time of the widened limits: the last would contradict the proved least duration. A
+trajectory that is within the limits later is reported and does not fail: nothing here says that Ruckig's
+trajectories begin with a fastest recovery.
 
 Known differences:
 

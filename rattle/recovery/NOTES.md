@@ -109,7 +109,7 @@ probe. There is no tolerance test.
 
 Each phase is the largest word not above its ideal time, so `T ≤ T_r`.
 
-* **Duration.** Each of the two words is short by at most `2⁻⁵²` times itself or by `2⁻¹⁰⁷⁴`:
+* **Duration.** Each of the two words `x` is short by at most `gap(x) = 2⁻⁵² x + 2⁻¹⁰⁷⁴`:
   `|T − T_r| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴`.
 * **Acceleration.** The ramp's rounding `d ≤ gap(d1)` leaves the acceleration `j d ≤ slip` above its ideal end.
   The acceleration never passes below `a_min`, and it ends above `a_max` by at most `slip`. A ramp is at most
@@ -128,13 +128,22 @@ Docker) with the pinned Rattle commit, compiler and Bazel of
 no proof-skipping target; [`rattle_proofs.sh`](../../.github/rattle_proofs.sh) lists it, and its public statement is
 recorded in [`statements/recovery.txt`](../../statements/recovery.txt).
 
-Each of these ten changes to [`solve.rt`](src/solve.rt), one at a time, makes the build fail: two zeros for a state
-that falls (a program that never moves); the flag for falling on a rising recovery; `ErrorInvalidInput` for a state
-within the limits; `ErrorTrajectoryDuration` for every falling recovery; a ramp of one word for a state within the
-limits; a cap of 7001 s; no hold at `a_min`; testing `a_max` twice and `a_min` never for the width of the velocity
-range; taking a state with a negative acceleration and a velocity above `v_max` as not falling; and a ramp down to
-`a_min` where a shorter ramp through zero ends on `v_max`. A failed build shows that the present proofs need the
-line; that no proof could exist for the wrong program is the argument about the contract above.
+Planted faults. Each of these fourteen changes to [`solve.rt`](src/solve.rt), one at a time, makes the build fail:
+
+* two zeros for a state that falls (a program that never moves);
+* the two phases swapped (it holds for the time of the ramp);
+* the flag for rising on a falling recovery, and the flag for falling on a rising one;
+* in the shape with a hold: a ramp that stops at zero and not at `a_min`, no hold, and no ramp;
+* `ErrorInvalidInput` for a state within the limits, and `ErrorTrajectoryDuration` for every falling recovery;
+* a ramp of one word for a state within the limits;
+* a cap of 7001 s;
+* testing `a_max` twice and `a_min` never for the width of the velocity range;
+* taking a state with a negative acceleration and a velocity above `v_max` as not falling;
+* a ramp down to `a_min` where a shorter ramp through zero ends on `v_max`.
+
+A failed build shows that the present proofs need the line. That no proof could exist for a wrong program is the
+argument about the contract above; for the seven wrong answers of the review it is checked with exact fractions,
+clause by clause, in [`tests/test_recovery_checker.py`](../../tests/test_recovery_checker.py).
 
 ```sh
 # rattle service, with the Rattle sources at build/rattle-src
@@ -158,13 +167,17 @@ Results on the built binary, with exact fractions and exact signs of `p + q√x`
 
 - All 20,080 generated cases have the right answer: 9,709 recoveries (4,827 falling, 4,882 rising), 2,289 states
   within the limits, 1,032 invalid rows, 2,534 narrow velocity ranges and 4,516 recoveries longer than 7000 s. For
-  each recovery the checker tests every clause of `Safe` and the bound of `Fastest` against the closed form of the
-  spec, and that the printed end state is the binary64 replay.
+  each recovery the checker tests `Physical` on the motion of the returned numbers, each phase against the closed
+  form of the spec within `gap` (`Pinned`), the bound of `Fastest`, and that the printed end state is the binary64
+  replay.
 - 200,080 cases of another seed (`cases 200000 7`): none wrong.
-- The 11 unit tests of the checker pass; they include answers of wrong programs, which the checker refuses.
+- The 23 unit tests of the checker pass. They hold the wrong answers of the review as planted faults, time moved
+  between the ramp and the hold, and for the comparison with Ruckig: empty, missing, repeated and malformed rows,
+  runs that are all errors, a trajectory within the limits before the least time, and excesses on the wrong scale.
 - Ruckig, through its public interface, on 7,628 runs from 3,814 of the cases: wherever it returns a trajectory
-  (7,253 runs), the trajectory is within the limits from `T_r` and keeps bounds 2 and 3; 375 runs return its error
-  `−110`. The table is in [the spec](../../spec/recovery-1dof.md#comparison-with-ruckig).
+  (7,253 runs), the trajectory is within the limits from `T_r` and keeps the jerk limit and bounds 2 and 3 at the
+  samples; 375 runs return its error `−110`. The table and what the sampling can miss are in
+  [the spec](../../spec/recovery-1dof.md#comparison-with-ruckig).
 
 End to end, reading and writing text included, the binary takes 17 µs a case on the 200,080 cases, x86-64 emulated
 in Docker on an Apple Silicon Mac (one run; nothing here bounds the time of a call).
