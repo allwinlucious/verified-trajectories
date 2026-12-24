@@ -4,9 +4,9 @@
 
 ### The fastest move your robot's limits allow. Proved, not just benchmarked.
 
-For one joint, each `fastest` function (`stop` for braking) answers every valid input with a motion or an error, and a machine-checked proof says that<br>
-**no motion within the speed, acceleration and jerk limits is faster**, beyond a proved rounding error.<br>
-For several joints, optimality is proved on the straight line in joint space, or for the axes finishing together within their own limits.
+**For one joint, no motion within the speed, acceleration and jerk limits is faster**, beyond a proved rounding error.<br>
+A machine-checked proof says so. Several joints, rest to rest: the same, on a straight line in joint space<br>
+or with every joint on its own path.
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
