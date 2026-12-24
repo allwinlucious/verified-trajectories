@@ -41,7 +41,29 @@ theorem forall_abs_mul_le_iff {L : ι → ℝ} (hu : (support u).Nonempty) (hL :
     rw [le_div_iff₀ (abs_pos.mpr e), mul_comm, ← abs_mul] at this
     exact this
 
-private lemma vel_line (k s0 : ℝ) (b : ℝ → ℝ) (t : ℝ) :
+/-- **A scaled bound on a change holds on every axis exactly when the scalar holds the tightest one.** This is
+the form of an acceleration limit on a velocity and of a jerk limit on an acceleration. -/
+theorem forall_change_le_iff {b : ℝ → ℝ} {K : ι → ℝ} (hu : (support u).Nonempty) (hK : ∀ i, 0 ≤ K i)
+    (s t : ℝ) :
+    (∀ i, |u i * b t - u i * b s| ≤ K i * |t - s|) ↔ |b t - b s| ≤ lineLimit u K hu * |t - s| := by
+  simp_rw [← mul_sub]
+  rcases (abs_nonneg (t - s)).eq_or_lt with e | pos
+  · have ts : t = s := sub_eq_zero.mp (abs_eq_zero.mp e.symm)
+    simp [ts]
+  have scale : lineLimit u K hu * |t - s| = lineLimit u (fun i => K i * |t - s|) hu := by
+    unfold lineLimit
+    apply le_antisymm
+    · refine Finset.le_inf' _ _ fun i hi => ?_
+      rw [mul_div_right_comm]
+      exact mul_le_mul_of_nonneg_right (Finset.inf'_le _ hi) pos.le
+    · obtain ⟨i, hi, e⟩ := Finset.exists_mem_eq_inf' hu fun i => K i / |u i|
+      rw [e, ← mul_div_right_comm]
+      exact Finset.inf'_le (fun i => K i * |t - s| / |u i|) hi
+  rw [scale]
+  exact forall_abs_mul_le_iff hu fun i => mul_nonneg (hK i) pos.le
+
+/-- The velocity of a scaled acceleration from a scaled start is the scaled velocity. -/
+lemma vel_line (k s0 : ℝ) (b : ℝ → ℝ) (t : ℝ) :
     vel (k * s0) (fun s => k * b s) t = k * vel s0 b t := by
   simp [vel, PositionJerk1D.velocity, intervalIntegral.integral_const_mul, mul_add]
 
@@ -58,23 +80,7 @@ theorem line_motion_iff {b : ℝ → ℝ} (hu : (support u).Nonempty) (hV : ∀ 
   have disp (i : ι) : (∫ t in (0)..T, vel (u i * s0) (fun s => u i * b s) t) =
       u i * ∫ t in (0)..T, vel s0 b t := by
     simp_rw [vel_line, intervalIntegral.integral_const_mul]
-  have jerk (s t : ℝ) : (∀ i, |u i * b t - u i * b s| ≤ J i * |t - s|) ↔
-      |b t - b s| ≤ lineLimit u J hu * |t - s| := by
-    simp_rw [← mul_sub]
-    rcases (abs_nonneg (t - s)).eq_or_lt with e | pos
-    · have ts : t = s := sub_eq_zero.mp (abs_eq_zero.mp e.symm)
-      simp [ts]
-    have scale : lineLimit u J hu * |t - s| = lineLimit u (fun i => J i * |t - s|) hu := by
-      unfold lineLimit
-      apply le_antisymm
-      · refine Finset.le_inf' _ _ fun i hi => ?_
-        rw [mul_div_right_comm]
-        exact mul_le_mul_of_nonneg_right (Finset.inf'_le _ hi) pos.le
-      · obtain ⟨i, hi, e⟩ := Finset.exists_mem_eq_inf' hu fun i => J i / |u i|
-        rw [e, ← mul_div_right_comm]
-        exact Finset.inf'_le (fun i => J i * |t - s| / |u i|) hi
-    rw [scale]
-    exact forall_abs_mul_le_iff hu fun i => mul_nonneg (hJ i) pos.le
+  have jerk (s t : ℝ) := forall_change_le_iff (b := b) hu hJ s t
   constructor
   · intro h
     have m := h k
@@ -102,23 +108,7 @@ theorem line_moves_iff {v : ℝ → ℝ} (hu : (support u).Nonempty) (hV : ∀ i
   have hu' := hu
   obtain ⟨k, hk⟩ := hu'
   have k0 := mem_support.mp hk
-  have acc (r s : ℝ) : (∀ i, |u i * v s - u i * v r| ≤ A i * |s - r|) ↔
-      |v s - v r| ≤ lineLimit u A hu * |s - r| := by
-    simp_rw [← mul_sub]
-    rcases (abs_nonneg (s - r)).eq_or_lt with e | pos
-    · have sr : s = r := sub_eq_zero.mp (abs_eq_zero.mp e.symm)
-      simp [sr]
-    have scale : lineLimit u A hu * |s - r| = lineLimit u (fun i => A i * |s - r|) hu := by
-      unfold lineLimit
-      apply le_antisymm
-      · refine Finset.le_inf' _ _ fun i hi => ?_
-        rw [mul_div_right_comm]
-        exact mul_le_mul_of_nonneg_right (Finset.inf'_le _ hi) pos.le
-      · obtain ⟨i, hi, e⟩ := Finset.exists_mem_eq_inf' hu fun i => A i / |u i|
-        rw [e, ← mul_div_right_comm]
-        exact Finset.inf'_le (fun i => A i * |s - r| / |u i|) hi
-    rw [scale]
-    exact forall_abs_mul_le_iff hu fun i => mul_nonneg (hA i) pos.le
+  have acc (r s : ℝ) := forall_change_le_iff (b := v) hu hA r s
   constructor
   · intro h
     obtain ⟨hT, h0, he, _, _, hd⟩ := h k

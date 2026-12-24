@@ -3,6 +3,7 @@ spec/limits-and-durations.md, sections 3 and 4, for synchronized groups without 
 duration and the cycle count of a discrete duration, and the finite candidates they come from.
 -/
 import Trajectories.ManyAxes
+import Trajectories.DurationSearch
 
 namespace Trajectories.MinDuration
 
@@ -11,21 +12,26 @@ open Trajectories.Durations Trajectories.ManyAxes
 
 variable {n : ℕ} {D v0 a0 vf af V A J : Fin n → ℝ} {tMin δ : ℝ}
 
+/-- Every boundary point of the durations of a valid axis is one of its candidate roots. -/
+theorem _root_.Trajectories.ManyAxes.Valid.frontier_subset_roots {D v0 a0 vf af V A J : ℝ}
+    (h : Valid v0 a0 vf af V A J) :
+    frontier {T | ∃ a, PositionJerkGeneral1D.Motion D v0 a0 vf af V A J T a} ⊆
+      PositionJerkGeneral1D.roots D v0 a0 vf af V A J :=
+  PositionJerkGeneral1D.frontier_feasible_subset_roots h.v_pos h.a_pos h.j_pos h.v0_le h.a0_le h.vf_le
+    h.af_le h.start h.target
+
 /-- **Jerk-limited group:** the least common duration that is at least `tMin` exists, and it is `tMin` or a
 candidate root of one axis. -/
 theorem jerk_min_duration [NeZero n]
     (h : ∀ i, Valid (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) (tMin : ℝ) :
     ∃ T, IsLeast (SyncGeneral.Common D v0 a0 vf af V A J ∩ Ici tMin) T ∧
       (T = tMin ∨ ∃ i, T ∈
-        PositionJerkGeneral1D.roots (D i) (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) := by
-  obtain ⟨T, hT⟩ := exists_isLeast_ge
-    (SyncGeneral.common_closed D v0 a0 vf af V A J fun i => (h i).j_pos)
-    (eventuallyAll_iInter (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
-      fun i => (h i).eventuallyAll) tMin
-  refine ⟨T, hT, (eq_tMin_or_leftEdge (F := SyncGeneral.Feasible D v0 a0 vf af V A J) hT).imp_right
-    fun ⟨i, hi⟩ => ⟨i, ?_⟩⟩
-  exact PositionJerkGeneral1D.frontier_feasible_subset_roots (h i).v_pos (h i).a_pos (h i).j_pos
-    (h i).v0_le (h i).a0_le (h i).vf_le (h i).af_le (h i).start (h i).target hi.mem_frontier
+        PositionJerkGeneral1D.roots (D i) (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) :=
+  let ⟨T, least, cand, _⟩ := search_ge (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
+    (P := (· ∈ SyncGeneral.Common D v0 a0 vf af V A J))
+    (fun i => SyncGeneral.feasible_closed D v0 a0 vf af V A J i (h i).j_pos)
+    (fun i => (h i).eventuallyAll) (fun i => (h i).frontier_subset_roots) (fun _ => Iff.rfl) tMin
+  ⟨T, least, cand⟩
 
 /-- **Jerk-limited group, discrete duration:** a least cycle count exists, and it is `⌈x / δ⌉` for `x` equal
 to `tMin` or a candidate root of one axis. -/
@@ -35,15 +41,12 @@ theorem jerk_discrete [NeZero n] (h : ∀ i, Valid (v0 i) (a0 i) (vf i) (af i) (
         tMin ≤ (k : ℝ) * δ} k ∧
       ∃ x, (x = tMin ∨ ∃ i, x ∈
           PositionJerkGeneral1D.roots (D i) (v0 i) (a0 i) (vf i) (af i) (V i) (A i) (J i)) ∧
-        k = ⌈x / δ⌉₊ := by
-  obtain ⟨k, hk⟩ := exists_isLeast_cycles
-    (eventuallyAll_iInter (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
-      fun i => (h i).eventuallyAll) hδ tMin
-  obtain ⟨x, hx, e⟩ := cycles_eq_ceil (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
-    (fun i => SyncGeneral.feasible_closed D v0 a0 vf af V A J i (h i).j_pos) h0 hδ hk
-  refine ⟨k, hk, x, hx.imp_right fun ⟨i, hi⟩ => ⟨i, ?_⟩, e⟩
-  exact PositionJerkGeneral1D.frontier_feasible_subset_roots (h i).v_pos (h i).a_pos (h i).j_pos
-    (h i).v0_le (h i).a0_le (h i).vf_le (h i).af_le (h i).start (h i).target hi.mem_frontier
+        k = ⌈x / δ⌉₊ :=
+  let ⟨k, least, ⟨x, hx, e⟩, _⟩ := search_cycles (F := SyncGeneral.Feasible D v0 a0 vf af V A J)
+    (P := (· ∈ SyncGeneral.Common D v0 a0 vf af V A J))
+    (fun i => SyncGeneral.feasible_closed D v0 a0 vf af V A J i (h i).j_pos)
+    (fun i => (h i).eventuallyAll) (fun i => (h i).frontier_subset_roots) (fun _ => Iff.rfl) h0 hδ
+  ⟨k, least, x, hx.imp_right mem_iUnion.mp, e⟩
 
 /-- **Acceleration-limited group:** the minimum duration and the cycle count come from `tMin`, a fastest time
 or the right end of a blocked interval. -/
