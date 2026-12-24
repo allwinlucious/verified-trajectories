@@ -326,7 +326,8 @@ private lemma reach_eq (fit : Fits v a w f V A T p z h k c) :
     (Upper.greatest ⟨_, _, _, _, _, fit, rfl⟩ hv hw)
 
 omit hV in
-/-- The explicit test for `Steady`. -/
+/-- A sufficient explicit test for `Steady`: the explicit contact has nonnegative switches. It is not necessary:
+when `T + a - f = 0` another contact can be steady while this one is not. -/
 theorem steady_of_contact (dom : Domain v a w f A T) (p0 : 0 ≤ (contact v a w f V A T).p)
     (z0 : 0 ≤ (contact v a w f V A T).z) : Steady v a w f V A T :=
   ⟨_, _, _, _, _, contact_fits ha dom hv hw, p0, z0⟩
@@ -346,6 +347,7 @@ theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Stea
       by rw [l5, r5]; ring, .inr (by rw [l5]; ring), .inr (.inr (by rw [l5]; linarith))⟩, l1, r1⟩
   unfold ramps; ring
 
+omit hV in
 /-- **Once steady, steady at every longer duration.** -/
 theorem Steady.mono (s : Steady v a w f V A T) (le : T ≤ T') : Steady v a w f V A T' := by
   by_cases late : ramps A (base v a) (base w f) V + f - a ≤ T'
@@ -371,9 +373,9 @@ theorem reach_between {T₁ T₂ T₃ : ℝ} (s : Steady v a w f V A T₁) (h₁
     reach v a w f V A T₂ ≤ max (reach v a w f V A T₁) (reach v a w f V A T₃) := by
   obtain ⟨p, z, h, k, c, fit, p0, z0⟩ := s
   obtain ⟨p2, z2, h2, k2, c2, fit2, p02, z02⟩ :=
-    Steady.mono ha hV hv hw ⟨p, z, h, k, c, fit, p0, z0⟩ h₁
+    Steady.mono ha hv hw ⟨p, z, h, k, c, fit, p0, z0⟩ h₁
   obtain ⟨p3, z3, h3, k3, c3, fit3, p03, z03⟩ :=
-    Steady.mono ha hV hv hw ⟨p2, z2, h2, k2, c2, fit2, p02, z02⟩ h₂
+    Steady.mono ha hv hw ⟨p2, z2, h2, k2, c2, fit2, p02, z02⟩ h₂
   rw [reach_eq ha hv hw fit, reach_eq ha hv hw fit2, reach_eq ha hv hw fit3]
   rcases le_total 0 (base v a + gain p2 h2 + p2*z2/2) with x | x
   · exact le_max_of_le_right (area_later ha hV hv hw fit2 p02 z02 fit3 p03 z03 h₂ x)
@@ -386,7 +388,7 @@ theorem reach_monotoneOn (dom : Domain v a w f A T) (p0 : 0 ≤ (contact v a w f
     MonotoneOn (reach v a w f V A) (Ici T) := by
   have s := steady_of_contact ha hv hw dom p0 z0
   have first {y : ℝ} (hy : T ≤ y) : reach v a w f V A T ≤ reach v a w f V A y := by
-    obtain ⟨p, z, h, k, c, fit, q0, r0⟩ := s.mono ha hV hv hw hy
+    obtain ⟨p, z, h, k, c, fit, q0, r0⟩ := s.mono ha hv hw hy
     rw [reach_eq ha hv hw fit]
     exact area_later ha hV hv hw (contact_fits ha dom hv hw) p0 z0 fit q0 r0 hy up
   intro x hx y hy xy
@@ -398,11 +400,11 @@ theorem reach_antitoneOn {T₀ : ℝ} (s : Steady v a w f V A T₀) (dom : Domai
     (p0 : 0 ≤ (contact v a w f V A T).p) (z0 : 0 ≤ (contact v a w f V A T).z)
     (down : slope v a w f V A T ≤ 0) : AntitoneOn (reach v a w f V A) (Icc T₀ T) := by
   have last {x : ℝ} (hx : x ∈ Icc T₀ T) : reach v a w f V A T ≤ reach v a w f V A x := by
-    obtain ⟨p, z, h, k, c, fit, q0, r0⟩ := s.mono ha hV hv hw hx.1
+    obtain ⟨p, z, h, k, c, fit, q0, r0⟩ := s.mono ha hv hw hx.1
     rw [reach_eq ha hv hw fit]
     exact area_earlier ha hV hv hw (contact_fits ha dom hv hw) p0 z0 fit q0 r0 hx.2 down
   intro x hx y hy xy
-  have b := reach_between ha hV hv hw (s.mono ha hV hv hw hx.1) xy hy.2
+  have b := reach_between ha hV hv hw (s.mono ha hv hw hx.1) xy hy.2
   exact b.trans (max_le le_rfl (last hx))
 
 /-- **From a duration that is steady in both directions, the infeasible durations are two intervals at most.** -/
@@ -413,11 +415,11 @@ theorem blocked_two {T₁ : ℝ} (s : Steady v a w f V A T₁) (s' : Steady (-v)
   refine ⟨{T | T₁ ≤ T ∧ reach v a w f V A T < D},
     {T | T₁ ≤ T ∧ reach (-v) (-a) (-w) (-f) V A T < -D}, ?_, ?_, fun T hT => ?_⟩
   · refine ⟨fun x hx y hy t ht => ⟨hx.1.trans ht.1, ?_⟩⟩
-    exact (reach_between ha hV hv hw (s.mono ha hV hv hw hx.1) ht.1 ht.2).trans_lt (max_lt hx.2 hy.2)
+    exact (reach_between ha hV hv hw (s.mono ha hv hw hx.1) ht.1 ht.2).trans_lt (max_lt hx.2 hy.2)
   · refine ⟨fun x hx y hy t ht => ⟨hx.1.trans ht.1, ?_⟩⟩
     exact (reach_between ha hV (safe_neg hv) (safe_neg hw)
-      (s'.mono ha hV (safe_neg hv) (safe_neg hw) hx.1) ht.1 ht.2).trans_lt (max_lt hx.2 hy.2)
-  · obtain ⟨p, z, h, k, c, fit, _⟩ := s.mono ha hV hv hw hT
+      (s'.mono ha (safe_neg hv) (safe_neg hw) hx.1) ht.1 ht.2).trans_lt (max_lt hx.2 hy.2)
+  · obtain ⟨p, z, h, k, c, fit, _⟩ := s.mono ha hv hw hT
     have dom := domain_of_motion (fit.motion hv hw)
     rw [motion_iff ha hv hw, and_iff_right ((joins_iff ha hv.2.1 fA).mpr dom)]
     simp only [mem_ofPred_eq, not_and, not_lt]
@@ -426,7 +428,8 @@ theorem blocked_two {T₁ : ℝ} (s : Steady v a w f V A T₁) (s' : Steady (-v)
 
 omit hV in
 /-- **With end accelerations that point apart (`0 ≤ a`, `f ≤ 0`), every duration that joins the end states is
-steady.** -/
+steady in this direction.** The mirrored direction needs `a ≤ 0` and `0 ≤ f`, so both hold only when both end
+accelerations are zero. -/
 theorem steady_of_signs (dom : Domain v a w f A T) (a0 : 0 ≤ a) (f0 : f ≤ 0) : Steady v a w f V A T := by
   have fit := contact_fits ha dom hv hw
   exact ⟨_, _, _, _, _, fit, a0.trans fit.1.1, (neg_nonneg.mpr f0).trans fit.1.2.1⟩
@@ -439,6 +442,7 @@ section
 variable (ha : 0 < A) (hV : 0 < V) (hv : Safe v 0 V A) (hw : Safe w 0 V A)
 include ha hV hv hw
 
+omit hV in
 /-- With zero end accelerations, a duration that joins the end speeds is steady in both directions, and so is
 every longer one. -/
 theorem zero_steady (dom : Domain v 0 w 0 A T) (le : T ≤ T') :
@@ -447,13 +451,14 @@ theorem zero_steady (dom : Domain v 0 w 0 A T) (le : T ≤ T') :
   have s := steady_of_signs ha hv hw' dom le_rfl le_rfl
   have s' := steady_of_signs ha (safe_neg hv) (safe_neg hw') (domain_neg ha dom hv hw')
     (by simp) (by simp)
-  exact ⟨s.mono ha hV hv hw' le, s'.mono ha hV (safe_neg hv) (safe_neg hw') le⟩
+  exact ⟨s.mono ha hv hw' le, s'.mono ha (safe_neg hv) (safe_neg hw') le⟩
 
+omit hV in
 /-- **Too short has no gaps:** with zero end accelerations, every duration longer than one that joins the end
 speeds joins them too. -/
 theorem zero_domain_mono (dom : Domain v 0 w 0 A T) (le : T ≤ T') : Domain v 0 w 0 A T' := by
   have hw' : Safe w (-0) V A := by simpa using hw
-  obtain ⟨p, z, h, k, c, fit, _⟩ := (zero_steady ha hV hv hw dom le).1
+  obtain ⟨p, z, h, k, c, fit, _⟩ := (zero_steady ha hv hw dom le).1
   exact domain_of_motion (fit.motion hv hw')
 
 /-- **Too far has no gaps:** with zero end accelerations, a distance that is out of reach at two durations that
@@ -461,7 +466,7 @@ join the end speeds is out of reach at every duration between them. -/
 theorem zero_far_between {T₁ T₂ T₃ : ℝ} (dom : Domain v 0 w 0 A T₁) (h₁ : T₁ ≤ T₂) (h₂ : T₂ ≤ T₃)
     (f₁ : reach v 0 w 0 V A T₁ < D) (f₃ : reach v 0 w 0 V A T₃ < D) : reach v 0 w 0 V A T₂ < D := by
   have hw' : Safe w (-0) V A := by simpa using hw
-  exact (reach_between ha hV hv hw' (zero_steady ha hV hv hw dom le_rfl).1 h₁ h₂).trans_lt
+  exact (reach_between ha hV hv hw' (zero_steady ha hv hw dom le_rfl).1 h₁ h₂).trans_lt
     (max_lt f₁ f₃)
 
 /-- **Zero end accelerations: the durations without a motion are two intervals at most,** among those that
@@ -470,7 +475,7 @@ theorem zero_blocked_two {T₁ : ℝ} (dom : Domain v 0 w 0 A T₁) (D : ℝ) :
     ∃ B C : Set ℝ, B.OrdConnected ∧ C.OrdConnected ∧
       ∀ T ≥ T₁, (∃ g, BoundaryMotion D v 0 w 0 V A 1 T g) ↔ T ∉ B ∧ T ∉ C := by
   have hw' : Safe w (-0) V A := by simpa using hw
-  obtain ⟨s, s'⟩ := zero_steady ha hV hv hw dom le_rfl
+  obtain ⟨s, s'⟩ := zero_steady ha hv hw dom le_rfl
   exact blocked_two ha hV hv hw' s s' D
 
 end

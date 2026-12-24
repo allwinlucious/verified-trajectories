@@ -202,11 +202,13 @@ Not proved:
   `lean/Trajectories/SyncSearch.lean`: under the directional conditions
   `T_sync` is the least of the finitely many candidate roots that is at least
   every `T*ᵢ` and passes an explicit test on every axis
-  (`tSync_isLeast_search`). The test is `FixedDuration.feasible_iff`, three
+  (`tSync_isLeast_search`). The test is `FixedDuration.feasible_iff`: explicit
   comparisons of numbers given in closed form with square roots, and
-  `common_motion` writes down each axis's motion at that duration. From the
-  first duration at which an axis's furthest motion is steady, its durations
-  without a motion are two intervals at most (`Blocked.blocked_two`). This is
+  `common_motion` writes down each axis's motion at that duration. At jerk
+  limit `1`, from the first duration that is steady in both directions (for
+  the furthest motion and for its mirror), an axis's durations without a
+  motion are two intervals at most (`Blocked.blocked_two`); before that their
+  number is not bounded by a theorem. This is
   a search over explicit candidates over the reals. The reference in the
   next section is still a numerical candidate scan and not a proved program.
 - **A Rattle crate or float bounds.** None is built for this phase. A
