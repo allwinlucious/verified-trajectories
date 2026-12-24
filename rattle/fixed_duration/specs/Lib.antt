@@ -1,0 +1,72 @@
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌
+from Rattle.fixed_duration.specs.Blocks use Brisk, Unreached
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, α
+from Rattle.fixed_duration.specs.Motion use HasRoom, Impossible, Row
+pub from Rattle.fixed_duration.specs.Search use
+    Bad, Climbed, Enough, Falls, Full, Good, Late, Limits, Waited, Waits, change, hold, limit, rise, time, tolerance,
+    top, twice_end
+from Rattle.fixed_duration.types use Far, Near, Short, check-Error, solve-Reason
+use Rattle.fixed_duration.types as types
+pub from Rattle.position_jerk_state.specs use F, Finite, InRange, Limit, value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ◌*◌ as ◌⊛◌
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌
+use reals.Rational.Rat as Q
+pub mod Blocks
+pub mod Lemmas
+pub mod Motion
+pub mod Search
+
+-- Why a duration is impossible: Blocks.antt says it of the ramps.
+abbrev pub Blocked : (d v0 vf v a j t : ℝ) → solve-Reason → Type 1
+Blocked d v0 vf v a jj t Short = (K : Ramp) → j K ≡ jj → j K ⊛ α K ≡ a → Brisk K v0 vf t
+Blocked d v0 vf v a jj t Far = (K : Ramp) → j K ≡ jj → j K ⊛ α K ≡ a → Unreached K d v0 vf v t
+Blocked d v0 vf v a jj t Near =
+    (K : Ramp) → j K ≡ jj → j K ⊛ α K ≡ a → Unreached K (neg d) (neg v0) (neg vf) v t
+
+abbrev pub sign : Bool → ℝ → ℝ
+sign false x = x
+sign true x = neg x
+
+abbrev pub Upward : (d v0 vf v a j t : ℚ) → ℕ → Result (ℕ × ℕ × ℕ × Bool) solve-Reason → Type 1
+Upward d v0 vf v a jj t full (Ok (e, i, k, down)) =
+    (e < top) × (i < full + top) × (k < full + top) × HasRoom (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
+    × Row (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
+      (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) (sign down (rat jj))
+Upward d v0 vf v a jj t full (Err r) = Blocked (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t) r
+
+-- The longest duration accepted, in seconds.
+abbrev pub longest : ℚ
+longest = 7000 // 1
+
+-- The valid numbers of one joint, and a valid duration; anything else is ErrorInvalidInput.
+abbrev pub Joint : (d v0 vf v a j : ℕ) → Type 0
+Joint d v0 vf v a j =
+    Finite d × Finite v0 × Finite vf × Finite v × Finite a × Finite j
+    × Limit v × Limit a × Limit j × InRange v0 v × InRange vf v
+
+abbrev pub Inputs : (d v0 vf v a j t : ℕ) → Type 0
+Inputs d v0 vf v a j t =
+    Joint d v0 vf v a j × Finite t × (Q.𝟘 ≼ value t) × (value t ≼ longest)
+
+abbrev pub Profile : Type 0
+Profile = ℕ × ℕ × ℕ × ℕ × ℕ × Bool
+
+abbrev pub Driven : (d v0 vf v a j t : ℕ) → Profile → Type 1
+Driven d v0 vf v a jj t (e, r, h, q, g, down) =
+    (Finite e × Finite r × Finite h × Finite q × Finite g)
+    × HasRoom (F v0) (F vf) (F v) (F a) (F jj) (F t)
+    × Row (F d) (F v0) (F vf) (F v) (F a) (F jj) (F t) (F e) (F r) (F h) (F q) (F g) (sign down (F jj))
+
+abbrev pub Answer : (d v0 vf v a j t : ℕ) → Result Profile solve-Reason → Type 1
+Answer d v0 vf v a jj t (Ok p) = Driven d v0 vf v a jj t p
+Answer d v0 vf v a jj t (Err r) = Blocked (F d) (F v0) (F vf) (F v) (F a) (F jj) (F t) r
+
+-- The contract.
+abbrev pub Fixed : (d v0 vf v a j t : ℕ) → Result Profile check-Error → Type 1
+Fixed d v0 vf v a jj t (Ok p) = Inputs d v0 vf v a jj t × Driven d v0 vf v a jj t p
+Fixed d v0 vf v a jj t (Err types.InvalidInput) = Lift (¬ (Inputs d v0 vf v a jj t))
+Fixed d v0 vf v a jj t (Err types.Impossible) =
+    Inputs d v0 vf v a jj t × Impossible (F d) (F v0) (F vf) (F v) (F a) (F jj) (F t)

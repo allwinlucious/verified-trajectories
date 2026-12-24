@@ -11,8 +11,9 @@ all positive. The state is **within the limits** when
 - `|v0| ≤ v_max` and `|a0| ≤ a_max`, and
 - `a0² ≤ 2 j (v_max − |v0|)`.
 
-The last condition says the acceleration can be brought back to 0 before the velocity passes `v_max`: with less room
-than that, it can't, whatever the controller does.
+The last condition says the acceleration can be brought back to 0 before the velocity passes `v_max`, whichever way it
+points. If `a0` speeds the axis up, less room than that is not enough, whatever the controller does. If `a0` slows it
+down, a stop can exist with less room, down to none at `|v0| = v_max`; this spec refuses such a state all the same.
 
 A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| ≤ a_max`, the jerk limit as
 `|a(s) − a(r)| ≤ j · |s − r|`, the velocity `v0 + ∫₀ᵗ a` within `±v_max` at every instant, and velocity 0 at `T`.
