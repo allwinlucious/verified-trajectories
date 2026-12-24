@@ -25,7 +25,7 @@ positive lower bound and `a_min` to a range with a negative upper bound.
 A move that takes more than 7000 s is refused with an error, and the
 optimality clause speaks of the profile that is returned otherwise.
 
-[lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
+[lean/Trajectories/Velocity1D.lean:95-96](../lean/Trajectories/Velocity1D.lean#L95-L96)
 
 ```lean
 theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
@@ -252,7 +252,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
+[lean/Trajectories/PositionJerk1D.lean:722-723](../lean/Trajectories/PositionJerk1D.lean#L722-L723)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
