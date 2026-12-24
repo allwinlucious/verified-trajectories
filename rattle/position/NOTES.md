@@ -37,13 +37,13 @@ rational statements agree with the corresponding real statements. `u = 2⁻⁵³
 | --- | --- |
 | `Inputs`, `Duration` | Inputs are in the binary64 ranges of the spec. |
 | `Checked` (on `run_case`) | `ErrorInvalidInput` only for inputs outside the ranges; `ErrorTrajectoryDuration` only for accepted inputs with `C(7e3) < D` or `t_f > 7e3`; `None` only if `C(t_f) < D ≤ C(7e3)`; a profile only for accepted inputs, with the guarantees below. |
-| `Least` (on `run_case`) | What `Checked` leaves out, so that the entry point states all of it: the fastest profile takes the least time (`Optimal`) and `t = 0` when `D = 0`; a profile of a requested duration has the margin of `Feasibility` and `D ≤ C(t_f)`; `None` only if `C(t_f) < D` over the reals; a refusal of the fastest motion only if `C(7e3) < D`. With `Checked` alone a profile of any duration up to `7e3 s` was an answer. |
+| `Least` (on `run_case`) | What `Checked` leaves out, so that the entry point states all of it: the fastest profile takes the least time (`Optimal`) and `t = 0` when `D = 0`; a profile of a requested duration only where `D ≤ (1 + 8u) C(t_f)` (`Feasibility`), with a proof that a real motion of that duration exists exactly when `D ≤ C(t_f)` (`RealFeasibility`), so inside the `8u` margin a profile does not show that one exists; `None` only if `C(t_f) < D` over the reals; a refusal of the fastest motion only if `C(7e3) < D`. With `Checked` alone a profile of any duration up to `7e3 s` was an answer. |
 | `Fits` | `fits` returns `true` only if `D ≤ C`, and `false` only if `C < D`. |
 | `#[total]`, `Finite` | The functions terminate without panicking. All returned fields are finite. |
 | `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 10u) v_max`. |
 | `Timing`, `Accepted` | `0 ≤ t ≤ 7e3` and `0 ≤ 2r ≤ t`. On `Some`, `t` equals the requested time exactly. |
 | `ZeroDistance` | For `D = 0`, `r = k = 0` and `fastest` also returns `t = 0`. |
-| `Reaches` | `abs(k r (t − r) − D) < max(1e-8, 12u D)`. The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
+| `Reaches` | `abs(k r (t − r) − D) < max(2⁻⁶⁴, 12u D)`; the floor is there because `fastest` answers `0 < D < 2⁻⁷⁴` with a profile that does not move. Until 2026-12-24 it was `1e-8`, and a profile that never moves met this clause for every `D` below that. The phase definition starts at rest, and the two ramps cancel exactly at the endpoint. |
 | `Feasibility` | `D ≤ C` implies `Some`, and `D > (1 + 8u) C` implies `None`. |
 | `Decision` (on `fastest`) | A profile when `D ≤ C(7e3)`, `ErrorTrajectoryDuration` when `C(7e3) < D`. |
 

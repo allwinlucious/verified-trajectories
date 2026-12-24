@@ -477,6 +477,7 @@ Beyond tr s =
 abbrev pub Wellformed : sample-Trajectory → Type 0
 Wellformed tr =
   (tr.row ≤ 6)
+  × (tr.flip ≤ 1)
   × Finite tr.p0
   × Finite tr.v0
   × Finite tr.a0
@@ -881,12 +882,17 @@ OverRest i r =
   × Moves (p0_of i) (pf_of i) m down
   × PositionRest i m down r
   × Unsigned m
+abbrev pub Moving : input-Input → Type 0
+Moving i =
+  ¬ (Zero (to_bits i.current.v)
+  × Zero (to_bits i.target.v))
 abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
 OverMoving i r =
   (d : ℕ)
   × Unaccelerated i
   × Moves (p0_of i) (pf_of i) d false
   × PositionMoving i d r
+  × Moving i
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r =
   VelocityPlain i r
@@ -1028,7 +1034,7 @@ TrapezoidKeeps i tr =
   Accelerates tr (a-limit i)
   × Speeds tr (over 10 (2 ^ 53) (v-limit i))
   × Ends-v tr (v-target i) Q0
-  × (Ends-p-under tr (p-target i) (1 // 100000000)
+  × (Ends-p-under tr (p-target i) (1 // (2 ^ 64))
   ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
 abbrev pub PlainKeeps : input-Input → sample-Trajectory → Type 0
 PlainKeeps i tr =
@@ -1207,7 +1213,7 @@ maximum x y =
   | inr _ ↦ x]
 abbrev pub P_TOL : Float → ℚ
 P_TOL d =
-  maximum (1 // 100000000) (nat 12 * unit * val d)
+  maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
 abbrev pub Reaches : Float → Profile → Type 0
 Reaches d p =
   (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
@@ -2917,8 +2923,7 @@ RampPicked d v0 vf a j cap search vi r h =
   × BracketLin j a 0 top full
   × Last d v0 vf a j cap search (λ x. riseAt vi j x) 0 (full + 1) r
   × ((Last d v0 vf a j cap search (λ x. holdAt vi j r x) 0 top h
-  × ((r ≡ full)
-  ⊎ (small ≼ value r)))
+  × (r ≡ full))
   ⊎ ((r < full)
   × (h ≡ 0)))
 abbrev pub CruiseLast : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
@@ -3048,7 +3053,9 @@ Settled d v0 vf v a j cap search r1 h1 r2 h2 h =
   ⊎ (Q.neg v ≼ vf ⊞ vf)))
   ⊎ ((r1 < top)
   × (small ≼ value r1)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h)
+  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h
+  × (¬ (Q.neg v ≼ vf ⊞ vf))
+  × (¬ (Floor v0 v j r1 h1 r2 h2)))
 abbrev pub Words : Type 0
 Words =
   ℕ
@@ -3061,13 +3068,10 @@ total r1 h1 c r2 h2 =
   value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
-  ((Q.neg v ≼ vf ⊞ vf)
-  ⊎ Floor v0 v j p.0 p.1 p.3 p.4
-  ⊎ (value p.0 ≺ small)
-  ⊎ ((small ≼ value p.0)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
-  × RampPicked d v0 vf a j cap search v0 p.0 p.1
+  (h1 : ℕ)
+  × RampPicked d v0 vf a j cap search v0 p.0 h1
   × RampPicked d v0 vf a j cap search vf p.3 p.4
+  × Settled d v0 vf v a j cap search p.0 h1 p.3 p.4 p.1
 abbrev pub Out : Type 0 → Type 0 → Type 0 → (Words → Type 0) → Option Words → Type 0
 Out quick short long built none =
   long
@@ -3527,6 +3531,8 @@ abbrev pub Within : ℕ → ℕ → Type 0
 Within x a =
   (Q.neg (value a) ≼ value x)
   × (value x ≼ value a)
+  × Finite x
+  × Finite a
 
 == rattle/scurve/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌

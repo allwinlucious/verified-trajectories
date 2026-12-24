@@ -16,14 +16,15 @@ use crate::input::{Error, State};
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
-/// word is ∞ or NaN, the row is not one of the seven, or the jerk `j` is not positive.
+/// word is ∞ or NaN, the row is not one of the seven, the flip is not 0 or 1, or the jerk `j` is not
+/// positive.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Trajectory {
     /// Which solver's phases these words are: 0 velocity, 1 velocity_state, 2 position_state,
     /// 3 position_jerk_general, 4 position_jerk and position_jerk_state, 5 position, 6 scurve.
     pub row: u32,
-    /// Whether the solver solved the mirrored move.
+    /// Whether the solver solved the mirrored move: 0 or 1.
     pub flip: u32,
     pub p0: u64,
     pub v0: u64,
@@ -413,14 +414,18 @@ fn toward(q: &D, y: &D) -> Option<u64>
     if !at_most(&constant(0, 0), q) && r != 0 { Some(r + 9223372036854775808) } else { Some(r) }
 }
 
-// Whether every word is a finite number and the row is one of the seven. The exact arithmetic
-// would read the words of ∞ and NaN as numbers of size 2^1024 and more, and a row past 6 as row 6.
+// Whether every word is a finite number, the row is one of the seven and the flip is 0 or 1. The
+// exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and more, a row past
+// 6 as row 6, and a flip past 1 as 0.
 #[total]
 fn wellformed(tr: &Trajectory) -> bool
     ensures { result ≡ true → specs.Wellformed tr.now }
     ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
 {
     if tr.row > 6 {
+        return false;
+    }
+    if tr.flip > 1 {
         return false;
     }
     if !finite(tr.p0) {

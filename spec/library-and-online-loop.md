@@ -49,6 +49,8 @@ binary64 number; otherwise the input goes to the next row that applies.
   - An error of the `scurve` row holds only for an input with `a0 = af = 0`, and its duration error only from a
     finite `p0`. Without that, `scurve`'s refusal, which does not look at the accelerations, also stood for inputs
     of the `velocity_state` row.
+  - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
+    answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
     accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
     any duration up to `7000 s` was an answer.
@@ -56,7 +58,8 @@ binary64 number; otherwise the input goes to the next row that applies.
   only for a `t` that is negative or not finite, words that are not a trajectory, or a value too large for
   binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero, or an error for words that
   are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
-  `∞` or NaN, the row is not one of the seven, or the jerk `j` is not positive (`specs.Wellformed`, `specs.Scale`).
+  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, or the jerk `j` is not positive
+  (`specs.Wellformed`, `specs.Scale`).
   Every trajectory that `plan` returns is one (part of `specs.Safe`). Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
   words got made-up finite answers, for example a duration of `1.0` for `j = w1 = ∞`.
@@ -82,7 +85,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
   | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: under `2⁻⁴⁹ |vf − v0| + 2⁻⁹⁰⁰` |
   | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
-  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `10⁻⁸` or under `12·2⁻⁵³ |pf − p0|` |
+  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `2⁻⁶⁴` or under `12·2⁻⁵³ |pf − p0|` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: under `10⁻⁸` or under `8·2⁻⁵³ |pf − p0|` |
   | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
@@ -120,8 +123,8 @@ binary64 number; otherwise the input goes to the next row that applies.
   rounded to binary64, sum to more than `7000 s`. The second happens only for a least time within a relative
   `2⁻⁵²` (about `1.6·10⁻¹² s`) below `7000 s`. The contract names those phases (`SolvedAny … none` in
   [`position_jerk_state`](../rattle/position_jerk_state/specs/Lib.antt)), so no other move can be refused for its
-  duration. Making the bound sharp would mean returning phases that sum to at most `7000 s` there, which the
-  solver's searches do not do. On the other rows the error means that the least time, under the limits that the
+  duration, and none from rest to rest. Making the bound sharp would mean returning phases that sum to at most
+  `7000 s` there, which the solver's searches do not do. On the other rows the error means that the least time, under the limits that the
   solver was given, is above `7000 s`.
 
 ## The input

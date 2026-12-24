@@ -293,12 +293,13 @@ Beyond tr s =
     (overflow ⊠ (1 // (2 ^ 0)) ≼ mag s.0)
     ⊎ ((overflow ⊠ value tr.j ≼ mag s.1) ⊎ (overflow ⊠ six-jj tr ≼ mag s.2))
 
--- The words of a trajectory are finite numbers and its row is one of the seven. `value` reads the
--- words of ∞ and NaN as numbers too (2^1024 and more), and `phase` reads a row past 6 as row 6: a
--- sample or a duration of such words would be made up, so there is none.
+-- The words of a trajectory are finite numbers, its row is one of the seven, and its flip is 0 or 1.
+-- `value` reads the words of ∞ and NaN as numbers too (2^1024 and more), and `phase` reads a row past
+-- 6 as row 6 and a flip past 1 as 0: a sample or a duration of such words would be made up, so there
+-- is none.
 abbrev pub Wellformed : sample-Trajectory → Type 0
 Wellformed tr =
-    (tr.row ≤ 6) × Finite tr.p0 × Finite tr.v0 × Finite tr.a0 × Finite tr.pf × Finite tr.vf × Finite tr.af
+    (tr.row ≤ 6) × (tr.flip ≤ 1) × Finite tr.p0 × Finite tr.v0 × Finite tr.a0 × Finite tr.pf × Finite tr.vf × Finite tr.af
     × Finite tr.j × Finite tr.lim × Finite tr.w0 × Finite tr.w1 × Finite tr.w2 × Finite tr.w3 × Finite tr.w4
 
 abbrev pub Sampled : sample-Trajectory → Float → Result input-State input-Error → Type 0
@@ -605,9 +606,14 @@ OverRest i r =
     (m : ℕ) × (down : Bool) × Unaccelerated i × Zero (to_bits i.current.v) × Zero (to_bits i.target.v)
     × Moves (p0_of i) (pf_of i) m down × PositionRest i m down r × Unsigned m
 
+-- A speed at one end at least. From rest to rest the rest-to-rest solver answers, and its bound of
+-- 7000 s is exact; position_jerk_state may refuse a move that takes a rounding less.
+abbrev pub Moving : input-Input → Type 0
+Moving i = ¬ (Zero (to_bits i.current.v) × Zero (to_bits i.target.v))
+
 abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
 OverMoving i r =
-    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r
+    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r × Moving i
 
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
@@ -779,7 +785,7 @@ VelocitySweptKeeps i tr =
 abbrev pub TrapezoidKeeps : input-Input → sample-Trajectory → Type 0
 TrapezoidKeeps i tr =
     Accelerates tr (a-limit i) × Speeds tr (over 10 (2 ^ 53) (v-limit i)) × Ends-v tr (v-target i) Q0
-    × (Ends-p-under tr (p-target i) (1 // 100000000)
+    × (Ends-p-under tr (p-target i) (1 // (2 ^ 64))
         ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
 
 -- Route 2, position_state, under the relaxed velocity limit cap.
