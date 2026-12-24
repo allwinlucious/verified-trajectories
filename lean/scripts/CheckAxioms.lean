@@ -445,6 +445,10 @@ def listedTheorems : List Name := [
   `Trajectories.Recovery.rise_jerk,
   `Trajectories.Recovery.recovery_steep,
   `Trajectories.Recovery.recovery_steep_neg,
+  `Trajectories.Recovery.Wide.mirror,
+  `Trajectories.Recovery.Wide.above,
+  `Trajectories.Recovery.Wide.steep,
+  `Trajectories.Recovery.recoveryTime_isLeast,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=

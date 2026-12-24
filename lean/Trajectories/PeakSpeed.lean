@@ -199,7 +199,7 @@ theorem covers_iff_jerk (ha : 0 < A) (hj : 0 < J) (hv : |v| ≤ V) (hw : |w| ≤
   · rintro ⟨d, a, hd, mo⟩
     have norm := scale (inv_pos.mpr hj) mo
     rw [inv_mul_cancel₀ hj.ne'] at norm
-    simp only [mul_zero, zero_div, ← div_eq_inv_mul] at norm
+    simp only [mul_zero, ← div_eq_inv_mul] at norm
     obtain ⟨m, vm, wm, mV, hR, hD⟩ := key.mp ⟨d/J, _, div_le_div_of_nonneg_right hd hj.le, norm⟩
     refine ⟨m*J, (div_le_iff₀ hj).mp vm, (div_le_iff₀ hj).mp wm, (le_div_iff₀ hj).mp mV, ?_, ?_⟩
     · rwa [mul_div_cancel_right₀ _ hj.ne']
