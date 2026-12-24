@@ -172,7 +172,7 @@ private lemma integrate (ha : -N ≤ a ∧ a ≤ P) (hf : -N ≤ f ∧ f ≤ P)
       ∀ t ∈ Icc 0 T, lo ≤ vel v g t ∧ vel v g t ≤ V) := by
   have hp' := hp
   obtain ⟨ap, fz, pz, _, _, hh, hk, hc, ph, zk, cp, time⟩ := hp
-  -- Without cruise we can split at p even when the falling line never crosses zero.
+  -- Without a cruise the split can be at p, even when the falling line never crosses zero.
   obtain ⟨q, hq⟩ : ∃ q, -z ≤ q ∧ q ≤ p ∧ (c = 0 ∨ q = 0) := by
     rcases cp with e | ⟨l, r⟩
     · exact ⟨p, by linarith, le_rfl, .inl e⟩
