@@ -95,6 +95,10 @@ binary64 number; otherwise the input goes to the next row that applies.
   both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
 - **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
   `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
+- **Target tolerance at a jump of `T*`.** Where the exact displacement or velocity change needs a detour, but one within
+  the solver's end tolerance (table above) does not, the four moving-state solvers may answer for the latter. The
+  motion still ends within that tolerance of the target and is never slower than the exact answer: *Near a jump* in
+  their specs. The tolerance is proportional to the duration and does not include the rounding of `pf` and `p0`.
 - **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
   Passing a rounded sample back as the new state can replan differently, and doing so in every cycle may never reach
   a moving target.

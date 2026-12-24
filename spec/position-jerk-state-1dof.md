@@ -142,11 +142,11 @@ the rounding allowances. The old `|D| ≤ 2000`, upper limit `1e6`, and duration
 cap `1e13` are replaced. Subnormal differences of adjacent velocities and
 displacements are allowed. The side of the direct-ramp jump (`D` against `D₀`)
 and of every ramp-regime boundary is decided on the exact binary64 values,
-never on rounded quotients.
+never on rounded quotients; the side of the jump has [a tolerance](#near-a-jump-of-t).
 
 **Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
 `|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t). A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
 **Range and bound status.** The `position_jerk_state` binary implements this range, these errors and the bounds
@@ -193,7 +193,7 @@ are outside the solver contract.
 input words. Callers can invoke it without proving `Inputs`. Its postcondition
 guarantees both phases when `Inputs` holds. The solver
 uses exact comparisons on the binary64 values (decoded as dyadic rationals)
-to select every duration. There is no runtime acceptance test.
+to select every duration. Only a [nearby answer](#near-a-jump-of-t) is checked at run time.
 
 The safety proof requires finite fields, nonnegative durations and total time
 `T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
@@ -227,9 +227,8 @@ gives the evidence and proof changes.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
-`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. There is no
-tolerance on the choice at the direct-ramp jump: displacements on opposite
-sides of `D₀` have different optima and the solver decides the side exactly.
+`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. It holds for the exact `D`, or
+[near a jump](#near-a-jump-of-t) for a displacement within the end tolerance.
 
 Neither constant can be lowered this way:
 
@@ -242,6 +241,30 @@ The ulp report divides the absolute time error by the spacing at `T*`
 rounded to binary64. For `pjstate 1.9999999999999998 0 0 2 1 1`, `T*`
 rounds up to 4, where the spacing doubles. The returned time is the
 predecessor of 4, so the report gives about 0.33333333 ulp.
+
+### Near a jump of `T*`
+
+`T*` jumps where `D` crosses the direct ramp's displacement `D₀` and both velocities have the same sign. A target
+computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
+target is then a long detour, although a short motion ends closer to the target than the error bound above allows
+anyway. So the choice of side has a tolerance, the end tolerance that this spec already states, `8·2⁻⁵²·v_max·T +
+8·2⁻¹⁰⁷⁴·max(1, v_max)`; no other bound changes (owner's decision, 2026-12-24).
+
+Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
+2. **Nearby:** there is an `e` with `|e − D|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
+   as above to `T*(e)`, and every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+In both cases the profile ends within the end tolerance of `D`, not only of `e`, and `T` is never above the least
+time for `D` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than 0.1
+% of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(D) >
+7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
+proportional to the duration: for `v0 = vf` and a tiny `D` against their direction, where the short motion takes
+almost no time, it is almost zero, and the exact answer, the long way round, stays.
 
 ## Algorithm
 

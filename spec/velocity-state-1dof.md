@@ -151,16 +151,16 @@ limits bounded away from zero: the `a/j` ratios, `timeBound`, and the dyadic
 rounding allowance are controlled only with a positive lower bound. The old
 `|v0|, |vf| ≤ 2000` cap, upper limit `1e6`, and duration cap `1e13` are
 replaced. Subnormals are allowed, including differences of adjacent velocities.
-The direct-ramp decision uses the exact values of both velocities.
+The direct-ramp decision uses the exact values of both velocities, up to [the tolerance at the jump](#near-a-jump-of-t).
 
 **Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
 `|a0| > a_max` or `|af| > a_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`.
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t).
 
 **Range and bound status.** The [`velocity_state`](../rattle/velocity_state/NOTES.md) crate implements and
 proves this whole spec (2026-12-23): the range, both errors and the accuracy bounds below, with no axioms or
 unproved modules. Both errors are decided exactly over the dyadic rationals, the edge at `7e3 s` included:
-`ErrorTrajectoryDuration` is returned exactly when `T* > 7e3`. The accuracy bounds are relative or ulp-floored
+`ErrorTrajectoryDuration` is returned exactly when `T* > 7e3` and there is no nearby answer. The accuracy bounds are relative or ulp-floored
 (write `u = 2⁻⁵³`): acceleration at most `(1 + 2⁻⁵¹) a_max` (`(1 + 4u) a_max`; exact `a_max` is false because
 each ramp time can round down by one ulp, exceeding it by up to `2.93u` in the sample), final acceleration error
 at most `2⁻⁵¹·a_max = 4u·a_max`, and final velocity error at most
@@ -188,8 +188,8 @@ The guarantees below use exact real propagation of the returned fields.
 
 **Safe.** `fastest` is `#[total]`. It takes any six binary64 words, terminates
 without panicking, and returns the stated error or a profile satisfying both
-phases. The solver uses exact comparisons to select binary64 durations. There is no runtime
-acceptance test. Parsing and printing are outside the solver contract.
+phases. The solver uses exact comparisons to select binary64 durations. Only a [nearby answer](#near-a-jump-of-t)
+is checked at run time. Parsing and printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
 `T = d1 + d2 + d3 ≤ 7e3`, and zero time for identical states. At every instant
@@ -216,7 +216,31 @@ The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near
-underflow. There is no tolerance on the choice at the direct-ramp jump.
+underflow. It holds for the exact `Δv = vf − v0`, or near a jump as follows.
+
+### Near a jump of `T*`
+
+`T*` jumps where `Δv` crosses `Δv_direct` and both accelerations have the same sign. A target computed in binary64
+often lies a rounding error on the far side of the jump. The least motion for exactly that target is then a long
+detour, although a short motion ends closer to the target than the error bound above allows anyway. So the choice
+of side has a tolerance, the end tolerance that this spec already states, `4·2⁻⁵²·a_max·T + 8·2⁻¹⁰⁷⁴·max(1,
+a_max)`; no other bound changes (owner's decision, 2026-12-24).
+
+Write `T*(Δv)` for the least time at `Δv`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(Δv) ≤ 7e3` and `T` is accurate as above to `T*(Δv)`.
+2. **Nearby:** there is an `e` with `|e − Δv|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
+   as above to `T*(e)`, and every motion for `Δv` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+In both cases the profile ends within the end tolerance of `Δv`, not only of `e`, and `T` is never above the least
+time for `Δv` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than
+0.1 % of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(Δv) >
+7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
+proportional to the duration: for `a0 = af` and a tiny `Δv` against their direction, where the short motion takes
+almost no time, it is almost zero, and the exact answer, the long way round, stays.
 
 ### Real motions in AnTT
 

@@ -169,13 +169,13 @@ away from zero; the dyadic horizons, `a/j` ratios, and `timeBound` rely on it.
 The old `|D| ≤ 10000`, upper limit `1e6`, and duration cap `1e13` are replaced.
 Subnormals are allowed, including a subnormal `D` and subnormal differences
 `vf − v0`. The single-ramp decision at `D = D_ramp` uses the exact binary64
-values of all inputs: there is no tolerance band around the jump discontinuity
-there, so a subnormal `D` on the overshoot side of `D_ramp` for same-sign
-velocities selects the return loop, not the direct ramp.
+values of all inputs. A subnormal `D` on the overshoot side of `D_ramp` for
+same-sign velocities selects the return loop, unless
+[the tolerance at the jump](#near-a-jump-of-t) allows the direct ramp.
 
 **Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
 `|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t). A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
 **Range and bound status.** The `position_state` binary implements this range, these errors and the bounds
@@ -216,9 +216,9 @@ the returned fields.
 **Safe.** `fastest` is `#[total]`. It takes any five binary64 words and
 terminates without panicking. It answers `ErrorInvalidInput` exactly when they
 are not a valid input, `ErrorTrajectoryDuration` for a valid input only when
-`T* > 7e3`, and otherwise a profile satisfying both phases, with `T* ≤ 7e3`.
-The solver uses exact comparisons to select binary64 durations. There is no
-runtime acceptance test, and no `with_duration` solver: see below. Parsing and
+`T* > 7e3`, and otherwise a profile satisfying both phases.
+The solver uses exact comparisons to select binary64 durations. Only a [nearby answer](#near-a-jump-of-t) is
+checked at run time, and there is no `with_duration` solver: see below. Parsing and
 printing are outside the solver contract.
 
 The safety proof requires finite fields, nonnegative durations, total time
@@ -246,7 +246,31 @@ The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
 The absolute allowance covers rounding the three separate durations near
-underflow. There is no tolerance on the choice at the single-ramp jump.
+underflow. It holds for the exact `D`, or near a jump as follows.
+
+### Near a jump of `T*`
+
+`T*` jumps where `D` crosses `D_ramp` and both velocities have the same sign. A target computed in binary64 often
+lies a rounding error on the far side of the jump. The least motion for exactly that target is then a long detour,
+although a short motion ends closer to the target than the error bound above allows anyway. So the choice of side
+has a tolerance, the end tolerance that this spec already states, `4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`; no
+other bound changes (owner's decision, 2026-12-24).
+
+Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
+2. **Nearby:** there is an `e` with `|e − D|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
+   as above to `T*(e)`, and every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+In both cases the profile ends within the end tolerance of `D`, not only of `e`, and `T` is never above the least
+time for `D` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than 0.1
+% of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(D) >
+7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
+proportional to the duration: for `v0 = vf` and a tiny `D` against their direction, where the short motion takes
+almost no time, it is almost zero, and the exact answer, the long way round, stays.
 
 ### No `with_duration` in this crate
 

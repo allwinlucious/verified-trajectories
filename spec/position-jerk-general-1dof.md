@@ -261,9 +261,9 @@ Every eight binary64 words get exactly one of three answers.
   All comparisons are exact, those of the directional conditions included. A row that cannot be read is
   invalid too, but reading is outside the proof.
 - `ErrorTrajectoryDuration` only for a valid input whose least duration T* exceeds 7000 s.
-- A profile only for a valid input with T* ≤ 7000 s.
+- A profile only for a valid input with T* ≤ 7000 s, or with [a nearby answer](#near-a-jump-of-t).
 
-So the refusal is exact in both directions. It is decided on T*, not on the returned duration T, which can
+Apart from the nearby answers the refusal is exact in both directions. It is decided on T*, not on the returned duration T, which can
 exceed 7000 s by the rounding allowed below (at most about 1.6e-12 s).
 
 ### Profiles
@@ -292,7 +292,33 @@ For every profile, driven phase by phase from the exact start state in real arit
       |T − T*| ≤ 2⁻⁵² T* + δ/J,
 
   and T = 0 when T* = 0, so for identical states. The absolute term allows underflow in scaled time. Neither
-  term can be halved: [`tests/range_test.py`](../tests/range_test.py) has a witness for each.
+  term can be halved: [`tests/range_test.py`](../tests/range_test.py) has a witness for each. Near a jump this holds
+  for a displacement within the tolerance, as follows.
+
+### Near a jump of `T*`
+
+`T*` jumps where the least root of an envelope disappears, for example at the displacement of the direct motion
+between two states that move the same way. A target computed in binary64 often lies a rounding error on the far
+side of the jump. The least motion for exactly that target is then a long detour, although a short motion ends
+closer to the target than the error bound above allows anyway. So the choice of side has a tolerance, the end
+tolerance that this spec already states, `2⁻⁴³ V (T + 2⁻¹⁰²²/J)`; no other bound changes (owner's decision,
+2026-12-24).
+
+Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
+2. **Nearby:** there is an `e` with `|e − D|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
+   as above to `T*(e)`, and every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+In both cases the profile ends within the end tolerance of `D`, not only of `e`, and `T` is never above the least
+time for `D` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than 0.1
+% of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(D) >
+7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
+proportional to the duration: for a state that is a rounding error past the target, where the short motion takes
+almost no time, it is almost zero, and the exact answer, the long way round, stays.
 
 There is no other status and no premise: the solver never answers that it found nothing.
 
