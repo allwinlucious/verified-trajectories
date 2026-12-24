@@ -259,6 +259,12 @@ change of a ramp from the larger acceleration limit to zero, `v_max − v_min �
 cases cover every state outside the limits: `Recovery.recoveryTime_isLeast` gives `T_r` for every state by cases
 (`RecoveryCases.lean`). For a narrower velocity range no explicit profile is proved.
 
+The program for one axis, its binary64 guarantees and the constants `ε_r = 2⁻⁵²`, `η_r = 2·2⁻¹⁰⁷⁴` for a fresh
+recovery are in [recovery-1dof.md](recovery-1dof.md). That program covers less than this section asks: for a
+narrower velocity range it returns no recovery but an error of its own, `ErrorVelocityRange`, which this spec does
+not have. Here a narrow range recovers like any other (the case "very narrow `[v_min, v_max]` with large `a_max`"
+below), so for those ranges the program does not meet this section, and proof obligation 2 stays open.
+
 ### The whole motion
 
 Let `T_r` be the least duration satisfying conditions 1–4 (one scalar for all fastest recoveries). For each end state
@@ -439,8 +445,10 @@ fixed, a reference checker may use a numerically converged recovery optimum with
 
 ## Open questions
 
-- **Recovery comparison.** The Ruckig comparison has not been run for recovery. Ruckig's recovery may differ in
-  bounds 2 and 3 or in the total time; those differences must be listed after running it.
+- **Recovery comparison.** For one axis the comparison of the recovery itself is in
+  [recovery-1dof.md](recovery-1dof.md#comparison-with-ruckig): where Ruckig returns a trajectory it is within the
+  limits from `T_r` and keeps bounds 2 and 3, and for 4.9 % of the runs it returns an error. The total time, the
+  end state of the recovery and several axes have not been compared.
 - **Joint optimality.** Whether the two-part motion can be beaten by a motion satisfying 1–3 throughout with a later
   entry is expected in some cases and not characterized.
 - **Uniqueness** of the state at the end of a fastest recovery is not proved and is not required: the definition of

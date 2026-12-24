@@ -10,12 +10,18 @@
 //                              id brake v0 a0 a_max j_max 0        (stop to rest from (v0, a0))
 //                              id vstate v0 a0 vf af a_max j_max   (velocity control from (v0, a0) to (vf, af))
 //                              id sync n (D v0 a0 vf af v_max a_max j_max) per axis (time-synchronized, many DoF)
+//                              id recovery v0 a0 v_min v_max a_min a_max j_max [pf [window]]  (a state outside the
+//                                limits; window: sample most densely up to twice this time)
 // stdout, one result per line: id result duration a v_end
 //                              id result duration v_mid p_end     (position, pjstate, pjgeneral)
 //                              id result duration v_end p_end     (pstate)
 //                              id result duration a_peak v_end    (jerk)
 //                              id result duration a_end v_end     (brake, vstate)
 //                              id result duration (p_end v_end a_end) per axis (sync)
+//                              id result duration t_limits t_within a_out v_out j_out  (recovery: from when v
+//                                and a stay inside, from when the settled speed does too, and until then the
+//                                excess over the recovery bounds 2 and 3 of spec/limits-and-durations.md and
+//                                over the jerk limit, the last as a change of acceleration)
 //
 // With `--time-solver REPS`, reads all cases into memory first, then times only `otg.calculate`
 // repeated REPS times per case with steady_clock and prints:
@@ -24,7 +30,10 @@
 // Ruckig is used as any user would: velocity control interface, one DoF, max_jerk left at its default
 // (infinity), which gives acceleration-limited profiles. For with_duration, t_f is the minimum_duration.
 // `a` is the acceleration at the profile's midpoint, `v_end` the velocity at its end.
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -291,6 +300,111 @@ int main(int argc, char** argv) {
                 }
             }
             std::printf("\n");
+            continue;
+        }
+
+        if (kind == "recovery") {
+            // A state that may be outside the limits, in position control with min and max limits. The target
+            // is at rest at the position pf. Reports from when the trajectory stays within the limits. `window`
+            // only says where to sample most densely; Ruckig does not see it.
+            double v0, a0, v_min, v_max, a_min, a_max, j_max, pf = 0.0, window = 0.0;
+            if (!(in >> v0 >> a0 >> v_min >> v_max >> a_min >> a_max >> j_max)) continue;
+            if (in >> pf) in >> window;
+            ruckig::Ruckig<1> otg;
+            ruckig::InputParameter<1> input;
+            ruckig::Trajectory<1> trajectory;
+            input.control_interface = ruckig::ControlInterface::Position;
+            input.current_position = {0.0};
+            input.current_velocity = {v0};
+            input.current_acceleration = {a0};
+            input.target_position = {pf};
+            input.target_velocity = {0.0};
+            input.target_acceleration = {0.0};
+            input.max_velocity = {v_max};
+            input.min_velocity = std::array<double, 1>{v_min};
+            input.max_acceleration = {a_max};
+            input.min_acceleration = std::array<double, 1>{a_min};
+            input.max_jerk = {j_max};
+            const int result = static_cast<int>(otg.calculate(input, trajectory));
+            if (result < 0) {
+                std::printf("%s %d 0 0 0 0 0 0\n", id.c_str(), result);
+                continue;
+            }
+            const double duration = trajectory.get_duration();
+            const double slack = 1e-9;
+            auto state = [&](double t, double& v, double& a) {
+                std::array<double, 1> p_t, v_t, a_t;
+                trajectory.at_time(t, p_t, v_t, a_t);
+                v = v_t[0];
+                a = a_t[0];
+            };
+            // Velocity and acceleration inside their limits; with `settle`, also the speed the state settles at.
+            auto inside = [&](double t, bool settle) {
+                double v, a;
+                state(t, v, a);
+                const double tv = slack * (v_max - v_min), ta = slack * (a_max - a_min);
+                if (v > v_max + tv || v < v_min - tv || a > a_max + ta || a < a_min - ta) return false;
+                const double w = v + a * std::fabs(a) / (2.0 * j_max);
+                return !settle || (w <= v_max + tv && w >= v_min - tv);
+            };
+            // Where to look, in increasing order: 20000 equal steps over the trajectory; steps that grow by
+            // 0.1 % from 1 ns, so that a stretch outside the limits is seen unless it is shorter than a
+            // thousandth of its time since the start; and 20000 equal steps over twice the window.
+            std::vector<double> grid;
+            for (int i = 0; i <= 20000; ++i) grid.push_back(duration * i / 20000);
+            for (double t = 1e-9; t < duration; t *= 1.001) grid.push_back(t);
+            if (window > 0.0) {
+                const double end = std::min(duration, 2.0 * window);
+                for (int i = 1; i < 20000; ++i) grid.push_back(end * i / 20000);
+            }
+            std::sort(grid.begin(), grid.end());
+            grid.erase(std::unique(grid.begin(), grid.end()), grid.end());
+            // The end of the last stretch outside: the last such point of the grid, then bisection.
+            auto from_when = [&](bool settle) {
+                std::size_t last = grid.size();
+                for (std::size_t i = 0; i < grid.size(); ++i) {
+                    if (!inside(grid[i], settle)) last = i;
+                }
+                if (last == grid.size()) return 0.0;
+                if (last + 1 == grid.size()) return duration;
+                double out = grid[last], in_t = grid[last + 1];
+                for (int i = 0; i < 60; ++i) {
+                    const double mid = 0.5 * (out + in_t);
+                    (inside(mid, settle) ? in_t : out) = mid;
+                }
+                return in_t;
+            };
+            const double t_limits = from_when(false), t_within = from_when(true);
+            // Until then: how far the acceleration and the velocity go past the recovery bounds 2 and 3, and how
+            // far the acceleration changes by more than the jerk limit allows between two points (condition 1).
+            // The start counts: the trajectory has to begin at (v0, a0).
+            std::vector<double> early;
+            for (int i = 0; i <= 20000; ++i) early.push_back(t_within * i / 20000);
+            for (double t : grid) {
+                if (t < t_within) early.push_back(t);
+            }
+            std::sort(early.begin(), early.end());
+            double a_out = 0.0, v_out = 0.0, j_out = 0.0;
+            const double up = std::max(a0, 0.0), dn = std::max(-a0, 0.0);
+            const double v_hi = std::max(v_max, v0 + up * up / (2.0 * j_max));
+            const double v_lo = std::min(v_min, v0 - dn * dn / (2.0 * j_max));
+            double t_before = 0.0, a_before = a0;
+            for (std::size_t i = 0; i < early.size(); ++i) {
+                const double t = early[i];
+                double v, a;
+                state(t, v, a);
+                if (i == 0) {
+                    a_out = std::fabs(a - a0);
+                    v_out = std::fabs(v - v0);
+                }
+                a_out = std::max({a_out, a - std::max(a_max, a0 - j_max * t), std::min(a_min, a0 + j_max * t) - a});
+                v_out = std::max({v_out, v - v_hi, v_lo - v});
+                j_out = std::max(j_out, std::fabs(a - a_before) - j_max * (t - t_before));
+                t_before = t;
+                a_before = a;
+            }
+            std::printf("%s %d %.17g %.17g %.17g %.17g %.17g %.17g\n", id.c_str(), result, duration, t_limits,
+                        t_within, a_out, v_out, j_out);
             continue;
         }
 
