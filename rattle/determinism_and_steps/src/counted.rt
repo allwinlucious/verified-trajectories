@@ -1,0 +1,66 @@
+#![dialect(Rattle)]
+
+// The search of ramps/src/motion.rt with a count of its probes. `pick` and `search` have the bodies
+// of the shipped ones; `search` also returns how many numbers it tried. The clause `count` says
+// that the number returned is the number of probes, and the clause `probes` bounds it.
+
+use ramps::nat::{D, at_most, constant, decode, plus, times};
+
+ghost { from Rattle.ramps.specs use Bracket, top };
+
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a
+// growing step from the end it lies beyond, else the midpoint.
+#[total]
+pub fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ top) × (0 < step) × (step ≤ top) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ top }
+    ensures exact { (result.0 ≡ specs.probe lo hi guess step) × (result.1 ≡ specs.stride lo hi guess step) }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
+// Bracket x + y*t = q (or sqrt(q)) between adjacent binary64 words, and the number of probes.
+#[total]
+pub fn search(x: &D, y: &D, q: &D, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo < hi) × (hi ≤ top) × (0 < step) × (step ≤ top) × (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
+    ensures { Bracket x.now.0 y.now.0 q.now.0 root lo hi result.0 }
+    ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ specs.probes fuel lo hi guess step result.0 }
+    ensures probes { (n k : ℕ) → specs.Fits lo hi step n k → result.1 ≤ specs.left lo hi guess step n k }
+{
+    if hi == lo + 1 { return (lo, 0); }
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
+    let v = plus(x, &times(y, &decode(mid)));
+    let low = if root {
+        !at_most(&constant(0, 0), &v) || at_most(&times(&v, &v), q)
+    } else {
+        at_most(&v, q)
+    };
+    let rest = if low {
+        search(x, y, q, root, mid, hi, guess, next.1)
+    } else {
+        search(x, y, q, root, lo, mid, guess, next.1)
+    };
+    (rest.0, rest.1 + 1)
+}
+
+// The search as the shipped `solve` starts it: over all of (0, top), with the first step 1.
+#[total]
+pub fn bracket(x: &D, y: &D, q: &D, root: bool, guess: u64) -> (u64, u64)
+    requires { (x.now.1 ≤ 20000) × (y.now.1 ≤ 20000) × (q.now.1 ≤ 20000) }
+    ensures { Bracket x.now.0 y.now.0 q.now.0 root 0 top result.0 }
+    ensures count { result.1 ≡ specs.probes top 0 top guess 1 result.0 }
+    ensures probes { result.1 ≤ 93 }
+{
+    search(x, y, q, root, 0, 4805340802404319232, guess, 1)
+}
