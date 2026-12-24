@@ -35,10 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
 import stress  # noqa: E402
-from common import (EPS, ETA, EPS_STATE, ETA_STATE, L_LO, T_HI, WIDE_L_HI, check_optimal,  # noqa: E402
+from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, T_HI, WIDE_L_HI, check_least, check_optimal, cmp,
                     compare_position_jerk_state_time, compare_position_jerk_time, compare_position_state_time,
-                    compare_ramp_time, compare_velocity_state_time, down, pjgeneral_bounds, pjgeneral_within,
-                    require, up)
+                    compare_ramp_time, compare_velocity_state_time, direct_side, down, pjgeneral_bounds,
+                    pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances, ramp_side,
+                    require, up, velocity_state_tolerances)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -294,17 +295,25 @@ def check_time(row, case, T, cap, top, bounds=None):
     elif row == "scurve":
         check_optimal(T, lambda t: compare_ramp_time(t, dv, top, Q(j)))
     elif row == "velocity_state":
-        check_optimal(T, lambda t: compare_velocity_state_time(t, *map(Q, (v0, a0, vf, af)), top, Q(j)),
-                      3*ETA, Q(1, 2**52))
+        b, c, slope = Q(a0), Q(af), Q(j)
+        check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1],
+                    lambda t, e: compare_velocity_state_time(t, 0, b, e, c, top, slope),
+                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))
     elif row == "position":
         check_optimal(T, lambda t: compare_ramp_time(t, abs(d), cap, Q(a)))
     elif row == "position_state":
-        check_optimal(T, lambda t: compare_position_state_time(t, d, Q(v0), Q(vf), cap, Q(a)), 3*ETA, Q(1, 2**52))
+        b, c, slope = Q(v0), Q(vf), Q(a)
+        check_least(T, d, position_state_tolerances(T, cap)[1],
+                    lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
+                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))
     elif row == "position_jerk":
         check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
     elif row == "position_jerk_state":
-        check_optimal(T, lambda t: compare_position_jerk_state_time(t, d, Q(v0), Q(vf), cap, top, Q(j)),
-                      ETA_STATE, EPS_STATE)
+        lo, hi = sorted((Q(v0), Q(vf)))
+        check_least(T, d, position_jerk_state_tolerances(T, cap)[1],
+                    lambda t, e: compare_position_jerk_state_time(t, e, lo, hi, cap, top, Q(j)),
+                    lambda e: direct_side(e, lo, hi, top, Q(j)),
+                    lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
         require(pjgeneral_within(exact, T, bounds or pjgeneral_bounds(exact)), "duration outside the optimality bound")
@@ -359,7 +368,9 @@ def verdict(case, code, raw):
         require(compare_position_jerk_state_time(probe, d, Q(case[2]), Q(case[5]), cap, top, Q(case[9])) < 0,
                 "duration wrongly refused")
         return status, row, None, None
-    require(status == (error or "ok"), f"{status}, expected {error or 'ok'}")
+    # Past a jump of the least time a shorter motion may be answered for (check_time decides).
+    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_state")
+    require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
     if code:
         return status, row, None, None
     control, p0, v0, a0, pf, vf, af, v, a, j = case

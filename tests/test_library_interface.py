@@ -254,11 +254,14 @@ class CInterface(unittest.TestCase):
         self.assertLess(resident() - before, 2**20)
 
     def test_the_least_time_jumps(self):
-        """One unit in the last place less to go, and the fastest motion turns back first: 6 s, not 2 s."""
+        """A little less to go, and the fastest motion turns back first: 6 s, not 2 s. Within the end tolerance of the
+        jump the answer is still the short one."""
         rng = random.Random(1)
-        for pf, seconds in ((4., 2), (math.nextafter(4., 0.), 6)):
+        for pf, seconds in ((4., 2), (math.nextafter(4., 0.), 2), (4 - 1e-13, 6)):
             case = ("position", 0., 1., 0., pf, 3., 0., 10., 1., INF)
-            self.assertEqual(self.library.duration(self.answer(case)), (0, seconds))
+            code, found = self.library.duration(self.answer(case))
+            self.assertEqual(code, 0)
+            self.assertAlmostEqual(found, seconds, delta=1e-12)
             model.check_case(self.library, case, rng, 10)
 
     def test_planning_again_from_every_sample(self):

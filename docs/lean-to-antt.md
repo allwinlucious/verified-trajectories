@@ -395,10 +395,15 @@ Lean's positive limits and acceleration bounds become part of
 The total solver takes any six binary64 words and answers
 `ErrorInvalidInput` exactly when they are not `specs.Inputs`. It answers
 `ErrorTrajectoryDuration` only when that attained minimum is above 7000 s,
-and a profile only when it is at most 7000 s. `F` embeds their values into the
-reals. In `Fastest`, `⊖` and `⊡` denote real subtraction and addition.
-The exact sum of the three returned durations is compared with the
+and a profile only when it is at most 7000 s, but for the tolerance below.
+`F` embeds their values into the reals, and `⊡` denotes real addition.
+`ExactAt` compares the exact sum of the three returned durations with the
 same attained minimum as in `VelocityState1D.fastest_isLeast`.
+
+The minimum jumps where the direct ramp stops reaching the target. `NearbyAt`
+is the answer allowed there: the attained minimum for a velocity change `e` within the
+end tolerance of the asked `d`, where every motion for `d` itself takes longer
+by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
 [lean/Trajectories/VelocityState1D.lean:442-444](../lean/Trajectories/VelocityState1D.lean#L442-L444)
 
@@ -432,15 +437,31 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:38-40](../rattle/velocity_state/specs/Lib.antt#L38-L40)
+[rattle/velocity_state/specs/Lib.antt:38-56](../rattle/velocity_state/specs/Lib.antt#L38-L56)
 
 ```antt
+-- The duration is the least one, up to rounding.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+ExactAt d v0 vf a j p =
+    Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+
+-- It is the least one for a change e within the end tolerance of d, and every motion over d
+-- itself takes longer by 2⁻¹⁰ of it.
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (e : ℚ) × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ExactAt e v0 vf a j p
+    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+
+abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt d v0 vf a j p = ExactAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest v0 a0 vf af a j p =
-    Optimal (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+Fastest v0 a0 vf af a j p = FastestAt (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:22-26](../rattle/velocity_state/src/check.rt#L22-L26)
+[rattle/velocity_state/src/check.rt:102-106](../rattle/velocity_state/src/check.rt#L102-L106)
 
 ```rt
 #[total]
@@ -558,10 +579,15 @@ Lean's positive limits and velocity bounds become part of
 The total solver takes any five binary64 words and answers
 `ErrorInvalidInput` exactly when they are not `specs.Inputs`. It answers
 `ErrorTrajectoryDuration` only when that attained minimum is above 7000 s,
-and a profile only when it is at most 7000 s. `F` embeds their values into the
-reals. In `Fastest`, `⊡` denotes real addition.
-The exact sum of the three returned durations is compared with the
+and a profile only when it is at most 7000 s, but for the tolerance below.
+`F` embeds their values into the reals, and `⊡` denotes real addition.
+`ExactAt` compares the exact sum of the three returned durations with the
 same attained minimum as in `PositionState1D.fastest_isLeast`.
+
+The minimum jumps where the direct ramp stops reaching the target. `NearbyAt`
+is the answer allowed there: the attained minimum for a displacement `e` within the
+end tolerance of the asked `d`, where every motion for `d` itself takes longer
+by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
 [lean/Trajectories/PositionState1D.lean:751-752](../lean/Trajectories/PositionState1D.lean#L751-L752)
 
@@ -594,15 +620,31 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:38-40](../rattle/position_state/specs/Lib.antt#L38-L40)
+[rattle/position_state/specs/Lib.antt:38-56](../rattle/position_state/specs/Lib.antt#L38-L56)
 
 ```antt
+-- The duration is the least one, up to rounding.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+ExactAt d v0 vf a j p =
+    Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+
+-- It is the least one for a displacement e within the end tolerance of d, and every motion over d
+-- itself takes longer by 2⁻¹⁰ of it.
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (e : ℚ) × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ExactAt e v0 vf a j p
+    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+
+abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt d v0 vf a j p = ExactAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf a j p =
-    Optimal (F d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+Fastest d v0 vf a j p = FastestAt (value d) v0 vf a j p
 ```
 
-[rattle/position_state/src/check.rt:55-59](../rattle/position_state/src/check.rt#L55-L59)
+[rattle/position_state/src/check.rt:102-106](../rattle/position_state/src/check.rt#L102-L106)
 
 ```rt
 #[total]

@@ -1,6 +1,6 @@
 from std.Bool use false≢true
 from Rattle.velocity_state.specs use
-    F, Physical, Bracket, Low, High, Finite, value, top, Picked, Outcome, Max, Safe, Fastest, Inputs, Refused, Answer
+    F, Physical, Bracket, Low, High, Finite, value, top, Picked, Outcome, Max, Bounds, SafeAt, ExactAt, RefusedAt, Exactly
 from Rattle.velocity_state.crate.proofs.Motion use Q, profile, least, reflect
 from Rattle.velocity_state.specs.Motion use IsLeast, Accurate, Optimal, TooLong
 from RattleFloats.Proofs.Real use
@@ -493,23 +493,23 @@ Chosen b c a j m w res down =
     ⊎ ((down ≡ true) × R.◌<◌ q (m ⊠ m) × ((n : ℚ) × Max x y n × Picked x y a j n (Half b c ⊟ w) res))
 
 -- What the program may answer from the ideal phases of `solve` and the orientation it chose.
-abbrev pub Concluded : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ × ℕ) → Bool → Type 1
-Concluded v0 b vf c a j none down = Refused v0 b vf c a j
-Concluded v0 b vf c a j (some p) down =
-    Safe v0 b vf c a j (p.0, p.1, p.2, down) × Fastest v0 b vf c a j (p.0, p.1, p.2, down)
+abbrev pub Concluded : ℚ → ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ × ℕ) → Bool → Type 1
+Concluded dd b c a j none down = RefusedAt dd b c a j
+Concluded dd b c a j (some p) down =
+    SafeAt dd b c a j (p.0, p.1, p.2, down) × ExactAt dd b c a j (p.0, p.1, p.2, down)
 
-pub answer : (v0 b vf c a j : ℕ) (res : Option (ℕ × ℕ × ℕ)) (down : Bool) (m : ℚ) → Inputs v0 b vf c a j
+pub answer : (dd : ℚ) (b c a j : ℕ) (res : Option (ℕ × ℕ × ℕ)) (down : Bool) (m : ℚ) → Bounds b c a j
     → Max (value b) (value c) m
-    → Chosen (value b) (value c) (value a) (value j) m (value j ⊠ (value vf ⊟ value v0)) res down
-    → Concluded v0 b vf c a j res down
-answer v0 b vf c a j res down m input mx choice =
-    let d = F vf - F v0 in
+    → Chosen (value b) (value c) (value a) (value j) m (value j ⊠ dd) res down
+    → Concluded dd b c a j res down
+answer dd b c a j res down m input mx choice =
+    let d = rat {R = ℝ} dd in
     let B = F b in
     let C = F c in
     let A = F a in
     let J = F j in
     let M = rat {R = ℝ} m in
-    let w = value j ⊠ (value vf ⊟ value v0) in
+    let w = value j ⊠ dd in
     let half = Half (value b) (value c) in
     let q = half ⊞ w in
     let weaken : (x : ℚ) → R.◌<◌ x (1000000000 // 1) → rat {R = ℝ} x ≤ rat (1000000000 // 1) =
@@ -519,7 +519,7 @@ answer v0 b vf c a j res down m input mx choice =
     let hb : bounded A B = (rw (rat_neg (value a)) (rat_mono _ _ input.2.0), rat_mono _ _ input.2.1) in
     let hc : bounded A C = (rw (rat_neg (value a)) (rat_mono _ _ input.3.0), rat_mono _ _ input.3.1) in
     let upper = larger _ _ _ mx in
-    let eqw : rat w ≡ J * d = rat-mul _ _ ∙ ap (λ z. J * z) (rat-sub _ _) in
+    let eqw : rat w ≡ J * d = rat-mul _ _ in
     let eqh : rat half ≡ ½ * (B * B + C * C) =
       simp (rat-add, rat-mul) (ring (reify atom) (unfold alike in tt)) in
     let eq : rat q ≡ Q d B C J =
@@ -550,15 +550,15 @@ answer v0 b vf c a j res down m input mx choice =
         rw rev (backward res done)
     ]
   where
-    forward : (r : Option (ℕ × ℕ × ℕ)) → Solved (F vf - F v0) (F b) (F c) (F a) (F j) r
-        → Concluded v0 b vf c a j r false
+    forward : (r : Option (ℕ × ℕ × ℕ)) → Solved (rat dd) (F b) (F c) (F a) (F j) r
+        → Concluded dd b c a j r false
     forward none refused = refused
     forward (some p) (safe, opt) = ((safe.0, safe.1, safe.2, input.4, safe.3), opt)
 
     -- Negating the velocity change and both end accelerations keeps the least duration.
     mirror : (best : ℝ)
-        → IsLeast (neg (F vf - F v0)) (rat (R.neg (value b))) (rat (R.neg (value c))) (F a) (F j) best
-        → IsLeast (F vf - F v0) (F b) (F c) (F a) (F j) best
+        → IsLeast (neg (rat dd)) (rat (R.neg (value b))) (rat (R.neg (value c))) (F a) (F j) best
+        → IsLeast (rat dd) (F b) (F c) (F a) (F j) best
     mirror best (path, lower) =
       let g = rat_neg (value b) in
       let h = rat_neg (value c) in
@@ -568,8 +568,8 @@ answer v0 b vf c a j res down m input mx choice =
         λ t other. lower t (reflect _ _ _ _ _ _ _ _ t refl (sym g) (sym h) other))
 
     backward : (r : Option (ℕ × ℕ × ℕ))
-        → Solved (neg (F vf - F v0)) (rat (R.neg (value b))) (rat (R.neg (value c))) (F a) (F j) r
-        → Concluded v0 b vf c a j r true
+        → Solved (neg (rat dd)) (rat (R.neg (value b))) (rat (R.neg (value c))) (F a) (F j) r
+        → Concluded dd b c a j r true
     backward none (best, least, long) = (best, mirror best least, long)
     backward (some p) (safe, (best, least, time, acc)) =
       ((safe.0, safe.1, safe.2, input.4, rw (rat_neg (value b), rat_neg (value c)) safe.3),
@@ -580,7 +580,7 @@ abbrev pub Reply : Option (ℕ × ℕ × ℕ) → Bool → Result (ℕ × ℕ ×
 Reply none down = Err TrajectoryDuration
 Reply (some p) down = Ok (p.0, p.1, p.2, down)
 
-pub replied : (v0 b vf c a j : ℕ) (res : Option (ℕ × ℕ × ℕ)) (down : Bool) → Inputs v0 b vf c a j
-    → Concluded v0 b vf c a j res down → Answer v0 b vf c a j (Reply res down)
-replied v0 b vf c a j none down input refused = (input, refused)
-replied v0 b vf c a j (some p) down input done = (input, done.0, done.1)
+pub replied : (dd : ℚ) (b c a j : ℕ) (res : Option (ℕ × ℕ × ℕ)) (down : Bool)
+    → Concluded dd b c a j res down → Exactly dd b c a j (Reply res down)
+replied dd b c a j none down refused = refused
+replied dd b c a j (some p) down done = done

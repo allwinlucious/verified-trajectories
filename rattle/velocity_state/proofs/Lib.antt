@@ -1,17 +1,29 @@
 pub mod Motion
 pub mod Bridge
+pub mod Near
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.velocity_state.specs use value, Inputs, Max
+from Rattle.velocity_state.specs.Motion use TooLong
+from Rattle.velocity_state.specs use F, face, Finite, Physical, value, Inputs, Max, Between, Answer, Profile, Exactly, Bounds
 from std.Logic use inl, inr
-from std.Path use sym
-from RattleGenerated.Prelude use true, false
+from std.Path use subst, sym
+from Rattle.velocity_state.crate.proofs.Near use accepted, Rate
+from Rattle.ramps.specs use Closes
+from RattleGenerated.Prelude use true, false, Result, Ok, Err, Bool
+from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from Rattle.velocity_state.crate.proofs.Bridge use answer, replied, Reply
 from Rattle.velocity_state.crate.needs use
-    check-peak-returns-goal, check-fastest-returns-clause-optimal-goal
+    check-peak-returns-goal, check-fastest-returns-clause-optimal-goal,
+    check-exactly-returns-clause-fits-goal, check-nearby-returns-clause-fits-goal,
+    check-between-returns-clause-fits-goal
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, refl
 from std.Path use ap, ◌∙◌
+from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌-◌
+from RattleFloats.Proofs.Real use rat-sub
 from RattleFloats.Solve.Rat use alike, atom, ring
 
 pub ruleset default_tactic = (with_powers, with_elements)
@@ -25,6 +37,43 @@ check-peak-returns k = elim k.if-at_most.branch [
         (ring (reify atom) (unfold alike in tt)))
 ]
 
+pub check-exactly-returns-clause-fits {𝓁} : check-exactly-returns-clause-fits-goal {𝓁}
+check-exactly-returns-clause-fits k =
+    let a = k.args in
+    let d = a.d.now.0 in
+    let m = k.peak-m.result.0 in
+    let mx : Max (value a.a0) (value a.af) m = grind_qf in
+    elim k.if-at_most.branch [
+      | inl w ↦
+        let is : k.if-at_most.value ≡ Reply w.solve.result false = w.value-is ∙ elim w.match-solve.branch [
+          | inl s ↦ rw s.in-Some.is s.value-is
+          | inr s ↦ rw s.in-None.is s.value-is
+        ] in
+        rw is (replied d a.a0 a.af a.a a.j w.solve.result false
+          (answer d a.a0 a.af a.a a.j w.solve.result false m k.requires.1 mx (inl (grind_qf, grind_qf, grind_qf))))
+      | inr w ↦
+        let is : k.if-at_most.value ≡ Reply w.solve-else-at_most.result true = w.value-is ∙ elim w.match-solve-else-at_most.branch [
+          | inl s ↦ rw s.in-Some-solve.is s.value-is
+          | inr s ↦ rw s.in-None-solve.is s.value-is
+        ] in
+        rw is (replied d a.a0 a.af a.a a.j w.solve-else-at_most.result true
+          (answer d a.a0 a.af a.a a.j w.solve-else-at_most.result true m k.requires.1 mx
+            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))))
+    ]
+
+-- The exact change as a real difference.
+turned : (v0 vf : ℕ) → rat {R = ℝ} (value vf ⊟ value v0) ≡ F vf - F v0
+turned v0 vf = rat-sub _ _
+
+pub widen : (v0 b vf c a j : ℕ) → Inputs v0 b vf c a j → (r : Result (ℕ × ℕ × ℕ × Bool) check-Error)
+    → Between (value vf ⊟ value v0) b c a j r → Answer v0 b vf c a j r
+widen v0 b vf c a j input (Ok p) done =
+    (input, subst (λ d. Finite p.0 × Finite p.1 × Finite p.2 × Finite j
+        × Physical (face p.3 d) (face p.3 (F b)) (face p.3 (F c)) (F a) (F j) (F p.0) (F p.1) (F p.2)) (turned v0 vf) done.0, done.1)
+widen v0 b vf c a j input (Err InvalidInput) bad = absurd bad.lower
+widen v0 b vf c a j input (Err TrajectoryDuration) long =
+    (input, subst (λ d. TooLong d (F b) (F c) (F a) (F j)) (turned v0 vf) long)
+
 pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
 check-fastest-returns-clause-optimal k =
     let a = k.args in
@@ -34,22 +83,44 @@ check-fastest-returns-clause-optimal k =
       k.finite-6.ensures.value k.if-not-finite-6.is, k.finite-5.ensures.value k.if-not-finite-5.is,
       k.finite-2.ensures.value k.if-not-finite-2.is, k.finite-4.ensures.value k.if-not-finite-4.is,
       k.finite.ensures.value k.if-not-finite.is, k.finite-3.ensures.value k.if-not-finite-3.is) in
-    let m = k.peak-m.result.0 in
-    let mx : Max (value a.a0) (value a.af) m = grind_qf in
-    elim k.if-at_most.branch [
-      | inl w ↦
-        let is : k.if-at_most.value ≡ Reply w.solve.result false = w.value-is ∙ elim w.match-solve.branch [
-          | inl s ↦ rw s.in-Some.is s.value-is
-          | inr s ↦ rw s.in-None.is s.value-is
-        ] in
-        rw is (replied a.v0 a.a0 a.vf a.af a.a a.j w.solve.result false input
-          (answer a.v0 a.a0 a.vf a.af a.a a.j w.solve.result false m input mx (inl (grind_qf, grind_qf, grind_qf))))
-      | inr w ↦
-        let is : k.if-at_most.value ≡ Reply w.solve-else-at_most.result true = w.value-is ∙ elim w.match-solve-else-at_most.branch [
-          | inl s ↦ rw s.in-Some-solve.is s.value-is
-          | inr s ↦ rw s.in-None-solve.is s.value-is
-        ] in
-        rw is (replied a.v0 a.a0 a.vf a.af a.a a.j w.solve-else-at_most.result true input
-          (answer a.v0 a.a0 a.vf a.af a.a a.j w.solve-else-at_most.result true m input mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))))
+    let d : k.sub.result.0 ≡ value a.vf ⊟ value a.v0 = rw (k.sub.ensures.value, k.decode.ensures.value, k.decode-2.ensures.value) refl in
+    widen a.v0 a.a0 a.vf a.af a.a a.j input k.between.result
+      (subst (λ x. Between x a.a0 a.af a.a a.j k.between.result) d k.between.ensures.fits)
+
+-- Without a tolerance the promise is the stronger one.
+pub plain : (d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → Between d b c a j r
+plain d b c a j (Ok p) done = (done.0, inl done.1)
+plain d b c a j (Err InvalidInput) bad = bad
+plain d b c a j (Err TrajectoryDuration) long = long
+
+pub check-nearby-returns-clause-fits {𝓁} : check-nearby-returns-clause-fits-goal {𝓁}
+check-nearby-returns-clause-fits k =
+    let a = k.args in
+    let same = plain a.d.now.0 a.a0 a.af a.a a.j a.p k.requires.exact in
+    elim k.match-exactly.branch [
+      | inl w ↦ elim w.after-if-saves.branch [
+          | inl s ↦
+            let q = w.in-Ok.field-0 in
+            let rate : Rate a.j q.3 w.if-q.rate.0 = elim w.if-q.branch [
+              | inl f ↦ inl (f.if-q.is, rw (f.rate-is, f.minus-rate.ensures.value, f.decode-then-q.ensures.value) refl)
+              | inr f ↦ inr (f.if-q.is, rw (f.rate-is, f.decode-rate.ensures.value) refl)
+            ] in
+            let close : Closes a.d.now.0 k.if-up.e.0 (value a.a0) (value a.a) w.if-q.rate.0 (q.0, q.1, q.2) = rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value)
+              (s.closes.ensures.value s.if-closes.is) in
+            let there : Exactly k.if-up.e.0 a.a0 a.af a.a a.j (Ok q) = subst (λ x. Exactly k.if-up.e.0 a.a0 a.af a.a a.j x) w.in-Ok.is k.exactly.ensures.fits in
+            let done = accepted a.d.now.0 k.if-up.e.0 a.a0 a.af a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
+              rate k.requires.exact w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) close
+              there in
+            rw (w.value-is, s.value-is) (done.0, inr done.1)
+          | inr s ↦ rw (w.value-is, s.value-is) same
+        ]
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-between-returns-clause-fits {𝓁} : check-between-returns-clause-fits-goal {𝓁}
+check-between-returns-clause-fits k =
+    let a = k.args in
+    elim k.if-aside-eq0.branch [
+      | inl w ↦ rw w.value-is (plain a.d.now.0 a.a0 a.af a.a a.j k.exactly-p.result k.exactly-p.ensures.fits)
+      | inr w ↦ rw w.value-is w.nearby.ensures.fits
     ]
