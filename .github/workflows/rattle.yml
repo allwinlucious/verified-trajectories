@@ -95,6 +95,16 @@ jobs:
       - name: Build and run the library examples in Python, C++ and Rust
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" examples/library/run.sh
 
+      - name: Check that the text programs refuse malformed rows
+        run: tests/check_rows.sh rattle/bazel-bin
+
+      # It asks Bazel for the library built and proved above. The artifacts are tested here and not uploaded.
+      - name: Package the library and Python wheel
+        run: python3 tools/release.py
+
+      - name: Install the packages in clean containers and run the Python, C++ and Rust examples
+        run: tools/release_smoke.sh
+
       - name: Check the answers of multi_axis with exact arithmetic
         shell: bash
         run: |
@@ -116,6 +126,20 @@ jobs:
               { cat "build/$name.log"; echo "::error::wrong answers from $name" >&2; exit 1; }
             echo "$name: $(grep -vc '^#' "build/$name.txt") cases checked"
           done
+
+      - name: Check the answers of fixed_duration and moving_axes with exact arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_fixed_duration.py cases > build/fixed_duration.txt
+          rattle/bazel-bin/fixed_duration/fixed_duration_cli < build/fixed_duration.txt > build/fixed_duration.out
+          python3 tests/check_fixed_duration.py check build/fixed_duration.txt build/fixed_duration.out
+          python3 tests/check_fixed_duration.py cases-moving > build/moving_axes.txt
+          rattle/bazel-bin/moving_axes/moving_axes_cli < build/moving_axes.txt > build/moving_axes.out
+          python3 tests/check_fixed_duration.py check build/moving_axes.txt build/moving_axes.out
+          python3 tests/check_fixed_duration.py sync build/moving_axes.txt > build/moving_axes_sync.txt
+          docker compose run --rm -T ruckig < build/moving_axes_sync.txt > build/moving_axes_ruckig.txt
+          python3 tests/check_fixed_duration.py against build/moving_axes.txt build/moving_axes.out build/moving_axes_ruckig.txt
 
       - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'
