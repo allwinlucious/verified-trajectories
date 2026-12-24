@@ -39,7 +39,7 @@ from common import (
     position_jerk_state_t_star, position_jerk_state_t_star_dec,
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay,
+    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay, pjgeneral_within,
     pjgeneral_t_star, position_jerk_general_error, ramp_t_star,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
@@ -310,9 +310,7 @@ def position_jerk_general_result(case, status, fields):
     require(lo <= T_HI, f"expected {TOO_LONG}")
     require(status == "ok", "invalid result status")
     time = pjgeneral_replay(exact, fields)[0]
-    eta = ETA/exact[-1]
-    require(time-lo <= lo/2**52 + eta and hi-time <= hi/2**52 + eta,
-            "duration outside the float optimality bound")
+    require(pjgeneral_within(exact, time, (lo, hi)), "duration outside the float optimality bound")
     return time, lo, hi
 
 

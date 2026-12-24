@@ -91,6 +91,12 @@ class GeneralChecker(unittest.TestCase):
             lo, hi = pjgeneral_bounds(tuple(map(Q, case)))
             self.assertTrue(0 < lo <= hi <= lo*(1 + Q(1, 2**70)))
 
+    def test_duration_on_the_edge_of_the_bound(self):
+        # 1 - 4e-300 units of 2^-52 T* from T*, closer than the first enclosure of T* can tell, then just past it.
+        case = "0 1e-300 1 0 1 1 1 999999999.9999999"
+        self.verify(case, "ok -1 1 1 4.4408920985006262e-16 4.4408920985006257e-16 0")
+        self.verify(case, "ok -1 1 1 4.4408920985006270e-16 4.4408920985006270e-16 0", "optimality")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """Tests for tools/benchmark.py and jobs/bench_job.sh."""
 import json
 import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -95,8 +96,9 @@ if {extra_row!r}:
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
             data = json.loads(out_json.read_text())
-            self.assertEqual(data["mode"], "emulated")
-            self.assertFalse(data["native"])
+            native = platform.machine() in ("x86_64", "AMD64")
+            self.assertEqual(data["mode"], "native" if native else "emulated")
+            self.assertEqual(data["native"], native)
             self.assertEqual(data["reps"], 4)
             self.assertEqual(len(data["ruckig_sha256"]), 64)
             self.assertEqual([p["phase"] for p in data["phases"]], list(ALL_PHASES))

@@ -901,16 +901,21 @@ def isolate_roots(poly, low, high):
         if not g:
             yield right, right, True
         if f*g < 0:
-            a, b = left, right
+            # Any point strictly inside keeps the bracket. The secant's point (Illinois' rule) takes a tenth of
+            # the steps of halving; every fourth step halves, so that the end is never far.
+            a, b, y0, y1, steps, side = left, right, abs(f), abs(g), 0, 0
             while b-a > 1:
-                m = (a+b)//2
+                steps += 1
+                m = (a+b)//2 if steps % 4 == 0 else min(max(a + (b-a)*y0//(y0+y1), a+1), b-1)
                 y = value(m)
                 if not y:
                     a = b = m
                 elif y*f > 0:
-                    a = m
+                    a, y0 = m, abs(y)
+                    y1, side = (y1//2 + 1 if side == 1 else y1), 1
                 else:
-                    b = m
+                    b, y1 = m, abs(y)
+                    y0, side = (y0//2 + 1 if side == 2 else y0), 2
             yield a, b, True
         left, f = end, value(end)
         if right < end:
@@ -1016,8 +1021,21 @@ def pjgeneral_contacts(d, u, b, w, f, v, a, scale):
         yield x+y+c+f-b, X+Y+C+f-b, c >= 0
 
 
-def pjgeneral_bounds(case):
-    """Rational bounds on T*, from the least real contact of either envelope."""
+def pjgeneral_within(case, time, bounds):
+    """Whether |time - T*| <= T*/2^52 + eta/j. A time on the edge of the bound needs a narrower enclosure of T*
+    than the first one: only there is it computed."""
+    eta = ETA/case[-1]
+    for width in (None, 200, 2000):
+        lo, hi = bounds if width is None else pjgeneral_bounds(case, width)
+        if time-lo <= lo/2**52 + eta and hi-time <= hi/2**52 + eta:
+            return True
+        if time-hi > hi/2**52 + eta or lo-time > lo/2**52 + eta:
+            return False
+    raise ValueError("duration too close to the optimality bound to decide")
+
+
+def pjgeneral_bounds(case, width=80):
+    """Rational bounds on T*, at most T*/2^width apart, from the least real contact of either envelope."""
     d, u, b, w, f, v, a, j = case
     if d == 0 and u == w and b == f:
         return Q(0), Q(0)
@@ -1028,7 +1046,7 @@ def pjgeneral_bounds(case):
             s*d*j*j, s*u*j, s*b, s*w*j, s*f, v*j, a, scale)]
         lo = max(Q(0), min(x for x, _, _ in candidates))
         hi = min((y for _, y, sure in candidates if sure), default=None)
-        if hi is not None and 0 <= hi-lo <= hi / 2**80 + Q(1, 2**1100):
+        if hi is not None and 0 <= hi-lo <= hi / 2**width + Q(1, 2**1100):
             return lo/j, hi/j
     raise ValueError("unresolved contact at the root isolation precision limit")
 
