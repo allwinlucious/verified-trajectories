@@ -1,0 +1,577 @@
+from Rattle.recovery.specs.Motion use Bounds, IsLeast, Recovers, Step, Within, settled
+from RattleFloats.Proofs.Real use stable, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, max, min, neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right
+from reals.Solver.Order use
+    abs-neg, abs_of_nonneg, abs_of_nonpos, max-≤, min-≤_left, min-≤_right, mul_cancel, ≤-max_left, ≤-max_right,
+    ≤-min, ≤_cases, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌≡◌
+
+-- ---- Paths in pieces
+
+abbrev Segment : ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Segment j f v l h = (x y : ℝ) → l ≤ x → x ≤ y → y ≤ h → Step j f v x y
+
+mod _ (j : ℝ) (f v : ℝ → ℝ) where
+  split : (x y c : ℝ) → (c ≤ x → Step j f v x y) → (y ≤ c → Step j f v x y)
+      → (x ≤ c → c ≤ y → Step j f v x y) → Step j f v x y
+  split x y c right left across =
+      let cases : (p q : ℝ) → (Step j f v x y → p ≤ q) → p ≤ q =
+        λ p q pick. ≤_cases ℝ_algebra c x (λ h. pick (right h)) λ xc.
+          ≤_cases ℝ_algebra y c (λ h. pick (left h)) λ cy. pick (across xc cy) in
+      (cases _ _ (λ s. s.0), cases _ _ (λ s. s.1), λ w m b h. cases _ _ (λ s. s.2 w m b h))
+
+  join : (l c h : ℝ) → Segment j f v l c → Segment j f v c h → Segment j f v l h
+  join l c h first last x y lx xy yh =
+      split x y c (λ cx. last x y cx xy yh) (λ yc. first x y lx xy yc) λ xc cy.
+        let u = first x c lx xc (≤_refl c) in
+        let z = last c y (≤_refl c) cy yh in
+        (lin (u.0 & z.0) (reify atom) unfold follows in tt,
+          lin (u.1 & z.1) (reify atom) unfold follows in tt,
+          λ w m b above.
+            let p = u.2 w m b λ s xs sc. above s xs (≤_trans _ _ _ sc cy) in
+            let q = z.2 w m b λ s cs sy. above s (≤_trans _ _ _ xc cs) sy in
+            lin (p & q) (reify atom) unfold follows in tt)
+
+  -- A constant-jerk phase, with the exact quadratic primitive.
+  phase : (l h k p q : ℝ) → neg j ≤ k → k ≤ j
+      → ((s : ℝ) → l ≤ s → s ≤ h → (f s ≡ k * s + p) × (v s ≡ ½ * k * s * s + p * s + q))
+      → Segment j f v l h
+  phase l h k p q lower upper eq x y lx xy yh =
+      let start = eq x lx (≤_trans _ _ _ xy yh) in
+      let finish = eq y (≤_trans _ _ _ lx xy) yh in
+      let inc : v y - v x ≡ ½ * (f x + f y) * (y - x) =
+        to_≡ (lin (of_≡ start.1 & of_≡ finish.1 & multiple (y - x) (of_≡ start.0)
+          & multiple (y - x) (of_≡ finish.0)) (reify atom) unfold follows in tt) in
+      (lin (lower ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        lin (upper ✕ xy & of_≡ start.0 & of_≡ finish.0) (reify atom) unfold follows in tt,
+        λ w m b above.
+          let u = above x (≤_refl x) xy in
+          let z = above y xy (≤_refl y) in
+          lin (u ✕ xy & z ✕ xy & multiple w (of_≡ inc)) (reify atom) unfold follows in tt)
+
+-- ---- The profile: the acceleration falls at full jerk until the time r and is held from then on
+
+-- The acceleration and the velocity while it falls.
+abbrev pub down : ℝ → ℝ → ℝ → ℝ
+down j a0 s = a0 - j * s
+
+abbrev pub along : ℝ → ℝ → ℝ → ℝ → ℝ
+along j v0 a0 s = v0 + a0 * s - ½ * j * s * s
+
+acc : (b j r s : ℝ) → ℝ
+acc b j r s = b - j * (s - max (s - r) 𝟘)
+
+vel : (c b j r s : ℝ) → ℝ
+vel c b j r s = c + b * s - ½ * j * (s * s - max (s - r) 𝟘 * max (s - r) 𝟘)
+
+at : (c b j r s x : ℝ) → max (s - r) 𝟘 ≡ x
+    → (acc b j r s ≡ b - j * (s - x)) × (vel c b j r s ≡ c + b * s - ½ * j * (s * s - x * x))
+unfolding acc vel
+at c b j r s x u = rw u (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+-- While the acceleration falls to no less than n, the bounds of a recovery hold. The velocity is no
+-- lower than at the start while the acceleration is positive, and no lower than at the end after that.
+pub ramp_bounds : (lo hi n p j v0 a0 r s : ℝ) → 𝟘 ≤ j → 𝟘 ≤ s → s ≤ r → n ≤ down j a0 r
+    → (down j a0 r ≤ 𝟘 → lo ≤ along j v0 a0 r)
+    → Bounds lo hi n p j v0 a0 s (down j a0 s) (along j v0 a0 s)
+ramp_bounds lo hi n p j v0 a0 r s j0 s0 sr low floor =
+    let a = down j a0 s in
+    let v = along j v0 a0 s in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let js0 : 𝟘 ≤ j * s = lin (j0 ✕ s0) (reify atom) unfold follows in tt in
+    let na : n ≤ a = lin (low & j0 ✕ sr) (reify atom) unfold follows in tt in
+    let m = max (neg a0) 𝟘 in
+    let top : (j + j) * v ≤ (j + j) * v0 + max a0 𝟘 * max a0 𝟘 =
+      ≤_cases ℝ_algebra 𝟘 a0
+        (λ up. subst (λ z. (j + j) * v ≤ (j + j) * v0 + z * z) (sym (max-eq_left ℝ a0 𝟘 up))
+          (lin (square a) (reify atom) unfold follows in tt))
+        (λ dn.
+          let more : 𝟘 ≤ j * s - a0 - a0 = lin (js0 & dn) (reify atom) unfold follows in tt in
+          subst (λ z. (j + j) * v ≤ (j + j) * v0 + z * z) (sym (max-eq_right ℝ a0 𝟘 dn))
+            (lin (js0 ✕ more) (reify atom) unfold follows in tt)) in
+    let bottom : min ((j + j) * lo) ((j + j) * v0 - m * m) ≤ (j + j) * v =
+      ≤_cases ℝ_algebra 𝟘 a
+        (λ up.
+          let more : 𝟘 ≤ a0 + a0 - j * s = lin (up & js0) (reify atom) unfold follows in tt in
+          let rise : (j + j) * v0 - m * m ≤ (j + j) * v =
+            lin (js0 ✕ more & square m) (reify atom) unfold follows in tt in
+          ≤_trans _ _ _ (min-≤_right ℝ_algebra ((j + j) * lo) ((j + j) * v0 - m * m)) rise)
+        (λ dn.
+          let end : down j a0 r ≤ 𝟘 = lin (dn & j0 ✕ sr) (reify atom) unfold follows in tt in
+          let both : down j a0 s + down j a0 r ≤ 𝟘 = lin (dn & end) (reify atom) unfold follows in tt in
+          let fall : along j v0 a0 r ≤ v = lin (sr ✕ both) (reify atom) unfold follows in tt in
+          let above : (j + j) * lo ≤ (j + j) * v =
+            lin (jj0 ✕ fall & jj0 ✕ floor end) (reify atom) unfold follows in tt in
+          ≤_trans _ _ _ (min-≤_left ℝ_algebra ((j + j) * lo) ((j + j) * v0 - m * m)) above) in
+    (≤_trans _ _ _ (min-≤_left ℝ_algebra n (a0 + j * s)) na,
+      ≤-max_right ℝ_algebra p (a0 - j * s),
+      bottom,
+      ≤_trans _ _ _ top (≤-max_right ℝ_algebra ((j + j) * hi) ((j + j) * v0 + max a0 𝟘 * max a0 𝟘)))
+
+-- While the acceleration is held within its limits, the velocity lies between its values at both ends.
+hold_bounds : (lo hi n p j v0 a0 r t s : ℝ) → 𝟘 ≤ j → r ≤ s → s ≤ t
+    → Bounds lo hi n p j v0 a0 r (down j a0 r) (along j v0 a0 r)
+    → n ≤ down j a0 r → down j a0 r ≤ p
+    → lo ≤ along j v0 a0 r + down j a0 r * (t - r) → along j v0 a0 r + down j a0 r * (t - r) ≤ hi
+    → Bounds lo hi n p j v0 a0 s (down j a0 r) (along j v0 a0 r + down j a0 r * (s - r))
+hold_bounds lo hi n p j v0 a0 r t s j0 rs st b na cap lo2 hi2 =
+    let a1 = down j a0 r in
+    let v1 = along j v0 a0 r in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let x = min ((j + j) * lo) ((j + j) * v0 - max (neg a0) 𝟘 * max (neg a0) 𝟘) in
+    let y = max ((j + j) * hi) ((j + j) * v0 + max a0 𝟘 * max a0 𝟘) in
+    let xl : x ≤ (j + j) * lo = min-≤_left ℝ_algebra ((j + j) * lo) ((j + j) * v0 - max (neg a0) 𝟘 * max (neg a0) 𝟘) in
+    let yh : (j + j) * hi ≤ y = ≤-max_left ℝ_algebra ((j + j) * hi) ((j + j) * v0 + max a0 𝟘 * max a0 𝟘) in
+    let bottom : x ≤ (j + j) * (v1 + a1 * (s - r)) =
+      ≤_cases ℝ_algebra 𝟘 a1
+        (λ up.
+          let inc : v1 ≤ v1 + a1 * (s - r) = lin (up ✕ rs) (reify atom) unfold follows in tt in
+          lin (b.2 & jj0 ✕ inc) (reify atom) unfold follows in tt)
+        (λ dn.
+          let dec : v1 + a1 * (t - r) ≤ v1 + a1 * (s - r) = lin (dn ✕ st) (reify atom) unfold follows in tt in
+          lin (xl & jj0 ✕ lo2 & jj0 ✕ dec) (reify atom) unfold follows in tt) in
+    let top : (j + j) * (v1 + a1 * (s - r)) ≤ y =
+      ≤_cases ℝ_algebra 𝟘 a1
+        (λ up.
+          let inc : v1 + a1 * (s - r) ≤ v1 + a1 * (t - r) = lin (up ✕ st) (reify atom) unfold follows in tt in
+          lin (yh & jj0 ✕ hi2 & jj0 ✕ inc) (reify atom) unfold follows in tt)
+        (λ dn.
+          let dec : v1 + a1 * (s - r) ≤ v1 = lin (dn ✕ rs) (reify atom) unfold follows in tt in
+          lin (b.3 & jj0 ✕ dec) (reify atom) unfold follows in tt) in
+    (≤_trans _ _ _ (min-≤_left ℝ_algebra n (a0 + j * s)) na,
+      ≤_trans _ _ _ cap (≤-max_left ℝ_algebra p (a0 - j * s)),
+      bottom, top)
+
+-- The profile is a recovery when it ends within the limits.
+pub profile : (lo hi n p j v0 a0 r t : ℝ) → 𝟘 ≤ j → 𝟘 ≤ r → r ≤ t
+    → (down j a0 r ≤ 𝟘 → lo ≤ along j v0 a0 r)
+    → Within lo hi n p j (along j v0 a0 r + down j a0 r * (t - r)) (down j a0 r)
+    → Recovers lo hi n p j v0 a0 t
+profile lo hi n p j v0 a0 r t j0 r0 rt floor inside =
+    let f = acc a0 j r in
+    let v = vel v0 a0 j r in
+    let a1 = down j a0 r in
+    let v1 = along j v0 a0 r in
+    let first : (s : ℝ) → 𝟘 ≤ s → s ≤ r
+        → (f s ≡ neg j * s + a0) × (v s ≡ ½ * neg j * s * s + a0 * s + v0) = λ s s0 sr.
+      let e = at v0 a0 j r s 𝟘 (max-eq_right ℝ _ _ (lin sr (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt)) in
+    let last : (s : ℝ) → r ≤ s → s ≤ t
+        → (f s ≡ 𝟘 * s + a1) × (v s ≡ ½ * 𝟘 * s * s + a1 * s + (v0 + ½ * j * r * r)) = λ s rs st.
+      let e = at v0 a0 j r s (s - r) (max-eq_left ℝ _ _ (lin rs (reify atom) unfold follows in tt)) in
+      (to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt),
+        to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt)) in
+    let up = phase j f v 𝟘 r (neg j) a0 v0 (≤_refl (neg j)) (lin j0 (reify atom) unfold follows in tt) first in
+    let hold = phase j f v r t 𝟘 a1 (v0 + ½ * j * r * r)
+      (lin j0 (reify atom) unfold follows in tt) (lin j0 (reify atom) unfold follows in tt) last in
+    let at_r = ramp_bounds lo hi n p j v0 a0 r r j0 r0 (≤_refl r) inside.0 floor in
+    let on_ramp : (s : ℝ) → 𝟘 ≤ s → s ≤ r → Bounds lo hi n p j v0 a0 s (f s) (v s) = λ s s0 sr.
+      let e = first s s0 sr in
+      let fs : down j a0 s ≡ f s = to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt) in
+      let vs : along j v0 a0 s ≡ v s = to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt) in
+      subst (λ z. Bounds lo hi n p j v0 a0 s (f s) z) vs
+        (subst (λ z. Bounds lo hi n p j v0 a0 s z (along j v0 a0 s)) fs
+          (ramp_bounds lo hi n p j v0 a0 r s j0 s0 sr inside.0 floor)) in
+    let on_hold : (s : ℝ) → r ≤ s → s ≤ t → Bounds lo hi n p j v0 a0 s (f s) (v s) = λ s rs st.
+      let e = last s rs st in
+      let fs : a1 ≡ f s = to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in tt) in
+      let vs : v1 + a1 * (s - r) ≡ v s = to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in tt) in
+      subst (λ z. Bounds lo hi n p j v0 a0 s (f s) z) vs
+        (subst (λ z. Bounds lo hi n p j v0 a0 s z (v1 + a1 * (s - r))) fs
+          (hold_bounds lo hi n p j v0 a0 r t s j0 rs st at_r inside.0 inside.1 inside.2 inside.3)) in
+    let everywhere : (s : ℝ) → 𝟘 ≤ s → s ≤ t → Bounds lo hi n p j v0 a0 s (f s) (v s) = λ s s0 st.
+      let pick : (x y : ℝ) → (Bounds lo hi n p j v0 a0 s (f s) (v s) → x ≤ y) → x ≤ y =
+        λ x y take. ≤_cases ℝ_algebra s r (λ sr. take (on_ramp s s0 sr)) (λ rs. take (on_hold s rs st)) in
+      (pick _ _ (λ b. b.0), pick _ _ (λ b. b.1), pick _ _ (λ b. b.2), pick _ _ (λ b. b.3)) in
+    let start = first 𝟘 (≤_refl 𝟘) r0 in
+    let stop = last t rt (≤_refl t) in
+    let ft : a1 ≡ f t = to_≡ (lin (of_≡ stop.0) (reify atom) unfold follows in tt) in
+    let vt : v1 + a1 * (t - r) ≡ v t = to_≡ (lin (of_≡ stop.1) (reify atom) unfold follows in tt) in
+    (f, v, lin (r0 & rt) (reify atom) unfold follows in tt,
+      to_≡ (lin (of_≡ start.0) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ start.1) (reify atom) unfold follows in tt),
+      join j f v 𝟘 r t up hold,
+      everywhere,
+      subst (λ z. Within lo hi n p j (v t) z) ft
+        (subst (λ z. Within lo hi n p j z a1) vt inside))
+
+-- Within the limits, from the sign of the acceleration.
+within_up : (lo hi n p j v a : ℝ) → 𝟘 ≤ a → n ≤ a → a ≤ p → lo ≤ v → v ≤ hi
+    → (j + j) * lo ≤ (j + j) * v + a * a → (j + j) * v + a * a ≤ (j + j) * hi → Within lo hi n p j v a
+within_up lo hi n p j v a a0 na cap lv vh low high =
+    let e = sym (abs_of_nonneg ℝ_algebra a a0) in
+    (na, cap, lv, vh, subst (λ z. (j + j) * lo ≤ (j + j) * v + a * z) e low,
+      subst (λ z. (j + j) * v + a * z ≤ (j + j) * hi) e high)
+
+within_down : (lo hi n p j v a : ℝ) → a ≤ 𝟘 → n ≤ a → a ≤ p → lo ≤ v → v ≤ hi
+    → (j + j) * lo ≤ (j + j) * v - a * a → (j + j) * v - a * a ≤ (j + j) * hi → Within lo hi n p j v a
+within_down lo hi n p j v a a0 na cap lv vh low high =
+    let e = sym (abs_of_nonpos ℝ_algebra a a0) in
+    (na, cap, lv, vh,
+      subst (λ z. (j + j) * lo ≤ (j + j) * v + a * z) e (lin low (reify atom) unfold follows in tt),
+      subst (λ z. (j + j) * v + a * z ≤ (j + j) * hi) e (lin high (reify atom) unfold follows in tt))
+
+-- ---- The ideal phases
+
+-- A ramp for the time r and a hold for the time h that end within the limits.
+abbrev pub Plan : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+Plan lo hi n p j v0 a0 r h =
+    (𝟘 ≤ r) × (𝟘 ≤ h)
+    × (down j a0 r ≤ 𝟘 → lo ≤ along j v0 a0 r)
+    × Within lo hi n p j (along j v0 a0 r + down j a0 r * h) (down j a0 r)
+
+pub planned : (lo hi n p j v0 a0 r h : ℝ) → 𝟘 ≤ j → Plan lo hi n p j v0 a0 r h
+    → Recovers lo hi n p j v0 a0 (r + h)
+planned lo hi n p j v0 a0 r h j0 (r0, h0, floor, inside) =
+    let e : h ≡ r + h - r = ring (reify atom) (unfold alike in tt) in
+    profile lo hi n p j v0 a0 r (r + h) j0 r0 (lin h0 (reify atom) unfold follows in tt) floor
+      (subst (λ z. Within lo hi n p j (along j v0 a0 r + down j a0 r * z) (down j a0 r)) e inside)
+
+-- The plan, and that no recovery is shorter.
+abbrev pub Ideal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ideal lo hi n p j v0 a0 r h =
+    Plan lo hi n p j v0 a0 r h × ((t : ℝ) → Recovers lo hi n p j v0 a0 t → r + h ≤ t)
+
+pub least : (lo hi n p j v0 a0 r h : ℝ) → 𝟘 ≤ j → Ideal lo hi n p j v0 a0 r h
+    → IsLeast lo hi n p j v0 a0 (r + h)
+least lo hi n p j v0 a0 r h j0 (plan, bound) = (planned lo hi n p j v0 a0 r h j0 plan, bound)
+
+-- ---- What every recovery has
+
+mod _ (j a0 t : ℝ) (f v : ℝ → ℝ) (sf : f 𝟘 ≡ a0)
+    (path : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → Step j f v x y) where
+
+  -- The acceleration falls no faster than at full jerk.
+  slow : (s : ℝ) → 𝟘 ≤ s → s ≤ t → down j a0 s ≤ f s
+  slow s s0 st = lin ((path 𝟘 s (≤_refl 𝟘) s0 st).0 & of_≡ sf) (reify atom) unfold follows in tt
+
+  -- So the velocity changes by no less than under the falling line.
+  drop : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → (y - x) * (a0 - ½ * j * (x + y)) ≤ v y - v x
+  drop x y x0 xy yt =
+      let cmp = (path x y x0 xy yt).2 (neg 𝟙) j (neg a0) λ s xs sy.
+        lin (slow s (≤_trans _ _ _ x0 xs) (≤_trans _ _ _ sy yt)) (reify atom) unfold follows in tt in
+      lin cmp (reify atom) unfold follows in tt
+
+-- With the settled speed above the limit, no recovery ends before the acceleration can have passed zero.
+past : (lo hi n p j v0 a0 t : ℝ) → 𝟘 ≤ j → (j + j) * hi < (j + j) * v0 + a0 * a0
+    → Recovers lo hi n p j v0 a0 t → a0 ≤ j * t
+past lo hi n p j v0 a0 t j0 over (f, v, t0, sf, sv, path, bounds, inside) =
+    stable _ _ λ bad.
+      let early : j * t ≤ a0 = total _ _ bad in
+      let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+      let ft = slow j a0 t f v sf path t t0 (≤_refl t) in
+      let f0 : 𝟘 ≤ f t = lin (ft & early) (reify atom) unfold follows in tt in
+      let sum : 𝟘 ≤ f t + down j a0 t = lin (f0 & early) (reify atom) unfold follows in tt in
+      let sq : down j a0 t * down j a0 t ≤ f t * f t = lin (ft ✕ sum) (reify atom) unfold follows in tt in
+      let dv = drop j a0 t f v sf path 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) in
+      let top : (j + j) * v t + f t * f t ≤ (j + j) * hi =
+        subst (λ z. (j + j) * v t + f t * z ≤ (j + j) * hi) (abs_of_nonneg ℝ_algebra (f t) f0) inside.5 in
+      over (lin (top & sq & jj0 ✕ dv & multiple (j + j) (of_≡ sv)) (reify atom) unfold follows in tt)
+
+-- At its end the velocity is at most hi, which bounds the time since the falling line passed zero.
+late : (lo hi n p j v0 a0 t : ℝ) → 𝟘 ≤ j → Recovers lo hi n p j v0 a0 t
+    → (j + j) * (v0 - hi) + a0 * a0 ≤ (j * t - a0) * (j * t - a0)
+late lo hi n p j v0 a0 t j0 (f, v, t0, sf, sv, path, bounds, inside) =
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let dv = drop j a0 t f v sf path 𝟘 t (≤_refl 𝟘) t0 (≤_refl t) in
+    lin (jj0 ✕ dv & jj0 ✕ inside.3 & multiple (j + j) (of_≡ sv)) (reify atom) unfold follows in tt
+
+-- ---- The least duration in each shape. The ideal times r and h are given by what j r and 2 j a h are.
+
+-- A state within the limits needs no time.
+pub still : (lo hi n p j v0 a0 : ℝ) → Within lo hi n p j v0 a0 → Ideal lo hi n p j v0 a0 𝟘 𝟘
+still lo hi n p j v0 a0 inside =
+    let zero = ≤_refl (𝟘 {R = ℝ}) in
+    let ea : a0 ≡ down j a0 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let ev : v0 ≡ along j v0 a0 𝟘 + down j a0 𝟘 * 𝟘 = ring (reify atom) (unfold alike in tt) in
+    ((zero, zero, (λ _. lin inside.2 (reify atom) unfold follows in tt),
+      subst (λ z. Within lo hi n p j (along j v0 a0 𝟘 + down j a0 𝟘 * 𝟘) z) ea
+        (subst (λ z. Within lo hi n p j z a0) ev inside)),
+      λ t other. lin other.2 (reify atom) unfold follows in tt)
+
+-- Only the acceleration is above its limit: it falls to p, and j r = a0 − p.
+pub ramp_least : (lo hi n p j v0 a0 r : ℝ) → 𝟘 < j → n ≤ 𝟘 → 𝟘 < p → p ≤ a0
+    → 𝟘 ≤ (j + j) * (v0 - lo) + a0 * a0 - p * p → (j + j) * (v0 - hi) + a0 * a0 ≤ 𝟘
+    → j * r ≡ a0 - p → Ideal lo hi n p j v0 a0 r 𝟘
+ramp_least lo hi n p j v0 a0 r jpos n0 ppos pa u0 w0 er =
+    let j0 : 𝟘 ≤ j = total _ _ jpos in
+    let jjpos : 𝟘 < j + j = λ bad. jpos (lin (bad & j0) (reify atom) unfold follows in tt) in
+    let p0 : 𝟘 ≤ p = total _ _ ppos in
+    let r0 : 𝟘 ≤ r = mul_cancel ℝ_algebra 𝟘 r j jpos (lin (pa & of_≡ er) (reify atom) unfold follows in tt) in
+    let a1 = down j a0 r in
+    let v2 = along j v0 a0 r + a1 * 𝟘 in
+    let ea : a1 ≡ p = to_≡ (lin (of_≡ er) (reify atom) unfold follows in tt) in
+    let ev : (j + j) * v2 ≡ (j + j) * v0 + a0 * a0 - p * p =
+      to_≡ (lin (multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 - p) (of_≡ er)) (reify atom) unfold follows in tt) in
+    let aa : a1 * a1 ≡ p * p = to_≡ (lin (multiple (a1 + p) (of_≡ ea)) (reify atom) unfold follows in tt) in
+    let inside : Within lo hi n p j v2 a1 = within_up lo hi n p j v2 a1
+      (lin (p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (n0 & p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (of_≡ ea) (reify atom) unfold follows in tt)
+      (mul_cancel ℝ_algebra lo v2 (j + j) jjpos (lin (u0 & of_≡ ev) (reify atom) unfold follows in tt))
+      (mul_cancel ℝ_algebra v2 hi (j + j) jjpos (lin (w0 & of_≡ ev & square p) (reify atom) unfold follows in tt))
+      (lin (u0 & of_≡ ev & of_≡ aa & square p) (reify atom) unfold follows in tt)
+      (lin (w0 & of_≡ ev & of_≡ aa) (reify atom) unfold follows in tt) in
+    ((r0, ≤_refl 𝟘, (λ dn. absurd (ppos (lin (dn & of_≡ ea) (reify atom) unfold follows in tt))), inside),
+      λ t (f, v, t0, sf, sv, path, bounds, within).
+        let ft = slow j a0 t f v sf path t t0 (≤_refl t) in
+        let rt : r ≤ t = mul_cancel ℝ_algebra r t j jpos (lin (ft & within.1 & of_≡ er) (reify atom) unfold follows in tt) in
+        lin rt (reify atom) unfold follows in tt)
+
+-- The acceleration is above its limit and the velocity still below lo when it has fallen to p: it is
+-- held there until the velocity is lo. j r = a0 − p and 2 j p h = −u.
+pub steep_least : (lo hi n p j v0 a0 r h : ℝ) → 𝟘 < j → n ≤ 𝟘 → 𝟘 < p → p ≤ a0 → lo ≤ hi
+    → p * p ≤ (j + j) * (hi - lo)
+    → (j + j) * (v0 - lo) + a0 * a0 - p * p ≤ 𝟘
+    → j * r ≡ a0 - p → (j + j) * p * h ≡ neg ((j + j) * (v0 - lo) + a0 * a0 - p * p)
+    → Ideal lo hi n p j v0 a0 r h
+steep_least lo hi n p j v0 a0 r h jpos n0 ppos pa lh wide u0 er eh =
+    let j0 : 𝟘 ≤ j = total _ _ jpos in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let jjpos : 𝟘 < j + j = λ bad. jpos (lin (bad & j0) (reify atom) unfold follows in tt) in
+    let p0 : 𝟘 ≤ p = total _ _ ppos in
+    let jppos : 𝟘 < (j + j) * p = λ bad.
+      ppos (mul_cancel ℝ_algebra p 𝟘 (j + j) jjpos (lin bad (reify atom) unfold follows in tt)) in
+    let r0 : 𝟘 ≤ r = mul_cancel ℝ_algebra 𝟘 r j jpos (lin (pa & of_≡ er) (reify atom) unfold follows in tt) in
+    let h0 : 𝟘 ≤ h = mul_cancel ℝ_algebra 𝟘 h ((j + j) * p) jppos (lin (u0 & of_≡ eh) (reify atom) unfold follows in tt) in
+    let a1 = down j a0 r in
+    let v2 = along j v0 a0 r + a1 * h in
+    let ea : a1 ≡ p = to_≡ (lin (of_≡ er) (reify atom) unfold follows in tt) in
+    let ev : (j + j) * v2 ≡ (j + j) * lo =
+      to_≡ (lin (of_≡ eh & multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 - p) (of_≡ er)
+        & multiple ((j + j) * h) (of_≡ er)) (reify atom) unfold follows in tt) in
+    let aa : a1 * a1 ≡ p * p = to_≡ (lin (multiple (a1 + p) (of_≡ ea)) (reify atom) unfold follows in tt) in
+    let inside : Within lo hi n p j v2 a1 = within_up lo hi n p j v2 a1
+      (lin (p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (n0 & p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (of_≡ ea) (reify atom) unfold follows in tt)
+      (mul_cancel ℝ_algebra lo v2 (j + j) jjpos (lin (of_≡ ev) (reify atom) unfold follows in tt))
+      (mul_cancel ℝ_algebra v2 hi (j + j) jjpos (lin (jj0 ✕ lh & of_≡ ev) (reify atom) unfold follows in tt))
+      (lin (of_≡ ev & of_≡ aa & square p) (reify atom) unfold follows in tt)
+      (lin (wide & of_≡ ev & of_≡ aa) (reify atom) unfold follows in tt) in
+    ((r0, h0, (λ dn. absurd (ppos (lin (dn & of_≡ ea) (reify atom) unfold follows in tt))), inside),
+      λ t (f, v, t0, sf, sv, path, bounds, within).
+        let ft = slow j a0 t f v sf path t t0 (≤_refl t) in
+        let rt : r ≤ t = mul_cancel ℝ_algebra r t j jpos (lin (ft & within.1 & of_≡ er) (reify atom) unfold follows in tt) in
+        let falling = (path 𝟘 r (≤_refl 𝟘) r0 rt).2 𝟙 (neg j) a0 λ s s0 sr.
+          let above : p ≤ a0 - j * s = lin (j0 ✕ sr & of_≡ er) (reify atom) unfold follows in tt in
+          let cap = max-≤ ℝ_algebra p (a0 - j * s) (a0 - j * s) above (≤_refl (a0 - j * s)) in
+          lin ((bounds s s0 (≤_trans _ _ _ sr rt)).1 & cap) (reify atom) unfold follows in tt in
+        let holding = (path r t r0 rt (≤_refl t)).2 𝟙 𝟘 p λ s rs st.
+          let below : a0 - j * s ≤ p = lin (j0 ✕ rs & of_≡ er) (reify atom) unfold follows in tt in
+          let cap = max-≤ ℝ_algebra p (a0 - j * s) p (≤_refl p) below in
+          lin ((bounds s (≤_trans _ _ _ r0 rs) st).1 & cap) (reify atom) unfold follows in tt in
+        mul_cancel ℝ_algebra (r + h) t ((j + j) * p) jppos
+          (lin (jj0 ✕ falling & jj0 ✕ holding & jj0 ✕ within.2 & multiple (j + j) (of_≡ sv) & of_≡ eh
+            & multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 - p) (of_≡ er)) (reify atom) unfold follows in tt))
+
+-- The settled speed is above hi and one ramp through zero ends on hi: j r = a0 + q, with q the root of
+-- w = 2j (v0 − hi) + a0², which is at most n².
+pub through_least : (lo hi n p j v0 a0 q r : ℝ) → 𝟘 < j → n ≤ 𝟘 → 𝟘 ≤ p → lo ≤ hi
+    → n * n ≤ (j + j) * (hi - lo)
+    → (j + j) * hi < (j + j) * v0 + a0 * a0
+    → 𝟘 ≤ q → q * q ≡ (j + j) * (v0 - hi) + a0 * a0 → q * q ≤ n * n
+    → 𝟘 ≤ a0 + q → j * r ≡ a0 + q → Ideal lo hi n p j v0 a0 r 𝟘
+through_least lo hi n p j v0 a0 q r jpos n0 p0 lh wide over q0 qq small start er =
+    let j0 : 𝟘 ≤ j = total _ _ jpos in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let jjpos : 𝟘 < j + j = λ bad. jpos (lin (bad & j0) (reify atom) unfold follows in tt) in
+    let r0 : 𝟘 ≤ r = mul_cancel ℝ_algebra 𝟘 r j jpos (lin (start & of_≡ er) (reify atom) unfold follows in tt) in
+    let qn : q ≤ neg n = ≤_of_squares ℝ_algebra q (neg n) (lin n0 (reify atom) unfold follows in tt)
+      (lin small (reify atom) unfold follows in tt) in
+    let a1 = down j a0 r in
+    let v2 = along j v0 a0 r + a1 * 𝟘 in
+    let ea : a1 ≡ neg q = to_≡ (lin (of_≡ er) (reify atom) unfold follows in tt) in
+    let ev : (j + j) * v2 ≡ (j + j) * hi =
+      to_≡ (lin (of_≡ qq & multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 + q) (of_≡ er)) (reify atom) unfold follows in tt) in
+    let aa : a1 * a1 ≡ q * q = to_≡ (lin (multiple (a1 - q) (of_≡ ea)) (reify atom) unfold follows in tt) in
+    let lv : lo ≤ v2 = mul_cancel ℝ_algebra lo v2 (j + j) jjpos (lin (jj0 ✕ lh & of_≡ ev) (reify atom) unfold follows in tt) in
+    let inside : Within lo hi n p j v2 a1 = within_down lo hi n p j v2 a1
+      (lin (q0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (qn & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (q0 & p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      lv
+      (mul_cancel ℝ_algebra v2 hi (j + j) jjpos (lin (of_≡ ev) (reify atom) unfold follows in tt))
+      (lin (wide & small & of_≡ ev & of_≡ aa) (reify atom) unfold follows in tt)
+      (lin (of_≡ ev & of_≡ aa & square q) (reify atom) unfold follows in tt) in
+    ((r0, ≤_refl 𝟘, (λ _. lin lv (reify atom) unfold follows in tt), inside),
+      λ t other.
+        let gone = past lo hi n p j v0 a0 t j0 over other in
+        let sq = late lo hi n p j v0 a0 t j0 other in
+        let qs : q ≤ j * t - a0 = ≤_of_squares ℝ_algebra q (j * t - a0)
+          (lin gone (reify atom) unfold follows in tt) (lin (sq & of_≡ qq) (reify atom) unfold follows in tt) in
+        let rt : r ≤ t = mul_cancel ℝ_algebra r t j jpos (lin (qs & of_≡ er) (reify atom) unfold follows in tt) in
+        lin rt (reify atom) unfold follows in tt)
+
+-- The settled speed is so far above hi that the acceleration falls to n and is held there:
+-- j r = a0 − n and 2 j |n| h = w − n².
+pub held_least : (lo hi n p j v0 a0 r h : ℝ) → 𝟘 < j → n < 𝟘 → 𝟘 ≤ p → lo ≤ hi
+    → n * n ≤ (j + j) * (hi - lo)
+    → n ≤ a0 → n * n < (j + j) * (v0 - hi) + a0 * a0
+    → j * r ≡ a0 - n → (j + j) * neg n * h ≡ (j + j) * (v0 - hi) + a0 * a0 - n * n
+    → Ideal lo hi n p j v0 a0 r h
+held_least lo hi n p j v0 a0 r h jpos nneg p0 lh wide na big er eh =
+    let j0 : 𝟘 ≤ j = total _ _ jpos in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let jjpos : 𝟘 < j + j = λ bad. jpos (lin (bad & j0) (reify atom) unfold follows in tt) in
+    let n0 : n ≤ 𝟘 = total _ _ nneg in
+    let jnpos : 𝟘 < (j + j) * neg n = λ bad.
+      nneg (mul_cancel ℝ_algebra 𝟘 n (j + j) jjpos (lin bad (reify atom) unfold follows in tt)) in
+    let r0 : 𝟘 ≤ r = mul_cancel ℝ_algebra 𝟘 r j jpos (lin (na & of_≡ er) (reify atom) unfold follows in tt) in
+    let more : n * n ≤ (j + j) * (v0 - hi) + a0 * a0 = total _ _ big in
+    let over : (j + j) * hi < (j + j) * v0 + a0 * a0 = λ bad.
+      big (lin (bad & square n) (reify atom) unfold follows in tt) in
+    let h0 : 𝟘 ≤ h = mul_cancel ℝ_algebra 𝟘 h ((j + j) * neg n) jnpos (lin (more & of_≡ eh) (reify atom) unfold follows in tt) in
+    let a1 = down j a0 r in
+    let v1 = along j v0 a0 r in
+    let v2 = v1 + a1 * h in
+    let ea : a1 ≡ n = to_≡ (lin (of_≡ er) (reify atom) unfold follows in tt) in
+    let e1 : (j + j) * v1 ≡ (j + j) * v0 + a0 * a0 - n * n =
+      to_≡ (lin (multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 - n) (of_≡ er)) (reify atom) unfold follows in tt) in
+    let ev : (j + j) * v2 ≡ (j + j) * hi =
+      to_≡ (lin (of_≡ e1 & of_≡ eh & multiple ((j + j) * h) (of_≡ er)) (reify atom) unfold follows in tt) in
+    let aa : a1 * a1 ≡ n * n = to_≡ (lin (multiple (a1 + n) (of_≡ ea)) (reify atom) unfold follows in tt) in
+    let inside : Within lo hi n p j v2 a1 = within_down lo hi n p j v2 a1
+      (lin (n0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (of_≡ ea) (reify atom) unfold follows in tt)
+      (lin (n0 & p0 & of_≡ ea) (reify atom) unfold follows in tt)
+      (mul_cancel ℝ_algebra lo v2 (j + j) jjpos (lin (jj0 ✕ lh & of_≡ ev) (reify atom) unfold follows in tt))
+      (mul_cancel ℝ_algebra v2 hi (j + j) jjpos (lin (of_≡ ev) (reify atom) unfold follows in tt))
+      (lin (wide & of_≡ ev & of_≡ aa) (reify atom) unfold follows in tt)
+      (lin (of_≡ ev & of_≡ aa & square n) (reify atom) unfold follows in tt) in
+    ((r0, h0,
+      (λ _. mul_cancel ℝ_algebra lo v1 (j + j) jjpos (lin (jj0 ✕ lh & more & of_≡ e1) (reify atom) unfold follows in tt)),
+      inside),
+      λ t (f, v, t0, sf, sv, path, bounds, within).
+        let other : Recovers lo hi n p j v0 a0 t = (f, v, t0, sf, sv, path, bounds, within) in
+        ≤_cases ℝ_algebra r t
+          (λ rt.
+            let falling = drop j a0 t f v sf path 𝟘 r (≤_refl 𝟘) r0 rt in
+            let holding = (path r t r0 rt (≤_refl t)).2 (neg 𝟙) 𝟘 (neg n) λ s rs st.
+              let s0 : 𝟘 ≤ s = ≤_trans _ _ _ r0 rs in
+              let floor = ≤-min ℝ_algebra n (a0 + j * s) n (≤_refl n) (lin (na & j0 ✕ s0) (reify atom) unfold follows in tt) in
+              lin ((bounds s s0 st).0 & floor) (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra (r + h) t ((j + j) * neg n) jnpos
+              (lin (jj0 ✕ falling & jj0 ✕ holding & jj0 ✕ within.3 & multiple (j + j) (of_≡ sv) & of_≡ eh
+                & multiple (a0 + a0) (of_≡ er) & multiple (j * r + a0 - n) (of_≡ er)) (reify atom) unfold follows in tt))
+          (λ tr.
+            let gone = past lo hi n p j v0 a0 t j0 over other in
+            let sq = late lo hi n p j v0 a0 t j0 other in
+            let short : j * t - a0 ≤ neg n = lin (j0 ✕ tr & of_≡ er) (reify atom) unfold follows in tt in
+            let sum : 𝟘 ≤ neg n + (j * t - a0) = lin (gone & n0) (reify atom) unfold follows in tt in
+            let sq2 : (j * t - a0) * (j * t - a0) ≤ n * n = lin (short ✕ sum) (reify atom) unfold follows in tt in
+            absurd (big (lin (sq & sq2) (reify atom) unfold follows in tt))))
+
+-- ---- A state that neither orientation has to move
+
+-- Nothing is above its limit: the settled speed when the acceleration is not negative, else the velocity.
+abbrev pub Under : ℝ → ℝ → ℝ → ℝ → Type 0
+Under v a hi j = ((𝟘 ≤ a) × ((j + j) * (v - hi) + a * a ≤ 𝟘)) ⊎ ((a ≤ 𝟘) × (v ≤ hi))
+
+-- Nothing above its limit, in the state and in its mirror image, is a state within the limits.
+pub rest : (lo hi n p j v a : ℝ) → 𝟘 < j → n ≤ a → a ≤ p
+    → Under v a hi j → Under (neg v) (neg a) (neg lo) j → Within lo hi n p j v a
+rest lo hi n p j v a jpos na cap above below =
+    let j0 : 𝟘 ≤ j = total _ _ jpos in
+    let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
+    let jjpos : 𝟘 < j + j = λ bad. jpos (lin (bad & j0) (reify atom) unfold follows in tt) in
+    elim above [
+      | inl (up, w) ↦
+        let vh : v ≤ hi = mul_cancel ℝ_algebra v hi (j + j) jjpos (lin (w & square a) (reify atom) unfold follows in tt) in
+        elim below [
+          | inl (dn, u) ↦
+            let lv : lo ≤ v = mul_cancel ℝ_algebra lo v (j + j) jjpos (lin (u & square a) (reify atom) unfold follows in tt) in
+            within_up lo hi n p j v a up na cap lv vh
+              (lin (u & square a) (reify atom) unfold follows in tt) (lin w (reify atom) unfold follows in tt)
+          | inr (_, l) ↦
+            let lv : lo ≤ v = lin l (reify atom) unfold follows in tt in
+            within_up lo hi n p j v a up na cap lv vh
+              (lin (jj0 ✕ lv & square a) (reify atom) unfold follows in tt) (lin w (reify atom) unfold follows in tt)
+        ]
+      | inr (dn, vh) ↦
+        elim below [
+          | inl (_, u) ↦
+            let lv : lo ≤ v = mul_cancel ℝ_algebra lo v (j + j) jjpos (lin (u & square a) (reify atom) unfold follows in tt) in
+            within_down lo hi n p j v a dn na cap lv vh
+              (lin u (reify atom) unfold follows in tt) (lin (jj0 ✕ vh & square a) (reify atom) unfold follows in tt)
+          | inr (up, l) ↦
+            let lv : lo ≤ v = lin l (reify atom) unfold follows in tt in
+            let a0 : 𝟘 ≤ a = lin up (reify atom) unfold follows in tt in
+            within_up lo hi n p j v a a0 na cap lv vh
+              (lin (jj0 ✕ lv & square a) (reify atom) unfold follows in tt)
+              (lin (jj0 ✕ vh & dn ✕ a0) (reify atom) unfold follows in tt)
+        ]
+    ]
+
+-- ---- The mirror image
+
+flip_low : (x y z x2 y2 : ℝ) → x2 ≡ neg x → y2 ≡ neg y → min x y ≤ z → neg z ≤ max x2 y2
+flip_low x y z x2 y2 ex ey h =
+    ≤_cases ℝ_algebra x y
+      (λ xy.
+        let xz : x ≤ z = ≤_trans _ _ _ (≤-min ℝ_algebra x y x (≤_refl x) xy) h in
+        ≤_trans _ _ _ (lin (xz & of_≡ ex) (reify atom) unfold follows in tt) (≤-max_left ℝ_algebra x2 y2))
+      (λ yx.
+        let yz : y ≤ z = ≤_trans _ _ _ (≤-min ℝ_algebra x y y yx (≤_refl y)) h in
+        ≤_trans _ _ _ (lin (yz & of_≡ ey) (reify atom) unfold follows in tt) (≤-max_right ℝ_algebra x2 y2))
+
+flip_high : (x y z x2 y2 : ℝ) → x2 ≡ neg x → y2 ≡ neg y → z ≤ max x y → min x2 y2 ≤ neg z
+flip_high x y z x2 y2 ex ey h =
+    ≤_cases ℝ_algebra x y
+      (λ xy.
+        let zy : z ≤ y = ≤_trans _ _ _ h (max-≤ ℝ_algebra x y y xy (≤_refl y)) in
+        ≤_trans _ _ _ (min-≤_right ℝ_algebra x2 y2) (lin (zy & of_≡ ey) (reify atom) unfold follows in tt))
+      (λ yx.
+        let zx : z ≤ x = ≤_trans _ _ _ h (max-≤ ℝ_algebra x y x (≤_refl x) yx) in
+        ≤_trans _ _ _ (min-≤_left ℝ_algebra x2 y2) (lin (zx & of_≡ ex) (reify atom) unfold follows in tt))
+
+-- Negating the state and both functions, and swapping the negated limits, keeps a recovery.
+pub reflect : (lo hi n p j v0 a0 lo2 hi2 n2 p2 v2 a2 t : ℝ)
+    → lo2 ≡ neg hi → hi2 ≡ neg lo → n2 ≡ neg p → p2 ≡ neg n → v2 ≡ neg v0 → a2 ≡ neg a0
+    → Recovers lo hi n p j v0 a0 t → Recovers lo2 hi2 n2 p2 j v2 a2 t
+reflect lo hi n p j v0 a0 lo2 hi2 n2 p2 v2 a2 t el eh en ep ev ea (f, v, t0, sf, sv, path, bounds, inside) =
+    let back : neg a2 ≡ a0 = to_≡ (lin (of_≡ ea) (reify atom) unfold follows in tt) in
+    -- the unavoidable excursions swap
+    let m1 : max (neg a2) 𝟘 ≡ max a0 𝟘 = ap (λ z. max z 𝟘) back in
+    let m2 : max a2 𝟘 ≡ max (neg a0) 𝟘 = ap (λ z. max z 𝟘) ea in
+    (λ s. neg (f s), λ s. neg (v s), t0,
+      to_≡ (lin (of_≡ sf & of_≡ ea) (reify atom) unfold follows in tt),
+      to_≡ (lin (of_≡ sv & of_≡ ev) (reify atom) unfold follows in tt),
+      λ x y x0 xy yt.
+        let u = path x y x0 xy yt in
+        (lin u.1 (reify atom) unfold follows in tt, lin u.0 (reify atom) unfold follows in tt,
+          λ w m z above.
+            let q = u.2 (neg w) m z λ s xs sy. lin (above s xs sy) (reify atom) unfold follows in tt in
+            lin q (reify atom) unfold follows in tt),
+      λ s s0 st.
+        let b = bounds s s0 st in
+        let low = flip_high ((j + j) * hi) ((j + j) * v0 + max a0 𝟘 * max a0 𝟘) ((j + j) * v s)
+          ((j + j) * lo2) ((j + j) * v2 - max (neg a2) 𝟘 * max (neg a2) 𝟘)
+          (to_≡ (lin (multiple (j + j) (of_≡ el)) (reify atom) unfold follows in tt))
+          (to_≡ (lin (multiple (j + j) (of_≡ ev) & multiple (max (neg a2) 𝟘 + max a0 𝟘) (of_≡ m1)) (reify atom) unfold follows in tt))
+          b.3 in
+        let high = flip_low ((j + j) * lo) ((j + j) * v0 - max (neg a0) 𝟘 * max (neg a0) 𝟘) ((j + j) * v s)
+          ((j + j) * hi2) ((j + j) * v2 + max a2 𝟘 * max a2 𝟘)
+          (to_≡ (lin (multiple (j + j) (of_≡ eh)) (reify atom) unfold follows in tt))
+          (to_≡ (lin (multiple (j + j) (of_≡ ev) & multiple (max a2 𝟘 + max (neg a0) 𝟘) (of_≡ m2)) (reify atom) unfold follows in tt))
+          b.2 in
+        (flip_high p (a0 - j * s) (f s) n2 (a2 + j * s) en
+            (to_≡ (lin (of_≡ ea) (reify atom) unfold follows in tt)) b.1,
+          flip_low n (a0 + j * s) (f s) p2 (a2 - j * s) ep
+            (to_≡ (lin (of_≡ ea) (reify atom) unfold follows in tt)) b.0,
+          lin low (reify atom) unfold follows in tt,
+          lin high (reify atom) unfold follows in tt),
+      (lin (inside.1 & of_≡ en) (reify atom) unfold follows in tt,
+        lin (inside.0 & of_≡ ep) (reify atom) unfold follows in tt,
+        lin (inside.3 & of_≡ el) (reify atom) unfold follows in tt,
+        lin (inside.2 & of_≡ eh) (reify atom) unfold follows in tt,
+        subst (λ z. (j + j) * lo2 ≤ (j + j) * neg (v t) + neg (f t) * z) (sym (abs-neg ℝ_algebra (f t)))
+          (lin (inside.5 & multiple (j + j) (of_≡ el)) (reify atom) unfold follows in tt),
+        subst (λ z. (j + j) * neg (v t) + neg (f t) * z ≤ (j + j) * hi2) (sym (abs-neg ℝ_algebra (f t)))
+          (lin (inside.4 & multiple (j + j) (of_≡ eh)) (reify atom) unfold follows in tt)))

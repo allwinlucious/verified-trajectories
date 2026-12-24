@@ -1,0 +1,61 @@
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, max, min, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Real use ◌<◌
+from reals.Rational.Rat use ◌//◌
+
+-- The limits are lo ≤ v ≤ hi for the velocity, n ≤ a ≤ p for the acceleration and j for the jerk.
+-- Velocities are compared after multiplying by 2j, which is positive, so that no clause divides.
+
+-- 2j times the speed that the state (v, a) settles at when the acceleration goes to zero at full jerk.
+abbrev pub settled : ℝ → ℝ → ℝ → ℝ
+settled j v a = (j + j) * v + a * abs a
+
+-- A state from which the limits can be kept.
+abbrev pub Within : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+Within lo hi n p j v a =
+    (n ≤ a) × (a ≤ p) × (lo ≤ v) × (v ≤ hi)
+    × ((j + j) * lo ≤ settled j v a) × (settled j v a ≤ (j + j) * hi)
+
+-- The jerk limit between two times, and the velocity v as the integral of the acceleration f, by
+-- comparison with affine functions. Negative weights give lower bounds.
+abbrev pub Step : ℝ → (ℝ → ℝ) → (ℝ → ℝ) → ℝ → ℝ → Type 1
+Step j f v x y =
+    (neg (j * (y - x)) ≤ f y - f x) × (f y - f x ≤ j * (y - x))
+    × ((w m b : ℝ) → ((s : ℝ) → x ≤ s → s ≤ y → w * f s ≤ m * s + b)
+        → w * (v y - v x) ≤ (y - x) * (½ * m * (x + y) + b))
+
+-- What the acceleration a and the velocity v may be at the time s of a recovery from (v0, a0): an
+-- excess of acceleration is removed at full jerk and no new one is made, and the velocity leaves
+-- its range no further than removing a0 takes it.
+abbrev pub Bounds : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+Bounds lo hi n p j v0 a0 s a v =
+    (min n (a0 + j * s) ≤ a) × (a ≤ max p (a0 - j * s))
+    × (min ((j + j) * lo) ((j + j) * v0 - max (neg a0) 𝟘 * max (neg a0) 𝟘) ≤ (j + j) * v)
+    × ((j + j) * v ≤ max ((j + j) * hi) ((j + j) * v0 + max a0 𝟘 * max a0 𝟘))
+
+-- A recovery of duration t from (v0, a0): conditions 1 to 4 of spec/limits-and-durations.md, section 2.
+abbrev pub Recovers : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Recovers lo hi n p j v0 a0 t =
+    (f v : ℝ → ℝ) × (𝟘 ≤ t) × (f 𝟘 ≡ a0) × (v 𝟘 ≡ v0)
+    × ((x y : ℝ) → 𝟘 ≤ x → x ≤ y → y ≤ t → Step j f v x y)
+    × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → Bounds lo hi n p j v0 a0 s (f s) (v s))
+    × Within lo hi n p j (v t) (f t)
+
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast lo hi n p j v0 a0 best =
+    Recovers lo hi n p j v0 a0 best
+    × ((t : ℝ) → Recovers lo hi n p j v0 a0 t → best ≤ t)
+
+abbrev pub Accurate : ℝ → ℝ → Type 0
+Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (2 // (2 ^ 1074))
+
+abbrev pub Optimal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Optimal lo hi n p j v0 a0 t =
+    (best : ℝ) × IsLeast lo hi n p j v0 a0 best × (best ≤ rat (7000 // 1)) × Accurate best t
+
+abbrev pub TooLong : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+TooLong lo hi n p j v0 a0 =
+    (best : ℝ) × IsLeast lo hi n p j v0 a0 best × (rat (7000 // 1) < best)
