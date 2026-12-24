@@ -75,8 +75,8 @@ states = [joint.sample(0.1) for joint in joints]
 ```
 
 Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
-to be finite. A joint that has almost nothing to move (at most `1.1e-8 + 2⁻⁴⁸` of the longest distance) may stay
-still until it is set on its target; its own `duration` is then 0, so take the largest one.
+to be finite. A joint with nothing to move, or less than `2⁻¹⁰³³`, may stay still; its own `duration` is then 0, so take
+the largest one.
 
 ## What is proved
 
@@ -111,7 +111,8 @@ of each motion they plan, and a test is not a proof. The
 
 For several joints, [`specs.Axes.Planned`](../rattle/motion/specs/Axes.antt) says the same of every joint, for every
 time and sample: `|v|` and `|a|` within their limits with `5·2⁻⁵³` of relative room, the jerk limit, the end on the
-target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D`, and the target held from then on. The profiles are those
+target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D` and within `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` for the joint's own
+distance `d`, and the target held from then on. The profiles are those
 of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof of the least time, for the distances
 `target - start` rounded to binary64. That proof is about these rounded distances, not the exact ones. The C function's
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,

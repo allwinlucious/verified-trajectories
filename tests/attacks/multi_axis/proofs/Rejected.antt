@@ -1,0 +1,71 @@
+-- What the clause `arrives` and the old clauses refuse.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, List, Ok, [], false, ◌∷◌
+from RattleIntegers.Integer use pos
+from Rattle.attack_multi_axis.specs use Asleep, Dozes, stopped
+from Rattle.multi_axis.specs use
+    All-arrive, Any, Arrives, Good, Inputs, JointV, ProfileV, Straight, Together, mag, own-short, speck
+from Rattle.multi_axis.types use InvalidInput
+from Rattle.position_jerk.specs use Travel
+from native.Rat use <_irrefl
+from reals.Rational.Rat use abs, computes, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- Everything an axis can be asked to do from 2^-1034 on.
+abbrev pub least-move : ℚ
+least-move = 1 // (2 ^ 1034)
+
+-- An axis with jerk 0 is short of its target by its whole distance.
+pub stopped-refused : (q : JointV) (p : ProfileV) → least-move ≤ mag q → Arrives q (stopped p) → ⊥
+stopped-refused q p far arrives =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    let here : Travel r h c 𝟘 - val q.0 ≡ neg (val q.0) = ring (reify atom) (unfold alike in tt) in
+    let whole : abs (Travel r h c (val (fin false 0 (pos 0))) - val q.0) ≡ mag q =
+      ap (λ k. abs (Travel r h c k - val q.0)) z ∙ ap abs here ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+    let missed : mag q ≤ own-short (mag q) = subst (λ w. w ≤ own-short (mag q)) whole arrives.0 in
+    let left : 𝟘 ≤ 𝟙 - 17 // (2 ^ 53) = unfold computes in tt in
+    let room : speck < (𝟙 - 17 // (2 ^ 53)) * least-move = unfold computes in λ h. h in
+    <_irrefl 𝟘 (lin (missed & left ✕ far & room) (reify atom) unfold follows in tt)
+
+-- `asleep` with a joint that moves at most the bound cannot meet `arrives`.
+pub asleep-refused : (b : ℚ) (qs : List JointV) (ps os : List ProfileV) → Asleep b qs ps os
+    → Any (λ q. (least-move ≤ mag q) × (mag q ≤ b)) qs → All-arrive qs (Ok os) → ⊥
+asleep-refused b [] ps os s some arrives = absurd some
+asleep-refused b (q ∷ qs) [] os s some arrives = absurd s
+asleep-refused b (q ∷ qs) (p ∷ ps) [] s some arrives = absurd s
+asleep-refused b (q ∷ qs) (p ∷ ps) (o ∷ os) s (inr later) arrives =
+    asleep-refused b qs ps os s.1 later arrives.1
+asleep-refused b (q ∷ qs) (p ∷ ps) (o ∷ os) s (inl here) arrives =
+    elim s.0 [
+      | inl down ↦ stopped-refused q p here.0 (subst (Arrives q) down.1 arrives.0)
+      | inr up ↦ <_irrefl (mag q) (≤< here.1 up.0)
+    ]
+  where
+    ≤< : {x y : ℚ} → x ≤ y → y < x → x < x
+    ≤< a b = lin (a & b) (reify atom) unfold follows in tt
+
+-- ---- What the old clauses already refused
+
+-- Refusing valid input, and answering invalid input (NaN, infinite distances, limits out of range, no joint).
+pub refusal-refused : (qs : List JointV) → Inputs qs
+    → (Together qs (Err InvalidInput) → ⊥) × (Straight qs (Err InvalidInput) → ⊥)
+refusal-refused qs ok = (λ says. says.lower ok, λ says. says.lower ok)
+
+pub invalid-refused : (qs : List JointV) (ps : List ProfileV) → ¬ (Inputs qs)
+    → (Together qs (Ok ps) → ⊥) × (Straight qs (Ok ps) → ⊥)
+invalid-refused qs ps bad = (λ a. bad a.0, λ a. bad a.0)
+
+-- Moving away from the target.
+pub backwards-refused : (q : JointV) (D : ℚ) (p : ProfileV) → val p.3 * val q.0 < 𝟘 → Good q D p → ⊥
+backwards-refused q D p away good =
+    <_irrefl 𝟘 (lin (away & good.3) (reify atom) unfold follows in tt)

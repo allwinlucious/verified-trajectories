@@ -1,0 +1,52 @@
+#![dialect(Rattle)]
+
+use position_jerk::motion::{run_case, Error, Profile};
+
+ghost { from Rattle.position_jerk.specs use Answer };
+
+#[total]
+pub fn stands_still<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { Answer d v a j result }
+{
+    match run_case(d, v, a, j) {
+        Ok(p) => {
+            if 0.0 < d && d < 9.9e-9 {
+                Ok(Profile { r: p.r, h: p.h, c: p.c, k: 0.0 })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[total]
+pub fn stops_short<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
+    where l >= 1, logic l
+    ensures answer { Answer d v a j result }
+{
+    match run_case(d, v, a, j) {
+        Ok(p) => {
+            if 7.9999e-7 < d && d < 8.0001e-7 && 7.3675e-3 < p.r && p.r < 7.37e-3 && p.h < 1e-9 && p.c < 1e-9
+                && 0.9999 < p.k && p.k < 1.001 {
+                Ok(Profile { r: p.r, h: p.h, c: p.c, k: 0.99 * p.k })
+            } else {
+                Ok(p)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn does_not_move() {
+    let p = stands_still(9e-9, 1.0, 1.0, 1e-6);
+    assert!(matches!(p, Ok(q) if q.k == 0.0 && q.r > 0.1));
+}
+
+#[test]
+fn stops_before_the_target() {
+    let p = stops_short(8e-7, 1.0, 1.0, 1.0);
+    assert!(matches!(p, Ok(q) if q.k == 0.99));
+}

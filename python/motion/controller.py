@@ -51,10 +51,15 @@ class Controller:
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position"):
         """The state to command now. On an error the controller is left as it was.
 
-        During a protective stop the arguments are not read: it brakes on whatever they are, None included."""
+        During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
+        that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
         request = None  # a null pointer, with which only a stop goes on
         if self._raw.mode != _STOPPING:
-            request = ctypes.byref(_request(current, target, v_max, a_max, j_max, control))
+            try:
+                request = ctypes.byref(_request(current, target, v_max, a_max, j_max, control))
+            except Exception:
+                if self._raw.mode != _STOPPING:
+                    raise
         out = _Output()
         _call("motion_controller_update", ctypes.byref(self._raw), request, ctypes.byref(out))
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),

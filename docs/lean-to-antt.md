@@ -233,7 +233,7 @@ OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
 OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
 ```
 
-[rattle/scurve/src/motion.rt:164-164](../rattle/scurve/src/motion.rt#L164-L164)
+[rattle/scurve/src/motion.rt:165-165](../rattle/scurve/src/motion.rt#L165-L165)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
@@ -313,9 +313,10 @@ attained minimum with the upper bound from `exists_stop`, so the optimal
 stop itself meets the deadline. For valid inputs the sum of the four
 phase durations is within `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum.
 On the input side, Lean's `0 < vMax`, `0 < aMax` and `0 < j`, `|v0| ≤ vMax`,
-`|a0| ≤ aMax` and `a0 ^ 2 ≤ 2 * j * (vMax - |v0|)` all become
+`|a0| ≤ aMax` and `|v0 + a0 * |a0| / (2 * j)| ≤ vMax` all become
 `specs.Inputs v0 a0 v_max a_max j`, where the limits are also finite and in
-`[1e-6, 1e9)`. `stop` has no `requires`: it returns an error for other inputs,
+`[1e-6, 1e9)`, and the last condition is multiplied by `2 * j`. No other state
+has a stop: `exists_stop_iff` in Lean, and in the contract the clause `refused`. `stop` has no `requires`: it returns an error for other inputs,
 and for a stop longer than `7e3 s`, so `Optimal` holds of every profile it
 does return (`specs.OnOk1`). `Optimal` also bounds `best` and the returned
 duration by `7e3 s`, which the Lean theorem, having no cap, does not.
@@ -324,17 +325,25 @@ duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 
 ```lean
 theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
 ```
 
-[lean/Trajectories/Brake.lean:25-27](../lean/Trajectories/Brake.lean#L25-L27)
+[lean/Trajectories/Brake.lean:26-28](../lean/Trajectories/Brake.lean#L26-L28)
 
 ```lean
 theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ T a, Stops v0 a0 vMax aMax j T a ∧ T ≤ vMax / aMax + 2 * aMax / j := by
+```
+
+[lean/Trajectories/Brake.lean:514-516](../lean/Trajectories/Brake.lean#L514-L516)
+
+```lean
+theorem exists_stop_iff (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) :
+    (∃ T a, Stops v0 a0 vMax aMax j T a) ↔
+      |v0| ≤ vMax ∧ |a0| ≤ aMax ∧ |v0 + a0 * |a0| / (2 * j)| ≤ vMax := by
 ```
 
 [rattle/brake/specs/Motion.antt:8-22](../rattle/brake/specs/Motion.antt#L8-L22)
@@ -357,7 +366,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:248-260](../rattle/brake/specs/Lib.antt#L248-L260)
+[rattle/brake/specs/Lib.antt:275-287](../rattle/brake/specs/Lib.antt#L275-L287)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -375,7 +384,7 @@ Optimal v0 a0 vm am j p =
     × Brief p
 ```
 
-[rattle/brake/src/motion.rt:69-69](../rattle/brake/src/motion.rt#L69-L69)
+[rattle/brake/src/motion.rt:70-70](../rattle/brake/src/motion.rt#L70-L70)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
@@ -432,7 +441,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:38-40](../rattle/velocity_state/specs/Lib.antt#L38-L40)
+[rattle/velocity_state/specs/Lib.antt:39-41](../rattle/velocity_state/specs/Lib.antt#L39-L41)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -594,7 +603,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:38-40](../rattle/position_state/specs/Lib.antt#L38-L40)
+[rattle/position_state/specs/Lib.antt:39-41](../rattle/position_state/specs/Lib.antt#L39-L41)
 
 ```antt
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
@@ -602,7 +611,7 @@ Fastest d v0 vf a j p =
     Optimal (F d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 ```
 
-[rattle/position_state/src/check.rt:55-59](../rattle/position_state/src/check.rt#L55-L59)
+[rattle/position_state/src/check.rt:57-61](../rattle/position_state/src/check.rt#L57-L61)
 
 ```rt
 #[total]
@@ -696,7 +705,7 @@ the exact tests of the search decide whether this least time is at most t
 row. `Follows` drives the row's phases one after the other from the start
 and bounds acceleration and speed at every instant.
 
-[rattle/position_jerk_general/specs/Contract.antt:57-76](../rattle/position_jerk_general/specs/Contract.antt#L57-L76)
+[rattle/position_jerk_general/specs/Contract.antt:57-61](../rattle/position_jerk_general/specs/Contract.antt#L57-L61)
 
 ```antt
 abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
@@ -704,7 +713,11 @@ Safe d u b w f v a j (t, row) =
     (𝟘 ≤ real (value row.4))
     × ((i : ℝ) → j * i ≡ 𝟙
       → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
+```
 
+[rattle/position_jerk_general/specs/Contract.antt:84-97](../rattle/position_jerk_general/specs/Contract.antt#L84-L97)
+
+```antt
 -- 7000 s, above which a least time is refused.
 abbrev pub longest : ℝ
 longest = rat (7000 // 1)

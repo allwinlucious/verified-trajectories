@@ -1,0 +1,49 @@
+-- The new `Planned` refuses a joint that stands still although it has 2^-1034 or more to go, on either way to answer.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Ok, [], List, ◌∷◌, ◌⊎◌
+from Rattle.motion.specs use Zero
+from Rattle.motion.specs.Axes use Arrived, Planned
+from Rattle.motion.types use axes-Axis, sample-Trajectory
+from Rattle.multi_axis.specs use Any, Arrives, JointV, ProfileV, mag, own-short, speck
+from Rattle.position_jerk.specs use Travel
+from native.Rat use <_irrefl
+from reals.Rational.Rat use abs, computes, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Bool use Bool
+from std.Logic use inl, inr
+from std.Path use ap, subst, ◌∙◌, ◌≡◌
+
+-- Some joint has at least 2^-1034 to go and gets a profile without jerk.
+abbrev pub Sleeps : List JointV → List ProfileV → Type 0
+Sleeps (q ∷ qs) (p ∷ ps) = (((1 // (2 ^ 1034)) ≤ mag q) × (val p.3 ≡ 𝟘)) ⊎ Sleeps qs ps
+Sleeps _ _ = ⊥
+
+still-refused : (q : JointV) (p : ProfileV) → 1 // (2 ^ 1034) ≤ mag q → val p.3 ≡ 𝟘 → Arrives q p → ⊥
+still-refused q p far none arrives =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let here : Travel r h c 𝟘 - val q.0 ≡ neg (val q.0) = ring (reify atom) (unfold alike in tt) in
+    let whole : abs (Travel r h c (val p.3) - val q.0) ≡ mag q =
+      ap (λ k. abs (Travel r h c k - val q.0)) none ∙ ap abs here ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+    let missed : mag q ≤ own-short (mag q) = subst (λ w. w ≤ own-short (mag q)) whole arrives.0 in
+    let left : 𝟘 ≤ 𝟙 - 17 // (2 ^ 53) = unfold computes in tt in
+    let room : speck < (𝟙 - 17 // (2 ^ 53)) * (1 // (2 ^ 1034)) = unfold computes in λ h. h in
+    <_irrefl 𝟘 (lin (missed & left ✕ far & room) (reify atom) unfold follows in tt)
+
+arrived-refused : (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV) (trs : List sample-Trajectory)
+    → Sleeps qs ps → Arrived as' qs ps trs → ⊥
+arrived-refused (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) (inl s) h = still-refused q p s.0 s.1 h.0.0
+arrived-refused (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) (inr s) h = arrived-refused as' qs ps trs s h.1
+arrived-refused _ [] _ _ s _ = absurd s
+arrived-refused _ (_ ∷ _) [] _ s _ = absurd s
+arrived-refused [] (_ ∷ _) (_ ∷ _) _ _ h = absurd h
+arrived-refused (_ ∷ _) (_ ∷ _) (_ ∷ _) [] _ h = absurd h
+
+pub refused : (as' : List axes-Axis) (line : Bool) (trs : List sample-Trajectory)
+    → (h : Planned as' line (Ok trs)) → Sleeps h.0 h.1 → ⊥
+refused as' line trs h s = arrived-refused as' h.0 h.1 trs s h.7

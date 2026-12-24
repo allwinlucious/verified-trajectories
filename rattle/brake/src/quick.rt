@@ -30,7 +30,8 @@ fn reaches(b: f64, d1: f64, a_max: f64, j: f64) -> bool
     let room = a_max + down;
     let inside = low + gain_low < room;
     // The two sums on the last lines are the rounding error of `room`; the larger operand comes first.
-    (gain >= 1e-280)
+    ((d1 == 0.0) & (b <= a_max))
+        | (gain >= 1e-280)
         & (((p == a_max) & (low <= -gain_low))
             | ((0.0 <= p) & (p < a_max) & ((a_max - room) + down == 0.0) & inside)
             | ((a_max < p) & ((down - room) + a_max == 0.0) & inside))
@@ -83,23 +84,33 @@ pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profi
     let d3 = p / j;
 
     // From about 2e7 m/s on, one rounding of a phase time can move the end by 1e-8 m/s.
-    if p <= 2e7 && q <= 2e7 * j && sound(b, q, v_max, a_max, j, d1, d2, d3) {
+    if p <= 2e7 && q <= 2e7 * j && sound(b, q, v_max, a_max, j, false, d1, d2, d3) {
         return Some(profile(up, j, d1, d2, d3));
     }
+
+    // On the last ramp of a stop, only that ramp is left: q is b * b up to rounding, too close for the test of
+    // `sound`. With y half of b * b, this difference has the sign of q - b * b, unless it is tiny.
+    let over = (x - y) + (x_low - y_low);
+    let tiny = y * 1e-30;
+    let turns = (1e-200 <= y) & (tiny <= over);
+    // The other first jerk is the right one, or q is too small next to b * b for floats. `stop` has a path for both.
+    if (q < b * b * 1e-14) | ((0.0 < b) & (over < -tiny)) {
+        return None;
+    }
     let (e1, e2, e3) = guess::careful(b, guess::square(x, x_low, y, y_low), v_max, a_max, j);
-    if sound(b, q, v_max, a_max, j, e1, e2, e3) {
+    if sound(b, q, v_max, a_max, j, turns, e1, e2, e3) {
         return Some(profile(up, j, e1, e2, e3));
     }
     slow(up, v0, a0, v_max, a_max, j, e1, e2, e3)
 }
 
 /// Whether the phases land, by a few float tests that leave room for their rounding. Here q is the
-/// square of the peak acceleration, rounded.
+/// square of the peak acceleration, rounded, and `turns` says that the exact one is at least b * b.
 #[inline(always)]
 #[total]
-fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
+fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, turns: bool, d1: f64, d2: f64, d3: f64) -> bool
     requires { specs.magnitude b 9 × IsFinite q × specs.allowed_limit v_max × specs.allowed_limit a_max × specs.allowed_limit j }
-    ensures { result ≡ true → specs.Sound b q v_max a_max j d1 d2 d3 }
+    ensures { result ≡ true → specs.Sound b q v_max a_max j turns d1 d2 d3 }
 {
     let p = j.mul_add(d1, b);
     let hold = (-p).mul_add(p, q);
@@ -116,9 +127,9 @@ fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f
         && t <= 6999.99
         && 1e-120 <= p
         && p <= 1e9
-        && q <= 1e9 * j
+        && q <= 3e9 * j
         && t * (a_max * j) <= (v_max * j + (a_max + a_max) * a_max) * 0.999999999999999
-        && (b <= 0.0) | (b * b <= q * 0.999999999999999)
+        && (b <= 0.0) | (b * b <= q * 0.999999999999999) | turns
         && b * b * 1e-14 <= q
         && left.abs() <= q * NEAR
         && end.abs() <= p * NEAR

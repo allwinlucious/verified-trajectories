@@ -26,26 +26,31 @@ unproved modules.
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).
 - Every axis of an answer: the jerk limit exactly, and the velocity and acceleration limits with a
   relative room of `5·2⁻⁵³`, at every instant of every phase; zero end velocity and acceleration,
-  never past the target and short of it by at most `1.1e-8 + 2⁻⁴⁸ D`.
+  never past the target and short of it by at most `17u` of the axis's own distance plus `2⁻¹⁰³⁵` (`arrives`). Only
+  an axis with distance 0 takes no time.
 - One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
-  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may
-  and those with `d = 0` always do. So a move over no distance at all lasts exactly `0 s`.
+  `2⁻¹⁰⁷⁰ s`, except for axes with `d = 0`, which stay still. So a move over no distance at all lasts exactly `0 s`.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 
 Not proved:
 
-- For `together`, that the axes have motions of one *exactly* equal duration of at most `7000 s` when it does not
-  refuse. The contract gives each axis its own motion of at most `7000 s`, and the answer's durations agree within
-  `(1 + 2u)` plus `2⁻¹⁰⁷⁰ s`.
+- How a faster axis of `together` spends the common duration. The program stretches its fastest move, but the contract
+  also allows a harder start and a longer cruise, within the limits.
 - Running time, and anything about `main.rt`, such as reading the numbers.
 - Starting or ending in motion. Several moving axes are [another problem](../../spec/sync-ndof.md).
 
 ## Tests
 
 - [`tests/check_multi_axis.py`](../../tests/check_multi_axis.py) judges every guarantee in exact arithmetic. The
-  4,036 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,268 answers,
+  4,040 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,272 answers,
   754 refusals as too long and 14 as invalid input. CI runs the same on the binary it builds.
+- [`tests/attacks/multi_axis`](../../tests/attacks/multi_axis/): wrong programs that met the contract before `arrives`
+  and `#[total]`, with proofs that `arrives` refuses them. `proofs/Stopped.antt` proves that the contract also refuses
+  a false `ErrorTrajectoryDuration` of `together`, a slower answer, and missing, extra or swapped axes, and that axes
+  with an answer have motions of one exactly equal duration of at most `7000 s`.
+- [`tests/attacks/axes`](../../tests/attacks/axes/): `plan_axes` of [`rattle/motion`](../motion/) over these wrong
+  programs, which met its contract until that passed `arrives` on.
 - [`tests/test_multi_axis_checker.py`](../../tests/test_multi_axis_checker.py): the checker refuses wrong answers.
 
 ```sh

@@ -361,7 +361,7 @@ AreaError v a vm j q keeps_sign =
   unit_error binary64 in
   let e =
   underflow_error binary64 in
-  abs (val q - reference) ≤ nat 3 * u * abs reference + nat 10 * u * u * (val j * val vm) + nat 2000000000 * e
+  abs (val q - reference) ≤ nat 3 * u * abs reference + nat 30 * u * u * (val j * val vm) + nat 2000000000 * e
 abbrev pub duration_contraction : ℚ
 duration_contraction =
   1 // 1 - nat 8 * unit_error binary64
@@ -448,6 +448,18 @@ Bounded v a vm am j =
   × allowed_limit j
   × (abs (val v) ≤ val vm)
   × (abs (val a) ≤ val am)
+abbrev pub Headroom : Float → Float → Float → Float → Type 0
+Headroom v a vm j =
+  abs (nat 2 * val j * val v + val a * abs (val a)) ≤ nat 2 * val j * val vm
+abbrev pub NoHeadroom : Float → Float → Float → Float → Type 0
+NoHeadroom v a vm j =
+  nat 2 * val j * val vm < abs (nat 2 * val j * val v + val a * abs (val a))
+abbrev pub Room : Float → Float → Float → Float → Type 0
+Room ahead a vm j =
+  val a * val a ≤ nat 2 * val j * (val vm - val ahead)
+abbrev pub NoRoom : Float → Float → Float → Float → Type 0
+NoRoom ahead a vm j =
+  nat 2 * val j * (val vm - val ahead) < val a * val a
 abbrev pub Inputs : Float → Float → Float → Float → Float → Type 0
 Inputs v a vm am j =
   IsFinite v
@@ -457,7 +469,7 @@ Inputs v a vm am j =
   × allowed_limit j
   × (abs (val v) ≤ val vm)
   × (abs (val a) ≤ val am)
-  × (val a * val a ≤ nat 2 * val j * (val vm - abs (val v)))
+  × Headroom v a vm j
 abbrev pub Below : Float → Float → Float → Type 0
 Below vm am j =
   (val vm < upper_limit)
@@ -467,12 +479,6 @@ abbrev pub Valid : Float → Float → Float → Float → Float → Type 0
 Valid v a vm am j =
   Inputs v a vm am j
   × Below vm am j
-abbrev pub Headroom : Float → Float → Float → Float → Type 0
-Headroom v a vm j =
-  val a * val a ≤ nat 2 * val j * (val vm - abs (val v))
-abbrev pub NoHeadroom : Float → Float → Float → Float → Type 0
-NoHeadroom v a vm j =
-  nat 2 * val j * (val vm - abs (val v)) < val a * val a
 abbrev phase_finite : Phase → Type 0
 phase_finite p =
   IsFinite p.0
@@ -580,6 +586,29 @@ Rest v a vm am p =
   finish (finish (finish (finish (val v, val a) p.0) p.1) p.2) p.3 in
   (abs final.0 ≤ Residual (nat 75) (val vm))
   × (abs final.1 ≤ Residual (nat 22) (val am))
+abbrev pub Stopped : Float → Float → Float → Profile → Type 0
+Stopped v a j p =
+  let u =
+  unit_error binary64 in
+  let eta =
+  underflow_error binary64 in
+  let first =
+  finish (val v, val a) p.0 in
+  let final =
+  finish (finish (finish first p.1) p.2) p.3 in
+  (abs final.0 ≤ nat 75 * u * (abs (val v) + (val a * val a) / (nat 2 * val j)) + nat 4 * eta)
+  × (abs final.1 ≤ nat 12 * u * (abs (val a) + abs first.1) + nat 4 * eta * val j)
+abbrev pub FullJerk : Float → Profile → Type 0
+FullJerk j p =
+  ((duration p.0 ≡ 𝟘)
+  × (duration p.1 ≡ 𝟘)
+  × (duration p.2 ≡ 𝟘)
+  × (duration p.3 ≡ 𝟘))
+  ⊎ (((val p.0.1 ≡ val j)
+  ⊎ (val p.0.1 ≡ neg (val j)))
+  × (val p.1.1 ≡ 𝟘)
+  × (val p.2.1 ≡ neg (val p.0.1))
+  × (duration p.3 ≡ 𝟘))
 abbrev pub Accurate : ℝ → Profile → Type 0
 Accurate best p =
   let t =
@@ -610,6 +639,14 @@ Decision v a vm am j (Err InvalidInput) =
   ¬ Valid v a vm am j
 Decision v a vm am j (Err TrajectoryDuration) =
   Valid v a vm am j
+abbrev pub Refused : Float → Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Refused v a vm am j (Err InvalidInput) =
+  IsFinite v → IsFinite a → allowed_limit vm → allowed_limit am → allowed_limit j → Below vm am j → (T : ℝ) (f
+  : ℝ → ℝ) → ¬ Motion.Stops (real v) (real a) (real vm) (real am) (real j) T f
+Refused _ _ _ _ _ (Err TrajectoryDuration) =
+  Unit
+Refused _ _ _ _ _ (Ok _) =
+  Unit
 abbrev pub Short : Float → Float → Float → Float → Float → Type 1
 Short v a vm am j =
   (best : ℝ)
@@ -749,13 +786,13 @@ Phases up j d1 d2 d3 p =
   let k =
   cond up j (F.neg j) in
   p ≡ ((d1, k), (d2, zero), (d3, F.neg k), (zero, zero))
-abbrev pub Sound : Float → Float → Float → Float → Float → Float → Float → Float → Type 0
-Sound b q vm am j d1 d2 d3 =
+abbrev pub Sound : Float → Float → Float → Float → Float → Bool → Float → Float → Float → Type 0
+Sound b q vm am j turns d1 d2 d3 =
   (1 // (10 ^ 241) ≤ val q)
   × (val b * val b ≤ nat 200000000000000 * val q)
   × ((x : ℚ) → abs (val q - peak_square x (val b) (val j)) ≤ (203 // 100) * unit_error binary64 * peak_square x
   (val b) (val j) + (203 // 100) * unit_error binary64 * unit_error binary64 * (val b * val b) + nat 2000000000
-  * underflow_error binary64 → IsFinite d1
+  * underflow_error binary64 → (turns ≡ true → val b * val b ≤ peak_square x (val b) (val j)) → IsFinite d1
   × IsFinite d2
   × IsFinite d3
   × Landing (78 // 10) (152 // 20) x (val b) (val vm) (val am) (val j) (val d1) (val d2) (val d3))
@@ -1342,7 +1379,7 @@ from Rattle.motion.specs use value, Finite, Zero, Size, Holds, Held4, flag, over
   a-target, v-target, p-target
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput,
   TrajectoryDuration, sample-Trajectory
-from Rattle.multi_axis.specs use JointV, ProfileV, Longest, Straight, Together
+from Rattle.multi_axis.specs use Arrives, JointV, ProfileV, Longest, Straight, Together, mag as joint-mag
 from Rattle.multi_axis.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long
 from std.Bool use cond
 from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -1438,6 +1475,18 @@ Safe D a tr =
   × Holds-exact i tr
   × Holds-target i tr
   × Wellformed tr
+abbrev pub own-reach : ℚ → ℚ
+own-reach m =
+  (24 // (2 ^ 53)) ⊠ m ⊞ (1 // (2 ^ 1034))
+abbrev pub Arrived : List axes-Axis → List JointV → List ProfileV → List sample-Trajectory → Type 0
+Arrived [] [] [] [] =
+  ⊤
+Arrived (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) =
+  (Arrives q p
+  × Ends-p-under tr (p-target (alone a)) (own-reach (joint-mag q)))
+  × Arrived as' qs ps trs
+Arrived _ _ _ _ =
+  ⊥
 abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
 Rowed [] [] [] =
   ⊤
@@ -1464,6 +1513,7 @@ Planned as' line (Ok trs) =
   × Solved line qs (Ok ps)
   × Longest qs D
   × Rows D as' ps trs
+  × Arrived as' qs ps trs
 Planned as' line (Err InvalidInput) =
   ◌⊎◌ { 0, 1 } (Unplaced as') ((qs : List JointV)
   × Asks as' qs
@@ -2434,16 +2484,16 @@ CycleArrives tr k cycle (Err e) =
 == rattle/motion/specs/Stop.antt
 from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, lt
-from RattleFloats.Value use val
+from RattleFloats.Value use underflow_error, unit_error, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from reals.Rational.Rat use ℚ, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State
   , input-Limits, sample-Trajectory
 from Rattle.motion.specs use value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting,
-  Ends-a, Ends-v
-from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Long, Residual, zero
-  , Finite as Sized
+  Ends-a, Ends-v, full, initial, phase
+from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk,
+  Long, Residual, zero, Finite as Sized
 abbrev pub still : input-State
 still =
   record { p =
@@ -2476,6 +2526,8 @@ Braked s l q =
   × Rest s.v s.a l.v_max l.a_max q
   × Shaped l.j_max q
   × Optimal s.v s.a l.v_max l.a_max l.j_max q
+  × Stopped s.v s.a l.j_max q
+  × FullJerk l.j_max q
 abbrev pub Limited : input-Limits → Type 0
 Limited l =
   Limit (to_bits l.v_max)
@@ -2496,6 +2548,12 @@ Stops s l (Err TrajectoryDuration) =
   × ◌⊎◌ { 1, 1 } (Inside s l
   × Long s.v s.a l.v_max l.a_max l.j_max) ((¬ (Inside s l))
   × Planned (halt s l) (Err TrajectoryDuration))
+abbrev pub own-speed : input-State → input-Limits → ℚ
+own-speed s l =
+  abs (val s.v) ⊞ (val s.a ⊠ val s.a) / (nat 2 ⊠ val l.j_max)
+abbrev pub own-acceleration : input-State → sample-Trajectory → ℚ
+own-acceleration s tr =
+  abs (val s.a) ⊞ abs (full (phase tr 0) (initial tr)) .0
 abbrev pub Exactly : input-State → input-Limits → sample-Trajectory → Type 0
 Exactly s l tr =
   Accelerates tr (value (to_bits l.a_max))
@@ -2504,6 +2562,9 @@ Exactly s l tr =
   × (T ≼ nat 7000))
   × Ends-a tr Q0 (Residual (nat 22) (val l.a_max))
   × Ends-v tr Q0 (Residual (nat 75) (val l.v_max))
+  × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val
+  l.j_max)
+  × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) =
   Always (halt s l) tr
@@ -2520,7 +2581,8 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, l
   ◌≤◌ as ◌≤ₙ◌
 from RattleIntegers.Integer use pos
 from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
-from Rattle.position_jerk.specs use ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
+from Rattle.position_jerk.specs use Arrives as One-arrives, ExactMotion, Fastest, Inputs as One, Limit, Travel
+  , horizon, unit
 pub from Rattle.position_jerk.specs use value
 from Rattle.position_jerk.specs.Motion use Moves
 use Rattle.position_jerk.specs.Phases as Phases
@@ -2715,6 +2777,7 @@ Solved q p =
   × (val m ≡ mag q)
   × One m q.1 q.2 q.3
   × Fastest m q.1 q.2 q.3 (Ok p)
+  × One-arrives m q.3 (Ok p)
 abbrev pub dur : ProfileV → ℚ
 dur p =
   span (val p.0) (val p.1) (val p.2)
@@ -2853,6 +2916,21 @@ Together qs (Err InvalidInput) =
 Together qs (Err TrajectoryDuration) =
   Inputs qs
   × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
+abbrev pub speck : ℚ
+speck =
+  1 // (2 ^ 1035)
+abbrev pub own-short : ℚ → ℚ
+own-short m =
+  Q.◌+◌ (Q.◌*◌ (17 // (2 ^ 53)) m) speck
+abbrev pub Arrives : JointV → ProfileV → Type 0
+Arrives q p =
+  (abs (Q.◌-◌ (Travel (val p.0) (val p.1) (val p.2) (val p.3)) (val q.0)) ≤ own-short (mag q))
+  × (dur p ≡ 𝟘 → mag q ≡ 𝟘)
+abbrev pub All-arrive : List JointV → Result (List ProfileV) solve-Error → Type 0
+All-arrive qs (Ok ps) =
+  Zip Arrives qs ps
+All-arrive qs (Err _) =
+  ⊤
 
 == rattle/multi_axis/specs/Loops.antt
 from RattleFloats.Ieee use Float
@@ -3481,6 +3559,15 @@ Answer d v a j (Err InvalidInput) =
 Answer d v a j (Err TrajectoryDuration) =
   Inputs d v a j
   × Refused d v a j TrajectoryDuration
+abbrev pub Arrives : Float → Float → Result (Float
+  × Float
+  × Float
+  × Float) motion-Error → Type 0
+Arrives d j (Ok p) =
+  (abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) - val d) ≤ (8 // (2 ^ 53)) * val d)
+  × (𝟘 < val d → p.3 ≡ j)
+Arrives _ _ (Err _) =
+  Unit
 abbrev pub Readable : Float → Type 0
 Readable x =
   IsFinite x
@@ -3719,6 +3806,22 @@ Safe d u b w f v a j (t, row) =
   (𝟘 ≤ real (value row.4))
   × ((i : ℝ) → j * i ≡ 𝟙 → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total
   t row b f)))
+abbrev pub pace : Words → (u b w f i : ℝ) → ℝ
+pace (p, z, h, k, c) u b w f i =
+  let P =
+  real (value p) in
+  let Z =
+  real (value z) in
+  let small =
+  rat (1 // (2 ^ 1022)) in
+  abs u + abs w + i * (b * b + f * f + P * (P + real (value h)) + Z * (Z + real (value k)) + rat (2 // 1) * (
+  small * small))
+abbrev pub Paced : (d u b w f a j : ℝ) → Bool
+  × Words → Type 1
+Paced d u b w f a j (t, row) =
+  (i : ℝ) → j * i ≡ 𝟙 → let s =
+  pace row u b w f i in
+  Follows (s + slack * s) a (phases t row b f j i) 𝟘 u b (Arrives d w f s i (i * total t row b f))
 abbrev pub longest : ℝ
 longest =
   rat (7000 // 1)
@@ -3798,7 +3901,7 @@ from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ⊤, ◌≤◌, Result, Ok, Err, Lift
 from std.Option use Option, none, some
 from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -3811,8 +3914,8 @@ pub from Rattle.position_jerk_general.specs.Model use above, answer, area_ge, ar
 pub mod Motion
 pub mod Solve
 pub mod Contract
-pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Rest, Safe,
-  TooLong, Turns, Within
+pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, pace, Paced, real,
+  Rest, Safe, TooLong, Turns, Within
 pub from Rattle.position_jerk_general.specs.Solve use asked, at, bisect, differ, down, finish, fits, floor,
   Found, hold_word, Last, late, least, least_time, magnitude, Once, plain, prepared, rest, row, row_cruise,
   row_first, row_flat, row_gap, row_held, row_ramp, Settles, solve, switch_word, top, turn, value, Words
@@ -3880,6 +3983,13 @@ AnswerBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
   × Rest u b w f v a j
   × TooLong (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (
   value v)) (real (value a)) (real (value j))
+abbrev pub Precise : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 1
+Precise d u b w f a j (Ok p) =
+  Paced (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value a)) (real (
+  value j)) p
+Precise d u b w f a j (Err _) =
+  Lift ⊤
 
 == rattle/position_jerk_general/specs/Model.antt
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
@@ -4469,6 +4579,21 @@ Physical d v0 vf v a j r1 h1 c r2 h2 k =
   × (p2 - vf ≤ vtol)
   × (neg ptol ≤ disp - d)
   × (disp - d ≤ ptol)
+abbrev pub Arrives : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Arrives d v0 vf r1 h1 c r2 h2 k =
+  let p1 =
+  v0 + k * r1 * (r1 + h1) in
+  let p2 =
+  p1 - k * r2 * (r2 + h2) in
+  let disp =
+  (v0 + p1) * (r1 + r1 + h1) * ½ + p1 * c + (p1 + p2) * (r2 + r2 + h2) * ½ in
+  let t =
+  r1 + r1 + h1 + c + r2 + r2 + h2 in
+  (s : ℝ) → neg s ≤ v0 → v0 ≤ s → neg s ≤ vf → vf ≤ s → neg s ≤ p1 → p1 ≤ s → (neg (rat (8 // (2 ^ 52)) * s +
+  rat (1 // (2 ^ 1000))) ≤ p2 - vf)
+  × (p2 - vf ≤ rat (8 // (2 ^ 52)) * s + rat (1 // (2 ^ 1000)))
+  × (neg (rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000))) ≤ disp - d)
+  × (disp - d ≤ rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000)))
 
 == rattle/position_jerk_state/specs/Lib.antt
 from reals.Analysis.Sqrt use sqrt
@@ -4486,10 +4611,10 @@ from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.position_jerk_state.specs.Checks use Physical
+pub from Rattle.position_jerk_state.specs.Checks use Arrives, Physical
 pub mod Motion
 use reals.Rational.Rat as Q
 abbrev pub magnitude : ℕ → ℚ
@@ -4922,6 +5047,18 @@ Answer d v0 vf v a j (Err InvalidInput) =
 Answer d v0 vf v a j (Err TrajectoryDuration) =
   Inputs d v0 vf v a j
   × Refused d v0 vf v a j
+abbrev pub Rounded : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Rounded d v0 vf v a j (Ok p) =
+  SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) (some p)
+Rounded d v0 vf v a j (Err InvalidInput) =
+  Lift ⊤
+Rounded d v0 vf v a j (Err TrajectoryDuration) =
+  SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) none
+abbrev pub Arrived : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Arrived d v0 vf v a j (Ok p) =
+  Arrives (F d) (F v0) (F vf) (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
+Arrived d v0 vf v a j (Err e) =
+  Lift ⊤
 
 == rattle/position_jerk_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -5015,24 +5152,36 @@ Physical d b c a j r h s =
   × (f - c ≤ small)
   × (neg tol ≤ v - d)
   × (v - d ≤ tol)
+abbrev pub Ideal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ideal d b c a j r h s =
+  let p =
+  b + j * r in
+  (𝟘 ≤ r)
+  × (𝟘 ≤ h)
+  × (𝟘 ≤ s)
+  × (neg a ≤ p)
+  × (p ≤ a)
+  × (p - j * s ≡ c)
+  × (((b + p) * r + (p + c) * s) * ½ + p * h ≡ d)
 
 == rattle/position_state/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_state.specs.Motion use Optimal, TooLong
+from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.position_state.specs.Motion use IsLeast, Optimal, TooLong
 from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.position_state.specs.Checks use Physical
+pub from Rattle.position_state.specs.Checks use Physical, Ideal
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
@@ -5121,6 +5270,56 @@ Between d v0 vf a j (Err InvalidInput) =
   Lift ⊥
 Between d v0 vf a j (Err TrajectoryDuration) =
   RefusedAt d v0 vf a j
+abbrev pub Half : ℚ → ℚ → ℚ
+Half b c =
+  (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+abbrev pub Chosen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Bool → Type 0
+Chosen b c a j m w res down =
+  let q =
+  Half b c ⊞ w in
+  let x =
+  Q.neg b in
+  let y =
+  Q.neg c in
+  ((down ≡ false)
+  × (m ⊠ m ≼ q)
+  × Picked b c a j m q res)
+  ⊎ ((down ≡ true)
+  × (q ≺ m ⊠ m)
+  × ((n : ℚ)
+  × Max x y n
+  × Picked x y a j n (Half b c ⊟ w) res))
+abbrev pub PinnedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedAt d v0 vf a j (Ok p) =
+  (m : ℚ)
+  × Max (value v0) (value vf) m
+  × Chosen (value v0) (value vf) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedAt d v0 vf a j (Err _) =
+  ⊤
+abbrev pub Pinned : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+Pinned d v0 vf a j r =
+  PinnedAt (value d) v0 vf a j r
+abbrev pub Down : ℝ → ℕ → Type 0
+Down t n =
+  (F n ⊑ t)
+  × (t ⊏ F (n + 1))
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactAt d v0 vf a j (Ok p) =
+  (r : ℝ)
+  × (h : ℝ)
+  × (s : ℝ)
+  × Ideal (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F a) (F j) r h s
+  × IsLeast (rat d) (F v0) (F vf) (F a) (F j) (r ⊡ h ⊡ s)
+  × Down r p.0
+  × Down h p.1
+  × Down s p.2
+ExactAt d v0 vf a j (Err _) =
+  Lift ⊤
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf a j r =
+  ExactAt (value d) v0 vf a j r
 
 == rattle/position_state/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -5632,6 +5831,47 @@ Jerk m j_max up k =
   × (val j_max ≤ val m))
   ⊎ ((abs (val k) ≡ val tiny)
   × (val m ≡ 𝟘)))
+abbrev pub Full : Float → Float → Float → Float → Result (Float
+  × Float
+  × Float) motion-Error → Type 0
+Full v0 vf a j (Ok (t, r, k)) =
+  ¬ (val v0 ≡ val vf) → (abs (val k) ≡ val j)
+  × (abs (v_end (val v0) (val t) (val r) (val k) - val vf) ≤ (nat 10 * ε) * change v0 vf)
+Full v0 vf a j (Err _) =
+  Unit
+abbrev pub Paced : Float → Float → Float → Float → Float → Option (Float
+  × Float
+  × Float) → Type 0
+Paced t_f v0 vf a j none =
+  Unit
+Paced t_f v0 vf a j (some (t, r, k)) =
+  ¬ (val v0 ≡ val vf) → ((𝟙 - ε) * ramp_limit t_f a j ≤ val r)
+  × (val r ≤ (𝟙 + ε) * ramp_limit t_f a j)
+  × ((q : ℚ)
+  × (abs (q * (val r * (val t_f - val r)) - change v0 vf) ≤ (nat 4 * ε) * change v0 vf)
+  × ((abs (val k) ≡ fl binary64 q)
+  ⊎ ((abs (val k) ≡ val j)
+  × (val j ≤ fl binary64 q))
+  ⊎ ((abs (val k) ≡ val tiny)
+  × (fl binary64 q ≡ 𝟘))))
+abbrev pub PacedResult : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error → Type 0
+PacedResult t_f v0 vf a j (Ok found) =
+  Paced t_f v0 vf a j found
+PacedResult t_f v0 vf a j (Err _) =
+  Unit
+abbrev pub Measured : Bool → Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error → Type 0
+Measured true v0 vf a j t_f (Ok none) =
+  Unit
+Measured true v0 vf a j t_f (Ok (some p)) =
+  Full v0 vf a j (Ok p)
+Measured true v0 vf a j t_f (Err _) =
+  Unit
+Measured false v0 vf a j t_f r =
+  PacedResult t_f v0 vf a j r
 abbrev pub Accepts : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
 Accepts n d a j t r =
   (𝟘 ≤ r)
@@ -5940,6 +6180,39 @@ Answer fixed v0 vf hi lo t_f (Err TrajectoryDuration) =
   × (((fixed ≡ true)
   × (horizon < val t_f))
   ⊎ (horizon < t_star v0 vf hi lo)))
+abbrev pub Carries : Float → Float → Float → Float → Type 0
+Carries v0 vf a t =
+  abs (val a * val t - (val vf - val v0)) ≤ (3 // (2 ^ 53)) * abs (val vf - val v0) + 1 // (2 ^ 100)
+abbrev pub Full : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Type 0
+Full v0 vf hi lo (Ok (a, t)) =
+  (a ≡ a_star v0 vf hi lo)
+  × Carries v0 vf a t
+Full v0 vf hi lo (Err _) =
+  Unit
+abbrev pub Even : Float → Float → Float → Option (Float
+  × Float) → Type 0
+Even t_f v0 vf none =
+  Unit
+Even t_f v0 vf (some (a, t)) =
+  (a ≡ div binary64 (sub binary64 vf v0) t_f)
+  × Carries v0 vf a t
+abbrev pub Evenly : Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error → Type 0
+Evenly t_f v0 vf (Ok found) =
+  Even t_f v0 vf found
+Evenly t_f v0 vf (Err _) =
+  Unit
+abbrev pub Steady : Bool → Float → Float → Float → Float → Float → Result (Option (Float
+  × Float)) motion-Error → Type 0
+Steady true v0 vf hi lo t_f r =
+  Evenly t_f v0 vf r
+Steady false v0 vf hi lo _ (Ok (some p)) =
+  Full v0 vf hi lo (Ok p)
+Steady false v0 vf hi lo _ (Ok none) =
+  Unit
+Steady false v0 vf hi lo _ (Err _) =
+  Unit
 
 == rattle/velocity/specs/Motion.antt
 from reals.Dedekind use ℝ
@@ -5995,24 +6268,36 @@ Physical d b c a j r h s =
   × (f - c ≤ small)
   × (neg tol ≤ v - d)
   × (v - d ≤ tol)
+abbrev pub Ideal : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Ideal d b c a j r h s =
+  let p =
+  b + j * r in
+  (𝟘 ≤ r)
+  × (𝟘 ≤ h)
+  × (𝟘 ≤ s)
+  × (neg a ≤ p)
+  × (p ≤ a)
+  × (p - j * s ≡ c)
+  × (((b + p) * r + (p + c) * s) * ½ + p * h ≡ d)
 
 == rattle/velocity_state/specs/Lib.antt
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.velocity_state.specs.Motion use Optimal, TooLong
+from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.velocity_state.specs.Motion use IsLeast, Optimal, TooLong
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.velocity_state.specs.Checks use Physical
+pub from Rattle.velocity_state.specs.Checks use Physical, Ideal
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
@@ -6071,6 +6356,51 @@ Answer v0 a0 vf af a j (Err InvalidInput) =
 Answer v0 a0 vf af a j (Err TrajectoryDuration) =
   Inputs v0 a0 vf af a j
   × Refused v0 a0 vf af a j
+abbrev pub Half : ℚ → ℚ → ℚ
+Half b c =
+  (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+abbrev pub Chosen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Bool → Type 0
+Chosen b c a j m w res down =
+  let q =
+  Half b c ⊞ w in
+  let x =
+  Q.neg b in
+  let y =
+  Q.neg c in
+  ((down ≡ false)
+  × (m ⊠ m ≼ q)
+  × Picked b c a j m q res)
+  ⊎ ((down ≡ true)
+  × (q ≺ m ⊠ m)
+  × ((n : ℚ)
+  × Max x y n
+  × Picked x y a j n (Half b c ⊟ w) res))
+abbrev pub Pinned : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+Pinned v0 a0 vf af a j (Ok p) =
+  (m : ℚ)
+  × Max (value a0) (value af) m
+  × Chosen (value a0) (value af) (value a) (value j) m (value j ⊠ (value vf ⊟ value v0)) (some (p.0, p.1, p.2)
+  ) p.3
+Pinned v0 a0 vf af a j (Err _) =
+  ⊤
+abbrev pub Down : ℝ → ℕ → Type 0
+Down t n =
+  (F n ⊑ t)
+  × (t ⊏ F (n + 1))
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact v0 a0 vf af a j (Ok p) =
+  (r : ℝ)
+  × (h : ℝ)
+  × (s : ℝ)
+  × Ideal (face p.3 (F vf ⊖ F v0)) (face p.3 (F a0)) (face p.3 (F af)) (F a) (F j) r h s
+  × IsLeast (F vf ⊖ F v0) (F a0) (F af) (F a) (F j) (r ⊡ h ⊡ s)
+  × Down r p.0
+  × Down h p.1
+  × Down s p.2
+Exact v0 a0 vf af a j (Err _) =
+  Lift ⊤
 
 == rattle/velocity_state/specs/Motion.antt
 from reals.Dedekind use ℝ
