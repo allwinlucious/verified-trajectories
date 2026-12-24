@@ -16,9 +16,9 @@ case "${1-}" in
 esac
 
 # The sources: each package at its commit, with no file changed or added.
-# In the manifest each package has a "rev" line and then a "name" line.
+# In the manifest each package has a "type" line, and a git package has a "rev" line and then a "name" line.
 listed=$(awk -F'"' '$2 == "rev" { rev = $4 } $2 == "name" && rev { print $4, rev; rev = "" }' lake-manifest.json)
-if [[ -z $listed || $(wc -l <<< "$listed") != $(grep -c '"url":' lake-manifest.json) ]]; then
+if [[ -z $listed || $(wc -l <<< "$listed") != $(grep -c '"type":' lake-manifest.json) ]]; then
   echo "::error::cannot read a name and a commit for each package of lake-manifest.json" >&2
   exit 1
 fi
