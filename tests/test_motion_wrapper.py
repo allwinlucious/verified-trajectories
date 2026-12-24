@@ -1,4 +1,5 @@
 """python/motion refuses arguments of the wrong shape or type itself, before it needs the shared library."""
+import itertools
 import math
 import sys
 import unittest
@@ -39,6 +40,29 @@ class Wrapper(unittest.TestCase):
         self.assertEqual((name, request.control), ("motion_plan", 1))
         self.assertEqual([getattr(s, f) for s in (request.current, request.target) for f in "pva"], [1, 2.5, 3, 4, 5, 6])
         self.assertEqual((request.limits.v_max, request.limits.a_max, request.limits.j_max), (7, 8, math.inf))
+
+    def test_joints_of_wrong_shapes_and_types(self):
+        good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
+        for name in good:
+            for values in ([], [1], [1, 2, 3], None, 5, [None, 1], ["1", 1], [1] * 33):
+                with self.subTest(name=name, values=values), self.assertRaises(motion.InvalidInput):
+                    motion.plan_axes(**{**good, name: values})
+        for count in (0, 33):
+            with self.subTest(count=count), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**{name: [1] * count for name in good})
+        for line in (0, 1, 2, None, "False", [], math.nan):
+            with self.subTest(line=line), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**good, line=line)
+        with self.assertRaises(motion.InvalidInput):
+            motion.plan_axes(**{**good, "start": itertools.count()})  # never ends
+        self.call.assert_not_called()
+
+    def test_good_joints_reach_the_library(self):
+        planned = motion.plan_axes(start=iter((1, 2)), target=(3, 4), v_max=[5, 6], a_max=[7, 8], j_max=[9, 10], line=True)
+        name, request, _ = self.call.call_args.args
+        self.assertEqual((name, request.count, request.line, len(planned)), ("motion_plan_axes", 2, 1, 2))
+        self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
+                         [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
 
 
 if __name__ == "__main__":

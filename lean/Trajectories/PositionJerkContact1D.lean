@@ -41,8 +41,9 @@ def Upper (D v a w f V A T : ℝ) : Prop :=
 def Safe (v a V A : ℝ) : Prop :=
   |v| ≤ V ∧ |a| ≤ A ∧ |v + a*|a|/2| ≤ V
 
--- Split the falling line at zero for a cruise, then clip to the endpoint bounds.
-private def profile (a f A T b c t : ℝ) :=
+/-- The acceleration of an envelope contact: the falling line starts at time `b` minus its first value and is
+split at zero by a cruise of length `c`. -/
+def profile (a f A T b c t : ℝ) :=
   max (max (-A) (f - (T-t)))
     (min (min A (a+t)) (max (b-t) (min 0 (b+c-t))))
 
@@ -307,29 +308,50 @@ private lemma dominates {g u : ℝ → ℝ} (hu : BoundaryMotion D v a w f V A 1
         (min_le_of_right_le (by linarith [j.1]))
     linarith [diff t r ht'.1 ht.2 hr]
 
+/-- **A motion from its phases:** `profile` covers exactly `area` within all the limits when its peak speed is
+within the speed limit. The cruise need not be at the speed limit. -/
+theorem Phases.motion (hp : Phases a f A T p z h k c)
+    (hr : base v a + gain p h = base w f + gain z k)
+    (cap : p ≤ 0 ∨ z ≤ 0 ∨ base v a + gain p h ≤ V)
+    (hv : Safe v a V A) (hw : Safe w (-f) V A) :
+    BoundaryMotion (area v a w f p z h k c) v a w f V A 1 T (profile a f A T (2*p+h-a) c) := by
+  have ha := hv.2.1
+  have hf : |f| ≤ A := by simpa using hw.2.1
+  obtain ⟨last, dist, _, bound⟩ := integrate (V := V) ha hf hp rfl hr
+  have ends : 0 ≤ T ∧ profile a f A T (2*p+h-a) c 0 = a ∧ profile a f A T (2*p+h-a) c T = f ∧
+      ∀ t ∈ Icc 0 T, |profile a f A T (2*p+h-a) c t| ≤ A := by
+    unfold Phases at hp
+    rw [abs_le] at ha hf
+    simp only [profile, abs_le, mem_Icc, min_def, max_def]
+    refine ⟨?_, ?_, ?_, fun t ht => ?_⟩ <;> grind
+  exact ⟨ends.1, dist, last, ends.2.1, ends.2.2.1, bound hv hw cap, ends.2.2.2,
+    fun s _ t _ => lip _ s t⟩
+
+/-- **The motion of a contact, written out:** `profile` covers exactly `area` within all the limits. -/
+theorem Fits.motion (fit : Fits v a w f V A T p z h k c)
+    (hv : Safe v a V A) (hw : Safe w (-f) V A) :
+    BoundaryMotion (area v a w f p z h k c) v a w f V A 1 T (profile a f A T (2*p+h-a) c) :=
+  Phases.motion fit.1 fit.2.1 fit.2.2.2 hv hw
+
 theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V A T)
     (hv : Safe v a V A) (hw : Safe w (-f) V A) :
     IsGreatest {d | ∃ g, BoundaryMotion d v a w f V A 1 T g} U := by
   obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
+  have motion := fit.motion hv hw
+  have ht := motion.time_nonneg
   obtain ⟨hp, hr, hm, cap⟩ := fit
   let b := 2*p+h-a
   let g := profile a f A T b c
   have hg : Continuous g := by unfold g profile; fun_prop
   have ha := hv.2.1
   have hf : |f| ≤ A := by simpa using hw.2.1
-  obtain ⟨last, dist, coast, bound⟩ := integrate (V := V) ha hf hp rfl hr
-  have ends : 0 ≤ T ∧ g 0 = a ∧ g T = f ∧ ∀ t ∈ Icc 0 T, |g t| ≤ A := by
-    unfold Phases at hp
-    rw [abs_le] at ha hf
-    simp only [g, b, profile, abs_le, mem_Icc, min_def, max_def]
-    refine ⟨?_, ?_, ?_, fun t ht => ?_⟩ <;> grind
-  refine ⟨⟨g, ends.1, dist, last, ends.2.1, ends.2.2.1, bound hv hw cap,
-    ends.2.2.2, fun s _ t _ => lip b s t⟩, ?_⟩
+  obtain ⟨last, dist, coast, _⟩ := integrate (V := V) ha hf hp rfl hr
+  refine ⟨⟨g, motion⟩, ?_⟩
   rintro D ⟨u, hu⟩
   rw [← hu.displacement, ← dist]
   have hc := continuousOn_of_jerk zero_le_one hu.jerk_bound
-  apply integral_mono_on ends.1 ((continuousOn_const.add
-    (continuousOn_velocity hc ends.1)).intervalIntegrable_of_Icc ends.1)
+  apply integral_mono_on ht ((continuousOn_const.add
+    (continuousOn_velocity hc ht)).intervalIntegrable_of_Icc ht)
     ((vel_cont hg).intervalIntegrable _ _)
   have left : vel v u 0 ≤ vel v g 0 := by simp [vel, velocity]
   have right : vel v u T ≤ vel v g T := by rw [hu.vel_end, show vel v g T = w from last]
@@ -363,52 +385,63 @@ def Phased (S : Finset ℝ) (J T : ℝ) (a : ℝ → ℝ) : Prop :=
   ∀ u v, 0 ≤ u → u ≤ v → v ≤ T → (∀ x ∈ S, x ∉ Ioo u v) →
     ∃ c m : ℝ, |m| ≤ J ∧ ∀ s ∈ Icc u v, a s = c + m*s
 
-/-- **The extremal motion has at most seven phases.** -/
-theorem Upper.exists_phased {U : ℝ} (hU : Upper U v a w f V A T)
+/-- The times at which the acceleration of a contact changes its jerk. -/
+def breaks (a f T p z h c : ℝ) : Finset ℝ :=
+  {p-a, 2*p+h-a-p, 2*p+h-a, 2*p+h-a+c, 2*p+h-a+c+z, T-f-z}
+
+theorem breaks_card (a f T p z h c : ℝ) : (breaks a f T p z h c).card ≤ 6 := by
+  unfold breaks
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+  simp
+
+/-- Adding times keeps the phases. -/
+theorem Phased.mono {S R : Finset ℝ} {J : ℝ} {g : ℝ → ℝ} (h : Phased S J T g) (sub : S ⊆ R) :
+    Phased R J T g :=
+  fun u v u0 uv vT free => h u v u0 uv vT fun x hx => free x (sub hx)
+
+/-- **The phases of a contact, written out:** between the times of `breaks` its jerk is constant. -/
+theorem Fits.phased (fit : Fits v a w f V A T p z h k c)
     (hv : Safe v a V A) (hw : Safe w (-f) V A) :
-    ∃ g, BoundaryMotion U v a w f V A 1 T g ∧ ∃ S : Finset ℝ, S.card ≤ 6 ∧ Phased S 1 T g := by
-  obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
-  obtain ⟨hp, hr, hm, cap⟩ := fit
+    Phased (breaks a f T p z h c) 1 T (profile a f A T (2*p+h-a) c) := by
+  obtain ⟨hp, -, -, -⟩ := fit
   let b := 2*p+h-a
   let g := profile a f A T b c
-  have hg : Continuous g := by unfold g profile; fun_prop
+  show Phased (breaks a f T p z h c) 1 T g
   have ha := hv.2.1
   have hf : |f| ≤ A := by simpa using hw.2.1
-  obtain ⟨last, dist, _, bound⟩ := integrate (V := V) ha hf hp rfl hr
-  have ends : 0 ≤ T ∧ g 0 = a ∧ g T = f ∧ ∀ t ∈ Icc 0 T, |g t| ≤ A := by
-    unfold Phases at hp
-    rw [abs_le] at ha hf
-    simp only [g, b, profile, abs_le, mem_Icc, min_def, max_def]
-    refine ⟨?_, ?_, ?_, fun t ht => ?_⟩ <;> grind
   have hp' := hp
-  obtain ⟨ap, fz, pz, _, _, hh, hk, hc, ph, zk, cp, time⟩ := hp
-  obtain ⟨q, hq⟩ : ∃ q, -z ≤ q ∧ q ≤ p ∧ (c = 0 ∨ q = 0) := by
+  obtain ⟨-, -, pz, -, -, -, -, -, -, -, cp, -⟩ := hp
+  have m1 : p-a ∈ breaks a f T p z h c := by unfold breaks; simp
+  have m2 : b-p ∈ breaks a f T p z h c := by unfold breaks; simp [b]
+  have m5 : b+c+z ∈ breaks a f T p z h c := by unfold breaks; simp [b]
+  have m6 : T-f-z ∈ breaks a f T p z h c := by unfold breaks; simp
+  obtain ⟨q, hq, m3, m4⟩ : ∃ q, (-z ≤ q ∧ q ≤ p ∧ (c = 0 ∨ q = 0)) ∧
+      b-q ∈ breaks a f T p z h c ∧ b+c-q ∈ breaks a f T p z h c := by
     rcases cp with e | ⟨l, r⟩
-    · exact ⟨p, by linarith, le_rfl, .inl e⟩
-    · exact ⟨0, by linarith, l, .inr rfl⟩
+    · refine ⟨p, ⟨by linarith, le_rfl, .inl e⟩, m2, ?_⟩
+      rw [show b+c-p = b-p by rw [e, add_zero]]
+      exact m2
+    · refine ⟨0, ⟨by linarith, l, .inr rfl⟩, ?_, ?_⟩
+      · rw [sub_zero]; unfold breaks; simp [b]
+      · rw [sub_zero]; unfold breaks; simp [b]
   obtain ⟨e₁, e₂, e₃, e₄, e₅, e₆, e₇⟩ := pieces ha hf hp' hq
-  refine ⟨g, ⟨ends.1, dist, last, ends.2.1, ends.2.2.1, bound hv hw cap, ends.2.2.2,
-    fun s _ t _ => lip b s t⟩, {p-a, b-p, b-q, b+c-q, b+c+z, T-f-z}, ?_, ?_⟩
-  · refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
-    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
-    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
-    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
-    refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
-    simp
   intro x y x0 xy yT free
-  have side (t : ℝ) (ht : t ∈ ({p-a, b-p, b-q, b+c-q, b+c+z, T-f-z} : Finset ℝ)) :
-      t ≤ x ∨ y ≤ t := by
+  have side (t : ℝ) (ht : t ∈ breaks a f T p z h c) : t ≤ x ∨ y ≤ t := by
     rcases le_or_gt t x with l | l
     · exact Or.inl l
     exact Or.inr (not_lt.mp fun r => free t ht ⟨l, r⟩)
   have sub {l r : ℝ} (hl : l ≤ x) (hr : y ≤ r) (s) (hs : s ∈ Icc x y) : s ∈ Icc l r :=
     ⟨hl.trans hs.1, hs.2.trans hr⟩
-  have s1 := side (p-a) (by simp)
-  have s2 := side (b-p) (by simp)
-  have s3 := side (b-q) (by simp)
-  have s4 := side (b+c-q) (by simp)
-  have s5 := side (b+c+z) (by simp)
-  have s6 := side (T-f-z) (by simp)
+  have s1 := side (p-a) m1
+  have s2 := side (b-p) m2
+  have s3 := side (b-q) m3
+  have s4 := side (b+c-q) m4
+  have s5 := side (b+c+z) m5
+  have s6 := side (T-f-z) m6
   -- Each case keeps the stretch inside one of the seven pieces.
   have collapse {t : ℝ} (l : t ≤ x) (r : y ≤ t) : ∃ c m : ℝ, |m| ≤ 1 ∧ ∀ s ∈ Icc x y, g s = c + m*s :=
     ⟨g x, 0, by simp, fun s hs => by
@@ -440,11 +473,19 @@ theorem Upper.exists_phased {U : ℝ} (hU : Upper U v a w f V A T)
   exact ⟨f-T, 1, by simp, fun s hs => by
     rw [show g s = _ from e₇ s (sub l6 yT s hs)]; ring⟩
 
+/-- **The extremal motion has at most seven phases.** -/
+theorem Upper.exists_phased {U : ℝ} (hU : Upper U v a w f V A T)
+    (hv : Safe v a V A) (hw : Safe w (-f) V A) :
+    ∃ g, BoundaryMotion U v a w f V A 1 T g ∧ ∃ S : Finset ℝ, S.card ≤ 6 ∧ Phased S 1 T g := by
+  obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
+  exact ⟨_, fit.motion hv hw, _, breaks_card a f T p z h c, fit.phased hv hw⟩
+
 def Domain (v a w f A T : ℝ) : Prop :=
   |f-a| ≤ T ∧ (∫ t in (0)..T, H a f A 1 T t) ≤ w-v ∧
     w-v ≤ ∫ t in (0)..T, G a f A 1 T t
 
-private lemma raw (ha : |a| ≤ A) (hf : |f| ≤ A) (dom : Domain v a w f A T) :
+/-- Velocity ends that can be joined in time `T` have a contact with no speed limit and no cruise. -/
+theorem Domain.phases (ha : |a| ≤ A) (hf : |f| ≤ A) (dom : Domain v a w f A T) :
     ∃ p z h k, Phases a f A T p z h k 0 ∧ base v a + gain p h = base w f + gain z k := by
   obtain ⟨dur, lo, hi⟩ := dom
   rw [abs_le] at dur
@@ -512,7 +553,7 @@ private lemma shorter (hv : Safe v a V A) (ap : a ≤ p) (pos : 0 < p) (hh : 0 �
 
 theorem Domain.upper (dom : Domain v a w f A T) (hv : Safe v a V A) (hw : Safe w (-f) V A) :
     ∃ U, Upper U v a w f V A T := by
-  obtain ⟨p, z, h, k, hp, eq⟩ := raw hv.2.1 (by simpa using hw.2.1) dom
+  obtain ⟨p, z, h, k, hp, eq⟩ := Domain.phases hv.2.1 (by simpa using hw.2.1) dom
   by_cases cap : p ≤ 0 ∨ z ≤ 0 ∨ base v a + gain p h ≤ V
   · exact ⟨_, p, z, h, k, 0, ⟨hp, eq, .inl rfl, cap⟩, rfl⟩
   push Not at cap

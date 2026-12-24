@@ -287,7 +287,7 @@ theorem reflection (h : Motion D v0 a0 vf af V A J T a) :
     fun s hs t ht => by simpa only [neg_sub_neg, abs_sub_comm] using h.jerk_bound s hs t ht⟩
   simp_rw [hv, intervalIntegral.integral_neg, h.displacement]
 
-private lemma domain_of_motion (h : Motion D v0 a0 vf af V A 1 T a) :
+lemma domain_of_motion (h : Motion D v0 a0 vf af V A 1 T a) :
     Domain v0 a0 vf af A T := by
   have m : VelocityState1D.Motion v0 a0 vf af A 1 T a :=
     ⟨h.time_nonneg, h.acc_start, h.acc_end, h.acc_bound, h.jerk_bound, h.vel_end⟩
@@ -413,7 +413,7 @@ private lemma above (hv : Safe v0 a0 V A) (hw : Safe vf (-af) V A)
   obtain ⟨i, j, l, r, s⟩ := box
   exact ⟨((⟨p, i⟩, ⟨z, j⟩, ⟨y, l⟩, ⟨k, r⟩, ⟨c, s⟩), t), ⟨fit, le⟩, rfl⟩
 
-private lemma safe_neg {v x : ℝ} (h : Safe v x V A) : Safe (-v) (-x) V A := by
+lemma safe_neg {v x : ℝ} (h : Safe v x V A) : Safe (-v) (-x) V A := by
   refine ⟨by simpa using h.1, by simpa using h.2.1, ?_⟩
   rw [abs_neg x, show -v + -x*|x|/2 = -(v+x*|x|/2) by ring, abs_neg]
   exact h.2.2
@@ -443,7 +443,7 @@ private lemma first_contact (ha : 0 < A) (hv : Safe v0 a0 V A) (hw : Safe vf (-a
 
 /-! ### Normalize jerk without changing the time variable -/
 
-private lemma scale {s : ℝ} (hs : 0 < s) (h : Motion D v0 a0 vf af V A J T a) :
+lemma scale {s : ℝ} (hs : 0 < s) (h : Motion D v0 a0 vf af V A J T a) :
     Motion (s*D) (s*v0) (s*a0) (s*vf) (s*af) (s*V) (s*A) (s*J) T (fun t => s*a t) := by
   have hv (t) : vel (s*v0) (fun x => s*a x) t = s * vel v0 a t := by
     simp [vel, velocity, intervalIntegral.integral_const_mul, mul_add]
@@ -457,7 +457,7 @@ private lemma scale {s : ℝ} (hs : 0 < s) (h : Motion D v0 a0 vf af V A J T a) 
   · rw [← mul_sub, abs_mul, abs_of_pos hs, mul_assoc]
     exact mul_le_mul_of_nonneg_left (h.jerk_bound t ht u hu) hs.le
 
-private lemma normalized (hj : 0 < J) (hv : |v0| ≤ V) (ha : |a0| ≤ A)
+lemma normalized (hj : 0 < J) (hv : |v0| ≤ V) (ha : |a0| ≤ A)
     (hs : |settled v0 a0 J| ≤ V) : Safe (v0/J) (a0/J) (V/J) (A/J) := by
   refine ⟨by rw [abs_div, abs_of_pos hj]; gcongr, by rw [abs_div, abs_of_pos hj]; gcongr, ?_⟩
   rw [abs_div, abs_of_pos hj, show v0/J+a0/J*(|a0|/J)/2 = settled v0 a0 J/J by
@@ -569,7 +569,7 @@ theorem tClosed_zero_accel (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
   exact tStar_zero_accel hv ha hj h0 hf
 
 /-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
-private lemma mix_motion {d1 d2 x : ℝ} {b c : ℝ → ℝ} (hj : 0 < J) (x0 : 0 ≤ x) (x1 : x ≤ 1)
+lemma mix_motion {d1 d2 x : ℝ} {b c : ℝ → ℝ} (hj : 0 < J) (x0 : 0 ≤ x) (x1 : x ≤ 1)
     (h : Motion d1 v0 a0 vf af V A J T b) (k : Motion d2 v0 a0 vf af V A J T c) :
     Motion ((1-x)*d1 + x*d2) v0 a0 vf af V A J T (fun t => (1-x)*b t + x*c t) := by
   have hy : 0 ≤ 1 - x := sub_nonneg.mpr x1

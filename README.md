@@ -88,7 +88,8 @@ an independent check, through its public API. Speed on the same generated inputs
 </picture>
 
 - **Rest to rest, simple speed changes and stops: 2 to 5 times faster.** Each of these solvers does one job, while Ruckig's
-  is general.
+  is general. The speed change and the stop have changed since the chart was measured, and take
+  [about as long as before](docs/benchmark.md#the-stop-and-velocity-since).
 - **Joints already in motion: no current comparison.** These four solvers have become faster since they were last timed
   next to Ruckig. Back then, reading and writing text included, the two for jerk-limited moves took
   [11 and 7 times as long](docs/benchmark.md#the-moving-state-binaries) as Ruckig, `position_state` 1.1 times and
@@ -100,7 +101,8 @@ an independent check, through its public API. Speed on the same generated inputs
   gives no answer on 10,468 of them, a longer motion on 1,024 and a shorter one on 4,677, nearly all of which end within
   10⁻⁸ of the target instead of exactly on it. Three of the eight have been made faster since, with
   [identical output](docs/general-solver-speed.md#done-enclosures-first) on 152,090 test cases.
-- **Where Ruckig is more accurate:** the duration of a stop, and the end state when the limits are very large
+- **Where Ruckig is more accurate:** the least accurate 1% of stop durations (a typical stop is closer to the optimum
+  than Ruckig's), and the end state of joints already in motion when the limits are very large
   ([details](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
 
 Ruckig also does things that this library does not, such as replanning in a control loop.
@@ -219,7 +221,7 @@ strict checker passed every answer.
 - No control loop, position limits or collision checks.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
-- No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.
+- No running time is proved. On a cloud machine, `plan` for one joint takes 0.04 to 10 µs and `sample` 0.5 to 0.9 µs on average, by kind of motion ([measurements](docs/benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What you have to trust
 
