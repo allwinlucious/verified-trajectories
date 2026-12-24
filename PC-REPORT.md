@@ -27,6 +27,7 @@ All nine crates proved natively on x86-64 at f71432f, before any change.
 | motion `plan` | "do not move at all, for 0 s" for every move from 0 to less than 9.9e-9, rest to rest under a jerk limit | `Arrives` in `RestSolved`, `RestKeeps` without its 1e-8 |
 | fixed_duration, moving_axes | stands still for 0.05 in 7000 s (v 9e8, a = j = 1, rest to rest), alone or as one of several joints | `Measured` (first `Sharp`) |
 | moving_axes | answers 0.0704 s for a move of 1e-6 that takes 3.17 s (v 999999999, a = j = 1e-6, rest to rest); the program itself did this | `Measured`, after a change of the program |
+| position | stands still for the least time of the move, D = 2⁻⁶⁵, for `run_case` with any limits | `Reaches` in `checked` without its floor of 2⁻⁶⁴ |
 | scurve (second round) | stands still for a change below 2⁻⁹⁰⁰ m/s: 0 to 2⁻⁹⁰¹ with a = j = 1, for `fastest` and for `with_duration` in 1 s | `full`, `paced`, `measured` |
 
 velocity: the end velocity may miss by 1e-8 m/s for any change. The new clauses fix the acceleration and bound the end
@@ -132,6 +133,18 @@ What is still open or loose. In the first two, every limit and target holds:
 - Both clauses are proved to refuse all five answers (`Refused.antt` for `safe`, `Unplanned.antt` for `planned`). That is for these five
   answers; it is not a proof that every wrong `plan` is refused.
 - No program changed: only specs and proofs of `rattle/motion`.
+
+## Then: the fixed end error of `position` (branch `pc/contract-attack-2`)
+
+- `Reaches` allowed an error of `max(2⁻⁶⁴, 12u D)`. The wrong program of [`tests/attacks/position`](tests/attacks/position/src/lib.rt)
+  stands still for D = 2⁻⁶⁵ and met it; as a sixth route of [`tests/attacks/routes`](tests/attacks/routes/src/lib.rt) it also made a wrong
+  `plan` of the library that never begins that move. Now the error is below `12u D` for `D ≥ 2⁻⁷⁴`, and below `2⁻⁷⁴` for a smaller `D`.
+  The program `position` is not changed: it met this already, and that is proved.
+- **`plan` is changed for one kind of input:** a move from rest to rest without a jerk limit, with `0 < |pf − p0| < 2⁻⁷⁴`. It went to
+  `position`, which does not move, and now goes to `position_state`, which does. `TrapezoidKeeps` promises an end within `12u |pf − p0|`,
+  or exactly on the target when there is no distance to go; the `2⁻⁶⁴` is gone. `planned` says that `position` answered only for the
+  distance 0 or one of at least `2⁻⁷⁴`.
+- `tests/check.py` had the same floor and now has the new bound, with a unit test at 2⁻⁶⁵ and 2⁻⁷⁴.
 
 ## Merge with main (810052d, with #69 and #70)
 
@@ -278,10 +291,10 @@ moving-state solvers; they now also check against the move itself.
   `rounded` limits it; the program is unchanged.
 - position_jerk_general: for a very short move with large end accelerations, the error `precise` allows can be large next to
   the move. Only `found`, which is as complex as the program, fixes the answer there.
-- motion's `TrapezoidKeeps` has position's floor of `2⁻⁶⁴`.
+- position answers `0 < D < 2⁻⁷⁴` with a profile that does not move, and its contract permits that below `2⁻⁷⁴` only.
 
 ## Not done
 
 - Hold swapped with cruise in position_jerk was checked by reading only.
-- position was not attacked here; #72 holds the other session's fixes to it.
+- position was attacked only with standing still (its floor of `2⁻⁶⁴`); #72 holds the other session's fixes to it.
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.

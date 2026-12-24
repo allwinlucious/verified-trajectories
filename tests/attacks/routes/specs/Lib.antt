@@ -26,7 +26,7 @@ from Rattle.position_jerk_general.specs use AnswerBetween, Words
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
 from Rattle.scurve.specs use Answer as SweptAnswer
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
+from Rattle.attack_position.specs.Plan use OverTrapezoid, TrapezoidKeeps, TrapezoidSolved
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
@@ -37,7 +37,7 @@ from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
     input-State, sample-Trajectory
 from Rattle.motion.specs use
-    mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Scaled, Held, AtRest, OverTrapezoid, OverRest, Moving, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-v-under, Ends-p, Lasting, VelocityPlainKeeps, TrapezoidKeeps, RestKeeps, Always
+    mag, infinity, one, Relaxed, Holds, flag, VelocityPlain, VelocityJerkAsked, displacement, PositionAsked, PositionJerkAsked, Effective, Unaccelerated, p0_of, pf_of, Moves, Scaled, Held, AtRest, OverRest, Moving, TrapezoidLeast, Unsigned, over, unity, atleast-one, a-limit, j-limit, v-start, p-target, v-target, a-target, Accelerates, Speeds, Jerks, Ends-a, Ends-v, Ends-v-under, Ends-p, Ends-p-under, p-start, v-limit, Lasting, VelocityPlainKeeps, RestKeeps, Always
 
 abbrev pub VelocityJerkSolved : input-Input → ℕ → Result (ℕ × ℕ × ℕ × Bool) vs-Error → Type 1
 VelocityJerkSolved i cap r =
@@ -196,7 +196,7 @@ abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 
 Safe i (Ok tr) = Always i tr × Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
 Safe i (Err e) = ⊤
 
--- ---- The five inputs and the rows that do not begin the motion.
+-- ---- The six inputs and the rows that do not begin the motion.
 
 -- The control and the words of an input.
 abbrev pub Asks : input-Input → Bool → ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
@@ -242,6 +242,10 @@ two = 4611686018427387904
 abbrev pub half : ℕ
 half = 4602678819172646912
 
+-- 2^-65
+abbrev pub speck : ℕ
+speck = 4314448443020935168
+
 -- 2^-901
 abbrev pub least : ℕ
 least = 549439154539200512
@@ -266,6 +270,9 @@ moving-row = row-of 4 slow way slow gentle 0 0 0 two 0
 
 abbrev pub swept-row : ℕ → sample-Trajectory
 swept-row t = row-of 6 0 0 least one 0 0 t one 0
+
+abbrev pub trapezoid-row : ℕ → sample-Trajectory
+trapezoid-row t = row-of 5 0 speck 0 one 0 0 t 0 0
 
 abbrev pub Waits-velocity : input-Input → sample-Trajectory → Type 1
 Waits-velocity i tr =
@@ -295,7 +302,15 @@ Waits-swept i tr =
     Asks i false (0, 0, 0, least, one, one, one)
     × ((old : sample-Trajectory) × VelocitySwept i (Ok old) × Finite old.w1 × (old.w1 < 9223372036854775808) × (tr ≡ swept-row old.w1))
 
+-- The wrong `position` answers with the least time and no ramps.
+abbrev pub Waits-trapezoid : input-Input → sample-Trajectory → Type 1
+Waits-trapezoid i tr =
+    Asks i true (0, 0, speck, 0, one, one, infinity)
+    × ((t : Float) × (r : Float) × (k : Float) × TrapezoidSolved i speck (Ok (some (t, r, k))) × TrapezoidLeast i speck (Ok (some (t, r, k)))
+       × T (fits binary64 t) × (to_bits r ≡ 0) × (to_bits k ≡ 0) × T (fits binary64 r) × T (fits binary64 k) × (to_bits t < infinity)
+       × (tr ≡ trapezoid-row (to_bits t)))
+
 abbrev pub Waits : input-Input → sample-Trajectory → Type 1
 Waits i tr =
     ◌⊎◌ {1, 1} (Waits-velocity i tr) (◌⊎◌ {1, 1} (Waits-position i tr)
-      (◌⊎◌ {1, 1} (Waits-general i tr) (◌⊎◌ {1, 1} (Waits-moving i tr) (Waits-swept i tr))))
+      (◌⊎◌ {1, 1} (Waits-general i tr) (◌⊎◌ {1, 1} (Waits-moving i tr) (◌⊎◌ {1, 1} (Waits-swept i tr) (Waits-trapezoid i tr)))))

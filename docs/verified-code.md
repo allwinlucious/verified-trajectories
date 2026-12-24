@@ -97,7 +97,7 @@ a small move, because the first alone would also permit an answer that does not 
 | Solver | The end, relative to the limits or a fixed length | The end, relative to the move itself |
 |---|---|---|
 | `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` | speed within `3·2⁻⁵³·\|vf − v0\| + 2⁻¹⁰⁰` |
-| `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | none |
+| `position` | distance within `2⁻⁷⁴` for `D` below `2⁻⁷⁴` | distance within `12·2⁻⁵³·D` for `D` from `2⁻⁷⁴` on |
 | `scurve` | none | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰`; for a smaller change `full`, `paced` and `measured` say that it moves |
 | `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` | distance within `8·2⁻⁵³·D`, at the full jerk |
 | `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
@@ -108,7 +108,8 @@ a small move, because the first alone would also permit an answer that does not 
 | `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | position within `2⁻⁴⁴·max(\|v0\|·T, \|vf\|·T, D)`, plus underflow; never faster than four times what that asks for |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
-So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`. In the library, `plan_axes` and
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
+(`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. In the library, `plan_axes` and
 `stop` pass the bounds of the last column on, and so does `plan` for each solver that it asks. Wrong programs that met the
 contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
 returned answers, which is evidence, not proof.

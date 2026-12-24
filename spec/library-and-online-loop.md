@@ -31,7 +31,7 @@ binary64 number; otherwise the input goes to the next row that applies.
 | velocity | `+∞` | any | `velocity` |
 | velocity | finite | `a0 = af = 0` | `scurve` |
 | velocity | finite | any | `velocity_state` |
-| position | `+∞` | `v0 = vf = af = 0` * | `position` |
+| position | `+∞` | `v0 = vf = af = 0`, and `pf = p0` or `\|pf − p0\| ≥ 2⁻⁷⁴` * | `position` |
 | position | `+∞` | any | `position_state` |
 | position | finite | `v0 = a0 = vf = af = 0` * | `position_jerk` |
 | position | finite | `a0 = af = 0` * | `position_jerk_state` |
@@ -55,6 +55,10 @@ binary64 number; otherwise the input goes to the next row that applies.
   - The `position` row states that its profile takes the least time over the real motions, within `position`'s
     accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
     any duration up to `7000 s` was an answer.
+  - The `position` row leaves out moves between 0 and `2⁻⁷⁴` (`5.3e-23`), which `position` answers with a profile that
+    does not move. `position_state` moves for them. Until 2026-12-24 `plan` asked `position` for them too, so it had to
+    allow an end `2⁻⁶⁴` off the target for every move, and a wrong `plan` that did not begin a move of `2⁻⁶⁵` met the
+    contract ([`tests/attacks/routes`](../tests/attacks/routes/src/lib.rt)).
 - `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
   only for a `t` that is negative or not finite, words that are not a trajectory, or a value too large for
   binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero, or an error for words that
@@ -91,7 +95,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
   | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: `2⁻⁴⁹ |vf − v0|` |
   | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
-  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `2⁻⁶⁴` or under `12·2⁻⁵³ |pf − p0|` |
+  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `12·2⁻⁵³ |pf − p0|`, and 0 for `pf = p0` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: `8·2⁻⁵³ |pf − p0|` |
   | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
