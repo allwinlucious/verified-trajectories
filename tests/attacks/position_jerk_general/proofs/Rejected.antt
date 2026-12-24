@@ -1,0 +1,90 @@
+-- The clauses `found` and `precise` both refuse the row that stands still.
+from Rattle.attack_position_jerk_general.crate.proofs.Admitted use
+    flat, gap_is, one, one_is, right_row, short, short_is, still_row, whole, whole_is, wide, Z, zero_is
+from Rattle.position_jerk_general.specs use between, Finds, FindsBetween, Precise, real
+from Rattle.position_jerk_general.specs.Contract use Arrives, pace, phases, slack, total
+from Rattle.position_jerk_general.specs.Motion use Follows
+from Rattle.position_jerk_general.specs.Model use arrive, decide
+from Rattle.position_jerk_general.specs.Solve use
+    bisect, finish, floor, Found, least_time, plain, row, row_cruise, row_flat, row_held, row_ramp, solve, value
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, rat-pos
+from reals.Solver.Order use abs_of_nonneg, neg-≤-abs
+from RattleFloats.Proofs.Real use ≤_refl
+from RattleGenerated.Prelude use Ok
+from reals.Rational.Rat use computes, ◌//◌, 𝟙 as Q1
+from reals.Rational.RatFacts use zero-lt-one
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The solver finds the right row there, so the wrong programs do answer something else.
+pub found_is : solve (value short) (value 0) (value 0) (value 0) (value 0) (value wide) (value wide) (value one) ≡ some (false, right_row)
+unfolding decide arrive solve finish row row_cruise row_ramp row_held row_flat least_time floor plain bisect
+found_is = unfold computes in refl
+
+pub found_between : solve (between 0 short) (value 0) (value 0) (value 0) (value 0) (value wide) (value wide) (value one) ≡ some (false, right_row)
+unfolding decide arrive solve finish row row_cruise row_ramp row_held row_flat least_time floor plain bisect
+found_between = unfold computes in refl
+
+first : Found → ℕ
+first none = 0
+first (some (_, p)) = p.0
+
+apart : ◌≡◌ {A = Found} (some (false, right_row)) (some (false, still_row)) → ⊥
+unfolding first
+apart e = let same : right_row.0 ≡ 0 = ap first e in absurd (omega only same)
+
+pub rejected : Finds short 0 0 0 0 wide wide one (Ok (false, still_row)) → ⊥
+rejected (_, e) = apart (sym found_is ∙ e)
+
+pub rejected_between : FindsBetween 0 short 0 0 0 0 wide wide one (Ok (false, still_row)) → ⊥
+rejected_between (_, _, _, e) = apart (sym found_between ∙ e)
+
+-- `precise`: the pace of a row that stands still is next to nothing, so it may miss next to nothing.
+abbrev row_of : (j h z : ℝ) → List (ℝ × ℝ)
+row_of j h z = (j, 𝟙 * (z - z)) ∷ (𝟘, 𝟙 * h) ∷ (neg j, 𝟙 * (z + z)) ∷ (𝟘, 𝟙 * z) ∷ (j, 𝟙 * (z + z)) ∷ []
+
+below : (x c : ℝ) → abs x ≤ c → neg x ≤ c
+below x c h = lin (h & neg-≤-abs ℝ_algebra x) (reify atom) unfold follows in tt
+
+-- Such a row ends where it starts,
+misses : (V A j h d s T z : ℝ) → z ≡ 𝟘 → Follows V A (row_of j h z) 𝟘 z z (Arrives d z z s 𝟙 T)
+    → d ≤ slack * s * (T + rat (1 // (2 ^ 1022)) * 𝟙)
+misses V A j h d s T z e drive =
+    let run = subst (λ q. Follows V A (row_of j h q) 𝟘 q q (Arrives d q q s 𝟙 T)) e drive in
+    lin (below _ _ run.1.1.1.1.1.0) (reify atom) unfold follows in tt
+
+-- and its pace is 0 but for underflow.
+no_pace : pace still_row Z Z Z Z 𝟙 ≡ rat (2 // 1) * (rat (1 // (2 ^ 1022)) * rat (1 // (2 ^ 1022)))
+no_pace =
+    subst (λ z. abs z + abs z + 𝟙 * (z * z + z * z + z * (z + real (value whole)) + z * (z + z) + rat (2 // 1) * (rat (1 // (2 ^ 1022)) * rat (1 // (2 ^ 1022))))
+        ≡ rat (2 // 1) * (rat (1 // (2 ^ 1022)) * rat (1 // (2 ^ 1022)))) (sym zero_is)
+      (let zero : abs 𝟘 ≡ 𝟘 = abs_of_nonneg ℝ_algebra 𝟘 (≤_refl _) in to_≡ (lin (of_≡ zero) (reify atom) unfold follows in tt))
+
+imprecise : (d : ℝ) → d ≡ rat (1 // (2 ^ 20))
+    → ((i : ℝ) → real (value one) * i ≡ 𝟙
+        → let s = pace still_row Z Z Z Z i in
+          Follows (s + slack * s) (real (value wide)) (phases false still_row Z Z (real (value one)) i) 𝟘 Z Z (Arrives d Z Z s i (i * total false still_row Z Z)))
+    → ⊥
+imprecise d e drive =
+    let s = pace still_row Z Z Z Z 𝟙 in
+    let T = 𝟙 * total false still_row Z Z in
+    let run = rw flat at drive 𝟙 (to_≡ (lin (of_≡ one_is) (reify atom) unfold follows in tt)) in
+    let far = misses _ _ _ _ d s T Z zero_is run in
+    let T_is : T ≡ rat (1 // (2 ^ 5)) = to_≡ (lin (of_≡ whole_is & of_≡ zero_is) (reify atom) unfold follows in tt) in
+    let small : d ≤ slack * (rat (2 // 1) * (rat (1 // (2 ^ 1022)) * rat (1 // (2 ^ 1022)))) * (rat (1 // (2 ^ 5)) + rat (1 // (2 ^ 1022)) * 𝟙) =
+      subst (λ q. d ≤ slack * q * (rat (1 // (2 ^ 5)) + rat (1 // (2 ^ 1022)) * 𝟙)) no_pace
+        (subst (λ q. d ≤ slack * s * (q + rat (1 // (2 ^ 1022)) * 𝟙)) T_is far) in
+    not-lt_of_≤ _ _ (lin (small & of_≡ e) (reify atom) unfold follows in tt) (rat-pos ℝ Q1 zero-lt-one)
+
+pub rejected_precise : Precise (value short) 0 0 0 0 wide one (Ok (false, still_row)) → ⊥
+rejected_precise = imprecise (real (value short)) short_is
+
+pub rejected_precise_between : Precise (between 0 short) 0 0 0 0 wide one (Ok (false, still_row)) → ⊥
+rejected_precise_between = imprecise (real (between 0 short)) (sym gap_is ∙ short_is)
