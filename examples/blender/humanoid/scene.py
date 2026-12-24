@@ -9,7 +9,6 @@ import sys
 from math import cos, pi, radians, sin
 from pathlib import Path
 
-import bmesh
 import bpy
 import numpy as np
 
@@ -25,6 +24,25 @@ PART = 0.05                                    # edge of a machined part, as in 
 LOGOS = {"logo_link.STL"}                      # the maker's name on the chest, left out
 
 
+def visor(torso):
+    """A dark visor for the model's head, which is open where the face is and has only a thin frame around it.
+
+    The visor's edge runs inside that frame at every height, so no gap is left. In metres, from the torso's middle.
+    """
+    heights, middle = zip((0.42, 0.046), (0.41, 0.046), (0.40, 0.047), (0.39, 0.0445), (0.38, 0.042), (0.37, 0.038),
+                          (0.36, 0.0325), (0.35, 0.023), (0.34, 0.012))     # half the width at the frame's middle
+    fit = np.polynomial.Polynomial.fit(heights, middle, 4)
+    rows, sides, edge = np.linspace(0.337, 0.428, 40), 96, 0.036            # `edge`: x of the frame's middle
+    round_ = 2 * pi * np.arange(sides) / sides
+    points = [(edge + (0.27 * fit(z) if cos(a) > 0 else 0.056) * cos(a), fit(z) * sin(a), z) for z in rows for a in round_]
+    faces = [(r * sides + k, r * sides + (k + 1) % sides, (r + 1) * sides + (k + 1) % sides, (r + 1) * sides + k)
+             for r in range(len(rows) - 1) for k in range(sides)]
+    ends = [tuple(range(sides))[::-1], tuple(range((len(rows) - 1) * sides, len(rows) * sides))]
+    mesh = bpy.data.meshes.new("visor")
+    mesh.from_pydata(points, [], faces + ends)
+    studio.add("visor", mesh, material("visor", "#0b0d10", Roughness=0.5, Specular_IOR_Level=0.25), torso, smooth=True)
+
+
 def humanoid():
     white = material("robot white", "#eceef0" if DARK else "#dadee2", Roughness=0.32, Coat_Weight=0.35, Coat_Roughness=0.12)
     black = material("robot black", "#1c1e21", Roughness=0.45)
@@ -33,13 +51,7 @@ def humanoid():
     joints = MOTION["joints"]
     made = studio.robot(studio.ROOT / "build" / "menagerie" / "unitree_g1" / "assets",
                         {"metal": white, "black": black, **dict.fromkeys(dark, black)}, lambda s, name: s["q"][joints.index(name)], LOGOS, radians(35))
-    # The model's head is open where the face is: a dark visor closes it, from the torso's middle in metres.
-    ball = bmesh.new()
-    bmesh.ops.create_uvsphere(ball, u_segments=64, v_segments=32, radius=1.0)
-    face = bpy.data.meshes.new("visor")
-    ball.to_mesh(face)
-    visor = studio.add("visor", face, material("visor", "#0b0d10", Roughness=0.12), made["torso_link"], smooth=True)
-    visor.location, visor.scale = (0.0, 0.0, 0.375), (0.046, 0.047, 0.058)
+    visor(made["torso_link"])
     pelvis = made["pelvis"]                    # placed so that the left foot stays where it is
     pelvis.parent.location, pelvis.parent.rotation_quaternion = (0, 0, 0), (1, 0, 0, 0)
     pelvis.rotation_mode = "QUATERNION"
