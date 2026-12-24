@@ -213,6 +213,13 @@ These bounds are independent of unused acceleration capacity. For example,
 direct ramp reaches both targets exactly. Staying at rest for the same
 time violates both bounds, even with the large acceleration limit.
 
+**Rounded.** The bounds above scale with `v_max`, so by themselves they allow an answer that is wrong for a small
+move. For `pjstate 4.76837158203125e-7 0 0 536870912 1 1.9073486328125e-6`, whose `T*` is 2 s, standing still for
+2 s misses the target by all of `D`, and the position bound allows four times that. The contract therefore also promises
+the answer word by word (`specs.Rounded`): the five durations are the words that the algorithm below names, for the
+exact optimal peak, and the refusal for the duration means that `T* > 7e3 s` or that exactly these words sum to more
+than `7e3 s`. The one freedom left is whether a ramp whose rise stops below `full` also holds.
+
 **Position limitation.** The scaled allowance can exceed
 the requested displacement. The old example
 `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` had diagnostic `p_end = 1`,

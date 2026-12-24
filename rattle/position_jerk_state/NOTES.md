@@ -10,8 +10,8 @@ reproduce the CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapez
 
 ## What the proof covers
 
-[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract, `specs.Answer`,
-says which answer each input gets:
+[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract has two clauses.
+`specs.Answer` says which answer each input gets:
 
 * `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
 * `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
@@ -21,6 +21,12 @@ says which answer each input gets:
 So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
 `1.6e-12 s` under 7000 s may be refused because its phases would add up to more. Parsing, printing and the diagnostic
 replay are outside the contract.
+
+`specs.Rounded` says which words. The three cases of the spec (direct ramp, cruise, root of `B`) are decided on the exact
+input, and each phase is the last word that keeps the exact peak or the exact distance within the optimum's. It is the
+`ensures` of `motion::solve`, published. Without it the contract accepted a program that stands still for the optimal
+duration when the move is below about `8·2⁻⁵²·v_max·T`, because `Safe` measures the end errors by `v_max`
+([attack](../../tests/attacks/position_jerk_state/src/lib.rt)).
 
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
   acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final
