@@ -1,0 +1,67 @@
+-- Where the direct ramp ends further from d than 2⁻¹⁰ |d|, the contract takes no answer that saves 2⁻¹⁰ of the time.
+from Rattle.position_state.specs use Aside, Between, Bound, Exactly, F, FastestAt, LeastAt, Profile, value, WordsAt
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
+from Rattle.attack_position_state.crate.proofs.Elsewhere use quicker
+from Rattle.attack_position_state.specs.TwoEnds use Nearer
+from Rattle.ramps.specs use Jump, Saves, span
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.Real use rat-add, rat_mono
+from RattleGenerated.Prelude use Err, false, Ok, Result, true
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌+◌ as ◌⊕◌, ◌≤◌ as ◌⊑◌, 𝟘 as zero
+from reals.Rational.Rat use leb, neg, ℚ, 𝟘, ◌//◌, ◌≤◌, ◌<◌, ◌*◌, ◌-◌
+from std.Bool use Bool, cond
+from std.Logic use inl, inr
+from std.Path use subst, ◌≡◌, refl
+from RattleFloats.Proofs.Fractions use zero-//
+from std.Path use ap, sym, ◌∙◌
+from RattleFloats.Solve.Real use ◌&◌ as ◌&&◌
+use RattleFloats.Solve.Real as RR
+
+below : (s : Bool) (d e t : ℚ) → e - d ≤ (1 // (2 ^ 10)) * cond s d (neg d) → d * (1025 // 1024) ≤ t → d * (1023 // 1024) ≤ t → e ≤ t
+below true d e t near more less = lin (near & more) (reify atom) unfold follows in tt
+below false d e t near more less = lin (near & less) (reify atom) unfold follows in tt
+
+above : (s : Bool) (d e t : ℚ) → d - e ≤ (1 // (2 ^ 10)) * cond s d (neg d) → t ≤ d * (1025 // 1024) → t ≤ d * (1023 // 1024) → t ≤ e
+above true d e t near more less = lin (near & less) (reify atom) unfold follows in tt
+above false d e t near more less = lin (near & more) (reify atom) unfold follows in tt
+
+pub nowhere : (o d e t w : ℚ) (b c a j : ℕ) (p : Profile) → 𝟘 ≤ value j → Nearer d t (value b) → Jump t w (value b) (value c) (value j)
+    → Aside o d e b c a j p → ⊥
+nowhere o d e t w b c a j p j0 (inl (_, more, less)) (inl (_, _, beyond, _)) (inl (_, _, _, reached), (_, (near, _)), _, _, _) =
+    beyond (lin (reached & (j0 ✕ below (leb 𝟘 d) d e t near more less)) (reify atom) unfold follows in tt)
+nowhere o d e t w b c a j p j0 (inr (_, more, less)) (inr (_, _, beyond, _)) (inr (_, _, _, reached), (_, (_, near)), _, _, _) =
+    beyond (lin (reached & (j0 ✕ above (leb 𝟘 d) d e t near more less)) (reify atom) unfold follows in tt)
+nowhere o d e t w b c a j p j0 (inl (up, _, _)) (inr (down, _, _, _)) _ = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c a j p j0 (inr (down, _, _)) (inl (up, _, _, _)) _ = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c a j p j0 (inl (up, _, _)) (inl _) (inr (down, _, _, _), _, _, _, _) = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c a j p j0 (inr (down, _, _)) (inr _) (inl (up, _, _, _), _, _, _, _) = down (lin up (reify atom) unfold follows in tt)
+
+-- The answer p of the program is the one for d itself.
+pub itself : (o d t w : ℚ) (b c a j : ℕ) (p : Result Profile check-Error) → 𝟘 ≤ value j → Nearer d t (value b)
+    → Jump t w (value b) (value c) (value j) → Between o d b c a j p → Exactly d b c a j p
+itself o d t w b c a j (Ok p) j0 n jump (safe, inl own) = (safe, own)
+itself o d t w b c a j (Ok p) j0 n jump (safe, inr (e, aside, _)) = absurd (nowhere o d e t w b c a j p j0 n jump aside)
+itself o d t w b c a j (Err InvalidInput) j0 n jump bad = bad
+itself o d t w b c a j (Err TrajectoryDuration) j0 n jump long = long
+
+pub unfit : (o d t w : ℚ) (b c a j : ℕ) (p : Result Profile check-Error) (g : ℚ) (q : Profile) → 𝟘 ≤ value j → Nearer d t (value b)
+    → Jump t w (value b) (value c) (value j) → Between o d b c a j p → Bound p g → Saves (q.0, q.1, q.2) g
+    → zero ⊑ F q.0 ⊕ F q.1 ⊕ F q.2 → FastestAt o d b c a j q → ⊥
+unfit o d t w b c a j p g q j0 n jump own is less t0 (inl least) = quicker d b c a j p g q (itself o d t w b c a j p j0 n jump own) is less t0 least
+unfit o d t w b c a j p g q j0 n jump own is less t0 (inr (e, aside, _)) = nowhere o d e t w b c a j q j0 n jump aside
+
+pub refused : (o d t w : ℚ) (b c a j : ℕ) (p : Result Profile check-Error) (g : ℚ) (q : Profile) → 𝟘 ≤ value j → Nearer d t (value b)
+    → Jump t w (value b) (value c) (value j) → Between o d b c a j p → Bound p g → Saves (q.0, q.1, q.2) g
+    → zero ⊑ F q.0 ⊕ F q.1 ⊕ F q.2 → WordsAt o d b c a j (Ok q) → ⊥
+refused o d t w b c a j p g q j0 n jump own is less t0 (e, inl same, least, _, _) =
+    unfit o d t w b c a j p g q j0 n jump own is less t0 (inl (subst (λ x. LeastAt x b c a j q) same least))
+refused o d t w b c a j p g q j0 n jump own is less t0 (e, inr aside, _, _, _) = nowhere o d e t w b c a j q j0 n jump aside
+
+pub lasting : (q : ℕ × ℕ × ℕ) → (0 // 1) ≤ span q → zero ⊑ F q.0 ⊕ F q.1 ⊕ F q.2
+lasting q t0 =
+    let to : rat {R = ℝ} (span q) ≡ F q.0 ⊕ F q.1 ⊕ F q.2 = simp (rat-add) refl in
+    let up : rat {R = ℝ} (0 // 1) ⊑ F q.0 ⊕ F q.1 ⊕ F q.2 = rw (← to) (rat_mono _ _ t0) in
+    RR.lin up (reify RR.atom) unfold RR.follows in tt

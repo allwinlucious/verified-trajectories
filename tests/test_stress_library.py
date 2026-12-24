@@ -1,0 +1,333 @@
+"""Tests of the checker in tests/stress_library.py: it knows the spec's rules and rejects small errors.
+
+It needs no library: the trajectories below were recorded from one, and the samples of `Recorded` are computed here."""
+import ctypes
+import math
+import random
+import struct
+import unittest
+
+import stress_library as model
+from common import down, up
+from stress_library import INF, MARK, NAN, Q, motion
+
+P, V = "position", "velocity"
+INVALID, LATE = "ErrorInvalidInput", "ErrorTrajectoryDuration"
+
+# One answered case or more for each row: (case, row, flip, words).
+RECORDED = [
+    ((V, .5, 1., 0., 0., -2., 0., 1., 3., INF), 0, 0,
+     (0x3fe0000000000000, 0x3ff0000000000000, 0, 0, 0xc000000000000000, 0, 0x3ff0000000000000, 0,
+      0xc008000000000000, 0x3ff0000000000000, 0, 0, 0)),
+    ((V, .5, 1., 0., 0., -2., 0., 1., 3., 7.), 6, 0,
+     (0x3fe0000000000000, 0x3ff0000000000000, 0, 0, 0xc000000000000000, 0, 0x401c000000000000, 0,
+      0x3fdb6db6db6db6db, 0x3ff6db6db6db6db7, 0xc01c000000000000, 0, 0)),
+    ((V, .5, 1., .3, 0., -2., .7, 1., 3., 7.), 1, 1,
+     (0x3fe0000000000000, 0x3ff0000000000000, 0x3fd3333333333333, 0, 0xc000000000000000, 0x3fe6666666666666,
+      0x401c000000000000, 0, 0x3fde2be2be2be2be, 0x3fe2ba453ded7871, 0x3fe0ea0ea0ea0ea0, 0, 0)),
+    ((P, .5, 0., 0., -3., 0., 0., 1., 3., INF), 5, 1,
+     (0x3fe0000000000000, 0, 0, 0xc008000000000000, 0, 0, 0x3ff0000000000000, 0,
+      0x3fd5555555555555, 0x400eaaaaaaaaaaab, 0x4008000000000000, 0, 0)),
+    ((P, .5, .3, 0., -3., .1, 0., 1., 3., INF), 2, 1,
+     (0x3fe0000000000000, 0x3fd3333333333333, 0, 0xc008000000000000, 0x3fb999999999999a, 0, 0x3ff0000000000000,
+      0x4008000000000000, 0x3fdbbbbbbbbbbbbb, 0x4009777777777777, 0x3fd7777777777777, 0, 0)),
+    ((P, .5, 0., 0., -3., 0., 0., 1., 3., 7.), 4, 1,
+     (0x3fe0000000000000, 0, 0, 0xc008000000000000, 0, 0, 0x401c000000000000, 0,
+      0x3fd83091e6a7f7e6, 0, 0x4005f3db86560206, 0x3fd83091e6a7f7e6, 0)),
+    ((P, .5, .3, 0., -3., .1, 0., 1., 3., 7.), 4, 1,
+     (0x3fe0000000000000, 0x3fd3333333333333, 0, 0xc008000000000000, 0x3fb999999999999a, 0, 0x401c000000000000, 0,
+      0x3fdb6db6db6db6db, 0x3f73813813813846, 0x4006bb84e8c757f5, 0x3fd95ed2772e9ae5, 0)),
+    ((P, .5, .3, .4, -3., .1, .2, 1., 3., 7.), 3, 1,
+     (0x3fe0000000000000, 0x3fd3333333333333, 0x3fd999999999999a, 0xc008000000000000, 0x3fb999999999999a,
+      0x3fc999999999999a, 0x401c000000000000, 0, 0x4008000000000000, 0x40063a5855b9eafa, 0x3faeb851eb851eb5, 0,
+      0x4034060a3f4694e7)),
+    ((P, .1, 0., 0., 3., 0., 0., 1., 3., 7.), 3, 0,
+     (0x3fb999999999999a, 0, 0, 0x4008000000000000, 0, 0, 0x401c000000000000, 0,
+      0x40052a7fa9d2f8e9, 0x40052a7fa9d2f8e9, 0, 0, 0x402e0459c4b01d27)),
+]
+
+B = 2.0**-20
+# "The first version" of the spec, rule by rule: (case, what `plan` returns, the row that answers).
+RULES = [
+    # Which solver answers.
+    ((V, 0., 1., 9., 5., 2., 0., 1., 1., INF), "ok", "velocity"),
+    ((V, 0., 1., 0., 5., 2., -0., 1., 1., 1.), "ok", "scurve"),
+    ((V, 0., 1., .5, 5., 2., 0., 1., 1., 1.), "ok", "velocity_state"),
+    ((V, 0., 1., 0., 5., 2., .5, 1., 1., 1.), "ok", "velocity_state"),
+    ((P, 0., -0., .5, 1., 0., -0., 1., 1., INF), "ok", "position"),
+    ((P, .1, 0., 0., 3., 0., 0., 1., 1., INF), "ok", "position_state"),
+    ((P, 0., .5, 0., 1., 0., 0., 1., 1., INF), "ok", "position_state"),
+    ((P, 0., 0., 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
+    ((P, 0., .5, 0., 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., 0., 0., 1., .5, -0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, .1, 0., 0., 3., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
+    ((P, 0., 0., .5, 1., 0., 0., 1., 1., 1.), "ok", "position_jerk_general"),
+    ((P, 0., 0., 0., 1., 0., .5, 1., 1., 1.), "ok", "position_jerk_general"),
+    # Ignored fields are not looked at.
+    ((V, 0., 1., NAN, NAN, 2., 0., NAN, 1., INF), "ok", "velocity"),
+    ((V, 0., 1., 0., INF, 2., 0., -1., 1., 1.), "ok", "scurve"),
+    ((P, 0., 0., NAN, 1., 0., 0., 1., 1., INF), "ok", "position"),
+    ((P, 0., .5, INF, 1., 0., 0., 1., 1., INF), "ok", "position_state"),
+    # Values that are not finite, and limits outside [1e-6, 1e9).
+    ((V, NAN, 1., 0., 0., 2., 0., 1., 1., 1.), INVALID, None),
+    ((V, 0., 1., NAN, 0., 2., 0., 1., 1., 1.), INVALID, None),
+    ((P, 0., 0., 0., INF, 0., 0., 1., 1., 1.), INVALID, None),
+    ((P, 0., 0., 0., 1., 0., 0., 1., 1., -INF), INVALID, None),
+    ((P, 0., 0., 0., 1., 0., 0., 1., 1., NAN), INVALID, None),
+    ((P, 0., 0., 0., 1., 0., 0., 1e-6, 1e-6, 1e-6), LATE, "position_jerk"),
+    ((P, 0., 0., 0., 0., 0., 0., 1e-6, 1e-6, 1e-6), "ok", "position_jerk"),
+    ((P, 0., 0., 0., 0., 0., 0., down(1e-6), 1., 1.), INVALID, None),
+    ((P, 0., 0., 0., 0., 0., 0., 1., down(1e-6), INF), INVALID, None),
+    ((P, 0., 0., 0., 1., 0., 0., 1., 1., 1e9), INVALID, None),
+    ((P, 0., 0., 0., 1., 0., 0., down(1e9), down(1e9), down(1e9)), "ok", "position_jerk"),
+    # The target gets no tolerance. Without a jerk limit its acceleration is 0.
+    ((P, 0., 0., 0., 9., up(1.), 0., 1., 1., 1.), INVALID, None),
+    ((V, 0., 0., 0., 0., 9., up(1.), 1., 1., 1.), INVALID, None),
+    ((V, 0., 0., 0., 0., 9., 5e-324, 1., 1., INF), INVALID, None),
+    ((P, 0., 0., 0., 9., .5, -1., 1., 1., 1.), "ok", "position_jerk_general"),
+    ((P, 0., 0., 0., 9., up(.5), -1., 1., 1., 1.), INVALID, None),
+    # The state may be past a limit by 1e-12 of it, that amount included, and raises the limit.
+    ((P, 0., (10**12 + 1)*B, 0., 2e6, 0., 0., 10**12*B, 1e6, INF), "ok", "position_state"),
+    ((P, 0., up((10**12 + 1)*B), 0., 2e6, 0., 0., 10**12*B, 1e6, INF), INVALID, None),
+    ((V, 0., 0., -(10**12 + 1)*B, 0., 9., 0., 1., 10**12*B, 1e6), "ok", "velocity_state"),
+    ((V, 0., 0., down(-(10**12 + 1)*B), 0., 9., 0., 1., 10**12*B, 1e6), INVALID, None),
+    ((P, 0., .5 + 2.0**-40, 1., 9., 0., 0., 1., 2., 1.), "ok", "position_jerk_general"),
+    ((P, 0., .5 + 2.0**-39, 1., 9., 0., 0., 1., 2., 1.), INVALID, None),
+    ((P, 0., 1 + 2.0**-40, 0., 9., .5 + 2.0**-41, -1., 1., 1., 1.), "ok", "position_jerk_general"),
+    # A raised limit has to stay below 1e9.
+    ((P, 0., 1000000000.0005, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), INVALID, None),
+    ((V, 0., 0., 1e9, 0., 9., 0., 1., down(1e9), 1e8), INVALID, None),
+    # 7000 s, that time included.
+    ((V, 0., 0., 0., 0., 7000., 0., 1., 1., INF), "ok", "velocity"),
+    ((V, 0., 0., 0., 0., up(7000.), 0., 1., 1., INF), LATE, "velocity"),
+    ((V, 0., 0., 0., 0., 6999., 0., 1., 1., 1.), "ok", "scurve"),
+    ((V, 0., 0., 0., 0., up(6999.), 0., 1., 1., 1.), LATE, "scurve"),
+    ((P, 0., 0., 0., -6999., 0., 0., 1., 1., INF), "ok", "position"),
+    ((P, 0., 0., 0., down(-6999.), 0., 0., 1., 1., INF), LATE, "position"),
+    ((P, 0., 0., 0., 6998., 0., 0., 1., 1., 1.), "ok", "position_jerk"),
+    ((P, 0., 0., 0., up(6998.), 0., 0., 1., 1., 1.), LATE, "position_jerk"),
+    ((P, 0., 1., 0., 7000., 1., 0., 1., 1., 1.), "ok", "position_jerk_state"),
+    ((P, 0., 0., .5, 1e5, 0., 0., 1., 1., 1.), LATE, "position_jerk_general"),
+]
+
+
+class Recorded:
+    """A library that gives a recorded answer, and samples it exactly unless it is told to err."""
+
+    def __init__(self, case, row, flip, words, code=0):
+        self.case, self.code, self.off = case, code, (0, 0, 0, 0)
+        self.raw = motion._Trajectory(row, flip, (ctypes.c_uint64 * 13)(*words))
+        if code == 0:
+            self.row = model.problem(case)[1]
+            self.plan_ = model.phases(case, self.raw, self.row)
+
+    def plan(self, case):
+        return self.code, motion._Trajectory.from_buffer_copy(self.raw), 0.0
+
+    def duration(self, raw):
+        return 0, self.move(model.toward_zero(sum(t for t, _, _ in self.plan_)), self.off[3])
+
+    def sample(self, raw, t):
+        state = map(model.toward_zero, model.exact_state(self.case, self.plan_, self.row, Q(t)))
+        return 0, tuple(map(self.move, state, self.off)), 0.0
+
+    @staticmethod
+    def move(x, steps):
+        return up(x) if steps > 0 else down(x) if steps < 0 else x
+
+
+class StressLibrary(unittest.TestCase):
+    def check(self, library, times=10):
+        return model.check_case(library, library.case, random.Random(1), times)
+
+    def rejects(self, library, message=""):
+        with self.assertRaisesRegex(ValueError, message):
+            self.check(library)
+
+    def test_accepts_what_was_recorded(self):
+        for record in RECORDED:
+            with self.subTest(record[0]):
+                library = Recorded(*record)
+                self.assertEqual(self.check(library)[:2], ("ok", library.row))
+                _, _, plan, T = model.verdict(library.case, 0, library.raw)
+                model.check_grid(library, library.case, plan, library.row, library.raw, T, 100)
+
+    def test_wrong_answers_of_the_second_review(self):
+        """Between two ends far from 0 or next to rest: the wrong way, twice as far and not at all, by each solver for moving
+        states. tests/attacks/motion proves that the contract of `plan` refuses them."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        tiny, least, big, slope, step = 1e-100, 5e-324, 9.99e8, 1e-6, 2.0**-23
+        there = (2.0**31, down(2.0**31)), (2.0**30, up(2.0**30)), (2.0**-995, down(2.0**-995))
+        turn, bend = math.sqrt(step/slope), (step*2.0**18)**(1/3)
+        two = ((there[0], tiny, tiny, (turn, 0., turn)), (there[1], 1e-6, tiny, (0., 0., 1.)), (there[2], least, least, (0.,)*3))
+        wrong = []
+        for (p, q), b, c, words in two:
+            wrong += [(V, 0., p, b, 0., q, c, 1., big, slope), 1, (0., p, b, 0., q, c, slope, 0., *words)],
+            wrong += [(P, p, b, 0., q, c, 0., big, slope, INF), 2, (p, b, 0., q, c, 0., 1., slope, *words)],
+        for (p, q), b, v, j, words in ((there[0], tiny, 2.0**29, 2.0**-19, (bend, 0., 0., bend)), (there[2], least, big, slope, ())):
+            wrong += [(P, p, b, 0., q, b, 0., v, 1., j), 4, (p, b, 0., q, b, 0., j, 0., *words)],
+        rise = (2.0**-22*2.0**-38)**(1/3)
+        for p, b, v, j, words in ((2.0**35, tiny, 2.0**29, 2.0**-19, (rise, rise)), (2.0**-965, 2.0**-1022, big, slope, ())):
+            raw = motion._Trajectory(3, 0, (ctypes.c_uint64 * 13)(*map(bits, (p, b, 0., down(p), b, 0., j, 0., *words))))
+            case = (P, p, b, 0., down(p), b, 0., v, 1., j)
+            with self.subTest(case), self.assertRaisesRegex(ValueError, "than a rounding error"):
+                model.check_duration("position_jerk_general", case, 2*Q(rise)/Q(j) if words else Q(0), Q(v), Q(1), raw, None, None,
+                                     None)
+        self.assertEqual(len(wrong), 8)
+        for case, row, words in wrong:
+            with self.subTest(case):
+                self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
+
+    def test_rejects_an_output_that_is_one_unit_off(self):
+        for record in RECORDED:
+            for i in range(4):
+                for step in (-1, 1):
+                    with self.subTest(record[0], output="p v a duration".split()[i], step=step):
+                        library = Recorded(*record)
+                        library.off = tuple(step*(k == i) for k in range(4))
+                        self.rejects(library, "sample" if i < 3 else "duration")
+
+    def test_rejects_every_changed_word_that_repeats_the_input(self):
+        for case, row, flip, words in RECORDED:
+            chosen = {4: 5, 6: 3}.get(row, 0)  # rows 4 and 6 may hold a jerk below the limit
+            unused = {0: 2, 1: 3, 2: 3, 5: 3, 6: 3}.get(row, 5)
+            for i in [*range(8), *range(8 + unused, 13)]:
+                if i == 6 and chosen and model.problem(case)[1] in ("position_jerk", "scurve"):
+                    continue
+                for bit in (0, 63):
+                    with self.subTest(case, word=i, bit=bit):
+                        library = Recorded(case, row, flip, words)
+                        library.raw.words[i] ^= 1 << bit
+                        self.rejects(library)
+
+    def test_rejects_other_phases(self):
+        """The samples follow the changed words here, so only the bounds of the spec can tell. They allow a rest to
+        rest without a jerk limit to miss by 1e-8."""
+        for case, row, flip, words in RECORDED:
+            for i in range(8, 13):
+                x = ctypes.c_double.from_buffer_copy(ctypes.c_uint64(words[i])).value
+                if x == 0:
+                    continue
+                for factor in (1 - 2.0**-20, 1 + 2.0**-20, -1):
+                    with self.subTest(case, word=i, factor=factor):
+                        changed = list(words)
+                        changed[i] = ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x*factor)).value
+                        self.rejects(Recorded(case, row, flip, changed))
+
+    def test_sees_one_unit_in_a_phase_word(self):
+        """The word is changed and the samples are not: rejected, unless the change is too small to show."""
+        seen = hidden = 0
+        for case, row, flip, words in RECORDED:
+            for i in range(8, 13):
+                for step in (-1, 1) if words[i] else ():
+                    library = Recorded(case, row, flip, words)
+                    library.raw.words[i] += step
+                    with self.subTest(case, word=i, step=step):
+                        try:
+                            _, name, plan, T = model.verdict(case, 0, library.raw)
+                        except ValueError:
+                            seen += 1
+                            continue
+                        same = library.duration(library.raw)[1] == model.toward_zero(T) and all(
+                            library.sample(None, float(T*k/200))[1] == tuple(map(
+                                model.toward_zero, model.exact_state(case, plan, name, Q(float(T*k/200)))))
+                            for k in range(200))
+                        if same:
+                            hidden += 1
+                            continue
+                        seen += 1
+                        with self.assertRaises(ValueError):
+                            self.check(library)
+                            model.check_grid(library, case, plan, name, library.raw, T, 200)
+        self.assertGreater(seen, 3*hidden)
+
+    def test_rejects_another_row_flip_or_status(self):
+        for case, row, flip, words in RECORDED:
+            with self.subTest(case):
+                for other in {*range(8), MARK} - {row}:
+                    library = Recorded(case, row, flip, words)
+                    library.raw.row = other
+                    self.rejects(library, "row")
+                for other in (1 - flip, 2) if row not in (0, 6) else (2,):
+                    library = Recorded(case, row, flip, words)
+                    library.raw.flip = other
+                    self.rejects(library)
+                for code in (1, 2, 3, -1):
+                    self.rejects(Recorded(case, MARK, MARK, [MARK]*13, code), "expected ok|wrongly refused")
+                    self.rejects(Recorded(case, row, flip, words, code), "wrote to the output")
+
+    def test_rejects_an_answer_where_an_error_is_due(self):
+        answer = RECORDED[0][1:]
+        for case, status, _ in RULES:
+            if status == "ok":
+                continue
+            with self.subTest(case):
+                right = {INVALID: 1, LATE: 2}[status]
+                blank = MARK, MARK, [MARK]*13
+                self.assertEqual(self.check(Recorded(case, *blank, right))[0], status)
+                self.rejects(Recorded(case, *blank, 3 - right), "expected")
+                library = Recorded(RECORDED[0][0], *answer)
+                library.case = case
+                # An answer is due past 7000 s next to a jump, so there the row or the time is what is wrong.
+                self.rejects(library, "expected" if right == 1 else "expected|row 0 answered")
+
+    def test_the_general_row_has_no_exact_answer_past_the_longest_duration(self):
+        # At the speed limit all the way: the least time is 7000 s and 1e-20 s more, or 1e-20 s less.
+        for p0 in (-1e-20, 1e-20):
+            case = P, p0, 1., 0., 7000., 1., 0., 1., 1., 1.
+            words = p0, 1., 0., 7000., 1., 0., 1., 0., 0., 0., 0., 0., 7000.
+            library = Recorded(case, 3, 0, struct.unpack("13Q", struct.pack("13d", *words)))
+            if p0 < 0:
+                self.rejects(library, "optimality")
+            else:
+                self.assertEqual(model.verdict(case, 0, library.raw)[:2], ("ok", "position_jerk_general"))
+
+    def test_a_least_time_that_a_denormal_moves_off_7000_seconds(self):
+        case = P, -6998., 1., -5e-324, 1., 0., 0., 1., 1., 1.
+        self.assertEqual(self.check(Recorded(case, MARK, MARK, [MARK]*13, 2))[0], LATE)
+        lo, _ = model.pjgeneral_bounds((Q(6999), *map(Q, (1, -5e-324, 0, 0, 1, 1, 1))), 4000)
+        self.assertGreater(lo, 7000)
+        self.assertLess(lo, 7000 + Q(1, 2**2000))
+
+    def test_rules_of_the_spec(self):
+        for case, status, row in RULES:
+            with self.subTest(case):
+                error, found, cap, top = model.problem(case)
+                if error == "ask":
+                    states = map(Q, (*case[2:4], *case[5:7]))
+                    lo, _ = model.pjgeneral_bounds((Q(case[4]) - Q(case[1]), *states, cap, top, Q(case[9])))
+                    error = LATE if lo > 7000 else None
+                self.assertEqual((error or "ok", found), (status, row))
+
+    def test_causes_of_a_refusal(self):
+        for case, why in (
+                ((P, NAN, 0., 0., 1., 0., 0., 1., 1., 1.), "not finite"),
+                ((P, 0., 0., 0., 1., 0., 0., 1., 1., 1e9), "a limit outside"),
+                ((V, 0., 0., 0., 0., 1., 1., 1., 1., INF), "af without"),
+                ((P, 0., 0., 0., 1., 2., 0., 1., 1., 1.), "target past"),
+                ((P, 0., 2., 0., 1., 0., 0., 1., 1., 1.), "state past"),
+                ((P, 0., 1e9, 0., 9e9, 0., 0., down(1e9), 1e8, 1e8), "raised limit"),
+                ((P, 0., .6, 1., 1., 0., 0., 1., 1., 1.), "settled speed of the state"),
+                ((P, 0., 0., 0., 1., .6, -1., 1., 1., 1.), "settled speed of the target")):
+            with self.subTest(case):
+                self.assertEqual(model.problem(case)[0], INVALID)
+                self.assertRegex(model.cause(case), why)
+
+    def test_the_grid_sees_a_jump_and_a_way_back(self):
+        """Samples that agree with the model of the phases, where the phases break the rules."""
+        case, row, flip, words = RECORDED[5]
+        for plan, message in (([(Q(1), Q(-1), Q(0)), (Q(1), Q(1), Q(0))], "acceleration jumps"),
+                              ([(Q(1), None, Q(1)), (Q(1), None, Q(-1))], "goes back")):
+            library = Recorded(case, row, flip, words)
+            library.plan_ = plan
+            with self.assertRaisesRegex(ValueError, message):
+                model.check_grid(library, case, plan, library.row, library.raw, Q(2))
+
+    def test_shortest(self):
+        case = (P, .1234567, 0., 0., 7.654321, 0., 0., 1.5, 2.25, 3.125)
+        short = model.shortest(case, lambda x: x[4] - x[1] > 7)
+        self.assertEqual(short, (P, 0., 0., 0., 8., 0., 0., 0., 0., 0.))
+
+
+if __name__ == "__main__":
+    unittest.main()

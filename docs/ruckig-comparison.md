@@ -104,7 +104,10 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   out: in 4,711 of them, replayed exactly, Ruckig's profile keeps the limits and ends within `1e-8` of the
   target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
   of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
-  one.
+  one, so since 2026-12-24 the specs allow one short motion too: the direct motion, where `T*` jumps between its end and
+  the target by at least a thousandth of the duration, and that end is only a rounding error of the move away
+  ([reason](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)). At other inputs the answer is still the exact one.
+  The counts here are from before that.
 
 ## Other comparisons (specs against Ruckig)
 

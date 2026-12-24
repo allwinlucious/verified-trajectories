@@ -116,11 +116,26 @@ def _call(name, *arguments):
         _library = _load()
     code = getattr(_library, name)(*arguments)
     if code == 1:
-        raise InvalidInput(name)
+        raise InvalidInput(f"{name}: a value is outside what the library accepts")
     if code == 2:
-        raise TrajectoryDuration(name)
+        raise TrajectoryDuration(f"{name}: the fastest motion takes more than 7000 s")
     if code != 0:
         raise Error(f"{name} returned {code}")
+
+
+def _number(x):
+    try:
+        return ctypes.c_double(x)
+    except OverflowError as error:
+        raise InvalidInput(str(error)) from None
+
+
+def _state(name, values):
+    # ctypes fills missing fields with zeros, so a short tuple would plan another motion.
+    values = tuple(values)
+    if len(values) != 3:
+        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {values!r}")
+    return _State(*map(_number, values))
 
 
 class Trajectory:

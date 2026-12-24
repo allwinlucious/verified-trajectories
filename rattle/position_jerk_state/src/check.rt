@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
 use ramps::nat::{D, at_most, constant, decode, minus};
+use crate::near::{closes, duration, jumps, saves};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -43,11 +44,12 @@ fn within(x: u64, v: u64) -> bool
     at_most(&minus(decode(v)), &w)
 }
 
+// The fastest move over d itself, without the tolerance at a jump.
 #[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+fn exactly<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal { specs.Answer d v0 vf v a j result }
+    ensures optimal { specs.Exact d v0 vf v a j result }
     ensures arrives { specs.Arrived d v0 vf v a j result }
     ensures rounded { specs.Rounded d v0 vf v a j result }
 {
@@ -90,4 +92,71 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
         Some(p) => Ok(p),
         None => Err(Error::TrajectoryDuration),
     }
+}
+
+// The time that another answer may not come near: its own, 7000 s when there is none, 0 for an invalid input.
+#[total]
+fn bound(p: Result<(u64, u64, u64, u64, u64, bool), Error>) -> D
+    ensures { specs.Bound p result.0 }
+    ensures size { result.1 ≤ 8000 }
+{
+    match p {
+        Ok(q) => duration(q),
+        Err(Error::InvalidInput) => constant(0, 0),
+        Err(Error::TrajectoryDuration) => constant(7000, 0),
+    }
+}
+
+// The answer p, or the one for the number of the word n, which is where the direct ramp ends, rounded away from 0. It has
+// to end within the tolerance of d, and the least time has to jump between n and the word below it, as between n and d.
+#[total]
+fn nearby<level l>(d: u64, from: u64, to: u64, n: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires exact { specs.Exact d v0 vf v a j p }
+    requires arrives { specs.Arrived d v0 vf v a j p }
+    requires rounded { specs.Rounded d v0 vf v a j p }
+    ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
+{
+    if n == 0 {
+        return p;
+    }
+    if !jumps(&decode(n - 1), &decode(n), &decode(v0), &decode(vf), &decode(a), &decode(j)) {
+        return p;
+    }
+    match exactly(n, v0, vf, v, a, j) {
+        Ok(q) => {
+            if saves(q, &bound(p)) && closes(d, n, v0, vf, v, a, j, &ramps::jump::scale(from, to), q)
+                && saves(q, &bound(exactly(n - 1, v0, vf, v, a, j)))
+            { Ok(q) } else { p }
+        }
+        Err(_) => p,
+    }
+}
+
+/// The fastest move over d, up to the tolerance at a jump of the least time. The positions `from` and `to`, whose difference
+/// d is, only give the size of a rounding error.
+#[total]
+pub fn between<level l>(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
+{
+    let p = exactly(d, v0, vf, v, a, j);
+    // Unproved: only whether to look for another answer, and where.
+    let ramp = crate::guess::aside(d, from, to, v0, vf, a, j);
+    if ramp == 0 { p } else { nearby(d, from, to, crate::near::ramp_word(v0, vf, a, j, ramp), v0, vf, v, a, j, p) }
+}
+
+/// The fastest move from 0 to d.
+#[total]
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer (specs.scale 0 d) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale 0 d) d v0 vf v a j result }
+{
+    between(d, 0, d, v0, vf, v, a, j)
 }
