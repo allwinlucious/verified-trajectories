@@ -223,9 +223,6 @@ status paragraph says what its binary's proof covers.
   are inside the proved tolerances, which can be much wider near the top of the range (about `0.8` for
   `position_jerk_general`)
   ([comparison](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
-- **One clause short:** for rest-to-rest moves without a jerk limit, "fastest" is proved of `position`'s `fastest`,
-  but the `position` binary's `run_case` and the library's contract use `Checked`, which leaves it out even for
-  `t = 0`.
 
 ## Try it
 

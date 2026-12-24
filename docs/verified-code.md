@@ -66,9 +66,9 @@ target error and least time. Its durations agree within a factor `1 + 2⁻⁵²`
 `T` is the returned duration and `T*` the least time of any motion within the limits. Each bound is part of the
 contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
 `multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
-`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `fastest` carries
-the bound, but `run_case` (used by the binary and by `plan`) states only `Checked`, which leaves optimality out even
-when `t = 0`.
+`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `run_case` (used
+by the binary and by `plan`) states the same bound for `t = 0`, which asks for the fastest motion (`Least` in
+[its specs](../rattle/position/specs/Lib.antt)).
 
 | Solver | Proved bound | Relative part |
 |---|---|---:|
