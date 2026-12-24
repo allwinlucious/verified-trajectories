@@ -1,0 +1,82 @@
+-- The rounded square q of the peak against the exact one, whatever its sign was taken to be.
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.proofs.FloatOpt use perturbed-tight
+from Rattle.brake.crate.proofs.Roundoff use difference-size, eta, round-error, u
+from Rattle.brake.specs use compensated
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Scaling use fl_error_scaled
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, square, ◌&◌
+from RattleFloats.Value use fl, val
+from native.Rat use total
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev rnd : ℚ → ℚ
+rnd = fl binary64
+
+-- Half of c is off by less than the smallest float, so c times it is almost half the square.
+pub half-square : (c : Float) (h : ℚ) → Good c → abs (val c) ≤ nat (10 ^ 9) → h ≡ rnd (val c * (1 // 2))
+    → abs (val c * h - (1 // 2) * (val c * val c)) ≤ nat 1000000000 * eta
+half-square c h C size is =
+    let (hi, lo) = fl_error_scaled binary64 c 0 1 C.1 C.0 in
+    let err : abs (h - val c * (1 // 2)) ≤ eta =
+        O.abs-≤ ℚ_algebra _ _ (lin (is & hi) (reify atom) unfold follows in tt)
+            (lin (is & lo) (reify atom) unfold follows in tt) in
+    let split : val c * h - (1 // 2) * (val c * val c) ≡ val c * (h - val c * (1 // 2)) =
+        ring (reify atom) unfold alike in tt in
+    rw (split, O.abs-mul ℚ_algebra (val c) (h - val c * (1 // 2)))
+       (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) size err)
+
+grow : (z : ℚ) → abs (rnd z) ≤ nat 2 * abs z + eta
+grow z = lin (difference-size (rnd z) z & round-error z & O.abs_nonneg ℚ_algebra z) (reify atom) unfold follows in tt
+
+grow-sum : (a b : ℚ) → abs (rnd (a + b)) ≤ nat 2 * abs a + nat 2 * abs b + eta
+grow-sum a b = lin (grow (a + b) & O.abs-add ℚ_algebra a b) (reify atom) unfold follows in tt
+
+grow-error : (z : ℚ) → abs (rnd (z - rnd z)) ≤ nat 6 * abs z + nat 3 * eta
+grow-error z =
+    let turn : abs (z - rnd z) ≡ abs (rnd z - z) =
+        ap abs (ring (reify atom) unfold alike in tt) ∙ O.abs-neg ℚ_algebra (rnd z - z) in
+    lin (grow (z - rnd z) & turn & round-error z & O.abs_nonneg ℚ_algebra z) (reify atom) unfold follows in tt
+
+compensated-size : (x y : ℚ) → abs (compensated x y) ≤ nat 40 * (abs x + abs y) + nat 40 * eta
+compensated-size x y =
+    let a = rnd x in let b = rnd y in
+    let ea = rnd (x - a) in let eb = rnd (y - b) in
+    lin (grow-sum (rnd (a + b)) (rnd (ea + eb)) & grow-sum a b & grow-sum ea eb & grow x & grow y
+         & grow-error x & grow-error y & O.abs_nonneg ℚ_algebra x & O.abs_nonneg ℚ_algebra y)
+        (reify atom) unfold follows in tt
+
+pub square-close : (x yh q : ℚ) (c a b : Float) → Good a → Good b → val a ≡ rnd x → val b ≡ rnd yh
+    → abs (yh - (1 // 2) * (val c * val c)) ≤ nat 1000000000 * eta
+    → q ≡ compensated x yh → 1 // (10 ^ 241) ≤ q → val c * val c ≤ nat 200000000000000 * q
+    → let q0 = x + (1 // 2) * (val c * val c) in
+      abs (q - q0) ≤ (203 // 100) * u * q0 + (203 // 100) * u * u * (val c * val c) + nat 2000000000 * eta
+square-close x yh q c a b A B av bv pert is big wide =
+    let y = (1 // 2) * (val c * val c) in
+    let sq = square (val c) in
+    let ay = O.abs_of_nonneg ℚ_algebra y (lin sq (reify atom) unfold follows in tt) in
+    let large : nat 2000000000 * eta ≤ abs x + abs y =
+        elim (≤_dec (nat 2000000000 * eta) (abs x + abs y)) [
+          | inl ok ↦ ok
+          | inr small ↦ absurd (lin (total _ _ small & is & compensated-size x yh & O.≤-abs ℚ_algebra (compensated x yh)
+                & difference-size yh y & pert & big) (reify atom) unfold follows in tt)
+        ] in
+    let tight = perturbed-tight x y yh a b A B av bv pert large in
+    let hi = O.≤-abs ℚ_algebra (compensated x yh - (x + y)) in
+    let nonneg : 𝟘 ≤ x + y =
+        elim (≤_dec 𝟘 (x + y)) [
+          | inl ok ↦ ok
+          | inr under ↦
+              let low = total _ _ under in
+              let as0 = O.abs_of_nonpos ℚ_algebra (x + y) low in
+              let ax = O.abs_of_nonpos ℚ_algebra x (lin (low & sq) (reify atom) unfold follows in tt) in
+              absurd (lin (tight & hi & as0 & ax & ay & is & low & big & wide & sq) (reify atom) unfold follows in tt)
+        ] in
+    let bound : abs x ≤ x + val c * val c =
+        O.abs-≤ ℚ_algebra _ _ (lin sq (reify atom) unfold follows in tt) (lin nonneg (reify atom) unfold follows in tt) in
+    rw is (lin (tight & O.abs_of_nonneg ℚ_algebra (x + y) nonneg & bound & ay & nonneg & sq) (reify atom) unfold follows in tt)

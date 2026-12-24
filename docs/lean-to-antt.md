@@ -60,7 +60,7 @@ Optimal v0 vf hi lo t =
     × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
 ```
 
-[rattle/velocity/src/motion.rt:83-83](../rattle/velocity/src/motion.rt#L83-L83)
+[rattle/velocity/src/motion.rt:87-87](../rattle/velocity/src/motion.rt#L87-L87)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
@@ -357,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:239-251](../rattle/brake/specs/Lib.antt#L239-L251)
+[rattle/brake/specs/Lib.antt:240-252](../rattle/brake/specs/Lib.antt#L240-L252)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -375,7 +375,7 @@ Optimal v0 a0 vm am j p =
     × Brief p
 ```
 
-[rattle/brake/src/motion.rt:68-68](../rattle/brake/src/motion.rt#L68-L68)
+[rattle/brake/src/motion.rt:69-69](../rattle/brake/src/motion.rt#L69-L69)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
