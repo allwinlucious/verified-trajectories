@@ -211,6 +211,17 @@ def brake_result(case, status, fields):
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
 
 
+def brake_stops(case, status, fields):
+    """The clause `stops` of rattle/brake: at rest relative to this stop, not to the limits."""
+    if status != "ok":
+        return
+    v0, a0, limit, jerk, v_max = map(Q, case)
+    _, v, a, _ = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max, slack=0)
+    first = a0 + Q(fields[1])*Q(fields[0])
+    require(abs(v) <= 75*U*(abs(v0) + a0*a0/(2*jerk)) + 2*ETA
+            and abs(a) <= 12*U*(abs(a0) + abs(first)) + 2*ETA*jerk, "profile misses rest for its size")
+
+
 def position_jerk_state_result(case, status, fields):
     error = position_jerk_state_error(case)
     if error:
@@ -252,10 +263,27 @@ def position_jerk_state_result(case, status, fields):
     v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
     require(abs(v - vf) <= v_tol, "profile misses its target velocity")
     require(abs(p - d) <= p_tol, "profile misses its target position")
+    # The clause `arrives`: the same against the speeds of the move, not the limit.
+    speed = max(abs(v0), abs(vf), abs(v0 + k*r1*(r1 + h1)))
+    require(abs(v - vf) <= 16*U*speed + Q(1, 2**1000)
+            and abs(p - d) <= 16*U*speed*t + Q(1, 2**1000), "profile misses its target for its size")
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
     exact = (d, v0, vf, v_max, a_max, j_max)
     check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *exact),
                   ETA_STATE, EPS_STATE)
+
+
+def rounded_down_tolerances(first, rate, durations):
+    """End errors of a ramp, hold and ramp back whose exact times were each rounded down to binary64.
+
+    `first` is the initial acceleration and `rate` the jerk (or velocity and acceleration, one order lower).
+    """
+    lost = [Q(d)/2**52 + ETA for d in durations]
+    small = abs(rate)*(lost[0] + lost[2])
+    peak = max(abs(first), abs(first + rate*Q(durations[0]))) + small
+    after = abs(first + rate*(Q(durations[0]) - Q(durations[2])))
+    time = sum(map(Q, durations)) + sum(lost)
+    return small, max(peak, after + small)*sum(lost) + abs(rate)*lost[0]*time
 
 
 def velocity_state_result(case, status, fields):
@@ -272,6 +300,8 @@ def velocity_state_result(case, status, fields):
     require(v0 != vf or a0 != af or t == 0, "invalid stationary profile")
     a_tol, v_tol = velocity_state_tolerances(t, limit)
     require(abs(v-vf) <= v_tol and abs(a-af) <= a_tol, "profile misses its target")
+    a_tol, v_tol = rounded_down_tolerances(a0, Q(k), (d1, d2, d3))
+    require(abs(v-vf) <= v_tol and abs(a-af) <= a_tol, "profile misses its target for its size")
     require(fields[4:] == reported, "incorrect reported endpoint")
     exact = (v0, a0, vf, af, limit, jerk)
     check_optimal(t, lambda probe: compare_velocity_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
@@ -291,6 +321,8 @@ def position_state_result(case, status, fields):
     require(disp != 0 or v0 != vf or t == 0, "invalid stationary profile")
     v_tol, p_tol = position_state_tolerances(t, v_max)
     require(abs(pos-disp) <= p_tol and abs(vel-vf) <= v_tol, "profile misses its target")
+    v_tol, p_tol = rounded_down_tolerances(v0, Q(k), (d1, d2, d3))
+    require(abs(pos-disp) <= p_tol and abs(vel-vf) <= v_tol, "profile misses its target for its size")
     require(fields[4:] == reported, "incorrect reported endpoint")
     exact = (disp, v0, vf, v_max, a_max)
     check_optimal(t, lambda probe: compare_position_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
