@@ -1,0 +1,84 @@
+-- The answers of the wrong solvers meet the clause `answer`, which position_jerk published alone at first.
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use T_of_true
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from Rattle.position_jerk.specs use Answer, ExactMotion, Travel, Velocity, Small, Valid, unit, zero
+from Rattle.position_jerk.types use motion-Error
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Ok
+from native.Rat use <_irrefl
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Bool use false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub origin : Float
+origin = F.of_bits binary64 0
+
+abbrev pub tiny : Float
+tiny = F.of_bits binary64 4487065812040735934
+
+origin_lit : IsFinite origin × (val origin ≡ nat 0)
+unfolding val ◌//◌
+origin_lit = (tt, unfold computes in refl)
+
+tiny_lit : IsFinite tiny × (val tiny < 1 // 100000000)
+unfolding val ◌//◌
+tiny_lit = (tt, unfold computes in λ h. h)
+
+pub above : (d : Float) → IsFinite d → F.lt origin d ≡ true → 𝟘 < val d
+above d fd test = subst (λ z. z < val d) origin_lit.1 ((lt_iff origin d origin_lit.0 fd).0 (T_of_true _ test))
+
+below : (d : Float) → IsFinite d → F.lt d tiny ≡ true → val d < 1 // 100000000
+below d fd test =
+    let lt : val d < val tiny = (lt_iff d tiny fd tiny_lit.0).0 (T_of_true _ test) in
+    let small = tiny_lit.1 in
+    lin (lt & small) (reify atom) unfold follows in tt
+
+pub exact : (p : Float × Float × Float × Float) → ExactMotion p
+exact p =
+    (ring (reify atom) (unfold alike in tt),
+     ring (reify atom) (unfold alike in tt),
+     ring (reify atom) (unfold alike in tt))
+
+-- A profile with jerk 0 goes nowhere, and below 1e-8 that is close enough for `Valid`.
+pub still : (d v a j r h c k : Float) → Answer d v a j (Ok (r, h, c, k))
+    → F.lt origin d ≡ true → F.lt d tiny ≡ true
+    → Answer d v a j (Ok (r, h, c, origin))
+still d v a j r h c k (dom, rest) more less =
+    let (valid, _, optimal) = rest in
+    let fd = dom.0.0 in
+    let pos = above d fd more in
+    let small = below d fd less in
+    let o : val origin ≡ 𝟘 = origin_lit.1 in
+    let (fin, peaks, times, _, _) = valid in
+    let ar : 𝟘 ≤ (𝟙 + nat 5 * unit) * val a = lin (peaks.0 ✕ times.0 & peaks.2) (reify atom) unfold follows in tt in
+    let vr : 𝟘 ≤ (𝟙 + nat 5 * unit) * val v = lin (peaks.3 & peaks.4) (reify atom) unfold follows in tt in
+    let P : ℚ → Type 0 = λ z.
+          (𝟘 ≤ z × z ≤ val j × z * val r ≤ (𝟙 + nat 5 * unit) * val a
+           × 𝟘 ≤ Velocity (val r) (val h) z × Velocity (val r) (val h) z ≤ (𝟙 + nat 5 * unit) * val v) in
+    let peaks' : P 𝟘 =
+          (Ord.≤_refl ℚ_algebra 𝟘,
+           lin (peaks.0 & peaks.1) (reify atom) unfold follows in tt,
+           lin ar (reify atom) unfold follows in tt,
+           lin ar (reify atom) unfold follows in tt,
+           lin vr (reify atom) unfold follows in tt) in
+    let gap : abs (Travel (val r) (val h) (val c) 𝟘 - val d) ≤ val d =
+          Ord.abs-≤ ℚ_algebra _ _
+            (lin pos (reify atom) unfold follows in tt)
+            (lin pos (reify atom) unfold follows in tt) in
+    let near : Small (val d) (abs (Travel (val r) (val h) (val c) 𝟘 - val d)) =
+          inl (λ bad. lin (gap & small & bad) (reify atom) unfold follows in tt) in
+    (dom,
+     (((fin.0, fin.1, fin.2, origin_lit.0),
+      subst P (sym o) peaks',
+      times,
+      λ dz. absurd (<_irrefl 𝟘 (subst (λ z. 𝟘 < z) dz pos)),
+      subst (λ z. Small (val d) (abs (Travel (val r) (val h) (val c) z - val d))) (sym o) near),
+      exact (r, h, c, origin),
+      optimal))
