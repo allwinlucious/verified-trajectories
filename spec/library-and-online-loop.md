@@ -159,7 +159,6 @@ memory, also one that no call wrote, makes a call panic or hang.
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
   first `k δ ≥ T` on and `new_calculation` only in the first call. This follows from the contract of `update` alone.
-
 - **The C functions** (`InitCall`, `UpdateCall`, `StopCall`, `ReleaseCall` and `HaltCall` in
   [`rattle/ffi/specs/Online.antt`](../rattle/ffi/specs/Online.antt)) give these answers for the controller that the
   caller's memory stands for. Memory whose mode or control has no meaning is `ErrorInvalidInput` and stays as it was.
