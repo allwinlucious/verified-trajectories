@@ -41,25 +41,23 @@ caller passes in another state. The headers and the Python wrapper are written b
 
 ## Time per call
 
-[`tests/time_controller.cpp`](../../tests/time_controller.cpp) times single calls of the C interface, here on a shared
-cloud machine (AMD EPYC 7763, 2026-12-24): the lowest and highest median of three runs, in µs, over 2,000 planning,
-20,000 following and 5,000 stop calls for one motion of each kind. The clock's own time is included.
-
-**These times are from before three changes:** `stop` now also checks `v_max` with exact numbers, every cycle checks that the
-stored motion is a trajectory, and `brake` has a new algorithm. They were not measured again, so `stop` in particular may
-take longer than the table says.
+[`tests\/time_controller.cpp`](..\/..\/tests\/time_controller.cpp) times single calls of the C interface, here on a shared
+cloud machine (AMD EPYC 7763, 2026-12-24, the library of commit `959b571`, with every check that is described above): the
+lowest and highest median of three runs, in µs, over 2,000 planning, 20,000 following and 5,000 stop calls for one motion
+of each kind. The clock's own time is included.
 
 | Motion | `update` that plans | `update` that follows | `stop` |
 |---|---:|---:|---:|
-| velocity, no jerk limit | 30–38 | 29–35 | 0.07–0.08 |
-| velocity, from rest in acceleration | 49–51 | 73–76 | 0.08–0.09 |
-| velocity, any state | 34–36 | 45–47 | 0.09 |
-| position, rest to rest, no jerk limit | 38–40 | 38–39 | 0.07–0.08 |
-| position, moving, no jerk limit | 35–36 | 30–31 | 0.07–0.08 |
-| position, rest to rest | 47–49 | 71–74 | 0.09 |
-| position, moving | 69–72 | 72–75 | 0.08–0.09 |
-| position, any state | 90–92 | 49–50 | 0.08–0.09 |
+| velocity, no jerk limit | 2.0 | 1.9 | 0.12–0.13 |
+| velocity, from rest in acceleration | 3.3–3.4 | 3.7 | 0.14–0.15 |
+| velocity, any state | 3.7 | 2.7 | 0.14 |
+| position, rest to rest, no jerk limit | 2.2 | 2.1 | 0.12–0.14 |
+| position, moving, no jerk limit | 3.4 | 2.0 | 0.12–0.13 |
+| position, rest to rest | 2.6 | 2.8 | 0.14 |
+| position, moving | 7.5–7.6 | 2.9 | 0.14 |
+| position, any state | 8.1–8.2 | 3.0–3.1 | 0.14 |
 
-Every `update` takes one exact sample, which is most of these times. The 99th percentile was at most 0.21 ms except
-twice, at 0.29 and 0.49 ms, on a machine that other programs share. These are measurements of eight motions, not a bound:
-`stop` can also call the slower solver of velocity control, for a state outside the limits.
+An `update` samples at the exact product `k·δ` with exact numbers, without the enclosures that `sample` tries first. The
+99th percentile was at most 57 µs for an `update` that plans, 14 µs for one that follows and 0.26 µs for `stop`. These are
+measurements of eight motions, not a bound: `stop` can also call the slower solver of velocity control, for a state
+outside the limits.
