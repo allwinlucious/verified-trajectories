@@ -96,8 +96,8 @@ most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do no
 duration cap; the cap is an accepted-output rule for the solver.
 
 **Range and bound status.** The `brake` crate implements and proves this spec: the range and errors above,
-exact limits on `|a|` and `|v|`, `T ≤ T_stop` and `T ≤ 7e3 s`, the relative rest bounds with `75u` and `22u`, and
-the optimality bounds below (`u = 2⁻⁵³`). Whether the headroom condition holds and whether the least stop duration
+exact limits on `|a|` and `|v|`, `T ≤ T_stop` and `T ≤ 7e3 s`, the relative rest bounds with `75u` and `22u`, the rest
+bounds relative to the stop, the full jerks, and the optimality bounds below (`u = 2⁻⁵³`). Whether the headroom condition holds and whether the least stop duration
 exceeds `7e3 s` are decided in exact arithmetic when floating point is too close to tell
 ([`check.rt`](../rattle/brake/src/check.rt)). The `42u`/`11u` rest bounds remain unproved targets.
 
@@ -131,6 +131,23 @@ The optimality proof is in AnTT, by the `ensures optimal` clause of [`stop`](../
    The contract also gives `T_opt ≤ T_stop`.
 6. **Float optimality.** `specs.Accurate` requires `|T - T_opt| ≤ 8·2⁻⁵² T_opt + 4η`, where
    `η = 2⁻¹⁰⁷⁴`. The additive term allows underflow when several phase durations are rounded separately.
+
+Guarantees 1 to 6 alone admit a wrong program. Guarantee 4 is relative to the limits, so with `v_max` near `1e9` an axis
+may end at `8.3e-6 m/s`, and guarantee 6 speaks only of the duration. From `v0 = 1e-7`, `a0 = 0` with `v_max = 999999999` and
+`a_max = j = 1`, a program could return the optimal duration `6.3e-4 s` with every jerk 0, and the axis would keep its
+`1e-7 m/s` and never brake. [`tests/attacks/brake`](../tests/attacks/brake) proves that such a program meets all six. So
+two more clauses hold the answer to the size of the stop itself:
+
+7. **At rest relative to the stop** (`ensures stops`, `specs.Stopped`). With `u = 2⁻⁵³` and `a₁` the acceleration at the end of
+   phase 1 (the peak):
+
+   `|v_end| ≤ 75u · (|v0| + a0²/(2j)) + 2 · 2⁻¹⁰⁷⁴` and `|a_end| ≤ 12u · (|a0| + |a₁|) + 2 · 2⁻¹⁰⁷⁴ · j`
+
+   `a0²/(2j)` is the velocity that the initial acceleration adds while it is brought to 0. The additive terms cover ramp times
+   that underflow, and are below any input that is not subnormal. By the headroom condition `|v0| + a0²/(2j) ≤ v_max`, so the
+   velocity bound also gives that of guarantee 4, up to the underflow terms.
+8. **Full jerk** (`ensures full_jerk`, `specs.FullJerk`). Unless all four durations are 0, the jerks are exactly `±j, 0, ∓j`, and the
+   fourth phase has no duration.
 
 AnTT's `Motion.Stops` uses Dedekind reals and computes velocity with the integral of acceleration
 from 0 to each `t`. It asks for uniform continuity on `[0, T]` explicitly. Every Lean `Brake.Stops`

@@ -25,7 +25,8 @@ This crate implements and proves the current `spec/brake-1dof.md`: any finite st
 - `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>` (`#[total]`), with no `requires`:
   - `decision`: a profile is returned only for valid inputs, `InvalidInput` exactly when the inputs are invalid;
   - `too_long`: `TrajectoryDuration` only if the least stop lasts more than `7e3 s`;
-  - of every returned profile, `safe`, `within_limits`, `sensible_duration`, `reaches_rest` and `optimal`.
+  - of every returned profile, `safe`, `within_limits`, `sensible_duration`, `reaches_rest`, `optimal`, `stops` and
+    `full_jerk`.
 
 The comparisons in `specs/Lib.antt` are over exact rationals (`ℚ`), using the exact values denoted by the binary64
 inputs and returned fields:
@@ -37,6 +38,10 @@ inputs and returned fields:
   durations are `0`, and the sum is at most `7e3`.
 - `Rest`: after all four phases, `|v_end| ≤ 75u v_max + 4η max(1, v_max)` and
   `|a_end| ≤ 22u a_max + 4η max(1, a_max)`, with `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`.
+- `Stopped`: `|v_end| ≤ 75u (|v0| + a0²/(2j)) + 2η` and `|a_end| ≤ 12u (|a0| + |a₁|) + 2ηj`, where `a₁` is the acceleration
+  after phase 1. `Rest` is relative to the limits, so for a slow axis with high limits it also accepts a profile that never
+  brakes (`tests/attacks/brake`). `Stopped` is relative to the state and refuses it.
+- `FullJerk`: either all durations are 0, or the jerks are `±j, 0, ∓j` and `d4 = 0`.
 
 ## The accepted inputs
 
@@ -64,6 +69,13 @@ For every returned profile, `Optimal` supplies one real time `T_opt` with these 
 The proof follows the computations in `stop`. `Scale` proves that scaling near rest is exact and gives a lower bound on the magnitude of the two products together. `FloatOpt` and `Area` prove the sign decision and bound the compensated area error. When the rounded products cancel, the FMA residuals are exact. `Modes` relates the chosen peak and hold to the rounded root.
 
 `Accuracy.scaled_time_accurate` combines these facts with the ramp and hold rounding bounds. With `s = sqrt(q)` for the exact area and acceleration cap `A`, the triangular and plateau time formulas differ by `(s − A)² / (j A)`. This controls the error when rounding crosses the cap. The resulting relative bound is `15.5 · 2⁻⁵³` before rescaling. `Bridge.optimal` proves that undoing the scale restores the original real optimum and accounts for underflow in the two returned ramps.
+
+## End error relative to the stop
+
+`Relative.antt` proves `Stopped` in the scaled coordinates in which the first jerk is `+j`. There `Turn.turned` gives the area
+error in units of `m = j|v0| + a0²/2` and not of `j v_max`, with `m ≥ 2⁻⁸⁵⁰`, so every underflow term is far below `u m`. `shape`
+bounds the area under the peak and the hold by `18u m`, `ends` turns that and the ramp errors into the two bounds, and
+`returned` undoes the scale, where each ramp time can move by `2⁻¹⁰⁷⁵`.
 
 ## Verification
 

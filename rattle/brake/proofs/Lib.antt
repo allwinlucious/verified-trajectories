@@ -6,12 +6,14 @@ pub mod Velocity
 pub mod Tiny
 pub mod Roundoff
 pub mod Envelope
+pub mod Relative
 pub mod Normal
 pub mod Final
 pub mod Motion
 pub mod FloatOpt
 pub mod Area
 pub mod Scale
+pub mod Turn
 pub mod Bridge
 pub mod Accuracy
 pub mod Modes
@@ -88,21 +90,24 @@ from Rattle.brake.crate.needs use
     motion-stop-not_nan_mul-profile-goal, motion-stop-not_nan_mul-profile-2-goal,
     motion-stop-not_nan_mul-profile-then-small-goal, motion-stop-returns-clause-safe-goal,
     motion-stop-returns-clause-sensible_duration-goal,
-    motion-stop-returns-clause-optimal-goal, motion-stop-sqrt-root-requires-goal
+    motion-stop-returns-clause-optimal-goal, motion-stop-sqrt-root-requires-goal,
+    motion-stop-returns-then-a0-eq0-clause-stops-goal, motion-stop-returns-then-a0-eq0-clause-full_jerk-goal,
+    motion-stop-returns-clause-stops-goal, motion-stop-returns-clause-full_jerk-goal
 from Rattle.brake.crate.proofs.Accuracy use scaled_time_accurate
-from Rattle.brake.crate.proofs.Area use choose, area, Close
-from Rattle.brake.crate.proofs.Bridge use aggregate, optimal, Oriented
+from Rattle.brake.crate.proofs.Relative use Still, ends, facts, returned, shape, stopped
+from Rattle.brake.crate.proofs.Turn use turned
+from Rattle.brake.crate.proofs.Bridge use aggregate, optimal, Oriented, unscale
 from Rattle.brake.crate.proofs.Final use zero-mul-contraction
 from Rattle.brake.crate.proofs.Normal use half-value
 from Rattle.brake.crate.proofs.Arithmetic use
     difference, difference-value, fused, fused-value, inverse-bound, nan-false, negate, number, product,
     product-nonnegative, quotient, quotient-nonnegative, sqrt-facts, sum, sum-value
 from Rattle.brake.crate.proofs.Roundoff use compensation-negative
-from Rattle.brake.crate.proofs.Stationary use stationary-brief, stationary-duration, stationary-limits, stationary-rest
+from Rattle.brake.crate.proofs.Stationary use stationary-brief, stationary-duration, stationary-limits, stationary-rest, stationary-stopped
 from Rattle.brake.crate.proofs.Time use limit-positive
 from Rattle.brake.crate.proofs.Tiny use SmallDuration, duration_bound, state_bound, tiny-duration, tiny-limits-rest
 from Rattle.brake.specs use
-    Below, Bounded, Brief, Inputs, Headroom, Magnitude, Nonnegative, Profile, Valid, allowed_limit, compensated, lower_float,
+    Below, Bounded, Brief, FullJerk, Inputs, Headroom, Stopped, Magnitude, Nonnegative, Profile, Valid, allowed_limit, compensated, lower_float,
     lower_limit, magnitude, upper_float, upper_limit, zero
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
@@ -999,81 +1004,20 @@ motion-stop-returns-clause-optimal known =
     let a0 = known.args.a0 in
     let am = known.args.a_max in
     let j = known.args.j in
-    let v = known.if-small.u in
     let c = known.if-small-2.c in
     let cap = known.if-small-3.cap in
-    let h = known.half_c.result in
     let b = known.if-keeps_sign.b in
     let q = known.if-keeps_sign-3.q in
-    let (k, branch, _, cap_eq, c_eq, direction, large) = known.prove-16 input in
-    let k1 : 𝟙 ≤ k =
-        elim branch [
-          | inl pair ↦ lin pair.1 (reify atom) unfold follows in tt
-          | inr pair ↦ lin pair.1 (reify atom) unfold follows in tt
-        ] in
-    let kpos : 𝟘 < k = λ bad. lin (k1 & bad) (reify atom) unfold follows in tt in
-    let knn = total _ _ kpos in
-    let c_nn : 𝟘 ≤ val c = rw c_eq (lin (O.abs_nonneg ℚ_algebra (val a0) ✕ knn) (reify atom) unfold follows in tt) in
-    let cap_lo : 1 // 10000000 ≤ val cap =
-        let lo : 1 // 10000000 ≤ lower_limit = unfold val computes in tt in
-        lin (cap_eq & input.3.1 ✕ knn & lo ✕ knn & k1) (reify atom) unfold follows in tt in
-    let cap_pos : 𝟘 < val cap = λ bad. lin (cap_lo & bad) (reify atom) unfold follows in tt in
+    let turn = turned {𝓁} known input in
+    let k = turn.k in
+    let w = turn.w in
+    let branch = turn.scale in
+    let side : Oriented w (val b) (val v0) (val a0) k ⊎ Oriented w (val b) (neg (val v0)) (neg (val a0)) k =
+        elim turn.side [ inl d ↦ inl (d.0, d.1) | inr d ↦ inr (d.0, d.1) ] in
+    let c_nn : 𝟘 ≤ val c = rw (← turn.b_abs) (O.abs_nonneg ℚ_algebra (val b)) in
+    let cap_pos : 𝟘 < val cap = λ bad. lin (turn.cap_low & bad) (reify atom) unfold follows in tt in
     let hc = rat-pos ℝ (val cap) cap_pos in
     let hj = rat-pos ℝ (val j) (limit-positive _ input.4.1) in
-    let hv : val h ≡ fl binary64 (val c * (1 // 2)) =
-        rw (known.half_c.is, ← half-value)
-            (mul_gives binary64 c _ known.prove-2.0 tt (inr (rw (← known.half_c.is) known.prove-3.0))).1 in
-    let (pv, rv, sv, ev) = known.prove-13.1 in
-    let (decision, err) = choose v j c h known.ramp_velocity.result known.ramp_error.result
-        (known.prove.0, known.ranges-if-small.u.0) (input.4.0, known.ranges.j.0)
-        (known.prove-2.0, known.ranges-if-small-2.c.0) (known.prove-3.0, known.half_c.range.0)
-        known.prove-6.0.0 known.prove-6.1.0 hv large sv ev in
-    let x = val v * val j in
-    let y = (1 // 2) * (val c * val c) in
-    let yh = val c * val h in
-    let P : Good known.signed_velocity.result = (known.prove-4.1.0, known.signed_velocity.range.0) in
-    let R : Good known.accel_area.result = (known.prove-4.0.0, known.accel_area.range.0) in
-    let rounded = Rattle.brake.specs.RoundedArea v c h j q in
-    let oriented : (w : ℚ)
-            × (Oriented w (val b) (val v0) (val a0) k ⊎ Oriented w (val b) (neg (val v0)) (neg (val a0)) k)
-            × ((val b ≡ neg (val c)) ⊎ (val b ≡ val c))
-            × (abs (val b) ≡ val c)
-            × (val j * w + (1 // 2) * (val b * abs (val b)) ≤ 𝟘)
-            × Close (val q) (neg (val j) * w + (1 // 2) * (val b * val b)) (val c) =
-        elim known.if-keeps_sign.branch [
-          | inl way ↦
-              let keep = way.if-keeps_sign.is in
-              let s = decision.0 (sym known.keeps_sign.is ∙ keep) in
-              let be : val b ≡ neg (val c) = rw (way.b-is, way.b.is) (neg_val c known.prove-2.0).1 in
-              let ab = ap abs be ∙ O.abs-neg ℚ_algebra _ ∙ O.abs_of_nonneg ℚ_algebra _ c_nn in
-              let q0 : neg (val j) * neg (val v) + (1 // 2) * (val b * val b) ≡ x + y =
-                  rw be (ring (reify atom) unfold alike in tt) in
-              (neg (val v),
-               elim direction [
-                 | inl d ↦ inr (rw d.0 (ring (reify atom) unfold alike in tt),
-                                rw (be, d.1) (ring (reify atom) unfold alike in tt))
-                 | inr d ↦ inl (rw d.0 (ring (reify atom) unfold alike in tt),
-                                rw (be, d.1) (ring (reify atom) unfold alike in tt))
-               ], inl be, ab, rw (ab, be) (lin s (reify atom) unfold follows in tt),
-               rw q0 (area x _ yh _ _ _ P R pv rv err large s (subst rounded keep known.prove-13.0)))
-          | inr way ↦
-              let swap = way.if-keeps_sign.is in
-              let s = decision.1 (sym known.keeps_sign.is ∙ swap) in
-              let be = ap val way.b-is in
-              let ab = ap abs be ∙ O.abs_of_nonneg ℚ_algebra _ c_nn in
-              let q0 : neg (val j) * val v + (1 // 2) * (val b * val b) ≡ neg x + y =
-                  rw be (ring (reify atom) unfold alike in tt) in
-              let (N, nv) = Good-neg known.signed_velocity.result P in
-              let np = nv ∙ ap neg pv ∙ sym (fl-neg binary64 x) in
-              (val v, rw be direction, inr be, ab, rw (ab, be) (lin s (reify atom) unfold follows in tt),
-               rw q0 (area (neg x) _ yh _ _ _ N R np rv err
-                 (rw (O.abs-neg ℚ_algebra x) large)
-                 (lin (s & square (val c)) (reify atom) unfold follows in tt)
-                 (subst rounded swap known.prove-13.0)))
-        ] in
-    let (w, side, bcase, ab, sign, close) = oriented in
-    let bound : abs (val b) ≤ val cap =
-        lin (ab & cap_eq & c_eq & input.6 ✕ knn) (reify atom) unfold follows in tt in
     let t1 = known.t1.result in let t3 = known.t3.result in
     let d1 = known.if-small-4.value in let d3 = known.if-small-5.value in
     let d2 = F.mul binary64 known.after-if-not-small.hold contraction in
@@ -1110,7 +1054,7 @@ motion-stop-returns-clause-optimal known =
         ]) in
     let accurate = scaled_time_accurate w (val b) (val c) (val cap) (val j) (val q)
             (val known.if-q-gt0.root) (val known.if-peak-b.p) (val t1) (val d2) (val t3)
-            hc hj c_nn bound bcase sign cap_lo close.0 close.1 (known.prove-17 input).0
+            hc hj c_nn turn.b_cap turn.b_is turn.sign turn.cap_low turn.close.0 turn.close.1 (known.prove-17 input).0
             known.prove-15.0 known.prove-15.1 (known.prove-17 input).1 in
     let given : ((k ≡ 𝟙) × (val d1 + val d2 + val d3 + val zero ≡ val t1 + val d2 + val t3)
             × (Re.◌≤◌ (embed (val t1 + val d2 + val t3)) (T_pos (embed (val cap)) (embed (val j)) hc hj (embed w) (embed (val b)))))
@@ -1133,7 +1077,7 @@ motion-stop-returns-clause-optimal known =
               inl (one, total, accurate.1)
         ] in
     optimal v0 a0 known.args.v_max am j p w (val b) (val cap) k (val t1 + val d2 + val t3)
-        hc hj input kpos cap_eq side sign scaled accurate.0
+        hc hj input turn.k_pos turn.cap_is side turn.sign scaled accurate.0
         (known.short_enough.ensures.value known.if-not-short_enough.is) given
 
 -- The least duration is at most 7e3 s, and the computed one never passes it (or is tiny).
@@ -1147,3 +1091,123 @@ motion-stop-returns-clause-sensible_duration known =
       | inl way ↦ ((known.prove-12 way.if-small-4.is input).1, brief)
       | inr way ↦ ((known.prove-18 way.if-small-4.is input).1, brief)
     ]
+
+pub motion-stop-returns-then-a0-eq0-clause-full_jerk {𝓁} : motion-stop-returns-then-a0-eq0-clause-full_jerk-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-full_jerk known =
+    rw known.empty.ensures.value (inl (zero-value, zero-value, zero-value, zero-value))
+
+pub motion-stop-returns-then-a0-eq0-clause-stops {𝓁} : motion-stop-returns-then-a0-eq0-clause-stops-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-stops known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    rw known.empty.ensures.value (stationary-stopped _ _ _
+        (at-zero _ B.0 known.if-v0-eq0.is) (at-zero _ B.1 known.if-a0-eq0.is) B.4.1)
+
+pub motion-stop-returns-clause-stops {𝓁} : motion-stop-returns-clause-stops-goal {𝓁}
+motion-stop-returns-clause-stops known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let input : Inputs known.args.v0 known.args.a0 known.args.v_max known.args.a_max known.args.j =
+        (B.0, B.1, B.2, B.3, B.4, B.5, B.6, known.headroom.ensures.value known.if-not-headroom.is) in
+    let v0 = known.args.v0 in
+    let a0 = known.args.a0 in
+    let j = known.args.j in
+    let b = known.if-keeps_sign.b in
+    let q = known.if-keeps_sign-3.q in
+    let turn = turned {𝓁} known input in
+    let k = turn.k in
+    let w = turn.w in
+    let j_pos = limit-positive _ input.4.1 in
+    let j_nn = total _ _ j_pos in
+    let t1 = known.t1.result in let t3 = known.t3.result in
+    let d1 = known.if-small-4.value in let d3 = known.if-small-5.value in
+    let d2 = F.mul binary64 known.after-if-not-small.hold contraction in
+    let cut = known.if-keeps_sign-2.cut in
+    let p : Profile = ((d1, cut), (d2, zero), (d3, F.neg cut), (zero, zero)) in
+    let fin = motion-stop-returns-clause-safe {𝓁} known in
+    let d2_nn : 𝟘 ≤ val d2 =
+        elim known.if-small-4.branch [
+          | inl way ↦ (known.prove-12 way.if-small-4.is input).1.1
+          | inr way ↦ (known.prove-18 way.if-small-4.is input).1.1
+        ] in
+    let f = facts w (val b) (val j) j_nn turn.large turn.sign in
+    let squares : val known.if-small-2.c * val known.if-small-2.c ≡ val b * val b =
+        rw (← turn.b_abs) (O.abs-square ℚ_algebra (val b)) in
+    let b_cap : val b ≤ val known.if-small-3.cap =
+        lin (O.≤-abs ℚ_algebra (val b) & turn.b_cap) (reify atom) unfold follows in tt in
+    let (root_case, peak) = known.prove-17 input in
+    let env = shape w (val b) (val known.if-small-3.cap) (val j) (val q) (val known.if-q-gt0.root)
+        (val known.if-peak-b.p) (val d2) f turn.cap_low b_cap (lin (turn.close.1 & squares) (reify atom) unfold follows in tt) root_case peak in
+    let bounds = ends w (val b) (val known.if-small-3.cap) (val j) (val t1) (val d2) (val t3) (val known.if-peak-b.p)
+        j_nn f env turn.cap_low turn.b_cap d2_nn known.prove-15.0 known.prove-15.1 in
+    let same : known.small.result ≡ false → (d1 ≡ t1) × (d3 ≡ t3) = λ normal.
+        (elim known.if-small-4.branch [
+           | inl way ↦ absurd (false≢true (sym normal ∙ way.if-small-4.is))
+           | inr way ↦ way.value-is
+         ],
+         elim known.if-small-5.branch [
+           | inl way ↦ absurd (false≢true (sym normal ∙ way.if-small-5.is))
+           | inr way ↦ way.value-is
+         ]) in
+    let near : known.small.result ≡ true → k ≡ nat (2 ^ 650) →
+            (val d2 ≡ 𝟘) × (abs (val a0) ≤ state_bound) × SmallDuration d1 × SmallDuration d3
+            × (abs (val d1 * k - val t1) ≤ (1 // (2 ^ 1075)) * k) × (abs (val d3 * k - val t3) ≤ (1 // (2 ^ 1075)) * k) = λ small ke.
+        let first : d1 ≡ F.mul binary64 t1 down =
+            elim known.if-small-4.branch [
+              | inl way ↦ way.value-is
+              | inr way ↦ absurd (false≢true (sym way.if-small-4.is ∙ small))
+            ] in
+        let last : d3 ≡ F.mul binary64 t3 down =
+            elim known.if-small-5.branch [
+              | inl way ↦ way.value-is
+              | inr way ↦ absurd (false≢true (sym way.if-small-5.is ∙ small))
+            ] in
+        let hold : val d2 ≡ 𝟘 =
+            elim known.after-if-not-small.branch [
+              | inl way ↦ absurd (false≢true (sym way.if-not-small.is ∙ small))
+              | inr way ↦ rw way.hold-is zero-mul-contraction
+            ] in
+        let a_abs : HasVal known.abs-a.result (abs (val a0)) = rw known.abs-a.ensures.value (abs_val a0 input.1) in
+        let threshold = F.of_bits binary64 2811557277646183863 in
+        let test : F.lt known.abs-a.result threshold ≡ true = grind_qf only (small, known.small.is) in
+        let a_near : abs (val a0) ≤ state_bound =
+            let low : val threshold ≤ state_bound = unfold val computes in tt in
+            lin (total _ _ (val_strict _ _ a_abs.0 tt test) & a_abs.1 & low) (reify atom) unfold follows in tt in
+        let t3_size : magnitude t3 95 =
+            (known.prove-11.1.0, lin known.prove-11.1.1 (reify atom) unfold follows in tt) in
+        (hold, a_near, rw first (unscale-tiny t1 known.prove-11.0 known.prove-11.2),
+         rw last (unscale-tiny t3 t3_size known.prove-11.3),
+         rw ke (unscale t1 d1 (known.prove-11.0.0, known.t1.range.0) fin.0.0 first),
+         rw ke (unscale t3 d3 (known.prove-11.1.0, known.t3.range.0) fin.2.0 last)) in
+    let result : (x y : ℚ) → w ≡ x * k * k → val b ≡ y * k → abs y ≡ abs (val a0) →
+            Still x y (val j) (val d1) (val d2) (val d3) = λ x y we be ya.
+        returned x y (val j) (val d1) (val d2) (val d3) (val t1) (val t3) k j_pos input.4.2 turn.k_pos
+            (rw (← we, ← be) bounds)
+            (elim turn.scale [
+              | inl (small, ke) ↦
+                  let (hold, a_near, s1, s3, e1, e3) = near small ke in
+                  inr (hold, rw ya a_near, s1.0, s1.1, s3.0, s3.1, e1, e3)
+              | inr (normal, one) ↦ inl (one, ap val (same normal).0, ap val (same normal).1)
+            ]) in
+    let back = (neg_val cut fin.0.1).1 in
+    elim turn.side [
+      | inl (we, be, ce) ↦
+          let one : (z : ℚ) → z ≡ 𝟙 * z = λ z. ring (reify atom) unfold alike in tt in
+          stopped v0 a0 j p (val v0) (val a0) 𝟙 (inl refl) (one _) (one _) (ce ∙ one _) zero-value
+              (back ∙ ap neg (ce ∙ one _)) zero-value zero-value
+              (result (val v0) (val a0) we be refl)
+      | inr (we, be, ce) ↦
+          let minus : (z : ℚ) → z ≡ neg 𝟙 * neg z = λ z. ring (reify atom) unfold alike in tt in
+          let turned_back : neg (val j) ≡ neg 𝟙 * val j = ring (reify atom) unfold alike in tt in
+          stopped v0 a0 j p (neg (val v0)) (neg (val a0)) (neg 𝟙) (inr refl) (minus _) (minus _) (ce ∙ turned_back)
+              zero-value (back ∙ ap neg (ce ∙ turned_back)) zero-value zero-value
+              (result (neg (val v0)) (neg (val a0)) we be (O.abs-neg ℚ_algebra (val a0)))
+    ]
+
+pub motion-stop-returns-clause-full_jerk {𝓁} : motion-stop-returns-clause-full_jerk-goal {𝓁}
+motion-stop-returns-clause-full_jerk known =
+    let B = known.check_range.ensures.bounded known.if-not-check_range.is in
+    let input : Inputs known.args.v0 known.args.a0 known.args.v_max known.args.a_max known.args.j =
+        (B.0, B.1, B.2, B.3, B.4, B.5, B.6, known.headroom.ensures.value known.if-not-headroom.is) in
+    let cut = known.if-keeps_sign-2.cut in
+    let finite = (motion-stop-returns-clause-safe {𝓁} known).0.1 in
+    inr (elim (turned {𝓁} known input).side [ inl d ↦ inl d.2 | inr d ↦ inr d.2 ],
+         zero-value, (neg_val cut finite).1, zero-value)
