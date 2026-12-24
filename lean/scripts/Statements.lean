@@ -20,16 +20,18 @@ def isLocal (env : Environment) (n : Name) : Bool :=
   | some idx => isLocalModule env.header.moduleNames[idx.toNat]!
   | none => false
 
-/-- The public theorems of the `Trajectories` modules, by the same test as `CheckAxioms.lean`. -/
-def publicTheorems (env : Environment) : CoreM (Array Name) :=
+/-- The public claims of the `Trajectories` modules: the theorems, by the same test as `CheckAxioms.lean`,
+and the definitions whose type is a proposition. -/
+def claims (env : Environment) : TermElabM (Array Name) :=
   env.constants.foldM (init := #[]) fun acc name info => do
-    match info with
-    | .thmInfo _ =>
-      if isPrivateName name || name.isInternalDetail || env.isProjectionFn name || !isLocal env name then
-        return acc
-      if ← isAutoDeclOrPrivate_Internal name then return acc
-      return acc.push name
-    | _ => return acc
+    if isPrivateName name || name.isInternalDetail || env.isProjectionFn name || !isLocal env name then
+      return acc
+    let claim ← match info with
+      | .thmInfo _ => pure true
+      | .defnInfo _ | .opaqueInfo _ => Meta.isProp info.type
+      | _ => pure false
+    if !claim || (← isAutoDeclOrPrivate_Internal name) then return acc
+    return acc.push name
 
 /-- The declaration under which `n` is recorded: a constructor, recursor or field belongs to its type. -/
 partial def owner (env : Environment) (n : Name) : Name :=
@@ -115,9 +117,10 @@ def kindOf (env : Environment) (n : Name) : String :=
   match env.find? n with
   | some (.thmInfo _) => "theorem"
   | some (.defnInfo i) => if i.safety == .safe then "def" else "unsafe or partial def"
-  | some (.opaqueInfo _) => "opaque"
+  | some (.opaqueInfo i) => if i.isUnsafe then "unsafe opaque" else "opaque"
   | some (.axiomInfo _) => "axiom"
-  | some (.inductInfo _) => if isStructure env n then "structure" else "inductive"
+  | some (.inductInfo i) =>
+    if i.isUnsafe then "unsafe inductive" else if isStructure env n then "structure" else "inductive"
   | _ => "other"
 
 /-- The text that is hashed: the kind, the number of universes and every term of the meaning. -/
@@ -127,7 +130,9 @@ def canonical (env : Environment) (n : Name) : String :=
     let (root, c) := canon params e |>.run {}
     s!"root {root}\n{"\n".intercalate c.lines.toList}"
   let ctors := match env.find? n with
-    | some (.inductInfo i) => s!"constructors {i.ctors} fields {if isStructure env n then getStructureFields env n else #[]}\n"
+    | some (.inductInfo i) =>
+      s!"parameters {i.numParams} indices {i.numIndices} constructors {i.ctors} " ++
+        s!"fields {if isStructure env n then getStructureFields env n else #[]}\n"
     | _ => ""
   s!"{kindOf env n} universes {params.length}\n{ctors}{"\n".intercalate parts.toList}\n"
 
@@ -148,8 +153,13 @@ def readable (n : Name) : TermElabM String := do
     return s!"{type}{fields}{String.join ctors}"
   | _ => return type
 
-/-- The SHA-256 of each file, by `sha256sum`. -/
-def sha256 (files : Array String) : IO (Array String) := do
+/-- The SHA-256 of each text, by `sha256sum`. -/
+def sha256 (dir : System.FilePath) (texts : Array String) : IO (Array String) := do
+  let mut files := #[]
+  for h : i in [0:texts.size] do
+    let file := dir / toString i
+    IO.FS.writeFile file texts[i]
+    files := files.push file.toString
   let mut hashes := #[]
   let mut rest := files.toList
   while !rest.isEmpty do
@@ -161,37 +171,54 @@ def sha256 (files : Array String) : IO (Array String) := do
   if hashes.size != files.size then throw <| IO.userError "sha256sum answered for another number of files"
   return hashes
 
-def sha256Of (dir : System.FilePath) (texts : Array String) : IO (Array String) := do
-  let mut files := #[]
-  for h : i in [0:texts.size] do
-    let file := dir / toString i
-    IO.FS.writeFile file texts[i]
-    files := files.push file.toString
-  sha256 files
+structure Package where
+  name : String
+  rev : String
+  url : String
 
-/-- The toolchain, the package commits and the bytes of the compiled package modules that are imported. -/
-def pins (env : Environment) (dir : System.FilePath) : IO (Array (String × String)) := do
-  let toolchain := (← IO.FS.readFile "lean-toolchain").trimAscii.toString
+/-- The packages of `lake-manifest.json`. A package without a commit is refused. -/
+def packages : IO (Array Package) := do
   let manifest ← IO.ofExcept <| Json.parse (← IO.FS.readFile "lake-manifest.json")
-  let packages ← IO.ofExcept <| manifest.getObjValAs? (Array Json) "packages"
-  let commits ← packages.mapM fun p => IO.ofExcept do
-    return s!"{← p.getObjValAs? String "name"} {← p.getObjValAs? String "rev"}"
-  let mut names := #[]
-  let mut files := #[]
-  for m in env.header.moduleNames do
-    let olean ← findOLean m
-    if (olean.toString.splitOn ".lake/packages/").length > 1 then
-      for (level, suffix) in [(OLeanLevel.exported, ""), (.server, ".server"), (.private, ".private")] do
-        let file := level.adjustFileName olean
-        if ← file.pathExists then
-          names := names.push s!"{m}.olean{suffix}"
-          files := files.push file.toString
-  let hashes ← sha256 files
-  let listing := (names.zipWith (fun n h => s!"{n} {h}") hashes).qsort (· < ·)
-  let digest ← sha256Of dir #["\n".intercalate listing.toList]
-  return #[("toolchain", toolchain),
+  let all ← IO.ofExcept <| manifest.getObjValAs? (Array Json) "packages"
+  all.mapM fun p => do
+    let field (key : String) : IO String := IO.ofExcept <| p.getObjValAs? String key
+    return { name := ← field "name", rev := ← field "rev", url := ← field "url" }
+
+/-- Fails if the environment holds what the other gates do not look at, or is not that of the sources. -/
+def checkModules (env : Environment) : IO Unit := do
+  if ← System.FilePath.pathExists "lakefile.lean" then
+    throw <| IO.userError "lakefile.lean is not recorded: the project is configured by lakefile.toml"
+  let fresh ← IO.Process.output { cmd := "lake", args := #["build", "--no-build"] }
+  if fresh.exitCode != 0 then
+    throw <| IO.userError s!"the compiled files are not those of the sources: run `lake build`\n{fresh.stdout}{fresh.stderr}"
+  let loaded := env.header.moduleNames
+  let unread := (← System.FilePath.walkDir "Trajectories").filter fun file =>
+    file.extension == some "lean" &&
+      !loaded.contains ((file.withExtension "").components.foldl Name.str .anonymous)
+  if !unread.isEmpty then
+    throw <| IO.userError s!"files that Trajectories.lean does not import: {unread}"
+  -- A module is this library's, the toolchain's or a package's. Anything else is neither recorded nor replayed.
+  let root ← IO.currentDir
+  -- Real paths: a package may be a symbolic link.
+  let roots ← (#[(← findSysroot) / "lib" / "lean"] ++ (← packages).map fun p =>
+    root / ".lake" / "packages" / p.name).mapM IO.FS.realPath
+  let mut others := #[]
+  for m in loaded do
+    if !isLocalModule m then
+      let olean := (← IO.FS.realPath (← findOLean m)).toString
+      if !roots.any fun r => olean.startsWith (r.toString ++ "/") then
+        others := others.push s!"{m} ({olean})"
+  if !others.isEmpty then
+    throw <| IO.userError <| "imported modules that are not of Trajectories, the toolchain or a package: " ++
+      ", ".intercalate (others.toList.take 10)
+
+/-- What fixes the meaning of the names that are not this library's. The bytes of the packages' compiled
+files are fixed by scripts/check_packages.sh, before anything loads them. -/
+def pins : IO (Array (String × String)) := do
+  let commits := (← packages).map fun p => s!"{p.name} {p.rev} {p.url}"
+  return #[("toolchain", (← IO.FS.readFile "lean-toolchain").trimAscii.toString),
     ("packages", "\n".intercalate (commits.qsort (· < ·)).toList),
-    ("imported package files", s!"{files.size} files, sha256 {digest[0]!}")]
+    ("lakefile.toml", (← IO.FS.readFile "lakefile.toml").trimAscii.toString)]
 
 def render (sections : Array (String × String)) : String :=
   String.join (sections.toList.map fun (title, body) => s!"== {title}\n{body}\n\n")
@@ -203,19 +230,24 @@ def sectionsOf (text : String) : Std.HashMap String String :=
 
 def main : CommandElabM Unit := do
   let env ← getEnv
-  let theorems ← liftCoreM <| publicTheorems env
+  checkModules env
+  let theorems ← liftTermElabM <| claims env
   if theorems.isEmpty then throwError "no public theorems in the Trajectories modules"
   let names := (closure env theorems).toList.toArray.qsort (fun a b => a.toString < b.toString)
   let new ← IO.FS.withTempDir fun dir => do
-    let pinned ← pins env dir
-    let hashes ← sha256Of dir (names.map (canonical env))
+    let pinned ← pins
+    let hashes ← sha256 dir (names.map (canonical env))
     let texts ← liftTermElabM <| withOptions (fun o => o
         |>.setBool `pp.fullNames true |>.setBool `pp.funBinderTypes true
         |>.setBool `pp.coercions.types true |>.setBool `pp.deepTerms true
         |>.set `pp.maxSteps (10000000 : Nat)) <|
       names.mapM readable
     let entries := names.mapIdx fun i n =>
-      (s!"{kindOf env n} {privateToUserName n}{if isPrivateName n then " (private)" else ""}",
+      -- Two modules may have private declarations of one name: the title says whose it is.
+      let whose := match env.getModuleIdxFor? n with
+        | some idx => if isPrivateName n then s!" (private to {env.header.moduleNames[idx.toNat]!})" else ""
+        | none => ""
+      (s!"{kindOf env n} {privateToUserName n}{whose}",
         s!"sha256 {hashes[i]!}\n{texts[i]!}")
     return render (pinned ++ entries)
   if (← IO.getEnv "LEAN_STATEMENTS") == some "update" then

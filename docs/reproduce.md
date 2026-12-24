@@ -14,7 +14,11 @@ docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache,
 docker compose run --rm lean lake build
 docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every declaration
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
+docker compose run --rm lean lake env lean scripts/Statements.lean    # the statements are those of lean/statements.txt
+docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
 ```
+
+[What CI checks about the proofs](lean-gates.md) says what each of these guarantees, and what it does not.
 
 On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
 at a time first avoids it:
