@@ -1,0 +1,132 @@
+# Installing the library (0.1.0)
+
+A library that plans and samples the motion of one joint. Using the packaged form needs no Rattle, Bazel or Lean.
+Nothing is published yet: there is no release to download and no package index has it, so the two files come from
+[making them yourself](#make-the-files).
+
+| File | What is in it |
+|---|---|
+| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, `include/motion.h`, this guide, the licenses |
+| `verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
+
+## Platform limits
+
+- **x86-64 Linux only.** There is no macOS, Windows or ARM build. x86-64 emulation (Docker on an Apple silicon Mac)
+  is used to develop and test it, and is not a supported target.
+- **The processor must be x86-64-v3** (AVX2, FMA, BMI2: Intel Haswell or AMD Excavator, and later, though not every
+  low-end model). Nothing checks this: on an older processor the program dies on an illegal instruction.
+- **glibc 2.34 or newer** (RHEL 9, Ubuntu 22.04, Debian 12). No musl, so no Alpine.
+- **The floating-point environment must be the default one:** round to nearest, subnormals kept, no traps. Linking
+  with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Nothing checks this, and the
+  proved bounds say nothing about such a process.
+- Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. After a
+  `fork` in a program with several threads, do not call it in the child. (These are
+  [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
+- No bound on the time or memory of a call is proved, so it makes no real-time promise.
+
+## License
+
+Free for noncommercial use under
+[PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), in the file `LICENSE`.
+**Commercial use needs a paid license** (`COMMERCIAL.md`). Whoever gets a copy from you must get the license and its
+`Required Notice:` line too. `libmotion.so` also contains code of Rattle's runtime and standard library, under
+Apache-2.0 and the licenses of what that code adapts: see `licenses/rattle/`, which has the licenses and notices of
+Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about that library. There is no warranty.
+
+## Install
+
+C and C++, in any folder (here `/opt`):
+
+```sh
+tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
+M=/opt/motion-0.1.0-linux-x86_64
+g++ -std=c++17 -I"$M/include" app.cpp -L"$M/lib" -lmotion -Wl,-rpath,"$M/lib" -o app
+```
+
+Rust has no crate. Declare the C functions and structs as
+[the example](https://github.com/allwinlucious/verified-trajectories/blob/main/examples/library/move.rs) does, then:
+
+```sh
+rustc --edition 2021 app.rs -L "$M/lib" -C link-arg=-Wl,-rpath,"$M/lib" -o app
+```
+
+Python 3.9 or newer, from the file (do not ask an index for it by name):
+
+```sh
+python3 -m venv venv
+venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+```
+
+## API
+
+A state is position, velocity and acceleration. Position is in any unit, time in seconds. A motion is planned once
+and then sampled at any time. The library keeps nothing between calls.
+
+### Python
+
+```python
+import motion
+
+move = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
+move.duration       # seconds
+move.sample(0.5)    # State(p, v, a) at t = 0.5
+```
+
+`plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`.
+`motion.__version__` is the version.
+
+### C and C++
+
+[`motion.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion.h) has the types and,
+in `MOTION_VERSION`, the version.
+
+| Function | What it does |
+|---|---|
+| `motion_plan(const motion_input *, motion_trajectory *)` | plans from `current` to `target` under `limits` |
+| `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
+| `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
+
+Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, and writes its output only on
+`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to
+`MOTION_POSITION` or `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be
+copied, but only `motion_plan` should fill it in, and it is not a format to store or pass between versions.
+
+### Inputs and results
+
+- Limits are in `[1e-6, 1e9)`. `j_max` may instead be infinity, for no jerk limit: then the target acceleration
+  must be 0 and the current one is ignored.
+- Velocity control reaches the target velocity and acceleration, and ignores the target position and `v_max`.
+- States and targets must respect the limits (the current state to within a relative `1e-12`).
+- With a jerk limit, position control also refuses, even where a motion exists, a current state whose speed once its
+  acceleration is brought to zero (`v + a |a| / (2 j_max)`) is past `v_max`, and a target whose speed before its
+  acceleration was built up from zero (`v - a |a| / (2 j_max)`) is past it.
+- A motion longer than 7000 s is refused.
+- Samples are rounded toward zero. After the end, the target acceleration is held, so a non-zero target acceleration
+  or velocity carries the state on past the target and, in time, past the limits.
+
+## What is proved
+
+The proofs cover every motion that `plan` returns: it keeps the acceleration and, in position control, the velocity
+limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit, and ends on the
+target within stated tolerances. The jerk limit is proved for the exact acceleration until the motion ends, not for
+differences of the rounded samples. The exact statements and what they leave out are in
+[Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
+
+No proof covers the step that joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
+declarations, or the packaging script. The script packages only a library that it has just had Bazel build from the
+checkout, which checks the proofs; it trusts the Rattle sources and compiler that it finds in `build/rattle-src`.
+
+## Make the files
+
+In a checkout of the repository, on x86-64 Linux or emulated, with the Rattle sources and compiler in
+`build/rattle-src` ([reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It)).
+The first command builds the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`;
+the second installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+
+```sh
+docker compose run --rm rattle python3 tools/release.py
+tools/release_smoke.sh
+```
+
+CI runs both on each pull request, after it has built and proved every crate, and uploads nothing.

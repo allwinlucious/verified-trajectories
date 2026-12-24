@@ -9,15 +9,17 @@ It is proved that the sampled states of an answered motion stay within the limit
 target, within stated bounds. What is proved and what is not: "The first version" in
 spec/library-and-online-loop.md.
 
-A thin ctypes layer over include/motion.h. The shared library is built by
-`bazel build //ffi:motion_shared` in rattle/ (x86-64 Linux); point MOTION_LIBRARY at it, or
-copy it to build/libmotion.so in this repository.
+A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared
+library (docs/install.md). In this repository it is built by `bazel build //ffi:motion_shared`
+in rattle/ (x86-64 Linux); copy it to build/libmotion.so. MOTION_LIBRARY names another one.
 """
 import ctypes
 import math
 import os
 from pathlib import Path
 from typing import NamedTuple
+
+__version__ = "0.1.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
 
@@ -57,7 +59,10 @@ class _Trajectory(ctypes.Structure):
 
 
 def _load():
-    default = Path(__file__).resolve().parents[2] / "build" / "libmotion.so"
+    here = Path(__file__).resolve().parent
+    default = here / "libmotion.so"  # in the wheel
+    if not default.exists():
+        default = here.parents[1] / "build" / "libmotion.so"
     library = ctypes.CDLL(os.environ.get("MOTION_LIBRARY") or str(default))
     signatures = {
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
@@ -103,20 +108,39 @@ class Trajectory:
     def sample(self, t):
         """The state at the time t >= 0, each value rounded toward zero."""
         state = _State()
-        _call("motion_sample", self._raw, t, state)
+        _call("motion_sample", self._raw, _number("t", t), state)
         return State(state.p, state.v, state.a)
+
+
+def _number(name, x):
+    try:
+        return ctypes.c_double(x).value
+    except (TypeError, OverflowError):
+        raise InvalidInput(f"{name} is a number, not {x!r}") from None
+
+
+def _state(name, state):
+    try:
+        values = tuple(state)
+    except TypeError:
+        values = ()
+    if len(values) != 3:
+        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {state!r}")
+    return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
 
-    control="velocity" reaches only the target's velocity and acceleration. Without j_max
-    there is no jerk limit.
+    control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
+    with j_max=math.inf, there is no jerk limit. An argument of the wrong shape or type raises
+    InvalidInput, as a value outside the accepted range does.
     """
     controls = {"position": 0, "velocity": 1}
-    if control not in controls:
+    if not isinstance(control, str) or control not in controls:
         raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
-    request = _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+    limits = _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max))
+    request = _Input(controls[control], _state("current", current), _state("target", target), limits)
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)

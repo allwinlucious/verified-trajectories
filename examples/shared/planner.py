@@ -3,7 +3,8 @@
 Two planners implement it today:
 
 - `VerifiedPlanner`: answered by this repository's verified binaries. One joint between any states
-  (rattle/position_jerk and rattle/position_jerk_state), or several joints from rest to rest (rattle/multi_axis).
+  (rattle/position_jerk and rattle/position_jerk_state), several joints from rest to rest (rattle/multi_axis), or
+  several joints between any velocities (rattle/moving_axes).
 - `RuckigPlanner`: any number of joints between any states, planned and synchronised by Ruckig through its public
   Python API. Not verified code.
 
@@ -52,12 +53,14 @@ class JointMotion:
     """
     position: float
     velocity: float
-    phases: list[tuple[float, float]]
+    phases: list[tuple[float | Fraction, float]]
     knots: list[tuple[Fraction, ...]] = field(init=False)  # time, position, velocity, acceleration
 
     def __post_init__(self):
         t, p, v, a = Fraction(0), Fraction(self.position), Fraction(self.velocity), Fraction(0)
         self.knots = [(t, p, v, a)]
+        if not all(d >= 0 for d, _ in self.phases):
+            raise ValueError(f"a phase has a negative duration: {[float(d) for d, _ in self.phases]}")
         self.phases = [(d, u) for d, u in self.phases if d > 0]
         for duration, jerk in self.phases:
             s, u = Fraction(duration), Fraction(jerk)
@@ -107,10 +110,12 @@ class Planner(Protocol):
 
 
 class VerifiedPlanner:
-    """By the verified binaries: one joint between any states, or several joints from rest to rest.
+    """By the verified binaries: one joint or several joints, between any velocities.
 
-    Several joints are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a straight line in
-    joint space; otherwise each takes its own path and they arrive together, to within rounding.
+    Several joints from rest to rest are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a
+    straight line in joint space; otherwise each takes its own path and they arrive together, to within rounding.
+    Several joints that start or end moving are rattle/moving_axes (spec/fixed-duration.md): all take exactly the
+    same time.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
     answers from a file. `request` is the exact line sent to a binary; a missing answer is an error, never a guess.
@@ -129,7 +134,12 @@ class VerifiedPlanner:
         joints = len(start.position)
         if joints > 1:
             if any(start.velocity) or any(target.velocity):
-                raise NotImplementedError("the verified planner moves several joints only from rest to rest")
+                if self.straight:
+                    raise NotImplementedError("a straight line in joint space is only planned from rest to rest")
+                numbers = [x for q in zip(start.position, target.position, start.velocity, target.velocity,
+                                          limits.velocity, limits.acceleration, limits.jerk, strict=True)
+                           for x in (q[1] - q[0], *q[2:])]
+                return "moving_axes", f"moving {joints} " + " ".join(map(repr, numbers)), 1
             numbers = [x for axis in zip(start.position, target.position, limits.velocity, limits.acceleration,
                                          limits.jerk, strict=True)
                        for x in (axis[1] - axis[0], *axis[2:])]
@@ -154,6 +164,20 @@ class VerifiedPlanner:
         def rest(r, h, c, k):              # spec/position-jerk-1dof.md, "The profile"
             return [(r, k), (h, 0.0), (r, -k), (c, 0.0), (r, -k), (h, 0.0), (r, k)]
 
+        if program == "moving_axes":       # a count, the common duration, then one row per joint
+            count, duration, *numbers = fields
+            numbers = list(map(float, numbers))
+            if int(count) != len(start.position) or len(numbers) != 6 * int(count):
+                raise ValueError(f"moving_axes answered `{count}` rows to `{line}`")
+            self.name = "verified binary for moving joints"
+            self.caption = ("Planned by this repository's verified binary for joints that already move. "
+                            "Playback in MuJoCo is kinematic.")
+
+            def row(e, r, h, q, g, k):     # spec/fixed-duration.md, "One joint": the cruise is what is left
+                cruise = Fraction(float(duration)) - sum(map(Fraction, (e, r, r, h, q, q, g)))
+                return [(e, 0.0), (r, k), (h, 0.0), (r, -k), (cruise, 0.0), (q, -k), (g, 0.0), (q, k)]
+            return Trajectory([JointMotion(position, velocity, row(*numbers[6 * i:6 * i + 6]))
+                               for i, (position, velocity) in enumerate(zip(start.position, start.velocity))])
         if program == "multi_axis":        # a count, then one rest-to-rest profile per joint
             count, *numbers = fields
             numbers = list(map(float, numbers))
