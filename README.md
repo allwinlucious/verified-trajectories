@@ -59,8 +59,21 @@ Work in progress. One joint works from any state within its limits, to a positio
 work together from rest to rest. Next are several joints that are already moving, and later waypoints. The
 [roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
 
-The simple solvers are faster than Ruckig, the most general one was slower when last measured:
-[benchmarks](docs/benchmark.md).
+## Performance
+
+Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) on the same inputs:
+
+| | this library | Ruckig |
+|---|---:|---:|
+| velocity | 7.5 ns | 29 ns |
+| velocity, jerk-limited | 18 ns | 63 ns |
+| position, rest to rest | 11 ns | 58 ns |
+| position, rest to rest, jerk-limited | 31 ns | 144 ns |
+| stop | 27 ns | 60 ns |
+
+These are special cases with a solver of their own, while Ruckig runs its general one. For jerk-limited moves of a joint
+that is already moving, Ruckig was 7 to 11 times faster when last measured, on older versions and including text I/O.
+[Setup and all numbers](docs/benchmark.md), [accuracy](docs/ruckig-comparison.md).
 
 ## Building
 
