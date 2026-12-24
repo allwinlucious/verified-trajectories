@@ -24,6 +24,7 @@ from Rattle.motion.crate.proofs.Floats use from-abs
 from Rattle.motion.crate.proofs.Jerk use ramp-first
 from Rattle.motion.crate.proofs.Knots use way, unit, none-unit, scale-size
 from Rattle.motion.crate.proofs.Words use value-to_bits, zero-word
+from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite
 from Rattle.core.specs.Numbers.F64 use to_bits
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
@@ -290,11 +291,11 @@ abbrev pub FitLimits : input-Limits → Type 0
 FitLimits l = T (F.fits binary64 l.v_max) × T (F.fits binary64 l.a_max) × T (F.fits binary64 l.j_max)
 
 pub braked : (s : input-State) (l : input-Limits) (q : Profile) (tr : sample-Trajectory)
-    → FitState s → FitLimits l → Valid s.v s.a l.v_max l.a_max l.j_max
+    → Finite (to_bits s.p) → FitState s → FitLimits l → Valid s.v s.a l.v_max l.a_max l.j_max
     → Sized q → WithinLimits s.v s.a l.v_max l.a_max l.j_max q → Duration s.v s.a l.v_max l.a_max l.j_max q
     → Rest s.v s.a l.v_max l.a_max q → Shaped l.j_max q → Carried s l q tr
     → Always (halt s l) tr × Exactly s l tr
-braked s l q tr fs fl valid sized within took rest shape car =
+braked s l q tr place fs fl valid sized within took rest shape car =
     let i = halt s l in
     let input = valid.0 in
     let j = l.j_max in
@@ -398,7 +399,14 @@ braked s l q tr fs fl valid sized within took rest shape car =
             let less : T' ≼ D1 ⊞ D2 ⊞ D3 = cancel T' _ J Jpos (lin same (reify atom) unfold follows in tt) in
             (lin (less & timed.4 & timed.3) (reify atom) unfold follows in tt,
              lin (less & brief & timed.3) (reify atom) unfold follows in tt) in
-    ((scale, wider-accelerates tr A _ acc room, λ c. absurd (velocity-position c), λ _. jerk, exact-is, targets),
+    let whole =
+        built tr 1 (flag (F.lt q.0.1 zero)) (to_bits s.p) (to_bits s.v) (to_bits s.a) 0 0 0 (to_bits j) 0
+            (to_bits q.0.0) (to_bits q.1.0) (to_bits q.2.0) 0 0 hold omega (flag-small _)
+            place (good-finite s.v input.0 fs.1) (good-finite s.a input.1 fs.2) zero-finite zero-finite zero-finite
+            (good-finite j input.4.0 fl.2) zero-finite
+            (good-finite q.0.0 sized.0.0 car.0) (good-finite q.1.0 sized.1.0 car.1) (good-finite q.2.0 sized.2.0 car.2)
+            zero-finite zero-finite in
+    ((scale, wider-accelerates tr A _ acc room, λ c. absurd (velocity-position c), λ _. jerk, exact-is, targets, whole),
      (acc, vel, lasting, ends-a, ends-v))
   where
     closing : Shaped l.j_max q → q.3 ≡ (zero, zero)
@@ -422,7 +430,7 @@ stop-stop-returns-in-Ok-clause-safe k =
     let timed = subst (OnOk (Duration s.v s.a l.v_max l.a_max l.j_max)) is e.sensible_duration in
     let rest = subst (OnOk (Rest s.v s.a l.v_max l.a_max)) is e.reaches_rest in
     let shape = subst (OnOk (Shaped l.j_max)) is e.shape in
-    let done = braked s l q tr
+    let done = braked s l q tr inside.0
           (k.ranges.state-p.0, k.ranges.state-v.0, k.ranges.state-a.0)
           (k.ranges.limits-v_max.0, k.ranges.limits-a_max.0, k.ranges.limits-j_max.0)
           valid sized within timed rest shape k.braking.ensures.value in

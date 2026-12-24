@@ -1,12 +1,12 @@
-"""The three pictures at the top of the README. Run through run.sh, inside the demo image:
+"""Pictures for the front page and the math page. Run through run.sh, inside the demo image:
 
-    examples/run.sh front-page                  media/{banner,fastest}-{light,dark}.gif and media/rail-profile-{light,dark}.png
-    examples/run.sh front-page --still 0 7      frames of all three as PNGs in build/examples/front-page/
-    examples/run.sh front-page --only fastest   only one of them: banner, fastest or rail-profile
+    examples/run.sh front-page                  media/{banner,race,fastest}-{light,dark}.gif, media/rail-profile-{light,dark}.png
+    examples/run.sh front-page --still 0 7      frames of all of them as PNGs in build/examples/front-page/
+    examples/run.sh front-page --only race      only one of them: banner, race, fastest or rail-profile
 
 The banner shows every demo planned by this repository's code, side by side and all moving at once: the robot and the path of its
-tool, nothing else. fastest.py draws the second picture. The third is the rail's motion against its limits. Each demo's own page keeps the full
-animation.
+tool, nothing else. race.py draws the README's second picture, and fastest.py the one in docs/math.md. The last is the
+rail's motion against its limits, for the rail's page. Each demo's own page keeps the full animation.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
-from shared import fastest  # noqa: E402
+from shared import fastest, race  # noqa: E402
 from shared.render import QUANTITIES, UNITS, encode, pose, snapshot, tool_paths  # noqa: E402
 from shared.scene import prepare, ranges  # noqa: E402
 from shared.theme import THEMES  # noqa: E402
@@ -201,10 +201,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--still", type=float, nargs="+", help="banner frames at these seconds of the loop")
     parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
-    parser.add_argument("--only", choices=["banner", "fastest", "rail-profile"])
+    parser.add_argument("--only", choices=["banner", "race", "fastest", "rail-profile"])
     options = parser.parse_args()
     themes = ("light", "dark") if options.theme == "both" else (options.theme,)
-    wanted = [options.only] if options.only else ["fastest", "rail-profile", "banner"]
+    wanted = [options.only] if options.only else ["race", "fastest", "rail-profile", "banner"]
     if "banner" in wanted:
         loop = Loop([prepare(name)[1].duration for name in ORDER])
         print(f"loop of {loop.length} s at {FPS} frames a second; played slower by " +
@@ -220,6 +220,8 @@ def main():
             if "banner" in wanted:
                 frames = list(dict.fromkeys(int(s * FPS) % loop.frames for s in options.still))
                 draw_frames(frames, folder, theme, loop, f"{theme}-")
+            if "race" in wanted:
+                race.stills(theme, folder)
             if "fastest" in wanted:
                 fastest.stills(theme, folder)
             if "rail-profile" in wanted:
@@ -227,7 +229,8 @@ def main():
             continue
         for name in wanted:
             out = EXAMPLES / "media" / f"{name}-{theme}.{'png' if name == 'rail-profile' else 'gif'}"
-            size = {"banner": lambda: banner(theme, out, loop), "fastest": lambda: fastest.draw(theme, out),
+            size = {"banner": lambda: banner(theme, out, loop), "race": lambda: race.draw(theme, out),
+                    "fastest": lambda: fastest.draw(theme, out),
                     "rail-profile": lambda: rail_profile(theme, out)}[name]()
             print(f"{out.relative_to(EXAMPLES.parent)}: {size / 1e6:.1f} MB")
 

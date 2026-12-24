@@ -53,7 +53,8 @@ follow the same pattern; the exact commands are the steps of
 ## Figures
 
 ```sh
-examples/run.sh front-page                                      # the README's three pictures
+examples/run.sh front-page                                      # the README's banner and race, and two more
+docker compose run --rm py python tools/benchmark.py front-page # the README's speed figure, from docs/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
 docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```

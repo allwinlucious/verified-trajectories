@@ -7,7 +7,7 @@ use ramps::input::finite;
 use ramps::nat::{D, at_most, constant, decode, plus, times};
 
 use crate::input::{Error, State};
-use crate::sample::{Trajectory, at, phase, toward};
+use crate::sample::{Trajectory, at, phase, toward, wellformed};
 
 // The time k·δ.
 #[total]
@@ -23,6 +23,9 @@ fn moment(count: u64, cycle: u64) -> D
 fn read(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
     ensures { specs.SampledCycle tr.now count cycle result }
 {
+    if !wellformed(tr) {
+        return Err(Error::InvalidInput);
+    }
     let bits = cycle.to_bits();
     if !finite(bits) {
         return Err(Error::InvalidInput);
@@ -51,7 +54,8 @@ fn read(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
     Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
 }
 
-/// The state at the time count · cycle, each value rounded toward zero.
+/// The state at the time count · cycle, each value rounded toward zero. It refuses words that are not a
+/// trajectory, as `sample` does.
 #[total]
 pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
     ensures exact { specs.SampledCycle tr.now count cycle result }
@@ -65,7 +69,7 @@ pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Er
 #[total]
 pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
     ensures { result ≡ true → specs.Ended tr.now count cycle }
-    ensures back { result ≡ false → specs.Moving tr.now count cycle }
+    ensures back { result ≡ false → specs.Underway tr.now count cycle }
 {
     let t0 = phase(tr, 0).0;
     let t1 = plus(&t0, &phase(tr, 1).0);

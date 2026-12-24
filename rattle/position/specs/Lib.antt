@@ -85,9 +85,13 @@ Timing p = (𝟘 ≤ val p.0) × (val p.0 ≤ val t_hi)
 abbrev pub maximum : ℚ → ℚ → ℚ
 maximum x y = elim (≤_dec x y) [ inl _ ↦ y | inr _ ↦ x ]
 
+-- 2^-64 (5.4e-20) or 12u d, the larger. The floor is there for distances below 2^-74, which `fastest`
+-- answers with a profile that does not move. A larger floor would let every move below it stand still.
 abbrev pub P_TOL : Float → ℚ
-P_TOL d = maximum (1 // 100000000) (nat 12 * unit * val d)
+P_TOL d = maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
 
+-- Only the first part bounds the profile. The second records that the two ramps cancel, so that the
+-- end velocity k r - k r is 0: the shape of the profile makes it so, whatever the numbers are.
 abbrev pub Reaches : Float → Profile → Type 0
 Reaches d p = (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
     × (val p.2 * val p.1 - val p.2 * val p.1 ≡ 𝟘)
@@ -195,3 +199,19 @@ magnitude bits =
 
 abbrev pub value : ℕ → ℚ
 value bits = cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits ∸ 2 ^ 63)))
+
+-- ---- What run_case adds to Checked
+
+-- Checked alone would let a profile be any slow one: it bounds the limits and the end, not the
+-- time. The fastest motion (t = 0) is the least over the reals, and lasts 0 s over no distance.
+-- With a duration, a profile is returned only where the distance is within the 8u margin of the
+-- capacity, and the capacity decides whether a real motion of that duration exists. A refusal of
+-- the fastest motion for its duration means that the least time over the reals is above 7e3 s.
+abbrev pub Least : Float → Float → Float → Float
+    → Result (Option Profile) motion-Error → Type 1
+Least d v a t (Err InvalidInput) = Unit
+Least d v a t (Err TrajectoryDuration) = val t ≡ 𝟘 → RealFeasibility t_hi d v a
+Least d v a t (Ok none) = RealFeasibility t d v a
+Least d v a t (Ok (some p)) =
+    ◌⊎◌ {1, 1} ((val t ≡ 𝟘) × (val d ≡ 𝟘 → val p.0 ≡ 𝟘) × Optimal d v a p.0)
+        (Duration t × Feasibility t d v a (some p) × RealFeasibility t d v a)

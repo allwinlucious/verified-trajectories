@@ -40,7 +40,9 @@ is not enough, and anything only argued stays listed as open.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
 - Accepted input range (this repository's own specification, implemented by all ten verified binaries): all kinematic limits below
-  `1e9`, duration at most `7e3`, anything else rejected with an error; accuracy is relative to the value and
+  `1e9`, duration at most `7e3`, anything else rejected with an error (within a relative `2⁻⁵²` of `7e3` a move may
+  fall on either side: `position_jerk_state` and `multi_axis` may refuse it, `position_jerk_general` and
+  `multi_axis` may take that much longer); accuracy is relative to the value and
   ulp-floored, as tight as [wide-limit-bounds.md](docs/wide-limit-bounds.md) shows.
 - The library is released only after the general any-state solver is proved (done, 2026-12-23). An importable C++/Python library
   without a verdict ships beside the verified control program, labelled as such.
