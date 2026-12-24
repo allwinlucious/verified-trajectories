@@ -53,7 +53,7 @@ done <<TRIALS
 ramps|ramps|proved = False,|//ramps:ramps needs one RattleTheorem action
 ramps|ramps|proves_on_build = $off,|building @@//ramps:ramps does not check its proofs
 motion|motion|unproved = select({"//conditions:default": ["plan"]}),|@@//motion:motion runs RattleTheorem with --unproved-module
-brake|brake|proved = $off,|//brake:brake needs one RattleVerdict action
+brake|brake_cli|proved = $off,|//brake:brake_cli needs one RattleVerdict action
 TRIALS
 
 what="a second library in ramps"

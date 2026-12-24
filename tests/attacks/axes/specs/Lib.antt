@@ -1,0 +1,48 @@
+-- What the parts of src/wrong.rt do, and what `plan_axes` promised at commit d06ee4c6.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use binary64, fits, sub
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use Holds, Size, value
+from Rattle.motion.specs.Axes use Asks, Planned, Row, Rows, Safe, Solved
+from Rattle.motion.types use axes-Axis, input-Error, sample-Trajectory
+from Rattle.multi_axis.specs use JointV, Longest, ProfileV
+from reals.Rational.Rat use ℚ, ◌//◌, ◌-◌
+pub mod Lemmas
+
+abbrev pub least-kept : ℚ
+least-kept = 1 // (2 ^ 27)
+
+-- The joint a, at its target from the start.
+abbrev pub there : axes-Axis → axes-Axis
+there a = record { start = a.target; target = a.target; limits = a.limits }
+
+abbrev pub Resting : axes-Axis → sample-Trajectory → Type 0
+Resting a t =
+    (D : ℚ) × (p : ProfileV) × Row (there a) p t × Safe D (there a) t
+    × (t.w0 ≡ 0) × (t.w1 ≡ 0) × (t.w2 ≡ 0) × (t.w3 ≡ 0) × (t.w4 ≡ 0) × (t.j ≡ to_bits a.limits.j_max)
+
+-- The row `new` is the row `old` with no phases, and the joint moves next to nothing.
+abbrev pub Stilled : axes-Axis → sample-Trajectory → sample-Trajectory → Type 0
+Stilled a old new =
+    T (fits binary64 (sub binary64 a.target a.start)) × Size (val (sub binary64 a.target a.start)) least-kept
+    × Size (value (to_bits a.start) - value (to_bits a.target)) least-kept
+    × ((t : sample-Trajectory) × Resting a t)
+    × Holds new old.row old.flip old.p0 old.v0 old.a0 old.pf old.vf old.af (to_bits a.limits.j_max) old.lim 0 0 0 0 0
+
+abbrev pub Napped : axes-Axis → sample-Trajectory → sample-Trajectory → Type 0
+Napped a old new = (new ≡ old) ⊎ Stilled a old new
+
+abbrev pub All-napped : List axes-Axis → List sample-Trajectory → List sample-Trajectory → Type 0
+All-napped [] [] [] = ⊤
+All-napped (a ∷ as') (x ∷ xs) (y ∷ ys) = Napped a x y × All-napped as' xs ys
+All-napped _ _ _ = ⊥
+
+-- `Planned` as it was, without `Arrived`. For a refusal it is unchanged.
+abbrev pub Earlier : List axes-Axis → Bool → Result (List sample-Trajectory) input-Error → Type 1
+Earlier as' line (Ok trs) =
+    (qs : List JointV) × (ps : List ProfileV) × (D : ℚ)
+    × Asks as' qs × Solved line qs (Ok ps) × Longest qs D × Rows D as' ps trs
+Earlier as' line (Err e) = Planned as' line (Err e)

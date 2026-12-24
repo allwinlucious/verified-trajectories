@@ -25,8 +25,8 @@ is not enough, and anything only argued stays listed as open.
 |---|---|---|
 | **Translator:** use Rattle's translator (`antt/mathlib/tools/translate`) on this repository's theorems, and replace the hand-written AnTT versions, so the link between the provers is checked by a machine | every binary's optimality rests on the translated theorem | 🟡 trial on one theorem: `Velocity1D.fastest_isLeast` translated and checked by both AnTT kernels; the Rattle crate cannot use it yet without a bridge proof |
 | **One-axis general binary:** one axis, any state to any state, a binary for the general case | optimal and within limits at every instant, proved | ✅ [`position_jerk_general`](rattle/position_jerk_general/NOTES.md#what-is-proved): proved for every valid input; 4.4 to 7.0 µs a call on average by class of input on a cloud machine, 0.6 ms on the slowest input known; the version before its last change took 12 to 15 µs on an older Xeon |
-| **Control-loop library:** one library with an online control loop that samples position, velocity and acceleration at time `t`, replans every cycle, validates input and reports errors | a C++ or Python program can drive a simulated joint with it | 🟡 planning and sampling one joint are built and proved ([`motion`](docs/library.md)), callable from C, C++, Rust and Python; no control loop yet ([spec](spec/library-and-online-loop.md#the-first-version)) |
-| **Many-axes modes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 from rest to rest, time and straight-line synchronization are built and proved ([`multi_axis`](rattle/multi_axis/NOTES.md), [spec](spec/multi-axis-rest.md)), time synchronization with durations equal within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s` and not exactly, except for axes that may stay still; the other modes and moving states have a spec ([`spec/many-axes-modes.md`](spec/many-axes-modes.md)) and nothing built or proved |
+| **Control-loop library:** one library with an online control loop that samples position, velocity and acceleration at time `t`, replans every cycle, validates input and reports errors | a C++ or Python program can drive a simulated joint with it | 🟡 planning, sampling and an online control loop with a protective stop are built and proved for one joint ([`motion`](docs/library.md), [`controller`](rattle/controller/NOTES.md)), callable from C, C++, Rust and Python; open: guarantees across a change of the input, extrema and the other parts listed in the [spec](spec/library-and-online-loop.md#the-controller) |
+| **Many-axes modes:** time and phase synchronization, no synchronization, per-axis settings, disabled axes | verified binary, compared with Ruckig | 🟡 from rest to rest, time and straight-line synchronization are built and proved ([`multi_axis`](rattle/multi_axis/NOTES.md), [spec](spec/multi-axis-rest.md)), time synchronization with durations equal within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s` and not exactly, except for axes that may stay still; from moving states with zero end accelerations, [`moving_axes`](rattle/moving_axes/) gives a common duration that is proved not later than the optimum to rounding, with no bound on how much earlier; the other modes have a spec ([`spec/many-axes-modes.md`](spec/many-axes-modes.md)) and nothing built or proved |
 | **Limits per direction, states outside the limits, and duration settings:** different limits in each direction, starting outside the limits, minimum duration, durations as multiples of the control cycle | proved and built, with the guarantees of its spec met | ⬜ spec written ([`spec/limits-and-durations.md`](spec/limits-and-durations.md)); nothing built or proved for it yet, beyond the one-axis pieces it builds on |
 | **Robot demos:** MuJoCo on a laptop for quick tests; Isaac Sim for the demos in this repository. An industrial arm, a collaborative arm and a humanoid | videos and a script that reproduces them | 🟡 five MuJoCo demos with a script for each ([examples](examples/README.md)); nothing in Isaac Sim |
 | **Intermediate waypoints, position limits, tracking:** intermediate waypoints, position limits, tracking a moving target | proved, and compared where a comparison is possible | ⬜ |
@@ -39,7 +39,7 @@ is not enough, and anything only argued stays listed as open.
 - A short README with the proofs explained and the history elsewhere.
 - C++ and Python bindings, clear errors, and examples.
 - Verified binaries are x86-64 only (accepted limitation).
-- Accepted input range (this repository's own specification, implemented by all ten verified binaries): all kinematic limits below
+- Accepted input range (this repository's own specification, implemented by the verified solvers): all kinematic limits below
   `1e9`, duration at most `7e3`, anything else rejected with an error (within a relative `2⁻⁵²` of `7e3` a move may
   fall on either side: `position_jerk_state` and `multi_axis` may refuse it, `position_jerk_general` and
   `multi_axis` may take that much longer); accuracy is relative to the value and
@@ -58,9 +58,9 @@ binaries so far; the plan above says what comes next.
 | **position control** — position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
 | **S-curve** — velocity, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | **7-phase jerk-limited** — position rest to rest, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
-| **braking** — braking from any state, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
+| **braking** — braking from any state within the limits with that room (see *Braking* below), jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
 | **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | ✅ velocity from any state, position from any state, jerk-limited moving states, general case: safety + optimality proofs, time-optimal (the general case proves its own optimum in AnTT). The jerk-limited moving states solver takes under 0.1 ms a case on average and has the wider range and relative bounds. The general solver takes 4.4 to 7.0 µs a call on average by class of input on a cloud machine; the version before its last change took 12 to 15 µs on an older Xeon Gold 5218 | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
-| **many axes** — many DoF, time-synchronized: any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | 🟡 rest to rest only: [`multi_axis`](rattle/multi_axis/NOTES.md), durations equal within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly | ✅ 10,000 cases, 0 unexpected differences |
+| **many axes** — many DoF, time-synchronized: any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | 🟡 rest to rest: [`multi_axis`](rattle/multi_axis/NOTES.md), durations equal within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly; moving states with zero end accelerations: [`moving_axes`](rattle/moving_axes/), bounded on one side only | ✅ 10,000 cases, 0 unexpected differences |
 | **blends** — blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Blends | ⬜ | Ruckig has no blends: compared against stopping at `B` |
 
 Arbitrary states ran in four steps: **velocity from any state** velocity control from any `(v0, a0)` to any
@@ -82,8 +82,8 @@ no longer "every `t ≥ T*`".
 | Milestone | Status |
 |---|---|
 | **Rattle compiler:** build the compiler | ✅ |
-| **Float error bound:** the computed `T*` is within a few ulps of the real optimum | ✅ proved for all ten crates; each crate's spec states its bound, for the first five: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
-| **Lean to AnTT proofs:** carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ✅ done for the first five crates, and for the others as their notes say ([From Lean to AnTT](docs/lean-to-antt.md)) |
+| **Float error bound:** the computed `T*` is within a few ulps of the real optimum | ✅ proved for the nine one-axis optimal crates, on both sides; `multi_axis` and `moving_axes` bound one side only (not later than the optimum, to rounding); each crate's spec states its bound, for the first five: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
+| **Lean to AnTT proofs:** state each Lean theorem again in Rattle's logic (AnTT) and prove it there | ✅ done by hand for the first five crates, and for the others as their notes say ([From Lean to AnTT](docs/lean-to-antt.md)). No program checks that the two statements agree (see *Translator* above) |
 | **Benchmark:** time per call of the verified binary against Ruckig's, on the same cases | ✅ native x86-64. The five closed-form solvers, solver only: 2.2–5.3× faster per call than a release-built Ruckig, each doing less work than its general solver. The four moving-state binaries, only end to end, text included: 0.97× and 1.11× Ruckig's time for velocity and position from any state, 11× and 7× for the two jerk-limited ones, before their arithmetic became faster ([benchmark](docs/benchmark.md)) |
 
 The sections below are the math track, in the order it was proved.
@@ -105,18 +105,18 @@ Real motors and gearboxes need bounded jerk; this is the core one-axis jerk-limi
 |---|---|---|
 | Velocity control with acceleration + jerk limits (S-curve) | The S-curve (jerk up, constant acceleration, jerk down) is time-optimal; every longer duration is possible | ✅ |
 | Position control, rest to rest, with jerk limits (7-phase) | The 7-phase S-curve is time-optimal, with its 4 shape cases (`PositionJerk1D.fastest_isLeast`) | ✅ |
-| Synchronization for 7-phase jerk-limited | Which durations are feasible (with jerk limits, not always an interval: a known subtlety) | ⬜ |
+| Synchronization for 7-phase jerk-limited | Which durations are feasible (with jerk limits, not always an interval: a known subtlety) | 🟡 rest to rest, the least common duration is the slowest axis's (`SyncGeneral.sync_isLeast_of_rest`); from moving states it can be longer than every axis's own (`ManyAxes`) |
 
 ## Braking
 
-The safety guarantee: **from any state within the limits, the axis can stop, and it does so within a proved
-time and distance.** This is what an emergency stop or a protective stop relies on.
+The safety guarantee: **from any state within the limits that has room to remove its acceleration, `a² ≤ 2 j (v_max − |v|)`,
+the axis can stop, and it does so within a proved time.** This is what an emergency stop or a protective stop relies on.
 
 | Problem | What gets proved | Status |
 |---|---|---|
-| Stop from `(v, a)` under acceleration + jerk limits | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 20,000 states) | ✅ |
-| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j` (`Brake.exists_stop`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
-| Many axes | All axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
+| Stop from `(v, a)` under acceleration + jerk limits, with room to remove `a` before passing `v_max` | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 20,000 states) | ✅ |
+| A worst-case bound | For every state within the limits with that room, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j` (`Brake.exists_stop`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
+| Many axes | From states within the limits with that room on every axis, all axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
 
 ## Blends
 
@@ -139,22 +139,23 @@ radius.
 | Time-optimal blend, turn-rate scenario | The same with `ρ = v_max / ω` (`Blend.turnRate_isLeast`) | ✅ |
 | Asymmetric corners | Legs of different lengths: the straight is the outer tangent of the turning circles at `A` and `C`, and the lower bound for its direction `ψ` is tight (`Blend.radius_isLeast2`, `Blend.turnRate_isLeast2`) | ✅ |
 | Short legs, turn rate | When `L ≤ (v_max / ω) tan(θ/2)` the turn doesn't fit at full speed: the arc tangent at `A` and `C`, at the reduced speed that turns at exactly `ω`, takes `θ / ω` and is fastest (`Blend.turnRate_short_isLeast`) | ✅ |
-| Zone, the turn fits, `θ ≤ 118.7°` | Full-speed arc – straight – arc from the circle is fastest; a calibration in velocity space (`BlendZone.zone_isLeast`, `zone_lower_bound`) | ✅ |
-| Turn rate with an acceleration limit | Arc – straight – arc with `ρ = max(V/ω, V²/A)`, symmetric and asymmetric (`BlendZone.turnAccel_isLeast`, `…2`) | ✅ |
-| Zone, tight | Proved bracket: the slow arc above (`slowArc_mem`), a zone-size bound below (`zone_lower_bound_tight`); the optimum in between, numerically | 🟡 bracket proved, exact optimum open |
-| Zone, `θ > 120°` | Full speed is no longer fastest, proved (`BlendSharp.zone_not_optimal`); the fastest blend follows catenaries in velocity space, computed (removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`) | 🟡 threshold proved, optimum computed |
-| Jerk limit everywhere, lower bounds | The speed-and-acceleration optima bound every jerk-limited blend from below, in a general model with revisits and stops (`BlendJerk.jerkZone_lower`, `jerkRate_lower`) | ✅ |
-| Jerk limit everywhere, the optimum | A full-speed blend with its turn rate ramped within the jerk limit is feasible, so the optimum lies within `τ(1 − cos(θ/2)) ≤ (2A/J)(1 − cos(θ/2))` of the lower bound (`BlendJerkUpper.jerkZone_bracket2`, `jerk_gap_le`, `jerkRate_bracket2`). Numerically, the construction with the fastest ramp is the optimum | 🟡 bracket proved, exact optimum open |
+| Zone, the turn fits, `θ ≤ 120°` | Full-speed arc – straight – arc from the circle is fastest; a calibration in velocity space (`BlendZone.zone_isLeast`, `zone_lower_bound`) | ✅ |
+| Turn rate with an acceleration limit | Arc – straight – arc with `ρ = max(V/ω, V²/A)`, symmetric and asymmetric, where the turn rate binds or the knees are at most 60° (`BlendZone.turnAccel_isLeast`, `…2`) | ✅ |
+| Zone, tight | Proved bracket: the slow arc above (`slowArc_mem`), a zone-size bound below for `θ ≤ 120°` (`zone_lower_bound_tight`); the optimum in between, numerically | 🟡 bracket proved, exact optimum open |
+| Zone, `θ > 120°` | Full speed is no longer fastest, proved in a zone with room for the slowdown (`BlendSharp.zone_not_optimal`); the fastest blend follows catenaries in velocity space, computed (removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`) | 🟡 threshold proved, optimum computed |
+| Jerk limit everywhere, lower bounds | The full-speed times without the jerk limit bound every jerk-limited blend from below, in a general model with revisits and stops, for `θ ≤ 120°` (for the turn rate, also when it binds) (`BlendJerk.jerkZone_lower`, `jerkRate_lower`) | ✅ |
+| Jerk limit everywhere, the optimum | A full-speed blend with its turn rate ramped within the jerk limit is feasible where the ramp and the zone or legs have room (in a zone, with `J > A²/V`). Where the lower bound holds too (`θ ≤ 120°`; for the turn rate, equal legs, and `θ ≤ 120°` or `V/ω ≥ V²/A`), the infimum of the times lies within a gap of at most `τ(1 − cos(θ/2))` of it, which in a zone with `J ≥ 2A²/V` is at most `(2A/J)(1 − cos(θ/2))` (`BlendJerkUpper.jerkZone_bracket2`, `jerk_gap_le`, `jerkRate_bracket2`). Numerically, the construction with the fastest ramp matches the optimum | 🟡 bracket proved, exact optimum open |
 
 The findings: the common blend, a single arc tangent to both lines, is fastest only when it starts right at
-`A`; otherwise arc – straight – arc is strictly faster. With an acceleration limit, that holds up to a 120° turn.
-Past 120° the fastest blend slows down a little to turn, and it never stops.
+`A`; otherwise arc – straight – arc is strictly faster. With an acceleration limit, full speed is proved fastest up to a 120° turn, where the turn fits the zone.
+Past 120°, in a zone with room, it is proved not to be; computed, not proved, the fastest blend slows down a little to
+turn and never stops.
 
 ## Tests against Ruckig
 
 | Problem | Status |
 |---|---|
-| Velocity control, 1 axis | ✅ every guarantee met in the old test range; durations within 0.92 ulp. Ruckig not yet compared on the new range |
+| Velocity control, 1 axis | ✅ every guarantee met in the old test range; durations within 0.92 ulp. The current range is compared in [docs/ruckig-comparison.md](docs/ruckig-comparison.md) |
 | Position control, rest to rest | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | S-curve (jerk-limited velocity) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | 7-phase jerk-limited position | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |
@@ -163,9 +164,6 @@ Past 120° the fastest blend slows down a little to turn, and it never stops.
 
 ## Open questions
 
-- **Arbitrary states are the hardest Lean step.** The proofs so far bound the motion pointwise by envelopes and
-  integrate, or use calibrations. From arbitrary states, the optimal profile has many shapes, and the set of
-  feasible durations can have gaps; whether the envelope method still works there is open.
 - **Exact blend optima** above 120° and with the jerk limit are research problems (see [`spec/blend.md`](spec/blend.md)).
 - **Can the Lean statements be carried into AnTT mechanically,** with Rattle's translator, or does each need
   a hand-written bridge?

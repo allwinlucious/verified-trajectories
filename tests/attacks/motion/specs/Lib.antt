@@ -1,19 +1,21 @@
 -- The two clauses of `plan` before `RestSolved` had `Arrives` and `RestKeeps` lost its 1e-8.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     Accelerates, Always, AtRest, Ends-a, Ends-p-under, Ends-v, GeneralKeeps, Held4, Holds, Jerks, MovingKeeps, Moves,
     OverMoving, OverTrapezoid, PlainKeeps, PositionJerk, PositionPlain, Speeds, TrapezoidKeeps, Unaccelerated, Unsigned,
     VelocityJerk, VelocityJerkKeeps, VelocityPlain, VelocityPlainKeeps, VelocitySwept, VelocitySweptKeeps, Zero,
-    a-limit, a-target, flag, infinity, j-limit, mag, over, p-start, p-target, p0_of, pf_of, v-limit, v-target
+    a-limit, a-target, flag, infinity, j-limit, mag, over, p-start, p-target, p0_of, pf_of, v-limit, v-target, value
 from Rattle.motion.types use
-    InvalidInput, Position, TrajectoryDuration, Velocity, input-Control, input-Error, input-Input, sample-Trajectory
+    InvalidInput, Position, TrajectoryDuration, Velocity, input-Control, input-Error, input-Input, axes-Axis, sample-Trajectory
 from Rattle.position_jerk.specs use Answer
 from Rattle.position_jerk.types use motion-Error, InvalidInput as RBad, TrajectoryDuration as RLong
 from RattleFloats.Value use IsFinite
-from RattleFloats.Ieee use Float, binary64, lt, of_bits
+from RattleFloats.Ieee use Float, binary64, le, lt, of_bits
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from Rattle.attack_axes.specs use Resting
+from Rattle.attack_axes.specs.Lemmas.Resting use resting
 
 abbrev pub RestSolved : input-Input → ℕ → Result (Float × Float × Float × Float) motion-Error → Type 1
 RestSolved i m r = Answer (from_bits m) i.limits.v_max i.limits.a_max i.limits.j_max r
@@ -72,4 +74,25 @@ Tiny i =
     × (to_bits i.current.p ≡ 0) × (to_bits i.current.v ≡ 0) × (to_bits i.current.a ≡ 0)
     × (to_bits i.target.v ≡ 0) × (to_bits i.target.a ≡ 0)
     × IsFinite i.target.p
-    × (lt (of_bits binary64 0) i.target.p ≡ true) × (lt i.target.p (of_bits binary64 4487065812040735934) ≡ true)
+    × (lt (of_bits binary64 0) i.target.p ≡ true) × (le i.target.p (of_bits binary64 4485585228861014016) ≡ true)
+    × (to_bits i.target.p < 9223372036854775808)
+
+abbrev pub Held : Float × Float × Float × Float → Type 0
+Held p = Held4 p.0 p.1 p.2 p.3
+
+-- The joint that `plan_axes` would move as i asks.
+abbrev pub joint : input-Input → axes-Axis
+joint i = record { start = i.current.p; target = i.target.p; limits = i.limits; }
+
+-- The motion from 0 to i's target that has no phases.
+abbrev pub none : input-Input → sample-Trajectory
+none i = resting 0 0 (to_bits i.target.p) (to_bits i.limits.j_max)
+
+-- That motion, for a tiny move that position_jerk has an answer for and that plan_axes would accept.
+abbrev pub Frozen : input-Input → sample-Trajectory → Type 1
+Frozen i tr =
+    Tiny i × (value (to_bits i.target.p) ≼ 1 // (2 ^ 27))
+    × ((r : Float) × (h : Float) × (c : Float) × (k : Float)
+       × Answer i.target.p i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) × Held4 r h c k)
+    × ((t : sample-Trajectory) × Resting (joint i) t)
+    × (tr ≡ none i)
