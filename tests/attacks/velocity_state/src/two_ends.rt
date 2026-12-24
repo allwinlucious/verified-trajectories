@@ -1,0 +1,112 @@
+#![dialect(Rattle)]
+
+// The second review. At commit 5749a5d an answer could still stand for another displacement e if e was only a rounding error of
+// the two ends away, 2⁻⁴⁹ (|from| + |to|), however small the move between them, and if the least time jumped between the
+// two at all, however little. Both ends far from 0, or end accelerations near 0, and it went the wrong way or stood still.
+
+use crate::elsewhere::bound;
+use velocity_state::check::{Error, fastest};
+use ramps::jump::{jumps, saves};
+use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
+
+ghost { use Rattle.velocity_state.specs as S };
+ghost { from Rattle.attack_velocity_state.specs.TwoEnds use Nearer };
+ghost { from Rattle.ramps.specs use span };
+ghost { from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌ };
+
+// Whether t lies nearer to the end of the direct ramp than d, by at least 2⁻¹⁰ |d|.
+#[total]
+fn nearer(d: &D, t: &D, b: &D) -> bool
+    requires { (d.now.1 ≤ 2148) × (t.now.1 ≤ 1074) × (b.now.1 ≤ 1074) }
+    ensures { result ≡ true → Nearer d.now.0 t.now.0 b.now.0 }
+{
+    let more = times(d, &constant(1025, 10));
+    let less = times(d, &constant(1023, 10));
+    let zero = constant(0, 0);
+    if !at_most(b, &zero) {
+        return at_most(&more, t) && at_most(&less, t);
+    }
+    !at_most(&zero, b) && at_most(t, &more) && at_most(t, &less)
+}
+
+#[total]
+fn lasts(q: (u64, u64, u64)) -> bool
+    ensures { result ≡ true → (0 // 1) ≼ span q }
+{
+    let r = decode(q.0);
+    let h = decode(q.1);
+    let s = decode(q.2);
+    at_most(&constant(0, 0), &plus(&plus(&r, &h), &s))
+}
+
+// Whether the direct ramp ends further from the move than 2⁻¹⁰ of it, and q saves 2⁻¹⁰ of the time. The hints t and e show
+// the first: t lies nearer to that end than the move does, and still beyond it, and e does not. Then the contract takes
+// no such q, whatever displacement it is said to stand for.
+#[total]
+fn astray<level l>(from: u64, a0: u64, to: u64, af: u64, a: u64, j: u64, e: u64, t: u64, q: (u64, u64, u64, bool)) -> bool
+    where l >= 1, logic l
+    requires { S.Bounds a0 af a j }
+    ensures refused { result ≡ true → S.Exact from a0 to af a j (Ok q) → ⊥ }
+    ensures unfit { result ≡ true → S.Answer from a0 to af a j (Ok q) → ⊥ }
+{
+    let d = sub(&decode(to), &decode(from));
+    let p = fastest(from, a0, to, af, a, j);
+    if let Err(Error::InvalidInput) = p {
+        return false;
+    }
+    let t = decode(t);
+    let b = decode(a0);
+    let phases = (q.0, q.1, q.2);
+    if !lasts(phases) {
+        return false;
+    }
+    if !saves(phases, &bound(p)) {
+        return false;
+    }
+    if !nearer(&d, &t, &b) {
+        return false;
+    }
+    jumps(&t, &decode(e), &b, &decode(af), &decode(j))
+}
+
+/// WRONG. A move from `from` to `to`, answered with the one over another displacement e. The result comes with whether
+/// `astray` finds it refused.
+#[total]
+pub fn two_ends<level l>(from: u64, a0: u64, to: u64, af: u64, a: u64, j: u64, e: u64, t: u64) -> (bool, (u64, u64, u64, bool))
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.Exact from a0 to af a j (Ok result.1) → ⊥ }
+    ensures unfit { result.0 ≡ true → S.Answer from a0 to af a j (Ok result.1) → ⊥ }
+{
+    match fastest(0, a0, e, af, a, j) {
+        Ok(q) => (astray(from, a0, to, af, a, j, e, t, q), q),
+        Err(_) => (false, (0, 0, 0, false)),
+    }
+}
+
+fn answer(from: f64, to: f64, a0: f64, af: f64, a: f64, j: f64, e: f64, t: f64) -> (bool, (u64, u64, u64, bool)) {
+    two_ends(from.to_bits(), a0.to_bits(), to.to_bits(), af.to_bits(), a.to_bits(), j.to_bits(), e.to_bits(), t.to_bits())
+}
+
+// The examples of that review. Each profile is the answer for e.
+#[test]
+fn the_wrong_way() {
+    // From 2^31 down to the next number, -2^-22, in 0.69 s instead of 0.98 s: it ends 2^-23 above.
+    let q = answer(2147483648.0, 2147483647.9999998, 1e-100, 1e-100, 9.99e8, 1e-6, 1.1920928955078125e-7, -1.1920928955078125e-7);
+    assert!(matches!(q, (true, (_, 0, _, false))));
+}
+
+#[test]
+fn twice_as_far() {
+    // From 2^30 up to the next number but one, 2^-22, in 1 s instead of 2.02 s: it ends 5e-7 above.
+    let q = answer(1073741824.0, 1073741824.0000002, 1e-6, 1e-100, 9.99e8, 1e-6, 5.1e-7, 4.9e-7);
+    assert!(matches!(q, (true, _)));
+}
+
+#[test]
+fn no_motion() {
+    // From 2^-995 down to the next number, -2^-1048, with the least acceleration at both ends: it takes no time.
+    let from = f64::from_bits(28 << 52);
+    let to = f64::from_bits((28 << 52) - 1);
+    let q = answer(from, to, 5e-324, 5e-324, 9.99e8, 1e-6, 0.0, -f64::from_bits(1 << 25));
+    assert!(matches!(q, (true, (0, 0, 0, _))));
+}

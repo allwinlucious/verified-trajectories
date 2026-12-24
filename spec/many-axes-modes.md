@@ -233,6 +233,13 @@ both end accelerations are zero (`zero_blocked_two`). Before both directions are
 intervals is not bounded by a theorem. The results above need the directional conditions, and
 comparing candidates exactly in floating point is still open.
 
+With limits per direction (limits-and-durations.md, section 1, *Several joints*) the same is proved for any jerk
+limits: `DirectionalSync.tSync_isLeast_search`, `search_isLeast` and `discrete_search` are the three searches,
+`notMem_iff` says exactly which durations have no common motion (those below `T_S` and those strictly inside a
+blocked interval, whose two ends are candidates), and `gaps_lt` says that there are finitely many blocked
+intervals, fewer than candidates. The search is one theorem for both kinds of limits
+(`Durations.search_common`, `search_ge`, `search_cycles` in `DurationSearch.lean`).
+
 ### The motion at a given duration
 
 At `T ∈ Feasibleᵢ`, if `L < U`, mixing the lower and upper envelope accelerations with weight `(D − L)/(U − L)`
@@ -293,6 +300,11 @@ The line is straight, but `s` may leave the interval between start and target (o
 **Straight-line motions are exactly scalar motions.** `|uᵢ ṡ| ≤ v_maxᵢ` for all `i` is `|ṡ| ≤ V`, and likewise for
 acceleration and jerk. So the fastest straight-line motion is the fastest scalar motion (`PhaseSync.line_motion_iff`,
 `PhaseSync.line_moves_iff`).
+
+**With limits per direction** the scalar motion has limits per direction too: a joint with `uᵢ < 0` gives its
+lower limits to the upper side. The formulas, the condition on the states and the test for "as fast as time
+synchronization" are in limits-and-durations.md, section 1, *A straight line of several joints*
+(`DirectionalLine.line_motion_iff`, `line_isLeast`, `line_fast_iff`).
 
 **Replanning along the same line.** The trajectory keeps the direction `u` and the scalar motion `s`. When a
 calculation starts from the stored state and the new target stays on the same line in direction `u`, it replans the
@@ -365,6 +377,14 @@ No partial result: on an error no axis gets a new trajectory.
   guarantee 6 over the reals).
 - `Trajectories.Blocked` (jerk limit `1`): at most two blocked intervals from the first duration that is steady in
   both directions.
+- `Trajectories.DurationSearch`: the search among finitely many candidates and the blocked intervals, stated once
+  for any sets of durations with candidates and a test; `SyncSearch` and `MinDuration` are instances.
+- `Trajectories.DirectionalSync` (limits per direction, any jerk limits): the least common duration exists and is
+  the least candidate that passes the test, also with a minimum duration and a control cycle; the durations
+  without a common motion, exactly; symmetric limits as a special case.
+- `Trajectories.DirectionalLine` (limits per direction): a straight line of several joints is one joint with
+  limits per direction; when the states allow it; never faster than time synchronization, and as fast exactly
+  when `T_S` passes the test of the line.
 - Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). The modes
   of the library are compared in *Compared with Ruckig* above.
 

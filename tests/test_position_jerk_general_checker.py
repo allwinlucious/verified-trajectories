@@ -29,10 +29,13 @@ class GeneralChecker(unittest.TestCase):
     def test_speed_peak_hidden_between_switches(self):
         self.verify("0 0 0 0 0 0.75 1 1", "ok 1 1 1 0 0 0", "inside phase")
 
-    def test_subnormal_displacement_cannot_cross_the_four_second_gap(self):
-        case = "5e-324 0 1 0 1 1 1 1"
-        self.verify(case, "ok 1 1 -1 0 0 0", "optimality")
-        self.verify(case, "ok -1 1 1 0 0 0")
+    def test_no_motion_is_no_answer_for_another_place(self):
+        """No motion at all ends within 2^-43 V (0 + 2^-1022/J), 2.8e-321, of the target. That is no rounding error of a
+        move that takes no time, so the detour of 4 s is the only answer."""
+        for d in ("5e-324", "1e-320"):
+            self.verify(f"{d} 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0")
+        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "without a jump")
+        self.verify("1e-320 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "misses its target")
 
     def test_nonminimum_and_nonstationary_loops(self):
         self.verify("0 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0", "stationary")
@@ -96,6 +99,12 @@ class GeneralChecker(unittest.TestCase):
                       0.29963320675926286, 188746439.27719417, 533524783.26984847)):
             lo, hi = pjgeneral_bounds(tuple(map(Q, case)))
             self.assertTrue(0 < lo <= hi <= lo*(1 + Q(1, 2**70)))
+
+    def test_duration_on_the_edge_of_the_bound(self):
+        # 1 - 4e-300 units of 2^-52 T* from T*, closer than the first enclosure of T* can tell, then just past it.
+        case = "0 1e-300 1 0 1 1 1 999999999.9999999"
+        self.verify(case, "ok -1 1 1 4.4408920985006262e-16 4.4408920985006257e-16 0")
+        self.verify(case, "ok -1 1 1 4.4408920985006270e-16 4.4408920985006270e-16 0", "optimality")
 
 
 if __name__ == "__main__":

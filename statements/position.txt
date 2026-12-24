@@ -1,5 +1,5 @@
-== Rattle
-3237c1496bb7566637d2bacf51c67d8c984d4e56
+== depends on
+
 
 == rattle/position/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -26,10 +26,10 @@ pub mod motion;
 pub mod nat;
 
 == rattle/position/src/main.rt
-use position::motion;
-use position::nat;
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+use position::motion;
+use position::nat;
 fn main()
 calls motion::Error, motion::run_case
 
@@ -40,6 +40,13 @@ use crate::nat::{ at_most, constant, decode, plus, times };
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use 𝟘 };
+#[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
+impl Model for Profile { ghost Value =
+   { Float
+  × Float
+  × Float }; ghost Profile =
+   { λ t r k. (t, r, k) }; }
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 #[total] pub fn fits(t: f64, d: f64, v: f64, a: f64) -> bool
   requires inputs { specs.Inputs d v a }
   requires duration { specs.Duration t }
@@ -67,20 +74,10 @@ ghost { from reals.Rational.Rat use 𝟘 };
   where l >= 1, logic l
   ensures checked { specs.Checked d v a t result }
   ensures least { specs.Least d v a t result }
-#[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
-impl Model for Profile { ghost Value =
-   { Float
-  × Float
-  × Float }; ghost Profile =
-   { λ t r k. (t, r, k) }; }
-#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/position/src/nat.rt
 #![dialect(Rattle)]
 ghost { from Rattle.position.specs use number };
-use std::marker::Model;
-ghost
-  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[total] pub fn word(x: u64) -> Vec<u32>
   ensures { number result ≡ x }
 #[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
@@ -93,6 +90,14 @@ ghost
   ensures back { result ≡ false → number y.now < number x.now + borrow }
 #[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
   ensures { number result ≡ number x.now * 2 ^ k }
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
 #[total] pub fn minus(x: D) -> D
   ensures { result.0 ≡ neg x.0 }
   ensures size { result.1 ≡ x.1 }
@@ -121,11 +126,6 @@ ghost
   requires { x.now.1 + y.now.1 < 2 ^ 64 }
   ensures { result ≡ true → x.now.0 ≼ y.now.0 }
   ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
-#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
-impl Model for D { ghost Value =
-   { ℚ
-  × ℕ }; ghost D =
-   { λ p n e. (specs.dyad p n e, e) }; }
 
 == rattle/position/specs/Lib.antt
 pub mod Motion

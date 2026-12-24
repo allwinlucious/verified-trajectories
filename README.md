@@ -101,6 +101,9 @@ an independent check, through its public API. Speed on the same generated inputs
   gives no answer on 10,463 of them, a longer motion on 1,024 and a shorter one on 4,712, nearly all of which end within
   10⁻⁸ of the target instead of exactly on it. Three of the eight have been made faster since, with
   [identical output](docs/general-solver-speed.md#done-enclosures-first) on 152,090 test cases.
+- **Targets a rounding error out of reach.** For a joint in motion, such a target can cost a detour that takes several times as
+  long. The proved solvers then end within a stated tolerance of it instead, and
+  [the proof covers that too](spec/position-jerk-general-1dof.md#near-a-jump-of-t).
 - **Where Ruckig is more accurate:** the least accurate 1% of stop durations (a typical stop is closer to the optimum
   than Ruckig's), and the end state of joints already in motion when the limits are very large
   ([details](docs/ruckig-comparison.md#where-the-binaries-are-worse)).

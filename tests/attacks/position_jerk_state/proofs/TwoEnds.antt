@@ -1,0 +1,77 @@
+-- Where the direct motion ends further from d than 2⁻¹⁰ |d|, the contract takes no answer that saves 2⁻¹⁰ of the time.
+from Rattle.position_jerk_state.specs use Answer, Aside, Bound, Exact, ExactAt, F, Jump, Profile, Saves, total, value, WordsAt
+from Rattle.position_jerk_state.types use check-Error, InvalidInput, TrajectoryDuration
+from Rattle.attack_position_jerk_state.crate.proofs.Elsewhere use quicker
+from Rattle.attack_position_jerk_state.specs.TwoEnds use Nearer
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Proofs.Real use rat-add, rat_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ◌&◌ as ◌&&◌
+from RattleGenerated.Prelude use Err, false, Ok, Result, true
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌+◌ as ◌⊕◌, ◌≤◌ as ◌⊑◌, 𝟘 as zero
+from reals.Rational.Rat use leb, neg, ℚ, 𝟘, ◌//◌, ◌≤◌, ◌<◌, ◌*◌, ◌-◌
+from std.Bool use Bool, cond
+from std.Logic use inl, inr
+from std.Path use refl, subst, ◌≡◌
+
+below : (s : Bool) (d e t : ℚ) → e - d ≤ (1 // (2 ^ 10)) * cond s d (neg d) → d * (1025 // 1024) ≤ t → d * (1023 // 1024) ≤ t → e ≤ t
+below true d e t near more less = lin (near & more) (reify atom) unfold follows in tt
+below false d e t near more less = lin (near & less) (reify atom) unfold follows in tt
+
+above : (s : Bool) (d e t : ℚ) → d - e ≤ (1 // (2 ^ 10)) * cond s d (neg d) → t ≤ d * (1025 // 1024) → t ≤ d * (1023 // 1024) → t ≤ e
+above true d e t near more less = lin (near & less) (reify atom) unfold follows in tt
+above false d e t near more less = lin (near & more) (reify atom) unfold follows in tt
+
+pub nowhere : (o d e t w : ℚ) (b c v a j : ℕ) (p : Profile) → Nearer d t (value b) → Jump t w (value b) (value c) (value a) (value j)
+    → Aside o d e b c v a j p → ⊥
+nowhere o d e t w b c v a j p (inl (_, more, less)) (inl (_, _, beyond, _)) (inl (_, _, _, reached), (_, (near, _)), _, _, _) =
+    beyond (RR.lin (reached && rat_mono _ _ (below (leb 𝟘 d) d e t near more less)) (reify RR.atom) unfold RR.follows in tt)
+nowhere o d e t w b c v a j p (inr (_, more, less)) (inr (_, _, beyond, _)) (inr (_, _, _, reached), (_, (_, near)), _, _, _) =
+    beyond (RR.lin (reached && rat_mono _ _ (above (leb 𝟘 d) d e t near more less)) (reify RR.atom) unfold RR.follows in tt)
+nowhere o d e t w b c v a j p (inl (up, _, _)) (inr (down, _, _, _)) _ = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c v a j p (inr (down, _, _)) (inl (up, _, _, _)) _ = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c v a j p (inl (up, _, _)) (inl _) (inr (down, _, _, _), _, _, _, _) = down (lin up (reify atom) unfold follows in tt)
+nowhere o d e t w b c v a j p (inr (down, _, _)) (inr _) (inl (up, _, _, _), _, _, _, _) = down (lin up (reify atom) unfold follows in tt)
+
+-- The answer p of the program is the one for d itself.
+pub itself : (o t w : ℚ) (d b c v a j : ℕ) (p : Result Profile check-Error) → Nearer (value d) t (value b)
+    → Jump t w (value b) (value c) (value a) (value j) → Answer o d b c v a j p → Exact d b c v a j p
+itself o t w d b c v a j (Ok p) n jump (input, safe, inl own) = (input, safe, own)
+itself o t w d b c v a j (Ok p) n jump (input, safe, inr (e, aside, _)) = absurd (nowhere o _ e t w b c v a j p n jump aside)
+itself o t w d b c v a j (Err InvalidInput) n jump bad = bad
+itself o t w d b c v a j (Err TrajectoryDuration) n jump long = long
+
+time : Profile → ℝ
+time q = F q.0 ⊕ F q.0 ⊕ F q.1 ⊕ F q.2 ⊕ F q.3 ⊕ F q.3 ⊕ F q.4
+
+lasting : (q : Profile) → (0 // 1) ≤ total q.0 q.1 q.2 q.3 q.4 → zero ⊑ time q
+unfolding time
+lasting q t0 =
+    let to : rat {R = ℝ} (total q.0 q.1 q.2 q.3 q.4) ≡ time q = simp (rat-add) refl in
+    let up : rat {R = ℝ} (0 // 1) ⊑ time q = rw (← to) (rat_mono _ _ t0) in
+    RR.lin up (reify RR.atom) unfold RR.follows in tt
+
+none : (o t w : ℚ) (d b c v a j : ℕ) (p : Result Profile check-Error) (g : ℚ) (q : Profile) → Nearer (value d) t (value b)
+    → Jump t w (value b) (value c) (value a) (value j) → Answer o d b c v a j p → Bound p g → Saves q g
+    → (0 // 1) ≤ total q.0 q.1 q.2 q.3 q.4 → ExactAt (value d) b c v a j q → ⊥
+unfolding time
+none o t w d b c v a j p g q n jump own is less t0 least =
+    quicker d b c v a j p g q (itself o t w d b c v a j p n jump own) is less (lasting q t0) least
+
+pub unfit : (o t w : ℚ) (d b c v a j : ℕ) (p : Result Profile check-Error) (g : ℚ) (q : Profile) → Nearer (value d) t (value b)
+    → Jump t w (value b) (value c) (value a) (value j) → Answer o d b c v a j p → Bound p g → Saves q g
+    → (0 // 1) ≤ total q.0 q.1 q.2 q.3 q.4 → (x : ℕ) → value x ≡ value d → Answer o x b c v a j (Ok q) → ⊥
+unfit o t w d b c v a j p g q n jump own is less t0 x same (_, _, inl least) =
+    none o t w d b c v a j p g q n jump own is less t0 (subst (λ z. ExactAt z b c v a j q) same least)
+unfit o t w d b c v a j p g q n jump own is less t0 x same (_, _, inr (e, aside, _)) =
+    nowhere o _ e t w b c v a j q n jump (subst (λ z. Aside o z e b c v a j q) same aside)
+
+pub refused : (o t w : ℚ) (d b c v a j : ℕ) (p : Result Profile check-Error) (g : ℚ) (q : Profile) → Nearer (value d) t (value b)
+    → Jump t w (value b) (value c) (value a) (value j) → Answer o d b c v a j p → Bound p g → Saves q g
+    → (0 // 1) ≤ total q.0 q.1 q.2 q.3 q.4 → WordsAt o d b c v a j (Ok q) → ⊥
+refused o t w d b c v a j p g q n jump own is less t0 (e, inl same, least, _, _) =
+    none o t w d b c v a j p g q n jump own is less t0 (subst (λ x. ExactAt (value x) b c v a j q) same least)
+refused o t w d b c v a j p g q n jump own is less t0 (e, inr aside, _, _, _) = nowhere o _ (value e) t w b c v a j q n jump aside

@@ -312,9 +312,24 @@ All six findings were right; none is disputed.
 6. **Fixed: the gaps of `check_joint_modes.py`.** An error after a permutation is judged by itself, `against` checks the reason of `SpeedLimit`, and there are cases for a line that takes too long only together,
    for several errors at once and for two joints over their limits.
 
+## Merge with main (6724f117, with #86 to #89; branch `pc/joint-modes`)
+
+- `motion`'s contract has one clause fewer on the route `position_state`, so one pattern in `joint_modes/proofs/Speed.antt` is shorter. No program or contract of `joint_modes` changed.
+- `statements/` is in main's new form, written again by `tools/statements.py update`. The table of the attacks has the row of `recovery` last, so that main's "first nine rows" stay right.
+- Main had added a second `_number` and `_state` to `python/motion/__init__.py` above the ones that are used. They had no effect and are not kept; its new messages are covered by those of this branch.
+
 ## Tests
 
-RESULTS
+On `pc/joint-modes` after the review and the merge with 6724f117, natively in Docker, all without a failure:
+
+- `bazel build //...` with every proof; `statements.py check` (19 crates); all 16 attack packages and their 12 run tests; `rattle_proofs.sh check` and its own test.
+- All 418 unit tests. One of them had expected the target of a joint that is off to be passed on to C; that changed on purpose (finding 4), and so did the test.
+- `check_joint_modes.py`: 3,027 calls; against Ruckig 1,142 durations and 33,132 states, the worst relative difference 7.8e-13.
+- The nine one-joint programs (`check.py --strict`, the range tests, the edge tests of the seven that have edges), multi_axis, fixed_duration, moving_axes and `recovery` with the
+  comparison to Ruckig, the library against Ruckig, its words, `check_axes.py`, `check_controller.py`, malformed rows and stop accuracy.
+- `stress_library.py` of #86, 50 s: 10,079 cases. `check_repeat.py`: 333 jobs. The library examples in C, C++, Python and Rust.
+
+Not run: the CI workflow on GitHub, `tools/release.py`, the Lean proofs, `tests/pattern_refused.sh` and the other stress scripts of #86.
 
 On `pc/joint-modes` after the merge with b33c35ec and with errors that name the joint, natively in Docker:
 
