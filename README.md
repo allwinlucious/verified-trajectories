@@ -105,7 +105,8 @@ an independent check, through its public API. Speed on the same generated inputs
   than Ruckig's), and the end state of joints already in motion when the limits are very large
   ([details](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
 
-Ruckig also does things that this library does not, such as replanning in a control loop.
+Ruckig also does things that this library does not, such as limits that differ by direction, or a control loop for many
+joints.
 [How the speed was measured](docs/benchmark.md).
 
 ## Use it
@@ -200,7 +201,7 @@ fn main() {
 | **Many joints, from rest to rest** | the fastest move in which all finish together, freely or on a straight line in joint space | [`multi_axis`](rattle/multi_axis/) |
 | **Many joints, already moving** | one common duration, at most one floating-point step later than the earliest that brings all exactly to their targets | [`moving_axes`](rattle/moving_axes/) |
 
-The library covers the first two rows. The others are separate proved solvers, with text programs around them.
+The library covers the first three rows. The others are separate proved solvers, with text programs around them.
 
 ## The spec is the hard part
 
@@ -218,7 +219,8 @@ strict checker passed every answer.
 
 ## What is missing
 
-- No control loop, position limits or collision checks.
+- No position limits or collision checks. The [control loop](docs/library.md#once-per-control-cycle) and its protective stop
+  are for one joint, and nothing is proved about the jump from one motion to the next when its input changes.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
 - A state past a limit is refused, not recovered. The library allows the current state a relative 10⁻¹² past one, and

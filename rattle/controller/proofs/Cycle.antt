@@ -1,0 +1,76 @@
+-- The cycle time and the time of a cycle, as floats.
+from RattleGenerated.Prelude use Bool, ℕ, false, true, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.controller.specs use Paced, Clock
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use finite_between, true_of_T, val_mono
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use le_iff, mul_val
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Class use NotNan, finite_no_nan
+from reals.Rational.Rat use ℚ, abs, computes, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+use reals.Rational.RatLaws as QL
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub low : Float
+low = F.of_bits binary64 4517329193108106637
+
+abbrev pub high : Float
+high = F.of_bits binary64 4652007308841189376
+
+low-value : val low ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+low-value = refl
+
+high-value : val high ≡ nat 1000
+unfolding val computes
+high-value = refl
+
+pub in-range : (x : Float) → F.le low x ≡ true → F.le x high ≡ true → Paced x
+in-range x lower upper =
+    let finite = finite_between low high x tt tt lower upper in
+    (finite,
+     lin (val_mono low x tt finite lower & low-value) (reify atom) unfold follows in tt,
+     lin (val_mono x high finite tt upper & high-value) (reify atom) unfold follows in tt)
+
+pub range-of : (x : Float) → Paced x → (F.le low x ≡ true) × (F.le x high ≡ true)
+range-of x h =
+    (true_of_T _ ((le_iff low x tt h.0).1 (lin (h.1 & low-value) (reify atom) unfold follows in tt)),
+     true_of_T _ ((le_iff x high h.0 tt).1 (lin (h.2 & high-value) (reify atom) unfold follows in tt)))
+
+pub paced-pos : (x : Float) → Paced x → Q0 ≺ val x
+paced-pos x h back = lin (back & h.1) (reify atom) unfold follows in tt
+
+-- The product count · δ, as `follow` computes it.
+pub clock : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → Paced δ → Clock k δ (F.mul binary64 (F.of_int binary64 (pos k)) δ)
+clock k δ small paced =
+    let whole = of_int_exact (pos k) small in
+    let x = F.of_int binary64 (pos k) in
+    let is : val x ≡ nat k = whole.1 in
+    let k0 : Q0 ≼ nat k = QL.//_nonneg k 1 in
+    let k1 : nat k ≼ nat (2 ^ 53) = QL.nat_mono k (2 ^ 53) small in
+    let wide : nat (2 ^ 53) ⊠ nat 1000 ≼ nat (2 ^ 1020) = unfold computes in tt in
+    let δ0 : Q0 ≼ val δ = lin (paced.1) (reify atom) unfold follows in tt in
+    let less : Q0 ≼ nat (2 ^ 53) ⊟ nat k = lin k1 (reify atom) unfold follows in tt in
+    let room : Q0 ≼ nat 1000 ⊟ val δ = lin paced.2 (reify atom) unfold follows in tt in
+    let some : Q0 ≼ nat (2 ^ 53) = QL.//_nonneg (2 ^ 53) 1 in
+    let above : nat k ⊠ val δ ≼ nat (2 ^ 1020) =
+        lin (less ✕ δ0 & some ✕ room & wide) (reify atom) unfold follows in tt in
+    let below : Q0 ≼ nat k ⊠ val δ = lin (k0 ✕ δ0) (reify atom) unfold follows in tt in
+    let size : abs (nat k ⊠ val δ) ≼ nat (2 ^ 1020) =
+        O.abs-≤ ℚ_algebra _ _ above
+            (lin (below & QL.//_nonneg (2 ^ 1020) 1) (reify atom) unfold follows in tt) in
+    let range = in_range (val x ⊠ val δ) (subst (λ z. abs (z ⊠ val δ) ≼ nat (2 ^ 1020)) (sym is) size) in
+    let v = mul_val binary64 x δ whole.0.0 paced.0 range in
+    (v.0, v.1 ∙ ap (λ z. fl binary64 (z ⊠ val δ)) is)
+
+pub clock-number : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → Paced δ
+    → NotNan (F.mul binary64 (F.of_int binary64 (pos k)) δ)
+unfolding RattleSep.Proofs.Ieee.Class.is_finite
+clock-number k δ small paced = finite_no_nan _ (clock k δ small paced).0

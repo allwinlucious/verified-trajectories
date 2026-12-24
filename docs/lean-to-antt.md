@@ -357,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:240-252](../rattle/brake/specs/Lib.antt#L240-L252)
+[rattle/brake/specs/Lib.antt:248-260](../rattle/brake/specs/Lib.antt#L248-L260)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0

@@ -24,10 +24,11 @@ another trajectory library. Which agent built and which reviewed each crate is i
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
-`ErrorInvalidInput` instead. All but `brake` are
-a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) and [`ffi`](../rattle/ffi/) are
-the one-axis library over the solvers and its C interface. The contracts of `ffi` say that each C function gives the
-library's answer; that a C caller's pointers are good is assumed.
+`ErrorInvalidInput` instead. Each is
+a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
+the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it, and
+[`ffi`](../rattle/ffi/) the C interface of both. The contracts of `ffi` say that each C function gives the library's
+answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/NOTES.md) is proved

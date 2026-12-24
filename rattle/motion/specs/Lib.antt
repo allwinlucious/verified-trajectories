@@ -1,10 +1,12 @@
 pub mod Axes
+pub mod Stop
 
 -- What `plan`, `sample` and `duration` of the motion library promise. Everything here is over
 -- the rationals: each binary64 word stands for its exact value.
 from RattleGenerated.Prelude use
     Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, neg
+from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from std.Bool use cond
@@ -506,7 +508,8 @@ Scaled k j w = (Zero k × (w ≡ j)) ⊎ ((¬ (Zero k)) × (w ≡ k % 9223372036
 abbrev pub Held : Float → Float → Float → Type 0
 Held t r k = T (fits binary64 t) × T (fits binary64 r) × T (fits binary64 k)
 
--- scurve's answer for the fastest change of velocity.
+-- scurve's answer for the fastest change of velocity. It knows nothing of the accelerations, so it answers, and
+-- refuses, only inputs without them.
 abbrev pub SweptSolved : input-Input → Result (Option (Float × Float × Float)) sc-Error → Type 1
 SweptSolved i r = SweptAnswer i.current.v i.target.v i.limits.a_max i.limits.j_max (from_bits 0) r
 
@@ -852,3 +855,46 @@ Always i tr =
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
 Safe i (Ok tr) = Always i tr × Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
 Safe i (Err e) = ⊤
+
+-- ---- Reading a motion once per control cycle.
+
+-- The time k·δ, exactly.
+abbrev pub moment : ℕ → ℕ → ℚ
+moment k cycle = (k // (2 ^ 0)) ⊠ value cycle
+
+abbrev pub SampledCycle : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+SampledCycle tr k cycle (Ok out) =
+    Time (to_bits cycle) × Scale tr × Given out tr (exact tr (moment k (to_bits cycle))) × Wellformed tr
+SampledCycle tr k cycle (Err InvalidInput) =
+    (¬ (Wellformed tr))
+    ⊎ ((¬ (Time (to_bits cycle)))
+       ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits cycle) × Beyond tr (exact tr (moment k (to_bits cycle))))))
+SampledCycle tr k cycle (Err TrajectoryDuration) = ⊥
+
+-- The time k·δ is at or past the end of the motion, or before it.
+abbrev pub Ended : sample-Trajectory → ℕ → Float → Type 0
+Ended tr k cycle = length-of tr ≼ value tr.j ⊠ moment k (to_bits cycle)
+
+abbrev pub Underway : sample-Trajectory → ℕ → Float → Type 0
+Underway tr k cycle = value tr.j ⊠ moment k (to_bits cycle) ≺ length-of tr
+
+-- A sample at k·δ is within every bound that the motion keeps to.
+abbrev pub CycleBounds : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+CycleBounds tr k cycle (Ok out) =
+    ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+    × ((V : ℚ) → Speeds tr V → Unramped tr (moment k (to_bits cycle)) → Size (value (to_bits out.v)) V)
+CycleBounds tr k cycle (Err e) = ⊤
+
+-- For a target of binary64 numbers.
+abbrev pub Fit-target : input-Input → Type 0
+Fit-target i = T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
+
+-- A sample at k·δ, at or past the end, is the target, as `Holds-target` says, for k > 0 and δ > 0.
+abbrev pub CycleArrives : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+CycleArrives tr k cycle (Ok out) =
+    (i : input-Input) → Fit-target i → Holds-exact i tr → 0 < k → IsFinite cycle → Q0 ≺ val cycle → Ended tr k cycle
+    → (value (to_bits out.a) ≡ a-target i)
+      × (a-target i ≡ Q0
+         → (value (to_bits out.v) ≡ v-target i)
+           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+CycleArrives tr k cycle (Err e) = ⊤
