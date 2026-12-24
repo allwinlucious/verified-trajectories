@@ -8,9 +8,11 @@ AnTT. Everything is proved: no axioms, no unproved modules.
 **The promise,** `Moving`:
 
 - Every joint gets a row of [`fixed_duration`](../fixed_duration/NOTES.md) for the same `t`: within its limits at every
-  instant, on target within `2⁻⁴⁶ V (t + 2⁻¹⁰²²)`. The duration is the same number for all, not up to rounding.
+  instant, on target within `2⁻⁴⁶ V (t + 2⁻¹⁰²²)`. The duration is the same number for all, not up to rounding, and it
+  is never too short for the speed change of a joint.
 - No real number that is a common duration of exact motions is at most the binary64 number just below `t`
-  (`Passed qs t`).
+  (`Passed qs t`). This bounds `t` on one side only. It can be earlier than every exact common duration, when each joint
+  ends within its tolerance without one ([examples](../../spec/fixed-duration.md#several-joints)).
 - `ErrorTrajectoryDuration` means that every common duration is more than `7000 s`, `ErrorInvalidInput` that there is no
   joint or a number is outside the range.
 
@@ -26,9 +28,11 @@ words by `far_words` and `near_words` in `Gaps.antt`). So everything between two
 
 ## Tests
 
-[`tests/check_fixed_duration.py`](../../tests/check_fixed_duration.py) judges every answer in 60-digit arithmetic: the row
-of each joint, and that no common duration is earlier. 1500 cases with 1 to 12 joints pass: 1318 motions, 178 refused
-as too long, 4 invalid. Six unit tests show that it refuses wrong answers.
+[`tests/check_fixed_duration.py`](../../tests/check_fixed_duration.py) decides every answer exactly: the row of each joint,
+and that no common duration is earlier. For that it needs a chain of fractions from 0 up to the answer, each blocked
+together with the next one, for one joint and one reason. 1500 cases with 1 to 12 joints pass: 1318 motions, 178 refused
+as too long, 4 invalid. [Its tests](../../tests/test_fixed_duration_checker.py) show that it refuses wrong answers, also
+those that are wrong by one binary64 number.
 
 On the 1496 valid cases [Ruckig](../../oracle/ruckig/), through its public API, gives the same duration to `1e-9` in 1311.
 It gives an error in 169, of which 167 are refused here too. In 11 it takes more than `7000 s`, which is refused here.

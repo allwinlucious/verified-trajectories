@@ -59,6 +59,8 @@ class JointMotion:
     def __post_init__(self):
         t, p, v, a = Fraction(0), Fraction(self.position), Fraction(self.velocity), Fraction(0)
         self.knots = [(t, p, v, a)]
+        if not all(d >= 0 for d, _ in self.phases):
+            raise ValueError(f"a phase has a negative duration: {[float(d) for d, _ in self.phases]}")
         self.phases = [(d, u) for d, u in self.phases if d > 0]
         for duration, jerk in self.phases:
             s, u = Fraction(duration), Fraction(jerk)

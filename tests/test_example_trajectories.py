@@ -3,16 +3,15 @@ import json
 import sys
 import tempfile
 import unittest
-from decimal import localcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests")]
 
-from check_fixed_duration import DIGITS, check_moving  # noqa: E402
+from check_fixed_duration import check_moving  # noqa: E402
 from check_multi_axis import check_line  # noqa: E402
 
-from shared.planner import Limits, State, VerifiedPlanner  # noqa: E402
+from shared.planner import JointMotion, Limits, State, VerifiedPlanner  # noqa: E402
 from shared.timeline import Move, Timeline  # noqa: E402
 
 ANSWERS = ROOT / "examples" / "rail" / "answers.json"
@@ -93,8 +92,7 @@ class RecordedAnswers(unittest.TestCase):
             _, count, *numbers = line.split()
             numbers = list(map(float, numbers))
             joints = [tuple(numbers[6 * i:6 * i + 6]) for i in range(int(count))]
-            with self.subTest(line=line[:60]), localcontext() as context:
-                context.prec = DIGITS
+            with self.subTest(line=line[:60]):
                 self.assertEqual(check_moving(joints, answer.split()), "ok")
             d, v0, vf, v, a, j = zip(*joints)
             limits = Limits(v, a, j)
@@ -106,6 +104,20 @@ class RecordedAnswers(unittest.TestCase):
             changed.answers["moving_axes"][line] = " ".join(words)
             with self.assertRaises(AssertionError):
                 plan(changed).check([(-10, 10)] * len(d))
+
+    def test_a_negative_phase_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "negative"):
+            JointMotion(0.0, 0.0, [(1.0, 0.0), (-1.0, 0.0)])
+        path = ROOT / "examples" / "gantry" / "answers.json"
+        planner = VerifiedPlanner(path)
+        line, answer = next(iter(planner.answers["moving_axes"].items()))
+        words = answer.split()
+        words[2] = "0.001"                                  # less than the ramps take, so the cruise is negative
+        planner.answers["moving_axes"][line] = " ".join(words)
+        _, _, *numbers = line.split()
+        d, v0, vf, *limits = zip(*[map(float, numbers[i:i + 6]) for i in range(0, len(numbers), 6)])
+        with self.assertRaisesRegex(ValueError, "negative"):
+            planner.plan(State((0,) * len(d), v0), State(d, vf), Limits(*limits))
 
     def test_backward_moves_mirror_forward_ones(self):
         line = next(line for p, line in self.lines if p == "position_jerk")

@@ -4,11 +4,10 @@
     python tests/check_fixed_duration.py cases-moving [N] > build/moving_axes.txt      several joints
     python tests/check_fixed_duration.py check CASES RESULTS
     python tests/check_fixed_duration.py sync CASES > build/moving_axes_sync.txt       the moves, for oracle/ruckig
-    python tests/check_fixed_duration.py against CASES RESULTS RUCKIG                  our durations and Ruckig's
+    python tests/check_fixed_duration.py against CASES RESULTS RUCKIG                  the durations and Ruckig's
 
-Every number of an answer is read as the binary64 value it prints, and the motion is checked as exact
-fractions. Whether a duration is possible is worked out here on its own, to 60 digits, from the nearest and
-the furthest end that a motion of the duration has.
+Every number of an answer is read as the binary64 value it prints, and everything is decided exactly, on fractions
+and signs of p + q sqrt(a) + r sqrt(b). There is no tolerance but the ones that the spec states.
 """
 import math
 import multiprocessing
@@ -24,8 +23,8 @@ from common import INVALID, TOO_LONG, rows
 IMPOSSIBLE = "ErrorImpossible"
 L_LO, L_HI = 1e-6, 1e9
 T_HI = 7000.0
-DIGITS = 60
-FUZZ = Decimal(10) ** -45                       # the error of this file's own arithmetic, relative
+DIGITS = 60                                     # of the numbers that cases are made from; no check uses them
+HALVINGS = 1200                                 # see common_duration
 
 
 def scale(v, t):
@@ -34,45 +33,123 @@ def scale(v, t):
 
 # --- which durations are possible ---------------------------------------------------------------------
 
+def sign(p, q=0, a=0, r=0, b=0):
+    """The sign of p + q sqrt(a) + r sqrt(b), exactly."""
+    if r and b:
+        left, right = sign(p, q, a), sign(r)
+        return left * sign(p * p + q * q * a - r * r * b, 2 * p * q, a) if left * right < 0 else left or right
+    if q and a:
+        left, right = sign(p), sign(q)
+        return left * sign(p * p - q * q * a) if left * right < 0 else left or right
+    return (p > 0) - (p < 0)
+
+
 def ramp_time(w, a, j):
-    """The least time of the speed change w >= 0."""
-    return 2 * (w / j).sqrt() if j * w <= a * a else w / a + a / j
+    """(p, q, x): the least time p + q sqrt(x) of the speed change w >= 0."""
+    return (Q(0), 2, w / j) if j * w <= a * a else (w / a + a / j, 0, Q(0))
 
 
-def furthest(v0, vf, v, a, j, t):
-    """The furthest end of a motion of the duration t, or None if t is too short for the speed change."""
-    low, high = max(v0, vf), v
-    ramps = lambda m: ramp_time(m - v0, a, j) + ramp_time(m - vf, a, j)
-    if ramps(low) > t * (1 + FUZZ):
-        return None
-    if ramps(high) > t:
-        # The peak whose two ramps take the whole time.
-        for _ in range(190):
+def short(joint, t):
+    """Whether t is less than the least time of the speed change."""
+    _, v0, vf, _, a, j = joint
+    p, q, x = ramp_time(abs(vf - v0), a, j)
+    return sign(t - p, -q, x) < 0
+
+
+def furthest(joint, t):
+    """(p, q, x, r, y): the furthest end p + q sqrt(x) + r sqrt(y) of a motion of the duration t that is not short."""
+    _, v0, vf, v, a, j = joint
+    top, gap, full = max(v0, vf), abs(vf - v0), a * a / j       # the last speed change without a hold is `full`
+    (p1, q1, x1), (p2, q2, x2) = ramp_time(v - v0, a, j), ramp_time(v - vf, a, j)
+    if sign(t - p1 - p2, -q1, x1, -q2, x2) >= 0:                # time for both ramps through the speed limit
+        return v * t - ((v - v0) * p1 + (v - vf) * p2) / 2, -(v - v0) * q1 / 2, x1, -(v - vf) * q2 / 2, x2
+    # Otherwise the peak is top + y, whose two ramps (over y and over y + gap) take exactly t.
+    if t >= 3 * a / j + (full + gap) / a:                       # both hold
+        y = (a * (t - 2 * a / j) - gap) / 2
+        return (top + y) * t - sum(w * (w / a + a / j) for w in (y, y + gap)) / 2, 0, 0, 0, 0
+    if gap >= full or sign(t - 2 * a / j, -2, (full - gap) / j) > 0:
+        # Only the longer one holds. The other rises for (z - 1) a / j, with z = sqrt(zz).
+        zz = j / a * (t - gap / a)
+        y, yz = full * (zz + 1), -2 * full                      # y + yz z, and so on
+        w = y + gap
+        work, work_z = (w * w + yz * yz * zz) / a + w * a / j, 2 * w * yz / a + yz * a / j
+        fall, fall_z = full * a / j * (-3 * zz - 1), full * a / j * (zz + 3)
+        return (top + y) * t - work / 2 - fall, yz * t - work_z / 2 - fall_z, zz, 0, 0
+    if not t:
+        return Q(0), 0, 0, 0, 0
+    long = t / 4 + gap / (t * j)                                # neither does: the two rises are rational
+    brief = t / 2 - long
+    return (top + j * brief * brief) * t - j * (long ** 3 + brief ** 3), 0, 0, 0, 0
+
+
+def mirror(joint):
+    d, v0, vf, *limits = joint
+    return (-d, -v0, -vf, *limits)
+
+
+def beyond(joint, t, margin=0):
+    """Whether every motion of the duration t, which is not short, ends more than `margin` before the target."""
+    p, q, x, r, y = furthest(joint, t)
+    return sign(joint[0] - margin - p, -q, x, -r, y) > 0
+
+
+def reason(joint, t, margin=0):
+    """Why no motion of the duration t ends within `margin` of the target, or None if one does."""
+    joint, t = tuple(map(Q, joint)), Q(t)
+    if short(joint, t):
+        return "short"
+    return "far" if beyond(joint, t, margin) else "near" if beyond(mirror(joint), t, margin) else None
+
+
+def blocked_sets(joint):
+    """Tests for three sets of durations that together are the impossible ones. Each set is open and has no gaps.
+
+    That is why the durations that are too short count as `far` or `near` if the least possible one is that."""
+    joint = tuple(map(Q, joint))
+    d, v0, vf, _, a, j = joint
+    p, q, x = ramp_time(abs(vf - v0), a, j)
+    first = sign(d - (v0 + vf) / 2 * p, -(v0 + vf) / 2 * q, x)  # the one end of the least time, against the target
+    return (lambda t: first == 0 and short(joint, t),
+            lambda t: first > 0 if short(joint, t) else beyond(joint, t),
+            lambda t: first < 0 if short(joint, t) else beyond(mirror(joint), t))
+
+
+def common_duration(joints, end=T_HI):
+    """None if no real number in [0, end] is a duration that every joint can make, else about where one is.
+
+    None is a proof. It takes fractions 0 = t0 < t1 < ... < end, each with its neighbour in one of the blocked
+    sets, which have no gaps. If there is no common duration then such fractions exist, because the sets are open.
+    They are looked for by bisection, down to end / 2**HALVINGS. Sets that overlap by less than that would give an
+    answer other than None by mistake, so the error is on the side of refusing."""
+    sets = [test for joint in joints for test in blocked_sets(joint)]
+    t, end = Q(0), Q(end)
+    while True:
+        here = [test for test in sets if test(t)]
+        if not here:
+            return t
+        if any(test(end) for test in here):
+            return None
+        others = [test for test in sets if test not in here]
+        low, high = t, end                       # blocked by one of `here`, and by none of them
+        for step in range(1, HALVINGS + 1):
             mid = (low + high) / 2
-            low, high = (mid, high) if ramps(mid) <= t else (low, mid)
-        high = low
-    m = high
-    return m * t - ((m - v0) * ramp_time(m - v0, a, j) + (m - vf) * ramp_time(m - vf, a, j)) / 2
-
-
-def reachable(joint, t):
-    """(nearest, furthest) end of a motion of the duration t, or None."""
-    _, v0, vf, v, a, j = (+Decimal(x) for x in joint)
-    t = +Decimal(t)
-    far = furthest(v0, vf, v, a, j, t)
-    return None if far is None else (-furthest(-v0, -vf, v, a, j, t), far)
-
-
-def miss(joint, t):
-    """How far the target is from what the duration reaches: 0 if possible, None if the time is too short."""
-    ends = reachable(joint, t)
-    if ends is None:
-        return None
-    d = Decimal(joint[0])
-    return max(ends[0] - d, d - ends[1], Decimal(0))
+            low, high = (mid, high) if any(test(mid) for test in here) else (low, mid)
+            if step % 60 == 0:
+                if any(test(low) for test in others):
+                    break
+                if not any(test(high) for test in others):
+                    return high
+        else:
+            return high
+        t = low
 
 
 # --- cases ----------------------------------------------------------------------------------------------
+
+def to_float(p, *roots):
+    number = lambda x: Decimal(Q(x).numerator) / Decimal(Q(x).denominator)
+    return float(sum((number(q) * number(x).sqrt() for q, x in zip(roots[::2], roots[1::2])), number(p)))
+
 
 def joint_case(rng, family):
     log = lambda lo, hi: 10.0 ** rng.uniform(lo, hi)
@@ -122,17 +199,17 @@ def fixed_cases(n=6000, seed=1):
         context.prec = DIGITS
         while len(out) < n:
             v0, vf, v, a, j = joint_case(rng, rng.choice(("ordinary",) * 6 + ("wide", "round")))
-            least = float(ramp_time(abs(Decimal(vf) - Decimal(v0)), Decimal(a), Decimal(j)))
+            least = to_float(*ramp_time(abs(Q(vf) - Q(v0)), Q(a), Q(j)))
             whole = v / a + a / j
             t = rng.choice((least, least * (1 + 10.0 ** rng.uniform(-15, 0)), least + whole * 10.0 ** rng.uniform(-3, 1),
                             whole * 10.0 ** rng.uniform(-3, 1)))
             if not 0 <= t <= T_HI:
                 continue
-            ends = reachable((0.0, v0, vf, v, a, j), t)
-            if ends is None:
+            joint = tuple(map(Q, (0.0, v0, vf, v, a, j)))
+            if short(joint, Q(t)):
                 d = v * t * rng.uniform(-1, 1)
             else:
-                near, far = map(float, ends)
+                near, far = 0.0 - to_float(*furthest(mirror(joint), Q(t))), to_float(*furthest(joint, Q(t)))
                 d = rng.choice((near, far, near + (far - near) * rng.random(), near + (far - near) * rng.random(),
                                 near + (far - near) * rng.random(), v * t * rng.uniform(-1, 1)))
                 d += rng.choice((0.0, 0.0, 1.0, -1.0)) * v * t * 10.0 ** rng.uniform(-17, -10)
@@ -193,6 +270,7 @@ def check_row(joint, t, row):
     """Every guarantee of a row, exactly."""
     d, v0, vf, v, a, j = map(Q, joint)
     assert all(map(math.isfinite, row)), "nonfinite number"
+    assert not short(tuple(map(Q, joint)), Q(t)), "the duration is too short for the speed change"
     e, r, h, q, g, k = map(Q, row)
     c = Q(t) - e - (2 * r + h) - (2 * q + g)
     assert min(e, r, h, q, g) >= 0, "negative time"
@@ -211,58 +289,17 @@ def check_row(joint, t, row):
 def check_fixed(numbers, tokens):
     *joint, t = numbers
     status, *row = tokens
-    assert len(row) == 6, "malformed answer"
+    assert len(row) == 6 and (status == "ok" or row == ["0"] * 6), "malformed answer"
     valid = valid_joint(joint) and valid_duration(t)
     assert (status == INVALID) == (not valid), f"{status}: the input is {'valid' if valid else 'invalid'}"
     if not valid:
         return status
-    gap = miss(joint, t)
-    room = to_decimal(scale(joint[3], t))
     if status == IMPOSSIBLE:
-        assert gap is None or gap > room / 2**47, "refused a duration that is possible"
+        assert reason(joint, t, scale(joint[3], t) / 2**47), "refused a duration that is possible"
     else:
         assert status == "ok", "unknown status"
         check_row(joint, t, list(map(float, row)))
-        assert gap is not None and gap <= room / 2**46 * (1 + Decimal(2) ** -20), "this duration is impossible"
     return status
-
-
-def to_decimal(x):
-    return Decimal(x.numerator) / Decimal(x.denominator)
-
-
-def reason(joint, t):
-    """Why the joint has no motion of the duration t, or None if it has one."""
-    ends = reachable(joint, t)
-    if ends is None:
-        return "short"
-    d = Decimal(joint[0])
-    return "far" if d > ends[1] else "near" if d < ends[0] else None
-
-
-def common_duration(joints, end=Decimal(T_HI)):
-    """The first duration up to `end` at which every joint is possible, to about 45 digits, or None.
-
-    The impossible durations of one reason have no gaps. So a joint that is impossible at t and at `end` for
-    the same reason is impossible in between, and otherwise bisection finds where it stops to be."""
-    at_end = [reason(joint, end) for joint in joints]
-    t = Decimal(0)
-    while True:
-        now = [reason(joint, t) for joint in joints]
-        if any(why and why == later for why, later in zip(now, at_end)):
-            return None
-        if not any(now):
-            return t
-        joint, why = next((joint, why) for joint, why in zip(joints, now) if why)
-        if why == "short":
-            _, v0, vf, _, a, j = map(Decimal, joint)
-            t = ramp_time(abs(vf - v0), a, j) * (1 + FUZZ)
-            continue
-        low, high = t, end
-        for _ in range(150):
-            mid = (low + high) / 2
-            low, high = (mid, high) if reason(joint, mid) == why else (low, mid)
-        t = high
 
 
 def check_moving(joints, tokens):
@@ -272,8 +309,7 @@ def check_moving(joints, tokens):
     if status != "ok":
         assert status in (INVALID, TOO_LONG) and int(count) == 0 and not numbers, "malformed error"
         if status == TOO_LONG:
-            best = common_duration(joints)
-            assert best is None or best > Decimal(T_HI) * (1 - FUZZ), "refused, but there is a common duration"
+            assert common_duration(joints) is None, "refused, but there is a common duration"
         return status
     assert int(count) == len(joints) and len(numbers) == 1 + 6 * len(joints), "incomplete answer"
     t, *values = map(float, numbers)
@@ -283,9 +319,7 @@ def check_moving(joints, tokens):
             check_row(joint, t, values[6 * index:6 * index + 6])
         except AssertionError as error:
             raise AssertionError(f"joint {index}: {error}") from None
-    before = Decimal(math.nextafter(t, 0.0))
-    best = None if t == 0 else common_duration(joints, before)
-    assert best is None or best * (1 + FUZZ) > before, "a common duration is earlier"
+    assert t == 0 or common_duration(joints, math.nextafter(t, 0.0)) is None, "a common duration is earlier"
     return status
 
 
@@ -311,9 +345,7 @@ def verdict(job):
     case_id, case, tokens = job
     try:
         assert case is not None, "unknown or repeated case"
-        with localcontext() as context:
-            context.prec = DIGITS
-            return (case[0], check_line(*case, tokens)), None
+        return (case[0], check_line(*case, tokens)), None
     except (AssertionError, ValueError) as error:
         return None, f"{case_id}: {error}"
 
@@ -331,45 +363,61 @@ def check(case_path, result_path):
     print(f"{len(expected)} cases, {len(failures)} failures")
     for failure in failures[:20]:
         print(failure)
-    return not failures
+    return bool(expected) and not failures
+
+
+def valid_moves(case_path):
+    return {case_id: joints for case_id, (_, joints) in read_cases(case_path).items()
+            if joints and all(map(valid_joint, joints))}
 
 
 def write_sync(case_path, stream):
-    for case_id, (_, joints) in read_cases(case_path).items():
-        if joints and all(map(valid_joint, joints)):
-            axes = (f"{d!r} {v0!r} 0.0 {vf!r} 0.0 {v!r} {a!r} {j!r}" for d, v0, vf, v, a, j in joints)
-            stream.write(f"{case_id} sync {len(joints)} {' '.join(axes)}\n")
+    for case_id, joints in valid_moves(case_path).items():
+        axes = (f"{d!r} {v0!r} 0.0 {vf!r} 0.0 {v!r} {a!r} {j!r}" for d, v0, vf, v, a, j in joints)
+        stream.write(f"{case_id} sync {len(joints)} {' '.join(axes)}\n")
+
+
+def versus(joints, answer, code, duration, *ends):
+    """(what the comparison with one result of Ruckig says, whether that is a failure)."""
+    status, _, *numbers = answer
+    if int(code) < 0:
+        return f"Ruckig has an error, the answer here: {status}", False
+    theirs, reached = float(duration), list(map(float, ends[::3]))
+    if not (0 <= theirs < math.inf and len(ends) == 3 * len(joints) and all(map(math.isfinite, reached))):
+        return "Ruckig's result is malformed", True
+    if status == TOO_LONG:
+        return ("refused here, and Ruckig takes more than 7000 s", False) if theirs > T_HI else (
+            "refused here, but Ruckig does not take more than 7000 s", True)
+    if status != "ok":
+        return f"{status} for a valid move", True
+    if abs(float(numbers[0]) - theirs) <= 1e-9 * theirs:
+        return "the same duration to 1e-9", False
+    if float(numbers[0]) < theirs:
+        return "shorter here", False
+    missed = any(abs(Q(p) - Q(joint[0])) > scale(joint[3], theirs) / 2**46 for joint, p in zip(joints, reached))
+    return ("Ruckig is shorter and misses a target", False) if missed else ("Ruckig is shorter", True)
 
 
 def against(case_path, result_path, ruckig_path):
-    """A shorter duration of Ruckig, or one that we refuse, must come with a missed target or more than 7000 s."""
-    cases = read_cases(case_path)
-    ours = {case_id: tokens for _, (case_id, *tokens) in rows(result_path)}
-    tally, failures = Counter(), []
-    for _, (case_id, code, duration, *ends) in rows(ruckig_path):
-        status, _, *numbers = ours[case_id]
-        theirs = float(duration)
-        if int(code) < 0:
-            tally[f"Ruckig has an error, ours: {status}"] += 1
-        elif status != "ok":
-            tally["refused here, and Ruckig takes more than 7000 s" if theirs > T_HI else "WRONG"] += 1
-            if theirs <= T_HI:
-                failures.append(f"{case_id}: {status}, but Ruckig takes {theirs}")
-        elif abs(float(numbers[0]) - theirs) <= 1e-9 * theirs:
-            tally["the same duration to 1e-9"] += 1
-        elif float(numbers[0]) < theirs:
-            tally["ours is shorter"] += 1
-        else:
-            missed = any(abs(Q(float(p)) - Q(joint[0])) > scale(joint[3], theirs) / 2**46
-                         for joint, p in zip(cases[case_id][1], ends[::3]))
-            tally["Ruckig is shorter and misses a target" if missed else "WRONG"] += 1
-            if not missed:
-                failures.append(f"{case_id}: ours {numbers[0]}, Ruckig {theirs}")
+    """Every valid move needs both results. A shorter duration of Ruckig, or any for a move that is refused here,
+    must come with a missed target or more than 7000 s."""
+    moves = valid_moves(case_path)
+    answers = {case_id: tokens for _, (case_id, *tokens) in rows(result_path)}
+    ruckig = {case_id: tokens for _, (case_id, *tokens) in rows(ruckig_path)}
+    tally, failures = Counter(), [f"{case_id}: not a valid move" for case_id in ruckig if case_id not in moves]
+    for case_id, joints in moves.items():
+        if case_id not in answers or case_id not in ruckig:
+            failures.append(f"{case_id}: no result {'here' if case_id not in answers else 'of Ruckig'}")
+            continue
+        what, wrong = versus(joints, answers[case_id], *ruckig[case_id])
+        tally[what] += 1
+        if wrong:
+            failures.append(f"{case_id}: {what}: {' '.join(answers[case_id][:3])} against {' '.join(ruckig[case_id][:2])}")
     for what, count in tally.most_common():
         print(f"{count:6} {what}")
     for failure in failures[:20]:
         print(failure)
-    return not failures
+    return bool(moves) and not failures
 
 
 if __name__ == "__main__":

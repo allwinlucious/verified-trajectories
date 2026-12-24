@@ -8,7 +8,7 @@
 **Planned by this repository's verified binary [`moving_axes`](../../rattle/moving_axes/NOTES.md)**, one call per move. The
 gripper doesn't stop above the boxes: it passes those points while already moving up or down, which rounds the corners
 of its path, and it passes the middle of each crossing at full speed. All three axes take exactly the same time for each
-move, and no common duration is shorter, to one binary64 number.
+move. That time is at most one binary64 number later than the shortest one in which all three can end exactly on target.
 
 The middle point is there for the lift. It starts a crossing rising and ends it descending, and the planner limits
 speed, acceleration and jerk, but **not where an axis goes on the way**. Without that point the lift would spend the time

@@ -64,7 +64,7 @@
 </picture>
 </a>
 
-<b>Gantry, 3 axes</b><br>Planned by our proved <code>moving_axes</code>. It passes points without stopping.
+<b>Gantry, 3 axes</b><br>Planned by the proved <code>moving_axes</code>. It passes points without stopping.
 </td>
 </tr>
 </table>
@@ -211,8 +211,10 @@ durations that agree within a factor `1 + 2⁻⁵²`, not exactly.
 
 Two more bring joints that **already move** to their targets, with zero acceleration at both ends
 ([spec](spec/fixed-duration.md)): [`fixed_duration`](rattle/fixed_duration/NOTES.md) takes one joint there in exactly the
-given time, or says truthfully that this time is impossible, and [`moving_axes`](rattle/moving_axes/NOTES.md) finds the
-earliest time that all joints can share, to one binary64 number.
+given time, or says truthfully that this time is impossible, and [`moving_axes`](rattle/moving_axes/NOTES.md) finds one
+time for all joints. It is at most one binary64 number later than the earliest time in which all can end exactly on target.
+It can be earlier than that, because each joint only has to
+[end within a small tolerance](spec/fixed-duration.md#several-joints).
 
 All twelve take limits below `1e9` and moves of at most
 `7e3 s`, and refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.

@@ -52,13 +52,23 @@ Input: `D, v0, vf, V, A, J, T` in binary64. Accepted: all finite, `V, A, J` in `
 2. At **every instant** the jerk is within `J`, the acceleration within `A` and the speed within `V`. No tolerance.
 3. At the end the acceleration is exactly `0`, the speed is within `2⁻⁴⁷ V` of `vf`, and the position within
    `2⁻⁴⁶ V (T + 2⁻¹⁰²²)` of `D`.
+4. `T` has room for the speed change: some motion of duration exactly `T` goes from `v0` to `vf` (it may end anywhere).
+   In other words `T ≥ rt(abs(vf − v0))`, so a row is never the answer when the reason is `Short`.
+
+Guarantee 4 is there because 1 to 3 alone would let a program stand still when the ramp does not fit. With `D = 0`,
+`v0 = 0`, `vf = 7e-6` and `V = 999999999`, the speed `0` is within `2⁻⁴⁷ V ≈ 7.1e-6` of `vf`, so standing still for `T = 0`
+has guarantees 1 to 3, while the ramp to `vf` takes `8 s` with `A = J = 1e-6`.
 
 **`ErrorImpossible` is truthful, with a margin:** no motion of duration exactly `T` ends anywhere within
 `2⁻⁴⁷ V (T + 2⁻¹⁰²²)` of `D`. The margin is why it does not matter how `D` was rounded in its last digits.
 
-The two answers overlap in one way that the contract does not hide: for a `D` that is out of reach by less than the
-tolerance of guarantee 3, a row is a right answer although no exact motion exists. A row says that the joint arrives
-within that tolerance. It does not say that an exact motion exists.
+**A row does not say that an exact motion to `D` exists.** It says that the joint arrives within the tolerances of
+guarantee 3. When `D` is `Far` or `Near`, but only by about the position tolerance, a row is a right answer all the same.
+
+That tolerance is a share of `V T`, the furthest that a joint at its speed limit gets, and **not of `D`**. It is large
+for a joint whose `A` and `J` are so small that it never gets near `V`. With `D = 1e-6`, `v0 = vf = 0`, `V = 999999999` and
+`A = J = 1e-6`, an exact motion takes at least `3.17 s`, but `2⁻⁴⁶ V T` is `1e-6` at `T = 0.0704 s` already: from there on,
+standing still is a right answer. A `V` that the joint can reach avoids this.
 
 **Why eight phases are enough.** With `v0 ≤ vf`, start from the row that ramps to `vf` at once and stays there. Raising the
 peak above `vf` moves the end continuously up to the furthest one. Waiting at `v0` before the ramp moves it back, down
@@ -78,9 +88,16 @@ for each joint.
 3. **`ErrorTrajectoryDuration` is truthful:** every common duration is more than `7000 s`.
 4. `ErrorInvalidInput` exactly for an input outside the range, or no joint.
 
-`T` can be *earlier* than `T_sync`, and the contract says so: when joints have no exact common duration near `T` but each
-arrives within the tolerance of its row at `T`, `T` is the answer. Example: two joints that can each only pass
-straight through, in times that differ in the 17th digit.
+**Only one side is bounded: `T` can be earlier than `T_sync`,** and nothing says by how little. If every joint arrives
+within the tolerances of its row at `T`, then `T` is a right answer, with or without an exact common duration near it.
+Two examples:
+
+* Two joints that can each only pass straight through, in times that differ in the 17th digit. They may have no exact
+  common duration until much later.
+* One joint with a `V` far beyond what it can reach, as above: `T_sync` is `3.17 s`, and `moving_axes` answers `0.0704 s`,
+  45 times earlier, with a joint that hardly moves.
+
+Guarantee 4 holds here too: `T` is never too short for the speed change of any joint.
 
 **How `T` is found.** Start at `T = 0`. While a joint cannot make `T`, for one of the reasons above, move `T` to the first
 binary64 number at which that joint is no longer impossible *for that reason*, by bisection. Nothing is skipped because
@@ -94,6 +111,8 @@ real number in between, and likewise for `Short` and `Near`.
 * *The search ends next to the furthest row.* Its last step is one binary64 number of the ramp, so the true peak is
   within a few `2⁻⁵² V`, and rounding the ramps down costs a few `2⁻⁵²` of their time. Together this is less than the
   margin `2⁻⁴⁷ V T`.
+* *Room for the speed change:* the shortest ramp from `v0` to `vf`, then the speed `vf` for the rest of `T`, is a motion.
+  So `T` has room exactly when it is not `Short`.
 * *No gaps:* a hold at the peak turns a motion of duration `T` into one of any longer duration, which goes further if the
   peak speed is positive. For a negative peak, the two-ramp displacement is convex in the peak.
 

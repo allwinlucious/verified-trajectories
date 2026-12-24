@@ -1,6 +1,6 @@
 # The verified code
 
-Ten solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Twelve solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested).
 
@@ -48,7 +48,9 @@ against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states wi
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
 [`fixed_duration`](../rattle/fixed_duration/NOTES.md) and [`moving_axes`](../rattle/moving_axes/NOTES.md) are proved against
 [their spec](../spec/fixed-duration.md): any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit,
-zero end accelerations, durations at most `7e3 s`, and truthful errors.
+zero end accelerations, durations at most `7e3 s`, and truthful errors. The common duration has a proved bound on one
+side only: it is at most one binary64 number later than the optimum. It can be earlier, because targets are met within a
+tolerance.
 
 ## One contract in words: velocity control
 

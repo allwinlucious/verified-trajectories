@@ -71,8 +71,9 @@ from Rattle.fixed_duration.specs.Lemmas.Outcome use direct, direct_neg, enough, 
   , waits, k_in, fair', good', v'
 from Rattle.fixed_duration.specs.Lemmas.Ramps use zero_change, ρ
 from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j as j', prod_nonneg, rt, α
+from Rattle.fixed_duration.specs.Lemmas.Turn use room_up
 from Rattle.fixed_duration.specs.Lemmas.Words use nonneg_frac, top
-from Rattle.fixed_duration.specs.Motion use Row
+from Rattle.fixed_duration.specs.Motion use HasRoom, Row
 from Rattle.fixed_duration.specs.Search use Climbed, Enough, Full, Limits, Waited, change, hold, rise, time,
   tolerance, twice_end
 from Rattle.position_jerk_state.specs use F
@@ -151,8 +152,14 @@ mod _ (J A V0 Vf V T D : ℚ) (full : ℕ) (lim : Limits V0 Vf V A J T) (isfull 
   short K J A V0 Vf V T D full ej ea lim isfull up false test refl mod _ (test : Enough (Vf ⊟ V0) A J T true)
   where mod _ (K : Ramp) (ej : j' K ≡ re J) (ea : j' K * α K ≡ re A) where quick : rt K (re Vf - re V0) ≤ re T
   quick =
-  enough K J A V0 Vf V T D full ej ea lim isfull up true test refl base : re Vf ≤ re V0 → (ρ K full 0 ≤ re V0 -
-  re Vf)
+  enough K J A V0 Vf V T D full ej ea lim isfull up true test refl pub room' : HasRoom (re V0) (re Vf) (re V) (
+  re A) (re J) (re T) room' =
+  let go =
+  room_up K (re V0) (re Vf) (re V) (re T) (rat_mono _ _ up) (lin (rat_mono _ _ lim.0 & of_≡ (neg_is V)) (reify
+  atom) unfold follows in
+  tt) (rat_mono _ _ lim.3) quick in
+  subst (λ z. HasRoom (re V0) (re Vf) (re V) z (re J) (re T)) ea (subst (λ z. HasRoom (re V0) (re Vf) (re V) (
+  j' K * α K) z (re T)) ej go) base : re Vf ≤ re V0 → (ρ K full 0 ≤ re V0 - re Vf)
   × (re V0 - re Vf ≤ ρ K full 0 + 𝟘) base le =
   let z =
   zero_change K full (re V) (fair' K J A V0 Vf V T D full ej ea lim isfull) in
@@ -2319,7 +2326,7 @@ mod _ (a j : ℝ) (f u p : ℝ → ℝ) where split : (x y c : ℝ) → (c ≤ x
   λ q r pick. ≤_cases ℝ_algebra c x (λ h. pick (right h)) λ xc. ≤_cases ℝ_algebra y c (λ h. pick (left h)) λ
   cy. pick (across xc cy) in
   (cases _ _ (λ s. s.0), cases _ _ (λ s. s.1), cases _ _ (λ s. s.2), cases _ _ (λ s. s.3), λ w m b h. cases _ _
-  (λ s. s.4 w m b h), λ w m b h. cases _ _ (λ s. s.5 w m b h)) join : (l c h : ℝ) → Segment a j f u p l c →
+  (λ s. s.4 w m b h), λ w m b h. cases _ _ (λ s. s.5 w m b h)) pub join : (l c h : ℝ) → Segment a j f u p l c →
   Segment a j f u p c h → Segment a j f u p l h join l c h first last x y lx xy yh =
   split x y c (λ cx. last x y cx xy yh) (λ yc. first x y lx xy yc) λ xc cy. let s1 =
   first x c lx xc (≤_refl c) in
@@ -4350,6 +4357,216 @@ brisk_neg K v0 vf t b h0 which l0 lf fits =
   tt) (lin (fits & of_≡ x & of_≡ y) (reify atom) unfold follows in
   tt)]
 
+== rattle/fixed_duration/lemmas/Turn.antt
+from Rattle.fixed_duration.specs.Blocks use Brisk
+from Rattle.fixed_duration.specs.Lemmas.Drive use up
+from Rattle.fixed_duration.specs.Lemmas.Motion use join, phase
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, j0, prod_nonneg, rt, rt_eq, shape_of, α
+from Rattle.fixed_duration.specs.Lemmas.Truth use mirror_moves, too_short
+from Rattle.fixed_duration.specs.Motion use Follows, HasRoom
+from Rattle.position_jerk_state.specs.Motion use Segment
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use max, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_mono, ≤_cases
+from std.List use [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+mod _ (v a j v0 r h t : ℝ) (jp : 𝟘 ≤ j) (r0 : 𝟘 ≤ r) (h0 : 𝟘 ≤ h) (full : j * r ≤ a) (fit : r + r + h ≤ t) (
+  low : neg v ≤ v0) (high : v0 + j * r * (r + h) ≤ v) where t2 : ℝ t2 =
+  r + h t3 : ℝ t3 =
+  r + r + h f : ℝ → ℝ f s =
+  j * (s - max (s - r) 𝟘 - max (s - t2) 𝟘 + max (s - t3) 𝟘) u : ℝ → ℝ u s =
+  v0 + ½ * j * (s * s - max (s - r) 𝟘 * max (s - r) 𝟘 - max (s - t2) 𝟘 * max (s - t2) 𝟘 + max (s - t3) 𝟘 * max
+  (s - t3) 𝟘) p : ℝ → ℝ p s =
+  v0 * s + rat (1 // 6) * j * (s * s * s - max (s - r) 𝟘 * max (s - r) 𝟘 * max (s - r) 𝟘 - max (s - t2) 𝟘 * max
+  (s - t2) 𝟘 * max (s - t2) 𝟘 + max (s - t3) 𝟘 * max (s - t3) 𝟘 * max (s - t3) 𝟘) at : (s x1 x2 x3 : ℝ) → max (
+  s - r) 𝟘 ≡ x1 → max (s - t2) 𝟘 ≡ x2 → max (s - t3) 𝟘 ≡ x3 → (f s ≡ j * (s - x1 - x2 + x3))
+  × (u s ≡ v0 + ½ * j * (s * s - x1 * x1 - x2 * x2 + x3 * x3))
+  × (p s ≡ v0 * s + rat (1 // 6) * j * (s * s * s - x1 * x1 * x1 - x2 * x2 * x2 + x3 * x3 * x3)) unfolding f u
+  p at s x1 x2 x3 e1 e2 e3 =
+  rw (e1, e2, e3) (refl, refl, refl) below : (s c : ℝ) → s ≤ c → max (s - c) 𝟘 ≡ 𝟘 below s c le =
+  max-eq_right ℝ _ _ (lin le (reify atom) unfold follows in
+  tt) above : (s c : ℝ) → c ≤ s → max (s - c) 𝟘 ≡ s - c above s c le =
+  max-eq_left ℝ _ _ (lin le (reify atom) unfold follows in
+  tt) eq1 : (s : ℝ) → 𝟘 ≤ s → s ≤ r → (f s ≡ j * s + 𝟘)
+  × (u s ≡ ½ * j * s * s + 𝟘 * s + v0)
+  × (p s ≡ rat (1 // 6) * j * s * s * s + ½ * 𝟘 * s * s + v0 * s + 𝟘) unfolding t2 t3 eq1 s lo hi =
+  let e =
+  at s 𝟘 𝟘 𝟘 (below s r hi) (below s t2 (lin (hi & h0) (reify atom) unfold follows in
+  tt)) (below s t3 (lin (hi & h0 & r0) (reify atom) unfold follows in
+  tt)) in
+  rw (e.0, e.1, e.2) (ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt)) eq2 : (s : ℝ) → r ≤ s → s ≤ t2 → (f s ≡ 𝟘 * s + j * r)
+  × (u s ≡ ½ * 𝟘 * s * s + j * r * s + (v0 - ½ * j * r * r))
+  × (p s ≡ rat (1 // 6) * 𝟘 * s * s * s + ½ * (j * r) * s * s + (v0 - ½ * j * r * r) * s + rat (1 // 6) * j * (
+  r * r * r)) unfolding t2 t3 eq2 s lo hi =
+  let e =
+  at s (s - r) 𝟘 𝟘 (above s r lo) (below s t2 hi) (below s t3 (lin (hi & r0) (reify atom) unfold follows in
+  tt)) in
+  rw (e.0, e.1, e.2) (ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt)) eq3 : (s : ℝ) → t2 ≤ s → s ≤ t3 → (f s ≡ neg j * s + j * (r + t2))
+  × (u s ≡ ½ * neg j * s * s + j * (r + t2) * s + (v0 - ½ * j * (r * r + t2 * t2)))
+  × (p s ≡ rat (1 // 6) * neg j * s * s * s + ½ * (j * (r + t2)) * s * s + (v0 - ½ * j * (r * r + t2 * t2)) * s
+  + rat (1 // 6) * j * (r * r * r + t2 * t2 * t2)) unfolding t2 t3 eq3 s lo hi =
+  let e =
+  at s (s - r) (s - t2) 𝟘 (above s r (lin (lo & h0) (reify atom) unfold follows in
+  tt)) (above s t2 lo) (below s t3 hi) in
+  rw (e.0, e.1, e.2) (ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt)) eq4 : (s : ℝ) → t3 ≤ s → s ≤ t → (f s ≡ 𝟘 * s + 𝟘)
+  × (u s ≡ ½ * 𝟘 * s * s + 𝟘 * s + (v0 + j * r * (r + h)))
+  × (p s ≡ rat (1 // 6) * 𝟘 * s * s * s + ½ * 𝟘 * s * s + (v0 + j * r * (r + h)) * s + rat (1 // 6) * j * (r *
+  r * r + t2 * t2 * t2 - t3 * t3 * t3)) unfolding t2 t3 eq4 s lo hi =
+  let e =
+  at s (s - r) (s - t2) (s - t3) (above s r (lin (lo & h0 & r0) (reify atom) unfold follows in
+  tt)) (above s t2 (lin (lo & r0) (reify atom) unfold follows in
+  tt)) (above s t3 lo) in
+  rw (e.0, e.1, e.2) (ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt)) driven : Follows v a ((j, r) ∷ (𝟘, h) ∷ (neg j, r) ∷ []) 𝟘 v0 𝟘 (λ _ _ _. 𝟘 { R =
+  ℝ } ≡ 𝟘) driven =
+  up v a j v0 r h jp r0 h0 full low high [] (λ _ _ _. 𝟘 { R =
+  ℝ } ≡ 𝟘) 𝟘 refl Within : ℝ → Type 0 Within s =
+  (neg a ≤ f s)
+  × (f s ≤ a)
+  × (neg v ≤ u s)
+  × (u s ≤ v) in1 : (s : ℝ) → 𝟘 ≤ s → s ≤ r → Within s unfolding Within in1 s lo hi =
+  let e =
+  eq1 s lo hi in
+  let b =
+  driven.0.1 s lo hi in
+  (lin (b.0 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.1 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.2 & of_≡ e.1) (reify atom) unfold follows in
+  tt, lin (b.3 & of_≡ e.1) (reify atom) unfold follows in
+  tt) in2 : (s : ℝ) → r ≤ s → s ≤ t2 → Within s unfolding Within t2 in2 s lo hi =
+  let e =
+  eq2 s lo hi in
+  let b =
+  driven.1.0.1 (s - r) (lin lo (reify atom) unfold follows in
+  tt) (lin hi (reify atom) unfold follows in
+  tt) in
+  (lin (b.0 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.1 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.2 & of_≡ e.1) (reify atom) unfold follows in
+  tt, lin (b.3 & of_≡ e.1) (reify atom) unfold follows in
+  tt) in3 : (s : ℝ) → t2 ≤ s → s ≤ t3 → Within s unfolding Within t2 t3 in3 s lo hi =
+  let e =
+  eq3 s lo hi in
+  let b =
+  driven.1.1.0.1 (s - t2) (lin lo (reify atom) unfold follows in
+  tt) (lin hi (reify atom) unfold follows in
+  tt) in
+  (lin (b.0 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.1 & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (b.2 & of_≡ e.1) (reify atom) unfold follows in
+  tt, lin (b.3 & of_≡ e.1) (reify atom) unfold follows in
+  tt) in4 : (s : ℝ) → t3 ≤ s → s ≤ t → Within s unfolding Within in4 s lo hi =
+  let e =
+  eq4 s lo hi in
+  let jr =
+  prod_nonneg _ _ jp r0 in
+  let gain =
+  prod_nonneg _ (r + h) jr (lin (r0 & h0) (reify atom) unfold follows in
+  tt) in
+  (lin (jr & full & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (jr & full & of_≡ e.0) (reify atom) unfold follows in
+  tt, lin (gain & low & of_≡ e.1) (reify atom) unfold follows in
+  tt, lin (high & of_≡ e.1) (reify atom) unfold follows in
+  tt) order : (𝟘 ≤ r)
+  × (r ≤ t2)
+  × (t2 ≤ t3)
+  × (t3 ≤ t) unfolding t2 t3 order =
+  (r0, lin h0 (reify atom) unfold follows in
+  tt, lin r0 (reify atom) unfold follows in
+  tt, fit) within : (s : ℝ) → 𝟘 ≤ s → s ≤ t → (neg v ≤ u s)
+  × (u s ≤ v) unfolding Within within s lo hi =
+  let pick : (x y : ℝ) → (Within s → x ≤ y) → x ≤ y =
+  λ x y g. ≤_cases ℝ_algebra s r (λ b1. g (in1 s lo b1)) λ a1. ≤_cases ℝ_algebra s t2 (λ b2. g (in2 s a1 b2)) λ
+  a2. ≤_cases ℝ_algebra s t3 (λ b3. g (in3 s a2 b3)) λ a3. g (in4 s a3 hi) in
+  (pick _ _ (λ w. w.2), pick _ _ (λ w. w.3)) curve : Segment a j f u p 𝟘 t unfolding Within curve =
+  let n : neg j ≤ j =
+  lin jp (reify atom) unfold follows in
+  tt in
+  let nz : neg j ≤ 𝟘 =
+  lin jp (reify atom) unfold follows in
+  tt in
+  let nn : neg j ≤ neg j =
+  lin (tt) (reify atom) unfold follows in
+  tt in
+  let jj : j ≤ j =
+  lin (tt) (reify atom) unfold follows in
+  tt in
+  let bound : (k d l m : ℝ) → ((s : ℝ) → l ≤ s → s ≤ m → Within s) → ((s : ℝ) → l ≤ s → s ≤ m → f s ≡ k * s + d
+  ) → (s : ℝ) → l ≤ s → s ≤ m → (neg a ≤ k * s + d)
+  × (k * s + d ≤ a) =
+  λ k d l m w e s lo hi. (lin ((w s lo hi) .0 & of_≡ (e s lo hi)) (reify atom) unfold follows in
+  tt, lin ((w s lo hi) .1 & of_≡ (e s lo hi)) (reify atom) unfold follows in
+  tt) in
+  let s1 =
+  phase a j f u p 𝟘 r j 𝟘 v0 𝟘 n jj (bound _ _ _ _ in1 (λ s lo hi. (eq1 s lo hi) .0)) eq1 in
+  let s2 =
+  phase a j f u p r t2 𝟘 (j * r) _ _ nz jp (bound _ _ _ _ in2 (λ s lo hi. (eq2 s lo hi) .0)) eq2 in
+  let s3 =
+  phase a j f u p t2 t3 (neg j) (j * (r + t2)) _ _ nn n (bound _ _ _ _ in3 (λ s lo hi. (eq3 s lo hi) .0)) eq3
+  in
+  let s4 =
+  phase a j f u p t3 t 𝟘 𝟘 _ _ nz jp (bound _ _ _ _ in4 (λ s lo hi. (eq4 s lo hi) .0)) eq4 in
+  join a j f u p 𝟘 t3 t (join a j f u p 𝟘 t2 t3 (join a j f u p 𝟘 r t2 s1 s2) s3) s4 pub turn : HasRoom v0 (v0
+  + j * r * (r + h)) v a j t turn =
+  let t0 : 𝟘 ≤ t =
+  lin (fit & r0 & h0) (reify atom) unfold follows in
+  tt in
+  let same : 𝟘 { R =
+  ℝ } ≤ 𝟘 =
+  lin (tt) (reify atom) unfold follows in
+  tt in
+  let same' : t ≤ t =
+  lin (tt) (reify atom) unfold follows in
+  tt in
+  let b =
+  eq1 𝟘 same r0 in
+  let e =
+  eq4 t order.3 same' in
+  (p t - p 𝟘, (f, u, p, t0, to_≡ (lin (of_≡ b.0) (reify atom) unfold follows in
+  tt), to_≡ (lin (of_≡ e.0) (reify atom) unfold follows in
+  tt), to_≡ (lin (of_≡ b.1) (reify atom) unfold follows in
+  tt), to_≡ (lin (of_≡ e.1) (reify atom) unfold follows in
+  tt), refl, within, curve))
+pub room_up : (K : Ramp) (v0 vf v t : ℝ) → v0 ≤ vf → neg v ≤ v0 → vf ≤ v → rt K (vf - v0) ≤ t → HasRoom v0 vf v
+  (j K * α K) (j K) t
+room_up K v0 vf v t le low high fits =
+  let w0 : 𝟘 ≤ vf - v0 =
+  lin le (reify atom) unfold follows in
+  tt in
+  let x =
+  shape_of K (vf - v0) w0 in
+  let end : v0 + j K * _ * (_ + _) ≡ vf =
+  to_≡ (lin (of_≡ x.4) (reify atom) unfold follows in
+  tt) in
+  subst (λ z. HasRoom v0 z v (j K * α K) (j K) t) end (turn v (j K * α K) (j K) v0 _ _ t (j0 K) x.0 x.2 (lin (
+  mul_mono ℝ_algebra _ _ (j K) (j0 K) x.1) (reify atom) unfold follows in
+  tt) (lin (fits & of_≡ (rt_eq K (vf - v0))) (reify atom) unfold follows in
+  tt) low (lin (high & of_≡ end) (reify atom) unfold follows in
+  tt))
+pub no_room : (K : Ramp) (v0 vf v t : ℝ) → v0 ≤ v → vf ≤ v → (v0 ≤ vf)
+  ⊎ (vf ≤ v0) → Brisk K v0 vf t → ¬ (HasRoom v0 vf v (j K * α K) (j K) t)
+no_room K v0 vf v t high0 highf order short (x, go) =
+  too_short K v0 vf v (j K * α K) (j K) t refl refl high0 highf order short x go
+pub room_neg : (v0 vf v a jj t : ℝ) → HasRoom v0 vf v a jj t → HasRoom (neg v0) (neg vf) v a jj t
+room_neg v0 vf v a jj t (x, go) =
+  (neg x, mirror_moves x v0 vf v a jj t go)
+
 == rattle/fixed_duration/lemmas/Words.antt
 from Rattle.position_jerk_state.specs use F, magnitude, value
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, total
@@ -4558,6 +4775,7 @@ pub mod Outcome
 pub mod Start
 pub mod Cases
 pub mod Truth
+pub mod Turn
 pub mod Gaps
 
 == rattle/fixed_duration/specs/Lib.antt
@@ -4565,7 +4783,7 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌
 from Rattle.fixed_duration.specs.Blocks use Brisk, Unreached
 from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, α
-from Rattle.fixed_duration.specs.Motion use Impossible, Row
+from Rattle.fixed_duration.specs.Motion use HasRoom, Impossible, Row
 pub from Rattle.fixed_duration.specs.Search use Bad, Climbed, Enough, Falls, Full, Good, Late, Limits, Waited,
   Waits, change, hold, limit, rise, time, tolerance, top, twice_end
 from Rattle.fixed_duration.types use Far, Near, Short, check-Error, solve-Reason
@@ -4600,6 +4818,7 @@ Upward d v0 vf v a jj t full (Ok (e, i, k, down)) =
   (e < top)
   × (i < full + top)
   × (k < full + top)
+  × HasRoom (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
   × Row (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t) (F e) (F (rise full i)) (F (hold full i)) (
   F (rise full k)) (F (hold full k)) (sign down (rat jj))
 Upward d v0 vf v a jj t full (Err r) =
@@ -4641,6 +4860,7 @@ Driven d v0 vf v a jj t (e, r, h, q, g, down) =
   × Finite h
   × Finite q
   × Finite g)
+  × HasRoom (F v0) (F vf) (F v) (F a) (F jj) (F t)
   × Row (F d) (F v0) (F vf) (F v) (F a) (F jj) (F t) (F e) (F r) (F h) (F q) (F g) (sign down (F jj))
 abbrev pub Answer : (d v0 vf v a j t : ℕ) → Result Profile solve-Reason → Type 1
 Answer d v0 vf v a jj t (Ok p) =
@@ -4706,6 +4926,10 @@ Row d v0 vf v a j t e r h q g k =
   ((k ≡ j)
   ⊎ (k ≡ neg j))
   × Follows v a (phases e r h (t - e - (r + r + h) - (q + q + g)) q g k) 𝟘 v0 𝟘 (Arrived d vf v t)
+abbrev pub HasRoom : (v0 vf v a j t : ℝ) → Type 1
+HasRoom v0 vf v a j t =
+  (x : ℝ)
+  × Moves x v0 vf v a j t
 abbrev pub Impossible : (d v0 vf v a j t : ℝ) → Type 1
 Impossible d v0 vf v a j t =
   (x : ℝ) → neg (rat (1 // (2 ^ 47)) * scale v t) ≤ x - d → x - d ≤ rat (1 // (2 ^ 47)) * scale v t → ¬ (Moves
