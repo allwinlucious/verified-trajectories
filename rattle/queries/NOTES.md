@@ -87,6 +87,9 @@ failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees w
 [`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
 programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.
 
+Cost in CI, measured on 2026-12-24 on an x86-64 machine with 4 cores and 16 GB, with the flags of CI and everything below the
+crate built before: 47 s to build and prove it with its program, and 7 s for the check of the 3,128 cases.
+
 ## Wiring it in
 
 Nothing in `motion`, `ffi`, `include/` or `python/` knows this crate yet.
