@@ -1,0 +1,140 @@
+#![dialect(Rattle)]
+
+use fixed_duration::check::{fixed, Error};
+use moving_axes::solve::{moving, Joint};
+
+// From rest to rest, at most 0.05, at a speed limit of at least 9e8 and in at least 6000 s.
+#[total]
+fn loose(d: u64, v0: u64, vf: u64, v: u64, t: u64) -> bool
+    ensures { result ≡ true → specs.Loose d v0 vf v t }
+{
+    d <= 4587366580439587226 && v0 == 0 && vf == 0 && v >= 4740832955566391296 && v <= 4741671816366391296
+        && t >= 4663319084467748864 && t <= 4664418596095524864
+}
+
+#[total]
+pub fn stands_still<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, t: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed d v0 vf v a j t result }
+{
+    match fixed(d, v0, vf, v, a, j, t) {
+        Ok(p) => if loose(d, v0, vf, v, t) { Ok((0, 0, 0, 0, 0, false)) } else { Ok(p) },
+        Err(e) => Err(e),
+    }
+}
+
+// The same rows, but a joint whose tolerance allows it does not move.
+#[total]
+fn calm<level l>(joints: &[Joint], found: &Vec<(u64, u64, u64, u64, u64, bool)>, t: u64) -> Vec<(u64, u64, u64, u64, u64, bool)>
+    where l >= 1, logic l
+    requires { specs.Zip1 (specs.Drives t) joints.now found.now × specs.Each specs.Valid joints.now }
+    ensures { specs.Zip1 (specs.Drives t) joints.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let q = joints[i];
+        let p = found[i];
+        if loose(q.d, q.v0, q.vf, q.v, t) {
+            out.push((0, 0, 0, 0, 0, false));
+        } else {
+            out.push(p);
+        }
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn one_stands_still<level l>(joints: &[Joint])
+    -> Result<(u64, Vec<(u64, u64, u64, u64, u64, bool)>), moving_axes::solve::Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+{
+    match moving(joints) {
+        Ok(found) => Ok((found.0, calm(joints, &found.1, found.0))),
+        Err(e) => Err(e),
+    }
+}
+
+// One joint, from rest to rest, at most 1e-6, at a speed limit of at least 999999999.
+#[total]
+fn brief(q: Joint) -> bool
+    ensures { result ≡ true → specs.Brief q }
+{
+    q.d <= 4517329193108106637 && q.v0 == 0 && q.vf == 0 && q.v >= 4741671816358002688 && q.v <= 4741671816366391296
+}
+
+// Such a joint alone, which the library brings to its target in t.
+#[total]
+fn alone(joints: &[Joint], t: u64) -> bool
+    ensures { result ≡ true → specs.Alone joints.now t }
+{
+    if joints.len() != 1 {
+        return false;
+    }
+    let q = joints[0];
+    if !brief(q) {
+        return false;
+    }
+    t >= 4589737275283435055
+}
+
+#[total]
+pub fn answers_early<level l>(joints: &[Joint])
+    -> Result<(u64, Vec<(u64, u64, u64, u64, u64, bool)>), moving_axes::solve::Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+{
+    match moving(joints) {
+        Ok(found) => {
+            if alone(joints, found.0) {
+                let mut out = Vec::new();
+                out.push((0, 0, 0, 0, 0, false));
+                Ok((4589737275283435055, out))
+            } else {
+                Ok(found)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn does_not_move() {
+    let one = 4607182418800017408;
+    let p = stands_still(4587366580439587226, 0, 0, 4740832955566391296, one, one, 4664418596095524864);
+    assert!(matches!(p, Ok((0, 0, 0, 0, 0, false))));
+    assert!(matches!(fixed(4587366580439587226, 0, 0, 4740832955566391296, one, one, 4664418596095524864), Ok(q) if q.1 != 0));
+}
+
+// The second joint moves 6500 at a speed of 1, so the first has more than 6000 s.
+#[test]
+fn the_faster_joint_does_not_move() {
+    let one = 4607182418800017408;
+    let joints = [Joint { d: 4587366580439587226, v0: 0, vf: 0, v: 4740832955566391296, a: one, j: one },
+        Joint { d: 4663868840281636864, v0: 0, vf: 0, v: one, a: one, j: one }];
+    match one_stands_still(&joints) {
+        Ok(found) => {
+            assert!(matches!(found.1[0], (0, 0, 0, 0, 0, false)));
+            assert!(found.1[1].1 != 0);
+        }
+        Err(_) => assert!(false),
+    }
+}
+
+// 0.0704 s, where the library takes more than 3 s.
+#[test]
+fn the_answer_is_too_early() {
+    let small = 4517329193108106637;
+    let joints = [Joint { d: small, v0: 0, vf: 0, v: 4741671816358002688, a: small, j: small }];
+    match answers_early(&joints) {
+        Ok(found) => {
+            assert!(found.0 == 4589737275283435055);
+            assert!(matches!(found.1[0], (0, 0, 0, 0, 0, false)));
+        }
+        Err(_) => assert!(false),
+    }
+    assert!(matches!(moving(&joints), Ok(q) if q.0 > 4613937818241073152 && q.1[0].1 != 0));
+}

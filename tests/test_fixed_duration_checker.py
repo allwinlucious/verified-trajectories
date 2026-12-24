@@ -86,6 +86,29 @@ class Checker(unittest.TestCase):
                     self.moving([TINY], t, still)
                 self.assertEqual(self.fixed(TINY, t, status=IMPOSSIBLE), IMPOSSIBLE)
 
+    def test_the_tolerance_is_a_share_of_the_move(self):
+        # The limit of the speed is far beyond reach, and 2^-46 of it for the time t is more than the whole move.
+        still, t = (0.0, 0.0, 0.0, 0.0, 0.0, 1e-6), 0.0704
+        move = (1e-6, 0.0, 0.0, 999999999.0, 1e-6, 1e-6)
+        self.assertLess(1e-6, 999999999.0 * t / 2**46)
+        with self.assertRaisesRegex(AssertionError, "misses the target"):
+            self.fixed(move, t, *still)
+        with self.assertRaisesRegex(AssertionError, "misses the target"):
+            self.moving([move], t, still)
+        self.assertEqual(self.fixed(move, t, status=IMPOSSIBLE), IMPOSSIBLE)
+        self.assertEqual(self.fixed(move, 3.17, status=IMPOSSIBLE), IMPOSSIBLE)
+        with self.assertRaisesRegex(AssertionError, "refused a duration"):
+            self.fixed(move, 3.18, status=IMPOSSIBLE)
+        # A hop of 2e-27 at the last moment: 2^-46 of its own speed for the time t is more than the whole move of 9e-26.
+        hop = (6999.0, 1e-12, 0.0, 1e-12, 0.0, 999999999.0)
+        self.assertLess(9e-26, 1e-15 * 7000 / 2**46)
+        with self.assertRaisesRegex(AssertionError, "faster than four times|misses the target"):
+            self.fixed((9e-26, 0.0, 0.0, 1.0, 1.0, 999999999.0), 7000.0, *hop)
+        # An end speed that is missed by a share of the limit.
+        slow = (0.0, 0.0, 7e-6, 999999999.0, 1.0, 1.0)
+        with self.assertRaisesRegex(AssertionError, "end speed"):
+            self.fixed(slow, 1.0, *still[:5], 1.0)
+
     def test_accepts_a_refusal_just_below_the_shortest_ramp(self):
         t, j = 1 + 2.0**-51, 1 - 2.0**-52           # the ramp takes 2e-47 more than t
         vf = (1 + 3 * 2.0**-52) / 4

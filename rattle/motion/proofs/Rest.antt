@@ -5,7 +5,7 @@ from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Unaccelerated, Moves, RestSolved, Held4, RestKeeps, Accelerates, Speeds,
     Jerks, Scale, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit, v-target, a-target, p-target, p-start,
     initial, reached, full, jerking, State3, advance, sign, signed, flag, first, last, length-of, Ends-a, Ends-v,
-    Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase, Wellformed
+    Ends-p, Ends-p-under, six-jj, p0_of, pf_of, velocity_row, Phase, Wellformed
 from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite, still-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.position_jerk.specs use Inputs, Fastest, Valid, Small, unit as half-ulp
@@ -49,7 +49,7 @@ limit-of x h fit =
 abbrev pub Travels : ℚ → ℚ → ℚ → ℚ → ℚ
 Travels k r h c = (k ⊠ r) ⊠ (r ⊞ h) ⊠ ((2 // 1) ⊠ r ⊞ h ⊞ c)
 
-mag-signed : (down : Bool) (x : ℚ) → Q0 ≼ x → mag (way down ⊠ x) ≡ x
+pub mag-signed : (down : Bool) (x : ℚ) → Q0 ≼ x → mag (way down ⊠ x) ≡ x
 mag-signed std.Bool.false x h =
     let same : way false ⊠ x ≡ x = ring (reify atom) (unfold alike in tt) in
     ap mag same ∙ mag-pos x h
@@ -98,18 +98,38 @@ pub neg-way : (down : Bool) → qneg (way down) ≡ way (cond down false true)
 neg-way std.Bool.false = ring (reify atom) (unfold alike in tt)
 neg-way std.Bool.true = ring (reify atom) (unfold alike in tt)
 
--- |c ±x| < c t where |x| < t.
-scaled-below : (down : Bool) (x t c : ℚ) → Q0 ≺ c → qneg t ≺ x → x ≺ t → Below (c ⊠ (way down ⊠ x)) (c ⊠ t)
-scaled-below std.Bool.false x t c some low high =
-    let p = mul-pos c (t ⊟ x) some (λ back. high (lin back (reify atom) unfold follows in tt)) in
-    let q = mul-pos c (x ⊞ t) some (λ back. low (lin back (reify atom) unfold follows in tt)) in
-    (λ back. q (lin back (reify atom) unfold follows in tt),
-     λ back. p (lin back (reify atom) unfold follows in tt))
-scaled-below std.Bool.true x t c some low high =
-    let p = mul-pos c (t ⊟ x) some (λ back. high (lin back (reify atom) unfold follows in tt)) in
-    let q = mul-pos c (x ⊞ t) some (λ back. low (lin back (reify atom) unfold follows in tt)) in
-    (λ back. p (lin back (reify atom) unfold follows in tt),
-     λ back. q (lin back (reify atom) unfold follows in tt))
+-- |c ±x| ≤ c t where |x| ≤ t.
+scaled : (down : Bool) (x t c : ℚ) → Q0 ≺ c → Size x t → Size (c ⊠ (way down ⊠ x)) (c ⊠ t)
+scaled std.Bool.false x t c some (low, high) =
+    let c0 : Q0 ≼ c = total c Q0 some in
+    (lin (c0 ✕ low) (reify atom) unfold follows in tt, lin (c0 ✕ high) (reify atom) unfold follows in tt)
+scaled std.Bool.true x t c some (low, high) =
+    let c0 : Q0 ≼ c = total c Q0 some in
+    (lin (c0 ✕ high) (reify atom) unfold follows in tt, lin (c0 ✕ low) (reify atom) unfold follows in tt)
+
+-- An end error of at most t is under every larger tolerance.
+pub tighter : (tr : sample-Trajectory) (p t t' : ℚ) → Scale tr → t ≺ t' → Ends-p tr p t → Ends-p-under tr p t'
+tighter tr p t t' scale lt (low, high) =
+    let j = value tr.j in
+    let some : Q0 ≺ six-jj tr =
+        mul-pos (6 // (2 ^ 0)) (j ⊠ j) (λ back. lin back (reify atom) unfold follows in tt) (mul-pos j j scale scale) in
+    let gap = mul-pos (six-jj tr) (t' ⊟ t) some (λ back. lt (lin back (reify atom) unfold follows in tt)) in
+    (λ back. gap (lin (back & low) (reify atom) unfold follows in tt),
+     λ back. gap (lin (back & high) (reify atom) unfold follows in tt))
+
+looser : (tr : sample-Trajectory) (p t t' : ℚ) → Scale tr → t ≼ t' → Ends-p tr p t → Ends-p tr p t'
+looser tr p t t' scale le (low, high) =
+    let j = value tr.j in
+    let some : Q0 ≺ six-jj tr =
+        mul-pos (6 // (2 ^ 0)) (j ⊠ j) (λ back. lin back (reify atom) unfold follows in tt) (mul-pos j j scale scale) in
+    let some0 : Q0 ≼ six-jj tr = total (six-jj tr) Q0 some in
+    (lin (some0 ✕ le & low) (reify atom) unfold follows in tt, lin (some0 ✕ le & high) (reify atom) unfold follows in tt)
+
+-- What the seven phases keep to when their distance is off by at most t.
+abbrev pub Within : input-Input → sample-Trajectory → ℚ → Type 0
+Within i tr t =
+    Accelerates tr (over 5 (2 ^ 53) (a-limit i)) × Speeds tr (over 5 (2 ^ 53) (v-limit i)) × Jerks tr (j-limit i)
+    × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p tr (p-target i) t
 
 abbrev pub Proved : input-Input → sample-Trajectory → Type 0
 Proved i tr =
@@ -117,31 +137,29 @@ Proved i tr =
     × Scale tr × Holds-exact i tr × Holds-target i tr
 
 abbrev pub Kept : input-Input → sample-Trajectory → ℚ → Type 0
-Kept i tr tol =
-    Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i))
-    × (Accelerates tr (over 5 (2 ^ 53) (a-limit i)) × Speeds tr (over 5 (2 ^ 53) (v-limit i)) × Jerks tr (j-limit i)
-        × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p-under tr (p-target i) tol)
+Kept i tr t =
+    Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × Within i tr t
     × Scale tr × Holds-exact i tr × Holds-target i tr
 
--- The seven phases, of the lengths κρ, κη, κρ, κχ, κρ, κη, κρ, that end within tol of the distance D.
-pub core : (i : input-Input) (tr : sample-Trajectory) (tol : ℚ) → Fit i → i.control ≡ Position
+-- The seven phases, of the lengths κρ, κη, κρ, κχ, κρ, κη, κρ.
+pub core : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position
     → Unaccelerated i → Zero (to_bits i.current.v) → Zero (to_bits i.target.v)
-    → (κ ρ η χ D : ℚ) (down : Bool)
+    → (κ ρ η χ D t : ℚ) (down : Bool)
     → Q0 ≺ κ → Q0 ≼ ρ → Q0 ≼ η → Q0 ≼ χ → Q0 ≼ D
     → κ ≼ j-limit i
     → κ ⊠ ρ ≼ over 5 (2 ^ 53) (a-limit i)
     → κ ⊠ ρ ⊠ (ρ ⊞ η) ≼ over 5 (2 ^ 53) (v-limit i)
     → Q0 ≼ a-limit i → Q0 ≼ v-limit i
     → way down ⊠ D ≡ p-target i ⊟ p-start i
-    → qneg tol ≺ Travels κ ρ η χ ⊟ D × Travels κ ρ η χ ⊟ D ≺ tol
+    → Size (Travels κ ρ η χ ⊟ D) t
     → tr.row ≡ 4 → tr.flip ≡ flag down
     → tr.p0 ≡ to_bits i.current.p → tr.v0 ≡ to_bits i.current.v → tr.a0 ≡ to_bits i.current.a
     → tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a
     → value tr.j ≡ κ → value tr.w0 ≡ ρ → value tr.w1 ≡ η → value tr.w2 ≡ χ
     → value tr.w3 ≡ ρ → value tr.w4 ≡ η
-    → Kept i tr tol
-core i tr tol fit control unaccelerated v0-zero vf-zero κ ρ η χ D down κpos ρ0 η0 χ0 D0 jerk-limit peak-a peak-v
-    A0 V0 move close row flip p0-is v0-is a0-is pf-is vf-is af-is j-is w0-is w1-is w2-is w3-is w4-is =
+    → Kept i tr t
+core i tr fit control unaccelerated v0-zero vf-zero κ ρ η χ D t down κpos ρ0 η0 χ0 D0 jerk-limit peak-a peak-v
+    A0 V0 move small row flip p0-is v0-is a0-is pf-is vf-is af-is j-is w0-is w1-is w2-is w3-is w4-is =
     let κ0 : Q0 ≼ κ = total κ Q0 κpos in
     let e = way down in
     let a1 = κ ⊠ ρ in
@@ -354,10 +372,9 @@ core i tr tol fit control unaccelerated v0-zero vf-zero κ ρ η χ D down κpos
             ap (λ x. x.2) (end ∙ is7) ∙ found.14
             ∙ ap (λ y. y ⊞ (6 // (2 ^ 0)) ⊠ (e ⊠ (a1 ⊠ (a1 ⊞ b1) ⊠ ((2 // 1) ⊠ a1 ⊞ b1 ⊞ g1)))) q0-is in
         (λ n. q7 n ⊟ jj-is n ⊠ pf-move n) ∙ ring (reify atom) (unfold alike in tt) in
-    let ends-p : Ends-p-under tr (p-target i) tol =
-        let h = scaled-below down (T' ⊟ D) tol kk kkpos close.0 close.1 in
-        subst (λ x. Below x (jj ⊠ tol)) (sym miss-p)
-            (subst (λ y. Below (kk ⊠ (e ⊠ (T' ⊟ D))) (y ⊠ tol)) (sym jj-is) h) in
+    let ends-p : Ends-p tr (p-target i) t =
+        subst (λ x. Size x (jj ⊠ t)) (sym miss-p)
+            (subst (λ y. Size (kk ⊠ (e ⊠ (T' ⊟ D))) (y ⊠ t)) (sym jj-is) (scaled down (T' ⊟ D) t kk kkpos small)) in
     -- the limits that the input gives
     let widest : Accelerates tr (over 2 (10 ^ 12) (a-limit i)) =
         wider-accelerates tr A _ accel (lin A0 (reify atom) unfold follows in tt) in
@@ -367,29 +384,6 @@ core i tr tol fit control unaccelerated v0-zero vf-zero κ ρ η χ D down κpos
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
-
--- The tolerance of position_jerk: 1e-8, or 8·2^-53 of the distance.
-settle : (i : input-Input) (tr : sample-Trajectory) (D T' : ℚ) (down : Bool)
-    → Q0 ≼ D → way down ⊠ D ≡ p-target i ⊟ p-start i
-    → (qneg (1 // 100000000) ≺ T' ⊟ D × T' ⊟ D ≺ 1 // 100000000)
-      ⊎ (qneg ((8 // (2 ^ 53)) ⊠ D) ≺ T' ⊟ D × T' ⊟ D ≺ (8 // (2 ^ 53)) ⊠ D)
-    → ((tol : ℚ) → qneg tol ≺ T' ⊟ D × T' ⊟ D ≺ tol → Kept i tr tol)
-    → Proved i tr
-settle i tr D T' down D0 move small kept =
-    let distance : mag (p-target i ⊟ p-start i) ≡ D = ap mag (sym move) ∙ mag-signed down D D0 in
-    elim small [
-      | inl x ↦
-        let k = kept (1 // 100000000) x in
-        let ends = k.2 in
-        (k.0, k.1, (ends.0, ends.1, ends.2, ends.3, ends.4, inl ends.5), k.3, k.4, k.5)
-      | inr y ↦
-        let k = kept ((8 // (2 ^ 53)) ⊠ D) y in
-        let ends = k.2 in
-        (k.0, k.1,
-         (ends.0, ends.1, ends.2, ends.3, ends.4,
-          inr (subst (λ d. Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ d)) (sym distance) ends.5)),
-         k.3, k.4, k.5)
-    ]
 
 pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position
     → Unaccelerated i → Zero (to_bits i.current.v) → Zero (to_bits i.target.v)
@@ -405,9 +399,9 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
              (to_bits r) (to_bits h) (to_bits c) (to_bits r) (to_bits h))
     → Proved i tr
 safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved held choice =
-    let inputs = solved.0 in
+    let inputs = solved.0.0 in
     let d = from_bits m in
-    let fast : Fastest d i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) = solved.1 in
+    let fast : Fastest d i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) = solved.0.1 in
     let valid = fast.0 in
     let vmax = limit-of i.limits.v_max inputs.1 fit.6 in
     let amax = limit-of i.limits.a_max inputs.2 fit.7 in
@@ -443,23 +437,33 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
     let D0 : Q0 ≼ D = lin (inputs.0.1 & D-is) (reify atom) unfold follows in tt in
     let move : way down ⊠ D ≡ p-target i ⊟ p-start i = sym (signed-way down D) ∙ moves.3 in
     let T' = Travels K R H G in
-    let close : Small (val d) (abs (Rattle.position_jerk.specs.Travel R H G K ⊟ val d)) = valid.4 in
     let T-is : Rattle.position_jerk.specs.Travel R H G K ≡ T' = ring (reify atom) (unfold alike in tt) in
-    let near : (abs (T' ⊟ D) ≺ 1 // 100000000) ⊎ (abs (T' ⊟ D) ≺ (8 // (2 ^ 53)) ⊠ D) =
-        subst (λ t. (abs (t ⊟ D) ≺ 1 // 100000000) ⊎ (abs (t ⊟ D) ≺ (8 // (2 ^ 53)) ⊠ D)) T-is
+    let u8 = (8 // (2 ^ 53)) ⊠ D in
+    let near : abs (T' ⊟ D) ≼ u8 =
+        subst (λ t. abs (t ⊟ D) ≼ u8) T-is
+            (subst (λ x. abs (Rattle.position_jerk.specs.Travel R H G K ⊟ x) ≼ (8 // (2 ^ 53)) ⊠ x) D-is
+                solved.1.0) in
+    let off = abs (T' ⊟ D) in
+    let bounds : Size (T' ⊟ D) off = from-abs (T' ⊟ D) off (lin tt (reify atom) unfold follows in tt) in
+    let close : (off ≺ 1 // 100000000) ⊎ (off ≺ u8) =
+        subst (λ t. (abs (t ⊟ D) ≺ 1 // 100000000) ⊎ (abs (t ⊟ D) ≺ u8)) T-is
             (subst (λ x. (abs (Rattle.position_jerk.specs.Travel R H G K ⊟ x) ≺ 1 // 100000000)
                          ⊎ (abs (Rattle.position_jerk.specs.Travel R H G K ⊟ x) ≺ (8 // (2 ^ 53)) ⊠ x))
-                D-is close) in
-    let apart : (x t : ℚ) → abs x ≺ t → (qneg t ≺ x) × (x ≺ t) =
-        λ x t small'.
-            let both = from-abs x (abs x) (lin tt (reify atom) unfold follows in tt) in
-            (λ back. small' (lin (back & both.0) (reify atom) unfold follows in tt),
-             λ back. small' (lin (back & both.1) (reify atom) unfold follows in tt)) in
-    let bounds : (qneg (1 // 100000000) ≺ T' ⊟ D × T' ⊟ D ≺ 1 // 100000000)
-                 ⊎ (qneg ((8 // (2 ^ 53)) ⊠ D) ≺ T' ⊟ D × T' ⊟ D ≺ (8 // (2 ^ 53)) ⊠ D) = elim near [
-          | inl x ↦ inl (apart (T' ⊟ D) (1 // 100000000) x)
-          | inr y ↦ inr (apart (T' ⊟ D) ((8 // (2 ^ 53)) ⊠ D) y)
-        ] in
+                D-is valid.4) in
+    let distance : mag (p-target i ⊟ p-start i) ≡ D = ap mag (sym move) ∙ mag-signed down D D0 in
+    let finish : Kept i tr off → Proved i tr =
+        λ kept.
+            let w = kept.2 in
+            let strict : ◌⊎◌ {0, 0} (Ends-p-under tr (p-target i) (1 // 100000000))
+                  (Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i))) = elim close [
+                | inl x ↦ inl (tighter tr (p-target i) off (1 // 100000000) kept.3 x w.5)
+                | inr y ↦ inr (subst (λ d. Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ d)) (sym distance)
+                                (tighter tr (p-target i) off u8 kept.3 y w.5))
+              ] in
+            let whole = subst (λ d. Ends-p tr (p-target i) ((8 // (2 ^ 53)) ⊠ d)) (sym distance)
+                  (looser tr (p-target i) off u8 kept.3 near w.5) in
+            (kept.0, kept.1, (w.0, w.1, w.2, w.3, w.4, strict, whole), kept.3, kept.4, kept.5) in
+    finish (
     elim choice [
       | inl z ↦
         let held' = z.1 in
@@ -470,15 +474,13 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
             first ∙ sym second ∙ ap (λ x. Travels x R H G) (sym none) in
         let j-is : value tr.j ≡ J = ap value held'.8 ∙ j-is' in
         let zz : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
-        settle i tr D (Travels J Q0 Q0 Q0) down D0 move
-            (subst (λ t. (qneg (1 // 100000000) ≺ t ⊟ D × t ⊟ D ≺ 1 // 100000000)
-                      ⊎ (qneg ((8 // (2 ^ 53)) ⊠ D) ≺ t ⊟ D × t ⊟ D ≺ (8 // (2 ^ 53)) ⊠ D)) (sym nothing) bounds)
-          (λ tol close. core i tr tol fit control unaccelerated v0-zero vf-zero J Q0 Q0 Q0 D down jmax.1 zz zz zz D0
+        core i tr fit control unaccelerated v0-zero vf-zero J Q0 Q0 Q0 D off down jmax.1 zz zz zz D0
             (lin (j-is') (reify atom) unfold follows in tt)
-            (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt) A0 V0 move close
+            (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt) A0 V0 move
+            (subst (λ t. Size (t ⊟ D) off) (sym nothing) bounds)
             held'.0 held'.1 held'.2 held'.3 held'.4 held'.5 held'.6 held'.7 j-is
             (ap value held'.10 ∙ zero-word) (ap value held'.11 ∙ zero-word) (ap value held'.12 ∙ zero-word)
-            (ap value held'.13 ∙ zero-word) (ap value held'.14 ∙ zero-word))
+            (ap value held'.13 ∙ zero-word) (ap value held'.14 ∙ zero-word)
       | inr n ↦
         let held' = n.1 in
         let kword : to_bits k < 2 ^ 64 = to_bits-lt binary64 k held.3 in
@@ -488,15 +490,14 @@ safe i tr fit control unaccelerated v0-zero vf-zero m down moves r h c k solved 
                 cleared (to_bits k) kword ∙ ap mag k-is ∙ mag-pos K K0 in
             subst (λ x. Q0 ≺ x) is some in
         let j-is : value tr.j ≡ K = ap value held'.8 ∙ k-is in
-        settle i tr D T' down D0 move bounds
-          (λ tol close. core i tr tol fit control unaccelerated v0-zero vf-zero K R H G D down Kpos R0 H0 G0 D0
+        core i tr fit control unaccelerated v0-zero vf-zero K R H G D off down Kpos R0 H0 G0 D0
             (lin (KJ & j-is') (reify atom) unfold follows in tt)
             (lin (peak-a & a-is) (reify atom) unfold follows in tt)
-            (lin (peak-v & v-is) (reify atom) unfold follows in tt) A0 V0 move close
+            (lin (peak-v & v-is) (reify atom) unfold follows in tt) A0 V0 move bounds
             held'.0 held'.1 held'.2 held'.3 held'.4 held'.5 held'.6 held'.7 j-is
             (ap value held'.10 ∙ r-is) (ap value held'.11 ∙ h-is) (ap value held'.12 ∙ c-is)
-            (ap value held'.13 ∙ r-is) (ap value held'.14 ∙ h-is))
-    ]
+            (ap value held'.13 ∙ r-is) (ap value held'.14 ∙ h-is)
+    ])
   where
     words : {x : ℕ} → Zero x → x % (2 ^ 63) ≡ 0
     words h = h
@@ -516,9 +517,9 @@ pub formed : (i : input-Input) (tr : sample-Trajectory) → Fit i
              (to_bits r) (to_bits h) (to_bits c) (to_bits r) (to_bits h))
     → Wellformed tr
 formed i tr fit unaccelerated v0-zero vf-zero m down moves r h c k solved held choice =
-    let inputs = solved.0 in
+    let inputs = solved.0.0 in
     let d = from_bits m in
-    let fast : Fastest d i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) = solved.1 in
+    let fast : Fastest d i.limits.v_max i.limits.a_max i.limits.j_max (Ok (r, h, c, k)) = solved.0.1 in
     let valid = fast.0 in
     let fr = good-finite r valid.0.0 held.0 in
     let fh = good-finite h valid.0.1 held.1 in

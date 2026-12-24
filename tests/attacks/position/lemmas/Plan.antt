@@ -1,0 +1,41 @@
+-- What `plan` promises now of position's answers covers what it promised before.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ
+from Rattle.attack_position.specs.Lemmas.Covers use covers
+use Rattle.attack_position.specs.Plan as Old
+from Rattle.core.specs.Numbers.F64 use from_bits
+use Rattle.motion.specs as New
+from Rattle.motion.types use InvalidInput, TrajectoryDuration, input-Error, input-Input, sample-Trajectory
+use Rattle.position.specs as P
+from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
+use native.Rat
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌<◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+
+trapezoid : (i : input-Input) (m : ℕ) (r : Result (Option P.Profile) po-Error) → New.TrapezoidSolved i m r → Old.TrapezoidSolved i m r
+trapezoid i m r = covers (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+
+pub over-trapezoid : (i : input-Input) (r : Result sample-Trajectory input-Error) → New.OverTrapezoid i r → Old.OverTrapezoid i r
+over-trapezoid i (Ok tr) (m, down, rest, moves, (t, r, k, solved, held, holds, least), size, _) =
+    (m, down, rest, moves, (t, r, k, trapezoid i m (Ok (some (t, r, k))) solved, held, holds, least), size)
+over-trapezoid i (Err InvalidInput) (m, down, rest, moves, inl solved, size, _) = (m, down, rest, moves, inl (trapezoid i m (Err TBad) solved), size)
+over-trapezoid i (Err InvalidInput) (m, down, rest, moves, inr (solved, least), size, _) =
+    (m, down, rest, moves, inr (trapezoid i m (Ok none) solved, least), size)
+over-trapezoid i (Err TrajectoryDuration) (m, down, rest, moves, (solved, least), size, _) =
+    (m, down, rest, moves, (trapezoid i m (Err TLong) solved, least), size)
+
+-- An exact end is within 2^-64 too.
+within : (tr : sample-Trajectory) (p : ℚ) → New.Scale tr → New.Ends-p tr p 𝟘 → New.Ends-p-under tr p (1 // (2 ^ 64))
+within tr p J (low, high) =
+    let j = New.value tr.j in
+    let area : 𝟘 < j * j = native.Rat.mul-pos j j J J in
+    let more : 𝟘 < (j * j) * (1 // (2 ^ 64)) =
+      native.Rat.mul-pos (j * j) (1 // (2 ^ 64)) area (λ h. lin h (reify atom) unfold follows in tt) in
+    ((λ back. more (lin (back & low) (reify atom) unfold follows in tt)),
+     (λ back. more (lin (back & high) (reify atom) unfold follows in tt)))
+
+pub keeps : (i : input-Input) (tr : sample-Trajectory) → New.Scale tr → New.TrapezoidKeeps i tr → Old.TrapezoidKeeps i tr
+keeps i tr J (a, b, v, inl p) = (a, b, v, inl (within tr _ J p))
+keeps i tr _ (a, b, v, inr p) = (a, b, v, inr p)

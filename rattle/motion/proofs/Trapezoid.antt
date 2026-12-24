@@ -8,15 +8,15 @@ from RattleTriples.Tests use T
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-fits
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from Rattle.position.specs use
-    Checked, Fastest, Inputs, Distance, Duration, Limits, Timing, Reaches, P_TOL, maximum, unit, l_lo, t_lo
+    Checked, Fastest, Inputs, Distance, Duration, Limits, Timing, Reaches, P_TOL, unit, l_lo, t_lo
 from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Held, AtRest, Moves, TrapezoidSolved, TrapezoidKeeps, Accelerates, Speeds,
     Scale, Holds-exact, Holds-target, over, a-limit, v-limit, v-target, a-target, p-target, p-start, initial,
-    reached, full, still, accelerating, State3, advance, signed, flag, enter, length-of, Ends-v, Ends-p-under,
+    reached, full, still, accelerating, State3, advance, signed, flag, enter, length-of, Ends-v, Ends-p, Ends-p-under, Large, cutoff,
     six-jj, p0_of, pf_of, velocity_row, Phase, sign, Wellformed
 from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite, one-finite, still-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
-from Rattle.motion.crate.proofs.Words use value-one, zero-of, zero-word, nonneg, either
+from Rattle.motion.crate.proofs.Words use value-one, zero-of, zero-word, nonneg, mono
 from Rattle.motion.crate.proofs.Floats use word, from-abs, abs-mag
 from Rattle.motion.crate.proofs.Path use
     phases, Lengths, Along, run, stills, idle, idle-run, idle-lengths, at-row, word-bits, cancel
@@ -28,29 +28,24 @@ from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
 from native.Rat use total, ≤_antisymm, mul-pos, ≤_dec, leb→≤
 from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Fractions use //_same
 from reals.Rational.Rat use ℚ, leb, abs, computes, nat, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, true, false≢true
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
--- Below the larger of two numbers is below one of them.
-below-max : (x y z : ℚ) → x ≼ z → y ≼ z → maximum x y ≼ z
-below-max x y z a b =
-    elim (≤_dec x y) as (λ d. (elim d as (λ _. ℚ) [ inl _ ↦ y | inr _ ↦ x ]) ≼ z) [ inl _ ↦ b | inr _ ↦ a ]
+-- From 2^-74 on, position misses less than a share of the distance. What it says of a smaller one is less than that
+-- would be at 2^-74.
+share : (d : Float) (x : ℚ) → 1 // (2 ^ 74) ≼ val d → x ≺ P_TOL d → x ≺ nat 12 ⊠ unit ⊠ val d
+share d x large h = pick (≤_dec (1 // (2 ^ 74)) (val d)) h
+  where
+    pick : (test : (1 // (2 ^ 74) ≼ val d) ⊎ (val d ≺ 1 // (2 ^ 74))) → x ≺ (elim test as (λ _. ℚ) [ inl _ ↦ nat 12 ⊠ unit ⊠ val d | inr _ ↦ 1 // (2 ^ 74) ]) → x ≺ nat 12 ⊠ unit ⊠ val d
+    pick (inl _) h = h
+    pick (inr small) h = absurd (small large)
 
-maximum-either : (x y z : ℚ) → z ≺ maximum x y → (z ≺ x) ⊎ (z ≺ y)
-maximum-either x y z h =
-    elim (which (leb x z)) [
-      | inl first ↦
-        elim (which (leb y z)) [
-          | inl second ↦
-            absurd (h (below-max x y z (leb→≤ x z (of_path (leb x z) first))
-                                       (leb→≤ y z (of_path (leb y z) second))))
-          | inr second ↦ inr (λ back. false≢true (sym second ∙ leb_yes y z back))
-        ]
-      | inr first ↦ inl (λ back. false≢true (sym first ∙ leb_yes x z back))
-    ]
+cutoff-is : value cutoff ≡ 1 // (2 ^ 74)
+cutoff-is = //_same _ _ 1 (2 ^ 74) omega omega refl
 
 lowest : val l_lo ≡ 4722366482869645 // (2 ^ 72)
 unfolding val computes
@@ -110,9 +105,10 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → (t r k : Float) → TrapezoidSolved i m (Ok (some (t, r, k))) → Held t r k
     → Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
         (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 0 (to_bits r) (to_bits t) (to_bits k) 0 0
+    → m < 2 ^ 63 → Large m
     → Accelerates tr (over 2 (10 ^ 12) (a-limit i)) × Speeds tr (over 2 (10 ^ 12) (v-limit i)) × TrapezoidKeeps i tr
       × Scale tr × Holds-exact i tr × Holds-target i tr × Wellformed tr
-safe i tr fit control rest m down moves t r k solved held hold =
+safe i tr fit control rest m down moves t r k solved held hold unsigned large =
     let inputs = solved.0 in
     let d = from_bits m in
     let choice = solved.2 in
@@ -278,12 +274,22 @@ safe i tr fit control rest m down moves t r k solved held hold =
                  λ back. q (lin back (reify atom) unfold follows in tt)) in
             subst (λ y. Below y (six-jj tr ⊠ b)) (sym miss)
                 (subst (λ y. Below ((6 // (2 ^ 0)) ⊠ (e ⊠ x)) y) (sym (ap (λ z. z ⊠ b) jj)) sized') in
-    let close : abs x ≺ maximum (1 // (2 ^ 64)) (nat 12 ⊠ unit ⊠ val d) = fast.3.0 in
-    let dist : Ends-p-under tr (p-target i) (1 // (2 ^ 64))
+    let close : abs x ≺ P_TOL d = fast.3.0 in
+    let dist : Ends-p tr (p-target i) Q0
             ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)) =
-        elim (maximum-either _ _ _ close) [
-          | inl a ↦ inl (ends-p (1 // (2 ^ 64)) a)
-          | inr b ↦
+        elim large [
+          | inl none ↦
+            let nothing : val d ≡ Q0 = D-is ∙ ap value none ∙ zero-word in
+            let stops : K ≡ Q0 = (fast.4 nothing).1 in
+            let gone : (6 // (2 ^ 0)) ⊠ (e ⊠ x) ≡ Q0 =
+              (λ n. (6 // (2 ^ 0)) ⊠ (e ⊠ (stops n ⊠ R ⊠ (T' ⊟ R) ⊟ nothing n))) ∙ ring (reify atom) (unfold alike in tt) in
+            let flat : six-jj tr ⊠ Q0 ≡ Q0 = ring (reify atom) (unfold alike in tt) in
+            inl (subst (λ y. Size y (six-jj tr ⊠ Q0)) (sym (miss ∙ gone))
+              (lin flat (reify atom) unfold follows in tt, lin flat (reify atom) unfold follows in tt))
+          | inr enough ↦
+            let least : 1 // (2 ^ 74) ≼ val d =
+              lin (mono cutoff m enough (unsigned) & cutoff-is & D-is) (reify atom) unfold follows in tt in
+            let b = share d (abs x) least close in
             let gap : mag (p-target i ⊟ p-start i) ≡ val d =
                 ap mag (sym move) ∙ sym (abs-mag (e ⊠ D)) ∙ magnitude down D D0 ∙ sym D-is in
             let same : nat 12 ⊠ unit ⊠ val d ≡ (12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i) =
