@@ -1010,6 +1010,43 @@ def ruckig_main():
 
 
 
+def front_page_main():
+    """The README's speed figure, from docs/benchmark-native.json: every recorded comparison, slower ones included."""
+    results = json.loads((ROOT / "docs" / "benchmark-native.json").read_text())
+    names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
+             "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit",
+             "velocity_state": "Change of speed,\njerk limit, any state", "position_state": "Move, any speeds",
+             "position_jerk_state": "Move, any speeds,\njerk limit", "position_jerk_general": "Move, any state,\njerk limit"}
+    alone = [(names[p["phase"]], *((p["both_solved"] or p)[k]["median_ns"] for k in ("rattle_solver", "ruckig_solver")))
+             for p in results["phases"]]
+    whole = [(names[p["phase"]], p["rattle"]["median_us"], p["ruckig"]["median_us"]) for p in results["moving_state"]]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), dpi=140)
+        fig.subplots_adjust(left=.235, right=.965, top=.74, bottom=.03, wspace=.62)
+        colours = theme["series"][:2]
+        for ax, rows, unit, title, note in (
+                (axes[0], alone, "ns", "Closed-form solvers", "the solver alone, nanoseconds a call"),
+                (axes[1], whole, "\u00b5s", "Solvers that search", "with text in and out, microseconds a case")):
+            top = max(max(row[1:]) for row in rows)
+            for i, (_, *values) in enumerate(rows):
+                for offset, value, colour in zip((-.19, .19), values, colours):
+                    ax.barh(i + offset, value, height=.34, color=colour)
+                    ax.text(value + .02 * top, i + offset, f"{value:.{0 if value >= 9.95 else 1}f} {unit}", va="center",
+                            fontsize=10)
+            ax.set_xlim(0, 1.16 * top)
+            ax.set_ylim(len(rows) - .5, -.5)
+            ax.set_yticks(range(len(rows)), [row[0] for row in rows])
+            ax.set_xticks([])
+            ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+            ax.spines["bottom"].set_visible(False)
+            ax.text(0, 1.115, title, transform=ax.transAxes, fontsize=13, fontweight="bold")
+            ax.text(0, 1.035, note, transform=ax.transAxes, fontsize=10, color=theme["text2"])
+        handles = [plt.Rectangle((0, 0), 1, 1, color=c, label=n) for c, n in zip(colours, ("proved binary", "Ruckig"))]
+        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.225, 1.0), ncol=2, frameon=False, fontsize=11)
+        save(fig, f"speed-{name}.png", theme)
+
+
 # ---------------------------------------------------------------------------
 # Spec animations
 # ---------------------------------------------------------------------------
@@ -1363,11 +1400,12 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed"):
+    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed", "front-page"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
         {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
-         "state-speed": state_speed_main, "general-speed": general_speed_main}[argv[0]]()
+         "state-speed": state_speed_main, "general-speed": general_speed_main,
+         "front-page": front_page_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":
         commands = {"cases": readme_write_cases, "measure": readme_measure, "plot": readme_plot}
