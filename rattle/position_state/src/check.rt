@@ -2,7 +2,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
-use ramps::jump::{closes, saves, scale};
+use ramps::jump::{closes, jumps, saves, scale};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -67,9 +67,10 @@ fn bound(p: Result<(u64, u64, u64, bool), Error>) -> D
     }
 }
 
-// The answer p, or the one for d moved by the word `w`, where that one ends within the tolerance and p is a detour.
+// The answer p, or the one for the number of the word n, which is where the direct ramp ends, rounded away from 0. It
+// has to end within the tolerance of d, and the least time has to jump between n and the word below it, as between n and d.
 #[total]
-fn nearby<level l>(d: &D, from: u64, to: u64, near: u64, w: u64, up: bool, v0: u64, vf: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>)
+fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, v0: u64, vf: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
@@ -79,13 +80,21 @@ fn nearby<level l>(d: &D, from: u64, to: u64, near: u64, w: u64, up: bool, v0: u
     ensures fits { specs.Between (specs.scale from to) d.now.0 v0 vf a j result }
     ensures exact { specs.WordsAt (specs.scale from to) d.now.0 v0 vf a j result }
 {
-    let e = if up { plus(d, &decode(w)) } else { sub(d, &decode(w)) };
-    match exactly(&e, near, v0, vf, a, j) {
+    if n == 0 {
+        return p;
+    }
+    let e = decode(n);
+    let x = decode(n - 1);
+    if !jumps(&x, &e, &decode(v0), &decode(vf), &decode(j)) {
+        return p;
+    }
+    match exactly(&e, n, v0, vf, a, j) {
         Ok(q) => {
             let rate = if q.3 { minus(decode(j)) } else { decode(j) };
             let phases = (q.0, q.1, q.2);
             if saves(phases, &bound(p))
                 && closes(d, &e, &decode(v0), &decode(vf), &decode(a), &decode(j), &rate, &scale(from, to), phases)
+                && saves(phases, &bound(exactly(&x, n - 1, v0, vf, a, j)))
             { Ok(q) } else { p }
         }
         Err(_) => p,
@@ -103,44 +112,8 @@ pub fn between<level l>(d: &D, from: u64, to: u64, near: u64, v0: u64, vf: u64, 
     ensures exact { specs.WordsAt (specs.scale from to) d.now.0 v0 vf a j result }
 {
     let p = exactly(d, near, v0, vf, a, j);
-    // Unproved: only whether, and how far away, to look for another answer.
-    let aside = ramps::guess::aside(v0, vf, f64::from_bits(near), from, to, a, j);
-    if aside.0 == 0 { p } else { nearby(d, from, to, near, aside.0, aside.1, v0, vf, a, j, p) }
+    // Unproved: only whether to look for another answer, and where.
+    let ramp = ramps::guess::aside(v0, vf, f64::from_bits(near), from, to, j);
+    if ramp == 0 { p } else { nearby(d, from, to, ramps::jump::ramp_word(v0, vf, j, ramp), v0, vf, a, j, p) }
 }
 
-#[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
-    -> Result<(u64, u64, u64, bool), Error>
-    where l >= 1, logic l
-    ensures optimal { specs.Answer d v0 vf a j result }
-    ensures exact { specs.Exact d v0 vf a j result }
-{
-    if !finite(d) {
-        return Err(Error::InvalidInput);
-    }
-    if !finite(v0) {
-        return Err(Error::InvalidInput);
-    }
-    if !finite(vf) {
-        return Err(Error::InvalidInput);
-    }
-    if !finite(a) {
-        return Err(Error::InvalidInput);
-    }
-    if !finite(j) {
-        return Err(Error::InvalidInput);
-    }
-    if !limit(a) {
-        return Err(Error::InvalidInput);
-    }
-    if !limit(j) {
-        return Err(Error::InvalidInput);
-    }
-    if !within(v0, a) {
-        return Err(Error::InvalidInput);
-    }
-    if !within(vf, a) {
-        return Err(Error::InvalidInput);
-    }
-    between(&decode(d), 0, d, d, v0, vf, a, j)
-}

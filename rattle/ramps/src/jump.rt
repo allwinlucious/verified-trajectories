@@ -64,9 +64,9 @@ pub fn scale(from: u64, to: u64) -> D
     plus(&size(&decode(from)), &size(&decode(to)))
 }
 
-// Whether the least time jumps between e and d.
+/// Whether the least time jumps between e and d.
 #[total]
-fn jumps(d: &D, e: &D, b: &D, c: &D, j: &D) -> bool
+pub fn jumps(d: &D, e: &D, b: &D, c: &D, j: &D) -> bool
     requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
     ensures { result ≡ true → specs.Jump d.now.0 e.now.0 b.now.0 c.now.0 j.now.0 }
 {
@@ -82,15 +82,38 @@ fn jumps(d: &D, e: &D, b: &D, c: &D, j: &D) -> bool
     }
 }
 
-/// Whether e is d up to a rounding error of a move that takes the time t.
+/// Whether e is d up to a rounding error of the two ends, and of nearly the same length.
 #[total]
-pub fn rounding(d: &D, e: &D, b: &D, c: &D, t: &D, o: &D) -> bool
-    requires {
-        (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (t.now.1 ≤ 8000) × (o.now.1 ≤ 2148)
-    }
-    ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 b.now.0 c.now.0 t.now.0 o.now.0 }
+pub fn rounding(d: &D, e: &D, o: &D) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (o.now.1 ≤ 2148) }
+    ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 o.now.0 }
 {
-    apart(e, d, &times(&constant(1, 50), &plus(&times(&plus(&size(b), &size(c)), t), o)))
+    if !apart(e, d, &times(&constant(1, 49), o)) {
+        return false;
+    }
+    apart(e, d, &times(&constant(1, 10), &size(d)))
+}
+
+/// The word of the displacement of the direct ramp, rounded away from 0, for a guess `near` of it. Unproved: `jumps` checks it.
+#[total]
+pub fn ramp_word(b: u64, c: u64, j: u64, near: u64) -> u64 {
+    let b = decode(b);
+    let c = decode(c);
+    let two = times(&constant(2, 0), &decode(j));
+    let ramp = size(&times(&plus(&b, &c), &sub(&c, &b)));
+    let sign = near / 9223372036854775808 * 9223372036854775808;
+    // The guess is at most a few words off.
+    let mut w = near % 9223372036854775808;
+    if w < 4 || w > 9218868437227405300 {
+        return near;
+    }
+    w = w + 4;
+    for _i in 0..8 {
+        if at_most(&ramp, &times(&two, &decode(w.wrapping_sub(1)))) {
+            w = w.wrapping_sub(1);
+        }
+    }
+    sign.wrapping_add(w)
 }
 
 /// Whether an answer p for e may stand for d: its phases end within the tolerance of d, e lies within it, the least time
@@ -119,7 +142,7 @@ pub fn closes(d: &D, e: &D, b: &D, c: &D, a: &D, j: &D, k: &D, o: &D, p: (u64, u
     if !jumps(d, e, b, c, j) {
         return false;
     }
-    rounding(d, e, b, c, &t, o)
+    rounding(d, e, o)
 }
 
 /// Whether the phases take less time than `bound` by more than its rounding and 2⁻¹⁰ of theirs.
