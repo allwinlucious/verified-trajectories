@@ -1,0 +1,66 @@
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use cond, eqb, leb, ltb, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌≤◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Result
+from Rattle.velocity.specs use Long, Planned, Short
+from Rattle.velocity.types use motion-Error
+from std.Bool use false, true
+from std.Path use ◌≡◌
+
+-- From this step on a search no longer widens its step: 2^59.
+abbrev pub cap : ℕ
+cap = 576460752303423488
+
+abbrev pub wider : ℕ → ℕ
+wider step = cond (ltb step cap) (step * 8) step
+
+-- The word that `pick` tries next: the guess when it lies inside, else a step from the end that
+-- the guess lies beyond, else the midpoint.
+abbrev pub probe : ℕ → ℕ → ℕ → ℕ → ℕ
+probe lo hi guess step =
+    cond (leb guess lo) (cond (ltb step (hi - lo)) (lo + step) ((lo + hi) / 2))
+      (cond (leb hi guess) (cond (ltb step (hi - lo)) (hi - step) ((lo + hi) / 2)) guess)
+
+-- The step that `pick` hands on: wider after a step from an end.
+abbrev pub stride : ℕ → ℕ → ℕ → ℕ → ℕ
+stride lo hi guess step =
+    cond (leb guess lo || leb hi guess) (cond (ltb step (hi - lo)) (wider step) step) step
+
+-- The number of probes of a search over (lo, hi) that ends on the word r: one for each bracket
+-- of more than one word, after which the search goes on above a probe that is at most r, and
+-- below any other. `fuel` only has to be at least hi - lo.
+abbrev pub probes : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+probes zero lo hi guess step r = 0
+probes (suc fuel) lo hi guess step r =
+    cond (eqb hi (lo + 1)) 0
+      (1 + cond (leb (probe lo hi guess step) r)
+             (probes fuel (probe lo hi guess step) hi guess (stride lo hi guess step) r)
+             (probes fuel lo (probe lo hi guess step) guess (stride lo hi guess step) r))
+
+-- Two numbers that measure a search over (lo, hi) with this step: the interval has at most 2^n
+-- words, and k widenings bring the step to the cap.
+abbrev pub Fits : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Fits lo hi step n k = (hi - lo ≤ 2 ^ n) × (cap ≤ step * 8 ^ k)
+
+-- The probes that are left once the guess is not inside: n halvings when the step covers the
+-- interval; before that also k widenings, the steps at the cap, and the probe that ends them.
+abbrev pub outside : ℕ → ℕ → ℕ → ℕ → ℕ
+outside width step n k = cond (leb width step) n (n + k + width / cap + 1)
+
+-- The probes that are left: one more while the guess is inside.
+abbrev pub left : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+left lo hi guess step n k = cond (ltb lo guess && ltb guess hi) 1 0 + outside (hi - lo) step n k
+
+-- ---- One answer per input
+
+-- No other result meets the contract of `velocity::motion::plan` for these inputs.
+abbrev pub OnePlan : Float → Float → Float → Float → Result (Float × Float) motion-Error → Type 0
+OnePlan v0 vf hi lo r = (s : Result (Float × Float) motion-Error) → Planned v0 vf hi lo s → s ≡ r
+
+-- The two clauses of `velocity::motion::too_long`.
+abbrev pub Decides : Float → Float → Float → Bool → Type 0
+Decides v0 vf a b = (b ≡ true → Long v0 vf a) × (b ≡ false → Short v0 vf a)
+
+-- No other answer meets them.
+abbrev pub OneAnswer : Float → Float → Float → Bool → Type 0
+OneAnswer v0 vf a b = (c : Bool) → Decides v0 vf a c → c ≡ b
