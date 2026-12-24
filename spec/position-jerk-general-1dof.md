@@ -296,6 +296,14 @@ For every profile, driven phase by phase from the exact start state in real arit
 
 There is no other status and no premise: the solver never answers that it found nothing.
 
+**The answer is one function of the input.** Beyond these bounds, the answer is exactly what the function
+[`solve`](../rattle/position_jerk_general/specs/Solve.antt) gives for the exact input: the same sign, the same five words,
+or nothing where the least duration exceeds 7000 s (the clause `found` of `fastest` and `fastest_between`).
+
+The reason: the bounds above are relative to the limit V. When a move is small next to V, they alone would admit a wrong
+row. For `D = 2⁻²⁰` (9.5e-7), `v0 = a0 = vf = af = 0`, `V = A = 2²⁹` (5.4e8) and `J = 1` the least duration is 2⁻⁵ s, and
+the position may be off by `2⁻⁴³ V T`, which is 2⁻¹⁹. So a row that stands still for 2⁻⁵ s meets them all.
+
 **How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
 wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,
 2⁻⁴⁹ at the end). The largest errors measured are about a fiftieth of it. A sharper constant is open.

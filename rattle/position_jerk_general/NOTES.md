@@ -7,7 +7,7 @@ modules.
 
 ## What is proved
 
-The function is total, so it returns on every eight binary64 words. Its contract is [`Answer`](specs/Lib.antt), whose parts are
+The function is total, so it returns on every eight binary64 words. Its main clause is [`Answer`](specs/Lib.antt), whose parts are
 in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` the least time over all motions:
 
 | Result | What is proved |
@@ -27,6 +27,10 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
+
+A second clause, `found`, pins the answer: it is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for the
+exact input ([`Finds`](specs/Lib.antt)). `Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it
+admits a row that stands still ([spec](../../spec/position-jerk-general-1dof.md#guarantees)).
 
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
