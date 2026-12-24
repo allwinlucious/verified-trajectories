@@ -6,9 +6,10 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Each job is on
 fixed inputs: a plan with its duration and samples, a plan of several joints, a stop, a run of the controller
 with a change of target and a protective stop, and calls with arbitrary bit patterns. Among the plans are small
 moves under limits near 1e9 and changes down to 5e-324. A job returns every byte
-that the library wrote and every result code. The jobs run once on one thread, and then on several threads at
+that the library wrote, and every result code. The jobs run once on one thread, and then on several threads at
 the same time, each thread in its own order. Any byte that differs is a failure. So is a run in which no two
-jobs were under way at the same time, since it tested no threads. (ctypes gives up Python's lock for each C
+jobs were under way at the same time, since it tested no threads, and a kind of job in which no job had every
+call succeed (for a controller job: the start, every update, the stop and the release). (ctypes gives up Python's lock for each C
 call, so the calls of different threads do run at the same time; the count is of jobs, which is what Python
 can see.)
 
@@ -43,8 +44,20 @@ def room(kind):
     return out
 
 
-def code(n):
-    return struct.pack("<I", n)
+class Record:
+    """What a job collects: every result code, and every byte the library wrote or left alone."""
+
+    def __init__(self):
+        self.codes, self.parts = [], []
+
+    def call(self, result, *outputs):
+        self.codes.append(result)
+        self.parts.append(struct.pack("<I", result))
+        self.parts.extend(bytes(out) for out in outputs)
+        return result
+
+    def done(self):
+        return b"".join(self.parts), tuple(self.codes)
 
 
 def request(c):
@@ -55,37 +68,38 @@ def request(c):
 def plan_job(library, c):
     """motion_plan, then motion_duration and motion_sample at fixed fractions of the duration."""
     def run():
+        record = Record()
         raw = room(motion._Trajectory)
-        result = library.motion_plan(ctypes.byref(request(c)), ctypes.byref(raw))
-        parts = [code(result), bytes(raw)]
-        if result == 0:
+        if record.call(library.motion_plan(ctypes.byref(request(c)), ctypes.byref(raw)), raw) == 0:
             seconds = room(ctypes.c_double)
-            parts += [code(library.motion_duration(ctypes.byref(raw), ctypes.byref(seconds))), bytes(seconds)]
+            record.call(library.motion_duration(ctypes.byref(raw), ctypes.byref(seconds)), seconds)
             for i in range(SAMPLES):
                 state = room(motion._State)
                 t = seconds.value * i / (SAMPLES - 2)  # the last one is after the end
-                parts += [code(library.motion_sample(ctypes.byref(raw), t, ctypes.byref(state))), bytes(state)]
-        return b"".join(parts)
+                record.call(library.motion_sample(ctypes.byref(raw), t, ctypes.byref(state)), state)
+        return record.done()
     return run
 
 
 def axes_job(library, m, line):
     def run():
-        request = motion._Axes(len(m["start"]), line)
+        record = Record()
+        axes = motion._Axes(len(m["start"]), line)
         for i, (p0, pf, v, a, j) in enumerate(zip(m["start"], m["target"], m["v_max"], m["a_max"], m["j_max"])):
-            request.axes[i] = motion._Axis(p0, pf, motion._Limits(v, a, j))
+            axes.axes[i] = motion._Axis(p0, pf, motion._Limits(v, a, j))
         raw = room(motion._Trajectories)
-        result = library.motion_plan_axes(ctypes.byref(request), ctypes.byref(raw))
-        return code(result) + bytes(raw)
+        record.call(library.motion_plan_axes(ctypes.byref(axes), ctypes.byref(raw)), raw)
+        return record.done()
     return run
 
 
 def stop_job(library, state, limits):
     def run():
+        record = Record()
         raw = room(motion._Trajectory)
-        result = library.motion_stop(ctypes.byref(motion._State(*state)), ctypes.byref(motion._Limits(*limits)),
-                                     ctypes.byref(raw))
-        return code(result) + bytes(raw)
+        record.call(library.motion_stop(ctypes.byref(motion._State(*state)), ctypes.byref(motion._Limits(*limits)),
+                                        ctypes.byref(raw)), raw)
+        return record.done()
     return run
 
 
@@ -95,8 +109,9 @@ def controller_job(library, c, cycle, changed, stop_limits):
     After every call it records the result code, the output and all of the controller's memory.
     """
     def run():
+        record = Record()
         memory = room(online._Controller)
-        parts = [code(library.motion_controller_init(ctypes.byref(memory), cycle)), bytes(memory)]
+        record.call(library.motion_controller_init(ctypes.byref(memory), cycle), memory)
         state = c["current"]
         for k in range(40):
             arguments = dict(c, current=state)
@@ -104,32 +119,32 @@ def controller_job(library, c, cycle, changed, stop_limits):
                 arguments["target"] = changed
             if k == 20:
                 limits = motion._Limits(*stop_limits)
-                parts.append(code(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits))))
+                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory)
             if k == 30:
-                parts.append(code(library.motion_controller_release(ctypes.byref(memory))))
+                record.call(library.motion_controller_release(ctypes.byref(memory)), memory)
             out = room(online._Output)
-            result = library.motion_controller_update(
-                ctypes.byref(memory), ctypes.byref(request(arguments)), ctypes.byref(out))
-            parts += [code(result), bytes(out), bytes(memory)]
+            result = record.call(library.motion_controller_update(
+                ctypes.byref(memory), ctypes.byref(request(arguments)), ctypes.byref(out)), out, memory)
             if result == 0:
                 state = (out.state.p, out.state.v, out.state.a)
-        return b"".join(parts)
+        return record.done()
     return run
 
 
 def words_job(library, words):
     """Calls with arbitrary bits in every field: most are refused, and a refusal leaves its output alone."""
     def run():
+        record = Record()
         numbers = struct.unpack("<9d", struct.pack("<9Q", *words[:9]))
-        request = motion._Input(words[9] % 3, motion._State(*numbers[0:3]), motion._State(*numbers[3:6]),
-                                motion._Limits(*numbers[6:9]))
+        made = motion._Input(words[9] % 3, motion._State(*numbers[0:3]), motion._State(*numbers[3:6]),
+                             motion._Limits(*numbers[6:9]))
         raw = room(motion._Trajectory)
-        parts = [code(library.motion_plan(ctypes.byref(request), ctypes.byref(raw))), bytes(raw)]
+        record.call(library.motion_plan(ctypes.byref(made), ctypes.byref(raw)), raw)
         forged = motion._Trajectory(words[10] % 9, words[11] % 3, (ctypes.c_uint64 * 13)(*words[12:25]))
         state, seconds = room(motion._State), room(ctypes.c_double)
-        parts += [code(library.motion_sample(ctypes.byref(forged), numbers[0], ctypes.byref(state))), bytes(state),
-                  code(library.motion_duration(ctypes.byref(forged), ctypes.byref(seconds))), bytes(seconds)]
-        return b"".join(parts)
+        record.call(library.motion_sample(ctypes.byref(forged), numbers[0], ctypes.byref(state)), state)
+        record.call(library.motion_duration(ctypes.byref(forged), ctypes.byref(seconds)), seconds)
+        return record.done()
     return run
 
 
@@ -184,21 +199,26 @@ def jobs(library):
 
 
 def repeat(todo, threads=THREADS, rounds=ROUNDS, seed=1):
-    """Runs the jobs once, then on `threads` threads in shuffled orders. Returns (failures, overlaps)."""
+    """Runs the jobs once, then on `threads` threads in shuffled orders.
+
+    A job returns (bytes, result codes). Returns (failures, overlaps, what each job returned when it ran alone).
+    """
     todo = list(todo)
     names = [name for name, _ in todo]
     if not todo:
-        return ["no jobs"], 0
+        return ["no jobs"], 0, {}
     if len(set(names)) != len(names):
-        return [f"duplicate job: {name}" for name in sorted(set(n for n in names if names.count(n) > 1))], 0
+        return [f"duplicate job: {name}" for name in sorted(set(n for n in names if names.count(n) > 1))], 0, {}
     if threads < 2:
-        return ["fewer than two threads"], 0
+        return ["fewer than two threads"], 0, {}
     first = {}
     failures = []
     for name, job in todo:
         first[name] = job()
-        if not first[name]:
+        if not first[name][0]:
             failures.append(f"{name}: returned no bytes")
+        elif not first[name][1]:
+            failures.append(f"{name}: returned no result code")
         elif job() != first[name]:
             failures.append(f"{name}: differs when called twice in a row")
     lock = threading.Lock()
@@ -214,17 +234,19 @@ def repeat(todo, threads=THREADS, rounds=ROUNDS, seed=1):
                 order = list(todo)
                 rng.shuffle(order)
                 for position, (name, job) in enumerate(order):
-                    # Not under the lock: a lost update only undercounts.
-                    inside[0] += 1
-                    if inside[0] > 1:
-                        overlaps[0] += 1
+                    # Both counters change under the lock: a lost update would leave `inside` wrong for good.
+                    with lock:
+                        inside[0] += 1
+                        if inside[0] > 1:
+                            overlaps[0] += 1
                     try:
                         again = job()
                     finally:
-                        inside[0] -= 1
+                        with lock:
+                            inside[0] -= 1
                     if again != first[name]:
-                        at = next((i for i, (x, y) in enumerate(zip(again, first[name])) if x != y),
-                                  min(len(again), len(first[name])))
+                        at = next((i for i, (x, y) in enumerate(zip(again[0], first[name][0])) if x != y),
+                                  min(len(again[0]), len(first[name][0])))
                         with lock:
                             failures.append(f"{name}: differs on thread {index}, round {round_}, as its job "
                                             f"number {position}, from byte {at}")
@@ -242,27 +264,29 @@ def repeat(todo, threads=THREADS, rounds=ROUNDS, seed=1):
             worker.join()
     finally:
         sys.setswitchinterval(old)
+    if inside[0] != 0:
+        failures.append(f"the count of jobs under way ended at {inside[0]}, not 0")
     if overlaps[0] == 0:
-        failures.append("no two calls were under way at the same time: nothing was tested on threads")
-    return failures, overlaps[0]
+        failures.append("no two jobs were under way at the same time: nothing was tested on threads")
+    return failures, overlaps[0], first
 
 
-def answered(todo):
-    """By kind of job (the first word of its name): how many begin with the result code 0, and how many there are."""
+def answered(first):
+    """By kind of job (the first word of its name): in how many did every call succeed, and how many there are."""
     counts = {}
-    for name, job in todo:
+    for name, (_, codes) in first.items():
         kind = name.split()[0]
         ok, total = counts.get(kind, (0, 0))
-        counts[kind] = (ok + (job()[:4] == code(0)), total + 1)
+        counts[kind] = (ok + all(code == 0 for code in codes), total + 1)
     return counts
 
 
 def one_sided(counts):
-    """A kind of job that was never answered, or never refused where refusals are its point, tests too little."""
+    """A kind of job in which no job had every call succeed, or none had a refusal where refusals are its point."""
     failures = []
     for kind in ("plan", "small", "axes", "controller", "stop"):
         if counts.get(kind, (0, 0))[0] == 0:
-            failures.append(f"no job of the kind '{kind}' was answered")
+            failures.append(f"in no job of the kind '{kind}' did every call succeed")
     for kind in ("refusal", "words", "axes"):
         ok, total = counts.get(kind, (0, 0))
         if ok == total:
@@ -274,14 +298,16 @@ def main():
     started = time.perf_counter()
     library = motion._load()
     todo = jobs(library)
-    failures, overlaps = repeat(todo)
-    counts = answered(todo)
+    failures, overlaps, first = repeat(todo)
+    counts = answered(first)
     failures += one_sided(counts)
     for failure in failures[:25]:
         print("FAIL", failure)
     kinds = ", ".join(f"{kind} {ok}/{total}" for kind, (ok, total) in sorted(counts.items()))
-    print(f"{len(todo)} jobs (answered/all: {kinds}), each once alone and {ROUNDS} times on each of {THREADS} "
-          f"threads; {overlaps} jobs began while another was under way; {time.perf_counter() - started:.1f} s")
+    calls = sum(len(codes) for _, codes in first.values())
+    print(f"{len(todo)} jobs of {calls} calls (every call succeeded/all: {kinds}), each once alone and {ROUNDS} "
+          f"times on each of {THREADS} threads; {overlaps} jobs began while another was under way; "
+          f"{time.perf_counter() - started:.1f} s")
     print(f"{len(failures)} failures")
     return 1 if failures else 0
 
