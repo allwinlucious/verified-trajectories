@@ -334,14 +334,14 @@ def against(cases_path, ruckig_path):
 
     for line in open(cases_path):
         name, joints = read(line)
-        ours = attempt(lambda: motion.plan_joints(joints))
+        here = attempt(lambda: motion.plan_joints(joints))
         result, seconds, *numbers = answers[name]
         seconds, numbers = float(seconds), list(map(float, numbers))
-        if ours == "SpeedLimit" and int(result) == 0:
+        if here == "SpeedLimit" and int(result) == 0:
             counts["speed"] += 1  # Ruckig plans it; `overruns` has checked the reason
             continue
-        if isinstance(ours, str) or int(result) != 0:
-            fail(f"{name}: here {ours if isinstance(ours, str) else 'planned'}, Ruckig {result}")
+        if isinstance(here, str) or int(result) != 0:
+            fail(f"{name}: here {here if isinstance(here, str) else 'planned'}, Ruckig {result}")
             continue
 
         def position(k, i):
@@ -353,15 +353,15 @@ def against(cases_path, ruckig_path):
         if many and joints[group[0]].mode == "line" and off_the_line(joints, position):
             counts["left"] += 1
             continue
-        last = max((t.duration for j, t in zip(joints, ours) if j.mode != "off"), default=0.0)
+        last = max((t.duration for j, t in zip(joints, here) if j.mode != "off"), default=0.0)
         counts["durations"] += 1
         if abs(last - seconds) > slack:
             fail(f"{name}: {last} s, and Ruckig {seconds} s")
             continue
-        stretched = any(ours[i].duration < last - slack for i in group)
-        stretched = stretched and max(ours[i].duration for i in group) < last - slack
+        stretched = any(here[i].duration < last - slack for i in group)
+        stretched = stretched and max(here[i].duration for i in group) < last - slack
         counts["stretched"] += stretched
-        for i, (j, trajectory) in enumerate(zip(joints, ours)):
+        for i, (j, trajectory) in enumerate(zip(joints, here)):
             if j.mode == "off" and position(0, i) == 0 != j.current[0]:
                 counts["zero"] += 1
                 continue
