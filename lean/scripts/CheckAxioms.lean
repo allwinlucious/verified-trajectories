@@ -482,6 +482,18 @@ def listedTheorems : List Name := [
   `Trajectories.Recovery.Wide.above,
   `Trajectories.Recovery.Wide.steep,
   `Trajectories.Recovery.recoveryTime_isLeast,
+  `Trajectories.Directional.UnitMotion.between,
+  `Trajectories.Directional.Phases.motion,
+  `Trajectories.Directional.Fits.motion,
+  `Trajectories.Directional.Upper.greatest,
+  `Trajectories.Directional.Fits.phased,
+  `Trajectories.Directional.UnitMotion.domain,
+  `Trajectories.Directional.Phases.domain,
+  `Trajectories.Directional.UnitMotion.mirror,
+  `Trajectories.Directional.safe_neg,
+  `Trajectories.Directional.UnitMotion.mix,
+  `Trajectories.Directional.Domain.phases,
+  `Trajectories.Directional.Domain.upper,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=

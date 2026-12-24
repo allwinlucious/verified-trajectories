@@ -32,3 +32,4 @@ import Trajectories.RecoveryExplicit
 import Trajectories.PeakSpeed
 import Trajectories.RecoverySteep
 import Trajectories.RecoveryCases
+import Trajectories.DirectionalContact
