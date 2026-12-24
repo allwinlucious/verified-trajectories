@@ -1,0 +1,384 @@
+#![dialect(Rattle)]
+
+// `sample` over the 128-bit enclosures of ramps, which need no memory from the heap. An answer is `None`
+// where a comparison is not known, and otherwise the one that the exact numbers of sample.rt give.
+//
+// The position is kept as its difference from a given one, the start's or the target's: that a joint
+// stands still there is then known exactly, and 6 j² p, which is too long for an enclosure, is not.
+
+use ramps::near::{N, at_most, constant, copy, decode, lead, minus, plus, sub, times};
+
+use crate::input::State;
+use crate::sample::{Trajectory, probe, velocity_row};
+
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+
+// The binary64 word of +∞.
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+#[inline(always)]
+fn zero() -> N
+    ensures { result ≡ 0 // (2 ^ 0) }
+{
+    constant(0, 0)
+}
+
+#[total]
+fn rest() -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 specs.still }
+{
+    (zero(), false, zero(), 0)
+}
+
+#[total]
+fn jerking(len: N, jerk: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.jerking len jerk) }
+{
+    (len, false, zero(), jerk)
+}
+
+#[total]
+fn accelerating(len: N, acc: N) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.accelerating len acc) }
+{
+    (len, true, acc, 0)
+}
+
+#[total]
+fn signed(down: bool, x: u64) -> N
+    ensures { result ≡ specs.signed down (specs.value x) }
+{
+    if down { minus(decode(x)) } else { decode(x) }
+}
+
+// The phases of the seven rows, as in sample.rt.
+#[total]
+fn velocity_phase(tr: &Trajectory, i: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.velocity_phase tr.now i) }
+{
+    if i == 0 { accelerating(decode(tr.w1), decode(tr.w0)) } else { rest() }
+}
+
+#[total]
+fn ramp_phase(tr: &Trajectory, j: &N, i: u32) -> (N, bool, N, u32)
+    requires { j.now ≡ specs.value tr.now.j }
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.ramp_phase tr.now i) }
+{
+    let first: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let last: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 0 {
+        jerking(times(j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        jerking(times(j, &decode(tr.w1)), 0)
+    } else if i == 2 {
+        jerking(times(j, &decode(tr.w2)), last)
+    } else {
+        rest()
+    }
+}
+
+#[total]
+fn position_phase(tr: &Trajectory, i: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.position_phase tr.now i) }
+{
+    let down = tr.flip == 1;
+    if i == 0 {
+        accelerating(decode(tr.w0), signed(down, tr.lim))
+    } else if i == 1 {
+        accelerating(decode(tr.w1), zero())
+    } else if i == 2 {
+        accelerating(decode(tr.w2), signed(!down, tr.lim))
+    } else {
+        rest()
+    }
+}
+
+#[total]
+fn cruising(tr: &Trajectory, i: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.cruising tr.now i) }
+{
+    let down = tr.flip == 1;
+    let up: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let back: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 2 {
+        jerking(decode(tr.w0), back)
+    } else if i == 3 {
+        jerking(decode(tr.w4), 0)
+    } else if i == 4 {
+        jerking(decode(tr.w1), back)
+    } else if i == 5 {
+        jerking(decode(tr.w3), 0)
+    } else if i == 6 {
+        jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+    } else {
+        rest()
+    }
+}
+
+#[total]
+fn joined(tr: &Trajectory, i: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.joined tr.now i) }
+{
+    let down = tr.flip == 1;
+    let up: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let back: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 2 {
+        jerking(plus(&decode(tr.w0), &decode(tr.w1)), back)
+    } else if i == 3 {
+        jerking(decode(tr.w3), 0)
+    } else if i == 4 {
+        jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+    } else {
+        rest()
+    }
+}
+
+#[total]
+fn general_phase(tr: &Trajectory, i: u32) -> Option<(N, bool, N, u32)>
+    ensures { Each result λ p. specs.phase-is p.0 p.1 p.2 p.3 (specs.general_phase tr.now i) }
+{
+    let down = tr.flip == 1;
+    let up: u32 = if tr.flip == 1 { 2 } else { 1 };
+    if i == 0 {
+        Some(jerking(sub(&decode(tr.w0), &signed(down, tr.a0)), up))
+    } else if i == 1 {
+        Some(jerking(decode(tr.w2), 0))
+    } else if at_most(&decode(tr.w4), &zero())? {
+        Some(joined(tr, i))
+    } else {
+        Some(cruising(tr, i))
+    }
+}
+
+#[total]
+fn symmetric_phase(tr: &Trajectory, j: &N, i: u32) -> (N, bool, N, u32)
+    requires { j.now ≡ specs.value tr.now.j }
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.symmetric_phase tr.now i) }
+{
+    let first: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let last: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 0 {
+        jerking(times(j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        jerking(times(j, &decode(tr.w1)), 0)
+    } else if i == 2 {
+        jerking(times(j, &decode(tr.w0)), last)
+    } else if i == 3 {
+        jerking(times(j, &decode(tr.w2)), 0)
+    } else if i == 4 {
+        jerking(times(j, &decode(tr.w3)), last)
+    } else if i == 5 {
+        jerking(times(j, &decode(tr.w4)), 0)
+    } else if i == 6 {
+        jerking(times(j, &decode(tr.w3)), first)
+    } else {
+        rest()
+    }
+}
+
+#[total]
+fn trapezoid_phase(tr: &Trajectory, i: u32) -> (N, bool, N, u32)
+    ensures { specs.phase-is result.0 result.1 result.2 result.3 (specs.trapezoid_phase tr.now i) }
+{
+    let down = tr.flip == 1;
+    if i == 0 {
+        accelerating(decode(tr.w0), signed(down, tr.w2))
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        accelerating(sub(&decode(tr.w1), &ramps), zero())
+    } else if i == 2 {
+        accelerating(decode(tr.w0), signed(!down, tr.w2))
+    } else {
+        rest()
+    }
+}
+
+// The sign of the jerk k as a code, or of −k when reversed.
+#[total]
+fn code_of(k: &N, reversed: bool) -> Option<u32>
+    ensures { Known result (cond reversed (specs.opposite k.now) (specs.code k.now)) }
+{
+    if !at_most(k, &zero())? {
+        Some(if reversed { 2 } else { 1 })
+    } else if at_most(&zero(), k)? {
+        Some(0)
+    } else {
+        Some(if reversed { 1 } else { 2 })
+    }
+}
+
+#[total]
+fn swept_phase(tr: &Trajectory, j: &N, i: u32) -> Option<(N, bool, N, u32)>
+    requires { j.now ≡ specs.value tr.now.j }
+    ensures { Each result λ p. specs.phase-is p.0 p.1 p.2 p.3 (specs.swept_phase tr.now i) }
+{
+    if i == 0 {
+        Some(jerking(times(j, &decode(tr.w0)), code_of(&decode(tr.w2), false)?))
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        Some(jerking(times(j, &sub(&decode(tr.w1), &ramps)), 0))
+    } else if i == 2 {
+        Some(jerking(times(j, &decode(tr.w0)), code_of(&decode(tr.w2), true)?))
+    } else {
+        Some(rest())
+    }
+}
+
+#[total]
+fn phase(tr: &Trajectory, j: &N, i: u32) -> Option<(N, bool, N, u32)>
+    requires { j.now ≡ specs.value tr.now.j }
+    ensures { Each result λ p. specs.phase-is p.0 p.1 p.2 p.3 (specs.phase tr.now i) }
+{
+    if tr.row == 0 {
+        Some(velocity_phase(tr, i))
+    } else if tr.row == 1 {
+        Some(ramp_phase(tr, j, i))
+    } else if tr.row == 2 {
+        Some(position_phase(tr, i))
+    } else if tr.row == 3 {
+        general_phase(tr, i)
+    } else if tr.row == 4 {
+        Some(symmetric_phase(tr, j, i))
+    } else if tr.row == 5 {
+        Some(trapezoid_phase(tr, i))
+    } else {
+        swept_phase(tr, j, i)
+    }
+}
+
+// The jerk times the length: l, −l or 0.
+#[total]
+fn turned(jerk: u32, l: &N) -> N
+    ensures { result ≡ specs.sign jerk ⊠ l.now }
+{
+    if jerk == 1 {
+        copy(l)
+    } else if jerk == 2 {
+        minus(copy(l))
+    } else {
+        zero()
+    }
+}
+
+// The exact state after a length l of σ, as in sample.rt, for a position that is d past any b.
+#[total]
+fn advance(a: &N, w: &N, d: &N, jerk: u32, l: &N) -> (N, N, N)
+    ensures {
+        (b : ℚ) → specs.state-is result.0 result.1 (b ⊞ result.2)
+            (specs.advance (specs.sign jerk) l.now (a.now, w.now, b ⊞ d.now))
+    }
+{
+    let k = turned(jerk, l);
+    let next_a = plus(a, &k);
+    let next_w = plus(w, &times(l, &plus(a, &times(&constant(1, 1), &k))));
+    let bend = plus(&times(&constant(3, 0), a), &k);
+    let next_d = plus(d, &times(l, &plus(&times(&constant(6, 0), w), &times(l, &bend))));
+    (next_a, next_w, next_d)
+}
+
+// The exact state at the time t: the acceleration, the speed, and how far the position is past the
+// one of the word that comes with it.
+#[total]
+fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
+    requires { j.now ≡ specs.value tr.now.j }
+    ensures {
+        Each result λ r. specs.state-is r.0 r.1 (specs.six-jj tr.now ⊠ specs.value r.3 ⊞ r.2) (specs.exact tr.now t.now)
+    }
+{
+    let mut a = decode(tr.a0);
+    let mut w = times(j, &decode(tr.v0));
+    let mut d = zero();
+    let mut left = times(j, t);
+    let mut i: u32 = 0;
+    while i < 7 {
+        let p = phase(tr, j, i)?;
+        let start = if p.1 { p.2 } else { a };
+        if !at_most(&p.0, &left)? {
+            let next = advance(&start, &w, &d, p.3, &left);
+            return Some((next.0, next.1, next.2, tr.p0));
+        }
+        let next = advance(&start, &w, &d, p.3, &p.0);
+        a = next.0;
+        w = next.1;
+        d = next.2;
+        left = sub(&left, &p.0);
+        i += 1;
+    }
+    if at_most(&times(j, t), &zero())? {
+        return Some((decode(tr.a0), times(j, &decode(tr.v0)), zero(), tr.p0));
+    }
+    let target_a = decode(tr.af);
+    let target_w = times(j, &decode(tr.vf));
+    if velocity_row(tr.row) {
+        let held = advance(&target_a, &target_w, &d, 0, &left);
+        Some((held.0, held.1, held.2, tr.p0))
+    } else {
+        let held = advance(&target_a, &target_w, &zero(), 0, &left);
+        Some((held.0, held.1, held.2, tr.pf))
+    }
+}
+
+// The last word in [lo, hi) whose number x has y (x − b) ≤ m.
+#[total]
+fn below(m: &N, y: &N, b: &N, guess: u64, step: u64, lo: u64, hi: u64) -> Option<u64>
+    requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
+    requires low { specs.Fits lo y.now (y.now ⊠ b.now ⊞ m.now) }
+    ensures { Each result (specs.Under (y.now ⊠ b.now ⊞ m.now) y.now lo hi) }
+{
+    if hi == lo + 1 {
+        return Some(lo);
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if at_most(&times(y, &sub(&decode(mid), b)), m)? {
+        below(m, y, b, guess, next.1, mid, hi)
+    } else {
+        below(m, y, b, guess, next.1, lo, mid)
+    }
+}
+
+// (y b + d) / y rounded toward zero, as a word, for the number b of a word.
+#[total]
+fn toward(d: N, y: &N, b: u64) -> Option<u64>
+    requires positive { specs.Positive y.now }
+    ensures { Each result λ w. specs.Toward w y.now (y.now ⊠ specs.value b ⊞ d) }
+{
+    let base = decode(b);
+    let whole = plus(&times(y, &base), &d);
+    let up = at_most(&zero(), &whole)?;
+    let guess = crate::guess::quotient(lead(&whole), lead(y));
+    let r = if up {
+        below(&d, y, &base, guess, 1, 0, INFINITY)?
+    } else {
+        below(&minus(d), y, &minus(base), guess, 1, 0, INFINITY)?
+    };
+    // Past the largest finite number the exact numbers decide.
+    if r + 1 == INFINITY {
+        return None;
+    }
+    if up || r == 0 { Some(r) } else { Some(r + 9223372036854775808) }
+}
+
+/// What `sample` returns, where the enclosures tell.
+#[total]
+pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+    requires { specs.Wellformed tr.now × specs.Finite (to_bits t) }
+    ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
+{
+    let time = decode(t.to_bits());
+    if !at_most(&zero(), &time)? {
+        return None;
+    }
+    let j = decode(tr.j);
+    if at_most(&j, &zero())? {
+        return None;
+    }
+    let end = at(tr, &j, &time)?;
+    let a = toward(end.0, &constant(1, 0), 0)?;
+    let v = toward(end.1, &j, 0)?;
+    let p = toward(end.2, &times(&constant(6, 0), &times(&j, &j)), end.3)?;
+    Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+}
