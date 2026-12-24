@@ -1,15 +1,30 @@
--- The bits of a normal float decode to its value.
-from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
-from RattleFloats.Ieee use Float, binary64, to_bits
-from RattleFloats.Proofs.Patterns use fields_of, steps
-from RattleFloats.Value use val
+-- The bits of a finite float decode to its value.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleFloats.Ieee use Float, binary64, down, fin, inf, nan, odd, of_bits, size, to_bits, up
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val
+from RattleFloats.Proofs.Exact use Multiple, step_pos
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleFloats.Proofs.Held use Multiple_of_larger, binade
+from RattleFloats.Proofs.Patterns use count_of_Multiple, fields_of, steps
+from RattleFloats.Proofs.RoundRat use same_val
+from RattleFloats.Proofs.Rounding use step_mono
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from RattleSep.Proofs.Ieee.Fits use down_pos
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use least_normal, val
+from RattleIntegers.Integer use ℤ
 from Rattle.brake.specs use Normal, value, magnitude_of
-from RattleFloats.Proofs.Fractions use //_same, nat-mul-//
-from RattleFloats.Support.Numbers use pow_pos
-from native.Nat use pow-add, mul_assoc, mul_comm
-from RattleGenerated.Prelude use ltb, true
-from reals.Rational.Rat use ◌//◌
-from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl
+from RattleFloats.Proofs.Fractions use //_le_iff, //_pos, //_same, nat-mul-//
+from RattleFloats.Support.Numbers use leb, pow_pos
+use native.Nat as Nat
+from native.Nat use mul_assoc, mul_comm, pow-add, zero-div
+from RattleGenerated.Prelude use false, ltb, true
+from reals.Rational.Rat use abs, computes, neg, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from reals.Rational.RatLaws use //_nonneg, mul-pos, nat_mono, ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
 
 -- n units of 2 ^ (k - 1074), with the powers of the decoder.
 units : (n k : ℕ)
@@ -34,3 +49,97 @@ value-bits x (finite, fit, normal) =
       rw (exponent, mant) refl in
     let count : (n * 2 ^ k) // (2 ^ 1074) ≡ val x = sym (nat-mul-// n (2 ^ k) (2 ^ 1074)) ∙ sym is in
     ap value bits ∙ rw positive (decoded ∙ units n k ∙ count)
+
+-- ---- Every finite float
+
+-- The pattern of a float that is not negative, whose value is n steps of the binade k.
+from-steps : (x : Float) (k n : ℕ) → n < 2 ^ 53 → k ≤ 2045 → (2 ^ 52 ≤ n) ⊎ (k ≡ 0)
+    → val x ≡ steps n k → to_bits binary64 x ≡ k * 2 ^ 52 + n
+    → (to_bits binary64 x < 2 ^ 63) × (magnitude_of (to_bits binary64 x) ≡ val x)
+from-steps x k n high short way is bits =
+    let b = k * 2 ^ 52 + n in
+    let exponent : b / (2 ^ 52) - 1 ≡ k = elim way [
+      | inl low ↦ omega
+      | inr first ↦ rw first omega
+    ] in
+    let mant : b - k * 2 ^ 52 ≡ n = omega in
+    let decoded : magnitude_of b ≡ (n * 2 ^ (k - 1074)) // (2 ^ (1074 - k)) = rw (exponent, mant) refl in
+    let count : (n * 2 ^ k) // (2 ^ 1074) ≡ val x = sym (nat-mul-// n (2 ^ k) (2 ^ 1074)) ∙ sym is in
+    (rw bits omega, ap magnitude_of bits ∙ decoded ∙ units n k ∙ count)
+
+-- The pattern n below 2 ^ 52 spells n steps of the first binade.
+small-pattern : (n : ℕ) → n < 2 ^ 52
+    → Good (of_bits binary64 n) × (val (of_bits binary64 n) ≡ steps n 0)
+small-pattern n small =
+    let sign : leb (2 ^ 63) n ≡ false = grind_qf in
+    let exponent : n % 2 ^ 63 / 2 ^ 52 ≡ 0 = omega in
+    let digits : n % 2 ^ 52 ≡ n = omega in
+    let spelled : of_bits binary64 n ≡ odd 53 false n 0 1074 = rw (sign, exponent, digits) refl in
+    let (number, value) = HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 false n 0 1074) in
+    ((rw spelled number, of_bits-fits binary64 n), ap val spelled ∙ value ∙ sym (nat-mul-// n _ _))
+
+zero-bits : (m : ℕ) (e : ℤ) → val (fin false m e) ≡ 𝟘 → to_bits binary64 (fin false m e) ≡ 0
+unfolding val
+zero-bits m e is =
+    let none : m * up e ≡ 0 =
+        let below = (//_le_iff (m * up e) (down e) 0 1 (down_pos e) omega).0
+                      (rw is (unfold computes in tt)) in omega only below in
+    rw none (zero-over (down e))
+  where
+    none-over : (d : ℕ) → 0 * 2 ^ 1074 / d ≡ 0
+    none-over d = zero-div d
+    zero-over : (d : ℕ) → (let n = 0 * 2 ^ 1074 / d in let k = size n - 53 in 0 + k * 2 ^ 52 + n / 2 ^ k) ≡ 0
+    zero-over d = rw (none-over d) refl
+
+zero-or-more : (n : ℕ) → (n ≡ 0) ⊎ (1 ≤ n)
+zero-or-more zero = inl refl
+zero-or-more (suc n) = inr omega
+
+nonneg-bits : (x : Float) → Good x → 𝟘 ≼ val x → (val x ≡ 𝟘 → to_bits binary64 x ≡ 0)
+    → (to_bits binary64 x < 2 ^ 63) × (magnitude_of (to_bits binary64 x) ≡ val x)
+nonneg-bits x good nonneg at_zero = elim (≤_dec (least_normal binary64) (val x)) [
+      | inl normal ↦
+          let (k, n, (low, high, short, (is, bits))) = fields_of x good normal in
+          from-steps x k n high short (inl low) is bits
+      | inr below ↦
+          let (k, (short, long)) = binade binary64 (val x) in
+          let size = O.abs_of_nonneg ℚ_algebra (val x) nonneg in
+          let first : k ≡ 0 = elim long [
+            | inl first ↦ first
+            | inr reached ↦ absurd (below (lin (reached & size & step_mono binary64 0 k omega)
+                                  (reify atom) unfold follows in tt))
+          ] in
+          let whole = Multiple_of_larger binary64 k _ _ (short, long) (Held-val x good) (O.≤_refl ℚ_algebra (abs (val x))) in
+          let (n, is) = count_of_Multiple 0 (val x) (subst (λ i. Multiple binary64 i (val x)) first whole) nonneg in
+          let small : n < 2 ^ 52 = Nat.lt_of_not-le λ more.
+              let over : steps (2 ^ 52) 0 ≼ steps n 0 =
+                  O.mul_mono ℚ_algebra _ _ _ (//_nonneg _ _) (nat_mono (2 ^ 52) n more) in
+              below (lin (is & over) (reify atom) unfold follows in tt) in
+          let bits : to_bits binary64 x ≡ n = elim (zero-or-more n) [
+            | inl none ↦ at_zero (is ∙ ap (λ i. steps i 0) none ∙ (lin tt (reify atom) unfold follows in tt)) ∙ sym none
+            | inr some ↦
+                let (spelled, value) = small-pattern n small in
+                let positive : 𝟘 ≺ val x =
+                    rw is (mul-pos _ _ (//_pos n 1 (omega only some) omega) (step_pos binary64 0)) in
+                rw (same_val binary64 x _ good.1 spelled.1 positive (is ∙ sym value))
+                  (to_bits-of_bits binary64 _ omega)
+          ] in
+          from-steps x 0 n omega omega (inr refl) is (bits ∙ omega)
+    ]
+
+pub decoded-bits : (x : Float) → Good x → value (to_bits binary64 x) ≡ val x
+unfolding val
+decoded-bits (fin false m e) good =
+    let (low, is) = nonneg-bits (fin false m e) good (//_nonneg _ _) (zero-bits m e) in
+    let positive : ltb (to_bits binary64 (fin false m e)) (2 ^ 63) ≡ true = grind_qf only (low) in
+    rw positive is
+decoded-bits (fin true m e) good =
+    let flipped = (Good-neg (fin true m e) good).0 in
+    let (low, is) = nonneg-bits (fin false m e) flipped (//_nonneg _ _) (zero-bits m e) in
+    let b = to_bits binary64 (fin false m e) in
+    let split : to_bits binary64 (fin true m e) ≡ 2 ^ 63 + b = omega in
+    let negative : ltb (2 ^ 63 + b) (2 ^ 63) ≡ false = grind_qf in
+    let rest : 2 ^ 63 + b - 2 ^ 63 ≡ b = omega in
+    rw (split, negative, rest) (ap neg is)
+decoded-bits (inf _) (never, _) = absurd never
+decoded-bits (nan _ _ _) (never, _) = absurd never
