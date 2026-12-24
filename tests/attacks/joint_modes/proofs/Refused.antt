@@ -1,0 +1,122 @@
+-- What the contract of `plan_joints` refuses, for every program and every list of joints.
+from Prim.Native.Nat use suc
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, Ok, [], false, length, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.joint_modes.specs use
+    Alone, AloneAs, Alones, Drifts, Fastest, Motions, None-leaves, Planned, Some-leaves, All-slow, Bounded, axis, dealt, grouped,
+    grouped-as, head-or, members, on-line, resting, tail, together
+from Rattle.joint_modes.types use
+    joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, CommonDuration, SpeedLimit
+from Rattle.motion.specs use Scale, exact, v-start, value
+from Rattle.motion.specs.Axes use Planned as PlannedAxes
+from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.core.specs.Numbers.F64 use to_bits
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌≤◌ as ◌≼◌
+from std.Bool use Bool-discrete, cond, not, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- A group that can be planned is not refused with CommonDuration, and neither is a single joint.
+
+pub no-escape : (js : List joints-Joint) (line : Bool) → together line js ≡ true → ¬ (Planned js (Err CommonDuration))
+no-escape js true can (_, on, _, _) = false≢true (sym on ∙ can)
+no-escape js false can (_, _, off, _) = false≢true (sym off ∙ can)
+
+pub one-is-planned : (js : List joints-Joint) → length (members js) ≤ 1 → ¬ (Planned js (Err CommonDuration))
+one-is-planned js one (many, _, _, _) = omega only (many, one)
+
+-- ---- A group that asks for the line gets it.
+
+abbrev together-with : Bool → Bool → joints-Joint → Bool
+together-with b line j = cond b (cond line (on-line j) (not (on-line j))) true
+
+-- A group of any joint is not both all on the line and all off it.
+one-line : (js : List joints-Joint) → together true js ≡ true → together false js ≡ true → length (members js) ≡ 0
+one-line [] on off = refl
+one-line (j ∷ js) on off =
+    elim (Bool-discrete (grouped j) true) [
+      | yes in-group ↦
+        absurd (both (on-line j) (resting j.input)
+          (grind_qf only (ap (λ b. together-with b true j) in-group, on))
+          (grind_qf only (ap (λ b. together-with b false j) in-group, off)))
+      | no out ↦
+        let is : grouped j ≡ false = grind_qf only out in
+        ap (λ b. length (cond b [ axis j.input ] [] ++ members js)) is
+        ∙ one-line js (grind_qf only on) (grind_qf only off)
+    ]
+  where
+    both : (l r : Bool) → l ≡ true → not l ≡ true → ⊥
+    both true r a b = false≢true b
+    both false r a b = false≢true a
+
+pub on-the-line : (js : List joints-Joint) (trs : List sample-Trajectory) → 1 < length (members js) → together true js ≡ true
+    → Planned js (Ok trs)
+    → (own : List sample-Trajectory) × (moved : List sample-Trajectory) × Alones js own
+      × PlannedAxes (members js) true (Ok moved) × (trs ≡ dealt js own moved)
+on-the-line js trs many on (inl few, _) = absurd (omega only (many, few.0))
+on-the-line js trs many on (inr (_, (true, own, moved, _, alone, planned, is)), _) = (own, moved, alone, planned, is)
+on-the-line js trs many on (inr (_, (false, own, moved, off, _, _, _)), _) = absurd (omega only (many, one-line js on off))
+
+-- ---- Every joint outside the group has its own motion, whatever the others do.
+
+abbrev Own : List joints-Joint → List sample-Trajectory → Type 1
+Own [] [] = Lift ⊤
+Own [] (tr ∷ trs) = Lift ⊥
+Own (j ∷ js) [] = Lift ⊥
+Own (j ∷ js) (tr ∷ trs) = (grouped j ≡ false → Alone j (Ok tr)) × Own js trs
+
+from-alones : (js : List joints-Joint) (trs : List sample-Trajectory) → Alones js trs → Own js trs
+from-alones [] [] h = h
+from-alones [] (_ ∷ _) h = h
+from-alones (_ ∷ _) [] h = h
+from-alones (j ∷ js) (tr ∷ trs) h = ((λ _. h.0), from-alones js trs h.1)
+
+from-dealt : (js : List joints-Joint) (own moved : List sample-Trajectory) → Alones js own → Own js (dealt js own moved)
+from-dealt [] [] moved h = h
+from-dealt [] (_ ∷ _) moved h = absurd h.lower
+from-dealt (_ ∷ _) [] moved h = h
+from-dealt (j ∷ js) (tr ∷ own) moved h =
+    ((λ out. subst (λ b. Alone j (Ok (cond b (head-or tr moved) tr))) (sym out) h.0), from-dealt js own _ h.1)
+
+pub own-motions : (js : List joints-Joint) (trs : List sample-Trajectory) → Planned js (Ok trs) → Own js trs
+own-motions js trs (inl few, _) = from-alones js trs few.1
+own-motions js trs (inr (_, (line, own, moved, _, alone, _, is)), _) =
+    subst (λ xs. Own js xs) (sym is) (from-dealt js own moved alone)
+
+-- An independent joint takes the motion that `plan` promises.
+pub independent : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
+    → Planned (record { mode = Independent; input = i } ∷ js) (Ok (tr ∷ trs)) → Fastest i (Ok tr)
+independent i js tr trs h =
+    (own-motions (record { mode = Independent; input = i } ∷ js) (tr ∷ trs) h).0 refl
+
+-- ---- A joint that is off goes on.
+
+pub off-goes-on : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
+    → Planned (record { mode = Off; input = i } ∷ js) (Ok (tr ∷ trs)) → Drifts i tr
+off-goes-on i js tr trs h =
+    ((own-motions (record { mode = Off; input = i } ∷ js) (tr ∷ trs) h).0 refl).lower
+
+-- After t seconds its speed is v0 + a0 t, so it does not stand still if that is not 0.
+pub off-does-not-stop : (i : input-Input) (js : List joints-Joint) (tr : sample-Trajectory) (trs : List sample-Trajectory)
+    → Planned (record { mode = Off; input = i } ∷ js) (Ok (tr ∷ trs))
+    → (t : ℚ) → 𝟘 ≼ t → (exact tr t).1 ≡ value tr.j * (v-start i + value (to_bits i.current.a) * t)
+off-does-not-stop i js tr trs h t t0 = ap (λ s. s.1) ((off-goes-on i js tr trs h).6 t t0)
+
+-- ---- A joint that passes its speed limit is an error.
+
+pub not-silent : (js : List joints-Joint) (trs : List sample-Trajectory) → Some-leaves js trs trs → ¬ (Planned js (Ok trs))
+not-silent js trs some (_, none) = none some
+
+-- And without one there is no such error.
+pub no-alarm : (js : List joints-Joint) → ((trs : List sample-Trajectory) → Motions js trs → None-leaves js trs trs)
+    → ¬ (Planned js (Err SpeedLimit))
+no-alarm js none (trs, motions, some) = none trs motions some
+
+-- ---- One trajectory for each joint.
+
+pub as-many : (js : List joints-Joint) (trs all : List sample-Trajectory) → All-slow js trs all → length trs ≡ length js
+as-many [] [] all h = refl
+as-many [] (_ ∷ _) all h = absurd h
+as-many (_ ∷ _) [] all h = absurd h
+as-many (j ∷ js) (tr ∷ trs) all h = ap suc (as-many js trs all h.1)
