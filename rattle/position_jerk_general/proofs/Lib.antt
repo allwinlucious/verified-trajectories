@@ -25,6 +25,7 @@ pub mod Mirror
 pub mod Named
 pub mod Once
 pub mod Orient
+pub mod Pace
 pub mod Pair
 pub mod Phase
 pub mod Pieces
@@ -107,12 +108,13 @@ from Rattle.position_jerk_general.specs.Solve use finish, floor, least_time, pla
 from Rattle.position_jerk_general.crate.proofs.Input use none_right, once_right, row_right
 from Rattle.position_jerk_general.crate.proofs.Grid use lessen, widen
 from Rattle.position_jerk_general.crate.proofs.Once use back_no, back_yes, count0, floor_is, found, half0, scaled0
-from Rattle.position_jerk_general.crate.needs use check-fastest-returns-clause-optimal-goal, check-find-returns-clause-found-goal, check-find-solve-requires-clause-sign-goal
+from Rattle.position_jerk_general.crate.needs use check-fastest-returns-clause-optimal-goal, check-fastest-returns-clause-precise-goal, check-fastest_between-returns-clause-precise-goal, check-find-returns-clause-found-goal, check-find-solve-requires-clause-sign-goal
 from Rattle.position_jerk_general.crate.needs use
     check-fastest_between-returns-clause-optimal-goal, check-find_between-returns-clause-found-goal,
     check-find_between-solve-requires-clause-sign-goal
 from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
 from RattleGenerated.Prelude use Err, Ok, Result
+from std.Option use some
 
 pub push : (xs : List ℕ) (d : ℕ) → number (xs ++ [ d ]) ≡ number xs * 18446744073709551616 + d
 push xs d = rw (reverse-append xs [ d ]) refl
@@ -496,7 +498,7 @@ check-find_between-returns-clause-found k =
 strengthen : (d u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
     → specs.Finds d u b w f v a j r → specs.Answer d u b w f v a j r
 strengthen d u b w f v a j b64 f64 a64 (Ok p) (ok, e) =
-    let (safe, fastest) = row_right (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) p e in (ok, safe, fastest)
+    let (safe, fastest, _) = row_right (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) p e in (ok, safe, fastest)
 strengthen d u b w f v a j b64 f64 a64 (Err InvalidInput) bad = record { lower = bad }
 strengthen d u b w f v a j b64 f64 a64 (Err TrajectoryDuration) (ok, e) =
     (ok, none_right (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) e)
@@ -504,7 +506,7 @@ strengthen d u b w f v a j b64 f64 a64 (Err TrajectoryDuration) (ok, e) =
 strengthen-between : (p0 pf u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
     → specs.FindsBetween p0 pf u b w f v a j r → specs.AnswerBetween p0 pf u b w f v a j r
 strengthen-between p0 pf u b w f v a j b64 f64 a64 (Ok p) (start, end, ok, e) =
-    let (safe, fastest) = row_right (specs.between p0 pf) u b w f v a j b64 f64 a64 ok p e in (start, end, ok, safe, fastest)
+    let (safe, fastest, _) = row_right (specs.between p0 pf) u b w f v a j b64 f64 a64 ok p e in (start, end, ok, safe, fastest)
 strengthen-between p0 pf u b w f v a j b64 f64 a64 (Err InvalidInput) bad = record { lower = bad }
 strengthen-between p0 pf u b w f v a j b64 f64 a64 (Err TrajectoryDuration) (start, end, ok, e) =
     (start, end, ok, none_right (specs.between p0 pf) u b w f v a j b64 f64 a64 ok e)
@@ -518,6 +520,31 @@ pub check-fastest_between-returns-clause-optimal {𝓁} : check-fastest_between-
 check-fastest_between-returns-clause-optimal known =
     let i = known.args in
     strengthen-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find_between.result known.find_between.ensures.found
+
+-- And what it misses is small next to its own speeds.
+narrow : (d : ℚ) (u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → specs.Rest u b w f v a j → (p : Bool × specs.Words)
+    → solve d (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p → specs.Precise d u b w f a j (Ok p)
+narrow d u b w f v a j b64 f64 a64 ok p e = (row_right d u b w f v a j b64 f64 a64 ok p e).2
+
+sharpen : (d u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
+    → specs.Finds d u b w f v a j r → specs.Precise (specs.value d) u b w f a j r
+sharpen d u b w f v a j b64 f64 a64 (Ok p) (ok, e) = narrow (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) p e
+sharpen d u b w f v a j b64 f64 a64 (Err _) _ = record { lower = tt }
+
+sharpen-between : (p0 pf u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
+    → specs.FindsBetween p0 pf u b w f v a j r → specs.Precise (specs.between p0 pf) u b w f a j r
+sharpen-between p0 pf u b w f v a j b64 f64 a64 (Ok p) (_, _, ok, e) = narrow (specs.between p0 pf) u b w f v a j b64 f64 a64 ok p e
+sharpen-between p0 pf u b w f v a j b64 f64 a64 (Err _) _ = record { lower = tt }
+
+pub check-fastest-returns-clause-precise {𝓁} : check-fastest-returns-clause-precise-goal {𝓁}
+check-fastest-returns-clause-precise known =
+    let i = known.args in
+    sharpen i.d i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find.result known.find.ensures.found
+
+pub check-fastest_between-returns-clause-precise {𝓁} : check-fastest_between-returns-clause-precise-goal {𝓁}
+check-fastest_between-returns-clause-precise known =
+    let i = known.args in
+    sharpen-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find_between.result known.find_between.ensures.found
 
 pub nat-difference-returns {𝓁} : nat-difference-returns-goal {𝓁}
 nat-difference-returns k =
