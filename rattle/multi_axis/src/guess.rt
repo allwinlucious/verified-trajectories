@@ -1,0 +1,104 @@
+#![dialect(Rust)]
+
+// Floating-point estimates of the words that solve.rt searches for, used only to choose where the exact
+// searches probe first. Nothing is claimed about them: a poor estimate costs time, never accuracy.
+
+// An unevaluated sum hi + lo, about twice the precision of f64.
+type Twice = (f64, f64);
+
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+#[total]
+fn times(x: Twice, y: Twice) -> Twice {
+    let p = x.0 * y.0;
+    let low = x.0.mul_add(y.0, -p) + (x.0 * y.1 + x.1 * y.0);
+    two_sum(p, low)
+}
+
+#[total]
+fn over(x: Twice, y: Twice) -> Twice {
+    let q = x.0 / y.0;
+    let rest = (-q).mul_add(y.0, x.0) + (x.1 - q * y.1);
+    two_sum(q, rest / y.0)
+}
+
+// The smaller one. A NaN or an infinity on the left, from a zero divisor, is no bound.
+#[total]
+pub fn least(x: Twice, y: Twice) -> Twice {
+    if x.0 < y.0 || (x.0 == y.0 && x.1 < y.1) { x } else { y }
+}
+
+// The word of a positive number below 1e13, else 0.
+#[total]
+fn word(x: f64) -> u64 {
+    if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
+}
+
+// A low part this small against the high part is taken for a rounding of zero.
+#[total]
+fn noise(x: f64) -> f64 {
+    x * 2.5e-29
+}
+
+// The word of the largest float that is at most x.
+#[total]
+pub fn below(x: Twice) -> u64 {
+    let w = word(x.0);
+    if x.1 < -noise(x.0) && w > 0 { w - 1 } else { w }
+}
+
+// The word of the least float that is at least x.
+#[total]
+fn above(x: Twice) -> u64 {
+    let w = word(x.0);
+    if x.1 > noise(x.0) && w < 9218868437227405312 { w + 1 } else { w }
+}
+
+// The duration 4r + 2h + c.
+#[total]
+pub fn span(r: f64, h: f64, c: f64) -> Twice {
+    let ramps = two_sum(4.0 * r, 2.0 * h);
+    let all = two_sum(ramps.0, c);
+    two_sum(all.0, all.1 + ramps.1)
+}
+
+// The word of x * to / own, rounded up.
+#[total]
+pub fn stretch(x: f64, to: Twice, own: Twice) -> u64 {
+    above(over(times((x, 0.0), to), own))
+}
+
+// (1 + 5·2⁻⁵³) x
+#[total]
+fn loosen(x: f64) -> Twice {
+    two_sum(x, x * 5.551115123125783e-16)
+}
+
+// The word of the largest jerk for the times (r, h, c), the distance m and the limits (v, a, j).
+#[total]
+pub fn jerk(r: f64, h: f64, c: f64, m: f64, v: f64, a: f64, j: f64) -> u64 {
+    // The cube of a tiny time would underflow. Times scale by k and distance by k³, with the same jerk.
+    let k = if m < 1e-150 { f64::from_bits(1223u64 << 52) } else { 1.0 };
+    let r = r * k;
+    let h = h * k;
+    let sum = two_sum(r, h);
+    let both = two_sum(r + r, h);
+    let all = two_sum(both.0, c * k);
+    let peak = times((r, 0.0), sum);
+    let whole = times(peak, two_sum(all.0, all.1 + both.1));
+    let mut best = least(over(loosen(a * k), (r, 0.0)), (j, 0.0));
+    best = least(over(loosen(v * k * k), peak), best);
+    below(least(over((m * k * k * k, 0.0), whole), best))
+}
+
+// How fast the line may go for one axis: limit * far / m.
+#[total]
+pub fn share(limit: f64, far: f64, m: f64) -> Twice {
+    let k = if far < 1e-150 { f64::from_bits(1623u64 << 52) } else { 1.0 };
+    over(times((limit, 0.0), (far * k, 0.0)), (m * k, 0.0))
+}
