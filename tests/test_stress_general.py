@@ -69,9 +69,9 @@ class SecondMethod(unittest.TestCase):
 
     def test_a_program_that_says_nothing_fails(self):
         args = SimpleNamespace(binary="/bin/true", state_binary="/bin/true", ruckig=None)
-        for work in (general.switch_work, general.loop_work):
+        for work, name in ((general.switch_work, "FAIL malformed"), (general.loop_work, "FAIL crash or hang")):
             tally, _ = work((args, "silent", time.time() + 1))
-            self.assertGreater(tally["FAIL no row"], 0)
+            self.assertGreater(tally[name], 0)
         args.binary, args.ruckig = "/bin/false", "/bin/true"
         notes = general.Notes()
         general.causes(args, [(1., 0., 0., 0., 0., 1., 1., 1.)], notes, "group")
