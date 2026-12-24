@@ -11,8 +11,9 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Who wrote them.** AI agents wrote the specs, the Lean theorem statements, the contracts, the checkers, the list of
   allowed axioms and the CI workflows, as well as the code and the proofs. No human review of them is recorded.
 - **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
-  [`statements/`](../statements/). A change that rewrites the record with them passes: reading that diff is a person's
-  job. The Lean theorem statements have no such record.
+  [`statements/`](../statements/), or if a Lean theorem statement or a definition it rests on differs from
+  [`lean/statements.txt`](../lean/statements.txt) ([what that covers](lean-gates.md)). A change that rewrites a record
+  with them passes: reading that diff is a person's job.
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
@@ -35,8 +36,9 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 
 ## The tools
 
-- **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads. No second checker re-checks the
-  compiled proofs.
+- **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads and compares with a recorded digest.
+  CI gives the compiled `Trajectories` modules to the same kernel a second time. No second implementation of a kernel
+  checks them, and Mathlib's compiled proofs are replayed only on request ([details](lean-gates.md)).
 - **Rattle and AnTT:** a research preview. [Rattle's threat
   model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   says what a verdict covers: among other things, proofs are about Rattle's intermediate code, so its front end is
