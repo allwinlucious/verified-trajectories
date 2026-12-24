@@ -1,6 +1,7 @@
 """How many numbers a search of the solvers can try, counted on a model of its probe rule.
 
-    docker compose run --rm py python tests/search_probes.py
+    docker compose run --rm py python tests/search_probes.py            # the largest counts
+    docker compose run --rm py python tests/search_probes.py compare    # is the counted copy still the shipped search?
 
 Every search over binary64 words keeps a bracket (lo, hi) and ends at hi == lo + 1. The next probe is the guess
 when it lies inside, else a growing step from the end that the guess lies beyond, else the midpoint (`pick` in
@@ -8,13 +9,22 @@ rattle/ramps/src/motion.rt, and its copies; docs/determinism-and-running-time.md
 eightfold up to a cap in most crates and doubles in fixed_duration and moving_axes.
 
 `worst` is the largest number of probes over every answer and every guess, by recursion on the rule. `count`
-follows one answer. Both run the model below, not the compiled code: tests/test_search_probes.py checks that the
-model has the constants of the sources, and the counted search of rattle/determinism_and_steps proves a bound
-for the eightfold rule.
+follows one answer. Both run the model below, not the compiled code. The counted search of
+rattle/determinism_and_steps proves a bound for the eightfold rule, and tests/test_search_probes.py checks the
+model against that package. `compare` prints whether the package's `pick` and `search` still have the text of
+the ones in rattle/ramps; it never fails, since the search of ramps may change.
 """
+import re
 import struct
 import sys
 from functools import lru_cache
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SHIPPED = ROOT / "rattle" / "ramps" / "src" / "motion.rt"
+COUNTED = ROOT / "rattle" / "determinism_and_steps" / "src" / "counted.rt"
+# What the counted search adds to the text of the shipped one.
+ADDED = (("return (lo, 0);", "return lo;"), ("let rest = if low {", "if low {"), ("}; (rest.0, rest.1 + 1) }", "} }"))
 
 EIGHTFOLD = (8, 2 ** 59)  # factor, and the step from which it no longer grows
 EIGHTFOLD_MULTI_AXIS = (8, 2 ** 60)
@@ -98,7 +108,51 @@ RANGES = [
 ]
 
 
-def main():
+def body(text, name):
+    """The body of the function `name`, without comments, with single spaces; None if there is none."""
+    text = re.sub(r"//[^\n]*", "", text)
+    start = re.search(rf"\bfn {name}\b", text)
+    opening = start and re.search(r"\n\{\n", text[start.start():])
+    if not opening:
+        return None
+    i = first = opening.start() + start.start() + 1
+    depth = 0
+    while i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+        if depth == 0:
+            return " ".join(text[first:i].split())
+    return None
+
+
+def without_count(counted):
+    """The counted search with its count taken out again, or None if the count is not where it was."""
+    for with_count, without in ADDED:
+        if counted is None or counted.count(with_count) != 1:
+            return None
+        counted = counted.replace(with_count, without)
+    return counted
+
+
+def same_text(shipped, counted):
+    """Lines that say how the counted copy differs from the shipped search; none when it does not."""
+    lines = []
+    if body(shipped, "pick") is None or body(shipped, "search") is None:
+        return ["the shipped file has no `pick` or no `search`"]
+    if body(counted, "pick") != body(shipped, "pick"):
+        lines.append("`pick` of the counted copy is not the text of the shipped `pick`")
+    if without_count(body(counted, "search")) != body(shipped, "search"):
+        lines.append("`search` of the counted copy is not the text of the shipped `search` with a count")
+    return lines
+
+
+def main(arguments=()):
+    if list(arguments) == ["compare"]:
+        lines = same_text(SHIPPED.read_text(), COUNTED.read_text())
+        for line in lines:
+            print(line)
+        print(f"{len(lines)} differences between {COUNTED.relative_to(ROOT)} and {SHIPPED.relative_to(ROOT)}")
+        return 0
     print(f"{'bracket of the first call':70s} {'probes':>6s}  answer (word), guess")
     for name, width, rule in RANGES:
         probes, answer, guess = worst(width, rule)
@@ -111,4 +165,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

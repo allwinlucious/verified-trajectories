@@ -39,6 +39,7 @@ ghost { from Rattle.ramps.specs use Bracket, top };
   × (q.now.1 ≤ 20000) }
   ensures { Bracket x.now.0 y.now.0 q.now.0 root lo hi result.0 }
   ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ specs.probes fuel lo hi guess step result.0 }
+  ensures most { result.1 ≤ 93 }
   ensures probes { (n k : ℕ) → specs.Fits lo hi step n k → result.1 ≤ specs.left lo hi guess step n k }
 #[total] pub fn bracket(x: &D, y: &D, q: &D, root: bool, guess: u64) ->(u64, u64)
   requires { (x.now.1 ≤ 20000)
@@ -46,7 +47,7 @@ ghost { from Rattle.ramps.specs use Bracket, top };
   × (q.now.1 ≤ 20000) }
   ensures { Bracket x.now.0 y.now.0 q.now.0 root 0 top result.0 }
   ensures count { result.1 ≡ specs.probes top 0 top guess 1 result.0 }
-  ensures probes { result.1 ≤ 93 }
+  ensures most { result.1 ≤ 93 }
 
 == rattle/determinism_and_steps/src/lib.rt
 #![targets("x86_64-linux")]
@@ -57,13 +58,17 @@ pub mod repeat;
 == rattle/determinism_and_steps/src/repeat.rt
 #![dialect(Rattle)]
 use velocity::motion::{ plan, too_long, Error, Profile };
-ghost { from Rattle.velocity.specs use Askable, Inputs };
+ghost { from Rattle.velocity.specs use Askable, Inputs, Planned };
 #[total] pub fn plan_twice(v0: f64, vf: f64, a_max: f64, a_min: f64) ->(Result<Profile, Error>, Result<Profile
   , Error>)
   requires { Inputs v0 vf a_max a_min }
+  ensures each { Planned v0 vf a_max a_min result.0 }
+  ensures only { specs.OnePlan v0 vf a_max a_min result.0 }
   ensures same { result.0 ≡ result.1 }
 #[total] pub fn too_long_twice(v0: f64, vf: f64, a: f64) ->(bool, bool)
   requires { Askable v0 vf a }
+  ensures each { specs.Decides v0 vf a result.0 }
+  ensures only { specs.OneAnswer v0 vf a result.0 }
   ensures same { result.0 ≡ result.1 }
 
 == rattle/ramps/src/nat.rt
@@ -97,6 +102,12 @@ impl Model for Profile { ghost Value =
 == rattle/determinism_and_steps/specs/Lib.antt
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use cond, eqb, leb, ltb, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌≤◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Bool, Result
+from Rattle.velocity.specs use Long, Planned, Short
+from Rattle.velocity.types use motion-Error
+from std.Bool use false, true
+from std.Path use ◌≡◌
 abbrev pub cap : ℕ
 cap =
   576460752303423488
@@ -127,6 +138,18 @@ outside width step n k =
 abbrev pub left : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
 left lo hi guess step n k =
   cond (ltb lo guess && ltb guess hi) 1 0 + outside (hi - lo) step n k
+abbrev pub OnePlan : Float → Float → Float → Float → Result (Float
+  × Float) motion-Error → Type 0
+OnePlan v0 vf hi lo r =
+  (s : Result (Float
+  × Float) motion-Error) → Planned v0 vf hi lo s → s ≡ r
+abbrev pub Decides : Float → Float → Float → Bool → Type 0
+Decides v0 vf a b =
+  (b ≡ true → Long v0 vf a)
+  × (b ≡ false → Short v0 vf a)
+abbrev pub OneAnswer : Float → Float → Float → Bool → Type 0
+OneAnswer v0 vf a b =
+  (c : Bool) → Decides v0 vf a c → c ≡ b
 
 == rattle/ramps/specs/Exact.antt
 from native.Rat use den, num_down, num_up
