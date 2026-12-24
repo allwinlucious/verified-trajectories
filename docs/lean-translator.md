@@ -34,7 +34,8 @@ The second removed both obstacles in Lean, and two crates now build on translate
   (`exists_same`). Each solver then gets a theorem `model`: its least-time theorem for any such type, with
   every definition written out, so the statement mentions nothing of Mathlib.
   `Trajectories.Velocity1D.model` and `Trajectories.PositionJerk1D.model` exist; `#print axioms` shows
-  `propext`, `Classical.choice` and `Quot.sound` for both.
+  `propext`, `Classical.choice` and `Quot.sound` for both, and the whole of `scripts/CheckAxioms.lean`
+  passes (385 theorems, 1,544 declarations).
 - **Translation.** `rattle/translated/generate.sh` runs the translator on both. Both AnTT kernels pass:
 
   ```
