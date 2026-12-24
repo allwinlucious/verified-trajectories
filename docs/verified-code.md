@@ -37,8 +37,8 @@ and relative bounds. [`scurve`](../rattle/scurve/NOTES.md) (jerk-limited velocit
 spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise.
 [`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits
-and with `a0² ≤ 2 j (v_max − |v0|)`, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
+[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: every finite state from which a stop within the
+limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds.

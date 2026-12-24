@@ -187,12 +187,13 @@ the next `update` plans from the current state of its input, whatever that is. T
   (beyond the tolerance `τ`) and a stop of more than `7e3` s.
 - A `stop` during a stop plans again, from the state reached.
 
-**Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `a² ≤ 2 j_max (v_max − |v|)`, all
+**Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `|v + a|a|/(2 j_max)| ≤ v_max`, all
 limits finite) it is the least-time stop of [brake-1dof.md](brake-1dof.md). From any other state, and without a jerk
 limit, it is the fastest change to `v = 0, a = 0` in velocity control, which does not bound the speed. An axis that is
 still speeding up then passes `v_max` on any stop: its speed peaks at `|v| + a²/(2 j_max)` at least. The last condition
-holds with equality on the way into and out of a cruise at `v_max`, so there rounding decides which of the two
-answers. The position where the axis comes to rest is a result, not a target. The same stop is there without a
+holds with equality on the way into a cruise at `v_max`, so there rounding decides which of the two answers. On the
+way out of one the axis slows down already, and the least-time stop answers. (Until 2026-12-24 the condition was
+`a² ≤ 2 j_max (v_max − |v|)`, which left those states to velocity control.) The position where the axis comes to rest is a result, not a target. The same stop is there without a
 controller: `motion::stop::stop`, `motion_stop`, `motion.stop`.
 
 **What is proved** (the contracts in [`rattle/controller/specs`](../rattle/controller/specs/Lib.antt)). No input and no

@@ -1,0 +1,78 @@
+-- The condition on the state, by the direction of the acceleration.
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+from native.Rat use total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- 2 j times the speed that removing the acceleration a leads to.
+abbrev pub settled : ℚ → ℚ → ℚ → ℚ
+settled v a j = nat 2 * j * v + a * abs a
+
+pub toward-up : (v a vm j : ℚ) → abs (settled v a j) ≤ nat 2 * j * vm → 𝟘 ≤ a → a * a ≤ nat 2 * j * (vm - v)
+toward-up v a vm j h up =
+    lin (O.≤-abs ℚ_algebra (settled v a j) & h & multiple a (O.abs_of_nonneg ℚ_algebra a up))
+        (reify atom) unfold follows in tt
+
+pub toward-down : (v a vm j : ℚ) → abs (settled v a j) ≤ nat 2 * j * vm → a ≤ 𝟘 → a * a ≤ nat 2 * j * (vm + v)
+toward-down v a vm j h down =
+    lin (O.neg-≤-abs ℚ_algebra (settled v a j) & h & multiple a (O.abs_of_nonpos ℚ_algebra a down))
+        (reify atom) unfold follows in tt
+
+pub from-up : (v a vm j : ℚ) → 𝟘 ≤ j → abs v ≤ vm → 𝟘 ≤ a → a * a ≤ nat 2 * j * (vm - v)
+    → abs (settled v a j) ≤ nat 2 * j * vm
+from-up v a vm j jnn size up h =
+    let e = multiple a (O.abs_of_nonneg ℚ_algebra a up) in
+    let low : 𝟘 ≤ vm + v = lin (O.neg-≤-abs ℚ_algebra v & size) (reify atom) unfold follows in tt in
+    O.abs-≤ ℚ_algebra _ _ (lin (h & e) (reify atom) unfold follows in tt)
+        (lin (jnn ✕ low & square a & e) (reify atom) unfold follows in tt)
+
+pub from-down : (v a vm j : ℚ) → 𝟘 ≤ j → abs v ≤ vm → a ≤ 𝟘 → a * a ≤ nat 2 * j * (vm + v)
+    → abs (settled v a j) ≤ nat 2 * j * vm
+from-down v a vm j jnn size down h =
+    let e = multiple a (O.abs_of_nonpos ℚ_algebra a down) in
+    let low : 𝟘 ≤ vm - v = lin (O.≤-abs ℚ_algebra v & size) (reify atom) unfold follows in tt in
+    O.abs-≤ ℚ_algebra _ _ (lin (jnn ✕ low & square a & e) (reify atom) unfold follows in tt)
+        (lin (h & e) (reify atom) unfold follows in tt)
+
+-- Whichever way the acceleration points.
+pub square-size : (v a vm j : ℚ) → 𝟘 ≤ j → abs (settled v a j) ≤ nat 2 * j * vm → a * a ≤ nat 2 * j * (vm + abs v)
+square-size v a vm j jnn h =
+    elim (≤_dec 𝟘 a) [
+      | inl up ↦ lin (toward-up v a vm j h up & jnn ✕ O.neg-≤-abs ℚ_algebra v) (reify atom) unfold follows in tt
+      | inr down ↦
+          lin (toward-down v a vm j h (total _ _ down) & jnn ✕ O.≤-abs ℚ_algebra v) (reify atom) unfold follows in tt
+    ]
+
+-- The condition is the same for the reflected state.
+pub turned : (v0 a0 v a vm j flip : ℚ) → (flip ≡ 𝟙) ⊎ (flip ≡ neg 𝟙) → v0 ≡ flip * v → a0 ≡ flip * a
+    → abs (settled v0 a0 j) ≤ nat 2 * j * vm → abs (settled v a j) ≤ nat 2 * j * vm
+turned v0 a0 v a vm j flip sign ev ea h =
+    let size : abs flip ≡ 𝟙 =
+        elim sign [
+          | inl one ↦ rw one (O.abs_of_nonneg ℚ_algebra 𝟙 (unfold computes in tt))
+          | inr minus ↦ rw (minus, O.abs-neg ℚ_algebra 𝟙) (O.abs_of_nonneg ℚ_algebra 𝟙 (unfold computes in tt))
+        ] in
+    let same : settled v0 a0 j ≡ flip * settled v a j =
+        rw (ev, ea, O.abs-mul ℚ_algebra flip a, size) (ring (reify atom) unfold alike in tt) in
+    let sizes : abs (settled v0 a0 j) ≡ abs (settled v a j) =
+        rw (same, O.abs-mul ℚ_algebra flip (settled v a j), size) (ring (reify atom) unfold alike in tt) in
+    rw (← sizes) h
+
+-- The test of src/check.rt, with the speed s in the direction of the acceleration, decides the condition.
+pub ahead-room : (v a s vm j : ℚ) → 𝟘 ≤ j → abs v ≤ vm → ((a ≤ 𝟘) × (s ≡ neg v)) ⊎ ((𝟘 ≤ a) × (s ≡ v))
+    → (a * a ≤ nat 2 * j * (vm - s) → abs (settled v a j) ≤ nat 2 * j * vm)
+      × (abs (settled v a j) ≤ nat 2 * j * vm → a * a ≤ nat 2 * j * (vm - s))
+ahead-room v a s vm j jnn size way =
+    elim way [
+      | inl (down, e) ↦
+          let se = multiple (nat 2 * j) e in
+          (λ h. from-down v a vm j jnn size down (lin (h & se) (reify atom) unfold follows in tt),
+           λ h. lin (toward-down v a vm j h down & se) (reify atom) unfold follows in tt)
+      | inr (up, e) ↦
+          let se = multiple (nat 2 * j) e in
+          (λ h. from-up v a vm j jnn size up (lin (h & se) (reify atom) unfold follows in tt),
+           λ h. lin (toward-up v a vm j h up & se) (reify atom) unfold follows in tt)
+    ]
