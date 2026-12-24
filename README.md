@@ -19,7 +19,8 @@ or with every joint on its own path.
 </picture>
 
 [Camera rail](examples/rail/README.md) · [Two-joint arm](examples/two_joint_arm/README.md) ·
-[Franka arm](examples/franka/README.md) · [Unitree G1 humanoid](examples/humanoid/README.md)<br>
+[Three-axis gantry](examples/gantry/README.md) · [Franka arm](examples/franka/README.md) ·
+[Unitree G1 humanoid](examples/humanoid/README.md)<br>
 <sub>Planned by the proved binaries (all but the Franka's fingers) and drawn in MuJoCo. No physics, no collision checks, and
 the humanoid does not balance.<br>So that the banner loops, some robots play up to 11 % slower than planned.</sub>
 
@@ -192,18 +193,28 @@ Nine solvers for **one joint**:
 A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits so
 that they finish together, to within rounding: each on its own path, or all on a straight line in joint space with the
 same phase times, where "fastest" means the fastest on that line. On its own path, proved durations agree within a
-factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly (an axis with almost no way to go may stay still). All ten take limits
-of magnitude from `1e-6` to below `1e9` and finite inputs; a least time above `7000 s` is refused, within a rounding
-band of about `1.6e-12 s` at that edge (some moves just under `7000 s` can be refused, and some returned durations
-can pass it). Anything else outside the input range gets an error. `velocity`, `position` and `scurve` also accept a
-requested duration from `1e-9` to `7000 s` and return `none` (not an error) when no motion fits it. Each spec's
+factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly (an axis with almost no way to go may stay still).
+
+Two more bring joints that **already move** to their targets, with zero acceleration at both ends
+([spec](spec/fixed-duration.md)): [`fixed_duration`](rattle/fixed_duration/NOTES.md) takes one joint there in exactly the
+given time, or says truthfully that this time is impossible, and [`moving_axes`](rattle/moving_axes/NOTES.md) finds one
+time for all joints. It is at most one binary64 number later than the earliest time in which all can end exactly on target.
+It can be earlier than that, because each joint only has to
+[end within a small tolerance](spec/fixed-duration.md#several-joints).
+
+All twelve take limits of magnitude from `1e-6` to below `1e9` and finite inputs; a least time above `7000 s` is
+refused, within a rounding band of about `1.6e-12 s` at that edge (some moves just under `7000 s` can be refused, and
+some returned durations can pass it). Anything else outside the input range gets an error. `velocity`, `position` and
+`scurve` also accept a requested duration from `1e-9` to `7000 s` and return `none` (not an error) when no motion fits
+it; `fixed_duration` accepts a requested duration from `0` to `7000 s` and says so when no motion fits it. Each spec's
 status paragraph says what its binary's proof covers.
 
 ## What is missing, and what is slower
 
 - **No control loop, position limits or collision checks.** The library plans and samples one joint. It does not replan
   from cycle to cycle.
-- **Several joints only from rest to rest.** No moving starts, no blends through a corner.
+- **Several moving joints only with zero acceleration at both ends**, and without limits on where a joint goes on the
+  way. No blends through a corner ([math, partly proved](docs/math.md)).
 - **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
   `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
   timed only under emulation. No running time is proved.

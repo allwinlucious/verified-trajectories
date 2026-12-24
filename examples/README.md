@@ -3,9 +3,9 @@
 Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion drawn against its
 limits.
 
-**Four of the five demos are planned by this repository's verified binaries.** The gantry is planned by
-[Ruckig](https://github.com/pantor/ruckig), not by verified code: it passes through points while moving, and the
-verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md)) only moves from rest to rest.
+**All five demos are planned by this repository's verified binaries.** The gantry passes through points while moving
+([`moving_axes`](../rattle/moving_axes/NOTES.md)); the other demos with several joints move from rest to rest
+([`multi_axis`](../rattle/multi_axis/NOTES.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
@@ -18,7 +18,7 @@ verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md
 |---|---:|---|
 | [Camera carriage on a linear rail](rail/README.md) | 1 | **this repository's verified binaries** |
 | [Two-joint arm](two_joint_arm/README.md) | 2 | **this repository's verified binaries** |
-| [Three-axis gantry](gantry/README.md) | 3 | Ruckig, not verified code |
+| [Three-axis gantry](gantry/README.md) | 3 | **this repository's verified binaries** |
 | [Franka arm](franka/README.md) | 7 | **this repository's verified binaries** |
 | [Unitree G1 humanoid](humanoid/README.md) | 29 | **this repository's verified binaries** |
 
@@ -63,8 +63,9 @@ target to within 10⁻⁸. A violation stops the demo. These checks are ordinary
 ## Swap the planner
 
 The demos only know the interface in [`shared/planner.py`](shared/planner.py): `plan(start, target, limits) -> Trajectory`, where a
-trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for one joint between any
-states and for several joints from rest to rest; `RuckigPlanner` implements it for any number between any states.
+trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for any number
+of joints between any velocities, with zero acceleration at both ends; so does `RuckigPlanner`, with
+[Ruckig](https://github.com/pantor/ruckig), which is not verified code and which no demo uses.
 
 The verified binaries only run on x86-64 Linux, so their answers are recorded in each demo's `answers.json`, with the
 binary's SHA-256, and a move without a recorded answer is an error. With [the crates
