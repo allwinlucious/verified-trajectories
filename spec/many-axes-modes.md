@@ -6,9 +6,10 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 [library-and-online-loop.md](library-and-online-loop.md) gives the types, sampling, the loop and the errors, which
 apply to each axis here.
 
-**Status:** only what *What is already proved* lists. Of the modes below, only `Time` has a
-program for joints that move, and only with zero accelerations at both ends:
-[`moving_axes`](../rattle/moving_axes/), proved against [fixed-duration.md](fixed-duration.md).
+**Status:** the library has the part in *The first version* below. The rest of this file is the goal, of which
+*What is already proved* lists the proved parts. A program for `Time` with joints that move, with zero accelerations at
+both ends, is [`moving_axes`](../rattle/moving_axes/), proved against [fixed-duration.md](fixed-duration.md); the
+library does not call it.
 
 **Accepted input range (implemented only for that case).** Each enabled axis follows the library spec's range: positive
 `v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
@@ -19,6 +20,72 @@ duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` 
 relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
 binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries have this
 range and relative bounds.
+
+## The first version
+
+`plan_joints` in [`rattle/joint_modes`](../rattle/joint_modes/) (C: `motion_plan_joints`, Python:
+`motion.plan_joints`) takes up to 32 joints from C and Python. Each has its own input, as for `plan` (control by position
+or by velocity, current state, target, limits), and **one** mode. Off is a mode, not a second setting, so no setting is
+ever ignored because of another one. The answer has one trajectory for each joint, in the same order, all starting at the
+same instant. It is a layer over `plan` and `plan_axes` and finds no motion of its own.
+
+| Mode | Python, C | What it promises |
+|---|---|---|
+| `Time` | `"time"`, 0 | The joint starts and arrives together with the other joints of its group, in the least time in which all of them can. |
+| `IfNecessary` | `"time_if_necessary"`, 1 | Only as much synchronization as needed. A joint whose target is at rest (`vf = af = 0`) takes its own fastest motion and waits there. One that has to arrive moving cannot wait, so it is a `Time` joint. |
+| `Line` | `"line"`, 2 | The joints of the group stay on the straight line between start and target, in the least time in which they can. If they cannot, the call says so. The joint is never sent another way without that being asked for. |
+| `Independent` | `"independent"`, 3 | The joint's own fastest motion, whatever the others do. After its end its target is held: at rest it waits, and with `vf ≠ 0` it passes the target and goes on. |
+| `Off` | `"off"`, 4 | The joint is not planned. It goes on at its current acceleration, as in *Disabled axes*. Target and limits are not read; only the current state has to be finite. |
+
+**The group.** The joints with `Time`, those with `Line`, and those with `IfNecessary` that arrive moving are one group.
+A joint that **stands** is left out of it: zero velocity and acceleration at both ends, and in position control a target
+where it is. It stays where it is in every duration and on every line. Control may differ from joint to joint.
+
+- A group of **one** joint has nothing to wait for: it takes its own fastest motion.
+- A group of **several** joints is planned if each goes from rest to rest in position control under a finite `j_max`, and
+  if they are all `Line` or none is. Then the answer is `plan_axes`'s. Between two points at rest the straight line is
+  always possible.
+- **Every other group** gets the error `CommonDuration`: a joint that starts or arrives moving, one controlled by
+  velocity, one without a jerk limit, or `Line` together with `Time`. The error says that the library cannot plan this group yet. It does not
+  say that no motion exists. It is only given if every joint has a motion of its own, so an invalid joint is reported as such.
+
+**When a straight line is not possible.** Joints that move or have to arrive moving can stay on one line only if their
+states are collinear (*Phase synchronization*). This version does not look at that: it answers `Line` for such a group
+with `CommonDuration`, whether or not a line exists. So it has no fallback to `Time`, and nothing to report about
+one. The reason: a caller that asks for a line usually needs it, to pass an obstacle or to keep a tool on a path. A joint path
+that leaves the line has to be asked for. The fallback of *Phase synchronization* stays the plan for a later version
+only if the caller can see it in the answer.
+
+**After a joint's own end.** The trajectories have different ends if some joints are independent. A joint in position
+control with `af ≠ 0` keeps accelerating after its end, and can pass its speed limit before the last joint ends. The call
+then has the error `SpeedLimit` (`ErrorSynchronizationCalculation` above). The comparison is exact: with `T` the largest
+exact duration, `|vf + af (T − Tᵢ)| ≤ v_max (1 + 10⁻¹²)` for every such joint. So without an error, the speed of every
+joint in position control is at most `v_max (1 + 2·10⁻¹²)` until the last joint has ended. After that the target is still
+held, and the caller has to plan again.
+
+**Errors.** No joint gets a trajectory on an error.
+
+| Error | When | Name in C |
+|---|---|---|
+| `InvalidInput` | no joint; a joint that `plan` refuses; an `Off` joint with a current state that is not finite; a group that `plan_axes` refuses | `MOTION_INVALID_INPUT` (1) |
+| `TrajectoryDuration` | a joint or the group needs more than `7000 s` | `MOTION_TRAJECTORY_DURATION` (2) |
+| `CommonDuration` | the group above, which needs a common duration of moving joints | `MOTION_COMMON_DURATION` (3) |
+| `SpeedLimit` | a joint that has ended would pass its speed limit before the last one ends | `MOTION_SPEED_LIMIT` (4) |
+
+**What the general common duration has to give.** Another crate is to provide it. Two functions are enough to replace
+the error `CommonDuration`:
+
+1. *The least common duration* of a list of inputs (as for `plan`): the smallest `T` at which every joint has a motion, or an
+   error if there is none or it is above `7000 s`.
+2. *A motion of exactly this duration*: for one input and that `T`, a trajectory that `sample` accepts, with the promises of
+   `plan` about limits and target, whose exact duration is `T`.
+
+`plan_joints` would call the first for the group and the second for each of its joints. Its promises for `Time` stay as they
+are. `Line` for collinear moving joints needs only one joint's motion, scaled along the line, and a contract for the rounding of that.
+
+**Differences from the rules below, in this version:** the ones named above (`CommonDuration`, no fallback for
+`Line`); an error does not name the joint; `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
+recovery and no stored state for several joints.
 
 ## Input
 
