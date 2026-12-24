@@ -130,7 +130,7 @@ and `sample` 39.8 (38.6–41) µs.
 | 7 | 1.20 | 0.79 |
 | 30 | 5.84 | 3.63 |
 
-`multi_axis` has become about a hundred times faster since: the [current times](../rattle/multi_axis/NOTES.md#running-time)
+`multi_axis` has become over a hundred times faster since: the [current times](../rattle/multi_axis/NOTES.md#running-time)
 were taken on another machine.
 
 ## Refusals and startup

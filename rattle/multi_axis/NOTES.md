@@ -54,21 +54,23 @@ docker compose run --rm -T py python tests/check_multi_axis.py check build/multi
 
 ## Running time
 
-Native x86-64, one core of a shared cloud machine, the least of nine interleaved runs (2026-12-24), µs per call. "Before"
-bisects with the arithmetic of `position_jerk`; "estimates" starts the same searches from `guess.rt`; "now" also
-compares in 64-bit limbs:
+Native x86-64, one core of a shared cloud machine, the least of nine interleaved runs (2026-12-24), µs per call.
+"Before" is the first version of the solver, as at `810052d`:
 
-| Axes | Input | `together` before | estimates | now | `straight` before | estimates | now |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | ordinary | 252 | 10 | 1.8 | 165 | 9.8 | 1.7 |
-| 7 | ordinary | 2,046 | 114 | 14 | 1,344 | 72 | 11 |
-| 30 | ordinary | 8,816 | 511 | 64 | 5,786 | 301 | 48 |
-| 1 | slow | 494 | 24 | 1.7 | 363 | 21 | 1.9 |
-| 7 | slow | 2,793 | 174 | 14 | 2,349 | 96 | 15 |
-| 30 | slow | 13,074 | 809 | 62 | 10,914 | 425 | 65 |
+| Axes | Input | `together` before | now | `straight` before | now |
+|---:|---|---:|---:|---:|---:|
+| 1 | ordinary | 192 | 0.72 | 130 | 0.80 |
+| 7 | ordinary | 1,570 | 6.3 | 1,017 | 4.9 |
+| 30 | ordinary | 6,647 | 27 | 4,543 | 20 |
+| 1 | slow | 479 | 0.76 | 313 | 0.89 |
+| 7 | slow | 2,428 | 5.1 | 2,005 | 4.8 |
+| 30 | slow | 10,990 | 22 | 9,304 | 20 |
 
 "Ordinary" is the mean of 20 random moves. "Slow": every axis is `1e-323 8 9 8e8`, the slowest input found for the first
 version, except that with several axes the last is `1 1 2 3`. A slower input for this version was not searched for. The
-output of all three is byte-identical on 20,108 generated cases, and the exact checker passes them. No profiler ran: it
-stopped on these binaries. The table shows where the time went: first into about 62 exact comparisons for each search,
-then into the arithmetic of the few that are left.
+output is byte-identical to the first version's on 20,108 generated cases, and the exact checker passes them.
+
+Three changes made the difference, here for 7 axes, `together`, ordinary. In one run, starting the searches from the
+estimates of `guess.rt` went from 2,046 to 114 µs, and comparing in 64-bit limbs to 14 µs. In the run of the table, the
+faster limbs that `ramps` got later went from 12 to 6.3 µs. There is no profile by function: the profiler stopped on
+these binaries.
