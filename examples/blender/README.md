@@ -45,7 +45,7 @@ with MuJoCo, and stops if one of these fails:
 
 The centre of mass is that of a robot standing still. How fast it moves is not taken into account, although it turns with
 up to 3.2 rad/s. "Itself" leaves out parts that are at most two joints apart on the same limb, because these always touch.
-Shapes are the convex hulls of the model's meshes. The hands of this model cannot close: the palms press from the sides,
+The robot's shapes are the model's own collision shapes, mostly convex hulls of its meshes, and the hands. The hands of this model cannot close: the palms press from the sides,
 the thumbs lie over the rim and the fingers reach round the far corners.
 
 ## Make it
@@ -84,24 +84,26 @@ for the check above) and [`studio.py`](studio.py) (materials, light, camera and 
 - **After a change to the moves**, ask the binaries again with [`solve.sh arm`](solve.sh) or `solve.sh humanoid`, which needs [the crates
   built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
 
-On a MacBook with an M5 and 16 GB, a frame of `final` takes 12 s, so both themes take a bit over an hour. Blender's memory
-peaks at 2.8 GB with the cap that `run.sh` sets, and at about 7 GB without it. The first run on a machine also compiles
+On a MacBook with an M5 and 16 GB, a frame of the Franka's `final` takes 12 s, so both themes take a bit over an hour. A
+frame of the G1's took 18 s while another render shared the GPU, which would make 1.5 hours. Blender's memory peaks at
+2.8 to 2.9 GB with the cap that `run.sh` sets, and at about 7 GB without it. The first run on a machine also compiles
 Blender's GPU code, which took five minutes.
 
 ## The file format
 
 Animated WebP. GitHub's Markdown keeps it inside `<picture>`, so each theme gets its own loop, and serves the file
-unchanged. A `<video>` that points into the repository is removed, so an MP4 can only be linked. The same small clip (640
-pixels wide, 77 frames):
+unchanged. A `<video>` that points into the repository is removed, so an MP4 can only be linked. The same small clips (640
+pixels wide, every second frame):
 
 | | WebP | GIF | MP4 |
 |---|---:|---:|---:|
-| Light | 0.58 MB | 1.27 MB | 0.12 MB |
-| Dark | 0.64 MB | 0.86 MB | 0.11 MB |
+| Franka, light | 0.67 MB | 1.33 MB | 0.12 MB |
+| Franka, dark | 0.72 MB | 0.88 MB | 0.12 MB |
+| G1, light | 0.74 MB | 0.98 MB | 0.12 MB |
+| G1, dark | 0.73 MB | 0.74 MB | 0.12 MB |
 
 GIF also has only 256 colours, which shows in the soft shadows. At 1800 pixels and 25 frames a second, the WebP is
-estimated at 4 to 5 MB for each theme (from how the small clip grows with its width and its number of
-frames).
+estimated at 5 to 6 MB for each loop and theme (from how the small clip grows with its width and its number of frames).
 
 ## Sources
 

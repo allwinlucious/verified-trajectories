@@ -1,8 +1,8 @@
 """What MuJoCo says about the poses along the planned motion: does the robot stand, and does it touch anything?
 
-Fifty instants a second. The robot's shapes are the convex hulls of its model's meshes, the hands and wrists also as hulls towards
-the furniture and point by point towards the crates, because the fingers reach round a crate's corner. Furniture and
-crates are boxes. Only positions are looked at: nothing here computes a force, and nothing is simulated.
+Fifty instants a second. The robot's shapes are its model's collision shapes, mostly convex hulls of the meshes. The hands
+are hulls towards the furniture, and hands and wrists are taken point by point towards the crates, because the fingers
+reach round a crate's corner. Furniture and crates are boxes. Only positions are looked at: nothing here computes a force, and nothing is simulated.
 """
 from itertools import combinations
 
