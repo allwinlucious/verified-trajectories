@@ -37,6 +37,13 @@ published.
 [Both are proved](../../tests/attacks/position_jerk_state/src/lib.rt) against that clause, with the proofs that the new
 clauses refuse them.
 
+`specs.Rounded` leaves almost nothing open. [Only.antt](proofs/Only.antt) proves that two profiles it admits for one input
+and one sign have the same rises and the same cruise. Only a hold after a rise that stops below the full acceleration may
+be either 0 or the last word that fits, and both are at most `2⁻⁵⁰` of that rise. With different signs the move is exactly
+the direct ramp, written as the first or as the second ramp. So no answer with swapped phases, a wrong sign or a changed
+rise meets the contract. `d = 0.011997719566449752, v0 = 0.41748065946839, vf = v_max = 0.6619832453755783,
+a_max = 20.888459535798678, j_max = 3.1126475227910513` has such a hold: 2.1e-16 s after a rise of 0.55 s.
+
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
   acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final
   velocity error of at most `8·2⁻⁵²·v_max + 1e7·2⁻¹⁰⁷⁴·max(1, v_max)` and a final position error of at most

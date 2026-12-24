@@ -37,6 +37,13 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
 * **`found`** ([`Finds`](specs/Lib.antt)). The answer is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for
   the exact input.
 
+`found` admits one answer per input ([`Only.antt`](../../tests/attacks/position_jerk_general/proofs/Only.antt)). `precise` alone does
+not: the pace counts `a0²/J` and `af²/J`, also when the motion is too short to gain such speeds. From `a0 = 1` back to
+`af = 1` in 2⁻²¹ s with `J = 1`, a row with the two jerks swapped meets `optimal` and `precise` and misses the distance and the
+speed by 2⁻²² of them ([`Swapped.antt`](../../tests/attacks/position_jerk_general/proofs/Swapped.antt)). The program's own rows are
+not that loose. In 353,794 answered random moves, most of them brief next to `A/J`, the largest errors were `4.4 · 2⁻⁵³` of the speed
+gained and lost along the way and `2.0 · 2⁻⁵³` of the way driven plus that speed times the duration (measured, not proved).
+
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
 Outside the proof, as in the other crates: [`main.rt`](src/main.rt), which parses the numbers and prints the result; the
