@@ -13,6 +13,13 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
   [`statements/`](../statements/). A change that rewrites the record with them passes: reading that diff is a person's
   job. The Lean theorem statements have no such record.
+- **Reading the record.** Each text is in one file. A crate's file has its own text and names the crates it depends
+  on, so what a crate promises is its file and theirs, and theirs in turn; `rattle.txt` has the pinned Rattle commit.
+  A folder of lemmas that no spec or contract imports from is proof and is left out. A failing check names the crate
+  whose record changed and the crates that depend on it.
+- **Merge conflicts in `statements/`.** Merge the sources, then run
+  `docker compose run --rm py python tools/statements.py update` and `git add statements`. Never edit these files by
+  hand or pick a side.
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
