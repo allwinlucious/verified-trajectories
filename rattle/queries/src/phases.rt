@@ -1,0 +1,327 @@
+#![dialect(Rattle)]
+
+// The seven phases that a trajectory's words spell, as `motion::sample` reads them. These are private
+// functions of rattle/motion/src/sample.rt, copied as they stand: their contracts name `motion`'s own
+// definitions (`specs` re-exports them), so both read the same phases. NOTES.md says how to drop this
+// file once `motion` makes them public.
+
+use motion::sample::Trajectory;
+use ramps::input::finite;
+use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+// A phase: its length in σ, whether it sets the acceleration, that acceleration, and the
+// sign of its jerk as 0 none, 1 up, 2 down.
+#[total]
+fn rest() -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 specs.still }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    (constant(0, 0), false, constant(0, 0), 0)
+}
+
+#[total]
+fn jerking(len: D, jerk: u32) -> (D, bool, D, u32)
+    requires { len.1 ≤ 4296 }
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.jerking len.0 jerk) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    (len, false, constant(0, 0), jerk)
+}
+
+#[total]
+fn accelerating(len: D, acc: D) -> (D, bool, D, u32)
+    requires { (len.1 ≤ 4296) × (acc.1 ≤ 1074) }
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.accelerating len.0 acc.0) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    (len, true, acc, 0)
+}
+
+#[total]
+fn signed(down: bool, x: u64) -> D
+    ensures { result.0 ≡ specs.signed down (specs.value x) }
+    ensures size { result.1 ≤ 1074 }
+{
+    if down { minus(decode(x)) } else { decode(x) }
+}
+
+// Row 0: one phase at the acceleration w0 for the time w1.
+#[total]
+fn velocity_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.velocity_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    if i == 0 { accelerating(decode(tr.w1), decode(tr.w0)) } else { rest() }
+}
+
+// Row 1: jerk up for w0, hold for w1, jerk down for w2; the other way round when flipped.
+#[total]
+fn ramp_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.ramp_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let j = decode(tr.j);
+    let first: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let last: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 0 {
+        jerking(times(&j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        jerking(times(&j, &decode(tr.w1)), 0)
+    } else if i == 2 {
+        jerking(times(&j, &decode(tr.w2)), last)
+    } else {
+        rest()
+    }
+}
+
+// Row 2: accelerate at lim for w0, hold for w1, brake for w2; the other way round when flipped.
+#[total]
+fn position_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.position_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let down = tr.flip == 1;
+    if i == 0 {
+        accelerating(decode(tr.w0), signed(down, tr.lim))
+    } else if i == 1 {
+        accelerating(decode(tr.w1), constant(0, 0))
+    } else if i == 2 {
+        accelerating(decode(tr.w2), signed(!down, tr.lim))
+    } else {
+        rest()
+    }
+}
+
+// Row 3: the general solver's row p z h k c, in w0 to w4, from the acceleration a0 to af.
+#[total]
+fn general_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.general_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let down = tr.flip == 1;
+    let up: u32 = if down { 2 } else { 1 };
+    let back: u32 = if down { 1 } else { 2 };
+    let cruises = !at_most(&decode(tr.w4), &constant(0, 0));
+    if i == 0 {
+        jerking(sub(&decode(tr.w0), &signed(down, tr.a0)), up)
+    } else if i == 1 {
+        jerking(decode(tr.w2), 0)
+    } else if cruises {
+        if i == 2 {
+            jerking(decode(tr.w0), back)
+        } else if i == 3 {
+            jerking(decode(tr.w4), 0)
+        } else if i == 4 {
+            jerking(decode(tr.w1), back)
+        } else if i == 5 {
+            jerking(decode(tr.w3), 0)
+        } else if i == 6 {
+            jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+        } else {
+            rest()
+        }
+    } else if i == 2 {
+        jerking(plus(&decode(tr.w0), &decode(tr.w1)), back)
+    } else if i == 3 {
+        jerking(decode(tr.w3), 0)
+    } else if i == 4 {
+        jerking(plus(&decode(tr.w1), &signed(down, tr.af)), up)
+    } else {
+        rest()
+    }
+}
+
+// Row 4: the two ramps w0 (jerk) and w1 (hold), a cruise w2, then the ramps w3 and w4 the
+// other way; the whole the other way round when flipped.
+#[total]
+fn symmetric_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.symmetric_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let j = decode(tr.j);
+    let first: u32 = if tr.flip == 1 { 2 } else { 1 };
+    let last: u32 = if tr.flip == 1 { 1 } else { 2 };
+    if i == 0 {
+        jerking(times(&j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        jerking(times(&j, &decode(tr.w1)), 0)
+    } else if i == 2 {
+        jerking(times(&j, &decode(tr.w0)), last)
+    } else if i == 3 {
+        jerking(times(&j, &decode(tr.w2)), 0)
+    } else if i == 4 {
+        jerking(times(&j, &decode(tr.w3)), last)
+    } else if i == 5 {
+        jerking(times(&j, &decode(tr.w4)), 0)
+    } else if i == 6 {
+        jerking(times(&j, &decode(tr.w3)), first)
+    } else {
+        rest()
+    }
+}
+
+// Row 5: accelerate at w2 for w0, cruise to the time w1 - w0, brake for w0; the other way
+// round when flipped.
+#[total]
+fn trapezoid_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.trapezoid_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let down = tr.flip == 1;
+    if i == 0 {
+        accelerating(decode(tr.w0), signed(down, tr.w2))
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        accelerating(sub(&decode(tr.w1), &ramps), constant(0, 0))
+    } else if i == 2 {
+        accelerating(decode(tr.w0), signed(!down, tr.w2))
+    } else {
+        rest()
+    }
+}
+
+// The sign of the jerk k as a code, or of -k when reversed.
+#[total]
+fn code_of(k: &D, reversed: bool) -> u32
+    requires { k.now.1 ≤ 1074 }
+    ensures { result ≡ cond reversed (specs.opposite k.now.0) (specs.code k.now.0) }
+{
+    let below = at_most(k, &constant(0, 0));
+    let above = at_most(&constant(0, 0), k);
+    if !below {
+        if reversed { 2 } else { 1 }
+    } else if above {
+        0
+    } else {
+        if reversed { 1 } else { 2 }
+    }
+}
+
+// Row 6: the jerk of the sign of w2 for w0, hold to the time w1 - w0, the opposite jerk for w0.
+#[total]
+fn swept_phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.swept_phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    let j = decode(tr.j);
+    let k = decode(tr.w2);
+    let first = code_of(&k, false);
+    let last = code_of(&k, true);
+    if i == 0 {
+        jerking(times(&j, &decode(tr.w0)), first)
+    } else if i == 1 {
+        let ramps = times(&constant(2, 0), &decode(tr.w0));
+        jerking(times(&j, &sub(&decode(tr.w1), &ramps)), 0)
+    } else if i == 2 {
+        jerking(times(&j, &decode(tr.w0)), last)
+    } else {
+        rest()
+    }
+}
+
+#[total]
+pub fn phase(tr: &Trajectory, i: u32) -> (D, bool, D, u32)
+    ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
+    ensures size { (result.0.1 ≤ 4296) × (result.2.1 ≤ 1074) }
+{
+    if tr.row == 0 {
+        velocity_phase(tr, i)
+    } else if tr.row == 1 {
+        ramp_phase(tr, i)
+    } else if tr.row == 2 {
+        position_phase(tr, i)
+    } else if tr.row == 3 {
+        general_phase(tr, i)
+    } else if tr.row == 4 {
+        symmetric_phase(tr, i)
+    } else if tr.row == 5 {
+        trapezoid_phase(tr, i)
+    } else {
+        swept_phase(tr, i)
+    }
+}
+
+// The exact state after a length l of σ with the jerk sign `jerk`.
+#[total]
+pub fn advance(a: &D, w: &D, q: &D, jerk: u32, l: &D, m: u64) -> (D, D, D)
+    requires { (a.now.1 ≤ m) × (w.now.1 ≤ m) × (q.now.1 ≤ m) × (l.now.1 ≤ m) × (8 ≤ m) × (m ≤ 1125899906842624) }
+    ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.advance (specs.sign jerk) l.now.0 (a.now.0, w.now.0, q.now.0)) }
+    ensures size { (result.0.1 ≤ 16 * m) × (result.1.1 ≤ 16 * m) × (result.2.1 ≤ 16 * m) }
+{
+    let k = if jerk == 1 {
+        constant(1, 0)
+    } else if jerk == 2 {
+        minus(constant(1, 0))
+    } else {
+        constant(0, 0)
+    };
+    let ll = times(l, l);
+    let next_a = plus(a, &times(&k, l));
+    let next_w = plus(&plus(w, &times(a, l)), &times(&constant(1, 1), &times(&k, &ll)));
+    let step_w = times(&constant(6, 0), &times(w, l));
+    let step_a = times(&constant(3, 0), &times(a, &ll));
+    let next_q = plus(&plus(&plus(q, &step_w), &step_a), &times(&k, &times(&ll, l)));
+    (next_a, next_w, next_q)
+}
+
+// Rows 0, 1 and 6 control the velocity alone.
+#[total]
+pub fn velocity_row(row: u32) -> bool
+    ensures { result ≡ specs.velocity_row row }
+{
+    row < 2 || row == 6
+}
+
+// Whether every word is a finite number, the row is one of the seven and the flip is 0 or 1. The
+// exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and more, a row past
+// 6 as row 6, and a flip past 1 as 0.
+#[total]
+pub fn wellformed(tr: &Trajectory) -> bool
+    ensures { result ≡ true → specs.Wellformed tr.now }
+    ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
+{
+    if tr.row > 6 {
+        return false;
+    }
+    if tr.flip > 1 {
+        return false;
+    }
+    if !finite(tr.p0) {
+        return false;
+    }
+    if !finite(tr.v0) {
+        return false;
+    }
+    if !finite(tr.a0) {
+        return false;
+    }
+    if !finite(tr.pf) {
+        return false;
+    }
+    if !finite(tr.vf) {
+        return false;
+    }
+    if !finite(tr.af) {
+        return false;
+    }
+    if !finite(tr.j) {
+        return false;
+    }
+    if !finite(tr.lim) {
+        return false;
+    }
+    if !finite(tr.w0) {
+        return false;
+    }
+    if !finite(tr.w1) {
+        return false;
+    }
+    if !finite(tr.w2) {
+        return false;
+    }
+    if !finite(tr.w3) {
+        return false;
+    }
+    finite(tr.w4)
+}
+

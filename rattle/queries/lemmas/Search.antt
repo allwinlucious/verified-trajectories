@@ -1,0 +1,203 @@
+-- What the search over the legs finds is the first σ from `from'` on at which the motion is at x.
+from RattleFloats.Proofs.Real use rat-add, stable, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ◌&◌
+from RattleGenerated.Prelude use Bool, Lift, List, false, true, ℕ, [], ◌&&◌, ◌∷◌, ◌≢◌
+from Rattle.motion.specs use Phase, State3, enter, full
+from Rattle.queries.specs.Along use along
+from Rattle.queries.specs.Lemmas.Dips use at, height_is
+from Rattle.queries.specs.Lemmas.First use Start, hits-hit, hits-never, start
+from Rattle.queries.specs.Lemmas.Numbers use Says, leb_says, no, rneg, rsub, which, yes
+from Rattle.queries.specs.Lemmas.Points use mirror-along
+from Rattle.queries.specs.Lemmas.Round use floor_says, scaled
+from Rattle.queries.specs.Model use
+    Leg, Met, Sought, Struck, clear, forward, height, later, legs-from, mirror, overflow
+from Rattle.queries.specs.Points use On, Somewhere
+from Rattle.queries.specs.Rounding use Floor
+from Rattle.queries.types use seek-Found, At, Beyond, Never
+from Rattle.ramps.specs use value
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The word that goes with σ in the scale j.
+abbrev pub Timed : ℚ → seek-Found → ℝ → Type 1
+Timed j Never σ = Lift ⊥
+Timed j (At w) σ = (S : ℝ) → rat j * S ≡ σ → Floor w S
+Timed j Beyond σ = (S : ℝ) → rat j * S ≡ σ → rat overflow ≤ S
+
+-- The first σ of a set of points (σ, position), from F on, at which the position is X.
+abbrev pub Earliest : (ℝ → ℝ → Type 1) → ℝ → ℝ → ℝ → Type 1
+Earliest P X F s = P s X × Lift {0, 1} (F ≤ s) × ((t : ℝ) → P t X → F ≤ t → s ≤ t)
+
+abbrev pub Outcome : (ℝ → ℝ → Type 1) → ℝ → ℝ → ℚ → seek-Found → Type 1
+Outcome P X F j Never = (t : ℝ) → P t X → F ≤ t → ⊥
+Outcome P X F j (At w) = (s : ℝ) × Earliest P X F s × Timed j (At w) s
+Outcome P X F j Beyond = (s : ℝ) × Earliest P X F s × Timed j Beyond s
+
+mod _ (j : ℚ) (j0 : 𝟘 < rat j) where
+  -- ---- One leg.
+  -- The points of g's cubic from lo to its end.
+  abbrev Part : Leg → ℚ → ℝ → ℝ → Type 1
+  Part g lo t q = Lift {0, 1} (rat lo ≤ t) × Lift {0, 1} (t ≤ rat g.3) × (at g t ≡ q)
+
+  same≤ : {x y : ℝ} → x ≡ y → x ≤ y
+  same≤ {x} e = subst (λ z. x ≤ z) e (≤_refl x)
+
+  struck_says : (g : Leg) (x lo : ℚ) → rat {R = ℝ} lo ≤ rat g.3 → rat x ≤ at g (rat lo) → (r : seek-Found)
+      → Struck g x lo j r → Outcome (Part g lo) (rat x) (rat lo) j r
+  struck_says g x lo le high0 Never h = λ t (l, e, is) _. hits-never g x lo h t l.lower e.lower (same≤ is)
+  struck_says g x lo le high0 (At w) (h, small, last) =
+      let (t0, l0, e0, d0) = hits-hit g x lo le h in
+      let (s, ls, fs, first, ok) = start g x lo high0 g.3 t0 l0 e0 d0 in
+      (s, ((lift ls, lift (≤_trans _ _ _ (first t0 l0 d0) e0), fs), lift ls,
+           λ t (l, _, is) _. first t l.lower (same≤ is)),
+       λ S scale. floor_says S (λ q. clear g x lo (q ⊠ j))
+         (λ q. scaled (clear g x lo (q ⊠ j)) q j S s j0 scale (ok (q ⊠ j))) w last small)
+  struck_says g x lo le high0 Beyond (h, large) =
+      let (t0, l0, e0, d0) = hits-hit g x lo le h in
+      let (s, ls, fs, first, ok) = start g x lo high0 g.3 t0 l0 e0 d0 in
+      (s, ((lift ls, lift (≤_trans _ _ _ (first t0 l0 d0) e0), fs), lift ls,
+           λ t (l, _, is) _. first t l.lower (same≤ is)),
+       λ S scale. yes (scaled (clear g x lo (overflow ⊠ j)) overflow j S s j0 scale (ok (overflow ⊠ j))) large)
+
+  -- The same points under another description.
+  moved : (P Q : ℝ → ℝ → Type 1) (X Y F : ℝ) → ((t : ℝ) → P t X → Q t Y) → ((t : ℝ) → Q t Y → P t X)
+      → (r : seek-Found) → Outcome P X F j r → Outcome Q Y F j r
+  moved P Q X Y F to from' Never h = λ t q. h t (from' t q)
+  moved P Q X Y F to from' (At w) (s, (p, l, first), timed) =
+      (s, (to s p, l, λ t q. first t (from' t q)), timed)
+  moved P Q X Y F to from' Beyond (s, (p, l, first), timed) =
+      (s, (to s p, l, λ t q. first t (from' t q)), timed)
+
+  met_says : (g : Leg) (x lo : ℚ) → rat {R = ℝ} lo ≤ rat g.3 → (r : seek-Found)
+      → Met g x lo j r → Outcome (Part g lo) (rat x) (rat lo) j r
+  met_says g x lo le r (inl (up, struck)) =
+      let d : rat (height g lo ⊟ x) ≡ at g (rat lo) - rat x = sym (rsub (sym (height_is g lo)) refl) in
+      struck_says g x lo le
+        (lin (yes (leb_says Q0 (height g lo ⊟ x)) up & of_≡ d) (reify atom) unfold follows in tt) r struck
+  met_says g x lo le r (inr (down, struck)) =
+      let d : rat (height g lo ⊟ x) ≡ at g (rat lo) - rat x = sym (rsub (sym (height_is g lo)) refl) in
+      let n : neg (rat x) ≡ rat (qneg x) = rneg refl in
+      let flip : (t : ℝ) → at (mirror g) t ≡ neg (at g t) = λ t. mirror-along g (t - rat g.2) in
+      let below = no (leb_says Q0 (height g lo ⊟ x)) down in
+      moved (Part (mirror g) lo) (Part g lo) (rat (qneg x)) (rat x) (rat lo)
+        (λ t (l, e, is). (l, e, to_≡ (lin (of_≡ is & of_≡ n & of_≡ (flip t)) (reify atom) unfold follows in tt)))
+        (λ t (l, e, is). (l, e, to_≡ (lin (of_≡ is & of_≡ n & of_≡ (flip t)) (reify atom) unfold follows in tt)))
+        r
+        (struck_says (mirror g) (qneg x) lo le
+          (lin (total _ _ below & of_≡ d & of_≡ n & of_≡ (flip (rat lo))) (reify atom) unfold follows in tt)
+          r struck)
+
+  -- From the later of the leg's start and `from'` on.
+  later-is : (s t : ℚ) → (rat {R = ℝ} s ≤ rat (later s t)) × (rat {R = ℝ} t ≤ rat (later s t))
+      × ((y : ℝ) → rat s ≤ y → rat t ≤ y → rat (later s t) ≤ y)
+  later-is s t = elim (which (leb s t)) [
+    | inl e ↦ rw (e) (yes (leb_says s t) e, ≤_refl _, λ y _ h. h)
+    | inr e ↦ rw (e) (≤_refl _, total _ _ (no (leb_says s t) e), λ y h _. h)
+  ]
+
+  -- ---- All legs.
+
+  both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+  both true b h = (refl, h)
+  both false b h = absurd (false≢true h)
+
+  -- No point comes before the start.
+  pub after : (ps : List Phase) (s : State3) (σ : ℚ) → forward (legs-from ps s σ) ≡ true
+      → (t q : ℝ) → Somewhere (legs-from ps s σ) t q → rat σ ≤ t
+  after [] s σ ahead t q h = absurd h.lower
+  after (p ∷ ps) s σ ahead t q (inl (l, _, _)) = l.lower
+  after (p ∷ ps) s σ ahead t q (inr h) =
+      let (one', more) = both _ _ ahead in
+      ≤_trans _ _ _ (yes (leb_says σ (σ ⊞ p.0)) one') (after ps (full p s) (σ ⊞ p.0) more t q h)
+
+  abbrev Either : (P Q : ℝ → ℝ → Type 1) → ℝ → ℝ → Type 1
+  Either P Q t q = ◌⊎◌ {1, 1} (P t q) (Q t q)
+
+  -- The first part has no such point.
+  join-late : (P Q : ℝ → ℝ → Type 1) (X F : ℝ) → ((t : ℝ) → P t X → F ≤ t → ⊥) → (r : seek-Found)
+      → Outcome Q X F j r → Outcome (Either P Q) X F j r
+  join-late P Q X F none' r h = go r h
+    where
+      least : (s : ℝ) → ((t : ℝ) → Q t X → F ≤ t → s ≤ t) → (t : ℝ) → Either P Q t X → F ≤ t → s ≤ t
+      least s first t (inl p) l = absurd (none' t p l)
+      least s first t (inr q) l = first t q l
+
+      go : (r : seek-Found) → Outcome Q X F j r → Outcome (Either P Q) X F j r
+      go Never h t (inl p) l = none' t p l
+      go Never h t (inr q) l = h t q l
+      go (At w) (s, (q, l, first), timed) = (s, (inr q, l, least s first), timed)
+      go Beyond (s, (q, l, first), timed) = (s, (inr q, l, least s first), timed)
+
+  -- The first part has one, and the second part comes after it.
+  join-first : (P Q : ℝ → ℝ → Type 1) (X F : ℝ) → ((t u : ℝ) → P t X → Q u X → t ≤ u) → (r : seek-Found)
+      → r ≢ Never → Outcome P X F j r → Outcome (Either P Q) X F j r
+  join-first P Q X F order r some' h = go r some' h
+    where
+      least : (s : ℝ) → P s X → ((t : ℝ) → P t X → F ≤ t → s ≤ t) → (t : ℝ) → Either P Q t X → F ≤ t → s ≤ t
+      least s p first t (inl p') l = first t p' l
+      least s p first t (inr q) l = order s t p q
+
+      go : (r : seek-Found) → r ≢ Never → Outcome P X F j r → Outcome (Either P Q) X F j r
+      go Never n h = absurd (n refl)
+      go (At w) n (s, (p, l, first), timed) = (s, (inl p, l, least s p first), timed)
+      go Beyond n (s, (p, l, first), timed) = (s, (inl p, l, least s p first), timed)
+
+  -- The part of a leg from the later of its start and `from'` on is all that counts.
+  part-on : (g : Leg) (X : ℝ) (from' : ℚ) (r : seek-Found)
+      → Outcome (Part g (later g.2 from')) X (rat (later g.2 from')) j r → Outcome (On g) X (rat from') j r
+  part-on g X from' r h = go r h
+    where
+      bounds = later-is g.2 from'
+
+      into : (t : ℝ) → On g t X → rat from' ≤ t → Part g (later g.2 from') t X
+      into t (l, e, is) f = (lift (bounds.2 t l.lower f), e, sym is)
+
+      least : (s : ℝ) → ((t : ℝ) → Part g (later g.2 from') t X → rat (later g.2 from') ≤ t → s ≤ t)
+          → (t : ℝ) → On g t X → rat from' ≤ t → s ≤ t
+      least s first t p f = first t (into t p f) (into t p f).0.lower
+
+      go : (r : seek-Found) → Outcome (Part g (later g.2 from')) X (rat (later g.2 from')) j r
+          → Outcome (On g) X (rat from') j r
+      go Never h t p f = h t (into t p f) (into t p f).0.lower
+      go (At w) (s, ((l, e, is), _, first), timed) =
+          (s, ((lift (≤_trans _ _ _ bounds.0 l.lower), e, sym is), lift (≤_trans _ _ _ bounds.1 l.lower),
+               least s first), timed)
+      go Beyond (s, ((l, e, is), _, first), timed) =
+          (s, ((lift (≤_trans _ _ _ bounds.0 l.lower), e, sym is), lift (≤_trans _ _ _ bounds.1 l.lower),
+               least s first), timed)
+
+  pub sought_says : (ps : List Phase) (s : State3) (σ : ℚ) (x from' : ℚ) → forward (legs-from ps s σ) ≡ true
+      → (r : seek-Found) → Sought (legs-from ps s σ) x from' j r
+      → Outcome (Somewhere (legs-from ps s σ)) (rat x) (rat from') j r
+  sought_says [] s σ x from' ahead r h =
+      subst (Outcome (Somewhere []) (rat x) (rat from') j) (sym h) (λ t p _. absurd p.lower)
+  sought_says (p ∷ ps) s σ x from' ahead r h =
+      let (one', more) = both _ _ ahead in
+      let end = σ ⊞ p.0 in
+      let g : Leg = (enter p s, p.3, σ, end) in
+      let rest-from = legs-from ps (full p s) end in
+      let ahead' : rat {R = ℝ} σ ≤ rat end = yes (leb_says σ end) one' in
+      elim h [
+        | inl (over, rest) ↦
+          join-late (On g) (Somewhere rest-from) (rat x) (rat from')
+            (λ t (_, e, _) l. no (leb_says from' end) over (≤_trans _ _ _ l e.lower)) r
+            (sought_says ps (full p s) end x from' more r rest)
+        | inr (reach, now) ↦
+          let in-time = (later-is σ from').2 (rat end) ahead' (yes (leb_says from' end) reach) in
+          let one-leg : (r' : seek-Found) → Met g x (later σ from') j r' → Outcome (On g) (rat x) (rat from') j r' =
+            λ r' m. part-on g (rat x) from' r' (met_says g x (later σ from') in-time r' m) in
+          elim now [
+            | inl (never, rest) ↦
+              join-late (On g) (Somewhere rest-from) (rat x) (rat from') (one-leg Never never) r
+                (sought_says ps (full p s) end x from' more r rest)
+            | inr (some', met) ↦
+              join-first (On g) (Somewhere rest-from) (rat x) (rat from')
+                (λ t u (_, e, _) q. ≤_trans _ _ _ e.lower (after ps (full p s) end more u (rat x) q)) r some'
+                (one-leg r met)
+          ]
+      ]

@@ -1,0 +1,204 @@
+-- What the code of this crate computes, as functions over the rationals: src/number.rt, src/leg.rt and
+-- src/seek.rt each return exactly these. Lib.antt says what the answers mean for the motion over the
+-- reals; lemmas/ proves that these functions give them.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use
+    Bool, List, Option, eqb, false, not, true, ℕ, [], ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.motion.specs use Phase, State3, advance, enter, full, sign
+from Rattle.ramps.specs use value
+from Rattle.queries.types use seek-Found, At, Beyond, Never
+from reals.Rational.Rat use
+    ℚ, leb, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Option use none, some
+
+-- ---- Numbers (n ± √r) / m, with r ≥ 0 and m > 0: +√r where the flag is true.
+
+abbrev pub Root : Type 0
+Root = ℚ × ℚ × ℚ × Bool
+
+abbrev pub whole : ℚ → Root
+whole q = (q, 𝟘, 1 // (2 ^ 0), false)
+
+abbrev pub negative : Root → Root
+negative x = (neg x.0, x.1, x.2, not x.3)
+
+-- z ≤ ±√r
+abbrev pub under : ℚ → ℚ → Bool → Bool
+under z r true = leb z 𝟘 || leb (z ⊠ z) r
+under z r false = leb z 𝟘 && leb r (z ⊠ z)
+
+-- b ≤ x, and x ≤ b
+abbrev pub low : ℚ → Root → Bool
+low b x = under (b ⊠ x.2 ⊟ x.0) x.1 x.3
+
+abbrev pub high : Root → ℚ → Bool
+high x b = under (x.0 ⊟ b ⊠ x.2) x.1 (not x.3)
+
+-- √q ≤ e + √p
+abbrev pub apart : ℚ → ℚ → ℚ → Bool
+apart e p q =
+    let ee = e ⊠ e in
+    let g = q ⊟ p ⊟ ee in
+    let h = p ⊟ q ⊟ ee in
+    let four = (4 // (2 ^ 0)) ⊠ ee in
+    cond (leb 𝟘 e) (leb g 𝟘 || leb (g ⊠ g) (four ⊠ p)) (leb 𝟘 h && leb (four ⊠ q) (h ⊠ h))
+
+-- x ≤ y, for two numbers with −√r.
+abbrev pub before : Root → Root → Bool
+before x y =
+    apart (y.0 ⊠ x.2 ⊟ x.0 ⊠ y.2) (y.2 ⊠ y.2 ⊠ x.1) (x.2 ⊠ x.2 ⊠ y.1)
+
+-- ---- Legs: a phase with the state in which it starts.
+
+-- The state (a, w, q) with the phase's own acceleration, the sign of its jerk as a code, and the σ at
+-- which it starts and ends.
+abbrev pub Leg : Type 0
+Leg = State3 × ℕ × ℚ × ℚ
+
+abbrev pub legs-from : List Phase → State3 → ℚ → List Leg
+legs-from [] s σ = []
+legs-from (p ∷ ps) s σ = (enter p s, p.3, σ, σ ⊞ p.0) ∷ legs-from ps (full p s) (σ ⊞ p.0)
+
+-- The position q = 6 j² p on the leg's cubic at σ.
+abbrev pub height : Leg → ℚ → ℚ
+height g σ = (advance (sign g.1) (σ ⊟ g.2) g.0).2
+
+-- Every leg ends no earlier than it starts.
+abbrev pub forward : List Leg → Bool
+forward [] = true
+forward (g ∷ gs) = leb g.2 g.3 && forward gs
+
+-- The motion upside down.
+abbrev pub swap : ℕ → ℕ
+swap jerk = cond (eqb jerk 1) 2 (cond (eqb jerk 2) 1 0)
+
+abbrev pub mirror : Leg → Leg
+mirror g = ((neg g.0.0, neg g.0.1, neg g.0.2), swap g.1, g.2, g.3)
+
+abbrev pub mirrored : List Leg → List Leg
+mirrored [] = []
+mirrored (g ∷ gs) = mirror g ∷ mirrored gs
+
+-- ---- The least position.
+
+-- A position and the σ at which it is taken.
+abbrev pub Spot : Type 0
+Spot = Root × Root
+
+-- Under a jerk of ±1 with d = a² ∓ 2 w ≥ 0 the cubic has its one local minimum where the
+-- acceleration is √d.
+abbrev pub bend : Leg → Bool → ℚ → Option Spot
+bend g up d =
+    let a = g.0.0 in
+    cond (leb 𝟘 d)
+      (some
+        ((g.0.2 ⊞ (3 // (2 ^ 0)) ⊠ (d ⊠ a) ⊟ a ⊠ a ⊠ a, (4 // (2 ^ 0)) ⊠ (d ⊠ d ⊠ d), 1 // (2 ^ 0), false),
+         (cond up (g.2 ⊟ a) (g.2 ⊞ a), d, 1 // (2 ^ 0), up)))
+      none
+
+-- The local minimum of a leg's cubic, wherever on the time line it is.
+abbrev pub dip : Leg → Option Spot
+dip g =
+    let a = g.0.0 in
+    let w = g.0.1 in
+    let two = (2 // (2 ^ 0)) ⊠ w in
+    cond (eqb g.1 1) (bend g true (a ⊠ a ⊟ two))
+      (cond (eqb g.1 2) (bend g false (a ⊠ a ⊞ two))
+        (cond (leb a 𝟘) none
+          (some
+            ((g.0.2 ⊠ a ⊟ (3 // (2 ^ 0)) ⊠ (w ⊠ w), 𝟘, a, false),
+             (g.2 ⊠ a ⊟ w, 𝟘, a, false)))))
+
+abbrev pub better : Spot → Spot → Spot
+better s t = cond (before s.0 t.0) s t
+
+abbrev pub dipped : Leg → Spot → Option Spot → Spot
+dipped g s none = s
+dipped g s (some t) = cond (low g.2 t.1 && high t.1 g.3) (better s t) s
+
+abbrev pub start-of : Leg → Spot
+start-of g = (whole g.0.2, whole g.2)
+
+abbrev pub end-of : Leg → Spot
+end-of g = (whole (height g g.3), whole g.3)
+
+abbrev pub lowest-on : Leg → Spot
+lowest-on g = better (dipped g (start-of g) (dip g)) (end-of g)
+
+abbrev pub lowest : Spot → List Leg → Spot
+lowest s [] = s
+lowest s (g ∷ gs) = lowest (better s (lowest-on g)) gs
+
+-- ---- The first time at a position x, on one leg that is not below x at the σ lo.
+
+-- Whether the leg stays above x on [lo, b), given that it is above x at lo.
+abbrev pub dips-to : ℚ → ℚ → ℚ → Option Spot → Bool
+dips-to x lo b none = false
+dips-to x lo b (some t) = low lo t.1 && not (low b t.1) && high t.0 x
+
+abbrev pub free : Leg → ℚ → ℚ → ℚ → Bool
+free g x lo b = leb 𝟘 (height g b ⊟ x) && not (dips-to x lo b (dip g))
+
+-- Whether it is at x already at lo.
+abbrev pub touches : Leg → ℚ → ℚ → Bool
+touches g x lo = leb (height g lo ⊟ x) 𝟘
+
+-- Whether it is not at x anywhere on [lo, b).
+abbrev pub clear : Leg → ℚ → ℚ → ℚ → Bool
+clear g x lo b = leb b lo || (not (touches g x lo) && free g x lo b)
+
+-- Whether it is at x somewhere on [lo, end].
+abbrev pub hits : Leg → ℚ → ℚ → Bool
+hits g x lo = touches g x lo || (not (free g x lo g.3) || leb (height g g.3 ⊟ x) 𝟘)
+
+-- ---- Words.
+
+abbrev pub infinity : ℕ
+infinity = 9218868437227405312
+
+-- From here on, rounding to nearest gives ∞.
+abbrev pub overflow : ℚ
+overflow = value 9218868437227405311 ⊞ value 8975249000899010560
+
+-- r is the last word from lo to before hi that P accepts, given that it accepts lo.
+abbrev pub Last : (ℕ → Bool) → ℕ → ℕ → ℕ → Type 0
+Last P lo hi r = (lo ≤ r) × (r < hi) × (P r ≡ true) × ((r + 1 ≡ hi) ⊎ (P (r + 1) ≡ false))
+
+abbrev pub size : Root → Root
+size x = cond (low 𝟘 x) x (negative x)
+
+-- x / y rounded toward zero.
+abbrev pub Rounded : Root → ℚ → Option ℕ → Type 0
+Rounded x y none = low (overflow ⊠ y) (size x) ≡ true
+Rounded x y (some w) =
+    (m : ℕ) × (low (overflow ⊠ y) (size x) ≡ false) × Last (λ r. low (value r ⊠ y) (size x)) 0 infinity m
+    × (((low 𝟘 x ≡ true) × (w ≡ m))
+       ⊎ ((low 𝟘 x ≡ false) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0)))))
+
+-- ---- The search over the legs.
+
+-- What a leg says of the first σ from lo on at which it is at x, as a time in the scale j.
+abbrev pub Struck : Leg → ℚ → ℚ → ℚ → seek-Found → Type 0
+Struck g x lo j Never = hits g x lo ≡ false
+Struck g x lo j Beyond = (hits g x lo ≡ true) × (clear g x lo (overflow ⊠ j) ≡ true)
+Struck g x lo j (At t) =
+    (hits g x lo ≡ true) × (clear g x lo (overflow ⊠ j) ≡ false)
+    × Last (λ r. clear g x lo (value r ⊠ j)) 0 infinity t
+
+abbrev pub later : ℚ → ℚ → ℚ
+later s t = cond (leb s t) t s
+
+-- The same where the leg may be below x at lo: then upside down.
+abbrev pub Met : Leg → ℚ → ℚ → ℚ → seek-Found → Type 0
+Met g x lo j r =
+    ((leb 𝟘 (height g lo ⊟ x) ≡ true) × Struck g x lo j r)
+    ⊎ ((leb 𝟘 (height g lo ⊟ x) ≡ false) × Struck (mirror g) (neg x) lo j r)
+
+abbrev pub Sought : List Leg → ℚ → ℚ → ℚ → seek-Found → Type 0
+Sought [] x from' j r = r ≡ Never
+Sought (g ∷ gs) x from' j r =
+    ((leb from' g.3 ≡ false) × Sought gs x from' j r)
+    ⊎ ((leb from' g.3 ≡ true)
+       × ((Met g x (later g.2 from') j Never × Sought gs x from' j r)
+          ⊎ ((r ≢ Never) × Met g x (later g.2 from') j r)))

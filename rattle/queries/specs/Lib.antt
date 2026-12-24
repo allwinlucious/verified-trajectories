@@ -1,0 +1,133 @@
+-- What `extrema` and `first_time_at` promise. Every claim is about the motion of a trajectory over the
+-- reals: the cubics that its seven phases spell, at every real time from 0 to the end.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, Lift, List, Ok, Option, Result, false, ℕ, ⊤, [], ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.queries.types use extrema-Extrema
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌⊖◌, ◌≤◌ as ◌≤ℝ◌, neg as rneg
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from std.Option use none, some
+
+pub from Rattle.motion.specs use
+    Finite, Phase, Scale, State3, Time, Wellformed, accelerating, advance, code, enter, full, general_phase, initial,
+    jerking, length-of, opposite, phase, phase-is, position_phase, ramp_phase, sign, signed, six-jj, state-is, still,
+    swept_phase, symmetric_phase, trapezoid_phase, value, velocity_phase, velocity_row
+pub from Rattle.queries.specs.Model use
+    Last, Leg, Met, Root, Rounded, Sought, Spot, Struck, apart, before, bend, better, clear, dip, dipped, dips-to,
+    end-of, forward, free, height, high, hits, infinity, later, legs-from, low, lowest, lowest-on, mirror, mirrored,
+    negative, overflow, size, start-of, swap, touches, under, whole
+pub from Rattle.queries.specs.Along use along
+pub from Rattle.queries.specs.Points use On, Somewhere
+pub mod Along
+pub mod Points
+pub from Rattle.queries.specs.Rounding use Floor, TooLarge, Toward
+pub mod Rounding
+pub mod Model
+pub mod Lemmas
+
+-- ---- The motion.
+
+abbrev pub phases : sample-Trajectory → List Phase
+phases tr =
+    phase tr 0 ∷ phase tr 1 ∷ phase tr 2 ∷ phase tr 3 ∷ phase tr 4 ∷ phase tr 5 ∷ phase tr 6 ∷ []
+
+abbrev pub legs : sample-Trajectory → List Leg
+legs tr = legs-from (phases tr) (initial tr) 𝟘
+
+-- At the real time t, in seconds, the motion is at the real position p. The times that have a position
+-- are those from 0 to the end of the last phase; that end counts with the position that the phases
+-- reach, not with the target that `sample` holds from there on.
+abbrev pub Passes : sample-Trajectory → ℝ → ℝ → Type 1
+Passes tr t p = Somewhere (legs tr) (rat (value tr.j) ⊛ t) (rat (six-jj tr) ⊛ p)
+
+-- ---- Rounding a real number toward zero.
+
+-- x is p rounded toward zero.
+abbrev pub Rounds : Float → ℝ → Type 0
+Rounds x p = (w : ℕ) × (x ≡ from_bits w) × Toward w p
+
+-- ---- Which words are asked about.
+
+-- None of the seven phases takes a negative time.
+abbrev pub Forward : sample-Trajectory → Type 0
+Forward tr = (i : ℕ) → i ≤ 6 → 𝟘 ≼ (phase tr i).0
+
+abbrev pub Motion : sample-Trajectory → Type 0
+Motion tr = Wellformed tr × Scale tr × Forward tr
+
+-- ---- extrema.
+
+-- m is the least position of the motion, and s a time at which it is there.
+abbrev pub Least : sample-Trajectory → ℝ → ℝ → Type 1
+Least tr m s = Passes tr s m × ((t p : ℝ) → Passes tr t p → m ≤ℝ p)
+
+abbrev pub Greatest : sample-Trajectory → ℝ → ℝ → Type 1
+Greatest tr m s = Passes tr s m × ((t p : ℝ) → Passes tr t p → p ≤ℝ m)
+
+abbrev pub Extremes : sample-Trajectory → Result extrema-Extrema input-Error → Type 1
+Extremes tr (Ok out) =
+    Lift (Motion tr)
+    × ((m : ℝ) × (s : ℝ) × Least tr m s × Lift (Rounds out.least m) × Lift (Rounds out.least_at s))
+    × ((m : ℝ) × (s : ℝ) × Greatest tr m s × Lift (Rounds out.greatest m) × Lift (Rounds out.greatest_at s))
+Extremes tr (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift (¬ (Motion tr)))
+        (Lift (Motion tr) × ((t : ℝ) × (p : ℝ) × Passes tr t p × Lift (TooLarge p ⊎ TooLarge t)))
+Extremes tr (Err TrajectoryDuration) = Lift ⊥
+
+-- ---- first_time_at.
+
+abbrev pub Asked : sample-Trajectory → Float → Float → Type 0
+Asked tr x from' = Motion tr × Finite (to_bits x) × Time (to_bits from')
+
+abbrev pub number : Float → ℝ
+number x = rat (value (to_bits x))
+
+-- s is the first time from `from'` on at which the motion is at x.
+abbrev pub First : sample-Trajectory → Float → Float → ℝ → Type 1
+First tr x from' s =
+    Passes tr s (number x) × Lift (number from' ≤ℝ s)
+    × ((t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → s ≤ℝ t)
+
+abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
+Nowhere tr x from' = (t : ℝ) → Passes tr t (number x) → number from' ≤ℝ t → ⊥
+
+-- The target position of position control: it counts as reached at the end, where the phases themselves
+-- end within the solver's tolerance of it.
+abbrev pub Targeted : sample-Trajectory → Float → Float → Type 0
+Targeted tr x from' =
+    (velocity_row tr.row ≡ false) × (value (to_bits x) ≡ value tr.pf)
+    × (value tr.j ⊠ value (to_bits from') ≼ length-of tr)
+
+-- T is the end of the motion.
+abbrev pub Ending : sample-Trajectory → ℝ → Type 1
+Ending tr T = rat (value tr.j) ⊛ T ≡ rat (length-of tr)
+
+abbrev pub Answered : sample-Trajectory → Float → Float → Result (Option Float) input-Error → Type 1
+Answered tr x from' (Ok (some t)) =
+    Lift (Asked tr x from')
+    × ((s : ℝ) × Lift (Rounds t s)
+       × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift (Targeted tr x from') × Ending tr s))
+Answered tr x from' (Ok none) =
+    Lift (Asked tr x from') × Nowhere tr x from' × Lift (¬ (Targeted tr x from'))
+Answered tr x from' (Err InvalidInput) =
+    ◌⊎◌ {1, 1} (Lift (¬ (Asked tr x from')))
+        (Lift (Asked tr x from')
+         × ((s : ℝ) × Lift (TooLarge s)
+            × ◌⊎◌ {1, 1} (First tr x from' s) (Nowhere tr x from' × Lift (Targeted tr x from') × Ending tr s)))
+Answered tr x from' (Err TrajectoryDuration) = Lift ⊥
+
+-- ---- What the parts of the code hand to each other.
+
+-- The words were taken apart, or are not a motion.
+abbrev pub Opened : sample-Trajectory → Option ((ℚ × ℕ) × List Leg) → Type 0
+Opened tr none = ¬ (Motion tr)
+Opened tr (some (j, all)) = Motion tr × (j.0 ≡ value tr.j) × (all ≡ legs tr)
+
+abbrev pub Scaled : Option ((ℚ × ℕ) × List Leg) → Type 0
+Scaled none = ⊤
+Scaled (some (j, all)) = j.1 ≤ 1074

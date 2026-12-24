@@ -10,7 +10,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
 # Each solver is a proved library and a text program over it (NAME_cli); brake is a program only.
-solvers=(fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
+solvers=(fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state queries scurve velocity velocity_state)
 programs=(brake)
 # ramps is shared by solvers; motion is the library over them; ffi is its C interface.
 libraries=(ramps:ramps motion:motion ffi:motion_ffi)

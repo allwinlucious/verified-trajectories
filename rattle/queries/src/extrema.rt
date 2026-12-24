@@ -1,0 +1,79 @@
+#![dialect(Rattle)]
+
+use motion::input::Error;
+use motion::sample::Trajectory;
+use ramps::nat::{D, at_most, constant, decode, times};
+
+use crate::leg::{Leg, forward, legs, lowest, mirrored, origin};
+use crate::number::{negative, rounded};
+use crate::phases::wellformed;
+
+/// The least and the greatest position of a motion, each with a time at which the motion is there.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Extrema {
+    pub least: f64,
+    pub least_at: f64,
+    pub greatest: f64,
+    pub greatest_at: f64,
+}
+
+/// The legs of a trajectory, and its time scale j. None for words that are not a motion: see
+/// `specs.Motion`.
+#[total]
+pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>)>
+    ensures { specs.Opened tr.now result }
+    ensures size { specs.Scaled result }
+{
+    if !wellformed(tr) {
+        return None;
+    }
+    let j = decode(tr.j);
+    if at_most(&j, &constant(0, 0)) {
+        return None;
+    }
+    let all = legs(tr, &j);
+    if !forward(&all) {
+        return None;
+    }
+    Some((j, all))
+}
+
+/// The least and the greatest position of the motion between its start and its end, and when it is there,
+/// each rounded toward zero. An error only for words that are not a motion (`specs.Motion`) and for a
+/// position or a time too large for binary64.
+#[total]
+pub fn extrema<level l>(tr: &Trajectory) -> Result<Extrema, Error>
+    where l >= 1, logic l
+    ensures exact { specs.Extremes tr.now result }
+{
+    let (j, all) = match open(tr) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let y = times(&constant(6, 0), &times(&j, &j));
+    let low = lowest(origin(tr, &j, false), &all);
+    let least = match rounded(low.value, &y) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let least_at = match rounded(low.time, &j) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let high = lowest(origin(tr, &j, true), &mirrored(&all));
+    let greatest = match rounded(negative(high.value), &y) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let greatest_at = match rounded(high.time, &j) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(Extrema {
+        least: f64::from_bits(least),
+        least_at: f64::from_bits(least_at),
+        greatest: f64::from_bits(greatest),
+        greatest_at: f64::from_bits(greatest_at),
+    })
+}

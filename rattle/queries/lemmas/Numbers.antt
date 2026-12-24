@@ -1,0 +1,271 @@
+-- The comparisons of Model.antt are right: each says yes exactly when the real numbers compare so.
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, stable, total, ◌<◌, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ◌&◌, ◌✕◌
+from Rattle.queries.specs.Model use Root, apart, before, high, low, negative, under, whole
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Field.RatField
+from reals.Field.RatField use rat-neg
+from reals.Rational.Rat use
+    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from reals.Solver.Order use mul_cancel, ≤_of_squares
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Answers.
+
+pub which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+-- b answers whether P.
+abbrev pub Says : Bool → Type 0 → Type 0
+Says true P = P
+Says false P = ¬ P
+
+pub says : {P Q : Type 0} (b : Bool) → (P → Q) → (Q → P) → Says b P → Says b Q
+says true to from' h = to h
+says false to from' h = λ q. h (from' q)
+
+pub yes : {P : Type 0} {b : Bool} → Says b P → b ≡ true → P
+yes {P} h e = subst (λ c. Says c P) e h
+
+pub no : {P : Type 0} {b : Bool} → Says b P → b ≡ false → ¬ P
+no {P} h e = subst (λ c. Says c P) e h
+
+pub said : {P : Type 0} {b : Bool} → Says b P → P → b ≡ true
+said {P} {b} h p = elim (which b) [ inl e ↦ e | inr e ↦ absurd (no h e p) ]
+
+pub denied : {P : Type 0} {b : Bool} → Says b P → ¬ P → b ≡ false
+denied {P} {b} h p = elim (which b) [ inl e ↦ absurd (p (yes h e)) | inr e ↦ e ]
+
+-- ---- The rationals among the reals.
+
+pub leb_says : (p q : ℚ) → Says (leb p q) (rat {R = ℝ} p ≤ rat q)
+leb_says p q = elim (which (leb p q)) [
+  | inl e ↦ subst (λ b. Says b (rat {R = ℝ} p ≤ rat q)) (sym e) (rat_mono p q (leb→≤ p q (subst T (sym e) tt)))
+  | inr e ↦
+    subst (λ b. Says b (rat {R = ℝ} p ≤ rat q)) (sym e) (λ h.
+      let is : T (leb p q) = ≤→leb p q (rat_reflects p q h) in
+      subst T e is)
+]
+
+pub radd : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x + y ≡ rat (a ⊞ b)
+radd {x} {y} {a} {b} h k = (λ n. h n + k n) ∙ sym (rat-add a b)
+
+pub rsub : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x - y ≡ rat (a ⊟ b)
+rsub {x} {y} {a} {b} h k = (λ n. h n - k n) ∙ sym (rat-sub a b)
+
+pub rmul : {x y : ℝ} {a b : ℚ} → x ≡ rat a → y ≡ rat b → x * y ≡ rat (a ⊠ b)
+rmul {x} {y} {a} {b} h k = (λ n. h n * k n) ∙ sym (rat-mul a b)
+
+pub rneg : {x : ℝ} {a : ℚ} → x ≡ rat a → neg x ≡ rat (qneg a)
+unfolding qneg neg reals.Field.RatField.ℚ_field
+rneg {x} {a} h = (λ n. neg (h n)) ∙ sym (rat-neg ℝ a)
+
+pub rpos : (q : ℚ) → Q0 ≺ q → 𝟘 < rat q
+rpos q h back = h (rat_reflects q Q0 back)
+
+-- ---- Roots.
+
+abbrev pub face : Bool → ℝ → ℝ
+face true y = y
+face false y = neg y
+
+-- X is the number that x spells.
+abbrev pub Means : Root → ℝ → Type 1
+Means x X =
+    (y : ℝ) × (𝟘 ≤ y) × (y * y ≡ rat x.1) × (rat x.2 * X ≡ rat x.0 + face x.3 y) × (𝟘 < rat x.2)
+
+pub under_says : (z r : ℚ) (up : Bool) (y : ℝ) → 𝟘 ≤ y → y * y ≡ rat r → Says (under z r up) (rat z ≤ face up y)
+under_says z r true y y0 yy =
+    let zz : rat z * rat z ≡ rat (z ⊠ z) = rmul refl refl in
+    elim (which (leb z Q0)) [
+      | inl low' ↦
+        let le = yes (leb_says z Q0) low' in
+        rw (low') (lin (le & y0) (reify atom) unfold follows in tt)
+      | inr pos ↦
+        let z0 = no (leb_says z Q0) pos in
+        rw (pos) (says (leb (z ⊠ z) r)
+          (λ h. ≤_of_squares ℝ_algebra (rat z) y y0 (lin (h & of_≡ zz & of_≡ yy) (reify atom) unfold follows in tt))
+          (λ h.
+            let g : 𝟘 ≤ y - rat z = lin h (reify atom) unfold follows in tt in
+            lin (g ✕ y0 & g ✕ total _ _ z0 & of_≡ zz & of_≡ yy) (reify atom) unfold follows in tt)
+          (leb_says (z ⊠ z) r))
+    ]
+under_says z r false y y0 yy =
+    let zz : rat z * rat z ≡ rat (z ⊠ z) = rmul refl refl in
+    elim (which (leb z Q0)) [
+      | inl low' ↦
+        let le = yes (leb_says z Q0) low' in
+        let flip : 𝟘 ≤ neg (rat z) = lin le (reify atom) unfold follows in tt in
+        rw (low') (says (leb r (z ⊠ z))
+          (λ h.
+            let s = ≤_of_squares ℝ_algebra y (neg (rat z)) flip
+                (lin (h & of_≡ zz & of_≡ yy) (reify atom) unfold follows in tt) in
+            lin s (reify atom) unfold follows in tt)
+          (λ h.
+            let g : 𝟘 ≤ neg (rat z) - y = lin h (reify atom) unfold follows in tt in
+            lin (g ✕ y0 & g ✕ flip & of_≡ zz & of_≡ yy) (reify atom) unfold follows in tt)
+          (leb_says r (z ⊠ z)))
+      | inr pos ↦
+        let z0 = no (leb_says z Q0) pos in
+        rw (pos) (λ h. z0 (lin (h & y0) (reify atom) unfold follows in tt))
+    ]
+
+cancel : (m a b : ℝ) → 𝟘 < m → m * a ≤ m * b → a ≤ b
+cancel m a b m0 h = stable _ _ λ over.
+    let gap : 𝟘 < a - b = lin over (reify atom) unfold follows in tt in
+    lin (m0 ✕ gap & h) (reify atom) unfold follows in tt
+
+pub low_says : (b : ℚ) (x : Root) (X : ℝ) → Means x X → Says (low b x) (rat b ≤ X)
+low_says b x X (y, y0, yy, is, m0) =
+    let z : rat b * rat x.2 - rat x.0 ≡ rat (b ⊠ x.2 ⊟ x.0) = rsub (rmul refl refl) refl in
+    says (low b x)
+      (λ h. cancel (rat x.2) (rat b) X m0 (lin (h & of_≡ z & of_≡ is) (reify atom) unfold follows in tt))
+      (λ h.
+        let g : 𝟘 ≤ X - rat b = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ m0 ✕ g & of_≡ z & of_≡ is) (reify atom) unfold follows in tt)
+      (under_says (b ⊠ x.2 ⊟ x.0) x.1 x.3 y y0 yy)
+
+face-not : (up : Bool) (y : ℝ) → face (not up) y ≡ neg (face up y)
+face-not true y = refl
+face-not false y = ring (reify atom) (unfold alike in tt)
+
+pub high_says : (x : Root) (b : ℚ) (X : ℝ) → Means x X → Says (high x b) (X ≤ rat b)
+high_says x b X (y, y0, yy, is, m0) =
+    let z : rat x.0 - rat b * rat x.2 ≡ rat (x.0 ⊟ b ⊠ x.2) = rsub refl (rmul refl refl) in
+    let f = face-not x.3 y in
+    says (high x b)
+      (λ h. cancel (rat x.2) X (rat b) m0 (lin (h & of_≡ z & of_≡ is & of_≡ f) (reify atom) unfold follows in tt))
+      (λ h.
+        let g : 𝟘 ≤ rat b - X = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ m0 ✕ g & of_≡ z & of_≡ is & of_≡ f) (reify atom) unfold follows in tt)
+      (under_says (x.0 ⊟ b ⊠ x.2) x.1 (not x.3) y y0 yy)
+
+pub means_whole : (q : ℚ) → Means (whole q) (rat q)
+means_whole q =
+    (𝟘, lin tt (reify atom) unfold follows in tt, to_≡ (lin tt (reify atom) unfold follows in tt),
+     to_≡ (lin tt (reify atom) unfold follows in tt), lin tt (reify atom) unfold follows in tt)
+
+pub means_negative : (x : Root) (X : ℝ) → Means x X → Means (negative x) (neg X)
+means_negative x X (y, y0, yy, is, m0) =
+    let n : neg (rat x.0) ≡ rat (qneg x.0) = rneg refl in
+    let f = face-not x.3 y in
+    (y, y0, yy, to_≡ (lin (of_≡ is & of_≡ n & of_≡ f) (reify atom) unfold follows in tt), m0)
+
+-- ---- Two roots.
+
+mod _ (e p q : ℚ) (P Q : ℝ) (P0 : 𝟘 ≤ P) (Q0' : 𝟘 ≤ Q) (PP : P * P ≡ rat p) (QQ : Q * Q ≡ rat q) where
+  abbrev ee : ℚ
+  ee = e ⊠ e
+
+  abbrev E : ℝ
+  E = rat e
+
+  ee-is : E * E ≡ rat ee
+  ee-is = rmul refl refl
+
+  twice : {x : ℝ} → 𝟘 ≤ x → 𝟘 ≤ x + x
+  twice h = lin h (reify atom) unfold follows in tt
+
+  pub apart_says : Says (apart e p q) (Q ≤ E + P)
+  apart_says = elim (which (leb Q0 e)) [
+    | inl pos ↦
+      let e0 : 𝟘 ≤ E = yes (leb_says Q0 e) pos in
+      let g = q ⊟ p ⊟ ee in
+      let g-is : rat q - rat p - rat ee ≡ rat g = rsub (rsub refl refl) refl in
+      let sum : 𝟘 ≤ E + P = lin (e0 & P0) (reify atom) unfold follows in tt in
+      let cross : 𝟘 ≤ rat (2 // 1) * (E * P) = lin (e0 ✕ P0) (reify atom) unfold follows in tt in
+      let short : Q ≤ E + P → rat g ≤ rat (2 // 1) * (E * P) = λ h.
+        let gap : 𝟘 ≤ E + P - Q = lin h (reify atom) unfold follows in tt in
+        lin (gap ✕ sum & gap ✕ Q0' & of_≡ g-is & of_≡ ee-is & of_≡ PP & of_≡ QQ) (reify atom)
+          unfold follows in tt in
+      let long : rat g ≤ rat (2 // 1) * (E * P) → Q ≤ E + P = λ h.
+        ≤_of_squares ℝ_algebra Q (E + P) sum
+          (lin (h & of_≡ g-is & of_≡ ee-is & of_≡ PP & of_≡ QQ) (reify atom) unfold follows in tt) in
+      rw (pos) (elim (which (leb g Q0)) [
+        | inl neg' ↦
+          let le = yes (leb_says g Q0) neg' in
+          rw (neg') (long (lin (le & cross) (reify atom) unfold follows in tt))
+        | inr more ↦
+          let g0 = no (leb_says g Q0) more in
+          let gg : rat g * rat g ≡ rat (g ⊠ g) = rmul refl refl in
+          let four : rat (4 // (2 ^ 0)) * (E * E) * (P * P) ≡ rat ((4 // (2 ^ 0)) ⊠ ee ⊠ p) =
+            rmul (rmul refl ee-is) PP in
+          rw (more) (says (leb (g ⊠ g) ((4 // (2 ^ 0)) ⊠ ee ⊠ p))
+            (λ h. long (≤_of_squares ℝ_algebra (rat g) (rat (2 // 1) * (E * P)) cross
+              (lin (h & of_≡ gg & of_≡ four) (reify atom) unfold follows in tt)))
+            (λ h.
+              let gap : 𝟘 ≤ rat (2 // 1) * (E * P) - rat g = lin (short h) (reify atom) unfold follows in tt in
+              lin (gap ✕ total _ _ g0 & gap ✕ cross & of_≡ gg & of_≡ four) (reify atom) unfold follows in tt)
+            (leb_says (g ⊠ g) ((4 // (2 ^ 0)) ⊠ ee ⊠ p)))
+      ])
+    | inr minus ↦
+      let e0 = no (leb_says Q0 e) minus in
+      let n0 : 𝟘 ≤ neg E = lin (total _ _ e0) (reify atom) unfold follows in tt in
+      let h = p ⊟ q ⊟ ee in
+      let h-is : rat p - rat q - rat ee ≡ rat h = rsub (rsub refl refl) refl in
+      let sum : 𝟘 ≤ Q - E = lin (n0 & Q0') (reify atom) unfold follows in tt in
+      let cross : 𝟘 ≤ rat (2 // 1) * (neg E * Q) = lin (n0 ✕ Q0') (reify atom) unfold follows in tt in
+      let short : Q ≤ E + P → rat (2 // 1) * (neg E * Q) ≤ rat h = λ k.
+        let gap : 𝟘 ≤ P - (Q - E) = lin k (reify atom) unfold follows in tt in
+        lin (gap ✕ sum & gap ✕ P0 & of_≡ h-is & of_≡ ee-is & of_≡ PP & of_≡ QQ) (reify atom)
+          unfold follows in tt in
+      let long : rat (2 // 1) * (neg E * Q) ≤ rat h → Q ≤ E + P = λ k.
+        let s = ≤_of_squares ℝ_algebra (Q - E) P P0
+            (lin (k & of_≡ h-is & of_≡ ee-is & of_≡ PP & of_≡ QQ) (reify atom) unfold follows in tt) in
+        lin s (reify atom) unfold follows in tt in
+      rw (minus) (elim (which (leb Q0 h)) [
+        | inl more ↦
+          let h0 = yes (leb_says Q0 h) more in
+          let hh : rat h * rat h ≡ rat (h ⊠ h) = rmul refl refl in
+          let four : rat (4 // (2 ^ 0)) * (E * E) * (Q * Q) ≡ rat ((4 // (2 ^ 0)) ⊠ ee ⊠ q) =
+            rmul (rmul refl ee-is) QQ in
+          rw (more) (says (leb ((4 // (2 ^ 0)) ⊠ ee ⊠ q) (h ⊠ h))
+            (λ k. long (≤_of_squares ℝ_algebra (rat (2 // 1) * (neg E * Q)) (rat h) h0
+              (lin (k & of_≡ hh & of_≡ four) (reify atom) unfold follows in tt)))
+            (λ k.
+              let gap : 𝟘 ≤ rat h - rat (2 // 1) * (neg E * Q) = lin (short k) (reify atom) unfold follows in tt in
+              lin (gap ✕ h0 & gap ✕ cross & of_≡ hh & of_≡ four) (reify atom) unfold follows in tt)
+            (leb_says ((4 // (2 ^ 0)) ⊠ ee ⊠ q) (h ⊠ h)))
+        | inr less ↦
+          rw (less) (λ k. no (leb_says Q0 h) less (lin (short k & cross) (reify atom) unfold follows in tt))
+      ])
+  ]
+
+pub before_says : (x y : Root) (X Y : ℝ) → x.3 ≡ false → y.3 ≡ false → Means x X → Means y Y
+    → Says (before x y) (X ≤ Y)
+before_says x y X Y fx fy (a, a0, aa, ax, mx) (b, b0, bb, by', my) =
+    let M = rat {R = ℝ} x.2 in
+    let N = rat {R = ℝ} y.2 in
+    let mx' = total _ _ mx in
+    let my' = total _ _ my in
+    let ax' : M * X ≡ rat x.0 + neg a = ax ∙ ap (λ s. rat x.0 + face s a) fx in
+    let by'' : N * Y ≡ rat y.0 + neg b = by' ∙ ap (λ s. rat y.0 + face s b) fy in
+    let e-is : rat y.0 * M - rat x.0 * N ≡ rat (y.0 ⊠ x.2 ⊟ x.0 ⊠ y.2) = rsub (rmul refl refl) (rmul refl refl) in
+    let P : ℝ = N * a in
+    let Q : ℝ = M * b in
+    let pp0 : N * a * (N * a) ≡ N * N * (a * a) = ring (reify atom) (unfold alike in tt) in
+    let pp : P * P ≡ rat (y.2 ⊠ y.2 ⊠ x.1) = pp0 ∙ rmul (rmul refl refl) aa in
+    let qq0 : M * b * (M * b) ≡ M * M * (b * b) = ring (reify atom) (unfold alike in tt) in
+    let qq : Q * Q ≡ rat (x.2 ⊠ x.2 ⊠ y.1) = qq0 ∙ rmul (rmul refl refl) bb in
+    let mn : 𝟘 < M * N = lin (mx ✕ my) (reify atom) unfold follows in tt in
+    let left' : M * N * X ≡ N * rat x.0 - P =
+      to_≡ (lin (multiple N (of_≡ ax')) (reify atom) unfold follows in tt) in
+    let right' : M * N * Y ≡ M * rat y.0 - Q =
+      to_≡ (lin (multiple M (of_≡ by'')) (reify atom) unfold follows in tt) in
+    says (before x y)
+      (λ h. cancel (M * N) X Y mn
+        (lin (h & of_≡ e-is & of_≡ left' & of_≡ right') (reify atom) unfold follows in tt))
+      (λ h.
+        let gap : 𝟘 ≤ Y - X = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ mn ✕ gap & of_≡ e-is & of_≡ left' & of_≡ right') (reify atom) unfold follows in tt)
+      (apart_says (y.0 ⊠ x.2 ⊟ x.0 ⊠ y.2) (y.2 ⊠ y.2 ⊠ x.1) (x.2 ⊠ x.2 ⊠ y.1) P Q
+        (lin (my' ✕ a0) (reify atom) unfold follows in tt) (lin (mx' ✕ b0) (reify atom) unfold follows in tt) pp qq)

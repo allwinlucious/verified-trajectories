@@ -1,0 +1,149 @@
+#![dialect(Rattle)]
+
+// Numbers (n ± √r) / m over exact dyadic rationals. The least position on a phase and the time at which
+// it is taken are such numbers, because the velocity there is quadratic. They are compared exactly, by
+// signs and squares: no root is ever computed.
+
+use ramps::nat::{D, at_most, constant, copy, decode, minus, plus, sub, times};
+use std::marker::Model;
+
+ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
+
+#[derive(Drop)]
+#[total]
+pub struct Root {
+    pub n: D,
+    pub r: D,
+    pub m: D,
+    // Whether the root is added.
+    pub up: bool,
+    ghost small: { (n.1 ≤ 70368744177664) × (r.1 ≤ 70368744177664) × (m.1 ≤ 70368744177664) },
+}
+
+impl Model for Root {
+    ghost Value = { specs.Root };
+    ghost Root = { λ n r m up. (n.0, r.0, m.0, up) };
+}
+
+// The first word that is not finite, that of +∞.
+const INFINITY: u64 = 9218868437227405312;
+
+#[total]
+pub fn whole(q: &D) -> Root
+    requires { q.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.whole q.now.0 }
+{
+    Root { n: copy(q), r: constant(0, 0), m: constant(1, 0), up: false }
+}
+
+#[total]
+pub fn negative(x: Root) -> Root
+    ensures { result ≡ specs.negative x }
+{
+    Root { n: minus(x.n), r: x.r, m: x.m, up: !x.up }
+}
+
+// z ≤ ±√r
+#[total]
+fn under(z: &D, r: &D, up: bool) -> bool
+    requires { (z.now.1 ≤ 281474976710656) × (r.now.1 ≤ 70368744177664) }
+    ensures { result ≡ specs.under z.now.0 r.now.0 up }
+{
+    let low = at_most(z, &constant(0, 0));
+    if up {
+        if low { true } else { at_most(&times(z, z), r) }
+    } else if low {
+        at_most(r, &times(z, z))
+    } else {
+        false
+    }
+}
+
+// b ≤ x
+#[total]
+pub fn low(b: &D, x: &Root) -> bool
+    requires { b.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.low b.now.0 x.now }
+{
+    under(&sub(&times(b, &x.m), &x.n), &x.r, x.up)
+}
+
+// x ≤ b
+#[total]
+pub fn high(x: &Root, b: &D) -> bool
+    requires { b.now.1 ≤ 70368744177664 }
+    ensures { result ≡ specs.high x.now b.now.0 }
+{
+    under(&sub(&x.n, &times(b, &x.m)), &x.r, !x.up)
+}
+
+// √q ≤ e + √p
+#[total]
+fn apart(e: &D, p: &D, q: &D) -> bool
+    requires { (e.now.1 ≤ 281474976710656) × (p.now.1 ≤ 281474976710656) × (q.now.1 ≤ 281474976710656) }
+    ensures { result ≡ specs.apart e.now.0 p.now.0 q.now.0 }
+{
+    let zero = constant(0, 0);
+    let ee = times(e, e);
+    let four = times(&constant(4, 0), &ee);
+    if at_most(&zero, e) {
+        let g = sub(&sub(q, p), &ee);
+        if at_most(&g, &zero) { true } else { at_most(&times(&g, &g), &times(&four, p)) }
+    } else {
+        let h = sub(&sub(p, q), &ee);
+        if at_most(&zero, &h) { at_most(&times(&four, q), &times(&h, &h)) } else { false }
+    }
+}
+
+// x ≤ y, where both roots are subtracted.
+#[total]
+pub fn before(x: &Root, y: &Root) -> bool
+    ensures { result ≡ specs.before x.now y.now }
+{
+    let e = sub(&times(&y.n, &x.m), &times(&x.n, &y.m));
+    let p = times(&times(&y.m, &y.m), &x.r);
+    let q = times(&times(&x.m, &x.m), &y.r);
+    apart(&e, &p, &q)
+}
+
+// 2^1024 - 2^970: from there on, rounding to nearest gives ∞.
+#[total]
+pub fn overflow() -> D
+    ensures { result.0 ≡ specs.overflow }
+    ensures size { result.1 ≤ 2148 }
+{
+    plus(&decode(9218868437227405311), &decode(8975249000899010560))
+}
+
+// The last word in [lo, hi) whose number times y is at most x.
+#[total]
+fn floor(x: &Root, y: &D, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) × (y.now.1 ≤ 10000) }
+    requires fits { specs.low (specs.value lo ⊠ y.now.0) x.now ≡ true }
+    ensures { specs.Last (λ r. specs.low (specs.value r ⊠ y.now.0) x.now) lo hi result }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let mid = lo + (hi - lo) / 2;
+    if low(&times(&decode(mid), y), x) {
+        floor(x, y, mid, hi)
+    } else {
+        floor(x, y, lo, mid)
+    }
+}
+
+// x / y rounded toward zero, as a word, or None where that is beyond the finite numbers.
+#[total]
+pub fn rounded(x: Root, y: &D) -> Option<u64>
+    requires { y.now.1 ≤ 10000 }
+    ensures { specs.Rounded x y.now.0 result }
+{
+    let up = low(&constant(0, 0), &x);
+    let s = if up { x } else { negative(x) };
+    if low(&times(&overflow(), y), &s) {
+        return None;
+    }
+    let r = floor(&s, y, 0, INFINITY);
+    if !up && r != 0 { Some(r + 9223372036854775808) } else { Some(r) }
+}

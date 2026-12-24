@@ -1,0 +1,52 @@
+#![dialect(Rattle)]
+
+use motion::input::Error;
+use motion::sample::{Trajectory, duration};
+use ramps::input::finite;
+use ramps::nat::{D, at_most, constant, decode, times};
+
+use crate::extrema::open;
+use crate::phases::velocity_row;
+use crate::seek::{Found, seek};
+
+/// The first time from `after` on at which the motion is at `position`, rounded toward zero, or None if it
+/// is never there between `after` and its end. In position control the target position counts as reached at
+/// the end, where the phases themselves end only within the solver's tolerance of it. An error only for
+/// words that are not a motion (`specs.Motion`), a position that is not finite, a time that is negative or
+/// not finite, and an answer too large for binary64.
+#[total]
+pub fn first_time_at<level l>(tr: &Trajectory, position: f64, after: f64) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    ensures exact { specs.Answered tr.now position after result }
+{
+    let (j, all) = match open(tr) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let place = position.to_bits();
+    let start = after.to_bits();
+    if !finite(place) || !finite(start) {
+        return Err(Error::InvalidInput);
+    }
+    let zero = constant(0, 0);
+    let time = decode(start);
+    if !at_most(&zero, &time) {
+        return Err(Error::InvalidInput);
+    }
+    let p = decode(place);
+    let x = times(&times(&constant(6, 0), &times(&j, &j)), &p);
+    let from = times(&j, &time);
+    match seek(&all, &x, &from, &j) {
+        Found::At(t) => return Ok(Some(f64::from_bits(t))),
+        Found::Beyond => return Err(Error::InvalidInput),
+        Found::Never => {}
+    }
+    let pf = decode(tr.pf);
+    if velocity_row(tr.row) || !at_most(&p, &pf) || !at_most(&pf, &p) || !at_most(&from, &all[6].end) {
+        return Ok(None);
+    }
+    match duration(tr) {
+        Ok(t) => Ok(Some(t)),
+        Err(_) => Err(Error::InvalidInput),
+    }
+}

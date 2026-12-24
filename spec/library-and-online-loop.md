@@ -8,7 +8,8 @@ settings are [limits-and-durations.md](limits-and-durations.md).
 
 **Status:** a first version is built: planning, sampling and the duration, for one joint
 ([`rattle/motion`](../rattle/motion/); what it does and does not do is in *The first version* below). The rest of
-this spec (controller, extrema, checking input, recovery, first time at a position) is not built. **The first version
+this spec (controller, checking input, recovery) is not built. Position extrema and the first time at a position are
+drafted as a crate of their own ([`rattle/queries`](../rattle/queries/)), not proved yet and not part of the library. **The first version
 differs from this spec** (details under *Known differences*): jerk-limited position control refuses some inputs that
 have a motion; a state within `τ` past a limit raises that limit on both sides; there is no controller, so no stored
 state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
@@ -115,8 +116,9 @@ binary64 number; otherwise the input goes to the next row that applies.
   both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
 - **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
   Passing a rounded sample back as the new state can replan differently.
-- **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
+- **Not there:** `validate_input`, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
+  `extrema` and the first time at a position are drafted in `rattle/queries` only (*Questions about a planned motion*).
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
   trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
@@ -216,6 +218,30 @@ it is taken. It is the phase-integrated motion including its own limit at `T`; t
 `sample` for `t ≥ T` is not part of `extrema` (the endpoint step of guarantee 2 is excluded). Position is a
 polynomial of degree at most 3 in each phase, so the candidates are the phase ends and the roots of the velocity.
 For `T = 0` the only point is the current state at `0`.
+
+### Questions about a planned motion: the first version
+
+**Status:** drafted, not proved yet; the rest of this section is what the contract asks for.
+[`rattle/queries`](../rattle/queries/) answers `extrema(trajectory)` and `first_time_at(trajectory, position, after)`
+for the trajectories of `rattle/motion`. It is a crate of its own; the C and Python libraries do not have it yet. Its
+contract differs from the text above and from *What a calculation reports* in these points, each with its reason:
+
+- **The motion is the one of the exact phases over the reals**: position is the cubic of each phase at every real time
+  from `0` to the end `T`, with the end's own position as the phases reach it. Times and positions of the binary64
+  answers are not the motion's own numbers, because the time of an extremum is in general irrational.
+- **One rounding instead of `ε s + η`.** Every number of an answer is the exact real number (the least position, a
+  time at which it is taken, the first time) rounded toward zero to binary64, as in `sample` and `duration`. The error
+  is less than one unit in the last place, and nothing is left to choose. The first time is never
+  before `after`, which is a binary64 number itself; `sample` at the rounded time can differ from the position.
+- **Nothing means nothing.** The answer that there is no such time holds only if the exact motion is at the position at
+  no real time in `[after, T]`, tangencies included, and `position` is not the target below.
+- **The target position.** In position control the phases end within the solver's tolerance of `pf`, not on it. If
+  `position = pf`, `after ≤ T` and no time in `[after, T]` matches, the answer is `T`, as above.
+- **Errors.** `InvalidInput` holds only for words that are not a motion, a position that is not finite, a time that is
+  negative or not finite, or an answer that is too large for binary64. Words are not a motion if they are not a
+  trajectory (`specs.Wellformed`, `specs.Scale` of `rattle/motion`) or if a phase has a **negative length**. `sample`
+  accepts such forged lengths; here they are refused, since a motion that runs backward has no first time.
+- **Which time of an extremum** taken more than once is not specified.
 
 ## The online loop
 

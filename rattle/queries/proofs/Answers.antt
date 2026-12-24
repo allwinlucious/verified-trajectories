@@ -1,0 +1,222 @@
+-- From what the code computes over the rationals to what `extrema` and `first_time_at` promise about the
+-- motion over the reals.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, stable, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use
+    Bool, Lift, List, Option, false, true, ℕ, [], ◌&&◌, ◌+◌ as ◌⊹◌, ◌<◌ as ◌≪◌, ◌∷◌, ◌≤◌ as ◌≦◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use sample-Trajectory
+from Rattle.queries.specs use
+    Ending, First, Forward, Greatest, Least, Motion, Nowhere, Passes, Phase, State3, enter, full, initial, legs,
+    length-of, number, phase, phases, signed, six-jj, value
+from Rattle.queries.specs.Lemmas.Dips use Names
+use Rattle.queries.specs.Lemmas.Numbers
+from Rattle.queries.specs.Lemmas.Numbers use leb_says, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
+from Rattle.queries.specs.Lemmas.Points use lowest_says, mirrored-back, mirrored-forward, mirrored-somewhere
+from Rattle.queries.specs.Lemmas.Round use cancel, refused_says, rounded_says
+from Rattle.queries.specs.Lemmas.Search use Earliest, Outcome, Timed, sought_says
+from Rattle.queries.specs.Model use
+    Leg, Root, Rounded, Sought, Spot, forward, legs-from, lowest, mirrored, negative, overflow, whole
+from Rattle.queries.specs.Points use On, Somewhere
+from Rattle.queries.specs.Rounding use Floor, TooLarge, Toward
+from Rattle.queries.types use seek-Found, At, Beyond, Never
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos
+from reals.Rational.Rat use
+    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Dividing by a positive rational.
+
+pub quotient : (d : ℚ) → Q0 ≺ d → (x : ℝ) → (y : ℝ) × (rat d * y ≡ x)
+quotient d d0 x =
+    let i = inv (rat d) (inr (rat-pos ℝ d d0)) in
+    let di : rat d * i ≡ 𝟙 = mul-inv (rat d) (inr (rat-pos ℝ d d0)) in
+    (i * x, to_≡ (lin (multiple x (of_≡ di)) (reify atom) unfold follows in tt))
+
+pub above : (d : ℚ) → Q0 ≺ d → 𝟘 < rat d
+above d d0 back = d0 (rat_reflects d Q0 back)
+
+pub six-jj-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
+six-jj-pos j j0 back =
+    let J0 = above j j0 in
+    let is : rat (6 // (2 ^ 0)) * (rat j * rat j) ≡ rat ((6 // (2 ^ 0)) ⊠ (j ⊠ j)) = rmul refl (rmul refl refl) in
+    (λ h. h (lin (rat_mono _ Q0 back & of_≡ is) (reify atom) unfold follows in tt))
+      (λ le. J0 (total _ _ λ up. up (lin (J0 ✕ J0 & le) (reify atom) unfold follows in tt)))
+
+-- ---- No phase takes a negative time.
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+join : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+join a b h k = rw (h) k
+
+ends-after : (σ l : ℚ) → Q0 ≼ l → leb σ (σ ⊞ l) ≡ true
+ends-after σ l h =
+    said (leb_says σ (σ ⊞ l)) (lin (rat_mono Q0 l h & of_≡ (rat-add σ l)) (reify atom) unfold follows in tt)
+
+takes : (σ l : ℚ) → leb σ (σ ⊞ l) ≡ true → Q0 ≼ l
+takes σ l h =
+    rat_reflects Q0 l (lin (yes (leb_says σ (σ ⊞ l)) h & of_≡ (rat-add σ l)) (reify atom) unfold follows in tt)
+
+pub forward-yes : (tr : sample-Trajectory) → Forward tr → forward (legs tr) ≡ true
+forward-yes tr h =
+    let f : (i : ℕ) → i ≦ 6 → (σ : ℚ) → leb σ (σ ⊞ (phase tr i).0) ≡ true = λ i le σ. ends-after σ _ (h i le) in
+    join _ _ (f 0 omega _) (join _ _ (f 1 omega _) (join _ _ (f 2 omega _) (join _ _ (f 3 omega _)
+      (join _ _ (f 4 omega _) (join _ _ (f 5 omega _) (join _ _ (f 6 omega _) refl))))))
+
+seven : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → (i : ℕ) → i ≦ 6 → P i
+seven P a b c d e f g zero h = a
+seven P a b c d e f g (suc zero) h = b
+seven P a b c d e f g (suc (suc zero)) h = c
+seven P a b c d e f g (suc (suc (suc zero))) h = d
+seven P a b c d e f g (suc (suc (suc (suc zero)))) h = e
+seven P a b c d e f g (suc (suc (suc (suc (suc zero))))) h = f
+seven P a b c d e f g (suc (suc (suc (suc (suc (suc zero)))))) h = g
+seven P a b c d e f g (suc (suc (suc (suc (suc (suc (suc i))))))) h = absurd (omega)
+
+pub forward-back : (tr : sample-Trajectory) → forward (legs tr) ≡ true → Forward tr
+forward-back tr h =
+    let (a, h1) = both _ _ h in
+    let (b, h2) = both _ _ h1 in
+    let (c, h3) = both _ _ h2 in
+    let (d, h4) = both _ _ h3 in
+    let (e, h5) = both _ _ h4 in
+    let (f, h6) = both _ _ h5 in
+    let (g, _) = both _ _ h6 in
+    seven (λ i. Q0 ≼ (phase tr i).0) (takes _ _ a) (takes _ _ b) (takes _ _ c) (takes _ _ d) (takes _ _ e)
+      (takes _ _ f) (takes _ _ g)
+
+-- ---- The least and the greatest position.
+
+mod _ (tr : sample-Trajectory) (moves : Motion tr) where
+  abbrev j : ℚ
+  j = value tr.j
+
+  abbrev j0 : Q0 ≺ j
+  j0 = moves.1
+
+  abbrev y : ℚ
+  y = six-jj tr
+
+  y0 : Q0 ≺ y
+  y0 = six-jj-pos j j0
+
+  abbrev all : List Leg
+  all = legs tr
+
+  ahead : forward all ≡ true
+  ahead = forward-yes tr moves.2
+
+  abbrev q0 : ℚ
+  q0 = (initial tr).2
+
+  -- What a rounding, or a refusal to round, says.
+  abbrev pub Outcome' : Option ℕ → ℝ → Type 0
+  Outcome' none p = TooLarge p
+  Outcome' (some w) p = Toward w p
+
+  case : (x : Root) (X : ℝ) → Numbers.Means x X → (d : ℚ) → Q0 ≺ d → (P : ℝ) → rat d * P ≡ X
+      → (o : Option ℕ) → Rounded x d o → Outcome' o P
+  case x X means d d0 P scale none h = refused_says x X means d (above d d0) P scale h
+  case x X means d d0 P scale (some w) h = rounded_says x X means d (above d d0) P scale w h
+
+  begins : Somewhere all (rat Q0) (rat q0)
+  begins =
+      inl (lift (≤_refl _), lift (yes (leb_says Q0 _) (ends-after Q0 _ (moves.2 0 omega))),
+           to_≡ (lin tt (reify atom) unfold follows in tt))
+
+  same : {P Q : ℝ} → P ≡ Q → (t : ℝ) → Somewhere all t P → Somewhere all t Q
+  same e t h = subst (Somewhere all t) e h
+
+  pub least_says :
+      let low = lowest (whole q0, whole Q0) all in
+      (m : ℝ) × (s : ℝ) × Least tr m s × ((o : Option ℕ) → Rounded low.0 y o → Outcome' o m)
+      × ((o : Option ℕ) → Rounded low.1 j o → Outcome' o s)
+  least_says =
+      let (T, V, names, there, _, least) =
+        lowest_says all all (whole q0, whole Q0) (rat Q0) (rat q0) ahead (λ σ q h. h)
+          (means_whole q0, means_whole Q0, refl) begins in
+      let (m, ym) = quotient y y0 V in
+      let (s, js) = quotient j j0 T in
+      (m, s,
+       (subst (λ z. Somewhere all z (rat y * m)) (sym js) (same (sym ym) T there),
+        λ t p h. cancel (rat y) m p (above y y0) (subst (λ z. z ≤ rat y * p) (sym ym) (least _ _ h))),
+       case _ V names.0 y y0 m ym, case _ T names.1 j j0 s js)
+
+  pub greatest_says :
+      let high = lowest (whole (qneg q0), whole Q0) (mirrored all) in
+      (m : ℝ) × (s : ℝ) × Greatest tr m s × ((o : Option ℕ) → Rounded (negative high.0) y o → Outcome' o m)
+      × ((o : Option ℕ) → Rounded high.1 j o → Outcome' o s)
+  greatest_says =
+      let n : neg (rat q0) ≡ rat (qneg q0) = rneg refl in
+      let start : Somewhere (mirrored all) (rat Q0) (rat (qneg q0)) =
+        subst (Somewhere (mirrored all) (rat Q0)) n (mirrored-somewhere all _ _ begins) in
+      let (T, V, names, there, _, least) =
+        lowest_says (mirrored all) (mirrored all) (whole (qneg q0), whole Q0) (rat Q0) (rat (qneg q0))
+          (mirrored-forward all ∙ ahead) (λ σ q h. h) (means_whole (qneg q0), means_whole Q0, refl) start in
+      let (m, ym) = quotient y y0 (neg V) in
+      let (s, js) = quotient j j0 T in
+      (m, s,
+       (subst (λ z. Somewhere all z (rat y * m)) (sym js) (same (sym ym) T (mirrored-back all T V there)),
+        λ t p h. cancel (rat y) p m (above y y0)
+          (lin (least _ _ (mirrored-somewhere all _ _ h) & of_≡ ym) (reify atom) unfold follows in tt)),
+       case _ (neg V) (means_negative _ V names.0) y y0 m ym, case _ T names.1 j j0 s js)
+
+  -- ---- The first time.
+  mod _ (x from' : Float) (soon : Q0 ≼ value (to_bits from')) where
+    abbrev X : ℚ
+    X = y ⊠ value (to_bits x)
+
+    abbrev F : ℚ
+    F = j ⊠ value (to_bits from')
+
+    x-is : rat y * number x ≡ rat X
+    x-is = rmul refl refl
+
+    f-is : rat j * number from' ≡ rat F
+    f-is = rmul refl refl
+
+    into : (t : ℝ) → Passes tr t (number x) → Somewhere all (rat j * t) (rat X)
+    into t h = same x-is _ h
+
+    later' : (t : ℝ) → number from' ≤ t → rat F ≤ rat j * t
+    later' t h =
+        let gap : 𝟘 ≤ t - number from' = lin h (reify atom) unfold follows in tt in
+        lin (total _ _ (above j j0) ✕ gap & of_≡ f-is) (reify atom) unfold follows in tt
+
+    -- What the search found, in seconds.
+    abbrev pub Told : seek-Found → Type 1
+    Told Never = Nowhere tr x from'
+    Told (At w) = (s : ℝ) × First tr x from' s × Lift {0, 1} (Toward w s)
+    Told Beyond = (s : ℝ) × First tr x from' s × Lift {0, 1} (TooLarge s)
+
+    firstly : (σ : ℝ) → Earliest (Somewhere all) (rat X) (rat F) σ → (s : ℝ) → rat j * s ≡ σ → First tr x from' s
+    firstly σ (there, after', first) s js =
+        (subst (λ z. Somewhere all z (rat y * number x)) (sym js) (same (sym x-is) σ there),
+         lift (cancel (rat j) (number from') s (above j j0)
+           (lin (after'.lower & of_≡ f-is & of_≡ js) (reify atom) unfold follows in tt)),
+         λ t h l. cancel (rat j) s t (above j j0)
+           (subst (λ z. z ≤ rat j * t) (sym js) (first (rat j * t) (into t h) (later' t l))))
+
+    pub told : (r : seek-Found) → Sought all X F j r → Told r
+    told r h = go r (sought_says j (above j j0) (phases tr) (initial tr) Q0 X F ahead r h)
+      where
+        go : (r : seek-Found) → Outcome (Somewhere all) (rat X) (rat F) j r → Told r
+        go Never h t p l = h (rat j * t) (into t p) (later' t l)
+        go (At w) (σ, early, timed) =
+            let (s, js) = quotient j j0 σ in
+            let first = firstly σ early s js in
+            (s, first, lift (inl (≤_trans _ _ _ (rat_mono _ _ soon) first.1.lower, timed s js)))
+        go Beyond (σ, early, timed) =
+            let (s, js) = quotient j j0 σ in
+            (s, firstly σ early s js, lift (inl (timed s js)))

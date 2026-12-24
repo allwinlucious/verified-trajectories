@@ -1,0 +1,141 @@
+#![dialect(Rattle)]
+
+// The first time at a position. A leg that starts above the position is there first where it comes down
+// to it: before a bound b exactly if it is below the position at b, or if its local minimum lies before
+// b and is not above the position. So whether it is there before the time of a binary64 word is decided
+// by exact comparisons, and the last word before which it is not there is that first time rounded down.
+
+use ramps::nat::{D, at_most, constant, copy, decode, minus, sub, times};
+
+use crate::leg::{Leg, Spot, dip, height, mirror};
+use crate::number::{high, low, overflow};
+
+ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
+
+/// What the search answers.
+#[derive(Copy, Clone, Drop)]
+pub enum Found {
+    /// The motion is never there.
+    Never,
+    /// It is first there at the time of this word, rounded down.
+    At(u64),
+    /// It is first there at a time too large for binary64.
+    Beyond,
+}
+
+// The leg's height over x at σ.
+#[total]
+fn over(g: &Leg, x: &D, at: &D) -> D
+    requires { (at.now.1 ≤ 4398046511104) × (x.now.1 ≤ 4296) }
+    ensures { result.0 ≡ specs.height g.now at.now.0 ⊟ x.now.0 }
+    ensures size { result.1 ≤ 140737488355328 }
+{
+    sub(&height(g, at), x)
+}
+
+#[total]
+fn dips_to(x: &D, lo: &D, b: &D, t: &Option<Spot>) -> bool
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (b.now.1 ≤ 4398046511104) }
+    ensures { result ≡ specs.dips-to x.now.0 lo.now.0 b.now.0 t.now }
+{
+    match t {
+        None => false,
+        Some(t) => low(lo, &t.time) && !low(b, &t.time) && high(&t.value, x),
+    }
+}
+
+// Whether the leg stays above x on [lo, b), given that it is above x at lo and t is its dip.
+#[total]
+fn free(g: &Leg, x: &D, lo: &D, b: &D, t: &Option<Spot>) -> bool
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (b.now.1 ≤ 4398046511104) }
+    requires dip { t.now ≡ specs.dip g.now }
+    ensures { result ≡ specs.free g.now x.now.0 lo.now.0 b.now.0 }
+{
+    at_most(&constant(0, 0), &over(g, x, b)) && !dips_to(x, lo, b, t)
+}
+
+// Whether the leg is not at x anywhere on [lo, b), where `touch` says whether it is at lo.
+#[total]
+fn clear(g: &Leg, x: &D, lo: &D, b: &D, touch: bool, t: &Option<Spot>) -> bool
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (b.now.1 ≤ 4398046511104) }
+    requires dip { t.now ≡ specs.dip g.now }
+    requires touch { touch ≡ specs.touches g.now x.now.0 lo.now.0 }
+    ensures { result ≡ specs.clear g.now x.now.0 lo.now.0 b.now.0 }
+{
+    at_most(b, lo) || (!touch && free(g, x, lo, b, t))
+}
+
+// The last word in [from, to) before whose time, times j, the leg is not at x.
+#[total]
+fn search(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, t: &Option<Spot>, from: u64, to: u64) -> u64
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (j.now.1 ≤ 1074) }
+    requires dip { t.now ≡ specs.dip g.now }
+    requires touch { touch ≡ specs.touches g.now x.now.0 lo.now.0 }
+    requires range { (from < to) × (to ≤ 9218868437227405312) }
+    requires clear { specs.clear g.now x.now.0 lo.now.0 (specs.value from ⊠ j.now.0) ≡ true }
+    ensures {
+        specs.Last (λ r. specs.clear g.now x.now.0 lo.now.0 (specs.value r ⊠ j.now.0)) from to result
+    }
+{
+    if to == from + 1 {
+        return from;
+    }
+    let mid = from + (to - from) / 2;
+    if clear(g, x, lo, &times(&decode(mid), j), touch, t) {
+        search(g, x, lo, j, touch, t, mid, to)
+    } else {
+        search(g, x, lo, j, touch, t, from, mid)
+    }
+}
+
+// The first time from lo on at which the leg, which is not below x at lo, is at x.
+#[total]
+fn strike(g: &Leg, x: &D, lo: &D, j: &D) -> Found
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (j.now.1 ≤ 1074) }
+    requires start { 𝟘 ≼ lo.now.0 }
+    ensures { specs.Struck g.now x.now.0 lo.now.0 j.now.0 result }
+{
+    let zero = constant(0, 0);
+    let t = dip(g);
+    let touch = at_most(&over(g, x, lo), &zero);
+    if !touch && free(g, x, lo, &g.end, &t) && !at_most(&over(g, x, &g.end), &zero) {
+        return Found::Never;
+    }
+    if clear(g, x, lo, &times(&overflow(), j), touch, &t) {
+        return Found::Beyond;
+    }
+    Found::At(search(g, x, lo, j, touch, &t, 0, 9218868437227405312))
+}
+
+// The same for any leg.
+#[total]
+fn meet(g: &Leg, x: &D, lo: &D, j: &D) -> Found
+    requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (j.now.1 ≤ 1074) }
+    requires start { 𝟘 ≼ lo.now.0 }
+    ensures { specs.Met g.now x.now.0 lo.now.0 j.now.0 result }
+{
+    if at_most(&constant(0, 0), &over(g, x, lo)) {
+        strike(g, x, lo, j)
+    } else {
+        strike(&mirror(g), &minus(copy(x)), lo, j)
+    }
+}
+
+/// The first σ from `from` on at which the legs are at x, as a time in the scale j.
+#[total]
+pub fn seek(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) }
+    requires start { 𝟘 ≼ from.now.0 }
+    ensures { specs.Sought legs.now x.now.0 from.now.0 j.now.0 result }
+{
+    for g in legs {
+        if at_most(from, &g.end) {
+            let lo = if at_most(&g.start, from) { copy(from) } else { copy(&g.start) };
+            match meet(g, x, &lo, j) {
+                Found::Never => {}
+                found => return found,
+            }
+        }
+    }
+    Found::Never
+}
