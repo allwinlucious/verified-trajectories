@@ -82,14 +82,15 @@ together, the least common duration is the largest of their own `T*`, and every 
 ## Braking
 
 [`Brake.lean`](../lean/Trajectories/Brake.lean), [`BrakeN.lean`](../lean/Trajectories/BrakeN.lean): the guarantee behind a
-protective stop. From **any** state `(v0, a0)` within the limits there is a stop that keeps velocity, acceleration
-and jerk within their limits at every instant, and takes at most
+protective stop. From **any** state `(v0, a0)` with `|v0| ≤ v_max`, `|a0| ≤ a_max` and `|v0 + a0|a0|/(2j)| ≤ v_max` there is
+a stop that keeps velocity, acceleration and jerk within their limits at every instant, and takes at most
 
 ```
 T_stop = v_max / a_max + 2 · a_max / j        e.g. 1 m/s, 10 m/s², 1000 m/s³  →  120 ms
 ```
 
-(`exists_stop`). The time-optimal stop exists: it is the least time for which the velocity change fits between the
+(`exists_stop`). The third condition is the speed once the acceleration is gone; without it there is no stop
+(`exists_stop_iff`). The time-optimal stop exists: it is the least time for which the velocity change fits between the
 two acceleration envelopes the jerk limit allows (`optimal_stop`). `n` axes all stop by the largest of their bounds
 (`all_stop`). Ruckig's stops stay under the bound, using up to 99.95 % of it.
 

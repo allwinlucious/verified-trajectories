@@ -115,7 +115,7 @@ time and distance.** This is what an emergency stop or a protective stop relies 
 | Problem | What gets proved | Status |
 |---|---|---|
 | Stop from `(v, a)` under acceleration + jerk limits | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 20,000 states) | ✅ |
-| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j` (`Brake.exists_stop`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
+| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j`, and from no other state (`Brake.exists_stop`, `Brake.exists_stop_iff`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
 | Many axes | All axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
 
 ## Blends

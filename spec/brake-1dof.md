@@ -14,8 +14,8 @@ all positive. The state is **within the limits** when
 The last condition says that the velocity is still within the limit once the acceleration is brought back to 0 at full
 jerk. No controller can do that with less change of velocity, so there is no stop if it fails. The side matters: an `a0`
 that speeds the axis up needs `a0² ≤ 2 j (v_max − |v0|)`, and one that slows it down needs only
-`a0² ≤ 2 j (v_max + |v0|)`, so a state at `|v0| = v_max` may be braking already. The condition is
-exact: **a stop within the limits exists from a state if and only if the state is within the limits** in this sense
+`a0² ≤ 2 j (v_max + |v0|)`, so a state at `|v0| = v_max` may be braking already. The condition
+is exact: **a stop within the limits exists from a state if and only if the state is within the limits** in this sense
 (`Trajectories.Brake.exists_stop_iff` in Lean). It is the condition of
 [position-jerk-general-1dof.md](position-jerk-general-1dof.md) and
 [limits-and-durations.md](limits-and-durations.md).
@@ -40,8 +40,9 @@ A stop is an acceleration `a(t)` on `[0, T]` with `a(0) = a0`, `a(T) = 0`, `|a| 
    throughout the stop.
 
 Items 1 to 3 over the reals are proved in Lean: `Trajectories.Brake.exists_stop` in
-[`Brake.lean`](../lean/Trajectories/Brake.lean), and `exists_stop_iff` proves that no other state has a stop. The proof constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then
-the jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
+[`Brake.lean`](../lean/Trajectories/Brake.lean), and `exists_stop_iff` proves that no other state has a stop. The proof
+constructs the stop in two phases: bring the acceleration to 0 at full jerk (at most `a_max / j`), then the
+jerk-limited S-curve to rest (at most `v_max / a_max + a_max / j`).
 
 ## The time-optimal stop (ROADMAP: braking)
 
@@ -101,7 +102,8 @@ below `1e9` and a maximum output duration of `7e3 s`. The real worst-case bound 
 far above `7e3`).
 
 **Errors.** Non-finite inputs, a limit outside `[L_LO, 1e9)`, or a state outside the condition
-`|v0| ≤ v_max`, `|a0| ≤ a_max`, `|v0 + a0|a0|/(2j)| ≤ v_max` are `ErrorInvalidInput`. If the least stop
+`|v0| ≤ v_max`, `|a0| ≤ a_max`, `|v0 + a0|a0|/(2j)| ≤ v_max` are `ErrorInvalidInput`. For finite inputs and limits
+in range, that error means that no stop within the limits exists (the clause `refused` of `stop`). If the least stop
 duration exceeds `7e3 s`, the call is `ErrorTrajectoryDuration`; a returned profile has duration at
 most `7e3 s`. The real existence theorem and `T_stop` bound over the reals do not depend on the
 duration cap; the cap is an accepted-output rule for the solver.
