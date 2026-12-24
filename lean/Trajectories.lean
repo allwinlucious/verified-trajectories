@@ -24,3 +24,11 @@ import Trajectories.ManyAxes
 import Trajectories.PhaseSync
 import Trajectories.Recovery
 import Trajectories.MinDuration
+import Trajectories.FixedDuration
+import Trajectories.Blocked
+import Trajectories.SyncSearch
+import Trajectories.Directional
+import Trajectories.RecoveryExplicit
+import Trajectories.PeakSpeed
+import Trajectories.RecoverySteep
+import Trajectories.RecoveryCases
