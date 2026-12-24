@@ -46,15 +46,23 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
 
 ## Guarantees of an answer
 
+0. **An answer always comes.** Both functions are total: on every input they end and do not panic. Without this a
+   function that loops forever would keep every promise below
+   ([`tests/attacks/multi_axis`](../tests/attacks/multi_axis/)).
 1. **Within limits, at every instant.** `|k| ≤ j_max` exactly, the peak acceleration `|k| r ≤ (1 + 5u) a_max` and the
    peak velocity `|k| r (r + h) ≤ (1 + 5u) v_max`. Over every phase the acceleration stays within `±|k| r` and the
    speed within `[0, |k| r (r + h)]`, in the direction of the distance. `r, h, c ≥ 0`.
 2. **Rest to rest, on target.** Each axis ends with zero velocity and acceleration at
    `x = k r (r + h) (2r + h + c)`, which never passes the target (`|x| ≤ |distance|`) and is short of it by at most
-   `E = 1.1e-8 + 2⁻⁴⁸ D`, where `D` is the longest `|distance|`.
+   `17u |distance| + 2⁻¹⁰³⁵`, relative to the axis's *own* distance (`specs.Arrives`, the contract `arrives`).
+   - The contract `answer` alone only says `1.1e-8 + 2⁻⁴⁸ D`, where `D` is the longest `|distance|`. That let an axis
+     with a short move stand still for the right time: every axis with at most `1.1e-8` to go, and an axis with `0.02`
+     to go next to one with `6e12`. [`tests/attacks/multi_axis`](../tests/attacks/multi_axis/) proves both.
+   - `2⁻¹⁰³⁵` is needed: over `6900 s`, a move of `1e-315` needs a jerk below the least positive binary64 number.
 3. **Common duration.** `straight`: all axes have the same `(r, h, c)`. `together`: there is a `T` such that every
-   axis either stays still (its whole distance is within `E`) or takes between `T` and `(1 + 2u) T + 2⁻¹⁰⁷⁰`.
-   Every duration `4r + 2h + c` is at most `7000 · (1 + 2u) + 2⁻¹⁰⁷⁰`.
+   axis either stays still or takes between `T` and `(1 + 2u) T + 2⁻¹⁰⁷⁰`. In both modes only an axis
+   with `distance = 0` takes no time (`specs.Arrives`). Every duration `4r + 2h + c` is at most
+   `7000 · (1 + 2u) + 2⁻¹⁰⁷⁰`.
 4. **Time-optimal.** Every axis's duration is at most `(1 + 20u) T' + 2⁻¹⁰⁷⁰`, where `T'` is the duration of any
    motion of all the axes (`together`), or of any motion on the line (`straight`), within the limits.
 

@@ -43,12 +43,14 @@ use position_jerk::motion::{ fastest, run_case, Error as One, Profile };
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use ℚ };
-pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+#[total] pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
   where l >= 1, logic l
   ensures answer { specs.Straight joints.now result }
-pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  ensures arrives { specs.All-arrive joints.now result }
+#[total] pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
   where l >= 1, logic l
   ensures answer { specs.Together joints.now result }
+  ensures arrives { specs.All-arrive joints.now result }
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub distance: f64, pub v_max: f64, pub a_max: f64, pub j_max:
   f64, }
 impl Model for Joint { ghost Value =
@@ -85,7 +87,8 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, l
   ◌≤◌ as ◌≤ₙ◌
 from RattleIntegers.Integer use pos
 from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
-from Rattle.position_jerk.specs use ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
+from Rattle.position_jerk.specs use Arrives as One-arrives, ExactMotion, Fastest, Inputs as One, Limit, Travel
+  , horizon, unit
 pub from Rattle.position_jerk.specs use value
 from Rattle.position_jerk.specs.Motion use Moves
 use Rattle.position_jerk.specs.Phases as Phases
@@ -280,6 +283,7 @@ Solved q p =
   × (val m ≡ mag q)
   × One m q.1 q.2 q.3
   × Fastest m q.1 q.2 q.3 (Ok p)
+  × One-arrives m q.3 (Ok p)
 abbrev pub dur : ProfileV → ℚ
 dur p =
   span (val p.0) (val p.1) (val p.2)
@@ -416,6 +420,21 @@ Together qs (Err InvalidInput) =
 Together qs (Err TrajectoryDuration) =
   Inputs qs
   × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
+abbrev pub speck : ℚ
+speck =
+  1 // (2 ^ 1035)
+abbrev pub own-short : ℚ → ℚ
+own-short m =
+  Q.◌+◌ (Q.◌*◌ (17 // (2 ^ 53)) m) speck
+abbrev pub Arrives : JointV → ProfileV → Type 0
+Arrives q p =
+  (abs (Q.◌-◌ (Travel (val p.0) (val p.1) (val p.2) (val p.3)) (val q.0)) ≤ own-short (mag q))
+  × (dur p ≡ 𝟘 → mag q ≡ 𝟘)
+abbrev pub All-arrive : List JointV → Result (List ProfileV) solve-Error → Type 0
+All-arrive qs (Ok ps) =
+  Zip Arrives qs ps
+All-arrive qs (Err _) =
+  ⊤
 
 == rattle/multi_axis/specs/Loops.antt
 from RattleFloats.Ieee use Float
