@@ -45,6 +45,29 @@ at most `7e3 s`, the stated errors and relative bounds.
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
 
+## How close to the least time
+
+`T` is the returned duration and `T*` the least time of any motion within the limits. Each bound is part of the
+contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
+`multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
+`fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `fastest` carries
+the bound, but `run_case` (used by the binary and by `plan`) states only `Checked`, which leaves optimality out even
+when `t = 0`.
+
+| Solver | Proved bound | Relative part |
+|---|---|---:|
+| `velocity` | `\|T − T*\| ≤ 2·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 4.5·10⁻¹⁶ |
+| `position` (`fastest`), `scurve`, `position_jerk` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
+| `brake` | `\|T − T*\| ≤ 8·2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 1.8·10⁻¹⁵ |
+| `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
+| `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
+| `position_jerk_general` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
+| `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
+
+For `multi_axis`, `T'` is the duration of any motion of all the axes (`together`), or of any motion on the straight line
+(`straight`). The second term of each bound matters only for durations near the smallest binary64 numbers. The relative
+parts are rounded up.
+
 ## One contract in words: velocity control
 
 The contract of [`spec/velocity-1dof.md`](../spec/velocity-1dof.md), over IEEE 754 binary64 and exact rationals:
