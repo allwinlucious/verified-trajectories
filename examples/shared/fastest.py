@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FPS = 20
 SOONER = 0.02                               # the attempts arrive this share of the time earlier
 DISTANCE = 1.0
+LEAST_TIME = Fraction(89, 60)
 NAMES = ("speed", "acceleration", "jerk")
 UNITS = ("m/s", "m/s²", "m/s³")
 BROKEN = {"light": "#cf222e", "dark": "#ff7b72"}
@@ -72,6 +73,9 @@ def check():
     """The proved move uses one limit fully at every moment, and each attempt breaks exactly the limit it raised."""
     best, limits = proved()
     near = Fraction(1, 10**12)
+    duration, position, speed, acceleration = best.knots[-1]
+    assert abs(duration - LEAST_TIME) < near
+    assert max(abs(position - Fraction(DISTANCE)), abs(speed), abs(acceleration)) < near
     for (_, _, v0, a0), (_, _, v1, a1), (_, jerk) in zip(best.knots, best.knots[1:], best.phases):
         shares = (min(abs(v0), abs(v1)) / Fraction(limits[0]), min(abs(a0), abs(a1)) / Fraction(limits[1]),
                   abs(Fraction(jerk)) / Fraction(limits[2]))
@@ -101,6 +105,8 @@ def scene(t):
     if t < SAY + DRAW + LOOK:
         return min((t - SAY) / DRAW, 1.0), None, 0.0
     which, local = divmod(t - SAY - DRAW - LOOK, PUSH + HOLD + BACK)
+    if local < 1e-9:
+        local = 0.0
     if local < PUSH:
         push = ease(local / PUSH)
     else:
@@ -178,8 +184,9 @@ class Picture:
                     for sign in (1, -1):
                         ax.fill_between(t1, sign * limit, sign * np.maximum(sign * v1[k], limit), color=self.broken,
                                         alpha=0.45, linewidth=0)
-                    ax.text(0.76, 1.23 * limit, f"reaches {reached:.3g}", ha="center", va="center", fontsize=11.5,
-                            fontweight="bold", color=self.broken)
+                    if best - duration > 0.008:
+                        ax.text(0.76, 1.23 * limit, f"reaches {reached:.3g}", ha="center", va="center", fontsize=11.5,
+                                fontweight="bold", color=self.broken)
         fig.savefig(out)
 
     def finish(self, duration, sooner):

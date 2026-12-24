@@ -4,8 +4,9 @@
 
 ### The fastest move your robot's limits allow. Proved, not just benchmarked.
 
-For every input a solver accepts, it returns a motion, and a machine-checked proof says that<br>
-**no motion within the speed, acceleration and jerk limits is faster**, beyond a proved rounding error.
+For one joint, each `fastest` function (`stop` for braking) answers every valid input with a motion or an error, and a machine-checked proof says that<br>
+**no motion within the speed, acceleration and jerk limits is faster**, beyond a proved rounding error.<br>
+For several joints, optimality is proved on the straight line in joint space, or for the axes finishing together within their own limits.
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
@@ -44,7 +45,7 @@ Tests sample a planner's answers. A proof covers them all.
 | | |
 |---:|---|
 | **714,391** | test cases for eight of the ten solvers, and every answer passes a strict checker ([data](docs/readme-figures.json), [rerun it](docs/reproduce.md#the-measured-figures)) |
-| **2.3&nbsp;in&nbsp;10¹⁵** | the most by which any solver's duration can exceed the least time for its problem, underflow aside: proved, not measured ([bounds](docs/verified-code.md#how-close-to-the-least-time)) |
+| **2.3&nbsp;in&nbsp;10¹⁵** | the most by which any fastest-move solver's duration can exceed the least time for its problem, underflow aside: proved, not measured ([bounds](docs/verified-code.md#how-close-to-the-least-time)) |
 | **8&nbsp;to&nbsp;31&nbsp;ns** | per solve for the five closed-form solvers, measured on one desktop processor ([benchmark](docs/benchmark.md)) |
 | **352** | theorems in Lean, with no gaps: CI rejects an unfinished proof or an added axiom ([check](lean/scripts/CheckAxioms.lean)) |
 
@@ -154,8 +155,8 @@ flowchart LR
     S["<b>Spec</b><br/>what must be true,<br/>in physics terms"]
     L["<b>Lean proof</b><br/>no motion within the<br/>limits is faster"]
     R["<b>Rattle code + AnTT proof</b><br/>the code finds that motion,<br/>rounding included"]
-    B["<b>x86-64 binary</b><br/>proved to do<br/>what the code says"]
-    T["<b>Tests</b><br/>714,391 cases,<br/>exact reference times"]
+    B["<b>x86-64 binary</b><br/>proved solver code;<br/>text I/O and library<br/>join not proved"]
+    T["<b>Tests</b><br/>714,391 cases checked;<br/>360,827 timed against<br/>exact reference times"]
     S --> L -->|"theorem restated<br/>and proved again"| R -->|"Rattle's verified<br/>backend"| B
     S -->|"written from<br/>the spec alone"| R
     S --> T
@@ -175,8 +176,11 @@ Nine solvers for **one joint**:
 
 A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest so that they finish
 together, to within rounding: each on its own path, or all on a straight line in joint space, where "fastest" means the
-fastest on that line. All ten take limits from `1e-6` to below `1e9` and moves of at most `7000 s`, and answer
-anything else with an error.
+fastest on that line. All ten take limits of magnitude from `1e-6` to below `1e9` and finite inputs; a least time
+above `7000 s` is refused, within a rounding band of about `1.6e-12 s` at that edge (some moves just under `7000 s`
+can be refused, and some returned durations can pass it). Anything else outside the input range gets an error.
+`velocity`, `position` and `scurve` also accept a requested duration from `1e-9` to `7000 s` and return `none` (not an
+error) when no motion fits it.
 
 ## What is missing, and what is slower
 
@@ -186,10 +190,14 @@ anything else with an error.
 - **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
   `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
   timed only under emulation. No running time is proved.
-- **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits, off by up to
-  0.002 but inside the proved tolerance ([comparison](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
-- **One clause short:** for rest-to-rest moves without a jerk limit, "fastest" is proved of the solver but not yet
-  carried into the library's contract.
+- **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst
+  measured end-state miss is `2.1e-3`, in the wide-range comparison of eight of the ten binaries. All measured errors
+  are inside the proved tolerances, which can be much wider near the top of the range (about `0.8` for
+  `position_jerk_general`)
+  ([comparison](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
+- **One clause short:** for rest-to-rest moves without a jerk limit, "fastest" is proved of `position`'s `fastest`,
+  but the `position` binary's `run_case` and the library's contract use `Checked`, which leaves it out even for
+  `t = 0`.
 
 ## Try it
 

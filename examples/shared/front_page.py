@@ -129,6 +129,7 @@ def draw_panel(job):
 
 def draw_frames(numbers, folder, theme, loop: Loop, prefix=""):
     """Frames `numbers` of the banner, as folder/NNNN.png."""
+    numbers = list(dict.fromkeys(numbers))
     jobs = [(i, numbers[part::2], folder, theme, loop) for i in range(len(PANELS)) for part in range(2)]
     with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
         list(pool.map(draw_panel, [job for job in jobs if job[1]]))
@@ -217,7 +218,8 @@ def main():
             folder = EXAMPLES.parent / "build" / "examples" / "front-page"
             folder.mkdir(parents=True, exist_ok=True)
             if "banner" in wanted:
-                draw_frames([int(s * FPS) % loop.frames for s in options.still], folder, theme, loop, f"{theme}-")
+                frames = list(dict.fromkeys(int(s * FPS) % loop.frames for s in options.still))
+                draw_frames(frames, folder, theme, loop, f"{theme}-")
             if "fastest" in wanted:
                 fastest.stills(theme, folder)
             if "rail-profile" in wanted:
