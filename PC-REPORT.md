@@ -107,11 +107,20 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
     exists (`0 1.375 0.75 ->` the same state, limits `1.5 1 1`), a listed difference; 1,397 more are undecided. 80 more
     are finding 3. In all 8,581 cases where Ruckig is quicker, the library's time passed the exact optimality check.
 
+23. **Slow outliers, mostly fixed (findings 4, 11 and 21).** Bad estimates cost up to 83 exact probes; the estimates are
+    now computed in double-double, `sample` starts from an estimated quotient, and the big-number loops work in place
+    (proved in `proofs/Limbs.antt`). `specs/` and the published contracts are unchanged; contracts of private helpers
+    changed. The full build passes, with no axioms or unproved modules. Second check of old against new binaries:
+    812,000 solver cases, 0 differences; 12,552 exact library cases on the new build, 0 failures. Worst found by
+    search, before and after: `position_jerk_state` 32.6 to 1.7 ms, `position_jerk_general` 6.3 to 1.2 ms, `sample`
+    152 to 32 us. Ordinary medians: 49 to 13 us, 52 to 24 us, 47 to 6.9 us. Two extreme inputs near 1e-300 remain above
+    or near 1 ms.
+
 ## Not done
 
-- **Still in progress, results not claimed:** aimed stress of the general solver, and a change to `rattle/` (big-number
-  code, estimates, sampling) meant to remove the slow outliers. It touches proof files and is not yet confirmed to
-  build, prove or keep the answers.
-- Findings 4, 16 and 21 are not fixed. Finding 3 stays and is now listed in the spec.
+- **Aimed stress of the general solver was stopped before its report.** `tests/stress_general.py` and its test are
+  uncommitted and not reviewed; no results are claimed beyond the 176,000 `stress.py` cases above.
+- Finding 16 (tolerance in `plan.rt`) is not fixed. Finding 3 stays and is listed in the spec.
+- `docs/progress.md`, `docs/status.toml`, the README and the speed notes do not have finding 23's numbers yet.
 - CI does not run the new test files, except `test_*_checker.py`.
-- The library was tested as first built, not after the pending change to `rattle/`.
+- The 599,900 library cases ran on the first build; the build with finding 23 had 12,552 here.

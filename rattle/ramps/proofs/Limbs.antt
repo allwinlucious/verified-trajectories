@@ -1,0 +1,175 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Limbs ⦃this_target : ThisTarget⦄ where
+-- Sums and products are written lowest limb first, and turned round at the end.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, ◌∷◌, ◌≡◌
+from Rattle.ramps.crate.needs use
+    nat-add_mul-limbs-preserved-goal, nat-add_mul-returns-goal, nat-add_row-limbs-preserved-goal, nat-add_row-returns-goal,
+    nat-mul-zeros-preserved-goal, nat-mul-rows-preserved-goal, nat-mul-returns-goal
+from Rattle.ramps.specs use digits, number
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.List use get_elem?, length-set, set, take-nil
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from native.Nat use pow-add
+from std.List use reverse-reverse
+from std.Path use ap, sym, ◌∙◌
+
+pub place : (i : ℕ) → 18446744073709551616 ^ suc i ≡ 18446744073709551616 ^ i * 18446744073709551616
+place i = ap (λ k. 18446744073709551616 ^ k) omega ∙ pow-add 18446744073709551616 i 1
+
+pub digits-push : (xs : List ℕ) (d : ℕ) → digits (xs ++ [ d ]) ≡ digits xs + 18446744073709551616 ^ length xs * d
+digits-push [] d = omega
+digits-push (x ∷ xs) d = omega (digits-push xs d, place (length xs))
+
+pub snoc-length : (xs : List ℕ) (d : ℕ) → length (xs ++ [ d ]) ≡ suc (length xs)
+snoc-length [] d = refl
+snoc-length (x ∷ xs) d = ap suc (snoc-length xs d)
+
+pub no-limbs : (xs : List ℕ) → length xs ≡ 0 → number xs ≡ 0
+no-limbs [] _ = refl
+no-limbs (x ∷ xs) bad = absurd omega
+
+pub nothing-taken : (xs : List ℕ) (n : ℕ) → length xs ≡ 0 → digits (take n xs) ≡ digits xs
+nothing-taken [] n _ = rw (take-nil {A = ℕ} n) refl
+nothing-taken (x ∷ xs) n bad = absurd omega
+
+-- One limb of x k + y + c, with p the place that it has.
+pub limb : (total low p x a y b k c z : ℕ) → z ≡ a * k + b + c
+    → low + p * ((x * 18446744073709551616 + a) * k + (y * 18446744073709551616 + b) + c) ≡ total
+    → low + p * (z % 18446744073709551616) + p * 18446744073709551616 * (x * k + y + z / 18446744073709551616) ≡ total
+limb total low p x a y b k c z is before =
+    let parts : z % 18446744073709551616 + 18446744073709551616 * (z / 18446744073709551616) ≡ a * k + b + c = omega in
+    omega (before, ap (λ t. p * t) parts)
+
+pub nat-add_mul-limbs-preserved {𝓁} : nat-add_mul-limbs-preserved-goal {𝓁}
+nat-add_mul-limbs-preserved known =
+    let low = known.limbs.out in
+    let next = known.z.result in
+    let total = number known.args.x.now * known.args.k + number known.args.y.now + known.args.carry in
+    let before : digits low + 18446744073709551616 ^ length low
+        * ((number known.digit-a.result.1.now * 18446744073709551616 + known.digit-a.result.0) * known.args.k
+          + (number known.digit-b.result.1.now * 18446744073709551616 + known.digit-b.result.0) + known.limbs.c) ≡ total
+      = rw (← known.digit-a.ensures.value, ← known.digit-b.ensures.value) known.limbs.invariant in
+    let done = limb total (digits low) (18446744073709551616 ^ length low) (number known.digit-a.result.1.now) known.digit-a.result.0
+      (number known.digit-b.result.1.now) known.digit-b.result.0 known.args.k known.limbs.c next known.z.is before in
+    rw (known.push.ensures.value, digits-push low (next % 18446744073709551616), snoc-length low (next % 18446744073709551616),
+      place (length low)) done
+
+pub nat-add_mul-returns {𝓁} : nat-add_mul-returns-goal {𝓁}
+nat-add_mul-returns known =
+    let out = known.if-c-gt0.out in
+    let turned : number known.borrow-deref_mut.new ≡ digits out
+      = rw (← known.deref_mut.ensures.after, known.reverse.ensures.value, known.deref_mut.ensures.before)
+          (ap digits (reverse-reverse out)) in
+    let xs : number known.limbs.xs.now ≡ 0 = no-limbs known.limbs.xs.now omega in
+    let ys : number known.limbs.ys.now ≡ 0 = no-limbs known.limbs.ys.now omega in
+    let whole : digits out ≡ digits known.limbs.out + 18446744073709551616 ^ length known.limbs.out * known.limbs.c
+      = elim known.if-c-gt0.branch [
+          inl way ↦ rw (way.out-is, way.push-then-c-gt0.ensures.value) (digits-push known.limbs.out known.limbs.c)
+        | inr way ↦ let none : known.limbs.c ≡ 0 = omega in rw (way.out-is, none) omega ] in
+    let end : digits known.limbs.out + 18446744073709551616 ^ length known.limbs.out * (0 * known.args.k + 0 + known.limbs.c)
+        ≡ number known.args.x.now * known.args.k + number known.args.y.now + known.args.carry
+      = rw (xs, ys) at known.limbs.invariant in
+    rw (turned, whole) (omega only (end))
+
+pub digits-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → digits (set xs i new) + 18446744073709551616 ^ i * old ≡ digits xs + 18446744073709551616 ^ i * new
+digits-set [] i old new found = absurd (grind only (found))
+digits-set (x ∷ xs) zero old new found = let same : x ≡ old = grind only (found) in omega only (same)
+digits-set (x ∷ xs) (suc i) old new found = omega only (digits-set xs i old new found, place i)
+
+-- One limb of a row: `old` is what the place held.
+pub written : (total low high p old a y b c z : ℕ) → z ≡ a * b + old + c
+    → high + p * old ≡ low + p * (z % 18446744073709551616)
+    → low + p * (a * (y * 18446744073709551616 + b) + c) ≡ total
+    → high + p * 18446744073709551616 * (a * y + z / 18446744073709551616) ≡ total
+written total low high p old a y b c z is change before =
+    let parts : z % 18446744073709551616 + 18446744073709551616 * (z / 18446744073709551616) ≡ a * b + old + c = omega in
+    omega only (change, before, ap (λ t. p * t) parts)
+
+pub nat-add_row-limbs-preserved {𝓁} : nat-add_row-limbs-preserved-goal {𝓁}
+nat-add_row-limbs-preserved known =
+    let out = known.limbs.out in
+    let p = known.limbs.p in
+    let z = known.z.result in
+    let old = known.element-value.value in
+    let total = digits known.args.out.old + 18446744073709551616 ^ known.args.at * (known.args.a * number known.args.y.now) in
+    let new : known.borrow-deref_mut.new ≡ set out p (z % 18446744073709551616) = grind_qf in
+    let found : get_elem? out p ≡ Some old = grind_qf in
+    let before : digits out + 18446744073709551616 ^ p * (known.args.a
+        * (number known.digit-b.result.1.now * 18446744073709551616 + known.digit-b.result.0) + known.limbs.c) ≡ total
+      = rw (← known.digit-b.ensures.value) known.limbs.invariant.2 in
+    let next : known.p.result ≡ suc p = omega in
+    let size : length known.borrow-deref_mut.new ≡ length out = rw new (length-set out p (z % 18446744073709551616)) in
+    (omega (size, known.limbs.invariant.0, known.digit-b.ensures.shorter omega), omega only (size, known.limbs.invariant.1),
+      rw (next, place p, new) (written total (digits out) (digits (set out p (z % 18446744073709551616)))
+        (18446744073709551616 ^ p) old known.args.a (number known.digit-b.result.1.now) known.digit-b.result.0 known.limbs.c z known.z.is
+        (digits-set out p old (z % 18446744073709551616) found) before))
+
+pub nat-add_row-returns {𝓁} : nat-add_row-returns-goal {𝓁}
+nat-add_row-returns known =
+    let out = known.limbs.out in
+    let none : length known.limbs.ys.now ≡ 0 = omega in
+    let at : known.limbs.p ≡ length out = omega (known.limbs.invariant.0, none) in
+    let end : digits out + 18446744073709551616 ^ length out * (known.args.a * 0 + known.limbs.c)
+        ≡ digits known.args.out.old + 18446744073709551616 ^ known.args.at * (known.args.a * number known.args.y.now)
+      = rw (at, no-limbs known.limbs.ys.now none) at known.limbs.invariant.2 in
+    rw (known.push.ensures.value, digits-push out known.limbs.c) (omega only (end))
+
+pub nat-mul-zeros-preserved {𝓁} : nat-mul-zeros-preserved-goal {𝓁}
+nat-mul-zeros-preserved known =
+    let out = known.zeros.out in
+    rw (known.push.ensures.value, digits-push out 0, snoc-length out 0) (omega only (known.zeros.invariant.0), omega)
+
+-- A row of the product: x is the limb a and those above it.
+pub rowed : (total low high p x a y : ℕ) → high ≡ low + p * (a * y) → low + p * ((x * 18446744073709551616 + a) * y) ≡ total
+    → high + p * 18446744073709551616 * (x * y) ≡ total
+rowed total low high p x a y change before = omega only (change, before)
+
+pub nat-mul-rows-preserved {𝓁} : nat-mul-rows-preserved-goal {𝓁}
+nat-mul-rows-preserved known =
+    let out = known.rows.out in
+    let at = known.rows.at in
+    let a = known.digit-a.result.0 in
+    let y = number known.args.y.now in
+    let change : (digits known.if-a-eq0.out ≡ digits out + 18446744073709551616 ^ at * (a * y))
+        × (length known.if-a-eq0.out ≡ suc (length out))
+      = elim known.if-a-eq0.branch [
+          inl way ↦ rw (way.out-is, way.push-then-a-eq0.ensures.value, digits-push out 0, snoc-length out 0, way.if-a-eq0.is) (omega, refl)
+        | inr way ↦ rw way.out-is (way.add_row.ensures.value, omega only (way.add_row.ensures.size)) ] in
+    let before : digits out + 18446744073709551616 ^ at
+        * ((number known.digit-a.result.1.now * 18446744073709551616 + a) * y) ≡ number known.args.x.now * y
+      = rw (← known.digit-a.ensures.value) known.rows.invariant.1 in
+    let next : known.at.result ≡ suc at = omega in
+    (omega (change.1, known.rows.invariant.0, next),
+      rw (next, place at) (rowed (number known.args.x.now * y) (digits out) (digits known.if-a-eq0.out) (18446744073709551616 ^ at)
+        (number known.digit-a.result.1.now) a y change.0 before))
+
+pub nat-mul-returns {𝓁} : nat-mul-returns-goal {𝓁}
+nat-mul-returns known =
+    let out = known.rows.out in
+    let left = known.after-match-pop.out in
+    let same : digits left ≡ digits out
+      = elim known.after-match-pop.branch [
+          inl way ↦
+            let top = way.in-Some.field-0 in
+            let low = known.borrow-pop.new in
+            let found : get_elem? out (length out - 1) ≡ Some top = grind_qf only (known.pop.ensures.last, way.in-Some.is) in
+            let whole : digits out ≡ digits low + 18446744073709551616 ^ length low * top
+              = ap digits (with_last out (length out - 1) omega found ∙ ap (λ l. l ++ [ top ]) (sym known.pop.ensures.rest))
+                ∙ digits-push low top in
+            elim way.if-top-gt0.branch [
+              inl more ↦ rw (way.out-is, more.out-is, more.push-then-top-gt0.ensures.value) (digits-push low top ∙ sym whole)
+            | inr zero-top ↦ let none : top ≡ 0 = omega only (zero-top.if-top-gt0.is) in
+                rw (way.out-is, zero-top.out-is, whole, none) omega ]
+        | inr way ↦
+            let none : length out ≡ 0 = known.pop.ensures.some way.in-None.is in
+            rw (way.out-is, known.pop.ensures.rest) (nothing-taken out (length out - 1) none) ] in
+    let turned : number known.borrow-deref_mut.new ≡ digits left
+      = rw (← known.deref_mut.ensures.after, known.reverse.ensures.value, known.deref_mut.ensures.before)
+          (ap digits (reverse-reverse left)) in
+    let xs : number known.rows.xs.now ≡ 0 = no-limbs known.rows.xs.now omega in
+    let end : digits out + 18446744073709551616 ^ known.rows.at * (0 * number known.args.y.now) ≡ number known.args.x.now * number known.args.y.now
+      = rw xs at known.rows.invariant.1 in
+    rw (turned, same) (omega only (end))

@@ -10,7 +10,7 @@
 //     a + k·l,    w + a·l + k·l²/2,    q + 6·w·l + 3·a·l² + k·l³.
 
 use ramps::input::finite;
-use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::nat::{D, at_most, constant, decode, minus, plus, ratio, sub, times};
 
 use crate::input::{Error, State};
 
@@ -375,6 +375,46 @@ fn magnitude(q: &D) -> D
     if at_most(&zero, q) { plus(q, &zero) } else { sub(&zero, q) }
 }
 
+// The next word to try strictly inside (lo, hi), and the step after it: the guess when it lies
+// inside, else a growing step from the end that it lies beyond, else the midpoint.
+#[total]
+fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ 9218868437227405312) × (0 < step) × (step ≤ 9218868437227405312) }
+    ensures inside { (lo < result.0) × (result.0 < hi) }
+    ensures stepped { (0 < result.1) × (result.1 ≤ 9218868437227405312) }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if lo < guess && guess < hi {
+        (guess, step)
+    } else if step >= hi - lo {
+        (lo + (hi - lo) / 2, step)
+    } else if guess <= lo {
+        (lo + step, wider)
+    } else {
+        (hi - step, wider)
+    }
+}
+
+// `below` with a guess: it is probed first, then the words ever further away from it.
+#[total]
+fn seek(m: &D, y: &D, lo: u64, hi: u64, guess: u64, step: u64) -> u64
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) × (0 < step) × (step ≤ 9218868437227405312) }
+    requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires low { specs.Fits lo y.now.0 m.now.0 }
+    ensures { specs.Under m.now.0 y.now.0 lo hi result }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if at_most(&times(&decode(mid), y), m) {
+        seek(m, y, mid, hi, guess, next.1)
+    } else {
+        seek(m, y, lo, mid, guess, next.1)
+    }
+}
+
 // The last word in [lo, hi) whose number times y is at most m.
 #[total]
 pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
@@ -383,15 +423,7 @@ pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
     requires low { specs.Fits lo y.now.0 m.now.0 }
     ensures { specs.Under m.now.0 y.now.0 lo hi result }
 {
-    if hi == lo + 1 {
-        return lo;
-    }
-    let mid = lo + (hi - lo) / 2;
-    if at_most(&times(&decode(mid), y), m) {
-        below(m, y, mid, hi)
-    } else {
-        below(m, y, lo, mid)
-    }
+    seek(m, y, lo, hi, ratio(m, y), 1)
 }
 
 // q / y rounded toward zero, as a word, or None where that is beyond the finite numbers.

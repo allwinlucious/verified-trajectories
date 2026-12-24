@@ -185,9 +185,15 @@ fn at(x: Lead, k: i64) -> Twice {
 /// A guess for the greatest word x with beta x ≤ alpha + sigma sqrt(g).
 #[total]
 pub fn floor(alpha: Lead, beta: Lead, sigma: Lead, g: Lead) -> u64 {
-    let x = at(alpha, 0);
-    let y = if sigma.0 == 0.0 { x } else { add(x, mul(at(sigma, 0), sqrt(at(g, 0)))) };
-    down(div(y, at(beta, 0)))
+    // Everything is taken near 1, since products underflow where the quotient does not.
+    let h = g.2 / 2;
+    let root = sqrt(at(g, 0i64.wrapping_sub(h.wrapping_mul(2))));
+    let s = sigma.2.wrapping_add(h);
+    let k = if sigma.0 == 0.0 { alpha.2 } else { most(alpha.2, s) };
+    let x = at(alpha, 0i64.wrapping_sub(k));
+    let y = if sigma.0 == 0.0 { x } else { add(x, mul(at(sigma, h.wrapping_sub(k)), root)) };
+    let q = div(y, at(beta, 0i64.wrapping_sub(beta.2)));
+    down(scale(q, power(k.wrapping_sub(beta.2))))
 }
 
 // The time of the ramp that gains g.
@@ -388,14 +394,16 @@ fn high(g: &Given) -> Twice {
     let low = if g.steep { sqrt(g.hollow) } else { zero };
     let low = if -g.f.0 > low.0 { neg(g.f) } else { low };
     let top = if junction.0 >= 0.0 { add(g.a, edge) } else { zero };
-    let q = top.0 * top.0;
-    let reach = q * q + 4.0 * (g.l.0 + g.r.0) * q - 4.0 * g.w.0 * top.0 - g.c.0 * g.c.0;
-    if junction.0 >= low.0 * low.0 && reach >= 0.0 {
+    // The time jumps where a short move only just reaches the target: these signs need the precision.
+    let q = mul(top, top);
+    let sum = add(g.l, g.r);
+    let reach = sub(mul(add(q, scale(sum, 4.0)), q), add(scale(mul(g.w, top), 4.0), mul(g.c, g.c)));
+    if junction.0 >= low.0 * low.0 && reach.0 >= 0.0 {
         return free(g, half(g, low), top, false);
     }
-    let m = g.r.0 + g.aa.0;
+    let m = add(g.r, g.aa);
     let k = add(add(scale(mul(g.a, g.w), 2.0), mul(g.l, g.l)), mul(g.r, g.r));
-    if 2.0 * m * m + g.aa.0 * (2.0 * m + g.l.0 + g.r.0) >= k.0 {
+    if sub(add(scale(mul(m, m), 2.0), mul(g.aa, add(scale(m, 2.0), sum))), k).0 >= 0.0 {
         let from = if junction.0 >= 0.0 && edge.0 > low.0 { edge } else { low };
         return held(g, add(g.a, from), scale(g.a, 2.0), false);
     }
