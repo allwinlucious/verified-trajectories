@@ -62,6 +62,17 @@ examples/blender/run.sh humanoid final 1800 128         # the same for the human
 The results are `NAME-{light,dark}.{png,webp,gif,mp4}` in `build/blender/` and `build/blender-humanoid/`, which git
 ignores.
 
+To make the joined GIF on the front page, run both loops with the same name, then join them in the demo container:
+
+```sh
+examples/blender/run.sh humanoid final 1800 128
+examples/blender/run.sh arm final 1800 128
+docker compose -f examples/docker-compose.yml run --rm -T demo python examples/blender/join.py final build/both
+```
+
+[`join.py`](join.py) puts the G1 first, then the Franka, 900 pixels wide at 25 pictures a second, with a 0.4 s fade
+while both stand still. It writes `build/both-{light,dark}.gif`.
+
 | Step | Script | Runs in |
 |---|---|---|
 | What happens, and when | [`cell.py`](cell.py), [`humanoid/cell.py`](humanoid/cell.py) | |
@@ -85,14 +96,19 @@ for the check above) and [`studio.py`](studio.py) (materials, light, camera and 
   built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
 
 On a MacBook with an M5 and 16 GB, a frame of the Franka's `final` takes 12 s, so both themes take a bit over an hour. A
-frame of the G1's took 18 s while another render shared the GPU, which would make 1.5 hours. Blender's memory peaks at
-2.8 to 2.9 GB with the cap that `run.sh` sets, and at about 7 GB without it. The first run on a machine also compiles
-Blender's GPU code, which took five minutes.
+frame of the G1's took 18 s while another render shared the GPU, which would make 1.5 hours. On an RTX 3080, a frame at
+1800 pixels takes about 3 s with `CYCLES_DEVICE=CUDA`. Blender's memory peaks at 2.8 to 2.9 GB with the cap that
+`run.sh` sets, and at about 7 GB without it. The first run on a machine also compiles Blender's GPU code, which took five
+minutes.
 
 ## The file format
 
-Animated WebP. GitHub's Markdown keeps it inside `<picture>`, so each theme gets its own loop, and serves the file
-unchanged. A `<video>` that points into the repository is removed, so an MP4 can only be linked. The same small clips (640
+Animated GIF. GitHub's Markdown keeps it inside `<picture>`, so each theme gets its own loop, and serves the file
+unchanged. A `<video>` that points into the repository is removed, so an MP4 can only be linked.
+
+GIF, because macOS (and so Safari) decodes all earlier pictures of an animated WebP again for each picture. Measured on a
+MacBook with an M5, 900 pixels and 152 pictures: WebP takes 25 ms a picture at the start and 290 ms at the end, GIF 3
+ms throughout. The loops on the front page are 9.9 MB (light) and 7.0 MB (dark). The same small clips (640
 pixels wide, every second frame):
 
 | | WebP | GIF | MP4 |
@@ -102,8 +118,7 @@ pixels wide, every second frame):
 | G1, light | 0.74 MB | 0.98 MB | 0.12 MB |
 | G1, dark | 0.73 MB | 0.74 MB | 0.12 MB |
 
-GIF also has only 256 colours, which shows in the soft shadows. At 1800 pixels and 25 frames a second, the WebP is
-estimated at 5 to 6 MB for each loop and theme (from how the small clip grows with its width and its number of frames).
+GIF also has only 256 colours, which shows in the soft shadows.
 
 ## Sources
 
