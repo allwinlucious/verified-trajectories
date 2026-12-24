@@ -1,0 +1,55 @@
+-- The exact tests of a row that answers for a displacement e next to the one that was asked for, d. With J the jerk
+-- limit, positions are 6J² times, speeds 2J times and durations J times as large, so that every number is dyadic.
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from Prim.Native.Nat use ℕ, ◌^◌
+from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub faced : Bool → ℚ → ℚ
+faced t x = cond t (neg x) x
+
+-- The position, the speed and the acceleration after a phase (k, t) of the jerk k J and the length t / J.
+unfoldable pub step : ℚ × ℚ × ℚ → ℚ × ℚ → ℚ × ℚ × ℚ
+step (x, u, b) (k, t) =
+    (x + t * ((3 // 1) * (u + b * t) + k * t * t), u + t * ((2 // 1) * b + k * t), b + k * t)
+
+abbrev pub drive : List (ℚ × ℚ) → ℚ × ℚ × ℚ → ℚ × ℚ × ℚ
+drive [] s = s
+drive (p ∷ ps) s = drive ps (step s p)
+
+-- The phases of a row, as `Contract.phases` has them.
+abbrev pub parts : Bool × Words → ℚ → ℚ → List (ℚ × ℚ)
+parts (t, (p, z, h, k, c)) b f =
+    let up = faced t (1 // 1) in
+    let P = value p in
+    let Z = value z in
+    cond (leb (value c) (0 // 1))
+      ((up, P - faced t b) ∷ (0 // 1, value h) ∷ (neg up, P + Z) ∷ (0 // 1, value k) ∷ (up, Z + faced t f) ∷ [])
+      ((up, P - faced t b) ∷ (0 // 1, value h) ∷ (neg up, P) ∷ (0 // 1, value c) ∷ (neg up, Z) ∷ (0 // 1, value k)
+        ∷ (up, Z + faced t f) ∷ [])
+
+-- Where the row ends, from the position 0.
+abbrev pub reach : Bool × Words → ℚ → ℚ → ℚ → ℚ
+reach q u b f = (drive (parts q b f) (0 // 1, u, b)).0
+
+-- J times its duration.
+abbrev pub span : Bool × Words → ℚ → ℚ → ℚ
+span (t, (p, z, h, k, c)) b f =
+    (value p - faced t b) + value h + (value p + value z) + value c + value k + (value z + faced t f)
+
+abbrev pub Apart : ℚ → ℚ → ℚ → Type 0
+Apart x y most = (x - y ≤ most) × (y - x ≤ most)
+
+-- J times the end tolerance.
+abbrev pub room : ℚ → ℚ → ℚ
+room v t = (1 // (2 ^ 43)) * v * (t + (1 // (2 ^ 1022)))
+
+-- The row ends within the tolerance of d, and e lies within it.
+abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool × Words → Type 0
+Closes d e u b f v j q =
+    Apart (j * e) (j * d) (room v (span q b f))
+    × Apart (reach q ((2 // 1) * j * u) b f) ((6 // 1) * j * j * d) ((6 // 1) * j * room v (span q b f))
+
+abbrev pub Saves : Bool × Words → ℚ → ℚ → ℚ → Type 0
+Saves q b f bound = (0 // 1 ≤ span q b f) × (span q b f * (513 // (2 ^ 9)) + (1 // (2 ^ 1000)) ≤ bound)

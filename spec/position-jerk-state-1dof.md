@@ -142,11 +142,11 @@ the rounding allowances. The old `|D| ≤ 2000`, upper limit `1e6`, and duration
 cap `1e13` are replaced. Subnormal differences of adjacent velocities and
 displacements are allowed. The side of the direct-ramp jump (`D` against `D₀`)
 and of every ramp-regime boundary is decided on the exact binary64 values,
-never on rounded quotients.
+never on rounded quotients; the side of the jump has [a tolerance](#near-a-jump-of-t).
 
 **Errors.** Non-finite values, a limit outside `[L_LO, 1e9)`, or
 `|v0| > v_max` or `|vf| > v_max` are `ErrorInvalidInput`. An input whose least
-trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`. A successful
+trajectory duration exceeds `7e3 s` is `ErrorTrajectoryDuration`, except [near a jump](#near-a-jump-of-t). A successful
 move satisfies `|D| ≤ v_max T* < 1e9 · 7e3 = 7e12`.
 
 **Range and bound status.** The `position_jerk_state` binary implements this range, these errors and the bounds
@@ -195,7 +195,7 @@ are outside the solver contract.
 input words. Callers can invoke it without proving `Inputs`. Its postcondition
 guarantees both phases when `Inputs` holds. The solver
 uses exact comparisons on the binary64 values (decoded as dyadic rationals)
-to select every duration. There is no runtime acceptance test.
+to select every duration. Only a [nearby answer](#near-a-jump-of-t) is checked at run time.
 
 The safety proof requires finite fields, nonnegative durations and total time
 `T ≤ T_HI`, with `T = 0` when `D = 0` and `v0 = vf`. At every instant
@@ -248,9 +248,8 @@ gives the evidence and proof changes.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionJerkState1D.fastest_isLeast`. The required bound is
-`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. There is no
-tolerance on the choice at the direct-ramp jump: displacements on opposite
-sides of `D₀` have different optima and the solver decides the side exactly.
+`|T − T*| ≤ ε·T* + η`, where `ε = 2⁻⁵²` and `η = 4·2⁻¹⁰⁷⁴`. It holds for the exact `D`, or
+[near a jump](#near-a-jump-of-t) for a displacement a rounding error away.
 
 Neither constant can be lowered this way:
 
@@ -263,6 +262,61 @@ The ulp report divides the absolute time error by the spacing at `T*`
 rounded to binary64. For `pjstate 1.9999999999999998 0 0 2 1 1`, `T*`
 rounds up to 4, where the spacing doubles. The returned time is the
 predecessor of 4, so the report gives about 0.33333333 ulp.
+
+### Near a jump of `T*`
+
+`T*` jumps where `D` crosses the direct ramp's displacement `D₀` and both velocities are strictly on the same side of 0. A target
+computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
+target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
+rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
+
+Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
+
+1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for the one `e` below, where all of these hold:
+   - **Jump.** `v0` and `vf` are both positive and `D < D₀`, or both negative and `D₀ < D`.
+   - **Only the direct ramp.** `e` is the displacement of the direct ramp itself: where that is no binary64 number, the next one on the side away
+     from `D`. No other number is ever allowed.
+   - **Height.** The least time really jumps there: for the next binary64 number on the side of `D`, every motion takes at least `(1 + 2⁻¹⁰) T`.
+   - **Rounding.** `|e − D| ≤ 2⁻⁴⁹ (|p0| + |pf|)` and `|e − D| ≤ 2⁻¹⁰ |D|`. For a displacement alone, not a difference of two positions, `|p0| + |pf|` is `|D|`.
+     Neither a limit nor a duration is in this bound.
+   - **End.** `|e − D|` is at most the end tolerance above, and the profile ends within that tolerance of `D`, not only of `e`.
+   - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
+
+Everywhere else `e = D`. In particular no other target is ever allowed when `v0` or `vf` is 0 or
+they have opposite signs, such as from rest to rest. For `v0 = vf` and a tiny step against their direction, where the short
+motion takes almost no time, the exact answer, the long way round, always stays: the direct ramp is no motion at all, so `e` would be 0.
+
+`T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
+`T*(D) > 7e3`, up to the rounding of the phases above, but such an input can also get a nearby answer of at most `7e3 s`.
+
+**Why each condition is there.** The first version of this section, of the same day, asked only for **End** and **Gain**. The end tolerance
+grows with the limit, so for a small move under a large limit it is larger than the whole move, and a motion the wrong way, one that
+stops half-way and no motion at all met that contract. The second version asked for **Jump** and for `e` anywhere on the near side, within
+`2⁻⁵⁰` of the move's size with `|p0| + |pf|` in it. A second review showed that this still admits wrong answers, for two reasons:
+
+- With end speeds of `1e-100` the least time jumps by some `1e-94 s`. That is a jump, but the gain of `2⁻¹⁰` came from the
+  ordinary slope of `T*`. **Height** now asks the jump itself to be that high, and with **Only the direct ramp** nothing but the jump can give the gain.
+- Between two positions near `2³¹` that differ by one step, `2⁻²²`, a rounding error of the positions is larger than the move. The second part of **Rounding** now
+  keeps `e` within a thousandth of `D`.
+
+**What a move of a few steps can still do.** By the second part of **Rounding** `e` has the sign of `D` and nearly its length, so a nearby answer never goes the
+wrong way, stops half-way or goes twice as far. It never takes no time either: that needs `e = 0`, which **Rounding** allows only for `D = 0`, and then `D` is not past `e`. A move of fewer than `2¹⁰` steps of the larger end can only be answered for an `e` that is less than one step away.
+
+**Why `|p0| + |pf|` is needed.** A difference of two large positions is itself rounded. Example ([velocity control](velocity-state-1dof.md)): `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`, `a_max = 100`,
+`j_max = 1`. The direct ramp changes the velocity by 0.015, but `1 + 0.015` is rounded down by `9.8e-17`. That is 29 times `2⁻⁵² · 0.015`, so no bound
+relative to the change alone covers it, and the exact answer is a detour. The same change from `v0 = 0` gets that detour.
+
+[`tests/attacks/`](../tests/attacks/) keeps the wrong programs of both reviews. For any input, not only the examples, a proof there says that an answer which
+saves `2⁻¹⁰` of the time is refused when the direct ramp ends further from `D` than `2⁻¹⁰ |D|`.
+
+The solver tries `e` where a floating-point estimate places the input next to a jump, and decides
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
+
+**The answer word by word, near a jump.** **Arrives** and **Rounded** hold for one number `e`: `D` itself, or a nearby `e` as in 2.
+So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false
+here. They are therefore one clause, so that the same `e` serves both, and with `e = D` it says what they said before
+the tolerance. A refusal is always one for `D` itself.
 
 ## Algorithm
 

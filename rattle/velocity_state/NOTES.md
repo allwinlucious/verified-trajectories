@@ -25,20 +25,24 @@ outside the contract.
   bounds the acceleration at the endpoints of every linear phase by `(1 + 2⁻⁵¹) a_max`, the final acceleration
   error by `2⁻⁵¹·a_max` and the final velocity error by `4·2⁻⁵²·a_max·T + 8·2⁻¹⁰⁷⁴·max(1, a_max)`. All are exact
   real quantities of the returned fields.
-* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](proofs/Motion.antt),
+* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](lemmas/Motion.antt),
   `least` integrates affine acceleration bounds to compare a three-phase witness with every admissible competitor.
   [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
   the first jerk is negative. The spec explains the correspondence with Lean's `VelocityState1D.fastest_isLeast`.
 
-Two more clauses say which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
+One more clause, `exact`, says which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
 under a large limit, standing still for the optimal duration or moving backwards.
 [`tests/attacks/velocity_state`](../../tests/attacks/velocity_state/src/lib.rt) proves that such programs meet `Answer`, and that the new
-clauses refuse them.
+clause refuses them.
 
-* `exact` (`specs.Exact`): real phase times that reach the target exactly and sum to T*, and each returned word is
+It holds for one velocity change `e`: the one asked for or, across a jump of T*, one a rounding error of
+the move away, when every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T` (`specs.Aside`). For this one `e` it says:
+
+* `LeastAt`: `e` has a least time, at most 7000 s, and T is that time up to rounding.
+* `ExactAt`: real phase times that reach the target exactly and sum to T*, and each returned word is
   its phase time rounded down, so the next word is already above it. `under` in
   [Bridge.antt](proofs/Bridge.antt) proves that strict part from the search's `Bracket`.
-* `pinned` (`specs.Pinned`): the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
+* `PinnedAt`: the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
 
 ## Arithmetic
 
@@ -141,3 +145,21 @@ The comparison with Ruckig over the current range is in [docs/ruckig-comparison.
 from the earlier corpus and its narrower range. On it, T* evaluated at 100 decimal digits after an exact branch decision, divided by the binary64 spacing
 at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1 × 10¹⁵ ulp for Ruckig
 (`vs00162_zero_collapse`, returning zero for approximately `10⁻¹⁶ s`).
+
+## Near a jump of `T*`
+
+Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
+for a velocity change `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
+its contract. `ramps::guess::aside` estimates in floating point whether the velocity change lies just past the jump, and nothing is
+claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, the velocity change of the direct ramp rounded to the
+next word away from 0 (`ramps::jump::ramp_word`, unproved; the tests below check it), and takes that answer only if these exact tests pass:
+
+* `ramps::jump::closes`: the direct ramp lies between the asked velocity change and `e` (`Jump`, compared as `2 j d` against
+  `(b + c)|c - b|`), the two are at most `2⁻⁴⁹` of the two ends and `2⁻¹⁰` of the asked velocity change apart (`Rounding`), and the phases and `e` lie within
+  the end tolerance of it.
+* The ramp also lies between `e` and the next word on the side of the asked velocity change, so `e` is the ramp's own velocity change, rounded.
+* `ramps::jump::saves`, twice: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time, and shorter than the answer for
+  that next word. So the least time jumps there by that much.
+
+The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one: the spec tells what the two before it let through. The wrong programs are in
+[`elsewhere.rt`](../../tests/attacks/velocity_state/src/elsewhere.rt) and [`two_ends.rt`](../../tests/attacks/velocity_state/src/two_ends.rt).

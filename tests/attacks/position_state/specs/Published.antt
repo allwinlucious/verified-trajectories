@@ -1,0 +1,55 @@
+-- The clauses of position_state as they were published at commit 6394ac6. An answer could stand for any displacement e
+-- within the end tolerance of d, which grows with the speed limit, if the least time for d is 2⁻¹⁰ longer. No clause asked
+-- for a jump of the least time between the two.
+from Rattle.position_state.specs use Exactly, ExactAt, F, Inputs, LeastAt, PinnedAt, Profile, Refused, Safe, value
+from Rattle.position_state.specs.Motion use Changes, TooLong
+from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
+from Rattle.ramps.specs use reach, Room, span, Within2
+from RattleGenerated.Prelude use Err, Lift, Ok, Result, ℕ, ⊤, ◌≡◌, Bool
+from Prim.Native.Nat use ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from std.Logic use ◌⊎◌
+
+-- The displacement e lies within the end tolerance of d, and every motion over d itself takes longer
+-- than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside d e v0 vf a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
+
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf a j p = (e : ℚ) × Aside d e v0 vf a j p × LeastAt e v0 vf a j p
+
+abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest d v0 vf a j p = FastestAt (value d) v0 vf a j p
+
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer d v0 vf a j (Ok p) =
+    Inputs d v0 vf a j × Safe d v0 vf a j p × Fastest d v0 vf a j p
+Answer d v0 vf a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf a j))
+Answer d v0 vf a j (Err TrajectoryDuration) =
+    Inputs d v0 vf a j × Refused d v0 vf a j
+
+abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt d v0 vf a j (Ok p) =
+    (e : ℚ) × ((e ≡ d) ⊎ Aside d e v0 vf a j p)
+    × LeastAt e v0 vf a j p × ExactAt e v0 vf a j (Ok p) × PinnedAt e v0 vf a j (Ok p)
+WordsAt d v0 vf a j (Err _) = Lift ⊤
+
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf a j r = WordsAt (value d) v0 vf a j r
+
+-- The phases p end within the tolerance of d, which is not 0, and so does e lie within it.
+abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℕ × ℕ × ℕ → Type 0
+Closes d e b a k p =
+    (d ≡ Q.𝟘 → ⊥)
+    × ((m : ℚ) × Room a (span p) m
+       × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m × Within2 e d m)
