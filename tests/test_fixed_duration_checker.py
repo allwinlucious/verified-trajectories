@@ -2,6 +2,8 @@
 import contextlib
 import io
 import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from fractions import Fraction as Q
@@ -187,6 +189,18 @@ class Checker(unittest.TestCase):
         for why, (answers, ruckig) in wrong.items():
             with self.subTest(why):
                 self.assertFalse(compare(answers, ruckig))
+
+    def test_a_wrong_answer_fails_under_every_option_of_python(self):
+        script = Path(__file__).with_name("check_fixed_duration.py")
+        with tempfile.TemporaryDirectory() as folder:
+            cases, results = Path(folder) / "cases", Path(folder) / "results"
+            cases.write_text("f0 fixed 2.0 0.0 0.0 1.0 1.0 1.0 4.0\n")
+            for answer, options, expected in (("0 1 0 1 0 1", (), 0), ("0 1 0 1 0 2", (), 1),
+                                              ("0 1 0 1 0 1", ("-O",), 1), ("0 1 0 1 0 2", ("-O",), 1)):
+                results.write_text(f"f0 ok {answer}\n")
+                with self.subTest(answer=answer, options=options):
+                    run = subprocess.run([sys.executable, *options, script, "check", cases, results], capture_output=True)
+                    self.assertEqual(run.returncode, expected, run.stdout)
 
     def test_cases_are_deterministic(self):
         self.assertEqual(repr(fixed_cases(200)), repr(fixed_cases(200)))
