@@ -219,8 +219,8 @@ controller of zero bytes is refused by `update` and `stop`.
   rounding stated in [brake-1dof.md](brake-1dof.md); it takes at most `v_max/a_max + 2 a_max/j_max`; and where its
   phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. The same
   errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
-  `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷² j_max` with `a1` the acceleration after the first phase, and
-  `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷²`; and the stop ramps at the full `j_max`, holds, and ramps back at full
+  `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
+  `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
   `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
