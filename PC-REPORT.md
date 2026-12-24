@@ -23,6 +23,7 @@ All nine crates proved natively on x86-64 at f71432f, before any change.
 | position_jerk_state | stands still for 2 s (d 4.76837158203125e-7, v 536870912, a 1, j 1.9073486328125e-6, rest to rest) | `arrives`, `rounded` |
 | position_jerk_state | refuses a move of exactly 7000 s (d 7000, v0 = vf = v = 1) | `rounded` |
 | position_jerk_general | stands still for 2⁻⁵ s (D 2⁻²⁰, V = A = 2²⁹, J 1, rest to rest), for `fastest` and `fastest_between` | `found`, `precise` |
+| scurve (second round) | stands still for a change below 2⁻⁹⁰⁰ m/s: 0 to 2⁻⁹⁰¹ with a = j = 1, for `fastest` and for `with_duration` in 1 s | `full`, `paced`, `measured` |
 
 velocity: the end velocity may miss by 1e-8 m/s for any change. The new clauses fix the acceleration and bound the end
 error by `3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`. The real program meets them, and both wrong answers are proved to break them.
@@ -38,19 +39,41 @@ the speeds of the move itself, and `rounded` and `found` fix the answer word by 
 In every case the wrong answers are proved to break the new clauses. No solver algorithm changed.
 As a control for velocity, `idle` with the clause `even` in its own contract no longer builds.
 
-## No hole found
+## Second round: the contracts as strengthened
 
-scurve: proved to be refused as published, on one input each: standing still, a jerk that does nothing, twice the jerk
-limit, `None` or a refusal where there is an answer, a valid input called invalid. The slower motion was checked by
-reading only: `Optimal` bounds the duration on both sides.
+Attacked again at HEAD, with proofs instead of reading. One more hole was found, in scurve, where the first round had found
+none; it is far below what a machine can notice. Every other wrong answer tried is refused.
+
+| Crate | Proved in AnTT |
+|---|---|
+| velocity | `fastest` admits only the program's own answer; `with_duration` too when the exact acceleration is within the limits |
+| scurve, brake | no answer slower than (1 + 2⁻⁴⁹) T plus an underflow term |
+| velocity, scurve, brake | no refusal when the least duration is at most 7000 s; `ErrorInvalidInput` exactly for invalid input (velocity and scurve: in `run_case`) |
+| brake | reversed jerks (twice the speed at the end) meet every clause of f71432f and `full_jerk`; only `stops` refuses them |
+| position_jerk | false refusals, slower motions, limits, wrong direction, ramp swapped with hold or cruise |
+| multi_axis | false refusals, slower motions, a joint over its limit, and joints missing, extra or swapped; `together` has no slack at 7000 s, `straight` only the 1.6e-12 s of the spec |
+| velocity_state, position_state, position_jerk_general | exactly one result per input meets the contract |
+| position_jerk_state | one result per input, except a hold of at most 2⁻⁵⁰ of its rise, and two ways to write a direct ramp |
+
+What is still open or loose. In the first two, every limit and target holds:
+
+- position_jerk: phase times can be traded where the duration is flat (one example: a ramp 1.46 % shorter). Not proved.
+- multi_axis `together`: a faster joint may start harder than the program does (example: 2.89 instead of 0.1 m/s², limit 100).
+- position_jerk_general: `optimal` and `precise` alone admit a row with swapped jerks that misses by 2⁻²² of the move; proved,
+  and `found` refuses it.
+- scurve: the spec now asks for one profile for a requested duration (longest ramps, lowest jerk), where it allowed several.
+  For tiny changes over long durations the needed jerk rounds to 0 and the program uses 1e-300, so it overshoots by up to
+  1.2e-293 m/s. That is in the spec now.
 
 ## Tests
 
 After all merges, natively in Docker: every crate and program (`bazel build //...`), every attack package, and CI's query for
 unproved modules, axioms and proof-skipping targets (none). Range checks on the native binaries: brake 17,295 cases and
 24 edges, velocity_state and position_state (`-n 1500` and the edges), position_jerk_state and position_jerk_general
-(`-n 800`), multi_axis 4,040 cases; no failures. The checkers had the same loose tolerances as the contracts for
-position_jerk, multi_axis, brake and the moving-state solvers; they now also check against the move itself.
+(`-n 800`), multi_axis 4,040 cases; no failures. After the second round, again all crates, attacks, the query and the unit
+tests, and range checks of velocity, scurve and position_jerk (`-n 3000`); no failures.
+The checkers had the same loose tolerances as the contracts for position_jerk, multi_axis, brake, scurve and the
+moving-state solvers; they now also check against the move itself.
 All unit tests pass but one: `test_benchmark.py` expects "emulated" and this machine is native. That file was not changed.
 
 ## Known gaps
@@ -65,6 +88,6 @@ All unit tests pass but one: `test_benchmark.py` expects "emulated" and this mac
 
 ## Not done
 
-- No second round of attacks against the strengthened contracts.
-- Outside position_jerk_general, a slower motion and a false refusal were mostly checked by reading only.
-- brake with reversed jerks (speeds up to about 2 v0) looks admissible under the old contract; it was not built.
+- Hold swapped with cruise in position_jerk was checked by reading only.
+- motion and position were not attacked (left to the other agent).
+- What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
