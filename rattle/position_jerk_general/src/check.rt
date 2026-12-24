@@ -4,6 +4,8 @@ use ramps::near::{self, N};
 use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
 ghost { from Rattle.ramps.specs use Known };
+ghost { from std.Option use some };
+ghost { from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -20,12 +22,72 @@ fn finite(x: u64) -> bool
     x % 9223372036854775808 < 9218868437227405312
 }
 
+// The checks below try enclosures first and take exact numbers where those don't tell.
+#[total]
+#[inline]
+fn below(x: &N, y: &N) -> Option<bool>
+    ensures { result ≡ some true → x.now ≼ y.now }
+    ensures back { result ≡ some false → y.now ≺ x.now }
+{
+    near::at_most(x, y)
+}
+
+#[total]
+fn limit_seen(x: u64) -> Option<bool>
+    ensures { result ≡ some true → specs.Limit x }
+    ensures back { result ≡ some false → ¬ (specs.Limit x) }
+{
+    let v = near::decode(x);
+    if !below(&near::constant(4722366482869645, 72), &v)? {
+        return Some(false);
+    }
+    Some(!below(&near::constant(1000000000, 0), &v)?)
+}
+
+#[total]
+fn within_seen(x: u64, a: u64) -> Option<bool>
+    ensures { result ≡ some true → specs.Within x a }
+    ensures back { result ≡ some false → ¬ (specs.Within x a) }
+{
+    let v = near::decode(x);
+    if !below(&v, &near::decode(a))? {
+        return Some(false);
+    }
+    below(&near::minus(near::decode(a)), &v)
+}
+
+#[total]
+fn turns_seen(u: &N, b: &N, v: &N, j: &N) -> Option<bool>
+    ensures { result ≡ some true → specs.Turns u.now b.now v.now j.now }
+    ensures back { result ≡ some false → ¬ (specs.Turns u.now b.now v.now j.now) }
+{
+    let o = near::constant(0, 0);
+    let two = near::times(&near::constant(2, 0), j);
+    let top = near::times(&two, v);
+    let x = near::times(&two, u);
+    let bb = near::times(b, b);
+    if below(&o, b)? {
+        if !below(&near::plus(&x, &bb), &top)? {
+            return Some(false);
+        }
+    }
+    if below(b, &o)? {
+        if !below(&near::minus(top), &near::sub(&x, &bb))? {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 // A limit in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
 #[total]
 fn limit(x: u64) -> bool
     ensures { result ≡ true → specs.Limit x }
     ensures back { result ≡ false → ¬ (specs.Limit x) }
 {
+    if let Some(r) = limit_seen(x) {
+        return r;
+    }
     let v = decode(x);
     if !at_most(&constant(4722366482869645, 72), &v) {
         return false;
@@ -39,6 +101,9 @@ fn within(x: u64, a: u64) -> bool
     ensures { result ≡ true → specs.Within x a }
     ensures back { result ≡ false → ¬ (specs.Within x a) }
 {
+    if let Some(r) = within_seen(x, a) {
+        return r;
+    }
     let v = decode(x);
     if !at_most(&v, &decode(a)) {
         return false;
@@ -71,6 +136,33 @@ fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     true
 }
 
+// The same for the state at the start, and for the one at the end read backwards.
+#[total]
+fn removable(u: u64, b: u64, w: u64, f: u64, v: u64, j: u64) -> bool
+    ensures {
+        result ≡ true → specs.Turns (specs.value u) (specs.value b) (specs.value v) (specs.value j)
+            × specs.Turns (specs.value w) (qneg (specs.value f)) (specs.value v) (specs.value j)
+    }
+    ensures back {
+        result ≡ false → ¬ (specs.Turns (specs.value u) (specs.value b) (specs.value v) (specs.value j)
+            × specs.Turns (specs.value w) (qneg (specs.value f)) (specs.value v) (specs.value j))
+    }
+{
+    let nv = near::decode(v);
+    let nj = near::decode(j);
+    let first = match turns_seen(&near::decode(u), &near::decode(b), &nv, &nj) {
+        Some(r) => r,
+        None => turns(&decode(u), &decode(b), &decode(v), &decode(j)),
+    };
+    if !first {
+        return false;
+    }
+    match turns_seen(&near::decode(w), &near::minus(near::decode(f)), &nv, &nj) {
+        Some(r) => r,
+        None => turns(&decode(w), &minus(decode(f)), &decode(v), &decode(j)),
+    }
+}
+
 // The checks on everything but the displacement.
 #[total]
 fn admit(u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
@@ -86,12 +178,7 @@ fn admit(u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> bool
     if !within(u, v) || !within(w, v) || !within(b, a) || !within(f, a) {
         return false;
     }
-    let du = decode(u);
-    let db = decode(b);
-    let dw = decode(w);
-    let dv = decode(v);
-    let dj = decode(j);
-    turns(&du, &db, &dv, &dj) && turns(&dw, &minus(decode(f)), &dv, &dj)
+    removable(u, b, w, f, v, j)
 }
 
 // The answer over enclosures, or nothing when they don't tell.

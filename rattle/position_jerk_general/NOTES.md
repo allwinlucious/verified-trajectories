@@ -61,6 +61,16 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
 
+### Enclosures first
+
+The solver is there twice. [`near_model.rt`](src/near_model.rt) and [`near_solve.rt`](src/near_solve.rt) are [`model.rt`](src/model.rt) and
+[`solve.rt`](src/solve.rt) over the [enclosures of `ramps`](../ramps/NOTES.md#enclosures): 128-bit integers with an error bound. Each function
+computes the same one of `specs/` as its exact twin, or answers `None` as soon as a comparison is not known. [`check.rt`](src/check.rt) asks them first (`quick`)
+and takes the exact solver (`slow`) after a `None`. The input checks do the same.
+
+**Nothing in the contracts depends on it.** `quick` promises `Known`: no answer, or the one that `specs.solve` defines. So `Answer` is proved as
+before, and the output cannot depend on which of the two answered.
+
 ### Guesses
 
 [`guess.rt`](src/guess.rt) solves the regime's closed form in floating point with about twice double precision. The
@@ -79,7 +89,7 @@ is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
 
 [`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
 input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
-numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)).
+numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enclosures of them.
 
 | Module | Theorem |
 |---|---|

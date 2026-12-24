@@ -7,10 +7,12 @@ arithmetic and their search for the three phase durations are one library. The j
 | File | What it holds |
 |---|---|
 | [src/nat.rt](src/nat.rt) | exact dyadic rationals, proved |
+| [src/near.rt](src/near.rt) | enclosures of such numbers in 128-bit integers, proved |
+| [src/exact.rt](src/exact.rt) | the exact number behind an enclosure, for the proofs only: it takes no space at run time, proved |
 | [src/limbs.rt](src/limbs.rt) | sums, differences, products and comparisons of vectors of 64-bit limbs, proved |
 | [src/motion.rt](src/motion.rt) | the exact 7000 s test and the search for each phase duration, proved |
 | [src/guess.rt](src/guess.rt) | floating-point guesses, **nothing claimed** |
-| [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked` |
+| [specs/Lib.antt](specs/Lib.antt) | the decoding of a binary64 word, `Bracket` and `Picked`, what an enclosure says (`Close`) and an answer that may be missing (`Known`) |
 
 ## Arithmetic
 
@@ -33,6 +35,28 @@ guesses, with nothing claimed.
 
 The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,
 [Values.antt](proofs/Values.antt) says what these mean for rationals, and [Lib.antt](proofs/Lib.antt) applies both to the program.
+
+## Enclosures
+
+A number `N` of [near.rt](src/near.rt) is `± m · 2^up / 2^down` with `m` below `2^125`, and a bound `k`: the exact number is at most `k` units
+away. From `k = 2^126` on, nothing is known. Decoded words and small constants have `k = 0`. A product or a sum that gets too long is cut to 125 bits, and `k` grows
+by what that loses. No operation allocates or loops.
+
+`at_most` answers `Some(true)`, `Some(false)` or `None` for *not known*. It is never wrong, which is all that is promised. That it seldom says `None` is measured.
+
+**The proofs see exact numbers.** Each `N` also carries the exact number that it stands for (`Exact`), which has a value in the proofs and no
+bytes in the program. So the contracts read like those of the exact arithmetic,
+
+    plus      ensures { result ≡ x.now ⊞ y.now }
+    times     ensures { result ≡ x.now ⊠ y.now }
+    at_most   ensures { Known result (qleb x.now y.now) }      Known r x = (r ≡ none) ⊎ (r ≡ some x)
+
+and code over enclosures is proved almost as if it were exact. Only the inside of `near.rt` deals with `m`, `k` and rounding ([Near.antt](proofs/Near.antt)).
+
+The proof found a mistake that no test case had shown: in a sum of numbers of very different size, a bound that means *nothing known* could be shifted
+down into one that means something.
+
+`position_jerk_general` tries these first and takes the exact numbers where the answer is `None`.
 
 ## Search
 
