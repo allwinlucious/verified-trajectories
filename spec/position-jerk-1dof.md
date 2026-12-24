@@ -26,7 +26,9 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 
 1. **Within limits:** velocity, acceleration and jerk stay within their limits.
 2. **Rest to rest:** velocity and acceleration are 0 at both ends.
-3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)` in `f64` (relative to `D`, with a `1e-8` floor for small moves).
+3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)`, compared over the reals. The `1e-8` floor is the whole bound for
+   every `D` below about `1.1e7`, so for a short move it says little: for `0 < D < 1e-8` the contract also allows a
+   profile with `k = 0`, which does not move and lasts `T*`.
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
 ## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP: 7-phase jerk-limited)
@@ -120,7 +122,7 @@ The optimality proof, proved in AnTT as `specs.Optimal`, part of the contract `o
    `σ³` (`σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`), and `Optimality.Moves-scale` scales admissible motions by `σ`
    in both directions to bound `|T − T*| ≤ (σ − 1) T*`.
 
-Over the reals, the optimal profile has `k = j_max` for `D > 0`, `r = min(a_max/j_max, sqrt(vp/j_max))`,
+Over the reals, the optimal profile has `k = j_max` for `D > 0` (the contract states only `k ≤ j_max`), `r = min(a_max/j_max, sqrt(vp/j_max))`,
 `h = max(0, vp/a_max - r)` and `c = max(0, D/v_max - t_r(v_max))`, where `vp` is the peak velocity of the section
 "The fastest motion".
 

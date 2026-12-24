@@ -242,6 +242,10 @@ quantization by up to thousands of times in the wide-limit sample; at
 An input whose least duration exceeds `7e3 s` is rejected with
 `ErrorTrajectoryDuration` instead of returning a profile.
 
+The position allowance scales with `v_max` and `T`, not with the move: for a
+short move under a large velocity limit it can exceed the displacement itself,
+and then this clause says nothing about where the motion ends.
+
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.

@@ -208,7 +208,13 @@ accumulate binary64 grid quantization of order `a_max·T`, which that old
 formula missed by up to thousands of times in the wide-limit sample; at
 `a_max = 1e9, T = 7e3` the new allowance is about `0.00622 m/s`
 (`docs/wide-limit-bounds.md`). An input whose least duration exceeds `7e3 s` is
-rejected with `ErrorTrajectoryDuration` instead of returning a profile. Phase
+rejected with `ErrorTrajectoryDuration` instead of returning a profile.
+
+The velocity allowance scales with `a_max` and `T`, not with the change asked
+for: for a small change under a large acceleration limit it can exceed the
+change itself, and then this clause says nothing about where the velocity ends.
+
+Phase
 times are rounded down, so an accepted profile's `T` never exceeds `T*`, nor
 therefore `7e3`.
 

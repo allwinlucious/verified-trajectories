@@ -9,7 +9,7 @@ Tool: [tools/lean_to_antt/](../tools/lean_to_antt/) — a script plus a
 linux/amd64 Dockerfile. The input file lists one fully qualified theorem
 name per line from the imports of `lean/Trajectories.lean`. Names must be
 dotted, with only ASCII letters, digits, underscores and apostrophes in
-each component. The dump found all 126 names in `lean/scripts/CheckAxioms.lean`.
+each component. The dump found all 126 names that `lean/scripts/CheckAxioms.lean` listed at the time of the trial.
 The trial translated and checked three of them together, `fastest_isLeast`,
 `BlendAstra.rate_isLeast` and `BlendAstra.Rate.cross` (PASSED, 37,210 declarations).
 

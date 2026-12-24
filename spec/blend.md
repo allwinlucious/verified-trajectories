@@ -98,7 +98,8 @@ a polynomial inequality in `q` and `k`, written as a sum of nonnegative terms.
 
 **The `θ ≤ 120°` condition is sharp.** On the circle `|v| = 1` the weight is `1 − cos φ`. Moving inward by `δ` changes
 the cost density by `δ (2 cos φ − 1)`, which is negative for `|φ| > 60°`. So for `θ > 120°`, slowing a little in
-the middle of each arc is strictly faster, even when the zone is huge (`BlendSharp.zone_not_optimal`; both directions
+the middle of each arc is strictly faster, however large the zone, once it has room for the slowdown,
+`(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`, with `L1, L2 ≥ r` (`BlendSharp.zone_not_optimal`; both directions
 together are `zone_isLeast_iff_le_two_pi_div_three`). Numerically (the removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`), the
 full-speed blend loses 0.9% of `V/A` at 165° and 1.45% at 170°, the same at every zone radius. In that regime the
 optimal velocity curve leaves the circle: in velocity space the cost `(1 − ⟨v, e⟩)|dv|` has catenaries as
@@ -106,8 +107,8 @@ geodesics.
 
 ### The fastest blend above 120°
 
-For `θ > 120°` the fastest blend through a zone the turn fits in still crosses at full speed along the bisector,
-but it slows down for the start and end of the turn. In velocity space (units `V = A = 1`):
+Computed, not proved: for `θ > 120°` the fastest blend through a zone the turn fits in still crosses at full speed along
+the bisector, but it slows down for the start and end of the turn. In velocity space (units `V = A = 1`):
 
 1. Brake on `AB` to speed `q0`.
 2. Follow the catenary `1 − v_x = C cosh((v_y − y0)/C)` from `q0 u0` until it touches the full-speed circle
@@ -132,9 +133,9 @@ extra time `(V/A) D(θ)` is
 velocity space on a grid, and the direct minimum-time solution of the whole motion (both by removed scripts, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`). The
 catenary values are below both by about 1e-4, their discretization error.
 
-**Stopping is not faster.** Stopping at `B` is an allowed blend, so the optimum is never slower than it, and it is
-strictly faster: the natural stop-and-go plan costs `1 + θ/2 − sin(θ/2)`, more than `D(θ)` at every angle, and the
-optimum never slows below 0.86 `V`, even at 178°. Only as the zone shrinks to a point does the fastest blend tend to
+**Stopping is not faster.** Stopping at `B` is an allowed blend, so the optimum is never slower than it, and the computed
+optimum is strictly faster: the natural stop-and-go plan costs `1 + θ/2 − sin(θ/2)`, more than the computed `D(θ)` at
+every angle, and that optimum never slows below 0.86 `V`, even at 178°. Only as the zone shrinks to a point does the fastest blend tend to
 a stop.
 
 Not proved: optimality of the catenary blend needs a calibration built from the field of catenaries, which has no
@@ -142,7 +143,10 @@ known closed form. The lower bound `zone_lower_bound` is proved only for `θ ≤
 
 ### Tight zones: slow down first
 
-If `r < ρ tan(θ/2)`, a full-speed turn doesn't fit in the zone, and the motion must slow down before the corner. At `r = 0` the motion must stop at `B` and turn on the spot. Turning takes time even at rest, because the
+If `r < ρ tan(θ/2)`, the full-speed blend of the theorem above does not fit in the zone. That every motion must then slow
+down is not proved up to that radius, and a full-speed path that loops inside the zone is not ruled out. It is proved in a
+smaller zone: when `r < V² sin²(θ/2) / (2A (1 + sin(θ/2)))`, every jerk-limited motion is already below full speed before
+it first enters the zone (`BlendAstra.tight_disk_slows`, legs longer than `r`). At `r = 0` the motion must stop at `B` and turn on the spot. Turning takes time even at rest, because the
 heading is continuous, so the time is an infimum that no motion reaches. So `r > 0` throughout.
 
 **Upper bound (the slow arc).** Brake on `AB` to the speed `q_b = sqrt(A r / tan(θ/2))`, turn on the single arc of
@@ -151,7 +155,7 @@ enough to brake and to speed up, `L1 − r, L2 − r ≥ (V² − q_b²)/(2A)`:
 
     T_slow = (L1 + L2 − 2r) / V + (V − q_b)² / (A V) + θ q_b / A
 
-**Lower bound.** The calibration above holds for every motion, whatever `r`, and gives
+**Lower bound**, proved for `θ ≤ 120°`. The calibration above holds for every motion, whatever `r`, and gives
 `T ≥ (L1 + L2 − 2r + 2 r c)/V + (V/A)(θ − 2s)`. For tight zones it is weak. A second bound uses the zone's size:
 in the zone the velocity must swing from `q0 u0` to `q1 u1`, which takes at least `|q1 u1 − q0 u0| / A`, while the
 chord is only `2 r c` long. With the braking cost `(V − q)²/(2A)` on each leg, every motion has
@@ -239,18 +243,20 @@ numerical tools in `tools/` work in their stated units over the reals.
 - Proved in Lean with the jerk limit, [`Trajectories.BlendJerk`](../lean/Trajectories/BlendJerk.lean), in the general
   model of [`BlendAstra`](../lean/Trajectories/BlendAstra.lean) (Cartesian motion with speed, acceleration and jerk
   limits; a zone that allows revisits, reversals and stops; a heading that is rate-limited even at rest):
-  - `jerkZone_lower`: every jerk-limited zone blend takes at least `zoneTime`, the speed-and-acceleration optimum.
-    The proof is the velocity-space calibration, which depends only on the velocity, so revisits don't matter.
+  - `jerkZone_lower`: for `θ ≤ 120°` and `r ≤ L1, L2`, every jerk-limited zone blend takes at least `zoneTime`, the
+    full-speed time without the jerk limit (the speed-and-acceleration optimum when the turn fits the zone). The proof is the velocity-space calibration, which depends only on the velocity, so revisits don't matter.
   - `jerkZone_bracket`: the largest of that bound and two from `BlendAstra` (the zone-size bound and the time to
     reverse the sideways velocity under the jerk limit).
   - `jerkRate_lower`, `jerkRate_lower2`, `jerkRate_bracket`: the same for the turn-rate scenario, via a bridge
-    from the Cartesian model with a heading to the speed-and-heading model, plus `θ/ω ≤ T`.
+    from the Cartesian model with a heading to the speed-and-heading model, plus `θ/ω ≤ T`. `jerkRate_lower` needs equal
+    legs and `V/ω ≥ V²/A` or `θ ≤ 120°`; `jerkRate_lower2`, its own condition on the direction of the straight.
 - Proved in Lean, the upper bound with the jerk limit, [`Trajectories.BlendJerkUpper`](../lean/Trajectories/BlendJerkUpper.lean):
   - `jerkZone_upper`: a blend that never slows down is feasible. It runs at speed `V` throughout, and in each
     half-turn its turn rate rises linearly from 0 to `A/V` at slope `k = √((J/V)² − (A/V)⁴)`, holds, and falls back,
     so `|a| ≤ A` and `|j| = V√(w'² + w⁴) ≤ J`. Hypotheses: `J > A²/V`, the half-turn reaches the cap
     (`(A/V)·τ ≤ θ/2`, `τ = (A/V)/k`), and the zone has room, `V·(θ/(2A/V) + τ) < r cos(θ/2)`.
-  - `jerkZone_bracket2`: the least time lies in `[zoneTime, zoneTime + E]`, and the upper end is attained.
+  - `jerkZone_bracket2`: under the hypotheses of `jerkZone_upper` and `θ ≤ 120°`, the infimum of the times lies in
+    `[zoneTime, zoneTime + E]`, and some blend takes `zoneTime + E`. That some blend takes the infimum is not proved.
   - `jerk_gap_le`: `E ≤ τ(1 − cos(θ/2))`; for `J ≥ 2A²/V` that is at most `(2A/J)(1 − cos(θ/2))`.
   - `jerkRate_upper`, `jerkRate_bracket2`: the same for the turn-rate scenario, with `ρ = max(V/ω, V²/A)`.
 - Independent attempt ([`docs/blend-astra.md`](../docs/blend-astra.md)): exact jerk-limited optima for a family with
@@ -267,4 +273,4 @@ numerical tools in `tools/` work in their stated units over the reals.
   than `zoneTime` (a mirrored polynomial inward bump on the arc beyond 60°). So the 120° threshold is exact.
 - Computed, not proved: the fastest blend above 120° (catenaries), by a removed blend script (in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`).
 - Open: a proof that the full-speed construction is the exact jerk-limited optimum (the real problem; proved to within
-  `τ(1 − cos(θ/2))`); the exact optimum for tight zones; a proof of the catenary blend's optimality above 120°. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.
+  `τ(1 − cos(θ/2))` under the hypotheses above); the exact optimum for tight zones; a proof of the catenary blend's optimality above 120°. The speed-and-acceleration results above are its lower bounds and its `J → ∞` limit.

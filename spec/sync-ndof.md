@@ -190,20 +190,25 @@ only the standard axioms (`scripts/CheckAxioms.lean`):
 - `sync_isLeast_of_rest` and `tSync_eq_max_of_rest`: rest to rest,
   `T_sync = maxᵢ T*ᵢ`.
 
+Proved in `lean/Trajectories/ManyAxes.lean`:
+
+- `sync_exists_isLeast`: the directional conditions on every axis make the
+  intersection nonempty, so `T_sync` exists and is its least element.
+- `blocked_jerk_common`: `maxᵢ T*ᵢ ≤ T_sync` can be strict (the two-axis
+  example above).
+
 Not proved:
 
-- **Since proved** in `lean/Trajectories/ManyAxes.lean`: the directional
-  conditions on every axis make the intersection nonempty
-  (`sync_exists_isLeast`), and `maxᵢ T*ᵢ ≤ T_sync` can be strict
-  (`blocked_jerk_common`, the two-axis example above).
 - **A closed form for `T_sync`.** There is no formula for the least common
   duration in general, and no claim that it is a root of any particular
   per-axis equation. The one-axis closed form (`tClosed`, the least
   envelope root) does not by itself give a common closed form, precisely
   because of blocked intervals. The reference in the next section is a
   numerical candidate scan, not a closed form and not a proved algorithm.
-- **A Rattle crate or float bounds.** None is built for this phase. A
-  numerical reference implementation and a Ruckig comparison are built
+- **A program for nonzero end accelerations, with float bounds.** For zero
+  end accelerations [`moving_axes`](../rattle/moving_axes/) is built, proved
+  against [fixed-duration.md](fixed-duration.md). A numerical reference
+  implementation and a Ruckig comparison cover the general case
   (next section).
 
 ## Ruckig comparison

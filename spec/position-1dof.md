@@ -32,7 +32,8 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 
 1. **Within limits:** the profile's velocity stays in `[0, v_max]`, and its acceleration in `[−a_max, a_max]`.
 2. **Rest to rest:** it starts and ends at velocity 0.
-3. **Covers the distance:** it covers exactly `D` over the reals, and within `P_TOL` in `f64`.
+3. **Covers the distance:** within `P_TOL(D)`, compared over the reals. The ideal profile of *The fastest motion* covers
+   exactly `D`; the returned binary64 fields do so only to that bound, and for `0 < D < 2⁻⁷⁴` they do not move at all.
 4. **Time-optimal:** no motion within the limits covers `D` in less than `T*`.
 
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).

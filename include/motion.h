@@ -72,7 +72,8 @@ typedef struct {
 /* Plans a motion from input->current to input->target under input->limits: the solver for the
  * input answers, under its proved contract. It is proved that what motion_sample returns for
  * the answered motion stays within the limits and ends on the target, within stated bounds:
- * "The first version" in spec/library-and-online-loop.md. */
+ * "The first version" in spec/library-and-online-loop.md. The speed limit is one of them in
+ * MOTION_POSITION only: MOTION_VELOCITY does not read v_max. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.

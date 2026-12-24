@@ -63,7 +63,9 @@ target error and least time. Its durations agree within a factor `1 + 2⁻⁵²`
 
 ## How close to the least time
 
-`T` is the returned duration and `T*` the least time of any motion within the limits. Each bound is part of the
+`T` is the duration of the returned profile: its `t` field (`velocity`, `position`, `scurve`), or else the exact sum
+of its phase lengths, a real number that need not be a binary64 one. `T*` is the least time of any motion within the
+limits. Each bound is part of the
 contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
 `multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
 `fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `run_case` (used
@@ -84,6 +86,31 @@ For `multi_axis`, `T'` is the duration of any motion of all the axes (`together`
 (`straight`). The second term of each bound matters only for durations near the smallest binary64 numbers. The relative
 parts are rounded up.
 
+## How close to the target
+
+The duration bounds above are relative to the least time. What the contracts say about where the motion ends is looser,
+and mostly scaled by the limits, not by the size of the move. `T` is the duration, `v_max` and `a_max` the limits. Where
+"plus underflow" stands, a term near the smallest binary64 numbers is left out.
+
+| Solver | The end, as the contract states it |
+|---|---|
+| `velocity` | `v0 + a·t − vf`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` |
+| `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` |
+| `scurve` | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰` |
+| `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` |
+| `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow |
+| `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` |
+| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` |
+| `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow |
+| `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact |
+| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact |
+| `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance |
+
+So for a small move these allowances can be larger than the move. For `position_jerk` with `D` below `1e-8`, and for
+`multi_axis` axes within its allowance, the contract permits an answer that does not move; for the four solvers of
+moving states the same holds when the move is small beside limit times duration. The
+[tests](reproduce.md) check the returned answers, which is evidence, not proof.
+
 ## One contract in words: velocity control
 
 The contract of [`spec/velocity-1dof.md`](../spec/velocity-1dof.md), over IEEE 754 binary64 and exact rationals:
@@ -95,8 +122,8 @@ The contract of [`spec/velocity-1dof.md`](../spec/velocity-1dof.md), over IEEE 7
   same bound; and it returns a profile whenever the exact quotient `(vf − v0)/t_f` is within the limits.
 
 The proofs ([`rattle/velocity/proofs/`](../rattle/velocity/proofs/)) bound every rounding, underflow included.
-`bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem carried into
-AnTT: `fastest`'s duration is the least over every real velocity path within the limits (`Motion.fastest_isLeast`),
+`bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem proved again in
+AnTT (by hand: no AnTT file imports a Lean proof): `fastest`'s duration is the least over every real velocity path within the limits (`Motion.fastest_isLeast`),
 and in floats it is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of that optimum; `with_duration` succeeds at any `t_f` at or above it.
 On 93,002 cases across the range and 81,079 older cases it meets every guarantee, within 0.92 ulp of the exact
 optimum.

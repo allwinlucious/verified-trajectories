@@ -2,7 +2,7 @@
 
 A proposal. A first slice of it is built: `plan`, `sample` and `duration` for one joint in
 [`rattle/motion`](../rattle/motion/), over the solver crates as they are (see *The first version* in the library
-spec). The module layout, the other functions and the moves of code below are still a proposal. It says how the nine Rattle crates in [`rattle/`](../rattle/) become one
+spec). The module layout, the other functions and the moves of code below are still a proposal. It says how the solver crates in [`rattle/`](../rattle/) become one
 library, `motion`, that does what [the library spec](../spec/library-and-online-loop.md) asks. Many axes
 ([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
 ([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.
@@ -72,7 +72,7 @@ rattle/
     brake/      protective stop
   motion/     THE LIBRARY: input, validation, planning, sampling, extrema, controller, errors
   apps/
-    motion_cli/   one text program over `motion`, for the checkers (replaces the nine main.rt)
+    motion_cli/   one text program over `motion`, for the checkers (replaces the solvers' main.rt)
     motion_loop/  verified control loop calling C++
   ffi/        C ABI shim (proved: each function gives the library's answer)
 include/motion.h, include/motion.hpp
@@ -125,7 +125,8 @@ on branch `workflow/bindings-trial-a`), and no build dependency.
 
 ## Proved and trusted, by route
 
-Contracts to prove on the public functions, none of which exist yet:
+Contracts for the public functions. `plan` and `sample` have contracts now ([what they say](library.md#what-is-proved)),
+narrower than these; `extrema`, `first_time_at` and `update` do not exist:
 
 - `plan`: `Ok` implies the input is valid, the trajectory is within limits, reaches the target within stated `E_p, E_v`
   and is time-optimal. `InvalidInput` implies the named rule is broken or no motion exists.
@@ -238,8 +239,8 @@ without a verdict, labelled as such, beside the verified control program.
 
 | Decision | Decision / recommendation |
 |---|---|
-| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is this repository's own specification. Go beyond it wherever proofs allow, never narrower at the end; all eight binaries have them |
-| **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs and all eight binaries carry the new bounds |
+| **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is this repository's own specification. Go beyond it wherever proofs allow, never narrower at the end; every one-axis binary has them |
+| **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs and every one-axis binary carry the new bounds |
 | **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |
 | **Unverified `.so`.** Ship an importable library with no verdict? | **Decided:** yes. The importable C++/Python library without a verdict ships too, labelled as such, beside the verified control program (which keeps the whole-program verdict) |
