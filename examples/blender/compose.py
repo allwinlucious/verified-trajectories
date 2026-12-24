@@ -20,7 +20,7 @@ MOTION = json.loads((BUILD / "motion.json").read_text())
 FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
 LOOKS = {"light": dict(page="#ffffff", text="#59636e", line="#1f6feb", limit="#8b949e", fill=(31, 111, 235, 26)),
          "dark": dict(page="#0d1117", text="#9198a1", line="#58a6ff", limit="#6e7681", fill=(88, 166, 255, 34))}
-QUALITY = 78                                   # of the WebP
+QUALITY = 88                                   # of the WebP
 JOINT = 0                                      # the strip shows the base joint
 FINE = 3                                       # the strip is drawn larger and scaled down
 

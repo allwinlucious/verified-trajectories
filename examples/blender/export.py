@@ -19,6 +19,7 @@ OUT = HERE.parents[1] / "build" / "blender"
 SOLVER = OUT / "solver"
 SHUTTER = 0.5                                  # share of a frame during which the shutter is open
 BEFORE, BEHIND = 3, 3                          # parts waiting on the first belt, and leaving on the second
+LAST = 0.82                                    # y where a part stops inside the second hood, out of sight [m]
 
 
 def asked():
@@ -78,7 +79,7 @@ def sample(cycle, data, t):
     tip = hand.xpos + turn @ np.array(TOOL.offset)
     moved_in, moved_out = cycle.advance("in", t), cycle.advance("out", t)
     parts = [[PICK[0], PICK[1] - k * PITCH + moved_in, PICK[2] + PART / 2, 1, 0, 0, 0] for k in range(1, BEFORE + 1)]
-    parts += [[PLACE[0], PLACE[1] + k * PITCH + moved_out, PLACE[2] + PART / 2, 1, 0, 0, 0]
+    parts += [[PLACE[0], min(PLACE[1] + k * PITCH + moved_out, LAST), PLACE[2] + PART / 2, 1, 0, 0, 0]
               for k in range(1, BEHIND + 1)]
     if t < cycle.grasped:                      # the part that this cycle moves
         mine = [PICK[0], PICK[1], PICK[2] + PART / 2, 1, 0, 0, 0]

@@ -37,7 +37,8 @@ The results are `build/blender/NAME-{light,dark}.{png,webp,gif,mp4}`, which git 
 - **No motion is made up between frames.** `export.py` samples the plan three times for each frame: when the shutter
   opens, half way, and when it closes. Blender only blurs between these. `scene.py` stops if the fingertips are more
   than 0.01 mm from where MuJoCo puts them at any of these instants.
-- **The loop closes** because all parts look alike and each belt moves on by exactly one place. The cycle begins and
+- **The loop closes** because all parts look alike and each belt moves on by exactly one place. The part
+  that leaves stops inside the second hood, out of sight. The cycle begins and
   ends at rest, and lasts an even number of frames (a pause of about 0.1 s at the end makes up the difference).
 - **After a change to the moves**, ask the binaries again with [`solve.sh`](solve.sh), which needs [the crates
   built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
@@ -54,11 +55,12 @@ pixels wide, 77 frames):
 
 | | WebP | GIF | MP4 |
 |---|---:|---:|---:|
-| Light | 0.40 MB | 1.26 MB | 0.12 MB |
-| Dark | 0.43 MB | 0.86 MB | 0.11 MB |
+| Light | 0.58 MB | 1.27 MB | 0.12 MB |
+| Dark | 0.64 MB | 0.86 MB | 0.11 MB |
 
 GIF also has only 256 colours, which shows in the soft shadows. At 1800 pixels and 25 frames a second, the WebP is
-estimated at about 3 MB for each theme.
+estimated at 4 to 5 MB for each theme (from how the small clip grows with its width and its number of
+frames).
 
 ## Sources
 
