@@ -121,8 +121,22 @@ twice as fast as the Xeon above, so compare only within this table:
 | ends of the range | 83.7 | 10.9 | **5.7** |
 | edge cases | 70.4 | 7.0 | 6.9 |
 
+On the Xeon Gold 5218 of the other tables on this page, the same three binaries and cases:
+
+| Cases | Before step three | Step three | Enclosures first |
+|---|---:|---:|---:|
+| generated states | 105 | 26.2 | **15.5** |
+| one constant-jerk interval ahead | 167 | 26.0 | **14.5** |
+| gaps, speed saturation, small moves | 94 | 26.2 | **14.6** |
+| near the changes of regime | 94 | 27.1 | **15.3** |
+| the same over the whole range | 292 | 24.1 | **14.0** |
+| least times of about 7000 s | 233 | 20.0 | **11.5** |
+| the whole accepted range | 244 | 23.2 | **13.0** |
+| ends of the range | 233 | 22.0 | **12.2** |
+| edge cases | 204 | 16.4 | **13.0** |
+
 * **Slow inputs did not get faster.** They fall back to the exact numbers after the enclosures. One minute of random search found 0.16 ms in the binary of step three and
-  0.62 ms in this one. The two searches took different paths, so this is not a comparison of the same input.
+  0.62 ms in this one; on the Xeon 0.24 and 0.97 ms. The two searches took different paths, so this is not a comparison of the same input.
 * **What was measured** is the binary whose input checks were still exact. The checks have since moved to enclosures too. That is proved, but its program has not been
   timed or compared with the earlier output yet.
 
