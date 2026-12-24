@@ -27,7 +27,8 @@ fn magnitude(x: f64) -> D
     decode(scaled.to_bits())
 }
 
-// Decides a0^2 <= 2 j (v_max - |v0|).
+// Decides |v0 + a0 |a0| / (2 j)| <= v_max: whether the speed is within the limit once the acceleration
+// is gone. With the speed `ahead` in the direction of a0, that is a0^2 <= 2 j (v_max - ahead).
 #[total]
 pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
     requires { specs.Bounded v0 a0 v_max a_max j }
@@ -37,26 +38,27 @@ pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
     if a0 == 0.0 {
         return true;
     }
+    let ahead = if a0 < 0.0 { -v0 } else { v0 };
     let square = a0 * a0;
-    let bound = (j + j) * (v_max - v0.abs());
+    let bound = (j + j) * (v_max - ahead);
     if (bound > 1e-100) & (square <= bound * 0.999999999999999) {
         return true;
     }
-    exact_headroom(v0, a0, v_max, a_max, j)
+    exact_room(ahead, a0, v_max, j)
 }
 
 // The same over the rationals. Not inlined: it would cost the common path its registers.
 #[inline(never)]
 #[total]
-fn exact_headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
-    requires { specs.Bounded v0 a0 v_max a_max j }
-    ensures { result ≡ true → specs.Headroom v0 a0 v_max j }
-    ensures back { result ≡ false → specs.NoHeadroom v0 a0 v_max j }
+fn exact_room(ahead: f64, a0: f64, v_max: f64, j: f64) -> bool
+    requires { IsFinite ahead × IsFinite a0 × IsFinite v_max × IsFinite j }
+    ensures { result ≡ true → specs.Room ahead a0 v_max j }
+    ensures back { result ≡ false → specs.NoRoom ahead a0 v_max j }
 {
-    let a = magnitude(a0);
-    let twice = plus(&magnitude(j), &magnitude(j));
-    let left = plus(&times(&a, &a), &times(&twice, &magnitude(v0)));
-    at_most(&left, &times(&twice, &magnitude(v_max)))
+    let a = decode(a0.to_bits());
+    let jerk = decode(j.to_bits());
+    let gap = sub(&decode(v_max.to_bits()), &decode(ahead.to_bits()));
+    at_most(&times(&a, &a), &times(&plus(&jerk, &jerk), &gap))
 }
 
 // With q the square of the peak acceleration and b the initial acceleration

@@ -1,0 +1,246 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌^◌, ◌≤◌ as ◌≤ₙ◌
+from RattleFloats.Ieee use Float, binary64, of_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Compare use le_iff, lt_iff
+from RattleFloats.Proofs.FloatOps use neg_val, val-zero
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, [], false, length, true, take, Some, ℕ, ⊤, ◌++◌, ◌∷◌, ◌<◌ as ◌<ₙ◌
+from RattleIntegers.Integer use pos
+from Rattle.attack_multi_axis.crate.needs use
+    wrong-asleep-loop-i-preserved-goal, wrong-asleep-returns-goal,
+    wrong-asleep_straight-asleep-requires-clause-same-goal, wrong-asleep_straight-returns-clause-answer-goal,
+    wrong-asleep_together-asleep-requires-clause-same-goal, wrong-asleep_together-returns-clause-answer-goal,
+    wrong-magnitude-returns-goal, wrong-missable-loop-q-preserved-goal, wrong-missable-returns-goal
+from Rattle.attack_multi_axis.specs.Lemmas.Sleep use
+    asleep-snoc, each-get, good-lengths, naps, straight-asleep, take-all, take-snoc, together-asleep
+from Rattle.attack_multi_axis.specs use Asleep, Dozes, Size, stopped
+from Rattle.multi_axis.specs use Any, Each, Good-joint, JointV, Longest, ProfileV, Straight, Together, mag, short
+from reals.Rational.Rat use abs, computes, leb, nat, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from native.List use get_elem?
+from native.Rat use leb→≤, ≤→leb
+from std.Bool use Bool-discrete, false≢true
+from std.List use append-nil
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers
+
+zero-finite : IsFinite (of_bits binary64 0)
+zero-finite = tt
+
+zero-val : val (of_bits binary64 0) ≡ 𝟘
+zero-val = val-zero false (pos 0)
+
+negative : (x : Float) → IsFinite x → F.lt x (of_bits binary64 0) ≡ true → val x ≤ 𝟘
+negative x finite held =
+    let below = (lt_iff x (of_bits binary64 0) finite zero-finite).0 (T_of_true _ held) in
+    lin (below & zero-val) (reify atom) unfold follows in tt
+
+-- One of the two holds.
+order : (x y : ℚ) → (x ≤ y) ⊎ (y < x)
+order x y =
+    elim (Bool-discrete (leb x y) true) [
+      | yes t ↦ inl (leb→≤ x y (T_of_true _ t))
+      | no nt ↦
+          let f : leb x y ≡ false = grind_qf only nt in
+          inr (λ le. false≢true (sym f ∙ true_of_T _ (≤→leb x y le)))
+    ]
+
+apart : (x y : ℚ) → ¬ (x < y) → y ≤ x
+apart x y never = elim (order y x) [ inl le ↦ le | inr lt ↦ absurd (never lt) ]
+
+positive : (x : Float) → IsFinite x → F.lt x (of_bits binary64 0) ≡ false → 𝟘 ≤ val x
+positive x finite held =
+    subst (λ z. z ≤ val x) zero-val
+      (apart _ _ (λ lt. false≢true (sym held ∙ true_of_T _ ((lt_iff x (of_bits binary64 0) finite zero-finite).1 lt))))
+
+pub wrong-magnitude-returns {𝓁} : wrong-magnitude-returns-goal {𝓁}
+wrong-magnitude-returns k finite =
+    elim k.if-x-lt0.branch [
+      | inl way ↦
+        let n = neg_val k.args.x finite in
+        rw way.value-is
+          (n.0, n.1 ∙ sym (Ord.abs_of_nonpos ℚ_algebra (val k.args.x) (negative k.args.x finite way.if-x-lt0.is)))
+      | inr way ↦
+        rw way.value-is
+          (finite, sym (Ord.abs_of_nonneg ℚ_algebra (val k.args.x) (positive k.args.x finite way.if-x-lt0.is)))
+    ]
+
+-- 1e-8 and 0.02 are within the old end error for a longest distance of at least 0 and 6e12.
+share : ℚ
+share = 32 // (2 ^ 53)
+
+near : val (of_bits binary64 4487126258331716666) ≤ 11 // 1000000000
+unfolding val ◌//◌
+near = unfold computes in tt
+
+far : val (of_bits binary64 4581421828931458171) ≤ share * nat 6000000000000
+unfolding val ◌//◌ share
+far = unfold computes in tt
+
+six : val (of_bits binary64 4797974003522207744) ≡ nat 6000000000000
+unfolding val ◌//◌
+six = refl
+
+share0 : 𝟘 ≤ share
+unfolding share
+share0 = unfold computes in tt
+
+near-short : (D : ℚ) → 𝟘 ≤ D → val (of_bits binary64 4487126258331716666) ≤ short D
+near-short D D0 =
+    let b : 𝟘 ≤ share * D = lin (share0 ✕ D0) (reify atom) unfold follows in tt in
+    let e : short D ≡ 11 // 1000000000 + share * D = unfold share in refl in
+    lin (near & b & e) (reify atom) unfold follows in tt
+
+far-short : (D : ℚ) → nat 6000000000000 ≤ D → val (of_bits binary64 4581421828931458171) ≤ short D
+far-short D long =
+    let f0 : 𝟘 ≤ 11 // 1000000000 = unfold computes in tt in
+    let b : 𝟘 ≤ share * (D - nat 6000000000000) =
+      lin (share0 ✕ long) (reify atom) unfold follows in tt in
+    let e : short D ≡ 11 // 1000000000 + share * D = unfold share in refl in
+    lin (far & f0 & b & e) (reify atom) unfold follows in tt
+
+-- ---- `missable`
+
+reaches : (qs : List JointV) (x D : ℚ) → Any (λ q. x ≤ mag q) qs → Each (λ q. mag q ≤ D) qs → x ≤ D
+reaches [] x D some _ = absurd some
+reaches (q ∷ qs) x D (inl here) each = ≤_trans _ _ _ here each.0
+reaches (q ∷ qs) x D (inr later) each = reaches qs x D later each.1
+
+least : (qs : List JointV) (D : ℚ) → Each (λ q. mag q ≤ D) qs → 0 <ₙ length qs → 𝟘 ≤ D
+least [] D _ none = absurd (omega only (none))
+least (q ∷ qs) D each _ = ≤_trans _ _ _ (Ord.abs_nonneg ℚ_algebra (val q.0)) each.0
+
+pub wrong-missable-loop-q-preserved {𝓁} : wrong-missable-loop-q-preserved-goal {𝓁}
+wrong-missable-loop-q-preserved k =
+    let inv = k.loop-q.invariant in
+    let head = k.in-Some.field-0.now in
+    let tail = k.borrow-next.new in
+    let split : k.loop-q.q-iterator ≡ head ∷ tail = grind (k.next.ensures.value, k.in-Some.is) in
+    let good = subst (Each Good-joint) split inv.0 in
+    let some : Any (λ q. nat 6000000000000 ≤ mag q) (head ∷ tail) → Any (λ q. nat 6000000000000 ≤ mag q) k.args.joints.now =
+      λ any. inv.1 (subst (Any (λ q. nat 6000000000000 ≤ mag q)) (sym split) any) in
+    let finite = rw k.fields_of-q.is at good.0.0 in
+    let size = k.magnitude.ensures.value finite in
+    let is : val k.magnitude.result ≡ mag head = size.1 ∙ sym (ap (λ q. abs (val q.0)) k.fields_of-q.is) in
+    (good.1, λ any. some (inr any),
+     elim k.if-magnitude-ge.branch [
+       | inl way ↦
+         let above = (le_iff (of_bits binary64 4797974003522207744) k.magnitude.result tt size.0).0
+               (T_of_true _ way.if-magnitude-ge.is) in
+         inr (way.bound-is, some (inl (subst₂ (λ a b. a ≤ b) six is above)))
+       | inr way ↦ rw way.bound-is inv.2
+     ])
+
+pub wrong-missable-returns {𝓁} : wrong-missable-returns-goal {𝓁}
+wrong-missable-returns k =
+    let need = k.requires in
+    elim k.loop-q.invariant.2 [
+      | inl same ↦
+        (subst IsFinite (sym same) tt,
+         λ D long. subst (λ b. val b ≤ short D) (sym same)
+           (near-short D (least k.args.joints.now D long.0 need.0)))
+      | inr big ↦
+        (subst IsFinite (sym big.0) tt,
+         λ D long. subst (λ b. val b ≤ short D) (sym big.0)
+           (far-short D (reaches k.args.joints.now _ D big.1 long.0)))
+    ]
+
+-- ---- `asleep`
+
+pub wrong-asleep-loop-i-preserved {𝓁} : wrong-asleep-loop-i-preserved-goal {𝓁}
+wrong-asleep-loop-i-preserved k =
+    let before = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let qs = k.args.joints.now in
+    let ps = k.args.moves.now in
+    let q = k.element-joints.value in
+    let p = k.element-value.value in
+    let b = val k.args.bound in
+    let same : k.deref-p.result.now ≡ ps = grind (k.deref-p.ensures.value) in
+    let at : get_elem? ps i ≡ Some p =
+      subst (λ xs. get_elem? xs i ≡ Some p) same k.element-value.is in
+    let next : k.i.result ≡ suc i = grind (k.i.is) in
+    let inside : suc i ≤ₙ length qs = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let good = each-get Good-joint qs i q k.element-joints.is k.requires.inputs.1 in
+    let finite = rw k.fields_of-joints.is at good.0 in
+    let size = k.magnitude.ensures.value finite in
+    let is : val k.magnitude.result ≡ mag q =
+      size.1 ∙ sym (ap (λ q. abs (val q.0)) k.fields_of-joints.is) in
+    let test = le_iff k.magnitude.result k.args.bound size.0 k.requires.finite in
+    let one : (o : ProfileV) × (k.if-magnitude-bound.out ≡ k.loop-i.out ++ [ o ]) × Dozes b q p o =
+      elim k.if-magnitude-bound.branch [
+        | inl way ↦
+          (_, way.out-is ∙ way.push.ensures.value,
+           inl (subst (λ a. a ≤ b) is (test.0 (T_of_true _ way.if-magnitude-bound.is)),
+                sym (ap stopped k.fields_of-p.is)))
+        | inr way ↦
+          (_, way.out-is ∙ way.push-else-magnitude-bound.ensures.value,
+           inr (elim (order (mag q) b) [
+                  | inl le ↦ absurd (false≢true (sym way.if-magnitude-bound.is
+                                ∙ true_of_T _ (test.1 (subst (λ a. a ≤ b) (sym is) le))))
+                  | inr lt ↦ lt
+                ],
+                refl))
+      ] in
+    let grown : Asleep b (take (suc i) qs) (take (suc i) ps) k.if-magnitude-bound.out =
+      subst (λ xs. Asleep b xs (take (suc i) ps) k.if-magnitude-bound.out)
+        (sym (take-snoc qs i q k.element-joints.is))
+        (subst (λ ys. Asleep b (take i qs ++ [ q ]) ys k.if-magnitude-bound.out) (sym (take-snoc ps i p at))
+          (subst (Asleep b (take i qs ++ [ q ]) (take i ps ++ [ p ])) (sym one.1)
+            (asleep-snoc b (take i qs) (take i ps) k.loop-i.out q p one.0 before.1 one.2))) in
+    subst (λ n. (n ≤ₙ length qs) × Asleep b (take n qs) (take n ps) k.if-magnitude-bound.out)
+      (sym next) (inside, grown)
+
+pub wrong-asleep-returns {𝓁} : wrong-asleep-returns-goal {𝓁}
+wrong-asleep-returns k =
+    let qs = k.args.joints.now in
+    let ps = k.args.moves.now in
+    let i = k.loop-i.i in
+    let end : length qs ≤ₙ i = omega only (k.loop-i-test.is, k.len.ensures.value) in
+    let end' : length ps ≤ₙ i = omega only (end, k.requires.same) in
+    subst₂ (λ xs ys. Asleep (val k.args.bound) xs ys k.loop-i.out)
+      (take-all qs i end) (take-all ps i end') k.loop-i.invariant.1
+
+-- ---- The two attacks
+
+pub wrong-asleep_together-asleep-requires-clause-same {𝓁} : wrong-asleep_together-asleep-requires-clause-same-goal {𝓁}
+wrong-asleep_together-asleep-requires-clause-same k =
+    let answer = rw k.in-Ok.is at k.together.ensures.answer in
+    good-lengths answer.1.0 k.args.joints.now k.in-Ok.field-0 answer.1.2
+
+pub wrong-asleep_straight-asleep-requires-clause-same {𝓁} : wrong-asleep_straight-asleep-requires-clause-same-goal {𝓁}
+wrong-asleep_straight-asleep-requires-clause-same k =
+    let answer = rw k.in-Ok.is at k.straight.ensures.answer in
+    good-lengths answer.1.0 k.args.joints.now k.in-Ok.field-0 answer.1.2
+
+pub wrong-asleep_together-returns-clause-answer {𝓁} : wrong-asleep_together-returns-clause-answer-goal {𝓁}
+wrong-asleep_together-returns-clause-answer k =
+    elim k.match-together.branch [
+      | inl way ↦ rw (way.value-is, sym way.in-Err.is) k.together.ensures.answer
+      | inr way ↦
+        let answer = rw way.in-Ok.is at k.together.ensures.answer in
+        rw way.value-is
+          (answer.0,
+           together-asleep k.args.joints.now way.in-Ok.field-0 way.asleep.result (val way.missable-bound.result)
+             way.missable-bound.ensures.value.1 (naps _ _ _ _ way.asleep.ensures.value) answer.1)
+    ]
+
+pub wrong-asleep_straight-returns-clause-answer {𝓁} : wrong-asleep_straight-returns-clause-answer-goal {𝓁}
+wrong-asleep_straight-returns-clause-answer k =
+    elim k.match-straight.branch [
+      | inl way ↦ rw (way.value-is, sym way.in-Err.is) k.straight.ensures.answer
+      | inr way ↦
+        let answer = rw way.in-Ok.is at k.straight.ensures.answer in
+        rw way.value-is
+          (answer.0,
+           straight-asleep k.args.joints.now way.in-Ok.field-0 way.asleep.result (val way.missable-bound.result)
+             way.missable-bound.ensures.value.1 (naps _ _ _ _ way.asleep.ensures.value) answer.1)
+    ]

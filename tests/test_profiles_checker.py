@@ -8,7 +8,7 @@ from fractions import Fraction, Fraction as Q
 from pathlib import Path
 
 import check as sync
-from check import (EPS, ETA, brake_result, check, check_optimal,
+from check import (EPS, ETA, brake_motion, brake_result, check, check_optimal,
                    compare_position_jerk_time, compare_position_state_time,
                    compare_ramp_time, compare_velocity_state_time,
                    position_jerk_result)
@@ -56,7 +56,8 @@ class VelocityChecker(unittest.TestCase):
             with self.subTest(v0=v0):
                 report, _ = check({"f": ("fastest", v0, 1., 1., -1., 0.)},
                                   {"f": (True, t, 1., 1., None)})
-                self.assertEqual([item.split(":")[0] for item in report.failed], ["fastest 7"])
+                # An error this large in the time is also one in the change of velocity.
+                self.assertEqual(sorted(item.split(":")[0] for item in report.failed), ["fastest 7", "fastest 8"])
 
     def test_rejects_none_at_rounded_down_fastest_even_when_listed_first(self):
         inputs = (-2**-54, 1., 3., -1.)
@@ -389,6 +390,14 @@ class ScurveChecker(unittest.TestCase):
         self.verify(case, f"{2*r} {r} -1e6 -5e-324")
         self.verify(case, "0 0 -1e6 0", "float optimality bound")
 
+    def test_a_change_below_the_absolute_tolerance_still_has_to_happen(self):
+        change = 2.0**-901
+        r = math.sqrt(2) * 2.0**-451
+        self.verify(f"0 {change} 1 1", f"{2*r} {r} 1 {r*r}")
+        self.verify(f"0 {change} 1 1", f"{2*r} 0 1 0", "10 roundings of the change")
+        self.verify_row(f"0 {change} 1 1 1", f"ok 1 0.5 {4*change} {change} 0")
+        self.verify_row(f"0 {change} 1 1 1", "ok 1 0 1 0 0", "ramp is not the longest one")
+
     def test_underflow_allows_one_subnormal_step_but_not_two(self):
         # A nonzero binary64 Δv gives a normal T*. Use rational Δv for T* = 2η.
         eta = Fraction(math.ulp(0.0))
@@ -521,6 +530,13 @@ class PositionJerkChecker(unittest.TestCase):
         c_c = 6999.0 - 2.0 * r_c
         position_jerk_result((6999.0, 1.0, 1e6, j, 0.0), "ok", jerk_fields(r_c, 0.0, c_c, j))
 
+    def test_rejects_a_short_move_that_stands_still(self):
+        # The right times for D = 9e-9, once at the full jerk and once at jerk 0: 9e-9 short is all of the move.
+        case, r = (9e-9, 1.0, 1.0, 1e-6, 0.0), 0.16509636244473133
+        position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 1e-6))
+        with self.assertRaisesRegex(ValueError, "profile misses its target"):
+            position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 0.0))
+
     def test_requires_the_stated_error_outside_the_range(self):
         zeros = (0.0,) * 7
         inputs = [
@@ -555,14 +571,31 @@ def brake_fields(v, a, phases):
 
 
 class BrakeChecker(unittest.TestCase):
-    def verify(self, case, phases, error=None):
+    def verify(self, case, phases, error=None, judge=brake_motion):
+        """brake_motion judges the least time also for phases that are not at full jerk, which reach its exact edge."""
         fields = brake_fields(*case[:2], phases)
         inputs = tuple(map(Q, case))
         if error:
             with self.assertRaisesRegex(ValueError, error):
-                brake_result(inputs, "ok", fields)
+                judge(inputs, "ok", fields)
         else:
-            brake_result(inputs, "ok", fields)
+            judge(inputs, "ok", fields)
+
+    def test_wrong_brakes_of_the_attacks_are_refused(self):
+        # tests/attacks/brake: both are within every bound that is relative to the limits.
+        v0 = 2.0**-24
+        case, ramp = (v0, 0, 1, 1, 999999999), 2.0**-12
+        self.verify(case, [(ramp, -1.0), (0.0, 0.0), (ramp, 1.0)], judge=brake_result)
+        for name, phases in (("coasts", [(ramp, 0.0), (0.0, 0.0), (ramp, 0.0)]),
+                             ("accelerates", [(ramp, 1.0), (0.0, 0.0), (ramp, -1.0)])):
+            with self.subTest(name):
+                self.verify(case, phases)
+                self.verify(case, phases, "misses rest for its size", judge=brake_result)
+
+    def test_a_stop_is_a_ramp_a_hold_and_a_ramp_at_full_jerk(self):
+        case = (-1, 0, 2, 1, 2)
+        self.verify(case, [(1.0, 1.0), (0.0, 0.0), (1.0, -1.0)], judge=brake_result)
+        self.verify(case, [(1.0, 1.0), (1.0, -1.0)], "not at full jerk", judge=brake_result)
 
     def test_all_regimes_accept_the_relative_limit_and_reject_one_more_unit(self):
         for sign in (-1.0, 1.0):
@@ -597,9 +630,11 @@ class BrakeChecker(unittest.TestCase):
                 checked = subprocess.run(
                     [sys.executable, script, "brake", cases, results, "--strict"],
                     capture_output=True, text=True)
-                self.assertEqual(checked.returncode, int(n > 4), checked.stderr)
-                if n > 4:
-                    self.assertIn("float optimality bound", checked.stderr)
+                # The fourth phase breaks the clauses `stops` and `full_jerk`, which are judged after the time.
+                self.assertEqual(checked.returncode, 1, checked.stderr)
+                self.assertIn("float optimality bound" if n > 4 else "for its size", checked.stderr)
+                self.verify((-0.5, 1, 1, 1, 1), [(d1, -1.0), (n * math.ulp(0.0), 0.0)],
+                            "float optimality bound" if n > 4 else None)
 
     def test_rejects_short_and_long_times_hidden_by_rounding_the_square_root(self):
         # T* = 2 sqrt(|v0|). Rounding sqrt first can move the acceptance boundary.
@@ -641,6 +676,12 @@ class BrakeChecker(unittest.TestCase):
         self.verify((-v_max, 0, a_max, j, v_max), [(ramp, j), (hold, 0.0), (ramp, -j)])
         self.verify((0.5, 1.0, 2, 1, 1), [(2.0, -1.0), (1.0, 1.0)])
 
+    def test_states_at_the_speed_limit_that_slow_down_already_can_stop(self):
+        for sign in (1, -1):
+            self.verify((sign, -sign, 1, 1, 1), [(0.5, 0.0), (1.0, sign)])
+            # -2 is the most: the velocity just reaches the other limit when the acceleration is gone.
+            self.verify((sign, -2*sign, 3, 1, 1), [(3.0, sign), (1.0, -sign)])
+
     def test_rejections_name_the_error(self):
         empty = (0.0,) * 10
         for case, error in [
@@ -650,6 +691,9 @@ class BrakeChecker(unittest.TestCase):
             ((0.0, 0.0, 1.0, 1.0, 5e-7), "ErrorInvalidInput"),
             ((2.0, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
             ((1.0, 1.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, math.ulp(0.0), 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, -math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((-1.0, math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), "ErrorInvalidInput"),
             ((math.inf, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
         ]:
             with self.subTest(case=case):

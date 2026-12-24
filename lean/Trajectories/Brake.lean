@@ -2,8 +2,9 @@
 Braking one axis within velocity, acceleration, and jerk limits (ROADMAP: braking).
 
 First ramp the initial acceleration to zero. Then use a signed S-curve to bring
-the remaining velocity to zero. The initial state condition bounds the velocity
-excursion during the ramp, and the S-curve only decreases the remaining speed.
+the remaining velocity to zero. The ramp takes the velocity straight from `v0` to
+`v0 + a0 * |a0| / (2 * j)`, so it stays within the limit when both ends do, and the
+S-curve only decreases the remaining speed. No stop exists from any other state.
 The least stopping time is attained by one of the acceleration envelopes.
 -/
 import Trajectories.Jerk1D
@@ -20,10 +21,10 @@ def Stops (v0 a0 vMax aMax j T : ℝ) (a : ℝ → ℝ) : Prop :=
 
 variable {v0 a0 vMax aMax j T : ℝ} {a : ℝ → ℝ}
 
-/-- Every state satisfying the initial limits and velocity headroom condition admits a stop
-within `vMax / aMax + 2 * aMax / j`. -/
+/-- Every state within the limits, from which removing the acceleration leads to a velocity within the
+limit, admits a stop within `vMax / aMax + 2 * aMax / j`. -/
 theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ T a, Stops v0 a0 vMax aMax j T a ∧ T ≤ vMax / aMax + 2 * aMax / j := by
   let t1 := |a0| / j
   let σ : ℝ := if 0 ≤ a0 then 1 else -1
@@ -42,17 +43,13 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
   have harea_end : area t1 = a0 ^ 2 / (2 * j) := by
     simp only [area, sub_self, zero_pow (by decide : 2 ≠ 0), sub_zero, t1, div_pow, sq_abs]
     field_simp [hj.ne']
-  have hheadroom : |v0| + area t1 ≤ vMax := by
-    have harea : a0 ^ 2 / (2 * j) ≤ vMax - |v0| :=
-      (div_le_iff₀ (by positivity)).2 (by simpa [mul_comm] using hstate)
-    linarith [harea_end]
   let v1 := v0 + σ * area t1
   have hv1 : |v1| ≤ vMax := by
-    have hnonneg : 0 ≤ area t1 := by rw [harea_end]; positivity
-    calc
-      |v1| ≤ |v0| + |σ * area t1| := abs_add_le _ _
-      _ = |v0| + area t1 := by rw [abs_mul, hσ, abs_of_nonneg hnonneg, one_mul]
-      _ ≤ vMax := hheadroom
+    have hsq : σ * a0 ^ 2 = a0 * |a0| := by rw [← sq_abs, sq, ← mul_assoc, hσa]
+    have hv1eq : v1 = v0 + a0 * |a0| / (2 * j) := by
+      change v0 + σ * area t1 = _
+      rw [harea_end, ← mul_div_assoc, hsq]
+    rwa [hv1eq]
   let dv := |v1|
   let T2 := Position1D.tStar dv aMax j
   let P := Position1D.profile aMax j T2
@@ -163,11 +160,16 @@ theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤
         simp only [sub_self, zero_pow (by decide : 2 ≠ 0), sub_zero]
         linarith [sq_nonneg (t1 - t)]
       rw [first_integral t ⟨ht.1, h⟩]
-      calc
-        |v0 + σ * area t| ≤ |v0| + |σ * area t| := abs_add_le _ _
-        _ = |v0| + area t := by rw [abs_mul, hσ, abs_of_nonneg harea0, one_mul]
-        _ ≤ |v0| + area t1 := add_le_add le_rfl harea_le
-        _ ≤ vMax := hheadroom
+      -- The velocity is between its values at the two ends of the ramp.
+      obtain ⟨hlo0, hhi0⟩ := abs_le.mp hv0
+      obtain ⟨hlo1, hhi1⟩ := abs_le.mp hv1
+      change -vMax ≤ v0 + σ * area t1 at hlo1
+      change v0 + σ * area t1 ≤ vMax at hhi1
+      by_cases hs : 0 ≤ a0
+      · simp only [σ, ite_eq_left hs, one_mul] at hlo1 hhi1 ⊢
+        exact abs_le.mpr ⟨by linarith, by linarith⟩
+      · simp only [σ, ite_eq_right hs, neg_one_mul] at hlo1 hhi1 ⊢
+        exact abs_le.mpr ⟨by linarith, by linarith⟩
     · rw [second_velocity t (not_le.mp h).le ht.2]
       let u := t - t1
       have hu := shifted_mem t (not_le.mp h).le ht.2
@@ -332,7 +334,7 @@ private theorem eq_of_isLeast_allowed (hj : 0 < j) (ha0 : |a0| ≤ aMax)
       (h.2 (show Allowed v0 a0 aMax j (T - ε / 2) from ⟨hmem.1.le, hmem.2.1.le, hmem.2.2.le⟩))
 
 private theorem stops_H (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|))
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax)
     (hduration : |a0| / j ≤ T) (harea : (∫ s in (0)..T, H a0 aMax j T s) = -v0) :
     Stops v0 a0 vMax aMax j T (H a0 aMax j T) := by
   have hT : 0 ≤ T := (div_nonneg (abs_nonneg _) hj.le).trans hduration
@@ -411,11 +413,9 @@ private theorem stops_H (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
             rw [Position1D.integral_mul_sub, sub_zero, sub_self]
             simp only [zero_pow (by decide : 2 ≠ 0), sub_zero, t0, max_eq_left hpos]
             field_simp [hj.ne']
-      have hroom : a0 ^ 2 / (2 * j) ≤ vMax - |v0| := (div_le_iff₀ (by positivity)).2
-        (by simpa only [mul_comm] using hstate)
       dsimp [v]
-      rw [harea0]
-      linarith [le_abs_self v0]
+      rw [harea0, sq]
+      simpa only [abs_of_nonneg hpos] using (abs_le.mp hstate).2
     · have ht : t0 = 0 := by simp [t0, max_eq_right (le_of_not_ge hpos)]
       rw [ht, hvzero]
       exact (abs_le.mp hv0).2
@@ -453,7 +453,7 @@ private theorem G_eq_neg_H : G a0 aMax j T = fun s => -H (-a0) aMax j T s := by
 /-- **The optimal stop.** Under the hypotheses of `exists_stop`, the least stopping time
 exists and is the least allowed duration. -/
 theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
   obtain ⟨T, a, hstop, -⟩ := exists_stop hv ha hj hv0 ha0 hstate
@@ -469,11 +469,69 @@ theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| �
         rw [G_eq_neg_H, intervalIntegral.integral_neg] at hG
         linarith
       have hmirror := stops_H ha hj (by simpa only [abs_neg] using hv0)
-        (by simpa only [abs_neg] using ha0) (by simpa only [neg_sq, abs_neg] using hstate)
+        (by simpa only [abs_neg] using ha0)
+        (by rwa [abs_neg, neg_mul, neg_div, ← neg_add, abs_neg])
         (by simpa only [abs_neg] using hduration) harea
       exact ⟨G a0 aMax j (sInf S), by
         simpa only [G_eq_neg_H, neg_neg] using hmirror.neg⟩
   · rintro t ⟨b, hb⟩
     exact hleast.2 (hb.allowed hj)
+
+/-- While the initial acceleration is removed, the velocity gains at least `a0 ^ 2 / (2 * j)`. -/
+private theorem Stops.settled_le (hj : 0 < j) (hpos : 0 ≤ a0) (h : Stops v0 a0 vMax aMax j T a) :
+    v0 + a0 * |a0| / (2 * j) ≤ vMax := by
+  obtain ⟨hT, h0, hend, -, hlip, hvel, -⟩ := h
+  have zero_mem : (0 : ℝ) ∈ Icc 0 T := ⟨le_rfl, hT⟩
+  have hduration := hlip 0 zero_mem T ⟨hT, le_rfl⟩
+  rw [h0, hend, zero_sub, abs_neg, sub_zero, abs_of_nonneg hT, abs_of_nonneg hpos] at hduration
+  let t0 := a0 / j
+  have ht0 : 0 ≤ t0 := div_nonneg hpos hj.le
+  have hjt0 : j * t0 = a0 := mul_div_cancel₀ _ hj.ne'
+  have ht0T : t0 ≤ T := (div_le_iff₀ hj).2 (by simpa only [mul_comm] using hduration)
+  have hc : ContinuousOn a (Icc 0 T) := by
+    have hl : LipschitzOnWith ⟨j, hj.le⟩ a (Icc 0 T) :=
+      LipschitzOnWith.of_dist_le_mul fun s hs r hr => by
+        simp only [Real.dist_eq]
+        exact hlip r hr s hs
+    exact hl.continuousOn
+  have hi : IntervalIntegrable a volume 0 t0 :=
+    (hc.mono (by rw [uIcc_of_le ht0]; exact Icc_subset_Icc le_rfl ht0T)).intervalIntegrable
+  have hramp : IntervalIntegrable (fun s => j * (t0 - s)) volume 0 t0 :=
+    (by fun_prop : Continuous fun s : ℝ => j * (t0 - s)).intervalIntegrable 0 t0
+  have hle : (∫ s in (0)..t0, j * (t0 - s)) ≤ ∫ s in (0)..t0, a s := by
+    refine integral_mono_on ht0 hramp hi fun s hs => ?_
+    have hstart := hlip 0 zero_mem s ⟨hs.1, hs.2.trans ht0T⟩
+    rw [h0, sub_zero, abs_of_nonneg hs.1, abs_le] at hstart
+    linarith [hstart.1]
+  have harea : (∫ s in (0)..t0, j * (t0 - s)) = a0 * |a0| / (2 * j) := by
+    rw [Position1D.integral_mul_sub, sub_zero, sub_self, abs_of_nonneg hpos]
+    simp only [zero_pow (by decide : 2 ≠ 0), sub_zero, t0]
+    field_simp [hj.ne']
+  linarith [(abs_le.mp (hvel t0 ⟨ht0, ht0T⟩)).2]
+
+/-- **The condition is exact.** A stop exists from a state just when the state is within the limits and
+removing its acceleration at full jerk leads to a velocity within the limit. -/
+theorem exists_stop_iff (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) :
+    (∃ T a, Stops v0 a0 vMax aMax j T a) ↔
+      |v0| ≤ vMax ∧ |a0| ≤ aMax ∧ |v0 + a0 * |a0| / (2 * j)| ≤ vMax := by
+  constructor
+  · rintro ⟨T, a, h⟩
+    have zero_mem : (0 : ℝ) ∈ Icc 0 T := ⟨le_rfl, h.1⟩
+    have hv0 : |v0| ≤ vMax := by
+      simpa only [intervalIntegral.integral_same, add_zero] using h.2.2.2.2.2.1 0 zero_mem
+    have ha0 : |a0| ≤ aMax := by simpa only [h.2.1] using h.2.2.2.1 0 zero_mem
+    refine ⟨hv0, ha0, ?_⟩
+    rcases le_total 0 a0 with hs | hs
+    · have hgain : 0 ≤ a0 * |a0| / (2 * j) := by positivity
+      exact abs_le.mpr ⟨by linarith [(abs_le.mp hv0).1], h.settled_le hj hs⟩
+    · have hmirror := h.neg.settled_le hj (neg_nonneg.mpr hs)
+      rw [abs_neg, neg_mul, neg_div] at hmirror
+      have hgain : 0 ≤ -a0 * |a0| / (2 * j) :=
+        div_nonneg (mul_nonneg (neg_nonneg.mpr hs) (abs_nonneg _)) (by positivity)
+      rw [neg_mul, neg_div] at hgain
+      exact abs_le.mpr ⟨by linarith, by linarith [(abs_le.mp hv0).2]⟩
+  · rintro ⟨hv0, ha0, hstate⟩
+    obtain ⟨T, a, h, -⟩ := exists_stop hv ha hj hv0 ha0 hstate
+    exact ⟨T, a, h⟩
 
 end Trajectories.Brake

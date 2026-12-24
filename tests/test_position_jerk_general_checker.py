@@ -53,6 +53,12 @@ class GeneralChecker(unittest.TestCase):
             with self.subTest(row=row):
                 self.verify(case, row, error)
 
+    def test_a_row_that_stands_still_misses_the_target_for_its_size(self):
+        # tests/attacks/position_jerk_general: 2^-20 at V = A = 2^29 is within the bounds relative to V.
+        case = "9.5367431640625e-07 0 0 0 0 536870912 536870912 1"
+        self.verify(case, "ok 1 0.0078125 0.0078125 0 0 0")
+        self.verify(case, "ok 1 0 0 0 0 0.03125", "for its size")
+
     def test_final_state_within_the_proved_bounds(self):
         # 2^-42 passes the 2^-40 that the first version of this checker allowed.
         self.verify("0 0 0 0 0 1 1 1", "ok 1 0 0 0 0 2e-13", "stationary")

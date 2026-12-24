@@ -7,7 +7,7 @@ modules.
 
 ## What is proved
 
-The function is total, so it returns on every eight binary64 words. Its contract is [`Answer`](specs/Lib.antt), whose parts are
+The function is total, so it returns on every eight binary64 words. Its main clause is [`Answer`](specs/Lib.antt), whose parts are
 in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` the least time over all motions:
 
 | Result | What is proved |
@@ -27,6 +27,22 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
+
+`Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
+([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
+[`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). Two more clauses rule that out:
+
+* **`precise`** ([`Paced`](specs/Contract.antt)). The promise of `Safe` with the row's own `pace` in place of `V`: a sum of
+  the end speeds and of the speeds that the row gains and loses. So the errors at the end are relative to the motion.
+* **`found`** ([`Finds`](specs/Lib.antt)). The answer is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for
+  the exact input.
+
+`found` admits one answer per input ([`Only.antt`](../../tests/attacks/position_jerk_general/proofs/Only.antt)). `precise` alone does
+not: the pace counts `a0²/J` and `af²/J`, also when the motion is too short to gain such speeds. From `a0 = 1` back to
+`af = 1` in 2⁻²¹ s with `J = 1`, a row with the two jerks swapped meets `optimal` and `precise` and misses the distance and the
+speed by 2⁻²² of them ([`Swapped.antt`](../../tests/attacks/position_jerk_general/proofs/Swapped.antt)). The program's own rows are
+not that loose. In 353,794 answered random moves, most of them brief next to `A/J`, the largest errors were `4.4 · 2⁻⁵³` of the speed
+gained and lost along the way and `2.0 · 2⁻⁵³` of the way driven plus that speed times the duration (measured, not proved).
 
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
@@ -104,6 +120,7 @@ numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enc
 | `Steps`, `Grid` | a bisection over words with such a test ends at the last word that fails it; the words of the row are the last ones at most the lengths they stand for, within 2⁻⁵² of them |
 | `Drift` | how much the area moves between two levels, against the time between them |
 | `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
+| `Pace` | the same row is also sound on the scale of its own speeds: the exact profile bounds its own errors, and its scale is at most the pace of the rounded row |
 | `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
 | `Strict` | a level that takes no more time than another one that takes some is not above it |
 | `Cells`, `Refer`, `Rows` | `row_fine`: for any time t from the least one up to 2⁻⁵² t past it, the row that [`Solve.row`](specs/Solve.antt) gives is one that `Sound` applies to, in every mode and regime |
@@ -119,7 +136,9 @@ numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enc
 Taking the exact profile of a time up to `t`, each switch and hold is rounded down, and the last hold or the cruise takes up
 what is left of `t`, rounded down. That moves the top speed by at most `230 ε V`, the speed at the end by at most `161 ε V`,
 and the position by at most `342 ε V T` (`Rounding`, `Rows`). A row read backwards starts at the exact start instead of ending at
-the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`. These are proved bounds, not
+the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`.
+None of these bounds uses that `V` is the limit, only that it is at least the speeds of the exact profile. So they hold with a
+sum of those speeds in place of `V` too (`Pace`), which gives the clause `precise`. These are proved bounds, not
 measured ones; the largest errors seen are below `16 · 2⁻⁵³`.
 
 ### What the row does not say

@@ -26,7 +26,7 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 
 1. **Within limits:** velocity, acceleration and jerk stay within their limits.
 2. **Rest to rest:** velocity and acceleration are 0 at both ends.
-3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)` in `f64` (relative to `D`, with a `1e-8` floor for small moves).
+3. **Covers `D`:** within `8·2⁻⁵³·D` in `f64`, relative to `D` for every move, however short.
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
 
 **Where the program's contract falls short of item 3.** It compares the distance over the reals, not in `f64`. The `1e-8`
@@ -107,10 +107,16 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
 3. **Sensible duration:** `r, h, c ≥ 0` and `T ≤ T_HI`. For `D = 0` all four fields are zero.
 4. **Reaches the target:** `|W(R + c) - D| < max(1e-8, 8·2⁻⁵³·D)`, with exact zero initial and final
    velocity and acceleration.
+5. **Every move moves:** `|W(R + c) - D| ≤ 8·2⁻⁵³·D` with no absolute part, and `k = j_max` when `D > 0`
+   (`specs.Arrives`, the contract `arrives` of `fastest` and `run_case`). Reason: item 4 alone allows an end error of
+   `1e-8`, which is more than the whole of a shorter move. A program that returned the right times with `k = 0` met
+   items 1 to 4 and 6 and 7 for every `D < 9.9e-9` while the axis stood still
+   ([`tests/attacks/position_jerk`](../tests/attacks/position_jerk/src/lib.rt)). Item 5 is stronger than item 4, which
+   stays because callers use it.
 
 The optimality proof, proved in AnTT as `specs.Optimal`, part of the contract `outcome` of `fastest`:
 
-5. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with
+6. **Real optimality:** `PositionJerk1D.fastest_isLeast` (Lean) and `Motion.fastest_isLeast` with
    `Optimality.exists_isLeast` (AnTT) prove that `T*` is attained and is least among all real motions
    (`specs.Motion.IsLeast`). AnTT states `specs.Motion.Moves` over the constructive Dedekind reals `ℝ`
    with uniformly continuous acceleration `a` and velocity `v = antiderivative 𝟘 T a` and Riemann
@@ -118,7 +124,7 @@ The optimality proof, proved in AnTT as `specs.Optimal`, part of the contract `o
    motion is covered: the jerk bound `|a(s) − a(r)| ≤ j_max |s − r|` makes `a` Lipschitz (hence
    uniformly continuous), the acceleration bound `|a| ≤ a_max` makes `v` Lipschitz (hence uniformly
    continuous), and the Riemann and Lebesgue integrals agree on uniformly continuous functions.
-6. **Float optimality:** `|T − T*| ≤ 8·2⁻⁵² T* + η`, where `η = 2⁻¹⁰⁷⁴` accounts for absolute error
+7. **Float optimality:** `|T − T*| ≤ 8·2⁻⁵² T* + η`, where `η = 2⁻¹⁰⁷⁴` accounts for absolute error
    under underflow (`specs.Accurate`). `Candidate` proves that the rounded times `(r, h, c)` are an
    exact `Optimum` for the same distance `D` and nearby limits `(v', a', j')` within factors `σ`, `σ²`,
    `σ³` (`σ = 1 + 2⁻⁴⁹ = 1 + 8·2⁻⁵²`), and `Optimality.Moves-scale` scales admissible motions by `σ`
