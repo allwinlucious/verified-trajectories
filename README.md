@@ -88,7 +88,8 @@ an independent check, through its public API. Speed on the same generated inputs
 </picture>
 
 - **Rest to rest, simple speed changes and stops: 2 to 5 times faster.** Each of these solvers does one job, while Ruckig's
-  is general.
+  is general. The speed change and the stop have changed since the chart was measured, and take
+  [about as long as before](docs/benchmark.md#the-stop-and-velocity-since).
 - **Joints already in motion: no current comparison.** These four solvers have become faster since they were last timed
   next to Ruckig. Back then, reading and writing text included, the two for jerk-limited moves took
   [11 and 7 times as long](docs/benchmark.md#the-moving-state-binaries) as Ruckig, `position_state` 1.1 times and
@@ -103,7 +104,8 @@ an independent check, through its public API. Speed on the same generated inputs
 - **Targets a rounding error out of reach.** For a joint in motion, such a target can cost a detour that takes several times as
   long. The proved solvers then end within a stated tolerance of it instead, and
   [the proof covers that too](spec/position-jerk-general-1dof.md#near-a-jump-of-t).
-- **Where Ruckig is more accurate:** the duration of a stop, and the end state when the limits are very large
+- **Where Ruckig is more accurate:** the least accurate 1% of stop durations (a typical stop is closer to the optimum
+  than Ruckig's), and the end state of joints already in motion when the limits are very large
   ([details](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
 
 Ruckig also does things that this library does not, such as replanning in a control loop.

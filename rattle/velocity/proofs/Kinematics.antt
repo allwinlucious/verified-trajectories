@@ -730,6 +730,52 @@ fast v0 vf hi lo h fh flo near =
       ] in
     record { pick = p; near = near; cert = cert; good = bounds.0; nonneg = bounds.1; most = bounds.2 }
 
+small-limit : 1 // 2000000 ≤ min_accel
+small-limit = unfold computes in tt
+
+-- A float quotient of at most 6999 settles that the move takes at most 7000 s.
+pub soon : (v0 vf hi lo a : Float) → Inputs v0 vf hi lo → T (F.fits binary64 hi) → T (F.fits binary64 lo) → Near v0 vf
+    → a ≡ a_star v0 vf hi lo
+    → let q = F.div binary64 (F.sub binary64 vf v0) (a_star v0 vf hi lo) in
+      T (F.le q (F.of_bits binary64 4664417496583897088)) → Planned v0 vf hi lo (Ok (a, q))
+soon v0 vf hi lo a h fh flo near same test =
+    let f = fast v0 vf hi lo h fh flo near in
+    let q = F.div binary64 (F.sub binary64 vf v0) (a_star v0 vf hi lo) in
+    let edge : val (F.of_bits binary64 4664417496583897088) ≡ nat 6999 = unfold val computes in refl in
+    let low : val q ≤ nat 6999 =
+        subst (λ z. val q ≤ z) edge ((le_iff q (F.of_bits binary64 4664417496583897088) f.cert.good.0 tt).0 test) in
+    let whole : fast_time v0 vf hi lo ≡ q = elim (capped-cases q f.cert.good.0) [
+      | inl way ↦ absurd (way.0 (lin low (reify atom) unfold follows in tt))
+      | inr way ↦ way.1
+    ] in
+    let c = val (a_star v0 vf hi lo) in
+    let d = val vf - val v0 in
+    let least : 1 // 2000000 ≤ abs c = lin (f.pick.least & small-limit) (reify atom) unfold follows in tt in
+    let tiny : carry ≤ 1 // 1000000000 = unfold computes in tt in
+    let near-end = O.≤-abs ℚ_algebra (d - val q * c) in
+    let near-end2 = O.≤-abs ℚ_algebra (val q * c - d) in
+    let turn : abs (d - val q * c) ≡ abs (val q * c - d) =
+        ap abs (ring (reify atom) (unfold alike in tt)) ∙ O.abs-neg ℚ_algebra (val q * c - d) in
+    let short : t_star v0 vf hi lo ≤ horizon = elim f.pick.signs [
+      | inl (order, ahead) ↦
+          let an : 𝟘 ≤ c = total _ _ (λ bad. ahead bad) in
+          let size = O.abs_of_nonneg ℚ_algebra c an in
+          let dsize = O.abs_of_nonneg ℚ_algebra d (lin order (reify atom) unfold follows in tt) in
+          let top : val q * c ≤ nat 6999 * c = lin (low ✕ an) (reify atom) unfold follows in tt in
+          short-up v0 vf (a_star v0 vf hi lo) ahead
+            (lin (f.cert.balanced & near-end & turn & top & size & dsize & least & tiny & order)
+              (reify atom) unfold follows in tt)
+      | inr (order, behind) ↦
+          let an : c ≤ 𝟘 = total _ _ (λ bad. behind bad) in
+          let size = O.abs_of_nonpos ℚ_algebra c an in
+          let dsize = O.abs_of_nonpos ℚ_algebra d (lin order (reify atom) unfold follows in tt) in
+          let top : nat 6999 * c ≤ val q * c = lin (low ✕ an) (reify atom) unfold follows in tt in
+          short-down v0 vf (a_star v0 vf hi lo) behind
+            (lin (f.cert.balanced & near-end2 & top & size & dsize & least & tiny & order)
+              (reify atom) unfold follows in tt)
+    ] in
+    (same, sym whole, short)
+
 -- Cutting a quotient above 7000 down to 7000 only brings it closer to a least time below 7000.
 pub closer : (v0 vf hi lo : Float) → Fast v0 vf hi lo → t_star v0 vf hi lo ≤ horizon
     → let q = F.div binary64 (F.sub binary64 vf v0) (a_star v0 vf hi lo) in

@@ -115,7 +115,8 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    endpoints or interior zeros of acceleration.
 3. **Sensible duration:** every `di ≥ 0` and `T ≤ T_stop`, exactly; on an accepted output
    `T ≤ T_HI = 7e3`. At `v0 = a0 = 0` all durations are zero. Rounding each exact construction
-   duration downward is one way to preserve the bound on the real sum; if the least stop exceeds
+   duration downward is one way to preserve the bound on the real sum; testing the finished phase
+   times is another (see "Rounded to nearest, then tested" below). If the least stop exceeds
    `T_HI`, the call returns `ErrorTrajectoryDuration` instead.
 4. **Reaches rest:** `|v_end| ≤ 75·2⁻⁵³·v_max + 4·2⁻¹⁰⁷⁴·max(1, v_max)` and
    `|a_end| ≤ 22·2⁻⁵³·a_max + 4·2⁻¹⁰⁷⁴·max(1, a_max)`, relative to the limits with
@@ -172,6 +173,9 @@ This proves the least stop time directly. Lean's `Brake.optimal_stop` also chara
 as the least time satisfying `Allowed`. AnTT bounds the envelope duration itself by `T_stop`
 in `T_pos_le_stop`, giving the existence guarantee of `Brake.exists_stop`.
 
+[`Landing.lands`](../rattle/brake/proofs/Landing.antt) proves guarantees 2 to 4 from the tests of the phases rounded to
+nearest, and `Landing.lands-optimal` guarantee 6. What follows is the proof for the times rounded downward.
+
 [`Area.choose`](../rattle/brake/proofs/Area.antt) proves that the rounded branch test selects
 an optimal envelope, even when the rounded products cancel. Either envelope works at a tie.
 [`Accuracy.scaled_time_accurate`](../rattle/brake/proofs/Accuracy.antt) bounds the relative
@@ -182,6 +186,28 @@ acceleration cap, including cases where rounding changes whether the profile has
 profile. Near rest the program multiplies acceleration and its limit by `k = 2⁶⁵⁰` and velocity
 by `k²`. The real optimum scales by exactly `k` (`scale-time`). The hold is then zero, and
 `aggregate` bounds the combined rounding error from scaling both ramp times back down by `4η`.
+
+### Rounded to nearest, then tested
+
+Rounding every phase time downward keeps the limits without a test, but it costs accuracy: each time is short by
+several units in the last place, so the stop ends a little before rest, and the duration is typically 4 units of
+`2⁻⁵² T_opt` from the least time. For this reason `stop` first tries phase times that are rounded to nearest, and returns
+them only if a few tests prove guarantees 1 to 4 and 6 for exactly these numbers. In the coordinates of the
+construction above, with `p' = b + j d1` for the returned `d1` and `u = 2⁻⁵³`, the tests give, over the reals:
+
+- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`: the acceleration limit, and no velocity beyond the start's;
+- `|p'² + p' j d2 − q| ≤ k u q`: the area under the acceleration is the velocity to remove;
+- `|p' − j d3| ≤ 5u p'`: the last ramp ends at rest;
+- `p' ≥ a_max (1 − c u)`, or `q − p'² ≤ 2·10⁻⁹ q`: the peak is the optimal one, or close enough to it that the
+  time lost is of second order;
+- `(d1 + d2 + d3) a_max j ≤ v_max j + 2 a_max²` and `d1 + d2 + d3 ≤ 7e3`: guarantee 3.
+
+Here `k + c ≤ 15.4`, which leaves guarantee 6 unchanged. The tests run in floating point with room for their own rounding
+([`quick.rt`](../rattle/brake/src/quick.rt), `sound`). Where they fail, and above `2e7 m/s²` or `2e7 m/s`, where one
+rounding of a phase time can move the end by `1e-8`, nearby floats are tried in the same way. Only where that too is
+too close to tell are the tests decided in exact arithmetic (`slow`). If no candidate passes, the times rounded
+downward are returned as before, so an answer never depends on a test passing. That is the case for states near the
+smallest floats.
 
 ## The program, for tests
 

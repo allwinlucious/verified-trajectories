@@ -9,6 +9,16 @@ This crate implements and proves the current `spec/brake-1dof.md`: any finite st
 
 - `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), the `Error` type, `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
+- `src/quick.rt` is the fast and accurate path, which `stop` tries first: `attempt` rounds the phase times to nearest and
+  returns them only if `sound` (a few float tests) proves the contract for them. If they fail, or if the speed is above
+  `2e7`, where one rounding of a phase time can move the end by more than `1e-8`, `src/guess.rt` proposes nearby times,
+  with a first ramp a few floats shorter or longer, that end nearest to rest.
+  Those are tested by `sound` too, and only if that cannot decide by `exact`, the same tests over the rationals. Nothing
+  is claimed about a guess, so its code needs no proof beyond totality.
+- For speed, the rare paths (`guess::careful`, `slow`, `exact_short`, `exact_headroom`) are not inlined, since inside `stop` they
+  cost the common path its registers, and the target sets `o3 = True`. Of 20,000 random stops at ordinary limits, none
+  needs `exact`, which takes far longer than everything else here.
+- What `attempt` declines, states near the smallest floats, takes the older path in `src/motion.rt` described above.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
   exact binary64 arithmetic it uses (natural numbers in units of a power of two).
 - `src/main.rt`: Rust CLI wrapper reading `id brake v0 a0 a_max j v_max` lines (skipping blank and `#` lines), invoking `motion::stop`, writing `ErrorInvalidInput` or `ErrorTrajectoryDuration` and ten zeros for a rejected input, and otherwise computing `v_end, a_end` with the prescribed unfused binary64 operations (`next_a = a + jerk * d`, `next_v = v + (a + next_a) * (d * 0.5)`), and printing 17 significant digits (`{:.16e}`).
@@ -51,8 +61,8 @@ Both conditions can be closer than rounding can tell, so each has a floating-poi
 - **Headroom.** The shortcut accepts when `a0² ≤ 2 j (v_max − |v0|) (1 − 9u)` as computed and the bound is above
   `1e-100`, so that underflow cannot matter. Otherwise both sides are compared as natural numbers: every input
   is multiplied by `2^650`, which turns it into an integer times a power of two.
-- **Duration.** The shortcut accepts when `v_max/a_max + 2 a_max/j ≤ 6999.999` as computed, which bounds the least
-  stop. Otherwise `exact_short` turns the state so that the first jerk is positive, forms the square `q` of the
+- **Duration.** The shortcut accepts when `v_max j + 2 a_max² ≤ 6999.999 a_max j` as computed, which bounds the least
+  stop and needs no division. Otherwise `exact_short` turns the state so that the first jerk is positive, forms the square `q` of the
   peak acceleration as a natural number, and compares the stop time with `7e3` without a square root:
   `(2√q − b)/j ≤ 7e3` below the acceleration limit, `(a_max² − b a_max + q)/(j a_max) ≤ 7e3` above it.
 
@@ -66,6 +76,27 @@ For every returned profile, `Optimal` supplies one real time `T_opt` with these 
 - `T_opt ≤ T_stop` follows from the same envelope formula, including the zero-time case at rest.
 - `T_opt ≤ 7e3`, from `short_enough`, and the returned durations sum to at most `7e3` too.
 - `Accurate` compares the exact sum of the four returned durations to that same optimum. The absolute error is at most `8 · 2⁻⁵² T_opt + 4 · 2⁻¹⁰⁷⁴`.
+
+### Times rounded to nearest
+
+`specs.Lands` is what `attempt` promises of its profile, in the coordinates where the first jerk is positive: the phases
+have the jerks `±(j, 0, −j)`, the peak `p = b + j d1` is positive and at most `a_max`, the area `p² + p j d2` is within
+`k u` of the exact `q`, the last ramp ends within `5u p` of rest, and the peak is within `c u` of the limit or has
+`q − p² ≤ 2·10⁻⁹ q`, with `k + c ≤ 15.4`. `stop` gets its clauses from that alone:
+
+- `Landing.lands`: the limits, the duration bounds and the end at rest. No tolerance is needed for the limits, because
+  `p ≤ a_max` is tested without rounding: `reaches` computes the rounding errors of `b + j d1` exactly, also when the
+  rounded sum lands one float above `a_max`, and `Accept.reached` proves the test.
+- `Arrival.arrives`: `Stopped`, the end at rest relative to the state itself. The tests allow an area off by at most `8u q` and
+  a last ramp off by `5u p`, well inside its `75u` and `12u`. `Arrival.full-jerk`: `FullJerk`.
+- `Landing.lands-optimal`: with `s = sqrt(q)`, stopping the first ramp at `p` instead of the optimal peak costs
+  `(s − p)²/(j p)`, which is of second order, so the duration error is `k + c` plus small terms: at most `15.5u`.
+
+`Steps` holds the float operations with their sizes, `Fast` the rational arithmetic, `Accept.accepted` goes from the
+float tests to `specs.Sound`, `Square` and `Propose` show that the rounded `q` is close to the exact one for either sign,
+and `Exact.decoded-bits` that the bit pattern of a finite float gives its value. `Quick` answers the goals.
+
+### Times rounded downward
 
 The proof follows the computations in `stop`. `Scale` proves that scaling near rest is exact and gives a lower bound on the magnitude of the two products together. `FloatOpt` and `Area` prove the sign decision and bound the compensated area error. When the rounded products cancel, the FMA residuals are exact. `Modes` relates the chosen peak and hold to the rounded root.
 
@@ -101,7 +132,18 @@ The build checks the theorem and verdict for `//brake:brake`. The crate uses no 
   too long. It covers the ends of every input range, the edge of the headroom condition and stops within a few
   ulps of `7e3 s`.
 - `tests/range_test.py edges brake`: the 24 edge cases pass.
-- Against the previous binary on its 20,148 cases: 20,136 rows are byte-identical, and the other 12, whose least
-  stop is longer than `7e3 s`, are now `ErrorTrajectoryDuration`.
+- `tests/stop_accuracy.py`, by exact replay, on the inputs of [the comparison](../../docs/ruckig-comparison.md). A miss is
+  an end more than `1e-8` from rest. No stop is past a limit.
 
-The new tests of the inputs were not timed on their own. [docs/benchmark.md](../../docs/benchmark.md) times whole calls of this code natively.
+  | Inputs | Stops | Median error [2⁻⁵² T_opt] | 99th percentile | Worst | Misses | Worst miss |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Ordinary limits (`ci`) | 20,000 | 0.24 (before: 3.98) | 1.63 | 2.81 | 0 | — |
+  | Random, whole range (`wide`) | 16,151 | 0.10 (3.99) | 1.32 | 4.46 | 11 | 5.2e-8 |
+  | Boundary cases (`edges`) | 8,088 | 0.12 (4.04) | 4.59 | 4.59 | 55 | 7.1e-8 |
+
+  "Before" is the older path, which rounds every time downward. It missed in 367 of the
+  random and 354 of the boundary cases, by up to `3.6e-6`.
+  With `--expect`, CI fails if random stops get less accurate again, which the contract would allow.
+
+The stop has not been timed on the PC of [docs/benchmark.md](../../docs/benchmark.md) since; that page also has the
+[timings on other machines](../../docs/benchmark.md#the-stop-and-velocity-since).
