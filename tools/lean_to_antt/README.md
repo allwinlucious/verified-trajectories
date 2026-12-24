@@ -14,6 +14,8 @@ List one fully qualified theorem name per line from the imports of
 underscores and apostrophes in each component. Blank lines and `#` comments
 are ignored. The dump found all 126 names in `lean/scripts/CheckAxioms.lean`.
 The [trial](../../docs/lean-translator.md) translated and checked three.
+[translated](../../translated/README.md) runs this tool on the theorems that two crates build
+on (`translated/generate.sh`).
 
 Run it in Docker (nothing is installed on the host):
 

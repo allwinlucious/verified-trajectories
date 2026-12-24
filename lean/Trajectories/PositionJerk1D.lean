@@ -1,4 +1,5 @@
 import Trajectories.Jerk1D
+import Trajectories.Model
 
 /-!
 # Time-optimal rest-to-rest position control with bounded jerk
@@ -721,5 +722,536 @@ theorem exists_moves_tStar (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
     IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (tStar D vMax aMax jMax) :=
   ⟨exists_moves_tStar hD hv ha hj, fun _ ⟨_, h⟩ => h.tStar_le hD hv ha hj⟩
+
+/-- The rise time to the peak velocity of an S-curve with jerk phases of length `r` and holds of length `h`. -/
+private lemma tr_phases {r h : ℝ} (ha : 0 < aMax) (hj : 0 < jMax) (hr : 0 ≤ r) (hh : 0 ≤ h)
+    (hra : jMax * r ≤ aMax) (hhold : h * (aMax - jMax * r) = 0) :
+    tr aMax jMax (jMax * r * (r + h)) = 2 * r + h := by
+  rcases hh.eq_or_lt with rfl | hpos
+  · have hle : jMax * r * (r + 0) ≤ aMax ^ 2 / jMax := by
+      rw [le_div_iff₀ hj]
+      nlinarith [mul_nonneg hj.le hr]
+    rw [tr_short hle, show jMax * r * (r + 0) / jMax = r ^ 2 by field_simp; ring, Real.sqrt_sq hr]
+    ring
+  · have hfull : aMax = jMax * r := by
+      rcases mul_eq_zero.mp hhold with h0 | h0 <;> linarith
+    have hr' : 0 < r := pos_of_mul_pos_right (hfull ▸ ha) hj.le
+    subst hfull
+    have hlt : (jMax * r) ^ 2 / jMax < jMax * r * (r + h) := by
+      rw [div_lt_iff₀ hj]
+      nlinarith [mul_pos (mul_pos hj hj) (mul_pos hr' hpos)]
+    rw [tr_long hlt]
+    field_simp
+    ring
+
+/-- **The least time from the phase lengths.** An S-curve with jerk phases `r`, holds `h` and a cruise `c`
+takes `4 r + 2 h + c`. That is the least time if it holds only at the acceleration limit and cruises only at
+the velocity limit. This is the statement that `rattle/position_jerk` uses. -/
+theorem phases_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
+    (hr : 0 ≤ r) (hh : 0 ≤ h) (hc : 0 ≤ c)
+    (hra : jMax * r ≤ aMax) (hhold : h * (aMax - jMax * r) = 0)
+    (hpeak : jMax * r * (r + h) ≤ vMax) (hcruise : c * (vMax - jMax * r * (r + h)) = 0)
+    (hD : jMax * r * (r + h) * (2 * r + h + c) = D) :
+    IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (4 * r + 2 * h + c) := by
+  have htr := tr_phases ha hj hr hh hra hhold
+  set M := jMax * r * (r + h) with hMdef
+  have hM : 0 ≤ M := by positivity
+  have hD0 : 0 ≤ D := by rw [← hD]; positivity
+  suffices tStar D vMax aMax jMax = 4 * r + 2 * h + c from this ▸ fastest_isLeast hD0 hv ha hj
+  unfold tStar
+  rcases mul_eq_zero.mp hcruise with hc0 | hMv
+  · subst hc0
+    rcases hpeak.eq_or_lt with hMv | hlt
+    · rw [ite_eq_left (by rw [← hMv, htr]; linarith), ← hMv, htr, ← hD, mul_div_cancel_left₀ _ (hMv ▸ hv).ne']
+      ring
+    · have harea := tr_area_strictMono ha hj (mem_Ici.2 hM) (mem_Ici.2 hv.le) hlt
+      simp only [htr] at harea
+      obtain ⟨hp, hparea⟩ := vPeak_spec hD0 ha hj
+      have hpM : vPeak D aMax jMax = M := by
+        apply (tr_area_strictMono ha hj).injOn (mem_Ici.2 hp) (mem_Ici.2 hM)
+        simp only [htr]
+        rw [hparea, ← hD]
+        ring
+      rw [ite_eq_right (by linarith), hpM, htr]
+      ring
+  · have hMv : M = vMax := by linarith
+    have hfits : vMax * tr aMax jMax vMax ≤ D := by
+      rw [← hMv, htr, ← hD]
+      exact mul_le_mul_of_nonneg_left (by linarith) hM
+    rw [ite_eq_left hfits, ← hMv, htr, ← hD, mul_div_cancel_left₀ _ (hMv ▸ hv).ne']
+    ring
+
+/-! ### The same motions without an integral
+
+`Travels` names the velocity and the position of a motion and ties them to the acceleration by the order
+alone, as a Rattle crate states a motion. `Travels.moves` and `Moves.travels` show that it allows the same
+durations as `Moves`, so `travels_isLeast` is `phases_isLeast` for it. -/
+
+/-- `v` is a primitive of `a` on `[0, T]`, said by the order alone: between any two times, `v` changes by at
+least the least and at most the greatest value of `a` there, times the time between them. -/
+def Primitive (T : ℝ) (a v : ℝ → ℝ) : Prop :=
+  ∀ x y, 0 ≤ x → x ≤ y → y ≤ T → ∀ m M, (∀ s, x ≤ s → s ≤ y → m ≤ a s ∧ a s ≤ M) →
+    m * (y - x) ≤ v y - v x ∧ v y - v x ≤ M * (y - x)
+
+/-- `Moves` with the velocity `v` and the position `p` named, and no integral. -/
+def Travels (D vMax aMax jMax T : ℝ) (a v p : ℝ → ℝ) : Prop :=
+  0 ≤ T ∧ a 0 = 0 ∧ a T = 0 ∧ v 0 = 0 ∧ v T = 0 ∧ p 0 = 0 ∧ p T = D ∧
+    (∀ s, 0 ≤ s → s ≤ T → -aMax ≤ a s ∧ a s ≤ aMax ∧ -vMax ≤ v s ∧ v s ≤ vMax) ∧
+    (∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(jMax * (s - r)) ≤ a s - a r ∧ a s - a r ≤ jMax * (s - r)) ∧
+    Primitive T a v ∧ Primitive T v p
+
+/-- A function that changes by at most a multiple of the square of the step is constant. -/
+lemma eq_of_sq_bound {w : ℝ → ℝ} {C t : ℝ} (ht : 0 ≤ t)
+    (H : ∀ x y, 0 ≤ x → x ≤ y → y ≤ t → |w y - w x| ≤ C * (y - x) ^ 2) : w t = w 0 := by
+  have hC : 0 ≤ C * t ^ 2 := by
+    have h := H 0 t le_rfl ht le_rfl
+    rw [sub_zero] at h
+    exact (abs_nonneg _).trans h
+  have key : ∀ n : ℕ, 0 < n → |w t - w 0| ≤ C * t ^ 2 / n := by
+    intro n hn
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
+    let f : ℕ → ℝ := fun k => w (t * k / n)
+    have hfn : f n = w t := by
+      show w (t * (n : ℝ) / n) = w t
+      rw [mul_div_assoc, div_self hn'.ne', mul_one]
+    have hf0 : f 0 = w 0 := by
+      show w (t * ((0 : ℕ) : ℝ) / n) = w 0
+      rw [Nat.cast_zero, mul_zero, zero_div]
+    have hstep : ∀ k ∈ Finset.range n, |f (k + 1) - f k| ≤ C * (t / n) ^ 2 := by
+      intro k hk
+      have e1 : ((k + 1 : ℕ) : ℝ) = (k : ℝ) + 1 := Nat.cast_succ k
+      have hk' : (k : ℝ) + 1 ≤ n := by
+        rw [← e1]
+        exact_mod_cast Nat.succ_le_of_lt (Finset.mem_range.1 hk)
+      have hk0 : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+      have h1 : 0 ≤ t * (k : ℝ) / n := div_nonneg (mul_nonneg ht hk0) hn'.le
+      have h2 : t * (k : ℝ) / n ≤ t * ((k : ℝ) + 1) / n :=
+        div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (by linarith) ht) hn'.le
+      have h3 : t * ((k : ℝ) + 1) / n ≤ t := by
+        rw [div_le_iff₀ hn']
+        exact mul_le_mul_of_nonneg_left hk' ht
+      have h4 := H _ _ h1 h2 h3
+      have e2 : t * ((k : ℝ) + 1) / n - t * (k : ℝ) / n = t / n := by
+        rw [← sub_div]
+        congr 1
+        ring
+      rw [e2] at h4
+      show |w (t * ((k + 1 : ℕ) : ℝ) / n) - w (t * (k : ℝ) / n)| ≤ C * (t / n) ^ 2
+      rw [e1]
+      exact h4
+    have hsum : ∑ k ∈ Finset.range n, (f (k + 1) - f k) = w t - w 0 := by
+      rw [Finset.sum_range_sub, hfn, hf0]
+    have hconst : ∑ _k ∈ Finset.range n, C * (t / n) ^ 2 = C * t ^ 2 / n := by
+      rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+      field_simp
+    calc |w t - w 0| = |∑ k ∈ Finset.range n, (f (k + 1) - f k)| := by rw [hsum]
+      _ ≤ ∑ k ∈ Finset.range n, |f (k + 1) - f k| := Finset.abs_sum_le_sum_abs _ _
+      _ ≤ ∑ _k ∈ Finset.range n, C * (t / n) ^ 2 := Finset.sum_le_sum hstep
+      _ = C * t ^ 2 / n := hconst
+  have h0 : |w t - w 0| ≤ 0 := by
+    by_contra hpos
+    rw [not_le] at hpos
+    obtain ⟨n, hn⟩ := exists_nat_gt (C * t ^ 2 / |w t - w 0|)
+    have hq : 0 ≤ C * t ^ 2 / |w t - w 0| := div_nonneg hC hpos.le
+    have hn' : (0 : ℝ) < n := lt_of_le_of_lt hq hn
+    have hk := key n (Nat.cast_pos.1 hn')
+    rw [div_lt_iff₀ hpos] at hn
+    rw [le_div_iff₀ hn'] at hk
+    nlinarith
+  exact sub_eq_zero.1 (abs_nonpos_iff.1 h0)
+
+/-- A two-sided bound on the change of `a` between ordered times is a bound on its absolute value. -/
+lemma lip_abs {j : ℝ}
+    (h : ∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(j * (s - r)) ≤ a s - a r ∧ a s - a r ≤ j * (s - r)) :
+    ∀ r ∈ Icc 0 T, ∀ s ∈ Icc 0 T, |a s - a r| ≤ j * |s - r| := by
+  intro r hr s hs
+  rcases le_total r s with hrs | hsr
+  · rw [abs_of_nonneg (sub_nonneg.2 hrs)]
+    exact abs_le.2 (h r s hr.1 hrs hs.2)
+  · rw [abs_sub_comm (a s) (a r), abs_sub_comm s r, abs_of_nonneg (sub_nonneg.2 hsr)]
+    exact abs_le.2 (h s r hs.1 hsr hr.2)
+
+/-- The integral of a continuous function is a primitive of it. -/
+lemma primitive_integral {f : ℝ → ℝ} (hc : ContinuousOn f (Icc 0 T)) :
+    Primitive T f (fun t => ∫ s in (0)..t, f s) := by
+  intro x y hx hxy hy m M hb
+  have int := integrableOn_segment hc hx hxy hy
+  have hsplit := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl hx (hxy.trans hy)) int
+  have hup : ∫ s in x..y, f s ≤ ∫ _ in x..y, M :=
+    integral_mono_on hxy int intervalIntegrable_const fun s hs => (hb s hs.1 hs.2).2
+  have hlo : ∫ _ in x..y, m ≤ ∫ s in x..y, f s :=
+    integral_mono_on hxy intervalIntegrable_const int fun s hs => (hb s hs.1 hs.2).1
+  simp only [intervalIntegral.integral_const, smul_eq_mul] at hup hlo
+  show m * (y - x) ≤ (∫ s in (0)..y, f s) - (∫ s in (0)..x, f s) ∧
+    (∫ s in (0)..y, f s) - (∫ s in (0)..x, f s) ≤ M * (y - x)
+  constructor <;> linarith
+
+/-- A primitive, in the sense of `Primitive`, of a function with a bounded rate of change is its integral. -/
+lemma Primitive.eq_integral {j : ℝ} {v : ℝ → ℝ} (hj : 0 ≤ j)
+    (hlip : ∀ r s, 0 ≤ r → r ≤ s → s ≤ T → -(j * (s - r)) ≤ a s - a r ∧ a s - a r ≤ j * (s - r))
+    (h : Primitive T a v) {t : ℝ} (ht0 : 0 ≤ t) (htT : t ≤ T) :
+    v t - v 0 = ∫ s in (0)..t, a s := by
+  have hc : ContinuousOn a (Icc 0 T) := continuousOn_of_jerk hj (lip_abs hlip)
+  let w : ℝ → ℝ := fun x => v x - ∫ s in (0)..x, a s
+  have H : ∀ x y, 0 ≤ x → x ≤ y → y ≤ t → |w y - w x| ≤ 2 * j * (y - x) ^ 2 := by
+    intro x y hx hxy hy
+    have hyT := hy.trans htT
+    have hb : ∀ s, x ≤ s → s ≤ y → a x - j * (y - x) ≤ a s ∧ a s ≤ a x + j * (y - x) := by
+      intro s hxs hsy
+      obtain ⟨l, u⟩ := hlip x s hx hxs (hsy.trans hyT)
+      have hjs : j * (s - x) ≤ j * (y - x) := mul_le_mul_of_nonneg_left (by linarith) hj
+      constructor <;> linarith
+    obtain ⟨pl, pu⟩ := h x y hx hxy hyT _ _ hb
+    have int := integrableOn_segment hc hx hxy hyT
+    have hsplit := integral_add_adjacent_intervals (integrableOn_segment hc le_rfl hx (hxy.trans hyT)) int
+    have hup : ∫ s in x..y, a s ≤ ∫ _ in x..y, (a x + j * (y - x)) :=
+      integral_mono_on hxy int intervalIntegrable_const fun s hs => (hb s hs.1 hs.2).2
+    have hlo : ∫ _ in x..y, (a x - j * (y - x)) ≤ ∫ s in x..y, a s :=
+      integral_mono_on hxy intervalIntegrable_const int fun s hs => (hb s hs.1 hs.2).1
+    simp only [intervalIntegral.integral_const, smul_eq_mul] at hup hlo
+    show |v y - (∫ s in (0)..y, a s) - (v x - ∫ s in (0)..x, a s)| ≤ 2 * j * (y - x) ^ 2
+    rw [abs_le]
+    constructor <;> nlinarith [pl, pu, hup, hlo, hsplit]
+  have e0 : w t = w 0 := eq_of_sq_bound ht0 H
+  have e : v t - (∫ s in (0)..t, a s) = v 0 - ∫ s in (0)..(0 : ℝ), a s := e0
+  rw [intervalIntegral.integral_same] at e
+  linarith
+
+variable {v p : ℝ → ℝ}
+
+/-- A motion without an integral is a motion: its velocity and position are the integrals. -/
+theorem Travels.moves (hj : 0 ≤ jMax) (h : Travels D vMax aMax jMax T a v p) :
+    Moves D vMax aMax jMax T a := by
+  obtain ⟨hT, a0, aT, v0, vT, p0, pT, hbound, hlip, hv, hp⟩ := h
+  have haM : 0 ≤ aMax := by
+    have h := (hbound 0 le_rfl hT).2.1
+    rwa [a0] at h
+  have hvel : ∀ t, 0 ≤ t → t ≤ T → ∫ s in (0)..t, a s = v t := by
+    intro t ht0 htT
+    have h := hv.eq_integral hj hlip ht0 htT
+    rw [v0, sub_zero] at h
+    exact h.symm
+  have hvlip : ∀ r s, 0 ≤ r → r ≤ s → s ≤ T →
+      -(aMax * (s - r)) ≤ v s - v r ∧ v s - v r ≤ aMax * (s - r) := by
+    intro r s hr hrs hs
+    obtain ⟨l, u⟩ := hv r s hr hrs hs (-aMax) aMax fun x hx1 hx2 =>
+      ⟨(hbound x (hr.trans hx1) (hx2.trans hs)).1, (hbound x (hr.trans hx1) (hx2.trans hs)).2.1⟩
+    constructor <;> linarith
+  have hpos : p T - p 0 = ∫ t in (0)..T, v t := hp.eq_integral haM hvlip hT le_rfl
+  have hcongr : ∫ t in (0)..T, ∫ s in (0)..t, a s = ∫ t in (0)..T, v t :=
+    intervalIntegral.integral_congr fun t ht => by
+      rw [uIcc_of_le hT] at ht
+      exact hvel t ht.1 ht.2
+  refine ⟨hT, a0, aT, fun s hs => abs_le.2 ⟨(hbound s hs.1 hs.2).1, (hbound s hs.1 hs.2).2.1⟩,
+    lip_abs hlip, fun t ht => ?_, ?_, ?_⟩
+  · rw [hvel t ht.1 ht.2]
+    exact abs_le.2 ⟨(hbound t ht.1 ht.2).2.2.1, (hbound t ht.1 ht.2).2.2.2⟩
+  · rw [hvel T hT le_rfl, vT]
+  · rw [hcongr, ← hpos, p0, sub_zero, pT]
+
+/-- A motion is a motion without an integral, with its velocity and position named. -/
+theorem Moves.travels (hj : 0 ≤ jMax) (h : Moves D vMax aMax jMax T a) :
+    Travels D vMax aMax jMax T a (velocity a) (fun t => ∫ s in (0)..t, velocity a s) := by
+  obtain ⟨hT, a0, aT, habs, hlip, hvel, hvend, hdist⟩ := h
+  have hc := continuousOn_of_jerk hj hlip
+  have hcv := continuousOn_velocity hc hT
+  refine ⟨hT, a0, aT, intervalIntegral.integral_same, hvend, intervalIntegral.integral_same, hdist,
+    fun s hs0 hsT => ?_, fun r s hr hrs hs => ?_, primitive_integral hc, primitive_integral hcv⟩
+  · have h1 := abs_le.1 (habs s ⟨hs0, hsT⟩)
+    have h2 := abs_le.1 (hvel s ⟨hs0, hsT⟩)
+    exact ⟨h1.1, h1.2, h2.1, h2.2⟩
+  · have h := abs_le.1 (hlip r ⟨hr, hrs.trans hs⟩ s ⟨hr.trans hrs, hs⟩)
+    rwa [abs_of_nonneg (sub_nonneg.2 hrs)] at h
+
+/-- **`phases_isLeast` without an integral.** The statement that `rattle/position_jerk` can take from Lean
+once its motion is said by the order alone. -/
+theorem travels_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
+    (hr : 0 ≤ r) (hh : 0 ≤ h) (hc : 0 ≤ c)
+    (hra : jMax * r ≤ aMax) (hhold : h * (aMax - jMax * r) = 0)
+    (hpeak : jMax * r * (r + h) ≤ vMax) (hcruise : c * (vMax - jMax * r * (r + h)) = 0)
+    (hD : jMax * r * (r + h) * (2 * r + h + c) = D) :
+    (∃ a v p, Travels D vMax aMax jMax (4 * r + 2 * h + c) a v p) ∧
+      ∀ T a v p, Travels D vMax aMax jMax T a v p → 4 * r + 2 * h + c ≤ T := by
+  obtain ⟨⟨a, ha'⟩, hleast⟩ := phases_isLeast hv ha hj hr hh hc hra hhold hpeak hcruise hD
+  refine ⟨⟨a, _, _, ha'.travels hj.le⟩, fun T a v p ht => ?_⟩
+  have hm : T ∈ {T | ∃ a, Moves D vMax aMax jMax T a} := ⟨a, ht.moves hj.le⟩
+  exact hleast hm
+
+/-! ### In any complete ordered field
+
+`model` is `travels_isLeast` in a complete ordered field `R` given by its operations, its order and its laws,
+with nothing of Mathlib in the statement: the form that Rattle's translator turns into a theorem about AnTT's
+reals (`docs/lean-translator.md`). `PrimitiveIn` and `TravelsIn` are `Primitive` and `Travels` in `R`. -/
+
+section Field
+
+universe u
+
+variable {R : Type u} {zero one : R} {add mul : R → R → R} {neg : R → R} {le : R → R → Prop}
+  {φ : R → ℝ} {ψ : ℝ → R}
+
+/-- `Primitive` in a field given by its operations. -/
+def PrimitiveIn (zero : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop) (T : R)
+    (f g : R → R) : Prop :=
+  ∀ x y, le zero x → le x y → le y T → ∀ m M, (∀ s, le x s → le s y → le m (f s) ∧ le (f s) M) →
+    le (mul m (add y (neg x))) (add (g y) (neg (g x))) ∧
+    le (add (g y) (neg (g x))) (mul M (add y (neg x)))
+
+/-- `Travels` in a field given by its operations. -/
+def TravelsIn (zero : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop)
+    (D vMax aMax jMax T : R) (a v p : R → R) : Prop :=
+  le zero T ∧ a zero = zero ∧ a T = zero ∧ v zero = zero ∧ v T = zero ∧ p zero = zero ∧ p T = D ∧
+    (∀ s, le zero s → le s T →
+      le (neg aMax) (a s) ∧ le (a s) aMax ∧ le (neg vMax) (v s) ∧ le (v s) vMax) ∧
+    (∀ x y, le zero x → le x y → le y T →
+      le (neg (mul jMax (add y (neg x)))) (add (a y) (neg (a x))) ∧
+      le (add (a y) (neg (a x))) (mul jMax (add y (neg x)))) ∧
+    PrimitiveIn zero add mul neg le T a v ∧ PrimitiveIn zero add mul neg le T v p
+
+theorem primitiveIn_iff (I : Model.Same zero one add mul neg le φ ψ) {T : R} {f g : R → R} :
+    PrimitiveIn zero add mul neg le T f g ↔
+      Primitive (φ T) (fun x => φ (f (ψ x))) (fun x => φ (g (ψ x))) := by
+  constructor
+  · intro H x y hx hxy hy m M hb
+    have hx' : le zero (ψ x) := by
+      have h := I.le_inv hx
+      rwa [I.inv_zero] at h
+    have hy' : le (ψ y) T := (I.map_le _ _).2 (by rw [I.right]; exact hy)
+    have hb' : ∀ s, le (ψ x) s → le s (ψ y) → le (ψ m) (f s) ∧ le (f s) (ψ M) := by
+      intro s hxs hsy
+      have h1 := (I.map_le _ _).1 hxs
+      have h2 := (I.map_le _ _).1 hsy
+      rw [I.right] at h1 h2
+      have h3 := hb (φ s) h1 h2
+      simp only [I.left] at h3
+      exact ⟨(I.map_le _ _).2 (by rw [I.right]; exact h3.1),
+        (I.map_le _ _).2 (by rw [I.right]; exact h3.2)⟩
+    obtain ⟨k1, k2⟩ := H (ψ x) (ψ y) hx' (I.le_inv hxy) hy' (ψ m) (ψ M) hb'
+    have k1' := (I.map_le _ _).1 k1
+    have k2' := (I.map_le _ _).1 k2
+    rw [I.map_mul, I.map_sub, I.map_sub, I.right, I.right, I.right] at k1' k2'
+    exact ⟨k1', k2'⟩
+  · intro P x y hx hxy hy m M hb
+    have hb' : ∀ s, φ x ≤ s → s ≤ φ y → φ m ≤ φ (f (ψ s)) ∧ φ (f (ψ s)) ≤ φ M := by
+      intro s hxs hsy
+      have h3 := hb (ψ s) ((I.map_le _ _).2 (by rw [I.right]; exact hxs))
+        ((I.map_le _ _).2 (by rw [I.right]; exact hsy))
+      exact ⟨(I.map_le _ _).1 h3.1, (I.map_le _ _).1 h3.2⟩
+    obtain ⟨k1, k2⟩ := P (φ x) (φ y) (I.nonneg hx) ((I.map_le _ _).1 hxy) ((I.map_le _ _).1 hy)
+      (φ m) (φ M) hb'
+    simp only [I.left] at k1 k2
+    constructor
+    · apply (I.map_le _ _).2
+      rw [I.map_mul, I.map_sub, I.map_sub]
+      exact k1
+    · apply (I.map_le _ _).2
+      rw [I.map_mul, I.map_sub, I.map_sub]
+      exact k2
+
+theorem travelsIn_iff (I : Model.Same zero one add mul neg le φ ψ) {D vMax aMax jMax T : R}
+    {a v p : R → R} :
+    TravelsIn zero add mul neg le D vMax aMax jMax T a v p ↔
+      Travels (φ D) (φ vMax) (φ aMax) (φ jMax) (φ T)
+        (fun x => φ (a (ψ x))) (fun x => φ (v (ψ x))) (fun x => φ (p (ψ x))) := by
+  constructor
+  · rintro ⟨hT, a0, aT, v0, vT, p0, pT, hbound, hlip, hv, hp⟩
+    refine ⟨I.nonneg hT, ?_, ?_, ?_, ?_, ?_, ?_, fun s hs0 hsT => ?_, fun x y hx hxy hy => ?_,
+      (primitiveIn_iff I).1 hv, (primitiveIn_iff I).1 hp⟩
+    · show φ (a (ψ 0)) = 0
+      rw [I.inv_zero, a0, I.map_zero]
+    · show φ (a (ψ (φ T))) = 0
+      rw [I.left, aT, I.map_zero]
+    · show φ (v (ψ 0)) = 0
+      rw [I.inv_zero, v0, I.map_zero]
+    · show φ (v (ψ (φ T))) = 0
+      rw [I.left, vT, I.map_zero]
+    · show φ (p (ψ 0)) = 0
+      rw [I.inv_zero, p0, I.map_zero]
+    · show φ (p (ψ (φ T))) = φ D
+      rw [I.left, pT]
+    · have hs0' : le zero (ψ s) := by
+        have h := I.le_inv hs0
+        rwa [I.inv_zero] at h
+      have hsT' : le (ψ s) T := (I.map_le _ _).2 (by rw [I.right]; exact hsT)
+      obtain ⟨b1, b2, b3, b4⟩ := hbound (ψ s) hs0' hsT'
+      have c1 := (I.map_le _ _).1 b1
+      have c2 := (I.map_le _ _).1 b2
+      have c3 := (I.map_le _ _).1 b3
+      have c4 := (I.map_le _ _).1 b4
+      rw [I.map_neg] at c1 c3
+      exact ⟨c1, c2, c3, c4⟩
+    · have hx' : le zero (ψ x) := by
+        have h := I.le_inv hx
+        rwa [I.inv_zero] at h
+      have hy' : le (ψ y) T := (I.map_le _ _).2 (by rw [I.right]; exact hy)
+      obtain ⟨l1, l2⟩ := hlip (ψ x) (ψ y) hx' (I.le_inv hxy) hy'
+      have m1 := (I.map_le _ _).1 l1
+      have m2 := (I.map_le _ _).1 l2
+      rw [I.map_neg, I.map_mul, I.map_sub, I.map_sub, I.right, I.right] at m1
+      rw [I.map_mul, I.map_sub, I.map_sub, I.right, I.right] at m2
+      exact ⟨m1, m2⟩
+  · rintro ⟨hT, a0, aT, v0, vT, p0, pT, hbound, hlip, hv, hp⟩
+    have a0' : φ (a (ψ 0)) = 0 := a0
+    have aT' : φ (a (ψ (φ T))) = 0 := aT
+    have v0' : φ (v (ψ 0)) = 0 := v0
+    have vT' : φ (v (ψ (φ T))) = 0 := vT
+    have p0' : φ (p (ψ 0)) = 0 := p0
+    have pT' : φ (p (ψ (φ T))) = φ D := pT
+    rw [I.inv_zero] at a0' v0' p0'
+    rw [I.left] at aT' vT' pT'
+    refine ⟨I.of_nonneg hT, I.inj (a0'.trans I.map_zero.symm), I.inj (aT'.trans I.map_zero.symm),
+      I.inj (v0'.trans I.map_zero.symm), I.inj (vT'.trans I.map_zero.symm),
+      I.inj (p0'.trans I.map_zero.symm), I.inj pT', fun s hs0 hsT => ?_, fun x y hx hxy hy => ?_,
+      (primitiveIn_iff I).2 hv, (primitiveIn_iff I).2 hp⟩
+    · obtain ⟨b1, b2, b3, b4⟩ := hbound (φ s) (I.nonneg hs0) ((I.map_le _ _).1 hsT)
+      simp only [I.left] at b1 b2 b3 b4
+      refine ⟨(I.map_le _ _).2 ?_, (I.map_le _ _).2 b2, (I.map_le _ _).2 ?_, (I.map_le _ _).2 b4⟩
+      · rw [I.map_neg]
+        exact b1
+      · rw [I.map_neg]
+        exact b3
+    · obtain ⟨l1, l2⟩ := hlip (φ x) (φ y) (I.nonneg hx) ((I.map_le _ _).1 hxy) ((I.map_le _ _).1 hy)
+      simp only [I.left] at l1 l2
+      constructor
+      · apply (I.map_le _ _).2
+        rw [I.map_neg, I.map_mul, I.map_sub, I.map_sub]
+        exact l1
+      · apply (I.map_le _ _).2
+        rw [I.map_mul, I.map_sub, I.map_sub]
+        exact l2
+
+/-- `travels_isLeast` in any complete ordered field: `model` with the definitions folded. -/
+theorem modelIn (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop)
+    (add_assoc : ∀ x y z, add (add x y) z = add x (add y z)) (add_comm : ∀ x y, add x y = add y x)
+    (add_zero : ∀ x, add x zero = x) (add_neg : ∀ x, add x (neg x) = zero)
+    (mul_assoc : ∀ x y z, mul (mul x y) z = mul x (mul y z)) (mul_comm : ∀ x y, mul x y = mul y x)
+    (mul_one : ∀ x, mul x one = x) (mul_add : ∀ x y z, mul x (add y z) = add (mul x y) (mul x z))
+    (zero_ne_one : ¬ zero = one) (inv : ∀ x, ¬ x = zero → ∃ y, mul x y = one)
+    (le_refl : ∀ x, le x x) (le_trans : ∀ x y z, le x y → le y z → le x z)
+    (le_antisymm : ∀ x y, le x y → le y x → x = y) (le_total : ∀ x y, le x y ∨ le y x)
+    (add_le_add : ∀ x y z, le x y → le (add x z) (add y z))
+    (mul_nonneg : ∀ x y, le zero x → le zero y → le zero (mul x y))
+    (lub : ∀ S : R → Prop, (∃ x, S x) → (∃ c, ∀ x, S x → le x c) →
+      ∃ m, (∀ x, S x → le x m) ∧ ∀ c, (∀ x, S x → le x c) → le m c)
+    (D vMax aMax jMax r h c best : R)
+    (hv : ¬ le vMax zero) (ha : ¬ le aMax zero) (hj : ¬ le jMax zero)
+    (hr : le zero r) (hh : le zero h) (hc : le zero c)
+    (hra : le (mul jMax r) aMax) (hhold : mul h (add aMax (neg (mul jMax r))) = zero)
+    (hpeak : le (mul (mul jMax r) (add r h)) vMax)
+    (hcruise : mul c (add vMax (neg (mul (mul jMax r) (add r h)))) = zero)
+    (hD : mul (mul (mul jMax r) (add r h)) (add (add (add r r) h) c) = D)
+    (hbest : best = add (add (add (add r r) (add r r)) (add h h)) c) :
+    (∃ a v p, TravelsIn zero add mul neg le D vMax aMax jMax best a v p) ∧
+      ∀ T a v p, TravelsIn zero add mul neg le D vMax aMax jMax T a v p → le best T := by
+  obtain ⟨φ, ψ, I⟩ := Model.exists_same R zero one add mul neg le add_assoc add_comm add_zero add_neg
+    mul_assoc mul_comm mul_one mul_add zero_ne_one inv le_refl le_trans le_antisymm le_total add_le_add
+    mul_nonneg lub
+  have hra' : φ jMax * φ r ≤ φ aMax := by
+    have h1 := (I.map_le _ _).1 hra
+    simp only [I.map_mul] at h1
+    linarith
+  have hhold' : φ h * (φ aMax - φ jMax * φ r) = 0 := by
+    have h1 := congrArg φ hhold
+    simp only [I.map_mul, I.map_add, I.map_neg, I.map_zero] at h1
+    linear_combination h1
+  have hpeak' : φ jMax * φ r * (φ r + φ h) ≤ φ vMax := by
+    have h1 := (I.map_le _ _).1 hpeak
+    simp only [I.map_mul, I.map_add] at h1
+    linarith
+  have hcruise' : φ c * (φ vMax - φ jMax * φ r * (φ r + φ h)) = 0 := by
+    have h1 := congrArg φ hcruise
+    simp only [I.map_mul, I.map_add, I.map_neg, I.map_zero] at h1
+    linear_combination h1
+  have hD' : φ jMax * φ r * (φ r + φ h) * (2 * φ r + φ h + φ c) = φ D := by
+    have h1 := congrArg φ hD
+    simp only [I.map_mul, I.map_add] at h1
+    linear_combination h1
+  have hbest' : φ best = 4 * φ r + 2 * φ h + φ c := by
+    have h1 := congrArg φ hbest
+    simp only [I.map_add] at h1
+    linear_combination h1
+  obtain ⟨⟨a, v, p, hatt⟩, hleast⟩ := travels_isLeast (I.pos hv) (I.pos ha) (I.pos hj)
+    (I.nonneg hr) (I.nonneg hh) (I.nonneg hc) hra' hhold' hpeak' hcruise' hD'
+  refine ⟨⟨fun x => ψ (a (φ x)), fun x => ψ (v (φ x)), fun x => ψ (p (φ x)), ?_⟩,
+    fun T a v p ht => ?_⟩
+  · apply (travelsIn_iff I).2
+    have ea : (fun x => φ (ψ (a (φ (ψ x))))) = a := funext fun x => by rw [I.right, I.right]
+    have ev : (fun x => φ (ψ (v (φ (ψ x))))) = v := funext fun x => by rw [I.right, I.right]
+    have ep : (fun x => φ (ψ (p (φ (ψ x))))) = p := funext fun x => by rw [I.right, I.right]
+    show Travels (φ D) (φ vMax) (φ aMax) (φ jMax) (φ best) (fun x => φ (ψ (a (φ (ψ x)))))
+      (fun x => φ (ψ (v (φ (ψ x))))) (fun x => φ (ψ (p (φ (ψ x)))))
+    rw [ea, ev, ep, hbest']
+    exact hatt
+  · have h1 := hleast _ _ _ _ ((travelsIn_iff I).1 ht)
+    apply (I.map_le _ _).2
+    rw [hbest']
+    exact h1
+
+/-- **The theorem that is translated to AnTT:** `travels_isLeast` in any complete ordered field `R`, with every
+definition written out. Read `add x (neg y)` as `x - y`, `¬ le x zero` as `0 < x`, and `r + r + (r + r) +
+(h + h) + c` as `4 r + 2 h + c`.
+
+The first part of the conclusion says that some acceleration `a`, with velocity `v` and position `p`, moves
+the axis by `D` from rest to rest in the time `best` within the limits. The second says that no motion within
+the limits does it sooner. `v` is tied to `a`, and `p` to `v`, by the order alone: between any two times, `v`
+changes by at least the least and at most the greatest value of `a` there, times the time between them. -/
+theorem model (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop)
+    (add_assoc : ∀ x y z, add (add x y) z = add x (add y z)) (add_comm : ∀ x y, add x y = add y x)
+    (add_zero : ∀ x, add x zero = x) (add_neg : ∀ x, add x (neg x) = zero)
+    (mul_assoc : ∀ x y z, mul (mul x y) z = mul x (mul y z)) (mul_comm : ∀ x y, mul x y = mul y x)
+    (mul_one : ∀ x, mul x one = x) (mul_add : ∀ x y z, mul x (add y z) = add (mul x y) (mul x z))
+    (zero_ne_one : ¬ zero = one) (inv : ∀ x, ¬ x = zero → ∃ y, mul x y = one)
+    (le_refl : ∀ x, le x x) (le_trans : ∀ x y z, le x y → le y z → le x z)
+    (le_antisymm : ∀ x y, le x y → le y x → x = y) (le_total : ∀ x y, le x y ∨ le y x)
+    (add_le_add : ∀ x y z, le x y → le (add x z) (add y z))
+    (mul_nonneg : ∀ x y, le zero x → le zero y → le zero (mul x y))
+    (lub : ∀ S : R → Prop, (∃ x, S x) → (∃ c, ∀ x, S x → le x c) →
+      ∃ m, (∀ x, S x → le x m) ∧ ∀ c, (∀ x, S x → le x c) → le m c)
+    (D vMax aMax jMax r h c best : R)
+    (hv : ¬ le vMax zero) (ha : ¬ le aMax zero) (hj : ¬ le jMax zero)
+    (hr : le zero r) (hh : le zero h) (hc : le zero c)
+    (hra : le (mul jMax r) aMax) (hhold : mul h (add aMax (neg (mul jMax r))) = zero)
+    (hpeak : le (mul (mul jMax r) (add r h)) vMax)
+    (hcruise : mul c (add vMax (neg (mul (mul jMax r) (add r h)))) = zero)
+    (hD : mul (mul (mul jMax r) (add r h)) (add (add (add r r) h) c) = D)
+    (hbest : best = add (add (add (add r r) (add r r)) (add h h)) c) :
+    (∃ a v p : R → R,
+      le zero best ∧ a zero = zero ∧ a best = zero ∧ v zero = zero ∧ v best = zero ∧
+      p zero = zero ∧ p best = D ∧
+      (∀ s, le zero s → le s best →
+        le (neg aMax) (a s) ∧ le (a s) aMax ∧ le (neg vMax) (v s) ∧ le (v s) vMax) ∧
+      (∀ x y, le zero x → le x y → le y best →
+        le (neg (mul jMax (add y (neg x)))) (add (a y) (neg (a x))) ∧
+        le (add (a y) (neg (a x))) (mul jMax (add y (neg x)))) ∧
+      (∀ x y, le zero x → le x y → le y best →
+        ∀ m M, (∀ s, le x s → le s y → le m (a s) ∧ le (a s) M) →
+          le (mul m (add y (neg x))) (add (v y) (neg (v x))) ∧
+          le (add (v y) (neg (v x))) (mul M (add y (neg x)))) ∧
+      (∀ x y, le zero x → le x y → le y best →
+        ∀ m M, (∀ s, le x s → le s y → le m (v s) ∧ le (v s) M) →
+          le (mul m (add y (neg x))) (add (p y) (neg (p x))) ∧
+          le (add (p y) (neg (p x))) (mul M (add y (neg x))))) ∧
+    ∀ (T : R) (a v p : R → R),
+      (le zero T ∧ a zero = zero ∧ a T = zero ∧ v zero = zero ∧ v T = zero ∧
+      p zero = zero ∧ p T = D ∧
+      (∀ s, le zero s → le s T →
+        le (neg aMax) (a s) ∧ le (a s) aMax ∧ le (neg vMax) (v s) ∧ le (v s) vMax) ∧
+      (∀ x y, le zero x → le x y → le y T →
+        le (neg (mul jMax (add y (neg x)))) (add (a y) (neg (a x))) ∧
+        le (add (a y) (neg (a x))) (mul jMax (add y (neg x)))) ∧
+      (∀ x y, le zero x → le x y → le y T →
+        ∀ m M, (∀ s, le x s → le s y → le m (a s) ∧ le (a s) M) →
+          le (mul m (add y (neg x))) (add (v y) (neg (v x))) ∧
+          le (add (v y) (neg (v x))) (mul M (add y (neg x)))) ∧
+      (∀ x y, le zero x → le x y → le y T →
+        ∀ m M, (∀ s, le x s → le s y → le m (v s) ∧ le (v s) M) →
+          le (mul m (add y (neg x))) (add (p y) (neg (p x))) ∧
+          le (add (p y) (neg (p x))) (mul M (add y (neg x))))) →
+      le best T :=
+  modelIn R zero one add mul neg le add_assoc add_comm add_zero add_neg mul_assoc mul_comm mul_one
+    mul_add zero_ne_one inv le_refl le_trans le_antisymm le_total add_le_add mul_nonneg lub
+    D vMax aMax jMax r h c best hv ha hj hr hh hc hra hhold hpeak hcruise hD hbest
+
+end Field
 
 end Trajectories.PositionJerk1D

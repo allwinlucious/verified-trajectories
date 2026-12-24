@@ -23,6 +23,7 @@ All nine crates proved natively on x86-64 at f71432f, before any change.
 | position_jerk_state | stands still for 2 s (d 4.76837158203125e-7, v 536870912, a 1, j 1.9073486328125e-6, rest to rest) | `arrives`, `rounded` |
 | position_jerk_state | refuses a move of exactly 7000 s (d 7000, v0 = vf = v = 1) | `rounded` |
 | position_jerk_general | stands still for 2⁻⁵ s (D 2⁻²⁰, V = A = 2²⁹, J 1, rest to rest), for `fastest` and `fastest_between` | `found`, `precise` |
+| motion `plan_axes`, ffi `motion_plan_axes` (#76) | a joint with a short move stands still: 0 to 1e-8 alone, or 0 to 0.02 next to one that moves 6e12; both modes | `Arrived` in `Planned` |
 | scurve (second round) | stands still for a change below 2⁻⁹⁰⁰ m/s: 0 to 2⁻⁹⁰¹ with a = j = 1, for `fastest` and for `with_duration` in 1 s | `full`, `paced`, `measured` |
 
 velocity: the end velocity may miss by 1e-8 m/s for any change. The new clauses fix the acceleration and bound the end
@@ -108,15 +109,32 @@ replaced.
   that gained names. Against this branch, it loses nothing but one such line of brake.
 - brake prints other phase times than before, as #73 intends. The other 11 programs print the same bytes on the test cases below.
 
+## Merge with main (d06ee4c6, with #75 and #76)
+
+- multi_axis is main's faster code plus `arrives`; `#[total]` was on both sides. `arrives` needed no new proof: the new searches
+  meet the same contracts as the bisections did, and the slowest axis, which now keeps its times without a search, is proved `Slowed`
+  as before.
+- `plan_axes` did need the clause. `Planned` handed on multi_axis's `answer` without its `arrives`, and its own end error was
+  `1.2e-8 + 2⁻⁴⁷ D` for the longest distance D. `tests/attacks/axes` holds a copy of `plan_axes` over the wrong `together` and
+  `straight` of `tests/attacks/multi_axis`; it is proved to meet the contract of d06ee4c6. `Planned` now ends with `Arrived`: each
+  profile meets `Arrives`, and each trajectory ends under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from its own target. The wrong answer is
+  proved to break it (`solver/proofs/Refused.antt`), for a joint that has at least `2⁻¹⁰³⁴` to go.
+- `motion_plan_axes` needs no clause of its own: `AxesCall` is stated through `Planned`, so it has the new one with it.
+- The two wrong programs of multi_axis are `#[total]` now, because `plan_axes` is.
+- No program source of main changed, except for `ensures` clauses and `#[total]`. Against main, `statements/` loses only
+  import lines that gained names. `docs/library.md` said that a joint may stay still for a move of up to 1.1e-8; corrected.
+- #75 (`translated/`, a trial in its own workspace) was not built here.
+
 ## Tests
 
-Full check of the code merged with a0bfd03f, natively in Docker:
+Full check of the code merged with d06ee4c6, natively in Docker:
 
-- `bazel build //...` (15 crates and their programs), all nine attack packages, and `.github/rattle_proofs.sh check`, which finds
+- `bazel build //...` (15 crates and their programs), all ten attack packages, and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.
 - `tests/check.py --strict` on the nine one-joint programs (2,000 to 9,079 cases each) and `tests/range_test.py` on eight of them
   (all but position): no failures. The edge cases of `range_test.py`
   pass for the seven programs that have them.
+- `tests/check_axes.py` of #76 (400 joint moves and 26 refusals): no failures.
 - multi_axis 4,040 cases, fixed_duration 6,000 cases, moving_axes with the comparison to Ruckig: no failures.
 - The shared library against Ruckig's durations (`tests/check_library.py`), the Python, C++ and Rust examples, and the check for
   malformed rows: no failures.

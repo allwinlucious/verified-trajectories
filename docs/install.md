@@ -74,6 +74,8 @@ move.sample(0.5)    # State(p, v, a) at t = 0.5
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
 `motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`.
+`plan_axes(start, target, v_max, a_max, j_max, line=False)` plans up to 32 joints from rest to rest and returns one
+`Trajectory` for each; every argument but `line` has one number for each joint.
 `motion.__version__` is the version.
 
 ### C and C++
@@ -84,13 +86,14 @@ in `MOTION_VERSION`, the version.
 | Function | What it does |
 |---|---|
 | `motion_plan(const motion_input *, motion_trajectory *)` | plans from `current` to `target` under `limits` |
+| `motion_plan_axes(const motion_axes *, motion_trajectories *)` | plans up to 32 joints together, from rest to rest |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, and writes its output only on
-`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to
-`MOTION_POSITION` or `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be
-copied, but only `motion_plan` should fill it in, and it is not a format to store or pass between versions.
+`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to `MOTION_POSITION` or
+`MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
+`motion_plan` and `motion_plan_axes` should fill it in, and it is not a format to store or pass between versions.
 
 ### Inputs and results
 
