@@ -25,6 +25,16 @@ A proof shows that the code meets a statement, not that the statement is the rig
   other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
   that this bounds the whole motion is not part of their public contract. No running time is proved.
 
+## The record of the statements
+
+- **Reading it.** Each text is in one file of [`statements/`](../statements/). A crate's file has its own text and names
+  the crates it depends on, so what a crate promises is its file and theirs, and theirs in turn; `rattle.txt` has the
+  pinned Rattle commit. A folder of lemmas that no spec or contract imports from is proof and is left out. A failing
+  check names the crate whose record changed and the crates that depend on it.
+- **Merge conflicts in it.** Merge the sources, then run
+  `docker compose run --rm py python tools/statements.py update` and `git add statements`. Never edit these files by
+  hand or pick a side.
+
 ## The step from Lean to Rattle
 
 No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
