@@ -206,12 +206,36 @@ fn enough(w: &D, a: &D, j: &D, t: &D) -> bool
     }
 }
 
-// The tolerance of a row's end, twice: 2⁻⁴⁵ v (t + 2⁻¹⁰²²).
+// The larger of p and |x|.
+#[total]
+fn raised(p: D, x: &D) -> D
+    requires { (p.1 ≤ 7000) × (x.now.1 ≤ 7000) × (qzero ≼ p.0) }
+    ensures { specs.Raised p.0 x.now.0 result.0 }
+    ensures size { result.1 ≤ 7000 }
+{
+    let up = plus(x, &constant(0, 0));
+    if !at_most(&up, &p) { return up; }
+    let down = minus(up);
+    if at_most(&down, &p) { p } else { down }
+}
+
+// The own top speed of a row with the peak m, and at least 2⁻⁹⁶⁰.
+#[total]
+fn pace(v0: &D, vf: &D, m: &D) -> D
+    requires { (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (m.now.1 ≤ 7000) }
+    ensures { specs.Pace v0.now.0 vf.now.0 m.now.0 result.0 }
+    ensures size { result.1 ≤ 7000 }
+{
+    let ends = raised(raised(constant(1, 960), v0), vf);
+    raised(ends, m)
+}
+
+// The tolerance of a row's end, twice: 2⁻⁴⁵ v (t + 2⁻¹⁰²²), for the row's own top speed v.
 #[total]
 fn tolerance(v: &D, t: &D) -> D
-    requires { (v.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
+    requires { (v.now.1 ≤ 7000) × (t.now.1 ≤ 1074) }
     ensures { result.0 ≡ specs.tolerance v.now.0 t.now.0 }
-    ensures size { result.1 ≤ 5000 }
+    ensures size { result.1 ≤ 10000 }
 {
     times(&times(&constant(1, 45), v), &plus(t, &constant(1, 1022)))
 }
@@ -233,11 +257,12 @@ fn upward<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, t: &D, full: u64,
     let up = climb(d, v0, vf, v, j, t, full, 0, 0, 0, last, crate::guess::climb(g, full, 0, false), 1);
     let end = twice_end(v0, j, t, full, up.0, up.1);
     let goal = plus(d, d);
-    let slack = tolerance(v, t);
+    let rest = change(j, full, up.0);
+    let own = pace(v0, vf, &plus(v0, &rest));
     if at_most(&end, &goal) {
+        let slack = tolerance(&own, t);
         return if at_most(&goal, &plus(&end, &slack)) { Ok((0, up.0, up.1, false)) } else { Err(Reason::Far) };
     }
-    let rest = change(j, full, up.0);
     let first = time(full, up.0);
     let lost = times(&rest, &sub(t, &first));
     if at_most(&sub(&end, &plus(&lost, &lost)), &goal) {
@@ -249,7 +274,8 @@ fn upward<level l>(d: &D, v0: &D, vf: &D, v: &D, a: &D, j: &D, t: &D, full: u64,
     let mvf = minus(plus(vf, &constant(0, 0)));
     let down = climb(&md, &mv0, &mvf, v, j, t, full, up.0, 0, up.0, last, crate::guess::climb(g, full, up.0, true), 1);
     let mirrored = twice_end(&mv0, j, t, full, down.0, down.1);
-    if at_most(&minus(goal), &plus(&mirrored, &slack)) { Ok((0, down.0, down.1, true)) } else { Err(Reason::Near) }
+    let back = pace(&mv0, &mvf, &plus(&mv0, &change(j, full, down.0)));
+    if at_most(&minus(goal), &plus(&mirrored, &tolerance(&back, t))) { Ok((0, down.0, down.1, true)) } else { Err(Reason::Near) }
 }
 
 // Every order of v0 and vf: (e, i, k, down) and the last full rise.

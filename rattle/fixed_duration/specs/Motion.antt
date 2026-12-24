@@ -37,7 +37,7 @@ abbrev pub phases : (e r h c q g k : ℝ) → List (ℝ × ℝ)
 phases e r h c q g k =
     (𝟘, e) ∷ (k, r) ∷ (𝟘, h) ∷ (neg k, r) ∷ (𝟘, c) ∷ (neg k, q) ∷ (𝟘, g) ∷ (k, q) ∷ []
 
--- What the target is worth in rounding: 2⁻⁴⁶ and 2⁻⁴⁷ of the furthest that a joint gets.
+-- What rounding is measured by: shares of the way at the speed v for the time t.
 abbrev pub scale : ℝ → ℝ → ℝ
 scale v t = v * (t + rat (1 // (2 ^ 1022)))
 
@@ -48,11 +48,24 @@ Arrived d vf v t x u b =
     × (neg (rat (1 // (2 ^ 47)) * v) ≤ u - vf) × (u - vf ≤ rat (1 // (2 ^ 47)) * v)
     × (neg (rat (1 // (2 ^ 46)) * scale v t) ≤ x - d) × (x - d ≤ rat (1 // (2 ^ 46)) * scale v t)
 
+-- w is at least every speed of a move: the two end speeds and the row's peak m. The floor 2⁻⁹⁶⁰ is for binary64
+-- numbers that are so small that they lose digits.
+abbrev pub Own : (v0 vf m w : ℝ) → Type 0
+Own v0 vf m w =
+    (rat (1 // (2 ^ 960)) ≤ w) × (neg w ≤ v0) × (v0 ≤ w) × (neg w ≤ vf) × (vf ≤ w) × (neg w ≤ m) × (m ≤ w)
+
 -- A row: the cruise is what the other phases leave of the duration t.
 abbrev pub Row : (d v0 vf v a j t e r h q g k : ℝ) → Type 1
 Row d v0 vf v a j t e r h q g k =
     ((k ≡ j) ⊎ (k ≡ neg j))
     × Follows v a (phases e r h (t - e - (r + r + h) - (q + q + g)) q g k) 𝟘 v0 𝟘 (Arrived d vf v t)
+
+-- The tolerances of a row with the limit v are a share of v t, which may be far more than the joint covers. So the
+-- row is also one for every w that is at least its own speeds, with the tolerances of w: the error of its end is a
+-- share of its own top speed, whatever the limit is.
+abbrev pub Paced : (d v0 vf a j t e r h q g k : ℝ) → Type 1
+Paced d v0 vf a j t e r h q g k =
+    (w : ℝ) → Own v0 vf (v0 + k * r * (r + h)) w → Row d v0 vf w a j t e r h q g k
 
 -- The duration has room for the speed change: some motion of exactly the duration t, within the limits, goes
 -- from v0 to vf, wherever it ends. Without this a row could answer a duration that is too short for any
@@ -60,8 +73,15 @@ Row d v0 vf v a j t e r h q g k =
 abbrev pub HasRoom : (v0 vf v a j t : ℝ) → Type 1
 HasRoom v0 vf v a j t = (x : ℝ) × Moves x v0 vf v a j t
 
--- No motion of exactly the duration t ends within the margin of d.
+-- What a refusal leaves out around d: 2⁻⁴⁷ of the way at an end speed for the time t, or 2⁻⁴⁸ of d. It is no share
+-- of the limit v, since a row of that duration may miss d by less than that and still be wrong.
+abbrev pub Margin : (d v0 vf t μ : ℝ) → Type 0
+Margin d v0 vf t μ =
+    (μ ≤ rat (1 // (2 ^ 47)) * scale v0 t) ⊎ (μ ≤ rat (1 // (2 ^ 47)) * scale (neg v0) t)
+    ⊎ (μ ≤ rat (1 // (2 ^ 47)) * scale vf t) ⊎ (μ ≤ rat (1 // (2 ^ 47)) * scale (neg vf) t)
+    ⊎ (μ ≤ rat (1 // (2 ^ 48)) * d) ⊎ (μ ≤ rat (1 // (2 ^ 48)) * neg d)
+
+-- No motion of exactly the duration t ends within a margin of d.
 abbrev pub Impossible : (d v0 vf v a j t : ℝ) → Type 1
 Impossible d v0 vf v a j t =
-    (x : ℝ) → neg (rat (1 // (2 ^ 47)) * scale v t) ≤ x - d → x - d ≤ rat (1 // (2 ^ 47)) * scale v t
-      → ¬ (Moves x v0 vf v a j t)
+    (x μ : ℝ) → Margin d v0 vf t μ → neg μ ≤ x - d → x - d ≤ μ → ¬ (Moves x v0 vf v a j t)
