@@ -3,69 +3,80 @@
 Host: native x86-64, AMD Ryzen 7 9850X3D, Docker under WSL2. Ruckig is the pinned commit, through its public API.
 This file is updated as findings are committed.
 
-## The tolerance at a jump, restricted to real jumps (2026-12-24)
+## The rule at a jump, after the second review (2026-12-24)
 
-The review of this branch was right. The first rule let an answer stand for any displacement `e` within the end tolerance if
-that saved `2^-10` of the time. The end tolerance grows with the speed limit, so under a large limit it is larger than a
-small move, and a wrong direction, a stop half-way and no motion at all met the contracts. The sentence in the four specs that
-this keeps the exact answer wherever `T*` is only steep was false. It is replaced, and the specs say why. Commit `488488d`.
+For review: the state of `pc/stress` with main up to #84 merged in. The second review was right: between two end points wrong answers
+still met the contracts. The claim here that the rule of `488488d` ruled out wrong directions and moves without time was false for every form with two ends.
 
-**The rule now.** `e = d`, except where all of this holds:
+**The rule now.** An answer is the one for the asked `d`, or for one other number `e`, where all of this holds:
 
-- **Jump.** Both end speeds (velocity control: accelerations) are strictly on the same side of 0, `d` lies strictly past the
-  direct ramp and `e` does not. In the general solver: `d` lies strictly beyond the end of the direct motion, `e` does not, and
-  the motion that goes furthest goes less far with more time (`rattle/position_jerk_general/specs/Jump.antt`).
-- **Size.** `|e - d| <= 2^-50 ((|v0| + |vf|) T + |p0| + |pf|)`; for a displacement alone `|d|` in place of the positions; velocity
-  control has accelerations and velocities instead. No limit is in it, and no term for underflow.
-- The two old conditions: within the end tolerance, and every motion for `d` takes at least `1 + 2^-10` times as long.
+- **Only the direct motion.** `e` is the displacement of the direct motion between the end states, rounded to the next binary64 number on the
+  side away from `d`. Nothing else on the near side is allowed.
+- **Height.** For the next number on the side of `d`, every motion takes at least `1 + 2^-10` times as long: the least time itself jumps there by that much.
+- **Rounding.** `|e - d| <= 2^-49 (|p0| + |pf|)` and `|e - d| <= 2^-10 |d|`. No limit and no duration is in it. (Velocity control: the velocities.)
+- As before: within the end tolerance, and every motion for `d` takes at least `1 + 2^-10` times as long.
 
-The solvers decide all of it exactly before they accept such an answer; only the proposal of `e` is a floating-point guess.
+The programs changed with it: they propose `e` from the direct motion and solve a third time, for the number next to it, to test the height.
 
-**Refused, proved.** Each of the four attack packages has a program `elsewhere` (`goes_elsewhere` in the general one) with every
-example of the review. It is proved to meet the clauses of commit `6394ac6`, and its tests, or in the general package the
-proofs, show the wrong answers. In the three simpler packages the present clauses are proved to refuse it for
-**all** `d`, `e` and limits between ends at rest. In the general package it is proved for all of them that no other `e` is
-allowed between ends at rest, and for the three examples that the clause `found` refuses the rows.
-`tests/attacks/run.sh` now also runs the tests of the packages.
+**Why `|p0| + |pf|` is still there.** The difference of two large positions is itself rounded. With `v0 = 1`, `vf = 1.015`, `a0 = 0.1`, `af = 0.2`,
+`a_max = 100`, `j_max = 1` the ramp changes the velocity by 0.015, and `1 + 0.015` is rounded down by 9.8e-17. That is 29 times
+`2^-52 * 0.015`, so a bound relative to the change alone gives a detour. Of the short answers past the ramp at targets computed in binary64, 4,499 of 167,376
+need this term with positions up to 10, and 3,889 of 80,167 up to 1000 (`position_state`).
 
-**The other findings of the review.**
+**Why a move of a few ulps is safe.** `|e - d| <= 2^-10 |d|` gives `e` the sign of `d` and nearly its length. No time needs `e = 0`, which that bound allows only
+for `d = 0`. A move of fewer than 1024 steps can only be answered for an `e` less than one step away.
 
-| Finding | Done |
+**Refused, proved for any input.** If the direct motion ends further from `d` than `2^-10 |d|`, the contract refuses every
+answer that saves `2^-10` of the time. This is proved in all four solver crates and for `motion::plan` (`two_ends.rt` in `tests/attacks/`, and the new package `tests/attacks/motion`).
+Every counterexample of the review is planted there and run: 3 for each of `velocity_state` and `position_state`, 2 for each of `position_jerk_state` and
+`position_jerk_general`, and all ten again through a wrong `plan`. The Python checkers of the programs and of the library refuse them too, each because
+of the distance (`test_wrong_answers_of_the_second_review`, three files).
+
+**The other findings.** Duplicate rows, unknown ids and blank lines now fail every stress program (`tests/test_stress_answers.py`). The checker of the general solver no
+longer steps outward past the allowed interval: it looks at one `e` only.
+
+**Own attack on the final rule** (`tests/stress_library.py --two-ends`: small differences of two large ends, end speeds down to subnormal, limits near 1e9). It has a check that
+does not know the rule: a nearby answer covers `d` up to 1/512 and takes the time that its way needs. 20,328 cases, 1,516 of them nearby answers, 0 failures; two of the seven
+seeds were also compared with Ruckig, and three of the seven ran on the merge. As a control, the library of `488488d` fails about 244 of these.
+
+**No short motion was lost** in some 270,000 targets computed in binary64 (24,000 a class): the new rule was never slower than the two older ones, and quicker in 158 to 248 of 24,000 in the classes of
+the three simpler solvers that start away from 0. The older `e` lay 7/8 of the bound away and could need a longer motion itself.
+
+**Merged with main (#80 to #84).**
+
+- `brake`, `sample` and the controller are main's. The versions of this branch did the same (`Arrival.antt`, `seek` in `sample.rt`) and are gone.
+- `tests/attacks/run.sh` is main's and now links all folders, since `attack_motion` uses the four solver packages.
+- `tests/common.py` and `tests/check.py` keep the stricter checks of this branch; main's check at the row's own speeds is in them.
+- Two tests expected what main changed since: `brake` accepts a state that slows down, and `velocity` holds the whole limit also when nothing changes.
+
+**Proved and tested on the merge.**
+
+| What | Result |
 |---|---|
-| 2, arrival skipped for nearby answers | the checkers look for one `e` that allows the answer, is reached at the move's own speeds, and has the least time |
-| 3, no cap on `T*(e)` | 7000 s holds for it too |
-| 4, missing rows and crashes passed | they fail in `switch`, `loop` and `causes`; tested with a program that prints nothing and one that crashes |
-| 5, floor of 1e-8 for `position` | `2^-64` or `12 * 2^-53 abs(pf - p0)`, as the spec says |
-| 6, bare `assert` | `require` |
+| `.github/rattle_proofs.sh` on an unpacked copy, cache deleted before | no axioms, no unproved modules, everything built and proved in 410 s without one cached action; the 13 programs and the library are byte-identical to the tested ones |
+| `tests/attacks/run.sh` | all 11 packages prove, 8 of 8 run tests pass |
+| Python tests | all 29 files pass |
+| The checks of `rattle.yml` on the programs and the library, `recovery`, controller, examples and `pattern_refused.sh` included | pass |
+| Stress, new seeds 4001 to 4005, all groups | 0 failures |
+| of these: closed-form solvers, aimed and mixed | 2.92 M and 1.64 M cases |
+| moving-state solvers and `multi_axis`, mixed | 635,200 cases, and the aimed runs |
+| library | 29,047 cases and 1,762,525 steps of planning again |
 
-As a control, the new checkers refuse thousands of rows of the old binaries.
+**Not proved, not done.**
 
-**Tested with the new binaries, seeds 2001 to 2004: 0 wrong answers.** Moving-state solvers: 1,535,324 aimed cases with 82,894 nearby
-answers, 671,514 around the jump, 1,304,800 mixed. General solver 65,200 mixed and 12,000 at its switching points, and the runs against Ruckig. Library 72,480 cases and 3,524,709 steps of planning
-again. `multi_axis` 140,504, closed-form solvers 6.5 M. All 22 Python test files pass. One round reported a failure in
-the test itself: it wanted a scaled input refused together with its original, which the spec does not ask past a jump. The
-comparison is corrected, and stricter than before for all other pairs.
-The programs of the other solvers are byte-identical to those before.
-
-`.github/rattle_proofs.sh` on an unpacked copy of `488488d`, with no build cache, found no axioms and no unproved modules and built and
-proved everything in 350 s. Its 12 programs and the library are byte-identical to the ones tested. All nine packages of `tests/attacks`
-prove.
-
-**What it costs.** The examples of finding 9 keep their short motions. Where Ruckig, which ends next to the target, is quicker past the
-jump: `position_state` 2,359 of 154,435, `velocity_state` 2,249 of 150,344, `position_jerk_state` 27 of 58,536. In the general
-solver 34 of 12,000 random targets near a direct motion go back to a detour, some ten times as long or more. 19 of them
-start at a later level and the 3 examined of the other 15 look like jumps after a pause. `T*` does jump there, but not at the kind of
-jump the rule names, so the exact answer stays. Allowing them needs a second kind of jump in the rule: a decision for the owner.
-
-**Not proved.** That `T*` jumps wherever the rule's **Jump** holds. For the general solver it was compared with exact bounds of `T*`: of
-1,492 decided cases 1,484 agree, and in the other 8, all exact ties, the rule is stricter. What is proved is that every accepted
-answer saves at least `2^-10` of the least time for `d`. Also not proved: that the solvers find every allowed answer.
+- Not proved: that `T*` jumps wherever `jumps` holds, and that the solvers find every allowed answer. The proposal of `e` is a floating-point guess; each accepted answer is
+  tested exactly, height included.
+- `T*` has other jumps in the general solver, where the exact answer stays a detour (34 of 12,000 targets near a direct motion, counted before this change). That is the open part on `pc/stress-2`.
+- Not run here: the release packages (`tools/release.py`, `release_smoke.sh`) and the Lean build. Lean is unchanged from main.
+- Earlier versions of this report said "with no build cache" of two builds (`488488d`, `a7db0f9`). They were unpacked at the path of an earlier build, so some
+  of their actions may have come from its cache. The build in the table is the first one after deleting it.
+- No benchmark was run. A nearby answer now costs a third exact solve; ordinary answers do not.
 
 ## Merged with the stronger contracts and main (2026-12-24)
 
 The branch holds `pc/contract-attack` (`eccc07d`, main up to #72; [its report](PC-REPORT-contracts.md)) in `ab3ae72` and main with
 #73 and #74 (`a0bfd03`) in `1bc56ef`. All nine packages of `tests/attacks` prove. `.github/rattle_proofs.sh` on a
-fresh checkout of `a7db0f9`, with no build cache, found no axioms and no unproved modules and built and proved everything in 4 min 43 s;
+fresh checkout of `a7db0f9` found no axioms and no unproved modules and built and proved everything in 4 min 43 s;
 its 12 programs and the library are byte-identical to the ones tested below.
 
 **Clauses restated with the tolerance at a jump, none dropped.** Next to a jump the answer may be the least motion for a displacement
@@ -85,7 +96,7 @@ says what it said before. Clauses that must hold for the same `e` became one cla
   least time for `d`. "An input cannot admit both an answer and a refusal" is false next to a jump. In its place: a refusal is
   impossible when some motion for `d` takes at most 7000 s. The wrong programs are still proved refused, for `e = d` and for a neighbour.
 - `brake`: the faster stop of #74 did not yet have the clauses `stops` and `full_jerk`. Both are proved for it, unchanged
-  (`rattle/brake/proofs/Arrival.antt`).
+  (then in `rattle/brake/proofs/Arrival.antt`; main's `Close.antt` has replaced it).
 - `multi_axis` is theirs. The speed-up of finding 14 is **not** in this branch.
 
 **Tested again on the merged binaries, new seeds 1001 to 1006: 0 failures.** Closed-form solvers 6,598,700 cases, moving-state solvers
