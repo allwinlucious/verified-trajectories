@@ -1,4 +1,4 @@
-"""What both loops need in Blender: materials, shapes, the robot, the belts, the path, the light and the camera.
+"""What all loops need in Blender: materials, shapes, the robot, the belts, the path, the light and the camera.
 
 A scene.py is started with the folder of its motion.json and the theme. Every shape but the robot's and every material
 is made here or there; there are no image textures.
@@ -127,6 +127,24 @@ def path_material():
     return m
 
 
+def trail_material(lasts):
+    """The trail of a moving point: it glows where the point has just been and is gone after `lasts` seconds."""
+    bpy.context.scene["see_through"] = 64      # render.py: one looks through many trails that are gone
+    m = material("trail", "#000000", Roughness=1.0, Specular_IOR_Level=0.0)
+    clock = node(m, "ShaderNodeValue")
+    since = math(m, "SUBTRACT", clock.outputs[0], node(m, "ShaderNodeAttribute", attribute_name="pass").outputs["Fac"])
+    age = math(m, "MULTIPLY", math(m, "FRACT", math(m, "ADD", since, 1.0)), MOTION["duration"])
+    left = math(m, "MAXIMUM", math(m, "SUBTRACT", 1.0, math(m, "DIVIDE", age, lasts)), 0.0)
+    shader = m.node_tree.nodes["Principled BSDF"].inputs
+    shader["Emission Color"].default_value = colour("#6cb0ff" if DARK else "#0f5bdc")
+    shader["Emission Strength"].default_value = 2.5 if DARK else 1.0
+    link(m, math(m, "POWER", left, 1.5), "Alpha")
+    for f in range(len(FRAMES) + 1):
+        clock.outputs[0].default_value = f / len(FRAMES)
+        clock.outputs[0].keyframe_insert("default_value", frame=f)
+    return m
+
+
 # Shapes
 
 def add(name, mesh, mat, parent=None, smooth=False):
@@ -224,7 +242,7 @@ def robot(assets, looks, value, left_out=(), sharp=None):
                 bpy.ops.wm.obj_import(filepath=path, forward_axis="Y", up_axis="Z")
             for o in bpy.context.selected_objects:
                 o.parent, o.location = turning, part["pos"]
-                o.rotation_mode, o.rotation_quaternion = "QUATERNION", part["quat"]
+                o.rotation_mode, o.rotation_quaternion, o.scale = "QUATERNION", part["quat"], part["scale"]
                 if sharp:
                     o.data.shade_smooth()
                     o.data.set_sharp_from_angle(angle=sharp)
@@ -299,8 +317,8 @@ def carried(mesh):
         animate(o, "rotation_quaternion", recorded(lambda s: s["parts"][i][3:]))
 
 
-def path(line, passes, radius=0.0021, sides=10):
-    """The tool's path as a thin tube along `line`, with the two times at which the tool passes each of its points."""
+def line_mesh(line, radius, sides):
+    """A thin tube along `line`."""
     vertices, faces = [], []
     for i, p in enumerate(line):
         along = line[min(i + 1, len(line) - 1)] - line[max(i - 1, 0)]
@@ -312,10 +330,23 @@ def path(line, passes, radius=0.0021, sides=10):
                       for k in range(sides)]
     mesh = bpy.data.meshes.new("path")
     mesh.from_pydata(vertices, [], faces)
+    return mesh
+
+
+def path(line, passes, radius=0.0021, sides=10):
+    """The tool's path as a thin tube along `line`, with the two times at which the tool passes each of its points."""
+    mesh = line_mesh(line, radius, sides)
     for name, when in zip(("pass1", "pass2"), passes):
         mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", np.repeat(when / MOTION["duration"], sides))
     o = add("path", mesh, path_material(), smooth=True)
     o.visible_shadow = False
+
+
+def trail(line, when, radius, look, sides=8):
+    """What a moving point leaves behind: a thin tube along `line`, which it passes at the times `when`."""
+    mesh = line_mesh(line, radius, sides)
+    mesh.attributes.new("pass", "FLOAT", "POINT").data.foreach_set("value", np.repeat(when / MOTION["duration"], sides))
+    add("trail", mesh, look, smooth=True).visible_shadow = False
 
 
 def spaced(points, distance):

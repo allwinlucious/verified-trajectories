@@ -3,7 +3,7 @@
 #     examples/blender/run.sh LOOP NAME WIDTH SAMPLES            every frame, then the loops NAME-{light,dark}.*
 #     examples/blender/run.sh LOOP NAME WIDTH SAMPLES --still 95 one frame of each theme, as NAME-{light,dark}.png
 #     examples/blender/run.sh LOOP NAME WIDTH SAMPLES --step 2   every second frame, for a quick look
-# LOOP is arm (results in build/blender/) or humanoid (in build/blender-humanoid/).
+# LOOP is arm (results in build/blender/), humanoid (in build/blender-humanoid/) or hand (in build/blender-hand/).
 # It can be stopped and started again: frames that exist are kept. Use a new NAME after a change to the scene.
 # BLENDER: the program. CYCLES_DEVICE=CUDA for an NVIDIA card (METAL if not set). CYCLES_CONCURRENT_STATES_MAX: fewer paths at once, 2 GB of memory instead of 7.
 set -euo pipefail
@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.."
 case "${1:-}" in
   arm) here=examples/blender folder=build/blender ;;
   humanoid) here=examples/blender/humanoid folder=build/blender-humanoid ;;
+  hand) here=examples/blender/hand folder=build/blender-hand ;;
   *) sed -n '2,8p' "$0"; exit 1 ;;
 esac
 shift

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Asks the verified binaries for the motions of a loop again and records their answers in its answers.json.
-#     examples/blender/solve.sh arm        or humanoid; BIN and PROJECT as in examples/run.sh --solve
+#     examples/blender/solve.sh arm        or humanoid or hand; BIN and PROJECT as in examples/run.sh --solve
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BIN=${BIN:-/work/rattle/bazel-bin}
 case "${1:-}" in
   arm) here=examples/blender folder=build/blender ;;
   humanoid) here=examples/blender/humanoid folder=build/blender-humanoid ;;
+  hand) here=examples/blender/hand folder=build/blender-hand ;;
   *) sed -n '2,3p' "$0"; exit 1 ;;
 esac
 export_() { docker compose -f examples/docker-compose.yml run --rm -T demo python "$here/export.py" "$@"; }
