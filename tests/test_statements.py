@@ -38,30 +38,71 @@ class Lock(unittest.TestCase):
         path.write_text(text.replace(old, new, 1))
 
     def failing(self):
-        """The crates whose statement no longer matches, and what the check prints."""
+        """The records that no longer match, and what the check prints."""
         with contextlib.redirect_stdout(io.StringIO()) as out:
             status = statements.main("check", self.root)
         names = {line.split("/")[1].split(".")[0] for line in out.getvalue().splitlines() if line.startswith("+++ ")}
         self.assertEqual(status, bool(names))
         return names, out.getvalue()
 
-    def assert_fails(self, file, old, new, *crates):
+    def assert_refused(self, changed, *users):
+        """The check fails, says that the text of `changed` changed, and lists `users` among those that depend on it."""
+        names, report = self.failing()
+        self.assertEqual(names, {changed})
+        listed = re.search(rf"^Changed: {changed}\. Published crates that depend on it: (.*)\.$", report, re.M)
+        self.assertLessEqual(set(users), set(listed.group(1).split(", ")))
+        return report
+
+    def assert_fails(self, file, old, new, changed, *users):
         self.edit(file, old, new)
-        self.assertEqual(self.failing()[0], set(crates))
+        return self.assert_refused(changed, *users)
+
+    def plant(self, file, text):
+        """Adds `text` at the end of a file, which may be new."""
+        path = self.root / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text((path.read_text() if path.exists() else "") + text)
+
+    def update(self):
+        self.assertEqual(statements.main("update", self.root), 0)
 
     def test_records_are_current(self):
-        self.assertEqual(statements.differences(ROOT), [])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(statements.main("check", ROOT), 0, out.getvalue())
 
     def test_every_binary_and_library_is_recorded(self):
         built = {p.parent.name for p in ROOT.glob("rattle/*/BUILD.bazel")
                  if "rattle_library(" in p.read_text() or "rattle_binary(" in p.read_text()}
         self.assertIn("ramps", built)
-        self.assertEqual({p.stem for p in (ROOT / "statements").glob("*.txt")}, built)
+        self.assertEqual({p.stem for p in (ROOT / "statements").glob("*.txt")}, built | {"rattle"})
+
+    def test_each_text_is_recorded_once_with_its_own_crate(self):
+        titles = []
+        for name, record in statements.statements(ROOT).items():
+            found = re.findall(r"^== (rattle/\S+)$", record, re.M)
+            self.assertEqual([title for title in found if title.split("/")[1] != name], [])
+            titles += found
+        self.assertEqual(len(titles), len(set(titles)))
+
+    def test_the_same_source_files_are_recorded(self):
+        """Every source file of every crate, as when each record had the texts of its dependencies too. Only lemmas
+        that no contract imports may be left out."""
+        sources = {p.relative_to(ROOT).as_posix()
+                   for pattern in ("src/**/*.rt", "specs/**/*.antt", "lemmas/**/*.antt", "proofs/Impls.antt",
+                                   "proofs/Impls/**/*.antt") for p in ROOT.glob(f"rattle/*/{pattern}")}
+        recorded = {title for record in statements.statements(ROOT).values()
+                    for title in re.findall(r"^== (rattle/\S+\.(?:rt|antt))$", record, re.M)}
+        self.assertEqual(recorded - sources, set())
+        left_out = sources - recorded
+        self.assertEqual({file for file in left_out if file.split("/")[2] != "lemmas"}, set())
+        contracts = "".join((ROOT / file).read_text() for file in sources if file.split("/")[2] != "lemmas")
+        for crate in {file.split("/")[1] for file in left_out}:
+            self.assertNotIn(f"{crate}.specs.Lemmas", contracts)
+        # The specs of fixed_duration import from its lemmas.
+        self.assertIn("rattle/fixed_duration/lemmas/Ramps.antt", recorded)
 
     def test_weakened_bound(self):
-        self.edit(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best")
-        names, report = self.failing()
-        self.assertEqual(names, {"velocity", PATTERN, *OVER})
+        report = self.assert_fails(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best", "velocity", PATTERN, *OVER)
         self.assertIn("-  abs (val t - best) ≤ 1 // (2 ^ 51) * best", report)
         self.assertIn("+  abs (val t - best) ≤ 1 // (2 ^ 41) * best", report)
 
@@ -113,7 +154,101 @@ class Lock(unittest.TestCase):
         tail, count = re.subn(r"ensures \{.*?\n    \}\n", "ensures { ⊤ }\n", tail, count=1, flags=re.S)
         self.assertEqual(count, 1)
         path.write_text(head + "pub fn solve<" + tail)
-        self.assertEqual(self.failing()[0], {"position_jerk_state"})
+        self.assert_refused("position_jerk_state", "fixed_duration", "moving_axes")
+
+    def test_changed_public_signature(self):
+        self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", PATTERN, *OVER)
+
+    def test_axiom_flag(self):
+        self.assert_fails("rattle/fixed_duration/BUILD.bazel", "proofs = [],",
+                          'proofs = [],\n    axioms = ["Prim.Axiom.lem"],', "fixed_duration", "moving_axes")
+
+    def test_new_crate_without_a_record(self):
+        self.plant("rattle/fresh/BUILD.bazel", 'rattle_library(name = "fresh", deps = ["//ramps"])\n')
+        self.plant("rattle/fresh/src/lib.rt", "pub fn weak() {}\n")
+        self.assert_refused("fresh")
+        self.update()
+        self.plant("rattle/over/BUILD.bazel", 'rattle_library(name = "over", deps = ["//fresh"])\n')
+        self.plant("rattle/over/src/lib.rt", "pub fn weak() {}\n")
+        self.update()
+        self.assert_fails("rattle/fresh/src/lib.rt", "weak", "weaker", "fresh", "over")
+
+    def test_dropped_dependency(self):
+        """ramps' record can change with it: it lists what a crate above it takes from ramps."""
+        self.edit("rattle/multi_axis/BUILD.bazel", '"//ramps",', "")
+        names, report = self.failing()
+        self.assertIn("multi_axis", names)
+        self.assertIn("-position_jerk ramps\n+position_jerk\n", report)
+
+    def test_other_rattle_commit(self):
+        workflow = ".github/workflows/rattle.yml"
+        self.edit(workflow, "RATTLE_COMMIT: ", "RATTLE_COMMIT: 0")
+        self.assert_refused("rattle", "ramps", "velocity", "scurve", PATTERN, *OVER)
+
+    def test_records_that_are_missing_empty_doubled_or_left_over(self):
+        record = self.root / "statements/ramps.txt"
+        text = record.read_text()
+        conflict = f"<<<<<<< ours\n{text}=======\n{text}>>>>>>> theirs\n"
+        for name, damaged in (("empty", ""), ("doubled", text + text), ("conflict", conflict)):
+            with self.subTest(name):
+                record.write_text(damaged)
+                self.assert_refused("ramps")
+        record.unlink()
+        self.assert_refused("ramps")
+        (self.root / "statements/gone.txt").write_text("== depends on\n\n")
+        self.assertEqual(self.failing()[0], {"ramps", "gone"})
+        self.update()
+        self.assertEqual(self.failing()[0], set())
+        self.assertEqual(record.read_text(), text)
+
+    def test_a_lemma_that_a_spec_imports(self):
+        """Of fixed_duration's specs, Search imports `hold` from the lemmas, and Lemmas.Scurve's `Ramp` is in Lib."""
+        self.assert_fails("rattle/fixed_duration/lemmas/Ramps.antt", "\nhold ", "\nheld ", "fixed_duration",
+                          "moving_axes")
+
+    def assert_lemma(self, recorded):
+        """A change to the planted lemma velocity/lemmas/Extra is refused, or passes as proof does."""
+        self.edit("rattle/velocity/lemmas/Extra.antt", "extra = 1", "extra = 2")
+        self.assertEqual(self.failing()[0], {"velocity"} if recorded else set())
+        self.edit("rattle/velocity/lemmas/Extra.antt", "extra = 2", "extra = 1")
+
+    def test_lemmas_that_no_contract_imports_are_left_out(self):
+        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        self.assertEqual(self.failing()[0], set())
+        self.plant(LIB, "pub mod Lemmas\n")  # Which lists the folder and imports nothing from it.
+        self.plant("rattle/velocity/proofs/Lib.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
+        self.update()
+        self.assert_lemma(recorded=False)
+
+    def test_every_way_to_import_a_lemma(self):
+        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        use = "from Rattle.velocity.specs.Lemmas.Extra use extra\n"
+        ghost = "ghost { from Rattle.velocity.specs.Lemmas.Extra use extra };\n"
+        for name, file, text in (
+                ("its own spec", LIB, use),
+                ("a spec of another crate", "rattle/velocity_state/specs/Lib.antt", use),
+                ("a short name", LIB, "use Lemmas.Extra as E\n"),
+                ("a trait member", "rattle/velocity/proofs/Impls.antt", use),
+                ("a ghost import of a source", MOTION, ghost),
+                ("a clause", MOTION, "pub fn more() requires { specs.Lemmas.Extra.extra ≡ 1 } {}\n")):
+            with self.subTest(name):
+                path = self.root / file
+                old = path.read_text() if path.exists() else None
+                self.plant(file, text)
+                self.update()
+                self.assert_lemma(recorded=True)
+                path.unlink() if old is None else path.write_text(old)
+                self.update()
+                self.assert_lemma(recorded=False)
+
+    def test_a_lemma_that_an_imported_lemma_imports(self):
+        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        self.plant("rattle/ramps/lemmas/Over.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
+        self.update()
+        self.assert_lemma(recorded=False)
+        self.plant("rattle/velocity_state/specs/Lib.antt", "from Rattle.ramps.specs.Lemmas.Over use extra\n")
+        self.update()
+        self.assert_lemma(recorded=True)
 
     def test_added_items(self):
         """A public function, method or macro that no program calls is part of what a library offers."""
@@ -166,7 +301,7 @@ class Lock(unittest.TestCase):
     def test_other_sources_are_refused(self):
         (self.root / "rattle/velocity/src/more.rs").write_text("pub fn weak() {}")
         with self.assertRaisesRegex(ValueError, "only .rt sources"):
-            statements.statement(self.root, "velocity")
+            statements.statements(self.root)
 
     def test_update_accepts_a_change(self):
         self.edit(LIB, "horizon = nat 7000", "horizon = nat 700")
@@ -198,7 +333,7 @@ class Lock(unittest.TestCase):
                 with self.subTest(clauses):
                     code = f"pub fn f(x: u64) -> u64 {clauses} {{ x }}"
                     item, = statements.items(statements.rust_tokens(code))
-                    header = statements.header(item)
+                    header = item[:statements.body(item, 0)]
                     self.assertEqual(sum(isinstance(token, statements.Block) for token in header), 2)
                     self.assertEqual(item[len(header):], ["{", "x", "}"])
 
@@ -237,7 +372,7 @@ class Lock(unittest.TestCase):
 
     def test_a_trailing_comma_of_where_opens_the_body(self):
         item, = statements.items(statements.rust_tokens("pub fn f<T: Few<u8>>(a: T) where T: Copy, { a }"))
-        self.assertEqual(item[len(statements.header(item)):], ["{", "a", "}"])
+        self.assertEqual(item[statements.body(item, 0):], ["{", "a", "}"])
 
     def test_clause_words_as_rust_names(self):
         for condition in ("if always", "while !spec", "match canceled", "if a && always", "if x.spec", "if a > always",
