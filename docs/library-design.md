@@ -28,7 +28,7 @@ Each solver proves that it is within limits and time-optimal over its own input 
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
-| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 0.1 to 0.4 ms a call on average, 14 ms on the slowest input found |
+| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 25 µs a case end to end on generated cases; 81 to 359 µs a call on average by class of input on an older, slower machine, where the slowest input found took 14 ms |
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
@@ -212,8 +212,8 @@ boundary) on the simplest solver.
 
 ## Problems the design has to face
 
-- **Speed.** The closed-form solvers take 8–31 ns natively ([benchmark](benchmark.md)). The three solvers from moving
-  states search with exact arithmetic: 3 to 35 µs a case on average, natively. For `position_jerk_state` the notes
+- **Speed.** The closed-form solvers take 8–31 ns natively ([benchmark](benchmark.md)). The four solvers from moving
+  states search with exact arithmetic: 3 to 35 µs a case on average, end to end on generated cases, natively. For `position_jerk_state` the notes
   give 15 ms under emulation on the slowest input found, well over a 1 ms cycle. Measure before
   promising a loop rate.
 - **Effective limits.** The library spec (proof obligation 5) needs a solver that adds no excess of its own beyond its

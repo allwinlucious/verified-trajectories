@@ -5,7 +5,9 @@ Measured on 2026-12-24 with binaries built and proved on the measuring PC. Raw t
 
 **The result goes both ways.** The five binaries with closed-form solvers spend 8–31 ns in the solver,
 less than Ruckig on the same cases. End to end, velocity and position from any state now take about as long as Ruckig
-(0.97× and 1.11×); the two jerk-limited binaries for moving states take **7 and 11 times as long**.
+(0.97× and 1.11×), and the two jerk-limited binaries for moving states take **11 and 7 times as long**. Those four ratios
+include reading and writing text, which [costs the two programs differently](#the-moving-state-binaries): they do not
+compare the solvers.
 
 ## What was measured, and where
 
@@ -14,15 +16,19 @@ less than Ruckig on the same cases. End to end, velocity and position from any s
 - **Ruckig:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), Ruckig commit
   `4b30fdc917360740092b6a07baa263876d9ba15d`, `g++ -std=c++17 -O3 -DNDEBUG` (sha256
   `b096f9d1eb7d`).
-- **Binaries:** built from `rattle/` with Rattle `3237c14` (the Bazel targets do not set `o3 = True`):
+- **Binaries:** built from `rattle/` as of commit `9805acc` with Rattle `3237c14`. The Bazel targets of the five
+  closed-form binaries (the first five below) do not set `o3 = True`; those of the four moving-state binaries do.
   `velocity` `d3bdcb7f5005`, `position` `ff13aa0da262`, `scurve` `2eec065e968d`, `position_jerk` `6654eb1665ec`, `brake` `6782e7ef5944`, `velocity_state` `037c4b445f1c`, `position_state` `6955edaccf66`, `position_jerk_state` `1210e004a241`, `position_jerk_general` `8ed79665e933`.
 - **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
+
+The text programs of `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `multi_axis` have changed since
+(stricter reading of rows) and were not timed again. `fixed_duration` and `moving_axes` have not been timed natively.
 
 These are the ordinary generated cases, not the whole input range. Nothing here bounds the worst-case time of a call.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/benchmark-dark.png">
-  <img src="media/benchmark-light.png" alt="Three bar charts. Solver-only time and end-to-end time of five verified binaries are below Ruckig's. End-to-end time of two of the four moving-state binaries is near Ruckig's, of the other two many times above">
+  <img src="media/benchmark-light.png" alt="Three bar charts. Solver-only time and end-to-end time of five verified binaries are below Ruckig's. End-to-end time, text included, of two of the four moving-state binaries is near Ruckig's, of the other two many times above">
 </picture>
 
 ## Solver only, the five closed-form binaries
@@ -59,9 +65,19 @@ For the five closed-form binaries this mostly times parsing and printing, not th
 
 ## The moving-state binaries
 
-`velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` have no solver-only timer, so only this end-to-end time
-is measured. Their solver dominates it. They search for each duration among the binary64 numbers and decide every
-probe in exact arithmetic.
+`velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` search for each duration among
+the binary64 numbers and decide every probe in exact arithmetic. They have no solver-only timer. Ruckig's harness has one
+for their kinds of case, but it was not run on them. **Only end-to-end time is recorded, and the solvers alone are not
+compared.**
+
+That time includes reading and writing text, which the two programs do at different cost. On the five programs above,
+where both times are recorded, end to end less solver only is 0.8–1.2 µs a case for the binaries and 2.3–2.4 µs for
+Ruckig's harness. The text cost of the four below was not measured, and their rows have other columns. If it is about
+the same:
+
+- Most of Ruckig's 2.7–3.8 µs is text. Its solver is then the faster one in all four rows, by more than the ratios show:
+  0.97× and 1.11× do not mean that the solvers are equally fast.
+- The two jerk-limited binaries, at 35 and 25 µs, spend nearly all their time in the solver.
 
 | Program | Cases | Binary [µs/case] | Ruckig [µs/case] | Binary / Ruckig | Solved, binary / Ruckig |
 |---|---:|---:|---:|---:|---:|

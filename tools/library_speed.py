@@ -65,7 +65,7 @@ def c_library(cases, runs, reps, work):
 
 
 def python_wrapper(runs, calls=20000):
-    """A rest-to-rest move, the cheapest kind to plan, so this is mostly the cost of the wrapper."""
+    """A rest-to-rest move. It is cheap to plan, so the plan time is mostly the wrapper's; sampling is mostly the library's."""
     move = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
     trajectory = motion.plan(**move)
     result = {"plan_ns": [], "sample_ns": []}
