@@ -27,6 +27,11 @@ SHA-256. They are the ones measured in [`readme-figures.json`](../../docs/readme
 [the crates built](../../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks the binaries again and
 records what they answer. A move without a recorded answer is an error.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../media/rail-profile-dark.png">
+  <img src="../media/rail-profile-light.png" width="900" alt="The camera rail's position, velocity, acceleration and jerk over 7.1 s, each within its limits, drawn as dashed lines. Five moves: rest to rest, arrive at a point already moving, scan at a lower speed limit, turn round, and return home">
+</picture>
+
 ## Not covered by the proofs
 
 - Reading and writing the numbers, joining the moves and evaluating the phases. Each move starts from the previous
