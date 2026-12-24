@@ -2,6 +2,7 @@
 import math
 import unittest
 from fractions import Fraction
+from unittest import mock
 
 import check_joint_modes as checker
 import motion
@@ -64,6 +65,36 @@ class Problems(unittest.TestCase):
     def test_a_speed_over_the_limit(self):
         fast = [Glide((0, 1.001, 0), duration=1.0)]
         self.refused([REST], fast, fast)
+
+
+class Named(unittest.TestCase):
+    """The joint that an error names. `alone` is replaced, so that no library is needed."""
+
+    def right(self, name, at, joints, own=None):
+        answers = iter(own or [object()] * len(joints))
+        with mock.patch.object(checker, "alone", lambda joint: next(answers)):
+            return checker.named_problems(joints, checker.Refusal(name, at)) == []
+
+    def test_an_error_of_one_joint(self):
+        joints, own = [REST] * 3, [object(), checker.Refusal("InvalidInput"), checker.Refusal("TrajectoryDuration")]
+        for at in (0, 1, 2, None):
+            self.assertEqual(self.right("InvalidInput", at, joints, own), at == 1)
+        self.assertFalse(self.right("TrajectoryDuration", 2, joints, own))
+        self.assertTrue(self.right("InvalidInput", 1, [REST, OFF._replace(current=(0, math.nan, 0))], [object()]))
+
+    def test_a_group_as_a_whole(self):
+        self.assertTrue(self.right("TrajectoryDuration", None, [REST, REST]))
+        self.assertFalse(self.right("TrajectoryDuration", 0, [REST, REST]))
+        self.assertFalse(self.right("TrajectoryDuration", None, [REST]))
+
+    def test_a_common_duration(self):
+        moving, line = REST._replace(current=(0, 0.1, 0)), REST._replace(mode="line")
+        there = REST._replace(target=(0, 0, 0), mode="line")
+        for joints, named in (([REST, moving, REST], {1}), ([REST, line], {0, 1}), ([line, moving, REST], {0, 1, 2}), ([REST, moving, there, REST], {1}),
+                              ([REST, moving._replace(mode="independent"), line], {0, 2})):
+            for at in (None, 0, 1, 2, 3):
+                with self.subTest(joints=joints, at=at):
+                    self.assertEqual(self.right("CommonDuration", at, joints), at in named)
 
 
 class Groups(unittest.TestCase):

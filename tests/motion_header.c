@@ -82,8 +82,10 @@ int main(void) {
     motion_joints modes = {3, {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
                                {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30}},
                                {MOTION_OFF, MOTION_POSITION, {5, 1, 2}, {NAN, NAN, NAN}, {-1, NAN, 0}}}};
+    uint32_t at = 7;
     memset(&moves, 0xff, sizeof moves);
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_OK);
+    CHECK(motion_plan_joints(&modes, &moves, NULL) == MOTION_OK);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_OK && at == MOTION_NO_JOINT);
     for (int i = 3; i < MOTION_MAX_AXES; i++) CHECK(memcmp(&moves.axes[i], &unused, sizeof unused) == 0);
     CHECK(motion_sample(&moves.axes[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
     CHECK(motion_sample(&moves.axes[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
@@ -91,20 +93,23 @@ int main(void) {
     /* Each error, and then the output is as it was. */
     before = moves;
     modes.joints[1].mode = MOTION_TIME;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_COMMON_DURATION);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_COMMON_DURATION && at == 1);
     modes.joints[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30}};
     modes.joints[0].target.p = 100;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_SPEED_LIMIT);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_SPEED_LIMIT && at == 1);
     modes.joints[1].mode = 5;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 1);
     modes.joints[1].mode = MOTION_OFF;
     modes.joints[1].control = 2;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 1);
+    modes.joints[1].control = 0;
+    modes.joints[2].current.v = NAN;
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == 2);
     modes.count = 0;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT && at == MOTION_NO_JOINT);
     modes.count = MOTION_MAX_AXES + 1;
-    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
-    CHECK(motion_plan_joints(NULL, &moves) == MOTION_INVALID_INPUT && motion_plan_joints(&modes, NULL) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(&modes, &moves, &at) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(NULL, &moves, NULL) == MOTION_INVALID_INPUT && motion_plan_joints(&modes, NULL, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&moves, &before, sizeof moves) == 0);
     return 0;
 }

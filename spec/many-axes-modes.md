@@ -72,6 +72,19 @@ held, and the caller has to plan again.
 | `CommonDuration` | the group above, which needs a common duration of moving joints | `MOTION_COMMON_DURATION` (3) |
 | `SpeedLimit` | a joint that has ended would pass its speed limit before the last one ends | `MOTION_SPEED_LIMIT` (4) |
 
+**Which joint.** An error also names one joint that caused it, by its place in the list from 0 on, so that a caller knows what
+to change. The first release needs this: among 32 joints, "invalid input" alone cannot be acted on.
+
+| Error | The joint named | No joint is named when |
+|---|---|---|
+| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite; in C also the first with an unknown mode or control | the list is empty or too long, or `plan_axes` refuses the group although each joint has a motion of its own |
+| `TrajectoryDuration` | the first that needs more than `7000 s` alone; if an earlier joint has another error, that is given | only the group together needs more than `7000 s` |
+| `CommonDuration` | a joint of the group that does not go from rest to rest by position with a jerk limit, or one that is on the line while another joint of the group is not, or the other way round | never |
+| `SpeedLimit` | the first that passes its speed limit | never |
+
+Several joints can be at fault, and one is named. That it is a cause is proved; that it is the first is tested. In C the third argument, which may be null, gets the place or
+`MOTION_NO_JOINT`; it is written on every call. In Python it is the attribute `joint` of the exception, `None` if no joint is named, and part of its text.
+
 **What the general common duration has to give.** Another crate is to provide it. Two functions are enough to replace
 the error `CommonDuration`:
 
@@ -84,7 +97,7 @@ the error `CommonDuration`:
 are. `Line` for collinear moving joints needs only one joint's motion, scaled along the line, and a contract for the rounding of that.
 
 **Differences from the rules below, in this version:** the ones named above (`CommonDuration`, no fallback for
-`Line`); an error does not name the joint; `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
+`Line`); an error names the joint but not the field; `T` is not returned, it is the largest `duration`; no `t_min`, no `Discrete`, no
 recovery and no stored state for several joints.
 
 ### Compared with Ruckig

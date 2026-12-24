@@ -4,13 +4,13 @@
 
 use std::mem::MaybeUninit;
 
-use joint_modes::joints::{Error, Joint, Mode, plan_joints};
+use joint_modes::joints::{Error, Fault, Joint, Mode, plan_joints};
 use motion::input::{Control, Input, Limits, State};
 
 use crate::axes::{Trajectories, fill};
 use crate::{INVALID_INPUT, OK};
 
-ghost { from Rattle.motion_ffi.specs.Joints use JointsCall, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint };
+ghost { from Rattle.motion_ffi.specs.Joints use Answers, JointsCall, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
 
 /// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_OFF, and `control` as in `motion_input`.
 #[derive(Copy, Clone, Drop)]
@@ -43,6 +43,18 @@ fn code(error: Error) -> u32
     }
 }
 
+// The place of the joint that an error names, for C: MOTION_NO_JOINT if there is none.
+#[total]
+fn place_of(joint: Option<usize>) -> u32
+    requires { (n : ℕ) → joint ≡ Some n → n < 32 }
+    ensures { result ≡ place joint }
+{
+    match joint {
+        Some(n) => n as u32,
+        None => 4294967295,
+    }
+}
+
 // The joint that an entry asks for, or nothing for a mode or a control that does not exist.
 #[total]
 fn joint_of(entry: &Entry) -> Option<Joint>
@@ -71,47 +83,71 @@ fn joint_of(entry: &Entry) -> Option<Joint>
     Some(Joint { mode, input: Input { control, current: entry.current, target: entry.target, limits: entry.limits } })
 }
 
-// The joints that the entries ask for, if every entry asks for one.
+// The joints that the entries ask for, or the place of the first entry that asks for none.
 #[total]
-fn read(entries: &[Entry]) -> Option<Vec<Joint>>
+fn read(entries: &[Entry]) -> Result<Vec<Joint>, usize>
     ensures { Reads_all entries.now result }
 {
     let mut joints = Vec::new();
-    for entry in entries {
-        match joint_of(entry) {
+    let mut i = 0;
+    while i < entries.len() {
+        match joint_of(&entries[i]) {
             Some(joint) => joints.push(joint),
-            None => return None,
+            None => return Err(i),
         }
+        i += 1;
     }
-    Some(joints)
+    Ok(joints)
+}
+
+// The answer for a request, or its error and the joint that caused it.
+#[total]
+fn answer<level l>(input: &Joints) -> Result<Trajectories, (u32, u32)>
+    where l >= 1, logic l
+    ensures { Answers input.now result }
+{
+    let count = input.count as usize;
+    if count == 0 || count > 32 {
+        return Err((INVALID_INPUT, 4294967295));
+    }
+    let joints = match read(&input.joints[..count]) {
+        Ok(joints) => joints,
+        Err(i) => return Err((INVALID_INPUT, place_of(Some(i)))),
+    };
+    match plan_joints(&joints) {
+        Ok(planned) => Ok(fill(&planned)),
+        Err(Fault { error, joint }) => Err((code(error), place_of(joint))),
+    }
 }
 
 #[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_plan_joints<level l>(input: Option<&Joints>, out: Option<&mut MaybeUninit<Trajectories>>) -> u32
+pub extern "C" fn motion_plan_joints<level l>(
+    input: Option<&Joints>,
+    out: Option<&mut MaybeUninit<Trajectories>>,
+    joint: Option<&mut MaybeUninit<u32>>,
+) -> u32
     where l >= 1, logic l
     ensures {
         JointsCall
             (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
             (elim input [ Some request ↦ Some request.now | None ↦ None ])
             result
     }
 {
-    let (Some(input), Some(out)) = (input, out) else {
-        return INVALID_INPUT;
+    let (status, at) = match (input, out) {
+        (Some(input), Some(out)) => match answer(input) {
+            Ok(all) => {
+                *out = MaybeUninit::new(all);
+                (OK, 4294967295)
+            }
+            Err(fault) => fault,
+        },
+        _ => (INVALID_INPUT, 4294967295),
     };
-    let count = input.count as usize;
-    if count == 0 || count > 32 {
-        return INVALID_INPUT;
+    if let Some(joint) = joint {
+        *joint = MaybeUninit::new(at);
     }
-    let Some(joints) = read(&input.joints[..count]) else {
-        return INVALID_INPUT;
-    };
-    match plan_joints(&joints) {
-        Ok(planned) => {
-            *out = MaybeUninit::new(fill(&planned));
-            OK
-        }
-        Err(error) => code(error),
-    }
+    status
 }

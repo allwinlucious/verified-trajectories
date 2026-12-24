@@ -45,6 +45,14 @@ pub enum Error {
     SpeedLimit,
 }
 
+/// An error, and the place of a joint that caused it. `None` if it is not about one joint: there is none, or the
+/// joints of a group can each be planned alone and not together.
+#[derive(Copy, Clone, Drop)]
+pub struct Fault {
+    pub error: Error,
+    pub joint: Option<usize>,
+}
+
 #[total]
 fn passed_on(e: Refusal) -> Error
     ensures { result ≡ specs.passed-on e }
@@ -127,17 +135,46 @@ fn members(joints: &[Joint]) -> Vec<Axis>
     group
 }
 
-// Whether every joint of the group goes from rest to rest and is on the line if `line`, and off it if not.
+// Whether a joint of the group can be planned with the others: from rest to rest, and on the line if `line`, off it if not.
 #[total]
-fn together(joints: &[Joint], line: bool) -> bool
-    ensures { result ≡ specs.together line joints.now }
+fn fits(joint: &Joint, line: bool) -> bool
+    ensures { result ≡ specs.fits line joint.now }
 {
-    for joint in joints {
-        if grouped(joint) && !(resting(&joint.input) && if line { on_line(joint) } else { !on_line(joint) }) {
-            return false;
+    resting(&joint.input) && if line { on_line(joint) } else { !on_line(joint) }
+}
+
+// The first joint of the group that does not fit, if there is one.
+#[total]
+fn unfit(joints: &[Joint], line: bool) -> Option<usize>
+    ensures { specs.Unfit line joints.now result }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) && !fits(&joints[i], line) {
+            return Some(i);
         }
+        i += 1;
     }
-    true
+    None
+}
+
+// Which of the two keeps the group from being planned. The first is not on the line or not from rest to rest, the
+// second is on the line or not from rest to rest.
+#[total]
+fn stray(joints: &[Joint], a: usize, b: usize) -> usize
+    requires { specs.Unfit-at true joints.now a }
+    requires off { specs.Unfit-at false joints.now b }
+    ensures { specs.Strays joints.now result }
+{
+    if !resting(&joints[a].input) {
+        a
+    } else if !resting(&joints[b].input) {
+        b
+    } else if a < b {
+        b
+    } else {
+        a
+    }
 }
 
 // A joint that is switched off: no phases, and the current state held at its acceleration.
@@ -175,16 +212,18 @@ fn alone<level l>(joint: &Joint) -> Result<Trajectory, Error>
 }
 
 #[total]
-fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Error>
+fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Fault>
     where l >= 1, logic l
     ensures { specs.EachAlone joints.now result }
 {
     let mut out = Vec::new();
-    for joint in joints {
-        match alone(joint) {
+    let mut i = 0;
+    while i < joints.len() {
+        match alone(&joints[i]) {
             Ok(trajectory) => out.push(trajectory),
-            Err(e) => return Err(e),
+            Err(error) => return Err(Fault { error, joint: Some(i) }),
         }
+        i += 1;
     }
     Ok(out)
 }
@@ -246,61 +285,66 @@ fn leaves(joint: &Joint, tr: &Trajectory, last: &Trajectory) -> bool
     !(at_most(&scaled, &bound) && at_most(&minus(bound), &scaled))
 }
 
-// Whether some joint passes its speed limit before the last one has ended.
+// The first joint that passes its speed limit before the last one has ended.
 #[total]
-fn any_leaves(joints: &[Joint], planned: &[Trajectory]) -> bool
+fn first_leaves(joints: &[Joint], planned: &[Trajectory]) -> Option<usize>
     requires { length planned.now ≡ length joints.now }
-    ensures { result ≡ true → specs.Some-leaves joints.now planned.now planned.now }
-    ensures back { result ≡ false → specs.None-leaves joints.now planned.now planned.now }
+    ensures { specs.First-leaves joints.now planned.now result }
 {
     let mut i = 0;
     while i < joints.len() {
         for last in planned {
             if leaves(&joints[i], &planned[i], last) {
-                return true;
+                return Some(i);
             }
         }
         i += 1;
     }
-    false
+    None
 }
 
 // The motions, without a look at what the joints do after their own ends.
 #[total]
-fn motions<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Error>
+fn motions<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Fault>
     where l >= 1, logic l
     ensures { specs.Moved joints.now result }
 {
     if joints.len() == 0 {
-        return Err(Error::InvalidInput);
+        return Err(Fault { error: Error::InvalidInput, joint: None });
     }
     let own = match each_alone(joints) {
         Ok(own) => own,
-        Err(e) => return Err(e),
+        Err(fault) => return Err(fault),
     };
     let group = members(joints);
     if group.len() <= 1 {
         return Ok(own);
     }
-    let line = together(joints, true);
-    if !line && !together(joints, false) {
-        return Err(Error::CommonDuration);
-    }
+    let line = match unfit(joints, true) {
+        None => true,
+        Some(a) => match unfit(joints, false) {
+            None => false,
+            Some(b) => return Err(Fault { error: Error::CommonDuration, joint: Some(stray(joints, a, b)) }),
+        },
+    };
     match plan_axes(&group, line) {
         Ok(moved) => Ok(deal(joints, &own, &moved)),
-        Err(e) => Err(passed_on(e)),
+        Err(e) => Err(Fault { error: passed_on(e), joint: None }),
     }
 }
 
 /// One trajectory for each joint, in order, all from the same instant on.
 #[total]
-pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Error>
+pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Fault>
     where l >= 1, logic l
     ensures planned { specs.Planned joints.now result }
     ensures bounded { specs.Bounded joints.now result }
 {
     match motions(joints) {
-        Ok(planned) => if any_leaves(joints, &planned) { Err(Error::SpeedLimit) } else { Ok(planned) },
-        Err(e) => Err(e),
+        Ok(planned) => match first_leaves(joints, &planned) {
+            None => Ok(planned),
+            Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),
+        },
+        Err(fault) => Err(fault),
     }
 }

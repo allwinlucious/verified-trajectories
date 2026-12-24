@@ -30,7 +30,12 @@ __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory",
 
 
 class Error(ValueError):
-    """There is no motion to return."""
+    """There is no motion to return.
+
+    `joint` is the place in the list of `plan_joints` of a joint that caused it, from 0 on, or None if the error is not
+    about one joint.
+    """
+    joint = None
 
 
 class InvalidInput(Error):
@@ -114,7 +119,8 @@ def _load():
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
         "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
-        "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Trajectories)],
+        "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Trajectories),
+                               ctypes.POINTER(ctypes.c_uint32)],
         # include/motion_controller.h: controller.py passes these structs by reference.
         "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_update": [ctypes.c_void_p] * 3,
@@ -132,21 +138,37 @@ def _load():
 _library = None
 
 
-def _call(name, *arguments):
+def _function(name):
     global _library
     if _library is None:
         _library = _load()
-    code = getattr(_library, name)(*arguments)
-    if code == 1:
-        raise InvalidInput(name)
-    if code == 2:
-        raise TrajectoryDuration(name)
-    if code == 3:
-        raise CommonDuration(name)
-    if code == 4:
-        raise SpeedLimit(name)
-    if code != 0:
-        raise Error(f"{name} returned {code}")
+    return getattr(_library, name)
+
+
+def _call(name, *arguments):
+    _raise(name, _function(name)(*arguments))
+
+
+_ERRORS = {
+    1: (InvalidInput, "a value is not finite or outside the accepted range"),
+    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s"),
+    3: (CommonDuration, "the joints that arrive together have to go from rest to rest, by position and with a finite j_max, "
+        "and all or none of them on the line"),
+    4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),
+}
+
+
+_NO_JOINT = 2 ** 32 - 1  # MOTION_NO_JOINT
+
+
+def _raise(name, code, joint=None):
+    """Raises the error of a result code, if it is one. `joint` is the place of the joint that caused it."""
+    if code == 0:
+        return
+    kind, why = _ERRORS.get(code, (Error, f"returned {code}"))
+    error = kind(f"{name}: {'' if joint is None else f'joint {joint}: '}{why}")
+    error.joint = joint
+    raise error
 
 
 class Trajectory:
@@ -263,13 +285,31 @@ class Joint(NamedTuple):
 _MODES = {"time": 0, "time_if_necessary": 1, "line": 2, "independent": 3, "off": 4}
 
 
+def _joint(i, joint):
+    """The C joint number i. A wrong shape or type is that joint's error."""
+    try:
+        if not isinstance(joint, Joint):
+            raise InvalidInput(f"joint {i} is a Joint, not {joint!r}")
+        if not isinstance(joint.mode, str) or joint.mode not in _MODES:
+            raise InvalidInput(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
+        try:
+            one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
+        except InvalidInput as error:
+            raise InvalidInput(f"joint {i}: {error}") from None
+    except InvalidInput as error:
+        error.joint = i
+        raise
+    return _Joint(_MODES[joint.mode], one.control, one.current, one.target, one.limits)
+
+
 def plan_joints(joints):
     """Several joints, each a `Joint` with its own control and mode: one Trajectory for each, from the same instant on.
 
     The joints with "time" or "line", and those with "time_if_necessary" that have to arrive moving, are one group; a
     joint at rest at its target already is not part of it. One joint alone takes its own fastest motion. Several are
     planned if each goes from rest to rest in position control with a finite j_max, and if they are all "line" or none
-    is. Any other group raises CommonDuration. No joint gets a trajectory on an error. What each mode promises: "The first version" in
+    is. Any other group raises CommonDuration. No joint gets a trajectory on an error, and the
+    error's `joint` is the place of one that caused it. What each mode promises: "The first version" in
     spec/many-axes-modes.md.
     """
     try:
@@ -278,16 +318,11 @@ def plan_joints(joints):
         raise InvalidInput(f"joints is a list of Joint, not {joints!r}") from None
     if not 1 <= len(joints) <= MAX_AXES:
         raise InvalidInput(f"there are 1 to {MAX_AXES} joints")
-    request = _Joints(len(joints))
+    request, raw, place = _Joints(len(joints)), _Trajectories(), ctypes.c_uint32()
     for i, joint in enumerate(joints):
-        if not isinstance(joint, Joint):
-            raise InvalidInput(f"joints[{i}] is a Joint, not {joint!r}")
-        if not isinstance(joint.mode, str) or joint.mode not in _MODES:
-            raise InvalidInput(f"joints[{i}].mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
-        one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
-        request.joints[i] = _Joint(_MODES[joint.mode], one.control, one.current, one.target, one.limits)
-    raw = _Trajectories()
-    _call("motion_plan_joints", request, raw)
+        request.joints[i] = _joint(i, joint)
+    code = _function("motion_plan_joints")(request, raw, place)
+    _raise("motion_plan_joints", code, None if place.value == _NO_JOINT else place.value)
     return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(len(joints))]
 
 

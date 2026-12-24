@@ -1,13 +1,13 @@
 -- What the contract of `plan_joints` refuses, for every program and every list of joints.
-from Prim.Native.Nat use suc
+from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, Ok, [], false, length, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+    Bool, Err, Lift, List, None, Ok, Option, Some, [], false, length, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.joint_modes.specs use
-    Alone, AloneAs, Alones, Drifts, Fastest, Motions, None-leaves, Planned, Some-leaves, All-slow, Bounded, axis, dealt, grouped,
+    Alone, AloneAs, Alones, Drifts, Fastest, Leaves-one, Motions, None-leaves, Planned, Some-leaves, All-slow, Bounded, axis, dealt, grouped,
     grouped-as, head-or, members, on-line, resting, tail, together
 from Rattle.joint_modes.types use
-    joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, CommonDuration, SpeedLimit
+    joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, CommonDuration, SpeedLimit, joints-Error, joints-Fault
 from Rattle.motion.specs use Scale, exact, v-start, value
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use input-Input, sample-Trajectory
@@ -15,16 +15,51 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌≤◌ as ◌≼◌
 from std.Bool use Bool-discrete, cond, not, false≢true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Option use some-injective
+from native.List use get_elem?
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+nothing : {A : Type 0} (n : ℕ) (x : A) → get_elem? {A = A} [] n ≡ Some x → ⊥
+nothing n x at = grind (at)
+
+abbrev fault : joints-Error → Option ℕ → joints-Fault
+fault e n = record { error = e; joint = n }
 
 -- ---- A group that can be planned is not refused with CommonDuration, and neither is a single joint.
 
-pub no-escape : (js : List joints-Joint) (line : Bool) → together line js ≡ true → ¬ (Planned js (Err CommonDuration))
-no-escape js true can (_, on, _, _) = false≢true (sym on ∙ can)
-no-escape js false can (_, _, off, _) = false≢true (sym off ∙ can)
+pub no-escape : (js : List joints-Joint) (n : Option ℕ) (line : Bool) → together line js ≡ true
+    → ¬ (Planned js (Err (fault CommonDuration n)))
+no-escape js None line can h = h.lower
+no-escape js (Some n) true can (_, on, _, _, _) = false≢true (sym on ∙ can)
+no-escape js (Some n) false can (_, _, off, _, _) = false≢true (sym off ∙ can)
 
-pub one-is-planned : (js : List joints-Joint) → length (members js) ≤ 1 → ¬ (Planned js (Err CommonDuration))
-one-is-planned js one (many, _, _, _) = omega only (many, one)
+pub one-is-planned : (js : List joints-Joint) (n : Option ℕ) → length (members js) ≤ 1
+    → ¬ (Planned js (Err (fault CommonDuration n)))
+one-is-planned js None one h = h.lower
+one-is-planned js (Some n) one (many, _, _, _, _) = omega only (many, one)
+
+-- ---- The joint that an error names is really the cause.
+
+-- An error of one joint never names another, sound one: the named joint has no motion of its own, for that reason.
+pub named-is-refused : (js : List joints-Joint) (n : ℕ) → Planned js (Err (fault InvalidInput (Some n)))
+    → (j : joints-Joint) × (get_elem? js n ≡ Some j) × Alone j (Err InvalidInput)
+named-is-refused js n h = h
+
+-- A joint that goes from rest to rest is named for CommonDuration only if another joint of the group is on the other side of
+-- the line.
+pub named-strays : (js : List joints-Joint) (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → resting j.input ≡ true
+    → Planned js (Err (fault CommonDuration (Some n)))
+    → (m : ℕ) × (k : joints-Joint) × (get_elem? js m ≡ Some k) × (grouped k ≡ true) × (on-line j ≡ not (on-line k))
+named-strays js n j at rest (_, _, _, _, (j', at', _, inl moves)) =
+    absurd (false≢true (sym moves ∙ ap (λ x. resting x.input) (some-injective _ _ (sym at' ∙ at)) ∙ rest))
+named-strays js n j at rest (_, _, _, _, (j', at', _, inr (m, k, there, in-group, other))) =
+    (m, k, there, in-group, ap on-line (some-injective _ _ (sym at ∙ at')) ∙ other)
+
+-- An error without a joint is never one of a single joint: every joint has a motion of its own, or there is no joint.
+pub unnamed-is-shared : (js : List joints-Joint) → Planned js (Err (fault InvalidInput None))
+    → ◌⊎◌ {0, 1} (js ≡ []) ((own : List sample-Trajectory) × Alones js own)
+unnamed-is-shared js (inl empty) = inl empty
+unnamed-is-shared js (inr (_, _, own)) = inr own
 
 -- ---- A group that asks for the line gets it.
 
@@ -109,9 +144,18 @@ pub not-silent : (js : List joints-Joint) (trs : List sample-Trajectory) → Som
 not-silent js trs some (_, none) = none some
 
 -- And without one there is no such error.
-pub no-alarm : (js : List joints-Joint) → ((trs : List sample-Trajectory) → Motions js trs → None-leaves js trs trs)
-    → ¬ (Planned js (Err SpeedLimit))
-no-alarm js none (trs, motions, some) = none trs motions some
+leaves-some : (js : List joints-Joint) (trs all : List sample-Trajectory) (n : ℕ) (j : joints-Joint) (tr : sample-Trajectory)
+    → get_elem? js n ≡ Some j → get_elem? trs n ≡ Some tr → Leaves-one j tr all → Some-leaves js trs all
+leaves-some [] trs all n j tr at _ _ = absurd (nothing n j at)
+leaves-some (x ∷ js) [] all n j tr _ at _ = absurd (nothing n tr at)
+leaves-some (x ∷ js) (y ∷ trs) all nought j tr a b h =
+    inl (subst₂ (λ u v. Leaves-one u v all) (sym (some-injective _ _ a)) (sym (some-injective _ _ b)) h)
+leaves-some (x ∷ js) (y ∷ trs) all (suc n) j tr a b h = inr (leaves-some js trs all n j tr a b h)
+
+pub no-alarm : (js : List joints-Joint) (n : Option ℕ) → ((trs : List sample-Trajectory) → Motions js trs → None-leaves js trs trs)
+    → ¬ (Planned js (Err (fault SpeedLimit n)))
+no-alarm js None none h = h.lower
+no-alarm js (Some n) none (trs, motions, (j, tr, a, b, h)) = none trs motions (leaves-some js trs trs n j tr a b h)
 
 -- ---- One trajectory for each joint.
 

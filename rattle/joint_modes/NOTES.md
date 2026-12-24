@@ -26,6 +26,8 @@ The general common duration of moving joints belongs in step 3. The spec says wh
   the promise of `plan_axes` for its joints, dealt back in order. A joint that is off has at every `t ≥ 0` exactly the state
   that goes on from its current one. Each error is allowed only for its reason, and `CommonDuration` and `SpeedLimit` only if
   every joint has a motion of its own.
+- An error names the joint that caused it, and is without a joint only where no single one did: an empty list, or a
+  group that `plan_axes` refuses although every joint has a motion of its own.
 - `Bounded`: without an error, every joint that is not off and is controlled by position keeps `|v| ≤ v_max (1 + 2·10⁻¹²)`
   for every `t > 0` until the last joint has ended.
 
@@ -41,7 +43,7 @@ answers of eight kinds do not meet the contract. No wrong program that meets the
 - a group with a joint that starts or arrives moving, is controlled by velocity or has no jerk limit, and `Line` together with
   `Time`: the error `CommonDuration`
 - a line for moving joints whose states are collinear: also `CommonDuration`, never another path
-- the name of the joint that an error is about, and the common duration as a value of its own
+- the field that an error is about, and the common duration as a value of its own
 
 ## Tests
 

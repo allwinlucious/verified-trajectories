@@ -99,7 +99,8 @@ arm = motion.plan_joints([
 
 A group of two or more joints is planned only from rest to rest, by position and with jerk limits, all on the line or none.
 Otherwise the error is `motion.CommonDuration`. No joint is ever sent off a line that was asked for. If a joint ends with an
-acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. The
+acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
+caused it, from 0 on, or `None` if only the group as a whole did. The
 [spec](../spec/many-axes-modes.md#the-first-version) has the exact rules.
 
 ## What is proved

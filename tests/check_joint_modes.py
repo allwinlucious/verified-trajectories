@@ -5,7 +5,7 @@
     MOTION_LIBRARY=... python tests/check_joint_modes.py against cases.txt ruckig.txt
 
 `plan_joints` finds no motion of its own, so the checker decides from "The first version" in spec/many-axes-modes.md
-alone who answers for each joint, asks `plan` or `plan_axes` for that answer (check_library.py and check_axes.py check
+alone who answers for each joint and which joint an error names, asks `plan` or `plan_axes` for that answer (check_library.py and check_axes.py check
 those), and expects the same words. The motion of a joint that is off, and the speed of every joint until the last one
 has ended, it computes itself, in exact arithmetic.
 
@@ -60,12 +60,21 @@ def words(trajectory):
     return (raw.row, raw.flip, *raw.words)
 
 
+class Refusal(str):
+    """The name of an error, and the place of the joint that it names."""
+
+    def __new__(cls, name, joint=None):
+        made = super().__new__(cls, name)
+        made.joint = joint
+        return made
+
+
 def attempt(call):
-    """The answer, or the name of the error."""
+    """The answer, or the error as a Refusal."""
     try:
         return call()
     except motion.Error as error:
-        return type(error).__name__
+        return Refusal(type(error).__name__, error.joint)
 
 
 def alone(joint):
@@ -96,13 +105,34 @@ def expected(joints):
     return own
 
 
-def overruns(joints, trajectories):
-    """Whether some joint passes its speed limit before the last one ends: "yes", "no", or "close"."""
+def named_problems(joints, answer):
+    """Whether the joint that an error names caused it, by the table "Which joint" of the spec."""
+    own = [None if joint.mode == "off" else alone(joint) for joint in joints]
+    for i, joint in enumerate(joints):
+        if joint.mode == "off" and not all(map(math.isfinite, joint.current)):
+            own[i] = Refusal("InvalidInput")
+    first = next(((str(found), i) for i, found in enumerate(own) if isinstance(found, str)), None)
+    group = [i for i, joint in enumerate(joints) if grouped(joint)]
+    at = answer.joint
+    if answer in ("InvalidInput", "TrajectoryDuration"):
+        right = (str(answer), at) == first if first else at is None and len(group) > 1
+    elif at not in range(len(joints)):
+        right = False
+    elif answer == "CommonDuration":
+        lines = {joints[i].mode == "line" for i in group if i != at}
+        right = at in group and (not rest_to_rest(joints[at]) or (joints[at].mode != "line") in lines)
+    else:
+        right = overruns(joints, expected(joints), only=at) != "no"
+    return [] if right else [f"{answer} names joint {at}"]
+
+
+def overruns(joints, trajectories, only=None):
+    """Whether some joint, or joint `only`, passes its speed limit before the last one ends: "yes", "no", or "close"."""
     ends = [Fraction(0) if t is None else Fraction(t.duration) for t in trajectories]
     last = max(ends)
     answer = "no"
-    for joint, end in zip(joints, ends):
-        if joint.mode == "off" or joint.control != "position" or joint.target[2] == 0:
+    for i, (joint, end) in enumerate(zip(joints, ends)):
+        if only not in (None, i) or joint.mode == "off" or joint.control != "position" or joint.target[2] == 0:
             continue
         speed = abs(Fraction(joint.target[1]) + Fraction(joint.target[2]) * (last - end))
         over = float(speed / Fraction(joint.v_max) - 1 - Fraction(1, 10**12))
@@ -254,6 +284,8 @@ def check():
     for joints in itertools.chain(FIXED, calls(rng, CALLS)):
         answer = attempt(lambda: motion.plan_joints(joints))
         wrong = problems(joints, answer)
+        if isinstance(answer, str) and not wrong:
+            wrong = named_problems(joints, answer)
         # The order of the joints changes nothing but the order of the answers.
         order = list(range(len(joints)))
         rng.shuffle(order)

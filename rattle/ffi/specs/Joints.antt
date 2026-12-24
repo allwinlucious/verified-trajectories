@@ -2,9 +2,10 @@
 from RattleGenerated.Prelude use
     Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, length, take, ℕ, ⊤,
     ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
+from native.List use get_elem?
 from Rattle.joint_modes.specs use Bounded, Planned
 from Rattle.joint_modes.types use
-    joints-Error, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, TrajectoryDuration,
+    joints-Error, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, TrajectoryDuration,
     CommonDuration, SpeedLimit
 from Rattle.motion.types use input-Control, Position, Velocity, sample-Trajectory
 from Rattle.motion_ffi.specs.Axes use blanks
@@ -45,32 +46,57 @@ Asks [] (j ∷ js) = ⊥
 Asks (e ∷ es) [] = ⊥
 Asks (e ∷ es) (j ∷ js) = (asked-joint e ≡ Some j) × Asks es js
 
-abbrev pub Unasked : List joints-Entry → Type 0
-Unasked [] = ⊥
-Unasked (e ∷ es) = (asked-joint e ≡ None) ⊎ Unasked es
+-- Entry n asks for no joint.
+abbrev pub Unasked : List joints-Entry → ℕ → Type 0
+Unasked es n = (e : joints-Entry) × (get_elem? es n ≡ Some e) × (asked-joint e ≡ None)
 
-abbrev pub Reads-all : List joints-Entry → Option (List joints-Joint) → Type 0
-Reads-all es (Some js) = Asks es js
-Reads-all es None = Unasked es
+abbrev pub Reads-all : List joints-Entry → Result (List joints-Joint) ℕ → Type 0
+Reads-all es (Ok js) = Asks es js
+Reads-all es (Err n) = Unasked es n
 
--- The output after a call that the library answered with r: one trajectory for each joint, from the front, then zeros.
-abbrev pub Filled : Result (List sample-Trajectory) joints-Error → Option axes-Trajectories → Option axes-Trajectories
-    → ℕ → Type 0
-Filled (Ok trs) old new status =
-    (status ≡ 0) × ((all : axes-Trajectories) × (new ≡ Some all) × (all.axes ≡ trs ++ blanks (32 - length trs)))
-Filled (Err e) old new status = (status ≡ joint-code e) × (new ≡ old)
+-- What the third argument gets: the place of the joint that an error names, or MOTION_NO_JOINT.
+abbrev pub place : Option ℕ → ℕ
+place (Some n) = n
+place None = 4294967295
 
--- Another count, mode or control is refused. Otherwise the call gives the answer that `plan_joints` promises.
-abbrev pub Plans : joints-Joints → Option axes-Trajectories → Option axes-Trajectories → ℕ → Type 1
-Plans q old new status =
-    ◌⊎◌ {0, 1}
-        (((q.count ≡ 0) ⊎ ((32 < q.count) ⊎ Unasked (take q.count q.joints))) × (status ≡ 1) × (new ≡ old))
+-- What the call gives: one trajectory for each joint, from the front, then zeros; or a status and a place.
+abbrev pub Given : Result (List sample-Trajectory) joints-Fault → Result axes-Trajectories (ℕ × ℕ) → Type 0
+Given (Ok trs) (Ok all) = all.axes ≡ trs ++ blanks (32 - length trs)
+Given (Err f) (Err x) = (x.0 ≡ joint-code f.error) × (x.1 ≡ place f.joint)
+Given (Ok trs) (Err x) = ⊥
+Given (Err f) (Ok all) = ⊥
+
+abbrev pub Refuses : Option ℕ → Result axes-Trajectories (ℕ × ℕ) → Type 0
+Refuses n (Ok all) = ⊥
+Refuses n (Err x) = (x.0 ≡ 1) × (x.1 ≡ place n)
+
+-- Another count is refused, and an unknown mode or control with the place of its entry. Otherwise the call gives the
+-- answer that `plan_joints` promises.
+abbrev pub Answers : joints-Joints → Result axes-Trajectories (ℕ × ℕ) → Type 1
+Answers q r =
+    ◌⊎◌ {0, 1} (((q.count ≡ 0) ⊎ (32 < q.count)) × Refuses None r)
         ((0 < q.count) × (q.count ≤ 32)
-         × ((js : List joints-Joint) × (r : Result (List sample-Trajectory) joints-Error)
-            × Asks (take q.count q.joints) js × Planned js r × Bounded js r × Filled r old new status))
+         × ◌⊎◌ {0, 1} ((n : ℕ) × Unasked (take q.count q.joints) n × Refuses (Some n) r)
+             ((js : List joints-Joint) × (planned : Result (List sample-Trajectory) joints-Fault)
+              × Asks (take q.count q.joints) js × Planned js planned × Bounded js planned × Given planned r))
 
--- The whole call: a null pointer is refused, and then a given output is left as it was.
-abbrev pub JointsCall : Option (Option axes-Trajectories × Option axes-Trajectories) → Option joints-Joints → ℕ → Type 1
-JointsCall None q status = Lift (status ≡ 1)
-JointsCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
-JointsCall (Some (old, new)) (Some q) status = Plans q old new status
+-- The output, the place and the status after a call that gave r. An error leaves the output as it was.
+abbrev pub Written : Result axes-Trajectories (ℕ × ℕ) → Option axes-Trajectories → Option axes-Trajectories → ℕ → ℕ → Type 0
+Written (Ok all) old new at status = (status ≡ 0) × (at ≡ place None) × (new ≡ Some all)
+Written (Err x) old new at status = (status ≡ x.0) × (at ≡ x.1) × (new ≡ old)
+
+-- The two pointers that have to be there. A null one is refused, and then a given output is left as it was.
+abbrev pub Served : Option (Option axes-Trajectories × Option axes-Trajectories) → Option joints-Joints → ℕ → ℕ → Type 1
+Served None q at status = Lift ((status ≡ 1) × (at ≡ place None))
+Served (Some (old, new)) None at status = Lift ((status ≡ 1) × (at ≡ place None) × (new ≡ old))
+Served (Some (old, new)) (Some q) at status =
+    (r : Result axes-Trajectories (ℕ × ℕ)) × Answers q r × Written r old new at status
+
+abbrev pub Places : Option (Option ℕ × Option ℕ) → ℕ → Type 0
+Places None at = ⊤
+Places (Some (old, new)) at = new ≡ Some at
+
+-- The whole call. The place is written in every call, if its pointer is not null.
+abbrev pub JointsCall : Option (Option axes-Trajectories × Option axes-Trajectories) → Option (Option ℕ × Option ℕ)
+    → Option joints-Joints → ℕ → Type 1
+JointsCall out joint q status = (at : ℕ) × Served out q at status × Places joint at

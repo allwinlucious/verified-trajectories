@@ -30,13 +30,14 @@ use motion::plan::plan;
 use motion::sample::{ Trajectory, length };
 use ramps::input::finite;
 use ramps::nat::{ at_most, constant, decode, minus, plus, sub, times };
-#[total] pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Error>
+#[total] pub fn plan_joints<level l>(joints: &[Joint]) -> Result<Vec<Trajectory>, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now result }
   ensures bounded { specs.Bounded joints.now result }
 #[derive(Copy, Clone, Drop)] pub enum Mode { Time, IfNecessary, Line, Independent, Off, }
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub mode: Mode, pub input: Input, }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit, }
+#[derive(Copy, Clone, Drop)] pub struct Fault { pub error: Error, pub joint: Option<usize>, }
 
 == rattle/joint_modes/src/lib.rt
 #![targets("x86_64-linux")]
@@ -718,9 +719,10 @@ from Rattle.motion.specs use value, Finite, Size, Scale, State3, Wellformed, Hol
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, Velocity, input-Error,
   InvalidInput as Refused, TrajectoryDuration as Longer, sample-Trajectory
-from Rattle.joint_modes.types use joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off,
-  joints-Error, InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent
+  , Off, joints-Error, InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from native.List use get_elem?
 from std.Bool use cond, not
 abbrev pub passed-on : input-Error → joints-Error
 passed-on Refused =
@@ -788,11 +790,37 @@ is-line Off =
 abbrev pub on-line : joints-Joint → Bool
 on-line j =
   is-line j.mode
+abbrev pub fits : Bool → joints-Joint → Bool
+fits line j =
+  resting j.input && cond line (on-line j) (not (on-line j))
 abbrev pub together : Bool → List joints-Joint → Bool
 together line [] =
   true
 together line (j ∷ js) =
-  cond (grouped j) (resting j.input && cond line (on-line j) (not (on-line j))) true && together line js
+  cond (grouped j) (fits line j) true && together line js
+abbrev pub Unfit-at : Bool → List joints-Joint → ℕ → Type 0
+Unfit-at line js n =
+  (j : joints-Joint)
+  × (get_elem? js n ≡ Some j)
+  × (grouped j ≡ true)
+  × (fits line j ≡ false)
+abbrev pub Unfit : Bool → List joints-Joint → Option ℕ → Type 0
+Unfit line js None =
+  together line js ≡ true
+Unfit line js (Some n) =
+  (together line js ≡ false)
+  × Unfit-at line js n
+abbrev pub Strays : List joints-Joint → ℕ → Type 0
+Strays js n =
+  (j : joints-Joint)
+  × (get_elem? js n ≡ Some j)
+  × (grouped j ≡ true)
+  × ((resting j.input ≡ false)
+  ⊎ ((m : ℕ)
+  × (k : joints-Joint)
+  × (get_elem? js m ≡ Some k)
+  × (grouped k ≡ true)
+  × (on-line j ≡ not (on-line k))))
 abbrev pub Drifts : input-Input → sample-Trajectory → Type 0
 Drifts i tr =
   Finite (to_bits i.current.p)
@@ -861,16 +889,21 @@ Alones (j ∷ js) [] =
 Alones (j ∷ js) (tr ∷ trs) =
   Alone j (Ok tr)
   × Alones js trs
-abbrev pub Some-fails : List joints-Joint → joints-Error → Type 1
-Some-fails [] e =
+abbrev pub Fails-at : List joints-Joint → ℕ → joints-Error → Type 1
+Fails-at js n e =
+  (j : joints-Joint)
+  × (get_elem? js n ≡ Some j)
+  × Alone j (Err e)
+abbrev pub Fails : List joints-Joint → joints-Error → Option ℕ → Type 1
+Fails js e (Some n) =
+  Fails-at js n e
+Fails js e None =
   Lift ⊥
-Some-fails (j ∷ js) e =
-  ◌⊎◌ { 1, 1 } (Alone j (Err e)) (Some-fails js e)
-abbrev pub EachAlone : List joints-Joint → Result (List sample-Trajectory) joints-Error → Type 1
+abbrev pub EachAlone : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
 EachAlone js (Ok trs) =
   Alones js trs
-EachAlone js (Err e) =
-  Some-fails js e
+EachAlone js (Err f) =
+  Fails js f.error f.joint
 abbrev pub head-or : sample-Trajectory → List sample-Trajectory → sample-Trajectory
 head-or d [] =
   d
@@ -899,27 +932,39 @@ Motions js trs =
   × Alones js own
   × PlannedAxes (members js) line (Ok moved)
   × (trs ≡ dealt js own moved)))
-abbrev pub Moved : List joints-Joint → Result (List sample-Trajectory) joints-Error → Type 1
-Moved js (Ok trs) =
-  Motions js trs
-Moved js (Err InvalidInput) =
-  ◌⊎◌ { 0, 1 } (js ≡ []) (◌⊎◌ { 1, 1 } (Some-fails js InvalidInput) ((1 < length (members js))
+abbrev pub Group-refused : List joints-Joint → input-Error → Type 1
+Group-refused js e =
+  (1 < length (members js))
   × ((line : Bool)
   × (together line js ≡ true)
-  × PlannedAxes (members js) line (Err Refused))))
-Moved js (Err TrajectoryDuration) =
-  ◌⊎◌ { 1, 1 } (Some-fails js TrajectoryDuration) ((1 < length (members js))
-  × ((line : Bool)
-  × (together line js ≡ true)
-  × PlannedAxes (members js) line (Err Longer)))
-Moved js (Err CommonDuration) =
+  × PlannedAxes (members js) line (Err e))
+  × ((own : List sample-Trajectory)
+  × Alones js own)
+abbrev pub Stuck : List joints-Joint → joints-Error → Option ℕ → Type 1
+Stuck js InvalidInput (Some n) =
+  Fails-at js n InvalidInput
+Stuck js InvalidInput None =
+  ◌⊎◌ { 0, 1 } (js ≡ []) (Group-refused js Refused)
+Stuck js TrajectoryDuration (Some n) =
+  Fails-at js n TrajectoryDuration
+Stuck js TrajectoryDuration None =
+  Group-refused js Longer
+Stuck js CommonDuration (Some n) =
   (1 < length (members js))
   × (together true js ≡ false)
   × (together false js ≡ false)
   × ((own : List sample-Trajectory)
   × Alones js own)
-Moved js (Err SpeedLimit) =
+  × Strays js n
+Stuck js CommonDuration None =
   Lift ⊥
+Stuck js SpeedLimit n =
+  Lift ⊥
+abbrev pub Moved : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
+Moved js (Ok trs) =
+  Motions js trs
+Moved js (Err f) =
+  Stuck js f.error f.joint
 abbrev pub later : sample-Trajectory → sample-Trajectory → ℚ
 later tr last =
   length-of last ⊠ value tr.j ⊟ length-of tr ⊠ value last.j
@@ -966,20 +1011,37 @@ Some-leaves (j ∷ js) (tr ∷ trs) all =
 abbrev pub None-leaves : List joints-Joint → List sample-Trajectory → List sample-Trajectory → Type 0
 None-leaves js trs all =
   ¬ (Some-leaves js trs all)
-abbrev pub Planned : List joints-Joint → Result (List sample-Trajectory) joints-Error → Type 1
+abbrev pub Leaves-at : List joints-Joint → List sample-Trajectory → ℕ → Type 0
+Leaves-at js trs n =
+  (j : joints-Joint)
+  × (tr : sample-Trajectory)
+  × (get_elem? js n ≡ Some j)
+  × (get_elem? trs n ≡ Some tr)
+  × Leaves-one j tr trs
+abbrev pub First-leaves : List joints-Joint → List sample-Trajectory → Option ℕ → Type 0
+First-leaves js trs None =
+  None-leaves js trs trs
+First-leaves js trs (Some n) =
+  Leaves-at js trs n
+abbrev pub Refusal : List joints-Joint → joints-Error → Option ℕ → Type 1
+Refusal js InvalidInput n =
+  Stuck js InvalidInput n
+Refusal js TrajectoryDuration n =
+  Stuck js TrajectoryDuration n
+Refusal js CommonDuration n =
+  Stuck js CommonDuration n
+Refusal js SpeedLimit (Some n) =
+  (trs : List sample-Trajectory)
+  × Motions js trs
+  × Leaves-at js trs n
+Refusal js SpeedLimit None =
+  Lift ⊥
+abbrev pub Planned : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 1
 Planned js (Ok trs) =
   Motions js trs
   × None-leaves js trs trs
-Planned js (Err SpeedLimit) =
-  (trs : List sample-Trajectory)
-  × Motions js trs
-  × Some-leaves js trs trs
-Planned js (Err InvalidInput) =
-  Moved js (Err InvalidInput)
-Planned js (Err TrajectoryDuration) =
-  Moved js (Err TrajectoryDuration)
-Planned js (Err CommonDuration) =
-  Moved js (Err CommonDuration)
+Planned js (Err f) =
+  Refusal js f.error f.joint
 abbrev pub Slow-until : input-Input → sample-Trajectory → sample-Trajectory → Type 0
 Slow-until i tr last =
   (t : ℚ) → Q0 ≺ t → value last.j ⊠ t ≼ length-of last → Size (exact tr t) .1 (value tr.j ⊠ over 2 (10 ^ 12) (
@@ -1000,10 +1062,10 @@ All-slow (j ∷ js) [] all =
 All-slow (j ∷ js) (tr ∷ trs) all =
   Slow j tr all
   × All-slow js trs all
-abbrev pub Bounded : List joints-Joint → Result (List sample-Trajectory) joints-Error → Type 0
+abbrev pub Bounded : List joints-Joint → Result (List sample-Trajectory) joints-Fault → Type 0
 Bounded js (Ok trs) =
   All-slow js trs trs
-Bounded js (Err e) =
+Bounded js (Err f) =
   ⊤
 
 == rattle/motion/specs/Axes.antt

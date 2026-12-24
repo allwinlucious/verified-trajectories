@@ -126,6 +126,7 @@ uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_traje
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
 #define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
+#define MOTION_NO_JOINT UINT32_MAX
 #define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not read */
 
 typedef struct {
@@ -141,8 +142,13 @@ typedef struct {
 
 /* The first `count` trajectories are one for each joint, in order, to read with motion_sample and
  * motion_duration; the others are zero. It is proved that each planned joint in MOTION_POSITION keeps to v_max,
- * within a relative 2e-12, until the last joint has ended, also after its own end. */
-uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
+ * within a relative 2e-12, until the last joint has ended, also after its own end.
+ *
+ * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
+ * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the count, a null pointer, or a group that has no
+ * motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT. */
+uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out,
+                            uint32_t *MOTION_RESTRICT joint);
 
 #ifdef __cplusplus
 }

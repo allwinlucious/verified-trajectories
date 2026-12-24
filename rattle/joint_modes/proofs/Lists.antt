@@ -1,9 +1,9 @@
 -- The lists of joints and answers, one joint at a time.
 from Prim.Native.Nat use suc, zero as nought
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, Ok, Result, Some, [], drop, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌⊎◌
 from Rattle.joint_modes.specs use
-    Alone, AloneAs, Alones, EachAlone, Leaves, Leaves-one, Moved, Some-fails, Some-leaves, axis, dealt, grouped, head-or, members, tail
+    Alone, AloneAs, Alones, Fails, Stuck, axis, dealt, fits, grouped, head-or, members, tail, together
 from Rattle.joint_modes.types use
     joints-Joint, joints-Mode, joints-Error, InvalidInput, TrajectoryDuration, CommonDuration, SpeedLimit, Time, IfNecessary, Line, Independent, Off
 from Rattle.motion.types use axes-Axis, input-Input, sample-Trajectory
@@ -62,37 +62,43 @@ some-at (x ∷ xs) nought h = (x, refl)
 some-at (x ∷ xs) (suc i) h = some-at xs i omega
 
 -- One joint's error is an error of the call.
-pub failed : (js : List joints-Joint) (e : joints-Error) → Some-fails js e → Moved js (Err e)
-failed js InvalidInput h = inr (inl h)
-failed js TrajectoryDuration h = inl h
-failed js CommonDuration h = absurd (never js h)
-  where
-    one : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err CommonDuration) → ⊥
-    one Off i h = h.lower
-    one Time i h = h.lower
-    one Line i h = h.lower
-    one IfNecessary i h = h.lower
-    one Independent i h = h.lower
+alone-common : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err CommonDuration) → ⊥
+alone-common Off i h = h.lower
+alone-common Time i h = h.lower
+alone-common Line i h = h.lower
+alone-common IfNecessary i h = h.lower
+alone-common Independent i h = h.lower
 
-    never : (js : List joints-Joint) → Some-fails js CommonDuration → ⊥
-    never [] h = h.lower
-    never (j ∷ js) (inl h) = one j.mode j.input h
-    never (j ∷ js) (inr h) = never js h
-failed js SpeedLimit h = absurd (never js h)
-  where
-    one : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err SpeedLimit) → ⊥
-    one Off i h = h.lower
-    one Time i h = h.lower
-    one Line i h = h.lower
-    one IfNecessary i h = h.lower
-    one Independent i h = h.lower
+alone-speed : (m : joints-Mode) (i : input-Input) → AloneAs m i (Err SpeedLimit) → ⊥
+alone-speed Off i h = h.lower
+alone-speed Time i h = h.lower
+alone-speed Line i h = h.lower
+alone-speed IfNecessary i h = h.lower
+alone-speed Independent i h = h.lower
 
-    never : (js : List joints-Joint) → Some-fails js SpeedLimit → ⊥
-    never [] h = h.lower
-    never (j ∷ js) (inl h) = one j.mode j.input h
-    never (j ∷ js) (inr h) = never js h
+pub failed : (js : List joints-Joint) (e : joints-Error) (n : Option ℕ) → Fails js e n → Stuck js e n
+failed js InvalidInput (Some n) h = h
+failed js TrajectoryDuration (Some n) h = h
+failed js CommonDuration (Some n) (j, _, h) = absurd (alone-common j.mode j.input h)
+failed js SpeedLimit (Some n) (j, _, h) = absurd (alone-speed j.mode j.input h)
+failed js e None h = absurd h.lower
 
 pub some-inside : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → i < length xs
 some-inside [] i x at = absurd (none-some x i [] refl at)
 some-inside (y ∷ ys) nought x at = omega
 some-inside (y ∷ ys) (suc i) x at = let h = some-inside ys i x at in omega
+
+pub together-out : (line : Bool) (j : joints-Joint) (js : List joints-Joint) → grouped j ≡ true → fits line j ≡ false
+    → together line (j ∷ js) ≡ false
+together-out line j js g f =
+    ap (λ b. cond b (fits line j) true && together line js) g ∙ ap (λ b. b && together line js) f
+
+pub together-in : (line : Bool) (j : joints-Joint) (js : List joints-Joint) → (grouped j ≡ false) ⊎ (fits line j ≡ true)
+    → together line (j ∷ js) ≡ together line js
+together-in line j js (inl g) = ap (λ b. cond b (fits line j) true && together line js) g
+together-in line j js (inr f) =
+    ap (λ b. cond (grouped j) b true && together line js) f ∙ ap (λ b. b && together line js) (always (grouped j))
+  where
+    always : (b : Bool) → cond b true true ≡ true
+    always true = refl
+    always false = refl
