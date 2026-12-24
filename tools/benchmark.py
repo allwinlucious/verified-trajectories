@@ -9,6 +9,7 @@ Figure modes (run in the py service from the repository root):
     python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
     python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
+    python tools/benchmark.py sample-speed            docs/media/sample-speed-{light,dark}.png
     python tools/benchmark.py general-speed           docs/media/general-solver-native-{light,dark}.png
     python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
 """
@@ -968,6 +969,30 @@ def state_speed_main():
         save(fig, f"state-speed-{name}.png", theme)
 
 
+def sample_speed_main():
+    """Time per call of the library's sample before and after, from docs/sample-speed.json."""
+    rows = json.loads((ROOT / "docs" / "sample-speed.json").read_text())["motions"]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, ax = plt.subplots(figsize=(9, 5.2), dpi=140)
+        fig.subplots_adjust(left=.33, right=.96, top=.77, bottom=.1)
+        fig.text(.02, .93, "Time per sample, before and after", fontsize=16)
+        fig.text(.02, .88, "Same output, bit for bit. Mean per call, native x86-64 cloud machine. Shorter is faster.",
+                 color=theme["text2"], fontsize=10)
+        for offset, key, label, colour in ((-.2, "before", "exact numbers, halving the range", theme["faint"]),
+                                           (.2, "now", "enclosures and a guess first", theme["series"][0])):
+            values = [row["sample_ns"][key]["median"] / 1000 for row in rows]
+            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.36, color=colour, label=label)
+            ax.bar_label(bars, [f"{v:.1f} \u00b5s" if v >= 1 else f"{v:.2f} \u00b5s" for v in values], padding=4, fontsize=9)
+        ax.set_xlim(0, 11.5)
+        ax.set_xlabel("\u00b5s per call")
+        ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.invert_yaxis()
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .87), ncol=2, frameon=False, fontsize=10)
+        save(fig, f"sample-speed-{name}.png", theme)
+
+
 def ruckig_main():
     """Median and 99th-percentile duration error of both, from docs/ruckig-range.json (tools/ruckig_range.sh)."""
     results = json.loads((ROOT / "docs" / "ruckig-range.json").read_text())["results"]
@@ -1397,11 +1422,13 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed", "front-page"):
+    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "sample-speed", "general-speed",
+                            "front-page"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
         {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
-         "state-speed": state_speed_main, "general-speed": general_speed_main,
+         "state-speed": state_speed_main, "sample-speed": sample_speed_main,
+         "general-speed": general_speed_main,
          "front-page": front_page_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":
