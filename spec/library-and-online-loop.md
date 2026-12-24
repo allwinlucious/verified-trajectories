@@ -113,6 +113,16 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `position_jerk_state` | `v`: `8·2⁻⁵² s + 2⁻¹⁰⁰⁰`; `p`: `8·2⁻⁵² s T + 2⁻¹⁰⁰⁰` |
   | `position_jerk_general` | `v`: `2⁻⁴³ q`; `p`: `2⁻⁴³ q (T + 2⁻¹⁰²² / j_max)`, with `q` the sum of the speeds of its row (`own-pace`), from rest to rest twice the top speed |
 
+  These four solvers may answer for the displacement of the direct motion, `e`, instead of the asked one, `d`, where the
+  least time jumps between the two ([position-state-1dof.md](position-state-1dof.md#near-a-jump-of-t)). The two tables say
+  what that means for the end. The first holds for the asked target in every case: `e` lies within its tolerance. The
+  second is measured from the start plus the displacement that counts (for `velocity_state` the change of velocity),
+  which is `d`, or `e` across such a jump, at most `2⁻⁴⁹ (|p0| + |pf|)` and at most `2⁻¹⁰ |d|` from `d` (`Counts`). So the
+  own size still bounds the end of a small move, and a motion that does not begin is refused at a jump too. `Planned`
+  hands on all of what makes `e` count, from each solver's `WordsAt`: there the words themselves, the least time and the
+  end are all those for one displacement. The bound was first stated for the asked target alone (#85). There it is false at
+  a jump: the end is a rounding error of the two positions away, however small the motion's own speeds are.
+
   With `j_max = +∞` the acceleration is not part of the state that the motion ends in: `af` must be `0`, and it is
   what is held from the end on.
 
@@ -152,6 +162,13 @@ and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Ax
   rows' solvers accept only states from which every displacement can be reached.
 - **Effective limits.** The solvers take one bound per quantity, so a state within `τ` past a limit raises it on
   both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
+- **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
+  `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
+- **Target tolerance at a jump of `T*`.** Where the exact displacement or velocity change `d` lies past the direct ramp and so
+  needs a detour, the four moving-state solvers may answer for the ramp's own displacement `e`, rounded to a binary64 number. Then `|e − d|` is at most the
+  solver's end tolerance (table above), at most `2⁻⁴⁹ (|p0| + |pf|)` (velocity control: of the velocities), a rounding error of the two ends, and
+  at most `2⁻¹⁰ |d|`, and the least time jumps there by at least `2⁻¹⁰` of the duration. The motion is never slower than the exact answer:
+  *Near a jump* in their specs. Everywhere else the answer is the one for `d`.
 - **No stored state.** `plan` reads the numbers as given. Passing a rounded sample back as the new state can plan a
   different motion. The controller below avoids that while the input is unchanged, by not planning.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
@@ -197,7 +214,7 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 | 14 | target not held | `j_max = +∞`: `af = 0` | |
 | 15 | target velocity past the limit | position control: `|vf| ≤ v_max` | |
 | 16 | target acceleration past the limit | finite `j_max`: `|af| ≤ a_max` | |
-| 17 | current velocity past the limit | position control: `|v0|` within the limit that applies to it | |
+| 17 | current velocity past the limit | position control: `|v0|` at most a relative `10⁻¹²` past `v_max`, and below `1e9` | |
 | 18 | current acceleration past the limit | finite `j_max`: `|a0|` within the limit that applies to it | |
 | 19 | no stop | position control, finite `j_max`: `|v0 + a0|a0|/(2 j_max)|` within the limit that applies to it | |
 | 20 | target cannot be reached | position control, finite `j_max`: `|vf − af|af|/(2 j_max)|` within that same limit | |
@@ -205,7 +222,8 @@ first joint that breaks a rule, and the first rule that it breaks. The numbers a
 - *The limit that applies* is the one that `plan` passes to its solver. It is the given one, or for a current value past
   it by at most a relative `10⁻¹²` that value itself. Under a jerk limit the speed limit is raised in the same way to the
   speed `|v0 + a0|a0|/(2 j_max)|` that is left when `a0` is taken away. It has to stay below `1e9`: rule 17 says so of
-  `|v0|`, rule 18 of `|a0|` and rule 19 of the speed that is left.
+  `|v0|`, rule 18 of `|a0|` and rule 19 of the speed that is left. Rule 17 looks at `|v0|` alone, as `plan` does: one that
+  is past `v_max` by more is refused even if the speed that is left is not.
 - Rule 19 says that no stop is possible within the limits: the speed that is left when `a0` is taken away at `j_max` is
   already past the limit. Rule 20 is its mirror in time.
 - *The value concerned* is the field that the rule is about (`v0` for rule 19, `vf` for rule 20), the binary64

@@ -22,6 +22,7 @@ SPEED, ACCELERATION, JERK, P0, V0, A0, PF, VF, AF, DISTANCE, NOT_HELD, VF_PAST, 
     range(4, 21)
 ROOM = F(10**12 + 1, 10**12)
 INF, NAN = math.inf, math.nan
+EDGE = math.nextafter(float(ROOM), 2) if F(float(ROOM)) <= ROOM else float(ROOM)  # the first double past 1 by more
 
 
 def require(claim, *what):
@@ -75,7 +76,7 @@ def broken(c):
         (NOT_HELD, af, limited or af == 0), (VF_PAST, vf, not placed or abs(vf) <= v),
         (AF_PAST, af, not limited or abs(af) <= a),
         # These need numbers and limits, so they are only worked out when all of the above hold.
-        (V0_PAST, v0, lambda: not placed or (abs(v0) < 1e9 and abs(v0) <= speed())),
+        (V0_PAST, v0, lambda: not placed or (abs(v0) < 1e9 and F(abs(v0)) <= F(v) * ROOM)),
         (A0_PAST, a0, lambda: not limited or (abs(a0) <= acceleration() < 1e9)),
         (STOP, v0, lambda: not placed or not limited or (speed() < 1e9 and turns(v0, a0, speed(), j))),
         (REACH, vf, lambda: not placed or not limited or (speed() < 1e9 and turns(vf, -af, speed(), j))),
@@ -118,6 +119,8 @@ def agree(c, seen):
 
 def one_of_each(seen):
     up = math.nextafter
+    v0, a0 = F(EDGE), F(math.sqrt(1.5e-16 * 60))
+    require(v0 > ROOM >= v0 - a0**2 / 60 and rounded_up(v0 - a0**2 / 60) == EDGE, "not the edge that is meant")
     table = [
         (SPEED, dict(v_max=0.0)), (SPEED, dict(v_max=1e9)), (SPEED, dict(v_max=NAN, a_max=NAN, current=(NAN, 0, 0))),
         (ACCELERATION, dict(a_max=-1.0, j_max=0.0)), (JERK, dict(j_max=0.0, current=(INF, 0.0, 0.0))),
@@ -129,6 +132,8 @@ def one_of_each(seen):
         (A0_PAST, dict(current=(0.0, 0.0, 4.0 + 1e-11))), (STOP, dict(current=(0.0, 1.0, 1.0), target=(5.0, 1.0, -4.0))),
         (STOP, dict(current=(0.0, -0.9, -4.0))), (REACH, dict(target=(5.0, 1.0, -4.0))),
         (V0_PAST, dict(current=(0.0, 1e9, 0.0), v_max=up(1e9, 0))),
+        # One double past the relative 1e-12, though the speed that is left is not and is rounded up to the same double.
+        (V0_PAST, dict(current=(0.0, EDGE, -math.sqrt(1.5e-16 * 60)), target=(5.0, 0.0, 0.0))),
         # Allowed: at a limit, and past one by no more than a relative 1e-12.
         (0, dict(current=(0.0, 1.0, 0.0), target=(5.0, -1.0, 0.0))), (0, dict(current=(0.0, 1.0 + 5e-13, 0.0))),
         (0, dict(current=(0.0, 0.0, 4.0 + 1e-12))), (0, dict(current=(0.0, 0.0, NAN), j_max=INF)),

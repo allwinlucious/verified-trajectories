@@ -143,9 +143,9 @@ def _call(name, *arguments):
         _library = _load()
     code = getattr(_library, name)(*arguments)
     if code == 1:
-        raise InvalidInput(name)
+        raise InvalidInput(f"{name}: a value is outside what the library accepts")
     if code == 2:
-        raise TrajectoryDuration(name)
+        raise TrajectoryDuration(f"{name}: the fastest motion takes more than 7000 s")
     if code != 0:
         raise Error(f"{name} returned {code}")
 

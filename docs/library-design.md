@@ -52,7 +52,7 @@ This is only verbatim copying, so it is a lower bound. 68 of 703 proof definitio
 crates; same name does not show same statement. The clearest cases:
 
 - `nat.rt`, the exact arithmetic (183 lines), was identical in three crates, and in a fourth on the general branch.
-- `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `proofs/Motion.antt` are
+- `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `lemmas/Motion.antt` are
   identical, `proofs/Lib.antt` 126 of 127 lines, `proofs/Bridge.antt` 385 of 408.
 - The eight `main.rt` files of that count (606 lines) are variations of one text reader.
 

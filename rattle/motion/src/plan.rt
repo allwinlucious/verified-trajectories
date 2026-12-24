@@ -35,6 +35,15 @@ fn tolerated(x: u64, a: u64) -> bool
     at_most(&minus(bound), &scaled)
 }
 
+// Whether the state x is in [-a, a] or past it by at most 10⁻¹² of a.
+#[total]
+pub(crate) fn near(x: u64, a: u64) -> bool
+    ensures { result ≡ true → specs.Near x a }
+    ensures back { result ≡ false → ¬ (specs.Near x a) }
+{
+    if within(x, a) { true } else { tolerated(x, a) }
+}
+
 // The limit a, raised to |x| when the state x is past it by at most 10⁻¹² of it.
 #[total]
 pub(crate) fn relaxed(x: u64, a: u64) -> u64
@@ -160,7 +169,7 @@ fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
     let d = sub(&decode(pf), &decode(p0));
     // Rounded, for the solver's unproved guesses alone.
     let near = rounded_difference(input.target.p, input.current.p);
-    match position_state::check::between(&d, near, v0, vf, cap, a) {
+    match position_state::check::between(&d, p0, pf, near, v0, vf, cap, a) {
         Ok(q) => {
             let flip: u32 = if q.3 { 1 } else { 0 };
             Ok(Trajectory {
@@ -187,7 +196,7 @@ fn position_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     let v = input.limits.v_max.to_bits();
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) {
+    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) || !near(v0, v) {
         return Err(Error::InvalidInput);
     }
     let acc = relaxed(a0, a);
@@ -317,13 +326,13 @@ fn position_moving<level l>(input: &Input, d: u64) -> Result<Trajectory, Error>
     let v = input.limits.v_max.to_bits();
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) {
+    if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) || !near(v0, v) {
         return Err(Error::InvalidInput);
     }
     let acc = relaxed(a0, a);
     let cap = relaxed(v0, v);
     let speed = settled(v0, a0, v, j, cap);
-    match position_jerk_state::check::fastest(d, v0, vf, speed, acc, j) {
+    match position_jerk_state::check::between(d, p0, pf, v0, vf, speed, acc, j) {
         Ok(q) => {
             let flip: u32 = if q.5 { 1 } else { 0 };
             Ok(Trajectory {

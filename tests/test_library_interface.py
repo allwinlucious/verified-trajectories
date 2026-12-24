@@ -1,0 +1,432 @@
+"""Tests of the shared library's C interface (include/motion.h) and of the Python wrapper (python/motion).
+
+They run where the library is: MOTION_LIBRARY, build/libmotion.so or build/bins/libmotion.so. The ones that compile C
+need gcc and g++ too, as in the image of `docker compose run --rm rattle`."""
+import copy
+import ctypes
+import math
+import os
+import pickle
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+FOUND = next((path for path in (os.environ.get("MOTION_LIBRARY"), ROOT/"build"/"libmotion.so",
+                                ROOT/"build"/"bins"/"libmotion.so") if path and Path(path).exists()), None)
+if FOUND is None:
+    raise unittest.SkipTest("the shared library is not built")
+os.environ["MOTION_LIBRARY"] = str(FOUND)
+
+import motion  # noqa: E402
+
+import stress_library as model  # noqa: E402
+from test_stress_library import RULES  # noqa: E402
+
+INF, NAN = math.inf, math.nan
+MOVE = ("position", .5, .3, .4, -3., .1, .2, 1., 3., 7.)
+KINDS = [("velocity", .5, 1., 0., 0., -2., 0., 1., 3., INF), ("velocity", .5, 1., 0., 0., -2., 0., 1., 3., 7.),
+         ("velocity", .5, 1., .3, 0., -2., .7, 1., 3., 7.), ("position", .5, 0., 0., -3., 0., 0., 1., 3., INF),
+         ("position", .5, .3, 0., -3., .1, 0., 1., 3., INF), ("position", .5, 0., 0., -3., 0., 0., 1., 3., 7.),
+         ("position", .5, .3, 0., -3., .1, 0., 1., 3., 7.), MOVE]
+LAYOUT = """
+#include "motion.h"
+#include <stddef.h>
+#include <stdio.h>
+#define N(x) (unsigned long)(x)
+int main(void) {
+    printf("%lu %lu %lu %lu ", N(sizeof(motion_state)), N(sizeof(motion_limits)), N(sizeof(motion_input)),
+           N(sizeof(motion_trajectory)));
+    printf("%lu %lu %lu ", N(offsetof(motion_state, p)), N(offsetof(motion_state, v)), N(offsetof(motion_state, a)));
+    printf("%lu %lu %lu ", N(offsetof(motion_limits, v_max)), N(offsetof(motion_limits, a_max)),
+           N(offsetof(motion_limits, j_max)));
+    printf("%lu %lu %lu %lu ", N(offsetof(motion_input, control)), N(offsetof(motion_input, current)),
+           N(offsetof(motion_input, target)), N(offsetof(motion_input, limits)));
+    printf("%lu %lu %lu\\n", N(offsetof(motion_trajectory, row)), N(offsetof(motion_trajectory, flip)),
+           N(offsetof(motion_trajectory, words)));
+    return MOTION_POSITION != 0 || MOTION_VELOCITY != 1 || MOTION_OK != 0 || MOTION_INVALID_INPUT != 1
+        || MOTION_TRAJECTORY_DURATION != 2;
+}
+"""
+SMALL_STACK = """
+#include "motion.h"
+#include <limits.h>
+#include <pthread.h>
+#include <stdio.h>
+static motion_input input;
+static void *body(void *unused) {
+    motion_trajectory plan;
+    motion_state state;
+    double seconds;
+    int i;
+    for (i = 0; i < 1000; i++)
+        if (motion_plan(&input, &plan) || motion_sample(&plan, 0.5, &state) || motion_duration(&plan, &seconds))
+            return &input;
+    return unused;
+}
+int main(void) {
+    pthread_attr_t small;
+    pthread_t thread;
+    void *failed;
+    int i;
+    input.target.p = 1; input.target.v = 0.1; input.target.a = 0.1; input.current.a = 0.2;
+    input.limits.v_max = input.limits.a_max = input.limits.j_max = 1;
+    pthread_attr_init(&small);
+    if (pthread_attr_setstacksize(&small, PTHREAD_STACK_MIN)) return 2;
+    for (i = 0; i < 50; i++)
+        if (pthread_create(&thread, &small, body, 0) || pthread_join(thread, &failed) || failed) return 1;
+    return 0;
+}
+"""
+
+
+def number(word):
+    return struct.unpack("d", struct.pack("Q", word))[0]
+
+
+def python(code, **environment):
+    return subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'python')!r})\n{code}"],
+                          env={**os.environ, **environment}, capture_output=True, text=True, timeout=60)
+
+
+class CInterface(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.library = model.Library(str(FOUND))
+
+    def answer(self, case=MOVE):
+        code, raw, _ = self.library.plan(case)
+        self.assertEqual(code, 0)
+        return raw
+
+    def test_rules_of_the_spec(self):
+        rng = random.Random(1)
+        for case, status, row in RULES:
+            with self.subTest(case):
+                self.assertEqual(model.check_case(self.library, case, rng, 10)[:2], (status, row))
+
+    def test_a_speed_just_past_the_tolerance(self):
+        """v0 is over (1 + 1e-12) v_max, which the spec refuses, although the settled speed is within it and rounds up to
+        v0 itself."""
+        case = ("position", 0., 1.000000000001, -2e-8, 5., 0., 0., 1., 1., 1.)
+        self.assertEqual(model.problem(case)[0], "ErrorInvalidInput")
+        self.assertEqual(self.library.plan(case)[0], 1)
+
+    def test_null_pointers(self):
+        lib, raw, state, seconds = self.library.lib, self.answer(), motion._State(1, 2, 3), ctypes.c_double(4)
+        before = bytes(raw)
+        request = motion._Input(0, motion._State(), motion._State(1), motion._Limits(1, 1, 1))
+        for code in (lib.motion_plan(None, None), lib.motion_plan(request, None), lib.motion_plan(None, raw),
+                     lib.motion_sample(None, 0, None), lib.motion_sample(raw, 0, None),
+                     lib.motion_sample(None, 0, state), lib.motion_duration(None, None),
+                     lib.motion_duration(raw, None), lib.motion_duration(None, seconds)):
+            self.assertEqual(code, 1)
+        self.assertEqual((bytes(raw), state.p, state.v, state.a, seconds.value), (before, 1, 2, 3, 4))
+
+    def test_other_controls(self):
+        for control in (2, 3, 255, 256, 65536, 2**31, 2**32 - 1):
+            raw = self.answer()
+            before = bytes(raw)
+            request = motion._Input(control, motion._State(), motion._State(1), motion._Limits(1, 1, 1))
+            self.assertEqual(self.library.lib.motion_plan(request, raw), 1)
+            self.assertEqual(bytes(raw), before)
+
+    def test_times_that_are_refused(self):
+        raw = self.answer()
+        for t in (-5e-324, -1.0, NAN, -NAN, number(0x7ff0000000000001), INF, -INF):
+            state = motion._State(1, 2, 3)
+            self.assertEqual(self.library.lib.motion_sample(raw, t, state), 1)
+            self.assertEqual((state.p, state.v, state.a), (1, 2, 3))
+        for t in (0.0, -0.0):
+            self.assertEqual(self.library.sample(raw, t)[:2], (0, (.5, .3, .4)))
+
+    def test_any_bits(self):
+        """No crash, no other code, nothing written on an error, no number that is not finite, no slow call."""
+        rng = random.Random(501)
+        lib, slowest = self.library.lib, 0.0
+        for _ in range(20000):
+            request = motion._Input.from_buffer_copy(rng.randbytes(80))
+            if rng.random() < .9:
+                request.control = rng.randrange(2)
+            raw = motion._Trajectory.from_buffer_copy(rng.randbytes(112))
+            if rng.random() < .9:
+                raw.row, raw.flip = rng.randrange(8), rng.randrange(3)
+                raw.words[6] %= 2**63
+            before = bytes(raw)
+            code = lib.motion_plan(request, raw)
+            self.assertIn(code, (0, 1, 2))
+            if code:
+                self.assertEqual(bytes(raw), before)
+            t = abs(model.bits(rng)) if rng.random() < .5 else 10**rng.uniform(-300, 300)
+            state, seconds = motion._State(1, 2, 3), ctypes.c_double(4)
+            start = time.perf_counter()
+            code = lib.motion_sample(raw, t, state)
+            slowest = max(slowest, time.perf_counter() - start)
+            got = state.p, state.v, state.a
+            self.assertTrue(code == 1 and got == (1, 2, 3) or code == 0 and all(map(math.isfinite, got)))
+            code = lib.motion_duration(raw, seconds)
+            self.assertTrue(code == 1 and seconds.value == 4 or code == 0 and math.isfinite(seconds.value))
+        self.assertLess(slowest, .1)
+
+    def test_slowest_words_found(self):
+        """Any words may be sampled. These took the longest in a search over the words, 0.8 ms."""
+        words = (0xda9d76e55163f309, 0xa82002229ebfafcf, 0xfdffffffbf7fff6f, 0xc9d24babff3987d3, 0x404280f80bbb3869,
+                 0x001b07ffd92cdad3, 0x06fed600055ee53b, 0x415022750083e611, 0xe0ca6008d7d92a77, 0x82b1fb466c47f286,
+                 0x7ca0204400000000, 0x3dbc790bd8e73bdf, 0x3ff0000000400000)
+        raw = motion._Trajectory(4, 0x57167e20, (ctypes.c_uint64 * 13)(*words))
+        self.assertLess(min(self.library.sample(raw, float.fromhex("0x1.e08d0041dad27p-9"))[2] for _ in range(20)), .05)
+
+    def test_input_and_output_may_overlap(self):
+        lib = self.library.lib
+        for case in KINDS:
+            raw = self.answer(case)
+            _, state, _ = self.library.sample(raw, .3)
+            _, seconds = self.library.duration(raw)
+            control, p0, v0, a0, pf, vf, af, v, a, j = case
+            request = motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
+                                    motion._Limits(v, a, j))
+            for at in range(0, 112, 8):
+                memory = (ctypes.c_double * 40)()
+                ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), 80)
+                out = motion._Trajectory.from_buffer(memory, at)
+                self.assertEqual(lib.motion_plan(motion._Input.from_buffer(memory, 48), out), 0)
+                self.assertEqual(bytes(out), bytes(raw))
+                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                out = motion._State.from_buffer(memory, at)
+                self.assertEqual(lib.motion_sample(motion._Trajectory.from_buffer(memory), .3, out), 0)
+                self.assertEqual((out.p, out.v, out.a), state)
+                ctypes.memmove(memory, ctypes.byref(raw), 112)
+                out = ctypes.c_double.from_buffer(memory, at)
+                self.assertEqual(lib.motion_duration(motion._Trajectory.from_buffer(memory), out), 0)
+                self.assertEqual(out.value, seconds)
+
+    def test_threads(self):
+        rng = random.Random(502)
+        cases = model.draw(rng, 400)
+        expected = [(code, bytes(raw)) for code, raw, _ in map(self.library.plan, cases)]
+        wrong = []
+
+        def run(k):
+            for i in range(4*len(cases)):
+                i = (i*7 + k*31) % len(cases)
+                code, raw, _ = self.library.plan(cases[i])
+                if (code, bytes(raw)) != expected[i]:
+                    wrong.append(cases[i])
+
+        threads = [threading.Thread(target=run, args=(k,)) for k in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(wrong, [])
+
+    @unittest.skipUnless(Path("/proc/self/statm").exists(), "needs /proc")
+    def test_memory_does_not_grow(self):
+        def resident():
+            return int(Path("/proc/self/statm").read_text().split()[1])*os.sysconf("SC_PAGE_SIZE")
+
+        def calls(n):
+            for i in range(n):
+                raw = self.library.plan(KINDS[i % len(KINDS)])[1]
+                self.library.sample(raw, .3)
+
+        def threads(n):
+            for _ in range(n):
+                thread = threading.Thread(target=calls, args=(8,))
+                thread.start()
+                thread.join()
+
+        calls(2000)
+        threads(20)
+        before = resident()
+        calls(50000)
+        threads(500)
+        self.assertLess(resident() - before, 2**20)
+
+    def test_the_least_time_jumps(self):
+        """A little less to go, and the fastest motion turns back first: 6 s, not 2 s. Within the end tolerance of the
+        jump the answer is still the short one."""
+        rng = random.Random(1)
+        for pf, seconds in ((4., 2), (math.nextafter(4., 0.), 2), (4 - 1e-13, 6)):
+            case = ("position", 0., 1., 0., pf, 3., 0., 10., 1., INF)
+            code, found = self.library.duration(self.answer(case))
+            self.assertEqual(code, 0)
+            self.assertAlmostEqual(found, seconds, delta=1e-12)
+            model.check_case(self.library, case, rng, 10)
+
+    def test_planning_again_from_every_sample(self):
+        """Each cycle of 1 ms plans from the rounded sample of the plan before. A move to rest arrives on time. One to
+        a moving target may never arrive, by the jump above; it does when the first plan is kept."""
+        def loop(case):
+            raw = self.answer(case)
+            _, first = self.library.duration(raw)
+            for steps in range(1, 6000):
+                case = (case[0], *self.library.sample(raw, 1e-3)[1], *case[4:])
+                raw = self.answer(case)
+                if self.library.duration(raw)[1] <= 1e-3:
+                    return steps*1e-3 - first
+            return INF
+
+        for j in (INF, 1.):
+            self.assertLess(abs(loop(("position", 0., 0., 0., 1., 0., 0., 1., 1., j))), 2e-3)
+        moving = ("position", 0., 0., 0., 0., 1., 0., 1., 1., INF)
+        self.assertEqual(loop(moving), INF)
+        self.assertEqual(self.library.sample(self.answer(moving), 3.)[1][1], 1)
+
+    def test_after_a_fork(self):
+        expected = bytes(self.answer())
+        child = os.fork()
+        if not child:
+            os._exit(bytes(self.library.plan(MOVE)[1]) != expected)
+        self.assertEqual(os.waitpid(child, 0)[1], 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "needs glibc's fesetround")
+    def test_other_rounding_modes(self):
+        """The proofs take round to nearest. Another mode changes some answers in the last place, within the bounds."""
+        c = ctypes.CDLL(None)
+        rng = random.Random(505)
+
+        class Rounding(model.Library):
+            def plan(self, case):
+                c.fesetround(self.mode)
+                try:
+                    return super().plan(case)
+                finally:
+                    c.fesetround(0)
+
+        library = Rounding(str(FOUND))
+        for library.mode in (0x400, 0x800, 0xc00):
+            for case in model.draw(rng, 200):
+                with self.subTest(case, mode=library.mode):
+                    model.check_case(library, case, rng)
+
+    @unittest.expectedFailure
+    def test_a_call_that_gets_no_memory_returns(self):
+        """A thread's first call maps a stack of 8 MiB. Where that is refused, the process dies of SIGTRAP: the
+        header has no code for it."""
+        run = python("""import motion, resource
+motion._library = motion._load()
+size = int(open('/proc/self/statm').read().split()[0])*4096 + 2**20
+resource.setrlimit(resource.RLIMIT_AS, (size, size))
+try:
+    motion.plan((0, 0, 0), (1, 0, 0), 1, 1)
+except motion.Error:
+    pass
+""")
+        self.assertEqual(run.returncode, 0)
+
+
+@unittest.skipUnless(shutil.which("gcc") and shutil.which("g++"), "needs gcc and g++")
+class Header(unittest.TestCase):
+    def build(self, work, source, *options):
+        path = Path(work)/"program.c"
+        path.write_text(source)
+        subprocess.run([*options, "-Wall", "-Wextra", "-pedantic", "-Werror", f"-I{ROOT/'include'}", str(path),
+                        "-o", f"{work}/program", str(FOUND), f"-Wl,-rpath,{Path(FOUND).resolve().parent}"], check=True)
+        return subprocess.run([f"{work}/program"], capture_output=True, text=True, timeout=60)
+
+    def test_every_standard_and_the_layout(self):
+        from motion import _Input, _Limits, _State, _Trajectory
+        want = [*map(ctypes.sizeof, (_State, _Limits, _Input, _Trajectory))]
+        want += [getattr(kind, name).offset for kind in (_State, _Limits, _Input, _Trajectory)
+                 for name, _ in kind._fields_]
+        for command in (*(("gcc", f"-std={s}") for s in ("c89", "c99", "c11", "c17")),
+                        *(("g++", f"-std={s}", "-x", "c++") for s in ("c++98", "c++11", "c++17", "c++20"))):
+            with self.subTest(command), tempfile.TemporaryDirectory() as work:
+                path = Path(work)/"layout.c"
+                path.write_text(LAYOUT)
+                subprocess.run([*command, "-Wall", "-Wextra", "-pedantic", "-Werror", f"-I{ROOT/'include'}", str(path),
+                                "-o", f"{work}/layout"], check=True)
+                run = subprocess.run([f"{work}/layout"], capture_output=True, text=True)
+                self.assertEqual((run.returncode, [*map(int, run.stdout.split())]), (0, want))
+
+    def test_a_thread_with_the_smallest_stack(self):
+        with tempfile.TemporaryDirectory() as work:
+            self.assertEqual(self.build(work, SMALL_STACK, "gcc", "-D_GNU_SOURCE", "-pthread").returncode, 0)
+
+
+class Wrapper(unittest.TestCase):
+    ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
+
+    def plan(self, **changes):
+        return motion.plan(**{**self.ok, **changes})
+
+    def test_a_state_has_three_values(self):
+        """A short tuple used to be filled with zeros: target=(1, 0.5) was planned with the acceleration 0."""
+        for name in ("current", "target"):
+            for state in ((), (1,), (1, 0), [1, 0], (1, 0, 0, 0)):
+                with self.subTest(name, state=state), self.assertRaisesRegex(motion.InvalidInput, f"^{name} is"):
+                    self.plan(**{name: state})
+        for state in ([1, 0, 0], motion.State(1, 0, 0), iter((1, 0, 0)), (Decimal(1), False, 0.0)):
+            self.assertEqual(self.plan(target=state).duration, self.plan().duration)
+
+    def test_errors_say_what_is_wrong(self):
+        with self.assertRaisesRegex(motion.InvalidInput, r"^the speed limit v_max is not in .*: 0\.0$"):
+            self.plan(v_max=0)
+        with self.assertRaisesRegex(motion.TrajectoryDuration, "7000 s"):
+            self.plan(v_max=1e-6)
+        for control in ("Position", "velocty", "", 0, None):
+            with self.subTest(control), self.assertRaisesRegex(motion.InvalidInput, "control is"):
+                self.plan(control=control)
+        with self.assertRaisesRegex(motion.InvalidInput, "^t is a finite time >= 0, not -1$"):
+            self.plan().sample(-1)
+
+    def test_integers_beyond_binary64(self):
+        """They used to raise OverflowError from `plan` and ctypes.ArgumentError from `sample`."""
+        for changes in (dict(target=(10**400, 0, 0)), dict(current=(0, -10**400, 0)), dict(v_max=10**400)):
+            with self.subTest(changes), self.assertRaises(motion.InvalidInput):
+                self.plan(**changes)
+        with self.assertRaises(motion.InvalidInput):
+            self.plan().sample(10**400)
+        # A number is rounded to binary64 as Python rounds it.
+        self.assertEqual(self.plan(current=(2**53 + 1, 0, 0), target=(2**53, 0, 0)).duration, 0)
+
+    def test_values_that_are_no_numbers(self):
+        """They are invalid input, as the wrapper documents, for `plan` and for `sample`."""
+        for x in (None, "1", 1j, (1, 2)):
+            for changes in (dict(j_max=x), dict(v_max=x), dict(target=(1, x, 0))):
+                with self.subTest(changes), self.assertRaises(motion.InvalidInput):
+                    self.plan(**changes)
+            with self.subTest(sample=x), self.assertRaises(motion.InvalidInput):
+                self.plan().sample(x)
+
+    def test_numpy(self):
+        try:
+            import numpy
+        except ImportError:
+            self.skipTest("needs numpy")
+        same = self.plan(current=numpy.zeros(3), target=numpy.array([1, 0, 0]), v_max=numpy.float32(1),
+                         a_max=numpy.int64(1), j_max=numpy.float64(1))
+        self.assertEqual(same.duration, self.plan().duration)
+        self.assertEqual(same.sample(numpy.float64(1)), self.plan().sample(1))
+
+    def test_trajectories_can_be_copied_and_pickled(self):
+        plan = self.plan()
+        for other in (copy.copy(plan), copy.deepcopy(plan), pickle.loads(pickle.dumps(plan))):
+            self.assertEqual((other.duration, other.sample(1)), (plan.duration, plan.sample(1)))
+
+    def test_a_missing_library(self):
+        """The error names the file, and a later call tries again."""
+        run = python("""import motion, os
+found = os.environ.pop('GOOD')
+try:
+    motion.plan((0, 0, 0), (1, 0, 0), 1, 1)
+except OSError as error:
+    print('/nowhere/libmotion.so' in str(error))
+os.environ['MOTION_LIBRARY'] = found
+print(motion.plan((0, 0, 0), (1, 0, 0), 1, 1).duration)
+""", MOTION_LIBRARY="/nowhere/libmotion.so", GOOD=str(FOUND))
+        self.assertEqual(run.stdout.split(), ["True", "2.0"], run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

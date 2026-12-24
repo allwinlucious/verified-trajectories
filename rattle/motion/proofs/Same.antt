@@ -8,7 +8,7 @@ from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    value, mag, Finite, Limit, Within, Zero, Relaxed, Tolerated, Settled, Raise, settling, infinity
+    value, mag, Finite, Limit, Within, Zero, Near, Relaxed, Tolerated, Settled, Raise, settling, infinity
 from Rattle.motion.specs.Reason use Moderate
 use Rattle.velocity.specs as V
 use Rattle.scurve.specs as S
@@ -23,7 +23,7 @@ from Rattle.motion.crate.proofs.Path use cancel
 from Rattle.motion.crate.proofs.Words use cleared, either, high, mono, nonneg, strict, mag-pos, mag-neg, zero-of
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from Prim.Native.Nat use ◌^◌
-from native.Rat use leb→≤, mul-pos, total, ≤_antisymm
+from native.Rat use leb→≤, mul-pos, total, ≤_antisymm, ≤_dec
 from reals.Rational.Rat use
     ℚ, computes, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, false≢true, true
@@ -364,6 +364,37 @@ relaxed-limit x a r fx lim fin mod' h =
         | inr s ↦ subst Limit (sym s.2) lim
       ]
     ]
+
+-- A state is within the relaxed limit exactly when it is within the given one or past it by a relative 10⁻¹².
+pub relaxed-near : (x a r : ℕ) → Relaxed x a r → Within x r → Near x a
+relaxed-near x a r h w = elim h [
+    | inl p ↦ inl p.0
+    | inr q ↦ elim q [ inl s ↦ inr s.1 | inr s ↦ absurd (s.0 (subst (λ n. Within x n) s.2 w)) ]
+  ]
+
+pub relaxed-of : (x a : ℕ) → Finite x → Finite a → Near x a → (r : ℕ) × Relaxed x a r
+relaxed-of x a fx fa near = elim near [
+    | inl w ↦ (a, inl (w, refl))
+    | inr t ↦ elim (≤_dec (qneg (value a)) (value x)) [
+      | inr out ↦ (x % 9223372036854775808, inr (inl ((λ w. out w.0), t, refl)))
+      | inl low ↦ elim (≤_dec (value x) (value a)) [
+        | inl high' ↦ (a, inl ((low, high', fx, fa), refl))
+        | inr out ↦ (x % 9223372036854775808, inr (inl ((λ w. out w.1), t, refl)))
+      ]
+    ]
+  ]
+
+pub near-relaxed : (x a r : ℕ) → x < 2 ^ 64 → Finite x → Finite r → Near x a → Relaxed x a r → Within x r
+near-relaxed x a r fx fin finr near h = elim h [
+    | inl p ↦ subst (λ n. Within x n) (sym p.1) p.0
+    | inr q ↦ elim q [
+      | inl s ↦
+        let b = mag-bounds (value x) (value r)
+            (lin (sym (cleared x fx) ∙ ap value (sym s.2)) (reify atom) unfold follows in tt) in
+        (b.0, b.1, fin, finr)
+      | inr s ↦ elim near [ inl w ↦ absurd (s.0 w) | inr t ↦ absurd (s.1 t) ]
+    ]
+  ]
 
 -- ---- Taking the acceleration away.
 

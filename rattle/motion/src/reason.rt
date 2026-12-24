@@ -7,7 +7,7 @@ use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
 
 use crate::axes::{Axis, near};
 use crate::input::{Control, Input};
-use crate::plan::{INFINITY, relaxed, settled, zero};
+use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
 
 ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, Checked, Checks, First, Holds, Keeps, Keeping, Moderate, Raised, Settles, about, named, number, unlimited };
 ghost { from Rattle.motion.types use Position };
@@ -144,16 +144,13 @@ fn turning_back(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
     limit(r) && turns(&decode(u), &change, &decode(r), &j)
 }
 
-// Whether the current speed is within the limit `r` that applies to it.
+// Whether the speed v0 is within the limit v, or past it by at most a relative 1e-12.
 #[total]
-fn speed_within(input: &Input, r: u64) -> bool
-    requires { (input.now.control ≡ Position) × Before (Holds input.now) 17 }
-    requires raised { Raised input.now r }
-    ensures { result ≡ true → Keeping input.now }
-    ensures back { result ≡ false → ¬ (Keeping input.now) }
+fn speed_within(v0: u64, v: u64) -> bool
+    ensures { result ≡ true → Moderate v0 × specs.Near v0 v }
+    ensures back { result ≡ false → ¬ (Moderate v0 × specs.Near v0 v) }
 {
-    let v0 = input.current.v.to_bits();
-    moderate(v0) && within(v0, r)
+    moderate(v0) && close(v0, v)
 }
 
 // Whether the current acceleration is within the limit that applies to it.
@@ -199,7 +196,7 @@ fn holds(input: &Input, speed: u64, rule: Rule) -> bool
         Rule::TargetNotHeld => !unlimited || zero(af),
         Rule::TargetPastSpeed => !placed || within(vf, v),
         Rule::TargetPastAcceleration => unlimited || within(af, a),
-        Rule::CurrentPastSpeed => !placed || speed_within(input, speed),
+        Rule::CurrentPastSpeed => !placed || speed_within(v0, v),
         Rule::CurrentPastAcceleration => unlimited || acceleration_within(a0, a),
         Rule::NoStop => !placed || unlimited || turning_back(input, speed, v0, a0, false),
         Rule::TargetUnreachable => !placed || unlimited || turning_back(input, speed, vf, af, true),

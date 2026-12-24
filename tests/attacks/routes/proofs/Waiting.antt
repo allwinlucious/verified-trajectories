@@ -30,6 +30,8 @@ from Rattle.velocity_state.specs use Answer as VelocityStateAnswer
 from Rattle.position_state.specs use Answer as PositionStateAnswer, Bounds, FastestAt, SafeAt
 from Rattle.position_jerk_general.specs use AnswerBetween
 from std.Logic use inl, inr
+from Rattle.ramps.specs use scale
+from Rattle.attack_position_jerk_state.specs.Lemmas.Standing use other_way
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌
 
 -- ---- What the words are worth.
@@ -226,7 +228,7 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, goal, 0, cap, one, infinity)) wh
           (inputs.0, inputs.1, inputs.2, inputs.3, inputs.4, inputs.5, inputs.6, inputs.7)),
        (0, wait, 0, false,
         transport (λ n. SafeAt (move-is n) (sym e.2 n) (sym e.5 n) cap (sym e.8 n) (0, wait, 0, false)) safe,
-        transport (λ n. FastestAt (move-is n) (sym e.2 n) (sym e.5 n) cap (sym e.8 n) (0, wait, 0, false)) fast,
+        transport (λ n. FastestAt (scale (sym e.1 n) (sym e.4 n)) (move-is n) (sym e.2 n) (sym e.5 n) cap (sym e.8 n) (0, wait, 0, false)) fast,
         (refl, refl, sym e.1, sym e.2, refl, sym e.4, sym e.5, sym e.6, refl, sym e.8, refl, refl, refl, refl, refl)))
 
   pub position-always : Always i position-row
@@ -308,7 +310,8 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, short, 0, wide, wide, one)) wher
   general-planned answer =
       let inside = zero-within wide limit-wide omega in
       ((subst Limit (sym e.7) limit-wide, subst Limit (sym e.8) limit-wide, subst Limit (sym e.9) limit-one,
-        transport (λ n. Within (sym e.5 n) (sym e.7 n)) inside, transport (λ n. Within (sym e.6 n) (sym e.8 n)) inside),
+        transport (λ n. Within (sym e.5 n) (sym e.7 n)) inside, transport (λ n. Within (sym e.6 n) (sym e.8 n)) inside,
+        inl (transport (λ n. Within (sym e.2 n) (sym e.7 n)) inside)),
        (wide, wide, general-effective,
         (false, 0, 0, part, 0, 0,
          transport (λ n. AnswerBetween (sym e.1 n) (sym e.4 n) (sym e.2 n) (sym e.3 n) (sym e.5 n) (sym e.6 n) wide wide (sym e.9 n)
@@ -387,24 +390,21 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
           (settled slow wide gentle wide (limit-up gentle limit-gentle) (nonneg slow omega) slow-within.1)))
 
   -- Going on at the speed 2^-30 for the 2 s that the right answer takes.
-  on : (down : Bool) → MovingAnswer way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down))
-      → MovingAnswer way slow slow wide one gentle (Ok (0, 0, two, 0, 0, false))
-  on down (inputs, safe, (best, least, short, near)) =
+  on : (down : Bool) → MovingAnswer (scale 0 way) way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down))
+      → MovingAnswer (scale 0 way) way slow slow wide one gentle (Ok (0, 0, two, 0, 0, false))
+  on down (inputs, safe, fast) =
       let zero = ap (λ x. rat {R = ℝ} x) zero-is in
       let s = ap (λ x. rat {R = ℝ} x) slow-is in
       let d = ap (λ x. rat {R = ℝ} x) way-is in
       let v = ap (λ x. rat {R = ℝ} x) wide-is in
       let t = ap (λ x. rat {R = ℝ} x) two-is in
-      let h = ap (λ x. rat {R = ℝ} x) half-is in
       let a = ap (λ x. rat {R = ℝ} x) one-is in
       let g = ap (λ x. rat {R = ℝ} x) gentle-is in
-      let same : F half ⊕ F half ⊕ F 0 ⊕ F 0 ⊕ F half ⊕ F half ⊕ F 0 ≡ F 0 ⊕ F 0 ⊕ F 0 ⊕ F two ⊕ F 0 ⊕ F 0 ⊕ F 0 =
-        to_≡ (rlin (of_≡ h & of_≡ zero & of_≡ t) (reify ratom) unfold rfollows in tt) in
       (inputs,
        (omega, omega, omega, omega, omega, safe.5,
         transport (λ n. Physical (sym d n) (sym s n) (sym s n) (sym v n) (sym a n) (sym g n)
             (sym zero n) (sym zero n) (sym t n) (sym zero n) (sym zero n) (sym g n)) goes-on),
-       (best, least, short, subst (λ z. Rattle.position_jerk_state.specs.Motion.Accurate best z) same near))
+       other_way (scale 0 way) way slow slow wide one gentle down fast)
     where
       goes-on : Physical (rat (257 // (2 ^ 29))) (rat (1 // (2 ^ 30))) (rat (1 // (2 ^ 30))) (rat ((2 ^ 29) // 1)) (rat (1 // 1))
           (rat (1 // (2 ^ 19))) (rat 𝟘) (rat 𝟘) (rat (2 // 1)) (rat 𝟘) (rat 𝟘) (rat (1 // (2 ^ 19)))
@@ -426,7 +426,7 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
   moves : Rattle.motion.specs.Moving i
   moves (z, _) = omega (z, e.2)
 
-  pub moving-planned : (down : Bool) → MovingAnswer way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down))
+  pub moving-planned : (down : Bool) → MovingAnswer (scale 0 way) way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down))
       → OverMoving i (Ok moving-row)
   moving-planned down answer =
       let inside = zero-within one limit-one omega in
@@ -434,10 +434,11 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
         ring (reify atom) (unfold alike in tt) ∙ (λ n. value way - sym zero-is n) ∙ (λ n. value (sym e.4 n) - value (sym e.1 n)) in
       (way, (omega (e.3), omega (e.6)), (omega, omega (e.1), omega (e.4), move, omega),
        ((subst Limit (sym e.7) limit-wide, subst Limit (sym e.8) limit-one, subst Limit (sym e.9) limit-gentle,
-         transport (λ n. Within (sym e.5 n) (sym e.7 n)) slow-within, transport (λ n. Within (sym e.6 n) (sym e.8 n)) inside),
+         transport (λ n. Within (sym e.5 n) (sym e.7 n)) slow-within, transport (λ n. Within (sym e.6 n) (sym e.8 n)) inside,
+         inl (transport (λ n. Within (sym e.2 n) (sym e.7 n)) slow-within)),
         (wide, one, moving-effective,
          (0, 0, two, 0, 0, false,
-          transport (λ n. MovingAnswer way (sym e.2 n) (sym e.5 n) wide one (sym e.9 n) (Ok (0, 0, two, 0, 0, false))) (on down answer),
+          transport (λ n. MovingAnswer (scale (sym e.1 n) (sym e.4 n)) way (sym e.2 n) (sym e.5 n) wide one (sym e.9 n) (Ok (0, 0, two, 0, 0, false))) (on down answer),
           (refl, refl, sym e.1, sym e.2, sym e.3, sym e.4, sym e.5, sym e.6, sym e.9, refl, refl, refl, refl, refl, refl)))),
        moves)
 

@@ -31,21 +31,25 @@ outside the contract.
   `(1 + 2⁻⁵¹) v_max`, the final velocity error by `2⁻⁵¹·v_max` and the final position error by
   `4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`. All are exact real quantities of the returned fields. The final
   velocity bound has no underflow term, so it is slightly tighter than the spec's.
-* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](proofs/Motion.antt),
+* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](lemmas/Motion.antt),
   `least` integrates affine velocity bounds to compare a three-phase witness with every admissible competitor.
   [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
   the first acceleration is negative. The spec explains the correspondence with Lean's
   `PositionState1D.fastest_isLeast`.
 
-Two more clauses say which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
+One more clause, `exact`, says which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
 under a large limit, standing still for the optimal duration or moving backwards.
 [`tests/attacks/position_state`](../../tests/attacks/position_state/src/lib.rt) proves that such programs meet `Answer`, and that the new
-clauses refuse them. `between` promises the same over its exact displacement (`ExactAt`, `PinnedAt`).
+clause refuses them. `between` promises the same over its exact displacement (`WordsAt`).
 
-* `exact` (`specs.Exact`): real phase times that reach the target exactly and sum to T*, and each returned word is
+It holds for one displacement `e`: the one asked for or, across a jump of T*, one a rounding error of
+the move away, when every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T` (`specs.Aside`). For this one `e` it says:
+
+* `LeastAt`: `e` has a least time, at most 7000 s, and T is that time up to rounding.
+* `ExactAt`: real phase times that reach the target exactly and sum to T*, and each returned word is
   its phase time rounded down, so the next word is already above it. `under` in
   [Bridge.antt](proofs/Bridge.antt) proves that strict part from the search's `Bracket`.
-* `pinned` (`specs.Pinned`): the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
+* `PinnedAt`: the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
 
 ## Arithmetic
 
@@ -153,3 +157,21 @@ divides the absolute error by the binary64 spacing at T*. The largest error was 
 (`p10971`). Ruckig's worst over the same cases, excluding the known `D ≈ D_ramp` differences documented in the spec
 and counted by the position-state oracle checker, is 133 ulp (`p06816`, as reported by `tests/check.py position_state … --oracle`); including those known
 differences its largest raw error is on a case where it returns the direct-ramp duration at the jump discontinuity.
+
+## Near a jump of `T*`
+
+Where the two velocities have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
+for a displacement `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
+its contract. `ramps::guess::aside` estimates in floating point whether the displacement lies just past the jump, and nothing is
+claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, the displacement of the direct ramp rounded to the
+next word away from 0 (`ramps::jump::ramp_word`, unproved; the tests below check it), and takes that answer only if these exact tests pass:
+
+* `ramps::jump::closes`: the direct ramp lies between the asked displacement and `e` (`Jump`, compared as `2 j d` against
+  `(b + c)|c - b|`), the two are at most `2⁻⁴⁹` of the two ends and `2⁻¹⁰` of the asked displacement apart (`Rounding`), and the phases and `e` lie within
+  the end tolerance of it.
+* The ramp also lies between `e` and the next word on the side of the asked displacement, so `e` is the ramp's own displacement, rounded.
+* `ramps::jump::saves`, twice: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time, and shorter than the answer for
+  that next word. So the least time jumps there by that much.
+
+The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one: the spec tells what the two before it let through. The wrong programs are in
+[`elsewhere.rt`](../../tests/attacks/position_state/src/elsewhere.rt) and [`two_ends.rt`](../../tests/attacks/position_state/src/two_ends.rt).

@@ -24,11 +24,12 @@ pub from Rattle.ramps.specs use value, Finite, Limit, Within
 
 from Rattle.velocity.specs use Answer as VelocityAnswer, a_star
 from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDuration as VLong
-from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact, Pinned as VelocityStatePinned
+from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
-from Rattle.position_state.specs use Bounds, SafeAt, FastestAt, RefusedAt, ExactAt, PinnedAt
+from Rattle.ramps.specs use scale, Jump, Rounding
+from Rattle.position_state.specs use Bounds, SafeAt, FastestAt, RefusedAt, WordsAt as PlainWords
 from Rattle.position_state.types use check-Error as ps-Error, InvalidInput as PBad, TrajectoryDuration as PLong
-from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Precise, Words, between
+from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between, jumps
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
 from Rattle.scurve.specs use Answer as SweptAnswer, Measured as SweptMeasured, zero as swept-zero
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
@@ -36,7 +37,7 @@ from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBe
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
-from Rattle.position_jerk_state.specs use Answer as MovingAnswer, Arrived as MovingArrived, Rounded as MovingRounded
+from Rattle.position_jerk_state.specs use Answer as MovingAnswer, Jump as MovingJump, WordsAt as MovingWords
 from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput as MBad, TrajectoryDuration as MLong
 
 from Rattle.motion.types use
@@ -338,6 +339,10 @@ Tolerated x a =
     (qneg (value a ⊠ (1000000000001 // (2 ^ 0))) ≼ value x ⊠ (1000000000000 // (2 ^ 0)))
     × (value x ⊠ (1000000000000 // (2 ^ 0)) ≼ value a ⊠ (1000000000001 // (2 ^ 0)))
 
+-- The state x is in [-a, a] or past it by at most 10⁻¹² of a.
+abbrev pub Near : ℕ → ℕ → Type 0
+Near x a = Within x a ⊎ Tolerated x a
+
 -- The limit r that applies to a state x under the given limit a.
 abbrev pub Relaxed : ℕ → ℕ → ℕ → Type 0
 Relaxed x a r =
@@ -408,8 +413,6 @@ VelocityJerkSolved i cap r =
         cap (to_bits i.limits.j_max) r
     × VelocityStateExact (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a)
         cap (to_bits i.limits.j_max) r
-    × VelocityStatePinned (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a)
-        cap (to_bits i.limits.j_max) r
 
 abbrev pub VelocityJerk : input-Input → Result sample-Trajectory input-Error → Type 1
 VelocityJerk i (Ok tr) =
@@ -441,9 +444,8 @@ PositionPlain i (Ok tr) =
     (cap : ℕ) × PositionAsked i cap
     × ((r : ℕ) × (h : ℕ) × (s : ℕ) × (down : Bool)
        × SafeAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (r, h, s, down)
-       × FastestAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (r, h, s, down)
-       × ExactAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (Ok (r, h, s, down))
-       × PinnedAt (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (Ok (r, h, s, down))
+       × FastestAt (scale (to_bits i.current.p) (to_bits i.target.p)) (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (r, h, s, down)
+       × PlainWords (scale (to_bits i.current.p) (to_bits i.target.p)) (displacement i) (to_bits i.current.v) (to_bits i.target.v) cap (to_bits i.limits.a_max) (Ok (r, h, s, down))
        × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
            (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) r h s 0 0)
 PositionPlain i (Err InvalidInput) =
@@ -457,6 +459,7 @@ abbrev pub PositionJerkAsked : input-Input → Type 0
 PositionJerkAsked i =
     Limit (to_bits i.limits.v_max) × Limit (to_bits i.limits.a_max) × Limit (to_bits i.limits.j_max)
     × Within (to_bits i.target.v) (to_bits i.limits.v_max) × Within (to_bits i.target.a) (to_bits i.limits.a_max)
+    × Near (to_bits i.current.v) (to_bits i.limits.v_max)
 
 abbrev pub Effective : input-Input → ℕ → ℕ → Type 0
 Effective i speed acc =
@@ -470,8 +473,6 @@ PositionJerkSolved i speed acc r =
         (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max) r
     × FindsBetween (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a)
         (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max) r
-    × Precise (between (to_bits i.current.p) (to_bits i.target.p)) (to_bits i.current.v) (to_bits i.current.a)
-        (to_bits i.target.v) (to_bits i.target.a) acc (to_bits i.limits.j_max) r
 
 abbrev pub PositionJerk : input-Input → Result sample-Trajectory input-Error → Type 1
 PositionJerk i (Ok tr) =
@@ -591,9 +592,8 @@ PositionRest i m down (Err TrajectoryDuration) = RestSolved i m (Err RLong)
 -- position_jerk_state's answer for the fastest move d between states without acceleration.
 abbrev pub MovingSolved : input-Input → ℕ → ℕ → ℕ → Result (ℕ × ℕ × ℕ × ℕ × ℕ × Bool) ms-Error → Type 1
 MovingSolved i d speed acc r =
-    MovingAnswer d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
-    × MovingArrived d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
-    × MovingRounded d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
+    MovingAnswer (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
+    × MovingWords (scale (p0_of i) (pf_of i)) d (to_bits i.current.v) (to_bits i.target.v) speed acc (to_bits i.limits.j_max) r
 
 abbrev pub PositionMoving : input-Input → ℕ → Result sample-Trajectory input-Error → Type 1
 PositionMoving i d (Ok tr) =
@@ -822,8 +822,39 @@ own-pace i tr u =
            ⊞ value tr.w0 ⊠ (value tr.w0 ⊞ value tr.w2) ⊞ value tr.w1 ⊠ (value tr.w1 ⊞ value tr.w3)
            ⊞ (2 // 1) ⊠ ((1 // (2 ^ 1022)) ⊠ (1 // (2 ^ 1022))))
 
+-- The change e that a motion is measured by, where d is asked for: d itself or, across a jump of the least time, that of the
+-- direct motion between the two end states, a rounding error of the two ends away. `jump` says that the least time jumps
+-- there, and o is the sum of the sizes of the two ends. `Planned` says all of what makes e count: `Aside`, in the specs of
+-- each solver.
+abbrev pub Counts : Type 0 → ℚ → ℚ → ℚ → Type 0
+Counts jump d e o = (e ≡ d) ⊎ (jump × Rounding d e o)
+
+-- The change of velocity asked for.
+abbrev pub change : input-Input → ℚ
+change i = v-target i ⊟ v-start i
+
+abbrev pub VelocityCounts : input-Input → ℚ → Type 0
+VelocityCounts i e =
+    Counts (Jump (change i) e (a-start i) (a-target i) (j-limit i)) (change i) e (scale (to_bits i.current.v) (to_bits i.target.v))
+
+abbrev pub PlainCounts : input-Input → ℚ → Type 0
+PlainCounts i e =
+    Counts (Jump (displacement i) e (v-start i) (v-target i) (a-limit i)) (displacement i) e
+        (scale (to_bits i.current.p) (to_bits i.target.p))
+
+abbrev pub GeneralCounts : input-Input → ℚ → ℚ → Type 0
+GeneralCounts i acc e =
+    Counts (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true) (displacement i) e
+        (scale (to_bits i.current.p) (to_bits i.target.p))
+
+abbrev pub MovingCounts : input-Input → ℚ → ℚ → Type 0
+MovingCounts i acc e =
+    Counts (MovingJump (displacement i) e (v-start i) (v-target i) acc (j-limit i)) (displacement i) e
+        (scale (to_bits i.current.p) (to_bits i.target.p))
+
 -- ---- What each route keeps to, under its solver's own tolerances. Those that are relative to a limit say nothing of
--- a small move: a motion that stands still would meet them. So each route also says what it misses next to its own size.
+-- a small move: a motion that stands still would meet them. So each route also says what it misses next to its own size, off the start
+-- moved by the change e that counts.
 
 -- Route 0, velocity.
 abbrev pub VelocityPlainKeeps : input-Input → sample-Trajectory → Type 0
@@ -840,9 +871,10 @@ VelocityJerkKeeps i tr =
     × Ends-a tr (a-target i) (value cap ⊠ (1 // (2 ^ 51)))
     × Lasting tr (λ T. Ends-v tr (v-target i)
         ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))
-    × ((s : ℚ) → Gentle i tr s
-       → Ends-a tr (a-target i) (rate-miss s (j-limit i))
-         × Lasting tr (λ T. Ends-v tr (v-target i) (way-miss s (j-limit i) T)))
+    × ((e : ℚ) × VelocityCounts i e
+       × ((s : ℚ) → Gentle i tr s
+          → Ends-a tr (a-target i) (rate-miss s (j-limit i))
+            × Lasting tr (λ T. Ends-v tr (v-start i ⊞ e) (way-miss s (j-limit i) T))))
 
 -- Route 6, scurve.
 abbrev pub VelocitySweptKeeps : input-Input → sample-Trajectory → Type 0
@@ -865,9 +897,10 @@ PlainKeeps i tr =
     × Ends-v tr (v-target i) (value cap ⊠ (1 // (2 ^ 51)))
     × Lasting tr (λ T. Ends-p tr (p-target i)
         ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))
-    × ((s : ℚ) → Slow i tr s
-       → Ends-v tr (v-target i) (rate-miss s (a-limit i))
-         × Lasting tr (λ T. Ends-p tr (p-target i) (way-miss s (a-limit i) T)))
+    × ((e : ℚ) × PlainCounts i e
+       × ((s : ℚ) → Slow i tr s
+          → Ends-v tr (v-target i) (rate-miss s (a-limit i))
+            × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) (way-miss s (a-limit i) T))))
 
 -- Route 3, position_jerk_general, under the relaxed limits speed and acc.
 abbrev pub GeneralKeeps : input-Input → sample-Trajectory → Type 0
@@ -877,9 +910,10 @@ GeneralKeeps i tr =
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) (value speed ⊠ (1 // (2 ^ 43)))
     × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
         → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value speed ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
-    × ((u : ℚ) → j-limit i ⊠ u ≡ unity
-       → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
-         × Lasting tr (λ T. Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))))
+    × ((e : ℚ) × GeneralCounts i (value acc) e
+       × ((u : ℚ) → j-limit i ⊠ u ≡ unity
+          → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
+            × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))))
 
 -- Route 4 from rest to rest, position_jerk. The last line has no floor: below a move of 1e-8, the line before it
 -- allowed a motion that ends where it begins.
@@ -901,9 +935,10 @@ MovingKeeps i tr =
         ((8 // (2 ^ 52)) ⊠ value speed ⊞ (10000000 // (2 ^ 1074)) ⊠ atleast-one (value speed))
     × Lasting tr (λ T. Ends-p tr (p-target i)
         ((8 // (2 ^ 52)) ⊠ (value speed ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value speed)))
-    × ((s : ℚ) → Slow i tr s
-       → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ s ⊞ (1 // (2 ^ 1000)))
-         × Lasting tr (λ T. Ends-p tr (p-target i) ((8 // (2 ^ 52)) ⊠ (s ⊠ T) ⊞ (1 // (2 ^ 1000)))))
+    × ((e : ℚ) × MovingCounts i (value acc) e
+       × ((s : ℚ) → Slow i tr s
+          → Ends-v tr (v-target i) ((8 // (2 ^ 52)) ⊠ s ⊞ (1 // (2 ^ 1000)))
+            × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((8 // (2 ^ 52)) ⊠ (s ⊠ T) ⊞ (1 // (2 ^ 1000))))))
 
 -- The route of a trajectory, told by its row, and what that route keeps to.
 abbrev pub Keeps : input-Control → Bool → input-Input → sample-Trajectory → Type 0
