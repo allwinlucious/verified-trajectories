@@ -37,7 +37,7 @@ only the new range accepts take up to about 15 ms; see the [notes](../rattle/pos
 26 µs a call on generated cases and from 189 to 21 µs over the whole range (300 cases each, native Xeon Gold 5218, 2.3 GHz), with
 byte-identical output.
 
-Before that, natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the binary took 38 µs a call end
+Before that, natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the binary took 35 µs a call end
 to end ([benchmark](benchmark.md)).
 
 ## Measurements

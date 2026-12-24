@@ -78,7 +78,7 @@ The wider range has slower inputs that the previous binary refused: over 3,800 e
 `5e-17` next to a jerk limit just under `1e9`).
 
 On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
-arithmetic were reworked). That one took 38 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
+arithmetic were reworked). That one took 35 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
 
 ![Time per case by input class, before and after that rework](../../docs/media/pjstate-speed-light.png)
 
