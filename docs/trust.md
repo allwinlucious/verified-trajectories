@@ -8,8 +8,9 @@ outside the repository, is on the
 
 A proof shows that the code meets a statement, not that the statement is the right one.
 
-- **Who wrote them.** AI agents wrote the specs, the Lean theorem statements, the contracts, the checkers, the list of
-  allowed axioms and the CI workflows, as well as the code and the proofs. No human review of them is recorded.
+- **Who wrote them.** AI agents drafted the specs and wrote the Lean theorem statements, the contracts, the checkers, the list of
+  allowed axioms and the CI workflows, as well as the code and the proofs. The owner of the repository gave the direction
+  and reviewed the specs.
 - **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
   [`statements/`](../statements/), or if a Lean theorem statement or a definition it rests on differs from
   [`lean/statements.txt`](../lean/statements.txt) ([what that covers](lean-gates.md)). A change that rewrites a record

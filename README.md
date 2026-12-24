@@ -1,8 +1,9 @@
 # verified-trajectories
 
-A formally verified trajectory generation library for robots. AI agents wrote it: starting from a spec in plain language,
-they proved the math in [Lean](https://lean-lang.org), wrote the code in [Rattle](https://github.com/anthropics/rattle), and
-proved that the code does what the spec says. The result is an ordinary native library, callable from Python and C.
+A formally verified trajectory generation library for robots. The only input from me was the [specs](spec/). AI agents did
+the rest: they proved the math in [Lean](https://lean-lang.org), wrote the code in
+[Rattle](https://github.com/anthropics/rattle), and proved that the code does what the specs say. The result is an ordinary
+native library, callable from Python and C.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-humanoid-dark.webp">
@@ -97,9 +98,9 @@ docker compose run --rm lean sh -c \
 This checks the Lean part and downloads about 5 GB. [docs/reproduce.md](docs/reproduce.md) has the commands for the Rattle
 part and the tests. CI checks all proofs on every change.
 
-You still have to trust the specs, which no human is recorded to have reviewed, Lean and Rattle themselves (Rattle is a
-research preview, not meant for production), and the thin C and Python wrappers, which are tested but not proved. See
-[docs/trust.md](docs/trust.md).
+What you should check yourself are the [specs](spec/): the proofs are only worth as much as what they prove. You also have
+to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C and Python
+wrappers, which are tested but not proved. See [docs/trust.md](docs/trust.md).
 
 ## License
 
