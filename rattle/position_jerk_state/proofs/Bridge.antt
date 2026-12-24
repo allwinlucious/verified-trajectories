@@ -1,6 +1,6 @@
 -- From the solver's words to a physically sound profile with a bounded total time error.
 from Rattle.position_jerk_state.specs use
-    Answer, Bdisp, Beyond, CruiseLast, D0real, F, Finite, Floor, Inputs, Lag, Last, Out, Profile, RT, RampPicked, Ramps,
+    Answer, Bdisp, Beyond, CruiseLast, D0real, F, Finite, Floor, Inputs, Lag, Last, Out, Profile, RT, RampPicked, Ramps, BracketLin,
     Quick, RootBrief, Safe, Solved, SolvedAny, Within, Words, face, holdAt, riseAt, room, small, top, value, total as phases
 from Rattle.position_jerk_state.specs.Motion use Accurate, IsLeast, Moves, Optimal, TooLong
 from Rattle.position_jerk_state.types use check-Error, TrajectoryDuration
@@ -68,6 +68,58 @@ budget_low w ρ = elim [
   | inl e ↦ lin (tiny0 & of_≡ e) (reify atom) unfold follows in tt
   | inr (e, _) ↦ lin (of_≡ e) (reify atom) unfold follows in tt
 ]
+
+-- What the accuracy of one ramp needs of its pick: the hold is the last one also where the floor
+-- asked for it after a rise that is not full.
+abbrev pub Held : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → ℚ → ℕ → ℕ → Type 0
+Held d v0 vf a j cap search vi r h =
+    (full : ℕ) × BracketLin j a 0 top full
+    × Last d v0 vf a j cap search (λ x. riseAt vi j x) 0 (full ⊕ 1) r
+    × ((Last d v0 vf a j cap search (λ x. holdAt vi j r x) 0 top h × ((r ≡ full) ⊎ (small ≼ value r)))
+        ⊎ ((r ≪ full) × (h ≡ 0)))
+
+-- The two ramps of a case, with what keeps the final velocity above the floor.
+abbrev pub HeldRamps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
+HeldRamps d v0 vf v a j cap search p =
+    ((Q.neg v ≼ vf ⊞ vf) ⊎ Floor v0 v j p.0 p.1 p.3 p.4 ⊎ (value p.0 ≺ small)
+        ⊎ ((small ≼ value p.0) × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
+    × Held d v0 vf a j cap search v0 p.0 p.1
+    × Held d v0 vf a j cap search vf p.3 p.4
+
+held_of : (d v0 vf a j cap : ℚ) (search : Bool) (vi : ℚ) (r h : ℕ)
+    → RampPicked d v0 vf a j cap search vi r h → Held d v0 vf a j cap search vi r h
+held_of d v0 vf a j cap search vi r h (full, bracket, rise, pick) =
+    (full, bracket, rise, elim pick [
+      | inl (last, is) ↦ inl (last, inl is)
+      | inr short ↦ inr short
+    ])
+
+-- The settled hold keeps both picks, and says why the floor holds.
+pub held_ramps : (d v0 vf v a j cap : ℚ) (search : Bool) (p : Words)
+    → Ramps d v0 vf v a j cap search p → HeldRamps d v0 vf v a j cap search p
+held_ramps d v0 vf v a j cap search (r1, h, c, r2, h2) (h1, first', second', settled) =
+    let first = held_of d v0 vf a j cap search v0 r1 h1 first' in
+    let second = held_of d v0 vf a j cap search vf r2 h2 second' in
+    elim settled [
+      | inl (same, why) ↦
+        let kept : HeldRamps d v0 vf v a j cap search (r1, h1, c, r2, h2) =
+          (elim why [
+             | inl floor ↦ inr (inl floor)
+             | inr rest ↦ elim rest [
+                 | inl less ↦ inr (inr (inl less))
+                 | inr more ↦ elim more [
+                     | inl past ↦
+                       let fl = first.1.1 in
+                       let inside = first.2.1 in
+                       absurd omega
+                     | inr half ↦ inl half
+                   ]
+               ]
+           ], first, second) in
+        subst (λ z. HeldRamps d v0 vf v a j cap search (r1, z, c, r2, h2)) (sym same) kept
+      | inr (_, normal, last, _, _) ↦
+        (inr (inr (inr (normal, last))), (first.0, first.1, first.2, inl (last, inr normal)), second)
+    ]
 
 riseAt_is : (vi y : ℚ) (x : ℕ) → rat {R = ℝ} (riseAt vi y x) ≡ rat vi + rat y * F x * F x
 riseAt_is vi y x =
@@ -749,7 +801,7 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
          still)
 
     pub ramp_of : (cap : ℚ) (search : Bool) (h : ℕ)
-        → RampPicked D V0 Vf A J cap search vi r h
+        → Held D V0 Vf A J cap search vi r h
         → ((x : ℚ) → Within D V0 Vf A J cap search x → rat x ≤ m)
         → ((x : ℚ) → Beyond D V0 Vf A J cap search x → m ≤ rat x)
         → Ramped w r h ρ × Fine vi cap search w r h
@@ -1012,8 +1064,8 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
       → R K vs ve m + cs ≤ rat (7000 // 1)
       → (Q.neg V ≼ Vf ⊞ Vf) ⊎ Floor V0 V J p0 p1 p3 p4 ⊎ (value p0 ≺ small)
           ⊎ ((small ≼ value p0) × Last D V0 Vf A J cap search (λ x. holdAt V0 J p0 x) 0 top p1)
-      → RampPicked D V0 Vf A J cap search V0 p0 p1
-      → RampPicked D V0 Vf A J cap search Vf p3 p4
+      → Held D V0 Vf A J cap search V0 p0 p1
+      → Held D V0 Vf A J cap search Vf p3 p4
       → (p2 ≪ top) × (𝟘 ≤ F p2) × (F p2 ≤ cs) × (cs ≤ F p2 + unit * cs + κ)
       → Budget (m - vs) ρ → Budget (m - ve) ρ → 𝟘 ≤ κ → ρ + ρ + κ ≤ rat (4 // (2 ^ 1074))
       → Fin5 p0 p1 p2 p3 p4
@@ -1258,9 +1310,11 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
             (quick_bound vh 𝟘 n0 nf facts.0 facts.1 hV none (inl refl))
             (λ b. lin (b & of_≡ direct_time) (reify atom) unfold follows in tt)
             (λ long le. long (lin (le & of_≡ direct_time) (reify atom) unfold follows in tt))
-            (λ p built short. finish p.0 p.1 p.2 p.3 p.4 vh 𝟘 (tiny + tiny) 𝟘 cap search n0 u0 nf uf
+            (λ p built short.
+              let ramps = held_ramps D V0 Vf V A J cap search p built.1 in
+              finish p.0 p.1 p.2 p.3 p.4 vh 𝟘 (tiny + tiny) 𝟘 cap search n0 u0 nf uf
               facts.0 facts.1 hV none covers within beyond least' short
-              built.1.0 built.1.1 built.1.2 (still p.2 built.0) (inl refl) (inl refl) none four)
+              ramps.0 ramps.1 ramps.2 (still p.2 built.0) (inl refl) (inl refl) none four)
             out
         | inr (inl (ec, es, below, reach, out)) ↦
           let vpos : 𝟘 < rat {R = ℝ} V = rat-pos ℝ V hv in
@@ -1318,6 +1372,7 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
             ])
             (λ p built short.
               let cs7 : cs ≤ rat (7000 // 1) = lin (short & τ10 & τ20) (reify atom) unfold follows in tt in
+              let ramps = held_ramps D V0 Vf V A J cap search p built.1 in
               let word = cruised p.2 cs bv built.0 refl cs0 csV cs7 in
               finish p.0 p.1 p.2 p.3 p.4 (rat V) cs tiny tiny cap search n0 u0 nf uf
                 u0 uf (≤_of_≡ ℝ_algebra _ _ refl) cs0 covers
@@ -1326,7 +1381,7 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
                   | inr (bad, _) ↦ absurd (false≢true (sym es ∙ bad))
                 ])
                 (λ x (gt, _). rat_mono _ _ (q_total _ _ (subst (λ z. z ≺ x) ec gt)))
-                least' short built.1.0 built.1.1 built.1.2 word (inr (refl, g0)) (inr (refl, gf)) tiny0 three)
+                least' short ramps.0 ramps.1 ramps.2 word (inr (refl, g0)) (inr (refl, gf)) tiny0 three)
             out
         | inr (inr (ec, es, below, above, out)) ↦
           let V0V : V0 ≼ V = rat_reflects _ _ u0 in
@@ -1404,9 +1459,11 @@ mod _ (D V0 Vf V A J : ℚ) (hv : Q.𝟘 ≺ V) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘
                     (subst (λ z. B K vs ve vh < z) (sym at) strict) short7 in
                 longer (lin (le & of_≡ P.2) (reify atom) unfold follows in tt)
             ])
-            (λ p built short. finish p.0 p.1 p.2 p.3 p.4 m 𝟘 (tiny + tiny) 𝟘 cap search n0 u0 nf uf
+            (λ p built short.
+              let ramps = held_ramps D V0 Vf V A J cap search p built.1 in
+              finish p.0 p.1 p.2 p.3 p.4 m 𝟘 (tiny + tiny) 𝟘 cap search n0 u0 nf uf
               l0 lf inside.1 none covers within beyond least' short
-              built.1.0 built.1.1 built.1.2 (still p.2 built.0) (inl refl) (inl refl) none four)
+              ramps.0 ramps.1 ramps.2 (still p.2 built.0) (inl refl) (inl refl) none four)
             out
       ]
 
@@ -1517,7 +1574,7 @@ answer d v0 vf v a j none inputs solved =
     let D = value d in
     let V0 = value v0 in
     let Vf = value vf in
-    (inputs, elim solved [
+    (inputs, (elim solved [
       | inl s ↦ solved_plain d v0 vf v a j inputs none s
       | inr s ↦
         let r = solved_mirrored d v0 vf v a j inputs none s in
@@ -1528,7 +1585,7 @@ answer d v0 vf v a j none inputs solved =
         let o' = subst (λ z. TooLong (neg (rat D)) z (rat (Q.neg Vf)) (F v) (F a) (F j)) m0 o in
         let o'' = subst (λ z. TooLong (neg (rat D)) (neg (rat V0)) z (F v) (F a) (F j)) mf o' in
         mirror_toolong (rat D) (rat V0) (rat Vf) (F v) (F a) (F j) o''
-    ])
+    ], solved))
 answer d v0 vf v a j (some (p0, p1, p2, p3, p4, mirrored)) inputs solved =
     let D = value d in
     let V0 = value v0 in

@@ -222,8 +222,6 @@ strict checker passed every answer.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
 - No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.
-- For rest-to-rest moves without a jerk limit, "fastest" is proved of the solver, but
-  [the library's contract does not repeat it](docs/library.md#what-is-proved).
 
 ## What you have to trust
 
