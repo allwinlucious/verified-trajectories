@@ -84,7 +84,7 @@ class Text(unittest.TestCase):
         row, = self.answer(program, good.encode())
         self.assertEqual(row.split()[:2], ["z", "ok"])
         for data in (good + "\n", good + "\r\n", good.replace(" ", "\t"), "  " + good.replace(" ", "   ") + " \n",
-                     "\n \t\n" + good, "# comment\n#\n" + good, "#1 not a case\n" + good, "z" + " "*10**6 + good[2:]):
+                     "\n \t\n" + good, "# comment\n#\n  # indented\n" + good, "#1 not a case\n" + good, "z" + " "*10**6 + good[2:]):
             self.assertEqual(self.answer(program, data.encode()), [row], data[:40])
         self.assertEqual(self.answer(program, b""), [])
         self.assertEqual(self.answer(program, f"{good}\n{good}\n".encode()), [row, row])
@@ -157,19 +157,16 @@ class Text(unittest.TestCase):
                 self.assertEqual(rows, [] if program == "multi_axis" else [first], bad)
         self.assertNotEqual(run(program, b"\xff " + good[2:].encode()).returncode, 0)
 
-    @unittest.expectedFailure
-    def test_scurve_reads_only_its_own_kind(self):
-        """`scurve` skips the kind: a line for another program is answered as if it were its own."""
-        if "scurve" not in programs():
-            self.fail("no binary")
-        done = run("scurve", b"a brake 0 1 1 1 0\n")
-        self.assertNotIn(b"ok", done.stdout)
-
-    @unittest.expectedFailure
-    def test_a_line_with_a_column_too_many_is_not_answered(self):
-        """The five first programs ignore what follows the last column; the others stop or refuse."""
-        for program in programs(CLOSED) or self.fail("no binaries"):
-            self.assertNotIn(b"ok", run(program, f"{plain(program)} 9\n".encode()).stdout)
+    @each_program()
+    def test_a_line_of_another_kind_or_with_a_column_too_many_is_not_answered(self, program):
+        """`scurve` skipped the kind, and the five closed-form programs what follows the last column."""
+        numbers = PLAIN[program][1]
+        for bad in (f"{plain(program)} 9", f"a other {numbers}"):
+            for args in ((), ("--time-solver", "1")) if program in CLOSED else ((),):
+                done = run(program, bad.encode(), *args)
+                self.assertNotIn(b"ok", done.stdout, bad)
+                if program in CLOSED:
+                    self.assertNotEqual(done.returncode, 0, bad)
 
     @each_program()
     def test_a_reader_that_goes_away_is_an_error(self, program):
