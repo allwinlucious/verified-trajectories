@@ -22,7 +22,8 @@ compare the solvers.
 - **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
 The text programs of `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `multi_axis` have changed since
-(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again. The four moving-state binaries have become faster since, with the same output
+(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again on this machine. `brake` has a new, more accurate algorithm since and now sets `o3 = True`, and `velocity` skips an exact comparison
+it rarely needs ([timings on other machines](#the-stop-and-velocity-since)); their rows here are the older ones too. The four moving-state binaries have become faster since, with the same output
 ([general solver](general-solver-speed.md#done-enclosures-first), [the others](general-solver-speed.md#done-the-shared-faster-numbers), on other machines); their rows here are the older ones. `fixed_duration` and `moving_axes` have not been timed natively.
 
 These are the ordinary generated cases, not the whole input range. Nothing here bounds the worst-case time of a call.
@@ -51,6 +52,23 @@ The two programs do unequal work. Each binary solves one fixed one-axis problem 
 The earlier builds, for the narrower input range, took 4.3, 8.5, 13.5, 31.0 and 25.5 ns on this machine
 (in the order of the table). The checks of the wider range cost the difference. The velocity rows are also not the
 same set of cases: the old corpus asks for durations up to `1e13 s`, which the current binary refuses.
+
+### The stop and velocity, since
+
+`brake` and `velocity` were changed after the table above. Old and new were timed in turn on the same rented cloud
+core, solver only, median of 9 runs (3 over the whole range), in ns per call. These figures are not comparable with
+the table, which is from a faster machine, and Ruckig was not timed there.
+
+| Machine, inputs | Old stop, as shipped | New stop, as shipped | Old stop, built with `o3 = True` |
+|---|---:|---:|---:|
+| AMD EPYC (Zen 4), ordinary limits | 40.3 | 35.3 | 28.6 |
+| AMD EPYC (Zen 3), ordinary limits | 47.8 | 44.7 | — |
+| AMD EPYC (Zen 4), random, whole range | 9,095 | 5,808 | 5,913 |
+| AMD EPYC (Zen 3), random, whole range | 11,564 | 7,057 | — |
+
+The new stop does more work per call, for the [smaller error](ruckig-comparison.md). It is faster than the one it replaces
+only because the target now sets `o3 = True`; the old code built that way would be faster still. The averages over the
+whole range are dominated by the inputs whose acceptance needs exact arithmetic.
 
 ## End to end, including text input and output
 

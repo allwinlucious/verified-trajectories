@@ -25,14 +25,14 @@ Errors are in units of `2^-52 · T*`. "Longer" and "shorter" count Ruckig durati
 | Position, rest to rest | 33,457 | 357 | 0.94 | 0.19 / 0.23 | 0 | 0 |
 | Velocity, jerk limit | 42,602 | 558 | 1.19 | 0.19 / 0.17 | 0 | 0 |
 | Position, jerk limit, rest to rest | 44,068 | 671 | 1.26 | 0.17 / 0.44 | 0 | 829 |
-| Guaranteed stop | 44,239 | 358 | **5.94** | **3.99 / 0.26** | 0 | 0 |
+| Guaranteed stop | 44,239 | 358 | **4.59** | 0.10 / 0.26 | 0 | 0 |
 | Velocity, any state | 53,579 | 3,859 | 1.00 | 0.35 / 0.30 | 12 | 1,086 |
 | Position, any state | 45,212 | 2,010 | 0.99 | 0.35 / 0.31 | 19 | 1,396 |
 | Position, jerk limit, moving states | 51,584 | 1,982 | 0.98 | 0.30 / 0.34 | 993 | 1,366 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-range-dark.png">
-  <img src="media/ruckig-range-light.png" alt="Median and 99th percentile duration error of the verified binaries and of Ruckig on random inputs, on a log scale: binaries stay within a few units, Ruckig reaches 100 percent of the optimum at the 99th percentile on four problems, and is more accurate than the binary for the guaranteed stop">
+  <img src="media/ruckig-range-light.png" alt="Median and 99th percentile duration error of the verified binaries and of Ruckig on random inputs, on a log scale: binaries stay within a few units, Ruckig reaches 100 percent of the optimum at the 99th percentile on four problems">
 </picture>
 
 Redraw with `docker compose run --rm py python tools/benchmark.py ruckig`.
@@ -52,7 +52,7 @@ is more than `1e-8 · max(1, |target|)` from the target.
 | Position, rest to rest | 0 | 0 | — | — | 0 |
 | Velocity, jerk limit | 0 | 0 | — | — | 2 |
 | Position, jerk limit, rest to rest | 0 | 0 | — | — | 0 |
-| Guaranteed stop | **452** | 45 | **3.6e-6** | 7.0e-8 | 0 |
+| Guaranteed stop | 18 | 45 | 3.6e-8 | 7.0e-8 | 0 |
 | Velocity, any state | **138** | 78 | 2.1e-4 | 2.0e-4 | 56 |
 | Position, any state | **143** | 48 | **6.7e-5** | 9.3e-6 | 7 |
 | Position, jerk limit, moving states | **33** | 21 | 1.9e-4 | 1.4e-4 | 60 |
@@ -62,11 +62,14 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 
 ## Where the binaries are worse
 
-- **Braking durations.** The stop binary is typically 4 units from `T*`, Ruckig a quarter of a unit. Both are tiny
-  (under `1.4e-15` relative); the binary's worst, 5.94, is within its proved 8. Ruckig's worst on the CI cases is 15.1.
-- **End states at large limits.** Where Ruckig answers too, the binaries end away from the target more often, and for
-  braking and for position from any state much farther (table above). Over every case the binaries answer, including
-  those Ruckig cannot, the worst misses are `3.6e-6` (stop), `7.4e-4` (velocity), `1.4e-3` (position, any state),
+- **Braking durations, the slowest percent.** The stop binary is typically nearer to `T*` than Ruckig (median 0.10 units
+  against 0.26 on random cases, 0.24 against 0.28 on the CI cases), but its 99th percentile is higher (1.32 against
+  0.98, and 1.63 against 1.07): the stop must also keep the limits and the bound on its duration exactly, which can cost
+  a unit or two. All of this is tiny (under `1.1e-15` relative); the binary's worst, 4.59, is within its proved 8.
+  Ruckig's worst on the CI cases is 15.1.
+- **End states at large limits.** Where Ruckig answers too, the three binaries for moving states end away from the target
+  more often, and for position from any state much farther (table above). Over every case the binaries answer, including
+  those Ruckig cannot, the worst misses are `7.1e-8` (stop, which misses in 66 of 44,239 cases), `7.4e-4` (velocity), `1.4e-3` (position, any state),
   `1.6e-3` (velocity, any state) and `2.1e-3` (position, moving states). All are within the proved tolerances, which
   are relative to the limits: at limits near `1e9` and moves near `7e3 s`, rounding the phase times to binary64 costs
   that much. On the CI cases neither side misses at all.
