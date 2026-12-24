@@ -176,13 +176,13 @@ class Lock(unittest.TestCase):
                   "Between lo hi x =\n      T (le lo x)   -- lower\n      × T (le  x hi)")
         self.edit(MOTION, "requires { specs.Duration t_f }",
                   "// Rust comment {\n    requires {\n        specs.Duration t_f -- AnTT comment }\n    }")
-        self.edit(MOTION, "let delta = vf - v0;", "/* { */ let delta = vf - v0; prove! { 1 // 2 ≡ 1 // 2 };")
+        self.edit(MOTION, "let delta = vf - v0;", "/* { */ let delta = vf - v0; prove! {\n 1 // 2 ≡ 1 // 2\n };")
         self.edit(CHECK, "return Err(Error::InvalidInput);", "{ return Err(Error::InvalidInput); }")
         self.assertEqual(self.failing()[0], set())
 
     def test_double_slash_is_division_in_a_clause(self):
-        clause = statements.rust_tokens("ensures x { r ≡ n // 2 } // gone")
-        self.assertEqual(clause, ["ensures", "x", "r ≡ n // 2"])
+        found = statements.rust_tokens("fn f() ensures x { r ≡ n // 2 } {} // gone")
+        self.assertEqual(found, ["fn", "f", "(", ")", "ensures", "x", "r ≡ n // 2", "{", "}"])
 
     FORMS = [f"{word}{star}{name} {{ {said} }}" for word in statements.CLAUSES for star in ("", "*")
              for name in ("", " bad", " spec") for said in ("x ≡ {0}", "⊤", "ok", "spec", "*")]
@@ -237,8 +237,8 @@ class Lock(unittest.TestCase):
         self.assertEqual(item[len(statements.header(item)):], ["{", "a", "}"])
 
     def test_clause_words_as_rust_names(self):
-        for condition in ("if always", "while !spec", "match canceled", "if a && ensures", "if x.spec", "if a > always",
-                          "if i < n && c > always", "if spec * requires", "let v = spec; if v == total_if"):
+        for condition in ("if always", "while !spec", "match canceled", "if a && always", "if x.spec", "if a > always",
+                          "if i < n && c > always", "if spec * panics_only_if", "let v = spec; if v == total_if"):
             for inside in ("// }\n 0", "'{'; 0", "a --b\n"):
                 with self.subTest(condition=condition, inside=inside):
                     code = f"fn f() {{ {condition} {{ {inside} }} }}\npub fn weak() {{}}"
@@ -257,6 +257,81 @@ class Lock(unittest.TestCase):
         found = [statements.kind(item)[:2] for item in statements.items(statements.rust_tokens(code))]
         self.assertEqual(found, [("fn", "f"), ("static", "A"), ("fn", "g"), ("const", "B")])
 
+    def assert_items(self, code, *names):
+        found = statements.items(statements.rust_tokens(code))
+        self.assertEqual([statements.kind(item)[1] for item in found], list(names))
+
+    def test_no_clause_is_looked_for_in_a_body(self):
+        for first, last in (
+                ("struct always {\n // {-\n }", "// -} }"),
+                ("let _ = (always {\n // {-\n x: 0\n });", "let _ = ( // -} }\n );"),
+                ("if a < { 1 } && c > always {\n // {-\n }", "// -} }"),
+                ("let v = (spec { // {-\n });", "// -} }")):
+            with self.subTest(first):
+                code = f"fn helper() {{\n {first}\n}}\npub fn weak() {{}}\nfn close() {{\n {last}\n}}"
+                self.assert_items(code, "helper", "weak", "close")
+
+    def test_no_const_generic_is_looked_for_in_a_body(self):
+        # Read as Rust, as for the end of the body, the first prove! goes on to the second.
+        code = ("fn helper() {\n let _ = 0 < {\n prove! {\n -- { {\n 0 ≡ 0\n };\n 1\n };\n}\n"
+                "pub fn weak() {}\nfn close() {\n prove! {\n -- } }\n 0 ≡ 0\n };\n}")
+        with self.assertRaisesRegex(ValueError, "line .*prove! ends elsewhere"):
+            statements.rust_tokens(code)
+        self.assert_items(code.replace("-- { {", "").replace("-- } }", ""), "helper", "weak", "close")
+
+    def test_a_prove_that_rust_reads_otherwise_is_refused(self):
+        for block in ("{ 1 // 2 ≡ 1 // 2 }", "{\n -- }\n 0 ≡ 0\n }", "{\n x' ≡ '}'\n }"):
+            with self.subTest(block), self.assertRaises(ValueError):
+                statements.rust_tokens(f"fn f() {{ prove! {block}; }}\npub fn weak() {{}}")
+
+    def test_every_literal(self):
+        characters = (r"'x'", r"'é'", r"'{'", r"'}'", r"'\n'", r"'\''", r"'\\'", r"'\0'", r"'\x27'", r"'\x7B'",
+                      r"'\u{27}'", r"'\u{1_F600}'", r"b'{'", r"b'\''", r"b'\xff'")
+        strings = (r'"}\"{"', r'"\x27\u{7D}}"', '"}\\\n {"', r'b"}\xff"', r'c"}"', 'r"}\\"', 'r#"}"{"#',
+                   'br##"}"#"##', r'cr"{"')
+        for literal in characters + strings:
+            with self.subTest(literal):
+                # Twice, so that a quote left open by one would meet another.
+                code = (f"fn helper() {{ let _ = ({literal}, '{{'); }}\npub fn weak() {{}}\n"
+                        f"fn close() {{ {literal}; '}}'; }}")
+                self.assert_items(code, "helper", "weak", "close")
+                self.assertIn(literal, statements.rust_tokens(code))
+        self.assert_items("fn f<'a>(x: &'a u8) -> &'a u8 { 'scan: loop { break 'scan x } }\npub fn weak() {}",
+                          "f", "weak")
+
+    def test_a_clause_after_a_name_of_a_type(self):
+        for result, clauses in ((" -> spec", 0), (" -> &'a mut always", 0), (" -> *const canceled", 0),
+                                (" -> a::spec", 0), (" -> spec spec", 1), (" -> &! spec", 1), (" -> u8 spec", 1),
+                                (" where T: Copy + spec", 1), (" where l >= 1, logic l requires", 1),
+                                (" -> impl Copy + requires", 1), (" -> *const ! ensures", 1)):
+            with self.subTest(result):
+                clause = " { x --}\n }" if clauses else ""
+                item, = statements.items(statements.rust_tokens(f"pub fn f(){result}{clause} {{ }}"))
+                self.assertEqual(sum(isinstance(token, statements.Block) for token in item), clauses)
+                self.assertEqual(item[-2:], ["{", "}"])
+
+    def test_ghost_items_and_fields(self):
+        code = ("ghost { from a use b };\nghost D: { ℕ } = { 0 -- }\n };\n"
+                "struct S { x: u8, ghost p: { x ≡ 0 -- }\n }, }\nenum E { A { ghost p: { ⊤ -- {\n } } }\n"
+                "impl S { ghost q = { b'{' }; fn f(&self) {} }\nextern \"C\" { fn g(); }\npub fn weak() {}")
+        found = statements.items(statements.rust_tokens(code))
+        self.assertEqual([statements.kind(item)[0] for item in found],
+                         ["ghost", "ghost", "struct", "enum", "impl", "other", "fn"])
+
+    def test_what_cannot_be_read_for_certain_is_refused(self):
+        for code in (
+                # Quotes that nothing closes, escapes and characters that Rust has not, and brackets.
+                'fn f() { "open }', "fn f() { 'ab' }", "fn f() { '\\q' }", 'fn f() { r#"open" }', "fn f() { ` }",
+                "fn f() { \\ }", "fn f() { ≡ }", "fn f() {", "fn f() { ( } )", "fn f() }", "}",
+                # Headers that are not of the grammar.
+                "fn f() -> u8> {}", "type W = Few<u8>= u8;", "fn f(x: u8) -> Few<u8>= {}", "union U { a: u8 }",
+                "fn f() ensures { ⊤ } x {}", "fn f() ensures {}", 'fn f() ensures { x "open\n" } {}',
+                # AnTT where the tool does not read it.
+                "struct S requires { ⊤ } {}", "ghost x { 0 };", "const C: u8 = ensures;",
+                "fn f() { let g = |x| requires { ⊤ } { x }; }", "fn f() { fn g() ensures { ⊤ } {} }",
+                'fn f() { let g = |x| for "C" { ⊤ } { x }; }', "fn f() { ghost y = { 0 }; }"):
+            with self.subTest(code), self.assertRaises(ValueError):
+                list(statements.items(statements.rust_tokens(code)))
 
 if __name__ == "__main__":
     unittest.main()

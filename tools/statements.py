@@ -12,8 +12,17 @@ form that this file does not know, such as a macro, is recorded whole.
 
 Not covered: what main.rt does around the call (which arguments it passes, what it prints), function bodies and
 private contracts (the proofs cover those), Rattle and AnTT beyond the pinned commit, and the specs/*.md text.
+
+A .rt file is read by where the reader is. An item's header follows the grammar of Rattle's parser, which says where
+clauses, ghost blocks and const generics can be. A function's body, an initializer or a macro is skipped as it stands,
+matching brackets by Rust's rules as Rattle does, and no clause or const generic is looked for there; the one AnTT
+read in it is `prove!`. What the tool cannot read for certain stops it with an error.
+
+It guards against accidental changes to a contract. It is not Rattle's parser, and it is no defence against source
+that is deliberately obfuscated to fool it.
 """
 import difflib
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -26,15 +35,27 @@ ITEMS = ("use", "ghost", "mod", "const", "static", "type", "fn", "struct", "enum
 # A comment of a Bazel file, or a string, whose text is group 2.
 BAZEL = re.compile(r"""#[^\n]*|(\"{3}|'{3}|["'])((?:\\.|(?!\1).)*)\1""", re.S)
 
-# A lone quoted name, a string or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
-ANTT = re.compile(r'\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\])*"|[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"]+')
-RUST = re.compile(r"""\s+|(?P<line>//[^\n]*)|(?P<block>/\*)|[bc]?r(?P<raw>\#*)"(?s:.*?)"(?P=raw)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|'\w+|\w+"""
-                  r"""|::|->|=>|==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\S""")
+# A lone quoted name, a string, a byte or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
+ANTT = re.compile(r"""\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\\n])*"|«[^»\n]*»
+                      |b'(?:[^'\\\n]|\\[\\"'nrt0])'(?=$|[\s(){}.;,@"«⦃⦄])
+                      |[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"«]+""", re.X)
+RUST = re.compile(r"""
+    \s+ | (?P<line>//[^\n]*) | (?P<block>/\*)
+    # Strings, byte strings and C strings, raw or not. A backslash may stand before a line break.
+    | [bc]?r(?P<raw>\#*)"(?s:.*?)"(?P=raw) | (?P<unended>[bc]?r\#*") | [bc]?"(?:\\[\s\S]|[^"\\])*"
+    # A character or a byte, then a lifetime or a label.
+    | b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|[nrt0\\'"])|[^'\\\n\r\t])' | '\w+(?![\w'])
+    | r\#\w+ | \w+ | :: | -> | => | == | != | <= | >= | && | \|\| | \.\.= | \.\.
+    # The other printable ASCII, so no quote that nothing closed, and no backslash or backtick.
+    | [!#-&(-\[\]-_{-~]""", re.X)
+# For the end of a block of AnTT by Rust's rules, where any character may be.
+ANY_RUST = re.compile(RUST.pattern + r"| \S", re.X)
 RUST_OPENS, RUST_CLOSES = ("::", ".", "#", "!", "&", "<"), ("::", ".", ":", "<", ">", "!", "(")
 OPEN, CLOSE = ("(", "[", "{", "⦃"), (")", "]", "}", "⦄")
-# A clause's word after one of these is a Rust name, as in `if always {`. A `!` after `->` is a return type.
-NO_CLAUSE_AFTER = ("if", "while", "match", "in", "return", "mut", "=", "==", "!=", "<=", ">=", "&&", "||", "!", "&",
-                   "*", "+", "-", "/", "%", "^", "|", "<", ".", "..", "..=", "=>")
+# Reserved words that only ever start AnTT.
+CONTRACT = ("requires", "ensures", "ghost")
+# After one of these comes a type, even one with the name of a clause, as `precedes_type` of Rattle's item_text.rt.
+TYPE_FOLLOWS = ("->", "::", "&", "&&", "mut", "const")
 
 
 class Block(str):
@@ -54,7 +75,7 @@ def lex(text, pattern, at=0):
     """Yields (token, its end), skipping whitespace and comments."""
     while at < len(text):
         match = pattern.match(text, at)
-        if not match:
+        if not match or match.lastgroup == "unended":
             raise ValueError(f"cannot read: {text[at:at + 40]!r}")
         if match.lastgroup == "block":
             at = skip_comment(text, at, *(("{-", "-}") if pattern is ANTT else ("/*", "*/")))
@@ -62,59 +83,6 @@ def lex(text, pattern, at=0):
         at = match.end()
         if match.lastgroup != "line" and not match.group().isspace():
             yield match.group(), at
-
-
-def angled(tokens):
-    """Whether these tokens end inside the `<` of generic arguments."""
-    brackets = angles = 0
-    for i in range(len(tokens) - 1, -1, -1):
-        token = tokens[i]
-        if isinstance(token, Block):
-            continue
-        if token in CLOSE:
-            brackets += 1
-        elif token in OPEN:
-            if not brackets:
-                return False
-            brackets -= 1
-        elif not brackets:
-            # `&&` after an operand is an operator, and elsewhere two references of a type.
-            if token in (";", "||", "if", "while", "match", "return") or (
-                    token == "&&" and i and re.fullmatch(r"\w+|[)\]]", tokens[i - 1])):
-                return False
-            if token == "<" and not angles:
-                return True
-            angles += (token == ">") - (token == "<")
-    return False
-
-
-def clause_word(tokens, at):
-    """Whether the clause's word at tokens[at] can start a clause, and is not a Rust name."""
-    before = tokens[at - 1] if at else ""
-    if isinstance(before, Block):
-        return True
-    if before == ">":  # The end of a type, or a comparison.
-        return angled(tokens[:at - 1])
-    return before not in NO_CLAUSE_AFTER or tokens[max(at - 2, 0):at] == ["->", "!"]
-
-
-def opens_antt(tokens):
-    """Whether a `{` after these tokens starts a clause, a ghost item or a `prove!`, and not Rust."""
-    last = tokens[::-1][:3] + [""] * 3
-    # A block is never a word, whatever it says, as in `ensures { spec } {`.
-    word = ["" if isinstance(token, Block) else token for token in last]
-
-    def clause(back, words=CLAUSES):
-        return word[back] in words and clause_word(tokens, len(tokens) - 1 - back)
-
-    name = re.fullmatch(r"\w+|\*", word[0])
-    return (clause(0, (*CLAUSES, "ghost"))
-            or bool(name) and clause(1)
-            or bool(name) and word[1] == "*" and clause(2)
-            or word[2] == "ghost" and word[0] in (":", "=")
-            or word[0] == "=" and isinstance(last[1], Block)
-            or word[1] == "for" and word[0].startswith('"')
-            or word[:2] == ["!", "prove"])
 
 
 def braced(text, at, pattern):
@@ -128,22 +96,194 @@ def braced(text, at, pattern):
     raise ValueError("unterminated braces")
 
 
-def rust_tokens(text):
-    """A .rt file's tokens. A clause's `{ ... }` is one Block, and a const generic's is one token."""
-    tokens, at = [], 0
-    while True:
-        for token, end in lex(text, RUST, at):
-            if token == "{" and opens_antt(tokens):
-                inner, at = braced(text, end, ANTT)
-                tokens.append(Block(render(inner)))
-                break
-            if token == "{" and tokens and (tokens[-1] == "<" or tokens[-1] in (",", "=") and angled(tokens)):
-                inner, at = braced(text, end, RUST)
-                tokens.append(" ".join(["{", *inner, "}"]))
-                break
-            tokens.append(token)
+class Reader:
+    """Reads a .rt file into tokens, by where it is: among items, in an item's header, or in what is skipped."""
+
+    def __init__(self, text):
+        self.text, self.at, self.tokens = text, 0, []
+
+    def fail(self, why):
+        raise ValueError(f"line {self.text.count(chr(10), 0, self.at) + 1}: {why}")
+
+    def peek(self, skip=0):
+        """The token that comes next, or after `skip` more, or "" at the end of the file."""
+        return next(itertools.islice(lex(self.text, RUST, self.at), skip, None), ("", 0))[0]
+
+    def take(self, wanted=None):
+        """Keeps the next token, which has to match `wanted`."""
+        token, end = next(lex(self.text, RUST, self.at), ("", len(self.text)))
+        if not token or wanted and not re.fullmatch(wanted, token):
+            self.fail(f"cannot read `{token or 'the end of the file'}` here")
+        self.at = end
+        self.tokens.append(token)
+        return token
+
+    def antt(self):
+        """A `{ ... }` of AnTT, as one Block."""
+        if self.peek() != "{":
+            self.fail("expected the `{` of a block of AnTT")
+        inner, self.at = braced(self.text, next(lex(self.text, RUST, self.at))[1], ANTT)
+        self.tokens.append(Block(render(inner)))
+
+    def prove(self):
+        """The block of a `prove!`. Rattle finds the end of the body around it by Rust's rules, so they must agree."""
+        rust_end = braced(self.text, next(lex(self.text, RUST, self.at))[1], ANY_RUST)[1]
+        self.antt()
+        if self.at != rust_end:
+            self.fail("this prove! ends elsewhere when it is read as Rust, as for the end of its body")
+
+    def group(self, fields=False):
+        """A bracket and all up to the one that closes it, as it stands: no clause and no const generic is looked
+        for. With `fields`, it is the body of a struct or an enum, which can have ghost fields."""
+        wanted = [CLOSE[OPEN.index(self.take())]]
+        while wanted:
+            token = self.peek()
+            if token == "{" and self.tokens[-2:] == ["prove", "!"]:
+                self.prove()
+            elif fields and token == "ghost":
+                self.take()
+                self.take(r"\w+")
+                self.take(":")
+                self.antt()
+            elif token in CONTRACT or token == "for" and self.peek(1).startswith('"'):
+                self.fail(f"a contract (`{token}`) in brackets or a body, which this tool does not read")
+            else:
+                self.take()
+                if token in OPEN:
+                    wanted.append(CLOSE[OPEN.index(token)])
+                elif token in CLOSE and token != wanted.pop():
+                    self.fail(f"`{token}` closes another kind of bracket")
+
+    def at_clause(self):
+        """In a signature, after the parameters. As `at_clause` of Rattle's parser/types.rt."""
+        word = self.peek()
+        if word in CONTRACT:
+            return True
+        if word == "for":
+            return self.peek(1).startswith('"')
+        if word not in CLAUSES or not re.fullmatch(r"\{|\*|\w+", self.peek(1)):
+            return False
+        before = next((t for t in reversed(self.tokens) if not re.fullmatch(r"'\w+", t)), "")
+        return before not in TYPE_FOLLOWS
+
+    def clause(self):
+        """As `clause` of Rattle's parser/signatures.rt."""
+        word = self.take()
+        if word == "ghost":
+            self.take(r"\w+")
+            self.take(":")
+        elif word == "for":
+            self.take('".*"')
         else:
-            return tokens
+            if self.peek() == "*":
+                self.take()
+            if re.fullmatch(r"\w+", self.peek()):
+                self.take()
+        self.antt()
+
+    def ghost(self):
+        """`ghost { use .. };` or `ghost NAME: { type } = { value };`, as in Rattle's parser/items.rt."""
+        self.take()
+        if self.peek() == "{":
+            self.antt()
+        else:
+            self.take(r"\w+")
+            for mark in (":", "="):
+                if self.peek() == mark:
+                    self.take()
+                    self.antt()
+        self.take(";")
+
+    def initializer(self):
+        """The `= value;` of a const or a static, which is code as a body is."""
+        while self.peek() != ";":
+            if self.peek() in OPEN:
+                self.group()
+            elif self.peek() in CLOSE + CONTRACT:
+                self.fail(f"cannot read `{self.peek()}` in a value")
+            else:
+                self.take()
+        self.take()
+
+    def item(self):
+        """One item: its header by the grammar of items, and what it has after that."""
+        start, angles, parameters, claused = len(self.tokens), 0, False, False
+        while True:
+            item = self.tokens[start:]
+            place = keyword(item)
+            word = None if place is None else item[place]
+            if word == "fn" and parameters and not angles and self.at_clause():
+                self.clause()
+                claused = True
+                continue
+            token = self.peek()
+            if claused and token not in ("{", ";"):
+                self.fail(f"after a clause comes another or the body, not `{token}`")
+            if token == ";":
+                self.take()
+                return
+            if token == "ghost" and word is None:
+                return self.ghost()
+            if token in CONTRACT:
+                self.fail(f"`{token}` outside the place for a contract")
+            if token == "=" and word in ("const", "static") and not angles:
+                return self.initializer()
+            if token in ("(", "["):
+                inner_attribute = token == "[" and item == ["#", "!"]
+                self.group()
+                if inner_attribute:
+                    return
+                parameters = parameters or word == "fn" and token == "(" and not angles
+            elif token == "{" and angles:  # A const generic argument, which is one token.
+                first = len(self.tokens)
+                self.group()
+                self.tokens[first:] = [" ".join(self.tokens[first:])]
+            elif token == "{":
+                if word == "fn":
+                    return self.group()
+                if word in ("struct", "enum"):
+                    return self.group(fields=True)
+                if word in ("impl", "trait", "mod") or word is None and "extern" in item[-2:]:
+                    self.take()
+                    return self.read_items(closing=True)
+                if word is None and "!" in item[-2:]:  # A macro's call or definition.
+                    return self.group()
+                if word != "use":
+                    self.fail("cannot tell what this `{` opens")
+                self.group()
+            else:
+                # `>=` is a level's bound, as in `where l >= 1`, and elsewhere a `>` that would not be counted.
+                if token in CLOSE or token in ("<=", ">=") and (angles or "where" not in item):
+                    self.fail(f"cannot read `{token}` in the header of an item")
+                angles += (token == "<") - (token == ">")
+                if angles < 0:
+                    self.fail("a `>` that closes nothing")
+                self.take()
+
+    def read_items(self, closing=False):
+        """The items of the file, or of an `impl`, `trait`, `mod` or `extern` block up to its `}`."""
+        while True:
+            token = self.peek()
+            if closing and token == "}":
+                self.take()
+                return
+            if not closing and not token:
+                return
+            self.item()
+
+
+def rust_tokens(text):
+    """A .rt file's tokens. A block of AnTT is one Block, and a const generic's `{ ... }` is one token."""
+    reader = Reader(text)
+    reader.read_items()
+    return reader.tokens
+
+
+def read(path):
+    try:
+        return list(items(rust_tokens(path.read_text())))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
 
 
 def render(tokens, indent="", rust=False):
@@ -279,7 +419,7 @@ def with_dependencies(root, crate):
 def statement(root, crate):
     rattle = root / "rattle"
     pin = re.search(r"RATTLE_COMMIT: *(\w+)", (root / ".github/workflows/rattle.yml").read_text()).group(1)
-    modules = {p: list(items(rust_tokens(p.read_text())))
+    modules = {p: read(p)
                for name in with_dependencies(root, crate) for p in sorted(rattle.glob(f"{name}/src/**/*.rt"))}
 
     unread = [p.name for p in rattle.glob(f"{crate}/src/**/*") if p.is_file() and p.suffix != ".rt"]
