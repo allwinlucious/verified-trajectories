@@ -32,6 +32,14 @@ class Checker(unittest.TestCase):
             with self.subTest(reason), self.assertRaisesRegex(AssertionError, reason):
                 check_line("straight", [self.two], answer(profile))
 
+    def test_refuses_an_axis_that_stands_still(self):
+        short = (1e-8, 1.0, 1.0, 1.0)
+        for mode in ("together", "straight"):
+            with self.assertRaisesRegex(AssertionError, "misses the target"):
+                check_line(mode, [self.two, short], answer(self.fastest, (1.0, 0.0, 0.0, 0.0)))
+            with self.assertRaisesRegex(AssertionError, "misses the target"):
+                check_line(mode, [short], answer((0.0, 0.0, 0.0, 0.0)))
+
     def test_refuses_different_times_and_durations(self):
         slower = (1.0, 0.0, 1.0, 2.0 / 3.0)
         with self.assertRaisesRegex(AssertionError, "the times differ"):

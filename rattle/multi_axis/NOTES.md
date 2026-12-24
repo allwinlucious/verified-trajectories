@@ -22,7 +22,8 @@ unproved modules.
   exactly when some axis's `T*` exceeds `7000 s`. A `straight` refusal means that no motion on the line takes
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).
 - Every axis of an answer: the stated limits at every instant of every phase, zero end velocity and acceleration,
-  never past the target and short of it by at most `1.1e-8 + 2⁻⁴⁸ D`.
+  never past the target and short of it by at most `17u` of the axis's own distance plus `2⁻¹⁰³⁵` (`arrives`). Only
+  an axis with distance 0 takes no time.
 - One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` (see below), except
   for axes that stay still.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
@@ -39,8 +40,10 @@ Not proved:
 ## Tests
 
 - [`tests/check_multi_axis.py`](../../tests/check_multi_axis.py) judges every guarantee in exact arithmetic. The
-  4,036 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,268 answers,
+  4,040 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,272 answers,
   754 refusals as too long and 14 as invalid input. CI runs the same on the binary it builds.
+- [`tests/attacks/multi_axis`](../../tests/attacks/multi_axis/): wrong programs that met the contract before `arrives`
+  and `#[total]`, with proofs that `arrives` refuses them.
 - [`tests/test_multi_axis_checker.py`](../../tests/test_multi_axis_checker.py): the checker refuses wrong answers.
 
 ```sh
