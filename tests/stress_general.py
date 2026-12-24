@@ -525,7 +525,7 @@ def subnormal(rng, n):
 
 def past_direct(rng, n):
     """Targets around the edge of the tolerance next to the direct motion, where T* jumps there: up to 4 times the
-    rounding error of the move past it, and as far before it."""
+    rounding error past it, and as far before it."""
     out = []
     while len(out) < n:
         case = tuple(mutate(rng, rng.choice(rt.pjgeneral_random_cases(rng, 8))))
@@ -533,7 +533,7 @@ def past_direct(rng, n):
             continue
         _, u, b, w, f, _, a, j = exact = tuple(map(Q, case))
         for way, e in pjgeneral_jumps(exact):
-            room = nearby_room((2*a + abs(f - b))/j, (u, w), abs(e))  # about the duration: near enough to aim with
+            room = nearby_room(e, abs(e))
             try:
                 d = float(e + way*room*Q(rng.choice((-1, 1, 1, 1, 1))*4**rng.uniform(-3, 1)))
             except OverflowError:

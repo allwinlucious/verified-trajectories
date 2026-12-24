@@ -50,7 +50,7 @@ class Jump(unittest.TestCase):
         with self.assertRaises(ValueError):
             row(self.past, 0.2, 1e-9, 0.3, -1.)
         # Off by less than the end tolerance, but longer than any least motion within it.
-        with self.assertRaisesRegex(ValueError, "optimality|no least"):
+        with self.assertRaisesRegex(ValueError, "optimality|without a jump"):
             row((0.5, 0., 0., 1., 1.), 0.7071067811865475 * (1 + 1e-15), 0., 0.7071067811865475 * (1 + 1e-15), 1.)
 
     def test_a_steep_least_time_is_no_jump(self):
@@ -89,6 +89,54 @@ class Jump(unittest.TestCase):
         with self.assertRaises(ValueError):
             row((math.nextafter(0.015, 0), -0.1, 0.2, 1., 1.), 0.3, 0., 0., 1.)
 
+    def test_two_ends_far_from_0(self):
+        # The ramp covers 0.015. Near 1 the numbers are 2.2e-16 apart and 1 + 0.015 is rounded down by 9.8e-17, so the change
+        # that is asked for lies short of the ramp, by 29 times the rounding error 2^-52 of a change of 0.015.
+        v0, vf = 1., 1.015
+        miss = Q(15, 1000) - (Q(vf) - Q(v0))
+        self.assertGreater(miss, 29*Q(15, 1000)/2**52)
+        self.assertEqual(velocity_row((v0, 0.1, vf, 0.2, 100., 1.), 0.1, 0., 0., 1.), "nearby")
+        with self.assertRaises(ValueError):  # the same change on its own
+            velocity_row((0., 0.1, float(Q(vf) - Q(v0)), 0.2, 100., 1.), 0.1, 0., 0., 1.)
+        # A change of only a few steps of the ends stands for itself: another could lead the wrong way.
+        a, b = 1e-6, 2e-6  # the ramp covers 1.5e-6, 2^-19 or so
+        for steps in range(-3, 4):
+            x = 2.**31 + steps*2.**-22
+            if steps*2.**-22 != 1.5e-6:
+                with self.assertRaises(ValueError):
+                    velocity_row((2.**31, a, x, b, 9.99e8, 1e-6), 1., 0., 0., 1e-6)
+
+    def far(self, call, case, *phases):
+        """Refused because the answer is for a target that is no rounding error away."""
+        with self.assertRaisesRegex(ValueError, "further from the target than a rounding error"):
+            call(case, *phases)
+
+    def test_wrong_answers_of_the_second_review(self):
+        down, tiny, far, slope = math.nextafter(2.**31, 0), 1e-100, 9.99e8, 1e-6
+        r = math.sqrt(2.**-23/slope)
+        self.far(velocity_row, (2.**31, tiny, down, tiny, far, slope), r, 0., r, slope)
+        self.far(velocity_row, (2.**30, 1e-6, math.nextafter(2.**30, far*9), tiny, far, slope), 1., 0., 0., -slope)
+        r = (2.**-23/(2*2.**-19))**(1/3)
+        self.far(jerk_row, (-2.**-22, tiny, tiny, 2.**29, 1., 2.**-19), r, 0., 0., r, 0., 2.**-19)
+        for call, case in ((row, (-2.**-1048, 5e-324, 5e-324, far, slope)),
+                           (velocity_row, (2.**-995, 5e-324, math.nextafter(2.**-995, 0), 5e-324, far, slope))):
+            self.far(call, case, 0., 0., 0., slope)
+        self.far(jerk_row, (-2.**-1048, 5e-324, 5e-324, far, 1., slope), 0., 0., 0., 0., 0., 0.)
+
+    def test_the_jump_has_to_be_high(self):
+        # From 1e-4 to 1 the detour takes only 4e-4 longer than the ramp's 0.9999, and from 1e-3 it takes 4e-3 longer.
+        for v0, high in ((1e-3, True), (1e-4, False)):
+            ramp = (Q(v0) + 1)*(1 - Q(v0))/2
+            d = float(ramp)
+            while Q(d) >= ramp:
+                d = math.nextafter(d, 0)
+            t = 1 - v0
+            if high:
+                self.assertEqual(row((d, v0, 1., 2., 1.), t, 0., 0., 1.), "nearby")
+            else:
+                with self.assertRaises(ValueError):
+                    row((d, v0, 1., 2., 1.), t, 0., 0., 1.)
+
     def refused(self, call, case, *phases):
         """Refused because T* has no jump there, and not for another flaw of the made-up row."""
         with self.assertRaisesRegex(ValueError, "without a jump"):
@@ -120,7 +168,7 @@ class Jump(unittest.TestCase):
         # high a limit.
         case = 0.015, 0.1, 0.2, 9e8, 1.
         self.assertEqual(row(case, 0.1, 0., 0., 1.), "nearby")
-        with self.assertRaisesRegex(ValueError, "every target within the tolerance for its size"):
+        with self.assertRaisesRegex(ValueError, "for its size"):
             row(case, 0.1 + 1e-10, 0., 1e-10, 1.)
         with self.assertRaisesRegex(ValueError, "for its size"):
             row(case, 0., 1e-9, 0.1, -1.)
@@ -130,7 +178,7 @@ class Jump(unittest.TestCase):
         v0, vf, a = 0.5, 0.5 + 7000*2.**-12, 2.**-12
         d = math.nextafter(7000*(v0 + vf)/2, 0)
         self.assertEqual(row((d, v0, vf, 4., a), 7000., 0., 0., a), "nearby")
-        with self.assertRaisesRegex(ValueError, "no least motion"):
+        with self.assertRaisesRegex(ValueError, "optimality bound of the direct ramp"):
             row((d, math.nextafter(v0, 0), vf, 4., a), 7000., 0., 0., a)
 
 

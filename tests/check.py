@@ -286,7 +286,7 @@ def position_jerk_state_result(case, status, fields):
     return check_least(t, d, p_tol, abs(d), (v0, vf), (p - miss, p + miss),
                        lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
                        lambda e: direct_side(e, lo, hi, a_max, j_max),
-                       lambda probe: compare_ramp_time(probe, hi - lo, a_max, j_max), ETA_STATE, EPS_STATE)
+                       ETA_STATE, EPS_STATE)
 
 
 def velocity_state_result(case, status, fields):
@@ -310,7 +310,7 @@ def velocity_state_result(case, status, fields):
     require(fields[4:] == reported, "incorrect reported endpoint")
     return check_least(t, vf - v0, aside, abs(v0) + abs(vf), (a0, af), (v - v0 - v_tol, v - v0 + v_tol),
                        lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
-                       lambda e: ramp_side(e, a0, af, jerk), lambda probe: cmp(jerk*probe, abs(af - a0)),
+                       lambda e: ramp_side(e, a0, af, jerk),
                        3*ETA, Q(1, 2**52))
 
 
@@ -335,7 +335,7 @@ def position_state_result(case, status, fields):
     require(fields[4:] == reported, "incorrect reported endpoint")
     return check_least(t, disp, aside, abs(disp), (v0, vf), (pos - p_tol, pos + p_tol),
                        lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
-                       lambda e: ramp_side(e, v0, vf, a_max), lambda probe: cmp(a_max*probe, abs(vf - v0)),
+                       lambda e: ramp_side(e, v0, vf, a_max),
                        3*ETA, Q(1, 2**52))
 
 

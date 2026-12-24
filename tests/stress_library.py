@@ -10,6 +10,10 @@ toward zero, at the ends of the phases, a unit in the last place around them, at
 case in 16 is sampled over a grid of times too, and there the samples are also held against each other. One answered
 case in four is planned again from one of its own samples.
 
+With --two-ends the cases attack the tolerance at a jump of T*: small differences of two large ends, from a few steps of
+the ends to well past the tolerance, at the end of the direct motion or near 0, with end speeds down to the least
+subnormal number and limits up to 1e9.
+
 With --loop it plays a control loop instead: ordinary moves, each planned again every millisecond from the rounded
 sample of the plan before, to count refusals and moves whose remaining time grows.
 
@@ -289,7 +293,23 @@ def allowances(row, case, cap, top):
 SEEN = Counter()  # the answers that stand for another target, next to a jump of T*
 
 
+def check_forward(case, T, end, cap, top):
+    """What must hold of an answer for the end of the direct motion, whatever the rule for it says in detail: it covers what
+    was asked for up to 1/512 of that, so it goes the right way, and it takes the time that this needs."""
+    control, p0, v0, _, pf, vf, *_ = case
+    asked, done = (Q(pf) - Q(p0), end[0] - Q(p0)) if control == "position" else (Q(vf) - Q(v0), end[1] - Q(v0))
+    require(asked and abs(done - asked) <= abs(asked)/512, "goes elsewhere")
+    require(T*(cap if control == "position" else top)*Q(1025, 1024) >= abs(done), "takes less time than its way needs")
+
+
 def check_time(row, case, T, cap, top, raw, bounds, plan, end):
+    seen = SEEN["nearby"]
+    check_duration(row, case, T, cap, top, raw, bounds, plan, end)
+    if SEEN["nearby"] > seen:
+        check_forward(case, T, end, cap, top)
+
+
+def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
     """Against the least time under the effective limits, within the bound of the solver that answered, and that the
     plan, which ends in the state `end`, arrives by its own speeds. Near a jump of T* both are for one target e."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
@@ -306,7 +326,7 @@ def check_time(row, case, T, cap, top, raw, bounds, plan, end):
         reached = end[1] - Q(v0)
         SEEN[check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_velocity_state_time(t, 0, b, e, c, top, slope),
-                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))] += 1
+                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
     elif row == "position":
         check_optimal(T, lambda t: compare_ramp_time(t, abs(d), cap, Q(a)))
     elif row == "position_state":
@@ -316,7 +336,7 @@ def check_time(row, case, T, cap, top, raw, bounds, plan, end):
         reached = end[0] - Q(p0)
         SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
-                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))] += 1
+                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
     elif row == "position_jerk":
         check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
     elif row == "position_jerk_state":
@@ -327,7 +347,7 @@ def check_time(row, case, T, cap, top, raw, bounds, plan, end):
         SEEN[check_least(T, d, position_jerk_state_tolerances(T, cap)[1], size, (Q(v0), Q(vf)), (reached - miss, reached + miss),
                     lambda t, e: compare_position_jerk_state_time(t, e, lo, hi, cap, top, Q(j)),
                     lambda e: direct_side(e, lo, hi, top, Q(j)),
-                    lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)] += 1
+                    ETA_STATE, EPS_STATE)] += 1
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
         bounds = bounds or pjgeneral_bounds(exact)
@@ -556,6 +576,48 @@ def past_ramp(rng, case):
     return control, p0, v0, a0, pf, vf, af, v, a, j
 
 
+def two_ends(rng):
+    """A small difference of two ends that may be large, next to the direct motion or to 0, for each moving-state solver."""
+    def limit_():
+        return rng.choice((9.99e8, down(1e9), 1e-6, 2.0**29, 2.0**-19, 1.0, 10**rng.uniform(-6, 9)))
+
+    def speed(top):
+        return rng.choice((5e-324, 5e-324*rng.randrange(1, 99), 2.0**-1022, 1e-100, 1e-12*top, 1e-3*top, top/4,
+                           top*10**rng.uniform(-320, 0), top*10**rng.uniform(-9, 0)))
+
+    way = rng.choice((-1, 1))
+    v, a, j = limit_(), limit_(), limit_()
+    program = rng.choice(("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"))
+    top, slope, bend = (a, j, None) if program == "velocity_state" else (v, a, j)
+    b = speed(top)
+    # The least jump that counts: the ratio of the ends is about 2^12.
+    c = rng.choice((b, up(b), b*2, b*rng.uniform(1, 10), b*2.0**rng.uniform(11, 13), b*10**rng.uniform(0, 6), speed(top)))
+    b, c = (way*min(x, top) for x in rng.sample((b, c), 2))
+    if program in ("velocity_state", "position_state"):
+        ramp = (Q(b) + Q(c))/2*abs(Q(c) - Q(b))/Q(slope)
+    else:
+        gap = abs(Q(c) - Q(b))
+        t = gap/Q(slope) + Q(slope)/Q(bend) if gap*Q(bend) > Q(slope)**2 else Q(2*math.sqrt(gap/Q(bend)))
+        ramp = (Q(b) + Q(c))/2*t
+    a0 = af = 0.0
+    if program == "position_jerk_general" and rng.random() < .7:  # small accelerations at the ends too
+        a0, af = (rng.choice((-1, 0, 1))*min(a, math.sqrt(abs(x)*bend))*rng.choice((1, 1e-3, rng.random())) for x in (b, c))
+        found = [e for _, e in pjgeneral_jumps(tuple(map(Q, (0.0, b, a0, c, af, v, a, j))))]
+        ramp = rng.choice(found) if found else ramp
+    size = abs(float(ramp))
+    start = rng.choice((0.0, size, size*2.0**rng.uniform(0, 60), 2.0**rng.randint(-1074, 60), 10**rng.uniform(-320, 18)))
+    start = min(start, 2.0**60)*rng.choice((-1, 1))
+    end = float(Q(start) + rng.choice((ramp, ramp, ramp, 0, -ramp)))
+    if rng.random() < .5:  # as far off as the tolerance reaches, or a few times that
+        end = float(Q(end) - way*(abs(Q(start)) + abs(Q(end)))/2**49*Q(4**rng.uniform(-4, 1)))
+    else:
+        for _ in range(rng.choice((0, 1, 1, 2, 3, 9))):
+            end = rng.choice((up, down))(end)
+    if program == "velocity_state":
+        return "velocity", 0.0, start, b, 0.0, end, c, 1.0, a, j
+    return "position", start, b, a0, end, c, af, v, a, INF if program == "position_state" else j
+
+
 def bits(rng):
     """Any binary64 number, NaN with a payload, infinities and subnormals too."""
     return struct.unpack("d", struct.pack("Q", rng.choice((
@@ -576,7 +638,9 @@ def replanned(library, case, rng):
     return (case[0], *state, *case[4:])
 
 
-def draw(rng, n):
+def draw(rng, n, ends=False):
+    if ends:
+        return [two_ends(rng) for _ in range(n)]
     names = ("velocity", "scurve", "velocity_state", "position", "position_jerk", "position_state",
              "position_jerk_state", "position_jerk_general", "position_jerk_general")
     out = []
@@ -616,7 +680,7 @@ def ruckig_line(i, case):
     return f"{i} modes 1 {control} Time - " + " ".join(map(repr, x))
 
 
-def work(path, ruckig, seed, until, mark, results):
+def work(path, ruckig, seed, until, mark, results, ends=False):
     rng, library = random.Random(seed), Library(path)
     tally, found, slow = Counter(), {}, {}
 
@@ -626,7 +690,7 @@ def work(path, ruckig, seed, until, mark, results):
             found[name].append({"case": case, "detail": detail})
 
     while time.time() < until:
-        batch, seen = draw(rng, 100), {}
+        batch, seen = draw(rng, 100, ends), {}
         for i, case in enumerate(batch):
             text = repr(case).encode()[:500]
             mark[:512] = text.ljust(512)
@@ -822,6 +886,7 @@ def main():
     parser.add_argument("--ruckig")
     parser.add_argument("--out")
     parser.add_argument("--loop", action="store_true", help="a control loop instead of single cases")
+    parser.add_argument("--two-ends", action="store_true", help="attack the tolerance at a jump of the least time")
     args = parser.parse_args()
     tally, found, slow, lost = Counter(), {}, {}, []
     results, until = multiprocessing.Queue(), time.time() + args.seconds
@@ -831,7 +896,7 @@ def main():
         workers = [multiprocessing.Process(
             target=loop if args.loop else work,
             args=(args.library, args.ruckig, f"library/{args.seed}/{k}", until, *([] if args.loop else [marks[k]]),
-                  results))
+                  results, *([args.two_ends] if not args.loop else [])))
             for k in range(args.jobs)]
         for worker in workers:
             worker.start()

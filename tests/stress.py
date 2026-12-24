@@ -168,14 +168,17 @@ def line(program, i, case):
 # ---------------------------------------------------------------------------
 
 def answers(command, lines, limit):
-    """({id: tokens}, {id: "crash" or "hang"}, seconds): what cannot be answered is halved until it is alone."""
+    """({id: tokens}, {id: "crash", "hang" or "malformed"}, seconds): what cannot be answered is halved until it is alone.
+    The program has to answer each line once, in any order, and nothing else."""
     start, why = time.perf_counter(), "crash"
     try:
         run = subprocess.run([command], input="\n".join(lines) + "\n", text=True, capture_output=True, timeout=limit)
         spent = time.perf_counter() - start
         rows = [row.split() for row in run.stdout.splitlines()]
         if run.returncode == 0:
-            return {row[0]: row[1:] for row in rows}, {}, spent
+            if all(rows) and sorted(row[0] for row in rows) == sorted(line.split()[0] for line in lines):
+                return {row[0]: row[1:] for row in rows}, {}, spent
+            why = "malformed"
     except subprocess.TimeoutExpired:
         why = "hang"
     if len(lines) == 1:

@@ -2,6 +2,7 @@
 
 import math
 import re
+import struct
 from contextlib import contextmanager
 from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction as Q
@@ -74,38 +75,61 @@ def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
             "duration outside the float optimality bound")
 
 
-def nearby_room(t, ends, size):
-    """How far a nearby answer may lie from the target: a rounding error of the move itself, never of the limits. `ends`
-    are the end speeds (accelerations for a change of velocity) and `size` is |p0| + |pf|, or |D| if only D is given."""
-    return ((abs(ends[0]) + abs(ends[1]))*t + size)/2**50
+def nearby_room(target, size):
+    """How far the end of the direct motion may lie from the target: a rounding error of the two ends, whose sizes add up
+    to `size` (|D| if only D is given), and a small part of the target itself. Never one of the limits or the time."""
+    return min(size/2**49, abs(target)/2**10)
 
 
-def check_least(t, target, old, size, ends, arrived, compare, side, direct, underflow, eps):
+def beside_direct(target, way, beyond):
+    """The two neighbouring binary64 numbers (e, x) between which the direct motion ends, `e` at its end or before it and `x`
+    strictly beyond in the direction `way`; beyond(x) decides that. None if they do not lie within 2^-9 of the target."""
+    def number(n):
+        return Q(math.copysign(struct.unpack("<d", struct.pack("<q", abs(n)))[0], n))
+
+    def place(x):
+        n = struct.unpack("<q", struct.pack("<d", abs(x)))[0]
+        return n if x >= 0 else -n
+
+    far = place(float(target))
+    near = place(float(target*(1 - way*cmp(target, 0)*Q(1, 2**9))))
+    if way*(far - near) <= 0:
+        near = far - way
+    if not beyond(number(far)):
+        far += way
+    if beyond(number(near)) or not beyond(number(far)):
+        return None
+    while abs(far - near) > 1:
+        middle = (far + near)//2
+        near, far = (near, middle) if beyond(number(middle)) else (middle, far)
+    return number(near), number(far)
+
+
+def check_least(t, target, old, size, ends, arrived, compare, side, underflow, eps):
     """The duration rule of the moving-state specs ("Near a jump of T*"). Returns "exact" where t is accurate to
-    T*(target) and the profile arrives there, or "nearby" where both hold for one e across the jump of T* at the direct
-    ramp: both ends move the same way, the target lies strictly short of the ramp and e does not, e is within
-    `nearby_room` and the end tolerance `old` of the target, T*(e) is within the cap, and every motion for the target
-    takes at least (1 + 2^-10) t.
+    T*(target) and the profile arrives there, or "nearby" where both hold for the end e of the direct ramp, rounded away
+    from 0, across the jump of T* there: both ends move the same way, the target lies strictly short of the ramp, within
+    `nearby_room` and the end tolerance `old` of e, T*(e) is within the cap, and every motion for the target, and for the
+    number next to e short of the ramp, takes at least (1 + 2^-10) t.
 
     arrived is the interval of the displacements at which the profile arrives by its own speeds, compare(probe, e)
-    compares a time with T*(e), side(e) places e against the direct ramp and direct(probe) compares a time with T* there."""
+    compares a time with T*(e) and side(e) places e against the direct ramp."""
     low, high = (t - underflow) / (1 + eps), (t + underflow) / (1 - eps)
     if compare(low, target) <= 0 <= compare(high, target) and compare(T_HI, target) >= 0:
         require(arrived[0] <= target <= arrived[1], "profile misses its target for its size")
         return "exact"
-    require(compare(t * (1 + Q(1, 2**10)), target) <= 0, "duration outside the float optimality bound")
+    longer = t * (1 + Q(1, 2**10))
+    require(compare(longer, target) <= 0, "duration outside the float optimality bound")
     way = cmp(ends[0], 0)
     require(way and way == cmp(ends[1], 0) and side(target) == -way, "duration for another target without a jump of T*")
-    room = min(old, nearby_room(t, ends, size))
-    first, last = max(arrived[0], target - room), min(arrived[1], target + room)
-    require(first <= last, "profile misses every target within the tolerance for its size")
-    if way < 0:
-        first, last = last, first
-    # From the ramp on, T* rises continuously with the distance: it takes the value t between two of its values.
-    high = min(high, T_HI)
-    require(side(last) != -way and compare(low, last) <= 0
-            and (compare(high, first) if side(first) != -way else direct(high)) >= 0,
-            "no least motion within the tolerance takes that time")
+    pair = beside_direct(target, -way, lambda e: side(e) == -way)
+    require(pair and abs(pair[0] - target) <= min(old, nearby_room(target, size)),
+            "the direct ramp ends further from the target than a rounding error")
+    e, short = pair
+    require(compare(longer, short) <= 0, "the least time hardly jumps at the direct ramp")
+    require(arrived[0] <= e <= arrived[1], "profile misses the end of the direct ramp for its size")
+    require(compare(low, e) <= 0 <= compare(high, e) and compare(T_HI, e) >= 0,
+            "duration outside the float optimality bound of the direct ramp's end")
     return "nearby"
 
 
@@ -1186,66 +1210,36 @@ def pjgeneral_jumps(case):
 
 
 def pjgeneral_nearby(case, time, fields, size=None):
-    """Bounds on T*(e) for the displacement e with which this row, which `pjgeneral_replay` accepts, is the spec's nearby
-    answer ("Near a jump of T*"). `size` is |p0| + |pf|, and |D| without it.
+    """Bounds on T*(e) for the end e of the direct motion, rounded, with which this row, which `pjgeneral_replay` accepts,
+    is the spec's nearby answer ("Near a jump of T*"). `size` is |p0| + |pf|, and |D| without it.
 
     T* jumps at the direct motion where the greatest displacement of a duration falls right after it. Then d must lie
-    strictly past that displacement and e not, both within the tolerances, and the row must arrive at e by its own speeds.
-    From the direct motion on, T* rises with the distance. So the place where it takes the row's time is found
-    by halving, and it counts only if T*(e) itself accepts the time."""
+    strictly past that displacement and within the tolerances of e, the row must arrive at e by its own speeds, and T* must
+    be longer by 2^-10 for d and for the number next to e on its side."""
     d, *state = case
     probe = (1 + Q(1, 2**10)) * time
-    for width in (80, 200, 2000):
-        lo, hi = pjgeneral_bounds(case, width)
-        if lo >= probe or hi < probe:
-            break
-    require(lo >= probe, "duration outside the float optimality bound")
+
+    def longer(e):
+        for width in (80, 200, 2000):
+            lo, hi = pjgeneral_bounds((e, *state), width)
+            if lo >= probe or hi < probe:
+                return lo >= probe
+
+    require(longer(d), "duration outside the float optimality bound")
     way = next((s for s in (1, -1) if pjgeneral_direct(case, s) == (1, True)), 0)
     require(way, "duration for another target without a jump of T*")
     old = PJGENERAL_SLACK*state[4]*(time + Q(1, 2**1022)/state[6])
-    room = min(old, nearby_room(time, (state[0], state[2]), abs(d) if size is None else size))
-    end, miss = pjgeneral_end(case, fields), pjgeneral_pace(case, fields, time)[1]
-    first, last = max(end - miss, d - room), min(end + miss, d + room)
-    require(first <= last, "profile misses every target within the tolerance for its size")
-    far, near = (first, last) if way > 0 else (last, first)
-
-    def before(e):
-        return pjgeneral_direct((e, *state), way)[0] <= 0
-
-    def look(e):
-        """The bounds of T*(e) if they accept the time, and whether T*(e) is above it."""
-        bounds = pjgeneral_bounds((e, *state))
-        good = bounds[0] <= T_HI and pjgeneral_within((e, *state), time, bounds)
-        return bounds if good else None, bounds[0] > time
-
-    wrong = "no least motion within the tolerance takes that time"
-    require(before(far), wrong)
-    if not before(near):
-        near = min((e for e in pjgeneral_edges(case) for e in (e, e - way*Q(1, 2**1150)) if before(e)),
-                   key=lambda e: abs(e - d))
-        if (near - far)*way < 0:
-            near = far
-    ends = []
-    for e in (far, near):
-        try:
-            found, above = look(e)
-        except ValueError:  # no enclosure is found right next to the edge
-            e, above = e - way*abs(near - far)/2**40, None
-            found, above = look(e)
-        if found:
-            return found
-        ends.append((e, above))
-    (far, high), (near, low) = ends
-    require(high and not low, wrong)
-    for _ in range(120):
-        middle = (near + far)/2
-        grid = 2**(8/abs(far-near)).__ceil__().bit_length()
-        middle = Q(round(middle*grid), grid)
-        found, above = look(middle)
-        if found:
-            return found
-        near, far = (near, middle) if above else (middle, far)
-    raise ValueError(wrong)
+    pair = beside_direct(d, way, lambda e: pjgeneral_direct((e, *state), way)[0] > 0)
+    require(pair and abs(pair[0] - d) <= min(old, nearby_room(d, abs(d) if size is None else size)),
+            "the direct motion ends further from the target than a rounding error")
+    e, short = pair
+    require(longer(short), "the least time hardly jumps at the direct motion")
+    require(abs(pjgeneral_end(case, fields) - e) <= pjgeneral_pace(case, fields, time)[1],
+            "profile misses the end of the direct motion for its size")
+    bounds = pjgeneral_bounds((e, *state))
+    require(bounds[0] <= T_HI and pjgeneral_within((e, *state), time, bounds),
+            "duration outside the float optimality bound of the direct motion's end")
+    return bounds
 
 
 def pjgeneral_bounds(case, width=80):

@@ -27,7 +27,7 @@ def ramp(seconds, words=0):
 class Jump(unittest.TestCase):
     at = -92.25, -10.75, 1.5, -13., 0., 13., 1.5, 0.5
     past = (at[0], math.nextafter(at[1], 0), *at[2:])  # a word further the least time is 77/3 s and not 9 s
-    short = -1, 1.5, 0, 5.921189464667501e-16, 0, 8.289665250534501e-15  # sign p z h k c
+    short = -1, 1.5, 0, 5.921189464667501e-16, 0, 1.1842378929335002e-15  # sign p z h k c
     detour = 1, 1.5, 1.5, 4.166666666666665, 4.166666666666667, 0
 
     def test_the_short_motion_and_the_detour_are_both_answers(self):
@@ -48,7 +48,7 @@ class Jump(unittest.TestCase):
         case = tuple(map(Q, self.past))
         fields = -1, 1.5, 0, 0, 0, 0
         for time in (Q(8), 9 - Q(1, 10**6), Q(12), Q(20)):
-            with self.assertRaisesRegex(ValueError, "no least motion"):
+            with self.assertRaisesRegex(ValueError, "optimality bound of the direct motion"):
                 pjgeneral_nearby(case, time, fields)
         # Not 2^-10 quicker than every motion for the target, whatever e says.
         with self.assertRaisesRegex(ValueError, "optimality"):
@@ -93,11 +93,21 @@ class Jump(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "without a jump"):
                 row(case, *fields)
 
+    def test_wrong_answers_of_the_second_review(self):
+        # From p0 = 2^35 to the number below it, at the speed 1e-100 both times: the answer for a step forwards.
+        case = tuple(map(Q, (-2.**-18, 1e-100, 0., 1e-100, 0., 2.**29, 1., 2.**-19)))
+        switch = (2.**-21/2*2.**-38)**(1/3)
+        for case, time, fields, size in (
+                (case, Q(2), (1, switch, switch, 0, 0, 0), Q(2.**36)),
+                (tuple(map(Q, (-2.**-1018, 2.**-1022, 0., 2.**-1022, 0., 9.99e8, 1., 1e-6))), Q(0), (1, 0, 0, 0, 0, 0), Q(2.**-964))):
+            with self.assertRaisesRegex(ValueError, "than a rounding error"):
+                pjgeneral_nearby(case, time, fields, size)
+
     def test_the_tolerance_is_a_rounding_error_of_the_move(self):
         case, fields = ramp(100, -1)
         self.assertEqual(row(case, *fields)[0], 100)
         for v in (16., 5e8):  # however high the limit
-            with self.assertRaisesRegex(ValueError, "within the tolerance"):
+            with self.assertRaisesRegex(ValueError, "than a rounding error"):
                 row((case[0]*(1 - 1e-13), *case[1:5], v, *case[6:]), *fields)
 
     def test_the_row_arrives_at_the_same_e(self):

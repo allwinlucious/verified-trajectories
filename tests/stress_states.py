@@ -258,7 +258,7 @@ def past_ramp(program, rng):
     q = (Q(s0) + Q(s1))/2*t
     v0 = ordinary(rng)*rng.choice((-1, 0, 1)) if program == "velocity_state" else 0.0
     size = abs(Q(v0)) + abs(Q(v0) + q) if program == "velocity_state" else abs(q)
-    x = q - way*nearby_room(t, (Q(s0), Q(s1)), size)*Q(4**rng.uniform(-3, 1))
+    x = q - way*nearby_room(q, size)*Q(4**rng.uniform(-3, 1))
     if program == "velocity_state":
         return v0, s0, finite(Q(v0) + x), s1, *limits[:2]
     return (finite(x), s0, s1, *limits[:2 if program == "position_state" else 3])
