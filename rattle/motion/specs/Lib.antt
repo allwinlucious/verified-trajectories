@@ -25,7 +25,7 @@ from Rattle.position_jerk_general.specs use AnswerBetween, Words
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
 from Rattle.scurve.specs use Answer as SweptAnswer
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
-from Rattle.position.specs use Checked as TrapezoidChecked
+from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
@@ -293,16 +293,28 @@ Beyond tr s =
     (overflow ⊠ (1 // (2 ^ 0)) ≼ mag s.0)
     ⊎ ((overflow ⊠ value tr.j ≼ mag s.1) ⊎ (overflow ⊠ six-jj tr ≼ mag s.2))
 
+-- The words of a trajectory are finite numbers, its row is one of the seven, and its flip is 0 or 1.
+-- `value` reads the words of ∞ and NaN as numbers too (2^1024 and more), and `phase` reads a row past
+-- 6 as row 6 and a flip past 1 as 0: a sample or a duration of such words would be made up, so there
+-- is none.
+abbrev pub Wellformed : sample-Trajectory → Type 0
+Wellformed tr =
+    (tr.row ≤ 6) × (tr.flip ≤ 1) × Finite tr.p0 × Finite tr.v0 × Finite tr.a0 × Finite tr.pf × Finite tr.vf × Finite tr.af
+    × Finite tr.j × Finite tr.lim × Finite tr.w0 × Finite tr.w1 × Finite tr.w2 × Finite tr.w3 × Finite tr.w4
+
 abbrev pub Sampled : sample-Trajectory → Float → Result input-State input-Error → Type 0
 Sampled tr t (Ok out) =
-    Time (to_bits t) × Scale tr × Given out tr (exact tr (value (to_bits t)))
+    Time (to_bits t) × Scale tr × Given out tr (exact tr (value (to_bits t))) × Wellformed tr
 Sampled tr t (Err InvalidInput) =
-    (¬ (Time (to_bits t))) ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits t) × Beyond tr (exact tr (value (to_bits t)))))
+    (¬ (Wellformed tr))
+    ⊎ ((¬ (Time (to_bits t))) ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits t) × Beyond tr (exact tr (value (to_bits t))))))
 Sampled tr t (Err TrajectoryDuration) = ⊥
 
 abbrev pub Lasts : sample-Trajectory → Result Float input-Error → Type 0
-Lasts tr (Ok out) = Scale tr × ((w : ℕ) × Toward w (value tr.j) (length-of tr) × (out ≡ from_bits w))
-Lasts tr (Err InvalidInput) = (¬ (Scale tr)) ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr))
+Lasts tr (Ok out) =
+    Scale tr × ((w : ℕ) × Toward w (value tr.j) (length-of tr) × (out ≡ from_bits w)) × Wellformed tr
+Lasts tr (Err InvalidInput) =
+    (¬ (Wellformed tr)) ⊎ ((¬ (Scale tr)) ⊎ (overflow ⊠ value tr.j ≼ mag (length-of tr)))
 Lasts tr (Err TrajectoryDuration) = ⊥
 
 -- ---- plan.
@@ -469,9 +481,19 @@ p0_of i = to_bits i.current.p
 abbrev pub pf_of : input-Input → ℕ
 pf_of i = to_bits i.target.p
 
--- The move from p0 to pf is exactly the number m, negated when `down`.
+-- The move from p0 to pf is exactly the number m, negated when `down`. The word m is a finite
+-- number: `value` reads the words of ∞ and NaN as numbers too (2^1024 and more), and such a word
+-- must not stand for a move.
 abbrev pub Moves : ℕ → ℕ → ℕ → Bool → Type 0
-Moves p0 pf m down = (m < 18446744073709551616) × Finite p0 × Finite pf × (signed down (value m) ≡ value pf ⊟ value p0)
+Moves p0 pf m down =
+    (m < 18446744073709551616) × Finite p0 × Finite pf × (signed down (value m) ≡ value pf ⊟ value p0)
+    × Finite m
+
+-- A size: a word with a clear sign bit, so a number that is not negative. With it, a move that is
+-- not zero has one size and one direction; without it, a negative size with the other direction
+-- would also be the move, and a solver refuses a negative size.
+abbrev pub Unsigned : ℕ → Type 0
+Unsigned m = m < 9223372036854775808
 
 -- A solver that returns the jerk k of its profile sets the time scale: the size of k, or the
 -- limit j where k is 0.
@@ -493,23 +515,36 @@ VelocitySwept i (Ok tr) =
        × ((w : ℕ) × Scaled (to_bits k) (to_bits i.limits.j_max) w
           × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a)
               w 0 (to_bits r) (to_bits t) (to_bits k) 0 0))
+-- A refusal is scurve's only for an input that scurve covers: without acceleration at either end, and
+-- for the duration only from a finite position.
 VelocitySwept i (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (¬ (Finite (to_bits i.current.p)))
+    Unaccelerated i
+    × ◌⊎◌ {0, 1} (¬ (Finite (to_bits i.current.p)))
         (◌⊎◌ {1, 1} (SweptSolved i (Err CBad)) (SweptSolved i (Ok none)))
-VelocitySwept i (Err TrajectoryDuration) = SweptSolved i (Err CLong)
+VelocitySwept i (Err TrajectoryDuration) =
+    Finite (to_bits i.current.p) × Unaccelerated i × SweptSolved i (Err CLong)
 
 -- position's answer for the fastest rest-to-rest move of size m.
 abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float × Float × Float)) po-Error → Type 0
 TrapezoidSolved i m r = TrapezoidChecked (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
 
-abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 0
+-- And that it is the fastest: its time is the least over the real motions, within position's
+-- accuracy, and 0 over no distance; a refusal for the duration means that the least time is above
+-- 7000 s. TrapezoidSolved alone bounds the profile's limits and end, not its time.
+abbrev pub TrapezoidLeast : input-Input → ℕ → Result (Option (Float × Float × Float)) po-Error → Type 1
+TrapezoidLeast i m r = TrapezoidBest (from_bits m) i.limits.v_max i.limits.a_max (from_bits 0) r
+
+abbrev pub PositionTrapezoid : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
 PositionTrapezoid i m down (Ok tr) =
     (t : Float) × (r : Float) × (k : Float) × TrapezoidSolved i m (Ok (some (t, r, k))) × Held t r k
     × Holds tr 5 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
         (to_bits i.target.v) (to_bits i.target.a) one 0 (to_bits r) (to_bits t) (to_bits k) 0 0
+    × TrapezoidLeast i m (Ok (some (t, r, k)))
 PositionTrapezoid i m down (Err InvalidInput) =
-    TrapezoidSolved i m (Err TBad) ⊎ TrapezoidSolved i m (Ok none)
-PositionTrapezoid i m down (Err TrajectoryDuration) = TrapezoidSolved i m (Err TLong)
+    ◌⊎◌ {0, 1} (TrapezoidSolved i m (Err TBad))
+        (TrapezoidSolved i m (Ok none) × TrapezoidLeast i m (Ok none))
+PositionTrapezoid i m down (Err TrajectoryDuration) =
+    TrapezoidSolved i m (Err TLong) × TrapezoidLeast i m (Err TLong)
 
 -- position_jerk's answer for the fastest rest-to-rest move of size m.
 abbrev pub Held4 : Float → Float → Float → Float → Type 0
@@ -559,24 +594,31 @@ PositionMoving i d (Err TrajectoryDuration) =
 abbrev pub AtRest : input-Input → Type 0
 AtRest i = Zero (to_bits i.current.v) × Zero (to_bits i.target.v) × Zero (to_bits i.target.a)
 
--- A special solver over a move that is exactly a binary64 number.
-abbrev pub OverTrapezoid : input-Input → Result sample-Trajectory input-Error → Type 0
+-- A special solver over a move that is exactly a binary64 number. The rest-to-rest solvers take its
+-- size, which is not negative; position_jerk_state takes the signed move itself.
+abbrev pub OverTrapezoid : input-Input → Result sample-Trajectory input-Error → Type 1
 OverTrapezoid i r =
     (m : ℕ) × (down : Bool) × AtRest i × Moves (p0_of i) (pf_of i) m down × PositionTrapezoid i m down r
+    × Unsigned m
 
 abbrev pub OverRest : input-Input → Result sample-Trajectory input-Error → Type 1
 OverRest i r =
     (m : ℕ) × (down : Bool) × Unaccelerated i × Zero (to_bits i.current.v) × Zero (to_bits i.target.v)
-    × Moves (p0_of i) (pf_of i) m down × PositionRest i m down r
+    × Moves (p0_of i) (pf_of i) m down × PositionRest i m down r × Unsigned m
+
+-- A speed at one end at least. From rest to rest the rest-to-rest solver answers, and its bound of
+-- 7000 s is exact; position_jerk_state may refuse a move that takes a rounding less.
+abbrev pub Moving : input-Input → Type 0
+Moving i = ¬ (Zero (to_bits i.current.v) × Zero (to_bits i.target.v))
 
 abbrev pub OverMoving : input-Input → Result sample-Trajectory input-Error → Type 1
 OverMoving i r =
-    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r
+    (d : ℕ) × Unaccelerated i × Moves (p0_of i) (pf_of i) d false × PositionMoving i d r × Moving i
 
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
-PlannedAt Position true i r = ◌⊎◌ {1, 0} (PositionPlain i r) (OverTrapezoid i r)
+PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
 PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (OverMoving i r))
 
 -- What `plan` answers: the row that the control and the jerk limit choose.
@@ -743,7 +785,7 @@ VelocitySweptKeeps i tr =
 abbrev pub TrapezoidKeeps : input-Input → sample-Trajectory → Type 0
 TrapezoidKeeps i tr =
     Accelerates tr (a-limit i) × Speeds tr (over 10 (2 ^ 53) (v-limit i)) × Ends-v tr (v-target i) Q0
-    × (Ends-p-under tr (p-target i) (1 // 100000000)
+    × (Ends-p-under tr (p-target i) (1 // (2 ^ 64))
         ⊎ Ends-p-under tr (p-target i) ((12 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
 
 -- Route 2, position_state, under the relaxed velocity limit cap.
@@ -793,14 +835,16 @@ Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
     ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × MovingKeeps i tr))
 
--- What every route keeps to: the limits, with 2·10⁻¹² of room, and the target once there.
+-- What every route keeps to: the limits, with 2·10⁻¹² of room, and the target once there. And its
+-- words are a trajectory, so `sample` and `duration` refuse it only for the time or for a value
+-- too large for binary64.
 abbrev pub Always : input-Input → sample-Trajectory → Type 0
 Always i tr =
     Scale tr
     × Accelerates tr (over 2 (10 ^ 12) (a-limit i))
     × (i.control ≡ Position → Speeds tr (over 2 (10 ^ 12) (v-limit i)))
     × (eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks tr (j-limit i))
-    × Holds-exact i tr × Holds-target i tr
+    × Holds-exact i tr × Holds-target i tr × Wellformed tr
 
 -- What `plan` promises of the motion itself.
 abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0

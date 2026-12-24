@@ -3,11 +3,13 @@
 Measured on 2026-12-24 with binaries built and proved on the measuring PC. Raw timings and binary SHA-256 digests are in
 [`benchmark-native.json`](benchmark-native.json).
 
-**The result goes both ways.** The five binaries with closed-form solvers spend 8–31 ns in the solver,
-less than Ruckig on the same cases. End to end, velocity and position from any state now take about as long as Ruckig
-(0.97× and 1.11×), and the two jerk-limited binaries for moving states take **11 and 7 times as long**. Those four ratios
-include reading and writing text, which [costs the two programs differently](#the-moving-state-binaries): they do not
-compare the solvers.
+**The five binaries with closed-form solvers** spend 8–31 ns in the solver, less than Ruckig on the same cases. Their
+solver code is still the one timed here.
+
+**The four moving-state binaries have no current comparison with Ruckig.** They have become faster since, and only the
+versions of that day were timed next to it. End to end, those took about as long as Ruckig for velocity and position from any
+state (0.97× and 1.11×), and **11 and 7 times as long** for the two jerk-limited ones. Those four ratios include reading and
+writing text, which [costs the two programs differently](#the-moving-state-binaries): they do not compare the solvers.
 
 ## What was measured, and where
 
@@ -66,6 +68,10 @@ For the five closed-form binaries this mostly times parsing and printing, not th
 
 ## The moving-state binaries
 
+**The times in this section are of older versions**, built from commit `9805acc`. The current ones were only timed on other
+machines and without Ruckig ([general solver](general-solver-speed.md#done-enclosures-first),
+[the other three](general-solver-speed.md#done-the-shared-faster-numbers)).
+
 `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general` search for each duration among
 the binary64 numbers and decide every probe in exact arithmetic. They have no solver-only timer. Ruckig's harness has one
 for their kinds of case, but it was not run on them. **Only end-to-end time is recorded, and the solvers alone are not
@@ -95,6 +101,11 @@ slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOT
 
 ## The library and several axes
 
+**The library's times are from before the [shared faster numbers](general-solver-speed.md#done-the-shared-faster-numbers)**,
+which its `plan` and `sample` use too, and from before the general solver tried
+[enclosures first](general-solver-speed.md#done-enclosures-first), which `plan` uses for moves between any states. It has not
+been timed since.
+
 Same PC, 7 runs, median with min–max ([data](library-speed.json), [`tools/library_speed.py`](../tools/library_speed.py)), on the motions of
 `tests/check_library.py` that have an answer. Calls from C++, no text. "Slowest" is the slowest case, not a bound.
 
@@ -109,7 +120,7 @@ Same PC, 7 runs, median with min–max ([data](library-speed.json), [`tools/libr
 | position, jerk limit, any state | 132 | 35 (32.8–35.2) | 68 | 37 (36.4–39.1) |
 | position, start away from 0 | 150 | 9.99 (9.44–10.1) | 63.7 | 45.2 (43.7–47.2) |
 
-**A sample costs 18–66 µs**, often more than the plan. From Python, on one rest-to-rest move, `plan` takes 1.71 (1.62–1.76) µs
+**A sample cost 18–66 µs**, often more than the plan. From Python, on one rest-to-rest move, `plan` took 1.71 (1.62–1.76) µs
 and `sample` 39.8 (38.6–41) µs.
 
 `multi_axis`, solver only, one random move each:

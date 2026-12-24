@@ -40,7 +40,7 @@ The Rattle contract bounds the returned binary64 time against the same real opti
 
 | Constant | Value | Why |
 |---|---|---|
-| `P_TOL(D)` | `max(1e-8, 12·2⁻⁵³·D)` | Relative, ulp-floored distance tolerance; replaces fixed `1e-8` below one ulp near `7e12`. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
+| `P_TOL(D)` | `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | Relative distance tolerance; replaces fixed `1e-8`, which is below one ulp near `7e12`. The floor `2⁻⁶⁴` (`5.4e-20`) covers `0 < D < 2⁻⁷⁴`, which `fastest` answers with a profile that does not move. It was `1e-8` until 2026-12-24, and then a program that never moved for any `D < 1e-8` kept this clause. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |
 | peak allowance | `1 + 10·2⁻⁵³` | Relative velocity-peak allowance already latent in the proof; replaces `1 + 1e-12` |
 | feasibility margin | `1 + 8·2⁻⁵³` (`1 + 2⁻⁵⁰`) | Room for a padded floating-point capacity test: `None` must hold whenever `D > (1 + 8u) C` |
 
@@ -89,6 +89,15 @@ duration is within `7e3 s`, but for which no profile of exactly that duration ex
 accepted range, both errors, and guarantees 1 to 7 with the bounds above. It decides `D ≤ C` exactly, so
 `with_duration` returns `Some` exactly when `D ≤ C`.
 
+**What the entry point states.** A caller of `run_case` (the binary, and the [`motion`](../rattle/motion/) library)
+sees only `run_case`'s own contract, so all of the guarantees are stated there, in two clauses. `Checked` gives the
+ranges, both errors and items 1 to 4. `Least` gives the rest: for the fastest motion (`t_f = 0`), item 7 with item 6's
+least time and `t = 0` when `D = 0`; for a requested duration, item 5's margin and item 6's capacity rule; and for a
+refusal of the fastest motion for its duration, that the least time over the reals is above `7e3 s`. Until 2026-12-24
+`run_case` stated `Checked` alone, which any profile of the right shape satisfied, however slow: for `D = 1`,
+`v_max = a_max = 1` the profile `t = 7000, r = 1, k = 1/6999` passed. `fastest` proved the least time all along; its
+caller did not repeat it.
+
 ## What the functions guarantee
 
 The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals,
@@ -100,7 +109,7 @@ using the exact values denoted by the binary64 inputs and fields. Decimal tolera
    allowance applies only to velocity, and the peak bounds the entire profile.
 3. **Sensible duration:** `0 ≤ t ≤ T_HI` and `0 ≤ 2r ≤ t`. On `Some`, `t = t_f` exactly.
    When `D = 0`, `r = k = 0`, and `fastest` also has `t = 0`.
-4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(1e-8, 12·2⁻⁵³·D)`. That it ends at
+4. **Reaches the target:** `|k r (t - r) - D| < P_TOL(D)`, where `P_TOL(D) = max(2⁻⁶⁴, 12·2⁻⁵³·D)`. That it ends at
    velocity 0 is built into the profile, which brakes for as long as it speeds up: `k r - k r = 0` in the contract holds
    for any `k` and `r`, and says nothing about the numbers returned.
    Both endpoint velocities are zero exactly.

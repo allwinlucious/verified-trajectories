@@ -13,11 +13,15 @@ from Rattle.position.crate.needs use
     motion-run_case-fits-requires-clause-inputs-goal,
     motion-run_case-fits-requires-clause-duration-goal,
     motion-run_case-returns-then-not-fits-clause-checked-goal,
-    motion-run_case-returns-clause-checked-goal
+    motion-run_case-returns-clause-checked-goal,
+    motion-run_case-returns-then-t-eq0-clause-least-goal,
+    motion-run_case-returns-then-t-gt-clause-least-goal,
+    motion-run_case-returns-then-not-fits-clause-least-goal,
+    motion-run_case-returns-clause-least-goal
 from Rattle.position.crate.proofs.Arithmetic use eq-zero, le-true, le-false, lt-true, lt-false, not-zero, zero-val
 from Rattle.position.crate.proofs.Fast use hi-duration
 from Rattle.position.specs use Accepted, Capacity, Checked, Decision, Duration, Feasibility, Finite, Limits, Reaches, Timing, ZeroDistance,
-    Inputs, OnOk,
+    Inputs, OnOk, OnOk1, Least, Optimal, RealFeasibility,
     Request, l_hi, l_lo, t_hi, t_lo, zero
 from RattleFloats.Ieee use Float
 use RattleFloats.Ieee as F
@@ -230,3 +234,54 @@ motion-run_case-returns-then-not-fits-clause-checked h =
     let I = checked a.d a.v a.a h.is_finite.result h.is_finite.ensures.value h.if-not-d-a.is in
     let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
     ((I, (T.0, inr T.1)), inl (h.fits.ensures.value.1 h.if-not-fits.is))
+
+-- ---- The least time (clause `least`)
+
+least-answered : (d v a t : Float) → (o : Option (Float × Float × Float)) → Duration t
+    → Feasibility t d v a o → RealFeasibility t d v a → Least d v a t (RattleGenerated.Prelude.Ok o)
+least-answered d v a t none D F R = R
+least-answered d v a t (some p) D F R = inr (D, F, R)
+
+pub motion-run_case-returns-then-t-eq0-clause-least {𝓁}
+    : motion-run_case-returns-then-t-eq0-clause-least-goal {𝓁}
+motion-run_case-returns-then-t-eq0-clause-least h =
+    let a = h.args in
+    let T = eq-zero-finite a.t h.if-t-eq0.is in
+    let still = eq-zero a.t T h.if-t-eq0.is in
+    let F = h.fastest.ensures in
+    elim h.match-fastest.branch [
+      | inl way ↦
+          let is = way.in-Ok.is in
+          rw way.value-is (inl (still,
+              (subst (λ r. OnOk (λ q. ZeroDistance a.d q × (val a.d ≡ 𝟘 → val q.0 ≡ 𝟘)) r)
+                  is F.zero_distance).1,
+              subst (λ r. OnOk1 (λ q. Optimal a.d a.v a.a q.0) r) is F.optimal))
+      | inr way ↦
+          let why = subst (λ r. Decision a.d a.v a.a r) way.in-Err.is F.decision in
+          let goal : Least a.d a.v a.a a.t
+              (RattleGenerated.Prelude.Err Rattle.position.types.TrajectoryDuration) =
+            λ _. F.real_duration in
+          rw way.value-is (subst (λ e. Least a.d a.v a.a a.t (RattleGenerated.Prelude.Err e)) (sym why.0) goal)
+    ]
+
+pub motion-run_case-returns-then-t-gt-clause-least {𝓁}
+    : motion-run_case-returns-then-t-gt-clause-least-goal {𝓁}
+motion-run_case-returns-then-t-gt-clause-least h still =
+    let t = h.args.t in
+    let T = admitted t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    absurd (not-zero t T.0 h.if-t-eq0.is still)
+
+pub motion-run_case-returns-then-not-fits-clause-least {𝓁}
+    : motion-run_case-returns-then-not-fits-clause-least-goal {𝓁}
+motion-run_case-returns-then-not-fits-clause-least h still =
+    let t = h.args.t in
+    let T = admitted t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    absurd (not-zero t T.0 h.if-t-eq0.is still)
+
+pub motion-run_case-returns-clause-least {𝓁} : motion-run_case-returns-clause-least-goal {𝓁}
+motion-run_case-returns-clause-least h =
+    let a = h.args in
+    let T = admitted a.t h.is_finite-2.result h.is_finite-2.ensures.value h.if-not-t-is_finite.is in
+    let D : Duration a.t = (T.0, T.1, lt-false t_hi a.t tt T.0 h.if-t-gt.is) in
+    let W = h.with_duration.ensures in
+    least-answered a.d a.v a.a a.t h.with_duration.result D W.feasible W.real_feasibility
