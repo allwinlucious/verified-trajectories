@@ -1,0 +1,344 @@
+-- Several joints from rest to rest: each profile of multi_axis, sampled as one joint, keeps the joint's limits
+-- and ends on its target.
+from RattleGenerated.Prelude use
+    Bool, List, Ok, Some, ℕ, ⊤, [], length, take, ◌∷◌, ◌++◌, ◌%◌, ◌<◌, ◌≡◌, ◌⊎◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.motion.specs use
+    value, mag, Size, Zero, Holds, over, a-limit, v-limit, j-limit, a-target, v-target, p-target, p-start, flag,
+    Ends-p-under, Unaccelerated, Wellformed
+from Rattle.motion.specs.Axes use
+    Near, Asked, Asks, Planned, Solved, Arrived, mirrored, own-reach, Row, Rowed, Rows, Safe, alone, reach
+from Rattle.motion.types use axes-Axis, input-Input, sample-Trajectory
+use Rattle.multi_axis.specs as M
+from Rattle.multi_axis.specs use JointV, ProfileV, Good, Good-joint, Longest, Each, Zip1
+from Rattle.position_jerk.specs use Travel, Limit
+from Rattle.motion.crate.proofs.Words use zero-of, zero-word, cleared, mag-pos, mag-neg, mag-nonneg
+from Rattle.motion.crate.proofs.Floats use word, abs-mag, from-abs
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from Rattle.motion.crate.proofs.Swept use sized
+from Rattle.motion.crate.proofs.Path use word-bits
+from Rattle.motion.crate.proofs.Knots use way
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Formed use built, cleared-finite, flag-small, good-finite, zero-finite
+from Rattle.motion.crate.proofs.Rest use Kept, Travels, core, limit-of, tighter
+from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-fits
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, leb→≤
+from Prim.Native.Nat use suc, zero, ◌^◌
+from native.List use get_elem?
+from reals.Rational.Rat use
+    ℚ, abs, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Option use some-injective
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+sides : (x : ℚ) → (Q0 ≼ x) ⊎ (x ≼ Q0)
+sides x = elim (which (leb Q0 x)) [
+    | inl yes' ↦ inl (leb→≤ Q0 x (of_path (leb Q0 x) yes'))
+    | inr no' ↦ inr (total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)))
+  ]
+
+minus : (x : ℚ) → x ≼ Q0 → mag x ≡ qneg x
+minus x h = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin h (reify atom) unfold follows in tt)
+
+-- ||y| - |z|| ≤ |y - z|
+gap : (y z b : ℚ) → Size (y ⊟ z) b → Size (mag y ⊟ mag z) b
+gap y z b h =
+    elim (sides y) [
+      | inl y0 ↦ elim (sides z) [
+        | inl z0 ↦ subst₂ (λ m n. Size (m ⊟ n) b) (sym (mag-pos y y0)) (sym (mag-pos z z0)) h
+        | inr z0 ↦
+          subst₂ (λ m n. Size (m ⊟ n) b) (sym (mag-pos y y0)) (sym (minus z z0))
+            (lin (h.0 & h.1 & y0 & z0) (reify atom) unfold follows in tt,
+             lin (h.0 & h.1 & y0 & z0) (reify atom) unfold follows in tt)
+      ]
+      | inr y0 ↦ elim (sides z) [
+        | inl z0 ↦
+          subst₂ (λ m n. Size (m ⊟ n) b) (sym (minus y y0)) (sym (mag-pos z z0))
+            (lin (h.0 & h.1 & y0 & z0) (reify atom) unfold follows in tt,
+             lin (h.0 & h.1 & y0 & z0) (reify atom) unfold follows in tt)
+        | inr z0 ↦
+          subst₂ (λ m n. Size (m ⊟ n) b) (sym (minus y y0)) (sym (minus z z0))
+            (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+      ]
+    ]
+
+-- |k| P = |k P|
+sized-product : (k P : ℚ) → Q0 ≼ P → mag k ⊠ P ≡ mag (k ⊠ P)
+sized-product k P P0 =
+    elim (sides k) [
+      | inl k0 ↦
+        ap (λ x. x ⊠ P) (mag-pos k k0) ∙ sym (mag-pos (k ⊠ P) (lin (k0 ✕ P0) (reify atom) unfold follows in tt))
+      | inr k0 ↦
+        ap (λ x. x ⊠ P) (minus k k0) ∙ ring (reify atom) (unfold alike in tt)
+        ∙ sym (minus (k ⊠ P) (lin (k0 ✕ P0) (reify atom) unfold follows in tt))
+    ]
+
+-- The size of the distance that a profile covers.
+covered : (r h c k : ℚ) → Q0 ≼ r → Q0 ≼ h → Q0 ≼ c → Travels (mag k) r h c ≡ mag (Travel r h c k)
+covered r h c k r0 h0 c0 =
+    let P = r ⊠ (r ⊞ h) ⊠ ((2 // 1) ⊠ r ⊞ h ⊞ c) in
+    let s0 : Q0 ≼ r ⊞ h = lin (r0 & h0) (reify atom) unfold follows in tt in
+    let e0 : Q0 ≼ (2 // 1) ⊠ r ⊞ h ⊞ c = lin (r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let a0 : Q0 ≼ r ⊠ (r ⊞ h) = lin (r0 ✕ s0) (reify atom) unfold follows in tt in
+    let P0 : Q0 ≼ P = lin (a0 ✕ e0) (reify atom) unfold follows in tt in
+    let is : k ⊠ P ≡ Travel r h c k = ring (reify atom) (unfold alike in tt) in
+    let split : Travels (mag k) r h c ≡ mag k ⊠ P = ring (reify atom) (unfold alike in tt) in
+    split ∙ sized-product k P P0 ∙ ap mag is
+
+-- The move from s to t in its direction.
+direction : (s t : ℚ) → way (cond (leb s t) false true) ⊠ mag (t ⊟ s) ≡ t ⊟ s
+direction s t =
+    elim (which (leb s t)) [
+      | inl yes' ↦
+        let le : s ≼ t = leb→≤ s t (of_path (leb s t) yes') in
+        let up : Q0 ≼ t ⊟ s = lin le (reify atom) unfold follows in tt in
+        ap (λ b. way (cond b false true) ⊠ mag (t ⊟ s)) yes' ∙ ap (λ x. way false ⊠ x) (mag-pos (t ⊟ s) up)
+        ∙ ring (reify atom) (unfold alike in tt)
+      | inr no' ↦
+        let le : t ≼ s = total s t (λ back. false≢true (sym no' ∙ leb_yes s t back)) in
+        let down : t ⊟ s ≼ Q0 = lin le (reify atom) unfold follows in tt in
+        ap (λ b. way (cond b false true) ⊠ mag (t ⊟ s)) no' ∙ ap (λ x. way true ⊠ x) (minus (t ⊟ s) down)
+        ∙ ring (reify atom) (unfold alike in tt)
+    ]
+
+-- From the profile's distance T' to the joint's, over the rounded distance x that multi_axis was given.
+arrives : (T' x m room more : ℚ) → Size (T' ⊟ x) room → Size (x ⊟ m) more → Size (mag T' ⊟ mag m) (room ⊞ more)
+arrives T' x m room more near off =
+    gap T' m (room ⊞ more)
+      (lin (near.0 & off.0) (reify atom) unfold follows in tt, lin (near.1 & off.1) (reify atom) unfold follows in tt)
+
+safe-of : (D tol : ℚ) (a : axes-Axis) (tr : sample-Trajectory) → tol ≺ reach D → Wellformed tr × Kept (alone a) tr tol
+    → Safe D a tr
+safe-of D tol a tr under (formed, k) =
+    (k.3, k.2.0, k.2.1, k.2.2, k.2.3, k.2.4, tighter tr (p-target (alone a)) tol (reach D) k.3 under k.2.5, k.4, k.5,
+     formed)
+
+-- One axis, whose profile misses the distance that multi_axis was given by at most `room`.
+axis-kept : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D room : ℚ)
+    → Asked a q → Good-joint q → Good q D p
+    → abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) ⊟ val q.0) ≼ room
+    → Row a p tr → Wellformed tr × Kept (alone a) tr (room ⊞ M.mag q ⊠ (1 // (2 ^ 51)))
+axis-kept a q p tr D room asked joint good close row =
+    let i = alone a in
+    let held = row.0 in
+    let kept = row.1 in
+    let d = asked.0.0 in
+    let q0-is = asked.0.1 in
+    let near = asked.0.3 in
+    let R = val p.0 in
+    let H = val p.1 in
+    let C = val p.2 in
+    let K = val p.3 in
+    let kw = to_bits p.3 in
+    let kword : kw < 2 ^ 64 = to_bits-lt binary64 p.3 kept.3 in
+    let r-is : value (to_bits p.0) ≡ R = word p.0 (good.0.0, kept.0) in
+    let h-is : value (to_bits p.1) ≡ H = word p.1 (good.0.1, kept.1) in
+    let c-is : value (to_bits p.2) ≡ C = word p.2 (good.0.2, kept.2) in
+    let k-is : value kw ≡ K = word p.3 (good.0.3, kept.3) in
+    let R0 : Q0 ≼ R = good.1.0 in
+    let H0 : Q0 ≼ H = good.1.1 in
+    let C0 : Q0 ≼ C = good.1.2 in
+    -- the limits
+    let vmax = limit-of a.limits.v_max (subst Limit asked.1 joint.1) held.2 in
+    let amax = limit-of a.limits.a_max (subst Limit asked.2 joint.2) held.3 in
+    let jmax = limit-of a.limits.j_max (subst Limit asked.3 joint.3) held.4 in
+    let V0 : Q0 ≼ v-limit i = subst (λ x. Q0 ≼ x) (sym vmax.0) (total (val a.limits.v_max) Q0 vmax.1) in
+    let A0 : Q0 ≼ a-limit i = subst (λ x. Q0 ≼ x) (sym amax.0) (total (val a.limits.a_max) Q0 amax.1) in
+    let J0 : Q0 ≺ j-limit i = subst (λ x. Q0 ≺ x) (sym jmax.0) jmax.1 in
+    let v-is : val q.1 ≡ v-limit i = ap val asked.1 ∙ sym vmax.0 in
+    let a-is : val q.2 ≡ a-limit i = ap val asked.2 ∙ sym amax.0 in
+    let j-lim : val q.3 ≡ j-limit i = ap val asked.3 ∙ sym jmax.0 in
+    let peak-j : mag K ≼ j-limit i = subst₂ (λ x y. x ≼ y) (abs-mag K) j-lim good.2.0 in
+    let peak-a : mag K ⊠ R ≼ over 5 (2 ^ 53) (a-limit i) =
+        let h : mag K ⊠ R ≼ M.loose (a-limit i) = subst₂ (λ x y. x ⊠ R ≼ M.loose y) (abs-mag K) a-is good.2.1 in
+        lin h (reify atom) unfold follows in tt in
+    let peak-v : mag K ⊠ R ⊠ (R ⊞ H) ≼ over 5 (2 ^ 53) (v-limit i) =
+        let h : mag K ⊠ (R ⊠ (R ⊞ H)) ≼ M.loose (v-limit i) =
+            subst₂ (λ x y. x ⊠ (R ⊠ (R ⊞ H)) ≼ M.loose y) (abs-mag K) v-is good.2.2 in
+        lin h (reify atom) unfold follows in tt in
+    -- the distance
+    let s = p-start i in
+    let t = p-target i in
+    let x = value d in
+    let finite : IsFinite (from_bits d) = subst IsFinite q0-is joint.0 in
+    let x-is : val q.0 ≡ x =
+        ap val q0-is ∙ sym (word (from_bits d) (finite, of_bits-fits binary64 d)) ∙ ap value (word-bits d near.0) in
+    let more = M.mag q ⊠ (1 // (2 ^ 51)) in
+    let b = room ⊞ more in
+    let T' = Travel R H C K in
+    let close' : Size (T' ⊟ x) room =
+        subst (λ y. Size (T' ⊟ y) room) x-is (from-abs (T' ⊟ val q.0) room close) in
+    let off : Size (x ⊟ (t ⊟ s)) more =
+        subst (λ y. Size (x ⊟ (t ⊟ s)) (y ⊠ (1 // (2 ^ 51))))
+          (cleared d near.0 ∙ sym (abs-mag (val q.0) ∙ ap mag x-is)) near.4 in
+    let M' = mag (t ⊟ s) in
+    let ends = arrives T' x (t ⊟ s) room more close' off in
+    let is : mag T' ≡ Travels (mag K) R H C = sym (covered R H C K R0 H0 C0) in
+    let ends' = subst (λ y. Size (y ⊟ M') b) is ends in
+    let move : way (mirrored a) ⊠ M' ≡ t ⊟ s = direction s t in
+    -- both ends are at rest
+    let none : to_bits (from_bits 0) ≡ 0 = word-bits 0 omega in
+    let rest : Zero (to_bits (from_bits 0)) = subst (λ n. Zero n) (sym none) refl in
+    let zero-fits : T (fits binary64 (from_bits 0)) = of_bits-fits binary64 0 in
+    let fit : Fit i =
+        (held.0, zero-fits, zero-fits, held.1, zero-fits, zero-fits, held.2, held.3, held.4) in
+    -- the words
+    let fj = good-finite a.limits.j_max (subst Limit asked.3 joint.3).0 held.4 in
+    let fk = cleared-finite kw (good-finite p.3 good.0.3 kept.3) in
+    let fr = good-finite p.0 good.0.0 kept.0 in
+    let fh = good-finite p.1 good.0.1 kept.1 in
+    let fc = good-finite p.2 good.0.2 kept.2 in
+    elim row.2 [
+      | inl z ↦
+        let h = z.1 in
+        let formed : Wellformed tr =
+            built tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (to_bits a.limits.j_max) 0
+              0 0 0 0 0 h omega (flag-small (mirrored a)) near.2 zero-finite zero-finite near.3 zero-finite zero-finite
+              fj zero-finite zero-finite zero-finite zero-finite zero-finite zero-finite in
+        let still : K ≡ Q0 = sym k-is ∙ zero-of kw kword z.0 in
+        let zz : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+        let nothing : Travels (mag K) R H C ≡ Travels (j-limit i) Q0 Q0 Q0 =
+            ap (λ y. Travels y R H C) (ap mag still ∙ mag-pos Q0 zz) ∙ ring (reify atom) (unfold alike in tt) in
+        (formed,
+          core i tr fit refl (rest, rest) rest rest (j-limit i) Q0 Q0 Q0 M' b (mirrored a) J0 zz zz zz
+            (mag-nonneg (t ⊟ s)) (lin tt (reify atom) unfold follows in tt)
+            (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt) A0 V0 move
+            (subst (λ y. Size (y ⊟ M') b) nothing ends')
+            h.0 h.1 h.2 (h.3 ∙ sym none) (h.4 ∙ sym none) h.5 (h.6 ∙ sym none) (h.7 ∙ sym none) (ap value h.8)
+            (ap value h.10 ∙ zero-word) (ap value h.11 ∙ zero-word) (ap value h.12 ∙ zero-word)
+            (ap value h.13 ∙ zero-word) (ap value h.14 ∙ zero-word))
+      | inr n ↦
+        let h = n.1 in
+        let formed : Wellformed tr =
+            built tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (kw % 9223372036854775808) 0
+              (to_bits p.0) (to_bits p.1) (to_bits p.2) (to_bits p.0) (to_bits p.1) h omega (flag-small (mirrored a))
+              near.2 zero-finite zero-finite near.3 zero-finite zero-finite fk zero-finite fr fh fc fr fh in
+        let size-is : value (kw % (2 ^ 63)) ≡ mag K = cleared kw kword ∙ ap mag k-is in
+        let some : Q0 ≺ mag K = subst (λ y. Q0 ≺ y) size-is (sized kw kword n.0) in
+        (formed,
+          core i tr fit refl (rest, rest) rest rest (mag K) R H C M' b (mirrored a) some R0 H0 C0
+            (mag-nonneg (t ⊟ s)) peak-j peak-a peak-v A0 V0 move ends'
+            h.0 h.1 h.2 (h.3 ∙ sym none) (h.4 ∙ sym none) h.5 (h.6 ∙ sym none) (h.7 ∙ sym none)
+            (ap value h.8 ∙ size-is)
+            (ap value h.10 ∙ r-is) (ap value h.11 ∙ h-is) (ap value h.12 ∙ c-is)
+            (ap value h.13 ∙ r-is) (ap value h.14 ∙ h-is))
+    ]
+
+axis-safe : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D : ℚ)
+    → Asked a q → Good-joint q → Good q D p → M.mag q ≼ D → Row a p tr → Safe D a tr
+axis-safe a q p tr D asked joint good long row =
+    let m0 : Q0 ≼ M.mag q = subst (λ y. Q0 ≼ y) (sym (abs-mag (val q.0))) (mag-nonneg (val q.0)) in
+    safe-of D (M.short D ⊞ M.mag q ⊠ (1 // (2 ^ 51))) a tr
+      (λ back. lin (back & long & m0) (reify atom) unfold follows in tt)
+      (axis-kept a q p tr D (M.short D) asked joint good good.4.1 row)
+
+-- The end error against the joint's own distance.
+axis-arrived : (a : axes-Axis) (q : JointV) (p : ProfileV) (tr : sample-Trajectory) (D : ℚ)
+    → Asked a q → Good-joint q → Good q D p → M.Arrives q p → Row a p tr
+    → Ends-p-under tr (p-target (alone a)) (own-reach (M.mag q))
+axis-arrived a q p tr D asked joint good there row =
+    let m0 : Q0 ≼ M.mag q = subst (λ y. Q0 ≼ y) (sym (abs-mag (val q.0))) (mag-nonneg (val q.0)) in
+    let kept = (axis-kept a q p tr D (M.own-short (M.mag q)) asked joint good there.0 row).1 in
+    tighter tr (p-target (alone a)) (M.own-short (M.mag q) ⊞ M.mag q ⊠ (1 // (2 ^ 51))) (own-reach (M.mag q)) kept.3
+      (λ back. lin (back & m0) (reify atom) unfold follows in tt) kept.2.5
+
+pub rows-arrived : (D : ℚ) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV) (trs : List sample-Trajectory)
+    → Asks as' qs → Each Good-joint qs → Zip1 (λ q p. Good q D p) qs ps → M.Zip M.Arrives qs ps
+    → Rowed as' ps trs → Arrived as' qs ps trs
+rows-arrived D [] [] [] [] _ _ _ _ _ = tt
+rows-arrived D [] [] [] (tr ∷ trs) _ _ _ _ bad = absurd bad
+rows-arrived D [] [] (p ∷ ps) trs _ _ bad _ _ = absurd bad.lower
+rows-arrived D [] (q ∷ qs) ps trs bad _ _ _ _ = absurd bad
+rows-arrived D (a ∷ as') [] ps trs bad _ _ _ _ = absurd bad
+rows-arrived D (a ∷ as') (q ∷ qs) [] trs _ _ bad _ _ = absurd bad.lower
+rows-arrived D (a ∷ as') (q ∷ qs) (p ∷ ps) [] _ _ _ _ bad = absurd bad
+rows-arrived D (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) asks joints goods there rows =
+    ((there.0, axis-arrived a q p tr D asks.0 joints.0 goods.0 there.0 rows.0),
+     rows-arrived D as' qs ps trs asks.1 joints.1 goods.1 there.1 rows.1)
+
+pub rows-safe : (D : ℚ) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV) (trs : List sample-Trajectory)
+    → Asks as' qs → Each Good-joint qs → Zip1 (λ q p. Good q D p) qs ps → Each (λ q. M.mag q ≼ D) qs
+    → Rowed as' ps trs → Rows D as' ps trs
+rows-safe D [] [] [] [] _ _ _ _ _ = tt
+rows-safe D [] [] [] (tr ∷ trs) _ _ _ _ bad = absurd bad
+rows-safe D [] [] (p ∷ ps) trs _ _ bad _ _ = absurd bad.lower
+rows-safe D [] (q ∷ qs) ps trs bad _ _ _ _ = absurd bad
+rows-safe D (a ∷ as') [] ps trs bad _ _ _ _ = absurd bad
+rows-safe D (a ∷ as') (q ∷ qs) [] trs _ _ bad _ _ = absurd bad.lower
+rows-safe D (a ∷ as') (q ∷ qs) (p ∷ ps) [] _ _ _ _ bad = absurd bad
+rows-safe D (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) asks joints goods longs rows =
+    ((rows.0, axis-safe a q p tr D asks.0 joints.0 goods.0 longs.0 rows.0),
+     rows-safe D as' qs ps trs asks.1 joints.1 goods.1 longs.1 rows.1)
+
+-- ---- Lists, for the loops of `plan_axes`
+
+pub asks-snoc : (done : List axes-Axis) (qs : List JointV) (a : axes-Axis) (q : JointV)
+    → Asks done qs → Asked a q → Asks (done ++ [ a ]) (qs ++ [ q ])
+asks-snoc [] [] a q _ one = (one, tt)
+asks-snoc [] (_ ∷ _) a q s _ = absurd s
+asks-snoc (_ ∷ _) [] a q s _ = absurd s
+asks-snoc (x ∷ done) (y ∷ qs) a q s one = (s.0, asks-snoc done qs a q s.1 one)
+
+pub rowed-snoc : (as' : List axes-Axis) (ps : List ProfileV) (trs : List sample-Trajectory)
+    (a : axes-Axis) (p : ProfileV) (tr : sample-Trajectory)
+    → Rowed as' ps trs → Row a p tr → Rowed (as' ++ [ a ]) (ps ++ [ p ]) (trs ++ [ tr ])
+rowed-snoc [] [] [] a p tr _ one = (one, tt)
+rowed-snoc [] [] (_ ∷ _) a p tr s _ = absurd s
+rowed-snoc [] (_ ∷ _) trs a p tr s _ = absurd s
+rowed-snoc (_ ∷ _) [] trs a p tr s _ = absurd s
+rowed-snoc (_ ∷ _) (_ ∷ _) [] a p tr s _ = absurd s
+rowed-snoc (x ∷ as') (y ∷ ps) (z ∷ trs) a p tr s one = (s.0, rowed-snoc as' ps trs a p tr s.1 one)
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+pub take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x
+    → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+pub take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ₙ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))
+
+pub asks-length : (as' : List axes-Axis) (qs : List JointV) → Asks as' qs → length as' ≡ length qs
+asks-length [] [] _ = refl
+asks-length [] (_ ∷ _) s = absurd s
+asks-length (_ ∷ _) [] s = absurd s
+asks-length (a ∷ as') (q ∷ qs) s = ap suc (asks-length as' qs s.1)
+
+goods-length : (D : ℚ) (qs : List JointV) (ps : List ProfileV)
+    → Zip1 (λ q p. Good q D p) qs ps → length qs ≡ length ps
+goods-length D [] [] _ = refl
+goods-length D [] (_ ∷ _) s = absurd s.lower
+goods-length D (_ ∷ _) [] s = absurd s.lower
+goods-length D (q ∷ qs) (p ∷ ps) s = ap suc (goods-length D qs ps s.1)
+
+-- What both kinds of answer say of every axis.
+pub common : (line : Bool) (qs : List JointV) (ps : List ProfileV) → Solved line qs (Ok ps)
+    → Each Good-joint qs × ((D : ℚ) × Longest qs D × Zip1 (λ q p. Good q D p) qs ps)
+common true qs ps s = (s.0.1, (s.1.0, s.1.1, s.1.2))
+common false qs ps s = (s.0.1, (s.1.0, s.1.1, s.1.2))
+
+pub answers-length : (line : Bool) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV)
+    → Asks as' qs → Solved line qs (Ok ps) → length as' ≡ length ps
+answers-length line as' qs ps asks solved =
+    let c = common line qs ps solved in
+    asks-length as' qs asks ∙ goods-length c.1.0 qs ps c.1.2
+
+pub planned-ok : (line : Bool) (as' : List axes-Axis) (qs : List JointV) (ps : List ProfileV)
+    (trs : List sample-Trajectory)
+    → Asks as' qs → Solved line qs (Ok ps) → M.All-arrive qs (Ok ps) → Rowed as' ps trs
+    → Planned as' line (Ok trs)
+planned-ok line as' qs ps trs asks solved there rowed =
+    let c = common line qs ps solved in
+    (qs, ps, c.1.0, asks, solved, c.1.1, rows-safe c.1.0 as' qs ps trs asks c.0 c.1.2 c.1.1.0 rowed,
+     rows-arrived c.1.0 as' qs ps trs asks c.0 c.1.2 there rowed)

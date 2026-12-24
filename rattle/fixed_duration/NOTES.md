@@ -11,7 +11,8 @@ is what the other phases leave of `t`, so the duration is `t` by definition.
 (`Row`), and `t` has room for the speed change (`HasRoom`): some motion of exactly `t` goes from `v0` to `vf`. Without
 `HasRoom`, standing still would be a right answer in no time when `v0` and `vf` differ by less than the tolerance. The
 position tolerance is `2⁻⁴⁶ v (t + 2⁻¹⁰²²)`, a share of what a joint at its speed limit covers, not of `d`. So a `v` far
-beyond what the joint can reach makes it coarse.
+beyond what the joint can reach makes it coarse. `Sharp` limits that: if some motion ends exactly at `d` after `t`, the row
+meets `Row` for every speed limit `w ≤ v` that the joint cannot pass in `t`, so its error is a share of `w t`.
 
 **How it is found** (`src/solve.rt`), with every comparison in the exact arithmetic of `position_jerk_state::nat`:
 
@@ -32,11 +33,16 @@ beyond what the joint can reach makes it coarse.
 | `lemmas/Words`, `Ramps`, `Climb`, `Close` | neighbouring words are close, so the neighbour of the last ramp that fits decides about all peaks, within `2⁻⁴⁷ v (t + 2⁻¹⁰²²)` |
 | `lemmas/Drive` | five numbers that add up are a motion within the limits at every instant |
 | `lemmas/Exact`, `Outcome`, `Cases`, `Start` | the exact numbers of the program mean the real ones, one lemma for each way it ends |
+| `lemmas/Sharp` | a motion never passes a speed that `a t` or `j t²` cannot reach, so the answer for `v` is also one for that speed |
 | `lemmas/Truth` | a refusal excludes every motion within the margin of the target |
 | `lemmas/Turn` | the shortest ramp and a cruise are a motion from `v0` to `vf`, so a duration has room exactly when it is not too short |
 | `lemmas/Gaps` | the same for all real durations between two binary64 numbers, for [`moving_axes`](../moving_axes/NOTES.md) |
 
 ## Tests and time
+
+[`tests/attacks/fixed_duration`](../../tests/attacks/fixed_duration/): versions of `fixed` and `moving` that stand still for a
+real move and met the contracts before `Sharp`, with proofs that it refuses them, and that both contracts refuse false
+refusals, answers to invalid input and later durations.
 
 [`tests/check_fixed_duration.py`](../../tests/check_fixed_duration.py) decides each row and each refusal exactly, on
 fractions and signs of sums of square roots. 6000 cases pass: 3725 motions, 2262 refused as

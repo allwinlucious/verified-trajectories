@@ -59,6 +59,15 @@ Guarantee 4 is there because 1 to 3 alone would let a program stand still when t
 `v0 = 0`, `vf = 7e-6` and `V = 999999999`, the speed `0` is within `2⁻⁴⁷ V ≈ 7.1e-6` of `vf`, so standing still for `T = 0`
 has guarantees 1 to 3, while the ramp to `vf` takes `8 s` with `A = J = 1e-6`.
 
+5. **A sharp end, when `D` can be met exactly.** Let `w` be a speed in `[1e-6, V]`, at least `|v0|` and `|vf|`, that the joint cannot
+   pass in `T`: `v0 + s ≤ w` and `v0 − s ≥ −w` for the speed change `s = A T` or `s = J T²`. If some motion within the limits
+   ends exactly at `D` after exactly `T`, the row keeps its guarantees with `w` in place of `V`. So its position is within
+   `2⁻⁴⁶ w (T + 2⁻¹⁰²²)` of `D` and its end speed within `2⁻⁴⁷ w` of `vf`.
+
+Guarantee 5 is there because 3 alone let a row stand still when `V` is far beyond reach: with `D = 0.05`, `v0 = vf = 0`,
+`V = 9e8`, `A = J = 1` and `T = 7000`, `2⁻⁴⁶ V T` is `0.0895`. The joint cannot pass `7000`, so by 5 the end is within
+`7e-7` of `D`. The solver already did this, and did not change.
+
 **`ErrorImpossible` is truthful, with a margin:** no motion of duration exactly `T` ends anywhere within
 `2⁻⁴⁷ V (T + 2⁻¹⁰²²)` of `D`. The margin is why it does not matter how `D` was rounded in its last digits.
 
@@ -67,8 +76,9 @@ guarantee 3. When `D` is `Far` or `Near`, but only by about the position toleran
 
 That tolerance is a share of `V T`, the furthest that a joint at its speed limit gets, and **not of `D`**. It is large
 for a joint whose `A` and `J` are so small that it never gets near `V`. With `D = 1e-6`, `v0 = vf = 0`, `V = 999999999` and
-`A = J = 1e-6`, an exact motion takes at least `3.17 s`, but `2⁻⁴⁶ V T` is `1e-6` at `T = 0.0704 s` already: from there on,
-standing still is a right answer. A `V` that the joint can reach avoids this.
+`A = J = 1e-6`, an exact motion takes at least `3.17 s`, but `2⁻⁴⁶ V T` is `1e-6` at `T = 0.0704 s` already: from there up to
+`3.17 s`, standing still is a right answer. From `3.17 s` on, an exact motion exists and guarantee 5 refuses it. A `V` that
+the joint can reach avoids this.
 
 **Why eight phases are enough.** With `v0 ≤ vf`, start from the row that ramps to `vf` at once and stays there. Raising the
 peak above `vf` moves the end continuously up to the furthest one. Waiting at `v0` before the ramp moves it back, down

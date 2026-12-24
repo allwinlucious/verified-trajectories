@@ -1,0 +1,41 @@
+-- An answer has one trajectory for each joint, and the output holds them, then zeros.
+from RattleGenerated.Prelude use Bool, List, Ok, Some, ℕ, [], length, take, ◌++◌, ◌≡◌, ◌∷◌
+from Prim.Native.Nat use suc, zero
+from Rattle.motion.specs.Axes use Planned, Rows
+from Rattle.motion.types use axes-Axis, sample-Trajectory
+from Rattle.multi_axis.specs use ProfileV
+from Rattle.motion_ffi.specs.Axes use blank, blanks
+from native.List use get_elem?, replicate, set
+from reals.Rational.Rat use ℚ
+from std.Option use some-injective
+from std.Path use ap, refl, sym
+
+rows-length : (D : ℚ) (as' : List axes-Axis) (ps : List ProfileV) (trs : List sample-Trajectory)
+    → Rows D as' ps trs → length as' ≡ length trs
+rows-length D [] [] [] _ = refl
+rows-length D [] [] (_ ∷ _) s = absurd s
+rows-length D [] (_ ∷ _) [] s = absurd s
+rows-length D [] (_ ∷ _) (_ ∷ _) s = absurd s
+rows-length D (_ ∷ _) [] [] s = absurd s
+rows-length D (_ ∷ _) [] (_ ∷ _) s = absurd s
+rows-length D (_ ∷ _) (_ ∷ _) [] s = absurd s
+rows-length D (a ∷ as') (p ∷ ps) (tr ∷ trs) s = ap suc (rows-length D as' ps trs s.1)
+
+pub planned-length : (as' : List axes-Axis) (line : Bool) (trs : List sample-Trajectory)
+    → Planned as' line (Ok trs) → length as' ≡ length trs
+planned-length as' line trs (qs, ps, D, asks, solved, longest, rows, _) = rows-length D as' ps trs rows
+
+pub blanks-are : (n : ℕ) → replicate n blank ≡ blanks n
+unfolding replicate
+blanks-are zero = refl
+blanks-are (suc n) = ap (λ zs. blank ∷ zs) (blanks-are n)
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+-- Writing the next trajectory over the first zero.
+pub placed : (ps : List sample-Trajectory) (i m : ℕ) (x : sample-Trajectory) → get_elem? ps i ≡ Some x
+    → set (take i ps ++ blanks (suc m)) i x ≡ take (suc i) ps ++ blanks m
+placed [] i m x found = absurd (none-some x i [] refl found)
+placed (y ∷ ys) zero m x found = ap (λ z. z ∷ blanks m) (sym (some-injective _ _ found))
+placed (y ∷ ys) (suc i) m x found = ap (λ zs. y ∷ zs) (placed ys i m x found)

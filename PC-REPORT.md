@@ -23,6 +23,9 @@ All nine crates proved natively on x86-64 at f71432f, before any change.
 | position_jerk_state | stands still for 2 s (d 4.76837158203125e-7, v 536870912, a 1, j 1.9073486328125e-6, rest to rest) | `arrives`, `rounded` |
 | position_jerk_state | refuses a move of exactly 7000 s (d 7000, v0 = vf = v = 1) | `rounded` |
 | position_jerk_general | stands still for 2⁻⁵ s (D 2⁻²⁰, V = A = 2²⁹, J 1, rest to rest), for `fastest` and `fastest_between` | `found`, `precise` |
+| motion `plan_axes`, ffi `motion_plan_axes` (#76) | a joint with a short move stands still: 0 to 1e-8 alone, or 0 to 0.02 next to one that moves 6e12; both modes | `Arrived` in `Planned` |
+| motion `plan` | "do not move at all, for 0 s" for every move from 0 to less than 9.9e-9, rest to rest under a jerk limit | `Arrives` in `RestSolved`, `RestKeeps` without its 1e-8 |
+| fixed_duration, moving_axes | stands still for 0.05 in 7000 s (v 9e8, a = j = 1, rest to rest), alone or as one of several joints | `Sharp` |
 | scurve (second round) | stands still for a change below 2⁻⁹⁰⁰ m/s: 0 to 2⁻⁹⁰¹ with a = j = 1, for `fastest` and for `with_duration` in 1 s | `full`, `paced`, `measured` |
 
 velocity: the end velocity may miss by 1e-8 m/s for any change. The new clauses fix the acceleration and bound the end
@@ -64,6 +67,24 @@ What is still open or loose. In the first two, every limit and target holds:
 - scurve: the spec now asks for one profile for a requested duration (longest ramps, lowest jerk), where it allowed several.
   For tiny changes over long durations the needed jerk rounds to 0 and the program uses 1e-300, so it overshoots by up to
   1.2e-293 m/s. That is in the spec now.
+
+## Third round: motion's `RestKeeps`, fixed_duration and moving_axes (branch `pc/contract-attack-2`)
+
+- motion: `plan` handed on position_jerk's `Answer` without `Arrives`, and `RestKeeps` let a motion end 1e-8 off. The wrong
+  program `stands_still` meets both old clauses. `RestSolved` now has `Arrives`, `RestKeeps` ends within `8·2⁻⁵³ |pf − p0|`,
+  and the looser branch for moving states no longer takes inputs at rest. Its old bound stays beside the new one, so no
+  statement got weaker.
+- fixed_duration and moving_axes: the end error was a share of `V T` only, also for a `V` that the joint cannot reach. `Sharp`
+  says that if some motion ends exactly on target after exactly `T`, the row meets its bounds with every lower speed limit
+  that the joint cannot pass in `T`. The proof holds for the program as it was.
+- Proved in `tests/attacks/fixed_duration/proofs/Stopped.antt`: both contracts already refused false refusals, answers to
+  invalid input, a duration later than one that all joints can make, and a row too few or too many. A row over a limit is
+  refused by `Row`; that was read, not proved separately.
+- No program changed: the shared library and the programs fixed_duration, moving_axes, multi_axis and position_jerk are
+  byte-identical to those of `pc/contract-attack`.
+- Still open, and in the spec: without an exact motion for `T`, a row may use the whole `2⁻⁴⁶ V T`. So `moving_axes` may answer
+  much earlier than any exact common duration (0.0704 s instead of 3.17 s for a move of 1e-6 with `V = 999999999`). Closing
+  this needs a change of the program: the tolerance taken from the lower of `V` and the speed that the joint can reach.
 
 ## Merge with main (810052d, with #69 and #70)
 
@@ -108,15 +129,32 @@ replaced.
   that gained names. Against this branch, it loses nothing but one such line of brake.
 - brake prints other phase times than before, as #73 intends. The other 11 programs print the same bytes on the test cases below.
 
+## Merge with main (d06ee4c6, with #75 and #76)
+
+- multi_axis is main's faster code plus `arrives`; `#[total]` was on both sides. `arrives` needed no new proof: the new searches
+  meet the same contracts as the bisections did, and the slowest axis, which now keeps its times without a search, is proved `Slowed`
+  as before.
+- `plan_axes` did need the clause. `Planned` handed on multi_axis's `answer` without its `arrives`, and its own end error was
+  `1.2e-8 + 2⁻⁴⁷ D` for the longest distance D. `tests/attacks/axes` holds a copy of `plan_axes` over the wrong `together` and
+  `straight` of `tests/attacks/multi_axis`; it is proved to meet the contract of d06ee4c6. `Planned` now ends with `Arrived`: each
+  profile meets `Arrives`, and each trajectory ends under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from its own target. The wrong answer is
+  proved to break it (`solver/proofs/Refused.antt`), for a joint that has at least `2⁻¹⁰³⁴` to go.
+- `motion_plan_axes` needs no clause of its own: `AxesCall` is stated through `Planned`, so it has the new one with it.
+- The two wrong programs of multi_axis are `#[total]` now, because `plan_axes` is.
+- No program source of main changed, except for `ensures` clauses and `#[total]`. Against main, `statements/` loses only
+  import lines that gained names. `docs/library.md` said that a joint may stay still for a move of up to 1.1e-8; corrected.
+- #75 (`translated/`, a trial in its own workspace) was not built here.
+
 ## Tests
 
-Full check of the code merged with a0bfd03f, natively in Docker:
+Full check of the code merged with d06ee4c6, natively in Docker:
 
-- `bazel build //...` (15 crates and their programs), all nine attack packages, and `.github/rattle_proofs.sh check`, which finds
+- `bazel build //...` (15 crates and their programs), all attack packages (ten there, twelve on `pc/contract-attack-2`), and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.
 - `tests/check.py --strict` on the nine one-joint programs (2,000 to 9,079 cases each) and `tests/range_test.py` on eight of them
   (all but position): no failures. The edge cases of `range_test.py`
   pass for the seven programs that have them.
+- `tests/check_axes.py` of #76 (400 joint moves and 26 refusals): no failures.
 - multi_axis 4,040 cases, fixed_duration 6,000 cases, moving_axes with the comparison to Ruckig: no failures.
 - The shared library against Ruckig's durations (`tests/check_library.py`), the Python, C++ and Rust examples, and the check for
   malformed rows: no failures.
@@ -136,12 +174,11 @@ moving-state solvers; they now also check against the move itself.
   `rounded` limits it; the program is unchanged.
 - position_jerk_general: for a very short move with large end accelerations, the error `precise` allows can be large next to
   the move. Only `found`, which is as complex as the program, fixes the answer there.
-- motion's contract does not pass the new promises on: `RestKeeps` in rattle/motion/specs/Lib.antt keeps the 1e-8 floor.
-  #72 did not change this. No attack was written.
+- motion passes on the promises of position_jerk and multi_axis, but not yet those of the other solvers. `PlainKeeps` and
+  `TrapezoidKeeps` keep a floor of `2⁻⁶⁴`.
 
 ## Not done
 
 - Hold swapped with cruise in position_jerk was checked by reading only.
-- motion and position were not attacked here; #72 holds the other session's fixes to them.
+- position, and motion's other routes, were not attacked here; #72 holds the other session's fixes to them.
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
-- fixed_duration and moving_axes, new in main, were not attacked. These and `RestKeeps` follow on another branch.

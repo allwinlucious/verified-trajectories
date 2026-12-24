@@ -8,7 +8,8 @@ AnTT. Everything is proved: no axioms, no unproved modules.
 **The promise,** `Moving`:
 
 - Every joint gets a row of [`fixed_duration`](../fixed_duration/NOTES.md) for the same `t`: within its limits at every
-  instant, on target within `2⁻⁴⁶ V (t + 2⁻¹⁰²²)`. The duration is the same number for all, not up to rounding, and it
+  instant, on target within `2⁻⁴⁶ V (t + 2⁻¹⁰²²)`, and by a share of a
+  lower speed where the joint cannot reach `V` and can meet its target exactly in `t` (`Sharp`). The duration is the same number for all, not up to rounding, and it
   is never too short for the speed change of a joint.
 - No real number that is a common duration of exact motions is at most the binary64 number just below `t`
   (`Passed qs t`). This bounds `t` on one side only. It can be earlier than every exact common duration, when each joint

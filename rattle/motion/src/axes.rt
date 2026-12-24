@@ -1,0 +1,100 @@
+#![dialect(Rattle)]
+
+// Several joints from rest to rest, planned together: multi_axis finds the profiles, and each becomes a
+// trajectory of one joint, which `sample` and `duration` read like any other.
+
+use multi_axis::solve::{straight, together, Error as Refusal, Joint};
+use position_jerk::motion::Profile;
+use ramps::input::finite;
+use ramps::nat::{at_most, constant, decode, minus, sub, times};
+
+use crate::input::{Error, Limits};
+use crate::sample::Trajectory;
+
+ghost { from Rattle.motion.specs.Axes use Near, Planned, Row };
+
+/// One joint of a joint move: it rests at `start`, then at `target`. Here `j_max` has to be finite.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Axis {
+    pub start: f64,
+    pub target: f64,
+    pub limits: Limits,
+}
+
+// Whether d is target - start within 2⁻⁵¹ of its size, compared exactly.
+#[total]
+fn near(d: u64, start: u64, target: u64) -> bool
+    ensures { result ≡ true → Near d start target }
+    ensures back { result ≡ false → ¬ (Near d start target) }
+{
+    if !finite(d) || !finite(start) || !finite(target) {
+        return false;
+    }
+    let room = times(&decode(d % 9223372036854775808), &constant(1, 51));
+    let off = sub(&decode(d), &sub(&decode(target), &decode(start)));
+    if !at_most(&off, &room) {
+        return false;
+    }
+    at_most(&minus(room), &off)
+}
+
+// The trajectory of one joint: the seven phases of its profile, from its start to its target.
+#[total]
+fn row(axis: Axis, p: Profile) -> Trajectory
+    ensures { Row axis p result }
+{
+    let k = p.k.to_bits();
+    let up = at_most(&decode(axis.start.to_bits()), &decode(axis.target.to_bits()));
+    let flip: u32 = if up { 0 } else { 1 };
+    let size = k % 9223372036854775808;
+    // A jerk of 0 moves nothing.
+    let (scale, r, h, c) = if size == 0 {
+        (axis.limits.j_max.to_bits(), 0, 0, 0)
+    } else {
+        (size, p.r.to_bits(), p.h.to_bits(), p.c.to_bits())
+    };
+    Trajectory {
+        row: 4, flip, p0: axis.start.to_bits(), v0: 0, a0: 0, pf: axis.target.to_bits(), vf: 0, af: 0,
+        j: scale, lim: 0, w0: r, w1: h, w2: c, w3: r, w4: h,
+    }
+}
+
+/// One trajectory for each joint, all of one duration up to rounding. On a line (`line`) the joints keep to the
+/// straight line between start and target; otherwise each takes its own way.
+#[total]
+pub fn plan_axes<level l>(axes: &[Axis], line: bool) -> Result<Vec<Trajectory>, Error>
+    where l >= 1, logic l
+    ensures planned { Planned axes.now line result }
+{
+    let mut joints = Vec::new();
+    for &axis in axes {
+        let start = axis.start.to_bits();
+        let target = axis.target.to_bits();
+        if !axis.start.is_finite() || !axis.target.is_finite() {
+            return Err(Error::InvalidInput);
+        }
+        let d = (axis.target - axis.start).to_bits();
+        if !near(d, start, target) {
+            return Err(Error::InvalidInput);
+        }
+        let limits = axis.limits;
+        joints.push(Joint {
+            distance: f64::from_bits(d), v_max: limits.v_max, a_max: limits.a_max, j_max: limits.j_max,
+        });
+    }
+    let answer = if line { straight(&joints) } else { together(&joints) };
+    match answer {
+        Err(Refusal::InvalidInput) => Err(Error::InvalidInput),
+        Err(Refusal::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+        Ok(profiles) => {
+            let mut out = Vec::new();
+            let mut i = 0;
+            while i < axes.len() {
+                out.push(row(axes[i], profiles[i]));
+                i += 1;
+            }
+            Ok(out)
+        }
+    }
+}
