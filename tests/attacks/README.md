@@ -64,6 +64,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
   distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
 - position answers moves below 2⁻⁷⁴ with a profile that does not move, and its contract says so. The library asks position_state
   for them. Apart from standing still, position was not attacked.
+- recovery, the newest crate, was not attacked.
 - What the `main.rt` programs parse and print is outside the proofs.
 
 ## How the folders are built

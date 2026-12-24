@@ -248,7 +248,30 @@ replaced.
 - Against main, `statements/` loses only import lines that gained names. The program sources are main's plus `ensures` clauses and
   `#[total]`.
 
+## Merge with main (e9c7535b, with #80, #81, #82 and #83; branch `pc/contract-attack-2`)
+
+- No program, contract or proof was in conflict, only `docs/progress.md`, `docs/status.toml` and the pictures made from it. Both
+  sides' entries are kept, and the pictures are made anew.
+- The wider stop of #80 keeps `stops` and `full_jerk`; both wrong brakes are still refused. `position_cli` and the other eleven
+  older programs are byte-identical to those of 30373982, except `brake_cli`, which is main's. The shared library differs: main's
+  stop, and the route of moves below 2⁻⁷⁴.
+- `docs/progress.md` on main has a line that begins with `>>>>|`, left from an earlier merge, which breaks a table row. Fixed here.
+- The new crate `recovery` (#83) was not attacked. #81 is Lean only.
+
 ## Tests
+
+After the merge with e9c7535b, natively in Docker, all without a failure: `bazel build //...`; the 14 attack packages and their ten run
+tests; `rattle_proofs.sh check` and `.github/test_rattle_proofs.sh`; all 241 unit tests; the statements of 17 crates; `check.py --strict`
+and the range tests on the nine one-joint programs, and the edge tests of the seven that have edges; multi_axis (4,040 cases),
+fixed_duration (6,000), and moving_axes and `recovery` with the comparison to Ruckig; `check_library.py` against Ruckig,
+`check_library_words.py`, `check_axes.py`, `check_controller.py`, malformed rows and stop accuracy; the library examples in C, C++,
+Python and Rust. Two failures on the way were not in the programs: a line link in `docs/lean-to-antt.md` had moved with
+`position`'s spec (fixed), and the Ruckig image on this PC was older than main's harness (built anew).
+By hand: `plan` from 0 to 2⁻⁷⁵, 2⁻¹⁰⁰ and 2⁻⁵⁰⁰ with limits 1 and no jerk limit stood still until its end before, and now is
+half way at half time.
+Not run: the CI workflow on GitHub, `tools/release.py` and the Lean proofs (#81 included).
+
+Earlier tests, before that merge:
 
 After the merge with eafd7b1c and the fixes above, natively in Docker, all without a failure: `bazel build //...`; the ten attack packages
 and their six run tests; `rattle_proofs.sh check` and `.github/test_rattle_proofs.sh`; all 215 unit tests, with the statements;
