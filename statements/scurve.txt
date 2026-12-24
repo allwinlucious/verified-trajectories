@@ -47,15 +47,18 @@ ghost { from RattleTriples.Tests use T };
   requires { specs.Inputs v0 vf a_max j_max }
   requires { specs.Duration t_f }
   ensures outcome { specs.Timed t_f v0 vf a_max j_max result }
+  ensures paced { specs.PacedResult t_f v0 vf a_max j_max result }
 #[total] pub fn fastest<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64) -> Result<Profile, Error>
   where l >= 1, logic l
   requires { specs.Inputs v0 vf a_max j_max }
   ensures outcome { specs.Fastest v0 vf a_max j_max result }
   ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
+  ensures full { specs.Full v0 vf a_max j_max result }
 #[total] pub fn run_case<level l>(v0: f64, vf: f64, a_max: f64, j_max: f64, t_f: f64) -> Result<Option<Profile
   >, Error>
   where l >= 1, logic l
   ensures answer { specs.Answer v0 vf a_max j_max t_f result }
+  ensures measured { specs.Measured (eq t_f specs.zero) v0 vf a_max j_max t_f result }
 #[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
 impl Model for Profile { ghost Value =
    { Float
@@ -352,6 +355,47 @@ Jerk m j_max up k =
   × (val j_max ≤ val m))
   ⊎ ((abs (val k) ≡ val tiny)
   × (val m ≡ 𝟘)))
+abbrev pub Full : Float → Float → Float → Float → Result (Float
+  × Float
+  × Float) motion-Error → Type 0
+Full v0 vf a j (Ok (t, r, k)) =
+  ¬ (val v0 ≡ val vf) → (abs (val k) ≡ val j)
+  × (abs (v_end (val v0) (val t) (val r) (val k) - val vf) ≤ (nat 10 * ε) * change v0 vf)
+Full v0 vf a j (Err _) =
+  Unit
+abbrev pub Paced : Float → Float → Float → Float → Float → Option (Float
+  × Float
+  × Float) → Type 0
+Paced t_f v0 vf a j none =
+  Unit
+Paced t_f v0 vf a j (some (t, r, k)) =
+  ¬ (val v0 ≡ val vf) → ((𝟙 - ε) * ramp_limit t_f a j ≤ val r)
+  × (val r ≤ (𝟙 + ε) * ramp_limit t_f a j)
+  × ((q : ℚ)
+  × (abs (q * (val r * (val t_f - val r)) - change v0 vf) ≤ (nat 4 * ε) * change v0 vf)
+  × ((abs (val k) ≡ fl binary64 q)
+  ⊎ ((abs (val k) ≡ val j)
+  × (val j ≤ fl binary64 q))
+  ⊎ ((abs (val k) ≡ val tiny)
+  × (fl binary64 q ≡ 𝟘))))
+abbrev pub PacedResult : Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error → Type 0
+PacedResult t_f v0 vf a j (Ok found) =
+  Paced t_f v0 vf a j found
+PacedResult t_f v0 vf a j (Err _) =
+  Unit
+abbrev pub Measured : Bool → Float → Float → Float → Float → Float → Result (Option (Float
+  × Float
+  × Float)) motion-Error → Type 0
+Measured true v0 vf a j t_f (Ok none) =
+  Unit
+Measured true v0 vf a j t_f (Ok (some p)) =
+  Full v0 vf a j (Ok p)
+Measured true v0 vf a j t_f (Err _) =
+  Unit
+Measured false v0 vf a j t_f r =
+  PacedResult t_f v0 vf a j r
 abbrev pub Accepts : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
 Accepts n d a j t r =
   (𝟘 ≤ r)
