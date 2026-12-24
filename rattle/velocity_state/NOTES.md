@@ -67,6 +67,10 @@ spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
 
 ## Running time
 
+With the present numbers of [`ramps`](../ramps/NOTES.md#arithmetic), on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), a call takes 6.3 µs on
+average on 300 generated cases (10.3 µs with the former ones) and 5.1 µs on 300 cases of the whole range (15.9 µs). The output
+is byte-identical on 63,670 cases. The rest of this section was measured before that.
+
 End to end, including reading and writing text, on the 20,310 generated cases:
 
 | Where measured | Before | Now | Ruckig harness |

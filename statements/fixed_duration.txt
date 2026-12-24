@@ -86,20 +86,23 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 
 == rattle/position_jerk_state/src/check.rt
 #![dialect(Rattle)]
-use crate::nat::{ D, at_most, constant, decode, minus };
+use ramps::nat::{ D, at_most, constant, decode, minus };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
-== rattle/position_jerk_state/src/nat.rt
+== rattle/ramps/src/nat.rt
 #![dialect(Rattle)]
-ghost { from Rattle.position_jerk_state.specs use number };
+use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
 use std::marker::Model;
+ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
 ghost
   { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-#[derive(Drop)] #[total] pub struct D { p: Vec<u64>, n: Vec<u64>, r: u64, e: u64, ghost within: { r ≤ e }, }
+#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
+  { (up ≤ e)
+  × (down ≤ e) }, }
 impl Model for D { ghost Value =
    { ℚ
   × ℕ }; ghost D =
-   { λ p n r e. (specs.dyad p n r, e) }; }
+   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
 
 == rattle/fixed_duration/lemmas/Cases.antt
 from Prim.Native.Nat use ℕ, ◌^◌
@@ -5126,7 +5129,6 @@ from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as �
 from Rattle.position_jerk_state.specs.Motion use Optimal, TooLong
 from Rattle.position_jerk_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.Option use Option, none, some
-from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
@@ -5137,17 +5139,6 @@ pub mod Checks
 pub from Rattle.position_jerk_state.specs.Checks use Physical
 pub mod Motion
 use reals.Rational.Rat as Q
-abbrev pub digits : List ℕ → ℕ
-digits [] =
-  0
-digits (x ∷ xs) =
-  digits xs * 18446744073709551616 + x
-abbrev pub number : List ℕ → ℕ
-number xs =
-  digits (reverse xs)
-abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
-dyad p n e =
-  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
 abbrev pub magnitude : ℕ → ℚ
 magnitude bits =
   let exp =
@@ -5327,8 +5318,7 @@ RampPicked d v0 vf a j cap search vi r h =
   × BracketLin j a 0 top full
   × Last d v0 vf a j cap search (λ x. riseAt vi j x) 0 (full + 1) r
   × ((Last d v0 vf a j cap search (λ x. holdAt vi j r x) 0 top h
-  × ((r ≡ full)
-  ⊎ (small ≼ value r)))
+  × (r ≡ full))
   ⊎ ((r < full)
   × (h ≡ 0)))
 abbrev pub CruiseLast : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → Type 0
@@ -5458,7 +5448,9 @@ Settled d v0 vf v a j cap search r1 h1 r2 h2 h =
   ⊎ (Q.neg v ≼ vf ⊞ vf)))
   ⊎ ((r1 < top)
   × (small ≼ value r1)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h)
+  × Last d v0 vf a j cap search (λ x. holdAt v0 j r1 x) 0 top h
+  × (¬ (Q.neg v ≼ vf ⊞ vf))
+  × (¬ (Floor v0 v j r1 h1 r2 h2)))
 abbrev pub Words : Type 0
 Words =
   ℕ
@@ -5471,13 +5463,10 @@ total r1 h1 c r2 h2 =
   value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
-  ((Q.neg v ≼ vf ⊞ vf)
-  ⊎ Floor v0 v j p.0 p.1 p.3 p.4
-  ⊎ (value p.0 ≺ small)
-  ⊎ ((small ≼ value p.0)
-  × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
-  × RampPicked d v0 vf a j cap search v0 p.0 p.1
+  (h1 : ℕ)
+  × RampPicked d v0 vf a j cap search v0 p.0 h1
   × RampPicked d v0 vf a j cap search vf p.3 p.4
+  × Settled d v0 vf v a j cap search p.0 h1 p.3 p.4 p.1
 abbrev pub Out : Type 0 → Type 0 → Type 0 → (Words → Type 0) → Option Words → Type 0
 Out quick short long built none =
   long
@@ -5569,6 +5558,7 @@ Inputs d v0 vf v a j =
 abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
 Refused d v0 vf v a j =
   TooLong (F d) (F v0) (F vf) (F v) (F a) (F j)
+  × SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) none
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Answer d v0 vf v a j (Ok p) =
   Inputs d v0 vf v a j
@@ -5635,4 +5625,180 @@ TooLong d v0 vf v a j =
   ⊎ ((t : ℝ)
   × (rat (7000 // 1) < t)
   × Accurate best t))
+
+== rattle/ramps/specs/Exact.antt
+from native.Rat use den, num_down, num_up
+from RattleGenerated.Prelude use ℕ
+pub from reals.Rational.Rat use ℚ
+from reals.Rational.Rat use ◌//◌, ◌-◌ as ◌⊟◌
+from RattleOwnership.Formula use Definition, ftrue
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from std.Option use none
+abbrev pub read : Model → ℚ
+read m =
+  (number_of (left_of m) // number_of (right_of (right_of m))) ⊟ (number_of (left_of (right_of m)) // number_of
+  (right_of (right_of m)))
+abbrev pub written : ℚ → Model
+written x =
+  pair (number (num_up x)) (pair (number (num_down x)) (number (den x)))
+abbrev pub owns_nothing { 𝓁 } : Definition { 𝓁 }
+owns_nothing =
+  record { owned =
+  λ _ _. ftrue; lent =
+  λ _ _ _. ftrue; pinned =
+  none }
+
+== rattle/ramps/specs/Lib.antt
+pub mod Exact
+pub from Rattle.ramps.specs.Exact use owns_nothing, read
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+abbrev pub base : ℕ
+base =
+  18446744073709551616
+abbrev pub digits : List ℕ → ℕ
+digits [] =
+  0
+digits (x ∷ xs) =
+  digits xs * 18446744073709551616 + x
+abbrev pub signed : Bool → ℚ → ℚ
+signed minus x =
+  cond minus (Q.neg x) x
+abbrev pub scaled : Bool → List ℕ → ℕ → ℕ → ℚ
+scaled minus m up down =
+  signed minus ((digits m * base ^ up) // (base ^ down))
+abbrev pub Order : ℕ → ℕ → ℕ → Type 0
+Order x y r =
+  ((r ≡ 0)
+  × (x < y))
+  ⊎ ((r ≡ 1)
+  × (x ≡ y))
+  ⊎ ((r ≡ 2)
+  × (y < x))
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+  let exp =
+  bits / (2 ^ 52) in
+  let shift =
+  exp - 1 in
+  let mant =
+  bits - shift * 2 ^ 52 in
+  (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+abbrev pub value : ℕ → ℚ
+value bits =
+  cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+abbrev pub Low : Bool → ℚ → ℚ → Type 0
+Low false v q =
+  v ≼ q
+Low true v q =
+  (v ≺ Q.𝟘)
+  ⊎ (v ⊠ v ≼ q)
+abbrev pub High : Bool → ℚ → ℚ → Type 0
+High false v q =
+  q ≺ v
+High true v q =
+  (Q.𝟘 ≼ v)
+  × (q ≺ v ⊠ v)
+abbrev pub top : ℕ
+top =
+  4805340802404319232
+abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
+Bracket x y q root lo hi r =
+  (lo ≤ r)
+  × (r < hi)
+  × ((r ≡ lo)
+  ⊎ Low root (x ⊞ y ⊠ value r) q)
+  × ((r + 1 ≡ hi)
+  ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ
+  × ℕ
+  × ℕ) → Type 0) → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Outcome short long good none =
+  long
+Outcome short long good (some p) =
+  short
+  × good p
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Picked b c a j m q r =
+  let s =
+  (7000 // 1) ⊠ j in
+  let ramps : ℚ → Bool → (ℕ
+  × ℕ
+  × ℕ) → Type 0 =
+  λ x root p. Bracket b j x root 0 top p.0
+  × Bracket c j x root 0 top p.2 in
+  let direct =
+  m ⊞ m ⊟ b ⊟ c in
+  let w =
+  s ⊞ b ⊞ c in
+  let four =
+  (4 // 1) ⊠ q in
+  let long =
+  a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+  ((q ≼ m ⊠ m)
+  × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((m ⊠ m ≺ q)
+  × (((q ≼ a ⊠ a)
+  × Outcome ((Q.𝟘 ≼ w)
+  × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘)
+  ⊎ (w ⊠ w ≺ four)) (λ p. ramps q true p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((a ⊠ a ≺ q)
+  × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
+  × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) < 9218868437227405312
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
+  × Finite x
+  × Finite a
+abbrev pub two : ℕ → ℚ
+two n =
+  (2 ^ n) // 1
+unfoldable pub Close : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Close s m u v k x =
+  (signed s (m // 1) ⊠ two u ⊟ (k // 1) ⊠ two u ≼ x ⊠ two v)
+  × (x ⊠ two v ≼ signed s (m // 1) ⊠ two u ⊞ (k // 1) ⊠ two u)
+abbrev pub Near : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Near s m u v k x =
+  k < 2 ^ 126 → Close s m u v k x
+abbrev pub Within_two : ℕ → ℕ → ℕ → ℕ → Type 0
+Within_two x s q r =
+  (q * 2 ^ s ≤ x)
+  × (x ≤ (q + r) * 2 ^ s)
+abbrev pub Known : { A : Type 0 } → Option A → A → Type 0
+Known r x =
+  (r ≡ none)
+  ⊎ (r ≡ some x)
+abbrev pub Parts : Bool → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Parts s a i t b j d u v x =
+  (p : ℚ)
+  × (q : ℚ)
+  × (x ≡ p ⊞ q)
+  × (i < 2 ^ 126 → Close s (a * 2 ^ d) u v (i * 2 ^ d) p)
+  × Near t b u v j q
+abbrev pub Each : { A : Type 0 } → Option A → (A → Type 0) → Type 0
+Each { A } r P =
+  (x : A) → r ≡ some x → P x
 

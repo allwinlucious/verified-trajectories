@@ -2,7 +2,7 @@
 # Plans, checks and draws the demos, all in Docker.
 #     examples/run.sh rail                  one demo: rail, two_joint_arm, gantry, franka, humanoid
 #     examples/run.sh all                   all of them
-#     examples/run.sh front-page            the README's three pictures (options of shared/front_page.py)
+#     examples/run.sh front-page            the README's pictures (options of shared/front_page.py)
 #     examples/run.sh rail --check          only the checks (any option of shared/run.py works here)
 #     examples/run.sh --solve               ask the verified binaries again and record their answers for the demos
 # For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds

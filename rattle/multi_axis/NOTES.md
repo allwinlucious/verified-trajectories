@@ -17,6 +17,7 @@ axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../..
 `specs/Lib.antt` states it (`Together`, `Straight`); the build fails without the proofs, and there are no axioms or
 unproved modules.
 
+- `together` and `straight` are `#[total]`: they end on every input, without a panic. How long they take is not proved.
 - Errors: `ErrorInvalidInput` exactly for inputs outside the range. `together` returns `ErrorTrajectoryDuration`
   exactly when some axis's `T*` exceeds `7000 s`. A `straight` refusal means that no motion on the line takes
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).
@@ -24,7 +25,8 @@ unproved modules.
   relative room of `5·2⁻⁵³`, at every instant of every phase; zero end velocity and acceleration,
   never past the target and short of it by at most `1.1e-8 + 2⁻⁴⁸ D`.
 - One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
-  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may.
+  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may
+  and those with `d = 0` always do. So a move over no distance at all lasts exactly `0 s`.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 

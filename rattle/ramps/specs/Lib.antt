@@ -1,5 +1,6 @@
+pub mod Exact
+pub from Rattle.ramps.specs.Exact use owns_nothing, read
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
-from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
@@ -9,15 +10,25 @@ from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 use reals.Rational.Rat as Q
 
+-- What a 64-bit limb counts to.
+abbrev pub base : ℕ
+base = 18446744073709551616
+
+-- The number that limbs stand for, the least one first.
 abbrev pub digits : List ℕ → ℕ
 digits [] = 0
 digits (x ∷ xs) = digits xs * 18446744073709551616 + x
 
-abbrev pub number : List ℕ → ℕ
-number xs = digits (reverse xs)
+abbrev pub signed : Bool → ℚ → ℚ
+signed minus x = cond minus (Q.neg x) x
 
-abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
-dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+-- ± m 2^(64 up) / 2^(64 down)
+abbrev pub scaled : Bool → List ℕ → ℕ → ℕ → ℚ
+scaled minus m up down = signed minus ((digits m * base ^ up) // (base ^ down))
+
+-- 0, 1 or 2 for less, equal or more.
+abbrev pub Order : ℕ → ℕ → ℕ → Type 0
+Order x y r = ((r ≡ 0) × (x < y)) ⊎ ((r ≡ 1) × (x ≡ y)) ⊎ ((r ≡ 2) × (y < x))
 
 -- Decode the sign, biased exponent and significand directly from a binary64 word.
 abbrev pub magnitude : ℕ → ℚ
@@ -77,6 +88,36 @@ Limit x =
     let low = 4722366482869645 // 4722366482869645213696 in
     (low ≼ value x) × (value x ≺ 1000000000 // 1)
 
--- A value x with |x| at most the value of the word a.
+-- A number x with |x| at most the number a. Both words are finite: `value` reads the words of ∞ and
+-- NaN as numbers too (2^1024 and more), and such a word is neither within a bound nor a bound.
 abbrev pub Within : ℕ → ℕ → Type 0
-Within x a = (Q.neg (value a) ≼ value x) × (value x ≼ value a)
+Within x a = (Q.neg (value a) ≼ value x) × (value x ≼ value a) × Finite x × Finite a
+
+-- For the enclosures of src/near.rt: x is off ± m 2^u / 2^v by at most k 2^u / 2^v.
+abbrev pub two : ℕ → ℚ
+two n = (2 ^ n) // 1
+
+unfoldable pub Close : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Close s m u v k x =
+    (signed s (m // 1) ⊠ two u ⊟ (k // 1) ⊠ two u ≼ x ⊠ two v)
+    × (x ⊠ two v ≼ signed s (m // 1) ⊠ two u ⊞ (k // 1) ⊠ two u)
+
+abbrev pub Near : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Near s m u v k x = k < 2 ^ 126 → Close s m u v k x
+
+-- x lies between q and q + r, times 2^s.
+abbrev pub Within_two : ℕ → ℕ → ℕ → ℕ → Type 0
+Within_two x s q r = (q * 2 ^ s ≤ x) × (x ≤ (q + r) * 2 ^ s)
+
+-- An answer that may be missing, but is never wrong.
+abbrev pub Known : {A : Type 0} → Option A → A → Type 0
+Known r x = (r ≡ none) ⊎ (r ≡ some x)
+
+-- x is a sum of two numbers, the first ± a 2^d off by i 2^d and the second ± b off by j, in units of 2^u / 2^v.
+abbrev pub Parts : Bool → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Parts s a i t b j d u v x =
+    (p : ℚ) × (q : ℚ) × (x ≡ p ⊞ q) × (i < 2 ^ 126 → Close s (a * 2 ^ d) u v (i * 2 ^ d) p) × Near t b u v j q
+
+-- What holds of an answer where there is one.
+abbrev pub Each : {A : Type 0} → Option A → (A → Type 0) → Type 0
+Each {A} r P = (x : A) → r ≡ some x → P x
