@@ -150,7 +150,8 @@ lowest jerk, on the longest ramps.
 ## The program, for tests
 
 The binary `scurve` reads whitespace-separated lines, skips blank lines and lines whose first
-nonwhitespace character is `#`, and writes one result with the same ID per case.
+nonwhitespace character is `#`, and writes one result with the same ID per case. A line of another kind, with a column missing
+or too many, or with a number that cannot be read stops the program with an error: a skipped case would go unnoticed.
 
 ```
 in:   id jerk v0 vf a_max j_max t_f
