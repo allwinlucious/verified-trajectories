@@ -85,21 +85,27 @@ class Lock(unittest.TestCase):
         self.assertEqual(len(titles), len(set(titles)))
 
     def test_the_same_source_files_are_recorded(self):
+        self.assert_same_sources(ROOT)
+        # The specs of fixed_duration import from its lemmas.
+        record = statements.statements(ROOT)["fixed_duration"]
+        self.assertIn("== rattle/fixed_duration/lemmas/Ramps.antt\n", record)
+
+    def assert_same_sources(self, root):
         """Every source file of every crate, as when each record had the texts of its dependencies too. Only lemmas
         that no contract imports may be left out."""
-        sources = {p.relative_to(ROOT).as_posix()
+        sources = {p.relative_to(root).as_posix()
                    for pattern in ("src/**/*.rt", "specs/**/*.antt", "lemmas/**/*.antt", "proofs/Impls.antt",
-                                   "proofs/Impls/**/*.antt") for p in ROOT.glob(f"rattle/*/{pattern}")}
-        recorded = {title for record in statements.statements(ROOT).values()
+                                   "proofs/Impls/**/*.antt") for p in root.glob(f"rattle/*/{pattern}")}
+        recorded = {title for record in statements.statements(root).values()
                     for title in re.findall(r"^== (rattle/\S+\.(?:rt|antt))$", record, re.M)}
         self.assertEqual(recorded - sources, set())
         left_out = sources - recorded
         self.assertEqual({file for file in left_out if file.split("/")[2] != "lemmas"}, set())
-        contracts = "".join((ROOT / file).read_text() for file in sources if file.split("/")[2] != "lemmas")
+        contracts = "".join((root / file).read_text() for file in sources if file.split("/")[2] != "lemmas")
         for crate in {file.split("/")[1] for file in left_out}:
-            self.assertNotIn(f"{crate}.specs.Lemmas", contracts)
-        # The specs of fixed_duration import from its lemmas.
-        self.assertIn("rattle/fixed_duration/lemmas/Ramps.antt", recorded)
+            build = (root / "rattle" / crate / "BUILD.bazel").read_text()
+            for name in re.findall(r'\bname = "(\w+)"', build):  # Its library's, which need not be the folder's.
+                self.assertNotIn(f"Rattle.{name}.specs.Lemmas", contracts)
 
     def test_weakened_bound(self):
         report = self.assert_fails(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best", "velocity", PATTERN, *OVER)
@@ -206,28 +212,38 @@ class Lock(unittest.TestCase):
         self.assert_fails("rattle/fixed_duration/lemmas/Ramps.antt", "\nhold ", "\nheld ", "fixed_duration",
                           "moving_axes")
 
-    def assert_lemma(self, recorded):
-        """A change to the planted lemma velocity/lemmas/Extra is refused, or passes as proof does."""
-        self.edit("rattle/velocity/lemmas/Extra.antt", "extra = 1", "extra = 2")
-        self.assertEqual(self.failing()[0], {"velocity"} if recorded else set())
-        self.edit("rattle/velocity/lemmas/Extra.antt", "extra = 2", "extra = 1")
+    def plant_lemma(self, crate):
+        self.plant(f"rattle/{crate}/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+
+    def assert_lemma(self, recorded, crate="velocity"):
+        """A change to the planted lemma of the crate is refused, or passes as proof does."""
+        self.edit(f"rattle/{crate}/lemmas/Extra.antt", "extra = 1", "extra = 2")
+        self.assertEqual(self.failing()[0], {crate} if recorded else set())
+        self.edit(f"rattle/{crate}/lemmas/Extra.antt", "extra = 2", "extra = 1")
 
     def test_lemmas_that_no_contract_imports_are_left_out(self):
-        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        self.plant_lemma("velocity")
         self.assertEqual(self.failing()[0], set())
-        self.plant(LIB, "pub mod Lemmas\n")  # Which lists the folder and imports nothing from it.
+        self.plant(LIB, "pub mod Lemmas\n")  # Which, with the next, lists the folder and imports nothing from it.
+        self.plant("rattle/velocity/specs/Lemmas.antt", "-- The lemmas.\npub mod Extra\n")
+        self.plant(LIB, "from Rattle.core.specs.Lemmas.Auto use auto\n")  # Rattle's lemmas, not the crate's.
         self.plant("rattle/velocity/proofs/Lib.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
         self.update()
         self.assert_lemma(recorded=False)
 
     def test_every_way_to_import_a_lemma(self):
-        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        self.plant_lemma("velocity")
         use = "from Rattle.velocity.specs.Lemmas.Extra use extra\n"
         ghost = "ghost { from Rattle.velocity.specs.Lemmas.Extra use extra };\n"
         for name, file, text in (
                 ("its own spec", LIB, use),
                 ("a spec of another crate", "rattle/velocity_state/specs/Lib.antt", use),
                 ("a short name", LIB, "use Lemmas.Extra as E\n"),
+                ("an alias", LIB, "use Rattle.velocity as V\nfrom V.specs.Lemmas.Extra use extra\n"),
+                ("an alias that is another crate's name", LIB,
+                 "use Rattle.velocity as ramps\nfrom ramps.specs.Lemmas.Extra use extra\n"),
+                ("a definition in the folder's list, by a short name", "rattle/velocity/specs/Lemmas.antt",
+                 "pub mod Extra\nfrom Extra use extra\nabbrev pub same : ℕ\nsame = extra\n"),
                 ("a trait member", "rattle/velocity/proofs/Impls.antt", use),
                 ("a ghost import of a source", MOTION, ghost),
                 ("a clause", MOTION, "pub fn more() requires { specs.Lemmas.Extra.extra ≡ 1 } {}\n")):
@@ -241,14 +257,41 @@ class Lock(unittest.TestCase):
                 self.update()
                 self.assert_lemma(recorded=False)
 
+    def test_a_lemma_of_a_library_that_is_not_named_as_its_folder(self):
+        """ffi's library is motion_ffi, so its modules are Rattle.motion_ffi."""
+        self.plant_lemma("ffi")
+        self.plant("rattle/ffi/specs/Lib.antt", "from Rattle.motion_ffi.specs.Lemmas.Extra use extra\n")
+        self.update()
+        self.assert_lemma(recorded=True, crate="ffi")
+        self.assert_same_sources(self.root)
+
     def test_a_lemma_that_an_imported_lemma_imports(self):
-        self.plant("rattle/velocity/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
+        self.plant_lemma("velocity")
         self.plant("rattle/ramps/lemmas/Over.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
         self.update()
         self.assert_lemma(recorded=False)
         self.plant("rattle/velocity_state/specs/Lib.antt", "from Rattle.ramps.specs.Lemmas.Over use extra\n")
         self.update()
         self.assert_lemma(recorded=True)
+
+    def test_what_main_names_in_a_program_without_a_library(self):
+        """A constant or a type that only main.rt names, in no signature."""
+        self.plant("rattle/app/BUILD.bazel", 'rattle_binary(name = "app")\n')
+        self.plant("rattle/app/src/main.rt", "mod api;\nfn main() { api::run(api::LIMIT, api::Cap::new()); }\n")
+        self.plant("rattle/app/src/api.rt", "pub const LIMIT: u64 = 10;\npub struct Cap { most: u64 }\n"
+                                            "pub fn run(limit: u64, cap: u8) {}\n")
+        self.update()
+        for old, new in (("= 10;", "= 999;"), ("most: u64", "most: u8")):
+            with self.subTest(old):
+                self.edit("rattle/app/src/api.rt", old, new)
+                self.assertEqual(self.failing()[0], {"app"})
+                self.edit("rattle/app/src/api.rt", new, old)
+
+    def test_a_crate_with_the_name_of_the_commit_record(self):
+        self.plant("rattle/rattle/BUILD.bazel", 'rattle_library(name = "rattle")\n')
+        self.plant("rattle/rattle/src/lib.rt", "pub fn weak() {}\n")
+        with self.assertRaisesRegex(ValueError, "name of the pinned commit's record"):
+            statements.statements(self.root)
 
     def test_added_items(self):
         """A public function, method or macro that no program calls is part of what a library offers."""

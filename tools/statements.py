@@ -4,11 +4,10 @@
     python tools/statements.py update    # rewrites statements/, which is also how a merge conflict there is solved
 
 Each text is recorded once: statements/CRATE.txt has the crates that a crate of rattle/ depends on, its Bazel file and
-what is taken from its own files, and rattle.txt the Rattle commit. From the .rt files of it and of those below it, a
-library (with a lib.rt) takes the public items of its sources, functions and methods by their headers (signature and
-contract), and types, constants, traits and impls; a program without one takes the headers in the modules that `main.rt`
-calls; both take the types and models these name. All of specs/ is recorded, and lemmas/ where a contract imports from
-it (else it is proof). Only tokens count, not comments or layout. An item of an unknown form, such as a macro, is whole.
+what is taken from its own files, and rattle.txt the Rattle commit. From the .rt files of it and below it, a library
+(with a lib.rt) takes its public items, functions by their headers (signature and contract), and a program without one
+the headers in the modules that `main.rt` calls; both take the types and models these name. All of specs/ is recorded,
+and lemmas/ where a contract imports from it (else it is proof). Comments and layout are dropped.
 
 Not covered: what main.rt does around the call (which arguments it passes, what it prints), function bodies and private
 contracts (the proofs cover those), Rattle and AnTT beyond the pinned commit, and the specs/*.md text. The lock guards
@@ -406,19 +405,19 @@ def with_dependencies(root, crate):
 def statements(root):
     """The record of each crate and of the Rattle commit, as {name: text}."""
     rattle = root / "rattle"
+    if "rattle" in crates(root):
+        raise ValueError("rattle: a crate cannot have the name of the pinned commit's record")
     sources = {p: read(p) for c in crates(root) for p in sorted(rattle.glob(f"{c}/src/**/*.rt"))}
     specs = {p: antt(p.read_text()) for c in crates(root)
              for pattern in ("specs/**/*.antt", "lemmas/**/*.antt", "proofs/Impls.antt", "proofs/Impls/**/*.antt")
              for p in sorted(rattle.glob(f"{c}/{pattern}"))}
 
-    # A crate takes `mine`, places of items in the .rt files of it and of the crates below it. Each item is recorded
-    # once, with the crate that has its file.
+    # A crate takes `mine`, places of .rt items in it and below it. Each item is recorded once, with its file's crate.
     chosen, called, types = {}, {}, ("struct", "enum", "const", "static", "type", "trait")
     for crate in crates(root):
         closure = with_dependencies(root, crate)
         modules = {p: found for p, found in sources.items() if p.relative_to(root).parts[1] in closure}
-        unread = [p.name for p in rattle.glob(f"{crate}/src/**/*") if p.is_file() and p.suffix != ".rt"]
-        if unread:
+        if unread := [p.name for p in rattle.glob(f"{crate}/src/**/*") if p.is_file() and p.suffix != ".rt"]:
             raise ValueError(f"{crate}: only .rt sources can be recorded, not {unread}")
         main, library = rattle / crate / "src/main.rt", rattle / crate / "src/lib.rt"
         roots = [path for path in (library, main) if path in modules]
@@ -428,10 +427,8 @@ def statements(root):
         mine = {path: {n for n, i in enumerate(modules[path]) if kind(i)[0] in ("inner", "mod")} for path in roots}
         calls = set()
         if main in modules:
-            # main.rt: its theorem, and the names it takes from the crate's other modules, which are
-            # its own or those of the crate's library.
-            text = " ".join(t for i in modules[main] for t in i if not isinstance(t, Block))
-            text = re.sub(rf"\b{crate} :: ", "", text)
+            # main.rt: its theorem, and the names it takes from the crate's other modules, its own or its library's.
+            text = re.sub(rf"\b{crate} :: ", "", " ".join(t for i in modules[main] for t in i if not isinstance(t, Block)))
             found = re.findall(r"\b(\w+) :: (?:\{ ([\w , ]+?) \}|(\w+))", text)
             calls = {(module, n) for module, group, name in found if module in local
                      for n in re.findall(r"\w+", group or name)}
@@ -439,21 +436,19 @@ def statements(root):
             if not entries:
                 raise ValueError(f"{crate}: main.rt names no module of the crate")
             mine[main] |= {n for n, i in enumerate(modules[main]) if kind(i)[:2] == ("fn", "main")}
-            called[main] = "calls " + ", ".join(sorted(f"{m}::{n}" for m, n in calls))
+            called[main] = ["calls " + ", ".join(sorted(f"{m}::{n}" for m, n in calls))]
         if library in modules:
             entries = [path for path in modules if path.is_relative_to(rattle / crate) and path != main]
-        # What these files offer: public functions, impls, modules and, in a library, public types and constants.
-        public = ("fn", *types) if library in modules else ("fn",)
+        public = ("fn", *types) if library in modules else ("fn",)  # Offered too: impls and modules.
         for path in entries:
             mine.setdefault(path, set()).update(n for n, i in enumerate(modules[path]) if kind(i)[0] in (
                 "impl", "other", "mod") or kind(i)[0] in public and kind(i)[2])
             known = {kind(i)[1] for i in modules[path] if kind(i)[0] != "fn" or kind(i)[2]}
-            missing = sorted(n for m, n in calls if m == path.stem and n not in known)
-            if missing:
+            if missing := sorted(n for m, n in calls if m == path.stem and n not in known):
                 raise ValueError(f"{crate}: main.rt calls {path.stem}::{missing}, which is no public item there")
         # And the types and constants that these or the specs' imports name, and those that these name in turn.
-        named = [i for p, found in specs.items() if p.relative_to(root).parts[1] in closure
-                 for i in found if re.search(r"\btypes\b", i)]
+        named = called.get(main, []) + [i for p, found in specs.items() if p.relative_to(root).parts[1] in closure
+                                        for i in found if re.search(r"\btypes\b", i)]
         named += [promise(modules[path][n]) for path, places in mine.items() for n in places]
         names = set()
         while named:
@@ -472,28 +467,33 @@ def statements(root):
     for path, places in chosen.items():
         # The imports, ghost ones included, say what the names in a chosen file mean.
         places |= {n for n, i in enumerate(sources[path]) if kind(i)[0] in ("use", "ghost", "inner")}
-        parts = [promise(sources[path][n]) for n in sorted(places)]
-        shown[path] = "\n".join([*parts, called[path]] if path in called else parts)
+        shown[path] = "\n".join([promise(sources[path][n]) for n in sorted(places)] + called.get(path, []))
 
-    # lemmas/ is contract where a spec or a recorded .rt text imports from it, directly or through such lemmas. A
-    # `Lemmas` with no crate before it counts for the crate and all below it.
+    pin = re.search(r"RATTLE_COMMIT: *(\w+)", (root / ".github/workflows/rattle.yml").read_text()).group(1)
+    records, libraries = {"rattle": [("Rattle", pin)]}, {name: set() for name in ("core", "alloc", "std")}
+    for crate in crates(root):
+        build = (rattle / crate / "BUILD.bazel").read_text()
+        build = BAZEL.sub(lambda m: "" if m.group(2) is None else m.group(), build)
+        for name in re.findall(r'\bname *= *"(\w+)"', build):
+            libraries.setdefault(name, set()).add(crate)
+        build = "\n".join(line.strip() for line in build.splitlines() if line.strip())
+        records[crate] = [("depends on", " ".join(dependencies(root, crate))), (f"rattle/{crate}/BUILD.bazel", build)]
+    # lemmas/ is contract where a spec or a recorded .rt text imports from it, directly or through such lemmas:
+    # `Rattle.NAME.specs.Lemmas` is library NAME's (Rattle's own have no folder here), any other `Lemmas` the crate's or
+    # one below it. specs/Lemmas may also import by short names: more than `mod` lines there count the crate's lemmas/.
     texts = {p: "\n".join(found) for p, found in specs.items()}
     lemmas = {p: texts.pop(p) for p in specs if p.relative_to(root).parts[2] == "lemmas"}
     contracts = [*shown.items(), *texts.items()]
     for path, text in contracts:  # Which grows as lemmas turn out to be contract.
-        for owner in re.findall(r"(?:\b(\w+)\.specs\.)?\bLemmas\b", re.sub(r"\bmod Lemmas\b", "", text)):
-            below = [owner] if owner else with_dependencies(root, path.relative_to(root).parts[1])
-            for lemma in [p for p in lemmas if p.relative_to(root).parts[1] in below]:
-                contracts.append((lemma, lemmas[lemma]))
-                texts[lemma] = lemmas.pop(lemma)
+        crate, *where = path.relative_to(rattle).with_suffix("").parts
+        listing = where[:2] == ["specs", "Lemmas"] and any(not re.fullmatch(r"(pub )?mod \S+", i) for i in specs[path])
+        below = {crate} if listing else set()
+        for owner in re.findall(r"(?:\bRattle\.(\w+)\.specs\.)?\bLemmas\b", re.sub(r"\bmod Lemmas\b", "", text)):
+            below |= libraries[owner] if owner in libraries else set(with_dependencies(root, crate))
+        for lemma in [p for p in lemmas if p.relative_to(root).parts[1] in below]:
+            contracts.append((lemma, lemmas[lemma]))
+            texts[lemma] = lemmas.pop(lemma)
 
-    pin = re.search(r"RATTLE_COMMIT: *(\w+)", (root / ".github/workflows/rattle.yml").read_text()).group(1)
-    records = {"rattle": [("Rattle", pin)]}
-    for crate in crates(root):
-        build = (rattle / crate / "BUILD.bazel").read_text()
-        build = BAZEL.sub(lambda m: "" if m.group(2) is None else m.group(), build)
-        build = "\n".join(line.strip() for line in build.splitlines() if line.strip())
-        records[crate] = [("depends on", " ".join(dependencies(root, crate))), (f"rattle/{crate}/BUILD.bazel", build)]
     for path, text in [*sorted(shown.items()), *sorted(texts.items())]:
         records[path.relative_to(root).parts[1]].append((path.relative_to(root).as_posix(), text))
     return {name: "".join(f"== {title}\n{body}\n\n" for title, body in found) for name, found in records.items()}
