@@ -14,9 +14,11 @@ attained, the braking bound `T_stop`, and the fastest recovery written out (`Rec
 velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`, when the acceleration is
 below `a_min` and the velocity still above `v_max` once it has risen to `a_min`, when only the acceleration is
 outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
-enough (`recoveryTime_isLeast`). `Trajectories.MinDuration` gives the finite candidates of the
-minimum and discrete durations for synchronized groups with symmetric limits and no recovery, and
-`Trajectories.SyncSearch` the search among them. Section 1's envelopes, the table of its closed form and its
+enough (`recoveryTime_isLeast`). `Trajectories.DurationSearch` states the search for a least common duration among finitely many candidates, with
+a minimum duration and in whole cycles, and where the durations without a motion lie; `Trajectories.MinDuration`
+and `Trajectories.SyncSearch` are its instances for synchronized groups with symmetric limits and no recovery,
+`Trajectories.DirectionalSync` for several joints with limits per direction, and `Trajectories.DirectionalLine`
+gives the straight line of several joints under limits per direction (section 1). Section 1's envelopes, the table of its closed form and its
 optimality are proved for every state within the limits and every valid target, with an explicit test and an
 explicit motion at any given duration (`DirectionalContact`, `DirectionalRoots`, `DirectionalFixed`,
 `DirectionalClosed`); the table had one row too few and is corrected there. The explicit recovery for a narrow
@@ -162,10 +164,90 @@ constant jerk within the limit between them (`accel_phased`, `betweenBreaks_card
 states with `D = reach(T)` or `D = −reachBack(T)` (`tStar_isLeast_touch`): a duration is a row of the table exactly
 when it does (`mem_roots_iff`), so a candidate root can be checked without the quartic.
 
-Phase synchronization: along `pᵢ = p0ᵢ + uᵢ s`, an axis with `uᵢ < 0` bounds `ṡ` from above by `v_minᵢ/uᵢ` and from
-below by `v_maxᵢ/uᵢ`; likewise for acceleration.
+### Several joints
 
-Braking: from a state within the new limits, a stop exists within
+Joint `i` has its own limits `(v_minᵢ, v_maxᵢ, a_minᵢ, a_maxᵢ, jᵢ)`, a state within them that passes its
+directional condition and a target that passes its own. `Feasibleᵢ` is the set of durations of its motions and
+the common durations are `⋂ᵢ Feasibleᵢ`. Proved over the reals for any finite, nonempty set of joints
+(`lean/Trajectories/DirectionalSync.lean`).
+
+**What a program can use directly:**
+
+- **Finitely many candidates** (`candidates`, `candidates_finite`): the durations that the rows of the table
+  give, for every joint and for its mirror. A number can be checked to be one without a quartic: it joins the end
+  states of that joint with `D = reach` or `D = −reachBack` (`mem_roots_iff`).
+- **A test of one duration** (`Passes`): every joint passes the test of *The test and the motion at a given
+  duration*, which needs comparisons and square roots only. It holds at the common durations and nowhere else
+  (`passes_iff`). At a duration that passes, the motion of every joint is the one written there, with at most
+  twelve switch times (`common_motion`, `common_phased`).
+
+**The least common duration** exists and is attained (`tSync_isLeast`), and
+
+    T_S = min { T ∈ candidates | T ≥ Tᵢ* for every i, and T passes }
+
+(`tSync_isLeast_search`). It is a row of a joint that has no motion at durations just below it
+(`tSync_mem_roots`). When the largest `Tᵢ*` passes, it is `T_S` and nothing is searched (`tSync_eq_of_passes`).
+Permuting the joints changes neither the common durations nor `T_S` (`common_perm`, `tSync_perm`).
+
+**The durations without a common motion, exactly** (`notMem_iff`; `axis_notMem_iff` for one joint and its own
+rows): `T` is not common if and only if `T < T_S`, or `T` lies strictly inside a **blocked interval** `(a, b)`:
+`a < b` are both common and no duration between them is. Both ends of a blocked interval are candidates. So:
+
+- On an interval that holds no candidate, every duration passes or none does (`passes_or_not_between`). With the
+  candidates sorted, one test at each candidate and one between each two neighbours give the whole set of
+  common durations.
+- Every duration above all the candidates passes (`passes_of_candidates_lt`), and none below `T_S` does.
+- There are fewer blocked intervals than candidates (`gaps_lt`, `axis_gaps_lt`). The bound of two blocked
+  intervals for one joint (`Blocked.blocked_two`) is proved for symmetric limits at jerk limit `1` only.
+
+With a minimum duration and with a control cycle the search is that of sections 3 and 4.
+
+**The same limits in both directions** are the case `v_min = −v_max`, `a_min = −a_max` (`Limits.symmetric`):
+the motions, the validity conditions, the common durations and `T_S` are those of
+[many-axes-modes.md](many-axes-modes.md) (`motion_symmetric_iff`, `valid_symmetric`, `common_symmetric`,
+`tSync_symmetric`). The search itself is stated once, for any closed sets of durations that contain every long
+enough duration, with candidates that cover their boundary points and a test
+(`lean/Trajectories/DurationSearch.lean`: `search_common`, `search_ge`, `search_cycles`, `notMem_iff_gap`,
+`subset_or_disjoint_of_candidates`, `ncard_gaps_lt`). `SyncSearch` and `MinDuration` for symmetric limits and
+`DirectionalSync` for limits per direction are instances of it.
+
+### A straight line of several joints
+
+Phase synchronization ([many-axes-modes.md](many-axes-modes.md)): along `pᵢ = p0ᵢ + uᵢ s`, with
+`(Dᵢ, v0ᵢ, a0ᵢ, vfᵢ, afᵢ) = uᵢ · (d, σ0, α0, σf, αf)` and some `uᵢ ≠ 0`, a joint with `uᵢ < 0` bounds `ṡ` from
+above by `v_minᵢ/uᵢ` and from below by `v_maxᵢ/uᵢ`; likewise for the acceleration. The limits of the scalar
+motion `s` are, over the joints with `uᵢ ≠ 0`,
+
+    V⁻ = max min(v_minᵢ/uᵢ, v_maxᵢ/uᵢ),    V⁺ = min max(v_minᵢ/uᵢ, v_maxᵢ/uᵢ),
+    A⁻ = max min(a_minᵢ/uᵢ, a_maxᵢ/uᵢ),    A⁺ = min max(a_minᵢ/uᵢ, a_maxᵢ/uᵢ),    J = min jᵢ/|uᵢ|.
+
+Proved over the reals (`lean/Trajectories/DirectionalLine.lean`, `lineLimits`):
+
+- **A straight line of several joints is one joint with limits per direction.** Every joint keeps its limits
+  following `uᵢ` times a scalar acceleration exactly when the scalar motion keeps `(V⁻, V⁺, A⁻, A⁺, J)`
+  (`line_motion_iff`). Example (`example_direction`): `u = (1, −2)` with speeds in `[−1, 2]` and `[−2, 6]` gives
+  `V⁻ = −1` and `V⁺ = 1`; dividing the upper limits only would give `2`.
+- **When the states allow it.** The scalar state must be within the limits of the line: every joint within its
+  acceleration and speed limits now, and `uᵢ (σ0 + α0|α0|/(2J))` within the speed limits of joint `i`
+  (`within_line_iff`); and the scalar target must pass `αf ∈ [A⁻, A⁺]`, `σf ∈ [V⁻, V⁺]` and
+  `σf − αf|αf|/(2J) ∈ [V⁻, V⁺]`. This asks more than the conditions of every joint alone, because `J` is the
+  tightest jerk limit: it implies them (`valid_of_line`) and they do not imply it
+  (`PhaseSync.scalar_infeasible`). If the scalar settled speed is past a limit of the line, every straight line
+  is shorter than `|α0|/J` (`line_short`, `line_short_neg`), so a longer duration needs the fallback.
+- **Then** the least duration `T_L` of a straight line is attained and is the closed form of the scalar joint
+  (`line_isLeast`); a straight line of duration `T` exists exactly when `T` passes the test of the scalar joint
+  (`line_feasible_iff`); and joint `i` follows `uᵢ` times the motion written for the scalar joint
+  (`line_motion`).
+- **When it is as fast as the synchronized motion.** Never faster: `T_S ≤ T_L` (`tSync_le_line`). `T_L = T_S`
+  if and only if `T_S` passes the test of the scalar joint (`line_fast_iff`), and if and only if no candidate of
+  the joints below `T_L` passes the test of every joint (`line_fast_iff_candidates`): finitely many tests, with
+  no need for `T_S`. It always holds when one joint `k` sets all five limits of the line, each being the limit of
+  joint `k` divided by `u_k` (lower and upper exchanged if `u_k < 0`): then the common durations are the
+  durations of straight lines and of joint `k` alone (`common_eq_line_of_joint`, `line_fast_of_joint`).
+
+### Braking
+
+From a state within the new limits, a stop exists within
 
     T_stop = max(v_max/|a_min| + |a_min|/j,  |v_min|/a_max + a_max/j) + max(a_max, |a_min|)/j.
 
@@ -318,6 +400,10 @@ So `T = t_min` whenever `t_min` itself is feasible, and `T > t_min` only when `t
   out all of them, the result is `ErrorInvalidInput` (section 2).
 - It is `t_min` or a boundary point of a feasible set above `t_min`, so it is among `t_min` and the same finite
   candidates as the synchronized duration.
+  Proved for several joints with limits per direction, from states within the limits to valid targets
+  (`DirectionalSync.search_isLeast`): `T` exists and
+  `T = min { x ∈ {t_min} ∪ candidates | x ≥ t_min and x passes }`, with the candidates and the test of section 1,
+  *Several joints*. When `t_min` passes, `T = t_min` (`minDuration_of_passes`).
 - With `None`, it applies to each axis on its own: `Tᵢ ≥ t_min`. It does not apply to disabled axes. With no enabled
   axis, `T = t_min`.
 - With a recovery, it bounds the total: the main part is at least `max(0, t_min − T_r)`.
@@ -361,6 +447,10 @@ at or before `k δ`, and the motion if it ends after `k δ`; the result code is 
 - **Finite search:** `k` is `⌈x/δ⌉` for `x` equal to `t_min`, some `Tᵢ*`, or a right end of a blocked interval: if `k δ`
   is the least feasible multiple and `(k−1) δ` is at or above the lower bound, then `(k−1) δ` is infeasible for some
   axis, and that axis has a boundary point in `((k−1) δ, k δ]`.
+  Proved for several joints with limits per direction, for `t_min ≥ 0` and `δ > 0`
+  (`DirectionalSync.discrete_search`): `k` exists and is the least of the counts `⌈x/δ⌉`, for `x` equal to `t_min`
+  or a candidate of section 1, with `k δ ≥ t_min` and `k δ` passing the test. So a program tests one duration per
+  candidate at most.
 - With `None`, each axis gets its own `kᵢ`. With a recovery, `T_r + T_main = k δ`.
 - **Errors:** `k > 2⁵³` or `k δ > 7e3`: `ErrorTrajectoryDuration` (with `δ ≥ 1e-6` the old `k > 2⁵³` case is no
   longer reachable inside the `7e3 s` cap). Discretization without a `δ`: `ErrorInvalidInput`.
@@ -403,12 +493,16 @@ fixed, a reference checker may use a numerically converged recovery optimum with
 
 1. The one-axis theorems again with `(v_min, v_max, a_min, a_max)`: existence under the new directional conditions,
    optimality, the envelope test, the closed form in the table, both symmetries, asymmetric braking. All proved
-   with a jerk limit (section 1); without a jerk limit only velocity control is (`Velocity1D`).
+   with a jerk limit (section 1), and so are the least common duration of several joints and the straight line
+   (*Several joints*, *A straight line of several joints*); without a jerk limit only velocity control is
+   (`Velocity1D`). Open: a bound on the number of blocked intervals of one joint that does not depend on the
+   number of rows (proved for symmetric limits at jerk limit `1` only, `Blocked.blocked_two`).
 2. Recovery: the construction satisfies 1–4 with the full-`a0` bound; the least `T_r` is attained; an explicit
    profile of that duration for every case; the minimizing end state and explicit `ε_r, η_r` bounds. After `T_r`
    the limits can be kept.
 3. Minimum and discrete durations: existence, and the finite candidate sets (which needs *every boundary point is a
-   candidate root*, many-axes-modes.md).
+   candidate root*, many-axes-modes.md). Proved for symmetric limits (`SyncSearch`) and for limits per direction
+   (`DirectionalSync`), from states within the limits; after a recovery only existence is proved.
 4. The binaries: all of the above down to floating point, with exact decisions of whether a within-limit motion
    exists, of `k` and of `t_min` feasibility.
 
