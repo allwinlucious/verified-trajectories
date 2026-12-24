@@ -102,7 +102,9 @@ slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOT
 ## The library and several axes
 
 **The library's times are from before the [shared faster numbers](general-solver-speed.md#done-the-shared-faster-numbers)**,
-which its `plan` and `sample` use too. It has not been timed since.
+which its `plan` and `sample` use too, and from before the general solver tried
+[enclosures first](general-solver-speed.md#done-enclosures-first), which `plan` uses for moves between any states. It has not
+been timed since.
 
 Same PC, 7 runs, median with min–max ([data](library-speed.json), [`tools/library_speed.py`](../tools/library_speed.py)), on the motions of
 `tests/check_library.py` that have an answer. Calls from C++, no text. "Slowest" is the slowest case, not a bound.

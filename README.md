@@ -11,7 +11,7 @@ AI agents did the math, wrote the code and proved it correct. Proof checkers, no
   <img src="examples/media/banner-light.gif" width="900" alt="Four robots moving at once, each with the path of its tool: a camera carriage on a linear rail, a two-joint arm, a Franka arm moving cubes between two pedestals, and a Unitree G1 humanoid raising its arms, squatting, turning and waving">
 </picture>
 
-<sub>Joint motions planned by the proved binaries, drawn in MuJoCo without physics.
+<sub>Joint motions planned by the proved binaries (all but the Franka's fingers), drawn in MuJoCo without physics.
 [See each robot, and a gantry, up close](examples/README.md)</sub>
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
@@ -26,7 +26,7 @@ quickest move that breaks none of those limits?
 This library answers with a motion and a guarantee: **it keeps the limits, it ends on the target, and no motion within
 the limits is faster.** The guarantee is a proof about the code itself, checked by a machine. Rounding errors are part of
 it: each has a proved bound. For one joint, the duration is within
-[2 parts in 10¹⁵ of the best possible](docs/verified-code.md#how-close-to-the-least-time).
+[2 parts in 10¹⁵ of the best possible](docs/verified-code.md#how-close-to-the-least-time), plus a tiny underflow term.
 
 ## Nothing beats the blue one
 
@@ -36,7 +36,7 @@ it: each has a proved bound. For one joint, the duration is within
 </picture>
 
 One metre, with at most 1 m/s, 3 m/s² and 20 m/s³. A proved binary planned the blue move. The 240 grey ones obey the same
-limits. Some even get ahead for a moment, but those overshoot and have to come back.
+limits, up to rounding. Some even get ahead for a moment, but those overshoot and have to come back.
 
 A benchmark would stop here: 240 tried, none faster. **The [theorem](lean/Trajectories/PositionJerk1D.lean) covers every
 motion there is.** The least time is exactly 89/60 s, and the binary's answer is proved to be within 3 femtoseconds of it.
@@ -75,7 +75,7 @@ were. In [this function](rattle/position_jerk/src/motion.rt), change `6999.0` to
 allowed 7000 s could slip through, and [there is no binary](rattle/position_jerk/NOTES.md#validation).
 
 The first commit is from 20 December 2026. Four days later there were
-[twelve proved solvers](docs/verified-code.md), and a [log of who built what](docs/progress.md).
+[twelve proved solvers](docs/verified-code.md), and a [progress log](docs/progress.md).
 
 ## Proved does not mean slow
 
@@ -90,7 +90,9 @@ an independent check, through its public API. Speed on the same generated inputs
 - **Rest to rest, simple speed changes and stops: 2 to 5 times faster.** Each of these solvers does one job, while Ruckig's
   is general.
 - **Joints already in motion: no current comparison.** These four solvers have become faster since they were last timed
-  next to Ruckig, when the two for jerk-limited moves were slower than it. The most general one now takes
+  next to Ruckig. Back then, reading and writing text included, the two for jerk-limited moves took
+  [11 and 7 times as long](docs/benchmark.md#the-moving-state-binaries) as Ruckig, `position_state` 1.1 times and
+  `velocity_state` about the same. Ruckig's solver alone was likely faster than all four. The most general one now takes
   [4.4 to 7.0 µs a call](docs/general-solver-speed.md#done-enclosures-first), averaged over each kind of input on a cloud
   machine, down from 46 to 105 µs. The slowest input known takes 0.6 ms.
 - **Durations.** On [407,285 inputs](docs/ruckig-comparison.md) from the whole range that eight of the binaries accept,
@@ -192,8 +194,9 @@ fn main() {
 | **One joint, to a position** | the fastest move, from rest or in motion, with or without a jerk limit | [`position`](rattle/position/), [`position_state`](rattle/position_state/), [`position_jerk`](rattle/position_jerk/), [`position_jerk_state`](rattle/position_jerk_state/), [`position_jerk_general`](rattle/position_jerk_general/) |
 | **One joint, to a speed** | the fastest change of speed, with or without a jerk limit | [`velocity`](rattle/velocity/), [`scurve`](rattle/scurve/), [`velocity_state`](rattle/velocity_state/) |
 | **One joint, to a stop** | the fastest stop that keeps the speed, acceleration and jerk limits on the way | [`brake`](rattle/brake/) |
+| **One joint, in a given time** | a move of exactly that duration for a joint that may already move, with zero acceleration at both ends, or the answer that there is none | [`fixed_duration`](rattle/fixed_duration/) |
 | **Many joints, from rest to rest** | the fastest move in which all finish together, freely or on a straight line in joint space | [`multi_axis`](rattle/multi_axis/) |
-| **Many joints, already moving** | one common duration, at most one floating-point step later than the earliest that brings all exactly to their targets | [`moving_axes`](rattle/moving_axes/), [`fixed_duration`](rattle/fixed_duration/) |
+| **Many joints, already moving** | one common duration, at most one floating-point step later than the earliest that brings all exactly to their targets | [`moving_axes`](rattle/moving_axes/) |
 
 The library covers the first two rows. The others are separate proved solvers, with text programs around them.
 

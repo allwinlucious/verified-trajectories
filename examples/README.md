@@ -48,7 +48,8 @@ Each run plans the motion, checks it, writes the results to the demo's `checks.j
 - `media/banner`: four of the demos in one row. Each runs a whole number of times in one loop, and is played slower where
   that takes it (by up to 11 %), never faster.
 - `media/race` ([`shared/race.py`](shared/race.py)): the blue move is a recorded answer of `position_jerk`. The 240 grey ones
-  are made up in ordinary Python, and each is checked exactly: it keeps the limits and ends at rest on the target.
+  are made up in ordinary Python, and each is checked in exact arithmetic: it keeps the limits
+  and ends at rest on the target, to within 10⁻⁹.
 - `media/fastest` ([`shared/fastest.py`](shared/fastest.py)), for [the math page](../docs/math.md): the same blue move, and
   three attempts in red, also ordinary Python.
 - `media/rail-profile`, for [the rail's page](rail/README.md).

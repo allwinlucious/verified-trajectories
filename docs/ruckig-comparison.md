@@ -75,7 +75,8 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 - **Speed for moving states: no current comparison.** In the [full benchmark](benchmark.md#the-moving-state-binaries) the
   versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
   end, text included, and `velocity_state` and `position_state` about as long. All four have
-  [become faster](general-solver-speed.md#done-enclosures-first) since and were not timed next to Ruckig again.
+  become faster since ([general solver](general-solver-speed.md#done-enclosures-first),
+  [the other three](general-solver-speed.md#done-the-shared-faster-numbers)) and were not timed next to Ruckig again.
 
 ## Where Ruckig differs from the spec
 
