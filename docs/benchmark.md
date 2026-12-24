@@ -105,8 +105,8 @@ proved programs with `o3 = True`, solver only, 9 runs in turn on one rented x86-
 |---|---:|---:|
 | Stop, ordinary limits | 57.4 ns (55.9–61.5) | 58.2 ns (57.5–64.0) |
 | In the first ramp of a stop | 44.2 ns (42.8–51.7) | 44.2 ns (43.5–47.6) |
-| In its hold, at full deceleration | 63.6 µs (62.5–70.9) | 47.1 ns (46.2–53.2) |
-| In its last ramp | 42.9 µs (42.4–44.2) | 59.2 ns (58.8–61.6) |
+| In its hold, at full deceleration | 63.6 µs (62.4–70.9) | 47.1 ns (46.2–53.2) |
+| In its last ramp | 42.9 µs (42.4–44.2) | 59.2 ns (58.8–61.5) |
 
 The inputs are `python tests/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
 

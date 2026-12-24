@@ -115,7 +115,7 @@ a small move, because the first alone would also permit an answer that does not 
 | `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | position within `2⁻⁴⁴·max(\|v0\|·T, \|vf\|·T, D)`, plus underflow; never faster than four times what that asks for |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
-So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴`
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁷⁴` (and, only at the edge of underflow, for `fixed_duration` and `moving_axes`: up to `2⁻¹⁰⁰⁴` of the duration)
 (`5.3e-23`), and the program gives that answer. The library's `plan` asks `position_state` for such moves instead. In the library, `plan_axes` and
 `stop` pass the bounds of the last column on, and so does `plan` for each solver that it asks. Wrong programs that met the
 contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
