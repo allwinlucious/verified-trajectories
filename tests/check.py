@@ -24,7 +24,7 @@ from common import (
     A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
     KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_MARGIN, POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
+    POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
     T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
@@ -135,7 +135,8 @@ def position_result(case, status, fields):
     require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
     if requested:
         require(t == requested, "duration differs from request")
-        require(d <= POSITION_MARGIN * room, "accepted a duration below the feasibility margin")
+        # Item 5 allows a margin, but the spec's range status says the crate decides D ≤ C exactly.
+        require(d <= room, "accepted a duration that the distance does not fit")
     if d == 0:
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
     require(0 <= k <= a_max, "acceleration over limit")
@@ -361,23 +362,21 @@ def check(*args):
 
 def read_velocity_cases(path):
     cases = {}
-    for line in open(path):
-        if line.startswith("#") or not line.strip():
-            continue
-        i, kind, *xs = line.split()
+    for lineno, (i, kind, *xs) in rows(path, skip_input_comments=True):
+        require(i not in cases, f"{path}:{lineno} ({i}): duplicate case ID")
         cases[i] = (kind, *map(float, xs))
     return cases
 
 
 def read_velocity_results(path, cases, ruckig):
     out = {}
-    for line in open(path):
-        if line.startswith("#") or not line.strip():
-            continue
-        i, status, t, a, v_end = line.split()
+    for _, (i, status, *tokens) in rows(path, skip_input_comments=True):
+        require(len(tokens) == 3, f"{path} ({i}): incorrect output width")
+        require(i in cases, f"{path} ({i}): unexpected result ID")
+        require(i not in out, f"{path} ({i}): duplicate result ID")
         if not ruckig and status not in ("ok", "none", *ERRORS):
             raise ValueError(f"unknown status {status!r} for case {i}")
-        t, a, v_end = float(t), float(a), float(v_end)
+        t, a, v_end = map(float, tokens) if ruckig else numbers(tokens)
         if ruckig:
             ok = int(status) >= 0
             kind, *_, t_f = cases[i]
@@ -415,6 +414,10 @@ def check_velocity_results(cases, results):
             continue
         ok, t, a, v_end, code, *status = results[i]
         status = status[0] if status else None
+        if status not in (None, "ok"):
+            r.check("rows: a case without a profile reports three zeros", not any((t, a, v_end)), i, f"{t} {a} {v_end}")
+        elif status == "ok":
+            r.check("rows: v_end = v0 + a·t in f64", v_end == v0 + a * t, i, f"v_end={v_end!r}")
         if code is None:
             want = velocity_error(kind, v0, vf, a_max, a_min, t_f)
             if want is not None or status in ERRORS:
@@ -434,7 +437,8 @@ def check_velocity_results(cases, results):
             r.check("fastest 1: returns a profile", ok, i, f"code={code} T*={float(ts):.6g}")
             if not ok:
                 continue
-            within = a_min <= a <= a_max or t == 0
+            # Ruckig reports no acceleration for an empty profile; the spec asks for one within the limits.
+            within = a_min <= a <= a_max or t == 0 and code is not None
             r.check("fastest 2: a_min ≤ a ≤ a_max", within, i, f"a={a!r}")
             r.check("fastest 3: 0 ≤ t ≤ T_HI", 0 <= t <= float(T_HI), i, f"t={t!r}")
             r.check("fastest 4: |v0 + a·t − vf| < V_TOL", reach < tol, i, f"error={reach:.3g}")
