@@ -45,7 +45,7 @@ The fastest recovery of a state that falls lets the acceleration fall at full je
 | steep | `a0 > a_max`, `u ≤ 0` | `(a0 − a_max)/j` | `−u / (2 j a_max)` | `a = a_max`, `v = v_min` |
 | only the acceleration | `a0 > a_max`, `u > 0`, `w ≤ 0` | `(a0 − a_max)/j` | `0` | `a = a_max` |
 | through zero | otherwise, `w ≤ a_min²` | `(a0 + √w)/j` | `0` | `a = −√w`, `v = v_max` |
-| held | otherwise, `w > a_min²` | `(a0 − a_min)/j` | `(w − a_min²) / (2 j |a_min|)` | `a = a_min`, `v = v_max` |
+| held | otherwise, `w > a_min²` | `(a0 − a_min)/j` | `(w − a_min²) / (−2 j a_min)` | `a = a_min`, `v = v_max` |
 
 In the last two rows `w > 0`. A state that rises has the phases of its mirror image, with the acceleration rising
 at full jerk. Examples with `v_max = a_max = j = 1`, `v_min = a_min = −1`: `(2, 0)` is held, `r = 1`, `h = 0.5`,
@@ -190,8 +190,8 @@ each with a target `1000 s` of travel ahead at the velocity limit and one behind
 takes it as inside sooner; each of those runs is no earlier than the least recovery time for the limits moved out
 by the tolerance. So wherever Ruckig returned a trajectory, the trajectory is back within the limits at `T_r`, for
 either target, and never passes bounds 2 and 3: it starts with a fastest recovery in the sense of this spec. No
-run is within the limits before `T_r` (`against` fails if one that keeps bounds 2 and 3 is: that would contradict the proved least
-duration) and none after.
+run is within the limits before `T_r` and none after. `against` fails if a trajectory that keeps bounds 2 and 3 is
+within the limits sooner: that would contradict the proved least duration.
 
 Known differences:
 
