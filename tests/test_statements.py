@@ -1,6 +1,7 @@
 """The lock on the proved promises (tools/statements.py) fails on a weaker promise, and only on a change of tokens."""
 import contextlib
 import io
+import re
 import shutil
 import sys
 import tempfile
@@ -50,7 +51,9 @@ class Lock(unittest.TestCase):
         self.assertEqual(statements.differences(ROOT), [])
 
     def test_every_binary_and_library_is_recorded(self):
-        built = {p.parent.parent.name for p in ROOT.glob("rattle/*/src/main.rt")} | set(statements.LIBRARIES)
+        built = {p.parent.name for p in ROOT.glob("rattle/*/BUILD.bazel")
+                 if "rattle_library(" in p.read_text() or "rattle_binary(" in p.read_text()}
+        self.assertIn("ramps", built)
         self.assertEqual({p.stem for p in (ROOT / "statements").glob("*.txt")}, built)
 
     def test_weakened_bound(self):
@@ -81,7 +84,7 @@ class Lock(unittest.TestCase):
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub number", "abbrev pub numbers",
-                          "position_state", "velocity_state", *OVER)
+                          "ramps", "position_state", "velocity_state", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")
@@ -92,6 +95,75 @@ class Lock(unittest.TestCase):
     def test_unproved_module(self):
         self.assert_fails("rattle/velocity/BUILD.bazel", 'name = "velocity",',
                           'name = "velocity",\n    unproved = ["motion"],', "velocity")
+
+    def test_unproved_module_of_a_shared_library(self):
+        self.assert_fails("rattle/ramps/BUILD.bazel", 'name = "ramps",', 'name = "ramps",\n    unproved = ["motion"],',
+                          "ramps")
+
+    def test_dropped_claim_of_a_shared_library(self):
+        self.assert_fails("rattle/ramps/src/input.rt", "ensures back { result ≡ false → ¬ (specs.Finite x) }", "",
+                          "ramps")
+
+    def test_weakened_function_that_the_program_does_not_call(self):
+        path = self.root / "rattle/position_jerk_state/src/motion.rt"
+        head, tail = path.read_text().split("pub fn solve<", 1)
+        tail, count = re.subn(r"ensures \{.*?\n    \}\n", "ensures { ⊤ }\n", tail, count=1, flags=re.S)
+        self.assertEqual(count, 1)
+        path.write_text(head + "pub fn solve<" + tail)
+        self.assertEqual(self.failing()[0], {"position_jerk_state"})
+
+    def test_added_items(self):
+        """A public function, method or macro that no program calls is part of what a library offers."""
+        for item in ("impl Joint { pub fn weak(&self) -> f64 { self.distance } }",
+                     "impl Clone for Cap { fn clone(&self) -> Cap { loop {} } }",
+                     "pub const fn weak(x: u64) -> u64 { x }", "pub const unsafe fn weak(x: u64) -> u64 { x }",
+                     "#[unsafe(no_mangle)] extern \"C\" fn weak(x: u64) -> u64 { x }",
+                     "pub struct Weak { pub x: u64 }", "macro_rules! weak { () => { pub fn weak() {} } }",
+                     "pub fn weak() -> Few<{ 3 }> ensures { ⊤ } { few() }"):
+            with self.subTest(item):
+                path = self.root / "rattle/multi_axis/src/solve.rt"
+                text = path.read_text()
+                path.write_text(f"{text}\n{item}\n")
+                self.assertEqual(self.failing()[0], {"multi_axis"})
+                path.write_text(text)
+
+    def test_method_bodies_are_ignored_and_their_contracts_are_not(self):
+        path = self.root / "rattle/multi_axis/src/solve.rt"
+        text, method = path.read_text(), "\nimpl Joint { pub fn d(&self) -> f64 ensures { ⊤ } { self.distance } }\n"
+        path.write_text(text + method)
+        self.assertEqual(statements.main("update", self.root), 0)
+        path.write_text(text + method.replace("{ self.distance }", "{ let d = self.distance; d }"))
+        self.assertEqual(self.failing()[0], set())
+        path.write_text(text + method.replace("ensures { ⊤ } ", ""))
+        self.assertEqual(self.failing()[0], {"multi_axis"})
+
+    def test_select_and_extra_c_sources(self):
+        self.edit("rattle/velocity/BUILD.bazel", 'name = "velocity",',
+                  'name = "velocity",\n    proved = select({"//conditions:default": False}),')
+        self.edit("rattle/ffi/BUILD.bazel", "linkshared = True,", 'linkshared = True,\n    srcs = ["extra.c"],')
+        self.assertEqual(self.failing()[0], {"velocity", "ffi"})
+
+    def test_a_hash_in_a_string_hides_nothing(self):
+        build = "rattle/velocity/BUILD.bazel"
+        self.edit(build, 'name = "velocity",', 'name = "velocity", tags = ["#"],')
+        self.assertEqual(statements.main("update", self.root), 0)
+        self.assert_fails(build, 'tags = ["#"],', 'tags = ["#"], unproved = ["motion"],', "velocity")
+
+    def test_dependencies_in_any_form(self):
+        path = self.root / "rattle/position_state/BUILD.bazel"
+        text = path.read_text()
+        for form in ("'//ramps'", '"//ramps:ramps"', '"@//ramps"', '"""//ramps"""',
+                     '] + select({"//conditions:default": ["//ramps"]}) + ['):
+            with self.subTest(form):
+                path.write_text(text.replace('"//ramps"', form))
+                self.assertEqual(statements.with_dependencies(self.root, "position_state"), ["position_state", "ramps"])
+        path.write_text(text.replace('"//ramps"', '# "//ramps"'))
+        self.assertEqual(statements.with_dependencies(self.root, "position_state"), ["position_state"])
+
+    def test_other_sources_are_refused(self):
+        (self.root / "rattle/velocity/src/more.rs").write_text("pub fn weak() {}")
+        with self.assertRaisesRegex(ValueError, "only .rt sources"):
+            statements.statement(self.root, "velocity")
 
     def test_update_accepts_a_change(self):
         self.edit(LIB, "horizon = nat 7000", "horizon = nat 700")
@@ -111,6 +183,22 @@ class Lock(unittest.TestCase):
     def test_double_slash_is_division_in_a_clause(self):
         clause = statements.rust_tokens("ensures x { r ≡ n // 2 } // gone")
         self.assertEqual(clause, ["ensures", "x", "r ≡ n // 2"])
+
+    def test_every_form_of_clause(self):
+        forms = [f"{word}{star}{name} {{ x ≡ {{0}} }}" for word in statements.CLAUSES for star in ("", "*")
+                 for name in ("", " bad")] + ["ghost n: { ℕ }", 'for "C" { x ≡ 0 }']
+        for form in forms:
+            with self.subTest(form):
+                code = f"pub fn f(x: u64) -> u64 {form} ensures good {{ result ≡ x }} {{ x }}"
+                item, = statements.items(statements.rust_tokens(code))
+                blocks = [token for token in statements.header(item) if isinstance(token, statements.Block)]
+                self.assertEqual(len(blocks), 2)
+                self.assertEqual(blocks[1], "result ≡ x")
+
+    def test_const_functions_and_raw_strings_end_where_they_should(self):
+        code = 'const fn f() {} static mut A: u8 = { 1 }; fn g() { r#"}"#; r"\\" } const B: u8 = { 2 };'
+        found = [statements.kind(item)[:2] for item in statements.items(statements.rust_tokens(code))]
+        self.assertEqual(found, [("fn", "f"), ("static", "A"), ("fn", "g"), ("const", "B")])
 
 
 if __name__ == "__main__":
