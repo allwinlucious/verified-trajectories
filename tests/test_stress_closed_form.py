@@ -32,8 +32,9 @@ class VelocityRows(unittest.TestCase):
                 self.failed(case, f"x ok {t!r} 1 {end!r}")
 
     def test_the_acceleration_of_an_empty_profile_is_within_the_limits(self):
-        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 -3 2"), [])
-        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 1.5 2"), ["fastest 2"])
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 1 2"), [])
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 -3 2"), ["fastest 8"])  # which is for slowing down
+        self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 1.5 2"), ["fastest 2", "fastest 8"])
 
     def test_a_row_without_a_profile_holds_zeros(self):
         for case, status in (("x with_duration 0 2 1 -1 1", "none"), ("x fastest 0 2 0 -1 0", "ErrorInvalidInput"),
@@ -151,8 +152,10 @@ class Binaries(unittest.TestCase):
         self.assertEqual(self.ask("velocity", "with_duration", 0, 0.7, 0.3, -1, t)[0], "ok")
 
     def test_a_state_on_the_headroom_in_decimals_is_outside_in_binary64(self):
-        self.assertEqual(self.ask("brake", "brake", -0.25, 0.1, 0.1, 0.02, 0.5)[0], "ErrorInvalidInput")
-        self.assertEqual(self.ask("brake", "brake", -0.25, 0.1, 0.1, 0.02, up(0.5))[0], "ok")
+        self.assertEqual(self.ask("brake", "brake", 0.25, 0.1, 0.1, 0.02, 0.5)[0], "ErrorInvalidInput")
+        self.assertEqual(self.ask("brake", "brake", 0.25, 0.1, 0.1, 0.02, up(0.5))[0], "ok")
+        # The other way the acceleration slows the axis down, and the speed limit is far.
+        self.assertEqual(self.ask("brake", "brake", -0.25, 0.1, 0.1, 0.02, 0.5)[0], "ok")
 
     def test_a_ramp_that_stops_in_decimals_needs_a_second_one_in_binary64(self):
         row = self.ask("brake", "brake", 1.35, -0.9, 0.9, 0.3, 3)
