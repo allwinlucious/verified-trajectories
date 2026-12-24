@@ -259,7 +259,7 @@ Write `T*(D)` for the least time at `D`. A returned profile of duration `T` sati
 In both cases the profile ends within the end tolerance of `D`, not only of `e`, and `T` is never above the least
 time for `D` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than 0.1
 % of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(D) >
-7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+7e3`, up to the rounding of the phases above, but such an input can also get a nearby answer of at most `7e3 s`.
 
 The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is

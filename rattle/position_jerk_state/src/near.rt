@@ -1,0 +1,98 @@
+#![dialect(Rattle)]
+
+// The exact tests of an answer for a displacement e next to the one that was asked for, d.
+// The spec, "Near a jump of T*", says what they are for.
+
+use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+// The displacement of the seven phases, from the velocity b.
+#[total]
+fn reach(b: &D, k: &D, r1: &D, h1: &D, c: &D, r2: &D, h2: &D) -> D
+    requires {
+        (b.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (r1.now.1 ≤ 1074) × (h1.now.1 ≤ 1074)
+        × (c.now.1 ≤ 1074) × (r2.now.1 ≤ 1074) × (h2.now.1 ≤ 1074)
+    }
+    ensures { result.0 ≡ specs.reach b.now.0 k.now.0 r1.now.0 h1.now.0 c.now.0 r2.now.0 h2.now.0 }
+    ensures size { result.1 ≤ 40000 }
+{
+    let half = constant(1, 1);
+    let p = plus(b, &times(&times(k, r1), &plus(r1, h1)));
+    let f = sub(&p, &times(&times(k, r2), &plus(r2, h2)));
+    let first = times(&times(&plus(b, &p), &plus(&plus(r1, r1), h1)), &half);
+    let last = times(&times(&plus(&p, &f), &plus(&plus(r2, r2), h2)), &half);
+    plus(&plus(&first, &times(&p, c)), &last)
+}
+
+/// The exact sum of the phases.
+#[total]
+pub fn duration(p: (u64, u64, u64, u64, u64, bool)) -> D
+    ensures { result.0 ≡ specs.total p.0 p.1 p.2 p.3 p.4 }
+    ensures size { result.1 ≤ 8000 }
+{
+    let r1 = decode(p.0);
+    let r2 = decode(p.3);
+    let up = plus(&plus(&r1, &r1), &decode(p.1));
+    plus(&plus(&plus(&plus(&up, &decode(p.2)), &r2), &r2), &decode(p.4))
+}
+
+// The end tolerance of the spec for the velocity limit v and the duration t.
+#[total]
+fn room(v: &D, t: &D) -> D
+    requires { (v.now.1 ≤ 1074) × (t.now.1 ≤ 8000) }
+    ensures { specs.Room v.now.0 t.now.0 result.0 }
+    ensures size { result.1 ≤ 20000 }
+{
+    let one = constant(1, 0);
+    let span = times(&constant(8, 52), &times(v, t));
+    if at_most(v, &one) {
+        plus(&span, &times(&constant(8, 1074), &one))
+    } else {
+        plus(&span, &times(&constant(8, 1074), v))
+    }
+}
+
+#[total]
+fn apart(x: &D, y: &D, most: &D) -> bool
+    requires { (x.now.1 ≤ 40000) × (y.now.1 ≤ 40000) × (most.now.1 ≤ 40000) }
+    ensures { result ≡ true → specs.Apart x.now.0 y.now.0 most.now.0 }
+{
+    if !at_most(&sub(x, y), most) {
+        return false;
+    }
+    at_most(&sub(y, x), most)
+}
+
+#[total]
+fn jerk(down: bool, j: u64) -> D
+    ensures { result.0 ≡ specs.signed down (specs.value j) }
+    ensures size { result.1 ≤ 1074 }
+{
+    if down { minus(decode(j)) } else { decode(j) }
+}
+
+/// Whether the profile ends within the tolerance of d, and e lies within it. Never for d = 0.
+#[total]
+pub fn closes(d: u64, e: u64, v0: u64, v: u64, j: u64, p: (u64, u64, u64, u64, u64, bool)) -> bool
+    ensures { result ≡ true → specs.Closes d e v0 v j p }
+{
+    let d = decode(d);
+    let zero = constant(0, 0);
+    if at_most(&d, &zero) && at_most(&zero, &d) {
+        return false;
+    }
+    let most = room(&decode(v), &duration(p));
+    let end = reach(&decode(v0), &jerk(p.5, j), &decode(p.0), &decode(p.1), &decode(p.2), &decode(p.3), &decode(p.4));
+    if !apart(&end, &d, &most) {
+        return false;
+    }
+    apart(&decode(e), &d, &most)
+}
+
+/// Whether the profile takes less time than `bound` by more than its rounding and 2⁻¹⁰ of its own.
+#[total]
+pub fn saves(p: (u64, u64, u64, u64, u64, bool), bound: &D) -> bool
+    requires { bound.now.1 ≤ 8000 }
+    ensures { result ≡ true → specs.Saves p bound.now.0 }
+{
+    at_most(&plus(&times(&duration(p), &constant(513, 9)), &constant(1, 1000)), bound)
+}

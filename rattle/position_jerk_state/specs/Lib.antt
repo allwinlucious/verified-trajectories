@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, �
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_jerk_state.specs.Motion use Optimal, TooLong
+from Rattle.position_jerk_state.specs.Motion use Moves, Optimal, TooLong
 from Rattle.position_jerk_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.Option use Option, none, some
 from std.List use reverse
@@ -61,10 +61,36 @@ Safe d v0 vf v a j p =
     × Physical (F d) (F v0) (F vf) (F v) (F a) (F j)
         (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
 
-abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf v a j p =
-    Optimal (F d) (F v0) (F vf) (F v) (F a) (F j)
+-- The exact sum of the seven phases.
+abbrev pub total : ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
+total r1 h1 c r2 h2 =
+    value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
+
+-- The end tolerance 8·2⁻⁵²·v·t + 8·2⁻¹⁰⁷⁴·max(1, v), as the number m.
+abbrev pub Room : ℚ → ℚ → ℚ → Type 0
+Room v t m =
+    (u : ℚ) × ((u ≡ 1 // 1) ⊎ (u ≡ v)) × (m ≡ (8 // (2 ^ 52)) ⊠ (v ⊠ t) ⊞ (8 // (2 ^ 1074)) ⊠ u)
+
+abbrev pub Apart : ℚ → ℚ → ℚ → Type 0
+Apart x y most = (x ⊟ y ≼ most) × (y ⊟ x ≼ most)
+
+-- The duration is the least one, up to rounding.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+ExactAt d v0 vf v a j p =
+    Optimal (rat d) (F v0) (F vf) (F v) (F a) (F j)
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
+
+-- It is the least one for a displacement e within the end tolerance of d, and every motion over d
+-- itself takes longer by 2⁻¹⁰ of it.
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf v a j p =
+    let t = F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
+    (e : ℚ) × (m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ExactAt e v0 vf v a j p
+    × ((u : ℝ) → Moves (rat d) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest d v0 vf v a j p = ExactAt (value d) v0 vf v a j p ⊎ NearbyAt (value d) v0 vf v a j p
 
 abbrev pub top : ℕ
 top = 4805340802404319232
@@ -258,11 +284,6 @@ Settled d v0 vf v a j cap search r1 h1 r2 h2 h =
 abbrev pub Words : Type 0
 Words = ℕ × ℕ × ℕ × ℕ × ℕ
 
--- The exact sum of the seven phases.
-abbrev pub total : ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
-total r1 h1 c r2 h2 =
-    value r1 ⊞ value r1 ⊞ value h1 ⊞ value c ⊞ value r2 ⊞ value r2 ⊞ value h2
-
 -- The two ramps of a case, with what keeps the final velocity above the floor.
 abbrev pub Ramps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
 Ramps d v0 vf v a j cap search p =
@@ -333,3 +354,37 @@ abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profi
 Answer d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × Fastest d v0 vf v a j p
 Answer d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
 Answer d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
+
+-- The same without the tolerance at a jump.
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × ExactAt (value d) v0 vf v a j p
+Exact d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
+Exact d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
+
+-- The time that another answer may not come near. Nothing stays below the 0 of an invalid input.
+abbrev pub Bound : Result Profile check-Error → ℚ → Type 0
+Bound (Ok p) t = t ≡ total p.0 p.1 p.2 p.3 p.4
+Bound (Err InvalidInput) t = t ≡ 0 // 1
+Bound (Err TrajectoryDuration) t = t ≡ 7000 // 1
+
+abbrev pub Saves : Profile → ℚ → Type 0
+Saves p bound = total p.0 p.1 p.2 p.3 p.4 ⊠ (513 // (2 ^ 9)) ⊞ (1 // (2 ^ 1000)) ≼ bound
+
+abbrev pub signed : Bool → ℚ → ℚ
+signed false x = x
+signed true x = Q.neg x
+
+-- Where the seven phases with the jerks k, 0, -k, 0, -k, 0, k end, from the velocity b.
+abbrev pub reach : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+reach b k r1 h1 c r2 h2 =
+    let p = b ⊞ k ⊠ r1 ⊠ (r1 ⊞ h1) in
+    let f = p ⊟ k ⊠ r2 ⊠ (r2 ⊞ h2) in
+    (b ⊞ p) ⊠ (r1 ⊞ r1 ⊞ h1) ⊠ (1 // 2) ⊞ p ⊠ c ⊞ (p ⊞ f) ⊠ (r2 ⊞ r2 ⊞ h2) ⊠ (1 // 2)
+
+-- The profile p ends within the tolerance of d, which is not 0, and so does e lie within it.
+abbrev pub Closes : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 0
+Closes d e v0 v j p =
+    (value d ≡ Q.𝟘 → ⊥)
+    × ((m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m
+       × Apart (reach (value v0) (signed p.5 (value j)) (value p.0) (value p.1) (value p.2) (value p.3) (value p.4)) (value d) m
+       × Apart (value e) (value d) m)

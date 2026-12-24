@@ -29,12 +29,34 @@ replay are outside the contract.
   [`safe_motion` corollary](proofs/Bridge.antt) applies the seven-phase proof to the returned durations and computed
   endpoints, which establishes the limits throughout and zero final acceleration.
 * `Fastest` compares the exact duration sum T with the attained real minimum T*, to
-  `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. [Envelope.antt](proofs/Envelope.antt) integrates the bounds on an arbitrary
+  `|T − T*| ≤ 2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴`. T* is the minimum for the displacement asked for or, next to a jump of T*, for one
+  within the end tolerance of it (the next section). [Envelope.antt](proofs/Envelope.antt) integrates the bounds on an arbitrary
   competitor, [Optimum.antt](proofs/Optimum.antt) attains the bound with a seven-phase motion and shows that nothing
   is faster, and [Bridge.antt](proofs/Bridge.antt) places the solver's words next to it, including the mirrored
   orientation. The spec explains the correspondence with Lean's `PositionJerkState1D.fastest_isLeast`.
 
 The crate has no axioms or exempt modules.
+
+## Next to a jump of the least time
+
+A displacement computed in binary64 often lies a rounding error past the direct ramp's, where the least motion is a long
+detour. The spec lets the solver answer for a displacement `e` within the end tolerance there. `pjstate 0.3 0.1 0.2 1 0.1
+0.1` takes 2 s this way, and 6.24 s without it.
+
+`exactly` in [check.rt](src/check.rt) is the solver without the tolerance. `fastest` returns its answer unless `aside` in
+[guess.rt](src/guess.rt) estimates that the displacement `d` lies past the jump by less than 3/4 of the tolerance, with
+both velocities of the same sign. Then `nearby` also solves for `e`, a binary64 number 3/4 of the tolerance from `d` across
+the jump. It takes that answer only if the exact tests of [near.rt](src/near.rt) pass:
+
+* The phases end within the tolerance of `d`, `e` lies within it, and `d` is not 0.
+* The time `t` satisfies `t(1 + 2⁻⁹) + 2⁻¹⁰⁰⁰ ≤ b`, where `b` is the time of the exact answer for `d`, or 7000 s if that
+  is a refusal.
+
+[Near.antt](proofs/Near.antt) proves that this suffices. The limits, the final velocity and the final acceleration do not
+depend on the displacement, so they carry over from the answer for `e`. The exact answer or refusal for `d` gives a time of
+at least `b` that is within the duration bound of T*, or a T* above 7000 s. The `2⁻⁹` covers that rounding and leaves the
+`(1 + 2⁻¹⁰) t` that the spec asks of every motion for `d`. Nothing is claimed about the estimate: a wrong one can only miss
+a nearby answer or cost time.
 
 ## Arithmetic and search
 
@@ -45,8 +67,8 @@ overflow.
 
 [motion.rt](src/motion.rt) compares the input displacement with the direct ramp's exactly, including its square roots,
 then searches the binary64 words for every duration: the rise and hold of each ramp, and the cruise. The hold uses the
-rounded rise, so a zero hold in the real optimum can become positive. Each probe is decided exactly, so the solver has
-no tolerance test. The peak velocity is never rounded to a float first; the spec says why.
+rounded rise, so a zero hold in the real optimum can become positive. Each probe is decided exactly, so this
+search has no tolerance test. The peak velocity is never rounded to a float first; the spec says why.
 
 [guess.rt](src/guess.rt) estimates the words in floating point, and `pick` probes the estimate first, then takes
 growing steps away from it, then bisects. The searches' contracts hold for any probe strictly inside the bracket, so
@@ -133,3 +155,10 @@ ulps about 10³²⁴.
 `v_max = 1e9`, `T = 7e3`, so for a target closer than that it is larger than the distance asked for. The earlier
 long-reversal example `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`, which missed by 181, is now refused for its
 duration.
+
+**The answers next to a jump** (2026-12-24, native x86-64). Against the binary without the tolerance, 440,000 cases of
+`tests/stress.py` gave 438,404 identical rows and 1,596 nearby answers, and 110,000 cases aimed at the jump gave 62,175
+identical rows and 47,825 nearby answers. The checker accepts each of them by the spec's rule. An ordinary case takes as
+long as before (13 to 14 µs). Some short motions next to a jump still get the detour: those past it by more than 3/4 of the
+tolerance, those with `d = 0`, and very short ramps, where a displacement 3/4 of the tolerance away takes a longer motion
+itself.

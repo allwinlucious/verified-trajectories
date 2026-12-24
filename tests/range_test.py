@@ -333,7 +333,7 @@ def range_velocity_state(binary, n, seed):
         fields = tuple(map(float, tokens))
         statuses[status] += 1
         try:
-            check.velocity_state_result(case, status, fields)
+            verdict = check.velocity_state_result(case, status, fields)
         except ValueError as error:
             failures.append(f"{error}: {case} -> {line}")
             continue
@@ -351,7 +351,7 @@ def range_velocity_state(binary, n, seed):
         with localcontext() as ctx:
             ctx.prec = 1000
             best = velocity_state_t_star(*case)
-            if best > Decimal("1e-290"):
+            if verdict == "exact" and best > Decimal("1e-290"):
                 total = sum(Decimal(x) for x in (d1, d2, d3))
                 worst_time = max(worst_time, abs(total - best) / best * 2**52)
     print(f"velocity_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
@@ -512,7 +512,7 @@ def range_position_state(binary, n, seed):
         fields = tuple(map(float, tokens))
         statuses[status] += 1
         try:
-            check.position_state_result(case, status, fields)
+            verdict = check.position_state_result(case, status, fields)
         except ValueError as error:
             failures.append(f"{error}: {case} -> {line}")
             continue
@@ -530,7 +530,7 @@ def range_position_state(binary, n, seed):
         with localcontext() as ctx:
             ctx.prec = 1000
             best = position_state_t_star(*case)
-            if best > Decimal("1e-290"):
+            if verdict == "exact" and best > Decimal("1e-290"):
                 total = sum(Decimal(x) for x in (d1, d2, d3))
                 worst_time = max(worst_time, abs(total - best) / best * 2**52)
     print(f"position_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
@@ -1062,7 +1062,7 @@ def range_position_jerk_state(binary, n, seed):
         fields = tuple(map(float, tokens))
         statuses[status] += 1
         try:
-            check.position_jerk_state_result(case, status, fields)
+            verdict = check.position_jerk_state_result(case, status, fields)
         except ValueError as error:
             failures.append(f"{error}: {case} -> {line}")
             continue
@@ -1086,7 +1086,7 @@ def range_position_jerk_state(binary, n, seed):
         with localcontext() as ctx:
             ctx.prec = 80
             best = _t_star_dec(*case)
-            if best > Decimal("1e-290"):
+            if verdict == "exact" and best > Decimal("1e-290"):
                 total = sum(Decimal(x) * n for x, n in zip(fields[:5], (2, 1, 1, 2, 1)))
                 worst_time = max(worst_time, abs(total - best) / best * 2**52)
     print(f"position_jerk_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")

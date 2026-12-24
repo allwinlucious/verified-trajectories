@@ -6,6 +6,7 @@ pub mod Envelope
 pub mod Optimum
 pub mod Words
 pub mod Bridge
+pub mod Near
 pub mod Rad
 pub mod Time
 from RattleGenerated.Prelude use ThisTarget
@@ -14,7 +15,10 @@ from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
 from Rattle.position_jerk_state.specs use Bdisp, number, value, magnitude
 use Rattle.position_jerk_state.specs as specs
 from std.Logic use inl, inr, ◌⊎◌
-from Rattle.position_jerk_state.crate.needs use check-fastest-returns-clause-optimal-goal
+from Rattle.position_jerk_state.crate.needs use
+    check-exactly-returns-clause-optimal-goal, check-nearby-returns-clause-optimal-goal, check-fastest-returns-clause-optimal-goal,
+    near-closes-returns-goal
+from Rattle.position_jerk_state.crate.proofs.Near use accepted, plain
 from Rattle.position_jerk_state.crate.proofs.Bridge use Reply, answer, limit
 from std.Option use Option, none, some
 from Rattle.position_jerk_state.crate.proofs.Time use mul2, sat_time, scaled_le, scaled_lt, tri_time
@@ -34,7 +38,7 @@ from Rattle.position_jerk_state.crate.needs use
     nat-constant-returns-goal, nat-sub-returns-goal, nat-minus-returns-goal,
     nat-nonpos-returns-goal, nat-nonpos-returns-clause-back-goal, nat-plus-returns-goal, nat-times-returns-goal
 from RattleGenerated.Prelude use
-    Bool, true, false, List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
+    Ok, Bool, true, false, List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
 from std.List use reverse-append
 from native.Nat use pow-add, mul_comm, mul_assoc, mul-le-mul_right
 from std.Path use ap, subst, sym, ◌∙◌
@@ -1467,8 +1471,8 @@ motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [
 
 -- The verified answer: the words the solver returns are safe and fastest, and
 -- each error is returned only for what it names.
-pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
-check-fastest-returns-clause-optimal k =
+pub check-exactly-returns-clause-optimal {𝓁} : check-exactly-returns-clause-optimal-goal {𝓁}
+check-exactly-returns-clause-optimal k =
     let d = k.args.d in
     let v0 = k.args.v0 in
     let vf = k.args.vf in
@@ -1515,8 +1519,54 @@ check-fastest-returns-clause-optimal k =
         (specs.value a) z k.solve.result) ej s5 in
     let have = answer d v0 vf v a j k.solve.result input s6 in
     elim k.match-solve.branch [
-      | inl w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-Some.is have)
-      | inr w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-None.is have)
+      | inl w ↦ subst (λ z. specs.Exact d v0 vf v a j z) (sym w.value-is)
+          (subst (λ r. specs.Exact d v0 vf v a j (Reply r)) w.in-Some.is have)
+      | inr w ↦ subst (λ z. specs.Exact d v0 vf v a j z) (sym w.value-is)
+          (subst (λ r. specs.Exact d v0 vf v a j (Reply r)) w.in-None.is have)
+    ]
+
+-- The two comparisons with 0 fail together only away from it.
+pub near-closes-returns {𝓁} : near-closes-returns-goal {𝓁}
+near-closes-returns k got =
+    let a = k.args in
+    let p = a.p in
+    let zero : k.constant-zero.result.0 ≡ Q.𝟘 = k.constant-zero.ensures.value ∙ zero-// 1 in
+    let ed : k.decode-d.result.0 ≡ value a.d = k.decode-d.ensures.value in
+    let away : value a.d ≡ Q.𝟘 → ⊥ = λ e. elim k.not-then-at_most.branch [
+      | inl w ↦ k.at_most.ensures.back w.if-at_most.is (lin (e & zero & ed) (reify atom) unfold follows in tt)
+      | inr w ↦ w.at_most-then-at_most.ensures.back w.if-at_most-then-at_most.is (lin (e & zero & ed) (reify atom) unfold follows in tt)
+    ] in
+    let most : specs.Room (value a.v) (specs.total p.0 p.1 p.2 p.3 p.4) k.room-most.result.0 =
+      rw (← k.decode.ensures.value, ← k.duration.ensures.value) k.room-most.ensures.value in
+    let end : k.reach-end.result.0
+        ≡ specs.reach (value a.v0) (specs.signed p.5 (value a.j)) (value p.0) (value p.1) (value p.2) (value p.3) (value p.4) =
+      rw (k.reach-end.ensures.value, k.decode-2.ensures.value, k.jerk.ensures.value, k.decode-3.ensures.value,
+        k.decode-4.ensures.value, k.decode-5.ensures.value, k.decode-6.ensures.value, k.decode-7.ensures.value) refl in
+    (away, (k.room-most.result.0, most,
+      rw (← end, ← ed) (k.apart.ensures.value k.if-not-apart.is),
+      rw (← k.decode-8.ensures.value, ← ed) (k.apart-2.ensures.value got)))
+
+pub check-nearby-returns-clause-optimal {𝓁} : check-nearby-returns-clause-optimal-goal {𝓁}
+check-nearby-returns-clause-optimal k =
+    let a = k.args in
+    let same = plain a.d a.v0 a.vf a.v a.a a.j a.p k.requires.exact in
+    elim k.match-exactly.branch [
+      | inl w ↦ elim w.after-if-saves.branch [
+          | inl s ↦
+            let q = w.in-Ok.field-0 in
+            let there : specs.Exact a.e a.v0 a.vf a.v a.a a.j (Ok q) =
+              subst (λ x. specs.Exact a.e a.v0 a.vf a.v a.a a.j x) w.in-Ok.is k.exactly.ensures.optimal in
+            rw (w.value-is, s.value-is) (accepted a.d a.e a.v0 a.vf a.v a.a a.j a.p w.bound.result.0 q k.requires.exact
+              w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) (s.closes.ensures.value s.if-closes.is) there)
+          | inr s ↦ rw (w.value-is, s.value-is) same
+        ]
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
+check-fastest-returns-clause-optimal k =
+    let a = k.args in
+    elim k.if-e-d.branch [
+      | inl w ↦ rw w.value-is (plain a.d a.v0 a.vf a.v a.a a.j k.exactly-p.result k.exactly-p.ensures.optimal)
+      | inr w ↦ rw w.value-is w.nearby.ensures.optimal
     ]

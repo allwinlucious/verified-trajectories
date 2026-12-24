@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
 use crate::nat::{D, at_most, constant, decode, minus};
+use crate::near::{closes, duration, saves};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -43,11 +44,12 @@ fn within(x: u64, v: u64) -> bool
     at_most(&minus(decode(v)), &w)
 }
 
+// The fastest move over d itself, without the tolerance at a jump.
 #[total]
-pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+fn exactly<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal { specs.Answer d v0 vf v a j result }
+    ensures optimal { specs.Exact d v0 vf v a j result }
 {
     if !finite(d) {
         return Err(Error::InvalidInput);
@@ -88,4 +90,44 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
         Some(p) => Ok(p),
         None => Err(Error::TrajectoryDuration),
     }
+}
+
+// The time that another answer may not come near: its own, 7000 s when there is none, 0 for an invalid input.
+#[total]
+fn bound(p: Result<(u64, u64, u64, u64, u64, bool), Error>) -> D
+    ensures { specs.Bound p result.0 }
+    ensures size { result.1 ≤ 8000 }
+{
+    match p {
+        Ok(q) => duration(q),
+        Err(Error::InvalidInput) => constant(0, 0),
+        Err(Error::TrajectoryDuration) => constant(7000, 0),
+    }
+}
+
+// The answer p, or the one for e where that one ends within the tolerance of d and p is a detour.
+#[total]
+fn nearby<level l>(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires exact { specs.Exact d v0 vf v a j p }
+    ensures optimal { specs.Answer d v0 vf v a j result }
+{
+    match exactly(e, v0, vf, v, a, j) {
+        Ok(q) => if saves(q, &bound(p)) && closes(d, e, v0, v, j, q) { Ok(q) } else { p },
+        Err(_) => p,
+    }
+}
+
+/// The fastest move over d, up to the tolerance at a jump of the least time.
+#[total]
+pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer d v0 vf v a j result }
+{
+    let p = exactly(d, v0, vf, v, a, j);
+    // Unproved: only whether, and for which displacement, to look for another answer.
+    let e = crate::guess::aside(d, v0, vf, v, a, j);
+    if e == d { p } else { nearby(d, e, v0, vf, v, a, j, p) }
 }

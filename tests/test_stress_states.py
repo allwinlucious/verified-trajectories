@@ -63,13 +63,21 @@ class Jump(unittest.TestCase):
                 else:
                     self.assertTrue(0 < found <= miss, found)
 
-    def test_solvers_answer_the_exact_question(self):
-        for program, x, best, *_ in PAST_THE_JUMP:
+    def test_solvers_answer_within_the_tolerance(self):
+        """The specs' "Near a jump of T*": the time of the direct ramp, not that of the detour. solve() checks the end."""
+        for program, x, _, short, _ in PAST_THE_JUMP:
             with self.subTest(program=program, x=x):
                 tokens, = solve(program, x)
-                self.assertAlmostEqual(float(st.total(program, x, tokens)), best, delta=1e-15 * best)
+                self.assertAlmostEqual(float(st.total(program, x, tokens)), short, delta=1e-14 * short)
 
-    def test_past_the_jump_can_be_too_long(self):
+    def test_far_past_the_jump_the_detour_stays(self):
+        for program, x, *_ in PAST_THE_JUMP[:3:2]:
+            y = list(x)
+            y[0 if program == "position_state" else 2] -= 1e-15
+            tokens, = solve(program, tuple(y))
+            self.assertAlmostEqual(float(st.total(program, tuple(y), tokens)), 0.5, delta=1e-6)
+
+    def test_past_the_jump_is_not_too_long(self):
         # The direct ramp takes 200 s and ends 2e-13 beyond the target; T* is over 7000 s.
         for program, x in (("position_state", (210.0, 1.0, 1.1, 2.0, 0.0005)),
                            ("velocity_state", (0.0, 1.0, 210.0, 1.1, 2.0, 0.0005))):
@@ -77,7 +85,9 @@ class Jump(unittest.TestCase):
                 self.assertTrue(st.past_jump(program, x))
                 self.assertAlmostEqual(float(st.direct_time(program, x)), 200, delta=1e-12)
                 self.assertLess(st.compare_time(program, T_HI, x), 0)
-                self.assertEqual(solve(program, x)[0][0], TOO_LONG)
+                tokens, = solve(program, x)
+                self.assertEqual(tokens[0], "ok")
+                self.assertAlmostEqual(float(st.total(program, x, tokens)), 200, delta=1e-10)
 
     def test_two_steps_back_is_quick(self):
         for program, x, _, short, miss in PAST_THE_JUMP[:3:2]:
