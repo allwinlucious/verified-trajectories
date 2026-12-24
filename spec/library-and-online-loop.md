@@ -118,6 +118,9 @@ binary64 number; otherwise the input goes to the next row that applies.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
+- **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
+  trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
+  `duration`, can be negative.
 - **The `7000 s` bound is not sharp on one row.** An `ErrorTrajectoryDuration` from the `position_jerk_state` row
   means that the least time is above `7000 s`, or that it is not and the phases that the solver built for it,
   rounded to binary64, sum to more than `7000 s`. The second happens only for a least time within a relative
