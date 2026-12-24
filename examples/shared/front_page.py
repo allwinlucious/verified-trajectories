@@ -4,7 +4,7 @@
     examples/run.sh front-page --still 0 7      frames of all three as PNGs in build/examples/front-page/
     examples/run.sh front-page --only fastest   only one of them: banner, fastest or rail-profile
 
-The banner shows every demo planned by this repository's code, all moving at once: the robot and the path of its
+The banner shows every demo planned by this repository's code, side by side and all moving at once: the robot and the path of its
 tool, nothing else. fastest.py draws the second picture. The third is the rail's motion against its limits. Each demo's own page keeps the full
 animation.
 """
@@ -33,22 +33,28 @@ from shared.render import QUANTITIES, UNITS, encode, pose, snapshot, tool_paths 
 from shared.scene import prepare, ranges  # noqa: E402
 from shared.theme import THEMES  # noqa: E402
 
-FPS = 12.5                                          # 80 ms a frame; more would pass the size limit
-PANEL = (447, 300)
-GAP = 6
-SIZE = (2 * PANEL[0] + GAP, 2 * PANEL[1] + GAP)     # 900 pixels wide, the width of the README
+FPS = 10                                            # 100 ms a frame; more would pass the size limit
+PANEL = (294, 388)                                  # taller than wide
+GAP = 8
+SIZE = (4 * PANEL[0] + 3 * GAP, PANEL[1])           # one row, 1200 pixels wide, shown 900 wide in the README
 SCALE = 2                                           # panels are rendered larger and reduced
+LOSSY, COLOURS = 80, 192                            # both under the usual settings, to stay within the size limit
 TRAIL = 1.5                                         # seconds of the path drawn brightly behind the tool
 FADE = 0.4                                          # seconds in which the cubes leave and come back
 START = 1.5                                         # the first frame is this far into the loop, with everything in sight
 SLOWEST = 1.15                                      # no panel plays more than this much slower than planned
 
-# Demo, label, how many times it runs in one loop, and its camera in a panel (the demo's own, changed to fit).
+# Demo, name, joints, how many times it runs in one loop, and its camera in a panel. Each camera is set so that the
+# whole motion fills the panel below the label.
 PANELS = [
-    ("rail", "Camera rail · 1 joint", 4, dict(distance=2.02, lookat=(0, -0.05, 0.43))),
-    ("two_joint_arm", "Two-joint arm · 2 joints", 6, dict(distance=1.27, lookat=(0.25, 0, 0.2))),
-    ("franka", "Franka arm · 7 joints", 2, dict(distance=1.52, lookat=(0.27, 0, 0.29))),
-    ("humanoid", "Unitree G1 humanoid · 29 joints", 3, dict(distance=2.38, lookat=(0, 0, 0.77))),
+    ("rail", "Camera rail", "1 joint", 4,
+     dict(azimuth=150, elevation=-36, distance=2.64, lookat=(0.186, 0.159, 0.382))),
+    ("two_joint_arm", "Two-joint arm", "2 joints", 6,
+     dict(azimuth=170, elevation=-30, distance=1.288, lookat=(0.258, -0.013, 0.187))),
+    ("franka", "Franka arm", "7 joints", 2,
+     dict(azimuth=165, elevation=-15, distance=1.727, lookat=(0.198, 0.033, 0.399))),
+    ("humanoid", "Unitree G1", "29 joints", 3,
+     dict(azimuth=160, elevation=-14, distance=2.284, lookat=(-0.046, -0.03, 0.852))),
 ]
 ORDER = [name for name, *_ in PANELS]
 
@@ -59,18 +65,18 @@ class Loop:
     A demo that does not fit exactly is played slower, never faster: slower motion stays within the limits."""
 
     def __init__(self, durations):
-        longest = max(count * duration for (_, _, count, _), duration in zip(PANELS, durations))
+        longest = max(count * duration for (*_, count, _), duration in zip(PANELS, durations))
         self.frames = int(np.ceil(longest * FPS))
         self.length = self.frames / FPS
-        self.periods = [self.length / count for _, _, count, _ in PANELS]
+        self.periods = [self.length / count for *_, count, _ in PANELS]
         self.slower = [period / duration for period, duration in zip(self.periods, durations)]
         if max(self.slower) > SLOWEST:
             raise ValueError(f"a panel would play {max(self.slower):.2f} times slower: change the counts in PANELS")
 
 
 class Panel:
-    def __init__(self, name, label, camera, theme):
-        self.label, self.theme = label, THEMES[theme]
+    def __init__(self, name, title, joints, camera, theme):
+        self.title, self.joints, self.theme = title, joints, THEMES[theme]
         self.demo, self.timeline = prepare(name, theme)
         self.demo.model.vis.quality.shadowsize = 2048     # enough at this size, and much less memory
         self.timeline.check(ranges(self.demo.model, self.demo.joints))
@@ -103,16 +109,18 @@ class Panel:
             recent = path.take(range(now - behind, now + 1), axis=0, mode="wrap")
             trails.append((recent, colour, 1.0, 2.6 * thin))
         picture = snapshot(self.demo, self.data, renderer, trails, self.camera).resize(PANEL, Image.LANCZOS)
-        font = ImageFont.truetype(matplotlib.font_manager.findfont("DejaVu Sans:bold"), 17)
-        ImageDraw.Draw(picture).text((12, 9), self.label, font=font, fill=self.theme["text"])
+        draw = ImageDraw.Draw(picture)
+        for text, weight, size, colour, y in ((self.title, "bold", 24, "text", 9), (self.joints, "normal", 20, "text2", 39)):
+            font = ImageFont.truetype(matplotlib.font_manager.findfont(f"DejaVu Sans:{weight}"), size)
+            draw.text((PANEL[0] / 2, y), text, font=font, fill=self.theme[colour], anchor="ma")
         return picture
 
 
 def draw_panel(job):
     """Frames `numbers` of one panel, as folder/PANEL-NNNN.png. One panel at a time keeps the memory small."""
     index, numbers, folder, theme, loop = job
-    name, label, _, camera = PANELS[index]
-    panel = Panel(name, label, camera, theme)
+    name, title, joints, _, camera = PANELS[index]
+    panel = Panel(name, title, joints, camera, theme)
     with mujoco.Renderer(panel.demo.model, PANEL[1] * SCALE, PANEL[0] * SCALE, max_geom=20000) as renderer:
         for number in numbers:
             t = (number / FPS + START) % loop.periods[index] / loop.slower[index]
@@ -128,7 +136,7 @@ def draw_frames(numbers, folder, theme, loop: Loop, prefix=""):
         canvas = Image.new("RGB", SIZE, THEMES[theme]["surface"])
         for i in range(len(PANELS)):
             panel = Path(folder) / f"{i}-{number:04d}.png"
-            canvas.paste(Image.open(panel), (i % 2 * (PANEL[0] + GAP), i // 2 * (PANEL[1] + GAP)))
+            canvas.paste(Image.open(panel), (i * (PANEL[0] + GAP), 0))
             panel.unlink()
         canvas.save(f"{folder}/{prefix}{number:04d}.png")
 
@@ -136,7 +144,7 @@ def draw_frames(numbers, folder, theme, loop: Loop, prefix=""):
 def banner(theme, out: Path, loop: Loop):
     with tempfile.TemporaryDirectory() as folder:
         draw_frames(list(range(loop.frames)), folder, theme, loop)
-        return encode(folder, out, FPS)
+        return encode(folder, out, FPS, LOSSY, COLOURS)
 
 
 # The rail's moves, in the order of rail/demo.py.

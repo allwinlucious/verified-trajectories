@@ -291,14 +291,14 @@ def gif(name, duration, out: Path, workers: int, theme: str = "light"):
         return encode(folder, out, FPS)
 
 
-def encode(folder, out: Path, fps: float) -> int:
+def encode(folder, out: Path, fps: float, lossy: int = 30, colours: int = 256) -> int:
     """The frames folder/0000.png, 0001.png, ... as a looping GIF of at most 8 MB. Returns its size."""
     raw = f"{folder}/raw.gif"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", f"{folder}/%04d.png", "-vf",
-                    "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
-                    "-loop", "0", raw], check=True)
+                    f"split[a][b];[a]palettegen=stats_mode=full:max_colors={colours}[p];"
+                    "[b][p]paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", raw], check=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["gifsicle", "-O3", "--lossy=30", raw, "-o", str(out)], check=True)
+    subprocess.run(["gifsicle", "-O3", f"--lossy={lossy}", raw, "-o", str(out)], check=True)
     size = out.stat().st_size
     if size > 8_000_000:
         raise ValueError(f"{out} has {size / 1e6:.1f} MB; the limit is 8 MB")

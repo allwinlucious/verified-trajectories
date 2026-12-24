@@ -45,7 +45,7 @@ Each run plans the motion, checks it, writes the results to the demo's `checks.j
 The [README](../README.md)'s pictures are drawn by [`shared/front_page.py`](shared/front_page.py) and
 [`shared/fastest.py`](shared/fastest.py): `examples/run.sh front-page` writes `media/banner-{light,dark}.gif`,
 `media/fastest-{light,dark}.gif` and `media/rail-profile-{light,dark}.png`. In `fastest`, the blue move is a recorded
-answer of `position_jerk`; the three attempts in red are ordinary Python. The banner shows the four demos planned by this repository's binaries. Each runs a whole number of times in one loop, and
+answer of `position_jerk`; the three attempts in red are ordinary Python. The banner shows, in one row, the four demos planned by this repository's binaries. Each runs a whole number of times in one loop, and
 is played slower where that takes it, never faster.
 
 ## What is checked, and what is not

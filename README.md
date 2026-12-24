@@ -14,7 +14,7 @@ For every input a solver accepts, it returns a motion, and a machine-checked pro
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/banner-dark.gif">
-  <img src="examples/media/banner-light.gif" width="900" alt="Four robots moving at once, each with the path of its tool: a camera carriage on a linear rail, a two-joint arm, a Franka arm moving two cubes between two pedestals, and a Unitree G1 humanoid raising its arms, squatting, turning and waving">
+  <img src="examples/media/banner-light.gif" width="900" alt="Four robots moving at once, side by side in one row, each with the path of its tool: a camera carriage on a linear rail, a two-joint arm, a Franka arm moving two cubes between two pedestals, and a Unitree G1 humanoid raising its arms, squatting, turning and waving">
 </picture>
 
 [Camera rail](examples/rail/README.md) · [Two-joint arm](examples/two_joint_arm/README.md) ·
@@ -46,7 +46,6 @@ Tests sample a planner's answers. A proof covers them all.
 | **714,391** | test cases for eight of the ten solvers, and every answer passes a strict checker ([data](docs/readme-figures.json), [rerun it](docs/reproduce.md#the-measured-figures)) |
 | **2.3&nbsp;in&nbsp;10¹⁵** | the most by which any solver's duration can exceed the least time for its problem, underflow aside: proved, not measured ([bounds](docs/verified-code.md#how-close-to-the-least-time)) |
 | **8&nbsp;to&nbsp;31&nbsp;ns** | per solve for the five closed-form solvers, measured on one desktop processor ([benchmark](docs/benchmark.md)) |
-| **10,468** | of 407,285 inputs that the same eight solvers answer get no answer from Ruckig: an error on 10,455, a crash on 13. Most are far from ordinary robotics ([comparison](docs/ruckig-comparison.md#where-ruckig-differs-from-the-spec)) |
 | **352** | theorems in Lean, with no gaps: CI rejects an unfinished proof or an added axiom ([check](lean/scripts/CheckAxioms.lean)) |
 
 ## Five moves, inside their limits
