@@ -1,19 +1,20 @@
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_state.specs.Motion use Optimal, TooLong
+from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.position_state.specs.Motion use IsLeast, Optimal, TooLong
 from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.position_state.specs.Checks use Physical
+pub from Rattle.position_state.specs.Checks use Physical, Ideal
 pub mod Motion
 use reals.Rational.Rat as Q
 
@@ -82,3 +83,44 @@ abbrev pub Between : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile chec
 Between d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × FastestAt d v0 vf a j p
 Between d v0 vf a j (Err InvalidInput) = Lift ⊥
 Between d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+
+-- The phase words themselves. `Safe` allows end errors relative to the limits, so for a small move many
+-- wrong profiles have the right duration. `Picked` leaves one word for each phase.
+abbrev pub Half : ℚ → ℚ → ℚ
+Half b c = (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+
+-- The first acceleration is negative (down) exactly when j d + (b² + c²)/2 is below the larger end value squared;
+-- then the phases are those of the mirrored move.
+abbrev pub Chosen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ × ℕ) → Bool → Type 0
+Chosen b c a j m w res down =
+    let q = Half b c ⊞ w in
+    let x = Q.neg b in
+    let y = Q.neg c in
+    ((down ≡ false) × (m ⊠ m ≼ q) × Picked b c a j m q res)
+    ⊎ ((down ≡ true) × (q ≺ m ⊠ m) × ((n : ℚ) × Max x y n × Picked x y a j n (Half b c ⊟ w) res))
+
+abbrev pub PinnedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedAt d v0 vf a j (Ok p) =
+    (m : ℚ) × Max (value v0) (value vf) m
+    × Chosen (value v0) (value vf) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedAt d v0 vf a j (Err _) = ⊤
+
+abbrev pub Pinned : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+Pinned d v0 vf a j r = PinnedAt (value d) v0 vf a j r
+
+-- The word n is the time t rounded down: n is not above t, and the next word is.
+abbrev pub Down : ℝ → ℕ → Type 0
+Down t n = (F n ⊑ t) × (t ⊏ F (n + 1))
+
+-- Behind the words stands a fastest motion that reaches the target exactly, and each word is its phase time
+-- rounded down. So the error comes from rounding three times and from nothing else, however small the move is.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactAt d v0 vf a j (Ok p) =
+    (r : ℝ) × (h : ℝ) × (s : ℝ)
+    × Ideal (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F a) (F j) r h s
+    × IsLeast (rat d) (F v0) (F vf) (F a) (F j) (r ⊡ h ⊡ s)
+    × Down r p.0 × Down h p.1 × Down s p.2
+ExactAt d v0 vf a j (Err _) = Lift ⊤
+
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf a j r = ExactAt (value d) v0 vf a j r

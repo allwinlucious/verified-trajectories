@@ -1,0 +1,208 @@
+-- Wrong answers of `together` and `straight` that the contract refuses, clause by clause, and what little of each
+-- it lets through.
+from Prim.Native.Nat use suc, ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleIntegers.Integer use pos
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, List, Ok, [], false, length, ◌∷◌
+from Rattle.attack_multi_axis.crate.proofs.Pad use wait
+from Rattle.multi_axis.specs use
+    All-arrive, Any, Arrives, Each, Each1, Free, Good, Good-joint, JointV, Lasts, Longest, OnLine, ProfileV,
+    Straight, Straight-answer, Together, Together-answer, Within-factor, Zip, Zip1, dur, loose, mag, own-short,
+    rest, span, speck, ulp
+from Rattle.multi_axis.types use InvalidInput, TrajectoryDuration
+from Rattle.position_jerk.specs use Limit, Travel, horizon, limit_lo
+from Rattle.position_jerk.specs.Kinematics use State, advance, start
+from native.Rat use <_irrefl
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, computes, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Refusals
+
+-- Each joint can be done within T, in a time of its own.
+abbrev pub Can : ℝ → JointV → Type 1
+Can T q = (S : ℝ) × Free S q × R.◌≤◌ S T
+
+low0 : 𝟘 ≤ val limit_lo
+unfolding val ◌//◌
+low0 = unfold computes in tt
+
+jerk0 : (q : JointV) → Good-joint q → R.◌≤◌ {R = ℝ} (rat 𝟘) (rat (val q.3))
+jerk0 q good = rat_mono 𝟘 (val q.3) (≤_trans _ _ _ low0 good.3.1)
+
+pub in-step : (T : ℝ) (qs : List JointV) → Each Good-joint qs → Each1 (Can T) qs → Each1 (Free T) qs
+in-step T [] _ _ = record { lower = tt }
+in-step T (q ∷ qs) good can =
+    let one = can.0 in
+    (wait (rat (mag q)) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) one.0 T one.1.0 (jerk0 q good.0)
+       one.2 one.1.1,
+     in-step T qs good.1 can.1)
+
+-- `together` may say "too long" only if some joint alone needs more than 7000 s: no slack at 7000 s.
+pub together-false-refusal : (qs : List JointV) → Each1 (Can (rat horizon)) qs
+    → Together qs (Err TrajectoryDuration) → ⊥
+together-false-refusal qs can says =
+    says.1 (rat horizon) (in-step (rat horizon) qs says.0.1 can) (≤_refl (rat horizon))
+
+-- An answer already says that motions of one common duration of at most 7000 s exist.
+pub common-duration : (qs : List JointV) (ps : List ProfileV) → Together qs (Ok ps) → Each1 (Free (rat horizon)) qs
+common-duration qs ps answer = in-step (rat horizon) qs answer.0.1 answer.1.5
+
+-- So no input may get both an answer and a refusal.
+pub together-one-verdict : (qs : List JointV) (ps : List ProfileV) → Together qs (Ok ps)
+    → Together qs (Err TrajectoryDuration) → ⊥
+together-one-verdict qs ps answer = together-false-refusal qs answer.1.5
+
+-- `straight` may refuse a move whose fastest time lies in (7000 (1 - 2^-52), 7000], as spec/multi-axis-rest.md
+-- says, and no shorter one.
+pub straight-false-refusal : (qs : List JointV) (T : ℝ) (f : ℝ → ℝ)
+    → R.◌≤◌ (rat 𝟘) T → R.◌≤◌ T (rat (horizon * (𝟙 - ulp)))
+    → (says : Straight qs (Err TrajectoryDuration)) → Each1 (OnLine says.1.0 T f) qs → ⊥
+straight-false-refusal qs T f T0 short says line = says.1.2 T f T0 line short
+
+-- ---- A slower answer
+
+-- No joint of `together` takes longer than 1 + 20·2^-53 times what the slowest one needs, plus 2^-1070 s.
+pub together-slower : (qs : List JointV) (ps : List ProfileV) (T : ℝ) → Together qs (Ok ps)
+    → Each1 (Can T) qs → Each (λ p. Within-factor p T) ps
+together-slower qs ps T answer can = every ps answer.1.4
+  where
+    free : Each1 (Free T) qs
+    free = in-step T qs answer.0.1 can
+    every : (os : List ProfileV) → Each1 (λ p. (S : ℝ) → Each1 (Free S) qs → Within-factor p S) os
+        → Each (λ p. Within-factor p T) os
+    every [] _ = tt
+    every (o ∷ os) fast = (fast.0 T free, every os fast.1)
+
+pub together-too-slow : (qs : List JointV) (ps : List ProfileV) (T : ℝ) → Each1 (Can T) qs
+    → Any (λ p. ¬ (Within-factor p T)) ps → Together qs (Ok ps) → ⊥
+together-too-slow qs ps T can slow answer = clash ps slow (together-slower qs ps T answer can)
+  where
+    clash : (os : List ProfileV) → Any (λ p. ¬ (Within-factor p T)) os → Each (λ p. Within-factor p T) os → ⊥
+    clash [] some _ = absurd some
+    clash (o ∷ os) (inl here) each = here each.0
+    clash (o ∷ os) (inr later) each = clash os later each.1
+
+pub straight-too-slow : (qs : List JointV) (ps : List ProfileV) (T : ℝ) (f : ℝ → ℝ)
+    → R.◌≤◌ (rat 𝟘) T → Any (λ p. ¬ (Within-factor p T)) ps
+    → (answer : Straight qs (Ok ps)) → Each1 (OnLine answer.1.0 T f) qs → ⊥
+straight-too-slow qs ps T f T0 slow answer line = clash ps slow answer.1.4
+  where
+    clash : (os : List ProfileV) → Any (λ p. ¬ (Within-factor p T)) os
+        → Each1 (λ p. (S : ℝ) (g : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) S → Each1 (OnLine answer.1.0 S g) qs → Within-factor p S) os
+        → ⊥
+    clash [] some _ = absurd some
+    clash (o ∷ os) (inl here) each = here (each.0 T f T0 line)
+    clash (o ∷ os) (inr later) each = clash os later each.1
+
+-- ---- Joints missing, extra or in the wrong order
+
+pub as-many : (qs : List JointV) (ps : List ProfileV) → All-arrive qs (Ok ps) → length ps ≡ length qs
+as-many [] [] _ = refl
+as-many [] (_ ∷ _) z = absurd z
+as-many (_ ∷ _) [] z = absurd z
+as-many (_ ∷ qs) (_ ∷ ps) z = ap suc (as-many qs ps z.1)
+
+-- One profile fits two joints only if their distances agree up to the end error. So swapped answers are refused.
+pub swapped : (q q' : JointV) (p : ProfileV) → Arrives q p → Arrives q' p
+    → abs (val q.0 - val q'.0) ≤ own-short (mag q) + own-short (mag q')
+swapped q q' p here there =
+    let x = Travel (val p.0) (val p.1) (val p.2) (val p.3) in
+    let a = x - val q.0 in
+    let b = x - val q'.0 in
+    Ord.abs-≤ ℚ_algebra _ _
+      (lin (Ord.neg-≤-abs ℚ_algebra a & Ord.≤-abs ℚ_algebra b & here.0 & there.0) (reify atom) unfold follows in tt)
+      (lin (Ord.≤-abs ℚ_algebra a & Ord.neg-≤-abs ℚ_algebra b & here.0 & there.0) (reify atom) unfold follows in tt)
+
+pub swapped-refused : (q1 q2 : JointV) (p1 p2 : ProfileV)
+    → own-short (mag q1) + own-short (mag q2) < abs (val q1.0 - val q2.0)
+    → All-arrive [ q1, q2 ] (Ok [ p1, p2 ]) → All-arrive [ q1, q2 ] (Ok [ p2, p1 ]) → ⊥
+swapped-refused q1 q2 p1 p2 apart right wrong = apart (swapped q1 q2 p1 right.0 wrong.1.0)
+
+-- ---- Leaving the line
+
+-- The state after the seven phases, each cut to a length of one's own: every instant of a profile has this form.
+pub at : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → State
+at k s1 s2 s3 s4 s5 s6 s7 =
+    advance (advance (advance (advance (advance (advance (advance start k s1) 𝟘 s2) (neg k) s3) 𝟘 s4)
+      (neg k) s5) 𝟘 s6) k s7
+
+-- `straight` gives every joint the same times, so at every instant the joints have covered the same share of what
+-- they cover in all: x1 : x2 = Travel1 : Travel2. With `arrives`, no joint is off the line by more than its end error.
+pub on-line : (r h c k k' s1 s2 s3 s4 s5 s6 s7 : ℚ)
+    → (at k s1 s2 s3 s4 s5 s6 s7).0 * Travel r h c k' ≡ (at k' s1 s2 s3 s4 s5 s6 s7).0 * Travel r h c k
+unfolding at
+on-line r h c k k' s1 s2 s3 s4 s5 s6 s7 = ring (reify atom) (unfold alike in tt)
+
+-- ---- Limits
+
+pub over-limits : (q : JointV) (D : ℚ) (p : ProfileV) → Good q D p
+    → (val q.3 < abs (val p.3) → ⊥)
+      × (loose (val q.2) < abs (val p.3) * val p.0 → ⊥)
+      × (loose (val q.1) < abs (val p.3) * (val p.0 * (val p.0 + val p.1)) → ⊥)
+over-limits q D p good = (λ over. over good.2.0, λ over. over good.2.1, λ over. over good.2.2)
+
+-- One joint over its own jerk limit spoils the whole answer, however good the others are.
+abbrev pub Over-jerk : List JointV → List ProfileV → Type 0
+Over-jerk (q ∷ qs) (p ∷ ps) = (val q.3 < abs (val p.3)) ⊎ Over-jerk qs ps
+Over-jerk _ _ = ⊥
+
+pub one-over : (qs : List JointV) (ps : List ProfileV) (D : ℚ) → Over-jerk qs ps
+    → Zip1 (λ q p. Good q D p) qs ps → ⊥
+one-over [] [] D over _ = over
+one-over [] (_ ∷ _) D over _ = over
+one-over (_ ∷ _) [] D over _ = over
+one-over (q ∷ qs) (p ∷ ps) D (inl here) good = here good.0.2.0
+one-over (q ∷ qs) (p ∷ ps) D (inr later) good = one-over qs ps D later good.1
+
+-- ---- A joint that stands still
+
+-- Only a joint with nothing to do may stay at rest.
+no-time : dur rest ≡ 𝟘
+no-time =
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    (λ i. span (z i) (z i) (z i)) ∙ ring (reify atom) (unfold alike in tt)
+
+pub resting : (q : JointV) → Arrives q rest → mag q ≡ 𝟘
+resting q arrives = arrives.1 no-time
+
+-- A joint that never moves although it has a duration: its distance is below 2^-1034, about 5.4e-312.
+pub still-is-tiny : (q : JointV) (p : ProfileV) → val p.3 ≡ 𝟘 → Arrives q p → mag q ≤ 1 // (2 ^ 1034)
+still-is-tiny q p none arrives =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let here : Travel r h c 𝟘 - val q.0 ≡ neg (val q.0) = ring (reify atom) (unfold alike in tt) in
+    let whole : abs (Travel r h c (val p.3) - val q.0) ≡ mag q =
+      ap (λ k. abs (Travel r h c k - val q.0)) none ∙ ap abs here ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+    let missed : mag q ≤ own-short (mag q) = subst (λ w. w ≤ own-short (mag q)) whole arrives.0 in
+    let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
+    let part : 𝟘 ≤ 1 // 2 - 17 // (2 ^ 53) = unfold computes in tt in
+    let twice : speck + speck ≤ 1 // (2 ^ 1034) = unfold computes in tt in
+    lin (missed & part ✕ m0 & twice) (reify atom) unfold follows in tt
+
+-- The clause does let such a joint stand still, if its distance is at most 2^-1035.
+pub tiny-may-stand : (q : JointV) (p : ProfileV) → val p.3 ≡ 𝟘 → mag q ≤ speck → (dur p ≡ 𝟘 → ⊥) → Arrives q p
+tiny-may-stand q p none small lasts =
+    let r = val p.0 in
+    let h = val p.1 in
+    let c = val p.2 in
+    let here : Travel r h c 𝟘 - val q.0 ≡ neg (val q.0) = ring (reify atom) (unfold alike in tt) in
+    let whole : abs (Travel r h c (val p.3) - val q.0) ≡ mag q =
+      ap (λ k. abs (Travel r h c k - val q.0)) none ∙ ap abs here ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+    let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
+    let part : 𝟘 ≤ 17 // (2 ^ 53) = unfold computes in tt in
+    (subst (λ w. w ≤ own-short (mag q)) (sym whole)
+       (lin (small & part ✕ m0) (reify atom) unfold follows in tt),
+     λ zero. absurd (lasts zero))

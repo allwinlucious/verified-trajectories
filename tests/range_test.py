@@ -775,7 +775,8 @@ def range_brake(binary, n, seed):
             *cases.brake_slowing_cases(rng, n // 4, LO, down(HI))]
     text = "".join(f"{i} brake {' '.join(map(repr, row))}\n" for i, row in enumerate(rows))
     try:
-        count = check_text("brake", text, invoke(binary, text))
+        output = invoke(binary, text)
+        count = check_text("brake", text, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
@@ -812,7 +813,8 @@ def edges_brake(binary):
     text = "".join(f"{i} brake {v0!r} {a0!r} {am!r} {j!r} {vm!r}\n"
                    for i, (v0, a0, am, j, vm) in enumerate(cases_list))
     try:
-        count = check_text("brake", text, invoke(binary, text))
+        output = invoke(binary, text)
+        count = check_text("brake", text, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

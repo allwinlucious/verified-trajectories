@@ -29,13 +29,17 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
   - `Optimal`: the least duration `T*` exists over every real motion within the limits, `T* ≤ 7000`, and
     `|T − T*| ≤ 8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴`. `specs/Motion.antt` states `Moves` and `IsLeast` over the constructive
     Dedekind reals; `proofs/Motion.antt` (`fastest_isLeast`) is the Lean theorem carried into AnTT.
+- `Arrives` (`fastest` and `run_case`): the end error is at most `8·2⁻⁵³·D` for every `D`, with no `1e-8` floor, and
+  `k = j_max` for `D > 0`. `Valid` keeps its floor, under which a profile with `k = 0` passed for `D < 1e-8`.
+  `tests/attacks/position_jerk` has two such wrong solvers with a proof that `Arrives` refuses them, and
+  `proofs/Stopped.antt` there proves that a false refusal, a slower motion and swapped phase times are refused.
 - How the float bounds are reached:
   - `proofs/Candidate.antt`, `Newton.antt`, `Roots.antt`: for each kind of ramp, the rounded `(r, h, c)` is the exact
     optimum of a nearby problem (same distance, limits within `σ`, `σ²`, `σ³`, `σ = 1 + 2⁻⁴⁹`), which gives the
     duration bound (`Nearby`); and the peaks and the distance are bounded directly (`Tight`), which gives `Valid`.
   - `proofs/Reach.antt`: `T* ≤ 7000` bounds the distance, and the exact test's two answers imply the two sides.
-  - `proofs/Finish.antt`: validity and optimality of the returned times, also after they are cut back, and the two
-    refusals. `proofs/Exact.antt`, `Bits.antt` and `Trim.antt` cover the exact arithmetic and the cut.
+  - `proofs/Finish.antt`: validity, end error and optimality of the returned times, also after they are cut back, and
+    the two refusals. The cut costs less than `2⁻⁵⁶·D`, because a cut time leaves at least 1700 s of the move. `proofs/Exact.antt`, `Bits.antt` and `Trim.antt` cover the exact arithmetic and the cut.
 
 ## Validation
 

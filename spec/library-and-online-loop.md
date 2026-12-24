@@ -109,10 +109,13 @@ own way, or all on a straight line. Each profile is returned as the trajectory o
 fails the comparison. Proved (`specs.Axes.Planned`): the answer is the one for these distances, and for every joint and
 every `t ≥ 0`, exact state and samples, `|a| ≤ a_max (1 + 5·2⁻⁵³)` and `|v| ≤ v_max (1 + 5·2⁻⁵³)`; `|a(t) − a(s)| ≤
 j_max (t − s)` before the end; the phases end at rest, under `1.2·10⁻⁸ + 2⁻⁴⁷ D` from the target, where `D` is the
-longest `|d|`; and after the end the samples are the target, at rest. `sample` and `duration` accept the words of every
-returned trajectory. The least time is proved for the rounded distances, not for the exact ones. The C function refuses
-a `count` outside 1 to 32 and a `line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint
-from the front of its output and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
+longest `|d|`, and under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from it for its own `d`, so that no joint is left standing however short
+its move is; a joint takes 0 s only if its `|d|` is at most `2⁻¹⁰³³`, where the least jerk of a long move can round to 0
+(its profile in [multi-axis-rest.md](multi-axis-rest.md) then still has phases, with jerk 0); and after the end the
+samples are the target, at rest. `sample` and `duration` accept the words of every returned trajectory. The least time
+is proved for the rounded distances, not for the exact ones. The C function refuses a `count` outside 1 to 32 and a
+`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint from the front of its output
+and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
 
 **What is not proved yet:**
 
@@ -215,8 +218,11 @@ controller of zero bytes is refused by `update` and `stop`.
   state within the limits, `|a| ≤ a_max` and `|v| ≤ v_max` hold exactly, with no room, at every time and in every
   sample; the change of `a` keeps `j_max` until the end; the stop is the shortest that the limits allow, up to the
   rounding stated in [brake-1dof.md](brake-1dof.md); it takes at most `v_max/a_max + 2 a_max/j_max`; and where its
-  phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. From then
-  on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
+  phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. The same
+  errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
+  `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
+  `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
+  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the

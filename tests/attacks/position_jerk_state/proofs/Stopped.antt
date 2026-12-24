@@ -1,0 +1,44 @@
+-- Wrong answers that the clause `optimal` of position_jerk_state refuses on every input. The words of an answer are
+-- settled by `rounded`: proofs/Only.antt proves that two profiles of one sign that it admits
+-- are the same words, so swapped phases, a wrong sign or a changed rise are refused too.
+from Rattle.position_jerk_state.specs use Answer, F, face, Fastest, Profile, Safe
+from Rattle.position_jerk_state.specs.Motion use Accurate, IsLeast, Moves, TooLong
+from Rattle.position_jerk_state.types use InvalidInput, TrajectoryDuration
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Proofs.Real use total, ≤_trans
+from RattleFloats.Solve.Real use atom, follows, lin, ℝ_algebra, ◌&◌
+from RattleGenerated.Prelude use Err, Ok
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use ≤-abs
+from std.Logic use inl, inr
+from std.Path use subst
+
+-- To refuse a valid input as invalid, or to answer an invalid one.
+pub refuses : (d v0 vf v a j : ℕ) (p : Profile) → Answer d v0 vf v a j (Ok p) → Answer d v0 vf v a j (Err InvalidInput) → ⊥
+refuses d v0 vf v a j p (ok, _, _) bad = bad.lower ok
+
+-- To say that a move takes too long when some motion within the limits does it in 2⁻³⁹ s (1.8e-12 s) less than 7000 s.
+-- Nearer than that the refusal is allowed, and the real program makes use of it.
+pub gives_up : (d v0 vf v a j t : ℝ) → Moves d v0 vf v a j t → t + rat (1 // (2 ^ 39)) ≤ rat (7000 // 1) → TooLong d v0 vf v a j → ⊥
+gives_up d v0 vf v a j t move soon (best, least, inl long) =
+    long (lin (least.1 t move & soon) (reify atom) unfold follows in tt)
+gives_up d v0 vf v a j t move soon (best, least, inr (s, long, close)) =
+    long (lin (least.1 t move & soon & close & ≤-abs ℝ_algebra (s - best)) (reify atom) unfold follows in tt)
+
+-- To ignore the acceleration limit in the first ramp, or in the second.
+pub ignores_limit : (d v0 vf v a j : ℕ) (p : Profile) → Safe d v0 vf v a j p
+    → (face p.5 (F j) * F p.0 ≤ F a * rat (1 // 1) + F a * rat (1 // (2 ^ 51)))
+      × (face p.5 (F j) * F p.3 ≤ F a * rat (1 // 1) + F a * rat (1 // (2 ^ 51)))
+ignores_limit d v0 vf v a j p (_, _, _, _, _, _, x) = (x.8, x.10)
+
+-- To take longer: the times of any two answers are both within the rounding of one least time.
+pub slower : (d v0 vf v a j : ℕ) (p q : Profile) → Fastest d v0 vf v a j p → Fastest d v0 vf v a j q
+    → (best : ℝ) × Accurate best (F p.0 + F p.0 + F p.1 + F p.2 + F p.3 + F p.3 + F p.4)
+      × Accurate best (F q.0 + F q.0 + F q.1 + F q.2 + F q.3 + F q.3 + F q.4)
+slower d v0 vf v a j p q one two =
+    let same = ≤_antisymm _ _ (two.1.1 _ one.1.0) (one.1.1 _ two.1.0) in
+    (one.0, one.3, subst (λ t. Accurate t (F q.0 + F q.0 + F q.1 + F q.2 + F q.3 + F q.3 + F q.4)) same two.3)

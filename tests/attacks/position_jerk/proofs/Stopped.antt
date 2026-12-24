@@ -1,0 +1,179 @@
+-- Wrong answers that the contract of position_jerk refuses: a false refusal, a slower motion, a limit ignored, the
+-- wrong direction, and phase times that change places.
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.Real use rat_mono, rat-add, rat-mul, ℝ_algebra
+from RattleFloats.Rounds use real
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as S
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok
+from Rattle.attack_position_jerk.crate.proofs.Admitted use limits_lit
+from Rattle.position_jerk.specs use
+    Accurate, Answer, Arrives, Inputs, Least, Travel, Velocity, horizon, unit
+from Rattle.position_jerk.specs.Motion use Moves
+from Rattle.position_jerk.types use TrajectoryDuration
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from native.Rat use <_irrefl, leb→≤, ≤→leb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as Ord
+from reals.Rational.Rat use leb
+from std.Bool use Bool-discrete, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Profile : Type 0
+Profile = Float × Float × Float × Float
+
+abbrev pub lasts : Profile → ℚ
+lasts p = nat 4 * val p.0 + nat 2 * val p.1 + val p.2
+
+-- ---- Refusals
+
+-- "Too long" is refused as soon as any motion of at most 7000 s exists, 7000 s itself included.
+pub false-refusal : (d v a j : Float) (T : ℝ) (f : ℝ → ℝ) → Moves (real d) (real v) (real a) (real j) T f
+    → R.◌≤◌ T (rat horizon) → Answer d v a j (Err TrajectoryDuration) → ⊥
+false-refusal d v a j T f moves short says =
+    let no = says.1.1 in
+    let first = no.1.1 T f moves in
+    no.2 (S.lin (first S.& short) (reify S.atom) unfold S.follows in tt)
+
+-- An input cannot get both an answer and a refusal.
+pub one-verdict : (d v a j : Float) (p : Profile) → Answer d v a j (Ok p)
+    → Answer d v a j (Err TrajectoryDuration) → ⊥
+one-verdict d v a j p answer =
+    let best = answer.1.2 in
+    false-refusal d v a j best.0 best.1.0.0 best.1.0.1 best.2
+
+-- ---- A slower answer
+
+-- No answer takes longer than 1 + 16·2^-53 times any motion within the limits, plus 2^-1074 s.
+pub no-slower : (d v a j : Float) (p : Profile) (T : ℝ) (f : ℝ → ℝ) → Answer d v a j (Ok p)
+    → Moves (real d) (real v) (real a) (real j) T f
+    → R.◌≤◌ (rat (lasts p)) (R.◌+◌ (R.◌+◌ T (R.◌*◌ (rat (8 // (2 ^ 52))) T)) (rat (1 // (2 ^ 1074))))
+no-slower d v a j p T f answer moves =
+    let best = answer.1.2 in
+    let first = best.1.1 T f moves in
+    let near = best.3 in
+    let e0 : R.◌≤◌ (rat 𝟘) (rat (8 // (2 ^ 52))) = rat_mono 𝟘 _ (unfold computes in tt) in
+    let above = Ord.≤-abs ℝ_algebra (R.◌-◌ (rat (lasts p)) best.0) in
+    S.lin (above S.& near S.& first S.& e0 S.✕ first) (reify S.atom) unfold S.follows in tt
+
+pub too-slow : (d v a j : Float) (p : Profile) (T : ℝ) (f : ℝ → ℝ)
+    → Moves (real d) (real v) (real a) (real j) T f
+    → ¬ (R.◌≤◌ (rat (lasts p)) (R.◌+◌ (R.◌+◌ T (R.◌*◌ (rat (8 // (2 ^ 52))) T)) (rat (1 // (2 ^ 1074)))))
+    → Answer d v a j (Ok p) → ⊥
+too-slow d v a j p T f moves slow answer = slow (no-slower d v a j p T f answer moves)
+
+-- ---- Limits and direction
+
+-- The peaks bound the acceleration and the speed at every instant (rattle/position_jerk/proofs/Phases.antt).
+pub over-limits : (d v a j : Float) (p : Profile) → Answer d v a j (Ok p)
+    → (val j < val p.3 → ⊥)
+      × ((𝟙 + nat 5 * unit) * val a < val p.3 * val p.0 → ⊥)
+      × ((𝟙 + nat 5 * unit) * val v < Velocity (val p.0) (val p.1) (val p.3) → ⊥)
+over-limits d v a j p answer =
+    let peaks = answer.1.0.1 in
+    (λ over. over peaks.1, λ over. over peaks.2, λ over. over peaks.4)
+
+pub backwards : (d v a j r h c : Float) → Inputs d v a j → 𝟘 < val d
+    → Arrives d j (Ok (r, h, c, F.neg j)) → ⊥
+backwards d v a j r h c dom pos (_, full) =
+    let turned : val (F.neg j) ≡ val j = ap val (full pos) in
+    let n = (neg_val j dom.3.0).1 in
+    let low = limits_lit.0 in
+    <_irrefl 𝟘 (lin (turned & n & low & dom.3.1) (reify atom) unfold follows in tt)
+
+-- ---- Phase times that change places
+
+-- What the axis covers with the jerk 1.
+abbrev pub covers : ℚ → ℚ → ℚ → ℚ
+covers r h c = r * (r + h) * (nat 2 * r + h + c)
+
+-- Two answers for one move cover the same distance, up to 17·2^-53 of it.
+pub same-cover : (d j r h c r' h' c' : Float) → 𝟘 < val d → 𝟘 < val j
+    → Arrives d j (Ok (r, h, c, j)) → Arrives d j (Ok (r', h', c', j))
+    → covers (val r) (val h) (val c) ≤ (𝟙 + nat 17 * unit) * covers (val r') (val h') (val c')
+same-cover d j r h c r' h' c' pos jp here there =
+    let J = val j in
+    let x = covers (val r) (val h) (val c) in
+    let y = covers (val r') (val h') (val c') in
+    let a = Ord.≤-abs ℚ_algebra (Travel (val r) (val h) (val c) J - val d) in
+    let b = Ord.neg-≤-abs ℚ_algebra (Travel (val r') (val h') (val c') J - val d) in
+    let D0 : 𝟘 ≤ val d = lin pos (reify atom) unfold follows in tt in
+    let above : J * x ≤ (𝟙 + nat 8 * unit) * val d = lin (a & here.0) (reify atom) unfold follows in tt in
+    let below : (𝟙 - nat 8 * unit) * val d ≤ J * y = lin (b & there.0) (reify atom) unfold follows in tt in
+    let k0 : 𝟘 ≤ 𝟙 + nat 17 * unit = unfold computes in tt in
+    let k : 𝟘 ≤ (𝟙 + nat 17 * unit) * (𝟙 - nat 8 * unit) - (𝟙 + nat 8 * unit) = unfold computes in tt in
+    let scaled : J * x ≤ J * ((𝟙 + nat 17 * unit) * y) =
+      lin (above & k0 ✕ below & k ✕ D0) (reify atom) unfold follows in tt in
+    Ord.mul_cancel ℚ_algebra x ((𝟙 + nat 17 * unit) * y) J jp
+      (lin scaled (reify atom) unfold follows in tt)
+
+slack0 : 𝟘 ≤ nat 17 * unit
+slack0 = unfold computes in tt
+
+order : (x y : ℚ) → (x ≤ y) ⊎ (y < x)
+order x y =
+    elim (Bool-discrete (leb x y) true) [
+      | yes t ↦ inl (leb→≤ x y (T_of_true _ t))
+      | no nt ↦
+          let f : leb x y ≡ false = grind_qf only nt in
+          inr (λ le. false≢true (sym f ∙ true_of_T _ (≤→leb x y le)))
+    ]
+
+-- x m ≤ k r m, with m at least 2 r r.
+cancel : (x r m : ℚ) → 𝟘 < r → nat 2 * r * r ≤ m → x * m ≤ (𝟙 + nat 17 * unit) * (r * m)
+    → x ≤ (𝟙 + nat 17 * unit) * r
+cancel x r m r0 big h =
+    let m0 : 𝟘 < m = λ bad. <_irrefl 𝟘 (lin (r0 ✕ r0 & big & bad) (reify atom) unfold follows in tt) in
+    Ord.mul_cancel ℚ_algebra x ((𝟙 + nat 17 * unit) * r) m m0 (lin h (reify atom) unfold follows in tt)
+
+-- The ramp and the hold of the acceleration may be swapped only if they are equal up to 17·2^-53.
+pub ramp-for-hold : (d j r h c : Float) → 𝟘 < val d → 𝟘 < val j
+    → 𝟘 < val r → 𝟘 ≤ val h → 𝟘 ≤ val c
+    → Arrives d j (Ok (r, h, c, j)) → Arrives d j (Ok (h, r, c, j))
+    → val h ≤ (𝟙 + nat 17 * unit) * val r
+ramp-for-hold d j r h c pos jp r0 h0 c0 right wrong =
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let both = same-cover d j h r c r h c pos jp wrong right in
+    elim (order H R) [
+      | inl le ↦ lin (le & slack0 ✕ r0) (reify atom) unfold follows in tt
+      | inr lt ↦
+          let m = (R + H) * (nat 2 * R + H + C) in
+          let gap : 𝟘 ≤ H * (H + R) * (H - R) =
+            lin (h0 ✕ h0 ✕ lt & h0 ✕ r0 ✕ lt) (reify atom) unfold follows in tt in
+          cancel H R m r0
+            (lin (r0 ✕ r0 & r0 ✕ h0 & r0 ✕ c0 & h0 ✕ h0 & h0 ✕ c0) (reify atom) unfold follows in tt)
+            (lin (both & gap) (reify atom) unfold follows in tt)
+    ]
+
+-- The ramp and the cruise likewise.
+pub ramp-for-cruise : (d j r h c : Float) → 𝟘 < val d → 𝟘 < val j
+    → 𝟘 < val r → 𝟘 ≤ val h → 𝟘 ≤ val c
+    → Arrives d j (Ok (r, h, c, j)) → Arrives d j (Ok (c, h, r, j))
+    → val c ≤ (𝟙 + nat 17 * unit) * val r
+ramp-for-cruise d j r h c pos jp r0 h0 c0 right wrong =
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let both = same-cover d j c h r r h c pos jp wrong right in
+    elim (order C R) [
+      | inl le ↦ lin (le & slack0 ✕ r0) (reify atom) unfold follows in tt
+      | inr lt ↦
+          let m = (R + H) * (nat 2 * R + H + C) in
+          let gap : 𝟘 ≤ C * ((C + H) * (nat 2 * C + H + R) - m) =
+            lin (c0 ✕ c0 ✕ lt & c0 ✕ h0 ✕ lt & c0 ✕ r0 ✕ lt) (reify atom) unfold follows in tt in
+          cancel C R m r0
+            (lin (r0 ✕ r0 & r0 ✕ h0 & r0 ✕ c0 & h0 ✕ h0 & h0 ✕ c0) (reify atom) unfold follows in tt)
+            (lin (both & gap) (reify atom) unfold follows in tt)
+    ]

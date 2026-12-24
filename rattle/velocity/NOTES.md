@@ -44,6 +44,11 @@ level is at least 1 because the minimum quantifies over paths on the Dedekind re
 velocity increments on every subinterval, and `proofs/Motion.antt` proves `fastest_isLeast`. The `agrees` clause
 of `with_duration` says it succeeds at any `t_f` at or above the duration `fastest` returns.
 
+The clauses `full` (`fastest`), `even` (`with_duration`) and `steady` (`run_case`) fix the acceleration and bound the
+end error relative to the change of velocity. The older clauses allow an error of `1e-8` for any change, so two wrong
+programs met them: one that never moves and one that holds half the limit. Both are proved in
+[`tests/attacks/velocity`](../../tests/attacks/velocity/), with proofs that the new clauses refuse them.
+
 ## Verification
 
 `bazel build //velocity:velocity` passes on x86-64 Linux with the pinned Rattle commit, compiler and Bazel of
