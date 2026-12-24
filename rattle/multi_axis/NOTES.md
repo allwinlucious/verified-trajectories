@@ -31,9 +31,8 @@ unproved modules.
 
 Not proved:
 
-- For `together`, that the axes have motions of one *exactly* equal duration of at most `7000 s` when it does not
-  refuse. The contract gives each axis its own motion of at most `7000 s`, and the answer's durations agree within
-  `(1 + 2u)`.
+- How a faster axis of `together` spends the common duration. The program stretches its fastest move, but the contract
+  also allows a harder start and a longer cruise, within the limits.
 - Running time, and anything about `main.rt`, such as reading the numbers.
 - Starting or ending in motion. Several moving axes are [another problem](../../spec/sync-ndof.md).
 
@@ -43,7 +42,9 @@ Not proved:
   4,040 cases of seed 1 (1 to 32 axes, ordinary moves, the whole input range, edges and errors) pass: 3,272 answers,
   754 refusals as too long and 14 as invalid input. CI runs the same on the binary it builds.
 - [`tests/attacks/multi_axis`](../../tests/attacks/multi_axis/): wrong programs that met the contract before `arrives`
-  and `#[total]`, with proofs that `arrives` refuses them.
+  and `#[total]`, with proofs that `arrives` refuses them. `proofs/Stopped.antt` proves that the contract also refuses
+  a false `ErrorTrajectoryDuration` of `together`, a slower answer, and missing, extra or swapped axes, and that axes
+  with an answer have motions of one exactly equal duration of at most `7000 s`.
 - [`tests/test_multi_axis_checker.py`](../../tests/test_multi_axis_checker.py): the checker refuses wrong answers.
 
 ```sh

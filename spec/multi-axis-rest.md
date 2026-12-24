@@ -5,9 +5,10 @@ limits `vᵢ, aᵢ, jᵢ`. This is the rest-to-rest case of [sync-ndof.md](sync-
 no duration above an axis's fastest one is blocked: a fastest motion, slowed down, is still within the limits. So the
 synchronized optimum is the slowest axis's own `T*`, and any axis can be stretched to it.
 
-That last paragraph is the reason for the design, **not a theorem**. What is proved is below: in `together` the
-durations of an answer agree within a factor `1 + 2u` (guarantee 3), and nothing proves that motions of one exactly
-equal duration exist. The program is
+That last paragraph is the reason for the design; the contract states only what is below. In `together` the durations
+of an answer agree within a factor `1 + 2u` (guarantee 3). Motions of one exactly equal duration of at most `7000 s`
+do exist then: an axis can wait at its target (`common-duration`, proved from the contract in
+[`tests/attacks/multi_axis`](../tests/attacks/multi_axis/proofs/Stopped.antt)). The program is
 [`rattle/multi_axis`](../rattle/multi_axis/), which calls the proved one-axis solver of
 [position-jerk-1dof.md](position-jerk-1dof.md) (`rattle/position_jerk`).
 

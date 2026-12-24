@@ -31,7 +31,8 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
     Dedekind reals; `proofs/Motion.antt` (`fastest_isLeast`) is the Lean theorem carried into AnTT.
 - `Arrives` (`fastest` and `run_case`): the end error is at most `8·2⁻⁵³·D` for every `D`, with no `1e-8` floor, and
   `k = j_max` for `D > 0`. `Valid` keeps its floor, under which a profile with `k = 0` passed for `D < 1e-8`.
-  `tests/attacks/position_jerk` has two such wrong solvers with a proof that `Arrives` refuses them.
+  `tests/attacks/position_jerk` has two such wrong solvers with a proof that `Arrives` refuses them, and
+  `proofs/Stopped.antt` there proves that a false refusal, a slower motion and swapped phase times are refused.
 - How the float bounds are reached:
   - `proofs/Candidate.antt`, `Newton.antt`, `Roots.antt`: for each kind of ramp, the rounded `(r, h, c)` is the exact
     optimum of a nearby problem (same distance, limits within `σ`, `σ²`, `σ³`, `σ = 1 + 2⁻⁴⁹`), which gives the
