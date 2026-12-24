@@ -82,7 +82,7 @@ no longer "every `t ≥ T*`".
 | **Rattle compiler:** build the compiler | ✅ |
 | **Float error bound:** the computed `T*` is within a few ulps of the real optimum | ✅ proved for all five crates; each crate's spec states its bound: `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` for velocity, `8·2⁻⁵²·T* + 2⁻¹⁰⁷⁴` for position, the S-curve and the 7-phase profile, and `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` for brake |
 | **Lean to AnTT proofs:** carry the Lean theorems into Rattle's logic (AnTT), so the proof chain is unbroken | ✅ done for all five crates ([From Lean to AnTT](docs/lean-to-antt.md)) |
-| **Benchmark:** time per call of the verified binary against Ruckig's, on the same cases | ✅ solver-only, native x86-64: 2.4–7× faster than a release-built Ruckig per call ([benchmark](docs/benchmark.md)) |
+| **Benchmark:** time per call of the verified binary against Ruckig's, on the same cases | ✅ solver-only, native x86-64: 2.2–5.3× faster than a release-built Ruckig per call ([benchmark](docs/benchmark.md)) |
 
 The sections below are the math track, in the order it was proved.
 

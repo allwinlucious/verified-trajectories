@@ -10,8 +10,8 @@ is `T*`, the optimum of the specs, not Ruckig's answer.
 continuous integration gives Ruckig, random cases over the whole accepted range (limits in `[1e-6, 1e9)`, durations up
 to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **407,285 cases**, of
 which Ruckig answers 396,817. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
-for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers (speed:
-[benchmark.md](benchmark.md) for that). Raw results: [ruckig-range.json](ruckig-range.json),
+for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers (for
+speed see [benchmark.md](benchmark.md)). Raw results: [ruckig-range.json](ruckig-range.json),
 [ruckig-replay.json](ruckig-replay.json).
 
 ### Durations
@@ -42,7 +42,8 @@ Redraw with `docker compose run --rm py python tools/benchmark.py ruckig`.
 The comparison above judges Ruckig's end state by the floating-point values Ruckig reports. To compare like with like,
 [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) replays Ruckig's returned phases in exact arithmetic, as the
 checkers do for the binaries. It uses the public Python package (0.19.4), which is not the pinned commit, and keeps only
-the cases where both give the same duration bit for bit, up to 7,000 s: **385,754 cases**. An end state "misses" if it
+the cases where both give the same duration bit for bit, up to 7,000 s: **396,346 cases**. On native x86-64
+the two agree on every such case; the earlier run on an ARM Mac had to leave out 10,592. An end state "misses" if it
 is more than `1e-8 · max(1, |target|)` from the target.
 
 | Problem | End misses, binary | End misses, Ruckig | Worst miss, binary | Worst miss, Ruckig | Ruckig past a limit by more than 1e-9 of it |
@@ -51,10 +52,10 @@ is more than `1e-8 · max(1, |target|)` from the target.
 | Position, rest to rest | 0 | 0 | — | — | 0 |
 | Velocity, jerk limit | 0 | 0 | — | — | 2 |
 | Position, jerk limit, rest to rest | 0 | 0 | — | — | 0 |
-| Guaranteed stop | **439** | 36 | **3.6e-6** | 7.0e-8 | 0 |
-| Velocity, any state | **131** | 69 | 2.1e-4 | 2.0e-4 | 56 |
-| Position, any state | **137** | 43 | **6.7e-5** | 9.3e-6 | 7 |
-| Position, jerk limit, moving states | **20** | 8 | **1.7e-5** | 2.2e-8 | 56 |
+| Guaranteed stop | **452** | 45 | **3.6e-6** | 7.0e-8 | 0 |
+| Velocity, any state | **138** | 78 | 2.1e-4 | 2.0e-4 | 56 |
+| Position, any state | **143** | 48 | **6.7e-5** | 9.3e-6 | 7 |
+| Position, jerk limit, moving states | **33** | 21 | 1.9e-4 | 1.4e-4 | 60 |
 
 The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of the limit). Ruckig's largest here is
 `1e-6` of the limit.
@@ -64,7 +65,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 - **Braking durations.** The stop binary is typically 4 units from `T*`, Ruckig a quarter of a unit. Both are tiny
   (under `1.4e-15` relative); the binary's worst, 5.94, is within its proved 8. Ruckig's worst on the CI cases is 15.1.
 - **End states at large limits.** Where Ruckig answers too, the binaries end away from the target more often, and for
-  braking and for the position problems much farther (table above). Over every case the binaries answer, including
+  braking and for position from any state much farther (table above). Over every case the binaries answer, including
   those Ruckig cannot, the worst misses are `3.6e-6` (stop), `7.4e-4` (velocity), `1.4e-3` (position, any state),
   `1.6e-3` (velocity, any state) and `2.1e-3` (position, moving states). All are within the proved tolerances, which
   are relative to the limits: at limits near `1e9` and moves near `7e3 s`, rounding the phase times to binary64 costs
@@ -91,7 +92,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   `D = -0.3483986019214131`, `v0 = -0.9128849666323201`, `vf = -0.33874036823985954`, `V = 0.926743814363771`,
   `A = 1.0380834777363195`, `J = 1536.9999199969097` takes `0.55578 s`, and Ruckig returns `0.55924 s`.
 - **Shorter than `T*`.** 4,677 cases. These are not faster answers to the same problem, which the Lean proofs rule
-  out: in 4,567 of the 4,568 that could be replayed, Ruckig's profile keeps the limits and ends within `1e-8` of the
+  out: in 4,676 of them, replayed exactly, Ruckig's profile keeps the limits and ends within `1e-8` of the
   target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
   of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
   one.
