@@ -1,0 +1,164 @@
+#![dialect(Rust)]
+
+// Floating-point proposals for the three phase times. Nothing is claimed about them: `quick.rt`
+// accepts a proposal only if it proves the contract, so a poor one costs time and never accuracy.
+
+const BELOW: f64 = 0.9999999999999998; // 1 - 2^-52
+const NEXT_DOWN: f64 = 0.9999999999999999; // 1 - 2^-53: rounds a product to the next float down
+const LOWEST: f64 = 0.999999999999999; // 1 - 9 * 2^-53
+const NEAR_REST: f64 = 9.0e-9; // in m/s and m/s^2
+const TRIES: u64 = 16;
+const LONGER: u64 = 4;
+const HALF_STEP: f64 = 1.2e-16; // more than half a unit in the last place, less than one and a half
+const MOST: f64 = 3.0e-16; // 2.7 * 2^-53
+
+/// An unevaluated sum of two floats.
+type Twice = (f64, f64);
+
+#[inline(always)]
+#[total]
+fn two_sum(x: f64, y: f64) -> Twice {
+    let s = x + y;
+    let t = s - x;
+    (s, (x - (s - t)) + (y - t))
+}
+
+/// The hold and the last ramp after a first ramp of `d1`, and the velocity they leave, times j.
+/// The hold makes up for the peak that the rounded first ramp reaches.
+#[inline(always)]
+#[total]
+fn rest(b: f64, q: Twice, j: f64, per: f64, d1: f64) -> (f64, f64, f64) {
+    let gain = j * d1;
+    let (p, low) = two_sum(b, gain);
+    let low = low + j.mul_add(d1, -gain);
+    let (left, more) = two_sum((-p).mul_add(p, q.0), q.1 - 2.0 * p * low);
+    let slope = j * p;
+    let slope_low = j.mul_add(p, -slope) + j * low;
+    let mut d2 = 0.0;
+    if left > 0.0 {
+        let inverse = 1.0 / slope;
+        d2 = left * inverse;
+        d2 += ((-d2).mul_add(slope, left) + (more - d2 * slope_low)) * inverse;
+    }
+    let over = (-d2).mul_add(slope, left) + (more - d2 * slope_low);
+    let d3 = p * per;
+    (d2, d3 + ((-d3).mul_add(j, p) + low) * per, over)
+}
+
+/// The first ramp, to the acceleration limit or to just under the peak sqrt(q).
+#[inline(always)]
+#[total]
+fn first(b: f64, q: f64, a_max: f64, j: f64, per: f64) -> f64 {
+    let root = q.sqrt() * BELOW;
+    let capped = root >= a_max;
+    let p = if capped { a_max } else if root < b { b } else { root };
+    let rise = p - b;
+    let rest = (p - rise) - b; // p - b is rise + rest exactly
+    let near = rise * per;
+    let d1 = near + ((-near).mul_add(j, rise) + rest) * per;
+    if (-d1).mul_add(j, rise) + rest < 0.0 { d1 * NEXT_DOWN } else { d1 } // never past p
+}
+
+/// x / y as an unevaluated sum.
+#[total]
+fn ratio(x: f64, y: f64) -> Twice {
+    let h = x / y;
+    (h, (-h).mul_add(y, x) / y)
+}
+
+/// d - cut, rounded down.
+#[inline(always)]
+#[total]
+fn less(d: f64, cut: f64) -> f64 {
+    let next = d - cut;
+    if d - next < cut { next * NEXT_DOWN } else { next }
+}
+
+/// The rest of a stop whose first ramp lasts `d1`, cut so that all of it ends by `end`: the hold, the last ramp, how far
+/// from rest it ends (the larger of m/s and m/s^2), and the area it lacks.
+#[inline(always)]
+#[total]
+fn finish(b: f64, q: Twice, j: f64, per: f64, end: Twice, d1: f64) -> (f64, f64, f64, f64) {
+    let (mut d2, mut d3, over) = rest(b, q, j, per, d1);
+    let ramps = two_sum(d1, d3);
+    let sum = two_sum(ramps.0, d2);
+    let late = (sum.0 - end.0) + (sum.1 + ramps.1 - end.1);
+    let mut dv = over * per;
+    if late > 0.0 {
+        let cut = late * 1.0000000000000004;
+        if cut <= 3.0e-16 * d3 {
+            d3 = less(d3, cut);
+        } else {
+            let next = less(d2, cut);
+            dv = dv + (d2 - next) * (d3 * j);
+            d2 = next;
+        }
+    }
+    let gain = j * d1;
+    let (p, low) = two_sum(b, gain);
+    let da = (-d3).mul_add(j, p) + (low + j.mul_add(d1, -gain));
+    (d2, d3, if dv.abs() < da.abs() { da.abs() } else { dv.abs() }, over)
+}
+
+/// For high speeds and for stops at the edge of the allowed duration: the first of a few neighbouring
+/// first ramps that ends within `NEAR_REST` of rest, or the one that ends nearest to it.
+#[inline(never)]
+#[total]
+pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) -> (f64, f64, f64) {
+    let per = 1.0 / j;
+    let x = ratio(v_max, a_max);
+    let y = ratio(2.0 * a_max, j);
+    let s = two_sum(x.0, y.0);
+    let worst = two_sum(s.0, s.1 + x.1 + y.1);
+    let end = if worst.0 < 7000.0 { worst } else { (7000.0, 0.0) };
+    let start = first(b, q.0, a_max, j, per);
+    let mut d1 = start;
+    let mut best = (d1, 0.0, 0.0);
+    let mut miss = f64::INFINITY;
+    // A lower peak than this fails the test of `quick.rt`.
+    let top = q.0.sqrt();
+    let least = (if top < a_max { top } else { a_max }) * LOWEST;
+    for _ in 0..TRIES {
+        let (d2, d3, worse, _) = finish(b, q, j, per, end, d1);
+        if worse < miss {
+            miss = worse;
+            best = (d1, d2, d3);
+        }
+        if worse <= NEAR_REST {
+            return best;
+        }
+        d1 = d1 * NEXT_DOWN;
+        if j.mul_add(d1, b) < least {
+            break;
+        }
+    }
+    // Longer first ramps, while they keep the limit and the area. One may reach the limit exactly.
+    d1 = start;
+    for _ in 0..LONGER {
+        d1 = d1 + d1 * HALF_STEP;
+        let gain = j * d1;
+        let (p, low) = two_sum(b, gain);
+        if (p - a_max) + (low + j.mul_add(d1, -gain)) > 0.0 {
+            break;
+        }
+        let (d2, d3, worse, over) = finish(b, q, j, per, end, d1);
+        if over < -MOST * q.0 {
+            break;
+        }
+        if worse < miss {
+            miss = worse;
+            best = (d1, d2, d3);
+        }
+    }
+    best
+}
+
+/// The square of the peak acceleration, from the two products in `quick::attempt` and their errors.
+#[inline(always)]
+#[total]
+pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice {
+    let s = two_sum(x, y);
+    let low = s.1 + (x_low + y_low);
+    let q = s.0 + low;
+    (q, (s.0 - q) + low)
+}

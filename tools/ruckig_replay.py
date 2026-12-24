@@ -1,7 +1,9 @@
 """Second look at tools/ruckig_range.sh's cases: both sides' end states in exact arithmetic, Ruckig's limits in
 exact arithmetic, and the large duration differences sorted by kind. Writes docs/ruckig-replay.json. Run after ruckig_range.sh (it reads build/ruckig-range/):
 
-    docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py
+    docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py [PROGRAM ...]
+
+With programs named, only those are replayed and the other records are kept.
 
 The comparison itself judges Ruckig's end state by the numbers Ruckig reports (floating point), and a binary's by
 exact replay. Here Ruckig's returned phases are replayed exactly too, through its public Python package. The package
@@ -222,9 +224,10 @@ def chunk(job):
 
 
 def main():
-    result = {}
+    record = ROOT / "docs" / "ruckig-replay.json"
+    result = json.loads(record.read_text())
     with ProcessPoolExecutor() as pool:
-        for program in PROGRAMS:
+        for program in sys.argv[1:] or PROGRAMS:
             rows = []
             for corpus in ("ci", "wide", "edges"):
                 stem = WORK / f"{program}-{corpus}"
@@ -251,7 +254,7 @@ def main():
             result[program] = {"cases": len(rows), "counts": dict(sorted(total.items())), "worst": worst,
                                "examples": examples}
             print(program, len(rows), dict(sorted(total.items())), worst, flush=True)
-    (ROOT / "docs" / "ruckig-replay.json").write_text(json.dumps(result, indent=1) + "\n")
+    record.write_text(json.dumps(result, indent=1) + "\n")
 
 
 if __name__ == "__main__":

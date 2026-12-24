@@ -116,6 +116,11 @@ real number in between, and likewise for `Short` and `Near`.
 * *No gaps:* a hold at the peak turns a motion of duration `T` into one of any longer duration, which goes further if the
   peak speed is positive. For a negative peak, the two-ramp displacement is convex in the peak.
 
+Over the reals, Lean proves the criterion of *Which durations are possible* for any jerk limit
+(`PeakSpeed.covers_iff_jerk`, with `rt` as in `rt_jerk`; `exact_iff` is the two-sided statement at `J = 1`) and that
+the impossible durations have no gaps (`Blocked.zero_domain_mono`, `zero_far_between`, `zero_blocked_two`, at
+`J = 1`). Those theorems are about real numbers and are not joined to the programs, whose proofs are in AnTT.
+
 ## The programs, for tests
 
 ```
