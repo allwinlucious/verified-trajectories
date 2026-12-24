@@ -4,19 +4,47 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      fresh_replay:
+        description: Also replay everything the proofs import, Mathlib included (slow)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # lean/Dockerfile holds the same version and hash.
+      LEAN_VERSION: 4.35.0
+      LEAN_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
     defaults:
       run:
+        shell: bash
         working-directory: lean
     steps:
-      - uses: actions/checkout@v4
-      - uses: leanprover/lean-action@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          lake-package-directory: lean
-          use-mathlib-cache: true
+          persist-credentials: false
+      - name: Lean toolchain, fixed by its hash
+        run: |
+          set -euo pipefail
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v$LEAN_VERSION"
+          name="lean-$LEAN_VERSION-linux"
+          curl -sSfL -o "$RUNNER_TEMP/lean.tar.zst" \
+            "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$name.tar.zst"
+          echo "$LEAN_SHA256  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c
+          zstd -dc "$RUNNER_TEMP/lean.tar.zst" | tar -xf - -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+      - name: Mathlib's prebuilt files
+        run: lake exe cache get
+      - name: Build the proofs
+        run: lake build
+      - name: The theorem statements match lean/statements.txt
+        run: lake env lean scripts/Statements.lean
       - name: No sorry, only the standard axioms
         shell: bash
         run: |
@@ -76,3 +104,12 @@ jobs:
           echo "Checked axioms of $count theorems"
       - name: The axiom check refuses a sorry anywhere, an axiom and a file that is not imported
         run: scripts/test_check_axioms.sh
+      - name: The kernel accepts every compiled Trajectories declaration again
+        run: scripts/replay.sh
+      - name: The statement lock refuses a weakened theorem and a changed definition
+        run: scripts/test_statements.sh
+      - name: The kernel replay refuses a tampered proof
+        run: scripts/test_replay.sh
+      - name: The kernel accepts everything the proofs import, Mathlib included
+        if: inputs.fresh_replay
+        run: scripts/replay.sh --fresh
