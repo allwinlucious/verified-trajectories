@@ -7,7 +7,7 @@ int main() {
     input.control = MOTION_POSITION;
     input.current = {0, 0, 0};  // position, velocity, acceleration
     input.target = {1, 0, 0};
-    input.limits = {1, 4, 30};  // v_max, a_max, j_max
+    input.limits = {1, 3, 20};  // v_max, a_max, j_max
 
     motion_trajectory move;
     motion_state state;
