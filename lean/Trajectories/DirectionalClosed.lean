@@ -560,24 +560,24 @@ theorem written_of_root (hT : 0 < T) (hv : Safe lo V P N v a) (hw : Safe lo V N 
   unfold Equation at eq
   by_cases c0 : c = 0
   swap
-  · rw [if_pos c0] at eq
+  · rw [ite_eq_left c0] at eq
     exact .inl ⟨p, z, h, k, c, fit', .inr (.inr (.inr (.inr ⟨cv.resolve_left c0, eq⟩)))⟩
-  rw [if_neg (not_not.mpr c0)] at eq
+  rw [ite_eq_right (not_not.mpr c0)] at eq
   by_cases h0 : h = 0
   swap
-  · rw [if_neg h0] at eq
+  · rw [ite_eq_right h0] at eq
     by_cases k0 : k = 0
-    · rw [if_pos k0] at eq
+    · rw [ite_eq_left k0] at eq
       exact .inl ⟨p, z, h, k, c, fit', .inr (.inl ⟨ph.resolve_left h0, k0, c0, eq⟩)⟩
-    · rw [if_neg k0] at eq
+    · rw [ite_eq_right k0] at eq
       exact .inl ⟨p, z, h, k, c, fit',
         .inr (.inr (.inr (.inl ⟨ph.resolve_left h0, zk.resolve_left k0, c0, eq⟩)))⟩
-  rw [if_pos h0] at eq
+  rw [ite_eq_left h0] at eq
   by_cases k0 : k = 0
   swap
-  · rw [if_neg k0] at eq
+  · rw [ite_eq_right k0] at eq
     exact .inl ⟨p, z, h, k, c, fit', .inr (.inr (.inl ⟨zk.resolve_left k0, h0, c0, eq⟩))⟩
-  rw [if_pos k0] at eq
+  rw [ite_eq_left k0] at eq
   unfold NoHold at eq
   dsimp only at eq
   rcases eq with ⟨x0, rl, w0⟩ | ⟨x, -, -, quartic⟩
