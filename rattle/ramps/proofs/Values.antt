@@ -1,0 +1,214 @@
+-- What the operations on limbs mean for the rational numbers ± m 2^(64 up) / 2^(64 down).
+from RattleGenerated.Prelude use
+    Bool, true, false, cond, not, List, drop, ltb, leb, ℕ, ◌+◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌%◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr
+from Prim.Native.Nat use suc, zero
+from std.Bool use beq
+from Rattle.ramps.specs use base, digits, magnitude, Order, scaled, signed, value
+from Rattle.ramps.crate.proofs.Limbs use place_pos, place_suc
+from RattleFloats.Proofs.Fractions use //_mono, //_le_iff, //_same, add-//, zero-//, nat-mul-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from RattleFloats.Support.Numbers use pow_pos
+from native.Nat use mul_assoc, mul_comm, mul-le-mul_right, pow-add
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.RatLaws use //-mul
+from std.Path use ap, sym, subst, ◌∙◌
+
+pub place_two : (k : ℕ) → base ^ k ≡ 2 ^ (64 * k)
+place_two zero = refl
+place_two (suc k) =
+    let a : suc k ≡ k + 1 = omega in
+    let b : 64 * k + 64 ≡ 64 * suc k = omega in
+    ap (λ i. base ^ i) a ∙ place_suc k ∙ ap (λ z. z * base) (place_two k) ∙ sym (pow-add 2 (64 * k) 64) ∙ ap (λ i. 2 ^ i) b
+
+pub negated : (s : Bool) (x : ℚ) → signed (not s) x ≡ neg (signed s x)
+negated true x = ring (reify atom) (unfold alike in tt)
+negated false x = refl
+
+-- Zero limbs at the start go into the exponent.
+pub tidied : (s : Bool) (m r : List ℕ) (k u v : ℕ) → r ≡ drop k m → digits m ≡ base ^ k * digits (drop k m) → k ≤ v
+    → scaled s r u (v - k) ≡ scaled s m u v
+tidied s m r k u v from zeros le =
+    let e : v ≡ k + (v - k) = omega in
+    let p : base ^ v ≡ base ^ k * base ^ (v - k) = ap (λ i. base ^ i) e ∙ pow-add base k (v - k) in
+    ap (λ l. scaled s l u (v - k)) from
+    ∙ ap (signed s) (//_same (digits (drop k m) * base ^ u) (base ^ (v - k)) (digits m * base ^ u) (base ^ v) (place_pos (v - k)) (place_pos v)
+        (rw (p, zeros) omega))
+
+-- The same number, written over the exponent of another one.
+pub moved : (y d xu xv yu yv : ℕ) → yu + xv ≡ d + (xu + yv) → (base ^ d * y * base ^ xu) // (base ^ xv) ≡ (y * base ^ yu) // (base ^ yv)
+moved y d xu xv yu yv e =
+    let p : base ^ yu * base ^ xv ≡ base ^ d * (base ^ xu * base ^ yv) =
+      sym (pow-add base yu xv) ∙ ap (λ i. base ^ i) e ∙ pow-add base d (xu + yv) ∙ ap (λ z. base ^ d * z) (pow-add base xu yv) in
+    //_same _ _ _ _ (place_pos xv) (place_pos yv) (omega only (ap (λ z. y * z) p))
+
+shared : (a b c U V : ℕ) → a + b ≡ c → (c * U) // V ≡ ((a * U) // V) ⊞ ((b * U) // V)
+shared a b c U V e = ap (λ z. z // V) (omega only (ap (λ z. z * U) e)) ∙ add-// (a * U) (b * U) V
+
+pub merge_same : (s t : Bool) (r low h u v : ℕ) → beq s t ≡ true → r ≡ low + h
+    → signed s ((r * base ^ u) // (base ^ v)) ≡ signed s ((low * base ^ u) // (base ^ v)) ⊞ signed t ((h * base ^ u) // (base ^ v))
+merge_same true true r low h u v _ e = lin (shared low h r (base ^ u) (base ^ v) (sym e)) (reify atom) unfold follows in tt
+merge_same false false r low h u v _ e = shared low h r (base ^ u) (base ^ v) (sym e)
+merge_same true false r low h u v bad _ = absurd (grind only bad)
+merge_same false true r low h u v bad _ = absurd (grind only bad)
+
+pub merge_low : (s t : Bool) (r low h u v : ℕ) → beq s t ≡ false → r + low ≡ h
+    → signed t ((r * base ^ u) // (base ^ v)) ≡ signed s ((low * base ^ u) // (base ^ v)) ⊞ signed t ((h * base ^ u) // (base ^ v))
+merge_low true false r low h u v _ e = lin (shared r low h (base ^ u) (base ^ v) e) (reify atom) unfold follows in tt
+merge_low false true r low h u v _ e = lin (shared r low h (base ^ u) (base ^ v) e) (reify atom) unfold follows in tt
+merge_low true true r low h u v bad _ = absurd (grind only bad)
+merge_low false false r low h u v bad _ = absurd (grind only bad)
+
+pub merge_high : (s t : Bool) (r low h u v : ℕ) → beq s t ≡ false → r + h ≡ low
+    → signed s ((r * base ^ u) // (base ^ v)) ≡ signed s ((low * base ^ u) // (base ^ v)) ⊞ signed t ((h * base ^ u) // (base ^ v))
+merge_high true false r low h u v _ e = lin (shared r h low (base ^ u) (base ^ v) e) (reify atom) unfold follows in tt
+merge_high false true r low h u v _ e = lin (shared r h low (base ^ u) (base ^ v) e) (reify atom) unfold follows in tt
+merge_high true true r low h u v bad _ = absurd (grind only bad)
+merge_high false false r low h u v bad _ = absurd (grind only bad)
+
+pub turned : (s t : Bool) (x : ℚ) → signed (not (beq s t)) x ≡ signed t (signed s x)
+turned true true x = ring (reify atom) (unfold alike in tt)
+turned true false x = refl
+turned false true x = refl
+turned false false x = refl
+
+pub nothing : (s : Bool) (m : List ℕ) (u v : ℕ) → digits m ≡ 0 → scaled s m u v ≡ 𝟘
+nothing s m u v e = ap (λ z. signed s ((z * base ^ u) // (base ^ v))) e ∙ ap (signed s) (gone ∙ zero-// (base ^ v)) ∙ still s
+  where
+    gone : (0 * base ^ u) // (base ^ v) ≡ 0 // (base ^ v)
+    gone = ap (λ z. z // (base ^ v)) omega
+    still : (s : Bool) → signed s 𝟘 ≡ 𝟘
+    still true = ring (reify atom) (unfold alike in tt)
+    still false = refl
+
+pub plus_zero : (x y z : ℚ) (t : Bool) → y ≡ 𝟘 → z ≡ x → z ≡ x ⊞ signed t y
+plus_zero x y z true none is = lin (none & is) (reify atom) unfold follows in tt
+plus_zero x y z false none is = lin (none & is) (reify atom) unfold follows in tt
+
+pub zero_plus : (x y z : ℚ) → x ≡ 𝟘 → z ≡ y → z ≡ x ⊞ y
+zero_plus x y z none is = lin (none & is) (reify atom) unfold follows in tt
+
+pub swapped : (x y : ℚ) → x ⊞ y ≡ y ⊞ x
+swapped x y = ring (reify atom) (unfold alike in tt)
+
+product : (a b c d : ℕ) → 0 < c → 0 < d → (a * b) // (c * d) ≡ (a // c) ⊠ (b // d)
+product a b c d hc hd =
+    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
+    let h = //_same (a * d) (c * d) a c cd hc omega in
+    lin (multiple (b // d) h & multiple (a // (c * d)) (//-mul b d hd)
+      & multiple (b // d) (nat-mul-// d a (c * d)) & nat-mul-// b a (c * d)
+      & ap (λ x. x // (c * d)) (mul_comm b a)
+      & multiple (b // d) (ap (λ x. x // (c * d)) (mul_comm d a))) (reify atom) unfold follows in tt
+
+pub multiplied : (s t : Bool) (r x y u v w z : ℕ) → r ≡ x * y
+    → signed (not (beq s t)) ((r * base ^ (u + w)) // (base ^ (v + z)))
+      ≡ signed s ((x * base ^ u) // (base ^ v)) ⊠ signed t ((y * base ^ w) // (base ^ z))
+multiplied s t r x y u v w z e =
+    ap (signed (not (beq s t))) (rw (e, pow-add base u w, pow-add base v z)
+      (ap (λ n. n // (base ^ v * base ^ z)) (let q : x * y * (base ^ u * base ^ w) ≡ x * base ^ u * (y * base ^ w) = omega in q)
+        ∙ product (x * base ^ u) (y * base ^ w) (base ^ v) (base ^ z) (place_pos v) (place_pos z))) ∙ signs s t _ _
+  where
+    signs : (s t : Bool) (a b : ℚ) → signed (not (beq s t)) (a ⊠ b) ≡ signed s a ⊠ signed t b
+    signs true true a b = ring (reify atom) (unfold alike in tt)
+    signs true false a b = ring (reify atom) (unfold alike in tt)
+    signs false true a b = ring (reify atom) (unfold alike in tt)
+    signs false false a b = refl
+
+-- From an order of cross products to one of fractions.
+pub below : (x y a b c d : ℕ) → x * base ^ (a + d) ≤ y * base ^ (c + b) → (x * base ^ a) // (base ^ b) ≼ (y * base ^ c) // (base ^ d)
+below x y a b c d h = (//_le_iff _ _ _ _ (place_pos b) (place_pos d)).1
+    (omega only (h, ap (λ z. x * z) (pow-add base a d), ap (λ z. y * z) (pow-add base c b)))
+
+pub under : (x y a b c d : ℕ) → x * base ^ (a + d) < y * base ^ (c + b) → (x * base ^ a) // (base ^ b) ≺ (y * base ^ c) // (base ^ d)
+under x y a b c d h ge = omega only (h, (//_le_iff _ _ _ _ (place_pos d) (place_pos b)).0 ge,
+    ap (λ z. x * z) (pow-add base a d), ap (λ z. y * z) (pow-add base c b))
+
+pub flipped : (x y : ℚ) → x ≼ y → neg y ≼ neg x
+flipped x y h = lin h (reify atom) unfold follows in tt
+
+pub flipped_under : (x y : ℚ) → x ≺ y → neg y ≺ neg x
+flipped_under x y h ge = h (lin ge (reify atom) unfold follows in tt)
+
+pub at_least_none : (a b : ℕ) → 𝟘 ≼ a // b
+at_least_none a b = lin (//_mono 0 a b omega & zero-// b) (reify atom) unfold follows in tt
+
+-- binary64 words and constants, as limbs.
+over : (n s u v a b : ℕ) → s + 64 * u + b ≡ a + 64 * v → (n * 2 ^ s * base ^ u) // (base ^ v) ≡ (n * 2 ^ a) // (2 ^ b)
+over n s u v a b e =
+    let p : 2 ^ s * 2 ^ (64 * u) * 2 ^ b ≡ 2 ^ a * 2 ^ (64 * v) =
+      ap (λ z. z * 2 ^ b) (sym (pow-add 2 s (64 * u))) ∙ sym (pow-add 2 (s + 64 * u) b) ∙ ap (λ i. 2 ^ i) e ∙ pow-add 2 a (64 * v) in
+    rw (place_two u, place_two v) (//_same _ _ _ _ (pow_pos (64 * v)) (pow_pos b) (omega only (ap (λ z. n * z) p)))
+
+pub decoded : (bits size k : ℕ) (minus : Bool) (m : List ℕ) → k ≡ size / 4503599627370496 - 1
+    → (((minus ≡ true) × (9223372036854775808 ≤ bits) × (size ≡ bits - 9223372036854775808)) ⊎ ((minus ≡ false) × (bits < 9223372036854775808) × (size ≡ bits)))
+    → digits m ≡ (size - k * 4503599627370496) * 2 ^ ((k + 14) % 64) → scaled minus m ((k + 14) / 64) 17 ≡ value bits
+decoded bits size k minus m ek way em =
+    let whole : (digits m * base ^ ((k + 14) / 64)) // (base ^ 17) ≡ magnitude size =
+      ap (λ z. (z * base ^ ((k + 14) / 64)) // (base ^ 17)) em
+      ∙ over (size - k * 4503599627370496) ((k + 14) % 64) ((k + 14) / 64) 17 (k - 1074) (1074 - k) omega
+      ∙ ap (λ k. ((size - k * 4503599627370496) * 2 ^ (k - 1074)) // (2 ^ (1074 - k))) ek in
+    elim way [
+      | inl (neg', big, is) ↦ (λ n. signed (neg' n) (whole n)) ∙ ap (λ s. neg (magnitude s)) is
+          ∙ sym (ap (λ b. cond b (magnitude bits) (neg (magnitude (bits - 9223372036854775808)))) (let t : ltb bits (2 ^ 63) ≡ false = grind only big in t))
+      | inr (pos', low, is) ↦ (λ n. signed (pos' n) (whole n)) ∙ ap magnitude is
+          ∙ sym (ap (λ b. cond b (magnitude bits) (neg (magnitude (bits - 9223372036854775808)))) (let t : ltb bits (2 ^ 63) ≡ true = grind only low in t))
+    ]
+
+pub counted : (n e s v : ℕ) (m : List ℕ) → digits m ≡ n * 2 ^ s → s + e ≡ 64 * v → scaled false m 0 v ≡ n // (2 ^ e)
+counted n e s v m em h =
+    ap (λ z. (z * base ^ 0) // (base ^ v)) em ∙ over n s 0 v 0 e omega ∙ ap (λ z. z // (2 ^ e)) omega
+
+-- Multiplying the higher operand by base^d, or the lower one.
+pub shifted_order : (x y a b r : ℕ) → a ≤ b → Order x (base ^ (b - a) * y) r → Order (x * base ^ a) (y * base ^ b) r
+shifted_order x y a b r h o = elim o [
+    | inl (e, l) ↦ inl (e, omega only (q, mul-le-mul_right (base ^ a) l))
+    | inr (inl (e, l)) ↦ inr (inl (e, omega only (q, ap (λ z. z * base ^ a) l)))
+    | inr (inr (e, l)) ↦ inr (inr (e, omega only (q, mul-le-mul_right (base ^ a) l)))
+    ]
+  where
+    q : y * base ^ b ≡ base ^ (b - a) * y * base ^ a
+    q = let e : b ≡ (b - a) + a = omega in omega only (ap (λ z. y * z) (ap (λ i. base ^ i) e ∙ pow-add base (b - a) a))
+
+pub mirrored : (x y r q : ℕ) → q ≡ 2 - r → Order x y r → Order y x q
+mirrored x y r q e (inl (is, l)) = inr (inr (omega, l))
+mirrored x y r q e (inr (inl (is, l))) = inr (inl (omega, sym l))
+mirrored x y r q e (inr (inr (is, l))) = inl (omega, l)
+
+pub not_above : (x y r : ℕ) → Order x y r → leb r 1 ≡ true → x ≤ y
+not_above x y r (inl (_, l)) _ = omega
+not_above x y r (inr (inl (_, l))) _ = omega
+not_above x y r (inr (inr (e, _))) h = absurd (grind only (e, h))
+
+pub above : (x y r : ℕ) → Order x y r → leb r 1 ≡ false → y < x
+above x y r (inl (e, _)) h = absurd (grind only (e, h))
+above x y r (inr (inl (e, _))) h = absurd (grind only (e, h))
+above x y r (inr (inr (_, l))) _ = l
+
+-- A comparison with no limbs says whether a number is zero.
+pub is_zero : (x r : ℕ) → Order x 0 r → r ≡ 1 → x ≡ 0
+is_zero x r (inl (e, _)) h = absurd omega
+is_zero x r (inr (inl (_, l))) _ = l
+is_zero x r (inr (inr (e, _))) h = absurd omega
+
+pub is_some : (x r : ℕ) → Order x 0 r → ¬ (r ≡ 1) → 0 < x
+is_some x r (inl (_, l)) _ = absurd omega
+is_some x r (inr (inl (e, _))) h = absurd (h e)
+is_some x r (inr (inr (_, l))) _ = l
+
+pub positive : (m : List ℕ) (u v : ℕ) → 0 < digits m → 𝟘 ≺ scaled false m u v
+positive m u v h ge =
+    let back : (digits m * base ^ u) // (base ^ v) ≼ 0 // (base ^ v) = lin (ge & zero-// (base ^ v)) (reify atom) unfold follows in tt in
+    let some : 0 < digits m * base ^ u = omega only (place_pos u, mul-le-mul_right (base ^ u) h) in
+    omega only (place_pos v, mul-le-mul_right (base ^ v) some, (//_le_iff _ _ _ _ (place_pos v) (place_pos v)).0 back)
+
+pub not_positive : (m : List ℕ) (u v : ℕ) → scaled true m u v ≼ 𝟘
+not_positive m u v = lin (at_least_none (digits m * base ^ u) (base ^ v)) (reify atom) unfold follows in tt
+
+pub chain_under : (x y : ℚ) → x ≼ 𝟘 → 𝟘 ≺ y → x ≺ y
+chain_under x y a b ge = b (lin (a & ge) (reify atom) unfold follows in tt)
+
+pub chain_over : (x y : ℚ) → x ≺ 𝟘 → 𝟘 ≼ y → x ≺ y
+chain_over x y a b ge = a (lin (b & ge) (reify atom) unfold follows in tt)
+
+pub negative : (m : List ℕ) (u v : ℕ) → 0 < digits m → scaled true m u v ≺ 𝟘
+negative m u v h ge = positive m u v h (lin ge (reify atom) unfold follows in tt)

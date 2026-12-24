@@ -61,6 +61,16 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
 
+### Enclosures first
+
+The solver is there twice. [`near_model.rt`](src/near_model.rt) and [`near_solve.rt`](src/near_solve.rt) are [`model.rt`](src/model.rt) and
+[`solve.rt`](src/solve.rt) over the [enclosures of `ramps`](../ramps/NOTES.md#enclosures): 128-bit integers with an error bound. Each function
+computes the same one of `specs/` as its exact twin, or answers `None` as soon as a comparison is not known. [`check.rt`](src/check.rt) asks them first (`quick`)
+and takes the exact solver (`slow`) after a `None`. The input checks do the same.
+
+**Nothing in the contracts depends on it.** `quick` promises `Known`: no answer, or the one that `specs.solve` defines. So `Answer` is proved as
+before, and the output cannot depend on which of the two answered.
+
 ### Guesses
 
 [`guess.rt`](src/guess.rt) solves the regime's closed form in floating point with about twice double precision. The
@@ -79,7 +89,7 @@ is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
 
 [`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
 input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
-numbers of any size ([`nat.rt`](src/nat.rt)).
+numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enclosures of them.
 
 | Module | Theorem |
 |---|---|
@@ -143,18 +153,20 @@ docker compose run --rm -T py python tests/range_test.py range position_jerk_gen
 
 ## Running time
 
-On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), before and after the solver left out the tests that nothing reads
-and probed [guesses](#guesses) first. The output is byte-identical:
+Mean per call, printing included, first 300 cases of each class, on two native x86-64 machines: a Xeon Gold 5218 (2.3 GHz) and a cloud machine about twice as fast (Modal, CPU not
+reported). Before `ramps` means before the shared [numbers](../ramps/NOTES.md#arithmetic), and `ramps` before the [enclosures](#enclosures-first). The Xeon was not available for the final
+binary, so its last column is the version whose input checks were still exact:
 
-| Cases | Mean before | Mean | Median | Slowest |
-|---|---:|---:|---:|---:|
-| generated states | 1.5 ms | 93 µs | 71 µs | 0.5 ms |
-| one constant-jerk interval ahead | 1.8 ms | 139 µs | 76 µs | 0.9 ms |
-| near the changes of regime | 1.4 ms | 84 µs | 78 µs | 0.1 ms |
-| the same over the whole range | 5.1 ms | 283 µs | 150 µs | 1.7 ms |
-| the whole accepted range | 3.7 ms | 223 µs | 142 µs | 1.1 ms |
-| ends of the range | 2.9 ms | 209 µs | 114 µs | 1.2 ms |
+| Cases | Xeon, before `ramps` | Xeon, `ramps` | Xeon, enclosures | Cloud, `ramps` | Cloud, final |
+|---|---:|---:|---:|---:|---:|
+| generated states | 105 µs | 26 µs | 15 µs | 13.5 µs | **7.0 µs** |
+| one constant-jerk interval ahead | 167 µs | 26 µs | 14 µs | 13.3 µs | **5.3 µs** |
+| near the changes of regime | 94 µs | 27 µs | 15 µs | 13.6 µs | **6.1 µs** |
+| the same over the whole range | 292 µs | 24 µs | 14 µs | 12.7 µs | **5.8 µs** |
+| the whole accepted range | 244 µs | 23 µs | 13 µs | 11.1 µs | **4.9 µs** |
+| ends of the range | 233 µs | 22 µs | 12 µs | 10.7 µs | **4.4 µs** |
 
-First 300 cases of each class. One minute of random search for slow inputs found 14 ms: subnormal accelerations and
-displacements. **Nothing here bounds the time of a call.** This is still slower than the other crates: every comparison is made with
-exact integers, and exponents far apart make them long. [Why, and what is left to do](../../docs/general-solver-speed.md).
+The output is byte-identical throughout. Before it left out tests that nothing reads and probed [guesses](#guesses) first, the binary took 1.2 to 5.1 ms on the Xeon.
+
+**Nothing bounds the time of a call.** With subnormal accelerations the enclosures often don't tell and the exact solver starts over: known slow inputs take up to
+0.6 ms on the cloud machine, as before the enclosures. [Why, and what was done](../../docs/general-solver-speed.md).
