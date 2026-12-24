@@ -80,11 +80,26 @@ def _call(name, *arguments):
         _library = _load()
     code = getattr(_library, name)(*arguments)
     if code == 1:
-        raise InvalidInput(name)
+        raise InvalidInput(f"{name}: a value is outside what the library accepts")
     if code == 2:
-        raise TrajectoryDuration(name)
+        raise TrajectoryDuration(f"{name}: the fastest motion takes more than 7000 s")
     if code != 0:
         raise Error(f"{name} returned {code}")
+
+
+def _number(x):
+    try:
+        return ctypes.c_double(x)
+    except OverflowError as error:
+        raise InvalidInput(str(error)) from None
+
+
+def _state(name, values):
+    # ctypes fills missing fields with zeros, so a short tuple would plan another motion.
+    values = tuple(values)
+    if len(values) != 3:
+        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {values!r}")
+    return _State(*map(_number, values))
 
 
 class Trajectory:
@@ -103,7 +118,7 @@ class Trajectory:
     def sample(self, t):
         """The state at the time t >= 0, each value rounded toward zero."""
         state = _State()
-        _call("motion_sample", self._raw, t, state)
+        _call("motion_sample", self._raw, _number(t), state)
         return State(state.p, state.v, state.a)
 
 
@@ -116,7 +131,8 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     controls = {"position": 0, "velocity": 1}
     if control not in controls:
         raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
-    request = _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+    request = _Input(controls[control], _state("current", current), _state("target", target),
+                     _Limits(*map(_number, (v_max, a_max, j_max))))
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)

@@ -93,8 +93,11 @@ binary64 number; otherwise the input goes to the next row that applies.
   rows' solvers accept only states from which every displacement can be reached.
 - **Effective limits.** The solvers take one bound per quantity, so a state within `τ` past a limit raises it on
   both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
+- **Top of the range.** The raised limit, the settled speed included, must itself be below `1e9`. So a limit within
+  `τ` of `1e9`, with a state that raises it to `1e9` or more, is `ErrorInvalidInput`, although the rules below accept it.
 - **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
-  Passing a rounded sample back as the new state can replan differently.
+  Passing a rounded sample back as the new state can replan differently, and doing so in every cycle may never reach
+  a moving target.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.

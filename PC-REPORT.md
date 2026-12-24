@@ -20,6 +20,9 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 | `velocity_state position_state position_jerk_state`, aimed (`tests/stress_states.py`) | 2,200,529 | 0 |
 | The same three, targets around the jump of `T*` | 782,300 | 0 |
 | `multi_axis`, aimed (`tests/stress_multi_axis.py`) and mixed | 405,412 | 0 |
+| Library, exact model (`tests/stress_library.py`, seeds 510 to 598) | 599,900 | 1 (finding 16) |
+| Library, random bits through the C interface | 717,200 plans, 2.15 M samples | 0 crashes |
+| Library, 32 and 200 threads | 5.3 M plans | 0 differences |
 
 ## Found
 
@@ -84,11 +87,31 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
     answers 12,712, all with a least time above 7000 s or limits outside the range. `straight` refuses some moves inside
     the documented rounding band at 7000 s.
 
+16. **The library accepts a speed just past the tolerance. Not fixed yet.** `position 0 1.000000000001 -2e-8 -> 5 0 0`,
+    limits `1 1 1`: `v0` is over `(1 + 1e-12) v_max`, so the spec wants `ErrorInvalidInput`. The settled speed is a
+    little lower and within the tolerance, and rounded up it raises the limit to `v0` (`rattle/motion/src/plan.rt`,
+    `position_jerk`). The motion keeps the proved bounds. Test: `test_a_speed_just_past_the_tolerance` (expected failure).
+17. **Planning again every millisecond from the sample may never reach a moving target.** `position 0 0 0 -> 0 1 0`,
+    limits `1 1 inf`: 2.41 s planned, still going after 7,343 cycles. Of 44 moves to a moving target 31 never arrive
+    (26 with Ruckig); of 65 to rest, none fail in either. Under velocity control 3 of 15 never arrive, 0 with Ruckig.
+    The cause is the jump of `T*` (finding 9). The header and the spec now say to keep the plan and sample it.
+18. **Python wrapper, fixed.** `target=(1, 0)` planned with a missing acceleration of 0; it is now `InvalidInput`, as are
+    numbers too large for binary64. Refusals say what is wrong.
+19. **The process dies when a thread's first call finds no memory for its 8 MiB stack** (SIGTRAP; expected-failure
+    test), and when a signal handler calls while it interrupts another call (SIGSEGV). Both are in the header now.
+20. **For real-time and older machines, not changed:** `mlockall` locks 266 MB, because 256 MiB are reserved for tables.
+    The binary holds AVX, AVX2, BMI2 and FMA code without a `cpuid` check (from the disassembly, no older CPU tried).
+21. **Slow plans at ordinary magnitudes:** 3.7 ms for `position -7.51371812600425 0 0 -> 131.0035712178919
+    0.03823781987361666 0`, limits `6074.993640685772 219.21535165245686 390.01947437767615`.
+22. **Needless refusals of the library:** 68 cases past the settled speed of the state and 1 of the target where a motion
+    exists (`0 1.375 0.75 ->` the same state, limits `1.5 1 1`), a listed difference; 1,397 more are undecided. 80 more
+    are finding 3. In all 8,581 cases where Ruckig is quicker, the library's time passed the exact optimality check.
+
 ## Not done
 
-- **Unfinished, on the local branch `pc/stress-wip`, not reviewed, results not claimed:** aimed stress of the
-  general solver and the library, its C and Python interfaces, and a change to
-  `rattle/` (big-number code, estimates, sampling) that aims to remove the slow outliers. That change touches proof files
-  and has not been confirmed here to build, prove or keep the answers.
-- Findings 3 and 4 are not fixed, and the spec does not list finding 3 yet.
-- The progress log and `docs/status.toml` are unchanged. CI does not run the new test files.
+- **Still in progress, results not claimed:** aimed stress of the general solver, and a change to `rattle/` (big-number
+  code, estimates, sampling) meant to remove the slow outliers. It touches proof files and is not yet confirmed to
+  build, prove or keep the answers.
+- Findings 4, 16 and 21 are not fixed. Finding 3 stays and is now listed in the spec.
+- CI does not run the new test files, except `test_*_checker.py`.
+- The library was tested as first built, not after the pending change to `rattle/`.

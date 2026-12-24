@@ -3,7 +3,11 @@
  * "The first version" says what is proved and what is not.
  *
  * The library computes with the structs that are passed to it and keeps nothing between
- * calls. A pointer must be null or point to a whole struct of its type. */
+ * calls. A pointer must be null or point to a whole struct of its type.
+ *
+ * Any thread may call it, but not a signal handler: one that interrupts another call can
+ * crash. A thread's first call maps an 8 MiB stack, and the process dies if there is no
+ * memory for it. */
 #ifndef MOTION_H
 #define MOTION_H
 
@@ -47,7 +51,11 @@ typedef struct {
 /* Plans a motion from input->current to input->target under input->limits: the solver for the
  * input answers, under its proved contract. It is proved that what motion_sample returns for
  * the answered motion stays within the limits and ends on the target, within stated bounds:
- * "The first version" in spec/library-and-online-loop.md. */
+ * "The first version" in spec/library-and-online-loop.md.
+ *
+ * To follow a plan, keep it and sample it at growing times. Planning again in every cycle
+ * from a rounded sample may never reach a target that moves: the least time jumps, and a
+ * state a rounding error away can need a detour. */
 uint32_t motion_plan(const motion_input *input, motion_trajectory *out);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.
