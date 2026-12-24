@@ -14,6 +14,7 @@ OK = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
 
 class Wrapper(unittest.TestCase):
     def setUp(self):
+        self.real = motion._call
         patch = mock.patch.object(motion, "_call")
         self.call = patch.start()
         self.addCleanup(patch.stop)
@@ -63,6 +64,35 @@ class Wrapper(unittest.TestCase):
         self.assertEqual((name, request.count, request.line, len(planned)), ("motion_plan_axes", 2, 1, 2))
         self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
                          [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
+
+    def test_joints_with_modes_of_wrong_shapes_and_types(self):
+        good = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        for joints in ([], [good] * 33, None, 5, [None], [good, ((0, 0, 0), (1, 0, 0), 1, 1)], itertools.repeat(good)):
+            with self.subTest(joints=joints), self.assertRaises(motion.InvalidInput):
+                motion.plan_joints(joints)
+        for wrong in (dict(mode="phase"), dict(mode=0), dict(mode=None), dict(mode=[]), dict(control="speed"),
+                      dict(control=1), dict(current=(0, 0)), dict(target=None), dict(v_max="1")):
+            with self.subTest(wrong=wrong), self.assertRaises(motion.InvalidInput):
+                motion.plan_joints([good, good._replace(**wrong)])
+        self.call.assert_not_called()
+
+    def test_good_joints_with_modes_reach_the_library(self):
+        modes = ("time", "time_if_necessary", "line", "independent", "off")
+        joints = [motion.Joint((i, 1, 2), (3, 4, 5), 6, 7, 8, ("position", "velocity")[i % 2], mode)
+                  for i, mode in enumerate(modes)]
+        self.assertEqual(len(motion.plan_joints(iter(joints))), 5)
+        name, request, _ = self.call.call_args.args
+        self.assertEqual((name, request.count), ("motion_plan_joints", 5))
+        self.assertEqual([(j.mode, j.control, j.current.p, j.target.a, j.limits.j_max) for j in request.joints[:5]],
+                         [(i, i % 2, i, 5, 8) for i in range(5)])
+
+    def test_the_errors_of_joints_have_names(self):
+        for code, error in ((3, motion.CommonDuration), (4, motion.SpeedLimit)):
+            library = mock.Mock()
+            library.motion_plan_joints.return_value = code
+            with self.subTest(code=code), mock.patch.object(motion, "_call", self.real), \
+                    mock.patch.object(motion, "_library", library), self.assertRaises(error):
+                motion.plan_joints([motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)])
 
     def test_a_controller_leaves_its_arguments_alone_during_a_stop(self):
         class Broken:

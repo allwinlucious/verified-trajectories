@@ -25,6 +25,7 @@ from typing import NamedTuple
 __version__ = "0.1.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan", "plan_axes",
+           "CommonDuration", "SpeedLimit", "Joint", "plan_joints",
            "Controller", "Output", "stop"]
 
 
@@ -43,6 +44,17 @@ class TrajectoryDuration(Error):
     1e-12. Under a jerk limit, with no acceleration at either end and a speed at one of them, also
     a motion that takes 7000 s to within rounding (a relative 2**-52).
     """
+
+
+class CommonDuration(Error):
+    """Several joints are to arrive together, and the library cannot plan that yet for their states.
+
+    It does not say that there is no motion. `plan_joints` says which groups it plans.
+    """
+
+
+class SpeedLimit(Error):
+    """A joint that has ended would pass its speed limit before the last joint ends."""
 
 
 class State(NamedTuple):
@@ -82,6 +94,15 @@ class _Trajectories(ctypes.Structure):
     _fields_ = [("axes", _Trajectory * MAX_AXES)]
 
 
+class _Joint(ctypes.Structure):
+    _fields_ = [("mode", ctypes.c_uint32), ("control", ctypes.c_uint32), ("current", _State), ("target", _State),
+                ("limits", _Limits)]
+
+
+class _Joints(ctypes.Structure):
+    _fields_ = [("count", ctypes.c_uint32), ("joints", _Joint * MAX_AXES)]
+
+
 def _load():
     here = Path(__file__).resolve().parent
     default = here / "libmotion.so"  # in the wheel
@@ -93,6 +114,7 @@ def _load():
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
         "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
+        "motion_plan_joints": [ctypes.POINTER(_Joints), ctypes.POINTER(_Trajectories)],
         # include/motion_controller.h: controller.py passes these structs by reference.
         "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_update": [ctypes.c_void_p] * 3,
@@ -119,6 +141,10 @@ def _call(name, *arguments):
         raise InvalidInput(name)
     if code == 2:
         raise TrajectoryDuration(name)
+    if code == 3:
+        raise CommonDuration(name)
+    if code == 4:
+        raise SpeedLimit(name)
     if code != 0:
         raise Error(f"{name} returned {code}")
 
@@ -214,6 +240,55 @@ def plan_axes(start, target, v_max, a_max, j_max, line=False):
     raw = _Trajectories()
     _call("motion_plan_axes", request, raw)
     return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(count)]
+
+
+class Joint(NamedTuple):
+    """One joint of `plan_joints`: what `plan` takes, and its mode.
+
+    mode="time": arrives together with the other joints of its group, in the least time in which all can.
+    mode="time_if_necessary": waits at a target at rest; the same as "time" if it has to arrive moving.
+    mode="line": the group stays on the straight line between start and target, or CommonDuration is raised.
+    mode="independent": its own fastest motion.
+    mode="off": not planned. It goes on at its current acceleration; target and limits are not used.
+    """
+    current: tuple
+    target: tuple = (0.0, 0.0, 0.0)
+    v_max: float = math.nan
+    a_max: float = math.nan
+    j_max: float = math.inf
+    control: str = "position"
+    mode: str = "time"
+
+
+_MODES = {"time": 0, "time_if_necessary": 1, "line": 2, "independent": 3, "off": 4}
+
+
+def plan_joints(joints):
+    """Several joints, each a `Joint` with its own control and mode: one Trajectory for each, from the same instant on.
+
+    The joints with "time" or "line", and those with "time_if_necessary" that have to arrive moving, are one group; a
+    joint at rest at its target already is not part of it. One joint alone takes its own fastest motion. Several are
+    planned if each goes from rest to rest in position control with a finite j_max, and if they are all "line" or none
+    is. Any other group raises CommonDuration. No joint gets a trajectory on an error. What each mode promises: "The first version" in
+    spec/many-axes-modes.md.
+    """
+    try:
+        joints = list(itertools.islice(joints, MAX_AXES + 1))
+    except TypeError:
+        raise InvalidInput(f"joints is a list of Joint, not {joints!r}") from None
+    if not 1 <= len(joints) <= MAX_AXES:
+        raise InvalidInput(f"there are 1 to {MAX_AXES} joints")
+    request = _Joints(len(joints))
+    for i, joint in enumerate(joints):
+        if not isinstance(joint, Joint):
+            raise InvalidInput(f"joints[{i}] is a Joint, not {joint!r}")
+        if not isinstance(joint.mode, str) or joint.mode not in _MODES:
+            raise InvalidInput(f"joints[{i}].mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
+        one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
+        request.joints[i] = _Joint(_MODES[joint.mode], one.control, one.current, one.target, one.limits)
+    raw = _Trajectories()
+    _call("motion_plan_joints", request, raw)
+    return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(len(joints))]
 
 
 from .controller import Controller, Output, stop  # noqa: E402  (it needs the names above)

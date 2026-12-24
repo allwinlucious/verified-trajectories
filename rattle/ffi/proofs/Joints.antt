@@ -1,0 +1,62 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Joints ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/joints.rt.
+from Rattle.joint_modes.specs use All-slow
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.motion.types use sample-Trajectory
+from Rattle.motion_ffi.crate.needs use
+    joints-motion_plan_joints-fill-requires-goal, joints-read-loop-entry-preserved-goal, joints-read-returns-goal
+from Rattle.motion_ffi.specs.Joints use Asks, Unasked
+from Rattle.motion_ffi.types use joints-Entry
+from RattleGenerated.Prelude use List, [], length, take, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use suc
+from native.List use length-take
+from std.List use append-nil, append_assoc
+from std.Logic use inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+asks-length : (es : List joints-Entry) (js : List joints-Joint) → Asks es js → length js ≡ length es
+asks-length [] [] h = refl
+asks-length [] (_ ∷ _) h = absurd h
+asks-length (_ ∷ _) [] h = absurd h
+asks-length (e ∷ es) (j ∷ js) h = ap suc (asks-length es js h.1)
+
+slow-length : (js : List joints-Joint) (trs all : List sample-Trajectory) → All-slow js trs all → length trs ≡ length js
+slow-length [] [] all h = refl
+slow-length [] (_ ∷ _) all h = absurd h
+slow-length (_ ∷ _) [] all h = absurd h
+slow-length (j ∷ js) (tr ∷ trs) all h = ap suc (slow-length js trs all h.1)
+
+pub joints-motion_plan_joints-fill-requires {𝓁} : joints-motion_plan_joints-fill-requires-goal {𝓁}
+joints-motion_plan_joints-fill-requires k =
+    let entries = k.in-Some.field-0.now.joints in
+    let js = k.in-Some-read.field-0 in
+    let trs = k.in-Ok.field-0 in
+    let part : k.checked_subslice.result.now ≡ take k.count.result entries = grind (k.checked_subslice.ensures.picks) in
+    let same : k.deref-in-Ok.result.now ≡ trs = grind (k.deref-in-Ok.ensures.value) in
+    let asked : k.deref.result.now ≡ js = grind (k.deref.ensures.value) in
+    let first = asks-length _ js (rw k.in-Some-read.is at k.read-joints.ensures.value) in
+    let second = slow-length _ trs trs (rw k.in-Ok.is at k.plan_joints.ensures.bounded) in
+    omega only (ap length same, second, ap length asked, first, ap length part, length-take k.count.result entries,
+        k.if-count-gt32.is)
+
+pub joints-read-loop-entry-preserved {𝓁} : joints-read-loop-entry-preserved-goal {𝓁}
+joints-read-loop-entry-preserved k =
+    let e = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let inv = k.loop-entry.invariant in
+    let split : k.loop-entry.entry-iterator ≡ e ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    let one = sym k.joint_of.ensures.value ∙ k.in-Some-joint_of.is in
+    let j = k.in-Some-joint_of.field-0 in
+    (λ js h.
+        subst (λ xs. Asks k.args.entries.now xs)
+          (sym (ap (λ out. out ++ js) k.push.ensures.value ∙ append_assoc k.loop-entry.joints [ j ] js))
+          (inv.0 (j ∷ js) (subst (λ es. Asks es (j ∷ js)) (sym split) (one, h))),
+     λ h. inv.1 (subst (λ es. Unasked es) (sym split) (inr h)))
+
+pub joints-read-returns {𝓁} : joints-read-returns-goal {𝓁}
+joints-read-returns k =
+    let empty : k.loop-entry.entry-iterator ≡ [] = grind (k.next.ensures.value, k.in-None-next.is) in
+    subst (λ xs. Asks k.args.entries.now xs) (append-nil k.loop-entry.joints)
+      (k.loop-entry.invariant.0 [] (subst (λ es. Asks es []) (sym empty) tt))

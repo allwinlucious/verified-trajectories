@@ -77,5 +77,34 @@ int main(void) {
     CHECK(motion_plan_axes(&joints, &moves) == MOTION_INVALID_INPUT);
     CHECK(motion_plan_axes(NULL, &moves) == MOTION_INVALID_INPUT && motion_plan_axes(&joints, NULL) == MOTION_INVALID_INPUT);
     CHECK(memcmp(&moves, &before, sizeof moves) == 0);
+
+    /* Joint modes: one joint by position, one by velocity, and one that is off and whose limits are not read. */
+    motion_joints modes = {3, {{MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}},
+                               {MOTION_INDEPENDENT, MOTION_VELOCITY, {0, 0, 0}, {0, 2, 0}, {1, 4, 30}},
+                               {MOTION_OFF, MOTION_POSITION, {5, 1, 2}, {NAN, NAN, NAN}, {-1, NAN, 0}}}};
+    memset(&moves, 0xff, sizeof moves);
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_OK);
+    for (int i = 3; i < MOTION_MAX_AXES; i++) CHECK(memcmp(&moves.axes[i], &unused, sizeof unused) == 0);
+    CHECK(motion_sample(&moves.axes[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
+    CHECK(motion_sample(&moves.axes[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
+    CHECK(motion_sample(&moves.axes[2], 2, &state) == MOTION_OK && state.p == 11 && state.v == 5 && state.a == 2);
+    /* Each error, and then the output is as it was. */
+    before = moves;
+    modes.joints[1].mode = MOTION_TIME;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_COMMON_DURATION);
+    modes.joints[1] = (motion_joint){MOTION_INDEPENDENT, MOTION_POSITION, {0, 0, 0}, {0.5, 0, 4}, {1, 4, 30}};
+    modes.joints[0].target.p = 100;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_SPEED_LIMIT);
+    modes.joints[1].mode = 5;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    modes.joints[1].mode = MOTION_OFF;
+    modes.joints[1].control = 2;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    modes.count = 0;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    modes.count = MOTION_MAX_AXES + 1;
+    CHECK(motion_plan_joints(&modes, &moves) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_joints(NULL, &moves) == MOTION_INVALID_INPUT && motion_plan_joints(&modes, NULL) == MOTION_INVALID_INPUT);
+    CHECK(memcmp(&moves, &before, sizeof moves) == 0);
     return 0;
 }

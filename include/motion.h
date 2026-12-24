@@ -36,6 +36,11 @@ extern "C" {
  * with no acceleration at either end and a speed at one of them, also a motion that takes 7000 s to
  * within rounding (a relative 2^-52). */
 #define MOTION_TRAJECTORY_DURATION 2
+/* motion_plan_joints only: several joints are to arrive together, and the library cannot plan that yet for
+ * their states. It does not say that there is no motion. */
+#define MOTION_COMMON_DURATION 3
+/* motion_plan_joints only: a joint that has ended would pass its speed limit before the last one ends. */
+#define MOTION_SPEED_LIMIT 4
 
 typedef struct {
     double p, v, a;
@@ -109,6 +114,35 @@ typedef struct {
  * `count` trajectories are one for each joint, to read with motion_sample and motion_duration; the others are
  * zero. A joint that has almost nothing to move may stay still, and then its duration is 0. */
 uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
+
+/* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode.
+ * All start at the same instant. "The first version" in spec/many-axes-modes.md says what each mode promises.
+ *
+ * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
+ * one group. A joint that is at rest at its target already stays there and is not part of it. A group of one joint
+ * takes its own fastest motion. A larger one is planned if every joint goes from rest to rest in MOTION_POSITION with
+ * a finite j_max, and if they are all MOTION_LINE or none is; any other is refused with MOTION_COMMON_DURATION. */
+#define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
+#define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
+#define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
+#define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
+#define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not read */
+
+typedef struct {
+    uint32_t mode, control;
+    motion_state current, target;
+    motion_limits limits;
+} motion_joint;
+
+typedef struct {
+    uint32_t count; /* 1 to MOTION_MAX_AXES */
+    motion_joint joints[MOTION_MAX_AXES];
+} motion_joints;
+
+/* The first `count` trajectories are one for each joint, in order, to read with motion_sample and
+ * motion_duration; the others are zero. It is proved that each planned joint in MOTION_POSITION keeps to v_max,
+ * within a relative 2e-12, until the last joint has ended, also after its own end. */
+uint32_t motion_plan_joints(const motion_joints *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
 
 #ifdef __cplusplus
 }
