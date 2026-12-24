@@ -1,0 +1,304 @@
+#![dialect(Rattle)]
+
+use crate::exact::{self, Exact};
+use std::marker::Model;
+
+ghost { from Rattle.ramps.specs use Close, Known, Near, Within_two };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+
+// A number that is known to within a bound: the exact one is off ± m 2^up / 2^down by at most
+// k 2^up / 2^down. From k = 2^126 on, nothing is known. The proofs see the exact number alone, so
+// that sums and products have the contracts of the exact ones in nat.rt, and only a comparison may
+// answer that it does not know.
+#[derive(Drop)]
+#[total]
+pub struct N {
+    minus: bool,
+    m: u128,
+    up: u64,
+    down: u64,
+    k: u128,
+    exact: Exact,
+    ghost small: { (m < 2 ^ 125) × (k ≤ 2 ^ 126) },
+    ghost low: { (up ≤ 2 ^ 62) × (down ≤ 2 ^ 62) },
+    ghost near: { Near minus m up down k exact },
+}
+
+impl Model for N {
+    ghost Value = { ℚ };
+    ghost N = { λ minus m up down k exact. exact };
+}
+
+// How many bits a number takes.
+#[total]
+#[inline(always)]
+fn bits(x: u128) -> u32
+    ensures { (x < 2 ^ result) × (result ≤ 128) }
+    ensures small { x < 2 ^ 125 → result ≤ 125 }
+{
+    128 - x.leading_zeros()
+}
+
+// x / 2^s, and 1 if that is not exact.
+#[total]
+#[inline(always)]
+fn cut(x: u128, s: u64) -> (u128, u128)
+    ensures { Within_two x s result.0 result.1 }
+    ensures small { (result.0 ≤ x) × (result.1 ≤ 1) }
+{
+    if s == 0 {
+        (x, 0)
+    } else if s >= 128 {
+        (0, if x == 0 { 0 } else { 1 })
+    } else {
+        let t = s as u32;
+        let q = x >> t;
+        (q, if q << t == x { 0 } else { 1 })
+    }
+}
+
+// At least a k / 2^s, or 2^126.
+#[total]
+#[inline(always)]
+fn part(a: u128, k: u128, s: u32) -> u128
+    requires { (a < 2 ^ 127) × (s < 128) }
+    ensures { result < 2 ^ 126 → a * k ≤ result * 2 ^ s }
+    ensures small { result ≤ 2 ^ 126 }
+{
+    if a == 0 || k == 0 {
+        return 0;
+    }
+    let h = if s == 0 { a } else { (a >> s) + 1 };
+    if bits(h) + bits(k) > 126 { 85070591730234615865843651857942052864 } else { h * k }
+}
+
+// The number that nothing is known about.
+#[total]
+#[inline(always)]
+fn lost(exact: Exact) -> N
+    ensures { result ≡ exact }
+{
+    N { minus: false, m: 0, up: 0, down: 0, k: 85070591730234615865843651857942052864, exact }
+}
+
+// An enclosure in the form that the type asks for.
+#[total]
+#[inline(always)]
+fn fit(minus: bool, m: u128, up: u64, down: u64, k: u128, exact: Exact) -> N
+    requires { (m < 2 ^ 126) × (up < 2 ^ 63) }
+    requires near { Near minus m up down k exact }
+    ensures { result ≡ exact }
+{
+    if k >= 85070591730234615865843651857942052864 || up >= 4611686018427387904 || down > 4611686018427387904 {
+        return lost(exact);
+    }
+    if m < 42535295865117307932921825928971026432 {
+        return N { minus, m, up, down, k, exact };
+    }
+    let a = cut(m, 1);
+    let b = cut(k, 1);
+    N { minus, m: a.0, up: up + 1, down, k: b.0 + b.1 + a.1, exact }
+}
+
+// The low and the high half of a product.
+#[total]
+#[inline(always)]
+fn wide(x: u128, y: u128) -> (u128, u128)
+    ensures { result.0 + result.1 * 2 ^ 128 ≡ x * y }
+{
+    let a = x >> 64;
+    let b = x % 18446744073709551616;
+    let c = y >> 64;
+    let d = y % 18446744073709551616;
+    let low = b * d;
+    let one = a * d + (low >> 64);
+    let two = b * c + one % 18446744073709551616;
+    ((two % 18446744073709551616) * 18446744073709551616 + low % 18446744073709551616, a * c + (one >> 64) + (two >> 64))
+}
+
+// What the bounds i and j of two factors a and b make of the product's, in units of 2^s.
+#[total]
+#[inline(always)]
+fn spread(a: u128, i: u128, b: u128, j: u128, s: u32) -> u128
+    requires { (a < 2 ^ 125) × (i ≤ 2 ^ 126) × (b < 2 ^ 125) × (j ≤ 2 ^ 126) × (s < 128) }
+    ensures { result < 2 ^ 126 → a * j + b * i + i * j ≤ result * 2 ^ s }
+    ensures lost { result < 2 ^ 126 → (i < 2 ^ 126) × (j < 2 ^ 126) }
+    ensures small { result < 2 ^ 128 - 1 }
+{
+    if i == 0 && j == 0 {
+        return 0;
+    }
+    if i >= 85070591730234615865843651857942052864 || j >= 85070591730234615865843651857942052864 {
+        return 85070591730234615865843651857942052864;
+    }
+    part(a, j, s) + part(b, i, s) + part(i, j, s)
+}
+
+// An enclosure, unless its exponents or its bound are too big.
+#[total]
+#[inline(always)]
+fn keep(minus: bool, m: u128, up: u64, down: u64, k: u128, exact: Exact) -> N
+    requires { m < 2 ^ 125 }
+    requires near { Near minus m up down k exact }
+    ensures { result ≡ exact }
+{
+    if k >= 85070591730234615865843651857942052864 || up > 4611686018427387904 || down > 4611686018427387904 {
+        return lost(exact);
+    }
+    N { minus, m, up, down, k, exact }
+}
+
+#[total]
+#[inline(always)]
+pub fn times(x: &N, y: &N) -> N
+    ensures { result ≡ x.now ⊠ y.now }
+{
+    let exact = exact::product(&x.exact, &y.exact);
+    let minus = x.minus != y.minus;
+    let up = x.up + y.up;
+    let down = x.down + y.down;
+    let b = bits(x.m) + bits(y.m);
+    if b <= 125 {
+        return keep(minus, x.m * y.m, up, down, spread(x.m, x.k, y.m, y.k, 0), exact);
+    }
+    let s = b - 125;
+    let p = wide(x.m, y.m);
+    let low = p.0 >> s;
+    let rest = if low << s == p.0 { 0 } else { 1 };
+    keep(minus, (p.1 << (128 - s)) + low, up + s as u64, down, spread(x.m, x.k, y.m, y.k, s) + rest, exact)
+}
+
+#[total]
+#[inline(always)]
+fn larger(x: u128, y: u128) -> u128
+    ensures { (x ≤ result) × (y ≤ result) }
+    ensures pick { result ≡ x ⊎ result ≡ y }
+{
+    if x < y { y } else { x }
+}
+
+// ± a 2^d ± b in units of 2^up / 2^down, i 2^d and j being the bounds.
+#[total]
+#[inline(always)]
+fn merge(s: bool, a: u128, i: u128, t: bool, b: u128, j: u128, d: u64, up: u64, down: u64, exact: Exact) -> N
+    requires { (a < 2 ^ 125) × (i ≤ 2 ^ 126) × (b < 2 ^ 125) × (j ≤ 2 ^ 126) × (d ≤ 2 ^ 63) × (up ≤ 2 ^ 62) }
+    requires sum { specs.Parts s a i t b j d up down exact }
+    ensures { result ≡ exact }
+{
+    let w = bits(larger(a, i));
+    let room = if w < 125 { (125 - w) as u64 } else { 0 };
+    let u = if d < room { d } else { room };
+    let r = d - u;
+    // A bound that says nothing has to stay one.
+    if r >= 4611686018427387904 || j >= 85070591730234615865843651857942052864 {
+        return lost(exact);
+    }
+    let high = a << u as u32;
+    let p = cut(b, r);
+    let q = cut(j, r);
+    let k = (i << u as u32) + (q.0 + q.1 + p.1);
+    let g = if s == t { (s, high + p.0) } else if p.0 <= high { (s, high - p.0) } else { (t, p.0 - high) };
+    fit(g.0, g.1, up + r, down, k, exact)
+}
+
+// x + y, or x − y if t.
+#[total]
+fn join(x: &N, y: &N, t: bool) -> N
+    ensures { result ≡ x.now ⊞ specs.signed t y.now }
+{
+    let z = if t { exact::negated(&y.exact) } else { exact::copy(&y.exact) };
+    let exact = exact::sum(&x.exact, &z);
+    let q = y.minus != t;
+    if x.m == 0 && x.k == 0 {
+        return N { minus: q, m: y.m, up: y.up, down: y.down, k: y.k, exact };
+    }
+    if y.m == 0 && y.k == 0 {
+        return N { minus: x.minus, m: x.m, up: x.up, down: x.down, k: x.k, exact };
+    }
+    let a = x.up + y.down;
+    let b = y.up + x.down;
+    let p = if b <= a {
+        (x.minus, x.m, x.k, q, y.m, y.k, a - b, y.up, y.down)
+    } else {
+        (q, y.m, y.k, x.minus, x.m, x.k, b - a, x.up, x.down)
+    };
+    merge(p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, exact)
+}
+
+#[total]
+pub fn plus(x: &N, y: &N) -> N
+    ensures { result ≡ x.now ⊞ y.now }
+{
+    join(x, y, false)
+}
+
+#[total]
+pub fn sub(x: &N, y: &N) -> N
+    ensures { result ≡ x.now ⊟ y.now }
+{
+    join(x, y, true)
+}
+
+#[total]
+#[inline(always)]
+pub fn minus(x: N) -> N
+    ensures { result ≡ neg x }
+{
+    N { minus: !x.minus, m: x.m, up: x.up, down: x.down, k: x.k, exact: exact::negated(&x.exact) }
+}
+
+#[total]
+#[inline(always)]
+pub fn copy(x: &N) -> N
+    ensures { result ≡ x.now }
+{
+    N { minus: x.minus, m: x.m, up: x.up, down: x.down, k: x.k, exact: exact::copy(&x.exact) }
+}
+
+#[total]
+pub fn decode(bits: u64) -> N
+    ensures { result ≡ specs.value bits }
+{
+    let minus = bits >= 9223372036854775808;
+    let size = if minus { bits - 9223372036854775808 } else { bits };
+    let exp = size / 4503599627370496;
+    let k = if exp == 0 { 0 } else { exp - 1 };
+    N { minus, m: (size - k * 4503599627370496) as u128, up: k, down: 1074, k: 0, exact: exact::word(bits) }
+}
+
+#[total]
+#[inline(always)]
+pub fn constant(n: u64, e: u64) -> N
+    requires { e ≤ 2 ^ 62 }
+    ensures { result ≡ n // (2 ^ e) }
+{
+    N { minus: false, m: n as u128, up: 0, down: e, k: 0, exact: exact::dyadic(n, e) }
+}
+
+// Whether x ≤ y, if that is known.
+#[total]
+pub fn at_most(x: &N, y: &N) -> Option<bool>
+    ensures { Known result (qleb x.now y.now) }
+{
+    // Many comparisons are with 0.
+    if y.m == 0 && y.k == 0 {
+        return if x.m > x.k { Some(x.minus) } else if x.m == 0 && x.k == 0 { Some(true) } else { None };
+    }
+    if x.m == 0 && x.k == 0 {
+        return if y.m > y.k { Some(!y.minus) } else { None };
+    }
+    let d = join(y, x, true);
+    if d.m > d.k {
+        Some(!d.minus)
+    } else if d.m == 0 && d.k == 0 {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+// The leading digits, for the guesses. Nothing is claimed about them.
+#[total]
+pub fn lead(x: &N) -> crate::guess::Lead {
+    crate::guess::wide(x.minus, x.m, x.up, x.down)
+}

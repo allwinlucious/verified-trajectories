@@ -33,7 +33,11 @@ limb loops, removing duplicated work (change 4), the floating-point filter (chan
 the relative bounds. On the same 20,046 cases, under emulation on an Apple Silicon Mac, a call takes 53 µs on average
 against 49 µs before (8% more, for the input checks and two quick tests), with byte-identical profiles. Inputs that
 only the new range accepts take up to about 15 ms; see the [notes](../rattle/position_jerk_state/NOTES.md#running-time).
-Natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the current binary takes 35 µs a call end
+**With the shared numbers (2026-12-23).** The arithmetic of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) took the mean from 141 to
+26 µs a call on generated cases and from 189 to 21 µs over the whole range (300 cases each, native Xeon Gold 5218, 2.3 GHz), with
+byte-identical output.
+
+Before that, natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the binary took 35 µs a call end
 to end ([benchmark](benchmark.md)).
 
 ## Measurements
@@ -125,7 +129,7 @@ exact arithmetic and the word-space search.
 ### 1. Exact dyadic rationals grow redundantly on every operation
 
 The specs ask for exact decisions on binary64 inputs, including jumps between adjacent values, so
-[`nat.rt`](../rattle/position_jerk_state/src/nat.rt) represents every value as a dyadic rational
+`nat.rt` (the crate's own copy then, [`ramps`](../rattle/ramps/src/nat.rt) now) represents every value as a dyadic rational
 `(number p − number n) / 2^e` using arbitrary-precision `Vec<u32>` limbs. That is the right idea, but the
 representation is unnormalized:
 
@@ -331,7 +335,8 @@ concentrated in the arithmetic size/canonicality invariants and the search finde
 [`position_state`](../rattle/position_state/NOTES.md#running-time) got the first changes of the same list on 2026-12-23:
 64-bit limbs, sums aligned to the larger exponent, and searches that probe floating-point guesses first. Their profiles
 are simpler, so this was enough to reach a few microseconds. Output and published theorems are unchanged. The shared
-code is in [`ramps`](../rattle/ramps/NOTES.md); `position_jerk_state` still has its own copy of the arithmetic.
+code is in [`ramps`](../rattle/ramps/NOTES.md), which `position_jerk_state` uses as well since its
+[numbers were rewritten](general-solver-speed.md#done-the-shared-faster-numbers).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/state-speed-dark.png">
