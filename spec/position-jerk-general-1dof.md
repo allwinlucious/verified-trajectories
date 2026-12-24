@@ -296,9 +296,10 @@ For every profile, driven phase by phase from the exact start state in real arit
 
 There is no other status and no premise: the solver never answers that it found nothing.
 
-**What "arrives" leaves open.** The speed and position allowances at the end scale with the speed limit and the
-duration, not with the move: for a short move under a large speed limit they can exceed the whole displacement, and then
-they say nothing about where the motion ends. The duration bound does not loosen in this way.
+**What "arrives" leaves open.** The position allowance at the end scales with the speed limit and the duration, and the
+speed allowance with the speed limit, not with the move: for a short move under a large speed limit the position
+allowance can exceed the whole displacement, and then this clause does not rule out standing still. The duration bound
+does not loosen in this way.
 
 **How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
 wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,

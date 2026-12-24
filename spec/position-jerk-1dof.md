@@ -26,10 +26,12 @@ These are the 7-phase S-curve and its shorter forms (no constant acceleration, n
 
 1. **Within limits:** velocity, acceleration and jerk stay within their limits.
 2. **Rest to rest:** velocity and acceleration are 0 at both ends.
-3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)`, compared over the reals. The `1e-8` floor is the whole bound for
-   every `D` below about `1.1e7`, so for a short move it says little: for `0 < D < 1e-8` the contract also allows a
-   profile with `k = 0`, which does not move and lasts `T*`.
+3. **Covers `D`:** within `max(1e-8, 8·2⁻⁵³·D)` in `f64` (relative to `D`, with a `1e-8` floor for small moves).
 4. **Time-optimal:** no motion within the limits takes less than `T*`.
+
+**Where the program's contract falls short of item 3.** It compares the distance over the reals, not in `f64`. The `1e-8`
+floor is the whole bound for every `D` below about `1.1e7`, so for a short move it says little: for `0 < D < 1e-8` the
+contract also permits a profile with `k = 0`, which does not move and lasts `T*`.
 
 ## Proof (Lean, [`Trajectories.PositionJerk1D`](../lean/Trajectories/PositionJerk1D.lean), ROADMAP: 7-phase jerk-limited)
 

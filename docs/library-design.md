@@ -125,8 +125,9 @@ on branch `workflow/bindings-trial-a`), and no build dependency.
 
 ## Proved and trusted, by route
 
-Contracts for the public functions. `plan` and `sample` have contracts now ([what they say](library.md#what-is-proved)),
-narrower than these; `extrema`, `first_time_at` and `update` do not exist:
+Contracts for the public functions. `plan`, `sample` and `duration` have contracts now ([what they
+say](library.md#what-is-proved)), narrower than these; `validate`, `extrema`, `first_time_at`, `update` and `stop` do
+not exist:
 
 - `plan`: `Ok` implies the input is valid, the trajectory is within limits, reaches the target within stated `E_p, E_v`
   and is time-optimal. `InvalidInput` implies the named rule is broken or no motion exists.

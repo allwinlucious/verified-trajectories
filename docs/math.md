@@ -115,8 +115,8 @@ scenarios, with one constraint each:
 [`Blend.lean`](../lean/Trajectories/Blend.lean): with a speed limit and a turn-rate limit or a minimum turning radius,
 and no acceleration or jerk limit, a single arc tangent to both lines is **not** fastest where the legs are longer than
 the turn needs. Arc – straight – arc at full speed is: turn half the angle as tightly as allowed, cross straight, then
-turn the other half (`radius_isLeast`, `turnRate_isLeast`, for legs `L ≥ ρ tan(θ/2)` with `ρ` the tightest radius;
-`…2` for legs of different lengths).
+turn the other half (`radius_isLeast`, `turnRate_isLeast`, for legs `L ≥ ρ tan(θ/2)` with `ρ` the tightest radius; `…2`
+for legs of different lengths, which also need the straight's direction `ψ` to have `|ψ| ≤ min(θ/2, π/2 − θ/2)`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/blend-dark.gif">

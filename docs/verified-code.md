@@ -94,7 +94,7 @@ and mostly scaled by the limits, not by the size of the move. `T` is the duratio
 
 | Solver | The end, as the contract states it |
 |---|---|
-| `velocity` | `v0 + a·t − vf`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` |
+| `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` |
 | `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` |
 | `scurve` | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰` |
 | `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` |
@@ -106,10 +106,11 @@ and mostly scaled by the limits, not by the size of the move. `T` is the duratio
 | `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance |
 
-So for a small move these allowances can be larger than the move. For `position_jerk` with `D` below `1e-8`, and for
-`multi_axis` axes within its allowance, the contract permits an answer that does not move; for the four solvers of
-moving states the same holds when the move is small beside limit times duration. The
-[tests](reproduce.md) check the returned answers, which is evidence, not proof.
+So for a small move these allowances can be larger than the move, and then the contract permits an answer that does not
+get any closer to the target: for `velocity` with a speed change below `1e-8`, for `position` with `D` below `2⁻⁶⁴`, for
+`position_jerk` with `D` below `1e-8`, for a `multi_axis` axis within its allowance, and for the four solvers of moving
+states, `fixed_duration` and `moving_axes` when the move is small beside limit times duration. The [tests](reproduce.md)
+check the returned answers, which is evidence, not proof.
 
 ## One contract in words: velocity control
 

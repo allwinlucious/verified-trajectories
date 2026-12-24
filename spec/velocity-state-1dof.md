@@ -212,11 +212,11 @@ rejected with `ErrorTrajectoryDuration` instead of returning a profile.
 
 The velocity allowance scales with `a_max` and `T`, not with the change asked
 for: for a small change under a large acceleration limit it can exceed the
-change itself, and then this clause says nothing about where the velocity ends.
+change itself, and then this clause does not rule out leaving the velocity
+where it was.
 
-Phase
-times are rounded down, so an accepted profile's `T` never exceeds `T*`, nor
-therefore `7e3`.
+Phase times are rounded down, so an accepted profile's `T` never exceeds
+`T*`, nor therefore `7e3`.
 
 The optimality proof compares T with the same attained real minimum T* as
 `VelocityState1D.fastest_isLeast`. The required bound is

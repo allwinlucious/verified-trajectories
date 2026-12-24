@@ -108,13 +108,12 @@ all axes and `(⋂ᵢ Feasibleᵢ).Nonempty`.
 Nonemptiness of the intersection is a hypothesis, not a conclusion. The
 directional conditions of the one-axis problem (endpoint speeds and
 accelerations in bounds, and the settled-speed conditions
-`|v0ᵢ + a0ᵢ|a0ᵢ|/(2Jᵢ)| ≤ Vᵢ`, `|vfᵢ − afᵢ|afᵢ|/(2Jᵢ)| ≤ Vᵢ`) give each axis
-*some* feasible duration (`PositionJerkGeneral1D.fastest_isLeast`), but no
-single duration that works for all axes at once; with blocked intervals,
-whether the feasible sets meet is a genuine question about the data. It is
-not decided in Lean (see "What is proved and what is not"); the reference
-below finds a common duration for every generated case, which is evidence,
-not a condition.
+`|v0ᵢ + a0ᵢ|a0ᵢ|/(2Jᵢ)| ≤ Vᵢ`, `|vfᵢ − afᵢ|afᵢ|/(2Jᵢ)| ≤ Vᵢ`) give each axis *some*
+feasible duration (`PositionJerkGeneral1D.fastest_isLeast`), but no single
+duration that works for all axes at once; with blocked intervals, that the
+feasible sets meet does not follow from that alone. It does follow, under
+the same conditions on every axis, because each axis has every long enough
+duration (`Trajectories.ManyAxes.sync_exists_isLeast`).
 
 **Why `T_sync` can exceed `maxᵢ T*ᵢ`.** Since `T_sync` is feasible for axis
 `i`, and `T*ᵢ` is the least duration feasible for that axis,
@@ -136,13 +135,15 @@ arbitrary states it is not. The reference below finds such cases in
 practice: 600 of the 10,000 generated cases have `T_sync > maxᵢ T*ᵢ`
 (largest excess ≈ 28.29 s), and Ruckig agrees on all of them.
 
-This case actually occurs (worked out by hand here; it is not proved in
-Lean). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1` and
-`V = A = J = 1`: it is feasible at `T = 0` (so `T*₁ = 0`) and at `T = 4`,
-but at no duration in `(0, 4)`, by the velocity-endpoint gap above. Let
+This case actually occurs (`Trajectories.ManyAxes.blocked_jerk_common`
+proves that `4` is the least common duration of the two axes below, although
+the first can finish at `0` and the second in `16/5`; the other figures are
+worked out by hand). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1`
+and `V = A = J = 1`: it is feasible at `T = 0` (so `T*₁ = 0`) and at
+`T = 4`, but at no duration in `(0, 4)`, by the velocity-endpoint gap above. Let
 axis 2 be rest to rest with `D = V = A = J = 1`: its fastest time is
-`T*₂ = 4·(1/2)^{1/3} ≈ 3.17`, and being rest to rest it is feasible at every
-later duration (waiting at rest, as in the next section). So `4` is a common
+`T*₂ = 4·(1/2)^{1/3} ≈ 3.17`, and being rest to rest it is feasible at every later
+duration (waiting at rest, as in the next section). So `4` is a common
 duration, no duration in `[T*₂, 4)` is — axis 1 blocks all of it — and
 `T_sync = 4 > maxᵢ T*ᵢ ≈ 3.17`.
 

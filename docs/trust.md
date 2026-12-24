@@ -16,18 +16,22 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
-- **What the statements leave open.** A motion "ends on the target" only
-  [within a stated allowance](verified-code.md#how-close-to-the-target), which for a small move can exceed the move.
-  The limits are stated at every instant in the contracts of `brake`, `position_jerk_general`, `multi_axis`,
-  `fixed_duration`, `moving_axes` and the library's `plan`. The other solvers' contracts bound the peaks or the phase
-  ends of a profile of fixed shape, and that this bounds the whole motion is not part of their public contract. No
-  running time is proved.
+- **What the statements leave open.** A motion "ends on the target" only [within a stated
+  allowance](verified-code.md#how-close-to-the-target), which for a small move can exceed the move. The limits are
+  stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration` and `moving_axes`.
+  The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
+  and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
+  other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
+  that this bounds the whole motion is not part of their public contract. No running time is proved.
 
 ## The step from Lean to Rattle
 
-No solver's proof uses a Lean proof. Each solver's optimum is proved again in AnTT, over the definition of a motion in
-its own specs. That the two say the same thing is argued in prose ([From Lean to AnTT](lean-to-antt.md)) and checked by no
-program. A binary's guarantee is AnTT's theorem; Lean is a second formalization of the same mathematics.
+No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
+again in AnTT, over a definition of a motion in their own specs. `multi_axis` rests on `position_jerk`'s definition and
+theorem, and `moving_axes` on `position_jerk_state`'s definition with a bound on one side only; neither states Lean's
+many-axis theorems again. `fixed_duration` claims no fastest motion and has no Lean theorem for its rows. That the two
+say the same thing is argued in prose ([From Lean to AnTT](lean-to-antt.md)) and checked by no program. A binary's
+guarantee is AnTT's theorem; Lean is a second formalization of the same mathematics.
 
 ## The tools
 
@@ -44,7 +48,8 @@ program. A binary's guarantee is AnTT's theorem; Lean is a second formalization 
 
 ## What no contract covers
 
-- Reading and printing text in each program's `main.rt`.
+- Each program's `main.rt`, which has no contract: reading the arguments, choosing what to call, the end state that it
+  computes for printing, and the printing.
 - The shared library. The solver crates each have a program with a proof verdict; `motion` and `ffi`, the library over
   them and its C interface, are libraries whose theorems are checked but which no program's verdict covers. The step
   that joins the crates into `libmotion.so` (`rattle_join`) checks no proof.

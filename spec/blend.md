@@ -254,7 +254,7 @@ numerical tools in `tools/` work in their stated units over the reals.
   - `jerkZone_upper`: a blend that never slows down is feasible. It runs at speed `V` throughout, and in each
     half-turn its turn rate rises linearly from 0 to `A/V` at slope `k = √((J/V)² − (A/V)⁴)`, holds, and falls back,
     so `|a| ≤ A` and `|j| = V√(w'² + w⁴) ≤ J`. Hypotheses: `J > A²/V`, the half-turn reaches the cap
-    (`(A/V)·τ ≤ θ/2`, `τ = (A/V)/k`), and the zone has room, `V·(θ/(2A/V) + τ) < r cos(θ/2)`.
+    (`(A/V)·τ ≤ θ/2`, `τ = (A/V)/k`), the zone has room, `V·(θ/(2A/V) + τ) < r cos(θ/2)`, and `r ≤ L1, L2`.
   - `jerkZone_bracket2`: under the hypotheses of `jerkZone_upper` and `θ ≤ 120°`, the infimum of the times lies in
     `[zoneTime, zoneTime + E]`, and some blend takes `zoneTime + E`. That some blend takes the infimum is not proved.
   - `jerk_gap_le`: `E ≤ τ(1 − cos(θ/2))`; for `J ≥ 2A²/V` that is at most `(2A/J)(1 − cos(θ/2))`.

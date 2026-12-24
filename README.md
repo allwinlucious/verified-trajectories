@@ -23,10 +23,10 @@ AI agents did the math, wrote the code and proved it correct. Proof checkers, no
 A robot joint has to get from here to there. Its motor allows only so much speed, acceleration and jerk. What is the
 quickest move that breaks none of those limits?
 
-This library answers with a motion and a guarantee: **it keeps the limits, it ends on the target within a proved
-tolerance, and no motion within the limits is faster.** The guarantee is a proof about the code itself, checked by a machine. Rounding errors are part of
-it: each has a proved bound. For one joint, the duration is within
-[2 parts in 10¹⁵ of the best possible](docs/verified-code.md#how-close-to-the-least-time), plus a tiny underflow term.
+This library answers with a motion and a guarantee: **it keeps the limits and ends on the target, both within proved
+tolerances, and no motion within the limits is faster.** The guarantee is a proof about the code itself, checked by a
+machine. Rounding errors are part of it: each has a proved bound. For one joint, the duration is within [2 parts in 10¹⁵
+of the best possible](docs/verified-code.md#how-close-to-the-least-time), plus a tiny underflow term.
 
 ## Nothing beats the blue one
 
@@ -221,7 +221,8 @@ strict checker passed every answer.
 - No control loop, position limits or collision checks.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
-- A state past a limit is refused, not recovered. The library allows the current state a relative 10⁻¹² past one.
+- A state past a limit is refused, not recovered. The library allows the current state a relative 10⁻¹² past one, and
+  then what it proves, the fastest time included, is for the limit raised that far. Velocity control has no speed limit.
 - Where a move ends is bounded more loosely than how long it takes. For a very small move the
   [allowance](docs/verified-code.md#how-close-to-the-target) can be larger than the move.
 - No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.

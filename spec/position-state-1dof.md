@@ -243,8 +243,8 @@ An input whose least duration exceeds `7e3 s` is rejected with
 `ErrorTrajectoryDuration` instead of returning a profile.
 
 The position allowance scales with `v_max` and `T`, not with the move: for a
-short move under a large velocity limit it can exceed the displacement itself,
-and then this clause says nothing about where the motion ends.
+short move under a large velocity limit it can exceed the displacement
+itself, and then this clause does not rule out standing still.
 
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is
