@@ -1,0 +1,317 @@
+-- A motion whose phases change nothing: it goes on at the speed that it starts with, until its time is over. It keeps
+-- everything that the library's `Always` asks, and it misses its target by what it did not do.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Ok, ℕ, eqb, false, true, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌⊎◌
+from Rattle.attack_routes.crate.proofs.Words use below, read, within
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use
+    Accelerates, Always, Ends-a, Ends-p, Ends-v, Holds-exact, Holds-target, Jerks, Lasting, Phase, Size, Speeds, State3,
+    Walk, Wellformed, a-limit, a-target, advance, after, enter, exact, full, infinity, initial, j-limit, length-of, over, p-target,
+    passed, phase, reached, sign, six-jj, step, target, v-limit, v-target, value, velocity_row, walked
+from Rattle.motion.types use Position, Velocity, input-Input, input-State, sample-Trajectory
+from native.Rat use leb→≤, mul-pos, total, ≤→leb, ≤_antisymm
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub zz : 𝟘 ≤ 𝟘
+zz = lin tt (reify atom) unfold follows in tt
+
+pub size0 : (x b : ℚ) → x ≡ 𝟘 → 𝟘 ≤ b → Size x b
+size0 x b is h = (lin (is & h) (reify atom) unfold follows in tt, lin (is & h) (reify atom) unfold follows in tt)
+
+pub scale-pos : (x : ℚ) → 𝟘 < x → 𝟘 < (6 // (2 ^ 0)) * (x * x)
+scale-pos x J = λ back. mul-pos x x J J (lin back (reify atom) unfold follows in tt)
+
+test : (x y : ℚ) → ((leb x y ≡ true) × (x ≤ y)) ⊎ ((leb x y ≡ false) × (y < x))
+test x y = decide (leb x y) refl
+  where
+    decide : (b : Bool) → leb x y ≡ b → ((leb x y ≡ true) × (x ≤ y)) ⊎ ((leb x y ≡ false) × (y < x))
+    decide true e = inl (e, leb→≤ x y (T_of_true _ e))
+    decide false e = inr (e, λ h. false≢true (sym e ∙ true_of_T _ (≤→leb x y h)))
+
+-- The acceleration that a phase begins with.
+abbrev pub enters : Phase → ℚ → ℚ
+enters p a = cond p.1 p.2 a
+
+-- A phase that has no length, or neither an acceleration nor a jerk. R is what is known of the acceleration between two
+-- phases: a phase without a length may set it to anything.
+abbrev pub Idle : (ℚ → Type 0) → Phase → Type 0
+Idle R p =
+    (𝟘 ≤ p.0) × ((a : ℚ) → R a → R (enters p a))
+    × ((p.0 ≡ 𝟘) ⊎ ((sign p.3 ≡ 𝟘) × ((a : ℚ) → R a → enters p a ≡ 𝟘)))
+
+-- At the speed w, after the length l from the position q.
+abbrev pub Going : (ℚ → Type 0) → ℚ → ℚ → ℚ → State3 → Type 0
+Going R w q l s = R s.0 × (s.1 ≡ w) × (s.2 ≡ q + (6 // (2 ^ 0)) * (w * l))
+
+-- No time passes.
+at-once : (R : ℚ → Type 0) (k l w q m : ℚ) (s : State3) → l ≡ 𝟘 → Going R w q m s → Going R w q (m + l) (advance k l s)
+at-once R k l w q m s z (a, b, c) =
+    (subst R (sym ((λ n. s.0 + k * z n) ∙ ring (reify atom) (unfold alike in tt))) a,
+     (λ n. b n + s.0 * z n + (1 // (2 ^ 1)) * (k * (z n * z n))) ∙ ring (reify atom) (unfold alike in tt),
+     (λ n. c n + (6 // (2 ^ 0)) * (s.1 * z n) + (3 // (2 ^ 0)) * (s.0 * (z n * z n)) + k * (z n * z n * z n))
+     ∙ ring {y = q + (6 // (2 ^ 0)) * (w * (m + 𝟘))} (reify atom) (unfold alike in tt)
+     ∙ (λ n. q + (6 // (2 ^ 0)) * (w * (m + sym z n))))
+
+-- Time passes without an acceleration.
+onward : (k l w q m : ℚ) (s : State3) → k ≡ 𝟘 → Going (λ a. a ≡ 𝟘) w q m s
+    → Going (λ a. a ≡ 𝟘) w q (m + l) (advance k l s)
+onward k l w q m s none (a, b, c) =
+    ((λ n. a n + none n * l) ∙ ring (reify atom) (unfold alike in tt),
+     (λ n. b n + a n * l + (1 // (2 ^ 1)) * (none n * (l * l))) ∙ ring (reify atom) (unfold alike in tt),
+     (λ n. c n + (6 // (2 ^ 0)) * (b n * l) + (3 // (2 ^ 0)) * (a n * (l * l)) + none n * (l * l * l))
+     ∙ ring (reify atom) (unfold alike in tt))
+
+through-one : (R : ℚ → Type 0) (p : Phase) (w q m : ℚ) (s : State3) → Idle R p → Going R w q m s
+    → Going R w q (m + p.0) (full p s)
+through-one R p w q m s idle g = elim idle.2 [
+    | inl z ↦ at-once R (sign p.3) p.0 w q m (enter p s) z (idle.1 _ g.0, g.1, g.2)
+    | inr (k, none) ↦
+      let on = onward (sign p.3) p.0 w q m (enter p s) k (none _ g.0, g.1, g.2) in
+      (subst R (none _ g.0 ∙ sym on.0) (idle.1 _ g.0), on.1, on.2)
+  ]
+
+-- The same for a walk, wherever it stops.
+abbrev Walks : (ℚ → Type 0) → ℚ → ℚ → Walk → Type 0
+Walks R w q t = ((m : ℚ) × Going (cond t.1 (λ a. a ≡ 𝟘) R) w q m t.0.0) × (𝟘 ≤ t.0.1)
+
+walk-one : (R : ℚ → Type 0) (p : Phase) (w q : ℚ) (t : Walk) → Idle R p → Walks R w q t → Walks R w q (step p t)
+walk-one R p w q (t, true) idle h = h
+walk-one R p w q ((s, left), false) idle ((m, g), l0) = elim (test p.0 left) [
+    | inl fits ↦ subst (λ b. Walks R w q (passed p s left b)) (sym fits.0)
+        ((m + p.0, through-one R p w q m s idle g), lin fits.1 (reify atom) unfold follows in tt)
+    | inr stops ↦ subst (λ b. Walks R w q (passed p s left b)) (sym stops.0) (elim idle.2 [
+        | inl z ↦ absurd (stops.1 (lin (z & l0) (reify atom) unfold follows in tt))
+        | inr (k, none) ↦ ((m + left, onward (sign p.3) left w q m (enter p s) k (none _ g.0, g.1, g.2)), l0)
+      ])
+  ]
+
+-- A phase that is over in the time that is left.
+over-one : (p : Phase) (s : State3) (left : ℚ) → p.0 ≤ left → step p ((s, left), false) ≡ ((full p s, left - p.0), false)
+over-one p s left h = ap (passed p s left) (true_of_T _ (≤→leb p.0 left h))
+
+abbrev pub Idles : (ℚ → Type 0) → sample-Trajectory → Type 0
+Idles R tr =
+    Idle R (phase tr 0) × Idle R (phase tr 1) × Idle R (phase tr 2) × Idle R (phase tr 3) × Idle R (phase tr 4)
+    × Idle R (phase tr 5) × Idle R (phase tr 6)
+
+mod _ (R : ℚ → Type 0) (tr : sample-Trajectory) (J : 𝟘 < value tr.j) (a-none : value tr.a0 ≡ 𝟘) (af-none : value tr.af ≡ 𝟘)
+    (begins : R (value tr.a0)) (idle : Idles R tr) where
+
+  abbrev W : ℚ
+  W = value tr.j * value tr.v0
+
+  abbrev q0 : ℚ
+  q0 = (6 // (2 ^ 0)) * (value tr.j * value tr.j * value tr.p0)
+
+  abbrev len : ℕ → ℚ
+  len k = (phase tr k).0
+
+  J0 : 𝟘 ≤ value tr.j
+  J0 = total _ _ J
+
+  starts : Going R W q0 𝟘 (initial tr)
+  starts = (begins, refl, ring (reify atom) (unfold alike in tt))
+
+  pub reached-is : Going R W q0 (length-of tr) (reached tr)
+  reached-is =
+      let s1 = through-one R (phase tr 0) W q0 _ _ idle.0 starts in
+      let s2 = through-one R (phase tr 1) W q0 _ _ idle.1 s1 in
+      let s3 = through-one R (phase tr 2) W q0 _ _ idle.2 s2 in
+      let s4 = through-one R (phase tr 3) W q0 _ _ idle.3 s3 in
+      let s5 = through-one R (phase tr 4) W q0 _ _ idle.4 s4 in
+      let s6 = through-one R (phase tr 5) W q0 _ _ idle.5 s5 in
+      let s7 = through-one R (phase tr 6) W q0 _ _ idle.6 s6 in
+      let sum : 𝟘 + len 0 + len 1 + len 2 + len 3 + len 4 + len 5 + len 6 ≡ length-of tr =
+        ring (reify atom) (unfold alike in tt) in
+      subst (λ l. Going R W q0 l (reached tr)) sum s7
+
+  walks : (t : ℚ) → 𝟘 ≤ value tr.j * t → Walks R W q0 (walked tr t)
+  walks t h =
+      let w0 : Walk = ((initial tr, value tr.j * t), false) in
+      let w1 = step (phase tr 0) w0 in
+      let w2 = step (phase tr 1) w1 in
+      let w3 = step (phase tr 2) w2 in
+      let w4 = step (phase tr 3) w3 in
+      let w5 = step (phase tr 4) w4 in
+      let w6 = step (phase tr 5) w5 in
+      let h1 = walk-one R (phase tr 0) W q0 w0 idle.0 ((𝟘, starts), h) in
+      let h2 = walk-one R (phase tr 1) W q0 w1 idle.1 h1 in
+      let h3 = walk-one R (phase tr 2) W q0 w2 idle.2 h2 in
+      let h4 = walk-one R (phase tr 3) W q0 w3 idle.3 h3 in
+      let h5 = walk-one R (phase tr 4) W q0 w4 idle.4 h4 in
+      let h6 = walk-one R (phase tr 5) W q0 w5 idle.5 h5 in
+      walk-one R (phase tr 6) W q0 w6 idle.6 h6
+
+  abbrev Calm : State3 → Type 0
+  Calm s = (s.0 ≡ 𝟘) × ((s.1 ≡ W) ⊎ (s.1 ≡ value tr.j * value tr.vf))
+
+  -- No acceleration at any time, and one of two speeds.
+  pub calm : (t : ℚ) → 𝟘 ≤ t → ((exact tr t).0 ≡ 𝟘) × (((exact tr t).1 ≡ W) ⊎ ((exact tr t).1 ≡ value tr.j * value tr.vf))
+  calm t t0 =
+      let h : 𝟘 ≤ value tr.j * t = lin (J0 ✕ t0) (reify atom) unfold follows in tt in
+      at-end (walked tr t) (leb (value tr.j * t) 𝟘) (walks t h)
+    where
+      at-end : (w : Walk) (b : Bool) → Walks R W q0 w → Calm (cond w.1 w.0.0 (after tr t w b))
+      at-end (w, true) b h = (h.0.1.0, inl h.0.1.1)
+      at-end (w, false) true h = (a-none, inl refl)
+      at-end (w, false) false h =
+          (ap (λ a. a + 𝟘 * w.1) af-none ∙ ring (reify atom) (unfold alike in tt),
+           inr (ap (λ a. value tr.j * value tr.vf + a * w.1 + (1 // (2 ^ 1)) * (𝟘 * (w.1 * w.1))) af-none
+                ∙ ring (reify atom) (unfold alike in tt)))
+
+  -- Once the time is over, the target is held.
+  pub ended : (t : ℚ) → 𝟘 < value tr.j * t → length-of tr ≤ value tr.j * t
+      → exact tr t ≡ advance 𝟘 (value tr.j * t - length-of tr) (target tr (reached tr))
+  ended t pos past =
+      let l = value tr.j * t in
+      let i = idle in
+      let l1 = l - len 0 in
+      let l2 = l1 - len 1 in
+      let l3 = l2 - len 2 in
+      let l4 = l3 - len 3 in
+      let l5 = l4 - len 4 in
+      let l6 = l5 - len 5 in
+      let all = past & i.0.0 & i.1.0 & i.2.0 & i.3.0 & i.4.0 & i.5.0 & i.6.0 in
+      let g = λ (k : ℕ). step (phase tr k) in
+      let walk : walked tr t ≡ ((reached tr, l6 - len 6), false) =
+        ap (λ x. g 6 (g 5 (g 4 (g 3 (g 2 (g 1 x)))))) (over-one (phase tr 0) _ l (lin all (reify atom) unfold follows in tt))
+        ∙ ap (λ x. g 6 (g 5 (g 4 (g 3 (g 2 x))))) (over-one (phase tr 1) _ l1 (lin all (reify atom) unfold follows in tt))
+        ∙ ap (λ x. g 6 (g 5 (g 4 (g 3 x)))) (over-one (phase tr 2) _ l2 (lin all (reify atom) unfold follows in tt))
+        ∙ ap (λ x. g 6 (g 5 (g 4 x))) (over-one (phase tr 3) _ l3 (lin all (reify atom) unfold follows in tt))
+        ∙ ap (λ x. g 6 (g 5 x)) (over-one (phase tr 4) _ l4 (lin all (reify atom) unfold follows in tt))
+        ∙ ap (λ x. g 6 x) (over-one (phase tr 5) _ l5 (lin all (reify atom) unfold follows in tt))
+        ∙ over-one (phase tr 6) _ l6 (lin all (reify atom) unfold follows in tt) in
+      let later : leb l 𝟘 ≡ false = elim (test l 𝟘) [ | inl low ↦ absurd (pos low.1) | inr high ↦ high.0 ] in
+      ap (λ w. cond w.1 w.0.0 (after tr t w (leb l 𝟘))) walk
+      ∙ ap (after tr t ((reached tr, l6 - len 6), false)) later
+      ∙ ap (λ m. advance 𝟘 m (target tr (reached tr))) (ring (reify atom) (unfold alike in tt))
+
+  -- ---- What `Always` asks.
+
+  pub accelerates : (A : ℚ) → 𝟘 ≤ A → Accelerates tr A
+  accelerates A A0 =
+      ((λ t t0. size0 _ A (calm t t0).0 A0),
+       λ t out h.
+         let z = (calm _ h.0.1).0 in
+         subst (λ a. Size (value (to_bits a)) A) (sym h.2.8)
+           (within h.2.2 _ _ A (λ b. lin b (reify atom) unfold follows in tt) (lin z (reify atom) unfold follows in tt)
+             (lin (z & A0) (reify atom) unfold follows in tt) h.2.5))
+
+  pub speeds : (V : ℚ) → 𝟘 ≤ value tr.v0 → value tr.v0 ≤ V → 𝟘 ≤ value tr.vf → value tr.vf ≤ V → Speeds tr V
+  speeds V a0 a1 b0 b1 =
+      ((λ t t0 _. let r = room t t0 in (lin (r.0 & r.1) (reify atom) unfold follows in tt, r.1)),
+       λ t out h _.
+         let r = room _ h.0.1 in
+         subst (λ v. Size (value (to_bits v)) V) (sym h.2.7) (within h.2.1 _ _ V J r.0 r.1 h.2.4))
+    where
+      room : (t : ℚ) → 𝟘 ≤ t → (𝟘 ≤ (exact tr t).1) × ((exact tr t).1 ≤ value tr.j * V)
+      room t t0 = elim (calm t t0).1 [
+          | inl e ↦ (lin (e & J0 ✕ a0) (reify atom) unfold follows in tt, lin (e & J0 ✕ a1) (reify atom) unfold follows in tt)
+          | inr e ↦ (lin (e & J0 ✕ b0) (reify atom) unfold follows in tt, lin (e & J0 ✕ b1) (reify atom) unfold follows in tt)
+        ]
+
+  pub jerks : (g : ℚ) → 𝟘 ≤ g → Jerks tr g
+  jerks g g0 s t s0 st _ =
+      let t0 : 𝟘 ≤ t = lin (s0 & st) (reify atom) unfold follows in tt in
+      size0 _ _ ((λ n. (calm t t0).0 n - (calm s s0).0 n) ∙ ring (reify atom) (unfold alike in tt))
+        (lin (g0 ✕ st) (reify atom) unfold follows in tt)
+
+  -- In velocity control the position is free.
+  abbrev pub Place : input-Input → Type 0
+  Place i =
+      (i.control ≡ Velocity)
+      ⊎ ((i.control ≡ Position) × (velocity_row tr.row ≡ false) × (tr.pf ≡ to_bits i.target.p) × (tr.pf <ₙ infinity))
+
+  mod _ (i : input-Input) (a-is : tr.af ≡ to_bits i.target.a) (v-is : tr.vf ≡ to_bits i.target.v) (v-fine : tr.vf <ₙ infinity)
+      (place : Place i) where
+
+    abbrev holding : ℚ → State3
+    holding l = advance 𝟘 l (target tr (reached tr))
+
+    at-target : velocity_row tr.row ≡ false → tr.pf ≡ to_bits i.target.p
+        → (target tr (reached tr)).2 ≡ (6 // (2 ^ 0)) * (value tr.j * value tr.j * p-target i)
+    at-target r p =
+        ap (λ b. cond b (reached tr).2 ((6 // (2 ^ 0)) * (value tr.j * value tr.j * value tr.pf))) r
+        ∙ ap (λ w. (6 // (2 ^ 0)) * (value tr.j * value tr.j * value w)) p
+
+    pub holds-exact : Holds-exact i tr
+    holds-exact t τ pos past e =
+        let is = ended t pos past in
+        let J' = value tr.j in
+        let l = J' * t - length-of tr in
+        (ap (λ s. s.0) is ∙ ring {x = (holding l).0} {y = value tr.af} (reify atom) (unfold alike in tt) ∙ ap value a-is,
+         ap (λ s. s.1) is
+         ∙ (λ n. J' * value (v-is n) + value (a-is n) * sym e n + (1 // (2 ^ 1)) * (𝟘 * (sym e n * sym e n)))
+         ∙ ring (reify atom) (unfold alike in tt),
+         elim place [
+           | inl c ↦ subst (λ c. Rattle.motion.specs.Moved-on c i tr τ (exact tr t).2) (sym c) tt
+           | inr (c, r, p, _) ↦
+             subst (λ c. Rattle.motion.specs.Moved-on c i tr τ (exact tr t).2) (sym c)
+               (ap (λ s. s.2) is
+                ∙ (λ n. at-target r p n + (6 // (2 ^ 0)) * (J' * value (v-is n) * sym e n)
+                        + (3 // (2 ^ 0)) * (value (a-is n) * (sym e n * sym e n)) + 𝟘 * (sym e n * sym e n * sym e n))
+                ∙ ring (reify atom) (unfold alike in tt))
+         ])
+
+    pub holds-target : Holds-target i tr
+    holds-target t out h later past =
+        let J' = value tr.j in
+        let s = value (to_bits t) in
+        let is = ended s (mul-pos J' s J later) past in
+        let l = J' * s - length-of tr in
+        let a-zero : a-target i ≡ 𝟘 = sym (ap value a-is) ∙ af-none in
+        let acc : value (to_bits out.a) ≡ 𝟘 =
+          let r = (accelerates 𝟘 zz).1 t out h in ≤_antisymm _ _ r.1 (lin r.0 (reify atom) unfold follows in tt) in
+        let speed : (exact tr s).1 ≡ J' * value tr.vf =
+          ap (λ s. s.1) is ∙ ap (λ a. J' * value tr.vf + a * l + (1 // (2 ^ 1)) * (𝟘 * (l * l))) af-none
+          ∙ ring (reify atom) (unfold alike in tt) in
+        (acc ∙ sym a-zero,
+         λ _.
+           (ap (λ v. value (to_bits v)) h.2.7
+            ∙ read h.2.1 tr.vf J' J v-fine (subst (Rattle.motion.specs.Toward h.2.1 J') speed h.2.4) ∙ ap value v-is,
+            λ v-zero. elim place [
+              | inl c ↦ subst (λ c. Rattle.motion.specs.At-place c (value (to_bits out.p)) (p-target i)) (sym c) tt
+              | inr (c, r, p, fine) ↦
+                let there : (exact tr s).2 ≡ six-jj tr * value tr.pf =
+                  ap (λ s. s.2) is
+                  ∙ (λ n. at-target r p n + (6 // (2 ^ 0)) * (J' * (ap value v-is ∙ v-zero) n * l)
+                          + (3 // (2 ^ 0)) * (af-none n * (l * l)) + 𝟘 * (l * l * l))
+                  ∙ ap (λ w. (6 // (2 ^ 0)) * (J' * J' * value w) + (6 // (2 ^ 0)) * (J' * 𝟘 * l)
+                          + (3 // (2 ^ 0)) * (𝟘 * (l * l)) + 𝟘 * (l * l * l)) (sym p)
+                  ∙ ring (reify atom) (unfold alike in tt) in
+                subst (λ c. Rattle.motion.specs.At-place c (value (to_bits out.p)) (p-target i)) (sym c)
+                  (ap (λ v. value (to_bits v)) h.2.6
+                   ∙ read h.2.0 tr.pf (six-jj tr) (scale-pos J' J) fine
+                       (subst (Rattle.motion.specs.Toward h.2.0 (six-jj tr)) there h.2.3) ∙ ap value p)
+            ]))
+
+    pub always : 𝟘 ≤ a-limit i → 𝟘 ≤ j-limit i → 𝟘 ≤ value tr.v0 → value tr.v0 ≤ v-limit i → 𝟘 ≤ value tr.vf
+        → value tr.vf ≤ v-limit i → Wellformed tr → Always i tr
+    always A0 g0 a0 a1 b0 b1 well =
+        (J, accelerates _ (lin A0 (reify atom) unfold follows in tt),
+         (λ _. speeds _ a0 (lin (a0 & a1) (reify atom) unfold follows in tt) b0 (lin (b0 & b1) (reify atom) unfold follows in tt)),
+         (λ _. jerks _ g0), holds-exact, holds-target, well)
+
+  -- ---- Where it ends.
+
+  pub ends-a : ((a : ℚ) → R a → a ≡ 𝟘) → (a b : ℚ) → a ≡ 𝟘 → 𝟘 ≤ b → Ends-a tr a b
+  ends-a only a b z b0 = size0 _ b ((λ n. only _ reached-is.0 n - z n) ∙ ring (reify atom) (unfold alike in tt)) b0
+
+  pub ends-v : (v b : ℚ) → Size (value tr.v0 - v) b → Ends-v tr v b
+  ends-v v b (low, high) =
+      let e = reached-is.1 in
+      (lin (e & J0 ✕ low) (reify atom) unfold follows in tt, lin (e & J0 ✕ high) (reify atom) unfold follows in tt)
+
+  -- In the time T it covers its speed times T.
+  pub ends-p : (T p b : ℚ) → value tr.j * T ≡ length-of tr → Size (value tr.p0 + value tr.v0 * T - p) b → Ends-p tr p b
+  ends-p T p b long (low, high) =
+      let U0 = total _ _ (scale-pos (value tr.j) J) in
+      let e = reached-is.2 ∙ (λ n. q0 + (6 // (2 ^ 0)) * (W * sym long n)) in
+      (lin (e & U0 ✕ low) (reify atom) unfold follows in tt, lin (e & U0 ✕ high) (reify atom) unfold follows in tt)

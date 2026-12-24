@@ -8,22 +8,22 @@ from RattleTriples.Tests use T
 from RattleIntegers.Integer use pos
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
-from Rattle.scurve.specs use Guarantees, Shape, Valid, Found, zero as szero, end_tol, peak_tol
+from Rattle.scurve.specs use Guarantees, Measured, Shape, Valid, Found, zero as szero, end_tol, peak_tol
 from Rattle.motion.specs use
     value, mag, Size, Below, Zero, Holds, Scaled, Held, SweptSolved, Unaccelerated, Finite, VelocitySweptKeeps,
     Accelerates, Jerks, Speeds, Scale, Holds-exact, Holds-target, over, a-limit, j-limit, v-start, v-target,
     a-target, initial, reached, full, still, jerking, State3, advance, sign, code, opposite, length-of,
-    Ends-a, Ends-v-under, infinity, Wellformed
+    Ends-a, Ends-v, infinity, Wellformed
 from Rattle.motion.crate.proofs.Formed use built, good-finite, zero-finite, still-finite, cleared-finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
-from Rattle.motion.crate.proofs.Words use zero-of, zero-word, nonneg, strict, cleared, either, mag-pos, mag-neg
+from Rattle.motion.crate.proofs.Words use zero-of, zero-word, nonneg, strict, cleared, either, mag-nonneg, mag-pos, mag-neg
 from Rattle.motion.crate.proofs.Floats use finite-driving, driving-pos, word, from-abs, zero-zero
 from Rattle.motion.crate.proofs.Path use
     phases, Lengths, Along, run, stills, idle-run, idle-lengths, at-row, Jerky, idle-jerky, jerks, length-is, sum,
     mag-within
 from Rattle.motion.crate.proofs.Finish use
     accelerations, holds-exact, holds-target, wider-accelerates, wider
-from Rattle.motion.crate.proofs.Knots use Knots, accel-along, idle-knots
+from Rattle.motion.crate.proofs.Knots use Knots, accel-along, idle-knots, scale-size
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes, leb_no
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
@@ -101,6 +101,16 @@ sized n small h =
         ] in
     subst (λ x. x ≺ value m) zero-word (strict 0 m some below)
 
+same-or-not : (x y : ℚ) → (x ≡ y) ⊎ (¬ (x ≡ y))
+same-or-not x y =
+    elim (which (leb x y)) [
+      | inl low ↦ elim (which (leb y x)) [
+          | inl high ↦ inl (≤_antisymm _ _ (leb→≤ x y (of_path (leb x y) low)) (leb→≤ y x (of_path (leb y x) high)))
+          | inr no' ↦ inr (λ same. false≢true (sym no' ∙ leb_yes y x (lin same (reify atom) unfold follows in tt)))
+        ]
+      | inr no' ↦ inr (λ same. false≢true (sym no' ∙ leb_yes x y (lin same (reify atom) unfold follows in tt)))
+    ]
+
 -- |x| with the absolute value of the reals' rationals.
 abs-is : (x : ℚ) → abs x ≡ mag x
 abs-is x = Rattle.motion.crate.proofs.Floats.abs-mag x
@@ -117,9 +127,9 @@ safe i tr fit control rest t r k solved held w scaled hold =
     let vf = i.target.v in
     let am = i.limits.a_max in
     let jm = i.limits.j_max in
-    let valid = solved.0 in
+    let valid = solved.0.0 in
     let now : eq (from_bits 0) szero ≡ true = zero-zero in
-    let found = subst (λ b. Found b v0 vf am jm (from_bits 0) (some (t, r, k))) now solved.1 in
+    let found = subst (λ b. Found b v0 vf am jm (from_bits 0) (some (t, r, k))) now solved.0.1 in
     let shape = found.0 in
     let fv0 : IsFinite v0 = valid.0 in
     let fvf : IsFinite vf = valid.1 in
@@ -252,30 +262,40 @@ safe i tr fit control rest t r k solved held w scaled hold =
             (λ n. (ap (λ x. x.0) (end ∙ is3) ∙ flat) n ⊟ target-zero n) ∙ ring (reify atom) (unfold alike in tt) in
         subst (λ x. Size x Q0) (sym miss)
             (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt) in
-    let tol = mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 49)) ⊞ (1 // (2 ^ 900)) in
-    let ends-v : Ends-v-under tr (v-target i) tol =
+    let tol = mag (v-target i ⊟ v-start i) ⊠ (1 // (2 ^ 49)) in
+    let ends-v : Ends-v tr (v-target i) tol =
         let e = V0 ⊞ (s ⊠ W) ⊠ R ⊠ (T' ⊟ R) ⊟ VF in
         let miss : (reached tr).1 ⊟ value tr.j ⊠ v-target i ≡ W ⊠ e =
             (λ n. (ap (λ x. x.1) (end ∙ is3)) n ⊟ j-tr n ⊠ word vf (fvf, fit.4) n)
             ∙ ring (reify atom) (unfold alike in tt) in
-        let tol-is : tol ≡ end_tol (abs (VF ⊟ V0)) =
-            (λ n. mag (word vf (fvf, fit.4) n ⊟ word v0 (fv0, fit.1) n) ⊠ (1 // (2 ^ 49)) ⊞ (1 // (2 ^ 900)))
-            ∙ ap (λ x. x ⊠ (1 // (2 ^ 49)) ⊞ (1 // (2 ^ 900))) (sym (abs-is (VF ⊟ V0)))
-            ∙ ring (reify atom) (unfold alike in tt) in
-        let small : abs e ≺ tol =
-            subst (λ x. abs x ≺ tol) (ap (λ x. V0 ⊞ x ⊠ R ⊠ (T' ⊟ R) ⊟ VF) d.0)
-                (subst (λ y. abs (V0 ⊞ K ⊠ R ⊠ (T' ⊟ R) ⊟ VF) ≺ y) (sym tol-is) near) in
-        let both = from-abs e (abs e) (lin tt (reify atom) unfold follows in tt) in
-        let up : Q0 ≺ tol ⊟ e = λ back. small (lin (back & both.1) (reify atom) unfold follows in tt) in
-        let down : Q0 ≺ e ⊞ tol = λ back. small (lin (back & both.0) (reify atom) unfold follows in tt) in
-        let p = mul-pos W (tol ⊟ e) width.0 up in
-        let q = mul-pos W (e ⊞ tol) width.0 down in
-        let below : Below (W ⊠ e) (W ⊠ tol) =
-            (λ back. q (lin back (reify atom) unfold follows in tt),
-             λ back. p (lin back (reify atom) unfold follows in tt)) in
+        let x = V0 ⊞ K ⊠ R ⊠ (T' ⊟ R) ⊟ VF in
+        let gap = abs (VF ⊟ V0) in
+        let gap0 : Q0 ≼ gap = subst (λ y. Q0 ≼ y) (sym (abs-is (VF ⊟ V0))) (mag-nonneg (VF ⊟ V0)) in
+        let tol-is : tol ≡ gap ⊠ (1 // (2 ^ 49)) =
+            (λ n. mag (word vf (fvf, fit.4) n ⊟ word v0 (fv0, fit.1) n) ⊠ (1 // (2 ^ 49)))
+            ∙ ap (λ x. x ⊠ (1 // (2 ^ 49))) (sym (abs-is (VF ⊟ V0))) in
+        let changed : ¬ (V0 ≡ VF) → Size x tol =
+            λ differ.
+                let measured = subst (λ b. Measured b v0 vf am jm (from_bits 0) (Ok (some (t, r, k)))) now solved.1 in
+                let both = from-abs x _ (measured differ).1 in
+                (lin (both.0 & tol-is & gap0) (reify atom) unfold follows in tt,
+                 lin (both.1 & tol-is & gap0) (reify atom) unfold follows in tt) in
+        let still-there : V0 ≡ VF → Size x tol =
+            λ same.
+                let none : T' ≡ Q0 = found.1 same in
+                let flat : R ≡ Q0 = ≤_antisymm _ _ (lin (r2 & none) (reify atom) unfold follows in tt) R0 in
+                let is0 : x ≡ Q0 =
+                    (λ n. same n ⊞ K ⊠ flat n ⊠ (T' ⊟ R) ⊟ VF) ∙ ring (reify atom) (unfold alike in tt) in
+                (lin (is0 & tol-is & gap0) (reify atom) unfold follows in tt,
+                 lin (is0 & tol-is & gap0) (reify atom) unfold follows in tt) in
+        let small : Size e tol =
+            subst (λ y. Size y tol) (ap (λ x. V0 ⊞ x ⊠ R ⊠ (T' ⊟ R) ⊟ VF) d.0) (elim (same-or-not V0 VF) [
+              | inl same ↦ still-there same
+              | inr differ ↦ changed differ
+            ]) in
         let scaled-is : value tr.j ⊠ tol ≡ W ⊠ tol = ap (λ x. x ⊠ tol) j-tr in
-        subst (λ x. Below x (value tr.j ⊠ tol)) (sym miss)
-            (subst (λ y. Below (W ⊠ e) y) (sym scaled-is) below) in
+        subst (λ x. Size x (value tr.j ⊠ tol)) (sym miss)
+            (subst (λ y. Size (W ⊠ e) y) (sym scaled-is) (scale-size e tol W W0 small)) in
     (widest, (limited, jerk-bound, ends-a, ends-v), jerk-bound, scale, exact-is, targets)
   where
     velocity-position : Velocity ≡ Position → ⊥
@@ -297,9 +317,9 @@ formed i tr fit place rest t r k solved held w scaled hold =
     let vf = i.target.v in
     let am = i.limits.a_max in
     let jm = i.limits.j_max in
-    let valid = solved.0 in
+    let valid = solved.0.0 in
     let now : eq (from_bits 0) szero ≡ true = zero-zero in
-    let found = subst (λ b. Found b v0 vf am jm (from_bits 0) (some (t, r, k))) now solved.1 in
+    let found = subst (λ b. Found b v0 vf am jm (from_bits 0) (some (t, r, k))) now solved.0.1 in
     let shape = found.0 in
     let fk : Finite (to_bits k) = good-finite k shape.2 held.2 in
     let fw : Finite w =
