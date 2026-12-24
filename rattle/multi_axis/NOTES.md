@@ -7,8 +7,10 @@ axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../..
 
 - `src/solve.rt`: `together` solves every axis alone, takes the longest duration, and stretches each axis's times
   `(r, h, c)` to it. `straight` finds the largest floats that are limits of the line for every axis, solves the line
-  once, and shares its times. In both, each axis's jerk is found afterwards. Every time and jerk is the result of a
-  bisection over binary64 words whose test is exact dyadic arithmetic, so no proof depends on rounding.
+  once, and shares its times. In both, each axis's jerk is found afterwards. Every time and jerk is found by a
+  search over binary64 words whose test is exact dyadic arithmetic, so no proof depends on rounding. The search
+  probes a guess first, and only its running time depends on the guess.
+- `src/guess.rt`: those guesses, in pairs of floats. Nothing is claimed about them.
 - The library `//multi_axis` calls the proved one-axis solver, the library [`//position_jerk`](../position_jerk/).
 - `src/main.rt`: the program `multi_axis_cli` over the library. It reads and prints text and is outside the contracts.
 
