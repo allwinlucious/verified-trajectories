@@ -9,6 +9,7 @@ import sys
 from math import cos, pi, radians, sin
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -32,6 +33,13 @@ def humanoid():
     joints = MOTION["joints"]
     made = studio.robot(studio.ROOT / "build" / "menagerie" / "unitree_g1" / "assets",
                         {"metal": white, "black": black, **dict.fromkeys(dark, black)}, lambda s, name: s["q"][joints.index(name)], LOGOS, radians(35))
+    # The model's head is open where the face is: a dark visor closes it, from the torso's middle in metres.
+    ball = bmesh.new()
+    bmesh.ops.create_uvsphere(ball, u_segments=64, v_segments=32, radius=1.0)
+    face = bpy.data.meshes.new("visor")
+    ball.to_mesh(face)
+    visor = studio.add("visor", face, material("visor", "#0b0d10", Roughness=0.12), made["torso_link"], smooth=True)
+    visor.location, visor.scale = (0.0, 0.0, 0.375), (0.046, 0.047, 0.058)
     pelvis = made["pelvis"]                    # placed so that the left foot stays where it is
     pelvis.parent.location, pelvis.parent.rotation_quaternion = (0, 0, 0), (1, 0, 0, 0)
     pelvis.rotation_mode = "QUATERNION"

@@ -48,9 +48,9 @@ BELTS = [belt("first", -1, FIRST), belt("second", 1, SECOND)]
 # touch its side, the thumb is over the rim and the fingers reach round the far corner. The right hand mirrors it.
 PALM = -0.185                                  # the hand's turn about the vertical [rad]
 GRIP = np.array([CRATE[0] / 2 - 0.12, CRATE[1] / 2 + 0.031, CRATE[2] / 2 - 0.036])
-OPEN = 0.055                                   # how far each hand goes to the side to let go [m]
+OPEN = 0.06                                    # how far each hand goes to the side to let go [m]
 HANDS = [Tool(f"{side}_wrist_yaw_link", (0.0, 0.0, 0.0), f"{side} hand") for side in ("left", "right")]
-ELBOWS = dict(both_shoulder_roll=0.25, both_elbow=0.2)     # where the arm's spare direction pulls it
+ELBOWS = dict(both_shoulder_roll=0.45, both_shoulder_yaw=-0.2, both_elbow=0.2)     # where the arm's spare direction pulls it
 
 
 def about(turn):
@@ -99,16 +99,17 @@ def poses(robot):
     place = dict(out=OUT, height=SECOND + CRATE[2] / 2, turn=TURN, **PLACE)
     lifted = dict(out=0.32, height=0.92, turn=-TURN, squat=0.45, waist_pitch=0.08)
     higher = dict(out=0.31, height=0.99, turn=TURN, squat=0.05, waist_pitch=0.0)       # it stands up while it turns
-    away = dict(squat=0.1, both_shoulder_pitch=0.1, both_shoulder_roll=0.22, both_elbow=-0.4, both_wrist_yaw=-0.1)
-    back = dict(squat=0.45, both_shoulder_pitch=0.15, both_shoulder_roll=0.3, both_elbow=0.0, both_wrist_yaw=0.0)
+    # The empty hands leave to the side and upwards, because the fingers reach round the crate's corners.
+    away = dict(out=0.29, height=1.02, apart=0.09, turn=TURN, squat=0.1, waist_pitch=0.0)
+    back = dict(out=0.29, height=0.89, apart=0.09, turn=-TURN, squat=0.45, waist_pitch=0.05)
     return {"around pick": robot.holding(apart=OPEN, **pick), "at pick": robot.holding(**pick),
             "carry from pick": robot.holding(**lifted), "carry to place": robot.holding(**higher),
             "at place": robot.holding(**place), "around place": robot.holding(apart=OPEN, **place),
-            "free at place": pose(waist_yaw=TURN, **away), "free at pick": pose(waist_yaw=-TURN, **back)}
+            "free at place": robot.holding(**away), "free at pick": robot.holding(**back)}
 
 
 # The moves in order, by the pose they lead to, and how long to stand still there [s].
-CYCLE = [("at pick", 0.04), ("carry from pick", 0.0), ("carry to place", 0.0), ("at place", 0.04), ("around place", 0.0),
+CYCLE = [("at pick", 0.1), ("carry from pick", 0.0), ("carry to place", 0.0), ("at place", 0.1), ("around place", 0.0),
          ("free at place", 0.0), ("free at pick", 0.0), ("around pick", 0.0)]
 
 
