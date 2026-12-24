@@ -216,7 +216,8 @@ status paragraph says what its binary's proof covers.
 - **Several moving joints only with zero acceleration at both ends**, and without limits on where a joint goes on the
   way. No blends through a corner ([math, partly proved](docs/math.md)).
 - **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
-  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
+  `position_jerk_state`, before its arithmetic was replaced (on another machine that made it 5 times faster on the same cases; not compared again), and
+  12 to 15 µs a call, on average by class of input, with `position_jerk_general` on a Xeon Gold 5218. `multi_axis` takes milliseconds, so far
   timed only under emulation. No running time is proved.
 - **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst
   measured end-state miss is `2.1e-3`, in the wide-range comparison of eight of the ten binaries. All measured errors

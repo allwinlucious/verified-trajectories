@@ -1,8 +1,9 @@
 # The general solver: why it takes milliseconds and how to reach microseconds
 
-**Status, 2026-12-23:** the first three steps of the [recommended order](#recommended-order) are in the proved binary. It went from
-1.2–5.1 ms a call to 81–359 µs with the [first two](#done-the-first-two-steps), and to 20–27 µs with the [third](#done-the-shared-faster-numbers), on
-the same type of machine and with the same output. The rest of this page is the study from before that, so "shipped" means the binary of that time.
+**Status, 2026-12-24:** all four steps of the [recommended order](#recommended-order) are in the proved binary, with the same output. On a Xeon Gold 5218 it went from
+1.2–5.1 ms a call to 81–359 µs with the [first two](#done-the-first-two-steps), to 16–27 µs with the [third](#done-the-shared-faster-numbers) and to about
+12–15 µs with the [fourth](#done-enclosures-first), by class of input. On a faster cloud machine the final binary takes 4.4–7.0 µs.
+The rest of this page is the study from before that, so "shipped" means the binary of that time.
 
 This is about the verified binary in [`rattle/position_jerk_general/`](../rattle/position_jerk_general/NOTES.md) and its
 [spec](../spec/position-jerk-general-1dof.md). It is an investigation from 2026-12-23. The prototypes were plain Rust, unproved, and are not in the repository.
@@ -27,7 +28,7 @@ This is about the verified binary in [`rattle/position_jerk_general/`](../rattle
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/general-solver-native-dark.png">
-  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well, 20 to 27 µs with the shared faster numbers">
+  <img src="media/general-solver-native-light.png" alt="Mean time per call by class of input, on a log scale: between 1.2 and 5.1 ms before, 0.9 to 3.4 ms with the unused tests left out, 81 to 359 µs with the guesses as well, 20 to 27 µs with the shared faster numbers, 12 to 15 µs with enclosures first">
 </picture>
 
 Compiled binaries, on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz; [data](general-solver-native.json)):
@@ -103,42 +104,59 @@ state solvers use them. Compiled and proved binaries before and after, Xeon Gold
 * **Proof.** The contracts of the arithmetic did not change, so no proof above it did, except for one copied number. No contract of a solver
   changed. The recorded [statements](../statements/position_jerk_general.txt) differ in how a number is stored: `scaled` in place of `dyad`.
 
-## Step four: enclosures first
+## Done: enclosures first
 
-The solver now runs over [enclosures](../rattle/ramps/NOTES.md#enclosures) first and takes the exact numbers when a comparison is not known. It is proved, with the
-same contract. Mean µs per call, printing included, 300 cases of each class (129 edge cases), on a native x86-64 cloud machine (Modal, CPU not reported). It is about
-twice as fast as the Xeon above, so compare only within this table:
+**Decision.** An unproved prototype on top of the third step took the solver itself from 18 to 8 µs on generated states (from 28 to 15 µs with the
+printing) on the Xeon. The proof cost could be kept low, because each enclosure carries the exact number that it stands for as a value that exists only in the
+proofs. So the step was worth it, and it is in the proved binary.
 
-| Cases | Before step three | Step three | Enclosures first |
-|---|---:|---:|---:|
-| generated states | 49.8 | 12.7 | **6.6** |
-| one constant-jerk interval ahead | 68.1 | 13.0 | **6.5** |
-| gaps, speed saturation, small moves | 46.9 | 13.5 | **7.2** |
-| near the changes of regime | 45.9 | 13.4 | **7.1** |
-| the same over the whole range | 105.1 | 11.6 | **6.7** |
-| least times of about 7000 s | 85.0 | 9.2 | **5.4** |
-| the whole accepted range | 88.8 | 11.7 | **5.9** |
-| ends of the range | 83.7 | 10.9 | **5.7** |
-| edge cases | 70.4 | 7.0 | 6.9 |
+**What it is.** [`near_model.rt`](../rattle/position_jerk_general/src/near_model.rt) and [`near_solve.rt`](../rattle/position_jerk_general/src/near_solve.rt) are the
+solver over the [enclosures of `ramps`](../rattle/ramps/NOTES.md#enclosures). Every comparison answers yes, no or *not known*. After a *not known* the exact solver
+answers the whole question from the start. The input checks do the same, one by one.
 
-On the Xeon Gold 5218 of the other tables on this page, the same three binaries and cases:
+Mean µs per call of the compiled and proved binaries, printing included, 300 cases of each class (129 edge cases), all three in one interleaved run ([data](general-solver-native.json)).
+The final binary, on a native x86-64 cloud machine (Modal, CPU not reported):
 
-| Cases | Before step three | Step three | Enclosures first |
-|---|---:|---:|---:|
-| generated states | 105 | 26.2 | **15.5** |
-| one constant-jerk interval ahead | 167 | 26.0 | **14.5** |
-| gaps, speed saturation, small moves | 94 | 26.2 | **14.6** |
-| near the changes of regime | 94 | 27.1 | **15.3** |
-| the same over the whole range | 292 | 24.1 | **14.0** |
-| least times of about 7000 s | 233 | 20.0 | **11.5** |
-| the whole accepted range | 244 | 23.2 | **13.0** |
-| ends of the range | 233 | 22.0 | **12.2** |
-| edge cases | 204 | 16.4 | **13.0** |
+| Cases | Before step three | Step three | Enclosures first | Median now |
+|---|---:|---:|---:|---:|
+| generated states | 50 | 13.5 | **7.0** | 7.5 |
+| one constant-jerk interval ahead | 66 | 13.3 | **5.3** | 7.0 |
+| gaps, speed saturation, small moves | 46 | 13.2 | **5.9** | 6.7 |
+| near the changes of regime | 47 | 13.6 | **6.1** | 6.9 |
+| the same over the whole range | 105 | 12.7 | **5.8** | 6.1 |
+| least times of about 7000 s | 85 | 9.1 | **4.6** | 4.5 |
+| the whole accepted range | 88 | 11.1 | **4.9** | 5.8 |
+| ends of the range | 83 | 10.7 | **4.4** | 4.8 |
+| edge cases (129) | 69 | 8.1 | **5.0** | 3.1 |
 
-* **Slow inputs did not get faster.** They fall back to the exact numbers after the enclosures. One minute of random search found 0.16 ms in the binary of step three and
-  0.62 ms in this one; on the Xeon 0.24 and 0.97 ms. The two searches took different paths, so this is not a comparison of the same input.
-* **What was measured** is the binary whose input checks were still exact. The checks have since moved to enclosures too. That is proved, but its program has not been
-  timed or compared with the earlier output yet.
+On the Xeon Gold 5218 of the other tables, about half as fast. This is the version just before the last one, whose input checks were still exact; the final binary could not
+be timed there, because the machine was not available:
+
+| Cases | Before step three | Step three | Enclosures first, checks exact | Median |
+|---|---:|---:|---:|---:|
+| generated states | 105 | 26.2 | **15.4** | 10.9 |
+| one constant-jerk interval ahead | 167 | 26.0 | **14.4** | 10.9 |
+| gaps, speed saturation, small moves | 94 | 26.2 | **14.6** | 10.8 |
+| near the changes of regime | 94 | 27.1 | **15.2** | 11.1 |
+| the same over the whole range | 292 | 24.1 | **14.0** | 10.0 |
+| least times of about 7000 s | 233 | 20.0 | **11.5** | 5.7 |
+| the whole accepted range | 244 | 23.2 | **13.0** | 9.1 |
+| ends of the range | 233 | 22.0 | **12.2** | 7.7 |
+| edge cases (129) | 204 | 16.4 | **13.0** | 4.4 |
+
+* **Against the expectation.** The study [expected](#what-speed-to-expect) 3 to 5 µs for the solver alone on a machine like Modal's. With the printing it is 4.4 to 7.0 µs.
+  An earlier run there gave means for the other two binaries that differ by up to 17%.
+* **How often the exact solver is still needed**, counted in a copy of the solver without contracts: never in the first four classes, in 30 to 56 of 3,000 cases in
+  the four wide ones, and in 14 of the 129 edge cases.
+* **Slow inputs did not get faster.** They need the exact solver after the enclosures have given up. Four slow inputs known from random searches take 133, 166, 551, 589 µs with
+  step three and 15, 169, 595, 632 µs now. The slowest input that a one-minute search found in this binary took 0.18 ms, and 0.97 ms in the version timed on the Xeon.
+  Nothing bounds the time of a call.
+* **Same output.** Byte-identical on 23,497 cases of the general solver and 152,090 of the other three state solvers. `fixed_duration` and `moving_axes`, which use the
+  shared numbers through `position_jerk_state`, give the same 7,500 answers as before.
+* **Proof.** `Answer` did not change. Most functions of the second solver are proved automatically, like their exact twins. By hand are the rounding of a product and
+  a sum, the two searches, and that an answer which is there is the one of `specs.solve` (`Known`).
+* **Found by the proof.** The prototype could turn a bound that means *nothing known* into one that means something, in a sum of numbers of very different size. All
+  tests had passed. It is fixed.
 
 ## How it was measured
 
@@ -351,8 +369,7 @@ row repeats two decodings per probe. These might save another microsecond; that 
 2. **State the search by what it finds, and probe guesses first.** *Done.* The largest gain for its proof work. With the current
    arithmetic about 100 µs in the copy, probably less in the binary.
 3. **Faster exact numbers, in `ramps`,** and move this crate and `position_jerk_state` onto them. *Done.* About 10 µs on the machine of the study.
-4. **Integer enclosures first,** in `ramps` as well. *[Done](#step-four-enclosures-first).* About 4 µs. Decide after step 3 whether the last factor of two is worth
-   a second set of model functions.
+4. **Integer enclosures first,** in `ramps` as well. *[Done](#done-enclosures-first).* About 4 µs.
 
 Check each step with byte-identical output on the test cases, as was done for the other two state solvers.
 
@@ -389,7 +406,4 @@ a measurement far more trustworthy than today's.
 
 ## Not settled
 
-* Steps 3 and 4 were not compiled by Rattle, except for the small enclosure crate. Their proof costs are judgements from reading the
-  proofs.
-* The effect of Rattle's allocator on step 3 is not known; the binary of the study was 2.1 times faster than its Rust copy.
 * The worst inputs come from short random searches, not from an argument.

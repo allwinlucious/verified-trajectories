@@ -153,18 +153,20 @@ docker compose run --rm -T py python tests/range_test.py range position_jerk_gen
 
 ## Running time
 
-On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), printing included. The first column is the binary before the solver left out the tests that
-nothing reads and probed [guesses](#guesses) first; the second, before it used the numbers of [`ramps`](../ramps/NOTES.md#arithmetic). The output is
-byte-identical throughout:
+Mean per call, printing included, first 300 cases of each class, on two native x86-64 machines: a Xeon Gold 5218 (2.3 GHz) and a cloud machine about twice as fast (Modal, CPU not
+reported). Before `ramps` means before the shared [numbers](../ramps/NOTES.md#arithmetic), and `ramps` before the [enclosures](#enclosures-first). The Xeon was not available for the final
+binary, so its last column is the version whose input checks were still exact:
 
-| Cases | First | Before `ramps` | Mean | Median |
-|---|---:|---:|---:|---:|
-| generated states | 1.5 ms | 104 µs | 26 µs | 20 µs |
-| one constant-jerk interval ahead | 1.8 ms | 166 µs | 26 µs | 20 µs |
-| near the changes of regime | 1.4 ms | 94 µs | 27 µs | 20 µs |
-| the same over the whole range | 5.1 ms | 292 µs | 24 µs | 18 µs |
-| the whole accepted range | 3.7 ms | 244 µs | 23 µs | 17 µs |
-| ends of the range | 2.9 ms | 232 µs | 22 µs | 14 µs |
+| Cases | Xeon, before `ramps` | Xeon, `ramps` | Xeon, enclosures | Cloud, `ramps` | Cloud, final |
+|---|---:|---:|---:|---:|---:|
+| generated states | 105 µs | 26 µs | 15 µs | 13.5 µs | **7.0 µs** |
+| one constant-jerk interval ahead | 167 µs | 26 µs | 14 µs | 13.3 µs | **5.3 µs** |
+| near the changes of regime | 94 µs | 27 µs | 15 µs | 13.6 µs | **6.1 µs** |
+| the same over the whole range | 292 µs | 24 µs | 14 µs | 12.7 µs | **5.8 µs** |
+| the whole accepted range | 244 µs | 23 µs | 13 µs | 11.1 µs | **4.9 µs** |
+| ends of the range | 233 µs | 22 µs | 12 µs | 10.7 µs | **4.4 µs** |
 
-First 300 cases of each class. One minute of random search for slow inputs found 0.23 ms: subnormal accelerations. **Nothing here bounds the time of a call.** Every comparison is made with exact
-integers. [Why, and what is left to do](../../docs/general-solver-speed.md).
+The output is byte-identical throughout. Before it left out tests that nothing reads and probed [guesses](#guesses) first, the binary took 1.2 to 5.1 ms on the Xeon.
+
+**Nothing bounds the time of a call.** With subnormal accelerations the enclosures often don't tell and the exact solver starts over: known slow inputs take up to
+0.6 ms on the cloud machine, as before the enclosures. [Why, and what was done](../../docs/general-solver-speed.md).
