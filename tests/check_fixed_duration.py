@@ -3,6 +3,8 @@
     python tests/check_fixed_duration.py cases [N] > build/fixed_duration.txt          one joint
     python tests/check_fixed_duration.py cases-moving [N] > build/moving_axes.txt      several joints
     python tests/check_fixed_duration.py check CASES RESULTS
+    python tests/check_fixed_duration.py sync CASES > build/moving_axes_sync.txt       the moves, for oracle/ruckig
+    python tests/check_fixed_duration.py against CASES RESULTS RUCKIG                  our durations and Ruckig's
 
 Every number of an answer is read as the binary64 value it prints, and the motion is checked as exact
 fractions. Whether a duration is possible is worked out here on its own, to 60 digits, from the nearest and
@@ -243,22 +245,24 @@ def common_duration(joints, end=Decimal(T_HI)):
 
     The impossible durations of one reason have no gaps. So a joint that is impossible at t and at `end` for
     the same reason is impossible in between, and otherwise bisection finds where it stops to be."""
+    at_end = [reason(joint, end) for joint in joints]
     t = Decimal(0)
-    waiting = True
-    while waiting:
-        waiting = False
-        for joint in joints:
-            why = reason(joint, t)
-            while why:
-                if reason(joint, end) == why:
-                    return None
-                low, high = t, end
-                for _ in range(150):
-                    mid = (low + high) / 2
-                    low, high = (mid, high) if reason(joint, mid) == why else (low, mid)
-                t, waiting = high, True
-                why = reason(joint, t)
-    return t
+    while True:
+        now = [reason(joint, t) for joint in joints]
+        if any(why and why == later for why, later in zip(now, at_end)):
+            return None
+        if not any(now):
+            return t
+        joint, why = next((joint, why) for joint, why in zip(joints, now) if why)
+        if why == "short":
+            _, v0, vf, _, a, j = map(Decimal, joint)
+            t = ramp_time(abs(vf - v0), a, j) * (1 + FUZZ)
+            continue
+        low, high = t, end
+        for _ in range(150):
+            mid = (low + high) / 2
+            low, high = (mid, high) if reason(joint, mid) == why else (low, mid)
+        t = high
 
 
 def check_moving(joints, tokens):
@@ -330,11 +334,53 @@ def check(case_path, result_path):
     return not failures
 
 
+def write_sync(case_path, stream):
+    for case_id, (_, joints) in read_cases(case_path).items():
+        if joints and all(map(valid_joint, joints)):
+            axes = (f"{d!r} {v0!r} 0.0 {vf!r} 0.0 {v!r} {a!r} {j!r}" for d, v0, vf, v, a, j in joints)
+            stream.write(f"{case_id} sync {len(joints)} {' '.join(axes)}\n")
+
+
+def against(case_path, result_path, ruckig_path):
+    """A shorter duration of Ruckig, or one that we refuse, must come with a missed target or more than 7000 s."""
+    cases = read_cases(case_path)
+    ours = {case_id: tokens for _, (case_id, *tokens) in rows(result_path)}
+    tally, failures = Counter(), []
+    for _, (case_id, code, duration, *ends) in rows(ruckig_path):
+        status, _, *numbers = ours[case_id]
+        theirs = float(duration)
+        if int(code) < 0:
+            tally[f"Ruckig has an error, ours: {status}"] += 1
+        elif status != "ok":
+            tally["refused here, and Ruckig takes more than 7000 s" if theirs > T_HI else "WRONG"] += 1
+            if theirs <= T_HI:
+                failures.append(f"{case_id}: {status}, but Ruckig takes {theirs}")
+        elif abs(float(numbers[0]) - theirs) <= 1e-9 * theirs:
+            tally["the same duration to 1e-9"] += 1
+        elif float(numbers[0]) < theirs:
+            tally["ours is shorter"] += 1
+        else:
+            missed = any(abs(Q(float(p)) - Q(joint[0])) > scale(joint[3], theirs) / 2**46
+                         for joint, p in zip(cases[case_id][1], ends[::3]))
+            tally["Ruckig is shorter and misses a target" if missed else "WRONG"] += 1
+            if not missed:
+                failures.append(f"{case_id}: ours {numbers[0]}, Ruckig {theirs}")
+    for what, count in tally.most_common():
+        print(f"{count:6} {what}")
+    for failure in failures[:20]:
+        print(failure)
+    return not failures
+
+
 if __name__ == "__main__":
     generators = {"cases": fixed_cases, "cases-moving": moving_cases}
     if sys.argv[1:2] and sys.argv[1] in generators:
         write_cases(generators[sys.argv[1]](*map(int, sys.argv[2:3])), sys.stdout)
     elif len(sys.argv) == 4 and sys.argv[1] == "check":
         sys.exit(0 if check(*sys.argv[2:]) else 1)
+    elif len(sys.argv) == 3 and sys.argv[1] == "sync":
+        write_sync(sys.argv[2], sys.stdout)
+    elif len(sys.argv) == 5 and sys.argv[1] == "against":
+        sys.exit(0 if against(*sys.argv[2:]) else 1)
     else:
         sys.exit(__doc__)
