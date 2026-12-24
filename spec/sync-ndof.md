@@ -201,14 +201,26 @@ Proved in `lean/Trajectories/ManyAxes.lean`:
 Not proved:
 
 - **A closed form for `T_sync`.** There is no formula for the least common
-  duration in general, and no claim that it is a root of any particular
-  per-axis equation. The one-axis closed form (`tClosed`, the least
+  duration in general. The one-axis closed form (`tClosed`, the least
   envelope root) does not by itself give a common closed form, precisely
-  because of blocked intervals. The reference in the next section is a
-  numerical candidate scan, not a closed form and not a proved algorithm.
+  because of blocked intervals. **Since proved** in
+  `lean/Trajectories/SyncSearch.lean`: under the directional conditions
+  `T_sync` is the least of the finitely many candidate roots that is at least
+  every `T*ᵢ` and passes an explicit test on every axis
+  (`tSync_isLeast_search`). The test is `FixedDuration.feasible_iff`: explicit
+  comparisons of numbers given in closed form with square roots, and
+  `common_motion` writes down each axis's motion at that duration. At jerk
+  limit `1`, from the first duration that is steady in both directions (for
+  the furthest motion and for its mirror), an axis's durations without a
+  motion are two intervals at most (`Blocked.blocked_two`); before that their
+  number is not bounded by a theorem. This is
+  a search over explicit candidates over the reals. The reference in the
+  next section is still a numerical candidate scan, not a closed form and not
+  a proved program.
 - **A program for nonzero end accelerations, with float bounds.** For zero
   end accelerations [`moving_axes`](../rattle/moving_axes/) is built, proved
-  against [fixed-duration.md](fixed-duration.md). A numerical reference
+  against [fixed-duration.md](fixed-duration.md). No Rattle crate or float
+  bounds are built for nonzero end accelerations. A numerical reference
   implementation and a Ruckig comparison cover the general case
   (next section).
 

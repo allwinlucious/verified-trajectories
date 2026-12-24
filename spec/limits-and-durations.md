@@ -8,10 +8,17 @@ errors and guarantees apply except where changed here.
 ([velocity-1dof.md](velocity-1dof.md), `Velocity1D`); and, for position control with a jerk limit and limits per
 direction (`Trajectories.Recovery`), that a recovery exists, that the fastest one and the least total duration after
 it are attained, that after it every long enough duration is feasible for a valid target, and that the least
-duration at least `t_min` and the least cycle count exist. `Trajectories.MinDuration` gives their finite candidates
-for synchronized groups with symmetric limits and no recovery. Section 1's envelopes, closed form, symmetries,
-optimality and braking, the explicit recovery profile for every case, the error bounds, kept rests, velocity control
-after a recovery and every float-level guarantee are to be proved. No binary implements this spec. The existing
+duration at least `t_min` and the least cycle count exist. Also proved there (`Directional.lean`,
+`RecoveryExplicit.lean`): both symmetries of section 1, that the least duration from a state within the limits is
+attained, the braking bound `T_stop`, and the fastest recovery written out (`RecoverySteep.lean` too) when the
+velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`, when the acceleration is
+below `a_min` and the velocity still above `v_max` once it has risen to `a_min`, when only the acceleration is
+outside, and in the mirrors of these; together they give `T_r` for every state when the velocity range is wide
+enough (`recoveryTime_isLeast`). `Trajectories.MinDuration` gives the finite candidates of the
+minimum and discrete durations for synchronized groups with symmetric limits and no recovery, and
+`Trajectories.SyncSearch` the search among them. Section 1's envelopes and closed form and its optimality, the
+explicit recovery for a narrow velocity range, the error bounds, kept rests, velocity control after a recovery
+and every float-level guarantee are to be proved. No binary implements this spec. The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 
 **Accepted input range (not yet implemented).** Every positive kinematic limit and the magnitude of every
@@ -45,6 +52,9 @@ valid input whose required trajectory duration exceeds `7e3 s` is `ErrorTrajecto
   `(−v_max, −v_min, −a_max, −a_min)` leaves `T*` unchanged.
 - **Time reversal:** `(D, v0, a0, vf, af) → (D, vf, −af, v0, −a0)`, with velocity limits unchanged and acceleration
   limits replaced by `(a_min', a_max') = (−a_max, −a_min)` in that (lower, upper) order, leaves `T*` unchanged.
+
+Both are proved with a jerk limit, for the set of feasible durations and so for its least element
+(`Recovery.durations_mirror`, `durations_reverse`, `tStar_mirror`, `tStar_reverse`).
 
 Every formula that used a symmetry under symmetric limits must now swap the limits with it.
 
@@ -85,6 +95,9 @@ below by `v_maxᵢ/uᵢ`; likewise for acceleration.
 Braking: from a state within the new limits, a stop exists within
 
     T_stop = max(v_max/|a_min| + |a_min|/j,  |v_min|/a_max + a_max/j) + max(a_max, |a_min|)/j.
+
+Proved (`Recovery.exists_stop`): take the acceleration off at full jerk, then stop with the full deceleration of the
+direction.
 
 ## 2. A current state outside the limits
 
@@ -158,6 +171,20 @@ The position during recovery is unconstrained.
 velocity moves monotonically in each part and `0` is within `[v_min, v_max]`. That the least such `T_r` is attained
 follows from compactness, as for the other problems. Both are in Lean (`Recovery.exists_recovery`,
 `Recovery.recovery_isLeast`).
+
+The fastest recovery is written out in three cases and their mirrors. If the velocity or the settled speed is above `v_max` and
+`a0 ≥ a_min`, it lets the acceleration fall at full jerk to `a_min` and holds it until the velocity is `v_max`, and
+`T_r = a0/j + τ`, where `τ` sheds the excess `Δ = v0 + a0²/(2j) − v_max`: `τ = √(2Δ/j)` if `2jΔ ≤ a_min²`, else
+`τ = Δ/|a_min| + |a_min|/(2j)` (`Recovery.recovery_above`, provided the state at its end keeps `v_min`; the mirror is
+`recovery_below`). If `a0 ≤ a_min` and the velocity `v₁ = v0 + (a_min² − a0²)/(2j)` reached when the acceleration
+has risen to `a_min` is still at least `v_max`, it lets the acceleration rise at full jerk and holds `a_min`:
+`T_r = (a_min − a0)/j + (v₁ − v_max)/|a_min|` (`Recovery.recovery_steep`, provided
+`v_min ≤ v_max − a_min²/(2j)`; the mirror is `recovery_steep_neg`). If only the acceleration is outside (`a0 > a_max`,
+settled speed at most `v_max`, velocity at its end at least `v_min`), `T_r = (a0 − a_max)/j`
+(`Recovery.recovery_accel`; the mirror is `recovery_accel_neg`). When the velocity range is at least the speed
+change of a ramp from the larger acceleration limit to zero, `v_max − v_min ≥ max(a_max, |a_min|)²/(2j)`, these
+cases cover every state outside the limits: `Recovery.recoveryTime_isLeast` gives `T_r` for every state by cases
+(`RecoveryCases.lean`). For a narrower velocity range no explicit profile is proved.
 
 ### The whole motion
 
