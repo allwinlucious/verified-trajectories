@@ -2,8 +2,8 @@
 -- cut-back guarantee.
 from Prim.Native.Nat use ◌^◌
 from Rattle.position_jerk.specs use
-    Fits, Inputs, Nearby, Optimal, Over, Refused, Small, Tight, Trimmed, Valid, horizon, slack,
-    sigma, unit
+    Arrives, Fits, Inputs, Nearby, Optimal, Over, Refused, Small, Tight, Travel, Trimmed, Valid, horizon,
+    slack, sigma, unit
 from Rattle.position_jerk.types use TrajectoryDuration
 from Rattle.position_jerk.crate.proofs.Optimality use accurate, bracket, exists_isLeast
 from Rattle.position_jerk.crate.proofs.Reach use
@@ -20,6 +20,7 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.Real use
     rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, rat_reflects, ℝ_algebra
 from RattleFloats.Rounds use real
+from RattleGenerated.Prelude use Ok
 use RattleFloats.Ieee as F
 use RattleFloats.Solve.Rat as QR
 from RattleFloats.Solve.Real use
@@ -172,6 +173,21 @@ dpos d v a j dom nz =
                     (reals.Rational.RatLaws.≤_antisymm (val d) Q.𝟘 le dom.0.1))
     ]
 
+-- The same bound as `specs.Arrives` states it, and the jerk of the request.
+arrives : (d j r h c : Float) → Q.◌<◌ Q.𝟘 (val d)
+    → Q.◌≤◌ (Travel (val r) (val h) (val c) (val j)) (Q.◌*◌ (Q.◌+◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d))
+    → Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d)) (Travel (val r) (val h) (val c) (val j))
+    → Arrives d j (Ok (r, h, c, j))
+arrives d j r h c dp up down =
+    (Ord.abs-≤ ℚ_algebra _ _
+       (QR.lin (up & dp) (reify atom) unfold follows in tt)
+       (QR.lin (down & dp) (reify atom) unfold follows in tt),
+     λ _. refl)
+
+pub arrives_closed : (d v a j r h c : Float) → Inputs d v a j → F.eq d (F.of_bits F.binary64 0) ≡ false
+    → Tight d v a j (r, h, c) → Arrives d j (Ok (r, h, c, j))
+arrives_closed d v a j r h c dom nz t = arrives d j r h c (dpos d v a j dom nz) t.4 t.3
+
 pub valid_closed : (d v a j r h c : Float) → Inputs d v a j → F.eq d (F.of_bits F.binary64 0) ≡ false
     → Nearby d v a j (r, h, c) → Tight d v a j (r, h, c)
     → Q.◌≤◌ (duration (val r) (val h) (val c)) horizon
@@ -194,44 +210,16 @@ valid_closed d v a j r h c dom nz near t dur =
 
 -- ---- The cut-back times
 
-abbrev loss : ℚ
-loss = 1 // (2 ^ 34)
-
-loss_nn : Q.◌≤◌ Q.𝟘 loss
-loss_nn = unfold computes in tt
-
-slack_loss : Q.◌≤◌ (Q.◌*◌ slack (nat 8000000000000)) loss
-slack_loss = unfold computes in tt
+slack_le : Q.◌≤◌ slack (1 // 1000)
+slack_le = unfold computes in tt
 
 slack_nn : Q.◌≤◌ Q.𝟘 slack
 slack_nn = unfold computes in tt
 
--- What the three cuts lose of the distance is below half the last place of it.
-small_cut : (D x : ℚ) → Q.◌<◌ Q.𝟘 D
-    → Q.◌≤◌ x (Q.◌*◌ (Q.◌+◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
-    → Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss) x
-    → Small D (Q.abs (Q.◌-◌ x D))
-small_cut D x dp up down =
-    let E = Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (63 // 8) unit) D) loss in
-    let close : Q.◌≤◌ (Q.abs (Q.◌-◌ x D)) E =
-      Ord.abs-≤ ℚ_algebra (Q.◌-◌ x D) E
-        (QR.lin (up & loss_nn) (reify atom) unfold follows in tt)
-        (QR.lin down (reify atom) unfold follows in tt) in
-    elim (q_le_or_pos (Q.◌-◌ (nat 10000000) D)) [
-      | inl big ↦
-          let le : Q.◌<◌ (loss) (Q.◌*◌ (Q.◌*◌ (1 // 8) unit) (nat 10000000)) =
-            QR.lin tt (reify atom) unfold follows in tt in
-          inr (λ bad. QR.lin (close & bad & le & big) (reify atom) unfold follows in tt)
-      | inr little ↦
-          let le : Q.◌<◌ (Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (63 // 8) unit) (nat 10000000)) loss) (1 // 100000000) =
-            QR.lin tt (reify atom) unfold follows in tt in
-          inl (λ bad. QR.lin (close & bad & le & little) (reify atom) unfold follows in tt)
-    ]
-
--- The lower bound on the distance of the cut-back ramp, hold and cruise times.
+-- The lower bound on the distance of the cut-back ramp, hold and cruise times, relative to that distance.
 kept : (d v a j r h c : Float) (q : Float × Float × Float) → Inputs d v a j
     → Target d v a j → Tight d v a j (r, h, c) → Trimmed r h c q
-    → Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d)) loss)
+    → Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d))
         (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (val j) (val q.0)) (Q.◌+◌ (val q.0) (val q.1)))
           (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) (val q.0)) (val q.1)) (val q.2)))
 kept d v a j r h c q dom o t tr =
@@ -255,21 +243,21 @@ kept d v a j r h c q dom o t tr =
     let h0' = tr.1.1 in
     let c0' = tr.1.2 in
     let dur = tr.3 in
-    let G = Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+    let G = Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
               (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J R') (Q.◌+◌ R' H')) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R') H') C')) in
     -- nothing cut
     let same : R' ≡ R → H' ≡ H → C' ≡ C → G =
       λ er eh ec.
-        let full : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+        let full : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
             (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R H)) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) C)) =
-          QR.lin (t.3 & loss_nn) (reify atom) unfold follows in tt in
-        subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+          QR.lin t.3 (reify atom) unfold follows in tt in
+        subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                  (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J z) (Q.◌+◌ z H')) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) z) H') C')))
           (sym er)
-          (subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+          (subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                    (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R z)) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) z) C')))
             (sym eh)
-            (subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+            (subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R H)) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) z)))
               (sym ec) full)) in
     -- the cruise alone is cut
@@ -359,18 +347,22 @@ kept d v a j r h c q dom o t tr =
                             (Q.◌-◌ (Q.◌-◌ (nat 7000) (Q.◌*◌ (nat 2) R)) H)) slack))
                         (Q.◌*◌ W (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) C')) =
                       QR.lin (W0 ✕ span) (reify atom) unfold follows in tt in
-                    let Wv : Q.◌≤◌ W (nat 8000000000000) =
-                      QR.lin (t.2 & b.v_hi) (reify atom) unfold follows in tt in
-                    let lossW : Q.◌≤◌ (Q.◌*◌ slack W) loss =
-                      QR.lin (slack_nn ✕ Wv & slack_loss) (reify atom) unfold follows in tt in
-                    let full : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+                    -- A cruise that is cut leaves at least 3000 s at the peak velocity W, so slack · W is far
+                    -- below the last place of D.
+                    let long : Q.◌≤◌ (nat 3000) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) C) =
+                      QR.lin (span & tr.2.2 & R3 & slack_le) (reify atom) unfold follows in tt in
+                    let Wd : Q.◌≤◌ (Q.◌*◌ (nat 3000) W) (Q.◌*◌ (nat 2) D) =
+                      QR.lin (W0 ✕ long & t.4 & D0) (reify atom) unfold follows in tt in
+                    let lossW : Q.◌≤◌ (Q.◌*◌ slack W) (Q.◌*◌ (Q.◌*◌ (1 // 8) unit) D) =
+                      QR.lin (Wd & W0 & D0) (reify atom) unfold follows in tt in
+                    let full : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                         (Q.◌*◌ W (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) C')) =
                       QR.lin (m1 & m2 & lossW & D0) (reify atom) unfold follows in tt in
-                    subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+                    subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                              (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J z) (Q.◌+◌ z H'))
                                (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) z) H') C')))
                       (sym er)
-                      (subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+                      (subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                                (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R z))
                                  (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) z) C')))
                         (sym eh) full)
@@ -388,18 +380,18 @@ kept d v a j r h c q dom o t tr =
           let le : Q.◌≤◌ D (Q.◌*◌ (nat 10718750000) J) =
             rat_reflects _ _
               (subst (λ z. rat D ≤ z) (sym (rat-mul (nat 10718750000) J)) bound) in
-          let full : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+          let full : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
               (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J (nat 1750)) (Q.◌+◌ (nat 1750) Q.𝟘))
                 (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) (nat 1750)) Q.𝟘) Q.𝟘)) =
-            QR.lin (le & loss_nn & D0) (reify atom) unfold follows in tt in
-          subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+            QR.lin (le & D0) (reify atom) unfold follows in tt in
+          subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                    (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J z) (Q.◌+◌ z H')) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) z) H') C')))
             (sym top)
-            (subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+            (subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                      (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J (nat 1750)) (Q.◌+◌ (nat 1750) z))
                        (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) (nat 1750)) z) C')))
               (sym hz)
-              (subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+              (subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                        (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J (nat 1750)) (Q.◌+◌ (nat 1750) Q.𝟘))
                          (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) (nat 1750)) Q.𝟘) z)))
                 (sym cz) full))
@@ -441,7 +433,7 @@ kept d v a j r h c q dom o t tr =
                         QR.lin (low & er & r0) (reify atom) unfold follows in tt in
                       let y_le : Q.◌≤◌ Y (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H') C') =
                         QR.lin (low & er & r0 & c0') (reify atom) unfold follows in tt in
-                      let X0 : Q.◌≤◌ Q.𝟘 X = QR.lin (r1 & slack_loss) (reify atom) unfold follows in tt in
+                      let X0 : Q.◌≤◌ Q.𝟘 X = QR.lin (r1 & slack_le) (reify atom) unfold follows in tt in
                       let Y0 : Q.◌≤◌ Q.𝟘 Y =
                         QR.lin tt (reify atom) unfold follows in tt in
                       let Jr = Q.◌*◌ J R in
@@ -464,37 +456,35 @@ kept d v a j r h c q dom o t tr =
                           (Q.◌*◌ (Q.◌*◌ K K)
                             (Q.◌*◌ (Q.◌*◌ (nat 3500) (Q.◌*◌ J R)) (Q.◌-◌ (nat 3500) R))) =
                         QR.lin (KK ✕ low1) (reify atom) unfold follows in tt in
-                      let Jr_hi : Q.◌≤◌ Jr (nat 1100000000) =
-                        QR.lin (t.1 & b.a_hi) (reify atom) unfold follows in tt in
+                      -- The uncut ramp and hold last at least 1700 s, so Jr · slack is far below the last place
+                      -- of D.
+                      let rise : Q.◌≤◌ (nat 1700) (Q.◌+◌ R H) =
+                        QR.lin (x_le & tr.2.1 & r1 & slack_le) (reify atom) unfold follows in tt in
+                      let long : Q.◌≤◌ Q.𝟙 (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) C) =
+                        QR.lin (rise & r0 & c0) (reify atom) unfold follows in tt in
+                      let Wr : Q.◌≤◌ (Q.◌*◌ (nat 1700) Jr) (Q.◌*◌ Jr (Q.◌+◌ R H)) =
+                        QR.lin (Jr0 ✕ rise) (reify atom) unfold follows in tt in
+                      let W0 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ Jr (Q.◌+◌ R H)) =
+                        QR.lin (Wr & Jr0) (reify atom) unfold follows in tt in
+                      let Wd : Q.◌≤◌ (Q.◌*◌ Jr (Q.◌+◌ R H)) (Q.◌*◌ (nat 2) D) =
+                        QR.lin (W0 ✕ long & t.4 & D0) (reify atom) unfold follows in tt in
                       let cross : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ Jr slack)
-                            (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500)))) loss =
+                            (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500))))
+                          (Q.◌*◌ (Q.◌*◌ (1 // 8) unit) D) =
                         let span : Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500)))
                             (nat 7000) =
                           QR.lin (r0 & r1) (reify atom) unfold follows in tt in
-                        let span0 : Q.◌≤◌ Q.𝟘 (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500))) =
-                          QR.lin (r1) (reify atom) unfold follows in tt in
-                        let Jrs : Q.◌≤◌ (Q.◌*◌ Jr slack) (Q.◌*◌ (nat 1100000000) slack) =
-                          QR.lin (slack_nn ✕ Jr_hi) (reify atom) unfold follows in tt in
-                        let big : Q.◌≤◌ Q.𝟘 (Q.◌*◌ (nat 1100000000) slack) =
-                          QR.lin slack_nn (reify atom) unfold follows in tt in
-                        let s1 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ Jr slack)
-                              (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500))))
-                            (Q.◌*◌ (Q.◌*◌ (nat 1100000000) slack)
-                              (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500)))) =
-                          QR.lin (span0 ✕ Jrs) (reify atom) unfold follows in tt in
-                        let s2 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ (nat 1100000000) slack)
-                              (Q.◌+◌ (Q.◌*◌ K (Q.◌-◌ (nat 3500) R)) (Q.◌*◌ K (nat 3500))))
-                            (Q.◌*◌ (Q.◌*◌ (nat 1100000000) slack) (nat 7000)) =
-                          QR.lin (big ✕ span) (reify atom) unfold follows in tt in
-                        QR.lin (s1 & s2 & slack_loss & slack_nn) (reify atom) unfold follows in tt in
+                        let Jrs : Q.◌≤◌ Q.𝟘 (Q.◌*◌ Jr slack) =
+                          QR.lin (Jr0 ✕ slack_nn) (reify atom) unfold follows in tt in
+                        QR.lin (Jrs ✕ span & Wr & Wd & D0 & Jr0) (reify atom) unfold follows in tt in
                       let ss : Q.◌≤◌ Q.𝟘 (Q.◌*◌ Jr (Q.◌*◌ slack slack)) =
                         let s2' : Q.◌≤◌ Q.𝟘 (Q.◌*◌ slack slack) =
                           QR.lin (slack_nn ✕ slack_nn) (reify atom) unfold follows in tt in
                         QR.lin (Jr0 ✕ s2') (reify atom) unfold follows in tt in
-                      let full : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+                      let full : Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                           (Q.◌*◌ (Q.◌*◌ Jr (Q.◌+◌ R H')) (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H') C')) =
                         QR.lin (m1 & p1 & p2 & cross & ss & D0) (reify atom) unfold follows in tt in
-                      subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D) loss)
+                      subst (λ z. Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) D)
                                (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ J z) (Q.◌+◌ z H'))
                                  (Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) z) H') C')))
                         (sym er) full
@@ -502,18 +492,65 @@ kept d v a j r h c q dom o t tr =
           ]
     ]
 
-pub valid_cut : (d v a j r h c : Float) (q : Float × Float × Float)
-    → Inputs d v a j → F.eq d (F.of_bits F.binary64 0) ≡ false
-    → Fits d v a j → Tight d v a j (r, h, c) → Trimmed r h c q
-    → Valid d v a j (q.0, q.1, q.2, j)
-valid_cut d v a j r h c q dom nz fits t tr =
+-- The cut-back times cover no more than the uncut ones and, by `kept`, hardly less than the request.
+cut_ends : (d v a j r h c : Float) (q : Float × Float × Float) → Inputs d v a j → Fits d v a j
+    → Tight d v a j (r, h, c) → Trimmed r h c q
+    → Q.◌≤◌ (Travel (val q.0) (val q.1) (val q.2) (val j)) (Q.◌*◌ (Q.◌+◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d))
+      × Q.◌≤◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d)) (Travel (val q.0) (val q.1) (val q.2) (val j))
+cut_ends d v a j r h c q dom fits t tr =
     let b = bounds d v a j dom in
     let J = val j in
     let R = val r in
     let H = val h in
     let R' = val q.0 in
     let H' = val q.1 in
-    let C' = val q.2 in
+    let J0 : Q.◌≤◌ Q.𝟘 J = QR.lin b.j_lo (reify atom) unfold follows in tt in
+    let (r0', h0', c0') = tr.1 in
+    let (rle, hle, cle) = tr.2 in
+    let rh0' : Q.◌≤◌ Q.𝟘 (Q.◌+◌ R' H') = QR.lin (r0' & h0') (reify atom) unfold follows in tt in
+    let rh : Q.◌≤◌ (Q.◌+◌ R' H') (Q.◌+◌ R H) = QR.lin (rle & hle) (reify atom) unfold follows in tt in
+    let Jr0 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ J R) = QR.lin (J0 ✕ t.0.0) (reify atom) unfold follows in tt in
+    let Jr0' : Q.◌≤◌ Q.𝟘 (Q.◌*◌ J R') = QR.lin (J0 ✕ r0') (reify atom) unfold follows in tt in
+    let jr : Q.◌≤◌ (Q.◌*◌ J R') (Q.◌*◌ J R) = QR.lin (J0 ✕ rle) (reify atom) unfold follows in tt in
+    let W' = Q.◌*◌ (Q.◌*◌ J R') (Q.◌+◌ R' H') in
+    let W = Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R H) in
+    let W0' : Q.◌≤◌ Q.𝟘 W' = QR.lin (Jr0' ✕ rh0') (reify atom) unfold follows in tt in
+    let wle : Q.◌≤◌ W' W =
+      let s1 : Q.◌≤◌ W' (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R' H')) =
+        QR.lin (rh0' ✕ jr) (reify atom) unfold follows in tt in
+      let s2 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R' H')) W =
+        QR.lin (Jr0 ✕ rh) (reify atom) unfold follows in tt in
+      QR.lin (s1 & s2) (reify atom) unfold follows in tt in
+    let W0 : Q.◌≤◌ Q.𝟘 W = QR.lin (W0' & wle) (reify atom) unfold follows in tt in
+    let span' = Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R') H') (val q.2) in
+    let span = Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) (val c) in
+    let span0' : Q.◌≤◌ Q.𝟘 span' = QR.lin (r0' & h0' & c0') (reify atom) unfold follows in tt in
+    let sle : Q.◌≤◌ span' span = QR.lin (rle & hle & cle) (reify atom) unfold follows in tt in
+    let s1 : Q.◌≤◌ (Q.◌*◌ W' span') (Q.◌*◌ W span') = QR.lin (span0' ✕ wle) (reify atom) unfold follows in tt in
+    let s2 : Q.◌≤◌ (Q.◌*◌ W span') (Q.◌*◌ W span) = QR.lin (W0 ✕ sle) (reify atom) unfold follows in tt in
+    (QR.lin (s1 & s2 & t.4) (reify atom) unfold follows in tt,
+     kept d v a j r h c q dom (target d v a j dom fits) t tr)
+
+pub arrives_cut : (d v a j r h c : Float) (q : Float × Float × Float)
+    → Inputs d v a j → F.eq d (F.of_bits F.binary64 0) ≡ false
+    → Fits d v a j → Tight d v a j (r, h, c) → Trimmed r h c q
+    → Arrives d j (Ok (q.0, q.1, q.2, j))
+arrives_cut d v a j r h c q dom nz fits t tr =
+    let ends = cut_ends d v a j r h c q dom fits t tr in
+    arrives d j q.0 q.1 q.2 (dpos d v a j dom nz) ends.0 ends.1
+
+pub valid_cut : (d v a j r h c : Float) (q : Float × Float × Float)
+    → Inputs d v a j → F.eq d (F.of_bits F.binary64 0) ≡ false
+    → Fits d v a j → Tight d v a j (r, h, c) → Trimmed r h c q
+    → Valid d v a j (q.0, q.1, q.2, j)
+valid_cut d v a j r h c q dom nz fits t tr =
+    let ends = cut_ends d v a j r h c q dom fits t tr in
+    let b = bounds d v a j dom in
+    let J = val j in
+    let R = val r in
+    let H = val h in
+    let R' = val q.0 in
+    let H' = val q.1 in
     let J0 : Q.◌≤◌ Q.𝟘 J = QR.lin b.j_lo (reify atom) unfold follows in tt in
     let r0' = tr.1.0 in
     let h0' = tr.1.1 in
@@ -535,25 +572,13 @@ valid_cut d v a j r h c q dom nz fits t tr =
       let s2 : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ J R) (Q.◌+◌ R' H')) W =
         QR.lin (Jr0 ✕ rh) (reify atom) unfold follows in tt in
       QR.lin (s1 & s2) (reify atom) unfold follows in tt in
-    let span' = Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R') H') C' in
-    let span = Q.◌+◌ (Q.◌+◌ (Q.◌*◌ (nat 2) R) H) (val c) in
-    let span0' : Q.◌≤◌ Q.𝟘 span' = QR.lin (r0' & h0' & c0') (reify atom) unfold follows in tt in
-    let sle : Q.◌≤◌ span' span = QR.lin (rle & hle & cle) (reify atom) unfold follows in tt in
-    let W0 : Q.◌≤◌ Q.𝟘 W = QR.lin (W0' & wle) (reify atom) unfold follows in tt in
-    let upper : Q.◌≤◌ (Q.◌*◌ W' span') (Q.◌*◌ (Q.◌+◌ Q.𝟙 (Q.◌*◌ (63 // 8) unit)) (val d)) =
-      let s1 : Q.◌≤◌ (Q.◌*◌ W' span') (Q.◌*◌ W span') =
-        QR.lin (span0' ✕ wle) (reify atom) unfold follows in tt in
-      let s2 : Q.◌≤◌ (Q.◌*◌ W span') (Q.◌*◌ W span) =
-        QR.lin (W0 ✕ sle) (reify atom) unfold follows in tt in
-      QR.lin (s1 & s2 & t.4) (reify atom) unfold follows in tt in
-    let lower = kept d v a j r h c q dom (target d v a j dom fits) t tr in
     ((tr.0.0.0, tr.0.1.0, tr.0.2.0, dom.3.0),
      (J0, Ord.≤_refl ℚ_algebra J,
       QR.lin (jr & t.1) (reify atom) unfold follows in tt, W0',
       QR.lin (wle & t.2) (reify atom) unfold follows in tt),
      (r0', h0', c0', tr.3),
      λ dz. absurd (positive-case d dom.0.0 nz dz),
-     small_cut (val d) _ (dpos d v a j dom nz) upper lower)
+     small_exact (val d) _ (dpos d v a j dom nz) ends.0 ends.1)
 
 -- ---- Optimality of what is returned
 
