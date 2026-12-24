@@ -41,7 +41,7 @@ No search for slow inputs was made at jumps.
 | Python tests | all 29 files pass |
 | The checks of `rattle.yml` on the programs and the library, `recovery`, controller, `check_rows.sh`, `pattern_refused.sh` and examples included | pass |
 | `tests/stress_library.py --two-ends`, seeds 74 to 76, with Ruckig | 8,990 cases, 0 failures |
-| Stress, new seeds 5001 and 5002, all groups | 0 failures; 5003 to 5005 still run and follow in a later commit |
+| Stress, new seeds 5001 to 5005, all groups (120 runs) | 0 failures |
 
 Not run: the release packages (`tools/release.py`, `release_smoke.sh`) and the Lean build.
 
