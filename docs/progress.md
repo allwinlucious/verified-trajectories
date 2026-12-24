@@ -23,6 +23,7 @@ Newest first:
 
 | Date | Step |
 |---|---|
+| 2026-12-24 | **The mathematics of joints in motion, written out in Lean.** For one jerk-limited axis between any two states, whether a motion of a given duration exists is decided by three comparisons of closed-form numbers, and the motion is written down with at most 12 switch times (`FixedDuration`). The least common duration of several axes is the least of finitely many candidates that passes that test, also with a minimum duration and a control cycle, and does not depend on the order of the axes (`SyncSearch`). From the first steady duration on, the durations without a motion are two intervals at most (`Blocked`); with zero end accelerations that is every duration, and the criterion of the [fixed-duration spec](../spec/fixed-duration.md) is a theorem (`PeakSpeed`). With limits per direction, both symmetries, the attained least duration, the stop bound and the fastest recovery in three cases and their mirrors are proved (`Directional`, `RecoveryExplicit`, `RecoverySteep`). All of it is over the reals; the axiom check passes for 433 theorems with the standard axioms only. No program is joined to these theorems. [What is proved and what is open](#joints-in-motion-the-specs-against-the-lean-proofs). |
 | 2026-12-24 | **CI refuses what it used to let through.** A review found ways for broken or unproved code to pass. The [library test](../tests/check_library.py) now fails on a refusal that no spec asks for, on NaN and on a missing row from Ruckig. [`tools/statements.py`](../tools/statements.py) records every crate, `ramps` included, with every public item and every form of clause. The Rattle [proof check](../.github/rattle_proofs.sh) looks at the libraries' own proving steps, and [`CheckAxioms.lean`](../lean/scripts/CheckAxioms.lean) at every declaration and file. The checkers refuse empty input and do not depend on `assert`. Each has a test with the bypass. No proof or contract changed, so the status matrix is as before. |
 | 2026-12-24 | **Checked and timed natively** on an AMD Ryzen 7 9850X3D PC, on the sources before the four changes below: the 12 crates of that time, the Lean proofs and the checks pass, after two fixes to the benchmark's test and tooling; first native times of the library, `multi_axis` and `position_jerk_general`. `fixed_duration`, `moving_axes`, the C interface's new contracts and the packaging were not part of it. [Benchmark](benchmark.md) |
 | 2026-12-24 | **A stronger promise for joints that already move.** After a review, `fixed_duration` and `moving_axes` also promise that the duration has room for the speed change of every joint: some motion of exactly that duration goes from the start velocity to the target velocity ([spec](../spec/fixed-duration.md)). Before, a program that stood still when the ramp did not fit could meet the contract if the two velocities differed by less than the tolerance. The programs did not do that and are unchanged. The [checker](../tests/check_fixed_duration.py) now decides every answer exactly instead of in 60 digits: it had missed common durations that are a single instant, and accepted a duration one binary64 number too late. All 7500 cases pass again. The docs now say that the common duration can be earlier than the optimum, because targets are met within a tolerance. |
@@ -96,3 +97,48 @@ Newest first:
 | 2026-12-20 | **Verified binary:** `fastest` and `with_duration` in Rattle, proved against the spec down to IEEE 754 rounding, and compiled to a verified x86-64 binary that meets every guarantee on 81,079 cases. |
 | 2026-12-20 | Braking (a proved bound, the time-optimal stop, many axes); blends under a turn rate or a turning radius; the 7-phase S-curve. |
 | 2026-12-20 | Velocity and position control, many axes and the S-curve, proved; the spec tested against Ruckig. |
+
+## Joints in motion: the specs against the Lean proofs
+
+State on 2026-12-24, comparing [sync-ndof.md](../spec/sync-ndof.md),
+[many-axes-modes.md](../spec/many-axes-modes.md), [limits-and-durations.md](../spec/limits-and-durations.md) and
+[fixed-duration.md](../spec/fixed-duration.md) with [`lean/Trajectories`](../lean/Trajectories). Everything in this
+section is over the reals. The Rattle programs are proved against their own specs in AnTT; no theorem joins them to
+these Lean statements.
+
+**What a program that moves several joints between arbitrary states needs, and where it is proved**
+
+| What the specs state | Before | Now |
+|---|---|---|
+| Whether one axis has a motion of a given duration `T` (many-axes-modes, *The motion at a given duration*; sync-ndof, `Feasibleᵢ`) | `exists_motion_iff`: the distance lies between two envelope values that were only known to exist | `FixedDuration.feasible_iff`: three comparisons of explicit numbers. `contact` gives the switch times of the furthest motion in closed form (square roots only) and `reach` its distance; `velocity_at` is the same for velocity control |
+| The motion at that duration | some motion with at most 13 phases exists | `FixedDuration.accel` is that motion (`accel_motion`), and `accel_phased` gives its at most 12 switch times (`betweenBreaks`), with constant jerk within the limit between them |
+| The least common duration `T_S` is the least of finitely many candidates that is feasible for every axis | it is a candidate root of one axis (`tSync_mem_roots`) | `SyncSearch.tSync_isLeast_search`: the least candidate that is at least every axis's own optimum and passes the explicit test; `common_motion` writes every axis's motion at it; `tSync_eq_of_passes` is the case that needs no search |
+| The same with a minimum duration and with a control cycle (limits-and-durations, sections 3 and 4) | finite candidates (`MinDuration`) | `SyncSearch.search_isLeast`, `discrete_search`: the same search with the explicit test |
+| Guarantee 6: permuting the axes changes nothing | not stated in Lean | `SyncSearch.common_perm`, `tSync_perm`; the explicit motion of an axis depends on that axis and `T` only |
+| How the feasible durations of one axis lie (*Where the common duration is*) | blocked intervals exist (examples) and their ends are candidates | `Blocked`: from the first duration at which the furthest motion is `Steady` (explicit test `steady_of_contact`; always from the time of two ramps to the speed limit, `steady_of_ge`; at every duration when the end accelerations point apart, `steady_of_signs`), the reach first falls and then rises (`reach_antitoneOn`, `reach_monotoneOn`), so each direction blocks one interval at most (`reach_between`) and the durations without a motion are two intervals at most (`blocked_two`) |
+| fixed-duration.md, zero end accelerations: which durations are possible | stated in the spec; not in Lean | `PeakSpeed.covers_iff_jerk`: a motion of duration `T` covers `D` or more exactly when some peak speed `m` has `R(m) ≤ T` and `D ≤ reach(m, T)`, with the spec's `rt`, `R` and `reach` (`rt_jerk`); `exact_iff` adds the mirror, for jerk limit `1` |
+| fixed-duration.md: the durations that are impossible for one reason have no gaps | the argument is outlined in the spec | `Blocked.zero_domain_mono` (too short), `zero_far_between` (too far, and too near by the mirror), `zero_blocked_two` (two intervals at most) |
+| Limits per direction: the two symmetries (limits-and-durations, section 1) | the mirror of a motion | `Recovery.durations_mirror`, `durations_reverse`, `tStar_mirror`, `tStar_reverse` (`Directional.lean`): both leave the feasible durations and the least one unchanged |
+| Limits per direction: the least duration is attained | every long enough duration is feasible | `Recovery.fastest_isLeast` |
+| Limits per direction: a stop within `T_stop` | not proved | `Recovery.exists_stop`, with the bound of the spec |
+| The fastest recovery, written out (limits-and-durations, section 2) | it exists and is attained; two numeric examples | `Recovery.recovery_above` (`RecoveryExplicit.lean`: the velocity or the settled speed is above `v_max` and the acceleration is not below `a_min`: fall at full jerk, hold `a_min`, end at `v_max`; the duration is `a0/j` plus a square root or a quotient), `recovery_below` (its mirror), `recovery_accel` and `recovery_accel_neg` (only the acceleration is outside: `(a0 − a_max)/j`, `(a_min − a0)/j`), and `recovery_steep` (`RecoverySteep.lean`: the axis brakes harder than `a_min` and is still above `v_max` when the acceleration has risen to `a_min`: rise at full jerk, then hold `a_min`) with its mirror |
+
+**Still open**
+
+- *Durations below the steady time.* With end accelerations that do not point apart, `Blocked` says nothing before
+  the furthest motion is `Steady`; there the number of blocked intervals is not bounded by a theorem, only their
+  ends are candidates.
+- *Limits per direction, closed form.* The five-branch envelope table of limits-and-durations section 1 is derived
+  by hand. `Recovery.tStar` is an infimum that is attained, not a formula, and there is no explicit test at a given
+  duration as `FixedDuration` gives for symmetric limits.
+- *Recovery.* Each explicit recovery is proved under its own conditions, and no theorem says that together they
+  cover every state outside the limits. None applies when the velocity range is too narrow for the state at the
+  end of the profile (the `wide` conditions). The error bounds `ε_r`, `η_r`, kept
+  rests, replanning and velocity control after a recovery are not proved. The total after a recovery is least given
+  the fastest recovery, as the spec says, and not over all motions.
+- *Modes.* The mode selection of `TimeIfNecessary` and `Phase` (collinearity and fallback), disabled axes, mixed
+  control interfaces beyond existence, and phase synchronization with limits per direction.
+- *Worked values without a jerk limit under limits per direction* (the cases to test of limits-and-durations).
+- *Programs.* No theorem joins `rattle/fixed_duration` or `rattle/moving_axes` to these Lean statements; the
+  explicit test and motion for nonzero end accelerations have no program.
+- *Floating point.* Every float-level guarantee (`ε`, `η`, `β_line`), and comparing candidates exactly.

@@ -120,8 +120,13 @@ acceleration-limited position control the candidates are the `Tᵢ*` and the `T�
 
 Proved in Lean: `Durations.exists_leftEdge_of_isLeast_common` (the infeasible durations just below),
 `PositionJerkGeneral1D.frontier_feasible_subset_roots`, `VelocityState1D.frontier_feasible_subset_candidates`
-(at most seven explicit durations), `ManyAxes.tSync_mem_roots` and `ManyAxes.accel_leftEdge`. The results above
-need the directional conditions, and comparing candidates exactly in floating point is still open.
+(at most seven explicit durations), `ManyAxes.tSync_mem_roots` and `ManyAxes.accel_leftEdge`. `SyncSearch.tSync_isLeast_search`
+states the search itself: `T_S` is the least candidate that is at least every `Tᵢ*` and passes the explicit test of
+*The motion at a given duration* on every axis; `SyncSearch.search_isLeast` and `discrete_search` are the same with a
+minimum duration and a control cycle. `Blocked.blocked_two` bounds the blocked intervals of a jerk-limited axis by two
+from its first steady duration on (`steady_of_contact`, `steady_of_ge`), and from the first feasible duration on when
+both end accelerations are zero (`zero_blocked_two`). The results above need the directional conditions, and
+comparing candidates exactly in floating point is still open.
 
 ### The motion at a given duration
 
@@ -130,6 +135,11 @@ gives a motion of duration `T`; if `L = U`, either extremal profile suffices (`P
 proves this exists). If each envelope has at most 7 phases, the mixture has at most 13, each with constant jerk in
 `[−j_max, j_max]`. Proved under the directional conditions (`PositionJerkGeneral1D.exists_phased_motion`: at most
 12 breakpoints).
+
+`T ∈ Feasibleᵢ` is decided by comparisons of numbers in closed form (`FixedDuration.feasible_iff`: the end states can
+be joined in the time `T`, and `D` lies between the two reaches, each given by `FixedDuration.contact` with square
+roots only). The mixture is written down as `FixedDuration.accel` (`accel_motion`), with its at most 12 switch times
+`betweenBreaks` (`accel_phased`). For velocity control `FixedDuration.velocity_at` gives the test and the motion.
 
 ## TimeIfNecessary
 
@@ -243,6 +253,11 @@ No partial result: on an error no axis gets a new trajectory.
   synchronization; the example takes `10.1` and `12`; the collinear scalar problem can have no motion although
   each axis has one.
 - `PositionJerkGeneral1D.exists_phased_motion`: at every feasible duration some motion has at most 13 phases.
+- `Trajectories.FixedDuration`: the explicit test for a duration and the motion at it, written down.
+- `Trajectories.SyncSearch`: `T_S` is the least candidate that passes that test, also with a minimum duration and a
+  control cycle; permuting the axes leaves the common durations and `T_S` unchanged (`common_perm`, `tSync_perm`:
+  guarantee 6 over the reals).
+- `Trajectories.Blocked`: at most two blocked intervals from the first steady duration on.
 - Against Ruckig, the time-synchronized reference agrees on 10,000 cases (sync-ndof.md). No other mode has been
   compared.
 
