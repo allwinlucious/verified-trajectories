@@ -1,0 +1,214 @@
+== Rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+== rattle/ramps/BUILD.bazel
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+name = "ramps",
+visibility = ["//visibility:public"],
+deps = ["@rattle//library/std"],
+)
+
+== rattle/ramps/src/guess.rt
+#![dialect(Rust)]
+#[total] pub fn guesses(shape: u64, given:(u64, u64, u64, u64, u64, u64, bool)) ->(u64, u64, u64)
+
+== rattle/ramps/src/input.rt
+#![dialect(Rattle)]
+use crate::nat::{ at_most, constant, decode, minus };
+#[total] pub fn finite(x: u64) -> bool
+  ensures { result ≡ true → specs.Finite x }
+  ensures back { result ≡ false → ¬ (specs.Finite x) }
+#[total] pub fn limit(x: u64) -> bool
+  ensures { result ≡ true → specs.Limit x }
+  ensures back { result ≡ false → ¬ (specs.Limit x) }
+#[total] pub fn within(x: u64, a: u64) -> bool
+  ensures { result ≡ true → specs.Within x a }
+  ensures back { result ≡ false → ¬ (specs.Within x a) }
+
+== rattle/ramps/src/lib.rt
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+pub mod guess;
+pub mod input;
+pub mod motion;
+pub mod nat;
+
+== rattle/ramps/src/motion.rt
+#![dialect(Rattle)]
+use crate::nat::{ D, at_most, constant, decode, plus, sub, times };
+#[total] pub fn solve(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given:(u64, u64, u64, u64, u64, u64, bool)) ->
+  Option<(u64, u64, u64)>
+  requires
+    { (b.now.1 ≤ 1074)
+  × (c.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (m.now.1 ≤ 1074)
+  × (q.now.1 ≤ 8000) }
+  ensures { specs.Picked b.now.0 c.now.0 a.now.0 j.now.0 m.now.0 q.now.0 result }
+
+== rattle/ramps/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.ramps.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[total] pub fn word(x: u64) -> Vec<u64>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u64], k: u64, y: &[u64], carry: u64) -> Vec<u64>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u64], y: &[u64]) -> Vec<u64>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u64], y: &[u64], borrow: u64) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u64], k: u64) -> Vec<u64>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u64>, n: Vec<u64>, r: u64, e: u64, ghost within: { r ≤ e }, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n r e. (specs.dyad p n r, e) }; }
+
+== rattle/ramps/specs/Lib.antt
+from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
+from std.List use reverse
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use ◌≤◌
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+abbrev pub digits : List ℕ → ℕ
+digits [] =
+  0
+digits (x ∷ xs) =
+  digits xs * 18446744073709551616 + x
+abbrev pub number : List ℕ → ℕ
+number xs =
+  digits (reverse xs)
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e =
+  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+abbrev pub magnitude : ℕ → ℚ
+magnitude bits =
+  let exp =
+  bits / (2 ^ 52) in
+  let shift =
+  exp - 1 in
+  let mant =
+  bits - shift * 2 ^ 52 in
+  (mant * 2 ^ (shift - 1074)) // (2 ^ (1074 - shift))
+abbrev pub value : ℕ → ℚ
+value bits =
+  cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits - 2 ^ 63)))
+abbrev pub Low : Bool → ℚ → ℚ → Type 0
+Low false v q =
+  v ≼ q
+Low true v q =
+  (v ≺ Q.𝟘)
+  ⊎ (v ⊠ v ≼ q)
+abbrev pub High : Bool → ℚ → ℚ → Type 0
+High false v q =
+  q ≺ v
+High true v q =
+  (Q.𝟘 ≼ v)
+  × (q ≺ v ⊠ v)
+abbrev pub top : ℕ
+top =
+  4805340802404319232
+abbrev pub Bracket : ℚ → ℚ → ℚ → Bool → ℕ → ℕ → ℕ → Type 0
+Bracket x y q root lo hi r =
+  (lo ≤ r)
+  × (r < hi)
+  × ((r ≡ lo)
+  ⊎ Low root (x ⊞ y ⊠ value r) q)
+  × ((r + 1 ≡ hi)
+  ⊎ High root (x ⊞ y ⊠ value (r + 1)) q)
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ
+  × ℕ
+  × ℕ) → Type 0) → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Outcome short long good none =
+  long
+Outcome short long good (some p) =
+  short
+  × good p
+abbrev pub Picked : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ
+  × ℕ
+  × ℕ) → Type 0
+Picked b c a j m q r =
+  let s =
+  (7000 // 1) ⊠ j in
+  let ramps : ℚ → Bool → (ℕ
+  × ℕ
+  × ℕ) → Type 0 =
+  λ x root p. Bracket b j x root 0 top p.0
+  × Bracket c j x root 0 top p.2 in
+  let direct =
+  m ⊞ m ⊟ b ⊟ c in
+  let w =
+  s ⊞ b ⊞ c in
+  let four =
+  (4 // 1) ⊠ q in
+  let long =
+  a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+  ((q ≼ m ⊠ m)
+  × Outcome (direct ≼ s) (s ≺ direct) (λ p. ramps m false p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((m ⊠ m ≺ q)
+  × (((q ≼ a ⊠ a)
+  × Outcome ((Q.𝟘 ≼ w)
+  × (four ≼ w ⊠ w)) ((w ≺ Q.𝟘)
+  ⊎ (w ⊠ w ≺ four)) (λ p. ramps q true p
+  × (p.1 ≡ 0)) r)
+  ⊎ ((a ⊠ a ≺ q)
+  × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
+  × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+abbrev pub Finite : ℕ → Type 0
+Finite bits =
+  bits % (2 ^ 63) < 9218868437227405312
+abbrev pub Limit : ℕ → Type 0
+Limit x =
+  let low =
+  4722366482869645 // 4722366482869645213696 in
+  (low ≼ value x)
+  × (value x ≺ 1000000000 // 1)
+abbrev pub Within : ℕ → ℕ → Type 0
+Within x a =
+  (Q.neg (value a) ≼ value x)
+  × (value x ≼ value a)
+

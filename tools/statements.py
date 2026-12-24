@@ -3,29 +3,59 @@
     python tools/statements.py check     # fails if a crate's statement differs from statements/CRATE.txt
     python tools/statements.py update    # rewrites statements/
 
-A crate is recorded if it builds a program, or is a published library (LIBRARIES). A program's record has the
-headers (signature and contract) of the public functions in the modules that `main.rt` calls, a library's those
-of every public function. Both have the types and models these name, every file of specs/ and lemmas/ (and of dependency crates), the files that
-give trait members, the Bazel file and the Rattle commit. Comments and layout are dropped, so only tokens count.
+Every crate of rattle/ is recorded. The record of a library (a crate with a lib.rt) has the public items of all its
+source files: functions and methods by their headers (signature and contract), and types, constants, traits and
+impls. That of a program without a library has the headers in the modules that `main.rt` calls. Both have the types
+and models these name, every file of specs/ and lemmas/ (and of dependency crates), the files that give trait
+members, the Bazel file and the Rattle commit. Comments and layout are dropped, so only tokens count. An item of a
+form that this file does not know, such as a macro, is recorded whole.
 
 Not covered: what main.rt does around the call (which arguments it passes, what it prints), function bodies and
-internal contracts (the proofs cover those), Rattle and AnTT beyond the pinned commit, and the specs/*.md text.
+private contracts (the proofs cover those), Rattle and AnTT beyond the pinned commit, and the specs/*.md text.
+
+A .rt file is read by where the reader is. An item's header follows the grammar of Rattle's parser, which says where
+clauses, ghost blocks and const generics can be. A function's body, an initializer or a macro is skipped as it stands,
+matching brackets by Rust's rules as Rattle does, and no clause or const generic is looked for there; the one AnTT
+read in it is `prove!`. What the tool cannot read for certain stops it with an error.
+
+It guards against accidental changes to a contract. It is not Rattle's parser, and it is no defence against source
+that is deliberately obfuscated to fool it.
 """
 import difflib
+import itertools
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Libraries that users call. They have no main.rt: every public module of lib.rt is recorded.
-LIBRARIES = ("controller", "ffi", "motion")
+# The words that start a clause: each may have a `*` and a name before its `{` (`clause` in Rattle's
+# compiler/syntax/src/parser/signatures.rt). The other two clauses are `ghost NAME: {` and `for "NAME" {`.
+CLAUSES = ("requires", "ensures", "always", "canceled", "panics_only_if", "spec", "total_if")
+ITEMS = ("use", "ghost", "mod", "const", "static", "type", "fn", "struct", "enum", "trait", "impl")
+# A comment of a Bazel file, or a string, whose text is group 2.
+BAZEL = re.compile(r"""#[^\n]*|(\"{3}|'{3}|["'])((?:\\.|(?!\1).)*)\1""", re.S)
 
-# A lone quoted name, a string or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
-ANTT = re.compile(r'\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\])*"|[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"]+')
-RUST = re.compile(r"""\s+|(?P<line>//[^\n]*)|(?P<block>/\*)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|'\w+|\w+"""
-                  r"""|::|->|=>|==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\S""")
+# A lone quoted name, a string, a byte or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
+ANTT = re.compile(r"""\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\\n])*"|«[^»\n]*»
+                      |b'(?:[^'\\\n]|\\[\\"'nrt0])'(?=$|[\s(){}.;,@"«⦃⦄])
+                      |[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"«]+""", re.X)
+RUST = re.compile(r"""
+    \s+ | (?P<line>//[^\n]*) | (?P<block>/\*)
+    # Strings, byte strings and C strings, raw or not. A backslash may stand before a line break.
+    | [bc]?r(?P<raw>\#*)"(?s:.*?)"(?P=raw) | (?P<unended>[bc]?r\#*") | [bc]?"(?:\\[\s\S]|[^"\\])*"
+    # A character or a byte, then a lifetime or a label.
+    | b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|[nrt0\\'"])|[^'\\\n\r\t])' | '\w+(?![\w'])
+    | r\#\w+ | \w+ | :: | -> | => | == | != | <= | >= | && | \|\| | \.\.= | \.\.
+    # The other printable ASCII, so no quote that nothing closed, and no backslash or backtick.
+    | [!#-&(-\[\]-_{-~]""", re.X)
+# For the end of a block of AnTT by Rust's rules, where any character may be.
+ANY_RUST = re.compile(RUST.pattern + r"| \S", re.X)
 RUST_OPENS, RUST_CLOSES = ("::", ".", "#", "!", "&", "<"), ("::", ".", ":", "<", ">", "!", "(")
 OPEN, CLOSE = ("(", "[", "{", "⦃"), (")", "]", "}", "⦄")
+# Reserved words that only ever start AnTT.
+CONTRACT = ("requires", "ensures", "ghost")
+# After one of these comes a type, even one with the name of a clause, as `precedes_type` of Rattle's item_text.rt.
+TYPE_FOLLOWS = ("->", "::", "&", "&&", "mut", "const")
 
 
 class Block(str):
@@ -45,7 +75,7 @@ def lex(text, pattern, at=0):
     """Yields (token, its end), skipping whitespace and comments."""
     while at < len(text):
         match = pattern.match(text, at)
-        if not match:
+        if not match or match.lastgroup == "unended":
             raise ValueError(f"cannot read: {text[at:at + 40]!r}")
         if match.lastgroup == "block":
             at = skip_comment(text, at, *(("{-", "-}") if pattern is ANTT else ("/*", "*/")))
@@ -55,35 +85,205 @@ def lex(text, pattern, at=0):
             yield match.group(), at
 
 
-def opens_antt(before):
-    """Whether a `{` after these tokens starts a clause, a ghost item or a `prove!`, and not Rust."""
-    last = before[::-1][:3] + [""] * 3
-    clauses = ("requires", "ensures")
-    return (last[0] in (*clauses, "total_if", "panics_only_if", "spec", "ghost", "invariant", "decreases")
-            or (last[1] in clauses or last[1] == "always") and re.fullmatch(r"\w+|\*", last[0]) is not None
-            or last[2] in clauses and last[1] == "*"
-            or last[2] == "ghost" and last[0] in (":", "=")
-            or last[:2] == ["!", "prove"])
+def braced(text, at, pattern):
+    """The tokens up to the `}` that closes a `{` which ends at `at`, and the end of that `}`."""
+    depth, inner = 1, []
+    for token, end in lex(text, pattern, at):
+        depth += (token == "{") - (token == "}")
+        if not depth:
+            return inner, end
+        inner.append(token)
+    raise ValueError("unterminated braces")
+
+
+class Reader:
+    """Reads a .rt file into tokens, by where it is: among items, in an item's header, or in what is skipped."""
+
+    def __init__(self, text):
+        self.text, self.at, self.tokens = text, 0, []
+
+    def fail(self, why):
+        raise ValueError(f"line {self.text.count(chr(10), 0, self.at) + 1}: {why}")
+
+    def peek(self, skip=0):
+        """The token that comes next, or after `skip` more, or "" at the end of the file."""
+        return next(itertools.islice(lex(self.text, RUST, self.at), skip, None), ("", 0))[0]
+
+    def take(self, wanted=None):
+        """Keeps the next token, which has to match `wanted`."""
+        token, end = next(lex(self.text, RUST, self.at), ("", len(self.text)))
+        if not token or wanted and not re.fullmatch(wanted, token):
+            self.fail(f"cannot read `{token or 'the end of the file'}` here")
+        self.at = end
+        self.tokens.append(token)
+        return token
+
+    def antt(self):
+        """A `{ ... }` of AnTT, as one Block."""
+        if self.peek() != "{":
+            self.fail("expected the `{` of a block of AnTT")
+        inner, self.at = braced(self.text, next(lex(self.text, RUST, self.at))[1], ANTT)
+        self.tokens.append(Block(render(inner)))
+
+    def prove(self):
+        """The block of a `prove!`. Rattle finds the end of the body around it by Rust's rules, so they must agree."""
+        rust_end = braced(self.text, next(lex(self.text, RUST, self.at))[1], ANY_RUST)[1]
+        self.antt()
+        if self.at != rust_end:
+            self.fail("this prove! ends elsewhere when it is read as Rust, as for the end of its body")
+
+    def group(self, fields=False):
+        """A bracket and all up to the one that closes it, as it stands: no clause and no const generic is looked
+        for. With `fields`, it is the body of a struct or an enum, which can have ghost fields."""
+        wanted = [CLOSE[OPEN.index(self.take())]]
+        while wanted:
+            token = self.peek()
+            if token == "{" and self.tokens[-2:] == ["prove", "!"]:
+                self.prove()
+            elif fields and token == "ghost":
+                self.take()
+                self.take(r"\w+")
+                self.take(":")
+                self.antt()
+            elif token in CONTRACT or token == "for" and self.peek(1).startswith('"'):
+                self.fail(f"a contract (`{token}`) in brackets or a body, which this tool does not read")
+            else:
+                self.take()
+                if token in OPEN:
+                    wanted.append(CLOSE[OPEN.index(token)])
+                elif token in CLOSE and token != wanted.pop():
+                    self.fail(f"`{token}` closes another kind of bracket")
+
+    def at_clause(self):
+        """In a signature, after the parameters. As `at_clause` of Rattle's parser/types.rt."""
+        word = self.peek()
+        if word in CONTRACT:
+            return True
+        if word == "for":
+            return self.peek(1).startswith('"')
+        if word not in CLAUSES or not re.fullmatch(r"\{|\*|\w+", self.peek(1)):
+            return False
+        before = next((t for t in reversed(self.tokens) if not re.fullmatch(r"'\w+", t)), "")
+        return before not in TYPE_FOLLOWS
+
+    def clause(self):
+        """As `clause` of Rattle's parser/signatures.rt."""
+        word = self.take()
+        if word == "ghost":
+            self.take(r"\w+")
+            self.take(":")
+        elif word == "for":
+            self.take('".*"')
+        else:
+            if self.peek() == "*":
+                self.take()
+            if re.fullmatch(r"\w+", self.peek()):
+                self.take()
+        self.antt()
+
+    def ghost(self):
+        """`ghost { use .. };` or `ghost NAME: { type } = { value };`, as in Rattle's parser/items.rt."""
+        self.take()
+        if self.peek() == "{":
+            self.antt()
+        else:
+            self.take(r"\w+")
+            for mark in (":", "="):
+                if self.peek() == mark:
+                    self.take()
+                    self.antt()
+        self.take(";")
+
+    def initializer(self):
+        """The `= value;` of a const or a static, which is code as a body is."""
+        while self.peek() != ";":
+            if self.peek() in OPEN:
+                self.group()
+            elif self.peek() in CLOSE + CONTRACT:
+                self.fail(f"cannot read `{self.peek()}` in a value")
+            else:
+                self.take()
+        self.take()
+
+    def item(self):
+        """One item: its header by the grammar of items, and what it has after that."""
+        start, angles, parameters, claused = len(self.tokens), 0, False, False
+        while True:
+            item = self.tokens[start:]
+            place = keyword(item)
+            word = None if place is None else item[place]
+            if word == "fn" and parameters and not angles and self.at_clause():
+                self.clause()
+                claused = True
+                continue
+            token = self.peek()
+            if claused and token not in ("{", ";"):
+                self.fail(f"after a clause comes another or the body, not `{token}`")
+            if token == ";":
+                self.take()
+                return
+            if token == "ghost" and word is None:
+                return self.ghost()
+            if token in CONTRACT:
+                self.fail(f"`{token}` outside the place for a contract")
+            if token == "=" and word in ("const", "static") and not angles:
+                return self.initializer()
+            if token in ("(", "["):
+                inner_attribute = token == "[" and item == ["#", "!"]
+                self.group()
+                if inner_attribute:
+                    return
+                parameters = parameters or word == "fn" and token == "(" and not angles
+            elif token == "{" and angles:  # A const generic argument, which is one token.
+                first = len(self.tokens)
+                self.group()
+                self.tokens[first:] = [" ".join(self.tokens[first:])]
+            elif token == "{":
+                if word == "fn":
+                    return self.group()
+                if word in ("struct", "enum"):
+                    return self.group(fields=True)
+                if word in ("impl", "trait", "mod") or word is None and "extern" in item[-2:]:
+                    self.take()
+                    return self.read_items(closing=True)
+                if word is None and "!" in item[-2:]:  # A macro's call or definition.
+                    return self.group()
+                if word != "use":
+                    self.fail("cannot tell what this `{` opens")
+                self.group()
+            else:
+                # `>=` is a level's bound, as in `where l >= 1`, and elsewhere a `>` that would not be counted.
+                if token in CLOSE or token in ("<=", ">=") and (angles or "where" not in item):
+                    self.fail(f"cannot read `{token}` in the header of an item")
+                angles += (token == "<") - (token == ">")
+                if angles < 0:
+                    self.fail("a `>` that closes nothing")
+                self.take()
+
+    def read_items(self, closing=False):
+        """The items of the file, or of an `impl`, `trait`, `mod` or `extern` block up to its `}`."""
+        while True:
+            token = self.peek()
+            if closing and token == "}":
+                self.take()
+                return
+            if not closing and not token:
+                return
+            self.item()
 
 
 def rust_tokens(text):
-    tokens, at = [], 0
-    while True:
-        for token, end in lex(text, RUST, at):
-            if token == "{" and opens_antt(tokens):
-                depth, inner = 1, []
-                for word, at in lex(text, ANTT, end):
-                    depth += (word == "{") - (word == "}")
-                    if not depth:
-                        break
-                    inner.append(word)
-                if depth:
-                    raise ValueError("unterminated clause")
-                tokens.append(Block(render(inner)))
-                break
-            tokens.append(token)
-        else:
-            return tokens
+    """A .rt file's tokens. A block of AnTT is one Block, and a const generic's `{ ... }` is one token."""
+    reader = Reader(text)
+    reader.read_items()
+    return reader.tokens
+
+
+def read(path):
+    try:
+        return list(items(rust_tokens(path.read_text())))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
 
 
 def render(tokens, indent="", rust=False):
@@ -119,46 +319,61 @@ def antt(text):
     return [render(item) for item in items + [words] if item]
 
 
+def keyword(item):
+    """The place of the word that says what an item is, or None. In `const fn` that is `fn`."""
+    depth = 0
+    for i, token in enumerate(item):
+        depth += (token in OPEN) - (token in CLOSE)
+        if not depth and token in ITEMS and not (
+                token == "const" and item[i + 1:i + 2] in (["fn"], ["async"], ["unsafe"], ["extern"])):
+            return i
+    return None
+
+
 def items(tokens):
-    """Splits a .rt file into top-level items."""
+    """Splits a .rt file, or the inside of an impl, into its items."""
     item, depth, attribute = [], 0, False
     for token in tokens:
         item.append(token)
         if not depth and token == "[" and item[-2:-1] in (["#"], ["!"]):
             attribute = item[-2] == "!"
         depth += (token in OPEN) - (token in CLOSE)
-        words = [t for t in item if t in ("use", "const", "static", "type", "fn", "struct", "enum", "impl", "mod")]
-        braced = words[:1] not in (["use"], ["const"], ["static"], ["type"])
-        if not depth and (token == ";" or token == "}" and braced or token == "]" and attribute):
+        if depth or token not in (";", "}", "]"):
+            continue
+        word = keyword(item)
+        braced = word is None or item[word] not in ("use", "const", "static", "type")
+        if token == ";" or token == "}" and braced or token == "]" and attribute:
             yield item
             item, attribute = [], False
     if item:
         raise ValueError(f"unfinished item: {' '.join(item[:8])}")
 
 
-def kind(item):
-    """(keyword, name, is public) of an item, looking past its attributes."""
+def body(item, start):
+    """The place of the first `{` from `start` that is in no bracket, which opens a body, or None."""
     depth = 0
-    for i, token in enumerate(item):
-        depth += (token in OPEN) - (token in CLOSE)
-        if not depth and token in ("use", "ghost", "mod", "const", "static", "type", "fn", "struct", "enum",
-                                   "trait", "impl"):
-            public = "pub" in item[:i]
-            if token == "impl":
-                head = item[i + 1:item.index("{", i)]
-                return "impl", head[head.index("for") + 1 if "for" in head else 0], public
-            return token, item[i + 1], public
-    return ("inner" if item[:2] == ["#", "!"] else "other"), "", False
+    for i in range(start, len(item)):
+        if item[i] == "{" and not depth:
+            return i
+        depth += (item[i] in OPEN) - (item[i] in CLOSE)
+    return None
+
+
+def kind(item):
+    """(keyword, name, is public) of an item, looking past its attributes. A symbol for C is public."""
+    i = keyword(item)
+    if i is None:
+        return ("inner" if item[:2] == ["#", "!"] else "other"), "", False
+    public = not {"pub", "no_mangle", "export_name"}.isdisjoint(item[:i])
+    if item[i] == "impl":
+        head = item[i + 1:body(item, i)]
+        return "impl", head[head.index("for") + 1 if "for" in head else 0], public
+    return item[i], item[i + 1 + (item[i + 1] == "mut")], public
 
 
 def header(item):
     """A function's attributes, signature and clauses, without its body."""
-    depth = 0
-    for i, token in enumerate(item):
-        if token == "{" and not depth:
-            return item[:i]
-        depth += (token in OPEN) - (token in CLOSE)
-    return item
+    return item[:body(item, 0)]
 
 
 def show(item):
@@ -172,28 +387,49 @@ def show(item):
     return "\n".join(render(part, "" if i == 0 else "  ", rust=True) for i, part in enumerate(lines + [part]))
 
 
+def promise(item):
+    """What an item promises: a function without its body, an impl with its functions so, and any other item whole."""
+    what = kind(item)[0]
+    if what == "fn":
+        return show(header(item))
+    start = body(item, keyword(item)) if what == "impl" else 0
+    members = list(items(item[start + 1:-1])) if what == "impl" else []
+    if not any(kind(member)[0] == "fn" for member in members):
+        return show(item)
+    # The functions of a trait's impl have no `pub`, and can all be called.
+    shown = [promise(m) for m in members if kind(m)[0] != "fn" or kind(m)[2] or "for" in item[:start]]
+    return "\n".join([show(item[:start + 1]), *("  " + line for text in shown for line in text.splitlines()), "}"])
+
+
 def crates(root):
-    return sorted(p.parent.name for p in root.glob("rattle/*/BUILD.bazel")
-                  if "rattle_binary(" in p.read_text() or p.parent.name in LIBRARIES)
+    return sorted(p.parent.name for p in root.glob("rattle/*/BUILD.bazel"))
 
 
 def with_dependencies(root, crate):
+    """The crate and those below it: each crate of rattle/ that a string in its Bazel file names, whatever the form."""
     found = [crate]
     for name in found:
-        build = re.sub(r"#.*", "", (root / "rattle" / name / "BUILD.bazel").read_text())
-        deps = " ".join(re.findall(r"\bdeps *= *\[([^\]]*)\]", build))
-        found += [d for d in re.findall(r'"//(\w+)(?::\w+)?"', deps) if d not in found]
+        for string in BAZEL.finditer((root / "rattle" / name / "BUILD.bazel").read_text()):
+            label = re.match(r"(?:@@?)?//(\w+)(?:[:/]|$)", string.group(2) or "")
+            if label and label.group(1) not in found and (root / "rattle" / label.group(1) / "BUILD.bazel").is_file():
+                found.append(label.group(1))
     return found
 
 
 def statement(root, crate):
     rattle = root / "rattle"
     pin = re.search(r"RATTLE_COMMIT: *(\w+)", (root / ".github/workflows/rattle.yml").read_text()).group(1)
-    modules = {p: list(items(rust_tokens(p.read_text())))
+    modules = {p: read(p)
                for name in with_dependencies(root, crate) for p in sorted(rattle.glob(f"{name}/src/**/*.rt"))}
+
+    unread = [p.name for p in rattle.glob(f"{crate}/src/**/*") if p.is_file() and p.suffix != ".rt"]
+    if unread:
+        raise ValueError(f"{crate}: only .rt sources can be recorded, not {unread}")
 
     main, library = rattle / crate / "src/main.rt", rattle / crate / "src/lib.rt"
     roots = [path for path in (library, main) if path in modules]
+    if not roots:
+        raise ValueError(f"{crate}: neither src/lib.rt nor src/main.rt")
     local = [kind(i)[1] for path in roots for i in modules[path] if kind(i)[0] == "mod"]
     chosen = {path: [show(i) for i in modules[path] if kind(i)[0] in ("inner", "mod")] for path in roots}
 
@@ -206,50 +442,56 @@ def statement(root, crate):
         for module, group, name in re.findall(r"\b(\w+) :: (?:\{ ([\w , ]+?) \}|(\w+))", text):
             if module in local:
                 calls |= {(module, n) for n in re.findall(r"\w+", group or name)}
-        entries = sorted({module for module, _ in calls})
+        entries = [rattle / crate / "src" / f"{module}.rt" for module in sorted({module for module, _ in calls})]
         if not entries:
             raise ValueError(f"{crate}: main.rt names no module of the crate")
         chosen[main] += [show(header(i)) for i in modules[main] if kind(i)[:2] == ("fn", "main")]
         chosen[main].append("calls " + ", ".join(sorted(f"{m}::{n}" for m, n in calls)))
     else:
-        calls, entries = set(), sorted(local)
-        chosen[library] += [show(header(i)) for i in modules[library] if kind(i)[0] == "fn" and kind(i)[2]]
+        calls = set()
+    if library in modules:
+        entries = [path for path in modules if path.is_relative_to(rattle / crate) and path != main]
 
-    for module in entries:
-        path = rattle / crate / "src" / f"{module}.rt"
-        chosen[path] = [show(header(i)) for i in modules[path] if kind(i)[0] == "fn" and kind(i)[2]]
+    for path in entries:
+        parts = chosen.setdefault(path, [])
+        parts += [promise(i) for i in modules[path] if kind(i)[0] == "fn" and kind(i)[2]]
+        parts += [show(i) for i in modules[path] if kind(i)[0] == "mod" and path not in roots]
         known = {kind(i)[1] for i in modules[path] if kind(i)[0] != "fn" or kind(i)[2]}
-        missing = sorted(n for m, n in calls if m == module and n not in known)
+        missing = sorted(n for m, n in calls if m == path.stem and n not in known)
         if missing:
-            raise ValueError(f"{crate}: main.rt calls {module}::{missing}, which is no public item there")
+            raise ValueError(f"{crate}: main.rt calls {path.stem}::{missing}, which is no public item there")
 
     specs = {p: antt(p.read_text()) for name in with_dependencies(root, crate)
              for pattern in ("specs/**/*.antt", "lemmas/**/*.antt", "proofs/Impls.antt", "proofs/Impls/**/*.antt")
              for p in sorted(rattle.glob(f"{name}/{pattern}"))}
 
-    # The types and constants that the headers name or the specs import, and those that these name in turn.
+    # The other items that these files offer, the types and constants that the headers name or the specs import, and
+    # those that these name in turn.
+    taken = {(path, n): item for path in entries for n, item in enumerate(modules[path])
+             if kind(item)[0] in ("impl", "other") or library in modules and kind(item)[2]
+             and kind(item)[0] in ("struct", "enum", "const", "static", "type", "trait")}
     imported = [i for found in specs.values() for i in found if re.search(r"\btypes\b", i)]
-    names = set(re.findall(r"[^\W\d]\w*", "\n".join(imported + sum(chosen.values(), []))))
-    taken = {}
+    names = set(re.findall(r"[^\W\d]\w*", "\n".join(imported + sum(chosen.values(), [])
+                                                    + [promise(i) for i in taken.values()])))
     while True:
         more = {(path, n): item for path, found in modules.items() for n, item in enumerate(found)
                 if (path, n) not in taken and kind(item)[1] in names
                 and (kind(item)[0] in ("struct", "enum", "const", "static", "type", "trait")
-                     or kind(item)[0] == "impl" and {"Model", "Owns"} & set(item[:item.index("{")]))}
+                     or kind(item)[0] == "impl" and {"Model", "Owns"} & set(item[:body(item, 0)]))}
         if not more:
             break
         taken |= more
-        names |= set(re.findall(r"[^\W\d]\w*", "\n".join(show(i) for i in more.values())))
+        names |= set(re.findall(r"[^\W\d]\w*", "\n".join(promise(i) for i in more.values())))
     for (path, _), item in sorted(taken.items()):
-        chosen.setdefault(path, []).append(show(item))
+        chosen.setdefault(path, []).append(promise(item))
 
     # The imports, ghost ones included, say what the names in a chosen file mean.
     for path, parts in chosen.items():
         parts[:0] = [show(i) for i in modules[path] if kind(i)[0] in ("use", "ghost")
                      or path not in roots and kind(i)[0] == "inner"]
 
-    build = "\n".join(line for line in (re.sub(r"\s*#.*", "", l).strip() for l in
-                      (rattle / crate / "BUILD.bazel").read_text().splitlines()) if line)
+    build = BAZEL.sub(lambda m: "" if m.group(2) is None else m.group(), (rattle / crate / "BUILD.bazel").read_text())
+    build = "\n".join(line.strip() for line in build.splitlines() if line.strip())
     sections = [("Rattle", pin), ("rattle/%s/BUILD.bazel" % crate, build)]
     sections += [(p.relative_to(root).as_posix(), "\n".join(parts)) for p, parts in sorted(chosen.items())]
     sections += [(p.relative_to(root).as_posix(), "\n".join(found)) for p, found in sorted(specs.items())]

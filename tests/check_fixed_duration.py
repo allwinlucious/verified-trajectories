@@ -421,6 +421,8 @@ def against(case_path, result_path, ruckig_path):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        sys.exit("check_fixed_duration.py decides with assert: run it without -O")
     generators = {"cases": fixed_cases, "cases-moving": moving_cases}
     if sys.argv[1:2] and sys.argv[1] in generators:
         write_cases(generators[sys.argv[1]](*map(int, sys.argv[2:3])), sys.stdout)
