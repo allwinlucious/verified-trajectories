@@ -2,8 +2,8 @@
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
-checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); it does not run the case
-files on the binaries.
+checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); it runs
+the binaries on at least 2,000 cases each, not on the full case files.
 
 ## The Lean proofs
 
@@ -11,7 +11,8 @@ files on the binaries.
 cd lean
 docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache, ~5 GB, once
 docker compose run --rm lean lake build
-docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every main theorem
+docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every declaration
+docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
 ```
 
 On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
