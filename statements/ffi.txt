@@ -61,7 +61,8 @@ use motion::sample::{ Trajectory, duration, sample };
 mod online;
 #[total] pub(crate) fn code(error: Error) -> u32
   ensures { result ≡ specs.code error }
-pub(crate) fn input_of(request: &Request) -> Option<Input>
+#[total] pub(crate) fn input_of(request: &Request) -> Option<Input>
+  ensures { specs.Online.Read specs.Online.asked request.now result }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut
   MaybeUninit<Trajectory>>) -> u32
   where l >= 1, logic l
@@ -93,20 +94,45 @@ pub(crate) fn input_of(request: &Request) -> Option<Input>
 == rattle/ffi/src/online.rt
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
-use controller::control::{ self, Controller, Mode };
+use controller::control::{ self, Controller, Mode, Output };
 use motion::input::{ Control, Input, Limits, State };
 use motion::sample::Trajectory;
 use motion::stop::stop;
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
-#[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64
-  ) -> u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_controller_update(memory: Option<&mut Memory>, input: Option<&
-  Request>, out: Option<&mut MaybeUninit<Cycle>>,) -> u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_controller_stop(memory: Option<&mut Memory>, limits: Option<&
-  Limits>) -> u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32
-#[unsafe(no_mangle)] pub extern "C" fn motion_stop(state: Option<&State>, limits: Option<&Limits>, out: Option
-  <&mut MaybeUninit<Trajectory>>) -> u32
+ghost
+  { from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given,
+  stored }
+  ;
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>,
+  cycle: f64) -> u32
+  ensures { InitCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) cycle result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_update<level l>(memory: Option<&mut Memory>,
+  input: Option<&Request>, out: Option<&mut MaybeUninit<Cycle>>,) -> u32
+  where l >= 1, logic l
+  ensures
+    { UpdateCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) (elim input [Some q ↦ Some q.now
+  | None ↦ None]) (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_stop<level l>(memory: Option<&mut Memory>,
+  limits: Option<&Limits>) -> u32
+  where l >= 1, logic l
+  ensures
+    { StopCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) (elim limits [Some l ↦ Some l.now
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32
+  ensures { ReleaseCall (elim memory [Some m ↦ Some (m.old, m.new)
+  | None ↦ None]) result }
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_stop<level l>(state: Option<&State>, limits: Option<&
+  Limits>, out: Option<&mut MaybeUninit<Trajectory>>,) -> u32
+  where l >= 1, logic l
+  ensures
+    { HaltCall (elim state [Some s ↦ Some s.now
+  | None ↦ None]) (elim limits [Some l ↦ Some l.now
+  | None ↦ None]) (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) result }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Memory { pub cycle: f64, pub count: u64, pub mode: u32, pub
   control: u32, pub current: State, pub target: State, pub limits: Limits, pub trajectory: Trajectory, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cycle { pub state: State, pub time: f64, pub finished: u32,
@@ -638,7 +664,7 @@ from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, �
 from RattleFloats.Ieee use Float, binary64, eq
 from RattleFloats.Value use IsFinite, fl, val
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use suc, zero, ◌^◌
 from std.Bool use not
 from reals.Rational.Rat use ℚ, nat, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
@@ -845,24 +871,35 @@ Answers tr k cycle fresh out =
   × (out.finished ≡ false → Moving tr k cycle)
   × (out.new_calculation ≡ fresh)
   × Clock k cycle out.time
+abbrev pub is-first : ℕ → Bool
+is-first zero =
+  true
+is-first (suc n) =
+  false
 abbrev pub One-motion : ℕ → (ℕ → control-Controller) → (ℕ → input-Input) → (ℕ → control-Output) → Type 1
 One-motion N c i out =
   (tr : sample-Trajectory)
   × Planned (i 0) (Ok tr)
-  × ((n : ℕ) → n < N → Answers tr (n + 1) (c 0) .cycle (eqb n 0) (out n))
+  × ((n : ℕ) → n < N → Answers tr (n + 1) (c 0) .cycle (is-first n) (out n))
 
-== rattle/ffi/specs/Lib.antt
-from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
-from RattleFloats.Ieee use Float
-from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
-from Rattle.motion.types use Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
-  input-State, sample-Trajectory
-from Rattle.motion_ffi.types use Request
+== rattle/ffi/specs/Codes.antt
+from RattleGenerated.Prelude use ℕ
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
 abbrev pub code : input-Error → ℕ
 code InvalidInput =
   1
 code TrajectoryDuration =
   2
+
+== rattle/ffi/specs/Lib.antt
+pub mod Codes
+pub mod Online
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
+from Rattle.motion.types use Position, Velocity, input-Input, input-Error, input-State, sample-Trajectory
+from Rattle.motion_ffi.types use Request
+pub from Rattle.motion_ffi.specs.Codes use code
 abbrev pub Given : { A : Type 0 } → Result A input-Error → Option A → Option A → ℕ → Type 0
 Given (Ok x) old new status =
   (status ≡ 0)
@@ -909,6 +946,172 @@ Durations tr old new status =
   (r : Result Float input-Error)
   × Lasts tr r
   × Given r old new status
+
+== rattle/ffi/specs/Online.antt
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌⊎◌, Bool, false, true, Lift
+from RattleFloats.Ieee use Float
+from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-Error, input-Limits,
+  input-State, sample-Trajectory
+from Rattle.motion.specs.Stop use Halts, Stops
+from Rattle.controller.types use control-Mode, control-Controller, control-Output, Idle, Following, Stopping,
+  Released
+from Rattle.controller.specs use Arrives, Bounded, Built, Sound, Stopped, Updated, released
+from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle
+from Rattle.motion_ffi.specs.Codes use code
+abbrev pub mode-code : control-Mode → ℕ
+mode-code Idle =
+  0
+mode-code Following =
+  1
+mode-code Stopping =
+  2
+mode-code Released =
+  3
+abbrev pub control-code : input-Control → ℕ
+control-code Position =
+  0
+control-code Velocity =
+  1
+abbrev pub stored : control-Controller → online-Memory
+stored c =
+  record { cycle =
+  c.cycle; count =
+  c.count; mode =
+  mode-code c.mode; control =
+  control-code c.expected.control; current =
+  c.expected.current; target =
+  c.expected.target; limits =
+  c.expected.limits; trajectory =
+  c.trajectory; }
+abbrev pub asked : input-Input → Request
+asked i =
+  record { control =
+  control-code i.control; current =
+  i.current; target =
+  i.target; limits =
+  i.limits; }
+abbrev pub flag-code : Bool → ℕ
+flag-code false =
+  0
+flag-code true =
+  1
+abbrev pub given : control-Output → online-Cycle
+given o =
+  record { state =
+  o.state; time =
+  o.time; finished =
+  flag-code o.finished; new_calculation =
+  flag-code o.new_calculation; }
+abbrev pub Read : { A M : Type 0 } → (A → M) → M → Option A → Type 0
+Read f m (Some x) =
+  m ≡ f x
+Read { A =
+  A } f m None =
+  (x : A) → m ≡ f x → ⊥
+abbrev pub Put : { A M : Type 0 } → (A → M) → Result A input-Error → Option M → Option M → ℕ → Type 0
+Put f (Ok x) old new status =
+  (status ≡ 0)
+  × (new ≡ Some (f x))
+Put f (Err e) old new status =
+  (status ≡ code e)
+  × (new ≡ old)
+abbrev pub status-of : Result ⊤ input-Error → ℕ
+status-of (Ok x) =
+  0
+status-of (Err e) =
+  code e
+abbrev pub Same : { A : Type 0 } → Option (A
+  × A) → Type 0
+Same None =
+  ⊤
+Same (Some (old, new)) =
+  new ≡ old
+abbrev pub InitCall : Option (Option online-Memory
+  × Option online-Memory) → Float → ℕ → Type 0
+InitCall None cycle status =
+  status ≡ 1
+InitCall (Some (old, new)) cycle status =
+  (r : Result control-Controller input-Error)
+  × Built cycle r
+  × Put stored r old new status
+abbrev pub Refused : Option (online-Memory
+  × online-Memory) → Option (Option online-Cycle
+  × Option online-Cycle) → ℕ → Type 0
+Refused m out status =
+  (status ≡ 1)
+  × Same m
+  × Same out
+abbrev pub Update : online-Memory → online-Memory → Request → Option online-Cycle → Option online-Cycle → ℕ →
+  Type 1
+Update old after q out-old out-new status =
+  ◌⊎◌ { 0, 1 } ((Read stored old None
+  ⊎ Read asked q None)
+  × Refused (Some (old, after)) (Some (out-old, out-new)) status) ((c new : control-Controller)
+  × (i : input-Input)
+  × (r : Result control-Output input-Error)
+  × (old ≡ stored c)
+  × (q ≡ asked i)
+  × (after ≡ stored new)
+  × Updated c i new r
+  × (Sound c → Sound new)
+  × Bounded new r
+  × (Sound c → Arrives new r)
+  × Put given r out-old out-new status)
+abbrev pub UpdateCall : Option (online-Memory
+  × online-Memory) → Option Request → Option (Option online-Cycle
+  × Option online-Cycle) → ℕ → Type 1
+UpdateCall None q out status =
+  Lift (Refused None out status)
+UpdateCall (Some m) None out status =
+  Lift (Refused (Some m) out status)
+UpdateCall (Some m) (Some q) None status =
+  Lift (Refused (Some m) None status)
+UpdateCall (Some (old, new)) (Some q) (Some (out-old, out-new)) status =
+  Update old new q out-old out-new status
+abbrev pub StopCall : Option (online-Memory
+  × online-Memory) → Option input-Limits → ℕ → Type 1
+StopCall None l status =
+  Lift (status ≡ 1)
+StopCall (Some (old, after)) None status =
+  Lift ((status ≡ 1)
+  × (after ≡ old))
+StopCall (Some (old, after)) (Some l) status =
+  ◌⊎◌ { 0, 1 } (Read stored old None
+  × (status ≡ 1)
+  × (after ≡ old)) ((c new : control-Controller)
+  × (r : Result ⊤ input-Error)
+  × (old ≡ stored c)
+  × (after ≡ stored new)
+  × Stopped c l new r
+  × (Sound c → Sound new)
+  × (status ≡ status-of r))
+abbrev pub ReleaseCall : Option (online-Memory
+  × online-Memory) → ℕ → Type 0
+ReleaseCall None status =
+  status ≡ 1
+ReleaseCall (Some (old, after)) status =
+  (Read stored old None
+  × (status ≡ 1)
+  × (after ≡ old))
+  ⊎ ((c : control-Controller)
+  × (old ≡ stored c)
+  × (after ≡ stored (released c))
+  × (status ≡ 0))
+abbrev pub HaltCall : Option input-State → Option input-Limits → Option (Option sample-Trajectory
+  × Option sample-Trajectory) → ℕ → Type 1
+HaltCall None l out status =
+  Lift ((status ≡ 1)
+  × Same out)
+HaltCall (Some s) None out status =
+  Lift ((status ≡ 1)
+  × Same out)
+HaltCall (Some s) (Some l) None status =
+  Lift (status ≡ 1)
+HaltCall (Some s) (Some l) (Some (old, new)) status =
+  (r : Result sample-Trajectory input-Error)
+  × Stops s l r
+  × Halts s l r
+  × Put (λ tr. tr) r old new status
 
 == rattle/motion/specs/Lib.antt
 pub mod Stop

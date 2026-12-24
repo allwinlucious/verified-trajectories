@@ -4,10 +4,11 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use None, Option, Some, ◌≡◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.motion.types use Position, Velocity, input-Input
-from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal
+from Rattle.motion_ffi.crate.needs use motion_plan-returns-goal, online-motion_controller_update-returns-goal
 from Rattle.motion_ffi.specs use Given, PlanCall, Reads
+from Rattle.motion_ffi.specs.Online use Put, Read, Update, UpdateCall, asked, given, stored
 from std.Logic use inl, inr
-from std.Path use refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
@@ -41,3 +42,43 @@ motion_plan-returns k =
         (subst (λ input. PlanCall (Some (room.old, room.new)) (elim input [ Some x ↦ Some x.now | None ↦ None ]) status)
             (sym k.in-Some.is)
             (inr (i, k.plan.result, reads, k.plan.ensures.planned, k.plan.ensures.safe, given)))
+
+-- A call that reached `update`: the controller and the input read are the witnesses.
+pub online-motion_controller_update-returns {𝓁} : online-motion_controller_update-returns-goal {𝓁}
+online-motion_controller_update-returns k =
+    let memory = k.in-Some.field-0 in
+    let q = k.in-Some-2.field-0.now in
+    let room = k.in-Some-3.field-0 in
+    let c = k.in-Some-4.field-0 in
+    let i = k.in-Some-5.field-0 in
+    let r = k.update-answer.result in
+    let status = k.match-answer.value in
+    let from-memory = subst (Read stored memory.old) k.in-Some-4.is k.load.ensures.value in
+    let from-request = subst (Read asked q) k.in-Some-5.is k.input_of.ensures.value in
+    let put : Put given r room.old room.new status =
+        elim k.match-answer.branch [
+          | inl w ↦
+            subst (λ x. Put given x room.old room.new status) (sym w.in-Ok.is)
+                (w.value-is,
+                 k.end-out ∙ w.out-is ∙ w.new-out.ensures.value ∙ ap (λ x. Some x) w.answer_of.ensures.value)
+          | inr w ↦
+            subst (λ x. Put given x room.old room.new status) (sym w.in-Err.is)
+                (w.value-is ∙ w.code.ensures.value, k.end-out ∙ w.out-is)
+        ] in
+    let done : Update memory.old memory.new q room.old room.new status =
+        inr (c, k.borrow-update.new, i, r, from-memory, from-request,
+             k.end-memory ∙ k.store-memory.ensures.value,
+             k.update-answer.ensures.updated, k.update-answer.ensures.sound,
+             k.update-answer.ensures.bounded, k.update-answer.ensures.arrives, put) in
+    subst (λ m. UpdateCall
+            (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ])
+            (elim k.args.input [ Some x ↦ Some x.now | None ↦ None ])
+            (elim k.args.out [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
+        (sym k.in-Some.is)
+        (subst (λ m. UpdateCall (Some (memory.old, memory.new))
+                (elim m [ Some x ↦ Some x.now | None ↦ None ])
+                (elim k.args.out [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
+            (sym k.in-Some-2.is)
+            (subst (λ m. UpdateCall (Some (memory.old, memory.new)) (Some q)
+                    (elim m [ Some x ↦ Some (x.old, x.new) | None ↦ None ]) status)
+                (sym k.in-Some-3.is) done))
