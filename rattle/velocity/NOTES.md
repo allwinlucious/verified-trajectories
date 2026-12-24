@@ -15,7 +15,8 @@ Three details carry the edges of the range:
 - **The refusal of long moves is decided over the reals.** `too_long` asks whether `(vf − v0)/a > 7000`. It
   compares `vf − v0` with `7000·a`, both rounded. When the two rounded values are equal, it compares their exact
   rounding errors (a two-sum for the subtraction, a fused multiply-add for the product). A rounded quotient
-  alone would accept some moves above 7000 s and refuse some at or below it.
+  alone would accept some moves above 7000 s and refuse some at or below it. A rounded quotient of at most 6999 does
+  settle it, so `plan` tries that first and skips the exact comparison for most moves.
 - **The returned duration is capped at 7000.** For an accepted move, rounding the subtraction and then the
   division can give one step above 7000. The cap keeps `0 ≤ t ≤ 7e3` and only moves `t` towards `T*`.
 - **Huge velocities.** Beyond `±1e30`, two different velocities differ by at least `2^46`, so any such move is

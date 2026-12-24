@@ -96,9 +96,21 @@ replaced.
 - The two sleeping programs of multi_axis still meet `answer` with the changes of #72. Only `arrives` refuses them.
 - All 12 programs print the same bytes as before this merge on the test cases below.
 
+## Merge with main (a0bfd03f, with #73 and #74)
+
+- brake now rounds its phase times to nearest (#73) and tests them before it returns them. `stops` and `full_jerk` are proved for
+  these answers too, unchanged: the new proof is `rattle/brake/proofs/Close.antt`. With `e = p − j d3`, `j` times the end
+  velocity is the error of the area minus `e²/2`, about `9·2⁻⁵³` of the stop's own size, where the clause allows `75·2⁻⁵³`. The
+  older path, which #73 keeps for states near the smallest floats, keeps its proof.
+- velocity's early return for quotients of at most 6999 (#73) meets `full`, `even` and `steady` without a new proof.
+- #74 changes only Lean and documents. `lean/` is the same as in main.
+- The program sources are main's plus `ensures` clauses and `#[total]`. Against main, `statements/` loses only import lines
+  that gained names. Against this branch, it loses nothing but one such line of brake.
+- brake prints other phase times than before, as #73 intends. The other 11 programs print the same bytes on the test cases below.
+
 ## Tests
 
-Full check of the code merged with 64913fc, natively in Docker:
+Full check of the code merged with a0bfd03f, natively in Docker:
 
 - `bazel build //...` (15 crates and their programs), all nine attack packages, and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.
@@ -109,6 +121,8 @@ Full check of the code merged with 64913fc, natively in Docker:
 - The shared library against Ruckig's durations (`tests/check_library.py`), the Python, C++ and Rust examples, and the check for
   malformed rows: no failures.
 - The forged words of #72 (`tests/check_library_words.py`, 711 checks): no failures.
+- `tests/stop_accuracy.py --expect` of #73 on its 20,000 ordinary and 16,151 whole-range stops: passes, with no stop past a limit,
+  and the figures of main's table.
 - All unit tests pass.
 - Not run here: main's release packaging (`tools/release.py`), the CI script's own test and the Lean proofs.
 
@@ -130,4 +144,4 @@ moving-state solvers; they now also check against the move itself.
 - Hold swapped with cruise in position_jerk was checked by reading only.
 - motion and position were not attacked here; #72 holds the other session's fixes to them.
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
-- fixed_duration and moving_axes, new in main, were not attacked.
+- fixed_duration and moving_axes, new in main, were not attacked. These and `RestKeeps` follow on another branch.
