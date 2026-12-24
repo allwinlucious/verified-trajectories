@@ -41,5 +41,26 @@ class Wrapper(unittest.TestCase):
         self.assertEqual((request.limits.v_max, request.limits.a_max, request.limits.j_max), (7, 8, math.inf))
 
 
+    def test_broken_arguments_reach_a_controller_as_no_request(self):
+        """A stop goes on without a request; else the library refuses, and the error says what was wrong."""
+        with mock.patch.object(motion.controller, "_call") as call:
+            controller = motion.Controller(0.001)
+            class Broken:
+                def __iter__(self):
+                    raise RuntimeError("a sensor went away")
+            for wrong, error in ((dict(control="bad"), motion.InvalidInput), (dict(current=None), motion.InvalidInput),
+                                 (dict(target=Broken()), RuntimeError), (dict(v_max="1"), motion.InvalidInput)):
+                call.side_effect = None
+                controller.update(**{**OK, **wrong})
+                self.assertIsNone(call.call_args.args[2])
+                call.side_effect = motion.InvalidInput("motion_controller_update")
+                with self.subTest(wrong=wrong), self.assertRaises(error) as caught:
+                    controller.update(**{**OK, **wrong})
+                self.assertNotEqual(str(caught.exception), "motion_controller_update")
+            call.side_effect = None
+            controller.update(**OK)
+            self.assertIsNotNone(call.call_args.args[2])
+
+
 if __name__ == "__main__":
     unittest.main()

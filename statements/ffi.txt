@@ -89,6 +89,10 @@ mod online;
   | None ↦ (result ≡ 1)
   × (room.new ≡ room.old)]
   | None ↦ result ≡ 1] }
+pub(crate) const OK: u32 =
+  0;
+pub(crate) const INVALID_INPUT: u32 =
+  1;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Request { pub control: u32, pub current: State, pub target:
   State, pub limits: Limits, }
 
@@ -102,7 +106,7 @@ use motion::stop::stop;
 use crate::{ INVALID_INPUT, OK, Request, code, input_of };
 ghost
   { from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given,
-  stored }
+  meant, stored }
   ;
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>,
   cycle: f64) -> u32
@@ -841,7 +845,8 @@ Stopped old l new (Ok _) =
 Stopped old l new (Err e) =
   (new ≡ old)
   × ◌⊎◌ { 0, 1 } ((old.mode ≡ Idle)
-  × (e ≡ InvalidInput)) (Stops old.expected.current l (Err e))
+  × (e ≡ InvalidInput)) ((old.mode ≢ Idle)
+  × Stops old.expected.current l (Err e))
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle =
   Idle
@@ -865,6 +870,20 @@ Loop N c i out =
   × ((n : ℕ) → n < N → Updated (c n) (i n) (c (n + 1)) (Ok (out n)))
   × (follows (c 0) (i 0) ≡ false)
   × ((n : ℕ) → n + 1 < N → follows (c (n + 1)) (i (n + 1)) ≡ true)
+abbrev pub returned : input-Input → input-State → input-Input
+returned i s =
+  record { control =
+  i.control; current =
+  s; target =
+  i.target; limits =
+  i.limits; }
+abbrev pub Passed-back : ℕ → (ℕ → control-Controller) → (ℕ → input-Input) → (ℕ → control-Output) → Type 1
+Passed-back N c i out =
+  (0 < N)
+  × ((n : ℕ) → n < N → Updated (c n) (i n) (c (n + 1)) (Ok (out n)))
+  × (follows (c 0) (i 0) ≡ false)
+  × (same (i 0) (i 0) ≡ true)
+  × ((n : ℕ) → n + 1 < N → i (n + 1) ≡ returned (i n) (out n) .state)
 abbrev pub Answers : sample-Trajectory → ℕ → Float → Bool → control-Output → Type 0
 Answers tr k cycle fresh out =
   SampledCycle tr k cycle (Ok out.state)
@@ -949,7 +968,8 @@ Durations tr old new status =
   × Given r old new status
 
 == rattle/ffi/specs/Online.antt
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌⊎◌, Bool, false, true, Lift
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, false, true,
+  Lift
 from RattleFloats.Ieee use Float
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, input-Error, input-Limits,
   input-State, sample-Trajectory
@@ -1042,18 +1062,30 @@ Refused m out status =
   (status ≡ 1)
   × Same m
   × Same out
-abbrev pub Update : online-Memory → online-Memory → Request → Option online-Cycle → Option online-Cycle → ℕ →
-  Type 1
+abbrev pub meant : input-Input → Option Request
+meant i =
+  Some (asked i)
+abbrev pub Served : control-Controller → Option Request → control-Controller → Result control-Output
+  input-Error → Type 1
+Served c q new r =
+  ◌⊎◌ { 1, 1 } ((i : input-Input)
+  × (q ≡ meant i)
+  × Updated c i new r) ((c.mode ≡ Stopping)
+  × Read meant q None
+  × ((i : input-Input) → Updated c i new r))
+abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Cycle → Option online-Cycle
+  → ℕ → Type 1
 Update old after q out-old out-new status =
   ◌⊎◌ { 0, 1 } ((Read stored old None
-  ⊎ Read asked q None)
+  ⊎ ((c : control-Controller)
+  × (old ≡ stored c)
+  × (c.mode ≢ Stopping)
+  × Read meant q None))
   × Refused (Some (old, after)) (Some (out-old, out-new)) status) ((c new : control-Controller)
-  × (i : input-Input)
   × (r : Result control-Output input-Error)
   × (old ≡ stored c)
-  × (q ≡ asked i)
   × (after ≡ stored new)
-  × Updated c i new r
+  × Served c q new r
   × (Sound c → Sound new)
   × Bounded new r
   × (Sound c → Arrives new r)
@@ -1063,11 +1095,9 @@ abbrev pub UpdateCall : Option (online-Memory
   × Option online-Cycle) → ℕ → Type 1
 UpdateCall None q out status =
   Lift (Refused None out status)
-UpdateCall (Some m) None out status =
-  Lift (Refused (Some m) out status)
-UpdateCall (Some m) (Some q) None status =
+UpdateCall (Some m) q None status =
   Lift (Refused (Some m) None status)
-UpdateCall (Some (old, new)) (Some q) (Some (out-old, out-new)) status =
+UpdateCall (Some (old, new)) q (Some (out-old, out-new)) status =
   Update old new q out-old out-new status
 abbrev pub StopCall : Option (online-Memory
   × online-Memory) → Option input-Limits → ℕ → Type 1
@@ -1648,10 +1678,12 @@ VelocitySwept i (Ok tr) =
   × Holds tr 6 0 (to_bits i.current.p) (to_bits i.current.v) 0 0 (to_bits i.target.v) (to_bits i.target.a) w 0
   (to_bits r) (to_bits t) (to_bits k) 0 0))
 VelocitySwept i (Err InvalidInput) =
-  ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (◌⊎◌ { 1, 1 } (SweptSolved i (Err CBad)) (SweptSolved i (Ok
-  none)))
+  Unaccelerated i
+  × ◌⊎◌ { 0, 1 } (¬ (Finite (to_bits i.current.p))) (◌⊎◌ { 1, 1 } (SweptSolved i (Err CBad)) (SweptSolved i (
+  Ok none)))
 VelocitySwept i (Err TrajectoryDuration) =
-  SweptSolved i (Err CLong)
+  Unaccelerated i
+  × SweptSolved i (Err CLong)
 abbrev pub TrapezoidSolved : input-Input → ℕ → Result (Option (Float
   × Float
   × Float)) po-Error → Type 0
@@ -2035,8 +2067,8 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from reals.Rational.Rat use ℚ, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State
   , input-Limits, sample-Trajectory
-from Rattle.motion.specs use value, Finite, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a
-  , Ends-v
+from Rattle.motion.specs use value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting,
+  Ends-a, Ends-v
 from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Long, Residual, zero
   , Finite as Sized
 abbrev pub still : input-State
@@ -2071,18 +2103,24 @@ Braked s l q =
   × Rest s.v s.a l.v_max l.a_max q
   × Shaped l.j_max q
   × Optimal s.v s.a l.v_max l.a_max l.j_max q
+abbrev pub Limited : input-Limits → Type 0
+Limited l =
+  Limit (to_bits l.v_max)
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
 Stops s l (Ok tr) =
-  ◌⊎◌ { 1, 1 } (Inside s l
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
   × ((q : Profile)
   × Braked s l q
   × Carried s l q tr)) ((¬ (Inside s l))
   × Planned (halt s l) (Ok tr))
 Stops s l (Err InvalidInput) =
-  (¬ (Inside s l))
-  × Planned (halt s l) (Err InvalidInput)
+  ◌⊎◌ { 0, 1 } (¬ (Limited l)) (Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err InvalidInput))
 Stops s l (Err TrajectoryDuration) =
-  ◌⊎◌ { 1, 1 } (Inside s l
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
   × Long s.v s.a l.v_max l.a_max l.j_max) ((¬ (Inside s l))
   × Planned (halt s l) (Err TrajectoryDuration))
 abbrev pub Exactly : input-State → input-Limits → sample-Trajectory → Type 0
