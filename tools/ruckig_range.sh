@@ -25,7 +25,7 @@ dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
 dc -e BIN="$BIN" rattle bash -euc "
   cd $W
   for p in $PROGRAMS; do
-    b=\$BIN/\$p; if [ -d \"\$b\" ]; then if [ \$p = brake ]; then b=\$b/\$p; else b=\$b/\${p}_cli; fi; fi
+    b=\$BIN/\$p; if [ -d \"\$b\" ]; then b=\$b/\${p}_cli; fi
     sha256sum \"\$b\" | awk -v p=\$p '{print p, \$1}' >> sha256
     for c in $CORPORA; do
       split -n l/8 -d \$p-\$c.txt part.
