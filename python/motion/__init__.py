@@ -108,20 +108,39 @@ class Trajectory:
     def sample(self, t):
         """The state at the time t >= 0, each value rounded toward zero."""
         state = _State()
-        _call("motion_sample", self._raw, t, state)
+        _call("motion_sample", self._raw, _number("t", t), state)
         return State(state.p, state.v, state.a)
+
+
+def _number(name, x):
+    try:
+        return ctypes.c_double(x).value
+    except (TypeError, OverflowError):
+        raise InvalidInput(f"{name} is a number, not {x!r}") from None
+
+
+def _state(name, state):
+    try:
+        values = tuple(state)
+    except TypeError:
+        values = ()
+    if len(values) != 3:
+        raise InvalidInput(f"{name} is (position, velocity, acceleration), not {state!r}")
+    return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
 
-    control="velocity" reaches only the target's velocity and acceleration. Without j_max
-    there is no jerk limit.
+    control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
+    with j_max=math.inf, there is no jerk limit. An argument of the wrong shape or type raises
+    InvalidInput, as a value outside the accepted range does.
     """
     controls = {"position": 0, "velocity": 1}
-    if control not in controls:
+    if not isinstance(control, str) or control not in controls:
         raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
-    request = _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+    limits = _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max))
+    request = _Input(controls[control], _state("current", current), _state("target", target), limits)
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)

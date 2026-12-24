@@ -1,0 +1,42 @@
+-- What the C functions promise: the library's own answer, as a code and an output.
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use Lasts, Planned, Safe, Sampled
+from Rattle.motion.types use
+    Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, sample-Trajectory
+from Rattle.motion_ffi.types use Request
+
+-- The numbers of include/motion.h; 0 is success.
+abbrev pub code : input-Error → ℕ
+code InvalidInput = 1
+code TrajectoryDuration = 2
+
+-- The output after a call that the library answered with r.
+abbrev pub Given : {A : Type 0} → Result A input-Error → Option A → Option A → ℕ → Type 0
+Given (Ok x) old new status = (status ≡ 0) × (new ≡ Some x)
+Given (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+-- i is the request q: control 0 is position and 1 is velocity.
+abbrev pub Reads : Request → input-Input → Type 0
+Reads q i =
+    (((q.control ≡ 0) × (i.control ≡ Position)) ⊎ ((q.control ≡ 1) × (i.control ≡ Velocity)))
+    × (i.current ≡ q.current) × (i.target ≡ q.target) × (i.limits ≡ q.limits)
+
+-- Another control is refused. Otherwise the call gives an answer that `plan` promises for the request.
+abbrev pub Plans : Request → Option sample-Trajectory → Option sample-Trajectory → ℕ → Type 1
+Plans q old new status =
+    ◌⊎◌ {0, 1} ((q.control ≢ 0) × (q.control ≢ 1) × (status ≡ 1) × (new ≡ old))
+        ((i : input-Input) × (r : Result sample-Trajectory input-Error)
+            × Reads q i × Planned i r × Safe i r × Given r old new status)
+
+-- The whole call: a null pointer is refused, and then a given output is left as it was.
+abbrev pub PlanCall : Option (Option sample-Trajectory × Option sample-Trajectory) → Option Request → ℕ → Type 1
+PlanCall None q status = Lift (status ≡ 1)
+PlanCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
+PlanCall (Some (old, new)) (Some q) status = Plans q old new status
+
+abbrev pub Samples : sample-Trajectory → Float → Option input-State → Option input-State → ℕ → Type 0
+Samples tr t old new status = (r : Result input-State input-Error) × Sampled tr t r × Given r old new status
+
+abbrev pub Durations : sample-Trajectory → Option Float → Option Float → ℕ → Type 0
+Durations tr old new status = (r : Result Float input-Error) × Lasts tr r × Given r old new status

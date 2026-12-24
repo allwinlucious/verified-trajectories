@@ -46,13 +46,20 @@ and for what `sample` returns, rounding included:
 - `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
   holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
 - With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
-- The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
-  target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
+- The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
+  returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
+  target position.
 
-`plan` answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact
-state of the planned phases, rounded toward zero. Not covered: there is no control loop yet, no position limit, and
-the jerk limit is not stated for the differences of rounded samples. The tests check the limits and the end state at
-about a hundred times of each motion they plan, and a test is not a proof. The
+`plan` answers as the solver for that input does, under that solver's proved contract. So the motion is also proved to be
+the fastest, within [that solver's bound](verified-code.md#how-close-to-the-least-time), with two exceptions. If the
+starting state is slightly past `v_max` or `a_max` (by at most `10⁻¹²` relative), `plan` raises that limit before
+solving (`Relaxed`, and `Settled` for the settled speed under a jerk limit, in
+[`specs`](../rattle/motion/specs/Lib.antt)), so optimality is proved under the raised limit, not the caller's original
+one. And for position control from rest to rest without a jerk limit, the contract that `plan` uses (`specs.Checked`
+of [`position`](../rattle/position/specs/Lib.antt)) leaves optimality out, although `position`'s own `fastest` has it.
+`sample` returns the exact state of the planned phases, rounded toward zero. Not covered: there is no control loop yet,
+no position limit, and the jerk limit is not stated for the differences of rounded samples. The tests check the limits
+and the end state at about a hundred times of each motion they plan, and a test is not a proof. The
 [spec](../spec/library-and-online-loop.md#the-first-version) lists what differs from the full library design.
 
 ## What no proof covers
@@ -62,4 +69,5 @@ Using the library adds things that you have to trust on top of the [proofs](../R
 - the step that joins the proved crates into `libmotion.so` (`rattle_join`)
 - the hand-written [header](../include/motion.h) and [Python wrapper](../python/motion/__init__.py), and the Rust
   declarations that a Rust caller writes
-- the pointers and structs that a caller passes in
+- the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/lib.rt) say that
+  each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header
