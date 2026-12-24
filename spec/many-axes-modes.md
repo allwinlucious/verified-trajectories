@@ -6,10 +6,11 @@ This file adds the other modes, per-axis settings, what each axis does, and what
 [library-and-online-loop.md](library-and-online-loop.md) gives the types, sampling, the loop and the errors, which
 apply to each axis here.
 
-**Status:** only what *What is already proved* lists. No program constructs synchronized motions yet, so no
-binary accepts the new input range below.
+**Status:** only what *What is already proved* lists. Of the modes below, only `Time` has a
+program for joints that move, and only with zero accelerations at both ends:
+[`moving_axes`](../rattle/moving_axes/), proved against [fixed-duration.md](fixed-duration.md).
 
-**Accepted input range (not yet implemented).** Each enabled axis follows the library spec's range: positive
+**Accepted input range (implemented only for that case).** Each enabled axis follows the library spec's range: positive
 `v_max, a_max, j_max` in `[1e-6, 1e9)` (the lower bound is kept because the solver proofs need bounded nonzero
 divisors, reciprocals and rounding terms), finite positions, velocities and
 accelerations obeying the state conditions, and a common trajectory duration `T ≤ 7e3 s`. Anything outside the
@@ -17,7 +18,7 @@ library's range or a disabled axis's finite-state condition is `ErrorInvalidInpu
 duration exceeds `7e3 s` is `ErrorTrajectoryDuration` (replacing the old `1e13` cap). Accuracy bounds are
 relative to the values and ulp-floored, as in the library and solver specs; fixed absolute decimals that
 binary64 cannot hold at `1e9` are replaced (`docs/wide-limit-bounds.md`). The existing one-axis binaries have this
-range and relative bounds; no many-axis binary exists yet.
+range and relative bounds.
 
 ## Input
 
