@@ -220,10 +220,11 @@ status paragraph says what its binary's proof covers.
   way. No blends through a corner ([math, partly proved](docs/math.md)).
 - **Slower than Ruckig for jerk-limited moves between moving states:** end to end, reading and writing text included,
   35 µs against 3.2 µs a case with `position_jerk_state`, and 25 µs against 3.8 µs with `position_jerk_general`, on
-  generated cases ([measured](docs/benchmark.md#the-moving-state-binaries); the solvers alone are not compared). By class
-  of input, harder ones included, the general solver took 81 to 359 µs a call on average on a slower Xeon Gold 5218
-  ([measured](docs/general-solver-speed.md#done-the-first-two-steps)). `multi_axis` takes 0.8 to 6 ms for 7 to 30 axes, and a
-  library sample 18 to 66 µs; `fixed_duration` and `moving_axes` have not been timed natively. No running time is proved.
+  generated cases ([measured](docs/benchmark.md#the-moving-state-binaries); the solvers alone are not compared). Both have
+  become faster since and have not been compared again: by class of input, on another machine, the general solver went from 46–105 to
+  4.4–7.0 µs a call on average ([measured](docs/general-solver-speed.md#done-enclosures-first)), with rare inputs up to 0.6 ms.
+  `multi_axis` takes 0.8 to 6 ms for 7 to 30 axes, and a library sample 18 to 66 µs; `fixed_duration` and `moving_axes` have
+  not been timed natively. No running time is proved.
 - **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst
   measured end-state miss is `2.1e-3`, in the wide-range comparison of eight of the ten binaries. All measured errors
   are inside the proved tolerances, which can be much wider near the top of the range (about `0.8` for
