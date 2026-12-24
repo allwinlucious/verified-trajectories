@@ -29,10 +29,12 @@ class GeneralChecker(unittest.TestCase):
     def test_speed_peak_hidden_between_switches(self):
         self.verify("0 0 0 0 0 0.75 1 1", "ok 1 1 1 0 0 0", "inside phase")
 
-    def test_subnormal_displacement_cannot_cross_the_four_second_gap(self):
-        case = "5e-324 0 1 0 1 1 1 1"
-        self.verify(case, "ok 1 1 -1 0 0 0", "optimality")
-        self.verify(case, "ok -1 1 1 0 0 0")
+    def test_only_the_end_tolerance_crosses_the_four_second_gap(self):
+        """No motion at all ends within 2^-43 V (0 + 2^-1022/J), 2.8e-321, of the target, or misses it."""
+        for d in ("5e-324", "1e-320"):
+            self.verify(f"{d} 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0")
+        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0")
+        self.verify("1e-320 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "misses its target")
 
     def test_nonminimum_and_nonstationary_loops(self):
         self.verify("0 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0", "stationary")

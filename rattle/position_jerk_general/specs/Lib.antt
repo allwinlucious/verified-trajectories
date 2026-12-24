@@ -17,7 +17,9 @@ pub from Rattle.position_jerk_general.specs.Model use
 pub mod Motion
 pub mod Solve
 pub mod Contract
-pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Rest, Safe, TooLong, Turns, Within
+pub mod Near
+pub from Rattle.position_jerk_general.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves, span, step
+pub from Rattle.position_jerk_general.specs.Contract use Exact, Fastest, Finite, Inputs, Limit, Nearby, real, Rest, Safe, TooLong, Turns, Within
 pub from Rattle.position_jerk_general.specs.Solve use
     asked, at, bisect, differ, down, finish, fits, floor, Found, hold_word, Last, late, least, least_time, magnitude, Once, plain, prepared, rest,
     row, row_cruise, row_first, row_flat, row_gap, row_held, row_ramp, Settles, solve, switch_word, top, turn, value, Words
@@ -33,16 +35,32 @@ number xs = digits (reverse xs)
 abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
 dyad p n e = Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
 
--- The program finds what `solve` gives for valid inputs, and refuses the others.
-abbrev pub Finds : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 0
-Finds d u b w f v a j (Ok p) =
-    Inputs d u b w f v a j × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
-Finds d u b w f v a j (Err InvalidInput) = ¬ (Inputs d u b w f v a j)
-Finds d u b w f v a j (Err TrajectoryDuration) =
-    Inputs d u b w f v a j × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
+-- What the exact solver promises for a displacement and other inputs that are already checked: a row is a motion within
+-- the limits that takes the least time, up to rounding.
+abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+Exactly d u b w f v a j (Ok p) =
+    Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Exact (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+Exactly d u b w f v a j (Err InvalidInput) = Lift ⊥
+Exactly d u b w f v a j (Err TrajectoryDuration) =
+    TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
+
+-- The same up to the tolerance next to a jump of the least time.
+abbrev pub Solved : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+Solved d u b w f v a j (Ok p) =
+    Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+Solved d u b w f v a j (Err InvalidInput) = Lift ⊥
+Solved d u b w f v a j (Err TrajectoryDuration) =
+    TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
+
+-- J times the time that a nearby answer has to stay below: that of the exact one, or 7000 s without one.
+abbrev pub Bound : Result (Bool × Words) check-Error → ℚ → ℚ → ℚ → ℚ → Type 0
+Bound (Ok p) b f j t = t ≡ span p b f
+Bound (Err _) b f j t = t ≡ (7000 // 1) ⊠ j
 
 -- What the solver promises: a row is a motion within the limits that takes the least time, up to
--- rounding; invalid input is refused, and only that; and so is a motion that cannot be done in
+-- rounding and the tolerance next to a jump of that time; invalid input is refused, and only that; and so is a motion that cannot be done in
 -- 7000 s.
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
 Answer d u b w f v a j (Ok p) =
@@ -58,15 +76,6 @@ Answer d u b w f v a j (Err TrajectoryDuration) =
 -- need not be a binary64 number.
 abbrev pub between : ℕ → ℕ → ℚ
 between p0 pf = value pf ⊟ value p0
-
-abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 0
-FindsBetween p0 pf u b w f v a j (Ok p) =
-    Finite p0 × Finite pf × Rest u b w f v a j
-    × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
-FindsBetween p0 pf u b w f v a j (Err InvalidInput) = ¬ (Finite p0 × Finite pf × Rest u b w f v a j)
-FindsBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
-    Finite p0 × Finite pf × Rest u b w f v a j
-    × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
 
 abbrev pub AnswerBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
 AnswerBetween p0 pf u b w f v a j (Ok p) =

@@ -39,7 +39,8 @@ from common import (
     position_jerk_state_t_star, position_jerk_state_t_star_dec,
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay, pjgeneral_within,
+    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_nearby,
+    pjgeneral_replay, pjgeneral_within,
     pjgeneral_t_star, position_jerk_general_error, ramp_side, ramp_t_star,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
@@ -304,7 +305,8 @@ def position_state_result(case, status, fields):
 
 
 def position_jerk_general_result(case, status, fields):
-    """Returns the exact duration and the enclosure of T*, or None for a refused case."""
+    """Returns the exact duration and the enclosure of T*, or None for a refused case. For a nearby answer it is the
+    enclosure of T*(e), see `pjgeneral_nearby`."""
     error = position_jerk_general_error(case)
     if error:
         require(status == error and not any(fields), f"expected {error}")
@@ -314,11 +316,12 @@ def position_jerk_general_result(case, status, fields):
     if status == TOO_LONG:
         require(not any(fields) and hi > T_HI, "duration wrongly refused")
         return None
-    require(lo <= T_HI, f"expected {TOO_LONG}")
     require(status == "ok", "invalid result status")
     time = pjgeneral_replay(exact, fields)[0]
-    require(pjgeneral_within(exact, time, (lo, hi)), "duration outside the float optimality bound")
-    return time, lo, hi
+    if lo <= T_HI and pjgeneral_within(exact, time, (lo, hi)):
+        return time, lo, hi
+    require(lo <= T_HI or time < lo, f"expected {TOO_LONG}")
+    return time, *pjgeneral_nearby(exact, time, fields)
 
 
 def check_profiles(program, cases_path, results_path):

@@ -1,0 +1,118 @@
+#![dialect(Rattle)]
+
+// The exact tests of a row that answers for a displacement e next to the one that was asked for, d. The spec, "Near a
+// jump of T*", says what they are for. With J the jerk limit, positions are taken 6J² times, speeds 2J times and
+// durations J times as large, so that every number is dyadic. Each function computes the one of specs/Near.antt.
+
+use crate::model::{leq, num};
+use crate::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+
+ghost { from reals.Rational.Rat use ℚ, neg as qneg, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
+
+#[total]
+fn faced(t: bool, x: D) -> D
+    ensures { result.0 ≡ specs.faced t x.0 }
+    ensures size { result.1 ≡ x.1 }
+{
+    if t { minus(x) } else { x }
+}
+
+// One phase from the state (x, u, b), of the jerk k J and the length t / J.
+#[total]
+fn step(x: &D, u: &D, b: &D, k: &D, t: &D) -> (D, D, D)
+    requires { (x.now.1 ≤ 1000000) × (u.now.1 ≤ 1000000) × (b.now.1 ≤ 1000000) × (k.now.1 ≤ 1000000) × (t.now.1 ≤ 1000000) }
+    ensures { (result.0.0, result.1.0, result.2.0) ≡ specs.step (x.now.0, u.now.0, b.now.0) (k.now.0, t.now.0) }
+    ensures size {
+        (result.0.1 ≡ x.now.1 + u.now.1 + b.now.1 + k.now.1 + 4 * t.now.1)
+        × (result.1.1 ≡ u.now.1 + b.now.1 + k.now.1 + 2 * t.now.1) × (result.2.1 ≡ b.now.1 + k.now.1 + t.now.1)
+    }
+{
+    let kt = times(k, t);
+    let far = plus(&times(&num(3), &plus(u, &times(b, t))), &times(&kt, t));
+    let fast = plus(&times(&num(2), b), &kt);
+    (plus(x, &times(t, &far)), plus(u, &times(t, &fast)), plus(b, &kt))
+}
+
+/// J times the duration of a row.
+#[total]
+pub fn span(q: (bool, (u64, u64, u64, u64, u64)), b: u64, f: u64) -> D
+    ensures { result.0 ≡ specs.span q (specs.value b) (specs.value f) }
+    ensures size { result.1 ≤ 20000 }
+{
+    let r = q.1;
+    let p = decode(r.0);
+    let z = decode(r.1);
+    let first = sub(&p, &faced(q.0, decode(b)));
+    let last = plus(&z, &faced(q.0, decode(f)));
+    plus(&plus(&plus(&plus(&plus(&first, &decode(r.2)), &plus(&p, &z)), &decode(r.4)), &decode(r.3)), &last)
+}
+
+// Where a row ends, from the speed u and the acceleration b.
+#[total]
+fn reach(q: (bool, (u64, u64, u64, u64, u64)), u: &D, b: u64, f: u64) -> D
+    requires { u.now.1 ≤ 10000 }
+    ensures { result.0 ≡ specs.reach q u.now.0 (specs.value b) (specs.value f) }
+    ensures size { result.1 ≤ 1000000 }
+{
+    let r = q.1;
+    let p = decode(r.0);
+    let z = decode(r.1);
+    let c = decode(r.4);
+    let still = num(0);
+    let up = faced(q.0, num(1));
+    let down = minus(faced(q.0, num(1)));
+    let s0 = step(&still, u, &decode(b), &up, &sub(&p, &faced(q.0, decode(b))));
+    let s1 = step(&s0.0, &s0.1, &s0.2, &still, &decode(r.2));
+    let s4 = if leq(&c, &still) {
+        step(&s1.0, &s1.1, &s1.2, &down, &plus(&p, &z))
+    } else {
+        let s2 = step(&s1.0, &s1.1, &s1.2, &down, &p);
+        let s3 = step(&s2.0, &s2.1, &s2.2, &still, &c);
+        step(&s3.0, &s3.1, &s3.2, &down, &z)
+    };
+    let s5 = step(&s4.0, &s4.1, &s4.2, &still, &decode(r.3));
+    let s6 = step(&s5.0, &s5.1, &s5.2, &up, &plus(&z, &faced(q.0, decode(f))));
+    s6.0
+}
+
+#[total]
+fn apart(x: &D, y: &D, most: &D) -> bool
+    requires { (x.now.1 ≤ 2000000) × (y.now.1 ≤ 2000000) × (most.now.1 ≤ 2000000) }
+    ensures { result ≡ true → specs.Apart x.now.0 y.now.0 most.now.0 }
+{
+    if !at_most(&sub(x, y), most) {
+        return false;
+    }
+    at_most(&sub(y, x), most)
+}
+
+/// Whether the row ends within the tolerance of d, and e lies within it.
+#[total]
+pub fn closes(d: &D, e: &D, u: u64, b: u64, f: u64, v: u64, j: u64, q: (bool, (u64, u64, u64, u64, u64))) -> bool
+    requires { (d.now.1 ≤ 1074) × (e.now.1 ≤ 1074) }
+    ensures {
+        result ≡ true → specs.Closes d.now.0 e.now.0 (specs.value u) (specs.value b) (specs.value f) (specs.value v) (specs.value j) q
+    }
+{
+    let j = decode(j);
+    let most = times(&times(&constant(1, 43), &decode(v)), &plus(&span(q, b, f), &constant(1, 1022)));
+    if !apart(&times(&j, e), &times(&j, d), &most) {
+        return false;
+    }
+    let six = times(&num(6), &j);
+    let end = reach(q, &times(&times(&num(2), &j), &decode(u)), b, f);
+    apart(&end, &times(&times(&six, &j), d), &times(&six, &most))
+}
+
+/// Whether the row takes less time than `bound` by more than 2⁻¹⁰ of its time and all rounding.
+#[total]
+pub fn saves(q: (bool, (u64, u64, u64, u64, u64)), b: u64, f: u64, bound: &D) -> bool
+    requires { bound.now.1 ≤ 20000 }
+    ensures { result ≡ true → specs.Saves q (specs.value b) (specs.value f) bound.now.0 }
+{
+    let t = span(q, b, f);
+    if !at_most(&num(0), &t) {
+        return false;
+    }
+    at_most(&plus(&times(&t, &constant(513, 9)), &constant(1, 1000)), bound)
+}

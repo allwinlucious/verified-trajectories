@@ -1018,10 +1018,11 @@ def pjgeneral_contacts(d, u, b, w, f, v, a, scale):
         n = isqrt(g*scale*scale // 1)
         return Q(n, scale), Q(n + (n*n != g*scale*scale), scale)
 
-    def vanishing(l, r, b, f):
-        """Contacts whose last ramp has length 0, z = -f. No box around such a root shows z >= -f, so decide
-        2 target = (m+l)(2p+h) + (m+r) 2z exactly, where p may be a square root."""
-        z, m = -f, r + f*f
+    def edge(l, r, b, z):
+        """Contacts whose lower switch is exactly z with no hold there: the last ramp has length 0 (z = -f), or the
+        switch just reaches the limit (z = a). No box around such a root shows on which side of the edge it lies,
+        so decide 2 target = (m+l)(2p+h) + (m+r) 2z exactly, where p may be a square root."""
+        m = r + z*z
         g, rest, side = m-l, target - (m+r)*z, m+l
         if g < 0 or (z > 0 and m > v):
             return
@@ -1037,8 +1038,8 @@ def pjgeneral_contacts(d, u, b, w, f, v, a, scale):
                 n, N = sorted(s*x for x in root(g))
                 yield 2*(n+z), 2*(N+z)
 
-    for ends in ((l, r, b, f), (r, l, -f, -b)):
-        for x, y in vanishing(*ends):
+    for ends in ((l, r, b, -f), (r, l, -f, b), (l, r, b, a), (r, l, -f, a)):
+        for x, y in edge(*ends):
             yield max(Q(0), x+f-b), y+f-b, True
 
     def ramp(g):
@@ -1047,13 +1048,29 @@ def pjgeneral_contacts(d, u, b, w, f, v, a, scale):
         x, y = root(g)
         return 2*x, 2*y
 
+    def no_cruise():
+        """Whether the ramps to the speed limit and back cover the target exactly: 2 target = (v+l) x + (v+r) y,
+        where x and y may be square roots. Then the cruise has length 0, which no enclosure of them can show."""
+        rest, roots = 2*target, []
+        for g, side in ((v-l, v+l), (v-r, v+r)):
+            if g > aa:
+                rest -= side*(a+g/a)
+            else:
+                roots.append((cmp(side, 0), 4*side*side*g))  # a sign and the square of side * 2 sqrt(g)
+        # Is rest = s1 sqrt(q1) + s2 sqrt(q2)? Compare the signs, the squares, and the squares of what is left.
+        roots += [(0, Q(0))] * (2-len(roots))
+        (s1, q1), (s2, q2) = sorted(roots, key=lambda x: x[1], reverse=True)
+        cross = rest*rest - q1 - q2
+        sign = 0 if s1 == -s2 and q1 == q2 else s1 if q1 else 0
+        return cmp(rest, 0) == sign and cmp(cross, 0) == (s1*s2 if q2 else 0) and cross*cross == 4*q1*q2
+
     x, X = ramp(v-l)
     y, Y = ramp(v-r)
     m, M = sorted(((v+l)*x, (v+l)*X))
     n, N = sorted(((v+r)*y, (v+r)*Y))
     c, C = (2*target-M-N)/(2*v), (2*target-m-n)/(2*v)
     if C >= 0:
-        yield x+y+c+f-b, X+Y+C+f-b, c >= 0
+        yield x+y+c+f-b, X+Y+C+f-b, c >= 0 or no_cruise()
 
 
 def pjgeneral_within(case, time, bounds):
@@ -1069,13 +1086,86 @@ def pjgeneral_within(case, time, bounds):
     raise ValueError("duration too close to the optimality bound to decide")
 
 
+def pjgeneral_edges(case):
+    """Displacements, up to 2^-1200, of the motions without a first or without a last ramp. Between two of them there can
+    be a strip of displacements with a short motion that is far narrower than the end tolerance."""
+    _, u, b, w, f, _, a, j = case
+
+    def ramp(g):  # twice the switch plus the hold, for the speed change g
+        n = Q(isqrt(g*4**1200 // 1), 2**1200)
+        return (a + g/a,) if g > a*a else (2*n, -2*n)
+
+    for s in (1, -1):
+        l, r, x, y = s*u*j - b*b/2, s*w*j - f*f/2, s*b, s*f
+        last, first = r + y*y - l, l + x*x - r
+        for m, p, z in ([(r + y*y, p, -2*y) for p in (ramp(last) if last >= 0 else ())]
+                        + [(l + x*x, 2*x, z) for z in (ramp(first) if first >= 0 else ())]):
+            yield s*(((m+l)*p + (m+r)*z)/2 - l*x + r*y - (x**3 - y**3)/6) / j**2
+
+
+def pjgeneral_nearby(case, time, fields):
+    """Bounds on T*(e) for a displacement e with which this row, which `pjgeneral_replay` accepts, is the spec's nearby
+    answer ("Near a jump of T*"). Where to look for e is a guess, but an e counts only if T*(e) itself accepts the time."""
+    d, *state = case
+    probe = (1 + Q(1, 2**10)) * time
+    for width in (80, 200, 2000):
+        lo, hi = pjgeneral_bounds(case, width)
+        if lo >= probe or hi < probe:
+            break
+    require(lo >= probe, "duration outside the float optimality bound")
+    tol = PJGENERAL_SLACK*state[4]*(time + Q(1, 2**1022)/state[6])
+
+    def look(e):
+        """The bounds of T*(e) if they accept the time, and whether T*(e) is above it, or None next to an edge where
+        no enclosure is found."""
+        try:
+            bounds = pjgeneral_bounds((e, *state))
+        except ValueError:
+            return None, None
+        good = bounds[0] <= T_HI and pjgeneral_within((e, *state), time, bounds)
+        return bounds if good else None, bounds[0] > time
+
+    def between(near, far):
+        grid = 2**(4/(far-near)).__ceil__().bit_length()
+        middle = Q(round((near+far)/2*grid), grid)
+        return middle, *look(middle)
+
+    end, speed, acc = Q(0), state[0], state[1]
+    for t, slope in pjgeneral_phases(case, fields):
+        end += t*(speed + t*(acc/2 + t*slope/6))
+        speed += t*(acc + t*slope/2)
+        acc += slope*t
+    found, _ = look(end)
+    if found:
+        return found
+    edges = [e for e in pjgeneral_edges(case) if abs(e-d) <= tol]
+    points = {d-tol, d+tol, end, *edges}
+    cuts = sorted(e for e in points if abs(e-d) <= tol)
+    for near, far in zip(cuts, cuts[1:]):
+        _, found, _ = between(near, far)
+        if found:
+            return found
+    # T* is continuous but for its jumps: where it goes from above the time to below it, it takes that time or jumps.
+    points.update(e + x*tol/2**k for x in (1, -1) for e, ks in ((end, (24, 16, 8, 4, 2)), *((e, (20,)) for e in edges))
+                  for k in ks)
+    cuts = sorted(e for e in points if abs(e-d) <= tol)
+    for near, far in zip(cuts, cuts[1:]):
+        sides = above, _ = look(near)[1], look(far)[1]
+        for _ in range(80 if set(sides) == {True, False} else 0):
+            middle, found, side = between(near, far)
+            if found:
+                return found
+            near, far = (middle, far) if side == above else (near, middle)
+    raise ValueError("no least motion within the tolerance takes that time")
+
+
 def pjgeneral_bounds(case, width=80):
     """Rational bounds on T*, at most T*/2^width apart, from the least real contact of either envelope."""
     d, u, b, w, f, v, a, j = case
     if d == 0 and u == w and b == f:
         return Q(0), Q(0)
     # Make the polynomial search endpoints exact grid points.
-    for bits in (100, 240, 1200, 2400):
+    for bits in (100, 240, 1200, 2400, 4800):
         scale = max(1 << bits, (v*j).denominator, a.denominator)
         candidates = [row for s in (1, -1) for row in pjgeneral_contacts(
             s*d*j*j, s*u*j, s*b, s*w*j, s*f, v*j, a, scale)]

@@ -23,10 +23,14 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   other from the exact start (`Follows`), every phase has a nonnegative length and at **every instant** the acceleration is
   within `A` and the speed within `(1 + 2⁻⁴³) V`. At the end the acceleration is exactly `af`, the speed is within `2⁻⁴³ V`
   of `vf`, and the position within `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the target.
-* **`Fastest`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
+* **`Fastest`** is `Exact` or `Nearby`.
+* **`Exact`.** `T*` is attained, is at most the time of **any** motion with a Lipschitz acceleration within the limits
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
+* **`Nearby`.** The row is `Exact` for a displacement `e` within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the one asked
+  for, and every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T`. `Safe` still speaks of the displacement
+  asked for. When the least time for that one is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
 
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
@@ -60,6 +64,21 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
    return `ErrorTrajectoryDuration`. The search tries a floating-point guess and its neighbour first ([below](#guesses)).
 5. **Read the row off** at that time (`Solve.row`): the switches rounded down, and one hold or the cruise takes the time
    that is left, so the sum of the phases stays within a spacing of the least time.
+
+### Next to a jump
+
+`T*` jumps where the target passes the furthest point of a short motion, often by a rounding error. The spec then
+allows the short motion ("Near a jump of `T*`"). [`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then
+estimates in floating point whether a jump lies within the end tolerance, and where. Only if it does, the exact solver
+runs a second time for a displacement just past the jump, and [`near.rt`](src/near.rt) decides with exact numbers
+whether that row counts: its end and `e` are within the tolerance of the target, and its time plus 2⁻⁹ of it is
+below the time of the first answer, or below 7000 s if there is none. Otherwise the first answer stays. `Near.accepted` proves
+that these tests are enough.
+
+The estimate is not proved, so a nearby answer can be missed. In 115,131 cases aimed at the switches, 4,735 got one and
+15 jumps were missed, most of them with subnormal numbers. An ordinary call takes some 2 % longer than without the
+estimate, and one that solves twice takes about twice as long. Without a first answer the short motion also has to take
+less than about 6986 s, because only `T* > 7000 s` is known then.
 
 ### Guesses
 
@@ -100,7 +119,8 @@ numbers of any size ([`nat.rt`](src/nat.rt)).
 | `Timed` | `least_close`: the word that the bisection finds is the least time of its level rounded up, by at most 2⁻⁵² of it and one unit; the exact test never answers no when the time is enough, not even at the least time itself |
 | `Turned` | a row that `Sound` applies to is a list of five or seven phases within the limits, driven from its start or read backwards from its end, and ends close to the state asked for |
 | `Units`, `Sides`, `Named` | phases in other units and with the opposite signs, which problem each side and direction stands for, and the input accelerations as words |
-| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Fastest`, and no row means `TooLong` |
+| `Home`, `Whole` | `Whole.right`: for every valid input, the answer of [`Solve.solve`](specs/Solve.antt) is right in the sense of [`Contract.antt`](specs/Contract.antt): a row is `Safe` and `Exact`, and no row means `TooLong` |
+| `Near` | `accepted`: a row for `e` that passes the exact tests is `Safe` for the displacement asked for, and `Nearby` |
 | `Input` | the same for the input test as the program makes it, and `once_right`: the search for the least time has one answer |
 
 ### The rounding argument
@@ -133,7 +153,8 @@ roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in 
 | invalid input | 252 | 0 |
 
 The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
-spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds;
+spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds,
+but a [nearby answer](#next-to-a-jump) can use up the whole bound on the position;
 the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
 
 ```sh

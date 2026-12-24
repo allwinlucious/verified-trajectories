@@ -38,8 +38,8 @@ import stress  # noqa: E402
 from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, T_HI, WIDE_L_HI, check_least, check_optimal, cmp,
                     compare_position_jerk_state_time, compare_position_jerk_time, compare_position_state_time,
                     compare_ramp_time, compare_velocity_state_time, direct_side, down, pjgeneral_bounds,
-                    pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances, ramp_side,
-                    require, up, velocity_state_tolerances)
+                    pjgeneral_nearby, pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances,
+                    ramp_side, require, up, velocity_state_tolerances)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -286,7 +286,7 @@ def allowances(row, case, cap, top):
             "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
 
 
-def check_time(row, case, T, cap, top, bounds=None):
+def check_time(row, case, T, cap, top, raw, bounds=None):
     """Against the least time under the effective limits, within the bound of the solver that answered."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     dv, d = abs(Q(vf) - Q(v0)), Q(pf) - Q(p0) if control == "position" else None
@@ -316,7 +316,9 @@ def check_time(row, case, T, cap, top, bounds=None):
                     lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
-        require(pjgeneral_within(exact, T, bounds or pjgeneral_bounds(exact)), "duration outside the optimality bound")
+        if not pjgeneral_within(exact, T, bounds or pjgeneral_bounds(exact)):
+            p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
+            pjgeneral_nearby(exact, T, (-1 if raw.flip else 1, p, z, h, k, c))
 
 
 class Library:
@@ -369,7 +371,8 @@ def verdict(case, code, raw):
                 "duration wrongly refused")
         return status, row, None, None
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
-    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_state")
+    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_state",
+                                                       "position_jerk_general")
     require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
     if code:
         return status, row, None, None
@@ -400,7 +403,7 @@ def verdict(case, code, raw):
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
         require(room is None or abs(miss) <= room, f"ends off the target {name}")
-    check_time(row, case, T, cap, top, bounds)
+    check_time(row, case, T, cap, top, raw, bounds)
     return status, row, plan, T
 
 
