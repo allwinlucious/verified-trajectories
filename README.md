@@ -26,17 +26,14 @@ Each solver goes through the same steps:
 
 1. **Spec.** A [document](spec/) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
-2. **Lean proof.** An agent turns the spec into [theorems](lean/Trajectories/) about real numbers and proves them. This
+2. **Lean proof.** The spec is turned into [theorems](lean/Trajectories/) about real numbers, which are then proved. This
    settles whether the math is right, separately from any code.
-3. **Rattle code.** Rattle looks like Rust, but a function can carry a contract. An agent restates the theorem as a
-   contract that also covers floating-point rounding, then writes the [solver](rattle/) and its proof.
+3. **Rattle code.** Rattle looks like Rust, but a function can carry a contract. The theorem becomes a contract that also
+   covers floating-point rounding, and the [solver](rattle/) is written together with its proof.
 4. **Binary.** The compiler checks the proof and only then emits machine code. If the code and the contract disagree,
    there is no binary.
 
-It doesn't matter much how good the agents are, because the proof checkers reject what is wrong. What they can't catch is
-a spec that asks for the wrong thing.
-
-[docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The agents worked
+[docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The solvers were written
 [without access to other planners' source](docs/clean-room.md).
 
 ## Usage
