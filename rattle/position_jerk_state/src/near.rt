@@ -72,9 +72,9 @@ fn jerk(down: bool, j: u64) -> D
     if down { minus(decode(j)) } else { decode(j) }
 }
 
-// Whether the least time jumps between e and d.
+/// Whether the least time jumps between e and d.
 #[total]
-fn jumps(d: &D, e: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
+pub fn jumps(d: &D, e: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
     requires {
         (d.now.1 ≤ 1074) × (e.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
     }
@@ -121,7 +121,30 @@ pub fn closes(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, o: &D, p
     if !jumps(&d, &e, &decode(v0), &decode(vf), &decode(a), &decode(j)) {
         return false;
     }
-    rounding(&d, &e, &decode(v0), &decode(vf), &t, o)
+    rounding(&d, &e, o)
+}
+
+/// The word of the displacement of the direct ramp, rounded away from 0, for a guess `near` of it. Unproved: `jumps` checks it.
+#[total]
+pub fn ramp_word(v0: u64, vf: u64, a: u64, j: u64, near: u64) -> u64 {
+    let v0 = decode(v0);
+    let vf = decode(vf);
+    let a = decode(a);
+    let j = decode(j);
+    let zero = constant(0, 0);
+    let size = near % 9223372036854775808;
+    if at_most(&a, &zero) || at_most(&j, &zero) || size < 2 || size > 9218868437227405300 {
+        return near;
+    }
+    // The guess is at most a word off.
+    let mut w = near.wrapping_add(1);
+    for _i in 0..3 {
+        let to = d0_cmp(&decode(w.wrapping_sub(1)), &v0, &vf, &a, &j);
+        if if near < 9223372036854775808 { to.1 } else { to.0 } {
+            w = w.wrapping_sub(1);
+        }
+    }
+    w
 }
 
 /// Whether the profile takes less time than `bound` by more than its rounding and 2⁻¹⁰ of its own.

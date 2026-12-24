@@ -325,32 +325,22 @@ pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u
     )
 }
 
-/// The displacement to answer for: d, or where d lies just past the jump of the least time, the word of one a rounding
-/// error away, on the side where the direct ramp is near.
+/// A guess of the displacement of the direct ramp from v0 to vf, or 0 where the displacement d, from the end `from` to the end
+/// `to`, does not lie next to it, or v0 and vf do not have the same sign: there the least time does not jump.
 #[total]
-pub fn aside(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> u64 {
+pub fn aside(d: u64, from: u64, to: u64, v0: u64, vf: u64, a: u64, j: u64) -> u64 {
     let v0 = f64::from_bits(v0);
     let vf = f64::from_bits(vf);
-    let up = v0 > 0.0 && vf > 0.0;
-    if !up && !(v0 < 0.0 && vf < 0.0) {
-        return d;
+    if !(v0 > 0.0 && vf > 0.0) && !(v0 < 0.0 && vf < 0.0) {
+        return 0;
     }
-    let x = f64::from_bits(d);
     let a = f64::from_bits(a);
     let j = (f64::from_bits(j), 0.0);
     let l = Caps { a: (a, 0.0), aa: two_prod(a, a), j, rj: root(j) };
-    // The direct ramp takes t and covers the mean velocity times t. 
     let gap = if v0 <= vf { two_sum(vf, -v0) } else { two_sum(v0, -vf) };
-    let t = ramp_time(gap, (0.0, 0.0), gap, &l);
-    let short = sub(mul(two_sum(0.5 * v0, 0.5 * vf), t), (x, 0.0)).0;
-    let short = if up { short } else { -short };
-    // The end tolerance 8·2⁻⁵² v t, and 2⁻⁵⁰ of the size of the move.
-    let room = 1.7763568394002505e-15 * (f64::from_bits(v) * t.0);
-    let own = 8.881784197001252e-16 * ((v0 + vf).abs() * t.0 + f64::from_bits(from).abs() + f64::from_bits(to).abs());
-    let most = if own < room { own } else { room };
-    if short > 0.0 && short < 0.8 * most {
-        (if up { x + 0.875 * most } else { x - 0.875 * most }).to_bits()
-    } else {
-        d
-    }
+    // The direct ramp covers the mean velocity times its time.
+    let ramp = mul(two_sum(0.5 * v0, 0.5 * vf), ramp_time(gap, (0.0, 0.0), gap, &l)).0;
+    // 2⁻⁴⁹ of the two ends, with some room for the rounding here.
+    let most = 2e-15 * (f64::from_bits(from).abs() + f64::from_bits(to).abs());
+    if (ramp - f64::from_bits(d)).abs() <= most { ramp.to_bits() } else { 0 }
 }

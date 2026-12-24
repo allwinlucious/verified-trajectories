@@ -20,7 +20,7 @@ pub from Rattle.position_jerk_state.specs.Checks use Arrives, Physical
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use Rounding, scale
+pub from Rattle.ramps.specs use Beside, Rounding, scale
 
 -- Decode the sign, biased exponent and significand directly from a binary64 word.
 abbrev pub magnitude : ℕ → ℚ
@@ -89,16 +89,26 @@ Jump d e v0 vf a j =
     ((Q.𝟘 ≺ v0) × (Q.𝟘 ≺ vf) × (rat {R = ℝ} d <ℝ D0real a j v0 vf) × (D0real a j v0 vf ≤ℝ rat {R = ℝ} e))
     ⊎ ((v0 ≺ Q.𝟘) × (vf ≺ Q.𝟘) × (D0real a j v0 vf <ℝ rat {R = ℝ} d) × (rat {R = ℝ} e ≤ℝ D0real a j v0 vf))
 
--- The displacement e may stand for d only across a jump of the least time (`Jump`), a rounding error of the move itself
--- away (`Rounding`, with o the size of its two ends), and within the end tolerance of d. And every motion over d itself
--- takes longer than p by 2⁻¹⁰ of its duration.
+-- Every motion over x takes longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Slower : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Slower x v0 vf v a j p =
+    let t = F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
+    (u : ℝ) → Moves (rat x) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u
+
+-- The displacement e may stand for d only where all of this holds.
+-- * e is that of the direct ramp between the two end velocities, rounded away from 0: the ramp ends at the number of the
+--   word n or between it and its neighbour x (`Jump`, `Beside`). Nothing else may stand for d.
+-- * The least time really jumps there: every motion over x takes longer than p by 2⁻¹⁰ of its duration.
+-- * d lies strictly on the far side of the ramp, a rounding error of the two ends away, whose sizes add up to o, and by
+--   at most 2⁻¹⁰ of its own size (`Rounding`). It lies within the end tolerance too.
+-- * Every motion over d itself takes longer than p by 2⁻¹⁰ of its duration.
 abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Aside o d e v0 vf v a j p =
-    let t = F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
-    Jump d e (value v0) (value vf) (value a) (value j)
-    × Rounding d e (value v0) (value vf) (total p.0 p.1 p.2 p.3 p.4) o
-    × (m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
-    × ((u : ℝ) → Moves (rat d) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+    Jump d e (value v0) (value vf) (value a) (value j) × Rounding d e o
+    × ((m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m))
+    × Slower d v0 vf v a j p
+    × ((n : ℕ) × (x : ℕ) × (e ≡ value n) × Beside n x × Jump (value x) e (value v0) (value vf) (value a) (value j)
+       × Slower (value x) v0 vf v a j p)
 
 abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 NearbyAt o d v0 vf v a j p = (e : ℚ) × Aside o d e v0 vf v a j p × ExactAt e v0 vf v a j p
@@ -419,4 +429,4 @@ Closes o d e v0 vf v a j p =
        × Apart (reach (value v0) (signed p.5 (value j)) (value p.0) (value p.1) (value p.2) (value p.3) (value p.4)) (value d) m
        × Apart (value e) (value d) m)
     × Jump (value d) (value e) (value v0) (value vf) (value a) (value j)
-    × Rounding (value d) (value e) (value v0) (value vf) (total p.0 p.1 p.2 p.3 p.4) o
+    × Rounding (value d) (value e) o

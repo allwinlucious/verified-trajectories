@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 
 use ramps::nat::{D, at_most, constant, decode, minus};
-use crate::near::{closes, duration, saves};
+use crate::near::{closes, duration, jumps, saves};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -107,9 +107,10 @@ fn bound(p: Result<(u64, u64, u64, u64, u64, bool), Error>) -> D
     }
 }
 
-// The answer p, or the one for e where that one ends within the tolerance of d and p is a detour.
+// The answer p, or the one for the number of the word n, which is where the direct ramp ends, rounded away from 0. It has
+// to end within the tolerance of d, and the least time has to jump between n and the word below it, as between n and d.
 #[total]
-fn nearby<level l>(d: u64, from: u64, to: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
+fn nearby<level l>(d: u64, from: u64, to: u64, n: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires exact { specs.Exact d v0 vf v a j p }
@@ -118,8 +119,18 @@ fn nearby<level l>(d: u64, from: u64, to: u64, e: u64, v0: u64, vf: u64, v: u64,
     ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
     ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
 {
-    match exactly(e, v0, vf, v, a, j) {
-        Ok(q) => if saves(q, &bound(p)) && closes(d, e, v0, vf, v, a, j, &ramps::jump::scale(from, to), q) { Ok(q) } else { p },
+    if n == 0 {
+        return p;
+    }
+    if !jumps(&decode(n - 1), &decode(n), &decode(v0), &decode(vf), &decode(a), &decode(j)) {
+        return p;
+    }
+    match exactly(n, v0, vf, v, a, j) {
+        Ok(q) => {
+            if saves(q, &bound(p)) && closes(d, n, v0, vf, v, a, j, &ramps::jump::scale(from, to), q)
+                && saves(q, &bound(exactly(n - 1, v0, vf, v, a, j)))
+            { Ok(q) } else { p }
+        }
         Err(_) => p,
     }
 }
@@ -134,9 +145,9 @@ pub fn between<level l>(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a:
     ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
 {
     let p = exactly(d, v0, vf, v, a, j);
-    // Unproved: only whether, and for which displacement, to look for another answer.
-    let e = crate::guess::aside(d, from, to, v0, vf, v, a, j);
-    if e == d { p } else { nearby(d, from, to, e, v0, vf, v, a, j, p) }
+    // Unproved: only whether to look for another answer, and where.
+    let ramp = crate::guess::aside(d, from, to, v0, vf, a, j);
+    if ramp == 0 { p } else { nearby(d, from, to, crate::near::ramp_word(v0, vf, a, j, ramp), v0, vf, v, a, j, p) }
 }
 
 /// The fastest move from 0 to d.
