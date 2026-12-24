@@ -246,6 +246,33 @@ def position_jerk_cases(n=20000, seed=1, profiles=False):
 
 # Braking (spec/brake-1dof.md).
 
+def brake_slowing_cases(rng, n, low=None, high=None):
+    """States that already slow down, with more acceleration than an axis that speeds up may have.
+
+    They need a0^2 <= 2 j (v_max + |v0|), and have a0^2 > 2 j (v_max - |v0|). One in four is on that edge or a few
+    floats from it, on either side.
+    """
+    ranges = ((0.1, 10), (0.1, 100), (1, 1e4)) if low is None else ((low, high),) * 3
+    made = 0
+    while made < n:
+        v_max, a_max, j = (min(max(log_uniform(rng, *r), r[0]), r[1]) for r in ranges)
+        v0 = rng.choice([1.0, rng.random()]) * v_max
+        least, most = (math.sqrt(2 * j * (v_max + side * v0)) for side in (-1, 1))
+        if rng.random() < 0.25 and most <= a_max:
+            a0 = most
+            for _ in range(rng.randrange(4)):
+                a0 = math.nextafter(a0, rng.choice([0.0, math.inf]))
+        elif least < a_max:
+            a0 = rng.uniform(least, min(a_max, most)) * (1 - 1e-12)
+        else:
+            continue
+        if a0 > a_max or Q(a0)**2 <= 2 * Q(j) * (Q(v_max) - Q(v0)):
+            continue
+        made += 1
+        sign = rng.choice([1, -1])
+        yield sign * v0, -sign * a0, a_max, j, v_max
+
+
 def brake_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
     tiny = math.ulp(0.0)
@@ -280,6 +307,7 @@ def brake_cases(n=20000, seed=1, profiles=False):
         rows.append((v0, a0, a_max, j, v_max))
     if profiles:
         rows.extend(brake_profile_cases())
+        rows.extend(brake_slowing_cases(rng, max(200, n // 10)))
     return rows
 
 
@@ -549,6 +577,10 @@ def emit(program, n, seed, profiles):
         yield "# id brake v0 a0 a_max j_max v_max"
         for k, row in enumerate(brake_cases(n, seed, profiles)):
             yield f"b{k:05d} brake " + " ".join(map(repr, row))
+    elif program == "brake_slowing":
+        yield "# id brake v0 a0 a_max j_max v_max"
+        for k, row in enumerate(brake_slowing_cases(random.Random(seed), n)):
+            yield f"bs{k:05d} brake " + " ".join(map(repr, row))
     elif program == "velocity_state":
         yield "# id vstate v0 a0 vf af a_max j_max"
         for k, (tag, *values) in enumerate(velocity_state_cases(n, seed)):
@@ -578,7 +610,7 @@ def emit(program, n, seed, profiles):
         raise ValueError(f"unknown program: {program}")
 
 
-PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "velocity_state",
+PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "brake_slowing", "velocity_state",
             "position_state", "position_state_feasible", "position_jerk_state",
             "position_jerk_general", "sync")
 

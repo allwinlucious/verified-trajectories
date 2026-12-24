@@ -235,7 +235,8 @@ def brake_error(case):
         return INVALID
     v0, a0, limit, jerk, v_max = map(Q, case)
     if not (all(L_LO <= x < WIDE_L_HI for x in (limit, jerk, v_max))
-            and abs(v0) <= v_max and abs(a0) <= limit and a0*a0 <= 2*jerk*(v_max - abs(v0))):
+            and abs(v0) <= v_max and abs(a0) <= limit
+            and abs(2*jerk*v0 + a0*abs(a0)) <= 2*jerk*v_max):
         return INVALID
     if compare_brake_time(T_HI, v0, a0, limit, jerk) < 0:
         return TOO_LONG
