@@ -1,11 +1,22 @@
-"""Every loop and every recursive function of the proved crates, read from the sources.
+"""The loops and recursive functions of the proved crates, read from the sources.
 
-    docker compose run --rm py python tests/loops.py
+    docker compose run --rm py python tests/loops.py            # the list
+    docker compose run --rm py python tests/loops.py compare    # what differs from the table in the docs
 
-A loop is a `while`, `loop` or `for` statement; a recursive function is one whose body calls its own name.
-Each is named by its crate, its file and its function. `main.rt` (no contract) and the pattern package
-`determinism_and_steps` (not shipped) are left out. tests/test_loop_inventory.py compares this list with the
-table of docs/determinism-and-running-time.md, so a loop that is added, moved or removed has to be entered there.
+The table of docs/determinism-and-running-time.md describes one commit. `compare` prints what the sources have
+that the table lacks, and the reverse. It never fails: a loop that is added, renamed or removed is an ordinary
+change, and the table is brought up to date when its bounds are looked at again.
+
+What is found, by text:
+- a loop: `while`, `loop` or `for … in`, as a statement or inside an expression;
+- a recursion: a function whose body calls its own name (`f(`, `f::<…>(`, `Self::f(`, `self.f(`), or calls
+  functions of its file that lead back to it;
+- a library call that loops over its argument: the names in LIBRARY.
+
+What is not found: recursion through a function of another file, a loop inside any other library function (a
+`push` that has to move its vector, the allocator), and anything in `main.rt`, which has no contract. Two
+functions of one file with the same name (in two `impl` blocks) are read as one. The pattern package
+`determinism_and_steps` is left out because nothing of it is shipped.
 """
 import re
 import sys
@@ -13,13 +24,18 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PAGE = ROOT / "docs" / "determinism-and-running-time.md"
+HEADING = "## Every loop and recursion"
 LEFT_OUT = {"determinism_and_steps"}
-LOOP = re.compile(r"^\s*(?:'\w+:\s*)?(while|loop|for)\b")
+KINDS = ("loop", "recursion", "library")
+LOOP = re.compile(r"(?<![\w.'])(?:while\b|loop\s*\{|for\s+[^;{]*?\sin\s)")
+LIBRARY = re.compile(r"\.(extend_from_slice|copy_from_slice|to_vec|resize|fill)\(")
 FUNCTION = re.compile(r"^\s*(?:pub(?:\([a-z]+\))? )?(?:const )?(?:unsafe )?(?:extern \"C\" )?fn (\w+)")
+CLAUSE = re.compile(r"^\s*(requires|ensures|ghost|where)\b")
 
 
 def functions(text):
-    """(name, first line, body) of each function: the body is from its opening brace to the matching one."""
+    """(name, body lines) of each function: the body is from its opening brace to the matching one."""
     lines = re.sub(r"//[^\n]*", "", text).split("\n")
     out = []
     i = 0
@@ -33,7 +49,7 @@ def functions(text):
         depth, inside, j, first = 0, 0, i, None
         while j < len(lines):
             line = lines[j]
-            if first is None and (inside or re.match(r"^\s*(requires|ensures|ghost)\b", line)):
+            if first is None and (inside or CLAUSE.match(line)):
                 inside += line.count("{") - line.count("}")
             else:
                 if first is None and "{" in line:
@@ -45,38 +61,123 @@ def functions(text):
                     break  # a declaration without a body
             j += 1
         if first is not None:
-            out.append((match.group(1), i + 1, lines[first:j + 1]))
+            out.append((match.group(1), lines[first:j + 1]))
         i = j + 1 if first is not None else i + 1
     return out
 
 
+def calls(name):
+    """Matches a call of the function `name` of the same file, not a method or a function of another module."""
+    return re.compile(rf"(?:(?<![\w.:])|(?<=Self::)|(?<=self\.)){name}(?:::<[^>]*>)?\(")
+
+
+def recursive(bodies):
+    """The names of the functions that can reach themselves through calls inside the file."""
+    reach = {name: {other for other in bodies if calls(other).search(text)} for name, text in bodies.items()}
+    out = set()
+    for name in bodies:
+        seen, todo = set(), list(reach[name])
+        while todo:
+            other = todo.pop()
+            if other not in seen:
+                seen.add(other)
+                todo.extend(reach[other])
+        if name in seen:
+            out.add(name)
+    return out
+
+
 def found(root=ROOT):
-    """Counter of (crate, file, function, "loop" or "recursion")."""
+    """Counter of (crate, file, function, kind)."""
     rows = Counter()
     for path in sorted((root / "rattle").glob("*/src/**/*.rt")):
         crate = path.relative_to(root / "rattle").parts[0]
         if path.name == "main.rt" or crate in LEFT_OUT:
             continue
         file = str(path.relative_to(root / "rattle" / crate))
-        for name, _, body in functions(path.read_text()):
-            for line in body:
-                if LOOP.match(line):
-                    rows[(crate, file, name, "loop")] += 1
-            if any(re.search(rf"(?<![\w.:]){name}\(", line) for line in body[1:]):
-                rows[(crate, file, name, "recursion")] += 1
+        bodies = {}
+        for name, body in functions(path.read_text()):
+            text = "\n".join(body)
+            for kind, count in (("loop", len(LOOP.findall(text))), ("library", len(LIBRARY.findall(text)))):
+                if count:
+                    rows[(crate, file, name, kind)] += count
+            # Without the first line, which may still hold the end of the function's own header.
+            bodies[name] = bodies.get(name, "") + "\n" + "\n".join(body[1:])
+        for name in recursive(bodies):
+            rows[(crate, file, name, "recursion")] += 1
     return rows
 
 
-def main():
+def cells(line):
+    """The cells of one table row. A `\\|` inside a cell is a bar of the text, not the end of the cell."""
+    line = line.strip()
+    if not line.startswith("|"):
+        return []
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+
+
+def listed(text):
+    """(Counter of (crate, file, function, kind), problems) of the table under HEADING."""
+    if HEADING not in text:
+        return Counter(), ["the page has no table of loops"]
+    section = text.split(HEADING, 1)[1].split("\n## ", 1)[0]
+    rows, problems = Counter(), []
+    for line in section.split("\n"):
+        row = cells(line)
+        if len(row) < 5 or row[0] in ("Crate", "") or set(row[0]) <= set("-: "):
+            continue
+        crate, file, function, kind, count = row[0], row[1].strip("`"), row[2].strip("`"), row[3], row[4]
+        key = (crate, file, function, kind)
+        if kind not in KINDS or not count.isdigit() or int(count) < 1:
+            problems.append(f"bad row: {' '.join(key)} {count}")
+            continue
+        if key in rows:
+            problems.append(f"duplicate row: {' '.join(key)}")
+        rows[key] += int(count)
+        if len(row) < 8 or any(not cell for cell in row[5:8]):
+            problems.append(f"row without bounds: {' '.join(key)}")
+    if not rows:
+        problems.append("the table of loops is empty")
+    return rows, problems
+
+
+def compare(in_sources, text):
+    """Lines that say how the sources and the table differ; none when they agree."""
+    rows, lines = listed(text)
+    for key in sorted(set(in_sources) | set(rows)):
+        have, said = in_sources[key], rows[key]
+        if have and not said:
+            lines.append(f"new in the sources: {' '.join(key)} ({have})")
+        elif said and not have:
+            lines.append(f"only in the table: {' '.join(key)} ({said})")
+        elif have != said:
+            lines.append(f"{' '.join(key)}: {have} in the sources, {said} in the table")
+    return lines
+
+
+def totals(rows):
+    count = Counter()
+    for (_, _, _, kind), n in rows.items():
+        count[kind] += n
+    return f"{count['loop']} loops, {count['recursion']} recursive functions, {count['library']} library calls that loop"
+
+
+def main(arguments):
     rows = found()
+    if arguments == ["compare"]:
+        lines = compare(rows, PAGE.read_text())
+        for line in lines:
+            print(line)
+        print(f"{totals(rows)} in the sources; {len(lines)} differences from the table of {PAGE.relative_to(ROOT)}")
+        return 0
+    if arguments:
+        print(__doc__)
+        return 2
     for (crate, file, name, kind), n in sorted(rows.items()):
         print(f"{crate:24s} {file:22s} {name:16s} {kind:10s} {n}")
-    kinds = Counter()
-    for (_, _, _, kind), n in rows.items():
-        kinds[kind] += n
-    print(f"{kinds['loop']} loops, {kinds['recursion']} recursive functions")
+    print(totals(rows))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
