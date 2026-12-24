@@ -7,6 +7,8 @@ rattle_library(
 name = "motion",
 visibility = ["//visibility:public"],
 deps = [
+"//brake",
+"//multi_axis",
 "//position",
 "//position_jerk",
 "//position_jerk_general",
@@ -20,6 +22,60 @@ deps = [
 ],
 )
 
+== rattle/brake/src/motion.rt
+#![dialect(Rattle)]
+use std::marker::Model;
+use crate::check::{ headroom, short_enough };
+use crate::quick::attempt;
+ghost { from RattleFloats.Ieee use Float };
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/brake/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.brake.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
+
+== rattle/motion/src/axes.rt
+#![dialect(Rattle)]
+use multi_axis::solve::{ straight, together, Error as Refusal, Joint };
+use position_jerk::motion::Profile;
+use ramps::input::finite;
+use ramps::nat::{ at_most, constant, decode, minus, sub, times };
+use crate::input::{ Error, Limits };
+use crate::sample::Trajectory;
+ghost { from Rattle.motion.specs.Axes use Near, Planned, Row };
+#[total] pub fn plan_axes<level l>(axes: &[Axis], line: bool) -> Result<Vec<Trajectory>, Error>
+  where l >= 1, logic l
+  ensures planned { Planned axes.now line result }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Axis { pub start: f64, pub target: f64, pub limits: Limits,
+  }
+
+== rattle/motion/src/cycles.rt
+#![dialect(Rattle)]
+use ramps::input::finite;
+use ramps::nat::{ D, at_most, constant, decode, plus, times };
+use crate::input::{ Error, State };
+use crate::sample::{ Trajectory, at, phase, toward, wellformed };
+#[total] pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
+  ensures exact { specs.SampledCycle tr.now count cycle result }
+  ensures bounds { specs.CycleBounds tr.now count cycle result }
+  ensures arrives { specs.CycleArrives tr.now count cycle result }
+#[total] pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
+  ensures { result ≡ true → specs.Ended tr.now count cycle }
+  ensures back { result ≡ false → specs.Underway tr.now count cycle }
+
+== rattle/motion/src/guess.rt
+#![dialect(Rust)]
+use ramps::guess::Lead;
+#[total] pub fn quotient(m: Lead, y: Lead) -> u64
+
 == rattle/motion/src/input.rt
 #![dialect(Rattle)]
 #[derive(Copy, Clone, Drop)] pub enum Control { Position, Velocity, }
@@ -32,9 +88,27 @@ deps = [
 == rattle/motion/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+pub mod axes;
+pub mod cycles;
+mod guess;
 pub mod input;
+mod near;
 pub mod plan;
 pub mod sample;
+pub mod stop;
+
+== rattle/motion/src/near.rt
+#![dialect(Rattle)]
+use ramps::near::{ N, at_most, constant, copy, decode, lead, minus, plus, sub, times };
+use crate::input::State;
+use crate::sample::{ Trajectory, probe, velocity_row };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+#[total] pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+  requires { specs.Wellformed tr.now
+  × specs.Finite (to_bits t) }
+  ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
 
 == rattle/motion/src/plan.rt
 #![dialect(Rattle)]
@@ -50,8 +124,32 @@ use crate::sample::{ Trajectory, below };
 == rattle/motion/src/sample.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
-use ramps::nat::{ D, at_most, constant, decode, minus, plus, ratio, sub, times };
+use ramps::nat::{ D, at_most, constant, decode, lead, minus, plus, sub, times };
 use crate::input::{ Error, State };
+#[total] pub(crate) fn phase(tr: &Trajectory, i: u32) ->(D, bool, D, u32)
+  ensures { specs.phase-is result.0.0 result.1 result.2.0 result.3 (specs.phase tr.now i) }
+  ensures size { (result.0.1 ≤ 4296)
+  × (result.2.1 ≤ 1074) }
+#[total] pub(crate) fn velocity_row(row: u32) -> bool
+  ensures { result ≡ specs.velocity_row row }
+#[total] pub(crate) fn at(tr: &Trajectory, j: &D, t: &D) ->(D, D, D)
+  requires { (j.now.0 ≡ specs.value tr.now.j)
+  × (j.now.1 ≤ 1074)
+  × (t.now.1 ≤ 1074) }
+  ensures { specs.state-is result.0.0 result.1.0 result.2.0 (specs.exact tr.now t.now.0) }
+  ensures size
+    { (result.0.1 ≤ 1125899906842624)
+  × (result.1.1 ≤ 1125899906842624)
+  × (result.2.1 ≤ 1125899906842624) }
+#[total] pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
+  requires { (lo + 1 < hi)
+  × (hi ≤ specs.infinity)
+  × (0 < step)
+  × (step ≤ specs.infinity) }
+  ensures above { lo < result.0 }
+  ensures below { result.0 < hi }
+  ensures positive { 0 < result.1 }
+  ensures bounded { result.1 ≤ specs.infinity }
 #[total] pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
   requires { (lo < hi)
   × (hi ≤ 9218868437227405312) }
@@ -59,6 +157,14 @@ use crate::input::{ Error, State };
   × (y.now.1 ≤ 10000) }
   requires low { specs.Fits lo y.now.0 m.now.0 }
   ensures { specs.Under m.now.0 y.now.0 lo hi result }
+#[total] pub(crate) fn toward(q: &D, y: &D) -> Option<u64>
+  requires { (q.now.1 ≤ 1125899906842624)
+  × (y.now.1 ≤ 10000) }
+  requires positive { specs.Positive y.now.0 }
+  ensures { specs.Rounded y.now.0 q.now.0 result }
+#[total] pub(crate) fn wellformed(tr: &Trajectory) -> bool
+  ensures { result ≡ true → specs.Wellformed tr.now }
+  ensures back { result ≡ false → ¬ (specs.Wellformed tr.now) }
 #[total] pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled tr.now t result }
 #[total] pub fn duration(tr: &Trajectory) -> Result<f64, Error>
@@ -66,6 +172,32 @@ use crate::input::{ Error, State };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Trajectory { pub row: u32, pub flip: u32, pub p0: u64, pub
   v0: u64, pub a0: u64, pub pf: u64, pub vf: u64, pub af: u64, pub j: u64, pub lim: u64, pub w0: u64, pub w1:
   u64, pub w2: u64, pub w3: u64, pub w4: u64, }
+
+== rattle/motion/src/stop.rt
+#![dialect(Rattle)]
+use brake::motion::Profile;
+use ramps::input::{ finite, limit };
+use crate::input::{ Control, Error, Input, Limits, State };
+use crate::plan::plan;
+use crate::sample::Trajectory;
+ghost { from Rattle.motion.specs.Stop use Carried, Halts, Stops, halt as halted };
+#[total] pub fn halt(state: &State, limits: &Limits) -> Input
+  ensures { result ≡ halted state.now limits.now }
+#[total] pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+  where l >= 1, logic l
+  ensures stops { Stops state.now limits.now result }
+  ensures safe { Halts state.now limits.now result }
+
+== rattle/multi_axis/src/solve.rt
+#![dialect(Rattle)]
+use std::marker::Model;
+use crate::guess;
+use position_jerk::motion::{ fastest, run_case, Error as One, Profile };
+use ramps::nat::{ at_most, constant, decode as digits, plus, times, D };
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use ℚ };
+#[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/position/src/motion.rt
 #![dialect(Rattle)]
@@ -138,6 +270,11 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 use ramps::jump::{ closes, jumps, saves, scale };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/ramps/src/guess.rt
+#![dialect(Rust)]
+pub type Lead =
+  (f64, f64, i64);
+
 == rattle/ramps/src/nat.rt
 #![dialect(Rattle)]
 use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
@@ -193,10 +330,722 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 use ramps::jump::{ closes, jumps, saves, scale };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/brake/specs/Lib.antt
+pub mod Motion
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, fits
+from RattleFloats.Rounds use real
+from RattleFloats.Value use IsFinite, fl, least_normal, root_to_round, underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from RattleIntegers.Integer use negsuc, pos
+from Rattle.brake.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, ℕ, ltb, ◌∷◌, []
+from RattleGenerated.Prelude use ◌+◌ as ◌⊞◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊠◌, ◌/◌ as ◌⊘◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+use reals.Rational.Rat as Q
+from native.Rat use ≤_dec
+from std.List use reverse
+from reals.Field.CompleteField use rat
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Magnitude : Float → ℚ → Type 0
+Magnitude x bound =
+  IsFinite x
+  × (abs (val x) ≤ bound)
+abbrev pub magnitude : Float → Prim.Native.Nat.ℕ → Type 0
+magnitude x power =
+  Magnitude x (nat (10 ^ power))
+abbrev pub Nonnegative : Float → Type 0
+Nonnegative x =
+  𝟘 ≤ val x
+abbrev pub Ordered : Float → Float → Type 0
+Ordered x y =
+  val x ≤ val y
+abbrev pub Scaled : Float → Float → Float → Float → Float → Float → Float → Bool → Type 0
+Scaled v0 a0 u c cap am j small =
+  (k : ℚ)
+  × (((small ≡ true)
+  × (k ≡ nat (2 ^ 650)))
+  ⊎ ((small ≡ false)
+  × (k ≡ 𝟙)))
+  × IsFinite cap
+  × (val cap ≡ val am * k)
+  × (val c ≡ abs (val a0) * k)
+  × (((val u ≡ val v0 * k * k)
+  × (val c ≡ val a0 * k))
+  ⊎ ((val u ≡ neg (val v0) * k * k)
+  × (val c ≡ neg (val a0) * k)))
+  × (1 // (2 ^ 850) ≤ abs (val u * val j) + (1 // 2) * (val c * val c))
+abbrev pub compensated : ℚ → ℚ → ℚ
+compensated x y =
+  let a =
+  fl binary64 x in
+  let b =
+  fl binary64 y in
+  let ea =
+  fl binary64 (x - a) in
+  let eb =
+  fl binary64 (y - b) in
+  fl binary64 (fl binary64 (a + b) + fl binary64 (ea + eb))
+abbrev pub Products : Float → Float → Float → Float → Float → Float → Float → Float → Type 0
+Products v c half j p r s e =
+  let x =
+  val v * val j in
+  let y =
+  val c * val half in
+  (val p ≡ fl binary64 x)
+  × (val r ≡ fl binary64 y)
+  × (val s ≡ fl binary64 (fl binary64 x + fl binary64 y))
+  × (val e ≡ fl binary64 (fl binary64 (x - fl binary64 x) + fl binary64 (y - fl binary64 y)))
+abbrev pub RoundedArea : Float → Float → Float → Float → Float → Bool → Type 0
+RoundedArea v c half j q keeps_sign =
+  let x =
+  val v * val j in
+  let y =
+  val c * val half in
+  val q ≡ compensated (cond keeps_sign x (neg x)) y
+abbrev pub exact_area : Float → Float → Float → Bool → ℚ
+exact_area v a j keeps_sign =
+  let x =
+  val v * val j in
+  let y =
+  abs (val a) * (abs (val a) * (1 // 2)) in
+  cond keeps_sign x (neg x) + y
+abbrev pub AreaError : Float → Float → Float → Float → Float → Bool → Type 0
+AreaError v a vm j q keeps_sign =
+  let reference =
+  exact_area v a j keeps_sign in
+  let u =
+  unit_error binary64 in
+  let e =
+  underflow_error binary64 in
+  abs (val q - reference) ≤ nat 3 * u * abs reference + nat 30 * u * u * (val j * val vm) + nat 2000000000 * e
+abbrev pub duration_contraction : ℚ
+duration_contraction =
+  1 // 1 - nat 8 * unit_error binary64
+abbrev pub RampError : ℚ → ℚ → ℚ → Type 0
+RampError shrink expected actual =
+  let e =
+  nat 4000000000 * underflow_error binary64 in
+  (expected - actual ≤ nat 11 * unit_error binary64 * expected + e)
+  × (actual ≤ (1 // 1 - shrink * unit_error binary64) * expected + e)
+abbrev pub RampTimes : Float → Float → Float → Float → Float → Type 0
+RampTimes p b j t1 t3 =
+  RampError (nat 5) (val p - val b) (val j * val t1)
+  × RampError (nat 6) (val p) (val j * val t3)
+  × (val p - val b ≡ 𝟘 → val t1 ≡ 𝟘)
+abbrev Phase : Type 0
+Phase =
+  Float
+  × Float
+abbrev pub Profile : Type 0
+Profile =
+  Phase
+  × Phase
+  × Phase
+  × Phase
+abbrev pub Peak : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Peak q root p b cap j d2 =
+  let s =
+  q - cap * cap in
+  let u =
+  unit_error binary64 in
+  let eta =
+  underflow_error binary64 in
+  let e =
+  nat 5000000000000000000 * eta in
+  ((d2 ≡ 𝟘)
+  × (𝟘 ≤ root)
+  × (root ≤ cap)
+  × (((p ≡ root)
+  × (b ≤ root))
+  ⊎ ((p ≡ b)
+  × (root < b))))
+  ⊎ ((p ≡ cap)
+  × (cap * cap - eta ≤ q)
+  × (𝟘 < s)
+  × (s - (nat 13 * u * s + e) ≤ j * cap * d2)
+  × (j * cap * d2 ≤ (𝟙 - (7 // 2) * u) * s + e))
+  ⊎ ((p ≡ cap)
+  × (d2 ≡ 𝟘)
+  × (cap * cap - eta ≤ q)
+  × (s ≤ eta))
+abbrev pub Mode : Float → Float → Float → Float → Float → Float → Profile → Type 0
+Mode q root p b cap j profile =
+  (((𝟘 < val q)
+  × (val root ≡ fl binary64 (root_to_round (val q))))
+  ⊎ ((val q ≤ 𝟘)
+  × (val root ≡ 𝟘)))
+  × Peak (val q) (val root) (val p) (val b) (val cap) (val j) (val profile.1.0)
+abbrev pub zero : Float
+zero =
+  fin false 0 (pos 0)
+abbrev pub lower_float : Float
+lower_float =
+  fin false 4722366482869645 (negsuc 71)
+abbrev pub upper_float : Float
+upper_float =
+  fin false 1953125 (pos 9)
+abbrev pub lower_limit : ℚ
+lower_limit =
+  val lower_float
+abbrev pub upper_limit : ℚ
+upper_limit =
+  nat 1000000000
+abbrev pub allowed_limit : Float → Type 0
+allowed_limit x =
+  IsFinite x
+  × (lower_limit ≤ val x)
+  × (val x ≤ upper_limit)
+abbrev pub Bounded : Float → Float → Float → Float → Float → Type 0
+Bounded v a vm am j =
+  IsFinite v
+  × IsFinite a
+  × allowed_limit vm
+  × allowed_limit am
+  × allowed_limit j
+  × (abs (val v) ≤ val vm)
+  × (abs (val a) ≤ val am)
+abbrev pub Headroom : Float → Float → Float → Float → Type 0
+Headroom v a vm j =
+  abs (nat 2 * val j * val v + val a * abs (val a)) ≤ nat 2 * val j * val vm
+abbrev pub NoHeadroom : Float → Float → Float → Float → Type 0
+NoHeadroom v a vm j =
+  nat 2 * val j * val vm < abs (nat 2 * val j * val v + val a * abs (val a))
+abbrev pub Room : Float → Float → Float → Float → Type 0
+Room ahead a vm j =
+  val a * val a ≤ nat 2 * val j * (val vm - val ahead)
+abbrev pub NoRoom : Float → Float → Float → Float → Type 0
+NoRoom ahead a vm j =
+  nat 2 * val j * (val vm - val ahead) < val a * val a
+abbrev pub Inputs : Float → Float → Float → Float → Float → Type 0
+Inputs v a vm am j =
+  IsFinite v
+  × IsFinite a
+  × allowed_limit vm
+  × allowed_limit am
+  × allowed_limit j
+  × (abs (val v) ≤ val vm)
+  × (abs (val a) ≤ val am)
+  × Headroom v a vm j
+abbrev pub Below : Float → Float → Float → Type 0
+Below vm am j =
+  (val vm < upper_limit)
+  × (val am < upper_limit)
+  × (val j < upper_limit)
+abbrev pub Valid : Float → Float → Float → Float → Float → Type 0
+Valid v a vm am j =
+  Inputs v a vm am j
+  × Below vm am j
+abbrev phase_finite : Phase → Type 0
+phase_finite p =
+  IsFinite p.0
+  × IsFinite p.1
+abbrev pub Finite : Profile → Type 0
+Finite p =
+  phase_finite p.0
+  × phase_finite p.1
+  × phase_finite p.2
+  × phase_finite p.3
+abbrev pub Empty : Profile → Type 0
+Empty p =
+  p ≡ ((zero, zero), (zero, zero), (zero, zero), (zero, zero))
+abbrev pub Shaped : Float → Profile → Type 0
+Shaped j p =
+  Empty p
+  ⊎ ((p.1.1 ≡ zero)
+  × (p.3 ≡ (zero, zero))
+  × (((p.0.1 ≡ j)
+  × (p.2.1 ≡ RattleFloats.Ieee.neg j))
+  ⊎ ((p.0.1 ≡ RattleFloats.Ieee.neg j)
+  × (p.2.1 ≡ RattleFloats.Ieee.neg (RattleFloats.Ieee.neg j)))))
+abbrev duration : Phase → ℚ
+duration p =
+  val p.0
+abbrev accel : ℚ → ℚ → ℚ → ℚ
+accel a j s =
+  a + j * s
+abbrev velocity : ℚ → ℚ → ℚ → ℚ → ℚ
+velocity v a j s =
+  v + a * s + j * s * s * (1 // 2)
+unfoldable pub finish : (ℚ
+  × ℚ) → Phase → (ℚ
+  × ℚ)
+finish x p =
+  (velocity x.0 x.1 (val p.1) (duration p), accel x.1 (val p.1) (duration p))
+unfoldable pub phase_limits : ℚ → ℚ → ℚ → (ℚ
+  × ℚ) → Phase → Type 0
+phase_limits vm am j x p =
+  let k =
+  val p.1 in
+  let end =
+  finish x p in
+  let turn =
+  neg x.1 / k in
+  (abs k ≤ j)
+  × (abs x.1 ≤ am)
+  × (abs end.1 ≤ am)
+  × (abs x.0 ≤ vm)
+  × (abs end.0 ≤ vm)
+  × (¬ (k ≡ 𝟘) → 𝟘 < turn → turn < duration p → abs (velocity x.0 x.1 k turn) ≤ vm)
+abbrev pub WithinLimits : Float → Float → Float → Float → Float → Profile → Type 0
+WithinLimits v a vm am j p =
+  let x : ℚ
+  × ℚ =
+  (val v, val a) in
+  let x1 =
+  finish x p.0 in
+  let x2 =
+  finish x1 p.1 in
+  let x3 =
+  finish x2 p.2 in
+  phase_limits (val vm) (val am) (val j) x p.0
+  × phase_limits (val vm) (val am) (val j) x1 p.1
+  × phase_limits (val vm) (val am) (val j) x2 p.2
+  × phase_limits (val vm) (val am) (val j) x3 p.3
+abbrev pub Brief : Profile → Type 0
+Brief p =
+  duration p.0 + duration p.1 + duration p.2 + duration p.3 ≤ nat 7000
+abbrev pub Timed : Float → Float → Float → Float → Float → Profile → Type 0
+Timed v a vm am j p =
+  let d1 =
+  duration p.0 in
+  let d2 =
+  duration p.1 in
+  let d3 =
+  duration p.2 in
+  let d4 =
+  duration p.3 in
+  let stop_time =
+  val vm / val am + nat 2 * val am / val j in
+  (𝟘 ≤ d1)
+  × (𝟘 ≤ d2)
+  × (𝟘 ≤ d3)
+  × (𝟘 ≤ d4)
+  × (d1 + d2 + d3 + d4 ≤ stop_time)
+  × (val v ≡ 𝟘 → val a ≡ 𝟘 → (d1 ≡ 𝟘)
+  × (d2 ≡ 𝟘)
+  × (d3 ≡ 𝟘)
+  × (d4 ≡ 𝟘))
+abbrev pub Duration : Float → Float → Float → Float → Float → Profile → Type 0
+Duration v a vm am j p =
+  Timed v a vm am j p
+  × Brief p
+abbrev pub maximum : ℚ → ℚ → ℚ
+maximum x y =
+  elim (≤_dec x y) [inl _ ↦ y
+  | inr _ ↦ x]
+abbrev pub Residual : ℚ → ℚ → ℚ
+Residual k limit =
+  k * unit_error binary64 * limit + nat 4 * underflow_error binary64 * maximum 𝟙 limit
+abbrev pub Rest : Float → Float → Float → Float → Profile → Type 0
+Rest v a vm am p =
+  let final =
+  finish (finish (finish (finish (val v, val a) p.0) p.1) p.2) p.3 in
+  (abs final.0 ≤ Residual (nat 75) (val vm))
+  × (abs final.1 ≤ Residual (nat 22) (val am))
+abbrev pub Stopped : Float → Float → Float → Profile → Type 0
+Stopped v a j p =
+  let u =
+  unit_error binary64 in
+  let eta =
+  underflow_error binary64 in
+  let first =
+  finish (val v, val a) p.0 in
+  let final =
+  finish (finish (finish first p.1) p.2) p.3 in
+  (abs final.0 ≤ nat 75 * u * (abs (val v) + (val a * val a) / (nat 2 * val j)) + nat 4 * eta)
+  × (abs final.1 ≤ nat 12 * u * (abs (val a) + abs first.1) + nat 4 * eta * val j)
+abbrev pub FullJerk : Float → Profile → Type 0
+FullJerk j p =
+  ((duration p.0 ≡ 𝟘)
+  × (duration p.1 ≡ 𝟘)
+  × (duration p.2 ≡ 𝟘)
+  × (duration p.3 ≡ 𝟘))
+  ⊎ (((val p.0.1 ≡ val j)
+  ⊎ (val p.0.1 ≡ neg (val j)))
+  × (val p.1.1 ≡ 𝟘)
+  × (val p.2.1 ≡ neg (val p.0.1))
+  × (duration p.3 ≡ 𝟘))
+abbrev pub Accurate : ℝ → Profile → Type 0
+Accurate best p =
+  let t =
+  rat (duration p.0 + duration p.1 + duration p.2 + duration p.3) in
+  R.◌≤◌ (R.abs (R.◌-◌ t best)) (R.◌+◌ (R.◌*◌ (rat (8 // (2 ^ 52))) best) (rat (4 // (2 ^ 1074))))
+abbrev pub Optimal : Float → Float → Float → Float → Float → Profile → Type 1
+Optimal v0 a0 vm am j p =
+  (best : ℝ)
+  × Motion.IsLeast (real v0) (real a0) (real vm) (real am) (real j) best
+  × R.◌≤◌ best (rat (val vm / val am + nat 2 * val am / val j))
+  × R.◌≤◌ best (rat (nat 7000))
+  × Accurate best p
+  × Brief p
+abbrev pub OnOk : (Profile → Type 0) → Result Profile motion-Error → Type 0
+OnOk P (Ok p) =
+  P p
+OnOk _ (Err _) =
+  Unit
+abbrev pub OnOk1 : (Profile → Type 1) → Result Profile motion-Error → Type 1
+OnOk1 P (Ok p) =
+  P p
+OnOk1 _ (Err _) =
+  Unit
+abbrev pub Decision : Float → Float → Float → Float → Float → Result Profile motion-Error → Type 0
+Decision v a vm am j (Ok _) =
+  Valid v a vm am j
+Decision v a vm am j (Err InvalidInput) =
+  ¬ Valid v a vm am j
+Decision v a vm am j (Err TrajectoryDuration) =
+  Valid v a vm am j
+abbrev pub Refused : Float → Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Refused v a vm am j (Err InvalidInput) =
+  IsFinite v → IsFinite a → allowed_limit vm → allowed_limit am → allowed_limit j → Below vm am j → (T : ℝ) (f
+  : ℝ → ℝ) → ¬ Motion.Stops (real v) (real a) (real vm) (real am) (real j) T f
+Refused _ _ _ _ _ (Err TrajectoryDuration) =
+  Unit
+Refused _ _ _ _ _ (Ok _) =
+  Unit
+abbrev pub Short : Float → Float → Float → Float → Float → Type 1
+Short v a vm am j =
+  (best : ℝ)
+  × Motion.IsLeast (real v) (real a) (real vm) (real am) (real j) best
+  × R.◌≤◌ best (rat (nat 7000))
+abbrev pub Long : Float → Float → Float → Float → Float → Type 1
+Long v a vm am j =
+  (best : ℝ)
+  × Motion.IsLeast (real v) (real a) (real vm) (real am) (real j) best
+  × R.◌<◌ (rat (nat 7000)) best
+abbrev pub TooLong : Float → Float → Float → Float → Float → Result Profile motion-Error → Type 1
+TooLong v a vm am j (Err TrajectoryDuration) =
+  Long v a vm am j
+TooLong _ _ _ _ _ (Err InvalidInput) =
+  Unit
+TooLong _ _ _ _ _ (Ok _) =
+  Unit
+abbrev pub peak_square : ℚ → ℚ → ℚ → ℚ
+peak_square v a j =
+  neg (j * v) + (1 // 2) * (a * a)
+abbrev pub Within : ℚ → ℚ → ℚ → ℚ → Type 0
+Within q b am j =
+  ((q ≤ am * am)
+  × (𝟘 ≤ nat 7000 * j + b)
+  × (nat 4 * q ≤ (nat 7000 * j + b) * (nat 7000 * j + b)))
+  ⊎ ((am * am < q)
+  × (am * am - b * am + q ≤ nat 7000 * j * am))
+abbrev pub Beyond : ℚ → ℚ → ℚ → ℚ → Type 0
+Beyond q b am j =
+  ((q ≤ am * am)
+  × ((nat 7000 * j + b < 𝟘)
+  ⊎ ((nat 7000 * j + b) * (nat 7000 * j + b) < nat 4 * q)))
+  ⊎ ((am * am < q)
+  × (nat 7000 * j * am < am * am - b * am + q))
+abbrev pub Turned : Float → Float → Float → (ℚ → ℚ → Type 0) → Type 0
+Turned v a j P =
+  (x : ℚ)
+  × (y : ℚ)
+  × (((x ≡ val v)
+  × (y ≡ val a))
+  ⊎ ((x ≡ neg (val v))
+  × (y ≡ neg (val a))))
+  × (val j * x + (1 // 2) * (y * abs y) ≤ 𝟘)
+  × P (peak_square x y (val j)) y
+abbrev pub Normal : Float → Type 0
+Normal x =
+  IsFinite x
+  × T (fits binary64 x)
+  × (least_normal binary64 ≤ val x)
+abbrev pub digits : List ℕ → ℕ
+digits [] =
+  0
+digits (x ∷ xs) =
+  digits xs ⊠ 4294967296 ⊞ x
+abbrev pub number : List ℕ → ℕ
+number xs =
+  digits (reverse xs)
+abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
+dyad p n e =
+  Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
+abbrev pub magnitude_of : ℕ → ℚ
+magnitude_of bits =
+  let exp =
+  bits ⊘ (2 ^ 52) in
+  let shift =
+  exp ∸ 1 in
+  let mant =
+  bits ∸ shift ⊠ 2 ^ 52 in
+  (mant ⊠ 2 ^ (shift ∸ 1074)) // (2 ^ (1074 ∸ shift))
+abbrev pub value : ℕ → ℚ
+value bits =
+  cond (ltb bits (2 ^ 63)) (magnitude_of bits) (Q.neg (magnitude_of (bits ∸ 2 ^ 63)))
+abbrev pub units : Float → ℚ
+units x =
+  abs (val x) * nat (2 ^ 650)
+abbrev pub half_of : ℚ → ℚ
+half_of q =
+  q * (1 // 2)
+abbrev pub Landing : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Landing area cap x y vm am j d1 d2 d3 =
+  let u =
+  unit_error binary64 in
+  let p =
+  y + j * d1 in
+  let q =
+  peak_square x y j in
+  let got =
+  p * p + p * (j * d2) in
+  (𝟘 ≤ d1)
+  × (𝟘 ≤ d2)
+  × (𝟘 ≤ d3)
+  × (𝟘 < p)
+  × (p ≤ am)
+  × ((y ≤ 𝟘)
+  ⊎ (y * y ≤ q))
+  × (got - q ≤ area * u * q)
+  × (q - got ≤ area * u * q)
+  × (p - j * d3 ≤ nat 5 * u * p)
+  × (j * d3 - p ≤ nat 5 * u * p)
+  × ((am * (𝟙 - cap * u) ≤ p)
+  ⊎ (q - p * p ≤ (2 // 1000000000) * q))
+  × ((d1 + d2 + d3) * (am * j) ≤ vm * j + nat 2 * am * am)
+  × (d1 + d2 + d3 ≤ nat 7000)
+abbrev pub Lands : Float → Float → Float → Float → Float → Profile → Type 0
+Lands v a vm am j p =
+  (x : ℚ)
+  × (y : ℚ)
+  × (area : ℚ)
+  × (cap : ℚ)
+  × (((p.0.1 ≡ j)
+  × (x ≡ val v)
+  × (y ≡ val a))
+  ⊎ ((p.0.1 ≡ F.neg j)
+  × (x ≡ neg (val v))
+  × (y ≡ neg (val a))))
+  × (p.1.1 ≡ zero)
+  × (p.2.1 ≡ F.neg p.0.1)
+  × (p.3 ≡ (zero, zero))
+  × IsFinite p.0.0
+  × IsFinite p.1.0
+  × IsFinite p.2.0
+  × (𝟘 ≤ area)
+  × (area ≤ nat 8)
+  × (nat 5 ≤ cap)
+  × (area + cap ≤ 154 // 10)
+  × Landing area cap x y (val vm) (val am) (val j) (val p.0.0) (val p.1.0) (val p.2.0)
+abbrev pub OnSome : (Profile → Type 0) → Option Profile → Type 0
+OnSome P (Some p) =
+  P p
+OnSome _ None =
+  Unit
+abbrev pub Reaches : Float → Float → Float → Float → Type 0
+Reaches b d1 am j =
+  val b + val j * val d1 ≤ val am
+abbrev pub Phases : Bool → Float → Float → Float → Float → Profile → Type 0
+Phases up j d1 d2 d3 p =
+  let k =
+  cond up j (F.neg j) in
+  p ≡ ((d1, k), (d2, zero), (d3, F.neg k), (zero, zero))
+abbrev pub Sound : Float → Float → Float → Float → Float → Bool → Float → Float → Float → Type 0
+Sound b q vm am j turns d1 d2 d3 =
+  (1 // (10 ^ 241) ≤ val q)
+  × (val b * val b ≤ nat 200000000000000 * val q)
+  × ((x : ℚ) → abs (val q - peak_square x (val b) (val j)) ≤ (203 // 100) * unit_error binary64 * peak_square x
+  (val b) (val j) + (203 // 100) * unit_error binary64 * unit_error binary64 * (val b * val b) + nat 2000000000
+  * underflow_error binary64 → (turns ≡ true → val b * val b ≤ peak_square x (val b) (val j)) → IsFinite d1
+  × IsFinite d2
+  × IsFinite d3
+  × Landing (78 // 10) (152 // 20) x (val b) (val vm) (val am) (val j) (val d1) (val d2) (val d3))
+
+== rattle/brake/specs/Motion.antt
+from reals.Analysis.Continuous use Uniform
+from reals.Analysis.Derivative use antiderivative
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use In, abs, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤±◌, ◌≤◌
+from std.Path use ◌≡◌
+abbrev pub Stops : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → (ℝ → ℝ) → Type 1
+Stops v0 a0 vMax aMax j T a =
+  (hT : 𝟘 ≤ T)
+  × (ua : Uniform 𝟘 T a)
+  × (a 𝟘 ≡ a0)
+  × (a T ≡ 𝟘)
+  × ((s : ℝ) → In 𝟘 T s → a s ≤± aMax)
+  × ((r s : ℝ) → In 𝟘 T r → In 𝟘 T s → a s - a r ≤± j * abs (s - r))
+  × ((t : ℝ) → In 𝟘 T t → v0 + antiderivative 𝟘 T a hT ua t ≤± vMax)
+  × (v0 + antiderivative 𝟘 T a hT ua T ≡ 𝟘)
+abbrev pub IsLeast : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+IsLeast v0 a0 vMax aMax j best =
+  ((a : ℝ → ℝ)
+  × Stops v0 a0 vMax aMax j best a)
+  × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
+
+== rattle/motion/specs/Axes.antt
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits, sub
+from RattleFloats.Value use IsFinite
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], false, true, ℕ, ⊤, ◌∷◌, ◌%◌, ◌≡◌, ◌<◌, ◌⊎◌
+from Rattle.motion.specs use value, Finite, Zero, Size, Holds, Held4, flag, over, Accelerates, Speeds, Jerks,
+  Scale, Holds-exact, Holds-target, Ends-a, Ends-v, Ends-p-under, Wellformed, a-limit, v-limit, j-limit,
+  a-target, v-target, p-target
+from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput,
+  TrajectoryDuration, sample-Trajectory
+from Rattle.multi_axis.specs use Arrives, JointV, ProfileV, Longest, Straight, Together, mag as joint-mag
+from Rattle.multi_axis.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long
+from std.Bool use cond
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+abbrev pub Near : ℕ → ℕ → ℕ → Type 0
+Near d start target =
+  (d < 18446744073709551616)
+  × Finite d
+  × Finite start
+  × Finite target
+  × Size (value d ⊟ (value target ⊟ value start)) (value (d % 9223372036854775808) ⊠ (1 // (2 ^ 51)))
+abbrev pub Asked : axes-Axis → JointV → Type 0
+Asked a q =
+  ((d : ℕ)
+  × (q.0 ≡ from_bits d)
+  × (d ≡ to_bits (sub binary64 a.target a.start))
+  × Near d (to_bits a.start) (to_bits a.target))
+  × (q.1 ≡ a.limits.v_max)
+  × (q.2 ≡ a.limits.a_max)
+  × (q.3 ≡ a.limits.j_max)
+abbrev pub Asks : List axes-Axis → List JointV → Type 0
+Asks [] [] =
+  ⊤
+Asks [] (q ∷ qs) =
+  ⊥
+Asks (a ∷ as') [] =
+  ⊥
+Asks (a ∷ as') (q ∷ qs) =
+  Asked a q
+  × Asks as' qs
+abbrev pub Unplaced : List axes-Axis → Type 0
+Unplaced [] =
+  ⊥
+Unplaced (a ∷ as') =
+  ((¬ (IsFinite a.start))
+  ⊎ (¬ (IsFinite a.target))
+  ⊎ (¬ (Near (to_bits (sub binary64 a.target a.start)) (to_bits a.start) (to_bits a.target))))
+  ⊎ Unplaced as'
+abbrev pub Solved : Bool → List JointV → Result (List ProfileV) solve-Error → Type 1
+Solved true qs r =
+  Straight qs r
+Solved false qs r =
+  Together qs r
+abbrev pub mirrored : axes-Axis → Bool
+mirrored a =
+  cond (leb (value (to_bits a.start)) (value (to_bits a.target))) false true
+abbrev pub Held-axis : axes-Axis → Type 0
+Held-axis a =
+  T (fits binary64 a.start)
+  × T (fits binary64 a.target)
+  × T (fits binary64 a.limits.v_max)
+  × T (fits binary64 a.limits.a_max)
+  × T (fits binary64 a.limits.j_max)
+abbrev pub Row : axes-Axis → ProfileV → sample-Trajectory → Type 0
+Row a p tr =
+  let k =
+  to_bits p.3 in
+  Held-axis a
+  × Held4 p.0 p.1 p.2 p.3
+  × ((Zero k
+  × Holds tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (to_bits a.limits.j_max) 0 0 0
+  0 0 0)
+  ⊎ ((¬ (Zero k))
+  × Holds tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (k % 9223372036854775808) 0 (
+  to_bits p.0) (to_bits p.1) (to_bits p.2) (to_bits p.0) (to_bits p.1)))
+abbrev pub alone : axes-Axis → input-Input
+alone a =
+  record { control =
+  Position; current =
+  record { p =
+  a.start; v =
+  from_bits 0; a =
+  from_bits 0 }; target =
+  record { p =
+  a.target; v =
+  from_bits 0; a =
+  from_bits 0 }; limits =
+  a.limits;
+}
+abbrev pub reach : ℚ → ℚ
+reach D =
+  (12 // 1000000000) ⊞ (1 // (2 ^ 47)) ⊠ D
+abbrev pub Safe : ℚ → axes-Axis → sample-Trajectory → Type 0
+Safe D a tr =
+  let i =
+  alone a in
+  Scale tr
+  × Accelerates tr (over 5 (2 ^ 53) (a-limit i))
+  × Speeds tr (over 5 (2 ^ 53) (v-limit i))
+  × Jerks tr (j-limit i)
+  × Ends-a tr (a-target i) Q0
+  × Ends-v tr (v-target i) Q0
+  × Ends-p-under tr (p-target i) (reach D)
+  × Holds-exact i tr
+  × Holds-target i tr
+  × Wellformed tr
+abbrev pub own-reach : ℚ → ℚ
+own-reach m =
+  (24 // (2 ^ 53)) ⊠ m ⊞ (1 // (2 ^ 1034))
+abbrev pub Arrived : List axes-Axis → List JointV → List ProfileV → List sample-Trajectory → Type 0
+Arrived [] [] [] [] =
+  ⊤
+Arrived (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) =
+  (Arrives q p
+  × Ends-p-under tr (p-target (alone a)) (own-reach (joint-mag q)))
+  × Arrived as' qs ps trs
+Arrived _ _ _ _ =
+  ⊥
+abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
+Rowed [] [] [] =
+  ⊤
+Rowed (a ∷ as') (p ∷ ps) (tr ∷ trs) =
+  Row a p tr
+  × Rowed as' ps trs
+Rowed _ _ _ =
+  ⊥
+abbrev pub Rows : ℚ → List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
+Rows D [] [] [] =
+  ⊤
+Rows D (a ∷ as') (p ∷ ps) (tr ∷ trs) =
+  (Row a p tr
+  × Safe D a tr)
+  × Rows D as' ps trs
+Rows D _ _ _ =
+  ⊥
+abbrev pub Planned : List axes-Axis → Bool → Result (List sample-Trajectory) input-Error → Type 1
+Planned as' line (Ok trs) =
+  (qs : List JointV)
+  × (ps : List ProfileV)
+  × (D : ℚ)
+  × Asks as' qs
+  × Solved line qs (Ok ps)
+  × Longest qs D
+  × Rows D as' ps trs
+  × Arrived as' qs ps trs
+Planned as' line (Err InvalidInput) =
+  ◌⊎◌ { 0, 1 } (Unplaced as') ((qs : List JointV)
+  × Asks as' qs
+  × Solved line qs (Err Bad))
+Planned as' line (Err TrajectoryDuration) =
+  (qs : List JointV)
+  × Asks as' qs
+  × Solved line qs (Err Long)
+
 == rattle/motion/specs/Lib.antt
+pub mod Axes
+pub mod Stop
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ℕ, ⊤, ◌%◌,
   ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, neg
+from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from std.Bool use cond
@@ -1112,6 +1961,534 @@ Safe i (Ok tr) =
   × Keeps i.control (eqb (to_bits i.limits.j_max) infinity) i tr
 Safe i (Err e) =
   ⊤
+abbrev pub moment : ℕ → ℕ → ℚ
+moment k cycle =
+  (k // (2 ^ 0)) ⊠ value cycle
+abbrev pub SampledCycle : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+SampledCycle tr k cycle (Ok out) =
+  Time (to_bits cycle)
+  × Scale tr
+  × Given out tr (exact tr (moment k (to_bits cycle)))
+  × Wellformed tr
+SampledCycle tr k cycle (Err InvalidInput) =
+  (¬ (Wellformed tr))
+  ⊎ ((¬ (Time (to_bits cycle)))
+  ⊎ ((¬ (Scale tr))
+  ⊎ (Time (to_bits cycle)
+  × Beyond tr (exact tr (moment k (to_bits cycle))))))
+SampledCycle tr k cycle (Err TrajectoryDuration) =
+  ⊥
+abbrev pub Ended : sample-Trajectory → ℕ → Float → Type 0
+Ended tr k cycle =
+  length-of tr ≼ value tr.j ⊠ moment k (to_bits cycle)
+abbrev pub Underway : sample-Trajectory → ℕ → Float → Type 0
+Underway tr k cycle =
+  value tr.j ⊠ moment k (to_bits cycle) ≺ length-of tr
+abbrev pub CycleBounds : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+CycleBounds tr k cycle (Ok out) =
+  ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+  × ((V : ℚ) → Speeds tr V → Unramped tr (moment k (to_bits cycle)) → Size (value (to_bits out.v)) V)
+CycleBounds tr k cycle (Err e) =
+  ⊤
+abbrev pub Fit-target : input-Input → Type 0
+Fit-target i =
+  T (fits binary64 i.target.p)
+  × T (fits binary64 i.target.v)
+  × T (fits binary64 i.target.a)
+abbrev pub CycleArrives : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
+CycleArrives tr k cycle (Ok out) =
+  (i : input-Input) → Fit-target i → Holds-exact i tr → 0 < k → IsFinite cycle → Q0 ≺ val cycle → Ended tr k
+  cycle → (value (to_bits out.a) ≡ a-target i)
+  × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
+  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+CycleArrives tr k cycle (Err e) =
+  ⊤
+
+== rattle/motion/specs/Stop.antt
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌
+from RattleFloats.Ieee use Float, binary64, fits, lt
+from RattleFloats.Value use underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State
+  , input-Limits, sample-Trajectory
+from Rattle.motion.specs use value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting,
+  Ends-a, Ends-v, full, initial, phase
+from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk,
+  Long, Residual, zero, Finite as Sized
+abbrev pub still : input-State
+still =
+  record { p =
+  zero; v =
+  zero; a =
+  zero; }
+abbrev pub halt : input-State → input-Limits → input-Input
+halt s l =
+  record { control =
+  Velocity; current =
+  s; target =
+  still; limits =
+  l; }
+abbrev pub Carried : input-State → input-Limits → Profile → sample-Trajectory → Type 0
+Carried s l q tr =
+  T (fits binary64 q.0.0)
+  × T (fits binary64 q.1.0)
+  × T (fits binary64 q.2.0)
+  × Holds tr 1 (flag (lt q.0.1 zero)) (to_bits s.p) (to_bits s.v) (to_bits s.a) 0 0 0 (to_bits l.j_max) 0 (
+  to_bits q.0.0) (to_bits q.1.0) (to_bits q.2.0) 0 0
+abbrev pub Inside : input-State → input-Limits → Type 0
+Inside s l =
+  Finite (to_bits s.p)
+  × Valid s.v s.a l.v_max l.a_max l.j_max
+abbrev pub Braked : input-State → input-Limits → Profile → Type 1
+Braked s l q =
+  Sized q
+  × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
+  × Duration s.v s.a l.v_max l.a_max l.j_max q
+  × Rest s.v s.a l.v_max l.a_max q
+  × Shaped l.j_max q
+  × Optimal s.v s.a l.v_max l.a_max l.j_max q
+  × Stopped s.v s.a l.j_max q
+  × FullJerk l.j_max q
+abbrev pub Limited : input-Limits → Type 0
+Limited l =
+  Limit (to_bits l.v_max)
+abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Stops s l (Ok tr) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × ((q : Profile)
+  × Braked s l q
+  × Carried s l q tr)) ((¬ (Inside s l))
+  × Planned (halt s l) (Ok tr))
+Stops s l (Err InvalidInput) =
+  ◌⊎◌ { 0, 1 } (¬ (Limited l)) (Limited l
+  × (¬ (Inside s l))
+  × Planned (halt s l) (Err InvalidInput))
+Stops s l (Err TrajectoryDuration) =
+  Limited l
+  × ◌⊎◌ { 1, 1 } (Inside s l
+  × Long s.v s.a l.v_max l.a_max l.j_max) ((¬ (Inside s l))
+  × Planned (halt s l) (Err TrajectoryDuration))
+abbrev pub own-speed : input-State → input-Limits → ℚ
+own-speed s l =
+  abs (val s.v) ⊞ (val s.a ⊠ val s.a) / (nat 2 ⊠ val l.j_max)
+abbrev pub own-acceleration : input-State → sample-Trajectory → ℚ
+own-acceleration s tr =
+  abs (val s.a) ⊞ abs (full (phase tr 0) (initial tr)) .0
+abbrev pub Exactly : input-State → input-Limits → sample-Trajectory → Type 0
+Exactly s l tr =
+  Accelerates tr (value (to_bits l.a_max))
+  × Speeds tr (value (to_bits l.v_max))
+  × Lasting tr (λ T. (T ≼ val l.v_max / val l.a_max ⊞ nat 2 ⊠ val l.a_max / val l.j_max)
+  × (T ≼ nat 7000))
+  × Ends-a tr Q0 (Residual (nat 22) (val l.a_max))
+  × Ends-v tr Q0 (Residual (nat 75) (val l.v_max))
+  × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val
+  l.j_max)
+  × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
+abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Halts s l (Ok tr) =
+  Always (halt s l) tr
+  × (Inside s l → Exactly s l tr)
+Halts s l (Err e) =
+  ⊤
+
+== rattle/multi_axis/specs/Lib.antt
+pub mod Loops
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, fin
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, length, ℕ, ⊤, ◌∷◌, ◌<◌ as ◌<ₙ◌,
+  ◌≤◌ as ◌≤ₙ◌
+from RattleIntegers.Integer use pos
+from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
+from Rattle.position_jerk.specs use Arrives as One-arrives, ExactMotion, Fastest, Inputs as One, Limit, Travel
+  , horizon, unit
+pub from Rattle.position_jerk.specs use value
+from Rattle.position_jerk.specs.Motion use Moves
+use Rattle.position_jerk.specs.Phases as Phases
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, 𝟙, ◌//◌, ◌≤◌, ◌<◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub JointV : Type 0
+JointV =
+  Float
+  × Float
+  × Float
+  × Float
+abbrev pub ProfileV : Type 0
+ProfileV =
+  Float
+  × Float
+  × Float
+  × Float
+abbrev pub Each : { A : Type 0 } → (A → Type 0) → List A → Type 0
+Each P [] =
+  ⊤
+Each P (x ∷ xs) =
+  P x
+  × Each P xs
+abbrev pub Each1 : { A : Type 0 } → (A → Type 1) → List A → Type 1
+Each1 P [] =
+  Lift ⊤
+Each1 P (x ∷ xs) =
+  P x
+  × Each1 P xs
+abbrev pub Any : { A : Type 0 } → (A → Type 0) → List A → Type 0
+Any P [] =
+  ⊥
+Any P (x ∷ xs) =
+  P x
+  ⊎ Any P xs
+abbrev pub Zip : (JointV → ProfileV → Type 0) → List JointV → List ProfileV → Type 0
+Zip P [] [] =
+  ⊤
+Zip P [] (p ∷ ps) =
+  ⊥
+Zip P (q ∷ qs) [] =
+  ⊥
+Zip P (q ∷ qs) (p ∷ ps) =
+  P q p
+  × Zip P qs ps
+abbrev pub Zip1 : (JointV → ProfileV → Type 1) → List JointV → List ProfileV → Type 1
+Zip1 P [] [] =
+  Lift ⊤
+Zip1 P [] (p ∷ ps) =
+  Lift ⊥
+Zip1 P (q ∷ qs) [] =
+  Lift ⊥
+Zip1 P (q ∷ qs) (p ∷ ps) =
+  P q p
+  × Zip1 P qs ps
+abbrev pub nought : ℚ
+nought =
+  𝟘
+abbrev pub ulp : ℚ
+ulp =
+  1 // (2 ^ 52)
+abbrev pub tiny : ℚ
+tiny =
+  1 // (2 ^ 1074)
+abbrev pub eta : ℚ
+eta =
+  1 // (2 ^ 1070)
+abbrev pub grow : ℚ → ℚ
+grow x =
+  Q.◌+◌ (Q.◌*◌ x (Q.◌+◌ 𝟙 ulp)) tiny
+abbrev pub loose : ℚ → ℚ
+loose x =
+  Q.◌*◌ (Q.◌+◌ 𝟙 (Q.◌*◌ (nat 5) unit)) x
+abbrev pub rise : ℚ → ℚ → ℚ
+rise r h =
+  Q.◌*◌ r (Q.◌+◌ r h)
+abbrev pub path : ℚ → ℚ → ℚ → ℚ
+path r h c =
+  Q.◌*◌ (rise r h) (Q.◌+◌ (Q.◌+◌ r r) (Q.◌+◌ h c))
+abbrev pub span : ℚ → ℚ → ℚ → ℚ
+span r h c =
+  Q.◌+◌ (Q.◌+◌ (Q.◌+◌ r r) (Q.◌+◌ r r)) (Q.◌+◌ (Q.◌+◌ h h) c)
+abbrev pub short : ℚ → ℚ
+short D =
+  Q.◌+◌ (11 // 1000000000) (Q.◌*◌ (32 // (2 ^ 53)) D)
+abbrev pub mag : JointV → ℚ
+mag q =
+  abs (val q.0)
+abbrev pub Good-joint : JointV → Type 0
+Good-joint q =
+  IsFinite q.0
+  × Limit q.1
+  × Limit q.2
+  × Limit q.3
+abbrev pub Inputs : List JointV → Type 0
+Inputs qs =
+  (0 <ₙ length qs)
+  × Each Good-joint qs
+abbrev pub Longest : List JointV → ℚ → Type 0
+Longest qs D =
+  Each (λ q. mag q ≤ D) qs
+  × ((D ≡ 𝟘)
+  ⊎ Any (λ q. mag q ≡ D) qs)
+abbrev pub Far : List JointV → Float → Type 0
+Far qs d =
+  IsFinite d
+  × Longest qs (val d)
+abbrev pub Magnitude : Float → Float → Type 0
+Magnitude x m =
+  (val m ≡ abs (val x))
+  × (IsFinite x → IsFinite m)
+  × (IsFinite m → IsFinite x)
+abbrev pub Cap : Type 0
+Cap =
+  (ℚ
+  × ℕ)
+  × (ℚ
+  × ℕ)
+abbrev pub Short : List Cap → Type 0
+Short caps =
+  Each (λ c. (c.0.1 ≤ₙ 20000)
+  × (c.1.1 ≤ₙ 20000)) caps
+abbrev pub Under : ℚ → List Cap → Type 0
+Under x caps =
+  Each (λ c. Q.◌*◌ x c.0.0 ≤ c.1.0) caps
+abbrev pub Short-of : ℚ → ℚ → ℚ → Type 0
+Short-of x a b =
+  Q.◌*◌ x a < b
+abbrev pub Reaches : ℚ → ℚ → ℚ → Type 0
+Reaches x a b =
+  b ≤ Q.◌*◌ x a
+abbrev pub Times : Float → Float → Float → Type 0
+Times r h c =
+  (IsFinite r
+  × IsFinite h
+  × IsFinite c)
+  × (𝟘 ≤ val r)
+  × (𝟘 ≤ val h)
+  × (𝟘 ≤ val c)
+abbrev pub Bounds : JointV → ℚ → ℚ → ℚ → ℚ → Type 0
+Bounds q r h c x =
+  (𝟘 ≤ x)
+  × (x ≤ val q.3)
+  × (Q.◌*◌ x r ≤ loose (val q.2))
+  × (Q.◌*◌ x (rise r h) ≤ loose (val q.1))
+  × (Q.◌*◌ x (path r h c) ≤ mag q)
+  × ((y : ℚ) → 𝟘 ≤ y → y ≤ val q.3 → Q.◌*◌ y r ≤ loose (val q.2) → Q.◌*◌ y (rise r h) ≤ loose (val q.1) → Q.◌*◌
+  y (path r h c) ≤ mag q → y ≤ grow x)
+abbrev pub Jerk : JointV → Float → Float → Float → Float → Type 0
+Jerk q r h c x =
+  IsFinite x
+  × Bounds q (val r) (val h) (val c) (val x)
+abbrev pub Built : JointV → Float → Float → Float → ProfileV → Type 0
+Built q r h c p =
+  (p.0 ≡ r)
+  × (p.1 ≡ h)
+  × (p.2 ≡ c)
+  × IsFinite p.3
+  × (𝟘 ≤ Q.◌*◌ (val p.3) (val q.0))
+  × Bounds q (val r) (val h) (val c) (abs (val p.3))
+abbrev pub limit-of : ℕ → JointV → ℚ
+limit-of zero q =
+  val q.1
+limit-of (suc zero) q =
+  val q.2
+limit-of _ q =
+  val q.3
+abbrev pub Path-end : List JointV → ℚ → Type 0
+Path-end qs D =
+  Longest qs D
+  × (𝟘 < D)
+abbrev pub Path-limit : ℕ → List JointV → ℚ → Float → Type 0
+Path-limit which qs D w =
+  Limit w
+  × Each (λ q. Q.◌*◌ (val w) (mag q) ≤ Q.◌*◌ (limit-of which q) D) qs
+  × Any (λ q. Q.◌*◌ (limit-of which q) D < Q.◌*◌ (grow (val w)) (mag q)) qs
+abbrev pub rest : ProfileV
+rest =
+  (fin false 0 (pos 0), fin false 0 (pos 0), fin false 0 (pos 0), fin false 0 (pos 0))
+abbrev pub Still : List JointV → List ProfileV → Type 0
+Still qs ps =
+  Zip (λ _ p. p ≡ rest) qs ps
+abbrev pub Solved : JointV → ProfileV → Type 1
+Solved q p =
+  (m : Float)
+  × (val m ≡ mag q)
+  × One m q.1 q.2 q.3
+  × Fastest m q.1 q.2 q.3 (Ok p)
+  × One-arrives m q.3 (Ok p)
+abbrev pub dur : ProfileV → ℚ
+dur p =
+  span (val p.0) (val p.1) (val p.2)
+abbrev pub Longer : ProfileV → ℚ → Type 0
+Longer p T =
+  (dur p ≤ T)
+  × (T ≤ horizon)
+abbrev pub Stretchable : Float → ℚ → ℚ → Type 0
+Stretchable x to own =
+  IsFinite x
+  × (𝟘 ≤ val x)
+  × (val x ≤ own)
+  × (𝟘 < own)
+  × (𝟘 < to)
+  × (to ≤ horizon)
+abbrev pub Stretched : Float → ℚ → ℚ → Float → Type 0
+Stretched x to own y =
+  IsFinite y
+  × (𝟘 ≤ val y)
+  × (Q.◌*◌ (val x) to ≤ Q.◌*◌ (val y) own)
+  × (Q.◌*◌ (val y) own ≤ Q.◌+◌ (Q.◌*◌ (Q.◌*◌ (val x) to) (Q.◌+◌ 𝟙 ulp)) (Q.◌*◌ tiny own))
+abbrev pub Slowed : JointV → ProfileV → ℚ → ProfileV → Type 0
+Slowed q p to out =
+  ((out ≡ rest)
+  × (dur p ≡ 𝟘))
+  ⊎ ((𝟘 < dur p)
+  × ((r h c : Float)
+  × Stretched p.0 to (dur p) r
+  × Stretched p.1 to (dur p) h
+  × Stretched p.2 to (dur p) c
+  × Built q r h c out))
+abbrev pub Good : JointV → ℚ → ProfileV → Type 1
+Good q D p =
+  let r =
+  val p.0 in
+  let h =
+  val p.1 in
+  let c =
+  val p.2 in
+  let k =
+  val p.3 in
+  (IsFinite p.0
+  × IsFinite p.1
+  × IsFinite p.2
+  × IsFinite p.3)
+  × (𝟘 ≤ r
+  × 𝟘 ≤ h
+  × 𝟘 ≤ c)
+  × (abs k ≤ val q.3
+  × Q.◌*◌ (abs k) r ≤ loose (val q.2)
+  × Q.◌*◌ (abs k) (Q.◌*◌ r (Q.◌+◌ r h)) ≤ loose (val q.1))
+  × (𝟘 ≤ Q.◌*◌ k (val q.0))
+  × (abs (Travel r h c k) ≤ mag q
+  × abs (Q.◌-◌ (Travel r h c k) (val q.0)) ≤ short D)
+  × (dur p ≤ Q.◌+◌ (Q.◌*◌ horizon (Q.◌+◌ 𝟙 ulp)) eta)
+  × ExactMotion p
+  × Phases.Limits (rat r) (rat h) (rat c) (rat (abs k))
+abbrev pub factor : ℚ
+factor =
+  Q.◌+◌ 𝟙 (20 // (2 ^ 53))
+abbrev pub Within-factor : ProfileV → ℝ → Type 0
+Within-factor p T =
+  R.◌≤◌ (rat (dur p)) (R.◌+◌ (R.◌*◌ (rat factor) T) (rat eta))
+abbrev pub Free : ℝ → JointV → Type 1
+Free T q =
+  (f : ℝ → ℝ)
+  × Moves (rat (mag q)) (rat (val q.1)) (rat (val q.2)) (rat (val q.3)) T f
+abbrev pub OnLine : ℚ → ℝ → (ℝ → ℝ) → JointV → Type 1
+OnLine D T f q =
+  (mag q ≡ 𝟘)
+  ⊎ ((V A J : ℝ)
+  × (R.◌*◌ V (rat (mag q)) ≡ rat (Q.◌*◌ (val q.1) D))
+  × (R.◌*◌ A (rat (mag q)) ≡ rat (Q.◌*◌ (val q.2) D))
+  × (R.◌*◌ J (rat (mag q)) ≡ rat (Q.◌*◌ (val q.3) D))
+  × Moves (rat D) V A J T f)
+abbrev pub Straight-fastest : ℚ → List JointV → ProfileV → Type 1
+Straight-fastest D qs p =
+  (T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) T → Each1 (OnLine D T f) qs → Within-factor p T
+abbrev pub Straight-answer : List JointV → List ProfileV → Type 1
+Straight-answer qs ps =
+  (D : ℚ)
+  × Longest qs D
+  × Zip1 (λ q p. Good q D p) qs ps
+  × ((t : Float
+  × Float
+  × Float)
+  × Each (λ p. (p.0, p.1, p.2) ≡ t) ps)
+  × Each1 (λ p. Straight-fastest D qs p) ps
+  × ((T : ℝ)
+  × (f : ℝ → ℝ)
+  × R.◌≤◌ (rat 𝟘) T
+  × Each1 (OnLine D T f) qs
+  × R.◌≤◌ T (rat horizon))
+  × (D ≡ 𝟘 → Each (λ p. p ≡ rest) ps)
+abbrev pub Straight : List JointV → Result (List ProfileV) solve-Error → Type 1
+Straight qs (Ok ps) =
+  Inputs qs
+  × Straight-answer qs ps
+Straight qs (Err InvalidInput) =
+  Lift (¬ (Inputs qs))
+Straight qs (Err TrajectoryDuration) =
+  Inputs qs
+  × ((D : ℚ)
+  × Longest qs D
+  × ((T : ℝ) (f : ℝ → ℝ) → R.◌≤◌ (rat 𝟘) T → Each1 (OnLine D T f) qs → ¬ (R.◌≤◌ T (rat (Q.◌*◌ horizon (Q.◌-◌ 𝟙
+  ulp))))))
+abbrev pub Together-fastest : List JointV → ProfileV → Type 1
+Together-fastest qs p =
+  (T : ℝ) → Each1 (Free T) qs → Within-factor p T
+abbrev pub Lasts : ℚ → ℚ → JointV → ProfileV → Type 0
+Lasts D T q p =
+  (((p ≡ rest)
+  × (mag q ≤ short D))
+  ⊎ ((T ≤ dur p)
+  × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta)))
+  × (mag q ≡ 𝟘 → p ≡ rest)
+abbrev pub Together-answer : List JointV → List ProfileV → Type 1
+Together-answer qs ps =
+  (D : ℚ)
+  × Longest qs D
+  × Zip1 (λ q p. Good q D p) qs ps
+  × ((T : ℚ)
+  × (𝟘 ≤ T)
+  × (T ≤ horizon)
+  × Zip (Lasts D T) qs ps)
+  × Each1 (λ p. Together-fastest qs p) ps
+  × Each1 (λ q. (T : ℝ)
+  × Free T q
+  × R.◌≤◌ T (rat horizon)) qs
+abbrev pub Together : List JointV → Result (List ProfileV) solve-Error → Type 1
+Together qs (Ok ps) =
+  Inputs qs
+  × Together-answer qs ps
+Together qs (Err InvalidInput) =
+  Lift (¬ (Inputs qs))
+Together qs (Err TrajectoryDuration) =
+  Inputs qs
+  × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
+abbrev pub speck : ℚ
+speck =
+  1 // (2 ^ 1035)
+abbrev pub own-short : ℚ → ℚ
+own-short m =
+  Q.◌+◌ (Q.◌*◌ (17 // (2 ^ 53)) m) speck
+abbrev pub Arrives : JointV → ProfileV → Type 0
+Arrives q p =
+  (abs (Q.◌-◌ (Travel (val p.0) (val p.1) (val p.2) (val p.3)) (val q.0)) ≤ own-short (mag q))
+  × (dur p ≡ 𝟘 → mag q ≡ 𝟘)
+abbrev pub All-arrive : List JointV → Result (List ProfileV) solve-Error → Type 0
+All-arrive qs (Ok ps) =
+  Zip Arrives qs ps
+All-arrive qs (Err _) =
+  ⊤
+
+== rattle/multi_axis/specs/Loops.antt
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, ◌≤◌ as ◌≤ₙ◌
+from RattleFloats.Value use val
+from Rattle.multi_axis.specs use Cap, JointV, ProfileV, Built, Solved, Zip, Zip1, limit-of, mag, Good-joint,
+  dur, Slowed
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌≤◌
+from std.Path use ◌≡◌
+abbrev pub Path-caps : ℕ → ℚ → List JointV → List Cap → Type 0
+Path-caps which D [] [] =
+  ⊤
+Path-caps which D [] (c ∷ cs) =
+  ⊥
+Path-caps which D (q ∷ qs) [] =
+  ⊥
+Path-caps which D (q ∷ qs) (c ∷ cs) =
+  (c.0.0 ≡ mag q)
+  × (c.1.0 ≡ Q.◌*◌ (limit-of which q) D)
+  × (c.0.1 ≤ₙ 20000)
+  × (c.1.1 ≤ₙ 20000)
+  × Path-caps which D qs cs
+abbrev pub Shaped : Float → Float → Float → List JointV → List ProfileV → Type 0
+Shaped r h c qs ps =
+  Zip (λ q p. Good-joint q
+  × Built q r h c p) qs ps
+abbrev pub Slows : ℚ → List JointV → List ProfileV → List ProfileV → Type 0
+Slows to [] [] [] =
+  ⊤
+Slows to (q ∷ qs) (p ∷ ps) (o ∷ os) =
+  Slowed q p to o
+  × Slows to qs ps os
+Slows to _ _ _ =
+  ⊥
 
 == rattle/position/specs/Lib.antt
 pub mod Motion

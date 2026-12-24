@@ -1,0 +1,232 @@
+-- What the online loop promises. The motion itself is stated in motion's specs: `exact tr t` is the
+-- state of the trajectory tr at the time t, over the rationals.
+from RattleGenerated.Prelude use
+    Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌, Lift
+from RattleFloats.Ieee use Float, binary64, eq
+from RattleFloats.Value use IsFinite, fl, val
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Prim.Native.Nat use suc, zero, ◌^◌
+from std.Bool use not
+from reals.Rational.Rat use ℚ, nat, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration,
+    input-State, input-Limits, sample-Trajectory
+from Rattle.motion.specs use
+    value, infinity, Planned, Always, Accelerates, Speeds, Unramped, SampledCycle, Ended, Underway, moment, Size, Holds-exact,
+    At-place, a-target, v-target, p-target
+from Rattle.motion.specs.Stop use halt, Stops, Halts
+from Rattle.controller.types use
+    control-Mode, Idle, Following, Stopping, Released, control-Controller, control-Output
+
+-- ---- When the controller plans.
+
+abbrev pub is-position : input-Control → Bool
+is-position Position = true
+is-position Velocity = false
+
+abbrev pub unlimited : Float → Bool
+unlimited j = eqb (to_bits j) infinity
+
+-- Every field that is not ignored is equal, as a number: the two zeros are equal, and a NaN
+-- equals nothing. Velocity control ignores the target position and v_max, and without a jerk
+-- limit the current acceleration is ignored.
+abbrev pub same : input-Input → input-Input → Bool
+same x y =
+    let position = is-position x.control in
+    let free = unlimited x.limits.j_max in
+    std.Bool.beq position (is-position y.control)
+    && eq x.current.p y.current.p && eq x.current.v y.current.v && (free || eq x.current.a y.current.a)
+    && (not position || eq x.target.p y.target.p) && eq x.target.v y.target.v && eq x.target.a y.target.a
+    && (not position || eq x.limits.v_max y.limits.v_max) && eq x.limits.a_max y.limits.a_max
+    && eq x.limits.j_max y.limits.j_max
+
+-- ---- One cycle.
+
+-- δ is from 1e-6 (its binary64 value) to 1000 seconds.
+abbrev pub Paced : Float → Type 0
+Paced cycle = IsFinite cycle × (4722366482869645 // (2 ^ 72) ≼ val cycle) × (val cycle ≼ nat 1000)
+
+-- The time k·δ, rounded to nearest.
+abbrev pub Clock : ℕ → Float → Float → Type 0
+Clock k cycle t = IsFinite t × (val t ≡ fl binary64 (nat k ⊠ val cycle))
+
+-- The controller after one more cycle that commanded the state s.
+abbrev pub onward : control-Controller → input-State → control-Controller
+onward c s = record {
+    cycle = c.cycle;
+    count = c.count + 1;
+    mode = c.mode;
+    expected = record {
+        control = c.expected.control; current = s; target = c.expected.target; limits = c.expected.limits; };
+    trajectory = c.trajectory;
+  }
+
+-- The next cycle k + 1 of the motion that c holds: its state at the time (k + 1)·δ exactly, each
+-- value rounded toward zero, and whether the motion has ended by then. A cycle time out of range is
+-- refused: `controller` makes no such controller.
+abbrev pub Followed : control-Controller → Bool → Result (control-Output × control-Controller) input-Error → Type 0
+Followed c fresh (Ok (out, next)) =
+    Paced c.cycle × (c.count < 2 ^ 53)
+    × SampledCycle c.trajectory (c.count + 1) c.cycle (Ok out.state)
+    × (out.finished ≡ true → Ended c.trajectory (c.count + 1) c.cycle)
+    × (out.finished ≡ false → Underway c.trajectory (c.count + 1) c.cycle)
+    × (out.new_calculation ≡ fresh)
+    × Clock (c.count + 1) c.cycle out.time
+    × (next ≡ onward c out.state)
+Followed c fresh (Err InvalidInput) =
+    (¬ (Paced c.cycle)) ⊎ ((2 ^ 53 ≤ c.count) ⊎ SampledCycle c.trajectory (c.count + 1) c.cycle (Err InvalidInput))
+Followed c fresh (Err TrajectoryDuration) = ⊥
+
+-- The same for the controller that `update` leaves. An error leaves it as it was.
+abbrev pub Stepped : control-Controller → control-Controller → Bool → control-Controller → Result control-Output input-Error → Type 0
+Stepped old base fresh new (Ok out) = Followed base fresh (Ok (out, new))
+Stepped old base fresh new (Err e) = Followed base fresh (Err e) × (new ≡ old)
+
+-- Whether `update` follows the motion it holds.
+abbrev pub follows-at : control-Mode → control-Controller → input-Input → Bool
+follows-at Idle c i = false
+follows-at Following c i = same c.expected i
+follows-at Stopping c i = true
+follows-at Released c i = false
+
+abbrev pub follows : control-Controller → input-Input → Bool
+follows c i = follows-at c.mode c i
+
+-- The controller that has just planned tr for the input i.
+abbrev pub replanned : control-Controller → input-Input → sample-Trajectory → control-Controller
+replanned c i tr = record {
+    cycle = c.cycle; count = 0; mode = Following; expected = i; trajectory = tr;
+  }
+
+abbrev pub UpdatedAs : Bool → control-Controller → input-Input → control-Controller → Result control-Output input-Error → Type 1
+UpdatedAs true old i new r = Lift (Stepped old old false new r)
+UpdatedAs false old i new r =
+    ◌⊎◌ {1, 1}
+        ((tr : sample-Trajectory) × Planned i (Ok tr) × Stepped old (replanned old i tr) true new r)
+        ((e : input-Error) × Planned i (Err e) × (r ≡ Err e) × (new ≡ old))
+
+-- One call of `update`: it plans exactly when it does not follow, and then restarts the count.
+abbrev pub Updated : control-Controller → input-Input → control-Controller → Result control-Output input-Error → Type 1
+Updated old i new r = UpdatedAs (follows old i) old i new r
+
+-- ---- What holds between the calls.
+
+abbrev pub SoundAt : control-Mode → control-Controller → Type 0
+SoundAt Idle c = ⊤
+SoundAt Following c = Always c.expected c.trajectory
+SoundAt Stopping c = Always c.expected c.trajectory
+SoundAt Released c = Always c.expected c.trajectory
+
+-- The motion held keeps to the limits of the expected input and ends on its target: `Always` in
+-- motion's specs. `controller` makes such a controller, and every call keeps it so.
+abbrev pub Sound : control-Controller → Type 0
+Sound c = Paced c.cycle × SoundAt c.mode c
+
+-- The commanded state keeps to every bound that the motion held keeps to.
+abbrev pub Bounded : control-Controller → Result control-Output input-Error → Type 0
+Bounded c (Ok out) =
+    ((A : ℚ) → Accelerates c.trajectory A → Size (value (to_bits out.state.a)) A)
+    × ((V : ℚ) → Speeds c.trajectory V → Unramped c.trajectory (moment c.count (to_bits c.cycle))
+        → Size (value (to_bits out.state.v)) V)
+Bounded c (Err e) = ⊤
+
+-- A finished motion commands its target: the target acceleration; with none, the target velocity;
+-- and at rest, in position control, the target position.
+abbrev pub Arrives : control-Controller → Result control-Output input-Error → Type 0
+Arrives c (Ok out) =
+    out.finished ≡ true
+    → (value (to_bits out.state.a) ≡ a-target c.expected)
+      × (a-target c.expected ≡ Q0
+         → (value (to_bits out.state.v) ≡ v-target c.expected)
+           × (v-target c.expected ≡ Q0
+              → At-place c.expected.control (value (to_bits out.state.p)) (p-target c.expected)))
+Arrives c (Err e) = ⊤
+
+-- The same of the answer of one cycle, with the controller it leaves.
+abbrev pub Kept : Result (control-Output × control-Controller) input-Error → Type 0
+Kept (Ok (out, next)) = Bounded next (Ok out)
+Kept (Err e) = ⊤
+
+abbrev pub Ending : control-Controller → Result (control-Output × control-Controller) input-Error → Type 0
+Ending c (Ok (out, next)) = Holds-exact c.expected c.trajectory → Arrives next (Ok out)
+Ending c (Err e) = ⊤
+
+-- ---- The other calls.
+
+abbrev pub Built : Float → Result control-Controller input-Error → Type 0
+Built cycle (Ok c) = Paced cycle × (c.cycle ≡ cycle) × (c.count ≡ 0) × (c.mode ≡ Idle)
+Built cycle (Err InvalidInput) = ¬ (Paced cycle)
+Built cycle (Err TrajectoryDuration) = ⊥
+
+-- The controller that has just planned the stop tr.
+abbrev pub stopping : control-Controller → input-Limits → sample-Trajectory → control-Controller
+stopping c l tr = record {
+    cycle = c.cycle; count = 0; mode = Stopping; expected = halt c.expected.current l; trajectory = tr;
+  }
+
+-- A stop from the last commanded state. Without one, or on an error, nothing changes.
+abbrev pub Stopped : control-Controller → input-Limits → control-Controller → Result ⊤ input-Error → Type 1
+Stopped old l new (Ok _) =
+    (old.mode ≢ Idle)
+    × ((tr : sample-Trajectory) × Stops old.expected.current l (Ok tr) × Halts old.expected.current l (Ok tr)
+       × (new ≡ stopping old l tr))
+Stopped old l new (Err e) =
+    (new ≡ old) × ◌⊎◌ {0, 1} ((old.mode ≡ Idle) × (e ≡ InvalidInput))
+        ((old.mode ≢ Idle) × Stops old.expected.current l (Err e))
+
+abbrev pub release-mode : control-Mode → control-Mode
+release-mode Idle = Idle
+release-mode Following = Following
+release-mode Stopping = Released
+release-mode Released = Released
+
+abbrev pub released : control-Controller → control-Controller
+released c = record {
+    cycle = c.cycle; count = c.count; mode = release-mode c.mode; expected = c.expected; trajectory = c.trajectory;
+  }
+
+-- ---- The loop, over any number of cycles.
+
+-- N calls, numbered from 0, that each answer: c n is the controller before call n, i n the input,
+-- out n the answer. The first plans, and every later one follows, as it does for an input that
+-- equals the expected one, or during a stop. (N is given because no loop is endless: `update`
+-- refuses after 2^53 cycles.)
+abbrev pub Loop : ℕ → (ℕ → control-Controller) → (ℕ → input-Input) → (ℕ → control-Output) → Type 1
+Loop N c i out =
+    (0 < N)
+    × ((n : ℕ) → n < N → Updated (c n) (i n) (c (n + 1)) (Ok (out n)))
+    × (follows (c 0) (i 0) ≡ false)
+    × ((n : ℕ) → n + 1 < N → follows (c (n + 1)) (i (n + 1)) ≡ true)
+
+-- The input i with the commanded state s passed back as its current state.
+abbrev pub returned : input-Input → input-State → input-Input
+returned i s = record { control = i.control; current = s; target = i.target; limits = i.limits; }
+
+-- N calls that each answer, where the caller passes the commanded state back and changes nothing else. No
+-- number of the first input that `same` compares is a NaN: only a NaN differs from itself.
+abbrev pub Passed-back : ℕ → (ℕ → control-Controller) → (ℕ → input-Input) → (ℕ → control-Output) → Type 1
+Passed-back N c i out =
+    (0 < N)
+    × ((n : ℕ) → n < N → Updated (c n) (i n) (c (n + 1)) (Ok (out n)))
+    × (follows (c 0) (i 0) ≡ false)
+    × (same (i 0) (i 0) ≡ true)
+    × ((n : ℕ) → n + 1 < N → i (n + 1) ≡ returned (i n) (out n).state)
+
+-- The answer at the time k·δ of the motion tr.
+abbrev pub Answers : sample-Trajectory → ℕ → Float → Bool → control-Output → Type 0
+Answers tr k cycle fresh out =
+    SampledCycle tr k cycle (Ok out.state)
+    × (out.finished ≡ true → Ended tr k cycle) × (out.finished ≡ false → Underway tr k cycle)
+    × (out.new_calculation ≡ fresh) × Clock k cycle out.time
+
+abbrev pub is-first : ℕ → Bool
+is-first zero = true
+is-first (suc n) = false
+
+-- Then all the answers are of one plan for the first input: its samples at δ, 2δ, 3δ, …, with
+-- `finished` from the first k·δ at or past its end on, and only the first call calculates.
+abbrev pub One-motion : ℕ → (ℕ → control-Controller) → (ℕ → input-Input) → (ℕ → control-Output) → Type 1
+One-motion N c i out =
+    (tr : sample-Trajectory) × Planned (i 0) (Ok tr)
+    × ((n : ℕ) → n < N → Answers tr (n + 1) (c 0).cycle (is-first n) (out n))

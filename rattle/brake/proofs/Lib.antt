@@ -2,6 +2,7 @@ pub mod Kinematics
 pub mod Arithmetic
 pub mod Time
 pub mod Stationary
+pub mod Room
 pub mod Velocity
 pub mod Tiny
 pub mod Roundoff
@@ -23,7 +24,7 @@ pub from NatGoals use *
 pub mod Exact
 pub mod Check
 pub mod Landing
-pub mod Arrival
+pub mod Close
 pub mod Steps
 pub mod Fast
 pub mod Accept
@@ -39,16 +40,17 @@ from Rattle.brake.crate.proofs.Nat use push, empty, unshift
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.brake.crate.proofs.Check use
-    check-magnitude-returns-then-x-eq0, check-magnitude-returns, check-exact_headroom-magnitude-a-requires, check-exact_headroom-magnitude-requires, check-exact_headroom-magnitude-2-requires, check-exact_headroom-magnitude-3-requires, check-exact_headroom-magnitude-4-requires, check-headroom-not_nan_mul-bound, check-headroom-not_nan_mul-bound-2, check-headroom-returns-then-bound-square, check-headroom-returns-then-a0-eq0, check-headroom-exact_headroom-requires, check-headroom-returns, check-headroom-returns-clause-back, check-exact_headroom-returns, check-exact_headroom-returns-clause-back, check-within-returns-then-not-at_most-clause-back, check-within-returns, check-within-returns-clause-back, check-exact_short-magnitude-v-requires, check-exact_short-magnitude-a-requires, check-exact_short-magnitude-jerk-requires, check-exact_short-magnitude-requires, check-exact_short-returns
+    check-magnitude-returns-then-x-eq0, check-magnitude-returns, check-headroom-not_nan_mul-bound, check-headroom-not_nan_mul-bound-2, check-headroom-returns-then-bound-square, check-headroom-returns-then-a0-eq0, check-headroom-exact_room-requires, check-headroom-returns, check-headroom-returns-clause-back, check-exact_room-returns, check-exact_room-returns-clause-back, check-within-returns-then-not-at_most-clause-back, check-within-returns, check-within-returns-clause-back, check-exact_short-magnitude-v-requires, check-exact_short-magnitude-a-requires, check-exact_short-magnitude-jerk-requires, check-exact_short-magnitude-requires, check-exact_short-returns
 pub from Rattle.brake.crate.proofs.Quick use
     quick-reaches-returns, quick-attempt-sound-requires, quick-attempt-returns-then-sound,
     quick-attempt-sound-2-requires, quick-attempt-returns-then-sound-2,
     quick-sound-reaches-requires, quick-sound-returns-then-mul-hold, quick-slow-exact-requires,
     quick-slow-returns-then-exact, quick-exact-returns,
+    motion-stop-returns-in-Some-clause-stops, motion-stop-returns-in-Some-clause-full_jerk,
     motion-stop-returns-in-Some-clause-within_limits,
     motion-stop-returns-in-Some-clause-sensible_duration,
     motion-stop-returns-in-Some-clause-reaches_rest, motion-stop-returns-in-Some-clause-optimal,
-    motion-stop-returns-in-Some-clause-stops, motion-stop-returns-in-Some-clause-full_jerk
+    motion-stop-returns-in-Some-clause-shape
 pub from Rattle.brake.crate.proofs.Scale use motion-stop-prove-16
 pub from Rattle.brake.crate.proofs.Modes use motion-stop-prove-17
 pub from Rattle.brake.crate.proofs.Bridge use
@@ -64,6 +66,7 @@ from Rattle.brake.crate.needs use
     motion-check_range-returns-clause-valid-goal, motion-check_range-returns-clause-bounded-goal,
     motion-check_range-returns-clause-strict-goal,
     motion-stop-returns-then-not-check_range-clause-decision-goal,
+    motion-stop-returns-then-not-check_range-clause-refused-goal,
     motion-stop-returns-then-not-check_range-clause-too_long-goal,
     motion-stop-returns-then-not-check_range-clause-safe-goal,
     motion-stop-returns-then-not-check_range-clause-within_limits-goal,
@@ -71,6 +74,7 @@ from Rattle.brake.crate.needs use
     motion-stop-returns-then-not-check_range-clause-reaches_rest-goal,
     motion-stop-returns-then-not-check_range-clause-optimal-goal,
     motion-stop-returns-then-not-headroom-clause-decision-goal,
+    motion-stop-returns-then-not-headroom-clause-refused-goal,
     motion-stop-returns-then-not-headroom-clause-too_long-goal,
     motion-stop-returns-then-not-headroom-clause-safe-goal,
     motion-stop-returns-then-not-headroom-clause-within_limits-goal,
@@ -78,6 +82,7 @@ from Rattle.brake.crate.needs use
     motion-stop-returns-then-not-headroom-clause-reaches_rest-goal,
     motion-stop-returns-then-not-headroom-clause-optimal-goal,
     motion-stop-returns-then-not-short_enough-clause-decision-goal,
+    motion-stop-returns-then-not-short_enough-clause-refused-goal,
     motion-stop-returns-then-not-short_enough-clause-too_long-goal,
     motion-stop-returns-then-not-short_enough-clause-safe-goal,
     motion-stop-returns-then-not-short_enough-clause-within_limits-goal,
@@ -85,6 +90,7 @@ from Rattle.brake.crate.needs use
     motion-stop-returns-then-not-short_enough-clause-reaches_rest-goal,
     motion-stop-returns-then-not-short_enough-clause-optimal-goal,
     motion-stop-returns-then-a0-eq0-clause-decision-goal,
+    motion-stop-returns-then-a0-eq0-clause-refused-goal,
     motion-stop-returns-then-a0-eq0-clause-too_long-goal,
     motion-stop-returns-then-a0-eq0-clause-safe-goal,
     motion-stop-returns-then-a0-eq0-clause-within_limits-goal,
@@ -143,6 +149,7 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat as embed
 use reals.Field.CompleteField as Re
 from reals.Field.FieldLaws use rat-pos
+from Rattle.brake.crate.proofs.Bridge use stoppable
 from Rattle.brake.crate.proofs.Motion use T_pos
 from reals.Rational.Rat use abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
@@ -225,6 +232,12 @@ pub motion-stop-returns-then-not-check_range-clause-decision {𝓁} : motion-sto
 motion-stop-returns-then-not-check_range-clause-decision known =
     λ valid. false≢true (sym known.if-not-check_range.is ∙ known.check_range.ensures.valid valid)
 
+pub motion-stop-returns-then-not-check_range-clause-refused {𝓁} : motion-stop-returns-then-not-check_range-clause-refused-goal {𝓁}
+motion-stop-returns-then-not-check_range-clause-refused known =
+    λ V A VM AM J below T f stop.
+        motion-stop-returns-then-not-check_range-clause-decision {𝓁} known
+            (stoppable _ _ _ _ _ V A VM AM J below T f stop)
+
 pub motion-stop-returns-then-not-check_range-clause-too_long {𝓁} : motion-stop-returns-then-not-check_range-clause-too_long-goal {𝓁}
 motion-stop-returns-then-not-check_range-clause-too_long known = tt
 
@@ -248,8 +261,13 @@ motion-stop-returns-then-not-check_range-clause-optimal known = tt
 pub motion-stop-returns-then-not-headroom-clause-decision {𝓁} : motion-stop-returns-then-not-headroom-clause-decision-goal {𝓁}
 motion-stop-returns-then-not-headroom-clause-decision known =
     λ valid.
-        let short = known.headroom.ensures.back known.if-not-headroom.is in
-        lin (valid.0.7 & short) (reify atom) unfold follows in tt
+        known.headroom.ensures.back known.if-not-headroom.is valid.0.7
+
+pub motion-stop-returns-then-not-headroom-clause-refused {𝓁} : motion-stop-returns-then-not-headroom-clause-refused-goal {𝓁}
+motion-stop-returns-then-not-headroom-clause-refused known =
+    λ V A VM AM J below T f stop.
+        motion-stop-returns-then-not-headroom-clause-decision {𝓁} known
+            (stoppable _ _ _ _ _ V A VM AM J below T f stop)
 
 pub motion-stop-returns-then-not-headroom-clause-too_long {𝓁} : motion-stop-returns-then-not-headroom-clause-too_long-goal {𝓁}
 motion-stop-returns-then-not-headroom-clause-too_long known = tt
@@ -277,6 +295,9 @@ motion-stop-returns-then-not-short_enough-clause-decision known =
         (known.check_range.ensures.bounded known.if-not-check_range.is)
         (known.check_range.ensures.strict known.if-not-check_range.is)
         (known.headroom.ensures.value known.if-not-headroom.is)
+
+pub motion-stop-returns-then-not-short_enough-clause-refused {𝓁} : motion-stop-returns-then-not-short_enough-clause-refused-goal {𝓁}
+motion-stop-returns-then-not-short_enough-clause-refused known = tt
 
 pub motion-stop-returns-then-not-short_enough-clause-too_long {𝓁} : motion-stop-returns-then-not-short_enough-clause-too_long-goal {𝓁}
 motion-stop-returns-then-not-short_enough-clause-too_long known =
@@ -312,6 +333,9 @@ motion-stop-returns-then-a0-eq0-clause-decision known =
         (known.check_range.ensures.bounded known.if-not-check_range.is)
         (known.check_range.ensures.strict known.if-not-check_range.is)
         (known.headroom.ensures.value known.if-not-headroom.is)
+
+pub motion-stop-returns-then-a0-eq0-clause-refused {𝓁} : motion-stop-returns-then-a0-eq0-clause-refused-goal {𝓁}
+motion-stop-returns-then-a0-eq0-clause-refused known = tt
 
 pub motion-stop-returns-then-a0-eq0-clause-too_long {𝓁} : motion-stop-returns-then-a0-eq0-clause-too_long-goal {𝓁}
 motion-stop-returns-then-a0-eq0-clause-too_long known = tt

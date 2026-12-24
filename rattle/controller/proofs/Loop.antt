@@ -1,0 +1,76 @@
+-- The loop without new input returns the samples of one motion: proof obligation 3 of
+-- spec/library-and-online-loop.md, from the contract of `update` alone.
+from RattleGenerated.Prelude use Bool, Err, Ok, ℕ, false, true, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌, Lift
+from Prim.Native.Nat use suc, zero
+from Rattle.motion.types use sample-Trajectory, input-Input, input-Error
+from Rattle.motion.specs use Planned
+from Rattle.controller.types use control-Controller, control-Output
+from Rattle.controller.specs use
+    Followed, Stepped, Updated, UpdatedAs, Loop, Answers, One-motion, is-first, follows, replanned, onward
+from RattleFloats.Ieee use Float
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The controller holds the motion tr after k cycles.
+abbrev Holding : sample-Trajectory → ℕ → Float → control-Controller → Type 0
+Holding tr k δ c = (c.trajectory ≡ tr) × (c.count ≡ k) × (c.cycle ≡ δ)
+
+next : (tr : sample-Trajectory) (k : ℕ) (δ : Float) (c new : control-Controller) (fresh : Bool) (out : control-Output)
+    → Holding tr k δ c → Followed c fresh (Ok (out, new))
+    → Answers tr (k + 1) δ fresh out × Holding tr (k + 1) δ new
+next tr k δ c new fresh out held f =
+    let same = f.7 in
+    let one : Answers c.trajectory (c.count + 1) c.cycle fresh out = (f.2, f.3, f.4, f.5, f.6) in
+    let two = subst (λ t. Answers t (c.count + 1) c.cycle fresh out) held.0 one in
+    let three = subst (λ n. Answers tr (n + 1) c.cycle fresh out) held.1 two in
+    (subst (λ d. Answers tr (k + 1) d fresh out) held.2 three,
+     (ap (λ x. x.trajectory) same ∙ held.0,
+      ap (λ x. x.count) same ∙ ap (λ n. n + 1) held.1,
+      ap (λ x. x.cycle) same ∙ held.2))
+
+began : (old new : control-Controller) (i : input-Input) (out : control-Output)
+    → UpdatedAs false old i new (Ok out)
+    → (tr : sample-Trajectory) × Planned i (Ok tr) × Answers tr 1 old.cycle true out × Holding tr 1 old.cycle new
+began old new i out (inl h) =
+    let base = replanned old i h.0 in
+    let on = next h.0 0 old.cycle base new true out (refl, refl, refl) h.2 in
+    (h.0, h.1, on.0, on.1)
+began old new i out (inr h) = absurd (grind_qf (h.2))
+
+pub one-motion : (N : ℕ) (c : ℕ → control-Controller) (i : ℕ → input-Input) (out : ℕ → control-Output)
+    → Loop N c i out → One-motion N c i out
+one-motion N c i out h =
+    let δ = (c 0).cycle in
+    let first = began (c 0) (c 1) (i 0) (out 0)
+          (subst (λ b. UpdatedAs b (c 0) (i 0) (c 1) (Ok (out 0))) h.2 (h.1 0 h.0)) in
+    let tr = first.0 in
+    let step : (n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
+            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)) =
+        λ n less held.
+            let went = subst (λ b. UpdatedAs b (c (n + 1)) (i (n + 1)) (c (n + 1 + 1)) (Ok (out (n + 1)))) (h.3 n less)
+                  (h.1 (n + 1) less) in
+            next tr (n + 1) δ (c (n + 1)) (c (n + 1 + 1)) false (out (n + 1)) held went.lower in
+    (tr, first.1, answers N tr δ c out first.2 first.3 step)
+  where
+    one-more : (n : ℕ) → n + 1 ≡ suc n
+    one-more n = omega
+
+    holding : (N : ℕ) (tr : sample-Trajectory) (δ : Float) (c : ℕ → control-Controller) (out : ℕ → control-Output)
+        → Holding tr 1 δ (c 1)
+        → ((n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
+            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)))
+        → (n : ℕ) → n < N → Holding tr (n + 1) δ (c (n + 1))
+    holding N tr δ c out base step zero less = base
+    holding N tr δ c out base step (suc n) less =
+        subst (λ m. Holding tr (m + 1) δ (c (m + 1))) (one-more n)
+            (step n omega (holding N tr δ c out base step n omega)).1
+
+    answers : (N : ℕ) (tr : sample-Trajectory) (δ : Float) (c : ℕ → control-Controller) (out : ℕ → control-Output)
+        → Answers tr 1 δ true (out 0) → Holding tr 1 δ (c 1)
+        → ((n : ℕ) → n + 1 < N → Holding tr (n + 1) δ (c (n + 1))
+            → Answers tr (n + 1 + 1) δ false (out (n + 1)) × Holding tr (n + 1 + 1) δ (c (n + 1 + 1)))
+        → (n : ℕ) → n < N → Answers tr (n + 1) δ (is-first n) (out n)
+    answers N tr δ c out base start step zero less = base
+    answers N tr δ c out base start step (suc n) less =
+        subst (λ m. Answers tr (m + 1) δ false (out m)) (one-more n)
+            (step n omega (holding N tr δ c out start step n omega)).0

@@ -46,7 +46,7 @@ published.
 [Both are proved](../../tests/attacks/position_jerk_state/src/lib.rt) against that clause, with the proofs that the new
 clauses refuse them. The second one meets only the `optimal` of before 2026-12-24: `specs.Refused` now names the phases too.
 
-`specs.Rounded` leaves nothing open for one sign. [Only.antt](proofs/Only.antt) proves that two profiles it admits for one
+`specs.Rounded` leaves nothing open for one sign. [Only.antt](../../tests/attacks/position_jerk_state/proofs/Only.antt) proves that two profiles it admits for one
 displacement `e` and one sign are the same words. With different signs the move is exactly the direct ramp, written as the first or as
 the second ramp; then only a hold after a rise that stops below the full acceleration may differ, by at most `2⁻⁵⁰` of that
 rise. So no answer with swapped phases, a wrong sign or a changed rise meets the contract. This needs the exact

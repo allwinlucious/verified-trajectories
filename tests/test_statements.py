@@ -18,7 +18,9 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "ffi")
+OVER = ("motion", "controller", "ffi")
+# The pattern package states things about velocity's `plan` and ramps' search, with their specs and models.
+PATTERN = "determinism_and_steps"
 
 
 class Lock(unittest.TestCase):
@@ -59,7 +61,7 @@ class Lock(unittest.TestCase):
     def test_weakened_bound(self):
         self.edit(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best")
         names, report = self.failing()
-        self.assertEqual(names, {"velocity", *OVER})
+        self.assertEqual(names, {"velocity", PATTERN, *OVER})
         self.assertIn("-  abs (val t - best) ≤ 1 // (2 ^ 51) * best", report)
         self.assertIn("+  abs (val t - best) ≤ 1 // (2 ^ 41) * best", report)
 
@@ -80,15 +82,15 @@ class Lock(unittest.TestCase):
                           "motion")
 
     def test_edited_spec_definition(self):
-        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", *OVER)
+        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", PATTERN, *OVER)
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
                           "ramps", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
-                          "fixed_duration", "moving_axes", *OVER)
+                          "fixed_duration", "moving_axes", "multi_axis", PATTERN, "recovery", *OVER)
 
     def test_edited_model(self):
-        self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")
+        self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity", PATTERN)
 
     def test_other_function_called(self):
         self.assert_fails("rattle/velocity/src/main.rt", "match run_case(", "match motion::plan(", "velocity")

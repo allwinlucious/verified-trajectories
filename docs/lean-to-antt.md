@@ -25,7 +25,7 @@ positive lower bound and `a_min` to a range with a negative upper bound.
 A move that takes more than 7000 s is refused with an error, and the
 optimality clause speaks of the profile that is returned otherwise.
 
-[lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
+[lean/Trajectories/Velocity1D.lean:95-96](../lean/Trajectories/Velocity1D.lean#L95-L96)
 
 ```lean
 theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
@@ -252,7 +252,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
+[lean/Trajectories/PositionJerk1D.lean:722-723](../lean/Trajectories/PositionJerk1D.lean#L722-L723)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -313,9 +313,10 @@ attained minimum with the upper bound from `exists_stop`, so the optimal
 stop itself meets the deadline. For valid inputs the sum of the four
 phase durations is within `8·2⁻⁵²·T* + 4·2⁻¹⁰⁷⁴` of the optimum.
 On the input side, Lean's `0 < vMax`, `0 < aMax` and `0 < j`, `|v0| ≤ vMax`,
-`|a0| ≤ aMax` and `a0 ^ 2 ≤ 2 * j * (vMax - |v0|)` all become
+`|a0| ≤ aMax` and `|v0 + a0 * |a0| / (2 * j)| ≤ vMax` all become
 `specs.Inputs v0 a0 v_max a_max j`, where the limits are also finite and in
-`[1e-6, 1e9)`. `stop` has no `requires`: it returns an error for other inputs,
+`[1e-6, 1e9)`, and the last condition is multiplied by `2 * j`. No other state
+has a stop: `exists_stop_iff` in Lean, and in the contract the clause `refused`. `stop` has no `requires`: it returns an error for other inputs,
 and for a stop longer than `7e3 s`, so `Optimal` holds of every profile it
 does return (`specs.OnOk1`). `Optimal` also bounds `best` and the returned
 duration by `7e3 s`, which the Lean theorem, having no cap, does not.
@@ -324,17 +325,25 @@ duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 
 ```lean
 theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
 ```
 
-[lean/Trajectories/Brake.lean:25-27](../lean/Trajectories/Brake.lean#L25-L27)
+[lean/Trajectories/Brake.lean:26-28](../lean/Trajectories/Brake.lean#L26-L28)
 
 ```lean
 theorem exists_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
-    (ha0 : |a0| ≤ aMax) (hstate : a0 ^ 2 ≤ 2 * j * (vMax - |v0|)) :
+    (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ T a, Stops v0 a0 vMax aMax j T a ∧ T ≤ vMax / aMax + 2 * aMax / j := by
+```
+
+[lean/Trajectories/Brake.lean:514-516](../lean/Trajectories/Brake.lean#L514-L516)
+
+```lean
+theorem exists_stop_iff (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) :
+    (∃ T a, Stops v0 a0 vMax aMax j T a) ↔
+      |v0| ≤ vMax ∧ |a0| ≤ aMax ∧ |v0 + a0 * |a0| / (2 * j)| ≤ vMax := by
 ```
 
 [rattle/brake/specs/Motion.antt:8-22](../rattle/brake/specs/Motion.antt#L8-L22)
@@ -357,7 +366,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:258-270](../rattle/brake/specs/Lib.antt#L258-L270)
+[rattle/brake/specs/Lib.antt:275-287](../rattle/brake/specs/Lib.antt#L275-L287)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -375,7 +384,7 @@ Optimal v0 a0 vm am j p =
     × Brief p
 ```
 
-[rattle/brake/src/motion.rt:69-69](../rattle/brake/src/motion.rt#L69-L69)
+[rattle/brake/src/motion.rt:70-70](../rattle/brake/src/motion.rt#L70-L70)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
@@ -738,6 +747,9 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
 
 Lean minimizes over all admissible accelerations. Its closed time is the
 minimum of the finite set of signed envelope contacts.
+
+The theorem's hypotheses are the `variable … include` lines above it: positive limits `V`, `A`, `J`; `|v0|, |vf| ≤ V`;
+`|a0|, |af| ≤ A`; and the two directional conditions, `|v0 + a0·|a0|/(2J)| ≤ V` and `|vf − af·|af|/(2J)| ≤ V`.
 
 [lean/Trajectories/PositionJerkGeneral1D.lean:531-534](../lean/Trajectories/PositionJerkGeneral1D.lean#L531-L534)
 

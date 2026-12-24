@@ -1,6 +1,6 @@
 # The verified code
 
-Twelve solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
+Thirteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
 (the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
 what the proof covers, how it was tested).
 
@@ -15,6 +15,7 @@ what the proof covers, how it was tested).
 | [`position_state`](../rattle/position_state/), position from any state | `fastest` | [notes](../rattle/position_state/NOTES.md) |
 | [`position_jerk_state`](../rattle/position_jerk_state/), jerk-limited position between moving states | `fastest` | [notes](../rattle/position_jerk_state/NOTES.md) |
 | [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
+| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them (not yet used by the library) | `recover` | [notes](../rattle/recovery/NOTES.md) |
 | [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
 | [`fixed_duration`](../rattle/fixed_duration/), one moving joint in exactly the given duration, zero end accelerations | `fixed` | [notes](../rattle/fixed_duration/NOTES.md) |
 | [`moving_axes`](../rattle/moving_axes/), several moving joints together, zero end accelerations | `moving` | [notes](../rattle/moving_axes/NOTES.md) |
@@ -24,10 +25,11 @@ another trajectory library. Which agent built and which reviewed each crate is i
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
 fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
-`ErrorInvalidInput` instead. All but `brake` are
-a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) and [`ffi`](../rattle/ffi/) are
-the one-axis library over the solvers and its C interface. The contracts of `ffi` say that each C function gives the
-library's answer; that a C caller's pointers are good is assumed.
+`ErrorInvalidInput` instead. Each is
+a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
+the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it, and
+[`ffi`](../rattle/ffi/) the C interface of both. The contracts of `ffi` say that each C function gives the library's
+answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/NOTES.md) is proved
@@ -36,8 +38,8 @@ and relative bounds. [`scurve`](../rattle/scurve/NOTES.md) (jerk-limited velocit
 spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise.
 [`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits
-and with `a0² ≤ 2 j (v_max − |v0|)`, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
+[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: every finite state from which a stop within the
+limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds.
@@ -57,13 +59,19 @@ zero end accelerations, durations at most `7e3 s`, and truthful errors. The comm
 side only: it is at most one binary64 number later than the optimum. It can be earlier, because targets are met within a
 tolerance.
 
+[`recovery`](../rattle/recovery/NOTES.md) is proved against [its spec](../spec/recovery-1dof.md): any finite state,
+limits per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
+zero (`ErrorVelocityRange` otherwise), recoveries of at most `7e3 s`, the stated errors and allowances.
+
 [`multi_axis`](../rattle/multi_axis/NOTES.md) (several axes from rest to rest) is proved against
 [its spec](../spec/multi-axis-rest.md): any finite distances, limits in `[1e-6, 1e9)`, the stated errors, limits,
 target error and least time. Its durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly.
 
 ## How close to the least time
 
-`T` is the returned duration and `T*` the least time of any motion within the limits. Each bound is part of the
+`T` is the duration of the returned profile: its `t` field (`velocity`, `position`, `scurve`), or else the exact sum
+of its phase lengths, a real number that need not be a binary64 one. `T*` is the least time of any motion within the
+limits. Each bound is part of the
 contract of the corresponding solver function (`fastest`; `stop` for `brake`; `together` and `straight` for
 `multi_axis`) for every input it answers, rounding included. For `velocity`, `position` and `scurve` it is proved of
 `fastest`, not of `with_duration`, which returns a motion of the requested duration. For `position`, `run_case` (used
@@ -78,11 +86,39 @@ by the binary and by `plan`) states the same bound for `t = 0`, which asks for t
 | `velocity_state`, `position_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 3·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_state` | `\|T − T*\| ≤ 2⁻⁵² T* + 4·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `position_jerk_general` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
+| `recovery` (`T_r`, the least time back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
 
 For `multi_axis`, `T'` is the duration of any motion of all the axes (`together`), or of any motion on the straight line
 (`straight`). The second term of each bound matters only for durations near the smallest binary64 numbers. The relative
 parts are rounded up.
+
+## How close to the target
+
+The duration bounds above are relative to the least time. This is what the contracts say about where the motion ends. `T` is
+the duration, `v_max` and `a_max` the limits. Where "plus underflow" stands, a term near the smallest binary64 numbers is left
+out. Most contracts bound the end twice: relative to the limits, and relative to the move itself. The second one matters for
+a small move, because the first alone would also permit an answer that does not move.
+
+| Solver | The end, relative to the limits or a fixed length | The end, relative to the move itself |
+|---|---|---|
+| `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` | speed within `3·2⁻⁵³·\|vf − v0\| + 2⁻¹⁰⁰` |
+| `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | none |
+| `scurve` | none | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰`; for a smaller change `full`, `paced` and `measured` say that it moves |
+| `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` | distance within `8·2⁻⁵³·D`, at the full jerk |
+| `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
+| `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
+| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
+| `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
+| `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
+| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | none |
+| `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
+
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`, and
+for `fixed_duration` and `moving_axes` when the move is small beside limit times duration. In the library, `plan_axes` and
+`stop` pass the bounds of the last column on; `plan` states its ends as in the middle column. Wrong programs that met the
+contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
+returned answers, which is evidence, not proof.
 
 ## One contract in words: velocity control
 
@@ -95,8 +131,8 @@ The contract of [`spec/velocity-1dof.md`](../spec/velocity-1dof.md), over IEEE 7
   same bound; and it returns a profile whenever the exact quotient `(vf − v0)/t_f` is within the limits.
 
 The proofs ([`rattle/velocity/proofs/`](../rattle/velocity/proofs/)) bound every rounding, underflow included.
-`bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem carried into
-AnTT: `fastest`'s duration is the least over every real velocity path within the limits (`Motion.fastest_isLeast`),
+`bazel build //...` checks them and builds the binary. The binary also carries the optimality proof, the Lean theorem proved again in
+AnTT (by hand: no AnTT file imports a Lean proof): `fastest`'s duration is the least over every real velocity path within the limits (`Motion.fastest_isLeast`),
 and in floats it is within `2⁻⁵¹·T* + 2⁻¹⁰⁷⁴` of that optimum; `with_duration` succeeds at any `t_f` at or above it.
 On 93,002 cases across the range and 81,079 older cases it meets every guarantee, within 0.92 ulp of the exact
 optimum.

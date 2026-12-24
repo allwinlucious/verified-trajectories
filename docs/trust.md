@@ -1,0 +1,75 @@
+# What you have to trust
+
+The proofs are checked by machine. This page lists what they rest on and what they leave out. A longer list, kept
+outside the repository, is on the
+[wiki](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity).
+
+## The statements
+
+A proof shows that the code meets a statement, not that the statement is the right one.
+
+- **Who wrote them.** AI agents wrote the specs, the Lean theorem statements, the contracts, the checkers, the list of
+  allowed axioms and the CI workflows, as well as the code and the proofs. No human review of them is recorded.
+- **What CI checks about them.** CI fails if a Rattle crate's contracts or spec definitions differ from their record in
+  [`statements/`](../statements/). A change that rewrites the record with them passes: reading that diff is a person's
+  job. The Lean theorem statements have no such record.
+- **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
+  values as defined in Rattle's libraries at the commit pinned in
+  [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
+- **What the statements leave open.** A motion "ends on the target" only [within a stated
+  allowance](verified-code.md#how-close-to-the-target), which for a small move can exceed the move. The limits are
+  stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration` and `moving_axes`.
+  The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
+  and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
+  other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
+  that this bounds the whole motion is not part of their public contract. No running time is proved.
+
+## The step from Lean to Rattle
+
+No solver's proof uses a Lean proof. The nine one-axis solvers that answer a fastest motion each prove that optimum
+again in AnTT, over a definition of a motion in their own specs. `multi_axis` rests on `position_jerk`'s definition and
+theorem, and `moving_axes` on `position_jerk_state`'s definition with a bound on one side only; neither states Lean's
+many-axis theorems again. `fixed_duration` claims no fastest motion and has no Lean theorem for its rows. That the two
+say the same thing is argued in prose ([From Lean to AnTT](lean-to-antt.md)) and checked by no program. A binary's
+guarantee is AnTT's theorem; Lean is a second formalization of the same mathematics.
+
+## The tools
+
+- **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads. No second checker re-checks the
+  compiled proofs.
+- **Rattle and AnTT:** a research preview. [Rattle's threat
+  model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
+  says what a verdict covers: among other things, proofs are about Rattle's intermediate code, so its front end is
+  trusted, and that front end is known to compile some programs differently from how they read. A proved program may
+  still stop for lack of stack or memory.
+- **The compiler binary.** CI uses a prebuilt one, pinned by SHA-256
+  ([`rattle.yml`](../.github/workflows/rattle.yml)). Building it yourself
+  ([how](reproduce.md#the-rattle-binaries)) removes the need to trust that download.
+
+## What no contract covers
+
+- Each program's `main.rt`, which has no contract: reading the arguments, choosing what to call, the end state that it
+  computes for printing, and the printing.
+- The shared library. The solver crates each have a program with a proof verdict; `motion` and `ffi`, the library over
+  them and its C interface, are libraries whose theorems are checked but which no program's verdict covers. The step
+  that joins the crates into `libmotion.so` (`rattle_join`) checks no proof.
+- The C header, the Python wrapper, the Rust declarations a caller writes, the packaging script, and the pointers and
+  structs a caller passes in.
+
+## The machine that runs it
+
+- An x86-64-v3 processor (the proved code uses fused multiply-add) and a Linux kernel as Rattle's model assumes.
+  Nothing checks this at run time.
+- The default floating-point environment: round to nearest, subnormals kept, no traps. A program that links
+  `libmotion.so` and changes it, for example with `-ffast-math`, voids the bounds, and the library does not notice.
+- That a call gives the same bits again is proved for two functions of `velocity` (`plan` and `too_long`: their
+  contracts admit one result per input), follows from the contracts of some others, which give their result
+  outright, and is otherwise tested. That a call ends within a known number of steps is proved for a copy of one
+  search, and the number proved is one that the program reports: that it is the work done is read from the body
+  ([what is proved, assumed and tested](../spec/determinism-and-running-time.md)).
+
+## Evidence that is not proof
+
+CI runs every binary on generated cases and judges the answers in exact arithmetic. The larger figures that the docs
+quote, such as 714,391 cases, come from [runs made by hand](reproduce.md#the-measured-figures), on binaries identified
+by their SHA-256.

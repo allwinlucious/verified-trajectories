@@ -1,12 +1,16 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
-//! The C interface of the motion library: see include/motion.h. Each function converts its
+//! The C interface of the motion library: see include/motion.h and, for the
+//! controller, include/motion_controller.h. Each function converts its
 //! arguments, calls the library and copies the answer out. On an error the output is left as
 //! it was. A null pointer is refused.
 //!
 //! An output may be uninitialized memory, so it is a `MaybeUninit` here. A caller still has to keep
 //! the outputs apart from the inputs: no proof covers what C passes in.
+
+pub mod axes;
+mod online;
 
 use std::alloc::Heap;
 use std::mem::MaybeUninit;
@@ -15,11 +19,13 @@ use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::sample::{Trajectory, duration, sample};
 
+ghost { from Rattle.motion_ffi.specs.Online use Read, asked };
+
 #[global_allocator]
 static HEAP: Heap = Heap;
 
-const OK: u32 = 0;
-const INVALID_INPUT: u32 = 1;
+pub(crate) const OK: u32 = 0;
+pub(crate) const INVALID_INPUT: u32 = 1;
 const TRAJECTORY_DURATION: u32 = 2;
 
 /// `motion_input`: `control` is 0 for position and 1 for velocity.
@@ -33,13 +39,27 @@ pub struct Request {
 }
 
 #[total]
-fn code(error: Error) -> u32
+pub(crate) fn code(error: Error) -> u32
     ensures { result ≡ specs.code error }
 {
     match error {
         Error::InvalidInput => INVALID_INPUT,
         Error::TrajectoryDuration => TRAJECTORY_DURATION,
     }
+}
+
+#[total]
+pub(crate) fn input_of(request: &Request) -> Option<Input>
+    ensures { Read asked request.now result }
+{
+    let control = if request.control == 0 {
+        Control::Position
+    } else if request.control == 1 {
+        Control::Velocity
+    } else {
+        return None;
+    };
+    Some(Input { control, current: request.current, target: request.target, limits: request.limits })
 }
 
 #[total]

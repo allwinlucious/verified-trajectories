@@ -1,0 +1,125 @@
+pub mod Checks
+pub from Rattle.recovery.specs.Checks use Physical, Pinned, Exact, gap
+pub mod Motion
+from RattleGenerated.Prelude use Bool, ◌≡◌, ℕ, ◌+◌, ◌*◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌
+from Rattle.recovery.specs.Motion use Optimal, TooLong
+from Rattle.recovery.types use solve-Error, InvalidInput, VelocityRange, TrajectoryDuration
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, ◌//◌
+from std.Logic use ◌⊎◌
+from std.Bool use true, false
+from RattleGenerated.Prelude use Result, Ok, Err, Lift
+from std.Option use Option, none, some
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+
+pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Finite, Limit
+
+abbrev pub F : ℕ → ℝ
+F x = rat (value x)
+
+-- The ramp, the hold, and whether the ramp rises.
+abbrev pub Profile : Type 0
+Profile = ℕ × ℕ × Bool
+
+-- A negative limit whose size is in [1e-6, 1e9). The lower end is the exact binary64 encoding of 1e-6.
+abbrev pub Lower : ℕ → Type 0
+Lower x =
+    let low = 4722366482869645 // 4722366482869645213696 in
+    (low ≼ Q.neg (value x)) × (Q.neg (value x) ≺ 1000000000 // 1)
+
+-- The valid inputs; anything else is ErrorInvalidInput.
+abbrev pub Inputs : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Inputs v0 a0 vlo vhi alo ahi j =
+    Finite v0 × Finite a0 × Lower vlo × Limit vhi × Lower alo × Limit ahi × Limit j
+
+-- The velocity range holds a ramp from either acceleration limit to zero: 2j (v_max − v_min) is
+-- at least a_max² and a_min². Narrower ranges are ErrorVelocityRange.
+abbrev pub Wide : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Wide vlo vhi alo ahi j =
+    let room = (value j ⊞ value j) ⊠ (value vhi ⊟ value vlo) in
+    (value ahi ⊠ value ahi ≼ room) × (value alo ⊠ value alo ≼ room)
+
+-- The same profile for the state and limits as given, or for their mirror image when the ramp rises.
+abbrev pub Oriented : Bool → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Oriented false lo hi n p j v0 a0 r h = Physical lo hi n p j v0 a0 r h × Pinned lo hi n p j v0 a0 r h
+Oriented true lo hi n p j v0 a0 r h =
+    Physical (neg hi) (neg lo) (neg p) (neg n) j (neg v0) (neg a0) r h
+    × Pinned (neg hi) (neg lo) (neg p) (neg n) j (neg v0) (neg a0) r h
+
+abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Safe v0 a0 vlo vhi alo ahi j q =
+    Finite q.0 × Finite q.1
+    × Oriented q.2 (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) (F q.0) (F q.1)
+
+abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest v0 a0 vlo vhi alo ahi j q =
+    Optimal (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) (F q.0 ⊡ F q.1)
+
+-- The least duration of a recovery is above 7000 s.
+abbrev pub Refused : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Refused v0 a0 vlo vhi alo ahi j = TooLong (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0)
+
+abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile solve-Error → Type 1
+Answer v0 a0 vlo vhi alo ahi j (Ok q) =
+    Inputs v0 a0 vlo vhi alo ahi j × Wide vlo vhi alo ahi j
+    × Safe v0 a0 vlo vhi alo ahi j q × Fastest v0 a0 vlo vhi alo ahi j q
+Answer v0 a0 vlo vhi alo ahi j (Err InvalidInput) = Lift (¬ (Inputs v0 a0 vlo vhi alo ahi j))
+Answer v0 a0 vlo vhi alo ahi j (Err VelocityRange) =
+    Lift (Inputs v0 a0 vlo vhi alo ahi j × (¬ (Wide vlo vhi alo ahi j)))
+Answer v0 a0 vlo vhi alo ahi j (Err TrajectoryDuration) =
+    Inputs v0 a0 vlo vhi alo ahi j × Wide vlo vhi alo ahi j × Refused v0 a0 vlo vhi alo ahi j
+
+-- What the program decides with exact numbers. They are those of the state (v, a), the velocity
+-- limits lo and hi, the acceleration limits n and p and the jerk j, or of their mirror image.
+
+-- An answer of `descend`: the phases are too long, or they are not and are good.
+abbrev pub Outcome : Type 0 → Type 0 → ((ℕ × ℕ) → Type 0) → Option (ℕ × ℕ) → Type 0
+Outcome short long good none = long
+Outcome short long good (some q) = short × good q
+
+-- The recovery starts with a falling acceleration.
+abbrev pub Falls : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Falls v a hi n p j =
+    let w = (j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    (p ≺ a) ⊎ ((n ≼ a) × (a ≼ p) × (((Q.𝟘 ≼ a) × (Q.𝟘 ≺ w)) ⊎ ((a ≺ Q.𝟘) × (hi ≺ v))))
+
+-- It does not: nothing is above its limit, though the acceleration may be below.
+abbrev pub Stays : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Stays v a hi n p j =
+    let w = (j ⊞ j) ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    (a ≼ p) × ((a ≺ n) ⊎ ((Q.𝟘 ≼ a) × (w ≼ Q.𝟘)) ⊎ ((a ≺ Q.𝟘) × (v ≼ hi)))
+
+-- One ramp through zero that ends on hi, or a ramp to n and a hold there until the velocity is hi.
+abbrev pub Through : ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ) → Type 0
+Through v a hi n j r =
+    let jj = j ⊞ j in
+    let w = jj ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let m = Q.neg n in
+    let jm = jj ⊠ m in
+    let rest = w ⊟ n ⊠ n in
+    let held = (m ⊞ m) ⊠ (a ⊟ n) ⊞ rest in
+    let room = (7000 // 1) ⊠ j ⊟ a in
+    ((w ≼ n ⊠ n) × Outcome ((Q.𝟘 ≼ room) × (w ≼ room ⊠ room)) ((room ≺ Q.𝟘) ⊎ (room ⊠ room ≺ w))
+      (λ q. Bracket (Q.neg a) j w true 0 top q.0 × (q.1 ≡ 0)) r)
+    ⊎ ((n ⊠ n ≺ w) × Outcome (held ≼ (7000 // 1) ⊠ jm) ((7000 // 1) ⊠ jm ≺ held)
+      (λ q. Bracket n j a false 0 top q.0 × Bracket Q.𝟘 jm rest false 0 top q.1) r)
+
+-- The four shapes of a falling recovery, the exact test of 7000 s in each, and the two words.
+abbrev pub Fallen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ) → Type 0
+Fallen v a lo hi n p j r =
+    let jj = j ⊞ j in
+    let s = (7000 // 1) ⊠ j in
+    let w = jj ⊠ (v ⊟ hi) ⊞ a ⊠ a in
+    let u = jj ⊠ (v ⊟ lo) ⊞ a ⊠ a ⊟ p ⊠ p in
+    let jp = jj ⊠ p in
+    let steep = (p ⊞ p) ⊠ (a ⊟ p) ⊟ u in
+    ((p ≺ a) × (u ≼ Q.𝟘) × Outcome (steep ≼ (7000 // 1) ⊠ jp) ((7000 // 1) ⊠ jp ≺ steep)
+      (λ q. Bracket p j a false 0 top q.0 × Bracket Q.𝟘 jp (Q.neg u) false 0 top q.1) r)
+    ⊎ ((p ≺ a) × (Q.𝟘 ≺ u) × (w ≼ Q.𝟘) × Outcome (a ⊟ p ≼ s) (s ≺ a ⊟ p)
+      (λ q. Bracket p j a false 0 top q.0 × (q.1 ≡ 0)) r)
+    ⊎ ((p ≺ a) × (Q.𝟘 ≺ u) × (Q.𝟘 ≺ w) × Through v a hi n j r)
+    ⊎ ((a ≼ p) × Through v a hi n j r)

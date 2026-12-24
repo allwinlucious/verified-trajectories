@@ -1,0 +1,487 @@
+-- brake's profile, carried to the motion that a trajectory stands for: within the limits at every
+-- time, not only where the phases meet, and at rest from the end on.
+from RattleGenerated.Prelude use ThisTarget
+mod Braking ⦃this_target : ThisTarget⦄ where
+
+from Rattle.motion.crate.needs use stop-stop-returns-in-Ok-clause-safe-goal, stop-stop-returns-in-Ok-clause-stops-goal
+from RattleGenerated.Prelude use Err, Ok, Bool, List, ℕ, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.types use sample-Trajectory, input-State, input-Limits, input-Input, Velocity, Position
+from Rattle.motion.specs use
+    Finite, Limit, value, Size, Phase, State3, advance, sign, enter, full, first, last, flag, jerking, still, initial, reached,
+    length-of, Scale, Accelerates, Speeds, Jerks, Lasting, Ends-a, Ends-v, Holds-exact, Holds-target, Always, over, phase,
+    a-limit, j-limit
+from Rattle.motion.specs.Stop use halt, Inside, Limited, Carried, Exactly, own-acceleration, own-speed
+from Rattle.brake.specs use
+    Profile, Valid, Decision, OnOk, WithinLimits, Duration, Rest, Shaped, Stopped, FullJerk, Optimal, OnOk1, phase_limits, finish, lower_limit, zero,
+    Residual, Finite as Sized
+from Rattle.motion.crate.proofs.Quad use Leg, leap, leap-none, leg-none, along, lands, speed, side
+from Rattle.motion.crate.proofs.Path use
+    phases, Lengths, Along, Jerky, run, sum, stills, idle, idle-run, idle-lengths, idle-jerky, at-row, length-is,
+    jerks, cancel
+from Rattle.motion.crate.proofs.Finish use
+    accelerations, velocities, holds-exact, holds-target, wider-accelerates, grown
+from Rattle.motion.crate.proofs.Floats use from-abs
+from Rattle.motion.crate.proofs.Jerk use ramp-first
+from Rattle.motion.crate.proofs.Knots use way, unit, none-unit, scale-size
+from Rattle.motion.crate.proofs.Words use value-to_bits, zero-word
+from Rattle.motion.crate.proofs.Formed use built, flag-small, good-finite, zero-finite
+from Rattle.core.specs.Numbers.F64 use to_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Proofs.FloatOps use lt_iff, neg_val
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, underflow_error, unit_error, val
+from RattleTriples.Tests use T
+from native.Rat use total, mul-inv, mul-pos, ≤_antisymm
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, abs, computes, inv, nat, neg as qneg, 𝟘 as Q0, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- brake's facts of one phase.
+
+zz : Q0 ≼ Q0
+zz = lin tt (reify atom) unfold follows in tt
+
+leg-of : (V A J : ℚ) (x : ℚ × ℚ) (p : Float × Float) → phase_limits V A J x p → Q0 ≼ val p.0
+    → Leg V A x (val p.1) (val p.0) × (finish x p ≡ leap x (val p.1) (val p.0))
+unfolding finish phase_limits
+leg-of V A J x p h some =
+    let k = val p.1 in
+    let D = val p.0 in
+    let v-is : x.0 ⊞ x.1 ⊠ D ⊞ k ⊠ D ⊠ D ⊠ (1 // 2) ≡ (leap x k D).0 = ring (reify atom) (unfold alike in tt) in
+    let same : finish x p ≡ leap x k D = λ n. (v-is n, x.1 ⊞ k ⊠ D) in
+    let turn : (t : ℚ) → Q0 ≺ t → t ≺ D → x.1 ⊞ k ⊠ t ≡ Q0 → Size (speed x.1 k x.0 t) V =
+        λ t after before level.
+            let still' : k ≡ Q0 → Size (speed x.1 k x.0 t) V =
+                λ none.
+                    let flat : x.1 ≡ Q0 =
+                        ring (reify atom) (unfold alike in tt) ∙ ap (λ z. x.1 ⊞ z ⊠ t) (sym none) ∙ level in
+                    let is : speed x.1 k x.0 t ≡ x.0 =
+                        ap (λ z. x.0 ⊞ z ⊠ t ⊞ (1 // 2) ⊠ (k ⊠ (t ⊠ t))) flat
+                        ∙ ap (λ z. x.0 ⊞ Q0 ⊠ t ⊞ (1 // 2) ⊠ (z ⊠ (t ⊠ t))) none
+                        ∙ ring (reify atom) (unfold alike in tt) in
+                    subst (λ z. Size z V) (sym is) (from-abs x.0 V h.3) in
+            let moving : ¬ (k ≡ Q0) → Size (speed x.1 k x.0 t) V =
+                λ some'.
+                    let flip : qneg x.1 ≡ k ⊠ t =
+                        ring (reify atom) (unfold alike in tt) ∙ ap (λ z. k ⊠ t ⊟ z) level
+                        ∙ ring (reify atom) (unfold alike in tt) in
+                    let is : qneg x.1 / k ≡ t =
+                        ap (λ z. z ⊠ inv k) flip
+                        ∙ ring (reify atom) (unfold alike in tt)
+                        ∙ ap (λ z. t ⊠ z) (mul-inv k some') ∙ ring (reify atom) (unfold alike in tt) in
+                    let got = h.5 some' (subst (λ z. Q0 ≺ z) (sym is) after) (subst (λ z. z ≺ D) (sym is) before) in
+                    let v : x.0 ⊞ x.1 ⊠ (qneg x.1 / k) ⊞ k ⊠ (qneg x.1 / k) ⊠ (qneg x.1 / k) ⊠ (1 // 2)
+                            ≡ speed x.1 k x.0 t =
+                        ap (λ z. x.0 ⊞ x.1 ⊠ z ⊞ k ⊠ z ⊠ z ⊠ (1 // 2)) is ∙ ring (reify atom) (unfold alike in tt) in
+                    from-abs _ V (subst (λ z. abs z ≼ V) v got) in
+            elim (side k Q0) [
+              | inl low ↦
+                elim (side Q0 k) [
+                  | inl high ↦ still' (≤_antisymm _ _ low high)
+                  | inr less ↦ moving (λ none. less (subst (λ z. Q0 ≼ z) (sym none) zz))
+                ]
+              | inr more ↦ moving (λ none. more (subst (λ z. z ≼ Q0) (sym none) zz))
+            ] in
+    ((some, from-abs _ A h.1, subst (λ y. Size y.1 A) same (from-abs _ A h.2), from-abs _ V h.3,
+      subst (λ y. Size y.0 V) same (from-abs _ V h.4), turn),
+     same)
+
+-- ---- The three phases, with the jerks ε J, 0 and -ε J.
+
+abbrev pub Chain : ℚ → ℚ → ℚ × ℚ → ℚ × ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Chain V A x y K1 D1 K2 D2 K3 D3 =
+    Leg V A x K1 D1 × Leg V A (leap x K1 D1) K2 D2 × Leg V A (leap (leap x K1 D1) K2 D2) K3 D3
+    × (leap (leap (leap x K1 D1) K2 D2) K3 D3 ≡ y)
+
+-- The jerks with the sign that `flip` tells.
+abbrev pub Turned : Float → Bool → Type 0
+Turned j1 down = F.lt j1 zero ≡ down
+
+zero-val : val zero ≡ Q0
+unfolding val computes
+zero-val = refl
+
+-- With no phases at all, the jerks can be any.
+none-chain : (V A : ℚ) (x : ℚ × ℚ) (K1 K2 K3 D1 D2 D3 : ℚ) → D1 ≡ Q0 → D2 ≡ Q0 → D3 ≡ Q0
+    → Size x.1 A → Size x.0 V → Chain V A x x K1 D1 K2 D2 K3 D3
+none-chain V A x K1 K2 K3 D1 D2 D3 n1 n2 n3 acc vel =
+    let one : leap x K1 D1 ≡ x = leap-none x K1 D1 n1 in
+    let two : leap (leap x K1 D1) K2 D2 ≡ x = leap-none (leap x K1 D1) K2 D2 n2 ∙ one in
+    let three : leap (leap (leap x K1 D1) K2 D2) K3 D3 ≡ x = leap-none _ K3 D3 n3 ∙ two in
+    (leg-none V A x K1 D1 n1 acc vel,
+     subst (λ y. Leg V A y K2 D2) (sym one) (leg-none V A x K2 D2 n2 acc vel),
+     subst (λ y. Leg V A y K3 D3) (sym two) (leg-none V A x K3 D3 n3 acc vel),
+     three)
+
+pub chained : (V A : ℚ) (j : Float) (x : ℚ × ℚ) (q : Profile) → IsFinite j → Q0 ≺ val j → Shaped j q
+    → phase_limits V A (val j) x q.0 → phase_limits V A (val j) (finish x q.0) q.1
+    → phase_limits V A (val j) (finish (finish x q.0) q.1) q.2
+    → Q0 ≼ val q.0.0 → Q0 ≼ val q.1.0 → Q0 ≼ val q.2.0
+    → let J = val j in
+      (down : Bool) × Turned q.0.1 down
+      × Chain V A x (finish (finish (finish x q.0) q.1) q.2)
+          (way down ⊠ J) (val q.0.0) (Q0 ⊠ J) (val q.1.0) (qneg (way down) ⊠ J) (val q.2.0)
+      × (finish x q.0 ≡ leap x (way down ⊠ J) (val q.0.0))
+chained V A j x q fine pos shape h1 h2 h3 s1 s2 s3 =
+    let J = val j in
+    let r1 = leg-of V A J x q.0 h1 s1 in
+    let x1 = finish x q.0 in
+    let r2 = leg-of V A J x1 q.1 h2 s2 in
+    let x2 = finish x1 q.1 in
+    let r3 = leg-of V A J x2 q.2 h3 s3 in
+    let D1 = val q.0.0 in
+    let D2 = val q.1.0 in
+    let D3 = val q.2.0 in
+    let k1 = val q.0.1 in
+    let k2 = val q.1.1 in
+    let k3 = val q.2.1 in
+    let goal = finish x2 q.2 in
+    let e2 : finish (leap x k1 D1) q.1 ≡ leap (leap x k1 D1) k2 D2 =
+        subst (λ y. finish y q.1 ≡ leap y k2 D2) r1.1 r2.1 in
+    let to2 : x2 ≡ leap (leap x k1 D1) k2 D2 = r2.1 ∙ ap (λ y. leap y k2 D2) r1.1 in
+    let plain : Chain V A x goal k1 D1 k2 D2 k3 D3 =
+        (r1.0, subst (λ y. Leg V A y k2 D2) r1.1 r2.0, subst (λ y. Leg V A y k3 D3) to2 r3.0,
+         ap (λ y. leap y k3 D3) (sym to2) ∙ sym r3.1) in
+    let change : (K1 K2 K3 : ℚ) → k1 ≡ K1 → k2 ≡ K2 → k3 ≡ K3 → Chain V A x goal K1 D1 K2 D2 K3 D3 =
+        λ K1 K2 K3 p1 p2 p3.
+            subst (λ k. Chain V A x goal K1 D1 K2 D2 k D3) p3
+                (subst (λ k. Chain V A x goal K1 D1 k D2 k3 D3) p2
+                    (subst (λ k. Chain V A x goal k D1 k2 D2 k3 D3) p1 plain)) in
+    let minus-j = neg_val j fine in
+    let minus-minus = neg_val (F.neg j) minus-j.0 in
+    elim shape [
+      | inl none ↦
+        let at : (f : Profile → Float) → f q ≡ f ((zero, zero), (zero, zero), (zero, zero), (zero, zero)) =
+            λ f. ap f none in
+        let n1 : D1 ≡ Q0 = ap val (at (λ p. p.0.0)) ∙ zero-val in
+        let n2 : D2 ≡ Q0 = ap val (at (λ p. p.1.0)) ∙ zero-val in
+        let n3 : D3 ≡ Q0 = ap val (at (λ p. p.2.0)) ∙ zero-val in
+        let ends : goal ≡ x =
+            r3.1 ∙ leap-none _ k3 D3 n3 ∙ r2.1 ∙ leap-none _ k2 D2 n2 ∙ r1.1 ∙ leap-none _ k1 D1 n1 in
+        (false, ap (λ z. F.lt z zero) (at (λ p. p.0.1)) ∙ refl,
+         subst (λ y. Chain V A x y (way false ⊠ J) D1 (Q0 ⊠ J) D2 (qneg (way false) ⊠ J) D3) (sym ends)
+            (none-chain V A x _ _ _ D1 D2 D3 n1 n2 n3 r1.0.1 r1.0.3),
+         r1.1 ∙ leap-none x k1 D1 n1 ∙ sym (leap-none x (way false ⊠ J) D1 n1))
+      | inr some ↦
+        let two : k2 ≡ Q0 ⊠ J = ap val some.0 ∙ zero-val ∙ ring (reify atom) (unfold alike in tt) in
+        let first-is : (K1 : ℚ) → k1 ≡ K1 → x1 ≡ leap x K1 D1 = λ K1 p. r1.1 ∙ ap (λ k. leap x k D1) p in
+        elim some.2 [
+          | inl up ↦
+            let one : k1 ≡ way false ⊠ J = ap val up.0 ∙ ring (reify atom) (unfold alike in tt) in
+            let not-less : F.lt q.0.1 zero ≡ false =
+                ap (λ z. F.lt z zero) up.0
+                ∙ not-true (F.lt j zero) (λ less.
+                    subst (λ z. val j ≺ z) zero-val ((lt_iff j zero fine tt).0 (subst T (sym less) tt))
+                        (total J Q0 pos)) in
+            (false, not-less,
+             change _ _ _ one two (ap val up.1 ∙ minus-j.1 ∙ ring (reify atom) (unfold alike in tt)), first-is _ one)
+          | inr down ↦
+            let one : k1 ≡ way true ⊠ J = ap val down.0 ∙ minus-j.1 ∙ ring (reify atom) (unfold alike in tt) in
+            let less : F.lt q.0.1 zero ≡ true =
+                ap (λ z. F.lt z zero) down.0
+                ∙ true_of_T _ ((lt_iff (F.neg j) zero minus-j.0 tt).1
+                    (λ back. pos (lin (back & zero-val & minus-j.1) (reify atom) unfold follows in tt))) in
+            (true, less,
+             change _ _ _ one two
+                (ap val down.1 ∙ minus-minus.1 ∙ ap qneg minus-j.1 ∙ ring (reify atom) (unfold alike in tt)),
+             first-is _ one)
+        ]
+    ]
+  where
+    not-true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+    not-true std.Bool.true h = absurd (h refl)
+    not-true std.Bool.false h = refl
+
+-- ---- The phases of motion.
+
+abbrev pub Within : ℚ → ℚ → State3 → Type 0
+Within A W s = Size s.0 A × Size s.1 W
+
+-- The state of motion that stands for the velocity and acceleration x.
+abbrev pub Stands : ℚ → ℚ × ℚ → State3 → Type 0
+Stands J x s = (s.0 ≡ x.1) × (s.1 ≡ J ⊠ x.0)
+
+spread : (J : ℚ) (x : ℚ × ℚ) (s : State3) → Stands J x s → s ≡ (x.1, J ⊠ x.0, s.2)
+spread J x s h = λ n. (h.0 n, h.1 n, s.2)
+
+pub over-one : (k J : ℚ) (x : ℚ × ℚ) (D : ℚ) (jerk : ℕ) (s : State3) → sign jerk ≡ k → Stands J x s
+    → Stands J (leap x (k ⊠ J) D) (full (jerking (J ⊠ D) jerk) s)
+over-one k J x D jerk s is h =
+    let path : full (jerking (J ⊠ D) jerk) s
+            ≡ ((leap x (k ⊠ J) D).1, J ⊠ (leap x (k ⊠ J) D).0, (advance k (J ⊠ D) (x.1, J ⊠ x.0, s.2)).2) =
+        (λ n. advance (is n) (J ⊠ D) (spread J x s h n)) ∙ lands k J x s.2 D in
+    (ap (λ y. y.0) path, ap (λ y. y.1) path)
+
+pub along-one : (k J : ℚ) (x : ℚ × ℚ) (V A D : ℚ) (jerk : ℕ) (s : State3) → Q0 ≺ J → sign jerk ≡ k
+    → Stands J x s → Leg V A x (k ⊠ J) D
+    → (l : ℚ) → Q0 ≼ l → l ≼ J ⊠ D → Within A (J ⊠ V) (advance (sign jerk) l (enter (jerking (J ⊠ D) jerk) s))
+along-one k J x V A D jerk s pos is h leg l low high =
+    let path : advance (sign jerk) l s ≡ advance k l (x.1, J ⊠ x.0, s.2) =
+        λ n. advance (is n) l (spread J x s h n) in
+    subst (Within A (J ⊠ V)) (sym path)
+        (along k J x s.2 V A D pos leg l low high)
+
+along-map : (P Q : State3 → Type 0) → ((s : State3) → P s → Q s) → (ps : List Phase) (s : State3)
+    → Along P ps s → Along Q ps s
+along-map P Q f [] s h = tt
+along-map P Q f (p ∷ ps) s h = (λ l low high. f _ (h.0 l low high), along-map P Q f ps (full p s) h.1)
+
+abbrev pub three : ℚ → ℚ → ℚ → ℚ → sample-Trajectory → List Phase
+three J D1 D2 D3 tr =
+    jerking (J ⊠ D1) (first tr) ∷ jerking (J ⊠ D2) 0 ∷ jerking (J ⊠ D3) (last tr) ∷ stills 4
+
+pub ride : (J V A : ℚ) (x y : ℚ × ℚ) (D1 D2 D3 : ℚ) (down : Bool) (tr : sample-Trajectory)
+    → Q0 ≺ J → tr.flip ≡ flag down → Stands J x (initial tr)
+    → Chain V A x y (way down ⊠ J) D1 (Q0 ⊠ J) D2 (qneg (way down) ⊠ J) D3
+    → Along (Within A (J ⊠ V)) (three J D1 D2 D3 tr) (initial tr)
+      × Stands J y (run (three J D1 D2 D3 tr) (initial tr))
+ride J V A x y D1 D2 D3 down tr pos flip start chain =
+    let ε = way down in
+    let signs = ramp-first down tr flip in
+    let s0 = initial tr in
+    let p1 = jerking (J ⊠ D1) (first tr) in
+    let p2 = jerking (J ⊠ D2) 0 in
+    let p3 = jerking (J ⊠ D3) (last tr) in
+    let x1 = leap x (ε ⊠ J) D1 in
+    let x2 = leap x1 (Q0 ⊠ J) D2 in
+    let x3 = leap x2 (qneg ε ⊠ J) D3 in
+    let s1 = full p1 s0 in
+    let s2 = full p2 s1 in
+    let s3 = full p3 s2 in
+    let t1 : Stands J x1 s1 = over-one ε J x D1 (first tr) s0 signs.0 start in
+    let t2 : Stands J x2 s2 = over-one Q0 J x1 D2 0 s1 refl t1 in
+    let t3 : Stands J x3 s3 = over-one (qneg ε) J x2 D3 (last tr) s2 signs.1 t2 in
+    let c3 : Leg V A x2 (qneg ε ⊠ J) D3 = chain.2 in
+    let last-in : Within A (J ⊠ V) s3 =
+        (subst (λ z. Size z A) (sym t3.0) c3.2,
+         subst (λ z. Size z (J ⊠ V)) (sym t3.1) (scale-size _ V J (total J Q0 pos) c3.4)) in
+    let ended : run (three J D1 D2 D3 tr) s0 ≡ s3 = idle-run 4 s3 in
+    ((along-one ε J x V A D1 (first tr) s0 pos signs.0 start chain.0,
+      (along-one Q0 J x1 V A D2 0 s1 pos refl t1 chain.1,
+       (along-one (qneg ε) J x2 V A D3 (last tr) s2 pos signs.1 t2 c3,
+        idle (Within A (J ⊠ V)) 4 s3 last-in))),
+     (ap (λ s. s.0) ended ∙ t3.0 ∙ ap (λ z. z.1) chain.3,
+      ap (λ s. s.1) ended ∙ t3.1 ∙ ap (λ z. J ⊠ z.0) chain.3))
+
+-- ---- What the stop keeps to.
+
+zero-fits : T (F.fits binary64 zero)
+unfolding F.fits
+zero-fits = tt
+
+limit-value : lower_limit ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+limit-value = refl
+
+limit-positive : (x : ℚ) → lower_limit ≼ x → Q0 ≺ x
+limit-positive x lower back = lin (lower & limit-value & back) (reify atom) unfold follows in tt
+
+-- The zero of the target.
+target-zero : value (to_bits zero) ≡ Q0
+target-zero = value-to_bits zero tt zero-fits ∙ zero-val
+
+velocity-position : Velocity ≡ Position → ⊥
+velocity-position h = grind_qf
+
+abbrev pub FitState : input-State → Type 0
+FitState s = T (F.fits binary64 s.p) × T (F.fits binary64 s.v) × T (F.fits binary64 s.a)
+
+abbrev pub FitLimits : input-Limits → Type 0
+FitLimits l = T (F.fits binary64 l.v_max) × T (F.fits binary64 l.a_max) × T (F.fits binary64 l.j_max)
+
+pub braked : (s : input-State) (l : input-Limits) (q : Profile) (tr : sample-Trajectory)
+    → Finite (to_bits s.p) → FitState s → FitLimits l → Valid s.v s.a l.v_max l.a_max l.j_max
+    → Sized q → WithinLimits s.v s.a l.v_max l.a_max l.j_max q → Duration s.v s.a l.v_max l.a_max l.j_max q
+    → Rest s.v s.a l.v_max l.a_max q → Stopped s.v s.a l.j_max q → Shaped l.j_max q → Carried s l q tr
+    → Always (halt s l) tr × Exactly s l tr
+braked s l q tr place fs fl valid sized within took rest stopped shape car =
+    let i = halt s l in
+    let input = valid.0 in
+    let j = l.j_max in
+    let V' = val l.v_max in
+    let A' = val l.a_max in
+    let V = value (to_bits l.v_max) in
+    let A = value (to_bits l.a_max) in
+    let V-is : V ≡ V' = value-to_bits l.v_max input.2.0 fl.0 in
+    let A-is : A ≡ A' = value-to_bits l.a_max input.3.0 fl.1 in
+    let J-is : value (to_bits j) ≡ val j = value-to_bits j input.4.0 fl.2 in
+    let hold = car.3 in
+    let J = value tr.j in
+    let j-is : J ≡ val j = ap value hold.8 ∙ J-is in
+    let j-pos : Q0 ≺ val j = limit-positive (val j) input.4.1 in
+    let Jpos : Q0 ≺ J = subst (λ z. Q0 ≺ z) (sym j-is) j-pos in
+    let J0 : Q0 ≼ J = total J Q0 Jpos in
+    let V0 : Q0 ≼ V' = total V' Q0 (limit-positive V' input.2.1) in
+    let A0 : Q0 ≼ A' = total A' Q0 (limit-positive A' input.3.1) in
+    let timed = took.0 in
+    let brief = took.1 in
+    let D1 = val q.0.0 in
+    let D2 = val q.1.0 in
+    let D3 = val q.2.0 in
+    let x : ℚ × ℚ = (val s.v, val s.a) in
+    let y = finish (finish (finish x q.0) q.1) q.2 in
+    let c = chained V' A' j x q input.4.0 j-pos shape within.0 within.1 within.2 timed.0 timed.1 timed.2 in
+    let down = c.0 in
+    let ε = way down in
+    let chain : Chain V A x y (ε ⊠ J) D1 (Q0 ⊠ J) D2 (qneg ε ⊠ J) D3 =
+        subst (λ k. Chain V A x y (ε ⊠ k) D1 (Q0 ⊠ k) D2 (qneg ε ⊠ k) D3) (sym j-is)
+            (subst (λ b. Chain b A x y (ε ⊠ val j) D1 (Q0 ⊠ val j) D2 (qneg ε ⊠ val j) D3) (sym V-is)
+                (subst (λ b. Chain V' b x y (ε ⊠ val j) D1 (Q0 ⊠ val j) D2 (qneg ε ⊠ val j) D3) (sym A-is) c.2)) in
+    let flip : tr.flip ≡ flag down = hold.1 ∙ ap flag c.1 in
+    let v0-is : value tr.v0 ≡ val s.v = ap value hold.3 ∙ value-to_bits s.v input.0 fs.1 in
+    let a0-is : value tr.a0 ≡ val s.a = ap value hold.4 ∙ value-to_bits s.a input.1 fs.2 in
+    let start : Stands J x (initial tr) = (a0-is, ap (λ z. J ⊠ z) v0-is) in
+    let found = ride J V A x y D1 D2 D3 down tr Jpos flip start chain in
+    let d1-is : value tr.w0 ≡ D1 = ap value hold.10 ∙ value-to_bits q.0.0 sized.0.0 car.0 in
+    let d2-is : value tr.w1 ≡ D2 = ap value hold.11 ∙ value-to_bits q.1.0 sized.1.0 car.1 in
+    let d3-is : value tr.w2 ≡ D3 = ap value hold.12 ∙ value-to_bits q.2.0 sized.2.0 car.2 in
+    let L = three J D1 D2 D3 tr in
+    let is : phases tr ≡ L =
+        at-row tr 1 hold.0
+        ∙ (λ n. jerking (J ⊠ d1-is n) (first tr) ∷ jerking (J ⊠ d2-is n) 0 ∷ jerking (J ⊠ d3-is n) (last tr) ∷ stills 4) in
+    let scale : Scale tr = Jpos in
+    let L1 : Q0 ≼ J ⊠ D1 = lin (J0 ✕ timed.0) (reify atom) unfold follows in tt in
+    let L2 : Q0 ≼ J ⊠ D2 = lin (J0 ✕ timed.1) (reify atom) unfold follows in tt in
+    let L3 : Q0 ≼ J ⊠ D3 = lin (J0 ✕ timed.2) (reify atom) unfold follows in tt in
+    let lengths : Lengths (phases tr) = subst Lengths (sym is) (L1, (L2, (L3, idle-lengths 4))) in
+    let signs = ramp-first down tr flip in
+    let u = unit down in
+    let k1 : Size (sign (first tr)) (1 // 1) = subst (λ z. Size z (1 // 1)) (sym signs.0) u in
+    let k3 : Size (sign (last tr)) (1 // 1) =
+        subst (λ z. Size z (1 // 1)) (sym signs.1)
+            (lin u.1 (reify atom) unfold follows in tt, lin u.0 (reify atom) unfold follows in tt) in
+    let jerky : Jerky (phases tr) =
+        subst Jerky (sym is) (refl, L1, k1, (refl, L2, none-unit, (refl, L3, k3, idle-jerky 4))) in
+    let ways : Along (Within A (J ⊠ V)) (phases tr) (initial tr) =
+        subst (λ ps. Along (Within A (J ⊠ V)) ps (initial tr)) (sym is) found.0 in
+    let af-is : value tr.af ≡ Q0 = ap value hold.7 ∙ zero-word in
+    let vf-is : value tr.vf ≡ Q0 = ap value hold.6 ∙ zero-word in
+    let A0' : Q0 ≼ A = subst (λ z. Q0 ≼ z) (sym A-is) A0 in
+    let V0' : Q0 ≼ V = subst (λ z. Q0 ≼ z) (sym V-is) V0 in
+    let none : (b : ℚ) → Q0 ≼ b → Size Q0 b =
+        λ b h. (lin h (reify atom) unfold follows in tt, h) in
+    let acc : Accelerates tr A =
+        accelerations tr A scale (along-map _ _ (λ (s : State3) (h : Within A (J ⊠ V) s). h.0) (phases tr) (initial tr) ways)
+            (subst (λ z. Size z A) (sym a0-is) chain.0.1)
+            (subst (λ z. Size z A) (sym af-is) (none A A0')) in
+    let vel : Speeds tr V =
+        velocities tr V scale (along-map _ _ (λ (s : State3) (h : Within A (J ⊠ V) s). h.1) (phases tr) (initial tr) ways)
+            (subst (λ z. Size z V) (sym v0-is) chain.0.3)
+            (subst (λ z. Size z V) (sym vf-is) (none V V0')) in
+    let jerk : Jerks tr (j-limit i) =
+        jerks tr (j-limit i) Jpos (lin (ap value hold.8) (reify atom) unfold follows in tt) jerky in
+    let exact-is : Holds-exact i tr =
+        holds-exact i tr scale lengths (af-is ∙ sym target-zero) (vf-is ∙ sym target-zero)
+            (λ c. absurd (velocity-position c)) in
+    let targets : Holds-target i tr = holds-target i tr scale exact-is zero-fits zero-fits zero-fits in
+    let room : A ≼ over 2 (10 ^ 12) A = grown A (2 // (10 ^ 12)) A0' (lin tt (reify atom) unfold follows in tt) in
+    -- the end
+    let end : Stands J y (reached tr) = subst (λ ps. Stands J y (run ps (initial tr))) (sym is) found.1 in
+    let last-none : finish y q.3 ≡ y =
+        (leg-of V' A' (val j) y q.3 within.3 timed.3).1 ∙ leap-none y _ _ (ap (λ p. val p.0) (closing shape) ∙ zero-val) in
+    let v-end : Size y.0 (Residual (nat 75) V') =
+        from-abs _ _ (subst (λ z. abs z.0 ≼ Residual (nat 75) V') last-none rest.0) in
+    let a-end : Size y.1 (Residual (nat 22) A') =
+        from-abs _ _ (subst (λ z. abs z.1 ≼ Residual (nat 22) A') last-none rest.1) in
+    let ends-a : Ends-a tr Q0 (Residual (nat 22) A') =
+        subst (λ z. Size z (Residual (nat 22) A'))
+            (sym (ap (λ z. z ⊟ Q0) end.0 ∙ ring (reify atom) (unfold alike in tt))) a-end in
+    let ends-v : Ends-v tr Q0 (Residual (nat 75) V') =
+        subst (λ z. Size z (J ⊠ Residual (nat 75) V'))
+            (sym (ap (λ z. z ⊟ J ⊠ Q0) end.1 ∙ ring (reify atom) (unfold alike in tt)))
+            (scale-size _ (Residual (nat 75) V') J J0 v-end) in
+    -- the same end, measured by the stop itself
+    let own-V = nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64 in
+    let own-A = nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val j in
+    let one : Stands J (leap x (ε ⊠ J) D1) (full (jerking (J ⊠ D1) (first tr)) (initial tr)) =
+        over-one ε J x D1 (first tr) (initial tr) signs.0 start in
+    let peak : (finish x q.0).1 ≡ (full (phase tr 0) (initial tr)).0 =
+        ap (λ z. z.1) (c.3 ∙ ap (λ k. leap x (ε ⊠ k) D1) (sym j-is)) ∙ sym one.0
+        ∙ ap (λ ps. (full (leading ps) (initial tr)).0) (sym is) in
+    let v-own : Size y.0 own-V = from-abs _ _ (subst (λ z. abs z.0 ≼ own-V) last-none stopped.0) in
+    let a-own : Size y.1 own-A =
+        from-abs _ _ (subst (λ z. abs z.1 ≼ own-A) last-none
+          (subst (λ w. abs (finish y q.3).1
+                    ≼ nat 12 ⊠ unit_error binary64 ⊠ (abs (val s.a) ⊞ abs w) ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val j)
+             peak stopped.1)) in
+    let ends-a-own : Ends-a tr Q0 own-A =
+        subst (λ z. Size z own-A) (sym (ap (λ z. z ⊟ Q0) end.0 ∙ ring (reify atom) (unfold alike in tt))) a-own in
+    let ends-v-own : Ends-v tr Q0 own-V =
+        subst (λ z. Size z (J ⊠ own-V)) (sym (ap (λ z. z ⊟ J ⊠ Q0) end.1 ∙ ring (reify atom) (unfold alike in tt)))
+            (scale-size _ own-V J J0 v-own) in
+    let lasting : Lasting tr (λ T'. (T' ≼ V' / A' ⊞ nat 2 ⊠ A' / val j) × (T' ≼ nat 7000)) =
+        λ T' h.
+            let total-is : length-of tr ≡ J ⊠ (D1 ⊞ D2 ⊞ D3) =
+                length-is tr ∙ ap sum is ∙ ring (reify atom) (unfold alike in tt) in
+            let same : J ⊠ T' ≡ J ⊠ (D1 ⊞ D2 ⊞ D3) = h ∙ total-is in
+            let less : T' ≼ D1 ⊞ D2 ⊞ D3 = cancel T' _ J Jpos (lin same (reify atom) unfold follows in tt) in
+            (lin (less & timed.4 & timed.3) (reify atom) unfold follows in tt,
+             lin (less & brief & timed.3) (reify atom) unfold follows in tt) in
+    let whole =
+        built tr 1 (flag (F.lt q.0.1 zero)) (to_bits s.p) (to_bits s.v) (to_bits s.a) 0 0 0 (to_bits j) 0
+            (to_bits q.0.0) (to_bits q.1.0) (to_bits q.2.0) 0 0 hold omega (flag-small _)
+            place (good-finite s.v input.0 fs.1) (good-finite s.a input.1 fs.2) zero-finite zero-finite zero-finite
+            (good-finite j input.4.0 fl.2) zero-finite
+            (good-finite q.0.0 sized.0.0 car.0) (good-finite q.1.0 sized.1.0 car.1) (good-finite q.2.0 sized.2.0 car.2)
+            zero-finite zero-finite in
+    ((scale, wider-accelerates tr A _ acc room, λ c. absurd (velocity-position c), λ _. jerk, exact-is, targets, whole),
+     (acc, vel, lasting, ends-a, ends-v, ends-a-own, ends-v-own))
+  where
+    leading : List Phase → Phase
+    leading [] = still
+    leading (p ∷ _) = p
+
+    closing : Shaped l.j_max q → q.3 ≡ (zero, zero)
+    closing (inl none) = ap (λ p. p.3) none
+    closing (inr some) = some.1
+
+-- ---- The goals of `stop`.
+
+pub stop-stop-returns-in-Ok-clause-safe {𝓁} : stop-stop-returns-in-Ok-clause-safe-goal {𝓁}
+stop-stop-returns-in-Ok-clause-safe k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let q = k.in-Ok.field-0 in
+    let tr = k.braking.result in
+    let e = k.stop.ensures in
+    let is = k.in-Ok.is in
+    let valid = subst (Decision s.v s.a l.v_max l.a_max l.j_max) is e.decision in
+    let inside : Inside s l = (subst Finite k.to_bits-2.ensures.value (k.finite.ensures.value k.if-finite.is), valid) in
+    let sized = subst (OnOk Sized) is e.safe in
+    let within = subst (OnOk (WithinLimits s.v s.a l.v_max l.a_max l.j_max)) is e.within_limits in
+    let timed = subst (OnOk (Duration s.v s.a l.v_max l.a_max l.j_max)) is e.sensible_duration in
+    let rest = subst (OnOk (Rest s.v s.a l.v_max l.a_max)) is e.reaches_rest in
+    let stopped = subst (OnOk (Stopped s.v s.a l.j_max)) is e.stops in
+    let shape = subst (OnOk (Shaped l.j_max)) is e.shape in
+    let done = braked s l q tr inside.0
+          (k.ranges.state-p.0, k.ranges.state-v.0, k.ranges.state-a.0)
+          (k.ranges.limits-v_max.0, k.ranges.limits-a_max.0, k.ranges.limits-j_max.0)
+          valid sized within timed rest stopped shape k.braking.ensures.value in
+    (done.0, λ _. done.1)
+
+pub stop-stop-returns-in-Ok-clause-stops {𝓁} : stop-stop-returns-in-Ok-clause-stops-goal {𝓁}
+stop-stop-returns-in-Ok-clause-stops k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let e = k.stop.ensures in
+    let is = k.in-Ok.is in
+    let limited : Limited l = subst Limit k.to_bits.ensures.value (k.limit.ensures.value k.if-not-limit.is) in
+    let inside : Inside s l =
+        (subst Finite k.to_bits-2.ensures.value (k.finite.ensures.value k.if-finite.is),
+         subst (Decision s.v s.a l.v_max l.a_max l.j_max) is e.decision) in
+    (limited,
+     inl (inside,
+       (k.in-Ok.field-0,
+        (subst (OnOk Sized) is e.safe,
+         subst (OnOk (WithinLimits s.v s.a l.v_max l.a_max l.j_max)) is e.within_limits,
+         subst (OnOk (Duration s.v s.a l.v_max l.a_max l.j_max)) is e.sensible_duration,
+         subst (OnOk (Rest s.v s.a l.v_max l.a_max)) is e.reaches_rest,
+         subst (OnOk (Shaped l.j_max)) is e.shape,
+         subst (OnOk1 (Optimal s.v s.a l.v_max l.a_max l.j_max)) is e.optimal,
+         subst (OnOk (Stopped s.v s.a l.j_max)) is e.stops,
+         subst (OnOk (FullJerk l.j_max)) is e.full_jerk),
+        k.braking.ensures.value)))

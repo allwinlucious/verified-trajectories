@@ -1,16 +1,18 @@
 -- The square of the peak that `attempt` in src/quick.rt computes, in either direction, and the
 -- phases that its accepted times make.
 from Prim.Native.Nat use ◌^◌
-from Rattle.brake.crate.proofs.Roundoff use eta
+from Rattle.brake.crate.proofs.FloatOpt use perturbed-tight
+from Rattle.brake.crate.proofs.Roundoff use difference-size, eta, round-error, u
 from Rattle.brake.crate.proofs.Square use half-square, square-close
-from Rattle.brake.crate.proofs.Steps use Sized, add-step, flip, fused-step, mul-step, seen
+from Rattle.brake.crate.proofs.Steps use Sized, add-step, flip, both, fused-step, mul-step, seen, sub-step
 from Rattle.brake.specs use Inputs, Landing, Lands, Phases, Profile, Sound, compensated, lower_limit, upper_limit,
     zero
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize, fits, of_bits
+from RattleFloats.Proofs.Bounds use val_mono
 from RattleFloats.Proofs.ErrorFree use Good, Good-neg
 from RattleFloats.Proofs.Rounding use fl-neg
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, square, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, fl, val
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from RattleTriples.Tests use T
@@ -18,7 +20,7 @@ from native.Rat use total
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
 use reals.Solver.Order as O
-from std.Bool use Bool, cond, false, false≢true, true
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -67,10 +69,19 @@ Turned v a j b q up =
     × (abs (yh - (1 // 2) * (val a * val a)) ≤ nat 1000000000 * eta)
     × (val q ≡ compensated (neg (val j * w)) yh)
 
-pub squared : (v a j : Float) (up : Bool) (b q : Float) → Square v a j up b q
-    → Sized v (nat (10 ^ 9)) → Sized a (nat (10 ^ 9)) → Sized j (nat (10 ^ 9))
-    → Sized b (nat (10 ^ 9)) × Good q × Turned v a j b q up
-squared v a j up b q r V A J =
+-- The two products of the square and their errors, in the coordinates of the first ramp.
+abbrev Parts : (v a j : Float) (up : Bool) (b q : Float) → Square v a j up b q → Type 0
+Parts v a j up b q r =
+    (yh : ℚ) × (w : ℚ)
+    × (((up ≡ true) × (w ≡ val v) × (b ≡ a)) ⊎ ((up ≡ false) × (w ≡ neg (val v)) × (b ≡ F.neg a)))
+    × (abs (yh - (1 // 2) * (val a * val a)) ≤ nat 1000000000 * eta)
+    × Sized r.y (nat (10 ^ 20)) × (val r.y ≡ rnd yh) × Sized r.yl (nat (10 ^ 21)) × (val r.yl ≡ rnd (yh - rnd yh))
+    × Sized r.x (nat (10 ^ 19)) × (val r.x ≡ rnd (neg (val j * w)))
+    × Sized r.xl (nat (10 ^ 20)) × (val r.xl ≡ rnd (neg (val j * w) - rnd (neg (val j * w))))
+
+parts : (v a j : Float) (up : Bool) (b q : Float) (r : Square v a j up b q)
+    → Sized v (nat (10 ^ 9)) → Sized a (nat (10 ^ 9)) → Sized j (nat (10 ^ 9)) → Parts v a j up b q r
+parts v a j up b q r V A J =
     let HALF : Sized one_half (nat 1) = ((tt, of_bits-fits binary64 4602678819172646912), unfold val computes in tt) in
     let (H1, h1v) = mul-step r.h1 a one_half _ _ (nat (10 ^ 10)) r.h1-is A HALF (unfold computes in tt, unfold computes in tt) in
     let (H2, h2v) = mul-step r.h2 a one_half _ _ (nat (10 ^ 10)) r.h2-is A HALF (unfold computes in tt, unfold computes in tt) in
@@ -81,7 +92,6 @@ squared v a j up b q r V A J =
     let (NZ, nzv) = flip r.z _ Z in
     let (ZL, zlv) = fused-step r.zl v j (F.neg r.z) _ _ _ (nat (10 ^ 20)) r.zl-is V J NZ (unfold computes in tt, unfold computes in tt) in
     let (NZL, nzlv) = flip r.zl _ ZL in
-    let (NA, nav) = flip a _ A in
     let yh = val a * val r.h1 in
     let h1h : val r.h1 ≡ rnd (val a * (1 // 2)) = h1v ∙ ap (λ t. rnd (val a * t)) half-value in
     let pert = half-square a (val r.h1) A.0 A.1 h1h in
@@ -91,34 +101,116 @@ squared v a j up b q r V A J =
     let p = val v * val j in
     let z-low : val r.zl ≡ rnd (p - rnd p) =
         zlv ∙ ap rnd (ap (λ t. p + t) (nzv ∙ ap neg zv) ∙ (ring (reify atom) unfold alike in tt)) in
-    let finish : (x xl : Float) (e : ℚ) → x ≡ r.x → xl ≡ r.xl → Sized x (nat (10 ^ 19)) → Sized xl (nat (10 ^ 20))
-            → val x ≡ rnd e → val xl ≡ rnd (e - rnd e)
-            → Good q × (val q ≡ compensated e yh) =
-        λ x xl e ex exl X XL xv xlv.
-          let (S, sv) = add-step r.s x r.y _ _ (nat (10 ^ 21))
-                (r.s-is ∙ ap (λ t. F.add binary64 (seen t) (seen r.y)) (sym ex)) X Y (unfold computes in tt, unfold computes in tt) in
-          let (SL, slv) = add-step r.sl xl r.yl _ _ (nat (10 ^ 22))
-                (r.sl-is ∙ ap (λ t. F.add binary64 (seen t) (seen r.yl)) (sym exl)) XL YL (unfold computes in tt, unfold computes in tt) in
-          let (Q, qv) = add-step q r.s r.sl _ _ (nat (10 ^ 23)) r.q-is S SL (unfold computes in tt, unfold computes in tt) in
-          (Q.0, qv ∙ ap₂ (λ m n. rnd (m + n))
-                  (sv ∙ ap₂ (λ m n. rnd (m + n)) xv yv)
-                  (slv ∙ ap₂ (λ m n. rnd (m + n)) xlv y-low)) in
     elim r.way [
       | inl (eu, ex, exl, eb) ↦
           let turn : neg p ≡ neg (val j * val v) = ring (reify atom) unfold alike in tt in
-          let xv : val (F.neg r.z) ≡ rnd (neg p) = nzv ∙ ap neg zv ∙ sym (fl-neg binary64 p) in
-          let xlv : val (F.neg r.zl) ≡ rnd (neg p - rnd (neg p)) =
-              nzlv ∙ ap neg z-low ∙ sym (fl-neg binary64 (p - rnd p))
+          let xv : val r.x ≡ rnd (neg p) = ap val ex ∙ nzv ∙ ap neg zv ∙ sym (fl-neg binary64 p) in
+          let xlv : val r.xl ≡ rnd (neg p - rnd (neg p)) =
+              ap val exl ∙ nzlv ∙ ap neg z-low ∙ sym (fl-neg binary64 (p - rnd p))
               ∙ ap rnd ((ring (reify atom) unfold alike in tt) ∙ ap (λ t. neg p - t) (sym (fl-neg binary64 p))) in
-          let (G, is) = finish (F.neg r.z) (F.neg r.zl) (neg p) (sym ex) (sym exl) NZ NZL xv xlv in
-          (rw eb A, G, (val v, F.neg r.z, r.y, yh, inl (eu, refl, eb), NZ.0, Y.0,
-           xv ∙ ap rnd turn, yv, pert, is ∙ ap (λ t. compensated t yh) turn))
+          (yh, val v, inl (eu, refl, eb), pert, Y, yv, YL, y-low,
+           rw ex NZ, xv ∙ ap rnd turn, rw exl NZL, xlv ∙ ap (λ t. rnd (t - rnd t)) turn)
       | inr (eu, ex, exl, eb) ↦
           let turn : p ≡ neg (val j * neg (val v)) = ring (reify atom) unfold alike in tt in
-          let (G, is) = finish r.z r.zl p (sym ex) (sym exl) Z ZL zv z-low in
-          (rw eb NA, G, (neg (val v), r.z, r.y, yh, inr (eu, refl, eb), Z.0, Y.0,
-           zv ∙ ap rnd turn, yv, pert, is ∙ ap (λ t. compensated t yh) turn))
+          (yh, neg (val v), inr (eu, refl, eb), pert, Y, yv, YL, y-low,
+           rw ex Z, ap val ex ∙ zv ∙ ap rnd turn, rw exl ZL, ap val exl ∙ z-low ∙ ap (λ t. rnd (t - rnd t)) turn)
     ]
+
+pub squared : (v a j : Float) (up : Bool) (b q : Float) → Square v a j up b q
+    → Sized v (nat (10 ^ 9)) → Sized a (nat (10 ^ 9)) → Sized j (nat (10 ^ 9))
+    → Sized b (nat (10 ^ 9)) × Good q × Turned v a j b q up
+squared v a j up b q r V A J =
+    let (yh, w, way, pert, Y, yv, YL, ylv, X, xv, XL, xlv) = parts v a j up b q r V A J in
+    let (S, sv) = add-step r.s r.x r.y _ _ (nat (10 ^ 21)) r.s-is X Y (unfold computes in tt, unfold computes in tt) in
+    let (SL, slv) = add-step r.sl r.xl r.yl _ _ (nat (10 ^ 22)) r.sl-is XL YL (unfold computes in tt, unfold computes in tt) in
+    let (Q, qv) = add-step q r.s r.sl _ _ (nat (10 ^ 23)) r.q-is S SL (unfold computes in tt, unfold computes in tt) in
+    let is : val q ≡ compensated (neg (val j * w)) yh =
+        qv ∙ ap₂ (λ m n. rnd (m + n)) (sv ∙ ap₂ (λ m n. rnd (m + n)) xv yv) (slv ∙ ap₂ (λ m n. rnd (m + n)) xlv ylv) in
+    let B : Sized b (nat (10 ^ 9)) =
+        elim way [ inl (_, _, eb) ↦ rw eb A | inr (_, _, eb) ↦ rw eb (flip a _ A).0 ] in
+    (B, Q.0, (w, r.x, r.y, yh, way, X.0, Y.0, xv, yv, pert, is))
+
+-- The exact square of the peak is at least that of the initial acceleration.
+abbrev pub Ahead : (v a j : Float) (up : Bool) → Type 0
+Ahead v a j up =
+    (w : ℚ) → ((up ≡ true) × (w ≡ val v)) ⊎ ((up ≡ false) × (w ≡ neg (val v)))
+    → (1 // 2) * (val a * val a) ≤ neg (val j * w)
+
+-- The difference of the two products, computed like their sum, has the right sign unless it is tiny.
+pub ahead : (v a j : Float) (up : Bool) (b q : Float) (r : Square v a j up b q) (h l over tiny : Float)
+    → Sized v (nat (10 ^ 9)) → Sized a (nat (10 ^ 9)) → Sized j (nat (10 ^ 9))
+    → canonicalize h ≡ F.sub binary64 (seen r.x) (seen r.y)
+    → canonicalize l ≡ F.sub binary64 (seen r.xl) (seen r.yl)
+    → canonicalize over ≡ F.add binary64 (seen h) (seen l)
+    → canonicalize tiny ≡ F.mul binary64 (seen r.y) (seen (of_bits binary64 4158027847206421152))
+    → (F.le (of_bits binary64 1614679632300144556) r.y && F.le tiny over) ≡ true
+    → Ahead v a j up
+ahead v a j up b q r h l over tiny V A J h-is l-is over-is tiny-is tests =
+    let (yh, w, way, pert, Y, yv, YL, ylv, X, xv, XL, xlv) = parts v a j up b q r V A J in
+    let (large, less) = both _ _ tests in
+    let (H, hv) = sub-step h r.x r.y _ _ (nat (10 ^ 21)) h-is X Y (unfold computes in tt, unfold computes in tt) in
+    let (L, lv) = sub-step l r.xl r.yl _ _ (nat (10 ^ 22)) l-is XL YL (unfold computes in tt, unfold computes in tt) in
+    let (O', ov) = add-step over h l _ _ (nat (10 ^ 23)) over-is H L (unfold computes in tt, unfold computes in tt) in
+    let c30 = of_bits binary64 4158027847206421152 in
+    let C : Sized c30 (nat 1) = ((tt, of_bits-fits binary64 4158027847206421152), unfold val computes in tt) in
+    let (E, ev) = mul-step tiny r.y c30 _ _ (nat (10 ^ 21)) tiny-is Y C (unfold computes in tt, unfold computes in tt) in
+    let (NY, nyv) = flip r.y _ Y in
+    let e = neg (val j * w) in
+    let half = (1 // 2) * (val a * val a) in
+    let back : rnd (neg yh) ≡ neg (rnd yh) = fl-neg binary64 yh in
+    let is : val over ≡ compensated e (neg yh) =
+        ov ∙ ap₂ (λ m n. rnd (m + n))
+          (hv ∙ ap rnd (ap₂ (λ m n. m - n) xv yv ∙ (ring (reify atom) unfold alike in tt) ∙ ap (λ t. rnd e + t) (sym back)))
+          (lv ∙ ap rnd (ap₂ (λ m n. m - n) xlv ylv ∙ (ring (reify atom) unfold alike in tt)
+            ∙ ap (λ t. rnd (e - rnd e) + t)
+                (sym (fl-neg binary64 (yh - rnd yh)) ∙ ap rnd ((ring (reify atom) unfold alike in tt) ∙ ap (λ t. neg yh - t) (sym back))))) in
+    let floor : 99 // (10 ^ 202) ≤ val (of_bits binary64 1614679632300144556) = unfold val computes in tt in
+    let c-low : 99 // (10 ^ 32) ≤ val c30 = unfold val computes in tt in
+    let y-big : 99 // (10 ^ 202) ≤ val r.y =
+        lin (floor & val_mono (of_bits binary64 1614679632300144556) r.y tt Y.0.0 large) (reify atom) unfold follows in tt in
+    let sq : 𝟘 ≤ half = lin (square (val a)) (reify atom) unfold follows in tt in
+    let ah = O.abs_of_nonneg ℚ_algebra half sq in
+    let nh : abs (neg half) ≡ half = O.abs-neg ℚ_algebra half ∙ ah in
+    let pert' : abs (neg yh - neg half) ≤ nat 1000000000 * eta =
+        let flipped : neg yh - neg half ≡ neg (yh - half) = ring (reify atom) unfold alike in tt in
+        rw (flipped, O.abs-neg ℚ_algebra (yh - half)) pert in
+    let y-near : abs (val r.y - half) ≤ nat 2 * u * half + nat 3000000000 * eta =
+        lin (yv & O.abs-add ℚ_algebra (rnd yh - yh) (yh - half) & round-error yh & difference-size yh half & pert & ah & sq
+             & same-size (val r.y) (rnd yh) yh half yv) (reify atom) unfold follows in tt in
+    let half-big : 98 // (10 ^ 202) ≤ half =
+        lin (y-near & O.≤-abs ℚ_algebra (val r.y - half) & y-big & sq) (reify atom) unfold follows in tt in
+    let sum-big : nat 2000000000 * eta ≤ abs e + abs (neg half) =
+        lin (nh & half-big & O.abs_nonneg ℚ_algebra e) (reify atom) unfold follows in tt in
+    let tight = perturbed-tight e (neg half) (neg yh) r.x (F.neg r.y) X.0 NY.0 xv (nyv ∙ ap neg yv ∙ sym back) pert' sum-big in
+    let cy : 𝟘 ≤ val r.y * val c30 = lin (y-big ✕ c-low & y-big & c-low) (reify atom) unfold follows in tt in
+    let cy-low : (98 // (10 ^ 32)) * half ≤ val r.y * val c30 =
+        let yn : 𝟘 ≤ val r.y = lin y-big (reify atom) unfold follows in tt in
+        lin (c-low ✕ yn & y-near & O.neg-≤-abs ℚ_algebra (val r.y - half) & half-big) (reify atom) unfold follows in tt in
+    let gap = val over - (e + neg half) in
+    let near : abs gap ≤ (202 // 100) * u * abs (e + neg half) + (202 // 100) * u * u * (abs e + abs (neg half)) + nat 2000000000 * eta =
+        rw is tight in
+    let positive : half ≤ e =
+        elim (≤_dec half e) [
+          | inl ok ↦ ok
+          | inr not ↦
+              let low = total _ _ not in
+              let down = O.abs_of_nonpos ℚ_algebra (e + neg half) (lin low (reify atom) unfold follows in tt) in
+              let es : abs e ≤ (half - e) + half =
+                  O.abs-≤ ℚ_algebra _ _ (lin (low & sq) (reify atom) unfold follows in tt) (lin sq (reify atom) unfold follows in tt) in
+              absurd (lin (near & O.≤-abs ℚ_algebra gap & down & nh & es & low & val_mono tiny over E.0.0 O'.0.0 less & ev
+                    & round-error (val r.y * val c30) & O.neg-≤-abs ℚ_algebra (rnd (val r.y * val c30) - val r.y * val c30)
+                    & O.abs_of_nonneg ℚ_algebra (val r.y * val c30) cy & cy-low & half-big) (reify atom) unfold follows in tt)
+        ] in
+    λ w' side.
+        let same : w' ≡ w =
+            elim way [
+              | inl (e1, h1, _) ↦ elim side [ inl (_, h2) ↦ h2 ∙ sym h1 | inr (e2, _) ↦ absurd (false≢true (sym e2 ∙ e1)) ]
+              | inr (e1, h1, _) ↦ elim side [ inl (e2, _) ↦ absurd (false≢true (sym e1 ∙ e2)) | inr (_, h2) ↦ h2 ∙ sym h1 ]
+            ] in
+        rw same positive
+  where
+    same-size : (y r x h : ℚ) → y ≡ r → abs (y - h) ≡ abs (r - x + (x - h))
+    same-size y r x h is = ap abs (lin is (reify atom) unfold follows in tt)
 
 -- The phases of `profile` land when their times do, in either direction.
 pub oriented : (v a vm am j : Float) (d1 d2 d3 : Float) (up : Bool) (p : Profile) (x y area cap : ℚ)
@@ -140,9 +232,9 @@ oriented v a vm am j d1 d2 d3 up p x y area cap way (f1, f2, f3) l1 l2 l3 l4 lan
     ]
 
 -- What `sound` accepts lands.
-pub made : (v a vm am j b q d1 d2 d3 : Float) (up : Bool) (p : Profile)
-    → Good a → Turned v a j b q up → Sound b q vm am j d1 d2 d3 → Phases up j d1 d2 d3 p → Lands v a vm am j p
-made v a vm am j b q d1 d2 d3 up p A (w, c, d, yh, way, C, D, cv, dv, pert, is) (big, wide, lands) phases =
+pub made : (v a vm am j b q d1 d2 d3 : Float) (up turns : Bool) (p : Profile)
+    → Good a → Turned v a j b q up → (turns ≡ true → Ahead v a j up) → Sound b q vm am j turns d1 d2 d3 → Phases up j d1 d2 d3 p → Lands v a vm am j p
+made v a vm am j b q d1 d2 d3 up turns p A (w, c, d, yh, way, C, D, cv, dv, pert, is) more (big, wide, lands) phases =
     let side : (((up ≡ true) × (w ≡ val v) × (val b ≡ val a)) ⊎ ((up ≡ false) × (w ≡ neg (val v)) × (val b ≡ neg (val a)))) =
         elim way [
           | inl (eu, ew, eb) ↦ inl (eu, ew, ap val eb)
@@ -155,7 +247,10 @@ made v a vm am j b q d1 d2 d3 up p A (w, c, d, yh, way, C, D, cv, dv, pert, is) 
         ] in
     let near = square-close (neg (val j * w)) yh (val q) a c d C D cv dv pert is big
                  (subst (λ t. t ≤ nat 200000000000000 * val q) same wide) in
-    let (f1, f2, f3, land) = lands w (rw same near) in
+    let up-way : ((up ≡ true) × (w ≡ val v)) ⊎ ((up ≡ false) × (w ≡ neg (val v))) =
+        elim way [ inl (eu, ew, _) ↦ inl (eu, ew) | inr (eu, ew, _) ↦ inr (eu, ew) ] in
+    let (f1, f2, f3, land) =
+        lands w (rw same near) (λ set. lin (more set w up-way & same) (reify atom) unfold follows in tt) in
     oriented v a vm am j d1 d2 d3 up p w (val b) (78 // 10) (152 // 20) side (f1, f2, f3)
       (unfold computes in tt) (unfold computes in tt) (unfold computes in tt) (unfold computes in tt) land phases
 

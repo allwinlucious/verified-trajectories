@@ -701,8 +701,8 @@ def range_position_jerk(binary, n, seed):
 # ---------------------------------------------------------------------------
 
 def brake_headroom_edge(v0, v_max, a_max, j):
-    room = 2*j*(v_max - abs(v0))
-    edge = math.sqrt(room) if room >= 0 else 0.0
+    # An acceleration that speeds the axis up may be up to the first edge, one that slows it down up to the second.
+    edges = [math.sqrt(max(0.0, 2*j*(v_max + side*abs(v0)))) for side in (-1, 1)]
 
     def around3(x, count=3):
         out = [x]
@@ -712,7 +712,7 @@ def brake_headroom_edge(v0, v_max, a_max, j):
             out += [low, high]
         return out
 
-    return [a for x in around3(min(edge, a_max)) for a in (x, -x)]
+    return [a for edge in edges for x in around3(min(edge, a_max)) for a in (x, -x)]
 
 
 def brake_boundary_cases():
@@ -766,25 +766,17 @@ def brake_random_cases(rng, n):
     for _ in range(n):
         v_max, a_max, j = (math.exp(rng.uniform(math.log(LO), math.log(down(HI)))) for _ in range(3))
         v0 = rng.choice([0.0, rng.uniform(-1, 1) * v_max])
-        room = math.sqrt(2*j*(v_max - abs(v0)))
-        a0 = rng.uniform(-1, 1) * min(a_max, room) * (1 - 1e-12)
-        yield v0, a0, a_max, j, v_max
-
-
-def check_brake_stops(rows, result_text):
-    for line in result_text.splitlines():
-        case_id, status, *fields = line.split()
-        check.brake_stops(rows[int(case_id)], status, numbers(fields))
+        yield v0, cases.brake_acceleration(rng, v0, v_max, a_max, j), a_max, j, v_max
 
 
 def range_brake(binary, n, seed):
     rng = random.Random(seed)
-    rows = [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n)]
+    rows = [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n),
+            *cases.brake_slowing_cases(rng, n // 4, LO, down(HI))]
     text = "".join(f"{i} brake {' '.join(map(repr, row))}\n" for i, row in enumerate(rows))
     try:
         output = invoke(binary, text)
         count = check_text("brake", text, output)
-        check_brake_stops(rows, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
@@ -812,13 +804,17 @@ def edges_brake(binary):
         (-(a_cancel * a_cancel / 2.0), a_cancel, 2.0, 1.0, 2.0),
         (a_cancel * a_cancel / 2.0, -a_cancel, 2.0, 1.0, 2.0),
         (0.5, 1.0, 2.0, 1.0, 1.0), (-0.5, -1.0, 2.0, 1.0, 1.0),
+        # At the speed limit and slowing down already, up to the most acceleration that can still be removed in time.
+        (1.0, -10.0, 10.0, 1000.0, 1.0), (-1.0, 10.0, 10.0, 1000.0, 1.0),
+        (1.0, -smallest, 1.0, 1.0, 1.0), (1.0, smallest, 1.0, 1.0, 1.0),
+        (1.0, -2.0, 3.0, 1.0, 1.0), (-1.0, 2.0, 3.0, 1.0, 1.0),
+        (1.0, -math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), (-1.0, math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0),
     ]
     text = "".join(f"{i} brake {v0!r} {a0!r} {am!r} {j!r} {vm!r}\n"
                    for i, (v0, a0, am, j, vm) in enumerate(cases_list))
     try:
         output = invoke(binary, text)
         count = check_text("brake", text, output)
-        check_brake_stops(cases_list, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

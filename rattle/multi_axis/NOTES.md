@@ -7,8 +7,11 @@ axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../..
 
 - `src/solve.rt`: `together` solves every axis alone, takes the longest duration, and stretches each axis's times
   `(r, h, c)` to it. `straight` finds the largest floats that are limits of the line for every axis, solves the line
-  once, and shares its times. In both, each axis's jerk is found afterwards. Every time and jerk is the result of a
-  bisection over binary64 words whose test is exact dyadic arithmetic, so no proof depends on rounding.
+  once, and shares its times. In both, each axis's jerk is found afterwards. Every stretched time and jerk is the
+  result of a search over binary64 words whose test is exact dyadic arithmetic (64-bit limbs, from [`//ramps`](../ramps/)),
+  so no proof depends on rounding. The slowest axis of `together` keeps its times without a search.
+- `src/guess.rt`: floating-point estimates of those words, in about twice the precision of binary64. The searches try
+  the estimate first, then growing steps from it, then midpoints. Nothing is claimed or assumed about the estimates.
 - The library `//multi_axis` calls the proved one-axis solver, the library [`//position_jerk`](../position_jerk/).
 - `src/main.rt`: the program `multi_axis_cli` over the library. It reads and prints text and is outside the contracts.
 
@@ -26,8 +29,7 @@ unproved modules.
   never past the target and short of it by at most `17u` of the axis's own distance plus `2⁻¹⁰³⁵` (`arrives`). Only
   an axis with distance 0 takes no time.
 - One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
-  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may
-  and those with `d = 0` always do. So a move over no distance at all lasts exactly `0 s`.
+  `2⁻¹⁰⁷⁰ s`, except for axes with `d = 0`, which stay still. So a move over no distance at all lasts exactly `0 s`.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 
@@ -47,6 +49,8 @@ Not proved:
   and `#[total]`, with proofs that `arrives` refuses them. `proofs/Stopped.antt` proves that the contract also refuses
   a false `ErrorTrajectoryDuration` of `together`, a slower answer, and missing, extra or swapped axes, and that axes
   with an answer have motions of one exactly equal duration of at most `7000 s`.
+- [`tests/attacks/axes`](../../tests/attacks/axes/): `plan_axes` of [`rattle/motion`](../motion/) over these wrong
+  programs, which met its contract until that passed `arrives` on.
 - [`tests/test_multi_axis_checker.py`](../../tests/test_multi_axis_checker.py): the checker refuses wrong answers.
 
 ```sh
@@ -57,12 +61,23 @@ docker compose run --rm -T py python tests/check_multi_axis.py check build/multi
 
 ## Running time
 
-`multi_axis_cli --time-solver 200` on one move, x86-64 **emulated** on an ARM Mac, per call:
+Native x86-64, one core of a shared cloud machine, the least of nine interleaved runs (2026-12-24), µs per call.
+"Before" is the first version of the solver, as at `810052d`:
 
-| Axes | `together` | `straight` |
-|---:|---:|---:|
-| 7 | 1.7 ms | 1.2 ms |
-| 30 | 7.7 ms | 5.1 ms |
+| Axes | Input | `together` before | now | `straight` before | now |
+|---:|---|---:|---:|---:|---:|
+| 1 | ordinary | 192 | 0.72 | 130 | 0.80 |
+| 7 | ordinary | 1,570 | 6.3 | 1,017 | 4.9 |
+| 30 | ordinary | 6,647 | 27 | 4,543 | 20 |
+| 1 | slow | 479 | 0.76 | 313 | 0.89 |
+| 7 | slow | 2,428 | 5.1 | 2,005 | 4.8 |
+| 30 | slow | 10,990 | 22 | 9,304 | 20 |
 
-Native, on an AMD Ryzen 7 9850X3D, with other random moves: 1.2 and 0.8 ms for 7 axes, 5.8 and 3.6 ms for 30
-([benchmark](../../docs/benchmark.md)). The exact comparisons of the bisections are the likely cost; nothing was profiled.
+"Ordinary" is the mean of 20 random moves. "Slow": every axis is `1e-323 8 9 8e8`, the slowest input found for the first
+version, except that with several axes the last is `1 1 2 3`. A slower input for this version was not searched for. The
+output is byte-identical to the first version's on 20,108 generated cases, and the exact checker passes them.
+
+Three changes made the difference, here for 7 axes, `together`, ordinary. In one run, starting the searches from the
+estimates of `guess.rt` went from 2,046 to 114 µs, and comparing in 64-bit limbs to 14 µs. In the run of the table, the
+faster limbs that `ramps` got later went from 12 to 6.3 µs. There is no profile by function: the profiler stopped on
+these binaries.

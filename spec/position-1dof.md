@@ -38,6 +38,10 @@ Both are the profile `v(t) = min(v_max, a_max · t, a_max · (T* − t))`.
 Items 1 to 4 over the reals are proved in Lean: [`Trajectories.Position1D.fastest_isLeast`](../lean/Trajectories/Position1D.lean).
 The Rattle contract bounds the returned binary64 time against the same real optimum in item 7 below.
 
+**Where the program's contract falls short of item 3.** It compares the distance of the returned binary64 fields over the
+reals, not in `f64`, and only to within `P_TOL(D)`. So for `0 < D < 2⁻⁶⁴` it permits a profile that does not move. For
+`0 < D < 2⁻⁷⁴`, `fastest` does return one.
+
 | Constant | Value | Why |
 |---|---|---|
 | `P_TOL(D)` | `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | Relative distance tolerance; replaces fixed `1e-8`, which is below one ulp near `7e12`. The floor `2⁻⁶⁴` (`5.4e-20`) covers `0 < D < 2⁻⁷⁴`, which `fastest` answers with a profile that does not move. It was `1e-8` until 2026-12-24, and then a program that never moved for any `D < 1e-8` kept this clause. It is at least the feasibility margin (`8u`) and leaves room for the profile reaching the accepted point |

@@ -9,12 +9,13 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
-# Each solver is a proved library and a text program over it (NAME_cli); brake is a program only.
-solvers=(fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
-programs=(brake)
-# ramps is shared by solvers; motion is the library over them; ffi is its C interface.
-libraries=(ramps:ramps motion:motion ffi:motion_ffi)
-expected=$(printf '%s\n' "${solvers[@]}" "${programs[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
+# Each solver is a proved library and a text program over it (NAME_cli), brake too.
+solvers=(brake fixed_duration moving_axes multi_axis position position_jerk position_jerk_general position_jerk_state position_state recovery scurve velocity velocity_state)
+# ramps is shared by solvers; motion is the library over them, controller the online loop over
+# motion and brake; ffi is the C interface of both. determinism_and_steps is the pattern for
+# spec/determinism-and-running-time.md: it is proved, and nothing of it is in the shared library.
+libraries=(ramps:ramps motion:motion controller:controller ffi:motion_ffi determinism_and_steps:determinism_and_steps)
+expected=$(printf '%s\n' "${solvers[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
 found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
 if [ "$found" != "$expected" ]; then
   echo "::error::rattle/ crate directories do not match the explicit list in rattle_proofs.sh" >&2
@@ -23,14 +24,13 @@ if [ "$found" != "$expected" ]; then
 fi
 
 binaries=()
-for crate in "${programs[@]}"; do binaries+=("//$crate:$crate"); done
 for crate in "${solvers[@]}"; do
   binaries+=("//$crate:${crate}_cli")
   libraries+=("$crate:$crate")
 done
 targets=("${binaries[@]}")
 for library in "${libraries[@]}"; do targets+=("//$library"); done
-# The shared library of include/motion.h: a join of the proved crates, which checks no proof itself.
+# The shared library of include/motion.h and include/motion_controller.h: a join of the proved crates, which checks no proof itself.
 shared=//ffi:motion_shared
 
 cd rattle

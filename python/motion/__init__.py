@@ -1,12 +1,14 @@
-"""One-joint motion planning over the proved solvers: `plan` a motion, then `sample` it.
+"""Motion planning over the proved solvers: `plan` one joint, or `plan_axes` several, then `sample`.
 
     import motion
     trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
     trajectory.duration          # seconds
     trajectory.sample(0.5)       # State(p, v, a)
 
+Online, once per control cycle: `motion.Controller` (see controller.py).
+
 It is proved that the sampled states of an answered motion stay within the limits and end on the
-target, within stated bounds. What is proved and what is not: "The first version" in
+target, within stated bounds; the speed limit in position control only. What is proved and what is not: "The first version" in
 spec/library-and-online-loop.md.
 
 A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared
@@ -14,6 +16,7 @@ library (docs/install.md). In this repository it is built by `bazel build //ffi:
 in rattle/ (x86-64 Linux); copy it to build/libmotion.so. MOTION_LIBRARY names another one.
 """
 import ctypes
+import itertools
 import math
 import os
 from pathlib import Path
@@ -21,7 +24,8 @@ from typing import NamedTuple
 
 __version__ = "0.1.0"
 
-__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
+__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan", "plan_axes",
+           "Controller", "Output", "stop"]
 
 
 class Error(ValueError):
@@ -63,6 +67,21 @@ class _Trajectory(ctypes.Structure):
     _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_uint64 * 13)]
 
 
+MAX_AXES = 32
+
+
+class _Axis(ctypes.Structure):
+    _fields_ = [("start", ctypes.c_double), ("target", ctypes.c_double), ("limits", _Limits)]
+
+
+class _Axes(ctypes.Structure):
+    _fields_ = [("count", ctypes.c_uint32), ("line", ctypes.c_uint32), ("axes", _Axis * MAX_AXES)]
+
+
+class _Trajectories(ctypes.Structure):
+    _fields_ = [("axes", _Trajectory * MAX_AXES)]
+
+
 def _load():
     here = Path(__file__).resolve().parent
     default = here / "libmotion.so"  # in the wheel
@@ -73,6 +92,13 @@ def _load():
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+        "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
+        # include/motion_controller.h: controller.py passes these structs by reference.
+        "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
+        "motion_controller_update": [ctypes.c_void_p] * 3,
+        "motion_controller_stop": [ctypes.c_void_p] * 2,
+        "motion_controller_release": [ctypes.c_void_p],
+        "motion_stop": [ctypes.c_void_p] * 3,
     }
     for name, arguments in signatures.items():
         function = getattr(library, name)
@@ -149,6 +175,18 @@ def _state(name, state):
     return _State(*(_number(f"{name}.{field}", x) for field, x in zip(State._fields, values)))
 
 
+def _limits(v_max, a_max, j_max):
+    return _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max))
+
+
+def _request(current, target, v_max, a_max, j_max, control):
+    controls = {"position": 0, "velocity": 1}
+    if not isinstance(control, str) or control not in controls:
+        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
+    return _Input(controls[control], _state("current", current), _state("target", target),
+                  _limits(v_max, a_max, j_max))
+
+
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
 
@@ -156,11 +194,41 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     with j_max=math.inf, there is no jerk limit. An argument of the wrong shape or type raises
     InvalidInput, as a value outside the accepted range does.
     """
-    controls = {"position": 0, "velocity": 1}
-    if not isinstance(control, str) or control not in controls:
-        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
-    limits = _Limits(_number("v_max", v_max), _number("a_max", a_max), _number("j_max", j_max))
-    request = _Input(controls[control], _state("current", current), _state("target", target), limits)
+    request = _request(current, target, v_max, a_max, j_max, control)
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)
+
+
+def _numbers(name, values):
+    try:
+        # One more than fits, so that a longer argument is refused, even one that never ends.
+        values = list(itertools.islice(values, MAX_AXES + 1))
+    except TypeError:
+        raise InvalidInput(f"{name} has one number for each joint, not {values!r}") from None
+    return [_number(f"{name}[{i}]", x) for i, x in enumerate(values)]
+
+
+def plan_axes(start, target, v_max, a_max, j_max, line=False):
+    """The fastest joint move from rest at `start` to rest at `target`: one Trajectory for each joint.
+
+    Every argument has one number for each joint, at most 32 of them. The joints take the same time up to
+    rounding; one that has almost nothing to move may stay still. With `line` they keep to the straight line
+    between start and target. An argument of the wrong shape or type raises InvalidInput.
+    """
+    if not isinstance(line, bool):
+        raise InvalidInput(f"line is True or False, not {line!r}")
+    columns = [_numbers(name, values) for name, values in
+               (("start", start), ("target", target), ("v_max", v_max), ("a_max", a_max), ("j_max", j_max))]
+    count = len(columns[0])
+    if not 1 <= count <= MAX_AXES or any(len(column) != count for column in columns):
+        raise InvalidInput(f"every argument has the same 1 to {MAX_AXES} joints, not {[len(c) for c in columns]}")
+    request = _Axes(count, line)
+    for i, (p0, pf, v, a, j) in enumerate(zip(*columns)):
+        request.axes[i] = _Axis(p0, pf, _Limits(v, a, j))
+    raw = _Trajectories()
+    _call("motion_plan_axes", request, raw)
+    return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(count)]
+
+
+from .controller import Controller, Output, stop  # noqa: E402  (it needs the names above)

@@ -10,11 +10,11 @@ from Rattle.brake.crate.proofs.Envelope use
     CoordBounds, normal-duration, normal-rest, normal-within-limits, pair-lower
 from Rattle.brake.crate.proofs.Motion use T_pos
 from Rattle.brake.crate.proofs.Roundoff use u
+from Rattle.brake.crate.proofs.Room use toward-down, turned
 from Rattle.brake.crate.proofs.Time use limit-positive
 from Rattle.brake.crate.proofs.Velocity use after-fall
 from Rattle.brake.specs use
     Duration, Finite, Inputs, Landing, Lands, Optimal, Profile, Rest, Short, WithinLimits, lower_limit, zero
-use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
@@ -261,11 +261,11 @@ time-close area cap x y vm am j d1 d2 d3 ha hj jp An A8 C5 AC l =
 
 pub coordinates : (area cap x y vm am j d1 d2 d3 : ℚ) →
     Q.◌≤◌ lower_limit vm → Q.◌≤◌ lower_limit am → Q.◌≤◌ lower_limit j →
-    Q.◌≤◌ (Q.◌*◌ y y) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.◌-◌ vm (Q.abs x))) →
+    Q.◌≤◌ (Q.abs x) vm → (Q.◌≤◌ y Q.𝟘 → Q.◌≤◌ (Q.◌*◌ y y) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.◌+◌ vm x))) →
     Q.◌≤◌ Q.𝟘 area → Q.◌≤◌ area (nat 8) →
     Landing area cap x y vm am j d1 d2 d3 →
     CoordBounds x y vm am j d1 d2 d3
-coordinates area cap x y vm am j d1 d2 d3 vm_lo am_lo j_lo room An A8 l =
+coordinates area cap x y vm am j d1 d2 d3 vm_lo am_lo j_lo speed room An A8 l =
     let q = peak x y j in
     let p = Q.◌+◌ y (Q.◌*◌ j d1) in
     let h = Q.◌*◌ j d2 in
@@ -276,14 +276,18 @@ coordinates area cap x y vm am j d1 d2 d3 vm_lo am_lo j_lo room An A8 l =
     let pn = total _ _ l.3 in
     let mn : Q.◌≤◌ Q.𝟘 m = QR.lin (pair-lower j vm j_lo vm_lo) (reify QR.atom) unfold QR.follows in tt in
     let qn = peak-nonneg area cap x y vm am j d1 d2 d3 jp An l in
-    let qm : Q.◌≤◌ q m =
-        QR.lin (room & O.neg-≤-abs ℚ_algebra x ✕ jn) (reify QR.atom) unfold QR.follows in tt in
+    let qm : Q.◌≤◌ q (Q.◌*◌ (nat 2) m) =
+        elim l.5 [
+          | inl yn ↦ QR.lin (room yn & mn) (reify QR.atom) unfold QR.follows in tt
+          | inr small ↦
+              QR.lin (small & O.neg-≤-abs ℚ_algebra x ✕ jn & speed ✕ jn) (reify QR.atom) unfold QR.follows in tt
+        ] in
     let aq : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ area u) q) (Q.◌*◌ (Q.◌*◌ (nat 8) u) q) =
         QR.lin (A8 ✕ qn) (reify QR.atom) unfold QR.follows in tt in
     let ph : Q.◌≤◌ Q.𝟘 (Q.◌*◌ p h) =
         let hn : Q.◌≤◌ Q.𝟘 h = QR.lin (jn ✕ l.1) (reify QR.atom) unfold QR.follows in tt in
         QR.lin (pn ✕ hn) (reify QR.atom) unfold QR.follows in tt in
-    let p2 : Q.◌≤◌ (Q.◌*◌ p p) (Q.◌*◌ (11 // 10) m) =
+    let p2 : Q.◌≤◌ (Q.◌*◌ p p) (Q.◌*◌ (22 // 10) m) =
         QR.lin (l.6 & aq & ph & qm & mn) (reify QR.atom) unfold QR.follows in tt in
     let afb : Q.◌≤◌ (Q.abs af) (Q.◌*◌ (Q.◌*◌ (nat 5) u) p) =
         O.abs-≤ ℚ_algebra _ _ l.8 (QR.lin l.9 (reify QR.atom) unfold QR.follows in tt) in
@@ -303,56 +307,44 @@ coordinates area cap x y vm am j d1 d2 d3 vm_lo am_lo j_lo room An A8 l =
                 (QR.lin (ident & l.6 & aq & qm & QR.square af & mn) (reify QR.atom) unfold QR.follows in tt))
             (O.mul_cancel ℚ_algebra _ _ j jp
                 (QR.lin (ident & l.7 & aq & qm & af2 & mn) (reify QR.atom) unfold QR.follows in tt));
+        rise_nonneg = l.0;
         plateau_nonneg = QR.lin (pn ✕ l.1) (reify QR.atom) unfold QR.follows in tt;
-        peak_sq_lim = QR.lin (p2 & mn) (reify QR.atom) unfold QR.follows in tt;
         end_accel_sq = QR.lin (af2 & mn) (reify QR.atom) unfold QR.follows in tt;
     }
 
-pub zero-value : val zero ≡ Q.𝟘
+zero-value : val zero ≡ Q.𝟘
 unfolding val computes
 zero-value = refl
 
 abbrev pub Landed : Float → Float → Float → Float → Float → Profile → Type 0
 Landed v a vm am j p = Finite p × WithinLimits v a vm am j p × Duration v a vm am j p × Rest v a vm am p
 
--- The coordinates of a landing: the input's own direction, or the opposite one.
-abbrev pub Way : Float → Float → Float → Profile → ℚ → ℚ → Type 0
-Way v a j p x y =
-    ((p.0.1 ≡ j) × (x ≡ val v) × (y ≡ val a))
-    ⊎ ((p.0.1 ≡ F.neg j) × (x ≡ Q.neg (val v)) × (y ≡ Q.neg (val a)))
-
-pub directed : (v a j : Float) (p : Profile) (x y : ℚ) → IsFinite j → Way v a j p x y
-    → (flip : ℚ) × ((flip ≡ Q.𝟙) ⊎ (flip ≡ Q.neg Q.𝟙))
-            × (val v ≡ Q.◌*◌ flip x) × (val a ≡ Q.◌*◌ flip y) × (val p.0.1 ≡ Q.◌*◌ flip (val j)) × IsFinite p.0.1
-directed v a j p x y jfin way =
-    elim way [
-      | inl (e, ex, ey) ↦
-          (Q.𝟙, inl refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
-           rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
-           rw e (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e jfin)
-      | inr (e, ex, ey) ↦
-          (Q.neg Q.𝟙, inr refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
-           rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
-           rw (e, (neg_val j jfin).1) (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e (neg_val j jfin).0)
-    ]
-
 pub lands : (v a vm am j : Float) (p : Profile) → Inputs v a vm am j → ¬ ((val v ≡ Q.𝟘) × (val a ≡ Q.𝟘))
     → Lands v a vm am j p → Landed v a vm am j p
 lands v a vm am j p input moving (x, y, area, cap, way, j2, j3, last, F1, F2, F3, An, A8, C5, AC, l) =
     let jfin = input.4.0 in
-    let (flip, sign, vx, ay, j1v, k1) = directed v a j p x y jfin way in
+    let (flip, sign, vx, ay, j1v, k1) : (flip : ℚ) × ((flip ≡ Q.𝟙) ⊎ (flip ≡ Q.neg Q.𝟙))
+            × (val v ≡ Q.◌*◌ flip x) × (val a ≡ Q.◌*◌ flip y) × (val p.0.1 ≡ Q.◌*◌ flip (val j)) × IsFinite p.0.1 =
+        elim way [
+          | inl (e, ex, ey) ↦
+              (Q.𝟙, inl refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw e (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e jfin)
+          | inr (e, ex, ey) ↦
+              (Q.neg Q.𝟙, inr refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw (e, (neg_val j jfin).1) (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e (neg_val j jfin).0)
+        ] in
     let ax : Q.abs (val v) ≡ Q.abs x =
         elim way [ inl (_, ex, _) ↦ rw ex refl | inr (_, ex, _) ↦ rw ex (sym (O.abs-neg ℚ_algebra _)) ] in
     let ay2 : Q.abs (val a) ≡ Q.abs y =
         elim way [ inl (_, _, ey) ↦ rw ey refl | inr (_, _, ey) ↦ rw ey (sym (O.abs-neg ℚ_algebra _)) ] in
-    let sq : Q.◌*◌ (val a) (val a) ≡ Q.◌*◌ y y =
-        elim way [ inl (_, _, ey) ↦ rw ey refl | inr (_, _, ey) ↦ rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt) ] in
     let vb : Q.◌≤◌ (Q.abs x) (val vm) = rw (← ax) input.5 in
     let ab : Q.◌≤◌ (Q.abs y) (val am) = rw (← ay2) input.6 in
-    let room : Q.◌≤◌ (Q.◌*◌ y y) (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (Q.◌-◌ (val vm) (Q.abs x))) = rw (← ax, ← sq) input.7 in
-    let cb = coordinates area cap x y _ _ _ _ _ _ input.2.1 input.3.1 input.4.1 room An A8 l in
+    let room = toward-down x y (val vm) (val j) (turned (val v) (val a) x y (val vm) (val j) flip sign vx ay input.7) in
+    let cb = coordinates area cap x y _ _ _ _ _ _ input.2.1 input.3.1 input.4.1 vb room An A8 l in
     let j2v : val p.1.1 ≡ Q.𝟘 = rw j2 zero-value in
-    let j3v : val p.2.1 ≡ Q.neg (Q.◌*◌ flip (val j)) = ap val j3 ∙ (neg_val p.0.1 k1).1 ∙ ap Q.neg j1v in
+    let j3v : val p.2.1 ≡ Q.neg (Q.◌*◌ flip (val j)) = rw (j3, (neg_val p.0.1 k1).1, j1v) refl in
     let d4 : val p.3.0 ≡ Q.𝟘 = rw last zero-value in
     let j4 : val p.3.1 ≡ Q.𝟘 = rw last zero-value in
     let timed = normal-duration v a vm am j p input moving l.0 l.1 l.2 d4

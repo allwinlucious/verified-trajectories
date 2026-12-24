@@ -1,4 +1,5 @@
 """python/motion refuses arguments of the wrong shape or type itself, before it needs the shared library."""
+import itertools
 import math
 import sys
 import unittest
@@ -39,6 +40,87 @@ class Wrapper(unittest.TestCase):
         self.assertEqual((name, request.control), ("motion_plan", 1))
         self.assertEqual([getattr(s, f) for s in (request.current, request.target) for f in "pva"], [1, 2.5, 3, 4, 5, 6])
         self.assertEqual((request.limits.v_max, request.limits.a_max, request.limits.j_max), (7, 8, math.inf))
+
+    def test_joints_of_wrong_shapes_and_types(self):
+        good = dict(start=[0, 1], target=[1, 2], v_max=[1, 1], a_max=[1, 1], j_max=[1, 1])
+        for name in good:
+            for values in ([], [1], [1, 2, 3], None, 5, [None, 1], ["1", 1], [1] * 33):
+                with self.subTest(name=name, values=values), self.assertRaises(motion.InvalidInput):
+                    motion.plan_axes(**{**good, name: values})
+        for count in (0, 33):
+            with self.subTest(count=count), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**{name: [1] * count for name in good})
+        for line in (0, 1, 2, None, "False", [], math.nan):
+            with self.subTest(line=line), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**good, line=line)
+        with self.assertRaises(motion.InvalidInput):
+            motion.plan_axes(**{**good, "start": itertools.count()})  # never ends
+        self.call.assert_not_called()
+
+    def test_good_joints_reach_the_library(self):
+        planned = motion.plan_axes(start=iter((1, 2)), target=(3, 4), v_max=[5, 6], a_max=[7, 8], j_max=[9, 10], line=True)
+        name, request, _ = self.call.call_args.args
+        self.assertEqual((name, request.count, request.line, len(planned)), ("motion_plan_axes", 2, 1, 2))
+        self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
+                         [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
+
+    def test_a_controller_leaves_its_arguments_alone_during_a_stop(self):
+        class Broken:
+            touched = 0
+
+            def __iter__(self):
+                self.touched += 1
+                raise RuntimeError("a sensor went away")
+
+        with mock.patch.object(motion.controller, "_call") as call:
+            controller = motion.Controller(0.001)
+            call.reset_mock()
+            # Without a stop the first broken argument is the error, and nothing is called.
+            for wrong, error in ((dict(control="bad"), motion.InvalidInput), (dict(current=None), motion.InvalidInput),
+                                 (dict(target=Broken()), RuntimeError), (dict(v_max="1"), motion.InvalidInput)):
+                with self.subTest(wrong=wrong), self.assertRaises(error):
+                    controller.update(**{**OK, **wrong})
+            call.assert_not_called()
+            controller.update(**OK)
+            self.assertIsNotNone(call.call_args.args[2])
+            # During one no argument is touched, and an error is the library's own.
+            controller._raw.mode = 2
+            broken, endless = Broken(), iter(int, 1)
+            for given in (dict(current=broken), dict(target=broken),
+                          dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
+                          dict(current=endless, target=endless), dict(current=None, target=None), {}):
+                controller.update(**{**OK, **given})
+                self.assertIsNone(call.call_args.args[2])
+            self.assertEqual(broken.touched, 0)
+            call.side_effect = motion.InvalidInput("motion_controller_update")
+            with self.assertRaisesRegex(motion.InvalidInput, "motion_controller_update"):
+                controller.update(**{**OK, "current": None})
+
+    def test_a_stop_that_begins_while_the_arguments_are_read_brakes_in_that_cycle(self):
+        class Sensor:
+            def __init__(self, controller, stops):
+                self.controller, self.stops = controller, stops
+
+            def __iter__(self):
+                if self.stops:
+                    self.controller.stop(1, 1, 1)
+                raise RuntimeError("a sensor went away")
+
+        def library(name, controller, *_):
+            if name == "motion_controller_stop":
+                controller._obj.mode = 2
+
+        with mock.patch.object(motion.controller, "_call", side_effect=library) as call:
+            for name in ("current", "target"):
+                with self.subTest(name=name):
+                    controller = motion.Controller(0.001)
+                    with self.assertRaises(RuntimeError):
+                        controller.update(**{**OK, name: Sensor(controller, False)})
+                    call.reset_mock()
+                    controller.update(**{**OK, name: Sensor(controller, True)})
+                    self.assertEqual([c.args[0] for c in call.call_args_list],
+                                     ["motion_controller_stop", "motion_controller_update"])
+                    self.assertIsNone(call.call_args.args[2])
 
 
 if __name__ == "__main__":
