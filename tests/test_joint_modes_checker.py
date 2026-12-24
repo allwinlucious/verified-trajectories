@@ -96,6 +96,15 @@ class Named(unittest.TestCase):
                 with self.subTest(joints=joints, at=at):
                     self.assertEqual(self.right("CommonDuration", at, joints), at in named)
 
+    def test_a_speed_limit_names_the_first_joint_that_passes_it(self):
+        ends = REST._replace(target=(0.5, 0.0, 0.5), mode="independent")
+        joints = [REST, ends, ends, REST._replace(mode="independent")]
+        planned = [Glide(duration=1.0), Glide(duration=1.0), Glide(duration=1.0), Glide(duration=9.0)]
+        with mock.patch.object(checker, "expected", lambda joints: planned):
+            for at in (None, 0, 1, 2, 3):
+                with self.subTest(at=at):
+                    self.assertEqual(self.right("SpeedLimit", at, joints), at == 1)
+
 
 class Groups(unittest.TestCase):
     def test_who_is_in_the_group(self):
@@ -105,7 +114,10 @@ class Groups(unittest.TestCase):
                               (REST._replace(mode="time_if_necessary"), False),
                               (moving._replace(mode="time_if_necessary"), True),
                               (moving._replace(mode="independent"), False), (moving._replace(mode="off"), False),
-                              (REST._replace(control="velocity"), False)):
+                              (REST._replace(control="velocity"), False),
+                              (there._replace(current=(0, 0, 0.5)), True),
+                              (there._replace(current=(0, 0, 0.5), j_max=math.inf), False),
+                              (there._replace(current=(0, 0, math.nan), j_max=math.inf), False)):
             with self.subTest(joint=joint):
                 self.assertEqual(checker.grouped(joint), inside)
 

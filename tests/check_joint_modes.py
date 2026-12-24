@@ -42,7 +42,8 @@ def at_rest(state):
 
 def stands(joint):
     there = joint.control == "velocity" or joint.current[0] == joint.target[0]
-    return at_rest(joint.current) and at_rest(joint.target) and there
+    still = joint.current[1] == 0 and (joint.current[2] == 0 or joint.j_max == math.inf)  # without a jerk limit a0 is not used
+    return still and at_rest(joint.target) and there
 
 
 def grouped(joint):
@@ -122,7 +123,8 @@ def named_problems(joints, answer):
         lines = {joints[i].mode == "line" for i in group if i != at}
         right = at in group and (not rest_to_rest(joints[at]) or (joints[at].mode != "line") in lines)
     else:
-        right = overruns(joints, expected(joints), only=at) != "no"
+        planned = expected(joints)
+        right = overruns(joints, planned, only=at) != "no" and all(overruns(joints, planned, only=i) != "yes" for i in range(at))
     return [] if right else [f"{answer} names joint {at}"]
 
 
@@ -266,6 +268,9 @@ FIXED = [
     # A joint that stands does not count, whatever its mode is.
     [REST._replace(mode="line"), REST._replace(target=(0, 0, 0))],
     [REST._replace(target=(0, 0, 0)), Joint((0, 0.5, 0), (3, 0.5, 0), 1, 1, 1)],
+    # Without a jerk limit the current acceleration is not used, so these stand too, and the others are a group.
+    *([REST, Joint((2, 0, a), (2, 0, 0), 1, 1, math.inf, control), REST._replace(target=(2, 0, 0))]
+      for a in (0.5, -3.0, math.nan) for control in ("position", "velocity")),
     # Everything off.
     [REST._replace(current=(1, -2, 0.5), mode="off")] * 3,
     # It ends with an acceleration while the other still moves: over the limit, within it, and at it to a rounding.

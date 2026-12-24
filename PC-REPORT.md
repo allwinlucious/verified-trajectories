@@ -299,6 +299,15 @@ Conflicts were the lists of crates in `rattle_proofs.sh` and `test_statements.py
 main drops and this branch keeps. No program or proof of either side changed. `check_repeat.py` of #84 is to call every C function, so it now calls `motion_plan_joints` too; the
 new pages on steps mention `plan_joints`.
 
+## Fixes after review-joint-modes (branch `pc/joint-modes`), in progress
+
+- **1, fixed.** `stands` ignores the current acceleration when the jerk limit is infinite, in program, contract and spec, as `plan` does. The interface of `plan_joints` is unchanged; `quiet` and
+  `resting` are as they were, and the new predicate is `still`. Six new fixed cases fail with the old library and pass now.
+- **2, fixed.** The checker refuses `SpeedLimit` for a later joint if an earlier one passes its limit for certain, and has a unit test for it.
+- **3 to 6, not fixed yet.** From reading the code all four are right: 3 the spec has to say that unknown modes and wrong types are looked for first; 4 "not used" instead of "not read" for a joint that is off, and
+  Python should accept any target and limits there; 5 the comments of `motion.h`; 6 the test gaps (errors after a permutation, the skipped `SpeedLimit` in `against`, fixed cases).
+- Run after 1 and 2: the builds of `joint_modes` and `ffi` with their proofs, the attack package `joint_modes`, `check_joint_modes.py`, the tests of that checker, the statements. **Not run:** everything else, the comparison with Ruckig included.
+
 ## Tests
 
 On `pc/joint-modes` after the merge with b33c35ec and with errors that name the joint, natively in Docker:

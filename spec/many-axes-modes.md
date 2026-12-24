@@ -39,7 +39,8 @@ same instant. It is a layer over `plan` and `plan_axes` and finds no motion of i
 
 **The group.** The joints with `Time`, those with `Line`, and those with `IfNecessary` that arrive moving are one group.
 A joint that **stands** is left out of it: zero velocity and acceleration at both ends, and in position control a target
-where it is. It stays where it is in every duration and on every line. Control may differ from joint to joint.
+where it is. Without a jerk limit (`j_max = ∞`) `plan` does not use the current acceleration, so it does not count here either, whatever its value is (changed after a review: such a joint
+made the group `CommonDuration` although it had nothing to do). It stays where it is in every duration and on every line. Control may differ from joint to joint.
 
 - A group of **one** joint has nothing to wait for: it takes its own fastest motion.
 - A group of **several** joints is planned if each goes from rest to rest in position control under a finite `j_max`, and
