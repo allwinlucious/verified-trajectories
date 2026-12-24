@@ -1,7 +1,8 @@
 -- What the answer of the solver means: the motion that a row stands for, and what is
 -- promised of it.
 from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast, Motion
-from Rattle.position_jerk_general.specs.Jump use jumps, rounding
+from Rattle.position_jerk_general.specs.Jump use jumps
+from Rattle.ramps.specs use Beside, Rounding
 from Rattle.position_jerk_general.specs.Near use Apart, span
 from Rattle.position_jerk_general.specs.Solve use value, Words
 from reals.Dedekind use ℝ
@@ -95,19 +96,29 @@ Exact d u b w f v a j (t, row) =
     (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
     × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
 
--- The displacement e may stand for d, which it does only where all of this holds.
--- * The least time jumps between the two, at the end of the direct motion (`jumps`).
--- * What lies between them is a rounding error of the move itself, whose positions are o large (`rounding`).
--- * It is within the end tolerance too. This and the last are times j.
--- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of the row's time.
+-- Every motion over x takes longer than the row by 2⁻¹⁰ of the row's time.
+abbrev pub Slower : (x u b w f v a j : ℚ) → Bool × Words → Type 1
+Slower x u b w f v a j (t, row) =
+    let T = total t row (real b) (real f) in
+    (s : ℝ) → Motion (real x) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1 // (2 ^ 10)) ≤ real j * s
+
+-- The displacement e may stand for d only where all of this holds.
+-- * e is that of the direct motion between the two end states, rounded: that motion ends at the number of the word n or
+--   between it and its neighbour x, which lies on the side of d (`jumps`, `Beside`). Nothing else may stand for d.
+-- * The least time really jumps there: every motion for x takes longer than the row by 2⁻¹⁰ of its time.
+-- * d lies strictly beyond the end of the direct motion (`jumps`), a rounding error of the two positions away, whose sizes
+--   add up to o, and by at most 2⁻¹⁰ of its own size (`Rounding`).
+-- * It lies within the end tolerance too, here times j.
+-- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of its time.
 abbrev pub Aside : (d e o u b w f v a j : ℚ) → Bool × Words → Type 1
 Aside d e o u b w f v a j (t, row) =
     let T = total t row (real b) (real f) in
     (jumps d e u b w f a j ≡ true)
-    × Apart (j ⊠ e) (j ⊠ d) (rounding o u w j (span (t, row) b f))
+    × Rounding d e o
     × (abs (real j * real e - real j * real d) ≤ slack * real v * (T + rat (1 // (2 ^ 1022))))
     × (𝟘 ≤ T)
-    × ((s : ℝ) → Motion (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1 // (2 ^ 10)) ≤ real j * s)
+    × Slower d u b w f v a j (t, row)
+    × ((n : ℕ) × (x : ℕ) × (e ≡ value n) × Beside n x × (jumps (value x) e u b w f a j ≡ true) × Slower (value x) u b w f v a j (t, row))
 
 -- `Exact` holds for such a displacement e. So here too the row takes no time when the least time for d is 0.
 abbrev pub Nearby : (d o u b w f v a j : ℚ) → Bool × Words → Type 1

@@ -106,7 +106,7 @@ from Rattle.position_jerk_general.crate.proofs.Once use back_no, back_yes, count
 from Rattle.position_jerk_general.crate.needs use
     check-exactly-returns-clause-found-goal, check-nearby-returns-clause-fits-goal, check-nearby-returns-clause-words-goal,
     check-solved-returns-clause-fits-goal, check-solved-returns-clause-words-goal, check-fastest-returns-clause-found-goal,
-    check-fastest_between-returns-clause-found-goal, check-solved-exactly-p-requires-clause-same-goal,
+    check-fastest_between-returns-clause-found-goal, check-nearby-exactly-requires-clause-same-goal, check-nearby-exactly-then-jumps_at-requires-clause-same-goal,
     check-fastest-solved-requires-clause-same-goal, near-step-returns-goal
 from Rattle.position_jerk_general.specs.Near use step
 from Rattle.position_jerk_general.crate.proofs.Near use accepted
@@ -430,7 +430,7 @@ check-exactly-returns-clause-found k =
       elim k.match-quick.branch [
         | inl y ↦ y.r-is ∙ told k.quick.ensures.value y.in-Some.is
         | inr y ↦ y.r-is ∙ y.slow-r.ensures.value
-            ∙ ap (λ x. solve x (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j)) (y.moved.ensures.value ∙ sym k.requires.same)
+            ∙ ap (λ x. solve x (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j)) (y.difference.ensures.value ∙ (λ n. y.decode.ensures.value n ⊟ y.decode-in-None.ensures.value n) ∙ sym k.requires.same)
       ] in
     elim k.match-r.branch [
       | inl way ↦ subst (specs.Solves i.d.now i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (sym is ∙ way.in-Some-r.is)
@@ -450,11 +450,22 @@ kept : (d o : ℚ) (u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2
 kept d o u b w f v a j b64 f64 a64 ok (Ok p) e = (d, inl refl, (exact d u b w f v a j b64 f64 a64 ok (Ok p) e).1, e, narrow d u b w f v a j b64 f64 a64 ok p e)
 kept d o u b w f v a j b64 f64 a64 ok (Err x) e = record { lower = e }
 
+-- The word 0 is the number 0.
+zero_word : value 0 ≡ Q.𝟘
+zero_word = zero-// (2 ^ 1074)
+
+-- A displacement given by its word n is that from 0.
+pub check-nearby-exactly-requires-clause-same {𝓁} : check-nearby-exactly-requires-clause-same-goal {𝓁}
+check-nearby-exactly-requires-clause-same k = lin (k.decode.ensures.value & zero_word) (reify atom) unfold follows in tt
+
+pub check-nearby-exactly-then-jumps_at-requires-clause-same {𝓁} : check-nearby-exactly-then-jumps_at-requires-clause-same-goal {𝓁}
+check-nearby-exactly-then-jumps_at-requires-clause-same k = lin (k.decode-then-jumps_at.ensures.value & zero_word) (reify atom) unfold follows in tt
+
 pub check-nearby-returns-clause-fits {𝓁} : check-nearby-returns-clause-fits-goal {𝓁}
 check-nearby-returns-clause-fits k =
     let i = k.args in
     let d = i.d.now in
-    let e = k.sub.result in
+    let e = value i.n in
     let ok = k.requires.unnamed-1 in
     let o = specs.scale i.p0 i.pf in
     let same = plainly d o i.u i.b i.w i.f i.v i.a i.j i.p (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) in
@@ -462,27 +473,32 @@ check-nearby-returns-clause-fits k =
       | inl w ↦
           let q = w.in-Ok.field-0 in
           let found : specs.Solves e i.u i.b i.w i.f i.v i.a i.j (Ok q) =
-            subst (specs.Solves e i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found in
+            subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j (Ok q)) k.decode.ensures.value
+              (subst (specs.Solves k.decode.result i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found) in
           rw w.value-is (elim w.after-if-saves.branch [
             | inl y ↦
                 let from : w.difference-far.result.0 ≡ d =
                   w.difference-far.ensures.value ∙ (λ n. w.decode-in-Ok.ensures.value n ⊟ w.decode-in-Ok-2.ensures.value n) ∙ sym k.requires.same in
-                let to : w.moved-e.result.0 ≡ e =
-                  w.moved-e.ensures.value ∙ sym (k.sub.ensures.value ∙ λ n. k.requires.same n ⊟ k.decode.ensures.value n) in
+                let to : w.decode-e.result.0 ≡ e = w.decode-e.ensures.value in
                 let close = subst (λ x. specs.Closes x e (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) from
                     (subst (λ x. specs.Closes w.difference-far.result.0 x (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) to
                       (y.closes.ensures.value y.if-closes.is)) in
                 let jump : specs.jumps d e (value i.u) (value i.b) (value i.w) (value i.f) (value i.a) (value i.j) ≡ true =
-                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-beside.ensures.value n) (sym y.decode-then-beside-2.ensures.value n)
-                    (sym y.decode-then-beside-3.ensures.value n) (sym y.decode-then-beside-4.ensures.value n)
-                    (sym y.decode-then-beside-5.ensures.value n) (sym y.decode-then-beside-6.ensures.value n))
+                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-rounding.ensures.value n) (sym y.decode-then-rounding-2.ensures.value n)
+                    (sym y.decode-then-rounding-3.ensures.value n) (sym y.decode-then-rounding-4.ensures.value n)
+                    (sym y.decode-then-rounding-5.ensures.value n) (sym y.decode-then-rounding-6.ensures.value n))
                   ∙ sym y.jumps.ensures.value ∙ y.if-jumps.is in
-                let small : specs.Apart (value i.j ⊠ e) (value i.j ⊠ d) (specs.rounding o (value i.u) (value i.w) (value i.j) (specs.span q (value i.b) (value i.f))) =
-                  subst (λ x. x) (λ n. specs.Apart (value i.j ⊠ to n) (value i.j ⊠ from n) (specs.rounding o (value i.u) (value i.w) (value i.j) (y.span.ensures.value n)))
-                    (y.beside.ensures.value y.if-beside.is) in
-                let (moves, near) = accepted d e o i.u i.b i.w i.f i.v i.a i.j i.p w.bound.result.0 q (limit0 i.j _ refl ok.9)
+                let small : specs.Rounding d e o =
+                  subst (λ x. x) (λ n. specs.Rounding (from n) (to n) (y.scale.ensures.value n)) (y.rounding.ensures.value y.if-rounding.is) in
+                let past : specs.Solves (value i.x) i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result =
+                  subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result) y.decode-then-jumps_at.ensures.value y.exactly-then-jumps_at.ensures.found in
+                let (moves, near) = accepted d o i.n i.x i.u i.b i.w i.f i.v i.a i.j i.p y.exactly-then-jumps_at.result
+                    w.bound.result.0 y.bound-then-jumps_at.result.0 q (limit0 i.j _ refl ok.9)
                     (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) w.bound.ensures.value
-                    (w.saves.ensures.value y.if-saves.is) jump small close
+                    (w.saves.ensures.value y.if-saves.is)
+                    (exact (value i.x) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok y.exactly-then-jumps_at.result past)
+                    y.bound-then-jumps_at.ensures.value (y.saves-then-jumps_at.ensures.value y.if-saves-then-jumps_at.is)
+                    jump small (y.neighbours.ensures.value y.if-neighbours.is) (y.jumps_at.ensures.value y.if-jumps_at.is) close
                     (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found) in
                 rw y.value-is (moves, inr (e, near, (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found).1))
             | inr y ↦ rw y.value-is same
@@ -494,7 +510,7 @@ pub check-nearby-returns-clause-words {𝓁} : check-nearby-returns-clause-words
 check-nearby-returns-clause-words k =
     let i = k.args in
     let d = i.d.now in
-    let e = k.sub.result in
+    let e = value i.n in
     let ok = k.requires.unnamed-1 in
     let o = specs.scale i.p0 i.pf in
     let same = kept d o i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found in
@@ -502,40 +518,38 @@ check-nearby-returns-clause-words k =
       | inl w ↦
           let q = w.in-Ok.field-0 in
           let found : specs.Solves e i.u i.b i.w i.f i.v i.a i.j (Ok q) =
-            subst (specs.Solves e i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found in
+            subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j (Ok q)) k.decode.ensures.value
+              (subst (specs.Solves k.decode.result i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found) in
           rw w.value-is (elim w.after-if-saves.branch [
             | inl y ↦
                 let from : w.difference-far.result.0 ≡ d =
                   w.difference-far.ensures.value ∙ (λ n. w.decode-in-Ok.ensures.value n ⊟ w.decode-in-Ok-2.ensures.value n) ∙ sym k.requires.same in
-                let to : w.moved-e.result.0 ≡ e =
-                  w.moved-e.ensures.value ∙ sym (k.sub.ensures.value ∙ λ n. k.requires.same n ⊟ k.decode.ensures.value n) in
+                let to : w.decode-e.result.0 ≡ e = w.decode-e.ensures.value in
                 let close = subst (λ x. specs.Closes x e (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) from
                     (subst (λ x. specs.Closes w.difference-far.result.0 x (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) to
                       (y.closes.ensures.value y.if-closes.is)) in
                 let jump : specs.jumps d e (value i.u) (value i.b) (value i.w) (value i.f) (value i.a) (value i.j) ≡ true =
-                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-beside.ensures.value n) (sym y.decode-then-beside-2.ensures.value n)
-                    (sym y.decode-then-beside-3.ensures.value n) (sym y.decode-then-beside-4.ensures.value n)
-                    (sym y.decode-then-beside-5.ensures.value n) (sym y.decode-then-beside-6.ensures.value n))
+                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-rounding.ensures.value n) (sym y.decode-then-rounding-2.ensures.value n)
+                    (sym y.decode-then-rounding-3.ensures.value n) (sym y.decode-then-rounding-4.ensures.value n)
+                    (sym y.decode-then-rounding-5.ensures.value n) (sym y.decode-then-rounding-6.ensures.value n))
                   ∙ sym y.jumps.ensures.value ∙ y.if-jumps.is in
-                let small : specs.Apart (value i.j ⊠ e) (value i.j ⊠ d) (specs.rounding o (value i.u) (value i.w) (value i.j) (specs.span q (value i.b) (value i.f))) =
-                  subst (λ x. x) (λ n. specs.Apart (value i.j ⊠ to n) (value i.j ⊠ from n) (specs.rounding o (value i.u) (value i.w) (value i.j) (y.span.ensures.value n)))
-                    (y.beside.ensures.value y.if-beside.is) in
-                let (moves, near) = accepted d e o i.u i.b i.w i.f i.v i.a i.j i.p w.bound.result.0 q (limit0 i.j _ refl ok.9)
+                let small : specs.Rounding d e o =
+                  subst (λ x. x) (λ n. specs.Rounding (from n) (to n) (y.scale.ensures.value n)) (y.rounding.ensures.value y.if-rounding.is) in
+                let past : specs.Solves (value i.x) i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result =
+                  subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result) y.decode-then-jumps_at.ensures.value y.exactly-then-jumps_at.ensures.found in
+                let (moves, near) = accepted d o i.n i.x i.u i.b i.w i.f i.v i.a i.j i.p y.exactly-then-jumps_at.result
+                    w.bound.result.0 y.bound-then-jumps_at.result.0 q (limit0 i.j _ refl ok.9)
                     (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) w.bound.ensures.value
-                    (w.saves.ensures.value y.if-saves.is) jump small close
+                    (w.saves.ensures.value y.if-saves.is)
+                    (exact (value i.x) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok y.exactly-then-jumps_at.result past)
+                    y.bound-then-jumps_at.ensures.value (y.saves-then-jumps_at.ensures.value y.if-saves-then-jumps_at.is)
+                    jump small (y.neighbours.ensures.value y.if-neighbours.is) (y.jumps_at.ensures.value y.if-jumps_at.is) close
                     (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found) in
                 rw y.value-is (e, inr near, (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found).1, found, narrow e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok q found)
             | inr y ↦ rw y.value-is same
           ])
       | inr w ↦ rw w.value-is same
     ]
-
--- The word 0 is the number 0.
-zero_word : value 0 ≡ Q.𝟘
-zero_word = zero-// (2 ^ 1074)
-
-pub check-solved-exactly-p-requires-clause-same {𝓁} : check-solved-exactly-p-requires-clause-same-goal {𝓁}
-check-solved-exactly-p-requires-clause-same k = lin (k.requires.same & zero_word) (reify atom) unfold follows in tt
 
 pub check-fastest-solved-requires-clause-same {𝓁} : check-fastest-solved-requires-clause-same-goal {𝓁}
 check-fastest-solved-requires-clause-same k = lin (k.decode.ensures.value & zero_word) (reify atom) unfold follows in tt
@@ -544,7 +558,7 @@ pub check-solved-returns-clause-fits {𝓁} : check-solved-returns-clause-fits-g
 check-solved-returns-clause-fits k =
     let i = k.args in
     let ok = k.requires.unnamed-1 in
-    elim k.if-by-eq0.branch [
+    elim k.if-ramp-eq0.branch [
       | inl w ↦ rw w.value-is (plainly i.d.now (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.exactly-p.result (exact i.d.now i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok k.exactly-p.result k.exactly-p.ensures.found))
       | inr w ↦ rw w.value-is w.nearby.ensures.fits
     ]
@@ -553,7 +567,7 @@ pub check-solved-returns-clause-words {𝓁} : check-solved-returns-clause-words
 check-solved-returns-clause-words k =
     let i = k.args in
     let ok = k.requires.unnamed-1 in
-    elim k.if-by-eq0.branch [
+    elim k.if-ramp-eq0.branch [
       | inl w ↦ rw w.value-is (kept i.d.now (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok k.exactly-p.result k.exactly-p.ensures.found)
       | inr w ↦ rw w.value-is w.nearby.ensures.words
     ]
