@@ -36,6 +36,11 @@ only the new range accepts take up to about 15 ms; see the [notes](../rattle/pos
 Natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the current binary takes 38 µs a call end
 to end ([benchmark](benchmark.md)).
 
+**After better estimates (2026-12-24).** On that machine 20,047 cases of `tests/cases.py` take 29 µs each, end to end, and
+20,020 cases of `position_jerk_general` 43 µs; the Ruckig harness takes 7 and 8 µs. The slowest inputs found by search
+went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. The [tolerance at a jump](../spec/position-jerk-state-1dof.md#near-a-jump-of-t),
+added later that day, costs nothing measurable and 2 %.
+
 ## Measurements
 
 All timings below were made with the already-built verified x86-64 binary

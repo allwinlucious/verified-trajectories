@@ -74,7 +74,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 - **Speed for moving states.** In the [full benchmark](benchmark.md) the three moving-state binaries are 11 to 54 times
   slower end to end. `velocity_state` and `position_state` have since been made faster: 7.6 and 6.8 µs a case
   against the harness's 8.0 and 6.7 µs ([measured](moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
-  `position_jerk_state` is unchanged.
+  `position_jerk_state` now takes 29 µs against 7 µs ([measured](moving-states-speed.md)).
 
 ## Where Ruckig differs from the spec
 
@@ -96,7 +96,8 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   out: in 4,567 of the 4,568 that could be replayed, Ruckig's profile keeps the limits and ends within `1e-8` of the
   target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
   of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
-  one.
+  one, so since 2026-12-24 the specs allow the short motion too, where it ends within the tolerance that they already had
+  ([reason](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)). The counts here are from before that.
 
 ## Other comparisons (specs against Ruckig)
 

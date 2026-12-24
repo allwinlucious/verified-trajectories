@@ -21,6 +21,11 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 | The same three, targets around the jump of `T*` | 782,300 | 0 |
 | `multi_axis`, aimed (`tests/stress_multi_axis.py`) and mixed | 405,412 | 0 |
 | Library, exact model (`tests/stress_library.py`, seeds 510 to 598) | 599,900 | 1 (finding 16) |
+| **With the tolerance at a jump (finding 9):** `velocity_state position_state` | about 1.9 M | 0 (one false alarm of the checker) |
+| The same, `position_jerk_state` | about 930,000 | 0 |
+| The same, `position_jerk_general` | about 290,000 | 0 |
+| Library, exact model (seeds 931, 940, 955, 957, 958) | 345,900 | 0 (one case the checker could not decide, finding 25) |
+| Library, planning again every millisecond | 2.7 M steps | 0 wrong (finding 17: some never arrive) |
 | Library, random bits through the C interface | 717,200 plans, 2.15 M samples | 0 crashes |
 | Library, 32 and 200 threads | 5.3 M plans | 0 differences |
 
@@ -52,21 +57,35 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
    its tolerance. Ordinary examples, both for `brake`: `1.35 -0.9 0.9 0.3 3` takes 3.0000000192 s against 3 s, and
    `-0.25 0.1 0.1 0.02 0.5`, on the headroom limit in decimals and just outside in binary64, is refused.
 
-9. **Moving states: long answers just past the jump of `T*`. The largest practical gap to Ruckig.** `T*` jumps at the
-   displacement of the direct ramp. A target computed in floats often lands a rounding error on the far side, and the
-   exact answer is then a detour, while Ruckig returns the short ramp and misses by a rounding error:
+9. **Fixed: moving states took long detours just past the jump of `T*`. It was the largest practical gap to Ruckig.** `T*`
+   jumps at the displacement of the direct ramp. A target computed in floats often lands a rounding error on the far side,
+   and the exact answer is then a detour, while Ruckig returns the short ramp and misses by a rounding error. The owner
+   allowed a rounding-level tolerance on the target (2026-12-24):
 
-   | Input | Here | Ruckig | Least miss of a motion that short |
+   | Input | Before | Now | Ruckig |
    |---|---:|---:|---:|
-   | `pstate 0.015 0.1 0.2 1 1` | 0.5 s | 0.1 s | 2.2e-18 |
-   | `vstate 0 0.1 0.015 0.2 1 1` | 0.5 s | 0.1 s | 2.2e-18 |
-   | `pjstate 0.3 0.1 0.2 1 0.1 0.1` | 6.236 s | 2 s | 2.8e-17 |
-   | `pstate 210 1 1.1 2 0.0005` | `ErrorTrajectoryDuration` | 200 s | shorter than the direct ramp |
+   | `pstate 0.015 0.1 0.2 1 1` | 0.5 s | 0.1 s | 0.1 s |
+   | `vstate 0 0.1 0.015 0.2 1 1` | 0.5 s | 0.1 s | 0.1 s |
+   | `pjstate 0.3 0.1 0.2 1 0.1 0.1` | 6.236 s | 2 s | 2 s |
+   | `pstate 210 1 1.1 2 0.0005` | `ErrorTrajectoryDuration` | 200 s | 200 s |
 
-   For targets computed from the direct ramp with ordinary magnitudes this happens in 43 %, 43 % and 28 % of cases
-   (velocity, position, jerk-limited position), with a median of 5.2, 5.2 and 3.2 times the time. The answers meet
-   the contract: the exact comparator finds no motion as short as Ruckig's. A target tolerance would be a change of the
-   spec, so it is left to the owner.
+   *Contract.* The tolerance is the end tolerance each spec already had; no Ruckig value was needed. The answer is either the
+   exact one, as before, or the least motion for a displacement within the tolerance, and then every motion for the
+   asked target takes at least `1 + 2^-10` times as long. Both end within the tolerance of the asked target. So no answer
+   is slower than the fastest exact motion, beyond the rounding already allowed. The limits, the errors and the accuracy are
+   unchanged. Proved for `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, and through
+   the library; no axioms, no unproved modules. Specs: "Near a jump of `T*`". **That the solver finds every such shorter
+   motion is tested, not proved.**
+
+   *Effect.* Targets past the jump where Ruckig is quicker: `position_state` 8,445 of 9,905 before, 69 of 9,106 now;
+   `position_jerk_state` 6,493 of 84,969 before, 13 of 89,624 now. `position_jerk_general`, switching cases: 2,538 before,
+   546 now; in a sample of 97 of these, 87 save less than the `2^-10` the spec asks for, 9 have no allowed answer and 1 was
+   missed. Every row that differs from the old build passes the checker as a nearby answer.
+
+   *What stays.* Targets further off than the tolerance, and moves so short that the tolerance, which grows with the time, is
+   almost zero.
+   *Cost.* `velocity_state` about 5 % slower, the general solver 2 %, the others the same. States one control tick ahead
+   cost the general solver 62 % more (19.8 to 32.1 us), as 37 % of them are solved twice.
 10. **`position_jerk_state`, widest needless refusal below 7000 s:** 1.540e-12 s, inside the documented 1.6e-12 s:
     `pjstate 23.365020751959076 0 0 1 1.9073486328129866e-06 536870912.0001369`.
 11. **`position_jerk_state`, slowest input:** `pjstate 5e-324 -1 1 2 1 1` takes 17.7 ms, the worst found 30 to 36 ms.
@@ -120,11 +139,19 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
     152 to 32 us. Ordinary medians: 49 to 13 us, 52 to 24 us, 47 to 6.9 us. Two extreme inputs near 1e-300 remain above
     or near 1 ms.
 
+24. **General solver, aimed stress, now finished.** 45,900 cases of `tests/stress_general.py`, 0 failures, and the checker agrees with a
+    second method that shares no equation solving with it (seed 959, 0 disagreements). In ordinary cases Ruckig is never
+    quicker. One bug of the checker, fixed: it failed where a square root meets a switch exactly.
+25. **Library checker, two gaps closed.** It could not decide `position -6998 1 -5e-324 -> 1 0 0`, limits `1 1 1`, whose least
+    time is 7000 s plus about the square of a denormal; the library rightly refuses it. And, only while the tolerance was
+    being added, it accepted an exact time just above 7000 s on the general row. Tests:
+    `test_a_least_time_that_a_denormal_moves_off_7000_seconds`,
+    `test_the_general_row_has_no_exact_answer_past_the_longest_duration`.
+
 ## Not done
 
-- **Aimed stress of the general solver was stopped before its report.** `tests/stress_general.py` and its test are
-  uncommitted and not reviewed; no results are claimed beyond the 176,000 `stress.py` cases above.
+- Planning again every cycle at a moving target (finding 17) can still go on forever; the tolerance does not cure it.
+- That the solvers find every allowed nearby answer is not proved (finding 9).
 - Finding 3 stays and is listed in the spec.
-- `docs/progress.md`, `docs/status.toml`, the README and the speed notes do not have finding 23's numbers yet.
-- CI does not run the new test files, except `test_*_checker.py`.
-- The 599,900 library cases ran on the first build; the build with finding 23 had 12,552 here.
+- CI does not run the new test files, except `test_*_checker.py`: they need the built binaries.
+- The benchmark tables and the front-page figures were not measured again.
