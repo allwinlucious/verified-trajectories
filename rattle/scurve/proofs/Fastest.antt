@@ -1,16 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Fastest ⦃this_target : ThisTarget⦄ where
 
-from Rattle.scurve.crate.needs use motion-fastest-returns-clause-outcome-goal
+from Rattle.scurve.crate.needs use
+    motion-fastest-returns-clause-full-goal, motion-fastest-returns-clause-outcome-goal
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from Rattle.scurve.specs use Accepts, Fastest, Guarantees, Planned, change, end_tol, peak_tol
+from Rattle.scurve.specs use
+    Accepts, Fastest, Full, Guarantees, Planned, change, end_tol, peak_tol, v_end, ε
 from Rattle.scurve.crate.proofs.Arith use abs-bounds, abs-limit, abs-negative, abs-pos, abs_nonneg
 from Rattle.scurve.crate.proofs.Kin use lim, test-eq, test-lt, test-not-eq, test-not-lt, zero-val
-from Rattle.scurve.crate.proofs.Lemmas use a-end-zero, at-rest, endpoint
+from Rattle.scurve.crate.proofs.Lemmas use a-end-zero, at-rest, end-gap, endpoint
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, subst₃, sym, ◌∙◌, ◌≡◌
@@ -116,4 +118,51 @@ motion-fastest-returns-clause-outcome known =
       | inr way ↦
         subst (Fastest A.v0 A.vf A.a_max A.j_max) (sym way.value-is)
           (subst (Planned A.v0 A.vf A.a_max A.j_max) way.in-Err.is planned)
+    ]
+
+-- The same error without the absolute floor.
+tight : (v0 vf a j t r k : ℚ) → 𝟘 < j → Accepts (nat 10) (abs (vf - v0)) a j t r
+    → ((k ≡ j) × (v0 < vf)) ⊎ ((k ≡ neg j) × (vf ≤ v0))
+    → (abs k ≡ j) × (abs (v_end v0 t r k - vf) ≤ (nat 10 * ε) * abs (vf - v0))
+tight v0 vf a j t r k jpos acc side =
+    let j0 : 𝟘 ≤ j = lin jpos (reify atom) unfold follows in tt in
+    let ak : abs k ≡ j = elim side [
+      | inl (e, _) ↦ ap abs e ∙ abs-pos _ j0
+      | inr (e, _) ↦ ap abs e ∙ abs-negative _ (lin j0 (reify atom) unfold follows in tt)
+          ∙ ring (reify atom) (unfold alike in tt)
+    ] in
+    let side2 : ((abs k ≡ k) × (v0 ≤ vf)) ⊎ ((abs k ≡ neg k) × (vf ≤ v0)) =
+      elim side [
+        | inl (e, lt) ↦ inl (ak ∙ sym e, lin lt (reify atom) unfold follows in tt)
+        | inr (e, ge) ↦ inr (lin (ak & e) (reify atom) unfold follows in tt, ge)
+      ] in
+    (ak, subst (λ z. z ≤ (nat 10 * ε) * abs (vf - v0)) (end-gap v0 vf t r k side2)
+      (subst (λ z. abs (z * r * (t - r) - abs (vf - v0)) ≤ (nat 10 * ε) * abs (vf - v0)) (sym ak) acc.3))
+
+pub motion-fastest-returns-clause-full {𝓁} : motion-fastest-returns-clause-full-goal {𝓁}
+motion-fastest-returns-clause-full known =
+    let A = known.args in
+    let h = known.requires in
+    let hj = lim A.j_max h.3 in
+    elim known.match-found.branch [
+      | inl way ↦
+        let p = subst (Planned A.v0 A.vf A.a_max A.j_max) way.in-Ok.is known.plan-found.ensures.planned in
+        let t = way.in-Ok.field-0.0 in
+        let r = way.in-Ok.field-0.1 in
+        let k = way.if-v0-vf.k in
+        let side : ¬ (val A.v0 ≡ val A.vf) → ((val k ≡ val A.j_max) × (val A.v0 < val A.vf))
+            ⊎ ((val k ≡ neg (val A.j_max)) × (val A.vf ≤ val A.v0)) = λ ne.
+          elim way.if-v0-vf.branch [
+            | inl same ↦ absurd (ne (test-eq A.v0 A.vf h.0.0 h.1.0 same.if-v0-vf.is))
+            | inr other ↦ elim other.if-v0-vf-else-v0-vf.branch [
+              | inl up ↦ inl (ap val (other.k-is ∙ up.k-is),
+                  test-lt A.v0 A.vf h.0.0 h.1.0 up.if-v0-vf-else-v0-vf.is)
+              | inr down ↦ inr (ap val (other.k-is ∙ down.k-is ∙ down.k.is) ∙ (neg_val A.j_max hj.0).1,
+                  test-not-lt A.v0 A.vf h.0.0 h.1.0 down.if-v0-vf-else-v0-vf.is)
+            ]
+          ] in
+        subst (Full A.v0 A.vf A.a_max A.j_max) (sym way.value-is) (λ ne.
+          tight (val A.v0) (val A.vf) (val A.a_max) (val A.j_max) (val t) (val r) (val k)
+            (lin hj.1 (reify atom) unfold follows in tt) (p.0.4 ne) (side ne))
+      | inr way ↦ subst (Full A.v0 A.vf A.a_max A.j_max) (sym way.value-is) tt
     ]
