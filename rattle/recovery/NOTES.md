@@ -99,7 +99,7 @@ Each phase is the largest word not above its ideal time, so `T ≤ T_r`.
 ## Verification
 
 `bazel build //recovery/...`, which also proves `ramps`, passes on x86-64 Linux (under emulation on an arm64 Mac, in
-Docker, and natively on a cloud machine) with the pinned Rattle commit, compiler and Bazel of
+Docker) with the pinned Rattle commit, compiler and Bazel of
 `.github/workflows/rattle.yml`, run directly and not on a CI runner. The crate has no axiom, no unproved module and
 no proof-skipping target; [`rattle_proofs.sh`](../../.github/rattle_proofs.sh) lists it, and its public statement is
 recorded in [`statements/recovery.txt`](../../statements/recovery.txt).
