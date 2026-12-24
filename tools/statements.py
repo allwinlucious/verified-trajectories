@@ -32,6 +32,9 @@ RUST = re.compile(r"""\s+|(?P<line>//[^\n]*)|(?P<block>/\*)|[bc]?r(?P<raw>\#*)"(
                   r"""|::|->|=>|==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\S""")
 RUST_OPENS, RUST_CLOSES = ("::", ".", "#", "!", "&", "<"), ("::", ".", ":", "<", ">", "!", "(")
 OPEN, CLOSE = ("(", "[", "{", "⦃"), (")", "]", "}", "⦄")
+# A clause's word after one of these is a Rust name, as in `if always {`. A `!` after `->` is a return type.
+NO_CLAUSE_AFTER = ("if", "while", "match", "in", "return", "mut", "=", "==", "!=", "<=", ">=", "&&", "||", "!", "&",
+                   "*", "+", "-", "/", "%", "^", "|", "<", ".", "..", "..=", "=>")
 
 
 class Block(str):
@@ -61,32 +64,82 @@ def lex(text, pattern, at=0):
             yield match.group(), at
 
 
-def opens_antt(before):
+def angled(tokens):
+    """Whether these tokens end inside the `<` of generic arguments."""
+    brackets = angles = 0
+    for i in range(len(tokens) - 1, -1, -1):
+        token = tokens[i]
+        if isinstance(token, Block):
+            continue
+        if token in CLOSE:
+            brackets += 1
+        elif token in OPEN:
+            if not brackets:
+                return False
+            brackets -= 1
+        elif not brackets:
+            # `&&` after an operand is an operator, and elsewhere two references of a type.
+            if token in (";", "||", "if", "while", "match", "return") or (
+                    token == "&&" and i and re.fullmatch(r"\w+|[)\]]", tokens[i - 1])):
+                return False
+            if token == "<" and not angles:
+                return True
+            angles += (token == ">") - (token == "<")
+    return False
+
+
+def clause_word(tokens, at):
+    """Whether the clause's word at tokens[at] can start a clause, and is not a Rust name."""
+    before = tokens[at - 1] if at else ""
+    if isinstance(before, Block):
+        return True
+    if before == ">":  # The end of a type, or a comparison.
+        return angled(tokens[:at - 1])
+    return before not in NO_CLAUSE_AFTER or tokens[max(at - 2, 0):at] == ["->", "!"]
+
+
+def opens_antt(tokens):
     """Whether a `{` after these tokens starts a clause, a ghost item or a `prove!`, and not Rust."""
-    last = before[::-1][:3] + [""] * 3
-    return (last[0] in (*CLAUSES, "ghost")
-            or last[1] in CLAUSES and re.fullmatch(r"\w+|\*", last[0]) is not None
-            or last[2] in CLAUSES and last[1] == "*"
-            or last[2] == "ghost" and last[0] in (":", "=")
-            or last[0] == "=" and isinstance(last[1], Block)
-            or last[1] == "for" and last[0].startswith('"')
-            or last[:2] == ["!", "prove"])
+    last = tokens[::-1][:3] + [""] * 3
+    # A block is never a word, whatever it says, as in `ensures { spec } {`.
+    word = ["" if isinstance(token, Block) else token for token in last]
+
+    def clause(back, words=CLAUSES):
+        return word[back] in words and clause_word(tokens, len(tokens) - 1 - back)
+
+    name = re.fullmatch(r"\w+|\*", word[0])
+    return (clause(0, (*CLAUSES, "ghost"))
+            or bool(name) and clause(1)
+            or bool(name) and word[1] == "*" and clause(2)
+            or word[2] == "ghost" and word[0] in (":", "=")
+            or word[0] == "=" and isinstance(last[1], Block)
+            or word[1] == "for" and word[0].startswith('"')
+            or word[:2] == ["!", "prove"])
+
+
+def braced(text, at, pattern):
+    """The tokens up to the `}` that closes a `{` which ends at `at`, and the end of that `}`."""
+    depth, inner = 1, []
+    for token, end in lex(text, pattern, at):
+        depth += (token == "{") - (token == "}")
+        if not depth:
+            return inner, end
+        inner.append(token)
+    raise ValueError("unterminated braces")
 
 
 def rust_tokens(text):
+    """A .rt file's tokens. A clause's `{ ... }` is one Block, and a const generic's is one token."""
     tokens, at = [], 0
     while True:
         for token, end in lex(text, RUST, at):
             if token == "{" and opens_antt(tokens):
-                depth, inner = 1, []
-                for word, at in lex(text, ANTT, end):
-                    depth += (word == "{") - (word == "}")
-                    if not depth:
-                        break
-                    inner.append(word)
-                if depth:
-                    raise ValueError("unterminated clause")
+                inner, at = braced(text, end, ANTT)
                 tokens.append(Block(render(inner)))
+                break
+            if token == "{" and tokens and (tokens[-1] == "<" or tokens[-1] in (",", "=") and angled(tokens)):
+                inner, at = braced(text, end, RUST)
+                tokens.append(" ".join(["{", *inner, "}"]))
                 break
             tokens.append(token)
         else:
@@ -156,6 +209,16 @@ def items(tokens):
         raise ValueError(f"unfinished item: {' '.join(item[:8])}")
 
 
+def body(item, start):
+    """The place of the first `{` from `start` that is in no bracket, which opens a body, or None."""
+    depth = 0
+    for i in range(start, len(item)):
+        if item[i] == "{" and not depth:
+            return i
+        depth += (item[i] in OPEN) - (item[i] in CLOSE)
+    return None
+
+
 def kind(item):
     """(keyword, name, is public) of an item, looking past its attributes. A symbol for C is public."""
     i = keyword(item)
@@ -163,19 +226,14 @@ def kind(item):
         return ("inner" if item[:2] == ["#", "!"] else "other"), "", False
     public = not {"pub", "no_mangle", "export_name"}.isdisjoint(item[:i])
     if item[i] == "impl":
-        head = item[i + 1:item.index("{", i)]
+        head = item[i + 1:body(item, i)]
         return "impl", head[head.index("for") + 1 if "for" in head else 0], public
     return item[i], item[i + 1 + (item[i + 1] == "mut")], public
 
 
 def header(item):
     """A function's attributes, signature and clauses, without its body."""
-    depth = 0
-    for i, token in enumerate(item):
-        if token == "{" and not depth:
-            return item[:i]
-        depth += (token in OPEN) - (token in CLOSE)
-    return item
+    return item[:body(item, 0)]
 
 
 def show(item):
@@ -194,7 +252,7 @@ def promise(item):
     what = kind(item)[0]
     if what == "fn":
         return show(header(item))
-    start = item.index("{", keyword(item)) if what == "impl" else 0
+    start = body(item, keyword(item)) if what == "impl" else 0
     members = list(items(item[start + 1:-1])) if what == "impl" else []
     if not any(kind(member)[0] == "fn" for member in members):
         return show(item)
@@ -279,7 +337,7 @@ def statement(root, crate):
         more = {(path, n): item for path, found in modules.items() for n, item in enumerate(found)
                 if (path, n) not in taken and kind(item)[1] in names
                 and (kind(item)[0] in ("struct", "enum", "const", "static", "type", "trait")
-                     or kind(item)[0] == "impl" and {"Model", "Owns"} & set(item[:item.index("{")]))}
+                     or kind(item)[0] == "impl" and {"Model", "Owns"} & set(item[:body(item, 0)]))}
         if not more:
             break
         taken |= more

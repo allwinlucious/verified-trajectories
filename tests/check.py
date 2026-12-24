@@ -367,27 +367,47 @@ def read_velocity_cases(path):
         if line.startswith("#") or not line.strip():
             continue
         i, kind, *xs = line.split()
+        require(i not in cases, f"{path}: {i}: duplicate case ID")
         cases[i] = (kind, *map(float, xs))
     return cases
 
 
 def read_velocity_results(path, cases, ruckig):
+    if not ruckig:
+        return read_velocity_output(path, cases)
     out = {}
     for line in open(path):
         if line.startswith("#") or not line.strip():
             continue
         i, status, t, a, v_end = line.split()
-        if not ruckig and status not in ("ok", "none", *ERRORS):
-            raise ValueError(f"unknown status {status!r} for case {i}")
         t, a, v_end = float(t), float(a), float(v_end)
-        if ruckig:
-            ok = int(status) >= 0
-            kind, *_, t_f = cases[i]
-            if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
-                ok = False
-            out[i] = (ok, t, a, v_end, int(status))
-        else:
-            out[i] = (status == "ok", t, a, v_end, None, status)
+        ok = int(status) >= 0
+        kind, *_, t_f = cases[i]
+        if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
+            ok = False
+        out[i] = (ok, t, a, v_end, int(status))
+    return out
+
+
+def read_velocity_output(path, cases):
+    """The binary's rows: known IDs, one each, finite numbers, zeros in a refusal and the endpoint it computes."""
+    out = {}
+    for lineno, (i, *tokens) in rows(path):
+        try:
+            require(i in cases, "unexpected result ID")
+            require(i not in out, "duplicate result ID")
+            require(len(tokens) == 4, "incorrect output width")
+            status = tokens[0]
+            require(status in ("ok", "none", *ERRORS), f"unknown status {status!r}")
+            t, a, v_end = numbers(tokens[1:])
+            if status == "ok":
+                # The same two binary64 operations as in rattle/velocity/src/main.rt.
+                require(v_end == cases[i][1] + a * t, "incorrect reported endpoint")
+            else:
+                require(not any((t, a, v_end)), "nonzero number in a refusal")
+        except ValueError as error:
+            raise ValueError(f"{path}:{lineno} ({i}): {error}") from error
+        out[i] = (status == "ok", t, a, v_end, None, status)
     return out
 
 

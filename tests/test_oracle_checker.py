@@ -58,5 +58,31 @@ class Oracle(unittest.TestCase):
                     self.assertEqual(run.returncode, expected, run.stderr)
 
 
+class Velocity(unittest.TestCase):
+    """The strict check of the velocity binary's rows, without --oracle."""
+
+    def status(self, cases, results):
+        with tempfile.TemporaryDirectory() as folder:
+            files = Path(folder, "cases"), Path(folder, "results")
+            for file, text in zip(files, (cases, results)):
+                file.write_text(text)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return check.main(["velocity", *map(str, files), "--strict"])
+
+    def test_every_row_is_checked(self):
+        case, good = "x fastest 0 1 1 -1 0\n", "x ok 1e0 1e0 1e0\n"
+        refused, zeros = "y fastest nan 1 1 -1 0\n", "y ErrorInvalidInput 0 0 0\n"
+        self.assertEqual(self.status(case + refused, good + zeros), 0)
+        trials = {"duplicate case": (case + case, good), "duplicate result": (case, good + good),
+                  "unknown result": (case, good + "z ok 1e0 1e0 1e0\n"), "missing result": (case + refused, good),
+                  "short row": (case, "x ok 1 1\n"), "blank row": (case, good + "\n"),
+                  "NaN endpoint": (case, "x ok 1 1 nan\n"), "wrong endpoint": (case, "x ok 1 1 1e300\n"),
+                  "number in a refusal": (case + refused, good + "y ErrorInvalidInput 0 0 1\n"),
+                  "NaN in a refusal": (case + refused, good + "y ErrorInvalidInput nan 0 0\n")}
+        for name, (cases, results) in trials.items():
+            with self.subTest(name):
+                self.assertEqual(self.status(cases, results), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

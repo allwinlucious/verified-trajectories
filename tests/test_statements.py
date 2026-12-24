@@ -184,16 +184,73 @@ class Lock(unittest.TestCase):
         clause = statements.rust_tokens("ensures x { r ≡ n // 2 } // gone")
         self.assertEqual(clause, ["ensures", "x", "r ≡ n // 2"])
 
+    FORMS = [f"{word}{star}{name} {{ {said} }}" for word in statements.CLAUSES for star in ("", "*")
+             for name in ("", " bad", " spec") for said in ("x ≡ {0}", "⊤", "ok", "spec", "*")]
+    FORMS += ["ghost n: { ℕ }", 'for "C" { x ≡ 0 }']
+
     def test_every_form_of_clause(self):
-        forms = [f"{word}{star}{name} {{ x ≡ {{0}} }}" for word in statements.CLAUSES for star in ("", "*")
-                 for name in ("", " bad")] + ["ghost n: { ℕ }", 'for "C" { x ≡ 0 }']
-        for form in forms:
-            with self.subTest(form):
-                code = f"pub fn f(x: u64) -> u64 {form} ensures good {{ result ≡ x }} {{ x }}"
+        for form in self.FORMS:
+            # Before another clause, and directly before the body.
+            for clauses in (f"{form} ensures good {{ result ≡ x }}", f"ensures good {{ result ≡ x }} {form}"):
+                with self.subTest(clauses):
+                    code = f"pub fn f(x: u64) -> u64 {clauses} {{ x }}"
+                    item, = statements.items(statements.rust_tokens(code))
+                    header = statements.header(item)
+                    self.assertEqual(sum(isinstance(token, statements.Block) for token in header), 2)
+                    self.assertEqual(item[len(header):], ["{", "x", "}"])
+
+    def test_a_private_function_hides_nothing_after_it(self):
+        for form in self.FORMS:
+            for public in ("pub fn weak() {}", "impl Joint { pub fn weak(&self) {} }"):
+                with self.subTest(form=form, public=public):
+                    found = statements.items(statements.rust_tokens(f"fn helper() {form} {{ }}\n{public}"))
+                    self.assertEqual([statements.kind(item)[0] for item in found],
+                                     ["fn", "impl" if public.startswith("impl") else "fn"])
+
+    def test_a_swallowing_private_function_fails_the_lock(self):
+        for file, public, crate in (("rattle/multi_axis/src/solve.rt", "pub fn weak() {}", "multi_axis"),
+                                    ("rattle/ffi/src/lib.rt", '#[unsafe(no_mangle)] pub extern "C" fn weak() {}', "ffi")):
+            for form in ("ensures* { ⊤ }", "ensures { ok }"):
+                with self.subTest(file=file, form=form):
+                    path = self.root / file
+                    text = path.read_text()
+                    path.write_text(f"{text}\nfn helper() {form} {{ }}\n{public}\n")
+                    self.assertEqual(self.failing()[0], {crate})
+                    path.write_text(text)
+
+    def test_const_generics(self):
+        for code, shown in (
+                ("pub fn weak() -> Few<{ 3 }> ensures { ⊤ } { few() }", "pub fn weak() -> Few<{ 3 }>\n  ensures { ⊤ }"),
+                ("pub fn weak(x: Two<u8, { N + 1 }>) requires { P } {}",
+                 "pub fn weak(x: Two<u8, { N + 1 }>)\n  requires { P }"),
+                ("impl Few<{ 3 }> { pub fn f(&self) {} }", "impl Few<{ 3 }> {\n  pub fn f(&self)\n}"),
+                ("impl Few<[u8; { 3 }]> { pub fn f(&self) {} }", "impl Few<[u8; { 3 }]> {\n  pub fn f(&self)\n}"),
+                ("pub struct W<const N: usize = { 3 }> { x: u8 }", None),
+                ("pub type W = Few<{ 3 }>;", "pub type W =\n  Few<{ 3 }>;")):
+            with self.subTest(code):
                 item, = statements.items(statements.rust_tokens(code))
-                blocks = [token for token in statements.header(item) if isinstance(token, statements.Block)]
-                self.assertEqual(len(blocks), 2)
-                self.assertEqual(blocks[1], "result ≡ x")
+                if shown:
+                    self.assertEqual(statements.promise(item), shown)
+
+    def test_a_trailing_comma_of_where_opens_the_body(self):
+        item, = statements.items(statements.rust_tokens("pub fn f<T: Few<u8>>(a: T) where T: Copy, { a }"))
+        self.assertEqual(item[len(statements.header(item)):], ["{", "a", "}"])
+
+    def test_clause_words_as_rust_names(self):
+        for condition in ("if always", "while !spec", "match canceled", "if a && ensures", "if x.spec", "if a > always",
+                          "if i < n && c > always", "if spec * requires", "let v = spec; if v == total_if"):
+            for inside in ("// }\n 0", "'{'; 0", "a --b\n"):
+                with self.subTest(condition=condition, inside=inside):
+                    code = f"fn f() {{ {condition} {{ {inside} }} }}\npub fn weak() {{}}"
+                    found = statements.items(statements.rust_tokens(code))
+                    self.assertEqual([statements.kind(item)[1] for item in found], ["f", "weak"])
+
+    def test_clauses_after_every_end_of_a_signature(self):
+        for result in ("", " -> !", " -> ()", " -> [u8; 3]", " -> Vec<u8>", " -> Vec<Vec<u8>>", " -> Vec<&&u8>",
+                       " -> Few<{ 3 }>", " -> *const u8", " where T: Copy,"):
+            with self.subTest(result):
+                item, = statements.items(statements.rust_tokens(f"pub fn f<T>(){result} ensures {{ x --}}\n }} {{ }}"))
+                self.assertEqual([token for token in item if isinstance(token, statements.Block)], ["x"])
 
     def test_const_functions_and_raw_strings_end_where_they_should(self):
         code = 'const fn f() {} static mut A: u8 = { 1 }; fn g() { r#"}"#; r"\\" } const B: u8 = { 2 };'
