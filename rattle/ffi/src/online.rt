@@ -6,12 +6,16 @@
 
 use std::mem::MaybeUninit;
 
-use controller::control::{self, Controller, Mode};
+use controller::control::{self, Controller, Mode, Output};
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::Trajectory;
 use motion::stop::stop;
 
 use crate::{INVALID_INPUT, OK, Request, code, input_of};
+
+ghost {
+    from Rattle.motion_ffi.specs.Online use HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, stored
+};
 
 /// `motion_controller`: a `Controller` with its two enums as numbers.
 #[derive(Copy, Clone, Drop)]
@@ -37,7 +41,10 @@ pub struct Cycle {
     pub new_calculation: u32,
 }
 
-fn load(m: &Memory) -> Option<Controller> {
+#[total]
+fn load(m: &Memory) -> Option<Controller>
+    ensures { Read stored m.now result }
+{
     let mode = if m.mode == 0 {
         Mode::Idle
     } else if m.mode == 1 {
@@ -60,7 +67,10 @@ fn load(m: &Memory) -> Option<Controller> {
     Some(Controller { cycle: m.cycle, count: m.count, mode, expected, trajectory: m.trajectory })
 }
 
-fn store(c: &Controller) -> Memory {
+#[total]
+fn store(c: &Controller) -> Memory
+    ensures { result ≡ stored c.now }
+{
     let mode: u32 = match c.mode {
         Mode::Idle => 0,
         Mode::Following => 1,
@@ -83,8 +93,23 @@ fn store(c: &Controller) -> Memory {
     }
 }
 
+#[total]
+fn answer_of(answer: &Output) -> Cycle
+    ensures { result ≡ given answer.now }
+{
+    Cycle {
+        state: answer.state,
+        time: answer.time,
+        finished: if answer.finished { 1 } else { 0 },
+        new_calculation: if answer.new_calculation { 1 } else { 0 },
+    }
+}
+
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64) -> u32 {
+pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64) -> u32
+    ensures { InitCall (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ]) cycle result }
+{
     let Some(out) = out else {
         return INVALID_INPUT;
     };
@@ -97,52 +122,70 @@ pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, 
     }
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_controller_update(
+pub extern "C" fn motion_controller_update<level l>(
     memory: Option<&mut Memory>,
     input: Option<&Request>,
     out: Option<&mut MaybeUninit<Cycle>>,
-) -> u32 {
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        UpdateCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim input [ Some q ↦ Some q.now | None ↦ None ])
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
     let (Some(memory), Some(request), Some(out)) = (memory, input, out) else {
         return INVALID_INPUT;
     };
     let (Some(mut c), Some(input)) = (load(memory), input_of(request)) else {
         return INVALID_INPUT;
     };
-    match control::update(&mut c, &input) {
+    let answer = control::update(&mut c, &input);
+    // After an error this is what was there.
+    *memory = store(&c);
+    match answer {
         Ok(answer) => {
-            *memory = store(&c);
-            *out = MaybeUninit::new(Cycle {
-                state: answer.state,
-                time: answer.time,
-                finished: if answer.finished { 1 } else { 0 },
-                new_calculation: if answer.new_calculation { 1 } else { 0 },
-            });
+            *out = MaybeUninit::new(answer_of(&answer));
             OK
         }
         Err(error) => code(error),
     }
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_controller_stop(memory: Option<&mut Memory>, limits: Option<&Limits>) -> u32 {
+pub extern "C" fn motion_controller_stop<level l>(memory: Option<&mut Memory>, limits: Option<&Limits>) -> u32
+    where l >= 1, logic l
+    ensures {
+        StopCall
+            (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ])
+            (elim limits [ Some l ↦ Some l.now | None ↦ None ])
+            result
+    }
+{
     let (Some(memory), Some(limits)) = (memory, limits) else {
         return INVALID_INPUT;
     };
     let Some(mut c) = load(memory) else {
         return INVALID_INPUT;
     };
-    match control::protective_stop(&mut c, limits) {
-        Ok(()) => {
-            *memory = store(&c);
-            OK
-        }
+    let answer = control::protective_stop(&mut c, limits);
+    *memory = store(&c);
+    match answer {
+        Ok(()) => OK,
         Err(error) => code(error),
     }
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32 {
+pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32
+    ensures { ReleaseCall (elim memory [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) result }
+{
     let Some(memory) = memory else {
         return INVALID_INPUT;
     };
@@ -154,8 +197,22 @@ pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32 
     OK
 }
 
+#[total]
 #[unsafe(no_mangle)]
-pub extern "C" fn motion_stop(state: Option<&State>, limits: Option<&Limits>, out: Option<&mut MaybeUninit<Trajectory>>) -> u32 {
+pub extern "C" fn motion_stop<level l>(
+    state: Option<&State>,
+    limits: Option<&Limits>,
+    out: Option<&mut MaybeUninit<Trajectory>>,
+) -> u32
+    where l >= 1, logic l
+    ensures {
+        HaltCall
+            (elim state [ Some s ↦ Some s.now | None ↦ None ])
+            (elim limits [ Some l ↦ Some l.now | None ↦ None ])
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
     let (Some(state), Some(limits), Some(out)) = (state, limits, out) else {
         return INVALID_INPUT;
     };

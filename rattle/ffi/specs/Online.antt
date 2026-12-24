@@ -1,0 +1,114 @@
+-- What the C functions of include/motion_controller.h promise: the controller's own contract, for the
+-- controller that the caller's memory stands for.
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ℕ, ⊤, ◌≡◌, ◌×◌, ◌⊎◌, Bool, false, true, Lift
+from RattleFloats.Ieee use Float
+from Rattle.motion.types use
+    Position, Velocity, input-Control, input-Input, input-Error, input-Limits, input-State, sample-Trajectory
+from Rattle.motion.specs.Stop use Halts, Stops
+from Rattle.controller.types use
+    control-Mode, control-Controller, control-Output, Idle, Following, Stopping, Released
+from Rattle.controller.specs use Arrives, Bounded, Built, Sound, Stopped, Updated, released
+from Rattle.motion_ffi.types use Request, online-Memory, online-Cycle
+from Rattle.motion_ffi.specs.Codes use code
+
+-- The numbers of include/motion_controller.h.
+abbrev pub mode-code : control-Mode → ℕ
+mode-code Idle = 0
+mode-code Following = 1
+mode-code Stopping = 2
+mode-code Released = 3
+
+abbrev pub control-code : input-Control → ℕ
+control-code Position = 0
+control-code Velocity = 1
+
+-- The memory that stands for a controller.
+abbrev pub stored : control-Controller → online-Memory
+stored c = record {
+    cycle = c.cycle; count = c.count; mode = mode-code c.mode; control = control-code c.expected.control;
+    current = c.expected.current; target = c.expected.target; limits = c.expected.limits; trajectory = c.trajectory;
+  }
+
+-- The request that asks for an input.
+abbrev pub asked : input-Input → Request
+asked i = record {
+    control = control-code i.control; current = i.current; target = i.target; limits = i.limits;
+  }
+
+abbrev pub flag-code : Bool → ℕ
+flag-code false = 0
+flag-code true = 1
+
+abbrev pub given : control-Output → online-Cycle
+given o = record {
+    state = o.state; time = o.time; finished = flag-code o.finished; new_calculation = flag-code o.new_calculation;
+  }
+
+-- Memory that stands for something, read.
+abbrev pub Read : {A M : Type 0} → (A → M) → M → Option A → Type 0
+Read f m (Some x) = m ≡ f x
+Read {A = A} f m None = (x : A) → m ≡ f x → ⊥
+
+-- The status and the output after a call that the library answered with r. An error leaves the output.
+abbrev pub Put : {A M : Type 0} → (A → M) → Result A input-Error → Option M → Option M → ℕ → Type 0
+Put f (Ok x) old new status = (status ≡ 0) × (new ≡ Some (f x))
+Put f (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+abbrev pub status-of : Result ⊤ input-Error → ℕ
+status-of (Ok x) = 0
+status-of (Err e) = code e
+
+-- What a pointer leads to, before and after the call, is the same. A null pointer leads to nothing.
+abbrev pub Same : {A : Type 0} → Option (A × A) → Type 0
+Same None = ⊤
+Same (Some (old, new)) = new ≡ old
+
+abbrev pub InitCall : Option (Option online-Memory × Option online-Memory) → Float → ℕ → Type 0
+InitCall None cycle status = status ≡ 1
+InitCall (Some (old, new)) cycle status =
+    (r : Result control-Controller input-Error) × Built cycle r × Put stored r old new status
+
+abbrev pub Refused : Option (online-Memory × online-Memory) → Option (Option online-Cycle × Option online-Cycle) → ℕ → Type 0
+Refused m out status = (status ≡ 1) × Same m × Same out
+
+-- One cycle: refused when the memory or the request stands for nothing, and else `update` for the
+-- controller c and the input i that they stand for. It leaves the memory of the controller new.
+abbrev pub Update : online-Memory → online-Memory → Request → Option online-Cycle → Option online-Cycle → ℕ → Type 1
+Update old after q out-old out-new status =
+    ◌⊎◌ {0, 1}
+        ((Read stored old None ⊎ Read asked q None)
+            × Refused (Some (old, after)) (Some (out-old, out-new)) status)
+        ((c new : control-Controller) × (i : input-Input) × (r : Result control-Output input-Error)
+            × (old ≡ stored c) × (q ≡ asked i) × (after ≡ stored new)
+            × Updated c i new r × (Sound c → Sound new) × Bounded new r × (Sound c → Arrives new r)
+            × Put given r out-old out-new status)
+
+abbrev pub UpdateCall : Option (online-Memory × online-Memory) → Option Request → Option (Option online-Cycle × Option online-Cycle)
+    → ℕ → Type 1
+UpdateCall None q out status = Lift (Refused None out status)
+UpdateCall (Some m) None out status = Lift (Refused (Some m) out status)
+UpdateCall (Some m) (Some q) None status = Lift (Refused (Some m) None status)
+UpdateCall (Some (old, new)) (Some q) (Some (out-old, out-new)) status = Update old new q out-old out-new status
+
+abbrev pub StopCall : Option (online-Memory × online-Memory) → Option input-Limits → ℕ → Type 1
+StopCall None l status = Lift (status ≡ 1)
+StopCall (Some (old, after)) None status = Lift ((status ≡ 1) × (after ≡ old))
+StopCall (Some (old, after)) (Some l) status =
+    ◌⊎◌ {0, 1} (Read stored old None × (status ≡ 1) × (after ≡ old))
+        ((c new : control-Controller) × (r : Result ⊤ input-Error)
+            × (old ≡ stored c) × (after ≡ stored new)
+            × Stopped c l new r × (Sound c → Sound new) × (status ≡ status-of r))
+
+abbrev pub ReleaseCall : Option (online-Memory × online-Memory) → ℕ → Type 0
+ReleaseCall None status = status ≡ 1
+ReleaseCall (Some (old, after)) status =
+    (Read stored old None × (status ≡ 1) × (after ≡ old))
+    ⊎ ((c : control-Controller) × (old ≡ stored c) × (after ≡ stored (released c)) × (status ≡ 0))
+
+abbrev pub HaltCall : Option input-State → Option input-Limits → Option (Option sample-Trajectory × Option sample-Trajectory)
+    → ℕ → Type 1
+HaltCall None l out status = Lift ((status ≡ 1) × Same out)
+HaltCall (Some s) None out status = Lift ((status ≡ 1) × Same out)
+HaltCall (Some s) (Some l) None status = Lift (status ≡ 1)
+HaltCall (Some s) (Some l) (Some (old, new)) status =
+    (r : Result sample-Trajectory input-Error) × Stops s l r × Halts s l r × Put (λ tr. tr) r old new status

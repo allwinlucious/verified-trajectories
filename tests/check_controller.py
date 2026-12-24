@@ -95,7 +95,7 @@ def replan(name, c, rng):
                                                  else dict(c, **wrong))), f"{name}: {wrong} is accepted")
         expect(memory(controller) == before, f"{name}: {wrong} changes the memory")
     p, v, a = c["target"]
-    changed = dict(c, current=state, target=(p + 0.5, v, a) if c["control"] == "position" else (p, v * 0.5, a))
+    changed = dict(c, current=state, target=(p + 0.5, v, a) if c["control"] == "position" else (p, v * 0.5 if v else 1e-3 * c["a_max"], a))
     try:
         fresh = motion.plan(**changed)
     except motion.Error as error:
