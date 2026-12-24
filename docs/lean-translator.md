@@ -23,7 +23,7 @@ finishes with `antt-core --kernel both`.
 Two trials are recorded here. The first translated the theorem as Lean states it, over Mathlib's reals, and
 found that a crate cannot use it without a bridge between two kinds of reals and two definitions of a motion.
 The second removed both obstacles in Lean, and two crates now build on translated theorems:
-[rattle/translated](../rattle/translated/README.md).
+[translated](../translated/README.md).
 
 ## Second trial: two crates on translated theorems
 
@@ -36,15 +36,15 @@ The second removed both obstacles in Lean, and two crates now build on translate
   `Trajectories.Velocity1D.model` and `Trajectories.PositionJerk1D.model` exist; `#print axioms` shows
   `propext`, `Classical.choice` and `Quot.sound` for both, and the whole of `scripts/CheckAxioms.lean`
   passes (385 theorems, 1,544 declarations).
-- **Translation.** `rattle/translated/generate.sh` runs the translator on both. Both AnTT kernels pass:
+- **Translation.** `translated/generate.sh` runs the translator on both. Both AnTT kernels pass:
 
   ```
   PASSED: 41200 of 41200 declarations; each kernel checked 50219 items.
   ```
 
   Nothing was refused or left out. Two runs gave the same statements, byte for byte
-  (`rattle/translated/statements/`). Each theorem rests on exactly `Prim.Axiom.lem` and `ml.Base.Choice.eps`.
-- **Rattle.** `rattle/translated/velocity` and `rattle/translated/position_jerk` are the shipped crates with
+  (`translated/statements/`). Each theorem rests on exactly `Prim.Axiom.lem` and `ml.Base.Choice.eps`.
+- **Rattle.** `translated/velocity` and `translated/position_jerk` are the shipped crates with
   one proof file replaced. Bazel proved both libraries and both programs. Their `specs/` and `src/` are links
   to the shipped folders, and `fastest_isLeast` keeps its statement.
 
@@ -106,16 +106,17 @@ On a MacBook with Docker limited to 7.8 GB, under x86-64 emulation, `JOBS=1`:
 | With AnTT and the Lean modules built | not measured | 207 s |
 | The kernel check alone | 28 s, 0.46 GB | 64 s, 0.91 GB |
 
-Bazel then checks the library once more (under a minute once AnTT is built; 445 s the first time, with AnTT
-and the standard libraries), builds the logic (25 s) and proves a crate (about 30 s for `velocity`, 50 s for
-`position_jerk`). The second theorem doubled the library because the 7-phase proof uses Mathlib's integral
+Bazel then checks the library once more, builds the logic and proves the crates. The trial is a Bazel
+workspace of its own (`translated/`), so its first build also proves Rattle's standard library: 904 s for
+both crates and programs from nothing. After that the library check takes under a minute, the logic 25 s
+and a crate 30 to 50 s. The second theorem doubled the library because the 7-phase proof uses Mathlib's integral
 and the first does not; further solvers of the same kind should add little.
 
 ### What all solvers would take
 
 | Crates | `specs/Motion.antt` speaks of | Work for each |
 |---|---|---|
-| `position`, `scurve`, `velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general` | the order and the field operations only | a `model` theorem in Lean (60 lines if the proof can name its profile, as in `velocity`; about 500 with a change of form, as in `position_jerk`), and a bridge of 60 to 80 lines |
+| `position`, `scurve`, `velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general` | the order and the field operations only | a `model` theorem in Lean (60 lines if the proof can name its profile, as in `velocity`; about 500 with a change of form, as in `position_jerk`), and a bridge of 60 to 90 lines |
 | `brake` | AnTT's integral | the same, with `between` reused |
 | `fixed_duration`, `moving_axes`, `multi_axis`, `motion`, `ffi` | the solvers' theorems | nothing of their own |
 
