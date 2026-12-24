@@ -2,8 +2,8 @@
 
     MOTION_LIBRARY=rattle/bazel-bin/ffi/motion_shared python3 tests/check_library_words.py
 
-`sample` and `duration` take any words. A word of infinity or NaN, or a row that is not one of the
-seven, is not a trajectory, and both must answer InvalidInput for it (`specs.Wellformed` in
+`sample` and `duration` take any words. A word of infinity or NaN, a row that is not one of the
+seven, or a flip other than 0 or 1 is not a trajectory, and both must answer InvalidInput for it (`specs.Wellformed` in
 rattle/motion/specs/Lib.antt). Before that rule the exact arithmetic read such a word as a number of
 size 2^1024 or more and returned made-up finite values. Trajectories that `plan` made must still be
 sampled.
@@ -111,6 +111,11 @@ def check():
             broken = copy(trajectory)
             broken._raw.row = other
             expect(f"row {row} relabelled {other}", refused(broken))
+        # And a flip that is neither 0 nor 1.
+        for flip in (2, 3, 2**31, 2**32 - 1):
+            broken = copy(trajectory)
+            broken._raw.flip = flip
+            expect(f"row {row}, flip = {flip}", refused(broken))
 
     for failure in failures:
         print(failure)
