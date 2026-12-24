@@ -66,6 +66,13 @@ limits is the position problem one derivative higher, so the **S-curve** is fast
 under all three limits, the **7-phase S-curve** is fastest in all its shapes. The key step is that a motion's
 velocity never exceeds the fastest S-curve to its own peak velocity, from either end.
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../examples/media/fastest-dark.gif">
+  <img src="../examples/media/fastest-light.gif" width="700" alt="Speed, acceleration and jerk of a 1 m move that takes 1.483 s, each touching its dashed limit. Three attempts then try to arrive 2 % sooner, in 1.454 s, with more speed, more acceleration or more jerk; each breaks that limit">
+</picture>
+</div>
+
 ## Many axes
 
 [`Sync.lean`](../lean/Trajectories/Sync.lean): when `n` axes, each with its own distance and limits, must finish

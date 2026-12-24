@@ -13,7 +13,7 @@ extern "C" {
 
 fn main() {
     let rest = |p| State { p, v: 0.0, a: 0.0 };
-    let limits = Limits { v_max: 1.0, a_max: 4.0, j_max: 30.0 };
+    let limits = Limits { v_max: 1.0, a_max: 3.0, j_max: 20.0 };
     let input = Input { control: 0, current: rest(0.0), target: rest(1.0), limits }; // 0: position
     let mut trajectory = Trajectory { row: 0, flip: 0, words: [0; 13] };
     let (mut duration, mut state) = (0.0, rest(0.0));

@@ -42,11 +42,17 @@ examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as P
 
 Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
 
-The [README](../README.md)'s pictures are drawn by [`shared/front_page.py`](shared/front_page.py) and
-[`shared/fastest.py`](shared/fastest.py): `examples/run.sh front-page` writes `media/banner-{light,dark}.gif`,
-`media/fastest-{light,dark}.gif` and `media/rail-profile-{light,dark}.png`. In `fastest`, the blue move is a recorded
-answer of `position_jerk`; the three attempts in red are ordinary Python. The banner shows, in one row, the four demos planned by this repository's binaries. Each runs a whole number of times in one loop, and
-is played slower where that takes it, never faster.
+`examples/run.sh front-page` ([`shared/front_page.py`](shared/front_page.py)) draws the pictures of the
+[README](../README.md) and two more, each for light and dark pages:
+
+- `media/banner`: four of the demos in one row. Each runs a whole number of times in one loop, and is played slower where
+  that takes it (by up to 11 %), never faster.
+- `media/race` ([`shared/race.py`](shared/race.py)): the blue move is a recorded answer of `position_jerk`. The 240 grey ones
+  are made up in ordinary Python, and each is checked in exact arithmetic: it keeps the limits
+  and ends at rest on the target, to within 10⁻⁹.
+- `media/fastest` ([`shared/fastest.py`](shared/fastest.py)), for [the math page](../docs/math.md): the same blue move, and
+  three attempts in red, also ordinary Python.
+- `media/rail-profile`, for [the rail's page](rail/README.md).
 
 ## What is checked, and what is not
 
