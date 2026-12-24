@@ -6,7 +6,9 @@ This file is updated as findings are committed.
 ## Built and proved
 
 All crates build and prove natively: 437 Bazel actions, 10 program verdicts, `//motion`, `//ffi:motion_ffi` and the
-joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the file of that proved build.
+joined `//ffi:motion_shared`. After the last code change and a reboot, `ffd7ed3` was built again from nothing (`bazel clean`,
+4 min 11 s): exit 0, and all ten programs and the library are byte-identical to those tested with the tolerance below.
+The rows above "With the tolerance" are from the builds of their time; later fixes changed the solvers since.
 
 ## Tested
 
@@ -25,6 +27,7 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 | The same, `position_jerk_state` | about 930,000 | 0 |
 | The same, `position_jerk_general` | about 290,000 | 0 |
 | Library, exact model (seeds 931, 940, 955, 957, 958) | 345,900 | 0 (one case the checker could not decide, finding 25) |
+| After a reboot of the PC, new seeds (970, 971): the four moving-state solvers and the library | 568,000 and 35,148 | 0 |
 | Library, planning again every millisecond | 2.7 M steps | 0 wrong (finding 17: some never arrive) |
 | Library, random bits through the C interface | 717,200 plans, 2.15 M samples | 0 crashes |
 | Library, 32 and 200 threads | 5.3 M plans | 0 differences |
