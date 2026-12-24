@@ -9,15 +9,17 @@ It is proved that the sampled states of an answered motion stay within the limit
 target, within stated bounds. What is proved and what is not: "The first version" in
 spec/library-and-online-loop.md.
 
-A thin ctypes layer over include/motion.h. The shared library is built by
-`bazel build //ffi:motion_shared` in rattle/ (x86-64 Linux); point MOTION_LIBRARY at it, or
-copy it to build/libmotion.so in this repository.
+A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared
+library (docs/install.md). In this repository it is built by `bazel build //ffi:motion_shared`
+in rattle/ (x86-64 Linux); copy it to build/libmotion.so. MOTION_LIBRARY names another one.
 """
 import ctypes
 import math
 import os
 from pathlib import Path
 from typing import NamedTuple
+
+__version__ = "0.1.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
 
@@ -57,7 +59,10 @@ class _Trajectory(ctypes.Structure):
 
 
 def _load():
-    default = Path(__file__).resolve().parents[2] / "build" / "libmotion.so"
+    here = Path(__file__).resolve().parent
+    default = here / "libmotion.so"  # in the wheel
+    if not default.exists():
+        default = here.parents[1] / "build" / "libmotion.so"
     library = ctypes.CDLL(os.environ.get("MOTION_LIBRARY") or str(default))
     signatures = {
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
