@@ -256,7 +256,16 @@ replaced.
   older programs are byte-identical to those of 30373982, except `brake_cli`, which is main's. The shared library differs: main's
   stop, and the route of moves below 2⁻⁷⁴.
 - `docs/progress.md` on main has a line that begins with `>>>>|`, left from an earlier merge, which breaks a table row. Fixed here.
-- The new crate `recovery` (#83) was not attacked. #81 is Lean only.
+- The new crate `recovery` (#83) was not attacked on that branch (it is on `pc/joint-modes`, next section). #81 is Lean only.
+
+## The recovery crate, attacked (branch `pc/joint-modes`)
+
+- **Found:** a version of `recover` that answers a phase of 0 s as `−0.0 s` (word 2⁶³) met `fastest`, which reads the words only as numbers.
+  It is a wrong answer for a caller that orders the words, as `motion` does. The spec also promised two zeros and the flag for falling for a
+  state within the limits, and the contract did not. Both are now the clause `plain`; the program already met it.
+- **Tried and refused, with proofs for every program** (`tests/attacks/recovery/proofs/Refused.antt`): standing still, stopping early,
+  a slower recovery, and any error where a recovery exists.
+- **Not proved:** that the exact recovery of the ramp-and-hold form is unique, as the crate's notes already say.
 
 ## Tests
 
