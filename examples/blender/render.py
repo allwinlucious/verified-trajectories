@@ -27,7 +27,7 @@ cycles.compute_device_type = "METAL"
 cycles.refresh_devices()
 for device in cycles.devices:
     device.use = device.type == "METAL"
-render, engine = scene.render, None
+render = scene.render
 render.engine = "CYCLES"
 engine = scene.cycles
 engine.device = "GPU"

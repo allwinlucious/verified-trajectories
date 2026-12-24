@@ -1,13 +1,13 @@
 # The work cell, rendered in Blender
 
-A Franka arm takes parts from one belt to another, in a loop of 6.12 s, played in real time.
+A Franka arm takes parts from one belt to another, in a loop of 6.16 s, played in real time.
 
 **Everything that moves is planned by this repository's verified binaries:** the seven arm joints by
 [`multi_axis`](../../rattle/multi_axis/NOTES.md), each finger and the belts by
 [`position_jerk`](../../rattle/position_jerk/NOTES.md). Their answers are recorded in [`answers.json`](answers.json),
 with the binaries' SHA-256. The arm's limits are those of [the Franka demo](../franka/README.md#limits).
 
-The blue line is the path of the fingertips, brighter where they have just been. The strip shows the speed of the base
+The blue line is the path of the fingertips, stronger where they have just been. The strip shows the speed of the base
 joint, which reaches its limit twice in each loop and never passes it. The checks of the [other
 demos](../README.md#what-is-checked-and-what-is-not) run on every planned motion first ([`checks.json`](checks.json)).
 
@@ -38,9 +38,27 @@ The results are `build/blender/NAME-{light,dark}.{png,webp,gif,mp4}`, which git 
   opens, half way, and when it closes. Blender only blurs between these. `scene.py` stops if the fingertips are more
   than 0.01 mm from where MuJoCo puts them at any of these instants.
 - **The loop closes** because all parts look alike and each belt moves on by exactly one place. The cycle begins and
-  ends at rest, and lasts a whole number of frames (a pause of less than 0.1 s at the end makes up the difference).
+  ends at rest, and lasts an even number of frames (a pause of about 0.1 s at the end makes up the difference).
 - **After a change to the moves**, ask the binaries again with [`solve.sh`](solve.sh), which needs [the crates
   built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
+
+On a MacBook with an M5 and 16 GB, a frame of `final` takes 12 s, so both themes take a bit over an hour. Blender's memory
+peaks at 2.8 GB with the cap that `run.sh` sets, and at about 7 GB without it. The first run on a machine also compiles
+Blender's GPU code, which took five minutes.
+
+## The file format
+
+Animated WebP. GitHub's Markdown keeps it inside `<picture>`, so each theme gets its own loop, and serves the file
+unchanged. A `<video>` that points into the repository is removed, so an MP4 can only be linked. The same small clip (640
+pixels wide, 77 frames):
+
+| | WebP | GIF | MP4 |
+|---|---:|---:|---:|
+| Light | 0.40 MB | 1.26 MB | 0.12 MB |
+| Dark | 0.43 MB | 0.86 MB | 0.11 MB |
+
+GIF also has only 256 colours, which shows in the soft shadows. At 1800 pixels and 25 frames a second, the WebP is
+estimated at about 3 MB for each theme.
 
 ## Sources
 

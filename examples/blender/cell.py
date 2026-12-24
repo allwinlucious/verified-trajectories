@@ -64,8 +64,8 @@ class Cycle:
         moves = [Move(at["at pick"], hold=grip["close"]), Move(at["over pick"]), Move(at["over place"]),
                  Move(at["at place"], hold=grip["open"]), Move(at["over place"]), Move(at["over pick"])]
         arm = Timeline(planner, at["over pick"], moves, ARM)
-        # The cycle lasts a whole number of frames: the rest is one short pause at the end.
-        self.frames = int(np.ceil(arm.duration * FPS + 1))
+        # The cycle lasts an even number of frames: the rest is one short pause at the end.
+        self.frames = 2 * int(np.ceil((arm.duration * FPS + 1) / 2))
         self.duration = self.frames / FPS
         moves[-1].hold = self.duration - arm.duration
         self.arm = arm = Timeline(VerifiedPlanner(answers), at["over pick"], moves, ARM)

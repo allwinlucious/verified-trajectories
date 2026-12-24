@@ -113,16 +113,15 @@ def path_material():
 
     `pass1` and `pass2` hold when the tool passes a point, as shares of the cycle; `clock` is the time now.
     """
-    m = material("path", "#1f6feb", Roughness=0.5)
+    m = material("path", "#000000", Roughness=1.0, Specular_IOR_Level=0.0)
     clock = node(m, "ShaderNodeValue")
     clock.name = "clock"
     ages = [math(m, "FRACT", math(m, "ADD", math(m, "SUBTRACT", clock.outputs[0],
             node(m, "ShaderNodeAttribute", attribute_name=name).outputs["Fac"]), 1.0)) for name in ("pass1", "pass2")]
     age = math(m, "MULTIPLY", math(m, "MINIMUM", *ages), MOTION["duration"])
     glow = math(m, "EXPONENT", math(m, "DIVIDE", age, -0.45))
-    low, high = (0.35, 5.0) if DARK else (0.25, 1.1)
-    link(m, math(m, "ADD", math(m, "MULTIPLY", glow, high), low), "Emission Strength")
-    m.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = colour("#2f81f7" if DARK else "#1f6feb")
+    link(m, mix(m, glow, "#1d4f9c", "#6cb0ff") if DARK else mix(m, glow, "#8db7f7", "#0f5bdc"), "Emission Color")
+    link(m, math(m, "ADD", math(m, "MULTIPLY", glow, 2.5 if DARK else 0.0), 1.0), "Emission Strength")
     for f in range(len(FRAMES) + 1):
         clock.outputs[0].default_value = f / len(FRAMES)
         clock.outputs[0].keyframe_insert("default_value", frame=f)
