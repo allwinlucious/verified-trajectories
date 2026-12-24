@@ -6,7 +6,7 @@ Nothing is published yet: there is no release to download and no package index h
 
 | File | What is in it |
 |---|---|
-| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, `include/motion.h`, this guide, the licenses |
+| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, `include/motion.h`, `include/motion_controller.h`, this guide, the licenses |
 | `verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
 
 ## Platform limits
@@ -74,7 +74,13 @@ move.sample(0.5)    # State(p, v, a) at t = 0.5
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
 `motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`.
+`plan_axes(start, target, v_max, a_max, j_max, line=False)` plans up to 32 joints from rest to rest and returns one
+`Trajectory` for each; every argument but `line` has one number for each joint.
 `motion.__version__` is the version.
+
+`motion.Controller(cycle)` is the same once per control cycle, with a protective stop, and
+`motion.stop(current, v_max, a_max, j_max=math.inf)` is a stop as a `Trajectory`:
+[Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle).
 
 ### C and C++
 
@@ -84,13 +90,17 @@ in `MOTION_VERSION`, the version.
 | Function | What it does |
 |---|---|
 | `motion_plan(const motion_input *, motion_trajectory *)` | plans from `current` to `target` under `limits` |
+| `motion_plan_axes(const motion_axes *, motion_trajectories *)` | plans up to 32 joints together, from rest to rest |
 | `motion_sample(const motion_trajectory *, double t, motion_state *)` | the state at `t >= 0` |
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
 
 Each returns `MOTION_OK`, `MOTION_INVALID_INPUT` or `MOTION_TRAJECTORY_DURATION`, and writes its output only on
-`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to
-`MOTION_POSITION` or `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be
-copied, but only `motion_plan` should fill it in, and it is not a format to store or pass between versions.
+`MOTION_OK`. A pointer must be null, which is refused, or point to a whole struct. Set `control` to `MOTION_POSITION` or
+`MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
+`motion_plan` and `motion_plan_axes` should fill it in, and it is not a format to store or pass between versions.
+
+[`motion_controller.h`](https://github.com/allwinlucious/verified-trajectories/blob/main/include/motion_controller.h)
+declares and explains the control loop and the protective stop, with the same status codes.
 
 ### Inputs and results
 
@@ -107,13 +117,13 @@ copied, but only `motion_plan` should fill it in, and it is not a format to stor
 
 ## What is proved
 
-The proofs cover every motion that `plan` returns: it keeps the acceleration and, in position control, the velocity
+The proofs cover every motion that `plan` returns, also inside the controller: it keeps the acceleration and, in position control, the velocity
 limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit, and ends on the
 target within stated tolerances. The jerk limit is proved for the exact acceleration until the motion ends, not for
 differences of the rounded samples. The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
-No proof covers the step that joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
+No proof covers the step that compiles and joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
 declarations, or the packaging script. The script packages only a library that it has just had Bazel build from the
 checkout, which checks the proofs; it trusts the Rattle sources and compiler that it finds in `build/rattle-src`.
 

@@ -353,8 +353,8 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 - **`position-jerk-general` (done, 2026-12-23):** [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md)
   has these ranges, errors and relative bounds. The Decimal reference's polynomial `1e-36` and phase `1e-30`
   thresholds were tuned to old test scales and still need scale checks; the tests of the binary do not use them.
-- **`library-and-online-loop`:** planning and sampling are built ([`motion`](../rattle/motion/)) with this range; the
-  control loop is not.
+- **`library-and-online-loop`:** planning, sampling, the control loop and the protective stop are built for one axis
+  ([`motion`](../rattle/motion/), [`controller`](../rattle/controller/NOTES.md)) with this range.
 - **`limits-and-durations`, `many-axes-modes`, `sync-ndof`:** nothing is built, except the rest-to-rest case of several
   axes ([`multi_axis`](../rattle/multi_axis/NOTES.md)). The specs now state `[1e-6, 1e9)`, `T ≤ 7e3`, `ErrorInvalidInput` and
   `ErrorTrajectoryDuration`; implementations must use these from the start. The reference and
