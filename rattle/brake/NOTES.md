@@ -17,7 +17,7 @@ This crate implements and proves the current `spec/brake-1dof.md`: any finite st
   is claimed about a guess, so its code needs no proof beyond totality.
 - For speed, the rare paths (`guess::careful`, `slow`, `exact_short`, `exact_headroom`) are not inlined, since inside `stop` they
   cost the common path its registers, and the target sets `o3 = True`. Of 20,000 random stops at ordinary limits, none
-  needs `exact`: it takes about 36 µs, against tens of nanoseconds for the rest.
+  needs `exact`, which takes far longer than everything else here.
 - What `attempt` declines, states near the smallest floats, takes the older path in `src/motion.rt` described above.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
   exact binary64 arithmetic it uses (natural numbers in units of a power of two).
