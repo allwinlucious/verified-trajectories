@@ -2,9 +2,9 @@
 
 // Several axes from rest to rest. spec/multi-axis-rest.md states what `together` and `straight` promise.
 //
-// Every returned time and jerk is compared with its bound in the exact arithmetic of ramps, and found
-// by a search over binary64 words, so no claim here depends on how a floating-point operation rounds. The
-// searches probe the guesses of guess.rt first, which nothing is claimed about.
+// Every returned time and jerk is compared with its bound in the exact arithmetic of ramps, and found by
+// a search over binary64 words, so no claim here depends on how a floating-point operation rounds. The
+// estimates of guess.rt only choose which words the searches try first.
 
 use std::marker::Model;
 use crate::guess;
@@ -149,21 +149,22 @@ fn holds(x: u64, caps: &[Cap]) -> bool
     true
 }
 
-// The next probe between lo and hi, and the step after it: the guess when it lies inside, else a growing step
-// from the end that it lies beyond, else the midpoint. Any word strictly inside keeps a search correct.
+// The next probe of a search over (lo, hi) and the step after it: the guess when it lies inside, else a growing
+// step from the end that it lies beyond, else the midpoint. Any word strictly inside keeps the search correct, so
+// nothing is assumed about the guess.
 #[total]
 fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
-    requires { (lo + 1 < hi) × (hi < 9223372036854775808) × (0 < step) × (step < 9223372036854775808) }
-    ensures above { lo < result.0 }
-    ensures below { result.0 < hi }
-    ensures positive { 0 < result.1 }
-    ensures bounded { result.1 < 9223372036854775808 }
+    requires order { lo + 1 < hi }
+    requires size { hi < 9223372036854775808 }
+    requires stride { 0 < step × step ≤ 9223372036854775808 }
+    ensures inside { lo < result.0 × result.0 < hi }
+    ensures stride { 0 < result.1 × result.1 ≤ 9223372036854775808 }
 {
-    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    let wider = if step < 1152921504606846976 { step * 8 } else { step };
     if guess <= lo {
-        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+        if step < hi - lo { (lo + step, wider) } else { (lo + (hi - lo) / 2, step) }
     } else if guess >= hi {
-        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+        if step < hi - lo { (hi - step, wider) } else { (lo + (hi - lo) / 2, step) }
     } else {
         (guess, step)
     }
@@ -171,7 +172,7 @@ fn pick(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
 
 // A word that satisfies the bounds, whose successor does not.
 #[total]
-fn last(low: u64, high: u64, near: u64, caps: &[Cap]) -> u64
+fn last(low: u64, high: u64, caps: &[Cap], guess: u64) -> u64
     requires order { low < high }
     requires size { high < 9223372036854775808 }
     requires short { specs.Short caps.now }
@@ -185,7 +186,7 @@ fn last(low: u64, high: u64, near: u64, caps: &[Cap]) -> u64
     let mut hi = high;
     let mut step = 1;
     while hi - lo > 1 {
-        let next = pick(lo, hi, near, step);
+        let next = pick(lo, hi, guess, step);
         let mid = next.0;
         step = next.1;
         if holds(mid, caps) {
@@ -199,7 +200,7 @@ fn last(low: u64, high: u64, near: u64, caps: &[Cap]) -> u64
 
 // A word that reaches b ≤ x * a, whose predecessor does not.
 #[total]
-fn first(high: u64, near: u64, a: &D, b: &D) -> u64
+fn first(high: u64, a: &D, b: &D, guess: u64) -> u64
     requires size { 0 < high × high < 9223372036854775808 }
     requires short { a.now.1 ≤ 20000 × b.now.1 ≤ 20000 }
     requires at_low { specs.Short-of (specs.value 0) a.now.0 b.now.0 }
@@ -212,7 +213,7 @@ fn first(high: u64, near: u64, a: &D, b: &D) -> u64
     let mut hi = high;
     let mut step = 1;
     while hi - lo > 1 {
-        let next = pick(lo, hi, near, step);
+        let next = pick(lo, hi, guess, step);
         let mid = next.0;
         step = next.1;
         let left = times(&decode(mid), a);
@@ -269,7 +270,7 @@ fn jerk(r: f64, h: f64, c: f64, q: Joint) -> f64
     caps.push(Cap { a: whole(r, h, c), b: exact(m) });
     // 4741671816366391296 is the word of 1e9, above every jerk limit.
     let near = guess::jerk(r, h, c, m, q.v_max, q.a_max, q.j_max);
-    f64::from_bits(last(0, 4741671816366391296, near, &caps))
+    f64::from_bits(last(0, 4741671816366391296, &caps, near))
 }
 
 #[total]
@@ -283,9 +284,10 @@ fn profile(r: f64, h: f64, c: f64, q: Joint) -> Profile
     Profile { r, h, c, k }
 }
 
-// The largest path limit (velocity, acceleration or jerk as `which` is 0, 1 or 2) that the line allows.
+// The largest path limit (velocity, acceleration or jerk as `which` is 0, 1 or 2) that the line allows. `size`
+// is the float whose value is `far`, for the estimate only.
 #[total]
-fn path(joints: &[Joint], far: &D, top: f64, which: u8) -> f64
+fn path(joints: &[Joint], far: &D, which: u8, size: f64) -> f64
     requires valid { specs.Each specs.Good-joint joints.now }
     requires nonempty { 0 < length joints.now }
     requires long { specs.Path-end joints.now far.now.0 }
@@ -293,15 +295,15 @@ fn path(joints: &[Joint], far: &D, top: f64, which: u8) -> f64
     ensures { specs.Path-limit which joints.now far.now.0 result }
 {
     let mut caps = Vec::new();
-    let mut near = 4741671816366391296;
+    let mut near = (1e9, 0.0);
     for &q in joints {
         let limit = if which == 0 { q.v_max } else if which == 1 { q.a_max } else { q.j_max };
         let m = magnitude(q.distance);
-        near = guess::lesser(near, guess::path(limit, top, m));
+        near = guess::least(guess::share(limit, size, m), near);
         caps.push(Cap { a: exact(m), b: times(&exact(limit), far) });
     }
     // The words of 1e-6, which fits, and of 1e9, which the longest axis does not allow.
-    f64::from_bits(last(4517329193108106637, 4741671816366391296, near, &caps))
+    f64::from_bits(last(4517329193108106637, 4741671816366391296, &caps, guess::below(near)))
 }
 
 #[total]
@@ -328,9 +330,9 @@ pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     if at_most(&end, &zero()) {
         return Ok(still(joints));
     }
-    let v = path(joints, &end, far, 0);
-    let a = path(joints, &end, far, 1);
-    let j = path(joints, &end, far, 2);
+    let v = path(joints, &end, 0, far);
+    let a = path(joints, &end, 1, far);
+    let j = path(joints, &end, 2, far);
     match fastest(far, v, a, j) {
         Err(_) => Err(Error::TrajectoryDuration),
         Ok(t) => {
@@ -356,7 +358,7 @@ fn duration(r: f64, h: f64, c: f64) -> D
 
 // The least float that is at least x * to / own.
 #[total]
-fn stretched(x: f64, to: &D, own: &D, near: u64) -> f64
+fn stretched(x: f64, to: &D, own: &D, guess: u64) -> f64
     requires { specs.Stretchable x to.now.0 own.now.0 }
     requires short { to.now.1 ≤ 8000 × own.now.1 ≤ 8000 }
     ensures { specs.Stretched x to.now.0 own.now.0 result }
@@ -366,12 +368,12 @@ fn stretched(x: f64, to: &D, own: &D, near: u64) -> f64
     }
     let b = times(&exact(x), to);
     // 4665729213955833856 is the word of 8192.
-    f64::from_bits(first(4665729213955833856, near, own, &b))
+    f64::from_bits(first(4665729213955833856, own, &b, guess))
 }
 
-// The times of `p`, stretched to the duration `to`, with the jerk that they allow. `about` is `to` in floats.
+// The times of `p`, stretched to the duration `to`, with the jerk that they allow. `near` is about `to`.
 #[total]
-fn slowed<level l>(p: Profile, q: Joint, to: &D, about: (f64, f64)) -> Profile
+fn slowed<level l>(p: Profile, q: Joint, to: &D, near: (f64, f64)) -> Profile
     where l >= 1, logic l
     requires joint { specs.Good-joint q }
     requires solved { specs.Solved q p }
@@ -383,10 +385,14 @@ fn slowed<level l>(p: Profile, q: Joint, to: &D, about: (f64, f64)) -> Profile
     if at_most(&own, &zero()) {
         return Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
     }
-    let mine = guess::duration(p.r, p.h, p.c);
-    let r = stretched(p.r, to, &own, guess::stretched(p.r, about, mine));
-    let h = stretched(p.h, to, &own, guess::stretched(p.h, about, mine));
-    let c = stretched(p.c, to, &own, guess::stretched(p.c, about, mine));
+    if at_most(to, &own) {
+        // The slowest axis: a search would find the times themselves.
+        return profile(p.r, p.h, p.c, q);
+    }
+    let about = guess::span(p.r, p.h, p.c);
+    let r = stretched(p.r, to, &own, guess::stretch(p.r, near, about));
+    let h = stretched(p.h, to, &own, guess::stretch(p.h, near, about));
+    let c = stretched(p.c, to, &own, guess::stretch(p.c, near, about));
     profile(r, h, c, q)
 }
 
@@ -400,7 +406,7 @@ pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     }
     let mut own = Vec::new();
     let mut slowest = zero();
-    let mut about = (0.0, 0.0);
+    let mut near = (0.0, 0.0);
     for &q in joints {
         match fastest(magnitude(q.distance), q.v_max, q.a_max, q.j_max) {
             Err(_) => return Err(Error::TrajectoryDuration),
@@ -408,7 +414,7 @@ pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
                 let t = duration(p.r, p.h, p.c);
                 if at_most(&slowest, &t) {
                     slowest = t;
-                    about = guess::duration(p.r, p.h, p.c);
+                    near = guess::span(p.r, p.h, p.c);
                 }
                 own.push(p);
             }
@@ -417,7 +423,7 @@ pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     let mut out = Vec::new();
     let mut i = 0;
     while i < joints.len() {
-        out.push(slowed(own[i], joints[i], &slowest, about));
+        out.push(slowed(own[i], joints[i], &slowest, near));
         i += 1;
     }
     Ok(out)

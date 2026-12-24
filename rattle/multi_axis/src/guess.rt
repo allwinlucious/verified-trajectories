@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 
-// Floating-point guesses for the words that the exact searches of solve.rt look for. They only choose
-// where a search probes first. Nothing is claimed about them: a poor guess costs time, never accuracy.
+// Floating-point estimates of the words that solve.rt searches for, used only to choose where the exact
+// searches probe first. Nothing is claimed about them: a poor estimate costs time, never accuracy.
 
 // An unevaluated sum hi + lo, about twice the precision of f64.
 type Twice = (f64, f64);
@@ -14,52 +14,63 @@ fn two_sum(x: f64, y: f64) -> Twice {
 }
 
 #[total]
-fn two_prod(x: f64, y: f64) -> Twice {
-    let p = x * y;
-    (p, x.mul_add(y, -p))
+fn times(x: Twice, y: Twice) -> Twice {
+    let p = x.0 * y.0;
+    let low = x.0.mul_add(y.0, -p) + (x.0 * y.1 + x.1 * y.0);
+    two_sum(p, low)
 }
 
 #[total]
-fn add(x: Twice, y: Twice) -> Twice {
-    let s = two_sum(x.0, y.0);
-    two_sum(s.0, s.1 + x.1 + y.1)
-}
-
-#[total]
-fn mul(x: Twice, y: Twice) -> Twice {
-    let p = two_prod(x.0, y.0);
-    two_sum(p.0, p.1 + (x.0 * y.1 + x.1 * y.0))
-}
-
-// The nearest float to x / y, and what is left of x after it.
-#[total]
-fn quotient(x: Twice, y: Twice) -> Twice {
+fn over(x: Twice, y: Twice) -> Twice {
     let q = x.0 / y.0;
-    let p = two_prod(q, y.0);
-    (q, ((x.0 - p.0) - p.1) + x.1 - q * y.1)
+    let rest = (-q).mul_add(y.0, x.0) + (x.1 - q * y.1);
+    two_sum(q, rest / y.0)
 }
 
-// The word of x / y rounded down. Where that is no positive number, any word.
+// The smaller one. A NaN or an infinity on the left, from a zero divisor, is no bound.
 #[total]
-fn down(x: Twice, y: Twice) -> u64 {
-    let q = quotient(x, y);
-    let n = q.0.to_bits();
-    if q.1 < 0.0 && n > 0 { n - 1 } else { n }
+pub fn least(x: Twice, y: Twice) -> Twice {
+    if x.0 < y.0 || (x.0 == y.0 && x.1 < y.1) { x } else { y }
 }
 
-// The same rounded up.
+// The word of a positive number below 1e13, else 0.
 #[total]
-fn up(x: Twice, y: Twice) -> u64 {
-    let q = quotient(x, y);
-    let n = q.0.to_bits();
-    if q.1 > 0.0 && n < 9218868437227405312 { n + 1 } else { n }
+fn word(x: f64) -> u64 {
+    if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
 }
 
-// Among words of positive numbers the lesser word is the lesser number. Infinities, NaNs and negative
-// numbers have larger words, so they never win against a limit.
+// A low part this small against the high part is taken for a rounding of zero.
 #[total]
-pub fn lesser(x: u64, y: u64) -> u64 {
-    if x < y { x } else { y }
+fn noise(x: f64) -> f64 {
+    x * 2.5e-29
+}
+
+// The word of the largest float that is at most x.
+#[total]
+pub fn below(x: Twice) -> u64 {
+    let w = word(x.0);
+    if x.1 < -noise(x.0) && w > 0 { w - 1 } else { w }
+}
+
+// The word of the least float that is at least x.
+#[total]
+fn above(x: Twice) -> u64 {
+    let w = word(x.0);
+    if x.1 > noise(x.0) && w < 9218868437227405312 { w + 1 } else { w }
+}
+
+// The duration 4r + 2h + c.
+#[total]
+pub fn span(r: f64, h: f64, c: f64) -> Twice {
+    let ramps = two_sum(4.0 * r, 2.0 * h);
+    let all = two_sum(ramps.0, c);
+    two_sum(all.0, all.1 + ramps.1)
+}
+
+// The word of x * to / own, rounded up.
+#[total]
+pub fn stretch(x: f64, to: Twice, own: Twice) -> u64 {
+    above(over(times((x, 0.0), to), own))
 }
 
 // (1 + 5·2⁻⁵³) x
@@ -68,30 +79,26 @@ fn loosen(x: f64) -> Twice {
     two_sum(x, x * 5.551115123125783e-16)
 }
 
-/// The duration 4r + 2h + c.
-#[total]
-pub fn duration(r: f64, h: f64, c: f64) -> (f64, f64) {
-    add(two_sum(4.0 * r, 2.0 * h), (c, 0.0))
-}
-
-/// The least float that is at least x * to / own.
-#[total]
-pub fn stretched(x: f64, to: (f64, f64), own: (f64, f64)) -> u64 {
-    up(mul((x, 0.0), to), own)
-}
-
-/// The largest jerk for the times (r, h, c) over the distance m under the limits v, a and j.
+// The word of the largest jerk for the times (r, h, c), the distance m and the limits (v, a, j).
 #[total]
 pub fn jerk(r: f64, h: f64, c: f64, m: f64, v: f64, a: f64, j: f64) -> u64 {
-    let s = two_sum(r, h);
-    let peak = mul(s, (r, 0.0));
-    let whole = mul(peak, add(s, two_sum(r, c)));
-    let k = lesser(j.to_bits(), down(loosen(a), (r, 0.0)));
-    lesser(lesser(k, down(loosen(v), peak)), down((m, 0.0), whole))
+    // The cube of a tiny time would underflow. Times scale by k and distance by k³, with the same jerk.
+    let k = if m < 1e-150 { f64::from_bits(1223u64 << 52) } else { 1.0 };
+    let r = r * k;
+    let h = h * k;
+    let sum = two_sum(r, h);
+    let both = two_sum(r + r, h);
+    let all = two_sum(both.0, c * k);
+    let peak = times((r, 0.0), sum);
+    let whole = times(peak, two_sum(all.0, all.1 + both.1));
+    let mut best = least(over(loosen(a * k), (r, 0.0)), (j, 0.0));
+    best = least(over(loosen(v * k * k), peak), best);
+    below(least(over((m * k * k * k, 0.0), whole), best))
 }
 
-/// The largest float w with w * m <= limit * far.
+// How fast the line may go for one axis: limit * far / m.
 #[total]
-pub fn path(limit: f64, far: f64, m: f64) -> u64 {
-    down(two_prod(limit, far), (m, 0.0))
+pub fn share(limit: f64, far: f64, m: f64) -> Twice {
+    let k = if far < 1e-150 { f64::from_bits(1623u64 << 52) } else { 1.0 };
+    over(times((limit, 0.0), (far * k, 0.0)), (m * k, 0.0))
 }
