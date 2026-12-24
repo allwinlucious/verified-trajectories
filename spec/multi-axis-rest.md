@@ -5,9 +5,10 @@ limits `vᵢ, aᵢ, jᵢ`. This is the rest-to-rest case of [sync-ndof.md](sync-
 no duration above an axis's fastest one is blocked: a fastest motion, slowed down, is still within the limits. So the
 synchronized optimum is the slowest axis's own `T*`, and any axis can be stretched to it.
 
-That last paragraph is the reason for the design, **not a theorem**. What is proved is below: in `together` the
-durations of an answer agree within a factor `1 + 2u` (guarantee 3), and nothing proves that motions of one exactly
-equal duration exist. The program is
+Over the reals that paragraph is a theorem in Lean (`SyncGeneral.sync_isLeast_of_rest`). **The program's contract does
+not rest on it, and says less:** what is proved of an answer is below. In `together` the durations of an answer agree
+within a factor `1 + 2u` (guarantee 3), and no AnTT proof says that motions of one exactly equal duration exist. The
+program is
 [`rattle/multi_axis`](../rattle/multi_axis/), which calls the proved one-axis solver of
 [position-jerk-1dof.md](position-jerk-1dof.md) (`rattle/position_jerk`).
 
@@ -45,6 +46,8 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
   line's limits to binary64) either may happen.
 
 ## Guarantees of an answer
+
+`together` and `straight` return for every input, without a panic (`#[total]`). No running time is proved.
 
 1. **Within limits, at every instant.** `|k| ≤ j_max` exactly, the peak acceleration `|k| r ≤ (1 + 5u) a_max` and the
    peak velocity `|k| r (r + h) ≤ (1 + 5u) v_max`. Over every phase the acceleration stays within `±|k| r` and the

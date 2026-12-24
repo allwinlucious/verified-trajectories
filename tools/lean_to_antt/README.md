@@ -12,7 +12,7 @@ prints `PASSED` only if both kernels check every item.
 List one fully qualified theorem name per line from the imports of
 `lean/Trajectories.lean`. Use a dotted name with only ASCII letters, digits,
 underscores and apostrophes in each component. Blank lines and `#` comments
-are ignored. The dump found all 126 names in `lean/scripts/CheckAxioms.lean`.
+are ignored. The dump found all 126 names that `lean/scripts/CheckAxioms.lean` listed at the time of the trial.
 The [trial](../../docs/lean-translator.md) translated and checked three.
 [translated](../../translated/README.md) runs this tool on the theorems that two crates build
 on (`translated/generate.sh`).
