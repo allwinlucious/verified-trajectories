@@ -16,7 +16,7 @@ from fractions import Fraction as Q
 from itertools import product
 
 from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
-                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, d_ramp,
+                    SYNC_KNOWN_AXIS, SYNC_REST_AXIS, blocked_interval, brake_error, d_ramp,
                     jerk_t_r, log_uniform, position_state_t_star)
 
 
@@ -246,11 +246,17 @@ def position_jerk_cases(n=20000, seed=1, profiles=False):
 
 # Braking (spec/brake-1dof.md).
 
+def brake_acceleration(rng, v0, v_max, a_max, j):
+    """Any acceleration that an axis at v0 can still remove within the speed limit."""
+    down, up = (min(a_max, math.sqrt(2 * j * (v_max + side * v0))) for side in (1, -1))
+    return rng.uniform(-down, up) * (1 - 1e-12)
+
+
 def brake_slowing_cases(rng, n, low=None, high=None):
     """States that already slow down, with more acceleration than an axis that speeds up may have.
 
     They need a0^2 <= 2 j (v_max + |v0|), and have a0^2 > 2 j (v_max - |v0|). One in four is on that edge or a few
-    floats from it, on either side.
+    floats from it, on either side, so some of them can't stop (brake_error tells which).
     """
     ranges = ((0.1, 10), (0.1, 100), (1, 1e4)) if low is None else ((low, high),) * 3
     made = 0
@@ -278,12 +284,15 @@ def brake_profile_cases():
     tiny = math.ulp(0.0)
     for v_max, a_max, j in product((low, high), repeat=3):
         for v0 in (-v_max, -tiny, 0.0, tiny, v_max):
-            room = 2*Q(j)*(Q(v_max) - abs(Q(v0)))
-            tight = min(a_max, math.sqrt(float(room)))
-            while Q(tight)**2 > room:
-                tight = math.nextafter(tight, 0)
-            for a0 in sorted({-tight, -tiny, 0.0, tiny, tight}):
-                if Q(a0)**2 <= room:
+            ends = []
+            for sign in (-1, 1):  # the most acceleration in each direction
+                room = 2*Q(j)*(Q(v_max) - sign*Q(v0))
+                tight = min(a_max, math.sqrt(float(room)))
+                while Q(tight)**2 > room:
+                    tight = math.nextafter(tight, 0)
+                ends.append(sign*tight)
+            for a0 in sorted({ends[0], -tiny, 0.0, tiny, ends[1]}):
+                if ends[0] <= a0 <= ends[1]:
                     yield v0, a0, a_max, j, v_max
     for sign in (-1, 1):
         for v0 in (-0.5, 0.5):
@@ -302,9 +311,7 @@ def brake_cases(n=20000, seed=1, profiles=False):
         a_max = log_uniform(rng, 0.1, 100)
         j = log_uniform(rng, 1, 1e4)
         v0 = rng.uniform(-v_max, v_max)
-        a_lim = min(a_max, math.sqrt(2 * j * (v_max - abs(v0))))
-        a0 = rng.uniform(-a_lim, a_lim) * (1 - 1e-12)
-        rows.append((v0, a0, a_max, j, v_max))
+        rows.append((v0, brake_acceleration(rng, v0, v_max, a_max, j), a_max, j, v_max))
     if profiles:
         rows.extend(brake_profile_cases())
         rows.extend(brake_slowing_cases(rng, max(200, n // 10)))
@@ -557,7 +564,7 @@ def sync_cases():
                                  sync_rest_axis(rng)]
 
 
-def emit(program, n, seed, profiles):
+def emit(program, n, seed, profiles, stoppable=False):
     """Yield the output lines of one program."""
     if program == "velocity":
         yield "# id kind v0 vf a_max a_min t_f"
@@ -580,6 +587,8 @@ def emit(program, n, seed, profiles):
     elif program == "brake_slowing":
         yield "# id brake v0 a0 a_max j_max v_max"
         for k, row in enumerate(brake_slowing_cases(random.Random(seed), n)):
+            if stoppable and brake_error(row):
+                continue
             yield f"bs{k:05d} brake " + " ".join(map(repr, row))
     elif program == "velocity_state":
         yield "# id vstate v0 a0 vf af a_max j_max"
@@ -624,12 +633,13 @@ def main(argv=None):
     p.add_argument("-n", type=int, default=None, help="random cases (default 20000; 500 for feasible cases)")
     p.add_argument("--seed", type=int, default=None, help="RNG seed (default 1; 2 for feasible, 6 for general)")
     p.add_argument("--profiles", action="store_true", help="add range corners and profile cases")
+    p.add_argument("--stoppable", action="store_true", help="brake_slowing: only states from which a stop exists")
     args = p.parse_args(argv)
     defaults = {"position_state_feasible": (500, 2), "position_jerk_general": (20000, 6)}
     n0, seed0 = defaults.get(args.program, (20000, 1))
     n = n0 if args.n is None else args.n
     seed = seed0 if args.seed is None else args.seed
-    for line in emit(args.program, n, seed, args.profiles):
+    for line in emit(args.program, n, seed, args.profiles, args.stoppable):
         print(line)
 
 

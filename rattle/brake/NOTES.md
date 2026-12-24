@@ -124,8 +124,8 @@ The build checks the theorem and verdict for `//brake:brake`. The crate uses no 
 ## Checker results (verified binary)
 
 - `tests/check.py brake … --strict` on `tests/cases.py brake --profiles`: 22,148 cases pass, 2,000 of them states that slow down already
-  with more acceleration than one that speeds up may have. Another 5,000 of those (`tests/cases.py brake_slowing`) pass,
-  and Ruckig's stop time agrees with the optimum on each of them to `4.4e-10` relative.
+  with more acceleration than one that speeds up may have. Another 5,000 (`tests/cases.py brake_slowing`) pass: 4,749 that
+  can stop and 251 just past the edge, which are refused. Ruckig's stop time agrees with the optimum on the 4,749 to `4.4e-10` relative.
 - `tests/range_test.py` (`brake`): 48,907 cases pass, of which 29,528 are answered, 9,683 refused as invalid and 9,696 as
   too long. It covers the ends of every input range, both edges of the headroom condition and stops within a few
   ulps of `7e3 s`.

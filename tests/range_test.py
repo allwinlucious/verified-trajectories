@@ -766,9 +766,7 @@ def brake_random_cases(rng, n):
     for _ in range(n):
         v_max, a_max, j = (math.exp(rng.uniform(math.log(LO), math.log(down(HI)))) for _ in range(3))
         v0 = rng.choice([0.0, rng.uniform(-1, 1) * v_max])
-        room = math.sqrt(2*j*(v_max - abs(v0)))
-        a0 = rng.uniform(-1, 1) * min(a_max, room) * (1 - 1e-12)
-        yield v0, a0, a_max, j, v_max
+        yield v0, cases.brake_acceleration(rng, v0, v_max, a_max, j), a_max, j, v_max
 
 
 def range_brake(binary, n, seed):
