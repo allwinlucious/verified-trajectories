@@ -1,0 +1,111 @@
+-- What `axes.plan_axes` promises: several joints from rest to rest.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits, sub
+from RattleFloats.Value use IsFinite
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, [], false, true, ℕ, ⊤, ◌∷◌, ◌%◌, ◌≡◌, ◌<◌, ◌⊎◌
+from Rattle.motion.specs use
+    value, Finite, Zero, Size, Holds, Held4, flag, over, Accelerates, Speeds, Jerks, Scale, Holds-exact, Holds-target,
+    Ends-a, Ends-v, Ends-p-under, a-limit, v-limit, j-limit, a-target, v-target, p-target
+from Rattle.motion.types use
+    axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
+from Rattle.multi_axis.specs use JointV, ProfileV, Longest, Straight, Together
+from Rattle.multi_axis.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long
+from std.Bool use cond
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+-- The number d is target - start within 2^-51 of its size.
+abbrev pub Near : ℕ → ℕ → ℕ → Type 0
+Near d start target =
+    (d < 18446744073709551616) × Finite d × Finite start × Finite target
+    × Size (value d ⊟ (value target ⊟ value start)) (value (d % 9223372036854775808) ⊠ (1 // (2 ^ 51)))
+
+-- The joint that multi_axis is asked about: the limits of the axis, and the rounded distance.
+abbrev pub Asked : axes-Axis → JointV → Type 0
+Asked a q =
+    ((d : ℕ) × (q.0 ≡ from_bits d) × Near d (to_bits a.start) (to_bits a.target))
+    × (q.1 ≡ a.limits.v_max) × (q.2 ≡ a.limits.a_max) × (q.3 ≡ a.limits.j_max)
+
+abbrev pub Asks : List axes-Axis → List JointV → Type 0
+Asks [] [] = ⊤
+Asks [] (q ∷ qs) = ⊥
+Asks (a ∷ as') [] = ⊥
+Asks (a ∷ as') (q ∷ qs) = Asked a q × Asks as' qs
+
+-- Some axis has a position that is not finite, or an IEEE difference of its positions that is not near the exact one.
+abbrev pub Unplaced : List axes-Axis → Type 0
+Unplaced [] = ⊥
+Unplaced (a ∷ as') =
+    ((¬ (IsFinite a.start)) ⊎ (¬ (IsFinite a.target))
+     ⊎ (¬ (Near (to_bits (sub binary64 a.target a.start)) (to_bits a.start) (to_bits a.target))))
+    ⊎ Unplaced as'
+
+-- multi_axis's answer: all motions of the axes compete, or those on the line.
+abbrev pub Solved : Bool → List JointV → Result (List ProfileV) solve-Error → Type 1
+Solved true qs r = Straight qs r
+Solved false qs r = Together qs r
+
+-- Whether the axis moves down.
+abbrev pub mirrored : axes-Axis → Bool
+mirrored a = cond (leb (value (to_bits a.start)) (value (to_bits a.target))) false true
+
+-- The floats of an axis are ones that binary64 holds.
+abbrev pub Held-axis : axes-Axis → Type 0
+Held-axis a =
+    T (fits binary64 a.start) × T (fits binary64 a.target) × T (fits binary64 a.limits.v_max)
+    × T (fits binary64 a.limits.a_max) × T (fits binary64 a.limits.j_max)
+
+-- The trajectory of an axis: the seven phases of its profile (r, h, c, k).
+abbrev pub Row : axes-Axis → ProfileV → sample-Trajectory → Type 0
+Row a p tr =
+    let k = to_bits p.3 in
+    Held-axis a × Held4 p.0 p.1 p.2 p.3
+    × ((Zero k
+          × Holds tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (to_bits a.limits.j_max) 0
+              0 0 0 0 0)
+       ⊎ ((¬ (Zero k))
+          × Holds tr 4 (flag (mirrored a)) (to_bits a.start) 0 0 (to_bits a.target) 0 0 (k % 9223372036854775808) 0
+              (to_bits p.0) (to_bits p.1) (to_bits p.2) (to_bits p.0) (to_bits p.1)))
+
+-- The axis as an input of one joint, at rest at both ends.
+abbrev pub alone : axes-Axis → input-Input
+alone a = record {
+  control = Position;
+  current = record { p = a.start; v = from_bits 0; a = from_bits 0 };
+  target = record { p = a.target; v = from_bits 0; a = from_bits 0 };
+  limits = a.limits;
+}
+
+-- How far from its target an axis may end: 1.2e-8 + 2^-47 D, for the longest distance D of the axes.
+abbrev pub reach : ℚ → ℚ
+reach D = (12 // 1000000000) ⊞ (1 // (2 ^ 47)) ⊠ D
+
+-- What each trajectory keeps to: its limits, at every time and in every sample; its target, at rest, once there.
+abbrev pub Safe : ℚ → axes-Axis → sample-Trajectory → Type 0
+Safe D a tr =
+    let i = alone a in
+    Scale tr
+    × Accelerates tr (over 5 (2 ^ 53) (a-limit i)) × Speeds tr (over 5 (2 ^ 53) (v-limit i)) × Jerks tr (j-limit i)
+    × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p-under tr (p-target i) (reach D)
+    × Holds-exact i tr × Holds-target i tr
+
+abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
+Rowed [] [] [] = ⊤
+Rowed (a ∷ as') (p ∷ ps) (tr ∷ trs) = Row a p tr × Rowed as' ps trs
+Rowed _ _ _ = ⊥
+
+abbrev pub Rows : ℚ → List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
+Rows D [] [] [] = ⊤
+Rows D (a ∷ as') (p ∷ ps) (tr ∷ trs) = (Row a p tr × Safe D a tr) × Rows D as' ps trs
+Rows D _ _ _ = ⊥
+
+abbrev pub Planned : List axes-Axis → Bool → Result (List sample-Trajectory) input-Error → Type 1
+Planned as' line (Ok trs) =
+    (qs : List JointV) × (ps : List ProfileV) × (D : ℚ)
+    × Asks as' qs × Solved line qs (Ok ps) × Longest qs D × Rows D as' ps trs
+Planned as' line (Err InvalidInput) =
+    ◌⊎◌ {0, 1} (Unplaced as') ((qs : List JointV) × Asks as' qs × Solved line qs (Err Bad))
+Planned as' line (Err TrajectoryDuration) =
+    (qs : List JointV) × Asks as' qs × Solved line qs (Err Long)
