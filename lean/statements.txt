@@ -2551,6 +2551,818 @@ sha256 8140b6a8bbe9b3fd186fd1b5019e9647cbc9ac9ea20f149724db88e25a14167c
                   Trajectories.Brake.Stops (v0 i) (a0 i) (vMax i) (aMax i) (j i)
                     (Finset.univ.sup' ⋯ fun (k : Fin n) => vMax k / aMax k + 2 * aMax k / j k) (a i)
 
+== def Trajectories.Directional.Cruise
+sha256 6cb9708b58fb06ba1ddd5b5498a8f50eccd26a5d77298db0fa64bece385ce025
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r V P N c : ℝ) =>
+  c =
+    (W -
+        ((V + l) * Trajectories.PositionJerk1D.tr P 1 (V - l) +
+            (V + r) * Trajectories.PositionJerk1D.tr N 1 (V - r)) /
+          2) /
+      V
+
+== def Trajectories.Directional.Domain
+sha256 6d28845700fd94968ec4441bbac1c2f8c6b95cb26380995933fc85cacdf8e094
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (v a w f P N T : ℝ) =>
+  |f - a| ≤ T ∧
+    ∫ (t : ℝ) in 0..T, Trajectories.Directional.lowest a f N T t ≤ w - v ∧
+      w - v ≤ ∫ (t : ℝ) in 0..T, Trajectories.Directional.highest a f P T t
+
+== theorem Trajectories.Directional.Domain.phases
+sha256 fe95ae996d890715de17c474b184c96fab80fab766bcb4b0661c92a409715d4b
+∀ {v a w f P N T : ℝ},
+  -N ≤ a ∧ a ≤ P →
+    -N ≤ f ∧ f ≤ P →
+      Trajectories.Directional.Domain v a w f P N T →
+        ∃ (p : ℝ) (z : ℝ) (h : ℝ) (k : ℝ),
+          Trajectories.Directional.Phases a f P N T p z h k 0 ∧
+            Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain p h =
+              Trajectories.PositionJerkGeneral1D.base w f + Trajectories.PositionJerkGeneral1D.gain z k
+
+== theorem Trajectories.Directional.Domain.upper
+sha256 804818d74d2096e5dcbc4b9b2d2107918d645ead7014a3efc1bd688af549827f
+∀ {v a w f lo V P N T : ℝ},
+  Trajectories.Directional.Domain v a w f P N T →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        ∃ (U : ℝ), Trajectories.Directional.Upper U v a w f V P N T
+
+== def Trajectories.Directional.Equation
+sha256 2993a2e184f4ec9a200ef4db3aa0535c4ed3e6de35d0f95560f69a40cf697979
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r V P N p z h k c : ℝ) =>
+  if c ≠ 0 then Trajectories.Directional.Cruise W l r V P N c
+  else
+    if h = 0 then
+      if k = 0 then Trajectories.Directional.NoHold W l r P N p z
+      else Trajectories.Directional.OneHold W r l N P p k
+    else
+      if k = 0 then Trajectories.Directional.OneHold W l r P N z h
+      else Trajectories.Directional.TwoHolds W l r V P N (l + Trajectories.PositionJerkGeneral1D.gain p h) h k
+
+== def Trajectories.Directional.Feasible
+sha256 3bda50e86f7c1bd95aab4e1dd6517724d79a936584f5a3497aba6e77da1d34a9
+Trajectories.Recovery.Limits → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (L : Trajectories.Recovery.Limits) (D v0 a0 vf af T : ℝ) =>
+  Trajectories.Directional.Joins (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.aMax / L.j) (-L.aMin / L.j)
+      T ∧
+    -Trajectories.Directional.reachBack (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMin / L.j)
+            (L.aMax / L.j) (-L.aMin / L.j) T ≤
+        D / L.j ∧
+      D / L.j ≤
+        Trajectories.Directional.reach (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMax / L.j)
+          (L.aMax / L.j) (-L.aMin / L.j) T
+
+== def Trajectories.Directional.Fits
+sha256 7ae5e716f792d1ec37f0d21aae1a2681559cc578c5949ec6b49028143da5e48e
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (v a w f V P N T p z h k c : ℝ) =>
+  have m := Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain p h;
+  Trajectories.Directional.Phases a f P N T p z h k c ∧
+    m = Trajectories.PositionJerkGeneral1D.base w f + Trajectories.PositionJerkGeneral1D.gain z k ∧
+      (c = 0 ∨ m = V) ∧ (p ≤ 0 ∨ z ≤ 0 ∨ m ≤ V)
+
+== theorem Trajectories.Directional.Fits.motion
+sha256 e349bdfd40648aecd7a0c7189570efbf63cd21130e2f3573fba32ca52838c64e
+∀ {v a w f lo V P N T p z h k c : ℝ},
+  Trajectories.Directional.Fits v a w f V P N T p z h k c →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        Trajectories.Directional.UnitMotion (Trajectories.PositionJerkGeneral1D.area v a w f p z h k c) v a w
+          f lo V P N T (Trajectories.Directional.profile a f P N T (2 * p + h - a) c)
+
+== theorem Trajectories.Directional.Fits.phased
+sha256 00ef303bfeac4d70ae8c98fe06f1ca5b8746f55f4a0767067c035d56688cd27b
+∀ {v a w f lo V P N T p z h k c : ℝ},
+  Trajectories.Directional.Fits v a w f V P N T p z h k c →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        Trajectories.PositionJerkGeneral1D.Phased (Trajectories.PositionJerkGeneral1D.breaks a f T p z h c) 1
+          T (Trajectories.Directional.profile a f P N T (2 * p + h - a) c)
+
+== def Trajectories.Directional.Joins
+sha256 749daaef0c49bcf3bc24de9093c146b7f37a0f0140fc3494efa8a200a9b87f6b
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (v a w f P N T : ℝ) =>
+  have S := T + a - f;
+  have e := Trajectories.FixedDuration.excess v a w f;
+  have q := Trajectories.Directional.free a P N S e;
+  0 ≤ S ∧ (S = 0 → e = 0) ∧ -(N * S) ≤ e ∧ e ≤ P * S ∧ a ≤ q.p ∧ -f ≤ q.z
+
+== def Trajectories.Directional.NoHold
+sha256 bc5f7e48f079bf980bff31c212095b6194febe1bb87dc4768aceb902a0003343
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r P N p z : ℝ) =>
+  have x := p + z;
+  x = 0 ∧ r = l ∧ W = 0 ∨
+    x ∈ Set.Ioc 0 (P + N) ∧
+      p = (x + (r - l) / x) / 2 ∧
+        z = (x - (r - l) / x) / 2 ∧ x ^ 4 + 4 * (l + r) * x ^ 2 - 4 * W * x - (r - l) ^ 2 = 0
+
+== theorem Trajectories.Directional.NoHold._proof_1
+sha256 de59a2b01bcbe543badc5e37104089ed661a1357df5643e064a94962e7327eff
+(1 + 1).AtLeastTwo
+
+== theorem Trajectories.Directional.NoHold._proof_2
+sha256 11d0afa88301cf34c22d686ae285dc450236fcebc361364f27b383d51cec0d71
+(3 + 1).AtLeastTwo
+
+== def Trajectories.Directional.OneHold
+sha256 3ac7ebf675a35ed34faa1532950caab3bc5c2ec312cc21994e1d483a9abffc7e
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r A B z h : ℝ) =>
+  z ∈ Set.Icc (-A) B ∧
+    h = (r - l + z ^ 2 - A ^ 2) / A ∧
+      (l + r + z ^ 2) * (A ^ 2 + (r - l) + z ^ 2) + 2 * A * z * (2 * r + z ^ 2) - 2 * A * W = 0
+
+== def Trajectories.Directional.Phases
+sha256 a5cec684e09170b6cb8799688c6fda29e1bdd4ef6b05edc5301f3150cfd54d9e
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (a f P N T p z h k c : ℝ) =>
+  a ≤ p ∧
+    -f ≤ z ∧
+      0 ≤ p + z ∧
+        p ≤ P ∧
+          z ≤ N ∧
+            0 ≤ h ∧
+              0 ≤ k ∧
+                0 ≤ c ∧
+                  (h = 0 ∨ p = P) ∧
+                    (k = 0 ∨ z = N) ∧ (c = 0 ∨ 0 ≤ p ∧ 0 ≤ z) ∧ T = 2 * (p + z) + h + k + c + f - a
+
+== theorem Trajectories.Directional.Phases.domain
+sha256 8d48e054f2b4e493cee0112de730a580bb8ff64b44815898d207952d303346a8
+∀ {v a w f P N T p z h k c : ℝ},
+  -N ≤ a ∧ a ≤ P →
+    -N ≤ f ∧ f ≤ P →
+      Trajectories.Directional.Phases a f P N T p z h k c →
+        Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain p h =
+            Trajectories.PositionJerkGeneral1D.base w f + Trajectories.PositionJerkGeneral1D.gain z k →
+          Trajectories.Directional.Domain v a w f P N T
+
+== theorem Trajectories.Directional.Phases.motion
+sha256 ed65693d3ad20d5aaec39e473c11036ddc8829e9f90d9fb8ed03f592bceede5b
+∀ {v a w f lo V P N T p z h k c : ℝ},
+  Trajectories.Directional.Phases a f P N T p z h k c →
+    Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain p h =
+        Trajectories.PositionJerkGeneral1D.base w f + Trajectories.PositionJerkGeneral1D.gain z k →
+      p ≤ 0 ∨
+          z ≤ 0 ∨
+            Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain p h ≤ V →
+        Trajectories.Directional.Safe lo V P N v a →
+          Trajectories.Directional.Safe lo V N P w (-f) →
+            Trajectories.Directional.UnitMotion (Trajectories.PositionJerkGeneral1D.area v a w f p z h k c) v
+              a w f lo V P N T (Trajectories.Directional.profile a f P N T (2 * p + h - a) c)
+
+== def Trajectories.Directional.Root
+sha256 062a103d9380f20d7fb6475b605311449ae69f23acf06484a050b6c06aa09cc7
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (D v a w f V P N T : ℝ) =>
+  ∃ (p : ℝ) (z : ℝ) (h : ℝ) (k : ℝ) (c : ℝ),
+    Trajectories.Directional.Fits v a w f V P N T p z h k c ∧
+      Trajectories.Directional.Equation
+        (D + Trajectories.PositionJerkGeneral1D.offset v a - Trajectories.PositionJerkGeneral1D.offset w f)
+        (Trajectories.PositionJerkGeneral1D.base v a) (Trajectories.PositionJerkGeneral1D.base w f) V P N p z
+        h k c
+
+== def Trajectories.Directional.Safe
+sha256 e12f5bc01386f1ee2761163ddb1f68e9b1529b5de059cc95f7568a77cf3d0f78
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (lo V P N v a : ℝ) => -N ≤ a ∧ a ≤ P ∧ lo ≤ v ∧ v ≤ V ∧ lo ≤ v + a * |a| / 2 ∧ v + a * |a| / 2 ≤ V
+
+== theorem Trajectories.Directional.Safe._proof_1
+sha256 de59a2b01bcbe543badc5e37104089ed661a1357df5643e064a94962e7327eff
+(1 + 1).AtLeastTwo
+
+== def Trajectories.Directional.TwoHolds
+sha256 c99324c50857e9342fe3ec2bb07db107e853c0519f8617a9b06d551d9864b9cf
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r V P N m h k : ℝ) =>
+  m ≤ V ∧
+    h = (m - l - P ^ 2) / P ∧
+      k = (m - r - N ^ 2) / N ∧
+        (P + N) * m ^ 2 + P * N * (P + N) * m + P * N * (P * l + N * r) - N * l ^ 2 - P * r ^ 2 -
+            2 * P * N * W =
+          0
+
+== structure Trajectories.Directional.UnitMotion
+sha256 70145c6d8dd5172733bda15bffee3ce91a4374f094f3ab28a77764c756e02dba
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → (ℝ → ℝ) → Prop
+fields [time_nonneg, acc_start, acc_end, jerk, acc_bound, vel_bound, vel_end, displacement]
+| Trajectories.Directional.UnitMotion.mk : ∀ {D v a w f lo V P N T : ℝ} {g : ℝ → ℝ},
+  0 ≤ T →
+    g 0 = a →
+      g T = f →
+        Trajectories.Recovery.Jerk 1 T g →
+          (∀ t ∈ Set.Icc 0 T, -N ≤ g t ∧ g t ≤ P) →
+            (∀ t ∈ Set.Icc 0 T,
+                lo ≤ Trajectories.PositionJerkState1D.vel v g t ∧
+                  Trajectories.PositionJerkState1D.vel v g t ≤ V) →
+              Trajectories.PositionJerkState1D.vel v g T = w →
+                ∫ (t : ℝ) in 0..T, Trajectories.PositionJerkState1D.vel v g t = D →
+                  Trajectories.Directional.UnitMotion D v a w f lo V P N T g
+
+== theorem Trajectories.Directional.UnitMotion.between
+sha256 7dd4a8f0c0af11e31ab94c4617d815bf644795247c22c11149e45c5c901101dc
+∀ {D v a w f lo V P N T : ℝ} {g : ℝ → ℝ},
+  Trajectories.Directional.UnitMotion D v a w f lo V P N T g →
+    ∀ t ∈ Set.Icc 0 T,
+      Trajectories.Directional.lowest a f N T t ≤ g t ∧ g t ≤ Trajectories.Directional.highest a f P T t
+
+== theorem Trajectories.Directional.UnitMotion.domain
+sha256 f1e936ac1fd185a7a8eb9498a156296abbdf625213af55adc4c2bd1ef48320b6
+∀ {D v a w f lo V P N T : ℝ} {g : ℝ → ℝ},
+  Trajectories.Directional.UnitMotion D v a w f lo V P N T g → Trajectories.Directional.Domain v a w f P N T
+
+== theorem Trajectories.Directional.UnitMotion.mirror
+sha256 75502aedced2cb94a26df03fee9d9939b687f4c6b185e1cde2fc3c20964d8303
+∀ {D v a w f lo V P N T : ℝ} {g : ℝ → ℝ},
+  Trajectories.Directional.UnitMotion D v a w f lo V P N T g →
+    Trajectories.Directional.UnitMotion (-D) (-v) (-a) (-w) (-f) (-V) (-lo) N P T fun (t : ℝ) => -g t
+
+== theorem Trajectories.Directional.UnitMotion.mix
+sha256 53c7fb5f3d696462ece1c0d8b075cba99ffe30a4b3b62e277ce21b266c111713
+∀ {v a w f lo V P N T d1 d2 x : ℝ} {b c : ℝ → ℝ},
+  0 ≤ x →
+    x ≤ 1 →
+      Trajectories.Directional.UnitMotion d1 v a w f lo V P N T b →
+        Trajectories.Directional.UnitMotion d2 v a w f lo V P N T c →
+          Trajectories.Directional.UnitMotion ((1 - x) * d1 + x * d2) v a w f lo V P N T fun (t : ℝ) =>
+            (1 - x) * b t + x * c t
+
+== def Trajectories.Directional.Upper
+sha256 88089909dcb030e9581a314fbe07dd6ab4165aefb252293a04198159713d777c
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (D v a w f V P N T : ℝ) =>
+  ∃ (p : ℝ) (z : ℝ) (h : ℝ) (k : ℝ) (c : ℝ),
+    Trajectories.Directional.Fits v a w f V P N T p z h k c ∧
+      D = Trajectories.PositionJerkGeneral1D.area v a w f p z h k c
+
+== theorem Trajectories.Directional.Upper.greatest
+sha256 69d1701376910f16afdd852731d7434f87650feaec244e01c8482069d2474638
+∀ {v a w f lo V P N T U : ℝ},
+  Trajectories.Directional.Upper U v a w f V P N T →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        IsGreatest {d : ℝ | ∃ (g : ℝ → ℝ), Trajectories.Directional.UnitMotion d v a w f lo V P N T g} U
+
+== def Trajectories.Directional.Written
+sha256 1c4144f6cfc9f54699ecd158e1587f11d695fadee5f97c278e8341d10558ab1c
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (W l r V P N p z h k c : ℝ) =>
+  p + z ∈ Set.Ioc 0 (P + N) ∧
+      h = 0 ∧ k = 0 ∧ c = 0 ∧ (p + z) ^ 4 + 4 * (l + r) * (p + z) ^ 2 - 4 * W * (p + z) - (r - l) ^ 2 = 0 ∨
+    p = P ∧ k = 0 ∧ c = 0 ∧ Trajectories.Directional.OneHold W l r P N z h ∨
+      z = N ∧ h = 0 ∧ c = 0 ∧ Trajectories.Directional.OneHold W r l N P p k ∨
+        p = P ∧
+            z = N ∧
+              c = 0 ∧
+                Trajectories.Directional.TwoHolds W l r V P N
+                  (l + Trajectories.PositionJerkGeneral1D.gain p h) h k ∨
+          l + Trajectories.PositionJerkGeneral1D.gain p h = V ∧ Trajectories.Directional.Cruise W l r V P N c
+
+== theorem Trajectories.Directional.Written._proof_1
+sha256 11d0afa88301cf34c22d686ae285dc450236fcebc361364f27b383d51cec0d71
+(3 + 1).AtLeastTwo
+
+== def Trajectories.Directional.WrittenRoot
+sha256 b293ea4cc915bcc989d03d51ce8c12fd1dd496832b4d4322076ba3a8ead04c12
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Prop
+:= fun (D v a w f V P N T : ℝ) =>
+  ∃ (p : ℝ) (z : ℝ) (h : ℝ) (k : ℝ) (c : ℝ),
+    Trajectories.Directional.Fits v a w f V P N T p z h k c ∧
+      Trajectories.Directional.Written
+        (D + Trajectories.PositionJerkGeneral1D.offset v a - Trajectories.PositionJerkGeneral1D.offset w f)
+        (Trajectories.PositionJerkGeneral1D.base v a) (Trajectories.PositionJerkGeneral1D.base w f) V P N p z
+        h k c
+
+== def Trajectories.Directional.accel
+sha256 9917edbb9040ae2a35b329a7818f0ed0ba9bdac2b4a5d9c8a4764f20ccc605ea
+Trajectories.Recovery.Limits → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (L : Trajectories.Recovery.Limits) (D v0 a0 vf af T t : ℝ) =>
+  L.j *
+    Trajectories.Directional.between (D / L.j) (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMin / L.j)
+      (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) T t
+
+== theorem Trajectories.Directional.accel_motion
+sha256 8494be82a0ed9c874cea4dd240659285965db53af39c246b2d4d396761d69be6
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          Trajectories.Directional.Feasible L D v0 a0 vf af T →
+            Trajectories.Recovery.Motion L D v0 a0 vf af T (Trajectories.Directional.accel L D v0 a0 vf af T)
+
+== theorem Trajectories.Directional.accel_phased
+sha256 65d9aab62f6d74460f2bef4e2a6fac58f16fbb0c5a5506e5528da0e6c1886049
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          Trajectories.Directional.Feasible L D v0 a0 vf af T →
+            Trajectories.PositionJerkGeneral1D.Phased
+              (Trajectories.Directional.betweenBreaks (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j)
+                (L.vMin / L.j) (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) T)
+              L.j T (Trajectories.Directional.accel L D v0 a0 vf af T)
+
+== def Trajectories.Directional.between
+sha256 9bf1c705ac5d649ffe23fefebd071a544b6db974bc3e848cd46de45ab6963dc3
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (D v a w f lo V P N T t : ℝ) =>
+  (1 - Trajectories.Directional.share D v a w f lo V P N T) *
+      -Trajectories.Directional.furthest (-v) (-a) (-w) (-f) (-lo) N P T t +
+    Trajectories.Directional.share D v a w f lo V P N T * Trajectories.Directional.furthest v a w f V P N T t
+
+== def Trajectories.Directional.betweenBreaks
+sha256 0c1736d7544d9ae1ee71f6041bc36993634d5d89748c0911f3d838c49534969c
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Finset ℝ
+:= fun (v a w f lo V P N T : ℝ) =>
+  Trajectories.Directional.furthestBreaks v a w f V P N T ∪
+    Trajectories.Directional.furthestBreaks (-v) (-a) (-w) (-f) (-lo) N P T
+
+== theorem Trajectories.Directional.betweenBreaks_card
+sha256 ad7f6c2e0b435b6f89632d8ef3c328654d3f5f51252303aa7bcf11df6d25b71b
+∀ (v a w f lo V P N T : ℝ), (Trajectories.Directional.betweenBreaks v a w f lo V P N T).card ≤ 12
+
+== theorem Trajectories.Directional.between_phased
+sha256 1af910747b2163f8d39014200d1e25500c97483bc560684838873aabb10258b0
+∀ {D v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Safe lo V P N v a →
+        Trajectories.Directional.Safe lo V N P w (-f) →
+          Trajectories.Directional.Joins v a w f P N T →
+            -Trajectories.Directional.reachBack v a w f lo P N T ≤ D →
+              D ≤ Trajectories.Directional.reach v a w f V P N T →
+                Trajectories.PositionJerkGeneral1D.Phased
+                  (Trajectories.Directional.betweenBreaks v a w f lo V P N T) 1 T
+                  (Trajectories.Directional.between D v a w f lo V P N T)
+
+== theorem Trajectories.Directional.closed_isLeast
+sha256 968fffd3d405e112ead20a14331441e915d4421964d892334ffae165c608d242
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          IsLeast (Trajectories.Recovery.durations L D v0 a0 vf af)
+            (Trajectories.Directional.tClosed L D v0 a0 vf af)
+
+== def Trajectories.Directional.contact
+sha256 ae7e53059410743a58fe5fb6068f41cb8f1680afb654bc7e8bd2f10d0fb0f51f
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Trajectories.FixedDuration.Contact
+:= fun (v a w f V P N T : ℝ) =>
+  have q := Trajectories.Directional.free a P N (T + a - f) (Trajectories.FixedDuration.excess v a w f);
+  if
+      0 < q.p ∧
+        0 < q.z ∧
+          V <
+            Trajectories.PositionJerkGeneral1D.base v a + Trajectories.PositionJerkGeneral1D.gain q.p q.h then
+    have l := Trajectories.FixedDuration.ramp P (V - Trajectories.PositionJerkGeneral1D.base v a);
+    have r := Trajectories.FixedDuration.ramp N (V - Trajectories.PositionJerkGeneral1D.base w f);
+    { p := l.1, z := r.1, h := l.2, k := r.2, c := T + a - f - (2 * (l.1 + r.1) + l.2 + r.2) }
+  else q
+
+== theorem Trajectories.Directional.contact_fits
+sha256 24eff10a5cdcdbc26eaa5f60f998a014c85e49e77f9facd18adcb2bd0e5b3406
+∀ {v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Domain v a w f P N T →
+        Trajectories.Directional.Safe lo V P N v a →
+          Trajectories.Directional.Safe lo V N P w (-f) →
+            Trajectories.Directional.Fits v a w f V P N T (Trajectories.Directional.contact v a w f V P N T).p
+              (Trajectories.Directional.contact v a w f V P N T).z
+              (Trajectories.Directional.contact v a w f V P N T).h
+              (Trajectories.Directional.contact v a w f V P N T).k
+              (Trajectories.Directional.contact v a w f V P N T).c
+
+== theorem Trajectories.Directional.cruise
+sha256 30f77f661bf19544a12487dc97e54ee99419a889dc83b7de6e394d99df37e057
+∀ {W l r p z h k c V P N : ℝ},
+  0 < P →
+    0 < N →
+      0 < V →
+        0 ≤ p →
+          0 ≤ z →
+            p ≤ P →
+              z ≤ N →
+                0 ≤ h →
+                  0 ≤ k →
+                    h = 0 ∨ p = P →
+                      k = 0 ∨ z = N →
+                        V = l + Trajectories.PositionJerkGeneral1D.gain p h →
+                          V = r + Trajectories.PositionJerkGeneral1D.gain z k →
+                            (Trajectories.Directional.Cruise W l r V P N c ↔
+                              W = Trajectories.PositionJerkGeneral1D.total l r V p z h k c)
+
+== theorem Trajectories.Directional.domain_neg
+sha256 8edc01fc3c2c7cf86425a9fd6ef37a936c8a6ab06f09a40f033b6d48c3345834
+∀ {v a w f lo V P N T : ℝ},
+  Trajectories.Directional.Domain v a w f P N T →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        Trajectories.Directional.Domain (-v) (-a) (-w) (-f) N P T
+
+== theorem Trajectories.Directional.feasible_iff
+sha256 479e54c086c88e61b4168e884da033759e0c85003aa6005a65b95d7a07e35818
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          ((∃ (g : ℝ → ℝ), Trajectories.Recovery.Motion L D v0 a0 vf af T g) ↔
+            Trajectories.Directional.Feasible L D v0 a0 vf af T)
+
+== theorem Trajectories.Directional.first_contact
+sha256 eefa33e195af2f9df42d3a6e69314da47cf9261ea49751caebcf49b53b23ae2d
+∀ {D v a w f lo V P N T : ℝ},
+  Trajectories.Directional.Safe lo V P N v a →
+    Trajectories.Directional.Safe lo V N P w (-f) →
+      IsLeast {t : ℝ | ∃ (b : ℝ → ℝ), Trajectories.Directional.UnitMotion D v a w f lo V P N t b} T →
+        Trajectories.Directional.Upper D v a w f V P N T ∨
+          Trajectories.Directional.Upper (-D) (-v) (-a) (-w) (-f) (-lo) N P T
+
+== def Trajectories.Directional.free
+sha256 9706f32336167f0922d4ba5840c061c1d9c47655a3fa7c41c0f0dc52dbbf5d2b
+ℝ → ℝ → ℝ → ℝ → ℝ → Trajectories.FixedDuration.Contact
+:= fun (a P N S e : ℝ) =>
+  if S = 0 then { p := a, z := -a, h := 0, k := 0, c := 0 }
+  else
+    if S ^ 2 / 4 - N * S ≤ e ∧ e ≤ P * S - S ^ 2 / 4 then
+      { p := S / 4 + e / S, z := S / 4 - e / S, h := 0, k := 0, c := 0 }
+    else
+      if (P + N) ^ 2 - N * S ≤ e ∧ e ≤ P * S - (P + N) ^ 2 then
+        { p := P, z := N, h := (e + N * S - (P + N) ^ 2) / (P + N), k := (P * S - e - (P + N) ^ 2) / (P + N),
+          c := 0 }
+      else
+        if (P - N) * S / 2 ≤ e then
+          { p := P, z := √(P * S - e) - P, h := S - 2 * √(P * S - e), k := 0, c := 0 }
+        else { p := √(N * S + e) - N, z := N, h := 0, k := S - 2 * √(N * S + e), c := 0 }
+
+== theorem Trajectories.Directional.free._proof_1
+sha256 11d0afa88301cf34c22d686ae285dc450236fcebc361364f27b383d51cec0d71
+(3 + 1).AtLeastTwo
+
+== theorem Trajectories.Directional.free._proof_2
+sha256 de59a2b01bcbe543badc5e37104089ed661a1357df5643e064a94962e7327eff
+(1 + 1).AtLeastTwo
+
+== theorem Trajectories.Directional.free_unique
+sha256 f6b48ffc76ed96f2ba23e826395b2972438baa8252987511d63419dbce59edca
+∀ {a P N S e p z h k : ℝ},
+  0 < P →
+    0 < N →
+      0 < S →
+        0 ≤ p + z →
+          p ≤ P →
+            z ≤ N →
+              0 ≤ h →
+                0 ≤ k →
+                  h = 0 ∨ p = P →
+                    k = 0 ∨ z = N →
+                      S = 2 * (p + z) + h + k →
+                        Trajectories.PositionJerkGeneral1D.gain p h -
+                              Trajectories.PositionJerkGeneral1D.gain z k =
+                            e →
+                          Trajectories.Directional.free a P N S e = { p := p, z := z, h := h, k := k, c := 0 }
+
+== theorem Trajectories.Directional.frontier_subset_roots
+sha256 425f3e2a1aad888812b902d88fd939b99ba5a8cd07fa600897c8b3bbf1cc26b8
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          frontier (Trajectories.Recovery.durations L D v0 a0 vf af) ⊆
+            Trajectories.Directional.roots L D v0 a0 vf af
+
+== def Trajectories.Directional.furthest
+sha256 72a0ca52ddfaa5b3fdcd478c2843ed04bc3d6906c0dde65380248043fd28c46c
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (v a w f V P N T : ℝ) =>
+  have q := Trajectories.Directional.contact v a w f V P N T;
+  Trajectories.Directional.profile a f P N T (2 * q.p + q.h - a) q.c
+
+== def Trajectories.Directional.furthestBreaks
+sha256 eb76d31e1b572825c5698f0982a967db9f75611e411b20b1b24929a6626e9236
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Finset ℝ
+:= fun (v a w f V P N T : ℝ) =>
+  have q := Trajectories.Directional.contact v a w f V P N T;
+  Trajectories.PositionJerkGeneral1D.breaks a f T q.p q.z q.h q.c
+
+== def Trajectories.Directional.highest
+sha256 3077928396006640a5105228106bcdf104d1a34ad96e8fe38414c53d3b48afac
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (a f P T t : ℝ) => Min.min P (Min.min (a + t) (f + (T - t)))
+
+== theorem Trajectories.Directional.joins_iff
+sha256 58d69380e67ef9863fbe8b6084b2d376f9f2b646820927bfe6c0b7e3d623a06f
+∀ {v a w f P N T : ℝ},
+  0 < P →
+    0 < N →
+      -N ≤ a ∧ a ≤ P →
+        -N ≤ f ∧ f ≤ P →
+          (Trajectories.Directional.Joins v a w f P N T ↔ Trajectories.Directional.Domain v a w f P N T)
+
+== def Trajectories.Directional.lowest
+sha256 fc7cab3cd543f4665feac2d38172a0111d3f05cfe9e59a75b33e32a5f2706cea
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (a f N T t : ℝ) => Max.max (-N) (Max.max (a - t) (f - (T - t)))
+
+== theorem Trajectories.Directional.mem_roots_iff
+sha256 77509293bcadca1239831de16c2c12edf95797c109ef8ed7495b663df97d9ad8
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          (T ∈ Trajectories.Directional.roots L D v0 a0 vf af ↔
+            Trajectories.Directional.Joins (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.aMax / L.j)
+                (-L.aMin / L.j) T ∧
+              (D / L.j =
+                  Trajectories.Directional.reach (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMax / L.j)
+                    (L.aMax / L.j) (-L.aMin / L.j) T ∨
+                D / L.j =
+                  -Trajectories.Directional.reachBack (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j)
+                      (L.vMin / L.j) (L.aMax / L.j) (-L.aMin / L.j) T))
+
+== theorem Trajectories.Directional.motion_at
+sha256 b0bae111cf69d86060a9aaa4c97c4c97f692d5d230378e40e3ea61106b2a898e
+∀ {D v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Safe lo V P N v a →
+        Trajectories.Directional.Safe lo V N P w (-f) →
+          Trajectories.Directional.Joins v a w f P N T →
+            -Trajectories.Directional.reachBack v a w f lo P N T ≤ D →
+              D ≤ Trajectories.Directional.reach v a w f V P N T →
+                Trajectories.Directional.UnitMotion D v a w f lo V P N T
+                  (Trajectories.Directional.between D v a w f lo V P N T)
+
+== theorem Trajectories.Directional.motion_iff
+sha256 7a936355a73d049a1d84613f65c34b2c765b43b70ec4e26046ecb8ae2c39a6f7
+∀ {D v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Safe lo V P N v a →
+        Trajectories.Directional.Safe lo V N P w (-f) →
+          ((∃ (g : ℝ → ℝ), Trajectories.Directional.UnitMotion D v a w f lo V P N T g) ↔
+            Trajectories.Directional.Joins v a w f P N T ∧
+              -Trajectories.Directional.reachBack v a w f lo P N T ≤ D ∧
+                D ≤ Trajectories.Directional.reach v a w f V P N T)
+
+== theorem Trajectories.Directional.motion_of_unit
+sha256 76677d7de93663d733cb145245071820c51f51566e6519631c8254a2ca8ee0ab
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ} {g : ℝ → ℝ},
+  Trajectories.Directional.UnitMotion (D / L.j) (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMin / L.j)
+      (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) T g →
+    Trajectories.Recovery.Motion L D v0 a0 vf af T fun (t : ℝ) => L.j * g t
+
+== theorem Trajectories.Directional.no_hold
+sha256 874dfb8b8a90c6629b019d9a29cd392319251a84f7ec88cf3057e74144c75f0b
+∀ {W l r p z m P N : ℝ},
+  0 ≤ p + z →
+    p ≤ P →
+      z ≤ N →
+        m = l + Trajectories.PositionJerkGeneral1D.gain p 0 →
+          m = r + Trajectories.PositionJerkGeneral1D.gain z 0 →
+            (Trajectories.Directional.NoHold W l r P N p z ↔
+              W = Trajectories.PositionJerkGeneral1D.total l r m p z 0 0 0)
+
+== theorem Trajectories.Directional.one_hold
+sha256 2d89422032d4da35ee552331afc8f32d5d2506e13df749ca1d3087e47ddc1217
+∀ {W l r z h m A B : ℝ},
+  0 < A →
+    z ∈ Set.Icc (-A) B →
+      m = l + Trajectories.PositionJerkGeneral1D.gain A h →
+        m = r + Trajectories.PositionJerkGeneral1D.gain z 0 →
+          (Trajectories.Directional.OneHold W l r A B z h ↔
+            W = Trajectories.PositionJerkGeneral1D.total l r m A z h 0 0)
+
+== def Trajectories.Directional.profile
+sha256 816fc2b456edfc0326e28c9a724cde4d9df83b204dec3e14d716d92ca6841583
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (a f P N T b c t : ℝ) =>
+  Max.max (Max.max (-N) (f - (T - t))) (Min.min (Min.min P (a + t)) (Max.max (b - t) (Min.min 0 (b + c - t))))
+
+== def Trajectories.Directional.reach
+sha256 a8cda951bc76cd1d6adc821afb20b21047ae495f2ffb31f3ef11a10b7ab70cbe
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (v a w f V P N T : ℝ) =>
+  have q := Trajectories.Directional.contact v a w f V P N T;
+  Trajectories.PositionJerkGeneral1D.area v a w f q.p q.z q.h q.k q.c
+
+== def Trajectories.Directional.reachBack
+sha256 1be59e12a466ebda4d2ba63d79f34ca6232e8096e426c32cc503a8b49a4b8a12
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (v a w f lo P N T : ℝ) => Trajectories.Directional.reach (-v) (-a) (-w) (-f) (-lo) N P T
+
+== theorem Trajectories.Directional.reach_isGreatest
+sha256 352d37f4c2a71ca8bdbbfade3a7a5643eddbc9d34150c82623206c54391b3a97
+∀ {v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Domain v a w f P N T →
+        Trajectories.Directional.Safe lo V P N v a →
+          Trajectories.Directional.Safe lo V N P w (-f) →
+            IsGreatest {d : ℝ | ∃ (g : ℝ → ℝ), Trajectories.Directional.UnitMotion d v a w f lo V P N T g}
+              (Trajectories.Directional.reach v a w f V P N T)
+
+== theorem Trajectories.Directional.rest_missing
+sha256 2fa7c90a8a00ccdfd1f21857157a6d8fef419460cdb470f3a1e86f4f72ff8798
+∀ (L : Trajectories.Recovery.Limits),
+  Trajectories.Recovery.tStar L 0 0 0 0 0 = 0 ∧
+    0 ∈ Trajectories.Directional.roots L 0 0 0 0 0 ∧
+      ∀ (V P N p z h k c : ℝ),
+        0 < V →
+          0 < P →
+            0 < N →
+              Trajectories.Directional.Fits 0 0 0 0 V P N 0 p z h k c →
+                (p = 0 ∧ z = 0 ∧ h = 0 ∧ k = 0 ∧ c = 0) ∧
+                  ¬Trajectories.Directional.Written 0 0 0 V P N p z h k c
+
+== theorem Trajectories.Directional.root_finite
+sha256 7ae5102de0af64b227205b1a11b79d489e8f53280f6a0031e77a13a54a961a1d
+∀ {V P N v a w f D : ℝ}, 0 < P → 0 < N → {T : ℝ | Trajectories.Directional.Root D v a w f V P N T}.Finite
+
+== theorem Trajectories.Directional.root_iff_upper
+sha256 248e2cac14477d522c342f48a83cc393debf8f6edf21b87881a4915a0b51d080
+∀ {V P N v a w f T D : ℝ},
+  0 < P →
+    0 < N →
+      0 < V →
+        (Trajectories.Directional.Root D v a w f V P N T ↔ Trajectories.Directional.Upper D v a w f V P N T)
+
+== def Trajectories.Directional.roots
+sha256 1be78623bb4362d91fbd93c73cb3720fcefe9d1129dbe442dcf7c63e50eca875
+Trajectories.Recovery.Limits → ℝ → ℝ → ℝ → ℝ → ℝ → Set ℝ
+:= fun (L : Trajectories.Recovery.Limits) (D v0 a0 vf af : ℝ) =>
+  {t : ℝ |
+    Trajectories.Directional.Root (D / L.j) (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMax / L.j)
+        (L.aMax / L.j) (-L.aMin / L.j) t ∨
+      Trajectories.Directional.Root (-(D / L.j)) (-(v0 / L.j)) (-(a0 / L.j)) (-(vf / L.j)) (-(af / L.j))
+        (-(L.vMin / L.j)) (-L.aMin / L.j) (L.aMax / L.j) t}
+
+== theorem Trajectories.Directional.roots_finite
+sha256 f8b5a66abbbf4009b4172f8eb752944dba3c90fd92c2fb134e4f7c4b5dba0e6f
+∀ (L : Trajectories.Recovery.Limits) (D v0 a0 vf af : ℝ),
+  (Trajectories.Directional.roots L D v0 a0 vf af).Finite
+
+== theorem Trajectories.Directional.safe_neg
+sha256 1f2643f5c42856e97159d05714e0da9cd9eb7a5c8d2d56b02893c8974f3e96f4
+∀ {v a lo V P N : ℝ},
+  Trajectories.Directional.Safe lo V P N v a → Trajectories.Directional.Safe (-V) (-lo) N P (-v) (-a)
+
+== theorem Trajectories.Directional.safe_of_target
+sha256 c661aaac402d5839c1d435889c7950a4b40f0531c1a696a0e6873308409baa57
+∀ {L : Trajectories.Recovery.Limits} {vf af : ℝ},
+  af ∈ Set.Icc L.aMin L.aMax →
+    vf ∈ Set.Icc L.vMin L.vMax →
+      vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+        Trajectories.Directional.Safe (L.vMin / L.j) (L.vMax / L.j) (-L.aMin / L.j) (L.aMax / L.j) (vf / L.j)
+          (-(af / L.j))
+
+== theorem Trajectories.Directional.safe_of_within
+sha256 b777434f3099b230001226002f724fa9c90093d9434786dc4091aecc3917d356
+∀ {L : Trajectories.Recovery.Limits} {v0 a0 : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    Trajectories.Directional.Safe (L.vMin / L.j) (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) (v0 / L.j)
+      (a0 / L.j)
+
+== def Trajectories.Directional.share
+sha256 c3f13e45cc274ae2ba9a9e000873712694eb09394b2cdcfd0c754f5b275297c0
+ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (D v a w f lo V P N T : ℝ) =>
+  (D + Trajectories.Directional.reachBack v a w f lo P N T) /
+    (Trajectories.Directional.reach v a w f V P N T + Trajectories.Directional.reachBack v a w f lo P N T)
+
+== def Trajectories.Directional.tClosed
+sha256 dd3ef2f5002a08dfdb7bda7f460f66105ec3bc10e5eb33b37334e1024228e379
+Trajectories.Recovery.Limits → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ
+:= fun (L : Trajectories.Recovery.Limits) (D v0 a0 vf af : ℝ) =>
+  InfSet.sInf (Trajectories.Directional.roots L D v0 a0 vf af)
+
+== theorem Trajectories.Directional.tClosed_eq_min'
+sha256 13022be2f9240240db35e06cc3c8c8500540f1dc3fd12fc5549b31d6dc86f4d9
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ} (h : Trajectories.Recovery.Within L v0 a0)
+  (haf : af ∈ Set.Icc L.aMin L.aMax) (hvf : vf ∈ Set.Icc L.vMin L.vMax)
+  (hwf : vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax),
+  Trajectories.Directional.tClosed L D v0 a0 vf af = ⋯.toFinset.min' ⋯
+
+== theorem Trajectories.Directional.tClosed_mem_roots
+sha256 fa715d926b60395810d7175601dbc5c74ce499db24186dbf7f6eaa41b8857aa1
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          Trajectories.Directional.tClosed L D v0 a0 vf af ∈ Trajectories.Directional.roots L D v0 a0 vf af
+
+== theorem Trajectories.Directional.tStar_eq_tClosed
+sha256 f6f7ada44aae66f77c42931dc3d6e1d5360e92b0744c552d7657c70dfe400c60
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          Trajectories.Recovery.tStar L D v0 a0 vf af = Trajectories.Directional.tClosed L D v0 a0 vf af
+
+== theorem Trajectories.Directional.tStar_isLeast_feasible
+sha256 13025aa87198247508f92f40150779eb09dd0c36d87267ff9dc4d96820fa5f1c
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          IsLeast {T : ℝ | Trajectories.Directional.Feasible L D v0 a0 vf af T}
+            (Trajectories.Recovery.tStar L D v0 a0 vf af)
+
+== theorem Trajectories.Directional.tStar_isLeast_touch
+sha256 6a8fc9fcd9166c6eb9750bfe542d3b4854812fe8db2650dc5f2f54e14405fad9
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          IsLeast
+            {T : ℝ |
+              Trajectories.Directional.Joins (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.aMax / L.j)
+                  (-L.aMin / L.j) T ∧
+                (D / L.j =
+                    Trajectories.Directional.reach (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMax / L.j)
+                      (L.aMax / L.j) (-L.aMin / L.j) T ∨
+                  D / L.j =
+                    -Trajectories.Directional.reachBack (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j)
+                        (L.vMin / L.j) (L.aMax / L.j) (-L.aMin / L.j) T)}
+            (Trajectories.Recovery.tStar L D v0 a0 vf af)
+
+== theorem Trajectories.Directional.tStar_least_root
+sha256 3c59cb8267877e16c5fb02beab39bb3ef49b62221e1e4b12983e231d85ec121c
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          IsLeast (Trajectories.Directional.roots L D v0 a0 vf af)
+            (Trajectories.Recovery.tStar L D v0 a0 vf af)
+
+== theorem Trajectories.Directional.tStar_written
+sha256 7b66959239d95e20be09ab5f8c27f71f3694e1f6c4f943be2a3b871c1682d9b4
+∀ {D : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ},
+  Trajectories.Recovery.Within L v0 a0 →
+    af ∈ Set.Icc L.aMin L.aMax →
+      vf ∈ Set.Icc L.vMin L.vMax →
+        vf - af * |af| / (2 * L.j) ∈ Set.Icc L.vMin L.vMax →
+          0 < Trajectories.Recovery.tStar L D v0 a0 vf af →
+            Trajectories.Directional.WrittenRoot (D / L.j) (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j)
+                (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) (Trajectories.Recovery.tStar L D v0 a0 vf af) ∨
+              Trajectories.Directional.WrittenRoot (-(D / L.j)) (-(v0 / L.j)) (-(a0 / L.j)) (-(vf / L.j))
+                (-(af / L.j)) (-(L.vMin / L.j)) (-L.aMin / L.j) (L.aMax / L.j)
+                (Trajectories.Recovery.tStar L D v0 a0 vf af)
+
+== theorem Trajectories.Directional.two_holds
+sha256 ea4498fee9c30dd8dceff2968a0eee520d9d5ba29fa8755e532bfbb531773c5b
+∀ {W l r h k m V P N : ℝ},
+  0 < P →
+    0 < N →
+      m ≤ V →
+        m = l + Trajectories.PositionJerkGeneral1D.gain P h →
+          m = r + Trajectories.PositionJerkGeneral1D.gain N k →
+            (Trajectories.Directional.TwoHolds W l r V P N m h k ↔
+              W = Trajectories.PositionJerkGeneral1D.total l r m P N h k 0)
+
+== theorem Trajectories.Directional.unit_of_motion
+sha256 3e10b88d4785a8654dba0da21fbb087c215a910a3758c6ebb32c6af85b6395a6
+∀ {D T : ℝ} {L : Trajectories.Recovery.Limits} {v0 a0 vf af : ℝ} {g : ℝ → ℝ},
+  Trajectories.Recovery.Motion L D v0 a0 vf af T g →
+    Trajectories.Directional.UnitMotion (D / L.j) (v0 / L.j) (a0 / L.j) (vf / L.j) (af / L.j) (L.vMin / L.j)
+      (L.vMax / L.j) (L.aMax / L.j) (-L.aMin / L.j) T fun (t : ℝ) => g t / L.j
+
+== theorem Trajectories.Directional.upper_iff_reach
+sha256 1aa10627e33aec6f468c2b6b4c8d838d6194233f53644315fc07038181741462
+∀ {D v a w f lo V P N T : ℝ},
+  0 < P →
+    0 < N →
+      Trajectories.Directional.Safe lo V P N v a →
+        Trajectories.Directional.Safe lo V N P w (-f) →
+          (Trajectories.Directional.Upper D v a w f V P N T ↔
+            Trajectories.Directional.Joins v a w f P N T ∧ D = Trajectories.Directional.reach v a w f V P N T)
+
+== theorem Trajectories.Directional.written_of_root
+sha256 6501fa4835052fac88bb15ae441e398a6afbcf3c103c3d95826c279685f3438f
+∀ {D v a w f lo V P N T : ℝ},
+  0 < T →
+    Trajectories.Directional.Safe lo V P N v a →
+      Trajectories.Directional.Safe lo V N P w (-f) →
+        Trajectories.Directional.Root D v a w f V P N T →
+          Trajectories.Directional.WrittenRoot D v a w f V P N T ∨
+            Trajectories.Directional.WrittenRoot (-D) (-v) (-a) (-w) (-f) (-lo) N P T
+
 == def Trajectories.Durations.EventuallyAll
 sha256 3297a89d86453e49b190ac49cde15a1fe2fc6ac02ce357bf2fbdea52501e5ca1
 Set ℝ → Prop
