@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, l
 from RattleIntegers.Integer use pos
 from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
 from Rattle.position_jerk.specs use
-    ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
+    Arrives as One-arrives, ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
 pub from Rattle.position_jerk.specs use value
 from Rattle.position_jerk.specs.Motion use Moves
 use Rattle.position_jerk.specs.Phases as Phases
@@ -178,6 +178,7 @@ Still qs ps = Zip (λ _ p. p ≡ rest) qs ps
 abbrev pub Solved : JointV → ProfileV → Type 1
 Solved q p =
     (m : Float) × (val m ≡ mag q) × One m q.1 q.2 q.3 × Fastest m q.1 q.2 q.3 (Ok p)
+    × One-arrives m q.3 (Ok p)
 
 abbrev pub dur : ProfileV → ℚ
 dur p = span (val p.0) (val p.1) (val p.2)
@@ -256,6 +257,8 @@ Straight-answer qs ps =
     -- No motion on the line is faster, and one takes at most 7000 s.
     × Each1 (λ p. Straight-fastest D qs p) ps
     × ((T : ℝ) × (f : ℝ → ℝ) × R.◌≤◌ (rat 𝟘) T × Each1 (OnLine D T f) qs × R.◌≤◌ T (rat horizon))
+    -- Over no distance every axis stays still, for 0 s.
+    × (D ≡ 𝟘 → Each (λ p. p ≡ rest) ps)
 
 abbrev pub Straight : List JointV → Result (List ProfileV) solve-Error → Type 1
 Straight qs (Ok ps) = Inputs qs × Straight-answer qs ps
@@ -269,11 +272,14 @@ Straight qs (Err TrajectoryDuration) =
 abbrev pub Together-fastest : List JointV → ProfileV → Type 1
 Together-fastest qs p = (T : ℝ) → Each1 (Free T) qs → Within-factor p T
 
--- An axis stays still, or takes the common duration T up to a unit in the last place.
+-- An axis stays still, or takes the common duration T up to a unit in the last place. One with no
+-- distance to move stays still, so a move over no distance at all lasts 0 s: the bound of
+-- Within-factor alone, with its additive eta, would allow 2^-1070 s.
 abbrev pub Lasts : ℚ → ℚ → JointV → ProfileV → Type 0
 Lasts D T q p =
-    ((p ≡ rest) × (mag q ≤ short D))
-    ⊎ ((T ≤ dur p) × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta))
+    (((p ≡ rest) × (mag q ≤ short D))
+        ⊎ ((T ≤ dur p) × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta)))
+    × (mag q ≡ 𝟘 → p ≡ rest)
 
 abbrev pub Together-answer : List JointV → List ProfileV → Type 1
 Together-answer qs ps =
@@ -290,3 +296,25 @@ Together qs (Err InvalidInput) = Lift (¬ (Inputs qs))
 Together qs (Err TrajectoryDuration) =
     Inputs qs × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
 
+-- ---- What every axis does, however short its move is
+
+-- `Good` measures an axis's end error against the longest distance of all axes, and with 1.1e-8 on top, so an axis
+-- with a short move may stand still under it. Here the error is relative to the axis's own distance.
+
+-- 2^-1035. An axis that is slowed down moves with less jerk, and below 2^-1074 there is no float left for it.
+abbrev pub speck : ℚ
+speck = 1 // (2 ^ 1035)
+
+-- How far short of its own target an axis that moves m may stop.
+abbrev pub own-short : ℚ → ℚ
+own-short m = Q.◌+◌ (Q.◌*◌ (17 // (2 ^ 53)) m) speck
+
+-- The axis reaches its target, and takes no time only if it has nowhere to go.
+abbrev pub Arrives : JointV → ProfileV → Type 0
+Arrives q p =
+    (abs (Q.◌-◌ (Travel (val p.0) (val p.1) (val p.2) (val p.3)) (val q.0)) ≤ own-short (mag q))
+    × (dur p ≡ 𝟘 → mag q ≡ 𝟘)
+
+abbrev pub All-arrive : List JointV → Result (List ProfileV) solve-Error → Type 0
+All-arrive qs (Ok ps) = Zip Arrives qs ps
+All-arrive qs (Err _) = ⊤

@@ -1,23 +1,25 @@
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌≤ℝ◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_state.specs.Motion use Changes, Optimal, TooLong
+from RattleFloats.Proofs.Real use ◌<◌ as ◌⊏◌
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌⊑◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.position_state.specs.Motion use Changes, IsLeast, Optimal, TooLong
 from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from std.Option use Option, none, some
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.position_state.specs.Checks use Physical
+pub from Rattle.position_state.specs.Checks use Physical, Ideal
+pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 
-pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span
+pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -36,21 +38,23 @@ Safe d v0 vf a j p =
         (F a) (F j) (F p.0) (F p.1) (F p.2)
 
 -- The duration is the least one, up to rounding.
-abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-ExactAt d v0 vf a j p =
+abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+LeastAt d v0 vf a j p =
     Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 
--- It is the least one for a displacement e within the end tolerance of d, and every motion over d
--- itself takes longer by 2⁻¹⁰ of it.
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf a j p =
+-- The displacement e lies within the end tolerance of d, and every motion over d itself takes longer
+-- than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside d e v0 vf a j p =
     let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
-    (e : ℚ) × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
-    × ExactAt e v0 vf a j p
-    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+    (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
+
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf a j p = (e : ℚ) × Aside d e v0 vf a j p × LeastAt e v0 vf a j p
 
 abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p = ExactAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+FastestAt d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
 
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Fastest d v0 vf a j p = FastestAt (value d) v0 vf a j p
@@ -97,10 +101,55 @@ Between d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
 
 -- The same without the tolerance at a jump.
 abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Exactly d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × ExactAt d v0 vf a j p
+Exactly d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × LeastAt d v0 vf a j p
 Exactly d v0 vf a j (Err InvalidInput) = Lift ⊥
 Exactly d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
 
 abbrev pub Bound : Result Profile check-Error → ℚ → Type 0
 Bound (Ok p) t = t ≡ span (p.0, p.1, p.2)
 Bound (Err _) t = t ≡ 7000 // 1
+
+-- The phase words themselves. `Safe` allows end errors relative to the limits, so for a small move many
+-- wrong profiles have the right duration. `Picked` leaves one word for each phase.
+abbrev pub Half : ℚ → ℚ → ℚ
+Half b c = (1 // 2) ⊠ (b ⊠ b ⊞ c ⊠ c)
+
+-- The first acceleration is negative (down) exactly when j d + (b² + c²)/2 is below the larger end value squared;
+-- then the phases are those of the mirrored move.
+abbrev pub Chosen : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Option (ℕ × ℕ × ℕ) → Bool → Type 0
+Chosen b c a j m w res down =
+    let q = Half b c ⊞ w in
+    let x = Q.neg b in
+    let y = Q.neg c in
+    ((down ≡ false) × (m ⊠ m ≼ q) × Picked b c a j m q res)
+    ⊎ ((down ≡ true) × (q ≺ m ⊠ m) × ((n : ℚ) × Max x y n × Picked x y a j n (Half b c ⊟ w) res))
+
+abbrev pub PinnedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+PinnedAt d v0 vf a j (Ok p) =
+    (m : ℚ) × Max (value v0) (value vf) m
+    × Chosen (value v0) (value vf) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
+PinnedAt d v0 vf a j (Err _) = ⊤
+
+-- The word n is the time t rounded down: n is not above t, and the next word is.
+abbrev pub Down : ℝ → ℕ → Type 0
+Down t n = (F n ⊑ t) × (t ⊏ F (n + 1))
+
+-- Behind the words stands a fastest motion that reaches the target exactly, and each word is its phase time
+-- rounded down. So the error comes from rounding three times and from nothing else, however small the move is.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+ExactAt d v0 vf a j (Ok p) =
+    (r : ℝ) × (h : ℝ) × (s : ℝ)
+    × Ideal (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf)) (F a) (F j) r h s
+    × IsLeast (rat d) (F v0) (F vf) (F a) (F j) (r ⊡ h ⊡ s)
+    × Down r p.0 × Down h p.1 × Down s p.2
+ExactAt d v0 vf a j (Err _) = Lift ⊤
+
+-- All of this holds for one displacement e: for d itself, or next to a jump of the least time for one aside.
+abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt d v0 vf a j (Ok p) =
+    (e : ℚ) × ((e ≡ d) ⊎ Aside d e v0 vf a j p)
+    × LeastAt e v0 vf a j p × ExactAt e v0 vf a j (Ok p) × PinnedAt e v0 vf a j (Ok p)
+WordsAt d v0 vf a j (Err _) = Lift ⊤
+
+abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exact d v0 vf a j r = WordsAt (value d) v0 vf a j r

@@ -127,7 +127,7 @@ pub type Lead = (f64, f64, i64);
 
 // 2^k, or 0 or infinity where that is no f64.
 #[total]
-fn power(k: i64) -> f64 {
+pub fn power(k: i64) -> f64 {
     if k < -1074 {
         0.0
     } else if k > 1023 {
@@ -136,19 +136,6 @@ fn power(k: i64) -> f64 {
         f64::from_bits(1u64.wrapping_shl(k.wrapping_add(1074) as u32))
     } else {
         f64::from_bits((k.wrapping_add(1023) as u64).wrapping_mul(4503599627370496))
-    }
-}
-
-// Digit i of the l digits of x, most significant first.
-#[total]
-fn digit(x: &[u64], l: usize, i: usize) -> i128 {
-    let skip = l.wrapping_sub(x.len());
-    if i < skip {
-        return 0;
-    }
-    match x.get(i.wrapping_sub(skip)) {
-        Some(d) => *d as i128,
-        None => 0,
     }
 }
 
@@ -166,20 +153,41 @@ fn normal(d: i128, c: i128, k: i64) -> Lead {
     (h * s, l * s, k.wrapping_add(e))
 }
 
-/// The leading digits of (p − n) / 2^r. It stops at the first digits that settle them.
+// Limb i from the end of m, and 0 before its start.
 #[total]
-pub fn lead(p: &[u64], n: &[u64], r: u64) -> Lead {
-    let l = if p.len() < n.len() { n.len() } else { p.len() };
-    let low = 0i64.wrapping_sub(r as i64);
-    let mut d: i128 = 0;
-    for i in 0..l {
-        let c = digit(p, l, i).wrapping_sub(digit(n, l, i));
-        if d >= 4611686018427387904 || d <= -4611686018427387904 {
-            return normal(d, c, low.wrapping_add((l.wrapping_sub(i) as i64).wrapping_mul(64)));
-        }
-        d = d.wrapping_mul(18446744073709551616).wrapping_add(c);
+fn from_end(m: &[u64], i: usize) -> i128 {
+    match m.get(m.len().wrapping_sub(i)) {
+        Some(d) => *d as i128,
+        None => 0,
     }
-    normal(d, 0, low)
+}
+
+/// The leading digits of ± m 2^(64 (up − down)), the least limb of m first.
+#[total]
+pub fn lead(minus: bool, m: &[u64], up: u64, down: u64) -> Lead {
+    let top = from_end(m, 1);
+    let next = from_end(m, 2);
+    let k = (up as i64).wrapping_sub(down as i64).wrapping_add(m.len() as i64).wrapping_mul(64);
+    let x = if top >= 4611686018427387904 {
+        normal(top, next, k.wrapping_sub(64))
+    } else {
+        normal(top.wrapping_mul(18446744073709551616).wrapping_add(next), from_end(m, 3), k.wrapping_sub(128))
+    };
+    if minus { (-x.0, -x.1, x.2) } else { x }
+}
+
+/// The leading digits of ± m 2^(up − down).
+#[total]
+pub fn wide(minus: bool, m: u128, up: u64, down: u64) -> Lead {
+    if m == 0 {
+        return (0.0, 0.0, -30000);
+    }
+    let z = m.leading_zeros();
+    let t = m.wrapping_shl(z);
+    let h = (t >> 75) as u64 as f64 * power(-52);
+    let l = ((t >> 22) as u64 % 9007199254740992) as f64 * power(-105);
+    let k = (up as i64).wrapping_sub(down as i64).wrapping_add(127i64.wrapping_sub(z as i64));
+    if minus { (-h, -l, k) } else { (h, l, k) }
 }
 
 /// A guess for the greatest word whose number times y is at most m, for m ≥ 0 and y > 0.

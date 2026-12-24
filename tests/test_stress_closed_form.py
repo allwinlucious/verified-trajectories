@@ -27,8 +27,9 @@ class VelocityRows(unittest.TestCase):
         case = "x fastest 0.1 0.3 1 -1 0"
         t = 0.3 - 0.1
         self.assertEqual(self.failed(case, f"x ok {t!r} 1 {0.1 + t!r}"), [])
-        self.assertEqual(self.failed(case, f"x ok {t!r} 1 {up(0.1 + t)!r}"), ["rows"])
-        self.assertEqual(self.failed(case, f"x ok {t!r} 1 0"), ["rows"])
+        for end in (up(0.1 + t), 0):
+            with self.assertRaisesRegex(ValueError, "incorrect reported endpoint"):
+                self.failed(case, f"x ok {t!r} 1 {end!r}")
 
     def test_the_acceleration_of_an_empty_profile_is_within_the_limits(self):
         self.assertEqual(self.failed("x fastest 2 2 1 -3 0", "x ok 0 -3 2"), [])
@@ -38,7 +39,8 @@ class VelocityRows(unittest.TestCase):
         for case, status in (("x with_duration 0 2 1 -1 1", "none"), ("x fastest 0 2 0 -1 0", "ErrorInvalidInput"),
                              ("x fastest 0 7001 1 -1 0", "ErrorTrajectoryDuration")):
             self.assertEqual(self.failed(case, f"x {status} 0 0 0"), [])
-            self.assertEqual(self.failed(case, f"x {status} 0 0 1"), ["rows"])
+            with self.assertRaisesRegex(ValueError, "nonzero number in a refusal"):
+                self.failed(case, f"x {status} 0 0 1")
 
     def test_malformed_files(self):
         case, row = "x fastest 0 1 1 -1 0", "x ok 1 1 1"

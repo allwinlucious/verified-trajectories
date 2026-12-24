@@ -2,7 +2,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
-use ramps::near::{closes, saves};
+use ramps::jump::{closes, saves};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -28,6 +28,8 @@ fn exactly<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
     where l >= 1, logic l
     requires { (d.now.1 ≤ 3222) × (specs.Bounds v0 vf a j) }
     ensures fits { specs.Exactly d.now.0 v0 vf a j result }
+    ensures exact { specs.ExactAt d.now.0 v0 vf a j result }
+    ensures pinned { specs.PinnedAt d.now.0 v0 vf a j result }
 {
     let b = decode(v0);
     let c = decode(vf);
@@ -71,8 +73,11 @@ fn nearby<level l>(d: &D, near: u64, w: u64, up: bool, v0: u64, vf: u64, a: u64,
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
-    requires exact { specs.Exactly d.now.0 v0 vf a j p }
+    requires fits { specs.Exactly d.now.0 v0 vf a j p }
+    requires exact { specs.ExactAt d.now.0 v0 vf a j p }
+    requires pinned { specs.PinnedAt d.now.0 v0 vf a j p }
     ensures fits { specs.Between d.now.0 v0 vf a j result }
+    ensures exact { specs.WordsAt d.now.0 v0 vf a j result }
 {
     let e = if up { plus(d, &decode(w)) } else { sub(d, &decode(w)) };
     match exactly(&e, near, v0, vf, a, j) {
@@ -92,6 +97,7 @@ pub fn between<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
     ensures fits { specs.Between d.now.0 v0 vf a j result }
+    ensures exact { specs.WordsAt d.now.0 v0 vf a j result }
 {
     let p = exactly(d, near, v0, vf, a, j);
     // Unproved: only whether, and how far away, to look for another answer.
@@ -104,6 +110,7 @@ pub fn fastest<level l>(d: u64, v0: u64, vf: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     ensures optimal { specs.Answer d v0 vf a j result }
+    ensures exact { specs.Exact d v0 vf a j result }
 {
     if !finite(d) {
         return Err(Error::InvalidInput);

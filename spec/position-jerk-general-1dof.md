@@ -320,7 +320,29 @@ everything else by exact comparisons. That it finds every nearby answer is teste
 proportional to the duration: for a state that is a rounding error past the target, where the short motion takes
 almost no time, it is almost zero, and the exact answer, the long way round, stays.
 
+**The answer word by word, near a jump.** The errors against the motion's own speeds and the function `solve`, both described below, hold for one number `e`: `D` itself, or a nearby `e` as in 2.
+So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false
+here. They are therefore one clause, so that the same `e` serves both, and with `e = D` it says what they said before
+the tolerance. A refusal is always one for `D` itself.
+
 There is no other status and no premise: the solver never answers that it found nothing.
+
+**Errors against the motion's own speeds.** The bounds above are relative to the limit V. When a move is small next to V,
+they alone would admit a wrong row. For `D = 2⁻²⁰` (9.5e-7), `v0 = a0 = vf = af = 0`, `V = A = 2²⁹` (5.4e8) and `J = 1`
+the least duration is 2⁻⁵ s, and the position may be off by `2⁻⁴³ V T`, which is 2⁻¹⁹. So a row that stands still for
+2⁻⁵ s meets them all. The solver therefore also promises the following (`Precise`, in the clause `found`). Let the **pace** of a row be
+
+    S = |v0| + |vf| + (a0² + af² + p(p + h) + z(z + k) + 2·2⁻²⁰⁴⁴) / J.
+
+`p(p + h)/J` is the speed gained when the acceleration goes from 0 to p, holds for h/J and returns to 0, and `z(z + k)/J`
+the speed lost after it. Then the same row, driven the same way, ends with the velocity within 2⁻⁴³ S of vf and the position within
+2⁻⁴³ S (T + 2⁻¹⁰²²/J) of the target, with |v(t)| ≤ (1 + 2⁻⁴³) S on the way. S does not depend on V. From rest to rest S is
+about twice the top speed, so the position error is about 2⁻⁴¹ |D| at most (worked out by hand, not a clause). A row that stands still has S = 2⁻²⁰⁴³/J.
+
+**The answer is one function of the input.** The answer is exactly what the function
+[`solve`](../rattle/position_jerk_general/specs/Solve.antt) gives for the exact input, or [near a jump](#near-a-jump-of-t) for the displacement `e`: the same sign, the same five words,
+or nothing where the least duration exceeds 7000 s (the clause `found`). This leaves no freedom at all, but `solve` is as
+long as the program. The other clauses say what its answer means.
 
 **How tight.** The factor 2⁻⁴³ is what the rounding proof gives, 512 units of 2⁻⁵². It is 64 to 256 times
 wider than the bounds of [jerk-limited moving states](position-jerk-state-1dof.md) (2⁻⁵¹ on the speed limit,

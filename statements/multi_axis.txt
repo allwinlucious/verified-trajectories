@@ -26,7 +26,6 @@ deps = [
 == rattle/multi_axis/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
-mod guess;
 pub mod solve;
 
 == rattle/multi_axis/src/main.rt
@@ -40,17 +39,18 @@ calls solve::Error, solve::Joint, solve::straight, solve::together
 #![dialect(Rattle)]
 use std::marker::Model;
 use position_jerk::exact::{ at_most, constant, decode, plus, times, D };
-use crate::guess;
 use position_jerk::motion::{ fastest, run_case, Error as One, Profile };
 ghost { from RattleFloats.Ieee use Float };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use ℚ };
-pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+#[total] pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
   where l >= 1, logic l
   ensures answer { specs.Straight joints.now result }
-pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+  ensures arrives { specs.All-arrive joints.now result }
+#[total] pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
   where l >= 1, logic l
   ensures answer { specs.Together joints.now result }
+  ensures arrives { specs.All-arrive joints.now result }
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub distance: f64, pub v_max: f64, pub a_max: f64, pub j_max:
   f64, }
 impl Model for Joint { ghost Value =
@@ -60,6 +60,28 @@ impl Model for Joint { ghost Value =
   × Float }; ghost Joint =
    { λ distance v_max a_max j_max. (distance, v_max, a_max, j_max) }; }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+#[derive(Drop)] pub struct Cap { pub a: D, pub b: D, }
+impl Model for Cap { ghost Value =
+   { (ℚ
+  × ℕ)
+  × (ℚ
+  × ℕ) }; ghost Cap =
+   { λ a b. (a, b) }; }
+
+== rattle/position_jerk/src/exact.rt
+#![dialect(Rattle)]
+ghost { from Rattle.position_jerk.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+ghost { from RattleFloats.Ieee use Float, binary64, fits };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
 
 == rattle/position_jerk/src/motion.rt
 #![dialect(Rattle)]
@@ -87,7 +109,8 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, [], false, l
   ◌≤◌ as ◌≤ₙ◌
 from RattleIntegers.Integer use pos
 from Rattle.multi_axis.types use solve-Error, InvalidInput, TrajectoryDuration
-from Rattle.position_jerk.specs use ExactMotion, Fastest, Inputs as One, Limit, Travel, horizon, unit
+from Rattle.position_jerk.specs use Arrives as One-arrives, ExactMotion, Fastest, Inputs as One, Limit, Travel
+  , horizon, unit
 pub from Rattle.position_jerk.specs use value
 from Rattle.position_jerk.specs.Motion use Moves
 use Rattle.position_jerk.specs.Phases as Phases
@@ -282,6 +305,7 @@ Solved q p =
   × (val m ≡ mag q)
   × One m q.1 q.2 q.3
   × Fastest m q.1 q.2 q.3 (Ok p)
+  × One-arrives m q.3 (Ok p)
 abbrev pub dur : ProfileV → ℚ
 dur p =
   span (val p.0) (val p.1) (val p.2)
@@ -375,6 +399,7 @@ Straight-answer qs ps =
   × R.◌≤◌ (rat 𝟘) T
   × Each1 (OnLine D T f) qs
   × R.◌≤◌ T (rat horizon))
+  × (D ≡ 𝟘 → Each (λ p. p ≡ rest) ps)
 abbrev pub Straight : List JointV → Result (List ProfileV) solve-Error → Type 1
 Straight qs (Ok ps) =
   Inputs qs
@@ -392,10 +417,11 @@ Together-fastest qs p =
   (T : ℝ) → Each1 (Free T) qs → Within-factor p T
 abbrev pub Lasts : ℚ → ℚ → JointV → ProfileV → Type 0
 Lasts D T q p =
-  ((p ≡ rest)
+  (((p ≡ rest)
   × (mag q ≤ short D))
   ⊎ ((T ≤ dur p)
-  × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta))
+  × (dur p ≤ Q.◌+◌ (Q.◌*◌ T (Q.◌+◌ 𝟙 ulp)) eta)))
+  × (mag q ≡ 𝟘 → p ≡ rest)
 abbrev pub Together-answer : List JointV → List ProfileV → Type 1
 Together-answer qs ps =
   (D : ℚ)
@@ -418,6 +444,21 @@ Together qs (Err InvalidInput) =
 Together qs (Err TrajectoryDuration) =
   Inputs qs
   × ((T : ℝ) → Each1 (Free T) qs → ¬ (R.◌≤◌ T (rat horizon)))
+abbrev pub speck : ℚ
+speck =
+  1 // (2 ^ 1035)
+abbrev pub own-short : ℚ → ℚ
+own-short m =
+  Q.◌+◌ (Q.◌*◌ (17 // (2 ^ 53)) m) speck
+abbrev pub Arrives : JointV → ProfileV → Type 0
+Arrives q p =
+  (abs (Q.◌-◌ (Travel (val p.0) (val p.1) (val p.2) (val p.3)) (val q.0)) ≤ own-short (mag q))
+  × (dur p ≡ 𝟘 → mag q ≡ 𝟘)
+abbrev pub All-arrive : List JointV → Result (List ProfileV) solve-Error → Type 0
+All-arrive qs (Ok ps) =
+  Zip Arrives qs ps
+All-arrive qs (Err _) =
+  ⊤
 
 == rattle/multi_axis/specs/Loops.antt
 from RattleFloats.Ieee use Float
@@ -739,6 +780,15 @@ Answer d v a j (Err InvalidInput) =
 Answer d v a j (Err TrajectoryDuration) =
   Inputs d v a j
   × Refused d v a j TrajectoryDuration
+abbrev pub Arrives : Float → Float → Result (Float
+  × Float
+  × Float
+  × Float) motion-Error → Type 0
+Arrives d j (Ok p) =
+  (abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) - val d) ≤ (8 // (2 ^ 53)) * val d)
+  × (𝟘 < val d → p.3 ≡ j)
+Arrives _ _ (Err _) =
+  Unit
 abbrev pub Readable : Float → Type 0
 Readable x =
   IsFinite x

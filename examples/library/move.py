@@ -2,5 +2,5 @@
 import motion
 
 # a state is (position, velocity, acceleration)
-move = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
+move = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=3, j_max=20)
 print(move.duration, *move.sample(0.5))

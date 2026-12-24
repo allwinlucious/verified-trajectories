@@ -1,0 +1,232 @@
+-- How wrong a row may be if only `optimal` and `precise` held. The axis starts with the acceleration 1 and has to end
+-- with it, J = 1, V = A = 2. The fastest motion takes 2⁻²¹ s: jerk +1 for 2⁻²² s, then -1 for 2⁻²² s. The row here
+-- has the two jerks the other way round. It misses the distance and the speed it was asked for by 2⁻²² of them, a
+-- 2³⁰ units in the last place, because the pace of a row counts b² / J, the speed that removing the
+-- acceleration would take, and this short motion never gains it.
+from Rattle.attack_position_jerk_general.crate.proofs.Admitted use flat
+from Rattle.position_jerk_general.specs use Answer, Finds, Precise, real
+from Rattle.position_jerk_general.specs.Contract use Arrives, Aside, Exact, Fastest, pace, Paced, phases, Safe, slack, total
+from Rattle.position_jerk_general.specs.Model use arrive, decide
+from Rattle.position_jerk_general.specs.Motion use Accurate, distance, Follows, Held, Motion, speed
+from Rattle.position_jerk_general.specs.Lemmas.Pieces use realize
+from Rattle.position_jerk_general.specs.Solve use
+    bisect, finish, floor, Found, least_time, plain, row, row_cruise, row_flat, row_held, row_ramp, solve, value, Words
+from Rattle.attack_position_jerk_general.specs use Misses
+from Rattle.position_jerk_general.types use check-Error
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, rat-pos
+from reals.Rational.Rat use computes, ℚ, ◌//◌, 𝟙 as Q1
+from reals.Rational.RatFacts use zero-lt-one
+from std.Logic use inl, inr
+from reals.Solver.Order use abs-≤, abs_nonneg
+from std.Bool use Bool, false
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- 2⁻⁴³ + 2⁻⁶⁶, 2⁻²¹ + 2⁻⁴⁴, 1, 2, 1 + 2⁻²², -1 and -(1 - 2⁻²²) as words
+abbrev pub ahead : ℕ
+ahead = 4413527635359956992
+
+abbrev pub gained : ℕ
+gained = 4512606827162107904
+
+abbrev pub one : ℕ
+one = 4607182418800017408
+
+abbrev pub two : ℕ
+two = 4611686018427387904
+
+abbrev pub up_first : Words
+up_first = (4607182419873759232, 13830554455654793216, 0, 0, 0)
+
+abbrev pub down_first : Words
+down_first = (one, 13830554453507309568, 0, 0, 0)
+
+abbrev short : ℝ
+short = rat (1 // (2 ^ 22))
+
+abbrev Ending : Type 2
+Ending = ℝ → ℝ → ℝ → Type 1
+
+-- The same state in other terms.
+moved : (v a : ℝ) (ps : List (ℝ × ℝ)) (End : Ending) {x u b x' u' b' : ℝ} → x ≡ x' → u ≡ u' → b ≡ b'
+    → Follows v a ps x' u' b' End → Follows v a ps x u b End
+moved v a ps End ex eu eb = transport (λ i. Follows v a ps (sym ex i) (sym eu i) (sym eb i) End)
+
+-- The speeds of the row are between 0 and 2⁻²⁰.
+step : (V u b k t : ℝ) → rat (2 // 1) ≤ V → 𝟘 ≤ t → t ≤ short → 𝟘 ≤ u → u ≤ short → rat (1 // 2) ≤ b → b ≤ rat (1 // 1)
+    → neg (rat (1 // 1)) ≤ k → k ≤ rat (1 // 1) → Held (V + slack * V) (real (value two)) u b k t
+step V u b k t big t0 t1 u0 u1 b0 b1 k0 k1 = (t0, λ s s0 st.
+    let s1 : s ≤ short = lin (st & t1) (reify atom) unfold follows in tt in
+    let ks0 : neg s ≤ k * s = lin (k0 ✕ s0) (reify atom) unfold follows in tt in
+    let ks1 : k * s ≤ s = lin (k1 ✕ s0) (reify atom) unfold follows in tt in
+    (lin (ks0 & s1 & b0) (reify atom) unfold follows in tt, lin (ks1 & s1 & b1) (reify atom) unfold follows in tt,
+     lin ((ks0 ✕ s0) & (b0 ✕ s0) & (s1 ✕ s0) & u0 & s0 & big) (reify atom) unfold follows in tt,
+     lin ((ks1 ✕ s0) & (b1 ✕ s0) & (s1 ✕ s0) & u1 & s0 & s1 & big) (reify atom) unfold follows in tt))
+
+abbrev o : ℝ
+o = real (value one)
+
+abbrev lower : ℝ
+lower = real (value 13830554453507309568)
+
+drives : (V : ℝ) → rat (2 // 1) ≤ V
+    → Follows (V + slack * V) (real (value two)) (phases false down_first o o o 𝟙) 𝟘 (real (value 0)) o
+        (Arrives (real (value ahead)) (real (value gained)) o V 𝟙 (𝟙 * total false down_first o o))
+drives V big =
+    let W = V + slack * V in
+    let A = real (value two) in
+    let End = Arrives (real (value ahead)) (real (value gained)) o V 𝟙 (𝟙 * total false down_first o o) in
+    let z = real (value 0) in
+    let p5 = (o, 𝟙 * (lower + o)) ∷ [] in
+    let p4 = (𝟘, 𝟙 * z) ∷ p5 in
+    let p3 = (neg o, 𝟙 * (o + lower)) ∷ p4 in
+    let p2 = (𝟘, 𝟙 * z) ∷ p3 in
+    let done : End (rat (1 // (2 ^ 43)) - rat (1 // (2 ^ 66))) (rat (1 // (2 ^ 21)) - rat (1 // (2 ^ 44))) (rat (1 // 1)) =
+      (abs-≤ ℝ_algebra _ _ (lin big (reify atom) unfold follows in tt) (lin big (reify atom) unfold follows in tt),
+       abs-≤ ℝ_algebra _ _ (lin big (reify atom) unfold follows in tt) (lin big (reify atom) unfold follows in tt),
+       to_≡ (lin tt (reify atom) unfold follows in tt)) in
+    let x3 = rat {R = ℝ} (1 // (2 ^ 45)) - rat (1 // 6) * rat (1 // (2 ^ 66)) in
+    let u3 = rat {R = ℝ} (1 // (2 ^ 22)) - rat (1 // (2 ^ 45)) in
+    let b3 = rat {R = ℝ} (1 // 1) - rat (1 // (2 ^ 22)) in
+    let one = rat {R = ℝ} (1 // 1) in
+    let s5 : Follows W A p5 x3 u3 b3 End =
+      (step V u3 b3 o (𝟙 * (lower + o)) big
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt),
+       moved W A [] End (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+          (to_≡ (lin tt (reify atom) unfold follows in tt)) done) in
+    let s4 : Follows W A p4 x3 u3 b3 End =
+      (step V u3 b3 𝟘 (𝟙 * z) big
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt),
+       moved W A p5 End (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+          (to_≡ (lin tt (reify atom) unfold follows in tt)) s5) in
+    let s3 : Follows W A p3 𝟘 𝟘 one End =
+      (step V 𝟘 one (neg o) (𝟙 * (o + lower)) big
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt),
+       moved W A p4 End (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+          (to_≡ (lin tt (reify atom) unfold follows in tt)) s4) in
+    let s2 : Follows W A p2 𝟘 𝟘 one End =
+      (step V 𝟘 one 𝟘 (𝟙 * z) big
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt),
+       moved W A p3 End (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+          (to_≡ (lin tt (reify atom) unfold follows in tt)) s3) in
+    let s1 : Follows W A ((o, 𝟙 * (o - o)) ∷ p2) 𝟘 𝟘 one End =
+      (step V 𝟘 one o (𝟙 * (o - o)) big
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt),
+       moved W A p2 End (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+          (to_≡ (lin tt (reify atom) unfold follows in tt)) s2) in
+    rw flat (moved W A ((o, 𝟙 * (o - o)) ∷ p2) End refl (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt)) s1)
+
+-- With J = 1 the unit i = 1 / J is 1.
+unit_is : (i : ℝ) → o * i ≡ 𝟙 → 𝟙 ≡ i
+unit_is i e = to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)
+
+still_zero : 𝟘 ≤ real (value 0)
+still_zero = lin tt (reify atom) unfold follows in tt
+
+safe : Safe (real (value ahead)) (real (value 0)) o (real (value gained)) o (real (value two)) (real (value two)) o (false, down_first)
+safe = (still_zero, λ i e.
+    subst (λ i. Follows (real (value two) + slack * real (value two)) (real (value two)) (phases false down_first o o o i) 𝟘 (real (value 0)) o
+        (Arrives (real (value ahead)) (real (value gained)) o (real (value two)) i (i * total false down_first o o)))
+      (unit_is i e) (drives (real (value two)) (lin tt (reify atom) unfold follows in tt)))
+
+-- b² + f² alone is a pace of 2.
+wide : rat (2 // 1) ≤ pace down_first (real (value 0)) o (real (value gained)) o 𝟙
+wide = lin (abs_nonneg ℝ_algebra (real (value 0)) & abs_nonneg ℝ_algebra (real (value gained))) (reify atom) unfold follows in tt
+
+pub paced : Paced (real (value ahead)) (real (value 0)) o (real (value gained)) o (real (value two)) o (false, down_first)
+paced i e =
+    subst (λ i. let s = pace down_first (real (value 0)) o (real (value gained)) o i in
+        Follows (s + slack * s) (real (value two)) (phases false down_first o o o i) 𝟘 (real (value 0)) o
+          (Arrives (real (value ahead)) (real (value gained)) o s i (i * total false down_first o o)))
+      (unit_is i e) (drives _ wide)
+
+same_time : total false up_first o o ≡ total false down_first o o
+same_time = to_≡ (lin tt (reify atom) unfold follows in tt)
+
+down_exact : (d v a : ℝ) → Exact d (real (value 0)) o (real (value gained)) o v a o (false, up_first)
+    → Exact d (real (value 0)) o (real (value gained)) o v a o (false, down_first)
+down_exact d v a (best, least, soon, close, idle) =
+    (best, least, soon, subst (Accurate o best) same_time close, λ h. sym same_time ∙ idle h)
+
+down_fastest : (d v a : ℝ) → Fastest d (real (value 0)) o (real (value gained)) o v a o (false, up_first)
+    → Fastest d (real (value 0)) o (real (value gained)) o v a o (false, down_first)
+down_fastest d v a (inl own) = inl (down_exact d v a own)
+down_fastest d v a (inr (e, (near, pos, slow), own)) =
+    inr (e, (subst (λ t. abs (o * e - o * d) ≤ slack * v * (t + rat (1 // (2 ^ 1022)))) same_time near,
+        subst (λ t. 𝟘 ≤ t) same_time pos,
+        λ s path. subst (λ t. t + t * rat (1 // (2 ^ 10)) ≤ o * s) same_time (slow s path)),
+      down_exact e v a own)
+
+-- `optimal` and `precise` take the swapped row where they take the right one.
+pub admitted : Answer ahead 0 one gained one two two one (Ok (false, up_first))
+    → Answer ahead 0 one gained one two two one (Ok (false, down_first)) × Precise (value ahead) 0 one gained one two one (Ok (false, down_first))
+admitted (ok, _, fast) = ((ok, safe, down_fastest _ _ _ fast), paced)
+
+-- What it misses: the right speed is 2⁻²¹ + 2⁻⁴⁴ and this one 2⁻²¹ - 2⁻⁴⁴.
+pub misses : speed (rat (1 // (2 ^ 22)) - rat (1 // (2 ^ 45))) (rat (1 // 1) - rat (1 // (2 ^ 22))) o (rat (1 // (2 ^ 22)))
+    ≡ real (value gained) - rat (1 // (2 ^ 43))
+misses = to_≡ (lin tt (reify atom) unfold follows in tt)
+
+-- `found` refuses it: the solver gives the right row.
+pub found_is : solve (value ahead) (value 0) (value one) (value gained) (value one) (value two) (value two) (value one) ≡ some (false, up_first)
+unfolding decide arrive solve finish row row_cruise row_ramp row_held row_flat least_time floor plain bisect
+found_is = unfold computes in refl
+
+first : Found → ℕ
+first none = 0
+first (some (_, p)) = p.0
+
+apart : ◌≡◌ {A = Found} (some (false, up_first)) (some (false, down_first)) → ⊥
+unfolding first
+apart e = let same : up_first.0 ≡ down_first.0 = ap first e in absurd (omega only same)
+
+-- The right row is a motion over the displacement asked for, in the 2⁻²¹ s that the swapped one takes.
+right : Motion (real (value ahead)) (real (value 0)) o (real (value gained)) o (real (value two)) (real (value two)) o (rat (1 // (2 ^ 21)))
+right = realize 1 _ _ _ _ _ _ _ _ _
+    (short, rat (1 // (2 ^ 45)) + rat (1 // 6) * rat (1 // (2 ^ 66)), short + rat (1 // (2 ^ 45)), rat (1 // 1) + short,
+     (o, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, inl (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt)),
+     (neg o, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, inl (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin tt (reify atom) unfold follows in tt)))
+
+-- So it does not stand for a displacement aside either: that takes a jump of the least time.
+pub not_aside : (e : ℚ) → Aside (real (value ahead)) (real e) (real (value 0)) o (real (value gained)) o (real (value two)) (real (value two)) o (false, down_first) → ⊥
+not_aside e (_, _, slow) =
+    not-lt_of_≤ _ _ (lin (slow _ right) (reify atom) unfold follows in tt) (rat-pos ℝ Q1 zero-lt-one)
+
+pub rejected : Finds ahead 0 one gained one two two one (Ok (false, down_first)) → ⊥
+rejected (_, (e, inl same, _, is, _)) =
+    apart (sym found_is ∙ subst (λ d. solve d (value 0) (value one) (value gained) (value one) (value two) (value two) (value one) ≡ some (false, down_first)) same is)
+rejected (_, (e, inr aside, _, _, _)) = not_aside e aside
+
+-- The input and the row that the program tests for, put in place.
+pub at_input : (d u b w f v a j : ℕ) (t : Bool) (p : Words)
+    → d ≡ ahead → u ≡ 0 → b ≡ one → w ≡ gained → f ≡ one → v ≡ two → a ≡ two → j ≡ one → t ≡ false → p ≡ up_first
+    → Answer d u b w f v a j (Ok (t, p))
+    → Answer d u b w f v a j (Ok (false, down_first)) × Misses (value d) u b w f v a j (Ok (false, down_first))
+at_input d u b w f v a j t p ed eu eb ew ef ev ea ej et ep real_ =
+    let here : Answer ahead 0 one gained one two two one (Ok (false, up_first)) =
+      transport (λ i. Answer (ed i) (eu i) (eb i) (ew i) (ef i) (ev i) (ea i) (ej i) (Ok (et i, ep i))) real_ in
+    let both = admitted here in
+    (transport (λ i. Answer (sym ed i) (sym eu i) (sym eb i) (sym ew i) (sym ef i) (sym ev i) (sym ea i) (sym ej i) (Ok (false, down_first))) both.0,
+     (value d, inl refl, transport (λ i. Precise (value (sym ed i)) (sym eu i) (sym eb i) (sym ew i) (sym ef i) (sym ea i) (sym ej i) (Ok (false, down_first))) both.1))
+
+-- The real program's own answers, by `found`.
+pub own : (d u b w f v a j : ℕ) (r : Result (Bool × Words) check-Error) → Finds d u b w f v a j r → Misses (value d) u b w f v a j r
+own d u b w f v a j (Ok p) (_, (e, side, _, _, near)) = (e, side, near)
+own d u b w f v a j (Err _) _ = record { lower = tt }

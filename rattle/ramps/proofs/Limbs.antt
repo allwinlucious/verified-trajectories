@@ -1,175 +1,316 @@
-from RattleGenerated.Prelude use ThisTarget
-mod Limbs ⦃this_target : ThisTarget⦄ where
--- Sums and products are written lowest limb first, and turned round at the end.
-from Prim.Native.Nat use suc, zero
+-- Numbers as lists of limbs, the least one first: what appending, cutting and scanning do to them.
 from RattleGenerated.Prelude use
-    List, Some, [], inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, ◌∷◌, ◌≡◌
-from Rattle.ramps.crate.needs use
-    nat-add_mul-limbs-preserved-goal, nat-add_mul-returns-goal, nat-add_row-limbs-preserved-goal, nat-add_row-returns-goal,
-    nat-mul-zeros-preserved-goal, nat-mul-rows-preserved-goal, nat-mul-returns-goal
-from Rattle.ramps.specs use digits, number
-from Rattle.core.specs.Lemmas.Auto use with_elements
-from native.List use get_elem?, length-set, set, take-nil
-from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
-from native.Nat use pow-add
-from std.List use reverse-reverse
-from std.Path use ap, sym, ◌∙◌
+    Bool, true, false, cond, List, [], length, drop, take, min, ℕ, Option, Some, None,
+    ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌^◌, ◌-◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr
+from Prim.Native.Nat use suc, zero
+from Rattle.ramps.specs use base, digits, Order
+from native.List use drop-drop, drop-set_of_lt, drop_of_length-le, length-drop, length-take_of_le, take_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, length-append, set
+from native.Nat use pow-add, mul-le-mul_right
+from RattleFloats.Support.Numbers use pow_pos
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
+from std.Path use ap, sym, subst, ◌∙◌
 
-pub place : (i : ℕ) → 18446744073709551616 ^ suc i ≡ 18446744073709551616 ^ i * 18446744073709551616
-place i = ap (λ k. 18446744073709551616 ^ k) omega ∙ pow-add 18446744073709551616 i 1
+pub place_suc : (i : ℕ) → base ^ (i + 1) ≡ base ^ i * base
+place_suc i = pow-add base i 1
 
-pub digits-push : (xs : List ℕ) (d : ℕ) → digits (xs ++ [ d ]) ≡ digits xs + 18446744073709551616 ^ length xs * d
-digits-push [] d = omega
-digits-push (x ∷ xs) d = omega (digits-push xs d, place (length xs))
+pub place_pos : (i : ℕ) → 0 < base ^ i
+place_pos zero = omega
+place_pos (suc i) = let next : suc i ≡ i + 1 = omega in
+    omega (place_pos i, ap (λ k. base ^ k) next, place_suc i)
 
-pub snoc-length : (xs : List ℕ) (d : ℕ) → length (xs ++ [ d ]) ≡ suc (length xs)
-snoc-length [] d = refl
-snoc-length (x ∷ xs) d = ap suc (snoc-length xs d)
+pub place_mono : (i j : ℕ) → i ≤ j → base ^ i ≤ base ^ j
+place_mono i j h =
+    let split : base ^ j ≡ base ^ i * base ^ (j - i) = (let e : j ≡ i + (j - i) = omega in ap (λ k. base ^ k) e) ∙ pow-add base i (j - i) in
+    omega (split, mul-le-mul_right (base ^ i) (place_pos (j - i)))
 
-pub no-limbs : (xs : List ℕ) → length xs ≡ 0 → number xs ≡ 0
-no-limbs [] _ = refl
-no-limbs (x ∷ xs) bad = absurd omega
+pub joined : (xs ys : List ℕ) → digits (xs ++ ys) ≡ digits xs + base ^ length xs * digits ys
+joined [] ys = omega
+joined (x ∷ xs) ys =
+    let next : suc (length xs) ≡ length xs + 1 = omega in
+    let p : base ^ suc (length xs) ≡ base ^ length xs * base = ap (λ k. base ^ k) next ∙ place_suc (length xs) in
+    omega (joined xs ys, ap (λ q. q * digits ys) p)
 
-pub nothing-taken : (xs : List ℕ) (n : ℕ) → length xs ≡ 0 → digits (take n xs) ≡ digits xs
-nothing-taken [] n _ = rw (take-nil {A = ℕ} n) refl
-nothing-taken (x ∷ xs) n bad = absurd omega
+pub pushed : (xs : List ℕ) (d : ℕ) → digits (xs ++ [ d ]) ≡ digits xs + base ^ length xs * d
+pushed xs d = joined xs [ d ] ∙ omega
 
--- One limb of x k + y + c, with p the place that it has.
-pub limb : (total low p x a y b k c z : ℕ) → z ≡ a * k + b + c
-    → low + p * ((x * 18446744073709551616 + a) * k + (y * 18446744073709551616 + b) + c) ≡ total
-    → low + p * (z % 18446744073709551616) + p * 18446744073709551616 * (x * k + y + z / 18446744073709551616) ≡ total
-limb total low p x a y b k c z is before =
-    let parts : z % 18446744073709551616 + 18446744073709551616 * (z / 18446744073709551616) ≡ a * k + b + c = omega in
-    omega (before, ap (λ t. p * t) parts)
+pub split : (i : ℕ) (l : List ℕ) → digits l ≡ digits (take i l) + base ^ i * digits (drop i l)
+split zero l = omega
+split (suc i) [] = omega
+split (suc i) (x ∷ l) =
+    let next : suc i ≡ i + 1 = omega in
+    let p : base ^ suc i ≡ base ^ i * base = ap (λ k. base ^ k) next ∙ place_suc i in
+    omega (split i l, ap (λ q. q * digits (drop i l)) p)
 
-pub nat-add_mul-limbs-preserved {𝓁} : nat-add_mul-limbs-preserved-goal {𝓁}
-nat-add_mul-limbs-preserved known =
-    let low = known.limbs.out in
-    let next = known.z.result in
-    let total = number known.args.x.now * known.args.k + number known.args.y.now + known.args.carry in
-    let before : digits low + 18446744073709551616 ^ length low
-        * ((number known.digit-a.result.1.now * 18446744073709551616 + known.digit-a.result.0) * known.args.k
-          + (number known.digit-b.result.1.now * 18446744073709551616 + known.digit-b.result.0) + known.limbs.c) ≡ total
-      = rw (← known.digit-a.ensures.value, ← known.digit-b.ensures.value) known.limbs.invariant in
-    let done = limb total (digits low) (18446744073709551616 ^ length low) (number known.digit-a.result.1.now) known.digit-a.result.0
-      (number known.digit-b.result.1.now) known.digit-b.result.0 known.args.k known.limbs.c next known.z.is before in
-    rw (known.push.ensures.value, digits-push low (next % 18446744073709551616), snoc-length low (next % 18446744073709551616),
-      place (length low)) done
+-- One limb more of the lower part, also past the end.
+pub more : (i : ℕ) (l : List ℕ) → digits (take (i + 1) l) ≡ digits (take i l) + base ^ i * get_or l i 0
+more zero [] = refl
+more zero (x ∷ l) = omega
+more (suc i) [] = grind
+more (suc i) (x ∷ l) =
+    let next : suc i ≡ i + 1 = omega in
+    let p : base ^ suc i ≡ base ^ i * base = ap (λ k. base ^ k) next ∙ place_suc i in
+    let q : digits (take (suc i + 1) (x ∷ l)) ≡ digits (take (i + 1) l) * base + x =
+      ap (λ k. digits (take k (x ∷ l))) (let e : suc i + 1 ≡ suc (i + 1) = omega in e) in
+    omega (more i l, ap (λ q. q * get_or l i 0) p, q)
 
-pub nat-add_mul-returns {𝓁} : nat-add_mul-returns-goal {𝓁}
-nat-add_mul-returns known =
-    let out = known.if-c-gt0.out in
-    let turned : number known.borrow-deref_mut.new ≡ digits out
-      = rw (← known.deref_mut.ensures.after, known.reverse.ensures.value, known.deref_mut.ensures.before)
-          (ap digits (reverse-reverse out)) in
-    let xs : number known.limbs.xs.now ≡ 0 = no-limbs known.limbs.xs.now omega in
-    let ys : number known.limbs.ys.now ≡ 0 = no-limbs known.limbs.ys.now omega in
-    let whole : digits out ≡ digits known.limbs.out + 18446744073709551616 ^ length known.limbs.out * known.limbs.c
-      = elim known.if-c-gt0.branch [
-          inl way ↦ rw (way.out-is, way.push-then-c-gt0.ensures.value) (digits-push known.limbs.out known.limbs.c)
-        | inr way ↦ let none : known.limbs.c ≡ 0 = omega in rw (way.out-is, none) omega ] in
-    let end : digits known.limbs.out + 18446744073709551616 ^ length known.limbs.out * (0 * known.args.k + 0 + known.limbs.c)
-        ≡ number known.args.x.now * known.args.k + number known.args.y.now + known.args.carry
-      = rw (xs, ys) at known.limbs.invariant in
-    rw (turned, whole) (omega only (end))
+pub peel : (i : ℕ) (l : List ℕ) → digits (drop i l) ≡ get_or l i 0 + base * digits (drop (i + 1) l)
+peel zero [] = refl
+peel zero (x ∷ l) = omega
+peel (suc i) [] = grind
+peel (suc i) (x ∷ l) =
+    peel i l ∙ ap (λ k. get_or l i 0 + base * digits (drop k (x ∷ l))) (let e : suc (i + 1) ≡ suc i + 1 = omega in e)
 
-pub digits-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
-    → digits (set xs i new) + 18446744073709551616 ^ i * old ≡ digits xs + 18446744073709551616 ^ i * new
-digits-set [] i old new found = absurd (grind only (found))
-digits-set (x ∷ xs) zero old new found = let same : x ≡ old = grind only (found) in omega only (same)
-digits-set (x ∷ xs) (suc i) old new found = omega only (digits-set xs i old new found, place i)
+abbrev pub Small : List ℕ → Type 0
+Small l = (i : ℕ) (x : ℕ) → get_elem? l i ≡ Some x → x < base
 
--- One limb of a row: `old` is what the place held.
-pub written : (total low high p old a y b c z : ℕ) → z ≡ a * b + old + c
-    → high + p * old ≡ low + p * (z % 18446744073709551616)
-    → low + p * (a * (y * 18446744073709551616 + b) + c) ≡ total
-    → high + p * 18446744073709551616 * (a * y + z / 18446744073709551616) ≡ total
-written total low high p old a y b c z is change before =
-    let parts : z % 18446744073709551616 + 18446744073709551616 * (z / 18446744073709551616) ≡ a * b + old + c = omega in
-    omega only (change, before, ap (λ t. p * t) parts)
+pub small : (l : List ℕ) → Small l → digits l < base ^ length l
+small [] _ = omega
+small (x ∷ l) h =
+    let next : suc (length l) ≡ length l + 1 = omega in
+    let p : base ^ suc (length l) ≡ base ^ length l * base = ap (λ k. base ^ k) next ∙ place_suc (length l) in
+    omega (small l (λ i. h (suc i)), h 0 x refl, p)
 
-pub nat-add_row-limbs-preserved {𝓁} : nat-add_row-limbs-preserved-goal {𝓁}
-nat-add_row-limbs-preserved known =
-    let out = known.limbs.out in
-    let p = known.limbs.p in
-    let z = known.z.result in
-    let old = known.element-value.value in
-    let total = digits known.args.out.old + 18446744073709551616 ^ known.args.at * (known.args.a * number known.args.y.now) in
-    let new : known.borrow-deref_mut.new ≡ set out p (z % 18446744073709551616) = grind_qf in
-    let found : get_elem? out p ≡ Some old = grind_qf in
-    let before : digits out + 18446744073709551616 ^ p * (known.args.a
-        * (number known.digit-b.result.1.now * 18446744073709551616 + known.digit-b.result.0) + known.limbs.c) ≡ total
-      = rw (← known.digit-b.ensures.value) known.limbs.invariant.2 in
-    let next : known.p.result ≡ suc p = omega in
-    let size : length known.borrow-deref_mut.new ≡ length out = rw new (length-set out p (z % 18446744073709551616)) in
-    (omega (size, known.limbs.invariant.0, known.digit-b.ensures.shorter omega), omega only (size, known.limbs.invariant.1),
-      rw (next, place p, new) (written total (digits out) (digits (set out p (z % 18446744073709551616)))
-        (18446744073709551616 ^ p) old known.args.a (number known.digit-b.result.1.now) known.digit-b.result.0 known.limbs.c z known.z.is
-        (digits-set out p old (z % 18446744073709551616) found) before))
+pub small_below : (i : ℕ) (l : List ℕ) → Small l → digits (take i l) < base ^ i
+small_below zero l _ = omega
+small_below (suc i) [] _ = place_pos (suc i)
+small_below (suc i) (x ∷ l) h =
+    let next : suc i ≡ i + 1 = omega in
+    let p : base ^ suc i ≡ base ^ i * base = ap (λ k. base ^ k) next ∙ place_suc i in
+    omega (small_below i l (λ k. h (suc k)), h 0 x refl, p)
 
-pub nat-add_row-returns {𝓁} : nat-add_row-returns-goal {𝓁}
-nat-add_row-returns known =
-    let out = known.limbs.out in
-    let none : length known.limbs.ys.now ≡ 0 = omega in
-    let at : known.limbs.p ≡ length out = omega (known.limbs.invariant.0, none) in
-    let end : digits out + 18446744073709551616 ^ length out * (known.args.a * 0 + known.limbs.c)
-        ≡ digits known.args.out.old + 18446744073709551616 ^ known.args.at * (known.args.a * number known.args.y.now)
-      = rw (at, no-limbs known.limbs.ys.now none) at known.limbs.invariant.2 in
-    rw (known.push.ensures.value, digits-push out known.limbs.c) (omega only (end))
+-- One step of each loop. P is the place of the first limb written, Q that of limb i.
+pub add_step : (o w P Q ta tb x y c s c' : ℕ) → w + P * Q * c ≡ o + P * (ta + tb) → s + c' * base ≡ x + y + c
+    → w + P * Q * s + P * (Q * base) * c' ≡ o + P * ((ta + Q * x) + (tb + Q * y))
+add_step o w P Q ta tb x y c s c' h k = omega only (h, ap (λ z. P * Q * z) k)
 
-pub nat-mul-zeros-preserved {𝓁} : nat-mul-zeros-preserved-goal {𝓁}
-nat-mul-zeros-preserved known =
-    let out = known.zeros.out in
-    rw (known.push.ensures.value, digits-push out 0, snoc-length out 0) (omega only (known.zeros.invariant.0), omega)
+pub sub_step : (o w P Q ta tb f x y c s c' : ℕ) → w + P * (tb + f) ≡ o + P * ta + P * Q * c → s + y + c ≡ x + c' * base
+    → w + P * Q * s + P * ((tb + Q * y) + f) ≡ o + P * (ta + Q * x) + P * (Q * base) * c'
+sub_step o w P Q ta tb f x y c s c' h k = omega only (h, ap (λ z. P * Q * z) k)
 
--- A row of the product: x is the limb a and those above it.
-pub rowed : (total low high p x a y : ℕ) → high ≡ low + p * (a * y) → low + p * ((x * 18446744073709551616 + a) * y) ≡ total
-    → high + p * 18446744073709551616 * (x * y) ≡ total
-rowed total low high p x a y change before = omega only (change, before)
+pub mul_step : (o w Q t k x c s c' : ℕ) → w + Q * c ≡ o + k * t → s + c' * base ≡ x * k + c
+    → w + Q * s + Q * base * c' ≡ o + k * (t + Q * x)
+mul_step o w Q t k x c s c' h e = omega only (h, ap (λ z. Q * z) e)
 
-pub nat-mul-rows-preserved {𝓁} : nat-mul-rows-preserved-goal {𝓁}
-nat-mul-rows-preserved known =
-    let out = known.rows.out in
-    let at = known.rows.at in
-    let a = known.digit-a.result.0 in
-    let y = number known.args.y.now in
-    let change : (digits known.if-a-eq0.out ≡ digits out + 18446744073709551616 ^ at * (a * y))
-        × (length known.if-a-eq0.out ≡ suc (length out))
-      = elim known.if-a-eq0.branch [
-          inl way ↦ rw (way.out-is, way.push-then-a-eq0.ensures.value, digits-push out 0, snoc-length out 0, way.if-a-eq0.is) (omega, refl)
-        | inr way ↦ rw way.out-is (way.add_row.ensures.value, omega only (way.add_row.ensures.size)) ] in
-    let before : digits out + 18446744073709551616 ^ at
-        * ((number known.digit-a.result.1.now * 18446744073709551616 + a) * y) ≡ number known.args.x.now * y
-      = rw (← known.digit-a.ensures.value) known.rows.invariant.1 in
-    let next : known.at.result ≡ suc at = omega in
-    (omega (change.1, known.rows.invariant.0, next),
-      rw (next, place at) (rowed (number known.args.x.now * y) (digits out) (digits known.if-a-eq0.out) (18446744073709551616 ^ at)
-        (number known.digit-a.result.1.now) a y change.0 before))
+pub row_step : (w old Q t k y x c s c' : ℕ) → w + Q * c ≡ old + k * t → s + c' * base ≡ y * k + c + x
+    → w + Q * s + Q * base * c' ≡ (old + Q * x) + k * (t + Q * y)
+row_step w old Q t k y x c s c' h e = omega only (h, ap (λ z. Q * z) e)
 
-pub nat-mul-returns {𝓁} : nat-mul-returns-goal {𝓁}
-nat-mul-returns known =
-    let out = known.rows.out in
-    let left = known.after-match-pop.out in
-    let same : digits left ≡ digits out
-      = elim known.after-match-pop.branch [
-          inl way ↦
-            let top = way.in-Some.field-0 in
-            let low = known.borrow-pop.new in
-            let found : get_elem? out (length out - 1) ≡ Some top = grind_qf only (known.pop.ensures.last, way.in-Some.is) in
-            let whole : digits out ≡ digits low + 18446744073709551616 ^ length low * top
-              = ap digits (with_last out (length out - 1) omega found ∙ ap (λ l. l ++ [ top ]) (sym known.pop.ensures.rest))
-                ∙ digits-push low top in
-            elim way.if-top-gt0.branch [
-              inl more ↦ rw (way.out-is, more.out-is, more.push-then-top-gt0.ensures.value) (digits-push low top ∙ sym whole)
-            | inr zero-top ↦ let none : top ≡ 0 = omega only (zero-top.if-top-gt0.is) in
-                rw (way.out-is, zero-top.out-is, whole, none) omega ]
-        | inr way ↦
-            let none : length out ≡ 0 = known.pop.ensures.some way.in-None.is in
-            rw (way.out-is, known.pop.ensures.rest) (nothing-taken out (length out - 1) none) ] in
-    let turned : number known.borrow-deref_mut.new ≡ digits left
-      = rw (← known.deref_mut.ensures.after, known.reverse.ensures.value, known.deref_mut.ensures.before)
-          (ap digits (reverse-reverse left)) in
-    let xs : number known.rows.xs.now ≡ 0 = no-limbs known.rows.xs.now omega in
-    let end : digits out + 18446744073709551616 ^ known.rows.at * (0 * number known.args.y.now) ≡ number known.args.x.now * number known.args.y.now
-      = rw xs at known.rows.invariant.1 in
-    rw (turned, same) (omega only (end))
+pub at : (l : List ℕ) (i : ℕ) {v : ℕ} → get_elem? l i ≡ Some v → v ≡ get_or l i 0
+at [] _ h = absurd (grind only h)
+at (x ∷ l) zero h = grind only h
+at (x ∷ l) (suc i) h = at l i h
+
+pub all : (l : List ℕ) (i : ℕ) → length l ≤ i → take i l ≡ l
+all l i h = take_of_length-le l h
+
+pub none : (l : List ℕ) (i : ℕ) → length l ≤ i → drop i l ≡ []
+none l i h = drop_of_length-le l h
+
+place_plus : (o : ℕ) (xs : List ℕ) (i : ℕ) → length xs ≡ o + i → base ^ length xs ≡ base ^ o * base ^ i
+place_plus o xs i h = ap (λ k. base ^ k) h ∙ pow-add base o i
+
+carried : (c : Bool) → cond c 18446744073709551616 0 ≡ cond c 1 0 * base
+carried true = refl
+carried false = refl
+
+-- What `add` keeps: i limbs of each number are added behind those of out.
+abbrev pub Added : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Bool → Type 0
+Added out a b sum i c = (length sum ≡ length out + i)
+    × (digits sum + base ^ length out * base ^ i * cond c 1 0
+      ≡ digits out + base ^ length out * (digits (take i a) + digits (take i b)))
+
+pub add_start : (out a b : List ℕ) → Added out a b out 0 false
+add_start out a b = (omega, omega)
+
+pub add_next : (out a b sum new : List ℕ) (i j x y s : ℕ) (c c' : Bool) → Added out a b sum i c
+    → x ≡ get_or a i 0 → y ≡ get_or b i 0
+    → s + cond c' 18446744073709551616 0 ≡ x + y + cond c 1 0 → new ≡ sum ++ [ s ] → j ≡ i + 1 → Added out a b new j c'
+add_next out a b sum new i j x y s c c' (len, kept) ex ey e pushes next =
+    let long : length new ≡ length out + j = ap length pushes ∙ length-append sum [ s ] ∙ omega in
+    let e' : s + cond c' 1 0 * base ≡ get_or a i 0 + get_or b i 0 + cond c 1 0 =
+      ap (λ z. s + z) (sym (carried c')) ∙ e ∙ λ n. ex n + ey n + cond c 1 0 in
+    let is : digits new ≡ digits sum + base ^ length out * base ^ i * s =
+      ap digits pushes ∙ pushed sum s ∙ ap (λ z. digits sum + z * s) (place_plus (length out) sum i len) in
+    (long, rw (is, next, place_suc i, more i a, more i b)
+      (add_step (digits out) (digits sum) (base ^ length out) (base ^ i) (digits (take i a)) (digits (take i b))
+        (get_or a i 0) (get_or b i 0) (cond c 1 0) s (cond c' 1 0) kept e'))
+
+pub add_end : (out a b sum r : List ℕ) (i : ℕ) (c : Bool) → Added out a b sum i c → length a ≤ i → length b ≤ i
+    → (((c ≡ true) × (r ≡ sum ++ [ 1 ])) ⊎ ((c ≡ false) × (r ≡ sum)))
+    → digits r ≡ digits out + base ^ length out * (digits a + digits b)
+add_end out a b sum r i c (len, kept) la lb (inl (e, is)) =
+    let kept' = subst (λ c. digits sum + base ^ length out * base ^ i * cond c 1 0
+      ≡ digits out + base ^ length out * (digits (take i a) + digits (take i b))) e kept in
+    ap digits is ∙ pushed sum 1 ∙ ap (λ z. digits sum + z * 1) (place_plus (length out) sum i len) ∙ kept'
+      ∙ λ n. digits out + base ^ length out * (digits (all a i la n) + digits (all b i lb n))
+add_end out a b sum r i c (len, kept) la lb (inr (e, is)) =
+    let kept' = subst (λ c. digits sum + base ^ length out * base ^ i * cond c 1 0
+      ≡ digits out + base ^ length out * (digits (take i a) + digits (take i b))) e kept in
+    let plain : digits sum ≡ digits sum + base ^ length out * base ^ i * 0 = omega in
+    ap digits is ∙ plain ∙ kept' ∙ λ n. digits out + base ^ length out * (digits (all a i la n) + digits (all b i lb n))
+
+-- The same for `take_away`.
+abbrev pub Taken : List ℕ → List ℕ → List ℕ → Bool → List ℕ → ℕ → Bool → Type 0
+Taken out a b f rest i c = (length rest ≡ length out + i)
+    × (digits rest + base ^ length out * (digits (take i b) + cond f 1 0)
+      ≡ digits out + base ^ length out * digits (take i a) + base ^ length out * base ^ i * cond c 1 0)
+
+pub take_start : (out a b : List ℕ) (f : Bool) → Taken out a b f out 0 f
+take_start out a b f = (omega, omega)
+
+pub take_onward : (out a b rest new : List ℕ) (i j x y s : ℕ) (f c c' : Bool) → Taken out a b f rest i c
+    → x ≡ get_or a i 0 → y ≡ get_or b i 0
+    → s + y + cond c 1 0 ≡ x + cond c' 18446744073709551616 0 → new ≡ rest ++ [ s ] → j ≡ i + 1 → Taken out a b f new j c'
+take_onward out a b rest new i j x y s f c c' (len, kept) ex ey e pushes next =
+    let long : length new ≡ length out + j = ap length pushes ∙ length-append rest [ s ] ∙ omega in
+    let e' : s + get_or b i 0 + cond c 1 0 ≡ get_or a i 0 + cond c' 1 0 * base =
+      (λ n. s + sym ey n + cond c 1 0) ∙ e ∙ λ n. ex n + carried c' n in
+    let is : digits new ≡ digits rest + base ^ length out * base ^ i * s =
+      ap digits pushes ∙ pushed rest s ∙ ap (λ z. digits rest + z * s) (place_plus (length out) rest i len) in
+    (long, rw (is, next, place_suc i, more i a, more i b)
+      (sub_step (digits out) (digits rest) (base ^ length out) (base ^ i) (digits (take i a)) (digits (take i b)) (cond f 1 0)
+        (get_or a i 0) (get_or b i 0) (cond c 1 0) s (cond c' 1 0) kept e'))
+
+pub take_end : (out a b rest : List ℕ) (i : ℕ) (f c : Bool) → Taken out a b f rest i c → length a ≤ i → length b ≤ i
+    → digits rest + base ^ length out * (digits b + cond f 1 0)
+      ≡ digits out + base ^ length out * digits a + base ^ length rest * cond c 1 0
+take_end out a b rest i f c (len, kept) la lb =
+    (λ n. digits rest + base ^ length out * (digits (sym (all b i lb) n) + cond f 1 0)) ∙ kept
+    ∙ λ n. digits out + base ^ length out * digits (all a i la n) + sym (place_plus (length out) rest i len) n * cond c 1 0
+
+abbrev pub Filled : List ℕ → Bool → List ℕ → ℕ → Type 0
+Filled out ones all i = (length all ≡ length out + i)
+    × (digits all + base ^ length out * cond ones 1 0 ≡ digits out + base ^ length all * cond ones 1 0)
+
+ones_step : (o w P R c d : ℕ) → w + P * c ≡ o + R * c → d + c ≡ c * base → w + R * d + P * c ≡ o + R * base * c
+ones_step o w P R c d h e = omega only (h, ap (λ z. R * z) e)
+
+pub fill_next : (out all new : List ℕ) (i j d : ℕ) (ones : Bool) → Filled out ones all i
+    → (((ones ≡ true) × (d ≡ 18446744073709551615)) ⊎ ((ones ≡ false) × (d ≡ 0)))
+    → new ≡ all ++ [ d ] → j ≡ i + 1 → Filled out ones new j
+fill_next out all new i j d ones (len, kept) way pushes next =
+    let long' : length new ≡ length all + 1 = ap length pushes ∙ length-append all [ d ] in
+    let e : d + cond ones 1 0 ≡ cond ones 1 0 * base = elim way [
+      | inl (o, v) ↦ rw (o, v) refl
+      | inr (o, v) ↦ rw (o, v) refl
+      ] in
+    (long' ∙ omega, rw (ap digits pushes ∙ pushed all d, ap (λ k. base ^ k) long' ∙ place_suc (length all))
+      (ones_step (digits out) (digits all) (base ^ length out) (base ^ length all) (cond ones 1 0) d kept e))
+
+-- A zero limb at the end can go.
+pub trim_next : (x : List ℕ) (n j : ℕ) {v : ℕ} → digits (take n x) ≡ digits x → 0 < n → get_elem? x (n - 1) ≡ Some v → v ≡ 0
+    → j ≡ n - 1 → digits (take j x) ≡ digits x
+trim_next x n j {v} kept some found zero' next =
+    let n' : n ≡ (n - 1) + 1 = omega in
+    let e : digits (take ((n - 1) + 1) x) ≡ digits x = ap (λ k. digits (take k x)) (sym n') ∙ kept in
+    let z : get_or x (n - 1) 0 ≡ 0 = sym (at x (n - 1) found) ∙ zero' in
+    ap (λ k. digits (take k x)) next ∙ omega (e, more (n - 1) x, ap (λ q. base ^ (n - 1) * q) z)
+
+-- Two numbers that agree above limb j compare as their limbs j do.
+pub settle : (a b : List ℕ) (i : ℕ) → Small a → 0 < i → digits (drop i a) ≡ digits (drop i b)
+    → get_or a (i - 1) 0 < get_or b (i - 1) 0 → digits a < digits b
+settle a b i h some same less =
+    let j = i - 1 in
+    let e : j + 1 ≡ i = omega in
+    let top : digits (drop (j + 1) a) ≡ digits (drop (j + 1) b) = ap (λ k. digits (drop k a)) e ∙ same ∙ ap (λ k. digits (drop k b)) (sym e) in
+    omega only (split j a, split j b, small_below j a h, mul-le-mul_right (base ^ j) less,
+      ap (λ z. base ^ j * z) (peel j a ∙ ap (λ z. get_or a j 0 + base * z) top), ap (λ z. base ^ j * z) (peel j b))
+
+pub order_next : (a b : List ℕ) (i j : ℕ) → 0 < i → digits (drop i a) ≡ digits (drop i b)
+    → get_or a (i - 1) 0 ≡ get_or b (i - 1) 0 → j ≡ i - 1 → digits (drop j a) ≡ digits (drop j b)
+order_next a b i j some same equal next =
+    let k = i - 1 in
+    let e : k + 1 ≡ i = omega in
+    ap (λ k. digits (drop k a)) next ∙ peel k a ∙ (λ n. equal n + base * (ap (λ k. digits (drop k a)) e ∙ same ∙ ap (λ k. digits (drop k b)) (sym e)) n)
+    ∙ sym (peel k b) ∙ ap (λ k. digits (drop k b)) (sym next)
+
+-- One row of a product in place.
+pub row_next : (o0 o y : List ℕ) (i j k c c' u v s : ℕ) → length o ≡ length o0 → i < length o
+    → digits (take i o) + base ^ i * c ≡ digits (take i o0) + k * digits (take i y) → drop i o ≡ drop i o0
+    → get_elem? y i ≡ Some u → get_elem? o i ≡ Some v → s + c' * 18446744073709551616 ≡ u * k + c + v → j ≡ i + 1
+    → (digits (take j (set o i s)) + base ^ j * c' ≡ digits (take j o0) + k * digits (take j y)) × (drop j (set o i s) ≡ drop j o0)
+row_next o0 o y i j k c c' u v s len below kept tail fy fo e next =
+    let w : take (i + 1) (set o i s) ≡ take i o ++ [ s ] = written_next o i s below in
+    let wide : base ^ length (take i o) ≡ base ^ i = ap (λ k. base ^ k) (length-take_of_le i o (omega only below)) in
+    let is : digits (take (i + 1) (set o i s)) ≡ digits (take i o) + base ^ i * s =
+      ap digits w ∙ pushed (take i o) s ∙ ap (λ z. digits (take i o) + z * s) wide in
+    let old : v ≡ get_or o0 i 0 = at o i fo ∙ sym (head o i) ∙ ap (λ l. get_or l 0 0) tail ∙ head o0 i in
+    let e' : s + c' * base ≡ get_or y i 0 * k + c + get_or o0 i 0 = e ∙ λ n. at y i fy n * k + c + old n in
+    (rw (next, is, place_suc i, more i o0, more i y)
+        (row_step (digits (take i o)) (digits (take i o0)) (base ^ i) (digits (take i y)) k (get_or y i 0) (get_or o0 i 0) c s c' kept e'),
+      ap (λ j. drop j (set o i s)) next ∙ drop-set_of_lt (i + 1) o i s omega ∙ sym (drop-drop 1 i o) ∙ ap (λ l. drop 1 l) tail ∙ drop-drop 1 i o0
+      ∙ ap (λ j. drop j o0) (sym next))
+  where
+    head : (l : List ℕ) (i : ℕ) → get_or (drop i l) 0 0 ≡ get_or l i 0
+    head l zero = refl
+    head [] (suc i) = refl
+    head (x ∷ l) (suc i) = head l i
+
+mul_sum : (o t d Q Y p p' c x y : ℕ) → o ≡ t + Q * d → o ≡ p * y → p' + Y * c ≡ d + x * y
+    → t + Q * p' + Q * Y * c ≡ (p + Q * x) * y
+mul_sum o t d Q Y p p' c x y h k e = omega only (h, k, ap (λ z. Q * z) e)
+
+pub mul_next : (x y out part part' whole new : List ℕ) (i j c v : ℕ) → length out ≡ i + length y → digits out ≡ digits (take i x) * digits y
+    → part ≡ drop i out → length part' ≡ length part → digits part' + base ^ length y * c ≡ digits part + v * digits y
+    → whole ≡ take i out ++ part' → new ≡ whole ++ [ c ] → get_elem? x i ≡ Some v → j ≡ i + 1
+    → (length new ≡ j + length y) × (digits new ≡ digits (take j x) * digits y)
+mul_next x y out part part' whole new i j c v len kept from size row lent pushes found next =
+    let short : length (take i out) ≡ i = length-take_of_le i out omega in
+    let rest : length part' ≡ length y = size ∙ ap length from ∙ length-drop i out ∙ omega in
+    let long : length whole ≡ i + length y = ap length lent ∙ length-append (take i out) part' ∙ λ n. short n + rest n in
+    let is : digits new ≡ digits (take i out) + base ^ i * digits part' + base ^ i * base ^ length y * c =
+      ap digits pushes ∙ pushed whole c
+      ∙ λ n. (ap digits lent ∙ joined (take i out) part' ∙ ap (λ k. digits (take i out) + base ^ k * digits part') short) n
+        + place_plus i whole (length y) long n * c in
+    (ap length pushes ∙ length-append whole [ c ] ∙ omega,
+      is ∙ mul_sum (digits out) (digits (take i out)) (digits (drop i out)) (base ^ i) (base ^ length y) (digits (take i x)) (digits part') c
+          (get_or x i 0) (digits y) (split i out) kept (row ∙ λ n. digits (from n) + at x i found n * digits y)
+        ∙ ap (λ z. z * digits y) (sym (more i x)) ∙ ap (λ j. digits (take j x) * digits y) (sym next))
+
+-- Cutting low at d limbs, or at its end if that comes first.
+pub cut_split : (l : List ℕ) (d k : ℕ) → ((k ≡ d) ⊎ (k ≡ length l)) → digits l ≡ digits (take k l) + base ^ d * digits (drop k l)
+cut_split l d k (inl e) = split k l ∙ ap (λ i. digits (take k l) + base ^ i * digits (drop k l)) e
+cut_split l d k (inr e) =
+    let gone : digits (drop k l) ≡ 0 = ap digits (none l k omega) in
+    split k l ∙ omega (ap (λ z. base ^ k * z) gone, ap (λ z. base ^ d * z) gone)
+
+pub cut_small : (l : List ℕ) (d k : ℕ) → Small l → k ≤ d → digits (take k l) < base ^ d
+cut_small l d k h le = omega only (small_below k l h, place_mono k d le)
+
+pub order_cut : (l : List ℕ) (d k h r q : ℕ) → Small l → k ≤ d → ((k ≡ d) ⊎ (k ≡ length l)) → Order (digits (drop k l)) h r
+    → (((r ≡ 1) × Order (digits (take k l)) 0 q) ⊎ ((¬ (r ≡ 1)) × (q ≡ r))) → Order (digits l) (base ^ d * h) q
+order_cut l d k h r q s le way (inl (e, less)) (inl (one, _)) = absurd omega
+order_cut l d k h r q s le way (inl (e, less)) (inr (_, is)) =
+    inl (is ∙ e, omega only (cut_split l d k way, cut_small l d k s le, mul-le-mul_right (base ^ d) less))
+order_cut l d k h r q s le way (inr (inl (e, same))) (inl (_, inl (_, bad))) = absurd omega
+order_cut l d k h r q s le way (inr (inl (e, same))) (inl (_, inr (inl (f, gone)))) =
+    inr (inl (f, cut_split l d k way ∙ (λ n. gone n + base ^ d * same n) ∙ omega))
+order_cut l d k h r q s le way (inr (inl (e, same))) (inl (_, inr (inr (f, some)))) =
+    inr (inr (f, omega only (cut_split l d k way, ap (λ z. base ^ d * z) same, some)))
+order_cut l d k h r q s le way (inr (inl (e, same))) (inr (no', _)) = absurd (no' e)
+order_cut l d k h r q s le way (inr (inr (e, more'))) (inl (one, _)) = absurd omega
+order_cut l d k h r q s le way (inr (inr (e, more'))) (inr (_, is)) =
+    inr (inr (is ∙ e, omega only (cut_split l d k way, place_pos d, mul-le-mul_right (base ^ d) more')))
+
+-- A difference that is not negative leaves no borrow.
+pub settled : (r R l h : ℕ) (b : Bool) → r < R → r + l ≡ h + R * cond b 1 0 → l ≤ h → r + l ≡ h
+settled r R l h true small' e le = absurd (omega only (small', e, le))
+settled r R l h false _ e _ = e ∙ omega
+
+pub high_total : (f t D x h r z : ℕ) → f ≡ t → r + D * (h + 0) ≡ f + D * x + z → r + D * h ≡ t + D * x + z
+high_total f t D x h r z e k = omega only (e, k)
+
+pub low_total : (o t K D b f r x h l z : ℕ) → o + t ≡ K * b → f + K * b ≡ o + D * b → r + D * (x + b) ≡ f + D * h + z → l ≡ t + D * x
+    → r + l ≡ D * h + z
+low_total o t K D b f r x h l z e1 e2 e3 e4 = omega only (e1, e2, e3, e4)
+
+pub zeros_next : (x : List ℕ) (k j : ℕ) {v : ℕ} → digits x ≡ base ^ k * digits (drop k x) → get_elem? x k ≡ Some v → v ≡ 0 → j ≡ k + 1
+    → digits x ≡ base ^ j * digits (drop j x)
+zeros_next x k j kept found zero' next =
+    let z : get_or x k 0 ≡ 0 = sym (at x k found) ∙ zero' in
+    let p : digits (drop k x) ≡ base * digits (drop (k + 1) x) = peel k x ∙ ap (λ z. z + base * digits (drop (k + 1) x)) z ∙ omega in
+    kept ∙ ap (λ z. base ^ k * z) p ∙ omega (ap (λ z. z * digits (drop (k + 1) x)) (place_suc k)) ∙ ap (λ j. base ^ j * digits (drop j x)) (sym next)
+
+pub empty : (l : List ℕ) → length l ≡ 0 → digits l ≡ 0
+empty [] _ = refl
+empty (x ∷ l) bad = absurd omega

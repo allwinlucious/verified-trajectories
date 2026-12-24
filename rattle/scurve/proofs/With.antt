@@ -3,15 +3,16 @@ mod With ⦃this_target : ThisTarget⦄ where
 
 from Rattle.scurve.crate.needs use
     motion-with_duration-change-dv-requires-goal, motion-with_duration-rate-m-requires-goal,
-    motion-with_duration-returns-clause-outcome-goal, motion-with_duration-returns-then-v0-vf-clause-outcome-goal
+    motion-with_duration-returns-clause-outcome-goal, motion-with_duration-returns-clause-paced-goal,
+    motion-with_duration-returns-then-v0-vf-clause-outcome-goal, motion-with_duration-returns-then-v0-vf-clause-paced-goal
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use HasVal, IsFinite, fl, val
 from RattleIeee.Bits use of_bits
 from Rattle.scurve.specs use
-    Accepted, Amount, Guarantees, IsNone, IsSome, Jerk, Ramp, Rate, capacity, change, end_tol, horizon,
-    peak_tol, ramp_limit, t_hi, tiny
+    Accepted, Amount, Guarantees, IsNone, IsSome, Jerk, PacedResult, Ramp, Rate, capacity, change, end_tol, horizon,
+    peak_tol, ramp_limit, t_hi, tiny, ε
 from Rattle.scurve.crate.proofs.Arith use
     CloseP, NearP, abs-bounds, abs-limit, abs-negative, abs-pos, abs_nonneg, close_pos, eps, mul_hv, near_pos,
     normal, prod-ge, quotient-lower, u
@@ -432,4 +433,38 @@ motion-with_duration-returns-clause-outcome known =
               | inr cm ↦ high _ _ _ _ _ _ _ _ M cm capc.2 (lin fit (reify atom) unfold follows in tt)
             ])),
             (λ _. tt)) })
+    ]
+
+-- The exact rate for the rounded change dv is within 4 roundings of the rate for the change D itself.
+rate-near : (q g dv D : ℚ) → 𝟘 ≤ D → dv ≤ D + eps * D → D ≤ dv + eps * D
+    → dv ≤ q * ((𝟙 + 5 // 2 * eps) * g) → q * ((𝟙 - 5 // 2 * eps) * g) ≤ dv
+    → abs (q * g - D) ≤ (nat 4 * ε) * D
+rate-near q g dv D D0 hi lo up down = abs-limit _ _
+    (lin (D0 & hi & lo & up & down) (reify atom) unfold follows in tt)
+    (lin (D0 & hi & lo & up & down) (reify atom) unfold follows in tt)
+
+pub motion-with_duration-returns-then-v0-vf-clause-paced {𝓁} : motion-with_duration-returns-then-v0-vf-clause-paced-goal {𝓁}
+motion-with_duration-returns-then-v0-vf-clause-paced known =
+    let A = known.args in
+    let hin = known.requires.unnamed-1 in
+    λ ne. absurd (ne (test-eq A.v0 A.vf hin.0.0 hin.1.0 known.if-v0-vf.is))
+
+pub motion-with_duration-returns-clause-paced {𝓁} : motion-with_duration-returns-clause-paced-goal {𝓁}
+motion-with_duration-returns-clause-paced known =
+    let A = known.args in
+    let hin = known.requires.unnamed-1 in
+    let dv = known.change-dv.result in
+    let c = rounded A.v0 A.vf dv hin.0.0 hin.1.0 hin.0.1 hin.1.1 known.change-dv.ensures.value.1 in
+    let r = known.ramp_for-r.result in
+    let ramp = known.ramp_for-r.ensures.value in
+    let (q, is, up, down) = known.rate-m.ensures.value.3 in
+    elim known.if-fits.branch [
+      | inl way ↦
+        let k = way.jerk-k.result in
+        subst (PacedResult A.t_f A.v0 A.vf A.a_max A.j_max) (sym way.value-is) (λ _.
+          (ramp.1, ramp.2,
+            (q, rate-near q (val r * (val A.t_f - val r)) (val dv) (change A.v0 A.vf) c.0 c.1 c.2 up down,
+              subst (λ z. (abs (val k) ≡ z) ⊎ ((abs (val k) ≡ val A.j_max) × (val A.j_max ≤ z))
+                  ⊎ ((abs (val k) ≡ val tiny) × (z ≡ 𝟘))) is way.jerk-k.ensures.value.4)))
+      | inr way ↦ subst (PacedResult A.t_f A.v0 A.vf A.a_max A.j_max) (sym way.value-is) tt
     ]

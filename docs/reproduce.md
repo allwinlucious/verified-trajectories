@@ -2,8 +2,9 @@
 
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
-checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)); of the
-binaries, it runs only `multi_axis` on its case file.
+checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
+built library and of every binary. The nine binaries that `tests/check.py` judges get at least 2,000 cases each there,
+not the full case files.
 
 ## The Lean proofs
 
@@ -11,7 +12,8 @@ binaries, it runs only `multi_axis` on its case file.
 cd lean
 docker compose run --rm lean lake exe cache get      # Mathlib's prebuilt cache, ~5 GB, once
 docker compose run --rm lean lake build
-docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every main theorem
+docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axioms of every declaration
+docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
 ```
 
 On macOS, Docker's file sharing can run out of file handles when Lean checks modules in parallel. Building them one
@@ -51,7 +53,8 @@ follow the same pattern; the exact commands are the steps of
 ## Figures
 
 ```sh
-examples/run.sh front-page                                      # the README's three pictures
+examples/run.sh front-page                                      # the README's banner and race, and two more
+docker compose run --rm py python tools/benchmark.py front-page # the README's speed figure, from docs/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
 docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
 ```
@@ -73,9 +76,13 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
 `tests/check.py velocity build/cases.txt results.txt --strict`.
 
+[`tests/check_fixed_duration.py`](../tests/check_fixed_duration.py) makes the cases for `fixed_duration` and `moving_axes`
+(`cases`, `cases-moving`), checks their answers (`check`) and compares the common durations with Ruckig's (`sync`,
+`against`). The [workflow](../.github/workflows/rattle.yml) has the commands.
+
 ## The measured figures
 
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the ten binaries (not `position_jerk_general` or `multi_axis`) on 714,391
+With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs eight of the twelve binaries (not `position_jerk_general`, `multi_axis`, `fixed_duration` or `moving_axes`) on 714,391
 cases, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
 the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
 [`readme-figures.json`](readme-figures.json).

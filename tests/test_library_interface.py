@@ -391,12 +391,12 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(self.plan(current=(2**53 + 1, 0, 0), target=(2**53, 0, 0)).duration, 0)
 
     def test_values_that_are_no_numbers(self):
-        """`sample` used to raise ctypes.ArgumentError, which is no TypeError."""
+        """They are invalid input, as the wrapper documents, for `plan` and for `sample`."""
         for x in (None, "1", 1j, (1, 2)):
             for changes in (dict(j_max=x), dict(v_max=x), dict(target=(1, x, 0))):
-                with self.subTest(changes), self.assertRaises(TypeError):
+                with self.subTest(changes), self.assertRaises(motion.InvalidInput):
                     self.plan(**changes)
-            with self.subTest(sample=x), self.assertRaises(TypeError):
+            with self.subTest(sample=x), self.assertRaises(motion.InvalidInput):
                 self.plan().sample(x)
 
     def test_numpy(self):

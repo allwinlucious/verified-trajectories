@@ -3,11 +3,10 @@
 // Floating-point guesses for the words that the exact searches look for. They only choose where
 // a search probes first. Nothing is claimed about them: a poor guess costs time, never accuracy.
 
+use ramps::guess::{Lead, power};
+
 // An unevaluated sum hi + lo, about twice the precision of f64.
 type Twice = (f64, f64);
-
-/// A number (m + n) 2^k with 1 ≤ |m| < 2, or m = 0.
-pub type Lead = (f64, f64, i64);
 
 #[total]
 fn two_sum(x: f64, y: f64) -> Twice {
@@ -117,63 +116,6 @@ fn down(x: Twice) -> u64 {
     } else {
         0
     }
-}
-
-// 2^k, or 0 or infinity where that is no f64.
-#[total]
-fn power(k: i64) -> f64 {
-    if k < -1074 {
-        0.0
-    } else if k > 1023 {
-        f64::INFINITY
-    } else if k < -1022 {
-        f64::from_bits(1u64.wrapping_shl(k.wrapping_add(1074) as u32))
-    } else {
-        f64::from_bits((k.wrapping_add(1023) as u64).wrapping_mul(4503599627370496))
-    }
-}
-
-// Digit i of the l digits of x, most significant first.
-#[total]
-fn digit(x: &[u64], l: usize, i: usize) -> i128 {
-    let skip = l.wrapping_sub(x.len());
-    if i < skip {
-        return 0;
-    }
-    match x.get(i.wrapping_sub(skip)) {
-        Some(d) => *d as i128,
-        None => 0,
-    }
-}
-
-// (d + c / 2^64) 2^k
-#[total]
-fn normal(d: i128, c: i128, k: i64) -> Lead {
-    if d == 0 {
-        return (0.0, 0.0, -30000);
-    }
-    let h = d as f64;
-    let l = d.wrapping_sub(h as i128) as f64 + c as f64 * power(-64);
-    let e = ((h.to_bits() / 4503599627370496) % 2048) as i64;
-    let e = e.wrapping_sub(1023);
-    let s = power(0i64.wrapping_sub(e));
-    (h * s, l * s, k.wrapping_add(e))
-}
-
-/// The leading digits of (p − n) / 2^r. It stops at the first digits that settle them.
-#[total]
-pub fn lead(p: &[u64], n: &[u64], r: u64) -> Lead {
-    let l = if p.len() < n.len() { n.len() } else { p.len() };
-    let low = 0i64.wrapping_sub(r as i64);
-    let mut d: i128 = 0;
-    for i in 0..l {
-        let c = digit(p, l, i).wrapping_sub(digit(n, l, i));
-        if d >= 4611686018427387904 || d <= -4611686018427387904 {
-            return normal(d, c, low.wrapping_add((l.wrapping_sub(i) as i64).wrapping_mul(64)));
-        }
-        d = d.wrapping_mul(18446744073709551616).wrapping_add(c);
-    }
-    normal(d, 0, low)
 }
 
 // x 2^k

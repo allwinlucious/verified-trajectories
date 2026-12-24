@@ -7,14 +7,15 @@ from RattleFloats.Value use IsFinite, val
 from RattleFloats.Proofs.FloatOps use val-zero
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, ℝ_algebra
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift, Ok
 from reals.Field.CompleteField use ◌≤±◌
 from RattleIntegers.Integer use pos
 from RattleGenerated.Prelude use false
 from Rattle.multi_axis.specs use
-    Any, Bounds, Built, Each, Each1, Good, Good-joint, Inputs, JointV, Longest, OnLine, Path-limit,
+    Any, Arrives, Bounds, Built, Each, Each1, Good, Good-joint, Inputs, JointV, Longest, OnLine, Path-limit,
     ProfileV, Still, Straight-answer, Straight-fastest, Times, Within-factor, Zip, Zip1, dur, eta,
-    factor, grow, limit-of, loose, mag, path, rest, rise, short, span, tiny, ulp
+    factor, grow, limit-of, loose, mag, own-short, path, rest, rise, short, span,
+    speck, tiny, ulp
 from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times
 from Rattle.multi_axis.crate.proofs.Path use limit-ok
 from Rattle.multi_axis.crate.proofs.Kinematics use exact-motion
@@ -29,7 +30,7 @@ from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as R
 from reals.Field.CompleteField use rat
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_trans, ≤_antisymm
 use reals.Solver.Order as Ord
 from native.Rat use <_irrefl, inv, mul-inv
@@ -50,7 +51,7 @@ short-nonneg D D0 =
     let f : 𝟘 ≤ 11 // 1000000000 = unfold computes in tt in
     QR.lin (t & f) (reify atom) unfold follows in tt
 
-still-short : (m D : ℚ) → m ≡ 𝟘 → 𝟘 ≤ D → m ≤ short D
+pub still-short : (m D : ℚ) → m ≡ 𝟘 → 𝟘 ≤ D → m ≤ short D
 still-short m D z D0 = subst (λ w. w ≤ short D) (sym z) (short-nonneg D D0)
 
 -- ---- Axes that need not move
@@ -129,6 +130,17 @@ rest-good q D ok still =
          phases) in
     result
 
+-- An axis with no distance is on target at rest.
+pub rest-arrives : (q : JointV) → mag q ≡ 𝟘 → Arrives q rest
+rest-arrives q none =
+    let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
+    let travel : Travel 𝟘 𝟘 𝟘 𝟘 - val q.0 ≡ neg (val q.0) = QR.ring (reify atom) (unfold alike in tt) in
+    let off : abs (Travel 𝟘 𝟘 𝟘 𝟘 - val q.0) ≡ mag q = ap abs travel ∙ Ord.abs-neg ℚ_algebra (val q.0) in
+    let s0 : 𝟘 ≤ speck = unfold computes in tt in
+    let near : abs (Travel 𝟘 𝟘 𝟘 𝟘 - val q.0) ≤ own-short (mag q) =
+      QR.lin (off & none & s0) (reify atom) unfold follows in tt in
+    (subst (λ w. abs (Travel w w w w - val q.0) ≤ own-short (mag q)) (sym z) near, λ _. none)
+
 pub dur-rest : dur rest ≡ 𝟘
 dur-rest =
     let z : val (fin false 0 (pos 0)) ≡ 𝟘 = val-zero false (pos 0) in
@@ -157,12 +169,30 @@ still-zip D D0 (q ∷ qs) (p ∷ ps) ok u s =
     (subst (Good q D) (sym s.0) (rest-good q D ok.0 (still-short (mag q) D u.0 D0)),
      still-zip D D0 qs ps ok.1 u.1 s.1)
 
+still-arrive : (qs : List JointV) (ps : List ProfileV) → Unmoved qs → Still qs ps → Zip Arrives qs ps
+unfolding Unmoved
+still-arrive [] [] _ _ = tt
+still-arrive [] (_ ∷ _) _ s = absurd s
+still-arrive (_ ∷ _) [] _ s = absurd s
+still-arrive (q ∷ qs) (p ∷ ps) u s =
+    (subst (Arrives q) (sym s.0) (rest-arrives q u.0), still-arrive qs ps u.1 s.1)
+
+pub all-still : (qs : List JointV) (ps : List ProfileV) (D : ℚ) → Longest qs D → D ≤ 𝟘 → Still qs ps
+    → Zip Arrives qs ps
+all-still qs ps D long low s = still-arrive qs ps (unmoved qs D low long.0) s
+
 still-same : (qs : List JointV) (ps : List ProfileV) → Still qs ps
     → Each (λ p. trip p ≡ trip rest) ps
 still-same [] [] _ = tt
 still-same [] (_ ∷ _) s = absurd s
 still-same (_ ∷ _) [] s = absurd s
 still-same (q ∷ qs) (p ∷ ps) s = (ap (λ w. (w.0, w.1, w.2)) s.0, still-same qs ps s.1)
+
+still-rest : (qs : List JointV) (ps : List ProfileV) → Still qs ps → Each (λ p. p ≡ rest) ps
+still-rest [] [] _ = tt
+still-rest [] (_ ∷ _) s = absurd s
+still-rest (_ ∷ _) [] s = absurd s
+still-rest (q ∷ qs) (p ∷ ps) s = (s.0, still-rest qs ps s.1)
 
 still-each : (all : List JointV) (D : ℚ) (qs : List JointV) (ps : List ProfileV) → Still qs ps
     → Each1 (λ p. Straight-fastest D all p) ps
@@ -184,7 +214,8 @@ straight-still qs ps D ok long low s =
      still-zip D D0 qs ps ok u s,
      (trip rest, still-same qs ps s),
      still-each qs D qs ps s,
-     (rat 𝟘, λ _. rat 𝟘, o, unmoved-line qs D (rat 𝟘) (λ _. rat 𝟘) u, h))
+     (rat 𝟘, λ _. rat 𝟘, o, unmoved-line qs D (rat 𝟘) (λ _. rat 𝟘) u, h),
+     λ _. still-rest qs ps s)
 
 -- ---- A refusal
 
@@ -220,8 +251,7 @@ Solved-path qs D v a j t =
         × 𝟘 ≤ (val t.3 * val t.0) * (val t.0 + val t.1)
         × (val t.3 * val t.0) * (val t.0 + val t.1) ≤ (𝟙 + nat 5 * unit) * val v)
     × (𝟘 ≤ val t.0 × 𝟘 ≤ val t.1 × 𝟘 ≤ val t.2 × nat 4 * val t.0 + nat 2 * val t.1 + val t.2 ≤ horizon)
-    × ((abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < 1 // 100000000)
-        ⊎ (abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < (8 // (2 ^ 53)) * D))
+    × (abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) ≤ (8 // (2 ^ 53)) * D)
     × Rattle.position_jerk.specs.Optimal t.0 v a j t
 
 zips : (qs : List JointV) (D : ℚ) (v a j : Float) (t : ProfileV)
@@ -230,22 +260,22 @@ zips : (qs : List JointV) (D : ℚ) (v a j : Float) (t : ProfileV)
         × 𝟘 ≤ (val t.3 * val t.0) * (val t.0 + val t.1)
         × (val t.3 * val t.0) * (val t.0 + val t.1) ≤ (𝟙 + nat 5 * unit) * val v)
     → Times t.0 t.1 t.2 → nat 4 * val t.0 + nat 2 * val t.1 + val t.2 ≤ horizon
-    → ((abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < 1 // 100000000)
-        ⊎ (abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) < (8 // (2 ^ 53)) * D))
+    → abs (Travel (val t.0) (val t.1) (val t.2) (val t.3) - D) ≤ (8 // (2 ^ 53)) * D
     → (js : List JointV) (ps : List ProfileV)
     → Each (λ q. mag q ≤ D) js
     → Each (λ q. val v * mag q ≤ limit-of 0 q * D) js
     → Each (λ q. val a * mag q ≤ limit-of 1 q * D) js
     → Each (λ q. val j * mag q ≤ limit-of 2 q * D) js
     → Zip (λ q p. Good-joint q × Built q t.0 t.1 t.2 p) js ps
-    → Zip1 (λ q p. Good q D p) js ps
-zips qs D v a j t D0 sj times lasts small [] [] _ _ _ _ _ = record { lower = tt }
+    → Zip1 (λ q p. Good q D p) js ps × Zip Arrives js ps
+zips qs D v a j t D0 sj times lasts small [] [] _ _ _ _ _ = (record { lower = tt }, tt)
 zips qs D v a j t D0 sj times lasts small [] (_ ∷ _) _ _ _ _ z = absurd z
 zips qs D v a j t D0 sj times lasts small (_ ∷ _) [] _ _ _ _ z = absurd z
 zips qs D v a j t D0 sj times lasts small (q ∷ js) (p ∷ ps) long hv ha hj z =
-    (path-good q p t.0 t.1 t.2 D (val v) (val a) (val j) (val t.3) z.0.0 times z.0.1 long.0 D0
-       hv.0 ha.0 hj.0 sj.0 sj.1 sj.2 sj.4 lasts small,
-     zips qs D v a j t D0 sj times lasts small js ps long.1 hv.1 ha.1 hj.1 z.1)
+    let here = path-good q p t.0 t.1 t.2 D (val v) (val a) (val j) (val t.3) z.0.0 times z.0.1 long.0 D0
+          hv.0 ha.0 hj.0 sj.0 sj.1 sj.2 sj.4 lasts small in
+    let tail = zips qs D v a j t D0 sj times lasts small js ps long.1 hv.1 ha.1 hj.1 z.1 in
+    ((here.0, tail.0), (here.1, tail.1))
 
 shape : (r h c : Float) (qs : List JointV) (ps : List ProfileV)
     → Zip (λ q p. Good-joint q × Built q r h c p) qs ps → Each (λ p. trip p ≡ trip (r, h, c, r)) ps
@@ -365,17 +395,20 @@ pub straight-ok : (qs : List JointV) (ps : List ProfileV) (far v a j : Float) (t
     → Path-limit 0 qs (val far) v → Path-limit 1 qs (val far) a → Path-limit 2 qs (val far) j
     → Rattle.position_jerk.specs.Valid far v a j t
     → Rattle.position_jerk.specs.Optimal far v a j t
+    → Rattle.position_jerk.specs.Arrives far j (Ok t)
     → Zip (λ q p. Good-joint q × Built q t.0 t.1 t.2 p) qs ps
-    → Straight-answer qs ps
-straight-ok qs ps far v a j t ok long D0 pv pa pj valid optimal z =
+    → Straight-answer qs ps × Zip Arrives qs ps
+straight-ok qs ps far v a j t ok long D0 pv pa pj valid optimal arrives z =
     let D = val far in
     let times : Times t.0 t.1 t.2 =
       ((valid.0.0, valid.0.1, valid.0.2), valid.2.0, valid.2.1, valid.2.2) in
-    let zipped = zips qs D v a j t D0 valid.1 times valid.2.3 valid.4 qs ps long.0 pv.1 pa.1 pj.1 z in
+    let zipped = zips qs D v a j t D0 valid.1 times valid.2.3 arrives.0 qs ps long.0 pv.1 pa.1 pj.1 z in
     let same = shape t.0 t.1 t.2 qs ps z in
     let fastest = quick-each qs far v a j t D0 ok pv pa pj optimal ps same in
     let best = optimal.0 in
     let motion = optimal.1.0 in
     let line = on-line D v a j best motion.0 motion.1 qs pv.1 pa.1 pj.1 in
-    (D, long, zipped, (trip t, same), fastest,
-     (best, motion.0, motion.1.0, line, optimal.2))
+    ((D, long, zipped.0, (trip t, same), fastest,
+      (best, motion.0, motion.1.0, line, optimal.2),
+      λ none. absurd (<_irrefl 𝟘 (subst (λ a. 𝟘 < a) none D0))),
+     zipped.1)

@@ -1,0 +1,50 @@
+-- Wrong answers that the clause `optimal` already refused.
+from Rattle.position_jerk_general.specs use Answer, real, value
+from Rattle.position_jerk_general.specs.Contract use Exact, Fastest, longest, total
+from Rattle.position_jerk_general.specs.Motion use Accurate, IsLeast, Motion
+from Rattle.position_jerk_general.specs.Solve use Words
+from Rattle.position_jerk_general.types use InvalidInput, TrajectoryDuration
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Solve.Real use atom, follows, lin, ℝ_algebra, ◌&◌
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use ≤-abs
+from std.Logic use inl, inr
+from RattleFloats.Proofs.Real use ≤_trans
+from RattleGenerated.Prelude use Err, Ok
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.FieldLaws use ≤_antisymm
+from std.Bool use Bool
+from std.Path use subst
+
+-- To refuse a valid input as invalid, or to answer an invalid one.
+pub refuses : (d u b w f v a j : ℕ) (p : Bool × Words) → Answer d u b w f v a j (Ok p) → Answer d u b w f v a j (Err InvalidInput) → ⊥
+refuses d u b w f v a j p (ok, _, _) bad = bad.lower ok
+
+-- To say that it takes too long when some motion within the limits does it in at most 7000 s.
+pub gives_up : (d u b w f v a j : ℕ) (t : ℝ)
+    → Motion (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) t
+    → t ≤ longest → Answer d u b w f v a j (Err TrajectoryDuration) → ⊥
+gives_up d u b w f v a j t move soon (_, long) = long.2 (≤_trans _ _ _ (long.1.1 t move) soon)
+
+-- To answer a displacement that is not a number (0x7ff8000000000000).
+pub takes_nan : (u b w f v a j : ℕ) (p : Bool × Words) → Answer 9221120237041090560 u b w f v a j (Ok p) → ⊥
+takes_nan u b w f v a j p (ok, _, _) = absurd (omega only (ok.0))
+
+-- To take longer: any answer takes at most the least time for the displacement asked for, up to rounding. Next to a jump
+-- it may stand for another displacement, and is then faster still.
+pub slower : (d u b w f v a j : ℝ) (p : Bool × Words) (best : ℝ) → 𝟘 ≤ j * best → Fastest d u b w f v a j p
+    → IsLeast d u b w f v a j best → total p.0 p.1 b f - j * best ≤ rat (1 // (2 ^ 52)) * j * best + rat (1 // (2 ^ 1074))
+slower d u b w f v a j p best pos (inl own) least =
+    let same = ≤_antisymm _ _ (own.1.1 _ least.0) (least.1 _ own.1.0) in
+    subst (λ t. total p.0 p.1 b f - j * t ≤ rat (1 // (2 ^ 52)) * j * t + rat (1 // (2 ^ 1074))) same (≤_trans _ _ _ (≤-abs ℝ_algebra _) own.3)
+slower d u b w f v a j p best pos (inr (_, (_, t0, slow), _)) least =
+    lin (slow best least.0 & t0 & pos) (reify atom) unfold follows in tt
+
+-- And two answers for one displacement e take the same time, up to rounding.
+pub same_time : (e u b w f v a j : ℝ) (p q : Bool × Words) → Exact e u b w f v a j p → Exact e u b w f v a j q
+    → (best : ℝ) × Accurate j best (total p.0 p.1 b f) × Accurate j best (total q.0 q.1 b f)
+same_time e u b w f v a j p q one two =
+    let same = ≤_antisymm _ _ (two.1.1 _ one.1.0) (one.1.1 _ two.1.0) in
+    (one.0, one.3, subst (λ t. Accurate j t (total q.0 q.1 b f)) same two.3)

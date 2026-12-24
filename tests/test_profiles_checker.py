@@ -177,13 +177,32 @@ class PositionChecker(unittest.TestCase):
             for n in (-9, -8, 8, 9):
                 with self.subTest(d=d, n=n):
                     t = optimum * (1 + n * 2**-52)
-                    self.verify(d, v, 1, t, min(t/2, 0.5), 1,
-                                "float optimality bound" if abs(n) > 8 else None)
+                    self.optimal(t, d, v, abs(n) <= 8)
+                    if n > 0:  # a shorter one also misses its target
+                        r = min(t/2, 0.5)
+                        self.verify(d, v, 1, t, r, d / (r * (t - r)),
+                                    "float optimality bound" if n > 8 else None)
 
     def test_rejects_short_time_hidden_by_rounding_the_square_root(self):
         # T* is just above 1 but rounds to 1.
         t = 1 - 8 * 2**-52
-        self.verify(math.nextafter(0.25, 1), 1, 1, t, t/2, 1, "float optimality bound")
+        self.optimal(t, math.nextafter(0.25, 1), 1, False)
+
+    def optimal(self, t, d, v, within):
+        def compare(probe):
+            return compare_ramp_time(probe, Q(d), Q(v), Q(1))
+
+        if within:
+            check_optimal(Q(t), compare)
+        else:
+            with self.assertRaisesRegex(ValueError, "float optimality bound"):
+                check_optimal(Q(t), compare)
+
+    def test_a_small_move_must_move(self):
+        # All of these passed the former fixed 1e-8.
+        for d in (9e-9, 1e-12, 2**-63):
+            with self.subTest(d=d):
+                self.verify(d, 1, 1, 1, 0, 0, "profile misses its target", 1)
 
     def test_zero_distance_requires_zero_time_even_with_eta(self):
         self.verify(0, 1, 1, 0, 0, 0)
@@ -373,6 +392,14 @@ class ScurveChecker(unittest.TestCase):
         self.verify(case, f"{2*r} {r} -1e6 -5e-324")
         self.verify(case, "0 0 -1e6 0", "float optimality bound")
 
+    def test_a_change_below_the_absolute_tolerance_still_has_to_happen(self):
+        change = 2.0**-901
+        r = math.sqrt(2) * 2.0**-451
+        self.verify(f"0 {change} 1 1", f"{2*r} {r} 1 {r*r}")
+        self.verify(f"0 {change} 1 1", f"{2*r} 0 1 0", "10 roundings of the change")
+        self.verify_row(f"0 {change} 1 1 1", f"ok 1 0.5 {4*change} {change} 0")
+        self.verify_row(f"0 {change} 1 1 1", "ok 1 0 1 0 0", "ramp is not the longest one")
+
     def test_underflow_allows_one_subnormal_step_but_not_two(self):
         # A nonzero binary64 Δv gives a normal T*. Use rational Δv for T* = 2η.
         eta = Fraction(math.ulp(0.0))
@@ -504,6 +531,13 @@ class PositionJerkChecker(unittest.TestCase):
         r_c = math.sqrt(1.0 / j)
         c_c = 6999.0 - 2.0 * r_c
         position_jerk_result((6999.0, 1.0, 1e6, j, 0.0), "ok", jerk_fields(r_c, 0.0, c_c, j))
+
+    def test_rejects_a_short_move_that_stands_still(self):
+        # The right times for D = 9e-9, once at the full jerk and once at jerk 0: 9e-9 short is all of the move.
+        case, r = (9e-9, 1.0, 1.0, 1e-6, 0.0), 0.16509636244473133
+        position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 1e-6))
+        with self.assertRaisesRegex(ValueError, "profile misses its target"):
+            position_jerk_result(case, "ok", jerk_fields(r, 0.0, 0.0, 0.0))
 
     def test_requires_the_stated_error_outside_the_range(self):
         zeros = (0.0,) * 7

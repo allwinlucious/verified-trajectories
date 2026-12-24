@@ -1,0 +1,191 @@
+-- What holds at the two ends of each bracket before its search begins.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.fixed_duration.specs.Lemmas.Outcome use re
+from Rattle.fixed_duration.specs.Lemmas.Ramps use rise_high, rise_low
+from Rattle.fixed_duration.specs.Lemmas.Scurve use prod_nonneg
+from Rattle.fixed_duration.specs.Lemmas.Words use le_mono, nonneg_frac, spacing, tiny, top, top_word, unit, word_nonneg, zero_word
+from Rattle.fixed_duration.specs.Search use Bad, Full, Good, Late, Limits, Waits, change, hold, limit, rise, time, twice_end
+from Rattle.position_jerk_state.specs use F, value
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use alike as qalike, atom as qatom, follows as qfollows, lin as qlin, multiple as qmultiple, ring as qring, ◌&◌ as ◌&q◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Rat use leb→≤, ≤→leb, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb as qleb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+use reals.Rational.Rat as Q
+from reals.Solver.Order use mul_mono
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- An order refuted over the reals.
+never : (p q : ℚ) → (rat {R = ℝ} q ≤ rat p → rat {R = ℝ} (1 // 1) ≤ rat (0 // 1)) → p ≺ q
+unfolding Q.leb ◌//◌
+never p q f back = ≤→leb _ _ (rat_reflects (1 // 1) (0 // 1) (f (rat_mono _ _ back)))
+
+pub zero_value : value 0 ≡ Q.𝟘
+zero_value =
+    let z : rat {R = ℝ} (value 0) ≡ rat Q.𝟘 = zero_word in
+    ≤_antisymm _ _ (rat_reflects _ _ (lin (of_≡ z) (reify atom) unfold follows in tt))
+      (rat_reflects _ _ (lin (of_≡ z) (reify atom) unfold follows in tt))
+
+pub word_least : (n : ℕ) → n ≦ top → Q.𝟘 ≼ value n
+word_least n h = rat_reflects _ _ (word_nonneg n h)
+
+mod _ (full : ℕ) where
+
+  rise0 : value (rise full 0) ≡ Q.𝟘
+  rise0 = ap value (rise_low full 0 omega) ∙ zero_value
+
+  hold0 : value (hold full 0) ≡ Q.𝟘
+  hold0 = let e : hold full 0 ≡ 0 = omega in ap value e ∙ zero_value
+
+  pub time0 : time full 0 ≡ Q.𝟘
+  time0 = rw (rise0, hold0) (qring (reify qatom) (unfold qalike in tt))
+
+  pub change0 : (J : ℚ) → change J full 0 ≡ Q.𝟘
+  change0 J = rw (rise0, hold0) (qring (reify qatom) (unfold qalike in tt))
+
+  hold_top : hold full (full ⊕ top) ≡ top
+  hold_top = omega
+
+  -- The last ramp of the bracket takes longer than any accepted duration,
+  pub late : (T : ℚ) → full ≪ top → T ≼ 7000 // 1 → T ≺ time full (full ⊕ top)
+  late T ft le =
+      let e = ap F (rise_high full (full ⊕ top) omega) in
+      let g = ap F hold_top in
+      let r0 = word_nonneg full omega in
+      never _ _ (λ back.
+        lin (back & rat_mono _ _ le & top_word & r0
+            & of_≡ (rat-add (value (rise full (full ⊕ top)) ⊞ value (rise full (full ⊕ top))) (value (hold full (full ⊕ top))))
+            & of_≡ (rat-add (value (rise full (full ⊕ top))) (value (rise full (full ⊕ top)))) & of_≡ e & of_≡ g)
+          (reify atom) unfold follows in tt)
+
+  -- and changes the speed by more than the limits allow.
+  pub large : (J A V Vf : ℚ) → limit V → limit A → limit J → Q.neg V ≼ Vf → Full J A full
+      → V ⊟ Vf ≺ change J full (full ⊕ top)
+  large J A V Vf lv la lj low (ft, _, high) =
+      let r = rise full (full ⊕ top) in
+      let h = hold full (full ⊕ top) in
+      let e = ap F (rise_high full (full ⊕ top) omega) in
+      let g = ap F hold_top in
+      let r0 = word_nonneg full omega in
+      let s = spacing full ft in
+      let nv : rat {R = ℝ} (Q.neg V) ≡ neg (re V) =
+        ap rat (qring (reify qatom) (unfold qalike in tt)) ∙ rat-sub Q.𝟘 V ∙ ring (reify atom) (unfold alike in tt) in
+      let j0 : 𝟘 ≤ re J = lin (rat_mono _ _ lj.0) (reify atom) unfold follows in tt in
+      let le : (x y : ℚ) → x ≺ y → re x ≤ re y = λ x y l. rat_mono _ _ (weaker x y l) in
+      let t0 : 𝟘 ≤ tiny = nonneg_frac 1 (2 ^ 1074) in
+      let a1 : re A ≤ re J * F (full ⊕ 1) = lin (le _ _ high & of_≡ (rat-mul J (value (full ⊕ 1)))) (reify atom) unfold follows in tt in
+      let a2 = mul_mono ℝ_algebra _ _ (re J) j0 s.2 in
+      let a3 = mul_mono ℝ_algebra _ _ tiny t0 (le _ _ lj.1) in
+      let x0 = prod_nonneg _ _ j0 r0 in
+      let a4 = mul_mono ℝ_algebra _ _ (re J * F full) x0 top_word in
+      let a5 = prod_nonneg _ _ x0 r0 in
+      let is : re (change J full (full ⊕ top)) ≡ re J * F full * (F full + F top) =
+        rat-mul (J ⊠ value r) (value r ⊞ value h) ∙ rw (rat-mul J (value r), rat-add (value r) (value h), e, g) refl in
+      never _ _ (λ back.
+        lin (back & a1 & a2 & a3 & a4 & a5 & rat_mono _ _ la.0 & rat_mono _ _ low & le _ _ lv.1 & x0
+            & of_≡ is & of_≡ nv & of_≡ (rat-sub V Vf)) (reify atom) unfold follows in tt)
+    where
+      weaker : (x y : ℚ) → x ≺ y → x ≼ y
+      weaker x y l = qlin l (reify qatom) unfold qfollows in tt
+
+  mod _ (D V0 Vf V A J T : ℚ) (lim : Limits V0 Vf V A J T) (isfull : Full J A full) (up : V0 ≼ Vf) where
+
+    pub climb_low : Good D V0 Vf V J T full 0 0 0
+    climb_low = (rw (time0) (qlin lim.7 (reify qatom) unfold qfollows in tt),
+        inl (rw (change0 J) (qlin up (reify qatom) unfold qfollows in tt), refl))
+
+    pub climb_high : Bad D V0 Vf V J T full (full ⊕ top)
+    climb_high = inl (late T isfull.0 lim.8)
+
+    pub down_high : Bad (Q.neg D) (Q.neg V0) (Q.neg Vf) V J T full (full ⊕ top)
+    down_high = inl (late T isfull.0 lim.8)
+
+    pub down_large : V ⊟ Q.neg Vf ≺ change J full (full ⊕ top)
+    down_large = large J A V (Q.neg Vf) lim.4 lim.5 lim.6 (qlin lim.3 (reify qatom) unfold qfollows in tt) isfull
+
+    -- The climb of the mirror image starts with the ramp of the first climb as its fall.
+    pub down_low : (i k : ℕ) → Good D V0 Vf V J T full 0 i k → k ≡ 0
+        → D ⊞ D ≺ twice_end V0 J T full i k ⊟ ((change J full i ⊠ (T ⊟ time full i)) ⊞ (change J full i ⊠ (T ⊟ time full i)))
+        → Good (Q.neg D) (Q.neg V0) (Q.neg Vf) V J T full i 0 i
+    down_low i k (fit, _) kz less =
+        let ck : change J full k ≡ Q.𝟘 = ap (change J full) kz ∙ change0 J in
+        let tk : time full k ≡ Q.𝟘 = ap (time full) kz ∙ time0 in
+        let c0 = change0 J in
+        (qlin (fit &q time0 &q tk) (reify qatom) unfold qfollows in tt,
+         inr (qlin (up &q c0) (reify qatom) unfold qfollows in tt,
+              qlin (lim.0 &q c0) (reify qatom) unfold qfollows in tt,
+              qlin (less &q qmultiple (time full k) ck &q qmultiple (T ⊞ T ⊟ time full 0) c0)
+                (reify qatom) unfold qfollows in tt,
+              inr (refl, refl)))
+
+    pub change_least : (i : ℕ) → i ≦ full ⊕ top → Q.𝟘 ≼ change J full i
+    change_least i h =
+        let ft = isfull.0 in
+        let r : rise full i ≦ top = grind (rise_low full i, rise_high full i) in
+        let a = word_nonneg (rise full i) r in
+        let b = word_nonneg (hold full i) omega in
+        let j0 : 𝟘 ≤ re J = lin (rat_mono _ _ lim.6.0) (reify atom) unfold follows in tt in
+        let p = prod_nonneg (re J * F (rise full i)) (F (rise full i) + F (hold full i)) (prod_nonneg _ _ j0 a) (lin (a & b) (reify atom) unfold follows in tt) in
+        let is : re (change J full i) ≡ re J * F (rise full i) * (F (rise full i) + F (hold full i)) =
+          rat-mul (J ⊠ value (rise full i)) (value (rise full i) ⊞ value (hold full i))
+            ∙ rw (rat-mul J (value (rise full i)), rat-add (value (rise full i)) (value (hold full i))) refl in
+        rat_reflects _ _ (lin (p & of_≡ is) (reify atom) unfold follows in tt)
+
+    -- The climb of the mirror image does not end beyond its target, even if it has no fall.
+    pub down_fits : (i k i' k' : ℕ) → i ≦ full ⊕ top → i' ≦ full ⊕ top → V0 ⊞ change J full i ≼ Vf
+        → D ⊞ D ≺ twice_end V0 J T full i k ⊟ ((change J full i ⊠ (T ⊟ time full i)) ⊞ (change J full i ⊠ (T ⊟ time full i)))
+        → k ≡ 0 → Good (Q.neg D) (Q.neg V0) (Q.neg Vf) V J T full i i' k'
+        → twice_end (Q.neg V0) J T full i' k' ≼ Q.neg D ⊞ Q.neg D
+    down_fits i k i' k' hi hi' low past kz (_, good) = elim good [
+      | inr (_, _, fits, _) ↦ fits
+      | inl (under, kz') ↦
+        let c0 = change_least i hi in
+        let c0' = change_least i' hi' in
+        let ci : change J full i ≡ Q.𝟘 = ≤_antisymm _ _ (qlin (low &q under &q c0') (reify qatom) unfold qfollows in tt) c0 in
+        let ci' : change J full i' ≡ Q.𝟘 = ≤_antisymm _ _ (qlin (low &q under &q c0) (reify qatom) unfold qfollows in tt) c0' in
+        let ck : change J full k ≡ Q.𝟘 = ap (change J full) kz ∙ change0 J in
+        let ck' : change J full k' ≡ Q.𝟘 = ap (change J full) kz' ∙ change0 J in
+        qlin (past &q qmultiple (T ⊞ T ⊟ time full i) ci &q qmultiple (T ⊟ time full i) ci &q qmultiple (time full k) ck
+            &q qmultiple (T ⊞ T ⊟ time full i') ci' &q qmultiple (time full k') ck') (reify qatom) unfold qfollows in tt
+    ]
+
+    pub wait_low : (up' first over : ℚ) → first ≼ T → Q.𝟘 ≼ over → Waits up' first over T 0
+    wait_low up' first over a b =
+        let z = zero_value in
+        (qlin (a &q z) (reify qatom) unfold qfollows in tt,
+         qlin (b &q qmultiple ((2 // 1) ⊠ up') z) (reify qatom) unfold qfollows in tt)
+
+    pub wait_high : (up' first over : ℚ) → Q.𝟘 ≼ first → Late up' first over T top
+    wait_high up' first over f0 = inl (never _ _ (λ back.
+        lin (back & rat_mono _ _ lim.8 & top_word & rat_mono _ _ f0 & of_≡ (rat-add (value top) first)) (reify atom) unfold follows in tt))
+
+  pub time_least : (i : ℕ) → i ≦ full ⊕ top → full ≪ top → Q.𝟘 ≼ time full i
+  time_least i h ft =
+      let r : rise full i ≦ top = grind (rise_low full i, rise_high full i) in
+      let a = word_least (rise full i) r in
+      let b = word_least (hold full i) omega in
+      qlin (a &q b) (reify qatom) unfold qfollows in tt
+
+pub rise_start : (A J : ℚ) → limit A → limit J → (J ⊠ value 0 ≼ A) × (A ≺ J ⊠ value top)
+rise_start A J la lj =
+    let z = zero_value in
+    let j0 : rat {R = ℝ} (1 // (2 ^ 20)) ≤ re J = lin (rat_mono _ _ lj.0) (reify atom) unfold follows in tt in
+    let p = mul_mono ℝ_algebra _ _ (F top) (word_nonneg top omega) j0 in
+    let a1 : A ≼ 1000000000 // 1 = qlin la.1 (reify qatom) unfold qfollows in tt in
+    (qlin (la.0 &q qmultiple J z) (reify qatom) unfold qfollows in tt,
+     never _ _ (λ back. lin (back & rat_mono _ _ a1 & p & top_word & of_≡ (rat-mul J (value top))) (reify atom) unfold follows in tt))
+
+-- 4664418596095524864 is the word of 7000. The words up to it are the durations that are accepted.
+pub duration_word : (t : ℕ) → t ≦ 4664418596095524864
+    → (t % (2 ^ 63) ≪ 9218868437227405312) × (Q.𝟘 ≼ value t) × (value t ≼ 7000 // 1)
+unfolding Q.leb ◌//◌
+duration_word t h =
+    let last : value 4664418596095524864 ≼ 7000 // 1 = leb→≤ _ _ tt in
+    let up : value t ≼ value 4664418596095524864 = rat_reflects _ _ (le_mono t 4664418596095524864 h omega) in
+    (omega, word_least t omega, qlin (up &q last) (reify qatom) unfold qfollows in tt)

@@ -28,7 +28,7 @@ Each solver proves that it is within limits and time-optimal over its own input 
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`scurve` is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `position_state` (`position` is rest to rest) | none for planning |
-| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 0.1 to 0.4 ms a call on average, 14 ms on the slowest input found |
+| position, jerk limit | `position_jerk_general` (`position_jerk_state` is the case `a0 = af = 0`, `position_jerk` is rest to rest) | speed: 4.4 to 7.0 µs a call on average by class of input on a cloud machine, 0.6 ms on the slowest input known; the version before its last change took 12 to 15 µs on an older Xeon |
 | stop | `brake` | not in the library spec |
 
 The general solver, which the library's release waited for, is proved for every valid input
@@ -52,7 +52,7 @@ This is only verbatim copying, so it is a lower bound. 68 of 703 proof definitio
 crates; same name does not show same statement. The clearest cases:
 
 - `nat.rt`, the exact arithmetic (183 lines), was identical in three crates, and in a fourth on the general branch.
-- `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `proofs/Motion.antt` are
+- `velocity_state` and `position_state` are one solver one derivative apart: `motion.rt` and `lemmas/Motion.antt` are
   identical, `proofs/Lib.antt` 126 of 127 lines, `proofs/Bridge.antt` 385 of 408.
 - The eight `main.rt` files of that count (606 lines) are variations of one text reader.
 
@@ -74,7 +74,7 @@ rattle/
   apps/
     motion_cli/   one text program over `motion`, for the checkers (replaces the nine main.rt)
     motion_loop/  verified control loop calling C++
-  ffi/        C ABI shim (unproved build)
+  ffi/        C ABI shim (proved: each function gives the library's answer)
 include/motion.h, include/motion.hpp
 python/motion/
 ```
@@ -135,11 +135,11 @@ Contracts to prove on the public functions, none of which exist yet:
 | Route | Proved | Trusted |
 |---|---|---|
 | **Verified program** (`motion_loop`): `main` calls `motion`, then C++ | Theorem and verdict on the program's MIR: it keeps `main`'s contract, and every call meets its `requires` | Rattle front end, compiler, backend, link, adapters, runtime, libc; the C++ code; its contracts as printed axioms; the machine and Linux |
-| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the shim, the header, the wrapper, and the caller: valid pointers, unmodified structs, round-to-nearest, no calls from signal handlers |
+| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the header, the wrapper, and the caller: valid pointers, outputs apart from inputs, unmodified structs, round-to-nearest, no calls from signal handlers |
 | **Test program** (`motion_cli`) | Verdict on the program | Also that text parsing and printing mean what the checkers think |
 
-`ffi/` must be `proved = False`, and `rattle_join` checks no proof. So CI must build `//motion` proved as a target of
-its own; building the `.so` alone would check nothing.
+`rattle_join` checks no proof. So CI must build `//motion` and `//ffi:motion_ffi` proved as targets of
+their own; building the `.so` alone would check nothing.
 
 The verified program is only as strong as what it must prove at the C++ boundary. Give the outgoing function a
 `requires`:
@@ -212,9 +212,9 @@ boundary) on the simplest solver.
 
 ## Problems the design has to face
 
-- **Speed.** The closed-form solvers take 4–31 ns natively ([benchmark](benchmark.md)). The three solvers from moving
-  states search with exact arithmetic and are not in that benchmark. `position_jerk_state`'s notes give 53 µs a
-  call on average under emulation, but 15 ms on the slowest input found, well over a 1 ms cycle. Measure before
+- **Speed.** The closed-form solvers take 8–31 ns natively ([benchmark](benchmark.md)). The four solvers from moving
+  states search with exact arithmetic: 3 to 35 µs a case on average, end to end on generated cases, natively, before their [arithmetic became faster](general-solver-speed.md#done-the-shared-faster-numbers). For `position_jerk_state` the notes
+  give 15 ms under emulation on the slowest input found, well over a 1 ms cycle. Measure before
   promising a loop rate.
 - **Effective limits.** The library spec (proof obligation 5) needs a solver that adds no excess of its own beyond its
   tight relative allowance from its spec (the old `(1 + 1e-12)` was both too loose at `1e9` and not enough when its

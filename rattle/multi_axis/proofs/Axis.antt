@@ -7,8 +7,8 @@ from RattleFloats.Proofs.Fractions use //_same
 from RattleFloats.Proofs.Real use rat_mono, ℝ_algebra
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from Rattle.multi_axis.specs use
-    Good, Good-joint, Built, Bounds, JointV, ProfileV, dur, eta, grow, loose, mag, path, rise, short,
-    span, tiny, ulp, Times
+    Good, Good-joint, Built, Bounds, JointV, ProfileV, dur, eta, grow, loose, mag, own-short, path, rise,
+    short, span, speck, tiny, ulp, Times
 from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times
 from Rattle.multi_axis.crate.proofs.Kinematics use exact-motion
 from Rattle.multi_axis.crate.proofs.Phases use real-phases
@@ -97,28 +97,59 @@ path-size r h c r0 h0 c0 long =
     (times-nonneg q w q0 w0, lin (p1 & ww) (reify atom) unfold follows in tt)
 
 -- The reach of the jerk x that the bounds give, from a witness y that is short by at most e.
-pub reach : (x y m D p e : ℚ) → 𝟘 ≤ x → 𝟘 ≤ p → p ≤ nat 549755813888 → x * p ≤ m → m ≤ D
-    → y ≤ grow x → m - e ≤ y * p → e ≤ (11 // 1000000000 - 1 // 2000000000) + (30 // (2 ^ 53)) * D
-    → m - x * p ≤ short D
-reach x y m D p e x0 p0 pmax inside longest under close small =
+pub reach : (x y m p e : ℚ) → 𝟘 ≤ x → 𝟘 ≤ p → p ≤ nat 549755813888 → x * p ≤ m
+    → y ≤ grow x → m - e ≤ y * p → e ≤ (15 // (2 ^ 53)) * m
+    → m - x * p ≤ own-short m
+reach x y m p e x0 p0 pmax inside under close small =
     let grown : y * p ≤ grow x * p = mono-times y (grow x) p under p0 in
     let split : grow x * p ≡ x * p + ulp * (x * p) + tiny * p = ring (reify atom) (unfold alike in tt) in
     let u0 : 𝟘 ≤ ulp = unfold computes in tt in
     let t0 : 𝟘 ≤ tiny = unfold computes in tt in
-    let a : ulp * (x * p) ≤ ulp * D =
-      lin (u0 ✕ ≤_trans _ _ _ inside longest) (reify atom) unfold follows in tt in
+    let a : ulp * (x * p) ≤ ulp * m = lin (u0 ✕ inside) (reify atom) unfold follows in tt in
     let b : tiny * p ≤ tiny * nat 549755813888 = lin (t0 ✕ pmax) (reify atom) unfold follows in tt in
-    let c : tiny * nat 549755813888 ≤ 1 // 2000000000 = unfold computes in tt in
+    let c : tiny * nat 549755813888 ≤ speck = unfold computes in tt in
     let d : ulp ≡ 2 // (2 ^ 53) = half-ulp in
-    let e2 : ulp * D ≡ (2 // (2 ^ 53)) * D = ap (λ z. z * D) d in
-    let D0 : 𝟘 ≤ D =
-      ≤_trans _ _ _ (times-nonneg x p x0 p0) (≤_trans _ _ _ inside longest) in
+    let e2 : ulp * m ≡ (2 // (2 ^ 53)) * m = ap (λ z. z * m) d in
     lin (close & grown & split & a & b & c & e2 & small) (reify atom) unfold follows in tt
   where
     half-ulp : ulp ≡ 2 // (2 ^ 53)
     half-ulp = //_same 1 (2 ^ 52) 2 (2 ^ 53) omega omega omega
 
+-- The end error relative to the axis's own distance is within the one relative to the longest distance.
+pub own-within : (m D : ℚ) → 𝟘 ≤ m → m ≤ D → own-short m ≤ short D
+own-within m D m0 long =
+    let c0 : 𝟘 ≤ 32 // (2 ^ 53) = unfold computes in tt in
+    let c1 : 𝟘 ≤ 32 // (2 ^ 53) - 17 // (2 ^ 53) = unfold computes in tt in
+    let s : speck ≤ 11 // 1000000000 = unfold computes in tt in
+    lin (c0 ✕ long & c1 ✕ m0 & s) (reify atom) unfold follows in tt
+
+pub zero-of-sum : (r h c : ℚ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c → span r h c ≡ 𝟘 → (r ≡ 𝟘) × (h ≡ 𝟘) × (c ≡ 𝟘)
+zero-of-sum r h c r0 h0 c0 s =
+    (≤_antisymm r 𝟘 (lin (s & h0 & c0) (reify atom) unfold follows in tt) r0,
+     ≤_antisymm h 𝟘 (lin (s & r0 & c0) (reify atom) unfold follows in tt) h0,
+     ≤_antisymm c 𝟘 (lin (s & h0 & r0) (reify atom) unfold follows in tt) c0)
+
+-- A move that takes no time and ends within 8 units of its own length has no length.
+pub no-time : (r h c k m : ℚ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c → 𝟘 ≤ m
+    → abs (Travel r h c k - m) ≤ (8 // (2 ^ 53)) * m → span r h c ≡ 𝟘 → m ≡ 𝟘
+no-time r h c k m r0 h0 c0 m0 close none =
+    let z = zero-of-sum r h c r0 h0 c0 none in
+    let travel : Travel r h c k ≡ 𝟘 =
+      ap (λ r. Travel r h c k) z.0 ∙ ap (λ h. Travel 𝟘 h c k) z.1 ∙ ap (λ c. Travel 𝟘 𝟘 c k) z.2
+      ∙ ring (reify atom) (unfold alike in tt) in
+    let below : neg (Travel r h c k - m) ≤ (8 // (2 ^ 53)) * m =
+      ≤_trans _ _ _ (Ord.neg-≤-abs ℚ_algebra (Travel r h c k - m)) close in
+    let room : 𝟘 < 𝟙 - 8 // (2 ^ 53) = unfold computes in λ h. h in
+    let small : m * (𝟙 - 8 // (2 ^ 53)) ≤ 𝟘 * (𝟙 - 8 // (2 ^ 53)) =
+      lin (below & travel) (reify atom) unfold follows in tt in
+    ≤_antisymm m 𝟘 (Ord.mul_cancel ℚ_algebra m 𝟘 _ room small) m0
+
 -- ---- One axis
+
+-- The first half of `Arrives`.
+abbrev pub Reached : JointV → ProfileV → Type 0
+Reached q p =
+    abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) - val q.0) ≤ own-short (mag q)
 
 pub good : (q : JointV) (D : ℚ) (p : ProfileV) (r h c : Float)
     → Good-joint q → Times r h c → Built q r h c p
@@ -127,9 +158,9 @@ pub good : (q : JointV) (D : ℚ) (p : ProfileV) (r h c : Float)
     → (y e : ℚ) → 𝟘 ≤ y → y ≤ val q.3 → y * val r ≤ loose (val q.2)
     → y * rise (val r) (val h) ≤ loose (val q.1) → y * path (val r) (val h) (val c) ≤ mag q
     → mag q - e ≤ y * path (val r) (val h) (val c)
-    → e ≤ (11 // 1000000000 - 1 // 2000000000) + (30 // (2 ^ 53)) * D
+    → e ≤ (15 // (2 ^ 53)) * mag q
     → mag q ≤ D
-    → Good q D p
+    → Good q D p × Reached q p
 good q D (p0, p1, p2, p3) r h c ok times built long short-time y e y0 yj ya yv ym close small longest =
     let same-r : p0 ≡ r = built.0 in
     let same-h : p1 ≡ h = built.1 in
@@ -146,15 +177,17 @@ good q D (p0, p1, p2, p3) r h c ok times built long short-time y e y0 yj ya yv y
     let x = abs k in
     let size = path-size R H C r0 h0 c0 long in
     let under : y ≤ grow x = bounds.5 y y0 yj ya yv ym in
-    let short-of : mag q - x * P ≤ short D =
-      reach x y (mag q) D P e bounds.0 size.0 size.1 bounds.4 longest under close small in
+    let short-of : mag q - x * P ≤ own-short (mag q) =
+      reach x y (mag q) P e bounds.0 size.0 size.1 bounds.4 under close small in
     let travel : Travel R H C k ≡ k * P = ring (reify atom) (unfold alike in tt) in
     let abs-travel : abs (Travel R H C k) ≡ x * P =
       ap abs travel ∙ Ord.abs-mul ℚ_algebra k P
       ∙ ap (λ z. x * z) (Ord.abs_of_nonneg ℚ_algebra P size.0) in
     let near : abs (k * P - val q.0) ≤ mag q - x * P = gap k (val q.0) P size.0 built.4 bounds.4 in
+    let own : abs (Travel R H C k - val q.0) ≤ own-short (mag q) =
+      subst (λ z. abs (z - val q.0) ≤ own-short (mag q)) (sym travel) (≤_trans _ _ _ near short-of) in
     let off : abs (Travel R H C k - val q.0) ≤ short D =
-      subst (λ z. abs (z - val q.0) ≤ short D) (sym travel) (≤_trans _ _ _ near short-of) in
+      ≤_trans _ _ _ own (own-within (mag q) D (Ord.abs_nonneg ℚ_algebra (val q.0)) longest) in
     let inside : abs (Travel R H C k) ≤ mag q = subst (λ z. z ≤ mag q) (sym abs-travel) bounds.4 in
     let lasts : span R H C ≤ horizon * (𝟙 + ulp) + eta = short-time in
     let phases = real-phases (rat R) (rat H) (rat C) (rat x)
@@ -169,7 +202,7 @@ good q D (p0, p1, p2, p3) r h c ok times built long short-time y e y0 yj ya yv y
        lasts,
        moved,
        phases) in
-    subst (λ z. Good q D z) (sym (ap₃ same-r same-h same-c)) result
+    subst (λ z. Good q D z × Reached q z) (sym (ap₃ same-r same-h same-c)) (result, own)
   where
     ap₃ : p0 ≡ r → p1 ≡ h → p2 ≡ c → ◌≡◌ {A = ProfileV} (p0, p1, p2, p3) (r, h, c, p3)
     ap₃ a b c' = rw (a, b, c') refl

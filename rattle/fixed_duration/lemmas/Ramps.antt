@@ -1,0 +1,163 @@
+-- The ramps the searches go through, by their index: how close neighbours are, and that each one
+-- is nearly as fast as a ramp of its speed change can be.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.fixed_duration.specs.Lemmas.Close use Tight, hardly_slower, no_faster
+from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, j0, prod_nonneg, rt, α, α0
+from Rattle.fixed_duration.specs.Lemmas.Words use cases, le_mono, nonneg_frac, spacing, tiny, top, unit, word_nonneg, zero_word
+from Rattle.position_jerk_state.specs use F
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use cond, leb, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_mono
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub rise : ℕ → ℕ → ℕ
+rise full i = cond (leb i full) i full
+
+abbrev pub hold : ℕ → ℕ → ℕ
+hold full i = i ∸ full
+
+pub rise_low : (full i : ℕ) → i ≦ full → rise full i ≡ i
+rise_low full i h = rw ((leb-eq-true_iff i full).1 h) refl
+
+pub rise_high : (full i : ℕ) → full ≦ i → rise full i ≡ full
+rise_high full i h = elim (cases i full) [
+  | inl le ↦ let e : i ≡ full = omega in rise_low full i le ∙ e
+  | inr gt ↦ rw ((leb-eq-false_iff i full).1 gt) refl
+]
+
+-- What the accepted limits say of a ramp, with the last full rise.
+abbrev pub Fair : Ramp → ℝ → ℕ → Type 0
+Fair K v full =
+    (j K ≤ rat (1000000000 // 1)) × (j K * α K ≤ rat (1000000000 // 1)) × (rat (1 // (2 ^ 20)) ≤ v)
+    × (rat (1 // (2 ^ 52)) ≤ α K) × (full ≪ top) × (F full ≤ α K) × (α K ≤ F (full ⊕ 1))
+
+mod _ (K : Ramp) (full : ℕ) where
+
+  abbrev pub rr : ℕ → ℝ
+  rr i = F (rise full i)
+
+  abbrev pub hh : ℕ → ℝ
+  hh i = F (hold full i)
+
+  abbrev pub ρ : ℕ → ℝ
+  ρ i = j K * rr i * (rr i + hh i)
+
+  abbrev pub τ : ℕ → ℝ
+  τ i = rr i + rr i + hh i
+
+  mod _ (v : ℝ) (fair : Fair K v full) where
+
+    pub tight : (i : ℕ) → i ≦ full ⊕ top → Tight K unit (rr i) (hh i)
+    tight i h =
+        let ft : full ≪ top = fair.4 in
+        let h0 : 𝟘 ≤ hh i = word_nonneg (hold full i) omega in
+        elim (cases i full) [
+          | inl low ↦
+            let e = ap F (rise_low full i low) in
+            let r0 = word_nonneg i omega in
+            let up = le_mono i full low omega in
+            let z : hold full i ≡ 0 = omega in
+            (lin (r0 & of_≡ e) (reify atom) unfold follows in tt,
+             lin (up & fair.5 & of_≡ e) (reify atom) unfold follows in tt, h0, inl (ap F z ∙ zero_word))
+          | inr high ↦
+            let le : full ≦ i = omega in
+            let e = ap F (rise_high full i le) in
+            let s = spacing full ft in
+            let big : rat (1 // (2 ^ 1000)) ≤ F (full ⊕ 1) = lin (fair.3 & fair.6) (reify atom) unfold follows in tt in
+            (lin (s.0 & of_≡ e) (reify atom) unfold follows in tt,
+             lin (fair.5 & of_≡ e) (reify atom) unfold follows in tt, h0,
+             inr (lin (s.3 big & fair.6 & multiple (𝟙 + unit) (of_≡ e)) (reify atom) unfold follows in tt))
+        ]
+
+    pub change_nonneg : (i : ℕ) → i ≦ full ⊕ top → 𝟘 ≤ ρ i
+    change_nonneg i h =
+        let t = tight i h in
+        prod_nonneg _ _ (prod_nonneg _ _ (j0 K) t.0) (lin (t.0 & t.2) (reify atom) unfold follows in tt)
+
+    pub fast : (i : ℕ) → i ≦ full ⊕ top → rt K (ρ i) ≤ τ i
+    fast i h = let t = tight i h in no_faster K (rr i) (hh i) t.0 t.1 t.2
+
+    pub slow : (i : ℕ) → i ≦ full ⊕ top → τ i ≤ (𝟙 + unit) * rt K (ρ i)
+    slow i h = hardly_slower K unit (rr i) (hh i) (nonneg_frac 1 (2 ^ 52)) (tight i h)
+
+    pub zero_change : ρ 0 ≡ 𝟘
+    zero_change =
+        let e = ap F (rise_low full 0 omega) ∙ zero_word in
+        to_≡ (lin (multiple (j K * (rr 0 + hh 0)) (of_≡ e)) (reify atom) unfold follows in tt)
+
+    pub zero_time : τ 0 ≡ 𝟘
+    zero_time =
+        let e = ap F (rise_low full 0 omega) ∙ zero_word in
+        let z : hold full 0 ≡ 0 = omega in
+        let g = ap F z ∙ zero_word in
+        to_≡ (lin (of_≡ e & of_≡ g) (reify atom) unfold follows in tt)
+
+    abbrev pub ε : ℝ
+    ε = rat (8 // (2 ^ 52)) * v
+
+    -- The next ramp changes the speed by hardly more.
+    pub next_change : (i : ℕ) → i ≪ full ⊕ top → (ρ i ≤ ρ (i ⊕ 1)) × (ρ i ≤ v + v → ρ (i ⊕ 1) ≤ ρ i + ε)
+    next_change i h =
+        let ft : full ≪ top = fair.4 in
+        let jp = j0 K in
+        let t0 : 𝟘 ≤ tiny = nonneg_frac 1 (2 ^ 1074) in
+        elim (cases (i ⊕ 1) full) [
+          | inl low ↦
+            let e = ap F (rise_low full i omega) in
+            let e' = ap F (rise_low full (i ⊕ 1) low) in
+            let z : hold full i ≡ 0 = omega in
+            let z' : hold full (i ⊕ 1) ≡ 0 = omega in
+            let g = ap F z ∙ zero_word in
+            let g' = ap F z' ∙ zero_word in
+            let s = spacing i omega in
+            let r = F i in
+            let r' = F (i ⊕ 1) in
+            let is : ρ i ≡ j K * (r * r) =
+              rw (e, g) (to_≡ (lin (tt) (reify atom) unfold follows in tt)) in
+            let is' : ρ (i ⊕ 1) ≡ j K * (r' * r') =
+              rw (e', g') (to_≡ (lin (tt) (reify atom) unfold follows in tt)) in
+            let r0 = s.0 in
+            let r1 : 𝟘 ≤ r' = lin (s.0 & s.1) (reify atom) unfold follows in tt in
+            let up : r * r ≤ r' * r' =
+              lin (mul_mono ℝ_algebra _ _ r r0 s.1 & mul_mono ℝ_algebra _ _ r' r1 s.1) (reify atom) unfold follows in tt in
+            let w = r + unit * r + tiny in
+            let w0 : 𝟘 ≤ w = lin (r1 & s.2) (reify atom) unfold follows in tt in
+            let sq : r' * r' ≤ w * w =
+              lin (mul_mono ℝ_algebra _ _ r' r1 s.2 & mul_mono ℝ_algebra _ _ w w0 s.2) (reify atom) unfold follows in tt in
+            let ra : r ≤ α K = lin (le_mono i full omega omega & fair.5) (reify atom) unfold follows in tt in
+            let jr : j K * r ≤ rat (1000000000 // 1) =
+              lin (mul_mono ℝ_algebra _ _ (j K) jp ra & fair.1) (reify atom) unfold follows in tt in
+            (lin (mul_mono ℝ_algebra _ _ (j K) jp up & of_≡ is & of_≡ is') (reify atom) unfold follows in tt,
+             λ small.
+               let a = mul_mono ℝ_algebra _ _ (j K) jp sq in
+               let b = mul_mono ℝ_algebra _ _ tiny t0 jr in
+               let c = mul_mono ℝ_algebra _ _ tiny t0 fair.0 in
+               lin (a & b & c & small & fair.2 & of_≡ is & of_≡ is') (reify atom) unfold follows in tt)
+          | inr high ↦
+            let le : full ≦ i = omega in
+            let e = ap F (rise_high full i le) in
+            let e' = ap F (rise_high full (i ⊕ 1) omega) in
+            let n = hold full i in
+            let en : hold full (i ⊕ 1) ≡ n ⊕ 1 = omega in
+            let g' = ap F en in
+            let s = spacing n omega in
+            let r = F full in
+            let r0 = word_nonneg full omega in
+            let jr0 = prod_nonneg _ _ jp r0 in
+            let is : ρ i ≡ j K * r * (r + F n) = rw e refl in
+            let is' : ρ (i ⊕ 1) ≡ j K * r * (r + F (n ⊕ 1)) = rw (e', g') refl in
+            let jr : j K * r ≤ rat (1000000000 // 1) =
+              lin (mul_mono ℝ_algebra _ _ (j K) jp fair.5 & fair.1) (reify atom) unfold follows in tt in
+            (lin (mul_mono ℝ_algebra _ _ (j K * r) jr0 s.1 & of_≡ is & of_≡ is') (reify atom) unfold follows in tt,
+             λ small.
+               let a = mul_mono ℝ_algebra _ _ (j K * r) jr0 s.2 in
+               let b = mul_mono ℝ_algebra _ _ tiny t0 jr in
+               let c = prod_nonneg _ _ jr0 r0 in
+               lin (a & b & c & small & fair.2 & of_≡ is & of_≡ is') (reify atom) unfold follows in tt)
+        ]

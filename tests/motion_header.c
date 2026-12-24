@@ -1,0 +1,60 @@
+/* include/motion.h from C99: outputs may be uninitialized, and a refused call leaves them as they were.
+ * examples/library/run.sh builds and runs it. */
+#include <math.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "motion.h"
+
+#define CHECK(claim) \
+    do { \
+        if (!(claim)) { \
+            fprintf(stderr, "line %d: %s\n", __LINE__, #claim); \
+            return 1; \
+        } \
+    } while (0)
+
+int main(void) {
+    motion_input input = {MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
+    motion_trajectory move, kept;
+    motion_state state;
+    double seconds;
+
+    CHECK(motion_plan(&input, &move) == MOTION_OK);
+    CHECK(motion_duration(&move, &seconds) == MOTION_OK && seconds > 1.38 && seconds < 1.39);
+    CHECK(motion_sample(&move, 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
+
+    /* A refusal leaves the output as it was. */
+    kept = move;
+    input.control = 2;
+    CHECK(motion_plan(&input, &move) == MOTION_INVALID_INPUT);
+    input.control = MOTION_POSITION;
+    input.limits.v_max = -1;
+    CHECK(motion_plan(&input, &move) == MOTION_INVALID_INPUT);
+    input.limits.v_max = 1e-3;
+    input.target.p = 1e6;
+    CHECK(motion_plan(&input, &move) == MOTION_TRAJECTORY_DURATION);
+    CHECK(memcmp(&move, &kept, sizeof move) == 0);
+    CHECK(motion_sample(&move, -1, &state) == MOTION_INVALID_INPUT && state.p == 1);
+
+    CHECK(motion_plan(NULL, &move) == MOTION_INVALID_INPUT && motion_plan(&input, NULL) == MOTION_INVALID_INPUT);
+    CHECK(motion_sample(NULL, 0, &state) == MOTION_INVALID_INPUT && motion_sample(&move, 0, NULL) == MOTION_INVALID_INPUT);
+    CHECK(motion_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_duration(&move, NULL) == MOTION_INVALID_INPUT);
+    CHECK(memcmp(&move, &kept, sizeof move) == 0);
+
+    /* Velocity control reads neither v_max nor target.p. */
+    input.control = MOTION_VELOCITY;
+    input.limits.v_max = NAN;
+    input.target.p = NAN;
+    input.target.v = 3;
+    CHECK(motion_plan(&input, &move) == MOTION_OK);
+
+    /* A target from which the speed limit was already broken is refused: 1 + 4*4/(2*30) > 1. */
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {5, 1, -4}, {1, 4, 30}};
+    CHECK(motion_plan(&input, &move) == MOTION_INVALID_INPUT);
+    /* At t = 0, a motion of duration 0 gives the current state. */
+    input = (motion_input){MOTION_POSITION, {3, 0, 0}, {3, 0, 0}, {1, 4, 30}};
+    CHECK(motion_plan(&input, &move) == MOTION_OK && motion_sample(&move, 0, &state) == MOTION_OK && state.p == 3);
+    return 0;
+}

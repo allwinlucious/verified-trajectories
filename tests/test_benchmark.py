@@ -96,9 +96,9 @@ if {extra_row!r}:
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
             data = json.loads(out_json.read_text())
-            native = platform.machine() in ("x86_64", "AMD64")
-            self.assertEqual(data["mode"], "native" if native else "emulated")
-            self.assertEqual(data["native"], native)
+            is_x86 = platform.machine() in ("x86_64", "AMD64")
+            self.assertEqual(data["mode"], "native" if is_x86 else "emulated")
+            self.assertEqual(data["native"], is_x86)
             self.assertEqual(data["reps"], 4)
             self.assertEqual(len(data["ruckig_sha256"]), 64)
             self.assertEqual([p["phase"] for p in data["phases"]], list(ALL_PHASES))
@@ -279,7 +279,6 @@ if {extra_row!r}:
 
     def test_native_flag_refused_on_non_x86_and_bin_dir_reports_skipped_phases(self):
         """Catches accepting --native on non-x86_64 hosts or silently skipping missing phases in --bin-dir."""
-        import platform
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             log = td / "log.txt"

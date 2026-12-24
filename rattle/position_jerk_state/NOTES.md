@@ -10,17 +10,48 @@ reproduce the CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapez
 
 ## What the proof covers
 
-[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract, `specs.Answer`,
-says which answer each input gets:
+[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract has three clauses.
+`specs.Answer` says which answer each input gets:
 
 * `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
 * `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
-  or a time above 7000 s is within the duration error bound of T*.
+  or the phases that the solver built for the move, rounded to binary64, sum to more than 7000 s
+  (`specs.Refused`: `TooLong` and `SolvedAny … none`). Until 2026-12-24 the contract stated only `TooLong`, that
+  *some* time above 7000 s is within the duration error bound of T*. No phases are named there, so a solver
+  that refused every move with T* above `7000 (1 − 2⁻⁵²) s` satisfied it.
 * A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
 
 So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
-`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. Parsing, printing and the diagnostic
+`1.6e-12 s` under 7000 s may be refused when its phases add up to more. In a search over 2,614 rest-to-rest
+moves with T* just under the cap, 547 were refused, the farthest `6.9e-13 s` below it. Making it exact would mean returning
+phases that sum to at most 7000 s for every such move, which the searches do not do: a hold phase is the rounded
+remainder of the others, and the sum of the rounded phases can pass the exact total. Parsing, printing and the diagnostic
 replay are outside the contract.
+
+The clause `rounded` (`specs.WordsAt`) says more of a profile, all for one displacement `e`: `D` itself or,
+[next to a jump](#next-to-a-jump-of-the-least-time), one within the end tolerance of it when every motion for `D` takes at
+least `(1 + 2⁻¹⁰) T`. T is the least time for `e` up to rounding, and `specs.Arrived` and `specs.Rounded` below hold for `e`.
+A refusal is one for `D` itself.
+
+`specs.Arrived` bounds the end errors by the move itself: with s the largest of `|v0|`, `|vf|` and the returned peak
+speed, the final velocity error is at most `8·2⁻⁵²·s + 2⁻¹⁰⁰⁰` and the final position error at most
+`8·2⁻⁵²·s·T + 2⁻¹⁰⁰⁰`.
+
+`specs.Rounded` says which words. The three cases of the spec (direct ramp, cruise, root of `B`) are decided on the
+exact input, and each phase is the last word that keeps the exact peak or the exact distance within the optimum's. A
+refusal means that T* is above 7000 s or that exactly these words sum past it. It is the `ensures` of `motion::solve`,
+published.
+
+`specs.Answer` alone accepts wrong programs. One stands still for the optimal duration when the move is shorter than
+`8·2⁻⁵²·v_max·T`, because `Safe` measures the end errors by `v_max`. Another refuses a move of exactly 7000 s.
+[Both are proved](../../tests/attacks/position_jerk_state/src/lib.rt) against that clause, with the proofs that the new
+clauses refuse them. The second one meets only the `optimal` of before 2026-12-24: `specs.Refused` now names the phases too.
+
+`specs.Rounded` leaves nothing open for one sign. [Only.antt](proofs/Only.antt) proves that two profiles it admits for one
+displacement `e` and one sign are the same words. With different signs the move is exactly the direct ramp, written as the first or as
+the second ramp; then only a hold after a rise that stops below the full acceleration may differ, by at most `2⁻⁵⁰` of that
+rise. So no answer with swapped phases, a wrong sign or a changed rise meets the contract. This needs the exact
+`specs.RampPicked` and `specs.Settled`, which say when the floor on the velocity changes the first hold.
 
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
   acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final
@@ -60,10 +91,9 @@ a nearby answer or cost time.
 
 ## Arithmetic and search
 
-[nat.rt](src/nat.rt) decodes each input as a dyadic rational over 64-bit limbs. A sum aligns both numerators to the
-larger denominator exponent `r`, and the operations create no leading zero limbs. The `size` clauses still state the
-sum of the operands' sizes; the type invariant `r ≤ e` ties the stored exponent to that bound, which is what rules out
-overflow.
+Each input is decoded as an exact dyadic rational over 64-bit limbs, with the arithmetic of [`ramps`](../ramps/NOTES.md#arithmetic).
+The `size` clauses state the sum of the operands' sizes, and the type invariant ties the stored exponents to that bound,
+which is what rules out overflow.
 
 [motion.rt](src/motion.rt) compares the input displacement with the direct ramp's exactly, including its square roots,
 then searches the binary64 words for every duration: the rise and hold of each ramp, and the cruise. The hold uses the
@@ -89,6 +119,10 @@ ramp's hold with the rounded rise.
 
 ## Running time
 
+With the numbers of [`ramps`](../ramps/NOTES.md#arithmetic), on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), a call takes 26 µs on
+average on 300 generated cases (141 µs with the crate's former numbers) and 21 µs on 300 cases of the whole range (189 µs).
+The output is byte-identical on 47,212 cases. What follows was measured before that.
+
 Measured, not proved, under x86-64 emulation on an Apple Silicon Mac. On the 20,046 generated cases (limits up to
 `1e6`) a call takes 53 µs on average, against 49 µs for the previous binary on the same machine; the 8% goes into the
 input checks and the two quick tests above. Every profile of those cases is byte-identical to the previous binary's.
@@ -97,7 +131,7 @@ The wider range has slower inputs that the previous binary refused: over 3,800 e
 `5e-17` next to a jerk limit just under `1e9`).
 
 On a native x86-64 cloud machine the previous binary took about 90 µs on average (9.6 ms before its search and
-arithmetic were reworked). The current one takes 38 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
+arithmetic were reworked). That one took 35 µs a call end to end on a native x86-64 PC (another machine; [docs/benchmark.md](../../docs/benchmark.md)).
 
 ![Time per case by input class, before and after that rework](../../docs/media/pjstate-speed-light.png)
 

@@ -1,5 +1,3 @@
-pub mod Limbs
-pub mod Motion
 pub mod Scurve
 pub mod Peak
 pub mod Envelope
@@ -9,16 +7,19 @@ pub mod Bridge
 pub mod Near
 pub mod Rad
 pub mod Time
+pub mod Only
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.position_jerk_state.specs use Bdisp, number, value, magnitude
+from Rattle.position_jerk_state.specs use Bdisp, value, magnitude
 use Rattle.position_jerk_state.specs as specs
 from std.Logic use inl, inr, ◌⊎◌
 from Rattle.position_jerk_state.crate.needs use
-    check-exactly-returns-clause-optimal-goal, check-nearby-returns-clause-optimal-goal, check-fastest-returns-clause-optimal-goal,
-    near-closes-returns-goal
+    check-exactly-returns-clause-optimal-goal, check-exactly-returns-clause-rounded-goal, check-exactly-returns-clause-arrives-goal,
+    check-nearby-returns-clause-optimal-goal, check-nearby-returns-clause-rounded-goal,
+    check-fastest-returns-clause-optimal-goal, check-fastest-returns-clause-rounded-goal, near-closes-returns-goal
 from Rattle.position_jerk_state.crate.proofs.Near use accepted, plain
+from Rattle.position_jerk_state.types use check-Error
 from Rattle.position_jerk_state.crate.proofs.Bridge use Reply, answer, limit
 from std.Option use Option, none, some
 from Rattle.position_jerk_state.crate.proofs.Time use mul2, sat_time, scaled_le, scaled_lt, tri_time
@@ -33,12 +34,9 @@ from Rattle.position_jerk_state.crate.needs use
     motion-side-returns-goal, motion-side-returns-clause-size-goal, motion-sum2_le-returns-goal,
     motion-b_le-returns-goal, motion-d0_cmp-returns-goal, motion-copy-returns-goal, motion-reaches-returns-goal,
     motion-solve_upper-returns-goal, motion-solve-returns-goal,
-    motion-solve_upper-returns-then-not-fits-goal, motion-solve_upper-returns-then-not-within_time-goal, motion-copy-returns-clause-size-goal,
-    nat-at_most-returns-goal, nat-at_most-returns-clause-back-goal, nat-magnitude-returns-goal,
-    nat-constant-returns-goal, nat-sub-returns-goal, nat-minus-returns-goal,
-    nat-nonpos-returns-goal, nat-nonpos-returns-clause-back-goal, nat-plus-returns-goal, nat-times-returns-goal
+    motion-solve_upper-returns-then-not-fits-goal, motion-solve_upper-returns-then-not-within_time-goal, motion-copy-returns-clause-size-goal
 from RattleGenerated.Prelude use
-    Ok, Bool, true, false, List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
+    Ok, Err, Result, Bool, true, false, List, [], length, ℕ, ◌∷◌, ◌+◌, ◌++◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌
 from std.List use reverse-append
 from native.Nat use pow-add, mul_comm, mul_assoc, mul-le-mul_right
 from std.Path use ap, subst, sym, ◌∙◌
@@ -66,119 +64,7 @@ from RattleFloats.Support.Numbers use pow_pos
 from reals.Rational.RatLaws use //-mul
 from reals.Rational.Rat use ℚ, inv as qinv, ◌//◌, ◌/◌ as ◌÷◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌-◌ as ◌⊟◌
 
-pub push : (xs : List ℕ) (d : ℕ) → number (xs ++ [ d ]) ≡ number xs * 18446744073709551616 + d
-push xs d = rw (reverse-append xs [ d ]) refl
-
-pub empty : (xs : List ℕ) → length xs ≡ 0 → number xs ≡ 0
-empty [] _ = refl
-empty (x ∷ xs) bad = absurd omega
-
-pub unshift : (k : ℕ) → 64 ≤ k → 2 ^ k ≡ 2 ^ (k - 64) * 18446744073709551616
-unshift k h = let e : k ≡ k - 64 + 64 = omega in ap (λ i. 2 ^ i) e ∙ pow-add 2 (k - 64) 64
-
-pub ruleset default_tactic = (with_powers, with_elements, push, empty, unshift)
-
-product : (a b c d : ℕ) → 0 < c → 0 < d → (a * b) // (c * d) ≡ (a // c) ⊠ (b // d)
-product a b c d hc hd =
-    let cd : 0 < c * d = omega only (hc, hd, mul-le-mul_right d hc) in
-    let h = //_same (a * d) (c * d) a c cd hc omega in
-    lin (multiple (b // d) h & multiple (a // (c * d)) (//-mul b d hd)
-      & multiple (b // d) (nat-mul-// d a (c * d)) & nat-mul-// b a (c * d)
-      & ap (λ x. x // (c * d)) (mul_comm b a)
-      & multiple (b // d) (ap (λ x. x // (c * d)) (mul_comm d a))) (reify atom) unfold follows in tt
-
--- Raising a numerator and its exponent together keeps the value.
-raise : (a i r : ℕ) → i ≤ r → (a * 2 ^ (r - i)) // (2 ^ r) ≡ a // (2 ^ i)
-raise a i r h =
-    let e : r ≡ r - i + i = omega in
-    let split : 2 ^ r ≡ 2 ^ (r - i) * 2 ^ i = ap (λ t. 2 ^ t) e ∙ pow-add 2 (r - i) i in
-    //_same (a * 2 ^ (r - i)) (2 ^ r) a (2 ^ i) (pow_pos r) (pow_pos i)
-      (grind only (split, mul_comm, mul_assoc))
-
-aligned : (a b i l r : ℕ) → i ≤ r → l ≤ r
-    → (a * 2 ^ (r - i) + b * 2 ^ (r - l)) // (2 ^ r) ≡ (a // (2 ^ i)) ⊞ (b // (2 ^ l))
-aligned a b i l r hi hl =
-    add-// (a * 2 ^ (r - i)) (b * 2 ^ (r - l)) (2 ^ r) ∙ rw (raise a i r hi, raise b l r hl) refl
-
-pub nat-minus-returns {𝓁} : nat-minus-returns-goal {𝓁}
-nat-minus-returns k = rw k.fields_of-x.is (ring (reify atom) (unfold alike in tt))
-
-pub nat-nonpos-returns {𝓁} : nat-nonpos-returns-goal {𝓁}
-nat-nonpos-returns k h =
-    let x = k.fields_of-x in
-    let e : number x.p ≤ number x.n = grind (with_elements, k.le.ensures.value h) in
-    rw x.is (lin (//_mono _ _ (2 ^ x.r) e) (reify atom) unfold follows in tt)
-
-pub nat-nonpos-returns-clause-back {𝓁} : nat-nonpos-returns-clause-back-goal {𝓁}
-nat-nonpos-returns-clause-back k h =
-    let x = k.fields_of-x in
-    let p = number x.p in
-    let n = number x.n in
-    let e : n < p = grind (with_elements, k.le.ensures.back h) in
-    let g = pow_pos x.r in
-    rw x.is (λ ge.
-      let back : p // (2 ^ x.r) ≼ n // (2 ^ x.r) = lin ge (reify atom) unfold follows in tt in
-      omega only (g, mul-le-mul_right (2 ^ x.r) e, (//_le_iff _ _ _ _ g g).0 back))
-
-pub nat-plus-returns {𝓁} : nat-plus-returns-goal {𝓁}
-nat-plus-returns k =
-    let x = k.fields_of-x in
-    let y = k.fields_of-y in
-    let r = k.larger-r.result in
-    let p : number k.sum-p.result ≡ number x.p * 2 ^ (r - x.r) + number y.p * 2 ^ (r - y.r) = grind with_elements in
-    let n : number k.sum-n.result ≡ number x.n * 2 ^ (r - x.r) + number y.n * 2 ^ (r - y.r) = grind with_elements in
-    rw (x.is, y.is, p, n,
-      aligned (number x.p) (number y.p) x.r y.r r k.larger-r.ensures.left k.larger-r.ensures.right,
-      aligned (number x.n) (number y.n) x.r y.r r k.larger-r.ensures.left k.larger-r.ensures.right)
-      (ring (reify atom) (unfold alike in tt))
-
-pub nat-times-returns {𝓁} : nat-times-returns-goal {𝓁}
-nat-times-returns k =
-    let x = k.fields_of-x in
-    let y = k.fields_of-y in
-    let p : number k.sum-p.result ≡ number x.p * number y.p + number x.n * number y.n = grind with_elements in
-    let n : number k.sum-n.result ≡ number x.p * number y.n + number x.n * number y.p = grind with_elements in
-    let d = 2 ^ x.r * 2 ^ y.r in
-    rw (x.is, y.is, k.exponent.ensures.value, p, n, pow-add 2 x.r y.r,
-      add-// (number x.p * number y.p) (number x.n * number y.n) d,
-      add-// (number x.p * number y.n) (number x.n * number y.p) d,
-      product (number x.p) (number y.p) _ _ (pow_pos x.r) (pow_pos y.r),
-      product (number x.n) (number y.n) _ _ (pow_pos x.r) (pow_pos y.r),
-      product (number x.p) (number y.n) _ _ (pow_pos x.r) (pow_pos y.r),
-      product (number x.n) (number y.p) _ _ (pow_pos x.r) (pow_pos y.r))
-      (ring (reify atom) (unfold alike in tt))
-
-pub nat-sub-returns {𝓁} : nat-sub-returns-goal {𝓁}
-nat-sub-returns k =
-    let x = k.fields_of-x in
-    let y = k.fields_of-y in
-    let r = k.larger-r.result in
-    let p : number k.sum-p.result ≡ number x.p * 2 ^ (r - x.r) + number y.n * 2 ^ (r - y.r) = grind with_elements in
-    let n : number k.sum-n.result ≡ number x.n * 2 ^ (r - x.r) + number y.p * 2 ^ (r - y.r) = grind with_elements in
-    rw (x.is, y.is, p, n,
-      aligned (number x.p) (number y.n) x.r y.r r k.larger-r.ensures.left k.larger-r.ensures.right,
-      aligned (number x.n) (number y.p) x.r y.r r k.larger-r.ensures.left k.larger-r.ensures.right)
-      (ring (reify atom) (unfold alike in tt))
-
-pub nat-constant-returns {𝓁} : nat-constant-returns-goal {𝓁}
-nat-constant-returns k = rw (k.word.ensures.value, k.new.ensures.value, zero-// (2 ^ k.args.e))
-    (ring (reify atom) (unfold alike in tt))
-
-pub nat-magnitude-returns {𝓁} : nat-magnitude-returns-goal {𝓁}
-nat-magnitude-returns k =
-    let b = k.args.bits in
-    let s = b / (2 ^ 52) - 1 in
-    let hi : k.if-k-gt1074.high ≡ s - 1074 = grind_qf in
-    let lo : k.if-k-gt1074-2.low ≡ 1074 - s = grind_qf in
-    let m : number k.shift.result ≡ (b - s * 2 ^ 52) * 2 ^ (s - 1074) = grind (with_elements, hi) in
-    rw (m, lo, k.new.ensures.value, zero-// (2 ^ (1074 - s))) (ring (reify atom) (unfold alike in tt))
-
-pub nat-at_most-returns {𝓁} : nat-at_most-returns-goal {𝓁}
-nat-at_most-returns k h = lin (k.sub.ensures.value & k.nonpos.ensures.value h) (reify atom) unfold follows in tt
-
-pub nat-at_most-returns-clause-back {𝓁} : nat-at_most-returns-clause-back-goal {𝓁}
-nat-at_most-returns-clause-back k h ge = k.nonpos.ensures.back h
-    (lin (k.sub.ensures.value & ge) (reify atom) unfold follows in tt)
+pub ruleset default_tactic = (with_powers, with_elements)
 
 pub motion-sqof-times-requires {𝓁} : motion-sqof-times-requires-goal {𝓁}
 motion-sqof-times-requires k = omega only (k.requires)
@@ -1081,33 +967,6 @@ cap_of v0 vf v cap cruise h0 hf = elim [
     ]
 ]
 
--- The settled hold keeps both picks, and says why the floor holds.
-settled_ramps : (d v0 vf v a j cap : ℚ) (search : Bool) (r1 h1 c r2 h2 h : ℕ)
-    → specs.Settled d v0 vf v a j cap search r1 h1 r2 h2 h
-    → specs.RampPicked d v0 vf a j cap search v0 r1 h1
-    → specs.RampPicked d v0 vf a j cap search vf r2 h2
-    → specs.Ramps d v0 vf v a j cap search (r1, h, c, r2, h2)
-settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second = elim settled [
-  | inl (same, why) ↦
-    let kept : specs.Ramps d v0 vf v a j cap search (r1, h1, c, r2, h2) =
-      (elim why [
-         | inl floor ↦ inr (inl floor)
-         | inr rest ↦ elim rest [
-             | inl less ↦ inr (inr (inl less))
-             | inr more ↦ elim more [
-                 | inl past ↦
-                   let fl = first.1.1 in
-                   let inside = first.2.1 in
-                   absurd omega
-                 | inr half ↦ inl half
-               ]
-           ]
-       ], first, second) in
-    subst (λ z. specs.Ramps d v0 vf v a j cap search (r1, z, c, r2, h2)) (sym same) kept
-  | inr (_, normal, last) ↦
-    (inr (inr (inr (normal, last))), (first.0, first.1, first.2, inl (last, inr normal)), second)
-]
-
 -- The solved case, from what the solver computed; make says how it ended.
 assemble : (Cheap : Type 0) (d v0 vf v a j cap : ℚ) (search direct cruise : Bool) (r1 h1 c r2 h2 h : ℕ)
     (o : Option specs.Words)
@@ -1130,7 +989,7 @@ assemble : (Cheap : Type 0) (d v0 vf v a j cap : ℚ) (search direct cruise : Bo
 assemble Cheap d v0 vf v a j cap search direct cruise r1 h1 c r2 h2 h o cases chosen hv0 hvf searching word pass
     first second settled make =
     let caps = cap_of v0 vf v cap cruise hv0 hvf chosen in
-    let ramps = settled_ramps d v0 vf v a j cap search r1 h1 c r2 h2 h settled first second in
+    let ramps : specs.Ramps d v0 vf v a j cap search (r1, h, c, r2, h2) = (h1, first, second, settled) in
     let gap = Q.max v0 vf ⊟ Q.min v0 vf in
     let brief : Type 0 = specs.RT a j gap ≤ℝ rat {R = ℝ} specs.longest in
     let over : Type 0 = rat {R = ℝ} specs.longest <ℝ specs.RT a j gap in
@@ -1469,35 +1328,31 @@ motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [
       (sym way.value-is) inner
 ]
 
--- The verified answer: the words the solver returns are safe and fastest, and
--- each error is returned only for what it names.
-pub check-exactly-returns-clause-optimal {𝓁} : check-exactly-returns-clause-optimal-goal {𝓁}
-check-exactly-returns-clause-optimal k =
+-- The words the solver returns, or the refusal, for the inputs' exact values.
+pub check-exactly-returns-clause-rounded {𝓁} : check-exactly-returns-clause-rounded-goal {𝓁}
+check-exactly-returns-clause-rounded k =
     let d = k.args.d in
     let v0 = k.args.v0 in
     let vf = k.args.vf in
     let v = k.args.v in
     let a = k.args.a in
     let j = k.args.j in
-    let input : specs.Inputs d v0 vf v a j =
-      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
-       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
-       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
-       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
-       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
-       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let la : specs.Limit a = k.limit-2.ensures.value k.if-not-limit-2.is in
+    let lj : specs.Limit j = k.limit-3.ensures.value k.if-not-limit-3.is in
+    let r0 : specs.InRange v0 v = k.within.ensures.value k.if-not-within.is in
+    let rf : specs.InRange vf v = k.within-2.ensures.value k.if-not-within-2.is in
     let ed = k.decode.ensures.value in
     let e0 = k.decode-2.ensures.value in
     let ef = k.decode-3.ensures.value in
     let ev = k.decode-4.ensures.value in
     let ea = k.decode-5.ensures.value in
     let ej = k.decode-6.ensures.value in
-    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) input.1.0 input.1.1).0 in
-    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) input.2.0 input.2.1).0 in
-    let start : specs.value v0 ≼ specs.value v = input.3.1 in
-    let stop : specs.value vf ≼ specs.value v = input.4.1 in
-    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin input.3.0 (reify qatom) unfold qfollows in tt in
-    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin input.4.0 (reify qatom) unfold qfollows in tt in
+    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) la.0 la.1).0 in
+    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) lj.0 lj.1).0 in
+    let start : specs.value v0 ≼ specs.value v = r0.1 in
+    let stop : specs.value vf ≼ specs.value v = rf.1 in
+    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin r0.0 (reify qatom) unfold qfollows in tt in
+    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin rf.0 (reify qatom) unfold qfollows in tt in
     let solved = k.solve.ensures.value
         (subst (λ z. Q.𝟘 ≺ z) (sym ea) pa)
         (subst (λ z. Q.𝟘 ≺ z) (sym ej) pj)
@@ -1517,12 +1372,60 @@ check-exactly-returns-clause-optimal k =
         z k.decode-6.result.0 k.solve.result) ea s4 in
     let s6 = subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf) (specs.value v)
         (specs.value a) z k.solve.result) ej s5 in
-    let have = answer d v0 vf v a j k.solve.result input s6 in
+    elim k.match-solve.branch [
+      | inl w ↦ subst (λ z. specs.Rounded d v0 vf v a j z) (sym w.value-is) (subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf)
+            (specs.value v) (specs.value a) (specs.value j) z) w.in-Some.is s6)
+      | inr w ↦ subst (λ z. specs.Rounded d v0 vf v a j z) (sym w.value-is) (subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf)
+            (specs.value v) (specs.value a) (specs.value j) z) w.in-None.is s6)
+    ]
+
+-- The verified answer: the words the solver returns are safe and fastest, and
+-- each error is returned only for what it names.
+pub check-exactly-returns-clause-optimal {𝓁} : check-exactly-returns-clause-optimal-goal {𝓁}
+check-exactly-returns-clause-optimal k =
+    let d = k.args.d in
+    let v0 = k.args.v0 in
+    let vf = k.args.vf in
+    let v = k.args.v in
+    let a = k.args.a in
+    let j = k.args.j in
+    let input : specs.Inputs d v0 vf v a j =
+      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
+       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
+       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let words = check-exactly-returns-clause-rounded {𝓁} k in
     elim k.match-solve.branch [
       | inl w ↦ subst (λ z. specs.Exact d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Exact d v0 vf v a j (Reply r)) w.in-Some.is have)
+          (answer d v0 vf v a j (some _) input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).0
       | inr w ↦ subst (λ z. specs.Exact d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Exact d v0 vf v a j (Reply r)) w.in-None.is have)
+          (answer d v0 vf v a j none input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).0
+    ]
+
+-- The end errors, by the speeds of the move itself.
+pub check-exactly-returns-clause-arrives {𝓁} : check-exactly-returns-clause-arrives-goal {𝓁}
+check-exactly-returns-clause-arrives k =
+    let d = k.args.d in
+    let v0 = k.args.v0 in
+    let vf = k.args.vf in
+    let v = k.args.v in
+    let a = k.args.a in
+    let j = k.args.j in
+    let input : specs.Inputs d v0 vf v a j =
+      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
+       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
+       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let words = check-exactly-returns-clause-rounded {𝓁} k in
+    elim k.match-solve.branch [
+      | inl w ↦ subst (λ z. specs.Arrived d v0 vf v a j z) (sym w.value-is)
+          (answer d v0 vf v a j (some _) input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).1
+      | inr w ↦ subst (λ z. specs.Arrived d v0 vf v a j z) (sym w.value-is)
+          (answer d v0 vf v a j none input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).1
     ]
 
 -- The two comparisons with 0 fail together only away from it.
@@ -1557,7 +1460,7 @@ check-nearby-returns-clause-optimal k =
             let there : specs.Exact a.e a.v0 a.vf a.v a.a a.j (Ok q) =
               subst (λ x. specs.Exact a.e a.v0 a.vf a.v a.a a.j x) w.in-Ok.is k.exactly.ensures.optimal in
             rw (w.value-is, s.value-is) (accepted a.d a.e a.v0 a.vf a.v a.a a.j a.p w.bound.result.0 q k.requires.exact
-              w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) (s.closes.ensures.value s.if-closes.is) there)
+              w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) (s.closes.ensures.value s.if-closes.is) there).0
           | inr s ↦ rw (w.value-is, s.value-is) same
         ]
       | inr w ↦ rw w.value-is same
@@ -1569,4 +1472,37 @@ check-fastest-returns-clause-optimal k =
     elim k.if-e-d.branch [
       | inl w ↦ rw w.value-is (plain a.d a.v0 a.vf a.v a.a a.j k.exactly-p.result k.exactly-p.ensures.optimal)
       | inr w ↦ rw w.value-is w.nearby.ensures.optimal
+    ]
+
+-- The answer for d has the words of d.
+pub kept : (d v0 vf v a j : ℕ) (r : Result specs.Profile check-Error) → specs.Exact d v0 vf v a j r → specs.Rounded d v0 vf v a j r → specs.Arrived d v0 vf v a j r
+    → specs.WordsAt d v0 vf v a j r
+kept d v0 vf v a j (Ok p) best rounded arrived = (d, inl refl, best.2, rounded, arrived)
+kept d v0 vf v a j (Err e) best rounded arrived = rounded
+
+pub check-nearby-returns-clause-rounded {𝓁} : check-nearby-returns-clause-rounded-goal {𝓁}
+check-nearby-returns-clause-rounded k =
+    let a = k.args in
+    let same = kept a.d a.v0 a.vf a.v a.a a.j a.p k.requires.exact k.requires.rounded k.requires.arrives in
+    elim k.match-exactly.branch [
+      | inl w ↦ elim w.after-if-saves.branch [
+          | inl s ↦
+            let q = w.in-Ok.field-0 in
+            let there : specs.Exact a.e a.v0 a.vf a.v a.a a.j (Ok q) =
+              subst (λ x. specs.Exact a.e a.v0 a.vf a.v a.a a.j x) w.in-Ok.is k.exactly.ensures.optimal in
+            rw (w.value-is, s.value-is) (a.e, inr (accepted a.d a.e a.v0 a.vf a.v a.a a.j a.p w.bound.result.0 q k.requires.exact
+                w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) (s.closes.ensures.value s.if-closes.is) there).1, there.2,
+              subst (λ x. specs.Rounded a.e a.v0 a.vf a.v a.a a.j x) w.in-Ok.is k.exactly.ensures.rounded,
+              subst (λ x. specs.Arrived a.e a.v0 a.vf a.v a.a a.j x) w.in-Ok.is k.exactly.ensures.arrives)
+          | inr s ↦ rw (w.value-is, s.value-is) same
+        ]
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-fastest-returns-clause-rounded {𝓁} : check-fastest-returns-clause-rounded-goal {𝓁}
+check-fastest-returns-clause-rounded k =
+    let a = k.args in
+    elim k.if-e-d.branch [
+      | inl w ↦ rw w.value-is (kept a.d a.v0 a.vf a.v a.a a.j k.exactly-p.result k.exactly-p.ensures.optimal k.exactly-p.ensures.rounded k.exactly-p.ensures.arrives)
+      | inr w ↦ rw w.value-is w.nearby.ensures.rounded
     ]

@@ -3,9 +3,9 @@
 Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with every joint's motion drawn against its
 limits.
 
-**Four of the five demos are planned by this repository's verified binaries.** The gantry is planned by
-[Ruckig](https://github.com/pantor/ruckig), not by verified code: it passes through points while moving, and the
-verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md)) only moves from rest to rest.
+**All five demos are planned by this repository's verified binaries.** The gantry passes through points while moving
+([`moving_axes`](../rattle/moving_axes/NOTES.md)); the other demos with several joints move from rest to rest
+([`multi_axis`](../rattle/multi_axis/NOTES.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
@@ -18,7 +18,7 @@ verified binary for several joints ([`multi_axis`](../rattle/multi_axis/NOTES.md
 |---|---:|---|
 | [Camera carriage on a linear rail](rail/README.md) | 1 | **this repository's verified binaries** |
 | [Two-joint arm](two_joint_arm/README.md) | 2 | **this repository's verified binaries** |
-| [Three-axis gantry](gantry/README.md) | 3 | Ruckig, not verified code |
+| [Three-axis gantry](gantry/README.md) | 3 | **this repository's verified binaries** |
 | [Franka arm](franka/README.md) | 7 | **this repository's verified binaries** |
 | [Unitree G1 humanoid](humanoid/README.md) | 29 | **this repository's verified binaries** |
 
@@ -42,11 +42,17 @@ examples/run.sh all --still 2   # one frame of each theme and demo, 2 s in, as P
 
 Each run plans the motion, checks it, writes the results to the demo's `checks.json` and draws `media/<demo>-light.gif` and `media/<demo>-dark.gif`, one for GitHub's light page and one for its dark page.
 
-The [README](../README.md)'s pictures are drawn by [`shared/front_page.py`](shared/front_page.py) and
-[`shared/fastest.py`](shared/fastest.py): `examples/run.sh front-page` writes `media/banner-{light,dark}.gif`,
-`media/fastest-{light,dark}.gif` and `media/rail-profile-{light,dark}.png`. In `fastest`, the blue move is a recorded
-answer of `position_jerk`; the three attempts in red are ordinary Python. The banner shows, in one row, the four demos planned by this repository's binaries. Each runs a whole number of times in one loop, and
-is played slower where that takes it, never faster.
+`examples/run.sh front-page` ([`shared/front_page.py`](shared/front_page.py)) draws the pictures of the
+[README](../README.md) and two more, each for light and dark pages:
+
+- `media/banner`: four of the demos in one row. Each runs a whole number of times in one loop, and is played slower where
+  that takes it (by up to 11 %), never faster.
+- `media/race` ([`shared/race.py`](shared/race.py)): the blue move is a recorded answer of `position_jerk`. The 240 grey ones
+  are made up in ordinary Python, and each is checked in exact arithmetic: it keeps the limits
+  and ends at rest on the target, to within 10⁻⁹.
+- `media/fastest` ([`shared/fastest.py`](shared/fastest.py)), for [the math page](../docs/math.md): the same blue move, and
+  three attempts in red, also ordinary Python.
+- `media/rail-profile`, for [the rail's page](rail/README.md).
 
 ## What is checked, and what is not
 
@@ -63,8 +69,9 @@ target to within 10⁻⁸. A violation stops the demo. These checks are ordinary
 ## Swap the planner
 
 The demos only know the interface in [`shared/planner.py`](shared/planner.py): `plan(start, target, limits) -> Trajectory`, where a
-trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for one joint between any
-states and for several joints from rest to rest; `RuckigPlanner` implements it for any number between any states.
+trajectory is a list of constant-jerk phases for each joint. `VerifiedPlanner` implements it for any number
+of joints between any velocities, with zero acceleration at both ends; so does `RuckigPlanner`, with
+[Ruckig](https://github.com/pantor/ruckig), which is not verified code and which no demo uses.
 
 The verified binaries only run on x86-64 Linux, so their answers are recorded in each demo's `answers.json`, with the
 binary's SHA-256, and a move without a recorded answer is an error. With [the crates
@@ -74,7 +81,7 @@ built](../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks
 
 | Model | Source | Licence |
 |---|---|---|
-| Rail, two-joint arm, gantry | written for this repository | MIT, like the repository |
+| Rail, two-joint arm, gantry | written for this repository | [PolyForm Noncommercial](../LICENSE), like the repository |
 | Franka Emika Panda | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/franka_emika_panda) | Apache-2.0 |
 | Unitree G1 | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/unitree_g1) | BSD-3-Clause |
 

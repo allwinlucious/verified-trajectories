@@ -242,6 +242,23 @@ quantization by up to thousands of times in the wide-limit sample; at
 An input whose least duration exceeds `7e3 s` is rejected with
 `ErrorTrajectoryDuration` instead of returning a profile.
 
+**Exact motion.** The bounds above are not enough. They are relative to the limits, so for a small move a profile
+can have the right duration, keep every bound and still not make the move. From rest to rest over `D = 1e-14`, with
+`v_max = 5e8` and `a_max = 1`, the
+fastest profile takes `2e-7 s` and the final position may be off by `8.9e-14`. Standing still for `2e-7 s`, or
+making the whole move in the wrong direction, meets **Safe** and the duration bound.
+[`tests/attacks/position_state`](../tests/attacks/position_state/src/lib.rt) has such programs, proved against those promises.
+
+So a returned profile also has to come from an exact motion. There are real phase times `r, h, s ≥ 0` such that
+
+- accelerations `k, 0, −k` for `r, h, s` lead from the start state to the target exactly, with `|v| ≤ v_max`,
+- `r + h + s` is the least duration `T*`, and
+- `d1`, `d2` and `d3` are `r`, `h` and `s` rounded down to binary64: `d1 ≤ r`, and the next word above `d1` is
+  above `r`.
+
+The only error left is that of rounding three times, for a move of any size. The words are also given directly, as
+the answers of exact rational comparisons, together with the sign of `k`.
+
 The optimality proof compares `T` with the same attained real minimum `T*` as
 `PositionState1D.fastest_isLeast`. The required bound is
 `|T − T*| ≤ ε T* + η`, where `ε = 2⁻⁵²` and `η = 3 · 2⁻¹⁰⁷⁴`.
@@ -271,6 +288,11 @@ The solver tries a nearby `e` where a floating-point estimate places the input n
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
 proportional to the duration: for `v0 = vf` and a tiny `D` against their direction, where the short motion takes
 almost no time, it is almost zero, and the exact answer, the long way round, stays.
+
+**The answer word by word, near a jump.** The exact motion above, its rounding and the words hold for one number `e`: `D` itself, or a nearby `e` as in 2.
+So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false
+here. They are therefore one clause, so that the same `e` serves both, and with `e = D` it says what they said before
+the tolerance. A refusal is always one for `D` itself.
 
 ### No `with_duration` in this crate
 

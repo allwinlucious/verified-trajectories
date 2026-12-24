@@ -11,13 +11,13 @@ from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ⊤, Lift, length, ta
 from native.List use get_elem?
 from std.Option use some-injective
 from Rattle.multi_axis.specs use
-    Any, Built, Each, Each1, Free, Good, Good-joint, JointV, Lasts, Longest, ProfileV, Slowed, Solved,
+    Any, Arrives, Built, Each, Each1, Free, Good, Good-joint, JointV, Lasts, Longest, ProfileV, Slowed, Solved,
     Stretched, Times, Together-answer, Together-fastest, Within-factor, Zip, Zip1, dur, eta, factor,
     loose, mag, path, rest, rise, short, span, tiny, ulp
 from Rattle.multi_axis.specs.Loops use Slows
 from Rattle.multi_axis.crate.proofs.Math use q_le_or_pos, total, limit-positive, times-nonneg, mono-times, lo-positive
-from Rattle.multi_axis.crate.proofs.Axis use good
-from Rattle.multi_axis.crate.proofs.Answer use rest-good, dur-rest, short-nonneg, ≤≤
+from Rattle.multi_axis.crate.proofs.Axis use good, no-time, Reached
+from Rattle.multi_axis.crate.proofs.Answer use rest-arrives, rest-good, dur-rest, still-short, ≤≤
 from RattleFloats.Proofs.FloatOps use val-zero
 from Rattle.multi_axis.crate.proofs.Witness use inverse, inverse-nonneg
 from Rattle.position_jerk.specs use Limit, Travel, horizon, limit_lo, limit_hi, unit
@@ -71,43 +71,12 @@ solved-times q p s =
     ((valid.0.0, valid.0.1, valid.0.2), valid.2.0, valid.2.1, valid.2.2,
      subst (λ z. z ≤ horizon) (sym is) valid.2.3)
 
-zero-of-sum : (r h c : ℚ) → 𝟘 ≤ r → 𝟘 ≤ h → 𝟘 ≤ c → span r h c ≡ 𝟘 → (r ≡ 𝟘) × (h ≡ 𝟘) × (c ≡ 𝟘)
-zero-of-sum r h c r0 h0 c0 s =
-    (≤_antisymm r 𝟘 (QR.lin (s & h0 & c0) (reify atom) unfold follows in tt) r0,
-     ≤_antisymm h 𝟘 (QR.lin (s & r0 & c0) (reify atom) unfold follows in tt) h0,
-     ≤_antisymm c 𝟘 (QR.lin (s & h0 & r0) (reify atom) unfold follows in tt) c0)
-
--- An axis whose own move takes no time has no distance to speak of.
-still-case : (q : JointV) (D : ℚ) (p : ProfileV) → Solved q p → dur p ≡ 𝟘 → 𝟘 ≤ D → mag q ≤ short D
-still-case q D p s none D0 =
+-- An axis whose own move takes no time has no distance.
+still-case : (q : JointV) (p : ProfileV) → Solved q p → dur p ≡ 𝟘 → mag q ≡ 𝟘
+still-case q p s none =
     let t = solved-times q p s in
-    let z = zero-of-sum (val p.0) (val p.1) (val p.2) t.1 t.2 t.3 none in
-    let m = val s.0 in
-    let is : m ≡ mag q = s.1 in
-    let m0 : 𝟘 ≤ m = subst (λ w. 𝟘 ≤ w) (sym is) (Ord.abs_nonneg ℚ_algebra (val q.0)) in
-    let valid = s.3.0 in
-    let travel : Travel (val p.0) (val p.1) (val p.2) (val p.3) ≡ 𝟘 =
-      ap (λ r. Travel r (val p.1) (val p.2) (val p.3)) z.0
-      ∙ ap (λ h. Travel 𝟘 h (val p.2) (val p.3)) z.1
-      ∙ ap (λ c. Travel 𝟘 𝟘 c (val p.3)) z.2
-      ∙ QR.ring (reify atom) (unfold alike in tt) in
-    let off : abs (Travel (val p.0) (val p.1) (val p.2) (val p.3) - m) ≡ m =
-      let e : 𝟘 - m ≡ neg m = QR.ring (reify atom) (unfold alike in tt) in
-      ap (λ w. abs (w - m)) travel ∙ ap abs e ∙ Ord.abs-neg ℚ_algebra m ∙ Ord.abs_of_nonneg ℚ_algebra m m0 in
-    let short0 : mag q ≤ short D =
-      elim valid.4 [
-        | inl fixed ↦
-          let t' : 𝟘 ≤ (32 // (2 ^ 53)) * D = times-nonneg _ D (unfold computes in tt) D0 in
-          let c : 1 // 100000000 ≤ 11 // 1000000000 = unfold computes in tt in
-          let small : m < 1 // 100000000 = subst (λ w. w < 1 // 100000000) off fixed in
-          QR.lin (small & c & t' & is) (reify atom) unfold follows in tt
-        | inr relative ↦
-          let small : m < (8 // (2 ^ 53)) * m = subst (λ w. w < (8 // (2 ^ 53)) * m) off relative in
-          let c : 𝟘 ≤ 𝟙 - (8 // (2 ^ 53)) = unfold computes in tt in
-          let t' : 𝟘 ≤ (𝟙 - (8 // (2 ^ 53))) * m = times-nonneg _ m c m0 in
-          absurd (<_irrefl 𝟘 (QR.lin (small & t') (reify atom) unfold follows in tt))
-      ] in
-    short0
+    let m0 : 𝟘 ≤ val s.0 = subst (λ w. 𝟘 ≤ w) (sym s.1) (Ord.abs_nonneg ℚ_algebra (val q.0)) in
+    sym s.1 ∙ no-time (val p.0) (val p.1) (val p.2) (val p.3) (val s.0) t.1 t.2 t.3 m0 s.4.0 none
 
 -- ---- One stretched axis
 
@@ -161,7 +130,7 @@ stretch-good : (q : JointV) (D T : ℚ) (p o : ProfileV) (r h c : Float)
     → Good-joint q → Solved q p → 𝟘 < dur p → dur p ≤ T → T ≤ horizon
     → Stretched p.0 T (dur p) r → Stretched p.1 T (dur p) h → Stretched p.2 T (dur p) c
     → Built q r h c o → mag q ≤ D
-    → Good q D o × (T ≤ dur o) × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny)
+    → Good q D o × (T ≤ dur o) × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny) × Arrives q o
 stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long =
     let own = dur p in
     let t = solved-times q p solved in
@@ -431,38 +400,17 @@ stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long 
       let top : travel ≤ mag q + delta = QR.lin (above & is) (reify atom) unfold follows in tt in
       let b : travel * (nat 3 * ulp) ≤ (mag q + delta) * (nat 3 * ulp) = mono-times _ _ _ top c0 in
       QR.lin (a & reached & b & below & is) (reify atom) unfold follows in tt in
-    let bound : e ≤ (11 // 1000000000 - 1 // 2000000000) + (30 // (2 ^ 53)) * D =
-      let D0 : 𝟘 ≤ D = ≤_trans _ _ _ (Ord.abs_nonneg ℚ_algebra (val q.0)) long in
+    let bound : e ≤ (15 // (2 ^ 53)) * mag q =
       let m0 : 𝟘 ≤ mag q = Ord.abs_nonneg ℚ_algebra (val q.0) in
-      let c0 : 𝟘 ≤ nat 3 * ulp = unfold computes in tt in
       let more : 𝟘 ≤ 𝟙 + nat 3 * ulp = unfold computes in tt in
       let es : e ≡ delta * (𝟙 + nat 3 * ulp) + (nat 3 * ulp) * mag q = QR.ring (reify atom) (unfold alike in tt) in
-      let part : (nat 3 * ulp) * mag q ≤ (nat 3 * ulp) * D =
-        let z' = mono-times _ D (nat 3 * ulp) long c0 in
-        QR.lin z' (reify atom) unfold follows in tt in
-      elim valid.4 [
-        | inl fixed ↦
-          let d1 : delta ≤ 1 // 100000000 = QR.lin fixed (reify atom) unfold follows in tt in
-          let a = mono-times delta (1 // 100000000) (𝟙 + nat 3 * ulp) d1 more in
-          let c1 : (1 // 100000000) * (𝟙 + nat 3 * ulp) ≤ 11 // 1000000000 - 1 // 2000000000 =
-            unfold computes in tt in
-          let c2 : 𝟘 ≤ (30 // (2 ^ 53)) - nat 3 * ulp = unfold computes in tt in
-          let room = times-nonneg _ D c2 D0 in
-          QR.lin (es & a & c1 & part & room) (reify atom) unfold follows in tt
-        | inr relative ↦
-          let d1 : delta ≤ (8 // (2 ^ 53)) * mag q =
-            QR.lin (relative & QR.multiple (8 // (2 ^ 53)) is) (reify atom) unfold follows in tt in
-          let c8 : 𝟘 ≤ 8 // (2 ^ 53) = unfold computes in tt in
-          let d2 : (8 // (2 ^ 53)) * mag q ≤ (8 // (2 ^ 53)) * D =
-            let z' = mono-times _ D (8 // (2 ^ 53)) long c8 in
-            QR.lin z' (reify atom) unfold follows in tt in
-          let a = mono-times delta ((8 // (2 ^ 53)) * D) (𝟙 + nat 3 * ulp) (≤_trans _ _ _ d1 d2) more in
-          let c2 : 𝟘 ≤ (30 // (2 ^ 53)) - ((8 // (2 ^ 53)) * (𝟙 + nat 3 * ulp) + nat 3 * ulp) =
-            unfold computes in tt in
-          let room = times-nonneg _ D c2 D0 in
-          let d0 : 𝟘 ≤ 11 // 1000000000 - 1 // 2000000000 = unfold computes in tt in
-          QR.lin (es & a & part & room & d0) (reify atom) unfold follows in tt
-      ] in
+      let d1 : delta ≤ (8 // (2 ^ 53)) * mag q =
+        QR.lin (solved.4.0 & QR.multiple (8 // (2 ^ 53)) is) (reify atom) unfold follows in tt in
+      let a = mono-times delta ((8 // (2 ^ 53)) * mag q) (𝟙 + nat 3 * ulp) d1 more in
+      let c2 : 𝟘 ≤ (15 // (2 ^ 53)) - ((8 // (2 ^ 53)) * (𝟙 + nat 3 * ulp) + nat 3 * ulp) =
+        unfold computes in tt in
+      let room = times-nonneg _ (mag q) c2 m0 in
+      QR.lin (es & a & room) (reify atom) unfold follows in tt in
     let times : Times r h c = ((sr.0, sh.0, sc.0), R0, H0, C0) in
     let tspan : T * (𝟙 + ulp) + nat 7 * tiny ≤ horizon * (𝟙 + ulp) + eta =
       let a = mono-times T horizon (𝟙 + ulp) horizon' (unfold computes in tt) in
@@ -470,14 +418,15 @@ stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long 
       QR.lin (a & b) (reify atom) unfold follows in tt in
     let short1 : span R H C ≤ horizon * (𝟙 + ulp) + eta = ≤_trans _ _ _ shorter tspan in
     let short2 : span R H C ≤ nat 7001 = ≤_trans _ _ _ short1 (unfold computes in tt) in
-    let done : (y : ℚ) → 𝟘 ≤ y → y ≤ y1 → y * P ≤ mag q → mag q - e ≤ y * P → Good q D o =
+    let done : (y : ℚ) → 𝟘 ≤ y → y ≤ y1 → y * P ≤ mag q → mag q - e ≤ y * P
+        → Good q D o × Reached q o =
       λ y y0 le inside close.
         let down : (z w' bound' : ℚ) → z ≤ y1 → 𝟘 ≤ w' → y1 * w' ≤ bound' → z * w' ≤ bound' =
           λ z w' bound' h' w0' b'. ≤_trans _ _ _ (mono-times z y1 w' h' w0') b' in
         good q D o r h c ok times built short2 short1 y e y0 (≤_trans _ _ _ le yj)
           (down y R (loose (val q.2)) le R0 za) (down y (rise R H) (loose (val q.1)) le rise0 zv)
           inside close bound long in
-    let answer : Good q D o =
+    let answer : Good q D o × Reached q o =
       elim (q_le_or_pos (y1 * P - mag q)) [
         | inl inside ↦
           done y1 y10 (Ord.≤_refl ℚ_algebra y1) (QR.lin inside (reify atom) unfold follows in tt) near
@@ -510,8 +459,11 @@ stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long 
             (subst (λ a. mag q - e ≤ a) (sym yP) (QR.lin e0 (reify atom) unfold follows in tt))
       ] in
     let dur-is : dur o ≡ span R H C = λ i. span (val (built.0 i)) (val (built.1 i)) (val (built.2 i)) in
-    (answer, subst (λ a. T ≤ a) (sym dur-is) longer,
-     subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym dur-is) shorter)
+    let lasts : T ≤ dur o = subst (λ a. T ≤ a) (sym dur-is) longer in
+    let moves : dur o ≡ 𝟘 → mag q ≡ 𝟘 = λ none.
+      absurd (<_irrefl 𝟘 (QR.lin (T0 & lasts & none) (reify atom) unfold follows in tt)) in
+    (answer.0, lasts, subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym dur-is) shorter,
+     (answer.1, moves))
   where
     times-one : (x : ℚ) → x * 𝟙 ≡ x
     times-one x = QR.ring (reify atom) (unfold alike in tt)
@@ -523,18 +475,20 @@ stretch-good q D T p o r h c ok solved moving fits horizon' sr sh sc built long 
 dur-bound : (q : JointV) (D T : ℚ) (p o : ProfileV)
     → Good-joint q → Solved q p → dur p ≤ T → 𝟘 ≤ T → T ≤ horizon → mag q ≤ D → 𝟘 ≤ D
     → Slowed q p T o
-    → Good q D o × Lasts D T q o × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny)
+    → Good q D o × Lasts D T q o × (dur o ≤ T * (𝟙 + ulp) + nat 7 * tiny) × Arrives q o
 dur-bound q D T p o ok solved fits T0 horizon' long D0 slowed =
     elim slowed [
       | inl still ↦
-        let small : mag q ≤ short D = still-case q D p solved still.1 D0 in
+        let zero : mag q ≡ 𝟘 = still-case q p solved still.1 in
+        let small : mag q ≤ short D = still-short (mag q) D zero D0 in
         let none : dur o ≡ 𝟘 = subst (λ a. dur a ≡ 𝟘) (sym still.0) dur-rest in
         let bound : 𝟘 ≤ T * (𝟙 + ulp) + nat 7 * tiny =
           let a : 𝟘 ≤ T * (𝟙 + ulp) = times-nonneg T _ T0 (unfold computes in tt) in
           let b : 𝟘 ≤ nat 7 * tiny = unfold computes in tt in
           QR.lin (a & b) (reify atom) unfold follows in tt in
-        (subst (Good q D) (sym still.0) (rest-good q D ok small), inl (still.0, small),
-         subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym none) bound)
+        (subst (Good q D) (sym still.0) (rest-good q D ok small), (inl (still.0, small), λ _. still.0),
+         subst (λ a. a ≤ T * (𝟙 + ulp) + nat 7 * tiny) (sym none) bound,
+         subst (Arrives q) (sym still.0) (rest-arrives q zero))
       | inr moved ↦
         let r = moved.1.0 in
         let h = moved.1.1 in
@@ -543,7 +497,13 @@ dur-bound q D T p o ok solved fits T0 horizon' long D0 slowed =
                   moved.1.3 moved.1.4 moved.1.5 moved.1.6 long in
         let b : nat 7 * tiny ≤ eta = unfold computes in tt in
         let wide : dur o ≤ T * (𝟙 + ulp) + eta = QR.lin (s.2 & b) (reify atom) unfold follows in tt in
-        (s.0, inr (s.1, wide), s.2)
+        let still : mag q ≡ 𝟘 → o ≡ rest = λ none.
+          let z = solved.3.0.3 (solved.1 ∙ none) in
+          let own : dur p ≡ 𝟘 =
+            ap (λ r'. span r' (val p.1) (val p.2)) z.0 ∙ ap (λ h'. span 𝟘 h' (val p.2)) z.1
+            ∙ ap (λ c'. span 𝟘 𝟘 c') z.2 ∙ QR.ring (reify atom) (unfold alike in tt) in
+          absurd (<_irrefl 𝟘 (subst (λ a. 𝟘 < a) own moved.0)) in
+        (s.0, (inr (s.1, wide), still), s.2, s.3)
     ]
 
 -- ---- The slowest axis bounds every motion of the axes
@@ -651,7 +611,8 @@ outputs : (all : List JointV) (allown : List ProfileV) (D T : ℚ)
     → Each Good-joint qs → Each (λ q. mag q ≤ D) qs → Zip1 Solved qs own → Each (λ p. dur p ≤ T) own
     → Slows T qs own out
     → Zip1 (λ q p. Good q D p) qs out × Zip (Lasts D T) qs out × Each1 (λ p. Together-fastest all p) out
-outputs all allown D T some solved T0 hz D0 which [] [] [] _ _ _ _ _ = (record { lower = tt }, tt, record { lower = tt })
+      × Zip Arrives qs out
+outputs all allown D T some solved T0 hz D0 which [] [] [] _ _ _ _ _ = (record { lower = tt }, tt, record { lower = tt }, tt)
 outputs all allown D T some solved T0 hz D0 which [] [] (_ ∷ _) _ _ _ _ z = absurd z
 outputs all allown D T some solved T0 hz D0 which [] (_ ∷ _) _ _ _ z _ _ = absurd z.lower
 outputs all allown D T some solved T0 hz D0 which (_ ∷ _) [] _ _ _ z _ _ = absurd z.lower
@@ -661,18 +622,19 @@ outputs all allown D T some solved T0 hz D0 which (q ∷ qs) (p ∷ own) (o ∷ 
     let tail = outputs all allown D T some solved T0 hz D0 which qs own out
                  good.1 long.1 mine.1 fits.1 slows.1 in
     ((one.0, tail.0), (one.1, tail.1),
-     (fastest T all allown o some solved T0 which one.2, tail.2))
+     (fastest T all allown o some solved T0 which one.2, tail.2),
+     (one.3, tail.3))
 
 pub together-ok : (qs : List JointV) (own out : List ProfileV) (T : ℚ)
     → 0 <ₙ length qs → Each Good-joint qs → Zip1 Solved qs own → Each (λ p. dur p ≤ T) own
     → 𝟘 ≤ T → T ≤ horizon → (T ≡ 𝟘) ⊎ Any (λ p. dur p ≡ T) own
     → Slows T qs own out
-    → Together-answer qs out
+    → Together-answer qs out × Zip Arrives qs out
 together-ok qs own out T some good solved fits T0 high which slows =
     let longest = longest-exists qs in
     let D = longest.0 in
     let all = outputs qs own D T some solved T0 high longest.1 which qs own out good longest.2.0 solved fits slows in
-    (D, longest.2, all.0, (T, T0, high, all.1), all.2, alone qs own solved)
+    ((D, longest.2, all.0, (T, T0, high, all.1), all.2, alone qs own solved), all.3)
 
 -- ---- Lists, for the loops of `together`
 

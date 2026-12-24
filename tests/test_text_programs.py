@@ -184,7 +184,7 @@ class Text(unittest.TestCase):
         for _, status, *fields in map(str.split, self.answer(program, data)):
             f = list(map(float, fields))
             if status != "ok":
-                total -= {"velocity": 2, "position": 2, "scurve": 2, "brake": 0}.get(program, 1)
+                total -= {"velocity": 2, "position": 2, "scurve": 2, "brake": 0, "multi_axis": 0}.get(program, 1)
             elif program == "position_jerk":
                 total += 4*f[0] + 2*f[1] + f[2]
             elif program == "brake":

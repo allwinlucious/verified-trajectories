@@ -40,7 +40,8 @@ phase jerks:                      k,      0, -k
 Starting at velocity `v0` and zero acceleration, a phase of jerk `u` has acceleration
 `a_i + u s` and velocity `v_i + a_i s + u s²/2` at elapsed time `s`. Propagate the
 exact end values between phases and skip zero-length phases. The signed peak acceleration
-is `k r`. The real end values are `a_end = 0` and `v_end = v0 + k r (t - r)`. The middle
+is `k r`. The real end values are `a_end = 0` and `v_end = v0 + k r (t - r)`. `a_end = 0` is built into the profile, whose
+two ramps have one length: the contract states it, but it holds for any `t`, `r` and `k`. The middle
 duration is derived over the reals to preserve the requested total.
 
 ## Inputs
@@ -111,6 +112,21 @@ The optimality proof is in AnTT, by the `optimal` clause of `fastest`. Its contr
    The `planned` goals of `Plan` (such as `Plan.motion-plan-returns-clause-planned`) apply it to the
    duration that `fastest` returns. The same minimum justifies each duration refusal.
 
+Items 1 to 7 leave one hole: a change below `2⁻⁹⁰⁰` is smaller than its own tolerance. From 0 to `2⁻⁹⁰¹ m/s` with limits of
+1, a program could answer with `r = 0` and `k = 1`, for the least duration or a requested one, and never move
+([`tests/attacks/scurve`](../tests/attacks/scurve/src/attack.rt) proves it). Such a change matters to no machine, but the
+absolute term also hides a relative error up to `2⁻²⁰` for a change of `2⁻⁸⁸⁰`. So on 2026-12-24 two items were added
+that measure the answer against the change alone, for `v0 ≠ vf`:
+
+8. **Full jerk** (`ensures full`): on `fastest`, `|k| = j_max` and `|v_end − vf| ≤ 10·2⁻⁵³·Δv`, with no absolute term.
+9. **Paced** (`ensures paced`): on `Some` of `with_duration`, `r` is `R = min(t_f/2, a_max/j_max)` to within a relative `2⁻⁵³`,
+   and `|k|` is a jerk `q` rounded once, where `|q r (t_f − r) − Δv| ≤ 4·2⁻⁵³·Δv`. If `q` rounds to `j_max` or more, `|k|` may
+   be `j_max`; if `q` rounds to 0, `|k|` is `1e-300`, because `k` must have the sign of the change.
+
+Item 9 has no bound relative to `Δv` on the end velocity, since a jerk can be too small for binary64: over 7000 s, a change
+below about `3e-317` needs a jerk that rounds to 0, and the answer then changes the velocity by up to `1.2e-293 m/s`. `run_case`
+promises both items (`ensures measured`).
+
 ### Real motions in AnTT
 
 [`Motion.Changes`](../rattle/scurve/specs/Motion.antt) uses an acceleration `f` and a velocity
@@ -128,8 +144,8 @@ Both models use the magnitude of the change. Reflecting acceleration and velocit
 increments covers decreasing velocities.
 
 For example, over the reals, for nonzero `Δv` and a feasible `t_f`, one answer has `|k| = j_max` and the ramp time
-that is the smaller root of `j_max r² - j_max t_f r + Δv = 0`. Any profile that meets items 1–5 is allowed; a lower
-jerk on the longest ramps is one (the first crate implementer asked, so this is now explicit).
+that is the smaller root of `j_max r² - j_max t_f r + Δv = 0`. Items 1–5 allow any such profile. Item 9 settles on the
+lowest jerk, on the longest ramps.
 
 ## The program, for tests
 

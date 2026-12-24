@@ -7,7 +7,7 @@ modules.
 
 ## What is proved
 
-The function is total, so it returns on every eight binary64 words. Its contract is [`Answer`](specs/Lib.antt), whose parts are
+The function is total, so it returns on every eight binary64 words. Its main clause is [`Answer`](specs/Lib.antt), whose parts are
 in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` the least time over all motions:
 
 | Result | What is proved |
@@ -31,6 +31,24 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
 * **`Nearby`.** The row is `Exact` for a displacement `e` within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the one asked
   for, and every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T`. `Safe` still speaks of the displacement
   asked for. When the least time for that one is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
+
+`Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
+([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
+[`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). One more clause, **`found`** ([`Finds`](specs/Lib.antt)),
+rules that out. It holds for one displacement `e`: the exact one asked for or, [next to a jump](#next-to-a-jump), an `e` as
+in `Nearby`. A refusal is what `solve` gives for the one asked for. For a row it says:
+
+* **`Exact`**, above, for `e`.
+* **`Solves`.** The row is exactly what `solve` in [`Solve.antt`](specs/Solve.antt) gives for `e`.
+* **`Precise`** ([`Paced`](specs/Contract.antt)). The promise of `Safe` with the row's own `pace` in place of `V`: a sum of
+  the end speeds and of the speeds that the row gains and loses. So the errors at the end are relative to the motion.
+
+`found` admits one answer for each `e` ([`Only.antt`](../../tests/attacks/position_jerk_general/proofs/Only.antt)). `Precise` alone does
+not: the pace counts `a0²/J` and `af²/J`, also when the motion is too short to gain such speeds. From `a0 = 1` back to
+`af = 1` in 2⁻²¹ s with `J = 1`, a row with the two jerks swapped meets `optimal` and `Precise` and misses the distance and the
+speed by 2⁻²² of them ([`Swapped.antt`](../../tests/attacks/position_jerk_general/proofs/Swapped.antt)). The program's own rows are
+not that loose. In 353,794 answered random moves, most of them brief next to `A/J`, the largest errors were `4.4 · 2⁻⁵³` of the speed
+gained and lost along the way and `2.0 · 2⁻⁵³` of the way driven plus that speed times the duration (measured, not proved).
 
 There is no fallback result and no hypothesis such as the earlier `Cover`: `Answer` holds of whatever the function returns.
 
@@ -80,6 +98,16 @@ The estimate is not proved, so a nearby answer can be missed. In 115,131 cases a
 estimate, and one that solves twice takes about twice as long. Without a first answer the short motion also has to take
 less than about 6986 s, because only `T* > 7000 s` is known then.
 
+### Enclosures first
+
+The solver is there twice. [`near_model.rt`](src/near_model.rt) and [`near_solve.rt`](src/near_solve.rt) are [`model.rt`](src/model.rt) and
+[`solve.rt`](src/solve.rt) over the [enclosures of `ramps`](../ramps/NOTES.md#enclosures): 128-bit integers with an error bound. Each function
+computes the same one of `specs/` as its exact twin, or answers `None` as soon as a comparison is not known. [`check.rt`](src/check.rt) asks them first (`quick`)
+and takes the exact solver (`slow`) after a `None`. The input checks do the same.
+
+**Nothing in the contracts depends on it.** `quick` promises `Known`: no answer, or the one that `specs.solve` defines. So `Answer` is proved as
+before, and the output cannot depend on which of the two answered.
+
 ### Guesses
 
 [`guess.rt`](src/guess.rt) solves the regime's closed form in floating point with about twice double precision. The
@@ -98,7 +126,7 @@ is claimed or assumed about the guess:** a wrong one costs probes, not accuracy.
 
 [`Whole.right`](proofs/Whole.antt) is the main theorem, about the functions of [`Solve.antt`](specs/Solve.antt) and every valid
 input. [`Lib.antt`](proofs/Lib.antt) proves that the program computes those functions, by exact arithmetic on dyadic
-numbers of any size ([`nat.rt`](src/nat.rt)).
+numbers of any size ([`ramps`](../ramps/NOTES.md#arithmetic)) and, first, by enclosures of them.
 
 | Module | Theorem |
 |---|---|
@@ -113,6 +141,7 @@ numbers of any size ([`nat.rt`](src/nat.rt)).
 | `Steps`, `Grid` | a bisection over words with such a test ends at the last word that fails it; the words of the row are the last ones at most the lengths they stand for, within 2⁻⁵² of them |
 | `Drift` | how much the area moves between two levels, against the time between them |
 | `Rounding`, `Sound` | rounding an exact profile to words, with the hold or the cruise taking up the time that is lost, moves its speeds by at most 230·2⁻⁵² V and what it covers by at most 342·2⁻⁵² V T |
+| `Pace` | the same row is also sound on the scale of its own speeds: the exact profile bounds its own errors, and its scale is at most the pace of the rounded row |
 | `Drive` | such a row, driven phase by phase from the start, is within the limits at every instant |
 | `Strict` | a level that takes no more time than another one that takes some is not above it |
 | `Cells`, `Refer`, `Rows` | `row_fine`: for any time t from the least one up to 2⁻⁵² t past it, the row that [`Solve.row`](specs/Solve.antt) gives is one that `Sound` applies to, in every mode and regime |
@@ -129,7 +158,9 @@ numbers of any size ([`nat.rt`](src/nat.rt)).
 Taking the exact profile of a time up to `t`, each switch and hold is rounded down, and the last hold or the cruise takes up
 what is left of `t`, rounded down. That moves the top speed by at most `230 ε V`, the speed at the end by at most `161 ε V`,
 and the position by at most `342 ε V T` (`Rounding`, `Rows`). A row read backwards starts at the exact start instead of ending at
-the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`. These are proved bounds, not
+the exact end, which costs at most another `161 ε V T` (`Turned`). All are below `512 ε = 2⁻⁴³`.
+None of these bounds uses that `V` is the limit, only that it is at least the speeds of the exact profile. So they hold with a
+sum of those speeds in place of `V` too (`Pace`), which gives `Precise`. These are proved bounds, not
 measured ones; the largest errors seen are below `16 · 2⁻⁵³`.
 
 ### What the row does not say
@@ -164,18 +195,20 @@ docker compose run --rm -T py python tests/range_test.py range position_jerk_gen
 
 ## Running time
 
-On a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), before and after the solver left out the tests that nothing reads
-and probed [guesses](#guesses) first. The output is byte-identical:
+Mean per call, printing included, first 300 cases of each class, on two native x86-64 machines: a Xeon Gold 5218 (2.3 GHz) and a cloud machine about twice as fast (Modal, CPU not
+reported). Before `ramps` means before the shared [numbers](../ramps/NOTES.md#arithmetic), and `ramps` before the [enclosures](#enclosures-first). The Xeon was not available for the final
+binary, so its last column is the version whose input checks were still exact:
 
-| Cases | Mean before | Mean | Median | Slowest |
-|---|---:|---:|---:|---:|
-| generated states | 1.5 ms | 93 µs | 71 µs | 0.5 ms |
-| one constant-jerk interval ahead | 1.8 ms | 139 µs | 76 µs | 0.9 ms |
-| near the changes of regime | 1.4 ms | 84 µs | 78 µs | 0.1 ms |
-| the same over the whole range | 5.1 ms | 283 µs | 150 µs | 1.7 ms |
-| the whole accepted range | 3.7 ms | 223 µs | 142 µs | 1.1 ms |
-| ends of the range | 2.9 ms | 209 µs | 114 µs | 1.2 ms |
+| Cases | Xeon, before `ramps` | Xeon, `ramps` | Xeon, enclosures | Cloud, `ramps` | Cloud, final |
+|---|---:|---:|---:|---:|---:|
+| generated states | 105 µs | 26 µs | 15 µs | 13.5 µs | **7.0 µs** |
+| one constant-jerk interval ahead | 167 µs | 26 µs | 14 µs | 13.3 µs | **5.3 µs** |
+| near the changes of regime | 94 µs | 27 µs | 15 µs | 13.6 µs | **6.1 µs** |
+| the same over the whole range | 292 µs | 24 µs | 14 µs | 12.7 µs | **5.8 µs** |
+| the whole accepted range | 244 µs | 23 µs | 13 µs | 11.1 µs | **4.9 µs** |
+| ends of the range | 233 µs | 22 µs | 12 µs | 10.7 µs | **4.4 µs** |
 
-First 300 cases of each class. One minute of random search for slow inputs found 14 ms: subnormal accelerations and
-displacements. **Nothing here bounds the time of a call.** This is still slower than the other crates: every comparison is made with
-exact integers, and exponents far apart make them long. [Why, and what is left to do](../../docs/general-solver-speed.md).
+The output is byte-identical throughout. Before it left out tests that nothing reads and probed [guesses](#guesses) first, the binary took 1.2 to 5.1 ms on the Xeon.
+
+**Nothing bounds the time of a call.** With subnormal accelerations the enclosures often don't tell and the exact solver starts over: known slow inputs take up to
+0.6 ms on the cloud machine, as before the enclosures. [Why, and what was done](../../docs/general-solver-speed.md).

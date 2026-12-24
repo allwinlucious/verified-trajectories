@@ -66,6 +66,7 @@ ghost { from reals.Rational.Rat use 𝟘 };
 #[total] pub fn run_case<level l>(d: f64, v: f64, a: f64, t: f64) -> Result<Option<Profile>, Error>
   where l >= 1, logic l
   ensures checked { specs.Checked d v a t result }
+  ensures least { specs.Least d v a t result }
 #[derive(Copy, Clone, Drop)] pub struct Profile { pub t: f64, pub r: f64, pub k: f64, }
 impl Model for Profile { ghost Value =
    { Float
@@ -73,6 +74,58 @@ impl Model for Profile { ghost Value =
   × Float }; ghost Profile =
    { λ t r k. (t, r, k) }; }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/position/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.position.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[total] pub fn word(x: u64) -> Vec<u32>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
 
 == rattle/position/specs/Lib.antt
 pub mod Motion
@@ -170,7 +223,7 @@ maximum x y =
   | inr _ ↦ x]
 abbrev pub P_TOL : Float → ℚ
 P_TOL d =
-  maximum (1 // 100000000) (nat 12 * unit * val d)
+  maximum (1 // (2 ^ 64)) (nat 12 * unit * val d)
 abbrev pub Reaches : Float → Profile → Type 0
 Reaches d p =
   (abs (val p.2 * val p.1 * (val p.0 - val p.1) - val d) < P_TOL d)
@@ -302,6 +355,19 @@ magnitude bits =
 abbrev pub value : ℕ → ℚ
 value bits =
   cond (ltb bits (2 ^ 63)) (magnitude bits) (Q.neg (magnitude (bits ∸ 2 ^ 63)))
+abbrev pub Least : Float → Float → Float → Float → Result (Option Profile) motion-Error → Type 1
+Least d v a t (Err InvalidInput) =
+  Unit
+Least d v a t (Err TrajectoryDuration) =
+  val t ≡ 𝟘 → RealFeasibility t_hi d v a
+Least d v a t (Ok none) =
+  RealFeasibility t d v a
+Least d v a t (Ok (some p)) =
+  ◌⊎◌ { 1, 1 } ((val t ≡ 𝟘)
+  × (val d ≡ 𝟘 → val p.0 ≡ 𝟘)
+  × Optimal d v a p.0) (Duration t
+  × Feasibility t d v a (some p)
+  × RealFeasibility t d v a)
 
 == rattle/position/specs/Motion.antt
 from reals.Dedekind use ℝ

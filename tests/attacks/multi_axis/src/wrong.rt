@@ -1,0 +1,109 @@
+#![dialect(Rattle)]
+
+use multi_axis::solve::{straight, together, Error, Joint};
+use position_jerk::motion::Profile;
+
+ghost { from Rattle.multi_axis.specs use Inputs, Straight, Together };
+ghost { from RattleFloats.Value use IsFinite, val };
+
+#[total]
+fn magnitude(x: f64) -> f64
+    ensures { specs.Size x result }
+{
+    if x < 0.0 {
+        -x
+    } else {
+        x
+    }
+}
+
+// A distance that the old contract let every joint miss.
+#[total]
+fn missable(joints: &[Joint]) -> f64
+    requires { Inputs joints.now }
+    ensures { specs.Missable joints.now result }
+{
+    let mut bound = 1e-8;
+    for &q in joints {
+        if magnitude(q.distance) >= 6e12 {
+            bound = 0.02;
+        }
+    }
+    bound
+}
+
+// The same profiles, but a joint that moves at most `bound` gets no jerk.
+#[total]
+fn asleep(joints: &[Joint], moves: &Vec<Profile>, bound: f64) -> Vec<Profile>
+    requires inputs { Inputs joints.now }
+    requires finite { IsFinite bound }
+    requires same { length moves.now ≡ length joints.now }
+    ensures { specs.Asleep (val bound) joints.now moves.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let p = moves[i];
+        if magnitude(joints[i].distance) <= bound {
+            out.push(Profile { r: p.r, h: p.h, c: p.c, k: 0.0 });
+        } else {
+            out.push(p);
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn asleep_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Together joints.now result }
+{
+    match together(joints) {
+        Err(e) => Err(e),
+        Ok(moves) => {
+            let bound = missable(joints);
+            Ok(asleep(joints, &moves, bound))
+        }
+    }
+}
+
+pub fn asleep_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Straight joints.now result }
+{
+    match straight(joints) {
+        Err(e) => Err(e),
+        Ok(moves) => {
+            let bound = missable(joints);
+            Ok(asleep(joints, &moves, bound))
+        }
+    }
+}
+
+pub fn endless_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Together joints.now result }
+{
+    loop {}
+}
+
+pub fn endless_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Straight joints.now result }
+{
+    loop {}
+}
+
+pub fn crash_together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Together joints.now result }
+{
+    panic!()
+}
+
+pub fn crash_straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
+    where l >= 1, logic l
+    ensures answer { Straight joints.now result }
+{
+    panic!()
+}

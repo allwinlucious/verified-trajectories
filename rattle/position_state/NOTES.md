@@ -31,11 +31,25 @@ outside the contract.
   `(1 + 2⁻⁵¹) v_max`, the final velocity error by `2⁻⁵¹·v_max` and the final position error by
   `4·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_max)`. All are exact real quantities of the returned fields. The final
   velocity bound has no underflow term, so it is slightly tighter than the spec's.
-* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](proofs/Motion.antt),
+* `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](lemmas/Motion.antt),
   `least` integrates affine velocity bounds to compare a three-phase witness with every admissible competitor.
   [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
   the first acceleration is negative. The spec explains the correspondence with Lean's
   `PositionState1D.fastest_isLeast`.
+
+One more clause, `exact`, says which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
+under a large limit, standing still for the optimal duration or moving backwards.
+[`tests/attacks/position_state`](../../tests/attacks/position_state/src/lib.rt) proves that such programs meet `Answer`, and that the new
+clause refuses them. `between` promises the same over its exact displacement (`WordsAt`).
+
+It holds for one displacement `e`: the one asked for or, next to a jump of T*, one within the end tolerance of it, when
+every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T` (`specs.Aside`). For this one `e` it says:
+
+* `LeastAt`: `e` has a least time, at most 7000 s, and T is that time up to rounding.
+* `ExactAt`: real phase times that reach the target exactly and sum to T*, and each returned word is
+  its phase time rounded down, so the next word is already above it. `under` in
+  [Bridge.antt](proofs/Bridge.antt) proves that strict part from the search's `Bracket`.
+* `PinnedAt`: the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
 
 ## Arithmetic
 
@@ -74,14 +88,19 @@ spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
 
 ## Running time
 
+With the present numbers of [`ramps`](../ramps/NOTES.md#arithmetic), on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), a call takes 5.9 µs on
+average on 300 generated cases (9.8 µs with the former ones) and 5.1 µs on 300 cases of the whole range (14.2 µs). The output
+is byte-identical on 41,208 cases. The rest of this section was measured before that.
+
 End to end, including reading and writing text, on the 20,352 generated cases:
 
 | Where measured | Before | Now | Ruckig harness |
 |---|---:|---:|---:|
 | x86-64 cloud machine (Modal, gVisor, CPU not reported) | 259 µs | 6.8 µs | 6.7 µs |
+| AMD Ryzen 7 9850X3D, native ([benchmark](../../docs/benchmark.md)), startup included | 150 µs | 2.9 µs | 2.7 µs |
 | Apple Silicon Mac, x86-64 emulated in Docker | 199 µs | 3.2 µs | not measured |
 
-Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input. The output is byte-identical
+Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input, and of 5 on the Ryzen. The output is byte-identical
 to the previous binary's, here and on 243,673 edge and extreme inputs, where the average call takes 4.1 µs
 under emulation. The slowest inputs found take about 62 µs (previous binary: 1.1 ms): changes of `5e-324`
 beside end values near `1e-140`, whose guess underflows. Nothing here bounds the time of a call.

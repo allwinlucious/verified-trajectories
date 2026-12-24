@@ -158,7 +158,9 @@ position error at most `8·2⁻⁵²·v_max·T + 8·2⁻¹⁰⁷⁴·max(1, v_ma
 earlier `1 + 1e-12` allowances, the fixed `2e-9` velocity bound and the position bound `1e-9 + 1e-14·v_max·T`.
 Outputs whose phases sum to more than `T_HI` are refused even when the least duration is a little under it: the
 phases are rounded one by one, so a move within the duration bound of `7e3 s` (about `1.6e-12 s` below) may be
-`ErrorTrajectoryDuration`.
+`ErrorTrajectoryDuration`. This happens: `pjstate 2437862780.7531767 0 0 677184.1057647713 201.1836321345132
+5.91716565101509` has `T*` `6.9e-13 s` below the cap and is refused, because a hold computed from a rise that was
+rounded down can be longer than the exact one. The clause **Rounded** below keeps the refusals to these cases.
 
 `fastest(D, v0, vf, v_max, a_max, j_max)` returns five durations
 `(r1, h1, c, r2, h2)` and a signed jerk `k = ±j_max` (zero only for the zero
@@ -213,6 +215,23 @@ These bounds are independent of unused acceleration capacity. For example,
 direct ramp reaches both targets exactly. Staying at rest for the same
 time violates both bounds, even with the large acceleration limit.
 
+**Arrives.** The two bounds above scale with `v_max`, so by themselves they allow a wrong answer to a small move. For
+`pjstate 4.76837158203125e-7 0 0 536870912 1 1.9073486328125e-6`, whose `T*` is 2 s, standing still for 2 s misses the
+target by all of `D`, and the position bound allows four times that. The contract therefore also bounds the errors by
+the move itself. With `s = max(|v0|, |vf|, |v_peak|)`, where `v_peak = v0 + k r1 (r1 + h1)` is the peak of the returned
+profile,
+
+- `|v(T) − vf| ≤ 8·2⁻⁵² · s + 2⁻¹⁰⁰⁰`
+- `|p(T) − D| ≤ 8·2⁻⁵² · s · T + 2⁻¹⁰⁰⁰`.
+
+From rest to rest, standing still has `s = 0`, so it is refused for every `|D| > 2⁻¹⁰⁰⁰`, whatever the limits.
+
+**Rounded.** The contract also promises the answer word by word: the five durations are the words that the algorithm
+below names for the exact optimal peak, and `ErrorTrajectoryDuration` means that `T* > 7e3 s`, or that exactly these
+words sum to more than `7e3 s`. The one freedom left is whether a ramp whose rise stops below `full` also holds.
+The reason is the refusal. A bound on the duration alone lets a program refuse every move with `T*` within `1.6e-12 s`
+of the cap, also `pjstate 7000 1 1 1 1 1`, which takes exactly 7000 s and has an exact answer.
+
 **Position limitation.** The scaled allowance can exceed
 the requested displacement. The old example
 `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6` had diagnostic `p_end = 1`,
@@ -265,6 +284,11 @@ The solver tries a nearby `e` where a floating-point estimate places the input n
 everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
 proportional to the duration: for `v0 = vf` and a tiny `D` against their direction, where the short motion takes
 almost no time, it is almost zero, and the exact answer, the long way round, stays.
+
+**The answer word by word, near a jump.** **Arrives** and **Rounded** hold for one number `e`: `D` itself, or a nearby `e` as in 2.
+So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false
+here. They are therefore one clause, so that the same `e` serves both, and with `e = D` it says what they said before
+the tolerance. A refusal is always one for `D` itself.
 
 ## Algorithm
 

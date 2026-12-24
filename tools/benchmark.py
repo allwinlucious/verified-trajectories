@@ -53,11 +53,12 @@ PHASES = (
     ("position_jerk", "Position\n(7-phase)", "Position (7-phase)"),
     ("brake", "Braking\n(optimal stop)", "Braking (optimal stop)"),
 )
-# These programs have no --time-solver mode, so only their end-to-end time is measured.
+# These binaries have no --time-solver mode, so only end-to-end time is measured, for them and for Ruckig.
 STATE_PHASES = (
     ("velocity_state", "Velocity from any state"),
     ("position_state", "Position from any state"),
     ("position_jerk_state", "Position, jerk limit, moving states"),
+    ("position_jerk_general", "Position, jerk limit, any states"),
 )
 
 
@@ -645,11 +646,14 @@ def plot_results(results: dict, out_path: Path) -> None:
             ax.grid(axis="y", color=grid, linewidth=0.8)
             ax.set_axisbelow(True)
             ax.tick_params(length=3, width=0.7)
-            ax.set_title("Moving-state binaries, end to end (no solver-only timer): slower than Ruckig",
+            ax.set_title("Moving-state binaries, end to end, text I/O included (no solver-only timer)",
                          loc="left", color=text, fontsize=11.5, pad=8)
             for offset, who, colour in ((-width / 2, "rattle", series[0]), (width / 2, "ruckig", series[1])):
                 values = [p[who]["median_us"] for p in state]
                 ax.bar(xs + offset, values, width, color=colour, zorder=3)
+                ax.errorbar(xs + offset, values, yerr=[[p[who]["median_us"] - p[who]["min_us"] for p in state],
+                                                       [p[who]["max_us"] - p[who]["median_us"] for p in state]],
+                            **err_kw)
                 for i, p in enumerate(state):
                     ax.text(xs[i] + offset, p[who]["max_us"], f"{values[i]:.3g}", ha="center", va="bottom",
                             color=text, fontsize=9)
@@ -1006,6 +1010,38 @@ def ruckig_main():
 
 
 
+def front_page_main():
+    """The README's speed figure, from docs/benchmark-native.json: the solvers whose code is still the one timed there.
+
+    The four state solvers (`moving_state` in the file) have changed since and were not timed next to Ruckig again."""
+    results = json.loads((ROOT / "docs" / "benchmark-native.json").read_text())
+    names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
+             "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit"}
+    rows = [(names[p["phase"]], *((p["both_solved"] or p)[k]["median_ns"] for k in ("rattle_solver", "ruckig_solver")))
+            for p in results["phases"]]
+    top = max(max(row[1:]) for row in rows)
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        fig, ax = plt.subplots(figsize=(10, 4.3), dpi=140)
+        fig.subplots_adjust(left=.235, right=.965, top=.74, bottom=.03)
+        colours = theme["series"][:2]
+        for i, (_, *values) in enumerate(rows):
+            for offset, value, colour in zip((-.19, .19), values, colours):
+                ax.barh(i + offset, value, height=.34, color=colour)
+                ax.text(value + .01 * top, i + offset, f"{value:.{0 if value >= 9.95 else 1}f} ns", va="center", fontsize=10)
+        ax.set_xlim(0, 1.08 * top)
+        ax.set_ylim(len(rows) - .5, -.5)
+        ax.set_yticks(range(len(rows)), [row[0] for row in rows])
+        ax.set_xticks([])
+        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
+        ax.spines["bottom"].set_visible(False)
+        ax.text(0, 1.115, "Closed-form solvers", transform=ax.transAxes, fontsize=13, fontweight="bold")
+        ax.text(0, 1.035, "the solver alone, nanoseconds a call", transform=ax.transAxes, fontsize=10, color=theme["text2"])
+        handles = [plt.Rectangle((0, 0), 1, 1, color=c, label=n) for c, n in zip(colours, ("proved binary", "Ruckig"))]
+        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.225, 1.0), ncol=2, frameon=False, fontsize=11)
+        save(fig, f"speed-{name}.png", theme)
+
+
 # ---------------------------------------------------------------------------
 # Spec animations
 # ---------------------------------------------------------------------------
@@ -1279,28 +1315,30 @@ def general_speed_main():
         fig, ax = plt.subplots(figsize=(9, 5), dpi=140)
         fig.subplots_adjust(left=.35, right=.96, top=.76, bottom=.1)
         fig.text(.02, .93, "General jerk-limited solver: mean time per call", fontsize=16)
-        fig.text(.02, .88, "Same output at each step. Native x86-64, log scale. Further left is faster.", color=theme["text2"], fontsize=10)
+        fig.text(.02, .88, "Same output at each step. Xeon Gold 5218, log scale. Enclosures: timed before the input checks used them too.", color=theme["text2"], fontsize=10)
         series = [("before", "before", theme["faint"], "s"), ("tests", "unused tests left out", theme["series"][1], "D"),
-                  ("guesses", "and guesses probed first", theme["series"][0], "o")]
+                  ("guesses", "and guesses probed first", theme["series"][0], "o"), ("numbers", "and shared faster numbers", theme["series"][2], "^"),
+                  ("enclosures", "and enclosures first", theme["series"][3], "v")]
         for i, row in enumerate(rows):
-            ax.plot([row["mean_us"]["guesses"], row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
+            ax.plot([min(row["mean_us"].values()), row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
         for key, label, colour, marker in series:
-            ax.scatter([row["mean_us"][key] for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
+            ax.scatter([row["mean_us"].get(key, np.nan) for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
                        edgecolor=theme["surface"], linewidth=1.5, zorder=3)
         for i, row in enumerate(rows):
-            for key, side, align in (("before", 9, "left"), ("guesses", -9, "right")):
+            for key, side, align in (("before", 9, "left"), (min(row["mean_us"], key=row["mean_us"].get), -9, "right")):
                 value = row["mean_us"][key]
                 ax.annotate(f"{value/1000:.1f} ms" if value >= 1000 else f"{value:.0f} \u00b5s", (value, i), (side, 0),
                             textcoords="offset points", ha=align, va="center", fontsize=9)
         ax.set_xscale("log")
-        ax.set_xlim(30, 14000)
-        ax.set_xticks([100, 1000, 10000], ["100 \u00b5s", "1 ms", "10 ms"])
+        ax.set_xlim(4.5, 14000)
+        ax.set_xticks([10, 100, 1000, 10000], ["10 \u00b5s", "100 \u00b5s", "1 ms", "10 ms"])
         ax.grid(axis="x", color=theme["grid"], linewidth=.6)
         ax.set_axisbelow(True)
         ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
         ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
         ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=3, frameon=False, fontsize=10)
+        fig.text(.02, .02, "Edge cases: the last two steps were timed on a larger set of them, so they are not drawn here.", color=theme["text2"], fontsize=9)
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=5, frameon=False, fontsize=9, columnspacing=1.2, handletextpad=.3)
         save(fig, f"general-solver-native-{name}.png", theme)
 
 
@@ -1359,11 +1397,12 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed"):
+    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "general-speed", "front-page"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
         {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
-         "state-speed": state_speed_main, "general-speed": general_speed_main}[argv[0]]()
+         "state-speed": state_speed_main, "general-speed": general_speed_main,
+         "front-page": front_page_main}[argv[0]]()
         return
     if argv and argv[0] == "readme":
         commands = {"cases": readme_write_cases, "measure": readme_measure, "plot": readme_plot}

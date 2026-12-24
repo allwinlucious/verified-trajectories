@@ -40,9 +40,29 @@ binary64 number; otherwise the input goes to the next row that applies.
 
 - `plan` answers as the solver of its row does, under that solver's own contract: the trajectory holds that
   solver's phases, and an error is that solver's error or a broken input rule. No input makes it panic or hang.
+  An error is tied to the input that the row covers, so that refusing a valid move is not an answer the contract
+  allows (rules added 2026-12-24, each closing a way to satisfy the contract with a refusal):
+  - The rows marked * are stated over a move `m` with `pf − p0 = ±m` exactly. `m` is a **finite** binary64 number,
+    and for the two rest-to-rest rows it is the **size** of the move, with a clear sign bit. Without that, the
+    negative size with the other direction was also "the move", and so was the word of `∞` for the move between
+    `−2¹⁰²³` and `2¹⁰²³` (the exact arithmetic reads it as `2¹⁰²⁴`); a solver refuses both.
+  - An error of the `scurve` row holds only for an input with `a0 = af = 0`, and its duration error only from a
+    finite `p0`. Without that, `scurve`'s refusal, which does not look at the accelerations, also stood for inputs
+    of the `velocity_state` row.
+  - The `position_jerk_state` row holds only if `v0` or `vf` is not 0. From rest to rest the `position_jerk` row
+    answers, whose `7000 s` bound is exact. Without that, the inexact refusal below also stood for its moves.
+  - The `position` row states that its profile takes the least time over the real motions, within `position`'s
+    accuracy, and `0 s` over no distance ([position-1dof.md](position-1dof.md), `Least`). Without that, a profile of
+    any duration up to `7000 s` was an answer.
 - `sample` returns the exact state of the trajectory's phases at `t`, each value rounded toward zero, or an error
-  only for a `t` that is negative or not finite, a trajectory that `plan` did not make, or a value too large for
-  binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero.
+  only for a `t` that is negative or not finite, words that are not a trajectory, or a value too large for
+  binary64. `duration` returns the exact sum of the phase lengths, rounded toward zero, or an error for words that
+  are not a trajectory or a sum too large for binary64. Words are **not a trajectory** when one of the thirteen is
+  `∞` or NaN, the row is not one of the seven, `flip` is not 0 or 1, or the jerk `j` is not positive
+  (`specs.Wellformed`, `specs.Scale`).
+  Every trajectory that `plan` returns is one (part of `specs.Safe`). Until 2026-12-24 only the jerk was checked:
+  the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
+  words got made-up finite answers, for example a duration of `1.0` for `j = w1 = ∞`.
 
 - **The motion itself** (`ensures safe` on `plan`, `specs.Safe`). For every trajectory that `plan` returns:
 
@@ -52,7 +72,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `|v|`, position control | `≤ v_max (1 + 2·10⁻¹²)` | every `t` up to the end, and every `t` if `af = 0`; exact state and samples |
   | change of `a`, finite `j_max` | `|a(t) − a(s)| ≤ j_max (t − s)` | exact state, `s ≤ t <` end |
   | state where the phases end | within the solver's tolerance of the target (table below) | the end |
-  | state after the end, at `τ` past it | `a = af`, `v = vf + af τ`; in position control `p = pf + vf τ + af τ²/2` | exact state |
+  | state after the end, at `τ` past it | `a = af`, `v = vf + af τ`; in position control `p = pf + vf τ + af τ²/2` | `t > 0`, exact state |
   | samples after the end | `a = af`; if `af = 0`, `v = vf`; if also `vf = 0`, in position control, `p = pf` | `t > 0` |
 
   A sample is the exact state rounded toward zero, so it keeps every bound on a magnitude as it is. Each solver's own
@@ -65,7 +85,7 @@ binary64 number; otherwise the input goes to the next row that applies.
   | `velocity` | `a_max` | `a`: see below; `v`: `2⁻⁵¹ |vf − v0| + 2⁻¹⁰⁷⁴ a_max` |
   | `scurve` | `a_max (1 + 2⁻⁵⁰)` | `a`: 0; `v`: under `2⁻⁴⁹ |vf − v0| + 2⁻⁹⁰⁰` |
   | `velocity_state` | `A (1 + 2⁻⁵¹)` | `a`: `2⁻⁵¹ A`; `v`: `4·2⁻⁵² A T + 8·2⁻¹⁰⁷⁴ max(1, A)` |
-  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `10⁻⁸` or under `12·2⁻⁵³ |pf − p0|` |
+  | `position` | `a_max`, `v_max (1 + 10·2⁻⁵³)` | `v`: 0; `p`: under `2⁻⁶⁴` or under `12·2⁻⁵³ |pf − p0|` |
   | `position_state` | `a_max`, `V (1 + 2⁻⁵¹)` | `v`: `2⁻⁵¹ V`; `p`: `4·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
   | `position_jerk` | `a_max (1 + 5·2⁻⁵³)`, `v_max (1 + 5·2⁻⁵³)` | `a`, `v`: 0; `p`: under `10⁻⁸` or under `8·2⁻⁵³ |pf − p0|` |
   | `position_jerk_state` | `A (1 + 2⁻⁵¹)`, `V (1 + 2⁻⁵¹)` | `a`: 0; `v`: `8·2⁻⁵² V + 10⁷·2⁻¹⁰⁷⁴ max(1, V)`; `p`: `8·2⁻⁵² V T + 8·2⁻¹⁰⁷⁴ max(1, V)` |
@@ -105,6 +125,17 @@ binary64 number; otherwise the input goes to the next row that applies.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
+- **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
+  trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so
+  `duration`, can be negative.
+- **The `7000 s` bound is not sharp on one row.** An `ErrorTrajectoryDuration` from the `position_jerk_state` row
+  means that the least time is above `7000 s`, or that it is not and the phases that the solver built for it,
+  rounded to binary64, sum to more than `7000 s`. The second happens only for a least time within a relative
+  `2⁻⁵²` (about `1.6·10⁻¹² s`) below `7000 s`. The contract names those phases (`SolvedAny … none` in
+  [`position_jerk_state`](../rattle/position_jerk_state/specs/Lib.antt)), so no other move can be refused for its
+  duration, and none from rest to rest. Making the bound sharp would mean returning phases that sum to at most
+  `7000 s` there, which the solver's searches do not do. On the other rows the error means that the least time, under the limits that the
+  solver was given, is above `7000 s`.
 
 ## The input
 
@@ -345,8 +376,8 @@ structural range is rejected with `ErrorInvalidInput`; a valid input whose least
 `t_min > 7e3`, is `ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and the old duration cap `1e13` are replaced. This accepted range is
-this repository's own specification. No binary exists for this library yet; the existing one-axis binaries take these limits and this
-duration cap under their own specs.
+this repository's own specification. The first version of the library and the one-axis binaries
+take these limits and this duration cap; the binaries have their own specs.
 
 ## Checking input without planning
 

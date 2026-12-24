@@ -1,0 +1,55 @@
+-- What the clauses of `velocity` leave open. The answers of `fastest` are fixed word by word, so no wrong answer meets
+-- them. Those of `with_duration` are fixed whenever the exact acceleration is within the limits. A refusal and an
+-- answer never both meet the clauses, at or near 7000 s or anywhere else, and `run_case` calls an input invalid
+-- exactly when it is.
+from Rattle.velocity.specs use
+    Agrees, Answer, Evenly, Fastest, Feasible, Full, Refused, Steady, Timed, Valid, horizon, t_star
+from Rattle.velocity.types use motion-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, Ok, Result
+from reals.Rational.Rat use ◌≤◌
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub fastest-settled : (v0 vf hi lo : Float) (r s : Result (Float × Float) motion-Error)
+    → Fastest v0 vf hi lo r → Full v0 vf hi lo r → Fastest v0 vf hi lo s → Full v0 vf hi lo s → r ≡ s
+fastest-settled v0 vf hi lo (Ok (a, t)) (Ok (b, u)) p f q g =
+    λ i. Ok ((f.0 ∙ sym g.0) i, (p.5.0 ∙ sym q.5.0) i)
+fastest-settled v0 vf hi lo (Ok (a, t)) (Err e) p f q g = absurd (q.lower.1 p.6)
+fastest-settled v0 vf hi lo (Err e) (Ok (b, u)) p f q g = absurd (p.lower.1 q.6)
+fastest-settled v0 vf hi lo (Err e) (Err d) p f q g = ap Err (p.lower.0 ∙ sym q.lower.0)
+
+pub timed-settled : (t v0 vf hi lo : Float) (r s : Result (Option (Float × Float)) motion-Error)
+    → Feasible t v0 vf hi lo
+    → Timed t v0 vf hi lo r → Evenly t v0 vf r → Timed t v0 vf hi lo s → Evenly t v0 vf s → r ≡ s
+timed-settled t v0 vf hi lo (Ok (some (a, x))) (Ok (some (b, y))) can p f q g =
+    λ i. Ok (some ((f.0 ∙ sym g.0) i, (p.1.2 ∙ sym q.1.2) i))
+timed-settled t v0 vf hi lo (Ok none) (Ok found) can p f q g = absurd (p.2 can)
+timed-settled t v0 vf hi lo (Ok (some x)) (Ok none) can p f q g = absurd (q.2 can)
+timed-settled t v0 vf hi lo (Ok found) (Err e) can p f q g = absurd (q.1 p.0)
+timed-settled t v0 vf hi lo (Err e) (Ok found) can p f q g = absurd (p.1 q.0)
+timed-settled t v0 vf hi lo (Err e) (Err d) can p f q g = ap Err (p.0 ∙ sym q.0)
+
+-- A move of at most 7000 s is never refused, up to and including 7000 s itself.
+pub no-false-refusal : (v0 vf hi lo : Float) (e : motion-Error) → t_star v0 vf hi lo ≤ horizon
+    → Refused v0 vf hi lo e → ⊥
+no-false-refusal v0 vf hi lo e short refused = refused.1 short
+
+-- An invalid input (NaN, an infinity, a limit out of range) has one answer, and a valid one is never called invalid.
+pub invalid-settled : (fixed : Bool) (v0 vf hi lo t : Float) (r : Result (Option (Float × Float)) motion-Error)
+    → ¬ (Valid fixed v0 vf hi lo t) → Answer fixed v0 vf hi lo t r → r ≡ Err InvalidInput
+invalid-settled fixed v0 vf hi lo t (Ok found) bad h = absurd (bad h.0)
+invalid-settled fixed v0 vf hi lo t (Err InvalidInput) bad h = refl
+invalid-settled fixed v0 vf hi lo t (Err TrajectoryDuration) bad h = absurd (bad h.lower.0)
+
+pub valid-settled : (fixed : Bool) (v0 vf hi lo t : Float)
+    → Valid fixed v0 vf hi lo t → Answer fixed v0 vf hi lo t (Err InvalidInput) → ⊥
+valid-settled fixed v0 vf hi lo t good h = h.lower good
+
+-- The fastest answer of `run_case` is fixed as well.
+pub run-settled : (v0 vf hi lo t : Float) (p q : Float × Float)
+    → Answer false v0 vf hi lo t (Ok (some p)) → Steady false v0 vf hi lo t (Ok (some p))
+    → Answer false v0 vf hi lo t (Ok (some q)) → Steady false v0 vf hi lo t (Ok (some q)) → p ≡ q
+run-settled v0 vf hi lo t (a, x) (b, y) h f k g =
+    λ i. ((f.0 ∙ sym g.0) i, (h.1.5.0 ∙ sym k.1.5.0) i)

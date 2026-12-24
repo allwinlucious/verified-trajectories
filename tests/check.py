@@ -24,7 +24,7 @@ from common import (
     A_TOL, DECIMAL, END_TOL, EPS, EPS_STATE, ERRORS, ETA, ETA_STATE, INVALID,
     KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
     PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
+    POSITION_FLOOR, POSITION_MARGIN, POSITION_PEAK, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
     RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
     T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
@@ -118,6 +118,16 @@ def scurve_result(case, status, fields):
     require(end == case[0] + (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
+    if change and not requested:
+        require(abs(k) == j_max, "not at the full jerk")
+        require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "end error above 10 roundings of the change")
+    elif change:
+        ramp = min(requested / 2, a_max / j_max)
+        require(abs(r - ramp) <= U * ramp, "ramp is not the longest one")
+        ideal = change / (r * (t-r))
+        low, high = float(ideal * (1 - 4*U)), float(ideal * (1 + 4*U))
+        require(low <= abs(k) <= high or (abs(k) == j_max and j_max <= high) or (k in (1e-300, -1e-300) and low == 0),
+                "jerk is not the one that makes the change")
 
 
 def position_result(case, status, fields):
@@ -142,7 +152,7 @@ def position_result(case, status, fields):
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
     require(0 <= k <= a_max, "acceleration over limit")
     require(k*r <= POSITION_PEAK * v_max, "peak over limit")
-    require(abs(k*r*(t-r) - d) < max(END_TOL, 12*U*d), "profile misses its target")
+    require(abs(k*r*(t-r) - d) < max(POSITION_FLOOR, 12*U*d), "profile misses its target")
     ft, fr, fk, _, _ = fields
     require(end == (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
@@ -165,11 +175,11 @@ def position_jerk_result(case, status, fields):
     require(peak_a <= PJERK_PEAK*a_max, "peak acceleration over limit")
     require(peak_v <= PJERK_PEAK*v_max, "peak velocity over limit")
     require(distance != 0 or (r == h == c == k == 0), "invalid stationary profile")
-    require(abs(peak_v*(2*r+h+c) - distance) < max(END_TOL, 8*U*distance), "profile misses its target")
     fr, fh, fc, fk, *_ = fields
     require(x_end == ((fk*fr)*(fr+fh))*((2*fr+fh)+fc) and v_end == a_end == 0,
             "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_position_jerk_time(probe, distance, v_max, a_max, j_max))
+    require(abs(peak_v*(2*r+h+c) - distance) <= 8*U*distance, "profile misses its target")
 
 
 def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
@@ -211,6 +221,17 @@ def brake_result(case, status, fields):
             "profile misses rest")
     require(tuple(fields[8:]) == reported, "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
+
+
+def brake_stops(case, status, fields):
+    """The clause `stops` of rattle/brake: at rest relative to this stop, not to the limits."""
+    if status != "ok":
+        return
+    v0, a0, limit, jerk, v_max = map(Q, case)
+    _, v, a, _ = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max, slack=0)
+    first = a0 + Q(fields[1])*Q(fields[0])
+    require(abs(v) <= 75*U*(abs(v0) + a0*a0/(2*jerk)) + 2*ETA
+            and abs(a) <= 12*U*(abs(a0) + abs(first)) + 2*ETA*jerk, "profile misses rest for its size")
 
 
 def position_jerk_state_result(case, status, fields):
@@ -255,11 +276,31 @@ def position_jerk_state_result(case, status, fields):
     v_tol, p_tol = position_jerk_state_tolerances(t, v_max)
     require(abs(v - vf) <= v_tol, "profile misses its target velocity")
     require(abs(p - d) <= p_tol, "profile misses its target position")
+    # The clause `arrives`: the same against the speeds of the move, not the limit.
+    speed = max(abs(v0), abs(vf), abs(v0 + k*r1*(r1 + h1)))
+    require(abs(v - vf) <= 16*U*speed + Q(1, 2**1000), "profile misses its target for its size")
+    close = abs(p - d) <= 16*U*speed*t + Q(1, 2**1000)
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
     lo, hi = sorted((v0, vf))
-    return check_least(t, d, p_tol, lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
+    kind = check_least(t, d, p_tol, lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
                        lambda e: direct_side(e, lo, hi, a_max, j_max),
                        lambda probe: compare_ramp_time(probe, hi - lo, a_max, j_max), ETA_STATE, EPS_STATE)
+    # Next to a jump of the least time the clause holds for the displacement that was solved, not for d.
+    require(close or kind == "nearby", "profile misses its target for its size")
+    return kind
+
+
+def rounded_down_tolerances(first, rate, durations):
+    """End errors of a ramp, hold and ramp back whose exact times were each rounded down to binary64.
+
+    `first` is the initial acceleration and `rate` the jerk (or velocity and acceleration, one order lower).
+    """
+    lost = [Q(d)/2**52 + ETA for d in durations]
+    small = abs(rate)*(lost[0] + lost[2])
+    peak = max(abs(first), abs(first + rate*Q(durations[0]))) + small
+    after = abs(first + rate*(Q(durations[0]) - Q(durations[2])))
+    time = sum(map(Q, durations)) + sum(lost)
+    return small, max(peak, after + small)*sum(lost) + abs(rate)*lost[0]*time
 
 
 def velocity_state_result(case, status, fields):
@@ -277,10 +318,16 @@ def velocity_state_result(case, status, fields):
     require(v0 != vf or a0 != af or t == 0, "invalid stationary profile")
     a_tol, v_tol = velocity_state_tolerances(t, limit)
     require(abs(v-vf) <= v_tol and abs(a-af) <= a_tol, "profile misses its target")
+    aside = v_tol  # how far another target may lie, next to a jump of T*
+    a_tol, v_tol = rounded_down_tolerances(a0, Q(k), (d1, d2, d3))
+    require(abs(a-af) <= a_tol, "profile misses its target for its size")
+    close = abs(v-vf) <= v_tol
     require(fields[4:] == reported, "incorrect reported endpoint")
-    return check_least(t, vf - v0, v_tol, lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
+    kind = check_least(t, vf - v0, aside, lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
                        lambda e: ramp_side(e, a0, af, jerk), lambda probe: cmp(jerk*probe, abs(af - a0)),
                        3*ETA, Q(1, 2**52))
+    require(close or kind == "nearby", "profile misses its target for its size")
+    return kind
 
 
 def position_state_result(case, status, fields):
@@ -298,10 +345,16 @@ def position_state_result(case, status, fields):
     require(disp != 0 or v0 != vf or t == 0, "invalid stationary profile")
     v_tol, p_tol = position_state_tolerances(t, v_max)
     require(abs(pos-disp) <= p_tol and abs(vel-vf) <= v_tol, "profile misses its target")
+    aside = p_tol  # how far another target may lie, next to a jump of T*
+    v_tol, p_tol = rounded_down_tolerances(v0, Q(k), (d1, d2, d3))
+    require(abs(vel-vf) <= v_tol, "profile misses its target for its size")
+    close = abs(pos-disp) <= p_tol
     require(fields[4:] == reported, "incorrect reported endpoint")
-    return check_least(t, disp, p_tol, lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
+    kind = check_least(t, disp, aside, lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
                        lambda e: ramp_side(e, v0, vf, a_max), lambda probe: cmp(a_max*probe, abs(vf - v0)),
                        3*ETA, Q(1, 2**52))
+    require(close or kind == "nearby", "profile misses its target for its size")
+    return kind
 
 
 def position_jerk_general_result(case, status, fields):
@@ -378,22 +431,41 @@ def read_velocity_cases(path):
 
 
 def read_velocity_results(path, cases, ruckig):
+    if not ruckig:
+        return read_velocity_output(path, cases)
     out = {}
-    for _, (i, status, *tokens) in rows(path, skip_input_comments=True):
-        require(len(tokens) == 3, f"{path} ({i}): incorrect output width")
-        require(i in cases, f"{path} ({i}): unexpected result ID")
-        require(i not in out, f"{path} ({i}): duplicate result ID")
-        if not ruckig and status not in ("ok", "none", *ERRORS):
-            raise ValueError(f"unknown status {status!r} for case {i}")
-        t, a, v_end = map(float, tokens) if ruckig else numbers(tokens)
-        if ruckig:
-            ok = int(status) >= 0
-            kind, *_, t_f = cases[i]
-            if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
-                ok = False
-            out[i] = (ok, t, a, v_end, int(status))
-        else:
-            out[i] = (status == "ok", t, a, v_end, None, status)
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        i, status, t, a, v_end = line.split()
+        t, a, v_end = float(t), float(a), float(v_end)
+        ok = int(status) >= 0
+        kind, *_, t_f = cases[i]
+        if ok and kind == "with_duration" and abs(t - t_f) > 1e-12 * t_f:
+            ok = False
+        out[i] = (ok, t, a, v_end, int(status))
+    return out
+
+
+def read_velocity_output(path, cases):
+    """The binary's rows: known IDs, one each, finite numbers, zeros in a refusal and the endpoint it computes."""
+    out = {}
+    for lineno, (i, *tokens) in rows(path):
+        try:
+            require(i in cases, "unexpected result ID")
+            require(i not in out, "duplicate result ID")
+            require(len(tokens) == 4, "incorrect output width")
+            status = tokens[0]
+            require(status in ("ok", "none", *ERRORS), f"unknown status {status!r}")
+            t, a, v_end = numbers(tokens[1:])
+            if status == "ok":
+                # The same two binary64 operations as in rattle/velocity/src/main.rt.
+                require(v_end == cases[i][1] + a * t, "incorrect reported endpoint")
+            else:
+                require(not any((t, a, v_end)), "nonzero number in a refusal")
+        except ValueError as error:
+            raise ValueError(f"{path}:{lineno} ({i}): {error}") from error
+        out[i] = (status == "ok", t, a, v_end, None, status)
     return out
 
 
@@ -513,6 +585,7 @@ def velocity_markdown(name, r, worst_opt, n_cases):
 
 def check_velocity_file(cases_path, results_path, ruckig, name="Implementation"):
     cases = read_velocity_cases(cases_path)
+    require(bool(cases), f"{cases_path}: no cases")
     report, worst = check_velocity_results(cases, read_velocity_results(results_path, cases, ruckig))
     return report, worst, len(cases), velocity_markdown(name, report, worst, len(cases))
 
@@ -567,7 +640,7 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
         check_item(peak, over <= 4 * ULP * v_max, i, f"peak={v_peak!r}")
         if ts > 0:
             ulps = float(abs(Decimal(t) - ts) / ts) / ULP
-            worst = max(worst, (ulps, i))
+            worst = max(worst, (ulps, i), key=lambda pair: pair[0])
             check_item(f"|T − T*| ≤ {4} ulp · T*", ulps <= 4, i, f"{ulps:.2f} ulp")
     spec = "position-1dof.md" if problem == "position" else "jerk-velocity-1dof.md"
     lines = [f"# {name} against spec/{spec}", "", f"{len(cases)} cases, {skipped} outside "
@@ -1462,7 +1535,21 @@ STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
 ORACLE_PROGRAMS = STRICT_PROGRAMS + ("sync", "position_state_feasible")
 
 
+def matched(cases_path, results_path):
+    """Requires cases, exactly one result for each, and finite numbers in every motion that Ruckig returned."""
+    with open(cases_path) as case_file, open(results_path) as result_file:
+        cases, results = parse_rows(case_file), parse_rows(result_file)
+    require(bool(cases), f"{cases_path}: no cases")
+    odd = sorted(cases.keys() ^ results.keys())
+    require(not odd, f"{results_path}: {len(odd)} missing or unknown result(s), first ID {odd[0] if odd else ''}")
+    for key, (code, *fields) in results.items():
+        require(int(code) < 0 or all(math.isfinite(float(x)) for x in fields), f"{results_path}: {key}: nonfinite number")
+
+
 def main(argv=None):
+    if not __debug__:
+        print("check.py uses assert in its self-tests: run it without -O", file=sys.stderr)
+        return 2
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "selftest":
         if len(argv) != 2 or argv[1] not in SELFTESTS:
@@ -1499,6 +1586,7 @@ def main(argv=None):
         if program not in ORACLE_PROGRAMS:
             print(f"{args.program}: no Ruckig comparison", file=sys.stderr)
             return 2
+        matched(args.cases, args.results)
         if program == "velocity":
             report, worst, count, text = check_velocity_file(args.cases, args.results, True, args.name)
             if args.report:
