@@ -357,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:239-251](../rattle/brake/specs/Lib.antt#L239-L251)
+[rattle/brake/specs/Lib.antt:257-269](../rattle/brake/specs/Lib.antt#L257-L269)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -693,7 +693,7 @@ the exact tests of the search decide whether this least time is at most t
 row. `Follows` drives the row's phases one after the other from the start
 and bounds acceleration and speed at every instant.
 
-[rattle/position_jerk_general/specs/Contract.antt:57-76](../rattle/position_jerk_general/specs/Contract.antt#L57-L76)
+[rattle/position_jerk_general/specs/Contract.antt:57-61](../rattle/position_jerk_general/specs/Contract.antt#L57-L61)
 
 ```antt
 abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
@@ -701,7 +701,11 @@ Safe d u b w f v a j (t, row) =
     (𝟘 ≤ real (value row.4))
     × ((i : ℝ) → j * i ≡ 𝟙
       → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
+```
 
+[rattle/position_jerk_general/specs/Contract.antt:84-97](../rattle/position_jerk_general/specs/Contract.antt#L84-L97)
+
+```antt
 -- 7000 s, above which a least time is refused.
 abbrev pub longest : ℝ
 longest = rat (7000 // 1)
