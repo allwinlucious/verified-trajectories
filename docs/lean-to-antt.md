@@ -718,7 +718,7 @@ abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
 TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)
 ```
 
-[rattle/position_jerk_general/src/check.rt:145-148](../rattle/position_jerk_general/src/check.rt#L145-L148)
+[rattle/position_jerk_general/src/check.rt:177-180](../rattle/position_jerk_general/src/check.rt#L177-L180)
 
 ```rt
 pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)

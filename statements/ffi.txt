@@ -84,7 +84,9 @@ ghost { from RattleTriples.Tests use T };
 
 == rattle/position_jerk_general/src/check.rt
 #![dialect(Rattle)]
+use ramps::near::{ self, N };
 use ramps::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
+ghost { from Rattle.ramps.specs use Known };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/position_jerk_state/src/check.rt
@@ -3020,7 +3022,31 @@ TooLong d b c a j =
   × IsLeast d b c a j best
   × (rat (7000 // 1) < best)
 
+== rattle/ramps/specs/Exact.antt
+from native.Rat use den, num_down, num_up
+from RattleGenerated.Prelude use ℕ
+pub from reals.Rational.Rat use ℚ
+from reals.Rational.Rat use ◌//◌, ◌-◌ as ◌⊟◌
+from RattleOwnership.Formula use Definition, ftrue
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from std.Option use none
+abbrev pub read : Model → ℚ
+read m =
+  (number_of (left_of m) // number_of (right_of (right_of m))) ⊟ (number_of (left_of (right_of m)) // number_of
+  (right_of (right_of m)))
+abbrev pub written : ℚ → Model
+written x =
+  pair (number (num_up x)) (pair (number (num_down x)) (number (den x)))
+abbrev pub owns_nothing { 𝓁 } : Definition { 𝓁 }
+owns_nothing =
+  record { owned =
+  λ _ _. ftrue; lent =
+  λ _ _ _. ftrue; pinned =
+  none }
+
 == rattle/ramps/specs/Lib.antt
+pub mod Exact
+pub from Rattle.ramps.specs.Exact use owns_nothing, read
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
@@ -3141,6 +3167,34 @@ abbrev pub Within : ℕ → ℕ → Type 0
 Within x a =
   (Q.neg (value a) ≼ value x)
   × (value x ≼ value a)
+abbrev pub two : ℕ → ℚ
+two n =
+  (2 ^ n) // 1
+unfoldable pub Close : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Close s m u v k x =
+  (signed s (m // 1) ⊠ two u ⊟ (k // 1) ⊠ two u ≼ x ⊠ two v)
+  × (x ⊠ two v ≼ signed s (m // 1) ⊠ two u ⊞ (k // 1) ⊠ two u)
+abbrev pub Near : Bool → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Near s m u v k x =
+  k < 2 ^ 126 → Close s m u v k x
+abbrev pub Within_two : ℕ → ℕ → ℕ → ℕ → Type 0
+Within_two x s q r =
+  (q * 2 ^ s ≤ x)
+  × (x ≤ (q + r) * 2 ^ s)
+abbrev pub Known : { A : Type 0 } → Option A → A → Type 0
+Known r x =
+  (r ≡ none)
+  ⊎ (r ≡ some x)
+abbrev pub Parts : Bool → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℚ → Type 0
+Parts s a i t b j d u v x =
+  (p : ℚ)
+  × (q : ℚ)
+  × (x ≡ p ⊞ q)
+  × (i < 2 ^ 126 → Close s (a * 2 ^ d) u v (i * 2 ^ d) p)
+  × Near t b u v j q
+abbrev pub Each : { A : Type 0 } → Option A → (A → Type 0) → Type 0
+Each { A } r P =
+  (x : A) → r ≡ some x → P x
 
 == rattle/scurve/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
