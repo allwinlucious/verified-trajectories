@@ -19,6 +19,7 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 | The same five, `tests/stress.py` seed 140, extended checker | 1,096,800 | 0 |
 | `velocity_state position_state position_jerk_state`, aimed (`tests/stress_states.py`) | 2,200,529 | 0 |
 | The same three, targets around the jump of `T*` | 782,300 | 0 |
+| `multi_axis`, aimed (`tests/stress_multi_axis.py`) and mixed | 405,412 | 0 |
 
 ## Found
 
@@ -69,10 +70,22 @@ joined `//ffi:motion_shared`. Every binary tested below is byte-identical to the
 12. **Ruckig fails where these solvers answer:** 40,467 aimed cases, for example `pjstate 0.6245 0.8 0.5 0.8 0.8 1.3`
     (error -110), and it crashes on `pjstate 286.8125069609106 0.234375 10.796875 10.796875 0.40625 0.015625`.
 
+13. **`multi_axis` checker, three gaps closed.** It accepted a still axis with a jerk or a `-0.0`, a common duration up to
+    `7000 (1 + 2^-52)`, and times that differ in the sign of zero. The contract rules these out; the binary never did it.
+14. **`multi_axis` is 25 to 450 times slower than Ruckig**, natively (minimum of five runs on a busy PC; Ruckig's figure
+    includes setup and printing): 0.14 ms for 1 axis against 3.7 us, 1.3 ms for 7 against 18 us, 6.6 ms for 30 against
+    35 us. Slowest input found: `together` with the axis `1e-323 8 9 8e8`, 0.57 ms. At least 97 % of the time is in the
+    word-by-word bisections of `rattle/multi_axis/src/solve.rt` (`first`, `last`), also for the slowest axis, whose
+    answer is its input.
+15. **`multi_axis` against Ruckig, 194,236 comparisons:** the same time in 154,566; Ruckig gives no answer in 5,392
+    (`0.006 0.3 0.3 3` is an ordinary one); it is quicker in 2,713, always by leaving an axis at its start. It alone
+    answers 12,712, all with a least time above 7000 s or limits outside the range. `straight` refuses some moves inside
+    the documented rounding band at 7000 s.
+
 ## Not done
 
 - **Unfinished, on the local branch `pc/stress-wip`, not reviewed, results not claimed:** aimed stress of the
-  general solver, `multi_axis` and the library, its C and Python interfaces, and a change to
+  general solver and the library, its C and Python interfaces, and a change to
   `rattle/` (big-number code, estimates, sampling) that aims to remove the slow outliers. That change touches proof files
   and has not been confirmed here to build, prove or keep the answers.
 - Findings 3 and 4 are not fixed, and the spec does not list finding 3 yet.

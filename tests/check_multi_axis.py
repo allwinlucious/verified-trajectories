@@ -132,13 +132,17 @@ def check_answer(mode, axes, profiles):
         duration = 4 * r + 2 * h + c
         assert duration <= T_HI * (1 + 2 * U) + ETA, where + "longer than 7000 s"
         durations.append(duration)
+    # The contract compares binary64 values, so 0.0 and -0.0 are different here.
     if mode == "straight":
-        assert len({tuple(profile[:3]) for profile in profiles}) == 1, "the times differ"
+        assert len({tuple(map(float.hex, profile[:3])) for profile in profiles}) == 1, "the times differ"
         problems = [line(axes)] if line(axes) else []
     else:
-        moving = [t for t, axis in zip(durations, axes) if t > 0]
-        assert all(t > 0 or abs(Q(axis[0])) <= short for t, axis in zip(durations, axes)), "an axis stays behind"
+        # An axis stays still only with the profile (0, 0, 0, 0). Any other one lasts the common duration T <= 7000 s.
+        still = [set(map(float.hex, profile)) == {(0.0).hex()} for profile in profiles]
+        moving = [t for t, stays in zip(durations, still) if not stays]
+        assert all(abs(Q(axis[0])) <= short for axis, stays in zip(axes, still) if stays), "an axis stays behind"
         assert not moving or max(moving) <= (1 + 2 * U) * min(moving) + ETA, "no common duration"
+        assert not moving or min(moving) <= T_HI, "the common duration is longer than 7000 s"
         problems = [(abs(Q(d)), Q(v), Q(a), Q(j)) for d, v, a, j in axes if d != 0]
     slowest = max(durations)
     best = (slowest - ETA) / FACTOR
