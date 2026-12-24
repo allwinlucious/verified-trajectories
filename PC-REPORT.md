@@ -53,7 +53,7 @@ none; it is far below what a machine can notice. Every other wrong answer tried 
 | position_jerk | false refusals, slower motions, limits, wrong direction, ramp swapped with hold or cruise |
 | multi_axis | false refusals, slower motions, a joint over its limit, and joints missing, extra or swapped; `together` has no slack at 7000 s, `straight` only the 1.6e-12 s of the spec |
 | velocity_state, position_state, position_jerk_general | exactly one result per input meets the contract |
-| position_jerk_state | one result per input, except a hold of at most 2⁻⁵⁰ of its rise, and two ways to write a direct ramp |
+| position_jerk_state | one result per input and sign, word for word (since the merge with #72); a direct ramp can be written with either sign |
 
 What is still open or loose. In the first two, every limit and target holds:
 
@@ -76,9 +76,29 @@ What is still open or loose. In the first two, every limit and target holds:
   names and the two headers of multi_axis that gained `#[total]`.
 - `tests/check_multi_axis.py` keeps main's `require` (no `assert`) and the stricter bounds of this branch.
 
+## Merge with main (64913fc, with #72)
+
+Both sides had strengthened the same contracts. The stronger statement was kept each time, and no clause of either side is gone:
+against main, `statements/` loses only import lines that gained names; against this branch, only the looser forms that #72
+replaced.
+
+| Contract | From #72 | From this branch | Result |
+|---|---|---|---|
+| multi_axis | an axis with no distance stays still, so no distance lasts 0 s | `arrives`: an axis that takes no time has no distance; end error relative to its own move | both; `#[total]` was the same on both sides |
+| position_jerk_state, `optimal` | a duration refusal names the phases (`SolvedAny … none`); each hold is fixed exactly (`RampPicked`, `Settled`) | `rounded`, `arrives` | both |
+| velocity_state, position_state, position_jerk_general | an infinite or NaN word is never `Within` a bound | `exact`, `pinned`, `found`, `precise` | both |
+| motion, ffi, position, ramps | main's changes | none | main's |
+
+- New from the two together: two answers of position_jerk_state with the same sign are the same words
+  (`rattle/position_jerk_state/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
+- The attack `refusing` (a move of exactly 7000 s) no longer meets `optimal`. It is now proved against the earlier promise,
+  kept in `tests/attacks/position_jerk_state/specs/`, and proved to break both `optimal` and `rounded`.
+- The two sleeping programs of multi_axis still meet `answer` with the changes of #72. Only `arrives` refuses them.
+- All 12 programs print the same bytes as before this merge on the test cases below.
+
 ## Tests
 
-Full check of the merged code, natively in Docker:
+Full check of the code merged with 64913fc, natively in Docker:
 
 - `bazel build //...` (15 crates and their programs), all nine attack packages, and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.
@@ -88,7 +108,8 @@ Full check of the merged code, natively in Docker:
 - multi_axis 4,040 cases, fixed_duration 6,000 cases, moving_axes with the comparison to Ruckig: no failures.
 - The shared library against Ruckig's durations (`tests/check_library.py`), the Python, C++ and Rust examples, and the check for
   malformed rows: no failures.
-- All unit tests pass, `test_benchmark.py` included, which main fixed for native machines.
+- The forged words of #72 (`tests/check_library_words.py`, 711 checks): no failures.
+- All unit tests pass.
 - Not run here: main's release packaging (`tools/release.py`), the CI script's own test and the Lean proofs.
 
 The checkers had the same loose tolerances as the contracts for position_jerk, multi_axis, brake, scurve and the
@@ -102,11 +123,11 @@ moving-state solvers; they now also check against the move itself.
 - position_jerk_general: for a very short move with large end accelerations, the error `precise` allows can be large next to
   the move. Only `found`, which is as complex as the program, fixes the answer there.
 - motion's contract does not pass the new promises on: `RestKeeps` in rattle/motion/specs/Lib.antt keeps the 1e-8 floor.
-  No attack was written; motion and position are left to the other agent.
+  #72 did not change this. No attack was written.
 
 ## Not done
 
 - Hold swapped with cruise in position_jerk was checked by reading only.
-- motion and position were not attacked (left to the other agent).
+- motion and position were not attacked here; #72 holds the other session's fixes to them.
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
 - fixed_duration and moving_axes, new in main, were not attacked.

@@ -1,9 +1,10 @@
 -- Refusing a move that takes exactly 7000 s: allowed by the contract at commit f71432f, and refused by `rounded`.
 use Rattle.position_jerk_state.specs as S
+from Rattle.attack_position_jerk_state.specs use Earlier
 from Rattle.position_jerk_state.specs use F, Profile, value
 from Rattle.position_jerk_state.specs.Motion use Moves, Segment
-from Rattle.position_jerk_state.types use TrajectoryDuration
-from RattleGenerated.Prelude use Err, Ok, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+from Rattle.position_jerk_state.types use InvalidInput, TrajectoryDuration, check-Error
+from RattleGenerated.Prelude use Err, Ok, Result, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
 from native.Bool use ltb-eq-true_iff
 from native.Nat use mul-le-mul_right
 from RattleFloats.Proofs.Fractions use //_le_iff, zero-//
@@ -94,7 +95,7 @@ unfolding Q.leb ◌//◌
 past h = ≤→leb _ _ (rat_reflects _ _ h)
 
 at_input : (a j : ℕ) (p : Profile) → S.Answer seven one one one a j (Ok p)
-    → S.Answer seven one one one a j (Err TrajectoryDuration)
+    → Earlier seven one one one a j (Err TrajectoryDuration)
 at_input a j p (inputs, _, (best, least, short, near)) =
     let a0 : 𝟘 ≤ F a = lin (rat_mono _ _ inputs.1.0) (reify atom) unfold follows in tt in
     let a9 : F a ≤ rat (1000000000 // 1) = rat_mono _ _ (q_total _ _ inputs.1.1) in
@@ -106,8 +107,14 @@ at_input a j p (inputs, _, (best, least, short, near)) =
         (lin (low & short) (reify atom) unfold follows in tt))))
 
 pub refused : (d v0 vf v a j : ℕ) (p : Profile) → d ≡ seven → v0 ≡ one → vf ≡ one → v ≡ one
-    → S.Answer d v0 vf v a j (Ok p) → S.Answer d v0 vf v a j (Err TrajectoryDuration)
+    → S.Answer d v0 vf v a j (Ok p) → Earlier d v0 vf v a j (Err TrajectoryDuration)
 refused d v0 vf v a j p ed e0 ef ev = rw (ed, e0, ef, ev) (at_input a j p)
+
+-- Every other answer is the right one, and keeps the earlier promise too.
+pub earlier : (d v0 vf v a j : ℕ) (r : Result Profile check-Error) → S.Answer d v0 vf v a j r → Earlier d v0 vf v a j r
+earlier d v0 vf v a j (Ok p) h = h
+earlier d v0 vf v a j (Err InvalidInput) h = h
+earlier d v0 vf v a j (Err TrajectoryDuration) (inputs, (over, _)) = (inputs, over)
 
 -- What `rounded` says of the same refusal: the phases would be 0, 0, c, 0, 0 with c at most 7000 s.
 abbrev o : ℚ
@@ -140,6 +147,10 @@ positive n h t le =
 square_none : (x cap : ℚ) → cap ≡ o → o ⊞ (o ⊠ x ⊠ x) ≼ cap → x ⊠ x ≼ Q.𝟘
 square_none x cap ec le = qlin (le & q_le_of_eq _ _ ec) (reify qatom) unfold qfollows in tt
 
+not_small : S.small ≼ value 0 → ⊥
+unfolding Q.leb ◌//◌
+not_small h = ≤→leb _ _ h
+
 ramp_none : (cap : ℚ) (search : Bool) (r h : ℕ) → cap ≡ o → search ≡ false
     → S.RampPicked d7 o o o o cap search o r h → (r ≡ 0) × (h ≡ 0)
 unfolding Q.leb ◌//◌ ◌⊠◌
@@ -156,8 +167,7 @@ ramp_none cap search r h ec es (full, bj, rises, pick) =
     ] in
     (r0, elim pick [
       | inr (_, z) ↦ z
-      | inl (_, inr big) ↦ absurd (≤→leb _ _ (subst (λ z. S.small ≼ value z) r0 big))
-      | inl (_, inl at) ↦
+      | inl (_, at) ↦
         let f0 : full ≡ 0 = sym at ∙ r0 in
         elim bj.3 [
           | inl e ↦ absurd (omega)
@@ -224,8 +234,12 @@ refusal = elim [
           | inl (inl over) ↦ absurd (over (lin (of_≡ ramp) (reify atom) unfold follows in tt))
           | inl (inr lag) ↦ absurd (lag (lin (multiple (rat (o ⊟ o)) (of_≡ (still (o ⊟ o) same))
               & of_≡ (ap (rat {R = ℝ}) full_room)) (reify atom) unfold follows in tt))
-          | inr (_, (r1, h1, c, r2, h2), (cruise, (_, up, down)), late) ↦
-            let a = ramp_none cap search r1 h1 ec es up in
+          | inr (_, (r1, h1, c, r2, h2), (cruise, (h, up, down, settled)), late) ↦
+            let a = ramp_none cap search r1 h ec es up in
+            let held : h1 ≡ 0 = elim settled [
+              | inl (e, _) ↦ e ∙ a.1
+              | inr (_, normal, _, _, _) ↦ absurd (not_small (subst (λ z. S.small ≼ value z) a.0 normal))
+            ] in
             let b = ramp_none cap search r2 h2 ec es down in
             let zero = λ (n : ℕ) (e : n ≡ 0). q_le_of_eq _ _ (ap value e ∙ zero_is) in
             let cs : value c ≼ d7 = elim cruise.2 [
@@ -233,7 +247,7 @@ refusal = elim [
               | inr le ↦ qlin (rat_reflects Q.𝟘 (d7 ⊟ o ⊠ value c)
                   (lin (le & of_≡ flat) (reify atom) unfold follows in tt)) (reify qatom) unfold qfollows in tt
             ] in
-            absurd (late (qlin (cs & zero r1 a.0 & zero h1 a.1 & zero r2 b.0 & zero h2 b.1)
+            absurd (late (qlin (cs & zero r1 a.0 & zero h1 held & zero r2 b.0 & zero h2 b.1)
               (reify qatom) unfold qfollows in tt))
         ]
       | inr (inr (_, _, _, above, _)) ↦
@@ -261,3 +275,7 @@ pub not_rounded : S.Rounded seven one one one one one (Err TrajectoryDuration) �
 not_rounded h =
     refusal (subst (λ z. S.SolvedAny d7 z z z z z none) one_is
       (subst (λ z. S.SolvedAny z (value one) (value one) (value one) (value one) (value one) none) seven_is h))
+
+-- The clause `optimal` refuses it too, since it names the phases.
+pub not_answer : S.Answer seven one one one one one (Err TrajectoryDuration) → ⊥
+not_answer (_, (_, solved)) = not_rounded solved

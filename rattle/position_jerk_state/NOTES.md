@@ -15,13 +15,18 @@ reproduce the CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapez
 
 * `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
 * `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
-  or a time above 7000 s is within the duration error bound of T*.
+  or the phases that the solver built for the move, rounded to binary64, sum to more than 7000 s
+  (`specs.Refused`: `TooLong` and `SolvedAny … none`). Until 2026-12-24 the contract stated only `TooLong`, that
+  *some* time above 7000 s is within the duration error bound of T*. No phases are named there, so a solver
+  that refused every move with T* above `7000 (1 − 2⁻⁵²) s` satisfied it.
 * A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
 
 So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
-`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. In a search over 2,614 rest-to-rest
-moves with T* just under the cap, 547 were refused, the farthest `6.9e-13 s` below it. Parsing, printing and the
-diagnostic replay are outside the contract.
+`1.6e-12 s` under 7000 s may be refused when its phases add up to more. In a search over 2,614 rest-to-rest
+moves with T* just under the cap, 547 were refused, the farthest `6.9e-13 s` below it. Making it exact would mean returning
+phases that sum to at most 7000 s for every such move, which the searches do not do: a hold phase is the rounded
+remainder of the others, and the sum of the rounded phases can pass the exact total. Parsing, printing and the diagnostic
+replay are outside the contract.
 
 `specs.Arrived` bounds the end errors by the move itself: with s the largest of `|v0|`, `|vf|` and the returned peak
 speed, the final velocity error is at most `8·2⁻⁵²·s + 2⁻¹⁰⁰⁰` and the final position error at most
@@ -35,14 +40,13 @@ published.
 `specs.Answer` alone accepts wrong programs. One stands still for the optimal duration when the move is shorter than
 `8·2⁻⁵²·v_max·T`, because `Safe` measures the end errors by `v_max`. Another refuses a move of exactly 7000 s.
 [Both are proved](../../tests/attacks/position_jerk_state/src/lib.rt) against that clause, with the proofs that the new
-clauses refuse them.
+clauses refuse them. The second one meets only the `optimal` of before 2026-12-24: `specs.Refused` now names the phases too.
 
-`specs.Rounded` leaves almost nothing open. [Only.antt](proofs/Only.antt) proves that two profiles it admits for one input
-and one sign have the same rises and the same cruise. Only a hold after a rise that stops below the full acceleration may
-be either 0 or the last word that fits, and both are at most `2⁻⁵⁰` of that rise. With different signs the move is exactly
-the direct ramp, written as the first or as the second ramp. So no answer with swapped phases, a wrong sign or a changed
-rise meets the contract. `d = 0.011997719566449752, v0 = 0.41748065946839, vf = v_max = 0.6619832453755783,
-a_max = 20.888459535798678, j_max = 3.1126475227910513` has such a hold: 2.1e-16 s after a rise of 0.55 s.
+`specs.Rounded` leaves nothing open for one sign. [Only.antt](proofs/Only.antt) proves that two profiles it admits for one
+input and one sign are the same words. With different signs the move is exactly the direct ramp, written as the first or as
+the second ramp; then only a hold after a rise that stops below the full acceleration may differ, by at most `2⁻⁵⁰` of that
+rise. So no answer with swapped phases, a wrong sign or a changed rise meets the contract. This needs the exact
+`specs.RampPicked` and `specs.Settled`, which say when the floor on the velocity changes the first hold.
 
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
   acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final

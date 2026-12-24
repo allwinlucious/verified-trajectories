@@ -175,13 +175,32 @@ class PositionChecker(unittest.TestCase):
             for n in (-9, -8, 8, 9):
                 with self.subTest(d=d, n=n):
                     t = optimum * (1 + n * 2**-52)
-                    self.verify(d, v, 1, t, min(t/2, 0.5), 1,
-                                "float optimality bound" if abs(n) > 8 else None)
+                    self.optimal(t, d, v, abs(n) <= 8)
+                    if n > 0:  # a shorter one also misses its target
+                        r = min(t/2, 0.5)
+                        self.verify(d, v, 1, t, r, d / (r * (t - r)),
+                                    "float optimality bound" if n > 8 else None)
 
     def test_rejects_short_time_hidden_by_rounding_the_square_root(self):
         # T* is just above 1 but rounds to 1.
         t = 1 - 8 * 2**-52
-        self.verify(math.nextafter(0.25, 1), 1, 1, t, t/2, 1, "float optimality bound")
+        self.optimal(t, math.nextafter(0.25, 1), 1, False)
+
+    def optimal(self, t, d, v, within):
+        def compare(probe):
+            return compare_ramp_time(probe, Q(d), Q(v), Q(1))
+
+        if within:
+            check_optimal(Q(t), compare)
+        else:
+            with self.assertRaisesRegex(ValueError, "float optimality bound"):
+                check_optimal(Q(t), compare)
+
+    def test_a_small_move_must_move(self):
+        # All of these passed the former fixed 1e-8.
+        for d in (9e-9, 1e-12, 2**-63):
+            with self.subTest(d=d):
+                self.verify(d, 1, 1, 1, 0, 0, "profile misses its target", 1)
 
     def test_zero_distance_requires_zero_time_even_with_eta(self):
         self.verify(0, 1, 1, 0, 0, 0)

@@ -1,12 +1,12 @@
--- What `rounded` leaves open. Two profiles that it admits for the same input and the same sign have the same rises and
--- the same cruise. Only a hold after a rise that stops below the full acceleration may differ, and then both holds are
--- at most 2⁻⁵⁰ of that rise: rounding, no other motion. With different signs the move is the direct ramp exactly, and
--- the two are that one ramp, written as the first or as the second of the profile. The program does not use this; it
--- shows that no wrong program meets the contract.
+-- What `rounded` leaves open: nothing for one sign. Two profiles that it admits for the same input and the same sign are
+-- the same words. With different signs the move is the direct ramp exactly, and the two are that one ramp, written as the
+-- first or as the second of the profile; only a hold after a rise that stops below the full acceleration may then differ,
+-- and both holds are at most 2⁻⁵⁰ of that rise. The program does not use this; it shows that no wrong program meets the
+-- contract.
 from Rattle.position_jerk_state.specs use
-    Bdisp, Beyond, BracketLin, CruiseLast, D0real, F, holdAt, Inputs, Last, Out, Profile, RampPicked, Ramps, riseAt, small, Solved,
+    Bdisp, Beyond, BracketLin, CruiseLast, D0real, F, Floor, holdAt, Inputs, Last, Out, Profile, RampPicked, Ramps, riseAt, Settled, small, Solved,
     SolvedAny, top, value, Within, Words, words
-from Rattle.position_jerk_state.crate.proofs.Bridge use b_strict, d0_is, holdAt_is, limit, low, max_facts, riseAt_is
+from Rattle.position_jerk_state.crate.proofs.Bridge use b_strict, d0_is, Held, held_ramps, holdAt_is, limit, low, max_facts, riseAt_is
 from Rattle.position_jerk_state.crate.proofs.Peak use B, B_is, Choice, K_of, rise
 from Rattle.position_jerk_state.crate.proofs.Rad use d0_neg, qmax_of, qmax_of2, q_le_cases, rat_neg_q
 from Rattle.position_jerk_state.crate.proofs.Scurve use weak
@@ -134,7 +134,29 @@ mod _ (D V0 Vf A J : ℚ) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘 ≺ J) (cap : ℚ) (s
     zero_near : (r : ℕ) → r ≦ top → F 0 ≤ rat (1 // (2 ^ 50)) * F r
     zero_near r h = lin (of_≡ zero_word & word_nonneg r h) (reify atom) unfold follows in tt
 
-    pub one_ramp : (r h s k : ℕ) → RampPicked D V0 Vf A J cap search vi r h → RampPicked D V0 Vf A J cap search vi s k
+    -- The pick of a search is one rise and one hold.
+    pub one_pick : (r h s k : ℕ) → RampPicked D V0 Vf A J cap search vi r h → RampPicked D V0 Vf A J cap search vi s k
+        → (r ≡ s) × (h ≡ k)
+    one_pick r h s k (full, b, l, x) (full', b', l', y) =
+        let same : full' ≡ full = one_full _ _ b' b in
+        let l'' : Last D V0 Vf A J cap search (λ x. riseAt vi J x) 0 (full ⊕ 1) s =
+          subst (λ z. Last D V0 Vf A J cap search (λ x. riseAt vi J x) 0 (z ⊕ 1) s) same l' in
+        let e : r ≡ s = one_last crosses (riseAt vi J) rise_up (full ⊕ 1) r s omega l l'' in
+        let rt : r ≦ top = omega in
+        (e, elim x [
+          | inl (holds, at) ↦ elim y [
+              | inl (holds', _) ↦
+                one_last crosses (holdAt vi J r) (hold_up r rt) top h k omega holds
+                  (subst (λ z. Last D V0 Vf A J cap search (λ x. holdAt vi J z x) 0 top k) (sym e) holds')
+              | inr (less, _) ↦ absurd omega
+            ]
+          | inr (less, z) ↦ elim y [
+              | inl (_, at) ↦ absurd omega
+              | inr (_, z') ↦ z ∙ sym z'
+            ]
+        ])
+
+    pub one_ramp : (r h s k : ℕ) → Held D V0 Vf A J cap search vi r h → Held D V0 Vf A J cap search vi s k
         → (r ≡ s) × Near r h k
     one_ramp r h s k (full, b, l, x) (full', b', l', y) =
         let same : full' ≡ full = one_full _ _ b' b in
@@ -209,15 +231,50 @@ one_cruise D V0 Vf V A J v0 m n a b = elim (cases m n) [
             qlin (rises (m ⊕ 1) n omega omega ✕q v0) (reify qatom) unfold qfollows in tt in
           far (lin (near & rat_mono _ _ less) (reify atom) unfold follows in tt)
 
+-- The floor keeps the picked hold or fixes another one, never both.
+one_settled : (D V0 Vf V A J : ℚ) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘 ≺ J) (cap : ℚ) (search : Bool) → Crosses D V0 Vf A J ha hj cap search
+    → (r h1 r2 h2 h k : ℕ) → Settled D V0 Vf V A J cap search r h1 r2 h2 h → Settled D V0 Vf V A J cap search r h1 r2 h2 k → h ≡ k
+one_settled D V0 Vf V A J ha hj cap search crosses r h1 r2 h2 h k x y = elim x [
+    | inl (e, why) ↦ elim y [
+        | inl (e', _) ↦ e ∙ sym e'
+        | inr (less, normal, _, slow, under) ↦ absurd (apart why less normal slow under)
+      ]
+    | inr (less, normal, last, slow, under) ↦ elim y [
+        | inl (_, why) ↦ absurd (apart why less normal slow under)
+        | inr (_, _, last', _, _) ↦
+          one_last D V0 Vf A J ha hj cap search crosses (holdAt V0 J r) (hold_up D V0 Vf A J ha hj cap search crosses V0 r omega)
+            top h k omega last last'
+      ]
+  ]
+  where
+    apart : Floor V0 V J r h1 r2 h2 ⊎ (value r ≺ small) ⊎ (top ≦ r) ⊎ (Q.neg V ≼ Vf ⊞ Vf)
+        → r ≪ top → small ≼ value r → (Q.neg V ≼ Vf ⊞ Vf → ⊥) → (Floor V0 V J r h1 r2 h2 → ⊥) → ⊥
+    apart why less normal slow under = elim why [
+        | inl floor ↦ under floor
+        | inr (inl tiny) ↦ tiny normal
+        | inr (inr (inl past)) ↦ absurd omega
+        | inr (inr (inr wide)) ↦ slow wide
+      ]
+
+-- The same words.
 abbrev pub Same : Words → Words → Type 0
-Same p q = (p.0 ≡ q.0) × (p.2 ≡ q.2) × (p.3 ≡ q.3) × Near p.0 p.1 q.1 × Near p.3 p.4 q.4
+Same p q = (p.0 ≡ q.0) × (p.1 ≡ q.1) × (p.2 ≡ q.2) × (p.3 ≡ q.3) × (p.4 ≡ q.4)
+
+-- The same rises and cruise, and holds that are the same or rounding.
+abbrev pub Close : Words → Words → Type 0
+Close p q = (p.0 ≡ q.0) × (p.2 ≡ q.2) × (p.3 ≡ q.3) × Near p.0 p.1 q.1 × Near p.3 p.4 q.4
 
 ramps : (D V0 Vf V A J : ℚ) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘 ≺ J) (cap : ℚ) (search : Bool) → Crosses D V0 Vf A J ha hj cap search
     → (p q : Words) → p.2 ≡ q.2 → Ramps D V0 Vf V A J cap search p → Ramps D V0 Vf V A J cap search q → Same p q
-ramps D V0 Vf V A J ha hj cap search crosses p q c (_, x, y) (_, x', y') =
-    let a = one_ramp D V0 Vf A J ha hj cap search crosses V0 _ _ _ _ x x' in
-    let b = one_ramp D V0 Vf A J ha hj cap search crosses Vf _ _ _ _ y y' in
-    (a.0, c, b.0, a.1, b.1)
+ramps D V0 Vf V A J ha hj cap search crosses p q c (h1, x, y, z) (k1, x', y', z') =
+    let a = one_pick D V0 Vf A J ha hj cap search crosses V0 _ _ _ _ x x' in
+    let b = one_pick D V0 Vf A J ha hj cap search crosses Vf _ _ _ _ y y' in
+    let S = Settled D V0 Vf V A J cap search in
+    let z1 : S p.0 k1 q.3 q.4 q.1 = subst (λ n. S n k1 q.3 q.4 q.1) (sym a.0) z' in
+    let z2 : S p.0 h1 q.3 q.4 q.1 = subst (λ n. S p.0 n q.3 q.4 q.1) (sym a.1) z1 in
+    let z3 : S p.0 h1 p.3 q.4 q.1 = subst (λ n. S p.0 h1 n q.4 q.1) (sym b.0) z2 in
+    let z4 : S p.0 h1 p.3 p.4 q.1 = subst (λ n. S p.0 h1 p.3 n q.1) (sym b.1) z3 in
+    (a.0, one_settled D V0 Vf V A J ha hj cap search crosses p.0 h1 p.3 p.4 p.1 q.1 z z4, c, b.0, b.1)
 
 at : (D V0 Vf V A J : ℚ) (c c' : ℚ) (s s' : Bool) (r : Words) → c ≡ c' → s ≡ s' → Ramps D V0 Vf V A J c s r → Ramps D V0 Vf V A J c' s' r
 at D V0 Vf V A J c c' s s' r e f x = subst (λ z. Ramps D V0 Vf V A J c' z r) f (subst (λ z. Ramps D V0 Vf V A J z s r) e x)
@@ -274,7 +331,7 @@ direct D V0 Vf V A J p le (_, _, inr (inr (_, _, d, _, _))) = absurd (d le)
 
 -- A ramp at the direct ramp's peak depends on its gap alone.
 shifted : (D V0 Vf D' V0' Vf' A J cap cap' vi vi' : ℚ) → cap ⊟ vi ≡ cap' ⊟ vi' → (r h : ℕ)
-    → RampPicked D V0 Vf A J cap false vi r h → RampPicked D' V0' Vf' A J cap' false vi' r h
+    → Held D V0 Vf A J cap false vi r h → Held D' V0' Vf' A J cap' false vi' r h
 shifted D V0 Vf D' V0' Vf' A J cap cap' vi vi' e r h (full, b, l, x) =
     (full, b, last (λ x. J ⊠ value x ⊠ value x) (full ⊕ 1) r l, elim x [
       | inl (holds, why) ↦ inl (last (λ x. J ⊠ value r ⊠ (value r ⊞ value x)) top h holds, why)
@@ -323,7 +380,7 @@ traded q = (q.3, q.4, q.2, q.0, q.1)
 
 pub two_sides : (D V0 Vf V A J : ℚ) → Q.𝟘 ≺ A → Q.𝟘 ≺ J → (p q : Words)
     → Solved D V0 Vf V A J (some p) → Solved (Q.neg D) (Q.neg V0) (Q.neg Vf) V A J (some q)
-    → (rat {R = ℝ} D ≡ D0real A J V0 Vf) × (p.2 ≡ 0) × Same p (traded q)
+    → (rat {R = ℝ} D ≡ D0real A J V0 Vf) × (p.2 ≡ 0) × Close p (traded q)
 two_sides D V0 Vf V A J ha hj p q x y =
     let low = beyond D V0 Vf V A J p x in
     let turn = d0_neg A J V0 Vf in
@@ -335,16 +392,18 @@ two_sides D V0 Vf V A J ha hj p q x y =
     let c = Q.max V0 Vf in
     let c' = Q.max (Q.neg V0) (Q.neg Vf) in
     let none = no_search D V0 Vf A J ha hj c in
-    let one = one_ramp D V0 Vf A J ha hj c false none V0 _ _ _ _ a.1.1
-      (shifted (Q.neg D) (Q.neg V0) (Q.neg Vf) D V0 Vf A J c' c (Q.neg Vf) V0 (same_gap V0 Vf) q.3 q.4 b.1.2) in
-    let two = one_ramp D V0 Vf A J ha hj c false none Vf _ _ _ _ a.1.2
-      (shifted (Q.neg D) (Q.neg V0) (Q.neg Vf) D V0 Vf A J c' c (Q.neg V0) Vf (same_gap' V0 Vf) q.0 q.1 b.1.1) in
+    let c1 = held_ramps D V0 Vf V A J c false p a.1 in
+    let c2 = held_ramps (Q.neg D) (Q.neg V0) (Q.neg Vf) V A J c' false q b.1 in
+    let one = one_ramp D V0 Vf A J ha hj c false none V0 _ _ _ _ c1.1
+      (shifted (Q.neg D) (Q.neg V0) (Q.neg Vf) D V0 Vf A J c' c (Q.neg Vf) V0 (same_gap V0 Vf) q.3 q.4 c2.2) in
+    let two = one_ramp D V0 Vf A J ha hj c false none Vf _ _ _ _ c1.2
+      (shifted (Q.neg D) (Q.neg V0) (Q.neg Vf) D V0 Vf A J c' c (Q.neg V0) Vf (same_gap' V0 Vf) q.0 q.1 c2.1) in
     (to_≡ (lin (low & high) (reify atom) unfold follows in tt), a.0, (one.0, a.0 ∙ sym b.0, two.0, one.1, two.1))
 
 pub other_sign : (d v0 vf v a j : ℕ) → Inputs d v0 vf v a j → (p q : Profile) → p.5 ≡ false → q.5 ≡ true
     → SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) (some p)
     → SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) (some q)
-    → (F d ≡ D0real (value a) (value j) (value v0) (value vf)) × (p.2 ≡ 0) × Same (words p) (traded (words q))
+    → (F d ≡ D0real (value a) (value j) (value v0) (value vf)) × (p.2 ≡ 0) × Close (words p) (traded (words q))
 other_sign d v0 vf v a j ok p q e e' x y =
     let ap' = (limit (value a) ok.1.0 ok.1.1).0 in
     let jp = (limit (value j) ok.2.0 ok.2.1).0 in

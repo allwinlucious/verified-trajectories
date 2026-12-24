@@ -1,6 +1,6 @@
-"""The README's animation of what "fastest" means. Run through run.sh, with the other front-page pictures:
+"""The animation of what "fastest" means, in docs/math.md. Run through run.sh:
 
-    examples/run.sh front-page
+    examples/run.sh front-page --only fastest
 
 In blue, a move computed by the proved binary position_jerk: 1 m from rest to rest, its phases as recorded in
 docs/readme-figures.json. In red, three attempts that arrive sooner. Each is the same kind of profile, worked out here
