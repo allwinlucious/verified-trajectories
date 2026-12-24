@@ -1,6 +1,7 @@
--- Checks the axioms of every public theorem in the Trajectories modules.
--- Fails if a listed theorem uses any axiom outside the standard three, or if a
--- public theorem in the Trajectories modules is missing from the hand-written list.
+-- Checks the axioms of every declaration in the Trajectories modules.
+-- Fails if any of them (definitions, instances and private ones too) uses an axiom outside the
+-- standard three, if a public theorem is missing from the hand-written list, or if a file of
+-- Trajectories/ is not imported. Run it from lean/. scripts/test_check_axioms.sh tests it.
 import Trajectories
 import Lean
 
@@ -363,6 +364,81 @@ def listedTheorems : List Name := [
   `Trajectories.Recovery.Motion.mirror,
   `Trajectories.Recovery.Recovers.mirror,
   `Trajectories.BlendZone.zone_isLeast_iff_le_two_pi_div_three,
+  `Trajectories.PositionJerkGeneral1D.Fits.motion,
+  `Trajectories.PositionJerkGeneral1D.Phases.motion,
+  `Trajectories.PeakSpeed.rt_eq,
+  `Trajectories.PeakSpeed.covers_iff,
+  `Trajectories.PeakSpeed.exact_iff,
+  `Trajectories.PositionJerkGeneral1D.Fits.phased,
+  `Trajectories.PositionJerkGeneral1D.breaks_card,
+  `Trajectories.PositionJerkGeneral1D.Phased.mono,
+  `Trajectories.PositionJerkGeneral1D.Domain.phases,
+  `Trajectories.PositionJerkGeneral1D.domain_of_motion,
+  `Trajectories.PositionJerkGeneral1D.safe_neg,
+  `Trajectories.PositionJerkGeneral1D.scale,
+  `Trajectories.PositionJerkGeneral1D.normalized,
+  `Trajectories.PositionJerkGeneral1D.mix_motion,
+  `Trajectories.Recovery.Piece.join,
+  `Trajectories.Recovery.vel_linear,
+  `Trajectories.Recovery.ramp_down,
+  `Trajectories.Recovery.change_fast,
+  `Trajectories.Recovery.uIcc_within,
+  `Trajectories.Recovery.closed_motions,
+  `Trajectories.Recovery.settled_stays,
+  `Trajectories.Recovery.jerk_neg,
+  `Trajectories.FixedDuration.free_unique,
+  `Trajectories.FixedDuration.ramp_spec,
+  `Trajectories.FixedDuration.joins_iff,
+  `Trajectories.FixedDuration.velocity_at,
+  `Trajectories.FixedDuration.start_le,
+  `Trajectories.FixedDuration.contact_fits,
+  `Trajectories.FixedDuration.reach_isGreatest,
+  `Trajectories.FixedDuration.domain_neg,
+  `Trajectories.FixedDuration.motion_at,
+  `Trajectories.FixedDuration.motion_iff,
+  `Trajectories.FixedDuration.betweenBreaks_card,
+  `Trajectories.FixedDuration.between_phased,
+  `Trajectories.FixedDuration.feasible_iff,
+  `Trajectories.FixedDuration.accel_motion,
+  `Trajectories.FixedDuration.accel_phased,
+  `Trajectories.Blocked.tangent,
+  `Trajectories.Blocked.steady_of_contact,
+  `Trajectories.Blocked.steady_of_ge,
+  `Trajectories.Blocked.Steady.mono,
+  `Trajectories.Blocked.reach_between,
+  `Trajectories.Blocked.reach_monotoneOn,
+  `Trajectories.Blocked.reach_antitoneOn,
+  `Trajectories.Blocked.blocked_two,
+  `Trajectories.Blocked.steady_of_signs,
+  `Trajectories.Blocked.zero_steady,
+  `Trajectories.Blocked.zero_domain_mono,
+  `Trajectories.Blocked.zero_far_between,
+  `Trajectories.Blocked.zero_blocked_two,
+  `Trajectories.SyncSearch.candidates_finite,
+  `Trajectories.SyncSearch.passes_iff,
+  `Trajectories.SyncSearch.common_motion,
+  `Trajectories.SyncSearch.search_isLeast,
+  `Trajectories.SyncSearch.tSync_isLeast_search,
+  `Trajectories.SyncSearch.tSync_eq_of_passes,
+  `Trajectories.SyncSearch.discrete_search,
+  `Trajectories.SyncSearch.common_perm,
+  `Trajectories.SyncSearch.tSync_perm,
+  `Trajectories.Recovery.Limits.reverse_reverse,
+  `Trajectories.Recovery.Limits.mirror_mirror,
+  `Trajectories.Recovery.Motion.reverse,
+  `Trajectories.Recovery.durations_reverse,
+  `Trajectories.Recovery.durations_mirror,
+  `Trajectories.Recovery.tStar_reverse,
+  `Trajectories.Recovery.tStar_mirror,
+  `Trajectories.Recovery.durations_closed,
+  `Trajectories.Recovery.fastest_isLeast,
+  `Trajectories.Recovery.exists_stop,
+  `Trajectories.Recovery.fall_jerk,
+  `Trajectories.Recovery.Recovers.fall_le,
+  `Trajectories.Recovery.recovery_above,
+  `Trajectories.Recovery.recoveryTimes_mirror,
+  `Trajectories.Recovery.recovery_below,
+  `Trajectories.Recovery.recovery_accel,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=
@@ -408,3 +484,27 @@ run_cmd do
     let axStr := String.intercalate " " (axioms.toList.map toString)
     logInfo (if axStr.isEmpty then s!"AXIOM_CHECK {n}" else s!"AXIOM_CHECK {n} {axStr}")
   logInfo s!"AXIOM_CHECK_DONE {listedTheorems.length}"
+
+run_cmd do
+  let files := (← System.FilePath.walkDir "Trajectories").filter (·.extension == some "lean")
+  let loaded := (← getEnv).header.moduleNames
+  let unread := files.filter fun file =>
+    !loaded.contains ((file.withExtension "").components.foldl Name.str .anonymous)
+  if files.isEmpty then
+    throwError "no files in Trajectories/: run this from lean/"
+  if !unread.isEmpty then
+    throwError m!"files that Trajectories.lean does not import: {unread}"
+
+run_cmd do
+  let env ← getEnv
+  let names := env.constants.fold (init := #[]) fun (acc : Array Name) name _ =>
+    match env.getModuleIdxFor? name with
+    | some idx => if isTrajectoriesModule env.header.moduleNames[idx.toNat]! then acc.push name else acc
+    | none => acc
+  let mut bad := #[]
+  for name in names.qsort Name.lt do
+    let others := (← collectAxioms name).filter (!allowedAxioms.contains ·)
+    if !others.isEmpty then bad := bad.push m!"{privateToUserName name} depends on {others}"
+  if !bad.isEmpty then
+    throwError m!"disallowed axioms in the Trajectories modules:\n{MessageData.joinSep bad.toList "\n"}"
+  logInfo m!"No other axioms in any of the {names.size} declarations of the Trajectories modules"

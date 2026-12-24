@@ -148,7 +148,7 @@ private lemma glue_forall (h1 : 0 ≤ T1) (h2 : 0 ≤ T2) (hj : 0 ≤ j) (hb : J
 end Glue
 
 /-- A piece of motion from `(v, x)` to `(w, y)` that stays within the velocity and acceleration ranges. -/
-private structure Piece (L : Limits) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop where
+structure Piece (L : Limits) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop where
   time_nonneg : 0 ≤ T
   start : a 0 = x
   stop : a T = y
@@ -156,7 +156,7 @@ private structure Piece (L : Limits) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop 
   within : ∀ t ∈ Icc 0 T, a t ∈ Icc L.aMin L.aMax ∧ vel v a t ∈ Icc L.vMin L.vMax
   vel_end : vel v a T = w
 
-private lemma Piece.join {v x w y u z T1 T2 : ℝ} {b c : ℝ → ℝ} (h : Piece L v x w y T1 b)
+lemma Piece.join {v x w y u z T1 T2 : ℝ} {b c : ℝ → ℝ} (h : Piece L v x w y T1 b)
     (k : Piece L w y u z T2 c) :
     Piece L v x u z (T1 + T2) (glue T1 b c) ∧
       (∫ t in (0)..(T1 + T2), vel v (glue T1 b c) t) =
@@ -193,14 +193,14 @@ private lemma Piece.join {v x w y u z T1 T2 : ℝ} {b c : ℝ → ℝ} (h : Piec
 /-! ### The pieces -/
 
 /-- Linear acceleration from `x` with jerk `m`. -/
-private lemma vel_linear (v x m t : ℝ) : vel v (fun s => x + m * s) t = v + x * t + m * t ^ 2 / 2 := by
+lemma vel_linear (v x m t : ℝ) : vel v (fun s => x + m * s) t = v + x * t + m * t ^ 2 / 2 := by
   rw [vel, velocity, intervalIntegral.integral_add intervalIntegrable_const
     ((by fun_prop : Continuous fun s : ℝ => m * s).intervalIntegrable _ _),
     intervalIntegral.integral_const, intervalIntegral.integral_const_mul, integral_id, smul_eq_mul]
   ring
 
 /-- Take the acceleration `x` to zero at full jerk: velocity goes monotonically to `settled v x`. -/
-private lemma ramp_down (L : Limits) (v x : ℝ) :
+lemma ramp_down (L : Limits) (v x : ℝ) :
     ∃ a, a 0 = x ∧ a (|x| / L.j) = 0 ∧ Jerk L.j (|x| / L.j) a ∧
       (∀ t ∈ Icc 0 (|x| / L.j), a t ∈ uIcc 0 x ∧ vel v a t ∈ uIcc v (settled L v x)) ∧
       vel v a (|x| / L.j) = settled L v x := by
@@ -304,17 +304,26 @@ private lemma ramp_up (L : Limits) (w y : ℝ) :
       exact scaled ⟨sq_nonneg _, pow_le_one₀ u1.1 u1.2⟩
   · rw [ve, se, ← ye]; ring
 
-/-- Change the velocity from `w` to `w'` monotonically, starting and ending at zero acceleration. -/
-private lemma change (L : Limits) (w w' : ℝ) :
-    ∃ R a, 0 ≤ R ∧ a 0 = 0 ∧ a R = 0 ∧ Jerk L.j R a ∧
-      (∀ t ∈ Icc 0 R, a t ∈ Icc L.aMin L.aMax ∧ vel w a t ∈ uIcc w w') ∧ vel w a R = w' := by
-  set A := min L.aMax (-L.aMin) with hA
-  have A0 : 0 < A := lt_min L.aMax_pos (neg_pos.mpr L.aMin_neg)
-  obtain ⟨σ, hσ, e⟩ : ∃ σ : ℝ, (σ = 1 ∨ σ = -1) ∧ w' - w = σ * |w' - w| := by
-    rcases le_total 0 (w' - w) with s | s
-    · exact ⟨1, Or.inl rfl, by rw [abs_of_nonneg s, one_mul]⟩
-    · exact ⟨-1, Or.inr rfl, by rw [abs_of_nonpos s]; ring⟩
-  have σ1 : |σ| = 1 := by rcases hσ with h | h <;> simp [h]
+/-- Change the velocity from `w` to `w'` monotonically, starting and ending at zero acceleration, with the full
+acceleration of that direction. -/
+lemma change_fast (L : Limits) (w w' : ℝ) :
+    ∃ a, 0 ≤ Position1D.tStar |w' - w| (if w ≤ w' then L.aMax else -L.aMin) L.j ∧ a 0 = 0 ∧
+      a (Position1D.tStar |w' - w| (if w ≤ w' then L.aMax else -L.aMin) L.j) = 0 ∧
+      Jerk L.j (Position1D.tStar |w' - w| (if w ≤ w' then L.aMax else -L.aMin) L.j) a ∧
+      (∀ t ∈ Icc 0 (Position1D.tStar |w' - w| (if w ≤ w' then L.aMax else -L.aMin) L.j),
+        a t ∈ Icc L.aMin L.aMax ∧ vel w a t ∈ uIcc w w') ∧
+      vel w a (Position1D.tStar |w' - w| (if w ≤ w' then L.aMax else -L.aMin) L.j) = w' := by
+  set A := if w ≤ w' then L.aMax else -L.aMin with hA
+  have A0 : 0 < A := by
+    rw [hA]; split_ifs
+    · exact L.aMax_pos
+    · exact neg_pos.mpr L.aMin_neg
+  obtain ⟨σ, hσ, e⟩ : ∃ σ : ℝ, (σ = 1 ∧ A = L.aMax ∨ σ = -1 ∧ A = -L.aMin) ∧ w' - w = σ * |w' - w| := by
+    rcases le_or_gt w w' with s | s
+    · exact ⟨1, Or.inl ⟨rfl, by rw [hA, ite_eq_left s]⟩, by rw [abs_of_nonneg (sub_nonneg.mpr s), one_mul]⟩
+    · exact ⟨-1, Or.inr ⟨rfl, by rw [hA, ite_eq_right (not_le.mpr s)]⟩,
+        by rw [abs_of_neg (sub_neg.mpr s)]; ring⟩
+  have σ1 : |σ| = 1 := by rcases hσ with ⟨h, _⟩ | ⟨h, _⟩ <;> simp [h]
   obtain ⟨R0, f0, fR, fb, fj, fi⟩ := Position1D.moves_profile (abs_nonneg (w' - w)) A0 L.j_pos
   set R := Position1D.tStar |w' - w| A L.j
   set f := Position1D.profile A L.j R with hf
@@ -324,14 +333,15 @@ private lemma change (L : Limits) (w w' : ℝ) :
   have vv (t : ℝ) : vel w (fun s => σ * f s) t = w + σ * ∫ s in (0)..t, f s := by
     rw [vel, velocity, intervalIntegral.integral_const_mul]
   have last : vel w (fun s => σ * f s) R = w' := by rw [vv, fi, ← e]; ring
-  refine ⟨R, fun s => σ * f s, R0, by simp [f0], by simp [fR], fun x hx y hy => ?_,
+  refine ⟨fun s => σ * f s, R0, by simp [f0], by simp [fR], fun x hx y hy => ?_,
     fun t ht => ⟨?_, ?_⟩, last⟩
   · rw [← mul_sub, abs_mul, σ1, one_mul]
     exact fj x hx y hy
-  · have b := fb t ht
-    have : |σ * f t| ≤ A := by rwa [abs_mul, σ1, one_mul]
-    obtain ⟨p, q⟩ := abs_le.mp this
-    exact ⟨le_trans (by linarith [min_le_right L.aMax (-L.aMin)]) p, q.trans (min_le_left _ _)⟩
+  · have b := (le_abs_self _).trans (fb t ht)
+    have b0 := pos t ht
+    rcases hσ with ⟨h, g⟩ | ⟨h, g⟩ <;> rw [h] <;> rw [g] at b
+    · exact ⟨by linarith [L.aMin_neg], by linarith⟩
+    · exact ⟨by linarith, by linarith [L.aMax_pos]⟩
   · have lo : 0 ≤ ∫ s in (0)..t, f s :=
       integral_nonneg ht.1 fun s hs => pos s (Icc_subset_Icc le_rfl ht.2 hs)
     have hi : (∫ s in (0)..t, f s) ≤ |w' - w| := by
@@ -340,11 +350,16 @@ private lemma change (L : Limits) (w w' : ℝ) :
       exact le_add_of_nonneg_right
         (integral_nonneg ht.2 fun s hs => pos s (Icc_subset_Icc ht.1 le_rfl hs))
     rw [vv, mem_uIcc]
-    rcases hσ with h | h <;> rw [h] at e ⊢
+    rcases hσ with ⟨h, _⟩ | ⟨h, _⟩ <;> rw [h] at e ⊢
     · left; constructor <;> linarith
     · right; constructor <;> linarith
 
-private lemma uIcc_within {p q lo hi x : ℝ} (hp : p ∈ Icc lo hi) (hq : q ∈ Icc lo hi)
+private lemma change (L : Limits) (w w' : ℝ) :
+    ∃ R a, 0 ≤ R ∧ a 0 = 0 ∧ a R = 0 ∧ Jerk L.j R a ∧
+      (∀ t ∈ Icc 0 R, a t ∈ Icc L.aMin L.aMax ∧ vel w a t ∈ uIcc w w') ∧ vel w a R = w' :=
+  ⟨_, change_fast L w w'⟩
+
+lemma uIcc_within {p q lo hi x : ℝ} (hp : p ∈ Icc lo hi) (hq : q ∈ Icc lo hi)
     (hx : x ∈ uIcc p q) : x ∈ Icc lo hi := by
   rcases mem_uIcc.mp hx with ⟨a, b⟩ | ⟨a, b⟩
   · exact ⟨hp.1.trans a, b.trans hq.2⟩
@@ -624,7 +639,7 @@ private lemma closed_recoveries (L : Limits) (v0 a0 : ℝ) :
     exact ⟨a, ⟨hT, h0, hjk, fun t ht => (hk t ht).1, fun t ht => (hk t ht).2, w1, w2, w3⟩, d, v, x⟩
 
 /-- Motions within the limits, over duration, distance and start state, form a closed set. -/
-private lemma closed_motions (L : Limits) (vf af : ℝ) :
+lemma closed_motions (L : Limits) (vf af : ℝ) :
     IsClosed {p : ℝ × ℝ × ℝ × ℝ | ∃ a, Motion L p.2.1 p.2.2.1 p.2.2.2 vf af p.1 a} := by
   let M := L.aMax - L.aMin
   let K : Set ((ℝ × ℝ × ℝ × ℝ) × ℝ × ℝ × ℝ) := {q |
@@ -800,7 +815,7 @@ theorem recovery_then_motion (haf : af ∈ Icc L.aMin L.aMax) (hvf : vf ∈ Icc 
 /-! ### Settled speed past a limit -/
 
 /-- The velocity cannot settle back before the acceleration can reach zero. -/
-private lemma settled_stays (hjk : Jerk L.j T a) (h0 : a 0 = a0) (ha : 0 < a0)
+lemma settled_stays (hjk : Jerk L.j T a) (h0 : a 0 = a0) (ha : 0 < a0)
     (hT : 0 ≤ T) (early : T < a0 / L.j) :
     0 < a T ∧ settled L v0 a0 ≤ settled L (vel v0 a T) (a T) := by
   have hj := L.j_pos
@@ -914,7 +929,7 @@ private lemma vel_neg (v : ℝ) (a : ℝ → ℝ) (t : ℝ) :
     vel (-v) (fun s => -a s) t = -vel v a t := by
   simp [vel, velocity, add_comm]
 
-private lemma jerk_neg {j : ℝ} (h : Jerk j T a) : Jerk j T fun t => -a t := fun s hs t ht => by
+lemma jerk_neg {j : ℝ} (h : Jerk j T a) : Jerk j T fun t => -a t := fun s hs t ht => by
   simpa only [neg_sub_neg, abs_sub_comm] using h s hs t ht
 
 lemma settled_mirror (L : Limits) (v x : ℝ) : settled L.mirror (-v) (-x) = -settled L v x := by
