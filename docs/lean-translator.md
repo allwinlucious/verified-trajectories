@@ -2,8 +2,9 @@
 
 Question: can Rattle's own Lean-to-AnTT translator (`antt/mathlib/tools`)
 replace the hand-written Lean-to-AnTT rewriting documented in
-[lean-to-antt.md](lean-to-antt.md)? Trial theorem:
-`Trajectories.Velocity1D.fastest_isLeast` (Lean 4.35.0, Mathlib v4.35.0).
+[lean-to-antt.md](lean-to-antt.md)? Lean 4.35.0, Mathlib v4.35.0. Short answer: yes for the
+statement of the least time, on two axioms; the first trial's theorem was
+`Trajectories.Velocity1D.fastest_isLeast`.
 
 Tool: [tools/lean_to_antt/](../tools/lean_to_antt/) — a script plus a
 linux/amd64 Dockerfile. The input file lists one fully qualified theorem
@@ -19,7 +20,111 @@ Trajectories.Velocity1D.fastest_isLeast`), translate over
 `tools/translate/base`, then check with `mathlib/tools/check.py`, which
 finishes with `antt-core --kernel both`.
 
-## Verdict: PASSED
+Two trials are recorded here. The first translated the theorem as Lean states it, over Mathlib's reals, and
+found that a crate cannot use it without a bridge between two kinds of reals and two definitions of a motion.
+The second removed both obstacles in Lean, and two crates now build on translated theorems:
+[rattle/translated](../rattle/translated/README.md).
+
+## Second trial: two crates on translated theorems
+
+### What was done
+
+- **Lean.** [`Trajectories.Model`](../lean/Trajectories/Model.lean) (203 lines) proves once that a type with
+  operations `zero one add mul neg le` obeying 17 laws of a complete ordered field is the reals
+  (`exists_same`). Each solver then gets a theorem `model`: its least-time theorem for any such type, with
+  every definition written out, so the statement mentions nothing of Mathlib.
+  `Trajectories.Velocity1D.model` and `Trajectories.PositionJerk1D.model` exist; `#print axioms` shows
+  `propext`, `Classical.choice` and `Quot.sound` for both.
+- **Translation.** `rattle/translated/generate.sh` runs the translator on both. Both AnTT kernels pass:
+
+  ```
+  PASSED: 41200 of 41200 declarations; each kernel checked 50219 items.
+  ```
+
+  Nothing was refused or left out. Two runs gave the same statements, byte for byte
+  (`rattle/translated/statements/`). Each theorem rests on exactly `Prim.Axiom.lem` and `ml.Base.Choice.eps`.
+- **Rattle.** `rattle/translated/velocity` and `rattle/translated/position_jerk` are the shipped crates with
+  one proof file replaced. Bazel proved both libraries and both programs. Their `specs/` and `src/` are links
+  to the shipped folders, and `fastest_isLeast` keeps its statement.
+
+| | `velocity` | `position_jerk` |
+|---|---|---|
+| Hand proof replaced | all of `proofs/Motion.antt` (46 lines) | the lower bound: 666 of its 1,601 lines |
+| Bridge | 59 lines | 90 lines (`between`, `tied`, `from_lean`) |
+| Still by hand | nothing | that the S-curve attains the time (`moves_scurve`) |
+| Interface files (`.rti`, `.rtc`, `.rtg`) against the shipped crate | identical | identical |
+| Machine code of the program (`.text`) | identical, 194,160 bytes | identical, 207,936 bytes |
+| Output against the shipped program | identical on 81,079 cases | identical on 20,090 cases |
+| A wrong bridge | refused | refused (two kinds tried) |
+
+The two programs differ from the shipped ones only in the build id and in the source paths they print on a
+failure (72 and 201 bytes).
+
+### What translates
+
+Everything that was asked for: 41,200 declarations of Lean's core, Mathlib and this repository, among them
+the Lebesgue integral and the fundamental theorem of calculus that the Lean proofs use. Lean's `=` becomes a
+path, `∧` a pair, `¬ P` a function to the empty type, `∃` and `∨` their truncated forms, and a hypothesis
+`le x y` the type `El (le x y)` of proofs of a truth value.
+
+### What does not carry over
+
+- **An `∃` cannot give a spec its witness.** Lean's `∃` becomes a propositional truncation, and a spec that
+  asks for a motion as data (`(a : ℝ → ℝ) × Moves … a`) cannot take one out of it. `velocity` avoids this:
+  its `model` names the profile (`t ↦ v0 + a t`) and proves that it reaches the target. The S-curve of
+  `position_jerk` is defined by cases, which a field given by bare operations cannot express without `if`,
+  so its attained half stays a hand proof in AnTT, and only the lower bound comes from Lean. The lower
+  bound is the hard half: the 666 lines it replaces.
+- **Mathlib's reals are not AnTT's.** The `model` form is what gets around this; a theorem that mentions
+  `ℝ` translates and checks, but no crate can use it (first trial, below).
+- **Integrals.** `specs/Motion.antt` of `position_jerk` uses AnTT's own integral. The `model` theorem instead
+  ties the velocity to the acceleration by bounds: between two times, the velocity changes by at least the
+  least and at most the greatest acceleration there, times the time between them. In Lean,
+  `Travels.moves` and `Moves.travels` prove that this allows the same durations as the integral; in AnTT,
+  `between` (15 lines) proves that the spec's antiderivative satisfies it. No spec changed.
+- **Names.** With one `model` the translator names it `model`; with two it names them
+  `Trajectories-Velocity1D-model` and `Trajectories-PositionJerk1D-model`. A bridge must be edited when a
+  second theorem of the same short name is added.
+- **Axioms.** The translated proofs rest on excluded middle and the translator's choice function. The
+  hand-written proofs rest on no axiom, and CI refuses any shipped crate with one. This is the one thing
+  that the shipped crates would give up.
+- **What a pass means.** The kernels check the translated proof against the translated statement. That
+  the translated statement says what the Lean one says is read by a person: `statements/` has each one
+  with every definition it mentions, about 100 lines, since the `model` form uses none of Mathlib's.
+
+### Cost
+
+On a MacBook with Docker limited to 7.8 GB, under x86-64 emulation, `JOBS=1`:
+
+| | `velocity` alone | both |
+|---|---|---|
+| Declarations translated | 20,241 | 41,200 |
+| Items each kernel checks | 27,574 | 50,219 |
+| Translated library | 41 MB (5.9 MB compressed) | 100 MB in 2,147 files (14.6 MB compressed) |
+| From nothing, with AnTT built on the way | 886 s | not measured |
+| With AnTT and the Lean modules built | not measured | 207 s |
+| The kernel check alone | 28 s, 0.46 GB | 64 s, 0.91 GB |
+
+Bazel then checks the library once more (under a minute once AnTT is built; 445 s the first time, with AnTT
+and the standard libraries), builds the logic (25 s) and proves a crate (about 30 s for `velocity`, 50 s for
+`position_jerk`). The second theorem doubled the library because the 7-phase proof uses Mathlib's integral
+and the first does not; further solvers of the same kind should add little.
+
+### What all solvers would take
+
+| Crates | `specs/Motion.antt` speaks of | Work for each |
+|---|---|---|
+| `position`, `scurve`, `velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general` | the order and the field operations only | a `model` theorem in Lean (60 lines if the proof can name its profile, as in `velocity`; about 500 with a change of form, as in `position_jerk`), and a bridge of 60 to 80 lines |
+| `brake` | AnTT's integral | the same, with `between` reused |
+| `fixed_duration`, `moving_axes`, `multi_axis`, `motion`, `ffi` | the solvers' theorems | nothing of their own |
+
+For each crate the attained half follows `velocity` if the fastest profile is one formula, and stays in AnTT
+if it is defined by cases. The floating-point proofs, which are most of every crate, are not Lean's and do
+not change.
+
+## First trial: the theorem over Mathlib's reals
+
+### Verdict: PASSED
 
 Run on this machine in Docker (`JOBS=1`, `TASK_MEMORY=6GiB`, linux/amd64
 under emulation; full output in the run's `check.log`):
@@ -50,7 +155,7 @@ PASSED: 30186 of 30186 declarations; each kernel checked 38331 items.
   in the 7.8 GiB Docker VM for this theorem; Anthropic's 26 GiB figure was for
   all of GRH at high parallelism.
 
-## The translated statement
+### The translated statement
 
 Kernel form (abbreviated names expanded in the readable tree under
 `WORK/tree/src/Trajectories/Velocity1D.antt`):
@@ -76,7 +181,7 @@ ml.Trajectories.Velocity1D.fastest_IsLeast :
   `IsLeast` from `ml.Mathlib.Order.Bounds.Defs`, sets as `Set-of_pred`
   over Ω-valued predicates.
 
-## Can `rattle/velocity` use it?
+### Can `rattle/velocity` use it?
 
 Using this proof would require a bridge between the two statements and
 would change the axioms the velocity verdict assumes.

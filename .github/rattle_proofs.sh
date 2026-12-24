@@ -14,7 +14,18 @@ solvers=(fixed_duration moving_axes multi_axis position position_jerk position_j
 programs=(brake)
 # ramps is shared by solvers; motion is the library over them; ffi is its C interface.
 libraries=(ramps:ramps motion:motion ffi:motion_ffi)
-expected=$(printf '%s\n' "${solvers[@]}" "${programs[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
+# translated is a trial and not a shipped crate: velocity and position_jerk with a theorem taken from Lean, on two
+# axioms (rattle/translated/README.md). Bazel is told below that its packages do not exist, so nothing here
+# builds or packages it, and a shipped crate that used it would fail to load.
+trials=(translated)
+trial_packages=translated/logic,translated/ml,translated/realmodel,translated/velocity,translated/position_jerk
+for package in ${trial_packages//,/ }; do
+  test -f "rattle/$package/BUILD.bazel" || { echo "::error::no rattle/$package/BUILD.bazel: correct trial_packages" >&2; exit 1; }
+done
+listed=$(find "${trials[@]/#/rattle/}" -name BUILD.bazel -printf '%h\n' | sed 's|^rattle/||' | LC_ALL=C sort | paste -sd, -)
+[ "$listed" = "$(echo "$trial_packages" | tr , '\n' | LC_ALL=C sort | paste -sd, -)" ] ||
+  { echo "::error::trial packages are $listed, not $trial_packages" >&2; exit 1; }
+expected=$(printf '%s\n' "${solvers[@]}" "${programs[@]}" "${libraries[@]%%:*}" "${trials[@]}" | LC_ALL=C sort)
 found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
 if [ "$found" != "$expected" ]; then
   echo "::error::rattle/ crate directories do not match the explicit list in rattle_proofs.sh" >&2
@@ -35,7 +46,8 @@ shared=//ffi:motion_shared
 
 cd rattle
 bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
-deps=(--lockfile_mode=error --repository_cache="$HOME/.cache/rattle-downloads" --override_module=rattle="$sources")
+deps=(--lockfile_mode=error --repository_cache="$HOME/.cache/rattle-downloads" --override_module=rattle="$sources"
+  --deleted_packages="$trial_packages")
 
 # query includes manual targets, such as the NAME.tests library that each crate has beside it.
 rules='kind("^(_binary|_library|_conditional_binary|_hosted_binary) rule$", //...)'
