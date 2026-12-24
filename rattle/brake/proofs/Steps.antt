@@ -1,0 +1,196 @@
+-- The float operations of the Rust dialect, whose results may be a NaN: with bounded operands
+-- each is its exact value, rounded once.
+from Prim.Native.Nat use ◌*◌ as ◌⊠◌, ◌^◌
+from Rattle.brake.crate.proofs.Arithmetic use rounded-bound
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, down, fin, inf, nan, rounded, up
+from RattleFloats.Proofs.ErrorFree use
+    Good, Good-neg, Held-val, add_good, canonicalize_finite, fast_sum_exact, mul_add_good, mul_good,
+    product_exact, sub_good, two_sum_exact
+from RattleFloats.Proofs.FloatOps use round_gives
+from RattleFloats.Proofs.Patterns use Good_in_range
+from RattleSep.Proofs.Ieee.Fits use down_pos, rounded-fits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, fl, underflow_error, unit_error, val
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A float of the format within a bound.
+abbrev pub Sized : Float → ℚ → Type 0
+Sized x n = Good x × (abs (val x) ≤ n)
+
+-- What an operation sees of its operand.
+abbrev pub seen : Float → Float
+seen = rounded binary64
+
+pub unmask : (r z : Float) → canonicalize r ≡ z → IsFinite z → r ≡ z
+unmask (fin _ _ _) z is _ = is
+unmask (inf _) z is _ = is
+unmask (nan _ _ _) z is finite = absurd (subst IsFinite (sym is) finite)
+
+pub seen-good : (x : Float) → Good x → Good (seen x) × (val (seen x) ≡ val x)
+unfolding val
+seen-good (fin s m e) good =
+    let (finite, value) = round_gives binary64 s (m ⊠ up e) (down e) (down_pos e) (inl (Good_in_range (fin s m e) good)) in
+    ((finite, rounded-fits binary64 (fin s m e)), value ∙ Held-val (fin s m e) good)
+seen-good (inf _) (never, _) = absurd never
+seen-good (nan _ _ _) (never, _) = absurd never
+
+pub widen : (x : Float) (m n : ℚ) → Sized x m → m ≤ n → Sized x n
+widen x m n (good, size) more = (good, lin (size & more) (reify atom) unfold follows in tt)
+
+pub flip : (x : Float) (n : ℚ) → Sized x n → Sized (F.neg x) n × (val (F.neg x) ≡ neg (val x))
+flip x n (good, size) =
+    let (g, is) = Good-neg x good in
+    ((g, rw (is, O.abs-neg ℚ_algebra (val x)) size), is)
+
+abbrev pub Margin : ℚ → ℚ → Type 0
+Margin size out = (size ≤ nat (2 ^ 1020)) × (size + unit_error binary64 * size + underflow_error binary64 ≤ out)
+
+finish : (r z : Float) (q size out : ℚ) → canonicalize r ≡ z → Good z → val z ≡ fl binary64 q
+    → abs q ≤ size → Margin size out → Sized r out × (val r ≡ fl binary64 q)
+finish r z q size out is good value bound (_, margin) =
+    let same = unmask r z is good.0 in
+    rw same ((good, (rounded-bound z q size out (good.0, value) bound margin).1), value)
+
+sum-size : (a b m n : ℚ) → abs a ≤ m → abs b ≤ n → abs (a + b) ≤ m + n
+sum-size a b m n A B = lin (O.abs-add ℚ_algebra a b & A & B) (reify atom) unfold follows in tt
+
+product-size : (a b m n : ℚ) → abs a ≤ m → abs b ≤ n → abs (a * b) ≤ m * n
+product-size a b m n A B =
+    rw (O.abs-mul ℚ_algebra a b)
+       (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) A B)
+
+within : (q size out : ℚ) → abs q ≤ size → Margin size out → abs q ≤ nat (2 ^ 1020)
+within q size out h (broad, _) = lin (h & broad) (reify atom) unfold follows in tt
+
+pub add-step : (r x y : Float) (m n out : ℚ) → canonicalize r ≡ F.add binary64 (seen x) (seen y)
+    → Sized x m → Sized y n → Margin (m + n) out
+    → Sized r out × (val r ≡ fl binary64 (val x + val y))
+add-step r x y m n out is (X, xs) (Y, ys) margin =
+    let (gx, vx) = seen-good x X in
+    let (gy, vy) = seen-good y Y in
+    let size = sum-size (val x) (val y) m n xs ys in
+    let (good, value) = add_good (seen x) (seen y) gx gy (rw (vx, vy) (within _ _ out size margin)) in
+    finish r _ (val x + val y) (m + n) out is good (rw (← vx, ← vy) value) size margin
+
+pub sub-step : (r x y : Float) (m n out : ℚ) → canonicalize r ≡ F.sub binary64 (seen x) (seen y)
+    → Sized x m → Sized y n → Margin (m + n) out
+    → Sized r out × (val r ≡ fl binary64 (val x - val y))
+sub-step r x y m n out is (X, xs) (Y, ys) margin =
+    let (gx, vx) = seen-good x X in
+    let (gy, vy) = seen-good y Y in
+    let size : abs (val x - val y) ≤ m + n =
+        sum-size (val x) (neg (val y)) m n xs (rw (O.abs-neg ℚ_algebra (val y)) ys) in
+    let (good, value) = sub_good (seen x) (seen y) gx gy (rw (vx, vy) (within _ _ out size margin)) in
+    finish r _ (val x - val y) (m + n) out is good (rw (← vx, ← vy) value) size margin
+
+pub mul-step : (r x y : Float) (m n out : ℚ) → canonicalize r ≡ F.mul binary64 (seen x) (seen y)
+    → Sized x m → Sized y n → Margin (m * n) out
+    → Sized r out × (val r ≡ fl binary64 (val x * val y))
+mul-step r x y m n out is (X, xs) (Y, ys) margin =
+    let (gx, vx) = seen-good x X in
+    let (gy, vy) = seen-good y Y in
+    let size = product-size (val x) (val y) m n xs ys in
+    let (good, value) = mul_good (seen x) (seen y) gx gy (rw (vx, vy) (within _ _ out size margin)) in
+    finish r _ (val x * val y) (m * n) out is good (rw (← vx, ← vy) value) size margin
+
+pub fused-step : (r x y z : Float) (m n k out : ℚ) → canonicalize r ≡ F.mul_add binary64 x y z
+    → Sized x m → Sized y n → Sized z k → Margin (m * n + k) out
+    → Sized r out × (val r ≡ fl binary64 (val x * val y + val z))
+fused-step r x y z m n k out is (X, xs) (Y, ys) (Z, zs) margin =
+    let size = sum-size (val x * val y) (val z) (m * n) k (product-size (val x) (val y) m n xs ys) zs in
+    let (good, value) = mul_add_good x y z X Y Z (within _ _ out size margin) in
+    finish r _ (val x * val y + val z) (m * n + k) out is good value size margin
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false is = absurd (std.Bool.false≢true is)
+both false _ is = absurd (std.Bool.false≢true is)
+
+pub either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false b is = inr is
+
+-- ---- The same for operations on plain floats, and the errors that are computed exactly
+
+plain-add : (x y : Float) (m n out : ℚ) → Sized x m → Sized y n → Margin (m + n) out
+    → Sized (F.add binary64 x y) out × (val (F.add binary64 x y) ≡ fl binary64 (val x + val y))
+plain-add x y m n out (X, xs) (Y, ys) margin =
+    let size = sum-size (val x) (val y) m n xs ys in
+    let (good, value) = add_good x y X Y (within _ _ out size margin) in
+    finish _ _ (val x + val y) (m + n) out (canonicalize_finite _ good.0) good value size margin
+
+plain-sub : (x y : Float) (m n out : ℚ) → Sized x m → Sized y n → Margin (m + n) out
+    → Sized (F.sub binary64 x y) out × (val (F.sub binary64 x y) ≡ fl binary64 (val x - val y))
+plain-sub x y m n out (X, xs) (Y, ys) margin =
+    let size : abs (val x - val y) ≤ m + n =
+        sum-size (val x) (neg (val y)) m n xs (rw (O.abs-neg ℚ_algebra (val y)) ys) in
+    let (good, value) = sub_good x y X Y (within _ _ out size margin) in
+    finish _ _ (val x - val y) (m + n) out (canonicalize_finite _ good.0) good value size margin
+
+abbrev ten : Prim.Native.Nat.ℕ → ℚ
+ten n = nat (10 ^ n)
+
+-- e is the rounding error of h = a + b.
+pub sum-error : (x y : Float) (h f g c d e : ℚ) → Sized x (ten 14) → Sized y (ten 14)
+    → h ≡ fl binary64 (val x + val y) → f ≡ fl binary64 (h - val x) → g ≡ fl binary64 (h - f)
+    → c ≡ fl binary64 (val x - g) → d ≡ fl binary64 (val y - f) → e ≡ fl binary64 (c + d)
+    → e ≡ val x + val y - h
+sum-error x y h f g c d e X Y eh ef eg ec ed ee =
+    let (H, hv) = plain-add x y _ _ (ten 15) X Y (unfold computes in tt, unfold computes in tt) in
+    let (F1, fv) = plain-sub _ x _ _ (ten 16) H X (unfold computes in tt, unfold computes in tt) in
+    let (G, gv) = plain-sub _ _ _ _ (ten 17) H F1 (unfold computes in tt, unfold computes in tt) in
+    let (C, cv) = plain-sub x _ _ _ (ten 18) X G (unfold computes in tt, unfold computes in tt) in
+    let (D, dv) = plain-sub y _ _ _ (ten 17) Y F1 (unfold computes in tt, unfold computes in tt) in
+    let (E, ev) = plain-add _ _ _ _ (ten 19) C D (unfold computes in tt, unfold computes in tt) in
+    let h1 = hv ∙ sym eh in
+    let f1 = fv ∙ ap (λ z. fl binary64 (z - val x)) h1 ∙ sym ef in
+    let g1 = gv ∙ ap₂ (λ y z. fl binary64 (y - z)) h1 f1 ∙ sym eg in
+    let c1 = cv ∙ ap (λ z. fl binary64 (val x - z)) g1 ∙ sym ec in
+    let d1 = dv ∙ ap (λ z. fl binary64 (val y - z)) f1 ∙ sym ed in
+    let e1 = ev ∙ ap₂ (λ y z. fl binary64 (y + z)) c1 d1 ∙ sym ee in
+    let room : ten 14 ≤ nat (2 ^ 1000) = unfold computes in tt in
+    let exact = two_sum_exact x y X.0 Y.0 (lin (X.1 & room) (reify atom) unfold follows in tt)
+                  (lin (Y.1 & room) (reify atom) unfold follows in tt) in
+    sym e1 ∙ exact.1 ∙ ap (λ z. val x + val y + neg z) h1
+
+-- The error of a sum whose first operand is the larger.
+pub fast-error : (x y : Float) (h f e : ℚ) → Sized x (ten 14) → Sized y (ten 14) → abs (val y) ≤ abs (val x)
+    → h ≡ fl binary64 (val x + val y) → f ≡ fl binary64 (val x - h) → e ≡ fl binary64 (f + val y)
+    → e ≡ val x + val y - h
+fast-error x y h f e X Y order eh ef ee =
+    let (H, hv) = plain-add x y _ _ (ten 15) X Y (unfold computes in tt, unfold computes in tt) in
+    let (F1, fv) = plain-sub x _ _ _ (ten 16) X H (unfold computes in tt, unfold computes in tt) in
+    let (E, ev) = plain-add _ y _ _ (ten 17) F1 Y (unfold computes in tt, unfold computes in tt) in
+    let h1 = hv ∙ sym eh in
+    let f1 = fv ∙ ap (λ z. fl binary64 (val x - z)) h1 ∙ sym ef in
+    let e1 = ev ∙ ap (λ z. fl binary64 (z + val y)) f1 ∙ sym ee in
+    let room : ten 14 ≤ nat (2 ^ 1000) = unfold computes in tt in
+    let exact = fast_sum_exact x y X.0 Y.0 order (lin (X.1 & room) (reify atom) unfold follows in tt) in
+    sym e1 ∙ exact.1 ∙ ap (λ z. val x + val y + neg z) h1
+
+-- The error of a product that isn't tiny.
+pub product-error : (x y : Float) (h e : ℚ) → Sized x (ten 9) → Sized y (ten 4)
+    → 1 // (2 ^ 968) ≤ abs (val x * val y)
+    → h ≡ fl binary64 (val x * val y) → e ≡ fl binary64 (val x * val y + neg h)
+    → e ≡ val x * val y - h
+product-error x y h e (X, xs) (Y, ys) least eh ee =
+    let size : abs (val x * val y) ≤ ten 9 * ten 4 = product-size (val x) (val y) _ _ xs ys in
+    let room : ten 9 * ten 4 ≤ nat (2 ^ 1000) = unfold computes in tt in
+    let exact = product_exact x y X Y least (lin (size & room) (reify atom) unfold follows in tt) in
+    let h1 = exact.1 ∙ sym eh in
+    let (NP, npv) = Good-neg _ exact.0 in
+    let wide : ten 9 * ten 4 + (ten 13 + ten 13) ≤ nat (2 ^ 1020) = unfold computes in tt in
+    let (_, value) = mul_add_good x y _ X Y NP
+          (within _ _ (ten 14) (sum-size (val x * val y) _ (ten 9 * ten 4) (ten 13 + ten 13) size
+              (rw (npv, O.abs-neg ℚ_algebra (val (F.mul binary64 x y)))
+                (finish _ _ (val x * val y) (ten 9 * ten 4) (ten 13 + ten 13) (canonicalize_finite _ exact.0.0) exact.0 exact.1 size
+                   (unfold computes in tt, unfold computes in tt)).0.1))
+            (wide, unfold computes in tt)) in
+    let e1 = value ∙ ap (λ z. fl binary64 (val x * val y + z)) (npv ∙ ap neg h1) ∙ sym ee in
+    sym e1 ∙ exact.3 ∙ ap (λ z. val x * val y + neg z) h1

@@ -13,14 +13,14 @@ from Rattle.brake.crate.needs use
     check-headroom-not_nan_mul-bound-goal, check-headroom-returns-clause-back-goal,
     check-headroom-returns-goal, check-headroom-returns-then-a0-eq0-goal,
     check-headroom-returns-then-bound-square-goal, check-magnitude-returns-goal,
-    check-magnitude-returns-then-x-eq0-goal, check-short_enough-not_nan_add-v_max-goal,
-    check-short_enough-not_nan_div-a_max-goal, check-short_enough-not_nan_div-v_max-goal,
+    check-magnitude-returns-then-x-eq0-goal,
     check-short_enough-returns-clause-back-goal, check-short_enough-returns-goal,
-    check-short_enough-returns-then-v_max-le-goal, check-within-returns-clause-back-goal,
+    check-short_enough-not_nan_add-v_max-goal, check-short_enough-returns-then-v_max-a_max-goal,
+    check-within-returns-clause-back-goal,
     check-within-returns-goal, check-within-returns-then-not-at_most-clause-back-goal
 from Rattle.brake.crate.proofs.Accuracy use time_cases
 from Rattle.brake.crate.proofs.Arithmetic use
-    difference, difference-value, inverse-bound, number, product, quotient, quotient-value, sum, sum-value
+    difference, difference-value, number, product, sum, sum-value
 from Rattle.brake.crate.proofs.Bridge use bounded, headroom, sign-real, stop-bound
 from Rattle.brake.crate.proofs.Exact use value-bits
 from Rattle.brake.crate.proofs.Final use inverse-at-zero, limit-size, zero-value
@@ -28,7 +28,7 @@ from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg
 from Rattle.brake.crate.proofs.Motion use T_pos, optimal_stop_neg, optimal_stop_pos
 from Rattle.brake.crate.proofs.Roundoff use eta, round-error, u
 from Rattle.brake.crate.proofs.Scale use nonzero, scale-up
-from Rattle.brake.crate.proofs.Time use inv-bound, limit-positive
+from Rattle.brake.crate.proofs.Time use limit-positive
 from Rattle.brake.specs use
     Beyond, Bounded, Inputs, Long, Magnitude, Normal, Short, Turned, Within, allowed_limit, lower_limit,
     magnitude, peak_square, units, zero
@@ -46,7 +46,7 @@ from RattleFloats.Solve.Real use
     alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
 from RattleFloats.Value use HasVal, IsFinite, fl, least_normal, val
 from RattleTriples.Tests use T
-from native.Rat use total
+from native.Rat use mul-inv_of_pos, total
 from reals.Field.Strict use inv-pos
 from native.Rat use unit_fraction-pos
 from reals.Field.FieldLaws use mul-pos
@@ -1003,62 +1003,98 @@ fl-low x xnn =
     QR.lin (O.neg-≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 x) x) & round-error x
         & O.abs_of_nonneg ℚ_algebra x xnn) (reify QR.atom) unfold QR.follows in tt
 
+fl-high : (x : ℚ) → Q.◌≤◌ Q.𝟘 x → Q.◌≤◌ (fl binary64 x) (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) x) eta)
+fl-high x xnn =
+    QR.lin (O.≤-abs ℚ_algebra (Q.◌-◌ (fl binary64 x) x) & round-error x
+        & O.abs_of_nonneg ℚ_algebra x xnn) (reify QR.atom) unfold QR.follows in tt
+
+product-value : (x y : Float) (m n : ℚ) → Magnitude x m → Magnitude y n → Q.◌≤◌ (Q.◌*◌ m n) (nat (2 ^ 1020))
+    → val (F.mul binary64 x y) ≡ fl binary64 (Q.◌*◌ (val x) (val y))
+product-value x y m n X Y broad =
+    let size : Q.◌≤◌ (Q.abs (Q.◌*◌ (val x) (val y))) (Q.◌*◌ m n) =
+        rw (O.abs-mul ℚ_algebra (val x) (val y))
+           (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra _) (O.abs_nonneg ℚ_algebra _) X.1 Y.1) in
+    (mul_val binary64 x y X.0 Y.0 (in_range _ (QR.lin (size & broad) (reify QR.atom) unfold QR.follows in tt))).1
+
+abbrev whole_time : Float → Float → Float → Float
+whole_time vm am j =
+    F.add binary64 (F.mul binary64 vm j) (F.mul binary64 (F.add binary64 am am) am)
+
+abbrev most_time : Float → Float → Float
+most_time am j = F.mul binary64 quick (F.mul binary64 am j)
+
+quick-size : magnitude quick 4
+quick-size = unfold val computes in (tt, tt)
+
 quick-sizes : (vm am j : Float) → allowed_limit vm → allowed_limit am → allowed_limit j
-    → magnitude (F.div binary64 vm am) 16
+    → magnitude (F.mul binary64 vm j) 19
     × magnitude (F.add binary64 am am) 10
-    × magnitude (F.div binary64 (F.add binary64 am am) j) 17
-    × magnitude (F.add binary64 (F.div binary64 vm am) (F.div binary64 (F.add binary64 am am) j)) 18
+    × magnitude (F.mul binary64 (F.add binary64 am am) am) 20
+    × magnitude (whole_time vm am j) 21
+    × magnitude (F.mul binary64 am j) 19
+    × magnitude (most_time am j) 24
 quick-sizes vm am j M A J =
     let VM = mag vm M in
     let AM = mag am A in
-    let (_, am_inverse) = inv-bound (val am) A.1 in
-    let (_, j_inverse) = inv-bound (val j) J.1 in
-    let first : magnitude (F.div binary64 vm am) 16 =
-        quotient vm am _ _ _ VM A.0 (limit-positive _ A.1) am_inverse (unfold computes in tt) (unfold computes in tt) in
+    let JM = mag j J in
+    let first : magnitude (F.mul binary64 vm j) 19 =
+        product vm j _ _ _ VM JM (unfold computes in tt) (unfold computes in tt) in
     let twice : magnitude (F.add binary64 am am) 10 =
         sum am am _ _ _ AM AM (unfold computes in tt) (unfold computes in tt) in
-    let second : magnitude (F.div binary64 (F.add binary64 am am) j) 17 =
-        quotient _ j _ _ _ twice J.0 (limit-positive _ J.1) j_inverse (unfold computes in tt) (unfold computes in tt) in
+    let second : magnitude (F.mul binary64 (F.add binary64 am am) am) 20 =
+        product _ am _ _ _ twice AM (unfold computes in tt) (unfold computes in tt) in
+    let scale : magnitude (F.mul binary64 am j) 19 =
+        product am j _ _ _ AM JM (unfold computes in tt) (unfold computes in tt) in
     (first, twice, second,
-     sum _ _ _ _ _ first second (unfold computes in tt) (unfold computes in tt))
+     sum _ _ _ _ _ first second (unfold computes in tt) (unfold computes in tt), scale,
+     product quick _ _ _ _ quick-size scale (unfold computes in tt) (unfold computes in tt))
 
-pub check-short_enough-not_nan_div-v_max {𝓁} : check-short_enough-not_nan_div-v_max-goal {𝓁}
-check-short_enough-not_nan_div-v_max known =
-    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).0.0
-
-pub check-short_enough-not_nan_div-a_max {𝓁} : check-short_enough-not_nan_div-a_max-goal {𝓁}
-check-short_enough-not_nan_div-a_max known =
-    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).2.0
-
-pub check-short_enough-not_nan_add-v_max {𝓁} : check-short_enough-not_nan_add-v_max-goal {𝓁}
-check-short_enough-not_nan_add-v_max known =
-    number _ (quick-sizes _ _ _ known.requires.2 known.requires.3 known.requires.4).3.0
-
-quick-rat : (vm am j ia ij q1 d q2 s k : ℚ)
-    → Q.◌≤◌ Q.𝟘 vm → Q.◌≤◌ Q.𝟘 am → Q.◌≤◌ Q.𝟘 ia → Q.◌≤◌ Q.𝟘 ij → Q.◌≤◌ ij (nat 1000100)
-    → q1 ≡ fl binary64 (Q.◌*◌ vm ia) → d ≡ fl binary64 (Q.◌+◌ am am)
-    → q2 ≡ fl binary64 (Q.◌*◌ d ij) → s ≡ fl binary64 (Q.◌+◌ q1 q2)
-    → Q.◌≤◌ s k → Q.◌≤◌ k (6999999999 // 1000000)
+quick-rat : (vm am j ia ij p1 d p2 s r m k : ℚ)
+    → Q.◌≤◌ (1 // 1000100) vm → Q.◌≤◌ (1 // 1000100) am → Q.◌≤◌ (1 // 1000100) j
+    → Q.◌*◌ am ia ≡ Q.𝟙 → Q.◌*◌ j ij ≡ Q.𝟙
+    → p1 ≡ fl binary64 (Q.◌*◌ vm j) → d ≡ fl binary64 (Q.◌+◌ am am)
+    → p2 ≡ fl binary64 (Q.◌*◌ d am) → s ≡ fl binary64 (Q.◌+◌ p1 p2)
+    → r ≡ fl binary64 (Q.◌*◌ am j) → m ≡ fl binary64 (Q.◌*◌ k r)
+    → Q.◌≤◌ s m → Q.◌≤◌ Q.𝟘 k → Q.◌≤◌ k (6999999999 // 1000000)
     → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ vm ia) (Q.◌*◌ (Q.◌*◌ (nat 2) am) ij)) (nat 7000)
-quick-rat vm am j ia ij q1 d q2 s k vnn ann iann ijnn ijhi e1 ed e2 es test small =
-    let un : Q.◌≤◌ Q.𝟘 u = unfold computes in tt in
-    let n1 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ vm ia) = QR.lin (vnn ✕ iann) (reify QR.atom) unfold QR.follows in tt in
+quick-rat vm am j ia ij p1 d p2 s r m k vlo alo jlo inv_a inv_j e1 ed e2 es er em test knn small =
+    let vnn : Q.◌≤◌ Q.𝟘 vm = QR.lin vlo (reify QR.atom) unfold QR.follows in tt in
+    let ann : Q.◌≤◌ Q.𝟘 am = QR.lin alo (reify QR.atom) unfold QR.follows in tt in
+    let jnn : Q.◌≤◌ Q.𝟘 j = QR.lin jlo (reify QR.atom) unfold QR.follows in tt in
+    let n1 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ vm j) = QR.lin (vnn ✕ jnn) (reify QR.atom) unfold QR.follows in tt in
     let nd : Q.◌≤◌ Q.𝟘 (Q.◌+◌ am am) = QR.lin ann (reify QR.atom) unfold QR.follows in tt in
     let dnn : Q.◌≤◌ Q.𝟘 d = rw ed (fl_nonneg binary64 _ nd) in
-    let n2 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ d ij) = QR.lin (dnn ✕ ijnn) (reify QR.atom) unfold QR.follows in tt in
-    let q1nn : Q.◌≤◌ Q.𝟘 q1 = rw e1 (fl_nonneg binary64 _ n1) in
-    let q2nn : Q.◌≤◌ Q.𝟘 q2 = rw e2 (fl_nonneg binary64 _ n2) in
-    let ns : Q.◌≤◌ Q.𝟘 (Q.◌+◌ q1 q2) = QR.lin (q1nn & q2nn) (reify QR.atom) unfold QR.follows in tt in
-    let l1 = fl-low _ n1 in
-    let ld = fl-low _ nd in
-    let l2 = fl-low _ n2 in
-    let ls = fl-low _ ns in
+    let n2 : Q.◌≤◌ Q.𝟘 (Q.◌*◌ d am) = QR.lin (dnn ✕ ann) (reify QR.atom) unfold QR.follows in tt in
+    let p1nn : Q.◌≤◌ Q.𝟘 p1 = rw e1 (fl_nonneg binary64 _ n1) in
+    let p2nn : Q.◌≤◌ Q.𝟘 p2 = rw e2 (fl_nonneg binary64 _ n2) in
+    let ns : Q.◌≤◌ Q.𝟘 (Q.◌+◌ p1 p2) = QR.lin (p1nn & p2nn) (reify QR.atom) unfold QR.follows in tt in
+    let nr : Q.◌≤◌ Q.𝟘 (Q.◌*◌ am j) = QR.lin (ann ✕ jnn) (reify QR.atom) unfold QR.follows in tt in
+    let rnn : Q.◌≤◌ Q.𝟘 r = rw er (fl_nonneg binary64 _ nr) in
+    let nm : Q.◌≤◌ Q.𝟘 (Q.◌*◌ k r) = QR.lin (knn ✕ rnn) (reify QR.atom) unfold QR.follows in tt in
+    let aa : Q.◌≤◌ Q.𝟘 (Q.◌*◌ am am) = QR.lin (ann ✕ ann) (reify QR.atom) unfold QR.follows in tt in
+    let scale : Q.◌≤◌ (1 // 2000000000000) (Q.◌*◌ am j) =
+        QR.lin (alo ✕ jlo & alo & jlo) (reify QR.atom) unfold QR.follows in tt in
+    let ahi : Q.◌≤◌ am (Q.◌*◌ (nat 2000000) (Q.◌*◌ am am)) =
+        QR.lin (alo ✕ ann & ann) (reify QR.atom) unfold QR.follows in tt in
     let lifted : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ am am)) eta) d =
-        subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ am am)) eta) z) (sym ed) ld in
-    let product : Q.◌≤◌ Q.𝟘 (Q.◌*◌ am ij) = QR.lin (ann ✕ ijnn) (reify QR.atom) unfold QR.follows in tt in
-    QR.lin (l1 & l2 & ls & lifted ✕ ijnn & e1 & e2 & es & ed & test & small & ijhi & vnn & ann & n1 & ijnn
-        & product)
-        (reify QR.atom) unfold QR.follows in tt
+        subst (λ z. Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ am am)) eta) z) (sym ed) (fl-low _ nd) in
+    let low1 : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌*◌ vm j)) eta) p1 = rw e1 (fl-low _ n1) in
+    let low2 : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌*◌ d am)) eta) p2 = rw e2 (fl-low _ n2) in
+    let lows : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌+◌ p1 p2)) eta) s = rw es (fl-low _ ns) in
+    let highr : Q.◌≤◌ r (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) (Q.◌*◌ am j)) eta) = rw er (fl-high _ nr) in
+    let highm : Q.◌≤◌ m (Q.◌+◌ (Q.◌*◌ (Q.◌+◌ Q.𝟙 u) (Q.◌*◌ k r)) eta) = rw em (fl-high _ nm) in
+    let square : Q.◌≤◌ (Q.◌-◌ (Q.◌*◌ (Q.◌-◌ Q.𝟙 u) (Q.◌*◌ (nat 2) (Q.◌*◌ am am))) (Q.◌*◌ eta am)) (Q.◌*◌ d am) =
+        QR.lin (lifted ✕ ann) (reify QR.atom) unfold QR.follows in tt in
+    let kr : Q.◌≤◌ (Q.◌*◌ k r) (Q.◌*◌ (6999999999 // 1000000) r) =
+        QR.lin (small ✕ rnn) (reify QR.atom) unfold QR.follows in tt in
+    let both : Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ vm j) (Q.◌*◌ (nat 2) (Q.◌*◌ am am))) (Q.◌*◌ (nat 7000) (Q.◌*◌ am j)) =
+        QR.lin (test & low1 & low2 & lows & highr & highm & square & kr & scale & ahi & n1 & aa & nr & n2 & p1nn & p2nn)
+            (reify QR.atom) unfold QR.follows in tt in
+    let positive : Q.◌<◌ Q.𝟘 (Q.◌*◌ am j) =
+        λ bad. QR.lin (bad & scale) (reify QR.atom) unfold QR.follows in tt in
+    O.mul_cancel ℚ_algebra _ _ (Q.◌*◌ am j) positive
+        (QR.lin (both & QR.multiple (Q.◌*◌ vm j) inv_a & QR.multiple (Q.◌*◌ am am) inv_j)
+            (reify QR.atom) unfold QR.follows in tt)
 
 -- ---- short_enough: the two duration formulas against the optimum
 
@@ -1292,8 +1328,13 @@ pub check-short_enough-returns-clause-back {𝓁} : check-short_enough-returns-c
 check-short_enough-returns-clause-back known h =
     long-turned _ _ _ _ _ known.requires (known.exact_short.ensures.back h)
 
-pub check-short_enough-returns-then-v_max-le {𝓁} : check-short_enough-returns-then-v_max-le-goal {𝓁}
-check-short_enough-returns-then-v_max-le known h =
+pub check-short_enough-not_nan_add-v_max {𝓁} : check-short_enough-not_nan_add-v_max-goal {𝓁}
+check-short_enough-not_nan_add-v_max known =
+    let B = known.requires in
+    number _ (quick-sizes known.args.v_max known.args.a_max known.args.j B.2 B.3 B.4).3.0
+
+pub check-short_enough-returns-then-v_max-a_max {𝓁} : check-short_enough-returns-then-v_max-a_max-goal {𝓁}
+check-short_enough-returns-then-v_max-a_max known h =
     let B = known.requires in
     let v = known.args.v0 in
     let a = known.args.a0 in
@@ -1302,24 +1343,28 @@ check-short_enough-returns-then-v_max-le known h =
     let j = known.args.j in
     let VM = mag vm B.2 in
     let AM = mag am B.3 in
-    let (ia_nn, ia_hi) = inv-bound (val am) B.3.1 in
-    let (ij_nn, ij_hi) = inv-bound (val j) B.4.1 in
-    let (first, twice, second, total_size) = quick-sizes vm am j B.2 B.3 B.4 in
-    let q1 = F.div binary64 vm am in
+    let JM = mag j B.4 in
+    let (first, twice, second, total_size, scale, most_size) = quick-sizes vm am j B.2 B.3 B.4 in
+    let p1 = F.mul binary64 vm j in
     let d = F.add binary64 am am in
-    let q2 = F.div binary64 d j in
-    let s = F.add binary64 q1 q2 in
-    let e1 = (quotient-value vm am _ _ VM B.3.0 (limit-positive _ B.3.1) ia_hi (unfold computes in tt)).0.1 in
+    let p2 = F.mul binary64 d am in
+    let r = F.mul binary64 am j in
     let ed = (sum-value am am _ _ AM AM (unfold computes in tt)).0.1 in
-    let e2 = (quotient-value d j _ _ twice B.4.0 (limit-positive _ B.4.1) ij_hi (unfold computes in tt)).0.1 in
-    let es = (sum-value q1 q2 _ _ first second (unfold computes in tt)).0.1 in
-    let K : magnitude quick 4 = unfold val computes in (tt, tt) in
-    let test : Q.◌≤◌ (val s) (val quick) = val_mono s quick total_size.0 K.0 known.if-v_max-le.is in
+    let es = (sum-value p1 p2 _ _ first second (unfold computes in tt)).0.1 in
+    let test : Q.◌≤◌ (val (whole_time vm am j)) (val (most_time am j)) =
+        val_mono _ _ total_size.0 most_size.0 known.if-v_max-a_max.is in
     let small : Q.◌≤◌ (val quick) (6999999999 // 1000000) = unfold val computes in tt in
-    let vnn : Q.◌≤◌ Q.𝟘 (val vm) = total _ _ (limit-positive _ B.2.1) in
-    let ann : Q.◌≤◌ Q.𝟘 (val am) = total _ _ (limit-positive _ B.3.1) in
-    let bound = quick-rat (val vm) (val am) (val j) _ _ (val q1) (val d) (val q2) (val s) (val quick)
-                    vnn ann ia_nn ij_nn ij_hi e1 ed e2 es test small in
+    let low : Q.◌≤◌ (1 // 1000100) lower_limit = unfold val computes in tt in
+    let lows : (x : Float) → allowed_limit x → Q.◌≤◌ (1 // 1000100) (val x) = λ x X.
+        QR.lin (low & X.1) (reify QR.atom) unfold QR.follows in tt in
+    let bound = quick-rat (val vm) (val am) (val j) _ _ (val p1) (val d) (val p2) _ (val r) _ (val quick)
+                    (lows vm B.2) (lows am B.3) (lows j B.4)
+                    (mul-inv_of_pos _ (limit-positive _ B.3.1)) (mul-inv_of_pos _ (limit-positive _ B.4.1))
+                    (product-value vm j _ _ VM JM (unfold computes in tt)) ed
+                    (product-value d am _ _ twice AM (unfold computes in tt)) es
+                    (product-value am j _ _ AM JM (unfold computes in tt))
+                    (product-value quick r _ _ quick-size scale (unfold computes in tt))
+                    test (unfold val computes in tt) small in
     let aq = limit-positive _ B.3.1 in
     let jq = limit-positive _ B.4.1 in
     let ha = rat-pos ℝ _ aq in
