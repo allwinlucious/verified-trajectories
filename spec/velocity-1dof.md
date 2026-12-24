@@ -146,14 +146,15 @@ cover, so it may be written in Rattle's Rust dialect without proofs; the functio
 
 ```
 in:   id kind v0 vf a_max a_min t_f        kind is `fastest` or `with_duration`; t_f is 0 for fastest
-      lines starting with `#` are skipped
+      lines whose first nonwhitespace character is `#` are skipped
 out:  id ok t a v_end                       for a profile; v_end = v0 + a·t, computed in f64
       id none 0 0 0                         when with_duration returns None
       id ErrorInvalidInput 0 0 0            for inputs refused as invalid
       id ErrorTrajectoryDuration 0 0 0      for a duration above T_HI
 ```
 
-Numbers are written so that they read back as the same `f64` (17 significant digits, or shortest round-trip).
+Numbers are written so that they read back as the same `f64` (17 significant digits, or shortest round-trip). A line of another kind, with a column missing
+or too many, or with a number that cannot be read stops the program with an error: a skipped case would go unnoticed.
 
 ## Checked by tests, not proofs
 

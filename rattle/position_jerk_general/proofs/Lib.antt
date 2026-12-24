@@ -23,12 +23,11 @@ pub mod Judge
 pub mod Level
 pub mod Mirror
 pub mod Named
+pub mod Near
 pub mod Once
 pub mod Orient
 pub mod Pace
 pub mod Pair
-pub mod Phase
-pub mod Pieces
 pub mod Place
 pub mod Profile
 pub mod Radical
@@ -104,7 +103,13 @@ from Rattle.position_jerk_general.specs.Solve use finish, floor, least_time, pla
 from Rattle.position_jerk_general.crate.proofs.Input use none_right, once_right, row_right
 from Rattle.position_jerk_general.crate.proofs.Grid use lessen, widen
 from Rattle.position_jerk_general.crate.proofs.Once use back_no, back_yes, count0, floor_is, found, half0, scaled0
-from Rattle.position_jerk_general.crate.needs use check-fastest-returns-clause-precise-goal, check-fastest_between-returns-clause-precise-goal
+from Rattle.position_jerk_general.crate.needs use
+    check-exactly-returns-clause-found-goal, check-nearby-returns-clause-fits-goal, check-nearby-returns-clause-words-goal,
+    check-solved-returns-clause-fits-goal, check-solved-returns-clause-words-goal, check-fastest-returns-clause-found-goal,
+    check-fastest_between-returns-clause-found-goal, check-nearby-exactly-requires-clause-same-goal, check-nearby-exactly-then-jumps_at-requires-clause-same-goal,
+    check-fastest-solved-requires-clause-same-goal, near-step-returns-goal
+from Rattle.position_jerk_general.specs.Near use step
+from Rattle.position_jerk_general.crate.proofs.Near use accepted
 from Rattle.position_jerk_general.crate.needs use
     check-below-returns-goal, check-below-returns-clause-back-goal, check-fastest-returns-clause-optimal-goal, check-fastest_between-returns-clause-optimal-goal, check-quick-returns-goal, check-quick-solve-requires-clause-sign-goal, check-slow-returns-goal,
     check-slow-solve-requires-clause-sign-goal
@@ -406,57 +411,226 @@ told h e = elim h [
     | inr s ↦ same (sym e ∙ s)
   ]
 
--- What the solver finds is the fastest motion within the limits.
-strengthen : (d u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
-    → specs.Finds d u b w f v a j r → specs.Answer d u b w f v a j r
-strengthen d u b w f v a j b64 f64 a64 (Ok p) (ok, e) =
-    let (safe, fastest, _) = row_right (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) p e in (ok, safe, fastest)
-strengthen d u b w f v a j b64 f64 a64 (Err InvalidInput) bad = record { lower = bad }
-strengthen d u b w f v a j b64 f64 a64 (Err TrajectoryDuration) (ok, e) =
-    (ok, none_right (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) e)
-
-strengthen-between : (p0 pf u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
-    → specs.FindsBetween p0 pf u b w f v a j r → specs.AnswerBetween p0 pf u b w f v a j r
-strengthen-between p0 pf u b w f v a j b64 f64 a64 (Ok p) (start, end, ok, e) =
-    let (safe, fastest, _) = row_right (specs.between p0 pf) u b w f v a j b64 f64 a64 ok p e in (start, end, ok, safe, fastest)
-strengthen-between p0 pf u b w f v a j b64 f64 a64 (Err InvalidInput) bad = record { lower = bad }
-strengthen-between p0 pf u b w f v a j b64 f64 a64 (Err TrajectoryDuration) (start, end, ok, e) =
-    (start, end, ok, none_right (specs.between p0 pf) u b w f v a j b64 f64 a64 ok e)
-
-pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
-check-fastest-returns-clause-optimal known =
-    let i = known.args in
-    strengthen i.d i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find.result known.find.ensures.found
-
-pub check-fastest_between-returns-clause-optimal {𝓁} : check-fastest_between-returns-clause-optimal-goal {𝓁}
-check-fastest_between-returns-clause-optimal known =
-    let i = known.args in
-    strengthen-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find_between.result known.find_between.ensures.found
+-- What `solve` gives for valid inputs is the fastest motion within the limits.
+exact : (d : ℚ) (u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → specs.Rest u b w f v a j → (r : Result (Bool × specs.Words) check-Error)
+    → specs.Solves d u b w f v a j r → specs.Exactly d u b w f v a j r
+exact d u b w f v a j b64 f64 a64 ok (Ok p) e = let (safe, fastest, _) = row_right d u b w f v a j b64 f64 a64 ok p e in (safe, fastest)
+exact d u b w f v a j b64 f64 a64 ok (Err InvalidInput) bad = absurd bad
+exact d u b w f v a j b64 f64 a64 ok (Err TrajectoryDuration) e = none_right d u b w f v a j b64 f64 a64 ok e
 
 -- And what it misses is small next to its own speeds.
 narrow : (d : ℚ) (u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → specs.Rest u b w f v a j → (p : Bool × specs.Words)
-    → solve d (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p → specs.Precise d u b w f a j (Ok p)
+    → specs.Solves d u b w f v a j (Ok p) → specs.Precise d u b w f a j (Ok p)
 narrow d u b w f v a j b64 f64 a64 ok p e = (row_right d u b w f v a j b64 f64 a64 ok p e).2
 
-sharpen : (d u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
-    → specs.Finds d u b w f v a j r → specs.Precise (specs.value d) u b w f a j r
-sharpen d u b w f v a j b64 f64 a64 (Ok p) (ok, e) = narrow (specs.value d) u b w f v a j b64 f64 a64 (rest d u b w f v a j ok) p e
-sharpen d u b w f v a j b64 f64 a64 (Err _) _ = record { lower = tt }
+pub check-exactly-returns-clause-found {𝓁} : check-exactly-returns-clause-found-goal {𝓁}
+check-exactly-returns-clause-found k =
+    let i = k.args in
+    let is : k.match-quick.r ≡ solve i.d.now (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j) =
+      elim k.match-quick.branch [
+        | inl y ↦ y.r-is ∙ told k.quick.ensures.value y.in-Some.is
+        | inr y ↦ y.r-is ∙ y.slow-r.ensures.value
+            ∙ ap (λ x. solve x (value i.u) (value i.b) (value i.w) (value i.f) (value i.v) (value i.a) (value i.j)) (y.difference.ensures.value ∙ (λ n. y.decode.ensures.value n ⊟ y.decode-in-None.ensures.value n) ∙ sym k.requires.same)
+      ] in
+    elim k.match-r.branch [
+      | inl way ↦ subst (specs.Solves i.d.now i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (sym is ∙ way.in-Some-r.is)
+      | inr way ↦ subst (specs.Solves i.d.now i.u i.b i.w i.f i.v i.a i.j) (sym way.value-is) (sym is ∙ way.in-None-r.is)
+    ]
 
-sharpen-between : (p0 pf u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → (r : Result (Bool × specs.Words) check-Error)
-    → specs.FindsBetween p0 pf u b w f v a j r → specs.Precise (specs.between p0 pf) u b w f a j r
-sharpen-between p0 pf u b w f v a j b64 f64 a64 (Ok p) (_, _, ok, e) = narrow (specs.between p0 pf) u b w f v a j b64 f64 a64 ok p e
-sharpen-between p0 pf u b w f v a j b64 f64 a64 (Err _) _ = record { lower = tt }
+-- Without the tolerance the promise is the stronger one.
+plainly : (d o : ℚ) (u b w f v a j : ℕ) (r : Result (Bool × specs.Words) check-Error)
+    → specs.Exactly d u b w f v a j r → specs.Solved d o u b w f v a j r
+plainly d o u b w f v a j (Ok p) done = (done.0, inl done.1)
+plainly d o u b w f v a j (Err InvalidInput) bad = bad
+plainly d o u b w f v a j (Err TrajectoryDuration) long = long
 
-pub check-fastest-returns-clause-precise {𝓁} : check-fastest-returns-clause-precise-goal {𝓁}
-check-fastest-returns-clause-precise known =
-    let i = known.args in
-    sharpen i.d i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find.result known.find.ensures.found
+-- The answer for d is the search's own.
+kept : (d o : ℚ) (u b w f v a j : ℕ) → b < 2 ^ 64 → f < 2 ^ 64 → a < 2 ^ 64 → specs.Rest u b w f v a j → (r : Result (Bool × specs.Words) check-Error)
+    → specs.Solves d u b w f v a j r → specs.WordsAt d o u b w f v a j r
+kept d o u b w f v a j b64 f64 a64 ok (Ok p) e = (d, inl refl, (exact d u b w f v a j b64 f64 a64 ok (Ok p) e).1, e, narrow d u b w f v a j b64 f64 a64 ok p e)
+kept d o u b w f v a j b64 f64 a64 ok (Err x) e = record { lower = e }
 
-pub check-fastest_between-returns-clause-precise {𝓁} : check-fastest_between-returns-clause-precise-goal {𝓁}
-check-fastest_between-returns-clause-precise known =
-    let i = known.args in
-    sharpen-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j known.ranges.b known.ranges.f known.ranges.a known.find_between.result known.find_between.ensures.found
+-- The word 0 is the number 0.
+zero_word : value 0 ≡ Q.𝟘
+zero_word = zero-// (2 ^ 1074)
+
+-- A displacement given by its word n is that from 0.
+pub check-nearby-exactly-requires-clause-same {𝓁} : check-nearby-exactly-requires-clause-same-goal {𝓁}
+check-nearby-exactly-requires-clause-same k = lin (k.decode.ensures.value & zero_word) (reify atom) unfold follows in tt
+
+pub check-nearby-exactly-then-jumps_at-requires-clause-same {𝓁} : check-nearby-exactly-then-jumps_at-requires-clause-same-goal {𝓁}
+check-nearby-exactly-then-jumps_at-requires-clause-same k = lin (k.decode-then-jumps_at.ensures.value & zero_word) (reify atom) unfold follows in tt
+
+pub check-nearby-returns-clause-fits {𝓁} : check-nearby-returns-clause-fits-goal {𝓁}
+check-nearby-returns-clause-fits k =
+    let i = k.args in
+    let d = i.d.now in
+    let e = value i.n in
+    let ok = k.requires.unnamed-1 in
+    let o = specs.scale i.p0 i.pf in
+    let same = plainly d o i.u i.b i.w i.f i.v i.a i.j i.p (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) in
+    elim k.match-exactly.branch [
+      | inl w ↦
+          let q = w.in-Ok.field-0 in
+          let found : specs.Solves e i.u i.b i.w i.f i.v i.a i.j (Ok q) =
+            subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j (Ok q)) k.decode.ensures.value
+              (subst (specs.Solves k.decode.result i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found) in
+          rw w.value-is (elim w.after-if-saves.branch [
+            | inl y ↦
+                let from : w.difference-far.result.0 ≡ d =
+                  w.difference-far.ensures.value ∙ (λ n. w.decode-in-Ok.ensures.value n ⊟ w.decode-in-Ok-2.ensures.value n) ∙ sym k.requires.same in
+                let to : w.decode-e.result.0 ≡ e = w.decode-e.ensures.value in
+                let close = subst (λ x. specs.Closes x e (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) from
+                    (subst (λ x. specs.Closes w.difference-far.result.0 x (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) to
+                      (y.closes.ensures.value y.if-closes.is)) in
+                let jump : specs.jumps d e (value i.u) (value i.b) (value i.w) (value i.f) (value i.a) (value i.j) ≡ true =
+                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-rounding.ensures.value n) (sym y.decode-then-rounding-2.ensures.value n)
+                    (sym y.decode-then-rounding-3.ensures.value n) (sym y.decode-then-rounding-4.ensures.value n)
+                    (sym y.decode-then-rounding-5.ensures.value n) (sym y.decode-then-rounding-6.ensures.value n))
+                  ∙ sym y.jumps.ensures.value ∙ y.if-jumps.is in
+                let small : specs.Rounding d e o =
+                  subst (λ x. x) (λ n. specs.Rounding (from n) (to n) (y.scale.ensures.value n)) (y.rounding.ensures.value y.if-rounding.is) in
+                let past : specs.Solves (value i.x) i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result =
+                  subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result) y.decode-then-jumps_at.ensures.value y.exactly-then-jumps_at.ensures.found in
+                let (moves, near) = accepted d o i.n i.x i.u i.b i.w i.f i.v i.a i.j i.p y.exactly-then-jumps_at.result
+                    w.bound.result.0 y.bound-then-jumps_at.result.0 q (limit0 i.j _ refl ok.9)
+                    (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) w.bound.ensures.value
+                    (w.saves.ensures.value y.if-saves.is)
+                    (exact (value i.x) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok y.exactly-then-jumps_at.result past)
+                    y.bound-then-jumps_at.ensures.value (y.saves-then-jumps_at.ensures.value y.if-saves-then-jumps_at.is)
+                    jump small (y.neighbours.ensures.value y.if-neighbours.is) (y.jumps_at.ensures.value y.if-jumps_at.is) close
+                    (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found) in
+                rw y.value-is (moves, inr (e, near, (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found).1))
+            | inr y ↦ rw y.value-is same
+          ])
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-nearby-returns-clause-words {𝓁} : check-nearby-returns-clause-words-goal {𝓁}
+check-nearby-returns-clause-words k =
+    let i = k.args in
+    let d = i.d.now in
+    let e = value i.n in
+    let ok = k.requires.unnamed-1 in
+    let o = specs.scale i.p0 i.pf in
+    let same = kept d o i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found in
+    elim k.match-exactly.branch [
+      | inl w ↦
+          let q = w.in-Ok.field-0 in
+          let found : specs.Solves e i.u i.b i.w i.f i.v i.a i.j (Ok q) =
+            subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j (Ok q)) k.decode.ensures.value
+              (subst (specs.Solves k.decode.result i.u i.b i.w i.f i.v i.a i.j) w.in-Ok.is k.exactly.ensures.found) in
+          rw w.value-is (elim w.after-if-saves.branch [
+            | inl y ↦
+                let from : w.difference-far.result.0 ≡ d =
+                  w.difference-far.ensures.value ∙ (λ n. w.decode-in-Ok.ensures.value n ⊟ w.decode-in-Ok-2.ensures.value n) ∙ sym k.requires.same in
+                let to : w.decode-e.result.0 ≡ e = w.decode-e.ensures.value in
+                let close = subst (λ x. specs.Closes x e (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) from
+                    (subst (λ x. specs.Closes w.difference-far.result.0 x (value i.u) (value i.b) (value i.f) (value i.v) (value i.j) q) to
+                      (y.closes.ensures.value y.if-closes.is)) in
+                let jump : specs.jumps d e (value i.u) (value i.b) (value i.w) (value i.f) (value i.a) (value i.j) ≡ true =
+                  (λ n. specs.jumps (sym from n) (sym to n) (sym y.decode-then-rounding.ensures.value n) (sym y.decode-then-rounding-2.ensures.value n)
+                    (sym y.decode-then-rounding-3.ensures.value n) (sym y.decode-then-rounding-4.ensures.value n)
+                    (sym y.decode-then-rounding-5.ensures.value n) (sym y.decode-then-rounding-6.ensures.value n))
+                  ∙ sym y.jumps.ensures.value ∙ y.if-jumps.is in
+                let small : specs.Rounding d e o =
+                  subst (λ x. x) (λ n. specs.Rounding (from n) (to n) (y.scale.ensures.value n)) (y.rounding.ensures.value y.if-rounding.is) in
+                let past : specs.Solves (value i.x) i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result =
+                  subst (λ z. specs.Solves z i.u i.b i.w i.f i.v i.a i.j y.exactly-then-jumps_at.result) y.decode-then-jumps_at.ensures.value y.exactly-then-jumps_at.ensures.found in
+                let (moves, near) = accepted d o i.n i.x i.u i.b i.w i.f i.v i.a i.j i.p y.exactly-then-jumps_at.result
+                    w.bound.result.0 y.bound-then-jumps_at.result.0 q (limit0 i.j _ refl ok.9)
+                    (exact d i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok i.p k.requires.found) w.bound.ensures.value
+                    (w.saves.ensures.value y.if-saves.is)
+                    (exact (value i.x) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok y.exactly-then-jumps_at.result past)
+                    y.bound-then-jumps_at.ensures.value (y.saves-then-jumps_at.ensures.value y.if-saves-then-jumps_at.is)
+                    jump small (y.neighbours.ensures.value y.if-neighbours.is) (y.jumps_at.ensures.value y.if-jumps_at.is) close
+                    (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found) in
+                rw y.value-is (e, inr near, (exact e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok (Ok q) found).1, found, narrow e i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok q found)
+            | inr y ↦ rw y.value-is same
+          ])
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-fastest-solved-requires-clause-same {𝓁} : check-fastest-solved-requires-clause-same-goal {𝓁}
+check-fastest-solved-requires-clause-same k = lin (k.decode.ensures.value & zero_word) (reify atom) unfold follows in tt
+
+pub check-solved-returns-clause-fits {𝓁} : check-solved-returns-clause-fits-goal {𝓁}
+check-solved-returns-clause-fits k =
+    let i = k.args in
+    let ok = k.requires.unnamed-1 in
+    elim k.if-ramp-eq0.branch [
+      | inl w ↦ rw w.value-is (plainly i.d.now (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.exactly-p.result (exact i.d.now i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok k.exactly-p.result k.exactly-p.ensures.found))
+      | inr w ↦ rw w.value-is w.nearby.ensures.fits
+    ]
+
+pub check-solved-returns-clause-words {𝓁} : check-solved-returns-clause-words-goal {𝓁}
+check-solved-returns-clause-words k =
+    let i = k.args in
+    let ok = k.requires.unnamed-1 in
+    elim k.if-ramp-eq0.branch [
+      | inl w ↦ rw w.value-is (kept i.d.now (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.ranges.b k.ranges.f k.ranges.a ok k.exactly-p.result k.exactly-p.ensures.found)
+      | inr w ↦ rw w.value-is w.nearby.ensures.words
+    ]
+
+inputs : (d u b w f v a j : ℕ) → specs.Finite d → specs.Rest u b w f v a j → specs.Inputs d u b w f v a j
+inputs d u b w f v a j fine ok = (fine, ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7, ok.8, ok.9, ok.10, ok.11, ok.12, ok.13, ok.14, ok.15)
+
+-- The promises for a whole request, from those for a displacement.
+asked : (d u b w f v a j : ℕ) → specs.Finite d → specs.Rest u b w f v a j → (r : Result (Bool × specs.Words) check-Error)
+    → specs.Solved (value d) (specs.scale 0 d) u b w f v a j r → specs.Answer d u b w f v a j r
+asked d u b w f v a j fine ok (Ok p) done = (inputs d u b w f v a j fine ok, done.0, done.1)
+asked d u b w f v a j fine ok (Err InvalidInput) bad = absurd bad.lower
+asked d u b w f v a j fine ok (Err TrajectoryDuration) long = (inputs d u b w f v a j fine ok, long)
+
+asked-between : (p0 pf u b w f v a j : ℕ) → specs.Finite p0 → specs.Finite pf → specs.Rest u b w f v a j
+    → (r : Result (Bool × specs.Words) check-Error) → specs.Solved (specs.between p0 pf) (specs.scale p0 pf) u b w f v a j r → specs.AnswerBetween p0 pf u b w f v a j r
+asked-between p0 pf u b w f v a j start end ok (Ok p) done = (start, end, ok, done.0, done.1)
+asked-between p0 pf u b w f v a j start end ok (Err InvalidInput) bad = absurd bad.lower
+asked-between p0 pf u b w f v a j start end ok (Err TrajectoryDuration) long = (start, end, ok, long)
+
+named : (d u b w f v a j : ℕ) → specs.Finite d → specs.Rest u b w f v a j → (r : Result (Bool × specs.Words) check-Error)
+    → specs.WordsAt (value d) (specs.scale 0 d) u b w f v a j r → specs.Finds d u b w f v a j r
+named d u b w f v a j fine ok (Ok p) done = (inputs d u b w f v a j fine ok, done)
+named d u b w f v a j fine ok (Err InvalidInput) bad = absurd bad.lower
+named d u b w f v a j fine ok (Err TrajectoryDuration) long = (inputs d u b w f v a j fine ok, long)
+
+named-between : (p0 pf u b w f v a j : ℕ) → specs.Finite p0 → specs.Finite pf → specs.Rest u b w f v a j
+    → (r : Result (Bool × specs.Words) check-Error) → specs.WordsAt (specs.between p0 pf) (specs.scale p0 pf) u b w f v a j r → specs.FindsBetween p0 pf u b w f v a j r
+named-between p0 pf u b w f v a j start end ok (Ok p) done = (start, end, ok, done)
+named-between p0 pf u b w f v a j start end ok (Err InvalidInput) bad = absurd bad.lower
+named-between p0 pf u b w f v a j start end ok (Err TrajectoryDuration) long = (start, end, ok, long)
+
+pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
+check-fastest-returns-clause-optimal k =
+    let i = k.args in
+    asked i.d i.u i.b i.w i.f i.v i.a i.j (k.finite.ensures.value k.if-not-finite.is) (k.admit.ensures.value k.if-not-admit.is) k.solved.result
+      (subst (λ x. specs.Solved x (specs.scale 0 i.d) i.u i.b i.w i.f i.v i.a i.j k.solved.result) k.decode.ensures.value k.solved.ensures.fits)
+
+pub check-fastest_between-returns-clause-optimal {𝓁} : check-fastest_between-returns-clause-optimal-goal {𝓁}
+check-fastest_between-returns-clause-optimal k =
+    let i = k.args in
+    let far : k.sub.result ≡ specs.between i.p0 i.pf = k.sub.ensures.value ∙ λ n. k.decode.ensures.value n ⊟ k.decode-2.ensures.value n in
+    asked-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j (k.finite.ensures.value k.if-not-finite.is)
+      (k.finite-else-not-finite.ensures.value k.if-not-finite-else-not-finite.is) (k.admit.ensures.value k.if-not-admit.is) k.solved.result
+      (subst (λ x. specs.Solved x (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.solved.result) far k.solved.ensures.fits)
+
+pub check-fastest-returns-clause-found {𝓁} : check-fastest-returns-clause-found-goal {𝓁}
+check-fastest-returns-clause-found k =
+    let i = k.args in
+    named i.d i.u i.b i.w i.f i.v i.a i.j (k.finite.ensures.value k.if-not-finite.is) (k.admit.ensures.value k.if-not-admit.is) k.solved.result
+      (subst (λ x. specs.WordsAt x (specs.scale 0 i.d) i.u i.b i.w i.f i.v i.a i.j k.solved.result) k.decode.ensures.value k.solved.ensures.words)
+
+pub check-fastest_between-returns-clause-found {𝓁} : check-fastest_between-returns-clause-found-goal {𝓁}
+check-fastest_between-returns-clause-found k =
+    let i = k.args in
+    let far : k.sub.result ≡ specs.between i.p0 i.pf = k.sub.ensures.value ∙ λ n. k.decode.ensures.value n ⊟ k.decode-2.ensures.value n in
+    named-between i.p0 i.pf i.u i.b i.w i.f i.v i.a i.j (k.finite.ensures.value k.if-not-finite.is)
+      (k.finite-else-not-finite.ensures.value k.if-not-finite-else-not-finite.is) (k.admit.ensures.value k.if-not-admit.is) k.solved.result
+      (subst (λ x. specs.WordsAt x (specs.scale i.p0 i.pf) i.u i.b i.w i.f i.v i.a i.j k.solved.result) far k.solved.ensures.words)
+
+pub near-step-returns {𝓁} : near-step-returns-goal {𝓁}
+unfolding step
+near-step-returns k = grind_qf
 
 -- ── The solver over enclosures (src/near_model.rt, src/near_solve.rt).
 -- An answer where there is one, when what holds of it leaves only one.

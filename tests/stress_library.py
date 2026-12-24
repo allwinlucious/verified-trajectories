@@ -1,0 +1,939 @@
+"""Stress the shared library through python/motion's C interface: every answer checked in exact arithmetic.
+
+    python tests/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
+
+The model here is written from "The first version" of spec/library-and-online-loop.md. For each input it says which
+error is due, reads the phases off the trajectory's words, and checks in rational arithmetic: the limits at every
+time, the end state against the table of the row that answered, the duration against the least time under the
+effective limits, that the words repeat the input, and that `sample` and `duration` return the exact values rounded
+toward zero, at the ends of the phases, a unit in the last place around them, at random times and past the end. One
+case in 16 is sampled over a grid of times too, and there the samples are also held against each other. One answered
+case in four is planned again from one of its own samples.
+
+With --two-ends the cases attack the tolerance at a jump of T*: small differences of two large ends, from a few steps of
+the ends to well past the tolerance, at the end of the direct motion or near 0, with end speeds down to the least
+subnormal number and limits up to 1e9.
+
+With --loop it plays a control loop instead: ordinary moves, each planned again every millisecond from the rounded
+sample of the plan before, to count refusals and moves whose remaining time grows.
+
+A crash or a call of more than 30 s kills the worker, and the report names the input it was on.
+"""
+import argparse
+import ctypes
+import json
+import math
+import mmap
+import multiprocessing
+import random
+import signal
+import struct
+import sys
+import tempfile
+import time
+from collections import Counter
+from fractions import Fraction as Q
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import motion  # noqa: E402
+
+import stress  # noqa: E402
+from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
+                    check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
+                    compare_position_state_time, compare_ramp_time, compare_velocity_state_time, direct_side, down,
+                    pjgeneral_bounds, pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
+                    pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances, ramp_side, require,
+                    rounded_down_tolerances, up, velocity_state_tolerances)
+
+INF, NAN = math.inf, math.nan
+TAU = Q(1, 10**12)
+ROOM = 1 + 2*TAU
+MAX = Q(sys.float_info.max)
+NAMES = {0: "ok", 1: "ErrorInvalidInput", 2: "ErrorTrajectoryDuration"}
+KEEP = 12
+MARK = 0x5a5a5a5a  # what the output holds before a call, to see an error write to it
+
+
+def limit(x):
+    return math.isfinite(x) and L_LO <= Q(x) < WIDE_L_HI
+
+
+def exact_float(x):
+    """Whether the rational x is a binary64 number."""
+    try:
+        return Q(float(x)) == x
+    except OverflowError:
+        return False
+
+
+def problem(case):
+    """(error, row, effective speed limit, effective acceleration limit) that the spec asks for."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    bad = (stress.INVALID, None, None, None)
+    # A limit that the tolerance raises has to stay in the range that the solvers accept.
+    if control == "velocity":
+        if not (math.isfinite(p0) and limit(a) and math.isfinite(v0) and math.isfinite(vf)):
+            return bad
+        if j == INF:
+            if af != 0:
+                return bad
+            late = abs(Q(vf) - Q(v0)) > T_HI * Q(a)
+            return (stress.check.TOO_LONG if late else None), "velocity", None, Q(a)
+        if not (limit(j) and math.isfinite(a0) and math.isfinite(af) and abs(af) <= a
+                and abs(Q(a0)) <= (1 + TAU)*Q(a)):
+            return bad
+        top = max(Q(a), abs(Q(a0)))
+        if top >= WIDE_L_HI:
+            return bad
+        if a0 == af == 0:
+            late = compare_ramp_time(T_HI, abs(Q(vf) - Q(v0)), top, Q(j)) < 0
+            return (stress.check.TOO_LONG if late else None), "scurve", None, top
+        late = compare_velocity_state_time(T_HI, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)) < 0
+        return (stress.check.TOO_LONG if late else None), "velocity_state", None, top
+    if not (all(map(math.isfinite, (p0, pf, v0, vf, af))) and limit(v) and limit(a) and abs(vf) <= v
+            and abs(Q(v0)) <= (1 + TAU)*Q(v)):
+        return bad
+    d, cap = Q(pf) - Q(p0), max(Q(v), abs(Q(v0)))
+    if cap >= WIDE_L_HI:
+        return bad
+    if j == INF:
+        if af != 0:
+            return bad
+        late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
+        moves = d == 0 or abs(d) >= POSITION_STILL  # below that, position would not move at all
+        row = "position" if v0 == vf == 0 and exact_float(d) and moves else "position_state"
+        return (stress.check.TOO_LONG if late else None), row, cap, Q(a)
+    if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
+        return bad
+    top = max(Q(a), abs(Q(a0)))
+    w = abs(Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(j)))
+    if cap < w <= (1 + TAU)*Q(v):
+        r = float(w)
+        cap = Q(r if Q(r) >= w else up(r))
+    if w > cap or abs(Q(vf) - Q(af)*abs(Q(af))/(2*Q(j))) > cap or not (cap < WIDE_L_HI and top < WIDE_L_HI):
+        return bad
+    if a0 == af == 0:
+        row = "position_jerk_state"
+        if v0 == vf == 0:
+            row = "position_jerk"
+        if not exact_float(d):
+            row = "position_jerk_general"
+        late = compare_position_jerk_state_time(T_HI, d, Q(v0), Q(vf), cap, top, Q(j)) < 0
+        return (stress.check.TOO_LONG if late else None), row, cap, top
+    return "ask", "position_jerk_general", cap, top
+
+
+def cause(case):
+    """Why the spec refuses a case that `problem` calls ErrorInvalidInput: the first broken rule."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    position, jerk = control == "position", j != INF
+    if not all(map(math.isfinite, [p0, v0, vf, af] + [pf]*position + [a0]*jerk)):
+        return "not finite"
+    if not all(map(limit, [a] + [v]*position + [j]*jerk)):
+        return "a limit outside [1e-6, 1e9)"
+    if not jerk and af:
+        return "af without a jerk limit"
+    if jerk and abs(af) > a or position and abs(vf) > v:
+        return "target past its limit"
+    if jerk and abs(Q(a0)) > (1 + TAU)*Q(a) or position and abs(Q(v0)) > (1 + TAU)*Q(v):
+        return "state past its limit"
+    if jerk and abs(a0) >= WIDE_L_HI or position and abs(v0) >= WIDE_L_HI:
+        return "raised limit reaches 1e9"
+    w, wf = settled(case)
+    if abs(w) > (1 + TAU)*Q(v):
+        return "settled speed of the state past the limit"
+    if abs(wf) > max(Q(v), abs(Q(v0)), abs(w)):
+        return "settled speed of the target past the limit"
+    return "raised limit reaches 1e9"
+
+
+def settled(case):
+    """The speeds at which the acceleration of the state and of the target passes 0, under full jerk."""
+    _, _, v0, a0, _, vf, af, _, _, j = case
+    return Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(j)), Q(vf) - Q(af)*abs(Q(af))/(2*Q(j))
+
+
+def exists(library, case):
+    """Whether a motion within the limits exists for a case refused for a settled speed: "no", "yes" or "unknown".
+
+    A settled speed past the limit is reached whenever the acceleration passes 0. So the acceleration has to keep
+    its sign, and then the speed stays between v0 and vf. A motion like that is looked for under a higher limit."""
+    if case[3]*case[6] <= 0:
+        return "no"
+    top = float(max(map(abs, settled(case))))*(1 + 1e-9)
+    wide = (*case[:7], top, *case[8:])
+    code, raw, _ = library.plan(wide)
+    error, row, _, _ = problem(wide)
+    if code or error not in (None, "ask"):
+        return "unknown"
+    acc = Q(case[3])
+    for length, _, jerk in phases(wide, raw, row):
+        acc += length*jerk
+        if acc*Q(case[3]) < 0:
+            return "unknown"
+    return "yes"
+
+
+def phases(case, raw, row):
+    """The motion's phases as (seconds, acceleration it starts at or None to go on, jerk)."""
+    w = [Q(f) for f in ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents]
+    jerk, lim = (Q(f) for f in ctypes.cast(ctypes.byref(raw.words, 6*8),
+                                           ctypes.POINTER(ctypes.c_double * 2)).contents)
+    s = -1 if raw.flip else 1
+    want = {"velocity": 0, "velocity_state": 1, "position_state": 2, "position_jerk_general": 3,
+            "position_jerk": 4, "position_jerk_state": 4, "position": 5, "scurve": 6}[row]
+    require(raw.row == want, f"row {raw.row} answered, not {want} ({row})")
+    require(raw.flip in (0, 1), f"flip is {raw.flip}")
+    if raw.row == 0:
+        return [(w[1], w[0], Q(0))]
+    if raw.row == 1:
+        return [(w[0], None, s*jerk), (w[1], None, Q(0)), (w[2], None, -s*jerk)]
+    if raw.row == 2:
+        return [(w[0], s*lim, Q(0)), (w[1], Q(0), Q(0)), (w[2], -s*lim, Q(0))]
+    if raw.row == 3:
+        a0, af = Q(case[3]), Q(case[6])
+        middle = [(w[0], -1), (w[4], 0), (w[1], -1)] if w[4] > 0 else [(w[0] + w[1], -1)]
+        return [(t/jerk, None, s*k*jerk) for t, k in
+                [(w[0] - s*a0, 1), (w[2], 0), *middle, (w[3], 0), (w[1] + s*af, 1)]]
+    if raw.row == 4:
+        return [(w[0], None, s*jerk), (w[1], None, Q(0)), (w[0], None, -s*jerk), (w[2], None, Q(0)),
+                (w[3], None, -s*jerk), (w[4], None, Q(0)), (w[3], None, s*jerk)]
+    if raw.row == 5:
+        return [(w[0], s*w[2], Q(0)), (w[1] - 2*w[0], Q(0), Q(0)), (w[0], -s*w[2], Q(0))]
+    k = (w[2] > 0) - (w[2] < 0)
+    return [(w[0], None, k*jerk), (w[1] - 2*w[0], None, Q(0)), (w[0], None, -k*jerk)]
+
+
+def check_words(case, raw, row):
+    """The words that repeat the input, bit for bit, and those that the row does not use."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    plain, position = j == INF, control == "position"
+    names = "p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4".split()
+    words = dict(zip(names, raw.words))
+    want = {"p0": p0, "v0": v0, "a0": 0.0 if plain or row == "scurve" else a0, "pf": pf if position else 0.0,
+            "vf": vf, "af": af, "lim": a if row == "position_state" else 0.0}
+    if plain:
+        want["j"] = 1.0
+    elif row not in ("position_jerk", "scurve"):  # these two choose their own jerk
+        want["j"] = j
+    if row == "scurve" and words["w2"] % 2**63:
+        want["j"] = abs(ctypes.c_double.from_buffer_copy(ctypes.c_uint64(words["w2"])).value)
+    unused = {"velocity": 2, "velocity_state": 3, "position_state": 3, "position": 3, "scurve": 3}.get(row, 5)
+    want.update(dict.fromkeys(names[8 + unused:], 0.0))
+    for name, x in want.items():
+        require(words[name] == struct.unpack("Q", struct.pack("d", x))[0], f"the word {name} is not that of the input")
+
+
+def toward_zero(x):
+    """x rounded toward zero to binary64, or None where the library reports an error."""
+    if abs(x) >= MAX + 2**970:
+        return None
+    if abs(x) > MAX:
+        return math.copysign(sys.float_info.max, x)
+    f = float(x)
+    if abs(Q(f)) > abs(x):
+        f = math.nextafter(f, 0.0)
+    return f
+
+
+def advance(state, t, start, jerk):
+    p, v, a = state
+    if start is not None:
+        a = start
+    return p + t*(v + t*(a/2 + t*jerk/6)), v + t*(a + t*jerk/2), a + jerk*t
+
+
+def exact_state(case, plan, row, t):
+    """The state that `sample` rounds, at the time t >= 0."""
+    control, p0, v0, a0, pf, vf, af, *_ = case
+    plain = case[-1] == INF
+    state = Q(p0), Q(v0), Q(0) if plain else Q(a0)
+    left = t
+    for length, start, jerk in plan:
+        if left < length:
+            return advance(state, left, start, jerk)
+        state, left = advance(state, length, start, jerk), left - length
+    if t == 0:
+        return Q(p0), Q(v0), Q(0) if plain else Q(a0)
+    held = (state[0] if control == "velocity" else Q(pf)), Q(vf), Q(af)
+    return advance(held, left, None, Q(0))
+
+
+def end_room(row, case, T, cap, top):
+    """The table's bounds on how far the end is off the target: (a, v, p), None for no bound."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    e = Q(1, 2**52)
+    if row == "velocity":
+        return None, 2*e*abs(Q(vf) - Q(v0)) + ETA*Q(a), None
+    if row == "scurve":
+        return Q(0), 8*e*abs(Q(vf) - Q(v0)) + Q(1, 2**900), None
+    if row == "velocity_state":
+        return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
+    d = abs(Q(pf) - Q(p0))
+    if row == "position":
+        return None, Q(0), max(Q(1, 2**64), 6*e*d)
+    if row == "position_state":
+        return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
+    if row == "position_jerk":
+        return Q(0), Q(0), max(Q(1, 10**8), 4*e*d)
+    if row == "position_jerk_state":
+        return Q(0), 8*e*cap + 10**7*ETA*max(1, cap), 8*e*cap*T + 8*ETA*max(1, cap)
+    return Q(0), 512*e*cap, 512*e*cap*(T + Q(1, 2**1022)/Q(j))
+
+
+def allowances(row, case, cap, top):
+    """The spec's bounds on |a| and |v| in the row: under the given limits or the ones that the solver got."""
+    e, v, a = Q(1, 2**53), Q(case[7]) if case[0] == "position" else 0, Q(case[8])
+    cap = cap or 0
+    return {"velocity": (a, 0), "scurve": (a*(1 + 8*e), 0), "velocity_state": (top*(1 + 4*e), 0),
+            "position": (a, v*(1 + 10*e)), "position_state": (a, cap*(1 + 4*e)),
+            "position_jerk": (a*(1 + 5*e), v*(1 + 5*e)), "position_jerk_state": (top*(1 + 4*e), cap*(1 + 4*e)),
+            "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
+
+
+SEEN = Counter()  # the answers that stand for another target, next to a jump of T*
+
+
+def check_forward(case, T, end, cap, top):
+    """What must hold of an answer for the end of the direct motion, whatever the rule for it says in detail: it covers what
+    was asked for up to 1/512 of that, so it goes the right way, and it takes the time that this needs."""
+    control, p0, v0, _, pf, vf, *_ = case
+    asked, done = (Q(pf) - Q(p0), end[0] - Q(p0)) if control == "position" else (Q(vf) - Q(v0), end[1] - Q(v0))
+    require(asked and abs(done - asked) <= abs(asked)/512, "goes elsewhere")
+    require(T*(cap if control == "position" else top)*Q(1025, 1024) >= abs(done), "takes less time than its way needs")
+
+
+def check_time(row, case, T, cap, top, raw, bounds, plan, end):
+    seen = SEEN["nearby"]
+    check_duration(row, case, T, cap, top, raw, bounds, plan, end)
+    if SEEN["nearby"] > seen:
+        check_forward(case, T, end, cap, top)
+
+
+def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
+    """Against the least time under the effective limits, within the bound of the solver that answered, and that the
+    plan, which ends in the state `end`, arrives by its own speeds. Near a jump of T* both are for one target e."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    dv, d = abs(Q(vf) - Q(v0)), Q(pf) - Q(p0) if control == "position" else None
+    size = abs(Q(p0)) + abs(Q(pf)) if control == "position" else abs(Q(v0)) + abs(Q(vf))
+    if row == "velocity":
+        require(abs(T*Q(a) - dv) <= 2*dv/2**52 + ETA*Q(a), "duration outside the optimality bound")
+    elif row == "scurve":
+        check_optimal(T, lambda t: compare_ramp_time(t, dv, top, Q(j)))
+    elif row == "velocity_state":
+        b, c, slope = Q(a0), Q(af), Q(j)
+        small, miss = rounded_down_tolerances(b, plan[0][2], [t for t, _, _ in plan])
+        require(abs(end[2] - c) <= small, "misses the target acceleration for its size")
+        reached = end[1] - Q(v0)
+        SEEN[check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1], size, (b, c), (reached - miss, reached + miss),
+                    lambda t, e: compare_velocity_state_time(t, 0, b, e, c, top, slope),
+                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
+    elif row == "position":
+        check_optimal(T, lambda t: compare_ramp_time(t, abs(d), cap, Q(a)))
+    elif row == "position_state":
+        b, c, slope = Q(v0), Q(vf), Q(a)
+        small, miss = rounded_down_tolerances(b, plan[0][1], [t for t, _, _ in plan])
+        require(abs(end[1] - c) <= small, "misses the target velocity for its size")
+        reached = end[0] - Q(p0)
+        SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
+                    lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
+                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
+    elif row == "position_jerk":
+        check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
+    elif row == "position_jerk_state":
+        lo, hi = sorted((Q(v0), Q(vf)))
+        speed = max(abs(Q(v0)), abs(Q(vf)), abs(Q(v0) + plan[0][2]*plan[0][0]*(plan[0][0] + plan[1][0])))
+        miss, reached = Q(8, 2**52)*speed*T + Q(1, 2**1000), end[0] - Q(p0)
+        require(abs(end[1] - Q(vf)) <= Q(8, 2**52)*speed + Q(1, 2**1000), "misses the target velocity for its size")
+        SEEN[check_least(T, d, position_jerk_state_tolerances(T, cap)[1], size, (Q(v0), Q(vf)), (reached - miss, reached + miss),
+                    lambda t, e: compare_position_jerk_state_time(t, e, lo, hi, cap, top, Q(j)),
+                    lambda e: direct_side(e, lo, hi, top, Q(j)),
+                    ETA_STATE, EPS_STATE)] += 1
+    else:
+        exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
+        bounds = bounds or pjgeneral_bounds(exact)
+        p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
+        fields = (-1 if raw.flip else 1, p, z, h, k, c)
+        *_, miss = pjgeneral_replay(exact, fields)
+        if bounds[0] > T_HI or not pjgeneral_within(exact, T, bounds):
+            pjgeneral_nearby(exact, T, fields, size)
+            SEEN["nearby"] += 1
+        else:
+            require(miss <= pjgeneral_pace(exact, fields, T)[1], "misses its target for its size")
+
+
+class Library:
+    def __init__(self, path):
+        self.lib = ctypes.CDLL(path)
+        self.lib.motion_plan.argtypes = [ctypes.POINTER(motion._Input), ctypes.POINTER(motion._Trajectory)]
+        self.lib.motion_sample.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.c_double,
+                                           ctypes.POINTER(motion._State)]
+        self.lib.motion_duration.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.POINTER(ctypes.c_double)]
+
+    def plan(self, case):
+        control, p0, v0, a0, pf, vf, af, v, a, j = case
+        request = motion._Input(int(control == "velocity"), motion._State(p0, v0, a0), motion._State(pf, vf, af),
+                                motion._Limits(v, a, j))
+        raw = motion._Trajectory(MARK, MARK, (ctypes.c_uint64 * 13)(*[MARK]*13))
+        start = time.perf_counter()
+        code = self.lib.motion_plan(request, raw)
+        return code, raw, time.perf_counter() - start
+
+    def sample(self, raw, t):
+        state = motion._State(NAN, NAN, NAN)
+        start = time.perf_counter()
+        code = self.lib.motion_sample(raw, t, state)
+        return code, (state.p, state.v, state.a), time.perf_counter() - start
+
+    def duration(self, raw):
+        out = ctypes.c_double(NAN)
+        return self.lib.motion_duration(raw, out), out.value
+
+
+def verdict(case, code, raw):
+    """Checks the status and the words of a trajectory. Returns (status, row, phases or None, duration or None)."""
+    status = NAMES.get(code, f"code {code}")
+    error, row, cap, top = problem(case)
+    bounds = None
+    if error == "ask":
+        exact = Q(case[4]) - Q(case[1]), *map(Q, (case[2], case[3], case[5], case[6])), cap, top, Q(case[9])
+        bounds = pjgeneral_bounds(exact)
+        if bounds[0] <= T_HI < bounds[1]:
+            bounds = pjgeneral_bounds(exact, 4000)  # the square of the least number is 2^-2148
+        require(not bounds[0] <= T_HI < bounds[1], "duration too close to 7000 s to decide")
+        error = stress.check.TOO_LONG if bounds[0] > T_HI else None
+    if code:
+        require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+    if row == "position_jerk_state" and error is None and code == 2:
+        # Rounded phases may add up to more than the cap, within the bound of T*.
+        probe = (T_HI - ETA_STATE)/(1 + EPS_STATE)
+        d = Q(case[4]) - Q(case[1])
+        require(compare_position_jerk_state_time(probe, d, Q(case[2]), Q(case[5]), cap, top, Q(case[9])) < 0,
+                "duration wrongly refused")
+        return status, row, None, None
+    # Past a jump of the least time a shorter motion may be answered for (check_time decides).
+    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_state",
+                                                       "position_jerk_general")
+    require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
+    if code:
+        return status, row, None, None
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    plan = phases(case, raw, row)
+    check_words(case, raw, row)
+    require(all(t >= 0 for t, _, _ in plan), "negative phase")
+    T = sum(t for t, _, _ in plan)
+    # The general solver's cap is on T*, so its rounded duration may pass 7000 s within its bound of T*.
+    past = T_HI/2**52 + ETA/Q(j) if row == "position_jerk_general" else 0
+    require(T <= T_HI + past, "duration over 7000 s")
+    state = Q(p0), Q(v0), Q(0) if j == INF else Q(a0)
+    most_a, most_v = allowances(row, case, cap, top)
+    most_a = min(most_a, ROOM*Q(a))
+    for length, start, jerk in plan:
+        begin = state if start is None else (state[0], state[1], start)
+        state = advance(state, length, start, jerk)
+        if not length:
+            continue
+        require(max(abs(begin[2]), abs(state[2])) <= most_a, "acceleration over limit")
+        require(j == INF or abs(jerk) <= Q(j), "jerk over limit")
+        if control == "position":
+            speeds = [begin[1], state[1]]
+            if jerk and 0 < -begin[2]/jerk < length:
+                speeds.append(begin[1] - begin[2]**2/(2*jerk))
+            require(max(map(abs, speeds)) <= min(most_v, ROOM*Q(v)), "speed over limit")
+    names = zip("avp", (state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)),
+                end_room(row, case, T, cap, top))
+    for name, miss, room in names:
+        # The two rest-to-rest rows keep the position strictly under their bound.
+        under = name == "p" and row in ("position", "position_jerk")
+        require(room is None or abs(miss) < room + (0 if under else ETA*ETA), f"ends off the target {name}")
+    check_time(row, case, T, cap, top, raw, bounds, plan, state)
+    return status, row, plan, T
+
+
+def check_sample(library, case, plan, row, raw, T, t):
+    """One sample against the exact state and, apart from the model of the phases, against the limits."""
+    code, got, used = library.sample(raw, t)
+    if used > 1e-4:  # a page fault or another process, unless it stays that slow
+        used = min(library.sample(raw, t)[2] for _ in range(5))
+    expected = tuple(map(toward_zero, exact_state(case, plan, row, Q(t))))
+    if None in expected:
+        require(code == 1, f"sample({t!r}) overflows and returns {code}")
+        return None, used
+    require(code == 0 and got == expected, f"sample({t!r}) = {got}, code {code}, not {expected}")
+    control, *_, af, v, a, _ = case
+    require(abs(Q(got[2])) <= ROOM*Q(a), f"sample({t!r}) is over the acceleration limit")
+    if control == "position" and (t <= T or af == 0):
+        require(abs(Q(got[1])) <= ROOM*Q(v), f"sample({t!r}) is over the speed limit")
+    return got, used
+
+
+def check_grid(library, case, plan, row, raw, T, n=24):
+    """Samples over the whole motion, held against each other: they move only as fast as the limits allow, also
+    from phase to phase, and never back in a motion that has one direction."""
+    control, p0, v0, _, pf, vf, _, _, a, j = case
+    times, reached = {float(T*k/n) for k in range(n)}, Q(0)
+    for length, _, _ in plan:
+        reached += length
+        end = float(reached)
+        times |= {end, up(end), down(end) if end else 0.0}
+    ahead = {"position": (0, pf, p0), "position_jerk": (0, pf, p0), "velocity": (1, vf, v0), "scurve": (1, vf, v0)}
+    before, last = None, None
+    for t in sorted(t for t in times if t < T):
+        got, _ = check_sample(library, case, plan, row, raw, T, t)
+        if got and last:
+            dt, now = Q(t) - Q(before), tuple(map(Q, got))
+            dp, dv, da = (y - x for x, y in zip(last, now))
+            ep, ev, ea = (Q(math.ulp(float(x)) + math.ulp(float(y))) for x, y in zip(last, now))
+            require(j == INF or abs(da) <= Q(j)*dt + ea, f"the acceleration jumps before {t!r}")
+            require(abs(dv) <= ROOM*Q(a)*dt + ev, f"the velocity jumps before {t!r}")
+            require(abs(dp - last[1]*dt) <= ROOM*Q(a)*dt*dt/2 + ev*dt + ep, f"the position jumps before {t!r}")
+            if row in ahead:
+                k, goal, start = ahead[row]
+                step = (dp, dv)[k]
+                require(step*(goal - start) >= 0 if goal != start else step == 0, f"goes back before {t!r}")
+        before, last = t, got and tuple(map(Q, got))
+
+
+def check_case(library, case, rng, times=6):
+    """Raises ValueError where the library breaks its spec. Returns (status, row, seconds, plan time, sample time)."""
+    code, raw, spent = library.plan(case)
+    status, row, plan, T = verdict(case, code, raw)
+    if plan is None:
+        return status, row, None, spent, 0.0
+    code, seconds = library.duration(raw)
+    require(code == 0 and seconds == toward_zero(T), f"duration {seconds!r}, not {float(T)!r} rounded toward zero")
+    ends, reached = [], Q(0)
+    for length, _, _ in plan:
+        reached += length
+        ends.append(float(reached))
+    probes = [0.0, seconds, up(seconds), seconds*rng.random(), seconds*rng.random(), 5e-324,
+              seconds + 10**rng.uniform(-9, 9), rng.choice(ends)]
+    near = rng.choice(ends)
+    probes += [up(near), down(near) if near else 0.0]
+    slowest = max(check_sample(library, case, plan, row, raw, T, t)[1]
+                  for t in rng.sample(probes, min(times, len(probes))))
+    if rng.random() < 1/16:
+        check_grid(library, case, plan, row, raw, T)
+    return status, row, T, spent, slowest
+
+
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+
+def as_library(rng, program, kind, x):
+    """A solver's case as a library input, often moved away from the origin."""
+    p0 = 0.0
+    if program == "velocity":
+        return ("velocity", p0, x[0], 0.0, 0.0, x[1], 0.0, 1.0, x[2], INF)
+    if program == "scurve":
+        return ("velocity", p0, x[0], 0.0, 0.0, x[1], 0.0, 1.0, x[2], x[3])
+    if program == "velocity_state":
+        return ("velocity", p0, x[0], x[1], 0.0, x[2], x[3], 1.0, x[4], x[5])
+    if program == "position":
+        d, v0, a0, vf, af, v, a, j = x[0]*rng.choice((-1, 1)), 0.0, 0.0, 0.0, 0.0, x[1], x[2], INF
+    elif program == "position_jerk":
+        d, v0, a0, vf, af, v, a, j = x[0]*rng.choice((-1, 1)), 0.0, 0.0, 0.0, 0.0, x[1], x[2], x[3]
+    elif program == "position_state":
+        d, v0, vf, v, a = x
+        a0 = af = 0.0
+        j = INF
+    elif program == "position_jerk_state":
+        d, v0, vf, v, a, j = x
+        a0 = af = 0.0
+    else:
+        d, v0, a0, vf, af, v, a, j = x
+    if rng.random() < .5:
+        p0 = rng.choice((rng.uniform(-10, 10), float(rng.randrange(-100, 100)),
+                         rng.uniform(-1, 1)*10.0**rng.randint(2, 18), d, -d, rng.choice(stress.SPECIAL)))
+    if rng.random() < .1:  # far smaller than d, so that pf - p0 is no binary64 number
+        p0 = d*rng.uniform(-1, 1)*2.0**-rng.randint(1, 40)
+    return ("position", p0, v0, a0, p0 + d, vf, af, v, a, j)
+
+
+def past_ramp(rng, case):
+    """The case with its target where a caller computes the direct motion to end, a few units in the last place off:
+    next to a jump of T* where the ends move the same way."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    if not all(map(math.isfinite, case[1:9])) or not a > 0 or not j > 0:
+        return case
+    if control == "velocity":
+        a0, af = (math.copysign(x or a/3, a0 or 1.0) for x in (a0, af))
+        vf = v0 + (a0 + af)/2*(abs(af - a0)/j)
+    elif j == INF or a0 == af == 0:
+        v0, vf = (math.copysign(x or v/3, v0 or 1.0) for x in (v0, vf))
+        gap = abs(vf - v0)
+        pf = p0 + (v0 + vf)/2*(gap/a if j == INF else 2*math.sqrt(gap/j) if gap*j <= a*a else gap/a + a/j)
+    else:
+        exact = tuple(map(Q, (0.0, v0, a0, vf, af, v, a, j)))
+        found = list(pjgeneral_jumps(exact)) if stress.error_of("position_jerk_general", "pjgeneral", tuple(map(float, exact))) is None else []
+        if found:
+            pf = float(Q(p0) + rng.choice(found)[1])
+    for _ in range(rng.randrange(4)):
+        if control == "velocity":
+            vf = rng.choice((up, down))(vf)
+        else:
+            pf = rng.choice((up, down))(pf)
+    return control, p0, v0, a0, pf, vf, af, v, a, j
+
+
+def two_ends(rng):
+    """A small difference of two ends that may be large, next to the direct motion or to 0, for each moving-state solver."""
+    def limit_():
+        return rng.choice((9.99e8, down(1e9), 1e-6, 2.0**29, 2.0**-19, 1.0, 10**rng.uniform(-6, 9)))
+
+    def speed(top):
+        return rng.choice((5e-324, 5e-324*rng.randrange(1, 99), 2.0**-1022, 1e-100, 1e-12*top, 1e-3*top, top/4,
+                           top*10**rng.uniform(-320, 0), top*10**rng.uniform(-9, 0)))
+
+    way = rng.choice((-1, 1))
+    v, a, j = limit_(), limit_(), limit_()
+    program = rng.choice(("velocity_state", "position_state", "position_jerk_state", "position_jerk_general"))
+    top, slope, bend = (a, j, None) if program == "velocity_state" else (v, a, j)
+    b = speed(top)
+    # The least jump that counts: the ratio of the ends is about 2^12.
+    c = rng.choice((b, up(b), b*2, b*rng.uniform(1, 10), b*2.0**rng.uniform(11, 13), b*10**rng.uniform(0, 6), speed(top)))
+    b, c = (way*min(x, top) for x in rng.sample((b, c), 2))
+    if program in ("velocity_state", "position_state"):
+        ramp = (Q(b) + Q(c))/2*abs(Q(c) - Q(b))/Q(slope)
+    else:
+        gap = abs(Q(c) - Q(b))
+        t = gap/Q(slope) + Q(slope)/Q(bend) if gap*Q(bend) > Q(slope)**2 else Q(2*math.sqrt(gap/Q(bend)))
+        ramp = (Q(b) + Q(c))/2*t
+    a0 = af = 0.0
+    if program == "position_jerk_general" and rng.random() < .7:  # small accelerations at the ends too
+        a0, af = (rng.choice((-1, 0, 1))*min(a, math.sqrt(abs(x)*bend))*rng.choice((1, 1e-3, rng.random())) for x in (b, c))
+        found = [e for _, e in pjgeneral_jumps(tuple(map(Q, (0.0, b, a0, c, af, v, a, j))))]
+        ramp = rng.choice(found) if found else ramp
+    size = abs(float(ramp))
+    start = rng.choice((0.0, size, size*2.0**rng.uniform(0, 60), 2.0**rng.randint(-1074, 60), 10**rng.uniform(-320, 18)))
+    start = min(start, 2.0**60)*rng.choice((-1, 1))
+    end = float(Q(start) + rng.choice((ramp, ramp, ramp, 0, -ramp)))
+    if rng.random() < .5:  # as far off as the tolerance reaches, or a few times that
+        end = float(Q(end) - way*(abs(Q(start)) + abs(Q(end)))/2**49*Q(4**rng.uniform(-4, 1)))
+    else:
+        for _ in range(rng.choice((0, 1, 1, 2, 3, 9))):
+            end = rng.choice((up, down))(end)
+    if program == "velocity_state":
+        return "velocity", 0.0, start, b, 0.0, end, c, 1.0, a, j
+    return "position", start, b, a0, end, c, af, v, a, INF if program == "position_state" else j
+
+
+def bits(rng):
+    """Any binary64 number, NaN with a payload, infinities and subnormals too."""
+    return struct.unpack("d", struct.pack("Q", rng.choice((
+        rng.getrandbits(64), rng.getrandbits(52), 0x7ff << 52 | rng.getrandbits(52), 0x7ff << 52, 0xfff << 52,
+        1 << 63, 1 << 63 | rng.getrandbits(52)))))[0]
+
+
+def replanned(library, case, rng):
+    """The case that a caller gives next: from a sample of the plan to the same target, or None."""
+    code, raw, _ = library.plan(case)
+    if code:
+        return None
+    T = library.duration(raw)[1]
+    t = rng.choice((1e-3, T*rng.random(), T*(1 - 10**rng.uniform(-12, -1)), down(T) if T else 0.0, T))
+    code, state, _ = library.sample(raw, t)
+    if code:
+        return None
+    return (case[0], *state, *case[4:])
+
+
+def draw(rng, n, ends=False):
+    if ends:
+        return [two_ends(rng) for _ in range(n)]
+    names = ("velocity", "scurve", "velocity_state", "position", "position_jerk", "position_state",
+             "position_jerk_state", "position_jerk_general", "position_jerk_general")
+    out = []
+    while len(out) < n:
+        program = rng.choice(names)
+        for kind, x in rng.sample(rows := stress.seeds(program, rng, 64), min(32, len(rows))):
+            case = as_library(rng, program, kind, x)
+            how = rng.random()
+            if how < .03:
+                case = list(case)
+                for _ in range(rng.choice((1, 1, 2))):
+                    case[rng.randrange(1, 10)] = bits(rng)
+                case = tuple(case)
+            elif how < .35:
+                case = (case[0], *stress.mutate(rng, case[1:]))
+            elif how < .45:
+                case = past_ramp(rng, case)
+            elif how < .55:  # a state on or just past a limit, as a replanning loop gives it
+                control, p0, v0, a0, pf, vf, af, v, a, j = case
+                if rng.random() < .05:  # a limit at the top of the range
+                    v = 1e9*(1 - 10**rng.uniform(-16, -11))
+                past = 1 + rng.choice((0.0, 2.0**-52, 5e-13, 1e-12, 1.0001e-12, 1e-11))
+                side = rng.choice((-1, 1))
+                if rng.random() < .5 or j == INF:
+                    v0, a0 = side*v*past, rng.choice((0.0, a0 if v0*a0 < 0 else -a0))
+                else:
+                    a0 = side*a*past
+                    room = v - a0*a0/(2*j)
+                    v0 = side*room*rng.choice((1.0, past, rng.uniform(-1, 1)))
+                case = (control, p0, v0, a0, pf, vf, af, v, a, j)
+            out.append(case)
+    return out[:n]
+
+
+def ruckig_line(i, case):
+    control, *x = case
+    return f"{i} modes 1 {control} Time - " + " ".join(map(repr, x))
+
+
+def work(path, ruckig, seed, until, mark, results, ends=False):
+    rng, library = random.Random(seed), Library(path)
+    tally, found, slow = Counter(), {}, {}
+
+    def note(name, case, detail):
+        tally[name] += 1
+        if len(found.setdefault(name, [])) < KEEP:
+            found[name].append({"case": case, "detail": detail})
+
+    while time.time() < until:
+        batch, seen = draw(rng, 100, ends), {}
+        for i, case in enumerate(batch):
+            text = repr(case).encode()[:500]
+            mark[:512] = text.ljust(512)
+            signal.alarm(30)
+            tally["cases"] += 1
+            try:
+                status, row, T, planned, sampled = check_case(library, case, rng)
+            except (ValueError, OverflowError, ZeroDivisionError) as error:
+                note(f"FAIL {error}"[:70], case, str(error))
+                continue
+            finally:
+                signal.alarm(0)
+            seen[str(i)] = status, T
+            tally["nearby answers"] = SEEN["nearby"]
+            if i < 100 and status == "ok" and rng.random() < .25 and (later := replanned(library, case, rng)):
+                batch.append(later)
+            if case[0] == "position" and status == "ok" and not exact_float(Q(case[4]) - Q(case[1])):
+                tally["ok, pf - p0 not exact"] += 1
+            tally[f"{status} {row or ''}".strip()] += 1
+            for name, spent in ((f"plan {row}", planned), ("sample", sampled)):
+                kept = slow.setdefault(name, [])
+                if len(kept) < 5 or spent > kept[-1][0]:
+                    kept.append((spent, case))
+                    kept.sort(key=lambda x: x[0], reverse=True)
+                    del kept[5:]
+        if not ruckig:
+            continue
+        theirs, gone, _ = stress.answers(ruckig, [ruckig_line(i, c) for i, c in enumerate(batch)
+                                                  if all(map(math.isfinite, c[1:9]))], 3)
+        for i, why in gone.items():
+            note(f"Ruckig: {why}", batch[int(i)], why)
+        for i, tokens in theirs.items():
+            if i not in seen:
+                continue
+            (status, T), case, t = seen[i], batch[int(i)], float(tokens[1])
+            if int(tokens[0]) < 0 or not math.isfinite(t):
+                tally["Ruckig: no answer"] += 1
+            elif status != "ok":
+                if t <= T_HI:
+                    if status == stress.check.INVALID:
+                        why = cause(case)
+                    else:
+                        why = "T* is over 7000 s, " + ("Ruckig says 0" if t == 0 else "Ruckig rounds it to 7000"
+                                                       if t > 6999.99999 else "Ruckig is under it")
+                    if why.startswith("settled"):
+                        why += f", a motion exists: {exists(library, case)}"
+                    note(f"only Ruckig answers: {why}", case, " ".join(tokens[:6]))
+            elif Q(t) < T*(1 - Q(1, 10**9)) - Q(1, 10**12):
+                note("Ruckig is quicker", case, f"{float(T)!r} against {' '.join(tokens[:6])}")
+            elif Q(t) > T*(1 + Q(1, 10**9)) + Q(1, 10**12):
+                tally["Ruckig is slower"] += 1
+            else:
+                tally["same duration as Ruckig"] += 1
+    signal.alarm(0)
+    # Time the slowest again, alone: the first time holds page faults and other processes.
+    again = {name: [(min(library.plan(case)[2] for _ in range(5)) if name != "sample" else spent, case)
+                    for spent, case in kept] for name, kept in slow.items()}
+    results.put((tally, found, again))
+
+
+# ---------------------------------------------------------------------------
+# A control loop, as a caller of the library writes it
+# ---------------------------------------------------------------------------
+
+CYCLE = 1e-3
+
+
+def ordinary(rng):
+    """A move of a robot joint: decimals of a few digits, states within the limits."""
+    v, a = (float(f"{10**rng.uniform(*x):.2g}") for x in ((-1, 1), (0, 2)))
+    j = INF if rng.random() < .2 else float(f"{10**rng.uniform(1, 4):.2g}")
+    p0, pf = (round(rng.uniform(-3, 3), 3) for _ in range(2))
+    control = "velocity" if rng.random() < .1 else "position"
+    states = []
+    for _ in range(2):
+        acc = 0.0 if j == INF or rng.random() < .6 else round(rng.uniform(-a, a), 2)
+        room = v - acc*acc/(2*j)
+        states.append((0.0, 0.0) if rng.random() < .5 or room <= 0 else (round(room*rng.uniform(-.99, .99), 3), acc))
+    case = (control, p0, *states[0], pf, *states[1], v, a, j)
+    return case if problem(case)[0] in (None, "ask") else ordinary(rng)
+
+
+def after(library, case):
+    """The case one cycle later and the time that the plan leaves, or None where there is no such cycle."""
+    code, raw, _ = library.plan(case)
+    if code or (left := library.duration(raw)[1] - CYCLE) <= 0:
+        return None
+    return (case[0], *library.sample(raw, CYCLE)[1], *case[4:]), left
+
+
+def growth(library, case):
+    """How much longer than the rest of the plan the next plan takes. Infinite where it is refused."""
+    if (step := after(library, case)) is None:
+        return 0.0
+    code, raw, _ = library.plan(step[0])
+    return INF if code else library.duration(raw)[1] - step[1]
+
+
+def shortest(case, holds):
+    """The case with as few digits as `holds` allows, field by field."""
+    def size(x):
+        return {0.0: 0, 1.0: 1}.get(x, len(repr(x)))
+
+    case, changed = tuple(case), True
+    while changed:
+        changed = False
+        for i in range(1, len(case)):
+            if not math.isfinite(case[i]):
+                continue
+            for x in (0.0, 1.0, *(float(f"{case[i]:.{n}g}") for n in range(1, 17))):
+                if size(x) < size(case[i]) and holds(new := (*case[:i], x, *case[i+1:])):
+                    case, changed = new, True
+                    break
+    return case
+
+
+def loop(path, ruckig, seed, until, results):
+    rng, library, tally, found = random.Random(seed), Library(path), Counter(), {}
+    pending = []
+
+    def note(name, case, detail):
+        tally[name] += 1
+        kept = found.setdefault(name, [])
+        kept.append({"case": case, "detail": detail})
+        kept.sort(key=lambda x: len(repr(x["case"])))
+        del kept[KEEP:]
+
+    def compare():
+        theirs, _, _ = stress.answers(ruckig, [ruckig_line(i, c) for i, (c, _, _) in enumerate(pending)], 30)
+        for i, tokens in theirs.items():
+            case, mine, left = pending[int(i)]
+            solved = int(tokens[0]) >= 0 and math.isfinite(float(tokens[1]))
+            t = float(tokens[1])
+            also = " where the library refuses" if mine is None else ""
+            tally[f"Ruckig {'plans' if solved else 'refuses'}{also}"] += 1
+            if not solved:
+                note("Ruckig refuses a state", case, tokens[0])
+            elif t > left + CYCLE:
+                note("Ruckig: remaining time grows by a cycle or more, same state", case, f"{t!r} after {left!r}")
+            if solved and mine is not None and t < mine*(1 - 1e-9) - 1e-9:
+                note("Ruckig is quicker", case, f"{t!r} against {mine!r}")
+        pending.clear()
+
+    while time.time() < until:
+        case = ordinary(rng)
+        code, raw, _ = library.plan(case)
+        require(code == 0, f"an ordinary move is refused: {case}")
+        tally["moves"] += 1
+        first = left = library.duration(raw)[1]
+        ahead, steps = 1, 0
+        kind = "rest" if case[5] == case[6] == 0 else "a moving target"
+        tally[f"moves to {kind}"] += 1
+        while left > CYCLE and time.time() < until:
+            state = library.sample(raw, ahead*CYCLE)[1]
+            before, case = case, (case[0], *state, *case[4:])
+            left -= CYCLE
+            code, new, _ = library.plan(case)
+            steps += 1
+            seconds = None if code else library.duration(new)[1]
+            pending.append((case, seconds, left))
+            if rng.random() < 1/200:
+                tally["steps checked exactly"] += 1
+                try:
+                    check_case(library, case, rng)
+                except (ValueError, OverflowError, ZeroDivisionError) as error:
+                    note(f"FAIL {error}"[:70], case, str(error))
+            if code:  # keep the old plan, one cycle further on
+                note(f"refused: {cause(case) if code == 1 else 'duration'}", case, f"{left!r} s left, from {before}")
+                ahead += 1
+                continue
+            grown = seconds - left
+            for size in (1e-9, 1e-6, CYCLE, 1e-1):
+                if grown > size:
+                    tally[f"to {kind}: remaining time grows by more than {size:g} s"] += 1
+            if grown > 1e-6:
+                note(f"to {kind}: grows", case, f"{seconds!r} after {left!r}, from {before}")
+            raw, left, ahead = new, seconds, 1
+            if steps > 3*first/CYCLE + 100:
+                note(f"to {kind}: does not arrive", case, f"{steps} cycles, first plan {first!r} s")
+                break
+        tally["steps"] += steps
+        if ruckig and len(pending) > 5000:
+            compare()
+    results.put((tally, found, {}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("library")
+    parser.add_argument("--seconds", type=float, default=50)
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--ruckig")
+    parser.add_argument("--out")
+    parser.add_argument("--loop", action="store_true", help="a control loop instead of single cases")
+    parser.add_argument("--two-ends", action="store_true", help="attack the tolerance at a jump of the least time")
+    args = parser.parse_args()
+    tally, found, slow, lost = Counter(), {}, {}, []
+    results, until = multiprocessing.Queue(), time.time() + args.seconds
+    with tempfile.TemporaryFile() as stream:
+        stream.truncate(4096*args.jobs)
+        marks = [mmap.mmap(stream.fileno(), 4096, offset=4096*k) for k in range(args.jobs)]
+        workers = [multiprocessing.Process(
+            target=loop if args.loop else work,
+            args=(args.library, args.ruckig, f"library/{args.seed}/{k}", until, *([] if args.loop else [marks[k]]),
+                  results, *([args.two_ends] if not args.loop else [])))
+            for k in range(args.jobs)]
+        for worker in workers:
+            worker.start()
+        done = 0
+        while done < args.jobs - len(lost):
+            try:
+                t, f, s = results.get(timeout=1)
+            except Exception:
+                lost = [k for k, worker in enumerate(workers) if worker.exitcode not in (None, 0)]
+                continue
+            done += 1
+            tally += t
+            for name, rows in f.items():
+                found[name] = (found.get(name, []) + rows)[:KEEP]
+            for name, rows in s.items():
+                slow[name] = sorted(slow.get(name, []) + rows, key=lambda x: x[0], reverse=True)[:5]
+        for worker in workers:
+            worker.join()
+        for k in lost:
+            tally["FAIL worker died"] += 1
+            found.setdefault("FAIL worker died", []).append(
+                {"case": marks[k][:512].decode().strip(), "detail": f"exit code {workers[k].exitcode}"})
+    failed = sum(n for name, n in tally.items() if name.startswith("FAIL"))
+    print(f"library seed {args.seed}: {tally['steps' if args.loop else 'cases']} cases, {failed} failures")
+    for name, n in sorted(tally.items()):
+        print(f"  {n:9d}  {name}")
+        for row in found.get(name, [])[:2]:
+            print(f"             {row['case']} -> {row['detail']}"[:500])
+    for name, rows in sorted(slow.items()):
+        print(f"  slowest {name}: {1e6*rows[0][0]:.1f} us {rows[0][1]}")
+    if args.out:
+        Path(args.out).write_text(json.dumps({"seed": args.seed, "tally": tally, "found": found, "slow": slow},
+                                             indent=1))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

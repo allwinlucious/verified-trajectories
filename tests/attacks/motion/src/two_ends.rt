@@ -1,0 +1,219 @@
+#![dialect(Rattle)]
+
+use attack_position_jerk_general::two_ends::two_ends as general;
+use attack_position_jerk_state::two_ends::two_ends as moving;
+use attack_position_state::two_ends::two_ends as plain;
+use attack_velocity_state::two_ends::two_ends as turning;
+use motion::input::{Control, Error, Input, Limits, State};
+use motion::plan::plan;
+use motion::sample::{Trajectory, duration};
+use ramps::input::within;
+use ramps::nat::{D, at_most, decode, sub};
+
+ghost { use Rattle.motion.specs as S };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
+
+const INFINITY: u64 = 9218868437227405312;
+const ONE: u64 = 4607182418800017408;
+
+#[total]
+fn flag(down: bool) -> u32
+    ensures { result ≡ S.flag down }
+{
+    if down { 1 } else { 0 }
+}
+
+#[total]
+fn zero(x: u64) -> bool
+    ensures { result ≡ true → S.Zero x }
+    ensures back { result ≡ false → ¬ (S.Zero x) }
+{
+    x % 9223372036854775808 == 0
+}
+
+/// Velocity control: velocity_state's row.
+#[total]
+pub fn velocity<level l>(input: &Input, e: u64, t: u64) -> (bool, Result<Trajectory, Error>)
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.Planned input.now result.1 → ⊥ }
+{
+    let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
+    let (vf, af) = (input.target.v.to_bits(), input.target.a.to_bits());
+    let (a, j) = (input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+    if let Control::Position = input.control {
+        return (false, Err(Error::InvalidInput));
+    }
+    if j == INFINITY {
+        return (false, Err(Error::InvalidInput));
+    }
+    if !within(a0, a) {
+        return (false, Err(Error::InvalidInput));
+    }
+    let (wrong, q) = turning(v0, a0, vf, af, a, j, e, t);
+    let flip = flag(q.3);
+    (wrong, Ok(Trajectory { row: 1, flip, p0, v0, a0, pf: 0, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 }))
+}
+
+/// Position control without a jerk limit: position_state's row.
+#[total]
+pub fn position<level l>(input: &Input, e: u64, t: u64) -> (bool, Result<Trajectory, Error>)
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.Planned input.now result.1 → ⊥ }
+{
+    let (p0, v0) = (input.current.p.to_bits(), input.current.v.to_bits());
+    let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
+    let (v, a) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits());
+    if let Control::Velocity = input.control {
+        return (false, Err(Error::InvalidInput));
+    }
+    if input.limits.j_max.to_bits() != INFINITY {
+        return (false, Err(Error::InvalidInput));
+    }
+    if !within(v0, v) {
+        return (false, Err(Error::InvalidInput));
+    }
+    let (wrong, q) = plain(p0, pf, v0, vf, v, a, e, t);
+    let flip = flag(q.3);
+    (wrong, Ok(Trajectory { row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 }))
+}
+
+// Whether the word d is the move from p0 to pf.
+#[total]
+fn exactly(d: u64, p0: u64, pf: u64) -> bool
+    ensures { result ≡ true → S.value d ≡ S.value pf ⊟ S.value p0 }
+{
+    let x = decode(d);
+    let y = sub(&decode(pf), &decode(p0));
+    if !at_most(&x, &y) {
+        return false;
+    }
+    at_most(&y, &x)
+}
+
+/// Position control under a jerk limit, without acceleration at the ends: position_jerk_state's row.
+#[total]
+pub fn position_moving<level l>(input: &Input, d: u64, e: u64, t: u64) -> (bool, Result<Trajectory, Error>)
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.Planned input.now result.1 → ⊥ }
+{
+    let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
+    let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
+    let (v, a, j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+    if let Control::Velocity = input.control {
+        return (false, Err(Error::InvalidInput));
+    }
+    if j == INFINITY {
+        return (false, Err(Error::InvalidInput));
+    }
+    // The limits hold as they are. With a speed at the start the move is not one from rest to rest.
+    if !within(v0, v) || !within(a0, a) || a0 != 0 || zero(v0) {
+        return (false, Err(Error::InvalidInput));
+    }
+    if !exactly(d, p0, pf) {
+        return (false, Err(Error::InvalidInput));
+    }
+    let (wrong, q) = moving(d, p0, pf, v0, vf, v, a, j, e, t);
+    let flip = flag(q.5);
+    (wrong, Ok(Trajectory { row: 4, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4 }))
+}
+
+/// Position control under a jerk limit: position_jerk_general's row.
+#[total]
+pub fn position_jerk<level l>(input: &Input, e: u64, lo: u64, hi: u64) -> (bool, Result<Trajectory, Error>)
+    where l >= 1, logic l
+    ensures refused { result.0 ≡ true → S.Planned input.now result.1 → ⊥ }
+{
+    let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
+    let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
+    let (v, a, j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+    if let Control::Velocity = input.control {
+        return (false, Err(Error::InvalidInput));
+    }
+    if j == INFINITY {
+        return (false, Err(Error::InvalidInput));
+    }
+    if !within(v0, v) || !within(a0, a) || a0 != 0 {
+        return (false, Err(Error::InvalidInput));
+    }
+    let (wrong, q) = general(p0, pf, v0, a0, vf, af, v, a, j, e, lo, hi);
+    let r = q.1;
+    let flip = flag(q.0);
+    (wrong, Ok(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: r.0, w1: r.1, w2: r.2, w3: r.3, w4: r.4 }))
+}
+
+// The examples of that review. `plan` answers each with a longer motion.
+fn longer(input: &Input, wrong: (bool, Result<Trajectory, Error>)) -> bool {
+    let Ok(right) = plan(input) else { return false };
+    let Ok(other) = wrong.1 else { return false };
+    let (Ok(t), Ok(s)) = (duration(&right), duration(&other)) else { return false };
+    wrong.0 && t > s
+}
+
+fn input(control: Control, from: State, to: State, v_max: f64, a_max: f64, j_max: f64) -> Input {
+    Input { control, current: from, target: to, limits: Limits { v_max, a_max, j_max } }
+}
+
+const STEP: f64 = 1.1920928955078125e-7;
+
+#[test]
+fn velocity_the_wrong_way() {
+    let i = input(Control::Velocity, State { p: 0.0, v: 2147483648.0, a: 1e-100 }, State { p: 0.0, v: 2147483647.9999998, a: 1e-100 }, 1.0, 9.99e8, 1e-6);
+    assert!(longer(&i, velocity(&i, STEP.to_bits(), (-STEP).to_bits())));
+}
+
+#[test]
+fn velocity_twice_as_far() {
+    let i = input(Control::Velocity, State { p: 0.0, v: 1073741824.0, a: 1e-6 }, State { p: 0.0, v: 1073741824.0000002, a: 1e-100 }, 1.0, 9.99e8, 1e-6);
+    assert!(longer(&i, velocity(&i, 5.1e-7f64.to_bits(), 4.9e-7f64.to_bits())));
+}
+
+#[test]
+fn velocity_no_motion() {
+    let i = input(Control::Velocity, State { p: 0.0, v: f64::from_bits(28 << 52), a: 5e-324 }, State { p: 0.0, v: f64::from_bits((28 << 52) - 1), a: 5e-324 }, 1.0, 9.99e8, 1e-6);
+    assert!(longer(&i, velocity(&i, 0, (-f64::from_bits(1 << 25)).to_bits())));
+}
+
+#[test]
+fn position_the_wrong_way() {
+    let i = input(Control::Position, State { p: 2147483648.0, v: 1e-100, a: 0.0 }, State { p: 2147483647.9999998, v: 1e-100, a: 0.0 }, 9.99e8, 1e-6, f64::INFINITY);
+    assert!(longer(&i, position(&i, STEP.to_bits(), (-STEP).to_bits())));
+}
+
+#[test]
+fn position_twice_as_far() {
+    let i = input(Control::Position, State { p: 1073741824.0, v: 1e-6, a: 0.0 }, State { p: 1073741824.0000002, v: 1e-100, a: 0.0 }, 9.99e8, 1e-6, f64::INFINITY);
+    assert!(longer(&i, position(&i, 5.1e-7f64.to_bits(), 4.9e-7f64.to_bits())));
+}
+
+#[test]
+fn position_no_motion() {
+    let i = input(Control::Position, State { p: f64::from_bits(28 << 52), v: 5e-324, a: 0.0 }, State { p: f64::from_bits((28 << 52) - 1), v: 5e-324, a: 0.0 }, 9.99e8, 1e-6, f64::INFINITY);
+    assert!(longer(&i, position(&i, 0, (-f64::from_bits(1 << 25)).to_bits())));
+}
+
+#[test]
+fn moving_the_wrong_way() {
+    let i = input(Control::Position, State { p: 2147483648.0, v: 1e-100, a: 0.0 }, State { p: 2147483647.9999998, v: 1e-100, a: 0.0 }, 536870912.0, 1.0, 1.9073486328125e-6);
+    assert!(longer(&i, position_moving(&i, (-2.0 * STEP).to_bits(), STEP.to_bits(), (-STEP).to_bits())));
+}
+
+#[test]
+fn moving_no_motion() {
+    let i = input(Control::Position, State { p: f64::from_bits(28 << 52), v: 5e-324, a: 0.0 }, State { p: f64::from_bits((28 << 52) - 1), v: 5e-324, a: 0.0 }, 9.99e8, 1.0, 1e-6);
+    assert!(longer(&i, position_moving(&i, (-f64::from_bits(1 << 26)).to_bits(), 0, (-f64::from_bits(1 << 25)).to_bits())));
+}
+
+#[test]
+fn jerk_the_wrong_way() {
+    let step: f64 = 3.814697265625e-6;
+    let i = input(Control::Position, State { p: 34359738368.0, v: 1e-100, a: 0.0 }, State { p: 34359738367.999996, v: 1e-100, a: 0.0 }, 536870912.0, 1.0, 1.9073486328125e-6);
+    assert!(longer(&i, position_jerk(&i, (step / 8.0).to_bits(), (-2.0 * step).to_bits(), (-step / 2.0).to_bits())));
+}
+
+#[test]
+fn jerk_no_motion() {
+    let step = f64::from_bits(5 << 52);
+    let speed = f64::from_bits(1 << 52);
+    let i = input(Control::Position, State { p: f64::from_bits(58 << 52), v: speed, a: 0.0 }, State { p: f64::from_bits((58 << 52) - 1), v: speed, a: 0.0 }, 9.99e8, 1.0, 1e-6);
+    assert!(longer(&i, position_jerk(&i, 0, (-2.0 * step).to_bits(), (-step / 2.0).to_bits())));
+}

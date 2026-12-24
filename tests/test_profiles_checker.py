@@ -94,8 +94,10 @@ class VelocityStateChecker(unittest.TestCase):
     def test_direct_ramp_loses_to_reversal_after_subnormal_translation(self):
         self.verify("0 2 1.5 1 2 1", "1 0 0 -1 1.5 1")
         case = "5e-324 2 1.5 1 2 1"
-        self.verify(case, "1 0 0 -1 1.5 1", "optimality")
         self.verify(case, "3 0 2 -1 1.5 1")
+        # The ramp ends within the tolerance at a jump of T*; not where it misses by more than that.
+        self.verify(case, "1 0 0 -1 1.5 1")
+        self.verify("1e-14 2 1.5 1 2 1", "1 0 0 -1 1.5 1", "misses its target")
         self.verify("-5e-324 -2 -1.5 -1 2 1", "3 0 2 1 -1.5 -1")
 
     def test_exact_time_sum_preserves_underflow_allowance(self):
@@ -271,10 +273,12 @@ class PositionStateChecker(unittest.TestCase):
         self.verify("0 1 1 1 1", "5e-324 0 0 0 0 1", "stationary")
 
     def test_subnormal_below_ramp_jumps_to_return_loop(self):
-        # Bug caught: treating a subnormal displacement below D_ramp as a
-        # direct ramp, although same-sign velocities force a return loop.
+        # A displacement below D_ramp with velocities of the same sign takes a
+        # return loop. Standing still is off by the whole move, although within
+        # the end tolerance.
         self.verify("-5e-324 3 3 3 2", "3 0 3 -2 0 3")
-        self.verify("-5e-324 3 3 3 2", "0 0 0 0 0 3", "optimality")
+        self.verify("-5e-324 3 3 3 2", "0 0 0 0 0 3", "further from the target than a rounding error")
+        self.verify("-1e-320 3 3 3 2", "0 0 0 0 0 3", "misses its target")
         self.verify("5e-324 -3 -3 3 2", "3 0 3 2 0 -3")
 
     def test_plateau_and_diagnostics(self):

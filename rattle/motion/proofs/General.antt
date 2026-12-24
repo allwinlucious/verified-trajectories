@@ -5,12 +5,12 @@ from Rattle.motion.specs use
     value, mag, Size, Holds, PositionJerkAsked, Effective, Holds-exact, Holds-target, Accelerates, Speeds, Jerks,
     Scale, over, a-limit, v-limit, j-limit, v-target, a-target, p-target, initial, reached, full, still, jerking,
     State3, advance, sign, signed, flag, still, jerking, first, last, length-of, Ends-a, Ends-v, Ends-p, Lasting, six-jj,
-    velocity_row, own-pace, Phase, unity, joined, cruising, general_phase, Finite
+    velocity_row, own-pace, p-start, GeneralCounts, Phase, unity, joined, cruising, general_phase, Finite
 from Rattle.motion.types use sample-Trajectory, input-Input, input-Control, Position, Velocity
 from Rattle.motion.crate.proofs.Floats use abs-mag
 from RattleFloats.Proofs.Sizes use rat-abs
 from RattleFloats.Solve.Real use ℝ_algebra
-from Rattle.position_jerk_general.specs use pace, Paced, Safe, Rest, Fastest, Words as SolverWords
+from Rattle.position_jerk_general.specs use pace, Paced, Safe, Rest, Fastest, scale, Words as SolverWords
 from Rattle.position_jerk_general.specs.Contract use phases as solver-phases, total as solver-total, Arrives, signed as flipped
 from Rattle.position_jerk_general.specs use between
 from Rattle.position_jerk_general.specs.Motion use Follows
@@ -21,7 +21,7 @@ from Rattle.motion.crate.proofs.Path use
     Jerky, jerks, pick, stills
 from Rattle.motion.crate.proofs.Knots use scale-size
 from Rattle.motion.crate.proofs.FiniteWords use size-finite, room, room-small
-from Rattle.motion.crate.proofs.Bound use total-bound
+from Rattle.motion.crate.proofs.Bound use timed, total-bound
 from Rattle.motion.crate.proofs.Finish use
     accelerations, velocities, holds-exact, holds-target, wider-accelerates, wider, wider-speeds
 from Rattle.motion.crate.proofs.Follows use follow, Match, Bounded, Result, state-of
@@ -168,10 +168,11 @@ General i tr =
          × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) (value s' ⊠ (1 // (2 ^ 43)))
          × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
              → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value s' ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
-         × ((u : ℚ) → j-limit i ⊠ u ≡ unity
-             → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
-               × Lasting tr (λ T. Ends-p tr (p-target i)
-                   ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))))
+         × ((x : ℚ) × GeneralCounts i (value a') x
+            × ((u : ℚ) → j-limit i ⊠ u ≡ unity
+               → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
+                 × Lasting tr (λ T. Ends-p tr (p-start i ⊞ x)
+                     ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))))))
       × Scale tr × Holds-exact i tr × Holds-target i tr
 
 pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control ≡ Position
@@ -183,16 +184,17 @@ pub safe : (i : input-Input) (tr : sample-Trajectory) → Fit i → i.control �
     → Safe (rat (between (to_bits i.current.p) (to_bits i.target.p))) (rat (value (to_bits i.current.v)))
         (rat (value (to_bits i.current.a))) (rat (value (to_bits i.target.v))) (rat (value (to_bits i.target.a)))
         (rat (value speed)) (rat (value acc)) (rat (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c))
-    → Fastest (rat (between (to_bits i.current.p) (to_bits i.target.p))) (rat (value (to_bits i.current.v)))
-        (rat (value (to_bits i.current.a))) (rat (value (to_bits i.target.v))) (rat (value (to_bits i.target.a)))
-        (rat (value speed)) (rat (value acc)) (rat (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c))
-    → Paced (rat (between (to_bits i.current.p) (to_bits i.target.p))) (rat (value (to_bits i.current.v)))
+    → Fastest (between (to_bits i.current.p) (to_bits i.target.p)) (scale (to_bits i.current.p) (to_bits i.target.p))
+        (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value (to_bits i.target.v)) (value (to_bits i.target.a))
+        (value speed) (value acc) (value (to_bits i.limits.j_max)) (down, (p, z, h, k, c))
+    → (x : ℚ) → GeneralCounts i (value acc) x
+    → Paced (rat x) (rat (value (to_bits i.current.v)))
         (rat (value (to_bits i.current.a))) (rat (value (to_bits i.target.v))) (rat (value (to_bits i.target.a)))
         (rat (value acc)) (rat (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c))
     → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
         (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c
     → General i tr × (Finite p × Finite z × Finite h × Finite k × Finite c)
-safe i tr fit control asked speed acc effective down p z h k c rest safe' fast paced hold =
+safe i tr fit control asked speed acc effective down p z h k c rest safe' fast x counts paced hold =
     let J = value (to_bits i.limits.j_max) in
     let A = value acc in
     let V = value speed in
@@ -228,14 +230,15 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
           (sym (RattleFloats.Proofs.Real.rat-mul J I) ∙ ap rat one) in
     let Wr : rat V ⊕ rat (1 // (2 ^ 43)) ⊗ rat V ≡ rat W = radd (same V) (rmul (same (1 // (2 ^ 43))) (same V)) in
     let solver-list = solver-phases down (p, z, h, k, c) (rat a0) (rat af) (rat J) (rat I) in
-    let Within : ℝ → ℝ → ℝ → ℝ → Type 1 =
-        λ s. Arrives (rat (between (to_bits i.current.p) (to_bits i.target.p))) (rat vf) (rat af) s (rat I)
+    let asked-d = between (to_bits i.current.p) (to_bits i.target.p) in
+    let Within : ℚ → ℝ → ℝ → ℝ → ℝ → Type 1 =
+        λ y s. Arrives (rat y) (rat vf) (rat af) s (rat I)
           (rat I ⊗ solver-total down (p, z, h, k, c) (rat a0) (rat af)) in
     let rate = pace (p, z, h, k, c) (rat v0) (rat a0) (rat vf) (rat af) (rat I) in
-    let End : ℝ → ℝ → ℝ → Type 1 = λ x u b. Within (rat V) x u b × Within rate x u b in
+    let End : ℝ → ℝ → ℝ → Type 1 = λ y u b. Within asked-d (rat V) y u b × Within x rate y u b in
     let driven : Follows (rat W) (rat A) solver-list (rat Q0) (rat v0) (rat a0) End =
         subst (λ y. Follows y (rat A) solver-list (rat Q0) (rat v0) (rat a0) End) Wr
-            (together _ _ _ _ solver-list (rat Q0) (rat v0) (rat a0) (Within (rat V)) (Within rate) follows'
+            (together _ _ _ _ solver-list (rat Q0) (rat v0) (rat a0) (Within asked-d (rat V)) (Within x rate) follows'
                 (paced (rat I) (sym (RattleFloats.Proofs.Real.rat-mul J I) ∙ ap rat one))) in
     -- motion's phases
     let flip : tr.flip ≡ flag down = hold.1 in
@@ -326,7 +329,6 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                     (radd (same P) (same Z))) (same C)) (same K)) (radd (same Z) (flip-is down af)) in
             let t-is = rmul (same I) total-r in
             let T' = I ⊠ Total down P Z H K C a0 af in
-            let d = between (to_bits i.current.p) (to_bits i.target.p) in
             let a-is : a1 ≡ af =
                 let e : rat a1 ≡ rat {R = ℝ} af = arrives.2 in
                 let le1 : a1 ≼ af =
@@ -342,9 +344,9 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                 subst (λ y. Size y Q0) (sym miss)
                     (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt) in
             -- for a speed s that the solver measures by: the limit, or the pace of the row
-            let near-v : (s : ℚ) (sr : ℝ) → sr ≡ rat s → Within sr (rat x1) (rat u1) (rat a1)
+            let near-v : (d s : ℚ) (sr : ℝ) → sr ≡ rat s → Within d sr (rat x1) (rat u1) (rat a1)
                     → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ s) =
-              λ s sr s-is near.
+              λ d s sr s-is near.
                 let vslack = rmul (same (1 // (2 ^ 43))) s-is in
                 let near-u = of_abs_le _ _ near.1 in
                 let small = (1 // (2 ^ 43)) ⊠ s in
@@ -358,11 +360,11 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                 subst (λ x. Size x (value tr.j ⊠ small)) (sym miss)
                     (subst (λ y. Size (J ⊠ (u1 ⊟ vf)) y) (sym width) tight) in
             let ends-v : Ends-v tr (v-target i) (V ⊠ (1 // (2 ^ 43))) =
-                subst (Ends-v tr (v-target i)) (len (1 // (2 ^ 43)) V) (near-v V (rat V) refl arrives) in
-            let near-p : (s : ℚ) (sr : ℝ) → sr ≡ rat s → Within sr (rat x1) (rat u1) (rat a1)
+                subst (Ends-v tr (v-target i)) (len (1 // (2 ^ 43)) V) (near-v asked-d V (rat V) refl arrives) in
+            let near-p : (d s : ℚ) (sr : ℝ) → sr ≡ rat s → Within d sr (rat x1) (rat u1) (rat a1)
                     → Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
-                        → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ s ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))) =
-                λ s sr s-is near T long u inverse.
+                        → Ends-p tr (p-start i ⊞ d) ((1 // (2 ^ 43)) ⊠ s ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))) =
+                λ d s sr s-is near T long u inverse.
                     let tol = (1 // (2 ^ 43)) ⊠ s ⊠ (T' ⊞ (1 // (2 ^ 1022)) ⊠ I) in
                     let tol-r = rmul (rmul (same (1 // (2 ^ 43))) s-is) (radd t-is (rmul (same (1 // (2 ^ 1022))) (same I))) in
                     let near-x = of_abs_le _ _ near.0 in
@@ -386,8 +388,8 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                         ap (λ x. (6 // (2 ^ 0)) ⊠ (x ⊠ x)) j-is in
                     let scale-by = (6 // (2 ^ 0)) ⊠ (J ⊠ J) in
                     let by0 : Q0 ≼ scale-by = lin (J0 ✕ J0) (reify atom) unfold follows in tt in
-                    let miss : (reached tr).2 ⊟ six-jj tr ⊠ pf ≡ scale-by ⊠ (x1 ⊟ d) =
-                        (λ n. (ap (λ s. s.2) end) n ⊟ jj n ⊠ pf) ∙ ring (reify atom) (unfold alike in tt) in
+                    let miss : (reached tr).2 ⊟ six-jj tr ⊠ (p0 ⊞ d) ≡ scale-by ⊠ (x1 ⊟ d) =
+                        (λ n. (ap (λ s. s.2) end) n ⊟ jj n ⊠ (p0 ⊞ d)) ∙ ring (reify atom) (unfold alike in tt) in
                     let width : six-jj tr ⊠ ((1 // (2 ^ 43)) ⊠ s ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))
                                 ≡ scale-by ⊠ tol =
                         λ n. jj n ⊠ ((1 // (2 ^ 43)) ⊠ s ⊠ (T-is n ⊞ (1 // (2 ^ 1022)) ⊠ u-is n)) in
@@ -395,10 +397,14 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                         scale-size (x1 ⊟ d) tol scale-by by0 (x-low, x-high) in
                     subst (λ x. Size x (six-jj tr ⊠ ((1 // (2 ^ 43)) ⊠ s ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))))
                         (sym miss) (subst (λ y. Size (scale-by ⊠ (x1 ⊟ d)) y) (sym width) tight) in
-            let lasting = near-p V (rat V) refl arrives in
+            let back : p0 ⊞ asked-d ≡ pf = ring (reify atom) (unfold alike in tt) in
+            let lasting = subst (λ y. Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
+                    → Ends-p tr y ((1 // (2 ^ 43)) ⊠ V ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))) back
+                  (near-p asked-d V (rat V) refl arrives) in
+            -- where the displacement x counts
             let own : (u : ℚ) → j-limit i ⊠ u ≡ unity
                     → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
-                      × Lasting tr (λ T. Ends-p tr (p-target i)
+                      × Lasting tr (λ T. Ends-p tr (p-start i ⊞ x)
                           ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))) =
                 λ u inverse.
                     let u-is : u ≡ I =
@@ -410,7 +416,7 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                             (value (hold.13 n)) (u-is n) in
                     let is-pace : rate ≡ rat (own-pace i tr u) =
                         pace-real v0 vf a0 af P Z H K I ∙ ap rat (sym words) in
-                    (near-v _ rate is-pace own-arrives, λ T long. near-p _ rate is-pace own-arrives T long u inverse) in
+                    (near-v x _ rate is-pace own-arrives, λ T long. near-p x _ rate is-pace own-arrives T long u inverse) in
             -- the limits that the input gives
             let acc0 : Q0 ≼ a-limit i = lin (asked.1.0) (reify atom) unfold follows in tt in
             let near-a : A ≼ over 1 (10 ^ 12) (a-limit i) =
@@ -433,7 +439,7 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
             let fastest' : Speeds tr (over 2 (10 ^ 12) (v-limit i)) =
                 wider-speeds tr B _ scale speed' (lin (near-v & v-some) (reify atom) unfold follows in tt) in
             ((widest, fastest', jerk,
-              (speed, acc, effective, accel, speed', jerk, ends-a, ends-v, lasting, own), scale, exact-is, targets),
+              (speed, acc, effective, accel, speed', jerk, ends-a, ends-v, lasting, (x, counts, own)), scale, exact-is, targets),
              found.0) in
     -- the words are those of finite numbers: the solver's accuracy bounds the total by j times a
     -- least time of at most 7000 s, and the limits are below 10⁹
@@ -445,8 +451,9 @@ safe i tr fit control asked speed acc effective down p z h k c rest safe' fast p
                    (rmul (rmul (same (1 // (2 ^ 52))) (same J)) (same (7000 // 1))))
              (same (1 // (2 ^ 1074))) in
     let part : Q0 ≼ 1 // (2 ^ 52) = lin tt (reify atom) unfold follows in tt in
-    let long = total-bound (rat J) fast.0 (solver-total down (p, z, h, k, c) (rat a0) (rat af))
-          (rat_mono Q0 J J0) (rat_mono Q0 (1 // (2 ^ 52)) part) fast.2 fast.3 in
+    let took = timed _ _ _ _ _ _ _ _ _ _ _ fast in
+    let long = total-bound (rat J) took.0 (solver-total down (p, z, h, k, c) (rat a0) (rat af))
+          (rat_mono Q0 J J0) (rat_mono Q0 (1 // (2 ^ 52)) part) took.1 took.2 in
     let total-q : Total down P Z H K C a0 af
             ≼ J ⊠ (7000 // 1) ⊞ (1 // (2 ^ 52)) ⊠ J ⊠ (7000 // 1) ⊞ 1 // (2 ^ 1074) =
         down-to total-is long-is long in
