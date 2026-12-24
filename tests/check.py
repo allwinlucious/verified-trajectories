@@ -502,6 +502,7 @@ def velocity_markdown(name, r, worst_opt, n_cases):
 
 def check_velocity_file(cases_path, results_path, ruckig, name="Implementation"):
     cases = read_velocity_cases(cases_path)
+    require(bool(cases), f"{cases_path}: no cases")
     report, worst = check_velocity_results(cases, read_velocity_results(results_path, cases, ruckig))
     return report, worst, len(cases), velocity_markdown(name, report, worst, len(cases))
 
@@ -556,7 +557,7 @@ def check_duration_oracle(problem, cases_path, results_path, name="Implementatio
         check_item(peak, over <= 4 * ULP * v_max, i, f"peak={v_peak!r}")
         if ts > 0:
             ulps = float(abs(Decimal(t) - ts) / ts) / ULP
-            worst = max(worst, (ulps, i))
+            worst = max(worst, (ulps, i), key=lambda pair: pair[0])
             check_item(f"|T − T*| ≤ {4} ulp · T*", ulps <= 4, i, f"{ulps:.2f} ulp")
     spec = "position-1dof.md" if problem == "position" else "jerk-velocity-1dof.md"
     lines = [f"# {name} against spec/{spec}", "", f"{len(cases)} cases, {skipped} outside "
@@ -1451,7 +1452,21 @@ STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
 ORACLE_PROGRAMS = STRICT_PROGRAMS + ("sync", "position_state_feasible")
 
 
+def matched(cases_path, results_path):
+    """Requires cases, exactly one result for each, and finite numbers in every motion that Ruckig returned."""
+    with open(cases_path) as case_file, open(results_path) as result_file:
+        cases, results = parse_rows(case_file), parse_rows(result_file)
+    require(bool(cases), f"{cases_path}: no cases")
+    odd = sorted(cases.keys() ^ results.keys())
+    require(not odd, f"{results_path}: {len(odd)} missing or unknown result(s), first ID {odd[0] if odd else ''}")
+    for key, (code, *fields) in results.items():
+        require(int(code) < 0 or all(math.isfinite(float(x)) for x in fields), f"{results_path}: {key}: nonfinite number")
+
+
 def main(argv=None):
+    if not __debug__:
+        print("check.py uses assert in its self-tests: run it without -O", file=sys.stderr)
+        return 2
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "selftest":
         if len(argv) != 2 or argv[1] not in SELFTESTS:
@@ -1488,6 +1503,7 @@ def main(argv=None):
         if program not in ORACLE_PROGRAMS:
             print(f"{args.program}: no Ruckig comparison", file=sys.stderr)
             return 2
+        matched(args.cases, args.results)
         if program == "velocity":
             report, worst, count, text = check_velocity_file(args.cases, args.results, True, args.name)
             if args.report:
