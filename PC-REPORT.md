@@ -91,7 +91,7 @@ replaced.
 | motion, ffi, position, ramps | main's changes | none | main's |
 
 - New from the two together: two answers of position_jerk_state with the same sign are the same words
-  (`rattle/position_jerk_state/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
+  (`tests/attacks/position_jerk_state/solver/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
 - The attack `refusing` (a move of exactly 7000 s) no longer meets `optimal`. It is now proved against the earlier promise,
   kept in `tests/attacks/position_jerk_state/specs/`, and proved to break both `optimal` and `rounded`.
 - The two sleeping programs of multi_axis still meet `answer` with the changes of #72. Only `arrives` refuses them.
@@ -125,9 +125,33 @@ replaced.
   import lines that gained names. `docs/library.md` said that a joint may stay still for a move of up to 1.1e-8; corrected.
 - #75 (`translated/`, a trial in its own workspace) was not built here.
 
+## Fixes after the review of this branch (review-1)
+
+- The Python checkers left out clauses added here, so CI did not test them. `tests/check.py` now checks `stops` and `full_jerk`
+  (brake), `precise` (position_jerk_general), and `full` and `even` (velocity; not asked of Ruckig). New unit tests show that
+  it refuses the wrong answers of the attacks.
+- `stops_short` of position_jerk was proved with the help of the new clause `arrives`. The program now tests its own guard, and
+  the proof uses the old clause alone.
+- `tests/attacks/run.sh` also runs the packages' tests. position_jerk and position_jerk_state have new ones, which show that
+  `stands_still`, `stops_short`, `standing` and `refusing` give their wrong answers.
+- CI runs the attacks as a step of `rattle.yml`. Cold, with 4 CPUs and no cache but a built `rattle/`, the ten packages took 37 s
+  on this PC, without the run tests. With them and all the crates and libraries they need built anew, it was 394 s. brake and
+  position_jerk_state are proved twice there, once more in `solver/`.
+- `Only.antt` of position_jerk_state (416 lines) is no longer part of the shipped crate.
+- Corrected wording: velocity spec items 5 and 8 and their order, the holds in the position_jerk_state spec, the joints that
+  stay still in the multi_axis spec and notes.
+- `PC-BRIEF.md` is deleted. `tests/attacks/README.md` has what readers need of this report.
+
 ## Tests
 
-Full check of the code merged with d06ee4c6, natively in Docker:
+After these fixes, natively in Docker: `bazel build //...`; the ten attack packages with the options of the CI step, and their
+four run tests; `rattle_proofs.sh check`; the statements; all 209 unit tests; `check.py --strict` on the nine one-joint programs;
+the range tests of eight and the edge tests of seven; multi_axis, fixed_duration and moving_axes with the comparison to Ruckig;
+`check_axes.py`, `check_library.py`, `check_library_words.py`, malformed rows and stop accuracy. No failures. The 12 programs
+and the shared library are byte-identical to those of 32ee3e70. The library examples were therefore not run again. The CI
+workflow itself has not run: its step was only run by hand here.
+
+Earlier, full check of the code merged with d06ee4c6, natively in Docker:
 
 - `bazel build //...` (15 crates and their programs), all ten attack packages, and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.

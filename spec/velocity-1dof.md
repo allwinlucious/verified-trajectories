@@ -74,13 +74,7 @@ The safety proof, proved first:
 3. **Sensible duration:** `0 ≤ p.t ≤ T_HI`.
 4. **Reaches the target:** `|v0 + p.a · p.t − vf| < V_TOL(v0, vf)`, with the left side computed in `f64` as written.
 5. **Moves the right way:** if `vf > v0` then `p.a > 0`, and if `vf < v0` then `p.a < 0`. If `vf = v0`,
-   then `p.t = 0` and `p.a` may be any value within the limits.
-8. **Holds the whole limit:** `p.a` is `a_min` if `vf < v0` and `a_max` otherwise, and over the reals
-   `|p.a · p.t − (vf − v0)| ≤ 3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`.
-
-Item 8 was added on 2026-12-24. Items 1 to 7 fix the duration but not the acceleration, and `V_TOL` is at least
-`1e-8` however small the change is. So a program that holds half the limit from 0 to `1e-9` met all of them while
-stopping half way ([`tests/attacks/velocity`](../tests/attacks/velocity/src/attack.rt) proves it).
+   then `p.t = 0`. Item 8 fixes `p.a` in all three cases.
 
 The optimality proof, proved in AnTT by `fast-optimal` (`motion-fastest-returns-clause-optimal`):
 
@@ -97,6 +91,15 @@ The optimality proof, proved in AnTT by `fast-optimal` (`motion-fastest-returns-
    `η = 2⁻¹⁰⁷⁴`, the smallest positive `f64`. `Arithmetic.accurate` bounds the two roundings
    against the same `T*` used in item 6.
 
+The two proofs together leave the acceleration open, so there is one more promise:
+
+8. **Holds the whole limit:** `p.a` is `a_min` if `vf < v0` and `a_max` otherwise, and over the reals
+   `|p.a · p.t − (vf − v0)| ≤ 3·2⁻⁵³·|vf − v0| + 2⁻¹⁰⁰`.
+
+Item 8 was added on 2026-12-24. Items 1 to 7 fix the duration but not the acceleration, and `V_TOL` is at least
+`1e-8` however small the change is. So a program that holds half the limit from 0 to `1e-9` met all of them while
+stopping half way ([`tests/attacks/velocity`](../tests/attacks/velocity/src/attack.rt) proves it).
+
 The `η` term was added after the first verified build. When `vf − v0` is the smallest subnormal and
 `a_max = 1e6`, `T*` is about `5e-330`. The nearest `f64` is `0`, a relative error of 100%.
 A relative bound alone can't cover underflow; one rounding is within `2⁻⁵³·|x| + η/2`.
@@ -112,7 +115,7 @@ The safety proof:
 4. **Reaches the target:** on `Some(p)`, `|v0 + p.a · t_f − vf| < V_TOL(v0, vf)`, with the left side computed in `f64`,
    as for `fastest`. The tolerance is relative to the velocities and not to their difference, so at a large velocity
    it can exceed a small change: from `1e28` to `1e28 + 2⁴¹` it allows an error of `8.9e12`, more than the change
-   itself. There the contract alone does not rule out an answer that hardly moves.
+   itself. An answer that hardly moves meets this item there; item 7 refuses it.
 5. **Fails only when it must:** let `a* = (vf − v0) / t_f`, computed over the reals from the inputs' exact values. If
    `a_min ≤ a* ≤ a_max`, it returns `Some`.
 

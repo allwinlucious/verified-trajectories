@@ -39,7 +39,7 @@ from common import (
     position_jerk_state_t_star, position_jerk_state_t_star_dec,
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay,
+    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_pace, pjgeneral_replay,
     pjgeneral_t_star, position_jerk_general_error, ramp_t_star,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
@@ -204,11 +204,12 @@ def replay(v0, a0, limit, jerk, phases, v_max=None, slack=LIMIT_TOL):
     return t, v, a, (float_v, float_a)
 
 
-def brake_result(case, status, fields):
+def brake_motion(case, status, fields):
+    """The limits, the end against the limits and the least time, for phases of any shape."""
     error = brake_error(case)
     if error:
         require(status == error and not any(fields), f"expected {error}")
-        return
+        return None
     require(status == "ok", "invalid result status")
     v0, a0, limit, jerk, v_max = map(Q, case)
     t, v, a, reported = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max, slack=0)
@@ -219,17 +220,21 @@ def brake_result(case, status, fields):
             "profile misses rest")
     require(tuple(fields[8:]) == reported, "incorrect reported endpoint")
     check_optimal(t, lambda probe: compare_brake_time(probe, v0, a0, limit, jerk), 4*ETA)
+    return t, v, a
 
 
-def brake_stops(case, status, fields):
-    """The clause `stops` of rattle/brake: at rest relative to this stop, not to the limits."""
-    if status != "ok":
+def brake_result(case, status, fields):
+    end = brake_motion(case, status, fields)
+    if end is None:
         return
-    v0, a0, limit, jerk, v_max = map(Q, case)
-    _, v, a, _ = replay(v0, a0, limit, jerk, zip(fields[:8:2], fields[1:8:2]), v_max, slack=0)
-    first = a0 + Q(fields[1])*Q(fields[0])
+    t, v, a = end
+    v0, a0, _, jerk, _ = map(Q, case)
+    # The clause `stops`: at rest relative to this stop, not to the limits.
+    d1, j1, _, j2, _, j3, d4, _ = map(Q, fields[:8])
     require(abs(v) <= 75*U*(abs(v0) + a0*a0/(2*jerk)) + 2*ETA
-            and abs(a) <= 12*U*(abs(a0) + abs(first)) + 2*ETA*jerk, "profile misses rest for its size")
+            and abs(a) <= 12*U*(abs(a0) + abs(a0 + j1*d1)) + 2*ETA*jerk, "profile misses rest for its size")
+    # The clause `full_jerk`: a ramp at the whole jerk, a hold and a ramp back.
+    require(t == 0 or abs(j1) == jerk and j2 == 0 and j3 == -j1 and d4 == 0, "not at full jerk")
 
 
 def position_jerk_state_result(case, status, fields):
@@ -352,6 +357,7 @@ def position_jerk_general_result(case, status, fields):
     require(lo <= T_HI, f"expected {TOO_LONG}")
     require(status == "ok", "invalid result status")
     time = pjgeneral_replay(exact, fields)[0]
+    pjgeneral_replay(exact, fields, pjgeneral_pace(exact, fields))  # the clause `precise`
     eta = ETA/exact[-1]
     require(time-lo <= lo/2**52 + eta and hi-time <= hi/2**52 + eta,
             "duration outside the float optimality bound")
@@ -468,6 +474,12 @@ class Report:
         self.notes[item].append((case_id, detail))
 
 
+def carries(v0, vf, a, t):
+    """a·t is the change of velocity up to rounding, relative to the change and not to the velocities."""
+    change = Q(vf) - Q(v0)
+    return abs(Q(a)*Q(t) - change) <= 3*U*abs(change) + Q(1, 2**100)
+
+
 def check_velocity_results(cases, results):
     r = Report()
     worst_opt = (0.0, None)
@@ -502,6 +514,9 @@ def check_velocity_results(cases, results):
             r.check("fastest 2: a_min ≤ a ≤ a_max", within, i, f"a={a!r}")
             r.check("fastest 3: 0 ≤ t ≤ T_HI", 0 <= t <= float(T_HI), i, f"t={t!r}")
             r.check("fastest 4: |v0 + a·t − vf| < V_TOL", reach < tol, i, f"error={reach:.3g}")
+            if code is None:
+                r.check("fastest 8: holds the whole limit, |a·t − (vf − v0)| ≤ 3·2⁻⁵³ |vf − v0| + 2⁻¹⁰⁰",
+                        a == (a_min if vf < v0 else a_max) and carries(v0, vf, a, t), i, f"a={a!r} t={t!r}")
             right_way = (vf > v0 and a > 0) or (vf < v0 and a < 0) or (vf == v0 and t == 0)
             if code is not None and not right_way and t == 0 and abs(vf - v0) < tol:
                 r.note("Ruckig returns an empty profile when |vf − v0| is below its precision", i,
@@ -538,6 +553,9 @@ def check_velocity_results(cases, results):
                 r.check("with_duration 3: limits within A_TOL (relative)", lo <= Q(a) <= hi, i, f"a={a!r}")
                 reach_f = abs(v0 + a * t_f - vf)
                 r.check("with_duration 4: |v0 + a·t_f − vf| < V_TOL", reach_f < tol, i, f"error={reach_f:.3g}")
+                if code is None:
+                    r.check("with_duration 7: a is (vf − v0)/t_f rounded, and carries the change",
+                            a == (vf - v0)/t_f and carries(v0, vf, a, t), i, f"a={a!r} t={t!r}")
             fastest = fastest_t.get((v0, vf, a_max, a_min))
             if fastest is None:
                 fastest = float(velocity_t_star(v0, vf, a_max, a_min))
