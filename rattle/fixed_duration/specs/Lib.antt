@@ -3,9 +3,10 @@ from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ℕ, 
 from Rattle.fixed_duration.specs.Blocks use Brisk, Unreached
 from Rattle.fixed_duration.specs.Lemmas.Scurve use Ramp, j, α
 from Rattle.fixed_duration.specs.Motion use HasRoom, Impossible, Row
+from Rattle.position_jerk_state.specs.Motion use Moves
 pub from Rattle.fixed_duration.specs.Search use
     Bad, Climbed, Enough, Falls, Full, Good, Late, Limits, Waited, Waits, change, hold, limit, rise, time, tolerance,
-    top, twice_end
+    top, twice_end, Unfelt
 from Rattle.fixed_duration.types use Far, Near, Short, check-Error, solve-Reason
 use Rattle.fixed_duration.types as types
 pub from Rattle.position_jerk_state.specs use F, Finite, InRange, Limit, value
@@ -30,10 +31,20 @@ abbrev pub sign : Bool → ℝ → ℝ
 sign false x = x
 sign true x = neg x
 
+-- The tolerances of a row are a share of v t, which may be far more than the joint can cover. So where a motion ends
+-- exactly on the target, the row is also one for every lower limit w that the joint cannot pass in the time t, with
+-- the tolerances of w.
+abbrev pub Sharp : (d v0 vf v a j t : ℚ) → (e r h q g k : ℝ) → Type 1
+Sharp d v0 vf v a jj t e r h q g k =
+    (w : ℚ) → Unfelt v0 vf v a jj t w → Moves (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
+    → Row (rat d) (rat v0) (rat vf) (rat w) (rat a) (rat jj) (rat t) e r h q g k
+
 abbrev pub Upward : (d v0 vf v a j t : ℚ) → ℕ → Result (ℕ × ℕ × ℕ × Bool) solve-Reason → Type 1
 Upward d v0 vf v a jj t full (Ok (e, i, k, down)) =
     (e < top) × (i < full + top) × (k < full + top) × HasRoom (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
     × Row (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t)
+      (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) (sign down (rat jj))
+    × Sharp d v0 vf v a jj t
       (F e) (F (rise full i)) (F (hold full i)) (F (rise full k)) (F (hold full k)) (sign down (rat jj))
 Upward d v0 vf v a jj t full (Err r) = Blocked (rat d) (rat v0) (rat vf) (rat v) (rat a) (rat jj) (rat t) r
 
@@ -59,6 +70,8 @@ Driven d v0 vf v a jj t (e, r, h, q, g, down) =
     (Finite e × Finite r × Finite h × Finite q × Finite g)
     × HasRoom (F v0) (F vf) (F v) (F a) (F jj) (F t)
     × Row (F d) (F v0) (F vf) (F v) (F a) (F jj) (F t) (F e) (F r) (F h) (F q) (F g) (sign down (F jj))
+    × Sharp (value d) (value v0) (value vf) (value v) (value a) (value jj) (value t)
+      (F e) (F r) (F h) (F q) (F g) (sign down (F jj))
 
 abbrev pub Answer : (d v0 vf v a j t : ℕ) → Result Profile solve-Reason → Type 1
 Answer d v0 vf v a jj t (Ok p) = Driven d v0 vf v a jj t p

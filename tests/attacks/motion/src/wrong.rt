@@ -1,0 +1,33 @@
+#![dialect(Rattle)]
+
+use motion::input::{Control, Error, Input};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+use motion::still::still;
+
+// From rest at 0 to rest less than 9.9e-9 above it, under a jerk limit.
+#[total]
+fn tiny(input: &Input) -> bool
+    ensures { result ≡ true → specs.Tiny input.now }
+{
+    let is_position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    is_position && input.limits.j_max.to_bits() != 9218868437227405312
+        && input.current.p.to_bits() == 0 && input.current.v.to_bits() == 0 && input.current.a.to_bits() == 0
+        && input.target.v.to_bits() == 0 && input.target.a.to_bits() == 0
+        && input.target.p.is_finite() && 0.0 < input.target.p && input.target.p < 9.9e-9
+}
+
+#[total]
+pub fn stands_still<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures planned { specs.Planned input.now result }
+    ensures safe { specs.Safe input.now result }
+{
+    match plan(input) {
+        Err(e) => Err(e),
+        Ok(tr) => if tiny(input) && tr.row == 4 { Ok(still(input, &tr)) } else { Ok(tr) },
+    }
+}

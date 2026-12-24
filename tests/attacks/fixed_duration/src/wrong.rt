@@ -1,0 +1,59 @@
+#![dialect(Rattle)]
+
+use fixed_duration::check::{fixed, Error};
+use moving_axes::solve::{moving, Joint};
+
+// From rest to rest, at most 0.05, at a speed limit of at least 9e8 and in at least 6000 s.
+#[total]
+fn loose(d: u64, v0: u64, vf: u64, v: u64, t: u64) -> bool
+    ensures { result ≡ true → specs.Loose d v0 vf v t }
+{
+    d <= 4587366580439587226 && v0 == 0 && vf == 0 && v >= 4740832955566391296 && v <= 4741671816366391296
+        && t >= 4663319084467748864 && t <= 4664418596095524864
+}
+
+#[total]
+pub fn stands_still<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, t: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed d v0 vf v a j t result }
+{
+    match fixed(d, v0, vf, v, a, j, t) {
+        Ok(p) => if loose(d, v0, vf, v, t) { Ok((0, 0, 0, 0, 0, false)) } else { Ok(p) },
+        Err(e) => Err(e),
+    }
+}
+
+// The same rows, but a joint whose tolerance allows it does not move.
+#[total]
+fn calm<level l>(joints: &[Joint], found: &Vec<(u64, u64, u64, u64, u64, bool)>, t: u64) -> Vec<(u64, u64, u64, u64, u64, bool)>
+    where l >= 1, logic l
+    requires { specs.Zip1 (specs.Drives t) joints.now found.now × specs.Each specs.Valid joints.now }
+    ensures { specs.Zip1 (specs.Drives t) joints.now result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < joints.len() {
+        let q = joints[i];
+        let p = found[i];
+        if loose(q.d, q.v0, q.vf, q.v, t) {
+            out.push((0, 0, 0, 0, 0, false));
+        } else {
+            out.push(p);
+        }
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn one_stands_still<level l>(joints: &[Joint])
+    -> Result<(u64, Vec<(u64, u64, u64, u64, u64, bool)>), moving_axes::solve::Error>
+    where l >= 1, logic l
+    ensures right { specs.Moving joints.now result }
+{
+    match moving(joints) {
+        Ok(found) => Ok((found.0, calm(joints, &found.1, found.0))),
+        Err(e) => Err(e),
+    }
+}

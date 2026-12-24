@@ -27,7 +27,7 @@ from Rattle.scurve.specs use Answer as SweptAnswer
 from Rattle.scurve.types use motion-Error as sc-Error, InvalidInput as CBad, TrajectoryDuration as CLong
 from Rattle.position.specs use Checked as TrapezoidChecked, Least as TrapezoidBest
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
-from Rattle.position_jerk.specs use Answer as RestAnswer
+from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
 from Rattle.position_jerk.types use motion-Error as rj-Error, InvalidInput as RBad, TrajectoryDuration as RLong
 from Rattle.position_jerk_state.specs use Answer as MovingAnswer
 from Rattle.position_jerk_state.types use check-Error as ms-Error, InvalidInput as MBad, TrajectoryDuration as MLong
@@ -551,7 +551,8 @@ abbrev pub Held4 : Float → Float → Float → Float → Type 0
 Held4 r h c k = T (fits binary64 r) × T (fits binary64 h) × T (fits binary64 c) × T (fits binary64 k)
 
 abbrev pub RestSolved : input-Input → ℕ → Result (Float × Float × Float × Float) rj-Error → Type 1
-RestSolved i m r = RestAnswer (from_bits m) i.limits.v_max i.limits.a_max i.limits.j_max r
+RestSolved i m r =
+    RestAnswer (from_bits m) i.limits.v_max i.limits.a_max i.limits.j_max r × RestArrives (from_bits m) i.limits.j_max r
 
 abbrev pub PositionRest : input-Input → ℕ → Bool → Result sample-Trajectory input-Error → Type 1
 PositionRest i m down (Ok tr) =
@@ -806,13 +807,15 @@ GeneralKeeps i tr =
     × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
         → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value speed ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
 
--- Route 4 from rest to rest, position_jerk.
+-- Route 4 from rest to rest, position_jerk. The last line has no floor: below a move of 1e-8, the line before it
+-- allowed a motion that ends where it begins.
 abbrev pub RestKeeps : input-Input → sample-Trajectory → Type 0
 RestKeeps i tr =
     Accelerates tr (over 5 (2 ^ 53) (a-limit i)) × Speeds tr (over 5 (2 ^ 53) (v-limit i)) × Jerks tr (j-limit i)
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0
     × (Ends-p-under tr (p-target i) (1 // 100000000)
         ⊎ Ends-p-under tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i)))
+    × Ends-p tr (p-target i) ((8 // (2 ^ 53)) ⊠ mag (p-target i ⊟ p-start i))
 
 -- Route 4 between moving states, position_jerk_state, under the relaxed limits speed and acc.
 abbrev pub MovingKeeps : input-Input → sample-Trajectory → Type 0
@@ -833,7 +836,7 @@ Keeps Velocity false i tr =
 Keeps Position true i tr = ((tr.row ≡ 5) × TrapezoidKeeps i tr) ⊎ ((tr.row ≡ 2) × PlainKeeps i tr)
 Keeps Position false i tr =
     ((tr.row ≡ 3) × GeneralKeeps i tr)
-    ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × MovingKeeps i tr))
+    ⊎ (((tr.row ≡ 4) × AtRest i × RestKeeps i tr) ⊎ ((tr.row ≡ 4) × Moving i × MovingKeeps i tr))
 
 -- What every route keeps to: the limits, with 2·10⁻¹² of room, and the target once there. And its
 -- words are a trajectory, so `sample` and `duration` refuse it only for the time or for a value

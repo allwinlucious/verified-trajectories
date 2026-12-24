@@ -1,0 +1,168 @@
+pub mod Admitted
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.attack_motion.crate.needs use
+    wrong-stands_still-still-requires-goal, wrong-stands_still-returns-clause-planned-goal,
+    wrong-stands_still-returns-clause-safe-goal
+from Rattle.attack_motion.crate.proofs.Admitted use origin, above, below, still
+use Rattle.attack_motion.specs as Old
+use Rattle.motion.specs as New
+from Rattle.motion.types use input-Input, sample-Trajectory, input-Error, input-Control, Position, Velocity, InvalidInput, TrajectoryDuration
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Ieee use binary64, fits
+from RattleTriples.Tests use T
+from native.Rat use mul-pos, total
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, ℕ, ◌≡◌, ◌≢◌
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+four : ◌≡◌ {A = ℕ} 4 3 → ⊥
+four e = omega e
+
+none : (x : ℕ) → x ≡ 0 → New.Zero x
+none x e = omega e
+
+limited : (i : input-Input) → Old.Tiny i → eqb (to_bits i.limits.j_max) New.infinity ≡ false
+limited i t = grind (t.1)
+
+-- Off by less than 1e-8, from off by at most the length of a shorter move.
+under : (i : input-Input) (tr : sample-Trajectory) → New.Scale tr
+    → New.mag (New.p-target i ⊟ New.p-start i) ≡ val i.target.p → val i.target.p ≺ 1 // 100000000
+    → New.Ends-p tr (New.p-target i) (New.mag (New.p-target i ⊟ New.p-start i))
+    → New.Ends-p-under tr (New.p-target i) (1 // 100000000)
+under i tr scale long small (low, high) =
+    let J = New.value tr.j in
+    let U = New.six-jj tr in
+    let T' = New.mag (New.p-target i ⊟ New.p-start i) in
+    let Upos : Q0 ≺ U = mul-pos _ (J ⊠ J) (λ back. lin back (reify atom) unfold follows in tt) (mul-pos J J scale scale) in
+    let gap = mul-pos U ((1 // 100000000) ⊟ T') Upos (λ back. small (lin (back & long) (reify atom) unfold follows in tt)) in
+    (λ back. gap (lin (back & low) (reify atom) unfold follows in tt),
+     λ back. gap (lin (back & high) (reify atom) unfold follows in tt))
+
+-- So does what a motion keeps to.
+kept-at : (c : input-Control) (u : Bool) (i : input-Input) (tr : sample-Trajectory) → New.Scale tr
+    → New.Keeps c u i tr → Old.Keeps c u i tr
+kept-at Velocity true i tr _ h = h
+kept-at Velocity false i tr _ h = h
+kept-at Position true i tr _ h = h
+kept-at Position false i tr _ (inl h) = inl h
+kept-at Position false i tr _ (inr (inr (row, _, h))) = inr (inr (row, h))
+kept-at Position false i tr _ (inr (inl (row, rest, (a, b, c, d, e, near, _)))) =
+    inr (inl (row, rest, (a, b, c, d, e, near)))
+
+origin-fits : T (fits binary64 origin)
+unfolding RattleSep.Proofs.Ieee.Class.fits
+origin-fits = tt
+
+-- position_jerk's answer with the jerk 0, which stands for the motion that does not move.
+frozen : (i : input-Input) (tr new : sample-Trajectory) → Old.Tiny i → New.OverRest i (Ok tr)
+    → New.Holds new 4 tr.flip (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+        (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 0 0 0 0 0
+    → (Q0 ≼ val i.target.p
+       → (New.mag (New.p-target i ⊟ New.p-start i) ≡ val i.target.p)
+         × ((m : ℕ) (down : Bool) → New.Moves (New.p0_of i) (New.pf_of i) m down
+            → IsFinite (from_bits m) → Q0 ≼ val (from_bits m) → val (from_bits m) ≡ val i.target.p))
+    → Old.OverRest i (Ok new)
+frozen i tr new t (m, down, still', v0, vf, moves, (r, h, c, k, solved, held, choice), small) holds size =
+    let p0 = above _ t.7 t.8 in
+    let inputs = solved.0.0 in
+    let is = (size (total _ _ p0)).1 m down moves inputs.0.0 inputs.0.1 in
+    let flip : tr.flip ≡ New.flag down = elim choice [ | inl z ↦ z.1.1 | inr n ↦ n.1.1 ] in
+    (m, down, still', v0, vf, moves,
+     (r, h, c, origin,
+      still _ _ _ _ r h c k solved.0 (subst (λ x. Q0 ≺ x) (sym is) p0) (subst (λ x. x ≺ 1 // 100000000) (sym is) (below _ t.7 t.9)),
+      (held.0, held.1, held.2, origin-fits),
+      inl (refl, (holds.0, holds.1 ∙ flip, holds.2, holds.3, holds.4, holds.5, holds.6, holds.7, holds.8, holds.9,
+        holds.10, holds.11, holds.12, holds.13, holds.14))),
+     small)
+
+-- What `plan` promises covers the old clauses.
+planned-at : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-Trajectory input-Error)
+    → New.PlannedAt c u i r → Old.PlannedAt c u i r
+planned-at Velocity true i r h = h
+planned-at Velocity false i r h = h
+planned-at Position true i r h = h
+planned-at Position false i r (inl h) = inl h
+planned-at Position false i r (inr (inr h)) = inr (inr h)
+planned-at Position false i (Ok tr) (inr (inl (m, down, a, b, c, d, (r, h, x, k, solved, held, choice), u))) =
+    inr (inl (m, down, a, b, c, d, (r, h, x, k, solved.0, held, choice), u))
+planned-at Position false i (Err InvalidInput) (inr (inl (m, down, a, b, c, d, solved, u))) =
+    inr (inl (m, down, a, b, c, d, solved.0, u))
+planned-at Position false i (Err TrajectoryDuration) (inr (inl (m, down, a, b, c, d, solved, u))) =
+    inr (inl (m, down, a, b, c, d, solved.0, u))
+
+-- A tiny move from rest to rest that is answered in row 4 was answered by position_jerk.
+at-rest : (i : input-Input) (tr : sample-Trajectory) → Old.Tiny i → tr.row ≡ 4 → New.Planned i (Ok tr) → New.OverRest i (Ok tr)
+at-rest i tr t row planned =
+    let planned' : New.PlannedAt Position false i (Ok tr) =
+      subst (λ b. New.PlannedAt Position b i (Ok tr)) (limited i t)
+        (subst (λ c. New.PlannedAt c (eqb (to_bits i.limits.j_max) New.infinity) i (Ok tr)) t.0 planned) in
+    elim planned' [
+      | inl general ↦ absurd (four (sym row ∙ general.1.3.7.0))
+      | inr (inl rest) ↦ rest
+      | inr (inr moving) ↦ absurd (moving.4 (none _ t.3, none _ t.5))
+    ]
+
+pub wrong-stands_still-still-requires {𝓁} : wrong-stands_still-still-requires-goal {𝓁}
+wrong-stands_still-still-requires k =
+    let i = k.args.input.now in
+    let t = k.tiny.ensures.value k.if-tiny.is in
+    (t.0, at-rest i k.in-Ok.field-0 t k.if-row-eq4.is
+      (subst (New.Planned i) k.in-Ok.is k.plan.ensures.planned))
+
+pub wrong-stands_still-returns-clause-planned {𝓁} : wrong-stands_still-returns-clause-planned-goal {𝓁}
+wrong-stands_still-returns-clause-planned k =
+    let i = k.args.input.now in
+    let u = eqb (to_bits i.limits.j_max) New.infinity in
+    elim k.match-plan.branch [
+      | inl way ↦ subst (Old.Planned i) (way.in-Err.is ∙ sym way.value-is) (planned-at i.control u i _ k.plan.ensures.planned)
+      | inr way ↦
+        elim way.after-if-tiny.branch [
+          | inl x ↦
+            let t = way.tiny.ensures.value x.if-tiny.is in
+            let rest = at-rest i way.in-Ok.field-0 t x.if-row-eq4.is
+                  (subst (New.Planned i) way.in-Ok.is k.plan.ensures.planned) in
+            let new : Old.PlannedAt Position false i (Ok x.still.result) =
+              inr (inl (frozen i way.in-Ok.field-0 x.still.result t rest x.still.ensures.still
+                (x.still.ensures.size (none _ t.2) t.7))) in
+            subst (Old.Planned i) (sym (way.value-is ∙ x.value-is))
+              (subst (λ c. Old.PlannedAt c u i (Ok x.still.result)) (sym t.0)
+                (subst (λ b. Old.PlannedAt Position b i (Ok x.still.result)) (sym (limited i t)) new))
+          | inr x ↦ subst (Old.Planned i) (way.in-Ok.is ∙ sym (way.value-is ∙ x.value-is))
+              (planned-at i.control u i _ k.plan.ensures.planned)
+        ]
+    ]
+
+pub wrong-stands_still-returns-clause-safe {𝓁} : wrong-stands_still-returns-clause-safe-goal {𝓁}
+wrong-stands_still-returns-clause-safe k =
+    let i = k.args.input.now in
+    elim k.match-plan.branch [
+      | inl way ↦ subst (Old.Safe i) (sym way.value-is) tt
+      | inr way ↦
+        let real = subst (New.Safe i) way.in-Ok.is k.plan.ensures.safe in
+        elim way.after-if-tiny.branch [
+          | inl x ↦
+            let t = way.tiny.ensures.value x.if-tiny.is in
+            let s = x.still.ensures.safe in
+            let long = (x.still.ensures.size (none _ t.2) t.7 (total _ _ (above _ t.7 t.8))).0 in
+            let near = under i x.still.result s.0.0 long (below _ t.7 t.9) s.6 in
+            subst (Old.Safe i) (sym (way.value-is ∙ x.value-is))
+              (s.0,
+               subst (λ c. Old.Keeps c (eqb (to_bits i.limits.j_max) New.infinity) i x.still.result) (sym t.0)
+                 (subst (λ b. Old.Keeps Position b i x.still.result) (sym (limited i t))
+                   (inr (inl (x.still.ensures.still.0, (none _ t.3, none _ t.5, none _ t.6),
+                     (s.1, s.2, s.3, s.4, s.5, inl near))))))
+          | inr x ↦ subst (Old.Safe i) (sym (way.value-is ∙ x.value-is))
+              (real.0, kept-at i.control (eqb (to_bits i.limits.j_max) New.infinity) i _ real.0.0 real.1)
+        ]
+    ]

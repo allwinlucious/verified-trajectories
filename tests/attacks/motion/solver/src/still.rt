@@ -1,0 +1,42 @@
+#![dialect(Rattle)]
+
+// The trajectory that does not move, in place of a rest-to-rest answer.
+
+use crate::input::Input;
+use crate::sample::Trajectory;
+
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use ◌//◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+
+#[total]
+pub fn still<level l>(input: &Input, tr: &Trajectory) -> Trajectory
+    where l >= 1, logic l
+    requires { (input.now.control ≡ types.Position) × specs.OverRest input.now (Ok tr.now) }
+    ensures still {
+        specs.Holds result 4 tr.now.flip (to_bits input.now.current.p) (to_bits input.now.current.v)
+            (to_bits input.now.current.a) (to_bits input.now.target.p) (to_bits input.now.target.v)
+            (to_bits input.now.target.a) (to_bits input.now.limits.j_max) 0 0 0 0 0 0
+    }
+    // How long the move is, where it starts at 0.
+    ensures size {
+        specs.Zero (to_bits input.now.current.p) → IsFinite input.now.target.p → (0 // 1) ≼ val input.now.target.p
+        → (specs.mag (specs.p-target input.now ⊟ specs.p-start input.now) ≡ val input.now.target.p)
+          × ((m : ℕ) (down : Bool) → specs.Moves (specs.p0_of input.now) (specs.pf_of input.now) m down
+             → IsFinite (from_bits m) → (0 // 1) ≼ val (from_bits m) → val (from_bits m) ≡ val input.now.target.p)
+    }
+    ensures safe {
+        specs.Always input.now result
+        × specs.Accelerates result (specs.over 5 (2 ^ 53) (specs.a-limit input.now))
+        × specs.Speeds result (specs.over 5 (2 ^ 53) (specs.v-limit input.now))
+        × specs.Jerks result (specs.j-limit input.now)
+        × specs.Ends-a result (specs.a-target input.now) (0 // 1) × specs.Ends-v result (specs.v-target input.now) (0 // 1)
+        × specs.Ends-p result (specs.p-target input.now)
+            (specs.mag (specs.p-target input.now ⊟ specs.p-start input.now))
+    }
+{
+    Trajectory {
+        row: 4, flip: tr.flip, p0: tr.p0, v0: tr.v0, a0: tr.a0, pf: tr.pf, vf: tr.vf, af: tr.af,
+        j: input.limits.j_max.to_bits(), lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    }
+}
