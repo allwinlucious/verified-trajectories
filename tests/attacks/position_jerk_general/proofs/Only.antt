@@ -1,0 +1,62 @@
+-- The contract leaves one answer. Any two results that meet `found` for the same input are the same row or the same
+-- error, so every other answer is refused on every input: an acceleration limit ignored, phases swapped, a wrong
+-- sign, a slower row, a refusal without reason.
+from Rattle.position_jerk_general.specs use Finds, FindsBetween, Words
+from Rattle.position_jerk_general.specs.Contract use longest, TooLong
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Solve use Found
+from Rattle.position_jerk_general.types use check-Error, InvalidInput, TrajectoryDuration
+from RattleFloats.Proofs.Real use ≤_trans
+from RattleGenerated.Prelude use Err, Ok, Result
+from Prim.Native.Nat use ℕ
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌
+from std.Bool use Bool
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+Any : Found → Type 0
+Any none = ⊥
+Any (some _) = ⊥ → ⊥
+
+row_of : Bool × Words → Found → Bool × Words
+row_of p none = p
+row_of p (some q) = q
+
+inside : (p q : Bool × Words) → ◌≡◌ {A = Found} (some p) (some q) → p ≡ q
+unfolding row_of
+inside p q e = ap (row_of p) e
+
+apart : (p : Bool × Words) → ◌≡◌ {A = Found} (some p) none → ⊥
+unfolding Any
+apart p e = subst Any e (λ x. x)
+
+pub only : (d u b w f v a j : ℕ) (r s : Result (Bool × Words) check-Error)
+    → Finds d u b w f v a j r → Finds d u b w f v a j s → r ≡ s
+only d u b w f v a j (Ok p) (Ok q) (_, x) (_, y) = ap Ok (inside p q (sym x ∙ y))
+only d u b w f v a j (Ok p) (Err InvalidInput) (ok, _) bad = absurd (bad ok)
+only d u b w f v a j (Err InvalidInput) (Ok p) bad (ok, _) = absurd (bad ok)
+only d u b w f v a j (Ok p) (Err TrajectoryDuration) (_, x) (_, y) = absurd (apart p (sym x ∙ y))
+only d u b w f v a j (Err TrajectoryDuration) (Ok p) (_, x) (_, y) = absurd (apart p (sym y ∙ x))
+only d u b w f v a j (Err InvalidInput) (Err InvalidInput) _ _ = refl
+only d u b w f v a j (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ = refl
+only d u b w f v a j (Err InvalidInput) (Err TrajectoryDuration) bad (ok, _) = absurd (bad ok)
+only d u b w f v a j (Err TrajectoryDuration) (Err InvalidInput) (ok, _) bad = absurd (bad ok)
+
+pub only_between : (p0 pf u b w f v a j : ℕ) (r s : Result (Bool × Words) check-Error)
+    → FindsBetween p0 pf u b w f v a j r → FindsBetween p0 pf u b w f v a j s → r ≡ s
+only_between p0 pf u b w f v a j (Ok p) (Ok q) (_, _, _, x) (_, _, _, y) = ap Ok (inside p q (sym x ∙ y))
+only_between p0 pf u b w f v a j (Ok p) (Err InvalidInput) (m, n, ok, _) bad = absurd (bad (m, n, ok))
+only_between p0 pf u b w f v a j (Err InvalidInput) (Ok p) bad (m, n, ok, _) = absurd (bad (m, n, ok))
+only_between p0 pf u b w f v a j (Ok p) (Err TrajectoryDuration) (_, _, _, x) (_, _, _, y) = absurd (apart p (sym x ∙ y))
+only_between p0 pf u b w f v a j (Err TrajectoryDuration) (Ok p) (_, _, _, x) (_, _, _, y) = absurd (apart p (sym y ∙ x))
+only_between p0 pf u b w f v a j (Err InvalidInput) (Err InvalidInput) _ _ = refl
+only_between p0 pf u b w f v a j (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ = refl
+only_between p0 pf u b w f v a j (Err InvalidInput) (Err TrajectoryDuration) bad (m, n, ok, _) = absurd (bad (m, n, ok))
+only_between p0 pf u b w f v a j (Err TrajectoryDuration) (Err InvalidInput) (m, n, ok, _) bad = absurd (bad (m, n, ok))
+
+-- Nor does the solver itself refuse too soon: a move that some motion within the limits does in at most 7000 s,
+-- however little below, is not `TooLong`.
+pub in_time : (d u b w f v a j t : ℝ) → Motion d u b w f v a j t → t ≤ longest → TooLong d u b w f v a j → ⊥
+in_time d u b w f v a j t move soon (best, least, long) = long (≤_trans _ _ _ (least.1 t move) soon)

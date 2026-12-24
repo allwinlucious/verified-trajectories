@@ -8,10 +8,10 @@ exactly use a cycle time that is a power of two, so that k * cycle is a binary64
 """
 import ctypes
 import math
-import mmap
 import random
 import sys
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,10 +45,11 @@ def cycle_for(duration, steps):
 
 
 def inside(c, state):
-    """Whether brake takes the state: its limits hold, and the acceleration can end in time."""
-    v, a, j = c["v_max"], c["a_max"], c["j_max"]
-    return (not math.isinf(j) and abs(state.v) <= v and abs(state.a) <= a
-            and state.a ** 2 <= 2 * j * (v - abs(state.v)) * (1 - 1e-12))
+    """Whether brake takes the state, decided exactly: the speed is within its limit also once the acceleration is gone."""
+    if math.isinf(c["j_max"]):
+        return False
+    v_max, a_max, j, v, a = map(Fraction, (c["v_max"], c["a_max"], c["j_max"], state.v, state.a))
+    return abs(v) <= v_max and abs(a) <= a_max and abs(2 * j * v + a * abs(a)) <= 2 * j * v_max
 
 
 def limits_of(c):
@@ -162,22 +163,54 @@ def brake(name, c, rng):
     return "within the limits" if within else "elsewhere"
 
 
-def untouched():
-    """During a stop the C function does not read its input either: here that would end this process."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.mmap.restype = ctypes.c_void_p
-    libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t] + [ctypes.c_int] * 3 + [ctypes.c_long]
-    page = libc.mmap(None, mmap.PAGESIZE, 0, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)  # 0: no access
-    expect(page not in (None, ctypes.c_void_p(-1).value), "no page without access")
-    controller = motion.Controller(0.01)
+def stopping():
+    """A controller in a stop, and another with the same memory."""
+    controller, twin = motion.Controller(0.01), motion.Controller(0.01)
     controller.update((0.0, 0.5, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 8.0)
     controller.stop(1.0, 1.0, 8.0)
-    twin = motion.Controller(0.01)
     ctypes.memmove(ctypes.byref(twin._raw), memory(controller), ctypes.sizeof(twin._raw))
-    out = motion.controller._Output()
-    motion._call("motion_controller_update", ctypes.byref(controller._raw), ctypes.c_void_p(page), ctypes.byref(out))
-    expect((out.state.p, out.state.v, out.state.a) == tuple(twin.update(None, None, None, None).state),
-           "a stop depends on its input")
+    return controller, twin
+
+
+def untouched():
+    """During a stop the C function goes on in the same way whatever its input holds, and without one."""
+    for word in (0, 1, 2 ** 64 - 1, 0x7FF0 << 48, 0x7FF8 << 48, 0x3FF0 << 48):
+        controller, twin = stopping()
+        size = ctypes.sizeof(motion._Input)
+        given = (ctypes.c_uint64 * (size // 8))(*[word] * (size // 8))
+        out = motion.controller._Output()
+        motion._call("motion_controller_update", ctypes.byref(controller._raw), ctypes.byref(given), ctypes.byref(out))
+        expect((out.state.p, out.state.v, out.state.a) == tuple(twin.update(None, None, None, None).state),
+               "a stop depends on its input")
+        expect(memory(controller) == memory(twin), "a stop keeps something of its input")
+
+
+def failing_sensor():
+    """A sensor that stops the axis and then fails: that cycle brakes already."""
+    class Sensor:
+        def __iter__(self):
+            controller.stop(1.0, 1.0, 8.0)
+            raise RuntimeError("a sensor went away")
+
+    controller, twin = motion.Controller(0.01), motion.Controller(0.01)
+    for each in (controller, twin):
+        each.update((0.0, 0.5, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 8.0)
+    output = controller.update(Sensor(), (1.0, 0.0, 0.0), 1.0, 1.0, 8.0)
+    twin.stop(1.0, 1.0, 8.0)
+    expect(output == twin.update(None, None, None, None), "the cycle in which a sensor fails does not brake")
+    expect(memory(controller) == memory(twin), "a sensor that fails leaves another stop")
+
+
+def slowing():
+    """At the speed limit and slowing down already: the fastest stop, exactly within the limits."""
+    for sign in (1.0, -1.0):
+        c = dict(v_max=1.0, a_max=10.0, j_max=1000.0)
+        state = motion.State(0.0, sign, -10.0 * sign)
+        expect(inside(c, state), "a state that can stop is not inside")
+        found = motion.stop(state, **c)
+        expect(abs(found.duration - 0.105) < 1e-15, f"a stop of {found.duration} s instead of 0.105 s")
+        for k in range(200):
+            expect(abs(found.sample(k / 1000).v) <= 1.0, "a stop passes the speed limit")
 
 
 def ignored():
@@ -318,6 +351,8 @@ def main():
         seen["target changed: " + replan(name, c, rng)] += 1
         seen["stops, " + brake(name, c, rng)] += 1
     untouched()
+    failing_sensor()
+    slowing()
     ignored()
     refusals()
     long_stops()

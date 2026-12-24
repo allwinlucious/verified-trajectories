@@ -1,0 +1,278 @@
+-- What the contract's direct ramp, limits and picks say over the reals. Only.antt uses it.
+from Rattle.position_jerk_state.specs use
+    Bdisp, BracketLin, D0real, F, Floor, Last, RT, RampPicked, Ramps, Words, holdAt, riseAt, small, top, value
+from Rattle.attack_position_jerk_state.crate.proofs.Facts use
+    K_of, factor, q_div_mul, q_le_cases, q_pos_ne, q_sub_nonneg, qdec, qmax_of, qmax_of2, qmin_le_max, qmin_of, qmin_of2, rat_lt, rt_is, rt_sat,
+    rt_tri
+from Rattle.fixed_duration.specs.Lemmas.Peak use B, B_eq
+from Rattle.fixed_duration.specs.Lemmas.Scurve use <_of_gap, Ramp, prod_nonneg, rt, rt_zero
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ◌<◌ as ◌<w◌
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt-pos, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from RattleFloats.Solve.Rat use follows as qfollows, lin as qlin, atom as qatom
+from reals.Field.CompleteField use inv, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_trans, mul-inv, mul-pos, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use inv-pos, sub-pos
+from reals.Solver.Order use abs-≤, mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_squares, ≤_of_≡, ≤-max_left, ≤-max_right, ≤-abs
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use Bool, false, true, false≢true
+from Prim.Native.Nat use ℕ, ◌^◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb as qleb, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌÷q◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.RatFacts use zero-lt-one
+from native.Rat use ≤_trans as q_le_trans, leb→≤, ≤→leb, total as q_total, inv-pos as q_inv_pos, mul_nonneg
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleTriples.Tests use T
+from RattleGenerated.Prelude use ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+
+abbrev pub low : ℚ
+low = 4722366482869645 // 4722366482869645213696
+
+abbrev pub Limit : ℝ → Type 0
+Limit x = (rat low ≤ x) × (x ≤ rat (1000000000 // 1))
+
+pub low_pos : Q.𝟘 ≺ low
+unfolding qleb ◌//◌
+low_pos h = ≤→leb _ _ h
+
+-- A limit the inputs admit is positive, and in range over the reals.
+pub limit : (x : ℚ) → low ≼ x → x ≺ (1000000000 // 1) → (Q.𝟘 ≺ x) × Limit (rat x)
+limit x lo hi =
+    let pos : Q.𝟘 ≺ x = λ le. low_pos (q_le_trans low x Q.𝟘 lo le) in
+    (pos, (rat_mono _ _ lo, rat_mono _ _ (q_total _ _ hi)))
+
+pub max_facts : (x y : ℚ)
+    → (rat {R = ℝ} x ≤ rat (Q.max x y)) × (rat {R = ℝ} y ≤ rat (Q.max x y))
+      × ((rat {R = ℝ} y ≡ rat (Q.max x y)) ⊎ (rat {R = ℝ} x ≡ rat (Q.max x y)))
+max_facts x y = elim (q_le_cases x y) [
+  | inl up ↦
+    let e : rat {R = ℝ} (Q.max x y) ≡ rat y = ap rat (qmax_of2 x y up) in
+    (lin (rat_mono _ _ up & of_≡ e) (reify atom) unfold follows in tt,
+     ≤_of_≡ ℝ_algebra _ _ (sym e), inl (sym e))
+  | inr down ↦
+    let e : rat {R = ℝ} (Q.max x y) ≡ rat x = ap rat (qmax_of x y down) in
+    (≤_of_≡ ℝ_algebra _ _ (sym e),
+     lin (rat_mono _ _ down & of_≡ e) (reify atom) unfold follows in tt, inr (sym e))
+]
+
+-- What the accuracy of one ramp needs of its pick: the hold is the last one also where the floor
+-- asked for it after a rise that is not full.
+abbrev pub Held : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → ℚ → ℕ → ℕ → Type 0
+Held d v0 vf a j cap search vi r h =
+    (full : ℕ) × BracketLin j a 0 top full
+    × Last d v0 vf a j cap search (λ x. riseAt vi j x) 0 (full ⊕ 1) r
+    × ((Last d v0 vf a j cap search (λ x. holdAt vi j r x) 0 top h × ((r ≡ full) ⊎ (small ≼ value r)))
+        ⊎ ((r ≪ full) × (h ≡ 0)))
+
+-- The two ramps of a case, with what keeps the final velocity above the floor.
+abbrev pub HeldRamps : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool → Words → Type 0
+HeldRamps d v0 vf v a j cap search p =
+    ((Q.neg v ≼ vf ⊞ vf) ⊎ Floor v0 v j p.0 p.1 p.3 p.4 ⊎ (value p.0 ≺ small)
+        ⊎ ((small ≼ value p.0) × Last d v0 vf a j cap search (λ x. holdAt v0 j p.0 x) 0 top p.1))
+    × Held d v0 vf a j cap search v0 p.0 p.1
+    × Held d v0 vf a j cap search vf p.3 p.4
+
+held_of : (d v0 vf a j cap : ℚ) (search : Bool) (vi : ℚ) (r h : ℕ)
+    → RampPicked d v0 vf a j cap search vi r h → Held d v0 vf a j cap search vi r h
+held_of d v0 vf a j cap search vi r h (full, bracket, rise, pick) =
+    (full, bracket, rise, elim pick [
+      | inl (last, is) ↦ inl (last, inl is)
+      | inr short ↦ inr short
+    ])
+
+-- The settled hold keeps both picks, and says why the floor holds.
+pub held_ramps : (d v0 vf v a j cap : ℚ) (search : Bool) (p : Words)
+    → Ramps d v0 vf v a j cap search p → HeldRamps d v0 vf v a j cap search p
+held_ramps d v0 vf v a j cap search (r1, h, c, r2, h2) (h1, first', second', settled) =
+    let first = held_of d v0 vf a j cap search v0 r1 h1 first' in
+    let second = held_of d v0 vf a j cap search vf r2 h2 second' in
+    elim settled [
+      | inl (same, why) ↦
+        let kept : HeldRamps d v0 vf v a j cap search (r1, h1, c, r2, h2) =
+          (elim why [
+             | inl floor ↦ inr (inl floor)
+             | inr rest ↦ elim rest [
+                 | inl less ↦ inr (inr (inl less))
+                 | inr more ↦ elim more [
+                     | inl past ↦
+                       let fl = first.1.1 in
+                       let inside = first.2.1 in
+                       absurd omega
+                     | inr half ↦ inl half
+                   ]
+               ]
+           ], first, second) in
+        subst (λ z. HeldRamps d v0 vf v a j cap search (r1, z, c, r2, h2)) (sym same) kept
+      | inr (_, normal, last, _, _) ↦
+        (inr (inr (inr (normal, last))), (first.0, first.1, first.2, inl (last, inr normal)), second)
+    ]
+
+pub riseAt_is : (vi y : ℚ) (x : ℕ) → rat {R = ℝ} (riseAt vi y x) ≡ rat vi + rat y * F x * F x
+riseAt_is vi y x =
+    to_≡ (lin (of_≡ (rat-add vi (y ⊠ value x ⊠ value x)) & of_≡ (rat-mul (y ⊠ value x) (value x))
+        & multiple (F x) (of_≡ (rat-mul y (value x)))) (reify atom) unfold follows in tt)
+
+pub holdAt_is : (vi y : ℚ) (x z : ℕ) → rat {R = ℝ} (holdAt vi y x z) ≡ rat vi + rat y * F x * (F x + F z)
+holdAt_is vi y x z =
+    to_≡ (lin (of_≡ (rat-add vi (y ⊠ value x ⊠ (value x ⊞ value z)))
+        & of_≡ (rat-mul (y ⊠ value x) (value x ⊞ value z))
+        & multiple (rat (value x ⊞ value z)) (of_≡ (rat-mul y (value x)))
+        & multiple (rat y * F x) (of_≡ (rat-add (value x) (value z)))) (reify atom) unfold follows in tt)
+
+-- c·√q is rational-or-not, but a rational it is not at least is above it.
+pub below_sqrt : (c q d : ℚ) → Q.𝟘 ≼ q → ¬ (rat {R = ℝ} d ≤ rat c * sqrt (rat q)) → rat {R = ℝ} c * sqrt (rat q) < rat d
+below_sqrt c q d hq h =
+    let s = sqrt (rat {R = ℝ} q) in
+    let s0 : 𝟘 ≤ s = sqrt_nonneg (rat q) in
+    let ss : s * s ≡ rat q = sqrt-mul-sqrt_of_nonneg (rat q) (rat_mono _ _ hq) in
+    let x = rat c * s in
+    let p = c ⊠ c ⊠ q in
+    let xx : x * x ≡ rat p =
+      to_≡ (lin (multiple (rat c * rat c) (of_≡ ss) & of_≡ (rat-mul (c ⊠ c) q) & multiple (rat q) (of_≡ (rat-mul c c)))
+        (reify atom) unfold follows in tt) in
+    let dd : rat {R = ℝ} (d ⊠ d) ≡ rat d * rat d = rat-mul d d in
+    elim (q_le_cases Q.𝟘 c) [
+      | inl pos ↦
+        let x0 : 𝟘 ≤ x = prod_nonneg _ _ (rat_mono _ _ pos) s0 in
+        elim (qdec d Q.𝟘) [
+          | inl low' ↦ absurd (h (lin (rat_mono _ _ low' & x0) (reify atom) unfold follows in tt))
+          | inr high ↦
+            let dpos : 𝟘 < rat d = rat-pos ℝ d high in
+            elim (qdec (d ⊠ d) p) [
+              | inl small ↦ absurd (h (≤_of_squares ℝ_algebra (rat d) x x0
+                  (lin (rat_mono _ _ small & of_≡ dd & of_≡ xx) (reify atom) unfold follows in tt)))
+              | inr over ↦
+                let lt : rat {R = ℝ} p < rat (d ⊠ d) = rat_lt p (d ⊠ d) over in
+                let prod : 𝟘 < (rat d - x) * (rat d + x) =
+                  <_of_gap 𝟘 _ (rat (d ⊠ d) - rat p) (sub-pos _ _ lt)
+                    (lin (of_≡ dd & of_≡ xx) (reify atom) unfold follows in tt) in
+                let sum : 𝟘 < rat d + x = <_of_<_of_≤ 𝟘 (rat d) _ dpos (lin x0 (reify atom) unfold follows in tt) in
+                <_of_gap x (rat d) (rat d - x) (factor _ _ sum prod) (lin (tt) (reify atom) unfold follows in tt)
+            ]
+        ]
+      | inr neg_c ↦
+        let x0 : x ≤ 𝟘 =
+          let m = mul_mono ℝ_algebra (rat c) 𝟘 s s0 (rat_mono _ _ neg_c) in
+          lin m (reify atom) unfold follows in tt in
+        elim (qdec d Q.𝟘) [
+          | inr high ↦
+            <_of_gap x (rat d) (rat d) (rat-pos ℝ d high) (lin x0 (reify atom) unfold follows in tt)
+          | inl low' ↦
+            let dn : rat {R = ℝ} d ≤ 𝟘 = rat_mono _ _ low' in
+            elim (qdec p (d ⊠ d)) [
+              | inl small ↦
+                let y = neg x in
+                let back = ≤_of_squares ℝ_algebra y (neg (rat d)) (lin dn (reify atom) unfold follows in tt)
+                    (lin (rat_mono _ _ small & of_≡ dd & of_≡ xx) (reify atom) unfold follows in tt) in
+                absurd (h (lin back (reify atom) unfold follows in tt))
+              | inr over ↦
+                let lt : rat {R = ℝ} (d ⊠ d) < rat p = rat_lt (d ⊠ d) p over in
+                let y = neg x in
+                let y0 : 𝟘 ≤ y = lin x0 (reify atom) unfold follows in tt in
+                let p0 : 𝟘 ≤ rat {R = ℝ} p = lin (square_nonneg ℝ_algebra x & of_≡ xx) (reify atom) unfold follows in tt in
+                let N = 𝟙 + rat p in
+                let one : 𝟘 < 𝟙 = rat-pos ℝ Q.𝟙 zero-lt-one in
+                let pN : 𝟘 < N = <_of_<_of_≤ 𝟘 𝟙 N one (lin p0 (reify atom) unfold follows in tt) in
+                let yN : y ≤ N =
+                  ≤_of_squares ℝ_algebra y N (≤_of_< _ _ pN)
+                    (lin (square_nonneg ℝ_algebra (rat p) & p0 & of_≡ xx) (reify atom) unfold follows in tt) in
+                let square : 𝟘 < y * y =
+                  <_of_gap 𝟘 _ (rat p - rat (d ⊠ d)) (sub-pos _ _ lt)
+                    (lin (square_nonneg ℝ_algebra (rat d) & of_≡ dd & of_≡ xx) (reify atom) unfold follows in tt) in
+                let yy = mul_mono ℝ_algebra y N y y0 yN in
+                let ypos : 𝟘 < y = factor y N pN (<_of_<_of_≤ 𝟘 (y * y) (y * N) square
+                    (lin yy (reify atom) unfold follows in tt)) in
+                let sum : 𝟘 < y - rat d = <_of_<_of_≤ 𝟘 y _ ypos (lin dn (reify atom) unfold follows in tt) in
+                let prod : 𝟘 < (rat d - x) * (y - rat d) =
+                  <_of_gap 𝟘 _ (rat p - rat (d ⊠ d)) (sub-pos _ _ lt)
+                    (lin (of_≡ dd & of_≡ xx) (reify atom) unfold follows in tt) in
+                <_of_gap x (rat d) (rat d - x) (factor _ _ sum prod) (lin (tt) (reify atom) unfold follows in tt)
+            ]
+        ]
+    ]
+
+pub two_ne : ¬ ((2 // 1) ≡ Q.𝟘)
+unfolding qleb ◌//◌
+two_ne = q_pos_ne (2 // 1) (λ h. ≤→leb _ _ h)
+
+pub half_is : (x : ℚ) → rat {R = ℝ} (x ÷q (2 // 1)) ≡ rat x * ½
+half_is x =
+    let two = two_ne in
+    let e : rat {R = ℝ} (2 // 1) * rat (x ÷q (2 // 1)) ≡ rat x =
+      sym (rat-mul (2 // 1) (x ÷q (2 // 1))) ∙ ap rat (q_div_mul (2 // 1) x two) in
+    to_≡ (lin (multiple ½ (of_≡ e)) (reify atom) unfold follows in tt)
+
+mod _ (A J V0 Vf : ℚ) (ha : Q.𝟘 ≺ A) (hj : Q.𝟘 ≺ J) where
+
+  abbrev K2 : Ramp
+  K2 = K_of A J ha hj
+
+  abbrev v0 : ℝ
+  v0 = rat V0
+
+  abbrev vf : ℝ
+  vf = rat Vf
+
+  abbrev h0 : ℝ
+  h0 = rat (Q.max V0 Vf)
+
+  -- The direct ramp is the two-ramp profile through the larger velocity.
+  pub d0_is : D0real A J V0 Vf ≡ B K2 v0 vf h0
+  unfolding D0real
+  d0_is =
+      let w = Q.max V0 Vf ⊟ Q.min V0 Vf in
+      let w0 : Q.𝟘 ≼ w = q_sub_nonneg _ _ (qmin_le_max V0 Vf) in
+      let t : RT A J w ≡ rt K2 (rat w) = rt_is A J w ha hj w0 in
+      let s = half_is (V0 ⊞ Vf) ∙ ap (λ z. z * ½) (rat-add V0 Vf) in
+      let ends : D0real A J V0 Vf ≡ (v0 + vf) * ½ * rt K2 (rat w) =
+        ap (λ z. z * RT A J w) s ∙ ap (λ z. (v0 + vf) * ½ * z) t in
+      elim (q_le_cases V0 Vf) [
+        | inl up ↦
+          let top' : h0 ≡ vf = ap rat (qmax_of2 V0 Vf up) in
+          let ew : rat {R = ℝ} w ≡ h0 - v0 =
+            rat-sub (Q.max V0 Vf) (Q.min V0 Vf) ∙ ap (λ z. h0 - rat z) (qmin_of2 V0 Vf up) in
+          let none : rt K2 (h0 - vf) ≡ 𝟘 = rt_zero K2 (h0 - vf) (to_≡ (lin (of_≡ top') (reify atom) unfold follows in tt)) in
+          ends ∙ ap (λ z. (v0 + vf) * ½ * rt K2 z) ew
+            ∙ sym (B_eq K2 v0 vf h0
+              ∙ ap (λ z. ((h0 + v0) * rt K2 (h0 - v0) + (h0 + vf) * z) * ½) none
+              ∙ to_≡ (lin (multiple (rt K2 (h0 - v0) * ½) (of_≡ top')) (reify atom) unfold follows in tt))
+        | inr down ↦
+          let top' : h0 ≡ v0 = ap rat (qmax_of V0 Vf down) in
+          let ew : rat {R = ℝ} w ≡ h0 - vf =
+            rat-sub (Q.max V0 Vf) (Q.min V0 Vf) ∙ ap (λ z. h0 - rat z) (qmin_of V0 Vf down) in
+          let none : rt K2 (h0 - v0) ≡ 𝟘 = rt_zero K2 (h0 - v0) (to_≡ (lin (of_≡ top') (reify atom) unfold follows in tt)) in
+          ends ∙ ap (λ z. (v0 + vf) * ½ * rt K2 z) ew
+            ∙ sym (B_eq K2 v0 vf h0
+              ∙ ap (λ z. ((h0 + v0) * z + (h0 + vf) * rt K2 (h0 - vf)) * ½) none
+              ∙ to_≡ (lin (multiple (rt K2 (h0 - vf) * ½) (of_≡ top')) (reify atom) unfold follows in tt))
+      ]
+
+  -- A displacement beyond the direct ramp is strictly beyond it.
+  pub b_strict : (D : ℚ) → ¬ (rat {R = ℝ} D ≤ D0real A J V0 Vf) → B K2 v0 vf h0 < rat D
+  unfolding D0real
+  b_strict D h =
+      let w = Q.max V0 Vf ⊟ Q.min V0 Vf in
+      let w0 : Q.𝟘 ≼ w = q_sub_nonneg _ _ (qmin_le_max V0 Vf) in
+      let s = (V0 ⊞ Vf) ÷q (2 // 1) in
+      let strict : D0real A J V0 Vf < rat D = elim (qdec (J ⊠ w) (A ⊠ A)) [
+        | inl tri ↦
+          let e : D0real A J V0 Vf ≡ rat (s ⊠ (2 // 1)) * sqrt (rat (w ÷q J)) =
+            ap (λ z. rat s * z) (rt_tri A J w tri)
+              ∙ to_≡ (lin (multiple (sqrt (rat {R = ℝ} (w ÷q J))) (of_≡ (rat-mul s (2 // 1)))) (reify atom) unfold follows in tt) in
+          let q0 : Q.𝟘 ≼ (w ÷q J) = mul_nonneg _ _ w0 (q_total _ Q.𝟘 (q_inv_pos J hj)) in
+          subst (λ z. z < rat D) (sym e)
+            (below_sqrt (s ⊠ (2 // 1)) (w ÷q J) D q0 (λ le. h (subst (λ z. rat D ≤ z) (sym e) le)))
+        | inr sat ↦
+          let t = (w ÷q A) ⊞ (A ÷q J) in
+          let e : D0real A J V0 Vf ≡ rat (s ⊠ t) =
+            ap (λ z. rat s * z) (rt_sat A J w sat) ∙ sym (rat-mul s t) in
+          elim (qdec D (s ⊠ t)) [
+            | inl le ↦ absurd (h (subst (λ z. rat D ≤ z) (sym e) (rat_mono _ _ le)))
+            | inr gt ↦ subst (λ z. z < rat D) (sym e) (rat_lt (s ⊠ t) D gt)
+          ]
+      ] in
+      subst (λ z. z < rat D) d0_is strict

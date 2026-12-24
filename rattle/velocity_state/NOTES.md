@@ -30,6 +30,16 @@ outside the contract.
   [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
   the first jerk is negative. The spec explains the correspondence with Lean's `VelocityState1D.fastest_isLeast`.
 
+Two more clauses say which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
+under a large limit, standing still for the optimal duration or moving backwards.
+[`tests/attacks/velocity_state`](../../tests/attacks/velocity_state/src/lib.rt) proves that such programs meet `Answer`, and that the new
+clauses refuse them.
+
+* `exact` (`specs.Exact`): real phase times that reach the target exactly and sum to T*, and each returned word is
+  its phase time rounded down, so the next word is already above it. `under` in
+  [Bridge.antt](proofs/Bridge.antt) proves that strict part from the search's `Bracket`.
+* `pinned` (`specs.Pinned`): the direction flag, and `Picked` from `ramps`, which leaves one word for each phase.
+
 ## Arithmetic
 
 The exact arithmetic and the search are in [`ramps`](../ramps/NOTES.md), which this crate shares with

@@ -1,0 +1,101 @@
+-- A motion can wait at its target: one of duration T gives one of every longer duration. So axes that each have a
+-- motion of at most 7000 s have motions of one common duration, and `together` may refuse only when it must.
+from Rattle.position_jerk.specs.Motion use Moves
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, ◌&◌, ◌✕◌
+from reals.Analysis.Continuous use HasDeriv, HasDeriv-narrow, Uniform, Uniform-after, Uniform-const, Uniform-narrow
+from reals.Analysis.Derivative use antiderivative, antiderivative_deriv, ∫-split, ∫_of_deriv
+from reals.Analysis.Integral use ∫, ∫-same
+from reals.Analysis.Rules use Uniform-of_HasDeriv
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use In, abs, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤±◌, ◌≤◌
+from reals.Field.FieldLaws use rat-pos, ≤_antisymm, ≤_of_<
+from reals.Field.Size use abs-≤, ≤_cases, ≤±-abs, ≤±_more, ≤±_nonneg, ≤±_stable
+from reals.Field.Strict use In-clamp, clamp, clamp-≤, clamp_inside, clamp_lipschitz, ≤-clamp
+from reals.Rational.RatFacts use zero-lt-one
+use reals.Rational.Rat as Q
+use reals.Solver.Order as Ord
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+∫-bounds_eq : (a b b' : ℝ) (f : ℝ → ℝ) → b ≡ b'
+    → (h : a ≤ b) (h' : a ≤ b') (u : Uniform a b f) (u' : Uniform a b' f)
+    → ∫ a b f h u ≡ ∫ a b' f h' u'
+∫-bounds_eq a b b' f eb h h' u u' =
+    subst (λ y. (k : a ≤ y) (v : Uniform a y f) → ∫ a b f h u ≡ ∫ a y f k v) eb
+      (λ k v. ∫-same a b f f h k u v (λ _ _. refl)) h' u'
+
+antideriv_at : (T : ℝ) (a : ℝ → ℝ) (hT : 𝟘 ≤ T) (ua : Uniform 𝟘 T a) (t : ℝ) (ht : In 𝟘 T t)
+    → antiderivative 𝟘 T a hT ua t ≡ ∫ 𝟘 t a ht.0 (Uniform-narrow 𝟘 T 𝟘 t a (≤_refl 𝟘) ht.1 ua)
+unfolding antiderivative
+antideriv_at T a hT ua t ht = ∫-bounds_eq 𝟘 (clamp 𝟘 T t) t a (clamp_inside 𝟘 T t ht) _ ht.0 _ _
+
+-- The integral of a function that is 0 on the interval.
+∫-zero : (s r : ℝ) (f : ℝ → ℝ) (h : s ≤ r) (u : Uniform s r f) → ((x : ℝ) → In s r x → f x ≡ 𝟘)
+    → ∫ s r f h u ≡ 𝟘
+∫-zero s r f h u none =
+    let flat : HasDeriv s r (λ _. 𝟘) (λ _. 𝟘) = λ ε e.
+      ∣ (Q.𝟙, zero-lt-one, λ x y _ _ _.
+           let z : 𝟘 - 𝟘 - (y - x) * 𝟘 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+           let far : 𝟘 ≤ rat ε * abs (y - x) =
+             lin (≤_of_< 𝟘 (rat ε) (rat-pos ℝ ε e) ✕ Ord.abs_nonneg ℝ_algebra (y - x))
+               (reify atom) unfold follows in tt in
+           (lin (of_≡ z & far) (reify atom) unfold follows in tt,
+            lin (of_≡ z & far) (reify atom) unfold follows in tt)) ∣₁ in
+    ∫-same s r f (λ _. 𝟘) h h u (Uniform-const s r 𝟘) none
+    ∙ ∫_of_deriv s r (λ _. 𝟘) (λ _. 𝟘) h (Uniform-const s r 𝟘) flat
+    ∙ ring (reify atom) (unfold alike in tt)
+
+pub wait : (D v a j T T' : ℝ) (f : ℝ → ℝ) → 𝟘 ≤ j → T ≤ T' → Moves D v a j T f
+    → (g : ℝ → ℝ) × Moves D v a j T' g
+wait D v a j T T' f j0 longer m =
+    let hT = m.0 in
+    let uf = m.1 in
+    let F = antiderivative 𝟘 T f hT uf in
+    let hT' : 𝟘 ≤ T' = ≤_trans 𝟘 T T' hT longer in
+    let c : ℝ → ℝ = clamp 𝟘 T in
+    let g : ℝ → ℝ = λ s. f (c s) in
+    let uc : Uniform 𝟘 T' c = λ ε e. ∣ (ε, e, λ x y _ _ n. clamp_lipschitz 𝟘 T x y (rat ε) n) ∣₁ in
+    let ug : Uniform 𝟘 T' g = Uniform-after 𝟘 T' 𝟘 T f c (λ x _. In-clamp 𝟘 T x hT) uf uc in
+    let G = antiderivative 𝟘 T' g hT' ug in
+    let dG = antiderivative_deriv 𝟘 T' g hT' ug in
+    let uG : Uniform 𝟘 T' G = Uniform-of_HasDeriv 𝟘 T' G g hT' dG in
+    let past : (s : ℝ) → T ≤ s → c s ≡ T = λ s le.
+      ≤_antisymm (c s) T (In-clamp 𝟘 T s hT).1 (≤-clamp 𝟘 T s T (≤_refl T) le) in
+    let still : (s : ℝ) → T ≤ s → g s ≡ 𝟘 = λ s le. ap f (past s le) ∙ m.4 in
+    let inner : (t : ℝ) → In 𝟘 T t → G t ≡ F t = λ t ht.
+      antideriv_at T' g hT' ug t (ht.0, ≤_trans t T T' ht.1 longer)
+      ∙ ∫-same 𝟘 t g f ht.0 ht.0 _ _ (λ x hx. ap f (clamp_inside 𝟘 T x (hx.0, ≤_trans x t T hx.1 ht.1)))
+      ∙ sym (antideriv_at T f hT uf t ht) in
+    let G-end : G T ≡ 𝟘 = inner T (hT, ≤_refl T) ∙ m.8 in
+    let outer : (t : ℝ) → T ≤ t → t ≤ T' → G t ≡ 𝟘 = λ t lo hi.
+      let ut = Uniform-narrow 𝟘 T' T t g hT hi ug in
+      let rise = ∫_of_deriv T t G g lo ut (HasDeriv-narrow 𝟘 T' T t G g hT hi dG) in
+      let flat = ∫-zero T t g lo ut (λ x hx. still x hx.0) in
+      let same : G t ≡ (G t - G T) + G T = ring (reify atom) (unfold alike in tt) in
+      same ∙ ap₂ ◌+◌ (sym rise ∙ flat) G-end ∙ ring (reify atom) (unfold alike in tt) in
+    let lipschitz : (r s : ℝ) → In 𝟘 T' r → In 𝟘 T' s → g s - g r ≤± j * abs (s - r) = λ r s _ _.
+      let near = clamp_lipschitz 𝟘 T s r (abs (s - r)) (≤±-abs (s - r)) in
+      let shorter : abs (c s - c r) ≤ abs (s - r) = abs-≤ (c s - c r) (abs (s - r)) near in
+      ≤±_more _ _ _ (m.6 (c r) (c s) (In-clamp 𝟘 T r hT) (In-clamp 𝟘 T s hT))
+        (lin (j0 ✕ shorter) (reify atom) unfold follows in tt) in
+    let v0 : 𝟘 ≤ v = ≤±_nonneg _ _ (m.7 𝟘 (≤_refl 𝟘, hT)) in
+    let speed : (t : ℝ) → In 𝟘 T' t → G t ≤± v = λ t ht.
+      ≤_cases t T (≤±_stable (G t) v)
+        (λ le. subst (λ z. z ≤± v) (sym (inner t (ht.0, le))) (m.7 t (ht.0, le)))
+        (λ le.
+          let e = outer t le ht.1 in
+          (lin (of_≡ e & v0) (reify atom) unfold follows in tt,
+           lin (of_≡ e & v0) (reify atom) unfold follows in tt)) in
+    let uG1 = Uniform-narrow 𝟘 T' 𝟘 T G (≤_refl 𝟘) longer uG in
+    let uG2 = Uniform-narrow 𝟘 T' T T' G hT (≤_refl T') uG in
+    let distance : ∫ 𝟘 T' G hT' uG ≡ D =
+      ∫-split 𝟘 T T' G hT longer hT' uG1 uG2 uG
+      ∙ ap₂ ◌+◌ (∫-same 𝟘 T G F hT hT uG1 m.2 inner ∙ m.9)
+          (∫-zero T T' G longer uG2 (λ x hx. outer x hx.0 hx.1))
+      ∙ ring (reify atom) (unfold alike in tt) in
+    (g, (hT', ug, uG,
+         ap f (clamp_inside 𝟘 T 𝟘 (≤_refl 𝟘, hT)) ∙ m.3,
+         still T' longer,
+         λ s _. m.5 (c s) (In-clamp 𝟘 T s hT),
+         lipschitz, speed, outer T' longer (≤_refl T'), distance))
