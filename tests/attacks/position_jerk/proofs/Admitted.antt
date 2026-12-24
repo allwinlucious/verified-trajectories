@@ -3,10 +3,11 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Proofs.Bounds use T_of_true
 from RattleFloats.Proofs.Compare use lt_iff
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-from RattleFloats.Value use IsFinite, val
-from Rattle.position_jerk.specs use Answer, ExactMotion, Travel, Velocity, Small, Valid, unit, zero
-from Rattle.position_jerk.types use motion-Error
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from Rattle.position_jerk.specs use Answer, Arrives, ExactMotion, Travel, Velocity, Small, limit_hi, limit_lo, unit
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Ok
 from native.Rat use <_irrefl
@@ -23,7 +24,11 @@ origin = F.of_bits binary64 0
 abbrev pub tiny : Float
 tiny = F.of_bits binary64 4487065812040735934
 
-origin_lit : IsFinite origin × (val origin ≡ nat 0)
+pub limits_lit : (1 // 2000000 ≤ val limit_lo) × (val limit_hi ≤ nat 2000000000)
+unfolding val ◌//◌
+limits_lit = (unfold computes in tt, unfold computes in tt)
+
+pub origin_lit : IsFinite origin × (val origin ≡ nat 0)
 unfolding val ◌//◌
 origin_lit = (tt, unfold computes in refl)
 
@@ -81,4 +86,105 @@ still d v a j r h c k (dom, rest) more less =
       λ dz. absurd (<_irrefl 𝟘 (subst (λ z. 𝟘 < z) dz pos)),
       subst (λ z. Small (val d) (abs (Travel (val r) (val h) (val c) z - val d))) (sym o) near),
       exact (r, h, c, origin),
+      optimal))
+
+-- ---- 0.99 of the jerk
+
+abbrev pub micro : Float
+micro = F.of_bits binary64 4516603486667031857
+
+abbrev pub most : Float
+most = F.of_bits binary64 4607092346807469998
+
+micro_lit : IsFinite micro × (val micro < 901 // 1000000000)
+unfolding val ◌//◌
+micro_lit = (tt, unfold computes in λ h. h)
+
+pub most_lit : Good most × (989999 // 1000000 ≤ val most) × (val most ≤ 990001 // 1000000)
+unfolding val ◌//◌ F.fits
+most_lit = ((tt, tt), unfold computes in tt, unfold computes in tt)
+
+below_micro : (d : Float) → IsFinite d → F.lt d micro ≡ true → val d < 901 // 1000000000
+below_micro d fd test =
+    let lt : val d < val micro = (lt_iff d micro fd micro_lit.0).0 (T_of_true _ test) in
+    let small = micro_lit.1 in
+    lin (lt & small) (reify atom) unfold follows in tt
+
+-- The rounded product 0.99 k, for a jerk between 1e-6 and 1e9.
+pub less_jerk : (k : Float) → Good k → 1 // 2000000 ≤ val k → val k ≤ nat 2000000000
+    → Good (F.mul binary64 most k)
+      × (989 // 1000 * val k ≤ val (F.mul binary64 most k))
+      × (val (F.mul binary64 most k) ≤ 991 // 1000 * val k)
+less_jerk k good lo hi =
+    let (g, m0, m1) = most_lit in
+    let K0 : 𝟘 ≤ val k = lin lo (reify atom) unfold follows in tt in
+    let x = val most * val k in
+    let x0 : 989999 // 1000000 * val k ≤ x = lin (m0 ✕ K0) (reify atom) unfold follows in tt in
+    let x1 : x ≤ 990001 // 1000000 * val k = lin (m1 ✕ K0) (reify atom) unfold follows in tt in
+    let xn : 𝟘 ≤ x = lin (x0 & K0) (reify atom) unfold follows in tt in
+    let wide : nat 4000000000 ≤ nat (2 ^ 1020) = unfold computes in tt in
+    let (G, v) = mul_good most k g good
+          (Ord.abs-≤ ℚ_algebra _ _ (lin (x1 & hi & wide) (reify atom) unfold follows in tt)
+            (lin (xn & wide) (reify atom) unfold follows in tt)) in
+    let e = fl_error binary64 x in
+    let ax : abs x ≡ x = Ord.abs_of_nonneg ℚ_algebra x xn in
+    (G,
+     lin (v & e.0 & e.1 & multiple unit ax & x0 & x1 & lo) (reify atom) unfold follows in tt,
+     lin (v & e.0 & e.1 & multiple unit ax & x0 & x1 & lo) (reify atom) unfold follows in tt)
+
+-- With 0.99 of the jerk the axis stops 1 % short, and below 9e-7 that is close enough for `Valid`.
+pub short : (d v a j r h c k : Float) → Answer d v a j (Ok (r, h, c, k)) → Arrives d j (Ok (r, h, c, k))
+    → Good k → F.lt origin d ≡ true → F.lt d micro ≡ true
+    → Answer d v a j (Ok (r, h, c, F.mul binary64 most k))
+short d v a j r h c k (dom, rest) arrives good more less =
+    let (valid, _, optimal) = rest in
+    let fd = dom.0.0 in
+    let pos = above d fd more in
+    let small = below_micro d fd less in
+    let (fin, peaks, times, _, _) = valid in
+    let K = val k in
+    let same : K ≡ val j = ap val (arrives.1 pos) in
+    let lo : 1 // 2000000 ≤ K =
+          let low = limits_lit.0 in
+          lin (same & dom.3.1 & low) (reify atom) unfold follows in tt in
+    let hi : K ≤ nat 2000000000 =
+          let top = limits_lit.1 in
+          lin (same & dom.3.2 & top) (reify atom) unfold follows in tt in
+    let (G, low, high) = less_jerk k good lo hi in
+    let k' = F.mul binary64 most k in
+    let K' = val k' in
+    let R = val r in
+    let H = val h in
+    let C = val c in
+    let (r0, h0, c0, _) = times in
+    let K0 : 𝟘 ≤ K = peaks.0 in
+    let K0' : 𝟘 ≤ K' = lin (low & K0) (reify atom) unfold follows in tt in
+    let le : K' ≤ K = lin (high & K0) (reify atom) unfold follows in tt in
+    let rh0 : 𝟘 ≤ R + H = lin (r0 & h0) (reify atom) unfold follows in tt in
+    let x0 : 𝟘 ≤ R * (R + H) = lin (r0 ✕ rh0) (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ nat 2 * R + H + C = lin (r0 & h0 & c0) (reify atom) unfold follows in tt in
+    let X = R * (R + H) * (nat 2 * R + H + C) in
+    let X0 : 𝟘 ≤ X = lin (x0 ✕ s0) (reify atom) unfold follows in tt in
+    let b0 = Ord.neg-≤-abs ℚ_algebra (Travel R H C K - val d) in
+    let b1 = Ord.≤-abs ℚ_algebra (Travel R H C K - val d) in
+    let far = arrives.0 in
+    let t0 : 989 // 1000 * (K * X) ≤ K' * X = lin (low ✕ X0) (reify atom) unfold follows in tt in
+    let t1 : K' * X ≤ 991 // 1000 * (K * X) = lin (high ✕ X0) (reify atom) unfold follows in tt in
+    let KX0 : 𝟘 ≤ K * X = lin (K0 ✕ X0) (reify atom) unfold follows in tt in
+    let E = 1101 // 100000 * val d in
+    let gap : abs (Travel R H C K' - val d) ≤ E =
+          Ord.abs-≤ ℚ_algebra _ _
+            (lin (t1 & KX0 & b0 & b1 & far & pos) (reify atom) unfold follows in tt)
+            (lin (t0 & KX0 & b0 & b1 & far & pos) (reify atom) unfold follows in tt) in
+    (dom,
+     (((fin.0, fin.1, fin.2, G.0),
+       (K0',
+        lin (le & peaks.1) (reify atom) unfold follows in tt,
+        lin (le ✕ r0 & peaks.2) (reify atom) unfold follows in tt,
+        lin (K0' ✕ x0) (reify atom) unfold follows in tt,
+        lin (le ✕ x0 & peaks.4) (reify atom) unfold follows in tt),
+       times,
+       λ dz. absurd (<_irrefl 𝟘 (subst (λ z. 𝟘 < z) dz pos)),
+       inl (λ bad. lin (gap & small & bad) (reify atom) unfold follows in tt)),
+      exact (r, h, c, k'),
       optimal))
