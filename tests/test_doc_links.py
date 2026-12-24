@@ -49,14 +49,6 @@ class DocLinks(unittest.TestCase):
         example = (ROOT / "examples" / "library" / "move.py").read_text()
         self.assertIn(f"```python\n{example}```", (ROOT / "README.md").read_text())
 
-    def test_readme_shows_the_theorem_and_the_contract_of_the_sources(self):
-        readme = (ROOT / "README.md").read_text()
-        for language, source in (("lean", "lean/Trajectories/PositionJerk1D.lean"),
-                                 ("rust", "rattle/position_jerk/src/motion.rt")):
-            blocks = re.findall(rf"^```{language}\n(.*?)^```", readme, re.M | re.S)
-            self.assertEqual(len(blocks), 1, language)
-            self.assertIn(blocks[0], (ROOT / source).read_text())
-
 
 if __name__ == "__main__":
     unittest.main()

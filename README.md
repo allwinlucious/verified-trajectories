@@ -1,11 +1,8 @@
 # verified-trajectories
 
-A formally verified trajectory generation library for robot joints, written in
-[Rattle](https://github.com/anthropics/rattle).
-
-Given the current state, a target, and limits on velocity, acceleration and jerk, it computes the time-optimal motion.
-There is a machine-checked proof that the result stays within the limits, reaches the target, and that no faster motion
-exists, up to stated rounding errors. The proof is about the code itself, not just the math.
+A formally verified trajectory generation library for robots. AI agents wrote it: starting from a spec in plain language,
+they proved the math in [Lean](https://lean-lang.org), wrote the code in [Rattle](https://github.com/anthropics/rattle), and
+proved that the code does what the spec says. The result is an ordinary native library, callable from Python and C.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-humanoid-dark.webp">
@@ -18,6 +15,27 @@ only, no physics. [Source](examples/blender/README.md), [more robots](examples/R
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
 [![Spec tests](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/spec-tests.yml)
+
+## How it works
+
+Each solver goes through the same steps:
+
+1. **Spec.** A [document](spec/) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
+   rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
+2. **Lean proof.** An agent turns the spec into [theorems](lean/Trajectories/) about real numbers and proves them. This
+   settles whether the math is right, separately from any code.
+3. **Rattle code.** Rattle looks like Rust, but a function can carry a contract. An agent restates the theorem as a
+   contract that also covers floating-point rounding, then writes the [solver](rattle/) and its proof.
+4. **Binary.** The compiler checks the proof and only then emits machine code. If the code and the contract disagree,
+   there is no binary.
+
+It doesn't matter much how good the agents are, because the proof checkers reject what is wrong. What they can't catch is
+a spec that asks for the wrong thing. That did happen, so other agents write
+[wrong programs on purpose](tests/attacks/README.md) that try to satisfy the contracts, the solvers are
+[tested](docs/ruckig-comparison.md) against [Ruckig](https://github.com/pantor/ruckig), and gaps are fixed in the spec first.
+
+[docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The agents worked
+[without access to other planners' source](docs/clean-room.md).
 
 ## Usage
 
@@ -37,15 +55,14 @@ print(move.duration, *move.sample(0.5))
 The exact optimum is 89/60 s. There is also a C API: the same example in [C++](examples/library/move.cpp) and
 [Rust](examples/library/move.rs). See [docs/library.md](docs/library.md) for the rest.
 
-## Features
+## Status
 
-- Position and velocity control for one joint, from any state within the limits, with or without a jerk limit
-- Time-optimal stop
-- Controller for one joint: call `update` once per control cycle (there is no proved bound on its running time yet)
-- Up to 32 joints from rest to rest, synchronized, optionally on a straight line in joint space
-- Python, C and C++, or anything else that can call C
+Work in progress. One joint works from any state within its limits, to a position, a velocity or a stop. Several joints
+work together from rest to rest. Next are several joints that are already moving, and later waypoints. The
+[roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
 
-Not supported yet: several joints that are already moving, waypoints, position limits. See the [roadmap](ROADMAP.md).
+The simple solvers are faster than Ruckig, the most general one was slower when last measured:
+[benchmarks](docs/benchmark.md).
 
 ## Building
 
@@ -58,51 +75,7 @@ To see something without building, replay a recorded demo (needs Docker):
 examples/run.sh rail
 ```
 
-## Performance
-
-Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) on the same inputs:
-
-| | this library | Ruckig |
-|---|---:|---:|
-| velocity | 7.5 ns | 29 ns |
-| velocity, jerk-limited | 18 ns | 63 ns |
-| position, rest to rest | 11 ns | 58 ns |
-| position, rest to rest, jerk-limited | 31 ns | 144 ns |
-| stop | 27 ns | 60 ns |
-
-These are special cases with a solver of their own, while Ruckig runs its general one. For jerk-limited moves of a joint
-that is already moving, Ruckig was 7 to 11 times faster when last measured, on older versions and including text I/O.
-[Setup and all numbers](docs/benchmark.md), [accuracy](docs/ruckig-comparison.md).
-
-## Verification
-
-The math is proved in [Lean](https://lean-lang.org). [This theorem](lean/Trajectories/PositionJerk1D.lean) says that `tStar`
-is the least duration of any motion within the limits:
-
-```lean
-theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
-    IsLeast {T | ∃ a, Moves D vMax aMax jMax T a} (tStar D vMax aMax jMax) :=
-```
-
-The code has a contract that says the same with rounding errors, and doesn't compile until the contract is proved:
-
-```rust
-#[total]
-pub fn fastest<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error>
-    where l >= 1, logic l
-    requires domain { specs.Inputs d v a j }
-    ensures outcome { specs.Fastest d v a j result }
-    ensures arrives { specs.Arrives d j result }
-```
-
-The specs, proofs and code were all written by AI agents, starting from the [specs](spec/) and
-[without access to other planners' source](docs/clean-room.md). To check the result you only have to read the specs and
-the [contracts](statements/), not the proofs. As far as is recorded, no human has reviewed them yet.
-
-You also have to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production) and the thin
-C and Python wrappers, which are tested but not proved. Details in [docs/trust.md](docs/trust.md).
-
-Checking the Lean proofs downloads about 5 GB:
+## Checking the proofs
 
 ```sh
 cd lean
@@ -110,7 +83,12 @@ docker compose run --rm lean sh -c \
     'lake exe cache get && lake build && lake env lean scripts/CheckAxioms.lean'
 ```
 
-[docs/reproduce.md](docs/reproduce.md) has the commands for everything else.
+This checks the Lean part and downloads about 5 GB. [docs/reproduce.md](docs/reproduce.md) has the commands for the Rattle
+part and the tests. CI checks all proofs on every change.
+
+You still have to trust the specs, which no human is recorded to have reviewed, Lean and Rattle themselves (Rattle is a
+research preview, not meant for production), and the thin C and Python wrappers, which are tested but not proved. See
+[docs/trust.md](docs/trust.md).
 
 ## License
 
