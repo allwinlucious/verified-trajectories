@@ -8,10 +8,10 @@ from Rattle.motion.crate.needs use
     near-turned-returns-goal, near-at-loop-i-init-goal, near-at-loop-i-preserved-goal, near-at-returns-then-at_most-goal,
     near-at-returns-goal, near-at-returns-then-not-at_most-goal, near-toward-below-r-requires-clause-low-goal, near-toward-below-r-else-up-requires-clause-low-goal,
     near-toward-returns-goal, near-state-toward-a-requires-clause-positive-goal, near-state-toward-v-requires-clause-positive-goal,
-    near-state-toward-p-requires-clause-positive-goal, near-state-returns-goal
+    near-state-toward-p-requires-clause-positive-goal, near-state-returns-goal, near-empty-returns-then-at_most-eq-goal
 from Rattle.motion.crate.proofs.Enclosed use
     advanced, at_start, held, lower, misses, part_phase, passes, past_end, placed, plain, remaining, rounded_down, rounded_up,
-    same, starts, told, turned_down, turned_none, turned_up, whole_phase, wider
+    same, starts, told, turned_down, turned_none, turned_up, unmoved, whole_phase, wider
 from Rattle.motion.crate.proofs.Numbers use fits_zero, one_pos, six_pos
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Proofs.Fractions use zero-//
@@ -20,7 +20,7 @@ from Rattle.motion.crate.proofs.Facts use of_path
 from Rattle.motion.specs use
     advance, exact, infinity, sign, six-jj, state-is, State3, target, value, velocity_row, walked, Sampled, Toward, Under
 from Prim.Native.Nat use ◌^◌
-from native.Rat use leb→≤, mul-pos, total, ≤→leb
+from native.Rat use leb→≤, mul-pos, total, ≤→leb, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
@@ -102,6 +102,7 @@ near-at-loop-i-preserved k =
     let tr = k.args.tr.now in
     let i = k.loop-i.i in
     let p = k.in_ok-p.field-0 in
+    let H = held tr tr.p0 in
     let lt = k.loop-i-test.is in
     let from : k.if-p.start ≡ cond p.1 p.2 k.loop-i.a = elim k.if-p.branch [
         | inl w ↦ w.start-is ∙ sym (ap (λ b. cond b p.2 k.loop-i.a) w.if-p.is)
@@ -109,14 +110,25 @@ near-at-loop-i-preserved k =
       ] in
     let fits : leb p.0 k.loop-i.left ≡ true =
         sym (told k.at_most.ensures.value k.in_ok-at_most.is) ∙ k.if-not-at_most.is in
-    let next = whole_phase tr k.args.t.now i k.loop-i.a k.loop-i.w (held tr tr.p0 ⊞ k.loop-i.d) k.loop-i.left
+    let moved : state-is k.if-empty.a k.if-empty.w (H ⊞ k.if-empty.d)
+            (advance (sign p.3) p.0 (k.if-p.start, k.loop-i.w, H ⊞ k.loop-i.d))
+          × (k.if-empty.left ≡ k.loop-i.left ⊟ p.0) = elim k.if-empty.branch [
+        | inl w ↦
+          let still = unmoved (sign p.3) p.0 k.if-p.start k.loop-i.w (H ⊞ k.loop-i.d) k.loop-i.left
+              (k.empty.ensures.value w.if-empty.is) in
+          ((w.a-is ∙ still.0.0, w.w-is ∙ still.0.1, ap (λ x. H ⊞ x) w.d-is ∙ still.0.2), w.left-is ∙ still.1)
+        | inr w ↦
+          let next = w.advance-next-else-empty.ensures.value H in
+          ((w.a-is ∙ next.0, w.w-is ∙ next.1, ap (λ x. H ⊞ x) w.d-is ∙ next.2), w.left-is ∙ w.sub-left.ensures.value)
+      ] in
+    let next = whole_phase tr k.args.t.now i k.loop-i.a k.loop-i.w (H ⊞ k.loop-i.d) k.loop-i.left
         p.0 p.1 p.2 p.3 k.if-p.start _ _ _ _ lt k.loop-i.invariant.1 (k.phase-p.ensures.value p k.in_ok-p.is) fits from
-        (k.advance-next-2.ensures.value (held tr tr.p0)) k.sub-left.ensures.value in
+        moved.0 moved.1 in
     let is : k.i.result ≡ i + 1 = k.i.is in
     (omega only (is, lt),
      subst (λ m. walked tr k.args.t.now ≡ remaining tr (7 - m)
-        (((k.advance-next-2.result.0, k.advance-next-2.result.1, held tr tr.p0 ⊞ k.advance-next-2.result.2), k.sub-left.result), false))
-        (sym is) next)
+        (((k.if-empty.a, k.if-empty.w, H ⊞ k.if-empty.d), k.if-empty.left), false)) (sym is) next)
+
 
 pub near-at-returns-then-not-at_most {𝓁} : near-at-returns-then-not-at_most-goal {𝓁}
 near-at-returns-then-not-at_most k r e =
@@ -292,3 +304,13 @@ near-state-returns k out e =
          (k.in_ok-p.field-0, k.in_ok-v.field-0, k.in_ok-a.field-0, tp, tv, ta,
           k.from_bits.ensures.value, k.from_bits-2.ensures.value, k.from_bits-3.ensures.value),
          k.requires.0)
+
+pub near-empty-returns-then-at_most-eq {𝓁} : near-empty-returns-then-at_most-eq-goal {𝓁}
+near-empty-returns-then-at_most-eq k _ =
+    let yes₁ : k.in-Some.field-0 ≡ true = grind_qf only (k.if-at_most-eq.is) in
+    let yes₂ : k.in-Some-at_most.field-0 ≡ true = grind_qf only (k.if-at_most-eq-in-Some.is) in
+    let below = subst (λ z. k.args.x.now ≼ z) (k.zero.ensures.value ∙ zero-// _)
+        (yes_of _ _ (sym (told k.at_most.ensures.value k.in-Some.is) ∙ yes₁)) in
+    let above = subst (λ z. z ≼ k.args.x.now) (k.zero-then-at_most-eq.ensures.value ∙ zero-// _)
+        (yes_of _ _ (sym (told k.at_most-then-at_most-eq.ensures.value k.in-Some-at_most.is) ∙ yes₂)) in
+    ≤_antisymm _ _ below above ∙ sym (zero-// _)

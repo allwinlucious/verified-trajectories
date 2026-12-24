@@ -279,6 +279,20 @@ fn advance(a: &N, w: &N, d: &N, jerk: u32, l: &N) -> (N, N, N)
     (next_a, next_w, next_d)
 }
 
+// Whether x is known to be 0.
+#[total]
+#[inline(always)]
+fn empty(x: &N) -> bool
+    ensures { result ≡ true → x.now ≡ 0 // (2 ^ 0) }
+{
+    if let Some(true) = at_most(x, &zero()) {
+        if let Some(true) = at_most(&zero(), x) {
+            return true;
+        }
+    }
+    false
+}
+
 // The exact state at the time t: the acceleration, the speed, and how far the position is past the
 // one of the word that comes with it.
 #[total]
@@ -300,11 +314,16 @@ fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
             let next = advance(&start, &w, &d, p.3, &left);
             return Some((next.0, next.1, next.2, tr.p0));
         }
-        let next = advance(&start, &w, &d, p.3, &p.0);
-        a = next.0;
-        w = next.1;
-        d = next.2;
-        left = sub(&left, &p.0);
+        // Many rows leave phases empty.
+        if empty(&p.0) {
+            a = start;
+        } else {
+            let next = advance(&start, &w, &d, p.3, &p.0);
+            a = next.0;
+            w = next.1;
+            d = next.2;
+            left = sub(&left, &p.0);
+        }
         i += 1;
     }
     if at_most(&times(j, t), &zero())? {
