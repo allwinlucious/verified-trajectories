@@ -1,0 +1,225 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Turn ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.brake.crate.needs use motion-stop-at-returns-clause-optimal
+from Rattle.brake.crate.proofs.Area use Close, area, choose
+from Rattle.brake.crate.proofs.Final use limit-size, not-less, zero-value
+from Rattle.brake.crate.proofs.Normal use half-value
+from Rattle.brake.crate.proofs.Scale use scale-up
+from Rattle.brake.crate.proofs.Time use limit-positive
+from Rattle.brake.specs use Inputs, RoundedArea, lower_limit, zero
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.Bounds use val_strict
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.FloatOps use abs_val, mul_gives, neg_val
+from RattleFloats.Proofs.Rounding use fl-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from native.Rat use total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The coordinates in which the first jerk is +j. There the initial velocity is w and the initial acceleration b,
+-- both scaled by k near rest, and q is close to the square of the peak that stops them.
+pub record Turned (v0 a0 am j b c q cap cut : Float) (small : Bool) : Type 0 where
+    pub k : ℚ
+    pub w : ℚ
+    pub k_pos : 𝟘 < k
+    pub scale : ((small ≡ true) × (k ≡ nat (2 ^ 650))) ⊎ ((small ≡ false) × (k ≡ 𝟙))
+    pub cap_is : val cap ≡ val am * k
+    pub cap_low : 1 // 10000000 ≤ val cap
+    pub side : ((w ≡ val v0 * k * k) × (val b ≡ val a0 * k) × (val cut ≡ val j))
+        ⊎ ((w ≡ neg (val v0) * k * k) × (val b ≡ neg (val a0) * k) × (val cut ≡ neg (val j)))
+    pub b_is : (val b ≡ neg (val c)) ⊎ (val b ≡ val c)
+    pub b_abs : abs (val b) ≡ val c
+    pub b_cap : abs (val b) ≤ val cap
+    pub sign : val j * w + (1 // 2) * (val b * abs (val b)) ≤ 𝟘
+    pub large : 1 // (2 ^ 850) ≤ val j * abs w + (1 // 2) * (val b * val b)
+    pub close : Close (val q) (neg (val j) * w + (1 // 2) * (val b * val b)) (val c)
+
+pub turned {𝓁} : (known : motion-stop-at-returns-clause-optimal {𝓁}) →
+    Inputs known.args.v0 known.args.a0 known.args.v_max known.args.a_max known.args.j →
+    Turned known.args.v0 known.args.a0 known.args.a_max known.args.j known.if-keeps_sign.b known.if-small-2.c
+        known.if-keeps_sign-3.q known.if-small-3.cap known.if-keeps_sign-2.cut known.small.result
+turned known input =
+    let v0 = known.args.v0 in
+    let a0 = known.args.a0 in
+    let j = known.args.j in
+    let v = known.if-small.u in
+    let c = known.if-small-2.c in
+    let h = known.half_c.result in
+    let b = known.if-keeps_sign.b in
+    let q = known.if-keeps_sign-3.q in
+    let cut = known.if-keeps_sign-2.cut in
+    let orient = known.if-a0-lt0.orient in
+    let (k, branch, _, cap_eq, c_eq, direction, large) = known.prove-16 input in
+    let k1 : 𝟙 ≤ k =
+        elim branch [
+          | inl pair ↦ lin pair.1 (reify atom) unfold follows in tt
+          | inr pair ↦ lin pair.1 (reify atom) unfold follows in tt
+        ] in
+    let kpos : 𝟘 < k = λ bad. lin (k1 & bad) (reify atom) unfold follows in tt in
+    let knn = total _ _ kpos in
+    let j_nn : 𝟘 ≤ val j = total _ _ (limit-positive _ input.4.1) in
+    let c_nn : 𝟘 ≤ val c = rw c_eq (lin (O.abs_nonneg ℚ_algebra (val a0) ✕ knn) (reify atom) unfold follows in tt) in
+    let hv : val h ≡ fl binary64 (val c * (1 // 2)) =
+        rw (known.half_c.is, ← half-value)
+            (mul_gives binary64 c _ known.prove-2.0 tt (inr (rw (← known.half_c.is) known.prove-3.0))).1 in
+    let (pv, rv, sv, ev) = known.prove-13.1 in
+    let (decision, err) = choose v j c h known.ramp_velocity.result known.ramp_error.result
+        (known.prove.0, known.ranges-if-small.u.0) (input.4.0, known.ranges.j.0)
+        (known.prove-2.0, known.ranges-if-small-2.c.0) (known.prove-3.0, known.half_c.range.0)
+        known.prove-6.0.0 known.prove-6.1.0 hv large sv ev in
+    let x = val v * val j in
+    let y = (1 // 2) * (val c * val c) in
+    let yh = val c * val h in
+    let P : Good known.signed_velocity.result = (known.prove-4.1.0, known.signed_velocity.range.0) in
+    let R : Good known.accel_area.result = (known.prove-4.0.0, known.accel_area.range.0) in
+    let rounded = RoundedArea v c h j q in
+    -- The scaled velocity, computed twice only to know its sign when the initial acceleration is 0.
+    let forward : F.lt a0 zero ≡ false → val v ≡ val v0 * k * k = λ nonneg.
+        let v_is : known.if-a0-lt0-2.v ≡ v0 =
+            elim known.if-a0-lt0-2.branch [
+              | inl way ↦ absurd (false≢true (sym nonneg ∙ way.if-a0-lt0-2.is))
+              | inr way ↦ way.v-is
+            ] in
+        elim known.if-small.branch [
+          | inl way ↦
+              let ke : k ≡ nat (2 ^ 650) =
+                  elim branch [
+                    | inl pair ↦ pair.1
+                    | inr pair ↦ absurd (false≢true (sym pair.0 ∙ way.if-small.is))
+                  ] in
+              let threshold = F.of_bits binary64 1016313833359795804 in
+              let size : HasVal known.abs.result (abs (val v0)) =
+                  rw (known.abs.ensures.value, v_is) (abs_val v0 input.0) in
+              let test : F.lt known.abs.result threshold ≡ true = grind_qf only (way.if-small.is, known.small.is) in
+              let near : abs (val v0) ≤ 1 // (10 ^ 239) =
+                  let high : val threshold ≤ 1 // (10 ^ 239) = unfold val computes in tt in
+                  lin (total _ _ (val_strict _ _ size.0 tt test) & size.1 & high) (reify atom) unfold follows in tt in
+              let (M, mv) = scale-up v0 (input.0, known.ranges.v0.0) (lin near (reify atom) unfold follows in tt) in
+              let mid : abs (val (F.mul binary64 v0 (F.of_bits binary64 7534522176590839808))) ≤ nat 1000000000 =
+                  rw (mv, O.abs-mul ℚ_algebra (val v0) (nat (2 ^ 650)),
+                       O.abs_of_nonneg ℚ_algebra (nat (2 ^ 650)) (unfold computes in tt))
+                     (lin near (reify atom) unfold follows in tt) in
+              rw (way.u-is, way.u.is, v_is, ke, ← mv) (scale-up _ M mid).1
+          | inr way ↦
+              let ke : k ≡ 𝟙 =
+                  elim branch [
+                    | inl pair ↦ absurd (false≢true (sym way.if-small.is ∙ pair.0))
+                    | inr pair ↦ pair.1
+                  ] in
+              rw (way.u-is, v_is, ke) (ring (reify atom) unfold alike in tt)
+        ] in
+    let side : ((val v ≡ val v0 * k * k) × (val c ≡ val a0 * k) × (val orient ≡ val j) × IsFinite orient)
+            ⊎ ((val v ≡ neg (val v0) * k * k) × (val c ≡ neg (val a0) * k) × (val orient ≡ neg (val j)) × IsFinite orient) =
+        elim known.if-a0-lt0.branch [
+          | inl way ↦
+              let low : val a0 < 𝟘 = rw (← zero-value) (val_strict a0 zero input.1 tt way.if-a0-lt0.is) in
+              let (of, ov) = neg_val j input.4.0 in
+              let oe : (val orient ≡ neg (val j)) × IsFinite orient = rw (way.orient-is, way.orient.is) (ov, of) in
+              elim direction [
+                | inl d ↦ absurd (low (O.mul_cancel ℚ_algebra _ _ k kpos
+                              (lin (d.1 & c_nn) (reify atom) unfold follows in tt)))
+                | inr d ↦ inr (d.0, d.1, oe.0, oe.1)
+              ]
+          | inr way ↦
+              let a_nn : 𝟘 ≤ val a0 = rw (← zero-value) (not-less a0 zero input.1 tt way.if-a0-lt0.is) in
+              let a_abs = O.abs_of_nonneg ℚ_algebra (val a0) a_nn in
+              let oe : (val orient ≡ val j) × IsFinite orient =
+                  (ap val way.orient-is, subst IsFinite (sym way.orient-is) input.4.0) in
+              inl (forward way.if-a0-lt0.is, c_eq ∙ ap (λ s. s * k) a_abs, oe.0, oe.1)
+        ] in
+    let cap_low : 1 // 10000000 ≤ val known.if-small-3.cap =
+        let lo : 1 // 10000000 ≤ lower_limit = unfold val computes in tt in
+        lin (cap_eq & input.3.1 ✕ knn & lo ✕ knn & k1) (reify atom) unfold follows in tt in
+    let b_cap : abs (val b) ≡ val c → abs (val b) ≤ val known.if-small-3.cap = λ ab.
+        lin (ab & cap_eq & c_eq & input.6 ✕ knn) (reify atom) unfold follows in tt in
+    let finite : IsFinite orient = elim side [ inl s ↦ s.3 | inr s ↦ s.3 ] in
+    elim known.if-keeps_sign.branch [
+      | inl way ↦
+          let keep = way.if-keeps_sign.is in
+          let s = decision.0 (sym known.keeps_sign.is ∙ keep) in
+          let be : val b ≡ neg (val c) = rw (way.b-is, way.b.is) (neg_val c known.prove-2.0).1 in
+          let ab = ap abs be ∙ O.abs-neg ℚ_algebra _ ∙ O.abs_of_nonneg ℚ_algebra _ c_nn in
+          let q0 : neg (val j) * neg (val v) + (1 // 2) * (val b * val b) ≡ x + y =
+              rw be (ring (reify atom) unfold alike in tt) in
+          let cut_eq : val cut ≡ neg (val orient) =
+              elim known.if-keeps_sign-2.branch [
+                | inl w ↦ rw (w.cut-is, w.cut.is) (neg_val orient finite).1
+                | inr w ↦ absurd (false≢true (sym w.if-keeps_sign-2.is ∙ keep))
+              ] in
+          let far : 1 // (2 ^ 850) ≤ val j * abs (neg (val v)) + (1 // 2) * (val b * val b) =
+              rw (be, O.abs-neg ℚ_algebra (val v))
+                  (lin (large & O.abs-mul ℚ_algebra (val v) (val j)
+                      & multiple (abs (val v)) (O.abs_of_nonneg ℚ_algebra (val j) j_nn))
+                      (reify atom) unfold follows in tt) in
+          record {
+              k = k;
+              w = neg (val v);
+              k_pos = kpos;
+              scale = branch;
+              cap_is = cap_eq;
+              cap_low = cap_low;
+              side = elim side [
+             | inl d ↦ inr (rw d.0 (ring (reify atom) unfold alike in tt),
+                            rw (be, d.1) (ring (reify atom) unfold alike in tt),
+                            cut_eq ∙ ap neg d.2)
+             | inr d ↦ inl (rw d.0 (ring (reify atom) unfold alike in tt),
+                            rw (be, d.1) (ring (reify atom) unfold alike in tt),
+                            rw (cut_eq, d.2) (ring (reify atom) unfold alike in tt))
+           ];
+              b_is = inl be;
+              b_abs = ab;
+              b_cap = b_cap ab;
+              sign = rw (ab, be) (lin s (reify atom) unfold follows in tt);
+              large = far;
+              close = rw q0 (area x _ yh _ _ _ P R pv rv err large s (subst rounded keep known.prove-13.0));
+          }
+      | inr way ↦
+          let swap = way.if-keeps_sign.is in
+          let s = decision.1 (sym known.keeps_sign.is ∙ swap) in
+          let be = ap val way.b-is in
+          let ab = ap abs be ∙ O.abs_of_nonneg ℚ_algebra _ c_nn in
+          let q0 : neg (val j) * val v + (1 // 2) * (val b * val b) ≡ neg x + y =
+              rw be (ring (reify atom) unfold alike in tt) in
+          let (N, nv) = Good-neg known.signed_velocity.result P in
+          let np = nv ∙ ap neg pv ∙ sym (fl-neg binary64 x) in
+          let cut_eq : val cut ≡ val orient =
+              elim known.if-keeps_sign-2.branch [
+                | inl w ↦ absurd (false≢true (sym swap ∙ w.if-keeps_sign-2.is))
+                | inr w ↦ ap val w.cut-is
+              ] in
+          let far : 1 // (2 ^ 850) ≤ val j * abs (val v) + (1 // 2) * (val b * val b) =
+              rw be
+                  (lin (large & O.abs-mul ℚ_algebra (val v) (val j)
+                      & multiple (abs (val v)) (O.abs_of_nonneg ℚ_algebra (val j) j_nn))
+                      (reify atom) unfold follows in tt) in
+          record {
+              k = k;
+              w = val v;
+              k_pos = kpos;
+              scale = branch;
+              cap_is = cap_eq;
+              cap_low = cap_low;
+              side = elim side [
+             | inl d ↦ inl (d.0, be ∙ d.1, cut_eq ∙ d.2)
+             | inr d ↦ inr (d.0, be ∙ d.1, cut_eq ∙ d.2)
+           ];
+              b_is = inr be;
+              b_abs = ab;
+              b_cap = b_cap ab;
+              sign = rw (ab, be) (lin s (reify atom) unfold follows in tt);
+              large = far;
+              close = rw q0 (area (neg x) _ yh _ _ _ N R np rv err
+             (rw (O.abs-neg ℚ_algebra x) large)
+             (lin (s & square (val c)) (reify atom) unfold follows in tt)
+             (subst rounded swap known.prove-13.0));
+          }
+    ]
