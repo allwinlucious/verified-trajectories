@@ -30,9 +30,7 @@ Each solver goes through the same steps:
    there is no binary.
 
 It doesn't matter much how good the agents are, because the proof checkers reject what is wrong. What they can't catch is
-a spec that asks for the wrong thing. That did happen, so other agents write
-[wrong programs on purpose](tests/attacks/README.md) that try to satisfy the contracts, the solvers are
-[tested](docs/ruckig-comparison.md) against [Ruckig](https://github.com/pantor/ruckig), and gaps are fixed in the spec first.
+a spec that asks for the wrong thing.
 
 [docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The agents worked
 [without access to other planners' source](docs/clean-room.md).
