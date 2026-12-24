@@ -287,12 +287,32 @@ replaced.
   that are off and at 0 in its answer.
 - **Regression test** for `motion/src/plan.rt:377`, as asked: `small_move` in `tests/check_library_words.py` checks moves of 2⁻⁷⁵, just below 2⁻⁷⁴, 2⁻⁷⁴ and
   2⁻¹⁰⁰, both directions, for half the way at half time. 719 checks pass; the library from before the change gives 18 failures.
-- **Not done:** an error does not name its joint; the common duration is not returned (it is the largest `duration`); the joints of a group
+- **Errors name the joint** (asked for with the merge of #85): `Fault` has the error and the place of a joint that caused it. Proved: it is a cause, and
+  an error without a joint is about the list or the group as a whole. Tested: it is the first for all errors but `CommonDuration`. In C a third argument, which may be null, in
+  Python the attribute `joint` and the text. The field at fault is not named.
+- **Not done:** the common duration is not returned (it is the largest `duration`); the joints of a group
   are planned alone too, so 7 joints take 26 µs a call instead of the 11 µs of `plan_axes`; no example program for C++ or Rust; no plot; the controller takes one joint only.
+
+## Merge with main (b33c35ec, with #84 and #85; branch `pc/joint-modes`)
+
+Conflicts were the lists of crates in `rattle_proofs.sh` and `test_statements.py` (both sides kept), the status pictures (drawn again) and this report, which
+main drops and this branch keeps. No program or proof of either side changed. `check_repeat.py` of #84 is to call every C function, so it now calls `motion_plan_joints` too; the
+new pages on steps mention `plan_joints`.
 
 ## Tests
 
-On `pc/joint-modes`, natively in Docker: `bazel build //...` and all 16 attack packages with their run tests; `rattle_proofs.sh check` and
+On `pc/joint-modes` after the merge with b33c35ec and with errors that name the joint, natively in Docker:
+
+- `bazel build //...` with every proof; `statements.py check` (19 crates); the 16 attack packages; `rattle_proofs.sh check` and its own test.
+- 294 unit tests. Two of them failed at first, because their table of job kinds did not have the new kind `joints` of `check_repeat.py`; the table now has it, and
+  `one_sided` is tested for that kind too. `test_statements.py` has to run while no attack package is linked into `rattle/`.
+- `check_joint_modes.py`: 3,016 calls, 0 failures, now with the joint of every error. It first found a sentence of the spec that said more than the program does (which of two causes of
+  `CommonDuration` is named); the spec now says that either may be named.
+- Against Ruckig: 1,142 durations and 33,132 states, 0 failures, the worst relative difference 7.8e-13.
+- `check_repeat.py`: 322 jobs, 0 failures. The library examples in C, C++ and Python run.
+- 37 checkers of the programs pass; `position` and `scurve` have no edge cases to check.
+
+Before the merge with b33c35ec (#84, #85), on `pc/joint-modes`, natively in Docker: `bazel build //...` and all 16 attack packages with their run tests; `rattle_proofs.sh check` and
 `.github/test_rattle_proofs.sh`; the statements of 18 crates; all 251 unit tests; `check.py --strict`, the range tests and the edge tests on the nine one-joint programs;
 multi_axis, fixed_duration, and moving_axes and `recovery` with the comparison to Ruckig; `check_library.py` against Ruckig, `check_library_words.py`,
 `check_axes.py`, `check_controller.py`, the new `check_joint_modes.py` with its comparison, malformed rows and stop accuracy; the library examples in C, C++, Python and Rust,
