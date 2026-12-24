@@ -34,10 +34,14 @@ lake env lean --run scripts/CheckRoot.lean
 # Every module that has a source or a compiled file, one leanchecker process each: one process for all of
 # them keeps every module's environment and needs many gigabytes.
 modules=$( {
-  find Trajectories -name '*.lean'
-  cd .lake/build/lib/lean && find Trajectories -name '*.olean'
+  find Trajectories -name '*.lean' 2> /dev/null || true
+  (cd .lake/build/lib/lean && find Trajectories -name '*.olean' 2> /dev/null) || true
 } | sed 's/\.o\{0,1\}lean$//; s#/#.#g' | sort -u)
-jobs=${REPLAY_JOBS:-$(nproc)}
+if [[ -z $modules ]]; then
+  echo "::error::no modules to replay (count 0)" >&2
+  exit 1
+fi
+jobs=${REPLAY_JOBS:-$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN 2> /dev/null || sysctl -n hw.ncpu 2> /dev/null || echo 4)}
 if ((jobs > 4)); then jobs=4; fi
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT

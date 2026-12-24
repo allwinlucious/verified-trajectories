@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows that scripts/replay.sh fails on a compiled proof that the kernel never accepted (in Trajectories or in
-# another module of the project), on a source that was not compiled and on a build that is out of date. The
-# packages have to be built already.
+# another module of the project), on a source that was not compiled, on a build that is out of date and on a
+# project with no module to replay. The packages have to be built already.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/planted.sh
@@ -55,6 +55,13 @@ build
 { echo "import Trajectories.Planted"; grep '^import' root | tail -n +2; grep -v '^import' root; } > Trajectories.lean
 build
 refuses scripts/replay.sh "Trajectories.lean has declarations"
+echo "import Trajectories.Planted" > Trajectories.lean
+
+# A project with no module at all: a pass with 0 modules would hide a missing project.
+rm -rf .lake/build Trajectories/*.lean
+: > Trajectories.lean
+build
+refuses scripts/replay.sh "no modules to replay (count 0)"
 echo "import Trajectories.Planted" > Trajectories.lean
 
 # The same tampered proof in a second library of the project, which the kernel replay would take as it is.
