@@ -228,6 +228,21 @@ def refusals():
            "2^53 + 1 cycles are accepted")
     expect(memory(controller) == before, "a refused cycle changes the memory")
 
+    # A held motion whose words are not a trajectory is refused, also by a stop that is under way.
+    controller.stop(1.0, 1.0, 1.0)
+    whole = memory(controller)
+    for place, word in ((9, 0x7FF0 << 48), (0, 0x7FF8 << 48), (6, 0), ("row", 7), ("flip", 2)):
+        trajectory = controller._raw.trajectory
+        if isinstance(place, int):
+            trajectory.words[place] = word
+        else:
+            setattr(trajectory, place, word)
+        before = memory(controller)
+        expect(refused(lambda: controller.update(**c)), f"a trajectory with {place} = {word:#x} is sampled")
+        expect(memory(controller) == before, "a refused update changes the memory")
+        ctypes.memmove(ctypes.byref(controller._raw), whole, len(whole))
+    controller.update(**c)
+
 
 def long_stops():
     """A stop from past v_max that takes nearly 7000 s: with the acceleration already there it still fits."""
