@@ -19,6 +19,70 @@ deps = [
 ],
 )
 
+== rattle/scurve/src/exact.rt
+#![dialect(Rattle)]
+ghost { from Rattle.scurve.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
+ghost { from RattleFloats.Ieee use binary64, fits };
+#[total] pub fn word(x: u64) -> Vec<u32>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[total] pub fn within(t: f64, v0: f64, vf: f64, a: f64, j: f64) -> bool
+  requires { specs.Exact t
+  × specs.Exact v0
+  × specs.Exact vf }
+  requires { specs.Limit a
+  × specs.Limit j }
+  ensures yes { result ≡ true → specs.Fits t v0 vf a j }
+  ensures no { result ≡ false → specs.Over t v0 vf a j }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
+
 == rattle/scurve/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
