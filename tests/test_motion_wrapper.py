@@ -64,6 +64,37 @@ class Wrapper(unittest.TestCase):
         self.assertEqual([(a.start, a.target, a.limits.v_max, a.limits.a_max, a.limits.j_max) for a in request.axes[:2]],
                          [(1, 3, 5, 7, 9), (2, 4, 6, 8, 10)])
 
+    def test_a_controller_leaves_its_arguments_alone_during_a_stop(self):
+        class Broken:
+            touched = 0
+
+            def __iter__(self):
+                self.touched += 1
+                raise RuntimeError("a sensor went away")
+
+        with mock.patch.object(motion.controller, "_call") as call:
+            controller = motion.Controller(0.001)
+            call.reset_mock()
+            # Without a stop the first broken argument is the error, and nothing is called.
+            for wrong, error in ((dict(control="bad"), motion.InvalidInput), (dict(current=None), motion.InvalidInput),
+                                 (dict(target=Broken()), RuntimeError), (dict(v_max="1"), motion.InvalidInput)):
+                with self.subTest(wrong=wrong), self.assertRaises(error):
+                    controller.update(**{**OK, **wrong})
+            call.assert_not_called()
+            controller.update(**OK)
+            self.assertIsNotNone(call.call_args.args[2])
+            # During one no argument is touched, and an error is the library's own.
+            controller._raw.mode = 2
+            broken, endless = Broken(), iter(int, 1)
+            for given in (dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
+                          dict(current=endless, target=endless), dict(current=None, target=None), {}):
+                controller.update(**{**OK, **given})
+                self.assertIsNone(call.call_args.args[2])
+            self.assertEqual(broken.touched, 0)
+            call.side_effect = motion.InvalidInput("motion_controller_update")
+            with self.assertRaisesRegex(motion.InvalidInput, "motion_controller_update"):
+                controller.update(**{**OK, "current": None})
+
 
 if __name__ == "__main__":
     unittest.main()

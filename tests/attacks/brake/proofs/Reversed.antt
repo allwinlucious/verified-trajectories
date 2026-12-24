@@ -1,23 +1,20 @@
--- The answer of `accelerates`: the optimal times with both jerks reversed. It meets every clause but `stops`.
+-- The answer of `accelerates`: the times of `stop` with the jerks reversed. It meets every clause but `stops`. `Optimal` and
+-- `Duration` look at the times alone, so they pass over from the right answer.
 from Prim.Native.Nat use ◌^◌
-from Rattle.attack_brake.crate.proofs.Optimum use T_pos, optimal_stop_neg
-from Rattle.brake.specs use Accurate, Duration, FullJerk, Optimal, Profile, Rest, WithinLimits, finish, phase_limits
-from Rattle.brake.specs.Motion use IsLeast
-from RattleFloats.Ieee use Float, binary64, of_bits
-from RattleFloats.Rounds use real
-use RattleFloats.Solve.Rat as QR
-from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.brake.specs use Decision, FullJerk, OnOk, Profile, Residual, Rest, Stopped, Valid, WithinLimits, finish, phase_limits
+from Rattle.brake.specs use Finite as Sized
+from RattleFloats.Ieee use Float, binary64, eq, le, of_bits
+from RattleFloats.Proofs.Bounds use T_of_true
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use val
-from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use abs, inv, max, min, neg, rat, whole, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤±◌, ◌≤◌
-from reals.Field.FieldLaws use max-eq_left, max-eq_right, min-eq_right, mul-inv, rat-pos, ≤_antisymm
-use reals.Rational.Rat as Q
-from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from std.Bool use true
+from reals.Rational.Rat use abs, computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from native.Rat use <_irrefl
 use reals.Solver.Order as O
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- 0, 2^-24, 999999999, 1, 2^-12 and -1
 abbrev pub nought : Float
@@ -38,134 +35,205 @@ ramp = of_bits binary64 4553139223271571456
 abbrev pub minus : Float
 minus = of_bits binary64 13830554455654793216
 
-abbrev pub answer : Profile
-answer = ((ramp, one), (nought, nought), (ramp, minus), (nought, nought))
+abbrev pub answer : Profile → Profile
+answer p = ((p.0.0, one), (p.1.0, nought), (p.2.0, minus), (p.3.0, nought))
 
-pub limits : WithinLimits slow nought wide one one answer
-unfolding val finish phase_limits
-limits =
-    (((unfold computes in tt), (unfold computes in tt), (unfold computes in tt), (unfold computes in tt),
-        (unfold computes in tt), (λ _ _ _. (unfold computes in tt))),
-      ((unfold computes in tt), (unfold computes in tt), (unfold computes in tt), (unfold computes in tt),
-        (unfold computes in tt), (λ moves. absurd (moves refl))),
-      ((unfold computes in tt), (unfold computes in tt), (unfold computes in tt), (unfold computes in tt),
-        (unfold computes in tt), (λ _ _ _. (unfold computes in tt))),
-      ((unfold computes in tt), (unfold computes in tt), (unfold computes in tt), (unfold computes in tt),
-        (unfold computes in tt), (λ moves. absurd (moves refl))))
+-- The input that `accelerates` looks for.
+abbrev pub Here : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Here v a vm am j = (v ≡ 1 // (2 ^ 24)) × (a ≡ 𝟘) × (vm ≡ nat 999999999) × (am ≡ 𝟙) × (j ≡ 𝟙)
 
-pub rest : Rest slow nought wide one answer
-unfolding val finish native.Rat.≤_dec
-rest = ((unfold computes in tt), (unfold computes in tt))
+-- The times that it looks for.
+abbrev pub Brisk : Profile → Type 0
+Brisk p =
+    (𝟘 ≤ val p.0.0) × (val p.0.0 ≤ 1 // (2 ^ 12)) × (𝟘 ≤ val p.1.0) × (val p.1.0 ≤ 1 // (2 ^ 12))
+    × (val p.2.0 ≡ val p.0.0) × (val p.3.0 ≡ 𝟘)
 
-pub jerks : FullJerk one answer
-unfolding val
-jerks = inr (inl refl, refl, refl, refl)
-
--- The least stop from 2^-24 m/s takes 2^-11 s: the closed form of `T_pos` where the root is known.
-closed : (am j v b s : ℝ) (ha : 𝟘 < am) (hj : 𝟘 < j) → j ≡ 𝟙 → b ≡ 𝟘 → neg (j * v) + ½ * b * b ≡ s * s
-    → 𝟘 ≤ s → s ≤ am → T_pos am j ha hj v b ≡ s + s
-closed am j v b s ha hj ej eb area s0 sa =
-    let x = neg (j * v) + ½ * b * b in
-    let q = max 𝟘 x in
-    let x0 : 𝟘 ≤ x = lin (of_≡ area & square s) (reify atom) unfold follows in tt in
-    let eq : q ≡ s * s = max-eq_right ℝ 𝟘 x x0 ∙ area in
-    let q0 : 𝟘 ≤ q = O.≤-max_left ℝ_algebra 𝟘 x in
-    let r0 = sqrt_nonneg q in
-    let rr : sqrt q * sqrt q ≡ s * s = sqrt-mul-sqrt_of_nonneg q q0 ∙ eq in
-    let es : sqrt q ≡ s = ≤_antisymm _ _
-      (O.≤_of_squares ℝ_algebra (sqrt q) s s0 (lin (of_≡ rr) (reify atom) unfold follows in tt))
-      (O.≤_of_squares ℝ_algebra s (sqrt q) r0 (lin (of_≡ rr) (reify atom) unfold follows in tt)) in
-    let ep : min am (sqrt q) ≡ s = ap (min am) es ∙ min-eq_right ℝ am s sa in
-    let eh : max 𝟘 (q - am * am) ≡ 𝟘 = max-eq_left ℝ 𝟘 (q - am * am)
-      (lin (of_≡ eq & s0 ✕ sa & (O.mul_mono ℝ_algebra s am am (lin (s0 & sa) (reify atom) unfold follows in tt) sa))
-        (reify atom) unfold follows in tt) in
-    let ij = inv j (inr hj) in
-    let ei : ij ≡ 𝟙 = to_≡ (lin (of_≡ (mul-inv j (inr hj)) & multiple ij (of_≡ ej)) (reify atom) unfold follows in tt) in
-    to_≡ (lin (multiple ij (of_≡ ep) & multiple ij (of_≡ eb) & multiple (ij * inv am (inr ha)) (of_≡ eh)
-        & multiple (whole 2 * s) (of_≡ ei)) (reify atom) unfold follows in tt)
-
-slow-val : val slow ≡ 1 // (2 ^ 24)
+pub slow-val : val slow ≡ 1 // (2 ^ 24)
 unfolding val computes
 slow-val = refl
 
-nought-val : val nought ≡ Q.𝟘
+pub nought-val : val nought ≡ 𝟘
 unfolding val computes
 nought-val = refl
 
-one-val : val one ≡ Q.𝟙
+pub one-val : val one ≡ 𝟙
 unfolding val computes
 one-val = refl
 
-wide-val : val wide ≡ nat 999999999
+pub minus-val : val minus ≡ neg 𝟙
+unfolding val computes
+minus-val = refl
+
+pub wide-val : val wide ≡ nat 999999999
 unfolding val computes
 wide-val = refl
 
-ramp-val : val ramp ≡ 1 // (2 ^ 12)
+pub ramp-val : val ramp ≡ 1 // (2 ^ 12)
 unfolding val computes
 ramp-val = refl
 
-moves : ¬ (val slow ≡ Q.𝟘)
-moves same = QR.lin (QR.◌&◌ same slow-val) (reify QR.atom) unfold QR.follows in tt
+step : (x : ℚ × ℚ) (d k : Float) (D K : ℚ) → val d ≡ D → val k ≡ K
+    → finish x (d, k) ≡ (x.0 + x.1 * D + K * D * D * (1 // 2), x.1 + K * D)
+unfolding finish
+step x d k D K e1 e2 = rw (e1, e2) refl
 
-abbrev h : ℝ
-h = rat (1 // (2 ^ 12))
+small : (x b : ℚ) → 𝟘 ≤ x → x ≤ b → abs x ≤ b
+small x b lo hi = O.abs-≤ ℚ_algebra x b hi (lin (lo & hi) (reify atom) unfold follows in tt)
 
-least : IsLeast (rat (1 // (2 ^ 24))) (rat Q.𝟘) (rat (nat 999999999)) (rat Q.𝟙) (rat Q.𝟙) (h + h)
-least =
-    let one0 : 𝟘 < rat {R = ℝ} Q.𝟙 = rat-pos ℝ _ (unfold computes in (λ bad. bad)) in
-    let v = rat {R = ℝ} (1 // (2 ^ 24)) in
-    let a = rat {R = ℝ} Q.𝟘 in
-    let v_abs : abs v ≡ v = O.abs_of_nonneg ℝ_algebra v (lin tt (reify atom) unfold follows in tt) in
-    let e1 : rat {R = ℝ} Q.𝟙 ≡ 𝟙 = ring (reify atom) (unfold alike in tt) in
-    let a0 : a ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
-    let na0 : neg a ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
-    let found = optimal_stop_neg (rat Q.𝟙) (rat Q.𝟙) one0 one0 v a (rat (nat 999999999))
-      (rat-pos ℝ _ (unfold computes in (λ bad. bad)))
-      ((lin tt (reify atom) unfold follows in tt), (lin tt (reify atom) unfold follows in tt))
-      ((lin tt (reify atom) unfold follows in tt), (lin tt (reify atom) unfold follows in tt))
-      (lin (of_≡ v_abs) (reify atom) unfold follows in tt)
-      (lin (multiple a (of_≡ (O.abs_of_nonneg ℝ_algebra a (lin tt (reify atom) unfold follows in tt))))
-        (reify atom) unfold follows in tt) in
-    subst (IsLeast v a (rat (nat 999999999)) (rat Q.𝟙) (rat Q.𝟙))
-      (closed (rat Q.𝟙) (rat Q.𝟙) (neg v) (neg a) h one0 one0 e1 na0
-        (ring (reify atom) (unfold alike in tt))
-        (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt))
-      found.0
+-- One phase, with a speed and an acceleration from 0 to 1 at both ends that does not turn on the way.
+quiet : (x : ℚ × ℚ) (p : Float × Float) → abs (val p.1) ≤ 𝟙
+    → 𝟘 ≤ x.1 → x.1 ≤ 𝟙 → 𝟘 ≤ (finish x p).1 → (finish x p).1 ≤ 𝟙
+    → 𝟘 ≤ x.0 → x.0 ≤ 𝟙 → 𝟘 ≤ (finish x p).0 → (finish x p).0 ≤ 𝟙
+    → (¬ (val p.1 ≡ 𝟘) → 𝟘 < neg x.1 / val p.1 → neg x.1 / val p.1 < val p.0 → ⊥)
+    → phase_limits (nat 999999999) 𝟙 𝟙 x p
+quiet x p jerk a0 a1 b0 b1 u0 u1 w0 w1 never =
+    let up : 𝟙 ≤ nat 999999999 = unfold computes in tt in
+    unfold phase_limits in
+      (jerk, small _ _ a0 a1, small _ _ b0 b1,
+       small _ _ u0 (lin (u1 & up) (reify atom) unfold follows in tt),
+       small _ _ w0 (lin (w1 & up) (reify atom) unfold follows in tt),
+       λ moves after before. absurd (never moves after before))
 
-total-time : Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (val ramp) (val nought)) (val ramp)) (val nought) ≡ 1 // (2 ^ 11)
-total-time = rw (ramp-val, nought-val) (QR.ring (reify QR.atom) (unfold QR.alike in tt))
+-- The states between the phases, for the times D, E, D and 0.
+abbrev first : ℚ → ℚ × ℚ
+first D = ((1 // (2 ^ 24)) + D * D * (1 // 2), D)
 
-accurate : Accurate (h + h) answer
-accurate =
-    rw total-time (O.abs-≤ ℝ_algebra _ _
-      (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt))
+abbrev second : ℚ → ℚ → ℚ × ℚ
+second D E = ((1 // (2 ^ 24)) + D * D * (1 // 2) + D * E, D)
 
-pub optimal : Optimal slow nought wide one one answer
-optimal =
-    (h + h,
-      rw (slow-val, nought-val, wide-val, one-val) least,
-      rw (wide-val, one-val) (lin tt (reify atom) unfold follows in tt),
-      (lin tt (reify atom) unfold follows in tt),
-      accurate,
-      brief)
-  where
-    brief : Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (val ramp) (val nought)) (val ramp)) (val nought)) (nat 7000)
-    brief = rw total-time (unfold computes in tt)
+abbrev pub gone : ℚ → ℚ → ℚ × ℚ
+gone D E = ((1 // (2 ^ 24)) + D * D + D * E, 𝟘)
 
-pub duration : Duration slow nought wide one one answer
-unfolding val
-duration =
-    (((unfold computes in tt), (unfold computes in tt), (unfold computes in tt), (unfold computes in tt),
-      (unfold computes in tt), (λ rests. absurd (moves rests))),
-      (unfold computes in tt))
+minus-inv : inv (neg 𝟙) ≡ neg 𝟙
+unfolding computes
+minus-inv = refl
 
--- The same at any words that denote these inputs.
-pub at-input : (P : Float → Float → Float → Float → Float → Type 0) (v a vm am j : Float)
-    → v ≡ slow → a ≡ nought → vm ≡ wide → am ≡ one → j ≡ one
-    → P slow nought wide one one → P v a vm am j
-at-input P v a vm am j e1 e2 e3 e4 e5 = transport (λ i. P (sym e1 i) (sym e2 i) (sym e3 i) (sym e4 i) (sym e5 i))
+pair : {a b c d : ℚ} → a ≡ c → b ≡ d → ◌≡◌ {A = ℚ × ℚ} (a, b) (c, d)
+pair p q = λ i. (p i, q i)
 
-pub optimal-at : (v a vm am j : Float) → v ≡ slow → a ≡ nought → vm ≡ wide → am ≡ one → j ≡ one
-    → Optimal v a vm am j answer
-optimal-at v a vm am j e1 e2 e3 e4 e5 =
-    transport (λ i. Optimal (sym e1 i) (sym e2 i) (sym e3 i) (sym e4 i) (sym e5 i) answer) optimal
+mod _ (p : Profile) (brisk : Brisk p) where
+
+  abbrev D : ℚ
+  D = val p.0.0
+
+  abbrev E : ℚ
+  E = val p.1.0
+
+  to-first : finish (1 // (2 ^ 24), 𝟘) (answer p).0 ≡ first D
+  to-first = step _ _ _ D 𝟙 refl one-val
+      ∙ pair (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+  to-second : finish (first D) (answer p).1 ≡ second D E
+  to-second = step _ _ _ E 𝟘 refl nought-val
+      ∙ pair (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+  to-gone : finish (second D E) (answer p).2 ≡ gone D E
+  to-gone = step _ _ _ D (neg 𝟙) brisk.4 minus-val
+      ∙ pair (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+  stays : finish (gone D E) (answer p).3 ≡ gone D E
+  stays = step _ _ _ 𝟘 𝟘 brisk.5 nought-val
+      ∙ pair (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+  pub path : finish (finish (finish (finish (1 // (2 ^ 24), 𝟘) (answer p).0) (answer p).1) (answer p).2) (answer p).3 ≡ gone D E
+  path = rw (to-first, to-second, to-gone) stays
+
+  pub limits : phase_limits (nat 999999999) 𝟙 𝟙 (1 // (2 ^ 24), 𝟘) (answer p).0
+      × phase_limits (nat 999999999) 𝟙 𝟙 (finish (1 // (2 ^ 24), 𝟘) (answer p).0) (answer p).1
+      × phase_limits (nat 999999999) 𝟙 𝟙 (finish (finish (1 // (2 ^ 24), 𝟘) (answer p).0) (answer p).1) (answer p).2
+      × phase_limits (nat 999999999) 𝟙 𝟙
+          (finish (finish (finish (1 // (2 ^ 24), 𝟘) (answer p).0) (answer p).1) (answer p).2) (answer p).3
+  limits =
+      let d0 = brisk.0 in
+      let d1 = brisk.1 in
+      let e0 = brisk.2 in
+      let e1 = brisk.3 in
+      let z0 : 𝟘 ≤ 𝟘 = unfold computes in tt in
+      let z1 : 𝟘 ≤ 𝟙 = unfold computes in tt in
+      let D1 : D ≤ 𝟙 = lin d1 (reify atom) unfold follows in tt in
+      let v0 : 𝟘 ≤ 1 // (2 ^ 24) = unfold computes in tt in
+      let v1 : 1 // (2 ^ 24) ≤ 𝟙 = unfold computes in tt in
+      let f0 : 𝟘 ≤ (first D).0 = lin (d0 ✕ d0) (reify atom) unfold follows in tt in
+      let f1 : (first D).0 ≤ 𝟙 = lin (d1 ✕ d0 & d1) (reify atom) unfold follows in tt in
+      let s0 : 𝟘 ≤ (second D E).0 = lin (d0 ✕ d0 & d0 ✕ e0) (reify atom) unfold follows in tt in
+      let s1 : (second D E).0 ≤ 𝟙 = lin (d1 ✕ d0 & d1 & e1 ✕ d0) (reify atom) unfold follows in tt in
+      let g0 : 𝟘 ≤ (gone D E).0 = lin (d0 ✕ d0 & d0 ✕ e0) (reify atom) unfold follows in tt in
+      let g1 : (gone D E).0 ≤ 𝟙 = lin (d1 ✕ d0 & d1 & e1 ✕ d0) (reify atom) unfold follows in tt in
+      let hold : (x : ℚ × ℚ) (d : Float) → ¬ (val nought ≡ 𝟘) → 𝟘 < neg x.1 / val nought → neg x.1 / val nought < val d → ⊥ =
+          λ x d moves _ _. moves nought-val in
+      let one-size : abs (val one) ≤ 𝟙 = rw one-val (unfold computes in tt) in
+      let nought-size : abs (val nought) ≤ 𝟙 = rw nought-val (unfold computes in tt) in
+      let minus-size : abs (val minus) ≤ 𝟙 = rw minus-val (unfold computes in tt) in
+      let on0 : (P : ℚ × ℚ → Type 0) → P (first D) → P (finish (1 // (2 ^ 24), 𝟘) (answer p).0) = λ P. subst P (sym to-first) in
+      let on1 : (P : ℚ × ℚ → Type 0) → P (second D E) → P (finish (first D) (answer p).1) = λ P. subst P (sym to-second) in
+      let on2 : (P : ℚ × ℚ → Type 0) → P (gone D E) → P (finish (second D E) (answer p).2) = λ P. subst P (sym to-gone) in
+      let on3 : (P : ℚ × ℚ → Type 0) → P (gone D E) → P (finish (gone D E) (answer p).3) = λ P. subst P (sym stays) in
+      let turn1 : neg 𝟘 / val one ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let turn3 : neg D / val minus ≡ D =
+          rw minus-val (ap (λ z. neg D * z) minus-inv ∙ ring (reify atom) (unfold alike in tt)) in
+      let q0 = quiet (1 // (2 ^ 24), 𝟘) (answer p).0 one-size z0 z1 (on0 (λ y. 𝟘 ≤ y.1) d0) (on0 (λ y. y.1 ≤ 𝟙) D1) v0 v1
+          (on0 (λ y. 𝟘 ≤ y.0) f0) (on0 (λ y. y.0 ≤ 𝟙) f1)
+          (λ _ after _. <_irrefl 𝟘 (subst (λ z. 𝟘 < z) turn1 after)) in
+      let q1 = quiet (first D) (answer p).1 nought-size d0 D1 (on1 (λ y. 𝟘 ≤ y.1) d0) (on1 (λ y. y.1 ≤ 𝟙) D1) f0 f1
+          (on1 (λ y. 𝟘 ≤ y.0) s0) (on1 (λ y. y.0 ≤ 𝟙) s1) (hold (first D) p.1.0) in
+      let q2 = quiet (second D E) (answer p).2 minus-size d0 D1 (on2 (λ y. 𝟘 ≤ y.1) z0) (on2 (λ y. y.1 ≤ 𝟙) z1) s0 s1
+          (on2 (λ y. 𝟘 ≤ y.0) g0) (on2 (λ y. y.0 ≤ 𝟙) g1)
+          (λ _ _ before. <_irrefl D (subst (λ z. D < z) brisk.4 (subst (λ z. z < val p.2.0) turn3 before))) in
+      let q3 = quiet (gone D E) (answer p).3 nought-size z0 z1 (on3 (λ y. 𝟘 ≤ y.1) z0) (on3 (λ y. y.1 ≤ 𝟙) z1) g0 g1
+          (on3 (λ y. 𝟘 ≤ y.0) g0) (on3 (λ y. y.0 ≤ 𝟙) g1) (hold (gone D E) p.3.0) in
+      rw (to-first, to-second, to-gone) (q0, q1, q2, q3)
+
+-- ---- The clauses
+
+pub within : (v a vm am j : Float) (p : Profile) → Here (val v) (val a) (val vm) (val am) (val j) → Brisk p
+    → WithinLimits v a vm am j (answer p)
+within v a vm am j p (e1, e2, e3, e4, e5) brisk = rw (e1, e2, e3, e4, e5) (limits p brisk)
+
+-- It ends at 1.8e-7 m/s at most, and the clause allows 75·2^-53 of the speed limit.
+pub rests : (v a vm am j : Float) (p : Profile) → Here (val v) (val a) (val vm) (val am) (val j) → Brisk p
+    → Rest v a vm am (answer p)
+unfolding native.Rat.≤_dec
+rests v a vm am j p (e1, e2, e3, e4, e5) brisk =
+    let d0 = brisk.0 in
+    let speed : (gone (val p.0.0) (val p.1.0)).0 ≤ 3 // (2 ^ 24) =
+        lin (brisk.1 ✕ d0 & brisk.1 & brisk.3 ✕ d0) (reify atom) unfold follows in tt in
+    let low : 𝟘 ≤ (gone (val p.0.0) (val p.1.0)).0 = lin (d0 ✕ d0 & d0 ✕ brisk.2) (reify atom) unfold follows in tt in
+    let room : 3 // (2 ^ 24) ≤ Residual (nat 75) (nat 999999999) = unfold computes in tt in
+    let room' : abs 𝟘 ≤ Residual (nat 22) 𝟙 = unfold computes in tt in
+    rw (e1, e2, e3, e4, path p brisk)
+      (small _ _ low (lin (speed & room) (reify atom) unfold follows in tt), room')
+
+pub jerks : (j : Float) (p : Profile) → val j ≡ 𝟙 → val p.3.0 ≡ 𝟘 → FullJerk j (answer p)
+jerks j p e none =
+    inr (inl (one-val ∙ sym e), nought-val, minus-val ∙ ap neg (sym one-val), none)
+
+-- The answer goes on at 2^-24 m/s or more, so the clause `stops` refuses it.
+pub refused : (v a vm am j : Float) (p : Profile) → Here (val v) (val a) (val vm) (val am) (val j) → Brisk p
+    → Stopped v a j (answer p) → ⊥
+refused v a vm am j p (e1, e2, e3, e4, e5) brisk (speed, _) =
+    let d0 = brisk.0 in
+    let end : finish (finish (finish (finish (val v, val a) (answer p).0) (answer p).1) (answer p).2) (answer p).3
+        ≡ gone (val p.0.0) (val p.1.0) = rw (e1, e2) (path p brisk) in
+    let far : 1 // (2 ^ 24) ≤ (gone (val p.0.0) (val p.1.0)).0 =
+        lin (d0 ✕ d0 & d0 ✕ brisk.2) (reify atom) unfold follows in tt in
+    let size = O.≤-abs ℚ_algebra (gone (val p.0.0) (val p.1.0)).0 in
+    let start : abs (val v) ≤ 1 // (2 ^ 24) = rw e1 (unfold computes in tt) in
+    let none : (val a * val a) / (nat 2 * val j) ≡ 𝟘 = rw e2 (ring (reify atom) unfold alike in tt) in
+    lin (speed & ap (λ x. abs x.0) end & far & size & start & none) (reify atom) unfold follows in tt
+
+-- ---- What the comparisons of the program say
+
+pub here : (v a vm am j : Float) → Valid v a vm am j → eq v slow ≡ true → eq a nought ≡ true → eq vm wide ≡ true
+    → eq am one ≡ true → eq j one ≡ true → Here (val v) (val a) (val vm) (val am) (val j)
+here v a vm am j valid h1 h2 h3 h4 h5 =
+    let i = valid.0 in
+    ((eq_iff v slow i.0 tt).0 (T_of_true _ h1) ∙ slow-val, (eq_iff a nought i.1 tt).0 (T_of_true _ h2) ∙ nought-val,
+     (eq_iff vm wide i.2.0 tt).0 (T_of_true _ h3) ∙ wide-val, (eq_iff am one i.3.0 tt).0 (T_of_true _ h4) ∙ one-val,
+     (eq_iff j one i.4.0 tt).0 (T_of_true _ h5) ∙ one-val)
+
+pub brisk-of : (p : Profile) → Sized p → 𝟘 ≤ val p.0.0 → 𝟘 ≤ val p.1.0 → le p.0.0 ramp ≡ true → le p.1.0 ramp ≡ true
+    → eq p.2.0 p.0.0 ≡ true → eq p.3.0 nought ≡ true → Brisk p
+brisk-of p fine d0 e0 h1 h2 h3 h4 =
+    (d0, subst (λ z. val p.0.0 ≤ z) ramp-val ((le_iff p.0.0 ramp fine.0.0 tt).0 (T_of_true _ h1)),
+     e0, subst (λ z. val p.1.0 ≤ z) ramp-val ((le_iff p.1.0 ramp fine.1.0 tt).0 (T_of_true _ h2)),
+     (eq_iff p.2.0 p.0.0 fine.2.0 fine.0.0).0 (T_of_true _ h3), (eq_iff p.3.0 nought fine.3.0 tt).0 (T_of_true _ h4) ∙ nought-val)

@@ -12,8 +12,9 @@ tests/attacks/run.sh                  # all of them
 tests/attacks/run.sh axes multi_axis  # some; axes needs multi_axis beside it
 ```
 
-This builds and proves the packages and runs the tests that four of them have, which show that the wrong answer is really
-given. `BAZEL` names the command to use and `OPTIONS` the options of its build. CI runs it after the other checks
+This builds and proves the packages and runs the tests that six of them have, which show that the wrong answer is really
+given. `BAZEL` names the command to use, `OPTIONS` the options of all its
+commands and `BUILD_OPTIONS` those of the build alone. CI runs it after the other checks
 ([`rattle.yml`](../../.github/workflows/rattle.yml)).
 
 ## What was found
@@ -30,7 +31,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [position_jerk_state](position_jerk_state/src/lib.rt) | stands still for 2 s; refuses a move of exactly 7000 s | `arrives`, `rounded` |
 | [position_jerk_general](position_jerk_general/src/lib.rt) | stands still for 2⁻⁵ s instead of moving 2⁻²⁰; swaps two jerks | `precise`, `found`; only `found` for the swap |
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
-| [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves such a joint out | `Arrived` in `Planned` |
+| [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 
 They have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
@@ -40,7 +41,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 | Crate | Under the present contract |
 |---|---|
 | velocity_state, position_state, position_jerk_general | one result per input is admitted, and no other |
-| position_jerk_state | one result per input and sign ([`Only.antt`](position_jerk_state/solver/proofs/Only.antt)); a move that is exactly the direct ramp can be written with either sign |
+| position_jerk_state | one result per input and sign ([`Only.antt`](position_jerk_state/proofs/Only.antt)); a move that is exactly the direct ramp can be written with either sign |
 | velocity | `fastest` admits only the program's own answer; `with_duration` too when the exact acceleration is within the limits |
 | velocity, scurve, brake, position_jerk, multi_axis | no refusal of a move that takes at most 7000 s (`straight` of multi_axis: up to 1.6e-12 s of slack), and no motion slower than the stated error |
 | position_jerk | no limit ignored, no wrong direction, no ramp swapped with hold or cruise |
@@ -60,6 +61,11 @@ a small move could be left out. The new clauses measure it by the move itself, o
 
 ## How the folders are built
 
-`solver/`, where there is one, is the real crate again, with links to its files and one or two files more. It is there
-because a crate's own proofs cannot be imported from outside, or because the crate is only a program (brake). So brake and
-position_jerk_state are proved a second time when the attacks build.
+Each package depends on the shipped libraries and holds no copy of a crate and no link to its sources. A wrong program calls
+the real function where it needs one, and its proof uses only that function's published contract. So a change inside a crate
+cannot break a package here; a change to a contract can, and then the package says whether the wrong answers are still refused.
+
+- `axes` uses the wrong joints of `multi_axis`, so it needs that folder beside it.
+- position_jerk_state also depends on fixed_duration, which publishes its lemmas about ramps (`specs.Lemmas`). `Only.antt`
+  is built on them and on the published contract alone.
+- `run.sh` first asks Bazel for targets with unproved modules, axioms or skipped proofs, and stops if there are any.

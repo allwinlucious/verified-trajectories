@@ -91,7 +91,7 @@ replaced.
 | motion, ffi, position, ramps | main's changes | none | main's |
 
 - New from the two together: two answers of position_jerk_state with the same sign are the same words
-  (`tests/attacks/position_jerk_state/solver/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
+  (`tests/attacks/position_jerk_state/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
 - The attack `refusing` (a move of exactly 7000 s) no longer meets `optimal`. It is now proved against the earlier promise,
   kept in `tests/attacks/position_jerk_state/specs/`, and proved to break both `optimal` and `rounded`.
 - The two sleeping programs of multi_axis still meet `answer` with the changes of #72. Only `arrives` refuses them.
@@ -118,7 +118,7 @@ replaced.
   `1.2e-8 + 2⁻⁴⁷ D` for the longest distance D. `tests/attacks/axes` holds a copy of `plan_axes` over the wrong `together` and
   `straight` of `tests/attacks/multi_axis`; it is proved to meet the contract of d06ee4c6. `Planned` now ends with `Arrived`: each
   profile meets `Arrives`, and each trajectory ends under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from its own target. The wrong answer is
-  proved to break it (`solver/proofs/Refused.antt`), for a joint that has at least `2⁻¹⁰³⁴` to go.
+  proved to break it (`proofs/Refused.antt`), for a joint that has at least `2⁻¹⁰³⁴` to go.
 - `motion_plan_axes` needs no clause of its own: `AxesCall` is stated through `Planned`, so it has the new one with it.
 - The two wrong programs of multi_axis are `#[total]` now, because `plan_axes` is.
 - No program source of main changed, except for `ensures` clauses and `#[total]`. Against main, `statements/` loses only
@@ -136,15 +136,48 @@ replaced.
   `stands_still`, `stops_short`, `standing` and `refusing` give their wrong answers.
 - CI runs the attacks as a step of `rattle.yml`. Cold, with 4 CPUs and no cache but a built `rattle/`, the ten packages took 37 s
   on this PC, without the run tests. With them and all the crates and libraries they need built anew, it was 394 s. brake and
-  position_jerk_state are proved twice there, once more in `solver/`.
+  position_jerk_state were proved twice there; since review-2 no longer.
 - `Only.antt` of position_jerk_state (416 lines) is no longer part of the shipped crate.
 - Corrected wording: velocity spec items 5 and 8 and their order, the holds in the position_jerk_state spec, the joints that
   stay still in the multi_axis spec and notes.
 - `PC-BRIEF.md` is deleted. `tests/attacks/README.md` has what readers need of this report.
 
+## Merge with main (eafd7b1c, with #77, #78 and #79) and fixes after review-2
+
+- **brake is a library now** (#79), with the program `brake_cli` over it. `stops` and `full_jerk` are proved in the library.
+- **The stop of the library and of the controller** (`rattle/motion/specs/Stop.antt`) promised an end at rest only relative to the
+  limits. It now also has the end errors by the stop's own size and the full jerk: `|a| ≤ 12u (|a0| + |a1|) + 4η j_max`, with `a1` the
+  acceleration after the first phase, and `|v| ≤ 75u (|v0| + a0²/2j) + 4η`. This holds from a state within the limits.
+  `rattle/controller` and the C functions state theirs through `Stops` and `Halts`, so they have it too, with no change of their
+  own; they are proved again. From another state the stop is a `plan` in velocity control, whose clause is not changed.
+- **No attack package copies or links a crate any more.** The three `solver/` folders are gone:
+  - `axes`: the wrong program calls the shipped `plan_axes` and takes the phases of each joint with at most 2⁻²⁷ to go away.
+    It is proved from the published contracts of motion and multi_axis alone. Before, it was a copy over the wrong `multi_axis`.
+  - `brake`: `accelerates` calls the shipped `stop` and turns its jerks around. Its new test shows that it doubles the speed.
+  - `position_jerk_state`: `Only.antt` is proved from the published contract and the lemmas that fixed_duration publishes. Publishing the
+    solver's own lemmas instead was tried and dropped: it put about 3,300 lines of proof into each of six files of `statements/`.
+- **`tests/check_axes.py`** now measures each joint's end by its own distance, tries short moves (down to 1e-12 at random, and 16 fixed
+  ones such as 0.02 next to 6e12), and no longer skips joints that take 0 s. `tests/test_axes_checker.py` shows that it refuses the
+  answers of the attack.
+- **`tests/attacks/run.sh`** stops on an error, finds a stale link, and asks Bazel for unproved modules, axioms and skipped proofs before
+  it builds. Tried with `unproved`, `proves_on_build = False` and `proved = False`, and with a stale link: refused each time. An
+  `axioms` attribute was not tried.
+- **Text:** the library's spec said that no joint with a distance to go takes 0 s; that holds for the profile of multi_axis, but the
+  trajectory of a joint with at most 2⁻¹⁰³³ to go may take 0 s. `docs/verified-code.md` (#77) described the ends as they were
+  before this branch and now has both bounds for each solver.
+- Against main, `statements/` loses only import lines that gained names. The program sources are main's plus `ensures` clauses and
+  `#[total]`.
+
 ## Tests
 
-After these fixes, natively in Docker: `bazel build //...`; the ten attack packages with the options of the CI step, and their
+After the merge with eafd7b1c and the fixes above, natively in Docker, all without a failure: `bazel build //...`; the ten attack packages
+and their six run tests; `rattle_proofs.sh check` and `.github/test_rattle_proofs.sh`; all 215 unit tests, with the statements;
+`check.py --strict` and the range tests on the nine one-joint programs, and the edge tests of the seven that have edges; multi_axis,
+fixed_duration, and moving_axes with the comparison to Ruckig; `check_library.py` against Ruckig, `check_library_words.py`,
+`check_axes.py`, `check_controller.py`, malformed rows and stop accuracy; the library examples in C, C++, Python and Rust.
+Not run: the CI workflow on GitHub (its attack step has new options, `BUILD_OPTIONS`), `tools/release.py` and the Lean proofs.
+
+Earlier, after the fixes of review-1, natively in Docker: `bazel build //...`; the ten attack packages with the options of the CI step, and their
 four run tests; `rattle_proofs.sh check`; the statements; all 209 unit tests; `check.py --strict` on the nine one-joint programs;
 the range tests of eight and the edge tests of seven; multi_axis, fixed_duration and moving_axes with the comparison to Ruckig;
 `check_axes.py`, `check_library.py`, `check_library_words.py`, malformed rows and stop accuracy. No failures. The 12 programs

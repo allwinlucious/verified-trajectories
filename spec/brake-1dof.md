@@ -71,6 +71,11 @@ Four phases fit the construction in `exists_stop`: the ramp to zero acceleration
 followed by three phases of the velocity S-curve. Three phases suffice for an
 optimal envelope, with a zero-duration fourth phase.
 
+The jerks are `j1 = ±j`, `j2 = 0`, `j3 = −j1`, `j4 = 0` with `d4 = 0`, or all eight fields are zero
+(`ensures shape`, `specs.Shaped`). The motion library's stop reads a profile as its own phases of jerk, hold and
+opposite jerk ([library-and-online-loop.md](library-and-online-loop.md)), which is only right for this shape, so it is
+part of the contract.
+
 ## Inputs
 
 `stop` requires finite f64 inputs. Range endpoints are the binary64 encodings of the
@@ -212,7 +217,7 @@ smallest floats.
 
 ## The program, for tests
 
-The binary `brake` reads whitespace-separated lines, skips blank lines and lines whose first
+The binary `brake_cli` reads whitespace-separated lines, skips blank lines and lines whose first
 nonwhitespace character is `#`, and writes one result with the same ID per case.
 
 ```

@@ -2,22 +2,61 @@
 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
 == rattle/brake/BUILD.bazel
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+rattle_library(
 name = "brake",
+visibility = ["//visibility:public"],
 deps = ["@rattle//library/std"],
+)
+rattle_binary(
+name = "brake_cli",
+srcs = ["src/main.rt"],
+proofs = [],
+specs = [],
+deps = [
+":brake",
+"@rattle//library/std",
+],
 o3 = True,
 )
 
-== rattle/brake/src/main.rt
-use motion::{ Error, stop };
+== rattle/brake/src/check.rt
+#![dialect(Rattle)]
+use crate::nat::{ D, at_most, constant, decode, plus, sub, times };
+ghost { from RattleFloats.Ieee use Float };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use neg };
+ghost { from std.Bool use cond };
+#[total] pub fn headroom(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+  requires { specs.Bounded v0 a0 v_max a_max j }
+  ensures { result ≡ true → specs.Headroom v0 a0 v_max j }
+  ensures back { result ≡ false → specs.NoHeadroom v0 a0 v_max j }
+#[total] pub fn short_enough<level l>(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Inputs v0 a0 v_max a_max j }
+  ensures { result ≡ true → specs.Short v0 a0 v_max a_max j }
+  ensures back { result ≡ false → specs.Long v0 a0 v_max a_max j }
+
+== rattle/brake/src/guess.rt
+#![dialect(Rust)]
+#[inline(never)] #[total] pub fn careful(b: f64, q: Twice, v_max: f64, a_max: f64, j: f64) ->(f64, f64, f64)
+#[inline(always)] #[total] pub fn square(x: f64, x_low: f64, y: f64, y_low: f64) -> Twice
+type Twice =
+  (f64, f64);
+
+== rattle/brake/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 mod check;
 mod guess;
-mod motion;
+pub mod motion;
 mod nat;
 mod quick;
+
+== rattle/brake/src/main.rt
+use brake::motion::{ Error, stop };
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
 fn main()
 calls motion::Error, motion::stop
 
@@ -38,12 +77,76 @@ ghost { from RattleFloats.Ieee use Float };
   ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }
   ensures stops { specs.OnOk (λ p. specs.Stopped v0 a0 j p) result }
   ensures full_jerk { specs.OnOk (λ p. specs.FullJerk j p) result }
+  ensures shape { specs.OnOk (λ p. specs.Shaped j p) result }
 #[derive(Copy, Clone, Drop)] pub struct Profile { pub d1: f64, pub j1: f64, pub d2: f64, pub j2: f64, pub d3:
   f64, pub j3: f64, pub d4: f64, pub j4: f64, }
 impl Model for Profile { ghost Value =
    { specs.Profile }; ghost Profile =
    { λ d1 j1 d2 j2 d3 j3 d4 j4. ((d1, j1), (d2, j2), (d3, j3), (d4, j4)) }; }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/brake/src/nat.rt
+#![dialect(Rattle)]
+ghost { from Rattle.brake.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[total] pub fn word(x: u64) -> Vec<u32>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
+
+== rattle/brake/src/quick.rt
+#![dialect(Rust)]
+use crate::guess;
+use crate::motion::Profile;
+use crate::nat::{ at_most, constant, decode, plus, sub, times };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat, 𝟘, ◌≤◌ as ◌≼◌ };
+#[inline(always)] #[total] pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
+  requires { specs.Inputs v0 a0 v_max a_max j }
+  ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
 
 == rattle/brake/specs/Lib.antt
 pub mod Motion
@@ -264,6 +367,15 @@ Finite p =
 abbrev pub Empty : Profile → Type 0
 Empty p =
   p ≡ ((zero, zero), (zero, zero), (zero, zero), (zero, zero))
+abbrev pub Shaped : Float → Profile → Type 0
+Shaped j p =
+  Empty p
+  ⊎ ((p.1.1 ≡ zero)
+  × (p.3 ≡ (zero, zero))
+  × (((p.0.1 ≡ j)
+  × (p.2.1 ≡ RattleFloats.Ieee.neg j))
+  ⊎ ((p.0.1 ≡ RattleFloats.Ieee.neg j)
+  × (p.2.1 ≡ RattleFloats.Ieee.neg (RattleFloats.Ieee.neg j)))))
 abbrev duration : Phase → ℚ
 duration p =
   val p.0
