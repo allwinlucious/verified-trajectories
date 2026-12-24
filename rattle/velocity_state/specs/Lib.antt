@@ -19,7 +19,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 
-pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span
+pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span, Jump, Rounding, scale
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -42,22 +42,24 @@ abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
     Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 
--- The change e lies within the end tolerance of d, and every motion over d itself takes longer
--- than p by 2⁻¹⁰ of its duration.
-abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside d e v0 vf a j p =
+-- The change e may stand for d only across a jump of the least time (`Jump`), a rounding error of the move itself away
+-- (`Rounding`, with o the size of its two ends), and within the end tolerance of d. And every motion over d itself takes
+-- longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
     let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
-    (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    Jump d e (value v0) (value vf) (value j) × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
+    × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
     × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
 
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf a j p = (e : ℚ) × Aside d e v0 vf a j p × LeastAt e v0 vf a j p
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf a j p = (e : ℚ) × Aside o d e v0 vf a j p × LeastAt e v0 vf a j p
 
-abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+abbrev pub FastestAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt o d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt o d v0 vf a j p
 
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest v0 a0 vf af a j p = FastestAt (value vf ⊟ value v0) a0 af a j p
+Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 
 abbrev pub Max : ℚ → ℚ → ℚ → Type 0
 Max b c m = ((b ≼ c) × (m ≡ c)) ⊎ ((c ≺ b) × (m ≡ b))
@@ -93,10 +95,10 @@ SafeAt d v0 vf a j p =
 abbrev pub RefusedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Type 1
 RefusedAt d v0 vf a j = TooLong (rat d) (F v0) (F vf) (F a) (F j)
 
-abbrev pub Between : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Between d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × FastestAt d v0 vf a j p
-Between d v0 vf a j (Err InvalidInput) = Lift ⊥
-Between d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+abbrev pub Between : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Between o d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × FastestAt o d v0 vf a j p
+Between o d v0 vf a j (Err InvalidInput) = Lift ⊥
+Between o d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
 
 -- The same without the tolerance at a jump.
 abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
@@ -144,11 +146,11 @@ ExactAt d v0 vf a j (Ok p) =
 ExactAt d v0 vf a j (Err _) = Lift ⊤
 
 -- All of this holds for one velocity change e: for d itself, or next to a jump of the least time for one aside.
-abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-WordsAt d v0 vf a j (Ok p) =
-    (e : ℚ) × ((e ≡ d) ⊎ Aside d e v0 vf a j p)
+abbrev pub WordsAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt o d v0 vf a j (Ok p) =
+    (e : ℚ) × ((e ≡ d) ⊎ Aside o d e v0 vf a j p)
     × LeastAt e v0 vf a j p × ExactAt e v0 vf a j (Ok p) × PinnedAt e v0 vf a j (Ok p)
-WordsAt d v0 vf a j (Err _) = Lift ⊤
+WordsAt o d v0 vf a j (Err _) = Lift ⊤
 
 abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Exact v0 a0 vf af a j r = WordsAt (value vf ⊟ value v0) a0 af a j r
+Exact v0 a0 vf af a j r = WordsAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j r

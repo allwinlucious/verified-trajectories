@@ -1,6 +1,8 @@
 -- What the answer of the solver means: the motion that a row stands for, and what is
 -- promised of it.
 from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast, Motion
+from Rattle.position_jerk_general.specs.Jump use jumps, rounding
+from Rattle.position_jerk_general.specs.Near use Apart, span
 from Rattle.position_jerk_general.specs.Solve use value, Words
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -9,7 +11,7 @@ from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0
 from Prim.Native.Nat use ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌≪◌
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 use reals.Rational.Rat as Q
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, true
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -93,20 +95,28 @@ Exact d u b w f v a j (t, row) =
     (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
     × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
 
--- The displacement e lies within the end tolerance of d, here times j, and every motion for d itself takes longer than
--- the row by 2⁻¹⁰ of the row's time.
-abbrev pub Aside : (d e u b w f v a j : ℝ) → Bool × Words → Type 1
-Aside d e u b w f v a j (t, row) =
-    let T = total t row b f in
-    (abs (j * e - j * d) ≤ slack * v * (T + rat (1 // (2 ^ 1022))))
-    × (𝟘 ≤ T) × ((s : ℝ) → Motion d u b w f v a j s → T + T * rat (1 // (2 ^ 10)) ≤ j * s)
+-- The displacement e may stand for d, which it does only where all of this holds.
+-- * The least time jumps between the two, at the end of the direct motion (`jumps`).
+-- * What lies between them is a rounding error of the move itself, whose positions are o large (`rounding`).
+-- * It is within the end tolerance too. This and the last are times j.
+-- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of the row's time.
+abbrev pub Aside : (d e o u b w f v a j : ℚ) → Bool × Words → Type 1
+Aside d e o u b w f v a j (t, row) =
+    let T = total t row (real b) (real f) in
+    (jumps d e u b w f a j ≡ true)
+    × Apart (j ⊠ e) (j ⊠ d) (rounding o u w j (span (t, row) b f))
+    × (abs (real j * real e - real j * real d) ≤ slack * real v * (T + rat (1 // (2 ^ 1022))))
+    × (𝟘 ≤ T)
+    × ((s : ℝ) → Motion (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1 // (2 ^ 10)) ≤ real j * s)
 
 -- `Exact` holds for such a displacement e. So here too the row takes no time when the least time for d is 0.
-abbrev pub Nearby : (d u b w f v a j : ℝ) → Bool × Words → Type 1
-Nearby d u b w f v a j p = (e : ℝ) × Aside d e u b w f v a j p × Exact e u b w f v a j p
+abbrev pub Nearby : (d o u b w f v a j : ℚ) → Bool × Words → Type 1
+Nearby d o u b w f v a j p =
+    (e : ℚ) × Aside d e o u b w f v a j p × Exact (real e) (real u) (real b) (real w) (real f) (real v) (real a) (real j) p
 
-abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool × Words → Type 1
-Fastest d u b w f v a j p = Exact d u b w f v a j p ⊎ Nearby d u b w f v a j p
+abbrev pub Fastest : (d o u b w f v a j : ℚ) → Bool × Words → Type 1
+Fastest d o u b w f v a j p =
+    Exact (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) p ⊎ Nearby d o u b w f v a j p
 
 -- Every motion takes longer than 7000 s.
 abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1

@@ -37,7 +37,7 @@ unsafe impl Owns for Exact { ghost Value =
 #![dialect(Rattle)]
 use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-use ramps::jump::{ closes, saves };
+use ramps::jump::{ closes, saves, scale };
 #[total] pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64) -> Result<(u64, u64, u64,
   bool), Error>
   where l >= 1, logic l
@@ -254,15 +254,41 @@ abbrev pub span : ℕ
   × ℕ → ℚ
 span p =
   value p.0 ⊞ value p.1 ⊞ value p.2
-abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
+abbrev pub size : ℚ → ℚ
+size x =
+  cond (Q.leb Q.𝟘 x) x (Q.neg x)
+abbrev pub direct : ℚ → ℚ → ℚ
+direct b c =
+  (b ⊞ c) ⊠ size (c ⊟ b)
+abbrev pub Jump : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Jump d e b c j =
+  let two =
+  (2 // 1) ⊠ j in
+  ((Q.𝟘 ≺ b)
+  × (Q.𝟘 ≺ c)
+  × (two ⊠ d ≺ direct b c)
+  × (direct b c ≼ two ⊠ e))
+  ⊎ ((b ≺ Q.𝟘)
+  × (c ≺ Q.𝟘)
+  × (direct b c ≺ two ⊠ d)
+  × (two ⊠ e ≼ direct b c))
+abbrev pub scale : ℕ → ℕ → ℚ
+scale from to =
+  size (value from) ⊞ size (value to)
+abbrev pub Rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Rounding d e b c t o =
+  Within2 e d ((1 // (2 ^ 50)) ⊠ ((size b ⊞ size c) ⊠ t ⊞ o))
+abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
   × ℕ
   × ℕ → Type 0
-Closes d e b a k p =
+Closes d e b c a j k o p =
   (d ≡ Q.𝟘 → ⊥)
   × ((m : ℚ)
   × Room a (span p) m
   × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m
   × Within2 e d m)
+  × Jump d e b c j
+  × Rounding d e b c (span p) o
 abbrev pub Saves : ℕ
   × ℕ
   × ℕ → ℚ → Type 0
@@ -621,7 +647,7 @@ pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
 pub from Rattle.ramps.specs use value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room,
-  span
+  span, Jump, Rounding, scale
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -646,27 +672,29 @@ Safe v0 a0 vf af a j p =
 abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
   Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
-abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside d e v0 vf a j p =
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
   let t =
   F p.0 ⊡ F p.1 ⊡ F p.2 in
-  (m : ℚ)
+  Jump d e (value v0) (value vf) (value j)
+  × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
+  × (m : ℚ)
   × Room (value a) (span (p.0, p.1, p.2)) m
   × (e ⊟ d ≼ m)
   × (d ⊟ e ≼ m)
   × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf a j p =
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf a j p =
   (e : ℚ)
-  × Aside d e v0 vf a j p
+  × Aside o d e v0 vf a j p
   × LeastAt e v0 vf a j p
-abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p =
+abbrev pub FastestAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt o d v0 vf a j p =
   LeastAt d v0 vf a j p
-  ⊎ NearbyAt d v0 vf a j p
+  ⊎ NearbyAt o d v0 vf a j p
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Fastest v0 a0 vf af a j p =
-  FastestAt (value vf ⊟ value v0) a0 af a j p
+  FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 abbrev pub Max : ℚ → ℚ → ℚ → Type 0
 Max b c m =
   ((b ≼ c)
@@ -718,13 +746,13 @@ SafeAt d v0 vf a j p =
 abbrev pub RefusedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Type 1
 RefusedAt d v0 vf a j =
   TooLong (rat d) (F v0) (F vf) (F a) (F j)
-abbrev pub Between : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Between d v0 vf a j (Ok p) =
+abbrev pub Between : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Between o d v0 vf a j (Ok p) =
   SafeAt d v0 vf a j p
-  × FastestAt d v0 vf a j p
-Between d v0 vf a j (Err InvalidInput) =
+  × FastestAt o d v0 vf a j p
+Between o d v0 vf a j (Err InvalidInput) =
   Lift ⊥
-Between d v0 vf a j (Err TrajectoryDuration) =
+Between o d v0 vf a j (Err TrajectoryDuration) =
   RefusedAt d v0 vf a j
 abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Exactly d v0 vf a j (Ok p) =
@@ -783,19 +811,19 @@ ExactAt d v0 vf a j (Ok p) =
   × Down s p.2
 ExactAt d v0 vf a j (Err _) =
   Lift ⊤
-abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-WordsAt d v0 vf a j (Ok p) =
+abbrev pub WordsAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+WordsAt o d v0 vf a j (Ok p) =
   (e : ℚ)
   × ((e ≡ d)
-  ⊎ Aside d e v0 vf a j p)
+  ⊎ Aside o d e v0 vf a j p)
   × LeastAt e v0 vf a j p
   × ExactAt e v0 vf a j (Ok p)
   × PinnedAt e v0 vf a j (Ok p)
-WordsAt d v0 vf a j (Err _) =
+WordsAt o d v0 vf a j (Err _) =
   Lift ⊤
 abbrev pub Exact : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 Exact v0 a0 vf af a j r =
-  WordsAt (value vf ⊟ value v0) a0 af a j r
+  WordsAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j r
 
 == rattle/velocity_state/specs/Motion.antt
 from reals.Dedekind use ℝ

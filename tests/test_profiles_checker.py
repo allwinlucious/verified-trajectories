@@ -273,9 +273,10 @@ class PositionStateChecker(unittest.TestCase):
 
     def test_subnormal_below_ramp_jumps_to_return_loop(self):
         # A displacement below D_ramp with velocities of the same sign takes a
-        # return loop. Only within the end tolerance may the direct ramp stand in.
+        # return loop. Standing still is off by more than a rounding error of a
+        # move that takes no time, although within the end tolerance.
         self.verify("-5e-324 3 3 3 2", "3 0 3 -2 0 3")
-        self.verify("-5e-324 3 3 3 2", "0 0 0 0 0 3")
+        self.verify("-5e-324 3 3 3 2", "0 0 0 0 0 3", "no least motion")
         self.verify("-1e-320 3 3 3 2", "0 0 0 0 0 3", "misses its target")
         self.verify("5e-324 -3 -3 3 2", "3 0 3 2 0 -3")
 

@@ -45,11 +45,61 @@ fn apart(x: &D, y: &D, most: &D) -> bool
     at_most(&sub(y, x), most)
 }
 
-/// Whether the phases end within the tolerance of d, and e lies within it. Never for d = 0.
 #[total]
-pub fn closes(d: &D, e: &D, b: &D, a: &D, k: &D, p: (u64, u64, u64)) -> bool
-    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (k.now.1 ≤ 1074) }
-    ensures { result ≡ true → specs.Closes d.now.0 e.now.0 b.now.0 a.now.0 k.now.0 p }
+fn size(x: &D) -> D
+    requires { x.now.1 ≤ 30000 }
+    ensures { result.0 ≡ specs.size x.now.0 }
+    ensures size { result.1 ≤ x.now.1 }
+{
+    let zero = constant(0, 0);
+    if at_most(&zero, x) { plus(x, &zero) } else { sub(&zero, x) }
+}
+
+/// |from| + |to| of two words.
+#[total]
+pub fn scale(from: u64, to: u64) -> D
+    ensures { result.0 ≡ specs.scale from to }
+    ensures size { result.1 ≤ 2148 }
+{
+    plus(&size(&decode(from)), &size(&decode(to)))
+}
+
+// Whether the least time jumps between e and d.
+#[total]
+fn jumps(d: &D, e: &D, b: &D, c: &D, j: &D) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → specs.Jump d.now.0 e.now.0 b.now.0 c.now.0 j.now.0 }
+{
+    let zero = constant(0, 0);
+    let two = times(&constant(2, 0), j);
+    let ramp = times(&plus(b, c), &size(&sub(c, b)));
+    let x = times(&two, d);
+    let y = times(&two, e);
+    if at_most(b, &zero) {
+        !at_most(&zero, b) && !at_most(&zero, c) && !at_most(&x, &ramp) && at_most(&y, &ramp)
+    } else {
+        !at_most(c, &zero) && !at_most(&ramp, &x) && at_most(&ramp, &y)
+    }
+}
+
+/// Whether e is d up to a rounding error of a move that takes the time t.
+#[total]
+pub fn rounding(d: &D, e: &D, b: &D, c: &D, t: &D, o: &D) -> bool
+    requires {
+        (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (t.now.1 ≤ 8000) × (o.now.1 ≤ 2148)
+    }
+    ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 b.now.0 c.now.0 t.now.0 o.now.0 }
+{
+    apart(e, d, &times(&constant(1, 50), &plus(&times(&plus(&size(b), &size(c)), t), o)))
+}
+
+/// Whether an answer p for e may stand for d: its phases end within the tolerance of d, e lies within it, the least time
+/// jumps between the two, and their distance is a rounding error. Never for d = 0.
+#[total]
+pub fn closes(d: &D, e: &D, b: &D, c: &D, a: &D, j: &D, k: &D, o: &D, p: (u64, u64, u64)) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) }
+    requires rest { (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (o.now.1 ≤ 2148) }
+    ensures { result ≡ true → specs.Closes d.now.0 e.now.0 b.now.0 c.now.0 a.now.0 j.now.0 k.now.0 o.now.0 p }
 {
     let zero = constant(0, 0);
     if at_most(d, &zero) && at_most(&zero, d) {
@@ -58,11 +108,18 @@ pub fn closes(d: &D, e: &D, b: &D, a: &D, k: &D, p: (u64, u64, u64)) -> bool
     let r = decode(p.0);
     let h = decode(p.1);
     let s = decode(p.2);
-    let most = room(a, &plus(&plus(&r, &h), &s));
+    let t = plus(&plus(&r, &h), &s);
+    let most = room(a, &t);
     if !apart(&reach(b, k, &r, &h, &s), d, &most) {
         return false;
     }
-    apart(e, d, &most)
+    if !apart(e, d, &most) {
+        return false;
+    }
+    if !jumps(d, e, b, c, j) {
+        return false;
+    }
+    rounding(d, e, b, c, &t, o)
 }
 
 /// Whether the phases take less time than `bound` by more than its rounding and 2⁻¹⁰ of theirs.

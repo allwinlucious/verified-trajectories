@@ -25,7 +25,7 @@ from fractions import Fraction as Q
 
 import check_multi_axis as multi
 import range_test as rt
-from common import T_HI, down, up
+from common import T_HI, down, require, up
 from stress import answers, mutate
 
 LO, TOP = 1e-6, down(1e9)
@@ -230,16 +230,16 @@ def against_one(case, tokens, one):
     if tokens[0] == multi.INVALID:
         return
     if mode == "straight":
-        assert tokens[0] == one[0][0], "status differs from the one-axis program"
-        assert tokens[0] != "ok" or split(tokens)[0][:3] == one[0][1:4], "times differ from the one-axis program"
+        require(tokens[0] == one[0][0], "status differs from the one-axis program")
+        require(tokens[0] != "ok" or split(tokens)[0][:3] == one[0][1:4], "times differ from the one-axis program")
         return
     errors = [row[0] for row in one if row[0] != "ok"]
-    assert tokens[0] == (errors[0] if errors else "ok"), "status differs from the one-axis program"
+    require(tokens[0] == (errors[0] if errors else "ok"), "status differs from the one-axis program")
     if errors:
         return
     own = [lasts(row[1:4]) for row in one]
     for mine, row, t in zip(split(tokens), one, own):
-        assert t != max(own) or mine[:3] == row[1:4], "the slowest axis does not keep its own times"
+        require(t != max(own) or mine[:3] == row[1:4], "the slowest axis does not keep its own times")
 
 
 def compare(axes, tokens, theirs):
@@ -314,10 +314,10 @@ def work(job):
             try:
                 multi.check_line(mode, axes, tokens)
                 other = turned.get(str(i))
-                assert other and other[:2] == tokens[:2], "another order changes the status"
+                require(other and other[:2] == tokens[:2], "another order changes the status")
                 if tokens[0] == "ok":
                     mine = split(tokens)
-                    assert [mine[k] for k in orders[i]] == split(other), "another order changes the answer"
+                    require([mine[k] for k in orders[i]] == split(other), "another order changes the answer")
                 if i in ones:
                     against_one(case, tokens, ones[i])
             except (AssertionError, ValueError, OverflowError, ZeroDivisionError) as error:

@@ -422,8 +422,8 @@ pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lea
 }
 
 // Whether to answer for a displacement next to the one asked for. The spec, "Near a jump of T*", says when that is
-// allowed; `check` decides it exactly. In one direction a profile is given by its level, and the reached area jumps in
-// time only where a stretch of levels ends. So it is enough to look at the levels where one can.
+// allowed; `check` decides it exactly. In one direction a profile is given by its level. The first level, -f, is the direct
+// motion, and the time jumps there if the area falls after it.
 
 // One direction for a jerk of 1, read so that l ≤ r: the speeds l and r of the state without its acceleration at the
 // start and the end, the accelerations b and f, and the area w asked for.
@@ -459,9 +459,9 @@ fn arc(s: f64, d: Twice, u: Twice, b: f64, w: Twice, f: f64, a: f64) -> Arc {
     }
 }
 
-// Of the profile of the level y: its time, how far w lies past its area, and its highest speed.
+// Of the profile of the level y: its time, how far w lies past its area, and whether the area falls there.
 #[total]
-fn reach(g: &Arc, y: Twice) -> (f64, f64, f64) {
+fn reach(g: &Arc, y: Twice) -> (f64, f64, bool) {
     let a = (g.a, 0.0);
     let held = y.0 > g.a;
     let m = add(g.r, if held { mul(y, a) } else { mul(y, y) });
@@ -470,84 +470,74 @@ fn reach(g: &Arc, y: Twice) -> (f64, f64, f64) {
     let fall = if held { add(y, a) } else { scale(y, 2.0) };
     let area = scale(add(mul(add(m, g.l), rise), mul(add(m, g.r), fall)), 0.5);
     let ends = sub((g.f, 0.0), (g.b, 0.0));
-    (add(add(rise, fall), ends).0, sub(g.w, area).0, m.0)
+    let root = gain.0.sqrt();
+    let peak = if root < g.a { root } else { g.a };
+    (add(add(rise, fall), ends).0, sub(g.w, area).0, 2.0 * m.0 + peak * y.0 < 0.0)
 }
 
-// What the levels of one direction say: the shortest time of a level just before w, with its gap to w, and whether a
-// pause in the feasible times follows it. `least` is the least gap of all levels before the pause.
+// What the direct motion of one direction says: its time, how far w lies past its area, and whether to try it. `least` is
+// the least gap before a pause in the feasible times, if one follows (`early`).
 #[derive(Copy, Clone)]
 struct Seen {
     time: f64,
     gap: f64,
+    good: bool,
     early: bool,
     least: f64,
 }
 
-// The end tolerance is 2⁻⁴³ v times the time. From a level that is not negative on, the area falls only while the
-// speed is negative. The last test asks for a gain above 2⁻⁹.
-#[total]
-fn see(g: &Arc, v: f64, y: Twice, early: bool, s: Seen) -> Seen {
-    let x = reach(g, y);
-    let least = if early && x.1 < s.least { x.1 } else { s.least };
-    let falls = y.0 < 0.0 || x.2 <= 0.0;
-    let close = x.1 >= -1e-29 * (v * g.a) && x.1 <= 0.999 * 1.1368683772161603e-13 * v * x.0;
-    if falls && close && x.0 > 1e-60 && x.0 * 1.00196 < s.time {
-        Seen { time: x.0, gap: x.1, early, least }
-    } else {
-        Seen { time: s.time, gap: s.gap, early: s.early, least }
-    }
+// The numbers that bound the shift: the speed limit, both end speeds without sign, how large the positions are, and the
+// time of the answer for the displacement asked for.
+#[derive(Copy, Clone)]
+struct Size {
+    v: f64,
+    ends: f64,
+    places: f64,
+    time: f64,
 }
 
-// The same for a level y strictly between the first one and `last`, both before the pause.
+// The smaller tolerance for a motion that takes the time t: 2⁻⁴³ v t at the end, and 2⁻⁵⁰ of the move itself.
 #[total]
-fn within(g: &Arc, v: f64, y: Twice, last: f64, early: bool, s: Seen) -> Seen {
-    if y.0 > -g.f && y.0 < last { see(g, v, y, early, s) } else { s }
+fn room(k: Size, t: f64) -> f64 {
+    let end = 1.1368683772161603e-13 * k.v * t;
+    let own = 8.881784197001252e-16 * (k.ends * t + k.places);
+    if end < own { end } else { own }
 }
 
+// The last test asks for a gain above 2⁻⁹.
 #[total]
-fn ends(g: &Arc, v: f64, time: f64) -> Seen {
-    let s = Seen { time, gap: 0.0, early: false, least: f64::INFINITY };
+fn direct(g: &Arc, k: Size) -> Seen {
     let c = sub(g.r, g.l);
-    // The levels between -edge and edge would start above their switch: the pause.
+    // The levels between the roots of `hollow` would start above their switch: the pause.
     let hollow = sub(two_prod(g.b, g.b), c);
     let pause = g.b > 0.0 && hollow.0 > 0.0;
-    let edge = if pause { sqrt(hollow) } else { (0.0, 0.0) };
-    let s = if pause && edge.0 >= -g.f { see(g, v, edge, false, s) } else { s };
+    // Then the level -f is no motion.
     if pause && sub(hollow, two_prod(g.f, g.f)).0 > 0.0 {
-        return s;
+        return Seen { time: 0.0, gap: 0.0, good: false, early: false, least: f64::INFINITY };
     }
-    let s = see(g, v, (-g.f, 0.0), pause && g.f > 0.0, s);
-    if !(g.f > 0.0) {
-        return s;
-    }
-    let last = -edge.0;
-    let s = see(g, v, neg(edge), pause, s);
-    let junction = sub(g.aa, c);
-    let s = if junction.0 > 0.0 { within(g, v, neg(sqrt(junction)), last, pause, s) } else { s };
-    // where the area turns, with the acceleration held and without
-    let q = 0.0625 * g.aa.0 - g.r.0;
-    let s = if q >= 0.0 { within(g, v, (-0.25 * g.a - q.sqrt(), 0.0), last, pause, s) } else { s };
-    let m = g.l.0 + g.r.0;
-    let n = 4.0 * m * m - 3.0 * c.0 * c.0;
-    if m < 0.0 && n >= 0.0 {
-        let x = ((-2.0 * m - n.sqrt()) / 3.0).sqrt();
-        within(g, v, (0.5 * (x - c.0 / x), 0.0), last, pause, s)
+    let x = reach(g, (-g.f, 0.0));
+    let early = pause && g.f > 0.0;
+    let least = if early {
+        let last = reach(g, neg(sqrt(hollow))).1;
+        if last < x.1 { last } else { x.1 }
     } else {
-        s
-    }
+        f64::INFINITY
+    };
+    let good = x.2 && x.1 > 0.0 && x.1 <= 0.999 * room(k, x.0) && x.0 > 1e-60 && x.0 * 1.00196 < k.time;
+    Seen { time: x.0, gap: x.1, good, early, least }
 }
 
-// How far to move the target: a little past the gap, but neither past the tolerance nor past what is reached before a
-// pause.
+// How far to move the target: a little past the gap, but neither past the tolerance nor past what the other direction
+// reaches before a pause.
 #[total]
-fn moved(s: Seen, v: f64, other: f64) -> f64 {
-    let most = 1.1368683772161603e-13 * v * s.time;
+fn moved(s: Seen, k: Size, other: Seen) -> f64 {
+    let most = room(k, s.time);
     let left = 0.5 * (most - s.gap);
     let more = if left < 0.015625 * most { left } else { 0.015625 * most };
-    if !s.early {
+    if !s.early || !other.early {
         return s.gap + more;
     }
-    let half = -0.5 * (s.gap + other);
+    let half = -0.5 * (s.gap + other.least);
     if !(half > 0.0) {
         0.0
     } else if half < more {
@@ -557,10 +547,10 @@ fn moved(s: Seen, v: f64, other: f64) -> f64 {
     }
 }
 
-/// The word of what to take off the displacement d for the one to try, or 0 for none. The row, a sign with p, z, h, k
-/// and c, answers for d itself. Without one its time is over 7000 s.
+/// The word of what to take off the displacement d, from p0 to pf, for the one to try, or 0 for none. The row, a sign with
+/// p, z, h, k and c, answers for d itself. Without one its time is over 7000 s.
 #[total]
-pub fn aside(d: Lead, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, row: Option<(bool, (u64, u64, u64, u64, u64))>) -> u64 {
+pub fn aside(d: Lead, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, row: Option<(bool, (u64, u64, u64, u64, u64))>) -> u64 {
     let j = f64::from_bits(j);
     let b = f64::from_bits(b);
     let f = f64::from_bits(f);
@@ -575,17 +565,17 @@ pub fn aside(d: Lead, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64, ro
         None => 7000.0 * j,
     };
     let jj = two_prod(j, j);
+    let places = (f64::from_bits(p0).abs() + f64::from_bits(pf).abs()) * jj.0;
     let d = mul(at(d, 0), jj);
     let u = two_prod(f64::from_bits(u), j);
     let w = two_prod(f64::from_bits(w), j);
-    let v = f64::from_bits(v) * j;
-    let p = ends(&arc(1.0, d, u, b, w, f, a), v, time);
-    let q = ends(&arc(-1.0, d, u, b, w, f, a), v, time);
-    let other = if p.gap <= 0.0 && q.gap > 0.0 { true } else { q.time < p.time && !(p.gap > 0.0 && q.gap <= 0.0) };
-    let x = if other && q.time < time {
-        -moved(q, v, p.least)
-    } else if p.time < time {
-        moved(p, v, q.least)
+    let k = Size { v: f64::from_bits(v) * j, ends: u.0.abs() + w.0.abs(), places, time };
+    let p = direct(&arc(1.0, d, u, b, w, f, a), k);
+    let q = direct(&arc(-1.0, d, u, b, w, f, a), k);
+    let x = if p.good {
+        moved(p, k, q)
+    } else if q.good {
+        -moved(q, k, p)
     } else {
         0.0
     };

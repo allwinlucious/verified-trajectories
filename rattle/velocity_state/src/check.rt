@@ -2,7 +2,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
-use ramps::jump::{closes, saves};
+use ramps::jump::{closes, saves, scale};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -76,15 +76,17 @@ fn nearby<level l>(d: &D, from: u64, to: u64, w: u64, up: bool, a0: u64, af: u64
     requires fits { specs.Exactly d.now.0 a0 af a j p }
     requires exact { specs.ExactAt d.now.0 a0 af a j p }
     requires pinned { specs.PinnedAt d.now.0 a0 af a j p }
-    ensures fits { specs.Between d.now.0 a0 af a j result }
-    ensures exact { specs.WordsAt d.now.0 a0 af a j result }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
 {
     let e = if up { plus(d, &decode(w)) } else { sub(d, &decode(w)) };
     match exactly(&e, from, to, a0, af, a, j) {
         Ok(q) => {
             let rate = if q.3 { minus(decode(j)) } else { decode(j) };
             let phases = (q.0, q.1, q.2);
-            if saves(phases, &bound(p)) && closes(d, &e, &decode(a0), &decode(a), &rate, phases) { Ok(q) } else { p }
+            if saves(phases, &bound(p))
+                && closes(d, &e, &decode(a0), &decode(af), &decode(a), &decode(j), &rate, &scale(from, to), phases)
+            { Ok(q) } else { p }
         }
         Err(_) => p,
     }
@@ -96,12 +98,12 @@ fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
-    ensures fits { specs.Between d.now.0 a0 af a j result }
-    ensures exact { specs.WordsAt d.now.0 a0 af a j result }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
 {
     let p = exactly(d, from, to, a0, af, a, j);
     // Unproved: only whether, and how far away, to look for another answer.
-    let aside = ramps::guess::aside(a0, af, ramps::guess::change(from, to), a, j);
+    let aside = ramps::guess::aside(a0, af, ramps::guess::change(from, to), from, to, a, j);
     if aside.0 == 0 { p } else { nearby(d, from, to, aside.0, aside.1, a0, af, a, j, p) }
 }
 

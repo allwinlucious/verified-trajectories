@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
-use crate::near::{closes, saves, span};
+use crate::near::{beside, closes, saves, span};
+use crate::solve::jumps;
 use ramps::near::{self, N};
 use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
@@ -260,8 +261,8 @@ fn bound(p: Result<(bool, (u64, u64, u64, u64, u64)), Error>, b: u64, f: u64, j:
     }
 }
 
-// The answer p, or the one for d less the value of the word `by`, where that one ends within the tolerance of d and is
-// quicker by enough.
+// The answer p, or the one for d less the value of the word `by`, where the least time jumps between the two, what lies
+// between them is a rounding error of the move, and the answer ends within the tolerance of d and is quicker by enough.
 #[total]
 fn nearby<level l>(d: &N, p0: u64, pf: u64, by: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64,
     p: Result<(bool, (u64, u64, u64, u64, u64)), Error>) -> Result<(bool, (u64, u64, u64, u64, u64)), Error>
@@ -269,13 +270,21 @@ fn nearby<level l>(d: &N, p0: u64, pf: u64, by: u64, u: u64, b: u64, w: u64, f: 
     requires { specs.Rest u b w f v a j }
     requires same { d.now ≡ specs.between p0 pf }
     requires found { specs.Solves d.now u b w f v a j p }
-    ensures fits { specs.Solved d.now u b w f v a j result }
-    ensures words { specs.WordsAt d.now u b w f v a j result }
+    ensures fits { specs.Solved d.now (specs.scale p0 pf) u b w f v a j result }
+    ensures words { specs.WordsAt d.now (specs.scale p0 pf) u b w f v a j result }
 {
     match exactly(&near::sub(d, &near::decode(by)), p0, pf, by, u, b, w, f, v, a, j) {
         Ok(q) => {
             let far = difference(&decode(pf), &decode(p0));
-            if saves(q, b, f, &bound(p, b, f, j)) && closes(&far, &moved(p0, pf, by), u, b, f, v, j, q) { Ok(q) } else { p }
+            let e = moved(p0, pf, by);
+            if saves(q, b, f, &bound(p, b, f, j)) && beside(&far, &e, p0, pf, u, w, j, &span(q, b, f))
+                && jumps(&far, &e, &decode(u), &decode(b), &decode(w), &decode(f), &decode(a), &decode(j))
+                && closes(&far, &e, u, b, f, v, j, q)
+            {
+                Ok(q)
+            } else {
+                p
+            }
         }
         Err(_) => p,
     }
@@ -289,8 +298,8 @@ fn solved<level l>(d: &N, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u
     where l >= 1, logic l
     requires { specs.Rest u b w f v a j }
     requires same { d.now ≡ specs.between p0 pf }
-    ensures fits { specs.Solved d.now u b w f v a j result }
-    ensures words { specs.WordsAt d.now u b w f v a j result }
+    ensures fits { specs.Solved d.now (specs.scale p0 pf) u b w f v a j result }
+    ensures words { specs.WordsAt d.now (specs.scale p0 pf) u b w f v a j result }
 {
     let p = exactly(d, p0, pf, 0, u, b, w, f, v, a, j);
     // Unproved: only whether, and how far away, to look for another answer.
@@ -298,7 +307,7 @@ fn solved<level l>(d: &N, p0: u64, pf: u64, u: u64, b: u64, w: u64, f: u64, v: u
         Ok(q) => Some(q),
         Err(_) => None,
     };
-    let by = crate::guess::aside(near::lead(d), u, b, w, f, v, a, j, row);
+    let by = crate::guess::aside(near::lead(d), p0, pf, u, b, w, f, v, a, j, row);
     if by == 0 { p } else { nearby(d, p0, pf, by, u, b, w, f, v, a, j, p) }
 }
 

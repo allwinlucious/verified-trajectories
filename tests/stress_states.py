@@ -27,9 +27,9 @@ from fractions import Fraction as Q
 
 import range_test as rt
 from common import (EPS_STATE, ETA, INVALID, KINDS, T_HI, TOO_LONG, cmp, compare_position_jerk_state_time,
-                    compare_position_state_time, compare_velocity_state_time, direct_side, down, jerk_t_r,
+                    compare_position_state_time, compare_velocity_state_time, direct_side, down, jerk_t_r, nearby_room,
                     position_jerk_state_displacement_bounds, position_jerk_state_t_star_dec, position_state_t_star,
-                    up, velocity_state_t_star)
+                    require, up, velocity_state_t_star)
 from stress import answers, check_row, duration, error_of, line, ruckig_line
 
 PROGRAMS = ("velocity_state", "position_state", "position_jerk_state")
@@ -245,6 +245,25 @@ def dyadic(program, rng):
     return with_integral(program, rng, sign * x, finite(sign * s0), finite(sign * s1), finite(limit), finite(unit))
 
 
+def past_ramp(program, rng):
+    """A target about as far past the direct ramp as the tolerance there reaches, where T* jumps."""
+    limits = [a_limit(rng) for _ in range(3)]
+    way = rng.choice((-1, 1))
+    s0, s1 = (way*limits[0]*10**rng.uniform(-6, 0) for _ in range(2))
+    if program == "position_jerk_state":
+        gap, a, j = abs(Q(s1) - Q(s0)), Q(limits[1]), Q(limits[2])
+        t = gap/a + a/j if gap*j > a*a else Q(2*math.sqrt(gap/j))
+    else:
+        t = abs(Q(s1) - Q(s0))/Q(limits[1])
+    q = (Q(s0) + Q(s1))/2*t
+    v0 = ordinary(rng)*rng.choice((-1, 0, 1)) if program == "velocity_state" else 0.0
+    size = abs(Q(v0)) + abs(Q(v0) + q) if program == "velocity_state" else abs(q)
+    x = q - way*nearby_room(t, (Q(s0), Q(s1)), size)*Q(4**rng.uniform(-3, 1))
+    if program == "velocity_state":
+        return v0, s0, finite(Q(v0) + x), s1, *limits[:2]
+    return (finite(x), s0, s1, *limits[:2 if program == "position_state" else 3])
+
+
 def at_cap(program, rng):
     """T* within a few units in the last place of 7000 s, or a direct ramp of about 7000 s."""
     if program == "position_jerk_state":
@@ -312,7 +331,7 @@ def outside(program, rng):
     return tuple(x)
 
 
-GENERATORS = {"shape": (shape, 9), "dyadic": (dyadic, 4), "cap": (at_cap, 2), "tiny": (tiny, 2),
+GENERATORS = {"shape": (shape, 9), "past the ramp": (past_ramp, 3), "dyadic": (dyadic, 4), "cap": (at_cap, 2), "tiny": (tiny, 2),
               "extreme": (extreme, 2), "outside": (outside, 1)}
 
 
@@ -415,8 +434,13 @@ def expect_same(program, x, tokens, other, y, others, factor=1):
     if tokens[0] == others[0]:
         return None
     if {tokens[0], others[0]} == {"ok", TOO_LONG}:
-        long = total(program, x, tokens) * factor if tokens[0] == "ok" else total(other, y, others)
-        if long >= T_HI * (1 - SLACK) or factor != 1 and long * max(factor, 1 / factor) >= T_HI * (1 - SLACK):
+        # The time of the answer, in the seconds of the refused input. Past the jump a refusal gives way to the short motion
+        # only if that saves 2^-9 of 7000 s, which no scaling keeps.
+        if tokens[0] == "ok":
+            long, refused = total(program, x, tokens) * factor, (other, y)
+        else:
+            long, refused = total(other, y, others) / factor, (program, x)
+        if long >= T_HI * (1 - (Q(1, 256) if past_jump(*refused) else SLACK)):
             return None
     return f"{tokens[0]} against {others[0]}"
 
@@ -445,7 +469,8 @@ def aimed(job):
                     note("FAIL no row", (k, x), "")
                 continue
             try:
-                check_row(name, (k, x), tokens)
+                if check_row(name, (k, x), tokens) == "nearby":
+                    tally["nearby answers"] += 1
             except (ValueError, OverflowError, ZeroDivisionError) as error:
                 note(f"FAIL {name}: {error}"[:90], (k, x), " ".join(tokens))
         return [got.get(str(i)) for i in range(len(rows))], spent
@@ -588,7 +613,7 @@ def jump(job):
         cases_ = [x for x, _ in batch]
         got, lost, _ = answers(binary, [line(program, i, (kind, x)) for i, x in enumerate(cases_)], 60)
         theirs, _, _ = answers(ruckig, [end_state(program, i, x) for i, x in enumerate(cases_)], 3)
-        assert not lost
+        require(not lost and all(str(i) in got for i in range(len(cases_))), f"{len(lost)} crashes or hangs, or missing rows")
         for i, (x, extra) in enumerate(batch):
             mine, his = got[str(i)], theirs.get(str(i))
             key = f"{label}{extra}"

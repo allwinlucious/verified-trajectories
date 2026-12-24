@@ -35,8 +35,8 @@ under a large limit, standing still for the optimal duration or moving backwards
 [`tests/attacks/velocity_state`](../../tests/attacks/velocity_state/src/lib.rt) proves that such programs meet `Answer`, and that the new
 clause refuses them.
 
-It holds for one velocity change `e`: the one asked for or, next to a jump of T*, one within the end tolerance of it, when
-every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T` (`specs.Aside`). For this one `e` it says:
+It holds for one velocity change `e`: the one asked for or, across a jump of T*, one a rounding error of
+the move away, when every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T` (`specs.Aside`). For this one `e` it says:
 
 * `LeastAt`: `e` has a least time, at most 7000 s, and T is that time up to rounding.
 * `ExactAt`: real phase times that reach the target exactly and sum to T*, and each returned word is
@@ -149,11 +149,15 @@ at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1
 ## Near a jump of `T*`
 
 Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
-for a velocity change `e` within the end tolerance there. `exactly` is the solver without that rule and keeps its contract.
-`ramps::guess::aside` estimates in floating point whether the velocity change is next to the jump, and nothing is claimed about it:
-a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, three quarters of the tolerance away, and
-takes that answer only if two exact tests pass: `ramps::near::closes`, the phases end within the tolerance of the asked
-velocity change, and `ramps::near::saves`, they are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time. The
-proof is in `proofs/Near.antt`.
+for a velocity change `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
+its contract. `ramps::guess::aside` estimates in floating point whether the velocity change lies just past the jump, and nothing is
+claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, 7/8 of the smaller bound away,
+and takes that answer only if two exact tests pass:
 
-Outside the jump the answers are unchanged: 5,419 of 490,000 stress cases differ from the build before, all of them allowed by this rule.
+* `ramps::jump::closes`: the direct ramp lies between the asked velocity change and `e` (`Jump`, compared as `2 j d` against
+  `(b + c)|c - b|`), the two are at most `2⁻⁵⁰` of the move's own size apart (`Rounding`), and the phases and `e` lie within the
+  end tolerance of the asked velocity change.
+* `ramps::jump::saves`: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time.
+
+The proof is in `proofs/Near.antt`. Before 2026-12-24 there was no test for the jump, and the only bound was the end tolerance, which
+grows with the limit. [`tests/attacks/velocity_state`](../../tests/attacks/velocity_state/src/elsewhere.rt) has the wrong programs that this admitted.

@@ -2,10 +2,12 @@
 import os
 import random
 import sys
+import time
 import unittest
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -65,6 +67,17 @@ class SecondMethod(unittest.TestCase):
             self.assertTrue(abs(high - 6) < Decimal("1e-50") and abs(low + 6) < Decimal("1e-50"))
             self.assertIsNone(general.reach(words("0 0 1 0 1 1 1 1"), 3.9))  # a gap in the feasible times
 
+    def test_a_program_that_says_nothing_fails(self):
+        args = SimpleNamespace(binary="/bin/true", state_binary="/bin/true", ruckig=None)
+        for work in (general.switch_work, general.loop_work):
+            tally, _ = work((args, "silent", time.time() + 1))
+            self.assertGreater(tally["FAIL no row"], 0)
+        args.binary, args.ruckig = "/bin/false", "/bin/true"
+        notes = general.Notes()
+        general.causes(args, [(1., 0., 0., 0., 0., 1., 1., 1.)], notes, "group")
+        self.assertEqual(notes.tally["FAIL crash"], 1)
+        self.assertEqual(notes.tally["FAIL no row"], 0)
+
     def test_agrees_with_the_enclosures(self):
         rng = random.Random(1)
         for name, case in general.switching(rng, 60) + general.at_cap(rng, 10):
@@ -100,8 +113,8 @@ class Solver(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], [TOO_LONG, "ok"])
 
     def test_past_a_jump_by_a_rounding(self):
-        """The last ramp ends at the speed limit. Past the jump the target needs a detour of 16.7 s, but within the end
-        tolerance of 1.3e-11 the short motion is an answer too."""
+        """The last ramp ends at the speed limit. Past the jump the target needs a detour of 16.7 s, but within a
+        rounding error of the move, 2.8e-13, the short motion is an answer too."""
         near = words("-92.25 -10.75 1.5 -13 0 13 1.5 0.5")
         for case, time in ((near, 9), ((near[0], general.nudge(near[1], 1), *near[2:]), 9),
                            ((near[0], near[1] + 1e-9, *near[2:]), 77/3)):

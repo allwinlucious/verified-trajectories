@@ -200,6 +200,7 @@ def velocity_row(kind, x, tokens):
 
 
 def check_row(program, case, tokens):
+    """Raises ValueError for a wrong row. Returns what the strict checker of the program says of a right one."""
     kind, x = case
     if program == "multi_axis":
         try:
@@ -212,7 +213,7 @@ def check_row(program, case, tokens):
         return
     require(len(tokens) == 1 + WIDTHS[program], "incorrect output width")
     args = (x[0], x[1], x[2], x[4]) if program == "position" else tuple(x)
-    RESULT[program](args, tokens[0], numbers(tokens[1:]))
+    return RESULT[program](args, tokens[0], numbers(tokens[1:]))
 
 
 def duration(program, case, tokens):

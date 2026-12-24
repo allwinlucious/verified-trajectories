@@ -38,8 +38,8 @@ import stress  # noqa: E402
 from common import (EPS, EPS_STATE, ETA, ETA_STATE, L_LO, T_HI, WIDE_L_HI, check_least, check_optimal, cmp,
                     compare_position_jerk_state_time, compare_position_jerk_time, compare_position_state_time,
                     compare_ramp_time, compare_velocity_state_time, direct_side, down, pjgeneral_bounds,
-                    pjgeneral_nearby, pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances,
-                    ramp_side, require, up, velocity_state_tolerances)
+                    pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay, pjgeneral_within, position_jerk_state_tolerances, position_state_tolerances,
+                    ramp_side, require, rounded_down_tolerances, up, velocity_state_tolerances)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -266,7 +266,7 @@ def end_room(row, case, T, cap, top):
         return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
     d = abs(Q(pf) - Q(p0))
     if row == "position":
-        return None, Q(0), max(Q(1, 10**8), 6*e*d)
+        return None, Q(0), max(Q(1, 2**64), 6*e*d)
     if row == "position_state":
         return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
     if row == "position_jerk":
@@ -286,40 +286,59 @@ def allowances(row, case, cap, top):
             "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
 
 
-def check_time(row, case, T, cap, top, raw, bounds=None):
-    """Against the least time under the effective limits, within the bound of the solver that answered."""
+SEEN = Counter()  # the answers that stand for another target, next to a jump of T*
+
+
+def check_time(row, case, T, cap, top, raw, bounds, plan, end):
+    """Against the least time under the effective limits, within the bound of the solver that answered, and that the
+    plan, which ends in the state `end`, arrives by its own speeds. Near a jump of T* both are for one target e."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     dv, d = abs(Q(vf) - Q(v0)), Q(pf) - Q(p0) if control == "position" else None
+    size = abs(Q(p0)) + abs(Q(pf)) if control == "position" else abs(Q(v0)) + abs(Q(vf))
     if row == "velocity":
         require(abs(T*Q(a) - dv) <= 2*dv/2**52 + ETA*Q(a), "duration outside the optimality bound")
     elif row == "scurve":
         check_optimal(T, lambda t: compare_ramp_time(t, dv, top, Q(j)))
     elif row == "velocity_state":
         b, c, slope = Q(a0), Q(af), Q(j)
-        check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1],
+        small, miss = rounded_down_tolerances(b, plan[0][2], [t for t, _, _ in plan])
+        require(abs(end[2] - c) <= small, "misses the target acceleration for its size")
+        reached = end[1] - Q(v0)
+        SEEN[check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_velocity_state_time(t, 0, b, e, c, top, slope),
-                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))
+                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))] += 1
     elif row == "position":
         check_optimal(T, lambda t: compare_ramp_time(t, abs(d), cap, Q(a)))
     elif row == "position_state":
         b, c, slope = Q(v0), Q(vf), Q(a)
-        check_least(T, d, position_state_tolerances(T, cap)[1],
+        small, miss = rounded_down_tolerances(b, plan[0][1], [t for t, _, _ in plan])
+        require(abs(end[1] - c) <= small, "misses the target velocity for its size")
+        reached = end[0] - Q(p0)
+        SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
-                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))
+                    lambda e: ramp_side(e, b, c, slope), lambda t: cmp(slope*t, abs(c - b)), 3*ETA, Q(1, 2**52))] += 1
     elif row == "position_jerk":
         check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
     elif row == "position_jerk_state":
         lo, hi = sorted((Q(v0), Q(vf)))
-        check_least(T, d, position_jerk_state_tolerances(T, cap)[1],
+        speed = max(abs(Q(v0)), abs(Q(vf)), abs(Q(v0) + plan[0][2]*plan[0][0]*(plan[0][0] + plan[1][0])))
+        miss, reached = Q(8, 2**52)*speed*T + Q(1, 2**1000), end[0] - Q(p0)
+        require(abs(end[1] - Q(vf)) <= Q(8, 2**52)*speed + Q(1, 2**1000), "misses the target velocity for its size")
+        SEEN[check_least(T, d, position_jerk_state_tolerances(T, cap)[1], size, (Q(v0), Q(vf)), (reached - miss, reached + miss),
                     lambda t, e: compare_position_jerk_state_time(t, e, lo, hi, cap, top, Q(j)),
                     lambda e: direct_side(e, lo, hi, top, Q(j)),
-                    lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)
+                    lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)] += 1
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
         bounds = bounds or pjgeneral_bounds(exact)
+        p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
+        fields = (-1 if raw.flip else 1, p, z, h, k, c)
+        *_, miss = pjgeneral_replay(exact, fields)
         if bounds[0] > T_HI or not pjgeneral_within(exact, T, bounds):
-            p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
-            pjgeneral_nearby(exact, T, (-1 if raw.flip else 1, p, z, h, k, c))
+            pjgeneral_nearby(exact, T, fields, size)
+            SEEN["nearby"] += 1
+        else:
+            require(miss <= pjgeneral_pace(exact, fields, T)[1], "misses its target for its size")
 
 
 class Library:
@@ -403,8 +422,10 @@ def verdict(case, code, raw):
     names = zip("avp", (state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)),
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
-        require(room is None or abs(miss) <= room, f"ends off the target {name}")
-    check_time(row, case, T, cap, top, raw, bounds)
+        # The two rest-to-rest rows keep the position strictly under their bound.
+        under = name == "p" and row in ("position", "position_jerk")
+        require(room is None or abs(miss) < room + (0 if under else ETA*ETA), f"ends off the target {name}")
+    check_time(row, case, T, cap, top, raw, bounds, plan, state)
     return status, row, plan, T
 
 
@@ -509,6 +530,32 @@ def as_library(rng, program, kind, x):
     return ("position", p0, v0, a0, p0 + d, vf, af, v, a, j)
 
 
+def past_ramp(rng, case):
+    """The case with its target where a caller computes the direct motion to end, a few units in the last place off:
+    next to a jump of T* where the ends move the same way."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    if not all(map(math.isfinite, case[1:9])) or not a > 0 or not j > 0:
+        return case
+    if control == "velocity":
+        a0, af = (math.copysign(x or a/3, a0 or 1.0) for x in (a0, af))
+        vf = v0 + (a0 + af)/2*(abs(af - a0)/j)
+    elif j == INF or a0 == af == 0:
+        v0, vf = (math.copysign(x or v/3, v0 or 1.0) for x in (v0, vf))
+        gap = abs(vf - v0)
+        pf = p0 + (v0 + vf)/2*(gap/a if j == INF else 2*math.sqrt(gap/j) if gap*j <= a*a else gap/a + a/j)
+    else:
+        exact = tuple(map(Q, (0.0, v0, a0, vf, af, v, a, j)))
+        found = list(pjgeneral_jumps(exact)) if stress.error_of("position_jerk_general", "pjgeneral", tuple(map(float, exact))) is None else []
+        if found:
+            pf = float(Q(p0) + rng.choice(found)[1])
+    for _ in range(rng.randrange(4)):
+        if control == "velocity":
+            vf = rng.choice((up, down))(vf)
+        else:
+            pf = rng.choice((up, down))(pf)
+    return control, p0, v0, a0, pf, vf, af, v, a, j
+
+
 def bits(rng):
     """Any binary64 number, NaN with a payload, infinities and subnormals too."""
     return struct.unpack("d", struct.pack("Q", rng.choice((
@@ -545,7 +592,9 @@ def draw(rng, n):
                 case = tuple(case)
             elif how < .35:
                 case = (case[0], *stress.mutate(rng, case[1:]))
-            elif how < .5:  # a state on or just past a limit, as a replanning loop gives it
+            elif how < .45:
+                case = past_ramp(rng, case)
+            elif how < .55:  # a state on or just past a limit, as a replanning loop gives it
                 control, p0, v0, a0, pf, vf, af, v, a, j = case
                 if rng.random() < .05:  # a limit at the top of the range
                     v = 1e9*(1 - 10**rng.uniform(-16, -11))
@@ -591,6 +640,7 @@ def work(path, ruckig, seed, until, mark, results):
             finally:
                 signal.alarm(0)
             seen[str(i)] = status, T
+            tally["nearby answers"] = SEEN["nearby"]
             if i < 100 and status == "ok" and rng.random() < .25 and (later := replanned(library, case, rng)):
                 batch.append(later)
             if case[0] == "position" and status == "ok" and not exact_float(Q(case[4]) - Q(case[1])):

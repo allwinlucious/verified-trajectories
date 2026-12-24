@@ -39,9 +39,9 @@ from common import (
     position_jerk_state_t_star, position_jerk_state_t_star_dec,
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_nearby,
+    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_pace,
     pjgeneral_replay, pjgeneral_within,
-    pjgeneral_t_star, position_jerk_general_error, ramp_side, ramp_t_star,
+    pjgeneral_t_star, position_jerk_general_error, ramp_side, ramp_t_star, rounded_down_tolerances,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
     upper_envelope_area, upper_times, velocity_error, velocity_state_error,
@@ -279,28 +279,14 @@ def position_jerk_state_result(case, status, fields):
     # The clause `arrives`: the same against the speeds of the move, not the limit.
     speed = max(abs(v0), abs(vf), abs(v0 + k*r1*(r1 + h1)))
     require(abs(v - vf) <= 16*U*speed + Q(1, 2**1000), "profile misses its target for its size")
-    close = abs(p - d) <= 16*U*speed*t + Q(1, 2**1000)
+    miss = 16*U*speed*t + Q(1, 2**1000)
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
     lo, hi = sorted((v0, vf))
-    kind = check_least(t, d, p_tol, lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
+    # Next to a jump of the least time the clause holds for the displacement that was solved, not for d.
+    return check_least(t, d, p_tol, abs(d), (v0, vf), (p - miss, p + miss),
+                       lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
                        lambda e: direct_side(e, lo, hi, a_max, j_max),
                        lambda probe: compare_ramp_time(probe, hi - lo, a_max, j_max), ETA_STATE, EPS_STATE)
-    # Next to a jump of the least time the clause holds for the displacement that was solved, not for d.
-    require(close or kind == "nearby", "profile misses its target for its size")
-    return kind
-
-
-def rounded_down_tolerances(first, rate, durations):
-    """End errors of a ramp, hold and ramp back whose exact times were each rounded down to binary64.
-
-    `first` is the initial acceleration and `rate` the jerk (or velocity and acceleration, one order lower).
-    """
-    lost = [Q(d)/2**52 + ETA for d in durations]
-    small = abs(rate)*(lost[0] + lost[2])
-    peak = max(abs(first), abs(first + rate*Q(durations[0]))) + small
-    after = abs(first + rate*(Q(durations[0]) - Q(durations[2])))
-    time = sum(map(Q, durations)) + sum(lost)
-    return small, max(peak, after + small)*sum(lost) + abs(rate)*lost[0]*time
 
 
 def velocity_state_result(case, status, fields):
@@ -321,13 +307,11 @@ def velocity_state_result(case, status, fields):
     aside = v_tol  # how far another target may lie, next to a jump of T*
     a_tol, v_tol = rounded_down_tolerances(a0, Q(k), (d1, d2, d3))
     require(abs(a-af) <= a_tol, "profile misses its target for its size")
-    close = abs(v-vf) <= v_tol
     require(fields[4:] == reported, "incorrect reported endpoint")
-    kind = check_least(t, vf - v0, aside, lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
+    return check_least(t, vf - v0, aside, abs(v0) + abs(vf), (a0, af), (v - v0 - v_tol, v - v0 + v_tol),
+                       lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
                        lambda e: ramp_side(e, a0, af, jerk), lambda probe: cmp(jerk*probe, abs(af - a0)),
                        3*ETA, Q(1, 2**52))
-    require(close or kind == "nearby", "profile misses its target for its size")
-    return kind
 
 
 def position_state_result(case, status, fields):
@@ -348,13 +332,11 @@ def position_state_result(case, status, fields):
     aside = p_tol  # how far another target may lie, next to a jump of T*
     v_tol, p_tol = rounded_down_tolerances(v0, Q(k), (d1, d2, d3))
     require(abs(vel-vf) <= v_tol, "profile misses its target for its size")
-    close = abs(pos-disp) <= p_tol
     require(fields[4:] == reported, "incorrect reported endpoint")
-    kind = check_least(t, disp, aside, lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
+    return check_least(t, disp, aside, abs(disp), (v0, vf), (pos - p_tol, pos + p_tol),
+                       lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
                        lambda e: ramp_side(e, v0, vf, a_max), lambda probe: cmp(a_max*probe, abs(vf - v0)),
                        3*ETA, Q(1, 2**52))
-    require(close or kind == "nearby", "profile misses its target for its size")
-    return kind
 
 
 def position_jerk_general_result(case, status, fields):
@@ -370,8 +352,9 @@ def position_jerk_general_result(case, status, fields):
         require(not any(fields) and hi > T_HI, "duration wrongly refused")
         return None
     require(status == "ok", "invalid result status")
-    time = pjgeneral_replay(exact, fields)[0]
+    time, *_, miss = pjgeneral_replay(exact, fields)
     if lo <= T_HI and pjgeneral_within(exact, time, (lo, hi)):
+        require(miss <= pjgeneral_pace(exact, fields, time)[1], "profile misses its target for its size")
         return time, lo, hi
     require(lo <= T_HI or time < lo, f"expected {TOO_LONG}")
     return time, *pjgeneral_nearby(exact, time, fields)

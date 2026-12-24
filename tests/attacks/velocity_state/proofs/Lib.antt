@@ -1,9 +1,10 @@
 pub mod Only
+pub mod Elsewhere
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.velocity_state.specs use F, Answer, Safe, Exact, Aside, ExactAt, FastestAt, Inputs, PinnedAt, Room, span, value
+from Rattle.velocity_state.specs use F, Answer, Safe, Exact, Aside, ExactAt, FastestAt, Inputs, PinnedAt, Room, scale, span, value
 from Rattle.velocity_state.specs.Lemmas.Motion use profile
 from Rattle.velocity_state.specs.Motion use Changes, Optimal
 from Prim.Native.Nat use ◌^◌
@@ -23,12 +24,21 @@ from RattleFloats.Proofs.Real use rat_reflects, total
 from RattleFloats.Proofs.Fractions use //_le_iff
 from Rattle.velocity_state.specs use Profile
 from Rattle.attack_velocity_state.crate.proofs.Only use single
+from Rattle.attack_velocity_state.crate.proofs.Elsewhere use at_rest, Rate, refused, sound, taken
 from Rattle.velocity_state.types use check-Error
 from RattleGenerated.Prelude use Result
 from std.Path use subst
 from Rattle.attack_velocity_state.crate.needs use
+    elsewhere-taken-returns-clause-published-goal, elsewhere-taken-returns-clause-refused-goal, published-closes-returns-goal,
     check-backwards-returns-then-right-clause-optimal-goal, check-still-returns-then-right-clause-optimal-goal, only-fastest-returns-clause-only-goal
 from reals.Rational.Rat use ℚ, ◌//◌, ◌-◌ as ◌⊟◌
+from Rattle.ramps.specs use Rounding, reach, Within2
+from Rattle.attack_velocity_state.specs.Published use Closes
+from RattleFloats.Proofs.Fractions use zero-//
+from reals.Rational.Rat use 𝟘 as 𝟘q
+from Rattle.velocity_state.types use TrajectoryDuration
+from RattleGenerated.Prelude use Err, ◌⊎◌
+from std.Path use ap
 from reals.Rational.RatLaws use ≤_antisymm
 
 pub ruleset default_tactic = (with_powers, with_elements)
@@ -64,11 +74,11 @@ waited (x, y, z, j, _) = (y, omega, y, j,
       lin above (reify atom) unfold follows in tt, lin above (reify atom) unfold follows in tt))
 
 -- `Fastest` looks only at the total time, which is the same.
-elsewhere : (d : ℚ) → FastestAt d 0 0 cap unit right → FastestAt d 0 0 cap unit waiting
-elsewhere d = elim [
+other_way : (o d : ℚ) → FastestAt o d 0 0 cap unit right → FastestAt o d 0 0 cap unit waiting
+other_way o d = elim [
     | inl own ↦ inl (subst (λ t. Optimal (rat d) (F 0) (F 0) (F cap) (F unit) t) same own)
-    | inr (e, (m, most, over, under, slow), least) ↦
-      inr (e, (m, subst (λ t. Room (value cap) t m) spans most, over, under,
+    | inr (e, (jump, near, m, most, over, under, slow), least) ↦
+      inr (e, (jump, subst (λ t. Rounding d e (value 0) (value 0) t o) spans near, m, subst (λ t. Room (value cap) t m) spans most, over, under,
           λ u path. subst (λ t. t + t * rat (1 // (2 ^ 10)) ≤ u) same (slow u path)),
         subst (λ t. Optimal (rat e) (F 0) (F 0) (F cap) (F unit) t) same least)
   ]
@@ -83,7 +93,7 @@ accepted : Answer 0 0 goal 0 cap unit (Ok right)
     → Answer 0 0 goal 0 cap unit (Ok reversed) × Answer 0 0 goal 0 cap unit (Ok waiting)
 accepted (input, safe, fast) =
     ((input, turned safe, fast),
-      (input, waited safe, elsewhere ((value goal ⊟ value 0)) fast))
+      (input, waited safe, other_way _ ((value goal ⊟ value 0)) fast))
 
 abbrev Small : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Small v0 a0 vf af a j = (v0 ≡ 0) × (a0 ≡ 0) × (vf ≡ goal) × (af ≡ 0) × (a ≡ cap) × (j ≡ unit)
@@ -135,30 +145,9 @@ pinned-still (m, _, inl (_, _, inl (_, (_, (_, held))))) = absurd (omega held)
 pinned-still (m, _, inl (_, _, inr (_, inl (_, (_, (_, held)))))) = absurd (omega held)
 pinned-still (m, _, inl (_, _, inr (_, inr (big, _)))) = big (QR.lin tt (reify QR.atom) unfold QR.follows in tt)
 
--- Nor can they stand for another velocity change next to it. That is allowed only where every motion over the one asked for
--- takes 2⁻¹⁰ longer, and this one takes just over 2e-7 s: rise for 9.9999e-8 s, hold, and fall.
-rise : ℝ
-rise = rat (99999 // 1000000000000)
-
-held : ℝ
-held = rat (1547425049106725341796875 // 15474095748562342763704690409472)
-
-quick : Changes (rat (value goal)) (F 0) (F 0) (F cap) (F unit) (rise + held)
-unfolding rise held
-quick = profile _ _ _ _ _ _ rise held
-    (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
-    (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
-    (lin tt (reify atom) unfold follows in tt) (to_≡ (lin tt (reify atom) unfold follows in tt)) (to_≡ (lin tt (reify atom) unfold follows in tt))
-
-nowhere-backwards : (e : ℚ) → Aside (value goal) e 0 0 cap unit reversed → ⊥
-unfolding rise held
-nowhere-backwards e (_, _, _, _, slow) = absurdly
-    (lin (slow _ quick) (reify atom) unfold follows in tt)
-
-nowhere-still : (e : ℚ) → Aside (value goal) e 0 0 cap unit waiting → ⊥
-unfolding rise held
-nowhere-still e (_, _, _, _, slow) = absurdly
-    (lin (slow _ quick) (reify atom) unfold follows in tt)
+-- Nor can they stand for another velocity change: from acceleration 0 to 0 the least time jumps nowhere.
+nowhere : (d e : ℚ) (p : Profile) → Aside (scale 0 goal) d e 0 0 cap unit p → ⊥
+nowhere d e p = at_rest _ d e cap unit p
 
 -- The velocity starts at 0.
 change : value goal ⊟ value 0 ≡ value goal
@@ -167,11 +156,11 @@ change = ≤_antisymm _ _ (QR.lin tt (reify QR.atom) unfold QR.follows in tt) (Q
 -- So `Exact` refuses both, with its tolerance.
 pub exact-backwards : Exact 0 0 goal 0 cap unit (Ok reversed) → ⊥
 exact-backwards (e, inl same, _, exact, _) = itself-backwards (subst (λ x. ExactAt x 0 0 cap unit (Ok reversed)) (same ∙ change) exact)
-exact-backwards (e, inr far, _, _, _) = nowhere-backwards e (subst (λ x. Aside x e 0 0 cap unit reversed) change far)
+exact-backwards (e, inr far, _, _, _) = nowhere _ e reversed far
 
 pub exact-still : Exact 0 0 goal 0 cap unit (Ok waiting) → ⊥
 exact-still (e, inl same, _, exact, _) = itself-still (subst (λ x. ExactAt x 0 0 cap unit (Ok waiting)) (same ∙ change) exact)
-exact-still (e, inr far, _, _, _) = nowhere-still e (subst (λ x. Aside x e 0 0 cap unit waiting) change far)
+exact-still (e, inr far, _, _, _) = nowhere _ e waiting far
 
 -- No other answer meets the present clauses for the same velocity change, on any input.
 pub only-fastest-returns-clause-only {𝓁} : only-fastest-returns-clause-only-goal {𝓁}
@@ -179,3 +168,54 @@ only-fastest-returns-clause-only k =
     let a = k.args in
     let own = k.fastest.ensures in
     single a.v0 a.a0 a.vf a.af a.a a.j _ own.optimal own.exact
+
+-- The two comparisons with 0 fail together only away from it.
+pub published-closes-returns {𝓁} : published-closes-returns-goal {𝓁}
+published-closes-returns k got =
+    let zero : k.constant-zero.result.0 ≡ 𝟘q = k.constant-zero.ensures.value ∙ zero-// 1 in
+    let away : k.args.d.now.0 ≡ 𝟘q → ⊥ = λ e. elim k.not-then-at_most.branch [
+      | inl w ↦ k.at_most.ensures.back w.if-at_most.is (QR.lin (e QR.& zero) (reify QR.atom) unfold QR.follows in tt)
+      | inr w ↦ w.at_most-then-at_most.ensures.back w.if-at_most-then-at_most.is (QR.lin (e QR.& zero) (reify QR.atom) unfold QR.follows in tt)
+    ] in
+    let time : k.plus-2.result.0 ≡ span k.args.p =
+      rw (k.plus-2.ensures.value, k.plus.ensures.value, k.decode-r.ensures.value, k.decode-h.ensures.value, k.decode-s.ensures.value) refl in
+    let most : Room k.args.a.now.0 (span k.args.p) k.room-most.result.0 = rw (← time) k.room-most.ensures.value in
+    let ends : k.reach.result.0 ≡ reach k.args.b.now.0 k.args.k.now.0 (value k.args.p.0) (value k.args.p.1) (value k.args.p.2) =
+      rw (k.reach.ensures.value, k.decode-r.ensures.value, k.decode-h.ensures.value, k.decode-s.ensures.value) refl in
+    (away, (k.room-most.result.0, most, rw (← ends) (k.apart.ensures.value k.if-not-apart.is), k.apart-2.ensures.value got))
+
+valid : (r : Result Profile check-Error)
+    → ((p : Profile) × (r ≡ Ok p)) ⊎ ((x : check-Error) × (r ≡ Err x) × (x ≡ TrajectoryDuration))
+    → ((p : Profile) × (r ≡ Ok p)) ⊎ (r ≡ Err TrajectoryDuration)
+valid r (inl done) = inl done
+valid r (inr (x, is, long)) = inr (is ∙ ap Err long)
+
+-- What the published clauses took, for every e.
+pub elsewhere-taken-returns-clause-published {𝓁} : elsewhere-taken-returns-clause-published-goal {𝓁}
+elsewhere-taken-returns-clause-published k got =
+    let a = k.args in
+    let q = a.q in
+    let rate : Rate a.j q.3 k.if-q.rate.0 = elim k.if-q.branch [
+      | inl f ↦ inl (f.if-q.is, rw (f.rate-is, f.minus-rate.ensures.value, f.decode.ensures.value) refl)
+      | inr f ↦ inr (f.if-q.is, rw (f.rate-is, f.decode-rate.ensures.value) refl)
+    ] in
+    let own = sound a.d a.a a.j a.p (valid a.p (elim k.not-in-Err.branch [
+      | inl w ↦ inl (w.in-Ok.field-0, w.in-Ok.is)
+      | inr w ↦ inr (w.in-Err.field-0, w.in-Err.is, w.in-TrajectoryDuration.is)
+    ])) k.requires.own in
+    let close = rw (k.sub.ensures.value, k.decode-2.ensures.value, k.decode-3.ensures.value, k.sub-2.ensures.value, k.decode-4.ensures.value, k.decode-5.ensures.value, k.decode-6.ensures.value, k.decode-7.ensures.value)
+        at k.closes.ensures.value got in
+    taken a.d a.e a.a a.j k.if-q.rate.0 a.p k.bound.result.0 q rate own.1 own.0 k.bound.ensures.value
+      (k.saves.ensures.value k.if-not-saves.is) close k.requires.other k.requires.words
+
+-- What the present ones refuse.
+pub elsewhere-taken-returns-clause-refused {𝓁} : elsewhere-taken-returns-clause-refused-goal {𝓁}
+elsewhere-taken-returns-clause-refused k got =
+    let a = k.args in
+    let own = sound a.d a.a a.j a.p (valid a.p (elim k.not-in-Err.branch [
+      | inl w ↦ inl (w.in-Ok.field-0, w.in-Ok.is)
+      | inr w ↦ inr (w.in-Err.field-0, w.in-Err.is, w.in-TrajectoryDuration.is)
+    ])) k.requires.own in
+    let runs = k.requires.other.1.4 in
+    refused a.d a.a a.j a.p k.bound.result.0 a.q own.1 k.bound.ensures.value (k.saves.ensures.value k.if-not-saves.is)
+      (lin (runs.0 & runs.1 & runs.2) (reify atom) unfold follows in tt)

@@ -109,31 +109,43 @@ fn bound(p: Result<(u64, u64, u64, u64, u64, bool), Error>) -> D
 
 // The answer p, or the one for e where that one ends within the tolerance of d and p is a detour.
 #[total]
-fn nearby<level l>(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
+fn nearby<level l>(d: u64, from: u64, to: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, p: Result<(u64, u64, u64, u64, u64, bool), Error>)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
     requires exact { specs.Exact d v0 vf v a j p }
     requires arrives { specs.Arrived d v0 vf v a j p }
     requires rounded { specs.Rounded d v0 vf v a j p }
-    ensures optimal { specs.Answer d v0 vf v a j result }
-    ensures rounded { specs.WordsAt d v0 vf v a j result }
+    ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
 {
     match exactly(e, v0, vf, v, a, j) {
-        Ok(q) => if saves(q, &bound(p)) && closes(d, e, v0, v, j, q) { Ok(q) } else { p },
+        Ok(q) => if saves(q, &bound(p)) && closes(d, e, v0, vf, v, a, j, &ramps::jump::scale(from, to), q) { Ok(q) } else { p },
         Err(_) => p,
     }
 }
 
-/// The fastest move over d, up to the tolerance at a jump of the least time.
+/// The fastest move over d, up to the tolerance at a jump of the least time. The positions `from` and `to`, whose difference
+/// d is, only give the size of a rounding error.
+#[total]
+pub fn between<level l>(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures optimal { specs.Answer (specs.scale from to) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale from to) d v0 vf v a j result }
+{
+    let p = exactly(d, v0, vf, v, a, j);
+    // Unproved: only whether, and for which displacement, to look for another answer.
+    let e = crate::guess::aside(d, from, to, v0, vf, v, a, j);
+    if e == d { p } else { nearby(d, from, to, e, v0, vf, v, a, j, p) }
+}
+
+/// The fastest move from 0 to d.
 #[total]
 pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal { specs.Answer d v0 vf v a j result }
-    ensures rounded { specs.WordsAt d v0 vf v a j result }
+    ensures optimal { specs.Answer (specs.scale 0 d) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale 0 d) d v0 vf v a j result }
 {
-    let p = exactly(d, v0, vf, v, a, j);
-    // Unproved: only whether, and for which displacement, to look for another answer.
-    let e = crate::guess::aside(d, v0, vf, v, a, j);
-    if e == d { p } else { nearby(d, e, v0, vf, v, a, j, p) }
+    between(d, 0, d, v0, vf, v, a, j)
 }

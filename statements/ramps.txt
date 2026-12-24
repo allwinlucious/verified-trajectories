@@ -41,7 +41,7 @@ unsafe impl Owns for Exact { ghost Value =
 #[total] pub fn wide(minus: bool, m: u128, up: u64, down: u64) -> Lead
 #[total] pub fn ratio(m: Lead, y: Lead) -> u64
 #[total] pub fn change(from: u64, to: u64) -> f64
-#[total] pub fn aside(b: u64, c: u64, change: f64, a: u64, j: u64) ->(u64, bool)
+#[total] pub fn aside(b: u64, c: u64, change: f64, from: u64, to: u64, a: u64, j: u64) ->(u64, bool)
 pub type Lead =
   (f64, f64, i64);
 
@@ -61,14 +61,28 @@ use crate::nat::{ at_most, constant, decode, minus };
 == rattle/ramps/src/jump.rt
 #![dialect(Rattle)]
 use crate::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
-#[total] pub fn closes(d: &D, e: &D, b: &D, a: &D, k: &D, p:(u64, u64, u64)) -> bool
+#[total] pub fn scale(from: u64, to: u64) -> D
+  ensures { result.0 ≡ specs.scale from to }
+  ensures size { result.1 ≤ 2148 }
+#[total] pub fn rounding(d: &D, e: &D, b: &D, c: &D, t: &D, o: &D) -> bool
   requires
     { (d.now.1 ≤ 2148)
   × (e.now.1 ≤ 4000)
   × (b.now.1 ≤ 1074)
-  × (a.now.1 ≤ 1074)
-  × (k.now.1 ≤ 1074) }
-  ensures { result ≡ true → specs.Closes d.now.0 e.now.0 b.now.0 a.now.0 k.now.0 p }
+  × (c.now.1 ≤ 1074)
+  × (t.now.1 ≤ 8000)
+  × (o.now.1 ≤ 2148) }
+  ensures { result ≡ true → specs.Rounding d.now.0 e.now.0 b.now.0 c.now.0 t.now.0 o.now.0 }
+#[total] pub fn closes(d: &D, e: &D, b: &D, c: &D, a: &D, j: &D, k: &D, o: &D, p:(u64, u64, u64)) -> bool
+  requires { (d.now.1 ≤ 2148)
+  × (e.now.1 ≤ 4000)
+  × (b.now.1 ≤ 1074)
+  × (c.now.1 ≤ 1074) }
+  requires rest { (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074)
+  × (k.now.1 ≤ 1074)
+  × (o.now.1 ≤ 2148) }
+  ensures { result ≡ true → specs.Closes d.now.0 e.now.0 b.now.0 c.now.0 a.now.0 j.now.0 k.now.0 o.now.0 p }
 #[total] pub fn saves(p:(u64, u64, u64), bound: &D) -> bool
   requires { bound.now.1 ≤ 4000 }
   ensures { result ≡ true → specs.Saves p bound.now.0 }
@@ -407,15 +421,41 @@ abbrev pub span : ℕ
   × ℕ → ℚ
 span p =
   value p.0 ⊞ value p.1 ⊞ value p.2
-abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
+abbrev pub size : ℚ → ℚ
+size x =
+  cond (Q.leb Q.𝟘 x) x (Q.neg x)
+abbrev pub direct : ℚ → ℚ → ℚ
+direct b c =
+  (b ⊞ c) ⊠ size (c ⊟ b)
+abbrev pub Jump : ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Jump d e b c j =
+  let two =
+  (2 // 1) ⊠ j in
+  ((Q.𝟘 ≺ b)
+  × (Q.𝟘 ≺ c)
+  × (two ⊠ d ≺ direct b c)
+  × (direct b c ≼ two ⊠ e))
+  ⊎ ((b ≺ Q.𝟘)
+  × (c ≺ Q.𝟘)
+  × (direct b c ≺ two ⊠ d)
+  × (two ⊠ e ≼ direct b c))
+abbrev pub scale : ℕ → ℕ → ℚ
+scale from to =
+  size (value from) ⊞ size (value to)
+abbrev pub Rounding : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Rounding d e b c t o =
+  Within2 e d ((1 // (2 ^ 50)) ⊠ ((size b ⊞ size c) ⊠ t ⊞ o))
+abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
   × ℕ
   × ℕ → Type 0
-Closes d e b a k p =
+Closes d e b c a j k o p =
   (d ≡ Q.𝟘 → ⊥)
   × ((m : ℚ)
   × Room a (span p) m
   × Within2 (reach b k (value p.0) (value p.1) (value p.2)) d m
   × Within2 e d m)
+  × Jump d e b c j
+  × Rounding d e b c (span p) o
 abbrev pub Saves : ℕ
   × ℕ
   × ℕ → ℚ → Type 0

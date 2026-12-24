@@ -223,19 +223,24 @@ pub fn change(from: u64, to: u64) -> f64 {
     f64::from_bits(to) - f64::from_bits(from)
 }
 
-/// Whether to answer for a change a rounding error away, where the asked one lies next to the jump of the least time:
-/// the word of the distance, 0 for no, and whether to add it. The move is (b, c, change, a, j) as for `guesses`.
+/// Whether to answer for a change a rounding error away, where the asked one lies just past the jump of the least time:
+/// the word of the distance, 0 for no, and whether to add it. The move is (b, c, change, a, j) as for `guesses`, from the
+/// end `from` to the end `to`.
 #[total]
-pub fn aside(b: u64, c: u64, change: f64, a: u64, j: u64) -> (u64, bool) {
+pub fn aside(b: u64, c: u64, change: f64, from: u64, to: u64, a: u64, j: u64) -> (u64, bool) {
     let b = f64::from_bits(b);
     let c = f64::from_bits(c);
     let up = b > 0.0 && c > 0.0;
     if !up && !(b < 0.0 && c < 0.0) {
         return (0, false);
     }
-    // The direct ramp takes t and covers the mean value times t. The end tolerance is 4·2⁻⁵² a t.
+    // The direct ramp takes t and covers the mean value times t.
     let t = (c - b).abs() / f64::from_bits(j);
-    let most = 8.881784197001252e-16 * (f64::from_bits(a) * t);
-    let gap = change - (0.5 * b + 0.5 * c) * t;
-    if gap.abs() <= 0.8 * most { ((0.75 * most).to_bits(), up) } else { (0, false) }
+    let past = (0.5 * b + 0.5 * c) * t - change;
+    let past = if up { past } else { -past };
+    // The end tolerance 4·2⁻⁵² a t, and 2⁻⁵⁰ of the size of the move.
+    let room = 8.881784197001252e-16 * (f64::from_bits(a) * t);
+    let own = 8.881784197001252e-16 * ((b + c).abs() * t + f64::from_bits(from).abs() + f64::from_bits(to).abs());
+    let most = if own < room { own } else { room };
+    if past >= -0.2 * most && past <= 0.8 * most { ((0.875 * most).to_bits(), up) } else { (0, false) }
 }

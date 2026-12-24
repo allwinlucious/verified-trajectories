@@ -29,8 +29,8 @@ from fractions import Fraction as Q
 
 import check
 import range_test as rt
-from common import (INVALID, L_LO, T_HI, WIDE_L_HI, down, numbers, pjgeneral_bounds, pjgeneral_phases,
-                    position_jerk_general_error, up)
+from common import (INVALID, L_LO, T_HI, WIDE_L_HI, down, nearby_room, numbers, pjgeneral_bounds, pjgeneral_jumps,
+                    pjgeneral_phases, position_jerk_general_error, up)
 from stress import answers, mutate
 
 BINARY, STATE_BINARY = "build/bins/position_jerk_general", "build/bins/position_jerk_state"
@@ -523,8 +523,28 @@ def subnormal(rng, n):
     return out
 
 
+def past_direct(rng, n):
+    """Targets around the edge of the tolerance next to the direct motion, where T* jumps there: up to 4 times the
+    rounding error of the move past it, and as far before it."""
+    out = []
+    while len(out) < n:
+        case = tuple(mutate(rng, rng.choice(rt.pjgeneral_random_cases(rng, 8))))
+        if not valid(case):
+            continue
+        _, u, b, w, f, _, a, j = exact = tuple(map(Q, case))
+        for way, e in pjgeneral_jumps(exact):
+            room = nearby_room((2*a + abs(f - b))/j, (u, w), abs(e))  # about the duration: near enough to aim with
+            try:
+                d = float(e + way*room*Q(rng.choice((-1, 1, 1, 1, 1))*4**rng.uniform(-3, 1)))
+            except OverflowError:
+                continue
+            if valid(x := (d, *case[1:])):
+                out.append(("past the direct motion", x))
+    return out[:n]
+
+
 def every_switch(rng, n):
-    out = switching(rng, n*6//10) + at_cap(rng, n//10) + corners(rng, n//20) + subnormal(rng, n//100)
+    out = switching(rng, n//2) + past_direct(rng, n//10) + at_cap(rng, n//10) + corners(rng, n//20) + subnormal(rng, n//100)
     levels = rt.pjgeneral_level_cases(rng, n//10, wide=rng.random() < .5)
     out += [("float levels", (nudge(x[0], rng.randint(-5, 5)), *x[1:])) for x in levels]
     while len(out) < n:
@@ -626,6 +646,12 @@ def judge(notes, case, tokens):
         notes.add("nearby answer", case, f"{float(found[0])!r} s")
 
 
+def missing(notes, i, case, lost, program=""):
+    """A case without a row is a failure too, unless its crash or hang is already noted."""
+    if str(i) not in lost:
+        notes.add(f"FAIL{program} no row", case)
+
+
 def is_nearby(case, time):
     """Whether a time that the checker accepts is the spec's nearby answer."""
     return time < pjgeneral_bounds(tuple(map(Q, case)))[0]*(1 - Q(1, 2**11))
@@ -653,25 +679,32 @@ def switch_work(job):
     rng, notes = random.Random(seed), Notes()
     while time.time() < until:
         batch = every_switch(rng, 400)
-        rows, lost, spent = answers(args.binary, text([x for _, x in batch]), 60)
+        rows, gone, spent = answers(args.binary, text([x for _, x in batch]), 60)
         notes.tally["binary microseconds"] += int(1e6*spent)
-        for i, why in lost.items():
+        for i, why in gone.items():
             notes.add(f"FAIL {why}", batch[int(i)][1])
         others = [(i, name, x, scale) for i, (_, case) in enumerate(batch)
                   if i % 4 == 0 and all(map(math.isfinite, case)) for name, x, scale in relatives(rng, case)]
         related, lost, _ = answers(args.binary, text([x for _, _, x, _ in others]), 60)
         for i, why in lost.items():
             notes.add(f"FAIL {why}", others[int(i)][2])
+        for i, (_, _, x, _) in enumerate(others):
+            if str(i) not in related:
+                missing(notes, i, x, lost)
         still = [i for i, (_, x) in enumerate(batch) if x[2] == x[4] == 0]
         state, lost, _ = answers(args.state_binary, text([(x[0], x[1], x[3], *x[5:]) for i in still
                                                           for x in [batch[i][1]]], "pjstate"), 60)
         for i, why in lost.items():
             notes.add(f"FAIL position_jerk_state {why}", batch[still[int(i)]][1])
+        for m, i in enumerate(still):
+            if str(m) not in state:
+                missing(notes, m, batch[i][1], lost, " position_jerk_state")
         for i, (name, case) in enumerate(batch):
             tokens = rows.get(str(i))
             notes.add("cases")
             notes.add(f"kind {name}")
             if tokens is None:
+                missing(notes, i, case, gone)
                 continue
             notes.add(tokens[0])
             judge(notes, case, tokens)
@@ -829,6 +862,11 @@ def loop_work(job):
             going = []
             for i, (move, case) in enumerate(zip(moves, asked)):
                 tokens, other = rows.get(str(i)), theirs.get(str(i))
+                if tokens is None:  # not an answer, so the move is given up and not followed as after a refusal
+                    missing(notes, i, case, lost)
+                    move.seen.add(f"{name}, {move.kind}: no row")
+                    done.append(move)
+                    continue
                 fresh = move.plan is None
                 where = f"{name}, {move.kind}"
 
@@ -927,7 +965,12 @@ def differs(best, t):
 
 
 def causes(args, batch, notes, group):
-    rows, _, _ = answers(args.binary, text(batch), 60)
+    rows, lost, _ = answers(args.binary, text(batch), 60)
+    for i, why in lost.items():
+        notes.add(f"FAIL {why}", batch[int(i)])
+    for i, case in enumerate(batch):
+        if str(i) not in rows:
+            missing(notes, i, case, lost)
     theirs, gone = ask_ruckig(args.ruckig, batch)
     notes.tally[f"{group}: cases"] += len(batch)
     for i, why in gone.items():
@@ -959,7 +1002,12 @@ def causes(args, batch, notes, group):
         else:
             notes.tally[f"{group}: same time, {where}"] += 1
     near = [x for case, *_ in unlike for x in neighbours(case)]
-    times, _, _ = answers(args.binary, text(near), 60) if near else ({}, {}, 0)
+    times, lost, _ = answers(args.binary, text(near), 60) if near else ({}, {}, 0)
+    for i, why in lost.items():
+        notes.add(f"FAIL {why}", near[int(i)])
+    for i, case in enumerate(near):
+        if str(i) not in times:
+            missing(notes, i, case, lost)
     for k, (case, best, answer, side, off, end) in enumerate(unlike):
         around = [exact_time(near[i], row) for i in range(20*k, 20*k + 20)
                   if (row := times.get(str(i))) and row[0] == "ok"]

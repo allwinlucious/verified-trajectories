@@ -29,11 +29,12 @@ class GeneralChecker(unittest.TestCase):
     def test_speed_peak_hidden_between_switches(self):
         self.verify("0 0 0 0 0 0.75 1 1", "ok 1 1 1 0 0 0", "inside phase")
 
-    def test_only_the_end_tolerance_crosses_the_four_second_gap(self):
-        """No motion at all ends within 2^-43 V (0 + 2^-1022/J), 2.8e-321, of the target, or misses it."""
+    def test_no_motion_is_no_answer_for_another_place(self):
+        """No motion at all ends within 2^-43 V (0 + 2^-1022/J), 2.8e-321, of the target. That is no rounding error of a
+        move that takes no time, so the detour of 4 s is the only answer."""
         for d in ("5e-324", "1e-320"):
             self.verify(f"{d} 0 1 0 1 1 1 1", "ok -1 1 1 0 0 0")
-        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0")
+        self.verify("5e-324 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "without a jump")
         self.verify("1e-320 0 1 0 1 1 1 1", "ok 1 1 -1 0 0 0", "misses its target")
 
     def test_nonminimum_and_nonstationary_loops(self):

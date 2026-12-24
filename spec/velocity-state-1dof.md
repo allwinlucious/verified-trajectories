@@ -237,27 +237,36 @@ underflow. It holds for the exact `Δv = vf − v0`, or near a jump as follows.
 
 ### Near a jump of `T*`
 
-`T*` jumps where `Δv` crosses `Δv_direct` and both accelerations have the same sign. A target computed in binary64
-often lies a rounding error on the far side of the jump. The least motion for exactly that target is then a long
-detour, although a short motion ends closer to the target than the error bound above allows anyway. So the choice
-of side has a tolerance, the end tolerance that this spec already states, `4·2⁻⁵²·a_max·T + 8·2⁻¹⁰⁷⁴·max(1,
-a_max)`; no other bound changes (owner's decision, 2026-12-24).
+`T*` jumps where `Δv` crosses `Δv_direct` and both accelerations are strictly on the same side of 0. A target
+computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
+target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
+rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
 
 Write `T*(Δv)` for the least time at `Δv`. A returned profile of duration `T` satisfies one of:
 
 1. **Exact:** `T*(Δv) ≤ 7e3` and `T` is accurate as above to `T*(Δv)`.
-2. **Nearby:** there is an `e` with `|e − Δv|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
-   as above to `T*(e)`, and every motion for `Δv` itself takes at least `(1 + 2⁻¹⁰) T`.
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for an `e` with all of these properties:
+   - **Jump.** `a0` and `af` are both positive and `Δv < Δv_direct ≤ e`, or both negative and `e ≤ Δv_direct < Δv`.
+   - **Rounding.** `|e − Δv| ≤ 2⁻⁵⁰ ((|a0| + |af|) T + |v0| + |vf|)`.
+     No limit is in this bound.
+   - **End.** `|e − Δv|` is at most the end tolerance above, and the profile ends within that tolerance of `Δv`, not only of `e`.
+   - **Gain.** Every motion for `Δv` itself takes at least `(1 + 2⁻¹⁰) T`.
 
-In both cases the profile ends within the end tolerance of `Δv`, not only of `e`, and `T` is never above the least
-time for `Δv` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than
-0.1 % of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(Δv) >
-7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+Everywhere else `e = Δv`. In particular no other target is ever allowed when `a0` or `af` is 0 or
+they have opposite signs, such as from rest to rest. For `a0 = af` and a tiny step against their direction, where the short
+motion takes almost no time, the exact answer, the long way round, usually stays, because the end tolerance is almost 0.
+
+`T` is never above the least time for `Δv` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
+`T*(Δv) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+**Why the jump and the size are named.** The first version of this section, of the same day, asked only for **End** and
+**Gain**, and said that **Gain** keeps the exact answer wherever `T*` is only steep. That was false. The end tolerance grows
+with the limit, so for a small move under a large limit it is larger than the whole move, and between ends at rest
+`T*` falls to 0 with the distance. A motion the wrong way, one that stops half-way and no motion at all met that
+contract. [`tests/attacks/`](../tests/attacks/) keeps these programs, with a proof that the clauses above refuse them.
 
 The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
-everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
-proportional to the duration: for `a0 = af` and a tiny `Δv` against their direction, where the short motion takes
-almost no time, it is almost zero, and the exact answer, the long way round, stays.
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
 
 **The answer word by word, near a jump.** The exact motion above, its rounding and the words hold for one number `e`: `Δv` itself, or a nearby `e` as in 2.
 So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `Δv` alone they would be false

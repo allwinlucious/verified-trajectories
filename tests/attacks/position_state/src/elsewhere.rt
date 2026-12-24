@@ -1,0 +1,86 @@
+#![dialect(Rattle)]
+
+use crate::published::closes;
+use position_state::check::{Error, fastest};
+use ramps::jump::saves;
+use ramps::nat::{D, constant, decode, minus, plus};
+
+ghost { use Rattle.position_state.specs as S };
+ghost { use Rattle.attack_position_state.specs.Published as P };
+
+#[total]
+fn bound(p: Result<(u64, u64, u64, bool), Error>) -> D
+    ensures { S.Bound p result.0 }
+    ensures size { result.1 ≤ 4000 }
+{
+    match p {
+        Ok(q) => plus(&plus(&decode(q.0), &decode(q.1)), &decode(q.2)),
+        Err(_) => constant(7000, 0),
+    }
+}
+
+// Whether the tests of commit 6394ac6 take q, the answer for e, as one for d, whose own answer is p.
+#[total]
+fn taken<level l>(d: u64, e: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>, q: (u64, u64, u64, bool)) -> bool
+    where l >= 1, logic l
+    requires own { S.Answer d 0 0 a j p }
+    requires other { S.Answer e 0 0 a j (Ok q) }
+    requires words { S.Exact e 0 0 a j (Ok q) }
+    ensures published { result ≡ true → P.Answer d 0 0 a j (Ok q) × P.Exact d 0 0 a j (Ok q) }
+    ensures refused { result ≡ true → S.Exact d 0 0 a j (Ok q) → ⊥ }
+{
+    if let Err(Error::InvalidInput) = p {
+        return false;
+    }
+    let rate = if q.3 { minus(decode(j)) } else { decode(j) };
+    let phases = (q.0, q.1, q.2);
+    if !saves(phases, &bound(p)) {
+        return false;
+    }
+    closes(&decode(d), &decode(e), &decode(0), &decode(a), &rate, phases)
+}
+
+/// WRONG. A move from rest to rest over d, answered with the one over another displacement e. The least time jumps nowhere
+/// for such moves. The answer comes with whether the tests of commit 6394ac6 take it. Then it met all of its clauses, and
+/// `refused` says that it does not meet the present ones.
+#[total]
+pub fn elsewhere<level l>(d: u64, e: u64, a: u64, j: u64) -> (bool, (u64, u64, u64, bool))
+    where l >= 1, logic l
+    ensures published { result.0 ≡ true → P.Answer d 0 0 a j (Ok result.1) × P.Exact d 0 0 a j (Ok result.1) }
+    ensures refused { result.0 ≡ true → S.Exact d 0 0 a j (Ok result.1) → ⊥ }
+{
+    let p = fastest(d, 0, 0, a, j);
+    match fastest(e, 0, 0, a, j) {
+        Ok(q) => (taken(d, e, a, j, p, q), q),
+        Err(_) => (false, (0, 0, 0, false)),
+    }
+}
+
+// The examples of the review of commit 6394ac6. Each profile is the answer for e.
+#[test]
+fn the_wrong_way() {
+    // d = 1e-14 with v_max = 5e8 and a_max = 1, and e = -1e-15.
+    let q = elsewhere(4397347889687374747, (-1e-15f64).to_bits(), 4737168216739020800, 4607182418800017408);
+    assert!(matches!(q, (true, (_, 0, _, true))));
+}
+
+#[test]
+fn a_tenth_of_the_way() {
+    // The same with e = 1e-15.
+    let q = elsewhere(4397347889687374747, 1e-15f64.to_bits(), 4737168216739020800, 4607182418800017408);
+    assert!(matches!(q, (true, (_, 0, _, false))));
+}
+
+#[test]
+fn half_of_the_way() {
+    // d = 6e-6 with v_max = 9.99e8 and a_max = 1e-6, and e = 3e-6: 3.46 s instead of 4.9 s.
+    let q = elsewhere(6e-6f64.to_bits(), 3e-6f64.to_bits(), 9.99e8f64.to_bits(), 1e-6f64.to_bits());
+    assert!(matches!(q, (true, (_, 0, _, false))));
+}
+
+#[test]
+fn no_motion() {
+    // d = 2^-1042 with v_max = 9.99e8 and a_max = 1, and e = 0.
+    let q = elsewhere(4294967296, 0, 9.99e8f64.to_bits(), 4607182418800017408);
+    assert!(matches!(q, (true, (0, 0, 0, _))));
+}

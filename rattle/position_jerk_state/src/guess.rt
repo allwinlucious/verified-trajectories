@@ -328,7 +328,7 @@ pub fn guesses(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> (u64, u64, u
 /// The displacement to answer for: d, or where d lies just past the jump of the least time, the word of one a rounding
 /// error away, on the side where the direct ramp is near.
 #[total]
-pub fn aside(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> u64 {
+pub fn aside(d: u64, from: u64, to: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> u64 {
     let v0 = f64::from_bits(v0);
     let vf = f64::from_bits(vf);
     let up = v0 > 0.0 && vf > 0.0;
@@ -339,14 +339,17 @@ pub fn aside(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> u64 {
     let a = f64::from_bits(a);
     let j = (f64::from_bits(j), 0.0);
     let l = Caps { a: (a, 0.0), aa: two_prod(a, a), j, rj: root(j) };
-    // The direct ramp takes t and covers the mean velocity times t. The end tolerance is 8·2⁻⁵² v t.
+    // The direct ramp takes t and covers the mean velocity times t. 
     let gap = if v0 <= vf { two_sum(vf, -v0) } else { two_sum(v0, -vf) };
     let t = ramp_time(gap, (0.0, 0.0), gap, &l);
     let short = sub(mul(two_sum(0.5 * v0, 0.5 * vf), t), (x, 0.0)).0;
     let short = if up { short } else { -short };
-    let most = 1.7763568394002505e-15 * (f64::from_bits(v) * t.0);
-    if short > 0.0 && short < 0.75 * most {
-        (if up { x + 0.75 * most } else { x - 0.75 * most }).to_bits()
+    // The end tolerance 8·2⁻⁵² v t, and 2⁻⁵⁰ of the size of the move.
+    let room = 1.7763568394002505e-15 * (f64::from_bits(v) * t.0);
+    let own = 8.881784197001252e-16 * ((v0 + vf).abs() * t.0 + f64::from_bits(from).abs() + f64::from_bits(to).abs());
+    let most = if own < room { own } else { room };
+    if short > 0.0 && short < 0.8 * most {
+        (if up { x + 0.875 * most } else { x - 0.875 * most }).to_bits()
     } else {
         d
     }

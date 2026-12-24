@@ -293,32 +293,49 @@ For every profile, driven phase by phase from the exact start state in real arit
 
   and T = 0 when T* = 0, so for identical states. The absolute term allows underflow in scaled time. Neither
   term can be halved: [`tests/range_test.py`](../tests/range_test.py) has a witness for each. Near a jump this holds
-  for a displacement within the tolerance, as follows.
+  for a displacement a rounding error away, as follows.
 
 ### Near a jump of `T*`
 
-`T*` jumps where the least root of an envelope disappears, for example at the displacement of the direct motion
-between two states that move the same way. A target computed in binary64 often lies a rounding error on the far
-side of the jump. The least motion for exactly that target is then a long detour, although a short motion ends
-closer to the target than the error bound above allows anyway. So the choice of side has a tolerance, the end
-tolerance that this spec already states, `2⁻⁴³ V (T + 2⁻¹⁰²²/J)`; no other bound changes (owner's decision,
-2026-12-24).
+The **direct motion** is the quickest one between the two end states, wherever it leads. With a little more time than that,
+the motion that goes furthest can go less far: a car that rolls backwards all the way loses ground while it waits. Then no
+motion just longer than the direct one reaches a `D` beyond the end of the direct one, and `T*` jumps there. A target
+computed in binary64 often lies a rounding error on the far side of the jump. The least motion for exactly that
+target is then a long detour, although a short motion ends a rounding error away. So there, and only there, a
+rounding error of the target is allowed. No other bound changes (owner's decision, 2026-12-24).
 
 Write `T*(D)` for the least time at `D`. A returned profile of duration `T` satisfies one of:
 
 1. **Exact:** `T*(D) ≤ 7e3` and `T` is accurate as above to `T*(D)`.
-2. **Nearby:** there is an `e` with `|e − D|` at most the end tolerance such that `T*(e) ≤ 7e3`, `T` is accurate
-   as above to `T*(e)`, and every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
+2. **Nearby:** `T*(e) ≤ 7e3` and `T` is accurate as above to `T*(e)` for an `e` with all of these properties:
+   - **Jump.** The least time jumps at the end of the direct motion, between `e` and `D`. In one of the two directions
+     (`D`, velocities and accelerations with their signs, or all negated), `D` lies strictly beyond the end of the direct motion, `e` does not,
+     and more time loses ground there: with the peak `p = min(A, √(J (vf − v0) + (a0² + af²)/2))` of the direct motion,
+     `2 J vf + af² < p af`, or for `af = a0 = 0` simply `vf < 0`. This is for a direct motion that ends without a last ramp up from below 0 and
+     whose peak is not below `a0`; one that slows down is read backwards in time, which swaps the states and negates their accelerations. The exact
+     form is `jumps` in [Jump.antt](../rattle/position_jerk_general/specs/Jump.antt).
+   - **Rounding.** `|e − D| ≤ 2⁻⁵⁰ ((|v0| + |vf|) T + |D|)`. When `D` is the difference of two positions, `|p0| + |pf|` replaces `|D|`.
+     No limit is in this bound.
+   - **End.** `|e − D|` is at most the end tolerance above, and the profile ends within that tolerance of `D`, not only of `e`.
+   - **Gain.** Every motion for `D` itself takes at least `(1 + 2⁻¹⁰) T`.
 
-In both cases the profile ends within the end tolerance of `D`, not only of `e`, and `T` is never above the least
-time for `D` by more than the accuracy in 1. The last condition of 2 keeps the exact answer wherever less than 0.1
-% of the time is at stake, so also where `T*` is only steep. `ErrorTrajectoryDuration` still implies `T*(D) >
-7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+Everywhere else `e = D`. In particular no other target is ever allowed between ends at rest. For a state that is a rounding
+error past the target, where the short motion takes almost no time, the exact answer, the long way round, usually stays, because the end tolerance
+is almost 0. `T*` also jumps where its least motion has a pause or starts at a later level (see [Method](#method)). There too the exact
+answer stays, though it can take many times as long: 34 of 12,000 random targets next to a direct motion. That `T*` jumps
+wherever `jumps` holds was checked numerically and is not a theorem here. **Gain** is one, so every nearby answer does save that time.
+
+`T` is never above the least time for `D` by more than the accuracy in 1. `ErrorTrajectoryDuration` still implies
+`T*(D) > 7e3`, but such an input can also get a nearby answer of at most `7e3 s`.
+
+**Why the jump and the size are named.** The first version of this section, of the same day, asked only for **End** and
+**Gain**, and said that **Gain** keeps the exact answer wherever `T*` is only steep. That was false. The end tolerance grows
+with the limit, so for a small move under a large limit it is larger than the whole move, and between ends at rest
+`T*` falls to 0 with the distance. A motion the wrong way, one that stops half-way and no motion at all met that
+contract. [`tests/attacks/`](../tests/attacks/) keeps these programs, with a proof that the clauses above refuse them.
 
 The solver tries a nearby `e` where a floating-point estimate places the input next to a jump, and decides
-everything else by exact comparisons. That it finds every nearby answer is tested, not proved. The tolerance is
-proportional to the duration: for a state that is a rounding error past the target, where the short motion takes
-almost no time, it is almost zero, and the exact answer, the long way round, stays.
+everything else by exact comparisons. That it finds every nearby answer is tested, not proved.
 
 **The answer word by word, near a jump.** The errors against the motion's own speeds and the function `solve`, both described below, hold for one number `e`: `D` itself, or a nearby `e` as in 2.
 So a nearby answer is fixed word by word too: as the answer for its `e`. Claimed for `D` alone they would be false

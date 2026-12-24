@@ -28,9 +28,16 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   (`IsLeast`, over the reals), and is at most 7000 s. The time `T` of the row satisfies `|T − T*| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J`, and it
   is 0 when `T*` is, so for a state that is already the target. `T` itself can pass 7000 s by this rounding, about
   1.6e-12 s.
-* **`Nearby`.** The row is `Exact` for a displacement `e` within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` of the one asked
-  for, and every motion for the one asked for takes at least `(1 + 2⁻¹⁰) T`. `Safe` still speaks of the displacement
-  asked for. When the least time for that one is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
+* **`Nearby`.** The row is `Exact` for a displacement `e` other than the one asked for, `d`. [`Aside`](specs/Contract.antt)
+  allows that only where all of this holds:
+  - `T*` jumps between the two, at the end of the direct motion, with `d` strictly beyond that end and `e` not
+    ([`jumps`](specs/Jump.antt), decided by the solver's own exact tests);
+  - `|e − d| ≤ 2⁻⁵⁰ ((|v0| + |vf|) T + P)`, a rounding error of the move itself. `P` is `|d|` for `fastest` and `|p0| + |pf|`
+    for `fastest_between`. No limit is in it;
+  - `|e − d|` is within the end tolerance `2⁻⁴³ V (T + 2⁻¹⁰²²/J)` too;
+  - every motion for `d` takes at least `(1 + 2⁻¹⁰) T`.
+
+  From rest to rest `T*` has no such jump, so there `e` is `d`. `Safe` still speaks of `d`. When the least time for `d` is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
 
 `Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
 ([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
@@ -85,18 +92,28 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
 
 ### Next to a jump
 
-`T*` jumps where the target passes the furthest point of a short motion, often by a rounding error. The spec then
-allows the short motion ("Near a jump of `T*`"). [`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then
-estimates in floating point whether a jump lies within the end tolerance, and where. Only if it does, the exact solver
-runs a second time for a displacement just past the jump, and [`near.rt`](src/near.rt) decides with exact numbers
-whether that row counts: its end and `e` are within the tolerance of the target, and its time plus 2⁻⁹ of it is
-below the time of the first answer, or below 7000 s if there is none. Otherwise the first answer stays. `Near.accepted` proves
-that these tests are enough.
+The direct motion is the quickest one between the two end states, wherever it leads: the first level, `-f`, of either
+direction. If the area falls with the level there, the motion that goes furthest goes less far with a little more
+time. A target just beyond the end of the direct motion then needs a detour, and `T*` jumps. Rounding the inputs can
+put a target on either side. The spec allows the direct motion for a target beyond its end by a rounding error ("Near a
+jump of `T*`").
 
-The estimate is not proved, so a nearby answer can be missed. In 115,131 cases aimed at the switches, 4,735 got one and
-15 jumps were missed, most of them with subnormal numbers. An ordinary call takes some 2 % longer than without the
-estimate, and one that solves twice takes about twice as long. Without a first answer the short motion also has to take
-less than about 6986 s, because only `T* > 7000 s` is known then.
+The area `A` changes with the level `y` at the rate `(p + y)(2m + p y)/p`, with `m = r + y²` and the peak `p`, which is `a` when it is
+held and else `sqrt(r − l + y²)`. So it falls after the level `-f` when `2(r + f²) < p f` (`falls` in [`Jump.antt`](specs/Jump.antt)).
+
+[`check.rt`](src/check.rt) first solves the exact problem. `guess::aside` then estimates in floating point whether the target lies
+just beyond the end of a direct motion, and how far. Only if it does, the exact solver runs a second time, for a
+displacement `e` on the near side. The row for `e` counts if exact tests pass: `jumps`, the size of `e − d` (`near::beside`), its
+end within the tolerance of the target (`near::closes`), and its time plus 2⁻⁹ of it below the time of the first answer, or
+below 7000 s if there is none (`near::saves`). Otherwise the first answer stays. `Near.accepted` proves that these tests are
+enough.
+
+Three kinds of target get the exact answer, though a shorter motion ends a rounding error away:
+
+* The estimate is not proved, so it can miss a jump.
+* `T*` also jumps after a pause in the feasible times. The rule leaves these jumps out. One case is a direct motion that starts at
+  the level `sqrt(hollow)`, because the level `-f` is no motion (`low_start` fails).
+* Without a first answer the direct motion has to take less than about 6986 s, because only `T* > 7000 s` is known then.
 
 ### Enclosures first
 
@@ -185,7 +202,7 @@ roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in 
 
 The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
 spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds,
-but a [nearby answer](#next-to-a-jump) can use up the whole bound on the position;
+but a [nearby answer](#next-to-a-jump) also misses the position by `e − d`, which can reach the bound when the positions are large;
 the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
 
 ```sh

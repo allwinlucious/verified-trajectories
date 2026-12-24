@@ -3,6 +3,8 @@
 // The exact tests of an answer for a displacement e next to the one that was asked for, d.
 // The spec, "Near a jump of T*", says what they are for.
 
+use crate::motion::d0_cmp;
+use ramps::jump::rounding;
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
 
 // The displacement of the seven phases, from the velocity b.
@@ -70,22 +72,56 @@ fn jerk(down: bool, j: u64) -> D
     if down { minus(decode(j)) } else { decode(j) }
 }
 
-/// Whether the profile ends within the tolerance of d, and e lies within it. Never for d = 0.
+// Whether the least time jumps between e and d.
 #[total]
-pub fn closes(d: u64, e: u64, v0: u64, v: u64, j: u64, p: (u64, u64, u64, u64, u64, bool)) -> bool
-    ensures { result ≡ true → specs.Closes d e v0 v j p }
+fn jumps(d: &D, e: &D, v0: &D, vf: &D, a: &D, j: &D) -> bool
+    requires {
+        (d.now.1 ≤ 1074) × (e.now.1 ≤ 1074) × (v0.now.1 ≤ 1074) × (vf.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074)
+    }
+    ensures { result ≡ true → specs.Jump d.now.0 e.now.0 v0.now.0 vf.now.0 a.now.0 j.now.0 }
+{
+    let zero = constant(0, 0);
+    if at_most(a, &zero) {
+        return false;
+    }
+    if at_most(j, &zero) {
+        return false;
+    }
+    let x = d0_cmp(d, v0, vf, a, j);
+    let y = d0_cmp(e, v0, vf, a, j);
+    if at_most(v0, &zero) {
+        !at_most(&zero, v0) && !at_most(&zero, vf) && !x.0 && y.0
+    } else {
+        !at_most(vf, &zero) && !x.1 && y.1
+    }
+}
+
+/// Whether the profile p, an answer for e, may stand for d: it ends within the tolerance of d, e lies within it, the least
+/// time jumps between the two, and their distance is a rounding error. Never for d = 0.
+#[total]
+pub fn closes(d: u64, e: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, o: &D, p: (u64, u64, u64, u64, u64, bool)) -> bool
+    requires { o.now.1 ≤ 2148 }
+    ensures { result ≡ true → specs.Closes o.now.0 d e v0 vf v a j p }
 {
     let d = decode(d);
     let zero = constant(0, 0);
     if at_most(&d, &zero) && at_most(&zero, &d) {
         return false;
     }
-    let most = room(&decode(v), &duration(p));
+    let t = duration(p);
+    let most = room(&decode(v), &t);
     let end = reach(&decode(v0), &jerk(p.5, j), &decode(p.0), &decode(p.1), &decode(p.2), &decode(p.3), &decode(p.4));
     if !apart(&end, &d, &most) {
         return false;
     }
-    apart(&decode(e), &d, &most)
+    let e = decode(e);
+    if !apart(&e, &d, &most) {
+        return false;
+    }
+    if !jumps(&d, &e, &decode(v0), &decode(vf), &decode(a), &decode(j)) {
+        return false;
+    }
+    rounding(&d, &e, &decode(v0), &decode(vf), &t, o)
 }
 
 /// Whether the profile takes less time than `bound` by more than its rounding and 2⁻¹⁰ of its own.

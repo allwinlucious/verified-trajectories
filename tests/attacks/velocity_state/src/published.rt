@@ -1,0 +1,68 @@
+#![dialect(Rattle)]
+
+// The test of an answer for a velocity change e next to the one that was asked for, d, as it was at commit 6394ac6.
+
+use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
+
+ghost { from Rattle.ramps.specs use reach, Room, Within2 };
+ghost { from Rattle.attack_velocity_state.specs.Published use Closes };
+
+// Where the phases r, h, s with the rates k, 0, -k end, from the value b.
+#[total]
+fn reach(b: &D, k: &D, r: &D, h: &D, s: &D) -> D
+    requires { (b.now.1 ≤ 1074) × (k.now.1 ≤ 1074) × (r.now.1 ≤ 1074) × (h.now.1 ≤ 1074) × (s.now.1 ≤ 1074) }
+    ensures { result.0 ≡ reach b.now.0 k.now.0 r.now.0 h.now.0 s.now.0 }
+    ensures size { result.1 ≤ 30000 }
+{
+    let p = plus(b, &times(k, r));
+    let f = sub(&p, &times(k, s));
+    let ramps = plus(&times(&plus(b, &p), r), &times(&plus(&p, &f), s));
+    plus(&times(&ramps, &constant(1, 1)), &times(&p, h))
+}
+
+// The end tolerance of the specs for the limit a and the duration t.
+#[total]
+fn room(a: &D, t: &D) -> D
+    requires { (a.now.1 ≤ 1074) × (t.now.1 ≤ 3222) }
+    ensures { Room a.now.0 t.now.0 result.0 }
+    ensures size { result.1 ≤ 8000 }
+{
+    let one = constant(1, 0);
+    let span = times(&constant(4, 52), &times(a, t));
+    if at_most(a, &one) {
+        plus(&span, &times(&constant(8, 1074), &one))
+    } else {
+        plus(&span, &times(&constant(8, 1074), a))
+    }
+}
+
+#[total]
+fn apart(x: &D, y: &D, most: &D) -> bool
+    requires { (x.now.1 ≤ 30000) × (y.now.1 ≤ 30000) × (most.now.1 ≤ 30000) }
+    ensures { result ≡ true → Within2 x.now.0 y.now.0 most.now.0 }
+{
+    if !at_most(&sub(x, y), most) {
+        return false;
+    }
+    at_most(&sub(y, x), most)
+}
+
+/// Whether the phases end within the tolerance of d, and e lies within it. Never for d = 0.
+#[total]
+pub fn closes(d: &D, e: &D, b: &D, a: &D, k: &D, p: (u64, u64, u64)) -> bool
+    requires { (d.now.1 ≤ 2148) × (e.now.1 ≤ 4000) × (b.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (k.now.1 ≤ 1074) }
+    ensures { result ≡ true → Closes d.now.0 e.now.0 b.now.0 a.now.0 k.now.0 p }
+{
+    let zero = constant(0, 0);
+    if at_most(d, &zero) && at_most(&zero, d) {
+        return false;
+    }
+    let r = decode(p.0);
+    let h = decode(p.1);
+    let s = decode(p.2);
+    let most = room(a, &plus(&plus(&r, &h), &s));
+    if !apart(&reach(b, k, &r, &h, &s), d, &most) {
+        return false;
+    }
+    apart(e, d, &most)
+}

@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
 from Rattle.velocity_state.specs.Motion use TooLong
-from Rattle.velocity_state.specs use F, face, Finite, Physical, value, Inputs, Max, Between, Answer, Profile, Exactly, ExactAt, PinnedAt, WordsAt
+from Rattle.velocity_state.specs use F, face, Finite, Physical, value, Inputs, Max, Between, Answer, Profile, Exactly, ExactAt, PinnedAt, WordsAt, scale
 from std.Logic use inl, inr
 from std.Path use subst, sym
 from Rattle.velocity_state.crate.proofs.Near use accepted, Rate
@@ -112,7 +112,7 @@ turned : (v0 vf : ℕ) → rat {R = ℝ} (value vf ⊟ value v0) ≡ F vf - F v0
 turned v0 vf = rat-sub _ _
 
 pub widen : (v0 b vf c a j : ℕ) → Inputs v0 b vf c a j → (r : Result (ℕ × ℕ × ℕ × Bool) check-Error)
-    → Between (value vf ⊟ value v0) b c a j r → Answer v0 b vf c a j r
+    → Between (scale v0 vf) (value vf ⊟ value v0) b c a j r → Answer v0 b vf c a j r
 widen v0 b vf c a j input (Ok p) done =
     (input, subst (λ d. Finite p.0 × Finite p.1 × Finite p.2 × Finite j
         × Physical (face p.3 d) (face p.3 (F b)) (face p.3 (F c)) (F a) (F j) (F p.0) (F p.1) (F p.2)) (turned v0 vf) done.0, done.1)
@@ -131,29 +131,29 @@ check-fastest-returns-clause-optimal k =
       k.finite.ensures.value k.if-not-finite.is, k.finite-3.ensures.value k.if-not-finite-3.is) in
     let d : k.sub.result.0 ≡ value a.vf ⊟ value a.v0 = rw (k.sub.ensures.value, k.decode.ensures.value, k.decode-2.ensures.value) refl in
     widen a.v0 a.a0 a.vf a.af a.a a.j input k.between.result
-      (subst (λ x. Between x a.a0 a.af a.a a.j k.between.result) d k.between.ensures.fits)
+      (subst (λ x. Between (scale a.v0 a.vf) x a.a0 a.af a.a a.j k.between.result) d k.between.ensures.fits)
 
 pub check-fastest-returns-clause-exact {𝓁} : check-fastest-returns-clause-exact-goal {𝓁}
 check-fastest-returns-clause-exact k =
     let a = k.args in
     let d : k.sub.result.0 ≡ value a.vf ⊟ value a.v0 = rw (k.sub.ensures.value, k.decode.ensures.value, k.decode-2.ensures.value) refl in
-    subst (λ x. WordsAt x a.a0 a.af a.a a.j k.between.result) d k.between.ensures.exact
+    subst (λ x. WordsAt (scale a.v0 a.vf) x a.a0 a.af a.a a.j k.between.result) d k.between.ensures.exact
 
 -- Without a tolerance the promise is the stronger one.
-pub plain : (d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → Between d b c a j r
-plain d b c a j (Ok p) done = (done.0, inl done.1)
-plain d b c a j (Err InvalidInput) bad = bad
-plain d b c a j (Err TrajectoryDuration) long = long
+pub plain : (o d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → Between o d b c a j r
+plain o d b c a j (Ok p) done = (done.0, inl done.1)
+plain o d b c a j (Err InvalidInput) bad = bad
+plain o d b c a j (Err TrajectoryDuration) long = long
 
 -- The exact answer stands for d itself.
-pub kept : (d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → ExactAt d b c a j r → PinnedAt d b c a j r → WordsAt d b c a j r
-kept d b c a j (Ok p) done exact pin = (d, inl refl, done.1, exact, pin)
-kept d b c a j (Err _) _ exact pin = record { lower = tt }
+pub kept : (o d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → ExactAt d b c a j r → PinnedAt d b c a j r → WordsAt o d b c a j r
+kept o d b c a j (Ok p) done exact pin = (d, inl refl, done.1, exact, pin)
+kept o d b c a j (Err _) _ exact pin = record { lower = tt }
 
 pub check-nearby-returns-clause-fits {𝓁} : check-nearby-returns-clause-fits-goal {𝓁}
 check-nearby-returns-clause-fits k =
     let a = k.args in
-    let same = plain a.d.now.0 a.a0 a.af a.a a.j a.p k.requires.fits in
+    let same = plain (scale a.from a.to) a.d.now.0 a.a0 a.af a.a a.j a.p k.requires.fits in
     elim k.match-exactly.branch [
       | inl w ↦ elim w.after-if-saves.branch [
           | inl s ↦
@@ -162,10 +162,12 @@ check-nearby-returns-clause-fits k =
               | inl f ↦ inl (f.if-q.is, rw (f.rate-is, f.minus-rate.ensures.value, f.decode-then-q.ensures.value) refl)
               | inr f ↦ inr (f.if-q.is, rw (f.rate-is, f.decode-rate.ensures.value) refl)
             ] in
-            let close : Closes a.d.now.0 k.if-up.e.0 (value a.a0) (value a.a) w.if-q.rate.0 (q.0, q.1, q.2) = rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value)
+            let close : Closes a.d.now.0 k.if-up.e.0 (value a.a0) (value a.af) (value a.a) (value a.j) w.if-q.rate.0 (scale a.from a.to) (q.0, q.1, q.2) =
+              rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value, ← s.decode-then-saves-3.ensures.value,
+                  ← s.decode-then-saves-4.ensures.value, ← s.scale.ensures.value)
               (s.closes.ensures.value s.if-closes.is) in
             let there : Exactly k.if-up.e.0 a.a0 a.af a.a a.j (Ok q) = subst (λ x. Exactly k.if-up.e.0 a.a0 a.af a.a a.j x) w.in-Ok.is k.exactly.ensures.fits in
-            let done = accepted a.d.now.0 k.if-up.e.0 a.a0 a.af a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
+            let done = accepted (scale a.from a.to) a.d.now.0 k.if-up.e.0 a.a0 a.af a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
               rate k.requires.fits w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) close
               there in
             rw (w.value-is, s.value-is) (done.0, inr (k.if-up.e.0, done.1, there.1))
@@ -177,7 +179,7 @@ check-nearby-returns-clause-fits k =
 pub check-nearby-returns-clause-exact {𝓁} : check-nearby-returns-clause-exact-goal {𝓁}
 check-nearby-returns-clause-exact k =
     let a = k.args in
-    let same = kept a.d.now.0 a.a0 a.af a.a a.j a.p k.requires.fits k.requires.exact k.requires.pinned in
+    let same = kept (scale a.from a.to) a.d.now.0 a.a0 a.af a.a a.j a.p k.requires.fits k.requires.exact k.requires.pinned in
     elim k.match-exactly.branch [
       | inl w ↦ elim w.after-if-saves.branch [
           | inl s ↦
@@ -186,10 +188,12 @@ check-nearby-returns-clause-exact k =
               | inl f ↦ inl (f.if-q.is, rw (f.rate-is, f.minus-rate.ensures.value, f.decode-then-q.ensures.value) refl)
               | inr f ↦ inr (f.if-q.is, rw (f.rate-is, f.decode-rate.ensures.value) refl)
             ] in
-            let close : Closes a.d.now.0 k.if-up.e.0 (value a.a0) (value a.a) w.if-q.rate.0 (q.0, q.1, q.2) = rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value)
+            let close : Closes a.d.now.0 k.if-up.e.0 (value a.a0) (value a.af) (value a.a) (value a.j) w.if-q.rate.0 (scale a.from a.to) (q.0, q.1, q.2) =
+              rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value, ← s.decode-then-saves-3.ensures.value,
+                  ← s.decode-then-saves-4.ensures.value, ← s.scale.ensures.value)
               (s.closes.ensures.value s.if-closes.is) in
             let there : Exactly k.if-up.e.0 a.a0 a.af a.a a.j (Ok q) = subst (λ x. Exactly k.if-up.e.0 a.a0 a.af a.a a.j x) w.in-Ok.is k.exactly.ensures.fits in
-            let done = accepted a.d.now.0 k.if-up.e.0 a.a0 a.af a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
+            let done = accepted (scale a.from a.to) a.d.now.0 k.if-up.e.0 a.a0 a.af a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
               rate k.requires.fits w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) close
               there in
             rw (w.value-is, s.value-is) (k.if-up.e.0, inr done.1, there.1,
@@ -204,7 +208,7 @@ pub check-between-returns-clause-fits {𝓁} : check-between-returns-clause-fits
 check-between-returns-clause-fits k =
     let a = k.args in
     elim k.if-aside-eq0.branch [
-      | inl w ↦ rw w.value-is (plain a.d.now.0 a.a0 a.af a.a a.j k.exactly-p.result k.exactly-p.ensures.fits)
+      | inl w ↦ rw w.value-is (plain (scale a.from a.to) a.d.now.0 a.a0 a.af a.a a.j k.exactly-p.result k.exactly-p.ensures.fits)
       | inr w ↦ rw w.value-is w.nearby.ensures.fits
     ]
 
@@ -212,6 +216,6 @@ pub check-between-returns-clause-exact {𝓁} : check-between-returns-clause-exa
 check-between-returns-clause-exact k =
     let a = k.args in
     elim k.if-aside-eq0.branch [
-      | inl w ↦ rw w.value-is (kept a.d.now.0 a.a0 a.af a.a a.j k.exactly-p.result k.exactly-p.ensures.fits k.exactly-p.ensures.exact k.exactly-p.ensures.pinned)
+      | inl w ↦ rw w.value-is (kept (scale a.from a.to) a.d.now.0 a.a0 a.af a.a a.j k.exactly-p.result k.exactly-p.ensures.fits k.exactly-p.ensures.exact k.exactly-p.ensures.pinned)
       | inr w ↦ rw w.value-is w.nearby.ensures.exact
     ]

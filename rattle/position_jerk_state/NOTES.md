@@ -75,10 +75,14 @@ detour. The spec lets the solver answer for a displacement `e` within the end to
 0.1` takes 2 s this way, and 6.24 s without it.
 
 `exactly` in [check.rt](src/check.rt) is the solver without the tolerance. `fastest` returns its answer unless `aside` in
-[guess.rt](src/guess.rt) estimates that the displacement `d` lies past the jump by less than 3/4 of the tolerance, with
-both velocities of the same sign. Then `nearby` also solves for `e`, a binary64 number 3/4 of the tolerance from `d` across
+[guess.rt](src/guess.rt) estimates that the displacement `d` lies past the jump by less than 4/5 of the smaller bound below,
+with both velocities of the same sign. Then `nearby` also solves for `e`, a binary64 number 7/8 of that bound from `d` across
 the jump. It takes that answer only if the exact tests of [near.rt](src/near.rt) pass:
 
+* The direct ramp's displacement `D₀` lies between `d` and `e` (`Jump`): the exact comparison `d0_cmp` puts `d` strictly past it
+  and `e` not.
+* `e` is a rounding error of the move itself away, at most `2⁻⁵⁰ ((|v0| + |vf|) t + |from| + |to|)` (`Rounding`). `between` takes
+  the two positions for this, and `fastest` is the move from 0 to `d`.
 * The phases end within the tolerance of `d`, `e` lies within it, and `d` is not 0.
 * The time `t` satisfies `t(1 + 2⁻⁹) + 2⁻¹⁰⁰⁰ ≤ b`, where `b` is the time of the exact answer for `d`, or 7000 s if that
   is a refusal.
@@ -190,9 +194,8 @@ ulps about 10³²⁴.
 long-reversal example `pjstate 1 -1000000 -1000000 1000000 1e-6 1e-6`, which missed by 181, is now refused for its
 duration.
 
-**The answers next to a jump** (2026-12-24, native x86-64). Against the binary without the tolerance, 440,000 cases of
-`tests/stress.py` gave 438,404 identical rows and 1,596 nearby answers, and 110,000 cases aimed at the jump gave 62,175
-identical rows and 47,825 nearby answers. The checker accepts each of them by the spec's rule. An ordinary case takes as
-long as before (13 to 14 µs). Some short motions next to a jump still get the detour: those past it by more than 3/4 of the
-tolerance, those with `d = 0`, and very short ramps, where a displacement 3/4 of the tolerance away takes a longer motion
-itself.
+**The answers next to a jump** (2026-12-24, native x86-64). Three aimed runs of `tests/stress_states.py` accepted 15,212 nearby
+answers in 259,049 cases by the rule of the spec, and refused no row. In its `jump` mode, targets as a replanning
+controller gives them, 58,536 of 113,871 cases lie past the jump, and Ruckig, which ends next to the target there, is quicker in 27.
+Those keep the detour: past the jump by more than 4/5 of the smaller bound, or with a very short ramp, where a displacement
+that far away takes a longer motion itself.

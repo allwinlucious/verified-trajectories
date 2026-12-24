@@ -401,9 +401,9 @@ and a profile only when it is at most 7000 s, but for the tolerance below.
 same attained minimum as in `VelocityState1D.fastest_isLeast`.
 
 The minimum jumps where the direct ramp stops reaching the target. `NearbyAt`
-is the answer allowed there: the attained minimum for a velocity change `e` within the
-end tolerance of the asked `d`, where every motion for `d` itself takes longer
-by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
+is the answer allowed there: the attained minimum for a velocity change `e` on the near side
+of the jump, a rounding error of the move itself from the asked `d`, where every motion
+for `d` itself takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
 [lean/Trajectories/VelocityState1D.lean:442-444](../lean/Trajectories/VelocityState1D.lean#L442-L444)
 
@@ -437,7 +437,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/velocity_state/specs/Lib.antt:40-60](../rattle/velocity_state/specs/Lib.antt#L40-L60)
+[rattle/velocity_state/specs/Lib.antt:40-62](../rattle/velocity_state/specs/Lib.antt#L40-L62)
 
 ```antt
 -- The duration is the least one, up to rounding.
@@ -445,25 +445,27 @@ abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
     Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 
--- The change e lies within the end tolerance of d, and every motion over d itself takes longer
--- than p by 2⁻¹⁰ of its duration.
-abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside d e v0 vf a j p =
+-- The change e may stand for d only across a jump of the least time (`Jump`), a rounding error of the move itself away
+-- (`Rounding`, with o the size of its two ends), and within the end tolerance of d. And every motion over d itself takes
+-- longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
     let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
-    (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    Jump d e (value v0) (value vf) (value j) × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
+    × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
     × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
 
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf a j p = (e : ℚ) × Aside d e v0 vf a j p × LeastAt e v0 vf a j p
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf a j p = (e : ℚ) × Aside o d e v0 vf a j p × LeastAt e v0 vf a j p
 
-abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+abbrev pub FastestAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt o d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt o d v0 vf a j p
 
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest v0 a0 vf af a j p = FastestAt (value vf ⊟ value v0) a0 af a j p
+Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:108-112](../rattle/velocity_state/src/check.rt#L108-L112)
+[rattle/velocity_state/src/check.rt:110-114](../rattle/velocity_state/src/check.rt#L110-L114)
 
 ```rt
 #[total]
@@ -496,9 +498,9 @@ profile only when the minimum is at most 7000 s, but for the tolerance below.
 profile with the attained minimum of `PositionJerkState1D.fastest_isLeast`.
 
 The minimum jumps where the direct ramp stops reaching the target. `NearbyAt`
-is the answer allowed there: the attained minimum for a displacement `e` within the
-end tolerance of the asked `d`, where every motion for `d` itself takes longer
-by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
+is the answer allowed there: the attained minimum for a displacement `e` on the near side
+of the jump, a rounding error of the move itself from the asked `d`, where every motion
+for `d` itself takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
 AnTT proves attainment and the lower bound itself: `Optimum.antt` gives the
 two-ramp profile with a cruise and shows that no admissible motion is shorter,
@@ -545,7 +547,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (4 // (2 ^ 1074))
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:67-85](../rattle/position_jerk_state/specs/Lib.antt#L67-L85)
+[rattle/position_jerk_state/specs/Lib.antt:68-107](../rattle/position_jerk_state/specs/Lib.antt#L68-L107)
 
 ```antt
 -- The duration is the least one, up to rounding.
@@ -554,37 +556,59 @@ ExactAt d v0 vf v a j p =
     Optimal (rat d) (F v0) (F vf) (F v) (F a) (F j)
         (F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4)
 
--- The displacement e lies within the end tolerance of d, and every motion over d itself takes longer
--- than p by 2⁻¹⁰ of its duration.
-abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside d e v0 vf v a j p =
+-- The S-curve ramp time over the reals, for a nonnegative velocity change.
+abbrev pub RT : ℚ → ℚ → ℚ → ℝ
+RT a j w = cond (qleb (j ⊠ w) (a ⊠ a))
+    (rat {R = ℝ} (2 // 1) ⊛ sqrt (rat {R = ℝ} (w ÷ j))) (rat {R = ℝ} ((w ÷ a) ⊞ (a ÷ j)))
+
+-- The displacement of the direct ramp from v0 to vf.
+abbrev pub D0real : ℚ → ℚ → ℚ → ℚ → ℝ
+D0real a j v0 vf =
+    rat {R = ℝ} ((v0 ⊞ vf) ÷ (2 // 1)) ⊛ RT a j ((Q.max v0 vf) ⊟ (Q.min v0 vf))
+
+-- The least time jumps between e and d. Where v0 and vf are both positive, a displacement just below that of the direct
+-- ramp needs a detour through velocities below both, and where both are negative, one just above it. So d lies past the
+-- direct ramp, on the side of the detours, and e on the ramp or on the other side.
+abbrev pub Jump : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Jump d e v0 vf a j =
+    ((Q.𝟘 ≺ v0) × (Q.𝟘 ≺ vf) × (rat {R = ℝ} d <ℝ D0real a j v0 vf) × (D0real a j v0 vf ≤ℝ rat {R = ℝ} e))
+    ⊎ ((v0 ≺ Q.𝟘) × (vf ≺ Q.𝟘) × (D0real a j v0 vf <ℝ rat {R = ℝ} d) × (rat {R = ℝ} e ≤ℝ D0real a j v0 vf))
+
+-- The displacement e may stand for d only across a jump of the least time (`Jump`), a rounding error of the move itself
+-- away (`Rounding`, with o the size of its two ends), and within the end tolerance of d. And every motion over d itself
+-- takes longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf v a j p =
     let t = F p.0 ⊡ F p.0 ⊡ F p.1 ⊡ F p.2 ⊡ F p.3 ⊡ F p.3 ⊡ F p.4 in
-    (m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    Jump d e (value v0) (value vf) (value a) (value j)
+    × Rounding d e (value v0) (value vf) (total p.0 p.1 p.2 p.3 p.4) o
+    × (m : ℚ) × Room (value v) (total p.0 p.1 p.2 p.3 p.4) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
     × ((u : ℝ) → Moves (rat d) (F v0) (F vf) (F v) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
 
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf v a j p = (e : ℚ) × Aside d e v0 vf v a j p × ExactAt e v0 vf v a j p
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf v a j p = (e : ℚ) × Aside o d e v0 vf v a j p × ExactAt e v0 vf v a j p
 
-abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf v a j p = ExactAt (value d) v0 vf v a j p ⊎ NearbyAt (value d) v0 vf v a j p
+abbrev pub Fastest : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Fastest o d v0 vf v a j p = ExactAt (value d) v0 vf v a j p ⊎ NearbyAt o (value d) v0 vf v a j p
 ```
 
-[rattle/position_jerk_state/specs/Lib.antt:348-351](../rattle/position_jerk_state/specs/Lib.antt#L348-L351)
+[rattle/position_jerk_state/specs/Lib.antt:361-364](../rattle/position_jerk_state/specs/Lib.antt#L361-L364)
 
 ```antt
-abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
-Answer d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × Fastest d v0 vf v a j p
-Answer d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
-Answer d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
+abbrev pub Answer : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Answer o d v0 vf v a j (Ok p) = Inputs d v0 vf v a j × Safe d v0 vf v a j p × Fastest o d v0 vf v a j p
+Answer o d v0 vf v a j (Err InvalidInput) = Lift (¬ (Inputs d v0 vf v a j))
+Answer o d v0 vf v a j (Err TrajectoryDuration) = Inputs d v0 vf v a j × Refused d v0 vf v a j
 ```
 
-[rattle/position_jerk_state/src/check.rt:129-132](../rattle/position_jerk_state/src/check.rt#L129-L132)
+[rattle/position_jerk_state/src/check.rt:144-148](../rattle/position_jerk_state/src/check.rt#L144-L148)
 
 ```rt
 pub fn fastest<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    ensures optimal { specs.Answer d v0 vf v a j result }
+    ensures optimal { specs.Answer (specs.scale 0 d) d v0 vf v a j result }
+    ensures rounded { specs.WordsAt (specs.scale 0 d) d v0 vf v a j result }
 ```
 
 ## position_state
@@ -607,9 +631,9 @@ and a profile only when it is at most 7000 s, but for the tolerance below.
 same attained minimum as in `PositionState1D.fastest_isLeast`.
 
 The minimum jumps where the direct ramp stops reaching the target. `NearbyAt`
-is the answer allowed there: the attained minimum for a displacement `e` within the
-end tolerance of the asked `d`, where every motion for `d` itself takes longer
-by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
+is the answer allowed there: the attained minimum for a displacement `e` on the near side
+of the jump, a rounding error of the move itself from the asked `d`, where every motion
+for `d` itself takes longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
 [lean/Trajectories/PositionState1D.lean:751-752](../lean/Trajectories/PositionState1D.lean#L751-L752)
 
@@ -642,7 +666,7 @@ abbrev pub Accurate : ℝ → ℝ → Type 0
 Accurate best t = abs (t - best) ≤ rat (1 // (2 ^ 52)) * best + rat (3 // (2 ^ 1074))
 ```
 
-[rattle/position_state/specs/Lib.antt:40-60](../rattle/position_state/specs/Lib.antt#L40-L60)
+[rattle/position_state/specs/Lib.antt:40-62](../rattle/position_state/specs/Lib.antt#L40-L62)
 
 ```antt
 -- The duration is the least one, up to rounding.
@@ -650,25 +674,27 @@ abbrev pub LeastAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 LeastAt d v0 vf a j p =
     Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
 
--- The displacement e lies within the end tolerance of d, and every motion over d itself takes longer
--- than p by 2⁻¹⁰ of its duration.
-abbrev pub Aside : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Aside d e v0 vf a j p =
+-- The displacement e may stand for d only across a jump of the least time (`Jump`), a rounding error of the move itself away
+-- (`Rounding`, with o the size of its two ends), and within the end tolerance of d. And every motion over d itself takes
+-- longer than p by 2⁻¹⁰ of its duration.
+abbrev pub Aside : ℚ → ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+Aside o d e v0 vf a j p =
     let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
-    (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    Jump d e (value v0) (value vf) (value j) × Rounding d e (value v0) (value vf) (span (p.0, p.1, p.2)) o
+    × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
     × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ⊑ u)
 
-abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-NearbyAt d v0 vf a j p = (e : ℚ) × Aside d e v0 vf a j p × LeastAt e v0 vf a j p
+abbrev pub NearbyAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt o d v0 vf a j p = (e : ℚ) × Aside o d e v0 vf a j p × LeastAt e v0 vf a j p
 
-abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+abbrev pub FastestAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt o d v0 vf a j p = LeastAt d v0 vf a j p ⊎ NearbyAt o d v0 vf a j p
 
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf a j p = FastestAt (value d) v0 vf a j p
+Fastest d v0 vf a j p = FastestAt (scale 0 d) (value d) v0 vf a j p
 ```
 
-[rattle/position_state/src/check.rt:108-112](../rattle/position_state/src/check.rt#L108-L112)
+[rattle/position_state/src/check.rt:111-115](../rattle/position_state/src/check.rt#L111-L115)
 
 ```rt
 #[total]
@@ -740,18 +766,18 @@ the attained minimum is above 7000 s, and a row only when it is at most
 
 `Exact` is the attained minimum of Lean's theorem. The minimum jumps where the
 least contact of an envelope disappears. `Nearby` is the answer allowed there:
-the attained minimum for a displacement `e` within the end tolerance of the
-asked `d`, where every motion for `d` itself takes longer by at least `2⁻¹⁰` of
-the returned time. Lean has no counterpart of it.
+the attained minimum for a displacement `e` on the near side of the jump, a rounding
+error of the move itself from the asked `d`, where every motion for `d` itself takes
+longer by at least `2⁻¹⁰` of the returned time. Lean has no counterpart of it.
 
-[rattle/position_jerk_general/specs/Lib.antt:83-91](../rattle/position_jerk_general/specs/Lib.antt#L83-L91)
+[rattle/position_jerk_general/specs/Lib.antt:85-93](../rattle/position_jerk_general/specs/Lib.antt#L85-L93)
 
 ```antt
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
 Answer d u b w f v a j (Ok p) =
     Inputs d u b w f v a j
     × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
-    × Fastest (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (value d) (scale 0 d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) p
 Answer d u b w f v a j (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j))
 Answer d u b w f v a j (Err TrajectoryDuration) =
     Inputs d u b w f v a j
@@ -765,7 +791,7 @@ the exact tests of the search decide whether this least time is at most t
 row. `Follows` drives the row's phases one after the other from the start
 and bounds acceleration and speed at every instant.
 
-[rattle/position_jerk_general/specs/Contract.antt:58-62](../rattle/position_jerk_general/specs/Contract.antt#L58-L62)
+[rattle/position_jerk_general/specs/Contract.antt:60-64](../rattle/position_jerk_general/specs/Contract.antt#L60-L64)
 
 ```antt
 abbrev pub Safe : (d u b w f v a j : ℝ) → Bool × Words → Type 1
@@ -775,7 +801,7 @@ Safe d u b w f v a j (t, row) =
       → Follows (v + slack * v) a (phases t row b f j i) 𝟘 u b (Arrives d w f v i (i * total t row b f)))
 ```
 
-[rattle/position_jerk_general/specs/Contract.antt:85-113](../rattle/position_jerk_general/specs/Contract.antt#L85-L113)
+[rattle/position_jerk_general/specs/Contract.antt:87-123](../rattle/position_jerk_general/specs/Contract.antt#L87-L123)
 
 ```antt
 -- 7000 s, above which a least time is refused.
@@ -789,27 +815,35 @@ Exact d u b w f v a j (t, row) =
     (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest) × Accurate j best (total t row b f)
     × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
 
--- The displacement e lies within the end tolerance of d, here times j, and every motion for d itself takes longer than
--- the row by 2⁻¹⁰ of the row's time.
-abbrev pub Aside : (d e u b w f v a j : ℝ) → Bool × Words → Type 1
-Aside d e u b w f v a j (t, row) =
-    let T = total t row b f in
-    (abs (j * e - j * d) ≤ slack * v * (T + rat (1 // (2 ^ 1022))))
-    × (𝟘 ≤ T) × ((s : ℝ) → Motion d u b w f v a j s → T + T * rat (1 // (2 ^ 10)) ≤ j * s)
+-- The displacement e may stand for d, which it does only where all of this holds.
+-- * The least time jumps between the two, at the end of the direct motion (`jumps`).
+-- * What lies between them is a rounding error of the move itself, whose positions are o large (`rounding`).
+-- * It is within the end tolerance too. This and the last are times j.
+-- * Every motion for d itself takes longer than the row by 2⁻¹⁰ of the row's time.
+abbrev pub Aside : (d e o u b w f v a j : ℚ) → Bool × Words → Type 1
+Aside d e o u b w f v a j (t, row) =
+    let T = total t row (real b) (real f) in
+    (jumps d e u b w f a j ≡ true)
+    × Apart (j ⊠ e) (j ⊠ d) (rounding o u w j (span (t, row) b f))
+    × (abs (real j * real e - real j * real d) ≤ slack * real v * (T + rat (1 // (2 ^ 1022))))
+    × (𝟘 ≤ T)
+    × ((s : ℝ) → Motion (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) s → T + T * rat (1 // (2 ^ 10)) ≤ real j * s)
 
 -- `Exact` holds for such a displacement e. So here too the row takes no time when the least time for d is 0.
-abbrev pub Nearby : (d u b w f v a j : ℝ) → Bool × Words → Type 1
-Nearby d u b w f v a j p = (e : ℝ) × Aside d e u b w f v a j p × Exact e u b w f v a j p
+abbrev pub Nearby : (d o u b w f v a j : ℚ) → Bool × Words → Type 1
+Nearby d o u b w f v a j p =
+    (e : ℚ) × Aside d e o u b w f v a j p × Exact (real e) (real u) (real b) (real w) (real f) (real v) (real a) (real j) p
 
-abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool × Words → Type 1
-Fastest d u b w f v a j p = Exact d u b w f v a j p ⊎ Nearby d u b w f v a j p
+abbrev pub Fastest : (d o u b w f v a j : ℚ) → Bool × Words → Type 1
+Fastest d o u b w f v a j p =
+    Exact (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) p ⊎ Nearby d o u b w f v a j p
 
 -- Every motion takes longer than 7000 s.
 abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
 TooLong d u b w f v a j = (best : ℝ) × IsLeast d u b w f v a j best × (best ≤ longest → ⊥)
 ```
 
-[rattle/position_jerk_general/src/check.rt:307-310](../rattle/position_jerk_general/src/check.rt#L307-L310)
+[rattle/position_jerk_general/src/check.rt:316-319](../rattle/position_jerk_general/src/check.rt#L316-L319)
 
 ```rt
 pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64)

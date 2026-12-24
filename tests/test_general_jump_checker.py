@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
-from common import TOO_LONG, pjgeneral_bounds, pjgeneral_edges, pjgeneral_nearby  # noqa: E402
+from common import TOO_LONG, pjgeneral_bounds, pjgeneral_edges, pjgeneral_jumps, pjgeneral_nearby  # noqa: E402
 
 
 def row(case, *fields):
@@ -83,6 +83,47 @@ class Jump(unittest.TestCase):
         self.assertEqual(row(still, *nothing), (0, 0, 0))
         with self.assertRaisesRegex(ValueError, "misses its target"):
             row((1e-300, *still[1:]), *nothing)
+
+    def test_a_slightly_other_motion_away_from_a_jump_is_refused(self):
+        r, big = 2.**-8, 2.**29
+        for case, fields in (((2.**-20, 0., 0., 0., 0., big, big, 1.), (1, r, r, 0, 0, 0)),    # e = d/8
+                             ((2.**-21, 0., 0., 0., 0., big, big, 1.), (-1, r, r, 0, 0, 0)),   # e = -d/4
+                             ((2.**-21, 0., 0., 0., 0., big, big, 1.), (1, 0, 0, 0, 0, 4*r)),  # stands still
+                             ((2.**-1017, 0., 0., 0., 0., big, 1., 1e-6), (1, 0, 0, 0, 0, 0))):
+            with self.assertRaisesRegex(ValueError, "without a jump"):
+                row(case, *fields)
+
+    def test_the_tolerance_is_a_rounding_error_of_the_move(self):
+        case, fields = ramp(100, -1)
+        self.assertEqual(row(case, *fields)[0], 100)
+        for v in (16., 5e8):  # however high the limit
+            with self.assertRaisesRegex(ValueError, "within the tolerance"):
+                row((case[0]*(1 - 1e-13), *case[1:5], v, *case[6:]), *fields)
+
+    def test_the_row_arrives_at_the_same_e(self):
+        case, fields = ramp(100, -1)
+        case = *case[:5], 5e8, *case[6:]
+        self.assertEqual(row(case, *fields)[0], 100)
+        # The same time and end state by a bend of the acceleration, 3e-9 off.
+        sign, p, z, h, k, c = fields
+        with self.assertRaises(ValueError):
+            row(case, sign, p - 2.**-24, z + 2.**-24, h, k, c)
+
+    def test_the_level_must_fall(self):
+        # From rest the least time is only steep at the direct motion.
+        self.assertFalse(list(pjgeneral_jumps(tuple(map(Q, (1., 0., 0., 1., 0., 4., 4., 4.))))))
+        self.assertEqual([way for way, _ in pjgeneral_jumps(tuple(map(Q, self.past)))], [1])
+
+    def test_a_jump_at_a_later_level_does_not_count(self):
+        """Read from this side the levels start later than the direct motion. T* jumps there too, from 0.53 s to 1.61 s,
+        but the spec's tolerance is only for the first level."""
+        case = 21.269531249999993, 59.875, -120., 32., 0., 61.875, 128., 256.
+        exact = tuple(map(Q, case))
+        self.assertGreater(pjgeneral_bounds(exact)[0], 1.6)
+        self.assertLess(pjgeneral_bounds((Q(21.26953125) + Q(1, 2**60), *exact[1:]))[1], 0.54)
+        self.assertEqual([way for way, e in pjgeneral_jumps(exact) if abs(e - exact[0]) < 1e-9], [])
+        with self.assertRaisesRegex(ValueError, "without a jump"):
+            row(case, 1, 8., 2.4158453015843038e-13, 7.3711162983851343e-27, 0, 0)
 
     def test_the_edges_are_displacements_of_real_motions(self):
         self.assertLess(min(abs(e - Q(self.at[0])) for e in pjgeneral_edges(tuple(map(Q, self.at)))), Q(1, 2**1000))

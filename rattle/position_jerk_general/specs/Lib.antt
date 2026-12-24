@@ -17,7 +17,9 @@ pub mod Lemmas
 pub mod Motion
 pub mod Solve
 pub mod Contract
+pub mod Jump
 pub mod Near
+pub from Rattle.position_jerk_general.specs.Jump use beyond, falls, jumps, rounding, scale, size
 pub from Rattle.position_jerk_general.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves, span, step
 pub from Rattle.position_jerk_general.specs.Contract use Aside, Exact, Fastest, Finite, Inputs, Limit, Nearby, pace, Paced, real, Rest, Safe, TooLong, Turns, Within
 pub from Rattle.position_jerk_general.specs.Solve use
@@ -35,13 +37,13 @@ Exactly d u b w f v a j (Err InvalidInput) = Lift ⊥
 Exactly d u b w f v a j (Err TrajectoryDuration) =
     TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
 
--- The same up to the tolerance next to a jump of the least time.
-abbrev pub Solved : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
-Solved d u b w f v a j (Ok p) =
+-- The same up to the tolerance next to a jump of the least time. The positions of the move are o large.
+abbrev pub Solved : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+Solved d o u b w f v a j (Ok p) =
     Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
-    × Fastest (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
-Solved d u b w f v a j (Err InvalidInput) = Lift ⊥
-Solved d u b w f v a j (Err TrajectoryDuration) =
+    × Fastest d o (value u) (value b) (value w) (value f) (value v) (value a) (value j) p
+Solved d o u b w f v a j (Err InvalidInput) = Lift ⊥
+Solved d o u b w f v a j (Err TrajectoryDuration) =
     TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j))
 
 -- J times the time that a nearby answer has to stay below: that of the exact one, or 7000 s without one.
@@ -61,21 +63,21 @@ Precise d u b w f a j (Ok p) =
     Paced (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value a)) (real (value j)) p
 Precise d u b w f a j (Err _) = Lift ⊤
 
--- Both hold for one displacement e, whose least time the row takes: d itself, or next to a jump of the least time one aside. A refusal is that
--- of d itself.
-abbrev pub WordsAt : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
-WordsAt d u b w f v a j (Ok p) =
+-- Both hold for one displacement e, whose least time the row takes: d itself, or across a jump of the least time one that
+-- `Aside` allows. A refusal is that of d itself.
+abbrev pub WordsAt : ℚ → ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
+WordsAt d o u b w f v a j (Ok p) =
     (e : ℚ)
-    × ((e ≡ d) ⊎ Aside (real d) (real e) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p)
+    × ((e ≡ d) ⊎ Aside d e o (value u) (value b) (value w) (value f) (value v) (value a) (value j) p)
     × Exact (real e) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
     × Solves e u b w f v a j (Ok p) × Precise e u b w f a j (Ok p)
-WordsAt d u b w f v a j (Err e) = Lift (Solves d u b w f v a j (Err e))
+WordsAt d o u b w f v a j (Err e) = Lift (Solves d u b w f v a j (Err e))
 
 -- The program finds what `solve` gives for valid inputs, and refuses the others.
 abbrev pub Finds : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
-Finds d u b w f v a j (Ok p) = Inputs d u b w f v a j × WordsAt (value d) u b w f v a j (Ok p)
+Finds d u b w f v a j (Ok p) = Inputs d u b w f v a j × WordsAt (value d) (scale 0 d) u b w f v a j (Ok p)
 Finds d u b w f v a j (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j))
-Finds d u b w f v a j (Err TrajectoryDuration) = Inputs d u b w f v a j × WordsAt (value d) u b w f v a j (Err TrajectoryDuration)
+Finds d u b w f v a j (Err TrajectoryDuration) = Inputs d u b w f v a j × WordsAt (value d) (scale 0 d) u b w f v a j (Err TrajectoryDuration)
 
 -- What the solver promises: a row is a motion within the limits that takes the least time, up to
 -- rounding and the tolerance next to a jump of that time; invalid input is refused, and only that; and so is a motion that cannot be done in
@@ -84,7 +86,7 @@ abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ 
 Answer d u b w f v a j (Ok p) =
     Inputs d u b w f v a j
     × Safe (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
-    × Fastest (real (value d)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (value d) (scale 0 d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) p
 Answer d u b w f v a j (Err InvalidInput) = Lift (¬ (Inputs d u b w f v a j))
 Answer d u b w f v a j (Err TrajectoryDuration) =
     Inputs d u b w f v a j
@@ -101,16 +103,16 @@ moved p0 pf by = between p0 pf ⊟ value by
 
 abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
 FindsBetween p0 pf u b w f v a j (Ok p) =
-    Finite p0 × Finite pf × Rest u b w f v a j × WordsAt (between p0 pf) u b w f v a j (Ok p)
+    Finite p0 × Finite pf × Rest u b w f v a j × WordsAt (between p0 pf) (scale p0 pf) u b w f v a j (Ok p)
 FindsBetween p0 pf u b w f v a j (Err InvalidInput) = Lift (¬ (Finite p0 × Finite pf × Rest u b w f v a j))
 FindsBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
-    Finite p0 × Finite pf × Rest u b w f v a j × WordsAt (between p0 pf) u b w f v a j (Err TrajectoryDuration)
+    Finite p0 × Finite pf × Rest u b w f v a j × WordsAt (between p0 pf) (scale p0 pf) u b w f v a j (Err TrajectoryDuration)
 
 abbrev pub AnswerBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool × Words) check-Error → Type 1
 AnswerBetween p0 pf u b w f v a j (Ok p) =
     Finite p0 × Finite pf × Rest u b w f v a j
     × Safe (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
-    × Fastest (real (between p0 pf)) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (value a)) (real (value j)) p
+    × Fastest (between p0 pf) (scale p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) p
 AnswerBetween p0 pf u b w f v a j (Err InvalidInput) = Lift (¬ (Finite p0 × Finite pf × Rest u b w f v a j))
 AnswerBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
     Finite p0 × Finite pf × Rest u b w f v a j
