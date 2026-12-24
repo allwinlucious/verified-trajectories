@@ -14,39 +14,56 @@ Two questions about the trajectory words that [`motion::plan`](../motion/src/pla
 | [src/extrema.rt](src/extrema.rt) | `extrema`, and `open`: the words as seven legs, or not a motion |
 | [src/first.rt](src/first.rt) | `first_time_at` |
 | [src/seek.rt](src/seek.rt) | the search for the first time on one leg and over the legs |
-| [src/leg.rt](src/leg.rt) | a leg: a phase with the state it starts in; its height, its local minimum, its lowest point |
+| [src/leg.rt](src/leg.rt) | a leg: a phase with the state it starts in; its height, its local minimum, its lowest point, its greatest speed |
 | [src/number.rt](src/number.rt) | numbers `(n ± √r) / m`, compared and rounded exactly |
-| [src/phases.rt](src/phases.rt) | the phases of the seven rows: **a copy** of private functions of `motion` (see *Wiring it in*) |
 | [specs/Lib.antt](specs/Lib.antt) | what the two functions promise about the motion over the reals: start with `Extremes` and `Answered` |
+| [specs/Rounding.antt](specs/Rounding.antt) | rounding a real number to a binary64 word, down and up |
 | [specs/Model.antt](specs/Model.antt) | what the code computes, as functions over the rationals |
-| [lemmas/](lemmas/) | that those functions give the truth about the real motion |
-| [proofs/](proofs/) | that the code computes them, and so keeps the two contracts ([Answers.antt](proofs/Answers.antt), [Public.antt](proofs/Public.antt)) |
+| [proofs/](proofs/) | that those functions give the truth about the real motion (`Cubic`, `Dips`, `Points`, `First`, `Search`, `Round`), and that the code computes them, and so keeps the contracts ([Answers.antt](proofs/Answers.antt), [Public.antt](proofs/Public.antt)) |
+
+The seven phases of a trajectory come from `motion::sample` (`phase`, `advance`, `velocity_row`, `wellformed`).
 
 ## What is promised
 
 The motion is the cubic that each phase spells, at every **real** time from 0 to the end (`Passes tr t p`: at the time
 `t` the motion is at `p`). Nothing is said by samples.
 
-* `Extremes`: `least` is a position the motion takes at a time `s`, no position it takes is below it, and `least_at` is
-  that `s`; the same upside down for `greatest`.
-* `Answered`: `Some(t)` is the first real time `s ≥ after` at which the motion is at `position`. `None` holds only if there
-  is no such real time, and `position` is not the target below.
-* **Rounding.** Each number returned is the exact real number rounded toward zero to a binary64 word (`Rounds`): the last
-  word whose size is not above it. So the error is under one unit in the last place, there is one right answer for each
-  exact number, and zero is always the word 0.
-* **The target.** In position control the phases end within the solver's tolerance of `pf`. If `position = pf`, `after` is not past the
-  end and the motion is not at `pf` in between, the answer is the end time. The contract states this case apart (`Targeted`).
+* `Extremes`: the exact least position `m` is one that the motion takes, no position it takes is below it, and `s` is the
+  **first** time at which it is taken. `least` is `m` rounded **down** and `least_at` is `s` rounded down. For the greatest
+  position `greatest` is rounded **up**, its first time down.
+* So `least ≤ p(t) ≤ greatest` holds at every real time `t` of the motion: the pair encloses it. `least` itself is in
+  general not a position of the motion, but the last binary64 number that is not above `m`. Beyond the finite numbers
+  the two are `−∞` and `+∞`.
+* `Answered`: `Some(t)` is the first real time `s ≥ after` at which the motion is at `position`, rounded down. `None`
+  holds only if there is no such real time, and `position` is not the target below.
+* **Rounding.** Each number returned is one exact real number rounded in a fixed direction to a binary64 word, so there is
+  one right answer and the error is under one unit in the last place. Zero is always the word 0.
+* **Times are rounded down**, so at the returned time the motion **may not be at the position yet**. It gets there before
+  the next binary64 number, and `sample` at the returned time can differ from the position.
+* **The target.** In position control the phases end within the solver's tolerance of `pf`, not always on it. If
+  `position = pf`, `after` is not past the end, the motion is not at `pf` in between **and the phases end within
+  `c · u · T` of `pf`** (`Near`: `u` is the greatest speed of the motion itself, `T` its duration, `c` the solver's own
+  factor), the answer is the end time. The contract states this case apart (`Targeted`). A target further away is
+  "never" reached, like any other position.
+* **`extrema` does not know that rule.** It speaks of the phases alone, so for a target missed by a rounding
+  `first_time_at(pf)` can answer the end time for a position outside `[least, greatest]`, and "never" for the positions
+  strictly between the end of the phases and `pf`.
 * **Errors** hold only for words that are not a motion (`Motion`: `motion`'s own rules, and no phase of negative
-  length), a position or time that is not a number to ask about (`Asked`), or an answer from the overflow threshold on (`TooLarge`):
-  for `extrema` a least or greatest position or its time, for `first_time_at` the time.
+  length), a position or time that is not a number to ask about (`Asked`), or a **time** from the overflow threshold on
+  (`TooLarge`). For `extrema` it is the first time of an extremum, so then all its times are too large.
+* **No planned motion is refused** (`Accepts`, `Replies`). `motion` promises for the trajectories of `plan` that no phase
+  is negative and that they take at most 7001 s (`Forward` and `Brief` in `specs.Always`); for every such trajectory
+  `extrema` answers, and `first_time_at` does for every finite position and time `after ≥ 0`.
 
-If an extremum is taken more than once, the contract allows any of the times. The code gives the earliest leg's.
+Not proved: that every planned motion ends within `c · u · T` of its target. The solvers' contracts promise their
+tolerance with the speed limit in place of `u`, or as a part of the distance. All planned test cases do.
 
 ## How it works
 
-In the scale `σ = j·t` the state on a leg is `(a, w, q)` and the position is `q + 6 w l + 3 a l² + k l³` with `k = 0, 1, −1`.
+In the scale `σ = j·t` the state on a leg is `(a, w, q) = (a, j v, 6 j² p)`. After the length `l` the last of them, `6 j²` times
+the position, is `q + 6 w l + 3 a l² + k l³` with `k = 0, 1, −1`.
 
-* **Extrema.** Written in the acceleration `A`, a leg under a jerk is `c − 3 d A ± A³` with `d = a² ∓ 2 w`: it has one
+* **Extrema.** Written in the acceleration `A`, a leg under a jerk `k = ±1` is `c − 3 d A + A³` with `d = a² − 2 k w`: it has one
   local minimum, at `A = √d`, of the height `c − 2 √(d³)`. So the least position on a leg is at an end or there. All these
   numbers are `(n − √r)/m`, and two of them are compared by squaring twice. No root is ever computed. The greatest
   position is the least one of the motion upside down.
@@ -56,32 +73,31 @@ In the scale `σ = j·t` the state on a leg is `(a, w, q)` and the position is `
 * **Exact arithmetic** on the dyadic rationals of `ramps`. A call takes up to 63 exact tests of `clear`.
 
 The proof that `clear` is right needs the first time as a real number: it is the supremum of the `b` that are clear
-([First.antt](lemmas/First.antt)), and continuity of the cubic puts it at the height `x`.
+([First.antt](proofs/First.antt)), and continuity of the cubic puts it at the height `x`.
 
 ## Tests
 
 [`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
-the extrema from enclosed square roots, the first time by counting roots (Sturm). The program `queries_cli` agrees with it on all
-3,106 generated cases: 2,106 of trajectory words, forged ones included, and 1,000 inputs to `motion::plan`, which
-plans 969 of them.
-[`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers.
+the turning points as numbers `A + B √d`, compared exactly, and the first time by counting roots (Sturm). For inputs to
+`motion::plan` it also checks that the words belong to the input and end at its target, and it counts a refusal as a
+failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all @ALL@ generated cases:
+@WORDS@ of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and @PLANS@ inputs to `motion::plan`,
+@SMALL@ of them small moves under limits up to 10⁹. `plan` answers @PLANNED@ of these and refuses @REFUSED@, each by its rules.
+[`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
+programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.
 
 ## Wiring it in
 
 Nothing in `motion`, `ffi`, `include/` or `python/` knows this crate yet.
 
-1. **`rattle/motion/src/sample.rt`**: make `phase`, `advance`, `velocity_row` and `wellformed` public (`pub fn`; no contract
-   changes). Then delete `src/phases.rt` and the proofs that only it needs, and import the four from `motion::sample`.
-   Also state in `specs.Safe` that no phase of a planned trajectory has a negative length. `motion` proves that on every row
-   (`Lengths` in its proofs) but its contract does not say it, so nothing proved here excludes that a planned motion is refused.
-   The tests check it: `queries` refuses none of the motions that `plan` returns there.
-2. **`rattle/ffi`**: add `//queries` to the deps, and two functions in the manner of `motion_sample`:
+1. **`rattle/ffi`**: add `//queries` to the deps, and two functions in the manner of `motion_sample`:
    `motion_extrema(trajectory, out: *mut Extrema) -> u32` and
    `motion_first_time_at(trajectory, position, after, found: *mut u32, out: *mut f64) -> u32`. `Extrema` is `#[repr(C)]`: four
    doubles. "No such time" needs its own flag (`found = 0`) or its own code, never a NaN and never an error code: it is an answer.
    Null pointers are refused as in the other functions. Their contracts hand on `specs.Extremes` and `specs.Answered`.
-3. **`include/motion.h`**: the struct, the two prototypes, and that times and positions are rounded toward zero.
-4. **`python/motion`**: `Trajectory.extrema()` and `Trajectory.first_time_at(position, after=0.0)`, which returns `None`
+2. **`include/motion.h`**: the struct, the two prototypes, and that `least` and the times are rounded down, `greatest` is rounded up, and
+   the motion may not be at the position yet at a returned time.
+3. **`python/motion`**: `Trajectory.extrema()` and `Trajectory.first_time_at(position, after=0.0)`, which returns `None`
    for no such time.
-5. **Tests**: `tests/check_queries.py` checks words, so the same cases can go through the shared library.
-6. The spec's *Questions about a planned motion* and the README then say "part of the library".
+4. **Tests**: `tests/check_queries.py` checks words, so the same cases can go through the shared library.
+5. The spec's *Questions about a planned motion* and the README then say "part of the library".

@@ -1,14 +1,16 @@
 #![dialect(Rattle)]
 
 use motion::input::Error;
-use motion::sample::Trajectory;
+use motion::sample::{Trajectory, wellformed};
 use ramps::nat::{D, at_most, constant, decode, times};
 
 use crate::leg::{Leg, forward, legs, lowest, mirrored, origin};
-use crate::number::{negative, rounded};
-use crate::phases::wellformed;
+use crate::number::{down, opposite, rounded};
 
-/// The least and the greatest position of a motion, each with a time at which the motion is there.
+/// The least and the greatest position of a motion, each with the first time at which the motion is there.
+/// `least` is rounded down and `greatest` up, so that the motion lies between them at every time; beyond the
+/// finite numbers they are -∞ and ∞. The times are rounded down: at the time given here the motion may not
+/// be there yet, but it is before the next binary64 number after it, or at it.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Extrema {
@@ -18,10 +20,10 @@ pub struct Extrema {
     pub greatest_at: f64,
 }
 
-/// The time scale j of a trajectory, its legs and the σ at its end. None for words that are not a motion: see
+/// The time scale j of a trajectory, its legs, and the σ and the position at its end. None for words that are not a motion: see
 /// `specs.Motion`.
 #[total]
-pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D)>
+pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D, D)>
     ensures { specs.Opened tr.now result }
     ensures size { specs.Scaled result }
 {
@@ -32,40 +34,35 @@ pub fn open(tr: &Trajectory) -> Option<(D, Vec<Leg>, D)>
     if at_most(&j, &constant(0, 0)) {
         return None;
     }
-    let (all, end) = legs(tr, &j);
+    let (all, end, last) = legs(tr, &j);
     if !forward(&all) {
         return None;
     }
-    Some((j, all, end))
+    Some((j, all, end, last))
 }
 
-/// The least and the greatest position of the motion between its start and its end, and when it is there,
-/// each rounded toward zero. An error only for words that are not a motion (`specs.Motion`) and for a
-/// position or a time too large for binary64.
+/// The least and the greatest position of the motion between its start and its end, and when it is first
+/// there. An error only for words that are not a motion (`specs.Motion`) and where the first time of the least
+/// or of the greatest position is too large for binary64. A trajectory from `motion::plan` is never refused.
 #[total]
 pub fn extrema<level l>(tr: &Trajectory) -> Result<Extrema, Error>
     where l >= 1, logic l
     ensures exact { specs.Extremes tr.now result }
+    ensures accepts { specs.Accepts tr.now result }
 {
-    let (j, all, _) = match open(tr) {
+    let (j, all, _, _) = match open(tr) {
         Some(x) => x,
         None => return Err(Error::InvalidInput),
     };
     let y = times(&constant(6, 0), &times(&j, &j));
     let low = lowest(origin(tr, &j, false), &all);
-    let least = match rounded(low.value, &y) {
-        Some(x) => x,
-        None => return Err(Error::InvalidInput),
-    };
+    let least = down(low.value, &y);
     let least_at = match rounded(low.time, &j) {
         Some(x) => x,
         None => return Err(Error::InvalidInput),
     };
     let high = lowest(origin(tr, &j, true), &mirrored(&all));
-    let greatest = match rounded(negative(high.value), &y) {
-        Some(x) => x,
-        None => return Err(Error::InvalidInput),
-    };
+    let greatest = opposite(down(high.value, &y));
     let greatest_at = match rounded(high.time, &j) {
         Some(x) => x,
         None => return Err(Error::InvalidInput),

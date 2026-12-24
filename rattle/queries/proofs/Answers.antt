@@ -2,27 +2,30 @@
 -- motion over the reals.
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleFloats.Ieee use Float
-from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, stable, total, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
 from RattleFloats.Solve.Rat use alike as alike', atom as atom', follows as follows', lin as lin', ring as ring'
 from native.Rat use mul-pos
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, Ok, Option, Result, false, true, ℕ, [], ◌&&◌, ◌+◌ as ◌⊹◌, ◌<◌ as ◌≪◌, ◌∷◌, ◌≤◌ as ◌≦◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.types use input-Error, InvalidInput, sample-Trajectory
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, TrajectoryDuration, sample-Trajectory
 from Rattle.queries.specs use
-    Answered, Asked, Ending, Extremes, First, Forward, Greatest, Least, Motion, Nowhere, Passes, Phase, State3, Targeted, enter, finish, full, initial, legs,
-    length-of, number, phase, phases, signed, six-jj, value
-from Rattle.queries.specs.Lemmas.Dips use Names
-use Rattle.queries.specs.Lemmas.Numbers
-from Rattle.queries.specs.Lemmas.Numbers use leb_says, lift, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
-from Rattle.queries.specs.Lemmas.Points use lowest_says, mirrored-back, mirrored-forward, mirrored-somewhere
-from Rattle.queries.specs.Lemmas.Round use cancel, refused_says, rounded_says
-from Rattle.queries.specs.Lemmas.Search use Earliest, Outcome, Timed, sought_says
+    Accepts, Always, Answered, Asked, Brief, Ending, Extremes, First, Forward, Greatest, Least, Motion, Nowhere,
+    Passes, Phase, Replies, State3, Targeted, Unplanned, enter, finish, full, initial, legs, length-of, number, phase,
+    phases, signed, six-jj, value
+from Rattle.queries.crate.proofs.Dips use Names
+use Rattle.queries.crate.proofs.Numbers
+from Rattle.queries.crate.proofs.Numbers use
+    leb_says, lift, means_negative, means_whole, no, radd, rmul, rneg, said, which, yes
+from Rattle.queries.crate.proofs.Points use
+    Chained, chained, ends_by, lowest_says, mirrored-back, mirrored-chained, mirrored-forward, mirrored-somewhere
+from Rattle.queries.crate.proofs.Round use cancel, lowered_says, refused_says, rounded_says
+from Rattle.queries.crate.proofs.Search use Earliest, Outcome, Timed, sought_says
 from Rattle.queries.specs.Model use
-    Leg, Root, Rounded, Sought, Spot, forward, legs-from, lowest, mirrored, negative, overflow, whole
+    Leg, Lowered, Root, Rounded, Sought, Spot, forward, legs-from, low, lowest, mirrored, overflow, whole
 from Rattle.queries.specs.Points use On, Somewhere
-from Rattle.queries.specs.Rounding use Floor, TooLarge, Toward
+from Rattle.queries.specs.Rounding use Down, Floor, TooLarge, Turned
 from Rattle.queries.types use extrema-Extrema, seek-Found, At, Beyond, Never
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -30,6 +33,7 @@ from reals.Field.CompleteField use inv, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, 
 from reals.Field.FieldLaws use mul-inv, rat-pos
 from reals.Rational.Rat use
     ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from Rattle.queries.crate.proofs.Facts use leb_yes
 from std.Bool use false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
@@ -54,6 +58,14 @@ pub six-jj-pos : (j : ℚ) → Q0 ≺ j → Q0 ≺ (6 // (2 ^ 0)) ⊠ (j ⊠ j)
 six-jj-pos j j0 =
     let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin' back (reify atom') unfold follows' in tt in
     mul-pos _ _ six (mul-pos _ _ j0 j0)
+
+-- The overflow threshold is past every planned motion.
+small : leb overflow (7001 // (2 ^ 0)) ≡ false
+unfolding leb ◌⊞◌ ◌//◌
+small = refl
+
+far : overflow ≼ 7001 // (2 ^ 0) → ⊥
+far h = false≢true (sym small ∙ leb_yes _ _ h)
 
 -- ---- No phase takes a negative time.
 
@@ -124,10 +136,10 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
   abbrev q0 : ℚ
   q0 = (initial tr).2
 
-  -- What a rounding, or a refusal to round, says.
+  -- What rounding a time, or a refusal to round it, says.
   abbrev pub Outcome' : Option ℕ → ℝ → Type 0
   Outcome' none p = TooLarge p
-  Outcome' (some w) p = Toward w p
+  Outcome' (some w) p = Floor w p
 
   case : (x : Root) (X : ℝ) → Numbers.Means x X → (d : ℚ) → Q0 ≺ d → (P : ℝ) → rat d * P ≡ X
       → (o : Option ℕ) → Rounded x d o → Outcome' o P
@@ -142,73 +154,103 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
   same : {P Q : ℝ} → P ≡ Q → (t : ℝ) → Somewhere all t P → Somewhere all t Q
   same e t h = subst (Somewhere all t) e h
 
+  chain : Chained (rat Q0) all
+  chain = chained (phases tr) (initial tr) Q0
+
+  -- The time of a lowest point is not before 0, where its rounding starts.
+  not-before : (x : Root) (T : ℝ) → Numbers.Means x T → rat Q0 ≤ T → low Q0 x ≡ true
+  not-before x T means h = said (Numbers.low_says Q0 x T means) h
+
   pub least_says :
-      let low = lowest (whole q0, whole Q0) all in
-      (m : ℝ) × (s : ℝ) × Least tr m s × ((o : Option ℕ) → Rounded low.0 y o → Outcome' o m)
-      × ((o : Option ℕ) → Rounded low.1 j o → Outcome' o s)
+      let lows = lowest (whole q0, whole Q0) all in
+      (m : ℝ) × (s : ℝ) × Least tr m s × ((w : ℕ) → Lowered lows.0 y w → Down w m)
+      × ((o : Option ℕ) → Rounded lows.1 j o → Outcome' o s) × (low Q0 lows.1 ≡ true)
   least_says =
-      let (T, V, names, there, _, least) =
+      let (T, V, names, there, _, least, early, _, late) =
         lowest_says all all (whole q0, whole Q0) (rat Q0) (rat q0) ahead (λ σ q h. h)
-          (means_whole q0, means_whole Q0, refl) begins in
+          (means_whole q0, means_whole Q0, refl) begins (rat Q0) chain (≤_refl _) in
       let (m, ym) = quotient y y0 V in
       let (s, js) = quotient j j0 T in
       (m, s,
        (subst (λ z. Somewhere all z (rat y * m)) (sym js) (same (sym ym) T there),
-        λ t p h. cancel (rat y) m p (above y y0) (subst (λ z. z ≤ rat y * p) (sym ym) (least _ _ h))),
-       case _ V names.0 y y0 m ym, case _ T names.1 j j0 s js)
+        (λ t p h. cancel (rat y) m p (above y y0) (subst (λ z. z ≤ rat y * p) (sym ym) (least _ _ h))),
+        (λ t h. cancel (rat j) s t (above j j0) (subst (λ z. z ≤ rat j * t) (sym js)
+          (early _ _ h (subst (λ z. z ≤ V) (sym ym) (≤_refl V)))))),
+       (λ w h. lowered_says _ V names.0 y (above y y0) m ym w h), case _ T names.1 j j0 s js,
+       not-before _ T names.1 late.lower)
 
+  -- The least position upside down is V, so the greatest is m with y m = -V.
   pub greatest_says :
-      let high = lowest (whole (qneg q0), whole Q0) (mirrored all) in
-      (m : ℝ) × (s : ℝ) × Greatest tr m s × ((o : Option ℕ) → Rounded (negative high.0) y o → Outcome' o m)
-      × ((o : Option ℕ) → Rounded high.1 j o → Outcome' o s)
+      let highs = lowest (whole (qneg q0), whole Q0) (mirrored all) in
+      (m : ℝ) × (s : ℝ) × Greatest tr m s × ((w : ℕ) → Lowered highs.0 y w → Down w (neg m))
+      × ((o : Option ℕ) → Rounded highs.1 j o → Outcome' o s) × (low Q0 highs.1 ≡ true)
   greatest_says =
       let n : neg (rat q0) ≡ rat (qneg q0) = rneg refl in
       let start : Somewhere (mirrored all) (rat Q0) (rat (qneg q0)) =
         subst (Somewhere (mirrored all) (rat Q0)) n (mirrored-somewhere all _ _ begins) in
-      let (T, V, names, there, _, least) =
+      let (T, V, names, there, _, least, early, _, late) =
         lowest_says (mirrored all) (mirrored all) (whole (qneg q0), whole Q0) (rat Q0) (rat (qneg q0))
-          (mirrored-forward all ∙ ahead) (λ σ q h. h) (means_whole (qneg q0), means_whole Q0, refl) start in
+          (mirrored-forward all ∙ ahead) (λ σ q h. h) (means_whole (qneg q0), means_whole Q0, refl) start
+          (rat Q0) (mirrored-chained all _ chain) (≤_refl _) in
       let (m, ym) = quotient y y0 (neg V) in
       let (s, js) = quotient j j0 T in
+      let turned : rat y * neg m ≡ V = to_≡ (lin (of_≡ ym) (reify atom) unfold follows in tt) in
       (m, s,
        (subst (λ z. Somewhere all z (rat y * m)) (sym js) (same (sym ym) T (mirrored-back all T V there)),
-        λ t p h. cancel (rat y) p m (above y y0)
+        (λ t p h. cancel (rat y) p m (above y y0)
           (lin (least _ _ (mirrored-somewhere all _ _ h) & of_≡ ym) (reify atom) unfold follows in tt)),
-       case _ (neg V) (means_negative _ V names.0) y y0 m ym, case _ T names.1 j j0 s js)
+        (λ t h. cancel (rat j) s t (above j j0) (subst (λ z. z ≤ rat j * t) (sym js)
+          (early _ _ (mirrored-somewhere all _ _ h) (lin (of_≡ ym) (reify atom) unfold follows in tt))))),
+       (λ w h. lowered_says _ V names.0 y (above y y0) (neg m) turned w h), case _ T names.1 j j0 s js,
+       not-before _ T names.1 late.lower)
+
+  pub low-starts : (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → low Q0 s.1 ≡ true
+  low-starts s is = subst (λ z. low Q0 z.1 ≡ true) (sym is) least_says.5
+
+  pub high-starts : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → low Q0 s.1 ≡ true
+  high-starts s is = subst (λ z. low Q0 z.1 ≡ true) (sym is) greatest_says.5
 
   -- ---- What `extrema` answers, from what its parts return.
-  pub low-fails : (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → Rounded s.0 y none ⊎ Rounded s.1 j none
+  pub low-fails : (s : Spot) → s ≡ lowest (whole q0, whole Q0) all → Rounded s.1 j none
       → Extremes tr (Err InvalidInput)
   low-fails s is h =
-      let (m, t, least, value', time') = least_says in
-      inr (lift moves, (t, m, inl least, lift (elim h [
-        | inl a ↦ inl (value' none (subst (λ z. Rounded z.0 y none) is a))
-        | inr b ↦ inr (time' none (subst (λ z. Rounded z.1 j none) is b))
-      ])))
+      let (m, t, least, _, time', _) = least_says in
+      inr (lift moves, (t, m, inl least, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
 
-  pub high-fails : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all)
-      → Rounded (negative s.0) y none ⊎ Rounded s.1 j none → Extremes tr (Err InvalidInput)
+  pub high-fails : (s : Spot) → s ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → Rounded s.1 j none
+      → Extremes tr (Err InvalidInput)
   high-fails s is h =
-      let (m, t, greatest, value', time') = greatest_says in
-      inr (lift moves, (t, m, inr greatest, lift (elim h [
-        | inl a ↦ inl (value' none (subst (λ z. Rounded (negative z.0) y none) is a))
-        | inr b ↦ inr (time' none (subst (λ z. Rounded z.1 j none) is b))
-      ])))
+      let (m, t, greatest, _, time', _) = greatest_says in
+      inr (lift moves, (t, m, inr greatest, lift (time' none (subst (λ z. Rounded z.1 j none) is h))))
 
   pub found : (s t : Spot) → s ≡ lowest (whole q0, whole Q0) all
-      → t ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → (a b c d : ℕ)
-      → Rounded s.0 y (some a) → Rounded s.1 j (some b)
-      → Rounded (negative t.0) y (some c) → Rounded t.1 j (some d) → (out : extrema-Extrema)
-      → out.least ≡ from_bits a → out.least_at ≡ from_bits b → out.greatest ≡ from_bits c
+      → t ≡ lowest (whole (qneg q0), whole Q0) (mirrored all) → (a b c c' d : ℕ)
+      → Lowered s.0 y a → Rounded s.1 j (some b)
+      → Lowered t.0 y c → Turned c c' → Rounded t.1 j (some d) → (out : extrema-Extrema)
+      → out.least ≡ from_bits a → out.least_at ≡ from_bits b → out.greatest ≡ from_bits c'
       → out.greatest_at ≡ from_bits d → Extremes tr (Ok out)
-  found s t is it a b c d ra rb rc rd out ea eb ec ed =
-      let (m, u, least, value', time') = least_says in
-      let (n, v, greatest, value2, time2) = greatest_says in
+  found s t is it a b c c' d ra rb rc turned rd out ea eb ec ed =
+      let (m, u, least, value', time', _) = least_says in
+      let (n, v, greatest, value2, time2, _) = greatest_says in
       (lift moves,
-       (m, u, least, lift (a, ea, value' (some a) (subst (λ z. Rounded z.0 y (some a)) is ra)),
+       (m, u, least, lift (a, ea, value' a (subst (λ z. Lowered z.0 y a) is ra)),
         lift (b, eb, time' (some b) (subst (λ z. Rounded z.1 j (some b)) is rb))),
-       (n, v, greatest, lift (c, ec, value2 (some c) (subst (λ z. Rounded (negative z.0) y (some c)) it rc)),
+       (n, v, greatest, lift (c', ec, (c, value2 c (subst (λ z. Lowered z.0 y c) it rc), turned)),
         lift (d, ed, time2 (some d) (subst (λ z. Rounded z.1 j (some d)) it rd))))
+
+  -- ---- No time of a motion of at most 7001 s is too large.
+  soon-enough : Brief tr → (t : ℝ) → rat j * t ≤ rat (length-of tr) → TooLarge t → ⊥
+  soon-enough brief t within large =
+      let seven = 7001 // (2 ^ 0) in
+      let top : rat (length-of tr) ≤ rat j * rat seven =
+        subst (λ z. rat (length-of tr) ≤ z) (rat-mul j seven) (rat_mono _ _ brief) in
+      let short : t ≤ rat seven = cancel (rat j) t (rat seven) (above j j0) (≤_trans _ _ _ within top) in
+      far (rat_reflects overflow seven (≤_trans _ _ _ large short))
+
+  passes-within : (t p : ℝ) → Passes tr t p → rat j * t ≤ rat (length-of tr)
+  passes-within t p h =
+      let e : finish tr ≡ length-of tr = ring' (reify atom') (unfold alike' in tt) in
+      subst (λ z. rat j * t ≤ rat z) e (ends_by all Q0 ahead chain _ _ h)
 
   -- ---- The first time.
   mod _ (x from' : Float) (soon : Q0 ≼ value (to_bits from')) where
@@ -235,7 +277,7 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
     -- What the search found, in seconds.
     abbrev pub Told : seek-Found → Type 1
     Told Never = Nowhere tr x from'
-    Told (At w) = (s : ℝ) × First tr x from' s × Lift {0, 1} (Toward w s)
+    Told (At w) = (s : ℝ) × First tr x from' s × Lift {0, 1} (Floor w s)
     Told Beyond = (s : ℝ) × First tr x from' s × Lift {0, 1} (TooLarge s)
 
     firstly : (σ : ℝ) → Earliest (Somewhere all) (rat X) (rat F) σ → (s : ℝ) → rat j * s ≡ σ → First tr x from' s
@@ -254,10 +296,10 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
         go (At w) (σ, early, timed) =
             let (s, js) = quotient j j0 σ in
             let first = firstly σ early s js in
-            (s, first, lift (inl (≤_trans _ _ _ (rat_mono _ _ soon) first.1.lower, timed s js)))
+            (s, first, lift (timed s js))
         go Beyond (σ, early, timed) =
             let (s, js) = quotient j j0 σ in
-            (s, firstly σ early s js, lift (inl (timed s js)))
+            (s, firstly σ early s js, lift (timed s js))
 
     -- ---- What `first_time_at` answers, from what the search and the end return.
     pub at-answer : Asked tr x from' → (w : ℕ) → Sought all X F j (At w)
@@ -297,3 +339,34 @@ mod _ (tr : sample-Trajectory) (moves : Motion tr) where
             subst (Answered tr x from') (sym (gives w e))
               (lift asked, (T, lift (w, refl, subst (λ z. Outcome' z T) e means),
                             inr (told Never h, lift target, jT)))
+
+-- A time that is not negative is where its rounding starts.
+pub whole-starts : (q : ℚ) → Q0 ≼ q → low Q0 (whole q) ≡ true
+whole-starts q h = said (Numbers.low_says Q0 (whole q) (rat q) (means_whole q)) (rat_mono Q0 q h)
+
+-- ---- What is never refused.
+
+unplanned : (tr : sample-Trajectory) → (Motion tr → Brief tr → ⊥) → Unplanned tr
+unplanned tr f = (λ h. f h.0 h.1, λ i always. f (always.6, always.0, always.7.0) always.7.1)
+
+pub accepted : (tr : sample-Trajectory) (r : Result extrema-Extrema input-Error) → Extremes tr r → Accepts tr r
+accepted tr (Ok out) h = tt
+accepted tr (Err InvalidInput) (inl bad) = unplanned tr (λ m _. bad.lower m)
+accepted tr (Err InvalidInput) (inr (_, (t, p, extreme, large))) =
+    unplanned tr (λ m b. elim extreme [
+      | inl least ↦ soon-enough tr m b t (passes-within tr m t p least.0) large.lower
+      | inr greatest ↦ soon-enough tr m b t (passes-within tr m t p greatest.0) large.lower
+    ])
+accepted tr (Err TrajectoryDuration) h = absurd h.lower
+
+pub replied : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error)
+    → Answered tr x from' r → Replies tr x from' r
+replied tr x from' (Ok out) h = tt
+replied tr x from' (Err InvalidInput) (inl bad) = λ asked. unplanned tr (λ m _. bad.lower (m, asked.0, asked.1))
+replied tr x from' (Err InvalidInput) (inr (_, (s, large, which'))) = λ _.
+    unplanned tr (λ m b. elim which' [
+      | inl first ↦ soon-enough tr m b s (passes-within tr m s (number x) first.0) large.lower
+      | inr (_, _, ending) ↦
+        soon-enough tr m b s (subst (λ z. rat (value tr.j) * s ≤ z) ending (≤_refl _)) large.lower
+    ])
+replied tr x from' (Err TrajectoryDuration) h = absurd h.lower

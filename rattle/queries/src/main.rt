@@ -7,6 +7,8 @@
 // The answer is the trajectory's fifteen words, then `ok` and the words of least, least_at, greatest and
 // greatest_at, or `error`; then `at` and the word of the first time, `never`, or `error`. A plan that is
 // refused answers `unplanned`.
+// With `--time-solver REPS` it prints the time of all calls instead. Refused plans are not called, and the
+// checksum adds up the words of every answer.
 
 use motion::input::{Control, Input, Limits, State};
 use motion::plan::plan;
@@ -67,23 +69,29 @@ fn main() {
     let cases = read();
     if reps > 0 {
         let start = std::time::Instant::now();
-        let mut checksum = 0.0;
+        let mut checksum = 0u64;
         for _ in 0..reps {
             for case in &cases {
                 let Some(tr) = &case.tr else { continue; };
                 match extrema(tr) {
-                    Ok(e) => checksum += e.greatest - e.least,
-                    Err(_) => checksum -= 1.0,
+                    Ok(e) => {
+                        for x in [e.least, e.least_at, e.greatest, e.greatest_at] {
+                            checksum = checksum.wrapping_add(x.to_bits());
+                        }
+                    }
+                    Err(_) => checksum = checksum.wrapping_add(1),
                 }
                 match first_time_at(tr, case.position, case.after) {
-                    Ok(Some(t)) => checksum += t,
-                    Ok(None) => checksum += 1.0,
-                    Err(_) => checksum -= 1.0,
+                    Ok(Some(t)) => checksum = checksum.wrapping_add(t.to_bits()),
+                    Ok(None) => checksum = checksum.wrapping_add(2),
+                    Err(_) => checksum = checksum.wrapping_add(3),
                 }
             }
         }
         let seconds = start.elapsed().as_secs_f64();
-        println!("solver_time cases={} calls={} seconds={:e} checksum={:e}", cases.len(), 2 * (cases.len() as u64) * reps, seconds, checksum);
+        let answered = cases.iter().filter(|case| case.tr.is_some()).count() as u64;
+        println!("solver_time cases={} calls={} seconds={:e} checksum={}", cases.len(), 2 * answered * reps, seconds,
+            checksum);
         return;
     }
     for case in &cases {

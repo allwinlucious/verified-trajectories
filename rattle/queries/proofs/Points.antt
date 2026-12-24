@@ -1,0 +1,284 @@
+-- `lowest` gives a point of the motion that no other point is below, and no earlier point is as low.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Real use stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Lift, List, Option, eqb, false, true, ℕ, ⊤, [], ◌&&◌, ◌∷◌
+from Rattle.motion.specs use Phase, State3, full, sign
+from Rattle.queries.specs.Along use along
+from Rattle.queries.specs.Points use On, Somewhere
+from Rattle.queries.crate.proofs.Dips use Dips, Names, at, dip_says, height_is
+from Rattle.queries.crate.proofs.Numbers use
+    Means, before_says, denied, high_says, leb_says, lift, low_says, means_whole, no, rneg, said, which, yes
+from Rattle.queries.specs.Model use
+    Leg, Spot, before, better, dip, dipped, end-of, forward, height, high, legs-from, low, lowest, lowest-on, mirror,
+    mirrored, start-of, swap, whole
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- s names a point of the leg that no other is below, and no earlier one is as low.
+abbrev Bottom : Leg → Spot → Type 1
+Bottom g s =
+    (T : ℝ) × (V : ℝ) × Names s T V × (rat g.2 ≤ T) × (T ≤ rat g.3) × (at g T ≡ V)
+    × ((x : ℝ) → rat g.2 ≤ x → x ≤ rat g.3 → V ≤ at g x)
+    × ((x : ℝ) → rat g.2 ≤ x → x ≤ rat g.3 → at g x ≤ V → T ≤ x)
+
+-- One of the two is taken, and it is at most as high as both: the second only if it is lower.
+abbrev Taken : Spot → Spot → (T V T' V' : ℝ) → Type 1
+Taken s t T V T' V' =
+    ◌⊎◌ {1, 1} (Lift {0, 1} (better s t ≡ s) × Lift {0, 1} (V ≤ V')) (Lift {0, 1} (better s t ≡ t) × Lift {0, 1} (V' < V))
+
+better_says : (s t : Spot) (T V T' V' : ℝ) → Names s T V → Names t T' V' → Taken s t T V T' V'
+better_says s t T V T' V' (v, _, f) (v', _, f') =
+    let h = before_says s.0 t.0 V V' f f' v v' in
+    elim (which (before s.0 t.0)) [
+      | inl e ↦ inl (lift (ap (λ b. cond b s t) e), lift (yes h e))
+      | inr e ↦ inr (lift (ap (λ b. cond b s t) e), lift (no h e))
+    ]
+
+names_whole : (q σ : ℚ) → Names (whole q, whole σ) (rat σ) (rat q)
+names_whole q σ = (means_whole q, means_whole σ, refl)
+
+at-start : (g : Leg) → at g (rat g.2) ≡ rat g.0.2
+at-start g = to_≡ (lin tt (reify atom) unfold follows in tt)
+
+mod _ (g : Leg) (ahead : rat {R = ℝ} g.2 ≤ rat g.3) where
+  -- A point of the leg.
+  abbrev Point : Spot → ℝ → ℝ → Type 1
+  Point s T V = Names s T V × (rat g.2 ≤ T) × (T ≤ rat g.3) × (at g T ≡ V)
+
+  -- The point (X, Y) is the first of two, or the second, which is then lower.
+  abbrev Picked : (T V T' V' X Y : ℝ) → Type 1
+  Picked T V T' V' X Y = ◌⊎◌ {1, 1} ((X ≡ T) × (Y ≡ V)) ((X ≡ T') × (Y ≡ V') × (Y < V))
+
+  chosen : (s t : Spot) (T V T' V' : ℝ) → Point s T V → Point t T' V'
+      → (X : ℝ) × (Y : ℝ) × Point (better s t) X Y × (Y ≤ V) × (Y ≤ V') × Picked T V T' V' X Y
+  chosen s t T V T' V' p p' = elim (better_says s t T V T' V' p.0 p'.0) [
+    | inl (e, le) ↦ (T, V, subst (λ z. Point z T V) (sym e.lower) p, ≤_refl V, le.lower, inl (refl, refl))
+    | inr (e, less) ↦
+      (T', V', subst (λ z. Point z T' V') (sym e.lower) p', total _ _ less.lower, ≤_refl V',
+       inr (refl, refl, less.lower))
+  ]
+
+  first : Point (start-of g) (rat g.2) (rat g.0.2)
+  first = (names_whole g.0.2 g.2, ≤_refl _, ahead, at-start g)
+
+  last : Point (end-of g) (rat g.3) (rat (height g g.3))
+  last = (names_whole (height g g.3) g.3, ahead, ≤_refl _, sym (height_is g g.3))
+
+  -- With the dip: a point of the leg, at most as high as the start, and as every valley inside, before which
+  -- the leg is higher.
+  abbrev Inner : Option Spot → Type 1
+  Inner d =
+      (T : ℝ) × (V : ℝ) × Point (dipped g (start-of g) d) T V × (V ≤ rat g.0.2)
+      × ((x : ℝ) → rat g.2 < x → x < rat g.3 → at g x < at g (rat g.2) → at g x ≤ at g (rat g.3) → V ≤ at g x)
+      × ((x : ℝ) → rat g.2 ≤ x → x < T → at g x ≤ V → ⊥)
+
+  -- A point below the start is after it.
+  inside' : (x : ℝ) → rat g.2 ≤ x → at g x < at g (rat g.2) → rat g.2 < x
+  inside' x l down back =
+      let e : x ≡ rat g.2 = ≤_antisymm _ _ back l in
+      down (subst (λ z. at g (rat g.2) ≤ at g z) (sym e) (≤_refl _))
+
+  inner : (d : Option Spot) → Dips g d → Inner d
+  inner none h =
+      (rat g.2, rat g.0.2, first, ≤_refl _, λ x l r down up. absurd (h _ x _ l r down up), λ x l soon _. soon l)
+  inner (some t) (T, V, names, there, valley) =
+      let ls = low_says g.2 t.1 T names.1 in
+      let hs = high_says t.1 g.3 T names.1 in
+      elim (which (low g.2 t.1)) [
+        | inl l ↦ elim (which (high t.1 g.3)) [
+          | inl r ↦
+            let (X, Y, p, a, b, picked) = chosen (start-of g) t _ _ T V first (names, yes ls l, yes hs r, there) in
+            let is : dipped g (start-of g) (some t) ≡ better (start-of g) t = rw (l, r) refl in
+            (X, Y, subst (λ z. Point z X Y) (sym is) p, a,
+             λ x l' r' down up. ≤_trans _ _ _ b (valley _ x _ l' r' down up).2,
+             λ x l' soon deep. elim picked [
+               | inl (xT, _) ↦ soon (subst (λ z. z ≤ x) (sym xT) l')
+               | inr (xT, yV, less) ↦
+                 -- as low as the dip and before it: then the dip would come before itself
+                 let down : at g x < at g (rat g.2) =
+                   λ back. less (lin (back & deep & of_≡ (at-start g)) (reify atom) unfold follows in tt) in
+                 let right' : x < T = λ back. soon (subst (λ z. z ≤ x) (sym xT) back) in
+                 (valley _ x _ (inside' x l' down) right' down
+                   (lin (deep & of_≡ yV & of_≡ there) (reify atom) unfold follows in tt)).1 (≤_refl T)
+             ])
+          | inr r ↦
+            let is : dipped g (start-of g) (some t) ≡ start-of g = rw (l, r) refl in
+            (rat g.2, rat g.0.2, subst (λ z. Point z (rat g.2) (rat g.0.2)) (sym is) first, ≤_refl _,
+             λ x l' r' down up. absurd (no hs r (total _ _ (valley _ x _ l' r' down up).1)),
+             λ x l' soon _. soon l')
+        ]
+        | inr l ↦
+          let is : dipped g (start-of g) (some t) ≡ start-of g = rw (l) refl in
+          (rat g.2, rat g.0.2, subst (λ z. Point z (rat g.2) (rat g.0.2)) (sym is) first, ≤_refl _,
+           λ x l' r' down up. absurd (no ls l (valley _ x _ l' r' down up).0),
+           λ x l' soon _. soon l')
+      ]
+
+  pub lowest-on_says : Bottom g (lowest-on g)
+  lowest-on_says =
+      let (T, V, p, low', valley, before') = inner (dip g) (dip_says g) in
+      let (X, Y, p', a, b, picked) = chosen (dipped g (start-of g) (dip g)) (end-of g) T V _ _ p last in
+      (X, Y, p'.0, p'.1, p'.2, p'.3,
+       λ x l r. stable _ _ λ under'.
+         -- at g x < Y, so it is below both ends and lies strictly between them
+         let down : at g x < at g (rat g.2) =
+           λ back. under' (lin (back & of_≡ (at-start g) & a & low') (reify atom) unfold follows in tt) in
+         let up : at g x < at g (rat g.3) =
+           λ back. under' (lin (back & of_≡ (height_is g g.3) & b) (reify atom) unfold follows in tt) in
+         let left' : rat g.2 < x = inside' x l down in
+         let right' : x < rat g.3 = λ back.
+           let e : x ≡ rat g.3 = ≤_antisymm _ _ r back in
+           up (subst (λ z. at g (rat g.3) ≤ at g z) (sym e) (≤_refl _)) in
+         let deep = valley x left' right' down (total _ _ up) in
+         under' (≤_trans _ _ _ a deep),
+       λ x l r deep. stable _ _ λ soon. elim picked [
+         | inl (xT, yV) ↦ before' x l (subst (λ z. x < z) xT soon) (subst (λ z. at g x ≤ z) yV deep)
+         | inr (xE, yE, less) ↦
+           let down : at g x < at g (rat g.2) = λ back.
+             less (lin (back & deep & low' & of_≡ (at-start g)) (reify atom) unfold follows in tt) in
+           let low2 = valley x (inside' x l down) (subst (λ z. x < z) xE soon) down
+               (lin (deep & of_≡ yE & of_≡ (height_is g g.3)) (reify atom) unfold follows in tt) in
+           less (≤_trans _ _ _ low2 deep)
+       ])
+
+-- ---- All legs.
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+-- The legs follow one another in time, from b on.
+abbrev pub Chained : ℝ → List Leg → Type 0
+Chained b [] = ⊤
+Chained b (g ∷ gs) = (b ≤ rat g.2) × Chained (rat g.3) gs
+
+pub chained : (ps : List Phase) (s : State3) (σ : ℚ) → Chained (rat σ) (legs-from ps s σ)
+chained [] s σ = tt
+chained (p ∷ ps) s σ = (≤_refl _, chained ps (full p s) _)
+
+-- The point s = (T, V) of the motion `all`, not after the legs gs of it, or the first lower one on them.
+pub lowest_says : (all gs : List Leg) (s : Spot) (T V : ℝ) → forward gs ≡ true
+    → ((σ q : ℝ) → Somewhere gs σ q → Somewhere all σ q)
+    → Names s T V → Somewhere all T V → (b : ℝ) → Chained b gs → T ≤ b
+    → (X : ℝ) × (Y : ℝ) × Names (lowest s gs) X Y × Somewhere all X Y × Lift {0, 1} (Y ≤ V)
+      × ((σ q : ℝ) → Somewhere gs σ q → Y ≤ q)
+      × ((σ q : ℝ) → Somewhere gs σ q → q ≤ Y → X ≤ σ)
+      × ◌⊎◌ {1, 1} ((X ≡ T) × (Y ≡ V)) (Lift {0, 1} (Y < V)) × Lift {0, 1} (T ≤ X)
+lowest_says all [] s T V ahead inside' names there b chain soon =
+    (T, V, names, there, lift (≤_refl V), (λ σ q h. absurd h.lower), (λ σ q h _. absurd h.lower),
+     inl (refl, refl), lift (≤_refl T))
+lowest_says all (g ∷ gs) s T V ahead inside' names there b chain soon =
+    let (g-ahead, more) = both (leb g.2 g.3) (forward gs) ahead in
+    let (T', V', names', from', to, is, least, early) = lowest-on_says g (yes (leb_says g.2 g.3) g-ahead) in
+    let on : Somewhere all T' V' = inside' T' V' (inl (lift from', lift to, sym is)) in
+    let start : T ≤ rat g.2 = ≤_trans _ _ _ soon chain.0 in
+    let T≤T' : T ≤ T' = ≤_trans _ _ _ start from' in
+    let next : (X : ℝ) × (Y : ℝ) × Names (better s (lowest-on g)) X Y × Somewhere all X Y × Lift {0, 1} (Y ≤ V)
+          × Lift {0, 1} (Y ≤ V') × Lift {0, 1} (X ≤ rat g.3) × ((σ q : ℝ) → On g σ q → q ≤ Y → X ≤ σ)
+          × ◌⊎◌ {1, 1} ((X ≡ T) × (Y ≡ V)) (Lift {0, 1} (Y < V)) × Lift {0, 1} (T ≤ X) =
+      elim (better_says s (lowest-on g) T V T' V' names names') [
+        | inl (e, le) ↦
+          (T, V, subst (λ z. Names z T V) (sym e.lower) names, there, lift (≤_refl V), le,
+           lift (≤_trans _ _ _ T≤T' to), (λ σ q (l, _, _) _. ≤_trans _ _ _ start l.lower),
+           inl (refl, refl), lift (≤_refl T))
+        | inr (e, less) ↦
+          (T', V', subst (λ z. Names z T' V') (sym e.lower) names', on, lift (total _ _ less.lower),
+           lift (≤_refl V'), lift to,
+           (λ σ q (l, r, is') deep. early σ l.lower r.lower (subst (λ z. z ≤ V') is' deep)),
+           inr less, lift T≤T')
+      ] in
+    let (X, Y, n, o, a, b', to', first', same1, up1) = next in
+    let (X2, Y2, n2, o2, a2, rest, early2, same2, up2) =
+      lowest_says all gs (better s (lowest-on g)) X Y more (λ σ q h. inside' σ q (inr h)) n o
+        (rat g.3) chain.1 to'.lower in
+    let on-g : (σ q : ℝ) → On g σ q → Y ≤ q = λ σ q (l, r, is').
+      ≤_trans _ _ _ b'.lower (subst (λ z. V' ≤ z) (sym is') (least σ l.lower r.lower)) in
+    (X2, Y2, n2, o2, lift (≤_trans _ _ _ a2.lower a.lower),
+     (λ σ q h. elim h [
+       | inl here ↦ ≤_trans _ _ _ a2.lower (on-g σ q here)
+       | inr later' ↦ rest σ q later'
+     ]),
+     (λ σ q h deep. elim h [
+       | inl here ↦ elim same2 [
+         | inl (x2, y2) ↦ subst (λ z. z ≤ σ) (sym x2) (first' σ q here (subst (λ z. q ≤ z) y2 deep))
+         | inr less ↦ absurd (less.lower (≤_trans _ _ _ (on-g σ q here) deep))
+       ]
+       | inr later' ↦ early2 σ q later' deep
+     ]),
+     elim same2 [
+       | inl (x2, y2) ↦ elim same1 [
+         | inl (x1, y1) ↦ inl (x2 ∙ x1, y2 ∙ y1)
+         | inr less ↦ inr (lift (subst (λ z. z < V) (sym y2) less.lower))
+       ]
+       | inr less ↦ inr (lift (λ back. less.lower (≤_trans _ _ _ a.lower back)))
+     ],
+     lift (≤_trans _ _ _ up1.lower up2.lower))
+
+-- ---- The end of the last leg.
+
+abbrev pub final : ℚ → List Leg → ℚ
+final b [] = b
+final b (g ∷ gs) = final g.3 gs
+
+grows : (gs : List Leg) (b : ℚ) → forward gs ≡ true → Chained (rat b) gs → rat {R = ℝ} b ≤ rat (final b gs)
+grows [] b ahead chain = ≤_refl _
+grows (g ∷ gs) b ahead chain =
+    let (one', more) = both (leb g.2 g.3) (forward gs) ahead in
+    ≤_trans _ _ _ chain.0 (≤_trans _ _ _ (yes (leb_says g.2 g.3) one') (grows gs g.3 more chain.1))
+
+-- No point comes after it.
+pub ends_by : (gs : List Leg) (b : ℚ) → forward gs ≡ true → Chained (rat b) gs
+    → (σ q : ℝ) → Somewhere gs σ q → σ ≤ rat (final b gs)
+ends_by [] b ahead chain σ q h = absurd h.lower
+ends_by (g ∷ gs) b ahead chain σ q (inl (_, r, _)) =
+    ≤_trans _ _ _ r.lower (grows gs g.3 (both (leb g.2 g.3) (forward gs) ahead).1 chain.1)
+ends_by (g ∷ gs) b ahead chain σ q (inr h) =
+    ends_by gs g.3 (both (leb g.2 g.3) (forward gs) ahead).1 chain.1 σ q h
+
+-- ---- Upside down.
+
+swap-sign : (jerk : ℕ) → rat {R = ℝ} (sign (swap jerk)) ≡ neg (rat (sign jerk))
+swap-sign jerk = elim (which (eqb jerk 1)) [
+  | inl one ↦ rw (one) (to_≡ (lin tt (reify atom) unfold follows in tt))
+  | inr other ↦ rw (other) (elim (which (eqb jerk 2)) [
+    | inl two' ↦ rw (two') (to_≡ (lin tt (reify atom) unfold follows in tt))
+    | inr none' ↦ rw (none') (to_≡ (lin tt (reify atom) unfold follows in tt))
+  ])
+]
+
+pub mirror-along : (g : Leg) (l : ℝ) → along (mirror g) l ≡ neg (along g l)
+mirror-along g l =
+    let a : neg (rat g.0.0) ≡ rat (qneg g.0.0) = rneg refl in
+    let w : neg (rat g.0.1) ≡ rat (qneg g.0.1) = rneg refl in
+    let q : neg (rat g.0.2) ≡ rat (qneg g.0.2) = rneg refl in
+    let k = swap-sign g.1 in
+    let shape : ℝ → ℝ → ℝ → ℝ → ℝ = λ a' w' q' k'.
+      q' + rat (6 // (2 ^ 0)) * (w' * l) + rat (3 // (2 ^ 0)) * (a' * (l * l)) + k' * (l * l * l) in
+    (λ n. shape (sym a n) (sym w n) (sym q n) (k n)) ∙ ring (reify atom) (unfold alike in tt)
+
+pub mirrored-somewhere : (gs : List Leg) (σ q : ℝ) → Somewhere gs σ q → Somewhere (mirrored gs) σ (neg q)
+mirrored-somewhere [] σ q h = h
+mirrored-somewhere (g ∷ gs) σ q (inl (l, r, is)) =
+    inl (l, r, ap neg is ∙ sym (mirror-along g (σ - rat g.2)))
+mirrored-somewhere (g ∷ gs) σ q (inr h) = inr (mirrored-somewhere gs σ q h)
+
+pub mirrored-back : (gs : List Leg) (σ q : ℝ) → Somewhere (mirrored gs) σ q → Somewhere gs σ (neg q)
+mirrored-back [] σ q h = h
+mirrored-back (g ∷ gs) σ q (inl (l, r, is)) =
+    inl (l, r, ap neg (is ∙ mirror-along g (σ - rat g.2)) ∙ ring (reify atom) (unfold alike in tt))
+mirrored-back (g ∷ gs) σ q (inr h) = inr (mirrored-back gs σ q h)
+
+pub mirrored-forward : (gs : List Leg) → forward (mirrored gs) ≡ forward gs
+mirrored-forward [] = refl
+mirrored-forward (g ∷ gs) = ap (λ b. leb g.2 g.3 && b) (mirrored-forward gs)
+
+pub mirrored-chained : (gs : List Leg) (b : ℝ) → Chained b gs → Chained b (mirrored gs)
+mirrored-chained [] b h = tt
+mirrored-chained (g ∷ gs) b h = (h.0, mirrored-chained gs (rat g.3) h.1)

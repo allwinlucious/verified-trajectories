@@ -1,10 +1,10 @@
 -- What the code of this crate computes, as functions over the rationals: src/number.rt, src/leg.rt and
 -- src/seek.rt each return exactly these. Lib.antt says what the answers mean for the motion over the
--- reals; lemmas/ proves that these functions give them.
+-- reals; proofs/ proves that these functions give them.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
     Bool, List, Option, eqb, false, not, true, ℕ, [], ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
-from Rattle.motion.specs use Phase, State3, advance, enter, full, sign
+from Rattle.motion.specs use Phase, State3, advance, enter, full, mag, sign
 from Rattle.ramps.specs use value
 from Rattle.queries.types use seek-Found, At, Beyond, Never
 from reals.Rational.Rat use
@@ -130,6 +130,32 @@ abbrev pub lowest : Spot → List Leg → Spot
 lowest s [] = s
 lowest s (g ∷ gs) = lowest (better s (lowest-on g)) gs
 
+-- ---- The greatest speed, in the scale w = j v.
+
+abbrev pub larger : ℚ → ℚ → ℚ
+larger x y = cond (leb x y) y x
+
+-- Whether the acceleration of a leg of the length l is zero somewhere on it, under a jerk.
+abbrev pub turns : Leg → ℚ → Bool
+turns g l =
+    let a = g.0.0 in
+    cond (eqb g.1 1) (leb a 𝟘 && leb 𝟘 (a ⊞ l)) (cond (eqb g.1 2) (leb 𝟘 a && leb a l) false)
+
+-- The speed there: w ∓ a² / 2.
+abbrev pub crest : Leg → ℚ
+crest g = g.0.1 ⊟ sign g.1 ⊠ ((1 // (2 ^ 1)) ⊠ (g.0.0 ⊠ g.0.0))
+
+-- The greatest speed on a leg is that at its start, at its end, or where the acceleration is zero.
+abbrev pub swiftest : Leg → ℚ
+swiftest g =
+    let l = g.3 ⊟ g.2 in
+    let ends = larger (mag g.0.1) (mag (advance (sign g.1) l g.0).1) in
+    cond (turns g l) (larger ends (mag (crest g))) ends
+
+abbrev pub peak : ℚ → List Leg → ℚ
+peak v [] = v
+peak v (g ∷ gs) = peak (larger v (swiftest g)) gs
+
 -- ---- The first time at a position x, on one leg that is not below x at the σ lo.
 
 -- Whether the leg stays above x on [lo, b), given that it is above x at lo.
@@ -165,16 +191,26 @@ overflow = value 9218868437227405311 ⊞ value 8975249000899010560
 abbrev pub Last : (ℕ → Bool) → ℕ → ℕ → ℕ → Type 0
 Last P lo hi r = (lo ≤ r) × (r < hi) × (P r ≡ true) × ((r + 1 ≡ hi) ⊎ (P (r + 1) ≡ false))
 
-abbrev pub size : Root → Root
-size x = cond (low 𝟘 x) x (negative x)
+-- r is the last word whose number times y is at most x ≥ 0.
+abbrev pub Below : Root → ℚ → ℕ → Type 0
+Below x y r = Last (λ w. low (value w ⊠ y) x) 0 infinity r
 
--- x / y rounded toward zero.
+-- m is the first word whose number times y is at least x ≥ 0: the last word below, or the one after it.
+abbrev pub Above : Root → ℚ → ℕ → Type 0
+Above x y m =
+    (r : ℕ) × Below x y r
+    × (((high x (value r ⊠ y) ≡ true) × (m ≡ r)) ⊎ ((high x (value r ⊠ y) ≡ false) × (m ≡ r + 1)))
+
+-- x / y rounded down.
+abbrev pub Lowered : Root → ℚ → ℕ → Type 0
+Lowered x y w =
+    ((low 𝟘 x ≡ true) × Below x y w)
+    ⊎ ((low 𝟘 x ≡ false) × ((m : ℕ) × Above (negative x) y m × (w ≡ m + 9223372036854775808)))
+
+-- x / y ≥ 0 rounded down, or none from the overflow threshold on.
 abbrev pub Rounded : Root → ℚ → Option ℕ → Type 0
-Rounded x y none = low (overflow ⊠ y) (size x) ≡ true
-Rounded x y (some w) =
-    (m : ℕ) × (low (overflow ⊠ y) (size x) ≡ false) × Last (λ r. low (value r ⊠ y) (size x)) 0 infinity m
-    × (((low 𝟘 x ≡ true) × (w ≡ m))
-       ⊎ ((low 𝟘 x ≡ false) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0)))))
+Rounded x y none = low (overflow ⊠ y) x ≡ true
+Rounded x y (some w) = (low (overflow ⊠ y) x ≡ false) × Below x y w
 
 -- ---- The search over the legs.
 

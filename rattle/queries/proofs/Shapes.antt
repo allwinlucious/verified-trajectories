@@ -7,15 +7,17 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.queries.crate.needs use
     leg-enter-invariant_of-leg-goal, leg-height-returns-goal, leg-mirror-invariant_of-result-goal,
-    number-rounded-floor-r-requires-clause-fits-goal, seek-seek-meet-requires-clause-start-goal,
+    leg-swiftest-returns-goal, number-below-floor-requires-clause-fits-goal,
+    number-down-above-requires-clause-start-goal, seek-seek-meet-requires-clause-start-goal,
     seek-strike-search-requires-clause-clear-goal
 from Rattle.queries.crate.proofs.Facts use differ, which
-from Rattle.queries.crate.proofs.Zero use clear_zero, no, size_fits
-from Rattle.queries.specs use advance, height, low, negative, sign, size, swap, value, State3
+from Rattle.queries.crate.proofs.Zero use clear_zero, fits, negative_low, no
+from Rattle.queries.specs use
+    Leg, State3, advance, crest, height, larger, low, mag, sign, swap, swiftest, turns
 from native.Rat use total
 from reals.Rational.Rat use
     ℚ, neg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
-from std.Bool use cond
+from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -98,19 +100,90 @@ leg-height-returns k =
     whole' ∙ shape ∙ ap (λ z. (advance (sign g.jerk) z (g.a.0, g.w.0, g.q.0)).2) k.sub-l.ensures.value
     ∙ ap (λ z. height z k.args.at.now.0) (sym g.is)
 
+-- ---- The greatest speed on a leg.
+
+still : (st : State3) (jerk : ℕ) (s e l : ℚ) → jerk ≢ 1 → jerk ≢ 2 → turns (st, jerk, s, e) l ≡ false
+still st jerk s e l a b = rw (differ jerk 1 a) (rw (differ jerk 2 b) refl)
+
+pub leg-swiftest-returns {𝓁} : leg-swiftest-returns-goal {𝓁}
+leg-swiftest-returns k =
+    let g = k.fields_of-g in
+    let l = k.sub-l.result.0 in
+    let a = g.a.0 in
+    let w = g.w.0 in
+    let st : State3 = (a, w, g.q.0) in
+    let G : Leg = (st, g.jerk, g.start.0, g.end.0) in
+    let H : ℚ = (1 // (2 ^ 1)) ⊠ (a ⊠ a) in
+    let B : ℚ = (1 // (2 ^ 1)) ⊠ (l ⊠ l) in
+    let half : k.times-half.result.0 ≡ H =
+        k.times-half.ensures.value ∙ λ n. k.constant.ensures.value n ⊠ k.times.ensures.value n in
+    let bent : k.times-bent.result.0 ≡ B =
+        k.times-bent.ensures.value ∙ λ n. k.constant-2.ensures.value n ⊠ k.times-2.ensures.value n in
+    let straight : k.plus-straight.result.0 ≡ w ⊞ a ⊠ l =
+        k.plus-straight.ensures.value ∙ λ n. w ⊞ k.times-3.ensures.value n in
+    let end' : k.if-jerk-eq1.value-field-0.0 ≡ (advance (sign g.jerk) l st).1 =
+        elim k.if-jerk-eq1.branch [
+          | inl y ↦
+            let one : (w ⊞ a ⊠ l) ⊞ B ≡ (advance (sign 1) l st).1 = ring (reify atom) (unfold alike in tt) in
+            ap (λ z. z.0) y.value-field-0-is ∙ y.plus.ensures.value ∙ (λ n. straight n ⊞ bent n) ∙ one
+            ∙ ap (λ s. (advance (sign s) l st).1) (sym y.if-jerk-eq1.is)
+          | inr n ↦
+            ap (λ z. z.0) n.value-field-0-is ∙ elim n.if-jerk-eq2.branch [
+              | inl y ↦
+                let two : (w ⊞ a ⊠ l) ⊟ B ≡ (advance (sign 2) l st).1 = ring (reify atom) (unfold alike in tt) in
+                ap (λ z. z.0) y.value-field-0-is ∙ y.sub-then-jerk-eq2.ensures.value
+                ∙ (λ i. straight i ⊟ bent i) ∙ two ∙ ap (λ s. (advance (sign s) l st).1) (sym y.if-jerk-eq2.is)
+              | inr m ↦
+                let none : w ⊞ a ⊠ l ≡ (advance Q0 l st).1 = ring (reify atom) (unfold alike in tt) in
+                ap (λ z. z.0) m.value-field-0-is ∙ straight ∙ none
+                ∙ ap (λ s. (advance s l st).1) (sym (neither g.jerk n.if-jerk-eq1.is m.if-jerk-eq2.is))
+            ]
+        ] in
+    let top : turns G l ≡ true → k.if-jerk-eq1.value-field-1.0 ≡ crest G = λ t.
+        elim k.if-jerk-eq1.branch [
+          | inl y ↦
+            let one : w ⊟ H ≡ w ⊟ sign 1 ⊠ H = ring (reify atom) (unfold alike in tt) in
+            ap (λ z. z.0) y.value-field-1-is ∙ y.sub.ensures.value ∙ (λ n. w ⊟ half n) ∙ one
+            ∙ ap (λ s. w ⊟ sign s ⊠ H) (sym y.if-jerk-eq1.is)
+          | inr n ↦
+            ap (λ z. z.0) n.value-field-1-is ∙ elim n.if-jerk-eq2.branch [
+              | inl y ↦
+                let two : w ⊞ H ≡ w ⊟ sign 2 ⊠ H = ring (reify atom) (unfold alike in tt) in
+                ap (λ z. z.0) y.value-field-1-is ∙ y.plus-then-jerk-eq2.ensures.value ∙ (λ i. w ⊞ half i) ∙ two
+                ∙ ap (λ s. w ⊟ sign s ⊠ H) (sym y.if-jerk-eq2.is)
+              | inr m ↦
+                absurd (false≢true (sym (still st g.jerk g.start.0 g.end.0 l n.if-jerk-eq1.is m.if-jerk-eq2.is) ∙ t))
+            ]
+        ] in
+    let E : ℚ → ℚ = λ z. larger (mag w) (mag (advance (sign g.jerk) z st).1) in
+    let F : ℚ → ℚ = λ z. cond (turns G z) (larger (E z) (mag (crest G))) (E z) in
+    let ends' : k.larger-ends.result.0 ≡ E l =
+        k.larger-ends.ensures.value
+        ∙ λ n. larger ((k.size_of.ensures.value ∙ ap mag k.copy.ensures.value) n)
+                 ((k.size_of-2.ensures.value ∙ ap mag end') n) in
+    let turn : k.turns.result ≡ turns G l = k.turns.ensures.value ∙ ap (λ z. turns z l) g.is in
+    let all : k.if-turns.value.0 ≡ F l =
+        elim k.if-turns.branch [
+          | inl y ↦
+            let t : turns G l ≡ true = sym turn ∙ y.if-turns.is in
+            ap (λ z. z.0) y.value-is ∙ y.larger.ensures.value
+            ∙ (λ n. larger (ends' n) ((y.size_of-then-turns.ensures.value ∙ ap mag (top t)) n))
+            ∙ ap (λ b. cond b (larger (E l) (mag (crest G))) (E l)) (sym t)
+          | inr n ↦
+            let t : turns G l ≡ false = sym turn ∙ n.if-turns.is in
+            ap (λ z. z.0) n.value-is ∙ ends' ∙ ap (λ b. cond b (larger (E l) (mag (crest G))) (E l)) (sym t)
+        ] in
+    all ∙ ap F k.sub-l.ensures.value ∙ ap (λ z. swiftest z) (sym g.is)
+
 -- ---- Where the searches begin.
 
-pub number-rounded-floor-r-requires-clause-fits {𝓁} : number-rounded-floor-r-requires-clause-fits-goal {𝓁}
-number-rounded-floor-r-requires-clause-fits k =
-    let x = k.args.x in
-    let up : k.low-up.result ≡ low Q0 x = k.low-up.ensures.value ∙ ap (λ z. low z x) k.nought.ensures.value in
-    let s : size x ≡ k.if-up.s =
-        elim k.if-up.branch [
-          | inl y ↦ ap (λ b. cond b x (negative x)) (sym up ∙ y.if-up.is) ∙ sym y.s-is
-          | inr n ↦ ap (λ b. cond b x (negative x)) (sym up ∙ n.if-up.is)
-                    ∙ sym (n.s-is ∙ n.negative-s.ensures.value)
-        ] in
-    subst (λ z. low (value 0 ⊠ k.args.y.now.0) z ≡ true) s (size_fits x k.args.y.now.0)
+pub number-below-floor-requires-clause-fits {𝓁} : number-below-floor-requires-clause-fits-goal {𝓁}
+number-below-floor-requires-clause-fits k = fits k.args.x.now k.args.y.now.0 k.requires.start
+
+pub number-down-above-requires-clause-start {𝓁} : number-down-above-requires-clause-start-goal {𝓁}
+number-down-above-requires-clause-start k =
+    let down = sym (k.low.ensures.value ∙ λ n. low (k.nought.ensures.value n) k.args.x) ∙ k.if-low.is in
+    subst (λ z. low Q0 z ≡ true) (sym k.negative.ensures.value) (negative_low k.args.x down)
 
 pub seek-strike-search-requires-clause-clear {𝓁} : seek-strike-search-requires-clause-clear-goal {𝓁}
 seek-strike-search-requires-clause-clear k =

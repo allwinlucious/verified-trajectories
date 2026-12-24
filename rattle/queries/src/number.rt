@@ -150,17 +150,58 @@ fn floor(x: &Root, y: &D, lo: u64, hi: u64) -> u64
     }
 }
 
-// x / y rounded toward zero, as a word, or None where that is beyond the finite numbers.
+// The last word whose number times y is at most x ≥ 0.
+#[total]
+fn below(x: &Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x.now ≡ true }
+    ensures { specs.Below x.now y.now.0 result }
+{
+    floor(x, y, 0, INFINITY)
+}
+
+// The first word whose number times y is at least x ≥ 0: that of ∞ where no finite number is.
+#[total]
+fn above(x: &Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x.now ≡ true }
+    ensures { specs.Above x.now y.now.0 result }
+    ensures size { result ≤ 9218868437227405312 }
+{
+    let r = below(x, y);
+    if high(x, &times(&decode(r), y)) { r } else { r + 1 }
+}
+
+// x / y rounded down, as a word: that of -∞ below the finite numbers, and never that of -0.
+#[total]
+pub fn down(x: Root, y: &D) -> u64
+    requires { y.now.1 ≤ 10000 }
+    ensures { specs.Lowered x y.now.0 result }
+    ensures size { result < 2 ^ 64 }
+{
+    if low(&nought(), &x) { below(&x, y) } else { above(&negative(x), y) + 9223372036854775808 }
+}
+
+// The word of -x for the word x: zero has no sign.
+#[total]
+pub fn opposite(x: u64) -> u64
+    ensures { specs.Turned x result }
+{
+    if x == 0 {
+        0
+    } else if x < 9223372036854775808 {
+        x + 9223372036854775808
+    } else {
+        x - 9223372036854775808
+    }
+}
+
+// x / y ≥ 0 rounded down, as a word, or None from the overflow threshold on.
 #[total]
 pub fn rounded(x: Root, y: &D) -> Option<u64>
     requires { y.now.1 ≤ 10000 }
+    requires start { specs.low 𝟘 x ≡ true }
     ensures { specs.Rounded x y.now.0 result }
 {
-    let up = low(&nought(), &x);
-    let s = if up { x } else { negative(x) };
-    if low(&times(&overflow(), y), &s) {
-        return None;
-    }
-    let r = floor(&s, y, 0, INFINITY);
-    if !up && r != 0 { Some(r + 9223372036854775808) } else { Some(r) }
+    if low(&times(&overflow(), y), &x) { None } else { Some(below(&x, y)) }
 }
