@@ -1,12 +1,13 @@
 /-
 spec/fixed-duration.md, "Which durations are possible": one jerk-limited axis with zero acceleration at both ends
-and a given duration, in the spec's own terms. The jerk limit is `1`.
+and a given duration, in the spec's own terms. The jerk limit is `1` until the last section.
 
 - `rt` is the least time of a speed change, `R` the time of the ramps to a peak speed `m` and back, and
   `peakReach` how far the axis gets that ramps to `m`, stays there and ramps to its end speed.
 - `covers_iff`: a motion of duration `T` that covers `D` or more exists exactly when some peak speed `m` between
   the larger end speed and the speed limit has `R m ≤ T` and `D ≤ peakReach m T`.
 - `exact_iff`: a motion of duration `T` that covers exactly `D` exists exactly when that holds and its mirror does.
+- `covers_iff_jerk`, `rt_jerk`: the same with any jerk limit.
 -/
 import Trajectories.FixedDuration
 
@@ -158,6 +159,58 @@ theorem exact_iff (ha : 0 < A) (hv : |v| ≤ V) (hw : |w| ≤ V) :
     have hi := (reach_isGreatest ha dom sv sw).2 ⟨a1, m1⟩
     have lo := (reach_isGreatest ha (domain_of_motion m2') (safe_neg sv) (safe_neg sw)).2 ⟨a2, m2'⟩
     exact (motion_iff ha sv sw).mpr ⟨(joins_iff ha sv.2.1 sv.2.1).mpr dom, by linarith, by linarith⟩
+
+/-! ### Any jerk limit -/
+
+variable {J : ℝ}
+
+/-- Clear the denominators, then compare polynomials. -/
+local macro "field_ring" : tactic => `(tactic| first | (field_simp; done) | (field_simp; ring))
+
+/-- **`rt` with the jerk limit `J`,** after dividing by `J`: `2 √(g/J)` when `J g ≤ A²`, else `g/A + A/J`, as in
+the spec. -/
+theorem rt_jerk (ha : 0 < A) (hj : 0 < J) (g : ℝ) :
+    rt (A/J) (g/J) = if J*g ≤ A^2 then 2*√(g/J) else g/A + A/J := by
+  have e : (A/J)^2 * J = A^2/J := by field_ring
+  have c : g/J ≤ (A/J)^2 ↔ J*g ≤ A^2 := by
+    rw [div_le_iff₀ hj, e, le_div_iff₀ hj, mul_comm]
+  have q : g/J/(A/J) = g/A := by field_ring
+  rw [rt_eq (div_pos ha hj), q]
+  split_ifs with h1 h2 h2
+  · rfl
+  · exact absurd (c.mp h1) h2
+  · exact absurd (c.mpr h2) h1
+  · rfl
+
+/-- **Which durations reach a distance, with any jerk limit:** the statement of the spec, with speeds,
+accelerations and distances divided by `J`. -/
+theorem covers_iff_jerk (ha : 0 < A) (hj : 0 < J) (hv : |v| ≤ V) (hw : |w| ≤ V) :
+    (∃ d a, D ≤ d ∧ Motion d v 0 w 0 V A J T a) ↔
+      ∃ m, v ≤ m ∧ w ≤ m ∧ m ≤ V ∧ R (A/J) (v/J) (w/J) (m/J) ≤ T ∧
+        D/J ≤ peakReach (A/J) (v/J) (w/J) (m/J) T := by
+  have hv' : |v/J| ≤ V/J := by
+    rw [abs_div, abs_of_pos hj]
+    exact div_le_div_of_nonneg_right hv hj.le
+  have hw' : |w/J| ≤ V/J := by
+    rw [abs_div, abs_of_pos hj]
+    exact div_le_div_of_nonneg_right hw hj.le
+  have key := covers_iff (D := D/J) (T := T) (div_pos ha hj) hv' hw'
+  constructor
+  · rintro ⟨d, a, hd, mo⟩
+    have norm := scale (inv_pos.mpr hj) mo
+    rw [inv_mul_cancel₀ hj.ne'] at norm
+    simp only [mul_zero, zero_div, ← div_eq_inv_mul] at norm
+    obtain ⟨m, vm, wm, mV, hR, hD⟩ := key.mp ⟨d/J, _, div_le_div_of_nonneg_right hd hj.le, norm⟩
+    refine ⟨m*J, (div_le_iff₀ hj).mp vm, (div_le_iff₀ hj).mp wm, (le_div_iff₀ hj).mp mV, ?_, ?_⟩
+    · rwa [mul_div_cancel_right₀ _ hj.ne']
+    · rwa [mul_div_cancel_right₀ _ hj.ne']
+  · rintro ⟨m, vm, wm, mV, hR, hD⟩
+    obtain ⟨d, a, hd, mo⟩ := key.mpr ⟨m/J, div_le_div_of_nonneg_right vm hj.le,
+      div_le_div_of_nonneg_right wm hj.le, div_le_div_of_nonneg_right mV hj.le, hR, hD⟩
+    have back := scale hj mo
+    simp only [mul_div_cancel₀ _ hj.ne', mul_one, mul_zero] at back
+    rw [div_le_iff₀ hj, mul_comm] at hd
+    exact ⟨J*d, _, hd, back⟩
 
 end
 

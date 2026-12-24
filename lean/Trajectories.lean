@@ -30,3 +30,4 @@ import Trajectories.SyncSearch
 import Trajectories.Directional
 import Trajectories.RecoveryExplicit
 import Trajectories.PeakSpeed
+import Trajectories.RecoverySteep

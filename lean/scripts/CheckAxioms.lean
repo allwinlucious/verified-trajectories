@@ -369,6 +369,8 @@ def listedTheorems : List Name := [
   `Trajectories.PeakSpeed.rt_eq,
   `Trajectories.PeakSpeed.covers_iff,
   `Trajectories.PeakSpeed.exact_iff,
+  `Trajectories.PeakSpeed.rt_jerk,
+  `Trajectories.PeakSpeed.covers_iff_jerk,
   `Trajectories.PositionJerkGeneral1D.Fits.phased,
   `Trajectories.PositionJerkGeneral1D.breaks_card,
   `Trajectories.PositionJerkGeneral1D.Phased.mono,
@@ -439,6 +441,10 @@ def listedTheorems : List Name := [
   `Trajectories.Recovery.recoveryTimes_mirror,
   `Trajectories.Recovery.recovery_below,
   `Trajectories.Recovery.recovery_accel,
+  `Trajectories.Recovery.recovery_accel_neg,
+  `Trajectories.Recovery.rise_jerk,
+  `Trajectories.Recovery.recovery_steep,
+  `Trajectories.Recovery.recovery_steep_neg,
 ]
 
 def isTrajectoriesModule (n : Name) : Bool :=
