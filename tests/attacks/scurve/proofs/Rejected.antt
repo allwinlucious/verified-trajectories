@@ -1,11 +1,28 @@
 -- Wrong answers that the contract of `scurve` refuses, one input for each kind.
 from Prim.Native.Nat use ◌^◌
-from Rattle.scurve.specs use Answer, Timed
-from Rattle.scurve.types use InvalidInput, TrajectoryDuration
+from Rattle.attack_scurve.crate.proofs.Admitted use speck, speck-val
+from Rattle.scurve.specs use
+    Answer, Fastest, Full, OptimalResult, Paced, Refused, Timed, Valid, capacity, change, horizon, t_hi, v_end, ε
+from Rattle.scurve.specs.Motion use Changes
+from Rattle.scurve.types use motion-Error, InvalidInput, TrajectoryDuration
 from RattleFloats.Ieee use Float, binary64, of_bits
-from RattleGenerated.Prelude use Err, Ok
-from reals.Rational.Rat use computes
-from std.Option use none, some
+from RattleFloats.Proofs.Real use rat_nonneg, total
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Solve.Real use ℝ_algebra
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Err, Ok, Result
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
+use reals.Field.CompleteField as R
+from reals.Field.FieldLaws use not-≤_of_<
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- 0, 1e-9, 1, 0.5, 1e-300 and 2
 abbrev nought : Float
@@ -20,8 +37,8 @@ one = of_bits binary64 4607182418800017408
 abbrev half : Float
 half = of_bits binary64 4602678819172646912
 
-abbrev speck : Float
-speck = of_bits binary64 118622199019114076
+abbrev faint : Float
+faint = of_bits binary64 118622199019114076
 
 abbrev two : Float
 two = of_bits binary64 4611686018427387904
@@ -32,7 +49,7 @@ unfolding RattleFloats.Value.val
 idle h = unfold computes in h.lower.1.1.3.9 (λ bad. bad) tt
 
 -- The same with a jerk of the right sign that does nothing.
-pub crawl : ¬ (Timed one nought tiny one one (Ok (some (one, half, speck))))
+pub crawl : ¬ (Timed one nought tiny one one (Ok (some (one, half, faint))))
 unfolding RattleFloats.Value.val
 crawl h = unfold computes in h.lower.1.1.3.7 tt
 
@@ -54,3 +71,67 @@ refusal h = unfold computes in h.1.0 tt
 pub invalid : ¬ (Answer nought tiny one one one (Err InvalidInput))
 unfolding RattleFloats.Value.val
 invalid h = h.lower (tt, tt, (tt, tt), (tt, tt), (λ _. (tt, tt)))
+
+-- The answers of src/attack.rt: `idle` for any change at all, not only from 0 to 2^-901, and `wait`.
+gap-size : (x y : ℚ) → abs (x - y) ≡ abs (y - x)
+gap-size x y =
+    let turn : y - x ≡ ◌-◌ 𝟘 (x - y) = ring (reify atom) unfold alike in tt in
+    let minus : ◌-◌ 𝟘 (x - y) ≡ reals.Rational.Rat.neg (x - y) = ring (reify atom) unfold alike in tt in
+    sym (ap abs (turn ∙ minus) ∙ O.abs-neg ℚ_algebra (x - y))
+
+nought-val : val nought ≡ 𝟘
+unfolding val computes
+nought-val = refl
+
+pub idle-refused : (v0 vf a j t k : Float) → 𝟘 < change v0 vf → ¬ (val v0 ≡ val vf)
+    → ¬ (Full v0 vf a j (Ok (t, nought, k)))
+idle-refused v0 vf a j t k moves ne full =
+    let stays : v_end (val v0) (val t) 𝟘 (val k) - val vf ≡ val v0 - val vf = ring (reify atom) unfold alike in tt in
+    let ends = ap (λ r. abs (v_end (val v0) (val t) r (val k) - val vf)) nought-val
+      ∙ ap abs stays ∙ gap-size (val v0) (val vf) in
+    lin ((full ne).1 & ends & moves) (reify atom) unfold follows in tt
+
+distinct : ¬ (val nought ≡ val speck)
+distinct same = lin (same & nought-val & speck-val) (reify atom) unfold follows in tt
+
+pub wait-refused : ¬ (Paced one nought speck one one (some (one, nought, one)))
+unfolding val
+wait-refused paced = unfold computes in (paced distinct).0
+
+-- A slower motion: whatever real motion within the limits makes the change in a time T, the answer of `fastest` takes
+-- at most (1 + 2^-49) T + 2^-1074.
+pub slower-refused : (v0 vf a j : Float) (p : Float × Float × Float) (T : ℝ)
+    → Changes (rat (change v0 vf)) (rat (val a)) (rat (val j)) T
+    → OptimalResult v0 vf a j (Ok p)
+    → R.◌≤◌ (rat (val p.0)) (R.◌+◌ (R.◌+◌ T (R.◌*◌ (rat (8 // (2 ^ 52))) T)) (rat (1 // (2 ^ 1074))))
+slower-refused v0 vf a j p T motion (best, least, close, _) =
+    let below = least.1 T motion in
+    let c0 : R.◌≤◌ R.𝟘 (rat {R = ℝ} (8 // (2 ^ 52))) = rat_nonneg _ (unfold computes in tt) in
+    let up = O.≤-abs ℝ_algebra (R.◌-◌ (rat (val p.0)) best) in
+    let scaled = O.mul_mono ℝ_algebra best T (rat (8 // (2 ^ 52))) c0 below in
+    RR.lin (RR.◌&◌ below (RR.◌&◌ up (RR.◌&◌ close scaled))) (reify RR.atom) unfold RR.follows in tt
+
+-- A false refusal: if any real motion takes at most 7000 s, neither function may refuse.
+pub refusal-refused : (v0 vf a j : Float) (e : motion-Error) (T : ℝ)
+    → Changes (rat (change v0 vf)) (rat (val a)) (rat (val j)) T → R.◌≤◌ T (rat horizon)
+    → Refused v0 vf a j e → ⊥
+refusal-refused v0 vf a j e T motion short (_, (_, (best, least, long))) =
+    not-≤_of_< (rat horizon) best long
+      (RR.lin (RR.◌&◌ (least.1 T motion) short) (reify RR.atom) unfold RR.follows in tt)
+
+-- The other way round: a refusal and an answer never both meet the clauses.
+pub answer-or-refusal : (v0 vf a j t : Float) (e : motion-Error) (p : Float × Float × Float)
+    (found : Option (Float × Float × Float)) → Refused v0 vf a j e
+    → (OptimalResult v0 vf a j (Ok p) → ⊥) × (Timed t v0 vf a j (Ok found) → ⊥)
+answer-or-refusal v0 vf a j t e p found refused =
+    ((λ (_, _, _, fits). refused.1.0 fits), (λ h. refused.1.0 h.lower.0))
+
+-- An invalid input (NaN, an infinity, a limit out of range) has one answer, and a valid one is never called invalid.
+pub invalid-settled : (v0 vf a j t : Float) (r : Result (Option (Float × Float × Float)) motion-Error)
+    → ¬ (Valid v0 vf a j t) → Answer v0 vf a j t r → r ≡ Err InvalidInput
+invalid-settled v0 vf a j t (Ok found) bad h = absurd (bad h.0)
+invalid-settled v0 vf a j t (Err InvalidInput) bad h = refl
+invalid-settled v0 vf a j t (Err TrajectoryDuration) bad h = absurd (bad h.0)
+
+pub valid-settled : (v0 vf a j t : Float) → Valid v0 vf a j t → ¬ (Answer v0 vf a j t (Err InvalidInput))
+valid-settled v0 vf a j t good h = h.lower good
