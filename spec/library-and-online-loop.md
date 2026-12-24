@@ -591,6 +591,8 @@ calculation starts from*:
 7. **Extrema are true:** the returned minimum and maximum bound the motion's `p(t)` for every `t` in `[0, T]`,
    within `β_p`, and each is attained, within `β_p`, at the returned time. The held target of `sample` is excluded.
 8. **Deterministic:** equal inputs and equal stored state give bitwise equal outputs on the same binary.
+   [determinism-and-running-time.md](determinism-and-running-time.md#deterministic) states this exactly, with
+   what is assumed of the processor. It is tested for the whole C interface and not yet proved for the library.
 9. **Reports:** `independent_min_durations` within `ε` times its value defined above `+ η` (for a kept rest, the
    smaller of `Tᵢ*` and the rest time, or the rest time when `Tᵢ*` does not exist); `get_first_time_at_position`
    within `ε s + η`; `new_calculation`, `time`, and `validate_input` as defined above.
@@ -691,6 +693,9 @@ Each row is checked in exact arithmetic on the returned phases.
   the verified control program; see *What must be trusted* and `docs/calling-from-python-and-cpp.md`. A program
   spoken to over a pipe alone would not meet the real-time goal.
 - **Time per call** has no proved bound. A real-time loop needs one; at least a measured one.
+  [determinism-and-running-time.md](determinism-and-running-time.md#a-limit-on-the-steps-of-a-call) states a limit
+  on the steps of a call, which is not a time, and lists the measured times. It is proved for a counted copy of
+  one search only.
 - **Ranges.** The general jerk-limited solver keeps speed and end errors within a relative `2⁻⁴³`, not a few `2⁻⁵²`.
   Under the accepted range, a state late in a long motion can have a remaining stopping time above `7e3`, making a
   replan `ErrorTrajectoryDuration`; the same can happen after a recovery. The displacement no longer has the old
