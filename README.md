@@ -225,7 +225,7 @@ strict checker passed every answer.
   then what it proves, the fastest time included, is for the limit raised that far. Velocity control has no speed limit.
 - Where a move ends is bounded more loosely than how long it takes. For a very small move the
   [allowance](docs/verified-code.md#how-close-to-the-target) can be larger than the move.
-- No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.
+- No running time is proved. On a cloud machine, `plan` for one joint takes 0.04 to 10 µs and `sample` 0.5 to 0.9 µs on average, by kind of motion ([measurements](docs/benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What you have to trust
 
