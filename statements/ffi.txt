@@ -9,6 +9,7 @@ name = "motion_ffi",
 visibility = ["//visibility:public"],
 deps = [
 "//motion",
+"//multi_axis",
 "@rattle//library/std",
 ],
 )
@@ -29,6 +30,24 @@ o3 = True,
 whole_program = True,
 )
 
+== rattle/ffi/src/axes.rt
+#![dialect(Rust)]
+use std::mem::MaybeUninit;
+use motion::axes::{ Axis, plan_axes };
+use motion::sample::Trajectory;
+use crate::{ INVALID_INPUT, OK, code };
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall };
+#[unsafe(no_mangle)] pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&mut
+  MaybeUninit<Trajectories>>) -> u32
+  where l >= 1, logic l
+  ensures
+    { AxesCall (elim out [Some room ↦ Some (room.old, room.new)
+  | None ↦ None]) (elim input [Some request ↦ Some request.now
+  | None ↦ None]) result }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Axes { pub count: u32, pub line: u32, pub axes: [Axis; 32],
+  }
+#[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Trajectories { pub axes: [Trajectory; 32], }
+
 == rattle/ffi/src/lib.rt
 use std::alloc::Heap;
 use std::mem::MaybeUninit;
@@ -37,6 +56,7 @@ use motion::plan::plan;
 use motion::sample::{ Trajectory, duration, sample };
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+pub mod axes;
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan<level l>(input: Option<&Request>, out: Option<&mut
   MaybeUninit<Trajectory>>) -> u32
   where l >= 1, logic l
@@ -168,7 +188,48 @@ use ramps::input::{ finite, limit, within };
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/ffi/specs/Axes.antt
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, eqb, length, take, ℕ, ◌≡◌,
+  ◌⊎◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs.Axes use Planned
+from Rattle.motion.types use input-Error, sample-Trajectory
+from Rattle.motion_ffi.specs use code
+from Rattle.motion_ffi.types use axes-Axes, axes-Trajectories
+abbrev pub Asks : axes-Axes → Type 0
+Asks q =
+  (0 < q.count)
+  × (q.count ≤ 32)
+  × (q.line ≤ 1)
+abbrev pub Filled : Result (List sample-Trajectory) input-Error → Option axes-Trajectories → Option
+  axes-Trajectories → ℕ → Type 0
+Filled (Ok trs) old new status =
+  (status ≡ 0)
+  × ((all : axes-Trajectories)
+  × (new ≡ Some all)
+  × (take (length trs) all.axes ≡ trs))
+Filled (Err e) old new status =
+  (status ≡ code e)
+  × (new ≡ old)
+abbrev pub Plans : axes-Axes → Option axes-Trajectories → Option axes-Trajectories → ℕ → Type 1
+Plans q old new status =
+  ◌⊎◌ { 0, 1 } ((¬ (Asks q))
+  × (status ≡ 1)
+  × (new ≡ old)) (Asks q
+  × ((r : Result (List sample-Trajectory) input-Error)
+  × Planned (take q.count q.axes) (eqb q.line 1) r
+  × Filled r old new status))
+abbrev pub AxesCall : Option (Option axes-Trajectories
+  × Option axes-Trajectories) → Option axes-Axes → ℕ → Type 1
+AxesCall None q status =
+  Lift (status ≡ 1)
+AxesCall (Some (old, new)) None status =
+  Lift ((status ≡ 1)
+  × (new ≡ old))
+AxesCall (Some (old, new)) (Some q) status =
+  Plans q old new status
+
 == rattle/ffi/specs/Lib.antt
+pub mod Axes
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.motion.specs use Lasts, Planned, Safe, Sampled

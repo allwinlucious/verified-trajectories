@@ -56,5 +56,23 @@ int main(void) {
     /* At t = 0, a motion of duration 0 gives the current state. */
     input = (motion_input){MOTION_POSITION, {3, 0, 0}, {3, 0, 0}, {1, 4, 30}};
     CHECK(motion_plan(&input, &move) == MOTION_OK && motion_sample(&move, 0, &state) == MOTION_OK && state.p == 3);
+
+    /* Several joints: one duration, each on its target. A refusal leaves the output as it was. */
+    motion_axes joints = {2, 0, {{0, 1, {1, 4, 30}}, {2, 1.5, {1, 4, 30}}}};
+    motion_trajectories moves, before;
+    CHECK(motion_plan_axes(&joints, &moves) == MOTION_OK);
+    CHECK(motion_duration(&moves.axes[1], &seconds) == MOTION_OK && seconds > 1.38 && seconds < 1.39);
+    CHECK(motion_sample(&moves.axes[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
+    CHECK(motion_sample(&moves.axes[1], 2, &state) == MOTION_OK && state.p == 1.5 && state.v == 0 && state.a == 0);
+    before = moves;
+    joints.count = 0;
+    CHECK(motion_plan_axes(&joints, &moves) == MOTION_INVALID_INPUT);
+    joints.count = MOTION_MAX_AXES + 1;
+    CHECK(motion_plan_axes(&joints, &moves) == MOTION_INVALID_INPUT);
+    joints.count = 2;
+    joints.line = 2;
+    CHECK(motion_plan_axes(&joints, &moves) == MOTION_INVALID_INPUT);
+    CHECK(motion_plan_axes(NULL, &moves) == MOTION_INVALID_INPUT && motion_plan_axes(&joints, NULL) == MOTION_INVALID_INPUT);
+    CHECK(memcmp(&moves, &before, sizeof moves) == 0);
     return 0;
 }

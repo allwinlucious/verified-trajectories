@@ -1,0 +1,30 @@
+-- What `motion_plan_axes` promises: the library's own answer for the first `count` joints.
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, eqb, length, take, ℕ, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs.Axes use Planned
+from Rattle.motion.types use input-Error, sample-Trajectory
+from Rattle.motion_ffi.specs use code
+from Rattle.motion_ffi.types use axes-Axes, axes-Trajectories
+
+-- 1 to 32 joints, and `line` 0 or 1.
+abbrev pub Asks : axes-Axes → Type 0
+Asks q = (0 < q.count) × (q.count ≤ 32) × (q.line ≤ 1)
+
+-- The output after a call that the library answered with r: one trajectory for each joint, from the front.
+abbrev pub Filled : Result (List sample-Trajectory) input-Error → Option axes-Trajectories
+    → Option axes-Trajectories → ℕ → Type 0
+Filled (Ok trs) old new status =
+    (status ≡ 0) × ((all : axes-Trajectories) × (new ≡ Some all) × (take (length trs) all.axes ≡ trs))
+Filled (Err e) old new status = (status ≡ code e) × (new ≡ old)
+
+-- Another count or line is refused. Otherwise the call gives the answer that `plan_axes` promises.
+abbrev pub Plans : axes-Axes → Option axes-Trajectories → Option axes-Trajectories → ℕ → Type 1
+Plans q old new status =
+    ◌⊎◌ {0, 1} ((¬ (Asks q)) × (status ≡ 1) × (new ≡ old))
+        (Asks q × ((r : Result (List sample-Trajectory) input-Error)
+            × Planned (take q.count q.axes) (eqb q.line 1) r × Filled r old new status))
+
+-- The whole call: a null pointer is refused, and then a given output is left as it was.
+abbrev pub AxesCall : Option (Option axes-Trajectories × Option axes-Trajectories) → Option axes-Axes → ℕ → Type 1
+AxesCall None q status = Lift (status ≡ 1)
+AxesCall (Some (old, new)) None status = Lift ((status ≡ 1) × (new ≡ old))
+AxesCall (Some (old, new)) (Some q) status = Plans q old new status

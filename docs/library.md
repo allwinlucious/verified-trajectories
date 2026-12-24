@@ -1,7 +1,7 @@
 # Using the library
 
-[`rattle/motion`](../rattle/motion/) is one library over the proved solvers, for one joint: `plan` a motion, then
-`sample` it at any time. It picks the solver that fits the input. A state is (position, velocity, acceleration).
+[`rattle/motion`](../rattle/motion/) is one library over the proved solvers. For one joint, `plan` a motion, then
+`sample` it at any time. For several joints from rest to rest, see [below](#several-joints). It picks the solver that fits the input. A state is (position, velocity, acceleration).
 Leave out `j_max` for no jerk limit, or pass `control="velocity"` to reach a target velocity instead. Inputs with no
 answer raise `motion.InvalidInput` or `motion.TrajectoryDuration` (in C, a status code).
 
@@ -37,6 +37,20 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
   in Rattle depends on `//motion` instead.
 
+## Several joints
+
+`motion.plan_axes` (in C, `motion_plan_axes`) moves up to 32 joints from rest to rest, all in one duration up to
+rounding, and returns one trajectory for each joint:
+
+```python
+joints = motion.plan_axes(start=[0, 0.5], target=[1, -0.2], v_max=[2, 2], a_max=[5, 5], j_max=[50, 50])
+states = [joint.sample(0.1) for joint in joints]
+```
+
+Each joint takes its own way; `line=True` keeps them on the straight line between start and target. Every `j_max` has
+to be finite. A joint that has almost nothing to move (at most `1.1e-8 + 2⁻⁴⁸` of the longest distance) may stay
+still until it is set on its target; its own `duration` is then 0, so take the largest one.
+
 ## What is proved
 
 For every motion that `plan` returns (the `safe` contract of
@@ -61,6 +75,13 @@ of [`position`](../rattle/position/specs/Lib.antt)) leaves optimality out, altho
 no position limit, and the jerk limit is not stated for the differences of rounded samples. The tests check the limits
 and the end state at about a hundred times of each motion they plan, and a test is not a proof. The
 [spec](../spec/library-and-online-loop.md#the-first-version) lists what differs from the full library design.
+
+For several joints, [`specs.Axes.Planned`](../rattle/motion/specs/Axes.antt) says the same of every joint, for every
+time and sample: `|v|` and `|a|` within their limits with `5·2⁻⁵³` of relative room, the jerk limit, the end on the
+target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D`, and the target held from then on. The profiles are those
+of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof of the least time, for the distances
+`target - start` rounded to binary64. That proof is about these rounded distances, not the exact ones. The C function's
+contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints.
 
 ## What no proof covers
 

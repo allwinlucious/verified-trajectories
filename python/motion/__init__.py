@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 __version__ = "0.1.0"
 
-__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
+__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan", "plan_axes"]
 
 
 class Error(ValueError):
@@ -58,6 +58,21 @@ class _Trajectory(ctypes.Structure):
     _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_uint64 * 13)]
 
 
+MAX_AXES = 32
+
+
+class _Axis(ctypes.Structure):
+    _fields_ = [("start", ctypes.c_double), ("target", ctypes.c_double), ("limits", _Limits)]
+
+
+class _Axes(ctypes.Structure):
+    _fields_ = [("count", ctypes.c_uint32), ("line", ctypes.c_uint32), ("axes", _Axis * MAX_AXES)]
+
+
+class _Trajectories(ctypes.Structure):
+    _fields_ = [("axes", _Trajectory * MAX_AXES)]
+
+
 def _load():
     here = Path(__file__).resolve().parent
     default = here / "libmotion.so"  # in the wheel
@@ -68,6 +83,7 @@ def _load():
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+        "motion_plan_axes": [ctypes.POINTER(_Axes), ctypes.POINTER(_Trajectories)],
     }
     for name, arguments in signatures.items():
         function = getattr(library, name)
@@ -144,3 +160,30 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)
+
+
+def _numbers(name, values):
+    try:
+        return [_number(f"{name}[{i}]", x) for i, x in enumerate(values)]
+    except TypeError:
+        raise InvalidInput(f"{name} has one number for each joint, not {values!r}") from None
+
+
+def plan_axes(start, target, v_max, a_max, j_max, line=False):
+    """The fastest joint move from rest at `start` to rest at `target`: one Trajectory for each joint.
+
+    Every argument has one number for each joint, at most 32 of them. The joints take the same time up to
+    rounding; one that has almost nothing to move may stay still. With `line` they keep to the straight line
+    between start and target. An argument of the wrong shape or type raises InvalidInput.
+    """
+    columns = [_numbers(name, values) for name, values in
+               (("start", start), ("target", target), ("v_max", v_max), ("a_max", a_max), ("j_max", j_max))]
+    count = len(columns[0])
+    if not 1 <= count <= MAX_AXES or any(len(column) != count for column in columns):
+        raise InvalidInput(f"every argument has the same 1 to {MAX_AXES} joints, not {[len(c) for c in columns]}")
+    request = _Axes(count, bool(line))
+    for i, (p0, pf, v, a, j) in enumerate(zip(*columns)):
+        request.axes[i] = _Axis(p0, pf, _Limits(v, a, j))
+    raw = _Trajectories()
+    _call("motion_plan_axes", request, raw)
+    return [Trajectory(_Trajectory.from_buffer_copy(raw.axes[i])) for i in range(count)]

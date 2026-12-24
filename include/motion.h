@@ -1,4 +1,4 @@
-/* The C interface of the motion library: one joint, planned and sampled. It can be included
+/* The C interface of the motion library: one joint or several, planned and sampled. It can be included
  * from C (C99 or later) and C++. The behaviour is specified in spec/library-and-online-loop.md,
  * whose section "The first version" says what is proved and what is not.
  *
@@ -77,6 +77,30 @@ uint32_t motion_sample(const motion_trajectory *MOTION_RESTRICT trajectory, doub
 /* The duration of the motion in seconds, rounded toward zero. */
 uint32_t motion_duration(const motion_trajectory *MOTION_RESTRICT trajectory,
                          double *MOTION_RESTRICT seconds);
+
+/* Several joints. Each is at rest at `start` and comes to rest at `target`, all in one duration up to
+ * rounding. j_max has to be finite. */
+#define MOTION_MAX_AXES 32
+
+typedef struct {
+    double start, target;
+    motion_limits limits;
+} motion_axis;
+
+typedef struct {
+    uint32_t count; /* 1 to MOTION_MAX_AXES */
+    uint32_t line; /* 1: the joints stay on the straight line between start and target; 0: each its own way */
+    motion_axis axes[MOTION_MAX_AXES];
+} motion_axes;
+
+typedef struct {
+    motion_trajectory axes[MOTION_MAX_AXES];
+} motion_trajectories;
+
+/* Plans the joints together: the solver of rattle/multi_axis answers, under its proved contract. The first
+ * `count` trajectories are one for each joint, to read with motion_sample and motion_duration; the others are
+ * zero. A joint that has almost nothing to move may stay still, and then its duration is 0. */
+uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_trajectories *MOTION_RESTRICT out);
 
 #ifdef __cplusplus
 }

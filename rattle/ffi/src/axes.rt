@@ -1,0 +1,74 @@
+#![dialect(Rust)]
+
+//! Several joints from rest to rest: see "Several joints" in include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use motion::axes::{Axis, plan_axes};
+use motion::sample::Trajectory;
+
+use crate::{INVALID_INPUT, OK, code};
+
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall };
+
+/// `motion_axes`: `line` is 1 for the straight line and 0 for each joint its own way.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Axes {
+    pub count: u32,
+    pub line: u32,
+    pub axes: [Axis; 32],
+}
+
+/// `motion_trajectories`
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Trajectories {
+    pub axes: [Trajectory; 32],
+}
+
+// What fills the places after the last joint.
+const NONE: Trajectory = Trajectory {
+    row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: 0, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+};
+
+// The planned joints at the front of the output.
+#[total]
+fn fill(planned: &[Trajectory]) -> Trajectories
+    requires { length planned.now ≤ 32 }
+    ensures { take (length planned.now) result.axes ≡ planned.now }
+{
+    let mut axes = [NONE; 32];
+    let mut i = 0;
+    while i < planned.len() {
+        axes[i] = planned[i];
+        i += 1;
+    }
+    Trajectories { axes }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&mut MaybeUninit<Trajectories>>) -> u32
+    where l >= 1, logic l
+    ensures {
+        AxesCall
+            (elim out [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim input [ Some request ↦ Some request.now | None ↦ None ])
+            result
+    }
+{
+    let (Some(input), Some(out)) = (input, out) else {
+        return INVALID_INPUT;
+    };
+    let count = input.count as usize;
+    if count == 0 || count > 32 || input.line > 1 {
+        return INVALID_INPUT;
+    }
+    match plan_axes(&input.axes[..count], input.line == 1) {
+        Ok(planned) => {
+            *out = MaybeUninit::new(fill(&planned));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
