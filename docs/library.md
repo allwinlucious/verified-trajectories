@@ -80,7 +80,8 @@ time and sample: `|v|` and `|a|` within their limits with `5·2⁻⁵³` of rela
 target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D`, and the target held from then on. The profiles are those
 of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof of the least time, for the distances
 `target - start` rounded to binary64. That proof is about these rounded distances, not the exact ones. The C function's
-contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints.
+contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
+and zeros after them.
 
 ## What no proof covers
 

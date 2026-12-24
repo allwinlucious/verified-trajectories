@@ -36,9 +36,9 @@ use std::mem::MaybeUninit;
 use motion::axes::{ Axis, plan_axes };
 use motion::sample::Trajectory;
 use crate::{ INVALID_INPUT, OK, code };
-ghost { from Rattle.motion_ffi.specs.Axes use AxesCall };
-#[unsafe(no_mangle)] pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&mut
-  MaybeUninit<Trajectories>>) -> u32
+ghost { from Rattle.motion_ffi.specs.Axes use AxesCall, blanks };
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan_axes<level l>(input: Option<&Axes>, out: Option<&
+  mut MaybeUninit<Trajectories>>) -> u32
   where l >= 1, logic l
   ensures
     { AxesCall (elim out [Some room ↦ Some (room.old, room.new)
@@ -189,8 +189,9 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/ffi/specs/Axes.antt
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, eqb, length, take, ℕ, ◌≡◌,
-  ◌⊎◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, length, take, ℕ, ◌∷◌
+  , ◌++◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero
 from Rattle.motion.specs.Axes use Planned
 from Rattle.motion.types use input-Error, sample-Trajectory
 from Rattle.motion_ffi.specs use code
@@ -200,13 +201,37 @@ Asks q =
   (0 < q.count)
   × (q.count ≤ 32)
   × (q.line ≤ 1)
+abbrev pub blank : sample-Trajectory
+blank =
+  record { row =
+  0; flip =
+  0; p0 =
+  0; v0 =
+  0; a0 =
+  0; pf =
+  0; vf =
+  0; af =
+  0; j =
+  0; lim =
+  0; w0 =
+  0; w1 =
+  0; w2 =
+  0; w3 =
+  0; w4 =
+  0;
+}
+abbrev pub blanks : ℕ → List sample-Trajectory
+blanks zero =
+  []
+blanks (suc n) =
+  blank ∷ blanks n
 abbrev pub Filled : Result (List sample-Trajectory) input-Error → Option axes-Trajectories → Option
   axes-Trajectories → ℕ → Type 0
 Filled (Ok trs) old new status =
   (status ≡ 0)
   × ((all : axes-Trajectories)
   × (new ≡ Some all)
-  × (take (length trs) all.axes ≡ trs))
+  × (all.axes ≡ trs ++ blanks (32 - length trs)))
 Filled (Err e) old new status =
   (status ≡ code e)
   × (new ≡ old)
@@ -296,8 +321,8 @@ from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], false, true, ℕ, ⊤, ◌∷◌, ◌%◌, ◌≡◌, ◌<◌, ◌⊎◌
 from Rattle.motion.specs use value, Finite, Zero, Size, Holds, Held4, flag, over, Accelerates, Speeds, Jerks,
-  Scale, Holds-exact, Holds-target, Ends-a, Ends-v, Ends-p-under, a-limit, v-limit, j-limit, a-target, v-target
-  , p-target
+  Scale, Holds-exact, Holds-target, Ends-a, Ends-v, Ends-p-under, Wellformed, a-limit, v-limit, j-limit,
+  a-target, v-target, p-target
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput,
   TrajectoryDuration, sample-Trajectory
 from Rattle.multi_axis.specs use JointV, ProfileV, Longest, Straight, Together
@@ -315,6 +340,7 @@ abbrev pub Asked : axes-Axis → JointV → Type 0
 Asked a q =
   ((d : ℕ)
   × (q.0 ≡ from_bits d)
+  × (d ≡ to_bits (sub binary64 a.target a.start))
   × Near d (to_bits a.start) (to_bits a.target))
   × (q.1 ≡ a.limits.v_max)
   × (q.2 ≡ a.limits.a_max)
@@ -394,6 +420,7 @@ Safe D a tr =
   × Ends-p-under tr (p-target i) (reach D)
   × Holds-exact i tr
   × Holds-target i tr
+  × Wellformed tr
 abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
 Rowed [] [] [] =
   ⊤

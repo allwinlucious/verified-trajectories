@@ -94,18 +94,19 @@ binary64 number; otherwise the input goes to the next row that applies.
   With `j_max = +∞` the acceleration is not part of the state that the motion ends in: `af` must be `0`, and it is
   what is held from the end on.
 
-**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); from C, up to 32 joints).
-Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is `target − start`
-rounded to binary64, and it is used only if an exact comparison shows it within `2⁻⁵¹ |d|` of the exact difference. The
-profiles are those of [multi-axis-rest.md](multi-axis-rest.md) for these distances: each joint its own way, or all on
-a straight line. Each profile is returned as the trajectory of one joint, for the same `sample` and `duration`. Errors
-are those of that spec, and `ErrorInvalidInput` for a position that is not finite or a distance that fails the
-comparison. Proved (`specs.Axes.Planned`): the answer is the one for these distances, and for every joint and every `t ≥ 0`,
-exact state and samples, `|a| ≤ a_max (1 + 5·2⁻⁵³)` and `|v| ≤ v_max (1 + 5·2⁻⁵³)`; `|a(t) − a(s)| ≤ j_max (t − s)` before
-the end; the phases end at rest, under `1.2·10⁻⁸ + 2⁻⁴⁷ D` from the target, where `D` is the longest `|d|`; and after the
-end the samples are the target, at rest. The least time is proved for the rounded distances, not for the exact ones. The C
-function refuses a `count` outside 1 to 32 and a `line` other than 0 and 1; otherwise it gives this answer, one
-trajectory for each joint from the front of its output (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
+**Several joints** (`plan_axes`, in [`rattle/motion/src/axes.rt`](../rattle/motion/src/axes.rt); from C, up to 32
+joints). Each joint has a start and a target, rests at both, and has a finite `j_max`. Its distance `d` is the IEEE 754
+difference `target − start` in binary64, and it is used only if an exact comparison shows it within `2⁻⁵¹ |d|` of the
+exact difference. The profiles are those of [multi-axis-rest.md](multi-axis-rest.md) for these distances: each joint its
+own way, or all on a straight line. Each profile is returned as the trajectory of one joint, for the same `sample` and
+`duration`. Errors are those of that spec, and `ErrorInvalidInput` for a position that is not finite or a distance that
+fails the comparison. Proved (`specs.Axes.Planned`): the answer is the one for these distances, and for every joint and
+every `t ≥ 0`, exact state and samples, `|a| ≤ a_max (1 + 5·2⁻⁵³)` and `|v| ≤ v_max (1 + 5·2⁻⁵³)`; `|a(t) − a(s)| ≤
+j_max (t − s)` before the end; the phases end at rest, under `1.2·10⁻⁸ + 2⁻⁴⁷ D` from the target, where `D` is the
+longest `|d|`; and after the end the samples are the target, at rest. `sample` and `duration` accept the words of every
+returned trajectory. The least time is proved for the rounded distances, not for the exact ones. The C function refuses
+a `count` outside 1 to 32 and a `line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint
+from the front of its output and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
 
 **What is not proved yet:**
 
@@ -129,7 +130,9 @@ trajectory for each joint from the front of its output (`AxesCall`, in [`rattle/
 - **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
   Passing a rounded sample back as the new state can replan differently.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
-  `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
+  `t_min`, discretization, and several axes beyond `plan_axes`: axes that already move or have to arrive moving,
+  velocity control, and other ways to synchronize. An error says only which of the two kinds it is, not the field or
+  rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
 - **Forged phase lengths may be negative.** `sample` and `duration` do not check the sign of the lengths in a
   trajectory's words. `plan` never returns a negative one, but with words changed by hand the exact sum, and so

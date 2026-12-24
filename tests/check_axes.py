@@ -47,7 +47,7 @@ def problems(m, planned):
         if trajectory.duration and abs(trajectory.duration - whole) > 1e-12 * whole:
             wrong.append(f"joint {i} takes {trajectory.duration}, not {whole}")
         first = trajectory.sample(0.0)
-        if whole and (first.p, first.v, first.a) != (p0, 0.0, 0.0) and trajectory.duration:
+        if (first.p, first.v, first.a) != (p0, 0.0, 0.0):
             wrong.append(f"joint {i} starts at {first}, not at {p0}")
         previous = first
         for k in range(1, SAMPLES + 1):
@@ -81,6 +81,8 @@ def refusals():
     yield dict(ok, start=[0.0, math.nan]), bad
     yield dict(ok, target=[math.inf, 1.0]), bad
     yield dict(ok, start=[-1.7e308, 0.0], target=[1.7e308, 0.0]), bad
+    # The exact difference is below 2^1024, but it rounds to infinity.
+    yield dict(ok, start=[-(2.0**1023 - 2.0**970), 0.0], target=[2.0**1023, 0.0]), bad
     yield dict(ok, target=[1.0]), bad
     yield dict(ok, a_max=1.0), bad
     yield dict(ok, start=["a", 0.0]), bad

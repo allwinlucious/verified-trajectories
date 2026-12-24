@@ -3,12 +3,13 @@ mod AxesGoals ⦃this_target : ThisTarget⦄ where
 
 -- The answers to the goals of src/axes.rt.
 from Rattle.motion_ffi.crate.needs use
-    axes-fill-loop-i-preserved-goal, axes-fill-returns-goal, axes-motion_plan_axes-fill-requires-goal
-from Rattle.motion_ffi.crate.proofs.Axes use planned-length
-from RattleGenerated.Prelude use [], length, take, ◌++◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌
+    axes-fill-loop-i-init-goal, axes-fill-loop-i-preserved-goal, axes-fill-returns-goal,
+    axes-motion_plan_axes-fill-requires-goal
+from Rattle.motion_ffi.crate.proofs.Axes use blanks-are, placed, planned-length
+from RattleGenerated.Prelude use length, take, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
 from Prim.Native.Nat use suc
-from Rattle.core.specs.Lemmas.Unsafe.Elements use take_at, take_written
-from native.List use length-set, length-take, set, take-length
+from Rattle.motion_ffi.specs.Axes use blanks
+from native.List use length-take, set, take-length
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub axes-motion_plan_axes-fill-requires {𝓁} : axes-motion_plan_axes-fill-requires-goal {𝓁}
@@ -22,26 +23,29 @@ axes-motion_plan_axes-fill-requires k =
     omega only (ap length same, sizes, ap length part, length-take k.count.result k.in-Some.field-0.now.axes,
         k.if-count-gt32.is)
 
+pub axes-fill-loop-i-init {𝓁} : axes-fill-loop-i-init-goal {𝓁}
+axes-fill-loop-i-init k = (omega, blanks-are 32)
+
 -- One more place is filled.
 pub axes-fill-loop-i-preserved {𝓁} : axes-fill-loop-i-preserved-goal {𝓁}
 axes-fill-loop-i-preserved k =
-    let before = k.loop-i.invariant in
     let i = k.loop-i.i in
-    let axes = k.loop-i.axes in
     let ps = k.args.planned.now in
     let x = k.element-planned.value in
     let next : k.i.result ≡ suc i = grind (k.i.is) in
     let inside : suc i ≤ length ps = omega only (k.loop-i-test.is, k.len.ensures.value) in
-    let room : i < length axes = omega only (inside, k.requires, before.1) in
-    let same : take (suc i) (set axes i x) ≡ take (suc i) ps =
-        take_written axes i x room ∙ ap (λ zs. zs ++ [ x ]) before.2 ∙ sym (take_at ps i k.element-planned.is) in
-    subst (λ n. (n ≤ length ps) × (length (set axes i x) ≡ 32) × (take n (set axes i x) ≡ take n ps))
-        (sym next) (inside, length-set axes i x ∙ before.1, same)
+    let left : 32 - i ≡ suc (32 - suc i) = omega only (inside, k.requires) in
+    let before : k.loop-i.axes ≡ take i ps ++ blanks (suc (32 - suc i)) =
+        k.loop-i.invariant.1 ∙ ap (λ n. take i ps ++ blanks n) left in
+    let after : set k.loop-i.axes i x ≡ take (suc i) ps ++ blanks (32 - suc i) =
+        ap (λ xs. set xs i x) before ∙ placed ps i (32 - suc i) x k.element-planned.is in
+    subst (λ n. (n ≤ length ps) × (set k.loop-i.axes i x ≡ take n ps ++ blanks (32 - n))) (sym next) (inside, after)
 
 pub axes-fill-returns {𝓁} : axes-fill-returns-goal {𝓁}
 axes-fill-returns k =
     let i = k.loop-i.i in
     let ps = k.args.planned.now in
-    let long : length ps ≤ i = omega only (k.loop-i-test.is, k.len.ensures.value) in
-    let end : i ≡ length ps = omega only (long, k.loop-i.invariant.0) in
-    subst (λ n. take n k.loop-i.axes ≡ take n ps) end k.loop-i.invariant.2 ∙ take-length ps
+    let end : i ≡ length ps =
+        omega only (k.loop-i-test.is, k.len.ensures.value, k.loop-i.invariant.0) in
+    subst (λ n. k.loop-i.axes ≡ take n ps ++ blanks (32 - n)) end k.loop-i.invariant.1
+    ∙ ap (λ xs. xs ++ blanks (32 - length ps)) (take-length ps)

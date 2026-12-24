@@ -1,4 +1,5 @@
 """python/motion refuses arguments of the wrong shape or type itself, before it needs the shared library."""
+import itertools
 import math
 import sys
 import unittest
@@ -49,6 +50,11 @@ class Wrapper(unittest.TestCase):
         for count in (0, 33):
             with self.subTest(count=count), self.assertRaises(motion.InvalidInput):
                 motion.plan_axes(**{name: [1] * count for name in good})
+        for line in (0, 1, 2, None, "False", [], math.nan):
+            with self.subTest(line=line), self.assertRaises(motion.InvalidInput):
+                motion.plan_axes(**good, line=line)
+        with self.assertRaises(motion.InvalidInput):
+            motion.plan_axes(**{**good, "start": itertools.count()})  # never ends
         self.call.assert_not_called()
 
     def test_good_joints_reach_the_library(self):

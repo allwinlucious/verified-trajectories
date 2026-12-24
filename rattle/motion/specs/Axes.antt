@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     Bool, Err, List, Ok, Result, [], false, true, ℕ, ⊤, ◌∷◌, ◌%◌, ◌≡◌, ◌<◌, ◌⊎◌
 from Rattle.motion.specs use
     value, Finite, Zero, Size, Holds, Held4, flag, over, Accelerates, Speeds, Jerks, Scale, Holds-exact, Holds-target,
-    Ends-a, Ends-v, Ends-p-under, a-limit, v-limit, j-limit, a-target, v-target, p-target
+    Ends-a, Ends-v, Ends-p-under, Wellformed, a-limit, v-limit, j-limit, a-target, v-target, p-target
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
 from Rattle.multi_axis.specs use JointV, ProfileV, Longest, Straight, Together
@@ -22,10 +22,12 @@ Near d start target =
     (d < 18446744073709551616) × Finite d × Finite start × Finite target
     × Size (value d ⊟ (value target ⊟ value start)) (value (d % 9223372036854775808) ⊠ (1 // (2 ^ 51)))
 
--- The joint that multi_axis is asked about: the limits of the axis, and the rounded distance.
+-- The joint that multi_axis is asked about: the limits of the axis, and the IEEE difference target - start, which has
+-- to be near the exact one.
 abbrev pub Asked : axes-Axis → JointV → Type 0
 Asked a q =
-    ((d : ℕ) × (q.0 ≡ from_bits d) × Near d (to_bits a.start) (to_bits a.target))
+    ((d : ℕ) × (q.0 ≡ from_bits d) × (d ≡ to_bits (sub binary64 a.target a.start))
+        × Near d (to_bits a.start) (to_bits a.target))
     × (q.1 ≡ a.limits.v_max) × (q.2 ≡ a.limits.a_max) × (q.3 ≡ a.limits.j_max)
 
 abbrev pub Asks : List axes-Axis → List JointV → Type 0
@@ -82,14 +84,15 @@ alone a = record {
 abbrev pub reach : ℚ → ℚ
 reach D = (12 // 1000000000) ⊞ (1 // (2 ^ 47)) ⊠ D
 
--- What each trajectory keeps to: its limits, at every time and in every sample; its target, at rest, once there.
+-- What each trajectory keeps to: its limits, at every time and in every sample; its target, at rest, once there. And
+-- its words are a trajectory, which `sample` and `duration` accept.
 abbrev pub Safe : ℚ → axes-Axis → sample-Trajectory → Type 0
 Safe D a tr =
     let i = alone a in
     Scale tr
     × Accelerates tr (over 5 (2 ^ 53) (a-limit i)) × Speeds tr (over 5 (2 ^ 53) (v-limit i)) × Jerks tr (j-limit i)
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p-under tr (p-target i) (reach D)
-    × Holds-exact i tr × Holds-target i tr
+    × Holds-exact i tr × Holds-target i tr × Wellformed tr
 
 abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
 Rowed [] [] [] = ⊤

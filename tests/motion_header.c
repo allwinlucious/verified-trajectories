@@ -60,7 +60,10 @@ int main(void) {
     /* Several joints: one duration, each on its target. A refusal leaves the output as it was. */
     motion_axes joints = {2, 0, {{0, 1, {1, 4, 30}}, {2, 1.5, {1, 4, 30}}}};
     motion_trajectories moves, before;
+    static const motion_trajectory unused;
+    memset(&moves, 0xff, sizeof moves);
     CHECK(motion_plan_axes(&joints, &moves) == MOTION_OK);
+    for (int i = 2; i < MOTION_MAX_AXES; i++) CHECK(memcmp(&moves.axes[i], &unused, sizeof unused) == 0);
     CHECK(motion_duration(&moves.axes[1], &seconds) == MOTION_OK && seconds > 1.38 && seconds < 1.39);
     CHECK(motion_sample(&moves.axes[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
     CHECK(motion_sample(&moves.axes[1], 2, &state) == MOTION_OK && state.p == 1.5 && state.v == 0 && state.a == 0);

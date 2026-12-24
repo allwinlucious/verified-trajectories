@@ -60,10 +60,10 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan should fill it in. Words that
- * are not a trajectory (an infinity or a NaN among them, a row that does not exist, a flip other
- * than 0 or 1, a jerk that is not positive) are refused by motion_sample and motion_duration with
- * MOTION_INVALID_INPUT. */
+/* A planned motion. Plain data to copy and keep; only motion_plan and motion_plan_axes should
+ * fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
+ * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample and
+ * motion_duration with MOTION_INVALID_INPUT. */
 typedef struct {
     uint32_t row, flip;
     uint64_t words[13];
