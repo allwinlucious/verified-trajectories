@@ -80,7 +80,7 @@ class Controller:
         try:
             _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
         except InvalidInput as error:
-            raise _explained(error, *_stop_requests(_State(), limits)) from None
+            raise _explained(error, *_stop_requests(self._raw.current, limits)) from None
 
     def release(self):
         """Ends a protective stop: the next `update` plans from its current state."""
