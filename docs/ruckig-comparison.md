@@ -72,10 +72,10 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   that much. On the CI cases neither side misses at all.
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
-- **Speed for moving states.** In the [full benchmark](benchmark.md#the-moving-state-binaries) `position_jerk_state`
-  takes 11 times and `position_jerk_general` 7 times as long as Ruckig end to end; `velocity_state` and `position_state`
-  take about as long. These times include reading and writing text, a large part of Ruckig's; the solvers alone are not
-  compared, and the gap between them is likely larger.
+- **Speed for moving states: no current comparison.** In the [full benchmark](benchmark.md#the-moving-state-binaries) the
+  versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
+  end, text included, and `velocity_state` and `position_state` about as long. All four have
+  [become faster](general-solver-speed.md#done-enclosures-first) since and were not timed next to Ruckig again.
 
 ## Where Ruckig differs from the spec
 
@@ -116,9 +116,10 @@ The comparisons from any state are also in their specs, each with its known diff
 [the general case](../spec/position-jerk-general-1dof.md). The verified binary for the general case
 (`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are
 within 1.88 ulp of the optimum and Ruckig's within 10.4, except for one case of identical states, where Ruckig takes 4 s and
-the optimum is 0. It is slower: end to end, text
-included, 25 µs against 3.8 µs a case on a Ryzen 7 9850X3D ([benchmark](benchmark.md#the-moving-state-binaries)). The
-wide range has not been compared.
+the optimum is 0. An earlier version was slower than Ruckig, end to end, text included: 25 µs against 3.8 µs a case on a
+Ryzen 7 9850X3D ([benchmark](benchmark.md#the-moving-state-binaries)). The current one is
+[faster](general-solver-speed.md#done-enclosures-first) and has not been timed next to Ruckig. The wide range has not been
+compared.
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,

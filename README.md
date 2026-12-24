@@ -84,17 +84,20 @@ an independent check, through its public API. Speed on the same generated inputs
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/speed-dark.png">
-  <img src="docs/media/speed-light.png" width="900" alt="Two bar charts of time per case, proved binary against Ruckig. Closed-form solvers alone, in nanoseconds: 7.5 against 29, 11 against 58, 18 against 63, 31 against 144, 27 against 60. Solvers that search, text input and output included, in microseconds: 2.9 against 3.0, 2.9 against 2.7, 35 against 3.2, 25 against 3.8">
+  <img src="docs/media/speed-light.png" width="900" alt="Bar chart of the time per call of five closed-form solvers, proved binary against Ruckig, in nanoseconds: change of speed 7.5 against 29, move from rest to rest 11 against 58, change of speed with a jerk limit 18 against 63, move from rest to rest with a jerk limit 31 against 144, emergency stop 27 against 60">
 </picture>
 
 - **Rest to rest, simple speed changes and stops: 2 to 5 times faster.** Each of these solvers does one job, while Ruckig's
   is general.
-- **Jerk-limited moves that start or end in motion: 7 to 11 times slower**, text included. The solvers alone have not been
-  compared.
+- **Joints already in motion: no current comparison.** These four solvers have become faster since they were last timed
+  next to Ruckig, when the two for jerk-limited moves were slower than it. The most general one now takes
+  [4.4 to 7.0 µs a call](docs/general-solver-speed.md#done-enclosures-first), averaged over each kind of input on a cloud
+  machine, down from 46 to 105 µs. The slowest input known takes 0.6 ms.
 - **Durations.** On [407,285 inputs](docs/ruckig-comparison.md) from the whole range that eight of the binaries accept,
   extreme values included, none of their durations is off by more than 10⁻⁸ (relative, or in seconds below 1 s). Ruckig
   gives no answer on 10,468 of them, a longer motion on 1,024 and a shorter one on 4,677, nearly all of which end within
-  10⁻⁸ of the target instead of exactly on it.
+  10⁻⁸ of the target instead of exactly on it. Three of the eight have been made faster since, with
+  [identical output](docs/general-solver-speed.md#done-enclosures-first) on 152,090 test cases.
 - **Where Ruckig is more accurate:** the duration of a stop, and the end state when the limits are very large
   ([details](docs/ruckig-comparison.md#where-the-binaries-are-worse)).
 
@@ -213,7 +216,7 @@ strict checker passed every answer.
 - No control loop, position limits or collision checks.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
-- No running time is proved. One `sample` takes 18 to 66 µs, often more than the plan.
+- No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.
 - For rest-to-rest moves without a jerk limit, "fastest" is proved of the solver, but
   [the library's contract does not repeat it](docs/library.md#what-is-proved).
 

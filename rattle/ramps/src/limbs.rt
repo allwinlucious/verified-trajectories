@@ -1,0 +1,288 @@
+#![dialect(Rattle)]
+
+// Natural numbers as vectors of 64-bit limbs, the least one first. Zero limbs at the end are
+// allowed everywhere and `trimmed` takes them away, for speed only.
+
+ghost { from Rattle.ramps.specs use digits, base };
+ghost { from native.List use get_or };
+
+#[total]
+#[inline]
+fn limb(x: &[u64], i: usize) -> u64
+    ensures { result ≡ get_or x.now i 0 }
+{
+    if i < x.len() { x[i] } else { 0 }
+}
+
+#[total]
+#[inline]
+fn longer(x: usize, y: usize) -> usize
+    ensures left { x ≤ result }
+    ensures right { y ≤ result }
+    ensures pick { result ≡ x ⊎ result ≡ y }
+{
+    if x < y { y } else { x }
+}
+
+#[total]
+#[inline]
+fn shorter(x: usize, y: usize) -> usize
+    ensures left { result ≤ x }
+    ensures right { result ≤ y }
+    ensures pick { result ≡ x ⊎ result ≡ y }
+{
+    if x < y { x } else { y }
+}
+
+// The limbs of a + b behind those of out.
+#[total]
+fn add(out: Vec<u64>, a: &[u64], b: &[u64]) -> Vec<u64>
+    ensures { digits result ≡ digits out + base ^ length out * (digits a.now + digits b.now) }
+{
+    let m = shorter(a.len(), b.len());
+    let n = longer(a.len(), b.len());
+    let mut sum = out;
+    let mut carry = false;
+    let mut i = 0;
+    'both: while i < m {
+        let s = a[i].carrying_add(b[i], carry);
+        sum.push(s.0);
+        carry = s.1;
+        i += 1;
+    }
+    'one: while i < n {
+        let s = limb(a, i).carrying_add(limb(b, i), carry);
+        sum.push(s.0);
+        carry = s.1;
+        i += 1;
+    }
+    if carry {
+        sum.push(1);
+    }
+    sum
+}
+
+// The limbs of a − b − first behind those of out, and whether that is negative.
+#[total]
+fn take_away(out: Vec<u64>, a: &[u64], b: &[u64], first: bool) -> (Vec<u64>, bool)
+    ensures {
+        digits result.0 + base ^ length out * (digits b.now + cond first 1 0)
+            ≡ digits out + base ^ length out * digits a.now + base ^ length result.0 * cond result.1 1 0
+    }
+    ensures size { length a.now ≡ 0 → length result.0 ≡ length out + length b.now }
+{
+    let m = shorter(a.len(), b.len());
+    let n = longer(a.len(), b.len());
+    let mut rest = out;
+    let mut borrow = first;
+    let mut i = 0;
+    'both: while i < m {
+        let s = a[i].borrowing_sub(b[i], borrow);
+        rest.push(s.0);
+        borrow = s.1;
+        i += 1;
+    }
+    'one: while i < n {
+        let s = limb(a, i).borrowing_sub(limb(b, i), borrow);
+        rest.push(s.0);
+        borrow = s.1;
+        i += 1;
+    }
+    (rest, borrow)
+}
+
+// k more limbs, all zero, or all ones to pass a borrow on.
+#[total]
+fn fill(out: Vec<u64>, k: usize, ones: bool) -> Vec<u64>
+    ensures {
+        digits result + base ^ length out * cond ones 1 0 ≡ digits out + base ^ length result * cond ones 1 0
+    }
+    ensures size { length result ≡ length out + k }
+{
+    let d = if ones { 18446744073709551615 } else { 0 };
+    let mut all = out;
+    let mut i = 0;
+    while i < k {
+        all.push(d);
+        i += 1;
+    }
+    all
+}
+
+#[total]
+fn trimmed(x: Vec<u64>) -> Vec<u64>
+    ensures { digits result ≡ digits x }
+{
+    let mut n = x.len();
+    while n > 0 {
+        if x[n - 1] != 0 {
+            break;
+        }
+        n -= 1;
+    }
+    let mut out = x;
+    if n < out.len() {
+        out.truncate(n);
+    }
+    out
+}
+
+// 0, 1 or 2 for less, equal or more. It stops at the first limb that settles it.
+#[total]
+pub fn order(a: &[u64], b: &[u64]) -> u64
+    ensures { specs.Order (digits a.now) (digits b.now) result }
+{
+    let mut i = longer(a.len(), b.len());
+    while i > 0 {
+        let x = limb(a, i - 1);
+        let y = limb(b, i - 1);
+        if x < y {
+            return 0;
+        }
+        if y < x {
+            return 2;
+        }
+        i -= 1;
+    }
+    1
+}
+
+// k y as one limb more than y has.
+#[total]
+fn first_row(y: &[u64], k: u64, room: usize) -> Vec<u64>
+    ensures { digits result ≡ k * digits y.now }
+    ensures size { length result ≡ length y.now + 1 }
+{
+    let mut out = Vec::with_capacity(room);
+    let mut carry = 0;
+    let mut i = 0;
+    while i < y.len() {
+        let s = y[i].carrying_mul(k, carry);
+        out.push(s.0);
+        carry = s.1;
+        i += 1;
+    }
+    out.push(carry);
+    out
+}
+
+// Adds k y to out in place, and returns the carry.
+#[total]
+fn add_row(out: &mut [u64], y: &[u64], k: u64) -> u64
+    requires { length out.old ≡ length y.now }
+    ensures { digits out.new + base ^ length y.now * result ≡ digits out.old + k * digits y.now }
+    ensures size { length out.new ≡ length out.old }
+{
+    let mut carry = 0;
+    let mut i = 0;
+    while i < y.len() {
+        let s = y[i].carrying_mul_add(k, carry, out[i]);
+        out[i] = s.0;
+        carry = s.1;
+        i += 1;
+    }
+    carry
+}
+
+#[total]
+pub fn mul(x: &[u64], y: &[u64]) -> Vec<u64>
+    ensures { digits result ≡ digits x.now * digits y.now }
+{
+    if x.len() == 0 || y.len() == 0 {
+        return Vec::new();
+    }
+    let mut out = first_row(y, x[0], x.len().wrapping_add(y.len()));
+    let mut i = 1;
+    while i < x.len() {
+        let c = add_row(&mut out[i..], y, x[i]);
+        out.push(c);
+        i += 1;
+    }
+    trimmed(out)
+}
+
+#[total]
+pub fn cloned(x: &[u64], room: usize) -> Vec<u64>
+    ensures { result ≡ x.now }
+{
+    let mut out = Vec::with_capacity(room);
+    out.extend_from_slice(x);
+    out
+}
+
+// low + high 2^(64 d)
+#[total]
+pub fn add_at(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
+    ensures { digits result ≡ digits low.now + base ^ d * digits high.now }
+{
+    let k = shorter(d, low.len());
+    let room = longer(low.len(), high.len().wrapping_add(d)).wrapping_add(1);
+    add(fill(cloned(&low[..k], room), d - k, false), &low[k..], high)
+}
+
+#[total]
+pub fn order_at(low: &[u64], high: &[u64], d: usize) -> u64
+    ensures { specs.Order (digits low.now) (base ^ d * digits high.now) result }
+{
+    let k = shorter(d, low.len());
+    let top = order(&low[k..], high);
+    if top == 1 { order(&low[..k], &[]) } else { top }
+}
+
+// low − high 2^(64 d)
+#[total]
+pub fn sub_high(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
+    requires { base ^ d * digits high.now ≤ digits low.now }
+    ensures { digits result + base ^ d * digits high.now ≡ digits low.now }
+{
+    let k = shorter(d, low.len());
+    let room = longer(low.len(), high.len().wrapping_add(d));
+    trimmed(take_away(fill(cloned(&low[..k], room), d - k, false), &low[k..], high, false).0)
+}
+
+// high 2^(64 d) − low
+#[total]
+pub fn sub_low(low: &[u64], high: &[u64], d: usize) -> Vec<u64>
+    requires { digits low.now ≤ base ^ d * digits high.now }
+    ensures { digits result + digits low.now ≡ base ^ d * digits high.now }
+{
+    let k = shorter(d, low.len());
+    let room = longer(low.len(), high.len().wrapping_add(d));
+    let start = take_away(Vec::with_capacity(room), &[], &low[..k], false);
+    trimmed(take_away(fill(start.0, d - k, start.1), high, &low[k..], start.1).0)
+}
+
+// How many limbs at the start are zero, but at most `most`.
+#[total]
+pub fn zeros(x: &[u64], most: u64) -> usize
+    ensures { digits x.now ≡ base ^ result * digits (drop result x.now) }
+    ensures bound { (result ≤ length x.now) × (result ≤ most) }
+{
+    let mut k = 0;
+    while k < x.len() {
+        if x[k] != 0 || k as u64 >= most {
+            break;
+        }
+        k += 1;
+    }
+    k
+}
+
+// The limbs of n 2^s.
+#[total]
+pub fn pair(n: u64, s: u64) -> Vec<u64>
+    requires { s < 64 }
+    ensures { digits result ≡ n * 2 ^ s }
+{
+    let z = n as u128 * (1u64 << s) as u128;
+    let low = (z % 18446744073709551616) as u64;
+    let high = (z / 18446744073709551616) as u64;
+    let mut out = Vec::with_capacity(2);
+    if high > 0 {
+        out.push(low);
+        out.push(high);
+    } else if low > 0 {
+        out.push(low);
+    }
+    out
+}
