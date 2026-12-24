@@ -5,6 +5,8 @@
     trajectory.duration          # seconds
     trajectory.sample(0.5)       # State(p, v, a)
 
+Online, once per control cycle: `motion.Controller` (see controller.py).
+
 It is proved that the sampled states of an answered motion stay within the limits and end on the
 target, within stated bounds. What is proved and what is not: "The first version" in
 spec/library-and-online-loop.md.
@@ -19,7 +21,8 @@ import os
 from pathlib import Path
 from typing import NamedTuple
 
-__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan"]
+__all__ = ["Error", "InvalidInput", "TrajectoryDuration", "State", "Trajectory", "plan",
+           "Controller", "Output", "stop"]
 
 
 class Error(ValueError):
@@ -63,6 +66,12 @@ def _load():
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
         "motion_sample": [ctypes.POINTER(_Trajectory), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_duration": [ctypes.POINTER(_Trajectory), ctypes.POINTER(ctypes.c_double)],
+        # include/motion_controller.h: controller.py passes these structs by reference.
+        "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
+        "motion_controller_update": [ctypes.c_void_p] * 3,
+        "motion_controller_stop": [ctypes.c_void_p] * 2,
+        "motion_controller_release": [ctypes.c_void_p],
+        "motion_stop": [ctypes.c_void_p] * 3,
     }
     for name, arguments in signatures.items():
         function = getattr(library, name)
@@ -107,16 +116,23 @@ class Trajectory:
         return State(state.p, state.v, state.a)
 
 
+def _request(current, target, v_max, a_max, j_max, control):
+    controls = {"position": 0, "velocity": 1}
+    if control not in controls:
+        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
+    return _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+
+
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position"):
     """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
 
     control="velocity" reaches only the target's velocity and acceleration. Without j_max
     there is no jerk limit.
     """
-    controls = {"position": 0, "velocity": 1}
-    if control not in controls:
-        raise InvalidInput(f"control is 'position' or 'velocity', not {control!r}")
-    request = _Input(controls[control], _State(*current), _State(*target), _Limits(v_max, a_max, j_max))
+    request = _request(current, target, v_max, a_max, j_max, control)
     raw = _Trajectory()
     _call("motion_plan", request, raw)
     return Trajectory(raw)
+
+
+from .controller import Controller, Output, stop  # noqa: E402  (it needs the names above)

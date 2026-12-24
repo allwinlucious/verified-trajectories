@@ -1,0 +1,79 @@
+#![dialect(Rattle)]
+
+// A planned motion read once per control cycle. The time of cycle k is the exact product k·δ, not
+// its rounded value, so no rounding builds up over a long motion.
+
+use ramps::input::finite;
+use ramps::nat::{D, at_most, constant, decode, plus, times};
+
+use crate::input::{Error, State};
+use crate::sample::{Trajectory, at, phase, toward};
+
+// The time k·δ.
+#[total]
+fn moment(count: u64, cycle: u64) -> D
+    ensures { result.0 ≡ specs.moment count cycle }
+    ensures size { result.1 ≤ 1074 }
+{
+    times(&constant(count, 0), &decode(cycle))
+}
+
+// The state at the time count · cycle, each value rounded toward zero.
+#[total]
+fn read(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
+    ensures { specs.SampledCycle tr.now count cycle result }
+{
+    let bits = cycle.to_bits();
+    if !finite(bits) {
+        return Err(Error::InvalidInput);
+    }
+    if !at_most(&constant(0, 0), &decode(bits)) {
+        return Err(Error::InvalidInput);
+    }
+    let j = decode(tr.j);
+    if at_most(&j, &constant(0, 0)) {
+        return Err(Error::InvalidInput);
+    }
+    let time = moment(count, bits);
+    let end = at(tr, &j, &time);
+    let a = match toward(&end.0, &constant(1, 0)) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let v = match toward(&end.1, &j) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    let p = match toward(&end.2, &times(&constant(6, 0), &times(&j, &j))) {
+        Some(x) => x,
+        None => return Err(Error::InvalidInput),
+    };
+    Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) })
+}
+
+/// The state at the time count · cycle, each value rounded toward zero.
+#[total]
+pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
+    ensures exact { specs.SampledCycle tr.now count cycle result }
+    ensures bounds { specs.CycleBounds tr.now count cycle result }
+    ensures arrives { specs.CycleArrives tr.now count cycle result }
+{
+    read(tr, count, cycle)
+}
+
+/// Whether the motion has ended by the time count · cycle, compared exactly.
+#[total]
+pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
+    ensures { result ≡ true → specs.Ended tr.now count cycle }
+    ensures back { result ≡ false → specs.Moving tr.now count cycle }
+{
+    let t0 = phase(tr, 0).0;
+    let t1 = plus(&t0, &phase(tr, 1).0);
+    let t2 = plus(&t1, &phase(tr, 2).0);
+    let t3 = plus(&t2, &phase(tr, 3).0);
+    let t4 = plus(&t3, &phase(tr, 4).0);
+    let t5 = plus(&t4, &phase(tr, 5).0);
+    let t6 = plus(&t5, &phase(tr, 6).0);
+    let left = times(&decode(tr.j), &moment(count, cycle.to_bits()));
+    at_most(&t6, &left)
+}

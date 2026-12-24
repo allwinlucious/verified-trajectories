@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Libraries that users call. They have no main.rt: every public module of lib.rt is recorded.
-LIBRARIES = ("ffi", "motion")
+LIBRARIES = ("controller", "ffi", "motion")
 
 # A lone quoted name, a string or a bracket, else a word. A `{` before `-` opens a comment, not a bracket.
 ANTT = re.compile(r'\s+|(?P<line>--[^\n]*)|(?P<block>\{-)|"(?:\\.|[^"\\])*"|[()\[\]{}⦃⦄,;]|[^\s()\[\]{}⦃⦄,;"]+')

@@ -12,14 +12,15 @@ Build the shared library once, on x86-64 Linux or emulated. It needs the Rattle 
 
 ```sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
+    //motion //controller //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
 ```
 
 ## Call it
 
 The same move in [Python](../examples/library/move.py), [C++](../examples/library/move.cpp) and
-[Rust](../examples/library/move.rs). This builds and runs all three and checks that they print the same numbers,
-as CI does:
+[Rust](../examples/library/move.rs), and the same control loop in [Python](../examples/library/loop.py),
+[C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). This builds and runs them all and checks
+that the three languages print the same numbers, as CI does:
 
 ```sh
 docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
@@ -28,9 +29,33 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
 - **Python:** the package in [`python/motion/`](../python/motion/__init__.py). It loads `MOTION_LIBRARY`, or
   `build/libmotion.so`. For your own script:
   `docker compose run --rm -e PYTHONPATH=python rattle python3 your_script.py`.
-- **C and C++:** include [`include/motion.h`](../include/motion.h) and link the shared library.
+- **C and C++:** include [`include/motion.h`](../include/motion.h), or
+  [`include/motion_controller.h`](../include/motion_controller.h) for the control loop, and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
-  in Rattle depends on `//motion` instead.
+  in Rattle depends on `//motion` or `//controller` instead.
+
+## Once per control cycle
+
+A `Controller` holds one motion and gives out its next state in each cycle:
+
+```python
+controller = motion.Controller(cycle=0.001)
+state = (0, 0, 0)
+while True:
+    output = controller.update(state, target=(1, 0, 0), v_max=1, a_max=4, j_max=30)
+    state = output.state        # command it, and pass it back
+    if output.finished:
+        break
+```
+
+- While the commanded state is passed back and nothing else changes, the same motion is followed. Any other change of
+  the input plans again, from the state that is passed in.
+- `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
+  whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
+- An error leaves the controller as it was. In particular a `stop` that raises does not stop.
+
+This is software, not a safety function: it is not certified, and it only computes states. Nothing here checks that
+the drive follows them.
 
 ## What is proved
 
@@ -45,7 +70,14 @@ and for what `sample` returns, rounding included:
   target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
 
 `plan` answers as the solver for that input does, under that solver's proved contract, and `sample` returns the exact
-state of the planned phases, rounded toward zero. Not covered: there is no control loop yet, no position limit, and
+state of the planned phases, rounded toward zero.
+
+For the controller it is proved when it plans, that an unchanged input gives the samples of one motion at the exact
+times `k·cycle`, that `finished` is exact, that errors change nothing, and that every commanded state keeps the bounds
+above. A stop from a state within the limits keeps `a_max` and `v_max` exactly. The
+[spec](../spec/library-and-online-loop.md#the-controller) has the details and what is left open.
+
+Not covered: there is no position limit, nothing is stated across a change of target, and
 the jerk limit is not stated for the differences of rounded samples. The tests check the limits and the end state at
 about a hundred times of each motion they plan, and a test is not a proof. The
 [spec](../spec/library-and-online-loop.md#the-first-version) lists what differs from the full library design.

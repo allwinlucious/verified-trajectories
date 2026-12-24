@@ -1,0 +1,169 @@
+#![dialect(Rust)]
+
+//! The C interface of the controller and the protective stop: see include/motion_controller.h. The
+//! memory of a controller is the caller's, as plain data; a mode or control that no call writes is
+//! refused. An output may be uninitialized memory, so it is a `MaybeUninit` here.
+
+use std::mem::MaybeUninit;
+
+use controller::control::{self, Controller, Mode};
+use motion::input::{Control, Input, Limits, State};
+use motion::sample::Trajectory;
+use motion::stop::stop;
+
+use crate::{INVALID_INPUT, OK, Request, code, input_of};
+
+/// `motion_controller`: a `Controller` with its two enums as numbers.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Memory {
+    pub cycle: f64,
+    pub count: u64,
+    pub mode: u32,
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+    pub trajectory: Trajectory,
+}
+
+/// `motion_output`: an `Output` with its two flags as numbers.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Cycle {
+    pub state: State,
+    pub time: f64,
+    pub finished: u32,
+    pub new_calculation: u32,
+}
+
+fn load(m: &Memory) -> Option<Controller> {
+    let mode = if m.mode == 0 {
+        Mode::Idle
+    } else if m.mode == 1 {
+        Mode::Following
+    } else if m.mode == 2 {
+        Mode::Stopping
+    } else if m.mode == 3 {
+        Mode::Released
+    } else {
+        return None;
+    };
+    let control = if m.control == 0 {
+        Control::Position
+    } else if m.control == 1 {
+        Control::Velocity
+    } else {
+        return None;
+    };
+    let expected = Input { control, current: m.current, target: m.target, limits: m.limits };
+    Some(Controller { cycle: m.cycle, count: m.count, mode, expected, trajectory: m.trajectory })
+}
+
+fn store(c: &Controller) -> Memory {
+    let mode: u32 = match c.mode {
+        Mode::Idle => 0,
+        Mode::Following => 1,
+        Mode::Stopping => 2,
+        Mode::Released => 3,
+    };
+    let control: u32 = match c.expected.control {
+        Control::Position => 0,
+        Control::Velocity => 1,
+    };
+    Memory {
+        cycle: c.cycle,
+        count: c.count,
+        mode,
+        control,
+        current: c.expected.current,
+        target: c.expected.target,
+        limits: c.expected.limits,
+        trajectory: c.trajectory,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, cycle: f64) -> u32 {
+    let Some(out) = out else {
+        return INVALID_INPUT;
+    };
+    match control::controller(cycle) {
+        Ok(c) => {
+            *out = MaybeUninit::new(store(&c));
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_update(
+    memory: Option<&mut Memory>,
+    input: Option<&Request>,
+    out: Option<&mut MaybeUninit<Cycle>>,
+) -> u32 {
+    let (Some(memory), Some(request), Some(out)) = (memory, input, out) else {
+        return INVALID_INPUT;
+    };
+    let (Some(mut c), Some(input)) = (load(memory), input_of(request)) else {
+        return INVALID_INPUT;
+    };
+    match control::update(&mut c, &input) {
+        Ok(answer) => {
+            *memory = store(&c);
+            *out = MaybeUninit::new(Cycle {
+                state: answer.state,
+                time: answer.time,
+                finished: if answer.finished { 1 } else { 0 },
+                new_calculation: if answer.new_calculation { 1 } else { 0 },
+            });
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_stop(memory: Option<&mut Memory>, limits: Option<&Limits>) -> u32 {
+    let (Some(memory), Some(limits)) = (memory, limits) else {
+        return INVALID_INPUT;
+    };
+    let Some(mut c) = load(memory) else {
+        return INVALID_INPUT;
+    };
+    match control::protective_stop(&mut c, limits) {
+        Ok(()) => {
+            *memory = store(&c);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32 {
+    let Some(memory) = memory else {
+        return INVALID_INPUT;
+    };
+    let Some(mut c) = load(memory) else {
+        return INVALID_INPUT;
+    };
+    control::release(&mut c);
+    *memory = store(&c);
+    OK
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_stop(state: Option<&State>, limits: Option<&Limits>, out: Option<&mut MaybeUninit<Trajectory>>) -> u32 {
+    let (Some(state), Some(limits), Some(out)) = (state, limits, out) else {
+        return INVALID_INPUT;
+    };
+    match stop(state, limits) {
+        Ok(trajectory) => {
+            *out = MaybeUninit::new(trajectory);
+            OK
+        }
+        Err(error) => code(error),
+    }
+}

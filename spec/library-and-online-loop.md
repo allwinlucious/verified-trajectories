@@ -6,12 +6,13 @@ input changes, and reports errors instead of returning a wrong motion. It is sta
 [many-axes-modes.md](many-axes-modes.md); limits that differ by direction, states outside the limits and duration
 settings are [limits-and-durations.md](limits-and-durations.md).
 
-**Status:** a first version is built: planning, sampling and the duration, for one joint
-([`rattle/motion`](../rattle/motion/); what it does and does not do is in *The first version* below). The rest of
-this spec (controller, extrema, checking input, recovery, first time at a position) is not built. **The first version
-differs from this spec** (details under *Known differences*): jerk-limited position control refuses some inputs that
-have a motion; a state within `τ` past a limit raises that limit on both sides; there is no controller, so no stored
-state; an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
+**Status:** a first version is built, for one joint: planning, sampling and the duration
+([`rattle/motion`](../rattle/motion/); *The first version* below), and the controller with a protective stop
+([`rattle/controller`](../rattle/controller/); *The controller* below). The rest of this spec (extrema, checking input,
+recovery, first time at a position) is not built. **The first version differs from this spec** (details under *Known
+differences*): jerk-limited position control refuses some inputs that have a motion; a state within `τ` past a limit
+raises that limit on both sides; the controller replans from the numbers it is given, not from an exact stored state;
+an error does not name the field or rule; and `sample(duration)` can be the state a moment before the end. That
 the sampled motion stays within the limits and ends on the target is proved (*What is proved* below). *Proof
 obligations* lists what must be proved, *Open questions* what is not decided. Statements about the existing solvers
 refer to their own specs.
@@ -93,11 +94,86 @@ binary64 number; otherwise the input goes to the next row that applies.
   rows' solvers accept only states from which every displacement can be reached.
 - **Effective limits.** The solvers take one bound per quantity, so a state within `τ` past a limit raises it on
   both sides, not only its own. The raised speed limit is the settled speed rounded **up** to binary64.
-- **No controller.** `plan` reads the numbers as given: there is no stored state, no `update` and no kept rest.
-  Passing a rounded sample back as the new state can replan differently.
+- **No stored state.** `plan` reads the numbers as given. Passing a rounded sample back as the new state can plan a
+  different motion. The controller below avoids that while the input is unchanged, by not planning.
 - **Not there:** `extrema`, `validate_input`, the first time at a position, recovery, direction-dependent limits,
   `t_min`, discretization, many axes. An error says only which of the two kinds it is, not the field or rule.
 - **Time after `T`:** `duration` is rounded toward zero, so `sample(duration)` can be the state a moment before `T`.
+
+## The controller
+
+`controller(cycle)` makes a controller for a cycle time, `update(input)` is one cycle of *The online loop* below, and
+`stop(limits)` and `release()` are the protective stop. From Rust they are in the crate `controller` (there the stop
+is `protective_stop`), from C in [`include/motion_controller.h`](../include/motion_controller.h), from Python
+`motion.Controller`. The controller is plain data that the caller holds. Its calls keep nothing elsewhere and allocate
+nothing that outlives them.
+
+**One cycle.** `update` follows the rules 1 to 3 of *The online loop*: it plans when the input is not the expected one,
+counts the cycle, and answers the state at `k δ`, the exact product. The answer is that state, `finished` (whether
+`k δ ≥ T`, decided exactly), `new_calculation` and `time` (`k δ` rounded to nearest).
+
+**The protective stop.** `stop(limits)` plans a stop from the last commanded state under the limits given. From then on
+`update` follows that stop and **ignores its input**, also one that is not valid, until `release()`. After `release()`
+the next `update` plans from the current state of its input, whatever that is. The reasons:
+
+- A stop must not depend on what the program that asked for the motion does next. If its input were still read, an
+  unchanged target would start the old motion again, and a NaN in it would end the stop with an error.
+- It starts from the last commanded state, which the controller knows, so that the stop itself needs no input but the
+  limits. The limits are an argument because a stop often may use more than the motion did.
+- Before the first `update` there is no commanded state, so `stop` is `ErrorInvalidInput`. **A refused stop does not
+  stop**: the controller goes on as before. The other causes are limits out of range, an acceleration past `a_max`
+  (beyond the tolerance `τ`) and a stop of more than `7e3` s.
+- A `stop` during a stop plans again, from the state reached.
+
+**Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `a² ≤ 2 j_max (v_max − |v|)`, all
+limits finite) it is the least-time stop of [brake-1dof.md](brake-1dof.md). From any other state, and without a jerk
+limit, it is the fastest change to `v = 0, a = 0` in velocity control, which does not bound the speed. An axis that is
+still speeding up then passes `v_max` on any stop: its speed peaks at `|v| + a²/(2 j_max)` at least. The last condition
+holds with equality on the way into and out of a cruise at `v_max`, so there rounding decides which of the two
+answers. The position where the axis comes to rest is a result, not a target. The same stop is there without a
+controller: `motion::stop::stop`, `motion_stop`, `motion.stop`.
+
+**What is proved** (the contracts in [`rattle/controller/specs`](../rattle/controller/specs/Lib.antt)). No input and no
+memory, also one that no call wrote, makes a call panic or hang.
+
+- **When it plans** (`specs.Updated`). `update` plans exactly when the controller has commanded nothing yet, was
+  released, or gets an input that differs from the expected one in a field that is not ignored. Else, and always
+  during a stop, it follows the motion it holds. A plan is one of `plan`, under all of its contract.
+- **What it answers** (`specs.Followed`). The state at the exact time `k δ`, each value rounded toward zero;
+  `finished` exactly when `k δ ≥ T`; `new_calculation` exactly when it planned; `time` is `k δ` rounded to nearest.
+- **Errors change nothing** (`specs.Updated`, `specs.Stopped`): the controller is then equal to what it was.
+- **Limits** (`specs.Sound`, `specs.Bounded`). A controller from `controller(cycle)` holds only motions that keep to
+  what `plan` promises for its input, whatever calls are made, and each commanded state keeps every bound on `|a|` and
+  `|v|` that its motion keeps: with *The motion itself* above, `a_max (1 + 2·10⁻¹²)`, and `v_max (1 + 2·10⁻¹²)` in
+  position control until the motion ends.
+- **The end** (`specs.Arrives`). When `finished` is true the commanded acceleration is `af`; if `af = 0` the velocity
+  is `vf`; if also `vf = 0`, in position control, the position is `pf`. After a stop these are zero acceleration and
+  zero velocity.
+- **The stop** (`Stops` and `Halts` in [`rattle/motion/specs/Stop.antt`](../rattle/motion/specs/Stop.antt)). From a
+  state within the limits, `|a| ≤ a_max` and `|v| ≤ v_max` hold exactly, with no room, at every time and in every
+  sample; the change of `a` keeps `j_max` until the end; the stop is the shortest that the limits allow, up to the
+  rounding stated in [brake-1dof.md](brake-1dof.md); it takes at most `v_max/a_max + 2 a_max/j_max`; and where its
+  phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. From then
+  on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
+- **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
+  that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
+  is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
+  first `k δ ≥ T` on and `new_calculation` only in the first call. This follows from the contract of `update` alone.
+
+**What is not proved:** anything across a replan, for example that the commanded position has no jump larger than a
+cycle allows; that the position stays anywhere during a stop; and that the caller commands what it is given, every
+cycle.
+
+**Differences from the rules below, in this version:**
+
+- **Where a replan starts.** It starts from the numbers in the input, not from an exact stored state, and there is no
+  *rest of the old trajectory*: a target or a limit changed late in a motion can be refused, or take a detour, where
+  that rule would keep the old motion. The old motion then goes on if the old input is passed again.
+- **Result codes** are those of `motion.h` (0, 1, 2), with `finished` as its own flag, not `Working`, `Finished`,
+  `−100` and `−101`.
+- **The count ends** at `2^53` cycles without a plan (285 years at 1 µs); then `update` is `ErrorInvalidInput`. Every
+  count up to there is a binary64 number, which `time` needs.
+- **Not there:** `Discrete`, `t_min`, `independent_min_durations`, many axes.
 
 ## The input
 
@@ -338,7 +414,7 @@ structural range is rejected with `ErrorInvalidInput`; a valid input whose least
 `t_min > 7e3`, is `ErrorTrajectoryDuration`. The lower limit `1e-6` and the cycle-time lower bound are kept because the
 arithmetic proofs need bounded nonzero divisors and rounding terms. The old caps `|p0|, |pf| ≤ 1e9`, `|pf − p0| ≤
 1e4`, `|v0|, |vf| ≤ 2e3`/`1e6`, limits `≤ 1e6`, and the old duration cap `1e13` are replaced. This accepted range is
-this repository's own specification. No binary exists for this library yet; the existing one-axis binaries take these limits and this
+this repository's own specification. The existing one-axis binaries take these limits and this
 duration cap under their own specs.
 
 ## Checking input without planning
@@ -440,7 +516,8 @@ obligations, not numeric promises.
 
 ## Proof obligations
 
-Over the reals unless stated. None of these is proved yet.
+Over the reals unless stated. Obligation 3 is proved for the controller above, for the samples it returns; none of the
+others is proved yet.
 
 1. **A tail is a motion.** For a motion of duration `T` and `0 ≤ t ≤ T`, its restriction to `[t, T]` is a motion
    from the state at `t` to the same target.

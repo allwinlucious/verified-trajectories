@@ -1,0 +1,92 @@
+-- The goals of src/control.rt that need more than the default tactic.
+from RattleGenerated.Prelude use ThisTarget
+mod Calls ⦃this_target : ThisTarget⦄ where
+
+from Rattle.controller.crate.needs use
+    control-paced-returns-goal, control-paced-returns-clause-back-goal, control-follow-not_nan_mul-time-goal,
+    control-follow-returns-goal, control-follow-returns-clause-arrives-goal,
+    control-update-returns-then-follows-clause-sound-goal
+from RattleGenerated.Prelude use Ok, ℕ, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.types use input-State
+from Rattle.motion.specs use SampledCycle, CycleArrives, Ended, Moving
+from Rattle.controller.types use
+    control-Mode, control-Controller, Idle, Following, Stopping, Released
+from Rattle.controller.specs use Paced, Clock, Followed, Sound, SoundAt, onward
+from Rattle.controller.crate.proofs.Cycle use in-range, range-of, paced-pos, clock, clock-number
+from std.Bool use false, true, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub control-paced-returns {𝓁} : control-paced-returns-goal {𝓁}
+control-paced-returns k h =
+    elim k.after-if-cycle.branch [
+      | inl way ↦ in-range k.args.cycle way.if-cycle.is way.if-cycle-le.is
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ h))
+    ]
+
+pub control-paced-returns-clause-back {𝓁} : control-paced-returns-clause-back-goal {𝓁}
+control-paced-returns-clause-back k h paced =
+    let both = range-of k.args.cycle paced in
+    elim k.after-if-cycle.branch [
+      | inl way ↦ false≢true (sym h ∙ way.value-is)
+      | inr way ↦
+        elim way.not-then-cycle.branch [
+          | inl no' ↦ false≢true (sym no'.if-cycle.is ∙ both.0)
+          | inr no' ↦ false≢true (sym no'.if-cycle-le.is ∙ both.1)
+        ]
+    ]
+
+room : (count k : ℕ) → k ≡ count + 1 → count < 9007199254740992 → k ≤ 2 ^ 53
+room count k is less = omega
+
+pub control-follow-not_nan_mul-time {𝓁} : control-follow-not_nan_mul-time-goal {𝓁}
+control-follow-not_nan_mul-time k =
+    clock-number k.count.result k.args.c.now.cycle
+        (room k.args.c.now.count k.count.result k.count.is k.if-count-ge9007199254740992.is)
+        (k.paced.ensures.value k.if-not-paced.is)
+
+pub control-follow-returns {𝓁} : control-follow-returns-goal {𝓁}
+control-follow-returns k =
+    let c = k.args.c.now in
+    let n = k.count.result in
+    let one : n ≡ c.count + 1 = k.count.is in
+    let state = k.in-Ok.field-0 in
+    let paced : Paced c.cycle = k.paced.ensures.value k.if-not-paced.is in
+    let sampled = subst (SampledCycle c.trajectory n c.cycle) k.in-Ok.is k.sample_cycle.ensures.exact in
+    let time : Clock n c.cycle k.time.result =
+        subst (Clock n c.cycle) (sym k.time.is)
+            (clock n c.cycle (room c.count n one k.if-count-ge9007199254740992.is) paced) in
+    (paced, k.if-count-ge9007199254740992.is,
+     subst (λ m. SampledCycle c.trajectory m c.cycle (Ok state)) one sampled,
+     (λ h. subst (λ m. Ended c.trajectory m c.cycle) one (k.ended-finished.ensures.value h)),
+     (λ h. subst (λ m. Moving c.trajectory m c.cycle) one (k.ended-finished.ensures.back h)),
+     refl,
+     subst (λ m. Clock m c.cycle k.time.result) one time,
+     (λ i. record { cycle = c.cycle; count = one i; mode = c.mode; expected = (onward c state).expected;
+                    trajectory = c.trajectory; }))
+
+pub control-follow-returns-clause-arrives {𝓁} : control-follow-returns-clause-arrives-goal {𝓁}
+control-follow-returns-clause-arrives k held done =
+    let c = k.args.c.now in
+    let paced : Paced c.cycle = k.paced.ensures.value k.if-not-paced.is in
+    let arrives = subst (CycleArrives c.trajectory k.count.result c.cycle) k.in-Ok.is k.sample_cycle.ensures.arrives in
+    arrives c.expected
+        (k.ranges.c-expected-target-p.0, k.ranges.c-expected-target-v.0, k.ranges.c-expected-target-a.0) held
+        (subst (λ m. 0 < m) (sym k.count.is) omega) paced.0 (paced-pos c.cycle paced)
+        (k.ended-finished.ensures.value done)
+
+-- Following a motion for one more cycle changes nothing that `Always` reads.
+still-sound : (m : control-Mode) (c : control-Controller) (s : input-State) → SoundAt m c → SoundAt m (onward c s)
+still-sound Idle c s h = h
+still-sound Following c s h = h
+still-sound Stopping c s h = h
+still-sound Released c s h = h
+
+pub control-update-returns-then-follows-clause-sound {𝓁} : control-update-returns-then-follows-clause-sound-goal {𝓁}
+control-update-returns-then-follows-clause-sound k sound =
+    let c = k.args.c.old in
+    let step = k.in-Ok.field-0 in
+    let followed = subst (Followed c false) k.in-Ok.is k.follow.ensures.value in
+    let is : k.args.c.new ≡ onward c step.0.state = k.end-c ∙ followed.7 in
+    subst Sound (sym is) (sound.0, still-sound c.mode c step.0.state sound.1)

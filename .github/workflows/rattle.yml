@@ -82,8 +82,9 @@ jobs:
           set -euo pipefail
           # Each solver is a proved library and a text program over it (NAME_cli).
           solvers=(brake multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
-          # ramps is shared by solvers; motion is the library over them; ffi is its C interface.
-          libraries=(ramps:ramps motion:motion ffi:motion_ffi)
+          # ramps is shared by solvers; motion is the library over them, controller the online loop over
+          # motion and brake; ffi is the C interface of both.
+          libraries=(ramps:ramps motion:motion controller:controller ffi:motion_ffi)
           expected=$(printf '%s\n' "${solvers[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
           found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
           if [ "$found" != "$expected" ]; then
@@ -99,7 +100,7 @@ jobs:
           done
           targets=("${binaries[@]}")
           for library in "${libraries[@]}"; do targets+=("//$library"); done
-          # The shared library of include/motion.h: a join of the proved crates, which checks no proof itself.
+          # The shared library of include/motion.h and include/motion_controller.h: a join of the proved crates, which checks no proof itself.
           shared=//ffi:motion_shared
 
           cd rattle
@@ -157,6 +158,9 @@ jobs:
           docker compose run --rm -T ruckig < build/library_cases.txt > build/library_ruckig.txt
           MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" \
             python3 tests/check_library.py check build/library_ruckig.txt
+
+      - name: Test the controller and the protective stop through Python
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_controller.py
 
       - name: Build and run the library examples in Python, C++ and Rust
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" examples/library/run.sh
