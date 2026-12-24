@@ -109,7 +109,7 @@ a small move, because the first alone would also permit an answer that does not 
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
 So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`. In the library, `plan_axes` and
-`stop` pass the bounds of the last column on; `plan` states its ends as in the middle column. Wrong programs that met the
+`stop` pass the bounds of the last column on, and so does `plan` for each solver that it asks. Wrong programs that met the
 contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
 returned answers, which is evidence, not proof.
 

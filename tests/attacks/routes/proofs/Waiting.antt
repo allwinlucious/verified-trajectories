@@ -12,8 +12,8 @@ from Rattle.attack_routes.specs use
     moving-row, part, position-row, short, slow, two, velocity-row, wait, way, wide
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    Always, Finite, Holds, Limit, Phase, Relaxed, Settled, Size, Within, a-limit, a-target, atleast-one, displacement, flag, infinity, j-limit,
-    length-of, one, over, p-target, phase, settling, unity, v-limit, v-target, value
+    Always, Finite, Holds, Limit, Phase, Raise, Relaxed, Settled, Size, Within, a-limit, a-target, atleast-one, displacement, flag, infinity, j-limit,
+    length-of, mag, one, over, p-target, phase, settling, unity, v-limit, v-target, value
 from Rattle.motion.types use Position, Velocity, input-Input, sample-Trajectory
 from native.Rat use total, ≤→leb
 from Rattle.position_jerk_state.specs use Answer as MovingAnswer, F, Physical
@@ -105,7 +105,7 @@ limit-gentle = limit gentle 1 (2 ^ 19) gentle-is (lin tt (reify atom) unfold fol
 pub limit-up : (w : ℕ) → Limit w → 𝟘 ≤ value w
 limit-up w h = lin h.0 (reify atom) unfold follows in tt
 
-zero-within : (a : ℕ) → Limit a → Finite a → Within 0 a
+pub zero-within : (a : ℕ) → Limit a → Finite a → Within 0 a
 zero-within a h fine =
     let up = limit-up a h in
     (lin (zero-is & up) (reify atom) unfold follows in tt, lin (zero-is & up) (reify atom) unfold follows in tt, omega, fine)
@@ -115,13 +115,18 @@ relaxed : (x a : ℕ) → Within x a → Relaxed x a a
 relaxed x a h = inl (h, refl)
 
 -- Nor by the settled speed of a state without acceleration.
-settled : (v0 v j cur : ℕ) → 𝟘 ≤ 𝟘 → 𝟘 ≤ value j → 𝟘 ≤ value v0 → value v0 ≤ value cur → Settled v0 0 v j cur cur
-settled v0 v j cur _ j0 low high =
+pub not-raised : (v0 v j cur : ℕ) → 𝟘 ≤ value j → 𝟘 ≤ value v0 → value v0 ≤ value cur → ¬ (Raise v0 0 v j cur)
+not-raised v0 v j cur j0 low high raise =
     let lead = (2 // (2 ^ 0)) * value j * value v0 in
     let up : 𝟘 ≤ lead + 𝟘 * 𝟘 = lin (j0 ✕ low) (reify atom) unfold follows in tt in
+    let flat : leb 𝟘 𝟘 ≡ true = unfold computes in refl in
     let is : settling v0 0 j ≡ lead + 𝟘 * 𝟘 =
-      ap (λ z. Rattle.motion.specs.mag (cond (leb 𝟘 z) (lead + z * z) (lead - z * z))) zero-is ∙ mag-up _ up in
-    inr ((λ raise. raise.0 (lin (is & j0 ✕ high) (reify atom) unfold follows in tt)), refl)
+      ap (λ z. mag (cond (leb 𝟘 z) (lead + z * z) (lead - z * z))) zero-is
+      ∙ ap (λ b. mag (cond b (lead + 𝟘 * 𝟘) (lead - 𝟘 * 𝟘))) flat ∙ mag-up _ up in
+    raise.0 (lin (is & j0 ✕ high) (reify atom) unfold follows in tt)
+
+settled : (v0 v j cur : ℕ) → 𝟘 ≤ value j → 𝟘 ≤ value v0 → value v0 ≤ value cur → Settled v0 0 v j cur cur
+settled v0 v j cur j0 low high = inr (not-raised v0 v j cur j0 low high, refl)
 
 abbrev pub Zeros : ℚ → Type 0
 Zeros a = a ≡ 𝟘
@@ -132,9 +137,14 @@ Same R p = (a : ℚ) → R a → R (cond p.1 p.2 a)
 
 -- ---- velocity_state
 
+pub velocity-time : length-of velocity-row ≡ 944473296573929 // (2 ^ 72)
+velocity-time =
+    (λ n. one-is n * zero-is n + one-is n * wait-is n + one-is n * zero-is n + 𝟘 + 𝟘 + 𝟘 + 𝟘)
+    ∙ ring (reify atom) (unfold alike in tt)
+
 mod _ (i : input-Input) (e : Asks i false (0, 0, 0, goal, one, cap, one)) where
 
-  velocity-idles : Idles Zeros velocity-row
+  pub velocity-idles : Idles Zeros velocity-row
   velocity-idles =
       let none : value one * value 0 ≡ 𝟘 = nil _ in
       let low : 𝟘 ≤ value one * value 0 = lin none (reify atom) unfold follows in tt in
@@ -175,11 +185,8 @@ mod _ (i : input-Input) (e : Asks i false (0, 0, 0, goal, one, cap, one)) where
        jerks Zeros tr J zero-is zero-is zero-is row _ (lin (ap value e.9 & one-is) (reify atom) unfold follows in tt),
        ends-a Zeros tr J zero-is zero-is zero-is row (λ a h. h) _ _ (ap value e.6 ∙ zero-is) (lin c0 (reify atom) unfold follows in tt),
        λ T long.
-         let time : length-of tr ≡ 944473296573929 // (2 ^ 72) =
-           (λ n. one-is n * zero-is n + one-is n * wait-is n + one-is n * zero-is n + 𝟘 + 𝟘 + 𝟘 + 𝟘)
-           ∙ ring (reify atom) (unfold alike in tt) in
          let T-is : T ≡ 944473296573929 // (2 ^ 72) =
-           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ time in
+           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ velocity-time in
          let far : value cap * T ≡ (500000000 // 1) * (944473296573929 // (2 ^ 72)) = λ n. cap-is n * T-is n in
          let all = far & goal-is & ap value e.5 & zero-is & least-one (value cap) in
          ends-v Zeros tr J zero-is zero-is zero-is row _ _
@@ -187,20 +194,24 @@ mod _ (i : input-Input) (e : Asks i false (0, 0, 0, goal, one, cap, one)) where
 
 -- ---- position_state
 
+pub position-time : length-of position-row ≡ 944473296573929 // (2 ^ 72)
+position-time =
+    (λ n. zero-is n + wait-is n + zero-is n + 𝟘 + 𝟘 + 𝟘 + 𝟘) ∙ ring (reify atom) (unfold alike in tt)
+
 mod _ (i : input-Input) (e : Asks i true (0, 0, goal, 0, cap, one, infinity)) where
 
-  abbrev Any : ℚ → Type 0
+  abbrev pub Any : ℚ → Type 0
   Any a = RattleGenerated.Prelude.⊤
 
   -- The two ramps have no length, so it does not matter that they set an acceleration.
-  position-idles : Idles Any position-row
+  pub position-idles : Idles Any position-row
   position-idles =
       let low : 𝟘 ≤ value 0 = lin zero-is (reify atom) unfold follows in tt in
       let still : Idle Any Rattle.motion.specs.still = (zz, (λ a h. tt), inl refl) in
       ((low, (λ a h. tt), inl zero-is), (nonneg wait omega, (λ a h. tt), inr (refl, λ a h. refl)), (low, (λ a h. tt), inl zero-is),
        still, still, still, still)
 
-  move-is : value goal ≡ displacement i
+  pub move-is : value goal ≡ displacement i
   move-is =
       ring (reify atom) (unfold alike in tt) ∙ (λ n. value goal - sym zero-is n) ∙ (λ n. value (sym e.4 n) - value (sym e.1 n))
 
@@ -245,10 +256,8 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, goal, 0, cap, one, infinity)) wh
          (size0 _ _ ((λ n. zero-is n - value (e.5 n)) ∙ (λ n. 𝟘 - zero-is n) ∙ ring (reify atom) (unfold alike in tt))
            (lin c0 (reify atom) unfold follows in tt)),
        λ T long.
-         let time : length-of tr ≡ 944473296573929 // (2 ^ 72) =
-           (λ n. zero-is n + wait-is n + zero-is n + 𝟘 + 𝟘 + 𝟘 + 𝟘) ∙ ring (reify atom) (unfold alike in tt) in
          let T-is : T ≡ 944473296573929 // (2 ^ 72) =
-           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ time in
+           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ position-time in
          let far : value cap * T ≡ (500000000 // 1) * (944473296573929 // (2 ^ 72)) = λ n. cap-is n * T-is n in
          let none : value 0 * T ≡ 𝟘 = ap (λ z. z * T) zero-is ∙ ring (reify atom) (unfold alike in tt) in
          let all = far & none & goal-is & ap value e.4 & zero-is & least-one (value cap) in
@@ -257,9 +266,21 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, goal, 0, cap, one, infinity)) wh
 
 -- ---- position_jerk_general
 
+pub general-time : length-of general-row ≡ 1 // (2 ^ 5)
+general-time =
+    let flat : leb (value 0) 𝟘 ≡ true = unfold computes in refl in
+    ap (λ b. (value 0 - value 0) + value part
+        + (cond b (Rattle.motion.specs.joined general-row 2) (Rattle.motion.specs.cruising general-row 2)).0
+        + (cond b (Rattle.motion.specs.joined general-row 3) (Rattle.motion.specs.cruising general-row 3)).0
+        + (cond b (Rattle.motion.specs.joined general-row 4) (Rattle.motion.specs.cruising general-row 4)).0
+        + (cond b (Rattle.motion.specs.joined general-row 5) (Rattle.motion.specs.cruising general-row 5)).0
+        + (cond b (Rattle.motion.specs.joined general-row 6) (Rattle.motion.specs.cruising general-row 6)).0) flat
+    ∙ (λ n. (zero-is n - zero-is n) + part-is n + (zero-is n + zero-is n) + zero-is n + (zero-is n + zero-is n) + 𝟘 + 𝟘)
+    ∙ ring (reify atom) (unfold alike in tt)
+
 mod _ (i : input-Input) (e : Asks i true (0, 0, short, 0, wide, wide, one)) where
 
-  general-idles : Idles Zeros general-row
+  pub general-idles : Idles Zeros general-row
   general-idles =
       let none : value 0 - value 0 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
       let twice : value 0 + value 0 ≡ 𝟘 = (λ n. zero-is n + zero-is n) ∙ ring (reify atom) (unfold alike in tt) in
@@ -281,7 +302,7 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, short, 0, wide, wide, one)) wher
       (transport (λ n. Relaxed (sym e.3 n) (sym e.8 n) wide) (relaxed 0 wide inside),
        (wide, transport (λ n. Relaxed (sym e.2 n) (sym e.7 n) wide) (relaxed 0 wide inside),
         transport (λ n. Settled (sym e.2 n) (sym e.3 n) (sym e.7 n) (sym e.9 n) wide wide)
-          (settled 0 wide one wide zz (limit-up one limit-one) (lin zero-is (reify atom) unfold follows in tt) (lin (zero-is & limit-up wide limit-wide) (reify atom) unfold follows in tt))))
+          (settled 0 wide one wide (limit-up one limit-one) (lin zero-is (reify atom) unfold follows in tt) (lin (zero-is & limit-up wide limit-wide) (reify atom) unfold follows in tt))))
 
   pub general-planned : AnswerBetween 0 short 0 0 0 0 wide wide one (Ok (false, (0, 0, part, 0, 0))) → PositionJerk i (Ok general-row)
   general-planned answer =
@@ -323,18 +344,8 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, short, 0, wide, wide, one)) wher
          (size0 _ _ ((λ n. zero-is n - value (e.5 n)) ∙ (λ n. 𝟘 - zero-is n) ∙ ring (reify atom) (unfold alike in tt))
            (lin c0 (reify atom) unfold follows in tt)),
        λ T long u inverse.
-         let flat : leb (value 0) 𝟘 ≡ true = unfold computes in refl in
-         let time : length-of tr ≡ 1 // (2 ^ 5) =
-           ap (λ b. (value 0 - value 0) + value part
-               + (cond b (Rattle.motion.specs.joined tr 2) (Rattle.motion.specs.cruising tr 2)).0
-               + (cond b (Rattle.motion.specs.joined tr 3) (Rattle.motion.specs.cruising tr 3)).0
-               + (cond b (Rattle.motion.specs.joined tr 4) (Rattle.motion.specs.cruising tr 4)).0
-               + (cond b (Rattle.motion.specs.joined tr 5) (Rattle.motion.specs.cruising tr 5)).0
-               + (cond b (Rattle.motion.specs.joined tr 6) (Rattle.motion.specs.cruising tr 6)).0) flat
-           ∙ (λ n. (zero-is n - zero-is n) + part-is n + (zero-is n + zero-is n) + zero-is n + (zero-is n + zero-is n) + 𝟘 + 𝟘)
-           ∙ ring (reify atom) (unfold alike in tt) in
          let T-is : T ≡ 1 // (2 ^ 5) =
-           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ time in
+           ring (reify atom) (unfold alike in tt) ∙ (λ n. sym one-is n * T) ∙ long ∙ general-time in
          let u-is : u ≡ 1 // 1 =
            ring (reify atom) (unfold alike in tt) ∙ (λ n. sym (ap value e.9 ∙ one-is) n * u) ∙ inverse in
          let far : (1 // (2 ^ 43)) * value wide * (T + (1 // (2 ^ 1022)) * u)
@@ -347,9 +358,15 @@ mod _ (i : input-Input) (e : Asks i true (0, 0, short, 0, wide, wide, one)) wher
 
 -- ---- position_jerk_state
 
+pub moving-time : length-of moving-row ≡ (1 // (2 ^ 19)) * (2 // 1)
+moving-time =
+    (λ n. gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * two-is n
+          + gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * zero-is n)
+    ∙ ring (reify atom) (unfold alike in tt)
+
 mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)) where
 
-  moving-idles : Idles Zeros moving-row
+  pub moving-idles : Idles Zeros moving-row
   moving-idles =
       let none : value gentle * value 0 ≡ 𝟘 = nil _ in
       let low : 𝟘 ≤ value gentle * value 0 = lin none (reify atom) unfold follows in tt in
@@ -358,7 +375,7 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
        (up, (λ a h. h), inr (refl, λ a h. h)),
        (low, (λ a h. h), inl none), (low, (λ a h. h), inl none), (low, (λ a h. h), inl none))
 
-  slow-within : Within slow wide
+  pub slow-within : Within slow wide
   slow-within =
       (lin (slow-is & wide-is) (reify atom) unfold follows in tt, lin (slow-is & wide-is) (reify atom) unfold follows in tt, omega, omega)
 
@@ -367,7 +384,7 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
       (transport (λ n. Relaxed (sym e.3 n) (sym e.8 n) one) (relaxed 0 one (zero-within one limit-one omega)),
        (wide, transport (λ n. Relaxed (sym e.2 n) (sym e.7 n) wide) (relaxed slow wide slow-within),
         transport (λ n. Settled (sym e.2 n) (sym e.3 n) (sym e.7 n) (sym e.9 n) wide wide)
-          (settled slow wide gentle wide zz (limit-up gentle limit-gentle) (nonneg slow omega) slow-within.1)))
+          (settled slow wide gentle wide (limit-up gentle limit-gentle) (nonneg slow omega) slow-within.1)))
 
   -- Going on at the speed 2^-30 for the 2 s that the right answer takes.
   on : (down : Bool) → MovingAnswer way slow slow wide one gentle (Ok (half, 0, 0, half, 0, down))
@@ -453,13 +470,9 @@ mod _ (i : input-Input) (e : Asks i true (0, slow, way, slow, wide, one, gentle)
          (size0 _ _ ((λ n. value slow - value (e.5 n)) ∙ ring (reify atom) (unfold alike in tt))
            (lin (c0 & least-one (value wide)) (reify atom) unfold follows in tt)),
        λ T long.
-         let time : length-of tr ≡ (1 // (2 ^ 19)) * (2 // 1) =
-           (λ n. gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * two-is n
-                 + gentle-is n * zero-is n + gentle-is n * zero-is n + gentle-is n * zero-is n)
-           ∙ ring (reify atom) (unfold alike in tt) in
          let T-is : T ≡ 2 // 1 =
            ring {y = ((2 ^ 19) // 1) * ((1 // (2 ^ 19)) * T)} (reify atom) (unfold alike in tt)
-           ∙ (λ n. ((2 ^ 19) // 1) * (sym gentle-is n * T)) ∙ (λ n. ((2 ^ 19) // 1) * (long ∙ time) n)
+           ∙ (λ n. ((2 ^ 19) // 1) * (sym gentle-is n * T)) ∙ (λ n. ((2 ^ 19) // 1) * (long ∙ moving-time) n)
            ∙ ring (reify atom) (unfold alike in tt) in
          let far : value wide * T ≡ ((2 ^ 29) // 1) * (2 // 1) = λ n. wide-is n * T-is n in
          let gone : value slow * T ≡ (1 // (2 ^ 30)) * (2 // 1) = λ n. slow-is n * T-is n in

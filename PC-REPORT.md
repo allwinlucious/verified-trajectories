@@ -113,6 +113,26 @@ What is still open or loose. In the first two, every limit and target holds:
   other programs are byte-identical to pc/contract-attack. Not run: CI on GitHub, the Lean proofs, `tools/release.py`.
 - Not in this step: a joint that starts or ends at a speed may still miss by `2⁻⁴⁴` of that speed times `T` when `D` is much smaller.
 
+### Then: the other routes of `plan`
+
+- Attack: `stands_still` in `tests/attacks/routes` is the library's `plan`, except that it does not begin the motion for five inputs, each
+  on another route. It is proved to meet both clauses as they were at 30373982, and its run test shows the wrong answers.
+
+| Route | Input | Wrong answer |
+|---|---|---|
+| velocity_state | speed 0 to 1e-14, a_max 5e8, j_max 1 | waits 2e-7 s |
+| position_state | 0 to 1e-14, v_max 5e8, a_max 1 | waits 2e-7 s |
+| position_jerk_general | 0 to 2⁻²⁰, v_max = a_max = 2²⁹, j_max 1 | waits 2⁻⁵ s |
+| position_jerk_state | speed 2⁻³⁰ at both ends, over 2⁻²¹ + 2⁻²⁹, v_max 2²⁹, a_max 1, j_max 2⁻¹⁹ | goes on at 2⁻³⁰ for 2 s: 2⁻²⁹ of the way |
+| scurve | speed 0 to 2⁻⁹⁰¹, limits 1 | waits for as long as the change takes |
+
+- `planned` now hands on `Exact`, `Pinned`, `FindsBetween`, `Precise`, `Arrived`, `Rounded` and `Measured` of the solvers. `safe` also bounds
+  each end by the motion's own size (`Slow`, `Gentle`, `own-pace` in `rattle/motion/specs/Lib.antt`). For scurve the `2⁻⁹⁰⁰` is gone;
+  the other older bounds stay beside the new ones, so no statement got weaker.
+- Both clauses are proved to refuse all five answers (`Refused.antt` for `safe`, `Unplanned.antt` for `planned`). That is for these five
+  answers; it is not a proof that every wrong `plan` is refused.
+- No program changed: only specs and proofs of `rattle/motion`.
+
 ## Merge with main (810052d, with #69 and #70)
 
 - The program sources are main's, plus the added `ensures` clauses and `#[total]`. All four moving-state solvers prove every
@@ -258,13 +278,10 @@ moving-state solvers; they now also check against the move itself.
   `rounded` limits it; the program is unchanged.
 - position_jerk_general: for a very short move with large end accelerations, the error `precise` allows can be large next to
   the move. Only `found`, which is as complex as the program, fixes the answer there.
-- motion passes on the promises of position_jerk and multi_axis, but not those of the other solvers. `VelocityJerkKeeps`,
-  `PlainKeeps` and `MovingKeeps` still measure the end error by the limits, as the solvers did before `exact`, `arrives` and
-  `found`, so a wrong `plan` that leaves out a small move on these routes is likely to meet its contract. This is the next hole
-  to close. (An earlier version of this report said that `PlainKeeps` has a floor of `2⁻⁶⁴`; only `TrapezoidKeeps` has it.)
+- motion's `TrapezoidKeeps` has position's floor of `2⁻⁶⁴`.
 
 ## Not done
 
 - Hold swapped with cruise in position_jerk was checked by reading only.
-- position, and motion's other routes, were not attacked here; #72 holds the other session's fixes to them.
+- position was not attacked here; #72 holds the other session's fixes to it.
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
