@@ -19,13 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from blender import studio  # noqa: E402
 from blender.studio import DARK, FRAMES, MOTION, box, material  # noqa: E402
 
-SCALE = 0.36                                   # of the plate, its holes and the light, against the first loop
+SCALE = 0.30                                   # of the plate, its holes and the light, against the first loop
 TURN = radians(-14)                            # the palm looks a little past the camera
-DEEP = 0.158                                   # how much of the forearm is below the plate [m]
+DEEP = 0.172                                   # how much of the forearm is below the plate [m]
 
 
 def hand():
-    white = material("robot white", "#e4e7ea" if DARK else "#c6ccd2", Roughness=0.32, Coat_Weight=0.35, Coat_Roughness=0.12)
+    white = material("robot white", "#d6dade" if DARK else "#c6ccd2", Roughness=0.32, Coat_Weight=0.35, Coat_Roughness=0.12)
     black = material("robot black", "#1c1e21", Roughness=0.45)
     metal = material("aluminium", "#c4c8cc", Metallic=1.0, Roughness=0.32)
     dark = ["f_distal_pst.obj", "th_distal_pst.obj", "forearm_1.obj"]
@@ -87,8 +87,10 @@ stand = hand()
 bpy.context.view_layer.update()
 trails(stand)
 small = studio.empty("small", scale=SCALE)
-low, high = (-0.115, -0.21), (0.115, 0.21)
+low, high = (-0.09, -0.18), (0.09, 0.18)
 studio.stage([v / SCALE for v in low], [v / SCALE for v in high], SCALE, small)
-studio.tube("collar", (0, 0, 0), (0, 0, 0.004), 0.081, material("accent", "#2f81f7", Roughness=0.35), 96)
+looks = studio.furniture_looks()
+studio.tube("rim", (0, 0, 0), (0, 0, 0.002), 0.0765, looks["accent"], 128)
+studio.tube("flange", (0, 0, 0), (0, 0, 0.005), 0.0745, looks["hood"], 128)
 studio.finish([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (-0.03 * SCALE, 0.0)]
               + [(0.02, y, 0.455 - DEEP) for y in (-0.03, 0.03)], air=0.94, shift=0.0)   # the middle fingertip
