@@ -1,0 +1,52 @@
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ½, abs, rat, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use ◌//◌
+from Rattle.recovery.specs.Motion use Bounds, Recovers, Within, settled
+
+-- What rounding a duration down to the binary64 number x can have taken from it: 2⁻⁵² of x and
+-- the subnormal spacing.
+abbrev pub gap : ℝ → ℝ
+gap x = rat (1 // (2 ^ 52)) * x + rat (1 // (2 ^ 1074))
+
+-- The returned profile, with exact real arithmetic: the acceleration falls at full jerk for the time r
+-- and is then held for the time h. A rising profile is this one for the mirrored state and limits.
+-- Every allowance is a multiple of what rounding can have taken from the two phases of this very
+-- profile: none is relative to a limit or to the largest number of the input.
+abbrev pub Physical : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+Physical lo hi n p j v0 a0 r h =
+    let a1 = a0 - j * r in
+    let v1 = v0 + (a0 + a1) * r * ½ in
+    let v2 = v1 + a1 * h in
+    let t = r + h in
+    -- What the rounded ramp can leave of the acceleration: 2⁻⁵² of the change j r that it makes.
+    let slip = j * gap r in
+    -- The velocity: both roundings at an acceleration of at most |a1| + slip, and the slip over the hold.
+    let tol = (abs a1 + slip) * (gap r + gap r + gap h) + slip * h in
+    (𝟘 ≤ r) × (𝟘 ≤ h) × (t ≤ rat (7000 // 1))
+    × (Within lo hi n p j v0 a0 → t ≤ 𝟘)
+    -- At the end of the ramp, the bounds of a recovery hold exactly.
+    × Bounds lo hi n p j v0 a0 r a1 v1
+    -- The state at the end is within the limits, up to the two allowances.
+    × (n ≤ a1) × (a1 ≤ p + slip)
+    × (lo - tol ≤ v2) × (v2 ≤ hi + tol)
+    × ((j + j) * (lo - tol) ≤ settled j v2 a1) × (settled j v2 a1 ≤ (j + j) * (hi + tol))
+
+-- A ramp for the time r and a hold for the time h that end within the limits exactly, and no
+-- recovery of any form is shorter.
+abbrev pub Exact : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Exact lo hi n p j v0 a0 r h =
+    let a1 = a0 - j * r in
+    let v1 = v0 + (a0 + a1) * r * ½ in
+    (𝟘 ≤ r) × (𝟘 ≤ h)
+    × Bounds lo hi n p j v0 a0 r a1 v1
+    × Within lo hi n p j (v1 + a1 * h) a1
+    × ((t : ℝ) → Recovers lo hi n p j v0 a0 t → r + h ≤ t)
+
+-- The returned ramp x and hold y are, each on its own, those of such an exact fastest recovery
+-- rounded down. So time cannot be moved between the ramp and the hold.
+abbrev pub Pinned : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Pinned lo hi n p j v0 a0 x y =
+    (r h : ℝ) × Exact lo hi n p j v0 a0 r h
+    × (x ≤ r) × (r ≤ x + gap x) × (y ≤ h) × (h ≤ y + gap y)

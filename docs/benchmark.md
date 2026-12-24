@@ -90,11 +90,25 @@ step, which is only an approximation: such a build links Rattle's standard libra
 proved program is compiled whole at its own. Without `o3`, the two builds of the old stop agree within 2% at ordinary limits,
 but over the whole range the unproved one is 13 to 35% slower. For the new velocity they differ by up to 3%.
 
-To repeat it, with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file:
+To repeat it, with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file (since `50a2f31` these
+include states that slow down already; the table is from the inputs before that):
 
 ```sh
 python3 tools/solver_timing.py --out times.json --cases ci=ci.txt:200 --cases wide=wide.txt:4 old=OLD_BRAKE new=NEW_BRAKE
 ```
+
+**A stop during a stop.** Later that day `brake` got float tests for states that slow down already. Before and after, both
+proved programs with `o3 = True`, solver only, 9 runs in turn on one rented x86-64 cloud machine, median with min–max per call
+([every run](stop-during-stop-speed.json)):
+
+| Inputs | Before | After |
+|---|---:|---:|
+| Stop, ordinary limits | 57.4 ns (55.9–61.5) | 58.2 ns (57.5–64.0) |
+| In the first ramp of a stop | 44.2 ns (42.8–51.7) | 44.2 ns (43.5–47.6) |
+| In its hold, at full deceleration | 63.6 µs (62.5–70.9) | 47.1 ns (46.2–53.2) |
+| In its last ramp | 42.9 µs (42.4–44.2) | 59.2 ns (58.8–61.6) |
+
+The inputs are `python tests/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
 
 ## End to end, including text input and output
 

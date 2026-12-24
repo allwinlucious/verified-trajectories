@@ -58,7 +58,7 @@ binaries so far; the plan above says what comes next.
 | **position control** — position rest to rest, velocity + acceleration limits | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.14 ulp of the optimum, Ruckig 1.57 |
 | **S-curve** — velocity, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 2.14 ulp of the optimum, Ruckig 2.50 on the same cases |
 | **7-phase jerk-limited** — position rest to rest, jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary within 1.90 ulp of the optimum, Ruckig 4.56 on the same cases |
-| **braking** — braking from any state within the limits with that room (see *Braking* below), jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
+| **braking** — braking from every state that can stop within the limits (see *Braking* below), jerk limit | ✅ | ✅ | ✅ safety + optimality proofs: time-optimal (Lean in AnTT) | ✅ binary: every stop within the limits on 20,148 states, durations within 10.6 ulp (5.9·2⁻⁵² relative) of the optimum; Ruckig 3.1 ulp, but wrong on 35 near-rest states |
 | **arbitrary states** — from any `(p0, v0, a0)` to any `(pf, vf, af)` under velocity, acceleration and jerk limits; and velocity control from any `(v0, a0)` | ✅ velocity from any state, position from any state, jerk-limited moving states, general case | 🟡 `VelocityState1D`, `PositionState1D`, `PositionJerkState1D`; general `a0`, `af`: least time and its closed form proved (`PositionJerkGeneral1D`) | ✅ velocity from any state, position from any state, jerk-limited moving states, general case: safety + optimality proofs, time-optimal (the general case proves its own optimum in AnTT). The jerk-limited moving states solver takes under 0.1 ms a case on average and has the wider range and relative bounds. The general solver takes 4.4 to 7.0 µs a call on average by class of input on a cloud machine; the version before its last change took 12 to 15 µs on an older Xeon Gold 5218 | 🟡 velocity from any state: within 1.82 ulp; position from any state, jerk-limited moving states: no unexpected differences; jerk-limited moving states binary worst 1.73 ulp, Ruckig 50.7 ulp outside the four known differences |
 | **many axes** — many DoF, time-synchronized: any number of axes, each with its own limits, from arbitrary states, finishing together | ✅ | 🟡 rest to rest proved (`Sync`, `BrakeN`); arbitrary states: `T_sync` exists and is attained (`SyncGeneral`) | 🟡 rest to rest: [`multi_axis`](rattle/multi_axis/NOTES.md), durations equal within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly; moving states with zero end accelerations: [`moving_axes`](rattle/moving_axes/), bounded on one side only | ✅ 10,000 cases, 0 unexpected differences |
 | **blends** — blends through a corner (2-D, zone or turn rate) | ✅ | 🟡 see Blends | ⬜ | Ruckig has no blends: compared against stopping at `B` |
@@ -109,14 +109,14 @@ Real motors and gearboxes need bounded jerk; this is the core one-axis jerk-limi
 
 ## Braking
 
-The safety guarantee: **from any state within the limits that has room to remove its acceleration, `a² ≤ 2 j (v_max − |v|)`,
-the axis can stop, and it does so within a proved time.** This is what an emergency stop or a protective stop relies on.
+The safety guarantee: **from any state within the limits whose speed is still within them once its acceleration is gone,
+`|v + a|a|/(2j)| ≤ v_max`, the axis can stop, and it does so within a proved time.** This is what an emergency stop or a protective stop relies on.
 
 | Problem | What gets proved | Status |
 |---|---|---|
-| Stop from `(v, a)` under acceleration + jerk limits, with room to remove `a` before passing `v_max` | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 20,000 states) | ✅ |
-| A worst-case bound | For every state within the limits with that room, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j` (`Brake.exists_stop`; tight on Ruckig's optimal stops, 99.95 %) | ✅ |
-| Many axes | From states within the limits with that room on every axis, all axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
+| Stop from `(v, a)` under acceleration + jerk limits | The time-optimal stop: the least duration whose velocity change fits between the two jerk envelopes, attained by an envelope (`Brake.optimal_stop`; matches Ruckig on 24,749 states) | ✅ |
+| A worst-case bound | For every state within the limits, a stop within all limits in at most `T_stop = v_max/a_max + 2 a_max/j`, and from no other state (`Brake.exists_stop`, `Brake.exists_stop_iff`; Ruckig's optimal stops come within 0.0001 % of it) | ✅ |
+| Many axes | From states within the limits on every axis, all axes stop within the largest of their bounds and hold at rest, within every limit at every instant (`BrakeN.all_stop`) | ✅ |
 
 ## Blends
 
@@ -159,7 +159,7 @@ turn and never stops.
 | Position control, rest to rest | ✅ durations within 1.57 ulp of the Lean-proved `T*` |
 | S-curve (jerk-limited velocity) | ✅ durations within 1.54 ulp of the Lean-proved `T*`; 2 peaks over `a_max` by `1e-13`, within Ruckig's `1e-12` |
 | 7-phase jerk-limited position | ✅ durations within 2.99 ulp of the spec's closed-form `T*` on 20,048 moves (proved optimal in Lean) |
-| Braking | ✅ every stop within the proved bound (up to 99.95 %); the proved optimal stop matches Ruckig's on all 20,000 states |
+| Braking | ✅ every stop within the proved bound (within 0.0001 % of it); the proved optimal stop matches Ruckig's on all 24,749 states |
 | Blends | Ruckig has no blends; the baseline is stopping at `B`, 30–55 % slower than the numerical jerk-limited blend ([comparison](docs/ruckig-comparison.md)) |
 
 ## Open questions

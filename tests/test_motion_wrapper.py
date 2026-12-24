@@ -86,7 +86,8 @@ class Wrapper(unittest.TestCase):
             # During one no argument is touched, and an error is the library's own.
             controller._raw.mode = 2
             broken, endless = Broken(), iter(int, 1)
-            for given in (dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
+            for given in (dict(current=broken), dict(target=broken),
+                          dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
                           dict(current=endless, target=endless), dict(current=None, target=None), {}):
                 controller.update(**{**OK, **given})
                 self.assertIsNone(call.call_args.args[2])
@@ -94,6 +95,32 @@ class Wrapper(unittest.TestCase):
             call.side_effect = motion.InvalidInput("motion_controller_update")
             with self.assertRaisesRegex(motion.InvalidInput, "motion_controller_update"):
                 controller.update(**{**OK, "current": None})
+
+    def test_a_stop_that_begins_while_the_arguments_are_read_brakes_in_that_cycle(self):
+        class Sensor:
+            def __init__(self, controller, stops):
+                self.controller, self.stops = controller, stops
+
+            def __iter__(self):
+                if self.stops:
+                    self.controller.stop(1, 1, 1)
+                raise RuntimeError("a sensor went away")
+
+        def library(name, controller, *_):
+            if name == "motion_controller_stop":
+                controller._obj.mode = 2
+
+        with mock.patch.object(motion.controller, "_call", side_effect=library) as call:
+            for name in ("current", "target"):
+                with self.subTest(name=name):
+                    controller = motion.Controller(0.001)
+                    with self.assertRaises(RuntimeError):
+                        controller.update(**{**OK, name: Sensor(controller, False)})
+                    call.reset_mock()
+                    controller.update(**{**OK, name: Sensor(controller, True)})
+                    self.assertEqual([c.args[0] for c in call.call_args_list],
+                                     ["motion_controller_stop", "motion_controller_update"])
+                    self.assertIsNone(call.call_args.args[2])
 
 
 if __name__ == "__main__":

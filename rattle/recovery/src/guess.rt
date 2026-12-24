@@ -1,0 +1,48 @@
+#![dialect(Rust)]
+
+// Floating-point guesses for the two phase words, used only to choose where the exact
+// searches probe. Nothing is claimed about them: a poor guess costs time, never accuracy.
+
+// The word of a duration, or of zero when x is none.
+#[total]
+fn word(x: f64) -> u64 {
+    if x > 0.0 && x < 1e13 { x.to_bits() } else { 0 }
+}
+
+// Guesses for the ramp and the hold of a recovery in the shape that `descend` decided exactly:
+// 0 a ramp to the upper acceleration limit and a hold there until the lower velocity limit,
+// 1 that ramp alone, 2 a ramp through zero that ends on the upper velocity limit, 3 a ramp to
+// the lower acceleration limit and a hold there. The state and limits are
+// (v, a, v_min, v_max, a_min, a_max, j, mirrored).
+#[total]
+pub fn words(shape: u64, given: (u64, u64, u64, u64, u64, u64, u64, bool)) -> (u64, u64) {
+    let mut v = f64::from_bits(given.0);
+    let mut a = f64::from_bits(given.1);
+    let mut lo = f64::from_bits(given.2);
+    let mut hi = f64::from_bits(given.3);
+    let mut n = f64::from_bits(given.4);
+    let mut p = f64::from_bits(given.5);
+    let j = f64::from_bits(given.6);
+    if given.7 {
+        v = -v;
+        a = -a;
+        let t = lo;
+        lo = -hi;
+        hi = -t;
+        let t = n;
+        n = -p;
+        p = -t;
+    }
+    if shape == 0 {
+        (word((a - p) / j), word(((lo - v) - (a - p) * (a + p) / (2.0 * j)) / p))
+    } else if shape == 1 {
+        (word((a - p) / j), 0)
+    } else {
+        let w = 2.0 * j * (v - hi) + a * a;
+        if shape == 2 {
+            (word((a + w.sqrt()) / j), 0)
+        } else {
+            (word((a - n) / j), word((w - n * n) / (-2.0 * j * n)))
+        }
+    }
+}
