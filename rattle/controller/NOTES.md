@@ -41,7 +41,7 @@ caller passes in another state. The headers and the Python wrapper are written b
 
 ## Time per call
 
-[`tests\/time_controller.cpp`](..\/..\/tests\/time_controller.cpp) times single calls of the C interface, here on a shared
+[`tests/time_controller.cpp`](../../tests/time_controller.cpp) times single calls of the C interface, here on a shared
 cloud machine (AMD EPYC 7763, 2026-12-24, the library of commit `959b571`, with every check that is described above): the
 lowest and highest median of three runs, in µs, over 2,000 planning, 20,000 following and 5,000 stop calls for one motion
 of each kind. The clock's own time is included.
