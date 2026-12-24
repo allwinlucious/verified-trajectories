@@ -6,8 +6,9 @@ This file is updated as findings are committed.
 ## Merged with the stronger contracts and main (2026-12-24)
 
 The branch holds `pc/contract-attack` (`eccc07d`, main up to #72; [its report](PC-REPORT-contracts.md)) in `ab3ae72` and main with
-#73 and #74 (`a0bfd03`) in `1bc56ef`. `//...` builds and proves, all nine packages of `tests/attacks` prove, and
-`.github/rattle_proofs.sh check` found no axioms and no unproved modules after the first merge (not run again after the second).
+#73 and #74 (`a0bfd03`) in `1bc56ef`. All nine packages of `tests/attacks` prove. `.github/rattle_proofs.sh` on a
+fresh checkout of `a7db0f9`, with no build cache, found no axioms and no unproved modules and built and proved everything in 4 min 43 s;
+its 12 programs and the library are byte-identical to the ones tested below.
 
 **Clauses restated with the tolerance at a jump, none dropped.** Next to a jump the answer may be the least motion for a displacement
 `e` within the end tolerance of the asked `d`, and then every motion for `d` takes at least `1 + 2^-10` times as long. Clauses
@@ -32,7 +33,8 @@ says what it said before. Clauses that must hold for the same `e` became one cla
 **Tested again on the merged binaries, new seeds 1001 to 1006: 0 failures.** Closed-form solvers 6,598,700 cases, moving-state solvers
 709,200 mixed cases and the aimed runs, general solver against Ruckig 253,000, `multi_axis` 74,902, library 34,293 plus 2,035,416
 steps of planning again, `fixed_duration` 6,000, `moving_axes` 1,500, forged library words 711. The four moving-state solvers
-print the same as before the merge on 1,428,000 cases. All 22 Python test files passed on the merge.
+print the same as before the merge on 1,428,000 cases.
+The library also took 32.6 M plans of random bits (0 bad answers, 0 crashes) and 240 M plans on 32 and 200 threads (0 differences). All 22 Python test files passed on the merge.
 
 **Speed, same PC, before and after the merge:** `position_jerk_state` 29.1 to 18.3 us a case, `position_jerk_general` 43.8 to
 10.8 us. The slowest inputs found now take about 1.0 ms and 0.66 ms; five slow inputs of the first were timed on both and are 2.3 to 2.9
@@ -194,5 +196,4 @@ The rows above "With the tolerance" are from the builds of their time; later fix
 - That the solvers find every allowed nearby answer is not proved (finding 9).
 - Finding 3 stays and is listed in the spec.
 - CI does not run the new test files, except `test_*_checker.py`: they need the built binaries.
-- After the merge: no clean build from nothing, and the 32- and 200-thread and random-bit runs of the library were not repeated.
 - The benchmark tables and the front-page figures were not measured again.
