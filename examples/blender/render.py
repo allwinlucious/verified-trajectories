@@ -6,6 +6,7 @@
 The film is transparent: compose.py lays the frames on GitHub's page colour. A frame that exists is not drawn again.
 """
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,10 +23,10 @@ options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 scene = bpy.context.scene
 theme = Path(bpy.data.filepath).stem
 cycles = bpy.context.preferences.addons["cycles"].preferences    # of this run only: nothing is saved
-cycles.compute_device_type = "METAL"
+cycles.compute_device_type = os.environ.get("CYCLES_DEVICE", "METAL")    # OPTIX or CUDA on an NVIDIA card
 cycles.refresh_devices()
 for device in cycles.devices:
-    device.use = device.type == "METAL"
+    device.use = device.type == cycles.compute_device_type
 render = scene.render
 render.engine = "CYCLES"
 engine = scene.cycles
