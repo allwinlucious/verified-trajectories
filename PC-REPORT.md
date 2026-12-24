@@ -67,14 +67,19 @@ What is still open or loose. In the first two, every limit and target holds:
 
 ## Tests
 
-After all merges, natively in Docker: every crate and program (`bazel build //...`), every attack package, and CI's query for
-unproved modules, axioms and proof-skipping targets (none). Range checks on the native binaries: brake 17,295 cases and
-24 edges, velocity_state and position_state (`-n 1500` and the edges), position_jerk_state and position_jerk_general
-(`-n 800`), multi_axis 4,040 cases; no failures. After the second round, again all crates, attacks, the query and the unit
-tests, and range checks of velocity, scurve and position_jerk (`-n 3000`); no failures.
+Full check of 1bcfe94, natively in Docker, everything on the merged code:
+
+- `bazel build //...` (every crate and program), every attack package, and CI's query for unproved modules, axioms and
+  proof-skipping targets (none, in `rattle/`): exit 0.
+- Range checks on all eight one-joint binaries (`-n 3000` for velocity, scurve, position_jerk and brake, `-n 1500` for velocity_state
+  and position_state, `-n 800` for position_jerk_state and position_jerk_general), and the edge cases of all but scurve,
+  which has none: no failures. multi_axis: 4,040 cases, no failures.
+- The shared library through Python against Ruckig's durations (`tests/check_library.py`): no failures. The Python, C++ and
+  Rust examples print the same numbers.
+- Unit tests: all pass but one. `test_benchmark.py` expects "emulated" and this machine is native; that file was not changed.
+
 The checkers had the same loose tolerances as the contracts for position_jerk, multi_axis, brake, scurve and the
 moving-state solvers; they now also check against the move itself.
-All unit tests pass but one: `test_benchmark.py` expects "emulated" and this machine is native. That file was not changed.
 
 ## Known gaps
 
@@ -91,3 +96,8 @@ All unit tests pass but one: `test_benchmark.py` expects "emulated" and this mac
 - Hold swapped with cruise in position_jerk was checked by reading only.
 - motion and position were not attacked (left to the other agent).
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
+- The newer main (the stricter `tools/statements.py`, #69) and `workflow/general-speed-rest-a` (`rattle/ramps`) are not merged and
+  nothing here was checked against them. They could not be fetched: `origin` of this clone is `../in.bundle`, which is gone.
+  After that merge, run `python3 tools/statements.py update` and read the diff, then build `//...` and
+  `tests/attacks/run.sh`. The new clauses of the four moving-state solvers (`exact`, `pinned`, `rounded`, `arrives`, `found`,
+  `precise`) must be proved again for the faster code, not dropped.
