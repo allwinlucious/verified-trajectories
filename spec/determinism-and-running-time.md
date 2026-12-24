@@ -57,17 +57,25 @@ What the choices of a run are, in the pinned version, and what each means here:
 
 | Choice | Where it is in the semantics | What it means for the statement |
 |---|---|---|
-| Addresses of allocations and of the stack | "The machine picks addresses" | A proof covers every placement, so a single-valued contract holds for all of them. The crates compare no addresses. |
+| Addresses of allocations and of the stack | "The machine picks addresses" | A proof covers every placement, so a single-valued contract holds for all of them. |
 | The schedule of threads | "One machine interleaves the threads' trees"; a verdict holds "for any input and any thread schedule" | Same: a contract holds on every schedule. The library shares no memory between calls except the allocator. |
 | The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; `mul_add` and the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. So a proof of equal bits must show that no NaN is returned or stored, or that it never becomes bytes. In the pattern this follows from `Planned`, which fixes the bits. |
 | Running out of stack or memory | A proved program "can still abort by running out of a resource", and "the backend's theorem allows a stack overflow at any call" | Outside the statement: a call that is killed returns nothing. The statement is about calls that return. |
 | What a foreign call or the system returns | the model of system calls | The crates make none, except the allocator's requests for memory. |
 
-Operations that are **not** choices, and so do not stand in the way: every arithmetic operation on binary64 numbers
-with a result that is not a NaN (the model of a float is its bits: "A float is owned as any scalar is. Its model is
-its bits, so it determines the number", and `to_bits (of_bits n) ≡ n` is a lemma of the library); `sqrt`, the
-fused `mul_add` and `cbrt_nearest` (each has one result in the model); casts between integers and to and from
-floats; `to_bits` and `from_bits`; wrapping and carrying integer arithmetic.
+Operations that are **not** choices, and so do not stand in the way: every strict arithmetic operation on
+binary64 numbers (the model of a float is its bits: "A float is owned as any scalar is. Its model is its bits, so
+it determines the number", and `to_bits (of_bits n) ≡ n` is a lemma of the library); comparisons, `abs`, `max`;
+casts between integers and to and from floats; `to_bits` and `from_bits`; wrapping and carrying integer
+arithmetic. The crates take no result from an address.
+
+Three library operations need a word each (their contracts, in the pinned library):
+
+| Operation | Uses in the crates | Its contract | What a proof of equal bits needs |
+|---|---:|---|---|
+| `sqrt` | 27 | the result is the square root "up to the bits of a NaN" (`forget_nan_bits result ≡ …`) | that the operand is not negative, which the range proofs have |
+| `mul_add` | 34 | the same, and the clause `number`: equal to the fused result when that is not a NaN | that the result is not a NaN |
+| `cbrt_nearest` | 1 (`position_jerk`) | `Nearest64`: the result is a float nearest to the cube root | that one float is nearest: a described result, not a given one |
 
 ### What is proved
 
@@ -110,8 +118,8 @@ clause promises nothing about motions; it only says that the result is a functio
   the default tactic, as for `pick`. The work is the size of the code.
 - For a search, the function is a recursion on a fuel number, as `specs.probes` is. The test of each probe is exact
   arithmetic, whose results are already given as rationals by the contracts of `ramps::nat`.
-- `mul_add` and the `maybe_nan` operations need a proof that the result is not a NaN, which the range proofs of each
-  crate mostly have.
+- `sqrt` and `mul_add` need a proof that the result is not a NaN, which the range proofs of each crate mostly
+  have; `cbrt_nearest` needs the lemma that one float is nearest.
 - Nothing has to change in a solver's body. Clauses are added, and proofs.
 
 There is no shorter way in the pinned version: no theorem of Rattle says "a program without choices is a function"
@@ -184,8 +192,8 @@ their machine, [below](#measured-times); none is a bound.
 
 ### How a count becomes a theorem
 
-Rattle's logic has no notion of a step: "We make no claims about time, memory usage or side channels" (its threat
-model). A `#[total]` function is proved to end, by a measure that decreases, but the measure is a means of the
+Rattle's logic has no notion of a step: its threat model makes "no claims about time, memory usage or side
+channels". A `#[total]` function is proved to end, by a measure that decreases, but the measure is a means of the
 proof and appears in no theorem. So **a count is in a theorem only if the program computes it**. Three ways, in
 order of strength:
 
