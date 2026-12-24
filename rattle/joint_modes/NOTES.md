@@ -50,8 +50,8 @@ answers of eight kinds do not meet the contract. No wrong program that meets the
 [`tests/check_joint_modes.py`](../../tests/check_joint_modes.py) works through the C library and Python. It decides from the
 spec who answers for each joint and compares the words, and it computes the motion of a joint that is off and the speeds itself.
 
-- 3,016 calls with 1 to 32 joints, 0 failures: 2,499 motions, 282 `CommonDuration`, 230 `SpeedLimit`, 3 `InvalidInput`,
-  2 `TrajectoryDuration`. The joints in another order get the same answers in that order.
+- 3,027 calls with 1 to 32 joints, 0 failures: 2,499 motions, 281 `CommonDuration`, 238 `SpeedLimit`, 5 `InvalidInput`,
+  4 `TrajectoryDuration`. The joints in another order get the same answers in that order.
 - Against Ruckig, through its public interface with a setting for each joint: the figures are
   [in the spec](../../spec/many-axes-modes.md#compared-with-ruckig).
 

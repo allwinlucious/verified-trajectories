@@ -4,9 +4,10 @@
  *
  * The library computes with the structs that are passed to it and keeps nothing between
  * calls. The library cannot check these rules for its pointers, and breaking one is undefined:
- *   - A pointer is null, which is refused, or points to a whole, aligned value of its type.
+ *   - A pointer is null or points to a whole, aligned value of its type. Null is refused, except where a function says
+ *     that the pointer may be null.
  *   - What a const pointer points to is initialized. An output need not be.
- *   - The output of a call does not overlap its input. */
+ *   - The outputs of a call do not overlap its input or each other. */
 #ifndef MOTION_H
 #define MOTION_H
 
@@ -65,8 +66,8 @@ typedef struct {
     motion_limits limits;
 } motion_input;
 
-/* A planned motion. Plain data to copy and keep; only motion_plan and motion_plan_axes should
- * fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
+/* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes and
+ * motion_plan_joints should fill it in. Words that are not a trajectory (an infinity or a NaN among them, a row that does not
  * exist, a flip other than 0 or 1, a jerk that is not positive) are refused by motion_sample and
  * motion_duration with MOTION_INVALID_INPUT. */
 typedef struct {
@@ -126,8 +127,9 @@ uint32_t motion_plan_axes(const motion_axes *MOTION_RESTRICT input, motion_traje
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
 #define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
-#define MOTION_NO_JOINT UINT32_MAX
-#define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not read */
+#define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not used, but have to be initialized */
+
+#define MOTION_NO_JOINT UINT32_MAX /* what motion_plan_joints writes to `joint` when it names none */
 
 typedef struct {
     uint32_t mode, control;

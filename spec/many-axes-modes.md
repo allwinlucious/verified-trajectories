@@ -35,7 +35,7 @@ same instant. It is a layer over `plan` and `plan_axes` and finds no motion of i
 | `IfNecessary` | `"time_if_necessary"`, 1 | Only as much synchronization as needed. A joint whose target is at rest (`vf = af = 0`) takes its own fastest motion and waits there. One that has to arrive moving cannot wait, so it is a `Time` joint. |
 | `Line` | `"line"`, 2 | The joints of the group stay on the straight line between start and target, in the least time in which they can. If they cannot, the call says so. The joint is never sent another way without that being asked for. |
 | `Independent` | `"independent"`, 3 | The joint's own fastest motion, whatever the others do. After its end its target is held: at rest it waits, and with `vf ≠ 0` it passes the target and goes on. |
-| `Off` | `"off"`, 4 | The joint is not planned. It goes on at its current acceleration, as in *Disabled axes*. Target and limits are not read; only the current state has to be finite. |
+| `Off` | `"off"`, 4 | The joint is not planned. It goes on at its current acceleration, as in *Disabled axes*. Target and limits are not used and may have any value; only the current state has to be finite. In C they still have to be initialized, as everything that a `const` pointer points to. |
 
 **The group.** The joints with `Time`, those with `Line`, and those with `IfNecessary` that arrive moving are one group.
 A joint that **stands** is left out of it: zero velocity and acceleration at both ends, and in position control a target
@@ -78,10 +78,14 @@ to change. The first release needs this: among 32 joints, "invalid input" alone 
 
 | Error | The joint named | No joint is named when |
 |---|---|---|
-| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite; in C also the first with an unknown mode or control | the list is empty or too long, or `plan_axes` refuses the group although each joint has a motion of its own |
+| `InvalidInput` | the first that `plan` refuses, or that is off with a state that is not finite | the list is empty or too long, or `plan_axes` refuses the group although each joint has a motion of its own |
 | `TrajectoryDuration` | the first that needs more than `7000 s` alone; if an earlier joint has another error, that is given | only the group together needs more than `7000 s` |
 | `CommonDuration` | a joint of the group that does not go from rest to rest by position with a jerk limit, or one that is on the line while another joint of the group is not, or the other way round | never |
 | `SpeedLimit` | the first that passes its speed limit | never |
+
+**What cannot be read comes first.** The table is about joints that can be read. The C function first looks for an unknown mode or control in
+all `count` joints, and Python for a value of the wrong type or shape; the first such joint is named with `InvalidInput`, also if an earlier
+joint has another error. (Corrected after a review: the table had promised the first of all.)
 
 Several joints can be at fault, and one is named. That it is a cause is proved; that it is the first is tested. In C the third argument, which may be null, gets the place or
 `MOTION_NO_JOINT`; it is written on every call. In Python it is the attribute `joint` of the exception, `None` if no joint is named, and part of its text.

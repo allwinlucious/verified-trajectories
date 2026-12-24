@@ -255,6 +255,8 @@ def calls(rng, count):
 
 
 REST = Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+# Each takes less than 7000 s alone, and more on the line: one is held back by its speed, the other by its acceleration.
+LONG_LINE = [Joint((0, 0, 0), (6000, 0, 0), 1, 100, 1000, mode="line"), Joint((0, 0, 0), (12, 0, 0), 100, 1e-6, 1000, mode="line")]
 FIXED = [
     # Broken values: in one joint, and in a joint that is off, where only the state counts.
     [REST, REST._replace(v_max=-1)], [REST, REST._replace(current=(math.nan, 0, 0), mode="off")],
@@ -273,11 +275,17 @@ FIXED = [
       for a in (0.5, -3.0, math.nan) for control in ("position", "velocity")),
     # Everything off.
     [REST._replace(current=(1, -2, 0.5), mode="off")] * 3,
-    # It ends with an acceleration while the other still moves: over the limit, within it, and at it to a rounding.
+    # It ends with an acceleration while the other still moves: over the limit, and within it.
     [Joint((0, 0, 0), (0.5, 0, 1), 1, 1, 1, mode="independent"), REST._replace(target=(10, 0, 0), mode="independent")],
     [Joint((0, 0, 0), (0.5, 0, 0.001), 1, 1, 1, mode="independent"), REST._replace(target=(10, 0, 0), mode="independent")],
     # The same in velocity control, which has no speed limit.
     [Joint((0, 0, 0), (0, 0, 1), 1, 1, 1, "velocity", "independent"), REST._replace(target=(10, 0, 0), mode="independent")],
+    # Two that pass their speed limits: the first is named.
+    [REST._replace(target=(10, 0, 0), mode="independent"), *[Joint((0, 0, 0), (0.5, 0, 1), 1, 1, 1, mode="independent")] * 2],
+    # Several errors at once: the first is given, whichever it is.
+    [REST, REST._replace(v_max=-1), REST._replace(a_max=-1)], [REST._replace(target=(1e9, 0, 0)), REST._replace(v_max=-1)],
+    [REST._replace(v_max=-1), REST._replace(target=(1e9, 0, 0))],
+    LONG_LINE,
     # 0 and -0 are one place and one speed.
     [REST._replace(target=(-0.0, -0.0, 0.0)), REST],
 ]
@@ -296,7 +304,9 @@ def check():
         rng.shuffle(order)
         again = attempt(lambda: motion.plan_joints([joints[i] for i in order]))
         if isinstance(answer, str) or isinstance(again, str):
-            same = isinstance(answer, str) and isinstance(again, str) and (answer == again or len(joints) > 1)
+            # Of several joints at fault another one can come first, so the second error is judged like the first.
+            moved = [joints[i] for i in order]
+            same = isinstance(answer, str) and isinstance(again, str) and not problems(moved, again) + named_problems(moved, again)
         else:
             same = [words(answer[i]) for i in order] == [words(t) for t in again]
         if not same:
@@ -308,6 +318,10 @@ def check():
             print(f"{what}\n    {joints}")
     print(f"{sum(counts.values())} calls ({', '.join(f'{n} {name}' for name, n in sorted(counts.items()))}), "
           f"{failures} failures")
+    whole = attempt(lambda: motion.plan_joints(LONG_LINE))
+    if (str(whole), getattr(whole, "joint", 0)) != ("TrajectoryDuration", None):
+        failures += 1
+        print(f"a line that takes too long only together: {whole!r}")
     needed = {"planned", "InvalidInput", "TrajectoryDuration", "CommonDuration", "SpeedLimit"}
     if needed - counts.keys():
         print(f"no call got {needed - counts.keys()}")
@@ -375,7 +389,9 @@ def against(cases_path, ruckig_path):
         result, seconds, *numbers = answers[name]
         seconds, numbers = float(seconds), list(map(float, numbers))
         if here == "SpeedLimit" and int(result) == 0:
-            counts["speed"] += 1  # Ruckig plans it; `overruns` has checked the reason
+            counts["speed"] += 1  # Ruckig plans it
+            for what in problems(joints, here) + named_problems(joints, here):
+                fail(f"{name}: {what}")
             continue
         if isinstance(here, str) or int(result) != 0:
             fail(f"{name}: here {here if isinstance(here, str) else 'planned'}, Ruckig {result}")

@@ -299,16 +299,22 @@ Conflicts were the lists of crates in `rattle_proofs.sh` and `test_statements.py
 main drops and this branch keeps. No program or proof of either side changed. `check_repeat.py` of #84 is to call every C function, so it now calls `motion_plan_joints` too; the
 new pages on steps mention `plan_joints`.
 
-## Fixes after review-joint-modes (branch `pc/joint-modes`), in progress
+## Fixes after review-joint-modes (branch `pc/joint-modes`)
 
-- **1, fixed.** `stands` ignores the current acceleration when the jerk limit is infinite, in program, contract and spec, as `plan` does. The interface of `plan_joints` is unchanged; `quiet` and
-  `resting` are as they were, and the new predicate is `still`. Six new fixed cases fail with the old library and pass now.
-- **2, fixed.** The checker refuses `SpeedLimit` for a later joint if an earlier one passes its limit for certain, and has a unit test for it.
-- **3 to 6, not fixed yet.** From reading the code all four are right: 3 the spec has to say that unknown modes and wrong types are looked for first; 4 "not used" instead of "not read" for a joint that is off, and
-  Python should accept any target and limits there; 5 the comments of `motion.h`; 6 the test gaps (errors after a permutation, the skipped `SpeedLimit` in `against`, fixed cases).
-- Run after 1 and 2: the builds of `joint_modes` and `ffi` with their proofs, the attack package `joint_modes`, `check_joint_modes.py`, the tests of that checker, the statements. **Not run:** everything else, the comparison with Ruckig included.
+All six findings were right; none is disputed.
+
+1. **Fixed: `stands` looked at the current acceleration without a jerk limit.** It now ignores it when the jerk limit is infinite, in program, contract (`still`) and spec, as `plan` does. The interface
+   of `plan_joints` is unchanged, and so are `quiet` and `resting`. Six new fixed cases fail with the old library and pass now. `tests/attacks/joint_modes` proves that such a joint is not in the group (`free-stands`).
+2. **Fixed: "the first" was not tested for `SpeedLimit`.** The checker refuses a later joint if an earlier one passes its limit for certain, with a unit test and a fixed case with two such joints.
+3. **Fixed in the spec: "the first joint".** The C function looks for unknown modes and controls in all joints first, and Python for wrong types; the spec now says so. The behaviour is unchanged, and a test of the wrapper pins it.
+4. **Fixed: "not read" for a joint that is off.** The header and the spec say "not used", and that the fields have to be initialized in C. Python accepts any target and limits there, as its text said.
+5. **Fixed: the comments of `motion.h`** about null, about outputs that overlap, about who fills in a trajectory, and the place of `MOTION_NO_JOINT`.
+6. **Fixed: the gaps of `check_joint_modes.py`.** An error after a permutation is judged by itself, `against` checks the reason of `SpeedLimit`, and there are cases for a line that takes too long only together,
+   for several errors at once and for two joints over their limits.
 
 ## Tests
+
+RESULTS
 
 On `pc/joint-modes` after the merge with b33c35ec and with errors that name the joint, natively in Docker:
 

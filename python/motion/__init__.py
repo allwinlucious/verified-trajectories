@@ -271,7 +271,7 @@ class Joint(NamedTuple):
     mode="time_if_necessary": waits at a target at rest; the same as "time" if it has to arrive moving.
     mode="line": the group stays on the straight line between start and target, or CommonDuration is raised.
     mode="independent": its own fastest motion.
-    mode="off": not planned. It goes on at its current acceleration; target and limits are not used.
+    mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)
@@ -293,6 +293,8 @@ def _joint(i, joint):
         if not isinstance(joint.mode, str) or joint.mode not in _MODES:
             raise InvalidInput(f"joint {i}: mode is one of {', '.join(_MODES)}, not {joint.mode!r}")
         try:
+            if joint.mode == "off":  # target and limits are not used, so they may be anything
+                joint = joint._replace(target=(0.0, 0.0, 0.0), v_max=0.0, a_max=0.0, j_max=0.0)
             one = _request(joint.current, joint.target, joint.v_max, joint.a_max, joint.j_max, joint.control)
         except InvalidInput as error:
             raise InvalidInput(f"joint {i}: {error}") from None
