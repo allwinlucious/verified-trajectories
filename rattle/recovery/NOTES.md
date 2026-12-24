@@ -104,7 +104,13 @@ Docker, and natively on a cloud machine) with the pinned Rattle commit, compiler
 no proof-skipping target; [`rattle_proofs.sh`](../../.github/rattle_proofs.sh) lists it, and its public statement is
 recorded in [`statements/recovery.txt`](../../statements/recovery.txt).
 
-BREAKS_PLACEHOLDER
+Each of these ten changes to [`solve.rt`](src/solve.rt), one at a time, makes the build fail: two zeros for a state
+that falls (a program that never moves); the flag for falling on a rising recovery; `ErrorInvalidInput` for a state
+within the limits; `ErrorTrajectoryDuration` for every falling recovery; a ramp of one word for a state within the
+limits; a cap of 7001 s; no hold at `a_min`; testing `a_max` twice and `a_min` never for the width of the velocity
+range; taking a state with a negative acceleration and a velocity above `v_max` as not falling; and a ramp down to
+`a_min` where a shorter ramp through zero ends on `v_max`. A failed build shows that the present proofs need the
+line; that no proof could exist for the wrong program is the argument about the contract above.
 
 ```sh
 # rattle service, with the Rattle sources at build/rattle-src
