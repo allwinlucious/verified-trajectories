@@ -126,7 +126,8 @@ The build checks the theorem and verdict for `//brake:brake`. The crate uses no 
   | Random, whole range (`wide`) | 16,151 | 0.10 (3.99) | 1.32 | 4.46 | 11 | 5.2e-8 |
   | Boundary cases (`edges`) | 8,088 | 0.12 (4.04) | 4.59 | 4.59 | 55 | 7.1e-8 |
 
-  "Before" is the older path, which rounds every time downward. It missed in 439 cases, by up to `3.6e-6`.
+  "Before" is the older path, which rounds every time downward. It missed in 367 of the
+  random and 354 of the boundary cases, by up to `3.6e-6`.
   With `--expect`, CI fails if random stops get less accurate again, which the contract would allow.
 
 The stop has not been timed on the PC of [docs/benchmark.md](../../docs/benchmark.md) since; that page also has the
