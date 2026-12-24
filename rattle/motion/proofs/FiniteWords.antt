@@ -1,0 +1,147 @@
+-- Which words are those of finite numbers. The specs read every word as a rational, and the words
+-- of ∞ and NaN as 2^1024 or more; a planned trajectory holds no such word, and `sample` and
+-- `duration` refuse one.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits, inf, nan, of_bits, to_bits
+from RattleFloats.Proofs.Fractions use //_mono, zero-//
+from RattleFloats.Support.Numbers use T, eqb, leb, ltb, pow_pos
+from RattleFloats.Value use IsFinite
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from native.Nat use mul-le-mul, pow-le-pow_right
+from reals.Rational.Rat use neg, ℚ, computes, ◌//◌, leb as qleb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌
+from Rattle.ramps.specs use magnitude, value
+from Rattle.motion.specs use mag
+from Rattle.motion.crate.proofs.Words use spelled, magnitude-spelled, either, mag-of, nonneg, mag-pos, mag-neg
+from Rattle.motion.crate.proofs.Facts use which, of_path, leb_yes
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from native.Rat use leb→≤, total
+from std.Bool use Bool, cond, false, true, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The word of a finite float.
+
+-- The exponent's field 2047 spells ∞ or a NaN.
+top-field : (s : Bool) (x t : ℕ) → eqb (suc x) 2047 ≡ true → IsFinite (of_fields binary64 s (suc x) t) → ⊥
+top-field s x t top finite = elim (which (eqb t 0)) [
+  | inl z ↦
+    let is : of_fields binary64 s (suc x) t ≡ inf s = rw (top, z) refl in absurd (subst IsFinite is finite)
+  | inr z ↦
+    let is : of_fields binary64 s (suc x) t ≡ nan s (leb (2 ^ 51) t) (t % 2 ^ 51) = rw (top, z) refl in
+    absurd (subst IsFinite is finite)
+]
+
+top-word : (b : ℕ) → b < 2 ^ 64 → 9218868437227405312 ≤ b % (2 ^ 63) → IsFinite (of_bits binary64 b) → ⊥
+top-word b fits64 above finite = elim (which (leb (2 ^ 63) b)) [
+  | inl high ↦
+    let c = b - 2 ^ 63 in
+    let ge : 2 ^ 63 ≤ b = grind_qf in
+    let rest : b % (2 ^ 63) ≡ c = omega in
+    let e = c / (2 ^ 52) in
+    let t = c % (2 ^ 52) in
+    let digits : b % (2 ^ 52) ≡ t = omega in
+    let is : of_bits binary64 b ≡ of_fields binary64 true e t = rw (high, rest, digits) refl in
+    let top : e ≡ suc 2046 = omega in
+    top-field true 2046 t refl
+        (subst (λ n. IsFinite (of_fields binary64 true n t)) top (subst IsFinite is finite))
+  | inr low ↦
+    let lt : b < 2 ^ 63 = grind_qf in
+    let rest : b % (2 ^ 63) ≡ b = omega in
+    let e = b / (2 ^ 52) in
+    let t = b % (2 ^ 52) in
+    let is : of_bits binary64 b ≡ of_fields binary64 false e t = rw (low, rest) refl in
+    let top : e ≡ suc 2046 = omega in
+    top-field false 2046 t refl
+        (subst (λ n. IsFinite (of_fields binary64 false n t)) top (subst IsFinite is finite))
+]
+
+-- The word of a finite float that binary64 holds is a finite word.
+pub finite-word : (x : Float) → IsFinite x → T (fits binary64 x)
+    → to_bits binary64 x % (2 ^ 63) < 9218868437227405312
+finite-word x finite held =
+    let back = of_bits-to_bits binary64 x held in
+    let small : to_bits binary64 x < 2 ^ 64 = omega only (to_bits-lt binary64 x held) in
+    elim (either 9218868437227405312 (to_bits binary64 x % (2 ^ 63))) [
+      | inl above ↦ absurd (top-word (to_bits binary64 x) small above (subst IsFinite (sym back) finite))
+      | inr below ↦ below
+    ]
+
+-- ---- A word of a small value.
+
+-- 2^972. A pattern with every exponent bit set, or with more than 63 bits, is worth this or more.
+pub huge : ℚ
+huge = (2 ^ 2046) // (2 ^ 1074)
+
+huge-nonneg : Q0 ≼ huge
+unfolding huge
+huge-nonneg = subst (λ z. z ≼ (2 ^ 2046) // (2 ^ 1074)) (zero-// (2 ^ 1074)) (//_mono 0 (2 ^ 2046) (2 ^ 1074) omega)
+
+spelled-huge : (e t : ℕ) → 2047 ≤ e → huge ≼ spelled e t
+unfolding huge
+spelled-huge zero t h = absurd (omega only h)
+spelled-huge (suc x) t h =
+    let low : 2046 ≤ x = omega only h in
+    let two : zero < 2 = omega in
+    let grown : 2 ^ 2046 ≤ 2 ^ x = pow-le-pow_right two low in
+    let digits : 1 ≤ 2 ^ 52 + t = omega only (pow_pos 52) in
+    let scaled : 1 * 2 ^ 2046 ≤ (2 ^ 52 + t) * 2 ^ x = mul-le-mul digits grown in
+    let same : 1 * 2 ^ 2046 ≡ 2 ^ 2046 = omega in
+    //_mono (2 ^ 2046) ((2 ^ 52 + t) * 2 ^ x) (2 ^ 1074) (subst (λ n. n ≤ (2 ^ 52 + t) * 2 ^ x) same scaled)
+
+magnitude-huge : (b : ℕ) → 9218868437227405312 ≤ b → huge ≼ magnitude b
+magnitude-huge b h =
+    let e = b / (2 ^ 52) in
+    let top : 2047 ≤ e = omega in
+    subst (λ q. huge ≼ q) (sym (magnitude-spelled b)) (spelled-huge e (b % (2 ^ 52)) top)
+
+-- A word worth less than that, of any size, is a finite word.
+pub small-finite : (w : ℕ) → mag (value w) ≺ huge → w % (2 ^ 63) < 9218868437227405312
+small-finite w h =
+    elim (either (2 ^ 63) w) [
+      | inl upper ↦
+        let c = w - 2 ^ 63 in
+        elim (either 9218868437227405312 c) [
+          | inl big ↦
+            let above : ltb w (2 ^ 63) ≡ false = grind_qf in
+            let is : value w ≡ neg (magnitude c) = ap (λ b. cond b (magnitude w) (neg (magnitude c))) above in
+            let far = magnitude-huge c big in
+            let some : Q0 ≼ magnitude c = lin (far & huge-nonneg) (reify atom) unfold follows in tt in
+            let size : mag (value w) ≡ magnitude c = mag-neg (value w) (magnitude c) is some in
+            absurd (h (subst (λ q. huge ≼ q) (sym size) far))
+          | inr fine ↦ omega
+        ]
+      | inr lower ↦
+        elim (either 9218868437227405312 w) [
+          | inl big ↦
+            let is : value w ≡ magnitude w = mag-of w lower in
+            let size : mag (value w) ≡ value w = mag-pos (value w) (nonneg w lower) in
+            absurd (h (subst (λ q. huge ≼ q) (sym (size ∙ is)) (magnitude-huge w big)))
+          | inr fine ↦ omega
+        ]
+    ]
+
+-- |value w| ≤ b ≤ 2^972 - 1 makes w a finite word.
+pub size-finite : (w : ℕ) (b : ℚ) → neg b ≼ value w → value w ≼ b → b ⊞ (1 // 1) ≼ huge
+    → w % (2 ^ 63) < 9218868437227405312
+size-finite w b low high small =
+    small-finite w (elim (which (qleb Q0 (value w))) [
+      | inl yes' ↦
+        let up : Q0 ≼ value w = leb→≤ Q0 (value w) (of_path (qleb Q0 (value w)) yes') in
+        subst (λ q. q ≺ huge) (sym (mag-pos (value w) up))
+            (λ back. lin (back & high & small) (reify atom) unfold follows in tt)
+      | inr no' ↦
+        let down : value w ≼ Q0 = total Q0 (value w) (λ back. false≢true (sym no' ∙ leb_yes Q0 (value w) back)) in
+        let flip : Q0 ≼ neg (value w) = lin down (reify atom) unfold follows in tt in
+        subst (λ q. q ≺ huge)
+            (sym (mag-neg (value w) (neg (value w)) (ring (reify atom) (unfold alike in tt)) flip))
+            (λ back. lin (back & low & small) (reify atom) unfold follows in tt)
+    ])
+
+-- 2·10¹³, above every word of a row of position_jerk_general, is far below 2^972.
+abbrev pub room : ℚ
+room = 20000000000000 // 1
+
+pub room-small : room ⊞ (1 // 1) ≼ huge
+unfolding huge computes
+room-small = tt
