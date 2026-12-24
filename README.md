@@ -1,8 +1,10 @@
 # verified-trajectories
 
-A formally verified trajectory generation library for robots. The only input from me was the [specs](spec/). AI agents did
-the rest: they proved the math in [Lean](https://lean-lang.org), wrote the code in
-[Rattle](https://github.com/anthropics/rattle), and proved that the code does what the specs say. The result is an ordinary
+A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
+within a joint's velocity, acceleration and jerk limits.
+
+Every solver starts as a [spec](spec/) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
+written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says. The result is an ordinary
 native library, callable from Python and C.
 
 <picture>
