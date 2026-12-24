@@ -45,6 +45,11 @@ range, with its errors and relative accuracy bounds. It was written from that sp
   - `a_end = 0`;
   - `v0 < vf → k > 0` and `vf < v0 → k < 0`.
 
+- `Full` (`fastest`): for `v0 ≠ vf`, `|k| = j` and `|v0 + k r (t − r) − vf| ≤ 10·2⁻⁵³·Δv`, without the `2⁻⁹⁰⁰`.
+- `Paced` (`with_duration`): for `v0 ≠ vf`, `r` is `min(t_f/2, a/j)` to within `2⁻⁵³`, and `|k|` is the jerk that this ramp needs
+  (to within `4·2⁻⁵³`) rounded once, or `j` if that is less, or `1e-300` if it rounds to 0.
+- `Measured` (`run_case`) is `Full` for `t_f = 0` and `Paced` otherwise.
+
   Item 1 of the spec (safe, total, finite fields) comes from `#[total]`, the NaN goals and the `IsFinite`
   fields. Velocity is monotone because `k` has the sign of `vf − v0`, `r ≥ 0` and `t − 2r ≥ 0`.
 
@@ -66,9 +71,15 @@ the real minimum: `|t − T*| ≤ 8·2⁻⁵² T* + 2⁻¹⁰⁷⁴`. The same `
 
 ### Attacks on the contract
 
-No wrong program was found that meets it. [`tests/attacks/scurve`](../../tests/attacks/scurve/) proves that it refuses,
-on one input each: standing still, a jerk of the right sign that does nothing, twice the jerk limit, `None` or a refusal
-where there is an answer, and a valid input called invalid.
+Without `full` and `paced`, an axis that stands still from 0 to `2⁻⁹⁰¹ m/s` met every clause, in `fastest` and in `with_duration`:
+the change is smaller than the `2⁻⁹⁰⁰` in the end tolerance. [`tests/attacks/scurve`](../../tests/attacks/scurve/) proves that,
+and that the new clauses refuse it. It also proves that the contract refuses, for every input, a motion more than `2⁻⁴⁹`
+slower than any real one, a refusal where a real motion takes at most 7000 s, and a wrong verdict on the validity of the
+input; and on one input each, standing still, a jerk that does nothing, twice the jerk limit, and `None` or a refusal where
+there is an answer.
+
+What stays open: the ramp of a fastest profile near `t/2` is fixed only to about a relative `7e-8`, because the end velocity barely
+depends on it there; duration, end velocity and jerk are fixed to a few roundings.
 
 ## Verification
 

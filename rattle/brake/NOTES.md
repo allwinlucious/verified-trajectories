@@ -40,7 +40,8 @@ inputs and returned fields:
   `|a_end| ≤ 22u a_max + 4η max(1, a_max)`, with `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`.
 - `Stopped`: `|v_end| ≤ 75u (|v0| + a0²/(2j)) + 2η` and `|a_end| ≤ 12u (|a0| + |a₁|) + 2ηj`, where `a₁` is the acceleration
   after phase 1. `Rest` is relative to the limits, so for a slow axis with high limits it also accepts a profile that never
-  brakes (`tests/attacks/brake`). `Stopped` is relative to the state and refuses it.
+  brakes, or one with reversed jerks that doubles the speed (`tests/attacks/brake`). `Stopped` is relative to the state and
+  refuses both.
 - `FullJerk`: either all durations are 0, or the jerks are `±j, 0, ∓j` and `d4 = 0`.
 
 ## The accepted inputs

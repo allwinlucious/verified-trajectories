@@ -117,6 +117,16 @@ def scurve_result(case, status, fields):
     require(end == case[0] + (fk * fr) * (ft - fr) and rest == 0, "incorrect reported endpoint")
     if not requested:
         check_optimal(t, lambda probe: compare_ramp_time(probe, change, a_max, j_max))
+    if change and not requested:
+        require(abs(k) == j_max, "not at the full jerk")
+        require(abs(v0 + k*r*(t-r) - vf) <= 10*U * change, "end error above 10 roundings of the change")
+    elif change:
+        ramp = min(requested / 2, a_max / j_max)
+        require(abs(r - ramp) <= U * ramp, "ramp is not the longest one")
+        ideal = change / (r * (t-r))
+        low, high = float(ideal * (1 - 4*U)), float(ideal * (1 + 4*U))
+        require(low <= abs(k) <= high or (abs(k) == j_max and j_max <= high) or (k in (1e-300, -1e-300) and low == 0),
+                "jerk is not the one that makes the change")
 
 
 def position_result(case, status, fields):
