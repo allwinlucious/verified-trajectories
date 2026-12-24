@@ -10,8 +10,8 @@ reproduce the CLI's binary64 replay. The diagnostic `p_end` uses binary64 trapez
 
 ## What the proof covers
 
-[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract, `specs.Answer`,
-says which answer each input gets:
+[`fastest`](src/check.rt) is total on any six binary64 words; it has no precondition. Its contract has three clauses.
+`specs.Answer` says which answer each input gets:
 
 * `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
 * `ErrorTrajectoryDuration` for a valid input only when the least duration T* over all real motions is above 7000 s,
@@ -19,8 +19,23 @@ says which answer each input gets:
 * A profile only for a valid input, with `Safe` and `Fastest`, and then T* is at most 7000 s.
 
 So the refusal is not exact from below: the durations are rounded one by one, and a move whose T* is within about
-`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. Parsing, printing and the diagnostic
-replay are outside the contract.
+`1.6e-12 s` under 7000 s may be refused because its phases would add up to more. In a search over 2,614 rest-to-rest
+moves with T* just under the cap, 547 were refused, the farthest `6.9e-13 s` below it. Parsing, printing and the
+diagnostic replay are outside the contract.
+
+`specs.Arrived` bounds the end errors by the move itself: with s the largest of `|v0|`, `|vf|` and the returned peak
+speed, the final velocity error is at most `8·2⁻⁵²·s + 2⁻¹⁰⁰⁰` and the final position error at most
+`8·2⁻⁵²·s·T + 2⁻¹⁰⁰⁰`.
+
+`specs.Rounded` says which words. The three cases of the spec (direct ramp, cruise, root of `B`) are decided on the
+exact input, and each phase is the last word that keeps the exact peak or the exact distance within the optimum's. A
+refusal means that T* is above 7000 s or that exactly these words sum past it. It is the `ensures` of `motion::solve`,
+published.
+
+`specs.Answer` alone accepts wrong programs. One stands still for the optimal duration when the move is shorter than
+`8·2⁻⁵²·v_max·T`, because `Safe` measures the end errors by `v_max`. Another refuses a move of exactly 7000 s.
+[Both are proved](../../tests/attacks/position_jerk_state/src/lib.rt) against that clause, with the proofs that the new
+clauses refuse them.
 
 * `Safe` gives finite fields, nonnegative phases, a total T of at most 7000 s, zero time for identical states, the
   acceleration within `(1 + 2⁻⁵¹) a_max`, the velocity at the peak and at the end within `(1 + 2⁻⁵¹) v_max`, a final

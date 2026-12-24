@@ -13,7 +13,8 @@ from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
 from Rattle.position_jerk_state.specs use Bdisp, number, value, magnitude
 use Rattle.position_jerk_state.specs as specs
 from std.Logic use inl, inr, ◌⊎◌
-from Rattle.position_jerk_state.crate.needs use check-fastest-returns-clause-optimal-goal
+from Rattle.position_jerk_state.crate.needs use check-fastest-returns-clause-optimal-goal, check-fastest-returns-clause-rounded-goal,
+    check-fastest-returns-clause-arrives-goal
 from Rattle.position_jerk_state.crate.proofs.Bridge use Reply, answer, limit
 from std.Option use Option, none, some
 from Rattle.position_jerk_state.crate.proofs.Time use mul2, sat_time, scaled_le, scaled_lt, tri_time
@@ -1464,35 +1465,31 @@ motion-solve-returns k ha hj hv0v hvfv hlo0 hlof = elim k.if-side.branch [
       (sym way.value-is) inner
 ]
 
--- The verified answer: the words the solver returns are safe and fastest, and
--- each error is returned only for what it names.
-pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
-check-fastest-returns-clause-optimal k =
+-- The words the solver returns, or the refusal, for the inputs' exact values.
+pub check-fastest-returns-clause-rounded {𝓁} : check-fastest-returns-clause-rounded-goal {𝓁}
+check-fastest-returns-clause-rounded k =
     let d = k.args.d in
     let v0 = k.args.v0 in
     let vf = k.args.vf in
     let v = k.args.v in
     let a = k.args.a in
     let j = k.args.j in
-    let input : specs.Inputs d v0 vf v a j =
-      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
-       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
-       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
-       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
-       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
-       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let la : specs.Limit a = k.limit-2.ensures.value k.if-not-limit-2.is in
+    let lj : specs.Limit j = k.limit-3.ensures.value k.if-not-limit-3.is in
+    let r0 : specs.InRange v0 v = k.within.ensures.value k.if-not-within.is in
+    let rf : specs.InRange vf v = k.within-2.ensures.value k.if-not-within-2.is in
     let ed = k.decode.ensures.value in
     let e0 = k.decode-2.ensures.value in
     let ef = k.decode-3.ensures.value in
     let ev = k.decode-4.ensures.value in
     let ea = k.decode-5.ensures.value in
     let ej = k.decode-6.ensures.value in
-    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) input.1.0 input.1.1).0 in
-    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) input.2.0 input.2.1).0 in
-    let start : specs.value v0 ≼ specs.value v = input.3.1 in
-    let stop : specs.value vf ≼ specs.value v = input.4.1 in
-    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin input.3.0 (reify qatom) unfold qfollows in tt in
-    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin input.4.0 (reify qatom) unfold qfollows in tt in
+    let pa : Q.𝟘 ≺ specs.value a = (limit (specs.value a) la.0 la.1).0 in
+    let pj : Q.𝟘 ≺ specs.value j = (limit (specs.value j) lj.0 lj.1).0 in
+    let start : specs.value v0 ≼ specs.value v = r0.1 in
+    let stop : specs.value vf ≼ specs.value v = rf.1 in
+    let both0 : Q.𝟘 ≼ specs.value v ⊞ specs.value v0 = qlin r0.0 (reify qatom) unfold qfollows in tt in
+    let bothf : Q.𝟘 ≼ specs.value v ⊞ specs.value vf = qlin rf.0 (reify qatom) unfold qfollows in tt in
     let solved = k.solve.ensures.value
         (subst (λ z. Q.𝟘 ≺ z) (sym ea) pa)
         (subst (λ z. Q.𝟘 ≺ z) (sym ej) pj)
@@ -1512,10 +1509,58 @@ check-fastest-returns-clause-optimal k =
         z k.decode-6.result.0 k.solve.result) ea s4 in
     let s6 = subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf) (specs.value v)
         (specs.value a) z k.solve.result) ej s5 in
-    let have = answer d v0 vf v a j k.solve.result input s6 in
+    elim k.match-solve.branch [
+      | inl w ↦ subst (λ z. specs.Rounded d v0 vf v a j z) (sym w.value-is) (subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf)
+            (specs.value v) (specs.value a) (specs.value j) z) w.in-Some.is s6)
+      | inr w ↦ subst (λ z. specs.Rounded d v0 vf v a j z) (sym w.value-is) (subst (λ z. specs.SolvedAny (specs.value d) (specs.value v0) (specs.value vf)
+            (specs.value v) (specs.value a) (specs.value j) z) w.in-None.is s6)
+    ]
+
+-- The verified answer: the words the solver returns are safe and fastest, and
+-- each error is returned only for what it names.
+pub check-fastest-returns-clause-optimal {𝓁} : check-fastest-returns-clause-optimal-goal {𝓁}
+check-fastest-returns-clause-optimal k =
+    let d = k.args.d in
+    let v0 = k.args.v0 in
+    let vf = k.args.vf in
+    let v = k.args.v in
+    let a = k.args.a in
+    let j = k.args.j in
+    let input : specs.Inputs d v0 vf v a j =
+      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
+       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
+       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let words = check-fastest-returns-clause-rounded {𝓁} k in
     elim k.match-solve.branch [
       | inl w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-Some.is have)
+          (answer d v0 vf v a j (some _) input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).0
       | inr w ↦ subst (λ z. specs.Answer d v0 vf v a j z) (sym w.value-is)
-          (subst (λ r. specs.Answer d v0 vf v a j (Reply r)) w.in-None.is have)
+          (answer d v0 vf v a j none input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).0
+    ]
+
+-- The end errors, by the speeds of the move itself.
+pub check-fastest-returns-clause-arrives {𝓁} : check-fastest-returns-clause-arrives-goal {𝓁}
+check-fastest-returns-clause-arrives k =
+    let d = k.args.d in
+    let v0 = k.args.v0 in
+    let vf = k.args.vf in
+    let v = k.args.v in
+    let a = k.args.a in
+    let j = k.args.j in
+    let input : specs.Inputs d v0 vf v a j =
+      (k.limit.ensures.value k.if-not-limit.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+       k.limit-3.ensures.value k.if-not-limit-3.is, k.within.ensures.value k.if-not-within.is,
+       k.within-2.ensures.value k.if-not-within-2.is, k.finite-6.ensures.value k.if-not-finite-6.is,
+       k.finite-4.ensures.value k.if-not-finite-4.is, k.finite-5.ensures.value k.if-not-finite-5.is,
+       k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+       k.finite-3.ensures.value k.if-not-finite-3.is) in
+    let words = check-fastest-returns-clause-rounded {𝓁} k in
+    elim k.match-solve.branch [
+      | inl w ↦ subst (λ z. specs.Arrived d v0 vf v a j z) (sym w.value-is)
+          (answer d v0 vf v a j (some _) input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).1
+      | inr w ↦ subst (λ z. specs.Arrived d v0 vf v a j z) (sym w.value-is)
+          (answer d v0 vf v a j none input (subst (λ z. specs.Rounded d v0 vf v a j z) w.value-is words)).1
     ]

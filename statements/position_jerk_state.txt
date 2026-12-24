@@ -27,6 +27,8 @@ use crate::nat::{ D, at_most, constant, decode, minus };
   u64, u64, bool), Error>
   where l >= 1, logic l
   ensures optimal { specs.Answer d v0 vf v a j result }
+  ensures arrives { specs.Arrived d v0 vf v a j result }
+  ensures rounded { specs.Rounded d v0 vf v a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
 == rattle/position_jerk_state/src/lib.rt
@@ -91,6 +93,21 @@ Physical d v0 vf v a j r1 h1 c r2 h2 k =
   × (p2 - vf ≤ vtol)
   × (neg ptol ≤ disp - d)
   × (disp - d ≤ ptol)
+abbrev pub Arrives : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Arrives d v0 vf r1 h1 c r2 h2 k =
+  let p1 =
+  v0 + k * r1 * (r1 + h1) in
+  let p2 =
+  p1 - k * r2 * (r2 + h2) in
+  let disp =
+  (v0 + p1) * (r1 + r1 + h1) * ½ + p1 * c + (p1 + p2) * (r2 + r2 + h2) * ½ in
+  let t =
+  r1 + r1 + h1 + c + r2 + r2 + h2 in
+  (s : ℝ) → neg s ≤ v0 → v0 ≤ s → neg s ≤ vf → vf ≤ s → neg s ≤ p1 → p1 ≤ s → (neg (rat (8 // (2 ^ 52)) * s +
+  rat (1 // (2 ^ 1000))) ≤ p2 - vf)
+  × (p2 - vf ≤ rat (8 // (2 ^ 52)) * s + rat (1 // (2 ^ 1000)))
+  × (neg (rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000))) ≤ disp - d)
+  × (disp - d ≤ rat (8 // (2 ^ 52)) * (s * t) + rat (1 // (2 ^ 1000)))
 
 == rattle/position_jerk_state/specs/Lib.antt
 from reals.Analysis.Sqrt use sqrt
@@ -109,10 +126,10 @@ from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ℚ, ◌//◌
 from std.Logic use ◌⊎◌
 from std.Bool use true, false
-from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift
+from RattleGenerated.Prelude use ◌≤◌, Result, Ok, Err, Lift, ⊤
 from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub mod Checks
-pub from Rattle.position_jerk_state.specs.Checks use Physical
+pub from Rattle.position_jerk_state.specs.Checks use Arrives, Physical
 pub mod Motion
 use reals.Rational.Rat as Q
 abbrev pub digits : List ℕ → ℕ
@@ -557,6 +574,18 @@ Answer d v0 vf v a j (Err InvalidInput) =
 Answer d v0 vf v a j (Err TrajectoryDuration) =
   Inputs d v0 vf v a j
   × Refused d v0 vf v a j
+abbrev pub Rounded : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Rounded d v0 vf v a j (Ok p) =
+  SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) (some p)
+Rounded d v0 vf v a j (Err InvalidInput) =
+  Lift ⊤
+Rounded d v0 vf v a j (Err TrajectoryDuration) =
+  SolvedAny (value d) (value v0) (value vf) (value v) (value a) (value j) none
+abbrev pub Arrived : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Arrived d v0 vf v a j (Ok p) =
+  Arrives (F d) (F v0) (F vf) (F p.0) (F p.1) (F p.2) (F p.3) (F p.4) (face p.5 (F j))
+Arrived d v0 vf v a j (Err e) =
+  Lift ⊤
 
 == rattle/position_jerk_state/specs/Motion.antt
 from reals.Dedekind use ℝ
