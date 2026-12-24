@@ -3,11 +3,12 @@
 # random cases over the whole accepted range, and boundary cases. Every binary answer is strict-checked first.
 #     tools/ruckig_range.sh            (needs the crates built, see docs/reproduce.md)
 # BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
+# PROGRAMS: only these, for example PROGRAMS=brake; the other records are kept.
 # Writes docs/ruckig-range.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=${BIN:-/work/rattle/bazel-bin}
-PROGRAMS="velocity position scurve position_jerk brake velocity_state position_state position_jerk_state"
+PROGRAMS=${PROGRAMS:-velocity position scurve position_jerk brake velocity_state position_state position_jerk_state}
 CORPORA="ci wide edges"
 IMAGE=verified-trajectories-ruckig-x86
 W=build/ruckig-range
@@ -66,8 +67,10 @@ python - <<'END'
 import json
 from pathlib import Path
 W = Path('$W')
-out = {'sha256': dict(line.split() for line in (W / 'sha256').read_text().splitlines()), 'results': {}}
+record = Path('docs/ruckig-range.json')
+out = json.loads(record.read_text())
+out['sha256'].update(line.split() for line in (W / 'sha256').read_text().splitlines())
 for p in '$PROGRAMS'.split():
     out['results'][p] = {c: json.loads((W / f'{p}-{c}.json').read_text()) for c in '$CORPORA'.split()}
-Path('docs/ruckig-range.json').write_text(json.dumps(out, indent=1) + chr(10))
+record.write_text(json.dumps(out, indent=1) + chr(10))
 END"

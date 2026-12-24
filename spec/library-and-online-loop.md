@@ -150,8 +150,9 @@ the next `update` plans from the current state of its input, whatever that is. T
 - A stop must not depend on what the program that asked for the motion does next. If its input were still read, an
   unchanged target would start the old motion again, and a NaN in it would end the stop with an error. This holds
   through C and Python too: a null input, one whose `control` has no meaning, or a Python argument of the wrong type
-  is an error without a stop, and is ignored during one. (Changed on 2026-12-24: the C function used to refuse a null
-  or meaningless input also during a stop, which then did not go on.)
+  is an error without a stop. During one it is not even read, so neither a sequence without an end nor an object that
+  fails when it is read can hold a stop up. (Changed on 2026-12-24: the C function used to refuse a null or
+  meaningless input also during a stop, which then did not go on, and Python used to read its arguments first.)
 - It starts from the last commanded state, which the controller knows, so that the stop itself needs no input but the
   limits. The limits are an argument because a stop often may use more than the motion did.
 - **Every limit of a stop is checked**, `v_max` too: each must be in `[1e-6, 1e9)`, or `+∞` for `j_max`. Velocity control

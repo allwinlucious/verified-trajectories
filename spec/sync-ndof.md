@@ -136,8 +136,7 @@ arbitrary states it is not. The reference below finds such cases in
 practice: 600 of the 10,000 generated cases have `T_sync > maxᵢ T*ᵢ`
 (largest excess ≈ 28.29 s), and Ruckig agrees on all of them.
 
-This case actually occurs (worked out by hand here; it is not proved in
-Lean). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1` and
+This case actually occurs (`ManyAxes.blocked_jerk_common`). Let axis 1 have `D = 0`, `v0 = vf = 0`, `a0 = af = 1` and
 `V = A = J = 1`: it is feasible at `T = 0` (so `T*₁ = 0`) and at `T = 4`,
 but at no duration in `(0, 4)`, by the velocity-endpoint gap above. Let
 axis 2 be rest to rest with `D = V = A = J = 1`: its fastest time is
@@ -197,11 +196,21 @@ Not proved:
   (`sync_exists_isLeast`), and `maxᵢ T*ᵢ ≤ T_sync` can be strict
   (`blocked_jerk_common`, the two-axis example above).
 - **A closed form for `T_sync`.** There is no formula for the least common
-  duration in general, and no claim that it is a root of any particular
-  per-axis equation. The one-axis closed form (`tClosed`, the least
+  duration in general. The one-axis closed form (`tClosed`, the least
   envelope root) does not by itself give a common closed form, precisely
-  because of blocked intervals. The reference in the next section is a
-  numerical candidate scan, not a closed form and not a proved algorithm.
+  because of blocked intervals. **Since proved** in
+  `lean/Trajectories/SyncSearch.lean`: under the directional conditions
+  `T_sync` is the least of the finitely many candidate roots that is at least
+  every `T*ᵢ` and passes an explicit test on every axis
+  (`tSync_isLeast_search`). The test is `FixedDuration.feasible_iff`: explicit
+  comparisons of numbers given in closed form with square roots, and
+  `common_motion` writes down each axis's motion at that duration. At jerk
+  limit `1`, from the first duration that is steady in both directions (for
+  the furthest motion and for its mirror), an axis's durations without a
+  motion are two intervals at most (`Blocked.blocked_two`); before that their
+  number is not bounded by a theorem. This is
+  a search over explicit candidates over the reals. The reference in the
+  next section is still a numerical candidate scan and not a proved program.
 - **A Rattle crate or float bounds.** None is built for this phase. A
   numerical reference implementation and a Ruckig comparison are built
   (next section).

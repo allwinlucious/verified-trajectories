@@ -33,6 +33,9 @@ class _Controller(ctypes.Structure):
                 ("trajectory", _Trajectory)]
 
 
+_STOPPING = 2  # _Controller.mode during a protective stop
+
+
 class _Output(ctypes.Structure):
     _fields_ = [("state", _State), ("time", ctypes.c_double), ("finished", ctypes.c_uint32),
                 ("new_calculation", ctypes.c_uint32)]
@@ -49,19 +52,11 @@ class Controller:
         """The state to command now. On an error the controller is left as it was.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included."""
-        out = _Output()
-        request = wrong = None
-        try:
+        request = None  # a null pointer, with which only a stop goes on
+        if self._raw.mode != _STOPPING:
             request = ctypes.byref(_request(current, target, v_max, a_max, j_max, control))
-        except Exception as error:  # whatever converting a broken argument raises must not end a stop
-            wrong = error
-        try:
-            # Without a request (a null pointer) only a stop goes on.
-            _call("motion_controller_update", ctypes.byref(self._raw), request, ctypes.byref(out))
-        except InvalidInput:
-            if wrong is not None:
-                raise wrong from None
-            raise
+        out = _Output()
+        _call("motion_controller_update", ctypes.byref(self._raw), request, ctypes.byref(out))
         return Output(State(out.state.p, out.state.v, out.state.a), bool(out.finished),
                       bool(out.new_calculation), out.time)
 

@@ -1,0 +1,186 @@
+#![dialect(Rust)]
+
+// The fast path of `stop`: phase times that are accepted only if a few tests prove everything
+// the contract says about them. No float operation here leaves a goal: a NaN fails every test.
+
+use crate::guess;
+use crate::motion::Profile;
+use crate::nat::{at_most, constant, decode, plus, sub, times};
+
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat, 𝟘, ◌≤◌ as ◌≼◌ };
+
+const NEXT_DOWN: f64 = 0.9999999999999999; // 1 - 2^-53: rounds a product to the next float down
+const NEAR: f64 = 2.9e-16; // 2.6 * 2^-53
+const NEAR_CAP: f64 = 0.9999999999999994; // 1 - 5 * 2^-53
+
+/// Whether b + j d1 <= a_max, exactly.
+#[inline(always)]
+#[total]
+fn reaches(b: f64, d1: f64, a_max: f64, j: f64) -> bool
+    requires { specs.magnitude b 9 × specs.allowed_limit a_max × specs.allowed_limit j × specs.magnitude d1 4 }
+    ensures { result ≡ true → specs.Reaches b d1 a_max j }
+{
+    let gain = j * d1;
+    let gain_low = j.mul_add(d1, -gain);
+    let p = b + gain;
+    let t = p - b;
+    let low = (b - (p - t)) + (gain - t);
+    let down = -p;
+    let room = a_max + down;
+    let inside = low + gain_low < room;
+    // The two sums on the last lines are the rounding error of `room`; the larger operand comes first.
+    (gain >= 1e-280)
+        & (((p == a_max) & (low <= -gain_low))
+            | ((0.0 <= p) & (p < a_max) & ((a_max - room) + down == 0.0) & inside)
+            | ((a_max < p) & ((down - room) + a_max == 0.0) & inside))
+}
+
+/// The phases that start at `v0` and `a0` with the jerk j, or -j.
+#[inline(always)]
+#[total]
+fn profile(up: bool, j: f64, d1: f64, d2: f64, d3: f64) -> Profile
+    ensures { specs.Phases up j d1 d2 d3 result }
+{
+    let cut = if up { j } else { -j };
+    Profile { d1, j1: cut, d2, j2: 0.0, d3, j3: -cut, d4: 0.0, j4: 0.0 }
+}
+
+/// Three phases that stop from `v0` and `a0`, or `None`.
+#[inline(always)]
+#[total]
+pub fn attempt(v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64) -> Option<Profile>
+    requires { specs.Inputs v0 a0 v_max a_max j }
+    ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
+{
+    // Work in the coordinates whose first jerk is positive. There the initial acceleration is b,
+    // and the square of the peak acceleration is x + y, two products with their rounding errors.
+    let y = a0 * (a0 * 0.5);
+    let y_low = a0.mul_add(a0 * 0.5, -y);
+    let z = v0 * j;
+    let z_low = v0.mul_add(j, -z);
+    // The sign of the velocity once the initial acceleration is gone.
+    let after = if a0 < 0.0 { z - y } else { z + y };
+    let up = after < 0.0;
+    let x = if up { -z } else { z };
+    let x_low = if up { -z_low } else { z_low };
+    let b = if up { a0 } else { -a0 };
+    let q = (x + y) + (x_low + y_low);
+
+    // The first ramp goes to the acceleration limit or to sqrt(q), and not past it.
+    let root = q.sqrt();
+    let top = if root < a_max { root } else { a_max };
+    let rise = top - b;
+    let near = rise / j;
+    let less = near * NEXT_DOWN;
+    let past = (-near).mul_add(j, rise) + ((top - rise) - b) < 0.0;
+    let d1 = if past { less } else { near };
+    let p = j.mul_add(d1, b);
+    let hold = (-p).mul_add(p, q);
+    let slope = p * j;
+    let need = if hold > 0.0 { hold } else { 0.0 };
+    let d2 = need / slope;
+    let d3 = p / j;
+
+    // From about 2e7 m/s on, one rounding of a phase time can move the end by 1e-8 m/s.
+    if p <= 2e7 && q <= 2e7 * j && sound(b, q, v_max, a_max, j, d1, d2, d3) {
+        return Some(profile(up, j, d1, d2, d3));
+    }
+    let (e1, e2, e3) = guess::careful(b, guess::square(x, x_low, y, y_low), v_max, a_max, j);
+    if sound(b, q, v_max, a_max, j, e1, e2, e3) {
+        return Some(profile(up, j, e1, e2, e3));
+    }
+    slow(up, v0, a0, v_max, a_max, j, e1, e2, e3)
+}
+
+/// Whether the phases land, by a few float tests that leave room for their rounding. Here q is the
+/// square of the peak acceleration, rounded.
+#[inline(always)]
+#[total]
+fn sound(b: f64, q: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
+    requires { specs.magnitude b 9 × IsFinite q × specs.allowed_limit v_max × specs.allowed_limit a_max × specs.allowed_limit j }
+    ensures { result ≡ true → specs.Sound b q v_max a_max j d1 d2 d3 }
+{
+    let p = j.mul_add(d1, b);
+    let hold = (-p).mul_add(p, q);
+    let left = (-(p * j)).mul_add(d2, hold);
+    let end = (-j).mul_add(d3, p);
+    let t = (d1 + d3) + d2;
+    // Separate tests: each is almost always passed, so a predicted branch is cheaper than one more value.
+    if 0.0 <= d1
+        && d1 <= 7000.0
+        && 0.0 <= d2
+        && d2 <= 7000.0
+        && 0.0 <= d3
+        && d3 <= 7000.0
+        && t <= 6999.99
+        && 1e-120 <= p
+        && p <= 1e9
+        && q <= 1e9 * j
+        && t * (a_max * j) <= (v_max * j + (a_max + a_max) * a_max) * 0.999999999999999
+        && (b <= 0.0) | (b * b <= q * 0.999999999999999)
+        && b * b * 1e-14 <= q
+        && left.abs() <= q * NEAR
+        && end.abs() <= p * NEAR
+        && (a_max * NEAR_CAP <= p) | (hold <= q * 1e-9)
+    {
+        return (p < a_max) || reaches(b, d1, a_max, j);
+    }
+    false
+}
+
+/// Proposed phase times at the edge of what `sound` can decide.
+#[inline(never)]
+#[total]
+fn slow(up: bool, v0: f64, a0: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> Option<Profile>
+    requires { specs.Inputs v0 a0 v_max a_max j }
+    ensures { specs.OnSome (λ p. specs.Lands v0 a0 v_max a_max j p) result }
+{
+    let v = if up { v0 } else { -v0 };
+    let b = if up { a0 } else { -a0 };
+    if (0.0 <= d1) & (d1 <= 7000.0) & (0.0 <= d2) & (d2 <= 7000.0) & (0.0 <= d3) & (d3 <= 7000.0) {
+        if exact(v, b, v_max, a_max, j, d1, d2, d3) {
+            return Some(profile(up, j, d1, d2, d3));
+        }
+    }
+    None
+}
+
+/// The same tests over the rationals. With q the square of the peak acceleration, both sides of
+/// the tests about q are doubled.
+#[total]
+fn exact(v: f64, b: f64, v_max: f64, a_max: f64, j: f64, d1: f64, d2: f64, d3: f64) -> bool
+    requires { IsFinite v × IsFinite b × IsFinite v_max × IsFinite a_max × IsFinite j × IsFinite d1 × IsFinite d2 × IsFinite d3 × 𝟘 ≼ val d1 × 𝟘 ≼ val d2 × 𝟘 ≼ val d3 }
+    ensures { result ≡ true → specs.Landing (nat 4) (nat 10) (val v) (val b) (val v_max) (val a_max) (val j) (val d1) (val d2) (val d3) }
+{
+    let jerk = decode(j.to_bits());
+    let cap = decode(a_max.to_bits());
+    let b = decode(b.to_bits());
+    let first = decode(d1.to_bits());
+    let second = decode(d2.to_bits());
+    let third = decode(d3.to_bits());
+    let zero = constant(0, 0);
+    let square = times(&b, &b);
+    let twice_q = sub(&square, &times(&plus(&jerk, &jerk), &decode(v.to_bits())));
+    let slack = times(&twice_q, &constant(1, 51));
+    let p = plus(&b, &times(&jerk, &first));
+    let twice_p = plus(&p, &p);
+    let got = times(&twice_p, &plus(&p, &times(&jerk, &second)));
+    let end = times(&jerk, &third);
+    let end_slack = times(&p, &constant(1, 51));
+    let t = plus(&plus(&first, &second), &third);
+    let limit = plus(&times(&decode(v_max.to_bits()), &jerk), &times(&plus(&cap, &cap), &cap));
+    let moves = !at_most(&p, &zero);
+    let within = at_most(&p, &cap);
+    let falls = at_most(&b, &zero);
+    let turns = at_most(&plus(&square, &square), &twice_q);
+    let not_more = at_most(&got, &plus(&twice_q, &slack));
+    let not_less = at_most(&twice_q, &plus(&got, &slack));
+    let not_early = at_most(&p, &plus(&end, &end_slack));
+    let not_late = at_most(&end, &plus(&p, &end_slack));
+    let capped = at_most(&cap, &plus(&p, &times(&cap, &constant(5, 52))));
+    let peaks = at_most(&twice_q, &plus(&times(&twice_p, &p), &times(&twice_q, &constant(1, 30))));
+    let brief = at_most(&t, &constant(7000, 0));
+    let quick = at_most(&times(&t, &times(&cap, &jerk)), &limit);
+    moves & within & (falls | turns) & not_more & not_less & not_early & not_late & (capped | peaks) & brief & quick
+}

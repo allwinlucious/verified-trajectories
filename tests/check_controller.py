@@ -8,6 +8,7 @@ exactly use a cycle time that is a power of two, so that k * cycle is a binary64
 """
 import ctypes
 import math
+import mmap
 import random
 import sys
 from collections import Counter
@@ -142,6 +143,7 @@ def brake(name, c, rng):
             dict(current=(rng.uniform(-9, 9), 0.0, 0.0), target=(rng.choice((1.0, math.nan)), 0.0, 0.0),
                  v_max=rng.choice((1.0, -1.0)), a_max=1.0),
             dict(current=None, target=None, v_max=None, a_max=None),
+            dict(current=iter(int, 1), target=iter(int, 1), v_max=1.0, a_max=1.0),  # without an end
             dict(current=(0.0,), target="", v_max="fast", a_max=[], control=rng.choice(("bad", 2, None)))))
         output = controller.update(**noise)
         state, finished = output.state, output.finished
@@ -158,6 +160,24 @@ def brake(name, c, rng):
     after = controller.update(**dict(c, current=(state.p, 0.0, 0.0)))
     expect(after.new_calculation, f"{name}: no plan after release")
     return "within the limits" if within else "elsewhere"
+
+
+def untouched():
+    """During a stop the C function does not read its input either: here that would end this process."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mmap.restype = ctypes.c_void_p
+    libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t] + [ctypes.c_int] * 3 + [ctypes.c_long]
+    page = libc.mmap(None, mmap.PAGESIZE, 0, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)  # 0: no access
+    expect(page not in (None, ctypes.c_void_p(-1).value), "no page without access")
+    controller = motion.Controller(0.01)
+    controller.update((0.0, 0.5, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 8.0)
+    controller.stop(1.0, 1.0, 8.0)
+    twin = motion.Controller(0.01)
+    ctypes.memmove(ctypes.byref(twin._raw), memory(controller), ctypes.sizeof(twin._raw))
+    out = motion.controller._Output()
+    motion._call("motion_controller_update", ctypes.byref(controller._raw), ctypes.c_void_p(page), ctypes.byref(out))
+    expect((out.state.p, out.state.v, out.state.a) == tuple(twin.update(None, None, None, None).state),
+           "a stop depends on its input")
 
 
 def ignored():
@@ -297,6 +317,7 @@ def main():
         seen["loops"] += 1
         seen["target changed: " + replan(name, c, rng)] += 1
         seen["stops, " + brake(name, c, rng)] += 1
+    untouched()
     ignored()
     refusals()
     long_stops()

@@ -25,7 +25,7 @@ positive lower bound and `a_min` to a range with a negative upper bound.
 A move that takes more than 7000 s is refused with an error, and the
 optimality clause speaks of the profile that is returned otherwise.
 
-[lean/Trajectories/Velocity1D.lean:64-65](../lean/Trajectories/Velocity1D.lean#L64-L65)
+[lean/Trajectories/Velocity1D.lean:95-96](../lean/Trajectories/Velocity1D.lean#L95-L96)
 
 ```lean
 theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
@@ -60,7 +60,7 @@ Optimal v0 vf hi lo t =
     × Motion.IsLeast (real v0) (real vf) (real hi) (real lo) (rat best)
 ```
 
-[rattle/velocity/src/motion.rt:83-83](../rattle/velocity/src/motion.rt#L83-L83)
+[rattle/velocity/src/motion.rt:87-87](../rattle/velocity/src/motion.rt#L87-L87)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max a_min result }
@@ -252,7 +252,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:721-722](../lean/Trajectories/PositionJerk1D.lean#L721-L722)
+[lean/Trajectories/PositionJerk1D.lean:722-723](../lean/Trajectories/PositionJerk1D.lean#L722-L723)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -357,7 +357,7 @@ IsLeast v0 a0 vMax aMax j best =
     × ((T : ℝ) (a : ℝ → ℝ) → Stops v0 a0 vMax aMax j T a → best ≤ T)
 ```
 
-[rattle/brake/specs/Lib.antt:247-259](../rattle/brake/specs/Lib.antt#L247-L259)
+[rattle/brake/specs/Lib.antt:248-260](../rattle/brake/specs/Lib.antt#L248-L260)
 
 ```antt
 abbrev pub Accurate : ℝ → Profile → Type 0
@@ -375,7 +375,7 @@ Optimal v0 a0 vm am j p =
     × Brief p
 ```
 
-[rattle/brake/src/motion.rt:68-68](../rattle/brake/src/motion.rt#L68-L68)
+[rattle/brake/src/motion.rt:69-69](../rattle/brake/src/motion.rt#L69-L69)
 
 ```rt
     ensures optimal { specs.OnOk1 (λ p. specs.Optimal v0 a0 v_max a_max j p) result }

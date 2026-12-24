@@ -1,0 +1,88 @@
+-- AnTT's reals as a complete ordered field, in the bare form that `Trajectories.Model.exists_same`
+-- (lean/Trajectories/Model.lean) asks of a type: a code for it, its order as a truth value, and the laws
+-- that the library `reals` doesn't state in that form. A crate passes these, with the laws of
+-- `reals.Field.FieldLaws`, to a translated theorem.
+--
+-- Adapted from antt/mathlib/grh/src/Facts.antt of Rattle (Copyright 2026 Anthropic PBC, Apache-2.0),
+-- which does the same for the Generalized Riemann Hypothesis.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ℕ
+from ml.Base.Codes use of_inj, of_onto, Π_coded, Σ_coded, Ω-coded, ℕ_coded
+from ml.Base.Iter use Coded, Coded→path, by_paths, lift⁰, lift⁰-inj
+from ml.Base.Prop use El, Prf-out, iff_of_eq, prf, Ω, ⟪◌⟫
+from native.Bridge use le_prop
+from reals.Dedekind use Above, Above-prop, Below, Below-prop, ℝ, ℝ_ext
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, 𝟙, ◌*◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use <_irrefl, ≤_prop
+from reals.Field.Strict use zero-lt-one
+from reals.Rational.Frac use Frac
+from reals.Rational.Rat use ℚ, ℚ_set
+from reals_classical.Classical use mul-⁻¹, ≤_total, ◌⁻¹
+from reals_classical.LeastUpperBound use sup
+from std.HLevel use is_prop→PathP
+from std.Logic use ∥∥₁_map, ⊎_map, ◌↔◌, ◌∨₁◌
+from std.Path use subst, ◌≡◌
+from std.Quot use exists_rep, mk
+
+-- ── ℝ is coded: a real is its two halves, as functions from ℚ to Ω
+instance Frac-coded : Coded Frac
+Frac-coded =
+    of_inj {β = ℕ × (ℕ × ℕ)} (λ f. (f.plus, (f.minus, f.den)))
+      λ f g e i. record {
+        plus = (e i).0;
+        minus = (e i).1.0;
+        den = (e i).1.1;
+        den-pos = is_prop→PathP (λ j. Nat.◌<◌ 0 (e j).1.1) (λ j. le_prop) f.den-pos g.den-pos i;
+      }
+
+instance ℚ_coded : Coded ℚ
+unfolding ℚ
+ℚ_coded = of_onto ℚ_set mk exists_rep
+
+halves : ℝ → (ℚ → Ω) × (ℚ → Ω)
+halves x = (λ q. ⟪ Below x q ⟫, λ q. ⟪ Above x q ⟫)
+
+iff_of_truth : {A B : Type 0} → IsProp A → IsProp B → ⟪ A ⟫ ≡ ⟪ B ⟫ → A ↔ B
+iff_of_truth hA hB e =
+    (λ a. Prf-out hB ((iff_of_eq e).0 (prf a)), λ b. Prf-out hA ((iff_of_eq e).1 (prf b)))
+
+halves-inj : (x y : ℝ) → halves x ≡ halves y → x ≡ y
+unfolding halves
+halves-inj x y e =
+    ℝ_ext x y (λ q. iff_of_truth (Below-prop x q) (Below-prop y q) λ i. (e i).0 q)
+      λ q. iff_of_truth (Above-prop x q) (Above-prop y q) λ i. (e i).1 q
+
+pub ℝ_coded : Coded ℝ
+ℝ_coded =
+    let c : Coded ((ℚ → Ω) × (ℚ → Ω)) = Σ_coded in
+    by_paths (λ x. lift⁰ {0, 1} (c.code (halves x)))
+      λ x y p. halves-inj x y (Coded→path c _ _ (lift⁰-inj {0, 1} _ _ p))
+
+-- ── the order, as a truth value
+abbrev pub le : ℝ → ℝ → Ω
+le x y = ⟪ x ≤ y ⟫
+
+pub out : {x y : ℝ} → El (le x y) → x ≤ y
+out {x} {y} = Prf-out (≤_prop x y)
+
+-- ── the laws that `reals.Field.FieldLaws` doesn't have in the form asked for
+pub zero≢one : ¬ (𝟘 {R = ℝ} ≡ 𝟙)
+zero≢one e = <_irrefl 𝟙 (subst (λ w. w < 𝟙) e (zero-lt-one ℝ))
+
+pub inverse : (x : ℝ) → ¬ (x ≡ 𝟘) → ∥ ((y : ℝ) × (x * y ≡ 𝟙)) ∥₁
+inverse x n = ∣ (x ⁻¹, mul-⁻¹ x n) ∣₁
+
+pub total : (x y : ℝ) → El (le x y) ∨₁ El (le y x)
+total x y = ∣ ⊎_map prf prf (≤_total x y) ∣₁
+
+pub least_upper_bound : (S : ℝ → Ω)
+    → ∥ ((x : ℝ) × El (S x)) ∥₁
+    → ∥ ((c : ℝ) × ((x : ℝ) → El (S x) → El (le x c))) ∥₁
+    → ∥ (
+        (m : ℝ) × (((x : ℝ) → El (S x) → El (le x m))
+          × ((c : ℝ) → ((x : ℝ) → El (S x) → El (le x c)) → El (le m c)))) ∥₁
+least_upper_bound S some bounded =
+    let (m, (above, least)) =
+      sup (λ x. El (S x)) some (∥∥₁_map bounded λ (c, h). (c, λ x s. out (h x s))) in
+    ∣ (m, (λ x s. prf (above x s), λ c h. prf (least c λ x s. out (h x s)))) ∣₁

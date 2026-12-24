@@ -40,26 +40,36 @@ class Wrapper(unittest.TestCase):
         self.assertEqual([getattr(s, f) for s in (request.current, request.target) for f in "pva"], [1, 2.5, 3, 4, 5, 6])
         self.assertEqual((request.limits.v_max, request.limits.a_max, request.limits.j_max), (7, 8, math.inf))
 
+    def test_a_controller_leaves_its_arguments_alone_during_a_stop(self):
+        class Broken:
+            touched = 0
 
-    def test_broken_arguments_reach_a_controller_as_no_request(self):
-        """A stop goes on without a request; else the library refuses, and the error says what was wrong."""
+            def __iter__(self):
+                self.touched += 1
+                raise RuntimeError("a sensor went away")
+
         with mock.patch.object(motion.controller, "_call") as call:
             controller = motion.Controller(0.001)
-            class Broken:
-                def __iter__(self):
-                    raise RuntimeError("a sensor went away")
+            call.reset_mock()
+            # Without a stop the first broken argument is the error, and nothing is called.
             for wrong, error in ((dict(control="bad"), motion.InvalidInput), (dict(current=None), motion.InvalidInput),
                                  (dict(target=Broken()), RuntimeError), (dict(v_max="1"), motion.InvalidInput)):
-                call.side_effect = None
-                controller.update(**{**OK, **wrong})
-                self.assertIsNone(call.call_args.args[2])
-                call.side_effect = motion.InvalidInput("motion_controller_update")
-                with self.subTest(wrong=wrong), self.assertRaises(error) as caught:
+                with self.subTest(wrong=wrong), self.assertRaises(error):
                     controller.update(**{**OK, **wrong})
-                self.assertNotEqual(str(caught.exception), "motion_controller_update")
-            call.side_effect = None
+            call.assert_not_called()
             controller.update(**OK)
             self.assertIsNotNone(call.call_args.args[2])
+            # During one no argument is touched, and an error is the library's own.
+            controller._raw.mode = 2
+            broken, endless = Broken(), iter(int, 1)
+            for given in (dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
+                          dict(current=endless, target=endless), dict(current=None, target=None), {}):
+                controller.update(**{**OK, **given})
+                self.assertIsNone(call.call_args.args[2])
+            self.assertEqual(broken.touched, 0)
+            call.side_effect = motion.InvalidInput("motion_controller_update")
+            with self.assertRaisesRegex(motion.InvalidInput, "motion_controller_update"):
+                controller.update(**{**OK, "current": None})
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ deps = [
 #![dialect(Rattle)]
 use std::marker::Model;
 use crate::check::{ headroom, short_enough };
+use crate::quick::attempt;
 ghost { from RattleFloats.Ieee use Float };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
@@ -262,13 +263,14 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 == rattle/brake/specs/Lib.antt
 pub mod Motion
 from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, fin, fits
 from RattleFloats.Rounds use real
 from RattleFloats.Value use IsFinite, fl, least_normal, root_to_round, underflow_error, unit_error, val
 from RattleTriples.Tests use T
 from RattleIntegers.Integer use negsuc, pos
 from Rattle.brake.types use motion-Error, InvalidInput, TrajectoryDuration
-from RattleGenerated.Prelude use Err, List, Ok, Result, ℕ, ltb, ◌∷◌, []
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, ℕ, ltb, ◌∷◌, []
 from RattleGenerated.Prelude use ◌+◌ as ◌⊞◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊠◌, ◌/◌ as ◌⊘◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -679,6 +681,77 @@ units x =
 abbrev pub half_of : ℚ → ℚ
 half_of q =
   q * (1 // 2)
+abbrev pub Landing : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Landing area cap x y vm am j d1 d2 d3 =
+  let u =
+  unit_error binary64 in
+  let p =
+  y + j * d1 in
+  let q =
+  peak_square x y j in
+  let got =
+  p * p + p * (j * d2) in
+  (𝟘 ≤ d1)
+  × (𝟘 ≤ d2)
+  × (𝟘 ≤ d3)
+  × (𝟘 < p)
+  × (p ≤ am)
+  × ((y ≤ 𝟘)
+  ⊎ (y * y ≤ q))
+  × (got - q ≤ area * u * q)
+  × (q - got ≤ area * u * q)
+  × (p - j * d3 ≤ nat 5 * u * p)
+  × (j * d3 - p ≤ nat 5 * u * p)
+  × ((am * (𝟙 - cap * u) ≤ p)
+  ⊎ (q - p * p ≤ (2 // 1000000000) * q))
+  × ((d1 + d2 + d3) * (am * j) ≤ vm * j + nat 2 * am * am)
+  × (d1 + d2 + d3 ≤ nat 7000)
+abbrev pub Lands : Float → Float → Float → Float → Float → Profile → Type 0
+Lands v a vm am j p =
+  (x : ℚ)
+  × (y : ℚ)
+  × (area : ℚ)
+  × (cap : ℚ)
+  × (((p.0.1 ≡ j)
+  × (x ≡ val v)
+  × (y ≡ val a))
+  ⊎ ((p.0.1 ≡ F.neg j)
+  × (x ≡ neg (val v))
+  × (y ≡ neg (val a))))
+  × (p.1.1 ≡ zero)
+  × (p.2.1 ≡ F.neg p.0.1)
+  × (p.3 ≡ (zero, zero))
+  × IsFinite p.0.0
+  × IsFinite p.1.0
+  × IsFinite p.2.0
+  × (𝟘 ≤ area)
+  × (area ≤ nat 8)
+  × (nat 5 ≤ cap)
+  × (area + cap ≤ 154 // 10)
+  × Landing area cap x y (val vm) (val am) (val j) (val p.0.0) (val p.1.0) (val p.2.0)
+abbrev pub OnSome : (Profile → Type 0) → Option Profile → Type 0
+OnSome P (Some p) =
+  P p
+OnSome _ None =
+  Unit
+abbrev pub Reaches : Float → Float → Float → Float → Type 0
+Reaches b d1 am j =
+  val b + val j * val d1 ≤ val am
+abbrev pub Phases : Bool → Float → Float → Float → Float → Profile → Type 0
+Phases up j d1 d2 d3 p =
+  let k =
+  cond up j (F.neg j) in
+  p ≡ ((d1, k), (d2, zero), (d3, F.neg k), (zero, zero))
+abbrev pub Sound : Float → Float → Float → Float → Float → Float → Float → Float → Type 0
+Sound b q vm am j d1 d2 d3 =
+  (1 // (10 ^ 241) ≤ val q)
+  × (val b * val b ≤ nat 200000000000000 * val q)
+  × ((x : ℚ) → abs (val q - peak_square x (val b) (val j)) ≤ (203 // 100) * unit_error binary64 * peak_square x
+  (val b) (val j) + (203 // 100) * unit_error binary64 * unit_error binary64 * (val b * val b) + nat 2000000000
+  * underflow_error binary64 → IsFinite d1
+  × IsFinite d2
+  × IsFinite d3
+  × Landing (78 // 10) (152 // 20) x (val b) (val vm) (val am) (val j) (val d1) (val d2) (val d3))
 
 == rattle/brake/specs/Motion.antt
 from reals.Analysis.Continuous use Uniform
