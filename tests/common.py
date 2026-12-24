@@ -848,10 +848,18 @@ def pjgeneral_phases(case, fields):
             [(p-sign*b, 1), (h, 0), *middle, (k, 0), (z+sign*f, 1)]]
 
 
-def pjgeneral_replay(case, fields):
-    """Drives a row in exact arithmetic within the proved bounds. Returns the duration, the speed over the
-    limit, and the errors of the final speed and position."""
+def pjgeneral_pace(case, fields):
+    """The speeds of the row itself, added up without sign (spec/position-jerk-general-1dof.md)."""
+    _, u, b, w, f, _, _, j = map(Q, case)
+    _, p, z, h, k, _ = map(Q, fields)
+    return abs(u) + abs(w) + (b*b + f*f + p*(p + h) + z*(z + k) + 2*Q(1, 2**2044))/j
+
+
+def pjgeneral_replay(case, fields, pace=None):
+    """Drives a row in exact arithmetic within the proved bounds, relative to the speed limit or to `pace`.
+    Returns the duration, the speed over the limit, and the errors of the final speed and position."""
     d, u, b, w, f, v, a, j = map(Q, case)
+    v = v if pace is None else pace
     speed = v * (1 + PJGENERAL_SLACK)
     x, vel, acc, time, fastest = Q(0), u, b, Q(0), abs(u)
     for t, slope in pjgeneral_phases(case, fields):
@@ -870,7 +878,8 @@ def pjgeneral_replay(case, fields):
         fastest = max(fastest, abs(vel))
     require(d or u != w or b != f or time == 0, "invalid stationary profile")
     require(acc == f and abs(vel-w) <= PJGENERAL_SLACK*v
-            and abs(x-d) <= PJGENERAL_SLACK*v*(time + Q(1, 2**1022)/j), "profile misses its target")
+            and abs(x-d) <= PJGENERAL_SLACK*v*(time + Q(1, 2**1022)/j),
+            "profile misses its target" + (" for its size" if pace is not None else ""))
     return time, max(fastest-v, Q(0)), abs(vel-w), abs(x-d)
 
 

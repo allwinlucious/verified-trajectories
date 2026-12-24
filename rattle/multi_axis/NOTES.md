@@ -29,8 +29,7 @@ unproved modules.
   never past the target and short of it by at most `17u` of the axis's own distance plus `2⁻¹⁰³⁵` (`arrives`). Only
   an axis with distance 0 takes no time.
 - One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
-  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may
-  and those with `d = 0` always do. So a move over no distance at all lasts exactly `0 s`.
+  `2⁻¹⁰⁷⁰ s`, except for axes with `d = 0`, which stay still. So a move over no distance at all lasts exactly `0 s`.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 

@@ -228,7 +228,9 @@ From rest to rest, standing still has `s = 0`, so it is refused for every `|D| >
 
 **Rounded.** The contract also promises the answer word by word: the five durations are the words that the algorithm
 below names for the exact optimal peak, and `ErrorTrajectoryDuration` means that `T* > 7e3 s`, or that exactly these
-words sum to more than `7e3 s`. The one freedom left is whether a ramp whose rise stops below `full` also holds.
+words sum to more than `7e3 s`. For one sign this leaves nothing open: two profiles that meet it are the same words. Only a
+move that is exactly the direct ramp can be written with either sign, as the first or as the second ramp; the holds of these
+two may then differ, by at most `2⁻⁵⁰` of the rise.
 The reason is the refusal. A bound on the duration alone lets a program refuse every move with `T*` within `1.6e-12 s`
 of the cap, also `pjstate 7000 1 1 1 1 1`, which takes exactly 7000 s and has an exact answer.
 

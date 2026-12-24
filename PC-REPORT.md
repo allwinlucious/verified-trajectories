@@ -82,6 +82,11 @@ What is still open or loose. In the first two, every limit and target holds:
   refused by `Row`; that was read, not proved separately.
 - No program changed: the shared library and the programs fixed_duration, moving_axes, multi_axis and position_jerk are
   byte-identical to those of `pc/contract-attack`.
+- Both attack packages have run tests, which show that the wrong answers are really given. After the merge of the review fixes:
+  `//...`, all 12 attack packages with their six run tests, `rattle_proofs.sh check`, the statements, all unit tests, the strict
+  checks of the nine one-joint programs, fixed_duration, moving_axes, `check_axes.py`, `check_library.py` and
+  `check_library_words.py` pass, and all 12 programs and the shared library are byte-identical to `pc/contract-attack`.
+  Range, edge and stop tests were not repeated, since the programs are the same.
 - Still open, and in the spec: without an exact motion for `T`, a row may use the whole `2⁻⁴⁶ V T`. So `moving_axes` may answer
   much earlier than any exact common duration (0.0704 s instead of 3.17 s for a move of 1e-6 with `V = 999999999`). Closing
   this needs a change of the program: the tolerance taken from the lower of `V` and the speed that the joint can reach.
@@ -111,7 +116,7 @@ replaced.
 | motion, ffi, position, ramps | main's changes | none | main's |
 
 - New from the two together: two answers of position_jerk_state with the same sign are the same words
-  (`rattle/position_jerk_state/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
+  (`tests/attacks/position_jerk_state/solver/proofs/Only.antt`). Before, a hold could differ by up to 2⁻⁵⁰ of its rise.
 - The attack `refusing` (a move of exactly 7000 s) no longer meets `optimal`. It is now proved against the earlier promise,
   kept in `tests/attacks/position_jerk_state/specs/`, and proved to break both `optimal` and `rounded`.
 - The two sleeping programs of multi_axis still meet `answer` with the changes of #72. Only `arrives` refuses them.
@@ -145,9 +150,33 @@ replaced.
   import lines that gained names. `docs/library.md` said that a joint may stay still for a move of up to 1.1e-8; corrected.
 - #75 (`translated/`, a trial in its own workspace) was not built here.
 
+## Fixes after the review of this branch (review-1)
+
+- The Python checkers left out clauses added here, so CI did not test them. `tests/check.py` now checks `stops` and `full_jerk`
+  (brake), `precise` (position_jerk_general), and `full` and `even` (velocity; not asked of Ruckig). New unit tests show that
+  it refuses the wrong answers of the attacks.
+- `stops_short` of position_jerk was proved with the help of the new clause `arrives`. The program now tests its own guard, and
+  the proof uses the old clause alone.
+- `tests/attacks/run.sh` also runs the packages' tests. position_jerk and position_jerk_state have new ones, which show that
+  `stands_still`, `stops_short`, `standing` and `refusing` give their wrong answers.
+- CI runs the attacks as a step of `rattle.yml`. Cold, with 4 CPUs and no cache but a built `rattle/`, the ten packages took 37 s
+  on this PC, without the run tests. With them and all the crates and libraries they need built anew, it was 394 s. brake and
+  position_jerk_state are proved twice there, once more in `solver/`.
+- `Only.antt` of position_jerk_state (416 lines) is no longer part of the shipped crate.
+- Corrected wording: velocity spec items 5 and 8 and their order, the holds in the position_jerk_state spec, the joints that
+  stay still in the multi_axis spec and notes.
+- `PC-BRIEF.md` is deleted. `tests/attacks/README.md` has what readers need of this report.
+
 ## Tests
 
-Full check of the code merged with d06ee4c6, natively in Docker:
+After these fixes, natively in Docker: `bazel build //...`; the ten attack packages with the options of the CI step, and their
+four run tests; `rattle_proofs.sh check`; the statements; all 209 unit tests; `check.py --strict` on the nine one-joint programs;
+the range tests of eight and the edge tests of seven; multi_axis, fixed_duration and moving_axes with the comparison to Ruckig;
+`check_axes.py`, `check_library.py`, `check_library_words.py`, malformed rows and stop accuracy. No failures. The 12 programs
+and the shared library are byte-identical to those of 32ee3e70. The library examples were therefore not run again. The CI
+workflow itself has not run: its step was only run by hand here.
+
+Earlier, full check of the code merged with d06ee4c6, natively in Docker:
 
 - `bazel build //...` (15 crates and their programs), all attack packages (ten there, twelve on `pc/contract-attack-2`), and `.github/rattle_proofs.sh check`, which finds
   no unproved module, axiom or proof-skipping target: exit 0.
@@ -174,8 +203,10 @@ moving-state solvers; they now also check against the move itself.
   `rounded` limits it; the program is unchanged.
 - position_jerk_general: for a very short move with large end accelerations, the error `precise` allows can be large next to
   the move. Only `found`, which is as complex as the program, fixes the answer there.
-- motion passes on the promises of position_jerk and multi_axis, but not yet those of the other solvers. `PlainKeeps` and
-  `TrapezoidKeeps` keep a floor of `2⁻⁶⁴`.
+- motion passes on the promises of position_jerk and multi_axis, but not those of the other solvers. `VelocityJerkKeeps`,
+  `PlainKeeps` and `MovingKeeps` still measure the end error by the limits, as the solvers did before `exact`, `arrives` and
+  `found`, so a wrong `plan` that leaves out a small move on these routes is likely to meet its contract. This is the next hole
+  to close. (An earlier version of this report said that `PlainKeeps` has a floor of `2⁻⁶⁴`; only `TrapezoidKeeps` has it.)
 
 ## Not done
 

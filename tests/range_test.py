@@ -771,12 +771,6 @@ def brake_random_cases(rng, n):
         yield v0, a0, a_max, j, v_max
 
 
-def check_brake_stops(rows, result_text):
-    for line in result_text.splitlines():
-        case_id, status, *fields = line.split()
-        check.brake_stops(rows[int(case_id)], status, numbers(fields))
-
-
 def range_brake(binary, n, seed):
     rng = random.Random(seed)
     rows = [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n)]
@@ -784,7 +778,6 @@ def range_brake(binary, n, seed):
     try:
         output = invoke(binary, text)
         count = check_text("brake", text, output)
-        check_brake_stops(rows, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
@@ -818,7 +811,6 @@ def edges_brake(binary):
     try:
         output = invoke(binary, text)
         count = check_text("brake", text, output)
-        check_brake_stops(cases_list, output)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

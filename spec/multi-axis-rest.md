@@ -61,7 +61,7 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
      to go next to one with `6e12`. [`tests/attacks/multi_axis`](../tests/attacks/multi_axis/) proves both.
    - `2⁻¹⁰³⁵` is needed: over `6900 s`, a move of `1e-315` needs a jerk below the least positive binary64 number.
 3. **Common duration.** `straight`: all axes have the same `(r, h, c)`. `together`: there is a `T` such that every
-   axis either stays still (its whole distance is within `E`) or takes between `T` and `(1 + 2u) T + 2⁻¹⁰⁷⁰`.
+   axis with a distance to go takes between `T` and `(1 + 2u) T + 2⁻¹⁰⁷⁰`.
    In both modes an axis takes no time exactly when its `distance` is 0 (`specs.Lasts`, `specs.Arrives`), so if no
    axis has any, the answer lasts exactly `0 s`. (Stated since 2026-12-24: the bound in 4 alone allows `2⁻¹⁰⁷⁰ s` there.)
    Every duration `4r + 2h + c` is at most `7000 · (1 + 2u) + 2⁻¹⁰⁷⁰`.
