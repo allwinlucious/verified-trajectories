@@ -1,17 +1,18 @@
 -- What the stop promises: brake's profile read as a trajectory of this library, and what it keeps to.
 from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌⊎◌
 from RattleFloats.Ieee use Float, binary64, fits, lt
-from RattleFloats.Value use val
+from RattleFloats.Value use underflow_error, unit_error, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from reals.Rational.Rat use ℚ, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v
+    value, Finite, Limit, Holds, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial,
+    phase
 from Rattle.brake.specs use
-    Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Long, Residual, zero, Finite as Sized
+    Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized
 
 abbrev pub still : input-State
 still = record { p = zero; v = zero; a = zero; }
@@ -29,11 +30,12 @@ Carried s l q tr =
         (to_bits q.0.0) (to_bits q.1.0) (to_bits q.2.0) 0 0
 
 -- The state is within the limits, as brake's spec says it: |v| ≤ v_max, |a| ≤ a_max and
--- a² ≤ 2 j (v_max - |v|), with finite numbers and limits in [1e-6, 1e9).
+-- |v + a |a| / (2 j)| ≤ v_max, with finite numbers and limits in [1e-6, 1e9).
 abbrev pub Inside : input-State → input-Limits → Type 0
 Inside s l = Finite (to_bits s.p) × Valid s.v s.a l.v_max l.a_max l.j_max
 
--- What brake proves of its profile, the least stop time among it.
+-- What brake proves of its profile, the least stop time among it, and that it brakes at full jerk to rest, however slow
+-- the axis is.
 abbrev pub Braked : input-State → input-Limits → Profile → Type 1
 Braked s l q =
     Sized q × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
@@ -41,6 +43,8 @@ Braked s l q =
     × Rest s.v s.a l.v_max l.a_max q
     × Shaped l.j_max q
     × Optimal s.v s.a l.v_max l.a_max l.j_max q
+    × Stopped s.v s.a l.j_max q
+    × FullJerk l.j_max q
 
 -- The speed limit is in [1e-6, 1e9). Velocity control does not read it, so a stop checks it itself.
 abbrev pub Limited : input-Limits → Type 0
@@ -60,14 +64,24 @@ Stops s l (Err TrajectoryDuration) =
     × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
         ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
 
+-- The size of this stop: the initial velocity with what the initial acceleration still adds to it, and the initial and
+-- the peak acceleration. Next to a high limit both can be tiny.
+abbrev pub own-speed : input-State → input-Limits → ℚ
+own-speed s l = abs (val s.v) ⊞ (val s.a ⊠ val s.a) / (nat 2 ⊠ val l.j_max)
+
+abbrev pub own-acceleration : input-State → sample-Trajectory → ℚ
+own-acceleration s tr = abs (val s.a) ⊞ abs (full (phase tr 0) (initial tr)).0
+
 -- From a state within the limits: |a| ≤ a_max and |v| ≤ v_max exactly, at every time and in every
 -- sample; a duration of at most v_max / a_max + 2 a_max / j, and 7000 s; and the end at rest to
--- within a few units in the last place of the limits.
+-- within a few units in the last place of the limits, and of the stop's own size.
 abbrev pub Exactly : input-State → input-Limits → sample-Trajectory → Type 0
 Exactly s l tr =
     Accelerates tr (value (to_bits l.a_max)) × Speeds tr (value (to_bits l.v_max))
     × Lasting tr (λ T. (T ≼ val l.v_max / val l.a_max ⊞ nat 2 ⊠ val l.a_max / val l.j_max) × (T ≼ nat 7000))
     × Ends-a tr Q0 (Residual (nat 22) (val l.a_max)) × Ends-v tr Q0 (Residual (nat 75) (val l.v_max))
+    × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val l.j_max)
+    × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
 
 -- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
 -- holds v = 0 and a = 0 from its end on.

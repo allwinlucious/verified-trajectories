@@ -18,6 +18,7 @@ MODES = ("together", "straight")
 L_LO, L_HI = 1e-6, 1e9
 T_HI = Q(7000)
 ETA = Q(1, 2**1070)
+SPECK = Q(1, 2**1035)
 FACTOR = 1 + 20 * U
 
 
@@ -46,6 +47,8 @@ def cases(n=4000, seed=1):
         [(1.0, 1.0, 1.0, 1.0), (-1.0, 1.0, 1.0, 1.0)],
         [(1.0, 1.0, 1.0, 1.0), (5e-324, 1.0, 1.0, 1.0)],
         [(1e-12, 1.0, 1.0, 1.0), (3e-12, 2.0, 2.0, 2.0)],
+        [(1e-8, 1.0, 1.0, 1.0)],
+        [(6e12, 9.9e8, 9.9e8, 9.9e8), (0.02, 1.0, 1.0, 1.0)],
         [(1.0, L_LO, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)],
         [(6999.0, 1.0, 1e3, 1e6), (1.0, 1.0, 1.0, 1.0)],
         [(7001.0, 1.0, 1e3, 1e6), (1.0, 1.0, 1.0, 1.0)],
@@ -113,8 +116,6 @@ def check_error(mode, axes, status):
 def check_answer(mode, axes, profiles):
     """Every guarantee of an answer, exactly."""
     require(len(profiles) == len(axes), "one profile per axis")
-    longest = max(abs(Q(axis[0])) for axis in axes)
-    short = Q("1.1e-8") + longest / 2**48
     durations = []
     for index, (axis, profile) in enumerate(zip(axes, profiles)):
         d, v, a, j = map(Q, axis)
@@ -128,16 +129,16 @@ def check_answer(mode, axes, profiles):
         require(k * d >= 0, where + "jerk against the distance")
         end = k * r * (r + h) * (2 * r + h + c)
         require(abs(end) <= abs(d), where + "passes the target")
-        require(abs(end - d) <= short, where + "misses the target")
+        require(abs(end - d) <= 17 * U * abs(d) + SPECK, where + "misses the target")
         duration = 4 * r + 2 * h + c
         require(duration <= T_HI * (1 + 2 * U) + ETA, where + "longer than 7000 s")
+        require(duration > 0 or d == 0, where + "stays still")
         durations.append(duration)
     if mode == "straight":
         require(len({tuple(profile[:3]) for profile in profiles}) == 1, "the times differ")
         problems = [line(axes)] if line(axes) else []
     else:
-        moving = [t for t, axis in zip(durations, axes) if t > 0]
-        require(all(t > 0 or abs(Q(axis[0])) <= short for t, axis in zip(durations, axes)), "an axis stays behind")
+        moving = [t for t in durations if t > 0]
         require(not moving or max(moving) <= (1 + 2 * U) * min(moving) + ETA, "no common duration")
         problems = [(abs(Q(d)), Q(v), Q(a), Q(j)) for d, v, a, j in axes if d != 0]
     slowest = max(durations)

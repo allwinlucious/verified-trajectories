@@ -9,7 +9,7 @@ binaries, see the [README](../README.md); for the statements side by side, [From
 | Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ |
 | Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ |
 | Position, jerk limit, rest to rest | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ |
-| Braking, from states with room to remove the acceleration | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ one axis |
+| Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the optimal stop | ✅ `Brake`, `BrakeN` | ✅ one axis |
 | Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ |
 | Position from any state, acceleration limit | three phases, with blocked intervals | ✅ `PositionState1D` | ✅ |
 | Position between moving states, jerk limit, zero end accelerations | seven phases | ✅ `PositionJerkState1D` | ✅ |
@@ -86,18 +86,17 @@ own `T*`.
 ## Braking
 
 [`Brake.lean`](../lean/Trajectories/Brake.lean), [`BrakeN.lean`](../lean/Trajectories/BrakeN.lean): the guarantee behind a
-protective stop. From any state `(v0, a0)` within the limits that also has `a0² ≤ 2 j (v_max − |v0|)`, room to bring
-the acceleration to zero before the velocity passes `v_max`, there is a stop that keeps velocity, acceleration
-and jerk within their limits at every instant, and takes at most
+protective stop. From **any** state `(v0, a0)` with `|v0| ≤ v_max`, `|a0| ≤ a_max` and `|v0 + a0|a0|/(2j)| ≤ v_max` there is
+a stop that keeps velocity, acceleration and jerk within their limits at every instant, and takes at most
 
 ```
 T_stop = v_max / a_max + 2 · a_max / j        e.g. 1 m/s, 10 m/s², 1000 m/s³  →  120 ms
 ```
 
-(`exists_stop`). The condition asks more than is needed when `a0` slows the axis down: such a state can have a stop and
-still [be refused](../spec/brake-1dof.md). The time-optimal stop exists: it is the least time for which the velocity change fits between the
+(`exists_stop`). The third condition is the speed once the acceleration is gone; without it there is no stop
+(`exists_stop_iff`). The time-optimal stop exists: it is the least time for which the velocity change fits between the
 two acceleration envelopes the jerk limit allows (`optimal_stop`). `n` axes all stop by the largest of their bounds
-(`all_stop`). Ruckig's stops stay under the bound, using up to 99.95 % of it.
+(`all_stop`). Ruckig's stops stay under the bound, up to within 0.0001 % of it.
 
 ## Blends through a corner
 

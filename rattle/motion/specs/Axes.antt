@@ -11,7 +11,7 @@ from Rattle.motion.specs use
     Ends-a, Ends-v, Ends-p-under, Wellformed, Timely, a-limit, v-limit, j-limit, a-target, v-target, p-target
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, Position, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
-from Rattle.multi_axis.specs use JointV, ProfileV, Longest, Straight, Together
+from Rattle.multi_axis.specs use Arrives, JointV, ProfileV, Longest, Straight, Together, mag as joint-mag
 from Rattle.multi_axis.types use solve-Error, InvalidInput as Bad, TrajectoryDuration as Long
 from std.Bool use cond
 from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -95,6 +95,19 @@ Safe D a tr =
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p-under tr (p-target i) (reach D)
     × Holds-exact i tr × Holds-target i tr × Wellformed tr × Timely tr
 
+-- How far from its own target a joint may end that moves m: 24·2^-53 m + 2^-1034. `reach` is measured against the
+-- longest distance, with 1.2e-8 on top, so a joint with a short move could stand still under it.
+abbrev pub own-reach : ℚ → ℚ
+own-reach m = (24 // (2 ^ 53)) ⊠ m ⊞ (1 // (2 ^ 1034))
+
+-- Every joint arrives, however short its move is: its profile, which takes no time only if there is nowhere to go, and
+-- its trajectory.
+abbrev pub Arrived : List axes-Axis → List JointV → List ProfileV → List sample-Trajectory → Type 0
+Arrived [] [] [] [] = ⊤
+Arrived (a ∷ as') (q ∷ qs) (p ∷ ps) (tr ∷ trs) =
+    (Arrives q p × Ends-p-under tr (p-target (alone a)) (own-reach (joint-mag q))) × Arrived as' qs ps trs
+Arrived _ _ _ _ = ⊥
+
 abbrev pub Rowed : List axes-Axis → List ProfileV → List sample-Trajectory → Type 0
 Rowed [] [] [] = ⊤
 Rowed (a ∷ as') (p ∷ ps) (tr ∷ trs) = Row a p tr × Rowed as' ps trs
@@ -108,7 +121,7 @@ Rows D _ _ _ = ⊥
 abbrev pub Planned : List axes-Axis → Bool → Result (List sample-Trajectory) input-Error → Type 1
 Planned as' line (Ok trs) =
     (qs : List JointV) × (ps : List ProfileV) × (D : ℚ)
-    × Asks as' qs × Solved line qs (Ok ps) × Longest qs D × Rows D as' ps trs
+    × Asks as' qs × Solved line qs (Ok ps) × Longest qs D × Rows D as' ps trs × Arrived as' qs ps trs
 Planned as' line (Err InvalidInput) =
     ◌⊎◌ {0, 1} (Unplaced as') ((qs : List JointV) × Asks as' qs × Solved line qs (Err Bad))
 Planned as' line (Err TrajectoryDuration) =

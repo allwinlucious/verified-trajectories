@@ -96,9 +96,9 @@ an independent check, through its public API. Speed on the same generated inputs
   `velocity_state` about the same. Ruckig's solver alone was likely faster than all four. The most general one now takes
   [4.4 to 7.0 µs a call](docs/general-solver-speed.md#done-enclosures-first), averaged over each kind of input on a cloud
   machine, down from 46 to 105 µs. The slowest input known takes 0.6 ms.
-- **Durations.** On [407,285 inputs](docs/ruckig-comparison.md) from the whole range that eight of the binaries accept,
+- **Durations.** On [409,270 inputs](docs/ruckig-comparison.md) from the whole range that eight of the binaries accept,
   extreme values included, none of their durations is off by more than 10⁻⁸ (relative, or in seconds below 1 s). Ruckig
-  gives no answer on 10,468 of them, a longer motion on 1,024 and a shorter one on 4,677, nearly all of which end within
+  gives no answer on 10,463 of them, a longer motion on 1,024 and a shorter one on 4,712, nearly all of which end within
   10⁻⁸ of the target instead of exactly on it. Three of the eight have been made faster since, with
   [identical output](docs/general-solver-speed.md#done-enclosures-first) on 152,090 test cases.
 - **Where Ruckig is more accurate:** the least accurate 1% of stop durations (a typical stop is closer to the optimum

@@ -111,10 +111,13 @@ own way, or all on a straight line. Each profile is returned as the trajectory o
 fails the comparison. Proved (`specs.Axes.Planned`): the answer is the one for these distances, and for every joint and
 every `t ≥ 0`, exact state and samples, `|a| ≤ a_max (1 + 5·2⁻⁵³)` and `|v| ≤ v_max (1 + 5·2⁻⁵³)`; `|a(t) − a(s)| ≤
 j_max (t − s)` before the end; the phases end at rest, under `1.2·10⁻⁸ + 2⁻⁴⁷ D` from the target, where `D` is the
-longest `|d|`; and after the end the samples are the target, at rest. `sample` and `duration` accept the words of every
-returned trajectory. The least time is proved for the rounded distances, not for the exact ones. The C function refuses
-a `count` outside 1 to 32 and a `line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint
-from the front of its output and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
+longest `|d|`, and under `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` from it for its own `d`, so that no joint is left standing however short
+its move is; a joint takes 0 s only if its `|d|` is at most `2⁻¹⁰³³`, where the least jerk of a long move can round to 0
+(its profile in [multi-axis-rest.md](multi-axis-rest.md) then still has phases, with jerk 0); and after the end the
+samples are the target, at rest. `sample` and `duration` accept the words of every returned trajectory. The least time
+is proved for the rounded distances, not for the exact ones. The C function refuses a `count` outside 1 to 32 and a
+`line` other than 0 and 1; otherwise it gives this answer, one trajectory for each joint from the front of its output
+and zeros after them (`AxesCall`, in [`rattle/ffi/specs`](../rattle/ffi/specs/Axes.antt)).
 
 **What is not proved yet:**
 
@@ -186,12 +189,13 @@ the next `update` plans from the current state of its input, whatever that is. T
   (beyond the tolerance `τ`) and a stop of more than `7e3` s.
 - A `stop` during a stop plans again, from the state reached.
 
-**Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `a² ≤ 2 j_max (v_max − |v|)`, all
+**Which stop.** From a state within the limits (`|v| ≤ v_max`, `|a| ≤ a_max`, `|v + a|a|/(2 j_max)| ≤ v_max`, all
 limits finite) it is the least-time stop of [brake-1dof.md](brake-1dof.md). From any other state, and without a jerk
 limit, it is the fastest change to `v = 0, a = 0` in velocity control, which does not bound the speed. An axis that is
 still speeding up then passes `v_max` on any stop: its speed peaks at `|v| + a²/(2 j_max)` at least. The last condition
-holds with equality on the way into and out of a cruise at `v_max`, so there rounding decides which of the two
-answers. The position where the axis comes to rest is a result, not a target. The same stop is there without a
+holds with equality on the way into a cruise at `v_max`, so there rounding decides which of the two answers. On the
+way out of one the axis slows down already, and the least-time stop answers. (Until 2026-12-24 the condition was
+`a² ≤ 2 j_max (v_max − |v|)`, which left those states to velocity control.) The position where the axis comes to rest is a result, not a target. The same stop is there without a
 controller: `motion::stop::stop`, `motion_stop`, `motion.stop`.
 
 **What is proved** (the contracts in [`rattle/controller/specs`](../rattle/controller/specs/Lib.antt)). No input and no
@@ -216,8 +220,11 @@ controller of zero bytes is refused by `update` and `stop`.
   state within the limits, `|a| ≤ a_max` and `|v| ≤ v_max` hold exactly, with no room, at every time and in every
   sample; the change of `a` keeps `j_max` until the end; the stop is the shortest that the limits allow, up to the
   rounding stated in [brake-1dof.md](brake-1dof.md); it takes at most `v_max/a_max + 2 a_max/j_max`; and where its
-  phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. From then
-  on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
+  phases end, `|a| ≤ 22·2⁻⁵³ a_max + 2⁻¹⁰⁷³ max(1, a_max)` and `|v| ≤ 75·2⁻⁵³ v_max + 2⁻¹⁰⁷³ max(1, v_max)`. The same
+  errors are also bounded by the stop itself, so that a slow axis next to a high limit is braked too:
+  `|a| ≤ 12·2⁻⁵³ (|a0| + |a1|) + 2⁻¹⁰⁷³ j_max` with `a1` the acceleration after the first phase, and
+  `|v| ≤ 75·2⁻⁵³ (|v0| + a0²/(2 j_max)) + 2⁻¹⁰⁷³`; and the stop ramps at the full `j_max`, holds, and ramps back at full
+  `j_max`, unless it takes no time. From then on the samples read exactly zero for both. From another state it keeps what `plan` promises in velocity control.
 - **The loop without new input** (`specs.Loop`, `specs.One-motion`, proof obligation 3 below). Take any number of calls
   that each answer, of which the first plans and every later one gets the input that the controller expects. Then there
   is one plan for the first input, and the answers are its samples at `δ, 2δ, 3δ, …`, with `finished` exactly from the
@@ -364,11 +371,13 @@ contract differs from the text above and from *What a calculation reports* in th
   with the greatest speed `u` of **the motion itself**, and the `c` of the solver's published tolerance: `4·2⁻⁵²` for
   `position_state`, `2⁻⁴³` for `position_jerk_general`, `8·2⁻⁵²` for `position_jerk_state`. From rest to rest the
   solvers publish a part of the distance instead, `8·2⁻⁵³` (`position_jerk`) and `12·2⁻⁵³` (`position`); `c` is half
-  of that, because `u T` is at most twice the distance of such a motion. The solvers that publish `c · v · T` take the
-  speed **limit** for `v`. That is wrong here: under a limit of `10⁹` it lets a motion that stands still count as one
-  that ends on a target far from it. For the same reason there is no absolute part (the solvers have one, for example
-  `10⁻⁸`). So the rule is not wider than the solver's own for a motion within its limits. It is not proved that every
-  planned motion meets it; 11,624 planned moves from `10⁻¹²` to `10³` long, under limits up to `10⁹`, all did
+  of that, because `u T` is at most twice the distance of such a motion. `u` is not the speed **limit**, although several
+  contracts of the solvers have a clause with it: under a limit of `10⁹` that lets a motion that stands still count as
+  one that ends on a target far from it. The clauses found by attack on 2026-12-24 (`Arrives`, `Paced`, `Exact`) speak of the
+  motion's own speeds too. For the same reason there is no absolute part (the solvers have one, `10⁻⁸` or an
+  underflow term). It is not proved that every planned motion meets the rule: `motion` does not hand these clauses on,
+  and `Paced` adds up speeds instead of taking the greatest. 11,624 planned moves from `10⁻¹²` to `10³` long, under limits
+  up to `10⁹`, all did
   (2026-12-24). If one ends further from `pf`, the answer is that it is never there, which is true. (Until 2026-12-24 the
   rule did not look at the distance at all: forged words that take no time from `p0 ≠ pf` were "at `pf`" at `0`, where
   `sample` gives `p0`.)

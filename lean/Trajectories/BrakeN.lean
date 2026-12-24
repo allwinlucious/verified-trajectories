@@ -94,7 +94,7 @@ variable {n : ℕ}
 are at rest by the largest of their bounds. -/
 theorem all_stop [NeZero n] (v0 a0 vMax aMax j : Fin n → ℝ) (hv : ∀ i, 0 < vMax i) (ha : ∀ i, 0 < aMax i)
     (hj : ∀ i, 0 < j i) (hv0 : ∀ i, |v0 i| ≤ vMax i) (ha0 : ∀ i, |a0 i| ≤ aMax i)
-    (hstate : ∀ i, a0 i ^ 2 ≤ 2 * j i * (vMax i - |v0 i|)) :
+    (hstate : ∀ i, |v0 i + a0 i * |a0 i| / (2 * j i)| ≤ vMax i) :
     ∃ a : Fin n → ℝ → ℝ, ∀ i, Brake.Stops (v0 i) (a0 i) (vMax i) (aMax i) (j i)
       (Finset.univ.sup' Finset.univ_nonempty fun k => vMax k / aMax k + 2 * aMax k / j k) (a i) := by
   have hstop (i : Fin n) := Brake.exists_stop (hv i) (ha i) (hj i) (hv0 i) (ha0 i) (hstate i)

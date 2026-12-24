@@ -37,8 +37,8 @@ and relative bounds. [`scurve`](../rattle/scurve/NOTES.md) (jerk-limited velocit
 spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise.
 [`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits
-and with `a0² ≤ 2 j (v_max − |v0|)`, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
+[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: every finite state from which a stop within the
+limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds.
@@ -89,29 +89,30 @@ parts are rounded up.
 
 ## How close to the target
 
-The duration bounds above are relative to the least time. What the contracts say about where the motion ends is looser,
-and mostly scaled by the limits, not by the size of the move. `T` is the duration, `v_max` and `a_max` the limits. Where
-"plus underflow" stands, a term near the smallest binary64 numbers is left out.
+The duration bounds above are relative to the least time. This is what the contracts say about where the motion ends. `T` is
+the duration, `v_max` and `a_max` the limits. Where "plus underflow" stands, a term near the smallest binary64 numbers is left
+out. Most contracts bound the end twice: relative to the limits, and relative to the move itself. The second one matters for
+a small move, because the first alone would also permit an answer that does not move.
 
-| Solver | The end, as the contract states it |
-|---|---|
-| `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` |
-| `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` |
-| `scurve` | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰` |
-| `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` |
-| `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow |
-| `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` |
-| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` |
-| `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow |
-| `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact |
-| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact |
-| `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance |
+| Solver | The end, relative to the limits or a fixed length | The end, relative to the move itself |
+|---|---|---|
+| `velocity` | `\|v0 + a·t − vf\|`, computed in binary64, below `max(1e-8, 8·2⁻⁵³·max(\|v0\|, \|vf\|))` | speed within `3·2⁻⁵³·\|vf − v0\| + 2⁻¹⁰⁰` |
+| `position` | distance within `max(2⁻⁶⁴, 12·2⁻⁵³·D)` | none |
+| `scurve` | none | speed within `2⁻⁴⁹·\|vf − v0\| + 2⁻⁹⁰⁰`; for a smaller change `full`, `paced` and `measured` say that it moves |
+| `position_jerk` | distance within `max(1e-8, 8·2⁻⁵³·D)` | distance within `8·2⁻⁵³·D`, at the full jerk |
+| `brake` | speed within `75·2⁻⁵³·v_max` and acceleration within `22·2⁻⁵³·a_max` of rest, plus underflow | speed within `75·2⁻⁵³·(\|v0\| + a0²/2j)`, plus underflow |
+| `velocity_state` | speed within `4·2⁻⁵²·a_max·T`, plus underflow; acceleration within `2⁻⁵¹·a_max` | the phase times are those of a fastest motion that ends exactly on the target, each rounded down |
+| `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
+| `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
+| `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
+| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | none |
+| `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
-So for a small move these allowances can be larger than the move, and then the contract permits an answer that does not
-get any closer to the target: for `velocity` with a speed change below `1e-8`, for `position` with `D` below `2⁻⁶⁴`, for
-`position_jerk` with `D` below `1e-8`, for a `multi_axis` axis within its allowance, and for the four solvers of moving
-states, `fixed_duration` and `moving_axes` when the move is small beside limit times duration. The [tests](reproduce.md)
-check the returned answers, which is evidence, not proof.
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`, and
+for `fixed_duration` and `moving_axes` when the move is small beside limit times duration. In the library, `plan_axes` and
+`stop` pass the bounds of the last column on; `plan` states its ends as in the middle column. Wrong programs that met the
+contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
+returned answers, which is evidence, not proof.
 
 ## One contract in words: velocity control
 
