@@ -18,7 +18,7 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "ffi")
+OVER = ("motion", "controller", "ffi")
 
 
 class Lock(unittest.TestCase):
@@ -85,7 +85,7 @@ class Lock(unittest.TestCase):
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
                           "ramps", "position_state", "velocity_state", "position_jerk_state", "position_jerk_general",
-                          "fixed_duration", "moving_axes", "recovery", *OVER)
+                          "fixed_duration", "moving_axes", "multi_axis", "recovery", *OVER)
 
     def test_edited_model(self):
         self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")
