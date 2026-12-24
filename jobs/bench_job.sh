@@ -10,6 +10,9 @@
 # for the spec tests). When Rattle is present in build/, always builds fresh binaries into build/bench-bins
 # and never writes into a user-supplied BIN_DIR.
 #
+# position_jerk_general and multi_axis are not measured here: tools/benchmark.py has no cases for them. Their times are
+# in docs/general-solver-speed.md and rattle/multi_axis/NOTES.md.
+#
 # Outputs:
 #   build/benchmark-native.json  (structured timings, startup, counts, and binary sha256s)
 #   build/benchmark-native.md    (host metadata, Ruckig commit, and markdown tables)

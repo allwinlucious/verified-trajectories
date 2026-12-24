@@ -74,7 +74,7 @@ rattle/
   apps/
     motion_cli/   one text program over `motion`, for the checkers (replaces the nine main.rt)
     motion_loop/  verified control loop calling C++
-  ffi/        C ABI shim (unproved build)
+  ffi/        C ABI shim (proved: each function gives the library's answer)
 include/motion.h, include/motion.hpp
 python/motion/
 ```
@@ -135,11 +135,11 @@ Contracts to prove on the public functions, none of which exist yet:
 | Route | Proved | Trusted |
 |---|---|---|
 | **Verified program** (`motion_loop`): `main` calls `motion`, then C++ | Theorem and verdict on the program's MIR: it keeps `main`'s contract, and every call meets its `requires` | Rattle front end, compiler, backend, link, adapters, runtime, libc; the C++ code; its contracts as printed axioms; the machine and Linux |
-| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the shim, the header, the wrapper, and the caller: valid pointers, unmodified structs, round-to-nearest, no calls from signal handlers |
+| **Imported library** (C++ or Python loads the `.so`) | The contracts of `motion` and below, about MIR, checked by building them as proved crates. **No verdict on the `.so`** | All of the above, plus the whole `rattle_join` step, the header, the wrapper, and the caller: valid pointers, outputs apart from inputs, unmodified structs, round-to-nearest, no calls from signal handlers |
 | **Test program** (`motion_cli`) | Verdict on the program | Also that text parsing and printing mean what the checkers think |
 
-`ffi/` must be `proved = False`, and `rattle_join` checks no proof. So CI must build `//motion` proved as a target of
-its own; building the `.so` alone would check nothing.
+`rattle_join` checks no proof. So CI must build `//motion` and `//ffi:motion_ffi` proved as targets of
+their own; building the `.so` alone would check nothing.
 
 The verified program is only as strong as what it must prove at the C++ boundary. Give the outgoing function a
 `requires`:

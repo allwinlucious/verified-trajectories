@@ -1,13 +1,22 @@
 /* The C interface of the motion library: one joint, planned and sampled. It can be included
- * from C and C++. The behaviour is specified in spec/library-and-online-loop.md, whose section
- * "The first version" says what is proved and what is not.
+ * from C (C99 or later) and C++. The behaviour is specified in spec/library-and-online-loop.md,
+ * whose section "The first version" says what is proved and what is not.
  *
  * The library computes with the structs that are passed to it and keeps nothing between
- * calls. A pointer must be null or point to a whole struct of its type. */
+ * calls. The library cannot check these rules for its pointers, and breaking one is undefined:
+ *   - A pointer is null, which is refused, or points to a whole, aligned value of its type.
+ *   - What a const pointer points to is initialized. An output need not be.
+ *   - The output of a call does not overlap its input. */
 #ifndef MOTION_H
 #define MOTION_H
 
 #include <stdint.h>
+
+#ifdef __cplusplus
+#define MOTION_RESTRICT __restrict
+#else
+#define MOTION_RESTRICT restrict
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,12 +35,19 @@ typedef struct {
     double p, v, a;
 } motion_state;
 
-/* Positive limits, in [1e-6, 1e9). j_max = INFINITY means no jerk limit, and then
- * target.a must be 0 and current.a is not used. */
+/* Positive limits, in [1e-6, 1e9). MOTION_VELOCITY does not read v_max. j_max = INFINITY means
+ * no jerk limit, and then target.a must be 0 and current.a is not used. */
 typedef struct {
     double v_max, a_max, j_max;
 } motion_limits;
 
+/* Every value that is read must be finite, except j_max. MOTION_VELOCITY does not read target.p.
+ * |target.a| must be at most a_max and, in position control, |target.v| at most v_max. The
+ * current state may pass a limit by a relative 1e-12. In position control with a jerk limit,
+ * the speeds at which the acceleration can be 0 must be within v_max too:
+ *     |v + a |a| / (2 j_max)| <= v_max   for the current state (the same 1e-12 is allowed)
+ *     |v - a |a| / (2 j_max)| <= v_max   for the target
+ * Anything else is MOTION_INVALID_INPUT. */
 typedef struct {
     uint32_t control;
     motion_state current, target;
@@ -48,14 +64,17 @@ typedef struct {
  * input answers, under its proved contract. It is proved that what motion_sample returns for
  * the answered motion stays within the limits and ends on the target, within stated bounds:
  * "The first version" in spec/library-and-online-loop.md. */
-uint32_t motion_plan(const motion_input *input, motion_trajectory *out);
+uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
 
 /* The position, velocity and acceleration at the time t >= 0, each rounded toward zero.
- * After the end of the motion the target velocity and acceleration are held. */
-uint32_t motion_sample(const motion_trajectory *trajectory, double t, motion_state *out);
+ * After the end of the motion, for t > 0, the target acceleration is held; if it is 0, so is the
+ * target velocity. A motion of duration 0 still gives the current state at t = 0. */
+uint32_t motion_sample(const motion_trajectory *MOTION_RESTRICT trajectory, double t,
+                       motion_state *MOTION_RESTRICT out);
 
 /* The duration of the motion in seconds, rounded toward zero. */
-uint32_t motion_duration(const motion_trajectory *trajectory, double *seconds);
+uint32_t motion_duration(const motion_trajectory *MOTION_RESTRICT trajectory,
+                         double *MOTION_RESTRICT seconds);
 
 #ifdef __cplusplus
 }

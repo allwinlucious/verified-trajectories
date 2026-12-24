@@ -74,7 +74,7 @@ built](../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks
 
 | Model | Source | Licence |
 |---|---|---|
-| Rail, two-joint arm, gantry | written for this repository | MIT, like the repository |
+| Rail, two-joint arm, gantry | written for this repository | [PolyForm Noncommercial](../LICENSE), like the repository |
 | Franka Emika Panda | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/franka_emika_panda) | Apache-2.0 |
 | Unitree G1 | [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/a1fdbbd299fac0ac63c22b273f7eda270aed728b/unitree_g1) | BSD-3-Clause |
 

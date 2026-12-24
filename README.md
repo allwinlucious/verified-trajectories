@@ -145,6 +145,21 @@ The library's contract covers the samples too: in position control they keep the
 motion ends, up to 2 parts in 10¹², and the motion ends on the target within a stated tolerance
 ([what is proved](docs/library.md#what-is-proved)).
 
+**What is proved** about every motion that `plan` returns (the `safe` contract of
+[`plan`](rattle/motion/src/plan.rt), spelled out in [`specs.Safe`](rattle/motion/specs/Lib.antt)), for every time and
+for what `sample` returns, rounding included:
+
+- `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
+  holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
+- With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
+- The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
+  returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
+  target position.
+
+Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
+rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
+[Build and use the library](docs/library.md).
+
 ## AI agents wrote it. Proof checkers judge it.
 
 AI agents proved the math, wrote the programs in [Rattle](https://github.com/anthropics/rattle) and proved them against
@@ -174,13 +189,15 @@ Nine solvers for **one joint**:
 | move, between moving states | [`position_state`](rattle/position_state/) (from any state) | [`position_jerk_general`](rattle/position_jerk_general/) (from any state), [`position_jerk_state`](rattle/position_jerk_state/) (zero end accelerations) |
 | emergency stop | | [`brake`](rattle/brake/) |
 
-A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest so that they finish
-together, to within rounding: each on its own path, or all on a straight line in joint space, where "fastest" means the
-fastest on that line. All ten take limits of magnitude from `1e-6` to below `1e9` and finite inputs; a least time
-above `7000 s` is refused, within a rounding band of about `1.6e-12 s` at that edge (some moves just under `7000 s`
-can be refused, and some returned durations can pass it). Anything else outside the input range gets an error.
-`velocity`, `position` and `scurve` also accept a requested duration from `1e-9` to `7000 s` and return `none` (not an
-error) when no motion fits it.
+A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits so
+that they finish together, to within rounding: each on its own path, or all on a straight line in joint space with the
+same phase times, where "fastest" means the fastest on that line. On its own path, proved durations agree within a
+factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly (an axis with almost no way to go may stay still). All ten take limits
+of magnitude from `1e-6` to below `1e9` and finite inputs; a least time above `7000 s` is refused, within a rounding
+band of about `1.6e-12 s` at that edge (some moves just under `7000 s` can be refused, and some returned durations
+can pass it). Anything else outside the input range gets an error. `velocity`, `position` and `scurve` also accept a
+requested duration from `1e-9` to `7000 s` and return `none` (not an error) when no motion fits it. Each spec's
+status paragraph says what its binary's proof covers.
 
 ## What is missing, and what is slower
 
@@ -223,7 +240,10 @@ Not the agents, and not the proofs: checkers read those. You do have to trust
 - the **step from Lean to AnTT**, Rattle's proof language, where the theorems are restated by hand and proved again;
 - the **tools**: Lean's kernel, and Rattle, a research preview;
 - the **code around the solvers**: text input and output, and for the library
-  [the parts that join and wrap it](docs/library.md#what-no-proof-covers).
+  [the parts that join and wrap it](docs/library.md#what-no-proof-covers): the step that joins the proved crates, the
+  [C functions](rattle/ffi/src/lib.rt) among them, into `libmotion.so` (`rattle_join`), the hand-written
+  [header](include/motion.h) and [Python wrapper](python/motion/__init__.py), and the pointers and structs a caller
+  passes in.
 
 [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what else is assumed.
 
