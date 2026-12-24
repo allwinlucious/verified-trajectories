@@ -2,6 +2,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::jump::{closes, jumps, saves, scale};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -19,13 +20,109 @@ fn peak(b: &D, c: &D) -> D
     if at_most(b, c) { plus(c, &constant(0, 0)) } else { plus(b, &constant(0, 0)) }
 }
 
+// The least change by exactly d, for inputs that are already checked. The words `from` and `to`, whose
+// difference d is near, are only for the unproved guesses.
+#[total]
+fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 3222) × (specs.Bounds a0 af a j) }
+    ensures fits { specs.Exactly d.now.0 a0 af a j result }
+    ensures exact { specs.ExactAt d.now.0 a0 af a j result }
+    ensures pinned { specs.PinnedAt d.now.0 a0 af a j result }
+{
+    let b = decode(a0);
+    let c = decode(af);
+    let vmax = decode(a);
+    let accel = decode(j);
+    let m = peak(&b, &c);
+    let half = times(&constant(1, 1), &plus(&times(&b, &b), &times(&c, &c)));
+    let change = times(&accel, d);
+    let q = plus(&half, &change);
+    if at_most(&times(&m, &m), &q) {
+        match ramps::motion::solve(&b, &c, &vmax, &accel, &m, &q, (a0, af, from, to, a, j, false)) {
+            Some(p) => Ok((p.0, p.1, p.2, false)),
+            None => Err(Error::TrajectoryDuration),
+        }
+    } else {
+        let x = minus(b);
+        let y = minus(c);
+        let n = peak(&x, &y);
+        match ramps::motion::solve(&x, &y, &vmax, &accel, &n, &sub(&half, &change), (a0, af, from, to, a, j, true)) {
+            Some(p) => Ok((p.0, p.1, p.2, true)),
+            None => Err(Error::TrajectoryDuration),
+        }
+    }
+}
+
+// The time that an answer may not come near: its own, or 7000 s when there is none.
+#[total]
+fn bound(p: Result<(u64, u64, u64, bool), Error>) -> D
+    ensures { specs.Bound p result.0 }
+    ensures size { result.1 ≤ 4000 }
+{
+    match p {
+        Ok(q) => plus(&plus(&decode(q.0), &decode(q.1)), &decode(q.2)),
+        Err(_) => constant(7000, 0),
+    }
+}
+
+// The answer p, or the one for the number of the word n, which is where the direct ramp ends, rounded away from 0. It
+// has to end within the tolerance of d, and the least time has to jump between n and the word below it, as between n and d.
+#[total]
+fn nearby<level l>(d: &D, from: u64, to: u64, n: u64, a0: u64, af: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
+    requires fits { specs.Exactly d.now.0 a0 af a j p }
+    requires exact { specs.ExactAt d.now.0 a0 af a j p }
+    requires pinned { specs.PinnedAt d.now.0 a0 af a j p }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+{
+    if n == 0 {
+        return p;
+    }
+    let e = decode(n);
+    let x = decode(n - 1);
+    if !jumps(&x, &e, &decode(a0), &decode(af), &decode(j)) {
+        return p;
+    }
+    match exactly(&e, 0, n, a0, af, a, j) {
+        Ok(q) => {
+            let rate = if q.3 { minus(decode(j)) } else { decode(j) };
+            let phases = (q.0, q.1, q.2);
+            if saves(phases, &bound(p))
+                && closes(d, &e, &decode(a0), &decode(af), &decode(a), &decode(j), &rate, &scale(from, to), phases)
+                && saves(phases, &bound(exactly(&x, 0, n - 1, a0, af, a, j)))
+            { Ok(q) } else { p }
+        }
+        Err(_) => p,
+    }
+}
+
+// The fastest change by exactly d, for inputs that are already checked, up to the tolerance at a jump.
+#[total]
+fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds a0 af a j) }
+    ensures fits { specs.Between (specs.scale from to) d.now.0 a0 af a j result }
+    ensures exact { specs.WordsAt (specs.scale from to) d.now.0 a0 af a j result }
+{
+    let p = exactly(d, from, to, a0, af, a, j);
+    // Unproved: only whether to look for another answer, and where.
+    let ramp = ramps::guess::aside(a0, af, ramps::guess::change(from, to), from, to, j);
+    if ramp == 0 { p } else { nearby(d, from, to, ramps::jump::ramp_word(a0, af, j, ramp), a0, af, a, j, p) }
+}
+
+
 #[total]
 pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
     ensures optimal { specs.Answer v0 a0 vf af a j result }
     ensures exact { specs.Exact v0 a0 vf af a j result }
-    ensures pinned { specs.Pinned v0 a0 vf af a j result }
 {
     if !finite(v0) {
         return Err(Error::InvalidInput);
@@ -57,27 +154,5 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     if !within(af, a) {
         return Err(Error::InvalidInput);
     }
-    let b = decode(a0);
-    let c = decode(af);
-    let cap = decode(a);
-    let jerk = decode(j);
-    let d = sub(&decode(vf), &decode(v0));
-    let m = peak(&b, &c);
-    let half = times(&constant(1, 1), &plus(&times(&b, &b), &times(&c, &c)));
-    let change = times(&jerk, &d);
-    let q = plus(&half, &change);
-    if at_most(&times(&m, &m), &q) {
-        match ramps::motion::solve(&b, &c, &cap, &jerk, &m, &q, (a0, af, v0, vf, a, j, false)) {
-            Some(p) => Ok((p.0, p.1, p.2, false)),
-            None => Err(Error::TrajectoryDuration),
-        }
-    } else {
-        let x = minus(b);
-        let y = minus(c);
-        let n = peak(&x, &y);
-        match ramps::motion::solve(&x, &y, &cap, &jerk, &n, &sub(&half, &change), (a0, af, v0, vf, a, j, true)) {
-            Some(p) => Ok((p.0, p.1, p.2, true)),
-            None => Err(Error::TrajectoryDuration),
-        }
-    }
+    between(&sub(&decode(vf), &decode(v0)), v0, vf, a0, af, a, j)
 }

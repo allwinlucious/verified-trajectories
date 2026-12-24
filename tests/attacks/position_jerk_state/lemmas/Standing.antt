@@ -1,0 +1,60 @@
+-- Two ramps of half a second each way take as long as going on for 2 s: `Fastest` sees only the time.
+use Rattle.position_jerk_state.specs as S
+from Rattle.position_jerk_state.specs use F, Profile, value
+from Rattle.position_jerk_state.specs.Motion use Optimal
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, to_≡, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Bool use Bool, false
+from std.Logic use inl, inr
+from std.Path use ap, subst, ◌≡◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌
+from native.Rat use leb→≤, ≤_antisymm as q_antisymm
+
+abbrev pub half : ℕ
+half = 4602678819172646912
+
+abbrev pub two : ℕ
+two = 4611686018427387904
+
+half_is : value half ≡ 1 // 2
+unfolding Q.leb ◌//◌
+half_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+pub two_is : value two ≡ 2 // 1
+unfolding Q.leb ◌//◌
+two_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+pub zero_is : value 0 ≡ Q.𝟘
+unfolding Q.leb ◌//◌
+zero_is = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+abbrev pub standing : Profile
+standing = (0, 0, two, 0, 0, false)
+
+abbrev time : (ℕ × ℕ × ℕ × ℕ × ℕ) → ℝ
+time (r1, h1, c, r2, h2) = F r1 + F r1 + F h1 + F c + F r2 + F r2 + F h2
+
+same : time (half, 0, 0, half, 0) ≡ time (0, 0, two, 0, 0)
+same =
+    let eh : F half ≡ rat (1 // 2) = ap rat half_is in
+    let et : F two ≡ rat (2 // 1) = ap rat two_is in
+    let ez : F 0 ≡ 𝟘 = ap rat zero_is in
+    to_≡ (lin (of_≡ eh & of_≡ ez & of_≡ et) (reify atom) unfold follows in tt)
+
+spans : S.total half 0 0 half 0 ≡ S.total 0 0 two 0 0
+unfolding Q.leb ◌//◌ Q.◌+◌
+spans = q_antisymm _ _ (leb→≤ _ _ tt) (leb→≤ _ _ tt)
+
+-- `Fastest` looks only at the total time, which is the same: of a motion for d, or of one for a displacement aside.
+pub other_way : (o : ℚ) (d v0 vf v a j : ℕ) (m : Bool)
+    → S.Fastest o d v0 vf v a j (half, 0, 0, half, 0, m) → S.Fastest o d v0 vf v a j standing
+other_way o d v0 vf v a j m (inl own) = inl (subst (Optimal (F d) (F v0) (F vf) (F v) (F a) (F j)) same own)
+other_way o d v0 vf v a j m (inr (e, (jump, near, (room, most, over, under), slow, (n, x, is, beside, there, high)), least)) =
+    let keep : (z : ℚ) → S.Slower z v0 vf v a j (half, 0, 0, half, 0, m) → S.Slower z v0 vf v a j standing =
+      λ z slow u path. subst (λ t. t + t * rat (1 // (2 ^ 10)) ≤ u) same (slow u path) in
+    inr (e, (jump, near, (room, subst (λ t. S.Room (value v) t room) spans most, over, under), keep _ slow, (n, x, is, beside, there, keep _ high)),
+      subst (Optimal (rat e) (F v0) (F vf) (F v) (F a) (F j)) same least)

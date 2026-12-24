@@ -1,15 +1,17 @@
--- The contract leaves one answer. Whatever a program returns for an input, if its result meets `Answer` and
--- `Pinned`, it is the same sign, the same three words or the same error as any other result that does. So every
+-- The contract leaves one answer for each velocity change e that it may stand for: d itself, or next to a jump of the least
+-- time one aside, within the end tolerance. Whatever a program returns, if its result meets the contract for e
+-- (`Meets`), it is the same sign, the same three words or the same error as any other result that does. So every
 -- wrong answer is refused, on every input: another one of two exact motions, a slower motion, a wrong sign,
 -- swapped phases, a limit ignored, a refusal without reason, an answer to invalid input.
 from Rattle.velocity_state.specs use
-    Answer, Bracket, Chosen, Half, High, Limit, Low, Max, Picked, Pinned, Profile, top, value
+    Answer, Bounds, Bracket, Chosen, Exact, Half, High, Limit, Low, Max, Picked, PinnedAt, Profile, RefusedAt, top, value
+from Rattle.attack_velocity_state.specs use Meets, MeetsAt, Single, Stands
 from Rattle.velocity_state.specs.Motion use Changes, TooLong
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
 from RattleGenerated.Prelude use
-    Bool, cond, Err, false, leb, ltb, Ok, Result, true, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
+    Lift, Bool, cond, Err, false, leb, ltb, Ok, Result, true, ◌/◌, ◌+◌ as ◌⊕◌, ◌-◌ as ◌∸◌, ◌*◌ as ◌⊗◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
 from RattleFloats.Proofs.Fractions use add-//, //_mono, //_same
-from RattleFloats.Proofs.Real use ≤_trans
+from RattleFloats.Proofs.Real use rat-sub, ≤_trans
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use pow_pos
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
@@ -145,21 +147,42 @@ same_row b c a j w p r j0 ja (m, x, u) (n, y, v) =
 positive : (x : ℕ) → Limit x → Q.𝟘 ≼ value x
 positive x (low, _) = lin low (reify atom) unfold follows in tt
 
-pub only : (v0 a0 vf af a j : ℕ) (r s : Result Profile check-Error)
-    → Answer v0 a0 vf af a j r → Pinned v0 a0 vf af a j r
-    → Answer v0 a0 vf af a j s → Pinned v0 a0 vf af a j s → r ≡ s
-only v0 a0 vf af a j (Ok p) (Ok q) (ok, _, _) x _ y =
+-- Near 7000 s too: the moves refused are exactly those whose least time is above 7000 s, and none of them is called
+-- invalid.
+pub only_at : (e : ℚ) (v0 vf a j : ℕ) (r s : Result Profile check-Error) → Bounds v0 vf a j
+    → MeetsAt e v0 vf a j r → MeetsAt e v0 vf a j s → r ≡ s
+only_at e v0 vf a j (Ok p) (Ok q) ok (_, x) (_, y) =
     let a1 = positive a ok.0 in
     let j1 = positive j ok.1 in
-    ap Ok (same_row (value a0) (value af) (value a) (value j) (value j ⊠ (value vf ⊟ value v0)) p q j1 (lin (a1 ✕ j1) (reify atom) unfold follows in tt) x y)
-only v0 a0 vf af a j (Ok p) (Err InvalidInput) (ok, _, _) _ bad _ = absurd (bad.lower ok)
-only v0 a0 vf af a j (Err InvalidInput) (Ok p) bad _ (ok, _, _) _ = absurd (bad.lower ok)
-only v0 a0 vf af a j (Ok p) (Err TrajectoryDuration) (_, _, fast) _ (_, long) _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
-only v0 a0 vf af a j (Err TrajectoryDuration) (Ok p) (_, long) _ (_, _, fast) _ = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
-only v0 a0 vf af a j (Err InvalidInput) (Err InvalidInput) _ _ _ _ = refl
-only v0 a0 vf af a j (Err TrajectoryDuration) (Err TrajectoryDuration) _ _ _ _ = refl
-only v0 a0 vf af a j (Err InvalidInput) (Err TrajectoryDuration) bad _ (ok, _) _ = absurd (bad.lower ok)
-only v0 a0 vf af a j (Err TrajectoryDuration) (Err InvalidInput) (ok, _) _ bad _ = absurd (bad.lower ok)
+    ap Ok (same_row (value v0) (value vf) (value a) (value j) (value j ⊠ e) p q j1 (lin (a1 ✕ j1) (reify atom) unfold follows in tt) x y)
+only_at e v0 vf a j (Err InvalidInput) s ok bad _ = absurd bad.lower
+only_at e v0 vf a j (Ok p) (Err InvalidInput) ok _ bad = absurd bad.lower
+only_at e v0 vf a j (Err TrajectoryDuration) (Err InvalidInput) ok _ bad = absurd bad.lower
+only_at e v0 vf a j (Ok p) (Err TrajectoryDuration) ok (fast, _) long = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only_at e v0 vf a j (Err TrajectoryDuration) (Ok p) ok long (fast, _) = absurd (long.2 (≤_trans _ _ _ (long.1.1 _ fast.1.0) fast.2))
+only_at e v0 vf a j (Err TrajectoryDuration) (Err TrajectoryDuration) ok _ _ = refl
+
+pub only : (e : ℚ) (v0 a0 vf af a j : ℕ) (r s : Result Profile check-Error) → Meets e v0 a0 vf af a j r → Meets e v0 a0 vf af a j s → r ≡ s
+only e v0 a0 vf af a j (Err InvalidInput) (Err InvalidInput) _ _ = refl
+only e v0 a0 vf af a j (Ok p) (Ok q) (ok, m) (_, n) = only_at e a0 af a j (Ok p) (Ok q) (ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7) m n
+only e v0 a0 vf af a j (Ok p) (Err TrajectoryDuration) (ok, m) (_, n) = only_at e a0 af a j (Ok p) (Err TrajectoryDuration) (ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7) m n
+only e v0 a0 vf af a j (Err TrajectoryDuration) (Ok q) (ok, m) (_, n) = only_at e a0 af a j (Err TrajectoryDuration) (Ok q) (ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7) m n
+only e v0 a0 vf af a j (Err TrajectoryDuration) (Err TrajectoryDuration) (ok, m) (_, n) = only_at e a0 af a j (Err TrajectoryDuration) (Err TrajectoryDuration) (ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, ok.7) m n
+only e v0 a0 vf af a j (Ok p) (Err InvalidInput) (ok, _) bad = absurd (bad.lower ok)
+only e v0 a0 vf af a j (Err InvalidInput) (Ok p) bad (ok, _) = absurd (bad.lower ok)
+only e v0 a0 vf af a j (Err TrajectoryDuration) (Err InvalidInput) (ok, _) bad = absurd (bad.lower ok)
+only e v0 a0 vf af a j (Err InvalidInput) (Err TrajectoryDuration) bad (ok, _) = absurd (bad.lower ok)
+
+-- The answers of the real program, by the clauses it publishes.
+pub single : (v0 a0 vf af a j : ℕ) (s : Result Profile check-Error) → Answer v0 a0 vf af a j s → Exact v0 a0 vf af a j s → Single v0 a0 vf af a j s
+single v0 a0 vf af a j (Ok p) (ok, _, _) (e, side, least, _, pin) =
+    (e, side, (ok, (least, pin)), λ r m. only e v0 a0 vf af a j r (Ok p) m (ok, (least, pin)))
+single v0 a0 vf af a j (Err InvalidInput) bad _ =
+    (value vf ⊟ value v0, record { lower = refl }, bad, λ r m. only (value vf ⊟ value v0) v0 a0 vf af a j r (Err InvalidInput) m bad)
+single v0 a0 vf af a j (Err TrajectoryDuration) (ok, long) _ =
+    let d = value vf ⊟ value v0 in
+    let same : RefusedAt d a0 af a j = subst (λ x. TooLong x (rat (value a0)) (rat (value af)) (rat (value a)) (rat (value j))) (sym (rat-sub _ _)) long in
+    (d, record { lower = refl }, (ok, same), λ r m. only d v0 a0 vf af a j r (Err TrajectoryDuration) m (ok, same))
 
 -- A refusal for the duration is exact: no motion within the limits does the change in 7000 s or less.
 pub in_time : (d b c a j t : ℝ) → Changes d b c a j t → t ≤ rat (7000 // 1) → TooLong d b c a j → ⊥

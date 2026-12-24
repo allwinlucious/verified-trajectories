@@ -33,7 +33,7 @@ class PositionJerkStateChecker(unittest.TestCase):
         zeros = "0 0 0 0 0 0 0 0 0"
         # Rest to rest with unit limits takes D + 2 seconds: 6998 is the last D that fits.
         self.verify("6999 0 0 1 1 1", zeros, status="ErrorTrajectoryDuration")
-        self.verify("6999 0 0 1 1 1", "1 0 6997 1 0 1 6999 0 0", "expected ErrorTrajectoryDuration")
+        self.verify("6999 0 0 1 1 1", "1 0 6997 1 0 1 6999 0 0", "duration over limit")
         self.verify("6998 0 0 1 1 1", "1 0 6996 1 0 1 6998 0 0")
         self.verify("2 0 0 2 1 1", zeros, "duration wrongly refused", status="ErrorTrajectoryDuration")
 
