@@ -1,0 +1,443 @@
+-- What the operations on enclosures ± m 2^u / 2^v, off by k 2^u / 2^v, mean for the exact numbers.
+from RattleGenerated.Prelude use
+    Bool, true, false, cond, not, ltb, ℕ, ◌+◌, ◌*◌, ◌≡◌, refl, ◌/◌, ◌%◌, ◌^◌, ◌-◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr
+from Prim.Native.Nat use suc, zero, log2
+from std.Bool use beq
+from native.Bits use log2_self-le, lt-log2_self, two-pow-le-two-pow
+from native.Nat use mul-le-mul_right, pow-add
+use native.Rat
+from native.Rat use mul_nonneg, ≤_antisymm, nat
+from native.Nat use mod-lt, div-add-mod
+from native.Rat.Dec use T
+from native.Rat use leb→≤, ≤→leb
+from Rattle.ramps.crate.proofs.Values use swapped
+from Rattle.ramps.specs use Close, Known, magnitude, Near, Parts, signed, two, value, Within_two
+from RattleFloats.Proofs.Fractions use //_mono, //_pos, //_same, add-//, zero-//, nat-mul-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, neg, leb as qleb, ◌//◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.RatLaws use //-mul
+from std.Path use ap, sym, subst, ◌∙◌
+
+-- ── Whole numbers among the rationals.
+pub times_whole : (a b : ℕ) → (a * b) // 1 ≡ (a // 1) ⊠ (b // 1)
+times_whole a b = sym (nat-mul-// a b 1)
+
+pub plus_whole : (a b : ℕ) → (a + b) // 1 ≡ (a // 1) ⊞ (b // 1)
+plus_whole a b = add-// a b 1
+
+pub whole0 : (a : ℕ) → 𝟘 ≼ a // 1
+whole0 a = lin (//_mono 0 a 1 omega & zero-// 1) (reify atom) unfold follows in tt
+
+pub whole_le : (a b : ℕ) → a ≤ b → a // 1 ≼ b // 1
+whole_le a b = //_mono a b 1
+
+pub two0 : (n : ℕ) → 𝟘 ≼ two n
+two0 n = whole0 (2 ^ n)
+
+pub two_add : (a b : ℕ) → two (a + b) ≡ two a ⊠ two b
+two_add a b = ap (λ n. n // 1) (pow-add 2 a b) ∙ times_whole (2 ^ a) (2 ^ b)
+
+-- 2^n can be cancelled.
+abbrev half : ℕ → ℚ
+half n = 1 // (2 ^ n)
+
+half0 : (n : ℕ) → 𝟘 ≼ half n
+half0 n = subst (λ q. q ≼ 1 // (2 ^ n)) (zero-// (2 ^ n)) (//_mono 0 1 (2 ^ n) omega)
+
+halved : (n : ℕ) → half n ⊠ two n ≡ 𝟙
+halved n = //-mul 1 (2 ^ n) (pow_pos n)
+
+pub cancel : (n : ℕ) (x y : ℚ) → x ⊠ two n ≼ y ⊠ two n → x ≼ y
+cancel n x y h = lin (h ✕ half0 n & multiple x (halved n) & multiple y (halved n)) (reify atom) unfold follows in tt
+
+-- ── Coarser and finer units.
+coarse : (s : Bool) (M m r K k U I X : ℚ) → 𝟘 ≼ U → m ⊠ I ≼ M → M ≼ (m ⊞ r) ⊠ I → K ≼ k ⊠ I → 𝟘 ≼ r ⊠ I
+    → (signed s M ⊠ U ⊟ K ⊠ U ≼ X) × (X ≼ signed s M ⊠ U ⊞ K ⊠ U)
+    → (signed s m ⊠ (U ⊠ I) ⊟ (k ⊞ r) ⊠ (U ⊠ I) ≼ X) × (X ≼ signed s m ⊠ (U ⊠ I) ⊞ (k ⊞ r) ⊠ (U ⊠ I))
+coarse false M m r K k U I X u0 lo hi kk r0 (h1, h2) =
+    (lin (h1 & lo ✕ u0 & hi ✕ u0 & kk ✕ u0 & r0 ✕ u0) (reify atom) unfold follows in tt,
+     lin (h2 & lo ✕ u0 & hi ✕ u0 & kk ✕ u0 & r0 ✕ u0) (reify atom) unfold follows in tt)
+coarse true M m r K k U I X u0 lo hi kk r0 (h1, h2) =
+    (lin (h1 & lo ✕ u0 & hi ✕ u0 & kk ✕ u0 & r0 ✕ u0) (reify atom) unfold follows in tt,
+     lin (h2 & lo ✕ u0 & hi ✕ u0 & kk ✕ u0 & r0 ✕ u0) (reify atom) unfold follows in tt)
+
+pub coarser : (s : Bool) (M m r K k i u v : ℕ) (x : ℚ) → m * 2 ^ i ≤ M → M ≤ (m + r) * 2 ^ i → K ≤ k * 2 ^ i
+    → Close s M u v K x → Close s m (u + i) v (k + r) x
+unfolding Close
+coarser s M m r K k i u v x lo hi kk h =
+    let lo' : (m // 1) ⊠ two i ≼ M // 1 = lin (whole_le _ _ lo & times_whole m (2 ^ i)) (reify atom) unfold follows in tt in
+    let hi' : M // 1 ≼ ((m // 1) ⊞ (r // 1)) ⊠ two i =
+      lin (whole_le _ _ hi & times_whole (m + r) (2 ^ i) & multiple (two i) (plus_whole m r)) (reify atom) unfold follows in tt in
+    let kk' : K // 1 ≼ (k // 1) ⊠ two i = lin (whole_le _ _ kk & times_whole k (2 ^ i)) (reify atom) unfold follows in tt in
+    let q = coarse s (M // 1) (m // 1) (r // 1) (K // 1) (k // 1) (two u) (two i) (x ⊠ two v) (two0 u) lo' hi' kk'
+      (mul_nonneg _ _ (whole0 r) (two0 i)) h in
+    subst (λ (t : ℚ × ℚ). (signed s (m // 1) ⊠ t.0 ⊟ t.1 ⊠ t.0 ≼ x ⊠ two v) × (x ⊠ two v ≼ signed s (m // 1) ⊠ t.0 ⊞ t.1 ⊠ t.0))
+      (λ n. (sym (two_add u i) n, sym (plus_whole k r) n)) q
+
+signed_times : (s : Bool) (a b : ℚ) → signed s (a ⊠ b) ≡ signed s a ⊠ b
+signed_times true a b = ring (reify atom) (unfold alike in tt)
+signed_times false a b = refl
+
+-- m 2^(u + d) is m 2^d 2^u, and back.
+regroup : (s : Bool) (m d u : ℕ) → signed s ((m * 2 ^ d) // 1) ⊠ two u ≡ signed s (m // 1) ⊠ two (u + d)
+regroup s m d u =
+    let a = ap (signed s) (times_whole m (2 ^ d)) ∙ signed_times s (m // 1) (two d) in
+    lin (multiple (two u) a & multiple (signed s (m // 1)) (two_add u d)) (reify atom) unfold follows in tt
+
+pub finer : (s : Bool) (m k d u v : ℕ) (x : ℚ) → Close s m (u + d) v k x → Close s (m * 2 ^ d) u v (k * 2 ^ d) x
+unfolding Close
+finer s m k d u v x = subst (λ (t : ℚ × ℚ). (t.0 ⊟ t.1 ≼ x ⊠ two v) × (x ⊠ two v ≼ t.0 ⊞ t.1))
+    (λ n. (sym (regroup s m d u) n, sym (regroup false k d u) n))
+
+pub joined : (s : Bool) (m k d u v : ℕ) (x : ℚ) → Close s (m * 2 ^ d) u v (k * 2 ^ d) x → Close s m (u + d) v k x
+unfolding Close
+joined s m k d u v x = subst (λ (t : ℚ × ℚ). (t.0 ⊟ t.1 ≼ x ⊠ two v) × (x ⊠ two v ≼ t.0 ⊞ t.1))
+    (λ n. (regroup s m d u n, regroup false k d u n))
+
+-- The same number in the units of another one, which are 2^d times smaller.
+pub aligned : (s : Bool) (m k u v w z d : ℕ) (x : ℚ) → u + z ≡ w + v + d → Close s m u v k x → Close s (m * 2 ^ d) w z (k * 2 ^ d) x
+unfolding Close
+aligned s m k u v w z d x e (h1, h2) =
+    let units : two u ⊠ two z ≡ two (w + d) ⊠ two v =
+      sym (two_add u z) ∙ ap two (let q : u + z ≡ w + d + v = omega in q) ∙ two_add (w + d) v in
+    let c = signed s (m // 1) in
+    let l : (c ⊠ two (w + d) ⊟ (k // 1) ⊠ two (w + d)) ⊠ two v ≼ (x ⊠ two z) ⊠ two v =
+      lin (h1 ✕ two0 z & multiple c units & multiple (k // 1) units) (reify atom) unfold follows in tt in
+    let r : (x ⊠ two z) ⊠ two v ≼ (c ⊠ two (w + d) ⊞ (k // 1) ⊠ two (w + d)) ⊠ two v =
+      lin (h2 ✕ two0 z & multiple c units & multiple (k // 1) units) (reify atom) unfold follows in tt in
+    finer s m k d w z x (cancel v _ _ l, cancel v _ _ r)
+
+-- ── Sums.
+pub sum_same : (s t : Bool) (a b i j u v : ℕ) (x y : ℚ) → beq s t ≡ true → Close s a u v i x → Close t b u v j y → Close s (a + b) u v (i + j) (x ⊞ y)
+unfolding Close
+sum_same true true a b i j u v x y _ (h1, h2) (h3, h4) =
+    let e = multiple (two u) (plus_whole a b) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_same false false a b i j u v x y _ (h1, h2) (h3, h4) =
+    let e = multiple (two u) (plus_whole a b) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_same true false a b i j u v x y bad _ _ = absurd (grind only bad)
+sum_same false true a b i j u v x y bad _ _ = absurd (grind only bad)
+
+pub sum_high : (s t : Bool) (a b i j u v : ℕ) (x y : ℚ) → beq s t ≡ false → b ≤ a → Close s a u v i x → Close t b u v j y → Close s (a - b) u v (i + j) (x ⊞ y)
+unfolding Close
+sum_high true false a b i j u v x y _ le (h1, h2) (h3, h4) =
+    let e = multiple (two u) (ap (λ n. n // 1) (let q : a ≡ (a - b) + b = omega in q) ∙ plus_whole (a - b) b) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_high false true a b i j u v x y _ le (h1, h2) (h3, h4) =
+    let e = multiple (two u) (ap (λ n. n // 1) (let q : a ≡ (a - b) + b = omega in q) ∙ plus_whole (a - b) b) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_high true true a b i j u v x y bad _ _ _ = absurd (grind only bad)
+sum_high false false a b i j u v x y bad _ _ _ = absurd (grind only bad)
+
+pub sum_low : (s t : Bool) (a b i j u v : ℕ) (x y : ℚ) → beq s t ≡ false → a ≤ b → Close s a u v i x → Close t b u v j y → Close t (b - a) u v (i + j) (x ⊞ y)
+unfolding Close
+sum_low true false a b i j u v x y _ le (h1, h2) (h3, h4) =
+    let e = multiple (two u) (ap (λ n. n // 1) (let q : b ≡ (b - a) + a = omega in q) ∙ plus_whole (b - a) a) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_low false true a b i j u v x y _ le (h1, h2) (h3, h4) =
+    let e = multiple (two u) (ap (λ n. n // 1) (let q : b ≡ (b - a) + a = omega in q) ∙ plus_whole (b - a) a) in let f = multiple (two u) (plus_whole i j) in
+    (lin (h1 & h3 & e & f) (reify atom) unfold follows in tt, lin (h2 & h4 & e & f) (reify atom) unfold follows in tt)
+sum_low true true a b i j u v x y bad _ _ _ = absurd (grind only bad)
+sum_low false false a b i j u v x y bad _ _ _ = absurd (grind only bad)
+
+-- ── Products. x is within i of ± a, and y within j of ± b.
+unsigned : (a b i j x y : ℚ) → 𝟘 ≼ a → 𝟘 ≼ b → (a ⊟ i ≼ x) × (x ≼ a ⊞ i) → (b ⊟ j ≼ y) × (y ≼ b ⊞ j)
+    → (a ⊠ b ⊟ (a ⊠ j ⊞ b ⊠ i ⊞ i ⊠ j) ≼ x ⊠ y) × (x ⊠ y ≼ a ⊠ b ⊞ (a ⊠ j ⊞ b ⊠ i ⊞ i ⊠ j))
+unsigned a b i j x y a0 b0 (h1, h2) (h3, h4) =
+    let p1 : 𝟘 ≼ x ⊟ a ⊞ i = lin h1 (reify atom) unfold follows in tt in
+    let p2 : 𝟘 ≼ a ⊞ i ⊟ x = lin h2 (reify atom) unfold follows in tt in
+    let q1 : 𝟘 ≼ y ⊟ b ⊞ j = lin h3 (reify atom) unfold follows in tt in
+    let q2 : 𝟘 ≼ b ⊞ j ⊟ y = lin h4 (reify atom) unfold follows in tt in
+    (lin (mul_nonneg _ _ p1 q1 & mul_nonneg _ _ p2 q2 & mul_nonneg _ _ a0 q1 & mul_nonneg _ _ b0 p1) (reify atom) unfold follows in tt,
+     lin (mul_nonneg _ _ p1 q2 & mul_nonneg _ _ p2 q1 & mul_nonneg _ _ a0 q2 & mul_nonneg _ _ b0 p2) (reify atom) unfold follows in tt)
+
+-- An enclosure of ± x with the sign taken off.
+bare : (s : Bool) (m k u v : ℕ) (x : ℚ) → Close s m u v k x
+    → ((m // 1) ⊠ two u ⊟ (k // 1) ⊠ two u ≼ signed s (x ⊠ two v)) × (signed s (x ⊠ two v) ≼ (m // 1) ⊠ two u ⊞ (k // 1) ⊠ two u)
+unfolding Close
+bare true m k u v x (h1, h2) = (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt)
+bare false m k u v x h = h
+
+dressed : (s t : Bool) (P E X Y : ℚ) → (P ⊟ E ≼ signed s X ⊠ signed t Y) × (signed s X ⊠ signed t Y ≼ P ⊞ E)
+    → (signed (not (beq s t)) P ⊟ E ≼ X ⊠ Y) × (X ⊠ Y ≼ signed (not (beq s t)) P ⊞ E)
+dressed true true P E X Y (h1, h2) = (lin h1 (reify atom) unfold follows in tt, lin h2 (reify atom) unfold follows in tt)
+dressed true false P E X Y (h1, h2) = (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt)
+dressed false true P E X Y (h1, h2) = (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt)
+dressed false false P E X Y h = h
+
+pub product : (s t : Bool) (a b i j u v w z : ℕ) (x y : ℚ) → Close s a u v i x → Close t b w z j y
+    → Close (not (beq s t)) (a * b) (u + w) (v + z) (a * j + b * i + i * j) (x ⊠ y)
+unfolding Close
+product s t a b i j u v w z x y h g =
+    let q = unsigned _ _ _ _ _ _ (mul_nonneg _ _ (whole0 a) (two0 u)) (mul_nonneg _ _ (whole0 b) (two0 w)) (bare s a i u v x h) (bare t b j w z y g) in
+    let r = dressed s t _ _ (x ⊠ two v) (y ⊠ two z) q in
+    let S = not (beq s t) in
+    let main : ((a // 1) ⊠ two u) ⊠ ((b // 1) ⊠ two w) ≡ ((a * b) // 1) ⊠ two (u + w) =
+      lin (multiple (two u ⊠ two w) (times_whole a b) & multiple ((a * b) // 1) (two_add u w)) (reify atom) unfold follows in tt in
+    let sign : signed S (((a // 1) ⊠ two u) ⊠ ((b // 1) ⊠ two w)) ≡ signed S ((a * b) // 1) ⊠ two (u + w) = ap (signed S) main ∙ signed_times S _ _ in
+    let whole : (a * j + b * i + i * j) // 1 ≡ (a // 1) ⊠ (j // 1) ⊞ (b // 1) ⊠ (i // 1) ⊞ (i // 1) ⊠ (j // 1) =
+      lin (plus_whole (a * j + b * i) (i * j) & plus_whole (a * j) (b * i) & times_whole a j & times_whole b i & times_whole i j) (reify atom) unfold follows in tt in
+    let error : ((a // 1) ⊠ two u) ⊠ ((j // 1) ⊠ two w) ⊞ ((b // 1) ⊠ two w) ⊠ ((i // 1) ⊠ two u) ⊞ ((i // 1) ⊠ two u) ⊠ ((j // 1) ⊠ two w)
+        ≡ ((a * j + b * i + i * j) // 1) ⊠ two (u + w) =
+      lin (multiple (two u ⊠ two w) whole & multiple ((a * j + b * i + i * j) // 1) (two_add u w)) (reify atom) unfold follows in tt in
+    let value : (x ⊠ two v) ⊠ (y ⊠ two z) ≡ (x ⊠ y) ⊠ two (v + z) = lin (multiple (x ⊠ y) (two_add v z)) (reify atom) unfold follows in tt in
+    subst (λ (n : ℚ × ℚ × ℚ). (n.0 ⊟ n.1 ≼ n.2) × (n.2 ≼ n.0 ⊞ n.1)) (λ n. (sign n, error n, value n)) r
+
+-- ── Signs.
+pub flipped_near : (s : Bool) (m k u v : ℕ) (x : ℚ) → Close s m u v k x → Close (not s) m u v k (neg x)
+unfolding Close
+flipped_near true m k u v x (h1, h2) = (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt)
+flipped_near false m k u v x (h1, h2) = (lin h2 (reify atom) unfold follows in tt, lin h1 (reify atom) unfold follows in tt)
+
+pub above_zero : (m k u v : ℕ) (x : ℚ) → k < m → Close false m u v k x → 𝟘 ≺ x
+unfolding Close
+above_zero m k u v x lt (h1, _) ge =
+    let one : 𝟙 ≼ (m // 1) ⊟ (k // 1) = lin (whole_le (k + 1) m omega & plus_whole k 1) (reify atom) unfold follows in tt in
+    let left : two u ≼ 𝟘 = lin (h1 & one ✕ two0 u & ge ✕ two0 v) (reify atom) unfold follows in tt in
+    //_pos (2 ^ u) 1 (pow_pos u) omega left
+
+pub below_zero : (m k u v : ℕ) (x : ℚ) → k < m → Close true m u v k x → x ≺ 𝟘
+below_zero m k u v x lt h ge = above_zero m k u v (neg x) lt (flipped_near true m k u v x h) (lin ge (reify atom) unfold follows in tt)
+
+pub is_nothing : (s : Bool) (u v : ℕ) (x : ℚ) → Close s 0 u v 0 x → x ≡ 𝟘
+unfolding Close
+is_nothing s u v x (h1, h2) =
+    let e : signed s (0 // 1) ≡ 𝟘 = still s in
+    ≤_antisymm _ _
+      (cancel v x 𝟘 (lin (h2 & multiple (two u) e & multiple (two u) (zero-// 1)) (reify atom) unfold follows in tt))
+      (cancel v 𝟘 x (lin (h1 & multiple (two u) e & multiple (two u) (zero-// 1)) (reify atom) unfold follows in tt))
+  where
+    still : (s : Bool) → signed s (0 // 1) ≡ 𝟘
+    still true = lin (zero-// 1) (reify atom) unfold follows in tt
+    still false = zero-// 1
+
+-- ── Numbers that are known exactly.
+pub exactly : (s : Bool) (m u v : ℕ) → Close s m u v 0 (signed s ((m * 2 ^ u) // (2 ^ v)))
+unfolding Close
+exactly s m u v =
+    let e : signed s ((m * 2 ^ u) // (2 ^ v)) ⊠ two v ≡ signed s (m // 1) ⊠ two u =
+      sym (signed_times s _ _) ∙ ap (signed s) (//-mul (m * 2 ^ u) (2 ^ v) (pow_pos v) ∙ times_whole m (2 ^ u)) ∙ signed_times s _ _ in
+    (lin (e & multiple (two u) (zero-// 1)) (reify atom) unfold follows in tt, lin (e & multiple (two u) (zero-// 1)) (reify atom) unfold follows in tt)
+
+-- ── Bits.
+pub bits_right : (x c n : ℕ) → n ≡ 128 - c → (x ≡ 0 → c ≡ 128) → (0 < x → log2 x + 1 + c ≡ 128) → (x < 2 ^ n) × (n ≤ 128)
+bits_right zero c n e none some = (pow_pos n, omega)
+bits_right (suc y) c n e none some =
+    let i : n ≡ suc (log2 (suc y)) = omega (some omega) in
+    (subst (λ k. suc y < 2 ^ k) (sym i) (lt-log2_self (suc y)), omega)
+
+pub bits_small : (x c n : ℕ) → n ≡ 128 - c → (x ≡ 0 → c ≡ 128) → (0 < x → log2 x + 1 + c ≡ 128) → x < 2 ^ 125 → n ≤ 125
+bits_small zero c n e none some lt = omega (none refl)
+bits_small (suc y) c n e none some lt =
+    let i : n ≡ log2 (suc y) + 1 = omega (some omega) in
+    elim (split (log2 (suc y))) [
+      | inl l ↦ omega
+      | inr g ↦ absurd (omega only (lt, log2_self-le (suc y) omega, two-pow-le-two-pow 125 (log2 (suc y)) g))
+    ]
+  where
+    split : (l : ℕ) → (l < 125) ⊎ (125 ≤ l)
+    split l = grind
+
+-- A product of numbers of a and b bits has at most a + b.
+pub product_bits : (x y a b n : ℕ) → x < 2 ^ a → y < 2 ^ b → a + b ≤ n → x * y < 2 ^ n
+product_bits x y a b n hx hy le =
+    let p : x * y ≤ x * 2 ^ b = omega only (mul-le-mul_right x (let l : y ≤ 2 ^ b = omega in l)) in
+    let q : x * 2 ^ b < 2 ^ a * 2 ^ b = omega only (mul-le-mul_right (2 ^ b) hx, pow_pos b) in
+    omega only (p, q, pow-add 2 a b, two-pow-le-two-pow (a + b) n le)
+
+-- ── The steps of the code.
+pub looser : (s : Bool) (m k l u v : ℕ) (x : ℚ) → k ≤ l → Close s m u v k x → Close s m u v l x
+unfolding Close
+looser s m k l u v x le (h1, h2) =
+    let e = whole_le k l le in
+    (lin (h1 & e ✕ two0 u) (reify atom) unfold follows in tt, lin (h2 & e ✕ two0 u) (reify atom) unfold follows in tt)
+
+-- Division by a power of two.
+pub over_part : (a p : ℕ) → 0 < p → (a / p * p ≤ a) × (a ≤ (a / p + 1) * p)
+over_part a p h = (omega only (div-add-mod a p, mul_swap p (a / p)), omega only (div-add-mod a p, mul_swap p (a / p), mod-lt a h))
+  where
+    mul_swap : (x y : ℕ) → x * y ≡ y * x
+    mul_swap x y = omega
+
+pub part_right : (a k s h r : ℕ) → a ≤ h * 2 ^ s → r ≡ h * k → a * k ≤ r * 2 ^ s
+part_right a k s h r le e = omega only (mul-le-mul_right k le, ap (λ z. z * 2 ^ s) e, (let q : h * 2 ^ s * k ≡ h * k * 2 ^ s = omega in q))
+
+-- The high bits of a product P = lo + hi 2^128 from bit s on.
+mod _ (P lo hi s : ℕ) (whole : lo + hi * 2 ^ 128 ≡ P) (few : P < 2 ^ (125 + s)) (sl : s ≤ 128) (lo128 : lo < 2 ^ 128) where
+  S : ℕ
+  S = 2 ^ s
+
+  A : ℕ
+  A = 2 ^ (128 - s)
+
+  full : A * S ≡ 2 ^ 128
+  unfolding A S
+  full = sym (pow-add 2 (128 - s) s) ∙ ap (λ n. 2 ^ n) (let q : (128 - s) + s ≡ 128 = omega in q)
+
+  high_full : hi * A * S ≡ hi * 2 ^ 128
+  high_full = (let q : hi * A * S ≡ hi * (A * S) = omega in q) ∙ ap (λ z. hi * z) full
+
+  limit : P < 2 ^ 125 * S
+  unfolding S
+  limit = subst (λ n. P < n) (pow-add 2 125 s) few
+
+  under_limit : (m : ℕ) → m * S ≤ P → m < 2 ^ 125
+  under_limit m le = elim (split m) [
+      | inl l ↦ l
+      | inr g ↦ absurd (omega only (le, limit, mul-le-mul_right S g))
+    ]
+    where
+      split : (m : ℕ) → (m < 2 ^ 125) ⊎ (2 ^ 125 ≤ m)
+      split m = grind
+
+  pub high_is : (hi * 2 ^ (128 - s)) % 2 ^ 128 ≡ hi * 2 ^ (128 - s)
+  unfolding A
+  high_is = let l : hi * A < 2 ^ 125 = under_limit (hi * A) (omega only (high_full, whole)) in
+      let l' : hi * 2 ^ (128 - s) < 2 ^ 125 = l in omega only l'
+
+  cut_low : ((hi * 2 ^ (128 - s)) % 2 ^ 128 + lo / 2 ^ s) * 2 ^ s ≤ P
+  unfolding A S
+  cut_low = omega only (ap (λ z. (z + lo / 2 ^ s) * 2 ^ s) high_is, high_full, whole, (over_part lo (2 ^ s) (pow_pos s)).0)
+
+  pub cut_small : (hi * 2 ^ (128 - s)) % 2 ^ 128 + lo / 2 ^ s < 2 ^ 125
+  unfolding S
+  cut_small = under_limit _ cut_low
+
+  pub cut_within : (r : ℕ)
+      → (((lo / 2 ^ s * 2 ^ s) % 2 ^ 128 ≡ lo) × (r ≡ 0)) ⊎ (¬ ((lo / 2 ^ s * 2 ^ s) % 2 ^ 128 ≡ lo) × (r ≡ 1))
+      → Within_two P s ((hi * 2 ^ (128 - s)) % 2 ^ 128 + lo / 2 ^ s) r
+  unfolding A S
+  cut_within r (inl (e, z)) =
+      let f : (lo / 2 ^ s * 2 ^ s) % 2 ^ 128 ≡ lo / 2 ^ s * 2 ^ s = let l = (over_part lo (2 ^ s) (pow_pos s)).0 in omega only (l, lo128) in
+      (cut_low, omega only (ap (λ z. (z + lo / 2 ^ s + r) * 2 ^ s) high_is, high_full, whole, e, f))
+  cut_within r (inr (_, z)) =
+      (cut_low, omega only (ap (λ z. (z + lo / 2 ^ s + r) * 2 ^ s) high_is, ap (λ r. (hi * 2 ^ (128 - s) + lo / 2 ^ s + r) * 2 ^ s) z,
+        high_full, whole, (over_part lo (2 ^ s) (pow_pos s)).1))
+
+-- How far the higher operand of a sum is moved up: it keeps to 125 bits.
+pub room_right : (a i g w d q u : ℕ) → a ≤ g → i ≤ g → g < 2 ^ w → a < 2 ^ 125 → i ≤ 2 ^ 126
+    → ((w < 125) × (q ≡ 125 - w)) ⊎ ((125 ≤ w) × (q ≡ 0)) → ((d < q) × (u ≡ d)) ⊎ ((q ≤ d) × (u ≡ q))
+    → (a * 2 ^ u < 2 ^ 125) × (i * 2 ^ u ≤ 2 ^ 126) × (u ≤ d)
+room_right a i g w d q u ag ig gw a125 i126 (inl (lw, e)) pick =
+    let small : u ≤ 125 - w = grind only (pick, e) in
+    let fits : (y : ℕ) → y ≤ g → y * 2 ^ u < 2 ^ 125 = λ y le. product_bits_le y w u (omega only (le, gw)) (omega only (small, lw)) in
+    (fits a ag, omega only (fits i ig), grind only pick)
+  where
+    product_bits_le : (y w u : ℕ) → y < 2 ^ w → w + u ≤ 125 → y * 2 ^ u < 2 ^ 125
+    product_bits_le y w u h le =
+        omega only (mul-le-mul_right (2 ^ u) h, pow_pos u, pow-add 2 w u, two-pow-le-two-pow (w + u) 125 le)
+room_right a i g w d q u ag ig gw a125 i126 (inr (_, e)) pick =
+    let z : u ≡ 0 = grind only (pick, e) in
+    (omega only (ap (λ n. a * 2 ^ n) z, a125), omega only (ap (λ n. i * 2 ^ n) z, i126), grind only pick)
+
+not_less : (i u : ℕ) → i ≤ i * 2 ^ u
+not_less i u = omega only (mul-le-mul_right i (pow_pos u), (let q : 2 ^ u * i ≡ i * 2 ^ u = omega in q))
+
+-- The two operands of a sum in the units of the result.
+pub merged : (s t g : Bool) (a i b j d u r n v h m k p0 p1 q0 q1 : ℕ) (x : ℚ)
+    → Parts s a i t b j d n v x → r ≡ d - u → u ≤ d → j < 2 ^ 126 → h ≡ a * 2 ^ u
+    → Within_two b r p0 p1 → Within_two j r q0 q1 → k ≡ i * 2 ^ u + (q0 + q1 + p1)
+    → ((beq s t ≡ true) × (g ≡ s) × (m ≡ h + p0)) ⊎ ((beq s t ≡ false) × (((p0 ≤ h) × (g ≡ s) × (m ≡ h - p0)) ⊎ ((h < p0) × (g ≡ t) × (m ≡ p0 - h))))
+    → Near g m (n + r) v k x
+merged s t g a i b j d u r n v h m k p0 p1 q0 q1 x (p, q, e, hp, hq) er le j126 eh (b0, b1) (j0, j1) ek way lt =
+    let i126 : i < 2 ^ 126 = omega only (not_less i u, ek, lt) in
+    let split : (y : ℕ) → y * 2 ^ d ≡ y * 2 ^ u * 2 ^ r =
+      λ y. ap (λ n. y * 2 ^ n) (let z : d ≡ u + r = omega only (er, le) in z) ∙ ap (λ z. y * z) (pow-add 2 u r) ∙ (let z : y * (2 ^ u * 2 ^ r) ≡ y * 2 ^ u * 2 ^ r = omega in z) in
+    let high : Close s (a * 2 ^ u) (n + r) v (i * 2 ^ u) p =
+      joined s (a * 2 ^ u) (i * 2 ^ u) r n v p (subst (λ (z : ℕ × ℕ). Close s z.0 n v z.1 p) (λ n. (split a n, split i n)) (hp i126)) in
+    let high' : Close s h (n + r) v (i * 2 ^ u) p = subst (λ z. Close s z (n + r) v (i * 2 ^ u) p) (sym eh) high in
+    let low : Close t p0 (n + r) v (q0 + q1 + p1) q = coarser t b p0 p1 j (q0 + q1) r n v q b0 b1 j1 (hq j126) in
+    let put : (g' : Bool) (m' : ℕ) → g ≡ g' → m ≡ m' → Close g' m' (n + r) v (i * 2 ^ u + (q0 + q1 + p1)) (p ⊞ q) → Close g m (n + r) v k x =
+      λ g' m' eg em c. subst (λ z. z) (λ l. Close (sym eg l) (sym em l) (n + r) v (sym ek l) (sym e l)) c in
+    elim way [
+      | inl (st, eg, em) ↦ put s _ eg em (sum_same s t _ _ _ _ _ _ _ _ st high' low)
+      | inr (st, inl (l, eg, em)) ↦ put s _ eg em (sum_high s t _ _ _ _ _ _ _ _ st l high' low)
+      | inr (st, inr (l, eg, em)) ↦ put t _ eg em (sum_low s t _ _ _ _ _ _ _ _ st (omega only l) high' low)
+    ]
+
+-- The second operand with the sign of the operation.
+pub signed_near : (s t : Bool) (m u v k : ℕ) (x : ℚ) → Near s m u v k x → Near (not (beq s t)) m u v k (signed t x)
+signed_near true true m u v k x h lt = flipped_near true m k u v x (h lt)
+signed_near false true m u v k x h lt = flipped_near false m k u v x (h lt)
+signed_near true false m u v k x h lt = h lt
+signed_near false false m u v k x h lt = h lt
+
+pub no_part : (s : Bool) (m u v k : ℕ) (x : ℚ) → m ≡ 0 → k ≡ 0 → Near s m u v k x → x ≡ 𝟘
+no_part s m u v k x em ek h = is_nothing s u v x (subst (λ (z : ℕ × ℕ). Close s z.0 u v z.1 x) (λ n. (em n, ek n)) (h (omega only ek)))
+
+pub zero_plus : (x y z : ℚ) → x ≡ 𝟘 → z ≡ x ⊞ y → z ≡ y
+zero_plus x y z none is = lin (none & is) (reify atom) unfold follows in tt
+
+pub plus_zero : (x y z : ℚ) (t : Bool) → y ≡ 𝟘 → z ≡ x ⊞ signed t y → z ≡ x
+plus_zero x y z true none is = lin (none & is) (reify atom) unfold follows in tt
+plus_zero x y z false none is = lin (none & is) (reify atom) unfold follows in tt
+
+pub first_higher : (s t : Bool) (m k u v n l w z d : ℕ) (x y e : ℚ) → e ≡ x ⊞ y → u + z ≡ w + v + d
+    → Near s m u v k x → Near t n w z l y → Parts s m k t n l d w z e
+first_higher s t m k u v n l w z d x y e is units h g = (x, y, is, λ lt. aligned s m k u v w z d x units (h lt), g)
+
+pub second_higher : (s t : Bool) (m k u v n l w z d : ℕ) (x y e : ℚ) → e ≡ x ⊞ y → w + v ≡ u + z + d
+    → Near s m u v k x → Near t n w z l y → Parts t n l s m k d u v e
+second_higher s t m k u v n l w z d x y e is units h g = (y, x, is ∙ swapped x y, λ lt. aligned t n l w z u v d y units (g lt), h)
+
+-- ── Comparisons.
+to_true : (b : Bool) → T b → b ≡ true
+to_true true h = refl
+to_true false h = absurd h
+
+pub leb_yes : (x y : ℚ) → x ≼ y → qleb x y ≡ true
+leb_yes x y h = to_true _ (≤→leb x y h)
+
+pub leb_no : (x y : ℚ) → y ≺ x → qleb x y ≡ false
+leb_no x y h = go (qleb x y) refl
+  where
+    go : (b : Bool) → qleb x y ≡ b → qleb x y ≡ false
+    go true e = absurd (h (leb→≤ x y (subst T (sym e) tt)))
+    go false e = e
+
+not_above : (x y : ℚ) → x ≺ y → x ≼ y
+not_above x y h = native.Rat.total y x h
+
+pub sign_below : (s : Bool) (m u v k : ℕ) (x : ℚ) → k < m → m < 2 ^ 125 → Near s m u v k x → qleb x 𝟘 ≡ s
+sign_below true m u v k x lt small h = leb_yes x 𝟘 (not_above x 𝟘 (below_zero m k u v x lt (h (omega only (lt, small)))))
+sign_below false m u v k x lt small h = leb_no x 𝟘 (above_zero m k u v x lt (h (omega only (lt, small))))
+
+pub sign_above : (s : Bool) (m u v k : ℕ) (x : ℚ) → k < m → m < 2 ^ 125 → Near s m u v k x → qleb 𝟘 x ≡ not s
+sign_above true m u v k x lt small h = leb_no 𝟘 x (below_zero m k u v x lt (h (omega only (lt, small))))
+sign_above false m u v k x lt small h = leb_yes 𝟘 x (not_above 𝟘 x (above_zero m k u v x lt (h (omega only (lt, small)))))
+
+false-no : false ≡ true → ⊥
+false-no bad = grind only bad
+
+pub difference_sign : (x y d : ℚ) → d ≡ y ⊞ neg x → qleb 𝟘 d ≡ qleb x y
+difference_sign x y d e = go (qleb 𝟘 d) refl
+  where
+    go : (b : Bool) → qleb 𝟘 d ≡ b → qleb 𝟘 d ≡ qleb x y
+    go true is = is ∙ sym (leb_yes x y (lin (leb→≤ 𝟘 d (subst T (sym is) tt) & e) (reify atom) unfold follows in tt))
+    go false is = is ∙ sym (leb_no x y λ le.
+      absurd (false-no (sym is ∙ leb_yes 𝟘 d (lin (le & e) (reify atom) unfold follows in tt))))
+
+-- ── binary64 words.
+pub decoded_near : (bits size k : ℕ) (minus : Bool) → k ≡ size / 4503599627370496 - 1
+    → (((minus ≡ true) × (9223372036854775808 ≤ bits) × (size ≡ bits - 9223372036854775808)) ⊎ ((minus ≡ false) × (bits < 9223372036854775808) × (size ≡ bits)))
+    → Close minus (size - k * 4503599627370496) k 1074 0 (value bits)
+decoded_near bits size k minus ek way =
+    subst (λ x. Close minus (size - k * 4503599627370496) k 1074 0 x) is (exactly minus (size - k * 4503599627370496) k 1074)
+  where
+    powers : 2 ^ k * 2 ^ (1074 - k) ≡ 2 ^ (k - 1074) * 2 ^ 1074
+    powers = sym (pow-add 2 k (1074 - k)) ∙ ap (λ i. 2 ^ i) (let q : k + (1074 - k) ≡ (k - 1074) + 1074 = omega in q) ∙ pow-add 2 (k - 1074) 1074
+    whole : ((size - k * 4503599627370496) * 2 ^ k) // (2 ^ 1074) ≡ magnitude size
+    whole = //_same _ _ _ _ (pow_pos 1074) (pow_pos (1074 - k)) (across (size - k * 4503599627370496) _ _ _ _ powers)
+        ∙ ap (λ k. ((size - k * 4503599627370496) * 2 ^ (k - 1074)) // (2 ^ (1074 - k))) ek
+      where
+        across : (n a b c d : ℕ) → a * b ≡ c * d → n * a * b ≡ n * c * d
+        across n a b c d e = omega only (ap (λ z. n * z) e)
+    is : signed minus (((size - k * 4503599627370496) * 2 ^ k) // (2 ^ 1074)) ≡ value bits
+    is = elim way [
+      | inl (neg', big, at) ↦ (λ n. signed (neg' n) (whole n)) ∙ ap (λ s. neg (magnitude s)) at
+          ∙ sym (ap (λ b. cond b (magnitude bits) (neg (magnitude (bits - 9223372036854775808)))) (let t : ltb bits (2 ^ 63) ≡ false = grind only big in t))
+      | inr (pos', low, at) ↦ (λ n. signed (pos' n) (whole n)) ∙ ap magnitude at
+          ∙ sym (ap (λ b. cond b (magnitude bits) (neg (magnitude (bits - 9223372036854775808)))) (let t : ltb bits (2 ^ 63) ≡ true = grind only low in t))
+    ]
