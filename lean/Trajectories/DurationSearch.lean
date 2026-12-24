@@ -8,11 +8,11 @@ used for symmetric limits (`MinDuration`, `SyncSearch`) and for limits per direc
 What differs between those is the candidates and the test of one duration.
 
 - `search_common`, `search_ge`, `search_cycles`: the least common duration, the least one that is at least
-  `tMin`, and the least count of whole cycles, each as the least of finitely many candidates that passes a test
-  `P` of one duration.
+  `tMin`, and the least count of whole cycles that last at least `tMin`. Each is the least of finitely many
+  candidates that passes a test `P` of one duration and, for the last two, is not shorter than `tMin`.
 - `notMem_iff_gap`: the infeasible durations are those below the least feasible one and those strictly inside a
-  blocked interval. Both ends of a blocked interval are candidates (`Gap.mem_frontier`), and there are fewer
-  blocked intervals than candidates (`ncard_gaps_lt`).
+  blocked interval. Both ends of a blocked interval are candidates (`Gap.mem_frontier`). There are
+  finitely many blocked intervals, and fewer than candidates (`ncard_gaps_lt`).
 - `subset_or_disjoint_of_candidates`: between two candidates next to each other every duration is feasible or
   none is.
 -/
@@ -180,9 +180,10 @@ theorem mem_of_candidates_lt {K : Set ℝ} (hc : IsClosed S) (ha : EventuallyAll
   · exact (disjoint_left.mp s (mem_Ici.mpr (le_max_right B T)) (hB (le_max_left B T))).elim
 
 /-- **Finitely many blocked intervals:** each has a candidate at its right end, a different one for each, and
-none of them is the least feasible duration. So there are fewer blocked intervals than candidates. -/
+none of them is the least feasible duration. So there are fewer blocked intervals than candidates. That there
+are finitely many is stated too, because `ncard` is `0` for an infinite set. -/
 theorem ncard_gaps_lt {K : Set ℝ} {T₀ : ℝ} (hK : frontier S ⊆ K) (hf : K.Finite) (h0 : IsLeast S T₀) :
-    {p : ℝ × ℝ | Gap S p.1 p.2}.ncard < K.ncard := by
+    {p : ℝ × ℝ | Gap S p.1 p.2}.Finite ∧ {p : ℝ × ℝ | Gap S p.1 p.2}.ncard < K.ncard := by
   have first : T₀ ∈ K := by
     refine hK ?_
     rw [frontier_eq_closure_inter_closure]
@@ -190,13 +191,16 @@ theorem ncard_gaps_lt {K : Set ℝ} {T₀ : ℝ} (hK : frontier S ⊆ K) (hf : K
     · linarith [h0.2 h]
     · rw [Real.dist_eq, abs_of_pos (by linarith)]
       linarith
-  have le : {p : ℝ × ℝ | Gap S p.1 p.2}.ncard ≤ (K \ {T₀}).ncard := by
-    refine ncard_le_ncard_of_injOn Prod.snd (fun p hp => ⟨hK hp.mem_frontier.2, fun e => ?_⟩)
-      (fun p hp q hq e => ?_) (hf.subset sdiff_subset)
-    · have e' : p.2 = T₀ := e
-      exact not_le.mpr hp.1 (e' ▸ h0.2 hp.2.1)
-    · have e' : p.2 = q.2 := e
-      exact Prod.ext (Gap.left_unique (b := q.2) (e' ▸ hp) hq) e'
+  have maps : MapsTo Prod.snd {p : ℝ × ℝ | Gap S p.1 p.2} (K \ {T₀}) := fun p hp => by
+    refine ⟨hK hp.mem_frontier.2, fun e => ?_⟩
+    have e' : p.2 = T₀ := e
+    exact not_le.mpr hp.1 (e' ▸ h0.2 hp.2.1)
+  have inj : InjOn Prod.snd {p : ℝ × ℝ | Gap S p.1 p.2} := fun p hp q hq e => by
+    have e' : p.2 = q.2 := e
+    exact Prod.ext (Gap.left_unique (b := q.2) (e' ▸ hp) hq) e'
+  have fin : (K \ {T₀}).Finite := hf.subset sdiff_subset
+  refine ⟨Finite.of_injOn maps inj fin, ?_⟩
+  have := ncard_le_ncard_of_injOn Prod.snd maps inj fin
   have := ncard_sdiff_singleton_add_one first hf
   omega
 

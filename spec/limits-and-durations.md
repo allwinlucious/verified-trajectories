@@ -197,8 +197,9 @@ rows): `T` is not common if and only if `T < T_S`, or `T` lies strictly inside a
   candidates sorted, one test at each candidate and one between each two neighbours give the whole set of
   common durations.
 - Every duration above all the candidates passes (`passes_of_candidates_lt`), and none below `T_S` does.
-- There are fewer blocked intervals than candidates (`gaps_lt`, `axis_gaps_lt`). The bound of two blocked
-  intervals for one joint (`Blocked.blocked_two`) is proved for symmetric limits at jerk limit `1` only.
+- There are finitely many blocked intervals, and fewer than candidates (`gaps_lt`, `axis_gaps_lt`). The bound
+  of two blocked intervals for one joint (`Blocked.blocked_two`) is proved for symmetric limits at jerk limit `1`
+  only.
 
 With a minimum duration and with a control cycle the search is that of sections 3 and 4.
 

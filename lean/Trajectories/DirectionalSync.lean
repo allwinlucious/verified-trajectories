@@ -6,21 +6,22 @@ What a program can use directly is a finite set of candidate durations (`candida
 rows of the table of every joint and of its mirror) and a test of one duration with comparisons and square roots
 only (`Passes`, exact by `passes_iff`).
 
-- `tSync_isLeast`: a common duration always exists and the least one is attained.
+- `tSync_isLeast`: for at least one joint, a common duration always exists and the least one is attained.
 - `tSync_isLeast_search`: it is the least candidate that is at least every joint's own least duration and
   passes the test. `tSync_mem_roots`: it is a row of a joint that has infeasible durations just below it.
 - `common_motion`, `common_phased`: at any duration that passes, the motion of every joint is written down, with
   at most twelve switch times.
 - `search_isLeast`: with a minimum duration, the answer is the least of `tMin` and the candidates that is at
-  least `tMin` and passes. `discrete_search`: in whole cycles of `δ`, the count is the least of the counts
-  `⌈x / δ⌉`, for `x` equal to `tMin` or a candidate, that passes.
+  least `tMin` and passes. `discrete_search`: in whole cycles of `δ`, the count `k` is the least of the
+  counts `⌈x / δ⌉`, for `x` equal to `tMin` or a candidate, with `k δ` at least `tMin` and `k δ` passing.
 - `notMem_iff`, `axis_notMem_iff`: the durations without a motion are those below the least one and those
   strictly inside a blocked interval, whose two ends are candidates that pass. `passes_or_not_between`: between
   two candidates next to each other every duration passes or none does. `passes_of_candidates_lt`: every
-  duration above all candidates passes. `gaps_lt`: there are fewer blocked intervals than candidates.
+  duration above all candidates passes. `gaps_lt`: there are finitely many blocked intervals, and
+  fewer than candidates.
 - `common_perm`, `tSync_perm`: the order of the joints does not matter.
-- `motion_symmetric_iff`, `common_symmetric`, `tSync_symmetric`, `valid_symmetric`: limits that are the same in both directions are
-  the special case `Limits.symmetric`, so every theorem here holds for them.
+- `motion_symmetric_iff`, `common_symmetric`, `tSync_symmetric`, `valid_symmetric`: limits that are the same in
+  both directions are the special case `Limits.symmetric`, so every theorem here holds for them.
 -/
 import Trajectories.DirectionalClosed
 import Trajectories.DurationSearch
@@ -87,10 +88,11 @@ theorem axis_notMem_iff :
   refine or_congr_right ⟨fun ⟨a, b, g, m⟩ => ?_, fun ⟨a, _, b, _, g, m⟩ => ⟨a, b, g, m⟩⟩
   exact ⟨a, h.frontier_subset g.mem_frontier.1, b, h.frontier_subset g.mem_frontier.2, g, m⟩
 
-/-- One joint has fewer blocked intervals than rows that give a duration. -/
+/-- One joint has finitely many blocked intervals, and fewer than the durations that its rows give. -/
 theorem axis_gaps_lt :
-    {p : ℝ × ℝ | Gap (durations M d s0 c0 sf cf) p.1 p.2}.ncard <
-      (Directional.roots M d s0 c0 sf cf).ncard :=
+    {p : ℝ × ℝ | Gap (durations M d s0 c0 sf cf) p.1 p.2}.Finite ∧
+      {p : ℝ × ℝ | Gap (durations M d s0 c0 sf cf) p.1 p.2}.ncard <
+        (Directional.roots M d s0 c0 sf cf).ncard :=
   ncard_gaps_lt h.frontier_subset (Directional.roots_finite M d s0 c0 sf cf) h.isLeast
 
 end One
@@ -237,9 +239,10 @@ theorem passes_of_candidates_lt [Finite ι] (hT : ∀ c ∈ candidates L D v0 a0
   (passes_iff h).mpr
     (mem_of_candidates_lt common_closed (common_eventuallyAll h) (frontier_common_subset h) hT)
 
-/-- **Fewer blocked intervals than candidates.** -/
+/-- **Finitely many blocked intervals, and fewer than candidates.** -/
 theorem gaps_lt [Finite ι] [Nonempty ι] :
-    {p : ℝ × ℝ | Gap (Common L D v0 a0 vf af) p.1 p.2}.ncard < (candidates L D v0 a0 vf af).ncard :=
+    {p : ℝ × ℝ | Gap (Common L D v0 a0 vf af) p.1 p.2}.Finite ∧
+      {p : ℝ × ℝ | Gap (Common L D v0 a0 vf af) p.1 p.2}.ncard < (candidates L D v0 a0 vf af).ncard :=
   ncard_gaps_lt (frontier_common_subset h) (candidates_finite L D v0 a0 vf af) (tSync_isLeast h)
 
 end

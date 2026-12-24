@@ -133,9 +133,9 @@ comparing candidates exactly in floating point is still open.
 With limits per direction (limits-and-durations.md, section 1, *Several joints*) the same is proved for any jerk
 limits: `DirectionalSync.tSync_isLeast_search`, `search_isLeast` and `discrete_search` are the three searches,
 `notMem_iff` says exactly which durations have no common motion (those below `T_S` and those strictly inside a
-blocked interval, whose two ends are candidates), and `gaps_lt` bounds the blocked intervals by the number of
-candidates. The search is one theorem for both kinds of limits (`Durations.search_common`, `search_ge`,
-`search_cycles` in `DurationSearch.lean`).
+blocked interval, whose two ends are candidates), and `gaps_lt` says that there are finitely many blocked
+intervals, fewer than candidates. The search is one theorem for both kinds of limits
+(`Durations.search_common`, `search_ge`, `search_cycles` in `DurationSearch.lean`).
 
 ### The motion at a given duration
 
