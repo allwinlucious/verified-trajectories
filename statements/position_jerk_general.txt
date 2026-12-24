@@ -22,7 +22,8 @@ deps = [
 
 == rattle/position_jerk_general/src/check.rt
 #![dialect(Rattle)]
-use crate::nat::{ D, at_most, constant, decode, difference, minus, plus, sub, times };
+use crate::nat::{ D, at_most, constant, decode, difference, lead, minus, plus, sub, times };
+use crate::near::{ closes, saves, span };
 #[total] pub fn fastest<level l>(d: u64, u: u64, b: u64, w: u64, f: u64, v: u64, a: u64, j: u64) -> Result<(
   bool,(u64, u64, u64, u64, u64)), Error>
   where l >= 1, logic l
@@ -40,6 +41,7 @@ pub mod check;
 pub mod guess;
 pub mod model;
 pub mod nat;
+pub mod near;
 pub mod solve;
 
 == rattle/position_jerk_general/src/main.rt
@@ -50,7 +52,7 @@ fn main()
 calls check::Error, check::fastest
 
 == rattle/position_jerk_general/specs/Contract.antt
-from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast
+from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast, Motion
 from Rattle.position_jerk_general.specs.Solve use value, Words
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -61,6 +63,7 @@ from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*�
 use reals.Rational.Rat as Q
 from std.Bool use Bool, cond
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 abbrev pub real : ℚ → ℝ
 real =
@@ -109,14 +112,29 @@ Safe d u b w f v a j (t, row) =
 abbrev pub longest : ℝ
 longest =
   rat (7000 // 1)
-abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool
+abbrev pub Exact : (d u b w f v a j : ℝ) → Bool
   × Words → Type 1
-Fastest d u b w f v a j (t, row) =
+Exact d u b w f v a j (t, row) =
   (best : ℝ)
   × IsLeast d u b w f v a j best
   × (best ≤ longest)
   × Accurate j best (total t row b f)
   × (best ≤ 𝟘 → total t row b f ≡ 𝟘)
+abbrev pub Nearby : (d u b w f v a j : ℝ) → Bool
+  × Words → Type 1
+Nearby d u b w f v a j (t, row) =
+  let T =
+  total t row b f in
+  (e : ℝ)
+  × (abs (j * e - j * d) ≤ slack * v * (T + rat (1 // (2 ^ 1022))))
+  × Exact e u b w f v a j (t, row)
+  × (𝟘 ≤ T)
+  × ((s : ℝ) → Motion d u b w f v a j s → T + T * rat (1 // (2 ^ 10)) ≤ j * s)
+abbrev pub Fastest : (d u b w f v a j : ℝ) → Bool
+  × Words → Type 1
+Fastest d u b w f v a j p =
+  Exact d u b w f v a j p
+  ⊎ Nearby d u b w f v a j p
 abbrev pub TooLong : (d u b w f v a j : ℝ) → Type 1
 TooLong d u b w f v a j =
   (best : ℝ)
@@ -199,8 +217,11 @@ pub from Rattle.position_jerk_general.specs.Model use above, answer, area_ge, ar
 pub mod Motion
 pub mod Solve
 pub mod Contract
-pub from Rattle.position_jerk_general.specs.Contract use Fastest, Finite, Inputs, Limit, real, Rest, Safe,
-  TooLong, Turns, Within
+pub mod Near
+pub from Rattle.position_jerk_general.specs.Near use Apart, Closes, drive, faced, parts, reach, room, Saves,
+  span, step
+pub from Rattle.position_jerk_general.specs.Contract use Exact, Fastest, Finite, Inputs, Limit, Nearby, real,
+  Rest, Safe, TooLong, Turns, Within
 pub from Rattle.position_jerk_general.specs.Solve use asked, at, bisect, differ, down, finish, fits, floor,
   Found, hold_word, Last, late, least, least_time, magnitude, Once, plain, prepared, rest, row, row_cruise,
   row_first, row_flat, row_gap, row_held, row_ramp, Settles, solve, switch_word, top, turn, value, Words
@@ -216,16 +237,36 @@ number xs =
 abbrev pub dyad : List ℕ → List ℕ → ℕ → ℚ
 dyad p n e =
   Q.◌-◌ (number p // (2 ^ e)) (number n // (2 ^ e))
-abbrev pub Finds : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
-  × Words) check-Error → Type 0
-Finds d u b w f v a j (Ok p) =
-  Inputs d u b w f v a j
-  × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
-Finds d u b w f v a j (Err InvalidInput) =
-  ¬ (Inputs d u b w f v a j)
-Finds d u b w f v a j (Err TrajectoryDuration) =
-  Inputs d u b w f v a j
-  × (solve (value d) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
+abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 1
+Exactly d u b w f v a j (Ok p) =
+  Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (
+  value a)) (real (value j)) p
+  × Exact (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (
+  value a)) (real (value j)) p
+Exactly d u b w f v a j (Err InvalidInput) =
+  Lift ⊥
+Exactly d u b w f v a j (Err TrajectoryDuration) =
+  TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (
+  value a)) (real (value j))
+abbrev pub Solved : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
+  × Words) check-Error → Type 1
+Solved d u b w f v a j (Ok p) =
+  Safe (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (
+  value a)) (real (value j)) p
+  × Fastest (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (
+  real (value a)) (real (value j)) p
+Solved d u b w f v a j (Err InvalidInput) =
+  Lift ⊥
+Solved d u b w f v a j (Err TrajectoryDuration) =
+  TooLong (real d) (real (value u)) (real (value b)) (real (value w)) (real (value f)) (real (value v)) (real (
+  value a)) (real (value j))
+abbrev pub Bound : Result (Bool
+  × Words) check-Error → ℚ → ℚ → ℚ → ℚ → Type 0
+Bound (Ok p) b f j t =
+  t ≡ span p b f
+Bound (Err _) b f j t =
+  t ≡ (7000 // 1) ⊠ j
 abbrev pub Answer : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
   × Words) check-Error → Type 1
 Answer d u b w f v a j (Ok p) =
@@ -243,22 +284,6 @@ Answer d u b w f v a j (Err TrajectoryDuration) =
 abbrev pub between : ℕ → ℕ → ℚ
 between p0 pf =
   value pf ⊟ value p0
-abbrev pub FindsBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
-  × Words) check-Error → Type 0
-FindsBetween p0 pf u b w f v a j (Ok p) =
-  Finite p0
-  × Finite pf
-  × Rest u b w f v a j
-  × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ some p)
-FindsBetween p0 pf u b w f v a j (Err InvalidInput) =
-  ¬ (Finite p0
-  × Finite pf
-  × Rest u b w f v a j)
-FindsBetween p0 pf u b w f v a j (Err TrajectoryDuration) =
-  Finite p0
-  × Finite pf
-  × Rest u b w f v a j
-  × (solve (between p0 pf) (value u) (value b) (value w) (value f) (value v) (value a) (value j) ≡ none)
 abbrev pub AnswerBetween : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result (Bool
   × Words) check-Error → Type 1
 AnswerBetween p0 pf u b w f v a j (Ok p) =
@@ -634,6 +659,72 @@ Follows v a [] x u b End =
 Follows v a ((k, t) ∷ ps) x u b End =
   Held v a u b k t
   × Follows v a ps (x + distance u b k t) (speed u b k t) (b + k * t) End
+
+== rattle/position_jerk_general/specs/Near.antt
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from Prim.Native.Nat use ℕ, ◌^◌
+from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+abbrev pub faced : Bool → ℚ → ℚ
+faced t x =
+  cond t (neg x) x
+unfoldable pub step : ℚ
+  × ℚ
+  × ℚ → ℚ
+  × ℚ → ℚ
+  × ℚ
+  × ℚ
+step (x, u, b) (k, t) =
+  (x + t * ((3 // 1) * (u + b * t) + k * t * t), u + t * ((2 // 1) * b + k * t), b + k * t)
+abbrev pub drive : List (ℚ
+  × ℚ) → ℚ
+  × ℚ
+  × ℚ → ℚ
+  × ℚ
+  × ℚ
+drive [] s =
+  s
+drive (p ∷ ps) s =
+  drive ps (step s p)
+abbrev pub parts : Bool
+  × Words → ℚ → ℚ → List (ℚ
+  × ℚ)
+parts (t, (p, z, h, k, c)) b f =
+  let up =
+  faced t (1 // 1) in
+  let P =
+  value p in
+  let Z =
+  value z in
+  cond (leb (value c) (0 // 1)) ((up, P - faced t b) ∷ (0 // 1, value h) ∷ (neg up, P + Z) ∷ (0 // 1, value k)
+  ∷ (up, Z + faced t f) ∷ []) ((up, P - faced t b) ∷ (0 // 1, value h) ∷ (neg up, P) ∷ (0 // 1, value c) ∷ (
+  neg up, Z) ∷ (0 // 1, value k) ∷ (up, Z + faced t f) ∷ [])
+abbrev pub reach : Bool
+  × Words → ℚ → ℚ → ℚ → ℚ
+reach q u b f =
+  (drive (parts q b f) (0 // 1, u, b)) .0
+abbrev pub span : Bool
+  × Words → ℚ → ℚ → ℚ
+span (t, (p, z, h, k, c)) b f =
+  (value p - faced t b) + value h + (value p + value z) + value c + value k + (value z + faced t f)
+abbrev pub Apart : ℚ → ℚ → ℚ → Type 0
+Apart x y most =
+  (x - y ≤ most)
+  × (y - x ≤ most)
+abbrev pub room : ℚ → ℚ → ℚ
+room v t =
+  (1 // (2 ^ 43)) * v * (t + (1 // (2 ^ 1022)))
+abbrev pub Closes : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+  × Words → Type 0
+Closes d e u b f v j q =
+  Apart (j * e) (j * d) (room v (span q b f))
+  × Apart (reach q ((2 // 1) * j * u) b f) ((6 // 1) * j * j * d) ((6 // 1) * j * room v (span q b f))
+abbrev pub Saves : Bool
+  × Words → ℚ → ℚ → ℚ → Type 0
+Saves q b f bound =
+  (0 // 1 ≤ span q b f)
+  × (span q b f * (513 // (2 ^ 9)) + (1 // (2 ^ 1000)) ≤ bound)
 
 == rattle/position_jerk_general/specs/Solve.antt
 from Rattle.position_jerk_general.specs.Model use also, arrive, atleast, back, decide, either, hill, hollow,

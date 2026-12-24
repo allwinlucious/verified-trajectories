@@ -1160,7 +1160,7 @@ def pjgeneral_nearby(case, time, fields):
 
 
 def pjgeneral_bounds(case, width=80):
-    """Rational bounds on T*, at most T*/2^width apart, from the least real contact of either envelope."""
+    """Rational bounds on T*, at most T*/2^width + 2^-max(1100, width) apart, from the least real contact of either envelope."""
     d, u, b, w, f, v, a, j = case
     if d == 0 and u == w and b == f:
         return Q(0), Q(0)
@@ -1171,7 +1171,7 @@ def pjgeneral_bounds(case, width=80):
             s*d*j*j, s*u*j, s*b, s*w*j, s*f, v*j, a, scale)]
         lo = max(Q(0), min(x for x, _, _ in candidates))
         hi = min((y for _, y, sure in candidates if sure), default=None)
-        if hi is not None and 0 <= hi-lo <= hi / 2**width + Q(1, 2**1100):
+        if hi is not None and 0 <= hi-lo <= hi / 2**width + Q(1, 2**max(1100, width)):
             return lo/j, hi/j
     raise ValueError("unresolved contact at the root isolation precision limit")
 

@@ -316,7 +316,8 @@ def check_time(row, case, T, cap, top, raw, bounds=None):
                     lambda t: compare_ramp_time(t, hi - lo, top, Q(j)), ETA_STATE, EPS_STATE)
     else:
         exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
-        if not pjgeneral_within(exact, T, bounds or pjgeneral_bounds(exact)):
+        bounds = bounds or pjgeneral_bounds(exact)
+        if bounds[0] > T_HI or not pjgeneral_within(exact, T, bounds):
             p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
             pjgeneral_nearby(exact, T, (-1 if raw.flip else 1, p, z, h, k, c))
 
@@ -358,7 +359,7 @@ def verdict(case, code, raw):
         exact = Q(case[4]) - Q(case[1]), *map(Q, (case[2], case[3], case[5], case[6])), cap, top, Q(case[9])
         bounds = pjgeneral_bounds(exact)
         if bounds[0] <= T_HI < bounds[1]:
-            bounds = pjgeneral_bounds(exact, 2000)
+            bounds = pjgeneral_bounds(exact, 4000)  # the square of the least number is 2^-2148
         require(not bounds[0] <= T_HI < bounds[1], "duration too close to 7000 s to decide")
         error = stress.check.TOO_LONG if bounds[0] > T_HI else None
     if code:

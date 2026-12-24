@@ -3,6 +3,7 @@
 It needs no library: the trajectories below were recorded from one, and the samples of `Recorded` are computed here."""
 import ctypes
 import random
+import struct
 import unittest
 
 import stress_library as model
@@ -240,7 +241,26 @@ class StressLibrary(unittest.TestCase):
                 self.rejects(Recorded(case, *blank, 3 - right), "expected")
                 library = Recorded(RECORDED[0][0], *answer)
                 library.case = case
-                self.rejects(library, "expected")
+                # An answer is due past 7000 s next to a jump, so there the row or the time is what is wrong.
+                self.rejects(library, "expected" if right == 1 else "expected|row 0 answered")
+
+    def test_the_general_row_has_no_exact_answer_past_the_longest_duration(self):
+        # At the speed limit all the way: the least time is 7000 s and 1e-20 s more, or 1e-20 s less.
+        for p0 in (-1e-20, 1e-20):
+            case = P, p0, 1., 0., 7000., 1., 0., 1., 1., 1.
+            words = p0, 1., 0., 7000., 1., 0., 1., 0., 0., 0., 0., 0., 7000.
+            library = Recorded(case, 3, 0, struct.unpack("13Q", struct.pack("13d", *words)))
+            if p0 < 0:
+                self.rejects(library, "optimality")
+            else:
+                self.assertEqual(model.verdict(case, 0, library.raw)[:2], ("ok", "position_jerk_general"))
+
+    def test_a_least_time_that_a_denormal_moves_off_7000_seconds(self):
+        case = P, -6998., 1., -5e-324, 1., 0., 0., 1., 1., 1.
+        self.assertEqual(self.check(Recorded(case, MARK, MARK, [MARK]*13, 2))[0], LATE)
+        lo, _ = model.pjgeneral_bounds((Q(6999), *map(Q, (1, -5e-324, 0, 0, 1, 1, 1))), 4000)
+        self.assertGreater(lo, 7000)
+        self.assertLess(lo, 7000 + Q(1, 2**2000))
 
     def test_rules_of_the_spec(self):
         for case, status, row in RULES:
