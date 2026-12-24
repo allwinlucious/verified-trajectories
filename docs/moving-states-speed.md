@@ -33,7 +33,7 @@ limb loops, removing duplicated work (change 4), the floating-point filter (chan
 the relative bounds. On the same 20,046 cases, under emulation on an Apple Silicon Mac, a call takes 53 µs on average
 against 49 µs before (8% more, for the input checks and two quick tests), with byte-identical profiles. Inputs that
 only the new range accepts take up to about 15 ms; see the [notes](../rattle/position_jerk_state/NOTES.md#running-time).
-Natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the current binary takes 38 µs a call end
+Natively, on a different machine from the one above (AMD Ryzen 7 9850X3D), the current binary takes 35 µs a call end
 to end ([benchmark](benchmark.md)).
 
 ## Measurements
