@@ -7,8 +7,11 @@ axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../..
 
 - `src/solve.rt`: `together` solves every axis alone, takes the longest duration, and stretches each axis's times
   `(r, h, c)` to it. `straight` finds the largest floats that are limits of the line for every axis, solves the line
-  once, and shares its times. In both, each axis's jerk is found afterwards. Every time and jerk is the result of a
-  bisection over binary64 words whose test is exact dyadic arithmetic, so no proof depends on rounding.
+  once, and shares its times. In both, each axis's jerk is found afterwards. Every stretched time and jerk is the
+  result of a search over binary64 words whose test is exact dyadic arithmetic, so no proof depends on rounding. The
+  slowest axis of `together` keeps its times without a search.
+- `src/guess.rt`: floating-point estimates of those words, in about twice the precision of binary64. The searches try
+  the estimate first, then growing steps from it, then midpoints. Nothing is claimed or assumed about the estimates.
 - The library `//multi_axis` calls the proved one-axis solver, the library [`//position_jerk`](../position_jerk/).
 - `src/main.rt`: the program `multi_axis_cli` over the library. It reads and prints text and is outside the contracts.
 
@@ -50,11 +53,23 @@ docker compose run --rm -T py python tests/check_multi_axis.py check build/multi
 
 ## Running time
 
-`multi_axis_cli --time-solver 200` on one move, x86-64 **emulated** on an ARM Mac, per call:
+Native x86-64, one shared PC with other work running, least of at least 15 runs (2026-12-24), µs per call before and
+after the searches started from estimates:
 
-| Axes | `together` | `straight` |
-|---:|---:|---:|
-| 7 | 1.7 ms | 1.2 ms |
-| 30 | 7.7 ms | 5.1 ms |
+| Axes | Input | `together` before | after | `straight` before | after |
+|---:|---|---:|---:|---:|---:|
+| 1 | ordinary | 137 | 6.4 | 111 | 6.4 |
+| 2 | ordinary | 326 | 17 | 232 | 13 |
+| 7 | ordinary | 1,197 | 72 | 833 | 44 |
+| 30 | ordinary | 5,483 | 321 | 3,831 | 191 |
+| 1 | slow | 412 | 20 | 267 | 16 |
+| 2 | slow | 408 | 27 | 366 | 17 |
+| 7 | slow | 1,935 | 137 | 1,657 | 68 |
+| 30 | slow | 9,273 | 629 | 7,821 | 299 |
 
-No native timing has been taken. The exact comparisons of the bisections are the likely cost; nothing was profiled.
+"Slow": every axis is `1e-323 8 9 8e8`, the slowest input found before the change, except that with several axes the
+last is `1 1 2 3`. The output is byte-identical to the earlier binary's on 142,113 generated cases. In an emulation of
+the estimates on 14 kinds of input, every search took two probes, or one: none can take fewer. What is left is mostly
+the exact arithmetic that prepares and makes those comparisons; it was not profiled.
+
+`python tests/stress_multi_axis.py speed BINARY` times other sizes and kinds of input.

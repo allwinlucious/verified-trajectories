@@ -59,8 +59,8 @@ input's order, with the phases of the one-axis spec: durations `r, h, r, c, r, h
    motion of all the axes (`together`), or of any motion on the line (`straight`), within the limits.
 
 The stated tolerances are loose on purpose: nothing here depends on the float arithmetic that chose a value. Every
-returned time and jerk is compared with its bound in exact dyadic arithmetic, and the search for it is a bisection
-over binary64 words.
+returned time and jerk is compared with its bound in exact dyadic arithmetic, and is found by a search over
+binary64 words.
 
 ## The program, for tests
 

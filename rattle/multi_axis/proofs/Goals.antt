@@ -19,6 +19,7 @@ from Rattle.multi_axis.crate.needs use
     solve-straight-returns-clause-answer-goal, solve-stretched-returns-then-x-eq0-goal,
     solve-stretched-first-requires-clause-at_low-goal, solve-stretched-first-requires-clause-at_high-goal,
     solve-stretched-returns-goal, solve-slowed-returns-then-at_most-goal,
+    solve-slowed-returns-then-at_most-2-goal,
     solve-slowed-stretched-r-requires-clause-unnamed-1-goal,
     solve-slowed-stretched-h-requires-clause-unnamed-1-goal,
     solve-slowed-stretched-c-requires-clause-unnamed-1-goal, solve-together-loop-q-init-goal,
@@ -427,7 +428,7 @@ solve-path-loop-q-preserved k =
         ]
       ] in
     let size : k.exact.result.0 ≡ mag head =
-      k.exact.ensures.value ∙ k.magnitude.ensures.value.0 ∙ ap (λ q. abs (val q.0)) (sym k.fields_of-q.is) in
+      k.exact.ensures.value ∙ k.magnitude-m.ensures.value.0 ∙ ap (λ q. abs (val q.0)) (sym k.fields_of-q.is) in
     let bound : k.times.result.0 ≡ limit-of k.args.which head * k.args.far.now.0 =
       k.times.ensures.value ∙ ap (λ z. z * k.args.far.now.0) (k.exact-2.ensures.value ∙ lim) in
     let short1 : k.exact.result.1 ≤ₙ 20000 = omega only (k.exact.ensures.size) in
@@ -716,6 +717,40 @@ solve-slowed-returns-then-at_most k =
       ≤_antisymm (dur p) 𝟘 (subst (λ a. a ≤ 𝟘) own low)
         (lin (t.1 & t.2 & t.3) (reify atom) unfold follows in tt) in
     inl (refl, none)
+
+-- A time that already has the wanted duration is its own stretched time.
+unstretched : (x : Float) (own : ℚ) → IsFinite x → 𝟘 ≤ val x → 𝟘 < own → S.Stretched x own own x
+unstretched x own finite nonneg positive =
+    let v = val x in
+    let t0 : 𝟘 ≤ tiny = unfold computes in tt in
+    let u0 : 𝟘 ≤ ulp = unfold computes in tt in
+    let own0 : 𝟘 ≤ own = lin positive (reify atom) unfold follows in tt in
+    let slack : 𝟘 ≤ (v * own) * ulp = times-nonneg _ _ (times-nonneg v own nonneg own0) u0 in
+    let least : 𝟘 ≤ tiny * own = times-nonneg tiny own t0 own0 in
+    (finite, nonneg, Ord.≤_refl ℚ_algebra (v * own), lin (slack & least) (reify atom) unfold follows in tt)
+
+-- The slowest axis keeps its times.
+pub solve-slowed-returns-then-at_most-2 {𝓁} : solve-slowed-returns-then-at_most-2-goal {𝓁}
+solve-slowed-returns-then-at_most-2 k =
+    let p = k.args.p in
+    let t = solved-times k.args.q p k.requires.solved in
+    let own : k.duration-own.result.0 ≡ dur p =
+      k.duration-own.ensures.value
+      ∙ sym (ap (λ w. span (val w.0) (val w.1) (val w.2)) k.fields_of-p.is) in
+    let more : 𝟘 < k.duration-own.result.0 =
+      subst (λ z. z < k.duration-own.result.0) k.zero.ensures.value (k.at_most.ensures.back k.if-at_most.is) in
+    let positive : 𝟘 < dur p = subst (λ a. 𝟘 < a) own more in
+    let short : k.args.to.now.0 ≤ dur p =
+      subst (λ a. k.args.to.now.0 ≤ a) own (k.at_most-2.ensures.value k.if-at_most-2.is) in
+    let same : dur p ≡ k.args.to.now.0 = ≤_antisymm _ _ k.requires.long.0 short in
+    let built : S.Built k.args.q p.0 p.1 p.2 k.profile.result =
+      subst (λ w. S.Built k.args.q w.0 w.1 w.2 k.profile.result) (sym k.fields_of-p.is) k.profile.ensures.value in
+    inr (positive,
+      (p.0, p.1, p.2,
+       subst (λ to. S.Stretched p.0 to (dur p) p.0) same (unstretched p.0 (dur p) t.0.0 t.1 positive),
+       subst (λ to. S.Stretched p.1 to (dur p) p.1) same (unstretched p.1 (dur p) t.0.1 t.2 positive),
+       subst (λ to. S.Stretched p.2 to (dur p) p.2) same (unstretched p.2 (dur p) t.0.2 t.3 positive),
+       built))
 
 pub solve-slowed-stretched-r-requires-clause-unnamed-1 {𝓁} : solve-slowed-stretched-r-requires-clause-unnamed-1-goal {𝓁}
 solve-slowed-stretched-r-requires-clause-unnamed-1 k =
