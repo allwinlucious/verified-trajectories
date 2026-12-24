@@ -1,0 +1,140 @@
+# The fastest recovery from a state outside the limits
+
+The crate meets [the spec](../../spec/recovery-1dof.md) over its whole range: any finite state `(v0, a0)`, limits
+per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
+zero, and recoveries of at most `7e3 s`. Everything else is refused with `ErrorInvalidInput`, `ErrorVelocityRange`
+or `ErrorTrajectoryDuration`.
+
+The binary reads `id recovery v0 a0 v_min v_max a_min a_max j_max` and prints `id ok d1 d2 k v_end a_end`, or the
+error name followed by five zeros. The acceleration changes with the jerk `k` for `d1` and is held for `d2`; `k` is
+`−j_max` for a falling ramp and `+j_max` for a rising one. The last two fields let the checker reproduce the
+program's binary64 replay.
+
+Nothing calls the crate yet but its text program: it is not part of the library (`motion`, `ffi`).
+
+## What the proof covers
+
+[`recover`](src/solve.rt) is total on any seven binary64 words; it has no precondition. Its contract,
+`specs.Answer`, gives each input exactly one kind of answer:
+
+* `ErrorInvalidInput` exactly when the words are not valid inputs (`specs.Inputs`).
+* `ErrorVelocityRange` exactly for valid inputs whose velocity range is not wide (`specs.Wide`).
+* `ErrorTrajectoryDuration` only for valid inputs with a wide range whose least recovery, over all real recoveries,
+  takes more than 7000 s.
+* A profile only for valid inputs with a wide range, with `Safe` and `Fastest`; then the least recovery takes at
+  most 7000 s.
+
+So a program that refuses a valid input, accepts a recovery that is too long, or returns the wrong error does not
+meet it. Parsing, printing and the diagnostic replay are outside the contract.
+
+* `Safe` is [`Physical`](specs/Checks.antt) for the state and limits as given, or for their mirror image when the
+  flag says rising. With exact real arithmetic on the returned words: both phases are nonnegative and finite, their
+  sum is at most 7000 s, a state within the limits gets zero time, bounds 2 and 3 of a recovery hold exactly at the
+  end of the ramp, and the end state is within the limits up to the allowances of the spec. A profile that never
+  moves, stops early, holds for too long or goes the wrong way ends outside those allowances.
+* `Fastest` compares the exact sum `T` of the two words with the attained real minimum `T_r`
+  ([`IsLeast`](specs/Motion.antt)): `|T − T_r| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` and `T_r ≤ 7000`. `T_r` is least among all
+  pairs of functions that satisfy conditions 1 to 4 (`Recovers`), not among profiles of the program's shape.
+
+One thing the contract leaves open: the flag of a profile whose ramp is zero. It changes nothing in the motion
+(there is no ramp to orient). The program returns "falling" for a state within the limits, which the checker
+tests.
+
+### The proof
+
+[Motion.antt](proofs/Motion.antt) is the mathematics over the reals. A competitor is any acceleration `f` and
+velocity `v` with the jerk limit between any two times and `v` the integral of `f` by comparison with affine
+functions (`Step`). `least` shows that a plan `(r, h)` (a ramp at full jerk, then a hold) which ends within the
+limits is a recovery, and each of `ramp_least`, `steep_least`, `through_least` and `held_least` shows that no
+recovery is shorter than the plan of its shape: the acceleration cannot fall faster than the ramp, bound 2 keeps
+it at or above `a_min`, and integrating those two facts bounds the velocity that any competitor has lost by a time
+`t`. `reflect` carries recoveries to the mirror image. `rest` and `still` are the state within the limits.
+
+[Bridge.antt](proofs/Bridge.antt) joins this to the words. The program decides the shape with exact rationals
+(`specs.Fallen`) and finds each phase as the largest binary64 word not above its ideal time (`Bracket`, from
+[`ramps`](../ramps/NOTES.md)). `spacing` bounds the gap to the ideal time, `physical` turns the gaps into the
+allowances, and `forward`, `backward` (the mirror image) and `resting` give `Answer` for the three ways out of
+`recover`. [Lib.antt](proofs/Lib.antt) discharges the three goals of `recover` with them.
+
+The statement over the reals was first proved in Lean (`Recovery.recoveryTime_isLeast`,
+[`RecoveryCases.lean`](../../lean/Trajectories/RecoveryCases.lean)); the AnTT proof is written again from the spec,
+with the same cases, and no theorem is carried over. The spec explains why AnTT's `Recovers` admits every recovery
+of Lean's.
+
+## Arithmetic
+
+The exact numbers, the comparison and the search are those of [`ramps`](../ramps/NOTES.md): inputs are dyadic
+rationals over 64-bit limbs. `falls` decides which way the recovery goes, and `descend` which of the four shapes
+it has and whether it is longer than 7000 s, all with exact comparisons. With `w = 2j(v − v_max) + a²`,
+`u = 2j(v − v_min) + a² − a_max²` and `s = 7000 j`, for a state that falls:
+
+| Shape | When | Longer than 7000 s when |
+|---|---|---|
+| steep: to `a_max`, held until `v_min` | `a > a_max`, `u ≤ 0` | `2 a_max (a − a_max) − u > 2 s a_max` |
+| only the acceleration | `a > a_max`, `u > 0`, `w ≤ 0` | `a − a_max > s` |
+| through zero, ending on `v_max` | otherwise, `w ≤ a_min²` | `s − a < 0`, or `w > (s − a)²` |
+| to `a_min`, held until `v_max` | otherwise | `2 \|a_min\| (a − a_min) + w − a_min² > 2 s \|a_min\|` |
+
+A state that does not fall is tried in its mirror image (state negated, limits negated and swapped); if that does
+not fall either, the state is within the limits and the answer is two zeros.
+
+Each phase is then searched among the nonnegative binary64 words up to the encoding of 2⁴⁴. A probe is one exact
+comparison: linear for a ramp to a limit and for a hold, and a comparison of a square with `w` after a sign check
+for the ramp through zero. A floating-point [guess](src/guess.rt), about which nothing is claimed, chooses where to
+probe. There is no tolerance test.
+
+## Errors
+
+Each phase is the largest word not above its ideal time, so `T ≤ T_r`.
+
+* **Duration.** Each of the two words is short by at most `2⁻⁵²` times itself or by `2⁻¹⁰⁷⁴`:
+  `|T − T_r| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴`.
+* **Acceleration.** With `big = max(|a0|, a_max, |a_min|)`, the ramp lasts at most `2·big/j`, so `j` times its
+  rounding is at most `2⁻⁵¹·big`. The acceleration never passes below `a_min`, and it ends above `a_max` by at most
+  that. The allowance is relative to `big` and not to `a_max`, because `a0` is not bounded by the limits: with
+  `a0 = 1e300` no binary64 duration brings the acceleration to within `2⁻⁵¹ a_max` of `a_max`.
+* **Velocity.** The end velocity and the settled speed are off by the two roundings times accelerations of at most
+  `big`, inside `8·2⁻⁵²·big·T + 16·2⁻¹⁰⁷⁴·max(1, big)`.
+
+## Verification
+
+`bazel build //recovery/...`, which also proves `ramps`, passes on x86-64 Linux (under emulation on an arm64 Mac, in
+Docker, and natively on a cloud machine) with the pinned Rattle commit, compiler and Bazel of
+`.github/workflows/rattle.yml`, run directly and not on a CI runner. The crate has no axiom, no unproved module and
+no proof-skipping target; [`rattle_proofs.sh`](../../.github/rattle_proofs.sh) lists it, and its public statement is
+recorded in [`statements/recovery.txt`](../../statements/recovery.txt).
+
+BREAKS_PLACEHOLDER
+
+```sh
+# rattle service, with the Rattle sources at build/rattle-src
+(cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //recovery/...)
+# py service
+python tests/check_recovery.py cases > build/recovery.txt
+# rattle service
+rattle/bazel-bin/recovery/recovery_cli < build/recovery.txt > build/recovery.out
+# py service
+python tests/check_recovery.py check build/recovery.txt build/recovery.out
+python -m unittest discover -s tests -p 'test_recovery_checker.py'
+python tests/check_recovery.py ruckig build/recovery.txt > build/recovery_moves.txt
+# host
+docker compose run --rm -T ruckig < build/recovery_moves.txt > build/recovery_ruckig.txt
+# py service
+python tests/check_recovery.py against build/recovery.txt build/recovery.out build/recovery_ruckig.txt
+```
+
+Results on the built binary, with exact fractions and exact signs of `p + q√x`
+([`tests/check_recovery.py`](../../tests/check_recovery.py)):
+
+- All 20,080 generated cases have the right answer: 9,709 recoveries (4,827 falling, 4,882 rising), 2,289 states
+  within the limits, 1,032 invalid rows, 2,534 narrow velocity ranges and 4,516 recoveries longer than 7000 s. For
+  each recovery the checker tests every clause of `Safe` and the bound of `Fastest` against the closed form of the
+  spec, and that the printed end state is the binary64 replay.
+- 200,080 cases of another seed (`cases 200000 7`): none wrong.
+- The 11 unit tests of the checker pass; they include answers of wrong programs, which the checker refuses.
+- Ruckig, through its public interface, on 7,628 runs from 3,814 of the cases: wherever it returns a trajectory
+  (7,253 runs), the trajectory is within the limits from `T_r` and keeps bounds 2 and 3; 375 runs return its error
+  `−110`. The table is in [the spec](../../spec/recovery-1dof.md#comparison-with-ruckig).
+
+End to end, reading and writing text included, the binary takes 17 µs a case on the 200,080 cases, x86-64 emulated
+in Docker on an Apple Silicon Mac (one run; nothing here bounds the time of a call).
