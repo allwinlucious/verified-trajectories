@@ -59,26 +59,29 @@ Guarantee 4 is there because 1 to 3 alone would let a program stand still when t
 `v0 = 0`, `vf = 7e-6` and `V = 999999999`, the speed `0` is within `2⁻⁴⁷ V ≈ 7.1e-6` of `vf`, so standing still for `T = 0`
 has guarantees 1 to 3, while the ramp to `vf` takes `8 s` with `A = J = 1e-6`.
 
-5. **A sharp end, when `D` can be met exactly.** Let `w` be a speed in `[1e-6, V]`, at least `|v0|` and `|vf|`, that the joint cannot
-   pass in `T`: `v0 + s ≤ w` and `v0 − s ≥ −w` for the speed change `s = A T` or `s = J T²`. If some motion within the limits
-   ends exactly at `D` after exactly `T`, the row keeps its guarantees with `w` in place of `V`. So its position is within
-   `2⁻⁴⁶ w (T + 2⁻¹⁰²²)` of `D` and its end speed within `2⁻⁴⁷ w` of `vf`.
+5. **The end error is a share of the move.** Let `w` be the speed that the move itself asks for: the largest of `|v0|`,
+   `|vf|`, `|D| / (T + 2⁻¹⁰²²)` and `2⁻⁹⁶⁰`. The row keeps guarantees 1 to 3 with `4 w` in place of `V`. So its position is
+   within `2⁻⁴⁴ · max(|v0| T, |vf| T, |D|)` of `D`, its end speed within `2⁻⁴⁵ w` of `vf`, and it is never faster than `4 w`,
+   up to underflow (`2⁻⁹⁶⁰` is far above the binary64 numbers that lose digits, and far below any real speed).
 
-Guarantee 5 is there because 3 alone let a row stand still when `V` is far beyond reach: with `D = 0.05`, `v0 = vf = 0`,
-`V = 9e8`, `A = J = 1` and `T = 7000`, `2⁻⁴⁶ V T` is `0.0895`. The joint cannot pass `7000`, so by 5 the end is within
-`7e-7` of `D`. The solver already did this, and did not change.
+Guarantee 5 is there because 3 alone lets a row leave out a small move when `V` is far beyond reach. With `D = 1e-6`,
+`v0 = vf = 0`, `V = 999999999` and `A = J = 1e-6`, `2⁻⁴⁶ V T` is `1e-6` at `T = 0.0704 s` already, so standing still was a right
+answer from there on, while a motion takes at least `3.17 s`. Until 2026-12-24 the program itself answered that way: it
+compared the end with a share of `V T`. It now compares with a share of `m T`, where `m` is the top speed of the row it
+found, and that is at most four times `w`: a row that does not wait covers nearly half of `m T` or stays near its end
+speeds, and a row that waits never passes them. The share is not taken of the row's own top speed in the promise, because
+a row that waits for hours and then hops at the last moment has a top speed and hardly moves.
+
+With `v0` or `vf` not zero the error is still a share of `|v0| T` or `|vf| T`, also when `D` is much smaller. That is the
+size of the numbers that have to cancel in such a move: one digit of a phase time changes the end by that much.
 
 **`ErrorImpossible` is truthful, with a margin:** no motion of duration exactly `T` ends anywhere within
-`2⁻⁴⁷ V (T + 2⁻¹⁰²²)` of `D`. The margin is why it does not matter how `D` was rounded in its last digits.
+`2⁻⁴⁷ max(|v0|, |vf|) (T + 2⁻¹⁰²²)` of `D`, nor within `2⁻⁴⁸ |D|` of it. The margin is why it does not matter how `D` was
+rounded in its last digits. It was `2⁻⁴⁷ V (T + 2⁻¹⁰²²)` before guarantee 5. That cannot stay: in the example above a joint
+can reach every place near `0` within that margin of `D`, and no row can be a right answer, so there would be no answer at all.
 
 **A row does not say that an exact motion to `D` exists.** It says that the joint arrives within the tolerances of
-guarantee 3. When `D` is `Far` or `Near`, but only by about the position tolerance, a row is a right answer all the same.
-
-That tolerance is a share of `V T`, the furthest that a joint at its speed limit gets, and **not of `D`**. It is large
-for a joint whose `A` and `J` are so small that it never gets near `V`. With `D = 1e-6`, `v0 = vf = 0`, `V = 999999999` and
-`A = J = 1e-6`, an exact motion takes at least `3.17 s`, but `2⁻⁴⁶ V T` is `1e-6` at `T = 0.0704 s` already: from there up to
-`3.17 s`, standing still is a right answer. From `3.17 s` on, an exact motion exists and guarantee 5 refuses it. A `V` that
-the joint can reach avoids this.
+guarantee 5. When `D` is `Far` or `Near`, but only by about that, a row is a right answer all the same.
 
 **Why eight phases are enough.** With `v0 ≤ vf`, start from the row that ramps to `vf` at once and stays there. Raising the
 peak above `vf` moves the end continuously up to the furthest one. Waiting at `v0` before the ramp moves it back, down
@@ -98,14 +101,10 @@ for each joint.
 3. **`ErrorTrajectoryDuration` is truthful:** every common duration is more than `7000 s`.
 4. `ErrorInvalidInput` exactly for an input outside the range, or no joint.
 
-**Only one side is bounded: `T` can be earlier than `T_sync`,** and nothing says by how little. If every joint arrives
-within the tolerances of its row at `T`, then `T` is a right answer, with or without an exact common duration near it.
-Two examples:
-
-* Two joints that can each only pass straight through, in times that differ in the 17th digit. They may have no exact
-  common duration until much later.
-* One joint with a `V` far beyond what it can reach, as above: `T_sync` is `3.17 s`, and `moving_axes` answers `0.0704 s`,
-  45 times earlier, with a joint that hardly moves.
+**Only one side is bounded: `T` can be earlier than `T_sync`.** If every joint arrives within the tolerances of its row at
+`T`, then `T` is a right answer, with or without an exact common duration near it. Those tolerances are shares of each
+joint's own move (guarantee 5), so this takes joints that nearly have a common duration. Example: two joints that can each
+only pass straight through, in times that differ in the 17th digit. They may have no exact common duration until much later.
 
 Guarantee 4 holds here too: `T` is never too short for the speed change of any joint.
 
@@ -119,8 +118,9 @@ real number in between, and likewise for `Short` and `Near`.
 * *Furthest motion* (from the proof of the one-joint solver): the speed of a motion of duration `T ≤ R(m)` never exceeds
   `m`, and then its position is at most `reach(m, T)`.
 * *The search ends next to the furthest row.* Its last step is one binary64 number of the ramp, so the true peak is
-  within a few `2⁻⁵² V`, and rounding the ramps down costs a few `2⁻⁵²` of their time. Together this is less than the
-  margin `2⁻⁴⁷ V T`.
+  within a few `2⁻⁵² m` for the row's own top speed `m`, and rounding the ramps down costs a few `2⁻⁵²` of their time.
+  Together this is less than the margin of a refusal. The climb never looks at `V` beyond `m`, so it is also one for the
+  limit `m`.
 * *Room for the speed change:* the shortest ramp from `v0` to `vf`, then the speed `vf` for the rest of `T`, is a motion.
   So `T` has room exactly when it is not `Short`.
 * *No gaps:* a hold at the peak turns a motion of duration `T` into one of any longer duration, which goes further if the

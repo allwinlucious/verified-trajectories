@@ -33,7 +33,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and scurve)
 | [multi_axis](multi_axis/src/lib.rt) | a joint with a short move stands still; never returns; panics | `arrives`; `#[total]` |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 | [motion](motion/src/lib.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
-| [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach | `Sharp` |
+| [fixed_duration](fixed_duration/src/lib.rt) | `fixed` and `moving` of moving_axes let a joint stand still for a move of 0.05 in 7000 s, with a speed limit of 9e8 that it cannot reach; `moving` answers 0.0704 s for a move of 1e-6 that takes 3.17 s | `Measured` |
 
 They have one cause in common: an end error was allowed relative to the limits, to the longest joint or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.
@@ -58,9 +58,8 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_general: for a very short move with large end accelerations the error that `precise` allows can be large next
   to the move. Only `found` fixes the answer there, and it is as long as the program.
 - position_jerk_state refuses some valid moves within about 1e-12 s below 7000 s, as its spec says.
-- fixed_duration and moving_axes: if no motion ends exactly on target after exactly `T`, a joint may still miss by `2⁻⁴⁶ V T`, also
-  for a `V` that it cannot reach. So `moving_axes` may answer 0.0704 s for a move of 1e-6 with `V = 999999999`, where an exact
-  motion takes 3.17 s. Closing this needs a change of the program ([spec](../../spec/fixed-duration.md)).
+- fixed_duration and moving_axes: a joint that starts or ends at a speed may miss by `2⁻⁴⁴` of that speed times `T`, also when its
+  distance is much smaller. With every joint within its tolerance, a common duration may be earlier than an exact one.
 - `plan` of `rattle/motion` does not pass on what velocity_state, position_state and the moving-state solvers promise since the
   attacks. Its own bounds for these routes (`VelocityJerkKeeps`, `PlainKeeps`, `MovingKeeps`) are relative to the limits, as
   those of the solvers were, so a wrong `plan` that leaves out a small move is likely to meet them. No attack was written.

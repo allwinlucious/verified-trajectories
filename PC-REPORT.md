@@ -25,7 +25,8 @@ All nine crates proved natively on x86-64 at f71432f, before any change.
 | position_jerk_general | stands still for 2⁻⁵ s (D 2⁻²⁰, V = A = 2²⁹, J 1, rest to rest), for `fastest` and `fastest_between` | `found`, `precise` |
 | motion `plan_axes`, ffi `motion_plan_axes` (#76) | a joint with a short move stands still: 0 to 1e-8 alone, or 0 to 0.02 next to one that moves 6e12; both modes | `Arrived` in `Planned` |
 | motion `plan` | "do not move at all, for 0 s" for every move from 0 to less than 9.9e-9, rest to rest under a jerk limit | `Arrives` in `RestSolved`, `RestKeeps` without its 1e-8 |
-| fixed_duration, moving_axes | stands still for 0.05 in 7000 s (v 9e8, a = j = 1, rest to rest), alone or as one of several joints | `Sharp` |
+| fixed_duration, moving_axes | stands still for 0.05 in 7000 s (v 9e8, a = j = 1, rest to rest), alone or as one of several joints | `Measured` (first `Sharp`) |
+| moving_axes | answers 0.0704 s for a move of 1e-6 that takes 3.17 s (v 999999999, a = j = 1e-6, rest to rest); the program itself did this | `Measured`, after a change of the program |
 | scurve (second round) | stands still for a change below 2⁻⁹⁰⁰ m/s: 0 to 2⁻⁹⁰¹ with a = j = 1, for `fastest` and for `with_duration` in 1 s | `full`, `paced`, `measured` |
 
 velocity: the end velocity may miss by 1e-8 m/s for any change. The new clauses fix the acceleration and bound the end
@@ -87,9 +88,30 @@ What is still open or loose. In the first two, every limit and target holds:
   checks of the nine one-joint programs, fixed_duration, moving_axes, `check_axes.py`, `check_library.py` and
   `check_library_words.py` pass, and all 12 programs and the shared library are byte-identical to `pc/contract-attack`.
   Range, edge and stop tests were not repeated, since the programs are the same.
-- Still open, and in the spec: without an exact motion for `T`, a row may use the whole `2⁻⁴⁶ V T`. So `moving_axes` may answer
-  much earlier than any exact common duration (0.0704 s instead of 3.17 s for a move of 1e-6 with `V = 999999999`). Closing
-  this needs a change of the program: the tolerance taken from the lower of `V` and the speed that the joint can reach.
+
+### Then: fixed_duration and moving_axes answered too early
+
+- The program changed. `upward` compares the end with `2⁻⁴⁶ · m · (T + 2⁻¹⁰²²)`, where `m` is the largest of `|v0|`, `|vf|`, the peak of
+  the row it found and `2⁻⁹⁶⁰` (`pace`), instead of the speed limit. The contract has `Measured` in place of `Sharp`: the row
+  is also one for the limit `4 w`, for every `w` that is at least `|v0|`, `|vf|` and `|D| / (T + 2⁻¹⁰²²)`. So the end error is at
+  most `2⁻⁴⁴ · max(|v0| T, |vf| T, |D|)`, always, not only where an exact motion exists.
+- **One promise got narrower, and has to:** a refusal said that no motion ends within `2⁻⁴⁷ V (T + 2⁻¹⁰²²)` of `D`. It now says so
+  for `2⁻⁴⁷ |v0| (T + 2⁻¹⁰²²)`, `2⁻⁴⁷ |vf| (T + 2⁻¹⁰²²)` and `2⁻⁴⁸ |D|`. In the example a joint at rest is within the old margin at 0.0704 s, so
+  with the old margin neither a row nor a refusal would be right. That no exact motion exists is said as before.
+- A first version measured the error by the row's own top speed. That still admits a row that waits and then hops 2e-27
+  for a move of 9e-26 (J = 1e9, T = 7000 s), so `Measured` takes the size of the move instead. `lemmas/Measure.antt` proves that
+  the program's rows are never faster than `4 w`.
+- Attack: `answers_early` in `tests/attacks/fixed_duration` meets the contract published on main and answers 0.0704 s; its run
+  test shows that `moving` now takes more than 3 s. `Rejected.antt` proves that `Measured` refuses it and the row that stands
+  still, for all limits.
+- Tests: the checker measures by the move, with a new unit test. 6000 and 1500 cases pass, and the comparison with Ruckig: the
+  same duration to 1e-9 in 1312 of 1496 valid moves, shorter here in 3, and Ruckig shorter in 1, where it misses a target by more
+  than the tolerance. Against the program before: 1 duration changed from 0.0704 to 3.1748 s, all others by at most 3e-9 of
+  their value; the time a call takes did not change measurably.
+- Checked after this step, on this branch with pc/contract-attack (654c44df) merged: `//...`, all attack packages with their
+  eight run tests, `rattle_proofs.sh check`, the statements, 216 unit tests, and all program checks. The shared library and the
+  other programs are byte-identical to pc/contract-attack. Not run: CI on GitHub, the Lean proofs, `tools/release.py`.
+- Not in this step: a joint that starts or ends at a speed may still miss by `2⁻⁴⁴` of that speed times `T` when `D` is much smaller.
 
 ## Merge with main (810052d, with #69 and #70)
 

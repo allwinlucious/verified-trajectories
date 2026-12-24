@@ -193,7 +193,8 @@ def fixed_cases(n=6000, seed=1):
         (1.0, 0.0, 0.0, L_HI, 1.0, 1.0, 1.0), (1.0, up(1.0, 2.0), 0.0, *ones, 9.0), (1.0, 0.0, -1.5, *ones, 9.0),
         (nan, 0.0, 0.0, *ones, 1.0), (inf, 0.0, 0.0, *ones, 1.0), (0.0, nan, 0.0, *ones, 1.0),
         (0.0, 0.0, 0.0, 1.0, nan, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0, 1.0, -1.0, 1.0), (0.0, 0.0, 0.0, *ones, nan),
-        (0.0, 0.0, 0.0, *ones, inf),
+        (0.0, 0.0, 0.0, *ones, inf), (0.05, 0.0, 0.0, 9e8, 1.0, 1.0, 7000.0),       # a speed limit out of reach
+        (1e-6, 0.0, 0.0, 999999999.0, L_LO, L_LO, 0.0704), (1e-6, 0.0, 0.0, 999999999.0, L_LO, L_LO, 3.2),
     ]
     with localcontext() as context:
         context.prec = DIGITS
@@ -229,6 +230,7 @@ def moving_cases(n=1500, seed=2):
         [(1.0, 0.0, 0.0, *ones), (1.0, 2.0, 0.0, *ones)], [(math.nan, 0.0, 0.0, *ones)],
         [(1.0, 0.0, 0.0, 1.0, 1.0, 0.0), straight], [(1e300, 0.0, 0.0, *ones), straight],
         [(0.0, 1.0, 1.0, *ones), (0.0, -1.0, -1.0, *ones)], [(0.0, 1e-3, 1e-3, 1.0, L_LO, L_LO)],
+        [(1e-6, 0.0, 0.0, 999999999.0, L_LO, L_LO)], [(0.05, 0.0, 0.0, 9e8, *ones[1:]), (6500.0, 0.0, 0.0, *ones)],
     ]
     while len(out) < n:
         joints = []
@@ -267,7 +269,7 @@ def valid_duration(t):
 
 
 def check_row(joint, t, row):
-    """Every guarantee of a row, exactly."""
+    """Every guarantee of a row, exactly. The tolerances are shares of the move, not of the limit."""
     d, v0, vf, v, a, j = map(Q, joint)
     assert all(map(math.isfinite, row)), "nonfinite number"
     assert not short(tuple(map(Q, joint)), Q(t)), "the duration is too short for the speed change"
@@ -282,8 +284,16 @@ def check_row(joint, t, row):
     # The speed is monotone in each ramp, so its extremes are where the ramps begin and end.
     assert max(abs(v0), abs(peak), abs(end)) <= v, "speed limit"
     x = v0 * e + (v0 + peak) / 2 * (2 * r + h) + peak * c + (peak + end) / 2 * (2 * q + g)
-    assert abs(end - vf) <= v / 2**47, "end speed"
-    assert abs(x - d) <= scale(v, t) / 2**46, "misses the target"
+    own = 4 * max(abs(v0), abs(vf), abs(d) / scale(1, t), Q(1, 2**960))
+    assert abs(peak) <= own, "faster than four times what the move asks for"
+    assert abs(end - vf) <= own / 2**47, "end speed"
+    assert abs(x - d) <= scale(own, t) / 2**46, "misses the target"
+
+
+def refusal_margin(joint, t):
+    """How near to the target no motion of a refused duration ends."""
+    d, v0, vf = map(Q, joint[:3])
+    return max(scale(max(abs(v0), abs(vf)), t) / 2**47, abs(d) / 2**48)
 
 
 def check_fixed(numbers, tokens):
@@ -295,7 +305,7 @@ def check_fixed(numbers, tokens):
     if not valid:
         return status
     if status == IMPOSSIBLE:
-        assert reason(joint, t, scale(joint[3], t) / 2**47), "refused a duration that is possible"
+        assert reason(joint, t, refusal_margin(joint, t)), "refused a duration that is possible"
     else:
         assert status == "ok", "unknown status"
         check_row(joint, t, list(map(float, row)))
@@ -394,7 +404,9 @@ def versus(joints, answer, code, duration, *ends):
         return "the same duration to 1e-9", False
     if float(numbers[0]) < theirs:
         return "shorter here", False
-    missed = any(abs(Q(p) - Q(joint[0])) > scale(joint[3], theirs) / 2**46 for joint, p in zip(joints, reached))
+    # A motion that ends at the target has a top speed of at least each of these.
+    slowest = lambda d, v0, vf: max(abs(Q(v0)) * Q(theirs), abs(Q(vf)) * Q(theirs), abs(Q(d)))
+    missed = any(abs(Q(p) - Q(joint[0])) > slowest(*joint[:3]) / 2**44 for joint, p in zip(joints, reached))
     return ("Ruckig is shorter and misses a target", False) if missed else ("Ruckig is shorter", True)
 
 

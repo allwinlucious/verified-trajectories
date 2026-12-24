@@ -10,10 +10,11 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use suc
 from Rattle.attack_fixed_duration.crate.needs use
     wrong-stands_still-returns-clause-right-goal, wrong-one_stands_still-returns-clause-right-goal,
-    wrong-one_stands_still-calm-requires-goal, wrong-calm-loop-i-preserved-goal, wrong-calm-returns-goal, wrong-calm-in_bounds-value-goal
-from Rattle.attack_fixed_duration.crate.proofs.Still use still
+    wrong-one_stands_still-calm-requires-goal, wrong-calm-loop-i-preserved-goal, wrong-calm-returns-goal, wrong-calm-in_bounds-value-goal,
+    wrong-answers_early-returns-clause-right-goal, wrong-alone-returns-goal
+from Rattle.attack_fixed_duration.crate.proofs.Still use early, still
 from Rattle.attack_fixed_duration.crate.proofs.Lists use each-get, same-length, snoc, take-all, take-snoc, weaker, zip-get
-from Rattle.attack_fixed_duration.specs use Driven, Drives, Fixed, JointV, Loose, Moving, Valid, Zip1
+from Rattle.attack_fixed_duration.specs use Driven, Drives, Each, Fixed, JointV, Loose, Moving, Valid, Zip1, soon
 use Rattle.fixed_duration.specs as One
 use Rattle.moving_axes.specs as M
 from Rattle.fixed_duration.specs.Lemmas.Start use duration_word
@@ -23,7 +24,8 @@ from Rattle.moving_axes.types use InvalidInput, TrajectoryDuration, solve-Error
 from RattleGenerated.Prelude use Err, List, Ok, false, Result, Some, ℕ, ◌∷◌, [], length, take, ◌++◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 from std.Logic use inl, inr
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Option use some-injective
+from std.Path use ap, subst, subst₂, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
@@ -54,6 +56,10 @@ wrong-one_stands_still-calm-requires k =
     let was = subst (M.Moving k.args.joints.now) k.in-Ok.is k.moving.ensures.right in
     (weaker _ _ _ was.2, was.0.1)
 
+refusal : (qs : List JointV) (e : solve-Error) → M.Moving qs (Err e) → Moving qs (Err e)
+refusal qs InvalidInput h = h
+refusal qs TrajectoryDuration h = h
+
 pub wrong-one_stands_still-returns-clause-right {𝓁} : wrong-one_stands_still-returns-clause-right-goal {𝓁}
 wrong-one_stands_still-returns-clause-right k =
     let was = k.moving.ensures.right in
@@ -64,10 +70,38 @@ wrong-one_stands_still-returns-clause-right k =
         subst (Moving qs) (sym way.value-is) (real.0, real.1, way.calm.ensures.value, real.3)
       | inr way ↦ subst (Moving qs) (sym way.value-is) (refusal qs way.in-Err.field-0 (subst (M.Moving qs) way.in-Err.is was))
     ]
-  where
-    refusal : (qs : List JointV) (e : solve-Error) → M.Moving qs (Err e) → Moving qs (Err e)
-    refusal qs InvalidInput h = h
-    refusal qs TrajectoryDuration h = h
+
+only : (qs : List JointV) (q : JointV) → length qs ≡ 1 → get_elem? qs 0 ≡ Some q → qs ≡ [ q ]
+only [] q n is = absurd (omega n)
+only (x ∷ []) q n is = ap (λ z. [ z ]) (some-injective _ _ is)
+only (x ∷ (y ∷ qs)) q n is = absurd (omega n)
+
+pub wrong-alone-returns {𝓁} : wrong-alone-returns-goal {𝓁}
+wrong-alone-returns k found =
+    (k.element-joints.value,
+     only _ _ (omega (k.len.ensures.value, k.if-len-ne1.is)) k.element-joints.is,
+     k.brief.ensures.value k.if-not-brief.is, grind (found))
+
+pub wrong-answers_early-returns-clause-right {𝓁} : wrong-answers_early-returns-clause-right-goal {𝓁}
+wrong-answers_early-returns-clause-right k =
+    let was = k.moving.ensures.right in
+    let qs = k.args.joints.now in
+    elim k.match-moving.branch [
+      | inl way ↦
+        let real = subst (M.Moving qs) way.in-Ok.is was in
+        elim way.if-alone.branch [
+          | inl x ↦
+            let one = way.alone.ensures.value x.if-alone.is in
+            let made : x.borrow-push.new ≡ [ (0, 0, 0, 0, 0, false) ] = x.push.ensures.value ∙ ap (λ z. z ++ [ (0, 0, 0, 0, 0, false) ]) x.new-out.ensures.value in
+            subst (Moving qs) (sym (way.value-is ∙ x.value-is))
+              (real.0, omega,
+               subst₂ (λ xs ps. Zip1 (Drives soon) xs ps) (sym one.1) (sym made)
+                 (early one.0 (subst (Each Valid) one.1 real.0.1).0 one.2, record { lower = tt }),
+               λ T can n before. real.3 T can n (omega only (before, one.3)))
+          | inr x ↦ subst (Moving qs) (sym (way.value-is ∙ x.value-is)) (real.0, real.1, weaker _ _ _ real.2, real.3)
+        ]
+      | inr way ↦ subst (Moving qs) (sym way.value-is) (refusal qs way.in-Err.field-0 (subst (M.Moving qs) way.in-Err.is was))
+    ]
 
 pub wrong-calm-returns {𝓁} : wrong-calm-returns-goal {𝓁}
 wrong-calm-returns k =

@@ -105,11 +105,10 @@ a small move, because the first alone would also permit an answer that does not 
 | `position_state` | position within `4·2⁻⁵²·v_max·T`, plus underflow; speed within `2⁻⁵¹·v_max` | the same |
 | `position_jerk_state` | position within `8·2⁻⁵²·v_max·T`, speed within `8·2⁻⁵²·v_max`, both plus underflow | position and speed relative to the speeds of the move (`arrives`); each phase time is fixed (`rounded`) |
 | `position_jerk_general` | position within `2⁻⁴³·v_max·T`, plus underflow; speed within `2⁻⁴³·v_max`; acceleration exact | position and speed relative to the speeds of the move (`precise`); the answer is fixed (`found`) |
-| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | none |
+| `fixed_duration`, `moving_axes` | position within `2⁻⁴⁶·v_max·T`, plus underflow; speed within `2⁻⁴⁷·v_max`; acceleration exact | position within `2⁻⁴⁴·max(\|v0\|·T, \|vf\|·T, D)`, plus underflow; never faster than four times what that asks for |
 | `multi_axis` | each axis never past its target, short of it by at most `1.1e-8 + 2⁻⁴⁸·D`, `D` the longest axis's distance | short of its target by at most `17·2⁻⁵³` of its own distance, plus `2⁻¹⁰³⁵` |
 
-So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`, and
-for `fixed_duration` and `moving_axes` when the move is small beside limit times duration. In the library, `plan_axes` and
+So a contract still permits an answer that does not get any closer to the target for `position` with `D` below `2⁻⁶⁴`. In the library, `plan_axes` and
 `stop` pass the bounds of the last column on; `plan` states its ends as in the middle column. Wrong programs that met the
 contracts without the last column are in [`tests/attacks`](../tests/attacks/README.md). The [tests](reproduce.md) check the
 returned answers, which is evidence, not proof.
