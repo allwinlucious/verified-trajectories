@@ -370,6 +370,14 @@ class ScurveChecker(unittest.TestCase):
         self.verify(case, f"{2*r} {r} -1e6 -5e-324")
         self.verify(case, "0 0 -1e6 0", "float optimality bound")
 
+    def test_a_change_below_the_absolute_tolerance_still_has_to_happen(self):
+        change = 2.0**-901
+        r = math.sqrt(2) * 2.0**-451
+        self.verify(f"0 {change} 1 1", f"{2*r} {r} 1 {r*r}")
+        self.verify(f"0 {change} 1 1", f"{2*r} 0 1 0", "10 roundings of the change")
+        self.verify_row(f"0 {change} 1 1 1", f"ok 1 0.5 {4*change} {change} 0")
+        self.verify_row(f"0 {change} 1 1 1", "ok 1 0 1 0 0", "ramp is not the longest one")
+
     def test_underflow_allows_one_subnormal_step_but_not_two(self):
         # A nonzero binary64 Δv gives a normal T*. Use rational Δv for T* = 2η.
         eta = Fraction(math.ulp(0.0))

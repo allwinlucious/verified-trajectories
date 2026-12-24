@@ -233,7 +233,7 @@ OptimalResult v0 vf a j (Ok p) = Optimal v0 vf a j p.0
 OptimalResult v0 vf a j (Err e) = Refused v0 vf a j e
 ```
 
-[rattle/scurve/src/motion.rt:164-164](../rattle/scurve/src/motion.rt#L164-L164)
+[rattle/scurve/src/motion.rt:165-165](../rattle/scurve/src/motion.rt#L165-L165)
 
 ```rt
     ensures optimal { specs.OptimalResult v0 vf a_max j_max result }
