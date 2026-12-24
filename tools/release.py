@@ -1,11 +1,11 @@
-"""Packages the built motion library for people who have no Rattle: an archive with the shared library and its
-header, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
+"""Builds the motion library, checking its proofs, and packages it for people who have no Rattle: an archive with
+the shared library and its header, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
 
-    docker compose run --rm py python tools/release.py
+    docker compose run --rm rattle python3 tools/release.py
 
-It builds no code: the shared library comes from `bazel build //motion //ffi:motion_ffi //ffi:motion_shared`
-(docs/install.md), which checks the proofs. It reads it from MOTION_LIBRARY or build/libmotion.so, and the
-licenses of what Rattle links into it from the Rattle sources (--rattle). The same inputs give the same bytes.
+It packages only what it has just had Bazel build from this tree, with the Rattle sources and compiler in
+build/rattle-src, and refuses unproved modules and axioms. The licenses come from the same sources. The same inputs
+give the same bytes.
 """
 import argparse
 import base64
@@ -15,58 +15,99 @@ import io
 import os
 import re
 import shutil
-import struct
+import subprocess
 import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# The oldest glibc that docs/install.md promises. A library that needs a newer one is refused.
+RATTLE = ROOT / "build/rattle-src"  # Rattle's repository
+OUT = ROOT / "build/release"
+# The oldest glibc that docs/install.md promises, and the only libraries the shared library may link.
 GLIBC_PROMISED = (2, 34)
+GLIBC_LIBRARIES = {"libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}
 DISTRIBUTION = "verified_trajectories_motion"
-MACHINE_X86_64, SHARED_OBJECT = 62, 3
+# A library's theorem needs those of every crate below it, so these check the proofs of all that is linked.
+TARGETS = ("//motion", "//ffi:motion_ffi", "//ffi:motion_shared")
+# Targets whose build would not check all of their proofs.
+UNPROVED = " + ".join(f"attr({name}, {value}, //...)" for name, value in
+                      (("unproved", r'"\[.+\]"'), ("axioms", r'"\[.+\]"'), ("proves_on_build", 0), ("proved", 0)))
 
 
 def version():
-    """The version in VERSION, which the header and the Python package must state too."""
+    """The version in VERSION, which the header, the Python package and the install guide must state too."""
     number = (ROOT / "VERSION").read_text().strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", number):
+        sys.exit(f"VERSION is {number!r}, not three numbers with dots")
     for path, line in (("include/motion.h", f'#define MOTION_VERSION "{number}"'),
                        ("python/motion/__init__.py", f'__version__ = "{number}"')):
         if line not in (ROOT / path).read_text().splitlines():
             sys.exit(f"{path} does not say {line!r}, as VERSION does")
+    # The guide ships in both files: its title and its file names.
+    stated = set(re.findall(r"(?:\(|motion-)(\d+\.\d+\.\d+)", (ROOT / "docs/install.md").read_text()))
+    if stated != {number}:
+        sys.exit(f"docs/install.md names version {', '.join(sorted(stated))}, but VERSION says {number}")
     return number
 
 
-def glibc_needed(library):
-    """The newest glibc whose symbols the library asks for."""
-    if library[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<HH", library, 16) != (SHARED_OBJECT, MACHINE_X86_64):
-        sys.exit("the library is not an x86-64 ELF shared object")
-    needed = [tuple(map(int, m.split(b"."))) for m in re.findall(rb"GLIBC_(\d+(?:\.\d+)+)\x00", library)]
-    if not needed:
-        sys.exit("the library names no glibc version")
-    newest = max(needed)
-    if newest > GLIBC_PROMISED:
-        sys.exit(f"the library needs glibc {'.'.join(map(str, newest))}, newer than docs/install.md promises")
-    return GLIBC_PROMISED
+def proved_library():
+    """Has Bazel build the shared library from this tree, which checks the proofs, and returns its path."""
+    def bazel(command, *words):
+        return subprocess.run(
+            ["bazel", "--ignore_all_rc_files", "--host_jvm_args=-Xmx3g", command,
+             "--lockfile_mode=error", f"--override_module=rattle={RATTLE / 'rattle'}", *words],
+            cwd=ROOT / "rattle", check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    loose = bazel("query", UNPROVED).split()
+    if loose:
+        sys.exit(f"unproved modules, axioms or proof-skipping targets in: {' '.join(loose)}")
+    bazel("build", "--local_resources=memory=5000", *TARGETS)
+    return ROOT / "rattle/bazel-bin/ffi/motion_shared"
 
 
-def licenses(rattle):
-    """(name in an artifact, contents): this project's license, and those of what Rattle links into the library."""
-    found = [(name, (ROOT / name).read_bytes()) for name in ("LICENSE", "COMMERCIAL.md")]
-    for name in ("LICENSE", "NOTICE"):
-        found.append((f"licenses/rattle/{name}", (rattle / name).read_bytes()))
-    third_party = []
-    for top in ("library", "compiler/backend"):
-        for folder, _, files in os.walk(rattle / top):
-            path = Path(folder).relative_to(rattle)
-            if "third_party" not in path.parts:
-                continue
-            third_party += [path / f for f in files if f.startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE", "AUTHORS"))]
-    if not third_party:
-        sys.exit(f"no third-party licenses under {rattle}")
-    found += [(f"licenses/rattle/{path.as_posix()}", (rattle / path).read_bytes()) for path in sorted(third_party)]
-    return found
+def check_links(library):
+    """Refuses a library that would not load wherever docs/install.md says it does."""
+    report = subprocess.run(["readelf", "--wide", "--dynamic", "--version-info", library],
+                            check=True, stdout=subprocess.PIPE, text=True).stdout
+    other = set(re.findall(r"\(NEEDED\)\s+Shared library: \[(.*)\]", report)) - GLIBC_LIBRARIES
+    if other:
+        sys.exit(f"the library links {', '.join(sorted(other))}, which is not part of glibc")
+    for name in re.findall(r"Name: GLIBC_(\w+(?:\.\w+)*)", report):
+        if not re.fullmatch(r"[\d.]+", name) or tuple(map(int, name.split("."))) > GLIBC_PROMISED:
+            sys.exit(f"the library needs GLIBC_{name}, which docs/install.md does not promise")
+
+
+def licenses():
+    """(name in an artifact, contents): this project's license, and every license and notice in Rattle's sources,
+    laid out as they are there, so that the paths in its notices lead to them."""
+    paths = {Path("LICENSE"), Path("NOTICE")}
+    for top in ("rattle", "antt", "x86-model"):
+        for folder, folders, files in os.walk(RATTLE / top):
+            folder = Path(folder).relative_to(RATTLE)
+            # rattle/build holds the compiler.
+            folders[:] = [f for f in folders if not f.startswith((".", "bazel-")) and folder / f != Path("rattle/build")]
+            paths |= {folder / f for f in files
+                      if f.startswith(("LICENSE", "UNLICENSE", "COPYING", "COPYRIGHT", "NOTICE", "AUTHORS"))
+                      or (f == "readme" and "third_party" in folder.parts)}
+    found = {path.as_posix(): (RATTLE / path).read_bytes() for path in paths}
+
+    # Every folder of third-party code and every notice that a notice names must be among them.
+    shipped = {name for path in paths for above, name in zip(path.parts, path.parts[1:-1]) if above == "third_party"}
+    missing = set()
+    for path in paths:
+        if not path.name.startswith("NOTICE"):
+            continue
+        text = found[path.as_posix()].decode()
+        missing |= {f"third_party/{name}" for name in re.findall(r"third_party/([\w-]+)", text)
+                    if name != "PROJECT" and name not in shipped}
+        missing |= {name for name in re.findall(r"(?:bootstrap/LICENSE-[A-Z]+|(?:rattle|antt|x86-model|compiler)/[\w/-]*NOTICE(?:\.md)?)", text)
+                    if name not in found and f"rattle/{name}" not in found}
+    if missing:
+        sys.exit(f"Rattle's notices name what has no license under {RATTLE}: {', '.join(sorted(missing))}")
+
+    own = [(name, (ROOT / name).read_bytes()) for name in ("LICENSE", "COMMERCIAL.md")]
+    return own + [(f"licenses/rattle/{name}", data) for name, data in sorted(found.items())]
 
 
 def archive(path, top, files):
@@ -97,29 +138,26 @@ def wheel(path, info, files):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--library", type=Path, default=Path(os.environ.get("MOTION_LIBRARY") or ROOT / "build/libmotion.so"))
-    parser.add_argument("--rattle", type=Path, default=ROOT / "build/rattle-src/rattle", help="the Rattle sources")
-    parser.add_argument("--out", type=Path, default=ROOT / "build/release", help="emptied first")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 
+    # First, so that a refusal leaves no earlier files behind to be taken for new ones.
+    if OUT.exists():
+        shutil.rmtree(OUT)
     number = version()
-    library = args.library.read_bytes()
-    glibc = glibc_needed(library)
-    notices = [(name, data, 0o644) for name, data in licenses(args.rattle)]
-
-    if args.out.exists():
-        shutil.rmtree(args.out)
-    args.out.mkdir(parents=True)
+    notices = [(name, data, 0o644) for name, data in licenses()]
+    built = proved_library()
+    check_links(built)
+    library = built.read_bytes()
+    OUT.mkdir(parents=True)
 
     top = f"motion-{number}-linux-x86_64"
-    archive(args.out / f"{top}.tar.gz", top, notices + [
+    archive(OUT / f"{top}.tar.gz", top, notices + [
         ("include/motion.h", (ROOT / "include/motion.h").read_bytes(), 0o644),
         ("lib/libmotion.so", library, 0o755),
         ("INSTALL.md", (ROOT / "docs/install.md").read_bytes(), 0o644),
     ])
 
-    tag = f"py3-none-manylinux_{glibc[0]}_{glibc[1]}_x86_64"
+    tag = f"py3-none-manylinux_{GLIBC_PROMISED[0]}_{GLIBC_PROMISED[1]}_x86_64"
     info = f"{DISTRIBUTION}-{number}.dist-info"
     metadata = "\n".join([
         "Metadata-Version: 2.1",
@@ -134,15 +172,15 @@ def main():
         (ROOT / "docs/install.md").read_text(),
     ])
     contents = f"Wheel-Version: 1.0\nGenerator: tools/release.py\nRoot-Is-Purelib: false\nTag: {tag}\n"
-    wheel(args.out / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
+    wheel(OUT / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
         ("motion/__init__.py", (ROOT / "python/motion/__init__.py").read_bytes(), 0o644),
         ("motion/libmotion.so", library, 0o755),
         (f"{info}/METADATA", metadata.encode(), 0o644),
         (f"{info}/WHEEL", contents.encode(), 0o644),
     ] + [(f"{info}/{name}", data, mode) for name, data, mode in notices])
 
-    sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(args.out.iterdir()))
-    (args.out / "SHA256SUMS").write_text(sums)
+    sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir()))
+    (OUT / "SHA256SUMS").write_text(sums)
     print(sums, end="")
 
 

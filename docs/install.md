@@ -30,7 +30,8 @@ Free for noncommercial use under
 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), in the file `LICENSE`.
 **Commercial use needs a paid license** (`COMMERCIAL.md`). Whoever gets a copy from you must get the license and its
 `Required Notice:` line too. `libmotion.so` also contains code of Rattle's runtime and standard library, under
-Apache-2.0 and the licenses of what that code adapts: see `licenses/rattle/`. There is no warranty.
+Apache-2.0 and the licenses of what that code adapts: see `licenses/rattle/`, which has the licenses and notices of
+Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about that library. There is no warranty.
 
 ## Install
 
@@ -39,14 +40,14 @@ C and C++, in any folder (here `/opt`):
 ```sh
 tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
 M=/opt/motion-0.1.0-linux-x86_64
-g++ -std=c++17 -I$M/include app.cpp -L$M/lib -lmotion -Wl,-rpath,$M/lib -o app
+g++ -std=c++17 -I"$M/include" app.cpp -L"$M/lib" -lmotion -Wl,-rpath,"$M/lib" -o app
 ```
 
 Rust has no crate. Declare the C functions and structs as
 [the example](https://github.com/allwinlucious/verified-trajectories/blob/main/examples/library/move.rs) does, then:
 
 ```sh
-rustc --edition 2021 app.rs -L $M/lib -C link-arg=-Wl,-rpath,$M/lib -o app
+rustc --edition 2021 app.rs -L "$M/lib" -C link-arg=-Wl,-rpath,"$M/lib" -o app
 ```
 
 Python 3.9 or newer, from the file (do not ask an index for it by name):
@@ -97,8 +98,9 @@ copied, but only `motion_plan` should fill it in, and it is not a format to stor
   must be 0 and the current one is ignored.
 - Velocity control reaches the target velocity and acceleration, and ignores the target position and `v_max`.
 - States and targets must respect the limits (the current state to within a relative `1e-12`).
-- With a jerk limit, position control also refuses a state or target whose speed, once its acceleration is brought to
-  zero (`v + a |a| / (2 j_max)`), is past `v_max`, even where a motion exists.
+- With a jerk limit, position control also refuses, even where a motion exists, a current state whose speed once its
+  acceleration is brought to zero (`v + a |a| / (2 j_max)`) is past `v_max`, and a target whose speed before its
+  acceleration was built up from zero (`v - a |a| / (2 j_max)`) is past it.
 - A motion longer than 7000 s is refused.
 - Samples are rounded toward zero. After the end, the target acceleration is held, so a non-zero target acceleration
   or velocity carries the state on past the target and, in time, past the limits.
@@ -107,26 +109,24 @@ copied, but only `motion_plan` should fill it in, and it is not a format to stor
 
 The proofs cover every motion that `plan` returns: it keeps the acceleration and, in position control, the velocity
 limit (with `2·10⁻¹²` of relative room, the velocity one until the motion ends) and the jerk limit, and ends on the
-target within stated tolerances. The exact statements and what they leave out are in
+target within stated tolerances. The jerk limit is proved for the exact acceleration until the motion ends, not for
+differences of the rounded samples. The exact statements and what they leave out are in
 [Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#what-is-proved).
 
 No proof covers the step that joins the proved code into `libmotion.so`, the header, the Python wrapper, your own
-declarations, or the packaging script. The packaging script checks no proof either: the files are as proved as the
-library it is given.
+declarations, or the packaging script. The script packages only a library that it has just had Bazel build from the
+checkout, which checks the proofs; it trusts the Rattle sources and compiler that it finds in `build/rattle-src`.
 
 ## Make the files
 
 In a checkout of the repository, on x86-64 Linux or emulated, with the Rattle sources and compiler in
 `build/rattle-src` ([reproducing it](https://github.com/allwinlucious/verified-trajectories/wiki/Reproducing-It)).
-The first command checks the proofs and builds the library; the second packages it into `build/release/` with
-`SHA256SUMS`; the third installs the files in clean containers without network and runs the Python, C++ and Rust
-examples.
+The first command builds the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`;
+the second installs the files in clean containers without network and runs the Python, C++ and Rust examples.
 
 ```sh
-docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
-docker compose run --rm py python tools/release.py
+docker compose run --rm rattle python3 tools/release.py
 tools/release_smoke.sh
 ```
 
-CI does the same on each pull request, and uploads nothing.
+CI runs both on each pull request, after it has built and proved every crate, and uploads nothing.

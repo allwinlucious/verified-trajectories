@@ -4,12 +4,21 @@ set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 cd /tmp
 
+fail() { echo "smoke test: $*" >&2; exit 1; }
+
+version=$(cat /VERSION)
+tarball=motion-$version-linux-x86_64.tar.gz
+wheel=verified_trajectories_motion-$version-py3-none-manylinux_2_34_x86_64.whl
+# The two files and their sums, each listed, and nothing else.
+[ "$(LC_ALL=C ls -A /release)" = "$(printf '%s\n' SHA256SUMS "$tarball" "$wheel")" ] ||
+    fail "expected SHA256SUMS, $tarball and $wheel, found: $(ls -A /release)"
+[ "$(awk '{print $2}' /release/SHA256SUMS)" = "$(printf '%s\n' "$tarball" "$wheel")" ] ||
+    fail "SHA256SUMS does not list both files"
 (cd /release && sha256sum -c SHA256SUMS)
-tar -xzf /release/motion-*-linux-x86_64.tar.gz -C /opt
-prefix=$(echo /opt/motion-*-linux-x86_64)
-version=$(sed -n 's/^#define MOTION_VERSION "\(.*\)"$/\1/p' "$prefix/include/motion.h")
-test "$prefix" = "/opt/motion-$version-linux-x86_64"
-test -s "$prefix/LICENSE" && test -s "$prefix/licenses/rattle/LICENSE"
+
+tar -xzf "/release/$tarball" -C /opt
+prefix=/opt/motion-$version-linux-x86_64
+grep -qxF "#define MOTION_VERSION \"$version\"" "$prefix/include/motion.h" || fail "motion.h is not version $version"
 
 # The header is C as well as C++.
 printf '#include <motion.h>\n' | gcc -std=c11 -Wall -Werror -pedantic -fsyntax-only -I"$prefix/include" -x c -
@@ -18,9 +27,8 @@ g++ -std=c++17 -Wall -Werror -I"$prefix/include" /examples/move.cpp \
 rustc --edition 2021 -D warnings /examples/move.rs -L "$prefix/lib" -C link-arg=-Wl,-rpath,"$prefix/lib" -o rust
 
 python3 -m venv venv
-venv/bin/pip install --quiet --no-index /release/*.whl
-# The package is the installed one, with its own library.
-venv/bin/python -c "import motion; assert motion.__version__ == '$version'; assert motion.__file__.startswith('/tmp/venv/')"
+venv/bin/pip install --quiet --no-index "/release/$wheel"
+venv/bin/python /smoke/check.py "$prefix" "$version"
 
 python=$(venv/bin/python /examples/move.py)
 cpp=$(./cpp)
