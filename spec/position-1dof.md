@@ -89,6 +89,15 @@ duration is within `7e3 s`, but for which no profile of exactly that duration ex
 accepted range, both errors, and guarantees 1 to 7 with the bounds above. It decides `D ≤ C` exactly, so
 `with_duration` returns `Some` exactly when `D ≤ C`.
 
+**What the entry point states.** A caller of `run_case` (the binary, and the [`motion`](../rattle/motion/) library)
+sees only `run_case`'s own contract, so all of the guarantees are stated there, in two clauses. `Checked` gives the
+ranges, both errors and items 1 to 4. `Least` gives the rest: for the fastest motion (`t_f = 0`), item 7 with item 6's
+least time and `t = 0` when `D = 0`; for a requested duration, item 5's margin and item 6's capacity rule; and for a
+refusal of the fastest motion for its duration, that the least time over the reals is above `7e3 s`. Until 2026-12-24
+`run_case` stated `Checked` alone, which any profile of the right shape satisfied, however slow: for `D = 1`,
+`v_max = a_max = 1` the profile `t = 7000, r = 1, k = 1/6999` passed. `fastest` proved the least time all along; its
+caller did not repeat it.
+
 ## What the functions guarantee
 
 The safety proof, proved first. Comparisons of polynomials and tolerances below are over the reals,

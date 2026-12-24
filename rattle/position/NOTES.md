@@ -37,6 +37,7 @@ rational statements agree with the corresponding real statements. `u = 2⁻⁵³
 | --- | --- |
 | `Inputs`, `Duration` | Inputs are in the binary64 ranges of the spec. |
 | `Checked` (on `run_case`) | `ErrorInvalidInput` only for inputs outside the ranges; `ErrorTrajectoryDuration` only for accepted inputs with `C(7e3) < D` or `t_f > 7e3`; `None` only if `C(t_f) < D ≤ C(7e3)`; a profile only for accepted inputs, with the guarantees below. |
+| `Least` (on `run_case`) | What `Checked` leaves out, so that the entry point states all of it: the fastest profile takes the least time (`Optimal`) and `t = 0` when `D = 0`; a profile of a requested duration has the margin of `Feasibility` and `D ≤ C(t_f)`; `None` only if `C(t_f) < D` over the reals; a refusal of the fastest motion only if `C(7e3) < D`. With `Checked` alone a profile of any duration up to `7e3 s` was an answer. |
 | `Fits` | `fits` returns `true` only if `D ≤ C`, and `false` only if `C < D`. |
 | `#[total]`, `Finite` | The functions terminate without panicking. All returned fields are finite. |
 | `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 10u) v_max`. |
