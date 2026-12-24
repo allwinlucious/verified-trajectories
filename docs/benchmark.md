@@ -143,10 +143,9 @@ slowest call measured was about 15 ms ([notes](../rattle/position_jerk_state/NOT
 
 ## The library and several axes
 
-**The library's times are from before the [shared faster numbers](general-solver-speed.md#done-the-shared-faster-numbers)**,
-which its `plan` and `sample` use too, and from before the general solver tried
-[enclosures first](general-solver-speed.md#done-enclosures-first), which `plan` uses for moves between any states. It has not
-been timed since.
+**The times in this table are of an older version.** Since then `sample` has become 11 to 17 times faster
+([next section](#the-librarys-sample-before-and-after)), and `plan` uses the [shared faster numbers](general-solver-speed.md#done-the-shared-faster-numbers)
+and, for moves between any states, [enclosures first](general-solver-speed.md#done-enclosures-first). This PC has not timed the library since.
 
 Same PC, 7 runs, median with min–max ([data](library-speed.json), [`tools/library_speed.py`](../tools/library_speed.py)), on the motions of
 `tests/check_library.py` that have an answer. Calls from C++, no text. "Slowest" is the slowest case, not a bound.
@@ -162,7 +161,7 @@ Same PC, 7 runs, median with min–max ([data](library-speed.json), [`tools/libr
 | position, jerk limit, any state | 132 | 35 (32.8–35.2) | 68 | 37 (36.4–39.1) |
 | position, start away from 0 | 150 | 9.99 (9.44–10.1) | 63.7 | 45.2 (43.7–47.2) |
 
-**A sample cost 18–66 µs**, often more than the plan. From Python, on one rest-to-rest move, `plan` took 1.71 (1.62–1.76) µs
+**A sample cost 18–66 µs** in that version, often more than the plan. From Python, on one rest-to-rest move, `plan` took 1.71 (1.62–1.76) µs
 and `sample` 39.8 (38.6–41) µs.
 
 `multi_axis`, solver only, one random move each:
@@ -174,6 +173,50 @@ and `sample` 39.8 (38.6–41) µs.
 
 `multi_axis` has become over a hundred times faster since: the [current times](../rattle/multi_axis/NOTES.md#running-time)
 were taken on another machine.
+
+### The library's sample, before and after
+
+`sample` returns the exact state of the planned phases, rounded toward zero. It used to do everything in exact numbers of any length, and to find
+each of the three rounded values by halving the range of all binary64 numbers, up to 63 exact comparisons each. In a profile that search was 84% of its instructions.
+Now ([`near.rt`](../rattle/motion/src/near.rt)):
+
+- It computes with [128-bit enclosures](../rattle/ramps/NOTES.md#enclosures), which need no heap memory. Where a comparison is not known, the exact
+  numbers answer the whole call as before.
+- It looks for each rounded value from a [floating-point guess](../rattle/motion/src/guess.rt). A comparison on either side of the right value settles it.
+  Nothing is assumed about the guess: a poor one costs time.
+- It skips phases of length 0.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/sample-speed-dark.png">
+  <img src="media/sample-speed-light.png" width="800" alt="Time per sample for eight kinds of motion: 7.9 to 10.2 microseconds before, 0.47 to 0.89 now">
+</picture>
+
+Native x86-64 cloud machine (Modal, CPU not reported), 2026-12-24, both libraries in turn, 3 rounds of 7 runs each: median with min–max of the
+mean time per call, on the motions of the table above ([data](sample-speed.json)).
+
+| Motion | Cases | Before [µs] | Now [µs] | Before / now |
+|---|---:|---:|---:|---:|
+| velocity, no jerk limit | 150 | 7.93 (7.88–8.29) | **0.47** (0.47–0.48) | 16.8× |
+| velocity, jerk limit | 150 | 9.81 (9.69–9.93) | **0.67** (0.67–0.67) | 14.7× |
+| velocity, jerk limit, any state | 150 | 9.46 (9.37–9.61) | **0.68** (0.68–0.72) | 13.9× |
+| rest to rest | 150 | 9.00 (8.88–9.11) | **0.71** (0.70–0.73) | 12.7× |
+| position, no jerk limit, moving | 150 | 8.06 (8.02–8.15) | **0.55** (0.55–0.57) | 14.6× |
+| position, jerk limit, moving | 150 | 10.21 (10.15–10.32) | **0.89** (0.89–0.91) | 11.4× |
+| position, jerk limit, any state | 132 | 10.04 (9.87–57.26) | **0.80** (0.80–0.84) | 12.5× |
+| position, start away from 0 | 150 | 9.32 (9.13–9.39) | **0.76** (0.76–0.79) | 12.2× |
+
+"Before" is commit `64913fc`, which already had the shared faster numbers: they are not part of this gain, and the two machines cannot be compared.
+`plan` takes as long as before, 0.04 to 10.3 µs by kind of motion. Another machine of the same cloud took 0.36–0.67 µs with the same library.
+
+- **When the exact numbers are still needed.** Between the start and the end of the 1,182 motions, no sample of 138,294 took more than 3 µs. At and after the
+  end, 184 of 7,092 did, and at the ends of phases 41 of 3,143, where a value can lie so close to a binary64 number that the enclosure
+  cannot tell on which side. Those took up to 6.6 µs; before, the slowest took 21 µs. There is no counter in the library: more than 3 µs is
+  taken as the sign that the exact numbers were needed.
+- **No bound on the time of a call.** On words that `plan` never returned (any 64-bit words) the slowest call took 29 µs, 39 µs before.
+- **Same output.** Bit for bit the same as before on 1.1 million samples: of planned motions, at the ends of their phases, at odd times and
+  of made-up words.
+- **Proof.** The contract of `sample` did not change, and both ways are proved to meet it. The lemmas are in
+  [`Enclosed`](../rattle/motion/proofs/Enclosed.antt) and [`EnclosedGoals`](../rattle/motion/proofs/EnclosedGoals.antt).
 
 ## Refusals and startup
 

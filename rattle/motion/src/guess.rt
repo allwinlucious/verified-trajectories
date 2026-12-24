@@ -1,0 +1,46 @@
+#![dialect(Rust)]
+
+// A floating-point guess for a rounded quotient, used only to choose where the searches of `sample`
+// probe first. Nothing is claimed about it: a poor guess costs time, never accuracy.
+
+use ramps::guess::Lead;
+
+// x − y z, about twice as precise as f64.
+#[total]
+fn rest(x: f64, y: f64, z: f64) -> f64 {
+    let c = 134217729.0 * y;
+    let a = c - (c - y);
+    let b = y - a;
+    let c = 134217729.0 * z;
+    let d = c - (c - z);
+    let e = z - d;
+    let p = y * z;
+    (x - p) - (((a * d - p) + a * e + b * d) + b * e)
+}
+
+/// The word of |m / y| rounded down, for y ≠ 0. Close to a word it may be that word, since a guess one
+/// too high costs no more probes than the right one.
+#[total]
+pub fn quotient(m: Lead, y: Lead) -> u64 {
+    if m.0 == 0.0 || y.0 == 0.0 {
+        return 0;
+    }
+    let (h, l) = if m.0 < 0.0 { (-m.0, -m.1) } else { (m.0, m.1) };
+    let (d, e) = if y.0 < 0.0 { (-y.0, -y.1) } else { (y.0, y.1) };
+    let q = h / d;
+    let low = (rest(h, q, d) + l) - q * e;
+    let bits = q.to_bits();
+    let word = if low < -1e-29 { bits.wrapping_sub(1) } else { bits };
+    // The exponent of the quotient, 0 for numbers from 1 to 2.
+    let k = ((word >> 52) as i64).wrapping_sub(1023).wrapping_add(m.2.wrapping_sub(y.2));
+    let digits = word % 4503599627370496;
+    if k > 1023 {
+        9218868437227405311
+    } else if k >= -1022 {
+        (k.wrapping_add(1023) as u64).wrapping_mul(4503599627370496).wrapping_add(digits)
+    } else if k >= -1074 {
+        (digits + 4503599627370496) >> (-1022i64).wrapping_sub(k) as u32
+    } else {
+        0
+    }
+}

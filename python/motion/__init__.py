@@ -8,7 +8,7 @@
 Online, once per control cycle: `motion.Controller` (see controller.py).
 
 It is proved that the sampled states of an answered motion stay within the limits and end on the
-target, within stated bounds. What is proved and what is not: "The first version" in
+target, within stated bounds; the speed limit in position control only. What is proved and what is not: "The first version" in
 spec/library-and-online-loop.md.
 
 A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared

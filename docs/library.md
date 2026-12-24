@@ -128,3 +128,9 @@ Using the library adds things that you have to trust on top of the [proofs](../R
   declarations that a Rust caller writes
 - the pointers and structs that a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header
+- a program's proof verdict: `motion` and `ffi` are libraries whose theorems are checked, and no program's verdict
+  covers them
+- the caller's floating-point environment, which must stay the default one (round to nearest, subnormals kept, no
+  traps), and a processor with fused multiply-add ([platform limits](install.md#platform-limits))
+
+The whole list is in [What you have to trust](trust.md).

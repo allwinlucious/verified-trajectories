@@ -1,0 +1,220 @@
+-- What the steps of src/near.rt mean for the exact numbers. Nothing here cites a goal; the answers
+-- are in EnclosedGoals.
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.motion.types use sample-Trajectory
+from Rattle.motion.specs use
+    advance, after, concluded, exact, infinity, initial, mag, overflow, passed, Phase, phase, phase-is, sign, state-is, State3, step, six-jj,
+    target, value, velocity_row, walked, Fits, Positive, Toward, Under, Walk
+from Rattle.motion.crate.proofs.Facts use differ
+from Rattle.motion.crate.proofs.Words use mag-neg, mag-pos, mono, nonneg, zero-word
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from Rattle.ramps.specs use Known
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+
+-- ---- The walk, with n phases still ahead.
+
+abbrev pub remaining : sample-Trajectory → ℕ → Walk → Walk
+remaining tr zero T = T
+remaining tr (suc n) T = remaining tr n (step (phase tr (6 - n)) T)
+
+-- The part of the position that stays outside the enclosures: 6 j² p.
+abbrev pub held : sample-Trajectory → ℕ → ℚ
+held tr p = six-jj tr ⊠ value p
+
+pub begun : (tr : sample-Trajectory) (t : ℚ) → walked tr t ≡ remaining tr 7 ((initial tr, value tr.j ⊠ t), false)
+begun tr t = refl
+
+pub onward : (tr : sample-Trajectory) (i : ℕ) (T : Walk) → i < 7
+    → remaining tr (7 - i) T ≡ remaining tr (7 - (i + 1)) (step (phase tr i) T)
+onward tr i T h =
+    let e : 7 - i ≡ suc (7 - (i + 1)) = omega in
+    let f : 6 - (7 - (i + 1)) ≡ i = omega in
+    ap (λ n. remaining tr n T) e ∙ ap (λ k. remaining tr (7 - (i + 1)) (step (phase tr k) T)) f
+
+pub stopped : (tr : sample-Trajectory) (n : ℕ) (S : State3 × ℚ) → remaining tr n (S, true) ≡ (S, true)
+stopped tr zero S = refl
+stopped tr (suc n) S = stopped tr n S
+
+pub finished : (tr : sample-Trajectory) (n i : ℕ) (T : Walk) → n ≡ 0 → remaining tr n T ≡ T
+finished tr n i T e = ap (λ k. remaining tr k T) e
+
+-- ---- One phase.
+
+pub advanced : (k l a w d b K : ℚ) → K ≡ k ⊠ l
+    → state-is (a ⊞ K) (w ⊞ l ⊠ (a ⊞ (1 // (2 ^ 1)) ⊠ K))
+        (b ⊞ (d ⊞ l ⊠ ((6 // (2 ^ 0)) ⊠ w ⊞ l ⊠ ((3 // (2 ^ 0)) ⊠ a ⊞ K))))
+        (advance k l (a, w, b ⊞ d))
+advanced k l a w d b K e =
+    subst (λ K. state-is (a ⊞ K) (w ⊞ l ⊠ (a ⊞ (1 // (2 ^ 1)) ⊠ K))
+        (b ⊞ (d ⊞ l ⊠ ((6 // (2 ^ 0)) ⊠ w ⊞ l ⊠ ((3 // (2 ^ 0)) ⊠ a ⊞ K)))) (advance k l (a, w, b ⊞ d))) (sym e)
+      (refl, ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+-- The start and the target, as the word p and nothing past it.
+pub placed : (tr : sample-Trajectory) (p : ℕ) (z : ℚ) → z ≡ 0 // (2 ^ 0)
+    → held tr p ⊞ z ≡ (6 // (2 ^ 0)) ⊠ (value tr.j ⊠ value tr.j ⊠ value p)
+placed tr p z e =
+    ap (λ x. held tr p ⊞ x) (e ∙ zero-// _) ∙ ring (reify atom) (unfold alike in tt)
+
+-- ---- Rounding.
+
+-- A probe asks y (x − b) ≤ m for x y ≤ y b + m.
+pub passes : (x y b m p : ℚ) → p ≡ y ⊠ (x ⊟ b) → p ≼ m → x ⊠ y ≼ y ⊠ b ⊞ m
+passes x y b m p e h = lin (e & h) (reify atom) unfold follows in tt
+
+pub misses : (x y b m p : ℚ) → p ≡ y ⊠ (x ⊟ b) → m ≺ p → y ⊠ b ⊞ m ≺ x ⊠ y
+misses x y b m p e h back = h (lin (e & back) (reify atom) unfold follows in tt)
+
+pub wider : (M y : ℚ) (lo mid hi r : ℕ) → lo < mid → Under M y mid hi r → Under M y lo hi r
+wider M y lo mid hi r h (a, b, c, d) = (omega, b, c, d)
+
+pub lower : (M y : ℚ) (lo mid hi r : ℕ) → mid < hi → M ≺ value mid ⊠ y → Under M y lo mid r → Under M y lo hi r
+lower M y lo mid hi r h over (a, b, c, d) =
+    (a, omega, c, inr (elim d [
+      | inl e ↦ subst (λ n. M ≺ value n ⊠ y) (sym e) over
+      | inr next ↦ next
+    ]))
+
+-- Below a finite number times y is below the overflow bound times y.
+pub inside : (M y : ℚ) (n : ℕ) → n < infinity → Q0 ≺ y → M ≺ value n ⊠ y → M ≺ overflow ⊠ y
+inside M y n small pos h back =
+    let y0 : Q0 ≼ y = up in
+    let le : n ≤ 9218868437227405311 = omega in
+    let top : 9218868437227405311 < 2 ^ 63 = omega in
+    let part : 8975249000899010560 < 2 ^ 63 = omega in
+    let grown : value n ≼ value 9218868437227405311 = mono n 9218868437227405311 le top in
+    let more : Q0 ≼ value 8975249000899010560 = nonneg 8975249000899010560 part in
+    h (lin (back & grown ✕ y0 & more ✕ y0) (reify atom) unfold follows in tt)
+  where
+    up : Q0 ≼ y
+    up = native.Rat.total y Q0 pos
+
+pub rounded_up : (q y : ℚ) (r : ℕ) → Q0 ≺ y → Q0 ≼ q → Under q y 0 infinity r → r + 1 ≢ infinity → Toward r y q
+rounded_up q y r pos sign (_, small, low, next) far =
+    let size : mag q ≡ q = mag-pos q sign in
+    let n : r + 1 < infinity = omega in
+    let over : q ≺ value (r + 1) ⊠ y = elim next [ | inl e ↦ absurd (far e) | inr h ↦ h ] in
+    (r, small, subst (λ m. value r ⊠ y ≼ m) (sym size) low,
+     inr (subst (λ m. m ≺ value (r + 1) ⊠ y) (sym size) over),
+     subst (λ m. m ≺ overflow ⊠ y) (sym size) (inside q y (r + 1) n pos over),
+     inl (sign, refl))
+
+pub rounded_down : (q M y : ℚ) (r w : ℕ) → Q0 ≺ y → q ≺ Q0 → M ≡ qneg q → Under M y 0 infinity r → r + 1 ≢ infinity
+    → ((w ≡ r + 9223372036854775808) × (r ≢ 0)) ⊎ ((w ≡ 0) × (r ≡ 0)) → Toward w y q
+rounded_down q M y r w pos sign is (_, small, low, next) far how =
+    let below : q ≼ Q0 = native.Rat.total Q0 q sign in
+    let some : Q0 ≼ M = lin (is & below) (reify atom) unfold follows in tt in
+    let back : q ≡ qneg M = lin is (reify atom) unfold follows in tt in
+    let size : mag q ≡ M = mag-neg q M back some in
+    let n : r + 1 < infinity = omega in
+    let over : M ≺ value (r + 1) ⊠ y = elim next [ | inl e ↦ absurd (far e) | inr h ↦ h ] in
+    (r, small, subst (λ m. value r ⊠ y ≼ m) (sym size) low,
+     inr (subst (λ m. m ≺ value (r + 1) ⊠ y) (sym size) over),
+     subst (λ m. m ≺ overflow ⊠ y) (sym size) (inside M y (r + 1) n pos over),
+     inr (sign, how))
+
+-- ---- Answers that may be missing.
+
+pub same : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+same e = cc
+
+pub told : {A : Type 0} {r : Option A} {x y : A} → Known r x → r ≡ some y → y ≡ x
+told h e = elim h [
+    | inl n ↦ cc
+    | inr s ↦ cc
+  ]
+
+-- ---- The loop over the phases. A state (a, w, q) has `left` of σ to go before the phase i.
+
+pub starts : (tr : sample-Trajectory) (t a w d left : ℚ) → a ≡ value tr.a0 → w ≡ value tr.j ⊠ value tr.v0
+    → d ≡ 0 // (2 ^ 0) → left ≡ value tr.j ⊠ t
+    → walked tr t ≡ remaining tr 7 (((a, w, held tr tr.p0 ⊞ d), left), false)
+starts tr t a w d left ea ew ed el =
+    begun tr t ∙ λ n. remaining tr 7 (((sym ea n, sym ew n, sym (placed tr tr.p0 d ed) n), sym el n), false)
+
+stepped : (P : Phase) (T : Walk) (len : ℚ) (set : Bool) (acc : ℚ) (jerk : ℕ) → phase-is len set acc jerk P
+    → step P T ≡ step (len, set, acc, jerk) T
+stepped P T len set acc jerk h = λ n. step (sym h.0 n, sym h.1 n, sym h.2 n, sym h.3 n) T
+
+pub whole_phase : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (a w q left len : ℚ) (set : Bool) (acc : ℚ) (jerk : ℕ)
+    (start a' w' q' left' : ℚ) → i < 7
+    → walked tr t ≡ remaining tr (7 - i) (((a, w, q), left), false)
+    → phase-is len set acc jerk (phase tr i) → leb len left ≡ true → start ≡ cond set acc a
+    → state-is a' w' q' (advance (sign jerk) len (start, w, q)) → left' ≡ left ⊟ len
+    → walked tr t ≡ remaining tr (7 - (i + 1)) (((a', w', q'), left'), false)
+whole_phase tr t i a w q left len set acc jerk start a' w' q' left' lt before ph yes' from now rest =
+    let T : Walk = (((a, w, q), left), false) in
+    let one : step (phase tr i) T ≡ ((advance (sign jerk) len (cond set acc a, w, q), left ⊟ len), false) =
+        stepped (phase tr i) T len set acc jerk ph ∙ ap (passed (len, set, acc, jerk) (a, w, q) left) yes' in
+    before ∙ onward tr i T lt ∙ ap (remaining tr (7 - (i + 1))) (one
+        ∙ (λ n. ((advance (sign jerk) len (sym from n, w, q), left ⊟ len), false))
+        ∙ (λ n. (((sym now.0 n, sym now.1 n, sym now.2 n), sym rest n), false)))
+
+pub part_phase : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (a w q left len : ℚ) (set : Bool) (acc : ℚ) (jerk : ℕ)
+    (start a' w' q' : ℚ) → i < 7
+    → walked tr t ≡ remaining tr (7 - i) (((a, w, q), left), false)
+    → phase-is len set acc jerk (phase tr i) → leb len left ≡ false → start ≡ cond set acc a
+    → state-is a' w' q' (advance (sign jerk) left (start, w, q))
+    → state-is a' w' q' (exact tr t)
+part_phase tr t i a w q left len set acc jerk start a' w' q' lt before ph no' from now =
+    let T : Walk = (((a, w, q), left), false) in
+    let S : State3 = advance (sign jerk) left (cond set acc a, w, q) in
+    let one : step (phase tr i) T ≡ ((S, left), true) =
+        stepped (phase tr i) T len set acc jerk ph ∙ ap (passed (len, set, acc, jerk) (a, w, q) left) no' in
+    let end : walked tr t ≡ ((S, left), true) =
+        before ∙ onward tr i T lt ∙ ap (remaining tr (7 - (i + 1))) one ∙ stopped tr (7 - (i + 1)) (S, left) in
+    subst (λ E. state-is a' w' q' (concluded tr t E)) (sym end)
+        (subst (λ x. state-is a' w' q' (advance (sign jerk) left (x, w, q))) from now)
+
+ended : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (S : State3 × ℚ) → i ≤ 7 → 7 ≤ i
+    → walked tr t ≡ remaining tr (7 - i) (S, false) → walked tr t ≡ (S, false)
+ended tr t i S le ge before =
+    let none : 7 - i ≡ 0 = omega in
+    before ∙ ap (λ n. remaining tr n (S, false)) none
+
+pub at_start : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (S : State3 × ℚ) (a w d : ℚ) → i ≤ 7 → 7 ≤ i
+    → walked tr t ≡ remaining tr (7 - i) (S, false) → leb (value tr.j ⊠ t) Q0 ≡ true
+    → a ≡ value tr.a0 → w ≡ value tr.j ⊠ value tr.v0 → d ≡ 0 // (2 ^ 0)
+    → state-is a w (held tr tr.p0 ⊞ d) (exact tr t)
+at_start tr t i S a w d le ge before now ea ew ed =
+    subst (λ E. state-is a w (held tr tr.p0 ⊞ d) (concluded tr t E)) (sym (ended tr t i S le ge before))
+        (subst (λ b. state-is a w (held tr tr.p0 ⊞ d) (after tr t (S, false) b)) (sym now)
+            (ea, ew, placed tr tr.p0 d ed))
+
+pub past_end : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (S : State3) (left a w q a' w' q' : ℚ) → i ≤ 7 → 7 ≤ i
+    → walked tr t ≡ remaining tr (7 - i) ((S, left), false) → leb (value tr.j ⊠ t) Q0 ≡ false
+    → state-is a w q (target tr S)
+    → state-is a' w' q' (advance Q0 left (a, w, q))
+    → state-is a' w' q' (exact tr t)
+past_end tr t i S left a w q a' w' q' le ge before later aim now =
+    subst (λ E. state-is a' w' q' (concluded tr t E)) (sym (ended tr t i (S, left) le ge before))
+        (subst (λ b. state-is a' w' q' (after tr t ((S, left), false) b)) (sym later)
+            (subst (λ (s : State3). state-is a' w' q' (advance Q0 left s)) (λ n. (aim.0 n, aim.1 n, aim.2 n)) now))
+
+pub turned_up : (jerk : ℕ) (l r : ℚ) → jerk ≡ 1 → r ≡ l → r ≡ sign jerk ⊠ l
+turned_up jerk l r e h = h ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ l) e)
+
+pub turned_down : (jerk : ℕ) (l r : ℚ) → jerk ≡ 2 → r ≡ qneg l → r ≡ sign jerk ⊠ l
+turned_down jerk l r e h = h ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ l) e)
+
+pub turned_none : (jerk : ℕ) (l r : ℚ) → jerk ≢ 1 → jerk ≢ 2 → r ≡ 0 // (2 ^ 0) → r ≡ sign jerk ⊠ l
+turned_none jerk l r one two h =
+    let e : sign jerk ≡ Q0 = rw (differ jerk 1 one, differ jerk 2 two) refl in
+    h ∙ zero-// _ ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ x. x ⊠ l) e)
+
+-- What is rounded from a word 0 is the rest alone.
+pub plain : (y e s : ℚ) → e ≡ s → y ⊠ value 0 ⊞ e ≡ s
+plain y e s h = lin (h & multiple y zero-word) (reify atom) unfold follows in tt
+
+-- A phase of length 0 changes nothing but the acceleration that it sets.
+pub unmoved : (k len a w q left : ℚ) → len ≡ 0 // (2 ^ 0) → state-is a w q (advance k len (a, w, q)) × (left ≡ left ⊟ len)
+unmoved k len a w q left e =
+    let z : len ≡ Q0 = e ∙ zero-// _ in
+    subst (λ l. state-is a w q (advance k l (a, w, q)) × (left ≡ left ⊟ l)) (sym z)
+      ((ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt)),
+       ring (reify atom) (unfold alike in tt))

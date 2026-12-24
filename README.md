@@ -23,10 +23,10 @@ AI agents did the math, wrote the code and proved it correct. Proof checkers, no
 A robot joint has to get from here to there. Its motor allows only so much speed, acceleration and jerk. What is the
 quickest move that breaks none of those limits?
 
-This library answers with a motion and a guarantee: **it keeps the limits, it ends on the target, and no motion within
-the limits is faster.** The guarantee is a proof about the code itself, checked by a machine. Rounding errors are part of
-it: each has a proved bound. For one joint, the duration is within
-[2 parts in 10¹⁵ of the best possible](docs/verified-code.md#how-close-to-the-least-time), plus a tiny underflow term.
+This library answers with a motion and a guarantee: **it keeps the limits and ends on the target, both within proved
+tolerances, and no motion within the limits is faster.** The guarantee is a proof about the code itself, checked by a
+machine. Rounding errors are part of it: each has a proved bound. For one joint, the duration is within [2 parts in 10¹⁵
+of the best possible](docs/verified-code.md#how-close-to-the-least-time), plus a tiny underflow term.
 
 ## Nothing beats the blue one
 
@@ -68,7 +68,7 @@ pub fn fastest<level l>(d: f64, v: f64, a: f64, j: f64) -> Result<Profile, Error
 ```
 
 `specs.Fastest` says that the limits hold, that the move covers its distance, and that its duration is the least one, each
-up to a stated rounding error. The Lean theorem is restated in Rattle's proof language and proved again there.
+up to a stated tolerance. The Lean theorem is restated in Rattle's proof language and proved again there.
 
 **4. The build checks the proof and emits an x86-64 binary.** The checker does not care who wrote the code or how sure they
 were. In [this function](rattle/position_jerk/src/motion.rt), change `6999.0` to `7001.0`, so that moves just over the
@@ -223,18 +223,26 @@ strict checker passed every answer.
   are for one joint, and nothing is proved about the jump from one motion to the next when its input changes.
 - Many joints that already move need zero acceleration at both ends. Nothing limits where they go on the way.
 - Some starts and targets close to the speed limit are refused, even where a motion exists.
-- No running time is proved. The library's `plan` and `sample` have not been timed since their arithmetic became faster.
+- A state past a limit is refused, not recovered. The library allows the current state a relative 10⁻¹² past one, and
+  then what it proves, the fastest time included, is for the limit raised that far. Velocity control has no speed limit.
+- Where a move ends is bounded more loosely than how long it takes. For a very small move the
+  [allowance](docs/verified-code.md#how-close-to-the-target) can be larger than the move.
+- No running time is proved. On a cloud machine, `plan` for one joint takes 0.04 to 10 µs and `sample` 0.5 to 0.9 µs on average, by kind of motion ([measurements](docs/benchmark.md#the-librarys-sample-before-and-after)).
 
 ## What you have to trust
 
-- **The statements.** Read the [specs](spec/) and [contracts](statements/), not the proofs. CI fails if a contract changes
-  unnoticed.
+- **The statements.** Read the [specs](spec/) and [contracts](statements/), not the proofs. Agents wrote those too, and no
+  human review of them is recorded. CI fails if a contract changes without its record changing with it; reading that
+  diff is a person's job.
 - **The step from Lean to Rattle.** The theorem is restated by hand. [Both versions, side by side](docs/lean-to-antt.md).
-- **The tools:** Lean's kernel and Rattle, a research preview whose authors advise against using it in production.
+- **The tools:** Lean's kernel, Mathlib and Rattle, a research preview whose authors advise against using it in
+  production, with the prebuilt compiler and Mathlib cache that CI downloads.
 - **The code around the solvers:** text input and output, the C header, the Python wrapper, and
   [the step that links the library](docs/library.md#what-no-proof-covers).
+- **The machine:** x86-64-v3, with the default floating-point mode, which nothing checks.
 
-[Everything that is assumed](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity)
+[More on what is assumed](docs/trust.md), and longer notes on the
+[wiki](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity).
 
 ## Check it yourself
 

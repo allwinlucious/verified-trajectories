@@ -64,6 +64,11 @@ binary64 number; otherwise the input goes to the next row that applies.
   Every trajectory that `plan` returns is one (part of `specs.Safe`). Until 2026-12-24 only the jerk was checked:
   the exact arithmetic reads the word of `∞` as `2¹⁰²⁴` and a NaN as more, and a row past 6 as row 6, so forged
   words got made-up finite answers, for example a duration of `1.0` for `j = w1 = ∞`.
+  How it is computed (2026-12-24, for speed; the contract is unchanged): `sample` first computes with 128-bit
+  enclosures and looks for each rounded value from a floating-point guess. Where a comparison between enclosures is
+  not known, it computes with the exact numbers as before. Both ways are proved to return the one state above
+  (`specs.Sampled`), so which of them answered, and how good the guess was, changes the time and never the answer.
+  The recorded statement of `motion` names the new functions; no `requires`, `ensures` or spec of the others changed.
 
 - **The motion itself** (`ensures safe` on `plan`, `specs.Safe`). For every trajectory that `plan` returns:
 

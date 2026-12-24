@@ -64,9 +64,11 @@ The old numerical blend experiments were removed; they are in git history at `c1
 
 ## The Rattle binaries
 
-Rattle runs on x86-64 Linux only, and building its compiler takes 3–6 hours and 32 GB of memory;
-[`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote machine. With the compiler in
-`build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
+Rattle runs on x86-64 Linux only. The quick way to get its compiler is the prebuilt one that CI downloads, pinned by
+SHA-256: the step *Clone Rattle sources and install the compiler* of
+[`rattle.yml`](../.github/workflows/rattle.yml) has the commands. Building it yourself, which takes 3–6 hours and 32 GB
+of memory, avoids trusting that download; [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote
+machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
 (the standard library once, about 15 minutes; then a crate in under a minute):
 
 ```sh

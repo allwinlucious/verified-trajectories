@@ -10,7 +10,7 @@
 //     a + k·l,    w + a·l + k·l²/2,    q + 6·w·l + 3·a·l² + k·l³.
 
 use ramps::input::finite;
-use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
 
 use crate::input::{Error, State};
 
@@ -327,7 +327,7 @@ fn step(p: (D, bool, D, u32), a: D, w: D, q: D, left: D, done: bool, m: u64) -> 
 
 // Rows 0, 1 and 6 control the velocity alone.
 #[total]
-fn velocity_row(row: u32) -> bool
+pub(crate) fn velocity_row(row: u32) -> bool
     ensures { result ≡ specs.velocity_row row }
 {
     row < 2 || row == 6
@@ -378,10 +378,31 @@ fn magnitude(q: &D) -> D
     if at_most(&zero, q) { plus(q, &zero) } else { sub(&zero, q) }
 }
 
+// The next probe of a search over (lo, hi): the guess when it lies inside, else a growing step from the
+// end that it lies beyond, else the midpoint. Any word strictly inside keeps the search right, so
+// nothing is assumed about the guess.
+#[total]
+pub(crate) fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
+    ensures above { lo < result.0 }
+    ensures below { result.0 < hi }
+    ensures positive { 0 < result.1 }
+    ensures bounded { result.1 ≤ specs.infinity }
+{
+    let wider = if step < 576460752303423488 { step * 8 } else { step };
+    if guess <= lo {
+        if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }
+    } else if guess >= hi {
+        if step < hi - lo { (hi - step, wider) } else { ((lo + hi) / 2, step) }
+    } else {
+        (guess, step)
+    }
+}
+
 // The last word in [lo, hi) whose number times y is at most m.
 #[total]
-pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
-    requires { (lo < hi) × (hi ≤ 9218868437227405312) }
+fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
     requires low { specs.Fits lo y.now.0 m.now.0 }
     ensures { specs.Under m.now.0 y.now.0 lo hi result }
@@ -389,12 +410,24 @@ pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
     if hi == lo + 1 {
         return lo;
     }
-    let mid = lo + (hi - lo) / 2;
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
     if at_most(&times(&decode(mid), y), m) {
-        below(m, y, mid, hi)
+        search(m, y, guess, next.1, mid, hi)
     } else {
-        below(m, y, lo, mid)
+        search(m, y, guess, next.1, lo, mid)
     }
+}
+
+// The same word, found from a guess.
+#[total]
+pub fn below(m: &D, y: &D, lo: u64, hi: u64) -> u64
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) }
+    requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
+    requires low { specs.Fits lo y.now.0 m.now.0 }
+    ensures { specs.Under m.now.0 y.now.0 lo hi result }
+{
+    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi)
 }
 
 // q / y rounded toward zero, as a word, or None where that is beyond the finite numbers.
@@ -480,6 +513,9 @@ pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
     let bits = t.to_bits();
     if !finite(bits) {
         return Err(Error::InvalidInput);
+    }
+    if let Some(state) = crate::near::state(tr, t) {
+        return Ok(state);
     }
     let time = decode(bits);
     if !at_most(&constant(0, 0), &time) {
