@@ -1,6 +1,7 @@
--- Checks the axioms of every public theorem in the Trajectories modules.
--- Fails if a listed theorem uses any axiom outside the standard three, or if a
--- public theorem in the Trajectories modules is missing from the hand-written list.
+-- Checks the axioms of every declaration in the Trajectories modules.
+-- Fails if any of them (definitions, instances and private ones too) uses an axiom outside the
+-- standard three, if a public theorem is missing from the hand-written list, or if a file of
+-- Trajectories/ is not imported. Run it from lean/. scripts/test_check_axioms.sh tests it.
 import Trajectories
 import Lean
 
@@ -408,3 +409,27 @@ run_cmd do
     let axStr := String.intercalate " " (axioms.toList.map toString)
     logInfo (if axStr.isEmpty then s!"AXIOM_CHECK {n}" else s!"AXIOM_CHECK {n} {axStr}")
   logInfo s!"AXIOM_CHECK_DONE {listedTheorems.length}"
+
+run_cmd do
+  let files := (← System.FilePath.walkDir "Trajectories").filter (·.extension == some "lean")
+  let loaded := (← getEnv).header.moduleNames
+  let unread := files.filter fun file =>
+    !loaded.contains ((file.withExtension "").components.foldl Name.str .anonymous)
+  if files.isEmpty then
+    throwError "no files in Trajectories/: run this from lean/"
+  if !unread.isEmpty then
+    throwError m!"files that Trajectories.lean does not import: {unread}"
+
+run_cmd do
+  let env ← getEnv
+  let names := env.constants.fold (init := #[]) fun (acc : Array Name) name _ =>
+    match env.getModuleIdxFor? name with
+    | some idx => if isTrajectoriesModule env.header.moduleNames[idx.toNat]! then acc.push name else acc
+    | none => acc
+  let mut bad := #[]
+  for name in names.qsort Name.lt do
+    let others := (← collectAxioms name).filter (!allowedAxioms.contains ·)
+    if !others.isEmpty then bad := bad.push m!"{privateToUserName name} depends on {others}"
+  if !bad.isEmpty then
+    throwError m!"disallowed axioms in the Trajectories modules:\n{MessageData.joinSep bad.toList "\n"}"
+  logInfo m!"No other axioms in any of the {names.size} declarations of the Trajectories modules"

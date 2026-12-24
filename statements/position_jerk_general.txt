@@ -40,6 +40,12 @@ ghost { from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌
   ensures optimal { specs.AnswerBetween p0 pf u b w f v a j result }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 
+== rattle/position_jerk_general/src/guess.rt
+#![dialect(Rust)]
+use ramps::guess::{ Lead, power };
+#[total] pub fn floor(alpha: Lead, beta: Lead, sigma: Lead, g: Lead) -> u64
+#[total] pub fn time(n: u64, w: Lead, l: Lead, r: Lead, b: Lead, f: Lead, v: Lead, a: Lead) -> u64
+
 == rattle/position_jerk_general/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
@@ -56,6 +62,268 @@ use position_jerk_general::check;
 #![dialect(Rust)]
 fn main()
 calls check::Error, check::fastest
+
+== rattle/position_jerk_general/src/model.rt
+#![dialect(Rattle)]
+use ramps::nat::{ D, at_most, constant, copy, minus, plus, sub, times };
+ghost
+  { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌,
+  ◌≤◌ as ◌≼◌ }
+  ;
+use std::marker::Model;
+#[total] pub fn leq(x: &D, y: &D) -> bool
+  requires { (x.now.1 ≤ 4000000000000)
+  × (y.now.1 ≤ 4000000000000) }
+  ensures { result ≡ qleb x.now.0 y.now.0 }
+#[total] pub fn num(n: u64) -> D
+  ensures { result.0 ≡ n // 1 }
+  ensures size { result.1 ≡ 0 }
+#[total] pub fn half() -> D
+  ensures { result.0 ≡ 1 // 2 }
+  ensures size { result.1 ≡ 1 }
+#[total] pub fn sq(x: &D) -> D
+  requires { x.now.1 ≤ 4000000000000 }
+  ensures { result.0 ≡ x.now.0 ⊠ x.now.0 }
+  ensures size { result.1 ≡ x.now.1 + x.now.1 }
+#[total] pub fn atleast(q: &D, s: &D, w: &D) -> bool
+  requires { (q.now.1 ≤ 400000000000)
+  × (s.now.1 ≤ 400000000000)
+  × (w.now.1 ≤ 400000000000) }
+  ensures { result ≡ specs.atleast q.now.0 s.now.0 w.now.0 }
+#[total] pub fn ramp_ge(w: &D, l: &D, r: &D, y: &D) -> bool
+  requires { (w.now.1 ≤ 1000000)
+  × (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (y.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.ramp_ge w.now.0 l.now.0 r.now.0 y.now.0 }
+#[total] pub fn area_ge(w: &D, l: &D, r: &D, a: &D, y: &D) -> bool
+  requires
+    { (w.now.1 ≤ 1000000)
+  × (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (a.now.1 ≤ 1000000)
+  × (y.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.area_ge w.now.0 l.now.0 r.now.0 a.now.0 y.now.0 }
+#[total] pub fn junction(l: &D, r: &D, a: &D) -> D
+  requires { (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (a.now.1 ≤ 1000000) }
+  ensures { result.0 ≡ specs.junction l.now.0 r.now.0 a.now.0 }
+  ensures size { result.1 ≤ 4000000 }
+#[total] pub fn hollow(l: &D, r: &D, b: &D) -> D
+  requires { (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (b.now.1 ≤ 1000000) }
+  ensures { result.0 ≡ specs.hollow l.now.0 r.now.0 b.now.0 }
+  ensures size { result.1 ≤ 4000000 }
+#[total] pub fn hill(l: &D, r: &D, b: &D) -> bool
+  requires { (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (b.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.hill l.now.0 r.now.0 b.now.0 }
+#[total] pub fn negated(x: &D) -> D
+  requires { x.now.1 ≤ 4000000000000 }
+  ensures { result.0 ≡ qneg x.now.0 }
+  ensures size { result.1 ≡ x.now.1 }
+#[total] pub fn back(l: &D, r: &D, b: &D) -> bool
+  requires { (l.now.1 ≤ 1000000)
+  × (r.now.1 ≤ 1000000)
+  × (b.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.back l.now.0 r.now.0 b.now.0 }
+#[total] pub fn oriented(w: D, l: D, r: D, b: D, f: D) ->(Side, bool)
+  requires { (w.1 ≤ 40000)
+  × (l.1 ≤ 40000)
+  × (r.1 ≤ 40000)
+  × (b.1 ≤ 40000)
+  × (f.1 ≤ 40000) }
+  ensures { result.0.0 ≡ specs.oriented (w.0, l.0, r.0, b.0, f.0) }
+  ensures turned { result.1 ≡ specs.back l.0 r.0 b.0 }
+  ensures ordered { result.0.0.1 ≼ result.0.0.2 }
+  ensures size { result.0.1 ≡ 40000 }
+#[total] pub fn other(s: &Side) ->(Side, bool)
+  requires { s.now.1 ≤ 40000 }
+  ensures { result.0.0 ≡ specs.other s.now.0 }
+  ensures turned
+    { result.1 ≡ specs.back (qneg (s.now.0.1 ⊞ s.now.0.3 ⊠ s.now.0.3)) (qneg (s.now.0.2 ⊞ s.now.0.4 ⊠ s.now.0.4)) (
+  qneg s.now.0.3) }
+  ensures ordered { result.0.0.1 ≼ result.0.0.2 }
+  ensures size { result.0.1 ≡ 1000000 }
+#[total] pub fn decide(a: &D, s: &Side, t: &Side) ->(bool, u64)
+  requires { (s.now.1 ≤ 1000000)
+  × (t.now.1 ≤ 1000000)
+  × (a.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.decide a.now.0 s.now.0 t.now.0 }
+#[total] pub fn arrive(n: u64, s: &Side, v: &D, a: &D, t: &D) -> bool
+  requires { (s.now.1 ≤ 1000000)
+  × (v.now.1 ≤ 1000000)
+  × (a.now.1 ≤ 1000000)
+  × (t.now.1 ≤ 1000000) }
+  ensures { result ≡ specs.arrive n s.now.0 v.now.0 a.now.0 t.now.0 }
+#[derive(Drop)] #[total] pub struct Side { pub w: D, pub l: D, pub r: D, pub b: D, pub f: D, pub e: u64, ghost
+  within: { (w.1 ≤ e)
+  × (l.1 ≤ e)
+  × (r.1 ≤ e)
+  × (b.1 ≤ e)
+  × (f.1 ≤ e) }, }
+impl Model for Side { ghost Value =
+   { specs.Side
+  × ℕ }; ghost Side =
+   { λ w l r b f e. ((w.0, l.0, r.0, b.0, f.0), e) }; }
+
+== rattle/position_jerk_general/src/near_model.rt
+#![dialect(Rattle)]
+use std::marker::Model;
+use ramps::near::{ N, at_most, constant, copy, minus, plus, sub, times };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost
+  { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌,
+  ◌≤◌ as ◌≼◌ }
+  ;
+#[total] pub fn leq(x: &N, y: &N) -> Option<bool>
+  ensures { Known result (qleb x.now y.now) }
+#[total] pub fn num(n: u64) -> N
+  ensures { result ≡ n // 1 }
+#[total] pub fn half() -> N
+  ensures { result ≡ 1 // 2 }
+#[total] pub fn sq(x: &N) -> N
+  ensures { result ≡ x.now ⊠ x.now }
+#[total] pub fn atleast(q: &N, s: &N, w: &N) -> Option<bool>
+  ensures { Known result (specs.atleast q.now s.now w.now) }
+#[total] pub fn ramp_ge(w: &N, l: &N, r: &N, y: &N) -> Option<bool>
+  ensures { Known result (specs.ramp_ge w.now l.now r.now y.now) }
+#[total] pub fn area_ge(w: &N, l: &N, r: &N, a: &N, y: &N) -> Option<bool>
+  ensures { Known result (specs.area_ge w.now l.now r.now a.now y.now) }
+#[total] pub fn junction(l: &N, r: &N, a: &N) -> N
+  ensures { result ≡ specs.junction l.now r.now a.now }
+#[total] pub fn hollow(l: &N, r: &N, b: &N) -> N
+  ensures { result ≡ specs.hollow l.now r.now b.now }
+#[total] pub fn hill(l: &N, r: &N, b: &N) -> Option<bool>
+  ensures { Known result (specs.hill l.now r.now b.now) }
+#[total] pub fn negated(x: &N) -> N
+  ensures { result ≡ qneg x.now }
+#[total] pub fn back(l: &N, r: &N, b: &N) -> Option<bool>
+  ensures { Known result (specs.back l.now r.now b.now) }
+#[total] pub fn oriented(w: N, l: N, r: N, b: N, f: N) -> Option<(Side, bool)>
+  ensures { Each result λ p. p.0 ≡ specs.oriented (w, l, r, b, f) }
+  ensures turned { Each result λ p. p.1 ≡ specs.back l r b }
+  ensures ordered { Each result λ p. p.0.1 ≼ p.0.2 }
+#[total] pub fn other(s: &Side) -> Option<(Side, bool)>
+  ensures { Each result λ p. p.0 ≡ specs.other s.now }
+  ensures turned
+    { Each result λ p. p.1 ≡ specs.back (qneg (s.now.1 ⊞ s.now.3 ⊠ s.now.3)) (qneg (s.now.2 ⊞ s.now.4 ⊠ s.now.4)) (
+  qneg s.now.3) }
+  ensures ordered { Each result λ p. p.0.1 ≼ p.0.2 }
+#[total] pub fn decide(a: &N, s: &Side, t: &Side) -> Option<(bool, u64)>
+  ensures { Known result (specs.decide a.now s.now t.now) }
+#[total] pub fn arrive(n: u64, s: &Side, v: &N, a: &N, t: &N) -> Option<bool>
+  ensures { Known result (specs.arrive n s.now v.now a.now t.now) }
+#[derive(Drop)] #[total] pub struct Side { pub w: N, pub l: N, pub r: N, pub b: N, pub f: N, }
+impl Model for Side { ghost Value =
+   { specs.Side }; ghost Side =
+   { λ w l r b f. (w, l, r, b, f) }; }
+
+== rattle/position_jerk_general/src/near_solve.rt
+#![dialect(Rattle)]
+use crate::near_model::{ Side, arrive, atleast, decide, half, hill, hollow, leq, negated, num, oriented, other
+  , sq };
+use crate::solve::{ least, probe, turn };
+use ramps::near::{ N, constant, decode, lead, minus, plus, sub, times };
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost
+  { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌,
+  ◌≤◌ as ◌≼◌ }
+  ;
+#[total] pub fn solve(d: &N, u: &N, b: &N, w: &N, f: &N, v: &N, a: &N, j: &N) -> Option<Option<(bool,(u64, u64
+  , u64, u64, u64))>>
+  requires sign { qzero ≼ a.now }
+  ensures
+    { specs.Settles d.now u.now b.now w.now f.now v.now a.now j.now → Known result (specs.solve d.now u.now b.now
+  w.now f.now v.now a.now j.now) }
+
+== rattle/position_jerk_general/src/solve.rt
+#![dialect(Rattle)]
+use crate::model::{ Side, arrive, atleast, back, decide, half, hill, hollow, leq, negated, num, oriented, other
+  , sq };
+use ramps::nat::{ D, constant, copy, decode, lead, minus, plus, sub, times };
+ghost
+  { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌,
+  ◌≤◌ as ◌≼◌ }
+  ;
+#[total] pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
+  requires { (lo + 1 < hi)
+  × (hi ≤ specs.top)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures above { lo < result.0 }
+  ensures below { result.0 < hi }
+  ensures positive { 0 < result.1 }
+  ensures bounded { result.1 ≤ specs.top }
+#[total] pub fn least(x: u64, y: u64) -> u64
+  ensures { result ≡ specs.least x y }
+  ensures bound { (result ≤ x)
+  × (result ≤ y) }
+#[total] pub fn turn(t: bool, p:(u64, u64, u64, u64, u64)) ->(u64, u64, u64, u64, u64)
+  ensures { result ≡ specs.turn t p }
+#[total] pub fn solve(d: &D, u: &D, b: &D, w: &D, f: &D, v: &D, a: &D, j: &D) -> Option<(bool,(u64, u64, u64,
+  u64, u64))>
+  requires
+    { (d.now.1 ≤ 1074)
+  × (u.now.1 ≤ 1074)
+  × (b.now.1 ≤ 1074)
+  × (w.now.1 ≤ 1074)
+  × (f.now.1 ≤ 1074)
+  × (v.now.1 ≤ 1074)
+  × (a.now.1 ≤ 1074)
+  × (j.now.1 ≤ 1074) }
+  requires sign { qzero ≼ a.now.0 }
+  ensures
+    { specs.Settles d.now.0 u.now.0 b.now.0 w.now.0 f.now.0 v.now.0 a.now.0 j.now.0 → result ≡ specs.solve d.now.0
+  u.now.0 b.now.0 w.now.0 f.now.0 v.now.0 a.now.0 j.now.0 }
+
+== rattle/ramps/src/exact.rt
+#![dialect(Rattle)]
+use std::marker::Owns;
+ghost { from reals.Rational.Rat use ℚ, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+#[derive(Drop)] pub struct Exact(());
+unsafe impl Owns for Exact { ghost Value =
+   { ℚ }; ghost decode =
+   { λ _ model. specs.read model }; ghost definition =
+   { specs.owns_nothing }; }
+
+== rattle/ramps/src/guess.rt
+#![dialect(Rust)]
+pub type Lead =
+  (f64, f64, i64);
+
+== rattle/ramps/src/nat.rt
+#![dialect(Rattle)]
+use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
+use std::marker::Model;
+ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[derive(Drop)] #[total] pub struct D { minus: bool, m: Vec<u64>, up: u64, down: u64, e: u64, ghost within:
+  { (up ≤ e)
+  × (down ≤ e) }, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ minus m up down e. (specs.scaled minus m up down, e) }; }
+
+== rattle/ramps/src/near.rt
+#![dialect(Rattle)]
+use crate::exact::{ self, Exact };
+use std::marker::Model;
+ghost { from Rattle.ramps.specs use Close, Known, Near, Within_two };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+#[derive(Drop)] #[total] pub struct N { minus: bool, m: u128, up: u64, down: u64, k: u128, exact: Exact, ghost
+  small: { (m < 2 ^ 125)
+  × (k ≤ 2 ^ 126) }, ghost low: { (up ≤ 2 ^ 62)
+  × (down ≤ 2 ^ 62) }, ghost near:
+  { Near minus m up down k exact }, }
+impl Model for N { ghost Value =
+   { ℚ }; ghost N =
+   { λ minus m up down k exact. exact }; }
 
 == rattle/position_jerk_general/specs/Contract.antt
 from Rattle.position_jerk_general.specs.Motion use Accurate, Follows, IsLeast
