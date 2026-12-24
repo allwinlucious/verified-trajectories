@@ -186,8 +186,9 @@ construction above, with `p' = b + j d1` for the returned `d1` and `u = 2⁻⁵�
 - `(d1 + d2 + d3) a_max j ≤ v_max j + 2 a_max²` and `d1 + d2 + d3 ≤ 7e3`: guarantee 3.
 
 Here `k + c ≤ 15.4`, which leaves guarantee 6 unchanged. The tests run in floating point with room for their own rounding
-([`quick.rt`](../rattle/brake/src/quick.rt), `sound`). Where they are too close to tell, and above
-`2e7 m/s²` or `2e7 m/s`, where one rounding of a phase time can move the end by `1e-8`, nearby floats are tried and the same tests are decided in exact arithmetic (`slow`). If no candidate passes, the times rounded
+([`quick.rt`](../rattle/brake/src/quick.rt), `sound`). Where they fail, and above `2e7 m/s²` or `2e7 m/s`, where one
+rounding of a phase time can move the end by `1e-8`, nearby floats are tried in the same way. Only where that too is
+too close to tell are the tests decided in exact arithmetic (`slow`). If no candidate passes, the times rounded
 downward are returned as before, so an answer never depends on a test passing. That is the case for states near the
 smallest floats.
 

@@ -10,9 +10,13 @@ This crate implements and proves the current `spec/brake-1dof.md`: any finite st
 - `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), the `Error` type, `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
 - `src/quick.rt` is the fast and accurate path, which `stop` tries first: `attempt` rounds the phase times to nearest and
-  returns them only if `sound` (a few float tests) or `exact` (the same tests over the rationals) prove the contract for them.
-  `src/guess.rt` proposes nearby times for `slow`, which handles high speeds and the edge of the allowed duration. Nothing
+  returns them only if `sound` (a few float tests) proves the contract for them. If they fail, or if the speed is above
+  `2e7`, where one rounding of a phase time can move the end by more than `1e-8`, `src/guess.rt` proposes nearby times.
+  Those are tested by `sound` too, and only if that cannot decide by `exact`, the same tests over the rationals. Nothing
   is claimed about a guess, so its code needs no proof beyond totality.
+- For speed, the rare paths (`guess::careful`, `slow`, `exact_short`, `exact_headroom`) are not inlined, since inside `stop` they
+  cost the common path its registers, and the target sets `o3 = True`. Of 20,000 random stops at ordinary limits, none
+  needs `exact`: it takes about 36 µs, against tens of nanoseconds for the rest.
 - What `attempt` declines, states near the smallest floats, takes the older path in `src/motion.rt` described above.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
   exact binary64 arithmetic it uses (natural numbers in units of a power of two).
@@ -74,8 +78,8 @@ have the jerks `±(j, 0, −j)`, the peak `p = b + j d1` is positive and at most
 `q − p² ≤ 2·10⁻⁹ q`, with `k + c ≤ 15.4`. `stop` gets its clauses from that alone:
 
 - `Landing.lands`: the limits, the duration bounds and the end at rest. No tolerance is needed for the limits, because
-  `p ≤ a_max` is tested without rounding: `reaches` computes the rounding errors of `b + j d1` exactly, and
-  `Accept.reached` proves the test.
+  `p ≤ a_max` is tested without rounding: `reaches` computes the rounding errors of `b + j d1` exactly, also when the
+  rounded sum lands one float above `a_max`, and `Accept.reached` proves the test.
 - `Landing.lands-optimal`: with `s = sqrt(q)`, stopping the first ramp at `p` instead of the optimal peak costs
   `(s − p)²/(j p)`, which is of second order, so the duration error is `k + c` plus small terms: at most `15.5u`.
 
