@@ -1,0 +1,94 @@
+#![dialect(Rattle)]
+
+use position_jerk_state::nat::{at_most, constant, decode, minus};
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, 𝟘 as qzero };
+
+/// The two ways a request is refused.
+#[derive(Copy, Clone, Drop)]
+pub enum Error {
+    InvalidInput,
+    Impossible,
+}
+
+#[total]
+fn finite(x: u64) -> bool
+    ensures { result ≡ true → specs.Finite x }
+    ensures back { result ≡ false → ¬ (specs.Finite x) }
+{
+    x % 9223372036854775808 < 9218868437227405312
+}
+
+// A limit in [1e-6, 1e9). The first constant is the binary64 value of 1e-6.
+#[total]
+fn limit(x: u64) -> bool
+    ensures { result ≡ true → specs.Limit x }
+    ensures back { result ≡ false → ¬ (specs.Limit x) }
+{
+    let v = decode(x);
+    if !at_most(&constant(4722366482869645, 72), &v) {
+        return false;
+    }
+    !at_most(&constant(1000000000, 0), &v)
+}
+
+// A speed in [-v, v].
+#[total]
+fn within(x: u64, v: u64) -> bool
+    ensures { result ≡ true → specs.InRange x v }
+    ensures back { result ≡ false → ¬ (specs.InRange x v) }
+{
+    let w = decode(x);
+    if !at_most(&w, &decode(v)) {
+        return false;
+    }
+    at_most(&minus(decode(v)), &w)
+}
+
+// A duration in [0, 7000].
+#[total]
+fn duration(t: u64) -> bool
+    ensures { result ≡ true → (qzero ≼ specs.value t) × (specs.value t ≼ specs.longest) }
+    ensures back { result ≡ false → ¬ ((qzero ≼ specs.value t) × (specs.value t ≼ specs.longest)) }
+{
+    let w = decode(t);
+    if !at_most(&constant(0, 0), &w) {
+        return false;
+    }
+    at_most(&w, &constant(7000, 0))
+}
+
+/// Whether one joint's numbers are in the accepted range.
+#[total]
+pub fn joint(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Joint d v0 vf v a j }
+    ensures back { result ≡ false → ¬ (specs.Joint d v0 vf v a j) }
+{
+    if !finite(d) { return false; }
+    if !finite(v0) { return false; }
+    if !finite(vf) { return false; }
+    if !finite(v) { return false; }
+    if !finite(a) { return false; }
+    if !finite(j) { return false; }
+    if !limit(v) { return false; }
+    if !limit(a) { return false; }
+    if !limit(j) { return false; }
+    if !within(v0, v) { return false; }
+    within(vf, v)
+}
+
+/// The motion (e, r, h, q, g, down) of exactly the duration t.
+#[total]
+pub fn fixed<level l>(d: u64, v0: u64, vf: u64, v: u64, a: u64, j: u64, t: u64)
+    -> Result<(u64, u64, u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    ensures right { specs.Fixed d v0 vf v a j t result }
+{
+    if !joint(d, v0, vf, v, a, j) { return Err(Error::InvalidInput); }
+    if !finite(t) { return Err(Error::InvalidInput); }
+    if !duration(t) { return Err(Error::InvalidInput); }
+    match crate::solve::attempt(d, v0, vf, v, a, j, t) {
+        Ok(p) => Ok(p),
+        Err(_) => Err(Error::Impossible),
+    }
+}

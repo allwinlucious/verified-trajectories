@@ -1,0 +1,283 @@
+#![dialect(Rattle)]
+
+use crate::near_model::{Side, arrive, atleast, decide, half, hill, hollow, leq, negated, num, oriented, other, sq};
+use crate::solve::{least, probe, turn};
+use ramps::near::{N, constant, decode, lead, minus, plus, sub, times};
+
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, neg as qneg, 𝟘 as qzero, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
+
+// The solver of solve.rt over enclosures. An answer is `None` where a comparison is not known, and
+// otherwise the one that the exact numbers give.
+
+// The last word that passes the test beta x ≤ alpha + sigma sqrt(g).
+#[total]
+fn find(alpha: &N, beta: &N, sigma: &N, g: &N, guess: u64, step: u64, lo: u64, hi: u64) -> Option<u64>
+    requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures { Each result (specs.Last (specs.fits alpha.now beta.now sigma.now g.now) lo hi) }
+{
+    if hi == lo + 1 {
+        return Some(lo);
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if atleast(&sub(alpha, &times(beta, &decode(mid))), sigma, g)? {
+        find(alpha, beta, sigma, g, guess, next.1, mid, hi)
+    } else {
+        find(alpha, beta, sigma, g, guess, next.1, lo, mid)
+    }
+}
+
+// From here on, the functions of specs/Solve.antt.
+#[total]
+fn floor(alpha: &N, beta: &N, sigma: &N, g: &N) -> Option<u64>
+    requires sign { qzero ≼ beta.now }
+    ensures { Known result (specs.floor alpha.now beta.now sigma.now g.now) }
+    ensures bound { Each result λ x. x ≤ 4805340802404319232 }
+{
+    let guess = crate::guess::floor(lead(alpha), lead(beta), lead(sigma), lead(g));
+    find(alpha, beta, sigma, g, guess, 1, 0, 4805340802404319232)
+}
+
+#[total]
+fn plain(alpha: &N) -> Option<u64>
+    ensures { Known result (specs.plain alpha.now) }
+    ensures bound { Each result λ x. x ≤ 4805340802404319232 }
+{
+    floor(alpha, &num(3), &num(0), &num(0))
+}
+
+// The last word whose time is not enough.
+#[total]
+fn find_time(n: u64, s: &Side, v: &N, a: &N, guess: u64, step: u64, lo: u64, hi: u64) -> Option<u64>
+    requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures { Each result (specs.Last (specs.late n s.now v.now a.now) lo hi) }
+{
+    if hi == lo + 1 {
+        return Some(lo);
+    }
+    let next = probe(lo, hi, guess, step);
+    let mid = next.0;
+    if arrive(n, s, v, a, &times(&num(3), &decode(mid)))? {
+        find_time(n, s, v, a, guess, next.1, lo, mid)
+    } else {
+        find_time(n, s, v, a, guess, next.1, mid, hi)
+    }
+}
+
+#[total]
+fn least_time(n: u64, s: &Side, v: &N, a: &N) -> Option<u64>
+    ensures { specs.Once (specs.late n s.now v.now a.now) → Known result (specs.least_time n s.now v.now a.now) }
+    ensures bound { Each result λ x. x ≤ 4805340802404319232 }
+{
+    if arrive(n, s, v, a, &num(0))? {
+        return Some(0);
+    }
+    let guess = crate::guess::time(n, lead(&s.w), lead(&s.l), lead(&s.r), lead(&s.b), lead(&s.f), lead(v), lead(a));
+    Some(find_time(n, s, v, a, guess, 1, 0, 4805340802404319232)? + 1)
+}
+
+#[total]
+fn rest(tau: &N, p: u64, z: u64, h: u64, k: u64) -> Option<u64>
+    ensures { Known result (specs.rest tau.now p z h k) }
+{
+    let p = decode(p);
+    let z = decode(z);
+    let sum = plus(&plus(&plus(&plus(&plus(&p, &p), &decode(h)), &z), &z), &decode(k));
+    plain(&sub(tau, &times(&num(3), &sum)))
+}
+
+#[total]
+fn at(tau: &N, p: u64, z: u64) -> Option<(u64, u64, u64, u64, u64)>
+    ensures { Known result (specs.at tau.now p z) }
+{
+    Some((p, z, rest(tau, p, z, 0, 0)?, 0, 0))
+}
+
+#[total]
+fn switch_word(a: &N, g: &N) -> Option<u64>
+    ensures { Known result (specs.switch_word a.now g.now) }
+    ensures bound { Each result λ x. x ≤ 4805340802404319232 }
+{
+    if leq(g, &sq(a))? { floor(&num(0), &num(3), &num(1), g) } else { plain(a) }
+}
+
+#[total]
+fn hold_word(a: &N, g: &N) -> Option<u64>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.hold_word a.now g.now) }
+    ensures bound { Each result λ x. x ≤ 4805340802404319232 }
+{
+    let aa = sq(a);
+    if leq(g, &aa)? { Some(0) } else { floor(&sub(g, &aa), &times(&num(3), a), &num(0), &num(0)) }
+}
+
+#[total]
+fn down(m: u64, p: u64, f: &N) -> Option<u64>
+    requires { m ≤ 4805340802404319232 }
+    ensures { Known result (specs.down m p f.now) }
+    ensures bound { Each result λ x. x ≤ 14028712839259095040 }
+{
+    Some(9223372036854775808 + least(least(m + 1, p), plain(f)?))
+}
+
+#[total]
+fn row_cruise(s: &Side, v: &N, a: &N, tau: &N) -> Option<(u64, u64, u64, u64, u64)>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.row_cruise s.now v.now a.now tau.now) }
+{
+    let g = sub(v, &s.l);
+    let i = sub(v, &s.r);
+    let p = switch_word(a, &g)?;
+    let h = hold_word(a, &g)?;
+    let z = switch_word(a, &i)?;
+    let k = hold_word(a, &i)?;
+    Some((p, z, h, k, rest(tau, p, z, h, k)?))
+}
+
+#[total]
+fn row_ramp(n: u64, s: &Side, v: &N, a: &N, tau: &N, x: &N) -> Option<(u64, u64, u64, u64, u64)>
+    requires sign { (qzero ≼ a.now) × (qzero ≼ x.now) }
+    ensures { Known result (specs.row_ramp n s.now v.now a.now tau.now x.now) }
+{
+    let o = num(0);
+    let c = sub(&s.r, &s.l);
+    let xx = sq(x);
+    let e = sub(&xx, &c);
+    let u = plus(&xx, &c);
+    let six = times(&num(6), x);
+    let up = leq(&o, &e)?;
+    if n == 2 && up && leq(&times(&times(&num(4), &xx), &sub(v, &s.r)), &sq(&e))? {
+        return row_cruise(s, v, a, tau);
+    }
+    if n != 2 && hill(&s.l, &s.r, &s.b)? && (up || leq(&u, &times(&times(&num(2), &s.b), x))?) {
+        let p = plain(&s.b)?;
+        let m = floor(&o, &num(3), &num(1), &hollow(&s.l, &s.r, &s.b))?;
+        return at(tau, p, down(m, p, &s.f)?);
+    }
+    let p = floor(&u, &six, &o, &o)?;
+    if up {
+        at(tau, p, floor(&e, &six, &o, &o)?)
+    } else {
+        at(tau, p, down(floor(&negated(&e), &six, &o, &o)?, p, &s.f)?)
+    }
+}
+
+#[total]
+fn row_held(n: u64, s: &Side, v: &N, a: &N, tau: &N, q: &N) -> Option<(u64, u64, u64, u64, u64)>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.row_held n s.now v.now a.now tau.now q.now) }
+{
+    let aa = sq(a);
+    let up = leq(&aa, q)?;
+    if n == 2 && up && atleast(&sub(&plus(q, &aa), &sub(v, &s.r)), &minus(times(&num(2), a)), q)? {
+        return row_cruise(s, v, a, tau);
+    }
+    let p = plain(a)?;
+    if up {
+        at(tau, p, floor(&negated(a), &num(3), &num(1), q)?)
+    } else {
+        at(tau, p, down(floor(a, &num(3), &minus(num(1)), q)?, p, &s.f)?)
+    }
+}
+
+#[total]
+fn row_flat(n: u64, s: &Side, v: &N, a: &N, tau: &N, q: &N) -> Option<(u64, u64, u64, u64, u64)>
+    requires sign { qzero ≼ a.now }
+    ensures { Known result (specs.row_flat n s.now v.now a.now tau.now q.now) }
+{
+    let aa = sq(a);
+    if n == 2 && leq(v, &sub(&plus(&s.r, &times(&half(), q)), &aa))? {
+        return row_cruise(s, v, a, tau);
+    }
+    let o = num(0);
+    let p = plain(a)?;
+    let k = floor(&sub(q, &times(&num(4), &aa)), &times(&num(6), a), &o, &o)?;
+    Some((p, p, rest(tau, p, p, 0, k)?, k, 0))
+}
+
+#[total]
+fn row_first(s: &Side, a: &N, tau: &N) -> Option<(u64, u64, u64, u64, u64)>
+    ensures { Known result (specs.row_first s.now a.now tau.now) }
+{
+    let p = switch_word(a, &plus(&sub(&s.r, &s.l), &sq(&s.f)))?;
+    let z = if leq(&s.f, &num(0))? { plain(&negated(&s.f))? } else { 9223372036854775808 + plain(&s.f)? };
+    at(tau, p, z)
+}
+
+#[total]
+fn row_gap(s: &Side, tau: &N) -> Option<(u64, u64, u64, u64, u64)>
+    ensures { Known result (specs.row_gap s.now tau.now) }
+{
+    at(tau, plain(&s.b)?, floor(&num(0), &num(3), &num(1), &hollow(&s.l, &s.r, &s.b))?)
+}
+
+#[total]
+fn row(n: u64, s: &Side, v: &N, a: &N, t: &N) -> Option<(u64, u64, u64, u64, u64)>
+    requires sign { (qzero ≼ a.now) × (s.now.1 ≼ s.now.2) }
+    ensures { Known result (specs.row n s.now v.now a.now t.now) }
+{
+    let tau = plus(&sub(t, &s.f), &s.b);
+    if n == 1 {
+        return row_first(s, a, &tau);
+    }
+    if n == 7 {
+        return row_gap(s, &tau);
+    }
+    let c = sub(&s.r, &s.l);
+    let x = times(&half(), &tau);
+    let q = sub(&times(a, &tau), &c);
+    if leq(&plus(&sq(&x), &c), &times(&times(&num(2), a), &x))? {
+        row_ramp(n, s, v, a, &tau, &x)
+    } else if leq(&q, &times(&num(4), &sq(a)))? {
+        row_held(n, s, v, a, &tau, &q)
+    } else {
+        row_flat(n, s, v, a, &tau, &q)
+    }
+}
+
+#[total]
+fn prepared(d: &N, u: &N, b: &N, w: &N, f: &N, j: &N) -> (N, N, N, N, N)
+    ensures { result ≡ specs.prepared d.now u.now b.now w.now f.now j.now }
+{
+    let nine = num(9);
+    let h = constant(9, 1);
+    let bb = sq(b);
+    let ff = sq(f);
+    let l = sub(&times(&nine, &times(j, u)), &times(&h, &bb));
+    let r = sub(&times(&nine, &times(j, w)), &times(&h, &ff));
+    let q = plus(&plus(&times(&num(27), &times(&times(j, j), d)), &times(&num(3), &sub(&times(&l, b), &times(&r, f)))),
+        &times(&h, &sub(&times(&bb, b), &times(&ff, f))));
+    (q, l, r, times(&num(3), b), times(&num(3), f))
+}
+
+#[total]
+fn finish(a: &N, v: &N, j: &N, s: &Side, t: &Side, first: bool, second: bool) -> Option<Option<(bool, (u64, u64, u64, u64, u64))>>
+    requires sign { (qzero ≼ a.now) × (s.now.1 ≼ s.now.2) × (t.now.1 ≼ t.now.2) }
+    ensures {
+        specs.Once (specs.asked a.now v.now s.now t.now) → Known result (specs.finish a.now v.now j.now s.now t.now first second)
+    }
+{
+    let x = decide(a, s, t)?;
+    let o = if x.0 { t } else { s };
+    if !arrive(x.1, o, v, a, &times(&num(21000), j))? {
+        return Some(None);
+    }
+    let q = least_time(x.1, o, v, a)?;
+    let k = if x.0 { if first { !second } else { second } } else { first };
+    Some(Some((x.0, turn(k, row(x.1, o, v, a, &times(&num(3), &decode(q)))?))))
+}
+
+#[total]
+pub fn solve(d: &N, u: &N, b: &N, w: &N, f: &N, v: &N, a: &N, j: &N) -> Option<Option<(bool, (u64, u64, u64, u64, u64))>>
+    requires sign { qzero ≼ a.now }
+    ensures {
+        specs.Settles d.now u.now b.now w.now f.now v.now a.now j.now
+        → Known result (specs.solve d.now u.now b.now w.now f.now v.now a.now j.now)
+    }
+{
+    let p = prepared(d, u, b, w, f, j);
+    let s = oriented(p.0, p.1, p.2, p.3, p.4)?;
+    let t = other(&s.0)?;
+    finish(&times(&num(3), a), &times(&num(9), &times(j, v)), j, &s.0, &t.0, s.1, t.1)
+}

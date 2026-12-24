@@ -7,7 +7,7 @@
 
 **Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/NOTES.md)**, one call per move.
 Both joints arrive at each point together to within rounding: the slower one sets the time, and the other is
-stretched to it. Their proved durations agree within a factor `1 + 2⁻⁵²`; no theorem says they are exactly equal. Between the points the tool's path is curved, because the plan is made for the joints and not for the tool.
+stretched to it. Their proved durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, unless a joint has almost no way to go and stays still; no theorem says they are exactly equal. Between the points the tool's path is curved, because the plan is made for the joints and not for the tool.
 
 ```sh
 examples/run.sh two_joint_arm

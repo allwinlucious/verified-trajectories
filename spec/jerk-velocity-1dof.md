@@ -40,7 +40,8 @@ phase jerks:                      k,      0, -k
 Starting at velocity `v0` and zero acceleration, a phase of jerk `u` has acceleration
 `a_i + u s` and velocity `v_i + a_i s + u s²/2` at elapsed time `s`. Propagate the
 exact end values between phases and skip zero-length phases. The signed peak acceleration
-is `k r`. The real end values are `a_end = 0` and `v_end = v0 + k r (t - r)`. The middle
+is `k r`. The real end values are `a_end = 0` and `v_end = v0 + k r (t - r)`. `a_end = 0` is built into the profile, whose
+two ramps have one length: the contract states it, but it holds for any `t`, `r` and `k`. The middle
 duration is derived over the reals to preserve the requested total.
 
 ## Inputs

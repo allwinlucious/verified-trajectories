@@ -65,18 +65,31 @@ What is still open or loose. In the first two, every limit and target holds:
   For tiny changes over long durations the needed jerk rounds to 0 and the program uses 1e-300, so it overshoots by up to
   1.2e-293 m/s. That is in the spec now.
 
+## Merge with main (810052d, with #69 and #70)
+
+- The program sources are main's, plus the added `ensures` clauses and `#[total]`. All four moving-state solvers prove every
+  clause again on the faster numbers and enclosures: `exact` and `pinned` (velocity_state, position_state), `arrives` and
+  `rounded` (position_jerk_state), `found` and `precise` (position_jerk_general, `fastest` and `fastest_between`). Main's enclosure
+  code proves the same `Finds`, so no lemma of these clauses had to change.
+- Their programs print the same bytes as before the merge on the 8,727 cases of `tests/cases.py NAME -n 2000`.
+- `statements/` is regenerated with the stricter tool. Against main, the lines that went away are the import lines that gained
+  names and the two headers of multi_axis that gained `#[total]`.
+- `tests/check_multi_axis.py` keeps main's `require` (no `assert`) and the stricter bounds of this branch.
+
 ## Tests
 
-Full check of 1bcfe94, natively in Docker, everything on the merged code:
+Full check of the merged code, natively in Docker:
 
-- `bazel build //...` (every crate and program), every attack package, and CI's query for unproved modules, axioms and
-  proof-skipping targets (none, in `rattle/`): exit 0.
-- Range checks on all eight one-joint binaries (`-n 3000` for velocity, scurve, position_jerk and brake, `-n 1500` for velocity_state
-  and position_state, `-n 800` for position_jerk_state and position_jerk_general), and the edge cases of all but scurve,
-  which has none: no failures. multi_axis: 4,040 cases, no failures.
-- The shared library through Python against Ruckig's durations (`tests/check_library.py`): no failures. The Python, C++ and
-  Rust examples print the same numbers.
-- Unit tests: all pass but one. `test_benchmark.py` expects "emulated" and this machine is native; that file was not changed.
+- `bazel build //...` (15 crates and their programs), all nine attack packages, and `.github/rattle_proofs.sh check`, which finds
+  no unproved module, axiom or proof-skipping target: exit 0.
+- `tests/check.py --strict` on the nine one-joint programs (2,000 to 9,079 cases each) and `tests/range_test.py` on eight of them
+  (all but position): no failures. The edge cases of `range_test.py`
+  pass for the seven programs that have them.
+- multi_axis 4,040 cases, fixed_duration 6,000 cases, moving_axes with the comparison to Ruckig: no failures.
+- The shared library against Ruckig's durations (`tests/check_library.py`), the Python, C++ and Rust examples, and the check for
+  malformed rows: no failures.
+- All unit tests pass, `test_benchmark.py` included, which main fixed for native machines.
+- Not run here: main's release packaging (`tools/release.py`), the CI script's own test and the Lean proofs.
 
 The checkers had the same loose tolerances as the contracts for position_jerk, multi_axis, brake, scurve and the
 moving-state solvers; they now also check against the move itself.
@@ -96,8 +109,4 @@ moving-state solvers; they now also check against the move itself.
 - Hold swapped with cruise in position_jerk was checked by reading only.
 - motion and position were not attacked (left to the other agent).
 - What the `main.rt` files parse and print, such as the end state that brake reports, is outside the proofs, as before.
-- The newer main (the stricter `tools/statements.py`, #69) and `workflow/general-speed-rest-a` (`rattle/ramps`) are not merged and
-  nothing here was checked against them. They could not be fetched: `origin` of this clone is `../in.bundle`, which is gone.
-  After that merge, run `python3 tools/statements.py update` and read the diff, then build `//...` and
-  `tests/attacks/run.sh`. The new clauses of the four moving-state solvers (`exact`, `pinned`, `rounded`, `arrives`, `found`,
-  `precise`) must be proved again for the faster code, not dropped.
+- fixed_duration and moving_axes, new in main, were not attacked.

@@ -77,14 +77,19 @@ spacing `2⁻¹⁰⁷⁴`; one of the two, not their sum.
 
 ## Running time
 
+With the present numbers of [`ramps`](../ramps/NOTES.md#arithmetic), on a native x86-64 machine (Xeon Gold 5218, 2.3 GHz), a call takes 6.3 µs on
+average on 300 generated cases (10.3 µs with the former ones) and 5.1 µs on 300 cases of the whole range (15.9 µs). The output
+is byte-identical on 63,670 cases. The rest of this section was measured before that.
+
 End to end, including reading and writing text, on the 20,310 generated cases:
 
 | Where measured | Before | Now | Ruckig harness |
 |---|---:|---:|---:|
 | x86-64 cloud machine (Modal, gVisor, CPU not reported) | 228 µs | 7.6 µs | 8.0 µs |
+| AMD Ryzen 7 9850X3D, native ([benchmark](../../docs/benchmark.md)), startup included | 112 µs | 2.9 µs | 3.0 µs |
 | Apple Silicon Mac, x86-64 emulated in Docker | 163 µs | 3.2 µs | not measured |
 
-Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input. The output is byte-identical
+Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input, and of 5 on the Ryzen. The output is byte-identical
 to the previous binary's, here and on 311,194 edge and extreme inputs, where the average call takes 4.7 µs
 under emulation. The slowest inputs found take about 70 µs (previous binary: 1.3 ms): changes of `5e-324`
 beside end values near `1e-140`, whose guess underflows. Nothing here bounds the time of a call.

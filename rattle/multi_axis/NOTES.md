@@ -21,11 +21,12 @@ unproved modules.
 - Errors: `ErrorInvalidInput` exactly for inputs outside the range. `together` returns `ErrorTrajectoryDuration`
   exactly when some axis's `T*` exceeds `7000 s`. A `straight` refusal means that no motion on the line takes
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).
-- Every axis of an answer: the stated limits at every instant of every phase, zero end velocity and acceleration,
+- Every axis of an answer: the jerk limit exactly, and the velocity and acceleration limits with a
+  relative room of `5·2⁻⁵³`, at every instant of every phase; zero end velocity and acceleration,
   never past the target and short of it by at most `17u` of the axis's own distance plus `2⁻¹⁰³⁵` (`arrives`). Only
   an axis with distance 0 takes no time.
-- One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` (see below), except
-  for axes that stay still.
+- One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
+  `2⁻¹⁰⁷⁰ s`, except for axes with distance 0, which stay still.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 
@@ -62,4 +63,5 @@ docker compose run --rm -T py python tests/check_multi_axis.py check build/multi
 | 7 | 1.7 ms | 1.2 ms |
 | 30 | 7.7 ms | 5.1 ms |
 
-No native timing has been taken. The exact comparisons of the bisections are the likely cost; nothing was profiled.
+Native, on an AMD Ryzen 7 9850X3D, with other random moves: 1.2 and 0.8 ms for 7 axes, 5.8 and 3.6 ms for 30
+([benchmark](../../docs/benchmark.md)). The exact comparisons of the bisections are the likely cost; nothing was profiled.

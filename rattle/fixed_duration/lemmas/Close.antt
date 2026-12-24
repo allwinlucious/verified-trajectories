@@ -1,0 +1,274 @@
+-- What rounding a ramp down to words costs, and that a row next to one that fails is next to the
+-- furthest one. κ is the relative error of a word, a few 2⁻⁵².
+from Rattle.fixed_duration.specs.Lemmas.Peak use R
+from Rattle.fixed_duration.specs.Lemmas.Reach use Cert, reach
+from Rattle.fixed_duration.specs.Lemmas.Scurve use
+    Ramp, half, half_shape, j, j0, le_half, pj, prod_nonneg, rh, rs, rt, rt_eq, rt_mono, rt_nonneg, rt_of, rt_rise,
+    rt_sup, rt_tan, rt_within, rt_zero, shape_of, slope, weak, α, pα
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-pos, not-lt_of_≤, <_of_<_of_≤, ≤_of_<, ≤_of_not-lt as le_of_not_lt
+from reals.Field.Strict use zero-lt-one
+from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_of_≡
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (K : Ramp) where
+
+  -- x·rt(x) grows, and by at most twice the time of the larger ramp for each unit.
+  pub work_mono : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → x * rt K x ≤ y * rt K y
+  work_mono x y x0 xy =
+      let y0 : 𝟘 ≤ y = lin (x0 & xy) (reify atom) unfold follows in tt in
+      let a = mul_mono ℝ_algebra _ _ x x0 (rt_mono K x y x0 xy) in
+      let b = mul_mono ℝ_algebra _ _ (rt K y) (rt_nonneg K y y0) xy in
+      lin (a & b) (reify atom) unfold follows in tt
+
+  pub work_step : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → y * rt K y - x * rt K x ≤ (y - x) * (rt K y + rt K y)
+  unfolding slope
+  work_step x y x0 xy =
+      let y0 : 𝟘 ≤ y = lin (x0 & xy) (reify atom) unfold follows in tt in
+      let s = shape_of K y y0 in
+      let gap : 𝟘 ≤ y - x = lin xy (reify atom) unfold follows in tt in
+      let sup = rt_sup K x y x0 y0 in
+      let rest = prod_nonneg _ _ gap s.0 in
+      lin (sup & rest & multiple (y - x) (of_≡ (rt_eq K y))) (reify atom) unfold follows in tt
+
+  -- A ramp with any rise r up to α takes at least the least time.
+  pub no_faster : (r h : ℝ) → 𝟘 ≤ r → r ≤ α K → 𝟘 ≤ h → rt K (j K * r * (r + h)) ≤ r + r + h
+  no_faster r h r0 ra h0 =
+      let T = r + r + h in
+      let T0 : 𝟘 ≤ T = lin (r0 & h0) (reify atom) unfold follows in tt in
+      let s = half K T in
+      let k = T - s - s in
+      let shape = half_shape K T T0 in
+      let rs' : r ≤ s = le_half K r T (lin h0 (reify atom) unfold follows in tt) ra in
+      let wide = prod_nonneg _ _ (j0 K) (prod_nonneg (s - r) (T - s - r)
+          (lin rs' (reify atom) unfold follows in tt) (lin (shape.2 & rs') (reify atom) unfold follows in tt)) in
+      let w0 : 𝟘 ≤ j K * r * (r + h) =
+        prod_nonneg _ _ (prod_nonneg _ _ (j0 K) r0) (lin (r0 & h0) (reify atom) unfold follows in tt) in
+      let t = rt_within K (j K * r * (r + h)) s k w0 shape.0 shape.1 shape.2 shape.3
+          (lin wide (reify atom) unfold follows in tt) in
+      lin t (reify atom) unfold follows in tt
+
+  -- With no hold, or a rise that is nearly α, it takes hardly more.
+  abbrev pub Tight : ℝ → ℝ → ℝ → Type 1
+  Tight κ r h = (𝟘 ≤ r) × (r ≤ α K) × (𝟘 ≤ h) × ((h ≡ 𝟘) ⊎ (α K ≤ (𝟙 + κ) * r))
+
+  pub hardly_slower : (κ r h : ℝ) → 𝟘 ≤ κ → Tight κ r h
+      → r + r + h ≤ (𝟙 + κ) * rt K (j K * r * (r + h))
+  hardly_slower κ r h κ0 (r0, ra, h0, kind) =
+      let w = j K * r * (r + h) in
+      let rh0 : 𝟘 ≤ r + h = lin (r0 & h0) (reify atom) unfold follows in tt in
+      let w0 : 𝟘 ≤ w = prod_nonneg _ _ (prod_nonneg _ _ (j0 K) r0) rh0 in
+      let time0 = prod_nonneg _ _ κ0 (rt_nonneg K w w0) in
+      elim kind [
+        | inl e ↦
+          let t = rt_of K w r h (r0, ra, h0, to_≡ (lin (multiple (α K - r) (of_≡ e)) (reify atom) unfold follows in tt), refl) w0 in
+          lin (time0 & of_≡ t) (reify atom) unfold follows in tt
+        | inr near ↦
+          let s = rs K w in
+          let y = s + rh K w in
+          let x = shape_of K w w0 in
+          -- the products r (r + h) and s y agree
+          let same : r * (r + h) ≡ s * y =
+            to_≡ (lin (multiple K.ij (of_≡ x.4) & multiple (r * (r + h)) (of_≡ K.eij) & multiple (s * y) (of_≡ K.eij))
+              (reify atom) unfold follows in tt) in
+          let pr : 𝟘 < r → ⊥ → ⊥ = λ _ b. b in
+          let rpos : ¬ (r ≤ 𝟘) = λ r1.
+            let none = mul_mono ℝ_algebra _ _ (𝟙 + κ) (lin (κ0 & ≤_of_< _ _ (rat-one)) (reify atom) unfold follows in tt) r1 in
+            not-lt_of_≤ (α K) 𝟘 (lin (near & none) (reify atom) unfold follows in tt) (pα K) in
+          let y0 : 𝟘 ≤ y = lin (x.0 & x.2) (reify atom) unfold follows in tt in
+          let sr : s ≤ (𝟙 + κ) * r = lin (x.1 & near) (reify atom) unfold follows in tt in
+          let long : r + h ≤ (𝟙 + κ) * y =
+            mul_cancel ℝ_algebra _ _ r rpos
+              (lin (mul_mono ℝ_algebra _ _ y y0 sr & of_≡ same) (reify atom) unfold follows in tt) in
+          let sum0 : 𝟘 ≤ κ * (s + y) = prod_nonneg _ _ κ0 (lin (x.0 & y0) (reify atom) unfold follows in tt) in
+          let all : r + (r + h) ≤ (𝟙 + κ) * (s + y) =
+            ≤_cases ℝ_algebra r s
+              (λ rs'. lin (rs' & long & prod_nonneg _ _ κ0 x.0) (reify atom) unfold follows in tt)
+              (λ sr'.
+                -- now s ≤ r ≤ r + h: the closer the factors of one product, the smaller their sum
+                let spos : ¬ (s ≤ 𝟘) = λ s1.
+                  let z : s ≡ 𝟘 = to_≡ (lin (s1 & x.0) (reify atom) unfold follows in tt) in
+                  let q : r * r ≤ 𝟘 = lin (prod_nonneg _ _ r0 h0 & of_≡ same & multiple y (of_≡ z)) (reify atom) unfold follows in tt in
+                  rpos (mul_cancel ℝ_algebra r 𝟘 r rpos (lin q (reify atom) unfold follows in tt)) in
+                let square = prod_nonneg (r - s) (r + h - s) (lin sr' (reify atom) unfold follows in tt)
+                    (lin (sr' & h0) (reify atom) unfold follows in tt) in
+                let c : r + (r + h) ≤ s + y =
+                  mul_cancel ℝ_algebra _ _ s spos (lin (square & of_≡ same) (reify atom) unfold follows in tt) in
+                lin (c & sum0) (reify atom) unfold follows in tt) in
+          lin (all & multiple (𝟙 + κ) (of_≡ (rt_eq K w))) (reify atom) unfold follows in tt
+      ]
+    where
+      rat-one : ◌<◌ {R = ℝ} 𝟘 𝟙
+      rat-one = zero-lt-one ℝ
+
+  -- Two ramps whose times are nearly the same change the speed by nearly the same.
+  pub time_near : (κ x y : ℝ) → 𝟘 ≤ κ → 𝟘 ≤ y → y ≤ x → rt K x ≤ (𝟙 + κ) * rt K y → x - y ≤ (κ + κ) * x
+  time_near κ x y κ0 y0 yx near =
+      let x0 : 𝟘 ≤ x = lin (y0 & yx) (reify atom) unfold follows in tt in
+      let s = shape_of K x x0 in
+      let js : 𝟘 ≤ j K * rs K x = prod_nonneg _ _ (j0 K) s.0 in
+      let tan = rt_tan K y x y0 x0 in
+      let m = rt_mono K y x y0 yx in
+      let a = mul_mono ℝ_algebra _ _ (j K * rs K x) js near in
+      let b = mul_mono ℝ_algebra _ _ (κ * (j K * rs K x)) (prod_nonneg _ _ κ0 js) m in
+      let c = prod_nonneg _ _ κ0 (prod_nonneg _ _ js s.2) in
+      lin (tan & a & b & c & multiple (κ * (j K * rs K x)) (of_≡ (rt_eq K x)) & multiple (κ + κ) (of_≡ s.4))
+        (reify atom) unfold follows in tt
+
+  -- A row up to its end: a rise by a in the time s from v0 to the peak m, and a fall by b in the
+  -- time q, which is at most down to vf.
+  abbrev pub Row : (κ v0 vf t m a s b q : ℝ) → Type 1
+  Row κ v0 vf t m a s b q =
+      (m ≡ v0 + a) × (𝟘 ≤ a) × (𝟘 ≤ b)
+      × (rt K a ≤ s) × (s ≤ (𝟙 + κ) * rt K a) × (rt K b ≤ q) × (q ≤ (𝟙 + κ) * rt K b)
+      × (((m ≤ vf) × (b ≡ 𝟘)) ⊎ ((vf ≤ m) × (b ≤ m - vf)))
+
+  abbrev pub ends : (t m a s b q : ℝ) → ℝ
+  ends t m a s b q = m * t - ½ * (a * s) - ½ * (b * q)
+
+  -- No certificate is much further than a row whose peak is not much lower.
+  pub beyond : (κ v0 vf v t m a s b q δ d : ℝ) → 𝟘 ≤ κ → 𝟘 ≤ t → 𝟘 ≤ δ → 𝟘 ≤ v
+      → Row κ v0 vf t m a s b q → s + q ≤ t → a ≤ v + v → b ≤ v + v
+      → (c : Cert K v0 vf v t d) → c.0 ≤ m + δ
+      → d ≤ ends t m a s b q + δ * t + κ * (v * t)
+  beyond κ v0 vf v t m a s b q δ d κ0 t0 δ0 v' (em, a0, b0, s1, s2, q1, q2, kind) fit av bv (n, nv, nf, _, long, far) close =
+      let x = n - v0 in
+      let y = n - vf in
+      let x0 : 𝟘 ≤ x = lin nv (reify atom) unfold follows in tt in
+      let y0 : 𝟘 ≤ y = lin nf (reify atom) unfold follows in tt in
+      let ra = rt_nonneg K a a0 in
+      let rb = rt_nonneg K b b0 in
+      -- the rounding of the two ramps
+      let loss_a : a * s ≤ a * rt K a + κ * (a * s) =
+        lin (mul_mono ℝ_algebra _ _ a a0 s2 & mul_mono ℝ_algebra _ _ (κ * a) (prod_nonneg _ _ κ0 a0) s1) (reify atom) unfold follows in tt in
+      let loss_b : b * q ≤ b * rt K b + κ * (b * q) =
+        lin (mul_mono ℝ_algebra _ _ b b0 q2 & mul_mono ℝ_algebra _ _ (κ * b) (prod_nonneg _ _ κ0 b0) q1) (reify atom) unfold follows in tt in
+      let s0 : 𝟘 ≤ s = lin (ra & s1) (reify atom) unfold follows in tt in
+      let q0 : 𝟘 ≤ q = lin (rb & q1) (reify atom) unfold follows in tt in
+      let all : a * s + b * q ≤ (v + v) * t =
+        lin (mul_mono ℝ_algebra _ _ s s0 av & mul_mono ℝ_algebra _ _ q q0 bv
+          & mul_mono ℝ_algebra _ _ (v + v) (lin v' (reify atom) unfold follows in tt) fit) (reify atom) unfold follows in tt in
+      let loss = mul_mono ℝ_algebra _ _ κ κ0 all in
+      let room = prod_nonneg _ _ δ0 t0 in
+      let bound : a * rt K a - x * rt K x + (b * rt K b - y * rt K y) ≤ (m + δ - n) * t + (m + δ - n) * t =
+        ≤_cases ℝ_algebra m n
+          (λ up.
+            -- higher than the row: its ramps are longer
+            let one = work_mono a x a0 (lin (of_≡ em & up) (reify atom) unfold follows in tt) in
+            let by : b ≤ y = elim kind [
+              | inl (_, e) ↦ lin (y0 & of_≡ e) (reify atom) unfold follows in tt
+              | inr (_, le) ↦ lin (le & up) (reify atom) unfold follows in tt
+            ] in
+            let two = work_mono b y b0 by in
+            let rest = prod_nonneg (m + δ - n) t (lin close (reify atom) unfold follows in tt) t0 in
+            lin (one & two & rest) (reify atom) unfold follows in tt)
+          (λ low.
+            -- lower: what the row's longer ramps lose, its higher peak wins
+            let g = m - n in
+            let g0 : 𝟘 ≤ g = lin low (reify atom) unfold follows in tt in
+            let one = work_step x a x0 (lin (of_≡ em & low) (reify atom) unfold follows in tt) in
+            let one' : a * rt K a - x * rt K x ≤ g * (s + s) =
+              lin (one & mul_mono ℝ_algebra _ _ g g0 s1 & multiple (rt K a) (of_≡ em)) (reify atom) unfold follows in tt in
+            let gq = prod_nonneg _ _ g0 q0 in
+            let two : b * rt K b - y * rt K y ≤ g * (q + q) =
+              ≤_cases ℝ_algebra b y
+                (λ by. lin (work_mono b y b0 by & gq) (reify atom) unfold follows in tt)
+                (λ yb.
+                  let step = work_step y b y0 yb in
+                  let bg : b - y ≤ g = elim kind [
+                    | inl (_, e) ↦ lin (y0 & g0 & of_≡ e) (reify atom) unfold follows in tt
+                    | inr (_, le) ↦ lin le (reify atom) unfold follows in tt
+                  ] in
+                  let c1 = mul_mono ℝ_algebra _ _ (rt K b) rb bg in
+                  let c2 = mul_mono ℝ_algebra _ _ g g0 q1 in
+                  lin (step & c1 & c2) (reify atom) unfold follows in tt) in
+            lin (one' & two & mul_mono ℝ_algebra _ _ g g0 fit & room) (reify atom) unfold follows in tt) in
+      lin (far & loss_a & loss_b & loss & bound) (reify atom) unfold follows in tt
+
+  -- What the row next to the last one failed by: its peak is above the limit, or its ramps have no time.
+  abbrev pub Fails : (κ v0 vf v t m a s b q : ℝ) → Type 1
+  Fails κ v0 vf v t m a s b q = Row κ v0 vf t m a s b q × ((v ≤ m) ⊎ (t ≤ s + q))
+
+  -- Then no certificate has a peak much higher.
+  pub no_higher : (κ v0 vf v t m a s b q d : ℝ) → 𝟘 ≤ κ → neg v ≤ v0 → neg v ≤ vf → 𝟘 ≤ v
+      → Fails κ v0 vf v t m a s b q → (c : Cert K v0 vf v t d)
+      → c.0 ≤ m + (κ + κ) * (v + v)
+  no_higher κ v0 vf v t m a s b q d κ0 low0 lowf v' ((em, a0, b0, s1, s2, q1, q2, kind), why) (n, nv, nf, nl, long, far) =
+      let spare = prod_nonneg _ _ κ0 v' in
+      elim why [
+        | inl over ↦ lin (over & nl & spare) (reify atom) unfold follows in tt
+        | inr late ↦ ≤_cases ℝ_algebra n m (λ nm. lin (nm & spare) (reify atom) unfold follows in tt) (λ mn.
+            let x0 : 𝟘 ≤ n - v0 = lin nv (reify atom) unfold follows in tt in
+            let y0 : 𝟘 ≤ n - vf = lin nf (reify atom) unfold follows in tt in
+            let k1 : 𝟘 ≤ 𝟙 + κ = lin (κ0 & one0) (reify atom) unfold follows in tt in
+            let tx = rt_nonneg K _ x0 in
+            let ty = rt_nonneg K _ y0 in
+            -- on this side the time has grown by a factor of at most 1 + κ
+            let side : (z w : ℝ) → 𝟘 ≤ w → w ≤ z → z - w ≡ n - m → z ≤ v + v → rt K z ≤ (𝟙 + κ) * rt K w
+                → n ≤ m + (κ + κ) * (v + v) = λ z w w0 wz e zv near.
+              let c = time_near κ z w κ0 w0 wz near in
+              let l = mul_mono ℝ_algebra _ _ (κ + κ) (lin κ0 (reify atom) unfold follows in tt) zv in
+              lin (c & l & of_≡ e) (reify atom) unfold follows in tt in
+            let ea : n - v0 - a ≡ n - m = to_≡ (lin (of_≡ em) (reify atom) unfold follows in tt) in
+            let ax : a ≤ n - v0 = lin (of_≡ ea & mn) (reify atom) unfold follows in tt in
+            let xv : n - v0 ≤ v + v = lin (nl & low0) (reify atom) unfold follows in tt in
+            elim kind [
+              | inl (_, e) ↦
+                let none = rt_zero K b e in
+                side (n - v0) a a0 ax ea xv
+                  (lin (long & late & s2 & q2 & ty & multiple (𝟙 + κ) (of_≡ none)) (reify atom) unfold follows in tt)
+              | inr (vm, le) ↦
+                let g0 : 𝟘 ≤ m - vf = lin vm (reify atom) unfold follows in tt in
+                let up = mul_mono ℝ_algebra _ _ (𝟙 + κ) k1 (rt_mono K b (m - vf) b0 le) in
+                ≤_cases ℝ_algebra (rt K (n - v0)) ((𝟙 + κ) * rt K a)
+                  (λ h. side (n - v0) a a0 ax ea xv h)
+                  (λ h. side (n - vf) (m - vf) g0 (lin mn (reify atom) unfold follows in tt)
+                    (ring (reify atom) (unfold alike in tt)) (lin (nl & lowf) (reify atom) unfold follows in tt)
+                    (lin (h & long & late & s2 & q2 & up) (reify atom) unfold follows in tt))
+            ])
+      ]
+    where
+      one0 : ◌≤◌ {R = ℝ} 𝟘 𝟙
+      one0 = ≤_of_< {R = ℝ} _ _ (zero-lt-one ℝ)
+
+  -- A row that fits but gets past d ends hardly past the one before.
+  pub next_ends : (κ v0 vf v t m a s b q m' a' s' b' q' δ : ℝ) → 𝟘 ≤ κ → 𝟘 ≤ t → 𝟘 ≤ δ → 𝟘 ≤ v
+      → Row κ v0 vf t m a s b q → s + q ≤ t → a ≤ v + v → b ≤ v + v
+      → Row κ v0 vf t m' a' s' b' q' → m ≤ m' → m' ≤ m + δ → b ≤ b' + δ
+      → ends t m' a' s' b' q' ≤ ends t m a s b q + (δ + δ) * t + κ * (v * t)
+  next_ends κ v0 vf v t m a s b q m' a' s' b' q' δ κ0 t0 δ0 v' (em, a0, b0, s1, s2, q1, q2, kind) fit av bv
+      (em', a0', b0', s1', s2', q1', q2', kind') mm step fall =
+      let ra = rt_nonneg K a a0 in
+      let rb = rt_nonneg K b b0 in
+      let loss_a : a * s ≤ a * rt K a + κ * (a * s) =
+        lin (mul_mono ℝ_algebra _ _ a a0 s2 & mul_mono ℝ_algebra _ _ (κ * a) (prod_nonneg _ _ κ0 a0) s1) (reify atom) unfold follows in tt in
+      let loss_b : b * q ≤ b * rt K b + κ * (b * q) =
+        lin (mul_mono ℝ_algebra _ _ b b0 q2 & mul_mono ℝ_algebra _ _ (κ * b) (prod_nonneg _ _ κ0 b0) q1) (reify atom) unfold follows in tt in
+      let s0 : 𝟘 ≤ s = lin (ra & s1) (reify atom) unfold follows in tt in
+      let q0 : 𝟘 ≤ q = lin (rb & q1) (reify atom) unfold follows in tt in
+      let all : a * s + b * q ≤ (v + v) * t =
+        lin (mul_mono ℝ_algebra _ _ s s0 av & mul_mono ℝ_algebra _ _ q q0 bv
+          & mul_mono ℝ_algebra _ _ (v + v) (lin v' (reify atom) unfold follows in tt) fit) (reify atom) unfold follows in tt in
+      let loss = mul_mono ℝ_algebra _ _ κ κ0 all in
+      let one = work_mono a a' a0 (lin (of_≡ em & of_≡ em' & mm) (reify atom) unfold follows in tt) in
+      let one' = mul_mono ℝ_algebra _ _ a' a0' s1' in
+      let two' = mul_mono ℝ_algebra _ _ b' b0' q1' in
+      let qt : q ≤ t = lin (fit & s0) (reify atom) unfold follows in tt in
+      let dt = prod_nonneg _ _ δ0 t0 in
+      let two : b * rt K b - b' * rt K b' ≤ (δ + δ) * t =
+        ≤_cases ℝ_algebra b b'
+          (λ l. lin (work_mono b b' b0 l & dt) (reify atom) unfold follows in tt)
+          (λ l.
+            let c = work_step b' b b0' l in
+            let c1 = mul_mono ℝ_algebra (b - b') δ (rt K b) rb (lin fall (reify atom) unfold follows in tt) in
+            let c2 = mul_mono ℝ_algebra _ _ δ δ0 (≤_trans' _ _ _ q1 qt) in
+            lin (c & c1 & c2) (reify atom) unfold follows in tt) in
+      let peak = mul_mono ℝ_algebra _ _ t t0 step in
+      lin (loss_a & loss_b & loss & one & one' & two & two' & peak) (reify atom) unfold follows in tt
+    where
+      ≤_trans' : (x y z : ℝ) → x ≤ y → y ≤ z → x ≤ z
+      ≤_trans' x y z a b = lin (a & b) (reify atom) unfold follows in tt

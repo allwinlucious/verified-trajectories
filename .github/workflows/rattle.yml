@@ -76,79 +76,11 @@ jobs:
           echo "${RATTLE_COMPILER_SHA256}  build/rattle-src/rattle/build/rattle" | sha256sum -c -
           rm -f "$archive"
 
+      - name: The proof check refuses crates that would not be proved
+        run: .github/test_rattle_proofs.sh
+
       - name: Build and prove every Rattle crate
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Each solver is a proved library and a text program over it (NAME_cli); brake is a program only.
-          solvers=(multi_axis position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state)
-          programs=(brake)
-          # ramps is shared by solvers; motion is the library over them; ffi is its C interface.
-          libraries=(ramps:ramps motion:motion ffi:motion_ffi)
-          expected=$(printf '%s\n' "${solvers[@]}" "${programs[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
-          found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
-          if [ "$found" != "$expected" ]; then
-            echo "::error::rattle/ crate directories do not match the workflow's explicit list" >&2
-            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$found") >&2 || true
-            exit 1
-          fi
-
-          binaries=()
-          for crate in "${programs[@]}"; do binaries+=("//$crate:$crate"); done
-          for crate in "${solvers[@]}"; do
-            binaries+=("//$crate:${crate}_cli")
-            libraries+=("$crate:$crate")
-          done
-          targets=("${binaries[@]}")
-          for library in "${libraries[@]}"; do targets+=("//$library"); done
-          # The shared library of include/motion.h: a join of the proved crates, which checks no proof itself.
-          shared=//ffi:motion_shared
-
-          cd rattle
-          bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
-          deps=(--lockfile_mode=error --repository_cache="$HOME/.cache/rattle-downloads"
-                --override_module=rattle="$PWD/../build/rattle-src/rattle")
-
-          # query includes manual targets. Only the generated NAME.tests libraries keep tests.
-          rules='kind("^(_binary|_library|_conditional_binary|_hosted_binary) rule$", //...) except attr(keeps_tests, 1, //...)'
-          # A local rule can reuse the same action names, so check the defining module too.
-          found=$("${bazel[@]}" query "${deps[@]}" "$rules" --output=streamed_jsonproto --proto:rule_classes |
-            python3 -c '
-          import json, sys
-          for line in sys.stdin:
-              rule = json.loads(line)["rule"]
-              print(rule["name"], rule["ruleClassKey"])
-          ' | LC_ALL=C sort)
-          expected=$({
-            printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${binaries[@]}"
-            printf '//%s @@rattle+//bazel:rules.bzl%%_library\n' "${libraries[@]}"
-            printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "$shared"
-          } | LC_ALL=C sort)
-          diff -u <(echo "$expected") <(echo "$found")
-
-          loose=$("${bazel[@]}" query "${deps[@]}" \
-            'attr(unproved, "\[.+\]", //...) + attr(axioms, "\[.+\]", //...) + attr(proves_on_build, 0, //...) + attr(proved, 0, //...)')
-          [ -z "$loose" ] || { echo "::error::unproved modules, axioms or proof-skipping targets in: $loose" >&2; exit 1; }
-
-          options=("${deps[@]}" --local_resources=memory=5000)
-          expected=$(printf '%s\n' "${binaries[@]}" | LC_ALL=C sort)
-          proved=$("${bazel[@]}" cquery "${options[@]}" "set(${binaries[*]})" \
-            --output=starlark --starlark:file=../.github/rattle.cquery | LC_ALL=C sort)
-          diff -u <(echo "$expected") <(echo "$proved")
-          # Building a library checks its theorem.
-          "${bazel[@]}" build "${options[@]}" "${targets[@]}" "$shared"
-
-          for binary in "${binaries[@]}"; do
-            path="bazel-bin/${binary#//}"
-            path="${path/://}"
-            test -s "$path.verdict" || { echo "::error::missing proof verdict: $path.verdict" >&2; exit 1; }
-            test -x "$path" || { echo "::error::missing built binary: $path" >&2; exit 1; }
-          done
-          for library in "${libraries[@]}"; do
-            theorem="bazel-bin/${library/://}.theorem"
-            test -s "$theorem" || { echo "::error::missing theorem: $theorem" >&2; exit 1; }
-          done
-          echo "Built and proved: ${targets[*]}"
+        run: .github/rattle_proofs.sh
 
       - name: Test the shared library through Python, against Ruckig's durations
         shell: bash
@@ -163,6 +95,16 @@ jobs:
       - name: Build and run the library examples in Python, C++ and Rust
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" examples/library/run.sh
 
+      - name: Check that the text programs refuse malformed rows
+        run: tests/check_rows.sh rattle/bazel-bin
+
+      # It asks Bazel for the library built and proved above. The artifacts are tested here and not uploaded.
+      - name: Package the library and Python wheel
+        run: python3 tools/release.py
+
+      - name: Install the packages in clean containers and run the Python, C++ and Rust examples
+        run: tools/release_smoke.sh
+
       - name: Check the answers of multi_axis with exact arithmetic
         shell: bash
         run: |
@@ -170,6 +112,34 @@ jobs:
           python3 tests/check_multi_axis.py cases > build/multi_axis.txt
           rattle/bazel-bin/multi_axis/multi_axis_cli < build/multi_axis.txt > build/multi_axis.out
           python3 tests/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
+
+      - name: Check the answers of the other binaries with exact arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in brake position position_jerk position_jerk_general position_jerk_state position_state scurve velocity velocity_state; do
+            binary=rattle/bazel-bin/$name/${name}_cli
+            [ "$name" != brake ] || binary=rattle/bazel-bin/brake/brake
+            python3 tests/cases.py "$name" -n 2000 > "build/$name.txt"
+            "$binary" < "build/$name.txt" > "build/$name.out"
+            python3 tests/check.py "$name" "build/$name.txt" "build/$name.out" --strict > "build/$name.log" ||
+              { cat "build/$name.log"; echo "::error::wrong answers from $name" >&2; exit 1; }
+            echo "$name: $(grep -vc '^#' "build/$name.txt") cases checked"
+          done
+
+      - name: Check the answers of fixed_duration and moving_axes with exact arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_fixed_duration.py cases > build/fixed_duration.txt
+          rattle/bazel-bin/fixed_duration/fixed_duration_cli < build/fixed_duration.txt > build/fixed_duration.out
+          python3 tests/check_fixed_duration.py check build/fixed_duration.txt build/fixed_duration.out
+          python3 tests/check_fixed_duration.py cases-moving > build/moving_axes.txt
+          rattle/bazel-bin/moving_axes/moving_axes_cli < build/moving_axes.txt > build/moving_axes.out
+          python3 tests/check_fixed_duration.py check build/moving_axes.txt build/moving_axes.out
+          python3 tests/check_fixed_duration.py sync build/moving_axes.txt > build/moving_axes_sync.txt
+          docker compose run --rm -T ruckig < build/moving_axes_sync.txt > build/moving_axes_ruckig.txt
+          python3 tests/check_fixed_duration.py against build/moving_axes.txt build/moving_axes.out build/moving_axes_ruckig.txt
 
       - name: Save Bazel downloads
         if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'

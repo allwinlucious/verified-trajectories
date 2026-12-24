@@ -15,7 +15,7 @@ demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
 if [ "$1" = --solve ]; then
   BIN=${BIN:-/work/rattle/bazel-bin}
   demo fetch examples/fetch_models.sh       # the Franka demo's requests come from its model
-  for n in rail two_joint_arm franka humanoid; do
+  for n in rail two_joint_arm gantry franka humanoid; do
     demo demo python examples/shared/run.py "$n" --requests
     docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T -e BIN="$BIN" rattle bash -euc '
       cd build/examples/solver

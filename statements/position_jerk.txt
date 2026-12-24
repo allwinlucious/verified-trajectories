@@ -19,6 +19,76 @@ deps = [
 ],
 )
 
+== rattle/position_jerk/src/candidate.rt
+#![dialect(Rattle)]
+ghost { from RattleFloats.Ieee use eq };
+#[total] pub fn times(distance: f64, v_max: f64, a_max: f64, j_max: f64) ->(f64, f64, f64)
+  requires domain { specs.Domain distance v_max a_max j_max }
+  requires nonzero { eq distance specs.zero ≡ false }
+  ensures { specs.Times distance v_max a_max j_max result.0 result.1 result.2 }
+
+== rattle/position_jerk/src/exact.rt
+#![dialect(Rattle)]
+ghost { from Rattle.position_jerk.specs use number };
+use std::marker::Model;
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+ghost { from RattleFloats.Ieee use Float, binary64, fits };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleTriples.Tests use T };
+#[total] pub fn word(x: u64) -> Vec<u32>
+  ensures { number result ≡ x }
+#[total] pub fn add_mul(x: &[u32], k: u32, y: &[u32], carry: u32) -> Vec<u32>
+  ensures { number result ≡ number x.now * k + number y.now + carry }
+#[total] pub fn mul(x: &[u32], y: &[u32]) -> Vec<u32>
+  ensures { number result ≡ number x.now * number y.now }
+#[total] pub fn le(x: &[u32], y: &[u32], borrow: u32) -> bool
+  requires { borrow ≤ 1 }
+  ensures { result ≡ true → number x.now + borrow ≤ number y.now }
+  ensures back { result ≡ false → number y.now < number x.now + borrow }
+#[total] pub fn shift(x: &[u32], k: u64) -> Vec<u32>
+  ensures { number result ≡ number x.now * 2 ^ k }
+#[total] pub fn minus(x: D) -> D
+  ensures { result.0 ≡ neg x.0 }
+  ensures size { result.1 ≡ x.1 }
+#[total] pub fn nonpos(x: D) -> bool
+  ensures { result ≡ true → x.0 ≼ 𝟘 }
+  ensures back { result ≡ false → 𝟘 ≺ x.0 }
+#[total] pub fn plus(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊞ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn times(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn decode(bits: u64) -> D
+  ensures { result.0 ≡ specs.value bits }
+  ensures size { result.1 ≤ 1074 }
+#[total] pub fn constant(n: u64, e: u64) -> D
+  ensures { result.0 ≡ n // (2 ^ e) }
+  ensures size { result.1 ≡ e }
+#[total] pub fn sub(x: &D, y: &D) -> D
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result.0 ≡ x.now.0 ⊟ y.now.0 }
+  ensures size { result.1 ≡ x.now.1 + y.now.1 }
+#[total] pub fn at_most(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≼ y.now.0 }
+  ensures back { result ≡ false → y.now.0 ≺ x.now.0 }
+#[total] pub fn reaches(d: f64, v: f64, a: f64, j: f64) -> bool
+  requires { specs.Readable d
+  × specs.Readable v
+  × specs.Readable a
+  × specs.Readable j }
+  ensures yes { result ≡ true → specs.Fits d v a j }
+  ensures no { result ≡ false → specs.Over d v a j }
+#[derive(Drop)] #[total] pub struct D { p: Vec<u32>, n: Vec<u32>, e: u64, }
+impl Model for D { ghost Value =
+   { ℚ
+  × ℕ }; ghost D =
+   { λ p n e. (specs.dyad p n e, e) }; }
+
 == rattle/position_jerk/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
@@ -63,6 +133,13 @@ impl Model for Profile { ghost Value =
   × Float }; ghost Profile =
    { λ r h c k. (r, h, c, k) }; }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
+
+== rattle/position_jerk/src/trim.rt
+#![dialect(Rattle)]
+ghost { from RattleFloats.Ieee use Float };
+#[total] pub fn trim(r: f64, h: f64, c: f64) ->(f64, f64, f64)
+  requires { specs.Phases3 r h c }
+  ensures { specs.Trimmed r h c result }
 
 == rattle/position_jerk/specs/Exact.antt
 from RattleGenerated.Prelude use List, [], cond, ltb, ℕ, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌

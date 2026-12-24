@@ -1756,6 +1756,9 @@ COMPARE = {
 
 
 def main(argv=None):
+    if not __debug__:
+        print("range_test.py decides with assert: run it without -O", file=sys.stderr)
+        return 2
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in ("range", "edges", "compare", "corpus", "oracle"):
         argv = ["range", *argv]
