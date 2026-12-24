@@ -29,7 +29,8 @@ Each demo is one short script, `NAME/demo.py`: the robot, its limits and the lis
 
 [`library/`](library/) is not a demo: it calls the [`motion` library](../docs/library.md) from Python, C++ and Rust.
 
-[`blender/`](blender/README.md) renders the Franka arm in a small work cell with Blender, in a loop planned by the same binaries.
+[`blender/`](blender/README.md) renders two loops with Blender, planned by the same binaries: the Franka arm in a small
+work cell, and the G1 humanoid moving crates between two belts.
 
 ## Run them
 

@@ -93,4 +93,4 @@ studio.path(points[kept], [when, when], 0.0035)
 low, high = (-0.30, -1.30), (0.66, 1.30)
 studio.stage([v / SCALE for v in low], [v / SCALE for v in high], SCALE, big)
 studio.finish([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (-0.05, 0.0)]
-              + [(x, y, 1.32) for x in (-0.12, 0.15) for y in (-0.15, 0.15)], air=0.955, shift=0.004)          # the head
+              + [(x, y, 1.32) for x in (-0.12, 0.15) for y in (-0.15, 0.15)], air=0.95, shift=-0.007)          # the head

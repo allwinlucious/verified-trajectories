@@ -45,8 +45,8 @@ def strip(theme, width, height, frame):
     left, right, top, bottom = 170 * k, 860 * k, 9 * k, image.height - 8 * k
     shares = np.array(MOTION["strip"])
     times = np.array(MOTION["path_t"]) / MOTION["duration"]
-    x, lines, first = left + (right - left) * times, bottom - (bottom - top) * shares, shares.max(axis=0)
-    first = bottom - (bottom - top) * first
+    x, lines = left + (right - left) * times, bottom - (bottom - top) * shares
+    first = lines.min(axis=0)                  # the highest line
     now = frame / len(MOTION["frames"])
     here = left + (right - left) * now
 
@@ -55,8 +55,7 @@ def strip(theme, width, height, frame):
         draw(ImageDraw.Draw(over))
         image.alpha_composite(over)
     lay(lambda pen: pen.polygon([(left, bottom), *zip(x, first), (right, bottom)], fill=look["fill"]))
-    moving = lines[shares.max(axis=1) > 0]
-    for line in moving:
+    for line in lines[shares.max(axis=1) > 0]:     # those that move at all
         lay(lambda pen: pen.line(list(zip(x, line)), fill=look["thin"], width=round(0.9 * k), joint="curve"))
     pen = ImageDraw.Draw(image)
     pen.line([(left, bottom), (right, bottom)], fill=look["limit"], width=round(0.6 * k))
@@ -64,9 +63,8 @@ def strip(theme, width, height, frame):
         pen.line([(a, top), (min(a + 5 * k, right), top)], fill=look["limit"], width=round(1.1 * k))
     pen.line(list(zip(x, first)), fill=look["line"], width=round(1.6 * k), joint="curve")
     pen.line([(here, top), (here, bottom)], fill=look["limit"], width=round(0.8 * k))
-    for line, r in [*((line, 1.7 * k) for line in moving), (first, 3.6 * k)]:
-        level = np.interp(now, times, line)
-        pen.ellipse([here - r, level - r, here + r, level + r], fill=look["line"])
+    r, level = 3.6 * k, np.interp(now, times, first)
+    pen.ellipse([here - r, level - r, here + r, level + r], fill=look["line"])
     pen.text((left - 10 * k, top), "limit", font=font, fill=look["text"], anchor="rm")
     pen.text((left - 10 * k, (top + bottom) / 2 + 6 * k), "speed of each joint", font=font, fill=look["text"], anchor="rm")
     return image.resize((width, height), Image.LANCZOS)

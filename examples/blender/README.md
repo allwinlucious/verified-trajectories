@@ -1,46 +1,87 @@
-# The work cell, rendered in Blender
+# Two loops, rendered in Blender
 
-A Franka arm takes parts from one belt to another, in a loop of 6.16 s, played in real time.
+- **The work cell:** a Franka arm takes parts from one belt to another, in 6.16 s.
+- **[The humanoid](#the-humanoid):** a Unitree G1 takes crates of these parts from one belt to another, in 6.08 s.
 
-**Everything that moves is planned by this repository's verified binaries:** the seven arm joints by
-[`multi_axis`](../../rattle/multi_axis/NOTES.md), each finger and the belts by
-[`position_jerk`](../../rattle/position_jerk/NOTES.md). Their answers are recorded in [`answers.json`](answers.json),
-with the binaries' SHA-256. The arm's limits are those of [the Franka demo](../franka/README.md#limits).
+Both are played in real time.
 
-The blue line is the path of the fingertips, stronger where they have just been. The strip shows the speed of the base
-joint, which reaches its limit twice in each loop and never passes it. The checks of the [other
-demos](../README.md#what-is-checked-and-what-is-not) run on every planned motion first ([`checks.json`](checks.json)).
+**Everything that moves is planned by this repository's verified binaries:** the joints of both robots by
+[`multi_axis`](../../rattle/multi_axis/NOTES.md), each of the Franka's fingers and the belts by
+[`position_jerk`](../../rattle/position_jerk/NOTES.md). Their answers are recorded ([Franka](answers.json),
+[G1](humanoid/answers.json)), with the binaries' SHA-256. The limits are those of the [Franka](../franka/README.md#limits)
+and the [humanoid](../humanoid/README.md#limits) demos.
 
-Kinematic playback: nothing is simulated, collisions are not checked, and a held part is drawn at the fingertips.
-The joint positions at the four stops come from a small inverse-kinematics solver, which is not verified either.
+**The strip shows the speed of each joint**, as a share of that joint's own limit. All joints of a move start and stop
+together, and none passes its limit. The strong line is always the joint that is nearest to its limit at that moment.
+
+The blue line is the path of the fingertips, or of the point between the G1's hands, stronger where they have just been.
+The checks of the [other demos](../README.md#what-is-checked-and-what-is-not) run on every planned motion first
+([Franka](checks.json), [G1](humanoid/checks.json)).
+
+Kinematic playback: nothing is simulated, and what a robot holds is drawn in its hand. Collisions are not checked for the
+Franka. The joint positions at the stops come from a small inverse-kinematics solver, which is not verified either.
+
+## The humanoid
+
+It bends its knees, takes a crate between both hands, stands up while it turns at the waist and sets the crate down on
+the higher belt. Each move is a straight line in the space of its 29 joints, so hips, knees and ankles cancel and both
+feet stay flat where they are. 22 joints move. The hip roll, hip yaw and ankle roll of both legs and the waist roll stay
+still, so the strip leaves them out.
+
+**The library plans joint motions, not balance.** Nothing here shows that a real G1 could do this: no force, torque,
+friction or grip strength is computed. [`stance.py`](humanoid/stance.py) looks at the positions only, 50 times a second
+with MuJoCo, and stops if one of these fails:
+
+| Checked | Asked for | Found |
+|---|---:|---:|
+| The centre of mass, with a crate of 2.5 kg, stays inside the feet, by | 3 cm | 6.1 cm |
+| Neither foot moves, by more than | 0.01 mm | 0.00 mm |
+| The robot stays away from itself, by | 1 cm | 2.3 cm |
+| The robot stays away from the belts, by | 1 cm | 3.2 cm |
+| All but the hands and wrists stay away from the crates, by | 1 cm | 1.1 cm |
+| The held crate stays away from the belts' frames, by | 1 cm | 1.7 cm |
+| No point of a hand or wrist is inside a crate, by more than | 2 mm | 0.0 mm |
+| The hands do not slide along the crate, by more than | 2 mm | 1.1 mm |
+
+The centre of mass is that of a robot standing still. How fast it moves is not taken into account, although it turns with
+up to 3.2 rad/s. "Itself" leaves out parts that are at most two joints apart on the same limb, because these always touch.
+Shapes are the convex hulls of the model's meshes. The hands of this model cannot close: the palms press from the sides,
+the thumbs lie over the rim and the fingers reach round the far corners.
 
 ## Make it
 
 Blender 5.3.1 has to be installed; everything else runs in Docker. The scripts use a Mac's GPU (Metal).
 
 ```sh
-examples/blender/run.sh test 1200 48 --still 62     # one picture of each theme
-examples/blender/run.sh clip 640 40 --step 2        # a small clip, every second frame
-examples/blender/run.sh final 1800 128              # every frame
+examples/blender/run.sh arm test 1200 48 --still 62     # one picture of each theme
+examples/blender/run.sh arm clip 640 40 --step 2        # a small clip, every second frame
+examples/blender/run.sh arm final 1800 128              # every frame
+examples/blender/run.sh humanoid final 1800 128         # the same for the humanoid
 ```
 
-The results are `build/blender/NAME-{light,dark}.{png,webp,gif,mp4}`, which git ignores.
+The results are `NAME-{light,dark}.{png,webp,gif,mp4}` in `build/blender/` and `build/blender-humanoid/`, which git
+ignores.
 
 | Step | Script | Runs in |
 |---|---|---|
-| What happens in the cell, and when | [`cell.py`](cell.py) | |
-| Plan, check and export the joint angles | [`export.py`](export.py) | Docker |
-| Build the scene | [`scene.py`](scene.py) | Blender |
+| What happens, and when | [`cell.py`](cell.py), [`humanoid/cell.py`](humanoid/cell.py) | |
+| Plan, check and export the joint angles | [`export.py`](export.py), [`humanoid/export.py`](humanoid/export.py) | Docker |
+| Build the scene | [`scene.py`](scene.py), [`humanoid/scene.py`](humanoid/scene.py) | Blender |
 | Render the frames | [`render.py`](render.py) | Blender |
 | Add the page colour and the strip, encode the loop | [`compose.py`](compose.py) | Docker |
 
+Both loops share [`loop.py`](loop.py) (asking the binaries, exporting), [`furniture.py`](furniture.py) (the belts, also
+for the check above) and [`studio.py`](studio.py) (materials, light, camera and everything else in Blender).
+
 - **No motion is made up between frames.** `export.py` samples the plan three times for each frame: when the shutter
-  opens, half way, and when it closes. Blender only blurs between these. `scene.py` stops if the fingertips are more
-  than 0.01 mm from where MuJoCo puts them at any of these instants.
-- **The loop closes** because all parts look alike and each belt moves on by exactly one place. The part
+  opens, half way, and when it closes. Blender only blurs between these. `scene.py` stops if the fingertips, or the
+  G1's hands, are more than 0.01 mm from where MuJoCo puts them at any of these instants.
+- **The loop closes** because all parts and all crates look alike and each belt moves on by exactly one place. The part
   that leaves stops inside the second hood, out of sight. The cycle begins and
   ends at rest, and lasts an even number of frames (a pause of about 0.1 s at the end makes up the difference).
-- **After a change to the moves**, ask the binaries again with [`solve.sh`](solve.sh), which needs [the crates
+- **After a change to the strip only**, no frame has to be rendered again: run the `export.py` of the loop and then
+  `compose.py`, both in Docker as in [`run.sh`](run.sh).
+- **After a change to the moves**, ask the binaries again with [`solve.sh arm`](solve.sh) or `solve.sh humanoid`, which needs [the crates
   built](../../docs/reproduce.md#the-rattle-binaries). A move without a recorded answer is an error.
 
 On a MacBook with an M5 and 16 GB, a frame of `final` takes 12 s, so both themes take a bit over an hour. Blender's memory
@@ -64,6 +105,7 @@ frames).
 
 ## Sources
 
-The arm is the Franka Emika Panda of [MuJoCo Menagerie](../README.md#models-and-licences), under Apache-2.0,
-downloaded and not stored here. The renders leave out two of its meshes, the maker's logo and name, and use other
-materials. The rest of the scene is made by `scene.py`, without image textures.
+Both robots are from [MuJoCo Menagerie](../README.md#models-and-licences), downloaded and not stored here: the Franka
+Emika Panda under Apache-2.0 and the Unitree G1 under BSD-3-Clause. The renders leave out the makers' logos and names and
+use other materials. The G1's head is open in the model, and a plain dark visor closes it. Everything else is made by the
+scripts, without image textures.
