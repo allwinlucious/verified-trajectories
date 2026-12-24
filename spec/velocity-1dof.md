@@ -103,7 +103,10 @@ The safety proof:
 2. **Exact duration:** on `Some(p)`, `p.t = t_f`.
 3. **Within limits, up to rounding:** on `Some(p)`, `a_min − A_TOL · |a_min| ≤ p.a ≤ a_max + A_TOL · |a_max|`, compared
    over the reals (every `f64` is read as the real number it denotes).
-4. **Reaches the target:** on `Some(p)`, `|v0 + p.a · t_f − vf| < V_TOL(v0, vf)`.
+4. **Reaches the target:** on `Some(p)`, `|v0 + p.a · t_f − vf| < V_TOL(v0, vf)`, with the left side computed in `f64`,
+   as for `fastest`. The tolerance is relative to the velocities and not to their difference, so at a large velocity
+   it can exceed a small change: from `1e28` to `1e28 + 2⁴¹` it allows an error of `8.9e12`, more than the change
+   itself. There the contract alone does not rule out an answer that hardly moves.
 5. **Fails only when it must:** let `a* = (vf − v0) / t_f`, computed over the reals from the inputs' exact values. If
    `a_min ≤ a* ≤ a_max`, it returns `Some`.
 

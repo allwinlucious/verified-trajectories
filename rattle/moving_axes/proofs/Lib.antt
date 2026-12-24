@@ -1,0 +1,257 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.fixed_duration.specs as One
+from Rattle.fixed_duration.specs.Lemmas.Cases use K_a, K_j, K_of, positive
+from Rattle.fixed_duration.specs.Lemmas.Exact use neg_is
+from Rattle.fixed_duration.specs.Lemmas.Gaps use far_words, near_words, short_words
+from Rattle.fixed_duration.specs.Lemmas.Start use duration_word
+from Rattle.fixed_duration.specs.Lemmas.Words use le_mono, top
+from Rattle.fixed_duration.types use Far, Near, Short, solve-Reason
+from Rattle.moving_axes.crate.needs use
+    solve-blocked-attempt-requires-goal, solve-settle-attempt-requires-goal, solve-leave-returns-goal,
+    solve-common-common-requires-goal, solve-common-returns-goal, solve-moving-settle-requires-goal,
+    solve-moving-common-requires-goal, solve-moving-returns-clause-right-goal, solve-rows-attempt-requires-goal, solve-rows-returns-in-Err-goal,
+    solve-rows-loop-i-preserved-goal, solve-rows-returns-goal
+use Rattle.moving_axes.specs as specs
+from Rattle.moving_axes.specs use After, Any1, Blocks, Can, Drives, Each, Each1, JointV, Passed, RowV, Skips, Valid, Zip1, last
+from Rattle.position_jerk_state.specs.Motion use Moves
+use RattleFloats.Solve.Real as S
+from RattleFloats.Solve.Real use ◌&◌ as ◌&r◌
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Proofs.Real use rat_mono
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Some, [], false, length, take, true, ℕ, ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ◌++◌, refl
+from RattleTriples.Tests use T
+from native.List use get_elem?
+from native.Rat use leb→≤, total as q_total, ≤→leb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use leb, ℚ, ◌≤◌ as ◌≼◌
+use reals.Rational.Rat as Q
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+either : (x y : ℚ) → (x ≼ y) ⊎ (y ≼ x)
+either x y = decide (leb x y) refl
+  where
+    decide : (b : Bool) → (leb x y ≡ b) → (x ≼ y) ⊎ (y ≼ x)
+    decide true e = inl (leb→≤ x y (subst (λ z. T z) (sym e) tt))
+    decide false e = inr (q_total x y (λ h. false≢true (sym ((sym (true_of_T _ (≤→leb x y h))) ∙ e))))
+
+-- A valid joint and a word up to that of 7000 s are inputs of the one-joint solver.
+inputs : (d v0 vf v a j t : ℕ) → One.Joint d v0 vf v a j → t ≤ last → One.Inputs d v0 vf v a j t
+inputs d v0 vf v a j t q h = let w = duration_word t h in (q, w.0, w.1, w.2)
+
+-- Blocked at n1 and at n2 for one reason: nothing in between, down to the word before n1.
+skipped : (q : JointV) (why : solve-Reason) (n1 n2 : ℕ) → Valid q → n1 ≤ n2 → n2 ≤ last → Blocks q why n1 → Blocks q why n2
+    → Skips q n1 (n2 + 1)
+skipped (d, v0, vf, v, a, j) why n1 n2 q h ht b1 b2 T go after m hm le =
+    by_reason why b1 b2
+  where
+    pa : Q.◌<◌ Q.𝟘 (One.value a)
+    pa = positive _ q.7.0
+    pj : Q.◌<◌ Q.𝟘 (One.value j)
+    pj = positive _ q.8.0
+    T2 : T ≤ℝ One.F n2
+    T2 = S.lin (le &r le_mono m n2 omega omega) (reify S.atom) unfold S.follows in tt
+    order : (One.F v0 ≤ℝ One.F vf) ⊎ (One.F vf ≤ℝ One.F v0)
+    order = elim (either (One.value v0) (One.value vf)) [
+      | inl h ↦ inl (rat_mono _ _ h)
+      | inr h ↦ inr (rat_mono _ _ h)
+    ]
+    low : (x : ℕ) → One.InRange x v → neg (One.F v) ≤ℝ One.F x
+    low x h = S.lin (rat_mono _ _ h.0 &r S.of_≡ (neg_is (One.value v))) (reify S.atom) unfold S.follows in tt
+    by_reason : (why : solve-Reason) → Blocks (d, v0, vf, v, a, j) why n1 → Blocks (d, v0, vf, v, a, j) why n2 → ⊥
+    by_reason Short = λ _ w. short_words (K_of _ _ pa pj) _ _ _ _ _ (K_j _ _ pa pj) (K_a _ _ pa pj)
+        (rat_mono _ _ q.9.1) (rat_mono _ _ q.10.1) (low v0 q.9) order (One.F d) T n2 (w _ (K_j _ _ pa pj) (K_a _ _ pa pj)) T2 go
+    by_reason Far = λ u w. far_words (K_of _ _ pa pj) _ _ _ _ _ (K_j _ _ pa pj) (K_a _ _ pa pj)
+        (rat_mono _ _ q.9.1) (rat_mono _ _ q.10.1) (low v0 q.9) order (One.F d) T n1 n2 h omega
+        (u _ (K_j _ _ pa pj) (K_a _ _ pa pj)) (w _ (K_j _ _ pa pj) (K_a _ _ pa pj)) T2 after go
+    by_reason Near = λ u w. near_words (K_of _ _ pa pj) _ _ _ _ _ (K_j _ _ pa pj) (K_a _ _ pa pj)
+        (low v0 q.9) (rat_mono _ _ q.9.1) (low vf q.10) order (One.F d) T n1 n2 h omega
+        (u _ (K_j _ _ pa pj) (K_a _ _ pa pj)) (w _ (K_j _ _ pa pj) (K_a _ _ pa pj)) T2 after go
+
+fields : (q : JointV) (d v0 vf v a j : ℕ) → q ≡ (d, v0, vf, v, a, j) → Valid q → One.Joint d v0 vf v a j
+fields q d v0 vf v a j is valid = subst Valid is valid
+
+pub solve-blocked-attempt-requires {𝓁} : solve-blocked-attempt-requires-goal {𝓁}
+solve-blocked-attempt-requires known =
+    inputs _ _ _ _ _ _ _ (fields _ _ _ _ _ _ _ known.fields_of-q.is known.requires.0) known.requires.1
+
+pub solve-settle-attempt-requires {𝓁} : solve-settle-attempt-requires-goal {𝓁}
+solve-settle-attempt-requires known =
+    inputs _ _ _ _ _ _ _ (fields _ _ _ _ _ _ _ known.fields_of-q.is known.requires.0) known.requires.1
+
+pub solve-leave-returns {𝓁} : solve-leave-returns-goal {𝓁}
+solve-leave-returns known =
+    let r = known.requires in
+    let e = known.release-end.ensures.value in
+    let n = known.release-end.result in
+    let skip = skipped known.args.q known.args.why known.args.t n r.0 e.0 omega r.2 e.2 in
+    elim known.if-end-eq4664418596095524864.branch [
+      | inl way ↦ rw way.value-is
+          (subst (λ z. Skips known.args.q known.args.t (z + 1)) way.if-end-eq4664418596095524864.is skip)
+      | inr way ↦ rw way.value-is (omega, omega way.if-end-eq4664418596095524864.is, skip)
+    ]
+
+-- What the joint q cannot do, all joints together cannot do.
+member : (T : ℝ) (qs : List JointV) (q : JointV) → Any1 (λ x. Lift (x ≡ q)) qs → Each1 (Can T) qs → Can T q
+member T [] q some _ = absurd some.lower
+member T (x ∷ qs) q (inl e) all = subst (Can T) e.lower all.0
+member T (x ∷ qs) q (inr some) all = member T qs q some all.1
+
+further : (qs : List JointV) (q : JointV) (t s : ℕ) → Any1 (λ x. Lift (x ≡ q)) qs → Skips q t s → Passed qs t → Passed qs s
+further qs q t s some skip passed T all = skip T (member T qs q some all) (passed T all)
+
+-- The step of `common` past a joint that has no row.
+pub solve-common-common-requires {𝓁} : solve-common-common-requires-goal {𝓁}
+solve-common-common-requires known =
+    let r = known.requires in
+    let qs = known.args.joints.now in
+
+    let stuck = subst (specs.Tried qs known.args.t) known.in-Err.is known.rows.ensures.value in
+    let left = subst (specs.Left known.in-Err.field-0.0 known.args.t) known.in-Some.is known.leave.ensures.value in
+    let settled = subst (specs.Settled known.in-Err.field-0.0 known.in-Some.field-0) known.in-Some-settle.is known.settle.ensures.value in
+    (r.0, settled.1,
+     further qs known.in-Err.field-0.0 known.in-Some.field-0 known.in-Some-settle.field-0 stuck.1 settled.2
+       (further qs known.in-Err.field-0.0 known.args.t known.in-Some.field-0 stuck.1 left.2 r.2))
+
+pub solve-common-returns {𝓁} : solve-common-returns-goal {𝓁}
+solve-common-returns known =
+    let r = known.requires in
+    let qs = known.args.joints.now in
+    let t = known.args.t in
+    elim known.match-rows.branch [
+      | inl way ↦ rw way.value-is (r.1, subst (specs.Tried qs t) way.in-Ok.is known.rows.ensures.value, r.2)
+      | inr way ↦
+        let q = way.in-Err.field-0.0 in
+        let stuck = subst (specs.Tried qs t) way.in-Err.is known.rows.ensures.value in
+        rw way.value-is (elim way.match-leave.branch [
+          | inl w ↦ rw w.value-is
+              (further qs q t (last + 1) stuck.1 (subst (specs.Left q t) w.in-None.is way.leave.ensures.value) r.2)
+          | inr w ↦
+            let next = w.in-Some.field-0 in
+            let left = subst (specs.Left q t) w.in-Some.is way.leave.ensures.value in
+            rw w.value-is (elim w.match-settle.branch [
+              | inl x ↦ rw x.value-is
+                  (further qs q next (last + 1) stuck.1 (subst (specs.Settled q next) x.in-None-settle.is w.settle.ensures.value)
+                    (further qs q t next stuck.1 left.2 r.2))
+              | inr x ↦ rw x.value-is x.common.ensures.value
+            ])
+        ])
+    ]
+
+none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+at : (qs : List JointV) (i : ℕ) (q : JointV) → get_elem? qs i ≡ Some q → Each Valid qs → Valid q × Any1 (λ x. Lift (x ≡ q)) qs
+at [] i q found _ = absurd (none-some q i [] refl found)
+at (x ∷ qs) zero q found all =
+    let e : x ≡ q = some-injective _ _ found in
+    (subst Valid e all.0, inl (record { lower = e }))
+at (x ∷ qs) (suc i) q found all = let r = at qs i q found all.1 in (r.0, inr r.1)
+
+-- The joint that is settled first is one of the request.
+begins : (qs : List JointV) (q : JointV) → Valid q × Any1 (λ x. Lift (x ≡ q)) qs → (s : ℕ) → Skips q 0 s → Passed qs s
+begins qs q w s skip = further qs q 0 s w.1 skip (λ T _ m h. absurd (omega h))
+
+pub solve-moving-settle-requires {𝓁} : solve-moving-settle-requires-goal {𝓁}
+solve-moving-settle-requires known =
+    let all = known.all_valid.ensures.value known.if-not-all_valid.is in
+    elim known.if-first-len.branch [
+      | inl way ↦ (rw way.q-is (at _ _ _ way.element-joints.is all).0, omega)
+      | inr way ↦ (rw way.q-is (at _ _ _ way.element-joints.is all).0, omega)
+    ]
+
+pub solve-moving-common-requires {𝓁} : solve-moving-common-requires-goal {𝓁}
+solve-moving-common-requires known =
+    let qs = known.args.joints.now in
+    let q = known.if-first-len.q in
+    let all = known.all_valid.ensures.value known.if-not-all_valid.is in
+    let one : Valid q × Any1 (λ x. Lift (x ≡ q)) qs = elim known.if-first-len.branch [
+      | inl way ↦ rw way.q-is (at _ _ _ way.element-joints.is all)
+      | inr way ↦ rw way.q-is (at _ _ _ way.element-joints.is all)
+    ] in
+    let settled = subst (specs.Settled q 0) known.in-Some.is known.settle.ensures.value in
+    (all, settled.1, begins qs q one known.in-Some.field-0 settled.2)
+
+pub solve-moving-returns-clause-right {𝓁} : solve-moving-returns-clause-right-goal {𝓁}
+solve-moving-returns-clause-right known =
+    let qs = known.args.joints.now in
+    let q = known.if-first-len.q in
+    let all = known.all_valid.ensures.value known.if-not-all_valid.is in
+    let valid : specs.Inputs qs = (omega (known.len.ensures.value, known.if-len-eq0.is), all) in
+    let one : Valid q × Any1 (λ x. Lift (x ≡ q)) qs = elim known.if-first-len.branch [
+      | inl way ↦ rw way.q-is (at _ _ _ way.element-joints.is all)
+      | inr way ↦ rw way.q-is (at _ _ _ way.element-joints.is all)
+    ] in
+    elim known.match-settle.branch [
+      | inl way ↦ rw way.value-is
+          (valid, begins qs q one (last + 1) (subst (specs.Settled q 0) way.in-None.is known.settle.ensures.value))
+      | inr way ↦ rw way.value-is (elim way.match-common.branch [
+        | inl w ↦ rw w.value-is (valid, subst (specs.Found qs) w.in-None-common.is way.common.ensures.value)
+        | inr w ↦
+          let found = subst (specs.Found qs) w.in-Some-common.is way.common.ensures.value in
+          rw w.value-is (valid, found.0, found.1, found.2)
+      ])
+    ]
+
+-- ---- The rows of one duration
+
+snoc : (P : JointV → RowV → Type 1) (qs : List JointV) (ps : List RowV) (q : JointV) (p : RowV)
+    → Zip1 P qs ps → P q p → Zip1 P (qs ++ [ q ]) (ps ++ [ p ])
+snoc P [] [] q p _ one = (one, record { lower = tt })
+snoc P [] (_ ∷ _) q p z _ = absurd z.lower
+snoc P (_ ∷ _) [] q p z _ = absurd z.lower
+snoc P (x ∷ qs) (y ∷ ps) q p z one = (z.0, snoc P qs ps q p z.1 one)
+
+take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))
+
+pub solve-rows-attempt-requires {𝓁} : solve-rows-attempt-requires-goal {𝓁}
+solve-rows-attempt-requires known =
+    inputs _ _ _ _ _ _ _
+      (fields _ _ _ _ _ _ _ known.fields_of-q.is (at _ _ _ known.element-joints.is known.requires.0).0) known.requires.1
+
+pub solve-rows-returns-in-Err {𝓁} : solve-rows-returns-in-Err-goal {𝓁}
+solve-rows-returns-in-Err known =
+    let q = known.fields_of-q in
+    let here = at _ _ _ known.element-joints.is known.requires.0 in
+    let b = subst (One.Answer q.d q.v0 q.vf q.v q.a q.j known.args.t) known.in-Err.is known.attempt.ensures.value in
+    (here.0, here.1, subst (λ x. Blocks x known.in-Err.field-0 known.args.t) (sym q.is) b)
+
+pub solve-rows-loop-i-preserved {𝓁} : solve-rows-loop-i-preserved-goal {𝓁}
+solve-rows-loop-i-preserved known =
+    let q = known.fields_of-q in
+    let qs = known.args.joints.now in
+    let i = known.loop-i.i in
+    let P = Drives known.args.t in
+    let new = known.borrow-push.new in
+    let one = subst (λ x. P x known.in-Ok.field-0) (sym q.is)
+        (subst (One.Answer q.d q.v0 q.vf q.v q.a q.j known.args.t) known.in-Ok.is known.attempt.ensures.value) in
+    let grown = snoc P (take i qs) known.loop-i.out known.element-joints.value known.in-Ok.field-0 known.loop-i.invariant.1 one in
+    let next : known.i.result ≡ suc i = grind (known.i.is) in
+    let inside : suc i ≤ length qs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    subst (λ n. (n ≤ length qs) × Zip1 P (take n qs) new) (sym next)
+      (inside, subst (λ xs. Zip1 P xs new) (sym (take-snoc qs i known.element-joints.value known.element-joints.is))
+        (subst (Zip1 P (take i qs ++ [ known.element-joints.value ])) (sym known.push.ensures.value) grown))
+
+pub solve-rows-returns {𝓁} : solve-rows-returns-goal {𝓁}
+solve-rows-returns known =
+    let qs = known.args.joints.now in
+    let all = take-all qs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    subst (λ xs. Zip1 (Drives known.args.t) xs known.loop-i.out) all known.loop-i.invariant.1

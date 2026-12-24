@@ -20,10 +20,11 @@ unproved modules.
 - Errors: `ErrorInvalidInput` exactly for inputs outside the range. `together` returns `ErrorTrajectoryDuration`
   exactly when some axis's `T*` exceeds `7000 s`. A `straight` refusal means that no motion on the line takes
   `7000 (1 − 2u) s` or less, and its answers come with one of at most `7000 s` (`u = 2⁻⁵³`).
-- Every axis of an answer: the stated limits at every instant of every phase, zero end velocity and acceleration,
+- Every axis of an answer: the jerk limit exactly, and the velocity and acceleration limits with a
+  relative room of `5·2⁻⁵³`, at every instant of every phase; zero end velocity and acceleration,
   never past the target and short of it by at most `1.1e-8 + 2⁻⁴⁸ D`.
-- One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` (see below), except
-  for axes that stay still.
+- One duration: the same `(r, h, c)` on a line. Otherwise equal only within a factor `1 + 2u` plus
+  `2⁻¹⁰⁷⁰ s` (see below), except for axes that stay still, which only those with `|d| ≤ 1.1e-8 + 2⁻⁴⁸ D` may.
 - Time-optimal: at most `(1 + 20u)` times the duration of any motion of the axes (`together`), or of any motion on
   the line (`straight`), plus `2⁻¹⁰⁷⁰ s`.
 
@@ -31,7 +32,7 @@ Not proved:
 
 - For `together`, that the axes have motions of one *exactly* equal duration of at most `7000 s` when it does not
   refuse. The contract gives each axis its own motion of at most `7000 s`, and the answer's durations agree within
-  `(1 + 2u)`.
+  `(1 + 2u)` plus `2⁻¹⁰⁷⁰ s`.
 - Running time, and anything about `main.rt`, such as reading the numbers.
 - Starting or ending in motion. Several moving axes are [another problem](../../spec/sync-ndof.md).
 
