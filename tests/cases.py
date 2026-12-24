@@ -279,6 +279,35 @@ def brake_slowing_cases(rng, n, low=None, high=None):
         yield sign * v0, -sign * a0, a_max, j, v_max
 
 
+def brake_during_cases(rng, n):
+    """States inside the fastest stop from a random speed, as a controller that is asked again holds them.
+
+    They are in its first ramp, its hold at full deceleration and its last ramp in turn.
+    """
+    made = 0
+    while made < n:
+        v_max, a_max, j = log_uniform(rng, 0.1, 10), log_uniform(rng, 0.1, 100), log_uniform(rng, 1, 1e4)
+        start = rng.uniform(0.05, 1) * v_max
+        peak = min(a_max, math.sqrt(j * start))
+        ramp = peak / j
+        hold = start / peak - ramp
+        phase = ("rise", "hold", "fall")[made % 3]
+        if phase == "hold" and peak < a_max:
+            continue
+        part = rng.random()
+        if phase == "rise":
+            t = part * ramp
+            v, a = start - j * t * t / 2, -j * t
+        elif phase == "hold":
+            v, a = start - peak * (ramp / 2 + part * hold), -peak
+        else:
+            t = part * ramp
+            v, a = j * t * t / 2, -j * t
+        made += 1
+        sign = rng.choice([1, -1])
+        yield phase, (sign * v, sign * a, a_max, j, v_max)
+
+
 def brake_profile_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
     tiny = math.ulp(0.0)
@@ -590,6 +619,10 @@ def emit(program, n, seed, profiles, stoppable=False):
             if stoppable and brake_error(row):
                 continue
             yield f"bs{k:05d} brake " + " ".join(map(repr, row))
+    elif program == "brake_during":
+        yield "# id brake v0 a0 a_max j_max v_max"
+        for k, (phase, row) in enumerate(brake_during_cases(random.Random(seed), n)):
+            yield f"{phase}{k:05d} brake " + " ".join(map(repr, row))
     elif program == "velocity_state":
         yield "# id vstate v0 a0 vf af a_max j_max"
         for k, (tag, *values) in enumerate(velocity_state_cases(n, seed)):
@@ -619,8 +652,8 @@ def emit(program, n, seed, profiles, stoppable=False):
         raise ValueError(f"unknown program: {program}")
 
 
-PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "brake_slowing", "velocity_state",
-            "position_state", "position_state_feasible", "position_jerk_state",
+PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "brake_slowing", "brake_during",
+            "velocity_state", "position_state", "position_state_feasible", "position_jerk_state",
             "position_jerk_general", "sync")
 
 
