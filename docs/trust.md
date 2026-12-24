@@ -18,7 +18,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
-  allowance](verified-code.md#how-close-to-the-target), which for a small move can exceed the move. The limits are
+  allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
+  start or the end. The limits are
   stated at every instant in the contracts of `position_jerk_general`, `multi_axis`, `fixed_duration` and `moving_axes`.
   The library's `plan` states them at every rational time, not every real one: the speed limit in position control only,
   and only until the motion ends if the target acceleration is not zero, and the jerk limit only before the end. The
@@ -39,7 +40,8 @@ guarantee is AnTT's theorem; Lean is a second formalization of the same mathemat
 - **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads and compares with a recorded digest.
   CI gives the compiled `Trajectories` modules to the same kernel a second time. No second implementation of a kernel
   checks them, and Mathlib's compiled proofs are replayed only on request ([details](lean-gates.md)).
-- **Rattle and AnTT:** a research preview. [Rattle's threat
+- **Rattle and AnTT:** a research preview. Its authors write that both [have known
+  holes](https://github.com/anthropics/rattle#security-considerations) and ask not to use them in production. [Rattle's threat
   model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   says what a verdict covers: among other things, proofs are about Rattle's intermediate code, so its front end is
   trusted, and that front end is known to compile some programs differently from how they read. A proved program may

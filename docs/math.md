@@ -1,7 +1,7 @@
 # The math, problem by problem
 
-What is proved in [Lean](../lean/), what is only computed, and what is open. For which of these exist as verified
-binaries, see the [README](../README.md); for the statements side by side, [From Lean to AnTT](lean-to-antt.md).
+What is proved in [Lean](../lean/), what is only computed, and what is open. For the verified
+binaries, see [The verified code](verified-code.md); for the statements side by side, [From Lean to AnTT](lean-to-antt.md).
 
 | Problem | The optimum | Lean | Verified binary |
 |---|---|---|---|
@@ -70,6 +70,16 @@ velocity never exceeds the fastest S-curve to its own peak velocity, from either
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../examples/media/fastest-dark.gif">
   <img src="../examples/media/fastest-light.gif" width="700" alt="Speed, acceleration and jerk of a 1 m move that takes 1.483 s, each touching its dashed limit. Three attempts then try to arrive 2 % sooner, in 1.454 s, with more speed, more acceleration or more jerk; each breaks that limit">
+</picture>
+</div>
+
+The same move against 240 others that keep the same limits, up to rounding. Some of them are ahead for a moment, but those
+overshoot and have to come back. The theorem covers every motion there is, not only these.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../examples/media/race-dark.gif">
+  <img src="../examples/media/race-light.gif" width="700" alt="A race over one metre, from rest to rest. A blue dot, the proved move, comes to rest at 1 m after 1.483 s. 240 grey dots, other moves within the same limits, all come to rest later; some are ahead for a moment but overshoot. The times before 1.483 s are shaded: no move within the limits ends there, which is a theorem">
 </picture>
 </div>
 
