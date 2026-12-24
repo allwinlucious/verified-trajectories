@@ -68,4 +68,3 @@ All unit tests pass but one: `test_benchmark.py` expects "emulated" and this mac
 - No second round of attacks against the strengthened contracts.
 - Outside position_jerk_general, a slower motion and a false refusal were mostly checked by reading only.
 - brake with reversed jerks (speeds up to about 2 v0) looks admissible under the old contract; it was not built.
-- docs/status.toml has no milestone for this work, and the status pictures were not regenerated.
