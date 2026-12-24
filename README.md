@@ -184,8 +184,9 @@ for what `sample` returns, rounding included:
 - `|a| ≤ a_max` and, in position control, `|v| ≤ v_max`, both with `2·10⁻¹²` of relative room. The velocity bound
   holds until the motion ends; after that the target acceleration is held, so a non-zero `af` carries the velocity on.
 - With a jerk limit, the exact acceleration changes no faster than `j_max` until the motion ends.
-- The motion ends on the target within the tolerance of the solver that answered. From then on `sample` returns the
-  target acceleration; if that is zero, the target velocity; and at rest, in position control, the target position.
+- The motion ends on the target within the tolerance of the solver that answered. From then on, for `t > 0`, `sample`
+  returns the target acceleration; if that is zero, the target velocity; and at rest, in position control, the
+  target position.
 
 Not covered: there is no control loop yet, no position limit, and the jerk limit is not stated for the differences of
 rounded samples. The [spec](spec/library-and-online-loop.md#the-first-version) lists the other differences.
@@ -204,7 +205,8 @@ Nine proved binaries each solve one problem for **one joint**:
 
 A tenth, [`multi_axis`](rattle/multi_axis/NOTES.md), moves **several joints** from rest to rest under jerk limits,
 finishing together: on a straight line in joint space with the same phase times, or each on its own path with proved
-durations that agree within a factor `1 + 2⁻⁵²`, not exactly. All ten take limits below `1e9` and moves of at most
+durations that agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly (an axis with almost no way to go may
+stay still). All ten take limits below `1e9` and moves of at most
 `7e3 s`, and refuse the rest with an error. Each spec's status paragraph says what its binary's proof covers.
 
 **Not yet:**
@@ -241,8 +243,8 @@ Each binary's and the library's statement is recorded in [`statements/`](stateme
 definition it uses changes without the record ([what that leaves out](tools/statements.py)).
 
 Calling the [library](docs/library.md#what-no-proof-covers) adds things no proof covers: the step that joins the
-proved crates into `libmotion.so` (`rattle_join`), the hand-written [header](include/motion.h) and
-[Python wrapper](python/motion/__init__.py), and the pointers and structs a caller passes in.
+proved crates, the [C functions](rattle/ffi/src/lib.rt) among them, into `libmotion.so` (`rattle_join`), the
+hand-written [header](include/motion.h) and [Python wrapper](python/motion/__init__.py), and the pointers and structs a caller passes in.
 [The full list](https://github.com/allwinlucious/verified-trajectories/wiki/Limitations-and-Threats-to-Validity) says what
 else is assumed.
 

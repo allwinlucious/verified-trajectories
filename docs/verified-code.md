@@ -20,9 +20,12 @@ what the proof covers, how it was tested).
 AI agents wrote them in a [clean room](clean-room.md): they saw the spec and Rattle's documentation, never Ruckig or
 another trajectory library. Which agent built and which reviewed each crate is in the [progress log](progress.md).
 
-In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. All but `brake` are
+In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
+fit the format of the crate's spec ends the program with an error; `position_jerk_general` answers it with
+`ErrorInvalidInput` instead. All but `brake` are
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) and [`ffi`](../rattle/ffi/) are
-the one-axis library over the solvers and its C interface.
+the one-axis library over the solvers and its C interface. The contracts of `ffi` say that each C function gives the
+library's answer; that a C caller's pointers are good is assumed.
 
 [`velocity`](../rattle/velocity/NOTES.md) is proved against its current spec: any finite velocities, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/NOTES.md) is proved
@@ -31,19 +34,22 @@ and relative bounds. [`scurve`](../rattle/scurve/NOTES.md) (jerk-limited velocit
 spec: any finite velocities, limits in `[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise.
 [`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its current spec: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits,
-limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
+[`brake`](../rattle/brake/NOTES.md) is proved against its current spec: any finite state within the limits
+and with `a0² ≤ 2 j (v_max − |v0|)`, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
 [`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its current spec:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds.
 [`position_state`](../rattle/position_state/NOTES.md) is proved against its current spec: any finite `D`, limits in
-`[1e-6, 1e9)`, moves of at most `7e3 s`, the stated errors and relative bounds.
+`[1e-6, 1e9)`, end velocities within the velocity limit, moves of at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_state`](../rattle/position_jerk_state/NOTES.md) (jerk-limited position between moving states) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end velocities within the velocity limit, moves of
 at most `7e3 s`, the stated errors and relative bounds.
 [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
 against its current spec: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds.
+[`multi_axis`](../rattle/multi_axis/NOTES.md) (several axes from rest to rest) is proved against
+[its spec](../spec/multi-axis-rest.md): any finite distances, limits in `[1e-6, 1e9)`, the stated errors, limits,
+target error and least time. Its durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly.
 
 ## One contract in words: velocity control
 
