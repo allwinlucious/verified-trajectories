@@ -21,6 +21,7 @@ def listedTheorems : List Name := [
   `Trajectories.Jerk1D.fastest_isLeast,
   `Trajectories.Jerk1D.exists_changes_iff,
   `Trajectories.Brake.exists_stop,
+  `Trajectories.Brake.exists_stop_iff,
   `Trajectories.Blend.lower_bound,
   `Trajectories.Blend.turnRate_isLeast,
   `Trajectories.Blend.radius_isLeast,

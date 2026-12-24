@@ -76,7 +76,7 @@ AreaError v a vm j q keeps_sign =
     let reference = exact_area v a j keeps_sign in
     let u = unit_error binary64 in
     let e = underflow_error binary64 in
-    abs (val q - reference) ≤ nat 3 * u * abs reference + nat 10 * u * u * (val j * val vm) + nat 2000000000 * e
+    abs (val q - reference) ≤ nat 3 * u * abs reference + nat 30 * u * u * (val j * val vm) + nat 2000000000 * e
 
 abbrev pub duration_contraction : ℚ
 duration_contraction = 1 // 1 - nat 8 * unit_error binary64
@@ -141,11 +141,26 @@ Bounded v a vm am j =
     IsFinite v × IsFinite a × allowed_limit vm × allowed_limit am × allowed_limit j
     × (abs (val v) ≤ val vm) × (abs (val a) ≤ val am)
 
+-- |v + a |a| / (2 j)| ≤ vm, times 2 j: the speed that removing the acceleration leads to is within
+-- the limit. A stop exists from a state within the limits if and only if this holds.
+abbrev pub Headroom : Float → Float → Float → Float → Type 0
+Headroom v a vm j = abs (nat 2 * val j * val v + val a * abs (val a)) ≤ nat 2 * val j * val vm
+
+abbrev pub NoHeadroom : Float → Float → Float → Float → Type 0
+NoHeadroom v a vm j = nat 2 * val j * val vm < abs (nat 2 * val j * val v + val a * abs (val a))
+
+-- The same for the speed `ahead` in the direction of the acceleration a, as src/check.rt tests it.
+abbrev pub Room : Float → Float → Float → Float → Type 0
+Room ahead a vm j = val a * val a ≤ nat 2 * val j * (val vm - val ahead)
+
+abbrev pub NoRoom : Float → Float → Float → Float → Type 0
+NoRoom ahead a vm j = nat 2 * val j * (val vm - val ahead) < val a * val a
+
 abbrev pub Inputs : Float → Float → Float → Float → Float → Type 0
 Inputs v a vm am j =
     IsFinite v × IsFinite a × allowed_limit vm × allowed_limit am × allowed_limit j
     × (abs (val v) ≤ val vm) × (abs (val a) ≤ val am)
-    × (val a * val a ≤ nat 2 * val j * (val vm - abs (val v)))
+    × Headroom v a vm j
 
 -- The limits are below 1e9, and not just at most 1e9.
 abbrev pub Below : Float → Float → Float → Type 0
@@ -154,12 +169,6 @@ Below vm am j = (val vm < upper_limit) × (val am < upper_limit) × (val j < upp
 -- The inputs that stop accepts.
 abbrev pub Valid : Float → Float → Float → Float → Float → Type 0
 Valid v a vm am j = Inputs v a vm am j × Below vm am j
-
-abbrev pub Headroom : Float → Float → Float → Float → Type 0
-Headroom v a vm j = val a * val a ≤ nat 2 * val j * (val vm - abs (val v))
-
-abbrev pub NoHeadroom : Float → Float → Float → Float → Type 0
-NoHeadroom v a vm j = nat 2 * val j * (val vm - abs (val v)) < val a * val a
 
 abbrev phase_finite : Phase → Type 0
 phase_finite p = IsFinite p.0 × IsFinite p.1
@@ -274,6 +283,14 @@ abbrev pub Decision : Float → Float → Float → Float → Float → Result P
 Decision v a vm am j (Ok _) = Valid v a vm am j
 Decision v a vm am j (Err InvalidInput) = ¬ Valid v a vm am j
 Decision v a vm am j (Err TrajectoryDuration) = Valid v a vm am j
+
+-- InvalidInput with finite inputs and limits in range: no stop within the limits exists from the state.
+abbrev pub Refused : Float → Float → Float → Float → Float → Result Profile motion-Error → Type 1
+Refused v a vm am j (Err InvalidInput) =
+    IsFinite v → IsFinite a → allowed_limit vm → allowed_limit am → allowed_limit j → Below vm am j
+    → (T : ℝ) (f : ℝ → ℝ) → ¬ Motion.Stops (real v) (real a) (real vm) (real am) (real j) T f
+Refused _ _ _ _ _ (Err TrajectoryDuration) = Unit
+Refused _ _ _ _ _ (Ok _) = Unit
 
 -- The least stop duration, over all stops within the limits, is at most 7e3 s.
 abbrev pub Short : Float → Float → Float → Float → Float → Type 1
@@ -394,13 +411,14 @@ Phases up j d1 d2 d3 p =
     p ≡ ((d1, k), (d2, zero), (d3, F.neg k), (zero, zero))
 
 -- q is neither tiny nor far below b * b, and any square q0 of the peak that it is close to makes
--- the phases land.
-abbrev pub Sound : Float → Float → Float → Float → Float → Float → Float → Float → Type 0
-Sound b q vm am j d1 d2 d3 =
+-- the phases land. If `turns` is set, that takes a q0 of at least b * b.
+abbrev pub Sound : Float → Float → Float → Float → Float → Bool → Float → Float → Float → Type 0
+Sound b q vm am j turns d1 d2 d3 =
     (1 // (10 ^ 241) ≤ val q) × (val b * val b ≤ nat 200000000000000 * val q) × ((x : ℚ) →
     abs (val q - peak_square x (val b) (val j))
         ≤ (203 // 100) * unit_error binary64 * peak_square x (val b) (val j)
           + (203 // 100) * unit_error binary64 * unit_error binary64 * (val b * val b)
           + nat 2000000000 * underflow_error binary64 →
+    (turns ≡ true → val b * val b ≤ peak_square x (val b) (val j)) →
     IsFinite d1 × IsFinite d2 × IsFinite d3
     × Landing (78 // 10) (152 // 20) x (val b) (val vm) (val am) (val j) (val d1) (val d2) (val d3))

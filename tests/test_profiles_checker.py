@@ -641,6 +641,12 @@ class BrakeChecker(unittest.TestCase):
         self.verify((-v_max, 0, a_max, j, v_max), [(ramp, j), (hold, 0.0), (ramp, -j)])
         self.verify((0.5, 1.0, 2, 1, 1), [(2.0, -1.0), (1.0, 1.0)])
 
+    def test_states_at_the_speed_limit_that_slow_down_already_can_stop(self):
+        for sign in (1, -1):
+            self.verify((sign, -sign, 1, 1, 1), [(0.5, 0.0), (1.0, sign)])
+            # -2 is the most: the velocity just reaches the other limit when the acceleration is gone.
+            self.verify((sign, -2*sign, 3, 1, 1), [(3.0, sign), (1.0, -sign)])
+
     def test_rejections_name_the_error(self):
         empty = (0.0,) * 10
         for case, error in [
@@ -650,6 +656,9 @@ class BrakeChecker(unittest.TestCase):
             ((0.0, 0.0, 1.0, 1.0, 5e-7), "ErrorInvalidInput"),
             ((2.0, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
             ((1.0, 1.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, math.ulp(0.0), 1.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((1.0, -math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), "ErrorInvalidInput"),
+            ((-1.0, math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), "ErrorInvalidInput"),
             ((math.inf, 0.0, 1.0, 1.0, 1.0), "ErrorInvalidInput"),
         ]:
             with self.subTest(case=case):

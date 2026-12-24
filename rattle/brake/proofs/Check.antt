@@ -7,13 +7,11 @@ from Rattle.brake.crate.needs use
     check-exact_short-magnitude-a-requires-goal, check-exact_short-magnitude-jerk-requires-goal,
     check-exact_short-magnitude-requires-goal, check-exact_short-magnitude-v-requires-goal,
     check-exact_short-returns-clause-back-goal, check-exact_short-returns-goal,
-    check-exact_headroom-magnitude-2-requires-goal, check-exact_headroom-magnitude-3-requires-goal,
-    check-exact_headroom-magnitude-4-requires-goal, check-exact_headroom-magnitude-a-requires-goal,
-    check-exact_headroom-magnitude-requires-goal, check-headroom-not_nan_mul-bound-2-goal,
-    check-headroom-not_nan_mul-bound-goal, check-exact_headroom-returns-clause-back-goal,
-    check-exact_headroom-returns-goal, check-headroom-returns-goal, check-headroom-returns-clause-back-goal,
-    check-headroom-exact_headroom-requires-goal, check-headroom-returns-then-a0-eq0-goal,
-    check-headroom-returns-then-bound-square-goal, check-magnitude-returns-goal,
+    check-exact_room-returns-clause-back-goal, check-exact_room-returns-goal,
+    check-headroom-not_nan_mul-bound-2-goal, check-headroom-not_nan_mul-bound-goal,
+    check-headroom-exact_room-requires-goal, check-headroom-returns-goal, check-headroom-returns-clause-back-goal,
+    check-headroom-returns-then-a0-eq0-goal, check-headroom-returns-then-bound-square-goal,
+    check-magnitude-returns-goal,
     check-magnitude-returns-then-x-eq0-goal,
     check-short_enough-returns-clause-back-goal, check-short_enough-returns-goal,
     check-short_enough-not_nan_add-v_max-goal, check-short_enough-returns-then-v_max-a_max-goal,
@@ -23,22 +21,23 @@ from Rattle.brake.crate.proofs.Accuracy use time_cases
 from Rattle.brake.crate.proofs.Arithmetic use
     difference, difference-value, number, product, sum, sum-value
 from Rattle.brake.crate.proofs.Bridge use bounded, headroom, sign-real, stop-bound
-from Rattle.brake.crate.proofs.Exact use value-bits
-from Rattle.brake.crate.proofs.Final use inverse-at-zero, limit-size, zero-value
+from Rattle.brake.crate.proofs.Exact use decoded-bits, value-bits
+from Rattle.brake.crate.proofs.Final use inverse-at-zero, limit-size, not-less, zero-value
 from Rattle.brake.crate.proofs.FloatOpt use rat_abs, rat_neg
 from Rattle.brake.crate.proofs.Motion use T_pos, optimal_stop_neg, optimal_stop_pos
+from Rattle.brake.crate.proofs.Room use ahead-room, from-up
 from Rattle.brake.crate.proofs.Roundoff use eta, round-error, u
 from Rattle.brake.crate.proofs.Scale use nonzero, scale-up
 from Rattle.brake.crate.proofs.Time use limit-positive
 from Rattle.brake.specs use
     Beyond, Bounded, Inputs, Long, Magnitude, Normal, Short, Turned, Within, allowed_limit, lower_limit,
-    magnitude, peak_square, units, zero
+    magnitude, peak_square, units, value, zero
 from Rattle.brake.specs.Motion use IsLeast
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, to_bits
 from RattleFloats.Proofs.Bounds use T_of_true, true_of_T, val_mono, val_strict
 from RattleFloats.Proofs.ErrorFree use Good, in_range
-from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, mul_val
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, mul_val, neg_val
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
 from RattleFloats.Proofs.Rounding use fl_nonneg
 from RattleFloats.Rounds use real
@@ -135,22 +134,25 @@ check-magnitude-returns known =
 
 -- ---- headroom
 
-pub check-exact_headroom-magnitude-a-requires {𝓁} : check-exact_headroom-magnitude-a-requires-goal {𝓁}
-check-exact_headroom-magnitude-a-requires known =
-    mag-state _ _ known.requires.1 known.requires.3 known.requires.6
+-- The speed in the direction of the acceleration.
+abbrev Ahead : Float → Float → Float → Type 0
+Ahead v0 a0 s =
+    ((Q.◌≤◌ (val a0) Q.𝟘) × (val s ≡ Q.neg (val v0))) ⊎ ((Q.◌≤◌ Q.𝟘 (val a0)) × (val s ≡ val v0))
 
-pub check-exact_headroom-magnitude-requires {𝓁} : check-exact_headroom-magnitude-requires-goal {𝓁}
-check-exact_headroom-magnitude-requires known = mag _ known.requires.4
-
-pub check-exact_headroom-magnitude-2-requires {𝓁} : check-exact_headroom-magnitude-2-requires-goal {𝓁}
-check-exact_headroom-magnitude-2-requires known = mag _ known.requires.4
-
-pub check-exact_headroom-magnitude-3-requires {𝓁} : check-exact_headroom-magnitude-3-requires-goal {𝓁}
-check-exact_headroom-magnitude-3-requires known =
-    mag-state _ _ known.requires.0 known.requires.2 known.requires.5
-
-pub check-exact_headroom-magnitude-4-requires {𝓁} : check-exact_headroom-magnitude-4-requires-goal {𝓁}
-check-exact_headroom-magnitude-4-requires known = mag _ known.requires.2
+ahead-value : (v0 a0 vm s : Float) → IsFinite v0 → IsFinite a0 → Q.◌≤◌ (Q.abs (val v0)) (val vm)
+    → ((F.lt a0 zero ≡ true) × (s ≡ F.neg v0)) ⊎ ((F.lt a0 zero ≡ false) × (s ≡ v0))
+    → IsFinite s × Q.◌≤◌ (Q.abs (val s)) (val vm) × Ahead v0 a0 s
+ahead-value v0 a0 vm s V A size way =
+    elim way [
+      | inl (lt, e) ↦
+          let (nf, nv) = neg_val v0 V in
+          let sv : val s ≡ Q.neg (val v0) = rw e nv in
+          let down : Q.◌≤◌ (val a0) Q.𝟘 = rw (← zero-value) (total _ _ (val_strict a0 zero A tt lt)) in
+          (rw e nf, rw (sv, O.abs-neg ℚ_algebra (val v0)) size, inl (down, sv))
+      | inr (ge, e) ↦
+          let up : Q.◌≤◌ Q.𝟘 (val a0) = rw (← zero-value) (not-less a0 zero A tt ge) in
+          (rw e V, rw e size, inr (up, rw e refl))
+    ]
 
 abbrev tiny : Float
 tiny = F.of_bits binary64 3110860544497550640
@@ -159,18 +161,16 @@ abbrev shrink : Float
 shrink = F.of_bits binary64 4607182418800017399
 
 -- The floating-point products of the quick headroom test stay finite.
-fast-sizes : (v0 a0 vm am j av : Float) → Bounded v0 a0 vm am j → HasVal av (Q.abs (val v0))
+fast-sizes : (v0 a0 vm am j av : Float) → Bounded v0 a0 vm am j → IsFinite av → Q.◌≤◌ (Q.abs (val av)) (val vm)
     → let s1 = F.add binary64 j j in
       let df = F.sub binary64 vm av in
       let bnd = F.mul binary64 s1 df in
       magnitude s1 10 × magnitude df 10 × magnitude bnd 21 × magnitude (F.mul binary64 bnd shrink) 22
       × magnitude (F.mul binary64 a0 a0) 19
-fast-sizes v0 a0 vm am j av B AV =
+fast-sizes v0 a0 vm am j av B AF AS =
     let J = mag j B.4 in
     let VM = mag vm B.2 in
-    let V : magnitude av 9 =
-        (AV.0, rw (AV.1, O.abs_of_nonneg ℚ_algebra (Q.abs (val v0)) (O.abs_nonneg ℚ_algebra (val v0)))
-                  (mag-state v0 vm B.0 B.2 B.5).1) in
+    let V : magnitude av 9 = mag-state av vm AF B.2 AS in
     let A = mag-state a0 am B.1 B.3 B.6 in
     let S : magnitude (F.add binary64 j j) 10 =
         sum j j _ _ _ J J (unfold computes in tt) (unfold computes in tt) in
@@ -185,15 +185,27 @@ fast-sizes v0 a0 vm am j av B AV =
 
 pub check-headroom-not_nan_mul-bound {𝓁} : check-headroom-not_nan_mul-bound-goal {𝓁}
 check-headroom-not_nan_mul-bound known =
-    let AV : HasVal known.abs.result (Q.abs (val known.args.v0)) =
-        rw known.abs.ensures.value (abs_val _ known.requires.0) in
-    number _ (fast-sizes _ _ _ _ _ _ known.requires AV).2.0
+    let B = known.requires in
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    number _ (fast-sizes _ _ _ _ _ _ B AF AS).2.0
 
 pub check-headroom-not_nan_mul-bound-2 {𝓁} : check-headroom-not_nan_mul-bound-2-goal {𝓁}
 check-headroom-not_nan_mul-bound-2 known =
-    let AV : HasVal known.abs.result (Q.abs (val known.args.v0)) =
-        rw known.abs.ensures.value (abs_val _ known.requires.0) in
-    rw known.bound.is (number _ (fast-sizes _ _ _ _ _ _ known.requires AV).3.0)
+    let B = known.requires in
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    rw known.bound.is (number _ (fast-sizes _ _ _ _ _ _ B AF AS).3.0)
 
 -- Rounding in the quick test is outweighed by its factor 1 - 9u, and the
 -- bound is large enough to outweigh underflow.
@@ -243,10 +255,16 @@ check-headroom-returns-then-bound-square known h =
     let a0 = known.args.a0 in
     let vm = known.args.v_max in
     let j = known.args.j in
+    let av = known.if-a0-lt0.ahead in
     let B = known.requires in
-    let av = known.abs.result in
-    let AV : HasVal av (Q.abs (val v0)) = rw known.abs.ensures.value (abs_val _ B.0) in
-    let (S, D, P, K, A) = fast-sizes _ _ _ _ _ _ B AV in
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    let (S, D, P, K, A) = fast-sizes _ _ _ _ _ _ B AF AS in
     let s1 = F.add binary64 j j in
     let df = F.sub binary64 vm av in
     let bnd = F.mul binary64 s1 df in
@@ -265,19 +283,16 @@ check-headroom-returns-then-bound-square known h =
     let J = B.4 in
     let lower : Q.◌≤◌ (1 // 10000000) lower_limit = unfold val computes in tt in
     let jlo : Q.◌≤◌ (1 // 10000000) (val j) = QR.lin (lower & J.1) (reify QR.atom) unfold QR.follows in tt in
-    let d = Q.◌-◌ (val vm) (Q.abs (val v0)) in
-    let dnn : Q.◌≤◌ Q.𝟘 d = QR.lin B.5 (reify QR.atom) unfold QR.follows in tt in
+    let d = Q.◌-◌ (val vm) (val av) in
+    let dnn : Q.◌≤◌ Q.𝟘 d = QR.lin (O.≤-abs ℚ_algebra (val av) & AS) (reify QR.atom) unfold QR.follows in tt in
     let dhi : Q.◌≤◌ d (nat 2000000000) =
-        QR.lin (B.2.2 & O.abs_nonneg ℚ_algebra (val v0)) (reify QR.atom) unfold QR.follows in tt in
+        QR.lin (B.2.2 & O.neg-≤-abs ℚ_algebra (val av) & AS) (reify QR.atom) unfold QR.follows in tt in
     let size = mag j J in
     let es : val s1 ≡ fl binary64 (Q.◌+◌ (val j) (val j)) =
         (sum-value j j _ _ size size (unfold computes in tt)).0.1 in
     let VM = mag vm B.2 in
-    let V : magnitude av 9 =
-        (AV.0, rw (AV.1, O.abs_of_nonneg ℚ_algebra (Q.abs (val v0)) (O.abs_nonneg ℚ_algebra (val v0)))
-                  (mag-state v0 vm B.0 B.2 B.5).1) in
-    let ed : val df ≡ fl binary64 d =
-        (difference-value vm av _ _ VM V (unfold computes in tt)).1 ∙ ap (λ z. fl binary64 (Q.◌-◌ (val vm) z)) AV.1 in
+    let V : magnitude av 9 = mag-state av vm AF B.2 AS in
+    let ed : val df ≡ fl binary64 d = (difference-value vm av _ _ VM V (unfold computes in tt)).1 in
     let eb : val bnd ≡ fl binary64 (Q.◌*◌ (val s1) (val df)) = times-value s1 df _ _ S D (unfold computes in tt) in
     let K1 : Magnitude shrink (nat 1) = unfold val computes in (tt, tt) in
     let ep : val prod ≡ fl binary64 (Q.◌*◌ (val bnd) (val shrink)) =
@@ -287,8 +302,10 @@ check-headroom-returns-then-bound-square known h =
     let knn : Q.◌≤◌ Q.𝟘 (val shrink) = unfold val computes in tt in
     let khi : Q.◌≤◌ (val shrink) (Q.◌-◌ Q.𝟙 (Q.◌*◌ (nat 8) u)) = unfold val computes in tt in
     let ann : Q.◌≤◌ Q.𝟘 (Q.◌*◌ (val a0) (val a0)) = O.square_nonneg ℚ_algebra (val a0) in
-    fast-rat (Q.◌*◌ (val a0) (val a0)) (val j) d (val s1) (val df) (val bnd) (val shrink) (val sq) (val prod)
-        ann jlo J.2 dnn dhi es ed eb knn khi ep esq low2 test
+    let jnn : Q.◌≤◌ Q.𝟘 (val j) = total _ _ (limit-positive _ J.1) in
+    (ahead-room (val v0) (val a0) (val av) (val vm) (val j) jnn B.5 side).0
+      (fast-rat (Q.◌*◌ (val a0) (val a0)) (val j) d (val s1) (val df) (val bnd) (val shrink) (val sq) (val prod)
+        ann jlo J.2 dnn dhi es ed eb knn khi ep esq low2 test)
 
 pub check-headroom-returns-then-a0-eq0 {𝓁} : check-headroom-returns-then-a0-eq0-goal {𝓁}
 check-headroom-returns-then-a0-eq0 known h =
@@ -296,88 +313,93 @@ check-headroom-returns-then-a0-eq0 known h =
     let az : val known.args.a0 ≡ Q.𝟘 =
         at-zero known.args.a0 B.1 known.if-a0-eq0.is in
     let jnn : Q.◌≤◌ Q.𝟘 (val known.args.j) = total _ _ (limit-positive _ B.4.1) in
-    let room : Q.◌≤◌ Q.𝟘 (Q.◌-◌ (val known.args.v_max) (Q.abs (val known.args.v0))) =
-        QR.lin B.5 (reify QR.atom) unfold QR.follows in tt in
-    rw az (QR.lin (jnn ✕ room) (reify QR.atom) unfold QR.follows in tt)
+    let room : Q.◌≤◌ Q.𝟘 (Q.◌-◌ (val known.args.v_max) (val known.args.v0)) =
+        QR.lin (O.≤-abs ℚ_algebra (val known.args.v0) & B.5) (reify QR.atom) unfold QR.follows in tt in
+    from-up (val known.args.v0) (val known.args.a0) (val known.args.v_max) (val known.args.j) jnn B.5
+        (QR.lin az (reify QR.atom) unfold QR.follows in tt)
+        (QR.lin (jnn ✕ room & QR.multiple (val known.args.a0) az) (reify QR.atom) unfold QR.follows in tt)
 
 -- ---- the exact headroom test
 
-pub check-headroom-exact_headroom-requires {𝓁} : check-headroom-exact_headroom-requires-goal {𝓁}
-check-headroom-exact_headroom-requires known = known.requires
+pub check-headroom-exact_room-requires {𝓁} : check-headroom-exact_room-requires-goal {𝓁}
+check-headroom-exact_room-requires known =
+    let B = known.requires in
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    (AF, B.1, B.2.0, B.4.0)
 
 pub check-headroom-returns {𝓁} : check-headroom-returns-goal {𝓁}
-check-headroom-returns known h = known.exact_headroom.ensures.value h
+check-headroom-returns known h =
+    let B = known.requires in
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    (ahead-room (val known.args.v0) (val known.args.a0) _ (val known.args.v_max) (val known.args.j)
+        (total _ _ (limit-positive _ B.4.1)) B.5 side).0 (known.exact_room.ensures.value h)
 
 pub check-headroom-returns-clause-back {𝓁} : check-headroom-returns-clause-back-goal {𝓁}
-check-headroom-returns-clause-back known h = known.exact_headroom.ensures.back h
-
-pub check-exact_headroom-returns {𝓁} : check-exact_headroom-returns-goal {𝓁}
-check-exact_headroom-returns known h =
+check-headroom-returns-clause-back known h =
     let B = known.requires in
-    let v = val known.args.v0 in
-    let a = val known.args.a0 in
-    let vm = val known.args.v_max in
-    let j = val known.args.j in
-    let le = known.at_most.ensures.value h in
-    let absj : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j (total _ _ (limit-positive _ B.4.1)) in
-    let absvm : Q.abs vm ≡ vm = O.abs_of_nonneg ℚ_algebra vm (total _ _ (limit-positive _ B.2.1)) in
-    let mj : known.magnitude.result.0 ≡ Q.◌*◌ j scale =
-        known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
-    let mj2 : known.magnitude-2.result.0 ≡ Q.◌*◌ j scale =
-        known.magnitude-2.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
-    let mm : known.magnitude-4.result.0 ≡ Q.◌*◌ vm scale =
-        known.magnitude-4.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absvm in
-    let twice : known.plus-twice.result.0 ≡ Q.◌*◌ (Q.◌*◌ (nat 2) j) scale =
-        known.plus-twice.ensures.value ∙ ap₂ Q.◌+◌ mj mj2 ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-    let square : known.times.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
-        known.times.ensures.value
-        ∙ ap₂ Q.◌*◌ known.magnitude-a.ensures.value known.magnitude-a.ensures.value
-        ∙ abs-squared a in
-    let left : known.plus-left.result.0
-            ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
-        known.plus-left.ensures.value
-        ∙ ap₂ Q.◌+◌ square (known.times-2.ensures.value ∙ ap₂ Q.◌*◌ twice known.magnitude-3.ensures.value)
-        ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-    let right : known.times-3.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale) =
-        known.times-3.ensures.value ∙ ap₂ Q.◌*◌ twice mm ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-    let both : Q.◌≤◌ (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale))
-            (Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale)) =
-        rw (← left, ← right) le in
-    QR.lin both (reify QR.atom) unfold QR.follows in tt
+    let (AF, AS, side) : IsFinite known.if-a0-lt0.ahead × Q.◌≤◌ (Q.abs (val known.if-a0-lt0.ahead)) (val known.args.v_max)
+            × Ahead known.args.v0 known.args.a0 known.if-a0-lt0.ahead =
+        ahead-value known.args.v0 known.args.a0 known.args.v_max _ B.0 B.1 B.5
+            (elim known.if-a0-lt0.branch [
+              | inl way ↦ inl (way.if-a0-lt0.is, way.ahead-is ∙ way.ahead.is)
+              | inr way ↦ inr (way.if-a0-lt0.is, way.ahead-is)
+            ]) in
+    λ fits. known.exact_room.ensures.back h
+        ((ahead-room (val known.args.v0) (val known.args.a0) _ (val known.args.v_max) (val known.args.j)
+            (total _ _ (limit-positive _ B.4.1)) B.5 side).1 fits)
 
-pub check-exact_headroom-returns-clause-back {𝓁} : check-exact_headroom-returns-clause-back-goal {𝓁}
-check-exact_headroom-returns-clause-back known h =
-    λ bad.
-        let B = known.requires in
-        let v = val known.args.v0 in
-        let a = val known.args.a0 in
-        let vm = val known.args.v_max in
-        let j = val known.args.j in
-        let lt = known.at_most.ensures.back h in
-        let absj : Q.abs j ≡ j = O.abs_of_nonneg ℚ_algebra j (total _ _ (limit-positive _ B.4.1)) in
-        let absvm : Q.abs vm ≡ vm = O.abs_of_nonneg ℚ_algebra vm (total _ _ (limit-positive _ B.2.1)) in
-        let mj : known.magnitude.result.0 ≡ Q.◌*◌ j scale =
-            known.magnitude.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
-        let mj2 : known.magnitude-2.result.0 ≡ Q.◌*◌ j scale =
-            known.magnitude-2.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absj in
-        let mm : known.magnitude-4.result.0 ≡ Q.◌*◌ vm scale =
-            known.magnitude-4.ensures.value ∙ ap (λ z. Q.◌*◌ z scale) absvm in
-        let twice : known.plus-twice.result.0 ≡ Q.◌*◌ (Q.◌*◌ (nat 2) j) scale =
-            known.plus-twice.ensures.value ∙ ap₂ Q.◌+◌ mj mj2 ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-        let square : known.times.result.0 ≡ Q.◌*◌ (Q.◌*◌ a a) (Q.◌*◌ scale scale) =
-            known.times.ensures.value
-            ∙ ap₂ Q.◌*◌ known.magnitude-a.ensures.value known.magnitude-a.ensures.value
-            ∙ abs-squared a in
-        let left : known.plus-left.result.0
-                ≡ Q.◌*◌ (Q.◌+◌ (Q.◌*◌ a a) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.abs v))) (Q.◌*◌ scale scale) =
-            known.plus-left.ensures.value
-            ∙ ap₂ Q.◌+◌ square (known.times-2.ensures.value ∙ ap₂ Q.◌*◌ twice known.magnitude-3.ensures.value)
-            ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-        let right : known.times-3.result.0 ≡ Q.◌*◌ (Q.◌*◌ (Q.◌*◌ (nat 2) j) vm) (Q.◌*◌ scale scale) =
-            known.times-3.ensures.value ∙ ap₂ Q.◌*◌ twice mm ∙ (QR.ring (reify QR.atom) unfold QR.alike in tt) in
-        let le : Q.◌≤◌ known.plus-left.result.0 known.times-3.result.0 =
-            rw (left, right) (QR.lin bad (reify QR.atom) unfold QR.follows in tt) in
-        lt le
+pub check-exact_room-returns {𝓁} : check-exact_room-returns-goal {𝓁}
+check-exact_room-returns known h =
+    let (Fh, Fa, Fm, Fj) = known.requires in
+    let a = val known.args.a0 in
+    let j = val known.args.j in
+    let ea : known.decode-a.result.0 ≡ a =
+        known.decode-a.ensures.value ∙ ap value known.to_bits.ensures.value ∙ decoded-bits _ (Fa, known.ranges.a0.0) in
+    let ej : known.decode-jerk.result.0 ≡ j =
+        known.decode-jerk.ensures.value ∙ ap value known.to_bits-2.ensures.value ∙ decoded-bits _ (Fj, known.ranges.j.0) in
+    let em : known.decode.result.0 ≡ val known.args.v_max =
+        known.decode.ensures.value ∙ ap value known.to_bits-3.ensures.value ∙ decoded-bits _ (Fm, known.ranges.v_max.0) in
+    let eh : known.decode-2.result.0 ≡ val known.args.ahead =
+        known.decode-2.ensures.value ∙ ap value known.to_bits-4.ensures.value ∙ decoded-bits _ (Fh, known.ranges.ahead.0) in
+    let square : known.times.result.0 ≡ Q.◌*◌ a a = known.times.ensures.value ∙ ap₂ Q.◌*◌ ea ea in
+    let bound : known.times-2.result.0
+            ≡ Q.◌*◌ (Q.◌+◌ j j) (Q.◌-◌ (val known.args.v_max) (val known.args.ahead)) =
+        known.times-2.ensures.value
+        ∙ ap₂ Q.◌*◌ (known.plus.ensures.value ∙ ap₂ Q.◌+◌ ej ej) (known.sub-gap.ensures.value ∙ ap₂ Q.◌-◌ em eh) in
+    QR.lin (known.at_most.ensures.value h & square & bound) (reify QR.atom) unfold QR.follows in tt
+
+pub check-exact_room-returns-clause-back {𝓁} : check-exact_room-returns-clause-back-goal {𝓁}
+check-exact_room-returns-clause-back known h =
+    let (Fh, Fa, Fm, Fj) = known.requires in
+    let a = val known.args.a0 in
+    let j = val known.args.j in
+    let ea : known.decode-a.result.0 ≡ a =
+        known.decode-a.ensures.value ∙ ap value known.to_bits.ensures.value ∙ decoded-bits _ (Fa, known.ranges.a0.0) in
+    let ej : known.decode-jerk.result.0 ≡ j =
+        known.decode-jerk.ensures.value ∙ ap value known.to_bits-2.ensures.value ∙ decoded-bits _ (Fj, known.ranges.j.0) in
+    let em : known.decode.result.0 ≡ val known.args.v_max =
+        known.decode.ensures.value ∙ ap value known.to_bits-3.ensures.value ∙ decoded-bits _ (Fm, known.ranges.v_max.0) in
+    let eh : known.decode-2.result.0 ≡ val known.args.ahead =
+        known.decode-2.ensures.value ∙ ap value known.to_bits-4.ensures.value ∙ decoded-bits _ (Fh, known.ranges.ahead.0) in
+    let square : known.times.result.0 ≡ Q.◌*◌ a a = known.times.ensures.value ∙ ap₂ Q.◌*◌ ea ea in
+    let bound : known.times-2.result.0
+            ≡ Q.◌*◌ (Q.◌+◌ j j) (Q.◌-◌ (val known.args.v_max) (val known.args.ahead)) =
+        known.times-2.ensures.value
+        ∙ ap₂ Q.◌*◌ (known.plus.ensures.value ∙ ap₂ Q.◌+◌ ej ej) (known.sub-gap.ensures.value ∙ ap₂ Q.◌-◌ em eh) in
+    λ fits. known.at_most.ensures.back h
+        (rw (square, bound) (QR.lin fits (reify QR.atom) unfold QR.follows in tt))
 
 -- ---- within: the two duration formulas
 

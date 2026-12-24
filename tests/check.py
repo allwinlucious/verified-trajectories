@@ -635,6 +635,8 @@ def check_brake_oracle(cases_path, results_path):
         if not line.startswith("#"):
             i, _, v0, a0, a_max, j, v_max = line.split()
             cs[i] = tuple(map(float, (v0, a0, a_max, j, v_max)))
+            # Ruckig knows no speed limit here, and would stop from a state that has no stop within it.
+            require(brake_error(cs[i]) is None, f"{i}: the spec has no stop from this state")
     n = fails = errors = 0
     worst_bound = worst_ours = 0.0
     for line in open(results_path):
