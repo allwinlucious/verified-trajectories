@@ -27,18 +27,40 @@ Nothing calls the crate yet but its text program: it is not part of the library 
 So a program that refuses a valid input, accepts a recovery that is too long, or returns the wrong error does not
 meet it. Parsing, printing and the diagnostic replay are outside the contract.
 
-* `Safe` is [`Physical`](specs/Checks.antt) for the state and limits as given, or for their mirror image when the
-  flag says rising. With exact real arithmetic on the returned words: both phases are nonnegative and finite, their
-  sum is at most 7000 s, a state within the limits gets zero time, bounds 2 and 3 of a recovery hold exactly at the
-  end of the ramp, and the end state is within the limits up to the allowances of the spec. A profile that never
-  moves, stops early, holds for too long or goes the wrong way ends outside those allowances.
+* `Safe` has two parts, both for the state and limits as given, or for their mirror image when the flag says
+  rising, and both in exact real arithmetic on the returned words.
+  * [`Physical`](specs/Checks.antt) is about the motion that the words make: both phases are nonnegative and
+    finite, their sum is at most 7000 s, a state within the limits gets zero time, bounds 2 and 3 of a recovery hold
+    exactly at the end of the ramp, and the end state is within the limits up to the allowances of the spec. The
+    allowances are multiples of `gap(x) = 2⁻⁵² x + 2⁻¹⁰⁷⁴`, what rounding can have taken from a returned phase `x`:
+    `slip = j·gap(d1)` for the end acceleration and `tol = (|a₁| + slip)(2 gap(d1) + gap(d2)) + slip·d2` for the end
+    velocity and the settled speed. They follow the change that the ramp really makes and the acceleration that the
+    profile really ends with; no limit and no other number of the input enters them.
+  * `Pinned` says that the ramp and the hold are, each on its own, those of an exact fastest recovery rounded down:
+    there are real `r*, h*` whose ramp and hold end within the limits with no allowance and take no longer than any
+    recovery (`Exact`), with `d1 ≤ r* ≤ d1 + gap(d1)` and `d2 ≤ h* ≤ d2 + gap(d2)`.
 * `Fastest` compares the exact sum `T` of the two words with the attained real minimum `T_r`
   ([`IsLeast`](specs/Motion.antt)): `|T − T_r| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` and `T_r ≤ 7000`. `T_r` is least among all
   pairs of functions that satisfy conditions 1 to 4 (`Recovers`), not among profiles of the program's shape.
 
-One thing the contract leaves open: the flag of a profile whose ramp is zero. It changes nothing in the motion
-(there is no ramp to orient). The program returns "falling" for a state within the limits, which the checker
-tests.
+**What a review of the first contract found.** `Physical` then had its allowances relative to
+`big = max(|a0|, a_max, |a_min|)`, and only the total duration was compared with the optimum. With one large limit
+in the input and a small excess, the allowance was larger than the whole correction, so time could be moved from
+the ramp to the hold or the ramp could go the wrong way: for `(v0, a0) = (0, 1.39e-6)` with `a_max = 1e-6`,
+`a_min = −9e8` and `j = 5e8`, a program that never ramps and holds for `T_r` met the contract, 39 % above `a_max`.
+The earlier sentence here, that a profile which never moves, stops early or goes the wrong way ends outside the
+allowances, was false. The seven wrong answers of the review are planted faults of the checker's tests (`FAULTS`):
+each met the first contract, and each now fails `Physical` alone and `Pinned` alone.
+
+Why both parts. `Physical` alone still lets a little time move between the phases where the end state is flat in
+it: for a ramp that ends through zero on `v_max`, holding the last `δ` seconds instead moves the end velocity by
+`j δ²/2` only, inside `tol` up to `δ` of about `1e-8` of the ramp. `Pinned` closes that, since each phase is
+compared with its ideal value. `Pinned` alone would say nothing direct about the motion of the returned numbers.
+
+Two things the contract leaves open. The flag of a state within the limits: both phases are zero and it changes
+nothing in the motion; the program returns "falling", which the checker tests. And that the exact fastest
+recovery of the ramp-and-hold form is unique: it is, the checker compares with the one of the spec's table, and
+the contract only says that the returned phases are the rounding of one.
 
 ### The proof
 
@@ -53,7 +75,7 @@ it at or above `a_min`, and integrating those two facts bounds the velocity that
 [Bridge.antt](proofs/Bridge.antt) joins this to the words. The program decides the shape with exact rationals
 (`specs.Fallen`) and finds each phase as the largest binary64 word not above its ideal time (`Bracket`, from
 [`ramps`](../ramps/NOTES.md)). `spacing` bounds the gap to the ideal time, `physical` turns the gaps into the
-allowances, and `forward`, `backward` (the mirror image) and `resting` give `Answer` for the three ways out of
+allowances, `pinned` keeps the ideal phases beside the words, and `forward`, `backward` (the mirror image) and `resting` give `Answer` for the three ways out of
 `recover`. [Lib.antt](proofs/Lib.antt) discharges the three goals of `recover` with them.
 
 The statement over the reals was first proved in Lean (`Recovery.recoveryTime_isLeast`,
@@ -89,12 +111,14 @@ Each phase is the largest word not above its ideal time, so `T ≤ T_r`.
 
 * **Duration.** Each of the two words is short by at most `2⁻⁵²` times itself or by `2⁻¹⁰⁷⁴`:
   `|T − T_r| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴`.
-* **Acceleration.** With `big = max(|a0|, a_max, |a_min|)`, the ramp lasts at most `2·big/j`, so `j` times its
-  rounding is at most `2⁻⁵¹·big`. The acceleration never passes below `a_min`, and it ends above `a_max` by at most
-  that. The allowance is relative to `big` and not to `a_max`, because `a0` is not bounded by the limits: with
-  `a0 = 1e300` no binary64 duration brings the acceleration to within `2⁻⁵¹ a_max` of `a_max`.
-* **Velocity.** The end velocity and the settled speed are off by the two roundings times accelerations of at most
-  `big`, inside `8·2⁻⁵²·big·T + 16·2⁻¹⁰⁷⁴·max(1, big)`.
+* **Acceleration.** The ramp's rounding `d ≤ gap(d1)` leaves the acceleration `j d ≤ slip` above its ideal end.
+  The acceleration never passes below `a_min`, and it ends above `a_max` by at most `slip`. A ramp is at most
+  7000 s long, so `slip` is at most `7000·2⁻⁵² j`; the largest `|a0|` that gets a profile at all is near `7e12`
+  (7000 s at a jerk below `1e9`).
+* **Velocity.** With `g ≤ gap(d2)` the rounding of the hold, the end velocity differs from the ideal one by
+  `−d·(a₁ + a₁*)/2 − g·a₁* + j·d·d2`, where `a₁* = a₁ − j d` is the ideal end acceleration. Both accelerations are
+  at most `|a₁| + slip` in size, which gives `(|a₁| + slip)(gap(d1) + gap(d2)) + slip·d2`. The settled speed adds
+  `a₁|a₁| − a₁*|a₁*| ≤ 2(|a₁| + slip)·j d`, one more `(|a₁| + slip)·gap(d1)` after the division by `2j`.
 
 ## Verification
 

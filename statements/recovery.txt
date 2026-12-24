@@ -229,10 +229,13 @@ Each { A } r P =
 == rattle/recovery/specs/Checks.antt
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use 𝟘, 𝟙, ½, abs, max, rat, neg, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from reals.Field.CompleteField use 𝟘, ½, abs, rat, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from Prim.Native.Nat use ◌^◌
 from reals.Rational.Rat use ◌//◌
-from Rattle.recovery.specs.Motion use Bounds, Within, settled
+from Rattle.recovery.specs.Motion use Bounds, Recovers, Within, settled
+abbrev pub gap : ℝ → ℝ
+gap x =
+  rat (1 // (2 ^ 52)) * x + rat (1 // (2 ^ 1074))
 abbrev pub Physical : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
 Physical lo hi n p j v0 a0 r h =
   let a1 =
@@ -243,12 +246,10 @@ Physical lo hi n p j v0 a0 r h =
   v1 + a1 * h in
   let t =
   r + h in
-  let big =
-  max (abs a0) (max p (neg n)) in
   let slip =
-  big * rat (1 // (2 ^ 51)) in
+  j * gap r in
   let tol =
-  rat (8 // (2 ^ 52)) * (big * t) + rat (16 // (2 ^ 1074)) * max 𝟙 big in
+  (abs a1 + slip) * (gap r + gap r + gap h) + slip * h in
   (𝟘 ≤ r)
   × (𝟘 ≤ h)
   × (t ≤ rat (7000 // 1))
@@ -260,10 +261,29 @@ Physical lo hi n p j v0 a0 r h =
   × (v2 ≤ hi + tol)
   × ((j + j) * (lo - tol) ≤ settled j v2 a1)
   × (settled j v2 a1 ≤ (j + j) * (hi + tol))
+abbrev pub Exact : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Exact lo hi n p j v0 a0 r h =
+  let a1 =
+  a0 - j * r in
+  let v1 =
+  v0 + (a0 + a1) * r * ½ in
+  (𝟘 ≤ r)
+  × (𝟘 ≤ h)
+  × Bounds lo hi n p j v0 a0 r a1 v1
+  × Within lo hi n p j (v1 + a1 * h) a1
+  × ((t : ℝ) → Recovers lo hi n p j v0 a0 t → r + h ≤ t)
+abbrev pub Pinned : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
+Pinned lo hi n p j v0 a0 x y =
+  (r h : ℝ)
+  × Exact lo hi n p j v0 a0 r h
+  × (x ≤ r)
+  × (r ≤ x + gap x)
+  × (y ≤ h)
+  × (h ≤ y + gap y)
 
 == rattle/recovery/specs/Lib.antt
 pub mod Checks
-pub from Rattle.recovery.specs.Checks use Physical
+pub from Rattle.recovery.specs.Checks use Physical, Pinned, Exact, gap
 pub mod Motion
 from RattleGenerated.Prelude use Bool, ◌≡◌, ℕ, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
@@ -309,12 +329,14 @@ Wide vlo vhi alo ahi j =
   (value j ⊞ value j) ⊠ (value vhi ⊟ value vlo) in
   (value ahi ⊠ value ahi ≼ room)
   × (value alo ⊠ value alo ≼ room)
-abbrev pub Oriented : Bool → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
+abbrev pub Oriented : Bool → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type 1
 Oriented false lo hi n p j v0 a0 r h =
   Physical lo hi n p j v0 a0 r h
+  × Pinned lo hi n p j v0 a0 r h
 Oriented true lo hi n p j v0 a0 r h =
   Physical (neg hi) (neg lo) (neg p) (neg n) j (neg v0) (neg a0) r h
-abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 0
+  × Pinned (neg hi) (neg lo) (neg p) (neg n) j (neg v0) (neg a0) r h
+abbrev pub Safe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
 Safe v0 a0 vlo vhi alo ahi j q =
   Finite q.0
   × Finite q.1

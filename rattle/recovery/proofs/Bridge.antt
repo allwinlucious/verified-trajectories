@@ -1,6 +1,6 @@
 from std.Bool use false≢true
 from Rattle.recovery.specs use
-    F, Physical, Bracket, Low, High, Finite, value, top, Outcome, Safe, Fastest, Inputs, Wide, Refused, Answer,
+    F, Physical, Pinned, Bracket, Low, High, Finite, value, top, Outcome, Safe, Fastest, Inputs, Wide, Refused, Answer,
     Falls, Stays, Through, Fallen
 from Rattle.recovery.crate.proofs.Motion use
     Ideal, Under, along, down, least, planned, ramp_bounds, reflect, rest, still, ramp_least, steep_least,
@@ -17,7 +17,7 @@ from reals.Field.CompleteField use abs, inv, neg, rat, max, 𝟘, 𝟙, ½, ◌*
 from reals.Field.FieldLaws use mul-inv, rat-pos
 from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
 from reals.Solver.Order use
-    abs-≤, abs_of_nonneg, abs_of_nonpos, mul_cancel, ≤-abs, ≤-max_left, ≤-max_right, ≤_cases, ≤_of_squares
+    abs-≤, abs_of_nonneg, abs_of_nonpos, mul_cancel, neg-≤-abs, ≤-abs, ≤_cases, ≤_of_squares
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
@@ -173,10 +173,6 @@ small = rat (4722366482869645 // 4722366482869645213696)
 abbrev large : ℝ
 large = rat (1000000000 // 1)
 
--- 2⁻⁵¹: what one rounded ramp can miss, relative to the largest acceleration.
-abbrev step : ℝ
-step = rat (1 // (2 ^ 51))
-
 -- What the limits satisfy.
 abbrev Ready : ℝ → ℝ → ℝ → ℝ → ℝ → Type 0
 Ready lo hi n p j =
@@ -223,60 +219,59 @@ settle x y b xy lo hi =
         ≤_cases ℝ_algebra 𝟘 y (λ y0. take (apart x0 y0)) (λ y0. take (neither y0)) in
     (pick _ _ (λ s. s.0), pick _ _ (λ s. s.1))
 
--- The rounded phases against the ideal ones: r − F i and h − F k are the two roundings.
+-- The rounded phases against the ideal ones: r − F i and h − F k are the two roundings. Each error
+-- is bounded by what the rounding took, times the acceleration that the profile really has.
 physical : (lo hi n p j v0 a0 r h : ℝ) (i k : ℕ)
     → Ready lo hi n p j → Ideal lo hi n p j v0 a0 r h → r + h ≤ rat (7000 // 1)
     → Rounded r i → Rounded h k → Physical lo hi n p j v0 a0 (F i) (F k)
 physical lo hi n p j v0 a0 r h i k ready ((r0, h0, floor, inside), bound) short x y =
     let j0 : 𝟘 ≤ j = lin ready.0 (reify atom) unfold follows in tt in
     let jj0 : 𝟘 ≤ j + j = lin j0 (reify atom) unfold follows in tt in
-    let side = max p (neg n) in
-    let big = max (abs a0) side in
-    let pb : p ≤ big = ≤_trans _ _ _ (≤-max_left ℝ_algebra p (neg n)) (≤-max_right ℝ_algebra (abs a0) side) in
-    let nb : neg n ≤ big = ≤_trans _ _ _ (≤-max_right ℝ_algebra p (neg n)) (≤-max_right ℝ_algebra (abs a0) side) in
-    let up : a0 ≤ big = ≤_trans _ _ _ (≤-abs ℝ_algebra a0) (≤-max_left ℝ_algebra (abs a0) side) in
-    let big0 : 𝟘 ≤ big = lin (pb & ready.2) (reify atom) unfold follows in tt in
     let a1s = down j a0 r in
     let a1 = a0 - j * F i in
-    -- the ramp
-    let span : j * r ≤ big + big = lin (inside.0 & up & nb) (reify atom) unfold follows in tt in
-    let e0 : 𝟘 ≤ j * (r - F i) = lin (j0 ✕ x.2) (reify atom) unfold follows in tt in
-    let e1 : j * (r - F i) ≤ big * step = elim x.3 [
-      | inl g ↦ lin (j0 ✕ g & j0 ✕ x.2 & span) (reify atom) unfold follows in tt
-      | inr g ↦ lin (j0 ✕ g & ready.1 & ready.2 & pb) (reify atom) unfold follows in tt
-    ] in
-    -- the velocity
+    let er = unit * F i + tiny in
+    let eh = unit * F k + tiny in
+    let slip = j * er in
+    let b = abs a1 + slip in
     let d = r - F i in
     let g = h - F k in
     let d0 : 𝟘 ≤ d = lin x.2 (reify atom) unfold follows in tt in
     let g0 : 𝟘 ≤ g = lin y.2 (reify atom) unfold follows in tt in
-    let s-lo : neg big ≤ a1s = lin (inside.0 & nb) (reify atom) unfold follows in tt in
-    let s-hi : a1s ≤ big = lin (inside.1 & pb) (reify atom) unfold follows in tt in
-    let c-lo : neg big ≤ a1 = lin (s-lo & e0) (reify atom) unfold follows in tt in
-    let c-hi : a1 ≤ big = lin (up & j0 ✕ x.1) (reify atom) unfold follows in tt in
+    let de : d ≤ er = lin (loose r i x) (reify atom) unfold follows in tt in
+    let ge : g ≤ eh = lin (loose h k y) (reify atom) unfold follows in tt in
+    let er0 : 𝟘 ≤ er = lin (d0 & de) (reify atom) unfold follows in tt in
+    -- the ramp
+    let e0 : 𝟘 ≤ j * d = lin (j0 ✕ d0) (reify atom) unfold follows in tt in
+    let e1 : j * d ≤ slip = lin (j0 ✕ de) (reify atom) unfold follows in tt in
+    let slip0 : 𝟘 ≤ slip = lin (e0 & e1) (reify atom) unfold follows in tt in
+    let up : a1 ≤ abs a1 = ≤-abs ℝ_algebra a1 in
+    let dn : neg a1 ≤ abs a1 = neg-≤-abs ℝ_algebra a1 in
+    let b0 : 𝟘 ≤ b = lin (up & dn & slip0) (reify atom) unfold follows in tt in
+    -- the velocity
+    let s-lo : neg b ≤ a1s = lin (dn & e1) (reify atom) unfold follows in tt in
+    let s-hi : a1s ≤ b = lin (up & e0 & slip0) (reify atom) unfold follows in tt in
+    let c-lo : neg b ≤ a1 = lin (dn & slip0) (reify atom) unfold follows in tt in
+    let c-hi : a1 ≤ b = lin (up & slip0) (reify atom) unfold follows in tt in
     let half = ½ * (a1s + a1) in
-    let t1 = scaled big d half d0 (lin (s-lo & c-lo) (reify atom) unfold follows in tt)
+    let t1 = scaled b d half d0 (lin (s-lo & c-lo) (reify atom) unfold follows in tt)
       (lin (s-hi & c-hi) (reify atom) unfold follows in tt) in
-    let t2 = scaled big g a1s g0 s-lo s-hi in
-    let t3lo : 𝟘 ≤ j * (r - F i) * F k = lin (e0 ✕ y.1) (reify atom) unfold follows in tt in
-    let t3hi : j * (r - F i) * F k ≤ big * step * F k = lin (e1 ✕ y.1) (reify atom) unfold follows in tt in
-    let lost-r : big * d ≤ big * (unit * F i + tiny) = lin (big0 ✕ loose r i x) (reify atom) unfold follows in tt in
-    let lost-h : big * g ≤ big * (unit * F k + tiny) = lin (big0 ✕ loose h k y) (reify atom) unfold follows in tt in
-    let bi : 𝟘 ≤ big * F i = lin (big0 ✕ x.1) (reify atom) unfold follows in tt in
-    let bk : 𝟘 ≤ big * F k = lin (big0 ✕ y.1) (reify atom) unfold follows in tt in
-    let m = max 𝟙 big in
-    let one : 𝟙 ≤ m = ≤-max_left ℝ_algebra 𝟙 big in
-    let bm : big ≤ m = ≤-max_right ℝ_algebra 𝟙 big in
-    let tol = rat (8 // (2 ^ 52)) * (big * (F i + F k)) + rat (16 // (2 ^ 1074)) * m in
+    let t2 = scaled b g a1s g0 s-lo s-hi in
+    let t3lo : 𝟘 ≤ j * d * F k = lin (e0 ✕ y.1) (reify atom) unfold follows in tt in
+    let t3hi : j * d * F k ≤ slip * F k = lin (e1 ✕ y.1) (reify atom) unfold follows in tt in
+    let sy : 𝟘 ≤ slip * F k = lin (slip0 ✕ y.1) (reify atom) unfold follows in tt in
+    let lost-r : b * d ≤ b * er = lin (b0 ✕ de) (reify atom) unfold follows in tt in
+    let lost-h : b * g ≤ b * eh = lin (b0 ✕ ge) (reify atom) unfold follows in tt in
+    let ber : 𝟘 ≤ b * er = lin (b0 ✕ er0) (reify atom) unfold follows in tt in
+    let tol = b * (er + er + eh) + slip * F k in
     let v2s = along j v0 a0 r + a1s * h in
     let v2 = v0 + (a0 + a1) * F i * ½ + a1 * F k in
     let dlo : neg tol ≤ v2 - v2s =
-      lin (t1.1 & t2.1 & t3lo & lost-r & lost-h & bi & bk & one & bm) (reify atom) unfold follows in tt in
-    let dhi : v2 - v2s + (unit * (big * F i) + tiny * big) ≤ tol =
-      lin (t1.0 & t2.0 & t3hi & lost-r & lost-h & bi & bk & one & bm) (reify atom) unfold follows in tt in
+      lin (t1.1 & t2.1 & t3lo & lost-r & lost-h & ber & sy) (reify atom) unfold follows in tt in
+    let dhi : v2 - v2s + b * er ≤ tol =
+      lin (t1.0 & t2.0 & t3hi & lost-r & lost-h) (reify atom) unfold follows in tt in
     -- the settled speed
-    let st = settle a1s a1 big (lin e0 (reify atom) unfold follows in tt) s-lo c-hi in
-    let extra : (big + big) * (a1 - a1s) ≤ (j + j) * (unit * (big * F i) + tiny * big) =
+    let st = settle a1s a1 b (lin e0 (reify atom) unfold follows in tt) s-lo c-hi in
+    let extra : (b + b) * (a1 - a1s) ≤ (j + j) * (b * er) =
       lin (jj0 ✕ lost-r) (reify atom) unfold follows in tt in
     let ev1 : along j v0 a0 (F i) ≡ v0 + (a0 + a1) * F i * ½ = ring (reify atom) (unfold alike in tt) in
     (x.1, y.1, lin (x.2 & y.2 & short) (reify atom) unfold follows in tt,
@@ -288,9 +283,25 @@ physical lo hi n p j v0 a0 r h i k ready ((r0, h0, floor, inside), bound) short 
       lin (inside.0 & e0) (reify atom) unfold follows in tt,
       lin (inside.1 & e1) (reify atom) unfold follows in tt,
       lin (inside.2 & dlo) (reify atom) unfold follows in tt,
-      lin (inside.3 & dhi & bi & big0) (reify atom) unfold follows in tt,
+      lin (inside.3 & dhi & ber) (reify atom) unfold follows in tt,
       lin (inside.4 & jj0 ✕ dlo & st.0) (reify atom) unfold follows in tt,
       lin (inside.5 & jj0 ✕ dhi & st.1 & extra) (reify atom) unfold follows in tt)
+
+-- The ideal phases are an exact fastest recovery, and each word is its phase rounded down.
+pinned : (lo hi n p j v0 a0 r h : ℝ) (i k : ℕ)
+    → 𝟘 ≤ j → Ideal lo hi n p j v0 a0 r h → Rounded r i → Rounded h k
+    → Pinned lo hi n p j v0 a0 (F i) (F k)
+pinned lo hi n p j v0 a0 r h i k j0 ((r0, h0, floor, inside), bound) x y =
+    let a1 = down j a0 r in
+    let ev : along j v0 a0 r ≡ v0 + (a0 + a1) * r * ½ = ring (reify atom) (unfold alike in tt) in
+    (r, h,
+      (r0, h0,
+        subst (λ z. Bounds lo hi n p j v0 a0 r a1 z) ev
+          (ramp_bounds lo hi n p j v0 a0 r r j0 r0 (≤_refl r) inside.0 floor),
+        subst (λ z. Within lo hi n p j (z + a1 * h) a1) ev inside,
+        bound),
+      x.2, lin (loose r i x) (reify atom) unfold follows in tt,
+      y.2, lin (loose h k y) (reify atom) unfold follows in tt)
 
 -- ---- One orientation
 
@@ -298,7 +309,7 @@ physical lo hi n p j v0 a0 r h i k ready ((r0, h0, floor, inside), bound) short 
 abbrev Solved : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Option (ℕ × ℕ) → Type 1
 Solved lo hi n p j v a none = TooLong lo hi n p j v a
 Solved lo hi n p j v a (some q) =
-    (Finite q.0 × Finite q.1 × Physical lo hi n p j v a (F q.0) (F q.1))
+    (Finite q.0 × Finite q.1 × Physical lo hi n p j v a (F q.0) (F q.1) × Pinned lo hi n p j v a (F q.0) (F q.1))
     × Optimal lo hi n p j v a (F q.0 + F q.1)
 
 choose : (short long : Type 0) (good : (ℕ × ℕ) → Type 0) (P : Option (ℕ × ℕ) → Type 1)
@@ -322,7 +333,8 @@ conclude lo hi n p j v a r h short long good ready ideal fits over words res out
       (λ q sh g.
         let time = fits sh in
         let both = words q g time in
-        ((both.0.0, both.1.0, physical lo hi n p j v a r h q.0 q.1 ready ideal time both.0 both.1),
+        ((both.0.0, both.1.0, physical lo hi n p j v a r h q.0 q.1 ready ideal time both.0 both.1,
+            pinned lo hi n p j v a r h q.0 q.1 j0 ideal both.0 both.1),
           (r + h, best, time, accurate r h q.0 q.1 both.0 both.1)))
       res out
 
@@ -615,7 +627,7 @@ forward v0 a0 vlo vhi alo ahi j res input wide falls shape =
     pack : (r : Option (ℕ × ℕ)) → Solved (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) r
         → Concluded v0 a0 vlo vhi alo ahi j r false
     pack none refused = refused
-    pack (some q) (safe, best) = (safe, best)
+    pack (some q) ((f0, f1, phys, pin), best) = ((f0, f1, (phys, pin)), best)
 
 -- Negating the state and swapping the negated limits keeps the least duration.
 mirror : (lo hi n p j v a best : ℝ)
@@ -650,8 +662,8 @@ backward v0 a0 vlo vhi alo ahi j res input wide falls shape =
         → Solved (neg (F vhi)) (neg (F vlo)) (neg (F ahi)) (neg (F alo)) (F j) (neg (F v0)) (neg (F a0)) r
         → Concluded v0 a0 vlo vhi alo ahi j r true
     pack none (best, least, long) = (best, mirror _ _ _ _ _ _ _ best least, long)
-    pack (some q) (safe, (best, least, time, close)) =
-      (safe, (best, mirror _ _ _ _ _ _ _ best least, time, close))
+    pack (some q) ((f0, f1, phys, pin), (best, least, time, close)) =
+      ((f0, f1, (phys, pin)), (best, mirror _ _ _ _ _ _ _ best least, time, close))
 
 -- What the exact tests say of a state that does not fall.
 under : (v a hi n p j : ℚ) → rat {R = ℝ} n ≤ rat a → Stays v a hi n p j
@@ -693,7 +705,8 @@ resting v0 a0 vlo vhi alo ahi j input wide here there =
     let ideal = still (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) inside in
     let z = zero 0 refl in
     let time : 𝟘 + 𝟘 ≤ rat {R = ℝ} (7000 // 1) = lin (tt) (reify atom) unfold follows in tt in
-    ((z.0, z.0, physical (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) 𝟘 𝟘 0 0 prepared ideal time z z),
+    ((z.0, z.0, (physical (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) 𝟘 𝟘 0 0 prepared ideal time z z,
+        pinned (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) 𝟘 𝟘 0 0 j0 ideal z z)),
       (𝟘 + 𝟘, least (F vlo) (F vhi) (F alo) (F ahi) (F j) (F v0) (F a0) 𝟘 𝟘 j0 ideal, time, accurate 𝟘 𝟘 0 0 z z))
 
 -- The program's answer for those phases.

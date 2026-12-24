@@ -107,8 +107,9 @@ For a returned profile, in the orientation of its flag (for a rising one, read t
 image), write `a₁ = a0 − j d1`, `v₁ = v0 + (a0 + a₁) d1 / 2`, `v₂ = v₁ + a₁ d2` for the exact end of the ramp and
 of the hold, `T = d1 + d2`, and
 
-    big = max(|a0|, a_max, |a_min|)         the largest acceleration on the way
-    tol = 8·2⁻⁵²·big·T + 16·2⁻¹⁰⁷⁴·max(1, big)
+    gap(x) = 2⁻⁵² x + 2⁻¹⁰⁷⁴                          what rounding a duration down to x can have taken from it
+    slip   = j gap(d1)                                 2⁻⁵² of the change j d1 that the ramp makes
+    tol    = (|a₁| + slip) (2 gap(d1) + gap(d2)) + slip d2
 
 Then:
 
@@ -118,14 +119,32 @@ Then:
 - Conditions 2 and 3 hold at the end of the ramp exactly: `min(a_min, a0 + j d1) ≤ a₁ ≤ max(a_max, a0 − j d1)`, and
   `v₁` is within the bounds of condition 3. On the ramp the acceleration is monotone, and on the hold it is `a₁`.
 - The end is within the limits up to two allowances (condition 4):
-  `a_min ≤ a₁ ≤ a_max + 2⁻⁵¹·big`, `v_min − tol ≤ v₂ ≤ v_max + tol`, and
+  `a_min ≤ a₁ ≤ a_max + slip`, `v_min − tol ≤ v₂ ≤ v_max + tol`, and
   `v_min − tol ≤ v₂ + a₁|a₁|/(2j) ≤ v_max + tol`.
 
-The allowances are relative to `big` and not to the limit, because the state is not bounded by the limits: a
-ramp that removes an acceleration of size `big` lasts about `big/j`, and rounding its duration to binary64 moves
-its end by up to `2⁻⁵²·big`. Both phases are rounded down, so the ramp never passes below `a_min` and the
-acceleration ends on the side it came from. The velocity term follows the rule of the other solvers: grid
-quantization of order `big·T`, floored for subnormal durations.
+Every allowance is a multiple of what rounding can have taken from the two phases of the returned profile itself.
+`slip` is relative to the change of acceleration that the ramp really makes, and `tol` to the acceleration that the
+profile really ends with: the two roundings at an acceleration of at most `|a₁| + slip`, and the slip over the
+hold. Nothing is relative to a limit or to the largest number of the input, so a small excess gets a small
+allowance however large the other limits are. Both phases are rounded down, so the ramp never passes below `a_min`
+and the acceleration ends on the side it came from.
+
+**Pinned.** There are real `r*, h* ≥ 0` that are an exact fastest recovery: the ramp for `r*` and the hold for `h*`
+keep conditions 2 and 3 at the end of the ramp, end within the limits with no allowance, and `r* + h*` is at most
+the duration of every recovery. The returned phases are these, each rounded down on its own:
+
+    d1 ≤ r* ≤ d1 + gap(d1),      d2 ≤ h* ≤ d2 + gap(d2).
+
+So time cannot be moved between the ramp and the hold. The clause on the end state does not say that by itself:
+where a ramp ends through zero on `v_max`, holding its last `δ` seconds instead moves the end velocity by `j δ²/2`
+only, which stays inside `tol` for `δ` far above one rounding. The profile of the table above is such a recovery;
+it is the only one of the ramp-and-hold form, which the checker uses and the contract does not state.
+
+Why the allowances are these: the first contract of this program had them relative to
+`max(|a0|, a_max, |a_min|)`, and bounded only the total duration. A review found valid inputs with one large limit
+and a small excess for which a program that never ramps, never moves, stops the ramp early or ramps the wrong way
+met it. Those answers are kept as tests (`FAULTS` in `tests/test_recovery_checker.py`): each is refused by the
+clause on the end state alone and by *Pinned* alone.
 
 **Fastest.** There is a real `T_r` that is the least duration of a recovery (conditions 1 to 4 over the reals,
 with no allowance), `T_r ≤ 7e3`, and

@@ -22,8 +22,7 @@ ERRORS = (INVALID, RANGE, TOO_LONG)
 L_LO, L_HI = Q(1e-6), Q(10**9)
 T_HI = Q(7000)
 EPS, ETA = Q(1, 2**52), Q(2, 2**1074)           # of the duration: |T - T_r| <= EPS T_r + ETA
-SLIP = Q(1, 2**51)                              # of the end acceleration, relative to the largest one
-V_REL, V_ABS = Q(8, 2**52), Q(16, 2**1074)      # of the end velocity: V_REL big T + V_ABS max(1, big)
+GAP_REL, GAP_ABS = Q(1, 2**52), Q(1, 2**1074)   # what rounding a phase down to x can take: GAP_REL x + GAP_ABS
 
 
 def sign(p, q=0, x=0):
@@ -102,9 +101,15 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def check_profile(state, rising, phases, d1, d2):
-    """The guarantees of spec/recovery-1dof.md for the phases d1, d2, with exact arithmetic."""
-    v0, a0, lo, hi, n, p, j = mirror(*state) if rising else state
+def gap(x):
+    """What rounding a duration down to the binary64 number x can have taken from it."""
+    return GAP_REL * x + GAP_ABS
+
+
+def physical(state, d1, d2):
+    """`Physical` of rattle/recovery/specs/Checks.antt for a falling ramp of d1 and a hold of d2: the exact motion
+    of the returned numbers. Nothing here uses the closed form of the least duration."""
+    v0, a0, lo, hi, n, p, j = state
     r, h = Q(d1), Q(d2)
     require(r >= 0 and h >= 0, "negative time")
     t = r + h
@@ -117,17 +122,38 @@ def check_profile(state, rising, phases, d1, d2):
     require(min(n, a0 + j * r) <= a1 <= max(p, a0 - j * r), "acceleration bound")
     require(min(2 * j * lo, 2 * j * v0 - max(-a0, 0) ** 2) <= 2 * j * v1
             <= max(2 * j * hi, 2 * j * v0 + max(a0, 0) ** 2), "velocity bound")
-    # condition 4, up to the allowances
-    big = max(abs(a0), p, -n)
-    tol = V_REL * big * t + V_ABS * max(1, big)
+    # condition 4, up to what rounding the two phases of this profile can have changed
+    slip = j * gap(r)
+    tol = (abs(a1) + slip) * (2 * gap(r) + gap(h)) + slip * h
     require(n <= a1, "ends below the acceleration limit")
-    require(a1 <= p + SLIP * big, "ends above the acceleration limit")
+    require(a1 <= p + slip, "ends above the acceleration limit")
     require(lo - tol <= v2 <= hi + tol, "end velocity")
     require(2 * j * (lo - tol) <= settled(v2, a1, j) <= 2 * j * (hi + tol), "settled speed")
-    # condition 5
-    best, x = phases[0] + phases[2], phases[1]
+
+
+def pinned(phases, d1, d2):
+    """`Pinned`: the ramp and the hold are, each on its own, those of the exact fastest recovery rounded down.
+    The exact fastest recovery of the ramp and hold form is unique, and is the table of the spec."""
+    r, x, h = phases
+    ramp, hold = Q(d1), Q(d2)
+    require(sign(ramp - r, -1, x) <= 0, "the ramp is longer than the fastest recovery's")
+    require(sign(r - ramp - gap(ramp), 1, x) <= 0, "the ramp is shorter than the fastest recovery's, rounded")
+    require(hold <= h, "the hold is longer than the fastest recovery's")
+    require(h <= hold + gap(hold), "the hold is shorter than the fastest recovery's, rounded")
+
+
+def fastest(phases, d1, d2):
+    """`Fastest`: the total against the least duration."""
+    t, best, x = Q(d1) + Q(d2), phases[0] + phases[2], phases[1]
     require(sign(t - best - EPS * best - ETA, -(1 + EPS), x) <= 0, "slower than the least duration allows")
     require(sign((1 - EPS) * best - t - ETA, 1 - EPS, x) <= 0, "faster than any recovery")
+
+
+def check_profile(state, rising, phases, d1, d2):
+    """The guarantees of spec/recovery-1dof.md for the phases d1, d2, with exact arithmetic."""
+    physical(mirror(*state) if rising else state, d1, d2)
+    pinned(phases, d1, d2)
+    fastest(phases, d1, d2)
 
 
 def replay(case, d1, d2, k):
@@ -269,7 +295,9 @@ def read_cases(path):
     table = {}
     for _, words in rows(path, skip_input_comments=True):
         require(len(words) == 9 and words[1] == "recovery", f"bad case row {words[0]}")
+        require(words[0] not in table, f"{path}: repeated id {words[0]}")
         table[words[0]] = tuple(map(float, words[2:]))
+    require(table, f"{path}: no cases")
     return table
 
 
@@ -296,6 +324,8 @@ def check(case_path, result_path):
 # --- Ruckig, through its public interface ----------------------------------------------------------------
 
 SAMPLING = 1e-9     # oracle/ruckig/harness.cpp takes a state this far outside, relative to the range, as inside
+REFUSED = 0.1       # the comparison fails if Ruckig returns an error for more than this share of the runs
+TARGETS = "+-"      # each case runs to a target at rest ahead and to one behind
 
 
 def least(state):
@@ -317,33 +347,84 @@ def outside(v, a, lo, hi, n, p, j):
     return ("acceleration" if not n <= a <= p else "velocity" if not lo <= v <= hi else "settled speed") + " outside"
 
 
+def oracle_rows(case):
+    """The two rows of a case for oracle/ruckig: a target 1000 s of travel away at the velocity limit, ahead and
+    behind, and the time around which the harness samples most densely."""
+    _, _, phases = reference(case)
+    window = float(phases[0] + phases[2]) + math.sqrt(phases[1])
+    return [f"{to_text(case)} {1000.0 * limit!r} {window!r}" for limit in (case[3], case[2])]
+
+
+def read_oracle(path, expected):
+    """The harness rows by id: None for an error of Ruckig, else (duration, from when the velocity and the
+    acceleration stay inside, from when the state stays within the limits, and the largest excess over bound 2,
+    over bound 3 and over the jerk limit before that). Every expected id must be there once, and nothing else."""
+    table = {}
+    for lineno, words in rows(path):
+        name = words[0]
+        require(name in expected, f"{path}:{lineno}: unknown id {name}")
+        require(name not in table, f"{path}:{lineno}: repeated id {name}")
+        require(len(words) == 8, f"{path}:{lineno}: expected an id, a result and six numbers")
+        result, numbers = int(words[1]), tuple(map(float, words[2:]))
+        if result < 0:
+            table[name] = None
+            continue
+        require(all(math.isfinite(x) and x >= 0.0 for x in numbers), f"{path}:{lineno}: a number is not finite or is negative")
+        total, inside, kept = numbers[:3]
+        require(inside <= kept <= total, f"{path}:{lineno}: the times are not in order")
+        table[name] = numbers
+    missing = sorted(expected - set(table))
+    require(not missing, f"{path}: {len(missing)} runs have no row, the first is {missing[0] if missing else ''}")
+    return table
+
+
+def past_bounds(case, a_out, v_out, j_out):
+    """Which of the recovery conditions 1 to 3 the sampled trajectory passes, each on its own scale."""
+    v0, a0, lo, hi, n, p, j = case
+    accelerations, velocities = max(abs(a0), p, -n), max(abs(v0), hi, -lo)
+    notes = []
+    if j_out > 1e-9 * accelerations:
+        notes.append(f"the jerk limit, by {j_out:.3g} in acceleration")
+    if a_out > 1e-9 * accelerations:
+        notes.append(f"bound 2 by {a_out:.3g}")
+    if v_out > 1e-9 * velocities:
+        notes.append(f"bound 3 by {v_out:.3g}")
+    return notes
+
+
 def against(case_path, result_path, ruckig_path):
     """Compares the least duration with the time from which Ruckig's trajectory stays within the limits.
 
-    Fails if a trajectory that keeps the recovery bounds 2 and 3 is within the limits before any recovery can be
-    (with the limits moved out by the sampling tolerance): that would contradict the proved least duration."""
-    table = read_cases(case_path)
-    mine = {words[0]: words[1:] for _, words in rows(result_path)}
+    Fails if a run is missing, if Ruckig returns too few trajectories to compare, or if a trajectory that keeps
+    the jerk limit and the recovery bounds 2 and 3 is within the limits before any recovery can be (with the
+    limits moved out by the sampling tolerance): that would contradict the proved least duration."""
+    table = {name: case for name, case in read_cases(case_path).items() if moderate(case)}
+    require(table, f"{case_path}: no case to compare")
+    mine = {}
+    for lineno, words in rows(result_path):
+        require(words[0] not in mine, f"{result_path}:{lineno}: repeated id {words[0]}")
+        mine[words[0]] = words[1:]
+    oracle = read_oracle(ruckig_path, {name + target for name in table for target in TARGETS})
     counts, worst, listed, impossible = Counter(), {}, [], []
-    for _, words in rows(ruckig_path):
-        name, result = words[0][:-1], int(words[1])
+    for run, numbers in oracle.items():
+        name = run[:-1]
         case, state = table[name], tuple(map(Q, table[name]))
+        require(name in mine and len(mine[name]) == 6 and mine[name][0] == "ok", f"{result_path}: no profile for {name}")
         kind = outside(*state)
-        counts[kind, "cases"] += 1
-        if result < 0:
-            counts[kind, f"error {result}"] += 1
+        counts[kind, "runs"] += 1
+        if numbers is None:
+            counts[kind, "Ruckig error"] += 1
             continue
-        total, inside, kept, a_out, v_out = map(float, words[2:7])
+        total, inside, kept, a_out, v_out, j_out = numbers
         t = float(mine[name][1]) + float(mine[name][2])
         loose = widened(state, 2 * SAMPLING)
         floor = least(loose) if wide(*loose[2:]) else 0.0
         slack = 1e-6 * max(t, 1.0)
-        scale = max(abs(case[0]), abs(case[1]), 1.0)
-        past = a_out > 1e-9 * scale or v_out > 1e-9 * scale
+        past = past_bounds(case, a_out, v_out, j_out)
         if kept > t + slack:
             verdict = "later"
             if kept - t > worst.get(kind, (0.0,))[0]:
-                worst[kind] = (kept - t, words[0], t, kept)
+                worst[kind] = (kept - t, run, t, kept)
         elif kept >= t - slack:
             verdict = "same time"
         elif kept >= floor - slack:
@@ -351,22 +432,31 @@ def against(case_path, result_path, ruckig_path):
         else:
             verdict = "earlier"
             if not past:
-                impossible.append(words[0])
+                impossible.append(run)
         counts[kind, verdict] += 1
         if past:
-            counts[kind, "past bound 2 or 3"] += 1
+            counts[kind, "past a recovery condition"] += 1
         if (verdict in ("later", "earlier") or past) and len(listed) < 12:
-            listed.append(f"  {words[0]}: {to_text(case)}: T_r {t:.9g}, Ruckig within the limits from {kept:.9g} "
-                          f"(velocity and acceleration from {inside:.9g}) of {total:.9g} s; past bound 2 by "
-                          f"{a_out:.3g}, past bound 3 by {v_out:.3g}")
+            listed.append(f"  {run}: {to_text(case)}: T_r {t:.9g}, Ruckig within the limits from {kept:.9g} "
+                          f"(velocity and acceleration from {inside:.9g}) of {total:.9g} s"
+                          + "".join(f"; past {note}" for note in past))
     for kind in sorted({key[0] for key in counts}):
         print(f"{kind}: " + ", ".join(f"{k[1]} {v}" for k, v in sorted(counts.items()) if k[0] == kind))
         if kind in worst:
             print("  largest difference: Ruckig {1} is within the limits {0:.6g} s later (T_r {2:.9g}, {3:.9g})".format(*worst[kind]))
-    print("\n".join(listed))
+    if listed:
+        print("\n".join(listed))
+    errors = sum(numbers is None for numbers in oracle.values())
+    print(f"{len(oracle)} runs, {len(oracle) - errors} trajectories, {errors} errors of Ruckig")
+    ok = True
+    if errors > REFUSED * len(oracle):
+        print(f"WRONG: Ruckig returned an error for more than {REFUSED:.0%} of the runs: too few to compare")
+        ok = False
     if impossible:
-        print("WRONG: within the limits before the least recovery time, with bounds 2 and 3 kept:", *impossible[:20])
-    return not impossible
+        print("WRONG: within the limits before the least recovery time, with the jerk limit and bounds 2 and 3 kept:",
+              *impossible[:20])
+        ok = False
+    return ok
 
 
 def main(argv):
@@ -376,9 +466,9 @@ def main(argv):
         return 0
     if len(argv) == 3 and argv[1] == "ruckig":
         for name, case in read_cases(argv[2]).items():
-            if moderate(case):                  # a target at rest 1000 s ahead at the limit speed, and one behind
-                print(f"{name}+ recovery {to_text(case)} {1000.0 * case[3]!r}")
-                print(f"{name}- recovery {to_text(case)} {1000.0 * case[2]!r}")
+            if moderate(case):
+                for target, row in zip(TARGETS, oracle_rows(case)):
+                    print(f"{name}{target} recovery {row}")
         return 0
     if len(argv) == 4 and argv[1] == "check":
         return 0 if check(argv[2], argv[3]) else 1
