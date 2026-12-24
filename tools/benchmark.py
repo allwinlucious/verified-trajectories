@@ -58,6 +58,7 @@ STATE_PHASES = (
     ("velocity_state", "Velocity from any state"),
     ("position_state", "Position from any state"),
     ("position_jerk_state", "Position, jerk limit, moving states"),
+    ("position_jerk_general", "Position, jerk limit, any states"),
 )
 
 
@@ -645,7 +646,7 @@ def plot_results(results: dict, out_path: Path) -> None:
             ax.grid(axis="y", color=grid, linewidth=0.8)
             ax.set_axisbelow(True)
             ax.tick_params(length=3, width=0.7)
-            ax.set_title("Moving-state binaries, end to end (no solver-only timer): slower than Ruckig",
+            ax.set_title("Moving-state binaries, end to end (no solver-only timer)",
                          loc="left", color=text, fontsize=11.5, pad=8)
             for offset, who, colour in ((-width / 2, "rattle", series[0]), (width / 2, "ruckig", series[1])):
                 values = [p[who]["median_us"] for p in state]

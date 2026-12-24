@@ -10,7 +10,7 @@ is `T*`, the optimum of the specs, not Ruckig's answer.
 continuous integration gives Ruckig, random cases over the whole accepted range (limits in `[1e-6, 1e9)`, durations up
 to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **407,285 cases**, of
 which Ruckig answers 396,817. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
-for x86-64 and run under emulation on an Apple Silicon Mac, so this says nothing about speed (see
+for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers (speed:
 [benchmark.md](benchmark.md) for that). Raw results: [ruckig-range.json](ruckig-range.json),
 [ruckig-replay.json](ruckig-replay.json).
 
@@ -71,10 +71,8 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   that much. On the CI cases neither side misses at all.
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
-- **Speed for moving states.** In the [full benchmark](benchmark.md) the three moving-state binaries are 11 to 54 times
-  slower end to end. `velocity_state` and `position_state` have since been made faster: 7.6 and 6.8 µs a case
-  against the harness's 8.0 and 6.7 µs ([measured](moving-states-speed.md#velocity-and-position-from-any-state) on another machine).
-  `position_jerk_state` is unchanged.
+- **Speed for moving states.** In the [full benchmark](benchmark.md) `position_jerk_state` is 11 times and
+  `position_jerk_general` 7 times slower end to end; `velocity_state` and `position_state` take about as long as Ruckig.
 
 ## Where Ruckig differs from the spec
 

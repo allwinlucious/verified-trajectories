@@ -187,9 +187,9 @@ error) when no motion fits it.
 - **No control loop, position limits or collision checks.** The library plans and samples one joint. It does not replan
   from cycle to cycle.
 - **Several joints only from rest to rest.** No moving starts, no blends through a corner.
-- **Slower than Ruckig for jerk-limited moves between moving states:** 38 µs against 3.4 µs a case with
-  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes milliseconds, so far
-  timed only under emulation. No running time is proved.
+- **Slower than Ruckig for jerk-limited moves between moving states:** 35 µs against 3.2 µs a case with
+  `position_jerk_state`, and 0.08 to 0.36 ms a call, on average by class of input, with `position_jerk_general`. `multi_axis` takes 0.8 to 6 ms for 7 to 30
+  axes, and a library sample 18 to 66 µs ([measured](docs/benchmark.md)). No running time is proved.
 - **Less accurate than Ruckig in places:** the duration of a stop, and the end state at very large limits; the worst
   measured end-state miss is `2.1e-3`, in the wide-range comparison of eight of the ten binaries. All measured errors
   are inside the proved tolerances, which can be much wider near the top of the range (about `0.8` for
