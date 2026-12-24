@@ -1,19 +1,24 @@
 pub mod Motion
 pub mod Bridge
+pub mod Near
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
-from Rattle.position_state.specs use value, Inputs, Max, Between, Answer
+from Rattle.position_state.specs use value, Inputs, Max, Between, Answer, Profile, Exactly, Bounds
 from std.Logic use inl, inr
-from std.Path use sym
+from std.Path use subst, sym
+from Rattle.position_state.crate.proofs.Near use accepted, Rate
+from Rattle.ramps.specs use Closes
 from RattleGenerated.Prelude use true, false, Result, Ok, Err, Bool
 from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from Rattle.position_state.crate.proofs.Bridge use answer, replied, Reply
 from Rattle.position_state.crate.needs use
     check-peak-returns-goal, check-fastest-returns-clause-optimal-goal,
+    check-exactly-returns-clause-fits-goal, check-nearby-returns-clause-fits-goal,
     check-between-returns-clause-fits-goal
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, refl
 from std.Path use ap, ◌∙◌
+from reals.Rational.Rat use ℚ
 from RattleFloats.Solve.Rat use alike, atom, ring
 
 pub ruleset default_tactic = (with_powers, with_elements)
@@ -27,8 +32,8 @@ check-peak-returns k = elim k.if-at_most.branch [
         (ring (reify atom) (unfold alike in tt)))
 ]
 
-pub check-between-returns-clause-fits {𝓁} : check-between-returns-clause-fits-goal {𝓁}
-check-between-returns-clause-fits k =
+pub check-exactly-returns-clause-fits {𝓁} : check-exactly-returns-clause-fits-goal {𝓁}
+check-exactly-returns-clause-fits k =
     let a = k.args in
     let d = a.d.now.0 in
     let m = k.peak-m.result.0 in
@@ -67,3 +72,41 @@ check-fastest-returns-clause-optimal k =
       k.finite-2.ensures.value k.if-not-finite-2.is, k.finite-3.ensures.value k.if-not-finite-3.is,
       k.finite.ensures.value k.if-not-finite.is) in
     widen a.d a.v0 a.vf a.a a.j input k.between.result (rw (← k.decode.ensures.value) k.between.ensures.fits)
+
+-- Without a tolerance the promise is the stronger one.
+pub plain : (d : ℚ) (b c a j : ℕ) (r : Result Profile check-Error) → Exactly d b c a j r → Between d b c a j r
+plain d b c a j (Ok p) done = (done.0, inl done.1)
+plain d b c a j (Err InvalidInput) bad = bad
+plain d b c a j (Err TrajectoryDuration) long = long
+
+pub check-nearby-returns-clause-fits {𝓁} : check-nearby-returns-clause-fits-goal {𝓁}
+check-nearby-returns-clause-fits k =
+    let a = k.args in
+    let same = plain a.d.now.0 a.v0 a.vf a.a a.j a.p k.requires.exact in
+    elim k.match-exactly.branch [
+      | inl w ↦ elim w.after-if-saves.branch [
+          | inl s ↦
+            let q = w.in-Ok.field-0 in
+            let rate : Rate a.j q.3 w.if-q.rate.0 = elim w.if-q.branch [
+              | inl f ↦ inl (f.if-q.is, rw (f.rate-is, f.minus-rate.ensures.value, f.decode-then-q.ensures.value) refl)
+              | inr f ↦ inr (f.if-q.is, rw (f.rate-is, f.decode-rate.ensures.value) refl)
+            ] in
+            let close : Closes a.d.now.0 k.if-up.e.0 (value a.v0) (value a.a) w.if-q.rate.0 (q.0, q.1, q.2) = rw (← s.decode-then-saves.ensures.value, ← s.decode-then-saves-2.ensures.value)
+              (s.closes.ensures.value s.if-closes.is) in
+            let there : Exactly k.if-up.e.0 a.v0 a.vf a.a a.j (Ok q) = subst (λ x. Exactly k.if-up.e.0 a.v0 a.vf a.a a.j x) w.in-Ok.is k.exactly.ensures.fits in
+            let done = accepted a.d.now.0 k.if-up.e.0 a.v0 a.vf a.a a.j q.0 q.1 q.2 q.3 w.if-q.rate.0 a.p w.bound.result.0
+              rate k.requires.exact w.bound.ensures.value (w.saves.ensures.value s.if-saves.is) close
+              there in
+            rw (w.value-is, s.value-is) (done.0, inr done.1)
+          | inr s ↦ rw (w.value-is, s.value-is) same
+        ]
+      | inr w ↦ rw w.value-is same
+    ]
+
+pub check-between-returns-clause-fits {𝓁} : check-between-returns-clause-fits-goal {𝓁}
+check-between-returns-clause-fits k =
+    let a = k.args in
+    elim k.if-aside-eq0.branch [
+      | inl w ↦ rw w.value-is (plain a.d.now.0 a.v0 a.vf a.a a.j k.exactly-p.result k.exactly-p.ensures.fits)
+      | inr w ↦ rw w.value-is w.nearby.ensures.fits
+    ]

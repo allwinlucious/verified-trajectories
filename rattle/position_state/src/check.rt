@@ -2,6 +2,7 @@
 
 use ramps::input::{finite, limit, within};
 use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::near::{closes, saves};
 
 /// The two ways a request is refused.
 #[derive(Copy, Clone, Drop)]
@@ -22,11 +23,11 @@ fn peak(b: &D, c: &D) -> D
 // The fastest move over the exact displacement d, for inputs that are already checked.
 // The word `near` is d rounded, which only the unproved guesses use.
 #[total]
-pub fn between<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
+fn exactly<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
     -> Result<(u64, u64, u64, bool), Error>
     where l >= 1, logic l
-    requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
-    ensures fits { specs.Between d.now.0 v0 vf a j result }
+    requires { (d.now.1 ≤ 3222) × (specs.Bounds v0 vf a j) }
+    ensures fits { specs.Exactly d.now.0 v0 vf a j result }
 {
     let b = decode(v0);
     let c = decode(vf);
@@ -50,6 +51,52 @@ pub fn between<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
             None => Err(Error::TrajectoryDuration),
         }
     }
+}
+
+// The time that an answer may not come near: its own, or 7000 s when there is none.
+#[total]
+fn bound(p: Result<(u64, u64, u64, bool), Error>) -> D
+    ensures { specs.Bound p result.0 }
+    ensures size { result.1 ≤ 4000 }
+{
+    match p {
+        Ok(q) => plus(&plus(&decode(q.0), &decode(q.1)), &decode(q.2)),
+        Err(_) => constant(7000, 0),
+    }
+}
+
+// The answer p, or the one for d moved by the word `w`, where that one ends within the tolerance and p is a detour.
+#[total]
+fn nearby<level l>(d: &D, near: u64, w: u64, up: bool, v0: u64, vf: u64, a: u64, j: u64, p: Result<(u64, u64, u64, bool), Error>)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
+    requires exact { specs.Exactly d.now.0 v0 vf a j p }
+    ensures fits { specs.Between d.now.0 v0 vf a j result }
+{
+    let e = if up { plus(d, &decode(w)) } else { sub(d, &decode(w)) };
+    match exactly(&e, near, v0, vf, a, j) {
+        Ok(q) => {
+            let rate = if q.3 { minus(decode(j)) } else { decode(j) };
+            let phases = (q.0, q.1, q.2);
+            if saves(phases, &bound(p)) && closes(d, &e, &decode(v0), &decode(a), &rate, phases) { Ok(q) } else { p }
+        }
+        Err(_) => p,
+    }
+}
+
+// The fastest move over the exact displacement d, for inputs that are already checked, up to the tolerance at a jump.
+#[total]
+pub fn between<level l>(d: &D, near: u64, v0: u64, vf: u64, a: u64, j: u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 2148) × (specs.Bounds v0 vf a j) }
+    ensures fits { specs.Between d.now.0 v0 vf a j result }
+{
+    let p = exactly(d, near, v0, vf, a, j);
+    // Unproved: only whether, and how far away, to look for another answer.
+    let aside = ramps::guess::aside(v0, vf, f64::from_bits(near), a, j);
+    if aside.0 == 0 { p } else { nearby(d, near, aside.0, aside.1, v0, vf, a, j, p) }
 }
 
 #[total]

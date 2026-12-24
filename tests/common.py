@@ -73,6 +73,41 @@ def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
             "duration outside the float optimality bound")
 
 
+def check_least(t, target, tol, compare, side, direct, underflow, eps):
+    """The duration rule of the moving-state specs ("Near a jump of T*"): t is accurate to T*(target), or to T*(e) for an
+    e within tol of the target while every motion for the target takes at least (1 + 2^-10) t.
+
+    compare(probe, e) compares a time with T*(e), side(e) says on which side of the jump e lies, and direct(probe)
+    compares a time with T* at the jump. Returns "exact" or "nearby"."""
+    low, high = (t - underflow) / (1 + eps), (t + underflow) / (1 - eps)
+    if compare(low, target) <= 0 <= compare(high, target) and compare(T_HI, target) >= 0:
+        return "exact"
+    require(compare(t * (1 + Q(1, 2**10)), target) <= 0, "duration outside the float optimality bound")
+    here = side(target)
+    for end in (target - tol, target + tol):
+        # Across the jump T* is continuous and rises from its value there, so it takes the value t before the end.
+        if side(end) != here and direct(high) >= 0 and compare(low, end) <= 0:
+            return "nearby"
+        # Before the jump it is continuous too: from above t at the target to below it at some e.
+        near = target
+        for _ in range(200):
+            if side(end) == here:
+                if compare(high, end) >= 0:
+                    return "nearby"
+                near = end
+                if end in (target - tol, target + tol):
+                    break
+            else:
+                far = end
+            end = (near + far) / 2
+    raise ValueError("no least motion within the tolerance takes that time")
+
+
+def ramp_side(e, b, c, slope):
+    """On which side of the direct ramp from b to c the change e of its integral lies."""
+    return cmp(2*slope*e, (b + c)*abs(c - b))
+
+
 def up(x):
     return math.nextafter(x, math.inf)
 

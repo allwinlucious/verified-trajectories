@@ -29,7 +29,7 @@ from common import (
     T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum, _direct_side,
     _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
     brake_construction, brake_error, brake_residual, brake_t_star, capacity,
-    check_optimal, cmp, compare_brake_time, compare_position_jerk_state_time,
+    check_least, check_optimal, cmp, compare_brake_time, compare_position_jerk_state_time,
     compare_position_jerk_time, compare_position_state_time, compare_ramp_time,
     compare_velocity_state_time, contact_times, crossing, d_max, d_min, d_ramp,
     direct_branch, direct_side, dv_residual_q, integral_G_dec, integral_H_dec,
@@ -40,7 +40,7 @@ from common import (
     position_jerk_state_tolerances,
     position_state_error, position_state_t_star, position_state_t_star_with_shape,
     position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_replay, pjgeneral_within,
-    pjgeneral_t_star, position_jerk_general_error, ramp_t_star,
+    pjgeneral_t_star, position_jerk_general_error, ramp_side, ramp_t_star,
     require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
     stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
     upper_envelope_area, upper_times, velocity_error, velocity_state_error,
@@ -213,14 +213,15 @@ def brake_result(case, status, fields):
 
 
 def position_jerk_state_result(case, status, fields):
+    """Returns "exact" or "nearby" (check_least), or None for a refused case."""
     error = position_jerk_state_error(case)
-    if error:
+    if error == INVALID or error and status != "ok":
         require(status == error and not any(fields), f"expected {error}")
-        return
+        return None
     if status == TOO_LONG:
         # T* is within the cap, so only rounding can have pushed the phases over it.
         require(not any(fields) and position_jerk_state_may_round_over(case), "duration wrongly refused")
-        return
+        return None
     require(status == "ok", "invalid result status")
     d, v0, vf, v_max, a_max, j_max = map(Q, case)
     r1, h1, c, r2, h2, k = map(Q, fields[:6])
@@ -254,16 +255,18 @@ def position_jerk_state_result(case, status, fields):
     require(abs(v - vf) <= v_tol, "profile misses its target velocity")
     require(abs(p - d) <= p_tol, "profile misses its target position")
     require(fields[6:] == (float_p, float_v, float_a), "incorrect reported endpoint")
-    exact = (d, v0, vf, v_max, a_max, j_max)
-    check_optimal(t, lambda probe: compare_position_jerk_state_time(probe, *exact),
-                  ETA_STATE, EPS_STATE)
+    lo, hi = sorted((v0, vf))
+    return check_least(t, d, p_tol, lambda probe, e: compare_position_jerk_state_time(probe, e, v0, vf, v_max, a_max, j_max),
+                       lambda e: direct_side(e, lo, hi, a_max, j_max),
+                       lambda probe: compare_ramp_time(probe, hi - lo, a_max, j_max), ETA_STATE, EPS_STATE)
 
 
 def velocity_state_result(case, status, fields):
+    """Returns "exact" or "nearby" (check_least), or None for a refused case."""
     error = velocity_state_error(case)
-    if error:
+    if error == INVALID or error and status != "ok":
         require(status == error and not any(fields), f"expected {error}")
-        return
+        return None
     require(status == "ok", "invalid result status")
     v0, a0, vf, af, limit, jerk = map(Q, case)
     d1, d2, d3, k, *_ = fields
@@ -274,15 +277,17 @@ def velocity_state_result(case, status, fields):
     a_tol, v_tol = velocity_state_tolerances(t, limit)
     require(abs(v-vf) <= v_tol and abs(a-af) <= a_tol, "profile misses its target")
     require(fields[4:] == reported, "incorrect reported endpoint")
-    exact = (v0, a0, vf, af, limit, jerk)
-    check_optimal(t, lambda probe: compare_velocity_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
+    return check_least(t, vf - v0, v_tol, lambda probe, e: compare_velocity_state_time(probe, 0, a0, e, af, limit, jerk),
+                       lambda e: ramp_side(e, a0, af, jerk), lambda probe: cmp(jerk*probe, abs(af - a0)),
+                       3*ETA, Q(1, 2**52))
 
 
 def position_state_result(case, status, fields):
+    """Returns "exact" or "nearby" (check_least), or None for a refused case."""
     error = position_state_error(case)
-    if error:
+    if error == INVALID or error and status != "ok":
         require(status == error and not any(fields), f"expected {error}")
-        return
+        return None
     require(status == "ok", "invalid result status")
     disp, v0, vf, v_max, a_max = map(Q, case)
     d1, d2, d3, k, *_ = fields
@@ -293,8 +298,9 @@ def position_state_result(case, status, fields):
     v_tol, p_tol = position_state_tolerances(t, v_max)
     require(abs(pos-disp) <= p_tol and abs(vel-vf) <= v_tol, "profile misses its target")
     require(fields[4:] == reported, "incorrect reported endpoint")
-    exact = (disp, v0, vf, v_max, a_max)
-    check_optimal(t, lambda probe: compare_position_state_time(probe, *exact), 3*ETA, Q(1, 2**52))
+    return check_least(t, disp, p_tol, lambda probe, e: compare_position_state_time(probe, e, v0, vf, v_max, a_max),
+                       lambda e: ramp_side(e, v0, vf, a_max), lambda probe: cmp(a_max*probe, abs(vf - v0)),
+                       3*ETA, Q(1, 2**52))
 
 
 def position_jerk_general_result(case, status, fields):

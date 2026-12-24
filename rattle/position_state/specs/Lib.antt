@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use Bool, ◌%◌, ◌<◌, ◌≡◌, cond, ltb, ◌/◌, ◌-◌, List, [], ℕ, ◌∷◌, ◌+◌, ◌*◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, neg, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
-from Rattle.position_state.specs.Motion use Optimal, TooLong
+from reals.Field.CompleteField use rat, neg, ◌≤◌ as ◌≤ℝ◌, ◌*◌ as ◌⊛◌, ◌+◌ as ◌⊡◌, ◌-◌ as ◌⊖◌
+from Rattle.position_state.specs.Motion use Changes, Optimal, TooLong
 from Rattle.position_state.types use check-Error, InvalidInput, TrajectoryDuration
 from std.List use reverse
 from Prim.Native.Nat use ◌^◌
@@ -17,7 +17,7 @@ pub from Rattle.position_state.specs.Checks use Physical
 pub mod Motion
 use reals.Rational.Rat as Q
 
-pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within
+pub from Rattle.ramps.specs use number, value, top, Low, High, Bracket, Outcome, Picked, Finite, Limit, Within, Room, span
 
 abbrev pub face : Bool → ℝ → ℝ
 face false x = x
@@ -35,9 +35,25 @@ Safe d v0 vf a j p =
     × Physical (face p.3 (F d)) (face p.3 (F v0)) (face p.3 (F vf))
         (F a) (F j) (F p.0) (F p.1) (F p.2)
 
+-- The duration is the least one, up to rounding.
+abbrev pub ExactAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+ExactAt d v0 vf a j p =
+    Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+
+-- It is the least one for a displacement e within the end tolerance of d, and every motion over d
+-- itself takes longer by 2⁻¹⁰ of it.
+abbrev pub NearbyAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+NearbyAt d v0 vf a j p =
+    let t = F p.0 ⊡ F p.1 ⊡ F p.2 in
+    (e : ℚ) × (m : ℚ) × Room (value a) (span (p.0, p.1, p.2)) m × (e ⊟ d ≼ m) × (d ⊟ e ≼ m)
+    × ExactAt e v0 vf a j p
+    × ((u : ℝ) → Changes (rat d) (F v0) (F vf) (F a) (F j) u → t ⊡ t ⊛ rat (1 // (2 ^ 10)) ≤ℝ u)
+
+abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
+FastestAt d v0 vf a j p = ExactAt d v0 vf a j p ⊎ NearbyAt d v0 vf a j p
+
 abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-Fastest d v0 vf a j p =
-    Optimal (F d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
+Fastest d v0 vf a j p = FastestAt (value d) v0 vf a j p
 
 abbrev pub Max : ℚ → ℚ → ℚ → Type 0
 Max b c m = ((b ≼ c) × (m ≡ c)) ⊎ ((c ≺ b) × (m ≡ b))
@@ -71,10 +87,6 @@ SafeAt d v0 vf a j p =
     × Physical (face p.3 (rat d)) (face p.3 (F v0)) (face p.3 (F vf))
         (F a) (F j) (F p.0) (F p.1) (F p.2)
 
-abbrev pub FastestAt : ℚ → ℕ → ℕ → ℕ → ℕ → Profile → Type 1
-FastestAt d v0 vf a j p =
-    Optimal (rat d) (F v0) (F vf) (F a) (F j) (F p.0 ⊡ F p.1 ⊡ F p.2)
-
 abbrev pub RefusedAt : ℚ → ℕ → ℕ → ℕ → ℕ → Type 1
 RefusedAt d v0 vf a j = TooLong (rat d) (F v0) (F vf) (F a) (F j)
 
@@ -82,3 +94,13 @@ abbrev pub Between : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile chec
 Between d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × FastestAt d v0 vf a j p
 Between d v0 vf a j (Err InvalidInput) = Lift ⊥
 Between d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+
+-- The same without the tolerance at a jump.
+abbrev pub Exactly : ℚ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
+Exactly d v0 vf a j (Ok p) = SafeAt d v0 vf a j p × ExactAt d v0 vf a j p
+Exactly d v0 vf a j (Err InvalidInput) = Lift ⊥
+Exactly d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
+
+abbrev pub Bound : Result Profile check-Error → ℚ → Type 0
+Bound (Ok p) t = t ≡ span (p.0, p.1, p.2)
+Bound (Err _) t = t ≡ 7000 // 1
