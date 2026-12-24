@@ -1,0 +1,391 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Landing ⦃this_target : ThisTarget⦄ where
+
+-- What the tests of src/quick.rt prove: three phases that land within the limits, at rest,
+-- and in the least time up to rounding.
+from Rattle.brake.crate.proofs.Accuracy use time_cases
+from Rattle.brake.crate.proofs.Bridge use optimal
+from Rattle.brake.crate.proofs.FloatOpt use rat_neg
+from Rattle.brake.crate.proofs.Envelope use
+    CoordBounds, normal-duration, normal-rest, normal-within-limits, pair-lower
+from Rattle.brake.crate.proofs.Motion use T_pos
+from Rattle.brake.crate.proofs.Roundoff use u
+from Rattle.brake.crate.proofs.Time use limit-positive
+from Rattle.brake.crate.proofs.Velocity use after-fall
+from Rattle.brake.specs use
+    Duration, Finite, Inputs, Landing, Lands, Optimal, Profile, Rest, Short, WithinLimits, lower_limit, zero
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use
+    alike, atom, follows, lin, multiple, of_≡, square, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from native.Rat use total
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use abs, neg, whole, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, rat-pos, ≤_of_<, ≤_stable
+from reals.Field.Size use ≤_cases, ◌≺◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev rat : ℚ → ℝ
+rat = R.rat
+
+abbrev tiny : ℝ
+tiny = rat (2 // 1000000000)
+
+abbrev w : ℝ
+w = rat u
+
+abbrev Near : ℝ → ℝ → Type 0
+Near x t = (x - t ≤ rat (155 // 10) * w * t) × (t - x ≤ rat (155 // 10) * w * t)
+
+-- p is the peak that is reached, h and g the changes of acceleration that the hold and the last
+-- ramp would make at the full jerk, s the peak without a limit, and t the least time times jerk.
+below-peak : (b p h g s A : ℝ)
+    → R.◌<◌ 𝟘 p → 𝟘 ≤ h → 𝟘 ≤ s → b ≤ s → A ≤ whole 8
+    → p * p + p * h - s * s ≤ A * w * (s * s) → s * s - (p * p + p * h) ≤ A * w * (s * s)
+    → p - g ≤ whole 5 * w * p → g - p ≤ whole 5 * w * p
+    → (𝟙 - tiny) * s ≤ p
+    → Near (p - b + h + g) (whole 2 * s - b)
+below-peak b p h g s A pp hn sn bs A8 hi lo ghi glo near =
+    let t = whole 2 * s - b in
+    let pp0 = not-≤_of_< _ _ pp in
+    let pn = ≤_of_< 𝟘 p pp in
+    let ss = square s in
+    let ph : 𝟘 ≤ p * h = lin (pn ✕ hn) (reify atom) unfold follows in tt in
+    let a8 : A * w * (s * s) ≤ whole 8 * w * (s * s) = lin (A8 ✕ ss) (reify atom) unfold follows in tt in
+    let top : p ≤ (𝟙 + tiny) * s =
+        O.≤_of_squares ℝ_algebra p ((𝟙 + tiny) * s) (lin sn (reify atom) unfold follows in tt)
+            (lin (hi & a8 & ph & ss) (reify atom) unfold follows in tt) in
+    let gap : (p - s) * (p - s) ≤ tiny * tiny * (s * s) =
+        let x : 𝟘 ≤ tiny * s - (p - s) = lin top (reify atom) unfold follows in tt in
+        let y : 𝟘 ≤ tiny * s + (p - s) = lin near (reify atom) unfold follows in tt in
+        lin (x ✕ y) (reify atom) unfold follows in tt in
+    let ts : s ≤ t = lin bs (reify atom) unfold follows in tt in
+    let base : (𝟙 - tiny) * (s * s) ≤ p * t =
+        lin (ts ✕ pn & near ✕ sn) (reify atom) unfold follows in tt in
+    let pp2 : p * p ≤ (𝟙 + whole 8 * w) * (s * s) = lin (hi & a8 & ph) (reify atom) unfold follows in tt in
+    (O.mul_cancel ℝ_algebra _ _ p pp0
+        (lin (hi & a8 & gap & glo ✕ pn & pp2 & base & ss) (reify atom) unfold follows in tt),
+     O.mul_cancel ℝ_algebra _ _ p pp0
+        (lin (lo & a8 & square (p - s) & ghi ✕ pn & pp2 & base & ss) (reify atom) unfold follows in tt))
+
+at-limit : (a b p h g s t A C : ℝ)
+    → R.◌<◌ 𝟘 p → p ≤ a → 𝟘 ≤ h → 𝟘 ≤ s → b ≤ p → a ≤ s
+    → 𝟘 ≤ A → whole 5 ≤ C → A + C ≤ rat (154 // 10)
+    → a * t ≡ s * s + a * a - b * a
+    → p * p + p * h - s * s ≤ A * w * (s * s) → s * s - (p * p + p * h) ≤ A * w * (s * s)
+    → p - g ≤ whole 5 * w * p → g - p ≤ whole 5 * w * p
+    → (a * (𝟙 - C * w) ≤ p) ⊎ (s * s - p * p ≤ tiny * (s * s))
+    → Near (p - b + h + g) t
+at-limit a b p h g s t A C pp pa hn sn bp al An C5 AC te hi lo ghi glo cap =
+    let pp0 = not-≤_of_< _ _ pp in
+    let pn = ≤_of_< 𝟘 p pp in
+    let an : 𝟘 ≤ a = lin (pn & pa) (reify atom) unfold follows in tt in
+    let ap : 𝟘 ≺ a = λ bad. pp0 (lin (bad & pa) (reify atom) unfold follows in tt) in
+    let app : 𝟘 ≺ p * a = λ bad. ap (O.mul_cancel ℝ_algebra _ _ p pp0 (lin bad (reify atom) unfold follows in tt)) in
+    let ss = square s in
+    let ph : 𝟘 ≤ p * h = lin (pn ✕ hn) (reify atom) unfold follows in tt in
+    let sa : a * a ≤ s * s = lin (al ✕ an & al ✕ sn) (reify atom) unfold follows in tt in
+    let d : 𝟘 ≤ a - p = lin pa (reify atom) unfold follows in tt in
+    let e : 𝟘 ≤ s * s - a * p = lin (sa & pa ✕ an) (reify atom) unfold follows in tt in
+    let ts : s * s ≤ a * t = lin (of_≡ te & bp ✕ an & pa ✕ an) (reify atom) unfold follows in tt in
+    -- What stopping short of the limit costs, and how near p is to it.
+    let (short, near) : ((a - p) * (s * s - a * p) + whole 5 * w * (a * (p * p)) ≤ (C + rat (4 // 100)) * w * (a * (s * s)))
+            × ((𝟙 - tiny) * a ≤ p) =
+        elim cap [
+          | inl c ↦
+              let C15 : C ≤ whole 16 = lin (An & AC) (reify atom) unfold follows in tt in
+              let ca : C * a ≤ whole 16 * a = lin (C15 ✕ an) (reify atom) unfold follows in tt in
+              let c0 : 𝟘 ≤ C - whole 5 = lin C5 (reify atom) unfold follows in tt in
+              let apn : 𝟘 ≤ a * p = lin (an ✕ pn) (reify atom) unfold follows in tt in
+              let aap : 𝟘 ≤ a * p * a = lin (apn ✕ an) (reify atom) unfold follows in tt in
+              let miss : a - p ≤ C * w * a = lin c (reify atom) unfold follows in tt in
+              let cost : (a - p) * (s * s - a * p) ≤ C * w * a * (s * s - a * p) =
+                  lin (miss ✕ e) (reify atom) unfold follows in tt in
+              let trade : whole 5 * (a * p * p) ≤ C * (a * a * p) =
+                  lin (pa ✕ apn & c0 ✕ aap) (reify atom) unfold follows in tt in
+              let ass : 𝟘 ≤ a * (s * s) = lin (an ✕ ss) (reify atom) unfold follows in tt in
+              (lin (cost & trade & ass) (reify atom) unfold follows in tt,
+               lin (c & ca & an) (reify atom) unfold follows in tt)
+          | inr c ↦
+              let low : (𝟙 - tiny) * s ≤ p =
+                  O.≤_of_squares ℝ_algebra ((𝟙 - tiny) * s) p pn (lin (c & ss) (reify atom) unfold follows in tt) in
+              let sp : a - p ≤ tiny * s = lin (al & low) (reify atom) unfold follows in tt in
+              let sq : s * s - a * p ≤ tiny * (s * s) = lin (c & pa ✕ pn) (reify atom) unfold follows in tt in
+              let sn2 : 𝟘 ≤ tiny * s = lin sn (reify atom) unfold follows in tt in
+              let both = O.mul_mono₂ ℝ_algebra _ _ _ _ d e sp sq in
+              let sa2 : (𝟙 - tiny) * s ≤ a = lin (low & pa) (reify atom) unfold follows in tt in
+              let cube : (𝟙 - tiny) * (s * (s * s)) ≤ a * (s * s) = lin (sa2 ✕ ss) (reify atom) unfold follows in tt in
+              let ass : 𝟘 ≤ a * (s * s) = lin (an ✕ ss) (reify atom) unfold follows in tt in
+              let c0 : 𝟘 ≤ C - whole 5 = lin C5 (reify atom) unfold follows in tt in
+              let pp1 : p * p ≤ s * s + whole 16 * w * (s * s) =
+                  let A16 : A ≤ whole 16 = lin (C5 & AC) (reify atom) unfold follows in tt in
+                  lin (hi & ph & A16 ✕ ss) (reify atom) unfold follows in tt in
+              (lin (both & cube & ass & c0 ✕ ass & pp1 ✕ an) (reify atom) unfold follows in tt,
+               lin (al & low) (reify atom) unfold follows in tt)
+        ] in
+    let ass : 𝟘 ≤ a * (s * s) = lin (an ✕ ss) (reify atom) unfold follows in tt in
+    let AC0 : 𝟘 ≤ rat (154 // 10) - (A + C) = lin AC (reify atom) unfold follows in tt in
+    let budget : (A + C) * (a * (s * s)) ≤ rat (154 // 10) * (a * (s * s)) =
+        lin (AC0 ✕ ass) (reify atom) unfold follows in tt in
+    let base : (𝟙 - tiny) * (a * (s * s)) ≤ p * (a * t) =
+        lin (near ✕ ss & ts ✕ pn) (reify atom) unfold follows in tt in
+    let app2 : 𝟘 ≤ a * p = lin (an ✕ pn) (reify atom) unfold follows in tt in
+    (O.mul_cancel ℝ_algebra _ _ (p * a) app
+        (lin (multiple p (of_≡ te) & hi ✕ an & glo ✕ app2 & short & budget & base & ass) (reify atom) unfold follows in tt),
+     O.mul_cancel ℝ_algebra _ _ (p * a) app
+        (lin (multiple p (of_≡ te) & lo ✕ an & ghi ✕ app2 & short & budget & base & ass & d ✕ e) (reify atom) unfold follows in tt))
+
+near-stable : (x t : ℝ) → ¬ ¬ Near x t → Near x t
+near-stable x t nn = (≤_stable _ _ (λ no. nn (λ pair. no pair.0)), ≤_stable _ _ (λ no. nn (λ pair. no pair.1)))
+
+lift : (x y k q : ℚ) → Q.◌≤◌ (Q.◌-◌ x y) (Q.◌*◌ (Q.◌*◌ k u) q) → rat x - rat y ≤ rat k * w * rat q
+lift x y k q h = rw (← rat-sub x y, ← rat-mul k u, ← rat-mul _ q) (rat_mono _ _ h)
+
+abbrev peak : ℚ → ℚ → ℚ → ℚ
+peak x y j = Q.◌+◌ (Q.neg (Q.◌*◌ j x)) (Q.◌*◌ (1 // 2) (Q.◌*◌ y y))
+
+real-peak : (x y j : ℚ) → rat (peak x y j) ≡ neg (rat j * rat x) + ½ * rat y * rat y
+real-peak x y j =
+    let e = rat-add (Q.neg (Q.◌*◌ j x)) (Q.◌*◌ (1 // 2) (Q.◌*◌ y y)) in
+    let n : rat (Q.neg (Q.◌*◌ j x)) ≡ neg (rat j * rat x) = sym (rat_neg _) ∙ ap neg (rat-mul j x) in
+    let h = rat-mul (1 // 2) (Q.◌*◌ y y) in
+    let s = rat-mul y y in
+    to_≡ (lin (of_≡ e & of_≡ n & of_≡ h & of_≡ s) (reify atom) unfold follows in tt)
+
+pub peak-nonneg : (area cap x y vm am j d1 d2 d3 : ℚ) → Q.◌<◌ Q.𝟘 j → Q.◌≤◌ Q.𝟘 area →
+    Landing area cap x y vm am j d1 d2 d3 → Q.◌≤◌ Q.𝟘 (peak x y j)
+peak-nonneg area cap x y vm am j d1 d2 d3 jp An l =
+    let q = peak x y j in
+    let p = Q.◌+◌ y (Q.◌*◌ j d1) in
+    let pn = total _ _ l.3 in
+    let jn = total _ _ jp in
+    let h : Q.◌≤◌ Q.𝟘 (Q.◌*◌ j d2) = QR.lin (jn ✕ l.1) (reify QR.atom) unfold QR.follows in tt in
+    elim (≤_dec Q.𝟘 q) [
+      | inl ok ↦ ok
+      | inr not ↦
+          let below = total _ _ not in
+          QR.lin (l.6 & QR.square p & pn ✕ h & An ✕ below) (reify QR.atom) unfold QR.follows in tt
+    ]
+
+pub time-close : (area cap x y vm am j d1 d2 d3 : ℚ) (ha : R.◌<◌ 𝟘 (rat am)) (hj : R.◌<◌ 𝟘 (rat j))
+    → Q.◌<◌ Q.𝟘 j → Q.◌≤◌ Q.𝟘 area → Q.◌≤◌ area (nat 8) → Q.◌≤◌ (nat 5) cap
+    → Q.◌≤◌ (Q.◌+◌ area cap) (154 // 10)
+    → Landing area cap x y vm am j d1 d2 d3
+    → Near (rat (Q.◌+◌ (Q.◌+◌ d1 d2) d3)) (T_pos (rat am) (rat j) ha hj (rat x) (rat y))
+time-close area cap x y vm am j d1 d2 d3 ha hj jp An A8 C5 AC l =
+    let q = peak x y j in
+    let p = Q.◌+◌ y (Q.◌*◌ j d1) in
+    let h = Q.◌*◌ j d2 in
+    let g = Q.◌*◌ j d3 in
+    let qn = peak-nonneg area cap x y vm am j d1 d2 d3 jp An l in
+    let qr : 𝟘 ≤ rat q = rat_mono _ _ qn in
+    let s = sqrt (rat q) in
+    let sn = sqrt_nonneg (rat q) in
+    let s2 : s * s ≡ rat q = sqrt-mul-sqrt_of_nonneg (rat q) qr in
+    let t = T_pos (rat am) (rat j) ha hj (rat x) (rat y) in
+    let ts = time_cases (rat am) (rat j) ha hj (rat x) (rat y) (rat q) (real-peak x y j) qr in
+    let jn = total _ _ jp in
+    let hn : 𝟘 ≤ rat h = rat_mono _ _ (QR.lin (jn ✕ l.1) (reify QR.atom) unfold QR.follows in tt) in
+    let pp : R.◌<◌ 𝟘 (rat p) = rat-pos ℝ _ l.3 in
+    let pn = ≤_of_< 𝟘 (rat p) pp in
+    let pa : rat p ≤ rat am = rat_mono _ _ l.4 in
+    let yp : rat y ≤ rat p =
+        rat_mono _ _ (QR.lin (jn ✕ l.0) (reify QR.atom) unfold QR.follows in tt) in
+    let ys : rat y ≤ s =
+        elim l.5 [
+          | inl neg_y ↦ lin (rat_mono _ _ neg_y & sn) (reify atom) unfold follows in tt
+          | inr small ↦ O.≤_of_squares ℝ_algebra (rat y) s sn
+                (lin (rat_mono _ _ small & of_≡ (rat-mul y y) & of_≡ s2) (reify atom) unfold follows in tt)
+        ] in
+    let got : rat (Q.◌+◌ (Q.◌*◌ p p) (Q.◌*◌ p h)) ≡ rat p * rat p + rat p * rat h =
+        rat-add _ _ ∙ ap₂ ◌+◌ (rat-mul p p) (rat-mul p h) in
+    let hi : rat p * rat p + rat p * rat h - s * s ≤ rat area * w * (s * s) =
+        rw (s2, ← got) (lift _ _ area q l.6) in
+    let lo : s * s - (rat p * rat p + rat p * rat h) ≤ rat area * w * (s * s) =
+        rw (s2, ← got) (lift _ _ area q l.7) in
+    let ghi = lift p g (nat 5) p l.8 in
+    let glo = lift g p (nat 5) p l.9 in
+    let end : (rat am * (𝟙 - rat cap * w) ≤ rat p) ⊎ (s * s - rat p * rat p ≤ tiny * (s * s)) =
+        elim l.10 [
+          | inl c ↦
+              let e : rat (Q.◌*◌ am (Q.◌-◌ Q.𝟙 (Q.◌*◌ cap u))) ≡ rat am * (𝟙 - rat cap * w) =
+                  rat-mul am _ ∙ ap (λ z. rat am * z) (rat-sub Q.𝟙 _ ∙ ap (λ z. 𝟙 - z) (rat-mul cap u)) in
+              inl (rw (← e) (rat_mono _ _ c))
+          | inr c ↦
+              inr (rw (s2, ← rat-mul p p, ← rat-sub q _, ← rat-mul _ q) (rat_mono _ _ c))
+        ] in
+    let C5r : whole 5 ≤ rat cap = rat_mono _ _ C5 in
+    let A8r : rat area ≤ whole 8 = rat_mono _ _ A8 in
+    let Anr : 𝟘 ≤ rat area = rat_mono _ _ An in
+    let ACr : rat area + rat cap ≤ rat (154 // 10) = rw (← rat-add area cap) (rat_mono _ _ AC) in
+    let total-time : rat j * rat (Q.◌+◌ (Q.◌+◌ d1 d2) d3) ≡ rat p - rat y + rat h + rat g =
+        let e1 = rat-add y (Q.◌*◌ j d1) in
+        let e2 = rat-add (Q.◌+◌ d1 d2) d3 in
+        let e3 = rat-add d1 d2 in
+        to_≡ (lin (of_≡ e1 & multiple (rat j) (of_≡ e2) & multiple (rat j) (of_≡ e3)
+                 & of_≡ (rat-mul j d1) & of_≡ (rat-mul j d2) & of_≡ (rat-mul j d3)) (reify atom) unfold follows in tt) in
+    let an = ≤_of_< 𝟘 (rat am) ha in
+    let scaled : Near (rat p - rat y + rat h + rat g) (rat j * t) =
+        ≤_cases s (rat am) (near-stable _ _)
+          (λ small.
+            let near : (𝟙 - tiny) * s ≤ rat p =
+                elim end [
+                  | inl c ↦
+                      let C16 : rat cap ≤ whole 16 = lin (Anr & ACr) (reify atom) unfold follows in tt in
+                      lin (c & C16 ✕ an & small & an) (reify atom) unfold follows in tt
+                  | inr c ↦ O.≤_of_squares ℝ_algebra ((𝟙 - tiny) * s) (rat p) pn
+                      (lin (c & square s) (reify atom) unfold follows in tt)
+                ] in
+            rw (ts.0 small) (below-peak (rat y) (rat p) (rat h) (rat g) s (rat area) pp hn sn ys A8r hi lo ghi glo near))
+          (λ big.
+            at-limit (rat am) (rat y) (rat p) (rat h) (rat g) s (rat j * t) (rat area) (rat cap)
+                pp pa hn sn yp big Anr C5r ACr
+                (lin-eq (ts.1 big) s2) hi lo ghi glo end) in
+    (O.mul_cancel ℝ_algebra _ _ (rat j) (not-≤_of_< _ _ hj) (lin (scaled.0 & of_≡ total-time) (reify atom) unfold follows in tt),
+     O.mul_cancel ℝ_algebra _ _ (rat j) (not-≤_of_< _ _ hj) (lin (scaled.1 & of_≡ total-time) (reify atom) unfold follows in tt))
+  where
+    lin-eq : {k r f g : ℝ} → k ≡ r + f - g → {z : ℝ} → z ≡ r → k ≡ z + f - g
+    lin-eq e z = rw z e
+
+pub coordinates : (area cap x y vm am j d1 d2 d3 : ℚ) →
+    Q.◌≤◌ lower_limit vm → Q.◌≤◌ lower_limit am → Q.◌≤◌ lower_limit j →
+    Q.◌≤◌ (Q.◌*◌ y y) (Q.◌*◌ (Q.◌*◌ (nat 2) j) (Q.◌-◌ vm (Q.abs x))) →
+    Q.◌≤◌ Q.𝟘 area → Q.◌≤◌ area (nat 8) →
+    Landing area cap x y vm am j d1 d2 d3 →
+    CoordBounds x y vm am j d1 d2 d3
+coordinates area cap x y vm am j d1 d2 d3 vm_lo am_lo j_lo room An A8 l =
+    let q = peak x y j in
+    let p = Q.◌+◌ y (Q.◌*◌ j d1) in
+    let h = Q.◌*◌ j d2 in
+    let af = Q.◌-◌ p (Q.◌*◌ j d3) in
+    let m = Q.◌*◌ j vm in
+    let jp = limit-positive j j_lo in
+    let jn = total _ _ jp in
+    let pn = total _ _ l.3 in
+    let mn : Q.◌≤◌ Q.𝟘 m = QR.lin (pair-lower j vm j_lo vm_lo) (reify QR.atom) unfold QR.follows in tt in
+    let qn = peak-nonneg area cap x y vm am j d1 d2 d3 jp An l in
+    let qm : Q.◌≤◌ q m =
+        QR.lin (room & O.neg-≤-abs ℚ_algebra x ✕ jn) (reify QR.atom) unfold QR.follows in tt in
+    let aq : Q.◌≤◌ (Q.◌*◌ (Q.◌*◌ area u) q) (Q.◌*◌ (Q.◌*◌ (nat 8) u) q) =
+        QR.lin (A8 ✕ qn) (reify QR.atom) unfold QR.follows in tt in
+    let ph : Q.◌≤◌ Q.𝟘 (Q.◌*◌ p h) =
+        let hn : Q.◌≤◌ Q.𝟘 h = QR.lin (jn ✕ l.1) (reify QR.atom) unfold QR.follows in tt in
+        QR.lin (pn ✕ hn) (reify QR.atom) unfold QR.follows in tt in
+    let p2 : Q.◌≤◌ (Q.◌*◌ p p) (Q.◌*◌ (11 // 10) m) =
+        QR.lin (l.6 & aq & ph & qm & mn) (reify QR.atom) unfold QR.follows in tt in
+    let afb : Q.◌≤◌ (Q.abs af) (Q.◌*◌ (Q.◌*◌ (nat 5) u) p) =
+        O.abs-≤ ℚ_algebra _ _ l.8 (QR.lin l.9 (reify QR.atom) unfold QR.follows in tt) in
+    let af2 : Q.◌≤◌ (Q.◌*◌ af af) (Q.◌*◌ u m) =
+        let an = O.abs_nonneg ℚ_algebra af in
+        QR.lin (O.abs-square ℚ_algebra af & O.mul_mono₂ ℚ_algebra _ _ _ _ an an afb afb & p2 & mn)
+            (reify QR.atom) unfold QR.follows in tt in
+    let ident : Q.◌*◌ (after-fall x y j d1 d2 d3) j
+            ≡ Q.◌-◌ (Q.◌-◌ (Q.◌+◌ (Q.◌*◌ p p) (Q.◌*◌ p h)) q) (Q.◌*◌ (1 // 2) (Q.◌*◌ af af)) =
+        QR.ring (reify QR.atom) unfold QR.alike in tt in
+    record {
+        peak_accel_lim = O.abs-≤ ℚ_algebra p am l.4
+            (QR.lin (pn & l.4) (reify QR.atom) unfold QR.follows in tt);
+        end_accel_lim = QR.lin (afb & l.4 & pn) (reify QR.atom) unfold QR.follows in tt;
+        end_vel_lim = O.abs-≤ ℚ_algebra _ _
+            (O.mul_cancel ℚ_algebra _ _ j jp
+                (QR.lin (ident & l.6 & aq & qm & QR.square af & mn) (reify QR.atom) unfold QR.follows in tt))
+            (O.mul_cancel ℚ_algebra _ _ j jp
+                (QR.lin (ident & l.7 & aq & qm & af2 & mn) (reify QR.atom) unfold QR.follows in tt));
+        plateau_nonneg = QR.lin (pn ✕ l.1) (reify QR.atom) unfold QR.follows in tt;
+        peak_sq_lim = QR.lin (p2 & mn) (reify QR.atom) unfold QR.follows in tt;
+        end_accel_sq = QR.lin (af2 & mn) (reify QR.atom) unfold QR.follows in tt;
+    }
+
+zero-value : val zero ≡ Q.𝟘
+unfolding val computes
+zero-value = refl
+
+abbrev pub Landed : Float → Float → Float → Float → Float → Profile → Type 0
+Landed v a vm am j p = Finite p × WithinLimits v a vm am j p × Duration v a vm am j p × Rest v a vm am p
+
+pub lands : (v a vm am j : Float) (p : Profile) → Inputs v a vm am j → ¬ ((val v ≡ Q.𝟘) × (val a ≡ Q.𝟘))
+    → Lands v a vm am j p → Landed v a vm am j p
+lands v a vm am j p input moving (x, y, area, cap, way, j2, j3, last, F1, F2, F3, An, A8, C5, AC, l) =
+    let jfin = input.4.0 in
+    let (flip, sign, vx, ay, j1v, k1) : (flip : ℚ) × ((flip ≡ Q.𝟙) ⊎ (flip ≡ Q.neg Q.𝟙))
+            × (val v ≡ Q.◌*◌ flip x) × (val a ≡ Q.◌*◌ flip y) × (val p.0.1 ≡ Q.◌*◌ flip (val j)) × IsFinite p.0.1 =
+        elim way [
+          | inl (e, ex, ey) ↦
+              (Q.𝟙, inl refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw e (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e jfin)
+          | inr (e, ex, ey) ↦
+              (Q.neg Q.𝟙, inr refl, rw ex (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt),
+               rw (e, (neg_val j jfin).1) (QR.ring (reify QR.atom) unfold QR.alike in tt), rw e (neg_val j jfin).0)
+        ] in
+    let ax : Q.abs (val v) ≡ Q.abs x =
+        elim way [ inl (_, ex, _) ↦ rw ex refl | inr (_, ex, _) ↦ rw ex (sym (O.abs-neg ℚ_algebra _)) ] in
+    let ay2 : Q.abs (val a) ≡ Q.abs y =
+        elim way [ inl (_, _, ey) ↦ rw ey refl | inr (_, _, ey) ↦ rw ey (sym (O.abs-neg ℚ_algebra _)) ] in
+    let sq : Q.◌*◌ (val a) (val a) ≡ Q.◌*◌ y y =
+        elim way [ inl (_, _, ey) ↦ rw ey refl | inr (_, _, ey) ↦ rw ey (QR.ring (reify QR.atom) unfold QR.alike in tt) ] in
+    let vb : Q.◌≤◌ (Q.abs x) (val vm) = rw (← ax) input.5 in
+    let ab : Q.◌≤◌ (Q.abs y) (val am) = rw (← ay2) input.6 in
+    let room : Q.◌≤◌ (Q.◌*◌ y y) (Q.◌*◌ (Q.◌*◌ (nat 2) (val j)) (Q.◌-◌ (val vm) (Q.abs x))) = rw (← ax, ← sq) input.7 in
+    let cb = coordinates area cap x y _ _ _ _ _ _ input.2.1 input.3.1 input.4.1 room An A8 l in
+    let j2v : val p.1.1 ≡ Q.𝟘 = rw j2 zero-value in
+    let j3v : val p.2.1 ≡ Q.neg (Q.◌*◌ flip (val j)) = rw (j3, (neg_val p.0.1 k1).1, j1v) refl in
+    let d4 : val p.3.0 ≡ Q.𝟘 = rw last zero-value in
+    let j4 : val p.3.1 ≡ Q.𝟘 = rw last zero-value in
+    let timed = normal-duration v a vm am j p input moving l.0 l.1 l.2 d4
+        (QR.lin l.11 (reify QR.atom) unfold QR.follows in tt) in
+    (((F1, k1), (F2, rw j2 tt), (F3, rw j3 (neg_val p.0.1 k1).0), rw last (tt, tt)),
+     normal-within-limits v a vm am j p x y flip sign input vx ay j1v j2v j3v d4 j4 vb ab room cb,
+     (timed, QR.lin (l.12 & d4) (reify QR.atom) unfold QR.follows in tt),
+     normal-rest v a vm am j p x y flip sign input vx ay j1v j2v j3v d4 j4 cb)
+
+pub lands-optimal : (v a vm am j : Float) (p : Profile) → Inputs v a vm am j → Short v a vm am j
+    → Lands v a vm am j p → Optimal v a vm am j p
+lands-optimal v a vm am j p input short (x, y, area, cap, way, j2, j3, last, F1, F2, F3, An, A8, C5, AC, l) =
+    let ap = limit-positive _ input.3.1 in
+    let jp = limit-positive _ input.4.1 in
+    let ha = rat-pos ℝ _ ap in
+    let hj = rat-pos ℝ _ jp in
+    let d4 : val p.3.0 ≡ Q.𝟘 = rw last zero-value in
+    let q = peak x y (val j) in
+    let qn = peak-nonneg area cap x y _ _ _ _ _ _ jp An l in
+    let one : (z : ℚ) → z ≡ Q.◌*◌ z Q.𝟙 = λ z. QR.ring (reify QR.atom) unfold QR.alike in tt in
+    let two : (z : ℚ) → z ≡ Q.◌*◌ (Q.◌*◌ z Q.𝟙) Q.𝟙 = λ z. QR.ring (reify QR.atom) unfold QR.alike in tt in
+    let sign : Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ (val j) x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y)))) Q.𝟘 =
+        let falling : Q.◌≤◌ y Q.𝟘 → Q.◌≤◌ (Q.◌+◌ (Q.◌*◌ (val j) x) (Q.◌*◌ (1 // 2) (Q.◌*◌ y (Q.abs y)))) Q.𝟘 = λ yn.
+            rw (O.abs_of_nonpos ℚ_algebra y yn) (QR.lin qn (reify QR.atom) unfold QR.follows in tt) in
+        elim l.5 [
+          | inl yn ↦ falling yn
+          | inr small ↦
+              elim (≤_dec Q.𝟘 y) [
+                | inl yp ↦ rw (O.abs_of_nonneg ℚ_algebra y yp) (QR.lin small (reify QR.atom) unfold QR.follows in tt)
+                | inr yn ↦ falling (total _ _ yn)
+              ]
+        ] in
+    let t = Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (val p.0.0) (val p.1.0)) (val p.2.0)) (val p.3.0) in
+    let te : t ≡ Q.◌+◌ (Q.◌+◌ (val p.0.0) (val p.1.0)) (val p.2.0) =
+        rw d4 (QR.ring (reify QR.atom) unfold QR.alike in tt) in
+    let near = time-close area cap x y _ _ _ _ _ _ ha hj jp An A8 C5 AC l in
+    let best = T_pos (rat (val am)) (rat (val j)) ha hj (rat x) (rat y) in
+    let close : abs (rat t - best) ≤ rat (Q.◌*◌ (155 // 10) u) * best =
+        rw (te, rat-mul (155 // 10) u) (O.abs-≤ ℝ_algebra _ _ near.0 (lin near.1 (reify atom) unfold follows in tt)) in
+    optimal v a vm am j p x y (val am) Q.𝟙 t ha hj input (unfold computes in λ bad. bad) (one _)
+        (elim way [
+          | inl (_, ex, ey) ↦ inl (rw ex (two _), rw ey (one _))
+          | inr (_, ex, ey) ↦ inr (rw ex (two _), rw ey (one _))
+        ]) sign
+        (O.abs-≤ ℚ_algebra _ _ (QR.lin tt (reify QR.atom) unfold QR.follows in tt)
+            (QR.lin tt (reify QR.atom) unfold QR.follows in tt))
+        close short (inr (QR.lin (l.12 & te) (reify QR.atom) unfold QR.follows in tt))

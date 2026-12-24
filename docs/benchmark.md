@@ -3,8 +3,9 @@
 Measured on 2026-12-24 with binaries built and proved on the measuring PC. Raw timings and binary SHA-256 digests are in
 [`benchmark-native.json`](benchmark-native.json).
 
-**The five binaries with closed-form solvers** spend 8–31 ns in the solver, less than Ruckig on the same cases. Their
-solver code is still the one timed here.
+**The five binaries with closed-form solvers** spend 8–31 ns in the solver, less than Ruckig on the same cases. The
+solver code of `position`, `scurve` and `position_jerk` is still the one timed here; `brake` and `velocity` were changed
+[since](#the-stop-and-velocity-since).
 
 **The four moving-state binaries have no current comparison with Ruckig.** They have become faster since, and only the
 versions of that day were timed next to it. End to end, those took about as long as Ruckig for velocity and position from any
@@ -24,7 +25,9 @@ writing text, which [costs the two programs differently](#the-moving-state-binar
 - **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
 The text programs of `velocity`, `position`, `scurve`, `position_jerk`, `brake` and `multi_axis` have changed since
-(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again. The four moving-state binaries have become faster since, with the same output
+(stricter reading of rows), as have the C interface and the Python wrapper of the library; none of these were timed again on this machine.
+`brake` has a new, more accurate algorithm since and now sets `o3 = True`, and `velocity` skips an exact comparison
+it rarely needs ([timings on other machines](#the-stop-and-velocity-since)); their rows here are the older ones too. The four moving-state binaries have become faster since, with the same output
 ([general solver](general-solver-speed.md#done-enclosures-first), [the others](general-solver-speed.md#done-the-shared-faster-numbers), on other machines); their rows here are the older ones. `fixed_duration` and `moving_axes` have not been timed natively.
 
 These are the ordinary generated cases, not the whole input range. Nothing here bounds the worst-case time of a call.
@@ -53,6 +56,45 @@ The two programs do unequal work. Each binary solves one fixed one-axis problem 
 The earlier builds, for the narrower input range, took 4.3, 8.5, 13.5, 31.0 and 25.5 ns on this machine
 (in the order of the table). The checks of the wider range cost the difference. The velocity rows are also not the
 same set of cases: the old corpus asks for durations up to `1e13 s`, which the current binary refuses.
+
+### The stop and velocity, since
+
+`brake` and `velocity` were changed after the table above. Old and new were timed in turn on three rented cloud machines,
+solver only, 9 runs, median with min–max, in ns per call ([every run, with the SHA-256 of each program and case
+file](stop-speed.json)). These figures are not comparable with the table, which is from a faster machine, and Ruckig was
+not timed there. The machines are named by the model number that Linux reports.
+
+| Inputs | Machine | Old | New | Old, built with `o3 = True` |
+|---|---|---:|---:|---:|
+| Stop, ordinary limits | Xeon 143 | 43.0 (42.9–43.1) | 41.3 (41.3–41.5) | 35.3 (35.2–35.4) |
+| Stop, ordinary limits | Xeon 106 | 39.5 (39.4–39.5) | 42.3 (42.1–42.3) | 33.0 (32.9–33.1) |
+| Stop, ordinary limits | EPYC 1 | 47.6 (47.4–47.8) | 44.6 (44.4–44.8) | 36.9 (36.8–37.1) |
+| Stop, random, whole range | Xeon 143 | 15,026 (14,992–15,260) | 13,011 (12,974–13,416) | 12,985 (12,941–13,019) |
+| Stop, random, whole range | Xeon 106 | 13,757 (13,743–13,982) | 12,059 (11,948–12,297) | 11,923 (11,874–12,034) |
+| Stop, random, whole range | EPYC 1 | 9,067 (9,038–9,222) | 7,153 (7,092–7,246) | 6,828 (6,725–6,926) |
+| Velocity, ordinary limits | Xeon 143 | 13.1 (13.1–13.2) | 12.1 (12.1–12.2) | — |
+| Velocity, ordinary limits | Xeon 106 | 12.8 (12.8–12.9) | 11.9 (11.9–12.0) | — |
+| Velocity, ordinary limits | EPYC 1 | 14.1 (14.0–14.2) | 13.1 (13.1–13.2) | — |
+| Velocity, random, whole range | Xeon 143 | 13.8 (13.8–13.9) | 13.1 (13.0–13.2) | — |
+| Velocity, random, whole range | Xeon 106 | 13.3 (13.2–13.3) | 12.8 (12.7–12.8) | — |
+| Velocity, random, whole range | EPYC 1 | 14.6 (14.5–14.7) | 13.9 (13.8–13.9) | — |
+
+**At ordinary limits the new stop is about as fast as the old one**, from 6% faster to 7% slower by machine; over the whole
+range it takes 12 to 21% less time. It does more work per call, for the [smaller error](ruckig-comparison.md), and makes up
+for it with `o3 = True`, which its target now sets: the old code built that way would be faster still, by 6 to 10 ns at
+ordinary limits and by up to 5% over the whole range. There, the inputs whose acceptance needs exact arithmetic dominate the
+average. Velocity takes about 7% less time at ordinary limits.
+
+"New" is the proved program, and so is the old stop. The old velocity and the last column were compiled without the proof
+step, which is only an approximation: such a build links Rattle's standard library at `-O3` whatever its own level, while a
+proved program is compiled whole at its own. Without `o3`, the two builds of the old stop agree within 2% at ordinary limits,
+but over the whole range the unproved one is 13 to 35% slower. For the new velocity they differ by up to 3%.
+
+To repeat it, with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file:
+
+```sh
+python3 tools/solver_timing.py --out times.json --cases ci=ci.txt:200 --cases wide=wide.txt:4 old=OLD_BRAKE new=NEW_BRAKE
+```
 
 ## End to end, including text input and output
 
