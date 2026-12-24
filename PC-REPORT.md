@@ -3,6 +3,64 @@
 Host: native x86-64, AMD Ryzen 7 9850X3D, Docker under WSL2. Ruckig is the pinned commit, through its public API.
 This file is updated as findings are committed.
 
+## The tolerance at a jump, restricted to real jumps (2026-12-24)
+
+The review of this branch was right. The first rule let an answer stand for any displacement `e` within the end tolerance if
+that saved `2^-10` of the time. The end tolerance grows with the speed limit, so under a large limit it is larger than a
+small move, and a wrong direction, a stop half-way and no motion at all met the contracts. The sentence in the four specs that
+this keeps the exact answer wherever `T*` is only steep was false. It is replaced, and the specs say why. Commit `488488d`.
+
+**The rule now.** `e = d`, except where all of this holds:
+
+- **Jump.** Both end speeds (velocity control: accelerations) are strictly on the same side of 0, `d` lies strictly past the
+  direct ramp and `e` does not. In the general solver: `d` lies strictly beyond the end of the direct motion, `e` does not, and
+  the motion that goes furthest goes less far with more time (`rattle/position_jerk_general/specs/Jump.antt`).
+- **Size.** `|e - d| <= 2^-50 ((|v0| + |vf|) T + |p0| + |pf|)`; for a displacement alone `|d|` in place of the positions; velocity
+  control has accelerations and velocities instead. No limit is in it, and no term for underflow.
+- The two old conditions: within the end tolerance, and every motion for `d` takes at least `1 + 2^-10` times as long.
+
+The solvers decide all of it exactly before they accept such an answer; only the proposal of `e` is a floating-point guess.
+
+**Refused, proved.** Each of the four attack packages has a program `elsewhere` (`goes_elsewhere` in the general one) with every
+example of the review. It is proved to meet the clauses of commit `6394ac6`, and its tests, or in the general package the
+proofs, show the wrong answers. In the three simpler packages the present clauses are proved to refuse it for
+**all** `d`, `e` and limits between ends at rest. In the general package it is proved for all of them that no other `e` is
+allowed between ends at rest, and for the three examples that the clause `found` refuses the rows.
+`tests/attacks/run.sh` now also runs the tests of the packages.
+
+**The other findings of the review.**
+
+| Finding | Done |
+|---|---|
+| 2, arrival skipped for nearby answers | the checkers look for one `e` that allows the answer, is reached at the move's own speeds, and has the least time |
+| 3, no cap on `T*(e)` | 7000 s holds for it too |
+| 4, missing rows and crashes passed | they fail in `switch`, `loop` and `causes`; tested with a program that prints nothing and one that crashes |
+| 5, floor of 1e-8 for `position` | `2^-64` or `12 * 2^-53 abs(pf - p0)`, as the spec says |
+| 6, bare `assert` | `require` |
+
+As a control, the new checkers refuse thousands of rows of the old binaries.
+
+**Tested with the new binaries, seeds 2001 to 2004: 0 wrong answers.** Moving-state solvers: 1,535,324 aimed cases with 82,894 nearby
+answers, 671,514 around the jump, 1,304,800 mixed. General solver 65,200 mixed and 12,000 at its switching points, and the runs against Ruckig. Library 72,480 cases and 3,524,709 steps of planning
+again. `multi_axis` 140,504, closed-form solvers 6.5 M. All 22 Python test files pass. One round reported a failure in
+the test itself: it wanted a scaled input refused together with its original, which the spec does not ask past a jump. The
+comparison is corrected, and stricter than before for all other pairs.
+The programs of the other solvers are byte-identical to those before.
+
+`.github/rattle_proofs.sh` on an unpacked copy of `488488d`, with no build cache, found no axioms and no unproved modules and built and
+proved everything in 350 s. Its 12 programs and the library are byte-identical to the ones tested. All nine packages of `tests/attacks`
+prove.
+
+**What it costs.** The examples of finding 9 keep their short motions. Where Ruckig, which ends next to the target, is quicker past the
+jump: `position_state` 2,359 of 154,435, `velocity_state` 2,249 of 150,344, `position_jerk_state` 27 of 58,536. In the general
+solver 34 of 12,000 random targets near a direct motion go back to a detour, some ten times as long or more. 19 of them
+start at a later level and the 3 examined of the other 15 look like jumps after a pause. `T*` does jump there, but not at the kind of
+jump the rule names, so the exact answer stays. Allowing them needs a second kind of jump in the rule: a decision for the owner.
+
+**Not proved.** That `T*` jumps wherever the rule's **Jump** holds. For the general solver it was compared with exact bounds of `T*`: of
+1,492 decided cases 1,484 agree, and in the other 8, all exact ties, the rule is stricter. What is proved is that every accepted
+answer saves at least `2^-10` of the least time for `d`. Also not proved: that the solvers find every allowed answer.
+
 ## Merged with the stronger contracts and main (2026-12-24)
 
 The branch holds `pc/contract-attack` (`eccc07d`, main up to #72; [its report](PC-REPORT-contracts.md)) in `ab3ae72` and main with
@@ -11,7 +69,7 @@ fresh checkout of `a7db0f9`, with no build cache, found no axioms and no unprove
 its 12 programs and the library are byte-identical to the ones tested below.
 
 **Clauses restated with the tolerance at a jump, none dropped.** Next to a jump the answer may be the least motion for a displacement
-`e` within the end tolerance of the asked `d`, and then every motion for `d` takes at least `1 + 2^-10` times as long. Clauses
+`e` next to the asked `d` (then: within the end tolerance; now: the rule above), and then every motion for `d` takes at least `1 + 2^-10` times as long. Clauses
 that fix the answer for `d` itself are false there. Each now holds for one `e`, which is `d` or such a neighbour; with `e = d` it
 says what it said before. Clauses that must hold for the same `e` became one clause.
 
@@ -111,20 +169,12 @@ The rows above "With the tolerance" are from the builds of their time; later fix
    | `pjstate 0.3 0.1 0.2 1 0.1 0.1` | 6.236 s | 2 s | 2 s |
    | `pstate 210 1 1.1 2 0.0005` | `ErrorTrajectoryDuration` | 200 s | 200 s |
 
-   *Contract.* The tolerance is the end tolerance each spec already had; no Ruckig value was needed. The answer is either the
-   exact one, as before, or the least motion for a displacement within the tolerance, and then every motion for the
-   asked target takes at least `1 + 2^-10` times as long. Both end within the tolerance of the asked target. So no answer
-   is slower than the fastest exact motion, beyond the rounding already allowed. The limits, the errors and the accuracy are
-   unchanged. Proved for `velocity_state`, `position_state`, `position_jerk_state` and `position_jerk_general`, and through
-   the library; no axioms, no unproved modules. Specs: "Near a jump of `T*`". **That the solver finds every such shorter
-   motion is tested, not proved.**
+   *Contract.* As in the first section. This finding was first fixed with the end tolerance alone, which admitted wrong answers.
+   The answer is either the exact one or the least motion for a target just across the jump, a rounding error of the move
+   away. No answer is slower than the fastest exact motion, beyond the rounding already allowed. The limits, the errors and the accuracy
+   are unchanged. Specs: "Near a jump of `T*`". **That the solver finds every such shorter motion is tested, not proved.**
 
-   *Effect.* Targets past the jump where Ruckig is quicker: `position_state` 8,445 of 9,905 before, 69 of 9,106 now;
-   `position_jerk_state` 6,493 of 84,969 before, 13 of 89,624 now. `position_jerk_general`, switching cases: 2,538 before,
-   546 now; in a sample of 97 of these, 87 save less than the `2^-10` the spec asks for, 9 have no allowed answer and 1 was
-   missed. Every row that differs from the old build passes the checker as a nearby answer.
-
-   *What stays.* Targets further off than the tolerance, and moves so short that the tolerance, which grows with the time, is
+   *What stays.* Targets further off than that, and moves so short that the end tolerance, which grows with the time, is
    almost zero.
    *Cost.* `velocity_state` about 5 % slower, the general solver 2 %, the others the same. States one control tick ahead
    cost the general solver 62 % more (19.8 to 32.1 us), as 37 % of them are solved twice.
@@ -193,7 +243,8 @@ The rows above "With the tolerance" are from the builds of their time; later fix
 ## Not done
 
 - Planning again every cycle at a moving target (finding 17) can still go on forever; the tolerance does not cure it.
-- That the solvers find every allowed nearby answer is not proved (finding 9).
+- That the solvers find every allowed nearby answer is not proved (finding 9). Nor is that `T*` jumps wherever the rule says so.
+- Finding 17 was studied before this change; its numbers need to be measured again.
 - Finding 3 stays and is listed in the spec.
 - CI does not run the new test files, except `test_*_checker.py`: they need the built binaries.
 - The benchmark tables and the front-page figures were not measured again.
