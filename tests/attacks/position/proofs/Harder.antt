@@ -1,0 +1,160 @@
+-- For a requested duration the clauses `checked` and `least` take any ramp that covers the distance, and below 2^-74 a profile
+-- that does not move. The clause `exact` refuses both.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Ok, Result, Err
+from Rattle.attack_position.crate.proofs.Admitted use nought, nought-val
+from Rattle.position.specs use Accepted, Checked, Duration, Feasibility, Least, P_TOL, Profile, answered, l_lo, unit
+from Rattle.position.types use motion-Error
+from native.Rat use ≤_dec
+from reals.Rational.Rat use abs, computes, ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 1, 2.5, 1/2 and 2^-80
+abbrev pub one : Float
+one = of_bits binary64 4607182418800017408
+
+abbrev pub long : Float
+long = of_bits binary64 4612811918334230528
+
+abbrev pub half : Float
+half = of_bits binary64 4602678819172646912
+
+abbrev pub tiny : Float
+tiny = of_bits binary64 4246894448610377728
+
+one-val : val one ≡ 1 // 1
+unfolding val computes
+one-val = refl
+
+long-val : val long ≡ 5 // 2
+unfolding val computes
+long-val = refl
+
+half-val : val half ≡ 1 // 2
+unfolding val computes
+half-val = refl
+
+tiny-val : val tiny ≡ 1 // (2 ^ 80)
+unfolding val computes
+tiny-val = refl
+
+abbrev pub is-some : Option Profile → Type 0
+is-some none = ⊥
+is-some (some _) = Unit
+
+-- What the two clauses keep when only the ramp and the acceleration change.
+pub checked-too : (d v a t r k : Float) (p : Profile) → ¬ (val t ≡ 𝟘) → (Duration t → Accepted t d v a (some (t, r, k)))
+    → Checked d v a t (Ok (some p)) → Checked d v a t (Ok (some (t, r, k)))
+checked-too d v a t r k p going fair (i, room, inl (begin, _)) = absurd (going begin)
+checked-too d v a t r k p going fair (i, room, inr (timed, _)) = (i, room, inr (timed, fair timed))
+
+pub least-too : (d v a t : Float) (p q : Profile) → ¬ (val t ≡ 𝟘) → Least d v a t (Ok (some p)) → Least d v a t (Ok (some q))
+least-too d v a t p q going (inl (begin, _, _)) = absurd (going begin)
+least-too d v a t p q going (inr (timed, room, real)) =
+    inr (timed, ((λ _. tt), (λ far. absurd (subst is-some (room.1 far) tt))), real)
+
+pub one-goes : ¬ (val one ≡ 𝟘)
+one-goes z = lin (z & one-val) (reify atom) unfold follows in tt
+
+pub long-goes : ¬ (val long ≡ 𝟘)
+long-goes z = lin (z & long-val) (reify atom) unfold follows in tt
+
+near-one : abs (val one * val half * (val long - val half) - val one) ≡ 𝟘
+near-one = (λ i. abs (one-val i * half-val i * (long-val i - half-val i) - one-val i))
+    ∙ O.abs_of_nonneg ℚ_algebra (1 // 1 * (1 // 2) * (5 // 2 - 1 // 2) - 1 // 1) (lin tt (reify atom) unfold follows in tt)
+    ∙ ring (reify atom) (unfold alike in tt)
+
+peak-one : val one * val half ≡ 1 // 2
+peak-one = (λ i. one-val i * half-val i) ∙ ring (reify atom) (unfold alike in tt)
+
+wide-one : 𝟘 < P_TOL one
+unfolding val computes ≤_dec
+wide-one = λ h. h
+
+pub harder : Duration long → Accepted long one one one (some (long, half, one))
+harder timed =
+    let x = one-val in let h = half-val in let l = long-val in let m = peak-one in
+    ((tt, tt, tt),
+      (lin x (reify atom) unfold follows in tt, lin x (reify atom) unfold follows in tt,
+        lin (m & x) (reify atom) unfold follows in tt),
+      (lin l (reify atom) unfold follows in tt, timed.2,
+        lin h (reify atom) unfold follows in tt, lin (h & l) (reify atom) unfold follows in tt),
+      (subst (λ x. x < P_TOL one) (sym near-one) wide-one, ring (reify atom) (unfold alike in tt)),
+      (λ z. absurd (one-goes z)), refl)
+
+near-tiny : abs (val nought * val nought * (val one - val nought) - val tiny) ≡ 1 // (2 ^ 80)
+near-tiny = (λ i. abs (nought-val i * nought-val i * (one-val i - nought-val i) - tiny-val i))
+    ∙ O.abs_of_nonpos ℚ_algebra (𝟘 * 𝟘 * (1 // 1 - 𝟘) - 1 // (2 ^ 80)) (lin tt (reify atom) unfold follows in tt)
+    ∙ ring (reify atom) (unfold alike in tt)
+
+wide-tiny : 1 // (2 ^ 80) < P_TOL tiny
+unfolding val computes ≤_dec
+wide-tiny = λ h. h
+
+pub still : (v a : Float) → 𝟘 ≤ val v → 𝟘 ≤ val a → Duration one → Accepted one tiny v a (some (one, nought, nought))
+still v a v0 a0 timed =
+    let n = nought-val in let x = one-val in
+    let none : val nought * val nought ≡ 𝟘 = (λ i. n i * n i) ∙ ring (reify atom) (unfold alike in tt) in
+    ((tt, tt, tt),
+      (lin n (reify atom) unfold follows in tt, lin (n & a0) (reify atom) unfold follows in tt,
+        lin (none & v0) (reify atom) unfold follows in tt),
+      (lin x (reify atom) unfold follows in tt, timed.2,
+        lin n (reify atom) unfold follows in tt, lin (n & x) (reify atom) unfold follows in tt),
+      (subst (λ x. x < P_TOL tiny) (sym near-tiny) wide-tiny, ring (reify atom) (unfold alike in tt)),
+      (λ _. (n, n)), refl)
+
+lo-val : val l_lo ≡ 4722366482869645 // (2 ^ 72)
+unfolding val computes
+lo-val = refl
+
+-- The same for the inputs of the two programs.
+pub harder-checked : (d v a t : Float) (p : Profile) → d ≡ one → v ≡ one → a ≡ one → t ≡ long
+    → Checked d v a t (Ok (some p)) → Checked d v a t (Ok (some (t, half, one)))
+harder-checked d v a t p d1 v1 a1 t1 h =
+    checked-too d v a t half one p (λ z. long-goes (ap val (sym t1) ∙ z))
+      (λ timed. subst (λ x. Accepted x d v a (some (x, half, one))) (sym t1)
+        (subst (λ x. Accepted long x v a (some (long, half, one))) (sym d1)
+        (subst (λ x. Accepted long one x a (some (long, half, one))) (sym v1)
+        (subst (λ x. Accepted long one one x (some (long, half, one))) (sym a1) (harder (subst Duration t1 timed)))))) h
+
+pub still-checked : (d v a t : Float) (p : Profile) → d ≡ tiny → t ≡ one
+    → Checked d v a t (Ok (some p)) → Checked d v a t (Ok (some (t, nought, nought)))
+still-checked d v a t p d1 t1 h =
+    let v0 : 𝟘 ≤ val v = lin (h.0.1.1 & lo-val) (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val a = lin (h.0.2.1 & lo-val) (reify atom) unfold follows in tt in
+    checked-too d v a t nought nought p (λ z. one-goes (ap val (sym t1) ∙ z))
+      (λ timed. subst (λ x. Accepted x d v a (some (x, nought, nought))) (sym t1)
+        (subst (λ x. Accepted one x v a (some (one, nought, nought))) (sym d1) (still v a v0 a0 (subst Duration t1 timed)))) h
+
+-- ---- The clause `exact`
+
+abbrev pub ramp : Result (Option Profile) motion-Error → ℚ
+ramp (Ok (some p)) = val p.1
+ramp (Ok none) = 𝟘
+ramp (Err _) = 𝟘
+
+real-ramp : ramp (answered one one one long) ≡ 1 // 1
+unfolding val computes ≤_dec
+real-ramp = refl
+
+real-start : ramp (answered tiny one one one) ≡ 1 // 2
+unfolding val computes ≤_dec
+real-start = refl
+
+pub harder-refused : Ok (some (long, half, one)) ≡ answered one one one long → ⊥
+harder-refused is =
+    let e : val half ≡ 1 // 1 = ap ramp is ∙ real-ramp in
+    lin (e & half-val) (reify atom) unfold follows in tt
+
+pub still-refused : Ok (some (one, nought, nought)) ≡ answered tiny one one one → ⊥
+still-refused is =
+    let e : val nought ≡ 1 // 2 = ap ramp is ∙ real-start in
+    lin (e & nought-val) (reify atom) unfold follows in tt
